@@ -2,9 +2,8 @@ use super::{
     PhaseVisit, cstr_or_empty, set_err, sift_r3_host_now_us, sift_r3_host_phase_visit,
     sift_r3_host_xact_touch,
 };
-use crate::abi::consts::SIFT_BUDGET_HASH_MEM;
 use crate::abi::consts::{
-    MAX_ALLOC_SIZE, SIFT_ADMIT_DENY, SIFT_ADMIT_SPILL, SIFT_BUDGET_MAINT_MEM,
+    MAX_ALLOC_SIZE, SIFT_ADMIT_DENY, SIFT_ADMIT_SPILL, SIFT_BUDGET_HASH_MEM, SIFT_BUDGET_MAINT_MEM,
     SIFT_MEM_MIN_MAINT_BYTES, SIFT_MEM_MIN_QUERY_BYTES,
 };
 pub(crate) use crate::crt::host::cache_prog::{
@@ -265,7 +264,7 @@ pub(crate) unsafe fn sift_rs_r3_mem_commit(
         if g.cleanup.func.is_none() {
             g.cleanup = CMemContextCallback {
                 func: Some(release_grant_cb),
-                arg: grant.cast::<c_void>(),
+                arg: grant.cast(),
                 next: core::ptr::null_mut(),
             };
             sift_r3_host_mcxt_register_cb(cx, &raw mut g.cleanup);
@@ -376,7 +375,7 @@ pub fn sift_mem_sort_kb(want_kb: i32) -> i32 {
 }
 pub(crate) unsafe fn sift_rs_r3_mem_alloc(
     t: *mut CMemTracker,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
     out_ptr: *mut *mut c_void,
     err: &mut SiftErrBuf,
@@ -456,7 +455,7 @@ pub(crate) unsafe fn sift_rs_r3_mem_alloc(
                 tr.admitted_bytes = used;
             }
         }
-        *out_ptr = ptr;
+        *out_ptr = ptr.cast();
         SiftStatus::Ok
     }
 }

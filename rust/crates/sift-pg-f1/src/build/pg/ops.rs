@@ -37,6 +37,7 @@ use crate::table::col::api::SiftColSchema;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
+use sift_abi::handles::{IndexBuildResult, SiftColRel};
 pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -110,7 +111,7 @@ pub(crate) unsafe fn col_rel_info(
         pagg: r.p4.cast(),
         cut: r.p5.cast(),
         ncut_ptr: r.p6.cast(),
-        policy: r.p11,
+        policy: r.p11.cast(),
         scope_leaf: r.p9.cast(),
         scope_cols: r.p10.cast(),
         nscope: r.i32s_3,
@@ -163,7 +164,7 @@ pub(crate) fn pg_progress_incr(param: i32, delta: i64) {
 pub(crate) use pg::build_heap_total as pg_build_heap_total;
 pub(crate) unsafe fn pg_wt_begin(index: *mut HostRel, mode: i32) -> Result<*mut c_void, SiftError> {
     let r = unsafe { pg::wt_begin(index.cast(), mode) }?;
-    Ok(r)
+    Ok(r.cast())
 }
 pub(crate) use pg::wt_finish as pg_wt_finish;
 pub(crate) fn pg_mem_budget(parts: i32) -> usize {
@@ -342,20 +343,20 @@ pub(crate) unsafe fn sift_r3_bld_init_meta(
     index: *mut HostRel,
     is_empty: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let wt = pg_wt_begin(
+    let wt = unsafe {
+        pg_wt_begin(
             index,
             if is_empty {
                 SIFT_WRITE_INIT
             } else {
                 SIFT_WRITE_BULK
             },
-        )?;
-        let cr = col_rel_info(index, ptr::null_mut())?;
-        let hash = (*cr.schema).hash;
-        pg::store_init_meta_ex(wt, hash)?;
-        pg_wt_finish(wt)
-    }
+        )?
+    };
+    let cr = unsafe { col_rel_info(index, ptr::null_mut())? };
+    let hash = unsafe { (*cr.schema).hash };
+    unsafe { pg::store_init_meta_ex(wt.cast(), hash) }?;
+    unsafe { pg_wt_finish(wt.cast()) }
 }
 pub(crate) unsafe fn sift_r3_bld_segs_bound(index: *mut HostRel, nsbs: u32) -> c_int {
     let Ok(cr) = (unsafe { col_rel_info(index, ptr::null_mut()) }) else {
@@ -372,7 +373,7 @@ pub(crate) unsafe fn sift_r3_bld_segs_bound(index: *mut HostRel, nsbs: u32) -> c
 pub(crate) unsafe fn colb_scan_watch(acc: *mut c_void) {
     unsafe {
         {
-            let _ = pg::colb_scan_watch(acc);
+            let _ = pg::colb_scan_watch(acc.cast());
         }
     };
 }
@@ -467,7 +468,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb(
         match id {
             0 => sift_rs_gbuf_oldest(),
             2 => sift_rs_gbuf_evict_pick() as usize as u64,
-            6 => u64::from(btree_probe_next_cb(a, b)),
+            6 => u64::from(btree_probe_next_cb(a.cast(), b)),
             8 => {
                 sift_colb_peak_note();
                 0
@@ -500,10 +501,10 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
         let res = (|| -> Result<u64, SiftError> {
             match id {
                 1 => adjust_indexes_impl(a.cast(), b.cast()).map(|_| 0),
-                3 => build_cb_impl(a, b.cast(), c.cast(), d.cast()).map(|_| 0),
-                4 => price_cb_impl(a, b.cast(), c.cast(), d.cast()).map(|_| 0),
-                5 => sample_cb_impl(a, b.cast(), c.cast(), d.cast()).map(|_| 0),
-                7 => Ok(u64::from(btree_feed_next_cb(a, b)?)),
+                3 => build_cb_impl(a.cast(), b.cast(), c.cast(), d.cast()).map(|_| 0),
+                4 => price_cb_impl(a.cast(), b.cast(), c.cast(), d.cast()).map(|_| 0),
+                5 => sample_cb_impl(a.cast(), b.cast(), c.cast(), d.cast()).map(|_| 0),
+                7 => Ok(u64::from(btree_feed_next_cb(a.cast(), b.cast())?)),
                 9 => {
                     colb_segs_room(&mut *a.cast::<ColBuild>(), u as i32)?;
                     Ok(0)
@@ -544,7 +545,7 @@ pub unsafe extern "C" fn sift_col_ambuild(
     heap: *mut HostRel,
     index: *mut HostRel,
     info: *mut sift_abi::PgIndexInfo,
-) -> *mut c_void {
+) -> *mut IndexBuildResult {
     let mut out = ptr::null_mut();
     unsafe {
         let outer = build_env_info().col_building;
@@ -561,7 +562,7 @@ pub unsafe extern "C" fn sift_col_ambuild(
             st
         });
     }
-    out
+    out.cast()
 }
 pub unsafe extern "C" fn sift_col_ambuildempty(index: *mut HostRel) {
     unsafe { pg_global::result(|| sift_rs_colb_init_meta(index, true)) };
@@ -583,7 +584,7 @@ pub unsafe extern "C" fn sift_scope_refuse(
 }
 pub unsafe extern "C" fn sift_scope_report(
     index: *mut HostRel,
-    r: *const c_void,
+    r: *const SiftColRel,
     s: c_int,
     rows: u64,
     entries: u64,
@@ -591,6 +592,8 @@ pub unsafe extern "C" fn sift_scope_report(
     added: u64,
 ) {
     unsafe {
-        pg_global::result(|| sift_rs_scope_report(index, r, s, rows, entries, before, added));
+        pg_global::result(|| {
+            sift_rs_scope_report(index, r.cast(), s, rows, entries, before, added)
+        });
     }
 }

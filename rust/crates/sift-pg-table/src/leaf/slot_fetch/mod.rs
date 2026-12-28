@@ -2,7 +2,7 @@ use crate::common::CSiftF2ColMap as CSiftF2ColMapPrefix;
 use crate::host::{
     sift_cache_commit, sift_f2_gbuf_unhold, sift_f2_pin_hold_ref, sift_f2_pin_unhold,
 };
-use sift_pg_base::zero::FromZeros;
+use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 mod fetch;
 mod ops;
 use crate::cd::delta_events::sift_epq_ack_on_mvcc_fetch;
@@ -55,6 +55,7 @@ use crate::types::{
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
+use core::mem::zeroed;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COLTAG_UNSURE, SIFT_COLTAG_WIDE_BLOB};
@@ -86,7 +87,6 @@ struct CSiftF2Cell {
     s_len: u32,
     _pad2: [u8; 4],
 }
-sift_pg_base::from_zeros!(CSiftF2Cell);
 #[repr(C)]
 struct CSiftTidHashHit {
     row_idx: u32,
@@ -127,7 +127,7 @@ impl Drop for SlotStateRs {
         self.drop_part_map();
         for f in self.frames.drain(..) {
             if !f.is_null() {
-                unsafe { sift_f2_gcache_frame_free(f) };
+                unsafe { sift_f2_gcache_frame_free(f.cast()) };
             }
         }
     }
@@ -137,7 +137,7 @@ impl SlotStateRs {
         if !self.part_map.is_null() {
             let old = self.part_map;
             self.part_map = ptr::null_mut();
-            unsafe { sift_col_delta_part_map_unref(old) };
+            unsafe { sift_col_delta_part_map_unref(old.cast()) };
         }
     }
     fn drop_loc(&mut self) {
@@ -278,10 +278,10 @@ fn fill_att(
         } else {
             (*store.kinds.add(lfu)) as u32
         };
-        let mut cell: CSiftF2Cell = FromZeros::new_zeroed();
+        let mut cell: CSiftF2Cell = zeroed();
         let dec;
         if !src.rp.is_null()
-            && (sift_row_pack_cell(src.rp.cast(), ph, ptr::from_mut(&mut cell).cast()) as i32)
+            && (sift_row_pack_cell(src.rp.cast(), ph, ptr::from_mut(&mut cell).cast()) as c_int)
                 != SIFT_RPACK_EXTERNAL
         {
             dec = false;
@@ -334,7 +334,7 @@ fn fill_att(
                     rel,
                     (*src.gb).cast(),
                     ph,
-                    k as i32,
+                    k as c_int,
                     src.row,
                     ptr::from_mut(&mut cell).cast(),
                     &mut dec_out,
@@ -431,7 +431,7 @@ struct SlPatchDatumSlotTryArgs<'a0> {
     attnum: c_int,
     k: c_int,
     sc: u8,
-    p_raw: *const c_void,
+    p_raw: *const CSiftColDeltaPatch,
     cx: *mut HostMemCtx,
     o: &'a0 mut usize,
 }
@@ -448,7 +448,7 @@ unsafe fn sl_patch_datum_slot_try(
     }: SlPatchDatumSlotTryArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     let p = unsafe { &*p_raw.cast::<sift_pg_base::abi::sift_types::CSiftColDeltaPatch>() };
-    let mut io = if k == SIFT_CELL_INT as i32 {
+    let mut io = if k == SIFT_CELL_INT as c_int {
         CSiftF2PgIo {
             p2: slot.cast(),
             a: attnum as u32,
@@ -457,7 +457,7 @@ unsafe fn sl_patch_datum_slot_try(
             i0: p.val_bits as i64,
             ..Default::default()
         }
-    } else if k == SIFT_CELL_F8 as i32 {
+    } else if k == SIFT_CELL_F8 as c_int {
         CSiftF2PgIo {
             p2: slot.cast(),
             a: attnum as u32,
@@ -470,7 +470,7 @@ unsafe fn sl_patch_datum_slot_try(
             p2: slot.cast(),
             p3: cx.cast(),
             cp0: st,
-            cp1: p.val_bits as usize as *const c_void,
+            cp1: core::ptr::with_exposed_provenance(p.val_bits as usize),
             a: attnum as u32,
             b: 2,
             c: u32::from(p.vlen),
@@ -487,43 +487,41 @@ pub unsafe fn sl_patch_datum_try(
     att: *mut c_void,
     k: c_int,
     sc: u8,
-    p_raw: *const c_void,
-    cx: *mut c_void,
+    p_raw: *const CSiftColDeltaPatch,
+    cx: *mut sift_abi::HostMemCtx,
     o: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let p = &*p_raw.cast::<sift_pg_base::abi::sift_types::CSiftColDeltaPatch>();
-        let mut io = if k == SIFT_CELL_INT as i32 {
-            CSiftF2PgIo {
-                p1: att,
-                b: 0,
-                c: u32::from(sc),
-                i0: p.val_bits as i64,
-                ..Default::default()
-            }
-        } else if k == SIFT_CELL_F8 as i32 {
-            CSiftF2PgIo {
-                p1: att,
-                b: 1,
-                u0: p.val_bits,
-                ..Default::default()
-            }
-        } else {
-            CSiftF2PgIo {
-                p1: att,
-                p3: cx,
-                cp0: st,
-                cp1: p.val_bits as usize as *const c_void,
-                b: 2,
-                c: u32::from(p.vlen),
-                b0: false,
-                ..Default::default()
-            }
-        };
-        d2_op(3, &mut io)?;
-        *o = io.u0 as usize;
-        Ok(())
-    }
+    let p = unsafe { &*p_raw.cast::<sift_pg_base::abi::sift_types::CSiftColDeltaPatch>() };
+    let mut io = if k == SIFT_CELL_INT as c_int {
+        CSiftF2PgIo {
+            p1: att,
+            b: 0,
+            c: u32::from(sc),
+            i0: p.val_bits as i64,
+            ..Default::default()
+        }
+    } else if k == SIFT_CELL_F8 as c_int {
+        CSiftF2PgIo {
+            p1: att,
+            b: 1,
+            u0: p.val_bits,
+            ..Default::default()
+        }
+    } else {
+        CSiftF2PgIo {
+            p1: att,
+            p3: cx.cast(),
+            cp0: st,
+            cp1: core::ptr::with_exposed_provenance(p.val_bits as usize),
+            b: 2,
+            c: u32::from(p.vlen),
+            b0: false,
+            ..Default::default()
+        }
+    };
+    d2_op(3, &mut io)?;
+    unsafe { *o = io.u0 as usize };
+    Ok(())
 }
 fn fill_atts(
     slot: *mut sift_abi::HostSlot,
@@ -544,7 +542,7 @@ fn fill_atts(
     } else {
         unsafe { (*ss.gb).pin }
     };
-    let mut ctx = FromZeros::new_zeroed();
+    let mut ctx = unsafe { core::mem::zeroed() };
     unsafe { crate::host::sift_errctx_push(&mut ctx, crate::leaf::rel_id(ss.rel)) };
     let old = unsafe { sift_r3_mcxt_switch(ss.rowcx) };
     let mut dec = false;

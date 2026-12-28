@@ -367,9 +367,9 @@ pub unsafe extern "C" fn sift_rs_maint_paced_step(
             sift_maint_crash_begin(worker_id, claim);
             sift_maint_stage(u32::from(SIFT_PHASE_SCAN), 0, 0);
             let mut sa = pg::SiftMaintStepFn {
-                arg0: (stepper.cast_mut()),
+                arg0: (stepper.cast_mut()).cast(),
                 arg1: (claim.cast_mut()).cast(),
-                arg2: (arg),
+                arg2: (arg).cast(),
                 ..Default::default()
             };
             sa.execute()?;
@@ -483,7 +483,7 @@ pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(
             pg_call(|| {
                 let mut fa = pg::MaintStepFailed {
                     arg0: ((&raw const claim).cast_mut()).cast(),
-                    arg1: (ed.cast_mut()),
+                    arg1: (ed.cast_mut()).cast(),
                     number1: 0,
                 };
                 fa.execute()

@@ -33,16 +33,14 @@ unsafe fn conn_ix_each_slot(
     arg: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        loop {
-            let nc = crate::pg_value!(pg::raw::ixscan_next_slot(ix, err));
-            let sl = nc;
-            if sl.is_null() || !each(arg, sl) {
-                break;
-            }
+    loop {
+        let nc = crate::pg_value!(unsafe { pg::raw::ixscan_next_slot(ix.cast(), err) });
+        let sl = nc;
+        if sl.is_null() || !unsafe { each(arg, sl) } {
+            break;
         }
-        SiftStatus::Ok
     }
+    SiftStatus::Ok
 }
 pub(crate) unsafe fn conn_slot_code_rs(
     slot: *mut sift_abi::HostSlot,
@@ -199,7 +197,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                                 out_st = st;
                                 break;
                             }
-                            let sl = nc as usize as *mut c_void;
+                            let sl = core::ptr::with_exposed_provenance_mut::<c_void>(nc as usize);
                             if sl.is_null() {
                                 break;
                             }
@@ -237,9 +235,10 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                     let _ = pg::raw::heap_scan_end(core::ptr::null_mut(), scan, &mut eb2).0;
                     out_st = st;
                 } else {
-                    let (tmp_snap, slot) = (slc.0 as usize as *mut c_void, slc.1);
+                    let tmp_snap = core::ptr::with_exposed_provenance_mut::<c_void>(slc.0 as usize);
+                    let slot = slc.1;
                     loop {
-                        let (st, nc) = pg::raw::heap_scan_next(scan, slot, err);
+                        let (st, nc) = pg::raw::heap_scan_next(scan, slot.cast(), err);
                         if st != SiftStatus::Ok {
                             out_st = st;
                             break;
@@ -264,7 +263,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                     }
                     let mut eb2 = SiftErrBuf::default();
                     let _ = pg::raw::heap_scan_end(core::ptr::null_mut(), scan, &mut eb2).0;
-                    pg::raw::snapshot_slot_drop(slot, tmp_snap, &mut eb2);
+                    pg::raw::snapshot_slot_drop(slot.cast(), tmp_snap.cast(), &mut eb2);
                 }
             }
         }
@@ -286,37 +285,30 @@ pub(crate) unsafe fn conn_probe_begin_on_rs(
     out: *mut *mut SiftConnProbeC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let mut raw = ptr::null_mut();
+    crate::try_status!(unsafe {
+        sift_cpg_palloc(cx, size_of::<SiftConnProbeC>(), true, &mut raw, err)
+    });
+    let p = raw.cast::<SiftConnProbeC>();
+    let c = crate::pg_value!(unsafe {
+        pg::raw::seg_index_open(parent.cast(), u64::from(btree), i64::from(key), err)
+    });
+    let mut seen = ptr::null_mut();
+    crate::try_status!(unsafe {
+        crate::conn::keys_probe::sift_rs_probe_seen_new(cx, &mut seen, err)
+    });
     unsafe {
-        let mut raw = ptr::null_mut();
-        crate::try_status!(sift_cpg_palloc(
-            cx,
-            size_of::<SiftConnProbeC>(),
-            true,
-            &mut raw,
-            err
-        ));
-        let p = raw.cast::<SiftConnProbeC>();
-        let c = crate::pg_value!(pg::raw::seg_index_open(
-            parent,
-            u64::from(btree),
-            i64::from(key),
-            err
-        ));
-        let mut seen = ptr::null_mut();
-        crate::try_status!(crate::conn::keys_probe::sift_rs_probe_seen_new(
-            cx, &mut seen, err
-        ));
         (*p).parent = c.2 as u32;
         (*p).index = btree;
         (*p).pos = c.1 as i16;
         (*p).keytype = c.0 as u32;
         (*p).snap = snap;
         (*p).cx = cx;
-        (*p).seen = seen;
+        (*p).seen = seen.cast();
         (*p).nreads = PROBE_IXSCAN_ROW;
         *out = p;
-        SiftStatus::Ok
     }
+    SiftStatus::Ok
 }
 pub(crate) fn conn_probe_reads_rs(p: &mut SiftConnProbeC, a: i16, b: i16) {
     p.reads[0] = if a != 0 { a } else { b };
@@ -414,30 +406,28 @@ unsafe fn scan_probe_keys(
         values,
     }: ScanProbeKeysArgs<'_, '_, '_>,
 ) -> SiftStatus {
-    unsafe {
-        let ix = (&raw mut (*scan).ix).cast();
-        let collation = if pr.km.is_null() {
-            0
-        } else {
-            pg::keymap_collation(pr.km)
-        };
-        crate::try_status!(
-            pg::raw::scan_key_entry_initialize(
-                !values.is_empty(),
-                i64::from(pr.pos),
-                collation,
-                u64::from(eq),
-                key,
-                u64::from(pr.keytype),
-                values.as_mut_ptr().cast(),
-                values.len() as i64,
-                ix,
-                err,
-            )
-            .0
-        );
-        conn_ix_each_slot(ix, each, arg, err)
-    }
+    let ix = unsafe { (&raw mut (*scan).ix).cast() };
+    let collation = if pr.km.is_null() {
+        0
+    } else {
+        unsafe { pg::keymap_collation(pr.km) }
+    };
+    crate::try_status!(unsafe {
+        pg::raw::scan_key_entry_initialize(
+            !values.is_empty(),
+            i64::from(pr.pos),
+            collation,
+            u64::from(eq),
+            key,
+            u64::from(pr.keytype),
+            values.as_mut_ptr().cast(),
+            values.len() as i64,
+            ix,
+            err,
+        )
+        .0
+    });
+    unsafe { conn_ix_each_slot(ix.cast(), each, arg, err) }
 }
 pub(crate) unsafe fn conn_probe_key_rs(
     p: *mut SiftConnProbeC,
@@ -521,7 +511,7 @@ unsafe extern "C" fn seen_one_cb(arg: *mut c_void, _slot: *mut c_void) -> bool {
 }
 pub(crate) unsafe fn sift_r3_conn_probe_seen_one(
     probe: *mut c_void,
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     key: i64,
     found_out: *mut bool,
     err: &mut SiftErrBuf,

@@ -276,10 +276,10 @@ fn worker_main(slot_idx: usize) {
                 break;
             }
             seen = guard.epoch;
-            let (fn_ptr, ctx) = (guard.fn_ptr, guard.ctx as *mut c_void);
+            let (fn_ptr, ctx) = (guard.fn_ptr, guard.ctx as *mut u8);
             drop(guard);
             if let Some(f) = fn_ptr {
-                f(id, ctx);
+                f(id, ctx.cast());
             }
             guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
             guard.finished_n += 1;
@@ -368,11 +368,11 @@ fn pool_wait_impl(check_interrupts: bool, err: *mut SiftErrBuf) -> SiftStatus {
             guard = g;
             let want_cancel = check_interrupts && sift_par_host_should_cancel();
             if want_cancel && !stopped && guard.finished_n < guard.active_n - 1 {
-                let (stop_ptr, ctx) = (guard.stop_ptr, guard.ctx as *mut c_void);
+                let (stop_ptr, ctx) = (guard.stop_ptr, guard.ctx as *mut u8);
                 stopped = true;
                 if let Some(stop_fn) = stop_ptr {
                     drop(guard);
-                    stop_fn(ctx);
+                    stop_fn(ctx.cast());
                     guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
                 }
             }
@@ -499,10 +499,10 @@ pub(crate) fn sift_rs_par_pool_before_shmem_exit() {
     let p = pool();
     if p.busy_flag.load(Ordering::Acquire) {
         let guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
-        let (stop_ptr, ctx) = (guard.stop_ptr, guard.ctx as *mut c_void);
+        let (stop_ptr, ctx) = (guard.stop_ptr, guard.ctx as *mut u8);
         drop(guard);
         if let Some(stop_fn) = stop_ptr {
-            unsafe { stop_fn(ctx) };
+            unsafe { stop_fn(ctx.cast()) };
         }
         let _ = pool_wait_impl(false, ptr::null_mut());
     }
@@ -536,7 +536,7 @@ pub(crate) fn sift_rs_test_par_pool_idle() -> bool {
                 2,
                 idle_job,
                 idle_stop,
-                (&jobs as *const AtomicU32) as *mut c_void,
+                ((&jobs as *const AtomicU32) as *mut u8).cast(),
             );
         }
         let _ = pool_wait_impl(false, ptr::null_mut());

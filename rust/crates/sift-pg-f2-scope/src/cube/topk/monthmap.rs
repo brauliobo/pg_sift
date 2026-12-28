@@ -95,7 +95,7 @@ pub unsafe fn sift_rs_f2a_mmap_write(
         }
         full.extend_from_slice(&payload);
         crate::try_status!(si_append(out, &full, err));
-        let cur_len = crate::c::sift_host_stringinfo_len(out) as usize;
+        let cur_len = crate::c::sift_host_stringinfo_len(out.cast()) as usize;
         let pad = (8 - (cur_len & 7)) & 7;
         if pad > 0 {
             let zeros = [0u8; 8];
@@ -264,7 +264,7 @@ pub(super) unsafe fn monthmap_buckets_inner(
                     monthmap_sec,
                     off,
                     u64::from(n) * (size_of::<SiftScopeMonthBucketC>() as u64),
-                    out.cast::<c_void>(),
+                    out.cast(),
                     err,
                 )?;
             }
@@ -351,7 +351,7 @@ unsafe fn bucket_granules(
             return Ok(n);
         }
         if n > 0 {
-            crate::f2::cube::read_bytes(s, off, u64::from(n) * 4, out.cast::<c_void>(), err)?;
+            crate::f2::cube::read_bytes(s, off, u64::from(n) * 4, out.cast(), err)?;
         }
         Ok(n)
     }

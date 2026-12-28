@@ -1,7 +1,6 @@
-use crate::abi::consts::SIFT_TBL_VER_ALL;
 pub(super) use crate::abi::consts::{SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC};
 use crate::abi::consts::{
-    SIFT_TOMB_UPDATE, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE,
+    SIFT_TBL_VER_ALL, SIFT_TOMB_UPDATE, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE,
 };
 use crate::c::sift_host_limit_get;
 pub(super) use crate::consts::SIFT_TOMB_LOCK;
@@ -9,9 +8,10 @@ use crate::dml::core_gscan::{
     SiftRsF1ChainEndStepArgs, SiftRsF1TombClaimEvalArgs, sift_rs_f1_chain_end_step,
     sift_rs_f1_tomb_claim_eval,
 };
+use crate::dml::gcache::CSiftColVerSum as GcColVerSum;
 use crate::dml::gcache::{
-    CSiftColVerSum as GcColVerSum, sift_rs_f1_gcache_vg_copy, sift_rs_f1_gcache_vg_get,
-    sift_rs_f1_gcache_vg_put, sift_rs_f1_gcache_vg_retain,
+    sift_rs_f1_gcache_vg_copy, sift_rs_f1_gcache_vg_get, sift_rs_f1_gcache_vg_put,
+    sift_rs_f1_gcache_vg_retain,
 };
 use crate::dml::mvcc::{
     CSiftColVerSum, CSiftTblDel, CSiftTblRowVer, sift_rs_f1_tbl_vers_bsearch, sift_tbl_del_state,
@@ -24,18 +24,15 @@ use crate::dml::table::{
     sift_rs_f1_relcache_xact_begin, sift_rs_f1_tbl_page_rec,
 };
 use crate::dml::wbuf::sift_rs_f1_tbl_ovf_piece;
-use crate::host::sift_cache_delete_context;
-use crate::host::{sift_cache_tick, sift_cache_used_in_xact};
+use crate::host::{sift_cache_delete_context, sift_cache_tick, sift_cache_used_in_xact};
 use crate::pg::externs::{sift_r3_host_rel_name, sift_r3_host_rel_oid};
-use crate::table::common::{LOCK_TUPLE_EXCLUSIVE, LOCK_WAIT_BLOCK};
 use crate::table::common::{
-    TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_LOCK_NOT_AVAILABLE, cstr_str, raise_pg_err, rs_out,
-    tbl_pg_val, tbl_pg_void,
+    LOCK_TUPLE_EXCLUSIVE, LOCK_WAIT_BLOCK, TABLE_ERR_FEATURE_NOT_SUPPORTED,
+    TABLE_ERR_LOCK_NOT_AVAILABLE, cstr_str, raise_pg_err, rs_out, tbl_pg_val, tbl_pg_void,
 };
 use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
 pub(super) use crate::table::leaf::dml::SIFT_TBL_ACT_INSERT;
-use crate::table::leaf::dml::{SIFT_TBL_ACT_DELETE, SIFT_TBL_ACT_UPDATE};
-use crate::table::leaf::dml::{TU_ALL, TU_NONE};
+use crate::table::leaf::dml::{SIFT_TBL_ACT_DELETE, SIFT_TBL_ACT_UPDATE, TU_ALL, TU_NONE};
 pub(super) use crate::table::lock::row::TUPLE_LOCK_FLAG_FIND_LAST_VERSION;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -285,7 +282,8 @@ struct F1VerGroup {
     sbs: Vec<u32>,
     sums: Vec<CSiftColVerSum>,
 }
-struct F1TblVersRs {
+#[allow(missing_debug_implementations)]
+pub struct F1TblVersRs {
     rel: *mut HostRel,
     cxt: *mut sift_abi::HostMemCtx,
     seg_indices: Vec<i32>,
@@ -336,7 +334,7 @@ pub unsafe fn sift_tbl_vers_build(
                     let mut load_io = CF1CoreOp {
                         p0: rel.cast(),
                         p1: entries_buf,
-                        i0: i as i32,
+                        i0: i as c_int,
                         ..Default::default()
                     };
                     core_op(11, &mut load_io)?;
@@ -380,7 +378,7 @@ pub unsafe fn sift_tbl_vers_build(
                 xm: Vec::new(),
                 cm: Vec::new(),
             }))
-            .cast::<c_void>();
+            .cast();
             let mut eb = SiftErrBuf::default();
             let reg_st = crate::execution_kernels::sift_host_mcxt_register_cb(
                 cxt,
@@ -408,7 +406,7 @@ fn vers_find(v: &F1TblVersRs, sb: u32) -> Option<(usize, u32)> {
 pub unsafe fn sift_tbl_vers_sb(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
-    vers: *mut c_void,
+    vers: *mut F1TblVersRs,
     sb: u32,
 ) -> c_int {
     unsafe {
@@ -422,7 +420,7 @@ pub unsafe fn sift_tbl_vers_sb(
         }
     }
 }
-pub unsafe fn sift_tbl_vers_page(vers: *mut c_void, vblock: u32, vp: *mut CSiftTblVerPage) {
+pub unsafe fn sift_tbl_vers_page(vers: *mut F1TblVersRs, vblock: u32, vp: *mut CSiftTblVerPage) {
     unsafe {
         ptr::write_bytes(vp, 0, 1);
         if vers.is_null() {
@@ -676,7 +674,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
     rel: *mut HostRel,
     tid: *const CItemPointerData,
     cid: u32,
-    _snap: *mut c_void,
+    _snap: *mut sift_abi::HostSnap,
     cc: *mut sift_abi::HostSnap,
     wait: bool,
     tmfd: *mut c_void,
@@ -722,7 +720,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
     otid: *const CItemPointerData,
     slot: *mut sift_abi::HostSlot,
     cid: u32,
-    _snap: *mut c_void,
+    _snap: *mut sift_abi::HostSnap,
     cc: *mut sift_abi::HostSnap,
     wait: bool,
     tmfd: *mut c_void,
@@ -743,7 +741,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
                 p3: (&raw mut rv).cast(),
                 u64_0: item_ptr_bound_pack(old),
                 u32_0: cid,
-                i0: (SIFT_TOMB_UPDATE as i32),
+                i0: (SIFT_TOMB_UPDATE as c_int),
                 i1: SIFT_TBL_ACT_UPDATE as i32,
                 b0: log,
                 b1: SIFT_TOMB_HOT != 0,

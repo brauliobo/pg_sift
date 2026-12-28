@@ -43,7 +43,7 @@ sift_pg_base::pg_backend_local! {
     };
 }
 pub unsafe fn sift_rs_rls_memo_get(
-    root: *const c_void,
+    root: *const sift_abi::HostPlannerInfo,
     parse: *const c_void,
     out: &mut bool,
 ) -> bool {
@@ -59,7 +59,11 @@ pub unsafe fn sift_rs_rls_memo_get(
         false
     })
 }
-pub fn sift_rs_rls_memo_put(root: *const c_void, parse: *const c_void, has_rls: bool) {
+pub fn sift_rs_rls_memo_put(
+    root: *const sift_abi::HostPlannerInfo,
+    parse: *const c_void,
+    has_rls: bool,
+) {
     let (r, p) = (root as usize, parse as usize);
     RLS_MEMO.with(|cell| {
         let mut m = cell.borrow_mut();
@@ -72,7 +76,7 @@ pub fn sift_rs_rls_memo_put(root: *const c_void, parse: *const c_void, has_rls: 
         };
     });
 }
-pub fn sift_rs_rls_memo_evict(root: *const c_void) {
+pub fn sift_rs_rls_memo_evict(root: *const sift_abi::HostPlannerInfo) {
     let r = root as usize;
     RLS_MEMO.with(|cell| {
         let mut m = cell.borrow_mut();

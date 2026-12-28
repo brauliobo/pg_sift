@@ -132,21 +132,21 @@ unsafe fn decode_rowbuf_cols(
         true
     }
 }
-struct EvalGranuleSelectionArgs<'a1, 'a2> {
+struct EvalGranuleSelectionArgs<'a0, 'a1> {
     dg: *const CDvGran,
     nrows: u16,
     cols: *mut CColIn,
-    sel_out: &'a1 mut *mut bool,
-    kept_out: &'a2 mut c_int,
+    sel_out: &'a0 mut *mut bool,
+    kept_out: &'a1 mut c_int,
 }
-impl<'a1, 'a2> EvalGranuleSelectionArgs<'a1, 'a2> {
+impl<'a0, 'a1> EvalGranuleSelectionArgs<'a0, 'a1> {
     #[inline(always)]
     fn new(
         dg: *const CDvGran,
         nrows: u16,
         cols: *mut CColIn,
-        sel_out: &'a1 mut *mut bool,
-        kept_out: &'a2 mut c_int,
+        sel_out: &'a0 mut *mut bool,
+        kept_out: &'a1 mut c_int,
     ) -> Self {
         Self {
             dg,
@@ -200,7 +200,7 @@ unsafe fn eval_granule_selection(
             opt_slice(sel, nrows as usize)
                 .iter()
                 .filter(|&&keep| keep)
-                .count() as i32
+                .count() as c_int
         };
         true
     }
@@ -370,7 +370,7 @@ pub(crate) unsafe fn read_granule_exec(
         }
         if !spec.is_null()
             && kept > 0
-            && !encode_dictionaries(crate::preagg::api::exec_read::EncodeDictionariesArgs {
+            && !encode_dictionaries(EncodeDictionariesArgs {
                 input,
                 spec,
                 view: &view,
@@ -397,8 +397,8 @@ pub(crate) unsafe fn read_granule_exec(
 }
 pub(crate) unsafe fn image_cd_watch_exec(
     store: *const CF2Store,
-    local_dicts: *const c_void,
-    pred_attrs: *const c_void,
+    local_dicts: *const sift_abi::PgBitmapset,
+    pred_attrs: *const sift_abi::PgBitmapset,
     base: *const CDerivedBase,
 ) -> u64 {
     unsafe {
@@ -536,7 +536,7 @@ pub(crate) unsafe fn delta_elem_layout_exec(
     }
 }
 pub(crate) struct GranOpenAndSubtractExecArgs {
-    pub(crate) base_rel: *mut c_void,
+    pub(crate) base_rel: *mut sift_abi::HostRel,
     pub(crate) bpart: *const CPart,
     pub(crate) gd: *const CSiftGranuleDesc,
     pub(crate) g: u32,
@@ -566,12 +566,12 @@ pub(crate) unsafe fn gran_open_and_subtract_exec(
     unsafe {
         let bytes = MemoryContextAllocHuge(sift_f2c_current_mem_ctx(), (*gd).data_len as usize)
             .cast::<c_char>();
-        sift_part_read_granule_into(base_rel.cast(), bpart, g, want, gd, bytes);
+        sift_part_read_granule_into(base_rel, bpart, g, want, gd, bytes);
         #[cfg(feature = "testing")]
         {
             sift_preagg_refresh_stats.base_granules_decoded += 1;
         }
-        let v = sift_granule_open_part(base_rel.cast(), bpart, bytes, (*gd).data_len, gd);
+        let v = sift_granule_open_part(base_rel, bpart, bytes, (*gd).data_len, gd);
         let mut ok = true;
         for k in 0..(ncubes as usize) {
             if !ok {
@@ -637,7 +637,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             local_dicts: ptr::null_mut(),
         };
         let phys_want = sift_preagg_physical_columns((&raw const pinput).cast(), want);
-        sift_corr_row_init(corr, (*base).rel, work_cx.cast());
+        sift_corr_row_init(corr, (*base).rel, work_cx);
         (*corr).enabled = true;
         let (mut dvi, mut fold_rows, mut scanned) = (0, 0u64, 0u64);
         let ng = (*bpart).hdr.ngranules;
@@ -816,7 +816,7 @@ pub(crate) unsafe fn dv_pred_begin_exec(
     }: DvPredBeginExecArgs<'_, '_, '_, '_>,
 ) {
     unsafe {
-        *pred_buf = sift_derived_predicate_begin(heap, (*spec).predicate);
+        *pred_buf = sift_derived_predicate_begin(heap, (*spec).predicate.cast());
         let ncols = (*spec).plan.ncols as usize;
         *pred_want_out = host_alloc_bytes(ncols.max(1), true).cast::<bool>();
         let tmp = CPreaggPartInput {
@@ -838,7 +838,7 @@ pub(crate) unsafe fn dv_pred_end_exec(pred_buf: *mut CDerivedPredicate) {
 }
 pub(crate) unsafe fn dv_state_append_exec(
     build: *mut SiftDerivedBuildPrefix,
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     part: *const SiftPartDesc,
     part_id: u32,
     grans: *const CPreaggDvGran,
@@ -846,11 +846,11 @@ pub(crate) unsafe fn dv_state_append_exec(
 ) {
     unsafe {
         let mut st = (*build).am_state.cast::<CPreaggDvState>();
-        let max_deltas = (PG_MAX_ALLOC_SIZE / size_of::<CPreaggDvPart>()) as i32;
+        let max_deltas = (PG_MAX_ALLOC_SIZE / size_of::<CPreaggDvPart>()) as c_int;
         if st.is_null() {
             st = host_alloc_bytes(size_of::<CPreaggDvState>(), true).cast();
             (*build).am_state = st.cast();
-            (*st).base_rel = base_rel;
+            (*st).base_rel = base_rel.cast();
         }
         if (*st).ndeltas == (*st).cap {
             (*st).cap = ((*st).cap * 2).max(4).min(max_deltas);

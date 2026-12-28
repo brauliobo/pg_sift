@@ -1,6 +1,6 @@
 pub use crate::f2::consts::SIFT_TIER_OK;
 use crate::f2::storage::common::host_palloc;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::{ptr, slice};
 use sift_f2_tier::TierStatus;
 use sift_f2_tier::crypto::crc32c_extend;
@@ -54,7 +54,7 @@ pub(crate) unsafe fn write_tier_err(err: *mut SiftTierErrC, code: i32, msg: &str
     code
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tier_crc32c_extend(crc: u32, data: *const c_void, len: usize) -> u32 {
+pub unsafe extern "C" fn sift_tier_crc32c_extend(crc: u32, data: *const u8, len: usize) -> u32 {
     if len == 0 || data.is_null() {
         return crc;
     }

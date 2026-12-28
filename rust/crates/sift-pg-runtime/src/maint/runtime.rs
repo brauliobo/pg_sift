@@ -232,7 +232,10 @@ pub unsafe extern "C" fn sift_maint_assign_async(newval: bool, extra: *mut c_voi
     };
     configure(newval, mw, nap, src);
 }
-pub unsafe extern "C" fn sift_maint_assign_max_workers(newval: c_int, _extra: *mut c_void) {
+pub unsafe extern "C" fn sift_maint_assign_max_workers(
+    newval: c_int,
+    _extra: *mut sift_abi::handles::GucExtra,
+) {
     let (a, nap) = RT.with(|r| {
         let s = r.borrow();
         (s.async_on, s.naptime_ms)

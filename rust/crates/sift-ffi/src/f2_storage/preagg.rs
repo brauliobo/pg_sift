@@ -125,12 +125,15 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     sift_lookup_route_validate_header:
         crate::f2::preagg::lookup::route::sift_lookup_route_validate_header,
     sift_plan_budget_charge: crate::f2::preagg::lookup::route::sift_plan_budget_charge,
-    sift_derived_base_has_derived:
-        crate::f2::preagg::pdl::derived_am::sift_derived_base_has_derived,
+    sift_derived_base_has_derived: |a0| unsafe {
+        crate::f2::preagg::pdl::derived_am::sift_derived_base_has_derived(a0.cast())
+    },
     sift_derived_request_for_base:
         crate::f2::preagg::pdl::derived_am::sift_derived_request_for_base,
     sift_derived_base_oid: crate::f2::preagg::pdl::derived_bind::sift_derived_base_oid,
-    sift_derived_has_preagg: crate::f2::preagg::pdl::derived_bind::sift_derived_has_preagg,
+    sift_derived_has_preagg: |a0| unsafe {
+        crate::f2::preagg::pdl::derived_bind::sift_derived_has_preagg(a0.cast())
+    },
     sift_host_derived_corrupt: crate::f2::preagg::pdl::lookup::sift_host_lookup_corrupt,
     sift_host_derived_seg_corrupt:
         crate::f2::preagg::pdl::derived_run::sift_host_derived_seg_corrupt,

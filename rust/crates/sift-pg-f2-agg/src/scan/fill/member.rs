@@ -5,10 +5,9 @@ use super::{CAggCol, CAggDocCacheEntry, CAggMember, CAggScan, text_view_at};
 use crate::common::{err_failed, err_status, host_alloc_in, host_realloc_ptr};
 use crate::scan::batch::dict_code_rust;
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, SiftPgMemJbOpArgs, SiftPgScanExecOpArgs, SiftPgSfJsonOpArgs, mcxt_switch,
-    pg_exec_simple, sift_f2e_pg_varlena_bytes, sift_pg_mem_fetch_jsonb, sift_pg_mem_init_info,
-    sift_pg_mem_jb_op, sift_pg_scan_exec_op, sift_pg_scan_rel_meta, sift_pg_sf_json_op,
-    sift_pg_sf_stat_op,
+    CF2ScanRelMeta, mcxt_switch, pg_exec_simple, sift_f2e_pg_varlena_bytes,
+    sift_pg_mem_fetch_jsonb, sift_pg_mem_init_info, sift_pg_mem_jb_op, sift_pg_scan_exec_op,
+    sift_pg_scan_rel_meta, sift_pg_sf_json_op, sift_pg_sf_stat_op,
 };
 use crate::source::pred::CColView;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -19,6 +18,7 @@ use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLTAG_ARRAY, SIFT_COLTAG_JNULL, SIFT_COLTAG_OBJECT, SIFT_COLTAG_STRING,
     SIFT_COLTAG_UNKNOWN,
 };
+use sift_abi::handles::SiftAggVet;
 use sift_abi::pg::{JSONBOID, TEXTOID};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
@@ -156,7 +156,7 @@ pub(crate) unsafe fn member_new_impl(
                 if c_int::from(dl.parent) == (*m).group && !dl.path.is_null() {
                     let path_bytes = CStr::from_ptr(dl.path).to_bytes();
                     if path_bytes.windows(4).any(|w| w == b"#key") {
-                        (*m).key = l as i32;
+                        (*m).key = l as c_int;
                     }
                 }
             }
@@ -206,7 +206,11 @@ pub(crate) unsafe fn doc_cache_get_impl(
                 let ent = &*(*cache).add(i);
                 if ent.tid == tid && ent.att == att {
                     sift_pg_sf_stat_op(0, SIFT_EL_DOC_REREAD_CACHE_HITS, 1, 0);
-                    return if ent.isnull { ptr::null_mut() } else { ent.jb };
+                    return if ent.isnull {
+                        ptr::null_mut()
+                    } else {
+                        ent.jb.cast()
+                    };
                 }
             }
         }
@@ -247,13 +251,13 @@ pub(crate) unsafe fn doc_cache_get_impl(
             tid,
             att,
             isnull,
-            jb,
+            jb: jb.cast(),
         };
         jb
     }
 }
 pub unsafe extern "C" fn sift_f2_agg_doc_cache_get(
-    vet: *mut c_void,
+    vet: *mut SiftAggVet,
     stats: *mut CSiftAggScanStats,
     batch_cx: *mut HostMemCtx,
     cache: *mut *mut CAggDocCacheEntry,
@@ -263,12 +267,12 @@ pub unsafe extern "C" fn sift_f2_agg_doc_cache_get(
     last_tid: *mut u64,
     att: i16,
     tid: u64,
-) -> *mut c_void {
+) -> *mut sift_abi::handles::Jsonb {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
             out = doc_cache_get_impl(DocCacheGetImplArgs {
-                vet,
+                vet: vet.cast(),
                 stats,
                 batch_cx,
                 cache,
@@ -283,7 +287,7 @@ pub unsafe extern "C" fn sift_f2_agg_doc_cache_get(
             err_status(eb)
         });
     }
-    out
+    out.cast()
 }
 pub unsafe fn sift_f2_agg_dict_resolve_cached(
     cache_dict: *mut *const CSiftGranuleDict,
@@ -310,11 +314,11 @@ unsafe fn row_doc(s: &mut CAggScan, c: &CAggCol, tid: u64, err: *mut SiftErrBuf)
     unsafe {
         if s.reread.heap.is_null() {
             let old = mcxt_switch(s.cx);
-            sift_pg_scan_exec_op(SiftPgScanExecOpArgs {
+            sift_pg_scan_exec_op(crate::leaf::ops::scan_execution::SiftPgScanExecOpArgs {
                 op: 1,
                 a0: ptr::addr_of_mut!(s.reread).cast(),
-                b0: s.rows_rel,
-                c0: s.rows_snap,
+                b0: s.rows_rel.cast(),
+                c0: s.rows_snap.cast(),
                 d0: s.stats.cast(),
                 e0: ptr::null_mut(),
                 n: 0,
@@ -354,7 +358,7 @@ unsafe fn jsonb_cell(
             payload,
             len,
             s.batch_cx,
-            SiftPgMemJbOpArgs {
+            crate::leaf::ops::scan_filters::SiftPgMemJbOpArgs {
                 i_out: ptr::null_mut(),
                 pay_out: &mut pay_out,
                 plen_out: &mut plen_out,
@@ -388,7 +392,7 @@ pub(super) unsafe fn row_cell(
                 ptr::null(),
                 0,
                 ptr::null_mut(),
-                SiftPgMemJbOpArgs {
+                crate::leaf::ops::scan_filters::SiftPgMemJbOpArgs {
                     i_out: ptr::null_mut(),
                     pay_out: ptr::null_mut(),
                     plen_out: ptr::null_mut(),
@@ -401,21 +405,7 @@ pub(super) unsafe fn row_cell(
         let m = &*c.member;
         if m.numeric_match.is_null() && !m.length {
             let mut iv = 0i64;
-            if sift_pg_mem_jb_op(
-                1,
-                jb,
-                c,
-                ptr::null(),
-                0,
-                ptr::null_mut(),
-                SiftPgMemJbOpArgs {
-                    i_out: &mut iv,
-                    pay_out: ptr::null_mut(),
-                    plen_out: ptr::null_mut(),
-                    expr_out: ptr::null_mut(),
-                    err,
-                },
-            ) {
+            if mem_jb_int_op(1, jb.cast(), c, &mut iv, err) {
                 return Cell::int(iv);
             }
             return_on_error!(err, Cell::NULL);
@@ -431,7 +421,7 @@ pub(super) unsafe fn row_cell(
             jb.cast::<c_char>(),
             jb_size,
             (*s).batch_cx,
-            SiftPgMemJbOpArgs {
+            crate::leaf::ops::scan_filters::SiftPgMemJbOpArgs {
                 i_out: ptr::null_mut(),
                 pay_out: &mut pay_out,
                 plen_out: &mut plen_out,
@@ -515,7 +505,7 @@ unsafe fn not_array_cell(s: &mut CAggScan, tag: u8, err: &mut SiftErrBuf) -> Cel
             ptr::null(),
             0,
             s.batch_cx,
-            SiftPgMemJbOpArgs {
+            crate::leaf::ops::scan_filters::SiftPgMemJbOpArgs {
                 i_out: &mut is_obj,
                 pay_out: &mut pay_out,
                 plen_out: &mut plen_out,
@@ -631,10 +621,22 @@ unsafe fn jsonb_integer(
     let none = ptr::null_mut();
     unsafe {
         let cx = (*s).batch_cx;
-        ({
-            let __a = SiftPgSfJsonOpArgs::new(0.0, cx, out, none, ptr::null_mut(), err);
-            sift_pg_sf_json_op(op, 0, false, 0, cell.pay, cell.plen, __a)
-        }) != 0
+        sift_pg_sf_json_op(
+            op,
+            0,
+            false,
+            0,
+            cell.pay,
+            cell.plen,
+            crate::leaf::ops::scan_filters::SiftPgSfJsonOpArgs::new(
+                0.0,
+                cx,
+                out,
+                none,
+                ptr::null_mut(),
+                err,
+            ),
+        ) != 0
     }
 }
 pub(super) unsafe fn finish_member_cell(
@@ -648,21 +650,7 @@ pub(super) unsafe fn finish_member_cell(
         let mem = &*c.member;
         if !mem.numeric_match.is_null() {
             let mut wanted = 0i64;
-            let _ = sift_pg_mem_jb_op(
-                6,
-                ptr::null_mut(),
-                c,
-                ptr::null(),
-                0,
-                ptr::null_mut(),
-                SiftPgMemJbOpArgs {
-                    i_out: &mut wanted,
-                    pay_out: ptr::null_mut(),
-                    plen_out: ptr::null_mut(),
-                    expr_out: ptr::null_mut(),
-                    err,
-                },
-            );
+            let _ = mem_jb_int_op(6, ptr::null_mut(), c, &mut wanted, err);
             return_on_error!(err, Cell::NULL);
             let value = if m.kind == CellKind::Float && m.f == wanted as f64 && !f8_exact_int(m.f) {
                 row_cell(s, c, tid, err)
@@ -688,17 +676,7 @@ pub(super) unsafe fn finish_member_cell(
                 return row_cell(s, c, tid, err);
             }
             let (mut iv, mut fv) = (0i64, 0.0f64);
-            let res = {
-                let __a = SiftPgSfJsonOpArgs::new(
-                    m.f,
-                    ptr::null_mut(),
-                    &mut iv,
-                    &mut fv,
-                    ptr::null_mut(),
-                    &mut *err,
-                );
-                sift_pg_sf_json_op(2, c.typid, false, c.cls, ptr::null(), 0, __a)
-            };
+            let res = sf_json_float_op(c, m.f, &mut iv, &mut fv, err);
             if res == SAGG_JX_INEXACT {
                 return row_cell(s, c, tid, err);
             }
@@ -792,29 +770,24 @@ pub(super) unsafe fn put_cell(
         let (mut iv, mut fv) = (0i64, 0.0f64);
         let mut sv = CSiftStrView::empty();
         let res = if m.kind == CellKind::Float {
-            {
-                let __a = SiftPgSfJsonOpArgs::new(
-                    m.f,
-                    ptr::null_mut(),
-                    &mut iv,
-                    &mut fv,
-                    ptr::null_mut(),
-                    &mut *err,
-                );
-                sift_pg_sf_json_op(2, c.typid, false, c.cls, ptr::null(), 0, __a)
-            }
+            sf_json_float_op(c, m.f, &mut iv, &mut fv, err)
         } else if m.kind == CellKind::Jsonb {
-            {
-                let __a = SiftPgSfJsonOpArgs::new(
+            sift_pg_sf_json_op(
+                1,
+                c.typid,
+                c.jsonb_cast,
+                c.cls,
+                m.pay,
+                m.plen,
+                crate::leaf::ops::scan_filters::SiftPgSfJsonOpArgs::new(
                     0.0,
                     (*s).batch_cx,
                     &mut iv,
                     &mut fv,
                     &mut sv,
                     &mut *err,
-                );
-                sift_pg_sf_json_op(1, c.typid, c.jsonb_cast, c.cls, m.pay, m.plen, __a)
-            }
+                ),
+            )
         } else {
             0
         };
@@ -831,5 +804,56 @@ pub(super) unsafe fn put_cell(
         }
         set_valid(c, i);
         true
+    }
+}
+unsafe fn mem_jb_int_op(
+    op: i32,
+    jb: *mut u8,
+    c: &CAggCol,
+    i_out: *mut i64,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        sift_pg_mem_jb_op(
+            op,
+            jb.cast(),
+            c,
+            ptr::null(),
+            0,
+            ptr::null_mut(),
+            crate::leaf::ops::scan_filters::SiftPgMemJbOpArgs {
+                i_out,
+                pay_out: ptr::null_mut(),
+                plen_out: ptr::null_mut(),
+                expr_out: ptr::null_mut(),
+                err,
+            },
+        )
+    }
+}
+unsafe fn sf_json_float_op(
+    c: &CAggCol,
+    f: f64,
+    iv: *mut i64,
+    fv: *mut f64,
+    err: *mut SiftErrBuf,
+) -> i32 {
+    unsafe {
+        sift_pg_sf_json_op(
+            2,
+            c.typid,
+            false,
+            c.cls,
+            ptr::null(),
+            0,
+            crate::leaf::ops::scan_filters::SiftPgSfJsonOpArgs::new(
+                f,
+                ptr::null_mut(),
+                iv,
+                fv,
+                ptr::null_mut(),
+                &mut *err,
+            ),
+        )
     }
 }

@@ -119,7 +119,7 @@ pub unsafe fn host_alloc_in(
     bytes: usize,
     align: usize,
     zero: bool,
-) -> *mut c_void {
+) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes, align, zero, &mut eb) }
 }
@@ -275,7 +275,7 @@ pub unsafe fn sift_host_alloc_huge(
     align: usize,
     zero: bool,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut u8 {
     unsafe { crate::abi::handles::sift_host_alloc_huge(cx.cast(), bytes, align, zero, err) }
 }
 #[cfg(feature = "host-pg")]
@@ -302,7 +302,7 @@ pub unsafe fn host_alloc_huge(
     align: usize,
     zero: bool,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut u8, SiftStatus> {
     unsafe { allocate(cx, bytes, align, zero).map_err(|e| crate::guard::write_error(err, &e)) }
 }
 #[cfg(feature = "host-pg")]
@@ -311,29 +311,29 @@ pub(crate) unsafe fn allocate(
     bytes: usize,
     align: usize,
     zero: bool,
-) -> Result<*mut c_void, sift_host::SiftError> {
+) -> Result<*mut u8, sift_host::SiftError> {
     use crate::abi::pg_leaves::{MemoryContextAllocAligned, c_try, mcxt_alloc_huge, mcxt_cur};
     let target = if cx.is_null() { mcxt_cur() } else { cx };
     if align <= 8 {
-        return mcxt_alloc_huge(target, bytes, zero);
+        return mcxt_alloc_huge(target, bytes, zero).map(|p| p.cast());
     }
     let flags = 1 | if zero { 4 } else { 0 };
-    unsafe { c_try(|| MemoryContextAllocAligned(target, bytes, align, flags)) }
+    unsafe { c_try(|| MemoryContextAllocAligned(target, bytes, align, flags)).map(|p| p.cast()) }
 }
 #[inline]
 #[cfg(feature = "host-pg")]
 pub unsafe fn host_realloc_huge(
-    ptr: *mut c_void,
+    ptr: *mut u8,
     new_bytes: usize,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut u8, SiftStatus> {
     unsafe { resize(ptr, new_bytes).map_err(|e| crate::guard::write_error(err, &e)) }
 }
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn resize(
-    ptr: *mut c_void,
+    ptr: *mut u8,
     new_bytes: usize,
-) -> Result<*mut c_void, sift_host::SiftError> {
+) -> Result<*mut u8, sift_host::SiftError> {
     unsafe { crate::abi::pg_leaves::c_try(|| crate::abi::pg_sys::repalloc_huge(ptr, new_bytes)) }
 }
 #[inline]

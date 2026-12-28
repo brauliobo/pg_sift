@@ -27,7 +27,6 @@ use sift_pg_agg_plan::plan::abi::star::{CSiftStarProbe, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_plan::plan::node::pipe::exports::sift_agg_vec_fclause;
 use sift_pg_agg_plan::plan::star::probe::sift_star_apply;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_vec::VEC_WORDS;
 const CLAUSE_MAX_PREDS: usize = 32;
@@ -281,13 +280,13 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
                         (*s).batch_filter_all_true,
                     )
                 {
-                    ensure_col_leaves_impl(s, i as i32, (*s).bs.mask.as_ptr(), false, eb);
+                    ensure_col_leaves_impl(s, i as c_int, (*s).bs.mask.as_ptr(), false, eb);
                     if err_failed(eb) {
                         break;
                     }
                     fill_one_col_impl(FillOneColImplArgs {
                         s,
-                        i: i as i32,
+                        i: i as c_int,
                         views: f.views,
                         tid: f.tid,
                         score: f.score,
@@ -344,8 +343,8 @@ unsafe fn vec_raising(
         let sr = &*s;
         for k in 0..(sr.ncols.max(0) as usize) {
             if ptr::addr_of!((*sr.cols.add(k)).vec) == v {
-                return if col_raises_impl(s, r, k as i32, i) {
-                    k as i32
+                return if col_raises_impl(s, r, k as c_int, i) {
+                    k as c_int
                 } else {
                     -1
                 };
@@ -417,7 +416,7 @@ unsafe fn conds_raising(
         let mut atts = [0i32; 64];
         let n = sift_pg_sflt_pipe_op(SiftPgSfltPipeOpArgs {
             op: 4,
-            p: atts.len() as *mut c_void,
+            p: atts.len() as *mut _,
             a0: conds.cast_mut(),
             b0: conds2.cast_mut(),
             c0: atts.as_mut_ptr().cast(),
@@ -487,9 +486,9 @@ unsafe extern "C" fn raise_late_jexpr_cb(
                 p: p.cast(),
                 a0: b.cast(),
                 b0: (*lr.s).batch_cx.cast(),
-                c0: arg,
-                cb_i: late_any_slot_raising_cb as *const c_void,
-                cb_e: late_make_expr_cb as *const c_void,
+                c0: arg.cast(),
+                cb_i: (late_any_slot_raising_cb as *const u8).cast(),
+                cb_e: (late_make_expr_cb as *const u8).cast(),
                 err: eb,
             });
             err_status(eb)
@@ -531,7 +530,7 @@ unsafe fn derive_joined(s: *mut CAggScan, r: *const CAggRaises, i: c_int, err: *
         let spec = &*sr.spec;
         let x = &*spec.ext;
         let p = &*sr.pipe.cast::<CSiftAggPipe>();
-        let mut none: CSiftBatchSel = FromZeros::new_zeroed();
+        let mut none: CSiftBatchSel = core::mem::zeroed();
         none.n_raw = sr.bs.n_raw;
         let nd = sr.nderived.max(0) as usize;
         let mut joined = vec![false; nd.max(1)];
@@ -613,8 +612,8 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                 return false;
             }
         }
-        let mut g: CSiftAggPipeGate = FromZeros::new_zeroed();
-        g.raise = raise_late_row_cb as *const c_void;
+        let mut g: CSiftAggPipeGate = core::mem::zeroed();
+        g.raise = (raise_late_row_cb as *const u8).cast();
         g.raise_arg = ptr::addr_of!(lr).cast();
         for d in 0..(x.ndims.max(0) as usize) {
             let xd = &x.dim[d];
@@ -634,7 +633,11 @@ pub(crate) unsafe fn pipe_raise_row_impl(
             g.key_col[d] = k + 1;
         }
         for d_idx in 0..((x.ndims.max(0) as usize) + 1) {
-            let conds = if d_idx == 0 { x.resid } else { x.on[d_idx - 1] };
+            let conds = if d_idx == 0 {
+                x.resid
+            } else {
+                x.on[d_idx - 1].cast()
+            };
             let len = pg_list_len(conds.cast());
             let mut pos = 0u32;
             let mut fcol: c_int = -1;
@@ -657,8 +660,8 @@ pub(crate) unsafe fn pipe_raise_row_impl(
             let mut atts = [0i32; 64];
             let na = sift_pg_sflt_pipe_op(SiftPgSfltPipeOpArgs {
                 op: 4,
-                p: atts.len() as *mut c_void,
-                a0: x.jexpr,
+                p: atts.len() as *mut _,
+                a0: x.jexpr.cast(),
                 b0: ptr::null_mut(),
                 c0: atts.as_mut_ptr().cast(),
                 cb_i: ptr::null(),
@@ -689,7 +692,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
             if gcol >= 0 {
                 break;
             }
-            if sift_agg_vec_fclause(spec, j as i32) == 0 && *p.arg_slot.add(j) >= 0 {
+            if sift_agg_vec_fclause(spec, j as c_int) == 0 && *p.arg_slot.add(j) >= 0 {
                 gcol = slot_raising(s, r, *p.arg_slot.add(j), i);
             }
         }
@@ -698,26 +701,26 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                 if gcol >= 0 {
                     break;
                 }
-                if col_raises_impl(s, r, c as i32, i) {
-                    gcol = c as i32;
+                if col_raises_impl(s, r, c as c_int, i) {
+                    gcol = c as c_int;
                 }
             }
         }
         g.groups_col = gcol;
         g.raise_groups = gcol >= 0;
         if lazy_jexpr {
-            g.raise_jexpr = raise_late_jexpr_cb as *const c_void;
+            g.raise_jexpr = (raise_late_jexpr_cb as *const u8).cast();
         }
         let mut fcol_ptr: *mut c_int = ptr::null_mut();
         if !g.raise_groups {
             let mut ctx = ScanRaiseCtx { s, r, i };
             fcol_ptr = sift_pg_sflt_pipe_op(SiftPgSfltPipeOpArgs {
                 op: 0,
-                p: (*s).pipe,
+                p: (*s).pipe.cast(),
                 a0: ptr::addr_of_mut!(ctx).cast(),
                 b0: ptr::null_mut(),
                 c0: ptr::null(),
-                cb_i: scan_slot_raising_cb as *const c_void,
+                cb_i: (scan_slot_raising_cb as *const u8).cast(),
                 cb_e: ptr::null(),
                 err: &mut *err,
             })
@@ -738,7 +741,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         if !err_failed(err) {
             let _ = sift_pg_sflt_pipe_op(SiftPgSfltPipeOpArgs {
                 op: 1,
-                p: (*s).pipe,
+                p: (*s).pipe.cast(),
                 a0: (*s).fact.cast(),
                 b0: ptr::addr_of_mut!((*s).bs).cast(),
                 c0: ptr::addr_of!(g).cast(),

@@ -497,8 +497,8 @@ pub(crate) unsafe fn f1c_meta_upgrade_bm25_f21_rs(
     st
 }
 pub(crate) unsafe extern "C" fn rekey_cb(
-    m: *mut c_void,
-    _d: *mut c_void,
+    m: *mut sift_abi::handles::SiftMetaPageData,
+    _d: *mut sift_abi::handles::SiftDirectoryData,
     _x: *mut c_void,
     arg: *mut c_void,
 ) {
@@ -572,11 +572,11 @@ pub unsafe extern "C" fn sift_dir_read(index: *mut sift_abi::HostRel) -> *mut CS
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_read_range(
     index: *mut sift_abi::HostRel,
-    keys: *const c_void,
+    keys: *const sift_abi::handles::SiftKeyRange,
 ) -> *mut CSiftDirSnapshot {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |s, eb| {
-            dir_read_rs(index, true, keys, s, eb)
+            dir_read_rs(index, true, keys.cast(), s, eb)
         })
     }
 }

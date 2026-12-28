@@ -297,7 +297,6 @@ SiftStatus sift_pg_scope_test_text_to_cstring(void *p_0, void **p_1, int64 i_0, 
 		int			idx = (int) i_0;
 		(*p_1) = text_to_cstring(PG_GETARG_TEXT_PP(idx));
 	); }
-SiftStatus sift_pg_scope_test_value(uint64 u_1, uint64 *u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_2) = (Datum) u_1); }
 SiftStatus sift_pg_scope_test_cstring_get_text_datum(void *p_1, uint64 *u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_2) = CStringGetTextDatum((const char *) p_1)); }
 SiftStatus sift_pg_scope_test_direct_function_call1(void *p_1, uint64 *u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_2) = DirectFunctionCall1(jsonb_in, CStringGetDatum((const char *) p_1))); }
 SiftStatus sift_pg_scope_test_cstring_to_text_with_len(void *p_1, int64 i_0, uint64 *u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_2) = PointerGetDatum(cstring_to_text_with_len((const char *) p_1, (int) i_0))); }

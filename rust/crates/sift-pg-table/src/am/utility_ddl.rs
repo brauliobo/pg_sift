@@ -43,20 +43,23 @@ pub struct CEvTrigInfo {
 }
 fn alter_derived_tree(
     oid: u32,
-    stmt: *mut c_void,
-    cmds: *mut c_void,
+    stmt: *mut sift_abi::handles::AlterTableStmt,
+    cmds: *mut sift_abi::PgList,
     rebind: bool,
     tuning: bool,
 ) -> Result<(), SiftError> {
     let mut children: Vec<u32> = Vec::new();
-    alter_tree_step_leaf(oid, stmt, cmds, rebind, tuning, &mut children)?;
+    alter_tree_step_leaf(oid, stmt.cast(), cmds.cast(), rebind, tuning, &mut children)?;
     for child in children {
         alter_derived_tree(child, stmt, cmds, rebind, tuning)?;
     }
     alter_tree_finish_leaf(oid, rebind)
 }
-fn alter_index_options(stmt: *mut c_void, before: bool) -> Result<(), SiftError> {
-    let sc = alter_idx_scan_leaf(stmt)?;
+fn alter_index_options(
+    stmt: *mut sift_abi::handles::AlterTableStmt,
+    before: bool,
+) -> Result<(), SiftError> {
+    let sc = alter_idx_scan_leaf(stmt.cast())?;
     if !sc.has_opts {
         return Ok(());
     }
@@ -66,7 +69,7 @@ fn alter_index_options(stmt: *mut c_void, before: bool) -> Result<(), SiftError>
         } else {
             LOCK_SHARE_ROW_EXCL
         };
-        return alter_idx_lock_col_leaf(stmt, lock);
+        return alter_idx_lock_col_leaf(stmt.cast(), lock);
     }
     if sc.relid == INVALID_OID || !sc.is_derived {
         return Ok(());
@@ -75,7 +78,7 @@ fn alter_index_options(stmt: *mut c_void, before: bool) -> Result<(), SiftError>
         if !before || !sc.owns {
             return Ok(());
         }
-        let locked_oid = alter_idx_lock_part_leaf(stmt)?;
+        let locked_oid = alter_idx_lock_part_leaf(stmt.cast())?;
         if locked_oid == INVALID_OID {
             return Ok(());
         }
@@ -87,8 +90,8 @@ fn alter_index_options(stmt: *mut c_void, before: bool) -> Result<(), SiftError>
                 Some("Create a new derived index with the desired definition."),
             ));
         }
-        alter_derived_tree(locked_oid, stmt, sc.opts_list, sc.rebind, sc.tuning)?;
-        let _ = tbl_q(Q_UTIL_ALTER_SET_CMDS, stmt, sc.rem_list, 0);
+        alter_derived_tree(locked_oid, stmt, sc.opts_list.cast(), sc.rebind, sc.tuning)?;
+        let _ = tbl_q(Q_UTIL_ALTER_SET_CMDS, stmt.cast(), sc.rem_list.cast(), 0);
         return Ok(());
     }
     if before {
@@ -118,7 +121,7 @@ pub fn derived_ddl_dispatch(
     if ev.kind == 1 && ev.stmt.cast_const() != prepared_drop && !ev.concurrent {
         prepare_drop_indexes_leaf(ev.stmt, ptr::null_mut())?;
     } else if ev.kind == 2 {
-        alter_index_options(ev.stmt, ev.before)?;
+        alter_index_options(ev.stmt.cast(), ev.before)?;
     } else if ev.kind == 3 {
         if ev.before {
             if ev.rename_oid != INVALID_OID && ev.rename_owns_col {
@@ -141,7 +144,7 @@ pub fn derived_ddl_dispatch(
                     3,
                     oid,
                     ev.is_derived && ev.inh,
-                    usize::from(ev.is_derived) as *mut c_void,
+                    (usize::from(ev.is_derived) as *mut u8).cast(),
                 )?;
                 if is_part || ev.concurrent {
                     wake_built_index(oid)?;

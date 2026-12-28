@@ -23,7 +23,7 @@ pub struct CSiftDimStrItem {
     pub freq: u64,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftDimStrVec {
     pub items: *mut CSiftDimStrItem,
     pub n: u32,
@@ -246,7 +246,7 @@ pub(crate) fn dim_vec_add_impl(
                 host_palloc(bytes, false)? as *mut CSiftDimStrItem
             } else {
                 let np = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_f2b_hook_dim_repalloc(v.items as *mut c_void, bytes, output, eb)
+                    sift_f2b_hook_dim_repalloc((v.items as *mut u8).cast(), bytes, output, eb)
                 })?;
                 np as *mut CSiftDimStrItem
             };
@@ -323,15 +323,14 @@ pub(crate) unsafe fn sift_rs_f2b_dim_plan_unpack(
         Ok(())
     }
 }
-pub(crate) use crate::scope::store::dims::lin_rt::{
-    sift_f2b_hook_dim_plan_read_fs as sift_rs_f2b_dim_plan_read_fs,
-    sift_f2b_hook_dim_plan_write_fs as sift_rs_f2b_dim_plan_write_fs,
-};
+pub(crate) use crate::scope::store::dims::lin_rt::sift_f2b_hook_dim_plan_read_fs as sift_rs_f2b_dim_plan_read_fs;
+pub(crate) use crate::scope::store::dims::lin_rt::sift_f2b_hook_dim_plan_write_fs as sift_rs_f2b_dim_plan_write_fs;
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
     raw: *mut CSiftDimCand,
     nraw: u32,
     cfg: *mut c_void,
-    spec: *mut c_void,
+    spec: *mut sift_abi::handles::SiftAggSpec,
     plan: *mut CSiftScopeDimPlan,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -466,8 +465,8 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
             }
         }
         sift_f2b_hook_dims_finalize_apply(
-            cfg,
-            spec,
+            cfg.cast(),
+            spec.cast(),
             cands.as_ptr(),
             cands.len() as u32,
             rollups.as_ptr(),
@@ -477,8 +476,6 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
         Ok(())
     }
 }
-pub(crate) use crate::scope::store::dims::lin_rt::{
-    sift_f2b_hook_dims_from_p1_run as sift_rs_f2b_dims_from_p1,
-    sift_f2b_hook_dims_hold_run as sift_rs_f2b_dims_hold,
-    sift_f2b_hook_dims_layout_run as sift_rs_f2b_dims_layout,
-};
+pub(crate) use crate::scope::store::dims::lin_rt::sift_f2b_hook_dims_from_p1_run as sift_rs_f2b_dims_from_p1;
+pub(crate) use crate::scope::store::dims::lin_rt::sift_f2b_hook_dims_hold_run as sift_rs_f2b_dims_hold;
+pub(crate) use crate::scope::store::dims::lin_rt::sift_f2b_hook_dims_layout_run as sift_rs_f2b_dims_layout;

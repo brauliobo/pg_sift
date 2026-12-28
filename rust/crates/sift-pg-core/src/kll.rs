@@ -1,6 +1,6 @@
 use crate::c::{sift_host_alloc, sift_host_free};
 use crate::kll_wire::sift_kll_decode;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::{ptr, slice};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_sketches::kll::{KLL_MAX_LEVELS, KLL_MIN_LEVEL_CAP, Kll, dirty_ok};
@@ -57,7 +57,7 @@ pub(crate) fn kll_total_cap(k: u32, nlevels: usize) -> u32 {
     let mut by_depth = [0u32; KLL_MAX_LEVELS];
     kll_fill_caps(k, nlevels, &mut by_depth)
 }
-pub(crate) unsafe fn kll_alloc_in(cxt: *mut HostMemCtx, bytes: usize, align: usize) -> *mut c_void {
+pub(crate) unsafe fn kll_alloc_in(cxt: *mut HostMemCtx, bytes: usize, align: usize) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cxt, ptr::null_mut(), bytes, align, false, &mut eb) }
 }

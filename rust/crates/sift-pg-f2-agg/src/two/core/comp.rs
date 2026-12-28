@@ -55,14 +55,17 @@ pub unsafe extern "C" fn two_preagg_gran_set_new(cx: *mut HostMemCtx) -> *mut c_
             inner: TwoGranSet::new(),
         });
         let raw = (&mut *bx) as *mut TwoGranSetBox;
-        bx.cb.arg = raw.cast::<c_void>();
+        bx.cb.arg = raw.cast();
         let leaked = Box::into_raw(bx);
         unsafe { sift_f2pg_two_mcxt_reg_cb(cx, &raw mut (*leaked).cb) };
-        out = leaked.cast::<c_void>();
+        out = leaked.cast();
     });
     out
 }
-pub(crate) unsafe fn gran_set_contains(s: *const c_void, o: *const CSiftF2GranOffer) -> bool {
+pub(crate) unsafe fn gran_set_contains(
+    s: *const TwoGranSetBox,
+    o: *const CSiftF2GranOffer,
+) -> bool {
     if s.is_null() || o.is_null() {
         return false;
     }
@@ -75,7 +78,7 @@ pub(crate) unsafe fn gran_set_contains(s: *const c_void, o: *const CSiftF2GranOf
             .contains(relid, desc.part_gen, offer.gd.is_null(), offer.g)
     }
 }
-pub(crate) unsafe fn two_preagg_gran_set_add(s: *mut c_void, o: *const CSiftF2GranOffer) {
+pub(crate) unsafe fn two_preagg_gran_set_add(s: *mut TwoGranSetBox, o: *const CSiftF2GranOffer) {
     if s.is_null() || o.is_null() {
         return;
     }
@@ -96,20 +99,18 @@ pub(crate) unsafe fn two_preagg_pair_gran_ok(
     ctx: &CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    unsafe {
-        let s = if ctx.ext.is_null() {
-            ptr::null()
-        } else {
-            (*ctx.ext).pair_check_grans as *const c_void
-        };
-        s.is_null() || { gran_set_contains(s, o) }
-    }
+    let s = if ctx.ext.is_null() {
+        ptr::null()
+    } else {
+        unsafe { (*ctx.ext).pair_check_grans as *const u8 }
+    };
+    s.is_null() || unsafe { gran_set_contains(s.cast(), o) }
 }
 pub(crate) unsafe fn two_preagg_pair_note_gran(ctx: &CTwoPreaggCtx, o: *const CSiftF2GranOffer) {
     unsafe {
-        two_preagg_gran_set_add(ctx.served, o);
+        two_preagg_gran_set_add(ctx.served.cast(), o);
         if !ctx.ext.is_null() {
-            two_preagg_gran_set_add((*ctx.ext).pair_ok_grans, o);
+            two_preagg_gran_set_add((*ctx.ext).pair_ok_grans.cast(), o);
         }
     }
 }
@@ -117,7 +118,7 @@ pub(crate) unsafe extern "C" fn two_preagg_gran_set_skip(
     arg: *mut c_void,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    unsafe { gran_set_contains(arg, o) }
+    unsafe { gran_set_contains(arg.cast(), o) }
 }
 pub unsafe extern "C" fn sift_two_payload_equal(
     dim: *const CSiftStarDim,
@@ -172,7 +173,7 @@ fn lookup_common_distinct_dim(dim: &CSiftStarDim, group_pay: u32, common_pay: u3
     }
 }
 pub unsafe extern "C" fn two_preagg_lookup_distinct_ok(
-    star: *const c_void,
+    star: *const sift_abi::handles::SiftAggStarRun,
     ext: *const CSiftTwoExtPlan,
 ) -> bool {
     unsafe {
@@ -181,7 +182,7 @@ pub unsafe extern "C" fn two_preagg_lookup_distinct_ok(
         }
         let e = &*ext;
         if e.mapping_entity_dim >= 0 {
-            let dim = sift_agg_star_dim_try(star, e.mapping_entity_dim);
+            let dim = sift_agg_star_dim_try(star.cast(), e.mapping_entity_dim);
             if dim.is_null() {
                 return false;
             }
@@ -199,7 +200,7 @@ pub unsafe extern "C" fn two_preagg_lookup_distinct_ok(
         while m != 0 {
             let d = m.trailing_zeros() as usize;
             m &= m - 1;
-            let dim = sift_agg_star_dim_try(star, d as i32);
+            let dim = sift_agg_star_dim_try(star.cast(), d as c_int);
             if dim.is_null() {
                 return false;
             }
@@ -401,7 +402,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
         }
         for s in 0..(ext.n_spine_keys.max(0) as usize) {
             if ext.spine_keys[s].kind == TWO_KEY_ATTR {
-                let typid = sift_f2pg_two_list_expr_type(ext.spine_cell_keys.cast(), s as i32);
+                let typid = sift_f2pg_two_list_expr_type(ext.spine_cell_keys.cast(), s as c_int);
                 if !bind_attr_key(BindAttrKeyArgs {
                     o,
                     cd: &*cd,
@@ -474,7 +475,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                 for k in 0..(pp.hdr.ncubes as usize) {
                     let cand = &pp.cube[k] as *const _ as *const CSiftPreaggCubeDesc;
                     if match_companion_cube(ctx, offer, cdr, &*cand, f_phys, f_kind, pb) {
-                        pb.comp_cube = k as i32;
+                        pb.comp_cube = k as c_int;
                         break;
                     }
                 }

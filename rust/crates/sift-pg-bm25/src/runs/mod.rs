@@ -49,7 +49,7 @@ pub struct CSiftRun {
     pub sum_dl: u64,
     pub trailer: u64,
     pub level: c_int,
-    pub fileset: *mut c_void,
+    pub fileset: *mut sift_abi::handles::FileSet,
     pub worker: c_int,
     pub id: c_int,
     pub nfields: c_int,
@@ -129,7 +129,7 @@ sift_pg_base::from_zeros!(CBatch);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CRunHome {
-    pub fileset: *mut c_void,
+    pub fileset: *mut sift_abi::handles::FileSet,
     pub arena: *mut c_void,
     pub worker: c_int,
     pub nfiles: c_int,

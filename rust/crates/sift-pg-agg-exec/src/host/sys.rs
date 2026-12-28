@@ -1,5 +1,5 @@
-//! Hooks into `sift-ffi`'s sys side.
-
+#[cfg(feature = "host-pg")]
+use sift_abi::handles::{SiftErrCtx, SiftParArenas, SiftParCfg, SiftParOps};
 crate::agg_exec_hooks! {
     sys: SysHooks;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_cache_register(kind: *const crate::shared::sys::crt_cachebudget::CCacheKind);
@@ -7,8 +7,8 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_cache_delete_context(cx: *mut sift_abi::HostMemCtx);
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_xact_callback(fn_ptr: crate::shared::sys::crt_dispatch::CXactCb, arg: *mut core::ffi::c_void) -> i32;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_xact_touch();
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_errctx_pop(ctx: *mut core::ffi::c_void);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_errctx_push(ctx: *mut core::ffi::c_void, relid: u32);
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_errctx_pop(ctx: *mut SiftErrCtx);
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_errctx_push(ctx: *mut SiftErrCtx, relid: u32);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_explain_begin(ln: *mut sift_pg_base::abi::engine::CExplainLine, es: *mut sift_abi::PgExplainState, label: *const core::ffi::c_char);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_explain_end(ln_ptr: *mut sift_pg_base::abi::engine::CExplainLine);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_explain_int(ln_ptr: *mut sift_pg_base::abi::engine::CExplainLine, prop: *const core::ffi::c_char, unit: *const core::ffi::c_char, words: *const core::ffi::c_char, v: i64, flags: i32);
@@ -21,23 +21,23 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_explain_resource(es: *mut sift_abi::PgExplainState, id: core::ffi::c_int);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_parallel_check_build();
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_morsel_init(q: *mut sift_pg_core::sys::runtime::shm_morsel::CMorselQueue, n_parts: u32, granules: *const u32, n_participants: u32);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_par_arenas_create(cx: *mut core::ffi::c_void, nthreads: u32, scratch_bytes: usize, state_bytes: usize, work_bytes: usize) -> *mut core::ffi::c_void;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_par_run(cfg: *const core::ffi::c_void, ops: *const core::ffi::c_void, ctx: *mut core::ffi::c_void, arenas: *mut core::ffi::c_void, rel: *mut sift_abi::HostRel) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_par_arenas_create(cx: *mut sift_abi::HostMemCtx, nthreads: u32, scratch_bytes: usize, state_bytes: usize, work_bytes: usize) -> *mut SiftParArenas;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_par_run(cfg: *const SiftParCfg, ops: *const SiftParOps, ctx: *mut core::ffi::c_void, arenas: *mut SiftParArenas, rel: *mut sift_abi::HostRel) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_progress_explain(es: *mut sift_abi::PgExplainState, phase: core::ffi::c_int, row: *const core::ffi::c_void);
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_mem_allocset_create(parent: *mut sift_abi::HostMemCtx, name: *const core::ffi::c_char) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_mem_allocset_create(parent: *mut sift_abi::HostMemCtx, name: *const core::ffi::c_char) -> *mut sift_abi::HostMemCtx;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_mem_allocset_exact_create(parent: *mut sift_abi::HostMemCtx, name: *const core::ffi::c_char) -> *mut sift_abi::HostMemCtx;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_mem_commit(grant: *mut core::ffi::c_void, cx: *mut sift_abi::HostMemCtx, bytes: usize);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_shm_register_before_exit(func: crate::shared::sys::shm_budget::PgOnExitCb, arg: usize);
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_struct_epoch_hold(rel: *mut sift_abi::HostRel, owner: *mut core::ffi::c_void) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *const core::ffi::c_void;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_store_ops_require(relid: u32, is_table: bool) -> *const core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_struct_epoch_hold(rel: *mut sift_abi::HostRel, owner: *mut sift_abi::HostMemCtx) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *const sift_abi::handles::SiftStoreOps;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_store_ops_require(relid: u32, is_table: bool) -> *const sift_abi::handles::SiftStoreOps;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_store_order_ops(relid: u32, is_table: bool) -> *const core::ffi::c_void;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_mem_budget_bytes(cls: i32, nparticipants: i32, noperators: i32) -> usize;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_mem_init_slice(t: *mut core::ffi::c_void, name: *const core::ffi::c_char, cx: *mut sift_abi::HostMemCtx, owns_cx: bool, cls: i32, budget: usize);
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_mem_init_slice(t: *mut sift_abi::HostMemTracker, name: *const core::ffi::c_char, cx: *mut sift_abi::HostMemCtx, owns_cx: bool, cls: i32, budget: usize);
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_mem_raw_bytes(cls: i32) -> usize;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_mem_release_os(freed_bytes: usize);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_mem_used(t: *mut core::ffi::c_void) -> usize;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_progress_finish(cx: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_mem_used(t: *mut sift_abi::HostMemTracker) -> usize;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_progress_finish(cx: *mut sift_abi::HostMemCtx) -> *mut core::ffi::c_void;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_progress_value(id: i32, value: u64);
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_morsel_size(n_parts: u32) -> usize;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_par_pool_threads() -> core::ffi::c_int;

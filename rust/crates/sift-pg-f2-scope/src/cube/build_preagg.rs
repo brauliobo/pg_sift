@@ -576,7 +576,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             src,
             base_gidx,
             ngranules,
-            ptr::from_mut(&mut ctx).cast::<c_void>(),
+            ptr::from_mut(&mut ctx).cast(),
             &mut ok,
             err,
         );

@@ -278,7 +278,7 @@ impl<'a> TidMergeRs<'a> {
                 return Ok(u32::MAX);
             }
             if t.buf.is_null() {
-                unsafe { sift_rs_mw_take(t.win, &mut t.buf) }?;
+                unsafe { sift_rs_mw_take(t.win.cast(), &mut t.buf) }?;
             }
             unsafe {
                 sift_cbatch_reset(t.buf, 0);
@@ -307,7 +307,7 @@ impl<'a> TidInputs for TidMergeRs<'a> {
     fn take(&mut self, i: usize, sb: u32) -> Result<(), SiftError> {
         unsafe {
             let mut b = ptr::null_mut();
-            sift_rs_mw_take(self.win, &mut b)?;
+            sift_rs_mw_take(self.win.cast(), &mut b)?;
             if !self.tin[i].seg.is_null() {
                 if self.tin[i].last != u32::MAX && sb <= self.tin[i].last {
                     return Err(SiftError::corrupt_index(format!(
@@ -346,7 +346,7 @@ impl<'a> TidInputs for TidMergeRs<'a> {
                 }
             }
             if (*b).nrows > 0 {
-                sift_rs_mw_add(self.win, b, sb)
+                sift_rs_mw_add(self.win.cast(), b, sb)
             } else {
                 sift_rs_mw_discard(self.win, b);
                 Ok(())
@@ -361,7 +361,7 @@ impl<'a> TidInputs for TidMergeRs<'a> {
         };
         ac.execute()?;
         let mut rows = ptr::null_mut();
-        unsafe { sift_rs_mw_rows(self.win, sb, &mut rows) }?;
+        unsafe { sift_rs_mw_rows(self.win.cast(), sb, &mut rows) }?;
         if !rows.is_null() {
             self.o.held = unsafe { sift_rs_mw_peak(self.win) };
             if self.o.w.is_null() {

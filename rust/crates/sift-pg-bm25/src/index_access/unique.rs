@@ -29,24 +29,23 @@ use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_bm25::mig_heavy::unique::{Probe, UniqueHost, probe_locked};
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 use std::collections::HashSet;
 unsafe extern "C" fn unique_bloom_cb(arg: *mut c_void, bloom: *const u64, nwords: c_int) -> bool {
     let (words, h) = unsafe { (opt_slice(bloom, nwords.max(0) as usize), *arg.cast::<u32>()) };
     sift_bm25::wbuf_codec::wbuf_bloom_has(words, h)
 }
 fn scan_seg_candidates(
-    seg: *mut c_void,
+    seg: *mut CSiftSegment,
     term: &[u8; SIFT_UNIQUE_TERM_BYTES],
     cx: *mut sift_abi::HostMemCtx,
     found: &mut Vec<u64>,
 ) -> Result<(), SiftError> {
-    let mut info: crate::SiftTermInfo = FromZeros::new_zeroed();
+    let mut info: crate::SiftTermInfo = unsafe { core::mem::zeroed() };
     let hit = guarded_call(|| unsafe {
         crate::seg_live_api::sift_seg_lookup(
             seg.cast(),
             term.as_ptr().cast(),
-            SIFT_UNIQUE_TERM_BYTES as i32,
+            SIFT_UNIQUE_TERM_BYTES as c_int,
             &mut info,
         )
     })?;
@@ -86,7 +85,7 @@ fn scan_seg_candidates(
                     crate::seg_live_api::sift_seg_live_mask(
                         seg.cast(),
                         gid,
-                        page as i32,
+                        page as c_int,
                         mask.as_mut_ptr(),
                     );
                 })?;
@@ -125,7 +124,7 @@ fn scan_wbuf_candidates(
                 entry,
                 cx,
                 Some(unique_bloom_cb),
-                (&raw mut hash).cast::<c_void>(),
+                (&raw mut hash).cast(),
             )
         })?;
         let res = (|| {
@@ -161,10 +160,10 @@ struct CachedSeg {
     seg: *mut c_void,
     mcxt: *mut sift_abi::HostMemCtx,
 }
-struct Prober {
+pub(crate) struct Prober {
     index: *mut sift_abi::HostRel,
     heap: *mut sift_abi::HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
     estate: *mut sift_abi::PgExecutorState,
     slot: *mut sift_abi::HostSlot,
     fetch: *mut c_void,
@@ -206,7 +205,7 @@ impl Prober {
         Ok(Self {
             index,
             heap,
-            info,
+            info: info.cast(),
             estate: estate.cast(),
             slot,
             fetch,
@@ -268,109 +267,110 @@ fn scan_candidates(
     seen: Option<&DirSnapshotInfo>,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(Vec<u64>, DirSnapshotInfo), SiftError> {
-    unsafe {
-        bm25a_phase_visit(VISIT_UNIQUE_CANDIDATES);
-        let mut term = [0u8; SIFT_UNIQUE_TERM_BYTES];
-        sift_bm25_unique_term(key, term.as_mut_ptr().cast::<c_char>());
-        let hash = sift_term_hash(
+    bm25a_phase_visit(VISIT_UNIQUE_CANDIDATES);
+    let mut term = [0u8; SIFT_UNIQUE_TERM_BYTES];
+    unsafe { sift_bm25_unique_term(key, term.as_mut_ptr().cast::<c_char>()) };
+    let hash = unsafe {
+        sift_term_hash(
             term.as_ptr().cast::<c_char>(),
-            SIFT_UNIQUE_TERM_BYTES as i32,
-        );
-        let (mut dir, mut meta) = (ptr::null_mut(), Bm25aDirMeta::default());
-        (bm25a_unique_dir_read_try(p.index, layout, &mut dir, &mut meta))?;
-        let segcx = super::create_child_mcxt(cx, c"sift unique key probe", true)?;
-        let res = (|| {
-            let nsegs = meta.nsegs.max(0) as usize;
-            let budget = (bm25a_work_mem_kb().max(0) as usize) * 1024;
-            if let Some(s) = seen {
-                if s.version != meta.version {
-                    bm25a_phase_visit(VISIT_UNIQUE_SEEN_GENS);
-                }
+            SIFT_UNIQUE_TERM_BYTES as c_int,
+        )
+    };
+    let mut dir = ptr::null_mut();
+    let mut meta = Bm25aDirMeta::default();
+    unsafe { bm25a_unique_dir_read_try(p.index, layout, &mut dir, &mut meta) }?;
+    let segcx = super::create_child_mcxt(cx, c"sift unique key probe", true)?;
+    let res = (|| {
+        let nsegs = meta.nsegs.max(0) as usize;
+        let budget = (bm25a_work_mem_kb().max(0) as usize) * 1024;
+        if let Some(s) = seen {
+            if s.version != meta.version {
+                bm25a_phase_visit(VISIT_UNIQUE_SEEN_GENS);
             }
-            if !p.segcx.is_null() && (!p.segs_valid || p.dir_version != meta.version) {
-                bm25a_mcxt_reset(p.segcx);
-                p.segs.clear();
-                let ptr_bytes = nsegs.max(1) * core::mem::size_of::<*mut c_void>();
-                if ptr_bytes <= budget {
-                    p.segs.resize_with(nsegs, || None);
-                    p.segs_valid = true;
+        }
+        if !p.segcx.is_null() && (!p.segs_valid || p.dir_version != meta.version) {
+            unsafe { bm25a_mcxt_reset(p.segcx) };
+            p.segs.clear();
+            let ptr_bytes = nsegs.max(1) * core::mem::size_of::<*mut c_void>();
+            if ptr_bytes <= budget {
+                p.segs.resize_with(nsegs, || None);
+                p.segs_valid = true;
+            } else {
+                p.segs_valid = false;
+            }
+            p.held = unsafe { bm25a_mcxt_mem_allocated(p.segcx, false) };
+            p.dir_version = meta.version;
+        }
+        let mut found: Vec<u64> = Vec::new();
+        let mut cur_gens = HashSet::new();
+        for i in 0..nsegs {
+            let mut e = SiftSegEntry::default();
+            unsafe { bm25a_unique_dir_entry(dir, i as c_int, &mut e) };
+            if e.kind == SIFT_SEG_IMMUTABLE {
+                cur_gens.insert(e.seg_gen);
+                if let Some(s) = seen {
+                    if s.version == meta.version || s.imm_gens.contains(&e.seg_gen) {
+                        continue;
+                    }
+                }
+                let cached = if p.segs_valid && i < p.segs.len() {
+                    p.segs[i].take()
                 } else {
-                    p.segs_valid = false;
-                }
-                p.held = bm25a_mcxt_mem_allocated(p.segcx, false);
-                p.dir_version = meta.version;
-            }
-            let mut found: Vec<u64> = Vec::new();
-            let mut cur_gens = HashSet::new();
-            for i in 0..nsegs {
-                let mut e = SiftSegEntry::default();
-                bm25a_unique_dir_entry(dir, i as i32, &mut e);
-                if e.kind == SIFT_SEG_IMMUTABLE {
-                    cur_gens.insert(e.seg_gen);
-                    if let Some(s) = seen {
-                        if s.version == meta.version || s.imm_gens.contains(&e.seg_gen) {
-                            continue;
-                        }
-                    }
-                    let cached = if p.segs_valid && i < p.segs.len() {
-                        p.segs[i].take()
+                    None
+                };
+                let (seg, seg_mcxt, is_dedicated) = if let Some(cs) = cached {
+                    p.held = p
+                        .held
+                        .saturating_sub(unsafe { bm25a_mcxt_mem_allocated(cs.mcxt, false) });
+                    (cs.seg, cs.mcxt, true)
+                } else if p.segs_valid && p.held < budget {
+                    let (s, mc) = sift_pg_base::guard::host_out(
+                        (ptr::null_mut(), ptr::null_mut()),
+                        |(s, mc), eb| unsafe {
+                            bm25a_unique_seg_open_try(p.index, &e, false, segcx, s, mc, eb)
+                        },
+                    )?;
+                    (s, mc, true)
+                } else {
+                    let (s, mc) = sift_pg_base::guard::host_out(
+                        (ptr::null_mut(), ptr::null_mut()),
+                        |(s, mc), eb| unsafe {
+                            bm25a_unique_seg_open_try(p.index, &e, true, segcx, s, mc, eb)
+                        },
+                    )?;
+                    (s, mc, false)
+                };
+                let scan_res = scan_seg_candidates(seg.cast(), &term, segcx, &mut found);
+                unsafe { bm25a_unique_seg_close(seg) };
+                if is_dedicated {
+                    let bytes = unsafe { bm25a_mcxt_mem_allocated(seg_mcxt, false) };
+                    if scan_res.is_ok() && p.held + bytes <= budget && i < p.segs.len() {
+                        unsafe { bm25a_mcxt_set_parent(seg_mcxt, p.segcx) };
+                        p.segs[i] = Some(CachedSeg {
+                            seg,
+                            mcxt: seg_mcxt,
+                        });
+                        p.held += bytes;
                     } else {
-                        None
-                    };
-                    let (seg, seg_mcxt, is_dedicated) = if let Some(cs) = cached {
-                        p.held = p
-                            .held
-                            .saturating_sub(bm25a_mcxt_mem_allocated(cs.mcxt, false));
-                        (cs.seg, cs.mcxt, true)
-                    } else if p.segs_valid && p.held < budget {
-                        let (s, mc) = sift_pg_base::guard::host_out(
-                            (ptr::null_mut(), ptr::null_mut()),
-                            |(s, mc), eb| {
-                                bm25a_unique_seg_open_try(p.index, &e, false, segcx, s, mc, eb)
-                            },
-                        )?;
-                        (s, mc, true)
-                    } else {
-                        let (s, mc) = sift_pg_base::guard::host_out(
-                            (ptr::null_mut(), ptr::null_mut()),
-                            |(s, mc), eb| {
-                                bm25a_unique_seg_open_try(p.index, &e, true, segcx, s, mc, eb)
-                            },
-                        )?;
-                        (s, mc, false)
-                    };
-                    let scan_res = scan_seg_candidates(seg, &term, segcx, &mut found);
-                    bm25a_unique_seg_close(seg);
-                    if is_dedicated {
-                        let bytes = bm25a_mcxt_mem_allocated(seg_mcxt, false);
-                        if scan_res.is_ok() && p.held + bytes <= budget && i < p.segs.len() {
-                            bm25a_mcxt_set_parent(seg_mcxt, p.segcx);
-                            p.segs[i] = Some(CachedSeg {
-                                seg,
-                                mcxt: seg_mcxt,
-                            });
-                            p.held += bytes;
-                        } else {
-                            bm25a_mcxt_delete(seg_mcxt);
-                        }
+                        unsafe { bm25a_mcxt_delete(seg_mcxt) };
                     }
-                    scan_res?;
-                } else if all || seen.is_some() {
-                    scan_wbuf_candidates(p.index, &e, &term, hash, segcx, &mut found)?;
                 }
-                bm25a_mcxt_reset(segcx);
+                scan_res?;
+            } else if all || seen.is_some() {
+                scan_wbuf_candidates(p.index, &e, &term, hash, segcx, &mut found)?;
             }
-            Ok((
-                found,
-                DirSnapshotInfo {
-                    version: meta.version,
-                    imm_gens: cur_gens,
-                },
-            ))
-        })();
-        bm25a_mcxt_delete(segcx);
-        res
-    }
+            unsafe { bm25a_mcxt_reset(segcx) };
+        }
+        Ok((
+            found,
+            DirSnapshotInfo {
+                version: meta.version,
+                imm_gens: cur_gens,
+            },
+        ))
+    })();
+    unsafe { bm25a_mcxt_delete(segcx) };
+    res
 }
 struct LockedProbeHost<'a> {
     p: &'a mut Prober,
@@ -524,54 +524,52 @@ pub(crate) fn unique_twins_vec(
     keys: *const c_void,
     nkeys: c_int,
 ) -> Result<Vec<u64>, SiftError> {
-    unsafe {
-        let mut values = [0u64; INDEX_MAX_KEYS];
-        let mut isnull = [false; INDEX_MAX_KEYS];
-        for k in 0..nkeys {
-            let mut sk = Bm25aScanKey::default();
-            bm25a_am_scan_get_key(keys, k, &mut sk);
-            let idx = (sk.attno - 1).max(0) as usize;
-            if idx < INDEX_MAX_KEYS {
-                values[idx] = sk.arg;
-                isnull[idx] = sk.is_null;
-            }
+    let mut values = [0u64; INDEX_MAX_KEYS];
+    let mut isnull = [false; INDEX_MAX_KEYS];
+    for k in 0..nkeys {
+        let mut sk = Bm25aScanKey::default();
+        unsafe { bm25a_am_scan_get_key(keys, k, &mut sk) };
+        let idx = (sk.attno - 1).max(0) as usize;
+        if idx < INDEX_MAX_KEYS {
+            values[idx] = sk.arg;
+            isnull[idx] = sk.is_null;
         }
-        let mut info = Bm25aIndexInfo::default();
-        bm25a_index_info(index, &mut info);
-        if !info.is_unique {
-            return Ok(Vec::new());
-        }
-        let cur_cx = bm25a_mcxt_current();
-        let dkeys_buf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            bm25a_palloc_try(cur_cx, 4096, true, false, output, eb)
-        })?;
-        bm25a_doc_keys_init_try(index, dkeys_buf, cur_cx, true)?;
-        let Some(key) = keys_unique_impl(dkeys_buf, values.as_ptr(), isnull.as_ptr())? else {
-            bm25a_pfree(dkeys_buf);
-            return Ok(Vec::new());
-        };
-        bm25a_pfree(dkeys_buf);
-        let mut cfg = crate::index_access::zeroed_analyzer_cfg();
-        (bm25a_analyzer_cfg_from_index_try(index, &mut cfg))?;
-        let mut p = Prober::open(heap, index, ptr::null_mut())?;
-        let (cands, _) = scan_candidates(&mut p, key, cfg.hash, true, None, cur_cx)?;
-        let mut twins = Vec::new();
-        for cand in cands {
-            let (blk, off) = unpack_tid(cand);
-            let out = p.probe_row(blk, off, values.as_ptr(), isnull.as_ptr())?;
-            if out.status != 0 {
-                twins.push(cand);
-            }
-        }
-        Ok(twins)
     }
+    let mut info = Bm25aIndexInfo::default();
+    unsafe { bm25a_index_info(index, &mut info) };
+    if !info.is_unique {
+        return Ok(Vec::new());
+    }
+    let cur_cx = unsafe { bm25a_mcxt_current() };
+    let dkeys_buf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        bm25a_palloc_try(cur_cx, 4096, true, false, output, eb)
+    })?;
+    unsafe { bm25a_doc_keys_init_try(index, dkeys_buf.cast(), cur_cx, true) }?;
+    let Some(key) = keys_unique_impl(dkeys_buf, values.as_ptr(), isnull.as_ptr())? else {
+        unsafe { bm25a_pfree(dkeys_buf.cast()) };
+        return Ok(Vec::new());
+    };
+    unsafe { bm25a_pfree(dkeys_buf.cast()) };
+    let mut cfg = crate::index_access::zeroed_analyzer_cfg();
+    unsafe { bm25a_analyzer_cfg_from_index_try(index, &mut cfg) }?;
+    let mut p = Prober::open(heap, index, ptr::null_mut())?;
+    let (cands, _) = scan_candidates(&mut p, key, cfg.hash, true, None, cur_cx)?;
+    let mut twins = Vec::new();
+    for cand in cands {
+        let (blk, off) = unpack_tid(cand);
+        let out = p.probe_row(blk, off, values.as_ptr(), isnull.as_ptr())?;
+        if out.status != 0 {
+            twins.push(cand);
+        }
+    }
+    Ok(twins)
 }
 /* ---- Build-time unique checker (`SiftUniqueBuild`) ---- */
 pub(crate) struct UniqueBuilder {
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    desc: *mut c_void,
-    sort: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
+    sort: *mut sift_abi::handles::Tuplesortstate,
     put: *mut sift_abi::HostSlot,
     finished: bool,
 }
@@ -585,7 +583,7 @@ impl UniqueBuilder {
         let work_kb: c_int = if budget <= (256usize << 10) {
             64
         } else {
-            (budget / 1024).max(64) as i32
+            (budget / 1024).max(64) as c_int
         };
         let (mut desc, mut sort, mut put) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         with_mcxt(cx, || unsafe {
@@ -596,7 +594,7 @@ impl UniqueBuilder {
         Ok(Self {
             heap,
             index,
-            desc,
+            desc: desc.cast(),
             sort,
             put: put.cast(),
             finished: false,
@@ -622,7 +620,7 @@ impl UniqueBuilder {
         let row = Prober::open(self.heap, self.index, ptr::null_mut())?;
         bm25a_mem_sample();
         let got = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            bm25a_unique_tsort_perform_try(self.desc, self.sort, output, eb)
+            bm25a_unique_tsort_perform_try(self.desc.cast(), self.sort, output, eb)
         })?;
         bm25a_mem_sample();
         let res = (|| {
@@ -706,12 +704,12 @@ pub unsafe fn sift_bm25_unique_probe(
             let p = Prober::open(heap, index, segcx)?;
             let clean_cx = super::create_child_mcxt(cx, c"sift unique probe cleanup", false)?;
             let ptr = unsafe { register_box_drop(clean_cx, Box::new(p)) }?;
-            Ok(ptr.cast::<c_void>())
+            Ok(ptr.cast())
         })
     })
 }
 pub unsafe fn sift_bm25_unique_check(
-    prober: *mut c_void,
+    prober: *mut Prober,
     values: *const u64,
     isnull: *const bool,
     tid: *const c_void,
@@ -719,24 +717,22 @@ pub unsafe fn sift_bm25_unique_check(
     key: u64,
     layout: u32,
 ) -> bool {
-    unsafe {
-        pg_call(ptr::null_mut(), || {
-            let p = &mut *(prober.cast::<Prober>());
-            let tp = tid.cast::<u16>();
-            let blk = (u32::from(*tp) << 16) | u32::from(*tp.add(1));
-            let off = *tp.add(2);
-            unique_check_impl(UniqueCheckImplArgs {
-                p,
-                values,
-                isnull,
-                self_blk: blk,
-                self_off: off,
-                check,
-                key,
-                layout,
-            })
+    pg_call(ptr::null_mut(), || {
+        let p = unsafe { &mut *(prober) };
+        let tp = tid.cast::<u16>();
+        let blk = (u32::from(unsafe { *tp }) << 16) | u32::from(unsafe { *tp.add(1) });
+        let off = unsafe { *tp.add(2) };
+        unique_check_impl(UniqueCheckImplArgs {
+            p,
+            values,
+            isnull,
+            self_blk: blk,
+            self_off: off,
+            check,
+            key,
+            layout,
         })
-    }
+    })
 }
 pub unsafe fn sift_bm25_unique_release(index: *mut sift_abi::HostRel, key: u64) {
     pg_call(index, || {

@@ -9,7 +9,6 @@ pub mod abi;
 pub mod backend_cell;
 pub mod c;
 pub mod cpu;
-pub mod frame;
 pub mod guard;
 mod host_table;
 mod leaf_calls;
@@ -17,7 +16,7 @@ pub mod pg;
 pub mod zero;
 #[repr(transparent)]
 #[derive(Debug)]
-pub struct FnTable<const N: usize>(pub [*const core::ffi::c_void; N]);
+pub struct FnTable<const N: usize>(pub [*const (); N]);
 unsafe impl<const N: usize> Sync for FnTable<N> {}
 
 unsafe extern "C" {

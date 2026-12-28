@@ -62,7 +62,7 @@ unsafe fn walk_folded_trail_recs(
                 host_call(|eb| {
                     crate::guard::run_ffi(eb, || {
                         sift_rs_trail_read_page(SiftRsTrailReadPageArgs {
-                            ptr: trail,
+                            ptr: trail.cast(),
                             idx: i,
                             read_fn,
                             read_ctx,
@@ -137,7 +137,7 @@ pub unsafe fn sift_rs_cdfo_fold_gens_collect(
         let mut npages: c_int = 0;
         {
             sift_rs_trail_info(SiftRsTrailInfoArgs {
-                ptr: trail,
+                ptr: trail.cast_const().cast(),
                 npages_out: &mut npages,
                 ndir_out: ptr::null_mut(),
                 from_out: ptr::null_mut(),
@@ -261,7 +261,7 @@ pub unsafe fn sift_rs_fold_open_scan(
         let (mut npages, mut total_nrec, mut head_gen): (c_int, u32, u64) = (0, 0, 0);
         {
             sift_rs_trail_info(SiftRsTrailInfoArgs {
-                ptr: trail,
+                ptr: trail.cast_const().cast(),
                 npages_out: &mut npages,
                 ndir_out: ptr::null_mut(),
                 from_out: ptr::null_mut(),
@@ -326,7 +326,7 @@ pub unsafe fn sift_rs_fold_open_scan(
             }
             let mut last_nrec = 0u32;
             if npages > 0 {
-                sift_rs_trail_page_meta(trail, npages - 1, &mut last_nrec);
+                sift_rs_trail_page_meta(trail.cast_const().cast(), npages - 1, &mut last_nrec);
             }
             sess.finalize_open(npages.max(0) as usize, total_nrec, head_gen, last_nrec);
             *has_folds_out = sess.has_folds;

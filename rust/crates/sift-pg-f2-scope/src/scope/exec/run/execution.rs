@@ -13,7 +13,7 @@ use crate::scope::exec::run::pg::{
 };
 use crate::scope::exec::run::time_member::{key_months, read_non_month_grain};
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC, SiftScopeShapeC};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::{ptr, slice};
 use sift_abi::{HostMemCtx, HostScope, PgCustomScanState, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
@@ -45,7 +45,7 @@ pub(crate) unsafe fn pg_scope_join_filter_match(
 ) -> bool {
     unsafe {
         let (sp, dx, ext) = (&*sp_p, &*dx_p, &*ext_p);
-        let (jk, slot) = list_int_pair(sp.join_filter_refs, idx);
+        let (jk, slot) = list_int_pair(sp.join_filter_refs.cast(), idx);
         let (djk, eje) = (&*dx.joins.add(jk as usize), &*ext.joins.add(jk as usize));
         if v == i64::MIN || !sorted_has_i64(opt_slice(djk.keys, djk.nkeys as usize), djk.nkeys, v) {
             return (*sp.dim_joins.add(jk as usize)).left
@@ -82,11 +82,11 @@ pub(crate) unsafe fn pg_scope_ext_w_cur(ext: *const CSiftScopeDimExt) -> *const 
     }
 }
 #[inline]
-pub(crate) unsafe fn pg_scope_ext_lookup_ptr(ext: *const CSiftScopeDimExt) -> *const c_void {
+pub(crate) unsafe fn pg_scope_ext_lookup_ptr(ext: *const CSiftScopeDimExt) -> *const u8 {
     if ext.is_null() {
         ptr::null()
     } else {
-        unsafe { (*ext).lookup.cast_const() }
+        unsafe { (*ext).lookup.cast_const().cast() }
     }
 }
 #[inline]
@@ -119,7 +119,7 @@ pub(crate) unsafe fn pg_scope_scratch_enter(
     }
 }
 #[inline]
-pub(crate) unsafe fn pg_scope_scratch_leave(cx: *mut HostMemCtx, old: *mut c_void) {
+pub(crate) unsafe fn pg_scope_scratch_leave(cx: *mut HostMemCtx, old: *mut u8) {
     unsafe {
         switch_cx(old.cast());
         pg_mcxt_delete(cx);
@@ -131,7 +131,7 @@ pub(crate) unsafe fn pg_merge_ctx_new(
     key_len: &mut i16,
     key_byval: &mut bool,
     budget: &mut usize,
-    ctx_out: &mut *mut c_void,
+    ctx_out: &mut *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -150,7 +150,7 @@ pub(crate) unsafe fn pg_merge_ctx_new(
         )
     }
 }
-pub(crate) unsafe fn pg_merge_ctx_free(mut ptr: *mut c_void) {
+pub(crate) unsafe fn pg_merge_ctx_free(mut ptr: *mut u8) {
     let mut eb = SiftErrBuf::uninit_header();
     let _ = unsafe {
         f2s_pg_merge_op(
@@ -168,7 +168,7 @@ pub(crate) unsafe fn pg_merge_ctx_free(mut ptr: *mut c_void) {
         )
     };
 }
-unsafe fn merge_ctx_ptrs(mut ptr: *mut c_void) -> [*mut c_void; 3] {
+unsafe fn merge_ctx_ptrs(mut ptr: *mut u8) -> [*mut u8; 3] {
     let mut out = [ptr::null_mut(); 3];
     let mut eb = SiftErrBuf::uninit_header();
     let _ = unsafe {
@@ -189,7 +189,7 @@ unsafe fn merge_ctx_ptrs(mut ptr: *mut c_void) -> [*mut c_void; 3] {
     out
 }
 pub(crate) unsafe fn pg_merge_copy_key(
-    ptr: *mut c_void,
+    ptr: *mut u8,
     in_grp: bool,
     key: Datum,
     key_len: i16,
@@ -213,7 +213,7 @@ pub(crate) unsafe fn pg_merge_copy_key(
     }
 }
 pub(crate) unsafe fn pg_merge_cmp_key(
-    ptr: *mut c_void,
+    ptr: *mut u8,
     a: Datum,
     b: Datum,
     cmp_out: &mut i32,
@@ -225,7 +225,7 @@ pub(crate) unsafe fn pg_merge_cmp_key(
             *cmp_out = 0;
             return SiftStatus::Ok;
         }
-        match cmp2_c_coll(cmp_fn, a, b, err) {
+        match cmp2_c_coll(cmp_fn.cast(), a, b, err) {
             Ok(c) => {
                 *cmp_out = c;
                 SiftStatus::Ok
@@ -235,7 +235,7 @@ pub(crate) unsafe fn pg_merge_cmp_key(
     }
 }
 pub(crate) unsafe fn pg_merge_sort_begin(
-    mut ptr: *mut c_void,
+    mut ptr: *mut u8,
     has_key: bool,
     key_type: Oid,
     err: &mut SiftErrBuf,
@@ -257,7 +257,7 @@ pub(crate) unsafe fn pg_merge_sort_begin(
     }
 }
 pub(crate) unsafe fn pg_merge_sort_put(
-    ptr: *mut c_void,
+    ptr: *mut u8,
     has_key: bool,
     mut key: Datum,
     mut month: i32,
@@ -280,10 +280,7 @@ pub(crate) unsafe fn pg_merge_sort_put(
         })
     }
 }
-pub(crate) unsafe fn pg_merge_sort_perform(
-    mut ptr: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn pg_merge_sort_perform(mut ptr: *mut u8, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         f2s_pg_merge_op(
             &mut ptr,
@@ -301,7 +298,7 @@ pub(crate) unsafe fn pg_merge_sort_perform(
     }
 }
 pub(crate) struct PgMergeSortNextArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub(crate) ptr: *mut c_void,
+    pub(crate) ptr: *mut u8,
     pub(crate) has_key: bool,
     pub(crate) key_out: &'a0 mut Datum,
     pub(crate) mo_out: &'a1 mut i32,
@@ -336,13 +333,13 @@ pub(crate) unsafe fn pg_merge_sort_next(
         })
     }
 }
-pub(crate) unsafe fn pg_merge_reset_buf(ptr: *mut c_void) {
+pub(crate) unsafe fn pg_merge_reset_buf(ptr: *mut u8) {
     unsafe {
         let ps = merge_ctx_ptrs(ptr);
         pg_mcxt_reset(ps[0].cast());
     }
 }
-pub(crate) unsafe fn pg_merge_reset_grp(ptr: *mut c_void) {
+pub(crate) unsafe fn pg_merge_reset_grp(ptr: *mut u8) {
     unsafe {
         let ps = merge_ctx_ptrs(ptr);
         pg_mcxt_reset(ps[1].cast());
@@ -396,7 +393,7 @@ pub(crate) unsafe fn pg_merge_scube_merge(
     }
 }
 pub(crate) struct PgMergeEmitCbArgs<'a0, 'a1> {
-    pub(crate) emit_fn: *const c_void,
+    pub(crate) emit_fn: *const u8,
     pub(crate) arg: *mut PgCustomScanState,
     pub(crate) key: Datum,
     pub(crate) month: i32,
@@ -551,7 +548,7 @@ pub(crate) unsafe fn pg_scope_ext_group_hash(
 ) -> SiftStatus {
     unsafe {
         let g = &*(*ext).groups.add(s as usize);
-        match hash1_coll(g.hash, g.coll, val, err) {
+        match hash1_coll(g.hash.cast(), g.coll, val, err) {
             Ok(h) => {
                 *out = h;
                 SiftStatus::Ok
@@ -570,7 +567,7 @@ pub(crate) unsafe fn pg_scope_ext_group_eq(
 ) -> SiftStatus {
     unsafe {
         let g = &*(*ext).groups.add(s as usize);
-        match eq2_coll(g.eq, g.coll, a, b, err) {
+        match eq2_coll(g.eq.cast(), g.coll, a, b, err) {
             Ok(eq) => {
                 *out = eq;
                 SiftStatus::Ok
@@ -592,7 +589,7 @@ pub(crate) struct PgScopeEmitRowExtArgs<'a0> {
     pub(crate) on: *const bool,
     pub(crate) has_rows: bool,
     pub(crate) aggs: *const ScopeAggAccC,
-    pub(crate) _emit_fn: *const c_void,
+    pub(crate) _emit_fn: *const u8,
     pub(crate) arg: *mut PgCustomScanState,
     pub(crate) err: &'a0 mut SiftErrBuf,
 }
@@ -621,7 +618,7 @@ pub(crate) unsafe fn pg_scope_emit_row_ext(
         let ov_sl = crate::guard::opt_slice(ov, sp.ngroup_dims.max(0) as usize);
         let on_sl = crate::guard::opt_slice(on, sp.ngroup_dims.max(0) as usize);
         let aggs_sl = crate::guard::opt_slice(aggs, sp.naggs.max(0) as usize);
-        let a = EmitRowExtArgs {
+        let args = EmitRowExtArgs {
             bucket,
             grain,
             gkey,
@@ -631,7 +628,7 @@ pub(crate) unsafe fn pg_scope_emit_row_ext(
             aggs: aggs_sl,
             err,
         };
-        match emit_row_ext(arg, sp, sc, ext, shape, key, a) {
+        match emit_row_ext(arg, sp, sc, ext, shape, key, args) {
             Ok(()) => SiftStatus::Ok,
             Err(st) => st,
         }
@@ -641,11 +638,11 @@ pub(crate) struct PgScopeReadNonMonthGrainArgs<'a0, 'a1, 'a2, 'a3> {
     pub(crate) sc: *mut HostScope,
     pub(crate) sp_p: *const CScopeSpec,
     pub(crate) grain: u32,
-    pub(crate) root: *const c_void,
+    pub(crate) root: *const sift_abi::HostPlannerInfo,
     pub(crate) key: i64,
     pub(crate) q: *const CSiftScopeQueryNeeds,
     pub(crate) w: &'a0 ScopeMonthWindowC,
-    pub(crate) _add_row_fn: *const c_void,
+    pub(crate) _add_row_fn: *const u8,
     pub(crate) add_arg: *mut PgCustomScanState,
     pub(crate) inexact: &'a1 mut bool,
     pub(crate) ok_out: &'a2 mut bool,
@@ -697,7 +694,7 @@ pub(crate) unsafe fn pg_scope_read_non_month_grain(
 }
 pub(crate) struct PgScopeKeyMonthsArgs<'a0, 'a1, 'a2, 'a3> {
     pub(crate) sc: *mut HostScope,
-    pub(crate) root: *const c_void,
+    pub(crate) root: *const sift_abi::HostPlannerInfo,
     pub(crate) key: i64,
     pub(crate) q: *const CSiftScopeQueryNeeds,
     pub(crate) w: *const ScopeMonthWindowC,
@@ -719,30 +716,34 @@ pub(crate) unsafe fn pg_scope_key_months(
         err,
     }: PgScopeKeyMonthsArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
-    unsafe {
-        let mut inex = *inexact;
-        let res = key_months(sc, root.cast(), key, &*q, w.as_ref(), &mut inex, err);
-        *inexact |= inex;
-        match res {
-            Ok(ms) => {
-                if ms.is_empty() {
+    let mut inex = { *inexact };
+    let res = unsafe { key_months(sc, root.cast(), key, &*q, w.as_ref(), &mut inex, err) };
+    {
+        *inexact |= inex
+    };
+    match res {
+        Ok(ms) => {
+            if ms.is_empty() {
+                {
                     *m_out = ptr::null_mut();
                     *nm_out = 0;
-                    SiftStatus::Ok
-                } else {
-                    match pg_alloc(ms.len() * core::mem::size_of::<i32>(), false, err) {
-                        Ok(buf) => {
+                }
+                SiftStatus::Ok
+            } else {
+                match unsafe { pg_alloc(ms.len() * core::mem::size_of::<i32>(), false, err) } {
+                    Ok(buf) => {
+                        unsafe {
                             sift_pg_base::guard::write_slice(buf.cast::<i32>(), ms.as_ref());
                             *m_out = buf.cast();
                             *nm_out = ms.len() as u32;
-                            SiftStatus::Ok
                         }
-                        Err(st) => st,
+                        SiftStatus::Ok
                     }
+                    Err(st) => st,
                 }
             }
-            Err(st) => st,
         }
+        Err(st) => st,
     }
 }
 pub unsafe fn eval_derived_dim(
@@ -783,12 +784,12 @@ pub unsafe fn eval_derived_dim(
     }
     unsafe { crate::scope::exec::run::pg::two_slot_op(dd.slot.cast(), 0, 1, 0, err)? };
     let (mut res, isnull) =
-        unsafe { crate::scope::exec::run::pg::eval_expr(dd.state, dd.ectx, err)? };
+        unsafe { crate::scope::exec::run::pg::eval_expr(dd.state.cast(), dd.ectx.cast(), err)? };
     let grp = unsafe { &*ext.groups.add(slot) };
     if !isnull && !grp.typbyval {
         res = unsafe { datum_copy(res, false, grp.typlen, err)?.0 };
     }
-    let _ = unsafe { crate::scope::exec::run::pg::reset_expression_context(dd.ectx, err) };
+    let _ = unsafe { crate::scope::exec::run::pg::reset_expression_context(dd.ectx.cast(), err) };
     Ok((res, isnull))
 }
 #[inline]

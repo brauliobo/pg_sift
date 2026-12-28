@@ -15,6 +15,7 @@ use crate::tomb::tomb::CSiftTomb;
 use crate::tomb::write::CSiftTombChan;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
+use sift_abi::handles::SiftDvRec;
 use sift_maint::tomb::{SIFT_TOMB_CAP, SIFT_TOMB_MEMO};
 /// C-ABI `SiftTombKeys` matching `src/core/f1/tomb/tomb.h` (16 bytes).
 #[repr(C)]
@@ -29,7 +30,7 @@ const _: () = assert!(size_of::<CSiftTombKeys>() == 16);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTombSortRunSet {
-    pub cxt: *mut c_void,
+    pub cxt: *mut sift_abi::HostMemCtx,
     pub resowner: *mut c_void,
     pub recsz: u32,
     pub _pad: u32,
@@ -92,7 +93,7 @@ pub struct CSiftTombLog {
     pub foldable_dv: u64,
     pub fold_due: bool,
     pub _pad5: [u8; 7],
-    pub hotm: *mut c_void,
+    pub hotm: *mut sift_abi::handles::HTAB,
     pub run: *mut CSiftTomb,
     pub caprun: u32,
     pub _pad6: u32,
@@ -195,6 +196,6 @@ pub(crate) unsafe fn sift_srun_reset(s: *mut CTombSortRunSet) {
 }
 pub(crate) use crate::dml::tomb_dv::sift_dv_slots_of;
 #[inline]
-pub(crate) unsafe fn sift_dv_decode(e: *const CSiftTomb, nslots: u32, r: *mut c_void) {
+pub(crate) unsafe fn sift_dv_decode(e: *const CSiftTomb, nslots: u32, r: *mut SiftDvRec) {
     unsafe { crate::dml::tomb_dv::sift_dv_decode(e, nslots, r.cast()) }
 }

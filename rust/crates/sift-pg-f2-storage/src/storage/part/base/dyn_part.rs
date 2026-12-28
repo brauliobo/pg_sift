@@ -10,7 +10,7 @@ use crate::f2::storage::granule::part::{gd_data_len, gd_nrows};
 use crate::f2::storage::l0::rowbuf::{sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset};
 use crate::f2::storage::part::base::format_abi::*;
 use crate::f2::storage::part::base::{CSecDirEntry, SIFT_SEC_FLAG_INLINE};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
@@ -118,7 +118,7 @@ pub(crate) fn dyn_part_build_sec_impl(
             tmp_part = tp;
             has_dicts = true;
         }
-        let mut wire: *mut c_void = ptr::null_mut();
+        let mut wire = core::ptr::null_mut();
         let mut wire_len = 0u64;
         let res = (|| -> Result<(), SiftError> {
             let ng = pin.ngranules as usize;
@@ -216,7 +216,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                 tag: SEC_DYN_JSONB,
                 flags: 0,
                 _pad0: 0,
-                data: wire,
+                data: wire.cast(),
                 len: wire_len,
                 inline_in_header: false,
                 _pad1: [0; 7],

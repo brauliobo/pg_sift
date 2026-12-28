@@ -2,10 +2,10 @@ use crate::lock::ovf_hash::{
     COvfRoot, CStripeView, IsTransactionState, OVF_AREA, OVF_EMPTIED, OVF_OWNER, OVF_SPARE,
     dsa_addr, dsa_free, ensure_area, find_tagged_slice, in_table_ptr, is_root, ovf_hash_delete_key,
     ovf_hash_find, ovf_hash_insert, ovf_hash_rebuild, push_emptied, read_stripe_view, reset_tagged,
-    root_chunk, root_chunk_dp, root_chunk_set, sift_pg_xid_precedes_or_equals,
-    sift_r3_ovf_chunks_out_add, sift_r3_ovf_chunks_out_read, sift_r3_ovf_dsa_alloc_chunk,
-    sift_r3_ovf_handle_of, sift_r3_ovf_kept_read, sift_r3_ovf_kept_write,
-    sift_r3_ovf_point_spare_taken, sift_r3_ovf_stripe_lwlock, sift_r3_ovf_total_n_add, take_spare,
+    root_chunk, root_chunk_dp, root_chunk_set, sift_r3_ovf_chunks_out_add,
+    sift_r3_ovf_chunks_out_read, sift_r3_ovf_dsa_alloc_chunk, sift_r3_ovf_handle_of,
+    sift_r3_ovf_kept_read, sift_r3_ovf_kept_write, sift_r3_ovf_point_spare_taken,
+    sift_r3_ovf_stripe_lwlock, sift_r3_ovf_total_n_add, take_spare,
 };
 pub use crate::lock::ovf_hash::{
     CSiftRowLockChunk, CSiftRowLockCount, SIFT_ROWLOCK_BUCKETS, SIFT_ROWLOCK_CHUNK_ENTRIES,
@@ -19,7 +19,7 @@ use sift_table_am::lock_ovf::{
     root_should_shrink_hash,
 };
 use sift_table_f2::lock::{RowLockEntry, RowLockKey, SIFT_ROWLOCK_COMMITTED_UPD};
-pub unsafe fn sift_rowlock_area_map(t: *mut c_void) {
+pub unsafe fn sift_rowlock_area_map(t: *mut crate::leaf::lock::CSiftRowLockTable) {
     let has_handle = OVF_AREA.get().is_null()
         && unsafe { sift_r3_ovf_handle_of(t) != 0 && IsTransactionState() };
     if has_handle {
@@ -29,7 +29,11 @@ pub unsafe fn sift_rowlock_area_map(t: *mut c_void) {
 pub fn sift_rowlock_area_mapped() -> bool {
     !OVF_AREA.get().is_null()
 }
-pub unsafe fn sift_rowlock_stripe_acquire(t: *mut c_void, si: c_int, mode: c_int) {
+pub unsafe fn sift_rowlock_stripe_acquire(
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
+    si: c_int,
+    mode: c_int,
+) {
     unsafe {
         let need_map = {
             sift_r3_ovf_stripe_lwlock(t, si, mode, true);
@@ -44,7 +48,7 @@ pub unsafe fn sift_rowlock_stripe_acquire(t: *mut c_void, si: c_int, mode: c_int
     }
 }
 pub unsafe fn sift_rowlock_find_tagged(
-    t: *mut c_void,
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
     si: c_int,
     k: *const RowLockKey,
     tag_out: *mut *mut u8,
@@ -58,7 +62,7 @@ pub unsafe fn sift_rowlock_find_tagged(
         if !e.is_null() || ovf == 0 || area.is_null() {
             return e;
         }
-        let p = dsa_addr::<c_void>(area.cast(), ovf);
+        let p = dsa_addr::<COvfRoot>(area, ovf);
         if !is_root(p) {
             let c = p.cast::<CSiftRowLockChunk>();
             return find_tagged_slice(
@@ -69,7 +73,7 @@ pub unsafe fn sift_rowlock_find_tagged(
                 tag_out,
             );
         }
-        let r = &*p.cast::<COvfRoot>();
+        let r = &*p;
         if r.nhash_pages == 0 {
             for cid in 0..r.nchunks {
                 let c = root_chunk(area, r, cid);
@@ -90,13 +94,13 @@ pub unsafe fn sift_rowlock_find_tagged(
     }
 }
 pub unsafe fn sift_rowlock_find(
-    t: *mut c_void,
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
     si: c_int,
     k: *const RowLockKey,
 ) -> *mut RowLockEntry {
     unsafe { sift_rowlock_find_tagged(t, si, k, ptr::null_mut()) }
 }
-unsafe fn root_at_cap(area: *mut c_void, r: &COvfRoot) -> bool {
+unsafe fn root_at_cap(area: *mut sift_abi::PgDsaArea, r: &COvfRoot) -> bool {
     let need_chunk = if r.nchunks > 0 {
         unsafe { (*root_chunk(area, r, r.nchunks - 1)).n >= SIFT_ROWLOCK_CHUNK_ENTRIES as u32 }
     } else {
@@ -104,7 +108,10 @@ unsafe fn root_at_cap(area: *mut c_void, r: &COvfRoot) -> bool {
     };
     r.nentries >= root_max_entries() || (need_chunk && r.nchunks >= root_chunk_cap(r.ndir_pages))
 }
-pub unsafe fn sift_rowlock_has_room(t: *mut c_void, si: c_int) -> bool {
+pub unsafe fn sift_rowlock_has_room(
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
+    si: c_int,
+) -> bool {
     let area = OVF_AREA.get();
     unsafe {
         let v = read_stripe_view(t, si);
@@ -115,11 +122,11 @@ pub unsafe fn sift_rowlock_has_room(t: *mut c_void, si: c_int) -> bool {
         if ovf == 0 || area.is_null() {
             return false;
         }
-        let p = dsa_addr::<c_void>(area.cast(), ovf);
+        let p = dsa_addr::<COvfRoot>(area, ovf);
         if !is_root(p) {
             return (*p.cast::<CSiftRowLockChunk>()).n < (SIFT_ROWLOCK_CHUNK_ENTRIES as u32) - 2;
         }
-        let r = &*p.cast::<COvfRoot>();
+        let r = &*p;
         if r.nchunks == 0 || r.nentries >= root_max_entries() {
             return false;
         }
@@ -131,7 +138,10 @@ pub unsafe fn sift_rowlock_has_room(t: *mut c_void, si: c_int) -> bool {
             && !root_needs_hash_spare(r.nentries, r.nhash_pages, r.nalloc_hash)
     }
 }
-pub unsafe fn sift_rowlock_stripe_at_cap(t: *mut c_void, si: c_int) -> bool {
+pub unsafe fn sift_rowlock_stripe_at_cap(
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
+    si: c_int,
+) -> bool {
     let area = OVF_AREA.get();
     unsafe {
         let v = read_stripe_view(t, si);
@@ -139,11 +149,11 @@ pub unsafe fn sift_rowlock_stripe_at_cap(t: *mut c_void, si: c_int) -> bool {
         if tn < SIFT_ROWLOCK_BUCKETS || ovf == 0 || area.is_null() {
             return false;
         }
-        let p = dsa_addr::<c_void>(area.cast(), ovf);
-        is_root(p) && root_at_cap(area, &*p.cast::<COvfRoot>())
+        let p = dsa_addr::<COvfRoot>(area, ovf);
+        is_root(p) && root_at_cap(area, &*p)
     }
 }
-pub unsafe fn sift_rowlock_spare_take(t: *mut c_void) -> bool {
+pub unsafe fn sift_rowlock_spare_take(t: *mut crate::leaf::lock::CSiftRowLockTable) -> bool {
     if OVF_SPARE.get() == 0 {
         let a = ensure_area(t, true);
         if !a.is_null() {
@@ -174,7 +184,7 @@ pub fn sift_rowlock_free_emptied() {
     let area = OVF_AREA.get();
     while OVF_EMPTIED.get() != 0 {
         let p = OVF_EMPTIED.get();
-        let next = unsafe { *dsa_addr::<u64>(area.cast(), p) };
+        let next = unsafe { *dsa_addr::<u64>(area, p) };
         OVF_EMPTIED.set(next);
         give_back(p);
     }
@@ -188,7 +198,7 @@ pub fn sift_rowlock_chunks_release() {
     }
 }
 unsafe fn find_entry_in_chunks(
-    area: *mut c_void,
+    area: *mut sift_abi::PgDsaArea,
     r: &COvfRoot,
     e: *const RowLockEntry,
 ) -> Option<(u32, u32, *mut u8)> {
@@ -206,19 +216,23 @@ unsafe fn find_entry_in_chunks(
     }
     None
 }
-unsafe fn tag_of(v: &CStripeView, area: *mut c_void, e: *const RowLockEntry) -> *mut u8 {
+unsafe fn tag_of(
+    v: &CStripeView,
+    area: *mut sift_abi::PgDsaArea,
+    e: *const RowLockEntry,
+) -> *mut u8 {
     unsafe {
         if in_table_ptr(v, e) {
             let idx = e.offset_from(v.entries) as usize;
             return v.tags.add(idx);
         }
-        let p = dsa_addr::<c_void>(area.cast(), *v.overflow);
+        let p = dsa_addr::<COvfRoot>(area, *v.overflow);
         if !is_root(p) {
             let c = p.cast::<CSiftRowLockChunk>();
             let idx = e.offset_from((*c).entries.as_ptr()) as usize;
             return (*c).tags.as_mut_ptr().add(idx);
         }
-        let r = &*p.cast::<COvfRoot>();
+        let r = &*p;
         let mut tg = ptr::null_mut();
         if r.nhash_pages > 0 {
             let found = ovf_hash_find(area, r, &(*e).key, None, None, None, &mut tg);
@@ -230,7 +244,7 @@ unsafe fn tag_of(v: &CStripeView, area: *mut c_void, e: *const RowLockEntry) -> 
     }
 }
 pub unsafe fn sift_rowlock_reset(
-    t: *mut c_void,
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
     si: c_int,
     e: *mut RowLockEntry,
     k: *const RowLockKey,
@@ -241,9 +255,9 @@ pub unsafe fn sift_rowlock_reset(
         let key = &*k;
         let ovf = *v.overflow;
         if !in_table_ptr(&v, e) && ovf != 0 && !area.is_null() {
-            let p = dsa_addr::<c_void>(area.cast(), ovf);
+            let p = dsa_addr::<COvfRoot>(area, ovf);
             if is_root(p) {
-                let r = &mut *p.cast::<COvfRoot>();
+                let r = &mut *p;
                 let mut cid = 0u32;
                 let mut idx = 0u32;
                 if r.nhash_pages > 0
@@ -264,7 +278,11 @@ pub unsafe fn sift_rowlock_reset(
         reset_tagged(e, tg, key);
     }
 }
-unsafe fn root_add(area: *mut c_void, r: &mut COvfRoot, k: &RowLockKey) -> *mut RowLockEntry {
+unsafe fn root_add(
+    area: *mut sift_abi::PgDsaArea,
+    r: &mut COvfRoot,
+    k: &RowLockKey,
+) -> *mut RowLockEntry {
     unsafe {
         if root_at_cap(area, r) {
             return ptr::null_mut();
@@ -276,7 +294,7 @@ unsafe fn root_add(area: *mut c_void, r: &mut COvfRoot, k: &RowLockKey) -> *mut 
         };
         if head.is_null() || (*head).n >= SIFT_ROWLOCK_CHUNK_ENTRIES as u32 {
             let dp = take_spare();
-            head = dsa_addr::<CSiftRowLockChunk>(area.cast(), dp);
+            head = dsa_addr::<CSiftRowLockChunk>(area, dp);
             (*head).next = 0;
             (*head).n = 0;
             let cid = r.nchunks;
@@ -319,7 +337,7 @@ unsafe fn root_add(area: *mut c_void, r: &mut COvfRoot, k: &RowLockKey) -> *mut 
     }
 }
 pub unsafe fn sift_rowlock_add(
-    t: *mut c_void,
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
     si: c_int,
     k: *const RowLockKey,
 ) -> *mut RowLockEntry {
@@ -335,7 +353,7 @@ pub unsafe fn sift_rowlock_add(
             slot
         } else if ovf0 == 0 {
             let dp = take_spare();
-            let c = dsa_addr::<CSiftRowLockChunk>(area.cast(), dp);
+            let c = dsa_addr::<CSiftRowLockChunk>(area, dp);
             (*c).next = 0;
             (*c).n = 1;
             *v.overflow = dp;
@@ -343,7 +361,7 @@ pub unsafe fn sift_rowlock_add(
             reset_tagged(slot, (*c).tags.as_mut_ptr(), key);
             slot
         } else {
-            let p = dsa_addr::<c_void>(area.cast(), ovf0);
+            let p = dsa_addr::<COvfRoot>(area, ovf0);
             if !is_root(p) {
                 let c = p.cast::<CSiftRowLockChunk>();
                 let idx = (*c).n;
@@ -351,7 +369,7 @@ pub unsafe fn sift_rowlock_add(
                     (*c).n = idx + 1;
                 } else {
                     let rdp = take_spare();
-                    let r = dsa_addr::<COvfRoot>(area.cast(), rdp);
+                    let r = dsa_addr::<COvfRoot>(area, rdp);
                     (*c).n = idx + 1;
                     ptr::write_bytes(r.cast::<u8>(), 0, offset_of!(COvfRoot, hash_pages));
                     (*r).magic = OVF_ROOT_MAGIC;
@@ -364,7 +382,7 @@ pub unsafe fn sift_rowlock_add(
                 reset_tagged(slot, (*c).tags.as_mut_ptr().add(idx as usize), key);
                 slot
             } else {
-                root_add(area, &mut *p.cast::<COvfRoot>(), key)
+                root_add(area, &mut *p, key)
             }
         };
         if !e.is_null() {
@@ -374,10 +392,10 @@ pub unsafe fn sift_rowlock_add(
     }
 }
 unsafe fn remove_from_root(
-    t: *mut c_void,
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
     si: c_int,
     v: &CStripeView,
-    area: *mut c_void,
+    area: *mut sift_abi::PgDsaArea,
     r: &mut COvfRoot,
     e: *mut RowLockEntry,
     tag: &mut u8,
@@ -452,7 +470,7 @@ unsafe fn remove_from_root(
     }
 }
 pub unsafe fn sift_rowlock_remove_tagged(
-    t: *mut c_void,
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
     si: c_int,
     e: *mut RowLockEntry,
     tag: *mut u8,
@@ -462,9 +480,9 @@ pub unsafe fn sift_rowlock_remove_tagged(
         let v = read_stripe_view(t, si);
         let head = if !area.is_null() { *v.overflow } else { 0 };
         let c: *mut CSiftRowLockChunk = if head != 0 {
-            let p = dsa_addr::<c_void>(area.cast(), head);
+            let p = dsa_addr::<COvfRoot>(area, head);
             if is_root(p) {
-                remove_from_root(t, si, &v, area, &mut *p.cast::<COvfRoot>(), e, &mut *(tag));
+                remove_from_root(t, si, &v, area, &mut *p, e, &mut *(tag));
                 return;
             }
             p.cast::<CSiftRowLockChunk>()
@@ -493,7 +511,11 @@ pub unsafe fn sift_rowlock_remove_tagged(
         }
     }
 }
-pub unsafe fn sift_rowlock_keep(t: *mut c_void, si: c_int, updater: u64) {
+pub unsafe fn sift_rowlock_keep(
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
+    si: c_int,
+    updater: u64,
+) {
     unsafe {
         let v = read_stripe_view(t, si);
         let kept = sift_r3_ovf_kept_read(t, si);
@@ -502,10 +524,15 @@ pub unsafe fn sift_rowlock_keep(t: *mut c_void, si: c_int, updater: u64) {
         }
     }
 }
-pub unsafe fn sift_rowlock_kept_at_end(t: *mut c_void, si: c_int, touched: bool, xmin: u32) -> u64 {
+pub unsafe fn sift_rowlock_kept_at_end(
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
+    si: c_int,
+    touched: bool,
+    xmin: u32,
+) -> u64 {
     unsafe {
         let kept = sift_r3_ovf_kept_read(t, si);
-        if kept != 0 && (touched || sift_pg_xid_precedes_or_equals(xmin, kept as u32)) {
+        if kept != 0 && (touched || sift_abi::xid::xid_precedes_or_equals(xmin, kept as u32)) {
             kept
         } else {
             0
@@ -523,7 +550,7 @@ fn note_kept(e: &RowLockEntry, oldest: &mut u64) {
     }
 }
 pub unsafe fn sift_rowlock_sweep(
-    t: *mut c_void,
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
     si: c_int,
     drop_fn: unsafe extern "C" fn(*mut RowLockEntry, *mut c_void) -> bool,
     arg: *mut c_void,
@@ -543,12 +570,8 @@ pub unsafe fn sift_rowlock_sweep(
             }
         }
         if !area.is_null() && *v.overflow != 0 {
-            let p = dsa_addr::<c_void>(area.cast(), *v.overflow);
-            let r_ptr = if is_root(p) {
-                p.cast::<COvfRoot>()
-            } else {
-                ptr::null_mut()
-            };
+            let p = dsa_addr::<COvfRoot>(area, *v.overflow);
+            let r_ptr = if is_root(p) { p } else { ptr::null_mut() };
             let mut cid = 0u32;
             loop {
                 if *v.overflow == 0 {
@@ -596,7 +619,10 @@ pub unsafe fn sift_rowlock_sweep(
         }
     }
 }
-pub unsafe fn sift_rowlock_count(t: *mut c_void, si: c_int) -> CSiftRowLockCount {
+pub unsafe fn sift_rowlock_count(
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
+    si: c_int,
+) -> CSiftRowLockCount {
     let area = OVF_AREA.get();
     unsafe {
         let v = read_stripe_view(t, si);
@@ -609,9 +635,9 @@ pub unsafe fn sift_rowlock_count(t: *mut c_void, si: c_int) -> CSiftRowLockCount
         if ovf == 0 || area.is_null() {
             return n;
         }
-        let p = dsa_addr::<c_void>(area.cast(), ovf);
+        let p = dsa_addr::<COvfRoot>(area, ovf);
         if is_root(p) {
-            let r = &*p.cast::<COvfRoot>();
+            let r = &*p;
             n.in_chunks = u64::from(r.nentries);
             n.chunks = u64::from(r.nchunks);
         } else {
@@ -627,11 +653,12 @@ pub unsafe extern "C" fn sift_tbl_test_rowlock_stats_run(
     out_chunks_out: *mut i64,
 ) {
     unsafe {
-        let rows = crate::lock::esc::sift_lock_shm_attach();
+        let layout = crate::lock::esc::sift_lock_shm_attach();
         let mut in_table = 0i64;
         let mut in_chunks = 0i64;
         let mut chunks_out = 0i64;
-        if !rows.is_null() {
+        if !layout.is_null() {
+            let rows = &raw mut (*layout).rows;
             for si in 0..256 {
                 sift_rowlock_stripe_acquire(rows, si, 1);
                 let c = sift_rowlock_count(rows, si);
@@ -660,10 +687,11 @@ unsafe extern "C" fn count_flag_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bo
     false
 }
 pub extern "C" fn sift_tbl_test_rowlock_flag_count(flag: u16) -> i64 {
-    let rows = crate::lock::esc::sift_lock_shm_attach();
-    if rows.is_null() {
+    let layout = crate::lock::esc::sift_lock_shm_attach();
+    if layout.is_null() {
         return 0;
     }
+    let rows = unsafe { &raw mut (*layout).rows };
     let mut fc = FlagCount { flag, n: 0 };
     for si in 0..256 {
         unsafe {

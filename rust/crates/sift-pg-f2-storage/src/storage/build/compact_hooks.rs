@@ -28,7 +28,8 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 const ROWBUF_MAX_ROWS: i64 = 26_843_545;
 #[repr(C)]
-struct CMemTrackerPrefix {
+#[allow(missing_debug_implementations)]
+pub struct CMemTrackerPrefix {
     _cx: *mut sift_abi::HostMemCtx,
     budget: usize,
 }
@@ -114,7 +115,7 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
         sift_pg_base::try_status!(st);
         let dr = &mut *dead;
         dr.stream_len = w.len;
-        let hc_next = sift_f2d_xid_horizon_next(hc);
+        let hc_next = sift_f2d_xid_horizon_next(hc.cast());
         loop {
             let mut g: CDvGran = FromZeros::new_zeroed();
             let mut more = false;
@@ -138,7 +139,8 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
             }
             *dr.all.add(id) = all;
             if !sealed {
-                let (mut settled, mut committed) = (all, all);
+                let mut settled = all;
+                let mut committed = all;
                 let grow_id = *grows.add(id);
                 for i in 0..g.ndead as usize {
                     let x = (*g.xmax.add(i)).xmax;
@@ -177,7 +179,8 @@ struct PartRangeEntry {
     marks: SiftKeyMarksC,
     loaded: bool,
 }
-struct CompactRanges {
+#[allow(missing_debug_implementations)]
+pub struct CompactRanges {
     rel: *mut HostRel,
     part_id: u32,
     key_sig: u32,
@@ -230,14 +233,12 @@ pub unsafe fn sift_f2d_compact_ranges_begin_try(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_f2d_compact_ranges_end(ranges: *mut c_void) {
-    unsafe {
-        if ranges.is_null() {
-            return;
-        }
-        let r = Box::from_raw(ranges.cast::<CompactRanges>());
-        crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(r.cx);
+pub unsafe fn sift_f2d_compact_ranges_end(ranges: *mut CompactRanges) {
+    if ranges.is_null() {
+        return;
     }
+    let r = unsafe { Box::from_raw(ranges.cast::<CompactRanges>()) };
+    unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(r.cx) };
 }
 unsafe fn range_part_marks<'a>(
     r: &'a mut CompactRanges,
@@ -273,7 +274,7 @@ unsafe fn range_part_marks<'a>(
             let ngranules = (*part).hdr.ngranules;
             if st == SiftStatus::Ok && !blob.is_null() {
                 let e1 = sift_key_marks_open(
-                    blob,
+                    blob.cast(),
                     len,
                     (&raw const r.keys).cast(),
                     ngranules,
@@ -312,9 +313,9 @@ unsafe fn km_hi(km: &SiftKeyMarksC, g: u32) -> Option<&[u8]> {
     Some(unsafe { core::slice::from_raw_parts(km.base.add((g as usize) * stride + kb), kb) })
 }
 pub unsafe fn sift_f2d_compact_ranges_overlap_try(
-    ranges: *mut c_void,
-    a: *const c_void,
-    b: *const c_void,
+    ranges: *mut CompactRanges,
+    a: *const CSiftPartDesc,
+    b: *const CSiftPartDesc,
     pruning: bool,
     out_ov: &mut bool,
     err: &mut SiftErrBuf,
@@ -322,51 +323,56 @@ pub unsafe fn sift_f2d_compact_ranges_overlap_try(
     unsafe {
         *out_ov = !pruning;
         sift_f2d_phase_compact_marks_overlap();
-        let (ar, br) = (&*a.cast::<CSiftPartDesc>(), &*b.cast::<CSiftPartDesc>());
-        if ranges.is_null() || (ar.ext_flags & br.ext_flags & SIFT_PART_EXT_KEY_MARKS) == 0 {
-            return SiftStatus::Ok;
-        }
-        let rr = &mut *ranges.cast::<CompactRanges>();
-        let x_copy = match range_part_marks(rr, a.cast(), err) {
-            Ok(Some(km)) => *km,
-            Ok(None) => return SiftStatus::Ok,
-            Err(st) => return st,
-        };
-        let y_copy = match range_part_marks(rr, b.cast(), err) {
-            Ok(Some(km)) => *km,
-            Ok(None) => return SiftStatus::Ok,
-            Err(st) => return st,
-        };
-        if !x_copy.has_hi || !y_copy.has_hi {
-            return SiftStatus::Ok;
-        }
-        let (mut i, mut j, mut found) = (0u32, 0u32, false);
-        while i < x_copy.ngranules && j < y_copy.ngranules {
-            let (Some(xhi), Some(yhi)) = (km_hi(&x_copy, i), km_hi(&y_copy, j)) else {
-                found = !pruning;
-                break;
-            };
-            let xlo = km_lo(&x_copy, i);
-            let ylo = km_lo(&y_copy, j);
-            if xhi < ylo {
-                i += 1;
-            } else if yhi < xlo {
-                j += 1;
-            } else if !pruning || (xhi > ylo && yhi > xlo) {
-                found = true;
-                break;
-            } else if xhi <= yhi {
-                i += 1;
-            } else {
-                j += 1;
-            }
-        }
-        *out_ov = found;
-        SiftStatus::Ok
     }
+    let (ar, br) = unsafe { (&*a.cast::<CSiftPartDesc>(), &*b.cast::<CSiftPartDesc>()) };
+    if ranges.is_null() || (ar.ext_flags & br.ext_flags & SIFT_PART_EXT_KEY_MARKS) == 0 {
+        return SiftStatus::Ok;
+    }
+    let rr = unsafe { &mut *ranges.cast::<CompactRanges>() };
+    let x_copy = match unsafe { range_part_marks(rr, a.cast(), err) } {
+        Ok(Some(km)) => *km,
+        Ok(None) => return SiftStatus::Ok,
+        Err(st) => return st,
+    };
+    let y_copy = match unsafe { range_part_marks(rr, b.cast(), err) } {
+        Ok(Some(km)) => *km,
+        Ok(None) => return SiftStatus::Ok,
+        Err(st) => return st,
+    };
+    if !x_copy.has_hi || !y_copy.has_hi {
+        return SiftStatus::Ok;
+    }
+    let mut i = 0u32;
+    let mut j = 0u32;
+    let mut found = false;
+    while i < x_copy.ngranules && j < y_copy.ngranules {
+        let (Some(xhi), Some(yhi)) = (unsafe { km_hi(&x_copy, i) }, unsafe { km_hi(&y_copy, j) })
+        else {
+            found = !pruning;
+            break;
+        };
+        let xlo = unsafe { km_lo(&x_copy, i) };
+        let ylo = unsafe { km_lo(&y_copy, j) };
+        if xhi < ylo {
+            i += 1;
+        } else if yhi < xlo {
+            j += 1;
+        } else if !pruning || (xhi > ylo && yhi > xlo) {
+            found = true;
+            break;
+        } else if xhi <= yhi {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    {
+        *out_ov = found
+    };
+    SiftStatus::Ok
 }
 /* ---- Output cap / open / adopt / release ---- */
-pub unsafe fn sift_f2d_compact_output_row_cap(mem: *const c_void) -> c_int {
+pub unsafe fn sift_f2d_compact_output_row_cap(mem: *const CMemTrackerPrefix) -> c_int {
     let budget = if !mem.is_null() {
         unsafe { (*mem.cast::<CMemTrackerPrefix>()).budget }
     } else {
@@ -401,27 +407,28 @@ pub(crate) unsafe fn open_maint_part(
 }
 pub unsafe fn sift_f2d_compact_open_input_raw_try(
     rel: *mut HostRel,
-    d: *const c_void,
+    d: *const CSiftPartDesc,
     part_id: u32,
     cx_out: &mut *mut sift_abi::HostMemCtx,
     part_out: *mut *mut sift_pg_col::host::types::CSiftPart,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let old = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
+    let mut cx = ptr::null_mut();
+    let st =
+        unsafe { sift_r3_host_alloc_exact_cx(old, c"sift compact input".as_ptr(), &mut cx, err) };
+    sift_pg_base::try_status!(st);
     unsafe {
-        let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
-        let mut cx = ptr::null_mut();
-        let st = sift_r3_host_alloc_exact_cx(old, c"sift compact input".as_ptr(), &mut cx, err);
-        sift_pg_base::try_status!(st);
         *cx_out = cx;
         crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx);
-        let dr = &*d.cast::<CSiftPartDesc>();
-        let mut part = ptr::null_mut();
-        let st = open_maint_part(rel, dr, part_id, &mut part, err);
-        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old);
-        sift_pg_base::try_status!(st);
-        *part_out = part;
-        SiftStatus::Ok
     }
+    let dr = unsafe { &*d.cast::<CSiftPartDesc>() };
+    let mut part = ptr::null_mut();
+    let st = unsafe { open_maint_part(rel, dr, part_id, &mut part, err) };
+    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old) };
+    sift_pg_base::try_status!(st);
+    unsafe { *part_out = part };
+    SiftStatus::Ok
 }
 pub use self::sift_f2d_compact_open_input_raw_try as sift_f2d_compact_open_input_try;
 pub unsafe fn sift_f2d_compact_adopt_dicts_try(
@@ -437,7 +444,8 @@ pub unsafe fn sift_f2d_compact_adopt_dicts_try(
         let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
         crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(parent);
         let mut part = ptr::null_mut();
-        let st = sift_f2d_compact_open_input_raw_try(rel, d, part_id, cx_out, &mut part, err);
+        let st =
+            sift_f2d_compact_open_input_raw_try(rel, d.cast(), part_id, cx_out, &mut part, err);
         let st = if st == SiftStatus::Ok {
             crate::guard::run_ffi(err, || {
                 crate::f2::storage::granule::part::read_exports::sift_r3_part_codec_dicts(

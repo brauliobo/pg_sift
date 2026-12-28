@@ -17,7 +17,7 @@ pub(super) struct BuildKvecsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
     pub(super) groups: &'a1 [StreamOuterGroup],
     pub(super) gidx: Option<&'a2 [u16]>,
     pub(super) n: usize,
-    pub(super) codes: *const c_void,
+    pub(super) codes: *const u8,
     pub(super) kvecs: &'a3 mut [CSiftVec; SIFT_AGG_MAX_KEYS],
     pub(super) kptrs: &'a4 mut [*mut c_void; SIFT_AGG_MAX_KEYS],
     pub(super) storage: &'a5 mut [core::mem::MaybeUninit<CSiftStrView>],
@@ -27,14 +27,14 @@ pub(super) struct BuildKvecsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
 
 pub(super) struct MergeIntoArgs<'a0, 'a1, 'a2> {
     pub(super) p: &'a0 StreamOuterPlan,
-    pub(super) fold: *mut c_void,
+    pub(super) fold: *mut u8,
     pub(super) groups: &'a1 [StreamOuterGroup],
     pub(super) gidx: Option<&'a2 [u16]>,
     pub(super) n: usize,
-    pub(super) codes: *const c_void,
-    pub(super) acc: *const c_void,
+    pub(super) codes: *const u8,
+    pub(super) acc: *const u8,
     pub(super) dist_agg: c_int,
-    pub(super) dv: *mut c_void,
+    pub(super) dv: *mut u8,
     pub(super) cells: u64,
     pub(super) err: *mut SiftErrBuf,
 }
@@ -62,8 +62,8 @@ pub(crate) struct TwoParEvalFiltersArgs<'a0, 'a1, 'a2> {
 }
 
 pub(crate) struct PgTwoParEvalFiltersArgs<'a0, 'a1, 'a2> {
-    pub(crate) plan: *const c_void,
-    pub(crate) bs: *const c_void,
+    pub(crate) plan: *const u8,
+    pub(crate) bs: *const u8,
     pub(crate) args: *const *mut CSiftVec,
     pub(crate) keep_out: *mut u64,
     pub(crate) nraw_out: &'a0 mut u16,

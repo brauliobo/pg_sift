@@ -11,7 +11,7 @@ pub(super) fn preagg_spec(
         let measures = pa_opt_str(opt, |o| o.measures);
         let sketches = pa_opt_str(opt, |o| o.sketches);
         let grouping_sets = pa_opt_str(opt, |o| o.grouping_sets);
-        let store = (*base).store.cast::<c_void>();
+        let store = (*base).store.cast();
         let mut phys_schema = *(sift_pdl_schema(store) as *const CColSchema);
         phys_schema.ncols = sift_pdl_store_ncols(store) as i32;
         let schema: *const CColSchema = &phys_schema;
@@ -22,7 +22,7 @@ pub(super) fn preagg_spec(
         d.paths.measures = d.measures.as_ptr();
         d.paths.dims = d.dims.as_ptr();
         let pr = sift_pdl_pg_relation_get_index_predicate(index.cast())?;
-        if !sift_derived_predicate_ok(pr, true) {
+        if !sift_derived_predicate_ok(pr.cast(), true) {
             return Ok(Some(
                 "A preaggregate predicate must use immutable, leakproof built-in functions."
                     .to_owned(),
@@ -39,7 +39,7 @@ pub(super) fn preagg_spec(
         }
         let keys = sift_pdl_index_nkeys(index.cast()) as usize;
         let ex = sift_pdl_pg_relation_get_index_expressions(index.cast())?;
-        let exprs = ex as *const c_void;
+        let exprs = ex as *const u8;
         let indkey = sift_pdl_indkey(index.cast());
         let (base_leaf, mut expr_i) = ((*base).leaf, 0i32);
         for i in 0..keys {
@@ -50,7 +50,7 @@ pub(super) fn preagg_spec(
             } else {
                 let e = list_nth_ptr(exprs.cast(), expr_i);
                 expr_i += 1;
-                expression_dimension(e, &mut att)?
+                expression_dimension(e.cast(), &mut att)?
             };
             if att <= 0
                 || !sift_rs_preagg_spec_add_dim(
@@ -144,7 +144,7 @@ pub(super) fn preagg_spec(
                     continue;
                 }
             }
-            let _ = walk_filter_columns(d.filter_expr[m], (&raw mut d.filters).cast());
+            let _ = walk_filter_columns(d.filter_expr[m].cast(), (&raw mut d.filters).cast());
         }
         let heap_oid = rel_oid(heap.cast());
         for &name in &d.filters {

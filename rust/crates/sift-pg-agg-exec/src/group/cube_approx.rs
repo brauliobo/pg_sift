@@ -39,8 +39,11 @@ use crate::host::sift_agg_agg_linear;
 use crate::host::sift_agg_key_generic;
 use crate::pipe::sql::{approx_hash_simple_datum, sift_agg_agg_sketch};
 unsafe extern "C" {
-    fn sift_host_approx_ensure_acc(ga: *mut c_void, acc: *mut CAggAcc) -> *mut SiftHll;
-    fn sift_host_approx_arg0_typid(ga: *const c_void) -> u32;
+    fn sift_host_approx_ensure_acc(
+        ga: *mut sift_abi::handles::AggGenAgg,
+        acc: *mut CAggAcc,
+    ) -> *mut SiftHll;
+    fn sift_host_approx_arg0_typid(ga: *const sift_abi::handles::AggGenAgg) -> u32;
 }
 pub unsafe extern "C" fn sift_stats_index_advice(
     rel: u32,
@@ -377,7 +380,7 @@ unsafe fn ensure_hll_acc(ga: *mut c_void, acc: *mut CAggAcc) -> *mut SiftHll {
         if (a.n & AGGGEN_INIT) != 0 && (a.n & AGGGEN_NULL) == 0 {
             return a.v0 as usize as *mut SiftHll;
         }
-        sift_host_approx_ensure_acc(ga, acc)
+        sift_host_approx_ensure_acc(ga.cast(), acc)
     }
 }
 #[inline]
@@ -438,7 +441,7 @@ pub unsafe extern "C" fn sift_approx_fold_vec_row(
         if !vec.valid_at(idx) {
             return;
         }
-        let typid = sift_host_approx_arg0_typid(ga);
+        let typid = sift_host_approx_arg0_typid(ga.cast());
         let h = ensure_hll_acc(ga, acc);
         let hash = hash_vec_row(vec, typid, idx);
         sift_hll_add(h, hash);
@@ -456,7 +459,7 @@ pub unsafe fn sift_approx_fold_vec_plain(
             return;
         }
         let vec = &*v;
-        let typid = sift_host_approx_arg0_typid(ga);
+        let typid = sift_host_approx_arg0_typid(ga.cast());
         let mut h: *mut SiftHll = core::ptr::null_mut();
         if mk.is_null() && vec.all_valid {
             h = ensure_hll_acc(ga, acc);

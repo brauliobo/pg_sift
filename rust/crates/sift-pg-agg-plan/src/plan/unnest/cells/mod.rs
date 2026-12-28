@@ -1,4 +1,3 @@
-use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod two;
 #[cfg(feature = "host-pg")]
@@ -9,9 +8,10 @@ pub mod two_dead;
 pub mod two_map;
 #[cfg(feature = "host-pg")]
 pub mod vqual;
-use crate::hooks::sift_rs_un_cells_f2_input_ok;
-use crate::hooks::{sift_rs_un_attr_col_ok, sift_rs_un_filter_dims_f2, sift_rs_un_raw_elem_cols};
-use crate::hooks::{sift_rs_un_filter_dist_only_notnull, sift_rs_un_two_key_dim_input};
+use crate::hooks::{
+    sift_rs_un_attr_col_ok, sift_rs_un_cells_f2_input_ok, sift_rs_un_filter_dims_f2,
+    sift_rs_un_filter_dist_only_notnull, sift_rs_un_raw_elem_cols, sift_rs_un_two_key_dim_input,
+};
 use crate::plan::abi::unnest::{
     CSiftAggPgItem, PARAM_EXEC, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM, SIFT_AGG_MAX_COLS,
     SIFT_STAR_MAX_PAY, SPO_NOT_NULL, SVD_PG_EXPR,
@@ -19,12 +19,14 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
 pub use crate::plan::unnest::cells::vqual::{cells_may_raise_inner, cells_vqual_ok_inner};
-use crate::plan::unnest::host::requests;
+use crate::plan::unnest::host::UNNEST_TAG_PARAM as TAG_PARAM;
+use crate::plan::unnest::host::UNNEST_TAG_SUBLINK as TAG_SUBLINK;
+use crate::plan::unnest::host::UNNEST_TAG_SUBPLAN as TAG_SUBPLAN;
+use crate::plan::unnest::host::{TAG_ALTSUBPLAN, requests};
 use crate::plan::unnest::host::{
-    TAG_ALTSUBPLAN, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
-    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, agg_type_native, cb_finish, contain_volatile, get_base_type,
-    list_concat_copy, list_free, list_len, list_member_int, list_nth, make_bool_const,
-    mcxt_current, mutator_recurse, node_children, node_inspect, pull_var_clause,
+    agg_type_native, cb_finish, contain_volatile, get_base_type, list_concat_copy, list_free,
+    list_len, list_member_int, list_nth, make_bool_const, mcxt_current, mutator_recurse,
+    node_children, node_inspect, pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{
     agg_node_may_raise, clause_bind, load_derive_pgexpr, pgexpr_item, pgexpr_vars,
@@ -40,9 +42,12 @@ use sift_pg_agg_abi::agg::{
 };
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::CSiftClause;
-pub unsafe fn sift_agg_raw_elem_cols(spec: *const CSiftAggSpec, eev: *const c_void) -> u64 {
+pub unsafe fn sift_agg_raw_elem_cols(
+    spec: *const CSiftAggSpec,
+    eev: *const sift_abi::handles::SiftAggElemEval,
+) -> u64 {
     pg_call_ret(0, || unsafe {
-        let init = elem_eval_cols_inner(eev)?;
+        let init = elem_eval_cols_inner(eev.cast())?;
         Ok(sift_rs_un_raw_elem_cols(spec, init))
     })
 }
@@ -99,10 +104,14 @@ pub unsafe fn dist_notnull_elem_inner(
         if fclause <= 0 || fclause > spec.nfilters {
             return Ok(-1);
         }
-        let mut cl = <CSiftClause as FromZeros>::new_zeroed();
+        let mut cl = core::mem::MaybeUninit::<CSiftClause>::zeroed().assume_init();
         let cx = mcxt_current()?;
-        if !clause_bind(cx, list_nth(spec.filter, fclause - 1)?, spec_ptr, &mut cl)?
-            || cl.npred != 1
+        if !clause_bind(
+            cx,
+            list_nth(spec.filter.cast(), fclause - 1)?.cast(),
+            spec_ptr,
+            &mut cl,
+        )? || cl.npred != 1
             || cl.pred[0].op != SPO_NOT_NULL
         {
             return Ok(-1);
@@ -111,7 +120,7 @@ pub unsafe fn dist_notnull_elem_inner(
         if col.src != SAGG_SRC_ELEM
             || col.derive > 0
             || col.slot < 0
-            || col.slot >= SIFT_AGG_XELEM_COLS as i32
+            || col.slot >= SIFT_AGG_XELEM_COLS as c_int
         {
             return Ok(-1);
         }
@@ -135,8 +144,13 @@ pub unsafe fn filter_cols(
         let (spec, mut cols) = (&*spec_ptr, 0u64);
         let cx = mcxt_current()?;
         for f in 0..spec.nfilters {
-            let mut cl = <CSiftClause as FromZeros>::new_zeroed();
-            let bound = clause_bind(cx, list_nth(spec.filter, f)?, spec_ptr, &mut cl)?;
+            let mut cl = core::mem::MaybeUninit::<CSiftClause>::zeroed().assume_init();
+            let bound = clause_bind(
+                cx,
+                list_nth(spec.filter.cast(), f)?.cast(),
+                spec_ptr,
+                &mut cl,
+            )?;
             if skip_dist_nn && filter_dist_only_notnull(spec_ptr, f)? {
                 continue;
             }
@@ -178,14 +192,14 @@ pub unsafe fn filter_dims_f2(
     }
 }
 fn safe_subplan_walk(
-    n: *const c_void,
-    own_params: *mut c_void,
+    n: *const sift_abi::PgNode,
+    own_params: *mut sift_abi::PgNode,
     bad: &mut bool,
 ) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
-    let ni = node_inspect(n)?;
+    let ni = node_inspect(n.cast())?;
     if ni.tag == TAG_ALTSUBPLAN || ni.tag == TAG_SUBLINK {
         *bad = true;
         return Ok(true);
@@ -197,52 +211,56 @@ fn safe_subplan_walk(
             || !ni.ptrs[1].is_null()
             || !ni.ptrs[2].is_null()
             || !ni.ptrs[3].is_null()
-            || agg_node_may_raise(ni.ptrs[0])?
+            || agg_node_may_raise(ni.ptrs[0].cast())?
         {
             *bad = true;
             return Ok(true);
         }
-        let next_params = list_concat_copy(own_params, ni.ptrs[4])?;
-        let r = safe_subplan_walk(ni.ptrs[0], next_params, bad);
-        let _ = list_free(next_params);
+        let next_params = list_concat_copy(own_params, ni.ptrs[4].cast_const().cast())?;
+        let r = safe_subplan_walk(ni.ptrs[0].cast(), next_params, bad);
+        let _ = list_free(next_params.cast());
         r?;
         return Ok(*bad);
     }
     if ni.tag == TAG_PARAM {
         if ni.i32s[0] != crate::plan::abi::unnest::PARAM_EXTERN
-            && !(ni.i32s[0] == PARAM_EXEC && list_member_int(own_params, ni.i32s[1])?)
+            && !(ni.i32s[0] == PARAM_EXEC && list_member_int(own_params.cast(), ni.i32s[1])?)
         {
             *bad = true;
             return Ok(true);
         }
         return Ok(false);
     }
-    let kids = node_children(n)?;
-    for i in 0..list_len(kids)? {
-        if safe_subplan_walk(list_nth(kids, i)?, own_params, bad)? {
+    let kids = node_children(n.cast())?;
+    for i in 0..list_len(kids.cast())? {
+        if safe_subplan_walk(list_nth(kids.cast(), i)?.cast(), own_params, bad)? {
             return Ok(true);
         }
     }
     Ok(false)
 }
 unsafe extern "C" fn strip_subplans_cb(
-    n: *mut c_void,
+    n: *mut sift_abi::PgNode,
     _ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let res = (|| -> Result<*mut c_void, SiftError> {
+    let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
         if n.is_null() {
             return Ok(ptr::null_mut());
         }
-        if node_inspect(n)?.tag == TAG_SUBPLAN {
+        if node_inspect(n.cast())?.tag == TAG_SUBPLAN {
             return make_bool_const(true, false);
         }
-        mutator_recurse(n, strip_subplans_cb as *mut c_void, ptr::null_mut())
+        mutator_recurse(
+            n.cast(),
+            (strip_subplans_cb as *mut u8).cast(),
+            ptr::null_mut(),
+        )
     })();
-    unsafe { cb_finish(res, n, st, err) }
+    unsafe { cb_finish((res).map(|p| p.cast()), n.cast(), st, err) }
 }
-pub fn cells_pgexpr_ok_inner(e: *const c_void) -> Result<bool, SiftError> {
+pub fn cells_pgexpr_ok_inner(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if e.is_null() || contain_volatile(e)? {
         return Ok(false);
     }
@@ -250,21 +268,24 @@ pub fn cells_pgexpr_ok_inner(e: *const c_void) -> Result<bool, SiftError> {
     er.i32s[0] = 7;
     er.arg0 = e.cast_mut();
     if er.execute()?.u64s[0] == 0 {
-        return Ok(!agg_node_may_raise(e)?);
+        return Ok(!agg_node_may_raise(e.cast())?);
     }
     let mut bad = false;
-    let _ = safe_subplan_walk(e, ptr::null_mut(), &mut bad)?;
+    let _ = safe_subplan_walk(e.cast(), ptr::null_mut(), &mut bad)?;
     if bad {
         return Ok(false);
     }
     let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::default();
-    let stripped = unsafe { strip_subplans_cb(e.cast_mut(), ptr::null_mut(), &mut st, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    Ok(!agg_node_may_raise(stripped)?)
+    let mut eb = SiftErrBuf::zero();
+    let stripped =
+        unsafe { strip_subplans_cb(e.cast_mut().cast(), ptr::null_mut(), &mut st, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(crate::guard::err_from_buf(st, &eb));
+    }
+    Ok(!agg_node_may_raise(stripped.cast())?)
 }
-pub unsafe extern "C" fn sift_agg_cells_pgexpr_ok(e: *const c_void) -> bool {
-    pg_call_ret(false, || cells_pgexpr_ok_inner(e))
+pub unsafe extern "C" fn sift_agg_cells_pgexpr_ok(e: *const sift_abi::PgNode) -> bool {
+    pg_call_ret(false, || cells_pgexpr_ok_inner(e.cast()))
 }
 pub unsafe fn attr_key_ok(k: *const CSiftAggCol) -> Result<bool, SiftError> {
     unsafe {
@@ -301,7 +322,7 @@ unsafe fn two_key_input(
 }
 pub unsafe fn cells_jexpr_inputs_ok_inner(
     spec_ptr: *const CSiftAggSpec,
-    je: *const c_void,
+    je: *const sift_abi::PgNode,
     lookup_dims: u32,
     key_lookup_dims: &mut u32,
 ) -> Result<bool, SiftError> {
@@ -310,13 +331,13 @@ pub unsafe fn cells_jexpr_inputs_ok_inner(
         if x.is_null() || !cells_pgexpr_ok_inner(je)? {
             return Ok(false);
         }
-        let vars = pull_var_clause(je, PVC_RECURSE_PLACEHOLDERS)?;
+        let vars = pull_var_clause(je.cast(), PVC_RECURSE_PLACEHOLDERS)?;
         if vars.is_null() {
             return Ok(false);
         }
         let mut ok = true;
-        for i in 0..list_len(vars)? {
-            let vn = node_inspect(list_nth(vars, i)?)?;
+        for i in 0..list_len(vars.cast())? {
+            let vn = node_inspect(list_nth(vars.cast(), i)?)?;
             if vn.i32s[0] as u32 != SIFT_AGG_PGX_RELID
                 || vn.i32s[2] != 0
                 || vn.i32s[1] < 1
@@ -331,7 +352,7 @@ pub unsafe fn cells_jexpr_inputs_ok_inner(
                 break;
             }
         }
-        list_free(vars)?;
+        list_free(vars.cast())?;
         Ok(ok)
     }
 }
@@ -345,7 +366,8 @@ unsafe fn derive_pgexpr_inputs_ok(
             return Ok(false);
         };
         if it.nin == 0
-            || (!month_invariant_derive_inner(spec_ptr, k)? && !cells_pgexpr_ok_inner(it.expr)?)
+            || (!month_invariant_derive_inner(spec_ptr, k)?
+                && !cells_pgexpr_ok_inner(it.expr.cast())?)
         {
             return Ok(false);
         }
@@ -381,7 +403,7 @@ unsafe fn f2_input_ok(
             ldim,
             kdim,
             get_base_type((*rc).typid)?,
-            SIFT_STAR_MAX_PAY as i32,
+            SIFT_STAR_MAX_PAY as c_int,
             cells_attr_input_ok_inner(rc)?,
             dims,
         ))
@@ -389,7 +411,7 @@ unsafe fn f2_input_ok(
 }
 pub unsafe fn rcol_expr_f2_ok(
     spec_ptr: *const CSiftAggSpec,
-    e: *const c_void,
+    e: *const sift_abi::PgNode,
     ldim: c_int,
     kdim: c_int,
     dims: &mut u64,
@@ -402,12 +424,12 @@ pub unsafe fn rcol_expr_f2_ok(
         }
         let (vok, vars) = pgexpr_vars(e, SIFT_AGG_PGX_RELID, 0)?;
         if !vok || (!allow_empty_vars && vars.is_null()) {
-            list_free(vars)?;
+            list_free(vars.cast())?;
             return Ok(false);
         }
         let mut ok = true;
-        for i in 0..list_len(vars)? {
-            let vn = node_inspect(list_nth(vars, i)?)?;
+        for i in 0..list_len(vars.cast())? {
+            let vn = node_inspect(list_nth(vars.cast(), i)?)?;
             if vn.i32s[0] as u32 != SIFT_AGG_PGX_RELID
                 || vn.i32s[2] != 0
                 || vn.i32s[1] < 1
@@ -418,7 +440,7 @@ pub unsafe fn rcol_expr_f2_ok(
                 break;
             }
         }
-        list_free(vars)?;
+        list_free(vars.cast())?;
         Ok(ok)
     }
 }

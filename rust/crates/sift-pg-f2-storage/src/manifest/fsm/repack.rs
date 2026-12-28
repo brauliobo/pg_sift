@@ -93,7 +93,7 @@ impl RepackHost for PgRepackHost {
         Ok(())
     }
     fn high_water(&self) -> Result<u32, SiftError> {
-        Ok(unsafe { repack_op_rs(self.ctx, self.rel, 0, 0, 0)? } as u32)
+        Ok(unsafe { repack_op_rs(self.ctx.cast(), self.rel, 0, 0, 0)? } as u32)
     }
     fn read_root(&self) -> Result<[u8; BLCKSZ], SiftError> {
         let mut buf = [0u8; BLCKSZ];
@@ -116,17 +116,17 @@ impl RepackHost for PgRepackHost {
     }
     fn bridge_fenced(&self, start: u32, nblocks: u32, safexid: u64) -> Result<bool, SiftError> {
         let packed = u64::from(start) | (u64::from(nblocks) << 32);
-        Ok(unsafe { repack_op_rs(self.ctx, self.rel, 1, packed, safexid)? } != 0)
+        Ok(unsafe { repack_op_rs(self.ctx.cast(), self.rel, 1, packed, safexid)? } != 0)
     }
     fn wal_snapshot_conflict(&self, max_matured: u64) -> Result<(), SiftError> {
-        unsafe { repack_op_rs(self.ctx, self.rel, 2, max_matured, 0)? };
+        unsafe { repack_op_rs(self.ctx.cast(), self.rel, 2, max_matured, 0)? };
         Ok(())
     }
     fn claim_slab(&self) -> Result<(), SiftError> {
         claim_slab_inner(unsafe { &mut *self.ctx.cast::<CFsmCtx>() })
     }
     fn recycle_tail_slabs(&self) -> Result<(), SiftError> {
-        unsafe { repack_op_rs(self.ctx, self.rel, 3, 0, 0)? };
+        unsafe { repack_op_rs(self.ctx.cast(), self.rel, 3, 0, 0)? };
         Ok(())
     }
     fn commit_repack(&self, commit: &RepackCommit) -> Result<(), SiftError> {
@@ -136,7 +136,7 @@ impl RepackHost for PgRepackHost {
         };
         unsafe {
             repack_commit_rs(RepackCommitRsArgs {
-                ctx: self.ctx,
+                ctx: self.ctx.cast(),
                 take_chain: commit.take_chain.as_ptr(),
                 ntake_chain: commit.take_chain.len() as u32,
                 new_blks: commit.new_blks.as_ptr(),
@@ -202,8 +202,8 @@ pub unsafe fn sift_rs_fsm_walk_list(
     head: u32,
     size_class: u16,
     rel_nblocks: u32,
-    out_ext: *mut c_void,
-    out_pages: *mut c_void,
+    out_ext: *mut CFsmExtVec,
+    out_pages: *mut CFsmExtVec,
     out_tail: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let Some(tail_dst) = (unsafe { out_tail.as_mut() }) else {
@@ -228,10 +228,10 @@ pub unsafe fn sift_rs_fsm_walk_list(
         },
     )?;
     for e in entries {
-        extvec_push(out_ext.cast::<CFsmExtVec>(), e.start, e.nblocks, e.fence)?;
+        extvec_push(out_ext, e.start, e.nblocks, e.fence)?;
     }
     for blk in pages {
-        extvec_push(out_pages.cast::<CFsmExtVec>(), blk, 1, 0)?;
+        extvec_push(out_pages, blk, 1, 0)?;
     }
     *tail_dst = tail;
     Ok(())

@@ -18,8 +18,7 @@ use crate::host::{
 use crate::iter::{sift_rs_r3_iter_begin, sift_rs_r3_iter_next};
 use crate::kernels::{sift_kern_bm25_init, sift_kern_ub_weight};
 use crate::liveness::sift_rs_r3_seg_live_totals;
-use crate::query_api::check_r3;
-use crate::query_api::checked_call;
+use crate::query_api::{check_r3, checked_call};
 use crate::seg_abi::{SIFT_MAX_FIELDS, seg_sr_release};
 use crate::segment::sift_rs_r3_seg_nfields;
 use crate::wbind::{
@@ -29,6 +28,7 @@ use crate::wbind::{
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::shm::bm25_eval_par::{
@@ -38,7 +38,7 @@ use sift_pg_core::sys::shm::bm25_eval_par::{
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftQuerySrc {
-    pub texts: *mut *mut c_void,
+    pub texts: *mut *mut sift_abi::handles::Varlena,
     pub ntexts: c_int,
     pub any: bool,
 }
@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_eval_pages(
             *mut c_void,
             *mut crate::seg_abi::CItemPointerData,
             bool,
-            *mut *mut c_void,
+            *mut *mut sift_abi::handles::Varlena,
         ) -> bool,
     >,
     arg: *mut c_void,
@@ -103,40 +103,22 @@ pub unsafe extern "C" fn sift_eval_pages(
     };
     n
 }
-pub struct SiftEvalPagesRangesArgs {
-    pub plan: *mut CSiftPlan,
-    pub vis: *mut c_void,
-    pub verify: Option<
+pub unsafe fn sift_eval_pages_ranges(
+    plan: *mut CSiftPlan,
+    vis: *mut c_void,
+    verify: Option<
         unsafe extern "C" fn(
             *mut c_void,
             *mut crate::seg_abi::CItemPointerData,
             bool,
-            *mut *mut c_void,
+            *mut *mut sift_abi::handles::Varlena,
         ) -> bool,
     >,
-    pub arg: *mut c_void,
-    pub fn_cb: Option<unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool>,
-    pub fnarg: *mut c_void,
-    pub next: Option<unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool>,
-    pub next_arg: *mut c_void,
-}
-impl core::fmt::Debug for SiftEvalPagesRangesArgs {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftEvalPagesRangesArgs")
-            .finish_non_exhaustive()
-    }
-}
-pub unsafe fn sift_eval_pages_ranges(
-    SiftEvalPagesRangesArgs {
-        plan,
-        vis,
-        verify,
-        arg,
-        fn_cb,
-        fnarg,
-        next,
-        next_arg,
-    }: SiftEvalPagesRangesArgs,
+    arg: *mut c_void,
+    fn_cb: Option<unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool>,
+    fnarg: *mut c_void,
+    next: Option<unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool>,
+    next_arg: *mut c_void,
 ) -> i64 {
     let mut n = 0i64;
     unsafe {
@@ -167,7 +149,7 @@ pub unsafe extern "C" fn sift_eval_count_ranges(
             *mut c_void,
             *mut crate::seg_abi::CItemPointerData,
             bool,
-            *mut *mut c_void,
+            *mut *mut sift_abi::handles::Varlena,
         ) -> bool,
     >,
     arg: *mut c_void,
@@ -199,7 +181,7 @@ pub unsafe extern "C" fn sift_eval_count(
             *mut c_void,
             *mut crate::seg_abi::CItemPointerData,
             bool,
-            *mut *mut c_void,
+            *mut *mut sift_abi::handles::Varlena,
         ) -> bool,
     >,
     arg: *mut c_void,
@@ -215,7 +197,7 @@ pub unsafe fn sift_eval_count_grouped(
         *mut c_void,
         *mut crate::seg_abi::CItemPointerData,
         bool,
-        *mut *mut c_void,
+        *mut *mut sift_abi::handles::Varlena,
         *mut i64,
         *mut u8,
     ) -> bool,
@@ -244,10 +226,10 @@ pub unsafe fn sift_eval_count_grouped(
 pub unsafe extern "C" fn sift_state_open_dir(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
-    dir: *const c_void,
+    dir: *const SiftDirSnapshot,
 ) -> *mut CSiftIndexState {
     let mut s = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_state_open_dir(index, mcxt, dir, &mut s, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_state_open_dir(index, mcxt, dir.cast(), &mut s, eb)) };
     s
 }
 #[unsafe(no_mangle)]
@@ -341,7 +323,7 @@ pub unsafe extern "C" fn sift_plan_bind_shared(
                 queries,
                 nqueries,
                 flags,
-                shared,
+                shared: shared.cast(),
                 bridge: ptr::null(),
                 out: &mut p,
                 err: eb,
@@ -380,7 +362,7 @@ pub unsafe extern "C" fn sift_state_open_shared(
 /* ---- Eval fields & probability estimation (`bm25/eval/fields.c`) ---- */
 pub(crate) unsafe fn bind_field_totals_rs(
     p: *mut CSiftPlan,
-    shared: *const c_void,
+    shared: *const CSharedBind,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -388,7 +370,7 @@ pub(crate) unsafe fn bind_field_totals_rs(
             return SiftStatus::Ok;
         }
         if !shared.is_null() {
-            let h = shared.cast::<CSharedBind>();
+            let h = shared;
             (*p).seg_fdocs = (*h).seg_fdocs;
             (*p).seg_fsum = (*h).seg_fsum;
             return SiftStatus::Ok;
@@ -450,7 +432,7 @@ pub unsafe fn sift_leaf_ub_weight(
             if nf >= c_int::from((*l).field) {
                 let fi = usize::from((*l).field) - 1;
                 avg = f64::from((*p).bmf[fi].avgdl);
-                ref_v = f64::from(sift_seg_field_avgdl_ref(seg, fi as i32));
+                ref_v = f64::from(sift_seg_field_avgdl_ref(seg, fi as c_int));
             }
         }
         sift_kern_ub_weight(
@@ -575,7 +557,7 @@ pub unsafe fn sift_eval_estimate_src(
             );
             for (i, src) in opt_slice(srcs, nqueries as usize).iter().enumerate() {
                 *q.add(i) = if src.any {
-                    sift_state_query_any(st, src.texts, src.ntexts)
+                    sift_state_query_any(st, src.texts.cast(), src.ntexts)
                 } else {
                     let mut ptr_c = ptr::null();
                     let mut len_c: c_int = 0;

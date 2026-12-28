@@ -226,7 +226,7 @@ pub(crate) fn sift_host_sched_claim_spool_delete(
     pg_call(|| claim_spool_rf(22, arena, files, claim_idx, &rf).map(|_| ()));
 }
 pub(crate) unsafe fn sift_bsort_begin_raw_ord(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     budget: usize,
     limit: i64,
     dedup: bool,
@@ -235,26 +235,32 @@ pub(crate) unsafe fn sift_bsort_begin_raw_ord(
     arg: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        crate::host::sift_bsort_begin_raw(cx, budget as u64, limit, dedup, in_mem, Some(cmp), arg)
-            .cast()
+        crate::host::sift_bsort_begin_raw(
+            cx.cast(),
+            budget as u64,
+            limit,
+            dedup,
+            in_mem,
+            Some(cmp),
+            arg,
+        )
+        .cast()
     }
 }
 pub(super) fn participant_begin(p: *mut CParticipant) -> Result<(), SiftError> {
-    unsafe {
-        let cur = sift_pdl_current_context();
-        let cx = mcxt_create(cur, c"sift derived source part", false)?;
-        (*p).cx = cx;
-        sift_pdl_pg_mem_init_sub(
-            (&raw mut (*p).mem).cast(),
-            c"preagg_par_build".as_ptr().cast_mut().cast(),
-            cx,
-            0,
-            ((*(*p).window).budget) as u64,
-        )?;
-        #[cfg(feature = "testing")]
-        crate::f2::scope::store::pg_leaf::reset_directory_loads();
-        Ok(())
-    }
+    let cur = sift_pdl_current_context();
+    let cx = mcxt_create(cur, c"sift derived source part", false)?;
+    unsafe { (*p).cx = cx };
+    sift_pdl_pg_mem_init_sub(
+        unsafe { (&raw mut (*p).mem).cast() },
+        c"preagg_par_build".as_ptr().cast_mut().cast(),
+        cx.cast(),
+        0,
+        unsafe { (*(*p).window).budget } as u64,
+    )?;
+    #[cfg(feature = "testing")]
+    crate::f2::scope::store::pg_leaf::reset_directory_loads();
+    Ok(())
 }
 pub(super) fn participant_end(p: *mut CParticipant) -> Result<(), SiftError> {
     unsafe {
@@ -268,93 +274,100 @@ pub(super) fn participant_end(p: *mut CParticipant) -> Result<(), SiftError> {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(seg: *mut c_void, toc: *mut c_void) {
-    unsafe {
-        pg_call(|| {
-            f2c_phase_visit(149);
-            let w_sz = sift_pdl_worker_size();
-            let w_buf = palloc_pg(w_sz.max(128), true)?;
-            let p = palloc_pg(size_of::<CParticipant>(), true)?.cast::<CParticipant>();
-            let old = sift_pdl_current_context();
-            sift_pdl_pg_par_worker_begin(w_buf, toc)?;
-            let mut wf = [0u64; 6];
-            sift_pdl_worker(w_buf, wf.as_mut_ptr().cast());
-            let w = wf[0] as *mut CClaimWindow;
-            let arena = wf[1] as *mut c_void;
-            let index = wf[3] as *mut c_void;
-            let snap = wf[4] as *mut c_void;
-            let restored = wf[5] != 0;
-            let (heap, rel, base) = worker_open_base(
-                w_buf,
-                wf[2] as *mut sift_abi::HostRel,
-                index.cast(),
-                (*w).refresh_heap,
-                (*w).base,
-            )?;
-            sift_pdl_pg_shared_file_set_attach((&raw mut (*w).files).cast(), seg)?;
+pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(
+    seg: *mut sift_abi::handles::DsmSegment,
+    toc: *mut c_void,
+) {
+    pg_call(|| {
+        f2c_phase_visit(149);
+        let w_sz = sift_pdl_worker_size();
+        let w_buf = palloc_pg(w_sz.max(128), true)?;
+        let p = palloc_pg(size_of::<CParticipant>(), true)?.cast::<CParticipant>();
+        let old = sift_pdl_current_context();
+        sift_pdl_pg_par_worker_begin(w_buf, toc)?;
+        let mut wf = [0u64; 6];
+        sift_pdl_worker(w_buf, wf.as_mut_ptr().cast());
+        let w = wf[0] as *mut CClaimWindow;
+        let arena = wf[1] as *mut u8;
+        let index = wf[3] as *mut u8;
+        let snap = wf[4] as *mut u8;
+        let restored = wf[5] != 0;
+        let (heap, rel, base) = worker_open_base(
+            w_buf,
+            wf[2] as *mut sift_abi::HostRel,
+            index.cast(),
+            unsafe { (*w).refresh_heap },
+            unsafe { (*w).base },
+        )?;
+        sift_pdl_pg_shared_file_set_attach(unsafe { (&raw mut (*w).files).cast() }, seg.cast())?;
+        unsafe {
             (*p).heap = heap.cast();
             (*p).index = index.cast();
             (*p).base = &base;
             (*p).window = w;
-            (*p).arena = arena;
+            (*p).arena = arena.cast();
             (*p).who = (sift_pdl_worker_number()) + 1;
-            if restored {
-                sift_pdl_pg_push_active_snapshot(snap)?;
-            }
-            let body_res = (|| -> Result<(), SiftError> {
-                sift_pdl_pg_par_barrier_join(
-                    (&raw mut (*p).phase).cast(),
-                    (&raw mut (*w).barrier).cast(),
-                    core::ptr::null_mut(),
+        }
+        if restored {
+            sift_pdl_pg_push_active_snapshot(snap.cast())?;
+        }
+        let body_res = (|| -> Result<(), SiftError> {
+            sift_pdl_pg_par_barrier_join(
+                unsafe { (&raw mut (*p).phase).cast() },
+                unsafe { (&raw mut (*w).barrier).cast() },
+                core::ptr::null_mut(),
+            )?;
+            let ops = derived_ops_rs(index.cast())?;
+            let spec = call_ops_prepare(ops, heap.cast(), index.cast(), &base, false)?;
+            if spec.is_null() {
+                ereport_err(
+                    PDL_ERR_OBJ_NOT_IN_STATE,
+                    "open the validated preaggregate specification",
+                    None,
+                    None,
                 )?;
-                let ops = derived_ops_rs(index)?;
-                let spec = call_ops_prepare(ops, heap.cast(), index.cast(), &base, false)?;
-                if spec.is_null() {
-                    ereport_err(
-                        PDL_ERR_OBJ_NOT_IN_STATE,
-                        "open the validated preaggregate specification",
-                        None,
-                        None,
-                    )?;
+            }
+            unsafe { (*p).spec = spec.cast() };
+            loop {
+                let ba = sift_pdl_pg_par_barrier_arrive(unsafe { (&raw mut (*p).phase).cast() })?;
+                if ba == 0 {
+                    break;
                 }
-                (*p).spec = spec.cast();
-                loop {
-                    let ba = sift_pdl_pg_par_barrier_arrive((&raw mut (*p).phase).cast())?;
-                    if ba == 0 {
-                        break;
-                    }
-                    if (*w).n == 0 {
-                        sift_pdl_pg_par_barrier_finish((&raw mut (*p).phase).cast())?;
-                        break;
-                    }
-                    if ((*p).cx).is_null() {
-                        participant_begin(p)?;
-                    }
-                    let mut eb = sift_abi::SiftErrBuf::default();
-                    let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+                if unsafe { (*w).n } == 0 {
+                    sift_pdl_pg_par_barrier_finish(unsafe { (&raw mut (*p).phase).cast() })?;
+                    break;
+                }
+                if unsafe { (*p).cx }.is_null() {
+                    participant_begin(p)?;
+                }
+                let mut eb = sift_abi::SiftErrBuf::default();
+                let st = unsafe {
+                    sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                         sift_rs_derived_sched_execute_claims(p);
-                    });
-                    sift_pg_base::pg::error::check_status(st, &eb)?;
-                    let ba2 = sift_pdl_pg_par_barrier_arrive((&raw mut (*p).phase).cast())?;
-                    if ba2 == 0 {
-                        break;
-                    }
+                    })
+                };
+                if st != SiftStatus::Ok {
+                    return Err(crate::guard::err_from_buf(st, &eb));
                 }
-                Ok(())
-            })();
-            let _ = mcxt_switch(old);
-            let _ = sift_pdl_pg_par_barrier_leave((&raw mut (*p).phase).cast());
-            if restored {
-                let _ = sift_pdl_pg_pop_active_snapshot();
+                let ba2 = sift_pdl_pg_par_barrier_arrive(unsafe { (&raw mut (*p).phase).cast() })?;
+                if ba2 == 0 {
+                    break;
+                }
             }
-            if !((*p).cx).is_null() {
-                let _ = participant_end(p);
-            }
-            body_res?;
-            if rel != heap {
-                sift_pdl_pg_index_close(rel, PDL_ACCESS_SHARE_LOCK)?;
-            }
-            sift_pdl_pg_par_worker_end(w_buf)
-        });
-    }
+            Ok(())
+        })();
+        let _ = mcxt_switch(old);
+        let _ = sift_pdl_pg_par_barrier_leave(unsafe { (&raw mut (*p).phase).cast() });
+        if restored {
+            let _ = sift_pdl_pg_pop_active_snapshot();
+        }
+        if !unsafe { (*p).cx }.is_null() {
+            let _ = participant_end(p);
+        }
+        body_res?;
+        if rel != heap {
+            sift_pdl_pg_index_close(rel, PDL_ACCESS_SHARE_LOCK)?;
+        }
+        sift_pdl_pg_par_worker_end(w_buf)
+    });
 }

@@ -13,14 +13,14 @@ use crate::f2::storage::l0::ops::stage::part::sift_r3_stage_pop_update;
 use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_get;
 use crate::host::sift_col_shred_reset_keys;
 use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::zeroed;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostTransactionStage, SiftErrBuf};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 pub unsafe extern "C" fn sift_rs_cd_host_filter_vis(
-    vis_ctx: *mut c_void,
-    tidx: *const c_void,
+    vis_ctx: *mut sift_pg_table::leaf::CColHostVis,
+    tidx: *const sift_pg_col::host::types::CTidIndexEntry,
     tids: *const u64,
     nrows: u16,
     sel_mask: *mut u64,
@@ -79,7 +79,7 @@ unsafe fn host_load_options_impl(
         let mut schema = ptr::null();
         sift_cd_pg_col_info(
             ptr::null_mut(),
-            r_raw,
+            r_raw.cast(),
             0,
             ptr::null_mut(),
             &mut schema,
@@ -125,15 +125,15 @@ unsafe fn host_load_options_impl(
             let mut is_json = false;
             sift_cd_pg_col_info(
                 ptr::null_mut(),
-                r_raw,
-                a as i32,
+                r_raw.cast(),
+                a as c_int,
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 &mut is_json,
             );
             *leaf_attno.add(i) = a as i16;
-            *att_first.add(a) = i as i32;
+            *att_first.add(a) = i as c_int;
             st_ref.has_jsonb = st_ref.has_jsonb || is_json;
         }
         st_ref.att_first = att_first;
@@ -218,13 +218,13 @@ pub unsafe extern "C" fn sift_rs_cd_host_key_leaf(
         );
         for c in 0..st.ncols.max(0) as usize {
             if *st.key_leaf.add(c)
-                && (*st.key_attno.add(c) as i32) == attno
+                && (*st.key_attno.add(c) as c_int) == attno
                 && (*st.key_len.add(c) as usize) == want.len()
             {
                 let kp = *st.key_name.add(c);
                 if !kp.is_null() && core::slice::from_raw_parts(kp.cast::<u8>(), want.len()) == want
                 {
-                    return c as i32;
+                    return c as c_int;
                 }
             }
         }
@@ -281,7 +281,7 @@ unsafe fn restore_rows_impl(
             check_interrupts()?;
             let (new_tid, old_tid, by) = if cd.is_null() {
                 let mut ntid = 0u64;
-                let mut by: CStageBy = FromZeros::new_zeroed();
+                let mut by: CStageBy = zeroed();
                 let mut popped = false;
                 sift_r3_stage_pop_update(st, &mut ntid, &mut by, &mut popped)?;
                 if !popped {

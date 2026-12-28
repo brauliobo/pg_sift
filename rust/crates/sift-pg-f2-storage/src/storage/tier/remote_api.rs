@@ -44,7 +44,7 @@ pub(crate) unsafe fn sift_tier_pf_read(
     pf: *mut RustTierPrefetch,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     handled: *mut bool,
     err: *mut SiftTierErrC,
 ) -> c_int {
@@ -168,7 +168,7 @@ pub unsafe extern "C" fn sift_tier_remote_read(
     r: *mut CTierRemote,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: *mut SiftTierErrC,
 ) -> c_int {
     unsafe {
@@ -300,7 +300,7 @@ pub(crate) unsafe fn sift_curl_multi_pop(
         found
     }
 }
-pub(crate) unsafe fn sift_curl_multi_cancel(c: *mut c_void, target: *mut c_void) {
+pub(crate) unsafe fn sift_curl_multi_cancel(c: *mut c_void, target: *mut sift_abi::PgNode) {
     unsafe {
         pg_global::result(|| sift_rs_curl_multi_cancel(c.cast(), target));
     }

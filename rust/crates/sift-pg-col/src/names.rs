@@ -29,10 +29,10 @@ use crate::scope::declaration::NOTICE_ELEVEL;
 use crate::suggest_walk::sift_rs_suggest_walk_doc;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::SiftColSample;
 use sift_abi::pg::JSONBOID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::col_names_orch::{
     CConnItem, CListLookupItem, CScopeItem, CScopeRel, SiftRsNamesRewriteConnectArgs,
     SiftRsNamesRewriteListLookupArgs, SiftRsNamesRewritePairsArgs, sift_rs_names_rewrite_connect,
@@ -166,14 +166,14 @@ pub unsafe fn sift_flip7_names_scope_text(
         let mut col_vecs: Vec<Vec<*const c_char>> = Vec::with_capacity(n);
         let mut items: Vec<CScopeItem> = Vec::with_capacity(n);
         for i in 0..n {
-            let mut sv = <SiftRsScopeSpecView as FromZeros>::new_zeroed();
-            if !sift_rs_scope_parsed_get(parsed, i as i32, &mut sv) {
+            let mut sv = core::mem::MaybeUninit::<SiftRsScopeSpecView>::zeroed().assume_init();
+            if !sift_rs_scope_parsed_get(parsed, i as c_int, &mut sv) {
                 continue;
             }
             let nc = sv.ncols as usize;
             let mut cs = Vec::with_capacity(nc);
             for k in 0..nc {
-                cs.push(sift_rs_scope_parsed_col(parsed, i as i32, k as u32));
+                cs.push(sift_rs_scope_parsed_col(parsed, i as c_int, k as u32));
             }
             let cols_ptr = if cs.is_empty() {
                 ptr::null()
@@ -189,7 +189,7 @@ pub unsafe fn sift_flip7_names_scope_text(
                 joined: conv_scope_rel(sv.joined),
                 via: conv_scope_rel(sv.via),
                 cols: cols_ptr,
-                ncols: sv.ncols as i32,
+                ncols: sv.ncols as c_int,
                 max_multiplicity: sv.max_multiplicity,
             });
         }
@@ -225,7 +225,7 @@ pub unsafe fn sift_flip7_names_pairs_text(
             }
             return ptr::null_mut();
         }
-        let mut sv = <SiftRsScopeSpecView as FromZeros>::new_zeroed();
+        let mut sv = core::mem::MaybeUninit::<SiftRsScopeSpecView>::zeroed().assume_init();
         sift_rs_scope_parsed_get(parsed, 0, &mut sv);
         let r = conv_scope_rel(sv.rel);
         let j = conv_scope_rel(sv.joined);
@@ -255,7 +255,7 @@ pub unsafe fn sift_flip7_names_list_lookup_text(
     let mut it = CListLookupItem::default();
     let mut eb = SiftErrBuf::default();
     if unsafe {
-        access::sift_cm_names_lookup_list(text as *mut c_void, (&raw mut it).cast(), &mut eb)
+        access::sift_cm_names_lookup_list((text as *mut u8).cast(), (&raw mut it).cast(), &mut eb)
     } != SiftStatus::Ok
     {
         return ptr::null_mut();
@@ -278,7 +278,7 @@ pub unsafe fn sift_flip7_names_list_lookup_text(
 pub unsafe fn sift_flip7_names_renamed_options_walk(
     index: *mut HostRel,
     chg: *const SiftNameChange,
-) -> *mut c_void {
+) -> *mut sift_abi::PgList {
     unsafe {
         let mut eb = SiftErrBuf::default();
         let info = cm_rel_info(index);
@@ -311,7 +311,7 @@ pub unsafe fn sift_flip7_names_renamed_options_walk(
             }
             let text = sift_rs_names_rewrite_option_for_am(p.name, amname, p.val, host, chg);
             if !text.is_null() {
-                let mut lc_res: *mut c_void = out_list;
+                let mut lc_res = out_list;
                 if access::sift_cm_names_append_option(
                     p.name.cast_mut().cast(),
                     text.cast(),
@@ -324,7 +324,7 @@ pub unsafe fn sift_flip7_names_renamed_options_walk(
                 out_list = lc_res;
             }
         }
-        out_list
+        out_list.cast()
     }
 }
 pub unsafe fn rewrite_expr_try(
@@ -339,8 +339,8 @@ pub unsafe fn rewrite_expr_try(
     let mut c_p3 = ptr::null_mut();
     crate::try_status!(unsafe {
         access::sift_cm_names_expression_refs(
-            from as *mut c_void,
-            text as *mut c_void,
+            (from as *mut u8).cast(),
+            (text as *mut u8).cast(),
             &mut c_p2,
             &mut c_p3,
             &mut c_i0,
@@ -352,7 +352,7 @@ pub unsafe fn rewrite_expr_try(
             c_p2.cast(),
             7, // strlen("SELECT ")
             c_p3.cast(),
-            c_i0 as i32,
+            c_i0 as c_int,
             to,
         );
     }
@@ -398,10 +398,10 @@ pub unsafe fn suggest_spec_try(
     let st = unsafe {
         access::sift_cm_names_sample(
             rel.cast(),
-            sample as *mut c_void,
+            (sample as *mut u8).cast(),
             tree.cast(),
-            sift_rs_suggest_walk_doc as *mut c_void,
-            sift_rs_suggest_docs as *mut c_void,
+            (sift_rs_suggest_walk_doc as *mut u8).cast(),
+            (sift_rs_suggest_docs as *mut u8).cast(),
             attno as i64,
             count as i64,
             eb,
@@ -435,7 +435,7 @@ pub unsafe extern "C" fn sift_col_suggest_spec(
     count: c_int,
     ncols: *mut c_int,
     ngroups: *mut c_int,
-    sample: *const c_void,
+    sample: *const SiftColSample,
 ) -> *mut c_char {
     unsafe {
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
@@ -446,7 +446,7 @@ pub unsafe extern "C" fn sift_col_suggest_spec(
                 count,
                 ncols,
                 ngroups,
-                sample,
+                sample: sample.cast(),
                 out,
                 eb,
             })
@@ -502,9 +502,9 @@ pub unsafe fn names_sql_dispatch(
                 let stmt = trigger_info.statement;
                 access::sift_cm_names_check_rename(
                     stmt,
-                    sift_rs_names_set_following as *mut c_void,
-                    sift_rs_col_names_follow_ddl as *mut c_void,
-                    sift_rs_names_before_clear as *mut c_void,
+                    (sift_rs_names_set_following as *mut u8).cast(),
+                    (sift_rs_col_names_follow_ddl as *mut u8).cast(),
+                    (sift_rs_names_before_clear as *mut u8).cast(),
                     eb,
                 )
             }
@@ -682,7 +682,7 @@ pub(crate) unsafe fn sift_cm_names_rekey_attribute(
         let st = crate::guard::run_ffi(eb, || {
             crate::host::table::sift_rs_col_rekey(
                 idx.cast(),
-                pos as i32,
+                pos as c_int,
                 ch.cast(),
                 p2.cast(),
                 &mut rekeyed,

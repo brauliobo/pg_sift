@@ -93,7 +93,7 @@ pub struct GWalkHostCbs {
     ) -> SiftStatus,
     pub eval_cur_slot_qual: unsafe extern "C" fn(
         host: *mut c_void,
-        slot: *mut c_void,
+        slot: *mut sift_abi::HostSlot,
         pass_out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
@@ -111,7 +111,7 @@ pub struct GWalkHostCbs {
     ),
     pub extract_keys: unsafe extern "C" fn(
         host: *mut c_void,
-        slot: *mut c_void,
+        slot: *mut sift_abi::HostSlot,
         val_out: *mut usize,
         nul_out: *mut bool,
         err: *mut SiftErrBuf,

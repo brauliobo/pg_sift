@@ -12,14 +12,16 @@ unsafe extern "C" {
 }
 pub(crate) fn invoke_u64(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
-        let f: unsafe extern "C" fn(*mut c_void, u64) = crate::abi::pg_leaves::fn_ptr(a.p0);
+        let f: unsafe extern "C" fn(*mut c_void, u64) =
+            crate::abi::pg_leaves::fn_ptr(a.p0.cast_const().cast());
         let (p1, u0) = (a.p1, a.u0);
         c_try(|| f(p1, u0))
     }
 }
 pub(crate) fn invoke_u32_u64(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
-        let f: unsafe extern "C" fn(*mut c_void, u32, u64) = crate::abi::pg_leaves::fn_ptr(a.p0);
+        let f: unsafe extern "C" fn(*mut c_void, u32, u64) =
+            crate::abi::pg_leaves::fn_ptr(a.p0.cast_const().cast());
         let (p1, u0, u1) = (a.p1, a.u0 as u32, a.u1);
         c_try(|| f(p1, u0, u1))
     }
@@ -27,7 +29,7 @@ pub(crate) fn invoke_u32_u64(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
 pub(crate) fn invoke_dictseen_emit(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         let f: unsafe extern "C" fn(*mut c_void, *mut c_void, u32) =
-            crate::abi::pg_leaves::fn_ptr(a.p0);
+            crate::abi::pg_leaves::fn_ptr(a.p0.cast_const().cast());
         let (p1, p2, u0) = (a.p1, a.p2, a.u0 as u32);
         c_try(|| f(p1, p2, u0))
     }
@@ -66,7 +68,7 @@ pub(crate) fn vexpr_raise_special(fail: &crate::vexpr::kern::CVexprFail) -> Resu
             E_FOVF => float_overflow_error(),
             E_FUNF => float_underflow_error(),
             E_FDIV0 => float_zero_divide_error(),
-            _ => sift_cb_raise_ed(fail.host, true),
+            _ => sift_cb_raise_ed(fail.host.cast(), true),
         })
     }
 }

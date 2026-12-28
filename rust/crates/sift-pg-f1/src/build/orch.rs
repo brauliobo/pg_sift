@@ -165,16 +165,16 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
                         seen += 1;
                         if cur % stride == 0 {
                             sift_cbatch_row(ba, r, &mut row);
-                            (sift_rs_rowfile_put(f, &row, 0, 0))?;
+                            (sift_rs_rowfile_put(f.cast(), &row, 0, 0))?;
                             taken += 1;
                         }
                     }
                 }
-                sift_rs_rowfile_seal(f)
+                sift_rs_rowfile_seal(f.cast())
             })();
             sift_cbatch_row_free(&mut row);
             let bytes = sift_rs_rowfile_bytes(f);
-            let cl = sift_rs_rowfile_close(f);
+            let cl = sift_rs_rowfile_close(f.cast());
             step?;
             cl?;
             *out_pr = (bytes as f64) / (taken.max(1) as f64);
@@ -185,7 +185,7 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
 pub(crate) unsafe fn sift_rs_colb_spill_batch(
     g: *const ColRangesC,
     scx: *mut HostMemCtx,
-    plan: *mut c_void,
+    plan: *mut sift_abi::handles::Plan,
     chunks: *mut *mut c_void,
     files: *mut *mut c_void,
     rows_cnt: *mut u64,
@@ -223,7 +223,11 @@ pub(crate) unsafe fn sift_rs_colb_spill_batch(
                     (sift_rs_chunkspool_create(scx, plan, &mut sp))?;
                     *chunks.add(i) = sp;
                 }
-                (sift_rs_chunkspool_add_rows(sp, refs.as_ptr().add(start[i] as usize), cnt))?;
+                (sift_rs_chunkspool_add_rows(
+                    sp.cast(),
+                    refs.as_ptr().add(start[i] as usize),
+                    cnt,
+                ))?;
                 *rows_cnt.add(i) += u64::from(cnt);
             }
             return Ok(());
@@ -233,7 +237,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_batch(
             for r in 0..nr {
                 sift_cbatch_row(batch, r, &mut row);
                 let i = range_of_val(gr, &*row.val.add(gr.leaf as usize));
-                (sift_rs_rowfile_put(*files.add(i), &row, 0, 0))?;
+                (sift_rs_rowfile_put(*files.add(i).cast(), &row, 0, 0))?;
                 *rows_cnt.add(i) += 1;
             }
             Ok(())
@@ -278,10 +282,10 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
             if has_plan {
                 let c = *chunks.add(k);
                 if !c.is_null() {
-                    sift_rs_chunkspool_seal(c)?;
+                    sift_rs_chunkspool_seal(c.cast())?;
                 }
             } else {
-                (sift_rs_rowfile_seal(*files.add(k)))?;
+                (sift_rs_rowfile_seal(*files.add(k).cast()))?;
             }
         }
         #[cfg(feature = "testing")]
@@ -294,7 +298,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                     if c.is_null() {
                         0
                     } else {
-                        sift_rs_chunkspool_bytes(c)
+                        sift_rs_chunkspool_bytes(c.cast())
                     }
                 };
                 crate::build::SIFT_TEST_COL_SPILL_BYTES.fetch_add(b as i32, Ordering::Relaxed);
@@ -315,7 +319,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                     if !c.is_null() {
                         loop {
                             let (mut got, b) = (false, *batch_io);
-                            (sift_rs_chunkspool_read_into(c, b, &mut got))?;
+                            (sift_rs_chunkspool_read_into(c.cast(), b, &mut got))?;
                             if !got {
                                 break;
                             }
@@ -330,7 +334,8 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                     for _ in 0..rk {
                         let old = switch_rcx_cb(rcx);
                         let (mut xmin, mut cmin, mut more) = (0u32, 0u32, false);
-                        let st = sift_rs_rowfile_get(f, row, &mut xmin, &mut cmin, &mut more);
+                        let st =
+                            sift_rs_rowfile_get(f.cast(), row, &mut xmin, &mut cmin, &mut more);
                         let _ = switch_rcx_cb(old);
                         st?;
                         if !more {
@@ -344,7 +349,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                             host_result!(flush_run_cb(ctx))?;
                         }
                     }
-                    sift_rs_rowfile_close(f)?;
+                    sift_rs_rowfile_close(f.cast())?;
                 }
             }
             host_result!(flush_run_cb(ctx))?;

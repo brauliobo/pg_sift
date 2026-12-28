@@ -27,6 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rust_abi_includes import callback_prototypes, c_header_bases, c_inc_args, include_contexts, scan_c_source_files, scan_includes
+from pg_leaves import c_leaves, rust_leaves
 from rust_abi_selftest import run_selftest
 from rust_abi_tramp import check_trampolines, leaf_imports
 
@@ -96,7 +97,7 @@ _C_GROUPS = {
     "i16": "short|short int|signed short|int16|int16_t|AttrNumber",
     "u16": "unsigned short|unsigned short int|uint16|uint16_t|bits16|OffsetNumber|StrategyNumber",
     "i32": ("int|signed|signed int|int32|int32_t|Buffer|LOCKMODE|ForkNumber|LockAcquireResult|TM_Result|"
-            "LockTupleMode|LockWaitPolicy|SubXactEvent|XactEvent|AggStrategy|ScanDirection|CmdType|NodeTag|"
+            "GucSource|LockTupleMode|LockWaitPolicy|SubXactEvent|XactEvent|AggStrategy|ScanDirection|CmdType|NodeTag|"
             "SortByDir|SortByNulls|LWLockMode|JsonPathItemType|ProcNumber|BackendId|DateADT"),
     "u32": ("unsigned|unsigned int|uint32|uint32_t|bits32|Oid|BlockNumber|TransactionId|CommandId|"
             "SubTransactionId|MultiXactId|MultiXactOffset|pg_crc32c|RegProcedure|regproc|AclMode|Index|"
@@ -308,7 +309,8 @@ def scan_rust_workspace(rust_dir):
             ln = line_of(am.start())
             if not in_skip(am.start(), ln): asserts.append(("offset_of", rel, crate, ln, am.group(1), am.group(2).removeprefix("r#"), am.group(3).strip()))
         if not in_src: continue
-        sigs.extend(scan_rs_extern_fns(clean, rel, crate, nls))
+        expanded = rust_leaves(clean)
+        sigs.extend(scan_rs_extern_fns(expanded, rel, crate, [m.start() for m in re.finditer("\n", expanded)] if expanded is not clean else nls))
         file_refs = [h.removeprefix("src/") for h in C_HDR_REF_RE.findall(raw[:4000])]
         impls = [(im.end() - 1, cl, im.group(1)) for im in re.finditer(r"\bimpl(?:<[^>]*>)?\s+(?:[A-Za-z_]\w*::)*([A-Za-z_]\w*)(?:<[^>]*>)?\s*\{", clean) if (cl := find_balanced(clean, im.end() - 1)) > 0]
         for cm in RS_CONST_RE.finditer(clean):
@@ -706,7 +708,7 @@ def scan_c_sigs(src_dir, c_struct_sizes, extra=()):
         clean = re.sub(r"(?m)^[ \t]*#[^\n]*", "", re.sub(r"\\\r?\n", " ", strip_c(raw)))
         for m in re.finditer(r"\btypedef\s+enum(?:\s+\w+)?\s*\{[^}]*\}\s*([A-Za-z_]\w*)\s*;", clean, re.S): c_enums.add(m.group(1))
         for m in re.finditer(r"\benum\s+([A-Za-z_]\w*)\s*\{", clean): c_enums.add(m.group(1))
-        flat = strip_c_blocks(clean)
+        flat = strip_c_blocks(c_leaves(clean))
         for m in re.finditer(r"\btypedef\s+([^;{}]+?)(?:\s+|(?<=\*))([A-Za-z_]\w*)\s*;", flat):
             if "(" not in (rhs := re.sub(r"\s+", " ", m.group(1).strip())): c_typedefs[m.group(2)] = rhs
         for m in re.finditer(r"\btypedef\s+[^;{}]*\(\s*\*\s*([A-Za-z_]\w*)\s*\)\s*\([^;]*\)\s*;", flat): c_typedefs[m.group(1)] = "void *"

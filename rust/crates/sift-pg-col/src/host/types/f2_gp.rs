@@ -107,7 +107,7 @@ pub struct CGranVecCursor {
     pub chunk: CChunk,
     pub vtype: c_int,
     pub _pad0: c_int,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub open: bool,
     pub prepared: bool,
     pub windowed: bool,
@@ -182,7 +182,7 @@ pub struct CR3DictPredCache {
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
 pub struct SiftVec {
-    pub data: *mut c_void,
+    pub data: *mut u8,
     pub valid: *mut u64,
     pub sel: *mut u16,
     pub len: u16,
@@ -204,7 +204,7 @@ pub use SiftVec as CSiftVec;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CStrMemo {
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub n: c_int,
     pub _pad0: c_int,
     pub e: [CStrMemoEnt; SIFT_STR_MEMO_MAX],

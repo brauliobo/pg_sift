@@ -1,9 +1,10 @@
 use super::pg_syms::pg_try;
 use super::seg_sql::open_seg_rs;
+use super::sql_workers;
 use super::step::{claim, merge_next, promote_next, unclaim};
 use super::wbuf::wbuf_seal;
 use super::wbuf_open::wbuf_summary;
-use super::{hook_dispatch, host, sql_workers};
+use super::{hook_dispatch, host};
 use crate::SiftSegEntry;
 use crate::bm25::sift_store_new_gen;
 pub(crate) use crate::consts::SIFT_STEP_IDLE;
@@ -88,7 +89,7 @@ pub(crate) fn bulkdelete_immutable(
     entry: &SiftSegEntry,
     cb: *mut c_void,
     cb_state: *mut c_void,
-    stats: *mut c_void,
+    stats: *mut sift_abi::handles::IndexBulkDeleteResult,
 ) -> Result<(), SiftError> {
     unsafe {
         with_seg_cx(c"sift bulkdelete segment", index, entry, |seg| {
@@ -105,7 +106,7 @@ pub(crate) fn bulkdelete_immutable(
                 &raw mut rem,
                 &raw mut kept
             )?;
-            pg_bulkdelete_stats_add(stats, kept, rem);
+            pg_bulkdelete_stats_add(stats.cast(), kept, rem);
             Ok(())
         })
     }
@@ -120,7 +121,7 @@ fn dir_read_entries(
     let segs = unsafe { opt_slice(segs_ptr, n.max(0) as usize) }.to_vec();
     Ok((snap.cast(), segs, r.k1 as f32, r.b as f32))
 }
-fn dir_free(snap: *mut c_void) -> Result<(), SiftError> {
+fn dir_free(snap: *mut sift_abi::HostSnap) -> Result<(), SiftError> {
     maintenance::free_dir(snap.cast())?;
     Ok(())
 }
@@ -129,7 +130,7 @@ fn dirty_segment(index: *mut sift_abi::HostRel, seg_gen: u64) -> Result<bool, Si
     let dirty = segs.iter().any(|s| {
         s.seg_gen == seg_gen && s.kind == SIFT_SEG_IMMUTABLE && (s.flags & SIFT_SEG_DIRTY) != 0
     });
-    dir_free(snap)?;
+    dir_free(snap.cast())?;
     Ok(dirty)
 }
 pub(crate) fn refresh_dead_tables(index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
@@ -158,7 +159,7 @@ pub(crate) fn refresh_dead_tables(index: *mut sift_abi::HostRel) -> Result<(), S
         }
         Ok(())
     })();
-    let _ = dir_free(snap);
+    let _ = dir_free(snap.cast());
     res
 }
 pub(crate) fn open_buffer_due(
@@ -187,7 +188,7 @@ pub(crate) fn open_buffer_due(
         }
         Ok(false)
     })();
-    let _ = dir_free(snap);
+    let _ = dir_free(snap.cast());
     res
 }
 pub(crate) fn maint_wbuf_walked(
@@ -271,7 +272,7 @@ pub(crate) fn worker_step(
             maintenance::log_step(index, start)?;
         }
     }
-    maintenance::finish_step(index, mt, old, cx)?;
+    maintenance::finish_step(index, mt, old.cast(), cx.cast())?;
     Ok(r)
 }
 pub(crate) fn worker_main(main_arg: u64, promote: bool) -> Result<(), SiftError> {
@@ -308,12 +309,12 @@ pub(crate) fn record_meta_failure(
 pub(crate) fn maint_worker_failed_after_abort(
     kind: *const c_void,
     indexoid: u32,
-    name: *const c_void,
+    name: *const core::ffi::c_char,
     err_data: *mut sift_abi::PgErrorData,
 ) -> Result<(), SiftError> {
     let info = hook_dispatch::worker_failure(
         kind.cast_mut(),
-        name.cast_mut(),
+        name.cast_mut().cast(),
         err_data,
         u64::from(indexoid),
     )?;
@@ -367,7 +368,7 @@ fn open_live(
         let (mut ndocs, mut sum_dl) = (0u64, 0u64);
         for e in ins {
             let seg = open_seg_rs(index, e, mcxt, true)?;
-            (*seg).sr.bas = bas;
+            (*seg).sr.bas = bas.cast();
             let (mut d, mut dl) = (0u64, 0u64);
             let lr = host_status!(sift_rs_r3_seg_live_stats, seg, &raw mut d, &raw mut dl);
             if lr.is_err() || d == 0 {
@@ -394,36 +395,37 @@ fn merge_stream_runs(
     rf: *const CSiftScoreRef,
     neu: *mut SiftSegEntry,
 ) -> Result<i32, SiftError> {
-    unsafe {
-        let beg = sql_workers::merge_context(false)?;
-        let (cx, old, mt, budget) = (beg.context, beg.previous, beg.tracker, beg.budget);
-        let res = (|| -> Result<i32, SiftError> {
-            let mut runs = Vec::with_capacity(ins.len());
-            for e in ins {
-                let run = with_temp_segment(cx, c"sift segment dump", index, e, |seg| {
-                    pg_try(|| sift_run_from_segment(seg, rf, cx))
-                })?;
-                if !run.is_null() {
-                    runs.push(run);
-                }
+    let beg = sql_workers::merge_context(false)?;
+    let cx = beg.context;
+    let old = beg.previous;
+    let mt = beg.tracker;
+    let budget = beg.budget;
+    let res = (|| -> Result<i32, SiftError> {
+        let mut runs = Vec::with_capacity(ins.len());
+        for e in ins {
+            let run = with_temp_segment(cx, c"sift segment dump", index, e, |seg| {
+                pg_try(|| unsafe { sift_run_from_segment(seg, rf, cx) })
+            })?;
+            if !run.is_null() {
+                runs.push(run);
             }
-            if !runs.is_empty() {
-                pg_try(|| {
-                    sift_runs_write(
-                        runs.as_mut_ptr(),
-                        runs.len() as i32,
-                        wt,
-                        sift_store_new_gen(index),
-                        rf,
-                        neu,
-                    )
-                })?;
-            }
-            Ok(i32::from(!runs.is_empty()))
-        })();
-        let _ = sql_workers::finish_context(cx, old, mt, budget);
-        res
-    }
+        }
+        if !runs.is_empty() {
+            pg_try(|| unsafe {
+                sift_runs_write(
+                    runs.as_mut_ptr(),
+                    runs.len() as c_int,
+                    wt,
+                    sift_store_new_gen(index),
+                    rf,
+                    neu,
+                )
+            })?;
+        }
+        Ok(i32::from(!runs.is_empty()))
+    })();
+    let _ = sql_workers::finish_context(cx, old.cast(), mt, budget);
+    res
 }
 fn merge_alone(
     index: *mut sift_abi::HostRel,
@@ -433,15 +435,18 @@ fn merge_alone(
     neu: *mut SiftSegEntry,
 ) -> Result<i32, SiftError> {
     let beg = sql_workers::merge_context(true)?;
-    let (cx, old, mt, bas) = (beg.context, beg.previous, beg.tracker, beg.strategy);
+    let cx = beg.context;
+    let old = beg.previous;
+    let mt = beg.tracker;
+    let bas = beg.strategy;
     let budget = beg.budget;
     let res = (|| -> Result<i32, SiftError> {
-        let (mut segs, _, _) = open_live(index, ins, cx, bas)?;
+        let (mut segs, _, _) = open_live(index, ins, cx, bas.cast())?;
         let wr = if !segs.is_empty() {
             pg_try(|| unsafe {
                 sift_segs_write(
                     segs.as_mut_ptr(),
-                    segs.len() as i32,
+                    segs.len() as c_int,
                     budget as usize,
                     wt,
                     sift_store_new_gen(index),
@@ -456,7 +461,7 @@ fn merge_alone(
         close_live(&segs);
         wr
     })();
-    let _ = sql_workers::finish_context(cx, old, mt, budget);
+    let _ = sql_workers::finish_context(cx, old.cast(), mt, budget);
     res
 }
 pub(super) fn merge_admission(ins: &[SiftSegEntry]) -> Result<(i32, i32, bool), SiftError> {
@@ -465,7 +470,7 @@ pub(super) fn merge_admission(ins: &[SiftSegEntry]) -> Result<(i32, i32, bool), 
     let admitted = pg_try(|| unsafe {
         sift_seg_read_plan_admit(
             ins.as_ptr(),
-            ins.len() as i32,
+            ins.len() as c_int,
             nworkers,
             merge_budget_for_cb,
             &mut nworkers,
@@ -497,13 +502,13 @@ pub(crate) fn merge_ranges(
     let ctx = sql_workers::segment_context()?;
     let cxt = ctx.context;
     let bas = ctx.strategy;
-    let (segs, ndocs, sum_dl) = open_live(index, ins, cxt, bas)?;
+    let (segs, ndocs, sum_dl) = open_live(index, ins, cxt, bas.cast())?;
     if segs.is_empty() {
         unsafe { pg_mcxt_delete(cxt) };
         return Ok(0);
     }
     let budget = seg_maint_budget();
-    let rknob = host::range_bytes() as i32;
+    let rknob = host::range_bytes() as c_int;
     let rbytes = merge_range_bytes(budget, rknob);
     let max_ranges = (MAX_RANGES as i32).min(RANGES_PER_PARTICIPANT * (nworkers + 1));
     let cut_res = maintenance::segment_cuts(

@@ -15,7 +15,7 @@ use crate::f2::cube::wire::{
 };
 use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in, set_err};
 use crate::host::sift_host_current_mcxt;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -106,13 +106,7 @@ unsafe fn put_ring_as(
             };
             si.len = 0;
             let mut wn = 0u32;
-            let st = sift_rs_f2a_topk_write(
-                &h,
-                wide,
-                ptr::from_mut(&mut si).cast::<c_void>(),
-                &mut wn,
-                err,
-            );
+            let st = sift_rs_f2a_topk_write(&h, wide, ptr::from_mut(&mut si).cast(), &mut wn, err);
             if !st.is_ok() {
                 pfree(si.data);
                 return st;
@@ -185,7 +179,7 @@ unsafe fn write_block_vec(
                         ptr::from_ref(&from_topk),
                         roff,
                         u64::from(bytes),
-                        out.as_mut_ptr().add(old_len).cast::<c_void>(),
+                        out.as_mut_ptr().add(old_len).cast(),
                         err,
                     ));
                 }
@@ -298,8 +292,7 @@ unsafe fn unpack_block(
             return Err(st);
         }
         if b.cache[victim].cap < raw as usize {
-            b.cache[victim].raw =
-                regrow_in(b.cx, b.cache[victim].raw.cast::<c_void>(), raw as usize);
+            b.cache[victim].raw = regrow_in(b.cx, b.cache[victim].raw.cast(), raw as usize);
             b.cache[victim].cap = raw as usize;
         }
         let (src, dst) = (
@@ -347,7 +340,7 @@ unsafe fn topk_load_fences(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result<b
                 ptr::from_ref(&b.disk),
                 dir,
                 bytes as u64,
-                b.fences.cast::<c_void>(),
+                b.fences.cast(),
                 err,
             ))?;
         } else {
@@ -356,7 +349,7 @@ unsafe fn topk_load_fences(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result<b
                 ptr::from_ref(&b.disk),
                 dir,
                 bytes as u64,
-                small.as_mut_ptr().cast::<c_void>(),
+                small.as_mut_ptr().cast(),
                 err,
             ))?;
             for (i, sm) in small.iter().enumerate() {

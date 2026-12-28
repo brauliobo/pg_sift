@@ -277,7 +277,13 @@ impl<'a> IdixTable<'a> {
     pub(crate) unsafe fn lookup(&self, key: i32) -> (bool, u32) {
         unsafe {
             if *self.unsorted {
-                let i = sift_idix_find(*self.ht, *self.ht_cap, self.entries, self.stride, key);
+                let i = sift_idix_find(
+                    *self.ht,
+                    *self.ht_cap,
+                    self.entries.cast_const().cast(),
+                    self.stride,
+                    key,
+                );
                 if i >= 0 {
                     (true, i as u32)
                 } else {
@@ -286,7 +292,7 @@ impl<'a> IdixTable<'a> {
             } else {
                 let mut f = false;
                 let idx = crate::f2::cube::dim::sift_idix_search(
-                    self.entries,
+                    self.entries.cast_const().cast(),
                     self.stride,
                     self.n,
                     key,
@@ -308,7 +314,7 @@ impl<'a> IdixTable<'a> {
                 crate::try_status!(sift_rs_f2a_idix_rebuild(
                     self.ht,
                     self.ht_cap,
-                    self.entries,
+                    self.entries.cast_const().cast(),
                     self.stride,
                     self.n,
                     err,
@@ -370,10 +376,10 @@ unsafe fn idix_after_insert(
     }: IdixAfterInsertArgs<'_, '_>,
 ) -> SiftStatus {
     if unsorted && n * 2 > *ht_cap {
-        return unsafe { sift_rs_f2a_idix_rebuild(ht, ht_cap, entries, stride, n, err) };
+        return unsafe { sift_rs_f2a_idix_rebuild(ht, ht_cap, entries.cast(), stride, n, err) };
     }
     if unsorted {
-        unsafe { sift_idix_note(*ht, *ht_cap, entries, stride, lo) };
+        unsafe { sift_idix_note(*ht, *ht_cap, entries.cast(), stride, lo) };
     }
     SiftStatus::Ok
 }
@@ -433,7 +439,7 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
                 info.topk_sec,
                 at,
                 u64::from(n) * u64::from(esize),
-                bytes.as_mut_ptr().cast::<c_void>(),
+                bytes.as_mut_ptr().cast::<c_void>().cast(),
                 err,
             ));
             sift_topk_read(bytes.as_ptr().cast::<c_char>(), n, wide, out);
@@ -499,7 +505,7 @@ pub unsafe fn sift_rs_f2a_mmap_add(
             let at = sift_idix_find(
                 ar.ht,
                 ar.ht_cap,
-                ar.e.cast::<c_void>(),
+                ar.e.cast::<c_void>().cast_const().cast(),
                 size_of::<SiftMonthMapEntryC>(),
                 month_id,
             );
@@ -520,7 +526,7 @@ pub unsafe fn sift_rs_f2a_mmap_add(
             if ar.n == ar.cap {
                 ar.cap = if ar.cap == 0 { 8 } else { ar.cap * 2 };
                 ar.e = repalloc_or_alloc(
-                    ar.e.cast::<c_void>(),
+                    ar.e.cast::<c_void>().cast(),
                     (ar.cap as usize) * size_of::<SiftMonthMapEntryC>(),
                 )
                 .cast::<SiftMonthMapEntryC>();
@@ -563,8 +569,11 @@ pub unsafe fn sift_rs_f2a_mmap_add(
         }
         if e.n == e.cap {
             e.cap = if e.cap == 0 { 8 } else { e.cap * 2 };
-            e.ord = repalloc_or_alloc(e.ord.cast::<c_void>(), (e.cap as usize) * size_of::<u32>())
-                .cast::<u32>();
+            e.ord = repalloc_or_alloc(
+                e.ord.cast::<c_void>().cast(),
+                (e.cap as usize) * size_of::<u32>(),
+            )
+            .cast::<u32>();
         }
         *e.ord.add(e.n as usize) = ordinal;
         e.n += 1;

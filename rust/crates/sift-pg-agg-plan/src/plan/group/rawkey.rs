@@ -1,5 +1,4 @@
 use crate::plan::common::{c_slice, req_mut};
-use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_ht::hash::hash_bytes;
@@ -8,9 +7,9 @@ use sift_plan_ir::rawkey::RawKeysCore;
 pub fn sift_rs_rawkeys_new() -> *mut SiftRsRawKeys {
     Box::into_raw(Box::new(SiftRsRawKeys(RawKeysCore::new())))
 }
-pub unsafe fn sift_rs_rawkeys_drop(m: *mut c_void) {
+pub unsafe fn sift_rs_rawkeys_drop(m: *mut SiftRsRawKeys) {
     if !m.is_null() {
-        unsafe { drop(Box::from_raw(m.cast::<SiftRsRawKeys>())) };
+        unsafe { drop(Box::from_raw(m)) };
     }
 }
 pub unsafe fn sift_rs_rawkeys_presize(m: *mut SiftRsRawKeys, n: u32) {
@@ -20,7 +19,7 @@ pub unsafe fn sift_rs_rawkeys_presize(m: *mut SiftRsRawKeys, n: u32) {
 }
 pub unsafe fn sift_rs_rawkeys_code(
     m: *mut SiftRsRawKeys,
-    p: *const c_void,
+    p: *const sift_abi::PgNode,
     len: u32,
     out: &mut *mut u32,
     err: &mut SiftErrBuf,

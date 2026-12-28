@@ -50,7 +50,7 @@ const F_NUMERIC_SUB: u64 = 1725;
 const F_NUMERIC_MUL: u64 = 1726;
 const F_NUMERIC_DIV: u64 = 1727;
 use crate::plan::consts::F_SUM_NUMERIC_WORD as F_SUM_NUMERIC;
-fn having_disallowed_walk(n: *mut c_void) -> Result<bool, SiftError> {
+fn having_disallowed_walk(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
@@ -64,7 +64,7 @@ fn having_disallowed_walk(n: *mut c_void) -> Result<bool, SiftError> {
     }
     pg_expr_walk(n, &mut having_disallowed_walk)
 }
-pub(super) fn gset_having_safe_rs(q: *const c_void) -> Result<bool, SiftError> {
+pub(super) fn gset_having_safe_rs(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let ql = query::query_lists(q.cast_mut());
     let hq = ql.having;
     if hq.is_null() {
@@ -74,14 +74,14 @@ pub(super) fn gset_having_safe_rs(q: *const c_void) -> Result<bool, SiftError> {
         && !(pg::ast_returns_set(hq)? != 0) // !expression_returns_set
         && !having_disallowed_walk(hq)?)
 }
-fn unwrap_relabel(mut n: *const c_void) -> *const c_void {
+fn unwrap_relabel(mut n: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     while !n.is_null() && node_tag(n) == TAG_RELABEL {
         let mi = query::node_fields::relabel_arg(n.cast_mut());
         n = mi;
     }
     n
 }
-fn const_finite_bound(n: *const c_void) -> Result<Option<(ArithBound, f64)>, SiftError> {
+fn const_finite_bound(n: *const sift_abi::PgNode) -> Result<Option<(ArithBound, f64)>, SiftError> {
     let n = unwrap_relabel(n);
     if n.is_null() {
         return Ok(None);
@@ -115,10 +115,10 @@ fn const_finite_bound(n: *const c_void) -> Result<Option<(ArithBound, f64)>, Sif
     Ok(None)
 }
 fn nullif_zero_arg(
-    n: *const c_void,
+    n: *const sift_abi::PgNode,
     int_mode: bool,
     want_type: u32,
-) -> Result<*const c_void, SiftError> {
+) -> Result<*const sift_abi::PgNode, SiftError> {
     let oi = query::tail::op_func_info(n.cast_mut());
     if list_len(oi.args) != 2 {
         return Ok(ptr::null());
@@ -152,7 +152,10 @@ fn nullif_zero_arg(
         _ => Ok(ptr::null()),
     }
 }
-fn bounded_int_expr(q: *mut c_void, n: *const c_void) -> Result<Option<ArithBound>, SiftError> {
+fn bounded_int_expr(
+    q: *mut sift_abi::PgNode,
+    n: *const sift_abi::PgNode,
+) -> Result<Option<ArithBound>, SiftError> {
     let n = unwrap_relabel(n);
     if n.is_null() {
         return Ok(None);
@@ -206,8 +209,8 @@ fn bounded_int_expr(q: *mut c_void, n: *const c_void) -> Result<Option<ArithBoun
     Ok(None)
 }
 fn bounded_real_expr(
-    q: *mut c_void,
-    n: *const c_void,
+    q: *mut sift_abi::PgNode,
+    n: *const sift_abi::PgNode,
     want_type: u32,
 ) -> Result<Option<ArithBound>, SiftError> {
     let n = unwrap_relabel(n);
@@ -291,9 +294,9 @@ fn bounded_real_expr(
     Ok(None)
 }
 pub(super) fn strip_bounded_arith_mut(
-    n: *mut c_void,
-    q: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    n: *mut sift_abi::PgNode,
+    q: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -308,8 +311,8 @@ pub(super) fn strip_bounded_arith_mut(
     pg_expr_mut(n, &mut |child| strip_bounded_arith_mut(child, q))
 }
 pub(super) fn index_advice_rs(
-    base: *mut c_void,
-    spec: *const c_void,
+    base: *mut sift_abi::PgNode,
+    spec: *const sift_abi::PgNode,
 ) -> Result<*mut c_char, SiftError> {
     unsafe {
         let sp = &*spec.cast::<CSiftAggSpec>();
@@ -395,8 +398,13 @@ pub(super) fn index_advice_rs(
             let dist_pref = if is_dist { "DISTINCT " } else { "" };
             push_item(&mut measures, &format!("{fn_name}({dist_pref}{col_str})"));
             if agg.fclause > 0 {
-                let (filter, _) =
-                    group::deparse_quals(base, list_nth(sp.filter, agg.fclause - 1), ctx, 1, true)?;
+                let (filter, _) = group::deparse_quals(
+                    base,
+                    list_nth(sp.filter.cast_const().cast(), agg.fclause - 1),
+                    ctx,
+                    1,
+                    true,
+                )?;
                 if filter.is_null() {
                     return Ok(ptr::null_mut());
                 }
@@ -410,7 +418,7 @@ pub(super) fn index_advice_rs(
         let mut where_clause = String::new();
         if !fact_quals.is_null() {
             let (predicate, column) =
-                group::deparse_quals(base, fact_quals, ctx, u64::from(heapoid), false)?;
+                group::deparse_quals(base, fact_quals.cast(), ctx, u64::from(heapoid), false)?;
             if predicate.is_null() {
                 return Ok(ptr::null_mut());
             }
@@ -452,14 +460,14 @@ pub(super) fn index_advice_rs(
     }
 }
 pub(super) fn scope_index_advice_rs(
-    p: *const c_void,
-    dim: *mut c_void,
+    p: *const sift_abi::PgNode,
+    dim: *mut sift_abi::PgNode,
     fact: i16,
     member: i16,
 ) -> Result<(), SiftError> {
     group::scope_advice(p.cast_mut(), dim, fact as i64, member as i64)
 }
-fn asked_walk(n: *mut c_void, asked: &mut i32) -> Result<bool, SiftError> {
+fn asked_walk(n: *mut sift_abi::PgNode, asked: &mut i32) -> Result<bool, SiftError> {
     if n.is_null() || node_tag(n) == TAG_QUERY {
         return Ok(false);
     }
@@ -481,7 +489,7 @@ fn asked_walk(n: *mut c_void, asked: &mut i32) -> Result<bool, SiftError> {
     }
     pg_expr_walk(n, &mut |child| asked_walk(child, asked))
 }
-fn same_for_every_row(n: *mut c_void) -> Result<bool, SiftError> {
+fn same_for_every_row(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut asked = 0;
     if asked_walk(n, &mut asked)? || asked <= 0 {
         return Ok(false);
@@ -494,7 +502,7 @@ fn same_for_every_row(n: *mut c_void) -> Result<bool, SiftError> {
     }
     Ok(!crate::ile::safety_pred::node_may_raise_impl(n)?)
 }
-fn bounded_column(n: *mut c_void) -> Result<bool, SiftError> {
+fn bounded_column(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if node_tag(n) != TAG_VAR {
         return Ok(false);
     }
@@ -505,7 +513,7 @@ fn bounded_column(n: *mut c_void) -> Result<bool, SiftError> {
     let tm = pg::expression_info(n)?.typmod;
     Ok(tm >= i64::from(VARHDRSZ))
 }
-fn bounded_numeric(n: *mut c_void) -> Result<bool, SiftError> {
+fn bounded_numeric(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let tag = node_tag(n);
     if tag == TAG_FUNCEXPR {
         let fi = query::tail::op_func_info(n);
@@ -531,7 +539,10 @@ fn bounded_numeric(n: *mut c_void) -> Result<bool, SiftError> {
     }
     bounded_column(n)
 }
-fn factor_mut(n: *mut c_void, changed: &mut bool) -> Result<*mut c_void, SiftError> {
+fn factor_mut(
+    n: *mut sift_abi::PgNode,
+    changed: &mut bool,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if n.is_null() || node_tag(n) == TAG_QUERY {
         return Ok(n);
     }
@@ -571,7 +582,7 @@ fn factor_mut(n: *mut c_void, changed: &mut bool) -> Result<*mut c_void, SiftErr
     }
     pg_expr_mut(n, &mut |child| factor_mut(child, changed))
 }
-pub fn factor_constants_rs(q: *mut c_void) -> Result<bool, SiftError> {
+pub fn factor_constants_rs(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let qi = query::query_info(q);
     if qi.command != CMD_SELECT || (qi.flags & 1) == 0 {
         return Ok(false);
@@ -584,7 +595,7 @@ pub fn factor_constants_rs(q: *mut c_void) -> Result<bool, SiftError> {
     Ok(changed)
 }
 fn other_score_walk(
-    n: *mut c_void,
+    n: *mut sift_abi::PgNode,
     relid: u32,
     score_fn: u64,
     max_score_fn: u64,
@@ -616,7 +627,7 @@ fn other_score_walk(
                 let p = crate::plan::join::pg::p_u64::<c_void>(node);
                 let fid = crate::plan::host::client::read::func_id(p);
                 if fid == self.score_fn || fid == self.max_score_fn {
-                    return Ok(if !group::is_score(p, u64::from(self.relid))? {
+                    return Ok(if !group::is_score(p.cast(), u64::from(self.relid))? {
                         crate::plan::cte::tree_walk::WalkCtrl::Stop
                     } else {
                         crate::plan::cte::tree_walk::WalkCtrl::Skip
@@ -653,8 +664,8 @@ pub(super) fn source_group_path_rs(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
-    source: *const c_void,
-    extra: *mut c_void,
+    source: *const sift_abi::PgNode,
+    extra: *mut sift_abi::PgNode,
     group_exprs: *mut sift_abi::PgList,
 ) -> Result<(), SiftError> {
     let source = source.cast_mut();
@@ -705,15 +716,15 @@ pub(super) fn source_group_path_rs(
 }
 pub(crate) struct CompileAggregateRsArgs {
     pub(crate) root: *mut sift_abi::HostPlannerInfo,
-    pub(crate) input: *mut c_void,
-    pub(crate) output: *mut c_void,
-    pub(crate) index: *mut c_void,
+    pub(crate) input: *mut sift_abi::PgNode,
+    pub(crate) output: *mut sift_abi::PgNode,
+    pub(crate) index: *mut sift_abi::PgNode,
     pub(crate) input_rel: *mut sift_abi::HostRelOptInfo,
-    pub(crate) table: *mut c_void,
-    pub(crate) extra: *mut c_void,
-    pub(crate) spec: *mut c_void,
-    pub(crate) target_list: *mut c_void,
-    pub(crate) expressions: *mut c_void,
+    pub(crate) table: *mut sift_abi::PgNode,
+    pub(crate) extra: *mut sift_abi::PgNode,
+    pub(crate) spec: *mut sift_abi::PgNode,
+    pub(crate) target_list: *mut sift_abi::PgNode,
+    pub(crate) expressions: *mut sift_abi::PgNode,
 }
 pub(super) fn compile_aggregate_rs(
     CompileAggregateRsArgs {
@@ -762,7 +773,10 @@ pub(super) fn compile_aggregate_rs(
     }
     Ok(false)
 }
-pub(super) fn text_qual_rs(p: *mut c_void, ri: *mut c_void) -> Result<bool, SiftError> {
+pub(super) fn text_qual_rs(
+    p: *mut sift_abi::PgNode,
+    ri: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     let lim = query::text_arms() as i32;
     group::text_qual(p, ri, lim as i64)
 }

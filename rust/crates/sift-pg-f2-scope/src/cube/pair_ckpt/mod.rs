@@ -170,7 +170,7 @@ pub unsafe fn sift_rs_f2a_pck2_read_hdr(
         if sr.len < hsz {
             return SiftStatus::Ok;
         }
-        crate::try_status!(sift_f2a_bytes_read(s, 0, hsz, h.cast::<c_void>(), err));
+        crate::try_status!(sift_f2a_bytes_read(s, 0, hsz, h.cast(), err));
         if hr.magic != SIFT_PAIR_CKPT_V2_MAGIC
             || hr.version != SIFT_PAIR_CKPT_V2_VER
             || (hr.flags & !(SIFT_PCK2_EXACT | SIFT_PCK2_MULT)) != 0
@@ -210,7 +210,7 @@ pub(crate) unsafe fn pck2_read_block(
             s,
             h.blocks_off + idx * bsz,
             bsz,
-            ptr::from_mut(blk).cast::<c_void>(),
+            ptr::from_mut(blk).cast(),
             err,
         )
     }
@@ -338,7 +338,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
             if !(*buf).data.is_null() {
                 *(*buf).data = 0;
             }
-            crate::try_status!(si_append(buf.cast::<c_void>(), &encoded, err));
+            crate::try_status!(si_append(buf.cast(), &encoded, err));
         }
         let data_off = sift_f2a_scpool_len(pool);
         let blk = SiftPairBlockV2C {
@@ -351,7 +351,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
         if !encoded.is_empty() {
             crate::try_status!(sift_f2a_scpool_append(
                 pool,
-                encoded.as_ptr().cast::<c_void>(),
+                encoded.as_ptr().cast(),
                 encoded.len() as u64,
                 err,
             ));
@@ -359,7 +359,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
         if *nblocks == *bcap {
             *bcap = if *bcap == 0 { 16 } else { *bcap * 2 };
             *blocks = repalloc_or_alloc(
-                (*blocks).cast::<c_void>(),
+                (*blocks).cast(),
                 (*bcap as usize) * size_of::<SiftPairBlockV2C>(),
             )
             .cast::<SiftPairBlockV2C>();
@@ -396,47 +396,31 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_assembled(
         err,
     }: SiftRsF2aPck2WriteAssembledArgs,
 ) -> SiftStatus {
-    unsafe {
-        let hsz = size_of::<SiftPairCkptV2HdrC>() as u64;
-        let bsz = size_of::<SiftPairBlockV2C>() as u64;
-        let hdr = SiftPairCkptV2HdrC {
-            magic: SIFT_PAIR_CKPT_V2_MAGIC,
-            version: SIFT_PAIR_CKPT_V2_VER,
-            flags: SIFT_PCK2_EXACT | if any_mult { SIFT_PCK2_MULT } else { 0 },
-            nmembers,
-            npairs,
-            nblocks,
-            blocks_off: hsz,
-            data_off: hsz + nblocks * bsz,
-        };
-        crate::try_status!(sift_f2a_scope_write(
-            out,
-            ptr::from_ref(&hdr).cast::<c_void>(),
-            hsz,
-            err
-        ));
-        if nblocks > 0 {
-            crate::try_status!(sift_f2a_scope_write(
-                out,
-                blocks.cast::<c_void>(),
-                nblocks * bsz,
-                err
-            ));
-        }
-        let plen = sift_f2a_scpool_len(pool);
-        if plen > 0 {
-            let mut dsec = crate::f2::cube::empty_section();
-            sift_f2a_scpool_section(pool, &mut dsec);
-            crate::try_status!(sift_f2a_scope_stream_range(
-                out,
-                ptr::from_ref(&dsec),
-                0,
-                dsec.len,
-                err
-            ));
-        }
-        sift_f2a_scope_write_pad(out, err)
+    let hsz = size_of::<SiftPairCkptV2HdrC>() as u64;
+    let bsz = size_of::<SiftPairBlockV2C>() as u64;
+    let hdr = SiftPairCkptV2HdrC {
+        magic: SIFT_PAIR_CKPT_V2_MAGIC,
+        version: SIFT_PAIR_CKPT_V2_VER,
+        flags: SIFT_PCK2_EXACT | if any_mult { SIFT_PCK2_MULT } else { 0 },
+        nmembers,
+        npairs,
+        nblocks,
+        blocks_off: hsz,
+        data_off: hsz + nblocks * bsz,
+    };
+    crate::try_status!(unsafe { sift_f2a_scope_write(out, ptr::from_ref(&hdr).cast(), hsz, err) });
+    if nblocks > 0 {
+        crate::try_status!(unsafe { sift_f2a_scope_write(out, blocks.cast(), nblocks * bsz, err) });
     }
+    let plen = unsafe { sift_f2a_scpool_len(pool) };
+    if plen > 0 {
+        let mut dsec = crate::f2::cube::empty_section();
+        unsafe { sift_f2a_scpool_section(pool, &mut dsec) };
+        crate::try_status!(unsafe {
+            sift_f2a_scope_stream_range(out, ptr::from_ref(&dsec), 0, dsec.len, err)
+        });
+    }
+    unsafe { sift_f2a_scope_write_pad(out, err) }
 }
 pub unsafe fn sift_rs_f2a_pck2_write_iter(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -449,7 +433,7 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
         sift_f2a_phase_visit_pck2(2);
         let mut pool = [0u64; 184];
         crate::try_status!(sift_f2a_scpool_init(
-            pool.as_mut_ptr().cast::<c_void>(),
+            pool.as_mut_ptr().cast(),
             mcxt,
             pool_limit,
             err
@@ -513,10 +497,10 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
             }
             if stage.nruns + 1 > stage.rcap {
                 let ncap = (stage.rcap * 2).max(stage.nruns + 1).max(64);
-                stage.keys = repalloc_or_alloc(stage.keys.cast::<c_void>(), (ncap as usize) * 8)
-                    .cast::<i64>();
-                stage.mults = repalloc_or_alloc(stage.mults.cast::<c_void>(), (ncap as usize) * 8)
-                    .cast::<u64>();
+                stage.keys =
+                    repalloc_or_alloc(stage.keys.cast(), (ncap as usize) * 8).cast::<i64>();
+                stage.mults =
+                    repalloc_or_alloc(stage.mults.cast(), (ncap as usize) * 8).cast::<u64>();
                 stage.rcap = ncap;
             }
             *stage.keys.add(stage.nruns as usize) = run.key;

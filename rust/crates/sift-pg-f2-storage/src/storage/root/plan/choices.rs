@@ -9,13 +9,13 @@ use crate::f2::storage::root::tail::prims::{
 };
 use crate::f2::storage::source_root::{sift_f2rs_encoding_label, sift_f2rs_top_k_encodings};
 use crate::guard::{opt_slice, run_ffi};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
+use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 const ENC_SLOTS: usize = 27;
 const TIER_SLOTS: usize = 3;
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_UNKEYED;
@@ -149,7 +149,7 @@ fn cstr_bytes(s: &str) -> Vec<u8> {
     v
 }
 unsafe fn emit_choice(
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     qname: *const c_char,
     choice: &str,
     value: &str,
@@ -180,7 +180,7 @@ unsafe fn emit_choice(
 }
 pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
     rel: *mut sift_abi::HostRel,
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     qname: *const c_char,
     is_index: bool,
 ) {
@@ -282,8 +282,8 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             if !t.cols.is_empty() {
                                 for g in 0..part.hdr.ngranules {
                                     let old = sift_f2s3_chk_mcxt_switch(gcx);
-                                    let mut gd: CGranuleDesc = FromZeros::new_zeroed();
-                                    let mut v: CGranuleView = FromZeros::new_zeroed();
+                                    let mut gd: CGranuleDesc = zeroed();
+                                    let mut v: CGranuleView = zeroed();
                                     let st = sift_f2s3_choices_read_gran_try(
                                         rel, part, g, &mut gd, &mut v, &mut ceb,
                                     );
@@ -419,7 +419,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                         let mut label_buf = [0u8; 256];
                         let st = sift_f2s3_choices_col_label_try(
                             rel,
-                            c as i32,
+                            c as c_int,
                             label_buf.as_mut_ptr().cast(),
                             label_buf.len(),
                             &mut ceb,

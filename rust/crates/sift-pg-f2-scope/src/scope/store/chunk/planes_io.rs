@@ -16,16 +16,25 @@ const TOPK_ENTRY_WIDE_SIZE: u32 = 16;
 const TOPK_BLOCK_SIZE: u64 = 8;
 pub(crate) use crate::f2::scope::store::chunk::part_plan::{le_u32, le_u64};
 pub(crate) use crate::host::read_u16_le as le_u16;
+use crate::scope::store::pg_leaf::sift_f2b_hook_ctree_packed_read;
+pub(crate) use crate::scope::store::pg_leaf::sift_f2b_hook_write_add_len;
+use crate::scope::store::pg_leaf::sift_f2b_hook_write_mark;
 pub(crate) use crate::scope::store::pg_leaf::{
     count_member_cubes_reencoded, count_member_spans_rebuilt, count_member_spans_reused,
     count_reused_payload, sift_f2b_hook_cow_has_range, sift_f2b_hook_ctree_em_info,
-    sift_f2b_hook_ctree_has_cow, sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused,
-    sift_f2b_hook_write_meta,
+    sift_f2b_hook_ctree_has_cow, sift_f2b_hook_write_mark_reused, sift_f2b_hook_write_meta,
 };
-use crate::scope::store::pg_leaf::{sift_f2b_hook_ctree_packed_read, sift_f2b_hook_write_mark};
-use crate::scope::store::section_read_bytes as raw_read;
-pub(crate) use crate::scope::store::section_read_bytes as bytes_read;
 use crate::scope::store::syn_rt::ctree_verify_part as sift_f2b_hook_ctree_verify_part;
+fn raw_read(obj: *const CSiftScopeSection, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
+    crate::scope::store::section_read_bytes(obj, off, dst)
+}
+pub(crate) fn bytes_read(
+    obj: *const CSiftScopeSection,
+    off: u64,
+    dst: &mut [u8],
+) -> Result<(), SiftError> {
+    crate::scope::store::section_read_bytes(obj, off, dst)
+}
 fn footer_span_sec(
     obj: *const CSiftScopeSection,
     e_off: u64,
@@ -61,7 +70,7 @@ fn footer_span_sec(
 pub(crate) unsafe fn sift_rs_f2b_plane_spans(
     obj: *const CSiftScopeSection,
     spans: *mut CScopePlaneSpan,
-    count_out: &mut i32,
+    count_out: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let obj_len = (*obj).len;
@@ -199,7 +208,7 @@ pub(crate) unsafe fn sift_rs_f2b_plane_spans(
                 _ => {}
             }
         }
-        sift_host::sort::sort_by_key(&mut out_spans[..], |s| s.off);
+        out_spans.sort_by_key(|s| s.off);
         sift_pg_base::guard::write_slice(spans, out_spans.as_ref());
         *count_out = out_spans.len() as i32;
         Ok(())
@@ -222,7 +231,7 @@ pub(crate) unsafe fn sift_rs_f2b_align_chunk_out(
         let pad = (next - out_len) as usize;
         let zeros = vec![0u8; pad];
         unsafe {
-            crate::scope::store::write_scope_data(out, zeros.as_ptr().cast::<c_void>(), pad as u64)
+            crate::scope::store::common::write_scope_data(out, zeros.as_ptr().cast(), pad as u64)
         }?;
     }
     Ok(())

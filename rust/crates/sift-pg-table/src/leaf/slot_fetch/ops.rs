@@ -1,23 +1,21 @@
 use crate::common;
-use crate::guard;
 use crate::host::pg_drop_owned_slot;
 use crate::leaf::slot_fetch::*;
 use crate::types;
 use sift_pg_base::pg::mcxt::pg_own_box;
-use sift_pg_base::zero::FromZeros;
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_init(s: *mut c_void) {
-    let Ok(si) = slot_info(s) else { return };
+pub unsafe extern "C" fn sift_rs_f2_sl_init(s: *mut sift_abi::HostSlot) {
+    let Ok(si) = slot_info(s.cast()) else { return };
     unsafe {
         common::tbl_pg_void(ptr::null_mut(), || {
             let mut state = SlotStateRs::default();
             state.rowcx = crate::leaf::alloc_mcxt(si.p3.cast(), c"sift f2 slot row")?.cast();
             let (st, owner) = pg_own_box(si.p3.cast(), state)?;
-            (*st).owner = owner;
+            (*st).owner = owner.cast();
             d2_op(
                 2,
                 &mut CSiftF2PgIo {
-                    p1: s,
+                    p1: s.cast(),
                     p2: st.cast(),
                     ..Default::default()
                 },
@@ -26,150 +24,148 @@ pub unsafe extern "C" fn sift_rs_f2_sl_init(s: *mut c_void) {
     };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_release(s: *mut c_void) {
-    unsafe {
-        let Ok(si) = slot_info(s) else { return };
-        if si.p2.is_null() {
-            return;
-        }
-        let ss = &mut *si.p2.cast::<SlotStateRs>();
-        let _ = d2_op(
-            2,
-            &mut CSiftF2PgIo {
-                p1: s,
-                p2: ptr::null_mut(),
-                a: 0,
-                ..Default::default()
-            },
-        );
+pub unsafe extern "C" fn sift_rs_f2_sl_release(s: *mut sift_abi::HostSlot) {
+    let Ok(si) = slot_info(s.cast()) else { return };
+    if si.p2.is_null() {
+        return;
+    }
+    let ss = unsafe { &mut *si.p2.cast::<SlotStateRs>() };
+    let _ = d2_op(
+        2,
+        &mut CSiftF2PgIo {
+            p1: s.cast(),
+            p2: ptr::null_mut(),
+            a: 0,
+            ..Default::default()
+        },
+    );
+    ss.drop_epq();
+    ss.drop_loc();
+    if !ss.rowcx.is_null() {
+        unsafe { pg_mcxt_delete(ss.rowcx) };
+    }
+    let owner = ss.owner;
+    let _ = pg_drop_owned_slot(owner.cast());
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_f2_sl_clear(s: *mut sift_abi::HostSlot) {
+    let Ok(si) = slot_info(s.cast()) else { return };
+    if !si.p2.is_null() {
+        let ss = unsafe { &mut *si.p2.cast::<SlotStateRs>() };
         ss.drop_epq();
         ss.drop_loc();
-        if !ss.rowcx.is_null() {
-            pg_mcxt_delete(ss.rowcx);
+        ss.gm = ptr::null();
+        ss.sys_found = false;
+        if ss.decoded_any {
+            ss.decoded_ahead.fill(0);
+            ss.decoded_any = false;
         }
-        let owner = ss.owner;
-        let _ = pg_drop_owned_slot(owner.cast());
+        unsafe { pg_mcxt_reset(ss.rowcx) };
+    }
+    let _ = d2_op(
+        2,
+        &mut CSiftF2PgIo {
+            p1: s.cast(),
+            a: 1,
+            ..Default::default()
+        },
+    );
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_f2_sl_getsome(s: *mut sift_abi::HostSlot, n: c_int) {
+    let Ok(si) = slot_info(s.cast()) else { return };
+    let lim = n.min(si.a as c_int);
+    let ss = unsafe { &mut *si.p2.cast::<SlotStateRs>() };
+    unsafe {
+        crate::common::tbl_pg_void(ss.rel, || fill_atts(s.cast(), ss, si.b as c_int + 1, lim))
+    };
+    let _ = d2_op(
+        2,
+        &mut CSiftF2PgIo {
+            p1: s.cast(),
+            a: 3,
+            b: lim as u32,
+            ..Default::default()
+        },
+    );
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_f2_sl_getsys(
+    s: *mut sift_abi::HostSlot,
+    a: c_int,
+    isn: *mut bool,
+) -> usize {
+    if a != MIN_XID_ATT && a != MIN_CID_ATT && a != MAX_XID_ATT && a != MAX_CID_ATT {
+        let mut io = CSiftF2PgIo {
+            p1: s.cast(),
+            a: 8,
+            b: a as u32,
+            ..Default::default()
+        };
+        let _ = d2_op(2, &mut io);
+        unsafe { *isn = io.b0 };
+        return io.u0 as usize;
+    }
+    unsafe { *isn = false };
+    let Ok(si) = slot_info(s.cast()) else {
+        return 0;
+    };
+    if !si.b1 {
+        return 0;
+    }
+    let ss = unsafe { &mut *si.p2.cast::<SlotStateRs>() };
+    let mut act = CSiftF2PgIo::default();
+    let _ = d2_op(5, &mut act);
+    if !ss.sys_found || ss.sys_snap != act.p1 || ss.sys_cid != act.a {
+        let mut rio = CSiftF2PgIo {
+            a: 0,
+            b: si.c,
+            ..Default::default()
+        };
+        if d2_op(7, &mut rio).is_ok() {
+            let rs = unsafe { sift_row_sysattr_read(rio.p1.cast(), si.u0, act.p1.cast()) };
+            ss.sys_found = rs.found;
+            ss.sys_xmin = rs.xmin;
+            ss.sys_cmin = rs.cmin;
+            ss.sys_xmax = rs.xmax;
+            ss.sys_cmax = rs.cmax;
+            ss.sys_snap = act.p1;
+            ss.sys_cid = act.a;
+            let _ = d2_op(
+                7,
+                &mut CSiftF2PgIo {
+                    a: 1,
+                    p1: rio.p1,
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    match a {
+        MIN_XID_ATT => {
+            (if ss.sys_xmin != 0 {
+                ss.sys_xmin
+            } else {
+                FROZEN_XID
+            }) as usize
+        }
+        MIN_CID_ATT => ss.sys_cmin as usize,
+        MAX_XID_ATT => ss.sys_xmax as usize,
+        _ => ss.sys_cmax as usize,
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_clear(s: *mut c_void) {
-    unsafe {
-        let Ok(si) = slot_info(s) else { return };
-        if !si.p2.is_null() {
-            let ss = &mut *si.p2.cast::<SlotStateRs>();
-            ss.drop_epq();
-            ss.drop_loc();
-            ss.gm = ptr::null();
-            ss.sys_found = false;
-            if ss.decoded_any {
-                ss.decoded_ahead.fill(0);
-                ss.decoded_any = false;
-            }
-            pg_mcxt_reset(ss.rowcx);
-        }
-        let _ = d2_op(
-            2,
-            &mut CSiftF2PgIo {
-                p1: s,
-                a: 1,
-                ..Default::default()
-            },
-        );
-    }
+pub unsafe extern "C" fn sift_rs_f2_sl_is_cur(s: *mut sift_abi::HostSlot) -> bool {
+    let mut i = false;
+    let xm = unsafe { sift_rs_f2_sl_getsys(s, MIN_XID_ATT, &mut i) } as u32;
+    (unsafe { sift_f2_pg_xid_flags(xm) } & 1) != 0
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_getsome(s: *mut c_void, n: c_int) {
+pub unsafe extern "C" fn sift_rs_f2_sl_fill_all(s: *mut sift_abi::HostSlot) {
     unsafe {
-        let Ok(si) = slot_info(s) else { return };
-        let lim = n.min(si.a as i32);
+        let Ok(si) = slot_info(s.cast()) else { return };
         let ss = &mut *si.p2.cast::<SlotStateRs>();
-        common::tbl_pg_void(ss.rel, || fill_atts(s.cast(), ss, si.b as i32 + 1, lim));
-        let _ = d2_op(
-            2,
-            &mut CSiftF2PgIo {
-                p1: s,
-                a: 3,
-                b: lim as u32,
-                ..Default::default()
-            },
-        );
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_getsys(s: *mut c_void, a: c_int, isn: *mut bool) -> usize {
-    unsafe {
-        if a != MIN_XID_ATT && a != MIN_CID_ATT && a != MAX_XID_ATT && a != MAX_CID_ATT {
-            let mut io = CSiftF2PgIo {
-                p1: s,
-                a: 8,
-                b: a as u32,
-                ..Default::default()
-            };
-            let _ = d2_op(2, &mut io);
-            *isn = io.b0;
-            return io.u0 as usize;
-        }
-        *isn = false;
-        let Ok(si) = slot_info(s) else { return 0 };
-        if !si.b1 {
-            return 0;
-        }
-        let ss = &mut *si.p2.cast::<SlotStateRs>();
-        let mut act = CSiftF2PgIo::default();
-        let _ = d2_op(5, &mut act);
-        if !ss.sys_found || ss.sys_snap != act.p1 || ss.sys_cid != act.a {
-            let mut rio = CSiftF2PgIo {
-                a: 0,
-                b: si.c,
-                ..Default::default()
-            };
-            if d2_op(7, &mut rio).is_ok() {
-                let rs = sift_row_sysattr_read(rio.p1.cast(), si.u0, act.p1.cast());
-                ss.sys_found = rs.found;
-                ss.sys_xmin = rs.xmin;
-                ss.sys_cmin = rs.cmin;
-                ss.sys_xmax = rs.xmax;
-                ss.sys_cmax = rs.cmax;
-                ss.sys_snap = act.p1;
-                ss.sys_cid = act.a;
-                let _ = d2_op(
-                    7,
-                    &mut CSiftF2PgIo {
-                        a: 1,
-                        p1: rio.p1,
-                        ..Default::default()
-                    },
-                );
-            }
-        }
-        match a {
-            MIN_XID_ATT => {
-                (if ss.sys_xmin != 0 {
-                    ss.sys_xmin
-                } else {
-                    FROZEN_XID
-                }) as usize
-            }
-            MIN_CID_ATT => ss.sys_cmin as usize,
-            MAX_XID_ATT => ss.sys_xmax as usize,
-            _ => ss.sys_cmax as usize,
-        }
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_is_cur(s: *mut c_void) -> bool {
-    unsafe {
-        let mut i = false;
-        let xm = (sift_rs_f2_sl_getsys(s, MIN_XID_ATT, &mut i)) as u32;
-        (sift_f2_pg_xid_flags(xm) & 1) != 0
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_fill_all(s: *mut c_void) {
-    unsafe {
-        let Ok(si) = slot_info(s) else { return };
-        let ss = &mut *si.p2.cast::<SlotStateRs>();
-        let (natts, prev) = (si.a as i32, si.b as i32);
+        let (natts, prev) = (si.a as c_int, si.b as c_int);
         if ss.has_want {
             ss.has_want = false;
             for a in 1..=prev {
@@ -182,10 +178,6 @@ pub unsafe extern "C" fn sift_rs_f2_sl_fill_all(s: *mut c_void) {
                     crate::common::tbl_pg_void(ss.rel, || fill_atts(s.cast(), ss, a, a));
                 }
             }
-            if prev < natts {
-                sift_rs_f2_sl_getsome(s, natts);
-            }
-            return;
         }
         if prev < natts {
             sift_rs_f2_sl_getsome(s, natts);
@@ -193,23 +185,21 @@ pub unsafe extern "C" fn sift_rs_f2_sl_fill_all(s: *mut c_void) {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_mat(s: *mut c_void) {
-    unsafe {
-        sift_rs_f2_sl_fill_all(s);
-        let _ = d2_op(
-            2,
-            &mut CSiftF2PgIo {
-                p1: s,
-                a: 2,
-                ..Default::default()
-            },
-        );
-        if let Ok(si) = slot_info(s) {
-            let ss = &mut *si.p2.cast::<SlotStateRs>();
-            ss.drop_loc();
-            ss.gm = ptr::null();
-            ss.drop_part_map();
-        }
+pub unsafe extern "C" fn sift_rs_f2_sl_mat(s: *mut sift_abi::HostSlot) {
+    unsafe { sift_rs_f2_sl_fill_all(s) };
+    let _ = d2_op(
+        2,
+        &mut CSiftF2PgIo {
+            p1: s.cast(),
+            a: 2,
+            ..Default::default()
+        },
+    );
+    if let Ok(si) = slot_info(s.cast()) {
+        let ss = unsafe { &mut *si.p2.cast::<SlotStateRs>() };
+        ss.drop_loc();
+        ss.gm = ptr::null();
+        ss.drop_part_map();
     }
 }
 pub unsafe fn sift_f2_slot_mark_written(s: *mut c_void, cid: u32) {
@@ -244,11 +234,14 @@ pub unsafe fn sift_f2_slot_note_epq_ack(s: *mut c_void, l: *const RelFileLocator
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_slot_set_want(s: *mut c_void, want: *const c_void) {
+pub unsafe extern "C" fn sift_f2_slot_set_want(
+    s: *mut sift_abi::HostSlot,
+    want: *const sift_abi::PgBitmapset,
+) {
     if s.is_null() {
         return;
     }
-    let Ok(si) = slot_info(s) else { return };
+    let Ok(si) = slot_info(s.cast()) else { return };
     if !si.b0 {
         return;
     }
@@ -257,7 +250,7 @@ pub unsafe extern "C" fn sift_f2_slot_set_want(s: *mut c_void, want: *const c_vo
     let mut cur = -1i64;
     loop {
         let mut mio = CSiftF2PgIo {
-            cp0: want,
+            cp0: want.cast(),
             i0: cur,
             b0: false,
             ..Default::default()
@@ -297,7 +290,7 @@ pub unsafe fn sl_getattr_single_try(
         }
         let ss = &mut *si.p2.cast::<SlotStateRs>();
         let au = (a - 1) as usize;
-        if a > si.b as i32 && (ss.decoded_ahead[au / 64] & (1u64 << (au % 64))) == 0 {
+        if a > si.b as c_int && (ss.decoded_ahead[au / 64] & (1u64 << (au % 64))) == 0 {
             fill_atts(s.cast(), ss, a, a)?;
             ss.decoded_ahead[au / 64] |= 1u64 << (au % 64);
             ss.decoded_any = true;
@@ -308,17 +301,18 @@ pub unsafe fn sl_getattr_single_try(
     }
 }
 pub unsafe fn sl_gbuf_tid_pin_gran(
-    gb: *mut c_void,
+    gb: *mut CSiftF2GranuleBuf,
     r: u16,
     po: &mut *mut c_void,
     go: &mut u32,
     to: &mut u64,
 ) {
+    let _g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
     unsafe {
         let g = &*gb.cast::<CSiftF2GranuleBuf>();
         let mut tids = ptr::null();
         let mut eb = SiftErrBuf::default();
-        let _ = guard::run_ffi(&mut eb, || sift_r3_gbuf_tids(gb, &mut tids));
+        let _ = crate::guard::run_ffi(&mut eb, || sift_r3_gbuf_tids(gb.cast(), &mut tids));
         *po = g.pin.cast();
         *go = g.granule_id;
         *to = if tids.is_null() {
@@ -339,7 +333,7 @@ pub struct SlStoreSourceTryArgs {
     pub blk: *const c_void,
     pub br: u32,
     pub tid: u64,
-    pub gb: *mut c_void,
+    pub gb: *mut CSiftF2GranuleBuf,
     pub map: *mut c_void,
     pub gm: *const c_void,
     pub rcx: *mut sift_abi::HostMemCtx,
@@ -400,12 +394,12 @@ pub unsafe fn sl_store_source_try(
                 frames: fr,
                 frames_cx: fr_cx.cast(),
             };
-            for a in 1..=si.a as i32 {
+            for a in 1..=si.a as c_int {
                 let _ = fill_att(rel, store, &mut src, gm, s.cast(), a, rcx)?;
             }
             Ok(())
         })();
-        if cur_gb.cast::<c_void>() != gb && !cur_gb.is_null() {
+        if cur_gb.cast::<u8>() != gb.cast::<u8>() && !cur_gb.is_null() {
             unsafe { sift_f2_gbuf_unref(cur_gb.cast()) };
         }
         unsafe { sift_r3_mcxt_switch(old) };
@@ -431,13 +425,13 @@ pub unsafe fn sl_store_source_try(
             ptr::null()
         };
         ss.gb = if !gb.is_null() {
-            let held = crate::leaf::hold_gbuf_ref(gb)?;
+            let held = crate::leaf::hold_gbuf_ref(gb.cast())?;
             held.cast()
         } else {
             ptr::null_mut()
         };
         ss.pin = if !blk.is_null() {
-            unsafe { sift_f2_pin_hold_ref(pin) }.cast()
+            unsafe { sift_f2_pin_hold_ref(pin.cast()) }.cast()
         } else {
             ptr::null_mut()
         };
@@ -446,9 +440,9 @@ pub unsafe fn sl_store_source_try(
         ss.gm = gm;
         if !gm.is_null() && ss.part_map != map {
             let old_m = ss.part_map;
-            ss.part_map = unsafe { crate::leaf::col_delta_part_map_ref(map) };
+            ss.part_map = unsafe { crate::leaf::col_delta_part_map_ref(map.cast()) };
             if !old_m.is_null() {
-                unsafe { sift_col_delta_part_map_unref(old_m) };
+                unsafe { sift_col_delta_part_map_unref(old_m.cast()) };
             }
         }
         d2_op(
@@ -503,7 +497,7 @@ fn try_store_delta_point(
         ))?;
         if ok {
             let pm = sift_col_delta_scan_part_map(f.delta.cast());
-            sift_rs_f2_slot_store(crate::f2::slot_fetch::SiftRsF2SlotStoreArgs {
+            sift_rs_f2_slot_store(SiftRsF2SlotStoreArgs {
                 slot: sl,
                 rel,
                 store,
@@ -521,8 +515,8 @@ fn try_store_delta_point(
 pub unsafe fn ft_store_locked_step_try(
     f_sh: *mut c_void,
     rel: *mut sift_abi::HostRel,
-    store: *mut types::CSiftF2Store,
-    loc_p: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
+    loc_p: *mut CSiftF2Loc,
     sl: *mut sift_abi::HostSlot,
     locked: bool,
     so: &mut c_int,
@@ -546,11 +540,11 @@ pub unsafe fn ft_store_locked_step_try(
         } else {
             crate::leaf::check_interrupts()?;
             let v = unsafe { sift_vis_f2_manifest_now(rel) };
-            let mut now: CSiftF2Loc = FromZeros::new_zeroed();
+            let mut now: CSiftF2Loc = unsafe { zeroed() };
             let found = crate::leaf::locate_cached_read_res(rel, store, tid, &mut now)?;
             if found {
                 now.gb = hold_gbuf_try(now.gb)?;
-                unsafe { sift_f2_gbuf_unhold(loc.gb) };
+                unsafe { sift_f2_gbuf_unhold(loc.gb.cast()) };
                 *loc = now;
             } else if entry_current_inner(
                 rel,
@@ -569,13 +563,13 @@ pub unsafe fn ft_store_locked_step_try(
         };
         d2_op(19, &mut lio)?;
         let inner = (|| -> Result<c_int, SiftError> {
-            let mut now: CSiftF2Loc = FromZeros::new_zeroed();
+            let mut now: CSiftF2Loc = unsafe { zeroed() };
             let found = crate::leaf::locate_cached_read_res(rel, store, tid, &mut now)?;
             if !found {
                 return Ok(0);
             }
             now.gb = hold_gbuf_try(now.gb)?;
-            unsafe { sift_f2_gbuf_unhold(loc.gb) };
+            unsafe { sift_f2_gbuf_unhold(loc.gb.cast()) };
             *loc = now;
             Ok(if try_store_delta_point(f, rel, store, loc, sl, cur_cx)? {
                 1

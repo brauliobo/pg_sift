@@ -278,7 +278,7 @@ pub unsafe fn sift_r3_part_stream_begin(
             *w.has_km_spec() = has_km;
             if has_km {
                 let mut km = ptr::null_mut();
-                sift_r3_bs_key_marks_begin_try(w.km_spec(), &mut km)?;
+                sift_r3_bs_key_marks_begin_try(w.km_spec().cast(), &mut km)?;
                 *w.km_builder() = km;
                 if !(*w.rel()).is_null() {
                     let minor = sift_pg_base::guard::host_out(0u32, |output, eb| {
@@ -313,7 +313,7 @@ pub unsafe fn sift_r3_part_stream_begin(
                     sift_r3_bs_preagg_basic_plan(nc, plan.as_mut_ptr().cast());
                     begin_preagg_with_plan(w, plan.as_ptr().cast())?;
                 } else if !shared.is_null() && shared_has_preagg_plan(shared) {
-                    begin_preagg_with_plan(w, shared_preagg_plan(shared))?;
+                    begin_preagg_with_plan(w, shared_preagg_plan(shared).cast())?;
                 }
             }
             let mut exp_trigram = false;
@@ -392,7 +392,7 @@ pub unsafe fn sift_r3_part_stream_free(w_raw: *mut c_void, err: &mut SiftErrBuf)
         }
         let w = CStreamPtr(w_raw.cast());
         if !(*w.bulk_run()).is_null() {
-            sift_r3_bs_bulk_run_abort(*w.bulk_run());
+            sift_r3_bs_bulk_run_abort((*w.bulk_run()).cast());
             *w.bulk_run() = ptr::null_mut();
         }
         if *w.fallback_open() {

@@ -2,8 +2,7 @@ use crate::abi::spec::SIFT_AGG_MAX_KEYS;
 use crate::abi::vec::CSiftAggSlot64;
 use crate::c::sift_host_free;
 use crate::common::vec_int_at;
-use crate::distinct::key::append;
-use crate::distinct::key::{sift_dkey_free, sift_dkey_init, sift_dkey_reset};
+use crate::distinct::key::{append, sift_dkey_free, sift_dkey_init, sift_dkey_reset};
 use crate::group::abi::{CAggDictSlot, CAggFusedGroup, CAggSet, CSiftAggGroup, CSiftBytes};
 use crate::group::dist::{AggDistKeyFn, CSiftDictSrc, sift_rs_group_dist_dist_of};
 use crate::group::dist_tiered::DIST_TIER_MOVED;
@@ -44,7 +43,7 @@ pub unsafe fn sift_r3_dist_dict_create(
     unsafe {
         super::direct::pg_out(
             err,
-            || crate::vexpr::host::sift_dictseen_create(cx.cast::<c_void>(), budget).cast(),
+            || crate::vexpr::host::sift_dictseen_create(cx.cast(), budget).cast(),
             |value| *out = value,
         )
     }
@@ -57,7 +56,7 @@ struct DictEmitCtx {
 }
 unsafe fn dict_emit_prep(
     c: &mut DictEmitCtx,
-    bytes: *const c_void,
+    bytes: *const u8,
     len: u32,
 ) -> Option<*mut CSiftAggGroup> {
     if !c.st.is_ok() {
@@ -66,7 +65,7 @@ unsafe fn dict_emit_prep(
     unsafe {
         let g = (*c.ds).g;
         sift_dkey_reset(&mut (*g).dkey);
-        let st = crate::distinct::key::bytes(&mut *(&raw mut (*g).dkey), bytes, len);
+        let st = crate::distinct::key::bytes(&mut *(&raw mut (*g).dkey), bytes.cast(), len);
         if !st.is_ok() {
             c.st = st;
             return None;
@@ -77,7 +76,7 @@ unsafe fn dict_emit_prep(
 unsafe fn dict_emit_cb(arg: *mut c_void, bytes: *const c_void, len: u32) {
     unsafe {
         let c = &mut *arg.cast::<DictEmitCtx>();
-        if let Some(g) = dict_emit_prep(c, bytes, len) {
+        if let Some(g) = dict_emit_prep(c, bytes.cast(), len) {
             (*c.ds).mixed = true;
             c.st = crate::leaf::dist::try_call_dist_put(
                 g,
@@ -92,7 +91,7 @@ unsafe fn dict_emit_cb(arg: *mut c_void, bytes: *const c_void, len: u32) {
 unsafe fn drain_emit_cb(arg: *mut c_void, bytes: *const c_void, len: u32) {
     unsafe {
         let c = &mut *arg.cast::<DictEmitCtx>();
-        if let Some(g) = dict_emit_prep(c, bytes, len)
+        if let Some(g) = dict_emit_prep(c, bytes.cast(), len)
             && let Some(f) = c.fn_cb
         {
             let set_idx = (*c.ds).set.offset_from((*g).set) as u32;
@@ -101,7 +100,7 @@ unsafe fn drain_emit_cb(arg: *mut c_void, bytes: *const c_void, len: u32) {
                     c.arg,
                     u64::from(set_idx) as u32,
                     u64::from((*c.ds).slot) as u32,
-                    (*g).dkey.buf.cast::<c_void>(),
+                    (*g).dkey.buf.cast(),
                     u64::from((*g).dkey.len) as u32,
                 );
             });
@@ -130,7 +129,7 @@ unsafe fn try_with_dict<T: Copy>(
         super::direct::try_pg(|| {
             run(
                 (*ds).seen.cast(),
-                emit as *const () as *const c_void,
+                (emit as *const ()).cast(),
                 (&raw mut ctx).cast(),
             )
         })?
@@ -417,7 +416,7 @@ pub unsafe fn sift_r3_dist_gflat_create(
     unsafe {
         super::direct::pg_out(
             err,
-            || crate::pipe::pg_exec::sift_du64g_create(cx.cast::<c_void>(), budget).cast(),
+            || crate::pipe::pg_exec::sift_du64g_create(cx.cast(), budget).cast(),
             |value| *out = value,
         )
     }
@@ -505,7 +504,7 @@ pub(crate) unsafe fn try_drain_gflat_slot(
             }
             sift_du64g_pairs(
                 &mut *d,
-                move_pair_cb as *const () as *const c_void,
+                (move_pair_cb as *const ()).cast(),
                 (&raw mut ctx).cast(),
             );
         });
@@ -515,7 +514,7 @@ pub(crate) unsafe fn try_drain_gflat_slot(
         }
         group_dist_note_peak(g.cast());
         let st = super::direct::try_pg(|| {
-            crate::pipe::pg_exec::sift_du64g_free(*gf_p.cast());
+            crate::pipe::pg_exec::sift_du64g_free((*gf_p).cast());
         });
         *gf_p = ptr::null_mut();
         st
@@ -555,7 +554,7 @@ pub struct SiftR3DistFoldValuePgArgs<'a0> {
     pub g: *mut CSiftAggGroup,
     pub slot: u32,
     pub key: *const i64,
-    pub str_in: *const c_void,
+    pub str_in: *const CSiftAggStrIn,
     pub nulls: u64,
     pub value: u64,
     pub text: *const u8,
@@ -593,7 +592,7 @@ pub unsafe fn sift_r3_dist_fold_value_pg(
                     err
                 ));
             } else if (*set).wide {
-                let strs = str_in.cast::<CSiftAggStrIn>();
+                let strs = str_in;
                 for i in 0..(*set).nk as usize {
                     if ((nulls >> i) & 1) == 0 {
                         let si = &*strs.add(i);
@@ -635,7 +634,7 @@ pub unsafe fn sift_r3_dist_fold_value_pg(
         });
         let mut d = ptr::null_mut();
         crate::try_status!(sift_rs_group_dist_dist_of(g, set, &mut d, err));
-        sift_r3_dist_add_dkey(d, slot, k, err)
+        sift_r3_dist_add_dkey(d.cast(), slot, k, err)
     }
 }
 pub unsafe fn sift_r3_dist_finish_add_fn() -> AggDistKeyFn {
@@ -651,7 +650,7 @@ pub unsafe fn sift_r3_dist_finish_add_fn() -> AggDistKeyFn {
             let set = (*g).set.add(set_idx as usize);
             let (mut err, mut d) = (SiftErrBuf::default(), ptr::null_mut());
             if sift_rs_group_dist_dist_of(g, set, &mut d, &mut err).is_ok() {
-                let _ = sift_r3_dist_add_raw(d, slot, key, len, &mut err);
+                let _ = sift_r3_dist_add_raw(d.cast(), slot, key.cast(), len, &mut err);
             }
         }
     }

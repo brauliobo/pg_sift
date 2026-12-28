@@ -88,5 +88,5 @@ static RUNTIME_HOST: sys::RuntimeHost = sys::RuntimeHost {
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_core_cb(id: u32, a: *mut core::ffi::c_void, b: u64) -> u64 {
-    unsafe { sys::crt::catalog_callbacks::core_callback(&RUNTIME_HOST, id, a, b) }
+    unsafe { sys::crt::catalog_callbacks::core_callback(&RUNTIME_HOST, id, a.cast(), b) }
 }

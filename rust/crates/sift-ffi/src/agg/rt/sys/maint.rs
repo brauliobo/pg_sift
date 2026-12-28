@@ -6,8 +6,8 @@ pub const SYS_MAINT: SysMaintHooks = SysMaintHooks {
     host_check_interrupts_try: crate::sys::maint::core::host_check_interrupts_try,
     host_cut_free_end_try: crate::sys::maint::core::host_cut_free_end_try,
     host_dir_snap_info_try: crate::sys::maint::core::host_dir_snap_info_try,
-    host_errctx_pop: crate::sys::maint::core::host_errctx_pop,
-    host_errctx_push: crate::sys::maint::core::host_errctx_push,
+    host_errctx_pop: |a0| unsafe { crate::sys::maint::core::host_errctx_pop(a0.cast()) },
+    host_errctx_push: |a0, a1| unsafe { crate::sys::maint::core::host_errctx_push(a0.cast(), a1) },
     host_imm_extents_try: crate::sys::maint::core::host_imm_extents_try,
     host_lock_try: crate::sys::maint::core::host_lock_try,
     host_log_rewrite_try: crate::sys::maint::core::host_log_rewrite_try,
@@ -26,7 +26,9 @@ pub const SYS_MAINT: SysMaintHooks = SysMaintHooks {
             },
         )
     },
-    host_mops_is_index_try: crate::sys::maint::core::host_mops_is_index_try,
+    host_mops_is_index_try: |a0, a1, a2, a3| unsafe {
+        crate::sys::maint::core::host_mops_is_index_try(a0.cast(), a1, a2, a3)
+    },
     host_note_wait_done: crate::sys::maint::core::host_note_wait_done,
     host_now_us: crate::sys::maint::core::host_now_us,
     host_page_unlock: crate::sys::maint::core::host_page_unlock,

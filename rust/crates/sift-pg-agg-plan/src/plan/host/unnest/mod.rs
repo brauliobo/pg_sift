@@ -14,11 +14,16 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 #[inline]
-pub fn u2p(v: u64) -> *mut c_void {
-    v as usize as *mut c_void
+pub fn u2p(v: u64) -> *mut sift_abi::PgNode {
+    v as usize as *mut sift_abi::PgNode
 }
 pub use crate::pg::p2u;
-fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut SiftUnPgNode) {
+fn inspect_plan_or_state(
+    n: *const sift_abi::PgNode,
+    hint: u32,
+    plan_tag: u8,
+    out: &mut SiftUnPgNode,
+) {
     let field_ptr = |id| field_pointer(n, id);
     let plan_sk = match plan_tag {
         17 => 1,
@@ -113,7 +118,7 @@ fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut Si
         out.tag = 44;
     }
 }
-pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, SiftError> {
+pub fn node_inspect_hint(n: *const sift_abi::PgNode, hint: u32) -> Result<SiftUnPgNode, SiftError> {
     let mut out = SiftUnPgNode::default();
     if n.is_null() {
         return Ok(out);
@@ -291,7 +296,7 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
         }
         18 => {
             out.tag = 32;
-            out.ptrs[0] = field_pointer(n, FD_COALESCEEXPR_ARGS);
+            out.ptrs[0] = field_pointer(n.cast(), FD_COALESCEEXPR_ARGS);
         }
         44 => out.tag = 33,
         40 => {
@@ -311,19 +316,19 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
             out.tag = 35;
             pack!(out, ptrs = [fe, ps, pv]);
             out.ptrs[3] = if !oe.is_null() {
-                field_pointer(oe, FD_JSONBEHAVIOR_EXPR)
+                field_pointer(oe.cast_const().cast(), FD_JSONBEHAVIOR_EXPR)
             } else {
                 ptr::null_mut()
             };
             out.ptrs[4] = if !oer.is_null() {
-                field_pointer(oer, FD_JSONBEHAVIOR_EXPR)
+                field_pointer(oer.cast_const().cast(), FD_JSONBEHAVIOR_EXPR)
             } else {
                 ptr::null_mut()
             };
         }
         46 => {
             out.tag = 36;
-            out.ptrs[0] = field_pointer(n, FD_ARRAYEXPR_ELEMENTS);
+            out.ptrs[0] = field_pointer(n.cast(), FD_ARRAYEXPR_ELEMENTS);
         }
         37 => out.tag = 37,
         47 => {
@@ -331,11 +336,11 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
             let mr = fd_ptr(n, FD_SPECIALJOININFO_MIN_RIGHTHAND);
             out.tag = 38;
             out.i32s[0] = jt as i32;
-            out.ptrs[0] = mr;
+            out.ptrs[0] = mr.cast();
         }
         25 => {
             out.tag = 39;
-            out.ptrs[0] = field_pointer(n, FD_COMMONTABLEEXPR_CTEQUERY);
+            out.ptrs[0] = field_pointer(n.cast(), FD_COMMONTABLEEXPR_CTEQUERY);
         }
         48 => {
             out.tag = 40;
@@ -346,7 +351,7 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
             let val = fd_ptr(n, FD_NESTLOOPPARAM_PARAMVAL);
             out.tag = 41;
             out.i32s[0] = no as i32;
-            out.ptrs[0] = val;
+            out.ptrs[0] = val.cast();
         }
         _ => inspect_plan_or_state(n, 0, plan_tag, &mut out),
     }
@@ -358,7 +363,7 @@ enum NodeField {
     Ptr(u16),
 }
 fn decode<const N: usize>(
-    n: *const c_void,
+    n: *const sift_abi::PgNode,
     out: &mut SiftUnPgNode,
     tag: u16,
     fields: [NodeField; N],
@@ -377,7 +382,7 @@ fn decode<const N: usize>(
         match field {
             Int(_) => *ints.next().unwrap() = value as i32,
             Oid(_) => *oids.next().unwrap() = value as u32,
-            Ptr(_) => *pointers.next().unwrap() = u2p(value),
+            Ptr(_) => *pointers.next().unwrap() = u2p(value).cast(),
         }
     }
 }

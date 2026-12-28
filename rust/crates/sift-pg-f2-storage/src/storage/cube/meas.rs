@@ -20,7 +20,7 @@ pub struct CMeasMask {
 }
 impl From<CMeasMask> for SiftMeasMask {
     fn from(m: CMeasMask) -> Self {
-        Self::new(m.w[0], m.w[1])
+        Self { w: m.w }
     }
 }
 impl From<SiftMeasMask> for CMeasMask {

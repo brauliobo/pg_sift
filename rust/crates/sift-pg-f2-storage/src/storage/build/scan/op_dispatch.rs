@@ -15,11 +15,10 @@ pub(super) use crate::f2::storage::store::types::{
 pub(super) use crate::f2::storage::store::types_scan::{CSiftDictPredCache, CSiftPartDict};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+pub use sift_abi::ffi::CItemPointerData as CItemPointer;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
-pub(super) const PART_READ_PAGE_SIZE: usize = 8208;
-pub use sift_abi::ffi::CItemPointerData as CItemPointer;
+use sift_pg_col::host::types::CSiftPartReadPage;
 unsafe extern "C" {
     pub(super) fn sift_cfstr_memo_open(cx: *mut sift_abi::HostMemCtx);
     pub(super) fn sift_f2_filter_chunks(
@@ -78,11 +77,11 @@ pub(crate) use crate::host::{sift_dict_pred_prepare, sift_fsst_pred_prepare};
 #[inline]
 pub(super) unsafe fn sift_lazy_granule_load(
     rel: *mut sift_abi::HostRel,
-    lg: *mut c_void,
+    lg: *mut sift_abi::handles::SiftLazyGranule,
     chunks: *const c_int,
     n: c_int,
 ) -> u64 {
-    unsafe { crate::host::sift_lazy_granule_load(rel.cast(), lg, chunks, n) }
+    unsafe { crate::host::sift_lazy_granule_load(rel.cast(), lg.cast(), chunks, n) }
 }
 #[inline]
 pub(super) unsafe fn sift_lazy_granule_open_desc(
@@ -90,9 +89,9 @@ pub(super) unsafe fn sift_lazy_granule_open_desc(
     part: *const sift_pg_col::host::types::CSiftPart,
     g: u32,
     gd: *const CGranuleDesc,
-    lg: *mut c_void,
+    lg: *mut sift_abi::handles::SiftLazyGranule,
 ) {
-    unsafe { crate::host::sift_lazy_granule_open_desc(rel.cast(), part.cast(), g, gd, lg) };
+    unsafe { crate::host::sift_lazy_granule_open_desc(rel.cast(), part.cast(), g, gd, lg.cast()) };
 }
 #[inline]
 pub(super) unsafe fn sift_granule_open_part(
@@ -108,6 +107,7 @@ pub(super) unsafe fn sift_granule_open_part(
         unsafe { core::ptr::read((&raw const _r)) }
     }
 }
+#[allow(clippy::too_many_arguments)]
 #[inline]
 pub(super) unsafe fn sift_f2_prefetch_window(
     rel: *mut sift_abi::HostRel,
@@ -225,8 +225,8 @@ pub(super) unsafe fn sift_f2_scan_pinned_frontier(
 }
 pub(super) use crate::f2::storage::root::stor::gbuf::sift_f2_pin_hold;
 #[inline]
-pub(super) unsafe fn sift_f2_pin_unhold(pin: *mut c_void) {
-    unsafe { crate::f2::storage::root::stor::gbuf::sift_f2_pin_unhold(pin) };
+pub(super) unsafe fn sift_f2_pin_unhold(pin: *mut sift_abi::handles::SiftF2PartPin) {
+    unsafe { crate::f2::storage::root::stor::gbuf::sift_f2_pin_unhold(pin.cast()) };
 }
 #[inline]
 pub(super) unsafe fn sift_f2_walk_units_frontier(
@@ -240,7 +240,16 @@ pub(super) unsafe fn sift_f2_walk_units_frontier(
     arg: *mut c_void,
 ) {
     unsafe {
-        crate::host::sift_f2_walk_units_frontier(rel, s, plan, snap, staged, nstaged, fn_cb, arg)
+        crate::host::sift_f2_walk_units_frontier(
+            rel,
+            s,
+            plan.cast(),
+            snap,
+            staged,
+            nstaged,
+            fn_cb,
+            arg,
+        )
     };
 }
 #[inline]
@@ -310,15 +319,11 @@ pub(super) unsafe fn sift_part_read_tstride(
     g: u32,
     n: *mut c_int,
 ) -> *mut c_void {
-    unsafe { crate::host::sift_part_read_tstride(rel.cast(), part.cast(), g, n) }
+    unsafe { crate::host::sift_part_read_tstride(rel.cast(), part.cast(), g, n).cast() }
 }
 pub(crate) unsafe fn scan_pg_gran_stat(s: *mut sift_abi::HostF2Scan, field: c_int, add: u64) {
     if field == 11 || field == 12 {
-        let mut a = CScanOp {
-            s,
-            u0: add,
-            ..Default::default()
-        };
+        let mut a = sift_pg_base::req!(CScanOp; s, u0: add);
         unsafe { super::types::sift_scan_pg_misc_cb_c(if field == 11 { 14 } else { 15 }, &mut a) };
         return;
     }
@@ -360,11 +365,11 @@ pub(super) const SIFT_PT_DATA_U32: u32 = 4;
 use crate::f2::consts::SIFT_IOS_SELECTIVE;
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 pub(super) unsafe extern "C" fn scan_part_match_cb(
-    e: *const c_void,
+    e: *const sift_f2_manifest::wire::SiftPartitionEntry,
     arg: *mut sift_abi::HostF2Scan,
 ) -> bool {
     let info = unsafe { CScanPgInfo::load(arg) };
-    unsafe { crate::host::sift_f2_entry_meets_keys(e, info.keys_ptr.cast()) }
+    unsafe { crate::host::sift_f2_entry_meets_keys(e.cast(), info.keys_ptr.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn scan_pdel_has(px: *const sift_abi::HostPendingIndex, tid: u64) -> bool {
@@ -395,9 +400,9 @@ pub(crate) unsafe fn dispatch_scan_misc(op: c_int, a: *mut CScanOp) {
             }
             7 => a.b0 = skip_kind_is_bloom(a.k),
             8 => {
-                if let Ok(rp) = pg_alloc0(ptr::null_mut(), PART_READ_PAGE_SIZE) {
+                if let Ok(rp) = pg_alloc0(ptr::null_mut(), size_of::<CSiftPartReadPage>()) {
                     let part = a.part.cast_mut();
-                    (*part).read_page = rp;
+                    (*part).read_page = rp.cast();
                     (*part).read_page_mask = 0;
                 }
             }
@@ -526,10 +531,11 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
         reqs.push(crate::f2::manifest::rt::io_meta::CSiftBlockReq {
             blkno: blk,
             logical_page: p as u32,
-            ..FromZeros::new_zeroed()
+            ..unsafe { core::mem::zeroed() }
         });
     }
-    let mut ios: crate::f2::manifest::rt::io_meta::CSiftExtentReadStream = FromZeros::new_zeroed();
+    let mut ios: crate::f2::manifest::rt::io_meta::CSiftExtentReadStream =
+        unsafe { core::mem::zeroed() };
     let ios_p = &raw mut ios;
     let reqs_p = reqs.as_ptr();
     let rel = a.rel;
@@ -537,7 +543,7 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
             crate::f2::manifest::rt::io_meta::sift_ios_begin_reqs(
-                crate::manifest::rt::io_meta::SiftIosBeginReqsArgs {
+                crate::f2::manifest::rt::io_meta::SiftIosBeginReqsArgs {
                     ios: ios_p,
                     rel,
                     reqs: reqs_p,
@@ -552,7 +558,8 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
     }
     let mut res = Ok(());
     loop {
-        let mut meta: crate::f2::manifest::rt::io_meta::CSiftIoBufMeta = FromZeros::new_zeroed();
+        let mut meta: crate::f2::manifest::rt::io_meta::CSiftIoBufMeta =
+            unsafe { core::mem::zeroed() };
         let mp = &raw mut meta;
         match unsafe { pg_try(move || crate::f2::manifest::rt::io_meta::sift_ios_next(ios_p, mp)) }
         {

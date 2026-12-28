@@ -41,7 +41,7 @@ unsafe fn slab_env(
 }
 unsafe fn copy_rowbuf_filtered(
     rb: *const CRowBuf,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<*mut CRowBuf, SiftError> {
     unsafe {
@@ -140,7 +140,7 @@ pub(super) unsafe fn slab_read_rs(
                 return Err(e);
             }
             if tid == 0 && in_rec {
-                match copy_rowbuf_filtered(rb, spec, snap) {
+                match copy_rowbuf_filtered(rb, spec.cast(), snap) {
                     Ok(seen) => {
                         sift_rowbuf_free(rb);
                         rb = seen;
@@ -196,7 +196,7 @@ pub(super) unsafe fn slab_build_part_rs(
         run_ffi(err, || {
             let (spec, _, _) = slab_env(store)?;
             let use_rb: *mut CRowBuf = if copy_first {
-                copy_rowbuf_filtered(rb_in.cast(), spec, ptr::null_mut())?
+                copy_rowbuf_filtered(rb_in.cast(), spec.cast(), ptr::null_mut())?
             } else {
                 rb_in.cast()
             };
@@ -217,7 +217,7 @@ pub(super) unsafe fn slab_build_part_rs(
                 let part_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     f2e_slab_part(
                         rel,
-                        spec.cast_mut(),
+                        spec.cast_mut().cast(),
                         use_rb.cast(),
                         d_out.cast(),
                         part_id as u32,
@@ -249,7 +249,7 @@ pub(super) unsafe fn slab_locate_rs(
     e: *const CSiftPartitionEntry,
     l0_head: u32,
     tid: u64,
-    loc_out: *mut c_void,
+    loc_out: *mut CSiftF2Loc,
     found_out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -340,37 +340,9 @@ pub(super) unsafe fn slab_flush_part_rs(
         })
     }
 }
-unsafe extern "C" {
-    fn f2e_slab_plan(
-        rel: *mut HostRel,
-        cx: *mut sift_abi::HostMemCtx,
-        matches: *mut c_void,
-        arg: *mut c_void,
-        plan: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_slab_part(
-        rel: *mut HostRel,
-        spec: *mut c_void,
-        buffer: *mut c_void,
-        desc: *mut c_void,
-        part_id: u32,
-        part: *mut *mut sift_pg_col::host::types::CSiftPart,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_slab_visible(
-        snap: *mut sift_abi::HostSnap,
-        xmin: *const u32,
-        cmin: *const u32,
-        visible: *mut u8,
-        rows: i32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn f2e_slab_info(
-        store: *mut sift_pg_table::types::CSiftF2Store,
-        spec: *mut *mut c_void,
-        snapshot: *mut *mut sift_abi::HostSnap,
-        recovery: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_status! {
+    fn f2e_slab_plan(rel: *mut HostRel, cx: *mut sift_abi::HostMemCtx, matches: *mut c_void, arg: *mut c_void, plan: *mut *mut c_void);
+    fn f2e_slab_part(rel: *mut HostRel, spec: *mut sift_abi::handles::SiftAggSpec, buffer: *mut c_void, desc: *mut sift_abi::PgTupleDesc, part_id: u32, part: *mut *mut sift_pg_col::host::types::CSiftPart);
+    fn f2e_slab_visible(snap: *mut sift_abi::HostSnap, xmin: *const u32, cmin: *const u32, visible: *mut u8, rows: i32);
+    pub(super) fn f2e_slab_info(store: *mut sift_pg_table::types::CSiftF2Store, spec: *mut *mut c_void, snapshot: *mut *mut sift_abi::HostSnap, recovery: *mut bool);
 }

@@ -53,7 +53,7 @@ pub unsafe fn sift_agg_preagg_fcols_reset(fr: &mut SiftPreaggFcols, pb: *const H
                 continue;
             }
             let mut fc = CFcolInfo::default();
-            crate::abi_readers::fcol_at(fr.spec, c as i32, &mut fc);
+            crate::abi_readers::fcol_at(fr.spec.cast(), c as c_int, &mut fc);
             let vtype = if d == -2 {
                 if fc.agg_class == SAGG_C_TEXT {
                     SVEC_STRVIEW
@@ -73,7 +73,7 @@ pub unsafe fn sift_agg_preagg_fcols_reset(fr: &mut SiftPreaggFcols, pb: *const H
             };
             let vp = fr.vec.add(c);
             *vp = crate::common::make_sift_vec(
-                (*vp).data,
+                (*vp).data.cast(),
                 fr.valid.add(c * VEC_WORDS),
                 0,
                 false,
@@ -157,7 +157,7 @@ pub unsafe fn sift_agg_preagg_fcols_gather_star(
                 continue;
             }
             let mut fc = CFcolInfo::default();
-            crate::abi_readers::fcol_at(fr.spec, c as i32, &mut fc);
+            crate::abi_readers::fcol_at(fr.spec.cast(), c as c_int, &mut fc);
             let vp = fr.vec.add(c);
             ptr::write_bytes((*vp).valid, 0, VEC_WORDS);
             crate::abi_readers::star_gather_col(
@@ -173,7 +173,7 @@ pub unsafe fn sift_agg_preagg_fcols_gather_star(
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_cells_to(
-    g: *mut c_void,
+    g: *mut sift_abi::handles::SiftAggGroup,
     f: *mut SiftPreaggFcols,
     pb: *const HostPreaggBlock,
     keys: *const *mut CSiftVec,
@@ -200,7 +200,7 @@ pub unsafe extern "C" fn sift_agg_preagg_cells_to(
             ptr::null()
         };
         sift_f2e_pg_group_update_cells_prov(SiftF2ePgGroupUpdateCellsProvArgs {
-            g,
+            g: g.cast(),
             n,
             keys,
             argvec,

@@ -402,7 +402,7 @@ unsafe extern "C" fn dirty_has_cb(
 pub unsafe fn sift_dset_gone_dirty(dirty: *const SiftScopeDirtyC) -> SiftDsetGoneC {
     SiftDsetGoneC {
         fn_ptr: dirty_has_cb,
-        arg: dirty.cast::<c_void>(),
+        arg: dirty.cast(),
     }
 }
 unsafe fn sub_cube_dsets_exact(

@@ -99,7 +99,7 @@ pub unsafe fn sift_pcontrib_free_excl(ex: *mut *mut SiftKeyExclC) {
                 None,
                 &mut (*p).months,
                 &mut (*p).days,
-                p.cast::<c_void>(),
+                p.cast(),
             );
         }
     }
@@ -245,12 +245,12 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
         } else {
             (*excl_all).row_count > 0
         };
-        let hdr_pos = crate::c::sift_host_stringinfo_len(out) as usize;
+        let hdr_pos = crate::c::sift_host_stringinfo_len(out.cast()) as usize;
         crate::try_status!(si_append(out, &buf, err));
         if has_days {
-            let mark = crate::c::sift_host_stringinfo_len(out);
+            let mark = crate::c::sift_host_stringinfo_len(out.cast());
             crate::try_status!(sift_rs_f2a_l1_days_write(days, out, err));
-            let end = crate::c::sift_host_stringinfo_len(out);
+            let end = crate::c::sift_host_stringinfo_len(out.cast());
             hdr.days_len = (end - mark) as u32;
         }
         if has_excl {
@@ -261,7 +261,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
             } else {
                 excl_days
             };
-            let mark = crate::c::sift_host_stringinfo_len(out);
+            let mark = crate::c::sift_host_stringinfo_len(out.cast());
             crate::try_status!(sift_rs_f2a_l1_excl_write(
                 excl_all,
                 excl_months,
@@ -269,7 +269,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
                 out,
                 err
             ));
-            let end = crate::c::sift_host_stringinfo_len(out);
+            let end = crate::c::sift_host_stringinfo_len(out.cast());
             hdr.excl_len = (end - mark) as u32;
         }
         let si = &*(out.cast::<crate::f2::cube::abi::StringInfoDataC>());
@@ -385,7 +385,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
                     l2_sec,
                     dir_off + u64::from(j) * csz,
                     csz,
-                    ptr::from_mut(&mut cell).cast::<c_void>(),
+                    ptr::from_mut(&mut cell).cast(),
                     err,
                 );
                 if !st.is_ok() {

@@ -154,8 +154,7 @@ pub unsafe fn sift_hold_add(e: *mut RowLockEntry, mode: c_int, o: *mut CSiftHold
 pub unsafe fn sift_hold_held_mode(e: *const RowLockEntry) -> c_int {
     unsafe { sift_rs_hold_held_mode(e, TransactionIdIsCurrentTransactionId) }
 }
-use crate::common::{LW_EXCLUSIVE, LW_SHARED};
-use crate::common::{tbl_pg_val, tbl_pg_void};
+use crate::common::{LW_EXCLUSIVE, LW_SHARED, tbl_pg_val, tbl_pg_void};
 use crate::lock::esc::{sift_esc_find_conflicting_xid, sift_esc_prepared_ids};
 use crate::lock::mxid::sift_rs_lock_2pc_mode;
 use crate::lock::ovf::{
@@ -225,7 +224,7 @@ pub unsafe fn sift_tbl_rowlock_dirty_probe(
     rel: *mut HostRel,
     tid: u64,
     entry: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) {
     let mut si: c_int = 0;
     let (mut tok, mut updater) = (0u32, 0u32);
@@ -236,13 +235,13 @@ pub unsafe fn sift_tbl_rowlock_dirty_probe(
             sift_tbl_rowlock_unlock(si);
         }
         let mut part_id = SIFT_ESC_PART_ALL;
-        lock_dirty_snap_apply(snap, tok, 0, entry, &mut part_id, false);
+        lock_dirty_snap_apply(snap, tok, 0, entry.cast(), &mut part_id, false);
         if updater == 0 {
             let loc = sift_r3_t1_rel_loc(rel);
             updater = sift_esc_find_conflicting_xid(&loc, part_id, 0);
         }
         let apply = xid_is_normal(updater) && !TransactionIdIsCurrentTransactionId(updater);
-        lock_dirty_snap_apply(snap, tok, updater, entry, &mut part_id, apply);
+        lock_dirty_snap_apply(snap, tok, updater, entry.cast(), &mut part_id, apply);
     }
 }
 pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
@@ -330,7 +329,7 @@ fn probe_staged_key_rs(
         };
         let si = sift_r3_t1_stripe_of(&k);
         let table = sift_tbl_rowlock_map();
-        if table.is_null() || sift_r3_t1_stripe_empty(table, si) {
+        if table.is_null() || sift_r3_t1_stripe_empty(table.cast(), si) {
             return Ok(SIFT_SPEC_NONE);
         }
         let (mut inserter, mut running) = (0u64, false);
@@ -417,7 +416,7 @@ pub unsafe fn sift_tbl_rowlock_vacuum_mxid(rel: *mut HostRel, oldest_mxact: u32)
             for si in 0..SIFT_ROWLOCK_PARTITIONS as i32 {
                 sift_pg_base::pg::check_interrupts()?;
                 col.refs.clear();
-                if sift_r3_t1_stripe_empty(rows, si) {
+                if sift_r3_t1_stripe_empty(rows.cast(), si) {
                     continue;
                 }
                 sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);

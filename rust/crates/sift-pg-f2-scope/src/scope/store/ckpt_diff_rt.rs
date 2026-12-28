@@ -33,7 +33,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 pub(crate) struct CCkptDiff {
     members: *mut i64,
@@ -51,7 +50,6 @@ pub(crate) struct CCkptDiff {
     live: *mut SiftScopePairMapC,
     cx: *mut sift_abi::HostMemCtx,
 }
-sift_pg_base::from_zeros!(CCkptDiff);
 use crate::shared::CConnKeys;
 const _: () = {
     assert!(size_of::<CCkptDiff>() == 72);
@@ -108,17 +106,17 @@ unsafe extern "C" fn cdiff_cb(arg: *mut c_void, m: i64, _k: i64, _om: u64, _nm: 
     unsafe { *d.members.add(d.n as usize) = m };
     d.n += 1;
 }
-pub(crate) struct SiftF2bHookCheckpointDiffRunArgs<'a0, 'a1> {
+pub(crate) struct SiftF2bHookCheckpointDiffRunArgs<'a0> {
     pub(crate) h: *mut c_void,
     pub(crate) ow: *mut c_void,
-    pub(crate) cfg_ptr: *const c_void,
+    pub(crate) cfg_ptr: *const CScopeCfgFull,
     pub(crate) sn: *mut HostSnap,
-    pub(crate) old_ptr: *const c_void,
+    pub(crate) old_ptr: *const SiftScopeMetaC,
     pub(crate) wr: bool,
     pub(crate) lim: u32,
-    pub(crate) out_ptr: *mut c_void,
-    pub(crate) ok_out: &'a0 mut bool,
-    pub(crate) err: &'a1 mut SiftErrBuf,
+    pub(crate) out_ptr: *mut CCkptDiff,
+    pub(crate) ok_out: *mut bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
 }
 pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
     SiftF2bHookCheckpointDiffRunArgs {
@@ -132,7 +130,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
         out_ptr,
         ok_out,
         err,
-    }: SiftF2bHookCheckpointDiffRunArgs<'_, '_>,
+    }: SiftF2bHookCheckpointDiffRunArgs<'_>,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -167,7 +165,13 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
                 out.ckpt_pairs = hd.npairs;
                 if (old.hdr.flags & SIFT_SMETA_CODED_MEM) == 0 {
                     crate::try_status!(sift_pg_v3_range_resume_start(
-                        ow, cfg.ord, old_ptr, sn, &mut sm, &mut res, err
+                        ow,
+                        cfg.ord,
+                        old_ptr.cast(),
+                        sn,
+                        &mut sm,
+                        &mut res,
+                        err
                     ));
                 }
             }
@@ -182,18 +186,27 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
         ));
         let pv = sift_pg_mcxt_switch(out.cx);
         let mut km = ptr::null_mut();
-        let mut status = sift_rs_f2b_key_map(h.cast(), ow, cfg.spec.cast(), wr, &mut km, err);
+        let mut status =
+            sift_rs_f2b_key_map(h.cast(), ow.cast(), cfg.spec.cast(), wr, &mut km, err);
         if status == SiftStatus::Ok {
             status = if wr {
                 let mut pm = ptr::null_mut();
-                let s = sift_rs_f2b_build_pairs(h.cast(), ow, cfg_ptr, sn, km, &mut pm, err);
+                let s = sift_rs_f2b_build_pairs(
+                    h.cast(),
+                    ow.cast(),
+                    cfg_ptr.cast(),
+                    sn,
+                    km,
+                    &mut pm,
+                    err,
+                );
                 out.live = pm.cast();
                 s
             } else {
                 sift_pg_v3_load_pairs(SiftPgV3LoadPairsArgs {
                     heap: h.cast(),
                     rel: ow.cast(),
-                    cfg: cfg_ptr,
+                    cfg: cfg_ptr.cast(),
                     snap: sn,
                     km,
                     build_mode: false,
@@ -211,7 +224,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
                 resumed: res,
                 start_member: sm,
                 cb: cdiff_cb,
-                arg: out_ptr,
+                arg: out_ptr.cast(),
                 op_out: &mut op,
                 np_out: &mut np,
                 has_iter_out: &mut has_iter,
@@ -244,9 +257,9 @@ pub(crate) struct SiftF2bHookCheckpointDiffPairsRunArgs<'a0, 'a1, 'a2, 'a3> {
     pub(crate) st_ptr: *const CSiftScopeStorage,
     pub(crate) h: *mut c_void,
     pub(crate) store: *mut sift_pg_table::types::CSiftF2Store,
-    pub(crate) cfg_ptr: *mut c_void,
+    pub(crate) cfg_ptr: *mut CScopeCfgFull,
     pub(crate) sn: *mut HostSnap,
-    pub(crate) old_ptr: *const c_void,
+    pub(crate) old_ptr: *const SiftScopeMetaC,
     pub(crate) rb_ptr: *const CSiftScopeRefreshBudget,
     pub(crate) lr: u64,
     pub(crate) rs_steps: u64,
@@ -284,16 +297,16 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
         let cfg = &mut *cfg_ptr.cast::<CScopeCfgFull>();
         let mut mem_p = ptr::null_mut();
         crate::try_status!(crate::guard::run_ffi(err, || {
-            sift_rs_f2b_mem_open(h.cast(), ow.cast(), store, cfg_ptr, true, &mut mem_p)
+            sift_rs_f2b_mem_open(h.cast(), ow.cast(), store, cfg_ptr.cast(), true, &mut mem_p)
         }));
         cfg.mem = mem_p.cast();
-        let mut d: CCkptDiff = FromZeros::new_zeroed();
+        let mut d: CCkptDiff = core::mem::zeroed();
         let mut got_ch = false;
         let rs = sift_pg_v3_checkpoint_changes(SiftPgV3CheckpointChangesArgs {
-            ow,
+            ow: ow.cast(),
             h,
-            cfg: cfg_ptr,
-            old: old_ptr,
+            cfg: cfg_ptr.cast(),
+            old: old_ptr.cast(),
             sn,
             d: (&raw mut d).cast(),
             ok_out: &mut got_ch,
@@ -355,7 +368,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
                 }
                 tk += 1;
             }
-            let ms = sift_pg_pairs_multiset(ow, cfg.spec.cast());
+            let ms = sift_pg_pairs_multiset(ow.cast(), cfg.spec.cast());
             ed = sift_spm_build(fl.as_mut_ptr(), fl.len() as u64, ms);
         }
         let is_rg = d.more || tk < d.n;

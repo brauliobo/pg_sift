@@ -549,7 +549,7 @@ unsafe fn tuple_map_hash_one(
         let atts = [spec.lk_attr, spec.key[0], spec.key[1]];
         let mut ptrs = [ptr::null::<c_char>(); 3];
         let mut lens = [0u32; 3];
-        let mut detoast = [ptr::null_mut::<c_void>(); 3];
+        let mut detoast = [ptr::null_mut(); 3];
         let mut ok = true;
         sift_pg_base::guard::write_opt(covered_out, true);
         for i in 0..3 {
@@ -559,7 +559,7 @@ unsafe fn tuple_map_hash_one(
             let st = sift_jrnl_tuple_text(
                 heap,
                 index,
-                tup,
+                tup.cast(),
                 values,
                 isnull,
                 atts[i],
@@ -714,106 +714,24 @@ pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
         out_st
     }
 }
-unsafe extern "C" {
+sift_pg_base::pg_extern! {
     fn sift_jrnl_shm(bytes: usize, out: *mut *mut c_void) -> bool;
-    fn sift_jrnl_edges(
-        objid: u32,
-        dependents: bool,
-        consumer_heap: u32,
-        out: *mut *mut CDependEdge,
-        count: *mut usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_jrnl_index_oids(
-        heap: *mut HostRel,
-        out: *mut *mut u32,
-        count: *mut usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_jrnl_has_consumer(
-        origin: u32,
-        heap_oid: u32,
-        found: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_jrnl_unique_att(
-        heap: *mut HostRel,
-        index: u32,
-        att: *mut i16,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_jrnl_consumer_att(
-        index: u32,
-        heap: u32,
-        att: *mut i16,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_jrnl_heap_open(oid: u32, out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_jrnl_heap_close(heap: *mut HostRel);
-    fn sift_jrnl_key_att(index: u32, att: *mut i16, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_jrnl_check_dependency(
-        heap: *mut HostRel,
-        oid: u32,
-        att: i16,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_jrnl_lookup_spec(
-        heap: *mut HostRel,
-        oid: u32,
-        lk: *mut i16,
-        k0: *mut i16,
-        k1: *mut i16,
-        valid: *mut bool,
-        overflow: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_jrnl_tuple_text(
-        heap: *mut HostRel,
-        index: *mut HostRel,
-        tup: *mut c_void,
-        values: *const c_void,
-        isnull: *const bool,
-        att: i16,
-        data: *mut *const c_char,
-        len: *mut u32,
-        owned: *mut *mut c_void,
-        covered: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2s3_jrnl_ended_keys_try(
-        heap: *mut HostRel,
-        old: *mut c_void,
-        repl: *mut c_void,
-        att: i16,
-        attrs: u64,
-        old_null: *mut bool,
-        old_ok: *mut bool,
-        old_k: *mut i64,
-        new_null: *mut bool,
-        new_ok: *mut bool,
-        new_k: *mut i64,
-        tid_out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2s3_jrnl_added_extract(
-        heap: *mut HostRel,
-        index: *mut HostRel,
-        values: *const c_void,
-        isnull: *const bool,
-        heap_tid: *const c_void,
-        key_att: i16,
-        has_key: *mut bool,
-        key_out: *mut i64,
-        tid_out: *mut u64,
-    );
-    fn sift_jrnl_fetch(
-        heap: *mut HostRel,
-        tid: *const c_void,
-        tup: *mut c_void,
-        buf: *mut c_int,
-        found: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    pub fn sift_f2s3_jrnl_added_extract(heap: *mut HostRel, index: *mut HostRel, values: *const c_void, isnull: *const bool, heap_tid: *const c_void, key_att: i16, has_key: *mut bool, key_out: *mut i64, tid_out: *mut u64);
     #[link_name = "ReleaseBuffer"]
     fn sift_jrnl_release(buf: c_int);
+}
+sift_pg_base::pg_status! {
+    fn sift_jrnl_edges(objid: u32, dependents: bool, consumer_heap: u32, out: *mut *mut CDependEdge, count: *mut usize);
+    pub(crate) fn sift_jrnl_index_oids(heap: *mut HostRel, out: *mut *mut u32, count: *mut usize);
+    fn sift_jrnl_has_consumer(origin: u32, heap_oid: u32, found: *mut bool);
+    fn sift_jrnl_unique_att(heap: *mut HostRel, index: u32, att: *mut i16);
+    fn sift_jrnl_consumer_att(index: u32, heap: u32, att: *mut i16);
+    fn sift_jrnl_heap_open(oid: u32, out: *mut *mut sift_abi::HostRel);
+    fn sift_jrnl_key_att(index: u32, att: *mut i16);
+    fn sift_jrnl_check_dependency(heap: *mut HostRel, oid: u32, att: i16);
+    fn sift_jrnl_lookup_spec(heap: *mut HostRel, oid: u32, lk: *mut i16, k0: *mut i16, k1: *mut i16, valid: *mut bool, overflow: *mut bool);
+    fn sift_jrnl_tuple_text(heap: *mut HostRel, index: *mut HostRel, tup: *mut sift_abi::handles::HeapTupleData, values: *const c_void, isnull: *const bool, att: i16, data: *mut *const c_char, len: *mut u32, owned: *mut *mut c_void, covered: *mut bool);
+    pub fn sift_f2s3_jrnl_ended_keys_try(heap: *mut HostRel, old: *mut sift_abi::handles::HeapTupleData, repl: *mut sift_abi::handles::HeapTupleData, att: i16, attrs: u64, old_null: *mut bool, old_ok: *mut bool, old_k: *mut i64, new_null: *mut bool, new_ok: *mut bool, new_k: *mut i64, tid_out: *mut u64);
+    fn sift_jrnl_fetch(heap: *mut HostRel, tid: *const c_void, tup: *mut sift_abi::handles::HeapTupleData, buf: *mut c_int, found: *mut bool);
 }

@@ -321,7 +321,7 @@ pub unsafe extern "C" fn sift_f2_scan_append_ext(
     kept + bv.n_ext_preds
 }
 pub unsafe fn sift_f2_scan_set_ext_preds(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     preds: *const SiftColPred,
     npreds: c_int,
     parts_skipped: *mut u64,
@@ -329,16 +329,16 @@ pub unsafe fn sift_f2_scan_set_ext_preds(
     unsafe { sift_f2e_pg_scan_set_ext_preds(scan, preds, npreds, parts_skipped) };
 }
 pub(crate) unsafe fn scan_set_ext_preds_impl(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     preds: *const SiftColPred,
     npreds: c_int,
     parts_skipped: *mut u64,
 ) {
     unsafe { sift_f2e_pg_scan_set_ext_preds(scan, preds, npreds, parts_skipped) };
 }
-pub(crate) unsafe fn scan_set_ext_recheck_impl(scan: *mut c_void) {
+pub(crate) unsafe fn scan_set_ext_recheck_impl(scan: *mut sift_abi::HostIndexScan) {
     unsafe { sift_f2e_pg_scan_set_ext_recheck(scan) };
 }
-pub unsafe fn sift_f2_scan_set_heap_decide(scan: *mut c_void) {
+pub unsafe fn sift_f2_scan_set_heap_decide(scan: *mut sift_abi::HostIndexScan) {
     unsafe { sift_f2e_pg_scan_set_heap_decide(scan) };
 }

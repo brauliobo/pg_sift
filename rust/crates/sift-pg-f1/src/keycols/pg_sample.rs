@@ -60,23 +60,23 @@ unsafe fn open_heap_stretch(
         )
     };
     if st == SiftStatus::Ok {
-        Ok((sc.0, sc.1))
+        Ok((sc.0.cast(), sc.1))
     } else {
         Err(st)
     }
 }
 unsafe fn sample_hash_hatt(
     heap: *mut HostRel,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     hatt: i16,
     err: &mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
     let c = pg::checked(unsafe { pg::raw::slot_value(slot, i64::from(hatt), heap, err) })?;
     Ok(c)
 }
-unsafe fn close_heap_stretch(scan: *mut c_void, slot: *mut sift_abi::HostSlot) {
+unsafe fn close_heap_stretch(scan: *mut sift_abi::HostIndexScan, slot: *mut sift_abi::HostSlot) {
     let mut eb2 = SiftErrBuf::default();
-    unsafe { pg::raw::heap_scan_end(slot.cast(), scan, &mut eb2) };
+    unsafe { pg::raw::heap_scan_end(slot.cast(), scan.cast(), &mut eb2) };
 }
 pub(crate) unsafe fn sift_r3_kc_cube_sample(
     heap: *mut HostRel,
@@ -114,7 +114,7 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
             sets.fill(0);
             seen.fill(0);
             loop {
-                let (st, nc) = pg::raw::heap_scan_next(scan, slot, err);
+                let (st, nc) = pg::raw::heap_scan_next(scan.cast(), slot.cast(), err);
                 out_st = st;
                 if st != SiftStatus::Ok || nc == 0 {
                     break;
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
                     if seen[i] > lim {
                         continue;
                     }
-                    let h = match sample_hash_hatt(heap, slot, (*cands.add(i)).hatt, err) {
+                    let h = match sample_hash_hatt(heap, slot.cast(), (*cands.add(i)).hatt, err) {
                         Ok(v) => v,
                         Err(st) => {
                             out_st = st;
@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
                     break;
                 }
             }
-            close_heap_stretch(scan, slot.cast());
+            close_heap_stretch(scan.cast(), slot.cast());
             if out_st != SiftStatus::Ok {
                 break;
             }
@@ -194,14 +194,14 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
             };
             let mut rows = 0usize;
             while rows < ROWS_CAP {
-                let (st, nc) = pg::raw::heap_scan_next(scan, slot, err);
+                let (st, nc) = pg::raw::heap_scan_next(scan.cast(), slot.cast(), err);
                 out_st = st;
                 if st != SiftStatus::Ok || nc == 0 {
                     break;
                 }
                 let old = crate::abi::bm::sift_r3_mcxt_switch(row_cx);
                 for k in 0..mu {
-                    let h = match sample_hash_hatt(heap, slot, (*cands.add(k)).hatt, err) {
+                    let h = match sample_hash_hatt(heap, slot.cast(), (*cands.add(k)).hatt, err) {
                         Ok(v) => v,
                         Err(st) => {
                             out_st = st;
@@ -222,7 +222,7 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
                 rows += 1;
             }
             let mut eb2 = SiftErrBuf::default();
-            let _ = pg::raw::heap_scan_end(slot, scan, &mut eb2).0;
+            let _ = pg::raw::heap_scan_end(slot.cast(), scan.cast(), &mut eb2).0;
             if out_st != SiftStatus::Ok {
                 break;
             }
@@ -286,7 +286,7 @@ unsafe fn sample_arr_row(
             let (st, c) = pg::raw::slot_values(
                 slot.cast(),
                 i64::from(cr.hatt),
-                arr_el_add_cb as *mut c_void,
+                (arr_el_add_cb as *mut u8).cast(),
                 (&raw const cr.distinct_els).cast_mut().cast(),
                 ARR_SAMPLE_ELEMS,
                 (&raw mut el_ctx).cast(),
@@ -345,7 +345,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
             if hatt == 0 {
                 continue;
             }
-            let ac = crate::pg_value!(pg::raw::col_is_array_type(u64::from(ty), q.4, err));
+            let ac = crate::pg_value!(pg::raw::col_is_array_type(u64::from(ty), q.4.cast(), err));
             let elem = ac.0 as u32;
             if !ac.2 {
                 continue;
@@ -382,7 +382,10 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
         };
         let mut out_st = SiftStatus::Ok;
         if !sample.is_null() {
-            let (st, sc) = (sift_abi::SiftStatus::Ok, pg::batch_rows(sample.cast_mut()));
+            let (st, sc) = (
+                sift_abi::SiftStatus::Ok,
+                pg::batch_rows(sample.cast_mut().cast()),
+            );
             if st != SiftStatus::Ok {
                 out_st = st;
             } else {
@@ -395,7 +398,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
                     let rows = sample_nrows.min(ARR_SAMPLE_ROWS);
                     for r in 0..rows {
                         let idx = r as u64 * sample_nrows as u64 / rows as u64;
-                        let (st, _) = pg::raw::slot_store(sample.cast_mut(), idx, slot, err);
+                        let (st, _) = pg::raw::slot_store(sample.cast_mut().cast(), idx, slot, err);
                         if st != SiftStatus::Ok {
                             out_st = st;
                             break;
@@ -428,7 +431,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
                     }
                 };
                 for _ in 0..(ARR_SAMPLE_ROWS / nst) {
-                    let (st, nc) = pg::raw::heap_scan_next(scan, slot, err);
+                    let (st, nc) = pg::raw::heap_scan_next(scan.cast(), slot.cast(), err);
                     out_st = st;
                     if st != SiftStatus::Ok || nc == 0 {
                         break;
@@ -447,7 +450,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
                         break;
                     }
                 }
-                close_heap_stretch(scan, slot.cast());
+                close_heap_stretch(scan.cast(), slot.cast());
                 if out_st != SiftStatus::Ok {
                     break;
                 }
@@ -474,11 +477,11 @@ pub unsafe extern "C" fn keycols_col_stats(
 pub unsafe extern "C" fn sift_col_auto_paths(
     heap: *mut HostRel,
     index: *mut HostRel,
-    sample: *const c_void,
+    sample: *const sift_abi::handles::SiftColSample,
 ) {
     unsafe {
         pg_result(index, || {
-            crate::keycols::cube::sift_rs_col_auto_paths(heap, index, sample)
+            crate::keycols::cube::sift_rs_col_auto_paths(heap, index, sample.cast())
         })
     };
 }

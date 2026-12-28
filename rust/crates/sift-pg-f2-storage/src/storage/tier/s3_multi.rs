@@ -15,10 +15,10 @@ use crate::f2::storage::abi::S3_PART_MIN;
 #[repr(C)]
 struct BufTierSrc {
     len: u64,
-    read: unsafe extern "C" fn(arg: *mut c_void, off: u64, n: u64, dst: *mut c_void),
+    read: unsafe extern "C" fn(arg: *mut c_void, off: u64, n: u64, dst: *mut u8),
     arg: *mut c_void,
 }
-unsafe extern "C" fn read_buffer(arg: *mut c_void, off: u64, n: u64, dst: *mut c_void) {
+unsafe extern "C" fn read_buffer(arg: *mut c_void, off: u64, n: u64, dst: *mut u8) {
     unsafe {
         ptr::copy_nonoverlapping(
             arg.cast::<u8>().add(off as usize),
@@ -63,7 +63,7 @@ fn multipart_complete(
     let src = BufTierSrc {
         len: xml_b.len() as u64,
         read: read_buffer,
-        arg: xml_b.as_ptr() as *mut c_void,
+        arg: xml_b.as_ptr().cast_mut().cast(),
     };
     let hex = sha256_hex(xml_b);
     let mut body_ptr = ptr::null_mut();
@@ -112,7 +112,7 @@ fn multipart_complete(
 pub(crate) struct SiftRsS3MultipartArgs {
     pub(crate) be: *mut CTierBackend,
     pub(crate) key: *const c_char,
-    pub(crate) src: *const c_void,
+    pub(crate) src: *const u8,
     pub(crate) crc_out: *mut u32,
     pub(crate) sha_out: *mut u8,
     pub(crate) info: *mut CTierObjInfo,
@@ -192,7 +192,10 @@ pub(crate) unsafe fn sift_rs_s3_multipart(
             return Ok(());
         };
         let query = format!("uploadId={}", uri_encode(&uid, false));
-        let (total_len, part_min) = (sift_r3_tier_src_len(src), sift_r3_s3_part_min().max(1));
+        let (total_len, part_min) = (
+            sift_r3_tier_src_len(src.cast()),
+            sift_r3_s3_part_min().max(1),
+        );
         let part_size = part_min.max(total_len.saturating_add(S3_MAX_PARTS - 1) / S3_MAX_PARTS);
         let _ = S3_PART_MIN;
         let mut buf = vec![0u8; part_size.min(total_len.max(1)) as usize];
@@ -204,7 +207,7 @@ pub(crate) unsafe fn sift_rs_s3_multipart(
             while off < total_len && cur_rc == SIFT_TIER_OK {
                 let piece_len = part_size.min(total_len - off);
                 sift_pg_base::host_result!(sift_r3_tier_src_read_try(
-                    src,
+                    src.cast(),
                     off,
                     piece_len,
                     buf.as_mut_ptr().cast()

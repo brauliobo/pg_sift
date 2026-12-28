@@ -5,7 +5,6 @@ pub(crate) use crate::runtime::maint::sched::{
     SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_BUCKETS, SIFT_MAINT_REL_HOLDS,
     SIFT_REFRESH_BUILDING_FAST, SIFT_REFRESH_BUILDING_SCOPE,
 };
-use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS, PacerTier};
@@ -327,7 +326,7 @@ pub struct CMaintHost {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintFullView {
-    pub raw: *mut c_void,
+    pub raw: *mut u8,
     pub incompatible: *mut AtomicU32,
     pub seq: *mut AtomicU32,
     pub active_workers: *mut AtomicU32,
@@ -544,18 +543,21 @@ pub use crate::abi::consts::{
     SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG,
     SIFT_SKIP_STANDBY_STREAM,
 };
+pub(crate) use crate::maint::sched::host_lock as sift_maint_host_lock;
+pub(crate) use crate::maint::sched::host_lock_shared as sift_maint_host_lock_shared;
+pub(crate) use crate::maint::sched::host_max_derived_workers as sift_maint_host_max_derived_workers;
+pub(crate) use crate::maint::sched::host_my_procno as sift_maint_host_my_procno;
+pub(crate) use crate::maint::sched::host_u64set_has as sift_maint_host_u64set_has;
+pub(crate) use crate::maint::sched::host_unlock as sift_maint_host_unlock;
+pub(crate) use crate::maint::sched::host_view as sift_maint_host_view;
+pub(crate) use crate::maint::sched::host_watch_attempt as sift_maint_host_watch_attempt;
+pub(crate) use crate::maint::sched::host_watch_enqueued as sift_maint_host_watch_enqueued;
+pub(crate) use crate::maint::sched::host_watch_wakes as sift_maint_host_watch_wakes;
+pub(crate) use crate::maint::sched::host_workers_limit as sift_maint_host_workers_limit;
 pub(crate) use crate::maint::sched::{
-    host_lock as sift_maint_host_lock, host_lock_shared as sift_maint_host_lock_shared,
-    host_max_derived_workers as sift_maint_host_max_derived_workers,
-    host_my_procno as sift_maint_host_my_procno, host_u64set_has as sift_maint_host_u64set_has,
-    host_unlock as sift_maint_host_unlock, host_view as sift_maint_host_view,
-    host_watch_attempt as sift_maint_host_watch_attempt,
-    host_watch_enqueued as sift_maint_host_watch_enqueued,
-    host_watch_wakes as sift_maint_host_watch_wakes,
-    host_workers_limit as sift_maint_host_workers_limit, sift_maint_admission,
-    sift_maint_admission_blocker, sift_maint_begin, sift_maint_due_soon_idx, sift_maint_end,
-    sift_maint_evict_victim, sift_maint_has_due_p0, sift_maint_heat, sift_maint_heat_decay_due,
-    sift_maint_idx_insert, sift_maint_idx_remove, sift_maint_needs_worker, sift_maint_next_due_us,
-    sift_maint_pick, sift_maint_pick_derived_incr, sift_maint_reap, sift_maint_reap_due,
-    sift_maint_worker_free, sift_maint_worker_starts_blocked,
+    sift_maint_admission, sift_maint_admission_blocker, sift_maint_begin, sift_maint_due_soon_idx,
+    sift_maint_end, sift_maint_evict_victim, sift_maint_has_due_p0, sift_maint_heat,
+    sift_maint_heat_decay_due, sift_maint_idx_insert, sift_maint_idx_remove,
+    sift_maint_needs_worker, sift_maint_next_due_us, sift_maint_pick, sift_maint_pick_derived_incr,
+    sift_maint_reap, sift_maint_reap_due, sift_maint_worker_free, sift_maint_worker_starts_blocked,
 };

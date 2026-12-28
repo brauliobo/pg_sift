@@ -116,7 +116,7 @@ fn sort_docs(
     index: *mut sift_abi::HostRel,
     seg: &SiftSegEntry,
     with_terms: bool,
-) -> Result<(*mut c_void, bool), SiftError> {
+) -> Result<(*mut sift_abi::handles::Tuplesortstate, bool), SiftError> {
     let mcxt = unsafe { pg_mcxt_current() };
     let r = wbuf_open(index, seg, mcxt, None, ptr::null_mut())?;
     let sort = maintenance::begin_sort()?;
@@ -218,12 +218,12 @@ pub(crate) fn promote_next(
             } else {
                 let step_res = (|| -> Result<i32, SiftError> {
                     if still_there(index, s.seg_gen, SIFT_SEG_WBUF_SEALED)? {
-                        let cb = super::exports::bm25_promote_one_cb as *mut c_void;
+                        let cb = super::exports::bm25_promote_one_cb as *mut u8;
                         let mut rethrow = ptr::null_mut();
                         let sr = run_step(
                             index,
                             propagate,
-                            cb,
+                            cb.cast(),
                             (&raw const s).cast_mut().cast(),
                             &mut rethrow,
                         )?;
@@ -245,7 +245,7 @@ pub(crate) fn promote_next(
     Ok(r)
 }
 /* ---- Tiered merge selection & execution ---- */
-struct MergeSel {
+pub(crate) struct MergeSel {
     selection: *mut sift_abi::HostMemCtx,
     n: usize,
     cut: bool,
@@ -256,7 +256,7 @@ struct MergeSel {
 }
 fn forget_selection(sel: &mut MergeSel) -> Result<(), SiftError> {
     if !sel.queue.is_null() {
-        maintenance::reset_queue(sel.queue)?;
+        maintenance::reset_queue(sel.queue.cast())?;
     }
     if !sel.snap.is_null() {
         maintenance::free_dir(sel.snap)?;
@@ -394,9 +394,9 @@ fn pick_merge(
 pub(crate) fn merge_segments_cb(
     index: *mut sift_abi::HostRel,
     wt: *mut sift_abi::HostWriteTarget,
-    sel_ptr: *mut c_void,
+    sel_ptr: *mut MergeSel,
 ) -> Result<(), SiftError> {
-    let sel = unsafe { &mut *sel_ptr.cast::<MergeSel>() };
+    let sel = unsafe { &mut *sel_ptr };
     let ins = &sel.seg[..sel.n];
     let has_unpositioned = ins.iter().any(|s| (s.flags & SIFT_SEG_POSITIONS) == 0);
     let beg = sql_workers::begin_merge(
@@ -435,10 +435,10 @@ pub(crate) fn merge_segments_cb(
             })?
         };
         maintenance::finish_merge(maintenance::FinishMergeArgs {
-            index,
+            index: index,
             writer: wt,
             tracker: mt,
-            inputs: mi,
+            inputs: mi.cast(),
             output: if written {
                 (&raw const neu).cast_mut().cast()
             } else {
@@ -446,7 +446,7 @@ pub(crate) fn merge_segments_cb(
             },
             bytes: if written { neu.ndocs } else { 0 },
             count: ins.len() as i64,
-            start,
+            start: start,
         })?;
         #[cfg(feature = "testing")]
         crate::dispatch::stats::update_merge_work(|m| {
@@ -458,7 +458,7 @@ pub(crate) fn merge_segments_cb(
                 crate::caches_api::sift_merge_replace(
                     sel.queue.cast(),
                     sel.snap.cast(),
-                    ins.len() as i32,
+                    ins.len() as c_int,
                     if written { &raw const neu } else { ptr::null() },
                 );
             }
@@ -483,7 +483,7 @@ fn claim_all(index: *mut sift_abi::HostRel, sel: &mut MergeSel) -> Result<bool, 
             for j in 0..i {
                 let _ = unclaim(index, sel.seg[j].seg_gen);
             }
-            maintenance::exclude(sel.queue, sel.snap, g, i as i64)?;
+            maintenance::exclude(sel.queue.cast(), sel.snap, g, i as i64)?;
             return Ok(false);
         }
     }
@@ -564,12 +564,12 @@ fn merge_once(
         crate::dispatch::stats::update_merge_work(|m| m.rechecks += 1);
         let step_res = (|| -> Result<i32, SiftError> {
             if all_there(index, sel)? {
-                let cb = super::exports::bm25_merge_segments_cb as *mut c_void;
+                let cb = super::exports::bm25_merge_segments_cb as *mut u8;
                 let mut rethrow = ptr::null_mut();
                 let sr = run_step(
                     index,
                     propagate,
-                    cb,
+                    cb.cast(),
                     core::ptr::from_mut(sel).cast(),
                     &mut rethrow,
                 )?;

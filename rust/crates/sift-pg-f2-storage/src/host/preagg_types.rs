@@ -19,35 +19,17 @@ pub struct CDerivedBase {
     pub rel: *mut sift_abi::HostRel,
     pub store: *mut CF2Store,
     pub leaf: *mut i16,
-    pub required: *mut c_void,
+    pub required: *mut sift_abi::PgBitmapset,
 }
-sift_pg_base::from_zeros!(CDerivedBase);
 /// C-ABI mirror of `SiftDerivedPredicate` (`src/col/f2/derived/derived.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CDerivedPredicate {
     pub estate: *mut sift_abi::PgExecutorState,
-    pub context: *mut c_void,
-    pub qual: *mut c_void,
-    pub slot: *mut c_void,
-    pub attrs: *mut c_void,
-}
-sift_pg_base::from_zeros!(CDerivedPredicate);
-/// C-ABI mirror of `SiftF2HostOps` (`src/col/f2/part/ffi.h`, 128 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CF2HostOps {
-    pub host_kind: c_int,
-    pub _pad0: [u8; 100],
-    pub build_col_remap: core::option::Option<
-        unsafe extern "C" fn(
-            *const CF2Store,
-            *mut c_void,
-            *const CPart,
-            *mut c_void,
-        ) -> *mut crate::f2::storage::abi::structs::CSiftColRemap,
-    >,
-    pub _tail: [u8; 16],
+    pub context: *mut sift_abi::PgExprContext,
+    pub qual: *mut sift_abi::handles::ExprState,
+    pub slot: *mut sift_abi::HostSlot,
+    pub attrs: *mut sift_abi::PgBitmapset,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -61,7 +43,7 @@ pub struct CStoreScopeDecl {
 #[derive(Copy, Clone, Debug)]
 pub struct CF2Store {
     pub _head: [u8; 16],
-    pub host: *const CF2HostOps,
+    pub host: *const sift_pg_table::leaf::CSiftF2HostOps,
     pub _mid0: [u8; 112],
     pub schema: *mut CColSchema,
     pub _mid1: [u8; 36],
@@ -87,7 +69,7 @@ pub struct CF2Store {
 #[derive(Copy, Clone, Debug)]
 pub struct CListLookupSource {
     pub index: *mut sift_abi::HostRel,
-    pub base: *mut c_void,
+    pub base: *mut u8,
     pub schema: *const CColSchema,
     pub decl: *const c_void,
 }
@@ -167,7 +149,6 @@ pub struct SiftPreaggSketchSpec {
     pub k: u16,
     pub pad: u16,
 }
-sift_pg_base::from_zeros!(SiftPreaggSketchSpec);
 /// C-ABI mirror of `SiftConnStamp` in `src/col/api/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -266,7 +247,6 @@ pub struct SiftDerivedLedger {
     pub hint_gen: u64,
     pub hint_valid: bool,
 }
-sift_pg_base::from_zeros!(SiftDerivedLedger);
 /// C-ABI mirror of `SiftDerivedLinkEntry` in `src/core/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -302,7 +282,6 @@ pub struct SiftDerivedRecord {
     pub payload_slice: u32,
     pub lookup_stamp: [SiftConnStamp; 2],
 }
-sift_pg_base::from_zeros!(SiftDerivedRecord);
 /// C-ABI mirror of `SiftDerivedResumeCursor` in `src/col/f2/derived/derived.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -321,7 +300,6 @@ pub struct SiftDerivedSourcePart {
     pub reuse: bool,
     pub unchanged: bool,
 }
-sift_pg_base::from_zeros!(SiftDerivedSourcePart);
 /// C-ABI mirror of `SiftVmClearRange` in `src/table/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -401,8 +379,8 @@ pub struct SiftDerivedListHdr {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDerivedListPart {
-    pub cx: *mut c_void,
-    pub source: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub source: *mut sift_abi::HostRel,
     pub part: *const sift_pg_col::host::types::CSiftPart,
     pub hdr: SiftDerivedListHdr,
     pub dict: [SiftPartDictC; 2],
@@ -431,7 +409,6 @@ pub struct SiftDerivedListPart {
     pub deps_loaded: bool,
     pub _pad_tail: [u8; 2],
 }
-sift_pg_base::from_zeros!(SiftDerivedListPart);
 /// C-ABI mirror of `SiftDerivedListRefSpan` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -499,7 +476,7 @@ pub struct SiftLookupDirtyView {
 #[derive(Debug)]
 pub struct CDerivedListCache {
     pub validation: *mut c_void,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub _mid0: [u8; 24],
     pub rs_cache: *mut c_void,
     pub str_cx: *mut sift_abi::HostMemCtx,
@@ -513,9 +490,9 @@ pub struct CDerivedListCache {
     pub _pad0: u32,
     pub snap: *mut sift_abi::HostSnap,
     pub _mid1: [u8; 8],
-    pub fact_pk: *const c_void,
+    pub fact_pk: *const sift_abi::PgBitmapset,
     pub entity_wide_cx: *mut sift_abi::HostMemCtx,
-    pub entity_idx: *mut c_void,
+    pub entity_idx: *mut sift_abi::HostRel,
     pub _mid2: [u8; 769],
     pub published: bool,
     pub _pad1: [u8; 2],
@@ -555,7 +532,7 @@ pub struct SiftPartDictC {
     pub off: *mut u32,
     pub bytes: *mut c_char,
     pub fsst: *mut c_void,
-    pub zstd_ddict: *const c_void,
+    pub zstd_ddict: *const sift_abi::handles::ZstdDDict,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -579,7 +556,7 @@ pub struct CPdlLookupKey {
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftJournalVerdict {
-    pub entries: *mut c_void,
+    pub entries: *mut sift_abi::handles::HTAB,
     pub lookup_certified: bool,
     pub _pad0: [u8; 7],
     pub certified_lookup: [SiftConnStamp; 2],
@@ -632,7 +609,6 @@ pub struct SiftPreaggPlan {
     pub cube: [crate::f2::storage::preagg::types::SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES],
     pub sketches: [[SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES]; SIFT_PREAGG_MAX_CUBES],
 }
-sift_pg_base::from_zeros!(SiftPreaggPlan);
 /// C-ABI mirror of `SiftPreaggShare` (13544 bytes, align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -663,7 +639,6 @@ pub struct SiftRows {
     pub time_cols: [c_int; 2],
     pub tail_pad: [u8; 180],
 }
-sift_pg_base::from_zeros!(SiftRows);
 /// C-ABI mirror of `SiftProjColumn` (`src/col/f2/proj/proj.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -697,7 +672,6 @@ pub struct SiftPreaggGranNulls {
     pub n: u16,
     pub pat: [u16; 3],
 }
-sift_pg_base::from_zeros!(SiftPreaggGranNulls);
 /// C-ABI mirror of `SiftPreaggSecHdr` in `src/col/f2/preagg/v2.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -724,3 +698,15 @@ pub struct SiftPreaggSoaGran {
     pub meas_mask: u16,
     pub meas: [*mut crate::f2::storage::preagg::types::SiftPreaggMeasure; SIFT_PREAGG_MAX_MEAS],
 }
+
+sift_pg_base::from_zeros!(SiftPreaggPlan);
+
+sift_pg_base::from_zeros!(SiftRows);
+
+sift_pg_base::from_zeros!(SiftDerivedRecord);
+
+sift_pg_base::from_zeros!(SiftDerivedListPart);
+
+sift_pg_base::from_zeros!(SiftDerivedLedger);
+
+sift_pg_base::from_zeros!(SiftPreaggSketchSpec);

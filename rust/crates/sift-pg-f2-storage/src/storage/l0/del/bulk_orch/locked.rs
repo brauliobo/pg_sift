@@ -8,7 +8,6 @@ use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset;
 use crate::f2::storage::root::pg_prims::mf_read_parts;
 use crate::storage::l0::del::bulk_orch::api::*;
 use crate::storage::l0::del::bulk_orch::*;
-use sift_pg_base::zero::FromZeros;
 pub(super) struct DelBulkLockedArgs<'a0> {
     pub(super) rel: *mut sift_abi::HostRel,
     pub(super) part_id: u64,
@@ -18,7 +17,7 @@ pub(super) struct DelBulkLockedArgs<'a0> {
     pub(super) n_in: c_int,
     pub(super) fold: bool,
     pub(super) spec: *const sift_pg_base::abi::CSiftPartSpec,
-    pub(super) mem: *mut c_void,
+    pub(super) mem: *mut u8,
     pub(super) flush_out: Option<&'a0 mut u32>,
 }
 pub(super) unsafe fn del_bulk_locked(
@@ -38,7 +37,7 @@ pub(super) unsafe fn del_bulk_locked(
     unsafe {
         let mut eb = SiftErrBuf::default();
         let mut guard = UncommittedGuard::new(rel)?;
-        let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
+        let mut entry: CSiftPartitionEntry = zeroed();
         if !key_hi.is_null() {
             let mut ok = false;
             sift_r3_del_l0_lock_range_try(rel, part_id, key_lo, key_hi, &mut entry, &mut ok)?;
@@ -212,7 +211,7 @@ pub(super) unsafe fn del_bulk_locked(
         )?;
         let rm_guard = RemapGuard(rm_ptr);
         let (parts, nparts) = mf_read_parts(rel, &entry)?;
-        let mut updated: Vec<CPartDesc> = vec![FromZeros::new_zeroed(); nparts.max(1) as usize];
+        let mut updated: Vec<CPartDesc> = vec![zeroed(); nparts.max(1) as usize];
         let (mut nupdated, mut rel_ext, mut nrel) = (0, ptr::null_mut(), 0);
         append_pend_release_extents(
             &mut rel_ext,
@@ -225,7 +224,7 @@ pub(super) unsafe fn del_bulk_locked(
         );
         let remapped = build_remapped_set(rm_ptr);
         let budgeted = n_in == 0 && sift_r3_del_maint_step_active();
-        let remaining = (0..comb.n.max(0) as usize).filter(|&i| !done[i]).count() as i32;
+        let remaining = (0..comb.n.max(0) as usize).filter(|&i| !done[i]).count() as c_int;
         let (mut dv_gen_cur, mut gen_end) = (0u64, 0u64);
         let mut scan = PartScanArgs {
             rel,
@@ -248,18 +247,23 @@ pub(super) unsafe fn del_bulk_locked(
                 if !app.is_null() {
                     sift_rs_del_apply_dv_delta(rel, d, app, updated.as_mut_ptr(), &mut nupdated)?;
                 } else if hit.nm > 0 {
-                    {
-                        let __a = WriteMergedDvArgs::new(
+                    write_merged_dv(
+                        rel,
+                        part_id as u32,
+                        d,
+                        hit.dead_rows,
+                        hit.mk,
+                        hit.nm,
+                        WriteMergedDvArgs::new(
                             hit.ngranules,
                             hit.grows,
                             &mut dv_gen_cur,
                             &mut gen_end,
                             (nparts as usize - p) as u64,
-                            guard.ptr,
+                            guard.ptr.cast(),
                             updated.as_mut_ptr().add(nupdated as usize),
-                        );
-                        write_merged_dv(rel, part_id as u32, d, hit.dead_rows, hit.mk, hit.nm, __a)
-                    }?;
+                        ),
+                    )?;
                     nupdated += 1;
                     push_ext = true;
                 }
@@ -284,31 +288,29 @@ pub(super) unsafe fn del_bulk_locked(
         check_st(sift_r3_del_gate_try(0, &mut eb), &eb)?;
         let (waiting, nwaiting) =
             collect_unresolved_waiting(comb.recs, comb.n, &done, comb.running, wait, budgeted)?;
-        build_stage_and_commit(
-            crate::storage::l0::del::bulk_orch::BuildStageAndCommitArgs {
-                rel,
-                part_id,
-                key_lo,
-                entry: &entry,
-                tv: &tv,
-                updated: &updated,
-                nupdated,
-                rel_ext,
-                nrel,
-                fold,
-                keep: comb.keep,
-                nsettle,
-                nin_recs,
-                waiting,
-                nwaiting,
-                wait,
-                suffix: ptr::null(),
-                nsuffix: 0,
-                tail_wait: 0,
-                guard: &mut guard,
-                pend_rb: &mut pend_rb,
-            },
-        )?;
+        build_stage_and_commit(BuildStageAndCommitArgs {
+            rel,
+            part_id,
+            key_lo,
+            entry: &entry,
+            tv: &tv,
+            updated: &updated,
+            nupdated,
+            rel_ext,
+            nrel,
+            fold,
+            keep: comb.keep,
+            nsettle,
+            nin_recs,
+            waiting,
+            nwaiting,
+            wait,
+            suffix: ptr::null(),
+            nsuffix: 0,
+            tail_wait: 0,
+            guard: &mut guard,
+            pend_rb: &mut pend_rb,
+        })?;
         append_pd_recs(
             rel,
             part_id,

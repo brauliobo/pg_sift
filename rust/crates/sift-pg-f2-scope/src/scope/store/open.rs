@@ -95,12 +95,6 @@ use super::open_rt::{
     sift_f2b_open_summary, sift_f2b_open_summary_keys, sift_f2b_open_take_edits,
     sift_f2b_open_translate_stored, sift_f2b_open_translate_transient,
 };
-const fn mask(c: CSiftMeasMask) -> MeasMask {
-    MeasMask::new(c.w[0], c.w[1])
-}
-const fn cmask(m: MeasMask) -> CSiftMeasMask {
-    CSiftMeasMask { w: m.w }
-}
 struct Host(*mut F2bScopeOpen);
 impl Host {
     fn call(
@@ -169,11 +163,11 @@ impl ScopeOpenHost for Host {
         let rollups = c.rollup_dims.iter().zip(c.rollup_nd);
         MaskInputs {
             base_measures: c.base_measures,
-            path_meas: mask(c.path_meas),
-            list_slots: mask(c.list_slots),
-            float_meas: mask(c.float_meas),
-            bin_meas: mask(c.bin_meas),
-            base_bins: (c.has_base_bins != 0).then(|| mask(c.base_bins)),
+            path_meas: c.path_meas,
+            list_slots: c.list_slots,
+            float_meas: c.float_meas,
+            bin_meas: c.bin_meas,
+            base_bins: (c.has_base_bins != 0).then_some(c.base_bins),
             rollups: rollups
                 .take(usize::from(c.nrollups))
                 .map(|(dims, nd)| dims[..usize::from(nd).min(DIMS_CAP)].to_vec())
@@ -184,8 +178,8 @@ impl ScopeOpenHost for Host {
         self.ask(sift_f2b_open_maps_match)
     }
     fn apply_masks(&mut self, m: &ScopeOpenMasks) {
-        let (float, bin) = (cmask(m.cfg_float_meas), cmask(m.cfg_bin_meas));
-        unsafe { sift_f2b_open_apply_masks(self.0, float, bin, cmask(m.applied_base_bins)) };
+        let (float, bin) = (m.cfg_float_meas, m.cfg_bin_meas);
+        unsafe { sift_f2b_open_apply_masks(self.0, float, bin, m.applied_base_bins) };
     }
     fn key_bins_base(&mut self, key: u32) -> Result<Option<bool>, SiftError> {
         let (mut has, mut base) = (false, false);
@@ -197,15 +191,15 @@ impl ScopeOpenHost for Host {
     }
     fn incomplete_maps(&mut self) -> Option<MeasMask> {
         let mut bad = CSiftMeasMask::ZERO;
-        unsafe { sift_f2b_open_incomplete_maps(self.0, &mut bad) }.then(|| mask(bad))
+        unsafe { sift_f2b_open_incomplete_maps(self.0, &mut bad) }.then_some(bad)
     }
     fn open_parts(&mut self, n: &Need) -> Result<(), SiftError> {
         let need = COpenNeed {
-            meas: cmask(n.meas),
-            map: cmask(n.map),
-            path_meas: cmask(n.path_meas),
-            map_meas: cmask(n.map_meas),
-            list_meas: cmask(n.list_meas),
+            meas: n.meas,
+            map: n.map,
+            path_meas: n.path_meas,
+            map_meas: n.map_meas,
+            list_meas: n.list_meas,
             dim_mask: n.dim_mask,
             rollup_mask: n.rollup_mask,
             dset_mask: n.dset_mask,
@@ -287,7 +281,7 @@ pub(super) fn sift_rs_f2b_scope_open(
         distinct: r.distinct,
         complete_maps: r.complete_maps,
         dim_bins: r.dim_bins,
-        measures: mask(r.measures),
+        measures: r.measures,
         dim_mask: r.dim_mask,
         nkeys: r.nkeys,
         retried: r.retried,

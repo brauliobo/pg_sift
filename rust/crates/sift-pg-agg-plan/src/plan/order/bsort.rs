@@ -167,7 +167,7 @@ unsafe fn grow_run_buffer(
             if used > 0 {
                 ptr::copy_nonoverlapping(old, buf, used);
             }
-            sift_apc_bsort_pfree(old.cast::<c_void>());
+            sift_apc_bsort_pfree(old.cast());
         }
         Ok(buf)
     }
@@ -224,7 +224,7 @@ unsafe fn run_room(
         }
         if arena != s.arena_cap {
             if s.nrows == 0 && !s.arena.is_null() {
-                sift_apc_bsort_pfree(s.arena.cast::<c_void>());
+                sift_apc_bsort_pfree(s.arena.cast());
                 s.arena = ptr::null_mut();
             }
             s.arena = grow_run_buffer(s, s.arena, s.arena_used as usize, arena as usize, err)?;
@@ -266,7 +266,7 @@ pub unsafe fn bsort_append_row(
     }
 }
 unsafe fn bsort_alloc_common(
-    parent: *mut c_void,
+    parent: *mut sift_abi::PgNode,
     budget: u64,
     bound: i64,
     random_access: bool,
@@ -276,7 +276,12 @@ unsafe fn bsort_alloc_common(
     unsafe {
         let mut cx = ptr::null_mut();
         let mut run_rows: u32 = u32::MAX;
-        check_status(sift_apc_bsort_ctx_new(parent, &mut cx, &mut run_rows, err))?;
+        check_status(sift_apc_bsort_ctx_new(
+            parent.cast(),
+            &mut cx,
+            &mut run_rows,
+            err,
+        ))?;
         let mut raw = ptr::null_mut();
         let st2 = sift_apc_bsort_alloc(cx, size_of::<CSiftBlockSort>(), true, &mut raw, err);
         if st2 != SiftStatus::Ok {
@@ -313,13 +318,13 @@ pub unsafe extern "C" fn sift_bsort_bytes_cmp(
 }
 #[derive(Debug)]
 pub struct SiftRsBsortBeginRawArgs {
-    pub parent: *mut c_void,
+    pub parent: *mut sift_abi::PgNode,
     pub budget: u64,
     pub bound: i64,
     pub random_access: bool,
     pub parallel_safe: bool,
     pub cmp: Option<SiftBsRawCmp>,
-    pub cmp_arg: *mut c_void,
+    pub cmp_arg: *mut sift_abi::PgNode,
     pub out: *mut *mut CSiftBlockSort,
     pub err: *mut SiftErrBuf,
 }
@@ -349,7 +354,7 @@ pub unsafe fn sift_rs_bsort_begin_raw(
                 let sr = &mut *s;
                 sr.is_tuple = false;
                 sr.raw_cmp = cmp;
-                sr.raw_arg = cmp_arg;
+                sr.raw_arg = cmp_arg.cast();
                 *out = s;
                 SiftStatus::Ok
             }
@@ -359,8 +364,8 @@ pub unsafe fn sift_rs_bsort_begin_raw(
 }
 #[derive(Debug)]
 pub struct SiftRsBsortBeginTupleArgs<'a0> {
-    pub parent: *mut c_void,
-    pub desc: *mut c_void,
+    pub parent: *mut sift_abi::PgNode,
+    pub desc: *mut sift_abi::PgTupleDesc,
     pub nkeys: c_int,
     pub attnos: *const i16,
     pub sortops: *const u32,
@@ -403,7 +408,7 @@ pub unsafe fn sift_rs_bsort_begin_tuple(
             sortops,
             collations,
             nulls_first,
-            &mut sr.tuple_ctx,
+            &raw mut sr.tuple_ctx,
             &mut sr.first_key,
             err,
         );
@@ -469,7 +474,7 @@ pub unsafe fn sift_rs_bsort_put_slot(
             }
         ));
         let res = bsort_append_row(sr, k0, (len & BSORT_LEN_MASK) | flags, mt, err);
-        sift_apc_bsort_pfree(mt.cast::<c_void>());
+        sift_apc_bsort_pfree(mt.cast());
         match res {
             Ok(()) => SiftStatus::Ok,
             Err(e) => e,
@@ -511,12 +516,12 @@ pub unsafe fn sift_rs_bsort_finish(s: *mut CSiftBlockSort, err: *mut SiftErrBuf)
         sr.stats.budget = sr.budget;
         let _ = bsort_memory(sr);
         if !sr.entries.is_null() {
-            sift_apc_bsort_pfree(sr.entries.cast::<c_void>());
+            sift_apc_bsort_pfree(sr.entries.cast());
             sr.entries = ptr::null_mut();
             sr.entries_cap = 0;
         }
         if !sr.arena.is_null() {
-            sift_apc_bsort_pfree(sr.arena.cast::<c_void>());
+            sift_apc_bsort_pfree(sr.arena.cast());
             sr.arena = ptr::null_mut();
             sr.arena_cap = 0;
             sr.arena_used = 0;

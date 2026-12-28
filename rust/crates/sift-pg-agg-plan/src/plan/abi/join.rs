@@ -25,8 +25,8 @@ pub unsafe fn visit_spec_base_cols(s: &CSiftAggSpec, mut f: impl FnMut(&CSiftAgg
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggElemRte {
     pub r#fn: u32,
-    pub array: *const c_void,
-    pub base: *const c_void,
+    pub array: *const sift_abi::handles::Expr,
+    pub base: *const u8,
     pub key: *const c_char,
     pub elem: u32,
     pub ord_attno: c_int,
@@ -39,8 +39,8 @@ pub struct CSiftAggElemRte {
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggJoinDim {
     pub rels: *mut sift_abi::PgBitmapset,
-    pub rel: *mut c_void,
-    pub path: *mut c_void,
+    pub rel: *mut sift_abi::HostRelOptInfo,
+    pub path: *mut sift_abi::handles::Path,
     pub on: *mut sift_abi::PgList,
     pub closing: bool,
     pub ojrelid: u32,
@@ -59,17 +59,17 @@ pub struct CSiftAggJoinDim {
     pub ranked: bool,
     pub key_relid: u32,
     pub bound: [*mut c_void; 2],
-    pub range: *mut c_void,
+    pub range: *mut sift_abi::handles::RestrictInfo,
 }
 sift_pg_base::from_zeros!(CSiftAggJoinDim);
 /// C-ABI mirror of `SiftAggJoinShape` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggJoinShape {
-    pub fact: *mut c_void,
-    pub elem: *mut c_void,
+    pub fact: *mut sift_abi::HostRelOptInfo,
+    pub elem: *mut sift_abi::HostRelOptInfo,
     pub rte: CSiftAggElemRte,
-    pub series: *const c_void,
+    pub series: *const sift_abi::handles::FuncExpr,
     pub elem_left: bool,
     pub elem_nest: *mut c_void,
     pub semi: bool,
@@ -84,8 +84,8 @@ pub struct CSiftAggJoinShape {
     pub nmain: c_int,
     pub dim: [CSiftAggJoinDim; SIFT_STAR_MAX_DIMS],
     pub resid: *mut sift_abi::PgList,
-    pub elem_resid: *mut c_void,
-    pub sub_qual: *const c_void,
+    pub elem_resid: *mut sift_abi::PgList,
+    pub sub_qual: *const sift_abi::handles::RestrictInfo,
     pub splits: *mut sift_abi::PgList,
     pub test_dims: *mut sift_abi::PgList,
 }
@@ -94,10 +94,10 @@ sift_pg_base::from_zeros!(CSiftAggJoinShape);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggLateralDim {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRelOptInfo,
     pub nkeys: c_int,
-    pub probe: [*const c_void; SIFT_STAR_MAX_KEYS],
-    pub key: [*const c_void; SIFT_STAR_MAX_KEYS],
+    pub probe: [*const sift_abi::PgNode; SIFT_STAR_MAX_KEYS],
+    pub key: [*const sift_abi::handles::Var; SIFT_STAR_MAX_KEYS],
     pub coll: [u32; SIFT_STAR_MAX_KEYS],
     pub op: [u32; SIFT_STAR_MAX_KEYS],
     pub null_safe: [bool; SIFT_STAR_MAX_KEYS],
@@ -108,16 +108,16 @@ sift_pg_base::from_zeros!(CSiftAggLateralDim);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggExistsTestDim {
-    pub ri: *const c_void,
-    pub sp: *const c_void,
-    pub sub: *const c_void,
-    pub elem_rel: *mut c_void,
+    pub ri: *const sift_abi::handles::RestrictInfo,
+    pub sp: *const sift_abi::handles::SubPlan,
+    pub sub: *const sift_abi::HostPlannerInfo,
+    pub elem_rel: *mut sift_abi::HostRelOptInfo,
     pub rte: CSiftAggElemRte,
     pub mode: u32,
     pub dim: c_int,
     pub ndims: c_int,
     pub stage: c_int,
     pub outer_covered: bool,
-    pub elem_quals: *mut c_void,
+    pub elem_quals: *mut sift_abi::PgList,
     pub resid: *mut sift_abi::PgList,
 }

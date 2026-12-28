@@ -48,30 +48,30 @@ struct CStarAggBatch {
 struct RustDimLeaves {
     indexoid: u32,
     varno: u32,
-    estate: *mut c_void,
-    ps: *mut c_void,
+    estate: *mut sift_abi::PgNode,
+    ps: *mut sift_abi::PgNode,
     base_in: CSiftAggInput,
     cur_in: CSiftAggInput,
     att: [i16; SIFT_AGG_MAX_COLS],
-    rel: *mut c_void,
-    src: *mut c_void,
+    rel: *mut sift_abi::PgNode,
+    src: *mut sift_abi::PgNode,
     batch: CStarAggBatch,
     done: bool,
-    pushed: *mut c_void,
-    all_quals: *mut c_void,
-    scan: *mut c_void,
-    out_slot: *mut c_void,
-    econtext: *mut c_void,
-    qual: *mut c_void,
-    all_qual: *mut c_void,
-    active_qual: *mut c_void,
-    proj: *mut c_void,
-    cx: *mut c_void,
-    qualcx: *mut c_void,
-    rowcx: *mut c_void,
+    pushed: *mut sift_abi::PgNode,
+    all_quals: *mut sift_abi::PgNode,
+    scan: *mut sift_abi::PgNode,
+    out_slot: *mut sift_abi::PgNode,
+    econtext: *mut sift_abi::PgNode,
+    qual: *mut sift_abi::PgNode,
+    all_qual: *mut sift_abi::PgNode,
+    active_qual: *mut sift_abi::PgNode,
+    proj: *mut sift_abi::PgNode,
+    cx: *mut sift_abi::PgNode,
+    qualcx: *mut sift_abi::PgNode,
+    rowcx: *mut sift_abi::PgNode,
     row: i32,
     reads: u64,
-    emitted: *mut c_void,
+    emitted: *mut sift_abi::PgNode,
 }
 
 /// # Safety
@@ -93,7 +93,7 @@ fn ios_rw_step(n: u64, c: &mut IosRwCtx) -> Result<u64, SiftError> {
     if n == 0 || !c.ok {
         return Ok(0);
     }
-    tree::mutate_expr(n as usize as *mut c_void, &mut |x| {
+    tree::mutate_expr(n as usize as *mut sift_abi::PgNode, &mut |x| {
         if !c.ok {
             return Ok(Some(0));
         }
@@ -129,7 +129,12 @@ fn ios_rw_step(n: u64, c: &mut IosRwCtx) -> Result<u64, SiftError> {
     })
 }
 
-fn ios_rw_list(itl: u64, relid: u32, exprs: u64, ok: &mut bool) -> Result<*mut c_void, SiftError> {
+fn ios_rw_list(
+    itl: u64,
+    relid: u32,
+    exprs: u64,
+    ok: &mut bool,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if exprs == 0 {
         return Ok(ptr::null_mut());
     }
@@ -138,25 +143,25 @@ fn ios_rw_list(itl: u64, relid: u32, exprs: u64, ok: &mut bool) -> Result<*mut c
         relid,
         ok: true,
     };
-    let out = ios_rw_step(exprs, &mut ctx)? as usize as *mut c_void;
+    let out = ios_rw_step(exprs, &mut ctx)? as usize as *mut sift_abi::PgNode;
     *ok &= ctx.ok;
     Ok(out)
 }
 
-fn ix_pred(ix: u64, varno: u32) -> Result<*mut c_void, SiftError> {
-    let pred = star_leaves::index_predicate(ix as usize as *mut c_void)?.cast::<PgNode>();
+fn ix_pred(ix: u64, varno: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let pred = star_leaves::index_predicate(ix as usize as *mut sift_abi::PgNode)?.cast::<PgNode>();
     if pred.is_null() {
         return Ok(ptr::null_mut());
     }
-    let cp = native_ast::copy(pred.cast_const())? as usize as *mut c_void;
+    let cp = native_ast::copy(pred.cast_const())? as usize as *mut sift_abi::PgNode;
     if varno != 1 {
         let _ = crate::plan::s1::qual::change_vars(cp, 1, u64::from(varno))?;
     }
     Ok(cp)
 }
 
-fn bm_preds(bm: u64, varno: u32, preds: &mut *mut c_void) -> Result<bool, SiftError> {
-    let info = star_leaves::bitmap_node_info(bm as usize as *mut c_void)?;
+fn bm_preds(bm: u64, varno: u32, preds: &mut *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    let info = star_leaves::bitmap_node_info(bm as usize as *mut sift_abi::PgNode)?;
     match info.0 {
         1 => {
             if info.1 == 0 {
@@ -170,9 +175,16 @@ fn bm_preds(bm: u64, varno: u32, preds: &mut *mut c_void) -> Result<bool, SiftEr
             let plans = info.1 as usize as *const u64;
             let n = info.2 as usize;
             for &ch in unsafe { opt_slice(plans, n) } {
-                let mut sub = ptr::null_mut::<c_void>();
-                if !bm_preds(ch, varno, if is_or { &mut sub } else { preds })?
-                    || (is_or && !sub.is_null())
+                let mut sub = ptr::null_mut::<sift_abi::PgNode>();
+                if !bm_preds(
+                    ch,
+                    varno,
+                    if is_or {
+                        unsafe { &mut *(&raw mut sub).cast() }
+                    } else {
+                        preds
+                    },
+                )? || (is_or && !sub.is_null())
                 {
                     return Ok(false);
                 }
@@ -185,8 +197,8 @@ fn bm_preds(bm: u64, varno: u32, preds: &mut *mut c_void) -> Result<bool, SiftEr
 
 fn leaves_add_atts(
     l: &mut RustDimLeaves,
-    desc: *mut c_void,
-    atts: *mut c_void,
+    desc: *mut sift_abi::PgNode,
+    atts: *mut sift_abi::PgNode,
     first_low: i32,
     is_tbl: bool,
     is_f1: bool,
@@ -210,13 +222,13 @@ fn leaves_add_atts(
 
 struct S1LeavesHost<'a> {
     l: &'a mut RustDimLeaves,
-    desc: *mut c_void,
-    heap: *mut c_void,
-    atts: *mut c_void,
+    desc: *mut sift_abi::PgNode,
+    heap: *mut sift_abi::PgNode,
+    atts: *mut sift_abi::PgNode,
     first_low: i32,
     quals: *mut PgList,
-    try_list: *mut c_void,
-    residual: *mut c_void,
+    try_list: *mut sift_abi::PgNode,
+    residual: *mut sift_abi::PgNode,
 }
 
 impl LeavesHost for S1LeavesHost<'_> {
@@ -314,7 +326,7 @@ impl LeavesHost for S1LeavesHost<'_> {
                 self.l.cur_in = self.l.base_in;
                 let _ = star_leaves::input_bind((&raw mut self.l.cur_in).cast(), self.l.estate)?;
                 self.l.active_qual = self.l.qual;
-                let mut vq_ptr = ptr::null_mut::<c_void>();
+                let mut vq_ptr = ptr::null_mut::<sift_abi::PgNode>();
                 if !self.l.pushed.is_null() {
                     let old = pg::switch(self.l.qualcx);
                     let params = star_leaves::estate_es_param_list_info(self.l.estate)?;
@@ -323,14 +335,14 @@ impl LeavesHost for S1LeavesHost<'_> {
                     let ok = crate::plan::s1::qual::compile_split_quals(
                         self.l.qualcx,
                         self.l.pushed,
-                        (&raw mut self.l.cur_in).cast::<c_void>(),
+                        (&raw mut self.l.cur_in).cast::<c_void>().cast(),
                         params,
                         u64::from(self.l.varno),
                         vq_buf,
                     )? != 0;
                     let _ = pg::switch(old);
                     if ok {
-                        vq_ptr = vq_buf;
+                        vq_ptr = vq_buf.cast();
                     } else {
                         self.l.cur_in = self.l.base_in;
                         let _ = star_leaves::input_bind(
@@ -350,7 +362,7 @@ impl LeavesHost for S1LeavesHost<'_> {
                     u64::from(self.l.cur_in.is_table),
                     self.l.estate,
                     (&raw mut self.l.cur_in).cast(),
-                    vq_ptr,
+                    vq_ptr.cast(),
                 )?;
                 self.l.rel = opened.0;
                 self.l.src = opened.1;
@@ -397,7 +409,7 @@ impl LeavesHost for S1LeavesHost<'_> {
                 let vec_p = self.l.batch.col.add(c).cast_mut().cast::<c_void>();
                 let col = &self.l.cur_in.col[c];
                 let dv = executor::vector_datum(
-                    vec_p,
+                    vec_p.cast(),
                     u64::from(row),
                     u64::from(col.typid),
                     i32::from(col.scale) as u32 as u64,
@@ -423,7 +435,10 @@ impl LeavesHost for S1LeavesHost<'_> {
     }
 }
 
-pub fn dim_leaves_open(ps: *mut c_void, cx: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn dim_leaves_open(
+    ps: *mut sift_abi::PgNode,
+    cx: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let old = pg::switch(cx);
     let hdr = star_leaves::heap_scan_parts(ps)?;
     if hdr.0.is_null() {
@@ -439,7 +454,7 @@ pub fn dim_leaves_open(ps: *mut c_void, cx: *mut c_void) -> Result<*mut c_void, 
     let is_seq = kind == 1;
     let sc = star_leaves::star_leaves_planstate_plan_fields(ps, kind)?;
     if kind == 1 {
-        quals = ast::copy_list(sc.0 as usize as *mut c_void)?;
+        quals = ast::copy_list(sc.0 as usize as *mut sift_abi::PgNode)?;
     } else if kind == 2 || kind == 3 {
         let head = if kind == 2 {
             if sc.0 == 0 {
@@ -451,16 +466,16 @@ pub fn dim_leaves_open(ps: *mut c_void, cx: *mut c_void) -> Result<*mut c_void, 
             }
             ix_pred(sc.0, varno)?
         } else {
-            let mut preds = ptr::null_mut::<c_void>();
-            if !bm_preds(sc.0, varno, &mut preds)? {
+            let mut preds = ptr::null_mut::<sift_abi::PgNode>();
+            if !bm_preds(sc.0, varno, unsafe { &mut *(&raw mut preds).cast() })? {
                 let _ = pg::switch(old);
                 return Ok(ptr::null_mut());
             }
-            preds
+            preds.cast()
         };
         let q1 = ast::concat(
-            ast::copy_list(sc.1 as usize as *mut c_void)?,
-            ast::copy_list(sc.2 as usize as *mut c_void)?,
+            ast::copy_list(sc.1 as usize as *mut sift_abi::PgNode)?,
+            ast::copy_list(sc.2 as usize as *mut sift_abi::PgNode)?,
         )?;
         quals = ast::concat(head, q1)?;
     } else {
@@ -499,7 +514,7 @@ pub fn dim_leaves_open(ps: *mut c_void, cx: *mut c_void) -> Result<*mut c_void, 
     } else {
         -1
     };
-    let ixl = star_leaves::relation_indexes(heap)?.cast::<PgList>();
+    let ixl = star_leaves::relation_indexes(heap.cast())?.cast::<PgList>();
     let nix = (pg_fields::length(ixl.cast_const()) as usize).min(127);
     let mut oids = [0u32; 128];
     for i in 0..nix {
@@ -538,8 +553,8 @@ pub fn dim_leaves_open(ps: *mut c_void, cx: *mut c_void) -> Result<*mut c_void, 
     });
     let mut host = S1LeavesHost {
         l: &mut rl,
-        desc,
-        heap,
+        desc: desc.cast(),
+        heap: heap.cast(),
         atts,
         first_low,
         quals: quals.cast(),
@@ -569,7 +584,7 @@ pub fn dim_leaves_open(ps: *mut c_void, cx: *mut c_void) -> Result<*mut c_void, 
     l.active_qual = l.qual;
     l.cur_in = l.base_in;
     let _ = star_leaves::input_bind((&raw mut l.cur_in).cast(), estate)?;
-    let dcopy = executor::copy_tuple_desc(desc)?;
+    let dcopy = executor::copy_tuple_desc(desc.cast())?;
     l.scan = pg::single_slot(dcopy, 0)?;
     let odesc = executor::tuple_desc_from_targets(tlist.cast())?;
     l.out_slot = pg::single_slot(odesc, 0)?;
@@ -577,13 +592,17 @@ pub fn dim_leaves_open(ps: *mut c_void, cx: *mut c_void) -> Result<*mut c_void, 
     let _ = executor::set_scan_tuple(l.econtext, l.scan);
     l.proj = executor::build_projection(tlist.cast(), l.econtext, l.out_slot, ps, l.scan)?;
     let raw = Box::into_raw(rl).cast::<c_void>();
-    let _ = pg::own(cx, raw, (drop_dim_leaves as *const ()).cast_mut().cast())?;
+    let _ = pg::own(
+        cx,
+        raw.cast(),
+        (drop_dim_leaves as *const ()).cast_mut().cast(),
+    )?;
     let _ = pg::switch(old);
     let _ = size_of::<CStarAggBatch>();
-    Ok(raw)
+    Ok(raw.cast())
 }
 
-pub fn dim_leaves_next(l_u64: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn dim_leaves_next(l_u64: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     // SAFETY: valid `RustDimLeaves*`.
     let l = unsafe { &mut *l_u64.cast::<RustDimLeaves>() };
     let cur_row = l.row;
@@ -603,11 +622,11 @@ pub fn dim_leaves_next(l_u64: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(if emitted {
         host.l.emitted
     } else {
-        ptr::null_mut::<c_void>()
+        ptr::null_mut::<sift_abi::PgNode>().cast()
     })
 }
 
-pub fn dim_leaves_close(l_u64: *mut c_void) -> Result<(), SiftError> {
+pub fn dim_leaves_close(l_u64: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if l_u64.is_null() {
         return Ok(());
     }
@@ -625,7 +644,7 @@ pub fn dim_leaves_close(l_u64: *mut c_void) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub fn dim_leaves_reads(l_u64: *mut c_void) -> u64 {
+pub fn dim_leaves_reads(l_u64: *mut sift_abi::PgNode) -> u64 {
     if l_u64.is_null() {
         return 0;
     }

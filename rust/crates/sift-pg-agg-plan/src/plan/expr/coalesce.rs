@@ -3,7 +3,6 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::consts::{
     F_FLOAT8_JSONB, F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, SVD_ARITH, SVD_NUM_EXPR,
 };
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SAGG_AVG, SAGG_SUM};
@@ -39,7 +38,9 @@ pub unsafe extern "C" fn sift_agg_derive_vec_typed(d: *const CSiftAggDerive) -> 
     let kind = unsafe { (*d).kind };
     kind != SVD_NUM_EXPR && kind != SVD_ARITH
 }
-pub unsafe fn sift_rs_has_float_sum_avg_native(spec: *const c_void) -> bool {
+pub unsafe fn sift_rs_has_float_sum_avg_native(
+    spec: *const sift_abi::handles::SiftAggSpec,
+) -> bool {
     unsafe {
         let base = spec.cast::<u8>();
         let (naggs, agg_ptr) = (
@@ -87,7 +88,7 @@ pub fn sift_rs_coal_can_put_vec(res_native: bool, restype: u32, v: &CSiftVec) ->
 #[inline]
 unsafe fn scatter_vec<S: Copy, D>(
     v: &CSiftVec,
-    out_data: *mut c_void,
+    out_data: *mut sift_abi::PgNode,
     base_r: usize,
     need: usize,
     take: u64,
@@ -105,7 +106,7 @@ pub unsafe fn sift_rs_coal_put_vec_native(
     sv: *const CSiftVec,
     take: u64,
     w: u16,
-    out_data: *mut c_void,
+    out_data: *mut sift_abi::PgNode,
 ) {
     if take == 0 {
         return;

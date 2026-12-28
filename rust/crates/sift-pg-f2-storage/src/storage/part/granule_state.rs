@@ -113,7 +113,7 @@ pub unsafe fn sift_granule_state_digest_col_patch(
                     pg_alloc(ptr::null_mut(), bytes, false).cast::<GranuleColDigest>()
                 } else {
                     let mut eb = SiftErrBuf::default();
-                    sift_host_realloc(arr.cast::<c_void>(), ptr::null_mut(), bytes, &mut eb)
+                    sift_host_realloc(arr.cast(), ptr::null_mut(), bytes, &mut eb)
                         .cast::<GranuleColDigest>()
                 };
                 *cap = new_cap;
@@ -262,7 +262,7 @@ pub unsafe fn sift_rs_granule_state_serialize_cols(
             ptr::copy_nonoverlapping(cols.cast::<u8>(), buf.add(hdr_sz + entry_bytes), col_bytes);
         }
         *len_out = bytes as u64;
-        *out_ptr = buf.cast::<c_void>();
+        *out_ptr = buf.cast();
         Ok(())
     }
 }
@@ -351,7 +351,7 @@ pub unsafe fn sift_rs_granule_state_read(
                 entries[i].flags &= !SIFT_GSTATE_EXACT_DIGEST;
             }
         }
-        *out_ptr = sec_ptr.cast::<c_void>();
+        *out_ptr = sec_ptr.cast();
         Ok(())
     }
 }

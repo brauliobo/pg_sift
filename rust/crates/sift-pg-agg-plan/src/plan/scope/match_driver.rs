@@ -5,16 +5,16 @@ use crate::plan::scope::matching::pairs::{
     match_planned, match_refuse_flags, match_set_join_why,
 };
 use crate::plan::scope::matching::{
-    match_union_build_one_path, match_union_eval_arms, match_union_inspect,
+    MatchUnionEvalArmsArgs, match_union_build_one_path, match_union_eval_arms, match_union_inspect,
 };
 use crate::plan::scope::periods::cover::{attach_cover_semi, match_mat_cte, nested_arm, reads_rel};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{bms_next, expr_eq, list_len, rel_at};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
+use core::mem::MaybeUninit;
 use core::ptr;
-use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::match_core::{
     check_union_arms_why, check_union_header_why, decide_union_arms,
 };
@@ -50,12 +50,19 @@ impl ScopeMatchHost for DirectMatchHost {
         unsafe {
             let pl = &mut *self.p;
             pl.pairs_query = if nlegs == 2 {
-                match_planned(self.p, self.legs.as_ptr()).unwrap_or(ptr::null_mut())
+                match_planned(self.p, self.legs.as_ptr())
+                    .unwrap_or(ptr::null_mut())
+                    .cast()
             } else {
                 ptr::null_mut()
             };
             if pl.pairs_query.is_null() {
-                let _ = match_mat_cte(self.p, self.legs.as_ptr(), nlegs, &mut pl.pairs_query);
+                let _ = match_mat_cte(
+                    self.p,
+                    self.legs.as_ptr(),
+                    nlegs,
+                    core::ptr::from_mut(&mut pl.pairs_query).cast(),
+                );
             }
         }
     }
@@ -66,7 +73,7 @@ impl ScopeMatchHost for DirectMatchHost {
             let raw_len = if pl.pairs_raw.is_null() {
                 0
             } else {
-                scope_pg::query_shape(pl.pairs_raw)
+                scope_pg::query_shape(pl.pairs_raw.cast())
                     .and_then(|r| list_len(r[3]))
                     .unwrap_or(0)
             };
@@ -93,7 +100,7 @@ impl ScopeMatchHost for DirectMatchHost {
         let rel = self.legs[0].rel;
         let (rel_eq, only_bad) = match_refuse_flags(self.p, rel).unwrap_or((false, false));
         let raw = unsafe { (*self.p).pairs_raw };
-        let reads = !raw.is_null() && reads_rel(raw, rel).unwrap_or(false);
+        let reads = !raw.is_null() && reads_rel(raw.cast(), rel).unwrap_or(false);
         (rel_eq, only_bad, reads)
     }
     fn set_refuse_form(&mut self, code: u8) {
@@ -107,7 +114,7 @@ impl ScopeMatchHost for DirectMatchHost {
                 (*self.p).why = sift_rs_scope_match_why(5);
             } else if code == 3 {
                 (*self.p).why = crate::plan::host::scope::summary::why_subselect()
-                    .map_or(core::ptr::null_mut::<c_void>(), |r| r)
+                    .map_or(core::ptr::null_mut::<sift_abi::PgNode>(), |r| r.cast())
                     .cast();
             }
         }
@@ -120,7 +127,7 @@ impl ScopeMatchHost for DirectMatchHost {
             } else {
                 pl.summary
             };
-            if crate::plan::host::scope::summary::spec_pairs_multiset(owner, ord as u64)
+            if crate::plan::host::scope::summary::spec_pairs_multiset(owner.cast(), ord as u64)
                 .map_or(true, |r| r != 0)
             {
                 return false;
@@ -128,9 +135,10 @@ impl ScopeMatchHost for DirectMatchHost {
             let ops = &*pl.scope.cast::<CSiftScopeOpsPrefix>();
             let lay_ok = if !pl.summary.is_null() {
                 ops.derived_layout
-                    .is_some_and(|f| f(pl.irel, pl.summary, &mut pl.layout))
+                    .is_some_and(|f| f(pl.irel.cast(), pl.summary.cast(), &mut pl.layout))
             } else {
-                ops.layout.is_some_and(|f| f(pl.irel, ord, &mut pl.layout))
+                ops.layout
+                    .is_some_and(|f| f(pl.irel.cast(), ord, &mut pl.layout))
             };
             if !lay_ok {
                 return false;
@@ -161,7 +169,7 @@ impl ScopeMatchHost for DirectMatchHost {
     }
 }
 pub unsafe fn sift_agg_scope_matches(p: *mut CScopePlan, ord: c_int) -> bool {
-    let legs: [CSiftScopeLeg; 2] = FromZeros::new_zeroed();
+    let legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
     let mut host = DirectMatchHost { p, legs };
     drive_scope_matches(&mut host, ord)
 }
@@ -173,7 +181,10 @@ pub fn sift_agg_scope_rel_is_semi(root: *mut sift_abi::HostPlannerInfo, rti: u32
     })();
     ok
 }
-pub fn sift_agg_scope_folded_semi(root: *mut sift_abi::HostPlannerInfo, rels: *mut c_void) -> u32 {
+pub fn sift_agg_scope_folded_semi(
+    root: *mut sift_abi::HostPlannerInfo,
+    rels: *mut sift_abi::PgNode,
+) -> u32 {
     let mut found = 0u32;
     let _: Result<(), sift_host::SiftError> = (|| {
         let (semi, m) = match_folded_semi_target(root, rels)?;
@@ -211,11 +222,11 @@ fn match_why_cstr(s: &'static str) -> *const c_char {
     }
 }
 pub unsafe fn sift_agg_scope_match_two_paths(
-    q: *const c_void,
+    q: *const sift_abi::handles::Query,
     legs: *const CSiftScopeLeg,
     once: bool,
     why: *mut *const c_char,
-) -> *mut c_void {
+) -> *mut sift_abi::handles::Query {
     unsafe {
         let mut res = ptr::null_mut();
         let _: Result<(), sift_host::SiftError> = (|| {
@@ -223,12 +234,12 @@ pub unsafe fn sift_agg_scope_match_two_paths(
                 *wslot = ptr::null();
             }
             let legs_arr = [*legs, *legs.add(1)];
-            if scope_pg::query_clauses(q.cast_mut())?.0.is_null() {
-                res = match_left_paths(q.cast_mut(), &legs_arr)?;
+            if scope_pg::query_clauses(q.cast_mut().cast())?.0.is_null() {
+                res = match_left_paths(q.cast_mut().cast(), &legs_arr)?;
                 return Ok(());
             }
             let (ok_u, both_rt, no_ex, is_all, mut arm_ctx, pa, pb, af, bf, a2, b2) =
-                match_union_inspect(q.cast_mut(), &legs_arr)?;
+                match_union_inspect(q.cast_mut().cast(), &legs_arr)?;
             if let Some(w) = check_union_header_why(ok_u, both_rt, no_ex, is_all, once) {
                 if let Some(wslot) = why.as_mut() {
                     *wslot = match_why_cstr(w);
@@ -245,21 +256,21 @@ pub unsafe fn sift_agg_scope_match_two_paths(
             let (mut ra, mut rb, mut ka, mut kb, mut bq, mut w_eval) = (
                 0u8,
                 0u8,
-                core::ptr::null_mut::<c_void>(),
-                core::ptr::null_mut::<c_void>(),
-                core::ptr::null_mut::<c_void>(),
+                core::ptr::null_mut::<sift_abi::PgNode>(),
+                core::ptr::null_mut::<sift_abi::PgNode>(),
+                core::ptr::null_mut::<sift_abi::PgNode>(),
                 ptr::null(),
             );
-            if !match_union_eval_arms(crate::plan::scope::matching::MatchUnionEvalArmsArgs {
+            if !match_union_eval_arms(MatchUnionEvalArmsArgs {
                 ctx: &mut arm_ctx,
                 legs: &legs_arr,
                 swapped: dec.swapped,
                 nested: dec.nested,
                 role_a_out: &mut ra,
                 role_b_out: &mut rb,
-                ka_out: &mut ka,
-                kb_out: &mut kb,
-                b_query_out: &mut bq,
+                ka_out: &mut *(&raw mut ka).cast(),
+                kb_out: &mut *(&raw mut kb).cast(),
+                b_query_out: &mut *(&raw mut bq).cast(),
                 why_out: &mut w_eval,
             })? {
                 if let Some(wslot) = why.as_mut() {
@@ -269,16 +280,16 @@ pub unsafe fn sift_agg_scope_match_two_paths(
             }
             if dec.nested {
                 let (mut kb_ptr, mut nw) = (ptr::null_mut(), ptr::null());
-                if !nested_arm(bq, &legs_arr[1], &mut kb_ptr, &mut nw)? {
+                if !nested_arm(bq.cast_const().cast(), &legs_arr[1], &mut kb_ptr, &mut nw)? {
                     if let Some(wslot) = why.as_mut() {
                         *wslot = sift_rs_scope_match_why(2);
                     }
                     return Ok(());
                 }
-                kb = kb_ptr;
+                kb = kb_ptr.cast();
                 rb = 1;
             }
-            let keq = !ka.is_null() && !kb.is_null() && expr_eq(ka, kb)?;
+            let keq = !ka.is_null() && !kb.is_null() && expr_eq(ka.cast(), kb.cast())?;
             if let Some(w) = check_union_arms_why(ra, rb, !ka.is_null(), !kb.is_null(), keq) {
                 if let Some(wslot) = why.as_mut() {
                     *wslot = match_why_cstr(w);
@@ -288,7 +299,7 @@ pub unsafe fn sift_agg_scope_match_two_paths(
             res = match_union_build_one_path(&arm_ctx, &legs_arr)?;
             Ok(())
         })();
-        res
+        res.cast()
     }
 }
 pub unsafe fn sift_agg_scope_pairs_joined(p: *mut CScopePlan) -> bool {
@@ -320,8 +331,8 @@ pub unsafe fn sift_agg_scope_pairs_ok(p: *mut CScopePlan) -> bool {
             ok = true;
             return Ok(());
         }
-        plan.pairs_query = pq;
-        plan.pairs_raw = pr;
+        plan.pairs_query = pq.cast();
+        plan.pairs_raw = pr.cast();
         ok = !pq.is_null() || !pr.is_null();
         Ok(())
     })();

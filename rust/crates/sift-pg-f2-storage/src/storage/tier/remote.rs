@@ -25,7 +25,7 @@ use crate::f2::storage::tier::upload::{
     SiftTierObjParseV2RootArgs, cstr_str, header_names_ref, sift_tier_obj_parse_header,
     sift_tier_obj_parse_tail, sift_tier_obj_parse_v2_root, stream_base,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_f2_tier::crypto::crc32c_extend;
@@ -43,7 +43,7 @@ fn cache_read_staged(
 ) -> Result<c_int, SiftError> {
     sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| unsafe {
         sift_r3_cache_read_staged_try(SiftR3CacheReadStagedTryArgs {
-            cache: via.cache,
+            cache: via.cache.cast(),
             be: via.be,
             key: r.key.as_ptr(),
             rref: &r.ref_data,
@@ -583,19 +583,21 @@ pub(crate) fn remote_read_impl(
                     for k in i..=last {
                         r.verified_gen.add(k as usize).write(0);
                     }
-                    let r_ranges = r.ranges;
-                    rc_v = verify_run_ranges(VerifyRunRangesArgs {
-                        via,
-                        r,
-                        ranges: r_ranges,
-                        first: i,
-                        last,
-                        track_gen: true,
-                        from: at,
-                        to,
-                        dst: out_p,
-                        tier_err,
-                    })?;
+                    rc_v = {
+                        let ranges = r.ranges;
+                        verify_run_ranges(VerifyRunRangesArgs {
+                            via,
+                            r,
+                            ranges,
+                            first: i,
+                            last,
+                            track_gen: true,
+                            from: at,
+                            to,
+                            dst: out_p,
+                            tier_err,
+                        })
+                    }?;
                 } else if rc_v != SIFT_TIER_OK {
                     sift_tier_cache_stage_abort(
                         via.cache.cast(),
@@ -607,19 +609,21 @@ pub(crate) fn remote_read_impl(
                 }
                 rc_v
             } else {
-                let r_ranges = r.ranges;
-                verify_run_ranges(VerifyRunRangesArgs {
-                    via,
-                    r,
-                    ranges: r_ranges,
-                    first: i,
-                    last,
-                    track_gen: true,
-                    from: at,
-                    to,
-                    dst: out_p,
-                    tier_err,
-                })?
+                {
+                    let ranges = r.ranges;
+                    verify_run_ranges(VerifyRunRangesArgs {
+                        via,
+                        r,
+                        ranges,
+                        first: i,
+                        last,
+                        track_gen: true,
+                        from: at,
+                        to,
+                        dst: out_p,
+                        tier_err,
+                    })
+                }?
             };
             if rc != SIFT_TIER_OK {
                 return Ok(rc);
@@ -648,10 +652,10 @@ pub(crate) unsafe fn sift_tier_remote_close(r: *mut CTierRemote) {
             sift_tier_pf_close(rem.pf);
         }
         for ptr_free in [
-            rem.image.cast::<c_void>(),
-            rem.ranges.cast::<c_void>(),
-            rem.verified_gen.cast::<c_void>(),
-            rem.root_entries.cast::<c_void>(),
+            rem.image.cast::<u8>(),
+            rem.ranges.cast(),
+            rem.verified_gen.cast(),
+            rem.root_entries.cast(),
         ] {
             sift_pg_base::guard::free_opt(ptr_free);
         }
@@ -711,7 +715,7 @@ pub unsafe fn sift_rs_tier_remote_read(
     r: &mut CTierRemote,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {

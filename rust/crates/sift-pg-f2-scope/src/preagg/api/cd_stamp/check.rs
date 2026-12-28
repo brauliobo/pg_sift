@@ -1,9 +1,10 @@
 use super::*;
+use crate::preagg::api::abi::{CDerivedBase, CPreaggIndexSpec};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 struct CdCheckRecordGranulesArgs {
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const CDerivedBase,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     record: *const SiftDerivedRecord,
     cd_map: *const c_void,
@@ -29,17 +30,17 @@ unsafe fn cd_check_record_granules(
         let cspec = spec;
         let att_bloom = (*cspec).att_bloom;
         let inputs = (*cspec).input_leaves as *const sift_abi::PgBitmapset;
-        let store = (*base.cast::<super::super::abi::CDerivedBase>())
+        let store: *mut u8 = (*base.cast::<super::super::abi::CDerivedBase>())
             .store
-            .cast::<c_void>();
-        let old_cx = sift_f2c_current_mem_ctx().cast::<c_void>();
+            .cast();
+        let old_cx = sift_f2c_current_mem_ctx().cast::<u8>();
         let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         let mut sec: *mut c_void = ptr::null_mut();
         if (*record).link.derived_gen != 0 && ((*record).link.flags & SIFT_DERIVED_BATCH_CD) != 0 {
             cx = sift_mem_allocset_create(old_cx.cast(), c"sift preagg cd check".as_ptr()).cast();
             MemoryContextSwitchTo(cx);
             let part = sift_part_open_desc(index, &(*record).part, SIFT_DERIVED_PART_ID);
-            sec = sift_preagg_cd_read(index, record, part);
+            sec = sift_preagg_cd_read(index, record, part).cast();
         } else if cd_map.is_null() {
             return 0;
         }
@@ -51,7 +52,7 @@ unsafe fn cd_check_record_granules(
             } else {
                 ptr::null()
             };
-            let cur = sift_preagg_cd_granule_digest(gm, att_bloom, inputs, store);
+            let cur = sift_preagg_cd_granule_digest(gm, att_bloom, inputs, store.cast());
             let applied = if !sec.is_null() {
                 sift_preagg_cd_slot(sec, g - base_g)
             } else {
@@ -76,7 +77,7 @@ unsafe fn cd_check_record_granules(
 }
 pub(crate) unsafe fn sift_preagg_cd_record_current(
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const u8,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     record: &SiftDerivedRecord,
     cd_map: *const c_void,
@@ -87,7 +88,7 @@ pub(crate) unsafe fn sift_preagg_cd_record_current(
     unsafe {
         cd_check_record_granules(CdCheckRecordGranulesArgs {
             index,
-            base,
+            base: base.cast(),
             spec,
             record,
             cd_map,
@@ -100,9 +101,9 @@ pub(crate) unsafe fn sift_preagg_cd_record_current(
 }
 struct CdWalkSourceArgs<'a0> {
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const CDerivedBase,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     ledger: *const SiftDerivedLedger,
     source: &'a0 SiftDerivedSourcePart,
     dirty_bits: *mut u64,
@@ -148,7 +149,15 @@ unsafe fn cd_walk_source(
             };
             if stop_first {
                 if item.link.derived_gen == 0
-                    || !sift_preagg_cd_record_current(index, base, spec, &item, cd_map, start, ng)
+                    || !sift_preagg_cd_record_current(
+                        index,
+                        base.cast(),
+                        spec,
+                        &item,
+                        cd_map,
+                        start,
+                        ng,
+                    )
                 {
                     sift_pg_base::guard::write_opt(ok_out, false);
                     break;
@@ -171,16 +180,16 @@ unsafe fn cd_walk_source(
             }
         }
         if !cd_map.is_null() {
-            sift_col_delta_part_map_free(cd_map);
+            sift_col_delta_part_map_free(cd_map.cast());
         }
         dirty
     }
 }
 pub(crate) unsafe fn sift_preagg_cd_source_current(
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const u8,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     ledger: *const SiftDerivedLedger,
     source: *const SiftDerivedSourcePart,
 ) -> bool {
@@ -192,7 +201,7 @@ pub(crate) unsafe fn sift_preagg_cd_source_current(
     unsafe {
         let _ = cd_walk_source(CdWalkSourceArgs {
             index,
-            base,
+            base: base.cast(),
             spec,
             plan,
             ledger,
@@ -206,9 +215,9 @@ pub(crate) unsafe fn sift_preagg_cd_source_current(
 }
 pub(crate) unsafe fn sift_preagg_cd_dirty_granules(
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const u8,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     ledger: *const SiftDerivedLedger,
     source: *const SiftDerivedSourcePart,
     dirty_bits: *mut u64,
@@ -220,7 +229,7 @@ pub(crate) unsafe fn sift_preagg_cd_dirty_granules(
         }
         cd_walk_source(CdWalkSourceArgs {
             index,
-            base,
+            base: base.cast(),
             spec,
             plan,
             ledger,
@@ -233,7 +242,7 @@ pub(crate) unsafe fn sift_preagg_cd_dirty_granules(
 }
 pub(crate) struct SiftPreaggRollupPartialsArgs<'a0> {
     pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) spec: *const c_void,
+    pub(crate) spec: *const CPreaggIndexSpec,
     pub(crate) dicts: *const *const SiftDictEnc,
     pub(crate) ng: u32,
     pub(crate) rows: u64,
@@ -334,7 +343,7 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
     old: *const SiftDerivedRecord,
     part: *const sift_pg_col::host::types::CSiftPart,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    local: *const c_void,
+    local: *const sift_abi::PgBitmapset,
     dicts: *const *const SiftDictEnc,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_DICTS_MATCH);
@@ -373,14 +382,14 @@ pub(crate) struct SiftPreaggImageDeletesPreservedArgs {
     pub(crate) index: *mut sift_abi::HostRel,
     pub(crate) old_rec: *const SiftDerivedRecord,
     pub(crate) part: *const sift_pg_col::host::types::CSiftPart,
-    pub(crate) old: *const c_void,
+    pub(crate) old: *const super::super::abi::CDv,
     pub(crate) base_g: u32,
     pub(crate) dv: *const c_void,
-    pub(crate) base: *const c_void,
-    pub(crate) spec: *const c_void,
+    pub(crate) base: *const super::super::abi::CDerivedBase,
+    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
     pub(crate) cd_map: *const c_void,
-    pub(crate) local_dicts: *const c_void,
-    pub(crate) pred_attrs: *const c_void,
+    pub(crate) local_dicts: *const sift_abi::PgBitmapset,
+    pub(crate) pred_attrs: *const sift_abi::PgBitmapset,
     pub(crate) start: u32,
     pub(crate) stop: u32,
 }
@@ -404,7 +413,7 @@ pub(crate) unsafe fn sift_preagg_image_deletes_preserved(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_IMAGE_DELETES);
     unsafe {
         if !old.is_null() {
-            let odv = old.cast::<super::super::abi::CDv>();
+            let odv = old;
             let ndirty = (*odv).ndirty;
             for i in 0..ndirty {
                 let dg = &*(*odv).gran.add(i as usize);
@@ -434,10 +443,14 @@ pub(crate) unsafe fn sift_preagg_image_deletes_preserved(
             }
         }
         if !cd_map.is_null() {
-            let cbase = base.cast::<super::super::abi::CDerivedBase>();
+            let cbase = base;
             let store = (*cbase).store;
-            let watch =
-                super::super::exec_read::image_cd_watch_exec(store, local_dicts, pred_attrs, cbase);
+            let watch = super::super::exec_read::image_cd_watch_exec(
+                store,
+                local_dicts.cast(),
+                pred_attrs.cast(),
+                cbase,
+            );
             if watch != 0 {
                 let cspec = spec.cast::<super::super::abi::CPreaggIndexSpec>();
                 let att_bloom = (*cspec).att_bloom;
@@ -452,7 +465,7 @@ pub(crate) unsafe fn sift_preagg_image_deletes_preserved(
                     }
                     let cur =
                         sift_preagg_cd_granule_digest(gm.cast(), att_bloom, inputs, store.cast());
-                    let app = sift_preagg_cd_slot(old_cd, g - base_slot);
+                    let app = sift_preagg_cd_slot(old_cd.cast(), g - base_slot);
                     if !cd_equal(cur, app) {
                         return false;
                     }

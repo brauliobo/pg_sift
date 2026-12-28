@@ -6,7 +6,7 @@ use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
-    SiftApArgs, fd_addr, fd_batch, fd_get, fd_set, list_length, node_tags, read, struct_size,
+    fd_addr, fd_batch, fd_get, fd_set, list_length, node_tags, read, struct_size,
 };
 use crate::plan::host::fields::*;
 use crate::plan::host::invoke;
@@ -23,10 +23,27 @@ use sift_pg_base::guard;
 use sift_pg_base::host_result;
 macro_rules! pack {
     ($args:ident, $($field:ident $([$offset:literal])? = $values:expr),+ $(,)?) => {{
-        $({
-            let values = $values;
-            $args.$field $([$offset..])? [..values.len()].copy_from_slice(&values);
-        })+
+        $($crate::plan::host::inlines::pack!(@one $args, $field $([$offset])?, $values);)+
+    }};
+    (@one $args:ident, p, $values:expr) => { $args.set_p_slice(0, &($values).map(|p| p.cast())); };
+    (@one $args:ident, p[$offset:literal], $values:expr) => { $args.set_p_slice($offset, &($values).map(|p| p.cast())); };
+    (@one $args:ident, ptrs, $values:expr) => {{
+        let values = ($values).map(|p| p.cast());
+        $args.ptrs[..values.len()].copy_from_slice(&values);
+    }};
+    (@one $args:ident, ptrs[$offset:literal], $values:expr) => {{
+        let values = ($values).map(|p| p.cast());
+        $args.ptrs[$offset..][..values.len()].copy_from_slice(&values);
+    }};
+    (@one $args:ident, u, $values:expr) => { $args.set_u_slice(0, &$values); };
+    (@one $args:ident, u[$offset:literal], $values:expr) => { $args.set_u_slice($offset, &$values); };
+    (@one $args:ident, i, $values:expr) => { $args.set_i_slice(0, &$values); };
+    (@one $args:ident, i[$offset:literal], $values:expr) => { $args.set_i_slice($offset, &$values); };
+    (@one $args:ident, d, $values:expr) => { $args.set_d_slice(0, &$values); };
+    (@one $args:ident, d[$offset:literal], $values:expr) => { $args.set_d_slice($offset, &$values); };
+    (@one $args:ident, $field:ident $([$offset:literal])?, $values:expr) => {{
+        let values = $values;
+        $args.$field $([$offset..])?[..values.len()].copy_from_slice(&values);
     }};
 }
 pub(crate) use pack;
@@ -38,26 +55,26 @@ macro_rules! host_op {
 }
 pub(crate) use host_op;
 #[inline]
-fn u2p(v: u64) -> *mut c_void {
-    v as usize as *mut c_void
+fn u2p(v: u64) -> *mut sift_abi::PgNode {
+    v as usize as *mut sift_abi::PgNode
 }
 use sift_pg_agg_abi::externs::{MemoryContextReset, get_collation_isdeterministic, getBaseType};
-pub fn pgstat_count_index_scan(rel: *mut c_void) -> Result<(), SiftError> {
+pub fn pgstat_count_index_scan(rel: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe extern "C" {
         fn sift_ap_pgstat_count_index_scan(
             rel: *mut c_void,
             err: *mut sift_abi::SiftErrBuf,
         ) -> sift_abi::SiftStatus;
     }
-    unsafe { host_result!(sift_ap_pgstat_count_index_scan(rel)) }?;
+    unsafe { host_result!(sift_ap_pgstat_count_index_scan(rel.cast())) }?;
     Ok(())
 }
 pub fn sift_index_beginscan(
-    hp: *mut c_void,
-    ix: *mut c_void,
+    hp: *mut sift_abi::PgNode,
+    ix: *mut sift_abi::PgNode,
     snap: *mut sift_abi::HostSnap,
     nkeys: i64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe extern "C" {
         fn sift_ap_index_beginscan(
             hp: *mut c_void,
@@ -71,21 +88,21 @@ pub fn sift_index_beginscan(
     let mut out = Default::default();
     unsafe {
         sift_pg_base::host_result!(sift_ap_index_beginscan(
-            hp,
-            ix,
+            hp.cast(),
+            ix.cast(),
             snap,
             nkeys as _,
             &raw mut out
         ))
     }?;
-    Ok(out)
+    Ok(out.cast())
 }
 pub fn sift_table_beginscan(
-    hp: *mut c_void,
+    hp: *mut sift_abi::PgNode,
     snap: *mut sift_abi::HostSnap,
     nkeys: i64,
-    keys: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    keys: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe extern "C" {
         fn sift_ap_table_beginscan(
             hp: *mut c_void,
@@ -99,20 +116,23 @@ pub fn sift_table_beginscan(
     let mut out = Default::default();
     unsafe {
         sift_pg_base::host_result!(sift_ap_table_beginscan(
-            hp,
+            hp.cast(),
             snap,
             nkeys as _,
-            keys,
+            keys.cast(),
             &raw mut out
         ))
     }?;
-    Ok(out)
+    Ok(out.cast())
 }
-pub fn sift_index_scan_set_instrument(sc: *mut c_void, ps: *mut c_void) -> Result<(), SiftError> {
+pub fn sift_index_scan_set_instrument(
+    sc: *mut sift_abi::PgNode,
+    ps: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
     unsafe extern "C" {
         fn sift_ap_index_scan_set_instrument(sc: *mut c_void, ps: *mut c_void) -> ();
     }
-    Ok(unsafe { sift_ap_index_scan_set_instrument(sc, ps) })
+    Ok(unsafe { sift_ap_index_scan_set_instrument(sc.cast(), ps.cast()) })
 }
 pub fn sift_tupdesc_finalize(td: *mut sift_abi::PgTupleDesc) -> Result<(), SiftError> {
     unsafe extern "C" {
@@ -146,7 +166,7 @@ pub fn sift_collate_is_c(oid: u64) -> Result<bool, SiftError> {
 pub fn sift_ctype_is_c(oid: u64) -> Result<bool, SiftError> {
     pg::ctype_is_c(oid as u32)
 }
-pub fn sift_op_strategies(opno: u64) -> Result<*mut c_void, SiftError> {
+pub fn sift_op_strategies(opno: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe extern "C" {
         fn sift_ap_btree_strategies(
             opno: u32,
@@ -158,7 +178,7 @@ pub fn sift_op_strategies(opno: u64) -> Result<*mut c_void, SiftError> {
     unsafe { host_result!(sift_ap_btree_strategies(opno as _, &raw mut out)) }?;
     Ok(out.cast())
 }
-pub fn sift_numeric_int8(num: *mut c_void) -> Result<(i64, bool), SiftError> {
+pub fn sift_numeric_int8(num: *mut sift_abi::PgNode) -> Result<(i64, bool), SiftError> {
     unsafe extern "C" {
         fn sift_ap_numeric_int8(
             num: *mut c_void,
@@ -168,7 +188,13 @@ pub fn sift_numeric_int8(num: *mut c_void) -> Result<(i64, bool), SiftError> {
         ) -> sift_abi::SiftStatus;
     }
     let (mut failed, mut out) = (false, Default::default());
-    unsafe { host_result!(sift_ap_numeric_int8(num, &raw mut failed, &raw mut out)) }?;
+    unsafe {
+        host_result!(sift_ap_numeric_int8(
+            num.cast(),
+            &raw mut failed,
+            &raw mut out
+        ))
+    }?;
     Ok((out, failed))
 }
 pub fn sift_att_notnull_validated(relid: u64, att: i64) -> Result<bool, SiftError> {
@@ -184,7 +210,10 @@ pub fn sift_att_notnull_validated(relid: u64, att: i64) -> Result<bool, SiftErro
         sift_ap_att_notnull_validated(relid as _, att as _, out, err)
     })
 }
-pub fn sift_pg_catalog_opname(opno: u64, opfuncid: u64) -> Result<*mut c_void, SiftError> {
+pub fn sift_pg_catalog_opname(
+    opno: u64,
+    opfuncid: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe extern "C" {
         fn sift_ap_pg_catalog_opname(
             opno: u32,
@@ -193,9 +222,10 @@ pub fn sift_pg_catalog_opname(opno: u64, opfuncid: u64) -> Result<*mut c_void, S
             err: *mut sift_abi::SiftErrBuf,
         ) -> sift_abi::SiftStatus;
     }
-    guard::host_out(ptr::null_mut(), |out, err| unsafe {
+    guard::host_out(ptr::null_mut::<c_void>(), |out, err| unsafe {
         sift_ap_pg_catalog_opname(opno as _, opfuncid as _, out, err)
     })
+    .map(|p| p.cast())
 }
 pub fn sift_budget_check(
     bytes: u64,
@@ -237,16 +267,16 @@ pub fn sift_relid_is_sift_table(oid: u64) -> Result<bool, SiftError> {
 pub fn is_parallel_worker() -> Result<bool, SiftError> {
     Ok(unsafe { sift_pg_base::pg::externs::sift_pg_is_parallel_worker() })
 }
-pub fn sift_merge_outer_presorted(m: *const c_void) -> Result<u64, SiftError> {
+pub fn sift_merge_outer_presorted(m: *const sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe extern "C" {
         fn sift_ap_merge_outer_presorted(m: *const c_void) -> u64;
     }
-    Ok(unsafe { sift_ap_merge_outer_presorted(m) })
+    Ok(unsafe { sift_ap_merge_outer_presorted(m.cast()) })
 }
 /* ---- Pure Rust implementations of header-only `static inline` helpers ---- */
-pub fn reset_expr_context(ec: *mut c_void) -> Result<(), SiftError> {
+pub fn reset_expr_context(ec: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let ptm = fd_ptr(ec, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
-    invoke::void_ptr(MemoryContextReset as *mut c_void, ptm)?;
+    invoke::void_ptr(MemoryContextReset as *mut sift_abi::PgNode, ptm)?;
     Ok(())
 }
 pub(crate) use pg::custom_rescan as sift_cscan_rescan;
@@ -255,9 +285,9 @@ pub fn agg_coll_det(coll: u64) -> Result<bool, SiftError> {
     if matches!(coll as u32, 0 | 950 | 951) {
         return Ok(true);
     }
-    Ok(invoke::bool_u32(get_collation_isdeterministic as *mut c_void, coll)? != 0)
+    Ok(invoke::bool_u32(get_collation_isdeterministic as *mut sift_abi::PgNode, coll)? != 0)
 }
-pub fn agg_refused_at(p: *mut c_void, why: u64, e: *mut c_void) -> bool {
+pub fn agg_refused_at(p: *mut sift_abi::PgNode, why: u64, e: *mut sift_abi::PgNode) -> bool {
     if fd_get(p, FD_AGGPLAN_WHY) == 0 {
         fd_set(p, FD_AGGPLAN_WHY, why);
         fd_set_ptr(p, FD_AGGPLAN_WHY_AT, e);
@@ -284,7 +314,7 @@ pub fn sift_agg_kind_distinct(kind: u64) -> bool {
 pub fn sift_agg_vatt_is_json(attno: i64) -> bool {
     attno >= (3 << 13)
 }
-pub fn sift_agg_col_input_attno(c: *const c_void) -> i64 {
+pub fn sift_agg_col_input_attno(c: *const sift_abi::PgNode) -> i64 {
     let attno = fd_get(c, FD_SIFTAGGCOL_ATTNO);
     let typid = fd_get(c, FD_SIFTAGGCOL_TYPID);
     let jleaf = fd_get(c, FD_SIFTAGGCOL_JLEAF);
@@ -319,7 +349,7 @@ pub fn sift_agg_col_input_attno(c: *const c_void) -> i64 {
     };
     base + jl - 1
 }
-pub fn sift_agg_col_same(a: *const c_void, b: *const c_void) -> bool {
+pub fn sift_agg_col_same(a: *const sift_abi::PgNode, b: *const sift_abi::PgNode) -> bool {
     const FDS1: [u16; 8] = [
         FD_SIFTAGGCOL_ATTNO,
         FD_SIFTAGGCOL_TYPID,
@@ -333,7 +363,7 @@ pub fn sift_agg_col_same(a: *const c_void, b: *const c_void) -> bool {
     const FDS2: [u16; 3] = [FD_SIFTAGGCOL_DIM, FD_SIFTAGGCOL_SLOT, FD_SIFTAGGCOL_DERIVE];
     fd_batch(a, FDS1) == fd_batch(b, FDS1) && fd_batch(a, FDS2) == fd_batch(b, FDS2)
 }
-pub fn sift_agg_ext_piped(x: *const c_void) -> bool {
+pub fn sift_agg_ext_piped(x: *const sift_abi::PgNode) -> bool {
     if x.is_null() {
         return false;
     }
@@ -341,7 +371,7 @@ pub fn sift_agg_ext_piped(x: *const c_void) -> bool {
     let slo = fd_get(x, FD_SIFTAGGEXT_SERIES_LO);
     (nd as i64) > 0 || (slo as i64) > 0
 }
-pub fn sift_agg_spec_free(spec: *mut c_void) -> Result<(), SiftError> {
+pub fn sift_agg_spec_free(spec: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if spec.is_null() {
         return Ok(());
     }
@@ -351,12 +381,15 @@ pub fn sift_agg_spec_free(spec: *mut c_void) -> Result<(), SiftError> {
         let _ = pg::free(ext)?;
     }
     if !route.is_null() {
-        invoke::void_ptr(route_cache::sift_agg_scope_route_free as *mut c_void, route)?;
+        invoke::void_ptr(
+            route_cache::sift_agg_scope_route_free as *mut sift_abi::PgNode,
+            route,
+        )?;
     }
     let _ = pg::free(spec)?;
     Ok(())
 }
-pub fn sift_agg_spec_reads_score(s: *const c_void) -> bool {
+pub fn sift_agg_spec_reads_score(s: *const sift_abi::PgNode) -> bool {
     let nk = fd_get(s, FD_SIFTAGGSPEC_NKEYS);
     let na = fd_get(s, FD_SIFTAGGSPEC_NAGGS);
     let kbase = fd_get(s, FD_SIFTAGGSPEC_KEY);
@@ -378,16 +411,16 @@ pub fn sift_agg_spec_reads_score(s: *const c_void) -> bool {
     }
     false
 }
-pub fn sift_agg_arg_list(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn sift_agg_arg_list(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let node = pg::target_entry(expr, 1, core::ptr::null_mut(), 0, 0)?;
     Ok(pg::list1(node)?)
 }
 pub fn sift_agg_tlist_add(
-    tlist_pp: &mut *mut c_void,
-    expr: *mut c_void,
-    name: *mut c_void,
+    tlist_pp: &mut *mut sift_abi::PgNode,
+    expr: *mut sift_abi::PgNode,
+    name: *mut sift_abi::PgNode,
     resjunk: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let cur = *tlist_pp;
     let len = list_length(cur.cast()) as i64;
     let node = pg::target_entry(expr, len + 1, name, 0, i64::from(resjunk))?;
@@ -395,7 +428,7 @@ pub fn sift_agg_tlist_add(
     *tlist_pp = nl;
     Ok(node)
 }
-pub fn sift_agg_budget_room(b: *const c_void, self_bytes: u64) -> u64 {
+pub fn sift_agg_budget_room(b: *const sift_abi::PgNode, self_bytes: u64) -> u64 {
     if b.is_null() {
         return u64::MAX;
     }
@@ -407,7 +440,12 @@ pub fn sift_agg_budget_room(b: *const c_void, self_bytes: u64) -> u64 {
     let other = reserved.saturating_sub(self_bytes);
     total.saturating_sub(other)
 }
-pub fn sift_agg_budget_update(b: *mut c_void, comp: c_int, tracked: *mut u64, new_bytes: u64) {
+pub fn sift_agg_budget_update(
+    b: *mut sift_abi::PgNode,
+    comp: c_int,
+    tracked: *mut u64,
+    new_bytes: u64,
+) {
     unsafe {
         let old = *tracked;
         *tracked = new_bytes;
@@ -438,7 +476,7 @@ pub fn sift_agg_join_keeps_side(jt: u64, outer: bool) -> bool {
         jt == 3 || jt == 2 || jt == sift_pg_sys::pg_layout().join_right_anti as u64
     }
 }
-pub fn sift_agg_join_hash_outer_first(h: *const c_void) -> bool {
+pub fn sift_agg_join_hash_outer_first(h: *const sift_abi::PgNode) -> bool {
     let jt = fd_get(h, FD_HASHPATH_JPATH_JOINTYPE);
     let par = fd_get(h, FD_HASHPATH_JPATH_PATH_PARALLEL_AWARE);
     let op = fd_ptr(h, FD_HASHPATH_JPATH_OUTERJOINPATH);
@@ -451,21 +489,21 @@ pub fn sift_agg_join_hash_outer_first(h: *const c_void) -> bool {
     }
     f64::from_bits(read::path_startup(op)) < f64::from_bits(read::path_total(ip))
 }
-pub fn sift_agg_join_merge_sorts_outer(m: *const c_void) -> Result<bool, SiftError> {
+pub fn sift_agg_join_merge_sorts_outer(m: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if fd_get(m, FD_MERGEPATH_OUTERSORTKEYS) == 0 {
         return Ok(false);
     }
     Ok(sift_merge_outer_presorted(m)? == 0)
 }
-pub fn sift_agg_join_rels_of(p: *const c_void) -> *mut c_void {
+pub fn sift_agg_join_rels_of(p: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
     let par = read::path_parent(p.cast_mut());
-    let rk = fd_get(par, FD_RELOPTINFO_RELOPTKIND);
-    let top = fd_ptr(par, FD_RELOPTINFO_ROOT_PARENT_RELIDS);
-    let rids = fd_ptr(par, FD_RELOPTINFO_RELIDS);
+    let rk = fd_get(par.cast_const().cast(), FD_RELOPTINFO_RELOPTKIND);
+    let top = fd_ptr(par.cast_const().cast(), FD_RELOPTINFO_ROOT_PARENT_RELIDS);
+    let rids = fd_ptr(par.cast_const().cast(), FD_RELOPTINFO_RELIDS);
     let src = if matches!(rk, 2 | 3 | 5) { top } else { rids };
     src
 }
-pub fn sift_agg_rte_stored(rte: *const c_void) -> bool {
+pub fn sift_agg_rte_stored(rte: *const sift_abi::PgNode) -> bool {
     let rk = fd_get(rte, FD_RANGETBLENTRY_RTEKIND);
     let rkd = fd_get(rte, FD_RANGETBLENTRY_RELKIND);
     rk == 0 && (rkd as u8 == b'r' || rkd as u8 == b'm')
@@ -474,7 +512,7 @@ pub fn sift_base_type(typid: u64) -> Result<u64, SiftError> {
     if typid < 10_000 {
         Ok(typid)
     } else {
-        invoke::u32_u32(getBaseType as *mut c_void, typid)
+        invoke::u32_u32(getBaseType as *mut sift_abi::PgNode, typid)
     }
 }
 #[repr(C)]
@@ -484,7 +522,11 @@ struct SiftBytesRaw {
     len: u32,
     cap: u32,
 }
-pub fn sift_bytes_put(b: *mut c_void, p: *const c_void, n: u32) -> Result<(), SiftError> {
+pub fn sift_bytes_put(
+    b: *mut sift_abi::PgNode,
+    p: *const sift_abi::PgNode,
+    n: u32,
+) -> Result<(), SiftError> {
     let br = unsafe { &mut *b.cast::<SiftBytesRaw>() };
     if n > 0 {
         let need = u64::from(br.len) + u64::from(n);
@@ -499,7 +541,7 @@ pub fn sift_bytes_put(b: *mut c_void, p: *const c_void, n: u32) -> Result<(), Si
             let ncap = (u64::from(br.cap) * 2).max(need).max(64).min(MAX_ALLOC) as u32;
             br.cap = ncap;
             br.buf = if br.buf.is_null() {
-                pg::context_alloc(br.cx, u64::from(ncap))?.cast()
+                pg::context_alloc(br.cx.cast(), u64::from(ncap))?.cast()
             } else {
                 pg::resize(br.buf.cast(), u64::from(ncap))?.cast()
             };
@@ -511,7 +553,10 @@ pub fn sift_bytes_put(b: *mut c_void, p: *const c_void, n: u32) -> Result<(), Si
     br.len += n;
     Ok(())
 }
-pub fn sift_card_col(s: *const c_void, col: u64) -> Result<*const c_void, SiftError> {
+pub fn sift_card_col(
+    s: *const sift_abi::PgNode,
+    col: u64,
+) -> Result<*const sift_abi::PgNode, SiftError> {
     if s.is_null() {
         return Ok(ptr::null());
     }
@@ -551,18 +596,18 @@ pub fn sift_int_key_datum(ty: u64, v: i64) -> u64 {
 pub fn sift_int_pair(a: u64, b: u64) -> bool {
     matches!(a, 21 | 23 | 20) && matches!(b, 21 | 23 | 20)
 }
-pub fn sift_plan_disabled(plan: *const c_void) -> (i64, f64) {
+pub fn sift_plan_disabled(plan: *const sift_abi::PgNode) -> (i64, f64) {
     let (dis, cost) = support::sift_plan_disabled_rs(plan);
     (i64::from(dis), cost)
 }
 pub fn sift_rank_verify_doc(
-    vis: *mut c_void,
-    slot: *mut c_void,
-    tid: *mut c_void,
+    vis: *mut sift_abi::PgNode,
+    slot: *mut sift_abi::PgNode,
+    tid: *mut sift_abi::PgNode,
     want_doc: bool,
-    doc_out: *mut *mut c_void,
-    read_doc: *mut c_void,
-    arg: *mut c_void,
+    doc_out: *mut *mut sift_abi::PgNode,
+    read_doc: *mut sift_abi::PgNode,
+    arg: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     unsafe {
         if !want_doc {
@@ -571,7 +616,13 @@ pub fn sift_rank_verify_doc(
             }
             return Ok(true);
         }
-        if invoke::bool_ptr_ptr_ptr(hooks::sift_vis_fetch as *mut c_void, vis, tid, slot)? == 0 {
+        if invoke::bool_ptr_ptr_ptr(
+            hooks::sift_vis_fetch as *mut sift_abi::PgNode,
+            vis,
+            tid,
+            slot,
+        )? == 0
+        {
             return Ok(false);
         }
         let d = invoke::ptr_ptr(read_doc, arg)?;
@@ -631,9 +682,9 @@ fn rti_pool_add(
 }
 pub fn sift_scope_pack_sjs(
     list: *const PgList,
-    pool: *mut c_void,
+    pool: *mut sift_abi::PgNode,
     nsjs_out: &mut c_int,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let n = list_length(list) as i64;
     let sjs = if n > 0 {
         pg::alloc((n as u64) * struct_size(SZ_SIFTRSSPECIALJOIN))?.cast::<SiftRsSpecialJoin>()
@@ -662,7 +713,7 @@ pub fn sift_scope_pack_sjs(
     *nsjs_out = n as i32;
     Ok(sjs.cast())
 }
-pub fn sift_star_dense_shape(sh: *const c_void) -> bool {
+pub fn sift_star_dense_shape(sh: *const sift_abi::PgNode) -> bool {
     let sp = fd_get(sh, FD_SIFTSTARSHAPE_SPARSE);
     let md = fd_get(sh, FD_SIFTSTARSHAPE_MODE);
     let nk = fd_get(sh, FD_SIFTSTARSHAPE_NKEYS);
@@ -674,12 +725,12 @@ pub fn sift_star_dense_shape(sh: *const c_void) -> bool {
     let kcls0 = unsafe { *fd_addr(sh.cast_mut(), FD_SIFTSTARSHAPE_KCLS).cast::<u32>() };
     sp == 0 && !period && !preserves && nk == 1 && kcls0 == 0 && ns == 0 && d1 == 0 && d2 == 0
 }
-pub fn sift_star_dim_peak_extra(d: *const c_void) -> u64 {
+pub fn sift_star_dim_peak_extra(d: *const sift_abi::PgNode) -> u64 {
     let b = fd_get(d, FD_SIFTSTARDIM_BYTES);
     let pb = fd_get(d, FD_SIFTSTARDIM_PEAK_BYTES);
     pb.saturating_sub(b)
 }
-pub fn sift_strip_relabel_const(mut n: *const c_void) -> *const c_void {
+pub fn sift_strip_relabel_const(mut n: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     while !n.is_null() && node_tags(n, false).0 == 16 {
         n = field_pointer(n, FD_RELABELTYPE_ARG);
     }
@@ -694,61 +745,71 @@ pub fn sift_vec_cell_size(t: u64) -> u64 {
         _ => 16,
     }
 }
-pub fn sift_vn_rewrite_aggs(e: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn sift_vn_rewrite_aggs(e: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(invoke::ptr_ptr_bool(
-        exports::sift_vn_rewrite_aggs_opts as *mut c_void,
+        exports::sift_vn_rewrite_aggs_opts as *mut sift_abi::PgNode,
         e,
         1,
     )?)
 }
-pub fn sift_vn_rewrite_tlist(tl: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn sift_vn_rewrite_tlist(
+    tl: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(invoke::ptr_ptr_bool(
-        exports::sift_vn_rewrite_tlist_opts as *mut c_void,
+        exports::sift_vn_rewrite_tlist_opts as *mut sift_abi::PgNode,
         tl,
         1,
     )?)
 }
 pub(crate) fn scalar_op(
-    op: operations::Operation,
+    op: fn(&mut operations::ApJoinExec) -> Result<(), SiftError>,
     values: &[u64],
-) -> Result<SiftApArgs, SiftError> {
-    let mut args = SiftApArgs::default().with_u(values);
+) -> Result<operations::ApJoinExec, SiftError> {
+    let mut args = operations::ApJoinExec::default().with_u(values);
     op(&mut args)?;
     Ok(args)
 }
 pub(crate) fn pointer_op<const N: usize>(
-    op: operations::Operation,
+    op: fn(&mut operations::ApJoinExec) -> Result<(), SiftError>,
     sub: u64,
-    pointers: &[*mut c_void; N],
-) -> Result<*mut c_void, SiftError> {
+    pointers: &[*mut sift_abi::PgNode; N],
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     pointer_call(op, sub, pointers, &[])
 }
 pub(crate) fn pointer_call<const N: usize>(
-    op: operations::Operation,
+    op: fn(&mut operations::ApJoinExec) -> Result<(), SiftError>,
     sub: u64,
-    pointers: &[*mut c_void; N],
+    pointers: &[*mut sift_abi::PgNode; N],
     costs: &[f64],
-) -> Result<*mut c_void, SiftError> {
-    let mut args = SiftApArgs::default().with_u(&[sub]).with_d(costs);
-    args.p[..N].copy_from_slice(&pointers.map(|p| p.cast::<c_void>()));
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let mut args = operations::ApJoinExec::default()
+        .with_u(&[sub])
+        .with_d(costs);
+    args.set_p_slice(0, pointers);
     op(&mut args)?;
-    Ok(args.p[0])
+    Ok(args.join.cast())
 }
-pub(crate) fn set_pointers<const N: usize>(node: *mut c_void, fields: [(u16, *mut c_void); N]) {
+pub(crate) fn set_pointers<const N: usize>(
+    node: *mut sift_abi::PgNode,
+    fields: [(u16, *mut sift_abi::PgNode); N],
+) {
     const {
         assert!(N <= 4);
     }
     super::client::fd_set_batch(node, fields.map(|(id, ptr)| (id, (ptr) as usize as u64)));
 }
 pub(crate) use pg::duplicate as copy_string;
-pub(crate) fn array_elements(array: *mut c_void, ty: u64) -> Result<pg::ApArrayValues, SiftError> {
+pub(crate) fn array_elements(
+    array: *mut sift_abi::PgNode,
+    ty: u64,
+) -> Result<pg::ApArrayValues, SiftError> {
     let info = pg::type_layout(ty as u32)?;
     pg::array_values(array, ty, info.len, info.byval as i64, info.align as i64)
 }
 pub(crate) fn new_node<const N: usize>(
     tag: u64,
     fields: [(u16, u64); N],
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     const {
         assert!(N <= 4);
     }
@@ -757,12 +818,12 @@ pub(crate) fn new_node<const N: usize>(
     Ok(node)
 }
 pub(crate) fn scalar_array(
-    left: *mut c_void,
-    right: *mut c_void,
+    left: *mut sift_abi::PgNode,
+    right: *mut sift_abi::PgNode,
     operator: u64,
     function: u64,
     collation: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let args = pg::list2(left, right)?;
     let expr = new_node(
         18,
@@ -782,7 +843,7 @@ pub(crate) fn extern_param(
     typ: u64,
     typmod: u64,
     coll: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let node = new_node(
         8,
         [

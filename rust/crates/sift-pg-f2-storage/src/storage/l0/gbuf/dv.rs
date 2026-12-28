@@ -18,6 +18,7 @@ use crate::f2::storage::l0::gbuf::{
 };
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::handles::SiftF2PartPin;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::gbuf_algo::{
     DvCovMatchesArgs, DvDescSnap, dv_cov_granule_clean, dv_cov_matches, dv_desc_is_older,
@@ -307,8 +308,12 @@ fn pin_dv_cov_clean(
         Ok(false)
     }
 }
-pub unsafe extern "C" fn sift_f2_pin_dv(p_0: *mut HostRel, p_1: *mut c_void) -> *const CDv {
-    unsafe { pg_result_out(p_0, core::ptr::null(), |out| sift_r3_pin_dv(p_0, p_1, out)) }
+pub unsafe extern "C" fn sift_f2_pin_dv(p_0: *mut HostRel, p_1: *mut SiftF2PartPin) -> *const CDv {
+    unsafe {
+        pg_result_out(p_0, core::ptr::null(), |out| {
+            sift_r3_pin_dv(p_0, p_1.cast(), out)
+        })
+    }
 }
 pub unsafe fn sift_r3_pin_dv(
     rel: *mut HostRel,
@@ -321,12 +326,12 @@ pub unsafe fn sift_r3_pin_dv(
 }
 pub unsafe extern "C" fn sift_f2_pin_dv_granule(
     p_0: *mut HostRel,
-    p_1: *mut c_void,
+    p_1: *mut SiftF2PartPin,
     p_2: u32,
 ) -> *const CDvGran {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
-            crate::guard::run_ffi(eb, || sift_r3_pin_dv_granule(p_0, p_1, p_2, out))
+            crate::guard::run_ffi(eb, || sift_r3_pin_dv_granule(p_0, p_1.cast(), p_2, out))
         })
     }
 }

@@ -94,7 +94,7 @@ pub unsafe extern "C" fn sift_dsm_test_register(
     let mut r = EntryNamedSegment::default();
     r.p0 = name.cast_mut().cast();
     r.u64s_0 = size as u64;
-    r.p1 = (init as *const ()).cast_mut().cast();
+    r.init = Some(init);
     unsafe { pg_global::call(|err| r.call(err)) };
 }
 pub unsafe extern "C" fn sift_dsm_try_warm(

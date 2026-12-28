@@ -17,24 +17,27 @@ use sift_agg_vexpr::dim_cache_keyed::{
     probe_key_hash, unpack_shm_probe_val,
 };
 use sift_host::SiftError;
-fn store_hit_slot(k: *mut c_void, rbytes: &[u8]) -> Result<*mut c_void, sift_host::SiftError> {
+fn store_hit_slot(
+    k: *mut sift_abi::PgNode,
+    rbytes: &[u8],
+) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
     let mut st = CDkArgs {
-        k,
+        k: k.cast(),
         bytes_a: rbytes.as_ptr(),
         u32_a: rbytes.len() as u32,
         ..CDkArgs::default()
     };
     keyed_store_hit(&mut st)?;
-    Ok(st.ptr_a)
+    Ok(st.ptr_a.cast())
 }
 fn fill_probe_key_via_host(
-    k: *mut c_void,
+    k: *mut sift_abi::PgNode,
     generation: u64,
     key_ptr: *const u8,
     klen: u32,
 ) -> Result<(CShmKeyedProbeKey, u64), sift_host::SiftError> {
     let mut a = CDkArgs {
-        k,
+        k: k.cast(),
         bytes_a: key_ptr,
         u32_a: klen,
         ..CDkArgs::default()
@@ -52,7 +55,7 @@ fn fill_probe_key_via_host(
 }
 #[derive(Debug)]
 pub struct KeyedShmOpenRunArgs<'a0, 'a1, 'a2, 'a3> {
-    pub k: *mut c_void,
+    pub k: *mut sift_abi::PgNode,
     pub set: u32,
     pub sk: &'a0 CShmKeyedScopeKey,
     pub cur_expr: u64,
@@ -61,7 +64,7 @@ pub struct KeyedShmOpenRunArgs<'a0, 'a1, 'a2, 'a3> {
     pub limit_bytes: usize,
     pub g_out: &'a1 mut u64,
     pub st_out: &'a2 mut CSiftConnStamp,
-    pub c_out: &'a3 mut *mut c_void,
+    pub c_out: &'a3 mut *mut sift_abi::PgNode,
 }
 pub fn keyed_shm_open_run(
     KeyedShmOpenRunArgs {
@@ -78,7 +81,7 @@ pub fn keyed_shm_open_run(
     }: KeyedShmOpenRunArgs<'_, '_, '_, '_>,
 ) -> Result<bool, SiftError> {
     let mut a = CDkArgs {
-        k,
+        k: k.cast(),
         u32_a: set,
         skey: *sk,
         u64_a: cur_expr,
@@ -92,7 +95,7 @@ pub fn keyed_shm_open_run(
     let mut readable = false;
     if a.flag_b {
         let mut ra = CDkArgs {
-            k,
+            k: k.cast(),
             stamp: found_stamp,
             ..CDkArgs::default()
         };
@@ -102,7 +105,7 @@ pub fn keyed_shm_open_run(
     if !readable {
         let mut stale_gen = found_gen;
         let mut sa = CDkArgs {
-            k,
+            k: k.cast(),
             ..CDkArgs::default()
         };
         keyed_stamp(&mut sa)?;
@@ -111,7 +114,7 @@ pub fn keyed_shm_open_run(
         }
         loop {
             let mut ua = CDkArgs {
-                k,
+                k: k.cast(),
                 u32_a: set,
                 skey: *sk,
                 u64_a: cur_expr,
@@ -127,7 +130,7 @@ pub fn keyed_shm_open_run(
                 break;
             }
             let mut ra = CDkArgs {
-                k,
+                k: k.cast(),
                 stamp: ua.stamp,
                 ..CDkArgs::default()
             };
@@ -142,30 +145,30 @@ pub fn keyed_shm_open_run(
     }
     let cache = Box::into_raw(Box::new(KeyedLocalCache::new(limit_bytes))).cast::<c_void>();
     let mut reg = CDkArgs {
-        k,
+        k: k.cast(),
         ptr_a: cache,
         ..CDkArgs::default()
     };
     if let Err(e) = keyed_setup_shm_local(&mut reg) {
-        unsafe { keyed_local_drop(cache) };
+        unsafe { keyed_local_drop(cache.cast()) };
         return Err(e);
     }
     *g_out = found_gen;
     *st_out = found_stamp;
-    *c_out = cache;
+    *c_out = cache.cast();
     Ok(true)
 }
 fn keyed_probe_run(
-    k: *mut c_void,
-    outer: *mut c_void,
+    k: *mut sift_abi::PgNode,
+    outer: *mut sift_abi::PgNode,
     shm_active: bool,
     shm_gen: u64,
-    local_cache: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    local_cache: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let mut ex = CDkArgs {
-            k,
-            ptr_a: outer,
+            k: k.cast(),
+            ptr_a: outer.cast(),
             ..CDkArgs::default()
         };
         keyed_extract_key(&mut ex)?;
@@ -185,7 +188,7 @@ fn keyed_probe_run(
             if (klen as usize) <= KEYED_INLINE_CAP {
                 let (pkey, phash) = fill_probe_key_via_host(k, shm_gen, key_ptr, klen)?;
                 let mut lu = CDkArgs {
-                    k,
+                    k: k.cast(),
                     pkey,
                     u64_a: phash,
                     ..CDkArgs::default()
@@ -211,18 +214,18 @@ fn keyed_probe_run(
             }
         } else {
             let mut lf = CDkArgs {
-                k,
+                k: k.cast(),
                 bytes_a: key_ptr,
                 u32_a: klen,
                 ..CDkArgs::default()
             };
             keyed_local_probe_find(&mut lf)?;
             if lf.flag_b {
-                return Ok(lf.ptr_a);
+                return Ok(lf.ptr_a.cast());
             }
         }
         let mut ri = CDkArgs {
-            k,
+            k: k.cast(),
             ..CDkArgs::default()
         };
         keyed_run_inner(&mut ri)?;
@@ -235,7 +238,7 @@ fn keyed_probe_run(
             cache.insert(kbytes, rbytes, true);
         } else if !ri.flag_b {
             let mut kp = CDkArgs {
-                k,
+                k: k.cast(),
                 bytes_a: key_ptr,
                 u32_a: klen,
                 bytes_b: ri.bytes_a,
@@ -244,12 +247,12 @@ fn keyed_probe_run(
             };
             keyed_local_probe_keep(&mut kp)?;
         }
-        Ok(ri.ptr_a)
+        Ok(ri.ptr_a.cast())
     }
 }
 #[derive(Debug)]
 pub struct KeyedCloseRunArgs {
-    pub k: *mut c_void,
+    pub k: *mut sift_abi::PgNode,
     pub shm_active: bool,
     pub shm_gen: u64,
     pub shm_expr_open: u64,
@@ -257,7 +260,7 @@ pub struct KeyedCloseRunArgs {
     pub local_expr_open: u64,
     pub local_type_open: u64,
     pub type_sensitive: bool,
-    pub local_cache: *const c_void,
+    pub local_cache: *const sift_abi::PgNode,
 }
 pub fn keyed_close_run(
     KeyedCloseRunArgs {
@@ -274,7 +277,7 @@ pub fn keyed_close_run(
 ) -> Result<(), SiftError> {
     if !shm_active {
         let mut ca = CDkArgs {
-            k,
+            k: k.cast(),
             ..CDkArgs::default()
         };
         return keyed_close_fallback(&mut ca);
@@ -288,7 +291,7 @@ pub fn keyed_close_run(
         return Ok(());
     }
     let mut g = CDkArgs {
-        k,
+        k: k.cast(),
         ..CDkArgs::default()
     };
     keyed_publish_guards(&mut g)?;
@@ -332,7 +335,7 @@ pub fn keyed_close_run(
             *dst = src as c_char;
         }
         let mut ins = CDkArgs {
-            k,
+            k: k.cast(),
             pkey,
             pval,
             u64_a: phash,
@@ -341,53 +344,53 @@ pub fn keyed_close_run(
         keyed_shm_insert(&mut ins)?;
     }
     CDkArgs {
-        k,
+        k: k.cast(),
         ..CDkArgs::default()
     };
     keyed_shm_note_bytes()
 }
 pub fn keyed_next_run(
-    k: *mut c_void,
+    k: *mut sift_abi::PgNode,
     shm_active: bool,
     shm_gen: u64,
-    local_cache: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    local_cache: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut st = CDkArgs {
-        k,
+        k: k.cast(),
         ..CDkArgs::default()
     };
     keyed_next_start(&mut st)?;
-    let mut inner_slot: *mut c_void = ptr::null_mut();
+    let mut inner_slot: *mut sift_abi::PgNode = ptr::null_mut();
     loop {
         let mut oa = CDkArgs {
-            k,
+            k: k.cast(),
             ..CDkArgs::default()
         };
         keyed_next_outer(&mut oa)?;
         if !oa.flag_a {
             break;
         }
-        let hit = keyed_probe_run(k, oa.ptr_a, shm_active, shm_gen, local_cache)?;
+        let hit = keyed_probe_run(k, oa.ptr_a.cast(), shm_active, shm_gen, local_cache)?;
         if !hit.is_null() {
             inner_slot = hit;
             break;
         }
         if !oa.ptr_b.is_null() {
-            inner_slot = oa.ptr_b;
+            inner_slot = oa.ptr_b.cast();
             break;
         }
     }
     let mut fin = CDkArgs {
-        k,
-        ptr_a: inner_slot,
+        k: k.cast(),
+        ptr_a: inner_slot.cast(),
         ..CDkArgs::default()
     };
     keyed_next_finish(&mut fin)?;
-    Ok(fin.ptr_a)
+    Ok(fin.ptr_a.cast())
 }
-pub fn keyed_fallback_open_run(k: *mut c_void) -> Result<bool, SiftError> {
+pub fn keyed_fallback_open_run(k: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut a = CDkArgs {
-        k,
+        k: k.cast(),
         ..CDkArgs::default()
     };
     keyed_fallback_open(&mut a)?;

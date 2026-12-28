@@ -59,7 +59,7 @@ pub unsafe extern "C" fn sift_f2_amrescan(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_amrescan(scan, scankey, nscankeys, orderbys, norderbys, eb)
+            sift_r3_rs_amrescan(scan.cast(), scankey, nscankeys, orderbys, norderbys, eb)
         });
     }
 }
@@ -96,7 +96,7 @@ pub unsafe extern "C" fn sift_f2_amgetbitmap(
     r
 }
 pub unsafe extern "C" fn sift_f2_amendscan(scan: *mut c_void) {
-    unsafe { pg_global::call(|eb| sift_r3_rs_amendscan(scan, eb)) };
+    unsafe { pg_global::call(|eb| sift_r3_rs_amendscan(scan.cast(), eb)) };
 }
 pub unsafe extern "C" fn sift_f2_deferred_leaf_zone(
     ctx: *mut c_void,
@@ -224,7 +224,7 @@ pub unsafe fn sift_f2_zones_answer(
 }
 pub unsafe extern "C" fn sift_f2_ord_gettuple(scan: *mut sift_abi::HostF2Scan, dir: c_int) -> bool {
     unsafe {
-        let s: *mut c_void = (*scan.cast::<IndexScanPrefix>()).opaque;
+        let s = (*scan.cast::<IndexScanPrefix>()).opaque;
         let mut r = false;
         pg_global::call(|eb| sift_r3_rs_f2_ord_gettuple(scan, s, dir, &mut r, eb));
         r
@@ -232,13 +232,13 @@ pub unsafe extern "C" fn sift_f2_ord_gettuple(scan: *mut sift_abi::HostF2Scan, d
 }
 pub unsafe extern "C" fn sift_f2_ord_markpos(scan: *mut c_void) {
     unsafe {
-        let s: *mut c_void = (*scan.cast::<IndexScanPrefix>()).opaque;
+        let s = (*scan.cast::<IndexScanPrefix>()).opaque;
         pg_global::call(|eb| sift_r3_rs_f2_ord_markpos(s, eb));
     }
 }
 pub unsafe extern "C" fn sift_f2_ord_restrpos(scan: *mut sift_abi::HostF2Scan) {
     unsafe {
-        let s: *mut c_void = (*scan.cast::<IndexScanPrefix>()).opaque;
+        let s = (*scan.cast::<IndexScanPrefix>()).opaque;
         pg_global::call(|eb| sift_r3_rs_f2_ord_restrpos(scan, s, eb));
     }
 }
@@ -273,14 +273,14 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_table(
     unsafe {
         pg_global::call(|eb| {
             sift_r3_rs_agg_scan_table(SiftR3RsAggScanTableArgs {
-                spec: sp,
+                spec: sp.cast(),
                 g,
                 rel,
                 quals: q.cast(),
                 snap: sn.cast(),
                 skip: sk,
                 nskip: nsk,
-                stats,
+                stats: stats.cast(),
                 star: st,
                 next_chunk: nc,
                 chunk_arg: ca,
@@ -290,25 +290,25 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_table(
     }
 }
 pub(crate) unsafe extern "C" fn sift_agg_fold_begin(
-    sp: *const c_void,
-    g: *mut c_void,
-    h: *mut c_void,
+    sp: *const sift_pg_agg_exec::abi::spec::CSiftAggSpec,
+    g: *mut sift_pg_agg_exec::group::abi::CSiftAggGroup,
+    h: *mut sift_abi::HostRel,
     idx: *mut sift_abi::HostRel,
     sn: *mut sift_abi::HostSnap,
-    st: *mut c_void,
-    rc: *const c_void,
+    st: *mut sift_pg_agg_exec::abi::spec::CSiftAggScanStats,
+    rc: sift_pg_agg_exec::abi::spec::HybridRecheck,
     ra: *mut c_void,
-) -> *mut c_void {
+) -> *mut sift_abi::handles::SiftAggScan {
     let mut f = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
             sift_r3_rs_agg_fold_begin(SiftR3RsAggFoldBeginArgs {
-                spec: sp,
-                g,
-                heap: h.cast(),
+                spec: sp.cast(),
+                g: g.cast(),
+                heap: h,
                 index: idx,
                 snap: sn,
-                stats: st,
+                stats: st.cast(),
                 recheck: rc,
                 recheck_arg: ra,
                 out: &mut f,
@@ -316,23 +316,23 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_begin(
             })
         });
     }
-    f
+    f.cast()
 }
 pub(crate) unsafe extern "C" fn sift_agg_fold_batch_scored(
-    s: *mut c_void,
+    s: *mut sift_abi::handles::SiftAggScan,
     t: *const u64,
     l: *const u64,
     m: *const u64,
     v: *const c_void,
     sc: *const f32,
     tot: c_int,
-    vt: *const c_void,
+    vt: sift_pg_agg_exec::abi::spec::HybridTrusted,
     va: *mut c_void,
 ) {
     unsafe {
         pg_global::call(|eb| {
             sift_r3_rs_agg_fold_batch_scored(SiftR3RsAggFoldBatchScoredArgs {
-                s,
+                s: s.cast(),
                 tid: t,
                 live: l,
                 maybe: m,
@@ -346,8 +346,8 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_batch_scored(
         });
     }
 }
-pub(crate) unsafe extern "C" fn sift_agg_fold_end(s: *mut c_void) {
-    unsafe { pg_global::call(|eb| sift_r3_rs_agg_fold_end(s, eb)) };
+pub(crate) unsafe extern "C" fn sift_agg_fold_end(s: *mut sift_abi::handles::SiftAggScan) {
+    unsafe { pg_global::call(|eb| sift_r3_rs_agg_fold_end(s.cast(), eb)) };
 }
 pub(crate) unsafe extern "C" fn sift_agg_scan_run_arms(
     c: *mut c_void,
@@ -457,7 +457,7 @@ pub unsafe fn sift_f2_walk_units_frontier(
             sift_r3_rs_walk_units_frontier(SiftR3RsWalkUnitsFrontierArgs {
                 rel,
                 s,
-                plan,
+                plan: plan.cast(),
                 snap,
                 staged,
                 nstaged,

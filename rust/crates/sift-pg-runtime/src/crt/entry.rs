@@ -236,36 +236,6 @@ unsafe extern "C" {
     static mut sift_vacuum_rewrite_limit: c_int;
     static mut sift_format_24_compat: c_int;
     static sift_cpu: CSiftCpu;
-    pub(super) fn sysconf(name: c_int) -> c_long;
-    pub(super) fn pg_get_timezone_offset(tz: *const c_void, gmtoff: *mut c_long) -> bool;
-    pub(super) fn pg_next_dst_boundary(
-        timep: *const i64,
-        before_gmtoff: *mut c_long,
-        before_isdst: *mut c_int,
-        boundary: *mut i64,
-        after_gmtoff: *mut c_long,
-        after_isdst: *mut c_int,
-        tz: *const c_void,
-    ) -> c_int;
-    pub(super) fn j2date(jd: c_int, year: *mut c_int, month: *mut c_int, day: *mut c_int);
-    pub(super) fn DetermineTimeZoneOffset(tm: *mut PgTm, tzp: *mut c_void) -> c_int;
-    fn sift_quarantine_plan_init();
-    fn sift_col_init();
-    fn sift_bm25_maint_init();
-    fn sift_tier_define_gucs();
-    fn sift_pushdown_init();
-    fn sift_quarantine_main(arg: usize);
-    fn sift_planner_init();
-    fn sift_hybrid_init();
-    fn sift_agg_cte_init();
-    fn sift_agg_order_init();
-    fn sift_agg_proj_sort_plan_init();
-    fn sift_f2_ord_plan_init();
-    fn sift_agg_define_gucs();
-    fn sift_f2_agg_format_init();
-    fn sift_gpu_agg_init_gucs();
-    fn sift_tbl_init();
-    fn sift_vm_xlog_init();
     #[cfg(feature = "testing")]
     fn sift_agg_define_test_gucs();
     #[cfg(feature = "testing")]
@@ -289,24 +259,44 @@ unsafe extern "C" {
         n: *mut c_int,
     ) -> *const u8;
 }
+sift_pg_base::pg_extern! {
+    pub(super) fn sysconf(name: c_int) -> c_long;
+    pub(super) fn pg_get_timezone_offset(tz: *const c_void, gmtoff: *mut c_long) -> bool;
+    pub(super) fn pg_next_dst_boundary(timep: *const i64, before_gmtoff: *mut c_long, before_isdst: *mut c_int, boundary: *mut i64, after_gmtoff: *mut c_long, after_isdst: *mut c_int, tz: *const c_void) -> c_int;
+    pub(super) fn j2date(jd: c_int, year: *mut c_int, month: *mut c_int, day: *mut c_int);
+    pub(super) fn DetermineTimeZoneOffset(tm: *mut PgTm, tzp: *mut c_void) -> c_int;
+    fn sift_quarantine_plan_init();
+    fn sift_col_init();
+    fn sift_bm25_maint_init();
+    fn sift_tier_define_gucs();
+    fn sift_pushdown_init();
+    fn sift_quarantine_main(arg: usize);
+    fn sift_planner_init();
+    fn sift_hybrid_init();
+    fn sift_agg_cte_init();
+    fn sift_agg_order_init();
+    fn sift_agg_proj_sort_plan_init();
+    fn sift_f2_ord_plan_init();
+    fn sift_agg_define_gucs();
+    fn sift_f2_agg_format_init();
+    fn sift_gpu_agg_init_gucs();
+    fn sift_tbl_init();
+    fn sift_vm_xlog_init();
+}
 pub(super) use crate::bm25::pg_a::ts::sift_analyze_validate_stemmer;
 use crate::bm25::pg_b::exports::{
     sift_maint_worker_main, sift_read_promote_worker_main, sift_wbuf_init,
 };
 use crate::crt::host::cache_prog::sift_cache_budget_define_gucs;
-#[cfg(feature = "testing")]
-use crate::crt::host::misc::sift_limits_init;
-#[cfg(feature = "testing")]
-use crate::crt::host::misc::sift_memcensus_init;
 use crate::crt::host::misc::{sift_build_guard_init, sift_explain_init};
+#[cfg(feature = "testing")]
+use crate::crt::host::misc::{sift_limits_init, sift_memcensus_init};
 use crate::crt::host::shm_budget::sift_shm_budget_define_gucs;
 use crate::crt::host::worker_par::{
     sift_dispatch_begin, sift_dispatch_end, sift_ops_init, sift_worker_init,
 };
 #[cfg(feature = "testing")]
-use crate::crt::test::gucs::sift_handler_test_gucs;
-#[cfg(feature = "testing")]
-use crate::crt::test::gucs::sift_memtrack_define_test_gucs;
+use crate::crt::test::gucs::{sift_handler_test_gucs, sift_memtrack_define_test_gucs};
 #[cfg(feature = "testing")]
 use crate::crt::test::mem_leak::sift_leak_test_init;
 use crate::f1::dml::vac_exec::{sift_tbl_maint_worker_main, sift_tbl_settle_worker_main};
@@ -390,94 +380,18 @@ unsafe extern "C" fn rs_cpu_rebind_cb(cpu: *const CSiftCpu) {
         }
     }
 }
-unsafe extern "C" {
-    pub(super) fn sift_register_guc_bool(
-        name: *const c_char,
-        brief: *const c_char,
-        detail: *const c_char,
-        var: *mut bool,
-        boot: bool,
-        ctx: i32,
-        check: *mut c_void,
-        assign: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_register_guc_int(
-        name: *const c_char,
-        brief: *const c_char,
-        detail: *const c_char,
-        var: *mut i32,
-        boot: i32,
-        min: i32,
-        max: i32,
-        ctx: i32,
-        flags: i32,
-        check: *mut c_void,
-        assign: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_register_guc_enum(
-        name: *const c_char,
-        brief: *const c_char,
-        detail: *const c_char,
-        var: *mut i32,
-        boot: i32,
-        opts: *const PgConfigEnumEntry,
-        ctx: i32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_register_refresh_scale(
-        var: *mut f64,
-        ctx: i32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_register_prefix(prefix: *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
-    pub(super) fn sift_register_relopt_bool(
-        kind: u32,
-        name: *const c_char,
-        description: *const c_char,
-        def: bool,
-        lock: i32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_register_relopt_int(
-        kind: u32,
-        name: *const c_char,
-        description: *const c_char,
-        def: i32,
-        min: i32,
-        max: i32,
-        lock: i32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_register_relopt_real(
-        kind: u32,
-        name: *const c_char,
-        description: *const c_char,
-        def: f64,
-        min: f64,
-        max: f64,
-        lock: i32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_register_relopt_str(
-        kind: u32,
-        name: *const c_char,
-        description: *const c_char,
-        validator: *mut c_void,
-        lock: i32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_register_relopt_kind(kind: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
-    pub(super) fn sift_register_relopt_enum(
-        kind: u32,
-        name: *const c_char,
-        description: *const c_char,
-        members: *mut PgReloptEnumEltDef,
-        hint: *const c_char,
-        lock: i32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_status! {
+    pub(super) fn sift_register_guc_bool(name: *const c_char, brief: *const c_char, detail: *const c_char, var: *mut bool, boot: bool, ctx: i32, check: *mut c_void, assign: *mut c_void);
+    pub(super) fn sift_register_guc_int(name: *const c_char, brief: *const c_char, detail: *const c_char, var: *mut i32, boot: i32, min: i32, max: i32, ctx: i32, flags: i32, check: *mut c_void, assign: *mut c_void);
+    pub(super) fn sift_register_guc_enum(name: *const c_char, brief: *const c_char, detail: *const c_char, var: *mut i32, boot: i32, opts: *const PgConfigEnumEntry, ctx: i32);
+    pub(super) fn sift_register_refresh_scale(var: *mut f64, ctx: i32);
+    pub(super) fn sift_register_prefix(prefix: *const c_char);
+    pub(super) fn sift_register_relopt_bool(kind: u32, name: *const c_char, description: *const c_char, def: bool, lock: i32);
+    pub(super) fn sift_register_relopt_int(kind: u32, name: *const c_char, description: *const c_char, def: i32, min: i32, max: i32, lock: i32);
+    pub(super) fn sift_register_relopt_real(kind: u32, name: *const c_char, description: *const c_char, def: f64, min: f64, max: f64, lock: i32);
+    pub(super) fn sift_register_relopt_str(kind: u32, name: *const c_char, description: *const c_char, validator: *mut c_void, lock: i32);
+    pub(super) fn sift_register_relopt_kind(kind: *mut u32);
+    pub(super) fn sift_register_relopt_enum(kind: u32, name: *const c_char, description: *const c_char, members: *mut PgReloptEnumEltDef, hint: *const c_char, lock: i32);
 }
 unsafe fn register_setting(
     name: &'static CStr,

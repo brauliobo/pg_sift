@@ -3,10 +3,10 @@ use crate::f2::scope::unnest::run::cols::{count_grans, sift_f2_unnest_close};
 use crate::f2::scope::unnest::run::{
     UnnestOpenRunInnerArgs, unnest_batch_inner, unnest_open_run_inner,
 };
+use crate::host::sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule;
 use crate::host::{
     sift_f2_pull_stats, sift_f2_staged_index, sift_r3_rs_pull_begin_units, sift_r3_rs_pull_end,
     sift_r3_rs_pull_next, sift_r3_rs_pull_unit,
-    sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule,
 };
 use crate::shared::{CSiftAggScanStats, CSiftAggSpec};
 use core::ffi::{c_int, c_void};
@@ -23,7 +23,10 @@ struct UMorselState {
     cx: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 }
-unsafe extern "C" fn um_try_granule(arg: *mut c_void, offer: *const c_void) -> bool {
+unsafe extern "C" fn um_try_granule(
+    arg: *mut c_void,
+    offer: *const sift_abi::handles::SiftF2GranOffer,
+) -> bool {
     unsafe {
         let p = &mut *arg.cast::<UMorselState>();
         let mut eb = SiftErrBuf::uninit_header();
@@ -53,11 +56,11 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
     spec: *const CSiftAggSpec,
     heap: *mut HostRel,
     index: *mut HostRel,
-    keys: *mut c_void,
+    keys: *mut sift_abi::handles::ScanKeyData,
     nkeys: i32,
     snap: *mut sift_abi::HostSnap,
     stats: *mut CSiftAggScanStats,
-    star: *mut c_void,
+    star: *mut sift_abi::handles::SiftAggStarRun,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -100,7 +103,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
             nkeys,
             snap,
             stats,
-            star,
+            star: star.cast(),
             err,
         });
         u_pg_mcxt_ctx(old, 2);
@@ -116,8 +119,8 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
     }
 }
 pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
-    scan: *mut c_void,
-    router: *const c_void,
+    scan: *mut sift_abi::handles::SiftAggScan,
+    router: *const sift_abi::handles::SiftScopeRouter,
     bytes: usize,
     emit: *const c_void,
     arg: *mut c_void,
@@ -145,7 +148,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
             heap: p.heap,
             index: p.index,
             snap: p.u.snap,
-            r: router,
+            r: router.cast(),
             bytes,
             emit,
             arg,
@@ -181,7 +184,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
             ));
             out
         } else {
-            sift_f2_staged_index(staged, nstaged as i32).cast()
+            sift_f2_staged_index(staged, nstaged as c_int).cast()
         };
         let old = u_pg_mcxt_ctx(p.cx, 2);
         let st = sift_r3_rs_pull_begin_units(p.index, p.u.snap, &p.u.ps, lk, &mut p.u.pull, err);
@@ -190,9 +193,9 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
     }
 }
 pub unsafe extern "C" fn sift_rs_unnest_morsel_run(
-    scan: *mut c_void,
-    into: *mut c_void,
-    hdr: *const c_void,
+    scan: *mut sift_abi::handles::SiftAggScan,
+    into: *mut sift_abi::handles::SiftAggGroup,
+    hdr: *const sift_abi::handles::SiftParPartHdr,
     first: u32,
     n: u32,
     err: *mut SiftErrBuf,
@@ -204,8 +207,8 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_run(
         }
         p.err = err;
         let since = *sift_f2_pull_stats(p.u.pull).cast::<CUnPullStats>();
-        (*p.u.pipe).group = into;
-        let mut st = sift_r3_rs_pull_unit(p.u.pull, hdr, first, n, err);
+        (*p.u.pipe).group = into.cast();
+        let mut st = sift_r3_rs_pull_unit(p.u.pull, hdr.cast(), first, n, err);
         if st == SiftStatus::Ok {
             loop {
                 let mut b = ptr::null();
@@ -227,7 +230,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_run(
     }
 }
 pub unsafe extern "C" fn sift_rs_unnest_morsel_end(
-    scan: *mut c_void,
+    scan: *mut sift_abi::handles::SiftAggScan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

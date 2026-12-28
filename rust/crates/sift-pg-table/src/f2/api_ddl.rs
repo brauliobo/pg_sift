@@ -1,7 +1,8 @@
 use crate::common::{rs_out, rs_void};
 use crate::leaf::aux::scan_rel as sift_pg_tbl_scan_rel;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_abi::handles::{AlterTableStmt, SampleScanState};
 use sift_pg_base::pg::externs::sift_r3_host_rel_oid;
 use sift_pg_base::pg::frame::pg_result_out;
 /* ---- ops & upgrade ---- */
@@ -27,12 +28,12 @@ pub unsafe extern "C" fn sift_tbl_f2_row_ends_c(
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_key_leaf_c(
-    st: *const c_void,
+    st: *const crate::types::CSiftF2Store,
     att: c_int,
     key: *const c_char,
     len: c_int,
 ) -> c_int {
-    unsafe { crate::am::ops_upgrade::sift_rs_tbl_f2_key_leaf(st, att, key, len) }
+    unsafe { crate::am::ops_upgrade::sift_rs_tbl_f2_key_leaf(st.cast(), att, key, len) }
 }
 pub extern "C" fn sift_tbl_v2_init() {
     crate::am::ops_upgrade::sift_rs_tbl_v2_init();
@@ -50,7 +51,7 @@ pub unsafe extern "C" fn sift_tbl_f2_build_col_remap(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     cx: *mut sift_abi::HostMemCtx,
-) -> *const c_void {
+) -> *const crate::types::CSiftColRemap {
     unsafe {
         crate::common::tbl_pg_out(rel, ptr::null(), |out| {
             crate::leaf::aux::def_build_col_remap_try(store, rel, part, cx, out)
@@ -91,7 +92,10 @@ pub unsafe extern "C" fn sift_tbl_f2_paths_ready(
     }
 }
 /* ---- wide blobs ---- */
-pub unsafe extern "C" fn sift_tbl_blob_spill_rows(rel: *mut sift_abi::HostRel, rb: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_blob_spill_rows(
+    rel: *mut sift_abi::HostRel,
+    rb: *mut crate::types::CSiftRowBuf,
+) {
     unsafe {
         crate::common::tbl_pg_void(rel, || {
             crate::f2::blob::sift_rs_tbl_blob_spill_rows(rel, rb)
@@ -116,7 +120,7 @@ pub unsafe extern "C" fn sift_tbl_blob_release_ref(
     rel: *mut sift_abi::HostRel,
     ref_bytes: *const c_char,
     ref_len: u32,
-    release: *mut c_void,
+    release: *mut crate::leaf::CExtVec,
 ) {
     unsafe {
         rs_void(rel, |eb| {
@@ -128,10 +132,10 @@ pub unsafe extern "C" fn sift_tbl_blob_release_ref(
 }
 pub unsafe extern "C" fn sift_tbl_blob_reclaim(
     rel: *mut sift_abi::HostRel,
-    _store: *const c_void,
-    view: *const c_void,
+    _store: *const crate::types::CSiftF2Store,
+    view: *const sift_pg_col::host::types::CGranuleView,
     dropped_mask: *const u64,
-    release: *mut c_void,
+    release: *mut crate::leaf::CExtVec,
 ) {
     unsafe {
         crate::common::tbl_pg_void(rel, || {
@@ -145,25 +149,32 @@ pub unsafe extern "C" fn sift_tbl_f2_nvblocks(rel: *mut sift_abi::HostRel) -> u6
 }
 pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_block(
     scan: *mut sift_abi::HostScan,
-    scanstate: *mut c_void,
+    scanstate: *mut SampleScanState,
 ) -> bool {
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         crate::common::tbl_pg_out(rel.cast(), false, |out| {
-            crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_block(scan, scanstate, out)
+            crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_block(
+                scan,
+                scanstate.cast(),
+                out,
+            )
         })
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_tuple(
     scan: *mut sift_abi::HostScan,
-    scanstate: *mut c_void,
+    scanstate: *mut SampleScanState,
     slot: *mut sift_abi::HostSlot,
 ) -> bool {
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         crate::common::tbl_pg_out(rel.cast(), false, |out| {
             crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_tuple(
-                scan, scanstate, slot, out,
+                scan,
+                scanstate.cast(),
+                slot,
+                out,
             )
         })
     }
@@ -195,24 +206,34 @@ pub unsafe extern "C" fn sift_tbl_f2_build_col_map(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     cx: *mut sift_abi::HostMemCtx,
-) -> *mut c_void {
+) -> *mut crate::common::CSiftF2ColMap {
     unsafe {
         rs_out(rel, ptr::null_mut(), |out, eb| {
-            crate::f2::ddl::sift_rs_tbl_f2_build_col_map(store, rel, part, cx, out, eb)
+            crate::f2::ddl::sift_rs_tbl_f2_build_col_map(store, rel, part, cx, out.cast(), eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_flush_all_slabs(rel: *mut sift_abi::HostRel) {
     unsafe { crate::common::tbl_pg_void(rel, || crate::leaf::ddl::ddl_flush_all_slabs_try(rel)) }
 }
-pub unsafe extern "C" fn sift_tbl_f2_ddl_before(rel: *mut sift_abi::HostRel, stmt: *mut c_void) {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_tbl_f2_ddl_before(
+    rel: *mut sift_abi::HostRel,
+    stmt: *mut AlterTableStmt,
+) {
     unsafe {
-        crate::common::tbl_pg_void(rel, || crate::f2::ddl::sift_rs_tbl_f2_ddl_before(rel, stmt))
+        crate::common::tbl_pg_void(rel, || {
+            crate::f2::ddl::sift_rs_tbl_f2_ddl_before(rel, stmt.cast())
+        })
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_ddl_after(
     rel: *mut sift_abi::HostRel,
-    parsetree: *mut c_void,
+    parsetree: *mut sift_abi::PgNode,
 ) {
-    unsafe { crate::common::tbl_pg_void(rel, || crate::leaf::ddl::ddl_after_try(rel, parsetree)) }
+    unsafe {
+        crate::common::tbl_pg_void(rel, || {
+            crate::leaf::ddl::ddl_after_try(rel, parsetree.cast())
+        })
+    }
 }

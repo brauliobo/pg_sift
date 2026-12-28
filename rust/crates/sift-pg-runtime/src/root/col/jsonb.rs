@@ -169,7 +169,7 @@ unsafe fn add_leaf(
 }
 pub unsafe fn sift_rs_col_shred_create_for(
     mcxt: *mut HostMemCtx,
-    desc: *const c_void,
+    desc: *const sift_abi::PgTupleDesc,
     natts: c_int,
     paths: *const c_char,
     bad_key_out: *mut c_char,
@@ -191,14 +191,15 @@ pub unsafe fn sift_rs_col_shred_create_for(
         a.mcxt = mcxt;
         a.attr = attr_ptr;
         for i in 1..=natts_u {
-            let (mut is_jsonb, mut is_array) = (false, false);
+            let mut is_jsonb = false;
+            let mut is_array = false;
             let name_ptr =
-                sift_flip7_jsonb_desc_attr_info(desc, i as i32, &mut is_jsonb, &mut is_array);
+                sift_flip7_jsonb_desc_attr_info(desc, i as c_int, &mut is_jsonb, &mut is_array);
             if (is_jsonb || is_array) && !name_ptr.is_null() {
                 let name_bytes = CStr::from_ptr(name_ptr).to_bytes();
                 let at = &mut *a.attr.add(i);
                 at.name = host_strdup_bytes(mcxt, name_bytes);
-                at.attno = i as i32;
+                at.attno = i as c_int;
                 at.array = is_array;
             }
         }
@@ -228,7 +229,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
         };
         for c in 0..ncols {
             let mut ci = SpecColInfo::default();
-            sift_flip7_jsonb_spec_col(a.spec, c, &mut ci);
+            sift_flip7_jsonb_spec_col(a.spec.cast(), c, &mut ci);
             if ci.group == 0 {
                 let idx = match attr_of(a, ci.name) {
                     Ok(i) => i,
@@ -257,7 +258,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
         }
         for g in 1..ngroups {
             let mut gi = SpecGroupInfo::default();
-            sift_flip7_jsonb_spec_group(a.spec, g, &mut gi);
+            sift_flip7_jsonb_spec_group(a.spec.cast(), g, &mut gi);
             let idx = match attr_of(a, gi.name) {
                 Ok(i) => i,
                 Err(bad) => {
@@ -283,7 +284,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
             }
             for &c in sift_pg_base::guard::opt_slice(gi.cols, gi.ncols as usize) {
                 let mut ci = SpecColInfo::default();
-                sift_flip7_jsonb_spec_col(a.spec, c, &mut ci);
+                sift_flip7_jsonb_spec_col(a.spec.cast(), c, &mut ci);
                 let cpath = host_strdup_bytes(mcxt, CStr::from_ptr(ci.name).to_bytes());
                 let cl = add_leaf(at, LeafKind::ChildCol, gid, SIFT_COLK_SCALAR, cpath, c, g);
                 let (store, ctype) = leaf_type(ci.shred_type);
@@ -330,7 +331,7 @@ pub unsafe fn sift_col_shred_drop_present(a: *mut SiftColShredAdapter, attno: c_
         true
     }
 }
-pub unsafe fn sift_col_present_attrs(index: *const c_void, which: c_int) -> u32 {
+pub unsafe fn sift_col_present_attrs(index: *const sift_abi::HostRel, which: c_int) -> u32 {
     #[cfg(feature = "testing")]
     let no_present = SIFT_TEST_COL_NO_PRESENT.load(Ordering::Relaxed);
     #[cfg(not(feature = "testing"))]
@@ -359,17 +360,15 @@ pub unsafe extern "C" fn sift_col_shred_reset_keys(a: *mut SiftColShredAdapter) 
         if let Some(a) = a.as_ref()
             && !a.sh.is_null()
         {
-            sift_shred_reset_keys(a.sh);
+            sift_shred_reset_keys(a.sh.cast());
         }
     }
 }
 pub unsafe extern "C" fn sift_col_shred_keep_payloads(a: *mut SiftColShredAdapter) {
-    unsafe {
-        if let Some(a) = a.as_mut() {
-            a.keep_payloads = true;
-            if !a.sh.is_null() {
-                sift_flip7_jsonb_shred_set_pay_fn(a.sh);
-            }
+    if let Some(a) = unsafe { a.as_mut() } {
+        a.keep_payloads = true;
+        if !a.sh.is_null() {
+            unsafe { sift_flip7_jsonb_shred_set_pay_fn(a.sh.cast()) };
         }
     }
 }
@@ -387,8 +386,9 @@ unsafe fn keep_payload(
     slot: u32,
 ) {
     unsafe {
-        let (mut len, mut tag) = (0u32, 0u8);
-        let p = sift_flip7_jsonb_doc_pay(sh, key, slot, &mut len, &mut tag);
+        let mut len = 0u32;
+        let mut tag = 0u8;
+        let p = sift_flip7_jsonb_doc_pay(sh.cast(), key, slot, &mut len, &mut tag);
         if p.is_null() {
             return;
         }
@@ -416,7 +416,7 @@ unsafe fn set_value(
     unsafe {
         *v = SiftColValue::zero();
         let mut sd = SlotData::default();
-        sift_flip7_jsonb_doc_slot(sh, col, slot, &mut sd);
+        sift_flip7_jsonb_doc_slot(sh.cast(), col, slot, &mut sd);
         v.tag = sd.tag;
         match sd.state {
             SIFT_SHRED_ABSENT | SIFT_SHRED_NULL => {
@@ -459,7 +459,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
             return true;
         };
         if a.sh.is_null() {
-            a.sh = sift_flip7_jsonb_shred_ensure(a.mcxt, a.spec, a.keep_payloads);
+            a.sh = sift_flip7_jsonb_shred_ensure(a.mcxt, a.spec.cast(), a.keep_payloads);
             if a.sh.is_null() {
                 return false;
             }
@@ -476,7 +476,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
         }
         let mut text = ptr::null();
         let ok = sift_flip7_jsonb_shred_row_fill(SiftFlip7JsonbShredRowFillArgs {
-            sh_p: a.sh,
+            sh_p: a.sh.cast(),
             mcxt,
             natts: a.natts,
             names: names.as_ptr(),
@@ -484,7 +484,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
             is_array: is_array.as_ptr(),
             values,
             isnull,
-            rc,
+            rc: rc.cast(),
             text_out: &mut text,
         });
         if !ok {
@@ -499,7 +499,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                 match lf.kind {
                     LeafKind::RootCol => {
                         let mut ci = SpecColInfo::default();
-                        sift_flip7_jsonb_spec_col(a.spec, lf.col, &mut ci);
+                        sift_flip7_jsonb_spec_col(a.spec.cast(), lf.col, &mut ci);
                         set_value(
                             &mut *row_ref.val.add(base_slot + l),
                             a.sh,
@@ -511,9 +511,11 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                         );
                     }
                     LeafKind::Group => {
-                        let (mut n, mut lstate, mut ltag) = (0u32, 0u8, 0u8);
+                        let mut n = 0u32;
+                        let mut lstate = 0u8;
+                        let mut ltag = 0u8;
                         sift_flip7_jsonb_doc_group_info(
-                            a.sh,
+                            a.sh.cast(),
                             lf.group,
                             &mut n,
                             &mut lstate,
@@ -548,7 +550,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                             if !e_ptr.is_null() {
                                 let mut ci = SpecColInfo::default();
                                 if cl.kind != LeafKind::MapKey {
-                                    sift_flip7_jsonb_spec_col(a.spec, cl.col, &mut ci);
+                                    sift_flip7_jsonb_spec_col(a.spec.cast(), cl.col, &mut ci);
                                 }
                                 for k in 0..n {
                                     let slot_v = &mut *e_ptr.add(k as usize);
@@ -556,7 +558,10 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                                         *slot_v = SiftColValue::zero();
                                         let mut klen = 0u32;
                                         let ks = sift_flip7_jsonb_doc_group_key(
-                                            a.sh, lf.group, k, &mut klen,
+                                            a.sh.cast(),
+                                            lf.group,
+                                            k,
+                                            &mut klen,
                                         );
                                         if ks.is_null() {
                                             slot_v.isnull = true;
@@ -597,8 +602,8 @@ pub unsafe fn sift_rs_col_shred_row_rc(
     }
 }
 pub unsafe fn sift_rs_col_shred_index_paths(
-    index: *const c_void,
-    desc_out: *mut *const c_void,
+    index: *const sift_abi::HostRel,
+    desc_out: *mut *const sift_abi::PgTupleDesc,
     natts_out: *mut c_int,
 ) -> *const c_char {
     unsafe {

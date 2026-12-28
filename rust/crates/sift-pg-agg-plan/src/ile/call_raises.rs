@@ -101,7 +101,7 @@ pub const REGEX_OPS: &[&str] = &[
     "nameicregexeq",
     "nameicregexne",
 ];
-fn safe_int_divisor(name: &str, args: *mut c_void) -> Result<bool, SiftError> {
+fn safe_int_divisor(name: &str, args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if !name.starts_with("int") || (!name.contains("div") && !name.contains("mod")) {
         return Ok(false);
     }
@@ -119,7 +119,7 @@ fn safe_int_divisor(name: &str, args: *mut c_void) -> Result<bool, SiftError> {
     let v = pg_fields::const_int(k.cast()) as i64;
     Ok(v != 0 && v != -1)
 }
-fn path_call_raises(args: *mut c_void) -> Result<bool, SiftError> {
+fn path_call_raises(args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let n = list_len(args)?;
     let path = if n >= 2 {
         list_nth(args, 1)?
@@ -164,7 +164,7 @@ fn path_call_raises(args: *mut c_void) -> Result<bool, SiftError> {
     }
     super::jsonb::jsp_raises_const(path)
 }
-fn field_raises(args: *mut c_void) -> Result<bool, SiftError> {
+fn field_raises(args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if list_len(args)? != 3 {
         return Ok(true);
     }
@@ -175,7 +175,10 @@ fn field_raises(args: *mut c_void) -> Result<bool, SiftError> {
     let kv = pg_fields::const_info(k.cast());
     Ok((kv >> 32) == 0 && (pg_fields::const_int(k.cast()) as i64 as i32) == 0)
 }
-fn text_const_arg(args: *mut c_void, idx: i32) -> Result<Option<Option<*mut c_void>>, SiftError> {
+fn text_const_arg(
+    args: *mut sift_abi::PgNode,
+    idx: i32,
+) -> Result<Option<Option<*mut sift_abi::PgNode>>, SiftError> {
     let n = list_nth(args, idx)?;
     if node_tag(n)? != TAG_CONST {
         return Ok(None);
@@ -191,9 +194,9 @@ fn text_const_arg(args: *mut c_void, idx: i32) -> Result<Option<Option<*mut c_vo
 }
 fn cal_unit_raises(
     src: &str,
-    args: *mut c_void,
+    args: *mut sift_abi::PgNode,
     part: bool,
-    quals: *mut c_void,
+    quals: *mut sift_abi::PgNode,
     rtable: *mut PgList,
     queries: *mut PgList,
     ignore_bc_trunc: bool,
@@ -282,7 +285,7 @@ fn cal_unit_raises(
     }
     Ok(false)
 }
-fn setting_raises(args: *mut c_void) -> Result<bool, SiftError> {
+fn setting_raises(args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if list_len(args)? < 1 {
         return Ok(true);
     }
@@ -302,7 +305,7 @@ fn setting_raises(args: *mut c_void) -> Result<bool, SiftError> {
 pub fn agg_json_value_type_safe(t: u32, is_jsonb: bool) -> bool {
     json_value_type_safe(t, is_jsonb)
 }
-fn build_object_raises(args: *mut c_void, is_jsonb: bool) -> Result<bool, SiftError> {
+fn build_object_raises(args: *mut sift_abi::PgNode, is_jsonb: bool) -> Result<bool, SiftError> {
     let n = list_len(args)?;
     if n % 2 != 0 {
         return Ok(true);
@@ -327,7 +330,7 @@ fn build_object_raises(args: *mut c_void, is_jsonb: bool) -> Result<bool, SiftEr
     }
     Ok(false)
 }
-fn jsonb_array_input_raises(n: *mut c_void) -> Result<bool, SiftError> {
+fn jsonb_array_input_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let ty = expr_type(n)?;
     if ty != JSONBOID {
         return Ok(!json_value_type_safe(ty, true));
@@ -341,15 +344,15 @@ fn jsonb_array_input_raises(n: *mut c_void) -> Result<bool, SiftError> {
         }
         TAG_CASE_EXPR => {
             let whens = u64_ptr::<c_void>(native_ast::case_arms(n.cast()));
-            for i in 0..list_len(whens)? {
-                let w = list_nth(whens, i)?;
+            for i in 0..list_len(whens.cast_const().cast())? {
+                let w = list_nth(whens.cast_const().cast(), i)?;
                 let res = u64_ptr::<c_void>(native_ast::when_result(w.cast()));
-                if jsonb_array_input_raises(res)? {
+                if jsonb_array_input_raises(res.cast())? {
                     return Ok(true);
                 }
             }
             let def = u64_ptr::<c_void>(native_ast::case_default(n.cast()));
-            jsonb_array_input_raises(def)
+            jsonb_array_input_raises(def.cast())
         }
         TAG_FUNCEXPR => {
             let fid = pg_fields::function(n.cast()) as u32;
@@ -371,7 +374,7 @@ fn jsonb_array_input_raises(n: *mut c_void) -> Result<bool, SiftError> {
         _ => Ok(true),
     }
 }
-fn build_array_raises(args: *mut c_void, is_jsonb: bool) -> Result<bool, SiftError> {
+fn build_array_raises(args: *mut sift_abi::PgNode, is_jsonb: bool) -> Result<bool, SiftError> {
     for i in 0..list_len(args)? {
         let a = list_nth(args, i)?;
         let r = if is_jsonb {
@@ -386,7 +389,7 @@ fn build_array_raises(args: *mut c_void, is_jsonb: bool) -> Result<bool, SiftErr
     Ok(false)
 }
 fn series_ts_safe(
-    d: *const c_void,
+    d: *const sift_abi::PgNode,
     rtable: *mut PgList,
     queries: *mut PgList,
 ) -> Result<bool, SiftError> {
@@ -403,10 +406,11 @@ fn series_ts_safe(
     let rte = list_nth(rtable.cast(), vno - 1)?;
     let rw = fields::rte((rte).cast());
     let fns = u64_ptr::<c_void>(rw[4]);
-    if rw[0] != RTE_FUNCTION || list_len(fns)? != 1 {
+    if rw[0] != RTE_FUNCTION || list_len(fns.cast_const().cast())? != 1 {
         return Ok(false);
     }
-    let f = fields::range_function((list_nth(fns, 0)?).cast())[0] as *mut c_void;
+    let f = fields::range_function((list_nth(fns.cast_const().cast(), 0)?).cast())[0]
+        as *mut sift_abi::PgNode;
     if node_tag(f)? != TAG_FUNCEXPR {
         return Ok(false);
     }
@@ -454,8 +458,8 @@ fn series_ts_safe(
 }
 fn series_ts_op_safe(
     name: &str,
-    args: *mut c_void,
-    quals: *mut c_void,
+    args: *mut sift_abi::PgNode,
+    quals: *mut sift_abi::PgNode,
     rtable: *mut PgList,
     queries: *mut PgList,
 ) -> Result<bool, SiftError> {
@@ -484,8 +488,8 @@ fn series_ts_op_safe(
 }
 pub fn name_raises(
     name: &str,
-    args: *mut c_void,
-    quals: *mut c_void,
+    args: *mut sift_abi::PgNode,
+    quals: *mut sift_abi::PgNode,
     rtable: *mut PgList,
     queries: *mut PgList,
     ignore_bc_trunc: bool,
@@ -627,7 +631,7 @@ pub fn user_compared(typid: u32, depth: i32) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub fn node_raises_itself_impl(n: *mut c_void) -> Result<bool, SiftError> {
+pub fn node_raises_itself_impl(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     match node_tag(n)? {
         TAG_COERCE_TO_DOMAIN | TAG_JSON_EXPR | TAG_JSON_CTOR_EXPR | TAG_XML_EXPR
         | TAG_TABLE_FUNC | TAG_NEXT_VALUE_EXPR => Ok(true),
@@ -638,19 +642,22 @@ pub fn node_raises_itself_impl(n: *mut c_void) -> Result<bool, SiftError> {
             Ok(sw[0] != 0 || (leaf::subscript_handler(sw[1])? as u32) >= FIRST_NORMAL_OID)
         }
         TAG_JSON_IS_PRED => {
-            let ex = fields::json_predicate((n).cast())[0] as *mut c_void;
+            let ex = fields::json_predicate((n).cast())[0] as *mut sift_abi::PgNode;
             let et = expr_type(ex)?;
             Ok((leaf::base_type(et)? as u32) == BYTEAOID)
         }
         _ => Ok(false),
     }
 }
-pub unsafe extern "C" fn agg_volatile_call_quiet(src: *const c_char, args: *mut c_void) -> bool {
+pub unsafe extern "C" fn agg_volatile_call_quiet(
+    src: *const c_char,
+    args: *mut sift_abi::PgNode,
+) -> bool {
     ile_pg_entry!(false, {
         Ok(args.is_null() && volatile_call_quiet_name(unsafe { cstr_or_empty(src) }))
     })
 }
-pub fn rte_raises_itself_impl(rte: *const c_void) -> Result<bool, SiftError> {
+pub fn rte_raises_itself_impl(rte: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     use crate::plan::host::client::read;
     let rk = read::rte_kind(rte);
     if rk != u64::from(RTE_RELATION) {
@@ -683,7 +690,7 @@ pub fn rte_raises_itself_impl(rte: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(!native::populated_bool(0, u64::from(relid), 0)?)
 }
-pub unsafe extern "C" fn agg_rte_raises_itself(rte: *const c_void) -> bool {
+pub unsafe extern "C" fn agg_rte_raises_itself(rte: *const sift_abi::PgNode) -> bool {
     ile_pg_entry!(true, { rte_raises_itself_impl(rte) })
 }
 pub use super::call_raises_ops::*;

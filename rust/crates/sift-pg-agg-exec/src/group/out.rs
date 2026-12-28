@@ -60,7 +60,7 @@ fn state_may_overflow(a: &CSiftAggCall, acc: &CAggAcc) -> bool {
     }
 }
 pub unsafe extern "C" fn group_acc_may_overflow(
-    g_raw: *const c_void,
+    g_raw: *const sift_abi::handles::SiftAggGroup,
     _mask: u32,
     acc: *const CAggAcc,
 ) -> bool {
@@ -128,9 +128,13 @@ pub unsafe extern "C" fn sift_rs_wide_acc_decimal(
         *out_buf.add(len) = 0;
     }
 }
-pub unsafe fn sift_rs_grouping_value(spec_raw: *const c_void, func_idx: c_int, mask: u32) -> i32 {
+pub unsafe fn sift_rs_grouping_value(
+    spec_raw: *const CSiftAggSpec,
+    func_idx: c_int,
+    mask: u32,
+) -> i32 {
     let f = unsafe {
-        &*(*spec_raw.cast::<CSiftAggSpec>())
+        &*(*spec_raw)
             .func
             .cast::<crate::abi::agg::CSiftAggFunc>()
             .add(func_idx as usize)
@@ -155,8 +159,8 @@ pub struct CGroupKeyCol {
     pub sptr: *const c_char,
 }
 pub unsafe fn sift_rs_group_decode_keys(
-    g_raw: *const c_void,
-    set_raw: *const c_void,
+    g_raw: *const CSiftAggGroup,
+    set_raw: *const CAggSet,
     ht: *const CSiftSaltedHT,
     s: &CSiftAggSlot64,
     want: u32,

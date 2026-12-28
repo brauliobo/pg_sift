@@ -13,149 +13,193 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_host::SiftError;
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftF2BlReq {
-    pub u64s: [u64; 6],
-    pub i64s: [i64; 2],
-    pub f64s: [f64; 2],
-    pub p: [*mut c_void; 10],
-    pub u32s: [u32; 8],
-    pub i32s: [i32; 8],
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BuildMetadata {
+    pub value: u64,
+    pub reserved_values: [u64; 5],
+    pub position: i64,
+    pub reserved_positions: [i64; 1],
+    pub reserved_costs: [f64; 2],
+    pub index: *mut sift_abi::HostRel,
+    pub info: *mut sift_abi::PgIndexInfo,
+    pub descriptor: *mut sift_abi::PgTupleDesc,
+    pub reserved_pointers: [*mut c_void; 7],
+    pub oid: u32,
+    pub block: u32,
+    pub reserved_ids: [u32; 6],
+    pub kind: i32,
+    pub mode: i32,
+    pub result_code: i32,
+    pub count: i32,
+    pub detail: i32,
+    pub reserved_indices: [i32; 3],
 }
-crate::frame_fields!(
-    SiftF2BlReq,
-    with_u64s => u64s: u64,
-    with_i64s => i64s: i64,
-    with_u32s => u32s: u32,
-    with_i32s => i32s: i32,
-);
+const _: () = assert!(size_of::<BuildMetadata>() == 224);
+impl BuildMetadata {
+    pub(crate) fn new(kind: i32, mode: i32, index: *mut sift_abi::HostRel) -> Self {
+        sift_pg_base::req!(Self; kind, mode, index)
+    }
+    pub unsafe fn inspect(&mut self) {
+        unsafe { sift_pg_f2_bl_fast1(self) }
+    }
+}
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BuildRuntime {
+    pub value: u64,
+    pub size: u64,
+    pub reserved_values: [u64; 4],
+    pub reserved_positions: [i64; 2],
+    pub reserved_costs: [f64; 2],
+    pub state: *mut c_void,
+    pub relation: *mut sift_abi::HostRel,
+    pub page: *mut c_void,
+    pub reserved_pointers: [*mut c_void; 7],
+    pub oid: u32,
+    pub reserved_ids: [u32; 7],
+    pub kind: i32,
+    pub mode: i32,
+    pub result_code: i32,
+    pub count: i32,
+    pub detail: i32,
+    pub reserved_indices: [i32; 3],
+}
+const _: () = assert!(size_of::<BuildRuntime>() == 224);
+impl BuildRuntime {
+    pub unsafe fn inspect(&mut self) {
+        unsafe { sift_pg_f2_bl_fast2(self) }
+    }
+}
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BuildIndex {
+    pub value: u64,
+    pub size: u64,
+    pub offset: u64,
+    pub reserved_values: [u64; 3],
+    pub position: i64,
+    pub reserved_positions: [i64; 1],
+    pub rows_estimate: f64,
+    pub reserved_costs: [f64; 1],
+    pub heap: *mut sift_abi::HostRel,
+    pub index: *mut sift_abi::HostRel,
+    pub info: *mut sift_abi::PgIndexInfo,
+    pub state: *mut c_void,
+    pub slot: *mut sift_abi::HostSlot,
+    pub fetch: *mut c_void,
+    pub context: *mut sift_abi::HostMemCtx,
+    pub snapshot: *mut sift_abi::HostSnap,
+    pub worker: *mut c_void,
+    pub reserved_pointers: [*mut c_void; 1],
+    pub oid: u32,
+    pub block: u32,
+    pub part_id: u32,
+    pub reserved_ids: [u32; 5],
+    pub kind: i32,
+    pub mode: i32,
+    pub result_code: i32,
+    pub count: i32,
+    pub detail: i32,
+    pub reserved_indices: [i32; 3],
+}
+const _: () = assert!(size_of::<BuildIndex>() == 224);
+impl BuildIndex {
+    pub(crate) fn new(kind: i32, mode: i32, heap: *mut sift_abi::HostRel) -> Self {
+        sift_pg_base::req!(Self; kind, mode, heap)
+    }
+    pub unsafe fn validate(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+        unsafe { sift_pg_f2_bl_op3(self, err) }
+    }
+    pub unsafe fn validate_result(&mut self) -> Result<(), SiftError> {
+        crate::guard::call_host(|err| unsafe { self.validate(err) })
+    }
+    pub unsafe fn parallel(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+        unsafe { sift_pg_f2_bl_op2(self, err) }
+    }
+    pub unsafe fn build(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+        unsafe { sift_pg_f2_bl_op1(self, err) }
+    }
+    pub unsafe fn build_result(&mut self) -> Result<(), SiftError> {
+        crate::guard::call_host(|err| unsafe { self.build(err) })
+    }
+    pub unsafe fn parallel_result(&mut self) -> Result<(), SiftError> {
+        crate::guard::call_host(|err| unsafe { self.parallel(err) })
+    }
+}
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StageRows {
+    pub value: u64,
+    pub size: u64,
+    pub reserved_values: [u64; 4],
+    pub reserved_positions: [i64; 2],
+    pub reserved_costs: [f64; 2],
+    pub relation: *mut sift_abi::HostRel,
+    pub rows: *mut c_void,
+    pub page: *mut c_void,
+    pub buffer: *mut c_void,
+    pub source: *mut c_void,
+    pub target: *mut sift_abi::PgNode,
+    pub entry: *mut c_void,
+    pub reserved_pointers: [*mut c_void; 3],
+    pub oid: u32,
+    pub block: u32,
+    pub part_id: u32,
+    pub reserved_ids: [u32; 5],
+    pub kind: i32,
+    pub mode: i32,
+    pub result_code: i32,
+    pub count: i32,
+    pub detail: i32,
+    pub ordinal: i32,
+    pub reserved_indices: [i32; 2],
+}
+const _: () = assert!(size_of::<StageRows>() == 224);
+impl StageRows {
+    pub(crate) fn new(kind: i32, mode: i32, relation: *mut sift_abi::HostRel) -> Self {
+        sift_pg_base::req!(Self; kind, mode, relation)
+    }
+    pub unsafe fn flush_result(&mut self) -> Result<(), SiftError> {
+        crate::guard::call_host(|err| unsafe { self.flush(err) })
+    }
+    pub unsafe fn append_result(&mut self) -> Result<(), SiftError> {
+        crate::guard::call_host(|err| unsafe { self.append(err) })
+    }
+    pub unsafe fn append(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+        unsafe { sift_pg_f2_bl_op4(self, err) }
+    }
+    pub unsafe fn flush(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+        unsafe { sift_pg_f2_bl_op5(self, err) }
+    }
+}
 unsafe extern "C" {
-    pub fn sift_pg_f2_bl_fast1(r: *mut SiftF2BlReq);
-    pub fn sift_pg_f2_bl_fast2(r: *mut SiftF2BlReq);
-    pub fn sift_pg_f2_bl_op1(r: *mut SiftF2BlReq, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_pg_f2_bl_op2(r: *mut SiftF2BlReq, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_pg_f2_bl_op3(r: *mut SiftF2BlReq, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_pg_f2_bl_op4(r: *mut SiftF2BlReq, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_pg_f2_bl_op5(r: *mut SiftF2BlReq, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_pg_f2_bl_fast1(r: *mut BuildMetadata);
+    pub fn sift_pg_f2_bl_fast2(r: *mut BuildRuntime);
 }
-#[inline(always)]
-pub unsafe fn bl_fast(op: u32, r: &mut SiftF2BlReq) {
-    unsafe {
-        if op == 1 {
-            sift_pg_f2_bl_fast1(r);
-        } else {
-            sift_pg_f2_bl_fast2(r);
-        }
-    }
-}
-#[inline(always)]
-pub unsafe fn bl_op(op: u32, r: &mut SiftF2BlReq, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        match op {
-            1 => sift_pg_f2_bl_op1(r, err),
-            2 => sift_pg_f2_bl_op2(r, err),
-            3 => sift_pg_f2_bl_op3(r, err),
-            4 => sift_pg_f2_bl_op4(r, err),
-            _ => sift_pg_f2_bl_op5(r, err),
-        }
-    }
-}
-#[inline(always)]
-pub unsafe fn bl_op_res(op: u32, r: &mut SiftF2BlReq) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(bl_op(op, r)) }
+sift_pg_base::pg_status! {
+    pub fn sift_pg_f2_bl_op1(r: *mut BuildIndex);
+    pub fn sift_pg_f2_bl_op2(r: *mut BuildIndex);
+    pub fn sift_pg_f2_bl_op3(r: *mut BuildIndex);
+    pub fn sift_pg_f2_bl_op4(r: *mut StageRows);
+    pub fn sift_pg_f2_bl_op5(r: *mut StageRows);
 }
 #[inline]
 pub unsafe fn bl_dsm_fail(tag: &CStr) -> bool {
-    let mut r = SiftF2BlReq::default()
-        .with_i32s([1, 14])
-        .p(0, tag.as_ptr().cast_mut());
-    unsafe { bl_fast(2, &mut r) };
-    r.i32s[2] != 0
+    let mut r = sift_pg_base::req!(BuildRuntime; kind: 1, mode: 14, state: (tag.as_ptr().cast_mut()).cast());
+    unsafe { r.inspect() };
+    r.result_code != 0
 }
 #[inline]
 pub unsafe fn bl_phase_visit(group: i32, which: c_int) {
-    let mut r = SiftF2BlReq::default().with_i32s([3, group, which]);
-    unsafe { bl_fast(1, &mut r) };
-}
-#[inline]
-pub fn bl_req(k: i32, s: i32, p0: *mut c_void, p1: *mut c_void) -> SiftF2BlReq {
-    SiftF2BlReq::default().with_i32s([k, s]).ptrs((p0, p1))
-}
-#[inline]
-pub unsafe fn bl_op_call(
-    op: u32,
-    k: i32,
-    s: i32,
-    i2: i32,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = bl_req(k, s, p0, p1);
-    r.i32s[2] = i2;
-    unsafe { bl_op(op, &mut r, err) }
-}
-#[derive(Debug)]
-pub struct BlOpBoolArgs<'a0, 'a1> {
-    pub op: u32,
-    pub k: i32,
-    pub s: i32,
-    pub i2: i32,
-    pub p0: *mut c_void,
-    pub p1: *mut c_void,
-    pub out_idx: usize,
-    pub out: &'a0 mut bool,
-    pub err: &'a1 mut SiftErrBuf,
-}
-#[inline]
-pub unsafe fn bl_op_bool(
-    BlOpBoolArgs {
-        op,
-        k,
-        s,
-        i2,
-        p0,
-        p1,
-        out_idx,
-        out,
-        err,
-    }: BlOpBoolArgs<'_, '_>,
-) -> SiftStatus {
-    unsafe {
-        let mut r = bl_req(k, s, p0, p1);
-        r.i32s[2] = i2;
-        let st = bl_op(op, &mut r, err);
-        if st == SiftStatus::Ok {
-            *out = r.i32s[out_idx] != 0;
-        }
-        st
-    }
-}
-#[inline]
-pub unsafe fn bl_op_i32(
-    op: u32,
-    k: i32,
-    s: i32,
-    p0: *mut c_void,
-    out_idx: usize,
-    out: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut r = bl_req(k, s, p0, ptr::null_mut());
-        let st = bl_op(op, &mut r, err);
-        if st == SiftStatus::Ok {
-            *out = r.i32s[out_idx];
-        }
-        st
-    }
+    let mut r = sift_pg_base::req!(BuildMetadata; kind: 3, mode: group, result_code: which);
+    unsafe { r.inspect() };
 }
 #[inline]
 pub unsafe fn bl_guard_cmd(guard: *mut u8, rel: *mut HostRel, sub: i32, pub_flag: bool) {
-    let mut r = bl_req(2, 9, guard.cast(), rel.cast());
-    r.i32s[2] = sub;
-    r.i32s[3] = i32::from(pub_flag);
-    unsafe { bl_fast(2, &mut r) };
+    let mut r = sift_pg_base::req!(BuildRuntime; kind: 2, mode: 9, state: guard.cast(), relation: rel.cast());
+    r.result_code = sub;
+    r.count = i32::from(pub_flag);
+    unsafe { r.inspect() };
 }
 #[inline]
 pub unsafe fn bl_xlog_cmd(
@@ -165,12 +209,15 @@ pub unsafe fn bl_xlog_cmd(
     buf: c_int,
     full: bool,
 ) -> Result<*mut c_char, SiftError> {
-    let mut r = bl_req(1, 3, rel.cast(), x.cast());
-    r.i32s[2] = sub;
-    r.i32s[3] = buf;
-    r.i32s[4] = i32::from(full);
-    unsafe { bl_op_res(5, &mut r)? };
-    Ok(r.p[2].cast())
+    let mut r = StageRows {
+        rows: x.cast(),
+        ..StageRows::new(1, 3, rel.cast())
+    };
+    r.result_code = sub;
+    r.count = buf;
+    r.detail = i32::from(full);
+    unsafe { r.flush_result()? };
+    Ok(r.page.cast())
 }
 #[inline]
 pub unsafe fn bl_blk_open(
@@ -181,14 +228,14 @@ pub unsafe fn bl_blk_open(
     pid: u32,
     ptype: u16,
 ) -> Result<(c_int, *mut c_char), SiftError> {
-    let mut r = bl_req(1, 2, rel.cast(), ptr::null_mut());
-    r.i32s[2] = mode;
-    r.i32s[3] = i32::from(expect);
-    r.u32s[0] = blk;
-    r.u32s[1] = pid;
-    r.u32s[2] = u32::from(ptype);
-    unsafe { bl_op_res(5, &mut r)? };
-    Ok((r.i32s[4], r.p[1].cast()))
+    let mut r = StageRows::new(1, 2, rel.cast());
+    r.result_code = mode;
+    r.count = i32::from(expect);
+    r.oid = blk;
+    r.block = pid;
+    r.part_id = u32::from(ptype);
+    unsafe { r.flush_result()? };
+    Ok((r.detail, r.rows.cast()))
 }
 pub(crate) unsafe fn l0_batch_rows(batch: *const c_char) -> u16 {
     unsafe { batch.cast::<u16>().read_unaligned() }
@@ -202,8 +249,8 @@ pub unsafe fn l0_write_batch_to_page(
     seal: bool,
 ) {
     unsafe {
-        let b_nrows = l0_batch_rows(batch);
-        let used = sift_r3_pf_page_get_used(page);
+        let b_nrows = { l0_batch_rows(batch) };
+        let used = { sift_r3_pf_page_get_used(page) };
         assert!(
             (used as usize) + (batch_bytes as usize) <= SIFT_PAGE_PAYLOAD,
             "L0 slab batch {batch_bytes} does not fit page (used {used})"

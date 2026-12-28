@@ -104,61 +104,59 @@ pub(crate) fn declared_paths_rs(
     skip: i16,
     extra: *const c_char,
 ) -> Result<Option<std::ffi::CString>, SiftError> {
-    unsafe {
-        let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
-        let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
-        let mut specs: Vec<Option<String>> = vec![None; natts];
-        let reloid = sift_cat_oid_rs(c"table_paths")?;
-        if reloid != INVALID_OID {
-            let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0);
-            let pr = crate::table::f2::pg::open_table(reloid, 1)?;
-            let snap_raw = crate::table::f2::pg::transaction_snapshot()?;
-            let snap = crate::table::f2::pg::register_snapshot(snap_raw.cast())?;
-            let scan = crate::table::f2::pg::paths_scan(pr, snap.cast(), relid as u32)?;
-            let res = (|| -> Result<(), SiftError> {
-                loop {
-                    let row = crate::table::f2::pg::paths_next(pr, scan)?;
-                    if !row.ok {
-                        break;
+    let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
+    let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
+    let mut specs: Vec<Option<String>> = vec![None; natts];
+    let reloid = sift_cat_oid_rs(c"table_paths")?;
+    if reloid != INVALID_OID {
+        let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0);
+        let pr = crate::table::f2::pg::open_table(reloid, 1)?;
+        let snap_raw = crate::table::f2::pg::transaction_snapshot()?;
+        let snap = crate::table::f2::pg::register_snapshot(snap_raw.cast())?;
+        let scan = crate::table::f2::pg::paths_scan(pr, snap.cast(), relid as u32)?;
+        let res = (|| -> Result<(), SiftError> {
+            loop {
+                let row = crate::table::f2::pg::paths_next(pr, scan)?;
+                if !row.ok {
+                    break;
+                }
+                let col_name = unsafe { cstr_str(row.name.cast()) };
+                let path_val = unsafe { cstr_str(row.path.cast()) }.to_owned();
+                for a in 1..=natts {
+                    if a as i16 == skip {
+                        continue;
                     }
-                    let col_name = cstr_str(row.name.cast());
-                    let path_val = cstr_str(row.path.cast()).to_owned();
-                    for a in 1..=natts {
-                        if a as i16 == skip {
-                            continue;
-                        }
-                        let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, desc)?;
-                        if ai.dropped == 0
-                            && (ai.typid as u32) == JSONBOID
-                            && cstr_str(ai.name.cast()) == col_name
-                        {
-                            specs[a - 1] = Some(path_val.clone());
-                        }
+                    let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, desc.cast())?;
+                    if ai.dropped == 0
+                        && (ai.typid as u32) == JSONBOID
+                        && unsafe { cstr_str(ai.name.cast()) } == col_name
+                    {
+                        specs[a - 1] = Some(path_val.clone());
                     }
                 }
-                Ok(())
-            })();
-            let _ = crate::table::f2::pg::end_scan(scan);
-            let _ = crate::table::f2::pg::unregister_snapshot(snap.cast());
-            let _ = crate::table::f2::pg::close_table(pr, 1);
-            res?;
-        }
-        if !extra.is_null() {
-            let es = cstr_str(extra);
-            if !es.is_empty() && skip >= 1 && (skip as usize) <= natts {
-                specs[(skip - 1) as usize] = Some(es.to_owned());
             }
-        }
-        let joined: Vec<&str> = specs
-            .iter()
-            .filter_map(|s| s.as_deref())
-            .filter(|s| !s.is_empty())
-            .collect();
-        if joined.is_empty() {
-            return Ok(None);
-        }
-        Ok(std::ffi::CString::new(joined.join(", ")).ok())
+            Ok(())
+        })();
+        let _ = crate::table::f2::pg::end_scan(scan);
+        let _ = crate::table::f2::pg::unregister_snapshot(snap.cast());
+        let _ = crate::table::f2::pg::close_table(pr, 1);
+        res?;
     }
+    if !extra.is_null() {
+        let es = unsafe { cstr_str(extra) };
+        if !es.is_empty() && skip >= 1 && (skip as usize) <= natts {
+            specs[(skip - 1) as usize] = Some(es.to_owned());
+        }
+    }
+    let joined: Vec<&str> = specs
+        .iter()
+        .filter_map(|s| s.as_deref())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if joined.is_empty() {
+        return Ok(None);
+    }
+    Ok(std::ffi::CString::new(joined.join(", ")).ok())
 }
 pub(crate) fn layout_build_rs(
     rel: *mut HostRel,
@@ -166,14 +164,14 @@ pub(crate) fn layout_build_rs(
     paths: Option<&CStr>,
 ) -> Result<*mut CSiftTblLayout, SiftError> {
     let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
-    let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
+    let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
     let l = pg_alloc_in(cxt, 48, true)?;
     let leaf = pg_alloc_in(cxt, (natts + 1) * size_of::<c_int>(), false)?.cast::<c_int>();
     let first = pg_alloc_in(cxt, (natts + 1) * size_of::<c_int>(), true)?.cast::<c_int>();
     let shred = if let Some(p) = paths {
         crate::table::f2::pg::shred_create(
             cxt.cast(),
-            desc,
+            desc.cast(),
             p.as_ptr().cast_mut().cast(),
             natts as i32,
         )?
@@ -191,7 +189,7 @@ pub(crate) fn layout_build_rs(
     let mut att_names: Vec<*const c_char> = vec![ptr::null(); natts + 1];
     for a in 1..=natts {
         unsafe { *leaf.add(a) = -1 };
-        let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, desc)?;
+        let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, desc.cast())?;
         att_names[a] = ai.name.cast();
         if ai.dropped != 0 {
             continue;
@@ -316,7 +314,7 @@ pub(crate) fn layout_policy_rs(
             } else if !path_p.is_null() && *path_p != 0 {
                 path_p
             } else {
-                crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc)?
+                crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc.cast())?
                     .name
                     .cast()
             };
@@ -340,13 +338,13 @@ pub(crate) fn layout_policy_rs(
                 None,
             ));
         }
-        Ok(pol)
+        Ok(pol.cast())
     }
 }
 pub(crate) fn pagg_spec_rs(
     rel: *mut HostRel,
-    schema: *const c_void,
-    spec: *mut c_void,
+    schema: *const sift_abi::handles::SiftColSchema,
+    spec: *mut sift_abi::handles::SiftAggSpec,
 ) -> Result<(), SiftError> {
     let st = tbl_rel_impl(rel)?;
     let opts: *const crate::table::am::opts::SiftTblOptsRs = unsafe { rd_at(st, rel_off::OPTS) };
@@ -399,38 +397,36 @@ pub(crate) fn pagg_spec_rs(
     Ok(())
 }
 pub(crate) fn seal_flush_rs(sw: &mut CSealWriter) -> Result<(), SiftError> {
-    unsafe {
-        let old = MemoryContextSwitchTo(sw.cxt);
-        let res = (|| -> Result<(), SiftError> {
-            let nrows: u32 = rd_at(sw.batch, col_off::BATCH_NROWS);
-            if nrows > 0 {
-                if sw.w.is_null() {
-                    let schema: *const c_void = rd_at(sw.l, 0);
-                    let wt = crate::table::f2::pg::write_begin(sw.rel, 1)?;
-                    crate::table::f2::pg::write_expect(wt, sw.expect)?;
-                    let gen_id = sift_store_new_gen(sw.rel);
-                    let w = crate::dml::stor_direct::colw_begin(
-                        i64::from(sw.format),
-                        wt,
-                        schema.cast_mut(),
-                        sw.policy.cast_mut(),
-                        sw.cxt,
-                        gen_id,
-                        sw.budget as u64,
-                    )? as usize as *mut c_void;
-                    let mut sp = vec![0u8; 3512];
-                    pagg_spec_rs(sw.rel, schema, sp.as_mut_ptr().cast())?;
-                    crate::dml::stor_direct::colw_set_preagg(w, sp.as_mut_ptr().cast())?;
-                    sw.wt = wt;
-                    sw.w = w;
-                }
-                crate::dml::stor_direct::colw_add(sw.w, sw.batch)?;
+    let old = unsafe { MemoryContextSwitchTo(sw.cxt) };
+    let res = (|| -> Result<(), SiftError> {
+        let nrows: u32 = unsafe { rd_at(sw.batch, col_off::BATCH_NROWS) };
+        if nrows > 0 {
+            if sw.w.is_null() {
+                let schema: *const c_void = unsafe { rd_at(sw.l, 0) };
+                let wt = crate::table::f2::pg::write_begin(sw.rel, 1)?;
+                crate::table::f2::pg::write_expect(wt.cast(), sw.expect)?;
+                let gen_id = unsafe { sift_store_new_gen(sw.rel) };
+                let w = crate::dml::stor_direct::colw_begin(
+                    i64::from(sw.format),
+                    wt.cast(),
+                    schema.cast_mut().cast(),
+                    sw.policy.cast_mut(),
+                    sw.cxt,
+                    gen_id,
+                    sw.budget as u64,
+                )? as usize as *mut u8;
+                let mut sp = vec![0u8; 3512];
+                pagg_spec_rs(sw.rel, schema.cast(), sp.as_mut_ptr().cast())?;
+                crate::dml::stor_direct::colw_set_preagg(w.cast(), sp.as_mut_ptr().cast())?;
+                sw.wt = wt.cast();
+                sw.w = w.cast();
             }
-            Ok(())
-        })();
-        MemoryContextSwitchTo(old);
-        res
-    }
+            crate::dml::stor_direct::colw_add(sw.w, sw.batch)?;
+        }
+        Ok(())
+    })();
+    unsafe { MemoryContextSwitchTo(old) };
+    res
 }
 pub(crate) fn layout_of_rs(
     rel: *mut HostRel,
@@ -484,11 +480,11 @@ pub(crate) fn schema_of_rs(
     dir: *const c_void,
     seg_idx: usize,
 ) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let segs: *const crate::store::types::CSiftSegEntry =
-            crate::dml::c_prims::ptr_at(dir.cast_mut(), crate::dml::c_prims::dir_off::SEGS).cast();
-        Ok(gscan_schema_of_rs(rel, st, segs.add(seg_idx))?.cast_mut())
-    }
+    let segs: *const crate::store::types::CSiftSegEntry = unsafe {
+        crate::dml::c_prims::ptr_at(dir.cast_mut().cast(), crate::dml::c_prims::dir_off::SEGS)
+            .cast()
+    };
+    Ok(gscan_schema_of_rs(rel, st, unsafe { segs.add(seg_idx) })?.cast_mut())
 }
 pub unsafe extern "C" fn sift_tbl_f1_paths_check(
     rel: *mut HostRel,
@@ -523,9 +519,10 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
                 crate::table::f2::pg::require_table(r)?;
                 let attno = crate::table::f2::pg::attnum(col_p.cast_mut().cast(), relid)?;
                 let desc = crate::table::f2::leaf_fast::relation_desc(r.cast());
-                let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
+                let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
                 let typid = if attno > 0 {
-                    crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc)?.typid as u32
+                    crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc.cast())?.typid
+                        as u32
                 } else {
                     INVALID_OID
                 };
@@ -547,7 +544,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
                     let r2 = (|| -> Result<(), SiftError> {
                         let ad = crate::table::f2::pg::shred_create(
                             cx.cast(),
-                            desc,
+                            desc.cast(),
                             spec_p.cast_mut().cast(),
                             natts as i32,
                         )?;
@@ -588,17 +585,18 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCall
                 let cmds = ev.commands;
                 let n = tbl_q(Q_UTIL_LIST_LEN, cmds, ptr::null(), 0) as i64;
                 for i in 0..n {
-                    let cmd =
-                        tbl_q(Q_UTIL_LIST_NTH_PTR, cmds, ptr::null(), i) as usize as *mut c_void;
-                    let ck = crate::table::f2::leaf_fast::ddl_command(cmd)?;
+                    let cmd = tbl_q(Q_UTIL_LIST_NTH_PTR, cmds, ptr::null(), i) as usize as *mut u8;
+                    let ck = crate::table::f2::leaf_fast::ddl_command(cmd.cast())?;
                     match ck.kind {
                         1 => rv = ev.relation,
                         2 => {
-                            let id = u64::from(crate::table::f2::pg::range_oid(ck.partition)?);
+                            let id =
+                                u64::from(crate::table::f2::pg::range_oid(ck.partition.cast())?);
                             crate::dml::stor_direct::col_track_rechain(id)?;
                         }
                         3 => {
-                            let id = u64::from(crate::table::f2::pg::range_oid(ev.relation)?);
+                            let id =
+                                u64::from(crate::table::f2::pg::range_oid(ev.relation.cast())?);
                             crate::dml::stor_direct::col_track_rechain(id)?;
                         }
                         _ => {}
@@ -607,7 +605,7 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCall
             } else if altered && kind == 2 {
                 rv = ev.relation;
             } else if kind == 3 {
-                let rid = crate::table::f2::pg::range_oid(ev.relation)?;
+                let rid = crate::table::f2::pg::range_oid(ev.relation.cast())?;
                 if rid != INVALID_OID {
                     let r = crate::table::f2::pg::open_relation(rid, 1)?;
                     let is_ours = sift_tbl_is_table(r);
@@ -632,7 +630,7 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCall
                 }
             }
             if !rv.is_null() {
-                let rid = crate::table::f2::pg::range_oid(rv)?;
+                let rid = crate::table::f2::pg::range_oid(rv.cast())?;
                 if rid != INVALID_OID {
                     let inh = crate::table::f2::pg::inheritors(rid, 0)?;
                     let n = tbl_q(Q_UTIL_LIST_LEN, inh.cast(), ptr::null(), 0) as i64;

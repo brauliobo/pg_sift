@@ -1,14 +1,11 @@
 use crate::hooks::{
     SiftRsUnEmitArithPairsArgs, SiftRsUnEmitChunkArgs, SiftRsUnEmitChunkBatchedArgs,
-    SiftRsUnPairBufPushArgs, sift_rs_un_emit_arith_pairs, sift_rs_un_emit_chunk,
-    sift_rs_un_emit_chunk_batched, sift_rs_un_pair_buf_drop, sift_rs_un_pair_buf_flush,
-    sift_rs_un_pair_buf_new, sift_rs_un_pair_buf_push, sift_rs_un_prep_cells_sel,
+    SiftRsUnPairBufPushArgs, sift_gather_width, sift_rs_un_emit_arith_pairs, sift_rs_un_emit_chunk,
+    sift_rs_un_emit_chunk_batched, sift_rs_un_gather_pair_tail, sift_rs_un_gather_pair_vecs,
+    sift_rs_un_late_elem_mask, sift_rs_un_late_pair_derive_on, sift_rs_un_pair_buf_drop,
+    sift_rs_un_pair_buf_flush, sift_rs_un_pair_buf_new, sift_rs_un_pair_buf_push,
+    sift_rs_un_prep_cells_sel, sift_un_emit_derive_ins, sift_vec_gather,
 };
-use crate::hooks::{sift_gather_width, sift_vec_gather};
-use crate::hooks::{
-    sift_rs_un_gather_pair_tail, sift_rs_un_gather_pair_vecs, sift_rs_un_late_pair_derive_on,
-};
-use crate::hooks::{sift_rs_un_late_elem_mask, sift_un_emit_derive_ins};
 use crate::plan::abi::unnest::{
     CSiftUnArith, CSiftUnPairBuf, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM, SIFT_AGG_MAX_CASE,
     SIFT_AGG_MAX_COLS, SIFT_UN_BATCH, SIFT_UN_FN_EXISTS, SIFT_UN_FN_GROUPS, SIFT_UN_FN_JOIN,
@@ -16,10 +13,9 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SIFT_GATHER_NONE;
-use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     get_typlenbyvalalign, list_len, list_nth, mcxt_alloc, mcxt_switch, node_inspect,
-    pull_var_clause, rs_own,
+    pull_var_clause, requests, rs_own,
 };
 use crate::plan::unnest::host_plan::{pgexpr_derive, pgexpr_info, pipe_gated, pipe_run};
 use crate::plan::unnest::late::late_probe_check_inner;
@@ -27,6 +23,7 @@ use crate::plan::unnest::pairs::{join_reads, late_row_gate_inner, slot_holds};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::agg::{SVEC_DATUM, SVEC_F64};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -61,7 +58,7 @@ pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Resu
             })
         })?;
         *em.outv.add(slot) = sift_vec_dense(
-            *em.out_data.add(slot),
+            *em.out_data.add(slot).cast(),
             *em.out_valid.add(slot),
             m as u16,
             SVEC_F64,
@@ -75,14 +72,14 @@ pub unsafe extern "C" fn sift_un_emit_arith_pairs(em: *const CSiftUnEmit, k: c_i
 pub unsafe fn emit_pg_pairs_inner(em: &CSiftUnEmit, k: c_int) -> Result<(), SiftError> {
     unsafe {
         let pg = *em.pg.add(k as usize);
-        let (nin, _, _) = pgexpr_info(pg, ptr::null_mut(), 0)?;
+        let (nin, _, _) = pgexpr_info(pg.cast(), ptr::null_mut(), 0)?;
         let slots = *em.pgslot.add(k as usize);
         let mut inp = [ptr::null::<CSiftVec>(); SIFT_AGG_MAX_COLS];
         for c in 0..nin as usize {
             inp[c] = (*em.out.add(*slots.add(c) as usize)).cast_const();
         }
         let pgout = em.pgout.cast::<CSiftVxOut>().add(k as usize);
-        pgexpr_derive(pg, inp.as_ptr(), em.obs, pgout)?;
+        pgexpr_derive(pg.cast(), inp.as_ptr(), em.obs, pgout)?;
         *em.out.add((em.ncols + em.nel + k) as usize) = &raw mut (*pgout).vec;
         Ok(())
     }
@@ -175,10 +172,10 @@ pub unsafe extern "C" fn sift_un_emit_cells(
         if (*bs).n_active > 0 {
             let mut r = requests::PipeExec::default();
             r.i32s[0] = 4;
-            r.arg0 = em.pipe;
+            r.arg0 = em.pipe.cast();
             r.arg1 = em.out.cast();
             r.arg2 = bs.cast();
-            r.arg3 = acc.cast_mut();
+            r.arg3 = acc.cast_mut().cast();
             r.execute()?;
         }
         Ok(())
@@ -201,8 +198,8 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
     fact: *const CSiftVec,
     ev: *const CSiftVec,
     row: u32,
-    read: *const *mut c_void,
-    err: *mut c_void,
+    read: *const *mut sift_abi::PgErrorData,
+    err: *mut sift_abi::PgErrorData,
     at: u32,
     stage: c_int,
 ) {
@@ -213,15 +210,15 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
         let mut on = [false; SIFT_AGG_MAX_DERIVE];
         let all = mcxt_alloc(
             ptr::null_mut(),
-            ((di.ncols + 1) as usize) * size_of::<*mut c_void>(),
+            ((di.ncols + 1) as usize) * size_of::<*mut PgNode>(),
             true,
         )?
-        .cast::<*mut c_void>();
+        .cast::<*mut PgNode>();
         if !read.is_null() {
-            ptr::copy_nonoverlapping(read, all, di.ncols as usize);
+            ptr::copy_nonoverlapping(read, all.cast(), di.ncols as usize);
         }
         *all.add(di.ncols as usize) = if at == SIFT_UN_FN_JOIN {
-            err
+            err.cast()
         } else {
             ptr::null_mut()
         };
@@ -233,7 +230,7 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
             on.as_mut_ptr(),
             ptr::null_mut(),
         )?;
-        *all.add(di.ncols as usize) = err;
+        *all.add(di.ncols as usize) = err.cast();
         let eff_stage = if stage >= 0 { stage } else { x.td_after };
         if at == SIFT_UN_FN_EXISTS
             && (if x.elem.semi {
@@ -242,16 +239,16 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
                 eff_stage < x.nmain
             })
         {
-            g.exists_err = err;
+            g.exists_err = err.cast();
             g.exists_stage = eff_stage;
         } else if at == SIFT_UN_FN_EXISTS && !x.resid.is_null() {
             let mut pos: u32 = if x.elem.semi { 1 } else { 0 };
             if !x.elem.semi {
-                'outer: for i in 0..list_len(x.resid)? {
-                    let e = list_nth(x.resid, i)?;
-                    let vars = pull_var_clause(e, PVC_RECURSE_PLACEHOLDERS)?;
-                    for vi in 0..list_len(vars)? {
-                        let vn = node_inspect(list_nth(vars, vi)?)?;
+                'outer: for i in 0..list_len(x.resid.cast())? {
+                    let e = list_nth(x.resid.cast(), i)?;
+                    let vars = pull_var_clause(e.cast(), PVC_RECURSE_PLACEHOLDERS)?;
+                    for vi in 0..list_len(vars.cast())? {
+                        let vn = node_inspect(list_nth(vars.cast(), vi)?)?;
                         let rc = &x.rcol[(vn.i32s[1] - 1) as usize];
                         if col_is_flag(rc) || rc.src == SAGG_SRC_ELEM {
                             pos = (i + 1) as u32;
@@ -266,7 +263,7 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
             }
         }
         if at != SIFT_UN_FN_GROUPS {
-            g.late_row = err;
+            g.late_row = err.cast();
         } else if !g.raise_groups {
             g.groups_col = di.ncols;
             g.raise_groups = true;
@@ -286,8 +283,8 @@ pub unsafe extern "C" fn sift_un_emit_late_row(
     fact: *const CSiftVec,
     ev: *const CSiftVec,
     row: u32,
-    read: *const *mut c_void,
-    err: *mut c_void,
+    read: *const *mut sift_abi::PgErrorData,
+    err: *mut sift_abi::PgErrorData,
     at: u32,
 ) {
     unsafe { sift_un_emit_late_row_stage(em, fact, ev, row, read, err, at, -1) };
@@ -296,7 +293,7 @@ pub unsafe extern "C" fn sift_un_emit_late_row(
 struct LatePair {
     em: *const CSiftUnEmit,
     member: u32,
-    err: *mut c_void,
+    err: *mut sift_abi::PgErrorData,
 }
 unsafe extern "C" fn reach_late_cb(
     arg: *mut c_void,
@@ -310,19 +307,19 @@ unsafe extern "C" fn reach_late_cb(
             return Ok(());
         }
         let em = &*lp.em;
-        late_probe_check_inner(em.probe, em.econtext, lp.member, lp.err)?;
+        late_probe_check_inner(em.probe.cast(), em.econtext, lp.member, lp.err.cast())?;
         let pipe = &*em.pipe.cast::<CSiftAggPipe>();
         let mut r = requests::PipeExec::default();
         if !pipe.sink.is_null() {
             r.i32s[0] = 8;
-            r.arg0 = pipe.sink.cast_mut();
-            r.arg1 = pipe.sink_arg;
+            r.arg0 = pipe.sink.cast_mut().cast();
+            r.arg1 = pipe.sink_arg.cast();
             r.arg2 = bs.cast_mut().cast();
             r.arg3 = keyvec.cast_mut().cast();
             r.arg4 = argvec.cast_mut().cast();
         } else {
             r.i32s[0] = 7;
-            r.arg0 = pipe.group;
+            r.arg0 = pipe.group.cast();
             r.arg1 = bs.cast_mut().cast();
             r.arg2 = keyvec.cast_mut().cast();
             r.arg3 = argvec.cast_mut().cast();
@@ -337,7 +334,7 @@ unsafe fn emit_late_pair_inner(
     ev: *const CSiftVec,
     row: u32,
     k: u32,
-    err: *mut c_void,
+    err: *mut PgNode,
 ) -> Result<(), SiftError> {
     unsafe {
         let em = &*em_ptr;
@@ -347,9 +344,9 @@ unsafe fn emit_late_pair_inner(
         let mut lp = LatePair {
             em: em_ptr,
             member: k,
-            err,
+            err: err.cast(),
         };
-        let mut read = [ptr::null_mut::<c_void>(); SIFT_AGG_MAX_COLS + 1];
+        let mut read = [ptr::null_mut(); SIFT_AGG_MAX_COLS + 1];
         let mut on = [false; SIFT_AGG_MAX_DERIVE];
         let mut off = vec![false; pipe.njoined.max(1) as usize];
         let mut g = CSiftAggPipeGate::zero();
@@ -361,12 +358,12 @@ unsafe fn emit_late_pair_inner(
             outer.derive_on,
             on.as_mut_ptr(),
         );
-        for j in 0..list_len(x.jexpr)? {
-            let jx = list_nth(x.jexpr, j)?;
-            let vars = pull_var_clause(jx, PVC_RECURSE_PLACEHOLDERS)?;
+        for j in 0..list_len(x.jexpr.cast())? {
+            let jx = list_nth(x.jexpr.cast(), j)?;
+            let vars = pull_var_clause(jx.cast(), PVC_RECURSE_PLACEHOLDERS)?;
             off[j as usize] = false;
-            for vi in 0..list_len(vars)? {
-                let vn = node_inspect(list_nth(vars, vi)?)?;
+            for vi in 0..list_len(vars.cast())? {
+                let vn = node_inspect(list_nth(vars.cast(), vi)?)?;
                 off[j as usize] |= !slot_holds(
                     &x.elem,
                     &di,
@@ -378,14 +375,14 @@ unsafe fn emit_late_pair_inner(
         }
         if !outer.raise.is_null() {
             ptr::copy_nonoverlapping(
-                outer.raise_arg.cast::<*mut c_void>(),
+                outer.raise_arg.cast::<*mut PgNode>(),
                 read.as_mut_ptr(),
                 di.ncols as usize,
             );
             g = *outer;
             g.derive_on = on.as_ptr();
         } else {
-            g.reach = reach_late_cb as *const c_void;
+            g.reach = (reach_late_cb as *const u8).cast();
             g.reach_arg = (&raw mut lp).cast();
         }
         if x.late_joined {
@@ -394,7 +391,7 @@ unsafe fn emit_late_pair_inner(
             let raise_fn = raise_req.execute()?.arg0;
             read[di.ncols as usize] = err;
             di.late_elem = &x.elem;
-            g.raise = raise_fn;
+            g.raise = raise_fn.cast_const().cast();
             g.raise_arg = read.as_ptr().cast();
             join_reads(pipe, &di, read.as_ptr(), &mut g)?;
         }
@@ -427,11 +424,11 @@ unsafe fn un_chunk_flush_cb(arg: *mut c_void, m: u32, err: *mut SiftErrBuf) -> S
 }
 unsafe fn un_chunk_late_cb(arg: *mut c_void, k: u32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let c = &*arg.cast::<UnChunkCtx>();
-            emit_late_pair_inner(c.em, c.fact, c.ev, c.row, k, *c.late.add(k as usize))
-        };
-        crate::guard::run_ffi(err, _f)
+            let late = (*c.late.add(k as usize)).cast();
+            emit_late_pair_inner(c.em, c.fact, c.ev, c.row, k, late)
+        })
     }
 }
 pub unsafe extern "C" fn sift_un_emit_chunk(
@@ -441,7 +438,7 @@ pub unsafe extern "C" fn sift_un_emit_chunk(
     keep: *const u64,
     nel: u32,
     row: u32,
-    late: *const *mut c_void,
+    late: *const *mut sift_abi::PgErrorData,
 ) -> u32 {
     pg_call_ret(0, || unsafe {
         let mut ctx = UnChunkCtx {
@@ -449,7 +446,7 @@ pub unsafe extern "C" fn sift_un_emit_chunk(
             fact,
             ev,
             row,
-            late,
+            late: late.cast(),
         };
         sift_pg_base::guard::host_out(0u32, |output, eb| {
             sift_rs_un_emit_chunk(SiftRsUnEmitChunkArgs {
@@ -530,7 +527,14 @@ unsafe fn pair_buf_late_cb(arg: *mut c_void, k: u32, err: *mut SiftErrBuf) -> Si
     unsafe {
         let _f = || {
             let c = &*arg.cast::<PairBufCtx>();
-            emit_late_pair_inner(c.em, c.fact, c.ev, c.row, k, *c.late.add(k as usize))
+            emit_late_pair_inner(
+                c.em,
+                c.fact,
+                c.ev,
+                c.row,
+                k,
+                (*c.late.add(k as usize)).cast(),
+            )
         };
         crate::guard::run_ffi(err, _f)
     }
@@ -545,7 +549,7 @@ unsafe fn pair_buf_ensure_init(
         }
         let mut mr = requests::Allocate::default();
         mr.i32s[0] = 5;
-        mr.arg1 = em.pipe;
+        mr.arg1 = em.pipe.cast();
         let parent = mr.execute()?.arg0;
         let mut cr = requests::Allocate::default();
         cr.i32s[0] = 6;
@@ -578,7 +582,7 @@ unsafe fn pair_buf_ensure_init(
             opt_slice((*buf).typlen.as_ptr(), em.nel.max(0) as usize),
             opt_slice(typbyval.as_ptr(), em.nel.max(0) as usize),
         );
-        (*buf).own = rs_own(parent.cast(), (*buf).rs, sift_rs_un_pair_buf_drop)?;
+        (*buf).own = rs_own(parent.cast(), (*buf).rs.cast(), sift_rs_un_pair_buf_drop)?.cast();
         Ok(())
     }
 }
@@ -589,7 +593,7 @@ pub unsafe fn sift_un_pair_buf_free(buf: *mut CSiftUnPairBuf) {
         }
         let mut r = requests::PipeExec::default();
         r.i32s[0] = 14;
-        r.arg0 = (*buf).own;
+        r.arg0 = (*buf).own.cast();
         r.execute()?;
         if !(*buf).str_cx.is_null() {
             let mut eb = SiftErrBuf::default();
@@ -623,7 +627,7 @@ pub unsafe extern "C" fn sift_un_pair_buf_flush(
             late: ptr::null(),
         };
         sift_pg_base::host_result!(sift_rs_un_pair_buf_flush(
-            (*buf).rs,
+            (*buf).rs.cast(),
             (&raw mut ctx).cast(),
             pair_buf_flush_cb
         ))
@@ -649,7 +653,7 @@ pub unsafe extern "C" fn sift_un_pair_buf_push(
         };
         sift_pg_base::guard::call_host(|__err| {
             sift_rs_un_pair_buf_push(SiftRsUnPairBufPushArgs {
-                p: (*buf).rs,
+                p: (*buf).rs.cast(),
                 ev,
                 row,
                 k,
@@ -669,7 +673,7 @@ pub unsafe extern "C" fn sift_un_emit_chunk_batched(
     keep: *const u64,
     nel: u32,
     row: u32,
-    late: *const *mut c_void,
+    late: *const *mut sift_abi::PgErrorData,
 ) -> u32 {
     pg_call_ret(0, || unsafe {
         pair_buf_ensure_init(buf, &*(em))?;
@@ -679,11 +683,11 @@ pub unsafe extern "C" fn sift_un_emit_chunk_batched(
             fact,
             ev,
             row,
-            late,
+            late: late.cast(),
         };
         sift_pg_base::guard::host_out(0u32, |output, eb| {
             sift_rs_un_emit_chunk_batched(SiftRsUnEmitChunkBatchedArgs {
-                p: (*buf).rs,
+                p: (*buf).rs.cast(),
                 ev,
                 keep,
                 nel,

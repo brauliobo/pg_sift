@@ -28,7 +28,7 @@ use crate::scope::store::lineage::api::sift_f2s_lazy_slot_load;
 use crate::scope::store::list::meas_rt::CVariantExcSummary;
 use crate::scope::store::pg::sift_pg_w4_granule_open_part;
 use crate::scope::store::types::{CGenMap, sift_pg_rel_locator_copy};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -172,7 +172,7 @@ pub(crate) unsafe fn sift_f2s_slot_exc(
         if !s.exc_read {
             let old = sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr));
             let part = slot_part_open(p_ptr, s_ptr);
-            let (mut raw, mut len) = (ptr::null_mut::<c_void>(), 0u64);
+            let (mut raw, mut len) = (ptr::null_mut(), 0u64);
             pg_rs_call((*p_ptr).rel, |eb| {
                 sift_pg_w5a_part_read_section(
                     (*p_ptr).rel,

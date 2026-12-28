@@ -4,7 +4,7 @@ pub const SIFT_MEM_GEN_BLOCK: usize = 65536;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggDictPred {
-    pub node: *const c_void,
+    pub node: *const sift_abi::PgNode,
     pub attno: i16,
     pub typid: u32,
     pub typmod: i32,
@@ -229,7 +229,7 @@ sift_pg_base::from_zeros!(CMapBind);
 #[derive(Copy, Clone, Debug)]
 pub struct CMapStoredPartCache {
     pub stored: *mut c_void,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub derived_gen: u64,
     pub rec: crate::f2::preagg::derived::abi::SiftDerivedRecord,
     pub pb: CMapBind,
@@ -410,7 +410,7 @@ pub struct CMapUnRun {
     pub _pad4c: [u8; 4],
     pub vqual_exact: *mut c_void,
     pub _pad4d: [u8; 2144],
-    pub eev: *mut c_void,
+    pub eev: *mut sift_abi::handles::SiftAggElemEval,
     pub _pad4e: [u8; 28528],
     pub em: CMapUnEmit,
     pub _pad5: [u8; 40],
@@ -429,8 +429,8 @@ pub struct CMapPreagg {
     pub spec: *const CSiftAggSpec,
     pub dims: u64,
     pub fonly: u64,
-    pub eev: *mut c_void,
-    pub mapped_eev: *mut c_void,
+    pub eev: *mut sift_abi::handles::SiftAggElemEval,
+    pub mapped_eev: *mut sift_abi::handles::SiftAggElemEval,
     pub mapped_eev_cols: u64,
     pub list_ext: *mut CMapTwoExtPlan,
     pub list_bind: CMapListBindCtx,
@@ -523,7 +523,7 @@ pub struct CSiftDerivedBase {
     pub rel: *mut sift_abi::HostRel,
     pub store: *mut c_void,
     pub leaf: *mut i16,
-    pub required: *mut c_void,
+    pub required: *mut sift_abi::PgBitmapset,
 }
 impl Default for CSiftDerivedBase {
     fn default() -> Self {
@@ -544,7 +544,7 @@ pub struct CSiftPreaggStored {
     pub ledger: crate::f2::preagg::derived::abi::SiftDerivedLedger,
     pub cursor: *mut c_void,
     pub att_bloom: u64,
-    pub inputs: *const c_void,
+    pub inputs: *const sift_abi::PgBitmapset,
     pub live: bool,
     pub _pad0: [u8; 7],
     pub binding: CSiftDerivedBase,
@@ -579,7 +579,7 @@ sift_pg_base::from_zeros!(CSiftPreaggStored);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftStoreQuals {
-    pub keys: *mut c_void,
+    pub keys: *mut sift_abi::handles::ScanKeyData,
     pub nkeys: c_int,
     pub _pad0: u32,
     pub preds: *mut SiftColPred,
@@ -587,7 +587,7 @@ pub struct CSiftStoreQuals {
     pub possible: bool,
     pub recheck: bool,
     pub _pad1: [u8; 2],
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub nrt: c_int,
     pub _pad2: u32,
     pub rt: *mut c_void,
@@ -611,7 +611,7 @@ pub struct CSiftPreaggVqual {
     pub vartype: u32,
     pub attno: c_int,
     pub leaf: c_int,
-    pub absent_zones: *mut c_void,
+    pub absent_zones: *mut sift_abi::PgList,
     pub excl: [SiftColPred; crate::consts::SIFT_PREAGG_VQUAL_MAX_SPANS],
     pub nexcl: c_int,
     pub dpred: [CSiftPreaggDictPred; crate::consts::SIFT_PREAGG_VQUAL_MAX_SPANS],

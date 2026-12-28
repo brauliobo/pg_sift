@@ -84,7 +84,7 @@ unsafe fn bind_payload(
             return ctx.pb.usable;
         }
         if !ctx.shared.is_null() {
-            two_preagg_shared_flush_all(ctx.shared, err);
+            two_preagg_shared_flush_all(ctx.shared.cast(), err);
         } else {
             two_preagg_batch_flush_rs(ctx, err);
         }
@@ -107,7 +107,7 @@ unsafe fn bind_payload(
         if !ctx.shared.is_null()
             && !record.is_null()
             && two_preagg_shared_open_part(TwoPreaggSharedOpenPartArgs {
-                shared_p: ctx.shared,
+                shared_p: ctx.shared.cast(),
                 rel,
                 o,
                 stored,
@@ -149,7 +149,7 @@ unsafe fn bind_payload(
                     sift_f2pg_two_mcxt_alloc(ptr::null_mut(), SIFT_PART_READ_PAGE_SZ, 0, true, err);
                 if !err_failed(err) {
                     let p = &mut *opened;
-                    p.read_page = rp;
+                    p.read_page = rp.cast();
                     p.read_page_mask = 0;
                 }
             }
@@ -163,7 +163,7 @@ unsafe fn bind_payload(
                     &mut *ctx.list_bind,
                     offer,
                     rel.cast(),
-                    part,
+                    part.cast(),
                     stored,
                     record,
                     &mut *err,
@@ -173,7 +173,7 @@ unsafe fn bind_payload(
                 if !derived.is_null() {
                     pp = dlp_preagg(derived);
                 } else if record.is_null() || record_covers_offer(stored, record, offer) {
-                    pp = sift_f2pg_two_preagg_record_open(stored, rel, part, record, o, err);
+                    pp = sift_f2pg_two_preagg_record_open(stored, rel, part.cast(), record, o, err);
                 }
             }
         }

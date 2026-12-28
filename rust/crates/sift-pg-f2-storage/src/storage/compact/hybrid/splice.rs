@@ -1,5 +1,4 @@
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 #[inline]
 pub unsafe fn sift_derived_list_decode(
     section: *const c_void,
@@ -27,8 +26,10 @@ use crate::f2::storage::preagg::rollup::{SiftPreaggSecGranCellsArgs, sift_preagg
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::guard::{opt_slice, opt_slice_mut};
 pub use crate::host::SiftPreaggSketchSpec as CSiftPreaggSketchSpec;
-use crate::host::{SiftPreaggSecHdr, SiftPreaggSketchSpec, sift_preagg_v2_assemble};
-use crate::host::{sift_preagg_copy_sketches, sift_preagg_v2_cells_fit};
+use crate::host::{
+    SiftPreaggSecHdr, SiftPreaggSketchSpec, sift_preagg_copy_sketches, sift_preagg_v2_assemble,
+    sift_preagg_v2_cells_fit,
+};
 pub use crate::storage::preagg::types::SiftPreaggCubeDesc as CSiftPreaggCubeDesc;
 use crate::storage::preagg::v2_wire::CPreaggPart;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -88,30 +89,28 @@ pub(crate) unsafe fn sift_rs_hyb_encode_col_dcodes(
         Ok(())
     }
 }
-pub unsafe fn sift_hybrid_same_cubes(a: *const c_void, b: *const c_void) -> bool {
-    unsafe {
-        if a.is_null() || b.is_null() {
-            return false;
-        }
-        let (pa, pb) = (&*a.cast::<CPreaggPart>(), &*b.cast::<CPreaggPart>());
-        if pa.hdr.ncubes != pb.hdr.ncubes {
-            return false;
-        }
-        let nc = usize::from(pa.hdr.ncubes).min(SIFT_PREAGG_MAX_CUBES);
-        for k in 0..nc {
-            if !(crate::host::sift_preagg_same_cube(&pa.cube[k], &pb.cube[k])) {
-                return false;
-            }
-            let nsk = usize::from(pa.cube[k].nsketches).min(SIFT_PREAGG_MAX_SKETCHES);
-            if (0..nsk).any(|s| {
-                let (u, v) = (pa.sketches[k][s], pb.sketches[k][s]);
-                u.leaf != v.leaf || u.kind != v.kind || u.k != v.k || u.pad != v.pad
-            }) {
-                return false;
-            }
-        }
-        true
+pub unsafe fn sift_hybrid_same_cubes(a: *const CPreaggPart, b: *const CPreaggPart) -> bool {
+    if a.is_null() || b.is_null() {
+        return false;
     }
+    let (pa, pb) = unsafe { (&*a, &*b) };
+    if pa.hdr.ncubes != pb.hdr.ncubes {
+        return false;
+    }
+    let nc = usize::from(pa.hdr.ncubes).min(SIFT_PREAGG_MAX_CUBES);
+    for k in 0..nc {
+        if !unsafe { crate::host::sift_preagg_same_cube(&pa.cube[k], &pb.cube[k]) } {
+            return false;
+        }
+        let nsk = usize::from(pa.cube[k].nsketches).min(SIFT_PREAGG_MAX_SKETCHES);
+        if (0..nsk).any(|s| {
+            let (u, v) = (pa.sketches[k][s], pb.sketches[k][s]);
+            u.leaf != v.leaf || u.kind != v.kind || u.k != v.k || u.pad != v.pad
+        }) {
+            return false;
+        }
+    }
+    true
 }
 fn wire_layout_code(sec: &[u8]) -> u32 {
     match detect_wire_layout(sec) {
@@ -162,7 +161,7 @@ fn splice_one_gran_cells(
             slen,
             layout,
             cubes,
-            k: k as i32,
+            k: k as c_int,
             g: granule,
             cells,
             ncells_ref: &mut ncells,
@@ -296,7 +295,7 @@ unsafe fn assemble_preagg_bufs(
     let mut plen = 0u64;
     let out = unsafe {
         sift_preagg_v2_assemble(
-            cubes.len() as i32,
+            cubes.len() as c_int,
             cubes.as_ptr(),
             sketches,
             ng,
@@ -416,7 +415,7 @@ pub unsafe fn sift_hybrid_splice_preagg(
                                 continue;
                             }
                             let cfit = sift_preagg_v2_cells_fit(
-                                nc as i32,
+                                nc as c_int,
                                 cubes.as_ptr(),
                                 ng,
                                 cells.as_ptr(),
@@ -467,7 +466,7 @@ pub(crate) struct SiftRsHybLookupSpliceFullArgs<'a0, 'a1> {
     pub(crate) derived_hdr: *const [u8; 168],
     pub(crate) n_out: u16,
     pub(crate) where_str: *const c_char,
-    pub(crate) derived_cubes: *const c_void,
+    pub(crate) derived_cubes: *const SiftPreaggCubeDesc,
     pub(crate) derived_sketches: *const [SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES],
     pub(crate) ncubes: c_int,
     pub(crate) grans: *const CSiftHybridOutGran,
@@ -524,7 +523,7 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
                     len: 0,
                     part: -1,
                     cube: ptr::null(),
-                    dicts: FromZeros::new_zeroed(),
+                    dicts: core::mem::zeroed(),
                     maps: [None, None],
                 })
                 .collect();
@@ -551,11 +550,11 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
                     }
                 } else if !og.is_pass && !og.derived_sec.is_null() {
                     let mut dhdr = [0u8; 168];
-                    let mut dds: [CPartDict; 2] = FromZeros::new_zeroed();
+                    let mut dds: [CPartDict; 2] = core::mem::zeroed();
                     let why = sift_derived_list_decode(
                         og.derived_sec,
                         og.derived_len,
-                        ncols as i32,
+                        ncols as c_int,
                         &mut dhdr,
                         dds.as_mut_ptr(),
                     );
@@ -601,8 +600,7 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
                 }
                 dict_wires.push(wire);
             }
-            let mut cubes: Vec<SiftPreaggCubeDesc> =
-                opt_slice(derived_cubes.cast::<SiftPreaggCubeDesc>(), nc).to_vec();
+            let mut cubes: Vec<SiftPreaggCubeDesc> = opt_slice(derived_cubes, nc).to_vec();
             let (mut cells, mut dist, mut first_vecs) = init_preagg_bufs(nc, ng_u);
             let mut flags = 0u32;
             let mut fit_ok = true;
@@ -638,7 +636,7 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
                             der_codes: der_c,
                         })?;
                         if !sift_preagg_v2_cells_fit(
-                            nc as i32,
+                            nc as c_int,
                             cubes.as_ptr(),
                             ng,
                             cells.as_ptr(),

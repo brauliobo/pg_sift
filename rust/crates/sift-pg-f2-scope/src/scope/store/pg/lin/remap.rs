@@ -16,7 +16,6 @@ use crate::scope::store::prebuilt_lineage::CSiftLineageLog;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::slot_rt;
 use crate::scope::store::types::CGenMap;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftExtent;
@@ -132,9 +131,9 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut oids: *mut c_void = ptr::null_mut();
+        let mut oids: *mut u8 = ptr::null_mut();
         crate::try_status!(host_try_copy(err, || {
-            oids = crate::host::sift_preagg_stored_candidates(heap, 0, ptr::null());
+            oids = crate::host::sift_preagg_stored_candidates(heap, 0, ptr::null()).cast();
         }));
         let n = p_list_len(oids.cast());
         let arr = if n > 0 {
@@ -157,14 +156,14 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
     }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
-    derived: *mut c_void,
-    scope_pred: *const c_void,
+    derived: *mut u8,
+    scope_pred: *const u8,
     ok_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut pa_p1 = ptr::null_mut();
     crate::try_status!(unsafe {
-        storage::sift_f2s_pg_relation_get_index_predicate(derived, &raw mut pa_p1, err)
+        storage::sift_f2s_pg_relation_get_index_predicate(derived.cast(), &raw mut pa_p1, err)
     });
     let pp = pa_p1;
     if scope_pred.is_null() {
@@ -177,7 +176,12 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     }
     let mut a1_u1: u64 = 0;
     let st1 = unsafe {
-        storage::sift_f2s_pg_predicate_implied_by(pp, scope_pred.cast_mut(), &raw mut a1_u1, err)
+        storage::sift_f2s_pg_predicate_implied_by(
+            pp,
+            scope_pred.cast_mut().cast(),
+            &raw mut a1_u1,
+            err,
+        )
     };
     if st1 != SiftStatus::Ok || a1_u1 == 0 {
         *ok_out = false;
@@ -185,7 +189,12 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     }
     let mut a2_u1: u64 = 0;
     let st2 = unsafe {
-        storage::sift_f2s_pg_predicate_implied_by(scope_pred.cast_mut(), pp, &raw mut a2_u1, err)
+        storage::sift_f2s_pg_predicate_implied_by(
+            scope_pred.cast_mut().cast(),
+            pp,
+            &raw mut a2_u1,
+            err,
+        )
     };
     *ok_out = st2 == SiftStatus::Ok && a2_u1 != 0;
     st2
@@ -243,8 +252,8 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
         } else if pairs.is_null()
             || specs.is_null()
             || (*specs).n != 1
-            || !(*(*specs).s[0]).cols.is_null()
-            || (*(*specs).s[0]).max_multiplicity != 0.0
+            || !(*(*specs).s.as_ptr().read()).cols.is_null()
+            || (*(*specs).s.as_ptr().read()).max_multiplicity != 0.0
         {
             Some(c"Specify one pairs declaration.")
         } else if !pred_ok {
@@ -264,7 +273,10 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
         let mut atts = ptr::null_mut();
         let mut nvars = 0i32;
         crate::try_status!(crate::scope::store::pg::pred::sift_pg_pull_var_attnos(
-            pred, &mut atts, &mut nvars, err
+            pred.cast_const().cast(),
+            &mut atts,
+            &mut nvars,
+            err
         ));
         let n = nvars.min(max_attnos).max(0) as usize;
         for i in 0..n {
@@ -298,7 +310,7 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
     SiftStatus::Ok
 }
 pub(crate) unsafe fn sift_pg_w6a_part_blocks_init(
-    _index: *mut c_void,
+    _index: *mut u8,
     part: *mut sift_pg_col::host::types::CSiftPart,
     vec: &mut CExtVec,
     err: &mut SiftErrBuf,
@@ -329,10 +341,10 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
     let scoped = unsafe { reads::sift_f2s_pg_f2_scoped(rel.cast()) != 0 };
     *is_scoped_out = scoped;
     if !scoped {
-        let mut scopes: *mut c_void = ptr::null_mut();
+        let mut scopes: *mut u8 = ptr::null_mut();
         crate::try_status!(unsafe {
             host_try_copy(err, || {
-                scopes = api::sift_f2s_scope_dependents(rel);
+                scopes = api::sift_f2s_scope_dependents(rel).cast();
             })
         });
         *has_deps_out = !scopes.is_null();

@@ -302,7 +302,7 @@ pub unsafe extern "C" fn sift_rs_core_test_am_build(
     res_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match test::f1_dir::run_test_ambuild(heap, index, info, err) {
+    match test::f1_dir::run_test_ambuild(heap, index, info.cast(), err) {
         Ok(p) => {
             unsafe { *res_out = p };
             SiftStatus::Ok
@@ -327,13 +327,13 @@ pub unsafe extern "C" fn sift_rs_core_test_cb(
     u0: u64,
 ) {
     match id {
-        0 => test::par_shm::layout_probe_init_cb(p0),
+        0 => test::par_shm::layout_probe_init_cb(p0.cast()),
         1 => test::mem_leak::leaked_contexts_exit_cb(),
         2 => test::mem_leak::log_marks_exit_cb(),
         3 => test::par_shm::release_test_claim_cb(u0 as i32),
         4 => test::mem_leak::serial_release_cb(p0),
-        5 => test::par_shm::par_emit_cb(p0, i0 as i32, p1),
-        6 => test::f1_dir::build_cb_push(p0, i0 as i32),
+        5 => test::par_shm::par_emit_cb(p0.cast(), i0 as i32, p1),
+        6 => test::f1_dir::build_cb_push(p0.cast(), i0 as i32),
         _ => {}
     }
 }
@@ -346,13 +346,13 @@ pub unsafe extern "C" fn sift_rs_core_test_bool_cb(
 ) -> bool {
     match id {
         0 => test::par_shm::par_fill_cb(
-            p0,
+            p0.cast(),
             u0 as i32,
             (i0 >> 32) as u32,
             (i0 & 0xFFFF_FFFF) as u32,
             p1,
         ),
-        1 => test::f1_store::ahead_next_cb(p0, p1.cast(), u0 as usize as *mut u64),
+        1 => test::f1_store::ahead_next_cb(p0.cast(), p1.cast(), u0 as usize as *mut u64),
         _ => false,
     }
 }

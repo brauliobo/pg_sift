@@ -17,6 +17,7 @@ use crate::table::col::api::SiftColSchema;
 use crate::wbuf::arena::sift_rs_cwbuf_arena_asked_back;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::{IndexBulkDeleteResult, SiftCcPolicy, SiftIndexStats};
 use sift_abi::{HostCallInfo, HostRel, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -32,7 +33,10 @@ pub unsafe extern "C" fn sift_col_open_index(indexoid: u32, lock: c_int) -> *mut
     }
     out.cast()
 }
-pub unsafe extern "C" fn sift_col_open_inspect(relid: u32, bm25_use: *const c_char) -> *mut c_void {
+pub unsafe extern "C" fn sift_col_open_inspect(
+    relid: u32,
+    bm25_use: *const c_char,
+) -> *mut sift_abi::HostRel {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
@@ -43,7 +47,7 @@ pub unsafe extern "C" fn sift_col_open_inspect(relid: u32, bm25_use: *const c_ch
                 c = value;
                 status
             };
-            out = c as usize as *mut c_void;
+            out = core::ptr::with_exposed_provenance_mut(c as usize);
             s
         });
     }
@@ -96,11 +100,11 @@ pub unsafe extern "C" fn sift_col_fold_tick(index: *mut HostRel) -> bool {
     unsafe { col_maint_tick_kind(index, 2, sift_rs_col_fold_due) }
 }
 pub unsafe extern "C" fn sift_col_ambulkdelete(
-    info: *mut c_void,
-    stats: *mut c_void,
+    info: *mut sift_abi::handles::IndexVacuumInfo,
+    stats: *mut IndexBulkDeleteResult,
     cb: *const c_void,
     st: *mut c_void,
-) -> *mut c_void {
+) -> *mut IndexBulkDeleteResult {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
@@ -127,9 +131,9 @@ pub unsafe extern "C" fn sift_col_ambulkdelete(
     out
 }
 pub unsafe extern "C" fn sift_col_amvacuumcleanup(
-    info: *mut c_void,
-    stats: *mut c_void,
-) -> *mut c_void {
+    info: *mut sift_abi::handles::IndexVacuumInfo,
+    stats: *mut IndexBulkDeleteResult,
+) -> *mut IndexBulkDeleteResult {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
@@ -198,8 +202,8 @@ pub unsafe extern "C" fn sift_col_f1_segments(fcinfo: *mut HostCallInfo) -> usiz
 pub unsafe extern "C" fn sift_col_f1_leaves(fcinfo: *mut HostCallInfo) -> usize {
     unsafe { maint_sql_call(9, fcinfo) }
 }
-pub unsafe extern "C" fn sift_col_stats(index: *mut HostRel, st: *mut c_void) {
-    unsafe { pg_global::result(|| crate::maint::sql_worker::col_stats_impl(index, st)) };
+pub unsafe extern "C" fn sift_col_stats(index: *mut HostRel, st: *mut SiftIndexStats) {
+    unsafe { pg_global::result(|| crate::maint::sql_worker::col_stats_impl(index, st.cast())) };
 }
 pub unsafe extern "C" fn sift_col_scan_note(
     index: *mut HostRel,
@@ -216,10 +220,11 @@ pub unsafe extern "C" fn sift_col_promote_tick(index: *mut HostRel) -> bool {
 pub unsafe extern "C" fn sift_col_merge_writer_budget(np: c_int) -> usize {
     unsafe { sift_cpg_mem_budget(2, np, 1) * 2 / 5 }
 }
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_col_merge_segments(
     idx: *mut HostRel,
     sc: *const SiftColSchema,
-    pol: *const c_void,
+    pol: *const SiftCcPolicy,
     pagg: *const SiftCPaggSpecC,
     in_segs: *const SiftSegEntry,
     n: c_int,
@@ -233,10 +238,10 @@ pub unsafe extern "C" fn sift_col_merge_segments(
             sift_rs_maint_merge_segments(SiftRsMaintMergeSegmentsArgs {
                 index: idx,
                 schema: if q.8 { ptr::null() } else { sc },
-                policy: pol,
-                pagg,
-                in_segs,
-                n,
+                policy: pol.cast(),
+                pagg: pagg,
+                in_segs: in_segs,
+                n: n,
                 format: fmt,
                 freeze: fr,
                 freeze_arg: fa,
@@ -244,11 +249,12 @@ pub unsafe extern "C" fn sift_col_merge_segments(
                 window_parts: 1,
                 slice: ptr::null(),
                 out_n: ptr::null_mut(),
-                eb,
+                eb: eb,
             })
         });
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_col_merge_slice(
     idx: *mut HostRel,
     in_segs: *const SiftSegEntry,
@@ -303,7 +309,7 @@ unsafe fn merge_segments_slice(
 }
 pub unsafe extern "C" fn sift_col_merge_from(
     idx: *mut HostRel,
-    from: *mut c_void,
+    from: *mut sift_abi::HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,
     nf: c_int,
@@ -318,7 +324,7 @@ pub unsafe extern "C" fn sift_col_merge_from(
         bytes: 0,
         nout,
         made: &mut made,
-        from,
+        from: from.cast(),
         nfrom: nf,
         nparticipants: 0,
         nmax: 0,
@@ -326,6 +332,7 @@ pub unsafe extern "C" fn sift_col_merge_from(
     unsafe { merge_segments_slice(idx, in_segs, n, &sl) };
     made
 }
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_col_merge_switch(
     index: *mut HostRel,
     in_segs: *const SiftSegEntry,

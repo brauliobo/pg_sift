@@ -248,7 +248,7 @@ pub(crate) unsafe fn card_shm_make_key_impl(
     rel: *mut HostRel,
     cr: *const c_void,
     is_table: bool,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     has_l0: bool,
     out: &mut CCardShmKey,
 ) -> bool {

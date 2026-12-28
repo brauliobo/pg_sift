@@ -137,7 +137,7 @@ pub fn sift_spill_nparts(expect_bytes: u64, budget_bytes: u64) -> u32 {
     }
     n
 }
-pub unsafe fn sift_rs_spill_create(cx: *mut HostMemCtx, nparts: u32) -> *mut c_void {
+pub unsafe fn sift_rs_spill_create(cx: *mut HostMemCtx, nparts: u32) -> *mut RsSpillSet {
     let np = nparts as usize;
     let s = Box::new(RsSpillSet {
         cx,
@@ -148,22 +148,22 @@ pub unsafe fn sift_rs_spill_create(cx: *mut HostMemCtx, nparts: u32) -> *mut c_v
         nrec: vec![0; np],
         nbytes: vec![0; np],
     });
-    Box::into_raw(s).cast()
+    Box::into_raw(s)
 }
-pub unsafe fn sift_rs_spill_drop(p: *mut c_void) {
+pub unsafe fn sift_rs_spill_drop(p: *mut RsSpillSet) {
     if !p.is_null() {
         drop(unsafe { Box::from_raw(p.cast::<RsSpillSet>()) });
     }
 }
-pub unsafe fn sift_rs_spill_drop_mem(p: *mut c_void) {
+pub unsafe fn sift_rs_spill_drop_mem(p: *mut RsSpillSet) {
     if !p.is_null() {
         let mut s = unsafe { Box::from_raw(p.cast::<RsSpillSet>()) };
         s.file.fill(ptr::null_mut());
         drop(s);
     }
 }
-pub unsafe extern "C" fn sift_rs_spill_nparts_of(p: *const c_void) -> u32 {
-    unsafe { (*p.cast::<RsSpillSet>()).nparts }
+pub unsafe extern "C" fn sift_rs_spill_nparts_of(p: *const RsSpillSet) -> u32 {
+    unsafe { (*p).nparts }
 }
 pub unsafe extern "C" fn sift_rs_spill_put(
     p: *mut c_void,
@@ -174,10 +174,10 @@ pub unsafe extern "C" fn sift_rs_spill_put(
     check_int: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::common::status(spill_put(p, part, tag, bytes, len, check_int), err) }
+    unsafe { crate::common::status(spill_put(p.cast(), part, tag, bytes, len, check_int), err) }
 }
 pub(crate) unsafe fn spill_put(
-    p: *mut c_void,
+    p: *mut RsSpillSet,
     part: u32,
     tag: u64,
     bytes: *const u8,
@@ -238,7 +238,7 @@ pub(crate) unsafe fn spill_put(
         Ok(())
     }
 }
-pub(crate) unsafe fn spill_flush(p: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn spill_flush(p: *mut RsSpillSet) -> Result<(), sift_host::SiftError> {
     let s = unsafe { &mut *p.cast::<RsSpillSet>() };
     for i in 0..SPILL_STAGE_SLOTS {
         if let Some(b) = s.stage[i].take()
@@ -249,7 +249,10 @@ pub(crate) unsafe fn spill_flush(p: *mut c_void) -> Result<(), sift_host::SiftEr
     }
     Ok(())
 }
-pub(crate) unsafe fn spill_rewind(p: *mut c_void, part: u32) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn spill_rewind(
+    p: *mut RsSpillSet,
+    part: u32,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &mut *p.cast::<RsSpillSet>();
         let slot_idx = (part as usize) % SPILL_STAGE_SLOTS;
@@ -280,7 +283,7 @@ pub unsafe extern "C" fn sift_rs_spill_get(
     unsafe {
         crate::common::status(
             spill_get(SpillSetGetArgs {
-                p,
+                p: p.cast(),
                 part,
                 tag_out,
                 buf_io,
@@ -294,7 +297,7 @@ pub unsafe extern "C" fn sift_rs_spill_get(
     }
 }
 pub(crate) struct SpillSetGetArgs {
-    pub(crate) p: *mut c_void,
+    pub(crate) p: *mut RsSpillSet,
     pub(crate) part: u32,
     pub(crate) tag_out: *mut u64,
     pub(crate) buf_io: *mut *mut u8,
@@ -324,7 +327,8 @@ pub(crate) unsafe fn spill_get(
         if bf.is_null() {
             return Ok(());
         }
-        let (mut first, mut nread) = (0u8, 0usize);
+        let mut first = 0u8;
+        let mut nread = 0usize;
         buffile_read_maybe_eof(bf, &mut first, 1, true, &mut nread)?;
         if nread == 0 {
             return Ok(());
@@ -363,35 +367,33 @@ pub(crate) unsafe fn spill_get(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_spill_drop_part(p: *mut c_void, part: u32) {
-    unsafe {
-        let s = &mut *p.cast::<RsSpillSet>();
-        let slot_idx = (part as usize) % SPILL_STAGE_SLOTS;
-        if s.stage[slot_idx].as_ref().is_some_and(|b| b.part == part) {
-            s.stage[slot_idx] = None;
-        }
-        let idx = part as usize;
-        if !s.file[idx].is_null() {
-            sift_host_buffile_close(s.file[idx]);
-            s.file[idx] = ptr::null_mut();
-        }
+pub unsafe fn sift_rs_spill_drop_part(p: *mut RsSpillSet, part: u32) {
+    let s = unsafe { &mut *p.cast::<RsSpillSet>() };
+    let slot_idx = (part as usize) % SPILL_STAGE_SLOTS;
+    if s.stage[slot_idx].as_ref().is_some_and(|b| b.part == part) {
+        s.stage[slot_idx] = None;
+    }
+    let idx = part as usize;
+    if !s.file[idx].is_null() {
+        unsafe { sift_host_buffile_close(s.file[idx]) };
+        s.file[idx] = ptr::null_mut();
     }
 }
-pub unsafe fn sift_rs_spill_part_records(p: *const c_void, part: u32) -> u64 {
+pub unsafe fn sift_rs_spill_part_records(p: *const RsSpillSet, part: u32) -> u64 {
     let s = unsafe { &*p.cast::<RsSpillSet>() };
     s.nrec[part as usize]
 }
-pub unsafe fn sift_rs_spill_part_bytes(p: *const c_void, part: u32) -> u64 {
+pub unsafe fn sift_rs_spill_part_bytes(p: *const RsSpillSet, part: u32) -> u64 {
     let s = unsafe { &*p.cast::<RsSpillSet>() };
     s.nbytes[part as usize]
 }
-pub unsafe fn sift_rs_spill_total_records(p: *const c_void) -> u64 {
-    unsafe { (*p.cast::<RsSpillSet>()).nrec.iter().sum() }
+pub unsafe fn sift_rs_spill_total_records(p: *const RsSpillSet) -> u64 {
+    unsafe { (*p).nrec.iter().sum() }
 }
-pub unsafe fn sift_rs_spill_total_bytes(p: *const c_void) -> u64 {
+pub unsafe fn sift_rs_spill_total_bytes(p: *const RsSpillSet) -> u64 {
     unsafe { (*p.cast::<RsSpillSet>()).nbytes.iter().sum() }
 }
-pub unsafe fn sift_rs_spill_stage_bytes(p: *const c_void) -> u64 {
+pub unsafe fn sift_rs_spill_stage_bytes(p: *const RsSpillSet) -> u64 {
     if p.is_null() {
         return 0;
     }
@@ -399,14 +401,12 @@ pub unsafe fn sift_rs_spill_stage_bytes(p: *const c_void) -> u64 {
     let active = s.stage.iter().filter(|st| st.is_some()).count() as u64;
     active * (8 + SPILL_STAGE_BYTES as u64)
 }
-pub unsafe fn sift_rs_spill_mem_bytes(p: *const c_void) -> u64 {
-    unsafe {
-        if p.is_null() {
-            return 0;
-        }
-        let s = &*p.cast::<RsSpillSet>();
-        let open_files = s.file.iter().filter(|f| !f.is_null()).count() as u64;
-        let hdr = 72u64 + u64::from(s.nparts) * (size_of::<usize>() as u64 + 16);
-        hdr + open_files * 8192 + sift_rs_spill_stage_bytes(p)
+pub unsafe fn sift_rs_spill_mem_bytes(p: *const RsSpillSet) -> u64 {
+    if p.is_null() {
+        return 0;
     }
+    let s = unsafe { &*p };
+    let open_files = s.file.iter().filter(|f| !f.is_null()).count() as u64;
+    let hdr = 72u64 + u64::from(s.nparts) * (size_of::<usize>() as u64 + 16);
+    hdr + open_files * 8192 + unsafe { sift_rs_spill_stage_bytes(p.cast()) }
 }

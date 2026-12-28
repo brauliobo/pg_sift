@@ -73,6 +73,9 @@ pub struct CSiftParArenas {
     pub n: u32,
     pub w: [CSiftParThreadArenas; SIFT_PAR_MAX_THREADS],
 }
+impl CSiftParArenas {
+    pub(crate) const LEADER: usize = 0;
+}
 pub use sift_pg_base::abi::sift_types::CAggAcc;
 /// C-ABI mirror of `SiftKeyDict` (`src/agg/gen/gen.h`, size 48).
 #[repr(C)]

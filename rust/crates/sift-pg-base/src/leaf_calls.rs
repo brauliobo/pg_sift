@@ -1,32 +1,39 @@
 #[macro_export]
-macro_rules! pg_leaf_calls {
-    (@arg $slot:ident) => { *$slot };
-    (@arg $slot:ident out) => { $slot };
-    (@type $ty:ty) => { $ty };
-    (@type $ty:ty, out) => { &mut $ty };
-    (@declare $module:ident :: $name:ident ($($args:tt)*)) => {};
-    (@declare $name:ident ($($args:tt)*)) => {
-        fn $name($($args)* err: *mut SiftErrBuf) -> SiftStatus;
-    };
-    ($(slots $field:ident: $elem:ty = [$($binding:ident),+];)+
-        fn $name:ident($op:ident, $state:ident: $ty:ty, $err:ident) match $key:expr;
-        $($case:pat => $leaf:ident $(:: $shared:ident)? ($($slot:ident $($out:ident)?),*),)*) => {
-        macro_rules! slot_type {
-            $($(($binding) => { $elem };)+)+
-        }
+macro_rules! pg_status {
+    ($( $(#[$attr:meta])* $vis:vis fn $name:ident($($arg:ident: $ty:ty),* $(,)?);)*) => {
         unsafe extern "C" {
-            $($crate::pg_leaf_calls!(@declare $leaf $(:: $shared)? ($($slot: $crate::pg_leaf_calls!(@type slot_type!($slot) $(, $out)?),)*));)*
+            $( $(#[$attr])* $vis fn $name($($arg: $ty,)* err: *mut SiftErrBuf) -> SiftStatus;)*
         }
-        #[inline]
-        pub(crate) unsafe fn $name($op: u32, $state: &mut $ty, $err: *mut SiftErrBuf) -> SiftStatus {
-            let key = $key;
-            $(let [$($binding),+] = &mut $state.$field;)+
-            unsafe {
-                match key {
-                    $($case => $leaf $(:: $shared)? ($($crate::pg_leaf_calls!(@arg $slot $($out)?),)* $err),)*
-                    _ => SiftStatus::Ok,
+    };
+}
+#[macro_export]
+macro_rules! pg_request {
+    ($name:ident, $symbol:ident $(, $mode:ident $field:ident: $ty:ty)* $(,)?) => {
+        #[derive(Default)]
+        pub(crate) struct $name {
+            $(pub(crate) $field: $ty,)*
+        }
+        impl Request for $name {
+            unsafe fn call(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+                $crate::pg_status! {
+                    fn $symbol($($field: $crate::pg_leaf!(@type $mode $ty)),*);
                 }
+                unsafe { $symbol($($crate::pg_leaf!(@arg $mode self $field),)* err) }
             }
         }
+    };
+}
+#[macro_export]
+macro_rules! pg_extern {
+    ($($item:item)*) => {
+        unsafe extern "C" {
+            $($item)*
+        }
+    };
+}
+#[macro_export]
+macro_rules! req {
+    ($($ty:ident)::+ ; $($field:ident $(: $val:expr)?),* $(,)?) => {
+        $($ty)::+ { $($field $(: $val)?,)* ..Default::default() }
     };
 }

@@ -19,9 +19,20 @@ pub unsafe fn s1_pg_call<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct S1Io {
-    pub a: [u64; 6],
-    pub i: [i64; 4],
-    pub f: [f64; 4],
+    pub subject: u64,
+    pub input: u64,
+    pub context: u64,
+    pub target: u64,
+    pub data: u64,
+    pub callback: u64,
+    pub mode: i64,
+    pub detail: i64,
+    pub option: i64,
+    pub auxiliary: i64,
+    pub estimate: f64,
+    pub rows: f64,
+    pub cost: f64,
+    pub fraction: f64,
     pub out: [u64; 4],
 }
 #[inline]
@@ -32,24 +43,62 @@ impl S1Io {
     #[inline]
     pub fn handles<const N: usize>(values: [*const c_void; N]) -> Self {
         let mut io = Self::default();
-        for (slot, value) in io.a.iter_mut().zip(values) {
+        let slots = [
+            &mut io.subject,
+            &mut io.input,
+            &mut io.context,
+            &mut io.target,
+            &mut io.data,
+            &mut io.callback,
+        ];
+        for (slot, value) in slots.into_iter().zip(values) {
             *slot = value.expose_provenance() as u64;
         }
         io
     }
     #[inline]
     pub fn word(mut self, slot: usize, value: u64) -> Self {
-        self.a[slot] = value;
+        match slot {
+            0 => self.subject = value,
+            1 => self.input = value,
+            2 => self.context = value,
+            3 => self.target = value,
+            4 => self.data = value,
+            5 => self.callback = value,
+            _ => unreachable!("invalid S1Io word slot"),
+        }
         self
     }
     #[inline]
+    fn fill<T, const N: usize>(slots: [&mut T; 4], values: [T; N]) {
+        for (slot, value) in slots.into_iter().zip(values) {
+            *slot = value;
+        }
+    }
+    #[inline]
     pub fn ints<const N: usize>(mut self, values: [i64; N]) -> Self {
-        self.i[..N].copy_from_slice(&values);
+        Self::fill(
+            [
+                &mut self.mode,
+                &mut self.detail,
+                &mut self.option,
+                &mut self.auxiliary,
+            ],
+            values,
+        );
         self
     }
     #[inline]
     pub fn floats<const N: usize>(mut self, values: [f64; N]) -> Self {
-        self.f[..N].copy_from_slice(&values);
+        Self::fill(
+            [
+                &mut self.estimate,
+                &mut self.rows,
+                &mut self.cost,
+                &mut self.fraction,
+            ],
+            values,
+        );
         self
     }
 }

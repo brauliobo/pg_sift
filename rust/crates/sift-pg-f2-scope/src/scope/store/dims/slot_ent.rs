@@ -6,7 +6,6 @@ use crate::shared::SiftMeasMaskC;
 use core::ffi::c_void;
 use core::mem::size_of;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::dims_slot_ent_exec::{
     DecodeSelInput, DimColMeta, EntColumns, MarkProjectWantBaseArgs, check_single_day_time_zone,
     dim_needs_zones, dim_reads_leaf, ent_owns_count_mem, invert_nulls_to_excluded,
@@ -164,7 +163,7 @@ pub(crate) unsafe fn sift_rs_f2b_project_want_base(
         need_member,
         need_time,
         need_meas,
-        meas_mask: SiftMeasMask::new(meas_mask.w[0], meas_mask.w[1]),
+        meas_mask: meas_mask.to_wire(),
         base_meas_leaves: bml,
         ring_leaves: rl,
         want_extra,
@@ -493,8 +492,8 @@ pub(crate) fn sift_rs_f2b_plan_decode_sel(i: &F2bDecodeSelInC, out: &mut F2bDeco
         has_mem_codec: i.has_mem_codec,
         ndsets: i.ndsets,
         dset_filter_meas: i.dset_filter_meas,
-        meas_mask: SiftMeasMask::new(i.meas_mask.w[0], i.meas_mask.w[1]),
-        map_mask: SiftMeasMask::new(i.map_mask.w[0], i.map_mask.w[1]),
+        meas_mask: i.meas_mask.to_wire(),
+        map_mask: i.map_mask.to_wire(),
     });
     *out = F2bDecodeSelPlanC {
         project_need: p.project_need,

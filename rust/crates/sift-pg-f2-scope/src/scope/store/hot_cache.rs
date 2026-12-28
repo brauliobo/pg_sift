@@ -529,7 +529,7 @@ pub(crate) fn ensure_hot_registered() {
             None
         } else {
             st.registered = true;
-            Some((&raw mut st.counts).cast::<c_void>())
+            Some((&raw mut st.counts).cast())
         }
     });
     if let Some(counts) = counts {
@@ -599,11 +599,11 @@ pub(crate) fn build_hot_vis(
 pub(crate) fn hot_claim_adopted(
     pool: *mut SiftPinCache,
     same: unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool,
-    key: *const c_void,
+    key: *const u8,
     cx: *mut HostMemCtx,
 ) -> *mut HotHead {
     unsafe {
-        let s = sift_pin_cache_replace(pool, same, key);
+        let s = sift_pin_cache_replace(pool, same, key.cast());
         if s.is_null() {
             return ptr::null_mut();
         }

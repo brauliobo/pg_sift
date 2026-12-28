@@ -666,10 +666,7 @@ pub unsafe fn sift_compact_hybrid_write(
                 return Err(e);
             }
             (*hx_ptr).corr_buf = corr_ptr.cast();
-            let mut hres = CSiftCompactResult {
-                nparts_in: (*res).nparts_in,
-                ..Default::default()
-            };
+            let mut hres = sift_pg_base::req!(CSiftCompactResult; nparts_in: (*res).nparts_in);
             let rew_ok = match decode_rewrites(hx_ptr, items, total_g, &mut hres, &mut he) {
                 Ok(ok) => ok,
                 Err(e) => {

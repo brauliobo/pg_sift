@@ -814,21 +814,7 @@ pub unsafe fn read_ent_cube(
             scube_free(&mut gone);
         }
         if !sv.added.is_null() {
-            crate::check_status(f2s_pg_entity_op(
-                crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
-                    sc,
-                    op: EntityOp::MemberCube,
-                    a0: id,
-                    a1: 1,
-                    span,
-                    p0: ec.cast(),
-                    p1: ptr::null_mut(),
-                    p2: ptr::null_mut(),
-                    u_out: ptr::null_mut(),
-                    b_out: ptr::null_mut(),
-                    err,
-                },
-            ))?;
+            crate::check_status(entity_member_cube_op(sc, id, 1, span, ec.cast(), err))?;
         }
         Ok(())
     }
@@ -845,11 +831,12 @@ const ALL_SCOPE_NEED: SiftScopeNeedMaskC = SiftScopeNeedMaskC {
 };
 
 #[inline]
-unsafe fn entity_member_cube(
+unsafe fn entity_member_cube_op(
     sc: *mut sift_abi::HostScope,
     id: i64,
+    a1: u32,
     span: ScopeSpanC,
-    gone: *mut core::ffi::c_void,
+    p0: *mut core::ffi::c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -857,9 +844,9 @@ unsafe fn entity_member_cube(
             sc,
             op: EntityOp::MemberCube,
             a0: id,
-            a1: 0,
+            a1,
             span,
-            p0: gone,
+            p0: p0.cast(),
             p1: ptr::null_mut(),
             p2: ptr::null_mut(),
             u_out: ptr::null_mut(),
@@ -867,4 +854,15 @@ unsafe fn entity_member_cube(
             err,
         })
     }
+}
+
+#[inline]
+unsafe fn entity_member_cube(
+    sc: *mut sift_abi::HostScope,
+    id: i64,
+    span: ScopeSpanC,
+    gone: *mut core::ffi::c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { entity_member_cube_op(sc, id, 0, span, gone, err) }
 }

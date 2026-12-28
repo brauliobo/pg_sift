@@ -171,7 +171,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         }
         let prune = p.byte_add(OFF_PRUNE);
         let _ = crate::guard::run_ffi(err, || {
-            sift_rs_f2_pull_prune_rows(prune, lg.cast(), gv, g, p_live)
+            sift_rs_f2_pull_prune_rows(prune.cast(), lg.cast(), gv.cast(), g, p_live)
         });
         if err_failed(err) {
             sift_r3_pg_mcxt_switch(old);
@@ -305,7 +305,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
             if gr0.has_layout {
                 let mut out_e = 0i32;
                 let _ = crate::guard::run_ffi(err, || {
-                    sift_rs_f2_pull_prune_elems(prune, gv, g, gr0.n_elems, &mut out_e)
+                    sift_rs_f2_pull_prune_elems(prune.cast(), gv.cast(), g, gr0.n_elems, &mut out_e)
                 });
                 elems = out_e as u32;
             }
@@ -509,10 +509,10 @@ unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool 
                     let mut pr = false;
                     let _ = crate::guard::run_ffi(err, || {
                         sift_rs_f2_pull_prune_part(
-                            prune,
+                            prune.cast(),
                             e.cast(),
                             list.parts.add(pi).cast(),
-                            stats,
+                            stats.cast(),
                             &mut pr,
                         )
                     });
@@ -540,7 +540,11 @@ unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool 
             };
             let mut pruned_ent = false;
             let _ = crate::guard::run_ffi(err, || {
-                sift_rs_f2_pull_prune_entry(prune, parts_arr.add(ent).cast(), &mut pruned_ent)
+                sift_rs_f2_pull_prune_entry(
+                    prune.cast(),
+                    parts_arr.add(ent).cast(),
+                    &mut pruned_ent,
+                )
             });
             return_on_error!(err, false);
             if pruned_ent {

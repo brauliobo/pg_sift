@@ -1,6 +1,5 @@
 use crate::leaf::aux::*;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 struct PthCollectCtx {
     allowed: Vec<String>,
     out: Vec<String>,
@@ -104,7 +103,7 @@ pub unsafe fn pth_leaf_count_try(
 ) -> Result<(), sift_host::SiftError> {
     let store = unsafe { &mut *store_p };
     let sh: *mut c_void =
-        sift_pg_base::guard::host_out(ptr::null_mut::<c_void>(), |output, eb| unsafe {
+        (sift_pg_base::guard::host_out(ptr::null_mut::<u8>(), |output, eb| unsafe {
             sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
                 op: 7,
                 rel,
@@ -118,7 +117,8 @@ pub unsafe fn pth_leaf_count_try(
                 out_b: ptr::null_mut(),
                 err: eb,
             })
-        })?;
+        })?)
+        .cast();
     store.paths = sh;
     let mut n = 0;
     for a in 1..=store.natts {
@@ -139,7 +139,7 @@ pub unsafe fn pth_validate_spec_try(
     let cx = crate::leaf::alloc_mcxt(cur, c"sift_table paths check")?;
     let old = unsafe { sift_r3_mcxt_switch(cx.cast()) };
     let res = (|| -> Result<c_int, SiftError> {
-        let mut sh: *mut c_void = ptr::null_mut();
+        let mut sh: *mut c_void = core::ptr::null_mut();
         if !paths.is_null() {
             unsafe {
                 sift_pg_base::guard::call_host(|__err| {
@@ -174,7 +174,7 @@ pub unsafe fn pth_validate_spec_try(
             if k > 0 {
                 let mut metas = Vec::with_capacity(k as usize);
                 for i in 0..k {
-                    let mut d: sift_abi::ffi::CSiftColDef = FromZeros::new_zeroed();
+                    let mut d: sift_abi::ffi::CSiftColDef = unsafe { core::mem::zeroed() };
                     unsafe { sift_col_shred_leaf(sh, a, i, ptr::from_mut(&mut d).cast()) };
                     metas.push(CR3PathDefMeta {
                         path: d.path,
@@ -321,7 +321,7 @@ pub unsafe fn pth_ready_try(
                     if !map_raw.is_null() {
                         let m = &*map_raw.cast::<CSiftF2ColMap>();
                         for c in 0..store.ncols.max(0) as usize {
-                            if *m.phys_col.add(c) < 0 && leaf_is_path(store, c as i32) {
+                            if *m.phys_col.add(c) < 0 && leaf_is_path(store, c as c_int) {
                                 ready = false;
                                 break;
                             }
@@ -437,7 +437,7 @@ pub unsafe fn blob_decompress_datum_try(
                 c_int::from(SIFT_CC_ALG_LZ4),
                 stored.cast(),
                 slen as usize,
-                raw,
+                raw.cast(),
                 rlen as usize,
             )) {
                 let rname = cstr_str(sift_r3_host_rel_name(rel));
@@ -453,7 +453,7 @@ pub unsafe fn blob_decompress_datum_try(
     }
 }
 pub unsafe fn blob_ext_vec_add_try(
-    r: *mut c_void,
+    r: *mut crate::leaf::CExtVec,
     e: *const CSiftExtent,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_ext_vec_add(r.cast(), e.cast()) };

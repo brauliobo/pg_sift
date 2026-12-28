@@ -1,4 +1,3 @@
-use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod plan;
 use crate::plan::abi::scope::CSiftScopeLeg;
@@ -21,11 +20,13 @@ use crate::plan::scope::pg_leaf::{
     list_nth_oid, p2u, pg_alloc_typed, pg_free, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::route_cache::{
-    CSiftAggScopeRoute, scope_route_cache_clear_cx, scope_route_cache_get, scope_route_cache_put,
-    scope_route_clear_star_list, scope_route_placed_msg, scope_route_unread_msg,
+    CSiftAggScopeRoute, ScopeRouteCachePutArgs, scope_route_cache_clear_cx, scope_route_cache_get,
+    scope_route_cache_put, scope_route_clear_star_list, scope_route_placed_msg,
+    scope_route_unread_msg,
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_host::SiftError;
 use sift_scope_plan::route_plan::{
@@ -100,15 +101,15 @@ pub unsafe extern "C" fn sift_agg_route_keys(
     }
 }
 struct RouteBuildOneArgs {
-    ops: *mut c_void,
-    index: *mut c_void,
+    ops: *mut sift_abi::PgNode,
+    index: *mut sift_abi::PgNode,
     summary_oid: u32,
     ord: i32,
     by_member: bool,
     keys: *const i64,
     n: i32,
-    snap: *mut c_void,
-    cx: *mut c_void,
+    snap: *mut sift_abi::PgNode,
+    cx: *mut sift_abi::PgNode,
 }
 fn route_build_one(
     RouteBuildOneArgs {
@@ -166,7 +167,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_build(
 ) -> *const c_void {
     unsafe {
         scope_pg_call(ptr::null(), || {
-            let ev = exec::eval_switch(keys, econtext.cast())?;
+            let ev = exec::eval_switch(keys.cast(), econtext.cast())?;
             if ev.1 != 0 {
                 return Ok(ptr::null());
             }
@@ -176,7 +177,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_build(
                 return Ok(ptr::null());
             }
             let r = route_build_one(RouteBuildOneArgs {
-                ops: ops.cast_mut(),
+                ops: ops.cast_mut().cast(),
                 index: index.cast(),
                 summary_oid,
                 ord,
@@ -184,12 +185,12 @@ pub unsafe extern "C" fn sift_agg_scope_route_build(
                 keys: k,
                 n,
                 snap: snap.cast(),
-                cx,
-            })? as usize as *mut c_void;
+                cx: cx.cast(),
+            })? as usize as *mut sift_abi::PgNode;
             if !k.is_null() && k != stack.as_mut_ptr() {
                 pg_free(k.cast())?;
             }
-            Ok(r)
+            Ok(r.cast_const().cast())
         })
     }
 }
@@ -197,14 +198,14 @@ pub extern "C" fn sift_rs_scope_route_cx_gone(cx: *mut c_void) {
     scope_route_cache_clear_cx(cx as usize);
 }
 struct SharedRouteLookupArgs<'a0> {
-    ops: *mut c_void,
-    index: *mut c_void,
+    ops: *mut sift_abi::PgNode,
+    index: *mut sift_abi::PgNode,
     r: &'a0 CSiftAggScopeRoute,
     by_member: bool,
     k: *const i64,
     n: i32,
-    snap: *mut c_void,
-    cx: *mut c_void,
+    snap: *mut sift_abi::PgNode,
+    cx: *mut sift_abi::PgNode,
 }
 fn shared_route_lookup(
     SharedRouteLookupArgs {
@@ -242,7 +243,7 @@ fn shared_route_lookup(
         snap,
         cx,
     })?;
-    if scope_route_cache_put(crate::plan::scope::route_cache::ScopeRouteCachePutArgs {
+    if scope_route_cache_put(ScopeRouteCachePutArgs {
         cx: (cx as usize as u64) as usize,
         index: idx_oid,
         summary_oid: r.summary_oid,
@@ -257,14 +258,14 @@ fn shared_route_lookup(
     Ok(router)
 }
 fn route_combine_step(
-    ops: *mut c_void,
+    ops: *mut sift_abi::PgNode,
     r: &mut CSiftAggScopeRoute,
-    router: *mut c_void,
-    cx: *mut c_void,
-    combined: &mut *mut c_void,
+    router: *mut sift_abi::PgNode,
+    cx: *mut sift_abi::PgNode,
+    combined: &mut *mut sift_abi::PgNode,
     winner: Option<&mut *const CSiftAggScopeRoute>,
 ) -> Result<(), SiftError> {
-    r.router = router;
+    r.router = router.cast_const().cast();
     if (*combined).is_null() {
         *combined = router;
         if let Some(w) = winner {
@@ -280,7 +281,7 @@ fn route_combine_step(
                 (router) as usize as u64,
                 (cx) as usize as u64,
             ],
-        )?[0] as usize as *mut c_void;
+        )?[0] as usize as *mut sift_abi::PgNode;
     }
     Ok(())
 }
@@ -291,7 +292,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(
 ) {
     unsafe {
         scope_pg_call((), || {
-            let sp = tail::spec_route_fields(spec)?;
+            let sp = tail::spec_route_fields(spec.cast())?;
             let head = u2p::<CSiftAggScopeRoute>(sp.0);
             if head.is_null() || (*head).keys.is_null() || (eflags & EXEC_FLAG_EXPLAIN_ONLY) != 0 {
                 return Ok(());
@@ -303,12 +304,12 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(
                 u64::from(is_table),
             )?;
             let index = cat::source_open(u64::from(relid), u64::from(is_table))?;
-            let ps0 = exec::planstate_ps_exprcontext_fields(ps)?;
-            let (mut combined, mut cur) = (core::ptr::null_mut::<c_void>(), head);
+            let ps0 = exec::planstate_ps_exprcontext_fields(ps.cast())?;
+            let (mut combined, mut cur) = (core::ptr::null_mut::<sift_abi::PgNode>(), head);
             while !cur.is_null() {
                 let r = &mut *cur;
                 if !r.keys.is_null() {
-                    let es = exec::init_expr(r.keys, ps)?;
+                    let es = exec::init_expr(r.keys.cast(), ps.cast())?;
                     let ev = exec::eval_switch(es, ps0.0)?;
                     if ev.1 == 0 {
                         let mut stack = [0i64; 64];
@@ -323,19 +324,27 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(
                                 n,
                                 snap: ps0.1,
                                 cx: ps0.2,
-                            })? as usize as *mut c_void;
+                            })? as usize
+                                as *mut sift_abi::PgNode;
                             if !k.is_null() && k != stack.as_mut_ptr() {
                                 pg_free(k.cast())?;
                             }
                             if !router.is_null() {
-                                route_combine_step(ops, r, router, ps0.2, &mut combined, None)?;
+                                route_combine_step(
+                                    ops,
+                                    r,
+                                    router,
+                                    ps0.2,
+                                    &mut *(&raw mut combined).cast(),
+                                    None,
+                                )?;
                             }
                         }
                     }
                 }
                 cur = r.next;
             }
-            (*head).router = combined;
+            (*head).router = combined.cast_const().cast();
             if !combined.is_null() {
                 let cnts = exec::host_operation(
                     exec::HostOperation::Store,
@@ -361,13 +370,13 @@ pub unsafe extern "C" fn sift_agg_scope_route_clear_star(
             if spec.is_null() {
                 return Ok(());
             }
-            let sp = tail::spec_route_fields(spec)?;
+            let sp = tail::spec_route_fields(spec.cast())?;
             if !scope_route_clear_star_list(u2p(sp.0)) {
                 return Ok(());
             }
-            let rt = scope_router_inner(spec)?;
+            let rt = scope_router_inner(spec.cast_const().cast())?;
             for k in 0..nsources {
-                let _ = tail::scan_source_router(sources, 1, k as u64, rt)?;
+                let _ = tail::scan_source_router(sources.cast(), 1, k as u64, rt)?;
             }
             Ok(())
         })
@@ -386,7 +395,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
             if spec.is_null() {
                 return Ok(());
             }
-            let sp = tail::spec_route_fields(spec)?;
+            let sp = tail::spec_route_fields(spec.cast())?;
             let head = u2p::<CSiftAggScopeRoute>(sp.0);
             if head.is_null() || !(*head).keys.is_null() {
                 return Ok(());
@@ -395,7 +404,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
             if star.is_null() || nsources != 1 {
                 return Ok(());
             }
-            let s0 = tail::scan_source_router(sources, 0, 0, core::ptr::null_mut())?;
+            let s0 = tail::scan_source_router(sources.cast(), 0, 0, core::ptr::null_mut())?;
             let (index, ops) = (s0.1, s0.2);
             if index.is_null() || ops.is_null() {
                 return Ok(());
@@ -404,12 +413,15 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
             if (fl & (1 | 4 | 8)) != (1 | 4 | 8) {
                 return Ok(());
             }
-            let (mut combined, mut winner) = (core::ptr::null_mut::<c_void>(), ptr::null());
+            let (mut combined, mut winner) = (
+                core::ptr::null_mut::<sift_abi::PgNode>(),
+                ptr::null::<CSiftAggScopeRoute>(),
+            );
             let mut cur = head;
             while !cur.is_null() {
                 let r = &mut *cur;
                 if r.keys.is_null() {
-                    let dr = tail::star_dimension(star, r.dim as u64)?;
+                    let dr = tail::star_dimension(star.cast(), r.dim as u64)?;
                     if dr.0 != 0 {
                         let router = shared_route_lookup(SharedRouteLookupArgs {
                             ops,
@@ -419,15 +431,15 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
                             k: u2p(dr.1),
                             n: dr.2 as i32,
                             snap: snap.cast(),
-                            cx,
-                        })? as usize as *mut c_void;
+                            cx: cx.cast(),
+                        })? as usize as *mut sift_abi::PgNode;
                         if !router.is_null() {
                             route_combine_step(
                                 ops,
                                 r,
                                 router,
-                                cx,
-                                &mut combined,
+                                cx.cast(),
+                                &mut *(&raw mut combined).cast(),
                                 Some(&mut winner),
                             )?;
                         }
@@ -436,7 +448,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
                 cur = r.next;
             }
             if !combined.is_null() {
-                (*head).router = combined;
+                (*head).router = combined.cast_const().cast();
                 if !winner.is_null() && winner != head {
                     (*head).active_summary_oid = (*winner).summary_oid;
                     (*head).active_ord = (*winner).ord;
@@ -449,14 +461,17 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
                 )?;
                 (*head).kept = cnts[0] as i64;
                 (*head).total = cnts[1] as i64;
-                let rt = scope_router_inner(spec)?;
-                let _ = tail::scan_source_router(sources, 1, 0, rt)?;
+                let rt = scope_router_inner(spec.cast_const().cast())?;
+                let _ = tail::scan_source_router(sources.cast(), 1, 0, rt)?;
             }
             Ok(())
         })
     }
 }
-pub unsafe fn sift_agg_scope_routers_equal(a: *const c_void, b: *const c_void) -> bool {
+pub unsafe fn sift_agg_scope_routers_equal(
+    a: *const sift_abi::PgNode,
+    b: *const sift_abi::PgNode,
+) -> bool {
     unsafe {
         scope_pg_call(false, || {
             let sa = tail::scan_source_router(a.cast_mut(), 0, 0, core::ptr::null_mut())?;
@@ -479,18 +494,22 @@ pub unsafe fn sift_agg_scope_routers_equal(a: *const c_void, b: *const c_void) -
         })
     }
 }
-fn scope_router_inner(spec: *const c_void) -> Result<*mut c_void, SiftError> {
+fn scope_router_inner(spec: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let sp = tail::spec_route_fields(spec.cast_mut())?;
     if sp.1 != 0 {
-        return Ok(sp.1 as usize as *mut c_void);
+        return Ok(sp.1 as usize as *mut sift_abi::PgNode);
     }
     if sp.0 != 0 {
-        return Ok(unsafe { (*u2p::<CSiftAggScopeRoute>(sp.0)).router.cast_mut() });
+        return Ok(unsafe { (*u2p::<CSiftAggScopeRoute>(sp.0)).router.cast_mut().cast() });
     }
     Ok(core::ptr::null_mut())
 }
 pub unsafe extern "C" fn sift_agg_scope_router(spec: *const c_void) -> *const c_void {
-    unsafe { scope_pg_call(ptr::null(), || Ok(scope_router_inner(spec)?)) }
+    unsafe {
+        scope_pg_call(ptr::null(), || {
+            Ok(scope_router_inner(spec.cast())?.cast_const().cast())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_agg_scope_route_explain(
     r: *const CSiftAggScopeRoute,
@@ -561,11 +580,11 @@ pub unsafe extern "C" fn sift_agg_scope_route_explain(
 pub unsafe extern "C" fn sift_plan_extra_children(p: *const c_void) -> *mut c_void {
     unsafe {
         scope_pg_call(ptr::null_mut(), || {
-            Ok(u2p(nodes::plan_lefttree_fields(p.cast_mut())?.2))
+            Ok(u2p(nodes::plan_lefttree_fields(p.cast_mut().cast())?.2))
         })
     }
 }
-fn reads_scope_cscan(cs: *mut c_void) -> Result<bool, SiftError> {
+fn reads_scope_cscan(cs: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let cs7 = nodes::scan_flags(cs)?;
     let is_push = (cs7.3 & 1) != 0;
     let has_spec = (cs7.3 & 2) != 0;
@@ -578,7 +597,7 @@ fn reads_scope_cscan(cs: *mut c_void) -> Result<bool, SiftError> {
             priv_l
         };
         let spec = crate::plan::host::scope::summary::spec_unpack(
-            src as usize as *mut core::ffi::c_void,
+            src as usize as *mut sift_abi::PgNode,
             core::ptr::null_mut(),
         )?;
         let sp = tail::spec_route_fields(spec)?;
@@ -589,11 +608,11 @@ fn reads_scope_cscan(cs: *mut c_void) -> Result<bool, SiftError> {
     Ok(is_sc)
 }
 fn collect_index_scope_rels(
-    index: *mut c_void,
-    mut rels: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    index: *mut sift_abi::PgNode,
+    mut rels: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let nspecs = crate::plan::host::scope::summary::spec_count(index)? as i32;
-    let mut legs: [CSiftScopeLeg; 2] = FromZeros::new_zeroed();
+    let mut legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
     for ord in 0..nspecs {
         let n = crate::plan::host::scope::summary::scope_legs(
             index,
@@ -626,7 +645,7 @@ fn host_ext(
             out[1] = ps.1;
         }
         300 | 303 => {
-            let p5 = nodes::plan_lefttree_fields(a as usize as *mut c_void)?;
+            let p5 = nodes::plan_lefttree_fields(a as usize as *mut sift_abi::PgNode)?;
             let t = tag(a)?;
             let mut kids = p5.2;
             if kids == 0 && t == 50 {
@@ -636,12 +655,14 @@ fn host_ext(
             out[2] = p5.1;
             out[3] = kids;
             if op == 303 {
-                let p6 = nodes::plan_initplan_fields(a as usize as *mut c_void)?;
+                let p6 = nodes::plan_initplan_fields(a as usize as *mut sift_abi::PgNode)?;
                 let mut found = -1i64;
                 for list in [p6.0, p5.3, p6.1, p6.2] {
                     if list != 0 {
-                        let r = cat::cat_ap_sublink_id_cb(list as usize as *mut c_void, c as u64)?
-                            as i64;
+                        let r = cat::cat_ap_sublink_id_cb(
+                            list as usize as *mut sift_abi::PgNode,
+                            c as u64,
+                        )? as i64;
                         if r >= 0 {
                             found = r;
                             break;
@@ -651,29 +672,34 @@ fn host_ext(
                 out[0] = found as u64;
             } else if (1..=3).contains(&c) && t == 65 {
                 out[0] = match c {
-                    1 => u64::from(reads_scope_cscan(a as usize as *mut c_void)?),
-                    2 => u64::from((nodes::scan_flags(a as usize as *mut c_void)?.3 & 4) != 0),
-                    _ => u64::from((nodes::scan_flags(a as usize as *mut c_void)?.3 & 8) != 0),
+                    1 => u64::from(reads_scope_cscan(a as usize as *mut sift_abi::PgNode)?),
+                    2 => u64::from(
+                        (nodes::scan_flags(a as usize as *mut sift_abi::PgNode)?.3 & 4) != 0,
+                    ),
+                    _ => u64::from(
+                        (nodes::scan_flags(a as usize as *mut sift_abi::PgNode)?.3 & 8) != 0,
+                    ),
                 };
             } else if c == 10 {
                 let rtab = nodes::plannedstmt_plantree_fields(b)?.2;
                 let rels = in_u64[0];
                 let rti = nodes::scan_scanrelid(a)? as i32;
                 if rti > 0 {
-                    let roid =
-                        scope_pg::range_relation(list_nth(rtab, rti - 1)? as usize as *mut c_void)?
-                            .0 as u32;
+                    let roid = scope_pg::range_relation(
+                        list_nth(rtab, rti - 1)? as usize as *mut sift_abi::PgNode
+                    )?
+                    .0 as u32;
                     if list_member_oid(rels, roid)? {
                         out[0] = 1;
                     }
                 }
                 if out[0] == 0
                     && t == 65
-                    && (nodes::scan_flags(a as usize as *mut c_void)?.3 & 2) != 0
+                    && (nodes::scan_flags(a as usize as *mut sift_abi::PgNode)?.3 & 2) != 0
                 {
                     let spec = crate::plan::host::scope::summary::spec_unpack(
-                        (nodes::plan_initplan_fields(a as usize as *mut c_void)?.3) as usize
-                            as *mut core::ffi::c_void,
+                        (nodes::plan_initplan_fields(a as usize as *mut sift_abi::PgNode)?.3)
+                            as usize as *mut sift_abi::PgNode,
                         core::ptr::null_mut(),
                     )?;
                     let sp = tail::spec_route_fields(spec)?;
@@ -689,11 +715,11 @@ fn host_ext(
                     let _ = crate::plan::host::scope::summary::free_spec(spec)?;
                 }
                 if out[0] == 0 && t == 65 {
-                    let crelids = nodes::scan_flags(a as usize as *mut c_void)?.2;
+                    let crelids = nodes::scan_flags(a as usize as *mut sift_abi::PgNode)?.2;
                     let mut r = bms_next(crelids, -1)?;
                     while r >= 0 {
                         let roid = scope_pg::range_relation(
-                            list_nth(rtab, r - 1)? as usize as *mut c_void
+                            list_nth(rtab, r - 1)? as usize as *mut sift_abi::PgNode
                         )?
                         .0 as u32;
                         if list_member_oid(rels, roid)? {
@@ -707,8 +733,10 @@ fn host_ext(
                 let rti = nodes::scan_scanrelid(a)? as i32;
                 let rtab = nodes::plannedstmt_plantree_fields(b)?.2;
                 if rti > 0
-                    && (scope_pg::range_entry(list_nth(rtab, rti - 1)? as usize as *mut c_void)?.0
-                        & 16)
+                    && (scope_pg::range_entry(
+                        list_nth(rtab, rti - 1)? as usize as *mut sift_abi::PgNode
+                    )?
+                    .0 & 16)
                         != 0
                 {
                     out[0] = p5.3;
@@ -717,9 +745,9 @@ fn host_ext(
         }
         301 => {
             let rtab = nodes::plannedstmt_plantree_fields(a)?.2;
-            let mut rels = core::ptr::null_mut::<c_void>();
+            let mut rels = core::ptr::null_mut::<sift_abi::PgNode>();
             for i in 0..list_len(rtab)? {
-                let rte = list_nth(rtab, i)? as usize as *mut c_void;
+                let rte = list_nth(rtab, i)? as usize as *mut sift_abi::PgNode;
                 let r0 = scope_pg::range_entry(rte)?;
                 let r1 = scope_pg::range_relation(rte)?;
                 if (r0.0 & 0xF) != 5 || (r1.1 as u8) != b'r' {
@@ -731,7 +759,7 @@ fn host_ext(
                     crate::plan::host::scope::summary::scope_read_indexes(heap)? as usize as u64;
                 for j in 0..list_len(ixs)? {
                     let ix = cat::index_open(u64::from(list_nth_oid(ixs, j)?))?;
-                    rels = collect_index_scope_rels(ix, rels)?;
+                    rels = collect_index_scope_rels(ix, rels.cast())?.cast();
                     let _ = cat::index_close(ix, PG_LOCK_ACCESS_SHARE)?;
                 }
                 let _ = cat::relation_close(heap)?;
@@ -794,7 +822,7 @@ pub unsafe extern "C" fn sift_agg_scope_placed(ps: *const c_void) -> *const c_ch
         })
     }
 }
-fn unread_plain_rel_oid(rte: *mut c_void) -> Result<Option<u64>, SiftError> {
+fn unread_plain_rel_oid(rte: *mut sift_abi::PgNode) -> Result<Option<u64>, SiftError> {
     let r0 = scope_pg::range_entry(rte)?;
     let r1 = scope_pg::range_relation(rte)?;
     if (r0.0 & 0xF) != 5 || (r1.1 as u8) != b'r' {
@@ -814,7 +842,7 @@ pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_ch
             let guc = guc_snapshot()?.0;
             for i in 0..nr {
                 let Some(rel_oid) =
-                    unread_plain_rel_oid(list_nth(rtab, i)? as usize as *mut c_void)?
+                    unread_plain_rel_oid(list_nth(rtab, i)? as usize as *mut sift_abi::PgNode)?
                 else {
                     continue;
                 };
@@ -832,7 +860,7 @@ pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_ch
                     let ixrels = collect_index_scope_rels(index, core::ptr::null_mut())?;
                     let mut holds = false;
                     for k in 0..nr {
-                        let rr = list_nth(rtab, k)? as usize as *mut c_void;
+                        let rr = list_nth(rtab, k)? as usize as *mut sift_abi::PgNode;
                         let rr0 = scope_pg::range_entry(rr)?;
                         let rr1 = scope_pg::range_relation(rr)?;
                         if (rr0.0 & 0xF) == 5
@@ -848,7 +876,7 @@ pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_ch
                         let mut rls = false;
                         if !hs {
                             for k in 0..nr {
-                                let rr = list_nth(rtab, k)? as usize as *mut c_void;
+                                let rr = list_nth(rtab, k)? as usize as *mut sift_abi::PgNode;
                                 if (scope_pg::range_entry(rr)?.0 & 0xF) == 5
                                     && nodes::relid_has_rls(scope_pg::range_relation(rr)?.0)? != 0
                                 {

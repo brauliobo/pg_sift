@@ -41,7 +41,7 @@ pub struct CSiftPartBulkWriter {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftBulkRun {
-    pub state: *mut c_void,
+    pub state: *mut sift_abi::handles::BulkWriteState,
     pub fresh: *mut CSiftExtent,
     pub nfresh: c_int,
     pub written: bool,
@@ -221,8 +221,8 @@ fn bulk_run_start_fresh_inner(
         .cast();
         let state = sift_f2r_pg_smgr_bulk_start_try(rel)?;
         (*run).fresh = fresh;
-        (*run).nfresh = ext.len() as i32;
-        (*run).state = state;
+        (*run).nfresh = ext.len() as c_int;
+        (*run).state = state.cast();
         Ok(run)
     }
 }
@@ -402,7 +402,7 @@ pub unsafe extern "C" fn sift_bulk_run_page(run: *mut CSiftBulkRun) -> *mut u8 {
 }
 pub unsafe fn bulk_run_page_inner(run: *mut CSiftBulkRun) -> Result<*mut u8, SiftError> {
     unsafe {
-        let p = (sift_f2r_pg_smgr_bulk_get_buf_try((*run).state))?;
+        let p = (sift_f2r_pg_smgr_bulk_get_buf_try((*run).state.cast()))?;
         ptr::write_bytes(p, 0, BLCKSZ);
         Ok(p)
     }
@@ -420,7 +420,7 @@ pub unsafe fn bulk_run_write_inner(
 ) -> Result<(), SiftError> {
     unsafe {
         (host_result!(sift_f2r_pg_test_disk_full_try(blk + 1)))?;
-        (sift_f2r_pg_smgr_bulk_write_try((*run).state, blk, page))?;
+        (sift_f2r_pg_smgr_bulk_write_try((*run).state.cast(), blk, page))?;
         (*run).written = true;
         Ok(())
     }
@@ -432,7 +432,7 @@ pub unsafe extern "C" fn sift_bulk_run_abort(run: *mut CSiftBulkRun) {
         if r.written {
             let mut eb = SiftErrBuf::default();
             {
-                let _ = sift_f2r_pg_smgr_bulk_finish_try(r.state, true, &mut eb);
+                let _ = sift_f2r_pg_smgr_bulk_finish_try(r.state.cast(), true, &mut eb);
             }
         }
         sift_r3_pfree(r.fresh);
@@ -446,7 +446,7 @@ pub unsafe extern "C" fn sift_bulk_run_end(run: *mut CSiftBulkRun) {
 pub unsafe fn bulk_run_end_inner(run: *mut CSiftBulkRun) -> Result<(), SiftError> {
     unsafe {
         let r = &mut *run;
-        host_result!(sift_f2r_pg_smgr_bulk_finish_try(r.state, false))?;
+        host_result!(sift_f2r_pg_smgr_bulk_finish_try(r.state.cast(), false))?;
         sift_r3_pfree(r.fresh);
         sift_r3_pfree(run);
         Ok(())
@@ -468,7 +468,7 @@ pub(crate) unsafe fn pages_write_inner(
         let mut rev_blks = Vec::with_capacity(nu);
         let mut imgs = vec![0u8; nu * BLCKSZ];
         for i in 0..nu {
-            let p = (nu - 1 - i) as i32;
+            let p = (nu - 1 - i) as c_int;
             rev_blks.push(*blks.add(p as usize));
             (sift_f2r_pg_pages_fill_cb_try(
                 fill,
@@ -516,7 +516,7 @@ pub(crate) unsafe fn chain_write_inner(
         let mut imgs = vec![0u8; npages * BLCKSZ];
         for i in 0..npages {
             let p = npages - 1 - i;
-            let from = (p * spec.cap as usize) as i32;
+            let from = (p * spec.cap as usize) as c_int;
             let cnt = (spec.n - from).min(spec.cap);
             let next = if p + 1 < npages {
                 blks[p + 1]
@@ -534,7 +534,7 @@ pub(crate) unsafe fn chain_write_inner(
             ))?;
             sift_f2r_pg_test_chain_write_fail_try()?;
         }
-        (sift_f2_pg_newlog_write_try(rel, rev_blks.as_ptr(), imgs.as_ptr(), npages as i32))?;
+        (sift_f2_pg_newlog_write_try(rel, rev_blks.as_ptr(), imgs.as_ptr(), npages as c_int))?;
         Ok(blks[0])
     }
 }

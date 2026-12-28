@@ -806,7 +806,7 @@ pub(crate) fn rank_par_seg_plan_rs(r: &Ranker) -> (i64, c_int) {
             return (0, 1);
         }
         let nplanned = if !r.par.is_null() {
-            rank_par_nplanned(r.par)
+            rank_par_nplanned(r.par.cast())
         } else {
             1
         };

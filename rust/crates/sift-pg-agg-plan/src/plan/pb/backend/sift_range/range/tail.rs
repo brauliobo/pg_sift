@@ -9,9 +9,9 @@ use crate::plan::host::{invoke, pg};
 use core::ffi::c_void;
 #[derive(Default)]
 pub(crate) struct RangeClause {
-    pub(crate) root: *mut c_void,
-    pub(crate) relation: *mut c_void,
-    pub(crate) restriction: *mut c_void,
+    pub(crate) root: *mut sift_abi::PgNode,
+    pub(crate) relation: *mut sift_abi::PgNode,
+    pub(crate) restriction: *mut sift_abi::PgNode,
 }
 impl RangeClause {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -53,12 +53,12 @@ impl RangeClause {
         {
             return Ok(());
         }
-        let rta = pg::planner_rte(rt, rn_no)?;
-        let mut rgs: *mut c_void = ptr::null_mut();
+        let rta = pg::planner_rte(rt.cast(), rn_no)?;
+        let mut rgs: *mut sift_abi::PgNode = ptr::null_mut();
         if invoke::bool_ptr_ptr_int_bool_ptr(
-            sift_agg_range_join_list_vals as *mut c_void,
+            sift_agg_range_join_list_vals as *mut sift_abi::PgNode,
             rt,
-            rta,
+            rta.cast(),
             rn_att,
             0,
             (&raw mut rgs).cast(),
@@ -67,7 +67,7 @@ impl RangeClause {
         {
             return Ok(());
         }
-        let sel = |l: *mut c_void| -> Result<f64, SiftError> {
+        let sel = |l: *mut sift_abi::PgNode| -> Result<f64, SiftError> {
             let sa = pg::clauselist_selectivity(rt, l, relid as i64, 0, core::ptr::null_mut())?;
             Ok(sa)
         };
@@ -189,7 +189,7 @@ impl RangeClause {
 pub(crate) struct RangeStats {
     pub(crate) min: i64,
     pub(crate) max: i64,
-    pub(crate) relation: *mut c_void,
+    pub(crate) relation: *mut sift_abi::PgNode,
     pub(crate) nulls: u64,
     pub(crate) flags: u64,
     pub(crate) column: u64,
@@ -197,14 +197,14 @@ pub(crate) struct RangeStats {
 impl RangeStats {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let mut ap = SiftApArgs::default();
+        let mut ap = crate::plan::host::operations::ApPlanHooks::default();
         pack!(ap, p = [a.relation], u[2] = [a.flags, a.column]);
         let r = op_d(4, 4, ap)?;
         *a = Self {
-            nulls: r.u[0],
-            flags: r.u[1],
-            min: r.i[0],
-            max: r.i[1],
+            nulls: r.action,
+            flags: r.hook,
+            min: r.kind,
+            max: r.index,
             ..Default::default()
         };
         Ok(())
@@ -214,7 +214,7 @@ impl RangeStats {
 pub(crate) struct RangeBound {
     pub(crate) low: i64,
     pub(crate) high: i64,
-    pub(crate) constant: *mut c_void,
+    pub(crate) constant: *mut sift_abi::PgNode,
     pub(crate) valid: u64,
     pub(crate) type_id: u64,
 }
@@ -282,9 +282,9 @@ impl RangeBound {
 #[derive(Default)]
 pub(crate) struct MergeClause {
     pub(crate) count: i64,
-    pub(crate) root: *mut c_void,
-    pub(crate) clause: *mut c_void,
-    pub(crate) merge: *mut c_void,
+    pub(crate) root: *mut sift_abi::PgNode,
+    pub(crate) clause: *mut sift_abi::PgNode,
+    pub(crate) merge: *mut sift_abi::PgNode,
 }
 impl MergeClause {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -354,11 +354,11 @@ pub(crate) struct RangeIndex {
     pub(crate) cost: f64,
     pub(crate) index: i64,
     pub(crate) count: i64,
-    pub(crate) root: *mut c_void,
-    pub(crate) relation: *mut c_void,
+    pub(crate) root: *mut sift_abi::PgNode,
+    pub(crate) relation: *mut sift_abi::PgNode,
     pub(crate) metadata: *mut sift_abi::HostIndexOptInfo,
-    pub(crate) details: *mut c_void,
-    pub(crate) view: *mut c_void,
+    pub(crate) details: *mut sift_abi::PgNode,
+    pub(crate) view: *mut sift_abi::PgNode,
     pub(crate) valid: u64,
     pub(crate) flags: u64,
 }
@@ -367,7 +367,7 @@ impl RangeIndex {
         let a = self;
         let [rt, rl, ix, xd, vw] = [a.root, a.relation, a.metadata.cast(), a.details, a.view];
         let la = if !ix.is_null() && a.cost > 1.0 {
-            invoke::i16_ptr(sift_agg_lead_heap_att as *mut c_void, ix)? as i64
+            invoke::i16_ptr(sift_agg_lead_heap_att as *mut sift_abi::PgNode, ix)? as i64
         } else {
             0
         };
@@ -402,8 +402,11 @@ impl RangeIndex {
             {
                 continue;
             }
-            let lf = invoke::int_ptr_int(sift_agg_card_leaf as *mut c_void, ix, (fatt - 1) as u64)?
-                as i64;
+            let lf = invoke::int_ptr_int(
+                sift_agg_card_leaf as *mut sift_abi::PgNode,
+                ix,
+                (fatt - 1) as u64,
+            )? as i64;
             if lf < 0 || lf as u64 >= vw_ncols {
                 continue;
             }
@@ -455,12 +458,15 @@ impl RangeIndex {
                                 qs = field_pointer(orel, FD_RELOPTINFO_BASERESTRICTINFO);
                             }
                         } else if ork == 6 {
-                            let bd =
-                                invoke::ptr_ptr_ptr(sift_agg_cte_root as *mut c_void, rt, ore)?;
+                            let bd = invoke::ptr_ptr_ptr(
+                                sift_agg_cte_root as *mut sift_abi::PgNode,
+                                rt,
+                                ore,
+                            )?;
                             if !bd.is_null() {
                                 let bq = read::planner_parse(bd).cast::<c_void>();
-                                let bjt = fd_ptr(bq, FD_QUERY_JOINTREE);
-                                let btl = fd_ptr(bq, FD_QUERY_TARGETLIST);
+                                let bjt = fd_ptr(bq.cast_const().cast(), FD_QUERY_JOINTREE);
+                                let btl = fd_ptr(bq.cast_const().cast(), FD_QUERY_TARGETLIST);
                                 let bq_q = if !bjt.is_null() {
                                     field_pointer(bjt, FD_FROMEXPR_QUALS)
                                 } else {
@@ -471,8 +477,10 @@ impl RangeIndex {
                                     && (oatt as i64) <= list_length(btl.cast()) as i64
                                 {
                                     let te = list_node(btl.cast(), oatt as i64 - 1);
-                                    let (_, ct, _, _, cv) =
-                                        node_tags(read::tle_expr(te).cast::<c_void>(), true);
+                                    let (_, ct, _, _, cv) = node_tags(
+                                        read::tle_expr(te).cast::<c_void>().cast_const().cast(),
+                                        true,
+                                    );
                                     if ct == 6 && read::var_levelsup(cv) == 0 {
                                         qr = read::var_no(cv);
                                         qa = read::var_attno(cv);
@@ -637,14 +645,14 @@ impl RangeIndex {
     }
 }
 fn range_clause(
-    var: *mut c_void,
+    var: *mut sift_abi::PgNode,
     op: u64,
     ty: u64,
     coll: u64,
     typmod: i64,
     value: u64,
     info: &pg::ApTypeLayout,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let bound = pg::make_const(ty, typmod, coll, info.len, value, 0, info.byval)?;
     pg::make_op(op, 16, 0, var, bound, 0, coll, 0)
 }

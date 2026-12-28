@@ -31,9 +31,8 @@ pub use crate::leaf::dispatch::d::*;
 use crate::leaf::lock::xid_fxid_at;
 use crate::leaf::scan_prune::CSiftTblF2Parallel;
 use crate::leaf::{
-    CSiftF2HostOps, CSiftF2PgIo, CSiftTblF2ExtraPrefix, SiftF2PgDefPthOpTryArgs, lock_op,
-    sift_f2_pg_c_op_try, sift_f2_pg_def_pth_op_try, sift_f2_pg_rel_info, sift_f2_pg_snap_info,
-    sift_tbl_host_ops,
+    CSiftF2PgIo, CSiftTblF2ExtraPrefix, SiftF2PgDefPthOpTryArgs, lock_op, sift_f2_pg_c_op_try,
+    sift_f2_pg_def_pth_op_try, sift_f2_pg_rel_info, sift_f2_pg_snap_info, sift_tbl_host_ops,
 };
 use crate::types::{
     CSiftF2Store, CSiftManifestPublish, CSiftNewPageLog, CSiftXlog, sift_manifest_publish_unlock,
@@ -67,7 +66,7 @@ use crate::host::{
     sift_r3_host_in_parallel_mode, sift_r3_host_maint_is_autovacuum, sift_r3_host_snap_is_mvcc,
 };
 unsafe extern "C" {
-    static sift_tbl_v2_ops: c_void;
+    pub static sift_tbl_v2_ops: c_void;
     fn sift_f2_slot_ops() -> *const c_void;
     fn sift_f2_pg_epq_arm_xact();
     static mut sift_pacer_fg_ops: u32;
@@ -382,7 +381,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 *p.add(pg_layout().snap_xcnt).cast::<u32>() = io.a;
                 *p.add(pg_layout().snap_copied).cast::<bool>() = true;
                 *p.add(pg_layout().snap_cid).cast::<u32>() = io.c;
-                io.p2 = raw;
+                io.p2 = raw.cast();
                 pg_call(15, io)
             }
             17 => {
@@ -474,10 +473,11 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                             ..Default::default()
                         },
                     )?;
-                    x.protected_attrs = crate::leaf::cd_exec::sift_col_delta_protected_attrs(
+                    x.protected_attrs = (crate::leaf::cd_exec::sift_col_delta_protected_attrs(
                         io.p0.cast(),
                         io.p1.cast(),
-                    );
+                    ))
+                    .cast();
                     Ok(())
                 })();
                 sift_r3_mcxt_switch(old);
@@ -539,7 +539,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             42 if io.a == 0 => sift_r3_rs_store_scopes_inner(io.p0.cast(), io.p1),
             42 if io.a != 1 => sift_r3_rs_store_hydrate_inner(io.p0.cast(), io.p1),
             43 if io.a != 0 => {
-                if let Some(cb) = crate::common::cast_fn_ptr(io.cp1) {
+                if let Some(cb) = crate::common::cast_fn_ptr(io.cp1.cast()) {
                     sift_granule_visit_wide(
                         io.cp0.cast(),
                         0,

@@ -1,23 +1,5 @@
-use crate::plan_hybrid_sel::SiftGranuleSelC as CSiftGranuleSel;
-use core::ffi::{c_int, c_void};
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftHybridBatch {
-    pub tid: *const u64,
-    pub live: *const u64,
-    pub score: *const f32,
-    pub maybe: *const u64,
-    pub n: c_int,
-    pub part_slot: u16,
-    pub local_g: u32,
-    pub exact_vis: bool,
-    pub vm_trusted: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
-    pub vm_arg: *mut c_void,
-    pub cols: *const c_void,
-    pub sel: *const CSiftGranuleSel,
-}
-sift_pg_base::from_zeros!(CSiftHybridBatch);
-pub type SiftHybridSink = unsafe extern "C" fn(*mut c_void, *const CSiftHybridBatch);
+use core::ffi::c_void;
+pub use sift_pg_agg_exec::abi::spec::{CSiftHybridBatch, SiftHybridSink};
 pub type SiftHybridHeapCheck = unsafe extern "C" fn(*mut c_void, u64, bool) -> bool;
 pub type SiftHybridBatchCheck =
     unsafe extern "C" fn(*mut c_void, *const CSiftHybridBatch, *mut u64);

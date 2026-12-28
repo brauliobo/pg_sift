@@ -105,7 +105,7 @@ pub(super) fn dispatch_scope(
                             let mcxt = sift_cpg_mcxt_current();
                             match id {
                                 125 => sift_rs_test_wbuf_rows(
-                                    rsi,
+                                    rsi.cast(),
                                     index.cast(),
                                     schema.cast(),
                                     mcxt,
@@ -115,7 +115,7 @@ pub(super) fn dispatch_scope(
                                     cbs.cast(),
                                 ),
                                 126 => sift_rs_test_wbuf_batches(
-                                    rsi,
+                                    rsi.cast(),
                                     index.cast(),
                                     schema.cast(),
                                     mcxt,
@@ -133,7 +133,7 @@ pub(super) fn dispatch_scope(
                                     let lo = if any { sift_cpg_arg_i64(fcinfo, 2) } else { 0 };
                                     let hi = if any { sift_cpg_arg_i64(fcinfo, 3) } else { 0 };
                                     sift_rs_test_wbuf_keyed(
-                                        rsi,
+                                        rsi.cast(),
                                         index.cast(),
                                         schema.cast(),
                                         mcxt,
@@ -149,7 +149,7 @@ pub(super) fn dispatch_scope(
                                     )
                                 }
                                 _ => sift_rs_test_wbuf_inspect(
-                                    rsi,
+                                    rsi.cast(),
                                     index.cast(),
                                     schema.cast(),
                                     segs.cast(),

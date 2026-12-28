@@ -183,7 +183,7 @@ pub(crate) fn ranges_write(
         let mut blobs = [0u64; MAX_MERGE_FANIN];
         for i in 0..nruns {
             let mut m = Bm25aRunMeta::default();
-            build_run_meta_rs(bs.runs[first + i], &mut m);
+            build_run_meta_rs((bs.runs[first + i]).cast_const().cast(), &mut m);
             ndocs[i] = m.ndocs;
             sum_dl[i] = m.sum_dl;
             nfields[i] = m.nfields;

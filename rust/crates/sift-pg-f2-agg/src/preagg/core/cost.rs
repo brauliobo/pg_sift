@@ -42,7 +42,7 @@ fn scale_cube_stats(
     can_prune: bool,
     out: &mut [CSiftPreaggCubeStats; SIFT_PREAGG_MAX_CUBES],
 ) {
-    let ncubes = def.plan.ncubes.clamp(0, SIFT_PREAGG_MAX_CUBES as i32) as usize;
+    let ncubes = def.plan.ncubes.clamp(0, SIFT_PREAGG_MAX_CUBES as c_int) as usize;
     let have = facts.cube_stats.valid
         && facts.cube_stats.ncubes as usize == ncubes
         && facts.cube_stats.total_cube_bytes > 0;
@@ -318,7 +318,7 @@ unsafe fn init_work(index: *mut HostRel, rows: f64, err: &mut SiftErrBuf) -> Pre
 unsafe fn load_ready_scaled(
     heap: *mut HostRel,
     index: *mut HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     w: &mut PreaggCostWork,
     selectivity: f64,
     route_part: bool,
@@ -340,7 +340,7 @@ unsafe fn load_ready_scaled(
 struct PrepareAndMatchArgs<'a0> {
     heap: *mut HostRel,
     index: *mut HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     spec: *const CSiftAggSpec,
     selectivity: f64,
     is_map: bool,
@@ -370,7 +370,15 @@ unsafe fn prepare_and_match(
     unsafe {
         let store = store_open_inner(base.cast(), &mut *err);
         return_on_error!(err, None);
-        let def = catalog_definition(heap, index, base, store, &mut w.local, &mut w.covered, err);
+        let def = catalog_definition(
+            heap,
+            index,
+            base.cast(),
+            store,
+            &mut w.local,
+            &mut w.covered,
+            err,
+        );
         return_on_error!(err, None);
         let ri = pg_rel_info(index, false, err);
         return_on_error!(err, None);
@@ -386,7 +394,7 @@ unsafe fn prepare_and_match(
                 sift_pg_pp_call_c(
                     25,
                     spec.cast_mut().cast(),
-                    base,
+                    base.cast(),
                     def.cast_mut().cast(),
                     ptr::null_mut(),
                     (matched_cube.cast::<c_void>()) as usize as u64,
@@ -403,7 +411,7 @@ unsafe fn prepare_and_match(
                     && bindable_quals(crate::preagg::core::cost_memo::BindableQualsArgs {
                         heap,
                         index,
-                        base,
+                        base: base.cast(),
                         store,
                         spec_in: spec,
                         definition: def,
@@ -453,7 +461,7 @@ unsafe fn prepare_and_match(
             sift_pg_pp_call_c(
                 25,
                 spec.cast_mut().cast(),
-                base,
+                base.cast(),
                 ptr::from_ref(def).cast_mut().cast(),
                 w.scaled.as_ptr().cast_mut().cast(),
                 (matched_cube.cast::<c_void>()) as usize as u64,
@@ -466,7 +474,7 @@ unsafe fn prepare_and_match(
             bindable_quals(crate::preagg::core::cost_memo::BindableQualsArgs {
                 heap,
                 index,
-                base,
+                base: base.cast(),
                 store,
                 spec_in: spec,
                 definition: def,
@@ -495,7 +503,7 @@ pub(crate) struct DerivedPreaggListCostInnerArgs {
     pub(crate) rel: *mut HostRel,
     pub(crate) heap: *mut HostRel,
     pub(crate) index: *mut HostRel,
-    pub(crate) base: *mut c_void,
+    pub(crate) base: *mut sift_abi::HostRel,
     pub(crate) spec: *const CSiftAggSpec,
     pub(crate) groups: f64,
     pub(crate) rows: f64,
@@ -531,7 +539,7 @@ pub(crate) unsafe fn derived_preagg_list_cost_inner(
         let is_mo = sift_preagg_plan_is_month_only(ptr::from_ref(def).cast());
         if is_mo {
             let (ok_d, days) =
-                spec_range_days_inner(root.cast(), rel, heap, base, spec.cast(), &mut *err);
+                spec_range_days_inner(root.cast(), rel, heap, base.cast(), spec.cast(), &mut *err);
             return_on_error!(err, w.cost);
             if ok_d && days[1] > 0.0 {
                 if days[0] <= 0.0 {
@@ -563,7 +571,7 @@ pub(crate) unsafe fn derived_preagg_list_cost_inner(
 pub(crate) struct DerivedPreaggCostInnerArgs<'a0> {
     pub(crate) heap: *mut HostRel,
     pub(crate) index: *mut HostRel,
-    pub(crate) base: *mut c_void,
+    pub(crate) base: *mut sift_abi::HostRel,
     pub(crate) spec: &'a0 CSiftAggSpec,
     pub(crate) groups: f64,
     pub(crate) rows: f64,
@@ -737,7 +745,10 @@ unsafe fn map_qual_constrains_leaf(
         if ext.is_null() {
             return false;
         }
-        for quals in [(*ext).r#where.cast_const(), (*spec).vqual.cast_const()] {
+        for quals in [
+            (*ext).r#where.cast_const(),
+            (*spec).vqual.cast_const().cast(),
+        ] {
             let n = pg_list_len(quals.cast());
             for i in 0..n {
                 if qual_node_constrains_leaf(pg_list_nth(quals.cast(), i), first, natt, target_leaf)
@@ -755,7 +766,7 @@ unsafe fn map_has_lookup_dim(spec: *const CSiftAggSpec) -> bool {
 pub(crate) struct DerivedMapPreaggCostInnerArgs<'a0> {
     pub(crate) heap: *mut HostRel,
     pub(crate) index: *mut HostRel,
-    pub(crate) base: *mut c_void,
+    pub(crate) base: *mut sift_abi::HostRel,
     pub(crate) spec: &'a0 CSiftAggSpec,
     pub(crate) groups: f64,
     pub(crate) rows: f64,
@@ -810,17 +821,17 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
             } else {
                 ptr::null_mut()
             },
-            base,
+            base.cast(),
             &mut sc,
             &mut first,
             &mut base_nkey,
             &mut base_keys,
-            super::host::SiftPgPpRelSchemaArgs {
+            crate::preagg::core::host::SiftPgPpRelSchemaArgs {
                 stale_out: ptr::null_mut(),
                 err,
             },
         );
-        let bi = pg_rel_info(base.cast(), false, err);
+        let bi = pg_rel_info(base, false, err);
         let ri = pg_rel_info(index, false, err);
         return_on_error!(err, w.cost);
         let natt = bi.natts;

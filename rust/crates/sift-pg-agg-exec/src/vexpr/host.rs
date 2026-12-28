@@ -1,13 +1,11 @@
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::{c_try, check_interrupts};
-use crate::abi::vec::CSiftStrView;
 use crate::abi::vec::{
     CSiftAggSlot64, CSiftDistSet, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT,
-    CSiftTwoLevelHT, SIFT_HT_NO_EXT, SIFT_TWOLEVEL_BUCKETS,
+    CSiftStrView, CSiftTwoLevelHT, SIFT_HT_NO_EXT, SIFT_TWOLEVEL_BUCKETS,
 };
-use crate::common::pg_run;
 use crate::common::{
-    CSiftOwnedHandle, alloc_owned_wrapper, free_owned_handle, pg_coll_det, pg_run_void,
+    CSiftOwnedHandle, alloc_owned_wrapper, free_owned_handle, pg_coll_det, pg_run, pg_run_void,
 };
 use crate::distinct::dict_seen::{
     CSiftDictSrc, SiftRsDictSeen, sift_rs_dictseen_batch, sift_rs_dictseen_bytes,
@@ -22,6 +20,7 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::agg::SAGG_C_TEXT;
+use sift_abi::handles::SiftGroupSpill;
 use sift_abi::pg::BPCHAROID;
 use sift_abi::{SIFT_CPU_AVX2, SIFT_SIMD_AVX2, SIFT_SIMD_SCALAR};
 use sift_host::SiftError;
@@ -42,7 +41,7 @@ unsafe fn dictseen_flush_pending(
         let mut a = SiftCoreBArgs {
             p0: emit.cast_mut(),
             p1: arg,
-            p2: bytes.cast_mut().cast::<c_void>(),
+            p2: bytes.cast_mut().cast(),
             u0: u64::from(len),
             ..SiftCoreBArgs::default()
         };
@@ -50,11 +49,18 @@ unsafe fn dictseen_flush_pending(
     }
     Ok(())
 }
-pub unsafe fn sift_dictseen_create(cx: *mut c_void, cap_bytes: u64) -> *mut CSiftDictSeen {
+pub unsafe fn sift_dictseen_create(
+    cx: *mut sift_abi::HostMemCtx,
+    cap_bytes: u64,
+) -> *mut CSiftDictSeen {
     let mut out = ptr::null_mut();
     pg_run_void(|| unsafe {
         let rs = sift_rs_dictseen_create(cap_bytes);
-        out = alloc_owned_wrapper::<CSiftDictSeen, SiftRsDictSeen>(cx, rs, sift_rs_dictseen_drop)?;
+        out = alloc_owned_wrapper::<CSiftDictSeen, SiftRsDictSeen>(
+            cx.cast(),
+            rs,
+            sift_rs_dictseen_drop,
+        )?;
         Ok(())
     });
     out
@@ -278,7 +284,7 @@ pub unsafe extern "C" fn sift_ht_upsert(
 pub unsafe fn sift_ht_upsert_wide(
     ht: *mut CSiftSaltedHT,
     hash: u64,
-    key: *const c_void,
+    key: *const u8,
     len: u32,
     nulls: u64,
     found: *mut bool,
@@ -301,7 +307,7 @@ pub unsafe fn sift_ht_upsert_wide(
 pub unsafe fn sift_ht_upsert_wide_lazy(
     ht: *mut CSiftSaltedHT,
     hash: u64,
-    key: *const c_void,
+    key: *const u8,
     len: u32,
     nulls: u64,
     found: *mut bool,
@@ -391,28 +397,28 @@ pub unsafe extern "C" fn sift_tlht_upsert_batch(
 }
 pub unsafe extern "C" fn sift_tlht_evict_coldest(
     tl: *mut CSiftTwoLevelHT,
-    sp: *mut c_void,
+    sp: *mut SiftGroupSpill,
     target_bytes: u64,
 ) -> u32 {
     crate::common::pg_run(0, || unsafe {
         let mut buckets = [0u32; SIFT_TWOLEVEL_BUCKETS];
         let count = plan_evict(&mut *tl, target_bytes, &mut buckets)?;
         for &b in &buckets[..count] {
-            spill_bucket(tl, sp, b, true)?;
+            spill_bucket(tl, sp.cast(), b, true)?;
         }
         Ok(count as u32)
     })
 }
 unsafe fn spill_bucket(
     tl: *mut CSiftTwoLevelHT,
-    sp: *mut c_void,
+    sp: *mut sift_abi::handles::SiftAggSpec,
     b: u32,
     eviction: bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let bucket = &raw mut (*tl).buckets[b as usize];
         if (*bucket).count > 0 {
-            c_try(|| crate::host::sift_gspill_put_bucket_ht(sp, b, bucket))?;
+            c_try(|| crate::host::sift_gspill_put_bucket_ht(sp.cast(), b, bucket))?;
         }
         sift_rs_tlht_finish_evict_bucket(&mut *tl, b, eviction);
     }
@@ -420,7 +426,7 @@ unsafe fn spill_bucket(
 }
 pub unsafe extern "C" fn sift_tlht_flush_to_spill(
     tl: *mut CSiftTwoLevelHT,
-    sp: *mut c_void,
+    sp: *mut SiftGroupSpill,
     only_spilled: bool,
 ) {
     pg_run_void(|| unsafe {
@@ -441,7 +447,7 @@ pub unsafe extern "C" fn sift_tlht_flush_to_spill(
             if only_spilled && !spilled {
                 continue;
             }
-            spill_bucket(t, sp, b as u32, false)?;
+            spill_bucket(t, sp.cast(), b as u32, false)?;
         }
         Ok(())
     });

@@ -58,7 +58,7 @@ unsafe extern "C" fn pw_sw_tell(c: *mut c_void) -> u64 {
 unsafe extern "C" fn pw_ks_spilled(c: *mut c_void) -> bool {
     unsafe {
         let sp = (*c.cast::<CSiftPostingWriter>()).sp.cast::<TermSpoolHost>();
-        sift_pg_core::sys::runtime::spool::sift_spool_spilled((*sp).keys.sp)
+        sift_pg_core::sys::runtime::spool::sift_spool_spilled((*sp).keys.sp.cast())
     }
 }
 unsafe extern "C" fn pw_sw_write(
@@ -84,7 +84,7 @@ unsafe extern "C" fn pw_sw_write_spool(
                 .with_status(e)
                 .0
         } else {
-            seg_sw_write_spool((*w).sw, s, &mut *e)
+            seg_sw_write_spool((*w).sw, s.cast(), &mut *e)
         };
         if st == SiftStatus::Ok {
             (*sp).slot[slot as usize] = ptr::null_mut();
@@ -301,7 +301,7 @@ unsafe extern "C" fn pw_raw_stream_pos(
     unsafe {
         let w = c.cast::<CSiftPostingWriter>();
         let sp = (*w).sp.cast::<TermSpoolHost>();
-        posblk_stream_status((*w).rawfile, (*sp).slot[4], rlen, n, out, &mut *e)
+        posblk_stream_status((*w).rawfile, (*sp).slot[4].cast(), rlen, n, out, &mut *e)
     }
 }
 unsafe extern "C" fn pw_raw_close(c: *mut c_void) {
@@ -485,13 +485,7 @@ pub(crate) unsafe fn postw_end_term_status(
     unsafe {
         (*w).hdr_cb = None;
         (*w).hdr_arg = ptr::null_mut();
-        sift_rs_pw_end_term(
-            (*w).rs,
-            w.cast::<c_void>(),
-            &raw const POSTW_HOST_OPS,
-            info,
-            eb,
-        )
+        sift_rs_pw_end_term((*w).rs, w.cast(), &raw const POSTW_HOST_OPS, info, eb)
     }
 }
 pub(crate) unsafe fn postw_emit_term_status(
@@ -518,13 +512,7 @@ pub(crate) unsafe fn postw_emit_term_status(
     unsafe {
         (*w).hdr_cb = header;
         (*w).hdr_arg = arg;
-        let st = sift_rs_pw_end_term(
-            (*w).rs,
-            w.cast::<c_void>(),
-            &raw const POSTW_HOST_OPS,
-            &mut info,
-            eb,
-        );
+        let st = sift_rs_pw_end_term((*w).rs, w.cast(), &raw const POSTW_HOST_OPS, &mut info, eb);
         (*w).hdr_cb = None;
         (*w).hdr_arg = ptr::null_mut();
         st
@@ -541,7 +529,7 @@ pub(crate) unsafe fn postw_end_term_mem_status(
         crate::guard::run_ffi(eb, || {
             sift_rs_pw_end_term_mem(
                 (*w).rs,
-                w.cast::<c_void>(),
+                w.cast(),
                 &raw const POSTW_HOST_OPS,
                 info,
                 Some(postw_mem_alloc_cb),
@@ -580,7 +568,7 @@ pub unsafe extern "C" fn sift_postw_begin(
                 sift_grouped_min_df as u32,
             );
             (*w).rs = rs;
-            rs_register_drop(mcxt, rs.cast::<c_void>(), pw_drop_void);
+            rs_register_drop(mcxt, rs.cast(), pw_drop_void);
         }
         w
     }

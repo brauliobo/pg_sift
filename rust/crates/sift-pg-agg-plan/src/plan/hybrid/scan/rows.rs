@@ -6,11 +6,10 @@ use crate::plan::join::pg::u64_p;
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::host::handle;
 use crate::plan::s1::hybrid::exec;
-use core::ffi::c_void;
-pub fn start_scan(sh: *mut c_void, ptr: *mut RustHybState) -> Result<(), SiftError> {
+pub fn start_scan(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<(), SiftError> {
     unsafe {
         let cxt = (*ptr).cxt;
-        let old = pg::switch(cxt as usize as *mut c_void);
+        let old = pg::switch(cxt as usize as *mut sift_abi::PgNode);
         if !hybrid_bind(sh)? {
             let _ = pg::switch(old);
             return Ok(());
@@ -52,8 +51,8 @@ pub fn start_scan(sh: *mut c_void, ptr: *mut RustHybState) -> Result<(), SiftErr
             hybrid_open_visibility(sh)?;
             let it = exec::iter_begin(sh, plan, 1)?;
             let mk = &mut *hyb_matches_ptr(&*ptr);
-            mk.it = it;
-            mk.word = SIFT_OFFMASK_WORDS as i32;
+            mk.it = it.cast();
+            mk.word = SIFT_OFFMASK_WORDS as c_int;
         } else if hybrid_runtime_route(sh, false)? {
             let (dir2, ranked, scored, ties, k, exact_quals, host, is_table, plan2) = (
                 (*ptr).dir,
@@ -64,7 +63,7 @@ pub fn start_scan(sh: *mut c_void, ptr: *mut RustHybState) -> Result<(), SiftErr
                 (*ptr).exact_quals,
                 (*ptr).host,
                 (*ptr).is_table,
-                (*ptr).plan as usize as *mut c_void,
+                (*ptr).plan as usize as *mut sift_abi::PgNode,
             );
             let a = dir2 == SIFT_HYB_COL_TO_BM25;
             let plan_docs = state::hyb_plan_docs(plan2)?;
@@ -84,9 +83,13 @@ pub fn start_scan(sh: *mut c_void, ptr: *mut RustHybState) -> Result<(), SiftErr
             let run = exec::begin_hybrid(sh, cxt, u64::from(dir2), budget, 0, lim_and_bc)?;
             (*ptr).run = run;
             if a {
-                let br = exec::hybrid_a_bridge(run as usize as *mut c_void)?;
+                let br = exec::hybrid_a_bridge(run as usize as *mut sift_abi::PgNode)?;
                 if (br.1 & 1) == 0 {
-                    hybrid_bind_candidates(sh, br.0 as usize as *mut c_void, ranked || scored)?;
+                    hybrid_bind_candidates(
+                        sh,
+                        br.0 as usize as *mut sift_abi::PgNode,
+                        ranked || scored,
+                    )?;
                     hybrid_open_visibility(sh)?;
                     if ranked || scored {
                         let p3 = (*ptr).plan;
@@ -103,7 +106,7 @@ pub fn start_scan(sh: *mut c_void, ptr: *mut RustHybState) -> Result<(), SiftErr
                     (*ptr).rank = rk;
                 } else {
                     let it = exec::iter_begin(sh, p3, 0)?;
-                    (*hyb_matches_ptr(&*ptr)).it = it;
+                    (*hyb_matches_ptr(&*ptr)).it = it.cast();
                 }
             }
         }
@@ -112,9 +115,9 @@ pub fn start_scan(sh: *mut c_void, ptr: *mut RustHybState) -> Result<(), SiftErr
     }
 }
 pub fn store_row(
-    sh: *mut c_void,
+    sh: *mut sift_abi::PgNode,
     ptr: *mut RustHybState,
-    slot: *mut c_void,
+    slot: *mut sift_abi::PgNode,
     val_at: Option<usize>,
     key: u64,
     score: f32,
@@ -124,7 +127,7 @@ pub fn store_row(
         let (ncols, out_tid_ptr, heapslot) = (
             (*ptr).cols.len(),
             (*ptr).out_tid_ptr,
-            (*ptr).heapslot as usize as *mut c_void,
+            (*ptr).heapslot as usize as *mut sift_abi::PgNode,
         );
         let mut score_datum = None;
         for c in 0..ncols {
@@ -158,11 +161,11 @@ pub fn store_row(
     }
 }
 pub fn next_a(
-    sh: *mut c_void,
+    sh: *mut sift_abi::PgNode,
     ptr: *mut RustHybState,
-    slot: *mut c_void,
+    slot: *mut sift_abi::PgNode,
     has_rank: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if !has_rank {
         return Ok(core::ptr::null_mut());
     }
@@ -179,7 +182,10 @@ pub fn next_a(
     store_row(sh, ptr, slot, None, got.1, sc)?;
     Ok(slot)
 }
-pub fn hybrid_next(sh: *mut c_void, slot: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn hybrid_next(
+    sh: *mut sift_abi::PgNode,
+    slot: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let ptr = hyb_state_ptr(sh)?;
         if !(*ptr).started {
@@ -195,8 +201,8 @@ pub fn hybrid_next(sh: *mut c_void, slot: *mut c_void) -> Result<*mut c_void, Si
             (*ptr).point,
             (*ptr).ranked,
             (*ptr).or_matches,
-            (*ptr).or_rows as usize as *mut c_void,
-            (*ptr).or_slot as usize as *mut c_void,
+            (*ptr).or_rows as usize as *mut sift_abi::PgNode,
+            (*ptr).or_slot as usize as *mut sift_abi::PgNode,
         );
         if empty {
             return Ok(core::ptr::null_mut());
@@ -289,19 +295,19 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         match entry {
             250 => {
-                let (sh, estate) = (r.a[0] as usize as *mut c_void, r.a[1]);
+                let (sh, estate) = (r.subject as usize as *mut sift_abi::PgNode, r.input);
                 let (_, p) = hyb_shell_ptrs(sh)?;
-                let ptr = hybrid_open(sh, estate, p[2] as usize as *mut c_void)?;
+                let ptr = hybrid_open(sh, estate, p[2] as usize as *mut sift_abi::PgNode)?;
                 setup_columns(sh, ptr)?;
             }
             251 => {
                 r.out[0] = u64_p(hybrid_next(
-                    r.a[0] as usize as *mut c_void,
-                    r.a[1] as usize as *mut c_void,
+                    r.subject as usize as *mut sift_abi::PgNode,
+                    r.input as usize as *mut sift_abi::PgNode,
                 )?)
             }
             252 => {
-                let sh = r.a[0] as usize as *mut c_void;
+                let sh = r.subject as usize as *mut sift_abi::PgNode;
                 let ptr = hyb_state_ptr(sh)?;
                 hybrid_finish(sh)?;
                 let cxt = {
@@ -319,21 +325,21 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         st.dir = SIFT_HYB_ADAPTIVE;
                         st.resolved = false;
                     }
-                    st.cxt as usize as *mut c_void
+                    st.cxt as usize as *mut sift_abi::PgNode
                 };
                 let _ = pg::reset_context(cxt)?;
                 let _ = exec::custom_rescan(sh)?;
             }
             253 => {
-                let sh = r.a[0] as usize as *mut c_void;
+                let sh = r.subject as usize as *mut sift_abi::PgNode;
                 hybrid_finish(sh)?;
                 hybrid_close(sh)?;
             }
             254 => {
                 let (sh, ancestors, es) = (
-                    r.a[0] as usize as *mut c_void,
-                    r.a[1],
-                    r.a[2] as usize as *mut c_void,
+                    r.subject as usize as *mut sift_abi::PgNode,
+                    r.input,
+                    r.context as usize as *mut sift_abi::PgNode,
                 );
                 hybrid_explain_strategy(sh, ancestors, es)?;
                 let fl = exec::explainstate_analyze_fields(es)?;
@@ -387,12 +393,13 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
             }
             255 => {
-                let (sh, pcxt, chunk) = (r.a[0], r.a[1], r.a[2]);
-                let ptr = hyb_state_ptr(sh as usize as *mut c_void)?;
+                let (sh, pcxt, chunk) = (r.subject, r.input, r.context);
+                let ptr = hyb_state_ptr(sh as usize as *mut sift_abi::PgNode)?;
                 let (heap, text_index) = ((*ptr).heap, (*ptr).text_index);
-                match r.i[0] {
+                match r.mode {
                     0 => {
-                        let nw = exec::worker_count(heap, pcxt as usize as *mut c_void)?.1;
+                        let nw =
+                            exec::worker_count(heap, pcxt as usize as *mut sift_abi::PgNode)?.1;
                         r.out[0] = exec::par_estimate(nw)?;
                     }
                     1 => {
@@ -410,30 +417,30 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
             }
             256 => {
-                if r.i[0] == 0 {
+                if r.mode == 0 {
                     row_sink(
-                        r.a[0] as usize as *mut c_void,
-                        r.a[1] as usize as *mut c_void,
+                        r.subject as usize as *mut sift_abi::PgNode,
+                        r.input as usize as *mut sift_abi::PgNode,
                     )?;
                 } else {
                     or_sink_scan(
-                        r.a[0] as usize as *mut c_void,
-                        r.a[1] as usize as *mut c_void,
+                        r.subject as usize as *mut sift_abi::PgNode,
+                        r.input as usize as *mut sift_abi::PgNode,
                     )?;
                 }
             }
             257 => {
-                let ok = if r.i[0] == 0 {
+                let ok = if r.mode == 0 {
                     match_keys_next_impl(
-                        r.a[0] as usize as *mut CSiftMatchKeys,
-                        r.a[1] as usize as *mut u64,
-                        r.a[2] as usize as *mut f32,
+                        r.subject as usize as *mut CSiftMatchKeys,
+                        r.input as usize as *mut u64,
+                        r.context as usize as *mut f32,
                     )?
                 } else {
                     match_pages_next_impl(
-                        r.a[0] as usize as *mut CSiftMatchKeys,
-                        r.a[1] as usize as *mut u32,
-                        r.a[2] as usize as *mut u64,
+                        r.subject as usize as *mut CSiftMatchKeys,
+                        r.input as usize as *mut u32,
+                        r.context as usize as *mut u64,
                     )?
                 };
                 r.out[0] = u64::from(ok);

@@ -207,7 +207,7 @@ unsafe fn rewrite_node_refs_buf(
         if tail_len > 0 {
             let tail =
                 core::slice::from_raw_parts(src_blk.add(old_len as usize).cast::<u8>(), tail_len);
-            let st = si_append(ptr::from_mut(&mut blk).cast::<c_void>(), tail, err);
+            let st = si_append(ptr::from_mut(&mut blk).cast(), tail, err);
             if !st.is_ok() {
                 pfree(blk.data);
                 return st;
@@ -278,7 +278,7 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
                     nrr.block.add(old_len as usize).cast::<u8>(),
                     tail_len,
                 );
-                si_append(ptr::from_mut(&mut blk).cast::<c_void>(), sl, err)
+                si_append(ptr::from_mut(&mut blk).cast(), sl, err)
             } else {
                 let fm = &*nrr.from.cast::<SiftScopeMetaC>();
                 let mut tmp = vec![0u8; tail_len];
@@ -286,11 +286,11 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
                     ptr::from_ref(&fm.l1),
                     nrr.block_off + u64::from(old_len),
                     tail_len as u64,
-                    tmp.as_mut_ptr().cast::<c_void>(),
+                    tmp.as_mut_ptr().cast(),
                     err,
                 );
                 if s1.is_ok() {
-                    si_append(ptr::from_mut(&mut blk).cast::<c_void>(), &tmp, err)
+                    si_append(ptr::from_mut(&mut blk).cast(), &tmp, err)
                 } else {
                     s1
                 }
@@ -369,7 +369,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
                 block_len: (bend - u64::from(old_base)) as u32,
                 pad0: 0,
                 block_off: blk_off,
-                from: m.cast::<c_void>(),
+                from: m.cast(),
                 from_ord: 0,
                 pad1: 0,
                 sec: ptr::null(),
@@ -533,7 +533,7 @@ unsafe fn load_node(
                         ptr::from_ref(l1_sec),
                         blk_off,
                         u64::from(blen),
-                        nl.buf.as_mut_ptr().cast::<c_void>(),
+                        nl.buf.as_mut_ptr().cast(),
                         err,
                     ));
                 }

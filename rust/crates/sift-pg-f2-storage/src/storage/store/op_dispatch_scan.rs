@@ -8,7 +8,7 @@ use super::types_scan::{CSiftStoreScan, CSiftStoreScanOpts};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::runner::pg_try::{part_has_col_delta, pg_try};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
@@ -18,11 +18,10 @@ use sift_abi::col::{
 };
 use sift_host::SiftError;
 use sift_pg_base::abi::agg_types::CSiftScanRowMask;
-use sift_pg_base::zero::FromZeros;
 /// Full mirror of `SiftParPartRef` (`src/core/f2/ffi.h`, 456 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct CParPartRefFull {
+pub(crate) struct CParPartRefFull {
     _hdr: [u8; 16],
     _desc: [u8; 312],
     part_id: u64,
@@ -100,14 +99,7 @@ pub(crate) fn colop_prior(op: c_int, unit: f64, null_pass: f64) -> (f64, f64) {
 pub(crate) fn skip_kind_is_bloom(sk: c_int) -> bool {
     sk == 4 || sk == 5
 }
-/// Mirror of `SiftPartReadPage` (`src/col/f2/meta.h`, 8208 bytes).
-#[repr(C)]
-struct CSiftPartReadPage {
-    part: *const sift_pg_col::host::types::CSiftPart,
-    block: u32,
-    data: [u8; 8192],
-}
-const _: () = assert!(size_of::<CSiftPartReadPage>() == 8208);
+use sift_pg_col::host::types::CSiftPartReadPage;
 pub(super) fn visible_row(
     vis: *mut c_void,
     buffer: *mut c_void,
@@ -121,7 +113,7 @@ pub(super) fn visible_row(
 pub(super) fn visible_granule(
     vis: *mut c_void,
     buffer: *mut c_void,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
@@ -184,7 +176,7 @@ pub(super) fn begin_visibility(
     unsafe {
         pg_try(move || {
             crate::host::sift_tbl_f2_predicate_scan(rel, snap);
-            crate::host::sift_tbl_f2_vis_begin(vis, rel, snap);
+            crate::host::sift_tbl_f2_vis_begin(vis.cast(), rel, snap);
         })
     }
 }
@@ -196,7 +188,7 @@ pub(super) fn probe_tid(bridge: *mut c_void, tid: u64) -> Result<(c_int, f64), S
                 bridge.cast(),
                 tid,
                 &mut sc,
-            ) as i32;
+            ) as c_int;
             let score: f64 = f64::from(sc);
             (status, score)
         })
@@ -237,7 +229,7 @@ pub(super) fn router_wants(
 pub(super) struct TakePinArgs {
     pub(super) window: *mut c_void,
     pub(super) rel: *mut sift_abi::HostRel,
-    pub(super) schema: *mut c_void,
+    pub(super) schema: *mut sift_abi::handles::SiftColSchema,
     pub(super) entry: *mut c_void,
     pub(super) pin: *mut c_void,
     pub(super) replay: *mut c_void,
@@ -263,7 +255,7 @@ pub(super) fn take_pin(
             crate::f2::storage::root::scan::pin_win::sift_pin_win_take_table(
                 window.cast(),
                 rel,
-                schema,
+                schema.cast(),
                 entry,
                 pin.cast(),
                 granule as u32,
@@ -276,7 +268,7 @@ pub(super) fn take_pin(
 }
 pub(super) fn pin_predicates(
     window: *mut c_void,
-    schema: *mut c_void,
+    schema: *mut sift_abi::handles::SiftColSchema,
     preds: *mut c_void,
     count: c_int,
 ) -> Result<(), SiftError> {
@@ -284,8 +276,8 @@ pub(super) fn pin_predicates(
         pg_try(move || {
             crate::f2::storage::root::scan::pin_win::sift_pin_win_table_preds(
                 window.cast(),
-                schema,
-                preds,
+                schema.cast(),
+                preds.cast(),
                 count,
             );
         })
@@ -298,7 +290,10 @@ pub(super) fn open_buffer(
     cx: *mut sift_abi::HostMemCtx,
     granule: u64,
 ) -> Result<*mut c_void, SiftError> {
-    unsafe { pg_try(move || sift_f2_gbuf_open_sliced(rel, store, pin, granule as u32, cx)) }
+    unsafe {
+        pg_try(move || sift_f2_gbuf_open_sliced(rel, store, pin.cast(), granule as u32, cx))
+            .map(|ptr| ptr.cast())
+    }
 }
 pub(super) fn unref_buffer(buffer: *mut c_void) -> Result<(), SiftError> {
     unsafe {
@@ -437,10 +432,10 @@ pub(super) fn matching_view(
         })
     }
 }
-pub(super) fn init_scan(scan: *mut c_void) -> Result<bool, SiftError> {
+pub(super) fn init_scan(scan: *mut CSiftStoreScan) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
-            let s = &mut *scan.cast::<CSiftStoreScan>();
+            let s = &mut *scan;
             let o = &*s.o;
             s.f = crate::f2::storage::part::marks::sift_f2_store_rel(o.store.cast());
             s.psets = crate::host::sift_f2_pred_sets_new(s.cx, o.npreds).cast();
@@ -472,23 +467,23 @@ pub(super) fn init_scan(scan: *mut c_void) -> Result<bool, SiftError> {
     }
 }
 pub(super) fn run_scan(
-    options: *mut c_void,
+    options: *mut CSiftStoreScanOpts,
     sink: *mut c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
-            let o = &*options.cast::<CSiftStoreScanOpts>();
+            let o = &*options;
             if !o.bridge.is_null() {
                 crate::host::sift_f2_scan_set_bridge(
-                    o.scan,
+                    o.scan.cast(),
                     o.bridge.cast(),
                     o.bridge_seen,
                     o.bridge_skipped,
                 );
             }
             if o.nskip_gens > 0 {
-                crate::host::sift_f2_scan_skip_parts(o.scan, o.skip_gens, o.nskip_gens);
+                crate::host::sift_f2_scan_skip_parts(o.scan.cast(), o.skip_gens, o.nskip_gens);
             }
             if o.emit_maybe {
                 sift_f2_scan_sink_maybe(o.scan.cast(), sink, arg, o.leaves, o.nleaves);
@@ -499,18 +494,18 @@ pub(super) fn run_scan(
     }
 }
 pub(super) fn parallel_entry(
-    reference: *mut c_void,
-    tail: *mut c_void,
+    reference: *mut CParPartRefFull,
+    tail: *mut crate::f2::storage::abi::structs::CSiftPartTailView,
     delta: *mut c_void,
-    entry: *mut c_void,
+    entry: *mut CSiftPartitionEntry,
     offset: u64,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
-            let r = &*reference.cast::<CParPartRefFull>();
+            let r = &*reference;
             let tail_backed = (r.entry_flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
-            let tv = tail.cast::<crate::f2::storage::abi::structs::CSiftPartTailView>();
-            *tv = FromZeros::new_zeroed();
+            let tv = tail;
+            *tv = zeroed();
             (*tv).tail_blk = if tail_backed {
                 r.pend_del_blk
             } else {
@@ -522,10 +517,10 @@ pub(super) fn parallel_entry(
             (*tv).tail_backed = tail_backed;
             (*tv).has_col_delta = (r.entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
             if !delta.is_null() {
-                crate::host::sift_par_cdview_attach(delta, offset as u32, tv.cast());
+                crate::host::sift_par_cdview_attach(delta.cast(), offset as u32, tv.cast());
             }
-            let e = entry.cast::<CSiftPartitionEntry>();
-            *e = FromZeros::new_zeroed();
+            let e = entry;
+            *e = zeroed();
             (*e).part_id = r.part_id;
             (*e).l0_slab_blk = r.l0_slab_blk;
             (*e).pend_del_blk = r.pend_del_blk;
@@ -571,14 +566,14 @@ pub(super) fn finish_sink(sink: *mut c_void, arg: *mut c_void) -> Result<(), Sif
     }
 }
 pub(super) fn row_mask(
-    mask: *mut c_void,
+    mask: *mut CSiftScanRowMask,
     generation: u64,
     granule: u64,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         pg_try(move || {
-            let rm = &*mask.cast::<CSiftScanRowMask>();
-            let rows: *mut c_void = (rm.rows)(rm.arg, generation, granule as u32)
+            let rm = &*mask;
+            let rows = (rm.rows)(rm.arg, generation, granule as u32)
                 .cast_mut()
                 .cast();
             rows
@@ -588,14 +583,14 @@ pub(super) fn row_mask(
 pub(super) fn offer_dicts(
     sink: *mut c_void,
     arg: *mut c_void,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     dicts: *mut c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
             let f: unsafe extern "C" fn(*mut c_void, *const c_void, *const c_void) -> bool =
                 *(&raw const sink).cast();
-            let accepted: bool = f(arg, desc, dicts);
+            let accepted: bool = f(arg, desc.cast(), dicts);
             accepted
         })
     }
@@ -610,7 +605,7 @@ pub(super) fn read_delta(
         pg_try(move || {
             let f: unsafe extern "C" fn(*mut c_void, u32, *mut c_void) -> *mut c_void =
                 *(&raw const read).cast();
-            let view: *mut c_void = f(arg, offset as u32, cx.cast());
+            let view = f(arg, offset as u32, cx.cast());
             view
         })
     }
@@ -646,14 +641,14 @@ pub(super) fn stage_dead(
         pg_try(move || {
             let mut count: c_int = 0;
             super::types::sift_store_count_scan(rel);
-            let dead: *mut c_void =
+            let dead =
                 crate::f2::storage::l0::ops::stage::api::sift_stage_dead(rel, snap, &mut count)
                     .cast();
             (dead, count)
         })
     }
 }
-pub(super) fn attach_slot(pin: *mut c_void, slot: *mut CSiftF2PinSlot, dst: *mut c_void) {
+pub(super) fn attach_slot(pin: *mut c_void, slot: *mut CSiftF2PinSlot, dst: *mut u8) {
     unsafe { pin_slot_attach(pin.cast(), slot, dst.cast()) };
 }
 pub(super) fn detach_slot(slot: *mut CSiftF2PinSlot) {
@@ -666,7 +661,7 @@ pub(super) fn init_read_page(
     let rp = pg_alloc0(cx, size_of::<CSiftPartReadPage>())?;
     unsafe {
         let part = &mut *part_ptr;
-        part.read_page = rp;
+        part.read_page = rp.cast();
         part.read_page_mask = 0;
     }
     Ok(())
@@ -735,20 +730,20 @@ pub(super) fn granule_spans(
     part: *mut sift_pg_col::host::types::CSiftPart,
     format: *mut c_void,
     keys: *mut c_void,
-    plan: *mut c_void,
+    plan: *mut sift_abi::handles::Plan,
     spans: *mut c_void,
-    context: *mut c_void,
+    context: *mut sift_abi::HostMemCtx,
 ) -> Result<c_int, SiftError> {
     unsafe {
         pg_try(move || {
             crate::f2::storage::part::prune::sift_f2_granule_spans(
                 rel,
                 part,
-                format,
+                format.cast(),
                 keys.cast(),
-                plan,
+                plan.cast(),
                 spans.cast(),
-                context.cast(),
+                context,
             )
         })
     }

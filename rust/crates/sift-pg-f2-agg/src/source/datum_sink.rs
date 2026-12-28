@@ -17,8 +17,10 @@ use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::col::{
     SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLT_NUMERIC, SIFT_COLT_UUID, SIFT_COLT_VARLENA,
 };
+use sift_abi::handles::SiftAggScan;
 use sift_abi::pg::JSONBOID;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+pub use sift_pg_agg_exec::abi::spec::CSiftHybridOps;
 use sift_pg_agg_exec::compat::execution_kernels::group_dist::group_dist_dict_only;
 use sift_pg_agg_exec::{SVEC_DATUM, SVEC_NUM64, SVEC_UUID};
 use sift_pg_f2_storage::consts::SC_DICT_COLS;
@@ -39,58 +41,11 @@ fn col_def_value_lanes(d: &SiftColDef) -> c_int {
         c_int::from(d.lanes)
     }
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftHybridOps {
-    pub numeric_keys: bool,
-    pub facet_docvalues: bool,
-    pub scan: Option<unsafe extern "C" fn(*const c_void, *const c_void, *mut c_void)>,
-    pub survey: Option<unsafe extern "C" fn(*const c_void) -> u64>,
-    pub table_has_preds: Option<unsafe extern "C" fn(*const c_void) -> bool>,
-    pub fold_begin: Option<
-        unsafe extern "C" fn(
-            *const c_void,
-            *mut c_void,
-            *mut c_void,
-            *mut sift_abi::HostRel,
-            *mut sift_abi::HostSnap,
-            *mut c_void,
-            *const c_void,
-            *mut c_void,
-        ) -> *mut c_void,
-    >,
-    pub fold_cols: Option<unsafe extern "C" fn(*const c_void, *mut c_int) -> *const c_void>,
-    pub fold_batch_scored: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const u64,
-            *const u64,
-            *const u64,
-            *const c_void,
-            *const f32,
-            c_int,
-            *const c_void,
-            *mut c_void,
-        ),
-    >,
-    pub fold_end: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub can_hybrid: Option<unsafe extern "C" fn(u32, bool) -> bool>,
-    pub open_hybrid: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const c_void,
-            *const c_void,
-            *const c_void,
-            bool,
-        ) -> *mut c_void,
-    >,
-    pub batch_scores: Option<unsafe extern "C" fn(*mut c_void, *mut *const f32, *mut u16) -> bool>,
-}
 const _: () = {
     assert!(size_of::<CSiftHybridOps>() == 88);
 };
-unsafe extern "C" fn hybrid_table_has_preds(q: *const c_void) -> bool {
-    unsafe { (*q.cast::<crate::proj::host_store::CSiftStoreQuals>()).npreds > 0 }
+unsafe extern "C" fn hybrid_table_has_preds(q: *const sift_abi::handles::SiftStoreQuals) -> bool {
+    unsafe { (*q.cast::<sift_pg_f2_scope::shared::CSiftStoreQuals>()).npreds > 0 }
 }
 use crate::leaf::trampolines::{
     sift_agg_fold_batch_scored, sift_agg_fold_begin, sift_agg_fold_end,
@@ -281,7 +236,7 @@ pub(crate) unsafe fn sift_f2_agg_scan_leaves(s: *const c_void, nleaves: *mut c_i
         leaves
     }
 }
-pub unsafe extern "C" fn sift_f2_agg_flush_grans(s: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_agg_flush_grans(s: *mut SiftAggScan) {
     if s.is_null() {
         return;
     }

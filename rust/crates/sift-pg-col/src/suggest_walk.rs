@@ -1,9 +1,7 @@
-use crate::{
-    shred::pg::CR3JsonbVal, shred::pg::JBV_BINARY, shred::pg::JBV_BOOL, shred::pg::JBV_NULL,
-    shred::pg::JBV_NUMERIC, shred::pg::JBV_STRING, shred::pg::sift_r3_check_stack_depth,
-    shred::pg::sift_r3_jb_container_is_array, shred::pg::sift_r3_jb_iter_free,
-    shred::pg::sift_r3_jb_iter_init, shred::pg::sift_r3_jb_iter_next,
-    shred::pg::sift_r3_jb_root_info, shred::pg::sift_r3_numeric_out,
+use crate::shred::pg::{
+    CR3JsonbVal, JBV_BINARY, JBV_BOOL, JBV_NULL, JBV_NUMERIC, JBV_STRING,
+    sift_r3_check_stack_depth, sift_r3_jb_container_is_array, sift_r3_jb_iter_free,
+    sift_r3_jb_iter_init, sift_r3_jb_iter_next, sift_r3_jb_root_info, sift_r3_numeric_out,
 };
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
@@ -112,7 +110,7 @@ fn walk_value(
             JBV_STRING => tree.record_hit(node, 2, v.len.max(0) as u32, ""),
             JBV_NUMERIC => {
                 let s = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_r3_numeric_out(v.ptr, output, eb)
+                    sift_r3_numeric_out(v.ptr.cast(), output, eb)
                 })?;
                 if !s.is_null() {
                     let txt = CStr::from_ptr(s).to_str().unwrap_or("");

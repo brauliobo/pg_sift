@@ -10,6 +10,7 @@ use crate::plan::join::pg::{
     mcxt_delete, mcxt_reset, opt_cstr, pg_cfi, pg_own_box,
 };
 use core::ffi::{c_char, c_int, c_void};
+use core::mem;
 use core::ptr;
 use sift_abi::agg::SVEC_DATUM;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_I32};
@@ -17,18 +18,17 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::acc_win_carry::CSiftAggBatch;
 use sift_pg_agg_abi::input::{CSiftAggInCol, CSiftAggInput};
 use sift_pg_agg_abi::vector::CSiftVec;
-use sift_pg_base::zero::FromZeros;
 use sift_planner::join::asof_exec::{
     AsofExecDriver, IntColSlice, asof_decode_plan_cols, asof_pack_dim_batch, asof_scatter_row,
 };
 struct DimFeed {
-    src: *mut c_void,
+    src: *mut sift_abi::PgNode,
     kslot: usize,
     tslot: usize,
     nvalues: usize,
     at: [usize; SIFT_AGG_MAX_COLS],
     b: CSiftAggBatch,
-    retained: *mut c_void,
+    retained: *mut sift_abi::PgNode,
     generation: u64,
     tag: [u64; SIFT_VEC_LEN],
     kvalid: [u64; SIFT_VEC_WORDS],
@@ -40,23 +40,23 @@ struct DimFeed {
     ts: [i64; SIFT_VEC_LEN],
 }
 struct AggAsofState {
-    own_slot: *mut c_void,
+    own_slot: *mut sift_abi::PgNode,
     hdr: [i32; 13],
     nfetch: usize,
     dim: Vec<bool>,
     col: Vec<i16>,
     fetch: Vec<i16>,
     fetch_at: Vec<i32>,
-    fps: *mut c_void,
-    fslot: *mut c_void,
-    first: *mut c_void,
-    cur_slot: *mut c_void,
-    cx: *mut c_void,
-    row_cx: *mut c_void,
+    fps: *mut sift_abi::PgNode,
+    fslot: *mut sift_abi::PgNode,
+    first: *mut sift_abi::PgNode,
+    cur_slot: *mut sift_abi::PgNode,
+    cx: *mut sift_abi::PgNode,
+    row_cx: *mut sift_abi::PgNode,
     drv: AsofExecDriver,
     feed: Option<Box<DimFeed>>,
-    stream: *mut c_void,
-    rest: *mut c_void,
+    stream: *mut sift_abi::PgNode,
+    rest: *mut sift_abi::PgNode,
     dvals: Vec<u64>,
     dnulls: Vec<bool>,
 }
@@ -81,7 +81,10 @@ fn vec_int_slice<'a>(
         (col, valid)
     }
 }
-pub fn cb_dim_next(ctx: *mut c_void, out_ptr: *mut c_void) -> Result<u64, SiftError> {
+pub fn cb_dim_next(
+    ctx: *mut sift_abi::PgNode,
+    out_ptr: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     unsafe {
         let f = &mut *ctx.cast::<DimFeed>();
         loop {
@@ -151,7 +154,7 @@ fn dim_values(
     }
     Ok(())
 }
-pub fn cb_dim_retain(ctx: *mut c_void, tag: u64) -> Result<(), SiftError> {
+pub fn cb_dim_retain(ctx: *mut sift_abi::PgNode, tag: u64) -> Result<(), SiftError> {
     let f = unsafe { &mut *ctx.cast::<DimFeed>() };
     if f.nvalues > 0 {
         mcxt_reset(f.retained.cast())?;
@@ -165,7 +168,10 @@ pub fn cb_dim_retain(ctx: *mut c_void, tag: u64) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn extract_kt(st: &AggAsofState, slot: *mut c_void) -> Result<(i64, bool, i64, bool), SiftError> {
+fn extract_kt(
+    st: &AggAsofState,
+    slot: *mut sift_abi::PgNode,
+) -> Result<(i64, bool, i64, bool), SiftError> {
     let kt = st.hdr[10] as u32;
     let tt = st.hdr[11] as u32;
     let sl = join_host::complex::tail::slot_values(slot, 1)?;
@@ -191,9 +197,9 @@ fn extract_kt(st: &AggAsofState, slot: *mut c_void) -> Result<(i64, bool, i64, b
     };
     Ok((k, kn, ts, tn))
 }
-fn merge_open(st: &mut AggAsofState, estate: *mut c_void) -> Result<(), SiftError> {
-    {
-        let mut inp: CSiftAggInput = FromZeros::new_zeroed();
+fn merge_open(st: &mut AggAsofState, estate: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    unsafe {
+        let mut inp: CSiftAggInput = mem::zeroed();
         let ioid = st.hdr[3] as u32;
         let ist = st.hdr[5] != 0;
         let rel = join_host::open_table_or_index(u64::from(ioid), u64::from(!ist))?;
@@ -214,7 +220,7 @@ fn merge_open(st: &mut AggAsofState, estate: *mut c_void) -> Result<(), SiftErro
                 "the asof join of relation {ioid} does not read its keys"
             )));
         }
-        let mut feed: Box<DimFeed> = Box::new(FromZeros::new_zeroed());
+        let mut feed: Box<DimFeed> = Box::new(mem::zeroed());
         feed.kslot = kslot as usize;
         feed.tslot = tslot as usize;
         feed.nvalues = st.nfetch;
@@ -225,12 +231,13 @@ fn merge_open(st: &mut AggAsofState, estate: *mut c_void) -> Result<(), SiftErro
                 join_host::index_relation(u64::from(ioid))?
             };
             let dim = join_host::open_table(dim_oid)?;
-            let desc = join_host::structs::tail::relation_info(dim)?[1] as usize as *mut c_void;
+            let desc =
+                join_host::structs::tail::relation_info(dim)?[1] as usize as *mut sift_abi::PgNode;
             for i in 0..st.nfetch {
                 let attno = st.fetch[i];
                 let a = join_host::structs::tail::attribute(desc, (attno - 1) as u64)?;
                 let fv = join_host::complex::make_var(1, i64::from(attno) as u64, a[0], a[1], a[2])?
-                    [0] as usize as *mut c_void;
+                    [0] as usize as *mut sift_abi::PgNode;
                 let sl = join_host::ext::input_add_value((&raw mut inp).cast(), fv)? as i64 as i32;
                 if sl < 0 {
                     return Err(SiftError::invariant(format!(
@@ -249,7 +256,7 @@ fn merge_open(st: &mut AggAsofState, estate: *mut c_void) -> Result<(), SiftErro
             st.cx,
             st.hdr[0] as u32 as u64,
             u64::from(st.hdr[1] != 0),
-            fptr,
+            fptr.cast(),
         )?;
         st.feed = Some(feed);
         Ok(())
@@ -273,9 +280,9 @@ fn merge_close(st: &mut AggAsofState) -> Result<(), SiftError> {
 }
 fn merge_row(
     st: &mut AggAsofState,
-    estate: *mut c_void,
-    scan_slot: *mut c_void,
-    slot: *mut c_void,
+    estate: *mut sift_abi::PgNode,
+    scan_slot: *mut sift_abi::PgNode,
+    slot: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     if st.stream.is_null() {
         merge_open(st, estate)?;
@@ -337,7 +344,7 @@ fn merge_row(
 }
 fn asof_release(
     st: &mut AggAsofState,
-    scan_slot: *mut c_void,
+    scan_slot: *mut sift_abi::PgNode,
     drop_slots: bool,
 ) -> Result<(), SiftError> {
     merge_close(st)?;
@@ -363,15 +370,16 @@ fn asof_release(
 }
 pub fn asof_cscan_exec(
     op: JoinScanStep,
-    node: *mut c_void,
-    a: *mut c_void,
-    b: *mut c_void,
+    node: *mut sift_abi::PgNode,
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
     flags: c_int,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         match op {
             JoinScanStep::Begin => {
-                let plan = join_host::structs::tail::plan_state(node)?[1] as usize as *mut c_void;
+                let plan = join_host::structs::tail::plan_state(node)?[1] as usize
+                    as *mut sift_abi::PgNode;
                 let p2 = join_host::structs::tail::scan(plan)?;
                 let ints = list_nth(p2[3] as usize as *mut sift_abi::PgList, 0)?.cast::<c_void>();
                 let nints = list_len(ints.cast())?;
@@ -430,13 +438,14 @@ pub fn asof_cscan_exec(
                         dnulls: vec![false; nfetch.max(1)],
                     },
                 )?;
-                (*raw).own_slot = slot;
+                (*raw).own_slot = slot.cast();
                 join_host::structs::tail::update_state(node, raw.cast(), 2)?[0];
                 Ok(ptr::null_mut())
             }
             JoinScanStep::Next => {
                 let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
-                let estate = join_host::structs::tail::plan_state(node)?[2] as usize as *mut c_void;
+                let estate = join_host::structs::tail::plan_state(node)?[2] as usize
+                    as *mut sift_abi::PgNode;
                 let st = &mut *cs[2].cast::<AggAsofState>();
                 let mut act = st.drv.next_action();
                 while act != 0 {
@@ -452,7 +461,7 @@ pub fn asof_cscan_exec(
                         if !eof {
                             if act == 1 {
                                 let qcx = join_host::structs::tail::executor(estate, 0)?[0] as usize
-                                    as *mut c_void;
+                                    as *mut sift_abi::PgNode;
                                 st.cx = join_host::create_context(
                                     qcx,
                                     c"sift agg run".as_ptr().cast_mut().cast(),
@@ -572,5 +581,3 @@ pub fn asof_cscan_exec(
         }
     }
 }
-
-sift_pg_base::from_zeros!(DimFeed);

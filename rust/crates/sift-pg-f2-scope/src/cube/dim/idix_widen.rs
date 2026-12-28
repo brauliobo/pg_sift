@@ -6,7 +6,7 @@ const fn id_hash(id: i32) -> u32 {
 pub unsafe fn sift_rs_f2a_idix_rebuild(
     ht: *mut *mut u32,
     cap: *mut u32,
-    base: *const c_void,
+    base: *const u8,
     stride: usize,
     n: u32,
     err: *mut SiftErrBuf,
@@ -34,13 +34,7 @@ pub unsafe fn sift_rs_f2a_idix_rebuild(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_idix_note(
-    ht: *mut u32,
-    cap: u32,
-    base: *const c_void,
-    stride: usize,
-    slot: u32,
-) {
+pub unsafe fn sift_idix_note(ht: *mut u32, cap: u32, base: *const u8, stride: usize, slot: u32) {
     unsafe {
         let id = *base.byte_add((slot as usize) * stride).cast::<i32>();
         let mask = cap - 1;
@@ -54,7 +48,7 @@ pub unsafe fn sift_idix_note(
 pub unsafe fn sift_idix_find(
     ht: *const u32,
     cap: u32,
-    base: *const c_void,
+    base: *const u8,
     stride: usize,
     id: i32,
 ) -> i32 {
@@ -73,7 +67,7 @@ pub unsafe fn sift_idix_find(
     }
 }
 pub unsafe fn sift_idix_search(
-    base: *const c_void,
+    base: *const u8,
     stride: usize,
     n: u32,
     id: i32,
@@ -352,8 +346,7 @@ pub(crate) unsafe fn scube_widen_inner(
         }
         if !a.leaf.is_null() && !mm_any(a.null_leaves) {
             let new_bytes = usize::from(wide.nmeas) * size_of::<SiftScopeLeafAggC>();
-            a.leaf =
-                repalloc_or_alloc(a.leaf.cast::<c_void>(), new_bytes).cast::<SiftScopeLeafAggC>();
+            a.leaf = repalloc_or_alloc(a.leaf.cast(), new_bytes).cast::<SiftScopeLeafAggC>();
             for m in u32::from(from.nmeas)..u32::from(wide.nmeas) {
                 *a.leaf.add(m as usize) = SiftScopeLeafAggC {
                     zflags: leaf_flags(&wide, m),

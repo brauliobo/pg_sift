@@ -136,9 +136,9 @@ fn require_superuser(what: &str) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn interval_us(iv: *const c_void) -> Result<i64, SiftError> {
+fn interval_us(iv: *const sift_abi::handles::Interval) -> Result<i64, SiftError> {
     let mut op = CTierPgOp {
-        p0: iv.cast_mut(),
+        p0: iv.cast_mut().cast(),
         ..Default::default()
     };
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(7, &mut op) };
@@ -164,7 +164,7 @@ fn interval_us(iv: *const c_void) -> Result<i64, SiftError> {
     }
 }
 fn require_positive_interval(iv: *const c_void, name: &str) -> Result<i64, SiftError> {
-    let us = interval_us(iv)?;
+    let us = interval_us(iv.cast())?;
     if us <= 0 {
         pg_ereport(
             PG_ERROR,
@@ -547,76 +547,71 @@ fn may_read_policy(relid: u32) -> bool {
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(6, &mut op) };
     op.b0
 }
-pub unsafe extern "C" fn sift_rs_tier_sql_status(rsi: *mut c_void) {
-    unsafe {
-        run_pg(ptr::null_mut(), || {
-            let mut all = CTierPgOp::default();
-            tier_op(3, &mut all)?;
-            let rows = crate::guard::opt_slice(
-                all.p0.cast::<CSiftTierPolicyRow>(),
-                all.n0.max(0) as usize,
-            );
-            for row in rows {
-                if !may_read_policy(row.relid) {
-                    continue;
-                }
-                let mut oop = CTierPgOp {
-                    n0: 2,
-                    u0: u64::from(row.relid),
-                    ..Default::default()
-                };
-                tier_op(22, &mut oop)?;
-                if oop.rel.is_null() {
-                    continue;
-                }
-                let _guard = TierRelCloseGuard {
-                    rel: oop.rel,
-                    lockmode: PG_ACCESS_SHARE_LOCK,
-                };
-                let mut ri = CTierPgOp {
-                    rel: oop.rel,
-                    ..Default::default()
-                };
-                crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri);
-                if !(may_read_policy(row.relid) && (ri.b1 || ri.b2) && oop.n1 == SIFT_FORMAT2_MAJOR)
-                {
-                    continue;
-                }
-                let mut ro = CTierPgOp {
-                    rel: oop.rel,
-                    n0: 1,
-                    ..Default::default()
-                };
-                tier_op(9, &mut ro)?;
-                let refs = crate::guard::opt_slice(
-                    ro.p0.cast::<SiftTierPartRefC>(),
-                    ro.n1.max(0) as usize,
-                );
-                let uri_s = CStr::from_ptr(row.uri).to_string_lossy();
-                let sep = if uri_s.ends_with('/') { "" } else { "/" };
-                for r in refs {
-                    let mut key: [c_char; 160] = [0; 160];
-                    sift_tier_ref_key(key.as_mut_ptr(), key.len(), row.scope_id, r);
-                    let key_s = CStr::from_ptr(key.as_ptr()).to_string_lossy();
-                    let full_uri = CString::new(format!("{uri_s}{sep}{key_s}")).unwrap_or_default();
-                    let mut put = CTierPgOp {
-                        p0: rsi,
-                        u0: ri.u0,
-                        u1: u64::from(r.part_id),
-                        u2: r.part_gen,
-                        s0: full_uri.as_ptr(),
-                        i0: r.byte_len as i64,
-                        i1: r.tiered_at,
-                        p1: r.expires_at as usize as *mut c_void,
-                        b0: r.expires_at == 0,
-                        ..Default::default()
-                    };
-                    tier_op(27, &mut put)?;
-                }
+pub unsafe extern "C" fn sift_rs_tier_sql_status(rsi: *mut sift_abi::handles::ReturnSetInfo) {
+    run_pg(ptr::null_mut(), || {
+        let mut all = CTierPgOp::default();
+        tier_op(3, &mut all)?;
+        let rows = unsafe {
+            crate::guard::opt_slice(all.p0.cast::<CSiftTierPolicyRow>(), all.n0.max(0) as usize)
+        };
+        for row in rows {
+            if !may_read_policy(row.relid) {
+                continue;
             }
-            Ok(())
-        });
-    }
+            let mut oop = CTierPgOp {
+                n0: 2,
+                u0: u64::from(row.relid),
+                ..Default::default()
+            };
+            tier_op(22, &mut oop)?;
+            if oop.rel.is_null() {
+                continue;
+            }
+            let _guard = TierRelCloseGuard {
+                rel: oop.rel,
+                lockmode: PG_ACCESS_SHARE_LOCK,
+            };
+            let mut ri = CTierPgOp {
+                rel: oop.rel,
+                ..Default::default()
+            };
+            unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri) };
+            if !(may_read_policy(row.relid) && (ri.b1 || ri.b2) && oop.n1 == SIFT_FORMAT2_MAJOR) {
+                continue;
+            }
+            let mut ro = CTierPgOp {
+                rel: oop.rel,
+                n0: 1,
+                ..Default::default()
+            };
+            tier_op(9, &mut ro)?;
+            let refs = unsafe {
+                crate::guard::opt_slice(ro.p0.cast::<SiftTierPartRefC>(), ro.n1.max(0) as usize)
+            };
+            let uri_s = unsafe { CStr::from_ptr(row.uri) }.to_string_lossy();
+            let sep = if uri_s.ends_with('/') { "" } else { "/" };
+            for r in refs {
+                let mut key: [c_char; 160] = [0; 160];
+                unsafe { sift_tier_ref_key(key.as_mut_ptr(), key.len(), row.scope_id, r) };
+                let key_s = unsafe { CStr::from_ptr(key.as_ptr()) }.to_string_lossy();
+                let full_uri = CString::new(format!("{uri_s}{sep}{key_s}")).unwrap_or_default();
+                let mut put = CTierPgOp {
+                    p0: rsi.cast(),
+                    u0: ri.u0,
+                    u1: u64::from(r.part_id),
+                    u2: r.part_gen,
+                    s0: full_uri.as_ptr(),
+                    i0: r.byte_len as i64,
+                    i1: r.tiered_at,
+                    p1: core::ptr::with_exposed_provenance_mut(r.expires_at as usize),
+                    b0: r.expires_at == 0,
+                    ..Default::default()
+                };
+                tier_op(27, &mut put)?;
+            }
+        }
+        Ok(())
+    });
 }
 fn open_test_target(relid: u32) -> Result<TierRelCloseGuard, SiftError> {
     let mut op = CTierPgOp {
@@ -821,11 +816,11 @@ pub unsafe extern "C" fn sift_rs_tier_test_plan_ranges(
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_6_sql: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
-    sift_rs_tier_sql_set_policy as *const core::ffi::c_void,
-    sift_rs_tier_sql_set_ttl as *const core::ffi::c_void,
-    sift_rs_tier_test_evict_cache as *const core::ffi::c_void,
-    sift_rs_tier_test_batch as *const core::ffi::c_void,
-    sift_rs_tier_test_point_pages as *const core::ffi::c_void,
-    sift_rs_tier_test_ref_info as *const core::ffi::c_void,
-    sift_rs_tier_test_plan_ranges as *const core::ffi::c_void,
+    sift_rs_tier_sql_set_policy as *const (),
+    sift_rs_tier_sql_set_ttl as *const (),
+    sift_rs_tier_test_evict_cache as *const (),
+    sift_rs_tier_test_batch as *const (),
+    sift_rs_tier_test_point_pages as *const (),
+    sift_rs_tier_test_ref_info as *const (),
+    sift_rs_tier_test_plan_ranges as *const (),
 ]);

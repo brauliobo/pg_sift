@@ -258,7 +258,7 @@ unsafe fn remap_store(
             return Ok(());
         }
         if !cx.is_null() {
-            let parent = CD_REMAPS_CX.with(Cell::get) as *mut c_void;
+            let parent = CD_REMAPS_CX.with(Cell::get) as *mut u8;
             sift_cache_adopt_in(cx, parent.cast());
         }
         let w = writers.unwrap_or_default();

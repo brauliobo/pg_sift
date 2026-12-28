@@ -32,7 +32,8 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 const SF1P_NOTNULL: c_int = 1;
 #[repr(C)]
-pub(super) struct CubeState {
+#[allow(missing_debug_implementations)]
+pub struct CubeState {
     sink: SiftF1UnitSinkC,
     group: *mut c_void,
     stats: *mut c_void,
@@ -169,7 +170,7 @@ impl CubeState {
     fn unit_verdict(
         &mut self,
         rd: *const c_void,
-        src: *mut c_void,
+        src: *mut u8,
         unit: *const SiftSrcUnitC,
         except: &mut c_int,
         alone: &mut bool,
@@ -179,15 +180,15 @@ impl CubeState {
         let mut ctx = CubeVerdictCtx {
             preds: self.preds.as_ptr(),
             rd,
-            src,
+            src: src.cast(),
             unit,
             err: None,
         };
         let v = unsafe {
             sift_rs_eng_cube_unit_verdict(SiftRsEngCubeUnitVerdictArgs {
-                kinds: opt_slice(kinds.as_ptr(), (self.preds.len() as i32).max(0) as usize),
-                leaves: opt_slice(leaves.as_ptr(), (self.preds.len() as i32).max(0) as usize),
-                n: self.preds.len() as i32,
+                kinds: opt_slice(kinds.as_ptr(), (self.preds.len() as c_int).max(0) as usize),
+                leaves: opt_slice(leaves.as_ptr(), (self.preds.len() as c_int).max(0) as usize),
+                n: self.preds.len() as c_int,
                 hist_leaf: self.hist_leaf,
                 verdict_cb: Some(cube_zone_verdict_cb),
                 arg: (&raw mut ctx).cast(),
@@ -204,7 +205,7 @@ impl CubeState {
     fn global_acc(
         &self,
         rd: *const c_void,
-        src: *mut c_void,
+        src: *mut u8,
         unit: &SiftSrcUnitC,
         g: &CubeAggFlatC,
         out: &mut AggAccC,
@@ -221,7 +222,7 @@ impl CubeState {
         if g.sketch {
             let mut blob = ptr::null();
             let ok = host_out(false, |output, err| unsafe {
-                sift_cpg_f1rd_unit_hll(rd, src, unit, g.leaf, &mut blob, output, err)
+                sift_cpg_f1rd_unit_hll(rd, src.cast(), unit, g.leaf, &mut blob, output, err)
             })?;
             if !ok {
                 return Ok(false);
@@ -231,7 +232,7 @@ impl CubeState {
         }
         let mut z = zero_unit_agg();
         let ok = host_out(false, |output, err| unsafe {
-            sift_cpg_f1rd_unit_agg(rd, src, unit, g.leaf, &mut z, output, err)
+            sift_cpg_f1rd_unit_agg(rd, src.cast(), unit, g.leaf, &mut z, output, err)
         })?;
         if !ok {
             return Ok(false);
@@ -241,7 +242,7 @@ impl CubeState {
     fn dist_values(
         &self,
         rd: *const c_void,
-        src: *mut c_void,
+        src: *mut u8,
         unit: *const SiftSrcUnitC,
         j: usize,
         h: &mut SiftSrcHistC,
@@ -253,7 +254,7 @@ impl CubeState {
         let ok = host_out(false, |output, err| unsafe {
             sift_cpg_f1rd_unit_hist(SiftCpgF1rdUnitHistArgs {
                 rd,
-                src,
+                src: src.cast(),
                 u: unit,
                 dim: leaf,
                 need: &empty_need,
@@ -270,13 +271,13 @@ impl CubeState {
             return Ok(false);
         }
         host_out(false, |output, err| unsafe {
-            sift_cpg_f1rd_unit_presence(rd, src, unit, leaf, p, output, err)
+            sift_cpg_f1rd_unit_presence(rd, src.cast(), unit, leaf, p, output, err)
         })
     }
     fn fold_dists(
         &mut self,
         rd: *const c_void,
-        src: *mut c_void,
+        src: *mut u8,
         unit: *const SiftSrcUnitC,
         do_merge: bool,
     ) -> Result<bool, SiftError> {
@@ -293,7 +294,7 @@ impl CubeState {
                 let buf = self.kdata.as_mut_ptr().cast();
                 hist_merge_dist(
                     self.group,
-                    j as i32,
+                    j as c_int,
                     &h,
                     self.agg_text[j],
                     buf,
@@ -302,7 +303,7 @@ impl CubeState {
                 )?;
             } else if do_merge {
                 let buf = self.kdata.as_mut_ptr().cast();
-                presence_merge_dist(self.group, j as i32, &p, buf)?;
+                presence_merge_dist(self.group, j as c_int, &p, buf)?;
             }
         }
         Ok(true)
@@ -310,7 +311,7 @@ impl CubeState {
     fn fold_global(
         &mut self,
         rd: *const c_void,
-        src: *mut c_void,
+        src: *mut u8,
         unit: &SiftSrcUnitC,
     ) -> Result<bool, SiftError> {
         let mut h = zero_hist();
@@ -364,13 +365,13 @@ impl CubeState {
             ))
         }?;
         if self.by_group {
-            let self_ptr = (self as *const CubeState).cast::<c_void>();
+            let self_ptr = (self as *const CubeState).cast();
             for j in 0..self.aggs.len() {
                 if self.aggs[j].kind as u32 == SAGG_COUNT_DISTINCT {
                     let buf = self.kdata.as_mut_ptr().cast();
                     hist_merge_dist(
                         self.group,
-                        j as i32,
+                        j as c_int,
                         &h,
                         self.agg_text[j],
                         buf,
@@ -406,8 +407,8 @@ impl CubeState {
         }
         let ok = unsafe {
             sift_rs_eng_cube_bind_hist(SiftRsEngCubeBindHistArgs {
-                aggs: opt_slice(metas.as_ptr(), (self.aggs.len() as i32).max(0) as usize),
-                naggs: self.aggs.len() as i32,
+                aggs: opt_slice(metas.as_ptr(), (self.aggs.len() as c_int).max(0) as usize),
+                naggs: self.aggs.len() as c_int,
                 key_leaf0: self.key_leaf[0],
                 hist_leaf: self.hist_leaf,
                 hist_meas: opt_slice(h.meas.as_ptr(), h.nmeas.max(0) as usize),
@@ -431,9 +432,9 @@ impl CubeState {
         v.data = self.kdata.as_mut_ptr().cast();
         v.dense = true;
         v.r#type = if self.key_text[0] {
-            SVEC_STRVIEW as i32
+            SVEC_STRVIEW as c_int
         } else {
-            SVEC_I64 as i32
+            SVEC_I64 as c_int
         };
         v.all_valid = !has_null;
         v.valid = if has_null {
@@ -448,7 +449,7 @@ impl CubeState {
         unsafe {
             let is_null = h.has_null && r == h.ngroups.saturating_sub(1);
             if !self.cal_key.is_null() {
-                sift_cpg_f1_cal_key_put(self.cal_key, h, r, row);
+                sift_cpg_f1_cal_key_put(self.cal_key.cast(), h, r, row);
                 return;
             }
             let ru = row as usize;
@@ -479,7 +480,7 @@ impl CubeState {
         self.kvp[0] = &mut self.kvec;
         if !self.cal_key.is_null() {
             let mut v = ptr::null_mut();
-            unsafe { sift_cpg_f1_cal_key_vec(self.cal_key, c_int::from(n), &mut v) }?;
+            unsafe { sift_cpg_f1_cal_key_vec(self.cal_key.cast(), c_int::from(n), &mut v) }?;
             self.kvp[0] = v;
         }
         Ok(self.kvp.as_ptr())
@@ -499,7 +500,7 @@ impl CubeState {
         let ok = unsafe {
             sift_rs_eng_cube_fold_loop(SiftRsEngCubeFoldLoopArgs {
                 aggs: self.aggs.as_ptr(),
-                naggs: self.aggs.len() as i32,
+                naggs: self.aggs.len() as c_int,
                 h,
                 cbs: sift_f1_pred_cbs_ptr(),
                 acc: self.acc.as_mut_ptr(),
@@ -533,7 +534,7 @@ impl CubeState {
         if !self.run_fold(h, kept_cb, put_cb, cfg_flush_cb)? {
             return Ok(false);
         }
-        let self_ptr = (self as *const CubeState).cast::<c_void>();
+        let self_ptr = (self as *const CubeState).cast();
         let keep_fn = if self.by_group {
             Some(
                 cube_group_kept_cb
@@ -547,7 +548,7 @@ impl CubeState {
                 let buf = self.kdata.as_mut_ptr().cast();
                 hist_merge_dist(
                     self.group,
-                    j as i32,
+                    j as c_int,
                     h,
                     self.key_text[0],
                     buf,
@@ -568,14 +569,14 @@ impl CubeState {
     fn fold_hist(
         &mut self,
         rd: *const c_void,
-        src: *mut c_void,
+        src: *mut u8,
         unit: *const SiftSrcUnitC,
     ) -> Result<bool, SiftError> {
         let mut h = zero_hist();
         let mut ok = host_out(false, |output, err| unsafe {
             sift_cpg_f1rd_unit_hist(SiftCpgF1rdUnitHistArgs {
                 rd,
-                src,
+                src: src.cast(),
                 u: unit,
                 dim: self.hist_leaf,
                 need: &self.need,
@@ -588,7 +589,7 @@ impl CubeState {
             let cok = host_out(false, |output, err| unsafe {
                 sift_cpg_f1rd_unit_hist(SiftCpgF1rdUnitHistArgs {
                     rd,
-                    src,
+                    src: src.cast(),
                     u: unit,
                     dim: SIFT_SRC_CAL + self.hist_leaf,
                     need: &self.need,
@@ -599,7 +600,7 @@ impl CubeState {
             })?;
             if cok {
                 let kfit = if !self.cal_key.is_null() {
-                    unsafe { sift_cpg_f1_cal_key_fits(self.cal_key, &h) }
+                    unsafe { sift_cpg_f1_cal_key_fits(self.cal_key.cast(), &h) }
                 } else {
                     self.nkeys == 0 || h.grain == SIFT_CAL_DAY
                 };
@@ -608,7 +609,7 @@ impl CubeState {
                         sift_rs_eng_cube_cal_keep(
                             &h,
                             self.preds.as_ptr(),
-                            self.preds.len() as i32,
+                            self.preds.len() as c_int,
                             self.hist_leaf,
                             self.cal_type,
                             sift_f1_pred_cbs_ptr(),
@@ -625,12 +626,12 @@ impl CubeState {
     fn fold_rollup(
         &mut self,
         rd: *const c_void,
-        src: *mut c_void,
+        src: *mut u8,
         unit: *const SiftSrcUnitC,
     ) -> Result<bool, SiftError> {
         let mut h = zero_hist();
         let read_ok = match self.rollup.as_mut() {
-            Some(ru) => ru.read(rd, src, unit, &mut h)?,
+            Some(ru) => ru.read(rd, src.cast(), unit, &mut h)?,
             None => return Ok(false),
         };
         if !read_ok || !self.bind_hist(&h) {
@@ -641,7 +642,7 @@ impl CubeState {
     fn fold_unit(
         &mut self,
         rd: *const c_void,
-        src: *mut c_void,
+        src: *mut u8,
         unit: &SiftSrcUnitC,
         live: &SiftSrcUnitC,
     ) -> Result<bool, SiftError> {
@@ -649,7 +650,15 @@ impl CubeState {
         for i in self.nprune..self.preds.len() {
             let mut z = zero_unit_agg();
             let ok = host_out(false, |output, err| unsafe {
-                sift_cpg_f1rd_unit_agg(rd, src, live, self.preds[i].leaf, &mut z, output, err)
+                sift_cpg_f1rd_unit_agg(
+                    rd,
+                    src.cast(),
+                    live,
+                    self.preds[i].leaf,
+                    &mut z,
+                    output,
+                    err,
+                )
             })?;
             if !ok || z.nvals != i64::from(live.nrow) || z.overflow {
                 return Ok(false);
@@ -660,7 +669,7 @@ impl CubeState {
         let v = self.unit_verdict(rd, src, live, &mut except, &mut alone)?;
         let nsu = u64::from(unit.nsu.max(1));
         if v == SF1V_NONE {
-            unsafe { sift_cpg_f1_stats_add(self.stats, nsu, 0, 0, 0, 0, 0) };
+            unsafe { sift_cpg_f1_stats_add(self.stats.cast(), nsu, 0, 0, 0, 0, 0) };
             return Ok(true);
         }
         let mut net_add = 0u64;
@@ -670,12 +679,12 @@ impl CubeState {
             let mut d = self.fold_rollup(rd, src, live)?;
             if !d && alone && self.dist_leaf < 0 && except >= 0 {
                 let ex_ok = host_out(false, |output, err| unsafe {
-                    sift_cpg_f1rd_unit_except(rd, src, live, except, output, err)
+                    sift_cpg_f1rd_unit_except(rd, src.cast(), live, except, output, err)
                 })?;
                 if ex_ok {
                     d = self.fold_hist(rd, src, live)?;
                     host_out(false, |output, err| unsafe {
-                        sift_cpg_f1rd_unit_except(rd, src, live, -1, output, err)
+                        sift_cpg_f1rd_unit_except(rd, src.cast(), live, -1, output, err)
                     })?;
                     net_add = u64::from(d);
                 }
@@ -692,7 +701,7 @@ impl CubeState {
         };
         unsafe {
             sift_cpg_f1_stats_add(
-                self.stats,
+                self.stats.cast(),
                 0,
                 if done { nsu } else { 0 },
                 u64::from(done && unit.nsu > 0),
@@ -706,14 +715,14 @@ impl CubeState {
     pub(super) fn offer(
         &mut self,
         rd: *const c_void,
-        src: *mut c_void,
+        src: *mut u8,
         unit: &SiftSrcUnitC,
     ) -> Result<bool, SiftError> {
         let mut live = *unit;
         let mut done = false;
         if unsafe { sift_cpg_f1_agg_takes_cells(self.group) } {
             let nrows: c_int = host_out(-1, |output, err| unsafe {
-                sift_cpg_f1rd_unit_rows(rd, src, unit, output, err)
+                sift_cpg_f1rd_unit_rows(rd, src.cast(), unit, output, err)
             })?;
             live.nrow = nrows;
             if live.nrow >= 0 {
@@ -725,7 +734,7 @@ impl CubeState {
             for p in &self.preds {
                 if p.kind == SF1P_NULL {
                     let keeps = host_out(false, |output, err| unsafe {
-                        sift_cpg_f1rd_unit_keeps_except(rd, src, unit, p.leaf, output, err)
+                        sift_cpg_f1rd_unit_keeps_except(rd, src.cast(), unit, p.leaf, output, err)
                     })?;
                     if keeps {
                         ke = true;
@@ -734,7 +743,7 @@ impl CubeState {
                 }
             }
             if ke {
-                unsafe { sift_cpg_f1_stats_add(self.stats, 0, 0, 0, 0, 0, 1) };
+                unsafe { sift_cpg_f1_stats_add(self.stats.cast(), 0, 0, 0, 0, 0, 1) };
             }
         }
         Ok(done)
@@ -742,7 +751,7 @@ impl CubeState {
 }
 pub(crate) unsafe fn sift_rs_f1_cube_begin(
     a: *const c_void,
-    scan: *const c_void,
+    scan: *const sift_abi::HostIndexScan,
     cx: *mut HostMemCtx,
     out_sink: &mut *mut c_void,
 ) -> Result<(), SiftError> {
@@ -770,7 +779,7 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
             offer_tramp: dummy_offer,
         };
         let mut ok = false;
-        sift_cpg_f1_cube_extract(a, scan, cx, &mut bi, &mut ok)?;
+        sift_cpg_f1_cube_extract(a.cast(), scan.cast(), cx, &mut bi, &mut ok)?;
         if !ok {
             return Ok(());
         }
@@ -798,7 +807,7 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
                 need.meas[m].leaf = g.leaf;
                 need.meas[m].sums |= kind == SAGG_SUM || kind == SAGG_AVG;
                 need.meas[m].minmax |= kind == SAGG_MIN || kind == SAGG_MAX || g.linear;
-                need.nmeas = need.nmeas.max((m + 1) as i32);
+                need.nmeas = need.nmeas.max((m + 1) as c_int);
             }
         }
         let ffl = aggs.iter().find(|g| g.nf > 0).map_or(-1, |g| (*g.f).leaf);
@@ -817,9 +826,10 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
         } else {
             -1
         };
-        let (mut typid, mut hist_text) = (0u32, false);
+        let mut typid: u32 = 0;
+        let mut hist_text = false;
         if hist_leaf >= 0 {
-            sift_cpg_f1_leaf_typid_text(a, hist_leaf, &mut typid, &mut hist_text);
+            sift_cpg_f1_leaf_typid_text(a.cast(), hist_leaf, &mut typid, &mut hist_text);
         }
         let cal_ok = hist_leaf >= 0
             && hist_leaf < SIFT_SRC_CAL
@@ -903,34 +913,30 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_cube_offer(
-    arg: *mut c_void,
+    arg: *mut CubeState,
     rd: *const c_void,
-    src: *mut c_void,
-    unit: &SiftSrcUnitC,
+    src: *mut u8,
+    unit: *const SiftSrcUnitC,
     out_done: *mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let c = &mut *arg.cast::<CubeState>();
-        let done = c.offer(rd, src, unit)?;
-        *out_done = done;
-        Ok(())
-    }
+    let c = unsafe { &mut *arg.cast::<CubeState>() };
+    let done = c.offer(rd, src, unsafe { &*unit })?;
+    unsafe { *out_done = done };
+    Ok(())
 }
-pub(crate) unsafe fn sift_rs_f1_cube_set_group(sink: *mut c_void, g: *mut c_void) {
-    unsafe {
-        let s = &*sink.cast::<SiftF1UnitSinkC>();
-        (*s.arg.cast::<CubeState>()).group = g;
-    }
+pub(crate) unsafe fn sift_rs_f1_cube_set_group(sink: *mut SiftF1UnitSinkC, g: *mut c_void) {
+    let s = unsafe { &*sink.cast::<SiftF1UnitSinkC>() };
+    unsafe { (*s.arg.cast::<CubeState>()).group = g };
 }
-pub(crate) unsafe fn sift_rs_f1_cube_seg_leaf(sink: *const c_void) -> c_int {
-    unsafe {
-        let s = &*sink.cast::<SiftF1UnitSinkC>();
-        let c = &*s.arg.cast::<CubeState>();
-        let pl: Vec<c_int> = c.preds.iter().map(|p| p.leaf).collect();
+pub(crate) unsafe fn sift_rs_f1_cube_seg_leaf(sink: *const SiftF1UnitSinkC) -> c_int {
+    let s = unsafe { &*sink.cast::<SiftF1UnitSinkC>() };
+    let c = unsafe { &*s.arg.cast::<CubeState>() };
+    let pl: Vec<c_int> = c.preds.iter().map(|p| p.leaf).collect();
+    {
         sift_rs_eng_cube_seg_leaf(
             c.hist_leaf,
             c.hist_text,
-            c.nkeys as i32,
+            c.nkeys as c_int,
             !c.cal_key.is_null(),
             c.dist_leaf,
             &pl,

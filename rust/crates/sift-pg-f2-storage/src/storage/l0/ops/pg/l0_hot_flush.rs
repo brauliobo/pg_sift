@@ -3,7 +3,7 @@ use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::{CPartDesc, CRelFileLocator};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::f2::storage::build::bl::{SiftF2BlReq, bl_dsm_fail, bl_fast};
+use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail};
 use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::compact::runner::part_io::sift_compact_release_outputs_quiet;
 use crate::f2::storage::l0::gc_retire::{sift_l0_dir_release, sift_l0_flush_retire};
@@ -142,7 +142,7 @@ impl<'a0, 'a1, 'a2, 'a3> SiftR3L0HotFlushBodyTryArgs<'a0, 'a1, 'a2, 'a3> {
 
 pub unsafe fn sift_r3_l0_hot_flush_body_try(
     t: *mut c_void,
-    shm: *mut c_void,
+    shm: *mut CL0ShardShm,
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
@@ -370,29 +370,38 @@ pub unsafe fn sift_r3_l0_hot_flush_post_try(
     part_level: u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut qr = crate::f2::storage::build::bl::bl_req(1, 2, rel.cast(), ptr::null_mut());
-    qr.u64s[0] = part_id;
-    unsafe { bl_fast(2, &mut qr) };
-    let mut cr = crate::f2::storage::build::bl::bl_req(2, 12, qr.p[1], ptr::null_mut());
-    unsafe { bl_fast(2, &mut cr) };
+    let mut qr = BuildRuntime {
+        kind: 1,
+        mode: 2,
+        state: rel.cast(),
+        ..Default::default()
+    };
+    qr.value = part_id;
+    unsafe { qr.inspect() };
+    let mut cr = BuildRuntime {
+        kind: 2,
+        mode: 12,
+        state: qr.relation.cast(),
+        ..Default::default()
+    };
+    unsafe { cr.inspect() };
     if has_part {
         return unsafe {
-            crate::f2::storage::build::bl::bl_op_call(
-                4,
-                2,
-                4,
-                i32::from(part_level),
-                rel.cast(),
-                ptr::null_mut(),
-                err,
-            )
+            StageRows {
+                result_code: i32::from(part_level),
+                ..StageRows::new(2, 4, rel.cast())
+            }
+            .append(err)
         };
     }
     SiftStatus::Ok
 }
 pub unsafe fn sift_r3_l0_hot_test_fatal_try(part_id: u64) -> Result<(), SiftError> {
-    let mut r = SiftF2BlReq::default()
-        .with_i32s([2, 5])
-        .with_u64s([part_id]);
-    unsafe { crate::storage::build::bl::bl_op_res(4, &mut r) }
+    let mut r = StageRows {
+        kind: 2,
+        mode: 5,
+        value: part_id,
+        ..Default::default()
+    };
+    unsafe { r.append_result() }
 }

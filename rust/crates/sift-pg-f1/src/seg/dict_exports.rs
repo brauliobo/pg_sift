@@ -11,7 +11,7 @@ use crate::seg::{DictLookC, SiftColSegmentC};
 use crate::table::col::api::SIFT_COLS_STR;
 use crate::table::col::dict::{SiftCDictC, SiftColDictC, sift_cdict_view};
 use crate::table::col::dict_order::sift_cdict_str;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 /* ---------- FFI entrypoints ---------- */
@@ -192,7 +192,7 @@ pub(crate) unsafe fn sift_rs_cseg_dict_lazy(
     }
 }
 pub unsafe fn sift_rs_lazy_get(
-    gctx: *const c_void,
+    gctx: *const DictLookC,
     code: u32,
     len: *mut u32,
     buf: *mut c_char,
@@ -211,7 +211,7 @@ pub unsafe fn sift_rs_lazy_get(
     }
 }
 pub unsafe fn sift_rs_col_dict_full(
-    gctx: *const c_void,
+    gctx: *const DictLookC,
     self_view: *mut SiftColDictC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

@@ -152,7 +152,7 @@ pub(crate) unsafe fn flush(
                 *mut CSiftRecBuf,
                 *const c_void,
                 *mut c_void,
-            ) = fn_ptr((*sh).flush);
+            ) = fn_ptr((*sh).flush.cast());
             return c_try(|| flush(sh, ht, buf, put, arg));
         }
         let (t, shape, b) = (&*ht, &*sh, &mut *buf);
@@ -162,7 +162,7 @@ pub(crate) unsafe fn flush(
             if records % 1024 == 0 {
                 check_interrupts()?;
             }
-            let send: unsafe extern "C" fn(*mut c_void, u64, *const u8, u32) = fn_ptr(put);
+            let send: unsafe extern "C" fn(*mut c_void, u64, *const u8, u32) = fn_ptr(put.cast());
             c_try(|| send(arg, hash, bytes, len))
         };
         for i in 0..t.capacity as usize {
@@ -304,7 +304,7 @@ unsafe fn initialize(
     if !shape.init.is_null() {
         unsafe {
             let init: unsafe extern "C" fn(*const CSiftRadixShape, *mut CSiftAggSlot64, *mut u8) =
-                fn_ptr(shape.init);
+                fn_ptr(shape.init.cast());
             c_try(|| init(shape, slot, dst))?;
         }
     }
@@ -338,7 +338,7 @@ pub(crate) unsafe fn merge_state(
                 *mut u8,
                 *const CSiftAggSlot64,
                 *const u8,
-            ) = fn_ptr(shape.merge);
+            ) = fn_ptr(shape.merge.cast());
             c_try(|| merge(shape, slot, dst, &src, src_ext))?;
         }
         Ok(slot)
@@ -350,7 +350,7 @@ pub(crate) unsafe fn merge(m: *mut CSiftRecMerge, rec: *const u8) -> Result<(), 
         let kind = rec.add(4).cast::<u32>().read_unaligned();
         if kind >= SIFT_REC_OWN {
             let merge: unsafe extern "C" fn(*const CSiftRadixShape, *mut CSiftRecMerge, *const u8) =
-                fn_ptr(shape.merge_rec);
+                fn_ptr(shape.merge_rec.cast());
             return c_try(|| merge(shape, m, rec));
         }
         if kind == REC_STATE {

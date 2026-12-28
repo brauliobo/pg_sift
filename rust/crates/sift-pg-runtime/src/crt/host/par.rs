@@ -88,48 +88,54 @@ pub(crate) unsafe fn sift_par_host_alloc_morsel_queue(
 }
 pub(crate) unsafe fn sift_par_host_call_feed(
     f: FeedSlotFn,
-    ctx: *mut c_void,
+    ctx: *mut u8,
     item: u32,
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out, |result| {
-            pg::sift_crt_pg_par_take(f as *mut c_void, ctx, u64::from(item), result, err)
+            pg::sift_crt_pg_par_take(
+                (f as *mut u8).cast(),
+                ctx.cast(),
+                u64::from(item),
+                result,
+                err,
+            )
         })
     }
 }
 pub(crate) unsafe fn sift_par_host_call_release(
     f: ReleaseSlotFn,
-    ctx: *mut c_void,
+    ctx: *mut u8,
     item: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_par_give(f as *mut c_void, ctx, u64::from(item), err) }
+    unsafe { pg::sift_crt_pg_par_give((f as *mut u8).cast(), ctx.cast(), u64::from(item), err) }
 }
 pub(crate) unsafe fn sift_par_host_call_may_feed(
     f: MayFeedFn,
-    ctx: *mut c_void,
+    ctx: *mut u8,
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out, |result| {
-            pg::sift_crt_pg_par_done(f as *mut c_void, ctx, result, err)
+            pg::sift_crt_pg_par_done((f as *mut u8).cast(), ctx.cast(), result, err)
         })
     }
 }
 pub(crate) unsafe fn sift_par_host_call_fallback(
     f: FallbackItemFn,
-    ctx: *mut c_void,
+    ctx: *mut u8,
     item: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_par_give(f as *mut c_void, ctx, u64::from(item), err) }
+    unsafe { pg::sift_crt_pg_par_give((f as *mut u8).cast(), ctx.cast(), u64::from(item), err) }
 }
 pub(crate) unsafe fn sift_par_host_call_seal(
     f: SealFn,
-    ctx: *mut c_void,
+    ctx: *mut u8,
     nparts: *mut u32,
     serr: *mut CShmErr,
     out: &mut bool,
@@ -138,8 +144,8 @@ pub(crate) unsafe fn sift_par_host_call_seal(
     unsafe {
         crate::crt::host::return_value(out, |result| {
             pg::sift_crt_pg_par_next(
-                f as *mut c_void,
-                ctx,
+                (f as *mut u8).cast(),
+                ctx.cast(),
                 nparts.cast(),
                 serr.cast(),
                 result,
@@ -150,22 +156,22 @@ pub(crate) unsafe fn sift_par_host_call_seal(
 }
 pub(crate) unsafe fn sift_par_host_call_finish(
     f: FinishFn,
-    ctx: *mut c_void,
+    ctx: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_par_finish(f as *mut c_void, ctx, err) }
+    unsafe { pg::sift_crt_pg_par_finish((f as *mut u8).cast(), ctx.cast(), err) }
 }
 pub(crate) unsafe fn sift_par_host_call_overflow_drain(
     f: OverflowDrainFn,
-    ctx: *mut c_void,
+    ctx: *mut u8,
     left: *const CParRange,
     nleft: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg::sift_crt_pg_par_ranges(
-            f as *mut c_void,
-            ctx,
+            (f as *mut u8).cast(),
+            ctx.cast(),
             left.cast_mut().cast(),
             u64::from(nleft),
             err,
@@ -226,10 +232,10 @@ pub unsafe extern "C" fn sift_par_arenas_create(
     let total_slab = sz0 + sz1 + sz2;
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
-            let mut ar_raw: *mut c_void = ptr::null_mut();
+            let mut ar_raw: *mut u8 = ptr::null_mut();
             st_try!(crate::crt::host::return_value(&mut ar_raw, |result| {
                 pg::sift_crt_pg_alloc_aligned(
-                    cx,
+                    cx.cast(),
                     mem::size_of::<CParArenas>() as u64,
                     128,
                     4,
@@ -240,9 +246,9 @@ pub unsafe extern "C" fn sift_par_arenas_create(
             let ar = &mut *ar_raw.cast::<CParArenas>();
             ar.n = nthreads;
             for t in 0..(nthreads as usize) {
-                let mut slab: *mut c_void = ptr::null_mut();
+                let mut slab: *mut u8 = ptr::null_mut();
                 st_try!(crate::crt::host::return_value(&mut slab, |result| {
-                    pg::sift_crt_pg_alloc_aligned(cx, total_slab as u64, 64, 1, result, eb)
+                    pg::sift_crt_pg_alloc_aligned(cx.cast(), total_slab as u64, 64, 1, result, eb)
                 }));
                 let sizes = [sz0, sz1, sz2];
                 q_sql::par_arena_init(

@@ -1,4 +1,6 @@
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use crate::cube::abi::*;
+use crate::f2::cube::abi::pg::{cube, cube_reads};
 use crate::f2::cube::{palloc, set_err};
 pub use crate::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use core::ptr;
@@ -7,11 +9,10 @@ pub unsafe fn sift_f2a_bytes_read(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[], &[sec.cast_mut().cast(), dst]).unsigned(&[off, len]);
-    unsafe { f2a_op(1, &mut a, err) }
+    unsafe { cube::sift_pg_cube_scope_bytes_read(sec.cast_mut().cast(), dst.cast(), off, len, err) }
 }
 #[inline]
 pub unsafe fn sift_f2a_bytes_view(
@@ -22,33 +23,37 @@ pub unsafe fn sift_f2a_bytes_view(
     out_ptr: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let mut a =
-            SiftF2aPgArgs::new(&[], &[sec.cast_mut().cast(), owned.cast()]).unsigned(&[off, len]);
-        let st = f2a_op(2, &mut a, err);
-        if st == SiftStatus::Ok {
-            *out_ptr = a.p[2].cast();
-        }
-        st
+    let mut a_ptr2: *mut u8 = core::ptr::null_mut();
+    let st = unsafe {
+        cube::sift_pg_cube_scope_bytes_view(
+            sec.cast_mut().cast(),
+            owned.cast(),
+            (&raw mut a_ptr2).cast(),
+            off,
+            len,
+            err,
+        )
+    };
+    if st == SiftStatus::Ok {
+        unsafe { *out_ptr = a_ptr2.cast() };
     }
+    st
 }
 #[inline]
 pub unsafe fn sift_f2a_scope_write(
     out: *mut crate::cube::abi::SiftScopeWriteC,
-    src: *const c_void,
+    src: *const u8,
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[], &[out.cast(), src.cast_mut()]).unsigned(&[len]);
-    unsafe { f2a_op(3, &mut a, err) }
+    unsafe { cube::sift_pg_cube_scope_write(out.cast(), src.cast_mut().cast(), len, err) }
 }
 #[inline]
 pub unsafe fn sift_f2a_scope_write_pad(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[], &[out.cast()]);
-    unsafe { f2a_op(4, &mut a, err) }
+    unsafe { cube::sift_pg_cube_scope_write_pad(out.cast(), err) }
 }
 #[inline]
 pub unsafe fn sift_f2a_call_keep_part(
@@ -56,13 +61,20 @@ pub unsafe fn sift_f2a_call_keep_part(
     arg: *mut c_void,
     part_gen: u64,
     res_out: &mut bool,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a =
-        SiftF2aPgArgs::new(&[], &[(keep as usize) as *mut c_void, arg]).unsigned(&[part_gen]);
-    let st = unsafe { f2a_op(5, &mut a, err) };
+    let mut a_flag0: bool = Default::default();
+    let st = unsafe {
+        cube::sift_pg_cube_value(
+            ((keep as usize) as *mut u8).cast(),
+            arg,
+            part_gen,
+            &raw mut a_flag0,
+            err,
+        )
+    };
     if st == SiftStatus::Ok {
-        *res_out = a.b[0];
+        *res_out = a_flag0;
     }
     st
 }
@@ -92,21 +104,53 @@ pub unsafe fn sift_f2a_probe_meta(
         has_range_hits,
     }: SiftF2aProbeMetaArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) {
-    let mut a = SiftF2aPgArgs::new(&[], &[probe.cast_mut()]);
-    f2a_q(3, &mut a);
-    *nsingle = a.n[0];
-    *repeat = a.b[0];
-    *has_multi = a.b[1];
-    *lazy_keys = a.b[2];
-    *first_multi = a.i[0];
-    *has_lower_bound = (a.n[1] & 1) != 0;
-    *has_lookup_member = (a.n[1] & 2) != 0;
-    *has_range_hits = (a.n[1] & 4) != 0;
+    let mut a_index0: i64 = Default::default();
+    let mut a_number0: u32 = Default::default();
+    let mut a_number1: u32 = Default::default();
+    let mut a_flag0: bool = Default::default();
+    let mut a_flag1: bool = Default::default();
+    let mut a_flag2: bool = Default::default();
+    unsafe {
+        cube_reads::sift_pg_cube_read_quiet(
+            probe.cast_mut(),
+            &raw mut a_index0,
+            &raw mut a_number0,
+            &raw mut a_number1,
+            &raw mut a_flag0,
+            &raw mut a_flag1,
+            &raw mut a_flag2,
+            Default::default(),
+        );
+        *nsingle = a_number0;
+        *repeat = a_flag0;
+        *has_multi = a_flag1;
+        *lazy_keys = a_flag2;
+        *first_multi = a_index0;
+        *has_lower_bound = (a_number1 & 1) != 0;
+        *has_lookup_member = (a_number1 & 2) != 0;
+        *has_range_hits = (a_number1 & 4) != 0;
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_probe_bump_lookups(probe: *mut c_void) {
-    let mut a = SiftF2aPgArgs::new(&[], &[probe]).flags(&[false, false, false, true]);
-    f2a_q(3, &mut a);
+    let mut a_index0: i64 = Default::default();
+    let mut a_number0: u32 = Default::default();
+    let mut a_number1: u32 = Default::default();
+    let mut a_flag0: bool = false;
+    let mut a_flag1: bool = false;
+    let mut a_flag2: bool = false;
+    unsafe {
+        cube_reads::sift_pg_cube_read_quiet(
+            probe,
+            &raw mut a_index0,
+            &raw mut a_number0,
+            &raw mut a_number1,
+            &raw mut a_flag0,
+            &raw mut a_flag1,
+            &raw mut a_flag2,
+            true,
+        )
+    };
 }
 #[inline]
 pub unsafe fn sift_f2a_probe_member_at(
@@ -115,56 +159,57 @@ pub unsafe fn sift_f2a_probe_member_at(
     out: *mut SiftScopeMemberSpanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[0, pos], &[probe.cast_mut(), out.cast()]);
-    unsafe { f2a_op(7, &mut a, err) }
+    let mut a_ptr1: *mut core::ffi::c_void = out.cast();
+    unsafe {
+        cube::sift_pg_cube_member_at(probe.cast_mut().cast(), (&raw mut a_ptr1).cast(), pos, err)
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_probe_ordinal_at(
     probe: *const c_void,
     pos: u64,
-    out: &mut u32,
+    out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let mut a = SiftF2aPgArgs::new(&[1], &[probe.cast_mut()]).unsigned(&[pos]);
-        let st = f2a_op(7, &mut a, err);
-        if st == SiftStatus::Ok {
-            *out = a.n[2];
-        }
-        st
+    let mut a_number2: u32 = Default::default();
+    let st = unsafe {
+        cube::sift_pg_cube_ordinal_at(probe.cast_mut().cast(), pos, &raw mut a_number2, err)
+    };
+    if st == SiftStatus::Ok {
+        unsafe { *out = a_number2 };
     }
+    st
 }
 #[inline]
 pub unsafe fn sift_f2a_probe_key_at(
     probe: *const c_void,
     pos: u32,
-    out: &mut i64,
+    out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let mut a = SiftF2aPgArgs::new(&[2, pos], &[probe.cast_mut()]);
-        let st = f2a_op(7, &mut a, err);
-        if st == SiftStatus::Ok {
-            *out = a.i[0];
-        }
-        st
+    let mut a_index0: i64 = Default::default();
+    let st =
+        unsafe { cube::sift_pg_cube_key_at(probe.cast_mut().cast(), &raw mut a_index0, pos, err) };
+    if st == SiftStatus::Ok {
+        unsafe { *out = a_index0 };
     }
+    st
 }
 #[inline]
 pub unsafe fn sift_f2a_probe_lower_bound(
     probe: *const c_void,
     member: i64,
-    out: &mut u32,
+    out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let mut a = SiftF2aPgArgs::new(&[3], &[probe.cast_mut()]).signed(&[member]);
-        let st = f2a_op(7, &mut a, err);
-        if st == SiftStatus::Ok {
-            *out = a.n[2];
-        }
-        st
+    let mut a_number2: u32 = Default::default();
+    let st = unsafe {
+        cube::sift_pg_cube_lower_bound(probe.cast_mut().cast(), member, &raw mut a_number2, err)
+    };
+    if st == SiftStatus::Ok {
+        unsafe { *out = a_number2 };
     }
+    st
 }
 #[inline]
 pub unsafe fn sift_f2a_probe_lookup_member(
@@ -175,19 +220,21 @@ pub unsafe fn sift_f2a_probe_lookup_member(
     found_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let mut a = SiftF2aPgArgs {
-            n: [4, 0, 0, 0, 0, 0],
-            i: [member, 0, 0, 0],
-            ..SiftF2aPgArgs::default()
-        };
-        a.p[0] = probe.cast_mut();
-        let st = f2a_op(7, &mut a, err);
-        if st == SiftStatus::Ok {
-            (*first, *end, *found_out) = (a.u[0], a.u[1], a.b[0]);
-        }
-        st
+    let (mut start, mut limit, mut found) = (0, 0, false);
+    let st = unsafe {
+        cube::sift_pg_cube_lookup_member(
+            probe.cast_mut().cast(),
+            member,
+            &mut start,
+            &mut limit,
+            &mut found,
+            err,
+        )
+    };
+    if st == SiftStatus::Ok {
+        unsafe { (*first, *end, *found_out) = (start, limit, found) };
     }
+    st
 }
 #[inline]
 pub unsafe fn sift_f2a_probe_range_hits(
@@ -197,13 +244,26 @@ pub unsafe fn sift_f2a_probe_range_hits(
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let a = SiftF2aPgArgs::new(&[5], &[probe.cast_mut()]).signed(&[lo, hi]);
-    unsafe { f2a_op_bool(7, a, hit_out, err) }
+    let mut a_flag0: bool = Default::default();
+    unsafe {
+        {
+            let status = cube::sift_pg_cube_range_hits(
+                probe.cast_mut().cast(),
+                lo,
+                hi,
+                &raw mut a_flag0,
+                err,
+            );
+            if status == sift_abi::SiftStatus::Ok {
+                *hit_out = a_flag0;
+            }
+            status
+        }
+    }
 }
 #[inline]
-pub unsafe fn sift_f2a_probe_close(probe: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[6], &[probe]);
-    unsafe { f2a_op(7, &mut a, err) }
+pub unsafe fn sift_f2a_probe_close(probe: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { cube::sift_pg_cube_close(probe.cast(), err) }
 }
 #[inline]
 pub unsafe fn sift_f2a_opt_dir_read_footer(
@@ -213,10 +273,18 @@ pub unsafe fn sift_f2a_opt_dir_read_footer(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[0, expect_magic], &[opt_dir.cast_mut(), ft.cast()]);
-    let st = unsafe { f2a_op(11, &mut a, err) };
+    let mut ok = false;
+    let st = unsafe {
+        cube::sift_pg_cube_opt_dir_read_footer(
+            opt_dir.cast_mut().cast(),
+            ft.cast(),
+            expect_magic,
+            &raw mut ok,
+            err,
+        )
+    };
     if st == SiftStatus::Ok {
-        *ok_out = a.b[0];
+        *ok_out = ok;
     }
     st
 }
@@ -227,21 +295,23 @@ pub unsafe fn sift_f2a_opt_stream_verify_ranges(
     pay_end: u64,
     off_out: *mut u64,
     ok_out: *mut bool,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let mut a = SiftF2aPgArgs {
-            n: [1, 0, 0, 0, 0, 0],
-            u: [pay_end, 0, 0, 0, 0, 0],
-            ..SiftF2aPgArgs::default()
-        };
-        (a.p[0], a.p[1]) = (dir_sec.cast_mut(), ft.cast_mut().cast());
-        let st = f2a_op(11, &mut a, err);
-        if st == SiftStatus::Ok {
-            (*off_out, *ok_out) = (a.u[1], a.b[0]);
-        }
-        st
+    let (mut offset, mut valid) = (0, false);
+    let st = unsafe {
+        cube::sift_pg_cube_opt_stream_verify_ranges(
+            dir_sec.cast_mut().cast(),
+            ft.cast_mut().cast(),
+            pay_end,
+            &mut offset,
+            &mut valid,
+            err,
+        )
+    };
+    if st == SiftStatus::Ok {
+        unsafe { (*off_out, *ok_out) = (offset, valid) };
     }
+    st
 }
 #[inline]
 pub unsafe fn sift_f2a_v3_key_is_part_local(
@@ -250,8 +320,21 @@ pub unsafe fn sift_f2a_v3_key_is_part_local(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let a = SiftF2aPgArgs::new(&[2, key_ord], &[meta.cast_mut().cast()]);
-    unsafe { f2a_op_bool(11, a, out, err) }
+    let mut a_flag0: bool = Default::default();
+    unsafe {
+        {
+            let status = cube::sift_pg_cube_v3_key_is_part_local(
+                meta.cast_mut().cast(),
+                key_ord,
+                &raw mut a_flag0,
+                err,
+            );
+            if status == sift_abi::SiftStatus::Ok {
+                *out = a_flag0;
+            }
+            status
+        }
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_scope_excl_cube_mask(
@@ -278,7 +361,7 @@ pub unsafe fn sift_f2a_scope_excl_year_cube_mask(
     need: SiftScopeNeedMaskC,
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(
@@ -325,18 +408,18 @@ unsafe extern "C" fn v3_collect_append(arg: *mut c_void, bytes: *const c_void, n
     }
 }
 #[derive(Debug)]
-pub struct SiftF2aEmitV3PartDirInputsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
+pub struct SiftF2aEmitV3PartDirInputsArgs {
     pub em_v: *const SiftEmitC,
     pub hdr_v: *const SiftScopeMetaHeaderC,
-    pub parts_out: &'a0 mut *const SiftScopePartMapEntryC,
-    pub owners_out: &'a1 mut *const u64,
-    pub phys_first_out: &'a2 mut *const u32,
-    pub nparts_out: &'a3 mut u32,
-    pub max_part_gen_out: &'a4 mut u64,
-    pub meta_epoch_out: &'a5 mut u64,
-    pub pcontrib_sec_out: &'a6 mut *const crate::cube::abi::SiftScopeSectionC,
-    pub owned_parts_out: &'a7 mut *mut SiftScopePartMapEntryC,
-    pub owned_owners_out: &'a8 mut *mut u64,
+    pub parts_out: *mut *const SiftScopePartMapEntryC,
+    pub owners_out: *mut *const u64,
+    pub phys_first_out: *mut *const u32,
+    pub nparts_out: *mut u32,
+    pub max_part_gen_out: *mut u64,
+    pub meta_epoch_out: *mut u64,
+    pub pcontrib_sec_out: *mut *const crate::cube::abi::SiftScopeSectionC,
+    pub owned_parts_out: *mut *mut SiftScopePartMapEntryC,
+    pub owned_owners_out: *mut *mut u64,
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
@@ -353,10 +436,11 @@ pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
         owned_parts_out,
         owned_owners_out,
         err,
-    }: SiftF2aEmitV3PartDirInputsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    }: SiftF2aEmitV3PartDirInputsArgs,
 ) -> SiftStatus {
     unsafe {
-        let (em, hdr) = (&*em_v, &*hdr_v);
+        let em = &*em_v;
+        let hdr = &*hdr_v;
         *owned_parts_out = ptr::null_mut();
         *owned_owners_out = ptr::null_mut();
         *nparts_out = hdr.nparts;
@@ -374,6 +458,7 @@ pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
             if parts.is_null() || owners.is_null() {
                 return set_err(err, SiftStatus::ErrOom, "palloc failed");
             }
+            #[allow(unused_assignments)]
             let mut col = V3ColCtx {
                 parts,
                 owners,
@@ -385,13 +470,18 @@ pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
             let mut cw = crate::f2::cube::empty_write();
             cw.append = (v3_collect_append as *const ()).cast();
             cw.arg = col_ptr.cast();
-            let mut a = SiftF2aPgArgs::new(&[13], &[em.source.cast_mut(), (&raw mut cw).cast()]);
-            crate::try_status!(f2a_op(15, &mut a, err));
+            crate::try_status!(cube::sift_pg_cube_write(
+                em.source.cast_mut().cast(),
+                (&raw mut cw).cast(),
+                err
+            ));
             (*col_ptr).nparts = 0;
             (*col_ptr).collecting_owners = true;
-            a.n[0] = 14;
-            a.p[1] = (&raw mut cw).cast();
-            crate::try_status!(f2a_op(15, &mut a, err));
+            crate::try_status!(cube::sift_pg_cube_write_owners(
+                em.source.cast_mut().cast(),
+                (&raw mut cw).cast(),
+                err
+            ));
             *parts_out = parts.cast_const();
             *owners_out = owners.cast_const();
             *phys_first_out = ptr::null();
@@ -407,8 +497,7 @@ pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
 }
 #[inline]
 pub unsafe fn sift_f2a_scope_index_check(i: u32, n: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[i, n], &[]);
-    unsafe { f2a_op(8, &mut a, err) }
+    unsafe { cube::sift_pg_cube_scope_index_check(i, n, err) }
 }
 #[inline]
 pub unsafe fn sift_f2a_scope_root_at(
@@ -417,8 +506,7 @@ pub unsafe fn sift_f2a_scope_root_at(
     out: *mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[0, ord], &[meta.cast_mut().cast(), out.cast()]);
-    unsafe { f2a_op(9, &mut a, err) }
+    unsafe { cube::sift_pg_cube_scope_root_at(meta.cast_mut().cast(), out.cast(), ord, err) }
 }
 #[inline]
 pub unsafe fn sift_f2a_scope_node_at(
@@ -427,8 +515,7 @@ pub unsafe fn sift_f2a_scope_node_at(
     out: *mut SiftScopeL1NodeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[1, idx], &[meta.cast_mut().cast(), out.cast()]);
-    unsafe { f2a_op(9, &mut a, err) }
+    unsafe { cube::sift_pg_cube_scope_node_at(meta.cast_mut().cast(), out.cast(), idx, err) }
 }
 #[inline]
 pub unsafe fn sift_f2a_scope_part_at(
@@ -437,8 +524,7 @@ pub unsafe fn sift_f2a_scope_part_at(
     out: *mut SiftScopePartMapEntryC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[2, idx], &[meta.cast_mut().cast(), out.cast()]);
-    unsafe { f2a_op(9, &mut a, err) }
+    unsafe { cube::sift_pg_cube_scope_part_at(meta.cast_mut().cast(), out.cast(), idx, err) }
 }
 #[inline]
 pub unsafe fn sift_f2a_gran_source_head(
@@ -447,8 +533,15 @@ pub unsafe fn sift_f2a_gran_source_head(
     out: *mut SiftScopeGranHeadC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[0, g], &[src.cast_mut().cast(), out.cast()]);
-    unsafe { f2a_op(12, &mut a, err) }
+    unsafe {
+        cube::sift_pg_cube_memory_context_switch_to(
+            src.cast_mut().cast(),
+            out.cast(),
+            Default::default(),
+            g,
+            err,
+        )
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_allocset_create(
@@ -457,18 +550,20 @@ pub unsafe fn sift_f2a_allocset_create(
     out: &mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[0], &[parent.cast(), name.cast_mut().cast()]);
-    let st = unsafe { f2a_op(10, &mut a, err) };
-    if st == SiftStatus::Ok {
-        *out = a.p[2].cast();
+    unsafe {
+        crate::cube::abi::pg::write_on_success(out, |ctx| {
+            cube::sift_pg_cube_mem_allocset_create(
+                parent.cast(),
+                name.cast_mut().cast(),
+                ctx.cast(),
+                err,
+            )
+        })
     }
-    st
 }
 #[inline]
 pub unsafe fn sift_f2a_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    let mut a = SiftF2aPgArgs::new(&[], &[cx.cast()]);
-    f2a_q(1, &mut a);
-    a.p[1].cast()
+    unsafe { sift_pg_base::pg::mcxt::mcxt_switch(cx.cast()).cast() }
 }
 #[inline]
 pub unsafe fn sift_f2a_gran_source_runs(
@@ -479,15 +574,11 @@ pub unsafe fn sift_f2a_gran_source_runs(
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(
-        &[3, gidx],
-        &[src.cast_mut().cast(), out.cast(), caller.cast()],
-    );
-    let st = unsafe { f2a_op(12, &mut a, err) };
-    if st == SiftStatus::Ok {
-        *n_out = a.n[2];
+    unsafe {
+        crate::cube::abi::pg::write_on_success(n_out, |count| {
+            sift_f2a_gran_source_runs_opt(src, gidx, out, caller, &mut false, count, err)
+        })
     }
-    st
 }
 #[inline]
 pub unsafe fn sift_f2a_meta_route_info(
@@ -538,19 +629,20 @@ pub unsafe fn sift_f2a_ent_added_cube(
     span: SiftScopeSpanC,
     out: *mut SiftScopeCubeAccC,
     has_out: &mut bool,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(
-        &[0],
-        &[
+    let mut a_flag0: bool = Default::default();
+    let st = unsafe {
+        cube::sift_pg_cube_added_cube(
             e.cast_mut().cast(),
             (&raw const span).cast_mut().cast(),
             out.cast(),
-        ],
-    )
-    .signed(&[key]);
-    let st = unsafe { f2a_op(13, &mut a, err) };
-    *has_out = st == SiftStatus::Ok && a.b[0];
+            key,
+            &raw mut a_flag0,
+            err,
+        )
+    };
+    *has_out = st == SiftStatus::Ok && a_flag0;
     st
 }
 #[inline]
@@ -559,11 +651,19 @@ pub unsafe fn sift_f2a_ent_dead_count(
     gidx: u32,
     nrows: *mut u32,
     dead_out: &mut u32,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[1, gidx], &[e.cast_mut().cast(), nrows.cast()]);
-    let st = unsafe { f2a_op(13, &mut a, err) };
-    *dead_out = if st == SiftStatus::Ok { a.n[2] } else { 0 };
+    let mut a_number2: u32 = Default::default();
+    let st = unsafe {
+        cube::sift_pg_cube_dead_count(
+            e.cast_mut().cast(),
+            nrows.cast(),
+            gidx,
+            &raw mut a_number2,
+            err,
+        )
+    };
+    *dead_out = if st == SiftStatus::Ok { a_number2 } else { 0 };
     st
 }
 #[inline]
@@ -573,10 +673,18 @@ pub unsafe fn sift_f2a_ent_granule_rows(
     rows: *mut SiftScopeRowsFullC,
     dead_out: *mut *const u8,
     map_out: *mut *const SiftScopeDictMapC,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::granule_rows(e, gidx, rows, dead_out, map_out);
-    unsafe { f2a_op(13, &mut a, err) }
+    unsafe {
+        cube::sift_pg_cube_granule_rows(
+            e.cast_mut().cast(),
+            rows.cast(),
+            dead_out.cast(),
+            map_out.cast(),
+            gidx,
+            err,
+        )
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_ent_member_cubes(
@@ -586,19 +694,19 @@ pub unsafe fn sift_f2a_ent_member_cubes(
     span: SiftScopeSpanC,
     out: *mut SiftScopeCubeAccC,
     has: *mut bool,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(
-        &[3, nmembers],
-        &[
+    unsafe {
+        cube::sift_pg_cube_members_cubes(
             e.cast_mut().cast(),
             members.cast_mut().cast(),
             (&raw const span).cast_mut().cast(),
             out.cast(),
             has.cast(),
-        ],
-    );
-    unsafe { f2a_op(13, &mut a, err) }
+            nmembers,
+            err,
+        )
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_ent_old_owns(
@@ -609,10 +717,20 @@ pub unsafe fn sift_f2a_ent_old_owns(
     owns_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[4], &[e.cast_mut().cast()]).signed(&[member, key]);
-    let st = unsafe { f2a_op(13, &mut a, err) };
-    *answered = st == SiftStatus::Ok && a.b[0];
-    *owns_out = st == SiftStatus::Ok && a.b[1];
+    let mut a_flag0: bool = Default::default();
+    let mut a_flag1: bool = Default::default();
+    let st = unsafe {
+        cube::sift_pg_cube_old_owns(
+            e.cast_mut().cast(),
+            member,
+            key,
+            &raw mut a_flag0,
+            &raw mut a_flag1,
+            err,
+        )
+    };
+    *answered = st == SiftStatus::Ok && a_flag0;
+    *owns_out = st == SiftStatus::Ok && a_flag1;
     st
 }
 #[inline]
@@ -623,10 +741,11 @@ pub unsafe fn sift_f2a_ent_owns(
     owns_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[5], &[e.cast_mut().cast()]).signed(&[member, key]);
-    let st = unsafe { f2a_op(13, &mut a, err) };
+    let mut a_flag0: bool = Default::default();
+    let st =
+        unsafe { cube::sift_pg_cube_owns(e.cast_mut().cast(), member, key, &raw mut a_flag0, err) };
     if st == SiftStatus::Ok {
-        *owns_out = a.b[0];
+        *owns_out = a_flag0;
     }
     st
 }
@@ -635,11 +754,13 @@ pub unsafe fn sift_f2a_ent_part_dirty(
     e: *const sift_abi::HostScopeEntity,
     part_gen: u64,
     dirty_out: &mut bool,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[6], &[e.cast_mut().cast()]).unsigned(&[part_gen]);
-    let st = unsafe { f2a_op(13, &mut a, err) };
-    *dirty_out = st == SiftStatus::Ok && a.b[0];
+    let mut a_flag0: bool = Default::default();
+    let st = unsafe {
+        cube::sift_pg_cube_part_dirty(e.cast_mut().cast(), part_gen, &raw mut a_flag0, err)
+    };
+    *dirty_out = st == SiftStatus::Ok && a_flag0;
     st
 }
 #[inline]
@@ -648,12 +769,13 @@ pub unsafe fn sift_f2a_ent_strides(
     gidx: u32,
     st_out: *mut *const SiftTimeStrideC,
     n_out: &mut u32,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let a = SiftF2aPgArgs::new(&[7, gidx], &[e.cast_mut().cast(), st_out.cast()]);
     unsafe {
         *st_out = ptr::null();
-        f2a_op_u32(13, a, 2, n_out, err)
+        crate::cube::abi::pg::write_count(n_out, |count| {
+            cube::sift_pg_cube_strides(e.cast_mut().cast(), st_out.cast(), gidx, count, err)
+        })
     }
 }
 #[inline]
@@ -662,10 +784,17 @@ pub unsafe fn sift_f2a_meta_overlay_info(
     flags_out: &mut u32,
     slot_cut_out: &mut *const [f64; 2],
 ) {
-    let mut a = SiftF2aPgArgs::new(&[0], &[meta.cast_mut().cast()]);
-    f2a_q(5, &mut a);
-    *flags_out = a.n[1];
-    *slot_cut_out = a.p[1].cast();
+    let mut a_ptr1 = core::ptr::null_mut();
+    let mut a_number1: u32 = Default::default();
+    unsafe {
+        cube_reads::sift_pg_cube_read_hdr(
+            meta.cast_mut().cast(),
+            &raw mut a_ptr1,
+            &raw mut a_number1,
+        );
+        *flags_out = a_number1;
+        *slot_cut_out = a_ptr1.cast();
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_mcxt_delete(cx: *mut HostMemCtx) {

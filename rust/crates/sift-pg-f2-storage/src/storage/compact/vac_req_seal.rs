@@ -347,7 +347,7 @@ fn seal_parts_entry(
             hc_buf.as_mut_ptr().cast(),
             sift_pg_core::sys::common::CFullTransactionId { value: horizon },
         );
-        let hc_ptr = hc_buf.as_mut_ptr().cast::<c_void>();
+        let hc_ptr = hc_buf.as_mut_ptr().cast();
         if target.is_null() {
             let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
             let _entries_guard = PgFreePtr(mr.entries.cast());

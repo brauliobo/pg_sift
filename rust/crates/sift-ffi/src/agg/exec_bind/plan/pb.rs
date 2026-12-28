@@ -39,24 +39,47 @@ pub const PLAN_PB: PlanPbHooks = PlanPbHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_var_clustered: crate::agg::plan::pb::exports::card::sift_agg_var_clustered,
     #[cfg(feature = "host-pg")]
-    sift_agg_win_compatible_order:
-        crate::agg::plan::pb::exports::join::sift_agg_win_compatible_order,
+    sift_agg_win_compatible_order: |a0, a1, a2| unsafe {
+        crate::agg::plan::pb::exports::join::sift_agg_win_compatible_order(a0, a1, a2.cast())
+    },
     #[cfg(feature = "host-pg")]
-    sift_agg_win_frame: crate::agg::plan::pb::exports::join::sift_agg_win_frame,
+    sift_agg_win_frame: |a0, a1, a2, a3| unsafe {
+        crate::agg::plan::pb::exports::join::sift_agg_win_frame(a0, a1.cast(), a2.cast(), a3.cast())
+    },
     #[cfg(feature = "host-pg")]
-    sift_agg_win_rolling_frame: crate::agg::plan::pb::exports::join::sift_agg_win_rolling_frame,
+    sift_agg_win_rolling_frame: |a0, a1| unsafe {
+        crate::agg::plan::pb::exports::join::sift_agg_win_rolling_frame(a0, a1.cast())
+    },
     #[cfg(feature = "host-pg")]
-    sift_agg_window_alloc: crate::agg::plan::pb::exports::join::sift_agg_window_alloc,
+    sift_agg_window_alloc: |a0, a1, a2, a3| unsafe {
+        crate::agg::plan::pb::exports::join::sift_agg_window_alloc(a0.cast(), a1, a2, a3)
+    },
     #[cfg(feature = "host-pg")]
-    sift_agg_window_datum: crate::agg::plan::pb::exports::join::sift_agg_window_datum,
+    sift_agg_window_datum: |a0, a1, a2| unsafe {
+        crate::agg::plan::pb::exports::join::sift_agg_window_datum(a0.cast(), a1, a2.cast())
+    },
     #[cfg(feature = "host-pg")]
-    sift_agg_window_open: crate::agg::plan::pb::exports::join::sift_agg_window_open,
+    sift_agg_window_open: |a0, a1, a2, a3, a4, a5| unsafe {
+        crate::agg::plan::pb::exports::join::sift_agg_window_open(
+            a0,
+            a1.cast(),
+            a2,
+            a3.cast(),
+            a4.cast(),
+            a5.cast(),
+        )
+        .cast()
+    },
     #[cfg(feature = "host-pg")]
-    sift_agg_window_step: crate::agg::plan::pb::exports::join::sift_agg_window_step,
+    sift_agg_window_step: |a0| unsafe {
+        crate::agg::plan::pb::exports::join::sift_agg_window_step(a0.cast())
+    },
     #[cfg(feature = "host-pg")]
     sift_datebin_raise: crate::agg::plan::pb::exports::join::sift_datebin_raise,
     #[cfg(feature = "host-pg")]
-    sift_numavg_datum: crate::agg::plan::pb::exports::join::sift_numavg_datum,
+    sift_numavg_datum: |a0| unsafe {
+        crate::agg::plan::pb::exports::join::sift_numavg_datum(a0.cast())
+    },
     #[cfg(feature = "host-pg")]
     sift_text_qual_holds: crate::agg::plan::pb::misc::sift_text_qual_holds,
     #[cfg(feature = "host-pg")]

@@ -7,9 +7,9 @@ use crate::col::pg_prim::{
 };
 use crate::conn::keys_probe::sift_conn_keys_sort_unique;
 use crate::conn::pg::dispatch::{
-    ConnScanPairsRsArgs, SiftConnProbeScanC, conn_probe_begin_on_rs, conn_probe_close_rs,
-    conn_probe_codec_rs, conn_probe_key_rs, conn_probe_open_rs, conn_probe_reads_rs,
-    conn_scan_pairs_rs, conn_slot_code_rs, sift_conn_rows_of,
+    SiftConnProbeScanC, conn_probe_begin_on_rs, conn_probe_close_rs, conn_probe_codec_rs,
+    conn_probe_key_rs, conn_probe_open_rs, conn_probe_reads_rs, conn_scan_pairs_rs,
+    conn_slot_code_rs, sift_conn_rows_of,
 };
 use crate::leaf::pg;
 use crate::scan::point_scope::sift_scope_pairs_distinct;
@@ -72,7 +72,7 @@ unsafe fn sc_ord(sp: *const SiftScopeSpecsC, kn: *const c_char) -> c_int {
             }
             let name_p = { *s.cast::<*const c_char>() };
             if !name_p.is_null() && CStr::from_ptr(name_p) == want {
-                return i as i32;
+                return i as c_int;
             }
         }
         -1
@@ -172,52 +172,53 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: &mut SiftErrBuf) -> SiftSta
             sift_pg_base::try_status!(res);
             sift_pg_base::try_status!(cst);
         } else {
-            crate::try_status!(conn_scan_pairs_rs(ConnScanPairsRsArgs {
-                rel: ps.rel,
-                pred_index: ps.btree,
-                key: ps.member,
-                km1: ps.kma,
-                key2: ps.skey,
-                km2: ps.km,
-                snap: ps.snap,
-                f: sc_scan_pair_cb,
-                arg: core::ptr::from_mut(ps).cast(),
-                err
-            }));
+            crate::try_status!(conn_scan_pairs_rs(
+                crate::conn::pg::probe::ConnScanPairsRsArgs {
+                    rel: ps.rel,
+                    pred_index: ps.btree,
+                    key: ps.member,
+                    km1: ps.kma,
+                    key2: ps.skey,
+                    km2: ps.km,
+                    snap: ps.snap,
+                    f: sc_scan_pair_cb,
+                    arg: core::ptr::from_mut(ps).cast(),
+                    err
+                }
+            ));
         }
-        let n = ps.out.len() as i32;
+        let n = ps.out.len() as c_int;
         if n > 0 {
             let new_n = sift_scope_pairs_distinct(
                 opt_slice_mut(ps.out.as_mut_ptr(), (n as u64) as usize),
                 n as u64,
-            ) as i32;
+            ) as c_int;
             ps.out.truncate(new_n.max(0) as usize);
         }
         SiftStatus::Ok
     }
 }
-struct ScHopArgs<'a1> {
+struct ScHopArgs<'a0> {
     mm: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    err: &'a1 mut SiftErrBuf,
+    err: &'a0 mut SiftErrBuf,
 }
-impl<'a1> ScHopArgs<'a1> {
+impl<'a0> ScHopArgs<'a0> {
     #[inline(always)]
-    fn new(mm: *mut sift_pg_base::abi::engine::CSiftKeyMap, err: &'a1 mut SiftErrBuf) -> Self {
+    fn new(mm: *mut sift_pg_base::abi::engine::CSiftKeyMap, err: &'a0 mut SiftErrBuf) -> Self {
         Self { mm, err }
     }
 }
-
 unsafe fn sc_hop(
     heap: *mut HostRel,
     idx: *mut HostRel,
-    spec: *mut c_void,
+    spec: *mut sift_abi::handles::SiftAggSpec,
     hop: c_int,
     ps: &mut PairScanRs,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     ScHopArgs { mm, err }: ScHopArgs<'_>,
 ) -> SiftStatus {
     let c = crate::pg_value!(unsafe {
-        pg::raw::scope_relation_index(i64::from(hop), heap, idx.cast(), spec, err)
+        pg::raw::scope_relation_index(i64::from(hop), heap, idx.cast(), spec.cast(), err)
     });
     ps.btree = c.0 as u32;
     ps.rel = c.1.cast();
@@ -312,7 +313,7 @@ unsafe fn sc_key_pairs(
             sorted.dedup();
         }
         let mut ps = PairScanRs::new(snap, &sorted, has_keys);
-        let (st, rc) = pg::raw::scope_relation_index(0, heap, idx.cast(), spec, err);
+        let (st, rc) = pg::raw::scope_relation_index(0, heap, idx.cast(), spec.cast(), err);
         st.into_result()?;
         ps.btree = rc.0 as u32;
         ps.rel = rc.1.cast();
@@ -330,21 +331,28 @@ unsafe fn sc_key_pairs(
         st.into_result()?;
         let joined = *(spec.byte_add(SCOPE_SPEC_JOINED_OFF).cast::<*mut c_void>());
         if !joined.is_null() {
+            let mut run_hop = |hop: i32, scan: &mut PairScanRs| {
+                sc_hop(
+                    heap,
+                    idx,
+                    spec.cast(),
+                    hop,
+                    scan,
+                    km,
+                    ScHopArgs::new(ps.kma, err),
+                )
+                .into_result()?;
+                let st = sc_pairs_of_keys(scan, err);
+                sift_cpg_table_close(scan.rel, NO_LOCK);
+                st.into_result()
+            };
             let mut g = PairScanRs::new(snap, &sorted, has_keys);
-            let st = sc_hop(heap, idx, spec, 1, &mut g, km, ScHopArgs::new(ps.kma, err));
-            st.into_result()?;
-            let st = sc_pairs_of_keys(&mut g, err);
-            sift_cpg_table_close(g.rel, NO_LOCK);
-            st.into_result()?;
+            run_hop(1, &mut g)?;
             let mut vias: Vec<i64> = g.out.iter().map(|p| p.member).collect();
             vias.sort_unstable();
             vias.dedup();
             let mut v = PairScanRs::new(snap, &vias, true);
-            let st = sc_hop(heap, idx, spec, 2, &mut v, km, ScHopArgs::new(ps.kma, err));
-            st.into_result()?;
-            let st = sc_pairs_of_keys(&mut v, err);
-            sift_cpg_table_close(v.rel, NO_LOCK);
-            st.into_result()?;
+            run_hop(2, &mut v)?;
             for vp in &v.out {
                 let mut lo = g.out.partition_point(|gp| gp.member < vp.key);
                 while lo < g.out.len() && g.out[lo].member == vp.key {
@@ -355,12 +363,12 @@ unsafe fn sc_key_pairs(
                     lo += 1;
                 }
             }
-            let n = ps.out.len() as i32;
+            let n = ps.out.len() as c_int;
             if n > 0 {
                 let new_n = sift_scope_pairs_distinct(
                     opt_slice_mut(ps.out.as_mut_ptr(), (n as u64) as usize),
                     n as u64,
-                ) as i32;
+                ) as c_int;
                 ps.out.truncate(new_n.max(0) as usize);
             }
         }
@@ -380,7 +388,7 @@ pub(crate) unsafe fn scope_columns_try(
         let sp = sc as *const SiftScopeSpecsC;
         let scope = sc_ord(sp, key_name);
         let (_, nq) = crate::leaf::helpers::index_attribute(index, 0);
-        let natts = nq.6 as i32;
+        let natts = nq.6 as c_int;
         let rc = crate::pg_value!(pg::raw::private_relation(
             index.cast(),
             false,
@@ -446,11 +454,11 @@ pub(crate) unsafe fn scope_groups_try(
         crate::try_status!(sc_hop(
             heap,
             index,
-            spec,
+            spec.cast(),
             1,
             &mut g,
             km,
-            ScHopArgs::new(ptr::null_mut(), err)
+            ScHopArgs::new(ptr::null_mut(), err),
         ));
         let st = sc_pairs_of_keys(&mut g, err);
         sift_cpg_table_close(g.rel, NO_LOCK);
@@ -493,7 +501,7 @@ pub(crate) unsafe fn scope_members_try(
     unsafe {
         let pairs = sift_pg_base::try_status!(
             value,
-            sc_key_pairs(ScKeyPairsArgs {
+            sc_key_pairs(crate::leaf::scope_pairs::ScKeyPairsArgs {
                 heap,
                 idx: index,
                 kn: key_name,
@@ -542,7 +550,7 @@ pub(crate) unsafe fn scope_key_pairs_try(
     unsafe {
         let pairs = sift_pg_base::try_status!(
             value,
-            sc_key_pairs(ScKeyPairsArgs {
+            sc_key_pairs(crate::leaf::scope_pairs::ScKeyPairsArgs {
                 heap,
                 idx: index,
                 kn: key_name,

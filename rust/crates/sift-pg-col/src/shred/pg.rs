@@ -1,31 +1,24 @@
 use crate::host::sys::sift_col_numeric_key_exact;
-use crate::{
-    shred::abi::CSiftShred, shred::abi::SIFT_SHRED_ASTEXT, shred::abi::SIFT_SHRED_FLOAT4,
-    shred::abi::SIFT_SHRED_FLOAT8, shred::abi::SIFT_SHRED_INT2, shred::abi::SIFT_SHRED_INT8,
-    shred::abi::SIFT_SHRED_SKIP, shred::abi::SIFT_SHRED_STOP, shred::abi::SIFT_SHRED_T_LEAF,
+use crate::shred::abi::{
+    CSiftShred, SIFT_SHRED_ASTEXT, SIFT_SHRED_FLOAT4, SIFT_SHRED_FLOAT8, SIFT_SHRED_INT2,
+    SIFT_SHRED_INT8, SIFT_SHRED_SKIP, SIFT_SHRED_STOP, SIFT_SHRED_T_LEAF,
 };
-use crate::{
-    shred::core::shred_begin_impl, shred::core::shred_bool_impl, shred::core::shred_enter_impl,
-    shred::core::shred_finish_impl, shred::core::shred_key_impl, shred::core::shred_null_impl,
-    shred::core::shred_number_i64_impl, shred::core::shred_number_impl,
-    shred::core::shred_number_range_impl, shred::core::shred_string_impl,
-    shred::core::shred_value_f64_impl,
+use crate::shred::core::{
+    shred_begin_impl, shred_bool_impl, shred_enter_impl, shred_finish_impl, shred_key_impl,
+    shred_null_impl, shred_number_i64_impl, shred_number_impl, shred_number_range_impl,
+    shred_string_impl, shred_value_f64_impl,
 };
-use crate::{
-    shred::exports::sift_shred_full, shred::exports::sift_shred_leave,
-    shred::exports::sift_shred_object_key, shred::exports::sift_shred_object_keys,
-    shred::exports::sift_shred_target,
+use crate::shred::exports::{
+    sift_shred_full, sift_shred_leave, sift_shred_object_key, sift_shred_object_keys,
+    sift_shred_target,
 };
-use crate::{
-    shred::recheck::CSiftShredRecheck, shred::recheck::recheck_settle_impl,
-    shred::recheck::recheck_value_impl,
-};
+use crate::shred::recheck::{CSiftShredRecheck, recheck_settle_impl, recheck_value_impl};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_core::{c::sift_host_check_interrupts, c::sift_host_free};
+use sift_pg_core::c::{sift_host_check_interrupts, sift_host_free};
 use sift_shred::dec::f8_exact_int;
 const LOOKUP_RATIO: u32 = 3;
 pub const JBV_NULL: c_int = 0;
@@ -51,18 +44,15 @@ pub struct CR3ArrElem {
     pub str_len: c_int,
     pub str_free_ptr: *mut c_void,
 }
-use crate::{common::WJB_ELEM, common::WJB_KEY};
-use crate::{
-    shred::host::sift_r3_arr_iter_begin, shred::host::sift_r3_arr_iter_end,
-    shred::host::sift_r3_arr_iter_next, shred::host::sift_r3_int8_out,
-    shred::host::sift_r3_jb_get_key, shred::host::sift_r3_jb_init_binary_val,
-    shred::host::sift_r3_numeric_float8, shred::host::sift_r3_numeric_scale,
+use crate::common::{WJB_ELEM, WJB_KEY};
+use crate::shred::host::{
+    sift_r3_arr_iter_begin, sift_r3_arr_iter_end, sift_r3_arr_iter_next, sift_r3_int8_out,
+    sift_r3_jb_get_key, sift_r3_jb_init_binary_val, sift_r3_numeric_float8, sift_r3_numeric_scale,
 };
-pub use crate::{
-    shred::host::sift_r3_check_stack_depth, shred::host::sift_r3_jb_container_is_array,
-    shred::host::sift_r3_jb_container_size, shred::host::sift_r3_jb_iter_free,
-    shred::host::sift_r3_jb_iter_init, shred::host::sift_r3_jb_iter_next,
-    shred::host::sift_r3_jb_root_info, shred::host::sift_r3_numeric_out,
+pub use crate::shred::host::{
+    sift_r3_check_stack_depth, sift_r3_jb_container_is_array, sift_r3_jb_container_size,
+    sift_r3_jb_iter_free, sift_r3_jb_iter_init, sift_r3_jb_iter_next, sift_r3_jb_root_info,
+    sift_r3_numeric_out,
 };
 const JBV_SCRATCH_WORDS: usize = 8;
 #[inline]
@@ -129,7 +119,7 @@ unsafe fn walk_number(sh: *mut CSiftShred, num: *const c_void) -> Result<(), Sif
             shred_value_f64_impl(sh, f)
         } else if ty == SIFT_SHRED_FLOAT8 {
             let f = sift_pg_base::guard::host_out(0.0f64, |output, eb| {
-                sift_r3_numeric_float8(num, output, eb)
+                sift_r3_numeric_float8(num.cast(), output, eb)
             })?;
             let mut i = 0i64;
             if !f.is_finite() || (f8_exact_int(f) && !sift_col_numeric_key_exact(0, datum, &mut i))
@@ -155,7 +145,7 @@ unsafe fn walk_number(sh: *mut CSiftShred, num: *const c_void) -> Result<(), Sif
 unsafe fn walk_number_text(sh: *mut CSiftShred, num: *const c_void) -> Result<(), SiftError> {
     unsafe {
         let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_numeric_out(num, output, eb)
+            sift_r3_numeric_out(num.cast(), output, eb)
         })?;
         let len = CStr::from_ptr(text).to_bytes().len() as i32;
         let res = shred_number_impl(sh, text, len);

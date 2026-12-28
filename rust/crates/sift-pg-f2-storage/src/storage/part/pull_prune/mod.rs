@@ -62,9 +62,9 @@ fn pr_has_exc(pr: &CSiftF2PullPrune, g: u32, leaf: c_int, is_key_exists: bool) -
     }
 }
 pub unsafe fn sift_rs_f2_pull_prune_begin(
-    pr: *mut c_void,
+    pr: *mut CSiftF2PullPrune,
     index: *mut HostRel,
-    spec: *const c_void,
+    spec: *const CSiftF2PullSpec,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let prp = pr.cast::<CSiftF2PullPrune>();
@@ -102,27 +102,20 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
         let cols = (*schema).cols;
         for k in 0..(npred as usize) {
             let pk = pred.add(k);
-            let cdef = cols.add((*pk).col as usize).cast::<c_void>();
-            let ok = sift_f2d_cfilt_compile(cf.add(k).cast::<c_void>(), cdef, pk);
+            let cdef = cols.add((*pk).col as usize).cast();
+            let ok = sift_f2d_cfilt_compile(cf.add(k).cast(), cdef, pk);
             *cf_ok.add(k) = ok;
         }
         let f = sift_f2d_f2_rel(index);
         let keys_ptr = ptr::from_mut(&mut prr.keys);
         let win_ptr = ptr::from_mut(&mut prr.win);
-        let plan_ptr = ptr::from_mut(&mut prr.plan).cast::<c_void>();
+        let plan_ptr = ptr::from_mut(&mut prr.plan).cast();
         let mut ks_ok = false;
         let mut eb = SiftErrBuf::default();
         let st = sift_rs_f2_key_set(index, f.cast(), pred, npred, keys_ptr, &mut ks_ok, &mut eb);
         sift_pg_base::pg::error::check_status(st, &eb)?;
         let tw_ok = ks_ok && sift_f2_time_window(f.cast(), pred, npred, win_ptr);
-        sift_f2d_key_plan_try(
-            f.cast(),
-            cols.cast::<c_void>(),
-            pred,
-            npred,
-            keys_ptr,
-            plan_ptr,
-        )?;
+        sift_f2d_key_plan_try(f.cast(), cols.cast(), pred, npred, keys_ptr, plan_ptr)?;
         prr.possible = tw_ok && prr.plan.state != 1;
         Ok(())
     }
@@ -138,7 +131,7 @@ pub unsafe fn sift_f2_time_window_clean_flags(
 }
 pub unsafe fn sift_rs_f2_time_window_clean(
     index: *mut HostRel,
-    e: *const c_void,
+    e: *const CSiftPartitionEntry,
     w: *const CF2TimeWin,
     out: *mut CF2TimeWin,
 ) -> Result<(), sift_host::SiftError> {
@@ -146,14 +139,18 @@ pub unsafe fn sift_rs_f2_time_window_clean(
         let eflags = (*e.cast::<CSiftPartitionEntry>()).flags;
         let mut dirty = 0u16;
         if (eflags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-            host_result!(sift_f2d_mf_read_col_delta_flags_try(index, e, &mut dirty))?;
+            host_result!(sift_f2d_mf_read_col_delta_flags_try(
+                index,
+                e.cast(),
+                &mut dirty
+            ))?;
         }
         *out = sift_f2_time_window_clean_flags(dirty, w);
         Ok(())
     }
 }
 pub unsafe fn sift_rs_f2_pull_prune_entry(
-    pr: *const c_void,
+    pr: *const CSiftF2PullPrune,
     e: *const c_void,
     prune_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -189,17 +186,17 @@ pub unsafe fn sift_rs_f2_pull_prune_entry(
         let clean = sift_f2_time_window_clean_flags(cd_flags, win_ptr);
         let f = sift_f2d_f2_rel(index);
         let sig = sift_f2_spec_key_sig(ptr::from_ref(&(*f).spec));
-        let prune = !sift_f2_entry_meets_time(e, &clean)
-            && !sift_f2_l0_bounds_wanted(ptr::from_ref(&tv).cast::<c_void>(), keys, win_ptr, sig);
+        let prune = !sift_f2_entry_meets_time(e.cast(), &clean)
+            && !sift_f2_l0_bounds_wanted(ptr::from_ref(&tv).cast(), keys, win_ptr, sig);
         *prune_out = prune;
         Ok(())
     }
 }
 pub unsafe fn sift_rs_f2_pull_prune_part(
-    pr: *const c_void,
+    pr: *const CSiftF2PullPrune,
     e: *const c_void,
-    d: *const c_void,
-    st_ptr: *mut c_void,
+    d: *const CPartDesc,
+    st_ptr: *mut CSiftF2PullStats,
     prune_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -207,11 +204,11 @@ pub unsafe fn sift_rs_f2_pull_prune_part(
         if prr.npred != 0 {
             let win_ptr = ptr::from_ref(&prr.win);
             let mut clean = CF2TimeWin::default();
-            sift_rs_f2_time_window_clean(prr.index, e, win_ptr, &mut clean)?;
+            sift_rs_f2_time_window_clean(prr.index, e.cast(), win_ptr, &mut clean)?;
             let keys = ptr::from_ref(&prr.keys);
             if !prr.possible
-                || !sift_f2_part_overlaps(d, keys)
-                || !sift_f2_part_meets_time(d, &clean)
+                || !sift_f2_part_overlaps(d.cast(), keys)
+                || !sift_f2_part_meets_time(d.cast(), &clean)
             {
                 *prune_out = true;
                 return Ok(());

@@ -47,7 +47,7 @@ pub fn is_jsonb_srf_oid_rs(fid: u32) -> Result<bool, SiftError> {
 }
 fn outer_ref_walk(
     host: &mut PgCteHost,
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     owner: PgPtr,
     target: PgPtr,
     depth: i32,
@@ -87,7 +87,7 @@ pub fn wrap_rte_offset_zero_rs(rte: *mut PgNode) -> Result<(), SiftError> {
             && fd_ptr(sub, FD_Q_LIMIT_OFF).is_null()
             && fd_ptr(sub, FD_Q_LIMIT_CNT).is_null()
         {
-            let zero = make_int_const(INT8OID, false, 0)?.cast::<c_void>();
+            let zero = make_int_const(INT8OID, false, 0)?.cast::<sift_abi::PgNode>();
             fd_set_ptr(sub, FD_Q_LIMIT_OFF, zero)?;
         }
         return Ok(());
@@ -99,7 +99,7 @@ pub fn wrap_rte_offset_zero_rs(rte: *mut PgNode) -> Result<(), SiftError> {
     let colnames = if !eref.is_null() {
         fd_ptr(eref, FD_ALIAS_COLNAMES)
     } else {
-        ptr::null_mut::<c_void>()
+        ptr::null_mut::<c_void>().cast()
     };
     let coltypes = fd_ptr(rte, FD_RTE_COLTYPES);
     let coltypmods = fd_ptr(rte, FD_RTE_COLTYPMODS);
@@ -110,13 +110,13 @@ pub fn wrap_rte_offset_zero_rs(rte: *mut PgNode) -> Result<(), SiftError> {
     }
     let inner = expressions::copy_node(PgPtr::new(rte))?
         .raw
-        .cast::<c_void>();
+        .cast::<sift_abi::PgNode>();
     fd_set(inner, FD_RTE_CTE_LVL, fd_get(inner, FD_RTE_CTE_LVL) + 1)?;
     fd_set_ptr(inner, FD_RTE_ALIAS, ptr::null_mut::<c_void>())?;
     fd_set(inner, FD_RTE_IN_FROM, 1)?;
     let mut tlist = 0u64;
     for i in 0..n {
-        let nm_node = p_list_nth(colnames, i).cast::<c_void>();
+        let nm_node = p_list_nth(colnames, i).cast::<sift_abi::PgNode>();
         let sval_ptr =
             crate::plan::cte::leaf::arr_get(nm_node, 8, 1, false) as usize as *mut PgNode;
         let v = make_var(
@@ -129,14 +129,14 @@ pub fn wrap_rte_offset_zero_rs(rte: *mut PgNode) -> Result<(), SiftError> {
         )? as usize as *mut PgNode;
         let te = expressions::target_entry(PgPtr::new(v), (i + 1) as u64, PgPtr::new(sval_ptr), 0)?
             .raw
-            .cast::<c_void>();
+            .cast::<sift_abi::PgNode>();
         tlist = p_lappend(tlist, (te) as usize as u64)?;
     }
     let sub = checks::single_rel_query(inner, ptr::null_mut(), tlist)?;
     fd_set_ptr(
         sub,
         FD_Q_LIMIT_OFF,
-        make_int_const(INT8OID, false, 0)?.cast::<c_void>(),
+        make_int_const(INT8OID, false, 0)?.cast::<sift_abi::PgNode>(),
     )?;
     fd_set(rte, FD_RTE_KIND, PG_RTE_SUBQUERY)?;
     fd_set_ptr(rte, FD_RTE_SUBQUERY, sub)?;
@@ -148,15 +148,18 @@ pub fn wrap_rte_offset_zero_rs(rte: *mut PgNode) -> Result<(), SiftError> {
     fd_set_ptr(rte, FD_RTE_COLCOLLS, ptr::null_mut::<c_void>())?;
     Ok(())
 }
-pub fn hit_deferred_fences_rs(stmt: *mut c_void, n_fences: i32) -> Result<*mut c_void, SiftError> {
+pub fn hit_deferred_fences_rs(
+    stmt: *mut sift_abi::PgNode,
+    n_fences: i32,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if stmt.is_null() || n_fences <= 0 {
         return Ok(ptr::null_mut());
     }
     let mut hits = ptr::null_mut::<c_void>();
     stmt_walk(stmt, &mut |p, _| {
-        let (_, _, pk) = node_tags(p as usize as *mut c_void);
+        let (_, _, pk) = node_tags(p as usize as *mut sift_abi::PgNode);
         if pk == 28 {
-            let fns = fd_ptr(p as usize as *mut c_void, FD_FSCAN_FUNCS).cast::<PgNode>();
+            let fns = fd_ptr(p as usize as *mut sift_abi::PgNode, FD_FSCAN_FUNCS).cast::<PgNode>();
             if p_list_len(fns.cast()) == 1 {
                 let fe = fd_ptr(p_list_nth(fns.cast(), 0), FD_RTF_EXPR);
                 if node_tags(fe).1 == NK_FUNC {
@@ -165,24 +168,28 @@ pub fn hit_deferred_fences_rs(stmt: *mut c_void, n_fences: i32) -> Result<*mut c
                     let has_vp = expressions::has_vars(PgPtr::new(fns))? != 0
                         || checks::exec_param(PgPtr::new(fns))? != 0;
                     if let Some(idx) = deferred_fence_hit_index(loc, n_fences, is_js, has_vp) {
-                        hits = p_bms_add(hits.cast(), idx)? as usize as *mut c_void;
+                        hits =
+                            (p_bms_add(hits.cast(), idx)? as usize as *mut sift_abi::PgNode).cast();
                     }
                 }
             }
         }
         Ok(PlanWalkAct::Continue)
     })?;
-    Ok(hits)
+    Ok(hits.cast())
 }
 impl CteHoistHost for PgCteHost {
     fn collect_sublinks_in_query(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let mut out = Vec::new();
         fn visit(n: u64, out: &mut Vec<PgPtr>) -> Result<(), SiftError> {
             walk_expr(n, true, &mut |x| {
-                let (_, k, _) = node_tags(x as usize as *mut c_void);
+                let (_, k, _) = node_tags(x as usize as *mut sift_abi::PgNode);
                 if k == NK_SUBLINK {
                     out.push(pg_ptr(x));
-                    visit(fd_get(x as usize as *mut c_void, FD_SL_TESTEXPR), out)?;
+                    visit(
+                        fd_get(x as usize as *mut sift_abi::PgNode, FD_SL_TESTEXPR),
+                        out,
+                    )?;
                     return Ok(WalkCtrl::Skip);
                 }
                 Ok(if k == NK_QUERY {
@@ -194,7 +201,7 @@ impl CteHoistHost for PgCteHost {
             Ok(())
         }
         walk_query(
-            q.raw.cast::<c_void>(),
+            q.raw.cast::<sift_abi::PgNode>(),
             QTW_IGNORE_JOINALIASES | QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES,
             true,
             &mut |x| {
@@ -254,7 +261,7 @@ impl CteHoistHost for PgCteHost {
             Default::default(),
         )?
         .raw
-        .cast::<c_void>();
+        .cast::<sift_abi::PgNode>();
         fd_set_ptr(chk, FD_Q_JOINTREE, fr)?;
         let b1 = checks::body_raises(
             PgPtr::new(dp),
@@ -274,9 +281,9 @@ impl CteHoistHost for PgCteHost {
         } else {
             false
         };
-        pg::free(chk.cast::<c_void>())?;
+        pg::free(chk.cast::<sift_abi::PgNode>())?;
         p_list_free(dp.cast());
-        if da.cast::<c_void>() != ancestors.raw.cast::<c_void>() {
+        if da.cast::<sift_abi::PgNode>() != ancestors.raw.cast::<sift_abi::PgNode>() {
             p_list_free(da.cast());
         }
         Ok((b1, b2))
@@ -289,7 +296,7 @@ impl CteHoistHost for PgCteHost {
         let lp =
             expressions::implicit_ands(PgPtr::new(fd_ptr(jt, FD_FROM_QUALS).cast::<PgNode>()))?
                 .raw
-                .cast::<c_void>();
+                .cast::<sift_abi::PgNode>();
         Ok(p_list_slice(lp).iter().copied().map(pg_ptr).collect())
     }
     fn resolve_values_rtes(&mut self, body: PgPtr, ancestors: PgPtr) -> Result<PgPtr, SiftError> {
@@ -330,7 +337,7 @@ impl CteHoistHost for PgCteHost {
             PgPtr::new(quals),
         )?
         .raw
-        .cast::<c_void>();
+        .cast::<sift_abi::PgNode>();
         fd_set_ptr(chk, FD_Q_JOINTREE, jt)?;
         let r = checks::body_raises(
             parents_tf,
@@ -340,7 +347,7 @@ impl CteHoistHost for PgCteHost {
             0,
         )? != 0;
         p_list_free(kl.cast());
-        pg::free(chk.cast::<c_void>())?;
+        pg::free(chk.cast::<sift_abi::PgNode>())?;
         Ok(r)
     }
     fn drop_restated_sublink(&mut self, sl: PgPtr, owner_ctes: PgPtr) -> Result<bool, SiftError> {
@@ -349,22 +356,22 @@ impl CteHoistHost for PgCteHost {
     fn make_hoisted_cte(&mut self, sl: PgPtr, id: i32) -> Result<PgPtr, SiftError> {
         let cte = expressions::new_cte()?.raw;
         let sub = client::fd_ptr(sl.raw.cast(), FD_SL_SUBSELECT);
-        let rte = expressions::new_rte()?.raw.cast::<c_void>();
+        let rte = expressions::new_rte()?.raw.cast::<sift_abi::PgNode>();
         pg::ast_increment_levels(sub, -1, 1)?;
         let name_str = format!("sift_hoisted_{id}");
         let name_pg =
             with_cstr(&name_str, |s| expressions::copy_string(s.cast()))?.cast::<PgNode>();
-        fd_set_ptr(cte, FD_CTE_NAME, name_pg.cast::<c_void>())?;
+        fd_set_ptr(cte, FD_CTE_NAME, name_pg.cast::<sift_abi::PgNode>())?;
         fd_set(cte, FD_CTE_MAT, PG_CTE_MAT_ALWAYS)?;
         fd_set_ptr(cte, FD_CTE_QUERY, sub)?;
         fd_set(cte, FD_CTE_REFCOUNT, 1)?;
         fd_set(rte, FD_RTE_KIND, PG_RTE_CTE)?;
-        fd_set_ptr(rte, FD_RTE_CTENAME, name_pg.cast::<c_void>())?;
+        fd_set_ptr(rte, FD_RTE_CTENAME, name_pg.cast::<sift_abi::PgNode>())?;
         fd_set(rte, FD_RTE_CTE_LVL, 2)?;
         fd_set(rte, FD_RTE_IN_FROM, 1)?;
         let eref = expressions::make_alias(PgPtr::new(name_pg), Default::default())?
             .raw
-            .cast::<c_void>();
+            .cast::<sift_abi::PgNode>();
         fd_set_ptr(rte, FD_RTE_EREF, eref)?;
         let (mut cnames, mut ctypes, mut cmods, mut ccolls, mut tlist) = (
             0u64,
@@ -375,38 +382,42 @@ impl CteHoistHost for PgCteHost {
         );
         let mut attno = 0i16;
         for &tle in p_list_slice(read::query_target_list(sub).cast()) {
-            if read::tle_resjunk(tle as usize as *mut c_void) != 0 {
+            if read::tle_resjunk(tle as usize as *mut sift_abi::PgNode) != 0 {
                 continue;
             }
             attno += 1;
-            let ex = read::tle_expr(tle as usize as *mut c_void);
+            let ex = read::tle_expr(tle as usize as *mut sift_abi::PgNode);
             let ti = expressions::expression_info(PgPtr::new(ex))?;
-            let rname = fd_ptr(tle as usize as *mut c_void, FD_TE_RESNAME);
+            let rname = fd_ptr(tle as usize as *mut sift_abi::PgNode, FD_TE_RESNAME);
             let cname = if !rname.is_null() {
                 cstr_u64((rname) as usize as u64)
             } else {
-                format!("c{}", read::tle_resno(tle as usize as *mut c_void) as i16)
+                format!(
+                    "c{}",
+                    read::tle_resno(tle as usize as *mut sift_abi::PgNode) as i16
+                )
             };
             let s_node = with_cstr(&cname, |s| {
-                expressions::make_string(PgPtr::new(s)).map(|p: PgPtr| p.raw.cast::<c_void>())
+                expressions::make_string(PgPtr::new(s))
+                    .map(|p: PgPtr| p.raw.cast::<sift_abi::PgNode>())
             })?;
             cnames = p_lappend(cnames, (s_node) as usize as u64)?;
             ctypes = expressions::append_oid(PgPtr::new(ctypes), ti[0])?.raw;
             cmods = expressions::append_int(PgPtr::new(cmods), ti[1])?.raw;
             ccolls = expressions::append_oid(PgPtr::new(ccolls), ti[2])?.raw;
             let v = make_var(1, attno, ti[0] as u32, ti[1] as i32, ti[2] as u32, 0)? as usize
-                as *mut c_void;
+                as *mut sift_abi::PgNode;
             let te = make_tle(v.cast(), attno, Some(&cname), false)?;
             tlist = p_lappend(tlist, te)?;
         }
         fd_set(cte, FD_CTE_COLNAMES, cnames)?;
-        fd_set_ptr(cte, FD_CTE_COLTYPES, ctypes.cast::<c_void>())?;
-        fd_set_ptr(cte, FD_CTE_COLTYPMODS, cmods.cast::<c_void>())?;
-        fd_set_ptr(cte, FD_CTE_COLCOLLS, ccolls.cast::<c_void>())?;
+        fd_set_ptr(cte, FD_CTE_COLTYPES, ctypes.cast::<sift_abi::PgNode>())?;
+        fd_set_ptr(cte, FD_CTE_COLTYPMODS, cmods.cast::<sift_abi::PgNode>())?;
+        fd_set_ptr(cte, FD_CTE_COLCOLLS, ccolls.cast::<sift_abi::PgNode>())?;
         fd_set(eref, FD_ALIAS_COLNAMES, cnames)?;
-        fd_set_ptr(rte, FD_RTE_COLTYPES, ctypes.cast::<c_void>())?;
-        fd_set_ptr(rte, FD_RTE_COLTYPMODS, cmods.cast::<c_void>())?;
-        fd_set_ptr(rte, FD_RTE_COLCOLLS, ccolls.cast::<c_void>())?;
+        fd_set_ptr(rte, FD_RTE_COLTYPES, ctypes.cast::<sift_abi::PgNode>())?;
+        fd_set_ptr(rte, FD_RTE_COLTYPMODS, cmods.cast::<sift_abi::PgNode>())?;
+        fd_set_ptr(rte, FD_RTE_COLCOLLS, ccolls.cast::<sift_abi::PgNode>())?;
         let wrap = checks::single_rel_query(rte, ptr::null_mut(), tlist)?;
         client::fd_set_ptr(sl.raw.cast(), FD_SL_SUBSELECT, wrap);
         Ok(PgPtr::new(cte))
@@ -419,14 +430,18 @@ impl CteHoistHost for PgCteHost {
     ) -> Result<(), SiftError> {
         let mut out = 0u64;
         for &cte in p_list_slice(client::fd_ptr(owner.raw.cast(), FD_Q_CTES)) {
-            if cte as usize as *mut c_void == target.raw.cast::<c_void>() {
+            if cte as usize as *mut sift_abi::PgNode == target.raw.cast::<sift_abi::PgNode>() {
                 for &a in added {
                     out = p_lappend(out, (a.raw) as usize as u64)?;
                 }
             }
             out = p_lappend(out, cte)?;
         }
-        client::fd_set_ptr(owner.raw.cast(), FD_Q_CTES, out as usize as *mut c_void);
+        client::fd_set_ptr(
+            owner.raw.cast(),
+            FD_Q_CTES,
+            out as usize as *mut sift_abi::PgNode,
+        );
         Ok(())
     }
     fn wrap_rte_offset_zero(&mut self, rte: PgPtr) -> Result<(), SiftError> {

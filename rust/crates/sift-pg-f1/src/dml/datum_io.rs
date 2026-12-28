@@ -48,26 +48,24 @@ pub(crate) fn att_store_rs(
     attbyval: bool,
     attlen: i16,
 ) -> (u8, u8) {
-    unsafe {
-        let mut scale = 0u8;
-        if base_typid == NUMERICOID {
-            let ok = sift_col_numeric_scale(att_ptr, &mut scale);
-            return (if ok { SIFT_COLS_INT } else { SIFT_COLS_VAR }, scale);
-        }
-        if base_typid == BPCHAROID || base_typid == UUIDOID {
-            return (SIFT_COLS_STR, 0);
-        }
-        let mut store: c_int = 0;
-        if sift_col_leaf_store(base_typid, &mut store) {
-            return (store as u8, 0);
-        }
-        let st = if attbyval && matches!(attlen, 1 | 2 | 4 | 8) {
-            SIFT_COLS_INT
-        } else {
-            SIFT_COLS_VAR
-        };
-        (st, 0)
+    let mut scale = 0u8;
+    if base_typid == NUMERICOID {
+        let ok = unsafe { sift_col_numeric_scale(att_ptr.cast(), &mut scale) };
+        return (if ok { SIFT_COLS_INT } else { SIFT_COLS_VAR }, scale);
     }
+    if base_typid == BPCHAROID || base_typid == UUIDOID {
+        return (SIFT_COLS_STR, 0);
+    }
+    let mut store: c_int = 0;
+    if unsafe { sift_col_leaf_store(base_typid, &mut store) } {
+        return (store as u8, 0);
+    }
+    let st = if attbyval && matches!(attlen, 1 | 2 | 4 | 8) {
+        SIFT_COLS_INT
+    } else {
+        SIFT_COLS_VAR
+    };
+    (st, 0)
 }
 #[inline]
 pub(crate) fn image_datum_rs(
@@ -113,7 +111,7 @@ fn image_of_rs(attbyval: bool, attlen: i16, d: u64) -> Result<(*const u8, u32), 
     Ok((det.data as *const u8, (det.length as u32)))
 }
 pub(crate) fn value_out_rs(
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     attno: c_int,
     def: *const c_void,
     vec: *const c_void,
@@ -181,7 +179,7 @@ pub(crate) fn value_out_rs(
 }
 pub(crate) fn row_in_rs(
     l: *const CSiftTblLayout,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     tid: CItemPointerData,
     values: *const usize,
     isnull: *const bool,
@@ -205,16 +203,12 @@ pub(crate) fn row_in_rs(
             if leaf_i < 0 {
                 continue;
             }
-            let v_p = val_arr
-                .add((leaf_i as usize) * col_off::VAL_SIZE)
-                .cast::<c_void>();
+            let v_p: *mut u8 = val_arr.add((leaf_i as usize) * col_off::VAL_SIZE).cast();
             if *isnull.add((a - 1) as usize) {
                 wr_at::<bool>(v_p, col_off::VAL_ISNULL, true);
                 continue;
             }
-            let def = cols
-                .add((leaf_i as usize) * col_off::DEF_SIZE)
-                .cast::<c_void>();
+            let def: *const u8 = cols.add((leaf_i as usize) * col_off::DEF_SIZE).cast();
             let store: u8 = rd_at(def, col_off::DEF_STORE);
             let dtype: u8 = rd_at(def, col_off::DEF_TYPE);
             let scale: u8 = rd_at(def, col_off::DEF_SCALE);
@@ -285,16 +279,14 @@ pub(crate) fn row_in_rs(
         }
         if !lr.shred.is_null() {
             crate::table::f2::pg::shred_row(
-                lr.shred,
+                lr.shred.cast(),
                 values.cast_mut().cast(),
                 isnull.cast_mut().cast(),
-                row,
+                row.cast(),
                 lr.first.cast(),
             )?;
         }
-        let exc_v = val_arr
-            .add((lr.exc as usize) * col_off::VAL_SIZE)
-            .cast::<c_void>();
+        let exc_v: *mut u8 = val_arr.add((lr.exc as usize) * col_off::VAL_SIZE).cast();
         if exc.is_empty() {
             wr_at::<bool>(exc_v, col_off::VAL_ISNULL, true);
         } else {

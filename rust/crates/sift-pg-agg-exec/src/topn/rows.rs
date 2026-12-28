@@ -199,8 +199,8 @@ unsafe fn rows_keep(r: &mut CSiftAggRows, err: &mut SiftErrBuf) -> SiftStatus {
         }
         let n = (*r.spec).nkeys + 1;
         sift_r3_rows_sort_put(
-            r.sort,
-            r.in_slot,
+            r.sort.cast(),
+            r.in_slot.cast(),
             n,
             r.values.as_ptr(),
             r.isnull.as_ptr(),
@@ -246,15 +246,15 @@ pub unsafe fn sift_rs_agg_rows_new(
             bounded: r.bounded,
             by_code: r.by_code,
             desc_tup_out: &mut tupdesc,
-            sort_out: &mut r.sort,
-            in_out: &mut r.in_slot,
-            out_slot_out: &mut r.out_slot,
+            sort_out: (&raw mut r.sort).cast(),
+            in_out: (&raw mut r.in_slot).cast(),
+            out_slot_out: (&raw mut r.out_slot).cast(),
             tmp_out: &mut r.tmp,
             err
         }));
         if spec_ref.topk != SIFT_AGG_ROWS_ALL {
             crate::try_status!(crate::common::status(
-                sift_rs_topk_run_new(cx, spec, tupdesc).map(|run| r.run = run),
+                sift_rs_topk_run_new(cx, spec, tupdesc.cast()).map(|run| r.run = run),
                 err
             ));
         }
@@ -497,7 +497,7 @@ pub unsafe fn sift_rs_agg_rows_put_raw(
 pub unsafe fn sift_rs_agg_rows_finish(r: &mut CSiftAggRows, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if !r.sort.is_null() {
-            sift_r3_rows_sort_finish(r.sort, err)
+            sift_r3_rows_sort_finish(r.sort.cast(), err)
         } else {
             crate::common::status(sift_rs_topk_run_finish(r.run), err)
         }
@@ -513,7 +513,7 @@ pub unsafe fn sift_agg_rows_end(r_ptr: *mut CSiftAggRows) {
         if r.sort.is_null() {
             return;
         }
-        sift_r3_rows_sort_end(r.sort, r.in_slot, r.out_slot.cast());
+        sift_r3_rows_sort_end(r.sort.cast(), r.in_slot.cast(), r.out_slot.cast());
         r.sort = ptr::null_mut();
     }
 }
@@ -534,7 +534,7 @@ pub unsafe fn sift_rs_agg_rows_next(
             )
         } else {
             sift_r3_rows_sort_next(
-                r.sort,
+                r.sort.cast(),
                 r.out_slot.cast(),
                 (nkeys + 1) as i32,
                 r.values.as_mut_ptr(),
@@ -561,7 +561,7 @@ pub unsafe fn sift_rs_agg_rows_skip(
 ) -> SiftStatus {
     unsafe {
         if !r.sort.is_null() {
-            return sift_r3_rows_sort_skip(r.sort, n, err);
+            return sift_r3_rows_sort_skip(r.sort.cast(), n, err);
         }
         while n > 0 {
             n -= 1;

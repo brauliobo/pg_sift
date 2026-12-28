@@ -251,12 +251,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     }
     let nbase = base_measures_of(sc).max(0) as u32;
     let base_mask = crate::f2::scope::store::common::meas_mask_low_bits(nbase);
-    let plain_mask = CSiftMeasMask {
-        w: [
-            base_mask.w[0] & !sc.path_meas.w[0],
-            base_mask.w[1] & !sc.path_meas.w[1],
-        ],
-    };
+    let plain_mask = base_mask.andnot(sc.path_meas);
     let all_dims = if sc.shape.ndims >= 32 {
         u32::MAX
     } else {
@@ -372,7 +367,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                     )
                 });
                 let part = slot_part_open(p_ptr, s_ptr);
-                let (mut saved_rp, mut saved_mask) = (ptr::null_mut::<c_void>(), 0u8);
+                let (mut saved_rp, mut saved_mask) = (ptr::null_mut(), 0u8);
                 pg_rs_call(p.rel, |eb| {
                     sift_pg_w5a_part_set_read_page(part, true, &mut saved_rp, &mut saved_mask, eb)
                 });

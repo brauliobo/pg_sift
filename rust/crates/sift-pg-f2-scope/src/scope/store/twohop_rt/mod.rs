@@ -57,15 +57,14 @@ pub(crate) struct CConnKeysFull {
     pub n: u32,
     pub _tail: [u8; 12],
 }
-sift_pg_base::from_zeros!(CConnKeysFull);
 const _: () = {
     assert!(size_of::<CMemberRead>() == 192);
     assert!(size_of::<CConnKeysFull>() == 40);
 };
 use crate::host::sift_mem_end;
 #[inline]
-pub(super) unsafe fn sift_pg_w5b_mem_end(mem: *mut c_void) {
-    unsafe { sift_mem_end(mem.cast()) };
+pub(super) unsafe fn sift_pg_w5b_mem_end(mem: *mut sift_pg_base::abi::engine::CMemTracker) {
+    unsafe { sift_mem_end(mem) };
 }
 use crate::host::{
     sift_scope_hop_journal as sift_pg_w5b_hop_journal,
@@ -115,7 +114,7 @@ unsafe fn map_bytes(pm: *mut SiftScopePairMapC) -> usize {
 pub(super) unsafe fn spool_map(
     _scope: &'static core::ffi::CStr,
     pairs: *mut ScopeSpool,
-    mem: *mut c_void,
+    mem: *mut sift_pg_base::abi::engine::CMemTracker,
     multiset: bool,
 ) -> *mut SiftScopePairMapC {
     unsafe {
@@ -129,7 +128,7 @@ pub(super) unsafe fn spool_map(
         };
         {
             #[cfg(feature = "testing")]
-            let budget = (*mem.cast::<sift_pg_base::abi::engine::CMemTracker>()).budget;
+            let budget = (*mem).budget;
             sift_scope_spool_free(pairs);
             sift_pg_w5b_mem_end(mem);
             #[cfg(feature = "testing")]
@@ -145,7 +144,7 @@ pub(super) struct ScanHopsArgs {
     pub(super) mm: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     pub(super) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     pub(super) snap: *mut sift_abi::HostSnap,
-    pub(super) mem: *mut c_void,
+    pub(super) mem: *mut u8,
     pub(super) pairs: *mut ScopeSpool,
     pub(super) read: *mut CMemberRead,
     pub(super) kind: i32,
@@ -281,14 +280,14 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
             let spec_r = &*spec;
             if !spec_r.joined.is_null() {
                 scan_hops(ScanHopsArgs {
-                    heap,
-                    index,
-                    spec,
-                    mm,
-                    km,
-                    snap,
+                    heap: heap,
+                    index: index,
+                    spec: spec,
+                    mm: mm,
+                    km: km,
+                    snap: snap,
                     mem: mem.as_mut_ptr().cast(),
-                    pairs,
+                    pairs: pairs,
                     read: ptr::null_mut(),
                     kind: if intern {
                         SIFT_RUN_BUILD
@@ -325,7 +324,7 @@ pub(super) struct ProbeHopsArgs {
     pub(super) snap: *mut sift_abi::HostSnap,
     pub(super) keys: *const i64,
     pub(super) nkeys: u32,
-    pub(super) mem: *mut c_void,
+    pub(super) mem: *mut u8,
     pub(super) pairs: *mut ScopeSpool,
 }
 pub(super) unsafe fn probe_hops(
@@ -941,3 +940,5 @@ unsafe fn probe_key_index_once(
         true
     }
 }
+
+sift_pg_base::from_zeros!(CConnKeysFull);

@@ -231,7 +231,7 @@ pub unsafe fn sift_r3_part_write_joined(
             &mut nsec,
             SEC_SCHEMA,
             SIFT_SEC_FLAG_REQUIRED,
-            schema,
+            schema.cast(),
             len,
             false,
         );
@@ -243,7 +243,7 @@ pub unsafe fn sift_r3_part_write_joined(
                 &mut nsec,
                 SEC_SCHEMA_DEFAULTS,
                 0,
-                defaults,
+                defaults.cast(),
                 deflen,
                 false,
             );
@@ -288,7 +288,7 @@ pub unsafe fn sift_r3_part_write_joined(
                 &mut nsec,
                 SEC_DICTS,
                 SIFT_SEC_FLAG_REQUIRED,
-                dicts,
+                dicts.cast(),
                 dict_len,
                 false,
             );
@@ -328,7 +328,7 @@ pub unsafe fn sift_r3_part_write_joined(
             secs.as_mut_ptr(),
             &mut nsec,
             SEC_AGG_TOTALS,
-            asec,
+            asec.cast(),
             alen,
         );
         if has_preagg {
@@ -338,7 +338,7 @@ pub unsafe fn sift_r3_part_write_joined(
                 secs.as_mut_ptr(),
                 &mut nsec,
                 SEC_PREAGG,
-                pasec,
+                pasec.cast(),
                 palen,
             );
             has_preagg = !pasec.is_null();
@@ -401,7 +401,15 @@ pub unsafe fn sift_r3_part_write_joined(
         if n == 1 {
             let pt = read_sec(rel, s0, SEC_POINT, &mut len)?;
             if !pt.is_null() {
-                sift_part_add_section(secs.as_mut_ptr(), &mut nsec, SEC_POINT, 0, pt, len, false);
+                sift_part_add_section(
+                    secs.as_mut_ptr(),
+                    &mut nsec,
+                    SEC_POINT,
+                    0,
+                    pt.cast(),
+                    len,
+                    false,
+                );
             }
         }
         let mut aux = CAuxBudget::default();

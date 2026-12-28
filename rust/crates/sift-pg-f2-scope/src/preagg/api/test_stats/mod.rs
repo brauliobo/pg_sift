@@ -43,15 +43,16 @@ use super::delta_merge::sift_preagg_v2_subtract;
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::test_oracle::{all_reads, sift_rs_test_preagg_cube_diff};
 use crate::c::sift_host_free as host_free;
-use crate::f2::consts::{SEC_DICTS, SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_TSTRIDE_ROWS};
 use crate::f2::consts::{
-    SIFT_DERIVED_CONTRIB_NODE, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_PAYLOAD_SLICE,
+    SEC_DICTS, SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_DERIVED_CONTRIB_NODE,
+    SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_PAYLOAD_SLICE, SIFT_TSTRIDE_ROWS,
 };
 use crate::f2::preagg::common::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED};
 use crate::f2::preagg::lookup::orch::{sift_derived_list_dict, sift_derived_list_mvcc_ok};
 use crate::f2::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_list_open};
-use crate::host::host_alloc_bytes;
-use crate::host::{sift_dv_granule, sift_horizon_read_unguard, sift_part_section};
+use crate::host::{
+    host_alloc_bytes, sift_dv_granule, sift_horizon_read_unguard, sift_part_section,
+};
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
 use crate::shared::{
     CPreaggGran, CPreaggPart, CSiftManifestRead, CSiftPartitionEntry, SiftPartDesc,
@@ -115,12 +116,8 @@ pub struct CTestPreaggRunOut {
 }
 type SiftDerivedPartFn =
     unsafe extern "C" fn(*mut sift_abi::HostRel, u64, *const SiftPartDesc, *mut c_void);
-unsafe extern "C" {
-    fn sift_manifest_read_range(
-        rel: *mut sift_abi::HostRel,
-        lo: *const c_void,
-        hi: *const c_void,
-    ) -> CSiftManifestRead;
+sift_pg_base::pg_extern! {
+    fn sift_manifest_read_range(rel: *mut sift_abi::HostRel, lo: *const u8, hi: *const u8) -> CSiftManifestRead;
 }
 use super::exec_read::sift_granule_open_part;
 #[inline]
@@ -130,7 +127,7 @@ unsafe fn sift_part_read_tstride(
     g: u32,
     n_out: *mut c_int,
 ) -> *mut CTimeStride {
-    unsafe { crate::host::sift_part_read_tstride(rel.cast(), part.cast(), g, n_out).cast() }
+    unsafe { crate::host::sift_part_read_tstride(rel, part.cast(), g, n_out).cast() }
 }
 #[inline]
 unsafe fn sift_manifest_read_parts(
@@ -138,8 +135,7 @@ unsafe fn sift_manifest_read_parts(
     entry: *const CSiftPartitionEntry,
     nparts: *mut c_int,
 ) -> *mut SiftPartDesc {
-    unsafe { crate::f2::preagg::common::sift_manifest_read_parts(rel.cast(), entry.cast(), nparts) }
-        .cast()
+    unsafe { crate::f2::preagg::common::sift_manifest_read_parts(rel, entry.cast(), nparts) }.cast()
 }
 #[inline]
 unsafe fn sift_part_read_granule(
@@ -148,9 +144,7 @@ unsafe fn sift_part_read_granule(
     g: u32,
     gd_out: *mut CSiftGranuleDesc,
 ) -> *mut c_char {
-    unsafe {
-        crate::f2::preagg::common::sift_part_read_granule(rel.cast(), part.cast(), g, gd_out.cast())
-    }
+    unsafe { crate::f2::preagg::common::sift_part_read_granule(rel, part.cast(), g, gd_out.cast()) }
 }
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 use crate::f2::preagg::common::sift_crc32c;

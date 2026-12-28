@@ -68,7 +68,6 @@ pub struct CSiftAggBaseParts {
     pub dirty_pad: [u64; 4],
     pub nseg: c_int,
 }
-sift_pg_base::from_zeros!(CSiftAggBaseParts);
 /// C-ABI mirror of `SiftAggProjCtx` (`src/col/f2/agg/proj/ffi.h`, 152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -80,7 +79,6 @@ pub struct CSiftAggProjCtx {
     pub src: *mut CSiftAggProjSource,
     pub nsrc: c_int,
 }
-sift_pg_base::from_zeros!(CSiftAggProjCtx);
 const _: () = {
     assert!(size_of::<CSiftProjServeIn>() == 48);
     assert!(size_of::<CSiftAggProjSource>() == 408);
@@ -303,7 +301,7 @@ pub unsafe extern "C" fn sift_agg_proj_served_gens(
             }
             slice::from_raw_parts_mut(gens, n).sort_unstable();
         }
-        sift_pg_base::guard::write_opt(n_out, n as i32);
+        sift_pg_base::guard::write_opt(n_out, n as c_int);
         gens
     }
 }
@@ -341,7 +339,7 @@ pub extern "C" fn sift_proj_type_supported(typid: u32, collid: u32, ordered: boo
 }
 pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
     store: *const sift_pg_table::types::CSiftF2Store,
-    td: *mut c_void,
+    td: *mut sift_abi::PgTupleDesc,
     sk: *const c_void,
     out: *mut CSiftProjPred,
     cx: *mut HostMemCtx,
@@ -459,7 +457,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
 }
 pub(crate) struct SiftR3RsProjPredsOfKeysArgs<'a0, 'a1, 'a2> {
     pub(crate) store: *const sift_pg_table::types::CSiftF2Store,
-    pub(crate) td: *mut c_void,
+    pub(crate) td: *mut sift_abi::PgTupleDesc,
     pub(crate) keys: *const c_void,
     pub(crate) nkeys: c_int,
     pub(crate) sk_stride: usize,

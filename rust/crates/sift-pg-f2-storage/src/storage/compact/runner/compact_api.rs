@@ -364,14 +364,14 @@ pub unsafe fn sift_compact_batch_write(
                 }
                 for ci in sift_pg_base::guard::opt_slice(in_ptr, n.max(0) as usize) {
                     if !done {
-                        sift_manifest_batch_put((*b).list, &ci.d);
+                        sift_manifest_batch_put((*b).list.cast(), &ci.d);
                     } else {
-                        sift_manifest_batch_expect((*b).list, &ci.d, ci.dead.stream_len);
+                        sift_manifest_batch_expect((*b).list.cast(), &ci.d, ci.dead.stream_len);
                         sift_dv_extents_push(rel, (&raw const ci.d).cast(), ext_ptr, next_ptr);
                     }
                 }
                 if done {
-                    sift_manifest_batch_retire((*b).list, *ext_ptr, *next_ptr);
+                    sift_manifest_batch_retire((*b).list.cast(), *ext_ptr, *next_ptr);
                 }
             })?;
             Ok(done)

@@ -4,7 +4,6 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_cube::SiftMeasMask as MeasMask;
 use sift_f2_scope_store::build_scope_alg::{
     DualExclCand, PartRunSlot, SolveParBuildBudgetArgs, base_bins_match, count_distinct_i64,
     select_dual_excl_leaf, solve_par_build_budget, sum_part_runs_rows,
@@ -14,10 +13,6 @@ use sift_f2_scope_store::cur_bridge_alg::{
     diff_superseded_cow_spans, extents_overlap_range, find_duplicate_hop, propagate_bridge_named,
     select_pair_btree, snapshot_fields_equal,
 };
-#[inline]
-const fn to_mm(c: CSiftMeasMask) -> MeasMask {
-    MeasMask::new(c.w[0], c.w[1])
-}
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CDualExclCand {
     pub leaf: i16,
@@ -183,9 +178,9 @@ pub(crate) unsafe fn sift_rs_f2b_base_bins_match(
     unsafe {
         base_bins_match(
             has_meta_bins,
-            to_mm(meta_mask),
+            meta_mask,
             opt_slice(meta_cuts, nmeas as usize),
-            to_mm(base_mask),
+            base_mask,
             opt_slice(base_cuts, nmeas as usize),
             nmeas as usize,
         )

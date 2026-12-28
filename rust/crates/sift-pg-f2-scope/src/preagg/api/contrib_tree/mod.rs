@@ -5,6 +5,7 @@ use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_check_interrupts, sift_host_preagg_repalloc,
 };
 use crate::host::sift_part_read_section;
+use sift_abi::handles::SiftUncommittedGuard;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
@@ -16,7 +17,7 @@ unsafe fn sift_part_write(
     unsafe { crate::f2::preagg::common::pod_cast(crate::host::sift_part_write(rel, part_in)) }
 }
 #[inline]
-unsafe fn sift_uncommitted_guard_transfer(dst: *mut sift_abi::HostBuildGuard, src: *mut c_void) {
+unsafe fn sift_uncommitted_guard_transfer(dst: *mut sift_abi::HostBuildGuard, src: *mut u8) {
     unsafe { crate::host::sift_uncommitted_guard_transfer(dst.cast(), src.cast()) }
 }
 use crate::f2::preagg::api::build_idx::sift_dicts_section;
@@ -44,9 +45,8 @@ use super::delta_merge::{
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::{CContribTreeOut, CPreaggMergePart, try_append_copied_sec};
 use crate::c::sift_host_free;
-use crate::f2::preagg::part::{
-    pg_memctx_switch as MemoryContextSwitchTo, sift_host_stat_add as sift_stat_add,
-};
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::part::sift_host_stat_add as sift_stat_add;
 use crate::host::{
     host_alloc_bytes, sift_part_section, sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
 };
@@ -107,7 +107,7 @@ pub(crate) struct CContribSpecInfo {
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_merge_width: u64;
-    fn sift_uncommitted_guard_rethrow(guard: *mut c_void, armed: bool) -> !;
+    fn sift_uncommitted_guard_rethrow(guard: *mut SiftUncommittedGuard, armed: bool) -> !;
 }
 use crate::f2::preagg::common::{MemoryContextDelete, sift_manifest_new_gen};
 #[inline]
@@ -232,7 +232,7 @@ unsafe fn merge_contrib_parts(
             if leaf < 0 {
                 break;
             }
-            let mut pbuf = [ptr::null::<c_void>(); SIFT_CONTRIB_FANOUT + 1];
+            let mut pbuf = [ptr::null::<u8>(); SIFT_CONTRIB_FANOUT + 1];
             let mut codes = [ptr::null::<u32>(); SIFT_CONTRIB_FANOUT + 1];
             for p in 0..nmu {
                 pbuf[p] = inputs[p].part.cast();
@@ -265,7 +265,8 @@ unsafe fn merge_contrib_parts(
             SIFT_PREAGG_PART as i32,
             &merge_dicts,
             &raw mut (*sec).len,
-        );
+        )
+        .cast();
         if (*sec).data.is_null() {
             return false;
         }
@@ -355,7 +356,7 @@ unsafe fn build_contrib_node(
                 &mut chash,
             )
         });
-        let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
+        let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let cx = sift_mem_allocset_create(outer.cast(), c"sift contrib node build".as_ptr());
         MemoryContextSwitchTo(cx.cast());
         let mut sec = [CSecInput::default(); 3];
@@ -418,7 +419,7 @@ unsafe fn build_contrib_node(
                     })
                 });
                 if dp.mode == 1 {
-                    let mut mparts = [ptr::null::<c_void>(); SIFT_CONTRIB_FANOUT + 1];
+                    let mut mparts = [ptr::null::<u8>(); SIFT_CONTRIB_FANOUT + 1];
                     mparts[0] = prior_part.cast();
                     for i in 0..(dp.nadded as usize) {
                         mparts[1 + i] = sift_part_open_desc(
@@ -437,8 +438,8 @@ unsafe fn build_contrib_node(
                         &mut nsections,
                     );
                 } else if dp.mode == 2 {
-                    let mut retired = [ptr::null::<c_void>(); SIFT_CONTRIB_FANOUT];
-                    let mut added = [ptr::null::<c_void>(); SIFT_CONTRIB_FANOUT];
+                    let mut retired = [ptr::null::<u8>(); SIFT_CONTRIB_FANOUT];
+                    let mut added = [ptr::null::<u8>(); SIFT_CONTRIB_FANOUT];
                     let mut all_found = true;
                     for i in 0..(dp.nretired as usize) {
                         let pc = &pchildren[dp.retired[i] as usize];
@@ -468,7 +469,8 @@ unsafe fn build_contrib_node(
                             added.as_ptr().cast(),
                             dp.nadded,
                             &mut sec[0].len,
-                        );
+                        )
+                        .cast();
                         if !sec[0].data.is_null() {
                             patched = true;
                             sift_stat_add(
@@ -502,7 +504,7 @@ unsafe fn build_contrib_node(
         }
         let mut ok = true;
         if !patched {
-            let mut src_parts = [ptr::null::<c_void>(); SIFT_CONTRIB_FANOUT];
+            let mut src_parts = [ptr::null::<u8>(); SIFT_CONTRIB_FANOUT];
             let fixed = (size_of::<ContribDictInput>()
                 + size_of::<CPreaggMergePart>()
                 + size_of::<CPreaggPart>()
@@ -593,7 +595,7 @@ unsafe fn build_contrib_node(
             });
             sec[nsections as usize] = CSecInput {
                 tag: sift_f2_wire::tags::SiftSectionTag::SecPreaggContrib as u16,
-                data: contrib_data,
+                data: contrib_data.cast(),
                 len: contrib_len,
                 ..CSecInput::default()
             };

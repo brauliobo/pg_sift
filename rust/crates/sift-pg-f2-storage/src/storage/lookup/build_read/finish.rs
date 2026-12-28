@@ -26,8 +26,7 @@ use crate::f2::storage::preagg::v2_stage::{
     sift_preagg_v2_rank_leaves, sift_rs_preagg_v2_finish_ng,
 };
 use crate::guard::opt_slice;
-use crate::host::{SiftColIn, SiftPreaggPlan, SiftRows};
-use crate::host::{SiftDictEnc, sift_pag_plan_derived};
+use crate::host::{SiftColIn, SiftDictEnc, SiftPreaggPlan, SiftRows, sift_pag_plan_derived};
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -287,7 +286,7 @@ pub unsafe extern "C" fn sift_derived_list_finish(
                         } else {
                             raw_sec.write(CSecInput {
                                 tag: SEC_LOOKUP_RAW_CUBE,
-                                data: rdata,
+                                data: rdata.cast(),
                                 len: rlen,
                                 ..CSecInput::default()
                             });

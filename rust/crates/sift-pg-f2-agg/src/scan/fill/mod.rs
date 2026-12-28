@@ -18,7 +18,7 @@ pub use crate::scan::fill::scan::morsel::*;
 use crate::source::datum_sink::sift_r3_rs_f2_agg_fill_datum;
 use crate::source::pred::CColView;
 pub use abi::*;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use member::{FillMemberImplArgs, fill_member_impl, member_raise_impl};
@@ -59,12 +59,12 @@ unsafe fn fill_typed_vec<T: Copy>(
     unsafe {
         (*c).vec.r#type = vtype;
         if can_borrow {
-            (*c).vec.data = src.cast::<c_void>().cast_mut();
+            (*c).vec.data = src.cast::<u8>().cast_mut().cast::<u8>();
             return true;
         }
         let buf = ensure_col_buf(s, c, &mut *err);
         return_on_error!(err, false);
-        (*c).vec.data = buf;
+        (*c).vec.data = buf.cast();
         ptr::copy_nonoverlapping(src, buf.cast::<T>(), n);
         true
     }
@@ -305,7 +305,7 @@ unsafe fn fill_col_impl(
                         d: *dict,
                         gen_id: dgen,
                     };
-                    cr.vec.dict = ptr::addr_of!(cr.kdict).cast::<c_void>();
+                    cr.vec.dict = ptr::addr_of!(cr.kdict).cast();
                     let (dg, dd, ds) = dict_batch_stat_flags(cr.dict_caps);
                     let sm = c_int::from(dg) | (c_int::from(dd) << 1) | (c_int::from(ds) << 2);
                     if sm != 0 {
@@ -318,7 +318,7 @@ unsafe fn fill_col_impl(
                     cr.vec.r#type = SVEC_STRVIEW;
                     let buf = ensure_col_buf(s, c, &mut *err);
                     return_on_error!(err);
-                    cr.vec.data = buf;
+                    cr.vec.data = buf.cast();
                     let out = opt_slice_mut(buf.cast::<CSiftStrView>(), n);
                     if cv.kind == SIFT_CELL_INT {
                         let iv = opt_slice(cv.i.add(off), n);
@@ -473,7 +473,7 @@ pub(crate) unsafe fn raise_at_impl(
         if let Some(k) = find_first_raising_col(ncols, i as usize, |k, ri| {
             let c = &*sr.cols.add(k);
             let is_w = !sr.bq.is_null() && sift_pg_sf_quals_read(sr, c);
-            let raises = col_raises_impl(sr, r, k as i32, ri as i32);
+            let raises = col_raises_impl(sr, r, k as c_int, ri as c_int);
             (is_w, raises)
         }) {
             raise_row_impl(s, sr.cols.add(k), views, tid, off + i, err);
@@ -618,7 +618,7 @@ pub(crate) unsafe fn ensure_col_leaves_impl(
             sr.cur_batch.cast_mut().cast(),
             leaves.as_mut_ptr().cast(),
             load_mask.cast(),
-            nl as i32,
+            nl as c_int,
             err,
         );
         if count_payload && !err_failed(err) {
@@ -683,7 +683,7 @@ pub(crate) unsafe fn fill_one_col_impl(
         if cr.attno == SIFT_AGG_SCORE_ATTNO {
             let buf = ensure_col_buf(s, c, &mut *err);
             return_on_error!(err);
-            cr.vec.data = buf;
+            cr.vec.data = buf.cast();
             widen_scores_f32_to_f64(
                 opt_slice(score.add(offu), nu),
                 opt_slice_mut(buf.cast::<f64>(), nu),
@@ -698,12 +698,12 @@ pub(crate) unsafe fn fill_one_col_impl(
         } else if cr.jtype {
             let buf = ensure_col_buf(s, c, &mut *err);
             return_on_error!(err);
-            cr.vec.data = buf;
+            cr.vec.data = buf.cast();
             fill_type_impl(cr, &*views.add(cr.leaf as usize), offu, nu);
         } else if cr.cls == SAGG_C_DATUM && cr.jmember == 0 {
             let buf = ensure_col_buf(s, c, &mut *err);
             return_on_error!(err);
-            cr.vec.data = buf;
+            cr.vec.data = buf.cast();
             let head = &*views.add(cr.leaf as usize);
             let words = opt_slice(mask, nu.div_ceil(64));
             let _ = sift_r3_rs_f2_agg_fill_datum(cr, head, off, n, sr.batch_cx, words, err);
@@ -711,7 +711,7 @@ pub(crate) unsafe fn fill_one_col_impl(
             let rows = if cr.jmember > 0 {
                 let buf = ensure_col_buf(s, c, &mut *err);
                 return_on_error!(err);
-                cr.vec.data = buf;
+                cr.vec.data = buf.cast();
                 fill_member_impl(FillMemberImplArgs {
                     s,
                     c,
@@ -795,8 +795,8 @@ pub unsafe extern "C" fn sift_f2_agg_fill_one_col(
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_agg_scan_fill: sift_pg_base::FnTable<4> = sift_pg_base::FnTable([
-    prepare::sift_f2_agg_fold_prepare as *const ::core::ffi::c_void,
-    prepare::sift_f2_agg_refuse_nans as *const ::core::ffi::c_void,
-    scan::setup::sift_f2_agg_scan_end as *const ::core::ffi::c_void,
-    scan::setup::sift_f2_agg_scan_setup as *const ::core::ffi::c_void,
+    prepare::sift_f2_agg_fold_prepare as *const (),
+    prepare::sift_f2_agg_refuse_nans as *const (),
+    scan::setup::sift_f2_agg_scan_end as *const (),
+    scan::setup::sift_f2_agg_scan_setup as *const (),
 ]);

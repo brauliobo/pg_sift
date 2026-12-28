@@ -19,9 +19,12 @@ use crate::f2::storage::compact::xform::root_cache::{
     CSiftManifestScopeRef, CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
 };
 use crate::guard::opt_slice;
-use crate::host::{CSiftLineageLog, sift_f2s_lineage_free, sift_rs_f2b_lineage_read};
-use crate::host::{sift_f2s_release_made_quiet, sift_f2s_unnamed_named};
+use crate::host::{
+    CSiftLineageLog, sift_f2s_lineage_free, sift_f2s_release_made_quiet, sift_f2s_unnamed_named,
+    sift_rs_f2b_lineage_read,
+};
 use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
 use core::ptr;
 use sift_abi::format::{SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4};
 use sift_abi::{HostRel, SiftErrBuf};
@@ -39,7 +42,6 @@ use sift_f2_wire::transform_log::{
     SiftTransformState,
 };
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 const SIFT_F23_TRANSFORM_LOG: u64 = 1 << 29;
 use crate::f2::storage::abi::consts::SIFT_F25_COL_LINEAGE_DIGEST;
 pub use sift_pg_table::types::CSiftTransformPrepared;
@@ -75,7 +77,7 @@ unsafe fn sift_f2s_write_sections(
             nsec,
             meta_gen,
             nrows,
-            guard,
+            guard.cast(),
         )
     }
 }
@@ -88,7 +90,7 @@ fn write_lineage_sections(
     meta_gen: u64,
     nrows: u32,
 ) -> Result<CSiftManifestScopeRef, SiftError> {
-    let (sp, n) = (secs.as_ptr(), secs.len() as i32);
+    let (sp, n) = (secs.as_ptr(), secs.len() as c_int);
     unsafe {
         pg_try(move || {
             let mut out = sift_f2s_write_sections(
@@ -155,7 +157,7 @@ fn encode_draft_wire(d: &CSiftTransformDraft, seq: u64, m_before: u64, m_after: 
         })
     }
 }
-fn make_sec_in(tag: u16, flags: u16, data: *const c_void, len: u64) -> CCrcSecInput {
+fn make_sec_in(tag: u16, flags: u16, data: *const u8, len: u64) -> CCrcSecInput {
     CCrcSecInput {
         tag,
         flags,
@@ -329,7 +331,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
         if prep_out.is_null() {
             return Err(invalid_err("null prep_out"));
         }
-        *prep_out = FromZeros::new_zeroed();
+        *prep_out = zeroed();
         if ndrafts <= 0 {
             return Ok(());
         }
@@ -346,7 +348,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
         let (manifest_version, nscopes, scope_dir_blk, scope_dir_gen) =
             read_meta_dir_try(rel, &mut meta_buf)?;
         let mut eb = SiftErrBuf::default();
-        let mut prev: CSiftTransformRootView = FromZeros::new_zeroed();
+        let mut prev: CSiftTransformRootView = zeroed();
         let (mut old_ref, mut old_ext) = (CSiftManifestScopeRef::default(), ptr::null_mut());
         let mut nold_ext: c_int = 0;
         let mut found_ref = false;
@@ -387,7 +389,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                     scope_dir_gen,
                     scope_dir_blk,
                     sref: &old_ref,
-                    raw,
+                    raw: raw.cast(),
                     raw_len: len,
                     root_ext: old_ext,
                     nroot_ext: nold_ext,
@@ -400,7 +402,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                 next_seq = next_seq.max(prev.root.next_seq);
                 retired_seq = prev.dir_hdr.retired_seq;
             } else {
-                let mut llog: CSiftLineageLog = FromZeros::new_zeroed();
+                let mut llog: CSiftLineageLog = zeroed();
                 let mut lok = false;
                 sift_rs_f2b_lineage_read(rel, &mut llog, &mut lok)?;
                 if lok && llog.hdr.nevents > 0 {
@@ -429,7 +431,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                             compact_visit(CompactVisit::DraftFromLegacyEvent);
                             let built =
                                 draft_from_legacy_slng(lev.hdr.flags, &old_t, &new_t, &gm_t);
-                            let mut ld: CSiftTransformDraft = FromZeros::new_zeroed();
+                            let mut ld: CSiftTransformDraft = zeroed();
                             write_draft_build_out(&mut ld, lev.hdr.part_id, &built)?;
                             let ev_gen = manifest_new_gen(rel)?;
                             let eref = write_one_event_part(
@@ -566,7 +568,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
             _pad0: [0; 7],
             sref: root_ref,
             new_events: evs_ptr,
-            nnew_events: new_events.len() as i32,
+            nnew_events: new_events.len() as c_int,
             _pad1: 0,
             old_ext,
             nold_ext,
@@ -605,7 +607,7 @@ pub(crate) unsafe fn sift_rs_xform_finish_prepared(
                     scope_dir_gen: 0,
                     scope_dir_blk: INVALID_BLOCK_NUMBER,
                     sref: &p.sref,
-                    raw: p.root_raw,
+                    raw: p.root_raw.cast(),
                     raw_len: p.root_raw_len,
                     root_ext: ptr::null(),
                     nroot_ext: 0,
@@ -623,7 +625,7 @@ pub(crate) unsafe fn sift_rs_xform_finish_prepared(
         if !p.old_ext.is_null() {
             pg_free(p.old_ext);
         }
-        *p = FromZeros::new_zeroed();
+        *p = zeroed();
         Ok(())
     }
 }

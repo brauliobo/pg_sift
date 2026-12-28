@@ -22,7 +22,7 @@ use crate::two::core::pg::{
     sift_f2pg_two_part_cube_stats, sift_f2pg_two_stored_residual,
 };
 use crate::two::core::spine::two_preagg_bind_jexpr_part;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftErrBuf;
@@ -282,7 +282,7 @@ pub(super) unsafe fn bind_cubes(
     unsafe {
         let offer = &*o;
         let rdim = if ctx.range_dim >= 0 {
-            (*(*ctx.u).pipe).dim[ctx.range_dim as usize].cast::<c_void>()
+            (*(*ctx.u).pipe).dim[ctx.range_dim as usize].cast()
         } else {
             ptr::null()
         };
@@ -295,10 +295,10 @@ pub(super) unsafe fn bind_cubes(
         let mut implied = ptr::null_mut();
         if !stored.is_null() {
             let _ = sift_r3_rs_preagg_stored_implied_preds(
-                stored.cast::<c_void>(),
+                stored.cast(),
                 offer.rel.cast(),
-                offer.schema.cast::<c_void>(),
-                (*ctx.u).ps.pred.cast::<c_void>(),
+                offer.schema.cast(),
+                (*ctx.u).ps.pred.cast(),
                 (*ctx.u).ps.npred,
                 &mut implied,
                 &mut *err,
@@ -308,7 +308,7 @@ pub(super) unsafe fn bind_cubes(
         let mut eb = FromZeros::new_zeroed();
         if !sift_agg_preagg_elem_bind_init(
             &mut eb,
-            spec.cast::<c_void>(),
+            spec.cast(),
             o,
             rdim,
             ctx.range_leaf,
@@ -420,12 +420,7 @@ pub(super) unsafe fn bind_cubes(
             );
             cand.score += fallback_work(0, false, dscore, gran_rows);
             if (derived.is_null() && two_part_bind_worse(&cand, &ctx.pb))
-                || !sift_agg_preagg_dim_dicts(
-                    dict,
-                    cd,
-                    cand.dict.as_mut_ptr(),
-                    derived.cast::<c_void>(),
-                )
+                || !sift_agg_preagg_dim_dicts(dict, cd, cand.dict.as_mut_ptr(), derived.cast())
             {
                 continue;
             }

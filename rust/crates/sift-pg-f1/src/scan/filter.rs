@@ -3,8 +3,7 @@ use crate::consts::SIFT_COL_FORMAT_KINDS;
 use crate::core::SiftCChunkC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::scan::point_scope::sift_rs_col_point_sel;
-use crate::scan::source::src_field;
-use crate::scan::source::{seg_test_status, sel_alloc_impl};
+use crate::scan::source::{seg_test_status, sel_alloc_impl, src_field};
 #[cfg(feature = "testing")]
 use crate::scan::unit::col_nwords;
 use crate::scan::unit::{unit_chunk_impl, unit_chunk_raw_impl, unit_dict_impl, unit_inline_impl};
@@ -21,11 +20,12 @@ use crate::wbuf::SiftSegEntryC;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
 use sift_abi::col::{
-    SIFT_COLS_STR, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_MAX, SIFT_COLTAG_NONE,
-    SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL, SIFT_COLS_STR, SIFT_COLTAG_BOOLEAN,
+    SIFT_COLTAG_JNULL, SIFT_COLTAG_MAX, SIFT_COLTAG_NONE, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
+    SIFT_COLTAG_UNKNOWN,
 };
+use sift_abi::handles::SiftTidBridge;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 const TYPES_VALS: u32 =
@@ -51,8 +51,8 @@ pub(crate) unsafe fn make_test_impl(
     err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        src.cnt.tests_made += 1;
-        check_status(ctest_make_try(def, dict as *mut c_void, p, t, err))
+        (*src).cnt.tests_made += 1;
+        check_status(ctest_make_try(def, (dict as *mut u8).cast(), p, t, err))
     }
 }
 unsafe fn chunk_filter_impl(
@@ -592,7 +592,15 @@ pub unsafe fn sift_rs_col_filter_tids(
     out: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { filter_tids_pg_try((*unit).priv_ptr as *mut ColUnitC, filter, sel, out, err) }
+    unsafe {
+        filter_tids_pg_try(
+            (*unit).priv_ptr as *mut ColUnitC,
+            filter.cast(),
+            sel,
+            out,
+            err,
+        )
+    }
 }
 pub unsafe extern "C" fn sift_rs_col_vet(
     unit: *const SiftColUnitC,
@@ -604,10 +612,10 @@ pub unsafe extern "C" fn sift_rs_col_vet(
 }
 pub unsafe extern "C" fn sift_col_unit_bridge_may(
     unit: *const SiftColUnitC,
-    bridge: *const c_void,
+    bridge: *const SiftTidBridge,
 ) -> bool {
     unsafe {
         let cu = (*unit).priv_ptr as *const ColUnitC;
-        (*cu).v.keyed || tidbridge_probe_sb(bridge, (*cu).sb)
+        (*cu).v.keyed || tidbridge_probe_sb(bridge.cast(), (*cu).sb)
     }
 }

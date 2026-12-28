@@ -6,8 +6,7 @@ use crate::consts::{
     INT2OID, INT4OID, SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR,
     SAGG_SUM,
 };
-use crate::par::group::CSiftParGroupBatch;
-use crate::par::group::SIFT_PAR_GROUP_MAX_KEYS;
+use crate::par::group::{CSiftParGroupBatch, SIFT_PAR_GROUP_MAX_KEYS};
 use crate::par::group_key::{CSiftParGroupSpec, CSiftStrRef};
 use crate::par::winpart::SIFT_ERR_SERIAL;
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -51,16 +50,13 @@ const fn plain_col(c: &CSiftAggCol, via: u32) -> bool {
     c.src == SAGG_SRC_ATTR && c.derive == 0 && c.jleaf == 0 && c.scale == 0 && c.attno > 0
 }
 pub unsafe fn sift_par_word_shape(
-    sp_raw: *const c_void,
+    sp_raw: *const CSiftAggSpec,
     via: u32,
     attr_text: bool,
-    sh_raw: *mut c_void,
+    sh_raw: *mut CSiftParWordShape,
 ) -> bool {
     unsafe {
-        let (sp, sh) = (
-            &*sp_raw.cast::<CSiftAggSpec>(),
-            &mut *sh_raw.cast::<CSiftParWordShape>(),
-        );
+        let (sp, sh) = (&*sp_raw, &mut *sh_raw);
         let eligible = !sp.is_table
             && sp.nparts == 0
             && !sp.rows
@@ -83,7 +79,7 @@ pub unsafe fn sift_par_word_shape(
         if !(1..=(SIFT_PAR_WORD_AGGS as i32)).contains(&naggs) || nkeys > max_keys {
             return false;
         }
-        ptr::write_bytes(sh_raw.cast::<CSiftParWordShape>(), 0, 1);
+        ptr::write_bytes(sh_raw, 0, 1);
         sh.nk = nkeys;
         let mut strs = 0u32;
         for (i, c) in sift_pg_base::guard::opt_slice(sp.key, nkeys as usize)
@@ -163,7 +159,7 @@ pub struct RsParWords {
     str_ref: [Vec<CSiftStrRef>; SIFT_PAR_GROUP_MAX_KEYS],
     inl: [Vec<u8>; SIFT_PAR_GROUP_MAX_KEYS],
 }
-pub unsafe fn sift_rs_par_words_new(sh_raw: *const c_void, cap: u32) -> *mut c_void {
+pub unsafe fn sift_rs_par_words_new(sh_raw: *const CSiftParWordShape, cap: u32) -> *mut c_void {
     let sh = unsafe { &*sh_raw.cast::<CSiftParWordShape>() };
     let nk = sh.nk as usize;
     let (gs_nk, strs, nsum) = (usize::from(sh.gs.nk), sh.gs.strs, sh.nsum as usize);
@@ -224,14 +220,14 @@ pub unsafe extern "C" fn sift_rs_par_words_drop(p: *mut c_void) {
         drop(unsafe { Box::from_raw(p.cast::<RsParWords>()) });
     }
 }
-pub unsafe fn sift_rs_par_words_reset(p: *mut c_void) {
+pub unsafe fn sift_rs_par_words_reset(p: *mut RsParWords) {
     let w = unsafe { &mut *p.cast::<RsParWords>() };
     w.n = 0;
     w.serial = false;
     w.full = false;
 }
 pub unsafe fn sift_rs_par_words_sink(
-    arg: *mut c_void,
+    arg: *mut RsParWords,
     bs: *const CSiftBatchSel,
     keyvec: *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
@@ -315,11 +311,11 @@ pub unsafe fn sift_rs_par_words_sink(
         }
     }
 }
-pub unsafe fn sift_rs_par_words_halted(p: *const c_void) -> bool {
+pub unsafe fn sift_rs_par_words_halted(p: *const RsParWords) -> bool {
     let w = unsafe { &*p.cast::<RsParWords>() };
     w.serial || w.full
 }
-pub unsafe fn sift_rs_par_words_refused(p: *const c_void, err: *mut c_void) -> bool {
+pub unsafe fn sift_rs_par_words_refused(p: *const RsParWords, err: *mut c_void) -> bool {
     unsafe {
         let w = &*p.cast::<RsParWords>();
         if w.serial {
@@ -345,7 +341,7 @@ pub unsafe fn sift_rs_par_words_refused(p: *const c_void, err: *mut c_void) -> b
         false
     }
 }
-pub unsafe fn sift_rs_par_words_out(p: *const c_void, out_raw: *mut c_void) {
+pub unsafe fn sift_rs_par_words_out(p: *const RsParWords, out_raw: *mut CSiftParGroupBatch) {
     let (w, out) = unsafe {
         (
             &*p.cast::<RsParWords>(),

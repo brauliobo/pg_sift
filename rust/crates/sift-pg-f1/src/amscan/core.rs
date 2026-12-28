@@ -19,7 +19,7 @@ use crate::scan::source::{
     sift_col_counters, sift_col_sel_count, sift_rs_col_close, sift_rs_col_next, sift_rs_col_sel_all,
 };
 use crate::scan::{bit_clear, bit_test, check_status, palloc_try, repalloc_try};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
@@ -313,8 +313,8 @@ unsafe fn col_unordered_next(
 }
 pub unsafe fn sift_rs_col_getbitmap_inner(
     scan: *mut sift_abi::HostIndexScan,
-    tbm: *mut c_void,
-    out: &mut i64,
+    tbm: *mut sift_abi::handles::TIDBitmap,
+    out: *mut i64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -335,7 +335,7 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
             )?;
             if (*so).ndtids > 0 {
                 check_status(tbm_add_tuples_try(
-                    tbm,
+                    tbm.cast(),
                     (*so).dtids,
                     (*so).ndtids as i32,
                     true,
@@ -353,7 +353,12 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
                     if (*so).tids.is_null() {
                         check_status(palloc_try(bytes, &mut np, err))?;
                     } else {
-                        check_status(repalloc_try((*so).tids as *mut c_void, bytes, &mut np, err))?;
+                        check_status(repalloc_try(
+                            ((*so).tids as *mut u8).cast(),
+                            bytes,
+                            &mut np,
+                            err,
+                        ))?;
                     }
                     (*so).tids = np as *mut CItemPointerData;
                 }
@@ -371,7 +376,7 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
                     continue;
                 }
                 check_status(tbm_add_tuples_try(
-                    tbm,
+                    tbm.cast(),
                     (*so).tids,
                     sel.count as i32,
                     (*so).recheck,
@@ -418,9 +423,9 @@ pub unsafe fn sift_rs_col_gettuple_inner(
 }
 pub unsafe fn sift_rs_col_amrescan(
     scan: *mut sift_abi::HostIndexScan,
-    keys: *const c_void,
+    keys: *const sift_abi::handles::ScanKeyData,
     _nkeys: c_int,
-    _orderbys: *const c_void,
+    _orderbys: *const sift_abi::handles::ScanKeyData,
     _norderbys: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -429,7 +434,7 @@ pub unsafe fn sift_rs_col_amrescan(
         if let Err(st) = col_scan_end_impl(so, true, err) {
             return st;
         }
-        amrescan_copy_keys(scan, keys);
+        amrescan_copy_keys(scan, keys.cast());
         SiftStatus::Ok
     }
 }
@@ -456,12 +461,12 @@ pub unsafe fn sift_rs_col_amendscan(
     }
 }
 pub unsafe fn sift_col_returns_str(
-    desc: *const c_void,
+    desc: *const sift_abi::PgTupleDesc,
     a: c_int,
     nleaves: c_int,
     json: bool,
 ) -> bool {
-    unsafe { returns_str_pg(desc, a, nleaves, json) }
+    unsafe { returns_str_pg(desc.cast(), a, nleaves, json) }
 }
 pub unsafe fn sift_rs_col_ammarkpos(
     scan: *mut sift_abi::HostIndexScan,
@@ -489,7 +494,5 @@ pub unsafe fn sift_rs_col_amrestrpos(
         SiftStatus::Ok
     }
 }
-pub use crate::amscan::core::{
-    sift_rs_col_getbitmap_inner as sift_rs_col_amgetbitmap,
-    sift_rs_col_gettuple_inner as sift_rs_col_amgettuple,
-};
+pub use crate::amscan::core::sift_rs_col_getbitmap_inner as sift_rs_col_amgetbitmap;
+pub use crate::amscan::core::sift_rs_col_gettuple_inner as sift_rs_col_amgettuple;

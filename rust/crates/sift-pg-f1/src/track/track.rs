@@ -136,7 +136,7 @@ fn track_state(
 ) -> Result<(bool, [bool; 2], [u32; 2]), SiftError> {
     unsafe {
         let g = &mut *TRACK_G.0.get();
-        let ring = g.ring_buf.as_mut_ptr().cast::<c_void>();
+        let ring = g.ring_buf.as_mut_ptr().cast();
         let memo_gen = sift_r3_trk_catmemo_begin(ring);
         let heap_oid = sift_r3_trk_relid(heap);
         let idx_oid = sift_r3_trk_relid(index);

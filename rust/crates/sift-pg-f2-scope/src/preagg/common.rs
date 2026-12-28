@@ -67,9 +67,7 @@ pub(crate) unsafe fn read_sec_pod<T: Default>(sec: *const c_void, len: u64) -> O
     Some(unsafe { read_pod(sec.cast::<u8>()) })
 }
 #[cfg(feature = "testing")]
-pub use sift_pg_f2_storage::host::SiftPreaggReadStats;
-#[cfg(feature = "testing")]
-pub use sift_pg_f2_storage::host::SiftPreaggRefreshStats;
+pub use sift_pg_f2_storage::host::{SiftPreaggReadStats, SiftPreaggRefreshStats};
 #[cfg(feature = "testing")]
 const _: () = assert!(core::mem::size_of::<SiftPreaggRefreshStats>() == 24 * 8);
 #[cfg(feature = "testing")]
@@ -106,8 +104,8 @@ unsafe extern "C" {
         a1: usize,
     ) -> *mut core::ffi::c_void;
     pub fn sift_manifest_read_parts(
-        a0: *mut core::ffi::c_void,
-        a1: *const core::ffi::c_void,
+        a0: *mut sift_abi::HostRel,
+        a1: *const sift_abi::handles::SiftPartitionEntry,
         a2: *mut core::ffi::c_int,
     ) -> *mut core::ffi::c_void;
     pub fn sift_uncommitted_guard_track_part(
@@ -130,21 +128,27 @@ pub use crate::pg::externs::{
 };
 #[inline]
 pub unsafe fn sift_part_granule_dir(
-    a0: *mut core::ffi::c_void,
+    a0: *mut sift_abi::HostRel,
     a1: *mut sift_pg_col::host::types::CSiftPart,
 ) -> *const core::ffi::c_void {
-    unsafe { crate::host::sift_part_granule_dir(a0, a1.cast_const()).cast_const() }
+    unsafe {
+        crate::host::sift_part_granule_dir(a0, a1.cast_const())
+            .cast_const()
+            .cast()
+    }
 }
 #[inline]
 pub unsafe fn sift_part_read_granule_into(
-    a0: *mut core::ffi::c_void,
-    a1: *const core::ffi::c_void,
+    a0: *mut sift_abi::HostRel,
+    a1: *const sift_abi::handles::SiftPart,
     a2: u32,
     a3: *const bool,
     a4: *const core::ffi::c_void,
-    a5: *mut core::ffi::c_void,
+    a5: *mut core::ffi::c_char,
 ) {
-    unsafe { crate::host::sift_part_read_granule_into(a0, a1, a2, a3, a4, a5.cast()) };
+    unsafe {
+        crate::host::sift_part_read_granule_into(a0, a1.cast(), a2, a3, a4.cast(), a5.cast())
+    };
 }
 pub use crate::abi::consts::ACCESS_SHARE_LOCK;
 pub use crate::f2::consts::DERIVED_DICT_BYTES;
@@ -172,10 +176,9 @@ pub use crate::f2::consts::{
 pub const SIFT_DERIVED_LIST_REFS: u16 = 2;
 pub const SIFT_DERIVED_LOOKUP_REFS: u32 = 128;
 pub const SIFT_DERIVED_PART_ID: u32 = 1;
-pub use crate::f2::consts::SIFT_DICT_KIND_STR;
 pub use crate::f2::consts::{
     SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_READY, SIFT_DERIVED_RETAINED,
-    SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV,
+    SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV, SIFT_DICT_KIND_STR,
 };
 pub const SIFT_DPART_LINEAGE: core::ffi::c_int = 4;
 pub const SIFT_DPART_REBUILD: core::ffi::c_int = 5;
@@ -212,11 +215,7 @@ pub const SIFT_PCOND_NOTNULL: u8 = 8;
 pub const SIFT_PCOND_VAL_I64: u8 = 1;
 pub use crate::f2::consts::{
     SIFT_PDIM_MONTH, SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64,
-};
-pub use crate::f2::consts::{
     SIFT_PREAGG_GRANULE, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
-};
-pub use crate::f2::consts::{
     SIFT_PREAGG_PART, SIFT_ROCOMPAT_SCOPE_BASE_ROWS, SIFT_SEC_FLAG_BLOCKED,
     SIFT_SEC_FLAG_COMPRESSED,
 };

@@ -182,7 +182,7 @@ pub(crate) fn segw_write_dicts(
         offs[0..4].copy_from_slice(&DICTS_MAGIC.to_ne_bytes());
         offs[4..8].copy_from_slice(&(ncols as u32).to_ne_bytes());
         segw_sw_pad8(w.sw)?;
-        let start_off = sift_sw_tell(w.sw);
+        let start_off = sift_sw_tell(w.sw.cast());
         sec.off = start_off;
         let mut plan = DictPlan {
             extra: vec![0; ncols],
@@ -260,7 +260,7 @@ pub(crate) fn segw_write_dicts(
         spool.flush(w.sw)?;
         segw_sw_pad8(w.sw)?;
         segw_write_points(w, sec)?;
-        sec.len = sift_sw_tell(w.sw) - sec.off;
+        sec.len = sift_sw_tell(w.sw.cast()) - sec.off;
         Ok(())
     }
 }

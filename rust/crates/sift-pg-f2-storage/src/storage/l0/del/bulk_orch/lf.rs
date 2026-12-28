@@ -10,7 +10,6 @@ use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset;
 use crate::f2::storage::root::pg_prims::{VacReadGuard, mf_read_parts};
 use crate::storage::l0::del::bulk_orch::api::*;
 use crate::storage::l0::del::bulk_orch::*;
-use sift_pg_base::zero::FromZeros;
 struct LfWork {
     out: CPartDesc,
     append: *mut CDvAppend,
@@ -25,7 +24,7 @@ pub(super) struct LfAttemptArgs<'a0, 'a1> {
     pub(super) recs_in: *const CPendDelRec,
     pub(super) n_in: c_int,
     pub(super) fold: bool,
-    pub(super) mem: *mut c_void,
+    pub(super) mem: *mut u8,
     pub(super) resolved_out: &'a0 mut c_int,
     pub(super) range_changed: &'a1 mut bool,
 }
@@ -47,7 +46,7 @@ pub(super) unsafe fn lf_attempt(
         let mut guard = UncommittedGuard::new(rel)?;
         let vac_guard = Some(VacReadGuard::begin(rel)?);
         let mut eb = SiftErrBuf::default();
-        let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
+        let mut entry: CSiftPartitionEntry = zeroed();
         let mut tv = CPartTailViewBuf([0; 264]);
         let (mut ver, mut cd_appends, mut snap_ok) = (0u64, 0u64, false);
         check_st(
@@ -130,7 +129,7 @@ pub(super) unsafe fn lf_attempt(
         let mut done = vec![false; comb.n.max(1) as usize];
         let mut work: Vec<LfWork> = (0..nparts.max(0))
             .map(|_| LfWork {
-                out: FromZeros::new_zeroed(),
+                out: zeroed(),
                 append: ptr::null_mut(),
                 orig_stream_len: 0,
                 marks: 0,
@@ -163,26 +162,25 @@ pub(super) unsafe fn lf_attempt(
                     }
                     w.append = try_prepare_dv_delta(d, &hit, pcx.old)?;
                     if w.append.is_null() {
-                        {
-                            let __a = WriteMergedDvArgs::new(
-                                hit.ngranules,
-                                hit.grows,
-                                &mut dv_gen_cur,
-                                &mut gen_end,
-                                (nparts as usize - p) as u64,
-                                guard.ptr,
-                                &mut w.out,
-                            );
-                            write_merged_dv(
-                                rel,
-                                part_id as u32,
-                                d,
-                                hit.dead_rows,
-                                hit.mk,
-                                hit.nm,
-                                __a,
-                            )
-                        }?;
+                        let rem = (nparts as usize - p) as u64;
+                        let args = WriteMergedDvArgs::new(
+                            hit.ngranules,
+                            hit.grows,
+                            &mut dv_gen_cur,
+                            &mut gen_end,
+                            rem,
+                            guard.ptr.cast(),
+                            &mut w.out,
+                        );
+                        write_merged_dv(
+                            rel,
+                            part_id as u32,
+                            d,
+                            hit.dead_rows,
+                            hit.mk,
+                            hit.nm,
+                            args,
+                        )?;
                     }
                     resolved += hit.nm;
                 }
@@ -210,7 +208,7 @@ pub(super) unsafe fn lf_attempt(
             active: true,
             is_pair: true,
         };
-        let mut now_entry: CSiftPartitionEntry = FromZeros::new_zeroed();
+        let mut now_entry: CSiftPartitionEntry = zeroed();
         let mut now_tv = CPartTailViewBuf([0; 264]);
         let mut raced = false;
         if !key_hi.is_null() && !route_check(rel, part_id, key_lo, key_hi, &mut now_entry)? {
@@ -319,7 +317,7 @@ pub(super) unsafe fn lf_attempt(
             npin = np;
             pend_rb.pend_base = pb;
         }
-        let mut updated: Vec<CPartDesc> = vec![FromZeros::new_zeroed(); nparts.max(1) as usize];
+        let mut updated: Vec<CPartDesc> = vec![zeroed(); nparts.max(1) as usize];
         let (mut nupdated, mut rel_ext, mut nrel) = (0, ptr::null_mut(), 0);
         if fold_pd {
             append_pend_release_extents(
@@ -350,31 +348,29 @@ pub(super) unsafe fn lf_attempt(
                 sift_r3_dv_extents_push(rel, d, &mut rel_ext, &mut nrel)?;
             }
         }
-        build_stage_and_commit(
-            crate::storage::l0::del::bulk_orch::BuildStageAndCommitArgs {
-                rel,
-                part_id,
-                key_lo,
-                entry: &now_entry,
-                tv: &now_tv,
-                updated: &updated,
-                nupdated,
-                rel_ext,
-                nrel,
-                fold: fold_pd,
-                keep: comb.keep,
-                nsettle,
-                nin_recs,
-                waiting,
-                nwaiting,
-                wait,
-                suffix,
-                nsuffix,
-                tail_wait: snap.tail_wait,
-                guard: &mut guard,
-                pend_rb: &mut pend_rb,
-            },
-        )?;
+        build_stage_and_commit(BuildStageAndCommitArgs {
+            rel,
+            part_id,
+            key_lo,
+            entry: &now_entry,
+            tv: &now_tv,
+            updated: &updated,
+            nupdated,
+            rel_ext,
+            nrel,
+            fold: fold_pd,
+            keep: comb.keep,
+            nsettle,
+            nin_recs,
+            waiting,
+            nwaiting,
+            wait,
+            suffix,
+            nsuffix,
+            tail_wait: snap.tail_wait,
+            guard: &mut guard,
+            pend_rb: &mut pend_rb,
+        })?;
         if !fold_pd {
             append_pd_recs(rel, part_id, key_lo, comb.keep, comb.nkeep, 0)?;
             append_pd_recs(rel, part_id, key_lo, waiting, nwaiting, wait)?;

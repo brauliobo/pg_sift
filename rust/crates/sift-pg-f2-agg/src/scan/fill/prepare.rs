@@ -418,7 +418,7 @@ pub(crate) unsafe fn fold_prepare_impl(
                         cr.valid.fill(0);
                         let buf = ensure_col_buf(s, c, &mut *err);
                         return_on_error!(err, false);
-                        cr.vec.data = buf;
+                        cr.vec.data = buf.cast();
                         cr.vec.valid = cr.valid.as_mut_ptr();
                         cr.vec.nan = ptr::null_mut();
                         cr.vec.all_valid = false;

@@ -2,12 +2,12 @@ use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::group::abi::CSiftAggGroup;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::agg::SIFT_TWO_BIN_MAX_CLAUSES;
 use sift_abi::agg::{
-    SAGG_COUNT, SAGG_COUNT_STAR, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW,
+    SAGG_COUNT, SAGG_COUNT_STAR, SIFT_TWO_BIN_MAX_CLAUSES, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL,
+    SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW,
 };
-use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::float::f8_cmp;
+use sift_abi::handles::SiftAggGroup;
 use sift_abi::pg::{FLOAT4OID, INT2OID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::sys::pg_layout;
@@ -26,12 +26,12 @@ pub use crate::spill::rows_abi::SiftVec;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct TwoIn {
-    pub expr: *mut c_void,
+    pub expr: *mut sift_abi::PgNode,
     pub typid: u32,
     pub vtype: i32,
     pub typlen: i16,
     pub typbyval: bool,
-    pub data: *mut c_void,
+    pub data: *mut u8,
     pub valid: [u64; SIFT_VEC_WORDS],
     pub all_valid: bool,
 }
@@ -40,7 +40,7 @@ pub struct TwoIn {
 pub struct TwoFold {
     pub group: *mut c_void,
     pub econtext: *mut sift_abi::PgExprContext,
-    pub bcx: *mut c_void,
+    pub bcx: *mut sift_abi::HostMemCtx,
     pub ninputs: i32,
     pub inp: *mut TwoIn,
     pub vec: *mut SiftVec,
@@ -84,7 +84,7 @@ use crate::leaf::{
     sift_r3_tf_set_outer_tuple, sift_r3_tf_slot_getattr,
 };
 #[inline]
-unsafe fn rd<T: Copy>(base: *const c_void, off: usize) -> T {
+unsafe fn rd<T: Copy>(base: *const u8, off: usize) -> T {
     unsafe { ptr::read(base.byte_add(off).cast::<T>()) }
 }
 fn direct_compare(t: &TwoDirectTest, values: *const usize, nulls: *const bool) -> bool {
@@ -167,11 +167,11 @@ pub unsafe fn sift_two_fold_direct_spine(inputs: *const TwoDirectInput, input: c
 pub unsafe fn sift_two_fold_direct_const(
     inputs: *const TwoDirectInput,
     input: c_int,
-) -> *const c_void {
+) -> *const sift_abi::handles::Const {
     unsafe {
         let inp = &*inputs.add(input as usize);
         if !inp.has_var && inp.ntests == 0 {
-            inp.otherwise_node
+            inp.otherwise_node.cast()
         } else {
             ptr::null()
         }
@@ -267,12 +267,12 @@ unsafe fn flush_fold(f: &mut TwoFold, err: *mut SiftErrBuf) -> SiftStatus {
             };
         }
         crate::try_status!(sift_r3_tf_flush(SiftR3TfFlushArgs {
-            group: f.group,
-            bs: f.bs,
+            group: f.group.cast(),
+            bs: f.bs.cast(),
             n,
-            keyvec: f.keyvec,
-            argvec: f.argvec,
-            bcx: f.bcx,
+            keyvec: f.keyvec.cast(),
+            argvec: f.argvec.cast(),
+            bcx: f.bcx.cast(),
             econtext: f.econtext,
             err
         }));
@@ -362,7 +362,11 @@ unsafe fn eval_spine_slot(
             (*d_out, isnull) = match eval_fold_expr(
                 f.econtext,
                 ptr::null_mut(),
-                if reset_ecxt { spine } else { ptr::null_mut() },
+                if reset_ecxt {
+                    spine.cast()
+                } else {
+                    ptr::null_mut()
+                },
                 (*f.inp.add(idx)).expr,
                 reset_ecxt,
             ) {
@@ -441,9 +445,16 @@ pub unsafe fn sift_rs_two_fold_merge_vecs(
         }
         crate::try_status!(flush_fold(&mut *(f), err));
         crate::try_status!(if distinct >= 0 {
-            sift_r3_tf_merge_dist((*f).group, distinct, keyvec, dist_arg, n, err)
+            sift_r3_tf_merge_dist(
+                (*f).group.cast(),
+                distinct,
+                keyvec.cast(),
+                dist_arg.cast(),
+                n,
+                err,
+            )
         } else {
-            sift_r3_tf_merge_cells((*f).group, keyvec, acc, n, err)
+            sift_r3_tf_merge_cells((*f).group.cast(), keyvec.cast(), acc.cast(), n, err)
         });
         (*f).cells += cells;
         SiftStatus::Ok
@@ -485,7 +496,7 @@ pub unsafe fn sift_rs_two_fold_values(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_r3_tf_set_outer_tuple((*f).econtext, spine);
+        sift_r3_tf_set_outer_tuple((*f).econtext, spine.cast());
         fold_row_in_bcx(f, err, |i, d_out, isnull_out| {
             let inp = &*inputs.add(i);
             let mut nonnull = false;
@@ -531,8 +542,14 @@ pub unsafe fn sift_rs_two_fold_cell(
     unsafe {
         fold_row_in_bcx(f, err, |i, d_out, isnull_out| {
             crate::common::status(
-                eval_fold_expr((*f).econtext, cell, spine, (*(*f).inp.add(i)).expr, false)
-                    .map(|pair| (*d_out, *isnull_out) = pair),
+                eval_fold_expr(
+                    (*f).econtext,
+                    cell.cast(),
+                    spine.cast(),
+                    (*(*f).inp.add(i)).expr,
+                    false,
+                )
+                .map(|pair| (*d_out, *isnull_out) = pair),
                 err,
             )
         })
@@ -545,13 +562,13 @@ pub unsafe fn sift_rs_two_fold_finish(
 ) -> SiftStatus {
     unsafe {
         crate::try_status!(flush_fold(&mut *(f), err));
-        crate::try_status!(sift_r3_tf_group_finish((*f).group, err));
+        crate::try_status!(sift_r3_tf_group_finish((*f).group.cast(), err));
         *out_group = (*f).group;
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_two_fold_group(f: *mut TwoFold) -> *mut c_void {
-    unsafe { (*f).group }
+pub unsafe extern "C" fn sift_two_fold_group(f: *mut TwoFold) -> *mut SiftAggGroup {
+    unsafe { (*f).group.cast() }
 }
 pub unsafe fn sift_two_fold_cells(f: *const TwoFold) -> u64 {
     unsafe { (*f).cells }
@@ -563,10 +580,10 @@ pub fn sift_two_fold_stream_parallel_batches(f: &TwoFold) -> u64 {
     f.stream_parallel_batches
 }
 pub unsafe fn sift_rs_two_fold_outer_spec(
-    spec: *const c_void,
-    plan: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    plan: *const sift_abi::handles::Plan,
     left_spine: bool,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out_spec: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -580,7 +597,7 @@ pub unsafe fn sift_rs_two_fold_outer_spec(
             err
         ));
         let naggs: i32 = (*outer_spec.cast::<CSiftAggSpec>()).naggs;
-        let rewrite_dist_id: u64 = rd(plan, PLAN_REWRITE_DIST_ID);
+        let rewrite_dist_id: u64 = rd(plan.cast(), PLAN_REWRITE_DIST_ID);
         let plan_aggs = plan.cast::<u8>().add(PLAN_AGG);
         for j in 0..naggs {
             if ((rewrite_dist_id >> j) & 1) != 0 {
@@ -594,7 +611,7 @@ pub unsafe fn sift_rs_two_fold_outer_spec(
             }
         }
         (*outer_spec.cast::<CSiftAggSpec>()).agg = outer_aggs.cast();
-        *out_spec = outer_spec;
+        *out_spec = outer_spec.cast();
         SiftStatus::Ok
     }
 }
@@ -607,7 +624,7 @@ pub unsafe fn sift_rs_two_fold_arm(
     unsafe {
         loop {
             let mut cell = ptr::null_mut();
-            crate::try_status!(sift_r3_tf_exec_arm_next(arm, &mut cell, err));
+            crate::try_status!(sift_r3_tf_exec_arm_next(arm.cast(), &mut cell, err));
             if cell.is_null() {
                 return SiftStatus::Ok;
             }
@@ -619,14 +636,14 @@ pub unsafe fn sift_rs_two_fold_arm(
                     err
                 ));
             } else {
-                crate::try_status!(sift_r3_tf_hash_probe(hash, cell.cast(), err));
+                crate::try_status!(sift_r3_tf_hash_probe(hash.cast(), cell.cast(), err));
                 loop {
                     let mut spine = ptr::null_mut();
-                    crate::try_status!(sift_r3_tf_hash_next(hash, &mut spine, err));
+                    crate::try_status!(sift_r3_tf_hash_next(hash.cast(), &mut spine, err));
                     if spine.is_null() {
                         break;
                     }
-                    crate::try_status!(sift_rs_two_fold_cell(fold, cell.cast(), spine, err));
+                    crate::try_status!(sift_rs_two_fold_cell(fold, cell.cast(), spine.cast(), err));
                 }
             }
         }

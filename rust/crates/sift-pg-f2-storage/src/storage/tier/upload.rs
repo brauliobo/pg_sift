@@ -4,9 +4,9 @@ pub(crate) use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_MISMATCH, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
 };
 use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo, sift_tier_key_ok};
-pub(crate) use crate::f2::storage::tier::obj::{SiftRemotePartHeaderC, SiftTierPartRefC};
 pub(crate) use crate::f2::storage::tier::obj::{
-    sift_tier_obj_build, sift_tier_obj_build_v2, sift_tier_obj_free,
+    SiftRemotePartHeaderC, SiftTierPartRefC, sift_tier_obj_build, sift_tier_obj_build_v2,
+    sift_tier_obj_free,
 };
 pub(crate) use crate::f2::storage::tier::obj_parse::{
     SiftTierObjParseV2RootArgs, sift_tier_obj_parse_header, sift_tier_obj_parse_tail,
@@ -156,7 +156,7 @@ pub(crate) fn header_names_ref(
 fn same_bytes(
     be: *mut CTierBackend,
     key: *const c_char,
-    src: *const c_void,
+    src: *const u8,
     off: u64,
     n: u64,
     tier_err: *mut SiftTierErrC,
@@ -165,7 +165,7 @@ fn same_bytes(
         let mut want = vec![0u8; n as usize];
         let mut got = vec![0u8; n as usize];
         sift_pg_base::host_result!(sift_r3_tier_src_read_try(
-            src,
+            src.cast(),
             off,
             n,
             want.as_mut_ptr().cast()
@@ -264,12 +264,12 @@ fn check_stored(
                 ),
             ));
         }
-        let src_ptr = (&raw const obj.src_len).cast::<c_void>();
+        let src_ptr = (&raw const obj.src_len).cast::<u8>();
         if obj.is_v2 {
             let rc2 = same_bytes(
                 be,
                 key,
-                src_ptr,
+                src_ptr.cast(),
                 obj.root_off,
                 u64::from(obj.root_len),
                 tier_err,
@@ -281,7 +281,7 @@ fn check_stored(
             let rc2 = same_bytes(
                 be,
                 key,
-                src_ptr,
+                src_ptr.cast(),
                 0,
                 size_of::<SiftRemotePartHeaderC>() as u64,
                 tier_err,
@@ -289,7 +289,14 @@ fn check_stored(
             if rc2 != SIFT_TIER_OK {
                 return Ok(rc2);
             }
-            let rc3 = same_bytes(be, key, src_ptr, obj.hdr.footer_off, obj.tail_len, tier_err)?;
+            let rc3 = same_bytes(
+                be,
+                key,
+                src_ptr.cast(),
+                obj.hdr.footer_off,
+                obj.tail_len,
+                tier_err,
+            )?;
             if rc3 != SIFT_TIER_OK {
                 return Ok(rc3);
             }
@@ -574,7 +581,11 @@ pub unsafe fn sift_rs_tier_check_object(
             if rc == SIFT_TIER_OK {
                 rc = header_names_ref(&hdr, r, ks, tier_err);
             }
-            for p in [image.cast::<c_void>(), iranges.cast(), rentries.cast()] {
+            for p in [
+                image.cast::<u8>(),
+                iranges.cast::<u8>(),
+                rentries.cast::<u8>(),
+            ] {
                 sift_pg_base::guard::free_opt(p);
             }
             if rc == SIFT_TIER_OK {

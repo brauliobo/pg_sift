@@ -1,8 +1,7 @@
-use crate::hooks::sift_rs_un_test_dim_rcol_attr_ok;
 use crate::hooks::{
     SiftRsUnTestDimOuterHdrOkArgs, SiftRsUnTestDimOuterKeyOkArgs,
     sift_rs_un_test_dim_direct_key_status, sift_rs_un_test_dim_outer_hdr_ok,
-    sift_rs_un_test_dim_outer_key_ok,
+    sift_rs_un_test_dim_outer_key_ok, sift_rs_un_test_dim_rcol_attr_ok,
 };
 use crate::plan::abi::join::CSiftAggExistsTestDim;
 use crate::plan::abi::unnest::{
@@ -13,16 +12,23 @@ use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
 use crate::plan::pb::cost::cte_root_rs;
 use crate::plan::unnest::exists::plan::{UnnestTestInfoInnerArgs, unnest_test_info_inner};
+use crate::plan::unnest::host::UNNEST_TAG_AGGREF as TAG_AGGREF;
+use crate::plan::unnest::host::UNNEST_TAG_FROMEXPR as TAG_FROMEXPR;
+use crate::plan::unnest::host::UNNEST_TAG_JOINEXPR as TAG_JOINEXPR;
+use crate::plan::unnest::host::UNNEST_TAG_NULLTEST as TAG_NULLTEST;
+use crate::plan::unnest::host::UNNEST_TAG_PARAM as TAG_PARAM;
+use crate::plan::unnest::host::UNNEST_TAG_PHV as TAG_PHV;
+use crate::plan::unnest::host::UNNEST_TAG_RTR as TAG_RTR;
+use crate::plan::unnest::host::UNNEST_TAG_SUBLINK as TAG_SUBLINK;
+use crate::plan::unnest::host::UNNEST_TAG_SUBPLAN as TAG_SUBPLAN;
+use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
+use crate::plan::unnest::host::UNNEST_TAG_WINDOWFUNC as TAG_WINDOWFUNC;
 use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_FROMEXPR as TAG_FROMEXPR,
-    UNNEST_TAG_JOINEXPR as TAG_JOINEXPR, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
-    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_RTR as TAG_RTR,
-    UNNEST_TAG_SUBLINK as TAG_SUBLINK, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
-    UNNEST_TAG_VAR as TAG_VAR, UNNEST_TAG_WINDOWFUNC as TAG_WINDOWFUNC, bms_is_member,
-    bms_next_member, bms_overlap, cb_finish, check_stack_and_interrupts, expr_collation,
-    expr_typmod, get_tle_by_resno, lappend, list_len, list_make2, list_nth, make_ands_explicit,
-    make_bool_const, make_var, mutator_recurse, node_inspect, pg_copy, pg_equal,
+    bms_is_member, bms_next_member, bms_overlap, cb_finish, check_stack_and_interrupts,
+    expr_collation, expr_typmod, get_tle_by_resno, lappend, list_len, list_make2, list_nth,
+    make_ands_explicit, make_bool_const, make_var, mutator_recurse, node_inspect, pg_copy,
+    pg_equal,
 };
 use crate::plan::unnest::host_plan::{agg_key_unique_on, agg_plan_view, pgexpr_vars};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -36,35 +42,36 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::SIFT_STAR_MAX_KEYS;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 struct TestResCtx {
-    p: *mut c_void,
+    p: *mut sift_abi::PgNode,
     td: *const CSiftAggExistsTestDim,
     cols: [CSiftAggCol; SIFT_AGG_MAX_COLS],
-    src: [*mut c_void; SIFT_AGG_MAX_COLS],
+    src: [*mut sift_abi::PgNode; SIFT_AGG_MAX_COLS],
     ncols: usize,
     ok: bool,
 }
 fn semi_chained_key_rel(
     root: *mut sift_abi::HostPlannerInfo,
-    relids: *const c_void,
+    relids: *const sift_abi::PgBitmapset,
 ) -> Result<u32, SiftError> {
     let mut pr = requests::PlannerInfo::default();
     pr.arg0 = root.cast();
     let pinfo = pr.execute()?;
-    if bms_overlap(relids, pinfo.arg4)? {
+    if bms_overlap(relids.cast(), pinfo.arg4.cast())? {
         return Ok(0);
     }
     let join_info = pinfo.arg5;
-    let nji = list_len(join_info)?;
-    let (mut krelid, mut r) = (0u32, -1i32);
+    let nji = list_len(join_info.cast())?;
+    let mut krelid = 0u32;
+    let mut r = -1i32;
     loop {
-        r = bms_next_member(relids, r)?;
+        r = bms_next_member(relids.cast(), r)?;
         if r < 0 {
             break;
         }
         let mut semi = false;
         for i in 0..nji {
-            let sj = node_inspect(list_nth(join_info, i)?)?;
-            if sj.i32s[0] == JOIN_SEMI && bms_is_member(r, sj.ptrs[0])? {
+            let sj = node_inspect(list_nth(join_info.cast(), i)?)?;
+            if sj.i32s[0] == JOIN_SEMI && bms_is_member(r, sj.ptrs[0].cast())? {
                 semi = true;
             }
         }
@@ -77,26 +84,26 @@ fn semi_chained_key_rel(
     }
     Ok(krelid)
 }
-fn cte_semi_key_rtr(n: *const c_void) -> Result<u32, SiftError> {
+fn cte_semi_key_rtr(n: *const sift_abi::PgNode) -> Result<u32, SiftError> {
     check_stack_and_interrupts()?;
-    let ni = node_inspect(n)?;
+    let ni = node_inspect(n.cast())?;
     if ni.tag == TAG_RTR {
         return Ok(ni.i32s[0] as u32);
     }
     if ni.tag == TAG_FROMEXPR {
-        if list_len(ni.ptrs[0])? == 1 {
-            return cte_semi_key_rtr(list_nth(ni.ptrs[0], 0)?);
+        if list_len(ni.ptrs[0].cast())? == 1 {
+            return cte_semi_key_rtr(list_nth(ni.ptrs[0].cast(), 0)?.cast());
         }
         return Ok(0);
     }
     if ni.tag == TAG_JOINEXPR && ni.i32s[0] == JOIN_SEMI {
-        return cte_semi_key_rtr(ni.ptrs[0]);
+        return cte_semi_key_rtr(ni.ptrs[0].cast());
     }
     Ok(0)
 }
 fn test_dim_cte_source(
     root: *mut sift_abi::HostPlannerInfo,
-    rte: *mut c_void,
+    rte: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::HostPlannerInfo, SiftError> {
     let source = cte_root_rs(root, rte.cast());
     if source.is_null() {
@@ -114,18 +121,23 @@ fn test_dim_cte_source(
     if bad {
         return Ok(ptr::null_mut());
     }
-    let jt = node_inspect(qn.ptrs[0])?;
-    if list_len(jt.ptrs[0])? == 1 && cte_semi_key_rtr(list_nth(jt.ptrs[0], 0)?)? > 0 {
+    let jt = node_inspect(qn.ptrs[0].cast_const().cast())?;
+    if list_len(jt.ptrs[0].cast())? == 1
+        && cte_semi_key_rtr(list_nth(jt.ptrs[0].cast(), 0)?.cast())? > 0
+    {
         Ok(source)
     } else {
         Ok(ptr::null_mut())
     }
 }
-unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p)?;
+unsafe fn test_dim_outer_ok(
+    p: *mut crate::plan::abi::rewrite::CAggPlan,
+    md: c_int,
+) -> Result<bool, SiftError> {
+    let pv = agg_plan_view(p);
     unsafe {
         let x = &*(*pv.xseed);
-        let dlen = list_len(*pv.dim_rels)?;
+        let dlen = list_len((*pv.dim_rels).cast())?;
         if md < 0 || md >= x.nmain || dlen <= md {
             return Ok(false);
         }
@@ -142,7 +154,7 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
         }) {
             return Ok(false);
         }
-        let drel = list_nth(*pv.dim_rels, md)?;
+        let drel = list_nth((*pv.dim_rels).cast(), md)?;
         let mut dr = requests::RelationPaths::default();
         dr.arg0 = drel;
         let di = dr.execute()?;
@@ -155,15 +167,15 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
                 fr.i32s[0] = 1;
                 fr.u32s[0] = drel_relid;
                 let rte = fr.execute()?.arg0;
-                source = test_dim_cte_source(*pv.root, rte)?;
+                source = test_dim_cte_source(*pv.root, rte.cast())?;
                 if source.is_null() {
                     return Ok(false);
                 }
                 let mut spr = requests::PlannerInfo::default();
                 spr.arg0 = source.cast();
                 let sparse = spr.execute()?.arg0;
-                let sjt = node_inspect(node_inspect(sparse)?.ptrs[0])?;
-                let kr = cte_semi_key_rtr(list_nth(sjt.ptrs[0], 0)?)?;
+                let sjt = node_inspect(node_inspect(sparse)?.ptrs[0].cast_const().cast())?;
+                let kr = cte_semi_key_rtr(list_nth(sjt.ptrs[0].cast(), 0)?.cast())?;
                 let mut br = requests::PlannerRelation::default();
                 br.arg0 = source.cast();
                 br.i32s[0] = 2;
@@ -173,7 +185,7 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
                 (drel, drel_relid)
             }
         } else if di.i32s[1] == RELOPT_JOINREL {
-            let kr = semi_chained_key_rel(*pv.root, di.arg0)?;
+            let kr = semi_chained_key_rel(*pv.root, di.arg0.cast())?;
             let br = if kr != 0 {
                 let mut r = requests::PlannerRelation::default();
                 r.arg0 = (*pv.root).cast();
@@ -209,7 +221,7 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
         }; SIFT_STAR_MAX_KEYS];
         let mut nk = 0usize;
         for k in 0..mxd.nkeys as usize {
-            let in_drel = drel_relid == 0 && bms_is_member(mxd.kvarno[k] as i32, di.arg0)?;
+            let in_drel = drel_relid == 0 && bms_is_member(mxd.kvarno[k] as i32, di.arg0.cast())?;
             if !sift_rs_un_test_dim_outer_key_ok(SiftRsUnTestDimOuterKeyOkArgs {
                 kx: mxd.kx[k],
                 kres: mxd.kres[k],
@@ -232,8 +244,8 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
                 spr.arg0 = source.cast();
                 let sparse = spr.execute()?.arg0;
                 let tl = node_inspect(sparse)?.ptrs[2];
-                let te = node_inspect(get_tle_by_resno(tl, attno)?)?;
-                let vn = node_inspect(te.ptrs[0])?;
+                let te = node_inspect(get_tle_by_resno(tl.cast(), attno)?.cast())?;
+                let vn = node_inspect(te.ptrs[0].cast_const().cast())?;
                 if vn.tag != TAG_VAR
                     || vn.i32s[2] != 0
                     || vn.i32s[0] as u32 != krelid
@@ -254,20 +266,20 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
                 return Ok(false);
             }
             keys[nk] = CSiftAggKey {
-                expr: make_var(krelid, attno, mxd.ktype[k], -1, coll, 0)?,
+                expr: make_var(krelid, attno, mxd.ktype[k], -1, coll, 0)?.cast(),
                 opno: eq_opr,
                 collid: coll,
                 null_safe: ((mxd.null_safe >> k) & 1) != 0,
             };
             nk += 1;
         }
-        Ok(nk > 0 && agg_key_unique_on(brel, &keys[..nk])?)
+        Ok(nk > 0 && agg_key_unique_on(brel.cast(), &keys[..nk])?)
     }
 }
-unsafe fn res_col(c: &mut TestResCtx, n: *mut c_void) -> Result<c_int, SiftError> {
+unsafe fn res_col(c: &mut TestResCtx, n: *mut sift_abi::PgNode) -> Result<c_int, SiftError> {
     for i in 0..c.ncols {
-        if pg_equal(c.src[i], n)? {
-            return Ok(i as i32);
+        if pg_equal(c.src[i], n.cast())? {
+            return Ok(i as c_int);
         }
     }
     if c.ncols == SIFT_AGG_MAX_COLS {
@@ -275,39 +287,39 @@ unsafe fn res_col(c: &mut TestResCtx, n: *mut c_void) -> Result<c_int, SiftError
     }
     let mut col = CSiftAggCol::default();
     unsafe {
-        if unnest_column_inner(c.p, n, &mut col)? {
+        if unnest_column_inner(c.p.cast(), n, &mut col)? {
             let idx = c.ncols;
-            c.src[idx] = n;
+            c.src[idx] = n.cast();
             c.cols[idx] = col;
             c.ncols += 1;
-            return Ok(idx as i32);
+            return Ok(idx as c_int);
         }
-        let ni = node_inspect(n)?;
+        let ni = node_inspect(n.cast())?;
         if ni.tag != TAG_VAR || ni.i32s[2] != 0 {
             return Ok(-1);
         }
         let varno = ni.i32s[0] as u32;
         let varattno = ni.i32s[1];
         let mut er = requests::RelationPaths::default();
-        er.arg0 = (*c.td).elem_rel;
+        er.arg0 = (*c.td).elem_rel.cast();
         if varno == er.execute()?.i32s[0] as u32 {
             return Ok(-1);
         }
-        let pv = agg_plan_view(c.p)?;
+        let pv = agg_plan_view(c.p.cast());
         let mut fr = requests::RelationPaths::default();
         fr.arg0 = *pv.rel;
         let fact_id = fr.execute()?.i32s[0] as u32;
         if varno == fact_id {
             let mut r1 = requests::PlanAction::default();
             r1.arg0 = c.p;
-            r1.arg1 = n;
+            r1.arg1 = n.cast();
             r1.arg2 = (&raw mut col).cast();
             r1.i32s[0] = 1;
             let ok1 = r1.execute(26)?.u64s[0] != 0;
             let ok2 = if !ok1 {
                 let mut r2 = requests::PlanAction::default();
                 r2.arg0 = c.p;
-                r2.arg1 = n;
+                r2.arg1 = n.cast();
                 r2.arg2 = (&raw mut col).cast();
                 r2.execute(27)?.u64s[0] != 0
             } else {
@@ -326,13 +338,13 @@ unsafe fn res_col(c: &mut TestResCtx, n: *mut c_void) -> Result<c_int, SiftError
         } else {
             let mut sr = requests::PlanAction::default();
             sr.arg0 = c.p;
-            sr.arg1 = n;
+            sr.arg1 = n.cast();
             sr.arg2 = (&raw mut col).cast();
             let star_ok = sr.execute(28)?.u64s[0] != 0;
             let td = &*c.td;
             let dim_ok = col.src != SAGG_SRC_DIM
                 || (col.dim >= td.dim && col.dim < td.dim + td.ndims)
-                || (col.dim < (*(*pv.xseed)).nmain && test_dim_outer_ok(c.p, col.dim)?);
+                || (col.dim < (*(*pv.xseed)).nmain && test_dim_outer_ok(c.p.cast(), col.dim)?);
             if !star_ok
                 || !dim_ok
                 || (col.src != SAGG_SRC_ATTR && col.src != SAGG_SRC_DIM)
@@ -345,32 +357,32 @@ unsafe fn res_col(c: &mut TestResCtx, n: *mut c_void) -> Result<c_int, SiftError
             }
         }
         let idx = c.ncols;
-        c.src[idx] = n;
+        c.src[idx] = n.cast();
         c.cols[idx] = col;
         c.ncols += 1;
-        Ok(idx as i32)
+        Ok(idx as c_int)
     }
 }
 unsafe extern "C" fn res_mutator_cb(
-    mut n: *mut c_void,
+    mut n: *mut sift_abi::PgNode,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
-        let res = (|| -> Result<*mut c_void, SiftError> {
+        let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
             let c = &mut *ctx.cast::<TestResCtx>();
             if n.is_null() || !c.ok {
-                return Ok(n);
+                return Ok(n.cast());
             }
-            let ni = node_inspect(n)?;
-            let pv = agg_plan_view(c.p)?;
+            let ni = node_inspect(n.cast())?;
+            let pv = agg_plan_view(c.p.cast());
             if ni.tag == TAG_PHV {
                 let mut pr = requests::PlanAction::default();
                 pr.arg0 = (*pv.root).cast();
-                pr.arg1 = n;
+                pr.arg1 = n.cast();
                 if pr.execute(37)?.u64s[0] != 0 {
-                    return run_res_mutator(ni.ptrs[0], c);
+                    return run_res_mutator(ni.ptrs[0].cast(), c);
                 }
             }
             if matches!(
@@ -380,15 +392,15 @@ unsafe extern "C" fn res_mutator_cb(
                 if ni.tag != TAG_PARAM || ni.i32s[0] != PARAM_EXTERN {
                     c.ok = false;
                 }
-                return Ok(n);
+                return Ok(n.cast());
             }
             if ni.tag == TAG_NULLTEST && ni.i32s[1] == 0 {
                 let mut dr = requests::PlanTarget::default();
                 dr.arg0 = c.p;
-                dr.arg1 = ni.ptrs[0];
+                dr.arg1 = ni.ptrs[0].cast();
                 let pres = dr.execute(40)?.arg0;
                 if !pres.is_null() {
-                    let nt = pg_copy(n)?;
+                    let nt = pg_copy(n.cast())?;
                     let mut sr = requests::EditNode::default();
                     sr.i32s[0] = 6;
                     sr.arg0 = nt;
@@ -398,7 +410,7 @@ unsafe extern "C" fn res_mutator_cb(
                 }
             }
             if ni.tag == TAG_VAR {
-                let v = pg_copy(n)?;
+                let v = pg_copy(n.cast())?;
                 let mut sr = requests::EditNode::default();
                 sr.i32s[0] = 1;
                 sr.i32s[1] = -1;
@@ -406,7 +418,7 @@ unsafe extern "C" fn res_mutator_cb(
                 sr.i32s[4] = 1;
                 sr.arg0 = v;
                 sr.execute(36)?;
-                n = v;
+                n = v.cast();
             }
             let i = res_col(c, n)?;
             if i >= 0 {
@@ -414,49 +426,56 @@ unsafe extern "C" fn res_mutator_cb(
                     SIFT_AGG_PGX_RELID,
                     i + 1,
                     c.cols[i as usize].typid,
-                    expr_typmod(n)?,
-                    expr_collation(n)?,
+                    expr_typmod(n.cast())?,
+                    expr_collation(n.cast())?,
                     0,
                 );
             }
             if ni.tag == TAG_VAR {
                 c.ok = false;
             }
-            mutator_recurse(n, res_mutator_cb as *mut c_void, ctx)
+            mutator_recurse(n.cast(), (res_mutator_cb as *mut u8).cast(), ctx.cast())
         })();
-        cb_finish(res, n, st, err)
+        cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
     }
 }
-fn run_res_mutator(n: *mut c_void, c: &mut TestResCtx) -> Result<*mut c_void, SiftError> {
+fn run_res_mutator(
+    n: *mut sift_abi::PgNode,
+    c: &mut TestResCtx,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::default();
-    let out = unsafe { res_mutator_cb(n, core::ptr::from_mut(c).cast(), &mut st, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    Ok(out)
+    let out = unsafe { res_mutator_cb(n.cast(), core::ptr::from_mut(c).cast(), &mut st, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(crate::guard::err_from_buf(st, &eb));
+    }
+    Ok(out.cast())
 }
 pub unsafe extern "C" fn sift_agg_unnest_test_elem_col(
-    p: *const c_void,
+    p: *const crate::plan::abi::rewrite::CAggPlan,
     dim: c_int,
-    v: *const c_void,
+    v: *const sift_abi::handles::Var,
     out: *mut CSiftAggCol,
 ) -> bool {
     pg_call_ret(false, || {
         let mp = p.cast_mut();
-        let pv = agg_plan_view(mp)?;
+        let pv = agg_plan_view(mp);
         unsafe {
-            let (own, own_map, own_stream) = (*pv.elem_rel, *pv.elem_map, *pv.elem_stream);
+            let own = *pv.elem_rel;
+            let own_map = *pv.elem_map;
+            let own_stream = *pv.elem_stream;
             let res = (|| -> Result<bool, SiftError> {
                 if unnest_test_info_inner(UnnestTestInfoInnerArgs {
                     p,
                     at: dim,
                     by_dim: true,
-                    elem_rel: pv.elem_rel,
+                    elem_rel: pv.elem_rel.cast(),
                     elem_map: pv.elem_map,
                     stream: pv.elem_stream,
                     td: ptr::null_mut(),
                     tq: ptr::null_mut(),
                 })? {
-                    unnest_column_inner(mp, v, out)
+                    unnest_column_inner(mp, v.cast(), out)
                 } else {
                     Ok(false)
                 }
@@ -468,11 +487,14 @@ pub unsafe extern "C" fn sift_agg_unnest_test_elem_col(
         }
     })
 }
-unsafe fn test_dim_keys_ok(p: *mut c_void, td: &CSiftAggExistsTestDim) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p)?;
+unsafe fn test_dim_keys_ok(
+    p: *mut crate::plan::abi::rewrite::CAggPlan,
+    td: &CSiftAggExistsTestDim,
+) -> Result<bool, SiftError> {
+    let pv = agg_plan_view(p);
     unsafe {
         let x = &*(*pv.xseed);
-        let klen = list_len(x.kexpr)?;
+        let klen = list_len(x.kexpr.cast())?;
         for d in td.dim..td.dim + td.ndims {
             let xd = &x.dim[d as usize];
             for c in 0..xd.nkeys as usize {
@@ -494,12 +516,12 @@ unsafe fn test_dim_keys_ok(p: *mut c_void, td: &CSiftAggExistsTestDim) -> Result
                 if xd.kx[c] > klen {
                     return Ok(false);
                 }
-                let (vok, vars) = pgexpr_vars(list_nth(x.kexpr, xd.kx[c] - 1)?, 1, 0)?;
+                let (vok, vars) = pgexpr_vars(list_nth(x.kexpr.cast(), xd.kx[c] - 1)?, 1, 0)?;
                 if !vok {
                     return Ok(false);
                 }
-                for vi in 0..list_len(vars)? {
-                    let vn = node_inspect(list_nth(vars, vi)?)?;
+                for vi in 0..list_len(vars.cast())? {
+                    let vn = node_inspect(list_nth(vars.cast(), vi)?)?;
                     if vn.i32s[1] < 1 || vn.i32s[1] > x.nrcol {
                         return Ok(false);
                     }
@@ -520,13 +542,13 @@ unsafe fn test_dim_keys_ok(p: *mut c_void, td: &CSiftAggExistsTestDim) -> Result
     }
 }
 unsafe fn compile_test_clauses(
-    p: *mut c_void,
+    p: *mut crate::plan::abi::rewrite::CAggPlan,
     td: *const CSiftAggExistsTestDim,
-    rinfos: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
-    let pv = agg_plan_view(p)?;
+    rinfos: *mut sift_abi::PgList,
+) -> Result<*mut sift_abi::PgList, SiftError> {
+    let pv = agg_plan_view(p);
     let mut ctx = TestResCtx {
-        p,
+        p: p.cast(),
         td,
         cols: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS],
         src: [ptr::null_mut(); SIFT_AGG_MAX_COLS],
@@ -534,13 +556,13 @@ unsafe fn compile_test_clauses(
         ok: true,
     };
     unsafe {
-        let ordered = quals_in_order_inner(*pv.root, rinfos)?;
+        let ordered = quals_in_order_inner(*pv.root, rinfos.cast())?;
         let mut clauses = ptr::null_mut();
-        for i in 0..list_len(ordered)? {
-            let ri = node_inspect(list_nth(ordered, i)?)?;
+        for i in 0..list_len(ordered.cast())? {
+            let ri = node_inspect(list_nth(ordered.cast(), i)?)?;
             let mut jr = requests::PlanAction::default();
-            jr.arg0 = p;
-            jr.arg1 = ri.ptrs[0];
+            jr.arg0 = p.cast();
+            jr.arg1 = ri.ptrs[0].cast();
             let jc = jr.execute(29)?.arg0;
             let e = run_res_mutator(jc, &mut ctx)?;
             if !ctx.ok {
@@ -549,14 +571,14 @@ unsafe fn compile_test_clauses(
             clauses = lappend(clauses, e)?;
         }
         let expr = if !clauses.is_null() {
-            make_ands_explicit(clauses)?
+            make_ands_explicit(clauses.cast())?
         } else {
-            make_bool_const(true, false)?
+            make_bool_const(true, false)?.cast()
         };
         let mut okr = requests::VectorExpr::default();
         okr.i32s[0] = 6;
         okr.arg0 = (*pv.root).cast();
-        okr.arg1 = expr;
+        okr.arg1 = expr.cast();
         if !ctx.ok || okr.execute()?.u64s[0] == 0 {
             return Ok(ptr::null_mut());
         }
@@ -565,28 +587,34 @@ unsafe fn compile_test_clauses(
         br.arg0 = ctx.cols.as_ptr().cast_mut().cast();
         br.u64s[0] = (ctx.ncols * size_of::<CSiftAggCol>()) as u64;
         let ccols = br.execute()?.arg0;
-        list_make2(expr, ccols)
+        list_make2(expr.cast(), ccols).map(|p| p.cast())
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(p: *mut c_void, sh: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(
+    p: *mut crate::plan::abi::rewrite::CAggPlan,
+    sh: *const c_void,
+) -> bool {
     pg_call_ret(false, || {
-        let pv = agg_plan_view(p)?;
+        let pv = agg_plan_view(p);
         unsafe {
-            let (own, own_map, own_stream) = (*pv.elem_rel, *pv.elem_map, *pv.elem_stream);
+            let own = *pv.elem_rel;
+            let own_map = *pv.elem_map;
+            let own_stream = *pv.elem_stream;
             let res = (|| -> Result<bool, SiftError> {
-                let (mut seeded, mut ok) = (0, true);
-                let ntests = list_len(*pv.tests)?;
+                let mut seeded = 0;
+                let mut ok = true;
+                let ntests = list_len((*pv.tests).cast())?;
                 for k in 0..ntests {
                     if !ok {
                         break;
                     }
                     let mut td_ptr = ptr::null();
-                    let mut tqp: *mut *mut c_void = ptr::null_mut();
+                    let mut tqp: *mut *mut sift_abi::PgNode = ptr::null_mut();
                     if !unnest_test_info_inner(UnnestTestInfoInnerArgs {
                         p,
                         at: k,
                         by_dim: false,
-                        elem_rel: pv.elem_rel,
+                        elem_rel: pv.elem_rel.cast(),
                         elem_map: pv.elem_map,
                         stream: pv.elem_stream,
                         td: &mut td_ptr,
@@ -612,7 +640,7 @@ pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(p: *mut c_void, sh: *con
                     if !sh.is_null() {
                         for li in 0..td.ndims {
                             let mut sr = requests::PlanAction::default();
-                            sr.arg0 = sh.cast_mut();
+                            sr.arg0 = sh.cast_mut().cast();
                             sr.i32s[0] = td.dim + li;
                             has_on |= !sr.execute(12)?.arg0.is_null();
                         }
@@ -621,11 +649,11 @@ pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(p: *mut c_void, sh: *con
                     if has_on {
                         for li in 0..td.ndims {
                             let mut sr = requests::PlanAction::default();
-                            sr.arg0 = sh.cast_mut();
+                            sr.arg0 = sh.cast_mut().cast();
                             sr.i32s[0] = td.dim + li;
                             let on_rinfos = sr.execute(12)?.arg0;
                             let compiled = if !on_rinfos.is_null() {
-                                compile_test_clauses(p, td, on_rinfos)?
+                                compile_test_clauses(p, td, on_rinfos.cast())?
                             } else {
                                 ptr::null_mut()
                             };
@@ -633,18 +661,18 @@ pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(p: *mut c_void, sh: *con
                                 ok = false;
                                 break;
                             }
-                            on_list = lappend(on_list, compiled)?;
+                            on_list = lappend(on_list, compiled.cast())?;
                         }
                         if !ok {
                             break;
                         }
                     }
-                    *tqp = lappend(*tqp, compiled_res)?;
+                    *tqp = lappend(*tqp, compiled_res.cast())?;
                     if has_on {
                         *tqp = lappend(*tqp, on_list)?;
                     }
                 }
-                Ok(ok && seeded == list_len(*pv.test_dims)?)
+                Ok(ok && seeded == list_len((*pv.test_dims).cast())?)
             })();
             *pv.elem_rel = own;
             *pv.elem_map = own_map;

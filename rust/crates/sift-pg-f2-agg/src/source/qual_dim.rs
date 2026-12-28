@@ -46,20 +46,20 @@ pub(crate) fn sift_r3_rs_dyn_int_range(
     }
 }
 pub unsafe fn sift_r3_rs_agg_dyn_preds(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     host: *mut c_void,
     n: &mut c_int,
     out: *mut *const c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _res: *const c_void = sift_f2as_pg_agg_dyn_preds(spec, host, n, err);
+        let _res = sift_f2as_pg_agg_dyn_preds(spec, host, n, err);
         finish_out(out, err, _res)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_agg_scan_set_dyn(
-    scan: *mut c_void,
-    spec: *const c_void,
+    scan: *mut sift_abi::HostIndexScan,
+    spec: *const sift_abi::handles::SiftAggSpec,
     index: *mut HostRel,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -78,7 +78,7 @@ pub unsafe fn sift_r3_rs_map_dim_cell(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_f2as_pg_map_dim_cell(m, grp, n, err) };
+    unsafe { sift_f2as_pg_map_dim_cell(m, grp.cast(), n, err) };
     err_status(err)
 }
 pub(crate) unsafe fn sift_r3_rs_map_dim_eval_resid(
@@ -142,7 +142,7 @@ use crate::proj::qual_store::{
 };
 pub unsafe fn sift_r3_rs_agg_range_test(
     in_p: *const c_void,
-    schema: *const c_void,
+    schema: *const sift_abi::handles::SiftColSchema,
     first: *const c_int,
     q: *const c_void,
     out: *mut c_void,
@@ -156,7 +156,7 @@ pub unsafe fn sift_r3_rs_agg_range_test(
 }
 #[derive(Debug)]
 pub struct SiftR3RsAggTimeBoundZonesArgs<'a0> {
-    pub spec: *const c_void,
+    pub spec: *const sift_abi::handles::SiftAggSpec,
     pub in_p: *const c_void,
     pub schema: *const c_void,
     pub first: *const c_int,
@@ -179,9 +179,9 @@ pub unsafe fn sift_r3_rs_agg_time_bound_zones(
 ) -> SiftStatus {
     unsafe {
         sift_r3_pg_agg_time_bound_zones(SiftR3PgAggTimeBoundZonesArgs {
-            spec,
+            spec: spec.cast(),
             in_p,
-            schema,
+            schema: schema.cast(),
             first,
             params,
             zones,
@@ -203,7 +203,7 @@ pub unsafe fn sift_r3_rs_map_dim_init_resid(
 }
 #[derive(Debug)]
 pub struct SiftR3RsMapDimOpenPgexprArgs<'a0> {
-    pub spec: *const c_void,
+    pub spec: *const sift_abi::handles::SiftAggSpec,
     pub e: *mut c_void,
     pub vars: *mut c_void,
     pub nin: c_int,
@@ -249,14 +249,14 @@ pub unsafe fn sift_r3_rs_map_dim_open_pgexpr(
 pub unsafe fn sift_r3_rs_preagg_stored_implied_preds(
     stored: *const c_void,
     base: *mut c_void,
-    schema: *const c_void,
+    schema: *const sift_abi::handles::SiftColSchema,
     pred: *const c_void,
     npred: c_int,
     out: &mut *mut sift_abi::PgBitmapset,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let res = sift_r3_pg_preagg_stored_implied_preds(stored, base, schema, pred, npred, err);
-        crate::common::finish_out(out, err, res)
-    }
+    let res = unsafe {
+        sift_r3_pg_preagg_stored_implied_preds(stored, base.cast(), schema.cast(), pred, npred, err)
+    };
+    unsafe { crate::common::finish_out(out, err, res) }
 }

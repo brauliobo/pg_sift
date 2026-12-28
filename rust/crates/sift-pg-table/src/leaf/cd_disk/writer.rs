@@ -64,7 +64,7 @@ pub unsafe fn cdd_read_page_try(
     why: &mut *const c_char,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::leaf::cd_cb_read_try(fn_ptr as *mut c_void, ctx, blk, dst, why, err) }
+    unsafe { crate::leaf::cd_cb_read_try((fn_ptr as *mut u8).cast(), ctx, blk, dst, why, err) }
 }
 pub unsafe fn cdd_extract_blk_try(
     rel: *mut sift_abi::HostRel,
@@ -106,7 +106,7 @@ fn disk_release_blks_quiet(rel: *mut sift_abi::HostRel, blks: &[u32]) {
         .collect();
     unsafe { sift_fsm_release_quiet(rel, ext.as_ptr(), ext.len() as i32, 0) };
 }
-pub unsafe fn cd_disk_release_and_free(d_p: *mut c_void, is_abort: bool) {
+pub unsafe fn cd_disk_release_and_free(d_p: *mut DiskChainRs, is_abort: bool) {
     let d = unsafe { &mut *d_p.cast::<DiskChainRs>() };
     if is_abort {
         if !d.committed {

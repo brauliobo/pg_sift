@@ -1,5 +1,4 @@
-use crate::abi::ws::cseg_zone_try;
-use crate::abi::ws::{SiftColUnitC, SiftColZoneC};
+use crate::abi::ws::{SiftColUnitC, SiftColZoneC, cseg_zone_try};
 use crate::common::host_out;
 pub use crate::consts::{SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW};
 use crate::core::ctest::SiftColPredC;
@@ -263,7 +262,7 @@ pub(crate) unsafe fn segments_current_impl(
                 cur = found;
                 i += 1;
             }
-            crate::execution_kernels::sift_dir_free(now);
+            crate::execution_kernels::sift_dir_free(now.cast());
             *src_field_mut::<bool>(src, CS_OFF_DIR_CURRENT) = cur;
             *src_field_mut::<u32>(src, CS_OFF_DIR_CHECKED) = v;
         }

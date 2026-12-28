@@ -1,8 +1,8 @@
-pub use crate::abi::sift_types::SiftApArgs;
 use crate::plan::host::pg as host_pg;
 use crate::plan::join::pg::u64_p;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_sys as pg;
 pub(crate) mod read {
@@ -215,89 +215,51 @@ pub(crate) fn field_pointer<T>(base: *const T, id: u16) -> *mut T {
     unsafe { pg::pg_ap_field(id).read_pointer(base) }
 }
 #[inline]
-pub fn fd_ptr(p: *const c_void, id: u16) -> *mut c_void {
+pub fn fd_ptr(p: *const PgNode, id: u16) -> *mut PgNode {
     field_pointer(p, id)
 }
 #[inline]
-pub fn fd_set_ptr<T>(p: *mut c_void, id: u16, val: *mut T) {
+pub fn fd_set_ptr<T>(p: *mut PgNode, id: u16, val: *mut T) {
     unsafe { pg::pg_ap_field(id).write_pointer(p, val) }
 }
 #[inline]
-pub fn fd_get(p: *const c_void, id: u16) -> u64 {
-    unsafe { pg::pg_ap_field(id).read(p) }
+pub fn fd_get(p: *const PgNode, id: u16) -> u64 {
+    unsafe { pg::pg_ap_field(id).read(p.cast()) }
 }
 #[inline]
-pub fn fd_set(p: *mut c_void, id: u16, val: u64) {
-    unsafe { pg::pg_ap_field(id).write(p, val) }
+pub fn fd_set(p: *mut PgNode, id: u16, val: u64) {
+    unsafe { pg::pg_ap_field(id).write(p.cast(), val) }
 }
 #[inline]
-pub fn fd_addr(p: *mut c_void, id: u16) -> *mut c_void {
-    pg::pg_ap_field(id).addr(p)
+pub fn fd_addr(p: *mut PgNode, id: u16) -> *mut PgNode {
+    pg::pg_ap_field(id).addr(p.cast()).cast()
 }
 #[inline(always)]
-pub fn fd_ptrs<const N: usize>(p: *const c_void, ids: [u16; N]) -> [*mut c_void; N] {
-    if p.is_null() {
-        return [ptr::null_mut(); N];
-    }
-    let (fields, _, _) = pg::pg_ap_tables();
-    let nfields = fields.len();
-    let fptr = fields.as_ptr();
-    ids.map(|id| {
-        let idx = usize::from(id);
-        let f = if idx < nfields {
-            unsafe { *fptr.add(idx) }
-        } else {
-            pg::ApField::element(0, false)
-        };
-        unsafe { f.read_pointer(p) }
-    })
+pub fn fd_ptrs<const N: usize>(p: *const PgNode, ids: [u16; N]) -> [*mut PgNode; N] {
+    ids.map(|id| fd_ptr(p, id))
 }
 #[inline]
-pub fn fd_flags<const N: usize>(p: *const c_void, ids: [u16; N]) -> u32 {
-    if p.is_null() {
-        return 0;
-    }
-    let (fields, _, _) = pg::pg_ap_tables();
-    let nfields = fields.len();
-    let fptr = fields.as_ptr();
+pub fn fd_flags<const N: usize>(p: *const PgNode, ids: [u16; N]) -> u32 {
     ids.iter().enumerate().fold(0, |flags, (bit, &id)| {
-        let idx = usize::from(id);
-        let f = if idx < nfields {
-            unsafe { *fptr.add(idx) }
-        } else {
-            pg::ApField::element(0, false)
-        };
-        flags | (u32::from(unsafe { f.read(p) } != 0) << bit)
+        flags | (u32::from(fd_get(p, id) != 0) << bit)
     })
 }
 #[inline(always)]
-pub fn fd_batch<const N: usize>(p: *const c_void, ids: [u16; N]) -> [u64; N] {
+pub fn fd_batch<const N: usize>(p: *const PgNode, ids: [u16; N]) -> [u64; N] {
     let mut values = [0; N];
-    if p.is_null() {
-        return values;
-    }
-    let (fields, _, _) = pg::pg_ap_tables();
-    let nfields = fields.len();
-    let fptr = fields.as_ptr();
     for (value, id) in values.iter_mut().zip(ids) {
-        let idx = usize::from(id);
-        let f = if idx < nfields {
-            unsafe { *fptr.add(idx) }
-        } else {
-            pg::ApField::element(0, false)
-        };
-        *value = unsafe { f.read(p) };
+        *value = fd_get(p, id);
     }
     values
 }
 #[inline]
-pub fn fd_set_batch<const N: usize>(p: *mut c_void, pairs: [(u16, u64); N]) {
+pub fn fd_set_batch<const N: usize>(p: *mut PgNode, pairs: [(u16, u64); N]) {
     for (id, value) in pairs {
         fd_set(p, id, value);
     }
 }
 #[inline]
-pub fn arr_rw(base: *mut c_void, elem_sz: u64, idx: u64, wr: bool, val_or_sgn: u64) -> u64 {
+pub fn arr_rw(base: *mut PgNode, elem_sz: u64, idx: u64, wr: bool, val_or_sgn: u64) -> u64 {
     let field = pg::ApField::element(elem_sz as u8, val_or_sgn != 0);
     let p = base.wrapping_byte_add((elem_sz * idx) as usize);
     if base.is_null() {
@@ -305,18 +267,18 @@ pub fn arr_rw(base: *mut c_void, elem_sz: u64, idx: u64, wr: bool, val_or_sgn: u
     }
     unsafe {
         if wr {
-            field.write(p, val_or_sgn);
+            field.write(p.cast(), val_or_sgn);
             0
         } else {
-            field.read(p)
+            field.read(p.cast_const().cast())
         }
     }
 }
-#[inline(always)]
-pub fn node_tags(mut n: *const c_void, strip_relabel: bool) -> (u32, u8, u8, u8, *mut c_void) {
+#[inline]
+pub fn node_tags(mut n: *const PgNode, strip_relabel: bool) -> (u32, u8, u8, u8, *mut PgNode) {
     while !n.is_null() {
         unsafe {
-            let tag = *n.cast::<i32>();
+            let tag = pg::pg_node_tag(n.cast());
             if !strip_relabel || tag != pg::pg_layout().t_relabeltype {
                 let [ast, plan, path] = pg::pg_ap_tags(tag);
                 return (tag as u32, ast, plan, path, n.cast_mut());
@@ -336,15 +298,16 @@ pub(crate) fn list_int(l: *const sift_abi::PgList, idx: i64) -> u64 {
 pub(crate) fn list_oid(l: *const sift_abi::PgList, idx: i64) -> u64 {
     unsafe { pg::pg_cell_oid(list_cell(l, idx)) as u64 }
 }
-pub(crate) fn list_slot(l: *const sift_abi::PgList, idx: i64) -> *mut core::ffi::c_void {
+pub(crate) fn list_slot(l: *const sift_abi::PgList, idx: i64) -> *mut PgNode {
     unsafe {
         list_cell(l, idx)
             .byte_add(pg::pg_layout().cell_ptr)
             .cast::<core::ffi::c_void>()
+            .cast()
     }
 }
-pub fn list_replace(l: *const sift_abi::PgList, idx: i64, value: *mut c_void) {
-    unsafe { list_slot(l, idx).cast::<*mut c_void>().write(value) }
+pub fn list_replace(l: *const sift_abi::PgList, idx: i64, value: *mut PgNode) {
+    unsafe { list_slot(l, idx).cast::<*mut PgNode>().write(value) }
 }
 pub(crate) fn contains_int(l: *const sift_abi::PgList, v: i64) -> u64 {
     u64::from((0..list_length(l)).any(|i| list_int(l, i as i64) as i32 == v as i32))
@@ -352,17 +315,19 @@ pub(crate) fn contains_int(l: *const sift_abi::PgList, v: i64) -> u64 {
 pub(crate) fn contains_oid(l: *const sift_abi::PgList, v: u64) -> u64 {
     u64::from((0..list_length(l)).any(|i| list_oid(l, i as i64) == v))
 }
-pub(crate) fn contains_ptr(l: *const sift_abi::PgList, v: *mut c_void) -> u64 {
-    u64::from((0..list_length(l)).any(|i| list_ptr(l, i as i64).cast::<core::ffi::c_void>() == v))
+pub(crate) fn contains_ptr(l: *const sift_abi::PgList, v: *mut PgNode) -> u64 {
+    u64::from(
+        (0..list_length(l)).any(|i| list_ptr(l, i as i64).cast::<core::ffi::c_void>() == v.cast()),
+    )
 }
 #[inline]
 pub(crate) fn list_length(l: *const sift_abi::PgList) -> u64 {
     unsafe { pg::pg_list_len(l.cast()) as u64 }
 }
 #[inline]
-pub(crate) fn list_node(l: *const sift_abi::PgList, idx: i64) -> *mut sift_abi::PgNode {
+pub(crate) fn list_node(l: *const sift_abi::PgList, idx: i64) -> *mut PgNode {
     unsafe {
-        pg::pg_list_nth_ptr(l.cast(), idx as usize)
+        pg::pg_list_nth_ptr::<PgNode>(l.cast(), idx as usize)
             .expect("valid list index")
             .cast()
     }
@@ -372,12 +337,12 @@ pub(crate) fn list_ptr(l: *const sift_abi::PgList, idx: i64) -> *mut sift_abi::P
     (list_node(l, idx)).cast::<sift_abi::PgList>()
 }
 #[inline]
-pub(crate) fn ptr_list_ptrs<'a>(l: *const sift_abi::PgList) -> &'a [*mut c_void] {
+pub(crate) fn ptr_list_ptrs<'a>(l: *const sift_abi::PgList) -> &'a [*mut PgNode] {
     let n = list_length(l) as usize;
     if n == 0 {
         return &[];
     }
-    unsafe { core::slice::from_raw_parts(pg::pg_list_elements(l.cast()).cast::<*mut c_void>(), n) }
+    unsafe { core::slice::from_raw_parts(pg::pg_list_elements(l.cast()).cast::<*mut PgNode>(), n) }
 }
 #[inline]
 pub(crate) fn ptr_list_slice<'a>(l: *const sift_abi::PgList) -> &'a [u64] {
@@ -393,9 +358,9 @@ pub(crate) fn ptr_list_vec(l: *const sift_abi::PgList) -> Vec<u64> {
 }
 #[inline]
 fn emit_node<E>(
-    v: *mut core::ffi::c_void,
+    v: *mut PgNode,
     mutate: bool,
-    visit: &mut impl FnMut(*mut core::ffi::c_void) -> Result<bool, E>,
+    visit: &mut impl FnMut(*mut PgNode) -> Result<bool, E>,
 ) -> Result<bool, E> {
     if !mutate && v.is_null() {
         return Ok(false);
@@ -406,10 +371,10 @@ fn emit_node<E>(
 fn emit_list<E>(
     list: *mut sift_abi::PgList,
     mutate: bool,
-    visit: &mut impl FnMut(*mut core::ffi::c_void) -> Result<bool, E>,
+    visit: &mut impl FnMut(*mut PgNode) -> Result<bool, E>,
 ) -> Result<bool, E> {
     if mutate {
-        return emit_node(list.cast::<core::ffi::c_void>(), true, visit);
+        return emit_node(list.cast::<core::ffi::c_void>().cast(), true, visit);
     }
     for &item in ptr_list_ptrs(list) {
         if !item.is_null() && visit(item)? {
@@ -428,34 +393,46 @@ pub(crate) fn extra_expr_children(node: *mut c_void, ast: u8) -> Option<([u64; 2
         5 => (
             [0, 0],
             [
-                fd_get(node, FD_SETOPERATIONSTMT_LARG),
-                fd_get(node, FD_SETOPERATIONSTMT_RARG),
+                fd_get(node.cast_const().cast(), FD_SETOPERATIONSTMT_LARG),
+                fd_get(node.cast_const().cast(), FD_SETOPERATIONSTMT_RARG),
             ],
         ),
-        26 => ([0, 0], [fd_get(node, FD_RANGETBLFUNCTION_FUNCEXPR), 0]),
-        27 => (
-            [fd_get(node, FD_SUBPLAN_ARGS), 0],
-            [fd_get(node, FD_SUBPLAN_TESTEXPR), 0],
+        26 => (
+            [0, 0],
+            [
+                fd_get(node.cast_const().cast(), FD_RANGETBLFUNCTION_FUNCEXPR),
+                0,
+            ],
         ),
-        28 => ([fd_get(node, FD_ALTERNATIVESUBPLAN_SUBPLANS), 0], [0, 0]),
+        27 => (
+            [fd_get(node.cast_const().cast(), FD_SUBPLAN_ARGS), 0],
+            [fd_get(node.cast_const().cast(), FD_SUBPLAN_TESTEXPR), 0],
+        ),
+        28 => (
+            [
+                fd_get(node.cast_const().cast(), FD_ALTERNATIVESUBPLAN_SUBPLANS),
+                0,
+            ],
+            [0, 0],
+        ),
         63 => (
             [
-                fd_get(node, FD_WINDOWCLAUSE_PARTITIONCLAUSE),
-                fd_get(node, FD_WINDOWCLAUSE_ORDERCLAUSE),
+                fd_get(node.cast_const().cast(), FD_WINDOWCLAUSE_PARTITIONCLAUSE),
+                fd_get(node.cast_const().cast(), FD_WINDOWCLAUSE_ORDERCLAUSE),
             ],
             [
-                fd_get(node, FD_WINDOWCLAUSE_STARTOFFSET),
-                fd_get(node, FD_WINDOWCLAUSE_ENDOFFSET),
+                fd_get(node.cast_const().cast(), FD_WINDOWCLAUSE_STARTOFFSET),
+                fd_get(node.cast_const().cast(), FD_WINDOWCLAUSE_ENDOFFSET),
             ],
         ),
         _ => return None,
     })
 }
 
-pub fn try_visit_expr_children<E>(
-    node: *mut core::ffi::c_void,
+pub(crate) fn try_visit_expr_children<E>(
+    node: *mut PgNode,
     mutate: bool,
-    mut visit: impl FnMut(*mut core::ffi::c_void) -> Result<bool, E>,
+    mut visit: impl FnMut(*mut PgNode) -> Result<bool, E>,
 ) -> Result<Option<bool>, E> {
     if node.is_null() {
         return Ok(Some(false));
@@ -463,7 +440,7 @@ pub fn try_visit_expr_children<E>(
     let ast = unsafe { pg::pg_ap_tags(pg::pg_node_tag(node.cast()))[0] };
     let l = pg::pg_layout();
     // SAFETY: `node` is non-null and `off` is a valid pointer field offset from `sift_pg_layout`.
-    let ptr_at = |off: usize| unsafe { *node.cast::<u8>().add(off).cast::<*mut c_void>() };
+    let ptr_at = |off: usize| unsafe { *node.cast::<u8>().add(off).cast::<*mut PgNode>() };
     let stopped = match ast {
         2 | 6 | 7 | 8 | 32 | 41 | 43 | 52 | 53 | 54 | 55 | 56 | 57 | 60 | 61 | 62 | 64 => false,
         20 => {
@@ -544,7 +521,7 @@ pub fn try_visit_expr_children<E>(
                 || emit_node(ptr_at(l.agg_filter), false, &mut visit)?
         }
         5 | 26 | 27 | 28 | 63 if !mutate => {
-            let Some((lists, nodes)) = extra_expr_children(node, ast) else {
+            let Some((lists, nodes)) = extra_expr_children(node.cast(), ast) else {
                 return Ok(None);
             };
             emit_list(
@@ -555,8 +532,8 @@ pub fn try_visit_expr_children<E>(
                 lists[1] as usize as *mut sift_abi::PgList,
                 false,
                 &mut visit,
-            )? || emit_node(nodes[0] as usize as *mut c_void, false, &mut visit)?
-                || emit_node(nodes[1] as usize as *mut c_void, false, &mut visit)?
+            )? || emit_node((nodes[0] as usize as *mut c_void).cast(), false, &mut visit)?
+                || emit_node((nodes[1] as usize as *mut c_void).cast(), false, &mut visit)?
         }
         _ => return Ok(None),
     };
@@ -564,7 +541,7 @@ pub fn try_visit_expr_children<E>(
 }
 #[inline]
 pub fn try_expr_children_fast(
-    node: *mut core::ffi::c_void,
+    node: *mut PgNode,
     mutate: bool,
     out: &mut sift_host::StackVec<u64, 16>,
 ) -> bool {
@@ -580,7 +557,7 @@ pub fn try_expr_children_fast(
 pub(crate) fn bitmap(p: *const sift_abi::PgBitmapset) -> Bitmap {
     Bitmap(p)
 }
-#[derive(Copy, Clone)]
+#[derive(Clone, Copy)]
 pub(crate) struct Bitmap(*const sift_abi::PgBitmapset);
 impl Bitmap {
     #[inline(always)]
@@ -658,7 +635,7 @@ impl Bitmap {
     }
 }
 #[inline]
-pub fn pull_vars(node: *mut c_void, flags: c_int) -> Result<*mut c_void, SiftError> {
+pub fn pull_vars(node: *mut PgNode, flags: c_int) -> Result<*mut PgNode, SiftError> {
     Ok(host_pg::ast_var_clause(node, i64::from(flags))?)
 }
 pub use super::inspect::struct_size;

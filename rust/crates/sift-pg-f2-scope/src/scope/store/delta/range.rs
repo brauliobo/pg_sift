@@ -93,7 +93,8 @@ fn range_fill_dsets(
                 cand = c;
                 have_cand = true;
             } else {
-                let stm = sift_f2b_hook_scube_merge(cand.as_mut_ptr(), c.as_ptr(), &mut eb);
+                let stm =
+                    sift_f2b_hook_scube_merge(cand.as_mut_ptr().cast(), c.as_ptr().cast(), &mut eb);
                 sift_f2b_hook_scube_free(c.as_mut_ptr());
                 if stm != SiftStatus::Ok {
                     sift_f2b_hook_scube_free(cand.as_mut_ptr());
@@ -189,7 +190,7 @@ pub(crate) fn fold_checked(
         return Err(e);
     }
     if has {
-        fold_into(out, have, src)?;
+        fold_into(out.cast(), have, src)?;
     }
     Ok(())
 }
@@ -457,13 +458,13 @@ pub(crate) fn range_cube_impl(
         if let Some((e_lo, e_hi)) = bounds.leading_edge_slice(c_lo, c_hi) {
             let mut c = CubeBuf::default();
             if slice_cube_impl(sc, key, &qq, e_lo, e_hi, c.as_mut_ptr())? {
-                fold_into(out, &mut have, &mut c)?;
+                fold_into(out.cast(), &mut have, &mut c)?;
             }
         }
         if let Some((e_lo, e_hi)) = bounds.trailing_edge_slice(c_lo, c_hi) {
             let mut c = CubeBuf::default();
             if slice_cube_impl(sc, key, &qq, e_lo, e_hi, c.as_mut_ptr())? {
-                fold_into(out, &mut have, &mut c)?;
+                fold_into(out.cast(), &mut have, &mut c)?;
             }
         }
         if have {
@@ -471,7 +472,7 @@ pub(crate) fn range_cube_impl(
                 if want_dist_days
                     && !range_fill_dsets(RangeFillDsetsArgs {
                         sc,
-                        root_buf: root_buf.as_ptr() as *const c_void,
+                        root_buf: root_buf.as_ptr().cast(),
                         found_root,
                         key_ord,
                         has_excl,

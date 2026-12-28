@@ -37,9 +37,9 @@ pub unsafe extern "C" fn sift_derived_identity(
 }
 pub unsafe extern "C" fn sift_derived_set_options(
     index: *mut sift_abi::HostRel,
-    cmds: *const c_void,
+    cmds: *const sift_abi::PgList,
 ) {
-    pg_call(|| derived_set_options_rs(index, cmds));
+    pg_call(|| derived_set_options_rs(index, cmds.cast()));
 }
 pub unsafe extern "C" fn sift_derived_localize_base(index: *mut sift_abi::HostRel) {
     pg_call(|| derived_localize_base_rs(index));
@@ -59,7 +59,7 @@ pub unsafe extern "C" fn sift_derived_sync_parent_depend(index: *mut sift_abi::H
                 PDL_ACCESS_SHARE_LOCK,
                 u64::from(false),
             )?;
-            derived_depend_rs(index, old, base)?;
+            derived_depend_rs(index, old, base.cast())?;
             sift_pdl_pg_index_close(base, PDL_ACCESS_SHARE_LOCK)?;
         }
         sift_pdl_pg_table_close(heap, PDL_NO_LOCK)
@@ -72,31 +72,34 @@ pub unsafe extern "C" fn sift_derived_sync_index_partitions(oid: u32) {
         let children = ch;
         unsafe { sift_derived_sync_parent_depend(parent.cast()) };
         for i in 0..list_len(children.cast()) {
-            sync_attached(parent, list_nth_oid(children.cast(), i), false)?;
+            sync_attached(parent.cast(), list_nth_oid(children.cast(), i), false)?;
         }
         list_free_pg(children.cast())?;
         sift_pdl_pg_index_close(parent, PDL_NO_LOCK)
     });
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_partition_ddl(stmt: *mut c_void) {
+pub unsafe extern "C" fn sift_derived_partition_ddl(stmt: *mut sift_abi::PgNode) {
     pg_call(|| {
         let mut out = [0u64; 3];
-        let kind = sift_pdl_ddl_stmt(stmt, out.as_mut_ptr().cast());
+        let kind = sift_pdl_ddl_stmt(stmt.cast(), out.as_mut_ptr().cast());
         if kind == 1 {
-            sync_table_partition(out[0] as *mut c_void, true)?;
+            sync_table_partition(
+                core::ptr::with_exposed_provenance_mut(out[0] as usize),
+                true,
+            )?;
         } else if kind == 2 {
-            let cmds = out[0] as *mut c_void;
-            let rel_rv = out[1] as *mut c_void;
+            let cmds = out[0] as *mut u8;
+            let rel_rv = out[1] as *mut u8;
             let is_idx = out[2] != 0;
             for i in 0..list_len(cmds.cast()) {
                 let cmd = list_nth_ptr(cmds.cast(), i);
                 let mut rv_p = 0u64;
                 let ck = sift_pdl_partition_cmd(cmd, (&raw mut rv_p).cast());
                 if ck == 1 {
-                    let name = rv_p as *mut c_void;
+                    let name = rv_p as *mut u8;
                     if is_idx {
-                        let pr = sift_pdl_pg_range_var_get_relid(rel_rv, PDL_NO_LOCK, 0)?;
+                        let pr = sift_pdl_pg_range_var_get_relid(rel_rv.cast(), PDL_NO_LOCK, 0)?;
                         let parent = pr as u32;
                         let am_a = sift_pdl_pg_relid_relam(u64::from(parent))?;
                         if unsafe { sift_am_oid_is_derived(am_a as u32) } {
@@ -105,15 +108,18 @@ pub unsafe extern "C" fn sift_derived_partition_ddl(stmt: *mut c_void) {
                                 PDL_NO_LOCK,
                                 u64::from(true),
                             )?;
-                            let cr = sift_pdl_pg_range_var_get_relid(name, PDL_NO_LOCK, 0)?;
-                            sync_attached(idx, cr as u32, true)?;
+                            let cr = sift_pdl_pg_range_var_get_relid(name.cast(), PDL_NO_LOCK, 0)?;
+                            sync_attached(idx.cast(), cr as u32, true)?;
                             sift_pdl_pg_index_close(idx, PDL_NO_LOCK)?;
                         }
                     } else {
-                        sync_table_partition(name, true)?;
+                        sync_table_partition(name.cast(), true)?;
                     }
                 } else if ck == 2 {
-                    sync_table_partition(rv_p as *mut c_void, false)?;
+                    sync_table_partition(
+                        core::ptr::with_exposed_provenance_mut(rv_p as usize),
+                        false,
+                    )?;
                 }
             }
         }

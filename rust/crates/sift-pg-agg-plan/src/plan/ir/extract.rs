@@ -98,7 +98,7 @@ fn extract_list_node_expr(
 }
 pub fn extract_expr_ir(
     ir: *mut SiftRsQueryIr,
-    node: *const c_void,
+    node: *const sift_abi::PgNode,
     next_pg_id: &mut u32,
     depth: i32,
 ) -> Result<u32, SiftError> {
@@ -211,9 +211,9 @@ pub fn extract_expr_ir(
                 ))
             }
             7 => {
-                let mut nt = [ptr::null_mut::<c_void>(); 2];
+                let mut nt = [ptr::null_mut::<sift_abi::PgNode>(); 2];
                 let _ = null_test_fields(node, nt.as_mut_ptr().cast());
-                let arg = extract_expr_ir(ir, nt[0], next_pg_id, depth + 1)?;
+                let arg = extract_expr_ir(ir, nt[0].cast_const().cast(), next_pg_id, depth + 1)?;
                 Ok(sift_rs_query_ir_add_node_expr(
                     crate::plan::ir::builder::SiftRsQueryIrAddNodeExprArgs {
                         ir,
@@ -253,10 +253,11 @@ pub fn extract_expr_ir(
                     if n >= args.len() {
                         break;
                     }
-                    let mut te = [ptr::null_mut::<c_void>(); 5];
+                    let mut te = [ptr::null_mut::<sift_abi::PgNode>(); 5];
                     let _ = target_entry_fields(list_nth(al.cast(), i), te.as_mut_ptr().cast());
                     if te[2].is_null() {
-                        args[n] = extract_expr_ir(ir, te[0], next_pg_id, depth + 1)?;
+                        args[n] =
+                            extract_expr_ir(ir, te[0].cast_const().cast(), next_pg_id, depth + 1)?;
                         n += 1;
                     }
                 }
@@ -353,8 +354,8 @@ pub fn cstr_len(p: *const c_char) -> usize {
 }
 pub fn extract_query_ir_impl(
     root: *const sift_abi::HostPlannerInfo,
-    parse: *const c_void,
-    rel: *const c_void,
+    parse: *const sift_abi::PgNode,
+    rel: *const sift_abi::PgNode,
     hook_stage: u8,
     upper_kind: u8,
     catalog_out: &mut *mut SiftRsCatalog,
@@ -367,7 +368,7 @@ pub fn extract_query_ir_impl(
         let q = if !parse.is_null() {
             parse
         } else {
-            rinfo[0] as usize as *const c_void
+            rinfo[0] as usize as *const sift_abi::PgNode
         };
         let qlevel = rinfo[1] as u16;
         let mut qflags = 0u32;
@@ -418,7 +419,7 @@ pub fn extract_query_ir_impl(
             if !q.is_null() {
                 let rtable = qi[2].cast_const();
                 let sra_sz = rinfo[2] as usize;
-                let sra = rinfo[3] as usize as *const *const c_void;
+                let sra = rinfo[3] as usize as *const *const sift_abi::PgNode;
                 let nrte = list_len(rtable.cast());
                 for i in 0..nrte {
                     let rte = list_nth(rtable.cast(), i);
@@ -452,7 +453,7 @@ pub fn extract_query_ir_impl(
                         desc.reltarget_width = sr[4] as i64 as i32;
                         desc.is_partitioned = sr[5] != 0;
                         desc.lateral_relid_mask = sr[11];
-                        let ctp = sr[6] as usize as *const c_void;
+                        let ctp = sr[6] as usize as *const sift_abi::PgNode;
                         if !ctp.is_null() {
                             let mut cpi = [0u64; 6];
                             let _ = path_fields(ctp, cpi.as_mut_ptr().cast());
@@ -506,7 +507,7 @@ pub fn extract_query_ir_impl(
                 for i in 0..list_len(ctes.cast()) {
                     let mut ci = [0u64; 5];
                     let _ = cte_fields(list_nth(ctes.cast(), i), ci.as_mut_ptr().cast());
-                    let cq = ci[4] as usize as *const c_void;
+                    let cq = ci[4] as usize as *const sift_abi::PgNode;
                     let (mut has_scan, mut dim_like) = (false, false);
                     if !cq.is_null() && node_kind(cq) == 11 {
                         let mut bqi = [0u64; 8];
@@ -545,8 +546,12 @@ pub fn extract_query_ir_impl(
                 for i in 0..list_len(tlist.cast()) {
                     let mut te = [0u64; 5];
                     let _ = target_entry_fields(list_nth(tlist.cast(), i), te.as_mut_ptr().cast());
-                    let eid =
-                        extract_expr_ir(ir, te[0] as usize as *const c_void, &mut next_pg_id, 0)?;
+                    let eid = extract_expr_ir(
+                        ir,
+                        te[0] as usize as *const sift_abi::PgNode,
+                        &mut next_pg_id,
+                        0,
+                    )?;
                     let tname = te[4] as usize as *const c_char;
                     sift_rs_query_ir_add_target(
                         ir,
@@ -636,8 +641,8 @@ pub fn extract_query_ir_impl(
 }
 pub fn sift_pg_extract_query_ir(
     root: *const sift_abi::HostPlannerInfo,
-    parse: *const c_void,
-    rel: *const c_void,
+    parse: *const sift_abi::PgNode,
+    rel: *const sift_abi::PgNode,
     hook_stage: u8,
     upper_kind: u8,
     catalog_out: &mut *mut SiftRsCatalog,

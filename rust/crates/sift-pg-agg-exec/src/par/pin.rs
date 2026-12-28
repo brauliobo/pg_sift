@@ -13,8 +13,9 @@ use crate::abi::win_topn::{CSiftAggPinCol, CSiftAggPinDesc};
 pub use crate::consts::PG_CATALOG_NAMESPACE;
 use crate::group::abi::CSiftAggGroup;
 use crate::group::cmp::CSiftArena;
-use crate::host::{sift_pin_slot_nrows, sift_un_pairs_new};
-use crate::host::{sift_rs_par_star_sel, sift_rs_par_star_slice};
+use crate::host::{
+    sift_pin_slot_nrows, sift_rs_par_star_sel, sift_rs_par_star_slice, sift_un_pairs_new,
+};
 use crate::par::group_key::CSiftParGroupRow;
 use crate::par::pin_workers::{
     SiftAggPinSlotColsArgs, sift_agg_pin_slot_cols, sift_par_star_shape, sift_rs_par_ts_fill,
@@ -29,8 +30,8 @@ use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
+use sift_abi::handles::{SiftAggPipe, SiftUnSlot};
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
-use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const PQK_INT: u32 = 0;
 pub const PQK_TEXT: u32 = 1;
@@ -88,7 +89,7 @@ pub unsafe extern "C" fn sift_par_star_batch(
 pub unsafe extern "C" fn sift_par_star_new(
     cx: *mut HostMemCtx,
     sh: *const CSiftParWordShape,
-    pipe: *const c_void,
+    pipe: *const SiftAggPipe,
     nthreads: c_int,
 ) -> *mut CSiftParStar {
     unsafe {
@@ -107,7 +108,7 @@ pub unsafe extern "C" fn sift_par_star_new(
                     sift_agg_pipe_clone(
                         cx.cast(),
                         pipe.cast(),
-                        sift_par_words_sink as *const c_void,
+                        (sift_par_words_sink as *const u8).cast(),
                         words,
                     )
                 })?
@@ -152,7 +153,7 @@ struct StarRun {
 unsafe extern "C" fn star_prep_cb(arg: *mut c_void, cx: *mut HostMemCtx, nt: c_int) {
     unsafe {
         let r = &mut *arg.cast::<StarRun>();
-        r.st = sift_par_star_new(cx, &raw const r.sh, r.pipe, nt);
+        r.st = sift_par_star_new(cx, &raw const r.sh, r.pipe.cast(), nt);
     }
 }
 unsafe extern "C" fn star_fill_cb(
@@ -165,7 +166,7 @@ unsafe extern "C" fn star_fill_cb(
 ) -> bool {
     unsafe {
         let r = &*arg.cast::<StarRun>();
-        let mut col: [CSiftParCol; 32] = FromZeros::new_zeroed();
+        let mut col: [CSiftParCol; 32] = core::mem::zeroed();
         let (mut act, mut na) = (ptr::null_mut(), 0u32);
         if !sift_agg_pin_slot_cols(SiftAggPinSlotColsArgs {
             sl,
@@ -204,9 +205,9 @@ pub struct SiftAggStarPinBeginArgs {
     pub stats: *mut CSiftAggScanStats,
     pub idx: *mut HostRel,
     pub snap: *mut HostSnap,
-    pub ok: *const c_void,
-    pub parg: *mut c_void,
-    pub pipe: *const c_void,
+    pub ok: *const u8,
+    pub parg: *mut u8,
+    pub pipe: *const u8,
     pub cols: *const CSiftAggPinCol,
     pub nc: c_int,
 }
@@ -241,7 +242,7 @@ pub unsafe fn sift_agg_star_pin_begin(
             }
             (*r).spec = spec;
             (*r).g = g;
-            (*r).pipe = pipe;
+            (*r).pipe = pipe.cast();
             (*r).nfact = nc;
             for i in 0..(nc as usize) {
                 (*r).leaf[i] = (*cols.add(i)).leaf;
@@ -259,15 +260,15 @@ pub unsafe fn sift_agg_star_pin_begin(
                 arg: r.cast(),
                 bulk: ptr::null_mut(),
             };
-            pinrun_new_inner(&raw const d, spec, stats, idx, snap, ok, parg)
+            pinrun_new_inner(&raw const d, spec, stats, idx, snap, ok.cast(), parg.cast())
         })
     }
 }
 /* ---- 2. SiftParUnnest ---- */
 #[derive(Debug)]
 struct UnnestSlot {
-    words: *mut c_void,
-    pairs: *mut c_void,
+    words: *mut u8,
+    pairs: *mut u8,
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -279,7 +280,7 @@ pub struct CSiftParUnnest {
 pub unsafe extern "C" fn sift_par_unnest_new(
     cx: *mut HostMemCtx,
     sh: *const CSiftParWordShape,
-    pipe: *const c_void,
+    pipe: *const SiftAggPipe,
     left: bool,
     nt: c_int,
     ncols: c_int,
@@ -297,14 +298,14 @@ pub unsafe extern "C" fn sift_par_unnest_new(
                     sift_agg_pipe_clone(
                         cx.cast(),
                         pipe.cast(),
-                        sift_par_words_sink as *const c_void,
+                        (sift_par_words_sink as *const u8).cast(),
                         words.cast(),
                     )
                 })?;
                 let pairs = c_try(|| sift_un_pairs_new(cx, cloned, ncols, nel, eused))?;
                 (*un).w[t] = UnnestSlot {
                     words: words.cast(),
-                    pairs,
+                    pairs: pairs.cast(),
                 };
             }
             Ok(un)
@@ -314,14 +315,14 @@ pub unsafe extern "C" fn sift_par_unnest_new(
 pub unsafe extern "C" fn sift_par_unnest_batch(
     un: *mut CSiftParUnnest,
     w: c_int,
-    sl: *const c_void,
+    sl: *const SiftUnSlot,
     err: *mut CSiftErr,
     out: *mut CSiftParGroupBatch,
 ) -> bool {
     unsafe {
         let slot = &(*un).w[w as usize];
         sift_par_words_reset(slot.words.cast());
-        sift_un_slot_pairs(slot.pairs, sl.cast(), (*un).left, slot.words);
+        sift_un_slot_pairs(slot.pairs.cast(), sl.cast(), (*un).left, slot.words.cast());
         if sift_par_words_refused(slot.words.cast(), err.cast()) {
             return false;
         }
@@ -389,8 +390,8 @@ pub struct SiftAggTseriesBeginArgs {
     pub first: *const c_int,
     pub idx: *mut HostRel,
     pub snap: *mut HostSnap,
-    pub ok: *const c_void,
-    pub parg: *mut c_void,
+    pub ok: *const u8,
+    pub parg: *mut u8,
 }
 pub unsafe fn sift_agg_tseries_begin(
     SiftAggTseriesBeginArgs {
@@ -437,7 +438,7 @@ pub unsafe fn sift_agg_tseries_begin(
                 arg: t.cast(),
                 bulk: g,
             };
-            pinrun_new_inner(&raw const d, sp, st, idx, snap, ok, parg)
+            pinrun_new_inner(&raw const d, sp, st, idx, snap, ok.cast(), parg.cast())
         })
     }
 }

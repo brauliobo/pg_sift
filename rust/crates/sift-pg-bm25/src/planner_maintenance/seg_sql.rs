@@ -20,11 +20,11 @@ use crate::seg_abi::{
 use crate::segment::{sift_rs_r3_seg_open, sift_seg_close};
 use crate::walk_api::CSiftSegStats;
 use core::ffi::{CStr, c_int, c_void};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_DIR_POLICY_MAX;
-use sift_pg_base::zero::FromZeros;
 const PG_BLCKSZ_I64: i64 = sift_abi::pg::BLCKSZ as i64;
 use sift_pg_base::abi::consts::SIFT_SEG_TOMB;
 use sift_pg_base::abi::consts::SIFT_SEG_VALRUN;
@@ -167,7 +167,7 @@ pub(crate) fn sql_sift_segments(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(
 }
 pub(crate) fn bm25_stats_snap(
     index: *mut sift_abi::HostRel,
-    snap: *const c_void,
+    snap: *const sift_abi::HostSnap,
     st_ptr: *mut CSiftIndexStats,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -353,7 +353,7 @@ pub(crate) fn sql_sift_segment_postings(
                 }
                 let old = pg_mcxt_switch(cxt.cast());
                 let seg = open_seg_rs(index.cast(), e, cxt.cast(), false);
-                let mut st = <CSiftSegStats as FromZeros>::new_zeroed();
+                let mut st = MaybeUninit::<CSiftSegStats>::zeroed().assume_init();
                 let wr = seg.and_then(|s| {
                     let r = seg_walk_op(s, &score_ref, false, &mut st, None, ptr::null_mut());
                     sift_seg_close(s);

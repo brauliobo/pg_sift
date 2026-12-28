@@ -23,13 +23,18 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 pub(super) type VerifyFn = Option<
-    unsafe extern "C" fn(*mut c_void, *mut CItemPointerData, bool, *mut *mut c_void) -> bool,
+    unsafe extern "C" fn(
+        *mut c_void,
+        *mut CItemPointerData,
+        bool,
+        *mut *mut sift_abi::handles::Varlena,
+    ) -> bool,
 >;
 pub(super) type GroupVerifyFn = unsafe extern "C" fn(
     *mut c_void,
     *mut CItemPointerData,
     bool,
-    *mut *mut c_void,
+    *mut *mut sift_abi::handles::Varlena,
     *mut i64,
     *mut u8,
 ) -> bool;
@@ -77,7 +82,7 @@ pub(super) unsafe fn visible_offsets(
         }
         let mut out = 0;
         status_ok(eval_vis_filter_page(
-            cc.vis,
+            cc.vis.cast(),
             blk,
             offmask.as_mut_ptr(),
             &raw mut out,
@@ -159,7 +164,7 @@ pub(crate) unsafe fn verify_candidate_in_tmpcx(
             SiftStatus::Ok
         };
         let st = if st == SiftStatus::Ok && ok && doc_needed {
-            on_doc(doc, &mut ok)
+            on_doc(doc.cast(), &mut ok)
         } else {
             st
         };

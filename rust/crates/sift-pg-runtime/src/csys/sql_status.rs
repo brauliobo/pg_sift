@@ -16,7 +16,7 @@ use crate::csys::sql_api::{
     SIFT_FMT_OTHER, api_am_is_derived, sift_api_am_name, sift_rs_api_space,
 };
 use crate::try_status;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -446,7 +446,7 @@ pub(crate) unsafe fn sift_rs_status_run(
     has_relid: bool,
     relid: u32,
     with_health: bool,
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -460,7 +460,7 @@ pub(crate) unsafe fn sift_rs_status_run(
         ));
         let mut cands: Vec<CStatusCandidate> = if ncands > 0 && !cands_ptr.is_null() {
             let s = core::slice::from_raw_parts(cands_ptr, ncands).to_vec();
-            sift_sql_host_free_c_buf(cands_ptr as *mut c_void);
+            sift_sql_host_free_c_buf((cands_ptr as *mut u8).cast());
             s
         } else {
             Vec::new()
@@ -489,7 +489,7 @@ pub(crate) unsafe fn sift_rs_status_run(
                     }
                     let vec = if noids > 0 && !oids_ptr.is_null() {
                         let v = core::slice::from_raw_parts(oids_ptr, noids).to_vec();
-                        sift_sql_host_free_c_buf(oids_ptr as *mut c_void);
+                        sift_sql_host_free_c_buf((oids_ptr as *mut u8).cast());
                         v
                     } else {
                         Vec::new()
@@ -513,7 +513,7 @@ pub(crate) unsafe fn sift_rs_status_run(
                 break;
             }
             if emit {
-                let st = sift_sql_host_status_emit_row(rsi, &row, with_health, err);
+                let st = sift_sql_host_status_emit_row(rsi.cast(), &row, with_health, err);
                 if st != SiftStatus::Ok {
                     ret_st = st;
                     break;
@@ -541,7 +541,7 @@ pub(crate) unsafe fn sift_rs_derived_lag(
             return st;
         }
         let cand = *cands_ptr;
-        sift_sql_host_free_c_buf(cands_ptr as *mut c_void);
+        sift_sql_host_free_c_buf((cands_ptr as *mut u8).cast());
         if !api_am_is_derived(cand.am) {
             return SiftStatus::Ok;
         }

@@ -46,7 +46,7 @@ struct FBuild {
     param_list: u64,
     estate: u64,
     ngroups: c_int,
-    canon: *mut c_void,
+    canon: *mut sift_abi::PgNode,
 }
 impl FBuild {
     fn cput(&self, bytes: &[u8]) -> Result<(), SiftError> {
@@ -67,7 +67,7 @@ impl FBuild {
             let vartypmod = native_ast::typmod(var.cast_const())? as i32;
             let mut col = CSiftAggCol::default();
             let _ = ast::spec_column(
-                self.spec as usize as *mut c_void,
+                self.spec as usize as *mut sift_abi::PgNode,
                 u64::from(vartype),
                 vartypmod as u32 as u64,
                 (&mut col as *mut CSiftAggCol).cast(),
@@ -76,7 +76,10 @@ impl FBuild {
             let nf = (*self.nfcols) as usize;
             for i in 0..nf {
                 let existing = self.fcol.add(i).cast::<c_void>();
-                let same = ast::col_same(existing, (&col as *const CSiftAggCol).cast_mut().cast())?;
+                let same = ast::col_same(
+                    existing.cast(),
+                    (&col as *const CSiftAggCol).cast_mut().cast(),
+                )?;
                 if same != 0 {
                     return Ok(i as i32);
                 }
@@ -292,8 +295,8 @@ impl FBuild {
             let free_arr = |df_flag: bool| -> Result<(), SiftError> {
                 if df_flag {
                     let _ = ast::free(
-                        arr_out[0] as usize as *mut c_void,
-                        arr_out[1] as usize as *mut c_void,
+                        arr_out[0] as usize as *mut sift_abi::PgNode,
+                        arr_out[1] as usize as *mut sift_abi::PgNode,
                         arr_ptr,
                         ad,
                     )?;
@@ -571,16 +574,16 @@ pub enum ParamSource {
     Detached,
 }
 pub fn bind_clause(source: ParamSource, r: &mut S1Io) -> Result<(), SiftError> {
-    let cx = r.a[0] as usize as *mut c_void;
-    let quals = r.a[1] as usize as *mut c_void;
-    let spec_ptr = r.a[2] as usize as *mut CSiftAggSpec;
-    let out_ptr = r.a[3] as usize as *mut CSiftClause;
+    let cx = r.subject as usize as *mut sift_abi::PgNode;
+    let quals = r.input as usize as *mut sift_abi::PgNode;
+    let spec_ptr = r.context as usize as *mut CSiftAggSpec;
+    let out_ptr = r.target as usize as *mut CSiftClause;
     let (spec, out) = unsafe { (&mut *spec_ptr, &mut *out_ptr) };
     let (mut local_fc, mut local_nf) = (spec.fcol, spec.nfcols);
     let mut b = if matches!(source, ParamSource::Detached) {
         FBuild {
             cx: cx.cast(),
-            spec: r.a[2],
+            spec: r.context,
             fcol: local_fc.as_mut_ptr(),
             nfcols: &mut local_nf,
             add: false,
@@ -595,28 +598,28 @@ pub fn bind_clause(source: ParamSource, r: &mut S1Io) -> Result<(), SiftError> {
     } else {
         FBuild {
             cx: cx.cast(),
-            spec: r.a[2],
+            spec: r.context,
             fcol: spec.fcol.as_mut_ptr(),
             nfcols: &mut spec.nfcols,
             add: true,
             params: matches!(source, ParamSource::Planner),
             exec_params: matches!(source, ParamSource::Executor),
-            allow_unbound: matches!(source, ParamSource::Executor) && r.i[0] != 0,
+            allow_unbound: matches!(source, ParamSource::Executor) && r.mode != 0,
             param_list: if matches!(source, ParamSource::Executor) {
-                r.a[4]
+                r.data
             } else {
                 0
             },
             estate: if matches!(source, ParamSource::Executor) {
-                r.a[5]
+                r.callback
             } else {
                 0
             },
             ngroups: 0,
             canon: if matches!(source, ParamSource::None | ParamSource::Planner) {
-                r.a[4] as usize as *mut c_void
+                r.data as usize as *mut sift_abi::PgNode
             } else {
-                ptr::null_mut::<c_void>()
+                ptr::null_mut::<sift_abi::PgNode>().cast()
             },
         }
     };
@@ -624,7 +627,7 @@ pub fn bind_clause(source: ParamSource, r: &mut S1Io) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn filter_as_case_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let a = r.a[0] as usize as *mut PgNode;
+    let a = r.subject as usize as *mut PgNode;
     let args = pg_fields::agg_args(a.cast_const()).cast::<PgList>();
     let aggfilter = native_ast::agg_filter(a.cast_const());
     let fl = native_ast::agg_flags(a.cast_const());

@@ -84,7 +84,10 @@ impl<V> DeepWalkState<V> {
 
 /// # Safety
 /// `cx` must be the `DynVisitor` that `deep_expr_fallback` or `deep_walk_with` handed to C.
-unsafe extern "C-unwind" fn visit_dyn(node: *mut c_void, cx: *mut c_void) -> u32 {
+unsafe extern "C-unwind" fn visit_dyn(
+    node: *mut sift_abi::PgNode,
+    cx: *mut sift_abi::PgNode,
+) -> u32 {
     // SAFETY: caller contract; the walker never re-enters the same `DynVisitor`.
     let cx = unsafe { &mut *cx.cast::<DynVisitor<'_>>() };
     match (cx.f)(u64_p(node)) {
@@ -109,7 +112,7 @@ fn deep_expr_fallback(
     let res = match catch_unwind(AssertUnwindSafe(|| {
         pg::deep_expr_children(
             node as *mut _,
-            visit_dyn as *mut c_void,
+            visit_dyn as *mut sift_abi::PgNode,
             (&raw mut dcx).cast(),
             skip_const_list,
             target,
@@ -367,7 +370,7 @@ fn walk_query_rs<V: WalkVisitor>(q: u64, flags: i32, cx: &mut DeepWalkState<V>) 
                 5 => walk!(u64_p(read::rte_values_lists(rp))),
                 k if k == rte_group => {
                     if (flags & QTW_IGNORE_GROUPEXPRS) == 0 {
-                        walk!(fd_get(rp, FD_RANGETBLENTRY_GROUPEXPRS));
+                        walk!(fd_get(rp.cast_const().cast(), FD_RANGETBLENTRY_GROUPEXPRS));
                     }
                 }
                 _ => {}
@@ -401,7 +404,7 @@ fn deep_query_fallback(
     let hit = match catch_unwind(AssertUnwindSafe(|| {
         pg::deep_query(
             p_u64(node),
-            visit_dyn as *mut c_void,
+            visit_dyn as *mut sift_abi::PgNode,
             (&raw mut dcx).cast(),
             skip_const_list,
             target,
@@ -471,7 +474,7 @@ pub(crate) fn deep_walk_with<V: WalkVisitor>(
 /// falling back to C `SIFT_HOST_TRY` only for DML/DDL queries or rare node tags.
 #[inline]
 pub(crate) fn deep_walk<F>(
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     flags: Option<i32>,
     target: u64,
     skip_const_list: bool,
@@ -491,9 +494,9 @@ struct MutVisitor<'a, F> {
 /// # Safety
 /// `cx` must be the `MutVisitor<F>` that `deep_mutate` handed to the C mutator.
 unsafe extern "C-unwind" fn mut_visit<F>(
-    node: *mut c_void,
-    cx: *mut c_void,
-    repl_out: *mut *mut c_void,
+    node: *mut sift_abi::PgNode,
+    cx: *mut sift_abi::PgNode,
+    repl_out: *mut *mut sift_abi::PgNode,
 ) -> u32
 where
     F: FnMut(u64) -> Result<Option<u64>, SiftError>,
@@ -515,7 +518,7 @@ where
 }
 
 pub(crate) fn deep_mutate<F>(
-    node: *mut core::ffi::c_void,
+    node: *mut sift_abi::PgNode,
     is_query: bool,
     flags: i32,
     f: &mut F,
@@ -532,7 +535,7 @@ where
             node as *mut _,
             is_query,
             flags,
-            mut_visit::<F> as *mut c_void,
+            mut_visit::<F> as *mut sift_abi::PgNode,
             (&raw mut cx).cast(),
         )
     })) {

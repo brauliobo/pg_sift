@@ -1,12 +1,11 @@
-use crate::f2::scope::common::{DIST_FALLBACK_MAX_MEMBERS, SIFT_SCOPE_LAYOUT_MEAS};
 use crate::f2::scope::common::{
-    Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, apply_merge_view, check_interrupts,
-    leaf_to_merge_view, read_agg_desc, read_spec_info,
+    DIST_FALLBACK_MAX_MEMBERS, Datum, SIFT_SCOPE_LAYOUT_MEAS, ScopeAggAccC, ScopeAggDesc,
+    ScopeSpecInfo, apply_merge_view, check_interrupts, leaf_to_merge_view, read_agg_desc,
+    read_spec_info,
 };
-use crate::f2::scope::exec::dimension_filter::{
-    SiftF2ScopeExtFilterMatchesArgs, sift_f2_scope_ext_filter_matches,
-};
+use crate::f2::scope::exec::dimension_filter::sift_f2_scope_ext_filter_matches;
 use crate::f2::scope::exec::dimensions::{sift_f2_scope_ext_bin_ok, sift_f2_scope_select_dim};
+use crate::scope::exec::dimension_filter::SiftF2ScopeExtFilterMatchesArgs;
 use crate::shared::{
     SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC,
     SiftScopeGroupMC, SiftScopeLeafAggC, SiftScopeShapeC,
@@ -31,13 +30,13 @@ pub struct EntMonthInfo {
 }
 pub(crate) use crate::f2::scope::exec::run::execution::*;
 pub unsafe fn sift_f2_scope_build_slot_groups(
-    sp: *const c_void,
+    sp: *const sift_abi::handles::SiftAggSpec,
     slot_grp: *mut i32,
     grp_rep: *mut i32,
 ) -> i32 {
     unsafe {
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp, ptr::null(), &mut info);
+        read_spec_info(sp.cast(), ptr::null(), &mut info);
         let mut ng = 0i32;
         for i in 0..info.nmap_active {
             let mut found = -1i32;
@@ -64,7 +63,7 @@ pub unsafe fn sift_f2_scope_build_slot_groups(
     }
 }
 pub unsafe fn sift_f2_scope_ent_dim_view(
-    sp: *const c_void,
+    sp: *const sift_abi::handles::SiftAggSpec,
     ec: *const SiftScopeCubeAccC,
 ) -> *const SiftScopeDimC {
     unsafe {
@@ -72,7 +71,7 @@ pub unsafe fn sift_f2_scope_ent_dim_view(
             return ptr::null();
         }
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp, ptr::null(), &mut info);
+        read_spec_info(sp.cast(), ptr::null(), &mut info);
         let c = &*ec;
         let esd: *const SiftScopeDimC = if info.use_rollup >= 0 {
             let r = info.use_rollup as usize;
@@ -98,7 +97,7 @@ pub unsafe fn sift_f2_scope_ent_dim_view(
     }
 }
 pub unsafe fn sift_f2_scope_dim_setup(
-    sp: *const c_void,
+    sp: *const sift_abi::handles::SiftAggSpec,
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     cube: *const SiftScopeCubeAccC,
     sd_out: &mut *const SiftScopeDimC,
@@ -108,7 +107,7 @@ pub unsafe fn sift_f2_scope_dim_setup(
 ) -> bool {
     unsafe {
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp, ptr::null(), &mut info);
+        read_spec_info(sp.cast(), ptr::null(), &mut info);
         let c = &*cube;
         if info.map_each {
             let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
@@ -193,7 +192,7 @@ pub unsafe fn sift_f2_scope_dim_setup(
 }
 #[derive(Debug)]
 pub struct SiftF2ScopeMapDimAccArgs<'a0, 'a1> {
-    pub sp: *const c_void,
+    pub sp: *const sift_abi::handles::SiftAggSpec,
     pub sc: *const HostScope,
     pub dx: *const c_void,
     pub ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
@@ -230,7 +229,7 @@ pub unsafe fn sift_f2_scope_map_dim_acc(
 ) {
     unsafe {
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp, sc, &mut info);
+        read_spec_info(sp.cast(), sc, &mut info);
         *has_rows = true;
         let slot_nn = if info.map_each && attno >= 0 {
             (*gm.add(attno as usize)).nn
@@ -361,7 +360,7 @@ fn accumulate_presence_dist(
 }
 #[derive(Debug)]
 pub struct SiftRsScopeCanEntMonthDistArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub sp: *const c_void,
+    pub sp: *const sift_abi::handles::SiftAggSpec,
     pub sc: *mut HostScope,
     pub w: *const ScopeMonthWindowC,
     pub grain: u32,
@@ -392,7 +391,7 @@ pub unsafe fn sift_rs_scope_can_ent_month_dist(
 ) -> SiftStatus {
     unsafe {
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp, sc, &mut info);
+        read_spec_info(sp.cast(), sc, &mut info);
         let mut em = EntMonthInfo::default();
         pg_scope_ent_month_info(sc, &mut em);
         let c = &*cube;
@@ -424,23 +423,19 @@ pub unsafe fn sift_rs_scope_can_ent_month_dist(
 }
 #[inline]
 fn mm_any(m: SiftMeasMaskC) -> bool {
-    (m.w[0] | m.w[1]) != 0
+    m.to_wire().any()
 }
 #[inline]
 fn mm_and(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
-    SiftMeasMaskC {
-        w: [a.w[0] & b.w[0], a.w[1] & b.w[1]],
-    }
+    SiftMeasMaskC::from_wire(a.to_wire().and(b.to_wire()))
 }
 #[inline]
 fn mm_or(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
-    SiftMeasMaskC {
-        w: [a.w[0] | b.w[0], a.w[1] | b.w[1]],
-    }
+    SiftMeasMaskC::from_wire(a.to_wire().or(b.to_wire()))
 }
 struct ComputeMapEachDistArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     sc: *mut HostScope,
-    sp: *const c_void,
+    sp: *const sift_abi::handles::SiftAggSpec,
     info: &'a0 ScopeSpecInfo,
     w: *const ScopeMonthWindowC,
     grain: u32,
@@ -616,7 +611,7 @@ fn compute_map_each_dist(
 #[derive(Debug)]
 pub struct SiftRsScopeMapEachEmitArgs<'a0, 'a1> {
     pub sc: *mut HostScope,
-    pub sp: *const c_void,
+    pub sp: *const sift_abi::handles::SiftAggSpec,
     pub w: *const ScopeMonthWindowC,
     pub grain: u32,
     pub d1m: i32,
@@ -654,7 +649,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
 ) -> SiftStatus {
     unsafe {
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp, sc, &mut info);
+        read_spec_info(sp.cast(), sc, &mut info);
         let c = &*cube;
         if info.nmap_active == 0 || c.row_count == 0 {
             return emit_empty_map(sp.cast(), key, emit_fn, arg, err);

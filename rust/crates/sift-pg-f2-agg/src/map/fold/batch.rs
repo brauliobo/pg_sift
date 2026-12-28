@@ -12,7 +12,7 @@ use crate::map::emit::{
 };
 use crate::map_helpers::{map_set_corrupt, map_spec_nvec};
 use crate::preagg::live::{CLiveDistRef, CLiveGran};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::SVEC_I64;
@@ -48,7 +48,7 @@ pub(crate) unsafe fn prep_batch_rs(
         if mr.month_key_idx >= 0 && !mr.dim_ctx.month_shifted {
             let slot = *(*(*mr.u).pipe).key_slot.add(mr.month_key_idx as usize) as usize;
             **em.out.add(slot) = make_sift_vec(
-                *em.out_data.add(slot),
+                *em.out_data.add(slot).cast(),
                 *em.out_valid.add(slot),
                 n as u16,
                 false,
@@ -99,7 +99,7 @@ pub(crate) unsafe fn prep_batch_rs(
         if !eval_derives {
             return;
         }
-        let em_ptr = ptr::addr_of!((*mr.u).em).cast::<c_void>();
+        let em_ptr = ptr::addr_of!((*mr.u).em).cast();
         if mr.dim_ctx.has_ldim_derive {
             let nderive = (*mr.spec).nderive.max(0) as usize;
             for k in 0..nderive {

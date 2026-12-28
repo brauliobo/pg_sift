@@ -128,7 +128,7 @@ pub(crate) unsafe fn json_column(
         }
         {
             let fv = &mut *u.fv.add(i);
-            fv.data = jdata;
+            fv.data = jdata.cast();
             fv.valid = jvalid;
             fv.all_valid = false;
         }
@@ -260,7 +260,7 @@ pub(crate) unsafe fn member_col(
                 && uc.leaf == leaf
                 && uc.jsonb_cast == c.jsonb_cast
                 && uc.typid == c.typid
-                && t_pg_node_pred(uc.numeric_match, nm, 0)
+                && t_pg_node_pred(uc.numeric_match.cast(), nm, 0)
                 && uc.keylen == klen
                 && slice::from_raw_parts(uc.key.cast::<u8>(), uc.keylen as usize) == key_bytes
             {
@@ -280,15 +280,15 @@ pub(crate) unsafe fn member_col(
             uc.typid = c.typid;
             uc.read = true;
             uc.jsonb_cast = c.jsonb_cast;
-            uc.heap_att = u_pg_heap_attno(u.host, u.table, c.attno);
+            uc.heap_att = u_pg_heap_attno(u.host.cast(), u.table, c.attno);
             uc.key = key;
             uc.keylen = klen;
             uc.member = true;
             uc.map = map_id;
-            uc.path = path;
+            uc.path = path.cast();
             uc.length = length;
             uc.ileaf = ileaf;
-            uc.numeric_match = nm;
+            uc.numeric_match = nm.cast();
             *u.cols.add(idx as usize) = uc;
         }
         *out_idx = idx;
@@ -331,7 +331,7 @@ unsafe fn put_member_val(
         if !number && !c.numeric_match.is_null() {
             let mut num = 0i64;
             let mut ni = CUNodeInfo::default();
-            u_pg_node_unpack(c.numeric_match, false, &mut ni);
+            u_pg_node_unpack(c.numeric_match.cast(), false, &mut ni);
             let wanted = ni.val as i64;
             let hit = sift_shred_held_int(pay, len, &mut num) && num == wanted;
             put_match(u, i, r, hit);
@@ -511,7 +511,7 @@ unsafe fn number_member(
     let c = unsafe { *u.cols.add(i) };
     if !c.numeric_match.is_null() {
         let mut ni = CUNodeInfo::default();
-        unsafe { u_pg_node_unpack(c.numeric_match, false, &mut ni) };
+        unsafe { u_pg_node_unpack(c.numeric_match.cast(), false, &mut ni) };
         let wanted = ni.val as i64;
         if f == (wanted as f64) && !f8_exact_int(f) {
             return unsafe { heap_member(u, i, tid, r, err) };
@@ -666,7 +666,7 @@ pub(crate) unsafe fn member_column(
             let cls = (*u.cols.add(i)).cls;
             let fv = &mut *u.fv.add(i);
             *fv = FromZeros::new_zeroed();
-            fv.data = *u.jdata.add(i);
+            fv.data = *u.jdata.add(i).cast();
             fv.valid = *u.jvalid.add(i);
             fv.len = b.n;
             fv.all_valid = false;

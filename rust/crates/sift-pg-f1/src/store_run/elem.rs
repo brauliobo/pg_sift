@@ -38,13 +38,11 @@ unsafe fn bit_set(bits: *mut u64, i: u32) {
     unsafe { *bits.add((i >> 6) as usize) |= 1u64 << (i & 63) };
 }
 #[inline]
-unsafe fn src_int(data: *const c_void, vtype: c_int, idx: usize) -> i64 {
-    unsafe {
-        if vtype == SCV_I32 {
-            i64::from(*(data as *const i32).add(idx))
-        } else {
-            *(data as *const i64).add(idx)
-        }
+unsafe fn src_int(data: *const u8, vtype: c_int, idx: usize) -> i64 {
+    if vtype == SCV_I32 {
+        i64::from(unsafe { *(data as *const i32).add(idx) })
+    } else {
+        unsafe { *(data as *const i64).add(idx) }
     }
 }
 pub unsafe fn f1_strview_impl(
@@ -175,7 +173,7 @@ pub unsafe fn sift_f1_image_spec(
         true
     }
 }
-pub unsafe fn sift_f1_source_units(base: *const c_void) -> u64 {
+pub unsafe fn sift_f1_source_units(base: *const SiftF1SrcC) -> u64 {
     unsafe { (*(base as *const SiftF1SrcC)).units_read }
 }
 pub unsafe extern "C" fn sift_f1_source_elems(base: *mut c_void) -> *const *const SiftF1ElemBatchC {
@@ -199,7 +197,7 @@ pub(crate) unsafe fn f1_elems_new_impl(
 pub(crate) unsafe fn f1_elems_unit_impl(
     e: &mut SiftF1ElemsC,
     rd: *const c_void,
-    src: *mut c_void,
+    src: *mut u8,
     unit: &SiftSrcUnitC,
     live: *const u64,
     cx: *mut HostMemCtx,
@@ -329,7 +327,7 @@ unsafe fn put_value(
     c: usize,
     v: &SiftSrcVecC,
     src: u32,
-    data: *mut c_void,
+    data: *mut SiftStrViewC,
     dst: u32,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
@@ -384,13 +382,15 @@ unsafe fn put_image(
     e: &SiftF1ElemsC,
     a: &mut SiftArrImg,
     mut at: u32,
-    data: *mut c_void,
+    data: *mut SiftStrViewC,
     valid: *mut u64,
     cx: *mut HostMemCtx,
 ) -> Result<bool, SiftError> {
     unsafe {
         loop {
-            let (mut ep, mut elen, mut v) = (ptr::null(), 0u32, 0i64);
+            let mut ep = ptr::null();
+            let mut elen: u32 = 0;
+            let mut v: i64 = 0;
             let step =
                 crate::table::col::api::sift_arr_img_next(a, &mut ep, &mut elen, &mut v) as i32;
             if step <= ARRAY_ITER_END {
@@ -437,7 +437,7 @@ unsafe fn elems_batch(
     unsafe {
         e.poison = [0; SIFT_VEC_WORDS];
         e.doc_valid = [0; SIFT_VEC_WORDS];
-        let mut total = 0u32;
+        let mut total: u32 = 0;
         if e.spec.image != 0 {
             let mut buf: [c_char; SIFT_SRC_DICT_ENTRY] = [0; SIFT_SRC_DICT_ENTRY];
             let mut a = SiftArrImg::default();
@@ -470,13 +470,13 @@ unsafe fn elems_batch(
                 if bit_at(e.doc_valid.as_ptr(), j as u32) {
                     let ord = *ords.add(j);
                     let ok = image_open(e, group, ord, &mut a, &mut buf)?
-                        && put_image(e, &mut a, e.offsets[j], data, valid, cx)?;
+                        && put_image(e, &mut a, e.offsets[j], data.cast(), valid, cx)?;
                     if !ok {
                         bit_set(e.poison.as_mut_ptr(), j as u32);
                     }
                 }
             }
-            e.out.child_data[0] = data;
+            e.out.child_data[0] = data.cast();
             e.out.child_valid[0] = valid;
         } else {
             for j in 0..n {
@@ -501,14 +501,14 @@ unsafe fn elems_batch(
                 total += len;
             }
             e.offsets[n] = total;
-            let mut data = [ptr::null_mut::<c_void>(); SIFT_F1_MAX_ELEM_COLS];
+            let mut data = [ptr::null_mut(); SIFT_F1_MAX_ELEM_COLS];
             let mut valid = [ptr::null_mut::<u64>(); SIFT_F1_MAX_ELEM_COLS];
             let nchild = e.spec.nchild as usize;
             for c in 0..nchild {
                 let w = cell_size(e.spec.child_type[c]);
                 let data_bytes = (total.max(1) as usize) * w + SIFT_VEC_PAD;
                 let valid_bytes = ((total as usize).div_ceil(64) + 1) * size_of::<u64>();
-                data[c] = pg_alloc(cx, data_bytes, SIFT_VEC_ALIGN, true)?;
+                data[c] = pg_alloc(cx, data_bytes, SIFT_VEC_ALIGN, true)?.cast();
                 valid[c] = pg_alloc(cx, valid_bytes, 8, true)? as *mut u64;
                 e.out.child_data[c] = data[c];
                 e.out.child_valid[c] = valid[c];
@@ -529,7 +529,7 @@ unsafe fn elems_batch(
                                 continue;
                             }
                             bit_set(valid[c], at + k);
-                            put_value(e, c, cv, src, data[c], at + k, cx)?;
+                            put_value(e, c, cv, src, data[c].cast(), at + k, cx)?;
                         }
                     }
                 }
@@ -551,7 +551,7 @@ unsafe fn elems_batch(
     }
 }
 pub(crate) unsafe fn f1_src_fill_elems_impl(
-    s: *mut c_void,
+    s: *mut SiftF1SrcC,
     b: &SiftAggBatchC,
 ) -> Result<(), SiftError> {
     unsafe {

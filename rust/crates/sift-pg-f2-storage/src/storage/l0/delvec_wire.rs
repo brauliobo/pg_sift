@@ -1,4 +1,4 @@
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::slice;
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_l0::delvec::{
@@ -102,7 +102,7 @@ pub unsafe fn sift_dvd_check_stream(
         core::ptr::null()
     }
 }
-pub unsafe fn sift_l0_slab_sum_ok(page: *const c_void, allow_dir: bool) -> bool {
+pub unsafe fn sift_l0_slab_sum_ok(page: *const u8, allow_dir: bool) -> bool {
     if page.is_null() {
         return false;
     }

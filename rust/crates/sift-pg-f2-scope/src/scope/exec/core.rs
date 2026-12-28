@@ -121,14 +121,14 @@ pub fn sift_rs_scope_lc_table_new(naggs: i32) -> *mut c_void {
     let tab = Box::new(ListCubeExecTable::new(naggs.max(1) as usize));
     Box::into_raw(tab).cast()
 }
-pub unsafe fn sift_rs_scope_lc_table_drop(ptr: *mut c_void) {
+pub unsafe fn sift_rs_scope_lc_table_drop(ptr: *mut ListCubeExecTable) {
     if !ptr.is_null() {
-        drop(unsafe { Box::from_raw(ptr.cast::<ListCubeExecTable>()) });
+        drop(unsafe { Box::from_raw(ptr) });
     }
 }
 #[derive(Debug)]
 pub struct SiftRsScopeLcTableFoldArgs<'a0, 'a1> {
-    pub ptr: *mut c_void,
+    pub ptr: *mut ListCubeExecTable,
     pub scope_key: i64,
     pub cells: &'a0 [LcCellC],
     pub ncells: u32,
@@ -198,9 +198,9 @@ pub unsafe fn sift_rs_scope_lc_table_fold(
     }
 }
 pub unsafe fn sift_rs_scope_lc_table_view(
-    ptr: *const c_void,
-    keys_out: &mut *const LcGroupKeyC,
-    aggs_out: &mut *const LcAggAccC,
+    ptr: *const ListCubeExecTable,
+    keys_out: *mut *const LcGroupKeyC,
+    aggs_out: *mut *const LcAggAccC,
 ) -> u32 {
     unsafe {
         if ptr.is_null() {

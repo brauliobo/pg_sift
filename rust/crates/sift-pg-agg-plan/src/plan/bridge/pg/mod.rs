@@ -12,27 +12,33 @@ use core::ffi::c_void;
 use sift_abi::PgList;
 use sift_host::SiftError;
 #[inline]
-pub fn tag_of(n: *mut core::ffi::c_void) -> u64 {
-    crate::plan::host::rewrite::pl_tag_code(n)
+pub fn tag_of(n: *mut sift_abi::PgNode) -> u64 {
+    crate::plan::host::rewrite::pl_tag_code(n.cast())
 }
 #[inline]
-pub fn list_len(l: *mut c_void) -> i32 {
+pub fn list_len(l: *mut sift_abi::PgNode) -> i32 {
     p_list_len(l) as i32
 }
 #[inline]
-pub fn list_nth(l: *mut core::ffi::c_void, idx: i32) -> Result<*mut sift_abi::PgList, SiftError> {
+pub fn list_nth(l: *mut sift_abi::PgNode, idx: i32) -> Result<*mut sift_abi::PgList, SiftError> {
     Ok((p_list_nth(l, idx as usize)).cast())
 }
 #[inline]
-pub fn list_nth_int(l: *mut c_void, idx: i32) -> Result<i32, SiftError> {
+pub fn list_nth_int(l: *mut sift_abi::PgNode, idx: i32) -> Result<i32, SiftError> {
     Ok(p_list_nth_int(l, idx as usize))
 }
 #[inline]
 pub fn list_nth_oid(l: u64, idx: i32) -> Result<u32, SiftError> {
-    Ok(p_list_nth_oid(l as usize as *mut c_void, idx as usize))
+    Ok(p_list_nth_oid(
+        l as usize as *mut sift_abi::PgNode,
+        idx as usize,
+    ))
 }
 #[inline]
-pub fn list_member(l: *mut c_void, elem: *mut core::ffi::c_void) -> Result<bool, SiftError> {
+pub fn list_member(
+    l: *mut sift_abi::PgNode,
+    elem: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     Ok(pg::list_member(l, elem)? != 0)
 }
 #[inline]
@@ -40,7 +46,7 @@ pub fn list_member_int(l: u64, v: i32) -> Result<bool, SiftError> {
     Ok(crate::plan::host::client::contains_int(l as *mut _, i64::from(v)) != 0)
 }
 #[inline]
-pub fn list_member_ptr(l: *mut PgList, elem: *mut c_void) -> Result<bool, SiftError> {
+pub fn list_member_ptr(l: *mut PgList, elem: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(crate::plan::host::client::contains_ptr(l, elem) != 0)
 }
 #[inline]
@@ -48,11 +54,11 @@ pub fn list_member_oid(l: *mut PgList, oid: u32) -> Result<bool, SiftError> {
     Ok(crate::plan::host::client::contains_oid(l, u64::from(oid)) != 0)
 }
 #[inline]
-pub fn lappend(l: *mut c_void, elem: u64) -> Result<*mut c_void, SiftError> {
+pub fn lappend(l: *mut sift_abi::PgNode, elem: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::append(l, elem as *mut _)?)
 }
 #[inline]
-pub fn lappend_int(l: *mut c_void, v: i32) -> Result<*mut c_void, SiftError> {
+pub fn lappend_int(l: *mut sift_abi::PgNode, v: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::append_int(l, i64::from(v))?)
 }
 #[inline]
@@ -60,48 +66,60 @@ pub fn lappend_oid(l: u64, oid: u32) -> Result<u64, SiftError> {
     Ok((pg::append_oid(l as *mut _, u64::from(oid))?) as usize as u64)
 }
 #[inline]
-pub fn lcons(elem: *mut c_void, l: u64) -> Result<*mut c_void, SiftError> {
+pub fn lcons(elem: *mut sift_abi::PgNode, l: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::prepend(l as *mut _, elem)?)
 }
 #[inline]
-pub fn list_concat(a: *mut c_void, b: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn list_concat(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::concat(a, b)?)
 }
 #[inline]
-pub fn list_concat_copy(a: *mut c_void, b: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn list_concat_copy(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::concat_copy(a, b)?)
 }
 #[inline]
-pub fn list_copy(l: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn list_copy(l: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::copy_list(l)?)
 }
 #[inline]
-pub fn list_copy_head(l: *mut c_void, n: i32) -> Result<*mut c_void, SiftError> {
+pub fn list_copy_head(
+    l: *mut sift_abi::PgNode,
+    n: i32,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::copy_head(l, i64::from(n))?)
 }
 #[inline]
-pub fn list_copy_tail(l: *mut c_void, n: i32) -> Result<*mut c_void, SiftError> {
+pub fn list_copy_tail(
+    l: *mut sift_abi::PgNode,
+    n: i32,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::copy_tail(l, i64::from(n))?)
 }
 #[inline]
-pub fn list_free(l: *mut c_void) -> Result<(), SiftError> {
+pub fn list_free(l: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let _ = pg::free_list(l)?;
     Ok(())
 }
 #[inline]
-pub fn list_make1(a: *mut core::ffi::c_void) -> Result<*mut c_void, SiftError> {
+pub fn list_make1(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::list1(a)?)
 }
 #[inline]
-pub fn list_make2(a: u64, b: u64) -> Result<*mut c_void, SiftError> {
+pub fn list_make2(a: u64, b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::list2(a as *mut _, b as *mut _)?)
 }
 #[inline]
 pub fn list_make3(
-    a: *mut c_void,
-    b: *mut c_void,
-    c: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+    c: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::list3(a, b, c)?)
 }
 #[inline]
@@ -109,26 +127,29 @@ pub fn list_make1_oid(oid: u32) -> Result<u64, SiftError> {
     Ok((pg::oid_list(u64::from(oid))?) as usize as u64)
 }
 #[inline]
-pub fn list_make1_int(v: i32) -> Result<*mut c_void, SiftError> {
+pub fn list_make1_int(v: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::int_list(i64::from(v))?)
 }
 #[inline]
-pub fn rt_fetch(rti: u32, rtable: *mut c_void) -> Result<*mut sift_abi::PgList, SiftError> {
+pub fn rt_fetch(
+    rti: u32,
+    rtable: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgList, SiftError> {
     list_nth(rtable, (rti as i32) - 1)
 }
 #[inline]
-pub fn copy_object(n: *mut core::ffi::c_void) -> Result<u64, SiftError> {
+pub fn copy_object(n: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     if n.is_null() {
         return Ok(0);
     }
     Ok((throwing::copy(n)?) as usize as u64)
 }
 #[inline]
-pub fn pg_equal(a: *mut core::ffi::c_void, b: *mut core::ffi::c_void) -> Result<bool, SiftError> {
+pub fn pg_equal(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(throwing::equal(a, b)? != 0)
 }
 #[inline]
-pub fn expr_type_mod_coll(n: *mut core::ffi::c_void) -> Result<(u32, i32, u32), SiftError> {
+pub fn expr_type_mod_coll(n: *mut sift_abi::PgNode) -> Result<(u32, i32, u32), SiftError> {
     use ap_host::read;
     let layout = sift_pg_sys::pg_layout();
     let tag = read::node_tag(n) as i32;
@@ -181,30 +202,36 @@ pub fn bms_next_member(b: *mut sift_abi::PgBitmapset, prev: i32) -> Result<i32, 
     Ok(ap_host::bitmap(b).next(prev))
 }
 #[inline]
-pub fn bms_make_singleton(x: i32) -> Result<*mut c_void, SiftError> {
+pub fn bms_make_singleton(x: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::bms_singleton(i64::from(x))?)
 }
 #[inline]
-pub fn bms_copy(b: u64) -> Result<*mut c_void, SiftError> {
+pub fn bms_copy(b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::bms_copy(u2p(b))?)
 }
 #[inline]
-pub fn bms_union(a: *mut c_void, b: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn bms_union(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::bms_union(a, b)?)
 }
 #[inline]
-pub fn bms_add_member(b: *mut c_void, x: i32) -> Result<*mut c_void, SiftError> {
+pub fn bms_add_member(
+    b: *mut sift_abi::PgNode,
+    x: i32,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::bms_add_member(b, i64::from(x))?)
 }
 #[inline]
-pub fn bms_free(b: *mut c_void) -> Result<(), SiftError> {
+pub fn bms_free(b: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if !b.is_null() {
         pg::bms_free(b)?;
     }
     Ok(())
 }
 #[inline]
-pub fn palloc(sz: usize) -> Result<*mut c_void, SiftError> {
+pub fn palloc(sz: usize) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::alloc(sz as u64)?)
 }
 #[inline]
@@ -212,20 +239,22 @@ pub fn palloc0(sz: usize) -> Result<u64, SiftError> {
     Ok((pg::alloc_zero(sz as u64)?) as usize as u64)
 }
 #[inline]
-pub fn pfree(p: *mut c_void) -> Result<(), SiftError> {
+pub fn pfree(p: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if !p.is_null() {
         let _ = pg::free(p)?;
     }
     Ok(())
 }
 #[inline]
-pub fn pstrdup_bytes(s: &[u8]) -> Result<*mut c_void, SiftError> {
+pub fn pstrdup_bytes(s: &[u8]) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut v = Vec::with_capacity(s.len() + 1);
     v.extend_from_slice(s);
     if v.last() != Some(&0) {
         v.push(0);
     }
-    Ok(pg::duplicate(v.as_ptr().cast_mut().cast::<c_void>())?)
+    Ok(pg::duplicate(
+        v.as_ptr().cast_mut().cast::<c_void>().cast(),
+    )?)
 }
 #[inline]
 pub fn make_var(
@@ -271,8 +300,8 @@ pub fn make_opclause(opno: u32, ret: u32, l: u64, r: u64, coll: u32) -> Result<u
     Ok((throwing::make_op(
         u64::from(opno),
         u64::from(ret),
-        l as usize as *mut c_void,
-        r as usize as *mut c_void,
+        l as usize as *mut sift_abi::PgNode,
+        r as usize as *mut sift_abi::PgNode,
         u64::from(coll),
     )?) as usize as u64)
 }
@@ -280,11 +309,11 @@ pub fn make_opclause(opno: u32, ret: u32, l: u64, r: u64, coll: u32) -> Result<u
 pub fn make_tlist_entry(
     expr: u64,
     resno: i16,
-    name: *mut c_void,
+    name: *mut sift_abi::PgNode,
     junk: bool,
 ) -> Result<u64, SiftError> {
     Ok((throwing::target_entry(
-        expr as usize as *mut c_void,
+        expr as usize as *mut sift_abi::PgNode,
         resno as i64 as u64,
         name,
         u64::from(junk),
@@ -294,13 +323,13 @@ pub fn make_tlist_entry(
 pub fn tlist_add(
     tlist: &mut *mut PgList,
     expr: u64,
-    name: *mut c_void,
+    name: *mut sift_abi::PgNode,
     junk: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let resno = (list_len((*tlist).cast()) + 1) as i16;
     let te = make_tlist_entry(expr, resno, name, junk)?;
     *tlist = lappend((*tlist).cast(), te)?.cast();
-    Ok(te as usize as *mut c_void)
+    Ok(te as usize as *mut sift_abi::PgNode)
 }
 #[inline]
 pub fn make_rtr(rti: u32) -> Result<u64, SiftError> {
@@ -309,9 +338,9 @@ pub fn make_rtr(rti: u32) -> Result<u64, SiftError> {
     Ok(r as usize as u64)
 }
 #[inline]
-pub fn make_arg_list(expr: u64) -> Result<*mut c_void, SiftError> {
+pub fn make_arg_list(expr: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     list_make1(
-        make_tlist_entry(expr, 1, core::ptr::null_mut(), false)? as usize as *mut core::ffi::c_void,
+        make_tlist_entry(expr, 1, core::ptr::null_mut(), false)? as usize as *mut sift_abi::PgNode,
     )
 }
 #[inline]
@@ -320,25 +349,25 @@ pub fn make_string_node(s: &[u8]) -> Result<u64, SiftError> {
     Ok(throwing::make_string(ps)?)
 }
 #[inline]
-pub fn make_alias(name: &[u8], colnames: *mut c_void) -> Result<u64, SiftError> {
+pub fn make_alias(name: &[u8], colnames: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let mut v = Vec::with_capacity(name.len() + 1);
     v.extend_from_slice(name);
     if v.last() != Some(&0) {
         v.push(0);
     }
     Ok(throwing::make_alias(
-        v.as_ptr().cast_mut().cast::<c_void>(),
+        v.as_ptr().cast_mut().cast::<c_void>().cast(),
         colnames,
     )?)
 }
 #[inline]
 pub fn make_from_expr(
-    fromlist: *mut c_void,
+    fromlist: *mut sift_abi::PgNode,
     quals: u64,
-) -> Result<*mut core::ffi::c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(throwing::from_expr(
         fromlist,
-        quals as usize as *mut c_void,
+        quals as usize as *mut sift_abi::PgNode,
     )?)
 }
 #[inline]
@@ -376,27 +405,27 @@ pub fn make_null_test(arg: u64, is_not_null: bool, loc: i32) -> Result<u64, Sift
     Ok(nt as usize as u64)
 }
 #[inline]
-pub fn make_ands_implicit(q: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn make_ands_implicit(q: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(throwing::ands_implicit(q)?)
 }
 #[inline]
-pub fn make_ands_explicit(l: *mut c_void) -> Result<u64, SiftError> {
+pub fn make_ands_explicit(l: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok((throwing::ands_explicit(l)?) as usize as u64)
 }
 #[inline]
-pub fn make_and_qual(a: *mut c_void, b: *mut core::ffi::c_void) -> Result<u64, SiftError> {
+pub fn make_and_qual(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok((throwing::and_qual(a, b)?) as usize as u64)
 }
 #[inline]
-pub fn make_andclause(l: *mut c_void) -> Result<u64, SiftError> {
+pub fn make_andclause(l: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok((throwing::make_and(l)?) as usize as u64)
 }
 #[inline]
-pub fn make_orclause(l: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn make_orclause(l: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(throwing::make_or(l)?)
 }
 #[inline]
-pub fn cstr_eq(a: *mut core::ffi::c_void, b: *mut core::ffi::c_void) -> bool {
+pub fn cstr_eq(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> bool {
     if a.is_null() || b.is_null() {
         return false;
     }
@@ -404,29 +433,29 @@ pub fn cstr_eq(a: *mut core::ffi::c_void, b: *mut core::ffi::c_void) -> bool {
 }
 use crate::plan::cte::tree::{TreeChildren, tree_children};
 #[inline]
-pub fn expr_kids(n: *mut core::ffi::c_void, mutator: bool) -> Result<TreeChildren, SiftError> {
+pub fn expr_kids(n: *mut sift_abi::PgNode, mutator: bool) -> Result<TreeChildren, SiftError> {
     use crate::plan::abi::rewrite::REWRITE_TAG_RTE;
     let node = if matches!(tag_of(n), 0 | REWRITE_TAG_RTE) {
-        core::ptr::null_mut::<core::ffi::c_void>()
+        core::ptr::null_mut::<sift_abi::PgNode>()
     } else {
-        n
+        n.cast()
     };
-    tree_children(node, false, mutator, 0)
+    tree_children(node.cast(), false, mutator, 0)
 }
 #[inline]
 pub fn query_kids(
-    q: *mut core::ffi::c_void,
+    q: *mut sift_abi::PgNode,
     mutator: bool,
     flags: i32,
 ) -> Result<TreeChildren, SiftError> {
     tree_children(q, true, mutator, flags as u64)
 }
 #[inline]
-pub fn rte_kids(rte: *mut c_void, flags: i32) -> Result<Vec<u64>, SiftError> {
+pub fn rte_kids(rte: *mut sift_abi::PgNode, flags: i32) -> Result<Vec<u64>, SiftError> {
     crate::hooks::pg_children((rte) as usize as u64, 2, flags, false)
 }
 #[inline]
-pub fn expr_replace_kids(n: *mut core::ffi::c_void, vals: &[u64]) -> Result<u64, SiftError> {
+pub fn expr_replace_kids(n: *mut sift_abi::PgNode, vals: &[u64]) -> Result<u64, SiftError> {
     Ok(throwing::mutate_expr_buffer(
         n,
         vals.as_ptr().cast_mut().cast(),
@@ -434,7 +463,11 @@ pub fn expr_replace_kids(n: *mut core::ffi::c_void, vals: &[u64]) -> Result<u64,
     )?)
 }
 #[inline]
-pub fn query_replace_kids(q: *mut c_void, vals: &[u64], flags: i32) -> Result<u64, SiftError> {
+pub fn query_replace_kids(
+    q: *mut sift_abi::PgNode,
+    vals: &[u64],
+    flags: i32,
+) -> Result<u64, SiftError> {
     Ok(throwing::mutate_query_buffer(
         q,
         vals.as_ptr().cast_mut().cast(),
@@ -514,12 +547,12 @@ pub fn make_saop_node(opno: u32, coll: u32, lhs: u64, rhs: u64) -> Result<u64, S
     set::array_args(saop, list_make2(lhs, rhs)?);
     Ok(saop as usize as u64)
 }
-pub fn vec_to_list(v: &[u64]) -> Result<*mut c_void, SiftError> {
-    let mut l = core::ptr::null_mut::<c_void>();
+pub fn vec_to_list(v: &[u64]) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let mut l = core::ptr::null_mut::<sift_abi::PgNode>();
     for &x in v {
-        l = lappend(l, x)?;
+        l = lappend(l.cast(), x)?.cast();
     }
-    Ok(l)
+    Ok(l.cast())
 }
 #[inline]
 pub unsafe fn run_pg<T: Copy, F>(default: T, f: F) -> T

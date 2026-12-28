@@ -5,7 +5,7 @@ use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
     entry: *mut CLookupDirtyView,
     r: *const CPdlListLookupResolved,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     h: *const SiftDerivedListHdr,
 ) -> bool {
     pg_call_val(|| {
@@ -47,7 +47,7 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
                 rv.heap[idx],
                 rv.journal[idx],
                 stamp.cast_mut().cast(),
-                snap,
+                snap.cast(),
                 (&raw mut d).cast(),
                 us[0],
                 us[1],
@@ -69,8 +69,13 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
                 &mut ev.entity_bloom_union,
             )?;
         }
-        let lk_mask =
-            lookup_attrs_mask(hv, ptr::null_mut(), ptr::null_mut(), rv.where_str, rv.qual)?;
+        let lk_mask = lookup_attrs_mask(
+            hv,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            rv.where_str,
+            rv.qual.cast(),
+        )?;
         if let Some(mut lk) = fetch_dirty(
             1,
             &raw const hv.lookup_stamp,
@@ -93,7 +98,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
     lookup: *mut SiftDerivedListPart,
     first_slot: u32,
     nslots: u32,
-    base: *mut c_void,
+    base: *mut u8,
     schema: *const CColSchema,
     snap: *mut sift_abi::HostSnap,
 ) -> bool {
@@ -101,8 +106,8 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
         pg_call_val(|| {
             let lp = &mut *lookup;
             let index = lp.source;
-            let opts = rel_options(index).cast::<CPdlPreaggIndexOptions>();
-            let list = list_lookup_option_ptr(index);
+            let opts = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
+            let list = list_lookup_option_ptr(index.cast());
             if !lp.deps_loaded {
                 let mut eb = sift_abi::SiftErrBuf::default();
                 let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
@@ -136,7 +141,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
                 1,
                 val_buf.as_mut_ptr().cast(),
                 c"sift lookup validation".as_ptr().cast_mut().cast(),
-                lp.cx,
+                lp.cx.cast(),
                 1,
                 0,
             )?;
@@ -254,7 +259,8 @@ pub unsafe fn sift_host_lookup_begin_for_index(
                     let att = i32::from(*indkey.add((d.attno - 1) as usize));
                     let is_wide = d.lanes > 1;
                     let is_der = (d.flags & 96) != 0; // SIFT_COLD_DERIVED
-                    let in_pk = sift_pdl_bms_has(pk, (att - PDL_FIRST_LOW_ATTNO) as usize) != 0;
+                    let in_pk =
+                        sift_pdl_bms_has(pk.cast(), (att - PDL_FIRST_LOW_ATTNO) as usize) != 0;
                     if d.parent >= 0 || d.kind != 1 || is_wide || is_der || in_pk {
                         continue;
                     }
@@ -318,7 +324,7 @@ pub(crate) unsafe fn sift_host_lookup_entity_probe_one(
             };
             let old = mcxt_switch((*c).scan_cx)?;
             let mut sk = [0u8; 80]; // sizeof(ScanKeyData) <= 72
-            let coll = *(sift_pdl_indcollation(eidx));
+            let coll = *(sift_pdl_indcollation(eidx.cast()));
             sift_pdl_pg_scan_key_entry_initialize(
                 0,
                 1,
@@ -380,7 +386,10 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
             if m < 2 {
                 return Ok(());
             }
-            let (pm, coll) = (&*ptrs[1].cast::<PkMeta>(), *(sift_pdl_indcollation(eidx)));
+            let (pm, coll) = (
+                &*ptrs[1].cast::<PkMeta>(),
+                *(sift_pdl_indcollation(eidx.cast())),
+            );
             let old = mcxt_switch(scratch_cx)?;
             #[cfg(feature = "testing")]
             let mut batches = 0i32;
@@ -520,8 +529,8 @@ pub unsafe extern "C" fn sift_list_lookup_reset(index: *mut sift_abi::HostRel, b
             let mut deps = OldLookupDeps {
                 table: [0; 2],
                 fact,
-                predicate: e1,
-                expressions: e2,
+                predicate: e1.cast(),
+                expressions: e2.cast(),
                 standalone: rel_am(index.cast()) == sift_pdl_preagg_am(),
             };
             for i in 0..2 {

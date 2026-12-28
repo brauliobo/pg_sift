@@ -1,4 +1,3 @@
-use super::par_stage::{AppendRunArgs, BulkLoadStageArgs};
 use crate::f2::scope::unnest::two::outer::{
     CStreamParResult, STREAM_MAX_AGGS, sift_two_stream_outer_free, sift_two_stream_outer_new,
     sift_two_stream_outer_size,
@@ -13,6 +12,8 @@ use crate::f2::scope::unnest::two::par_fold::{
 };
 use crate::f2::scope::unnest::two::par_stage::stream_stop_cb;
 use crate::f2::scope::unnest::two::stream_core::sift_rs_two_stream_par_arm_cap as two_stream_par_arm_cap;
+use crate::scope::unnest::two::par_stage::AppendRunArgs;
+use crate::scope::unnest::two::par_stage::BulkLoadStageArgs;
 use crate::shared::CSiftVec;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -23,7 +24,7 @@ use sift_f2_agg::unnest::parallel_streams::two_stream_par_budget;
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};
 pub struct SiftRsTwoStreamParNewArgs<'a0> {
-    pub plan: *const c_void,
+    pub plan: *const sift_abi::handles::Plan,
     pub codes: *mut c_void,
     pub coded: u32,
     pub serial_cb: unsafe fn(
@@ -110,11 +111,15 @@ pub unsafe fn sift_rs_two_stream_par_new(
         let mut outer_plan_box = ptr::null_mut();
         if use_partial {
             crate::try_status!(pg_two_par_clone_outer_plan(
-                outer_plan,
+                outer_plan.cast(),
                 &mut outer_plan_box,
                 err
             ));
-            crate::try_status!(pg_two_par_fold_partials(fold, info.outer_disjoint, err));
+            crate::try_status!(pg_two_par_fold_partials(
+                fold.cast(),
+                info.outer_disjoint,
+                err
+            ));
         }
         let mut workers = Vec::with_capacity(threads);
         for _ in 0..threads {
@@ -140,7 +145,7 @@ pub unsafe fn sift_rs_two_stream_par_new(
             ));
         }
         let state = Box::new(StreamParState {
-            plan,
+            plan: plan.cast(),
             info,
             codes,
             coded,
@@ -176,7 +181,7 @@ pub unsafe fn sift_rs_two_stream_par_new(
             arg,
             rejected_ptr,
         });
-        *out_par = Box::into_raw(state).cast::<c_void>();
+        *out_par = Box::into_raw(state).cast();
         SiftStatus::Ok
     }
 }
@@ -223,8 +228,8 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
         let mut fvalid = [false; SIFT_VEC_LEN];
         let (mut n, mut nf) = (0u16, 0u16);
         crate::try_status!(pg_two_par_eval_filters(PgTwoParEvalFiltersArgs {
-            plan: p.plan,
-            bs,
+            plan: p.plan.cast(),
+            bs: bs.cast(),
             args,
             keep_out: in_keep.as_mut_ptr().cast::<u64>(),
             nraw_out: &mut nraw,
@@ -416,7 +421,7 @@ pub(crate) unsafe fn sift_two_stream_par_close(par: *mut StreamParState) {
         }
         let state = Box::from_raw(par);
         if state.started {
-            stream_stop_cb((&raw const *state).cast_mut().cast::<c_void>());
+            stream_stop_cb((&raw const *state).cast_mut().cast());
             crate::f2::scope::unnest::two_plan::helpers::two_par_pool_drain();
         }
         for b in &state.pool {

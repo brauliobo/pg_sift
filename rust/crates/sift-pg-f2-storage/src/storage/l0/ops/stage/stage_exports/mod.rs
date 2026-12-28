@@ -13,7 +13,7 @@ pub unsafe fn sift_stage_define_gucs() {
 pub unsafe extern "C" fn sift_stage_epoch() -> u64 {
     STAGE_EPOCH.load(Ordering::Relaxed)
 }
-pub unsafe extern "C" fn sift_part_spec_stamp(spec: *mut c_void) {
+pub unsafe extern "C" fn sift_part_spec_stamp(spec: *mut sift_abi::handles::SiftAggSpec) {
     let g = SPEC_LAST_GEN.fetch_add(1, Ordering::Relaxed) + 1;
     unsafe { *spec.byte_add(168).cast::<u64>() = g };
 }
@@ -249,7 +249,7 @@ pub unsafe fn sift_r3_stage_discard(
 }
 pub unsafe fn sift_r3_stage_get(
     rel: *mut sift_abi::HostRel,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     out: *mut *mut sift_abi::HostTransactionStage,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -264,7 +264,7 @@ pub unsafe fn sift_r3_stage_get(
                         *out = st;
                         return Ok(());
                     }
-                    if same_part_spec(st_spec(st), spec) {
+                    if same_part_spec(st_spec(st), spec.cast()) {
                         *st_spec(st).cast_mut().byte_add(168).cast::<u64>() = sgen;
                         *out = st;
                         return Ok(());
@@ -273,7 +273,7 @@ pub unsafe fn sift_r3_stage_get(
                     drop_stage(st)?;
                 }
                 let mut nst = ptr::null_mut();
-                sift_r3_stg_alloc_new_try(rel, spec, &mut nst)?;
+                sift_r3_stg_alloc_new_try(rel, spec.cast(), &mut nst)?;
                 STAGES.with(|c| c.borrow_mut().push(nst));
                 STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
                 *out = nst;

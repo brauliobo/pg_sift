@@ -1,25 +1,19 @@
 use super::{map_cells, scan_storage};
 pub use crate::abi::consts::MAX_ALLOC_SIZE;
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
-use crate::scope::store::chunk::{cow, planes_io};
 use core::ffi::c_void;
 use core::ptr;
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 pub const SIFT_SCOPE_CHUNK_BYTES: usize = 64 * 1024;
 pub use crate::f2::consts::{SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_SECTIONS_CAP};
 pub const SIFT_SCOPE_META_MAGIC: u32 = 0x5343_4D36;
-pub use crate::f2::consts::SIFT_SEC_TOPK_BLOCKS;
 pub use crate::f2::consts::{
     SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_HDR, SEC_SCOPE_L2_YEAR, SEC_SCOPE_MEMBER_KEYS,
-    SEC_SCOPE_MONTHMAP,
-};
-pub use crate::f2::consts::{
-    SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_SEC_FOOTER_OFF64, SIFT_SMETA_DICT64,
-    SIFT_SMETA_TOPK_WIDE,
+    SEC_SCOPE_MONTHMAP, SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_SEC_FOOTER_OFF64,
+    SIFT_SEC_TOPK_BLOCKS, SIFT_SMETA_DICT64, SIFT_SMETA_TOPK_WIDE,
 };
 pub use crate::f2::scope::common::{
     SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_TOPK,
@@ -116,7 +110,7 @@ pub(crate) fn host_out<T: Default>(
     Ok(out)
 }
 #[inline]
-pub(crate) fn host_palloc(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
+pub(crate) fn host_palloc(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     let ptr = unsafe {
         sift_host_alloc(
@@ -195,16 +189,20 @@ pub(super) unsafe fn read_section_into(
     obj: *const CSiftScopeSection,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) -> Result<(), SiftError> {
-    unsafe { host_result!(super::pg_leaf::sift_f2b_hook_bytes_read(obj, off, len, dst)) }
+    crate::guard::call_host(|err| unsafe {
+        super::pg_leaf::sift_f2b_hook_bytes_read(obj, off, len, dst, err)
+    })
 }
 pub(super) unsafe fn write_scope_data(
     out: *mut crate::cube::abi::SiftScopeWriteC,
-    data: *const c_void,
+    data: *const u8,
     len: u64,
 ) -> Result<(), SiftError> {
-    unsafe { host_result!(super::pg_leaf::sift_f2b_hook_scope_write(out, data, len)) }
+    crate::guard::call_host(|err| unsafe {
+        super::pg_leaf::sift_f2b_hook_scope_write(out, data, len, err)
+    })
 }
 pub(crate) fn scope_write_bytes(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -228,7 +226,9 @@ pub(crate) fn scope_write_meta(
     out: *const crate::cube::abi::SiftScopeWriteC,
 ) -> (u64, bool, bool, bool) {
     let (mut len, mut hm, mut hmr, mut rr) = (0u64, false, false, false);
-    unsafe { cow::sift_f2b_hook_write_meta(out, &mut len, &mut hm, &mut hmr, &mut rr) };
+    unsafe {
+        super::chunk::cow::sift_f2b_hook_write_meta(out, &mut len, &mut hm, &mut hmr, &mut rr)
+    };
     (len, hm, hmr, rr)
 }
 pub(crate) fn create_temp_allocset(
@@ -253,10 +253,12 @@ pub(crate) fn scope_write_try_mark_reused(
     unsafe {
         let mut ok = false;
         call_eb(|eb| {
-            planes_io::sift_f2b_hook_write_mark_reused(&*out, old_off, len, tag, &mut ok, eb)
+            super::chunk::planes_io::sift_f2b_hook_write_mark_reused(
+                &*out, old_off, len, tag, &mut ok, eb,
+            )
         })?;
         if ok {
-            planes_io::sift_f2b_hook_write_add_len(out, len);
+            super::chunk::planes_io::sift_f2b_hook_write_add_len(out, len);
         }
         Ok(ok)
     }
@@ -307,7 +309,7 @@ pub(crate) unsafe fn storage_summaries(st: *const scan_storage::CSiftScopeStorag
     if st.is_null() {
         ptr::null_mut()
     } else {
-        unsafe { (*st).summaries }
+        unsafe { (*st).summaries.cast() }
     }
 }
 pub use crate::shared::CScopeChunkExtent;
@@ -346,7 +348,7 @@ pub struct CSiftScopePartMapEntry {
     pub ngranules: u32,
 }
 #[inline]
-pub(crate) unsafe fn host_alloc_cur(bytes: usize, zero: bool, err: *mut SiftErrBuf) -> *mut c_void {
+pub(crate) unsafe fn host_alloc_cur(bytes: usize, zero: bool, err: *mut SiftErrBuf) -> *mut u8 {
     unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 0, zero, err) }
 }
 #[inline]
@@ -394,7 +396,7 @@ pub(crate) const fn meas_mask_low_bits(nb: u32) -> crate::scope::store::over::co
     crate::scope::store::over::core::CSiftMeasMask { w }
 }
 #[inline]
-pub(crate) fn host_alloc_cur_a8(bytes: usize, zero: bool) -> *mut c_void {
+pub(crate) fn host_alloc_cur_a8(bytes: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 8, zero, &mut eb) }
 }
@@ -404,7 +406,7 @@ pub(crate) unsafe fn host_alloc_in(
     bytes: usize,
     zero: bool,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut u8 {
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes, 0, zero, err) }
 }
 pub(crate) fn union_u16(a: &[u16], b: &[u16], out: &mut [u16]) -> u32 {
@@ -443,12 +445,12 @@ pub(crate) fn union_u16(a: &[u16], b: &[u16], out: &mut [u16]) -> u32 {
     }
     k as u32
 }
-pub(crate) unsafe fn horizon_begin_pair(rel: *mut HostRel, summary: *mut c_void) {
+pub(crate) unsafe fn horizon_begin_pair(rel: *mut HostRel, summary: *mut sift_abi::HostRel) {
     if summary != rel.cast() {
         unsafe {
             sift_pg_base::pg::frame::pg_rs_call(rel, |eb| {
                 crate::try_status!(crate::scope::store::pg::sift_pg_horizon_vac_begin(rel, eb));
-                let s2 = crate::scope::store::pg::sift_pg_horizon_vac_begin(summary.cast(), eb);
+                let s2 = crate::scope::store::pg::sift_pg_horizon_vac_begin(summary, eb);
                 if s2 != SiftStatus::Ok {
                     crate::host::sift_horizon_vacuum_read_end(rel);
                     return s2;

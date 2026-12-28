@@ -371,7 +371,7 @@ pub unsafe fn sift_rs_col_delta_data_head(
     tv: *const c_void,
     blk_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { cdp_read_dir_head_try(rel, part_id, ver, tv, blk_out) }?;
+    unsafe { cdp_read_dir_head_try(rel, part_id, ver, tv.cast(), blk_out) }?;
     let _ = (
         sift_cddir_page_span as *const () as usize,
         core::mem::size_of::<CSiftColDeltaPageReader>(),
@@ -395,7 +395,7 @@ pub unsafe fn sift_rs_col_delta_point(
             ncd_cov: 0,
             cd_cov_complete: false,
         };
-        cdp_tv_info(tv, &mut tvi);
+        cdp_tv_info(tv.cast(), &mut tvi);
         let target = *target_ptr;
         let reverse = target.part_gen == 0;
         let indexed = tvi.anchor.npages > SIFT_CDDIR_FLAT_PAGES && sift_cache_limit_bytes() > 0;
@@ -510,7 +510,7 @@ pub unsafe fn sift_rs_col_delta_point(
             row_hash(target.part_gen, target.granule_id, target.row_ordinal)
         };
         if head_blk == INVALID_BLOCK_NUMBER {
-            cdp_read_dir_head_try(rel, part_id, ver, tv, &mut head_blk)?;
+            cdp_read_dir_head_try(rel, part_id, ver, tv.cast(), &mut head_blk)?;
         }
         let loc = cdp_rel_loc(rel);
         let mut page = vec![0u8; BLCKSZ];

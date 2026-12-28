@@ -7,7 +7,6 @@ use crate::f2::cube::abi::{
     sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_switch, sift_f2a_phase_visit_member,
 };
 use crate::f2::cube::{palloc_in, pfree, set_err};
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
@@ -73,7 +72,7 @@ pub unsafe fn sift_sbld_run_uid(mr: &mut SiftMembershipsC, member: i64) -> u32 {
             return u32::from(u16::MAX);
         }
         if mr.mtab.is_null() {
-            mr.mtab = palloc_in(mr.cx, 64 * size_of::<i64>(), false).cast::<c_void>();
+            mr.mtab = palloc_in(mr.cx, 64 * size_of::<i64>(), false).cast();
         }
         let tab = mr.mtab.cast::<i64>();
         for i in 0..(mr.nuniq as usize) {

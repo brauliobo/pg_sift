@@ -34,7 +34,7 @@ unsafe extern "C" {
     fn sift_tourn_note_finish(tokens: u64, winners: u64);
 }
 pub unsafe extern "C" fn sift_tourn_create(
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
     spec: *const SiftTournSpec,
     max_bytes: u64,
     queue: *mut CMorselQueue,
@@ -47,8 +47,11 @@ pub unsafe extern "C" fn sift_tourn_create(
         if !st.is_ok() {
             return Err(SiftError::from_err_buf(st, &inner_eb));
         }
-        let t =
-            alloc_owned_wrapper::<CSiftTournament, SiftRsTournament>(cxt, rs, sift_rs_tourn_drop)?;
+        let t = alloc_owned_wrapper::<CSiftTournament, SiftRsTournament>(
+            cxt.cast(),
+            rs,
+            sift_rs_tourn_drop,
+        )?;
         (*t).queue = queue;
         out = t;
         Ok(())
@@ -60,7 +63,7 @@ pub unsafe extern "C" fn sift_tourn_free(t: *mut CSiftTournament) {
         return;
     }
     unsafe {
-        sift_rs_owned_drop((*t).own);
+        sift_rs_owned_drop((*t).own.cast());
         sift_host_free(t);
     }
 }
@@ -159,7 +162,7 @@ pub unsafe extern "C" fn sift_tourn_next(
 unsafe fn tourn_step_inner(
     t: *mut CSiftTournament,
     ops: *const c_void,
-    src: *mut c_void,
+    src: *mut u8,
 ) -> Result<bool, SiftError> {
     unsafe {
         let shared = if (*t).queue.is_null() {
@@ -186,9 +189,9 @@ unsafe fn tourn_step_inner(
             2 => {
                 let mut a = SiftCoreBArgs {
                     p0: ops.cast_mut(),
-                    p1: src,
-                    p2: t.cast::<c_void>(),
-                    p3: (&raw mut tok).cast::<c_void>(),
+                    p1: src.cast(),
+                    p2: t.cast(),
+                    p3: (&raw mut tok).cast(),
                     u0: 1,
                     ..SiftCoreBArgs::default()
                 };
@@ -200,9 +203,9 @@ unsafe fn tourn_step_inner(
                 if act == 3 {
                     let mut a = SiftCoreBArgs {
                         p0: ops.cast_mut(),
-                        p1: src,
-                        p2: t.cast::<c_void>(),
-                        p3: (&raw mut tok).cast::<c_void>(),
+                        p1: src.cast(),
+                        p2: t.cast(),
+                        p3: (&raw mut tok).cast(),
                         u0: 2,
                         ..SiftCoreBArgs::default()
                     };
@@ -210,9 +213,9 @@ unsafe fn tourn_step_inner(
                 }
                 let mut a = SiftCoreBArgs {
                     p0: ops.cast_mut(),
-                    p1: src,
-                    p2: t.cast::<c_void>(),
-                    p3: (&raw mut tok).cast::<c_void>(),
+                    p1: src.cast(),
+                    p2: t.cast(),
+                    p3: (&raw mut tok).cast(),
                     u0: 3,
                     ..SiftCoreBArgs::default()
                 };
@@ -224,15 +227,15 @@ unsafe fn tourn_step_inner(
 }
 pub unsafe extern "C" fn sift_tourn_run(
     t: *mut CSiftTournament,
-    ops: *const c_void,
-    src: *mut c_void,
+    ops: *const sift_abi::handles::SiftTournOps,
+    src: *mut u8,
 ) {
     pg_run_void(|| unsafe {
         let mut tokens = 0u32;
         let mut winners = 0u32;
         sift_rs_tourn_progress((*t).rs, &mut tokens, &mut winners);
         sift_tourn_note_winners(u64::from(winners));
-        while tourn_step_inner(t, ops, src)? {
+        while tourn_step_inner(t, ops.cast(), src)? {
             sift_rs_tourn_progress((*t).rs, &mut tokens, &mut winners);
             sift_tourn_note_finish(u64::from(tokens), u64::from(winners));
         }

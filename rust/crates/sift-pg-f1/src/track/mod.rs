@@ -128,15 +128,15 @@ pub(crate) use transaction_hooks::{
 };
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f1_track: sift_pg_base::FnTable<11> = sift_pg_base::FnTable([
-    drop::sift_rs_col_track_concurrent_valid as *const ::core::ffi::c_void,
-    drop::sift_rs_col_track_convert as *const ::core::ffi::c_void,
-    drop::sift_rs_col_track_gone_xact as *const ::core::ffi::c_void,
-    orphan_worker::sift_col_dead_add as *const ::core::ffi::c_void,
-    orphan_worker::sift_col_dead_begin as *const ::core::ffi::c_void,
-    orphan_worker::sift_col_dead_end as *const ::core::ffi::c_void,
-    orphan_worker::sift_col_dead_note_row as *const ::core::ffi::c_void,
-    orphan_worker::sift_col_track_check as *const ::core::ffi::c_void,
-    orphan_worker::sift_col_track_delete_trigger as *const ::core::ffi::c_void,
-    orphan_worker::sift_col_track_orphan_fired as *const ::core::ffi::c_void,
-    orphan_worker::sift_col_track_rebaseline as *const ::core::ffi::c_void,
+    drop::sift_rs_col_track_concurrent_valid as *const (),
+    drop::sift_rs_col_track_convert as *const (),
+    drop::sift_rs_col_track_gone_xact as *const (),
+    orphan_worker::sift_col_dead_add as *const (),
+    orphan_worker::sift_col_dead_begin as *const (),
+    orphan_worker::sift_col_dead_end as *const (),
+    orphan_worker::sift_col_dead_note_row as *const (),
+    orphan_worker::sift_col_track_check as *const (),
+    orphan_worker::sift_col_track_delete_trigger as *const (),
+    orphan_worker::sift_col_track_orphan_fired as *const (),
+    orphan_worker::sift_col_track_rebaseline as *const (),
 ]);

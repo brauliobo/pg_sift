@@ -3,7 +3,7 @@ use crate::col::names::{
     sift_flip7_names_renamed_options_walk, sift_flip7_names_scope_text,
     sift_flip7_quote_identifier,
 };
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_col_am::names_text::{NamesMode, find_option_ref, is_list_mode, rewrite_names};
 pub use sift_pg_col::host::types::{SiftNameChange, SiftNameKind};
@@ -136,6 +136,6 @@ pub unsafe fn sift_names_option_names_column(
 pub unsafe fn sift_names_renamed_options(
     index: *mut sift_abi::HostRel,
     c: *const SiftNameChange,
-) -> *mut c_void {
+) -> *mut sift_abi::PgList {
     unsafe { sift_flip7_names_renamed_options_walk(index, c) }
 }

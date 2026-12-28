@@ -210,29 +210,27 @@ pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
 }
 pub(crate) unsafe fn sift_f2b_hook_slot_dirty_run(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
-    s_ptr: *mut c_void,
-    dirty_out: &mut bool,
+    s_ptr: *mut CScopeSlot,
+    dirty_out: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlot>());
-        if s.pruned {
-            *dirty_out = false;
-            return SiftStatus::Ok;
-        }
-        if s.dirty {
-            *dirty_out = true;
-            return SiftStatus::Ok;
-        }
-        let slot_idx = (s_ptr.cast::<CScopeSlot>().offset_from(p.s)) as i32;
-        let check_excl = (!p.gone_read || p.gone_span.all || !s.excl_zones.is_null())
-            && (slot_idx >= p.n || p.need_summary_excl);
-        if !check_excl {
-            *dirty_out = false;
-            return SiftStatus::Ok;
-        }
-        sift_pg_over_slot_excl(p_ptr, s_ptr, dirty_out, err)
+    let (p, s) = unsafe { (&*p_ptr, &*s_ptr) };
+    if s.pruned {
+        unsafe { *dirty_out = false };
+        return SiftStatus::Ok;
     }
+    if s.dirty {
+        unsafe { *dirty_out = true };
+        return SiftStatus::Ok;
+    }
+    let slot_idx = unsafe { s_ptr.offset_from(p.s) } as i32;
+    let check_excl = (!p.gone_read || p.gone_span.all || !s.excl_zones.is_null())
+        && (slot_idx >= p.n || p.need_summary_excl);
+    if !check_excl {
+        unsafe { *dirty_out = false };
+        return SiftStatus::Ok;
+    }
+    unsafe { sift_pg_over_slot_excl(p_ptr, s_ptr.cast(), &mut *dirty_out, err) }
 }
 pub(crate) struct SiftF2bHookGoneStateArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
     pub(crate) p: &'a0 CScopeParts,
@@ -453,14 +451,14 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_begin(
         if pg.is_null() {
             return SiftStatus::ErrOom;
         }
-        *page = pg;
+        *page = pg.cast();
         SiftStatus::Ok
     }
 }
 pub(crate) struct SiftF2bHookGoneMaterializeGranArgs<'a0> {
     pub(crate) p_ptr: *mut crate::scope::store::structs::CScopeParts,
     pub(crate) rowset: *mut c_void,
-    pub(crate) page: *mut c_void,
+    pub(crate) page: *mut u8,
     pub(crate) slot_idx: i32,
     pub(crate) g: u32,
     pub(crate) rows: *const u16,
@@ -490,7 +488,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_gran(
         r.want_filter = p.meta_excl_covered;
         let g_old = sift_pg_mcxt_switch(gcx);
         let (mut saved_rp, mut saved_mask) = (ptr::null_mut(), 0u8);
-        sift_pg_part_swap_read_page(part, page, 0, &mut saved_rp, &mut saved_mask);
+        sift_pg_part_swap_read_page(part, page.cast(), 0, &mut saved_rp, &mut saved_mask);
         let st = sift_pg_over_decode_rows(p_ptr, s_ptr.cast(), g, rows, n, &mut r, err);
         let (mut dummy_rp, mut dummy_m) = (ptr::null_mut(), 0u8);
         sift_pg_part_swap_read_page(part, saved_rp, saved_mask, &mut dummy_rp, &mut dummy_m);
@@ -502,7 +500,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_gran(
 pub(crate) unsafe fn sift_f2b_hook_gone_materialize_end(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     rowset: *mut c_void,
-    page: *mut c_void,
+    page: *mut u8,
     old_cx: *mut sift_abi::HostMemCtx,
     ok: bool,
     ngran: u32,

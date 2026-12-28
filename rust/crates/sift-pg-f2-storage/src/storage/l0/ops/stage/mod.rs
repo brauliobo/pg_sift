@@ -86,11 +86,11 @@ unsafe fn same_bytes_opt(a: *const u8, b: *const u8, n: usize) -> bool {
 }
 pub(crate) unsafe fn same_part_spec(
     a_ptr: *const sift_pg_base::abi::CSiftPartSpec,
-    b_ptr: *const c_void,
+    b_ptr: *const CPartSpec,
 ) -> bool {
     unsafe {
         let a = &*a_ptr.cast::<CPartSpec>();
-        let b = &*b_ptr.cast::<CPartSpec>();
+        let b = &*b_ptr;
         let nc = a.ncols.max(0) as usize;
         let ns = a.nsort.max(0) as usize;
         let nci = a.ncol_ids.max(0) as usize;
@@ -269,7 +269,7 @@ unsafe fn is_dropped_cb(
     r: c_int,
     arg: *mut c_void,
 ) -> bool {
-    unsafe { sift_r3_l0_bms_is_member(arg, r) }
+    unsafe { sift_r3_l0_bms_is_member(arg.cast(), r) }
 }
 fn stage_compact(st: *mut HostTransactionStage) -> Result<(), SiftError> {
     unsafe {
@@ -288,7 +288,7 @@ fn stage_compact(st: *mut HostTransactionStage) -> Result<(), SiftError> {
             let rc = sift_r3_l0_rowbuf_drop_if_try(
                 (*p).rb,
                 is_dropped_cb,
-                (*p).dropped,
+                (*p).dropped.cast(),
                 &mut dummy,
                 &mut eb,
             );

@@ -1,7 +1,7 @@
 use crate::abi::consts::{SIFT_ERR_ARENA_FULL, SIFT_ERR_SERIAL};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::pg::externs::get_hash_memory_limit;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SVEC_I64;
@@ -50,7 +50,7 @@ pub unsafe fn sift_rs_par_star_slice(
             let valid_slice = &mut valids[i * VEC_WORDS..(i + 1) * VEC_WORDS];
             let nulls = pack_valid_from_isnull(src_null, valid_slice);
             vecs[i] = CSiftVec {
-                data: dsts[i].cast::<c_void>(),
+                data: dsts[i].cast(),
                 valid: if nulls {
                     valid_slice.as_mut_ptr()
                 } else {
@@ -109,13 +109,13 @@ pub unsafe fn par_rows_array(
     n: u32,
     size: usize,
     err: *mut CSiftErr,
-) -> *mut c_void {
+) -> *mut sift_abi::PgNode {
     unsafe {
         let p = (*scratch).alloc((n as usize) * size, 8, false);
         if p.is_null() {
             par_arena_full(scratch, err);
         }
-        p
+        p.cast()
     }
 }
 pub unsafe fn par_serial(err: *mut CSiftErr, why: *const c_char) -> bool {
@@ -278,7 +278,12 @@ pub unsafe fn sift_rs_par_rows_sizes(
     nthreads: c_int,
     sz: *mut CParSizes,
 ) {
-    let res = par_rows_sizes(k, work_mem_kb, nthreads, size_of::<*const c_void>());
+    let res = par_rows_sizes(
+        k,
+        work_mem_kb,
+        nthreads,
+        size_of::<*const sift_abi::PgNode>(),
+    );
     unsafe { *sz = res.into() };
 }
 pub unsafe fn sift_rs_par_affine_holds(

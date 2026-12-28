@@ -7,11 +7,12 @@ pub(crate) use crate::f2::preagg::pdl::derived_run::{
     sift_derived_guard_in_parallel, sift_host_derived_index_has_lookup,
 };
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_f2_storage::storage::lookup::impact::SiftLookupPlanCtxInitArgs;
 #[inline]
 pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const u8,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     previous: &SiftDerivedLedger,
     parts: *const SiftDerivedSourcePart,
@@ -76,10 +77,7 @@ use crate::f2::preagg::common::{
     SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_READY, SIFT_DERIVED_SRC_PATCHED,
 };
 use crate::guard::opt_slice;
-use crate::host::{
-    SiftLookupPlanCtxInitArgs, host_alloc_bytes, sift_lookup_plan_ctx_end,
-    sift_lookup_plan_ctx_init,
-};
+use crate::host::{host_alloc_bytes, sift_lookup_plan_ctx_end, sift_lookup_plan_ctx_init};
 use crate::preagg::api::am::sift_preagg_certified_lookup_current;
 use crate::preagg::derived::abi::{
     SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor,
@@ -108,7 +106,7 @@ use crate::f2::consts::SIFT_PREAGG_DEAD_PCT;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDerivedDirtyPlan {
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub parts: *mut SiftDerivedPartPlan,
     pub nparts: c_int,
     pub _pad0: u32,
@@ -132,7 +130,6 @@ pub struct CDerivedDirtyPlan {
     pub cursor: SiftDerivedResumeCursor,
     pub target_gen: u64,
 }
-sift_pg_base::from_zeros!(CDerivedDirtyPlan);
 const _: () = assert!(size_of::<CDerivedDirtyPlan>() == 152);
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPlanSpecMeta {
@@ -207,13 +204,13 @@ pub(crate) unsafe fn derived_epochs_sufficient(
 }
 pub(crate) struct SiftDerivedSourceCurrentArgs {
     pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base: *const c_void,
+    pub(crate) base: *const u8,
     pub(crate) ops: *const c_void,
     pub(crate) ledger: *const SiftDerivedLedger,
     pub(crate) source: *const SiftDerivedSourcePart,
     pub(crate) old: *const SiftDerivedRecord,
     pub(crate) cd_base: *const c_void,
-    pub(crate) plan: *const c_void,
+    pub(crate) plan: *const sift_abi::handles::Plan,
     pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
 }
 pub(crate) unsafe fn sift_derived_source_current(
@@ -281,7 +278,14 @@ pub(crate) unsafe fn sift_derived_source_current(
                 || ((or.link.flags & SIFT_DERIVED_SRC_PATCHED) != 0
                     && sr.patched
                     && sift_host_derived_base_is_table_global(index, cd_base.cast()))
-                || sift_preagg_cd_source_current(index, cd_base, spec, plan, ledger, source);
+                || sift_preagg_cd_source_current(
+                    index,
+                    cd_base.cast(),
+                    spec,
+                    plan,
+                    ledger,
+                    source,
+                );
         }
         let mut covered = record_granule_span(or);
         let mut item = SiftDerivedRecord::default();
@@ -304,19 +308,19 @@ pub(crate) unsafe fn sift_derived_source_current(
         }
         !has_cd
             || kind != SIFT_AM_PREAGG
-            || sift_preagg_cd_source_current(index, cd_base, spec, plan, ledger, source)
+            || sift_preagg_cd_source_current(index, cd_base.cast(), spec, plan, ledger, source)
     }
 }
 pub(crate) struct DerivedSourceCheckedArgs {
     pub(crate) cd_base: *const c_void,
-    pub(crate) plan: *const c_void,
+    pub(crate) plan: *const sift_abi::handles::Plan,
     pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
 }
 impl DerivedSourceCheckedArgs {
     #[inline(always)]
     pub(crate) fn new(
         cd_base: *const c_void,
-        plan: *const c_void,
+        plan: *const sift_abi::handles::Plan,
         spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     ) -> Self {
         Self {
@@ -329,7 +333,7 @@ impl DerivedSourceCheckedArgs {
 
 pub(crate) unsafe fn derived_source_checked(
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const u8,
     ops: *const c_void,
     ledger: *const SiftDerivedLedger,
     source: *const SiftDerivedSourcePart,
@@ -422,11 +426,11 @@ pub(crate) unsafe fn derived_part_needs_repack(
 pub(crate) struct SiftDerivedDirtyPlanBuildArgs {
     pub(crate) heap: *mut sift_abi::HostRel,
     pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base: *const c_void,
+    pub(crate) base: *const u8,
     pub(crate) ops: *const c_void,
     pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     pub(crate) previous: *const SiftDerivedLedger,
-    pub(crate) plan: *const c_void,
+    pub(crate) plan: *const sift_abi::handles::Plan,
     pub(crate) lookup_view: *mut CDerivedListBuildView,
     pub(crate) verdict: *mut c_void,
     pub(crate) sources: *const SiftDerivedSourcePart,
@@ -460,7 +464,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
     }: SiftDerivedDirtyPlanBuildArgs,
 ) {
     unsafe {
-        let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
+        let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let cx = sift_mem_allocset_create(outer.cast(), c"sift derived dirty plan".as_ptr());
         let is_preagg = sift_host_derived_ops_kind(ops.cast()) == SIFT_AM_PREAGG;
         let preagg = if is_preagg { spec } else { ptr::null() };
@@ -488,7 +492,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
         {
             sift_test_dirty_plan_builds += 1;
         }
-        (*out).cx = cx;
+        (*out).cx = cx.cast();
         (*out).cursor = cursor;
         MemoryContextSwitchTo(cx.cast());
         let mut n = nsources;
@@ -497,7 +501,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
                 base.cast(),
                 ops,
                 preagg,
-                &mut plan,
+                &mut *(&raw mut plan).cast(),
                 cx.cast(),
                 &mut n,
             );

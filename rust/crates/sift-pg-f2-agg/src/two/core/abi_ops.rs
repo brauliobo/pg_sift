@@ -389,7 +389,7 @@ pub unsafe fn preagg_span_unref(span: *mut CPreaggSpan) {
                 if !(*span).owned.is_null() {
                     super::pg::sift_f2pg_two_pfree((*span).owned);
                 }
-                super::pg::sift_f2pg_two_pfree(span.cast::<c_void>());
+                super::pg::sift_f2pg_two_pfree(span.cast());
             }
         }
     }
@@ -439,7 +439,7 @@ pub fn reads_for_aggs(
     };
     for (j, a) in aggs.iter().enumerate() {
         let m = meas_idx.get(j).copied().unwrap_or(-1);
-        if (0..TWO_MAX_MEAS as i32).contains(&m) {
+        if (0..TWO_MAX_MEAS as c_int).contains(&m) {
             let bit = 1u32 << (m as u32);
             reads.meas |= bit;
             if matches!(
@@ -455,7 +455,7 @@ pub fn reads_for_aggs(
             }
         }
     }
-    if (0..TWO_MAX_MEAS as i32).contains(&nn_meas) {
+    if (0..TWO_MAX_MEAS as c_int).contains(&nn_meas) {
         reads.meas |= 1u32 << (nn_meas as u32);
     }
     if has_bin && cd.bin_meas > 0 {
@@ -590,29 +590,20 @@ pub unsafe fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Vec<*mut c_void> {
     if list.is_null() {
         return Vec::new();
     }
-    let mut buf = [ptr::null_mut::<c_void>(); 64];
+    let mut buf = [ptr::null_mut::<u8>(); 64];
     unsafe {
-        let n = crate::two::core::pg::sift_f2pg_two_list_copy(
-            list,
-            false,
-            buf.as_mut_ptr().cast::<c_void>(),
-            64,
-        );
+        let n =
+            crate::two::core::pg::sift_f2pg_two_list_copy(list, false, buf.as_mut_ptr().cast(), 64);
         if n <= 0 {
             return Vec::new();
         }
         let nu = n as usize;
         if nu <= 64 {
-            buf[..nu].to_vec()
+            buf[..nu].iter().map(|p| p.cast()).collect()
         } else {
-            let mut vec = vec![ptr::null_mut::<c_void>(); nu];
-            crate::two::core::pg::sift_f2pg_two_list_copy(
-                list,
-                false,
-                vec.as_mut_ptr().cast::<c_void>(),
-                n,
-            );
-            vec
+            let mut vec = vec![ptr::null_mut::<u8>(); nu];
+            crate::two::core::pg::sift_f2pg_two_list_copy(list, false, vec.as_mut_ptr().cast(), n);
+            vec.into_iter().map(|p| p.cast()).collect()
         }
     }
 }
@@ -627,7 +618,7 @@ pub unsafe fn resolve_key_kind(ctx: &CTwoPreaggCtx, i: usize) -> (Option<&CSiftT
         let kind = match key {
             Some(k) => k.kind,
             None => {
-                if (i as i32) == (*ctx.plan).month_key_idx {
+                if (i as c_int) == (*ctx.plan).month_key_idx {
                     TWO_KEY_MONTH
                 } else {
                     TWO_KEY_ELEM
@@ -661,7 +652,7 @@ pub unsafe fn call_elem_live_subtract(
                 dicts,
                 reads_in: ptr::from_ref(reads).cast(),
                 rel_att_bloom: att_bloom,
-                rel_inputs: inputs,
+                rel_inputs: inputs.cast(),
                 gran: ptr::from_mut(gran).cast(),
                 err,
             },
@@ -708,7 +699,7 @@ pub unsafe fn apply_dlp_lookup_cert(
     }
 }
 pub unsafe fn check_derived_mvcc(
-    mvcc_cache: &mut *mut c_void,
+    mvcc_cache: &mut *mut sift_abi::PgList,
     cache_cx: *mut sift_abi::HostMemCtx,
     dlp: *mut SiftDerivedListPart,
     stored: *const CSiftPreaggStored,
@@ -720,9 +711,9 @@ pub unsafe fn check_derived_mvcc(
         apply_dlp_lookup_cert(&mut *dlp, stored, record);
         let mut mvcc_ok = false;
         let _ = crate::source::small::sift_r3_rs_derived_list_mvcc_cached(
-            mvcc_cache,
+            &mut *core::ptr::from_mut(mvcc_cache).cast(),
             cache_cx,
-            dlp.cast::<c_void>(),
+            dlp.cast(),
             snap,
             &mut mvcc_ok,
             err,
@@ -732,11 +723,6 @@ pub unsafe fn check_derived_mvcc(
         }
         dlp_set_lookup_stale(dlp, !mvcc_ok);
         !dlp_lookup_stale(dlp)
-            || crate::two::core::pg::sift_f2pg_two_misc_op(
-                6,
-                dlp.cast::<c_void>(),
-                snap.cast(),
-                err,
-            )
+            || crate::two::core::pg::sift_f2pg_two_misc_op(6, dlp.cast(), snap.cast(), err)
     }
 }

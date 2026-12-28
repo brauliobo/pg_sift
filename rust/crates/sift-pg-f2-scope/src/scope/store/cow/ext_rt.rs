@@ -43,7 +43,6 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 /* ---- Direct Rust implementations of cow_root_ffi hooks ---- */
 pub(crate) unsafe fn sift_f2b_hook_cow_obj_init(
     obj: *mut CScopeObjectOutput,
@@ -76,7 +75,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_obj_close(
 }
 pub(crate) unsafe fn sift_f2b_hook_cow_obj_append(
     arg: *mut CScopeObjectOutput,
-    bytes: *const c_void,
+    bytes: *const u8,
     len: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -89,7 +88,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_obj_read(
     arg: *mut CScopeObjectOutput,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -123,7 +122,7 @@ pub(crate) struct SiftF2bHookCowPublishBorrowedRunArgs<'a0, 'a1> {
     pub(crate) st_ptr: *const c_void,
     pub(crate) ord: i32,
     pub(crate) old_ptr: *const SiftScopeMetaC,
-    pub(crate) out: *mut c_void,
+    pub(crate) out: *mut CScopeObjectOutput,
     pub(crate) fl: u32,
     pub(crate) ab: bool,
     pub(crate) sref: *mut CSiftManifestScopeRef,
@@ -164,7 +163,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_publish_borrowed_run(
         let cd_ptr = cd_vec.as_ref().map_or(ptr::null(), Vec::as_ptr);
         let st = sift_rs_f2b_write_object(
             crate::scope::store::cow::root_rt::SiftF2bHookCowWriteObjectRunArgs {
-                st_ptr,
+                st_ptr: st_ptr.cast(),
                 ord,
                 obj_ptr: out.cast(),
                 gen_id: 0,
@@ -173,7 +172,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_publish_borrowed_run(
                 old_ptr: old.chunk_reader.cast(),
                 cd: cd_ptr,
                 preb: false,
-                pt: sm,
+                pt: sm.cast(),
                 started,
                 ref_out: sref,
                 err,
@@ -240,7 +239,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
     r_ptr: *mut CScopeChunkReader,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -447,7 +446,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let mut m: SiftScopeMetaC = FromZeros::new_zeroed();
+        let mut m: SiftScopeMetaC = core::mem::zeroed();
         let mut op = false;
         let mut cons = false;
         let mut app = false;

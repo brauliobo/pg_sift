@@ -5,11 +5,9 @@ use crate::f2::storage::abi::SiftPartBuf;
 use crate::host::sift_host_derived_seg_corrupt;
 #[cfg(feature = "host-pg")]
 use core::cmp::Ordering;
-#[cfg(feature = "host-pg")]
-use core::ffi::c_char;
-#[cfg(feature = "host-pg")]
-use core::ffi::c_int;
 use core::ffi::c_void;
+#[cfg(feature = "host-pg")]
+use core::ffi::{c_char, c_int};
 use core::ptr;
 #[cfg(feature = "host-pg")]
 use core::slice;
@@ -22,17 +20,17 @@ pub(crate) unsafe fn host_alloc_raw(
     bytes: usize,
     align: usize,
     zero: bool,
-) -> *mut c_void {
+) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     let sz = bytes.max(1);
     unsafe { sift_host_alloc(cx, ptr::null_mut(), sz, align, zero, &mut eb) }
 }
 pub(crate) fn host_palloc(bytes: usize, zero: bool) -> *mut u8 {
-    unsafe { host_alloc_raw(ptr::null_mut(), bytes, 8, zero) }.cast::<u8>()
+    unsafe { host_alloc_raw(ptr::null_mut(), bytes, 8, zero) }
 }
 #[cfg(feature = "host-pg")]
 pub unsafe fn host_alloc_bytes(bytes: usize, zero: bool) -> *mut u8 {
-    unsafe { host_alloc_raw(ptr::null_mut(), bytes, 0, zero) }.cast::<u8>()
+    unsafe { host_alloc_raw(ptr::null_mut(), bytes, 0, zero) }
 }
 pub(crate) fn host_palloc_copy(src: &[u8]) -> *mut u8 {
     unsafe {
@@ -46,9 +44,9 @@ pub(crate) fn host_palloc_copy(src: &[u8]) -> *mut u8 {
         out
     }
 }
-pub(crate) unsafe fn host_repalloc(ptr_arg: *mut c_void, new_bytes: usize) -> *mut u8 {
+pub(crate) unsafe fn host_repalloc(ptr_arg: *mut u8, new_bytes: usize) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
-    unsafe { sift_host_realloc(ptr_arg, ptr::null_mut(), new_bytes.max(1), &mut eb).cast::<u8>() }
+    unsafe { sift_host_realloc(ptr_arg, ptr::null_mut(), new_bytes.max(1), &mut eb) }
 }
 pub(crate) unsafe fn host_pfree<T>(ptr_arg: *mut T) {
     if !ptr_arg.is_null() {
@@ -87,7 +85,7 @@ pub(crate) unsafe fn host_grow_copy(
     old_len: usize,
     new_len: usize,
     align: usize,
-) -> *mut c_void {
+) -> *mut u8 {
     unsafe {
         let dst = host_alloc_raw(cx, new_len, align, false);
         if dst.is_null() {
@@ -400,7 +398,7 @@ pub fn mcxt_alloc(
     cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
     zero: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     let p = unsafe { crate::c::sift_host_alloc(cx, ptr::null_mut(), bytes, 0, zero, &mut eb) };
     if p.is_null() {
@@ -410,10 +408,7 @@ pub fn mcxt_alloc(
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn host_realloc(
-    ptr_arg: *mut c_void,
-    bytes: usize,
-) -> Result<*mut c_void, SiftError> {
+pub(crate) unsafe fn host_realloc(ptr_arg: *mut u8, bytes: usize) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     let q = unsafe { crate::c::sift_host_realloc(ptr_arg, ptr::null_mut(), bytes, &mut eb) };
     if q.is_null() {

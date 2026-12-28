@@ -112,9 +112,11 @@ impl MergeSrc {
                     if inp.sorted {
                         (*b).keyed = true;
                         (*b).unsorted = true;
-                        while (*b).nrows < SORT_CHUNK_ROWS && colsort_next_impl(self.sorter, b)? {}
+                        while (*b).nrows < SORT_CHUNK_ROWS
+                            && colsort_next_impl(self.sorter.cast(), b)?
+                        {}
                         if (*b).nrows == 0 {
-                            colsort_end_impl(self.sorter)?;
+                            colsort_end_impl(self.sorter.cast())?;
                             self.sorter = ptr::null_mut();
                         }
                     } else if inp.keyed {
@@ -289,7 +291,7 @@ impl MergeSrc {
                         let bounded = self.inputs_vec[idx].bounded;
                         for r in 0..nr {
                             if !bounded || self.in_window(one, r) {
-                                colsort_put_impl(self.sorter, one, r)?;
+                                colsort_put_impl(self.sorter.cast(), one, r)?;
                             } else {
                                 #[cfg(feature = "testing")]
                                 {
@@ -306,7 +308,7 @@ impl MergeSrc {
                 self.inputs_vec[idx].done = true;
                 crate::table::host_helpers::host_free(one);
             }
-            colsort_done_impl(self.sorter)
+            colsort_done_impl(self.sorter.cast())
         }
     }
     fn sift_up_with(buf: &mut [usize], mut i: usize, before: impl Fn(usize, usize) -> bool) {

@@ -51,7 +51,6 @@ use crate::f2::cube::ring_io::{
 use crate::f2::cube::route::{sift_rs_f2a_scope_ent_route, sift_rs_f2a_scope_member_keys};
 use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
-use core::ffi::c_void;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -101,7 +100,7 @@ unsafe fn em_collect_section_ents(
                 sec,
                 hdr.entries_off + u64::from(pos) * esz,
                 u64::from(take) * esz,
-                buf.as_mut_ptr().cast::<c_void>(),
+                buf.as_mut_ptr().cast(),
                 err,
             ) {
                 return st;
@@ -160,7 +159,7 @@ unsafe fn em_old_keys(
         if oldr.pair_ckpt_v2.len > 0 || oldr.member_keys.len > 0 {
             let (mut big, mut nk) = (Vec::new(), 0u32);
             crate::try_status!(sift_rs_f2a_scope_member_keys(
-                snap.old.cast::<c_void>(),
+                snap.old.cast(),
                 e,
                 kbuf.as_mut_ptr(),
                 kbuf.len() as u32,
@@ -171,7 +170,7 @@ unsafe fn em_old_keys(
                 big.resize(nk as usize, 0i64);
                 let mut nk2 = 0u32;
                 crate::try_status!(sift_rs_f2a_scope_member_keys(
-                    snap.old.cast::<c_void>(),
+                    snap.old.cast(),
                     e,
                     big.as_mut_ptr(),
                     nk,
@@ -188,7 +187,7 @@ unsafe fn em_old_keys(
             let mut big = Vec::new();
             let (mut nh, mut rc) = (0u32, 0u32);
             crate::try_status!(sift_rs_f2a_scope_ent_route(
-                snap.old.cast::<c_void>(),
+                snap.old.cast(),
                 e,
                 kbuf.as_mut_ptr(),
                 kbuf.len() as u32,
@@ -201,7 +200,7 @@ unsafe fn em_old_keys(
                     big.resize(nh as usize, 0i64);
                     let mut nh2 = 0u32;
                     crate::try_status!(sift_rs_f2a_scope_ent_route(
-                        snap.old.cast::<c_void>(),
+                        snap.old.cast(),
                         e,
                         big.as_mut_ptr(),
                         nh,
@@ -305,7 +304,7 @@ unsafe fn em_collect_affected_ents(
                             ptr::from_ref(&oldr.l1),
                             boff,
                             (nm * 8) as u64,
-                            buf.as_mut_ptr().cast::<c_void>(),
+                            buf.as_mut_ptr().cast(),
                             err,
                         ));
                         out.extend_from_slice(&buf);

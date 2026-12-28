@@ -73,8 +73,8 @@ pub(super) unsafe fn pack_sort_spec(
             ints.len() as i32,
             keys,
             s.proj.as_ptr(),
-            s.limit_expr,
-            s.offset_expr,
+            s.limit_expr.cast(),
+            s.offset_expr.cast(),
             err,
         )
     }
@@ -95,9 +95,9 @@ pub(super) unsafe fn unpack_sort_spec(l: *const c_void, _err: &mut SiftErrBuf) -
         sr.residual = next_i() != 0;
         sr.norder = next_i();
         sr.ios = next_i() != 0;
-        sr.key_list = pg_list_nth(l.cast(), 1);
-        sr.limit_expr = pg_list_nth(l.cast(), 3);
-        sr.offset_expr = pg_list_nth(l.cast(), 4);
+        sr.key_list = (pg_list_nth(l.cast(), 1)).cast();
+        sr.limit_expr = (pg_list_nth(l.cast(), 3)).cast();
+        sr.offset_expr = (pg_list_nth(l.cast(), 4)).cast();
         for i in 0..(sr.norder.max(0) as usize) {
             sr.order_att[i] = next_i();
             sr.heap_att[i] = next_i() as i16;
@@ -113,7 +113,7 @@ pub(super) unsafe fn unpack_sort_spec(l: *const c_void, _err: &mut SiftErrBuf) -
             sr.iosc.leaf[i] = next_i() as i16;
         }
         sr.derivedoid = next_i() as u32;
-        let pstr = pg_string_value(pg_list_nth(l.cast(), 2));
+        let pstr = pg_string_value((pg_list_nth(l.cast(), 2)).cast());
         if !pstr.is_null() {
             let bytes = CStr::from_ptr(pstr).to_bytes();
             let n = bytes.len().min(SIFT_PROJ_NAME_LEN - 1);
@@ -368,7 +368,7 @@ impl SortPlanCtx {
                         let mut ok_p = false;
                         sift_r3_rs_proj_pred_of_key(
                             self.store,
-                            owner_td.cast_mut(),
+                            owner_td.cast_mut().cast(),
                             sk.as_ptr().cast(),
                             &mut pred,
                             sift_host_current_mcxt(),
@@ -411,7 +411,7 @@ impl SortPlanCtx {
                     op: 1,
                     a0: self.root.cast(),
                     b0: residual,
-                    c0: self.rel,
+                    c0: self.rel.cast(),
                     d0: ptr::null_mut(),
                     f0: &mut res_sel,
                     f1: ptr::null_mut(),
@@ -444,7 +444,7 @@ impl SortPlanCtx {
             sift_pg_ps_plan_op(SiftPgPsPlanOpArgs {
                 op: 2,
                 a0: self.root.cast(),
-                b0: self.rel,
+                b0: self.rel.cast(),
                 c0: ptr::addr_of_mut!(need).cast(),
                 d0: ptr::addr_of_mut!(rid).cast(),
                 f0: ptr::null_mut(),

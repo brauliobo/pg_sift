@@ -29,7 +29,11 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 /* ---- 2. Partitioned Scan Pricing ---- */
-fn leaves_alike(p: *const c_void, part_leaves: *const PgList, n: c_int) -> Result<bool, SiftError> {
+fn leaves_alike(
+    p: *const sift_abi::PgNode,
+    part_leaves: *const PgList,
+    n: c_int,
+) -> Result<bool, SiftError> {
     let lead = list_nth(part_leaves.cast(), 0);
     let m0 = spec_part_source(p, lead, 0);
     let oid0 = (m0 >> 32) as u32;
@@ -53,7 +57,7 @@ fn leaves_alike(p: *const c_void, part_leaves: *const PgList, n: c_int) -> Resul
         if (mk & 2) != 0 || (mk & 4) != 0 || nc != nc0 || nkc != nkc0 {
             return Ok(false);
         }
-        let top_att = |rel: *mut c_void, k: u64| -> Result<i64, SiftError> {
+        let top_att = |rel: *mut sift_abi::PgNode, k: u64| -> Result<i64, SiftError> {
             let mut a = planner::AggTopAttnoOf::default();
             a.arg0 = p.cast_mut();
             a.arg1 = rel;
@@ -62,8 +66,8 @@ fn leaves_alike(p: *const c_void, part_leaves: *const PgList, n: c_int) -> Resul
             Ok(a.number1)
         };
         for c in 0..nc {
-            let k1 = index_key_at(leaf, oid as usize as *const c_void, i64::from(c));
-            let k0 = index_key_at(lead, oid0 as usize as *const c_void, i64::from(c));
+            let k1 = index_key_at(leaf, oid as usize as *const sift_abi::PgNode, i64::from(c));
+            let k0 = index_key_at(lead, oid0 as usize as *const sift_abi::PgNode, i64::from(c));
             if top_att(leaf, k1)? != top_att(lead, k0)? {
                 return Ok(false);
             }
@@ -72,8 +76,8 @@ fn leaves_alike(p: *const c_void, part_leaves: *const PgList, n: c_int) -> Resul
     Ok(true)
 }
 fn price_leaf_one(
-    p: *const c_void,
-    leaf: *mut c_void,
+    p: *const sift_abi::PgNode,
+    leaf: *mut sift_abi::PgNode,
     k: c_int,
     kind: c_int,
     groups: f64,
@@ -89,7 +93,7 @@ fn price_leaf_one(
     a.execute()
 }
 fn sum_leaves_rs(
-    p: *const c_void,
+    p: *const sift_abi::PgNode,
     kind: c_int,
     groups: f64,
     startup: *mut f64,
@@ -196,35 +200,35 @@ pub unsafe extern "C" fn sift_agg_partition_rows_cost(p: *const c_void, total: *
     let mut rows = 0.0f64;
     crate::plan::bridge::support::pg_call(|| {
         let mut startup = 0.0f64;
-        rows = sum_leaves_rs(p, 2, 0.0, &mut startup, total)?;
+        rows = sum_leaves_rs(p.cast(), 2, 0.0, &mut startup, total)?;
         Ok(())
     });
     rows
 }
 pub unsafe extern "C" fn sift_agg_plan_bound_scan(p: *mut c_void) -> *const c_void {
-    let mut pi = [ptr::null_mut::<c_void>(); 16];
-    let _ = agg_plan_fields(p, pi.as_mut_ptr().cast());
+    let mut pi = [ptr::null_mut::<sift_abi::PgNode>(); 16];
+    let _ = agg_plan_fields(p.cast_const().cast(), pi.as_mut_ptr().cast());
     if !pi[5].is_null() || pi[2].is_null() || !pi[3].is_null() {
         return ptr::null();
     }
     if !pi[4].is_null() {
-        return pi[4];
+        return pi[4].cast_const().cast();
     }
     let mut out = ptr::null();
     crate::plan::bridge::support::pg_call(|| {
         let mut a = planner::AggAggPrice::default();
-        a.arg0 = p;
+        a.arg0 = p.cast();
         a.value0 = 1;
         a.execute()?;
         out = a.arg1;
         Ok(())
     });
-    out
+    out.cast()
 }
 pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f64) -> f64 {
     unsafe {
         let mut pi = [0u64; 16];
-        let _ = agg_plan_fields(p, pi.as_mut_ptr().cast());
+        let _ = agg_plan_fields(p.cast(), pi.as_mut_ptr().cast());
         let mut read = 1.0f64;
         let key_runs = pi[8] as i64 as i32;
         let key_share = f64::from_bits(pi[9]);
@@ -250,7 +254,7 @@ pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f
             let mut rshare = read;
             pg_global::result(|| {
                 let mut a = planner::AggScopePlanRouteShare::default();
-                a.arg0 = p.cast_mut();
+                a.arg0 = p.cast_mut().cast();
                 a.value0 = (join_rows / denom).min(1.0).to_bits();
                 a.execute()?;
                 rshare = f64::from_bits(a.value0);
@@ -263,14 +267,14 @@ pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f
 }
 pub unsafe extern "C" fn sift_agg_plan_rows_scan_price(p: *const c_void, join_rows: f64) -> f64 {
     let mut pi = [0u64; 16];
-    let _ = agg_plan_fields(p, pi.as_mut_ptr().cast());
+    let _ = agg_plan_fields(p.cast(), pi.as_mut_ptr().cast());
     let (mut open, mut scan) = (0.0f64, 0.0f64);
     crate::plan::bridge::support::pg_call(|| {
         if pi[3] != 0 {
-            let _ = sum_leaves_rs(p, 1, 0.0, &mut open, &mut scan)?;
+            let _ = sum_leaves_rs(p.cast(), 1, 0.0, &mut open, &mut scan)?;
         } else {
             let mut a = planner::AggRowsSourceScanPrice::default();
-            a.arg0 = p.cast_mut();
+            a.arg0 = p.cast_mut().cast();
             a.value2 = 0;
             a.execute()?;
             open = f64::from_bits(a.value0);
@@ -288,13 +292,13 @@ pub unsafe extern "C" fn sift_agg_plan_scan_cost(
 ) {
     unsafe {
         let mut pi = [0u64; 16];
-        let _ = agg_plan_fields(p, pi.as_mut_ptr().cast());
+        let _ = agg_plan_fields(p.cast_const().cast(), pi.as_mut_ptr().cast());
         crate::plan::bridge::support::pg_call(|| {
             if pi[3] != 0 {
-                let _ = sum_leaves_rs(p, 0, groups, startup, total)?;
+                let _ = sum_leaves_rs(p.cast_const().cast(), 0, groups, startup, total)?;
             } else {
                 let mut a = planner::AggRowsSourceScanPrice::default();
-                a.arg0 = p;
+                a.arg0 = p.cast();
                 a.value0 = groups.to_bits();
                 a.value2 = 1;
                 a.execute()?;
@@ -303,7 +307,7 @@ pub unsafe extern "C" fn sift_agg_plan_scan_cost(
             }
             if pi[7] != 0 {
                 let mut ta = planner::AggTextCost::default();
-                ta.arg0 = p;
+                ta.arg0 = p.cast();
                 ta.execute()?;
                 let touch = f64::from_bits(ta.value0);
                 let tc = f64::from_bits(ta.value1);
@@ -457,7 +461,7 @@ pub unsafe extern "C" fn sift_agg_star_pass_cost(
                 reread_cost: f64::from_bits(ca.value0),
             };
         }
-        let seq_cost = f64::from_bits(page_cost_or_alignment(1usize as *const c_void));
+        let seq_cost = f64::from_bits(page_cost_or_alignment(1usize as *const sift_abi::PgNode));
         let mut cost = 0.0f64;
         if unsafe {
             sift_rs_star_pass_cost(dims.as_ptr(), n as u32, scan, seq_cost, passes, &mut cost)
@@ -470,8 +474,8 @@ pub unsafe extern "C" fn sift_agg_star_pass_cost(
 }
 /* ---- 4. Rank Sort Plan Rewriter ---- */
 fn rank_sort_ok(
-    srt: *const c_void,
-    child: *const c_void,
+    srt: *const sift_abi::PgNode,
+    child: *const sift_abi::PgNode,
     pi: &[u64; 10],
     bound: bool,
     parallel: bool,
@@ -532,7 +536,11 @@ fn rank_walk_list(plans: *mut PgList, parallel: bool) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn rank_walk(p: *mut c_void, bound: bool, parallel: bool) -> Result<*mut c_void, SiftError> {
+fn rank_walk(
+    p: *mut sift_abi::PgNode,
+    bound: bool,
+    parallel: bool,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if p.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -541,13 +549,13 @@ fn rank_walk(p: *mut c_void, bound: bool, parallel: bool) -> Result<*mut c_void,
     let tag = pi[5];
     let below = tag == 1 || (bound && matches!(tag, 2 | 3 | 4 | 5));
     let par = parallel || matches!(tag, 4 | 5);
-    let lt = rank_walk(pi[0] as usize as *mut c_void, below, par)?;
+    let lt = rank_walk(pi[0] as usize as *mut sift_abi::PgNode, below, par)?;
     let _ = set_left_plan(p, lt);
-    let rt = rank_walk(pi[1] as usize as *mut c_void, false, par)?;
+    let rt = rank_walk(pi[1] as usize as *mut sift_abi::PgNode, false, par)?;
     let _ = set_right_plan(p, rt);
     match tag {
         2 => {
-            let sub = rank_walk(pi[6] as usize as *mut c_void, below, par)?;
+            let sub = rank_walk(pi[6] as usize as *mut sift_abi::PgNode, below, par)?;
             let _ = set_subquery_plan(p, sub);
         }
         6..=8 => rank_walk_list(pi[6] as usize as *mut PgList, par)?,
@@ -566,9 +574,9 @@ fn rank_walk(p: *mut c_void, bound: bool, parallel: bool) -> Result<*mut c_void,
 pub unsafe extern "C" fn sift_agg_rank_sorts(stmt: *mut c_void) {
     crate::plan::bridge::support::pg_call(|| {
         let mut si = [ptr::null_mut::<PgList>(); 3];
-        let _ = planned_statement_fields(stmt, si.as_mut_ptr().cast());
+        let _ = planned_statement_fields(stmt.cast_const().cast(), si.as_mut_ptr().cast());
         let top = rank_walk(si[0].cast(), false, false)?;
-        let _ = set_plan_tree(stmt, top);
+        let _ = set_plan_tree(stmt.cast_const().cast(), top);
         let subs = si[1];
         let par_needed = !si[2].is_null();
         let n = list_len(subs.cast());

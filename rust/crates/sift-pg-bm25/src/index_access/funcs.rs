@@ -25,6 +25,7 @@ use crate::query_api::sift_query_leaf_match;
 use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::Query;
 use sift_abi::{HostCallInfo, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::highlight::{HighlightSet, parse_field_weights};
 use sift_host::SiftError;
@@ -109,7 +110,7 @@ fn get_match_cache<'a>(
                     outfn: ptr::null_mut(),
                 }),
             )?;
-            bm25a_fcinfo_set_extra(fcinfo, p.cast::<c_void>());
+            bm25a_fcinfo_set_extra(fcinfo, p.cast());
             p
         } else {
             args.fn_extra.cast::<MatchCache>()
@@ -124,7 +125,7 @@ fn get_match_cache<'a>(
         with_mcxt(c.mcxt, || {
             let cfg = analyzer_config(index)?;
             let an = bm25a_analyzer_create_try(&cfg, c.mcxt)?;
-            let q = bm25a_query_parse_analyze_try(q_bytes.as_ptr(), q_bytes.len() as i32, an)?;
+            let q = bm25a_query_parse_analyze_try(q_bytes.as_ptr(), q_bytes.len() as c_int, an)?;
             c.analyzer = an;
             c.qtext.clear();
             c.qtext.extend_from_slice(q_bytes);
@@ -211,11 +212,11 @@ fn parse_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, Si
         let cx = bm25a_mcxt_current();
         let an = (bm25a_analyzer_create_try(&cfg, cx))?;
         let (_t, qp, qlen) = detoast_bytes(args.vals[0])?;
-        let q = (bm25a_query_parse_analyze_try(qp, qlen as i32, an))?;
+        let q = (bm25a_query_parse_analyze_try(qp, qlen as c_int, an))?;
         let dep = bm25a_query_deparse_try(q)?;
         let s = CStr::from_ptr(dep).to_bytes();
         let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            bm25a_cstring_to_text_try(s.as_ptr(), s.len() as i32, output, eb)
+            bm25a_cstring_to_text_try(s.as_ptr(), s.len() as c_int, output, eb)
         })?;
         Ok(Some(out))
     }
@@ -264,8 +265,8 @@ fn field_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, Si
         let (_qt, qp, qlen) = detoast_bytes(args.vals[0])?;
         let dep = bm25a_query_weigh_try(
             qp,
-            qlen as i32,
-            name_ptrs.len() as i32,
+            qlen as c_int,
+            name_ptrs.len() as c_int,
             name_ptrs.as_ptr(),
             weights.as_ptr(),
         )?;
@@ -291,10 +292,11 @@ fn field_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, Si
             }
             let cx = bm25a_mcxt_current();
             let an = bm25a_analyzer_create_try(&cfg, cx)?;
-            let _q = bm25a_query_parse_analyze_try(dep_bytes.as_ptr(), dep_bytes.len() as i32, an)?;
+            let _q =
+                bm25a_query_parse_analyze_try(dep_bytes.as_ptr(), dep_bytes.len() as c_int, an)?;
         }
         let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            bm25a_cstring_to_text_try(dep_bytes.as_ptr(), dep_bytes.len() as i32, output, eb)
+            bm25a_cstring_to_text_try(dep_bytes.as_ptr(), dep_bytes.len() as c_int, output, eb)
         })?;
         Ok(Some(out))
     }
@@ -308,7 +310,7 @@ fn match_text_impl(fcinfo: *mut HostCallInfo, with_index: bool) -> Result<bool, 
         let (_qt, qp, qlen) = detoast_bytes(args.vals[1])?;
         let qslice = opt_slice(qp, qlen);
         let c = get_match_cache(fcinfo, &args, qslice, idx)?;
-        let hit = (bm25a_query_match_doc_try(c.query, c.analyzer, dp, dlen as i32))?;
+        let hit = (bm25a_query_match_doc_try(c.query, c.analyzer, dp, dlen as c_int))?;
         sift_analyzer_reset(c.analyzer);
         Ok(hit)
     }
@@ -327,7 +329,7 @@ fn match_any_impl(fcinfo: *mut HostCallInfo) -> Result<bool, SiftError> {
         (outfn_call_rs(c.outfn.cast(), args.vals[0], &mut doc_cstr))?;
         let dbytes = CStr::from_ptr(doc_cstr).to_bytes();
         let res =
-            bm25a_query_match_doc_try(c.query, c.analyzer, dbytes.as_ptr(), dbytes.len() as i32);
+            bm25a_query_match_doc_try(c.query, c.analyzer, dbytes.as_ptr(), dbytes.len() as c_int);
         sift_analyzer_reset(c.analyzer);
         bm25a_pfree(doc_cstr.cast());
         res
@@ -365,7 +367,7 @@ fn highlight_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, Sift
         }
         let (doc_t, dp, dlen) = detoast_bytes(args.vals[0])?;
         let (mut toks_ptr, mut ntok) = (ptr::null(), 0);
-        (bm25a_analyze_tokens_try(c.analyzer, dp, dlen as i32, &mut toks_ptr, &mut ntok))?;
+        (bm25a_analyze_tokens_try(c.analyzer, dp, dlen as c_int, &mut toks_ptr, &mut ntok))?;
         let nt = ntok.max(0) as usize;
         let tslice = opt_slice(toks_ptr, nt);
         let mut toks = Vec::with_capacity(nt);
@@ -381,17 +383,17 @@ fn highlight_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, Sift
                     sift_query_leaf_match(
                         node_id as *const SiftQNode,
                         tb.as_ptr().cast::<c_char>(),
-                        tb.len() as i32,
+                        tb.len() as c_int,
                     )
                 })
             },
         );
         sift_analyzer_reset(c.analyzer);
         if doc_t as usize != args.vals[0] as usize {
-            bm25a_pfree(doc_t);
+            bm25a_pfree(doc_t.cast());
         }
         let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            bm25a_cstring_to_text_try(rendered.as_ptr(), rendered.len() as i32, output, eb)
+            bm25a_cstring_to_text_try(rendered.as_ptr(), rendered.len() as c_int, output, eb)
         })?;
         Ok(Some(out))
     }
@@ -420,7 +422,11 @@ unsafe extern "C" fn quiet_subxact_cb(arg: *mut c_void) {
         }
     }
 }
-fn call_quiet_impl(fid: u32, args: *mut c_void, query: *const c_void) -> Result<bool, SiftError> {
+fn call_quiet_impl(
+    fid: u32,
+    args: *mut c_void,
+    query: *const sift_abi::handles::Query,
+) -> Result<bool, SiftError> {
     unsafe {
         let (mut mode, mut q_text, mut idx_oid) = (0, ptr::null_mut(), 0u32);
         (call_quiet_check_rs(fid, args, query, &mut mode, &mut q_text, &mut idx_oid))?;
@@ -435,12 +441,7 @@ fn call_quiet_impl(fid: u32, args: *mut c_void, query: *const c_void) -> Result<
                     quiet: false,
                 };
                 let had_err = sift_pg_base::guard::host_out(false, |output, eb| {
-                    bm25a_run_in_subxact_try(
-                        quiet_subxact_cb,
-                        (&raw mut ctx).cast::<c_void>(),
-                        output,
-                        eb,
-                    )
+                    bm25a_run_in_subxact_try(quiet_subxact_cb, (&raw mut ctx).cast(), output, eb)
                 })?;
                 Ok(!had_err && ctx.quiet)
             }
@@ -512,28 +513,26 @@ fn match_support_impl(req: *mut c_void) -> Result<*mut c_void, SiftError> {
     }
 }
 fn matchsel_impl(fcinfo: *mut HostCallInfo) -> Result<f64, SiftError> {
-    unsafe {
-        let mut args = Bm25aFuncArgs::default();
-        bm25a_fcinfo_inspect(fcinfo, &mut args);
-        let root = args.vals[0] as usize as *mut c_void;
-        let list_args = args.vals[2] as usize as *mut c_void;
-        let var_relid = args.vals[3] as i32;
-        let Some(stats) = bm25a_matchsel_extract_try(root, list_args, var_relid)? else {
-            return Ok(DEFAULT_MATCH_SEL);
-        };
-        let sel = if stats.rel.is_null() || stats.query.is_null() {
-            Ok(DEFAULT_MATCH_SEL)
-        } else {
-            match_selectivity_rs(root, &stats, None)
-        };
-        bm25a_release_varstats(stats.vardata);
-        sel
-    }
+    let mut args = Bm25aFuncArgs::default();
+    unsafe { bm25a_fcinfo_inspect(fcinfo, &mut args) };
+    let root = core::ptr::with_exposed_provenance_mut(args.vals[0] as usize);
+    let list_args = core::ptr::with_exposed_provenance_mut(args.vals[2] as usize);
+    let var_relid = args.vals[3] as c_int;
+    let Some(stats) = unsafe { bm25a_matchsel_extract_try(root, list_args, var_relid) }? else {
+        return Ok(DEFAULT_MATCH_SEL);
+    };
+    let sel = if stats.rel.is_null() || stats.query.is_null() {
+        Ok(DEFAULT_MATCH_SEL)
+    } else {
+        unsafe { match_selectivity_rs(root.cast(), &stats, None) }
+    };
+    unsafe { bm25a_release_varstats(stats.vardata) };
+    sel
 }
 /* ---- C-ABI entrypoints called by bm25_pg_query.c trampolines ---- */
 pub unsafe extern "C" fn sift_rs_bm25a_parse_query(
     fcinfo: *mut HostCallInfo,
-    out_text: *mut *mut c_void,
+    out_text: *mut *mut sift_abi::handles::Varlena,
     is_null_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -541,7 +540,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_parse_query(
         status_from_err(err, || {
             match parse_query_impl(fcinfo)? {
                 Some(t) => {
-                    *out_text = t;
+                    *out_text = t.cast();
                     *is_null_out = false;
                 }
                 None => *is_null_out = true,
@@ -552,7 +551,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_parse_query(
 }
 pub unsafe extern "C" fn sift_rs_bm25a_field_query(
     fcinfo: *mut HostCallInfo,
-    out_text: *mut *mut c_void,
+    out_text: *mut *mut sift_abi::handles::Varlena,
     is_null_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -560,7 +559,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_field_query(
         status_from_err(err, || {
             match field_query_impl(fcinfo)? {
                 Some(t) => {
-                    *out_text = t;
+                    *out_text = t.cast();
                     *is_null_out = false;
                 }
                 None => *is_null_out = true,
@@ -628,7 +627,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
 }
 pub unsafe extern "C" fn sift_rs_bm25a_highlight(
     fcinfo: *mut HostCallInfo,
-    out_text: *mut *mut c_void,
+    out_text: *mut *mut sift_abi::handles::Varlena,
     is_null_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -636,7 +635,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_highlight(
         status_from_err(err, || {
             match highlight_impl(fcinfo)? {
                 Some(t) => {
-                    *out_text = t;
+                    *out_text = t.cast();
                     *is_null_out = false;
                 }
                 None => *is_null_out = true,
@@ -671,22 +670,24 @@ pub unsafe extern "C" fn sift_rs_bm25a_score_only(
 }
 pub unsafe extern "C" fn sift_bm25_call_quiet(
     fid: u32,
-    args: *mut c_void,
-    query: *const c_void,
+    args: *mut sift_abi::PgList,
+    query: *const Query,
 ) -> bool {
-    pg_call(ptr::null_mut(), || call_quiet_impl(fid, args, query))
+    pg_call(ptr::null_mut(), || {
+        call_quiet_impl(fid, args.cast(), query.cast())
+    })
 }
 pub fn sift_index_serves(indexoid: u32, analyzer: u32) -> bool {
     pg_call(ptr::null_mut(), || index_serves_impl(indexoid, analyzer))
 }
 pub unsafe extern "C" fn sift_rs_bm25a_match_support(
-    req: *mut c_void,
-    out_node: *mut *mut c_void,
+    req: *mut sift_abi::PgNode,
+    out_node: *mut *mut sift_abi::PgNode,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_err(err, || {
-        let n = match_support_impl(req)?;
-        unsafe { *out_node = n };
+        let n = match_support_impl(req.cast())?;
+        unsafe { *out_node = n.cast() };
         Ok(())
     })
 }
@@ -711,11 +712,11 @@ pub unsafe extern "C" fn sift_rs_bm25a_build_info(
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_9_funcs: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
-    sift_rs_bm25a_match as *const core::ffi::c_void,
-    sift_rs_bm25a_match_any as *const core::ffi::c_void,
-    sift_rs_bm25a_key_equal as *const core::ffi::c_void,
-    sift_rs_bm25a_score_only as *const core::ffi::c_void,
-    sift_rs_bm25a_match_support as *const core::ffi::c_void,
-    sift_rs_bm25a_matchsel as *const core::ffi::c_void,
-    sift_rs_bm25a_build_info as *const core::ffi::c_void,
+    sift_rs_bm25a_match as *const (),
+    sift_rs_bm25a_match_any as *const (),
+    sift_rs_bm25a_key_equal as *const (),
+    sift_rs_bm25a_score_only as *const (),
+    sift_rs_bm25a_match_support as *const (),
+    sift_rs_bm25a_matchsel as *const (),
+    sift_rs_bm25a_build_info as *const (),
 ]);

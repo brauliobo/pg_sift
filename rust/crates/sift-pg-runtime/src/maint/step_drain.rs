@@ -195,7 +195,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
                 let mut is_ok = false;
                 if !ops.is_null() {
                     let mut ia = pg::IsIndex {
-                        arg0: (ops.cast_mut()),
+                        arg0: (ops.cast_mut()).cast(),
                         arg1: (rel).cast(),
                         ..Default::default()
                     };
@@ -353,7 +353,7 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
                     tx.execute()?;
                 }
                 let mut ca = pg::RelationClose {
-                    arg0: (rel),
+                    arg0: (rel).cast(),
                     number1: 0,
                 };
                 ca.execute()?;
@@ -442,12 +442,12 @@ pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: 
             let rel = oa.value1 as usize as *mut c_void;
             if !rel.is_null() {
                 let mut report = pg::MaintStorageFailed {
-                    arg0: (rel),
-                    arg1: (err.cast_mut()),
+                    arg0: (rel).cast(),
+                    arg1: (err.cast_mut()).cast(),
                 };
                 report.execute()?;
                 let mut close = pg::RelationClose {
-                    arg0: (rel),
+                    arg0: (rel).cast(),
                     ..Default::default()
                 };
                 close.execute()?;

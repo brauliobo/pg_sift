@@ -1,6 +1,6 @@
 use crate::common::host_out;
-use crate::common::{corrupt_other_err, err_from_buf};
-use crate::common::{pg_alloc_u8 as pg_alloc, pg_free};
+use crate::common::pg_alloc_u8 as pg_alloc;
+use crate::common::{corrupt_other_err, err_from_buf, pg_free};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::ks::view::{
     KS_VISIT_REFRESH_RUNS, KS_VISIT_WORD_CODES, RsKeyStore, sift_rs_ks_view_drop,
@@ -23,7 +23,11 @@ pub(crate) use sift_pg_col::host::types::{
 const CDICT_HEADER_BYTES: usize = CDICT_HEADER_U32S * 4;
 use crate::host::sift_member_hash_bytes;
 #[inline]
-pub unsafe fn sift_cdict_str(dict: *const c_void, code: u32, len_out: *mut u32) -> *const c_char {
+pub unsafe fn sift_cdict_str(
+    dict: *const sift_abi::handles::SiftCDict,
+    code: u32,
+    len_out: *mut u32,
+) -> *const c_char {
     unsafe { crate::table::col::dict_order::sift_cdict_str(dict.cast(), code, len_out) }
 }
 #[inline]
@@ -163,8 +167,8 @@ pub(crate) fn load_run(
             }
             return Err(ks_corrupt(ks.rel, "a run does not parse"));
         }
-        ks.put_cached(key, dict, info.mcxt, admitted);
-        Ok(dict)
+        ks.put_cached(key, dict.cast(), info.mcxt, admitted);
+        Ok(dict.cast())
     }
 }
 pub(crate) fn get_string(
@@ -184,7 +188,7 @@ pub(crate) fn get_string(
         let e = ks.runs[idx];
         let dict = load_run(ks, &e)?;
         let local = (u64::from(code) - e.sum_dl) as u32;
-        Ok(sift_cdict_str(dict, local, len_out))
+        Ok(sift_cdict_str(dict.cast(), local, len_out))
     }
 }
 pub unsafe fn sift_rs_ks_open_epoch(
@@ -201,8 +205,7 @@ pub unsafe fn sift_rs_ks_open_epoch(
                 let view_cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
                     sift_ks_open_rel_try(store, lock, &mut rel, output, err)
                 })?;
-                let ks =
-                    Box::into_raw(Box::new(RsKeyStore::new(rel, view_cx, epoch))).cast::<c_void>();
+                let ks = Box::into_raw(Box::new(RsKeyStore::new(rel, view_cx, epoch))).cast();
                 let mut eb2 = SiftErrBuf::default();
                 let st2 = sift_ks_own_view(view_cx, ks, sift_rs_ks_view_drop, &mut eb2);
                 if st2 != SiftStatus::Ok {
@@ -334,7 +337,7 @@ pub unsafe fn sift_rs_ks_word_codes(
                         stored_order: false,
                         nbytes: 0,
                     };
-                    sift_ks_cdict_info(d, &mut info);
+                    sift_ks_cdict_info(d.cast(), &mut info);
                     let cap_slots = word_slot_capacity(info.n);
                     let bytes = cap_slots * size_of::<u32>();
                     let pinned = ks.pinned_words();
@@ -343,7 +346,7 @@ pub unsafe fn sift_rs_ks_word_codes(
                         pinned.is_some() && !slots.is_null() && cached_bits == bits;
                     let dict_hash = |c: u32| -> u64 {
                         let mut slen = 0u32;
-                        let s = sift_cdict_str(d, c, &mut slen);
+                        let s = sift_cdict_str(d.cast(), c, &mut slen);
                         sift_member_hash_bytes(s, slen)
                     };
                     if !kept_in_pin {
@@ -383,7 +386,7 @@ pub unsafe fn sift_rs_ks_word_codes(
                                 let new_buf: *mut c_void =
                                     host_out(ptr::null_mut(), |output, err| {
                                         sift_ks_repalloc_try(
-                                            (*out_ptr).cast::<c_void>(),
+                                            (*out_ptr).cast(),
                                             (new_cap as usize) * size_of::<i64>(),
                                             output,
                                             err,

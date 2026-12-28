@@ -3,6 +3,7 @@ use crate::shared::{
     SiftScopeShapeC,
 };
 use core::mem::size_of;
+use sift_abi::handles::SiftScopeStorage;
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) use sift_f2_agg::scope::merge_lookup::merge_slot_leaf_exact;
 use sift_f2_agg::scope::merge_lookup::{
@@ -90,7 +91,8 @@ pub struct ScopeRecView {
 }
 #[inline]
 pub fn shape_nbins(s: &SiftScopeShapeC) -> usize {
-    scope_shape_nbins(s.dim_bins, s.bin_meas.w[0], s.bin_meas.w[1])
+    let [lo, hi] = s.bin_meas.w;
+    scope_shape_nbins(s.dim_bins, lo, hi)
 }
 #[inline]
 pub fn scope_rec_size(s: &SiftScopeShapeC, nk: u32) -> usize {
@@ -226,7 +228,7 @@ pub(crate) use crate::f2::scope::exec::run::execution::{
     pg_scope_phase_visit_merge_sort,
 };
 unsafe extern "C" {
-    pub fn sift_scope_am_owner(a0: *const core::ffi::c_void) -> *mut core::ffi::c_void;
+    pub fn sift_scope_am_owner(a0: *const SiftScopeStorage) -> *mut sift_abi::HostRel;
 }
 pub use crate::abi::consts::{DATEVAL_NOBEGIN, DATEVAL_NOEND};
 pub use crate::host::sift_scope_pairs_multiset;
@@ -237,13 +239,11 @@ pub const SCOPE_LOOKUP_MAX_KEYS: usize = 8;
 pub const SEC_SCOPE_CHUNK: u16 = 0x0414;
 pub const SEC_SCOPE_COW_MM: u16 = 1048;
 pub const SEC_SCOPE_DELTA_JOURNAL: u16 = 1062;
-pub use crate::abi::consts::SIFT_CHUNK_HAS_OVERFLOW;
-pub use crate::abi::consts::SIFT_CONN_OK;
+pub use crate::abi::consts::{SIFT_CHUNK_HAS_OVERFLOW, SIFT_CONN_OK};
 pub use crate::f2::consts::{
     SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_TOPK,
-    SIFT_AGG_MAX_KEYS,
+    SIFT_AGG_MAX_KEYS, SIFT_CMAP_DIRECT, SIFT_DERIVED_READY, SIFT_DERIVED_STALE,
 };
-pub use crate::f2::consts::{SIFT_CMAP_DIRECT, SIFT_DERIVED_READY, SIFT_DERIVED_STALE};
 pub const SIFT_DIM_RAW_CAP: usize = 16;
 pub use crate::f2::consts::SIFT_ENT_ROUTE_HAS_PARTS;
 pub const SIFT_F21_L1_MEAS_ONLY: u64 = 1u64 << 13;
@@ -263,7 +263,9 @@ pub const SIFT_LINEAGE_F_GRANULE_MAP: u32 = 2;
 pub const SIFT_LINEAGE_F_PURE: u32 = 1;
 pub const SIFT_LZ4F_MAGIC: u32 = 0x534C_5A34;
 pub use crate::f2::consts::{SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1};
-pub const SIFT_PART_READ_PAGE_SIZE: usize = 8208;
+#[cfg(feature = "host-pg")]
+pub const SIFT_PART_READ_PAGE_SIZE: usize =
+    size_of::<sift_pg_col::host::types::CSiftPartReadPage>();
 pub use crate::f2::consts::{
     SIFT_RING_KIND_ORDINAL, SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_LINEAGE, SIFT_SCOPEREF_PREBUILT,
 };
@@ -288,8 +290,7 @@ pub const SIFT_SDIM_ARR_FLAGS: u8 = 3;
 pub const SIFT_SDIM_DICT: u8 = 1;
 pub const SIFT_SDIM_INT: u8 = 0;
 pub const SIFT_SDIM_KEY_EXISTS: u8 = 2;
-pub use crate::f2::consts::SIFT_SEC_FLAG_INLINE;
-pub use crate::f2::consts::{SIFT_SEC_FLAG_REQUIRED, SIFT_SERVE_DELTA_CUBE};
+pub use crate::f2::consts::{SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_REQUIRED, SIFT_SERVE_DELTA_CUBE};
 pub const SIFT_SLC_MAX_GROUPS: usize = 4;
 pub const SIFT_SLC_MAX_STR: usize = 3;
 pub const SIFT_SLC_MAX_VAL: usize = 2;

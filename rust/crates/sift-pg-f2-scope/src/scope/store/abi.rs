@@ -173,7 +173,7 @@ pub struct CScopeOptions {
     pub topk: i32,
     pub _pad1: u32,
     pub ring_cols: *const c_char,
-    pub predicate: *mut c_void,
+    pub predicate: *mut sift_abi::PgList,
     pub spec: *mut c_void,
 }
 /// C ABI mirror of `SiftF2ScopeRun` (8 bytes).
@@ -359,7 +359,7 @@ pub struct CHandoffWriter {
 #[derive(Copy, Clone, Debug)]
 pub struct CHandoffReader {
     pub _head: [u8; 8],
-    pub file: *mut c_void,
+    pub file: *mut sift_abi::HostBufFile,
     pub lz4: CLz4Reader,
     #[cfg(feature = "testing")]
     pub _tail: [u8; 64],

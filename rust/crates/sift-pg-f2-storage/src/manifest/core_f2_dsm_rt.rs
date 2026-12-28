@@ -1,15 +1,10 @@
 use crate::host::pg_hash::PgHash;
 use crate::host::{sift_dsm_find, sift_dsm_try_warm};
-use crate::manifest::core_f2::Cf2Combine;
-use crate::manifest::core_f2::GetCurrentTimestamp;
+use crate::manifest::core_f2::{Cf2Combine, GetCurrentTimestamp};
 #[cfg(feature = "testing")]
-use crate::manifest::core_f2::IsInParallelMode;
-#[cfg(feature = "testing")]
-use crate::manifest::core_f2::sift_cf2_rt_proc_info;
+use crate::manifest::core_f2::{IsInParallelMode, sift_cf2_rt_proc_info};
 use crate::manifest::core_f2::{
     RecoveryInProgress, cf2_rel_flags, sift_cache_commit, sift_cache_room,
-};
-use crate::manifest::core_f2::{
     sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init, sift_cf2_rt_spin_release,
     sift_cf2_rt_swept_cache_register, sift_comb_queue_init, sift_mc_init, sift_shm_dhash_attach,
     sift_shm_dhash_ctrl_init, sift_shm_is_exiting,
@@ -67,7 +62,7 @@ fn mc_rel_hash64(loc: &CRelFileLocator) -> u64 {
 }
 unsafe extern "C" fn mc_queue_init_cb(val: *mut c_void, arg: *mut c_void) {
     unsafe {
-        let q = align_cl(val.cast::<u8>()).cast::<c_void>();
+        let q = align_cl(val.cast::<u8>()).cast();
         sift_comb_queue_init(q, *arg.cast::<core::ffi::c_int>());
     }
 }
@@ -132,7 +127,7 @@ fn with_mc_queues(f: impl FnOnce(*mut c_void)) {
         let q = queues.as_mut_ptr().cast();
         let name = c"sift cache mc queues".as_ptr();
         if unsafe { sift_shm_dhash_attach(q, base.add(MC_QDIR_OFF).cast(), false, name) } {
-            f(q);
+            f(q.cast());
         }
     });
 }
@@ -272,7 +267,7 @@ pub(crate) unsafe fn combine_submit_try(
             req.locator = loc;
             req.delta = *d;
             let q_val = qpin[1] as *mut u8;
-            let q_ptr = align_cl(q_val).cast::<c_void>();
+            let q_ptr = align_cl(q_val).cast();
             let mut a = Cf2Combine {
                 b0: true,
                 p4: (&raw mut req).cast(),
@@ -292,7 +287,7 @@ pub(crate) unsafe fn combine_submit_try(
             }
             return st;
         }
-        let mut a = pg_leaf!(Cf2Combine; b0: false, p4: ctx, p3: (publish as usize) as *mut c_void, p2: d.cast_mut(), p1: (&raw const loc).cast_mut(), p0: base.add(MC_MC_OFF));
+        let mut a = pg_leaf!(Cf2Combine; b0: false, p4: ctx, p3: (publish as usize) as *mut u8, p2: d.cast_mut(), p1: (&raw const loc).cast_mut(), p0: base.add(MC_MC_OFF));
         let st = a.call(err);
         if st == SiftStatus::Ok {
             *out_ver = a.u0;
@@ -321,7 +316,7 @@ static RECYCLED_TRIED: AtomicBool = AtomicBool::new(false);
 unsafe extern "C" fn recycled_init_cb(raw: *mut c_void, _area: *mut c_void) {
     unsafe {
         ptr::write_bytes(raw.cast::<u8>(), 0, core::mem::size_of::<RecycledShm>());
-        sift_cf2_rt_spin_init(raw);
+        sift_cf2_rt_spin_init(raw.cast());
     }
 }
 pub unsafe extern "C" fn sift_standby_recycled_attach() {

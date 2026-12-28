@@ -92,7 +92,7 @@ pub extern "C" fn sift_scope_cow_size(n: u32) -> u64 {
 pub(crate) unsafe fn sift_rs_f2b_cow_encode(
     dir: *const CScopeCowDir,
     len_out: &mut u64,
-    ptr_out: &mut *mut c_void,
+    ptr_out: &mut *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_encode(
                 raw
             };
             *len_out = (hdr + body_len) as u64;
-            *ptr_out = bytes.cast::<c_void>();
+            *ptr_out = bytes.cast::<c_void>().cast();
             Ok(())
         };
         sift_pg_base::guard::run_ffi(err, _f)
@@ -150,7 +150,7 @@ struct CowOpenRaw {
 unsafe fn cow_open_raw(
     rel: *mut HostRel,
     root: *const sift_pg_col::host::types::CSiftPart,
-    data_sec: *const c_void,
+    data_sec: *const u8,
 ) -> Result<CowOpenRaw, SiftError> {
     let (g, blk, dlen, slen, p) = sift_pg_base::guard::host_out(
         (0u64, 0u32, 0u64, 0u64, ptr::null_mut()),
@@ -182,7 +182,7 @@ fn cow_corrupt(rel: *mut HostRel, root_gen: u64, msg: &core::ffi::CStr) -> Resul
 pub(crate) unsafe fn sift_rs_f2b_cow_open(
     rel: *mut HostRel,
     root: *const sift_pg_col::host::types::CSiftPart,
-    data_sec: *const c_void,
+    data_sec: *const u8,
     dir_out: &mut *const CScopeCowDir,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {

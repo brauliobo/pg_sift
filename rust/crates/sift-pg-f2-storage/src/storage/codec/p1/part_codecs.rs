@@ -119,7 +119,7 @@ fn coded_bytes(t: *const c_void, sm: &StrSample) -> u64 {
     let mut buf = vec![0u8; 2 * longest + 1];
     let mut coded = 0u64;
     for (&sp, &sl) in sm.p.iter().zip(sm.len.iter()) {
-        coded += unsafe { sift_fsst_encode(t, sp, sl, buf.as_mut_ptr()) } as u64;
+        coded += unsafe { sift_fsst_encode(t.cast(), sp, sl, buf.as_mut_ptr()) } as u64;
     }
     coded
 }
@@ -204,7 +204,7 @@ fn fsst_for(
             ptr::copy_nonoverlapping(afsst.cast::<u8>(), t.cast::<u8>(), SIFT_FSST_SIZE);
             let coded = coded_bytes(t, sm);
             if coded * 100 <= sm.bytes * SIFT_CODEC_FSST_ADOPT_PCT {
-                let st = sift_r3_fsst_put_table_try(table, t, &mut eb);
+                let st = sift_r3_fsst_put_table_try(table, t.cast(), &mut eb);
                 if st != SiftStatus::Ok {
                     scope_free(t);
                     return Err(err_from_buf(st, &eb));
@@ -214,14 +214,14 @@ fn fsst_for(
             }
         }
         sift_fsst_train(
-            t,
+            t.cast(),
             sm.p.as_ptr(),
             sm.len.as_ptr(),
             sm.p.len() as i32,
             ptr::null_mut(),
         );
         let coded = coded_bytes(t, sm);
-        let st = sift_r3_fsst_put_table_try(table, t, &mut eb);
+        let st = sift_r3_fsst_put_table_try(table, t.cast(), &mut eb);
         if st != SiftStatus::Ok {
             scope_free(t);
             return Err(err_from_buf(st, &eb));
@@ -241,7 +241,11 @@ fn fsst_for(
         }
     }
 }
-fn zstd_probe(col: &CColIn, n: usize, cdict: *const c_void) -> (u64, u64, u64) {
+fn zstd_probe(
+    col: &CColIn,
+    n: usize,
+    cdict: *const sift_abi::handles::ZstdCDict,
+) -> (u64, u64, u64) {
     unsafe {
         let mut buf = Vec::with_capacity(SIFT_CODEC_ZSTD_PROBE);
         for i in 0..n {
@@ -283,7 +287,7 @@ fn zstd_for(
     sm: &StrSample,
     fsst_est: u64,
     adopt: *const CGranulePartDict,
-) -> Result<(*mut c_void, *mut u8, u32), SiftError> {
+) -> Result<(*mut sift_abi::handles::ZstdCDict, *mut u8, u32), SiftError> {
     unsafe {
         let zlim = sift_host_limit_get(c"zstd_dict_bytes".as_ptr(), 16_384) as u64;
         let mut dict_cap =
@@ -385,7 +389,11 @@ fn part_codecs_train_impl(
             pc.cx = cx.cast();
             pc.ncols = rows.ncols;
             pc.fsst = scope_alloc(nc * core::mem::size_of::<*mut c_void>(), true)?.cast();
-            pc.cdict = scope_alloc(nc * core::mem::size_of::<*mut c_void>(), true)?.cast();
+            pc.cdict = scope_alloc(
+                nc * core::mem::size_of::<*mut sift_abi::handles::ZstdCDict>(),
+                true,
+            )?
+            .cast();
             pc.raw = scope_alloc(nc * core::mem::size_of::<*mut u8>(), true)?.cast();
             pc.rawlen = scope_alloc(nc * 4, true)?.cast();
             let ng = (rows.nrows as usize).div_ceil(SIFT_GRANULE_ROWS);

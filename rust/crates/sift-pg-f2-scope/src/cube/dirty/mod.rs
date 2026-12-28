@@ -55,19 +55,15 @@ pub(crate) fn mm_set(m: &mut SiftMeasMaskC, i: u32) {
 }
 #[inline]
 pub(crate) const fn mm_or(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
-    SiftMeasMaskC {
-        w: [a.w[0] | b.w[0], a.w[1] | b.w[1]],
-    }
+    SiftMeasMaskC::from_wire(a.to_wire().or(b.to_wire()))
 }
 #[inline]
 pub(crate) const fn mm_andnot(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
-    SiftMeasMaskC {
-        w: [a.w[0] & !b.w[0], a.w[1] & !b.w[1]],
-    }
+    SiftMeasMaskC::from_wire(a.to_wire().andnot(b.to_wire()))
 }
 #[inline]
 pub(crate) const fn mm_any(m: SiftMeasMaskC) -> bool {
-    (m.w[0] | m.w[1]) != 0
+    m.to_wire().any()
 }
 #[inline]
 pub(crate) const fn sub_loss_any_leaf(l: &SiftScopeSubLossC) -> bool {
@@ -126,7 +122,7 @@ fn shape_rec_size(s: &SiftScopeShapeC, nk: u32) -> usize {
         sz += (s.nmeas as usize) * size_of::<SiftScopeGroupExtC>();
     }
     if s.dim_bins && mm_any(s.bin_meas) {
-        let nbin = (s.bin_meas.w[0].count_ones() + s.bin_meas.w[1].count_ones()) as usize;
+        let nbin = s.bin_meas.to_wire().popcount() as usize;
         sz += nbin * size_of::<crate::f2::cube::abi::SiftScopeGroupBinsC>();
     }
     sz
@@ -247,7 +243,7 @@ pub(crate) unsafe fn load_member_keys_vec(
         let mut local = [0i64; 16];
         let mut n = 0u32;
         crate::check_status(sift_rs_f2a_scope_member_keys(
-            old.cast::<c_void>(),
+            old.cast(),
             member,
             local.as_mut_ptr(),
             16,
@@ -260,7 +256,7 @@ pub(crate) unsafe fn load_member_keys_vec(
         let mut big = vec![0i64; n as usize];
         let mut dummy = 0u32;
         crate::check_status(sift_rs_f2a_scope_member_keys(
-            old.cast::<c_void>(),
+            old.cast(),
             member,
             big.as_mut_ptr(),
             n,
@@ -318,12 +314,8 @@ pub unsafe fn sift_rs_f2a_scope_held_granules(
         for k in 0..n {
             let dk = &*dirty.add(k as usize);
             for &hm in sift_pg_base::guard::opt_slice(dk.held, dk.nheld as usize) {
-                let mut j = sift_scope_member_lower(
-                    hr.v.cast::<c_void>(),
-                    size_of::<SiftScopeRowHitC>(),
-                    hr.n,
-                    hm,
-                );
+                let mut j =
+                    sift_scope_member_lower(hr.v.cast(), size_of::<SiftScopeRowHitC>(), hr.n, hm);
                 while j < hr.n {
                     let hit = &*hr.v.add(j as usize);
                     if hit.member != hm {
@@ -407,7 +399,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
         if oldr.pair_ckpt_v2.len > 0 || oldr.member_keys.len > 0 {
             let mut exact_mult = false;
             crate::try_status!(sift_rs_f2a_scope_member_keys_exact(
-                old.cast::<c_void>(),
+                old.cast(),
                 &mut exact_mult,
                 err
             ));

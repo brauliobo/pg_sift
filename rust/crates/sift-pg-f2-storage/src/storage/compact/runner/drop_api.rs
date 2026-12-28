@@ -97,8 +97,8 @@ pub unsafe extern "C" fn sift_part_wide_extents(
         sift_f2v_drop_dsm_wide_fail();
         for k in 0..ng.max(0) as usize {
             let gb = sift_f2_gbuf_load(rel, store, pin.cast(), *g.add(k));
-            sift_f2v_drop_reclaim_granule(rel, store, gb, v);
-            sift_f2_gbuf_unref(gb);
+            sift_f2v_drop_reclaim_granule(rel, store, gb.cast(), v);
+            sift_f2_gbuf_unref(gb.cast());
         }
         pg_free(g);
     }
@@ -358,7 +358,7 @@ pub unsafe fn sift_manifest_read_parts(
     e: *const CSiftPartitionEntry,
     np_out: *mut c_int,
 ) -> *mut CSiftPartDesc {
-    unsafe { crate::host::sift_manifest_read_parts(rel.cast(), e.cast(), np_out).cast() }
+    unsafe { crate::host::sift_manifest_read_parts(rel, e.cast(), np_out).cast() }
 }
 #[inline]
 pub(crate) unsafe fn sift_manifest_read_range(

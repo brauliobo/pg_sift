@@ -37,10 +37,9 @@ use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_MEM_INIT_BLOCK;
 use crate::f2::preagg::common::SIFT_MEM_MAX_BLOCK;
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::host::sift_mem_would_exceed;
 use crate::host::{
     SiftRsLookupCollectPrefetchFksArgs, SiftRsLookupLruFindArgs, SiftRsLookupLruInsertArgs,
-    host_alloc_bytes, sift_rs_entity_cache_erase, sift_rs_entity_cache_find,
+    host_alloc_bytes, sift_mem_would_exceed, sift_rs_entity_cache_erase, sift_rs_entity_cache_find,
     sift_rs_entity_cache_put, sift_rs_lookup_cache_free, sift_rs_lookup_collect_prefetch_fks,
     sift_rs_lookup_lru_evict, sift_rs_lookup_lru_find, sift_rs_lookup_lru_insert,
     sift_rs_lookup_lru_stats, sift_rs_str_pool_find, sift_rs_str_pool_insert,
@@ -103,8 +102,8 @@ unsafe fn read_ptr(base: *const sift_abi::HostLookupCache, off: usize) -> *mut c
     unsafe { *base.byte_add(off).cast::<*mut c_void>() }
 }
 #[inline]
-unsafe fn write_ptr(base: *mut sift_abi::HostLookupCache, off: usize, val: *mut c_void) {
-    unsafe { *base.byte_add(off).cast::<*mut c_void>() = val };
+unsafe fn write_ptr(base: *mut sift_abi::HostLookupCache, off: usize, val: *mut u8) {
+    unsafe { *base.byte_add(off).cast::<*mut c_void>() = val.cast() };
 }
 use crate::f2::preagg::common::{
     MemoryContextAlloc, MemoryContextDelete, MemoryContextMemAllocated, MemoryContextReset,
@@ -119,10 +118,15 @@ unsafe fn validation_room(c: *const sift_abi::HostLookupCache, reserve: usize) -
     }
 }
 #[inline]
-unsafe fn cache_room(cx: *mut c_void, need: usize, budget: usize) -> bool {
+unsafe fn cache_room(cx: *mut sift_abi::HostMemCtx, need: usize, budget: usize) -> bool {
     unsafe { MemoryContextMemAllocated(cx.cast(), true) + cache_charge(need) <= budget }
 }
-unsafe fn str_make(cx: *mut c_void, p: *const c_char, len: u32, hash: u32) -> *mut c_void {
+unsafe fn str_make(
+    cx: *mut sift_abi::HostMemCtx,
+    p: *const c_char,
+    len: u32,
+    hash: u32,
+) -> *mut c_void {
     unsafe {
         let s = MemoryContextAlloc(cx.cast(), str_size(len)).cast::<u8>();
         *s.cast::<u32>() = len;
@@ -155,7 +159,7 @@ pub unsafe fn sift_rs_lookup_str_intern(
             && validation_room(c, reserve)
         {
             let h = sift_derived_str_hash(p, len);
-            let atom = str_make(str_cx, p, len, h);
+            let atom = str_make(str_cx.cast(), p, len, h);
             pg_global::result(|| {
                 sift_rs_str_pool_insert(rs_cache, atom.cast::<c_char>().add(8), len, atom)
             });
@@ -285,7 +289,7 @@ pub(crate) unsafe fn sift_derived_cache_end_scans(c: *mut sift_abi::HostLookupCa
         }
         let lscan = read_ptr(c, OFF_LOOKUP_SCAN);
         if !lscan.is_null() {
-            index_endscan(lscan);
+            index_endscan(lscan.cast());
             write_ptr(c, OFF_LOOKUP_SCAN, ptr::null_mut());
         }
         let scan_cx = read_ptr(c, OFF_SCAN_CX);
@@ -342,12 +346,12 @@ pub unsafe fn sift_rs_lookup_find_entry(
         pg_global::result(|| {
             sift_rs_lookup_lru_find(SiftRsLookupLruFindArgs {
                 h: rs_cache,
-                p0: k.p[0],
-                l0: k.len[0],
-                p1: k.p[1],
-                l1: k.len[1],
-                p2: k.p[2],
-                l2: k.len[2],
+                p0: k.attribute,
+                l0: k.attribute_len,
+                p1: k.keys[0],
+                l1: k.lengths[0],
+                p2: k.keys[1],
+                l2: k.lengths[1],
                 touch_lru: has_btree,
                 entry_out: &mut entry,
             })
@@ -373,11 +377,8 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
         let lookup_cx = read_ptr(c, OFF_LOOKUP_CX);
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
         let mut need = maxalign(core::mem::size_of::<CDerivedLookupEntry>());
-        for i in 0..3 {
-            if k.p[i].is_null() {
-                break;
-            }
-            need += (k.len[i] as usize) + 1;
+        for (_, len) in k.components() {
+            need += len as usize + 1;
         }
         let mut out_size = [0usize; 2];
         for i in 0..n_out.min(2) {
@@ -397,7 +398,7 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
         if has_btree {
             while members >= LOOKUP_CACHE_MAX_ENTRIES
                 || lbytes + charge > budget
-                || !cache_room(lookup_cx, need, budget)
+                || !cache_room(lookup_cx.cast(), need, budget)
             {
                 let mut victim = ptr::null_mut();
                 pg_global::result(|| sift_rs_lookup_lru_evict(rs_cache, &mut victim));
@@ -407,10 +408,11 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
                 sift_host_free(victim);
                 pg_global::result(|| sift_rs_lookup_lru_stats(rs_cache, &mut members, &mut lbytes));
             }
-            if !cache_room(lookup_cx, need, budget) {
+            if !cache_room(lookup_cx.cast(), need, budget) {
                 return ptr::null_mut();
             }
-        } else if members >= LOOKUP_CACHE_MAX_ENTRIES || !cache_room(lookup_cx, need, budget) {
+        } else if members >= LOOKUP_CACHE_MAX_ENTRIES || !cache_room(lookup_cx.cast(), need, budget)
+        {
             return ptr::null_mut();
         }
         let e = MemoryContextAlloc(lookup_cx.cast(), need).cast::<CDerivedLookupEntry>();
@@ -426,28 +428,26 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
                 data = data.add(maxalign(out_size[i]));
             }
         }
-        for i in 0..3 {
-            if k.p[i].is_null() {
-                break;
-            }
-            let len = k.len[i] as usize;
-            if len > 0 {
-                ptr::copy_nonoverlapping(k.p[i].cast::<u8>(), data, len);
-            }
+        let target = &mut (*e).key;
+        let slots = core::iter::once((&mut target.attribute, &mut target.attribute_len))
+            .chain(target.keys.iter_mut().zip(&mut target.lengths));
+        for ((source, length), (dest, dest_len)) in k.components().zip(slots) {
+            let len = length as usize;
+            ptr::copy_nonoverlapping(source.cast::<u8>(), data, len);
             *data.add(len) = 0;
-            (*e).key.p[i] = data.cast::<c_char>();
-            (*e).key.len[i] = k.len[i];
+            *dest = data.cast();
+            *dest_len = length;
             data = data.add(len + 1);
         }
         pg_global::result(|| {
             sift_rs_lookup_lru_insert(SiftRsLookupLruInsertArgs {
                 h: rs_cache,
-                p0: (*e).key.p[0],
-                l0: (*e).key.len[0],
-                p1: (*e).key.p[1],
-                l1: (*e).key.len[1],
-                p2: (*e).key.p[2],
-                l2: (*e).key.len[2],
+                p0: (*e).key.attribute,
+                l0: (*e).key.attribute_len,
+                p1: (*e).key.keys[0],
+                l1: (*e).key.lengths[0],
+                p2: (*e).key.keys[1],
+                l2: (*e).key.lengths[1],
                 entry: e.cast(),
                 charge: (*e).charge,
                 track_lru: has_btree,

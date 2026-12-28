@@ -9,6 +9,7 @@ use crate::shared::{CColDef, CSiftF2ElemStream, CSiftF2ExtBatch};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SVEC_F64, SVEC_I64};
+use sift_abi::handles::UnRun;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -242,7 +243,7 @@ pub(crate) unsafe fn col_index(
                 uc.json = true;
                 uc.key = key;
                 uc.keylen = klen;
-                uc.heap_att = u_pg_heap_attno(u.host, u.table, c_int::from(d.attno));
+                uc.heap_att = u_pg_heap_attno(u.host.cast(), u.table, c_int::from(d.attno));
             }
             *u.cols.add(idx as usize) = uc;
         }
@@ -434,7 +435,7 @@ pub(crate) fn count_grans(u: &CUnRun, since: &CUnPullStats) {
         st.cache.misses[i] += now.cache[4 + i] - since.cache[4 + i];
     }
 }
-pub unsafe extern "C" fn sift_f2_unnest_close(u_ptr: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_unnest_close(u_ptr: *mut UnRun) {
     unsafe {
         if u_ptr.is_null() {
             return;
@@ -446,7 +447,7 @@ pub unsafe extern "C" fn sift_f2_unnest_close(u_ptr: *mut c_void) {
             (*u.stats).dim_probes += (*u.pipe).dim_probes;
         }
         if !u.star.is_null() {
-            sift_agg_star_scan_end(u.star, u.pipe);
+            sift_agg_star_scan_end(u.star.cast(), u.pipe);
         } else if !u.pipe.is_null() {
             let mut eb = SiftErrBuf::uninit_header();
             let _ = sift_rs_pipe_finish(u.pipe, eb.as_mut_ptr());

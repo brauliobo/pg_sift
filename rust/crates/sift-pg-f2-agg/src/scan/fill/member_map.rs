@@ -207,7 +207,7 @@ unsafe fn fill_map_member(
                         4,
                         b.cast_mut().cast(),
                         match_u16.as_mut_ptr().cast(),
-                        (nmatched as usize) as *const c_void,
+                        ((nmatched as usize) as *const u8).cast(),
                         cr.leaf,
                         &mut *err,
                     );

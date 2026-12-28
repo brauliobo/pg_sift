@@ -7,17 +7,25 @@ use crate::plan::host::client::field_pointer;
 use crate::plan::host::exec::leaf::lazy;
 use crate::plan::host::inlines::pack;
 use crate::plan::host::{invoke, operations, pg};
-use core::ffi::c_void;
 pub fn starlazy_spec_fields(
-    lazy: *mut c_void,
-) -> Result<(*mut c_void, *mut c_void, *mut c_void), SiftError> {
+    lazy: *mut sift_abi::PgNode,
+) -> Result<
+    (
+        *mut sift_abi::PgNode,
+        *mut sift_abi::PgNode,
+        *mut sift_abi::PgNode,
+    ),
+    SiftError,
+> {
     Ok((
         fd_ptr(lazy, FD_SIFTSTARLAZY_CX),
         fd_addr(lazy, FD_SIFTSTARLAZY_SPEC),
         fd_addr(lazy, FD_SIFTSTARLAZY_RD),
     ))
 }
-pub fn starlazy_col_to_key_fields(a0: *mut c_void) -> Result<(u64, u64, u64, u64), SiftError> {
+pub fn starlazy_col_to_key_fields(
+    a0: *mut sift_abi::PgNode,
+) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
@@ -32,7 +40,9 @@ pub fn starlazy_col_to_key_fields(a0: *mut c_void) -> Result<(u64, u64, u64, u64
     };
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn starlazy_memo_cap_fields(lazy: *mut c_void) -> Result<[*mut c_void; 4], SiftError> {
+pub fn starlazy_memo_cap_fields(
+    lazy: *mut sift_abi::PgNode,
+) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
     Ok([
         FD_SIFTSTARLAZY_MEMO_ARENA_USED,
         FD_SIFTSTARLAZY_MEMO_CAP,
@@ -41,7 +51,9 @@ pub fn starlazy_memo_cap_fields(lazy: *mut c_void) -> Result<[*mut c_void; 4], S
     ]
     .map(|field| fd_addr(lazy, field)))
 }
-pub fn starlazy_shared_fields(a0: *mut c_void) -> Result<(u64, u64, u64, u64), SiftError> {
+pub fn starlazy_shared_fields(
+    a0: *mut sift_abi::PgNode,
+) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
@@ -58,41 +70,46 @@ pub fn starlazy_shared_fields(a0: *mut c_void) -> Result<(u64, u64, u64, u64), S
     };
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn cell_flags(a0: *mut c_void, a1: u64) -> Result<u64, SiftError> {
+pub fn cell_flags(a0: *mut sift_abi::PgNode, a1: u64) -> Result<u64, SiftError> {
     Ok(lazy::cell_flags(a0, a1)?)
 }
 pub fn compare_sort_key(
-    a0: *mut c_void,
+    a0: *mut sift_abi::PgNode,
     a1: u64,
     a2: u64,
     a3: u64,
     a4: u64,
     a5: u64,
 ) -> Result<u64, SiftError> {
-    let mut ap = SiftApArgs::default();
+    let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(ap, p = [a0], u[1] = [a1, a2, a3, a4, a5], i = [10]);
-    Ok(op_e(operations::star_exec, 3, ap)?.i[0] as u64)
+    Ok(op_e(operations::star_exec, 3, ap)?.kind as u64)
 }
 pub fn write_payload(
-    a0: *mut c_void,
-    a1: *mut c_void,
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
     a2: u64,
-    a3: *mut c_void,
+    a3: *mut sift_abi::PgNode,
     a4: u64,
 ) -> Result<(), SiftError> {
     lazy::write_payload(a0, a1, a3, a2, a4)?;
     Ok(())
 }
-pub fn copy_tid(a0: *mut c_void, a1: *mut c_void) -> Result<(), SiftError> {
+pub fn copy_tid(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     lazy::copy_tid(a0, a1)?;
     Ok(())
 }
-pub fn fetch_row_version(a0: *mut c_void, a1: *mut c_void) -> Result<u64, SiftError> {
-    let mut ap = SiftApArgs::default();
+pub fn fetch_row_version(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
+    let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(ap, p = [a0, a1], i = [7]);
-    Ok(op_e(operations::star_exec, 3, ap)?.u[0])
+    Ok(op_e(operations::star_exec, 3, ap)?.action)
 }
-pub fn starlazy_idx_col_fields(lazy: *mut c_void) -> Result<[*mut c_void; 4], SiftError> {
+pub fn starlazy_idx_col_fields(
+    lazy: *mut sift_abi::PgNode,
+) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
     Ok([
         FD_SIFTSTARLAZY_PAY_ATTNUM,
         FD_SIFTSTARLAZY_IDX_COL,
@@ -101,7 +118,9 @@ pub fn starlazy_idx_col_fields(lazy: *mut c_void) -> Result<[*mut c_void; 4], Si
     ]
     .map(|field| fd_addr(lazy, field)))
 }
-pub fn lazy_probe_state(lazy: *mut c_void) -> Result<[*mut c_void; 3], SiftError> {
+pub fn lazy_probe_state(
+    lazy: *mut sift_abi::PgNode,
+) -> Result<[*mut sift_abi::PgNode; 3], SiftError> {
     Ok([
         FD_SIFTSTARLAZY_PROBE_CX,
         FD_SIFTSTARLAZY_SNAPSHOT,
@@ -109,7 +128,9 @@ pub fn lazy_probe_state(lazy: *mut c_void) -> Result<[*mut c_void; 3], SiftError
     ]
     .map(|field| fd_ptr(lazy, field)))
 }
-pub fn lazy_slot_state(lazy: *mut c_void) -> Result<[*mut c_void; 4], SiftError> {
+pub fn lazy_slot_state(
+    lazy: *mut sift_abi::PgNode,
+) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
     Ok([
         FD_SIFTSTARLAZY_ECONTEXT,
         FD_SIFTSTARLAZY_SLOT,
@@ -119,37 +140,46 @@ pub fn lazy_slot_state(lazy: *mut c_void) -> Result<[*mut c_void; 4], SiftError>
     .map(|field| fd_ptr(lazy, field)))
 }
 pub fn btree_strategy_function(
-    a0: *mut c_void,
+    a0: *mut sift_abi::PgNode,
     a1: u64,
     a2: u64,
     a3: u64,
 ) -> Result<u64, SiftError> {
-    let mut ap = SiftApArgs::default();
+    let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(ap, p = [a0], u[1] = [a1, a2, a3], i = [3]);
-    Ok(op_e(operations::star_exec, 2, ap)?.u[0])
+    Ok(op_e(operations::star_exec, 2, ap)?.action)
 }
-pub fn rescan(a0: *mut c_void, a1: *mut c_void, a2: u64, i1: i64) -> Result<(), SiftError> {
+pub fn rescan(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: u64,
+    i1: i64,
+) -> Result<(), SiftError> {
     lazy::rescan(a0, a1, a2, i1)?;
     Ok(())
 }
-pub fn next_slot(a0: *mut c_void, a1: u64, a2: u64) -> Result<u64, SiftError> {
+pub fn next_slot(a0: *mut sift_abi::PgNode, a1: u64, a2: u64) -> Result<u64, SiftError> {
     Ok(lazy::next_slot(a0, a1, a2)?)
 }
 pub fn int_key(a0: u64, a1: u64) -> Result<u64, SiftError> {
     Ok(crate::plan::host::inlines::sift_int_key(a0, a1) as u64)
 }
-pub fn save_tid(a0: *mut c_void) -> Result<(), SiftError> {
+pub fn save_tid(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     lazy::save_tid(a0)?;
     Ok(())
 }
-pub fn on_reset(a0: *mut c_void, a1: *mut c_void, a2: *mut c_void) -> Result<(), SiftError> {
+pub fn on_reset(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
     let _ = pg::on_reset(a0, a2, a1)?;
     Ok(())
 }
 pub fn set_starlazy_spec_qual_nodes_fields(
-    a0: *mut c_void,
-    a1: *mut c_void,
-    a2: *mut c_void,
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
     a3: u64,
     a4: u64,
     a5: u64,
@@ -162,36 +192,51 @@ pub fn set_starlazy_spec_qual_nodes_fields(
     Ok(())
 }
 pub fn star_lazy_resolve_ios_var(
-    a0: *mut c_void,
-    a1: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(invoke::ptr_ptr_ptr(
-        sift_star_lazy_resolve_ios_var as *mut c_void,
+        sift_star_lazy_resolve_ios_var as *mut sift_abi::PgNode,
         a0,
         a1,
     )?)
 }
-pub fn allocate(a1: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn allocate(a1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(lazy::allocate(a1).map(|ptr| ptr)?)
 }
-pub fn star_read_of(a0: *mut c_void, a1: u64, a2: *mut c_void, i1: i64) -> Result<(), SiftError> {
-    invoke::void_ptr_int_u64_ptr(sift_star_read_of as *mut c_void, a0, i1 as u64, a1, a2)?;
+pub fn star_read_of(
+    a0: *mut sift_abi::PgNode,
+    a1: u64,
+    a2: *mut sift_abi::PgNode,
+    i1: i64,
+) -> Result<(), SiftError> {
+    invoke::void_ptr_int_u64_ptr(
+        sift_star_read_of as *mut sift_abi::PgNode,
+        a0,
+        i1 as u64,
+        a1,
+        a2,
+    )?;
     Ok(())
 }
-pub fn lookup_skip_unsafe(a0: *mut c_void, a1: u64, a2: *mut c_void) -> Result<u64, SiftError> {
+pub fn lookup_skip_unsafe(
+    a0: *mut sift_abi::PgNode,
+    a1: u64,
+    a2: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_bool_ptr(
-        agg_lookup_skip_unsafe as *mut c_void,
+        agg_lookup_skip_unsafe as *mut sift_abi::PgNode,
         a0,
         u64::from(a1 != 0),
         a2,
     )?)
 }
 pub fn set_planstate_state_fields(
-    a0: *mut c_void,
-    a1: *mut c_void,
-    a2: *mut c_void,
-    a3: *mut c_void,
-    a4: *mut c_void,
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+    a3: *mut sift_abi::PgNode,
+    a4: *mut sift_abi::PgNode,
     a5: u64,
 ) -> Result<(), SiftError> {
     let snap = fd_ptr(field_pointer(a4, FD_PLANSTATE_STATE), FD_ESTATE_ES_SNAPSHOT);
@@ -202,11 +247,11 @@ pub fn set_planstate_state_fields(
     fd_set(a0, FD_SIFTSTARLAZY_ORIG_BUDGET, a5);
     Ok(())
 }
-pub fn set_starlazy_npay(a0: *mut c_void, a1: u64) -> Result<(), SiftError> {
+pub fn set_starlazy_npay(a0: *mut sift_abi::PgNode, a1: u64) -> Result<(), SiftError> {
     fd_set(a0, FD_SIFTSTARLAZY_NPAY, a1);
     Ok(())
 }
-pub fn planstate_plan_fields(a0: *mut c_void) -> Result<(u64, u64, u64, u64), SiftError> {
+pub fn planstate_plan_fields(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
@@ -265,12 +310,14 @@ pub fn planstate_plan_fields(a0: *mut c_void) -> Result<(u64, u64, u64, u64), Si
     };
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn outer_keeps_cubes(a0: *mut c_void) -> Result<u64, SiftError> {
-    let mut ap = SiftApArgs::default();
+pub fn outer_keeps_cubes(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+    let mut ap = crate::plan::host::operations::ApStarBuild::default();
     pack!(ap, p = [a0], i = [3]);
-    Ok(op_e(operations::star_build, 6, ap)?.u[0])
+    Ok(op_e(operations::star_build, 6, ap)?.action)
 }
-pub fn star_lazy_planstate_plan_fields(a0: *mut c_void) -> Result<(u64, u64, u64), SiftError> {
+pub fn star_lazy_planstate_plan_fields(
+    a0: *mut sift_abi::PgNode,
+) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
@@ -284,7 +331,7 @@ pub fn star_lazy_planstate_plan_fields(a0: *mut c_void) -> Result<(u64, u64, u64
     Ok((out[0], out[1], out[2]))
 }
 pub fn star_lazy_planstate_plan_fields_1_3(
-    a0: *mut c_void,
+    a0: *mut sift_abi::PgNode,
 ) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
@@ -333,18 +380,18 @@ pub fn star_lazy_planstate_plan_fields_1_3(
     out[0] = value?;
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn star_lazy_rewrite_ios_expr(a0: u64, a1: u64) -> Result<*mut c_void, SiftError> {
+pub fn star_lazy_rewrite_ios_expr(a0: u64, a1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(invoke::ptr_ptr_ptr(
-        sift_star_lazy_rewrite_ios_expr as *mut c_void,
-        a0 as usize as *mut c_void,
-        a1 as usize as *mut c_void,
+        sift_star_lazy_rewrite_ios_expr as *mut sift_abi::PgNode,
+        a0 as usize as *mut sift_abi::PgNode,
+        a1 as usize as *mut sift_abi::PgNode,
     )?)
 }
 pub fn type_cache(a0: u64) -> Result<u64, SiftError> {
     let ap = pg::type_cache(a0, 1)?;
     Ok(ap.eq)
 }
-pub fn var_attno(a0: *mut c_void) -> Result<(u64, u64), SiftError> {
+pub fn var_attno(a0: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
@@ -355,18 +402,20 @@ pub fn var_attno(a0: *mut c_void) -> Result<(u64, u64), SiftError> {
     };
     Ok((out[0], out[1]))
 }
-pub fn heap_size(a0: *mut c_void) -> Result<(u64, u64), SiftError> {
+pub fn heap_size(a0: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
-    let mut ap = SiftApArgs::default();
+    let mut ap = crate::plan::host::operations::ApStarExec::default();
     out[0] = {
         pack!(ap, p = [a0], i = [2]);
         let r = op_e(operations::star_exec, 2, ap)?;
-        out[1] = r.d[0].to_bits();
-        r.u[1]
+        out[1] = r.rows.to_bits();
+        r.value
     };
     Ok((out[0], out[1]))
 }
-pub fn star_lazy_planstate_plan_fields_1_6(a0: *mut c_void) -> Result<(u64, u64), SiftError> {
+pub fn star_lazy_planstate_plan_fields_1_6(
+    a0: *mut sift_abi::PgNode,
+) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
@@ -377,7 +426,7 @@ pub fn star_lazy_planstate_plan_fields_1_6(a0: *mut c_void) -> Result<(u64, u64)
     Ok((out[0], out[1]))
 }
 pub fn star_lazy_planstate_plan_fields_1_4(
-    a0: *mut c_void,
+    a0: *mut sift_abi::PgNode,
 ) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
@@ -392,57 +441,78 @@ pub fn star_lazy_planstate_plan_fields_1_4(
     };
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn close(a0: *mut c_void) -> Result<(), SiftError> {
+pub fn close(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     lazy::close(a0)?;
     Ok(())
 }
 pub fn index_shape(
-    a0: *mut c_void,
-) -> Result<(*mut c_void, *mut c_void, *mut c_void, *mut c_void), SiftError> {
-    let mut out = [core::ptr::null_mut::<c_void>(); 4];
+    a0: *mut sift_abi::PgNode,
+) -> Result<
+    (
+        *mut sift_abi::PgNode,
+        *mut sift_abi::PgNode,
+        *mut sift_abi::PgNode,
+        *mut sift_abi::PgNode,
+    ),
+    SiftError,
+> {
+    let mut out = [core::ptr::null_mut(); 4];
 
-    out[0] = scan_state(a0, 2).map(|part| {
-        out = part;
-        part[0]
-    })?;
-    Ok((out[0], out[1], out[2], out[3]))
+    out[0] = scan_state(a0, 2)
+        .map(|part| {
+            out = part;
+            part[0]
+        })?
+        .cast();
+    Ok((out[0].cast(), out[1].cast(), out[2].cast(), out[3].cast()))
 }
-pub fn set_starlazy_can_range_fields(a0: *mut c_void, a1: u64, a2: u64) -> Result<(), SiftError> {
+pub fn set_starlazy_can_range_fields(
+    a0: *mut sift_abi::PgNode,
+    a1: u64,
+    a2: u64,
+) -> Result<(), SiftError> {
     fd_set(a0, FD_SIFTSTARLAZY_CAN_RANGE, 1);
     fd_set(a0, FD_SIFTSTARLAZY_RANGE_GE_PROC, a1);
     fd_set(a0, FD_SIFTSTARLAZY_RANGE_LE_PROC, a2);
     Ok(())
 }
-pub fn initialize(a0: *mut c_void, a1: *mut c_void, a4: u64) -> Result<*mut c_void, SiftError> {
+pub fn initialize(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a4: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(lazy::initialize(a0, a1, a4).map(|ptr| ptr)?)
 }
-pub fn tle_by_resno(a0: *mut c_void, a1: u64) -> Result<*mut c_void, SiftError> {
+pub fn tle_by_resno(
+    a0: *mut sift_abi::PgNode,
+    a1: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::ast_tle_by_resno(
         field_pointer(field_pointer(a0, FD_PLANSTATE_PLAN), FD_PLAN_TARGETLIST),
         a1 as i64,
     ))
 }
-pub fn index_expressions(a0: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut out = [core::ptr::null_mut::<c_void>(); 4];
-    let mut ap = SiftApArgs::default();
+pub fn index_expressions(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let mut out = [core::ptr::null_mut::<sift_abi::PgNode>(); 4];
+    let mut ap = crate::plan::host::operations::ApStarExec::default();
     out[0] = {
         pack!(ap, p = [a0], i = [2]);
         let r = op_e(operations::star_exec, 2, ap)?;
-        out[1] = r.p[4];
-        r.p[3]
+        out[1] = r.slot.cast();
+        r.output.cast()
     };
-    Ok(out[1])
+    Ok(out[1].cast())
 }
 pub fn star_lazy_match_const_col(
-    a0: *mut c_void,
+    a0: *mut sift_abi::PgNode,
     a1: u64,
-    a2: *mut c_void,
+    a2: *mut sift_abi::PgNode,
     a3: u64,
-    a4: *mut c_void,
-    a5: *mut c_void,
+    a4: *mut sift_abi::PgNode,
+    a5: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_int_ptr_u32_ptr_ptr(
-        sift_star_lazy_match_const_col as *mut c_void,
+        sift_star_lazy_match_const_col as *mut sift_abi::PgNode,
         a0,
         a1,
         a2,
@@ -451,25 +521,33 @@ pub fn star_lazy_match_const_col(
         a5,
     )?)
 }
-pub fn strategy(a0: u64, a1: *mut c_void, a2: u64) -> Result<u64, SiftError> {
+pub fn strategy(a0: u64, a1: *mut sift_abi::PgNode, a2: u64) -> Result<u64, SiftError> {
     Ok(lazy::strategy(a1, a0, a2)?)
 }
-pub fn star_lazy_planstate_plan_fields_1_5(a0: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn star_lazy_planstate_plan_fields_1_5(
+    a0: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(fd_ptr(
         field_pointer(a0, FD_PLANSTATE_PLAN),
         FD_SORT_NULLSFIRST,
     ))
 }
-pub fn sort_support(a0: *mut c_void, a1: u64, a2: u64, a3: u64, a4: u64) -> Result<(), SiftError> {
+pub fn sort_support(
+    a0: *mut sift_abi::PgNode,
+    a1: u64,
+    a2: u64,
+    a3: u64,
+    a4: u64,
+) -> Result<(), SiftError> {
     lazy::sort_support(a0, a1, a2, a3, a4)?;
     Ok(())
 }
 pub fn set_starlazy_heap_fields(
-    a0: *mut c_void,
-    a1: *mut c_void,
-    a2: *mut c_void,
-    a3: *mut c_void,
-    a4: *mut c_void,
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+    a3: *mut sift_abi::PgNode,
+    a4: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     fd_set_ptr(a0, FD_SIFTSTARLAZY_HEAP, a1);
     fd_set_ptr(a0, FD_SIFTSTARLAZY_INDEX, a2);
@@ -478,54 +556,54 @@ pub fn set_starlazy_heap_fields(
     fd_set(a0, FD_SIFTSTARLAZY_CLOSE_INDEX, 0);
     Ok(())
 }
-pub fn implied(a0: *mut c_void, a1: *mut c_void) -> Result<u64, SiftError> {
+pub fn implied(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(pg::ast_implied(a0, a1, 0)?)
 }
 pub fn init_scan_key(
-    a0: *mut c_void,
+    a0: *mut sift_abi::PgNode,
     a1: u64,
     a2: u64,
     a3: u64,
     a4: u64,
-    a5: *mut c_void,
+    a5: *mut sift_abi::PgNode,
     i2: i64,
 ) -> Result<(), SiftError> {
     lazy::scan_key(a0, a5, a1, a2, a3, a4, i2)?;
     Ok(())
 }
 pub fn match_index_keys(
-    a0: *mut c_void,
+    a0: *mut sift_abi::PgNode,
     a1: u64,
     a2: u64,
-    a3: *mut c_void,
-    a4: *mut c_void,
-    a5: *mut c_void,
+    a3: *mut sift_abi::PgNode,
+    a4: *mut sift_abi::PgNode,
+    a5: *mut sift_abi::PgNode,
     i2: i64,
     i3: i64,
 ) -> Result<u64, SiftError> {
     invoke::bool_ptr_int_int_ptr_ptr_ptr_ptr_ptr(
-        sift_star_lazy_match_index_keys_at as *mut c_void,
+        sift_star_lazy_match_index_keys_at as *mut sift_abi::PgNode,
         a0,
         a1,
         a2,
         a3,
         a4,
         a5,
-        (i2 as u64) as usize as *mut c_void,
-        (i3 as u64) as usize as *mut c_void,
+        (i2 as u64) as usize as *mut sift_abi::PgNode,
+        (i3 as u64) as usize as *mut sift_abi::PgNode,
     )
 }
 pub fn set_lazy_index(
-    a0: *mut c_void,
-    a1: *mut c_void,
-    a2: *mut c_void,
-    a3: *mut c_void,
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+    a3: *mut sift_abi::PgNode,
     a4: u64,
-    a5: *mut c_void,
+    a5: *mut sift_abi::PgNode,
     i2: i64,
 ) -> Result<(), SiftError> {
     invoke::void_ptr_ptr_ptr_ptr_int_ptr_int(
-        sift_star_lazy_set_index as *mut c_void,
+        sift_star_lazy_set_index as *mut sift_abi::PgNode,
         a0,
         a1,
         a2,

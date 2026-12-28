@@ -1,3 +1,4 @@
+use sift_abi::PgNode;
 #[cfg(feature = "host-pg")]
 pub mod pairs;
 use crate::guard;
@@ -20,7 +21,7 @@ use crate::plan::scope::pg_leaf::{
     strip_relabel, tag, u2p,
 };
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem;
 use core::ptr;
 use sift_host::SiftError;
@@ -29,7 +30,7 @@ use sift_scope_plan::match_core::{
     classify_arm_roles, key_equality_ok, key_operand_ok, plain_select_flags_ok,
 };
 #[inline]
-pub fn scope_quals(quals: *mut c_void) -> Result<u64, SiftError> {
+pub fn scope_quals(quals: *mut PgNode) -> Result<u64, SiftError> {
     Ok(if quals.is_null() {
         0
     } else {
@@ -37,7 +38,7 @@ pub fn scope_quals(quals: *mut c_void) -> Result<u64, SiftError> {
     })
 }
 pub fn plain_select(
-    q: *mut c_void,
+    q: *mut PgNode,
     allow_sublinks: bool,
     allow_distinct: bool,
 ) -> Result<bool, SiftError> {
@@ -76,7 +77,7 @@ pub fn plain_select(
     ))
 }
 fn roles_of(q: u64, member_rel: i32, member: i16, key_rel: i32, key: i16) -> Result<u8, SiftError> {
-    let tl = scope_pg::query_shape(q as usize as *mut c_void)?[3];
+    let tl = scope_pg::query_shape(q as usize as *mut PgNode)?[3];
     let n = list_len(tl)?;
     let (mut m0, mut k0, mut j0) = (false, false, false);
     let (mut m1, mut k1, mut j1) = (false, false, false);
@@ -138,9 +139,9 @@ pub fn key_clause(c: u64, varno: i32, attno: i16, k_out: &mut u64) -> Result<boo
     } else {
         rty
     };
-    let stable = nodes::has_vars(r as usize as *mut c_void)? == 0
-        && nodes::volatile(r as usize as *mut c_void)? == 0
-        && nodes::subplans(r as usize as *mut c_void)? == 0;
+    let stable = nodes::has_vars(r as usize as *mut PgNode)? == 0
+        && nodes::volatile(r as usize as *mut PgNode)? == 0
+        && nodes::subplans(r as usize as *mut PgNode)? == 0;
     let is_const = tag(r)? == 2;
     let const_null = is_const && scope_pg::constant(r, 0)?[0] != 0;
     if !key_operand_ok(ltype, elem_type, is_const, const_null, stable) {
@@ -159,7 +160,7 @@ fn join_clause(c: u64, v1: i32, a1: i16, v2: i32, a2: i16) -> Result<bool, SiftE
     Ok((is_var_att(l, v1, a1)? && is_var_att(r, v2, a2)?)
         || (is_var_att(l, v2, a2)? && is_var_att(r, v1, a1)?))
 }
-fn flatten_inner(n: u64, rtis: &mut *mut c_void, quals: &mut u64) -> Result<bool, SiftError> {
+fn flatten_inner(n: u64, rtis: &mut *mut PgNode, quals: &mut u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
     }
@@ -184,14 +185,14 @@ fn flatten_inner(n: u64, rtis: &mut *mut c_void, quals: &mut u64) -> Result<bool
         if (j.0 & 0xFF) != 0 || (j.0 & 256) != 0 {
             return Ok(false);
         }
-        *quals = list_concat(*quals, scope_quals(j.3 as usize as *mut c_void)?)?;
+        *quals = list_concat(*quals, scope_quals(j.3 as usize as *mut PgNode)?)?;
         return Ok(flatten_inner(j.1, rtis, quals)? && flatten_inner(j.2, rtis, quals)?);
     }
     Ok(false)
 }
-pub fn plain_rel_rte(q: *mut c_void, rtindex: i32, expected_rel: u32) -> Result<bool, SiftError> {
+pub fn plain_rel_rte(q: *mut PgNode, rtindex: i32, expected_rel: u32) -> Result<bool, SiftError> {
     let rtable = scope_pg::query_shape(q)?[1];
-    let rte = list_nth(rtable, rtindex - 1)? as usize as *mut c_void;
+    let rte = list_nth(rtable, rtindex - 1)? as usize as *mut PgNode;
     let r0 = scope_pg::range_entry(rte)?;
     let r1 = scope_pg::range_relation(rte)?;
     let r2 = scope_pg::range_details(rte)?;
@@ -229,8 +230,8 @@ fn split_conditions(
         if key_clause(c, varno, key, &mut k)? {
             if out.key != 0
                 && expr_eq(
-                    c as usize as *mut c_void,
-                    out.clause as usize as *mut c_void,
+                    c as usize as *mut PgNode,
+                    out.clause as usize as *mut PgNode,
                 )?
             {
                 continue;
@@ -246,10 +247,10 @@ fn split_conditions(
     }
     Ok(Some(out))
 }
-fn arm_text(c: *mut c_void, varno: i32, rel: u32) -> Result<String, SiftError> {
+fn arm_text(c: *mut PgNode, varno: i32, rel: u32) -> Result<String, SiftError> {
     let e = copy_obj((c) as usize as u64)?;
     let _ = cat::change_vars(e, varno as u64, 1)?;
-    let p = cat::cat_ap_deparse(e as usize as *mut c_void, u64::from(rel))?;
+    let p = cat::cat_ap_deparse(e as usize as *mut PgNode, u64::from(rel))?;
     Ok(unsafe { guard::cstr_or_empty(p.cast::<c_char>()) }.to_owned())
 }
 fn strip_pred_nn(pred: u64, varno: i32, a1: i16, a2: i16) -> Result<u64, SiftError> {
@@ -263,12 +264,12 @@ fn strip_pred_nn(pred: u64, varno: i32, a1: i16, a2: i16) -> Result<u64, SiftErr
     Ok(out)
 }
 pub fn pred_exact(
-    pred: *mut c_void,
+    pred: *mut PgNode,
     clauses: u64,
     varno: i32,
     nn1: i16,
     nn2: i16,
-    mut extra_out: Option<&mut *mut c_void>,
+    mut extra_out: Option<&mut *mut PgNode>,
     mut missing_out: Option<&mut u64>,
 ) -> Result<bool, SiftError> {
     let p = strip_pred_nn(copy_obj((pred) as usize as u64)?, 1, nn1, nn2)?;
@@ -277,7 +278,7 @@ pub fn pred_exact(
         let c = list_nth(clauses, i)?;
         if p == 0 || nodes::implied(list_make1(c)?, p)? == 0 {
             if let Some(eo) = extra_out.as_mut() {
-                **eo = c as usize as *mut c_void;
+                **eo = c as usize as *mut PgNode;
             }
             return Ok(false);
         }
@@ -291,21 +292,21 @@ pub fn pred_exact(
     Ok(true)
 }
 fn arm_predicate_why(
-    pred: *mut c_void,
+    pred: *mut PgNode,
     rest: u64,
     varno: i32,
     rel: u32,
     nn1: i16,
     nn2: i16,
 ) -> Result<*const c_char, SiftError> {
-    let (mut extra, mut missing) = (ptr::null_mut::<c_void>(), 0u64);
+    let (mut extra, mut missing) = (ptr::null_mut::<PgNode>(), 0u64);
     if pred_exact(
         pred,
         rest,
         varno,
         nn1,
         nn2,
-        Some(&mut extra),
+        Some(unsafe { &mut *(&raw mut extra).cast() }),
         Some(&mut missing),
     )? {
         return Ok(ptr::null());
@@ -313,7 +314,7 @@ fn arm_predicate_why(
     let rn_ptr = tail::relation_name(u64::from(rel))?;
     let rname = unsafe { guard::cstr_or_empty(rn_ptr.cast::<c_char>()) };
     let msg = if !extra.is_null() {
-        let at = arm_text(extra, varno, rel)?;
+        let at = arm_text(extra.cast(), varno, rel)?;
         format!("an arm of the union on {rname}: the scope relation has another condition: {at}")
     } else {
         let ex = nodes::ands_explicit(missing)?;
@@ -324,22 +325,26 @@ fn arm_predicate_why(
     };
     Ok(cstr_to_pg(&msg)?)
 }
-fn plain_arm(a: *mut c_void) -> Result<Option<(*mut c_void, *mut c_void)>, SiftError> {
-    let (mut rtis, mut quals) = (ptr::null_mut::<c_void>(), 0u64);
+fn plain_arm(a: *mut PgNode) -> Result<Option<(*mut PgNode, *mut PgNode)>, SiftError> {
+    let (mut rtis, mut quals) = (ptr::null_mut::<PgNode>(), 0u64);
     if plain_select(a, false, false)?
-        && flatten_inner(scope_pg::query_shape(a)?[2], &mut rtis, &mut quals)?
+        && flatten_inner(
+            scope_pg::query_shape(a)?[2],
+            unsafe { &mut *(&raw mut rtis).cast() },
+            &mut quals,
+        )?
     {
-        Ok(Some((rtis, quals as usize as *mut c_void)))
+        Ok(Some((rtis.cast(), quals as usize as *mut PgNode)))
     } else {
         Ok(None)
     }
 }
 fn first_shape(a: u64, rtis: u64, leg: &CSiftScopeLeg) -> Result<bool, SiftError> {
     Ok(list_len(rtis)? == 1
-        && plain_rel_rte(a as usize as *mut c_void, list_nth_int(rtis, 0)?, leg.rel)?)
+        && plain_rel_rte(a as usize as *mut PgNode, list_nth_int(rtis, 0)?, leg.rel)?)
 }
 fn second_shape(
-    b: *mut c_void,
+    b: *mut PgNode,
     rtis: u64,
     leg: &CSiftScopeLeg,
 ) -> Result<Option<(i32, i32)>, SiftError> {
@@ -373,7 +378,7 @@ fn first_path(
         return Ok(why_cstr(3));
     };
     *c_out = c;
-    arm_predicate_why(leg.pred, c.rest, r, leg.rel, leg.member, 0)
+    arm_predicate_why(leg.pred.cast(), c.rest, r, leg.rel, leg.member, 0)
 }
 fn second_path(
     b: u64,
@@ -381,7 +386,7 @@ fn second_path(
     m: i32,
     quals: u64,
     leg: &CSiftScopeLeg,
-    key_out: &mut *mut c_void,
+    key_out: &mut *mut PgNode,
     role_out: &mut u8,
 ) -> Result<*const c_char, SiftError> {
     *role_out = roles_of(b, m, leg.via_member, g, leg.key)?;
@@ -412,12 +417,12 @@ fn second_path(
     let Some(c) = split_conditions(on_group, g, leg.key, 0)? else {
         return Ok(why_cstr(3));
     };
-    let w1 = arm_predicate_why(leg.pred, c.rest, g, leg.rel, leg.member, 0)?;
+    let w1 = arm_predicate_why(leg.pred.cast(), c.rest, g, leg.rel, leg.member, 0)?;
     if !w1.is_null() {
         return Ok(w1);
     }
     let w2 = arm_predicate_why(
-        leg.via_pred,
+        leg.via_pred.cast(),
         on_via,
         m,
         leg.via_rel,
@@ -427,15 +432,15 @@ fn second_path(
     if !w2.is_null() {
         return Ok(w2);
     }
-    *key_out = c.key as usize as *mut c_void;
+    *key_out = c.key as usize as *mut PgNode;
     Ok(ptr::null())
 }
-fn one_path(a: u64, c: &Cond, varno: i32, leg: &CSiftScopeLeg) -> Result<*mut c_void, SiftError> {
-    let s = copy_obj(a)? as usize as *mut c_void;
+fn one_path(a: u64, c: &Cond, varno: i32, leg: &CSiftScopeLeg) -> Result<*mut PgNode, SiftError> {
+    let s = copy_obj(a)? as usize as *mut PgNode;
     let mut quals = if c.key != 0 {
         lcons(c.clause, c.rest)? as usize as u64
     } else {
-        list_copy(c.rest as usize as *mut c_void)?
+        list_copy(c.rest as usize as *mut PgNode)?
     };
     for i in 0..list_len((leg.pred) as usize as u64)? {
         let pc = list_nth((leg.pred) as usize as u64, i)?;
@@ -448,7 +453,7 @@ fn one_path(a: u64, c: &Cond, varno: i32, leg: &CSiftScopeLeg) -> Result<*mut c_
     let qn = if quals != 0 {
         nodes::ands_explicit(quals)?
     } else {
-        ptr::null_mut::<c_void>()
+        ptr::null_mut::<PgNode>().cast()
     };
     let _ = tail::set_query_jointree_fields(s, qn)?;
     Ok(s)
@@ -468,7 +473,7 @@ pub struct UnionArmCtx {
     ca: Cond,
 }
 pub fn match_union_inspect(
-    q: *mut c_void,
+    q: *mut PgNode,
     legs: &[CSiftScopeLeg; 2],
 ) -> Result<
     (
@@ -530,11 +535,11 @@ pub fn match_union_inspect(
     }
     let li = nodes::rangetblref_rtindex(so_info[1])? as i32;
     let ri = nodes::rangetblref_rtindex(so_info[2])? as i32;
-    ctx.a = scope_pg::range_entry(list_nth(q0[1], li - 1)? as usize as *mut c_void)?.1;
-    ctx.b = scope_pg::range_entry(list_nth(q0[1], ri - 1)? as usize as *mut c_void)?.1;
+    ctx.a = scope_pg::range_entry(list_nth(q0[1], li - 1)? as usize as *mut PgNode)?.1;
+    ctx.b = scope_pg::range_entry(list_nth(q0[1], ri - 1)? as usize as *mut PgNode)?.1;
     let inspect_arm = |q: u64, r_out: &mut u64, q_out: &mut u64| -> Result<bool, SiftError> {
         if q != 0
-            && let Some((r, qv)) = plain_arm(q as usize as *mut c_void)?
+            && let Some((r, qv)) = plain_arm(q as usize as *mut PgNode)?
         {
             *r_out = u64_p(r);
             *q_out = u64_p(qv);
@@ -547,7 +552,7 @@ pub fn match_union_inspect(
     let a_first = pa && first_shape(ctx.a, ctx.ra, &legs[0])?;
     let b_first = pb && first_shape(ctx.b, ctx.rb, &legs[0])?;
     let a_second = if pa {
-        if let Some((g, m)) = second_shape(ctx.a as usize as *mut c_void, ctx.ra, &legs[1])? {
+        if let Some((g, m)) = second_shape(ctx.a as usize as *mut PgNode, ctx.ra, &legs[1])? {
             ctx.ga = g;
             ctx.ma = m;
             true
@@ -558,7 +563,7 @@ pub fn match_union_inspect(
         false
     };
     let b_second = if pb {
-        if let Some((g, m)) = second_shape(ctx.b as usize as *mut c_void, ctx.rb, &legs[1])? {
+        if let Some((g, m)) = second_shape(ctx.b as usize as *mut PgNode, ctx.rb, &legs[1])? {
             ctx.gb = g;
             ctx.mb = m;
             true
@@ -590,9 +595,9 @@ pub struct MatchUnionEvalArmsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
     pub nested: bool,
     pub role_a_out: &'a2 mut u8,
     pub role_b_out: &'a3 mut u8,
-    pub ka_out: &'a4 mut *mut c_void,
-    pub kb_out: &'a5 mut *mut c_void,
-    pub b_query_out: &'a6 mut *mut c_void,
+    pub ka_out: &'a4 mut *mut PgNode,
+    pub kb_out: &'a5 mut *mut PgNode,
+    pub b_query_out: &'a6 mut *mut PgNode,
     pub why_out: &'a7 mut *const c_char,
 }
 pub fn match_union_eval_arms(
@@ -616,7 +621,7 @@ pub fn match_union_eval_arms(
         ctx.gb = ctx.ga;
         ctx.mb = ctx.ma;
     }
-    *b_query_out = ctx.b as usize as *mut c_void;
+    *b_query_out = ctx.b as usize as *mut PgNode;
     *why_out = first_path(
         ctx.a,
         list_nth_int(ctx.ra, 0)?,
@@ -628,11 +633,19 @@ pub fn match_union_eval_arms(
     if !why_out.is_null() {
         return Ok(false);
     }
-    *ka_out = ctx.ca.key as usize as *mut c_void;
+    *ka_out = ctx.ca.key as usize as *mut PgNode;
     if !nested {
-        let mut kb = ptr::null_mut::<c_void>();
-        *why_out = second_path(ctx.b, ctx.gb, ctx.mb, ctx.qb, &legs[1], &mut kb, role_b_out)?;
-        *kb_out = kb;
+        let mut kb = ptr::null_mut::<PgNode>();
+        *why_out = second_path(
+            ctx.b,
+            ctx.gb,
+            ctx.mb,
+            ctx.qb,
+            &legs[1],
+            unsafe { &mut *(&raw mut kb).cast() },
+            role_b_out,
+        )?;
+        *kb_out = kb.cast();
         return Ok(why_out.is_null());
     }
     Ok(true)
@@ -640,6 +653,6 @@ pub fn match_union_eval_arms(
 pub fn match_union_build_one_path(
     ctx: &UnionArmCtx,
     legs: &[CSiftScopeLeg; 2],
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     one_path(ctx.a, &ctx.ca, list_nth_int(ctx.ra, 0)?, &legs[0])
 }

@@ -153,7 +153,12 @@ unsafe fn pend_push(
             if g.pend.is_null() {
                 check_status(alloc_in_try(g.cxt, bytes, &mut np, err))?;
             } else {
-                check_status(repalloc_try(g.pend as *mut c_void, bytes, &mut np, err))?;
+                check_status(repalloc_try(
+                    (g.pend as *mut u8).cast(),
+                    bytes,
+                    &mut np,
+                    err,
+                ))?;
             }
             g.pend = np as *mut SiftOrdPendC;
         }
@@ -187,7 +192,7 @@ unsafe fn ordm_group_skip(
         let mut tp = ptr::null_mut();
         check_status(palloc_try(ncur * size_of::<u32>(), &mut tp, &mut *err))?;
         let take = tp as *mut u32;
-        let mut addr_p: *mut c_void = ptr::null_mut();
+        let mut addr_p: *mut c_void = core::ptr::null_mut();
         let mut room = 0u32;
         let body = (|| -> Result<u32, SiftStatus> {
             let c0 = *(*g).cur;
@@ -302,7 +307,7 @@ unsafe fn ordm_group_skip(
                                         &mut *(g),
                                         *addr.add(e),
                                         grp,
-                                        i as i32,
+                                        i as c_int,
                                         true,
                                         &mut *err,
                                     )?;
@@ -380,7 +385,7 @@ unsafe fn skip_count(
                 desc: g.desc,
                 clo: &mut lo,
                 chi: &mut hi,
-                memo: (*c).buf,
+                memo: (*c).buf.cast(),
                 out: &mut ok,
                 err,
             }))?;
@@ -517,7 +522,7 @@ unsafe fn text_skip(
                         }
                         *clen.add(nc) =
                             cur_nth_str(g, c, q as u32, cand.add(nc * SIFT_CGORD_STR_MAX), err)?;
-                        *ord.add(nc) = nc as i32;
+                        *ord.add(nc) = nc as c_int;
                         nc += 1;
                     }
                 }
@@ -539,8 +544,8 @@ unsafe fn text_skip(
                         if if (*g).desc { cmp <= 0 } else { cmp >= 0 } {
                             break;
                         }
-                        *ord.add(j - 1) = y as i32;
-                        *ord.add(j) = x as i32;
+                        *ord.add(j - 1) = y as c_int;
+                        *ord.add(j) = x as c_int;
                         j -= 1;
                     }
                 }
@@ -716,18 +721,18 @@ pub unsafe fn sift_rs_ordm_skip(
                             } else {
                                 (*c).vs + n
                             };
-                            if !cur_addr_ok((*c).buf, p) {
+                            if !cur_addr_ok((*c).buf.cast(), p) {
                                 check_status(sift_rs_col_gorder_head(
                                     (*g).src,
                                     (*c).src,
                                     (*g).leaf,
                                     p,
                                     u32::MAX,
-                                    (*c).buf,
+                                    (*c).buf.cast(),
                                     err,
                                 ))?;
                             }
-                            let at: u32 = gbuf_read((*c).buf, GBUF_OFF_AT);
+                            let at: u32 = gbuf_read((*c).buf.cast(), GBUF_OFF_AT);
                             let idx = (p - at) as usize;
                             let a = *(((*c).buf as *const u8).add(GBUF_OFF_ADDR) as *const u64)
                                 .add(idx);
@@ -746,14 +751,14 @@ pub unsafe fn sift_rs_ordm_skip(
                             {
                                 break;
                             } else if ex == SIFT_GORD_CHECK {
-                                let compact: bool = gbuf_read((*c).buf, GBUF_OFF_COMPACT);
+                                let compact: bool = gbuf_read((*c).buf.cast(), GBUF_OFF_COMPACT);
                                 let kv = if compact {
                                     0
                                 } else {
                                     *(((*c).buf as *const u8).add(GBUF_OFF_KEY) as *const i64)
                                         .add(idx)
                                 };
-                                pend_push(&mut *(g), a, kv, i as i32, !compact, err)?;
+                                pend_push(&mut *(g), a, kv, i as c_int, !compact, err)?;
                             }
                             n += 1;
                         }
@@ -806,7 +811,7 @@ pub fn sift_ordm_pending(g: &SiftOrdMergeC, n: &mut u32) -> *const SiftOrdPendC 
 pub unsafe fn sift_ordm_pending_done(g: *mut SiftOrdMergeC) {
     unsafe {
         if !(*g).pend.is_null() {
-            crate::common::pg_free((*g).pend as *mut c_void);
+            crate::common::pg_free((*g).pend as *mut u8);
         }
         (*g).pend = ptr::null_mut();
         (*g).npend = 0;

@@ -79,7 +79,7 @@ pub unsafe extern "C" fn sift_match_page_next(
         }
     }
 }
-fn iter_next_page(it: *mut c_void, pm: &mut CSiftPageMatch) -> Result<bool, SiftError> {
+fn iter_next_page(it: *mut sift_abi::PgNode, pm: &mut CSiftPageMatch) -> Result<bool, SiftError> {
     Ok(exec::iter_next(
         (it) as usize as u64,
         ((pm as *mut CSiftPageMatch).cast::<c_void>()) as usize as u64,
@@ -100,7 +100,7 @@ pub unsafe fn match_keys_next_impl(
                 *key = k;
                 return Ok(true);
             }
-            if !iter_next_page(mk_ref.it, &mut mk_ref.pm)? {
+            if !iter_next_page(mk_ref.it.cast(), &mut mk_ref.pm)? {
                 return Ok(false);
             }
             mk_ref.word = 0;
@@ -114,7 +114,7 @@ pub unsafe fn match_pages_next_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mk_ref = &mut *mk;
-        if !iter_next_page(mk_ref.it, &mut mk_ref.pm)? {
+        if !iter_next_page(mk_ref.it.cast(), &mut mk_ref.pm)? {
             return Ok(false);
         }
         *blk = mk_ref.pm.blk;
@@ -137,11 +137,11 @@ pub fn hybrid_usable_output_core(
     hybrid_type_usable(typid) || hybrid_array_output_type(typid)
 }
 pub unsafe fn hybrid_visible_batch_impl(
-    vis: *mut c_void,
+    vis: *mut sift_abi::PgNode,
     tid: &[u64],
     n: c_int,
     vm_trusted: u64,
-    vm_arg: *mut c_void,
+    vm_arg: *mut sift_abi::PgNode,
     live: *mut u64,
 ) -> Result<(), SiftError> {
     let n_u = n.max(0) as usize;

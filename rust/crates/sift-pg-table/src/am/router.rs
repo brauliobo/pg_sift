@@ -3,7 +3,7 @@ use crate::common::{
     tbl_pg_val, tbl_pg_void,
 };
 use crate::f2::leaf::{Q_REL_NAME, sift_tbl_is_table, tbl_q_cstr};
-use core::ffi::c_void;
+use crate::f2::ops_vtable::{SiftTableFormatOps, sift_tbl_v2_ops};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
@@ -16,11 +16,10 @@ use crate::host::sift_new_relation_format_major;
 use sift_pg_base::abi::consts::SIFT_FMT_EMPTY;
 use sift_pg_base::abi::consts_shared::ACL_MAINTAIN;
 unsafe extern "C" {
-    static sift_tbl_f1_ops: c_void;
-    static sift_tbl_v2_ops: c_void;
+    pub(crate) static sift_tbl_f1_ops: SiftTableFormatOps;
 }
 #[inline]
-pub fn tbl_ops_ptr(major: u16) -> Result<*const c_void, SiftError> {
+pub fn tbl_ops_ptr(major: u16) -> Result<*const SiftTableFormatOps, SiftError> {
     crate::common::router_ops_or_err(
         "sift_table",
         major,
@@ -45,10 +44,10 @@ pub fn forget_catalogs_impl(relid: u32, tier: bool) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_tbl_ops_of_major(major: u16) -> *const c_void {
+pub unsafe extern "C" fn sift_tbl_ops_of_major(major: u16) -> *const SiftTableFormatOps {
     unsafe { tbl_pg_cptr(ptr::null_mut(), || tbl_ops_ptr(major)) }
 }
-pub unsafe extern "C" fn sift_tbl_ops_for_new() -> *const c_void {
+pub unsafe extern "C" fn sift_tbl_ops_for_new() -> *const SiftTableFormatOps {
     unsafe {
         tbl_pg_cptr(ptr::null_mut(), || {
             let major = sift_new_relation_format_major();
@@ -72,7 +71,9 @@ pub unsafe fn sift_tbl_dropping(relid: u32, temp: bool) {
         })
     };
 }
-pub unsafe extern "C" fn sift_tbl_new_file_ops(rel: *mut sift_abi::HostRel) -> *const c_void {
+pub unsafe extern "C" fn sift_tbl_new_file_ops(
+    rel: *mut sift_abi::HostRel,
+) -> *const SiftTableFormatOps {
     unsafe {
         tbl_pg_cptr(rel, || {
             let from = crate::am::utility_pg::rewrite_source_impl(rel)?;
@@ -126,7 +127,7 @@ pub unsafe extern "C" fn sift_tbl_open_verifiable(relid: u32) -> *mut sift_abi::
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_check(ck: *mut c_void, relid: u32) {
+pub unsafe extern "C" fn sift_tbl_check(ck: *mut sift_abi::handles::SiftCheck, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let r = crate::f2::pg::open_verifiable(relid)?;

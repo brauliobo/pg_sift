@@ -13,10 +13,11 @@ use crate::host::{sift_agg_vec_fclause, sift_vn_prefix_of};
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_void;
 use core::{ptr, slice};
+use sift_abi::handles::SiftAggGroup;
 use sift_agg_group::filter::{CachedMaskMatch, bitmap_popcount, filter_mask_subset_consume};
 use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_WORDS;
-pub unsafe fn group_derive_init(g_raw: *mut c_void) {
+pub unsafe fn group_derive_init(g_raw: *mut CSiftAggGroup) {
     unsafe {
         let (g, spec) = {
             let g = &mut *g_raw.cast::<CSiftAggGroup>();
@@ -66,13 +67,13 @@ pub unsafe fn group_derive_init(g_raw: *mut c_void) {
         }
     }
 }
-pub unsafe fn sift_agg_group_set_filter_all_true(g_raw: *mut c_void, mask: u64) {
+pub unsafe fn sift_agg_group_set_filter_all_true(g_raw: *mut CSiftAggGroup, mask: u64) {
     if !g_raw.is_null() {
         unsafe { (*g_raw.cast::<CSiftAggGroup>()).filter_all_true = mask };
     }
 }
 pub unsafe fn sift_agg_group_set_row_prepare(
-    g_raw: *mut c_void,
+    g_raw: *mut CSiftAggGroup,
     fn_ptr: *const c_void,
     arg: *mut c_void,
 ) {
@@ -117,24 +118,22 @@ unsafe fn eval_filters_inner(
     }
 }
 pub unsafe fn group_filter_eval(
-    g_raw: *mut c_void,
+    g_raw: *mut CSiftAggGroup,
     bs: *const CSiftBatchSel,
     argvec: *const *mut CSiftVec,
 ) {
-    unsafe {
-        let g = &mut *g_raw.cast::<CSiftAggGroup>();
-        let all_true = g.filter_all_true;
-        eval_filters_inner(g, bs, argvec, u64::MAX, all_true);
-    }
+    let g = unsafe { &mut *g_raw.cast::<CSiftAggGroup>() };
+    let all_true = g.filter_all_true;
+    unsafe { eval_filters_inner(g, bs, argvec, u64::MAX, all_true) };
 }
-pub unsafe fn group_filter_cache(g_raw: *mut c_void, bs: &CSiftBatchSel) {
+pub unsafe fn group_filter_cache(g_raw: *mut CSiftAggGroup, bs: *const CSiftBatchSel) {
+    let g = unsafe { &mut *g_raw.cast::<CSiftAggGroup>() };
     unsafe {
-        let g = &mut *g_raw.cast::<CSiftAggGroup>();
-        g.filter_n_raw = bs.n_raw;
+        g.filter_n_raw = (*bs).n_raw;
         sift_batch_mask_copy(g.filter_mask.as_mut_ptr(), bs);
-        g.filter_cached = true;
-        g.filter_sliced = false;
     }
+    g.filter_cached = true;
+    g.filter_sliced = false;
 }
 pub unsafe extern "C" fn group_filter_invalidate(g_raw: *mut c_void) {
     if !g_raw.is_null() {
@@ -142,7 +141,7 @@ pub unsafe extern "C" fn group_filter_invalidate(g_raw: *mut c_void) {
     }
 }
 pub unsafe extern "C" fn group_filter_use_mask(
-    g_raw: *mut c_void,
+    g_raw: *mut sift_abi::handles::SiftAggGroup,
     bs: *const CSiftBatchSel,
     argvec: *const *mut CSiftVec,
     fclause_mask: u64,
@@ -154,7 +153,7 @@ pub unsafe extern "C" fn group_filter_use_mask(
     }
 }
 pub unsafe extern "C" fn group_filter_use(
-    g_raw: *mut c_void,
+    g_raw: *mut sift_abi::handles::SiftAggGroup,
     bs: *const CSiftBatchSel,
     argvec: *const *mut CSiftVec,
 ) {
@@ -188,12 +187,12 @@ pub unsafe extern "C" fn group_filter_use(
             }
         }
         g.filter_cached = false;
-        group_filter_eval(g_raw, bs, argvec);
+        group_filter_eval(g_raw.cast(), bs, argvec);
     }
 }
 pub unsafe fn group_filter_take(
-    g_raw: *const c_void,
-    a_raw: *const c_void,
+    g_raw: *const CSiftAggGroup,
+    a_raw: *const CSiftAggCall,
     bs: *const CSiftBatchSel,
     n_out: &mut u16,
 ) -> *const u64 {
@@ -247,7 +246,7 @@ pub(crate) unsafe fn bind_filters(
             let ok = c_try(|| {
                 crate::host::sift_agg_clause_bind(
                     cx.cast(),
-                    q,
+                    q.cast(),
                     spec.cast(),
                     clauses.add(f as usize).cast(),
                 )
@@ -258,7 +257,7 @@ pub(crate) unsafe fn bind_filters(
     }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn group_filter_init(g_raw: *mut c_void) {
+pub unsafe fn group_filter_init(g_raw: *mut CSiftAggGroup) {
     use crate::abi::pg_leaves::{c_try, pwt_pg_entry};
     use crate::filter::pivot::sift_fmasks_create;
     unsafe {
@@ -289,7 +288,7 @@ pub unsafe extern "C" fn sift_agg_derived_eval(dv: *mut CSiftAggDerived, bs: *co
         let d = &*(*dv).d;
         if d.kind == SVD_PG_EXPR {
             crate::host::sift_agg_pgexpr_derive(
-                (*dv).pg,
+                (*dv).pg.cast(),
                 (*dv).pgin.as_ptr().cast(),
                 bs.cast(),
                 (&raw mut (*dv).out).cast(),
@@ -324,7 +323,7 @@ pub unsafe extern "C" fn sift_agg_derived_eval(dv: *mut CSiftAggDerived, bs: *co
 }
 #[cfg(feature = "host-pg")]
 pub unsafe extern "C" fn sift_agg_derive_batch(
-    g_raw: *mut c_void,
+    g_raw: *mut SiftAggGroup,
     dv: *mut CSiftAggDerived,
     nd: core::ffi::c_int,
     bs: *const CSiftBatchSel,
@@ -333,7 +332,7 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
     use crate::abi::pg_leaves::mcxt_switch;
     use crate::filter::pivot::sift_fmasks_union_rows;
     unsafe {
-        group_filter_invalidate(g_raw);
+        group_filter_invalidate(g_raw.cast());
         let g = if g_raw.is_null() {
             None
         } else {
@@ -354,8 +353,8 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
         }
         let gr = g.unwrap();
         let old = mcxt_switch(gr.cx);
-        group_filter_eval(g_raw, bs, av);
-        group_filter_cache(g_raw, &*bs);
+        group_filter_eval(g_raw.cast(), bs, av);
+        group_filter_cache(g_raw.cast(), &*bs);
         mcxt_switch(old);
         for k in 0..(nd.max(0) as usize) {
             if gr.dclause[k] != 0 {

@@ -23,7 +23,7 @@ use crate::leaf::pg;
 pub(super) use crate::store::host::SIFT_TOMB_LOCK_BLKNO;
 use crate::table::col_am::lock::sift_rs_col_drain_writers;
 use crate::track::{HearC, INVALID_OID, SIFT_TOMB_DELETE, SiftTombChanC, oid_is_valid};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::{HostF1Log, HostRel, SiftErrBuf, SiftStatus};
 use std::ffi::CString;
@@ -32,7 +32,7 @@ pub(super) const ORPHAN_PENDING_XIDS: usize = 8;
 pub(super) const ORPHAN_CLAIM_LEASE_US: i64 = 30 * 1_000_000;
 pub(super) const ERRCODE_TRIGGER_PROTOCOL: u32 = crate::abi::consts::ERRCODE_TRIGGER_VIOLATED;
 #[repr(C)]
-pub(super) struct OrphanDbSlotC {
+pub(crate) struct OrphanDbSlotC {
     pub(crate) db: u32,
     pub(crate) state: u32,
     pub(crate) worker_pid: i32,
@@ -53,9 +53,9 @@ pub(super) struct OrphanShmC {
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct HearPlanC {
-    pub(crate) make: *mut c_void,
-    pub(crate) enable: *mut c_void,
-    pub(crate) drop: *mut c_void,
+    pub(crate) make: *mut sift_abi::PgList,
+    pub(crate) enable: *mut sift_abi::PgList,
+    pub(crate) drop: *mut sift_abi::PgList,
     pub(crate) bad: bool,
 }
 impl Default for HearPlanC {
@@ -500,7 +500,7 @@ pub(crate) unsafe fn sift_r3_trk_rearm_if_missing(
     let mut plan = HearPlanC::default();
     let st = unsafe { sift_rs_col_hear_plan(heap, index, trigs, (&raw mut plan).cast(), eb) };
     let mut eb2 = SiftErrBuf::default();
-    let _ = unsafe { pg::raw::list_free_deep(trigs, &mut eb2).0 };
+    let _ = unsafe { pg::raw::list_free_deep(trigs.cast(), &mut eb2).0 };
     if st == SiftStatus::Ok {
         unsafe { *out_needed = !plan.bad && !plan.make.is_null() && plan.enable.is_null() };
     }

@@ -4,7 +4,6 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::{SiftCI128A8, SiftMeasMaskC, SiftScopeLeafAggC};
 use core::mem::size_of;
 use core::ptr;
-use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::sibling_preagg_exec::{
     DecodedLeafAgg, PreaggGranWireCfg, SCOPE_DIMS_CAP, SCOPE_MEAS_CAP, SiblingScopeEligibleArgs,
     decode_preagg_gran_cells, decode_preagg_group_measures, sibling_scope_eligible,
@@ -69,7 +68,7 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_measures_to_leaves(
             opt_slice_mut(leaves_out, usize::from(nmeas)),
         )
     };
-    let fm = SiftMeasMask::new(float_meas.w[0], float_meas.w[1]);
+    let fm = float_meas.to_wire();
     if let Some(decoded) = decode_preagg_group_measures(raw, mmap, fm, u16::from(extra_zflags)) {
         for (dst, src) in out.iter_mut().zip(decoded.iter()) {
             *dst = to_c_leaf(src);
@@ -103,68 +102,66 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
         ncells_out,
     }: SiftRsF2bPreaggDecodeGranArgs<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let total_bytes = (ncells as usize).saturating_mul(w.cell_size as usize);
-        let raw = opt_slice(raw_cells, total_bytes);
-        let nd = (w.scope_ndims as usize).min(SCOPE_DIMS_CAP);
-        let (dc_ptrs, dc_lens) = (opt_slice(dim_codes, nd), opt_slice(dim_lens, nd));
-        let mut dc_slices: Vec<&[i64]> = Vec::with_capacity(nd);
-        for d in 0..nd {
-            dc_slices.push(opt_slice(dc_ptrs[d], dc_lens[d] as usize));
-        }
-        let kts = opt_slice(key_to_slot, key_n as usize);
-        let cfg = PreaggGranWireCfg {
-            cell_size: w.cell_size as usize,
-            cd_ndims: w.cd_ndims as usize,
-            cd_nmeasures: w.cd_nmeasures as usize,
-            has_maps: w.has_maps,
-            member_dim: w.member_dim as usize,
-            has_time: w.has_time,
-            time_dim: w.time_dim as usize,
-            time_unit: w.time_unit,
-            key_dim: w.key_dim as usize,
-            map_meas_idx: w.map_meas_idx,
-            scope_ndims: nd,
-            scope_nmeas: (w.scope_nmeas as usize).min(SCOPE_MEAS_CAP),
-            float_meas: SiftMeasMask::new(w.float_meas.w[0], w.float_meas.w[1]),
-            bin_meas: SiftMeasMask::new(w.bin_meas.w[0], w.bin_meas.w[1]),
-            map_slot_mask: SiftMeasMask::new(w.map_slot_mask.w[0], w.map_slot_mask.w[1]),
-            dim_map: w.dim_map,
-            dim_kinds: w.dim_kinds,
-            meas_map: w.meas_map,
-            meas_from_dim: w.meas_from_dim,
-        };
-        let Some(decoded) = decode_preagg_gran_cells(raw, ncells as usize, &cfg, &dc_slices, kts)
-        else {
-            *ok_out = false;
-            *cells_out = ptr::null_mut();
-            *ncells_out = 0;
-            return Ok(());
-        };
-        if decoded.is_empty() {
-            *ok_out = true;
-            *cells_out = ptr::null_mut();
-            *ncells_out = 0;
-            return Ok(());
-        }
-        let buf = host_palloc(decoded.len() * size_of::<SiftScopePreaggCellC>(), true)?
-            .cast::<SiftScopePreaggCellC>();
-        let dst_slice = opt_slice_mut(buf, decoded.len());
-        for (dst, src) in dst_slice.iter_mut().zip(decoded.iter()) {
-            dst.member = src.member;
-            dst.time = src.time;
-            dst.has_time = src.has_time;
-            dst.row_count = src.row_count;
-            dst.dim = src.dim;
-            for (m, la) in src.leaves.iter().enumerate() {
-                dst.leaf[m] = to_c_leaf(la);
-            }
-        }
-        *ok_out = true;
-        *cells_out = buf;
-        *ncells_out = decoded.len() as u32;
-        Ok(())
+    let total_bytes = (ncells as usize).saturating_mul(w.cell_size as usize);
+    let raw = unsafe { opt_slice(raw_cells, total_bytes) };
+    let nd = (w.scope_ndims as usize).min(SCOPE_DIMS_CAP);
+    let (dc_ptrs, dc_lens) = unsafe { (opt_slice(dim_codes, nd), opt_slice(dim_lens, nd)) };
+    let mut dc_slices: Vec<&[i64]> = Vec::with_capacity(nd);
+    for d in 0..nd {
+        dc_slices.push(unsafe { opt_slice(dc_ptrs[d], dc_lens[d] as usize) });
     }
+    let kts = unsafe { opt_slice(key_to_slot, key_n as usize) };
+    let cfg = PreaggGranWireCfg {
+        cell_size: w.cell_size as usize,
+        cd_ndims: w.cd_ndims as usize,
+        cd_nmeasures: w.cd_nmeasures as usize,
+        has_maps: w.has_maps,
+        member_dim: w.member_dim as usize,
+        has_time: w.has_time,
+        time_dim: w.time_dim as usize,
+        time_unit: w.time_unit,
+        key_dim: w.key_dim as usize,
+        map_meas_idx: w.map_meas_idx,
+        scope_ndims: nd,
+        scope_nmeas: (w.scope_nmeas as usize).min(SCOPE_MEAS_CAP),
+        float_meas: w.float_meas.to_wire(),
+        bin_meas: w.bin_meas.to_wire(),
+        map_slot_mask: w.map_slot_mask.to_wire(),
+        dim_map: w.dim_map,
+        dim_kinds: w.dim_kinds,
+        meas_map: w.meas_map,
+        meas_from_dim: w.meas_from_dim,
+    };
+    let Some(decoded) = decode_preagg_gran_cells(raw, ncells as usize, &cfg, &dc_slices, kts)
+    else {
+        *ok_out = false;
+        *cells_out = ptr::null_mut();
+        *ncells_out = 0;
+        return Ok(());
+    };
+    if decoded.is_empty() {
+        *ok_out = true;
+        *cells_out = ptr::null_mut();
+        *ncells_out = 0;
+        return Ok(());
+    }
+    let buf = host_palloc(decoded.len() * size_of::<SiftScopePreaggCellC>(), true)?
+        .cast::<SiftScopePreaggCellC>();
+    let dst_slice = unsafe { opt_slice_mut(buf, decoded.len()) };
+    for (dst, src) in dst_slice.iter_mut().zip(decoded.iter()) {
+        dst.member = src.member;
+        dst.time = src.time;
+        dst.has_time = src.has_time;
+        dst.row_count = src.row_count;
+        dst.dim = src.dim;
+        for (m, la) in src.leaves.iter().enumerate() {
+            dst.leaf[m] = to_c_leaf(la);
+        }
+    }
+    *ok_out = true;
+    *cells_out = buf;
+    *ncells_out = decoded.len() as u32;
+    Ok(())
 }
 pub(crate) struct SiftRsF2bSiblingScopeEligibleArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
     pub(crate) excl_leaf: i32,
@@ -226,8 +223,8 @@ pub(crate) unsafe fn sift_rs_f2b_sibling_scope_eligible(
         has_mem,
         ndsets,
         nlist_meas,
-        path_meas: SiftMeasMask::new(path_meas.w[0], path_meas.w[1]),
-        bin_meas: SiftMeasMask::new(bin_meas.w[0], bin_meas.w[1]),
+        path_meas: path_meas.to_wire(),
+        bin_meas: bin_meas.to_wire(),
         scope_nmeas,
         dim_kinds: dk,
         ncols,

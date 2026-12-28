@@ -317,7 +317,7 @@ unsafe fn rewrite_granule_run(
             } else {
                 sec[0] = CSecInput {
                     tag: sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16,
-                    data: pa,
+                    data: pa.cast(),
                     len: pa_len,
                     ..CSecInput::default()
                 };
@@ -339,7 +339,7 @@ unsafe fn rewrite_granule_run(
                 if !ddata.is_null() && dlen > 0 {
                     sec[pin.nsections as usize] = CSecInput {
                         tag: sift_f2_wire::tags::SiftSectionTag::SecDicts as u16,
-                        data: ddata,
+                        data: ddata.cast(),
                         len: dlen,
                         ..CSecInput::default()
                     };
@@ -623,7 +623,7 @@ unsafe fn relink_granules(
             gmap,
             ng,
             ns,
-            folded_gs,
+            folded_gs: folded_gs.cast(),
             relevant_fold,
             corrs: corrs.cast(),
             previous,

@@ -89,17 +89,15 @@ pub unsafe fn sift_rs_dv_settle_new(
     });
     Box::into_raw(st).cast()
 }
-pub unsafe fn sift_rs_dv_settle_free(st: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            if !st.is_null() {
-                let mut boxed = Box::from_raw(st.cast::<DvSettleRs>());
-                boxed.close_seg()?;
-            }
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
+pub unsafe fn sift_rs_dv_settle_free(st: *mut DvSettleRs, err: &mut SiftErrBuf) -> SiftStatus {
+    let _f = || {
+        if !st.is_null() {
+            let mut boxed = unsafe { Box::from_raw(st.cast::<DvSettleRs>()) };
+            boxed.close_seg()?;
+        }
+        Ok(())
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 pub struct SiftRsDvSettleRecLiveArgs<'a0> {
     pub st_p: *mut c_void,

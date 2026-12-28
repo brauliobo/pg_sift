@@ -1,4 +1,5 @@
 use crate::am::opts::sift_tbl_f2_load_options;
+use crate::types::CSiftColDeltaPartMap;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 pub mod am;
@@ -257,7 +258,7 @@ pub unsafe fn cd_cb_read_try(
     }
     st
 }
-pub unsafe fn col_delta_part_map_ref(map: *mut c_void) -> *mut c_void {
+pub unsafe fn col_delta_part_map_ref(map: *mut CSiftColDeltaPartMap) -> *mut c_void {
     if !map.is_null() {
         let m = unsafe { &mut *map.cast::<crate::types::CSiftColDeltaPartMap>() };
         if m.refcnt == 1 {
@@ -269,7 +270,7 @@ pub unsafe fn col_delta_part_map_ref(map: *mut c_void) -> *mut c_void {
         }
         m.refcnt += 1;
     }
-    map
+    map.cast()
 }
 #[derive(Debug)]
 pub struct CdCbBoolTryArgs<'a0> {
@@ -309,9 +310,9 @@ pub unsafe fn cd_cb_bool_try(
     }
     st
 }
-pub use crate::leaf::dispatch::{
-    c_op_dispatch as c_op, d_op_dispatch as d_op, d2_op_dispatch as d2_op,
-};
+pub use crate::leaf::dispatch::c_op_dispatch as c_op;
+pub use crate::leaf::dispatch::d_op_dispatch as d_op;
+pub use crate::leaf::dispatch::d2_op_dispatch as d2_op;
 pub fn lock_op(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
     unsafe { host_result!(sift_f2_pg_lock_op_try(op, io)) }
 }
@@ -338,35 +339,92 @@ pub fn hold_pin_try(pin: *mut c_void) -> Result<*mut c_void, SiftError> {
 }
 #[repr(C)]
 #[derive(Debug)]
+pub struct CExtVec {
+    pub ext: *mut sift_abi::ffi::CSiftExtent,
+    pub n: c_int,
+    pub cap: c_int,
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CMetaCommon {
+    pub magic: u32,
+    pub format_major: u16,
+    pub format_minor: u16,
+    pub am_kind: u16,
+    pub struct_size: u16,
+    pub crc32c: u32,
+    pub compat_flags: u64,
+    pub ro_compat_flags: u64,
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CColHostVis {
+    pub vis: *mut sift_abi::handles::SiftVis,
+    pub guard: *mut sift_abi::handles::SiftVisF2Guard,
+}
+use crate::common::CSiftF2ColMap;
+use crate::types::{CSiftColRemap, CSiftRowBuf};
+use sift_abi::HostMemCtx;
+use sift_pg_col::host::types::{CGranuleView, CSiftPart, CTidIndexEntry};
+#[repr(C)]
+#[derive(Debug)]
 pub struct CSiftF2HostOps {
     pub host_kind: c_int,
     pub am_kind: c_int,
     pub base_compat_flags: u64,
     pub hot_tier: bool,
-    pub _pad: [u8; 7],
-    pub build_col_map: *const c_void,
-    pub reclaim_dead_blobs: *const c_void,
-    pub release_wide_ref: *const c_void,
-    pub on_vacuum_dead_tids: *const c_void,
-    pub filter_granule_vis: *const c_void,
-    pub needs_heap_vet: *const c_void,
-    pub read_wide_blob: *const c_void,
-    pub spill_wide_blobs: *const c_void,
-    pub on_stage_written: *const c_void,
-    pub load_options: *const c_void,
-    pub build_col_remap: unsafe extern "C" fn(
-        *const crate::types::CSiftF2Store,
-        *mut HostRel,
-        *const sift_pg_col::host::types::CSiftPart,
-        *mut sift_abi::HostMemCtx,
-    ) -> *const c_void,
-    pub reset_shred_keys: *const c_void,
-    pub key_leaf: *const c_void,
+    pub build_col_map: Option<
+        unsafe extern "C" fn(
+            *const CSiftF2Store,
+            *mut HostRel,
+            *const CSiftPart,
+            *mut HostMemCtx,
+        ) -> *mut CSiftF2ColMap,
+    >,
+    pub reclaim_dead_blobs: Option<
+        unsafe extern "C" fn(
+            *mut HostRel,
+            *const CSiftF2Store,
+            *const CGranuleView,
+            *const u64,
+            *mut CExtVec,
+        ),
+    >,
+    pub release_wide_ref:
+        Option<unsafe extern "C" fn(*mut HostRel, *const c_char, u32, *mut CExtVec)>,
+    pub on_vacuum_dead_tids: Option<unsafe extern "C" fn(*mut vac::VacCtx, *const u64, u32)>,
+    pub filter_granule_vis: Option<
+        unsafe extern "C" fn(
+            *mut CColHostVis,
+            *const CTidIndexEntry,
+            *const u64,
+            u16,
+            *mut u64,
+        ) -> u16,
+    >,
+    pub needs_heap_vet:
+        Option<unsafe extern "C" fn(*const CSiftF2Store, *const CMetaCommon) -> bool>,
+    pub read_wide_blob: Option<
+        unsafe extern "C" fn(*mut HostRel, *const c_char, u32, u32, i16, *mut HostMemCtx) -> usize,
+    >,
+    pub spill_wide_blobs: Option<unsafe extern "C" fn(*mut HostRel, *mut CSiftRowBuf)>,
+    pub on_stage_written: Option<unsafe extern "C" fn(*mut HostRel)>,
+    pub load_options: unsafe extern "C" fn(*mut HostRel, *mut CSiftF2Store, *mut HostMemCtx),
+    pub build_col_remap: Option<
+        unsafe extern "C" fn(
+            *const CSiftF2Store,
+            *mut HostRel,
+            *const CSiftPart,
+            *mut HostMemCtx,
+        ) -> *const CSiftColRemap,
+    >,
+    pub reset_shred_keys: unsafe extern "C" fn(*mut HostRel, *const CSiftF2Store),
+    pub key_leaf:
+        Option<unsafe extern "C" fn(*const CSiftF2Store, c_int, *const c_char, c_int) -> c_int>,
 }
-unsafe impl Sync for CSiftF2HostOps {}
 const _: () = assert!(core::mem::size_of::<CSiftF2HostOps>() == 128);
-unsafe extern "C" fn tbl_reset_shred_keys_rs(_rel: *mut c_void, store: *const CSiftF2Store) {
-    unsafe { crate::host::sift_col_shred_reset_keys((*store).paths) };
+unsafe extern "C" fn tbl_reset_shred_keys_rs(_rel: *mut HostRel, store: *const CSiftF2Store) {
+    unsafe { crate::host::sift_col_shred_reset_keys((*store).paths.cast()) };
 }
 #[unsafe(no_mangle)]
 pub static sift_tbl_host_ops: CSiftF2HostOps = CSiftF2HostOps {
@@ -374,20 +432,19 @@ pub static sift_tbl_host_ops: CSiftF2HostOps = CSiftF2HostOps {
     am_kind: 3,
     base_compat_flags: (1 << 0) | (1 << 1) | (1 << 2) | (1 << 6),
     hot_tier: false,
-    _pad: [0; 7],
-    build_col_map: crate::f2::api_ddl::sift_tbl_f2_build_col_map as *const c_void,
-    reclaim_dead_blobs: crate::f2::api_ddl::sift_tbl_blob_reclaim as *const c_void,
-    release_wide_ref: crate::f2::api_ddl::sift_tbl_blob_release_ref as *const c_void,
-    on_vacuum_dead_tids: crate::f2::api_slot_vac::sift_tbl_f2_vacuum_dead_tids as *const c_void,
-    filter_granule_vis: core::ptr::null(),
-    needs_heap_vet: core::ptr::null(),
-    read_wide_blob: crate::f2::api_ddl::sift_tbl_blob_read as *const c_void,
-    spill_wide_blobs: crate::f2::api_ddl::sift_tbl_blob_spill_rows as *const c_void,
-    on_stage_written: crate::lock::api::sift_tbl_rowlock_staged_written as *const c_void,
-    load_options: sift_tbl_f2_load_options as *const c_void,
-    build_col_remap: crate::f2::api_ddl::sift_tbl_f2_build_col_remap,
-    reset_shred_keys: tbl_reset_shred_keys_rs as *const c_void,
-    key_leaf: crate::f2::api_ddl::sift_tbl_f2_key_leaf_c as *const c_void,
+    build_col_map: Some(crate::f2::api_ddl::sift_tbl_f2_build_col_map),
+    reclaim_dead_blobs: Some(crate::f2::api_ddl::sift_tbl_blob_reclaim),
+    release_wide_ref: Some(crate::f2::api_ddl::sift_tbl_blob_release_ref),
+    on_vacuum_dead_tids: Some(crate::f2::api_slot_vac::sift_tbl_f2_vacuum_dead_tids),
+    filter_granule_vis: None,
+    needs_heap_vet: None,
+    read_wide_blob: Some(crate::f2::api_ddl::sift_tbl_blob_read),
+    spill_wide_blobs: Some(crate::f2::api_ddl::sift_tbl_blob_spill_rows),
+    on_stage_written: Some(crate::lock::api::sift_tbl_rowlock_staged_written),
+    load_options: sift_tbl_f2_load_options,
+    build_col_remap: Some(crate::f2::api_ddl::sift_tbl_f2_build_col_remap),
+    reset_shred_keys: tbl_reset_shred_keys_rs,
+    key_leaf: Some(crate::f2::api_ddl::sift_tbl_f2_key_leaf_c),
 };
 pub unsafe fn sift_f2_pg_cd_op_try(
     op: c_int,
@@ -471,14 +528,14 @@ pub unsafe fn sift_f2_pg_module_version() -> *const c_char {
 }
 pub(crate) unsafe fn serializable_check(
     rel: *mut HostRel,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     arg: u64,
     op: c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::host_result!(sift_f2_pg_ser_op_try(
             rel,
-            snapshot,
+            snapshot.cast(),
             arg,
             op,
             core::ptr::null_mut()
@@ -739,15 +796,12 @@ unsafe extern "C" {
         relhash: *mut u32,
         flags: *mut u8,
     );
-    pub fn sift_f2_pg_xid_nonmvcc_sees(s: *mut c_void, xid: u32, ins: bool) -> bool;
+    pub fn sift_f2_pg_xid_nonmvcc_sees(s: *mut sift_abi::HostSnap, xid: u32, ins: bool) -> bool;
     pub fn sift_f2_pg_xid_flags(xid: u32) -> u8;
-    pub fn sift_f2_pg_c_op_try(op: c_int, io: *mut CSiftF2PgIo, err: *mut SiftErrBuf)
-    -> SiftStatus;
-    pub fn sift_f2_pg_lock_op_try(
-        op: c_int,
-        io: *mut CSiftF2PgIo,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_f2_pg_pr_init_hook();
+}
+sift_pg_base::pg_status! {
+    pub fn sift_f2_pg_c_op_try(op: c_int, io: *mut CSiftF2PgIo);
+    pub fn sift_f2_pg_lock_op_try(op: c_int, io: *mut CSiftF2PgIo);
 }
 use crate::host::sift_r3_lru_hold;

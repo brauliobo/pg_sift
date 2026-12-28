@@ -1,4 +1,5 @@
 use crate::cube::abi::*;
+use crate::f2::cube::abi::pg::{cube, cube_reads};
 use crate::f2::cube::{palloc, set_err};
 use crate::host::sift_mem_end;
 use core::ptr;
@@ -134,8 +135,7 @@ pub fn sift_f2a_sbld_key_rec_set_l2(rec: &mut SiftKeyRecC, sec: &SiftScopeSectio
 }
 #[inline]
 pub(crate) unsafe fn close_pool_files(p: *mut SiftScopePoolC, fn_ptr: *const c_void) {
-    let mut a = SiftF2aPgArgs::new(&[2], &[p.cast(), fn_ptr.cast_mut()]);
-    f2a_q(7, &mut a);
+    unsafe { cube_reads::sift_pg_cube_read_fn(p.cast(), fn_ptr.cast_mut()) };
 }
 #[inline]
 unsafe fn close_sort_files(s: *mut SiftScopeSortC, fn_ptr: *const c_void) {
@@ -315,11 +315,13 @@ pub unsafe fn sift_f2a_sbld_preagg_head(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut a = SiftF2aPgArgs::new(
-            &[0, gidx],
-            &[src_v.cast_mut().cast(), head.cast(), (*b_v).caller.cast()],
-        );
-        f2a_op(12, &mut a, err)
+        cube::sift_pg_cube_memory_context_switch_to(
+            src_v.cast_mut().cast(),
+            head.cast(),
+            (*b_v).caller.cast(),
+            gidx,
+            err,
+        )
     }
 }
 #[inline]
@@ -332,22 +334,22 @@ pub unsafe fn sift_f2a_sbld_preagg_call(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let mut a = SiftF2aPgArgs::new(
-            &[6, base_gidx, ngranules],
-            &[
-                src_v.cast_mut().cast(),
-                core::ptr::null_mut(),
-                (*b_v).caller.cast(),
-                ctx,
-            ],
-        );
-        let st = f2a_op(12, &mut a, err);
-        if st == SiftStatus::Ok {
-            *ok_out = a.b[0];
-        }
-        st
+    let mut a_flag0: bool = Default::default();
+    let st = unsafe {
+        cube::sift_pg_cube_memory_context_switch_to_12_6(
+            src_v.cast_mut().cast(),
+            (*b_v).caller.cast(),
+            ctx,
+            base_gidx,
+            ngranules,
+            &raw mut a_flag0,
+            err,
+        )
+    };
+    if st == SiftStatus::Ok {
+        *ok_out = a_flag0;
     }
+    st
 }
 #[inline]
 pub fn sift_f2a_spec_join_info(
@@ -632,7 +634,7 @@ pub unsafe fn sift_f2a_refresh_job_dirty_parts_info(
 }
 #[inline]
 pub(crate) fn f2a_cb_ptr(idx: u32) -> *const c_void {
-    let mut a = SiftF2aPgArgs::new(&[idx], &[]);
-    f2a_q(11, &mut a);
-    a.p[0].cast_const()
+    let mut a_ptr0 = core::ptr::null_mut();
+    unsafe { cube_reads::sift_pg_cube_read_lengthof(&raw mut a_ptr0, idx) };
+    a_ptr0.cast_const()
 }

@@ -14,7 +14,7 @@ use crate::f2::storage::abi::base::CGranuleDesc;
 #[cfg(feature = "host-pg")]
 use crate::f2::storage::store::types_scan::CSiftGranuleView;
 #[cfg(feature = "host-pg")]
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 #[cfg(feature = "host-pg")]
 pub use sift_abi::format::SIFT_BOUND_BYTES;
 #[cfg(feature = "host-pg")]
@@ -99,9 +99,7 @@ pub use crate::abi::pg_types::PgMemoryContextCallback as PgMcxtCallback;
 #[cfg(feature = "host-pg")]
 pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_col::host::types::CSiftFfiFrame;
-#[cfg(feature = "host-pg")]
-pub use sift_pg_col::host::types::{CSiftDynStats, CSiftDynZone};
+pub use sift_pg_col::host::types::{CSiftDynStats, CSiftDynZone, CSiftFfiFrame};
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::{sift_ffi_frame_pop, sift_ffi_frame_push};
 #[cfg(feature = "host-pg")]
@@ -138,21 +136,17 @@ pub struct DerivedStrHdr {
 pub struct CTierReadReq {
     pub off: u64,
     pub len: u64,
-    pub dst: *mut c_void,
+    pub dst: *mut u8,
 }
 pub use crate::f2::storage::abi::consts::SIFT_KEY_PLAN_EMPTY;
 pub const SIFT_TTL_PARTIAL: i32 = 1;
 #[cfg(feature = "host-pg")]
-pub use crate::abi::consts::SIFT_CDLA_DIRTY_TIME0;
-#[cfg(feature = "host-pg")]
-pub use crate::abi::consts::SIFT_CDLA_DIRTY_TIME1;
-#[cfg(feature = "host-pg")]
-pub use crate::f2::consts::SIFT_DICT_KIND_STR;
-#[cfg(feature = "host-pg")]
-pub use crate::f2::consts::SIFT_PAG_BUDGET_SLACK;
-#[cfg(feature = "host-pg")]
-pub use crate::f2::consts::SIFT_PARTENTRY_TAIL_BACKED;
+pub use crate::abi::consts::{SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1};
 pub use crate::f2::consts::SIFT_TTL_EXPIRED;
+#[cfg(feature = "host-pg")]
+pub use crate::f2::consts::{
+    SIFT_DICT_KIND_STR, SIFT_PAG_BUDGET_SLACK, SIFT_PARTENTRY_TAIL_BACKED,
+};
 #[cfg(feature = "host-pg")]
 pub use sift_f2_manifest::wire::SIFT_PARTENTRY_HAS_COL_DELTA;
 #[cfg(feature = "host-pg")]
@@ -160,19 +154,13 @@ pub use sift_f2_part::lookup::SIFT_DERIVED_LEAF_BASE;
 #[cfg(feature = "host-pg")]
 pub(crate) const OFF_PART_HDR_NGRANULES: usize = 48;
 #[cfg(feature = "host-pg")]
-pub use crate::f2::consts::DERIVED_DICT_BYTES;
-#[cfg(feature = "host-pg")]
-pub use crate::f2::consts::SEC_LOOKUP_DEPS;
-#[cfg(feature = "host-pg")]
-pub use crate::f2::consts::SEC_LOOKUP_RAW_CUBE;
+pub use crate::f2::consts::{DERIVED_DICT_BYTES, SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE};
 #[cfg(feature = "host-pg")]
 pub(crate) const OFF_DLPART_PREAGG: usize = 272;
 #[cfg(feature = "host-pg")]
-pub use crate::f2::consts::SIFT_DERIVED_GRANULE_PAYLOAD;
-#[cfg(feature = "host-pg")]
-pub use crate::f2::consts::SIFT_DERIVED_LOOKUP_STAMPS;
-#[cfg(feature = "host-pg")]
-pub use crate::f2::consts::SIFT_DERIVED_UNSETTLED_DV;
+pub use crate::f2::consts::{
+    SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS, SIFT_DERIVED_UNSETTLED_DV,
+};
 #[cfg(feature = "host-pg")]
 pub(crate) const OFF_LEDGER_N: usize = 264;
 #[cfg(feature = "host-pg")]
@@ -227,11 +215,9 @@ unsafe extern "C" {
     pub(crate) fn sift_r3_tier_single_put_max() -> u64;
 }
 #[cfg(feature = "host-pg")]
-pub use crate::pg::externs::sift_host_pg_mcxt_delete;
-#[cfg(feature = "host-pg")]
-pub use crate::pg::externs::sift_host_pg_mcxt_reset;
-#[cfg(feature = "host-pg")]
-pub use crate::pg::externs::sift_pg_raise_status;
+pub use crate::pg::externs::{
+    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_raise_status,
+};
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn sift_granule_open_part(

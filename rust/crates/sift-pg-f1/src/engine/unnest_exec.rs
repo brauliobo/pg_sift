@@ -3,7 +3,9 @@ use crate::abi::src::SiftAggInputC;
 use crate::abi::ws::{SiftAggBatchC, SiftF1ElemBatchC};
 use crate::engine::cube_abi::SiftF1UnitSinkC;
 use crate::engine::pg::unnest::{SIFT_AGG_MAX_COLS, UnRun, sift_cpg_un_arm_path_eq};
-use crate::engine::pg::{unnest_batch as batch, unnest_open as source};
+use crate::engine::pg::unnest_batch as batch;
+use crate::engine::pg::unnest_open as source;
+use crate::engine::planner::ScanArm;
 use crate::engine::unnest::sift_rs_eng_unnest_need_met;
 use crate::engine::unnest_driver::{un_cnt_create_impl, un_cube_create_impl};
 use crate::engine::unnest_orch::{
@@ -19,6 +21,7 @@ use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::{SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS};
+use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseCohort;
 pub(super) use sift_pg_base::abi::consts::UNNEST_BATCH_ROWS;
 #[derive(Copy, Clone, Default)]
 pub(crate) struct UnBatchInfoC {
@@ -168,7 +171,7 @@ fn heap_flags_impl(
             if where_pass {
                 for k in 0..ntests {
                     if meta.needs[k] != 0
-                        && meta.stream[k] == (s as i32)
+                        && meta.stream[k] == (s as c_int)
                         && !sift_rs_eng_unnest_need_met(
                             meta.needs[k],
                             meta.nullables[k],
@@ -256,11 +259,11 @@ fn tests_from_heap_impl(
 }
 pub(crate) struct UnnestOpenImplArgs {
     pub(crate) u: *mut UnRun,
-    pub(crate) spec: *const c_void,
+    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
     pub(crate) g: *mut c_void,
     pub(crate) heap: *mut sift_abi::HostRel,
     pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) stats: *mut c_void,
+    pub(crate) stats: *mut sift_abi::handles::SiftAggScanStats,
     pub(crate) star: *mut c_void,
     pub(crate) with_count: bool,
 }
@@ -397,25 +400,25 @@ pub(super) unsafe fn unnest_read_impl(
     snap: *mut sift_abi::HostSnap,
     range: *const c_void,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let (src, has_elems) = source::open_source(&mut *u, heap, index, keys, snap, range, nkeys)?;
-        let mut storage = [0u64; 16];
-        while let Some(elements) = source::next_batch(src, storage.as_mut_ptr().cast(), has_elems)?
-        {
-            unnest_batch_impl(u, storage.as_ptr().cast(), elements)?;
-        }
-        source::close_source(u, src)
+    let (src, has_elems) =
+        unsafe { source::open_source(&mut *u, heap, index, keys, snap, range, nkeys)? };
+    let mut storage = [0u64; 16];
+    while let Some(elements) =
+        unsafe { source::next_batch(src.cast(), storage.as_mut_ptr().cast(), has_elems)? }
+    {
+        unnest_batch_impl(u, storage.as_ptr().cast(), elements)?;
     }
+    unsafe { source::close_source(u, src.cast()) }
 }
 pub(crate) struct SiftRsF1UnnestRunArgs {
-    pub(crate) spec: *const c_void,
+    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
     pub(crate) g: *mut c_void,
     pub(crate) heap: *mut sift_abi::HostRel,
     pub(crate) index: *mut sift_abi::HostRel,
     pub(crate) keys: *mut c_void,
     pub(crate) nkeys: c_int,
     pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) stats: *mut c_void,
+    pub(crate) stats: *mut sift_abi::handles::SiftAggScanStats,
     pub(crate) star: *mut c_void,
 }
 pub(crate) unsafe fn sift_rs_f1_unnest_run(
@@ -450,8 +453,8 @@ pub(crate) unsafe fn sift_rs_f1_unnest_run(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_unnest_arms(
-    cohort: *mut c_void,
-    arms: *const c_void,
+    cohort: *mut CSiftAggFuseCohort,
+    arms: *const ScanArm,
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -466,15 +469,15 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
         let elem = palloc_cur(size_of::<SiftF1ElemSpecC>(), true)?.cast::<SiftF1ElemSpecC>();
         let mut elems = false;
         for i in 0..n {
-            let (arm, run) = (&*arms.cast::<super::ScanArm>().add(i), runs.add(i));
+            let (arm, run) = (&*arms.add(i), runs.add(i));
             unnest_open_impl(UnnestOpenImplArgs {
                 u: run,
                 spec: arm.spec.cast(),
-                g: arm.group,
+                g: arm.group.cast(),
                 heap,
                 index,
                 stats: arm.stats.cast(),
-                star: arm.star,
+                star: arm.star.cast(),
                 with_count: false,
             })?;
             let (u, m, inp) = (&mut *run, &mut *maps.add(i), &mut *input);
@@ -487,7 +490,7 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
                 || !sift_rs_eng_unnest_union_arm(SiftRsEngUnnestUnionArmArgs {
                     in_cols: inp.col.as_mut_ptr(),
                     in_ncols: &mut inp.ncols,
-                    max_cols: SIFT_AGG_MAX_COLS as i32,
+                    max_cols: SIFT_AGG_MAX_COLS as c_int,
                     arm_cols: u.r#in.col.as_mut_ptr(),
                     arm_ncols: u.r#in.ncols,
                     col_map: m.col.as_mut_ptr(),
@@ -503,7 +506,7 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
         let shared = batch::open_shared(runs, alone, n, snap, input, elem, elems)?;
         let mut storage = [0u64; 16];
         let mut view = [0u64; 16];
-        while source::next_batch(shared, storage.as_mut_ptr().cast(), elems)?.is_some() {
+        while source::next_batch(shared.cast(), storage.as_mut_ptr().cast(), elems)?.is_some() {
             for i in 0..n {
                 if *alone.add(i) {
                     continue;
@@ -512,24 +515,24 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
                 let elements = batch::project_arm(
                     &*run,
                     &mut *maps.add(i),
-                    shared,
+                    shared.cast(),
                     &*storage.as_ptr().cast(),
                     &mut *view.as_mut_ptr().cast(),
                 )?;
                 unnest_batch_impl(run, view.as_ptr().cast(), elements.cast())?;
             }
         }
-        source::close_source(ptr::null_mut(), shared)?;
+        source::close_source(ptr::null_mut(), shared.cast())?;
         for i in 0..n {
             let run = runs.add(i);
             if *alone.add(i) {
                 let src = batch::open_alone(&mut *run, snap)?;
                 while let Some(elements) =
-                    source::next_batch(src, storage.as_mut_ptr().cast(), (*run).has_elems)?
+                    source::next_batch(src.cast(), storage.as_mut_ptr().cast(), (*run).has_elems)?
                 {
                     unnest_batch_impl(run, storage.as_ptr().cast(), elements)?;
                 }
-                source::close_source(ptr::null_mut(), src)?;
+                source::close_source(ptr::null_mut(), src.cast())?;
             }
             source::close_run(&mut *run)?;
         }

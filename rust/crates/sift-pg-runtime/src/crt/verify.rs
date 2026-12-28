@@ -81,7 +81,7 @@ impl BlockBitset {
                 w &= w - 1;
             }
         }
-        Ok(bms)
+        Ok(bms.cast())
     }
 }
 struct BlockMap {
@@ -127,7 +127,7 @@ fn mark(
             st_try!(sift_r3_host_verify_call_visit(
                 SiftR3HostVerifyCallVisitArgs {
                     visit: Some(vfn),
-                    arg: m.visit_arg,
+                    arg: m.visit_arg.cast(),
                     what: what_c.as_ptr().cast::<c_char>(),
                     gen_id,
                     start,
@@ -229,7 +229,7 @@ fn mark_immutable(m: &mut BlockMap, s: &CSegEntry) -> SiftStatus {
             );
         }
         if !ext.is_null() {
-            sift_r3_host_pfree(ext.cast::<c_void>());
+            sift_r3_host_pfree(ext.cast::<c_void>().cast());
         }
         res
     }
@@ -335,7 +335,7 @@ fn referenced_blocks(
             index,
             &mut walked_hwm,
             mark_freelist_cb,
-            (&raw mut m).cast::<c_void>(),
+            ((&raw mut m).cast::<c_void>()).cast(),
             err,
         ))?;
         if m.status != SiftStatus::Ok {
@@ -592,7 +592,7 @@ pub unsafe fn sift_rs_r3_store_block_extents(
         let mut exts: Vec<CExtent> = Vec::new();
         let mut x = -1i32;
         loop {
-            x = sift_r3_host_bms_next(set, x);
+            x = sift_r3_host_bms_next(set.cast(), x);
             if x < 0 {
                 break;
             }

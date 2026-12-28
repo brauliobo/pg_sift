@@ -142,13 +142,14 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                     }
                 }
                 if !dd.dim_kexpr.is_null() {
-                    sl.kexpr[d].data = alloc_vbuf(
+                    sl.kexpr[d].data = (alloc_vbuf(
                         dm.cx,
-                        sl.kexpr[d].data,
+                        sl.kexpr[d].data.cast(),
                         (sl.dict_cap as usize) * dd.dim_kwidth,
                         nc * dd.dim_kwidth,
                         err,
-                    );
+                    ))
+                    .cast();
                     sl.kexpr[d].valid = u_pg_alloc(
                         dm.cx,
                         sl.kexpr[d].valid.cast(),

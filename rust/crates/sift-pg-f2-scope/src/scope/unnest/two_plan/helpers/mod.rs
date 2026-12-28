@@ -166,7 +166,7 @@ impl OuterOutputs {
                         }
                     } else {
                         let mut ci = CUNodeInfo::default();
-                        unsafe { u_pg_node_unpack(v.constant, false, &mut ci) };
+                        unsafe { u_pg_node_unpack(v.constant.cast(), false, &mut ci) };
                         out.nulls[i] = ci.b1;
                         out.values[i] = ci.val;
                     }
@@ -352,7 +352,7 @@ unsafe fn build_kvecs(
                             } else if codes_seen[slot] == w {
                                 Ok(views[slot].assume_init())
                             } else {
-                                let d = sift_agg_genkeys_datum(codes, c_int::from(src), w);
+                                let d = sift_agg_genkeys_datum(codes.cast(), c_int::from(src), w);
                                 let mut ptr = ptr::null();
                                 let mut len = 0u32;
                                 let st = t_pg_detoast_str(d, &mut ptr, &mut len, err);
@@ -378,7 +378,7 @@ unsafe fn build_kvecs(
                         Ok(if w < 0 {
                             p.lit_datum[(-w - 1) as usize]
                         } else {
-                            sift_agg_genkeys_datum(codes, c_int::from(src), w)
+                            sift_agg_genkeys_datum(codes.cast(), c_int::from(src), w)
                         })
                     },
                 ),
@@ -396,7 +396,7 @@ unsafe fn build_kvecs(
             };
             crate::try_status!(st);
             kvecs[k] = CSiftVec {
-                data,
+                data: data.cast(),
                 valid: if av {
                     ptr::null_mut()
                 } else {
@@ -472,10 +472,10 @@ impl OuterKvecScratch {
             sift_rs_two_fold_merge_vecs(SiftRsTwoFoldMergeVecsArgs {
                 f: fold.cast(),
                 keyvec: self.kptrs.as_ptr(),
-                acc,
+                acc: acc.cast(),
                 n: n as u16,
                 distinct: dist_agg,
-                dist_arg: dv,
+                dist_arg: dv.cast(),
                 cells,
                 err,
             })
@@ -485,9 +485,9 @@ impl OuterKvecScratch {
 
 pub(crate) unsafe fn two_outer_emit_table(
     scratch: &mut Option<Box<OuterKvecScratch>>,
-    fold: *mut c_void,
+    fold: *mut u8,
     p_raw: *const StreamOuterPlan,
-    codes: *const c_void,
+    codes: *const u8,
     groups: &[StreamOuterGroup],
     acc: &[CAggAcc],
     TwoOuterEmitTableArgs { cells, values, err }: TwoOuterEmitTableArgs<'_>,
@@ -701,7 +701,7 @@ pub(crate) unsafe fn two_par_drop_outer_plan(op_raw: *mut StreamOuterPlan) {
     }
 }
 
-pub(crate) unsafe fn two_par_fold_partials(fold: *mut c_void, disjoint: u32) {
+pub(crate) unsafe fn two_par_fold_partials(fold: *mut u8, disjoint: u32) {
     unsafe { sift_rs_two_fold_partials(fold.cast(), disjoint) };
 }
 
@@ -836,7 +836,7 @@ pub(crate) unsafe fn two_par_eval_filters(
 }
 
 pub(crate) unsafe fn pg_two_par_clone_outer_plan(
-    outer_plan: *const c_void,
+    outer_plan: *const u8,
     out: &mut *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -848,7 +848,7 @@ pub(crate) unsafe fn pg_two_par_clone_outer_plan(
     SiftStatus::Ok
 }
 pub(crate) unsafe fn pg_two_par_fold_partials(
-    fold: *mut c_void,
+    fold: *mut u8,
     disjoint: u32,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {

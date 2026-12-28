@@ -24,8 +24,8 @@ const VET_PREFETCH_DIST: i32 = 16;
 pub struct CSiftAggVet {
     pub heap: *mut HostRel,
     pub snap: *mut sift_abi::HostSnap,
-    pub fetch: *mut c_void,
-    pub slot: *mut c_void,
+    pub fetch: *mut sift_abi::handles::IndexFetchTableData,
+    pub slot: *mut sift_abi::HostSlot,
     pub vmbuf: i32,
     pub vm_blk: u32,
     pub vm_visible: bool,
@@ -201,7 +201,7 @@ pub unsafe fn sift_rs_agg_vet_mask(
             let mut trusted = false;
             crate::try_status!(sift_r3_vet_vm_trusted(
                 trust_fn,
-                v_ref.vm_arg,
+                v_ref.vm_arg.cast(),
                 &mut trusted,
                 err
             ));

@@ -371,7 +371,7 @@ pub(crate) unsafe fn try_combine_month_day_rs(
             } else {
                 let _ = map_apply_bound_rs(m, o, &mut saved[s], err);
                 if !err_failed(err) && !saved[s].pb.stored.is_null() {
-                    sift_preagg_stored_scan(saved[s].pb.stored);
+                    sift_preagg_stored_scan(saved[s].pb.stored.cast());
                 }
             }
             return_on_error!(err, false);
@@ -456,7 +456,8 @@ unsafe fn bind_granule_rs(
                 } else {
                     false
                 };
-                let fast_is_month = stored_is_month_for_leaf_rs(mr.pb.stored, span_leaf);
+                let fast_is_month =
+                    stored_is_month_for_leaf_rs(mr.pb.stored.cast_const().cast(), span_leaf);
                 if map_can_try_fast_stored(
                     mr.bound,
                     mr.pb.usable,
@@ -503,8 +504,8 @@ unsafe fn bind_granule_rs(
                         continue;
                     }
                     let rej = (*st.cast::<CMapPreaggStored>()).rejected;
-                    let is_month =
-                        (prefer_month || skip_month) && stored_is_month_for_leaf_rs(st, span_leaf);
+                    let is_month = (prefer_month || skip_month)
+                        && stored_is_month_for_leaf_rs(st.cast_const().cast(), span_leaf);
                     if prefer_month && ((pass == 0) != is_month) {
                         continue;
                     }
@@ -523,7 +524,7 @@ unsafe fn bind_granule_rs(
                         return_on_error!(err, false);
                         continue;
                     }
-                    if sift_agg_map_budget_dominated(m, st) {
+                    if sift_agg_map_budget_dominated(m, st.cast_const().cast()) {
                         set_cost_miss(miss_reason, miss_fixable);
                         continue;
                     }

@@ -1,7 +1,6 @@
 use crate::leaf::vac::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
 pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(), SiftError> {
     unsafe {
         let vr = &mut *ctx.cast::<VacRunCtx>();
@@ -33,7 +32,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 vr.tgt_fx = if vr.ag { vr.old_fx } else { vr.frz_fx };
                 vr.vc.cx = sift_r3_mcxt_current();
                 vr.vc.rel = vr.rel;
-                vr.vc.strategy = vr.bs;
+                vr.vc.strategy = vr.bs.cast();
                 vr.vc.rs_batch = sift_rs_f2_vac_batch_new();
                 let meta = crate::leaf::read_col_meta(vr.rel)?;
                 let mut tio = CSiftF2PgIo::default();
@@ -89,7 +88,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                         ..Default::default()
                     };
                     d2_op(13, &mut iio)?;
-                    vr.vc.nindexes = iio.a as i32;
+                    vr.vc.nindexes = iio.a as c_int;
                     vr.vc.indexes = iio.p1.cast();
                     vr.vc.stats = iio.p2.cast();
                 }
@@ -126,14 +125,14 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 };
                 c_op(6, &mut nb_io)?;
                 vr.vc.nblocks = nb_io.a;
-                vr.vc.parts_total = vr.entries.iter().map(|e| e.nparts as i32).sum();
+                vr.vc.parts_total = vr.entries.iter().map(|e| e.nparts as c_int).sum();
                 host_result!(sift_f2s3_chk_mcxt_create_try(
                     c"sift table vacuum partition".as_ptr(),
                     &mut vr.pcx
                 ))?;
                 vr.rb = sift_vacuum_rewrite_budget(vr.ag);
                 if vr.em && vr.entries.len() > 1 {
-                    let mut wb: Box<CSiftMaintWindow> = Box::new(FromZeros::new_zeroed());
+                    let mut wb: Box<CSiftMaintWindow> = Box::new(zeroed());
                     wb.horizon = vr.old_fx;
                     wb.raw = vr.raw_o;
                     wb.target = vr.tgt_fx;
@@ -175,8 +174,8 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                         ptr::from_mut(&mut vr.seen).cast(),
                     );
                     idef = !vc_flush(&mut vr.vc, pr)?;
-                    asw = !idef && sift_tbl_vm_orphan_prep_complete(pr);
-                    sift_tbl_vm_orphan_prep_free(pr);
+                    asw = !idef && sift_tbl_vm_orphan_prep_complete(pr.cast());
+                    sift_tbl_vm_orphan_prep_free(pr.cast());
                 }
                 d2_op(
                     18,
@@ -288,7 +287,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                     indexes: vr.vc.indexes,
                     nindexes: vr.vc.nindexes,
                     stats: vr.vc.stats,
-                    bstrategy: vr.bs,
+                    bstrategy: vr.bs.cast(),
                     already_swept: asw,
                     seen: crate::f2::vm::CVmOrphanSeen {
                         orphans: vr.seen.orphans,
@@ -501,7 +500,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
     }
 }
 pub unsafe fn vac_dead_tids_try(
-    vcp: *mut c_void,
+    vcp: *mut VacCtx,
     tids: *const u64,
     nt: u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -518,11 +517,7 @@ pub unsafe fn vac_dead_tids_try(
                 );
                 break;
             }
-            i += sift_rs_f2_vac_batch_push(
-                vc.rs_batch,
-                opt_slice(tids.add(i as usize), (nt - i) as usize),
-                mx,
-            );
+            i += sift_rs_f2_vac_batch_push(vc.rs_batch, tids.add(i as usize), nt - i, mx);
             if i < nt {
                 if !vc_flush(vc, ptr::null())? {
                     break;
@@ -589,7 +584,7 @@ pub struct VacCompactChunksTryArgs {
     pub r: *mut c_void,
     pub s: *mut c_void,
     pub e: *const c_void,
-    pub pts: *const c_void,
+    pub pts: *const CSiftPartDesc,
     pub np: c_int,
     pub gens: *const u64,
     pub ng: c_int,
@@ -688,21 +683,21 @@ pub unsafe fn sift_vac_stage(
             raw_o: ro.value,
             target: t.value,
             pool: CSiftSpoolPool { budget: 0, used: 0 },
-            runs: FromZeros::new_zeroed(),
-            entry: FromZeros::new_zeroed(),
+            runs: zeroed(),
+            entry: zeroed(),
             ver: 0,
             ds: 0.0,
             old_cx: ptr::null_mut(),
             keep: ptr::null_mut(),
             ord: ptr::null_mut(),
             grp: ptr::null_mut(),
-            cur: FromZeros::new_zeroed(),
-            pg: FromZeros::new_zeroed(),
+            cur: zeroed(),
+            pg: zeroed(),
             pk: 0,
             b: None,
             ord_at: 0,
             ord_len: 0,
-            cur_it: FromZeros::new_zeroed(),
+            cur_it: zeroed(),
         };
         sift_vac_stage_run_c(r.cast(), ptr::from_mut(&mut vs).cast(), l, pl, df)
     }
@@ -742,25 +737,25 @@ pub unsafe fn sift_vac_settle(
             tgt: t.value,
             ag,
             kd,
-            entry: FromZeros::new_zeroed(),
+            entry: zeroed(),
             pts: Vec::new(),
             meta: Vec::new(),
-            shc: FromZeros::new_zeroed(),
+            shc: zeroed(),
         };
         sift_vac_settle_run_c(r.cast(), ptr::from_mut(&mut sc).cast(), kd, l)
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_vacuum_entry(
-    r: *mut c_void,
-    params: *const c_void,
-    bs: *mut c_void,
+    r: *mut sift_abi::HostRel,
+    params: *const sift_abi::handles::VacuumParams,
+    bs: *mut sift_abi::handles::BufferAccessStrategyData,
     em: bool,
 ) {
     let mut vr = VacRunCtx {
         rel: r.cast(),
-        params,
-        bs,
+        params: params.cast(),
+        bs: bs.cast(),
         em,
         ag: false,
         kd: false,
@@ -782,7 +777,7 @@ pub unsafe extern "C" fn sift_rs_f2_vacuum_entry(
             indexes: ptr::null_mut(),
             nindexes: 0,
             stats: ptr::null_mut(),
-            strategy: bs,
+            strategy: bs.cast(),
             rs_batch: ptr::null_mut(),
             parts_done: 0,
             parts_total: 0,

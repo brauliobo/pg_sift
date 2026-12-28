@@ -16,11 +16,13 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 use sift_abi::agg::{SAGG_COUNT_STAR, SIFT_VEC_LEN};
 pub use sift_abi::ffi::CRelFileLocator;
+use sift_abi::handles::AggVisMap;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::colstat::{
     ColTotalsAcc, STAT_SLOTS, count_live_words, dedup_agg_leaves, is_minmax_only_agg,
     is_totals_agg_eligible, stat_slot_index,
 };
+use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CColstatSpecInfo {
     pub plain: bool,
@@ -91,18 +93,18 @@ static STAT_SLOTS_PTR: AtomicPtr<StatEnt> = AtomicPtr::new(ptr::null_mut());
 static STAT_CX: AtomicPtr<sift_abi::HostMemCtx> = AtomicPtr::new(ptr::null_mut());
 static STAT_TICK: AtomicU64 = AtomicU64::new(0);
 static STAT_REGISTERED: AtomicBool = AtomicBool::new(false);
-pub unsafe extern "C" fn sift_agg_vis_init(m: *mut c_void, cx: *mut sift_abi::HostMemCtx) {
-    unsafe { sift_f2e_pg_vis_init(m, cx) };
+pub unsafe extern "C" fn sift_agg_vis_init(m: *mut AggVisMap, cx: *mut sift_abi::HostMemCtx) {
+    unsafe { sift_f2e_pg_vis_init(m.cast(), cx) };
 }
 pub unsafe extern "C" fn sift_agg_vis_fence(
-    m: *mut c_void,
+    m: *mut AggVisMap,
     index: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
     manifest_ver: u64,
 ) {
     unsafe {
         sift_f2e_pg_vis_fence(
-            m,
+            m.cast(),
             index,
             snap,
             manifest_ver,
@@ -110,10 +112,16 @@ pub unsafe extern "C" fn sift_agg_vis_fence(
         )
     };
 }
-pub unsafe extern "C" fn sift_agg_vis_open(m: *mut c_void, v: *mut c_void, index: *mut HostRel) {
-    let (mut heap, mut snap, mut cur_cx) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+pub unsafe extern "C" fn sift_agg_vis_open(
+    m: *mut AggVisMap,
+    v: *mut sift_abi::handles::SiftAggVet,
+    index: *mut HostRel,
+) {
+    let mut heap = ptr::null_mut();
+    let mut snap = ptr::null_mut();
+    let mut cur_cx = ptr::null_mut();
     unsafe {
-        sift_f2e_pg_vis_open_fields(v, &mut heap, &mut snap, &mut cur_cx);
+        sift_f2e_pg_vis_open_fields(v.cast(), &mut heap, &mut snap, &mut cur_cx);
         sift_agg_vis_init(m, cur_cx);
         if index.is_null() || heap.is_null() {
             return;
@@ -123,39 +131,47 @@ pub unsafe extern "C" fn sift_agg_vis_open(m: *mut c_void, v: *mut c_void, index
         sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence(
             v.cast(),
             Some(sift_agg_vis_trusted),
-            m,
+            m.cast(),
         );
     }
 }
-pub unsafe extern "C" fn sift_agg_vis_part(m: *mut c_void, d: *const c_void) {
-    unsafe { sift_f2e_pg_vis_part(m, d, SiftErrBuf::uninit_header().as_mut_ptr()) };
+pub unsafe extern "C" fn sift_agg_vis_part(m: *mut AggVisMap, d: *const CSiftPartDesc) {
+    unsafe { sift_f2e_pg_vis_part(m.cast(), d.cast(), SiftErrBuf::uninit_header().as_mut_ptr()) };
 }
 pub unsafe extern "C" fn sift_agg_vis_trusted(arg: *mut c_void) -> bool {
     unsafe { sift_f2e_pg_vis_trusted(arg, SiftErrBuf::uninit_header().as_mut_ptr()) }
 }
-pub unsafe extern "C" fn sift_agg_vis_set_sparse(m: *mut c_void, sparse: bool) {
-    unsafe { sift_f2e_pg_vis_set_sparse(m, sparse) };
+pub unsafe extern "C" fn sift_agg_vis_set_sparse(m: *mut AggVisMap, sparse: bool) {
+    unsafe { sift_f2e_pg_vis_set_sparse(m.cast(), sparse) };
 }
 pub unsafe fn sift_agg_vis_ask_index(v: *mut c_void, index: *mut HostRel) {
     unsafe { sift_f2e_pg_vis_ask_index(v, index, SiftErrBuf::uninit_header().as_mut_ptr()) };
 }
-pub unsafe extern "C" fn sift_agg_vis_ask_index_ver(v: *mut c_void, index: *mut HostRel) -> u64 {
-    unsafe { sift_f2e_pg_vis_ask_index_ver(v, index, SiftErrBuf::uninit_header().as_mut_ptr()) }
+pub unsafe extern "C" fn sift_agg_vis_ask_index_ver(
+    v: *mut sift_abi::handles::SiftAggVet,
+    index: *mut HostRel,
+) -> u64 {
+    unsafe {
+        sift_f2e_pg_vis_ask_index_ver(v.cast(), index, SiftErrBuf::uninit_header().as_mut_ptr())
+    }
 }
-pub unsafe extern "C" fn sift_agg_vis_part_settled(v: *const c_void, d: *const c_void) -> bool {
-    unsafe { sift_f2e_pg_vis_part_settled(v, d) }
+pub unsafe extern "C" fn sift_agg_vis_part_settled(
+    v: *const sift_abi::handles::SiftAggVet,
+    d: *const CSiftPartDesc,
+) -> bool {
+    unsafe { sift_f2e_pg_vis_part_settled(v.cast(), d.cast()) }
 }
 pub unsafe extern "C" fn sift_agg_vet_f2_row(
-    v: *mut c_void,
-    guard: *mut c_void,
+    v: *mut sift_abi::handles::SiftAggVet,
+    guard: *mut sift_abi::handles::SiftVisF2Guard,
     vm_blk: *mut u32,
     vm_visible: *mut bool,
     addr: u64,
 ) -> bool {
     unsafe {
         sift_f2e_pg_vet_f2_row(
-            v,
-            guard,
+            v.cast(),
+            guard.cast(),
             vm_blk,
             vm_visible,
             addr,
@@ -164,18 +180,18 @@ pub unsafe extern "C" fn sift_agg_vet_f2_row(
     }
 }
 pub unsafe extern "C" fn sift_agg_vis_range_all_visible(
-    m: *mut c_void,
+    m: *mut AggVisMap,
     heap: *mut HostRel,
-    d: *const c_void,
+    d: *const CSiftPartDesc,
     tid_min: u64,
     tid_max: u64,
     sparse_max: u32,
 ) -> bool {
     unsafe {
         sift_f2e_pg_vis_range_all_visible(
-            m,
+            m.cast(),
             heap,
-            d,
+            d.cast(),
             tid_min,
             tid_max,
             sparse_max,
@@ -184,9 +200,9 @@ pub unsafe extern "C" fn sift_agg_vis_range_all_visible(
     }
 }
 pub unsafe extern "C" fn sift_agg_vis_part_all_visible(
-    m: *mut c_void,
+    m: *mut AggVisMap,
     heap: *mut HostRel,
-    d: *const c_void,
+    d: *const CSiftPartDesc,
 ) -> bool {
     unsafe {
         let pd = &*d.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc>();
@@ -194,9 +210,9 @@ pub unsafe extern "C" fn sift_agg_vis_part_all_visible(
     }
 }
 pub unsafe extern "C" fn sift_agg_vis_part_visible(
-    m: *mut c_void,
-    v: *const c_void,
-    d: *const c_void,
+    m: *mut AggVisMap,
+    v: *const sift_abi::handles::SiftAggVet,
+    d: *const CSiftPartDesc,
 ) -> bool {
     if d.is_null() {
         return false;
@@ -205,12 +221,12 @@ pub unsafe extern "C" fn sift_agg_vis_part_visible(
         if sift_agg_vis_part_settled(v, d) {
             return true;
         }
-        let heap = sift_f2e_pg_vis_vet_heap(v);
+        let heap = sift_f2e_pg_vis_vet_heap(v.cast());
         sift_agg_vis_part_all_visible(m, heap.cast(), d)
     }
 }
-pub unsafe extern "C" fn sift_agg_vis_free(m: *mut c_void) {
-    unsafe { sift_f2e_pg_vis_free(m) };
+pub unsafe extern "C" fn sift_agg_vis_free(m: *mut AggVisMap) {
+    unsafe { sift_f2e_pg_vis_free(m.cast()) };
 }
 #[inline]
 fn totals_of(a: &CColstatAggInfo) -> bool {
@@ -218,22 +234,20 @@ fn totals_of(a: &CColstatAggInfo) -> bool {
         a.kind, a.fclause, a.nxcols, a.derive, a.jleaf, a.scale, a.typid,
     )
 }
-pub(crate) unsafe fn spec_minmax_only_impl(spec: *const c_void) -> bool {
-    unsafe {
-        let mut si = CColstatSpecInfo::default();
-        crate::abi_readers::colstat_spec_info(spec, &mut si);
-        if !si.plain {
+pub(crate) unsafe fn spec_minmax_only_impl(spec: *const sift_abi::handles::SiftAggSpec) -> bool {
+    let mut si = CColstatSpecInfo::default();
+    unsafe { crate::abi_readers::colstat_spec_info(spec.cast(), &mut si) };
+    if !si.plain {
+        return false;
+    }
+    for j in 0..si.naggs {
+        let mut a = CColstatAggInfo::default();
+        unsafe { crate::abi_readers::colstat_agg_info(spec.cast(), j, &mut a) };
+        if !is_minmax_only_agg(a.kind, a.fclause, a.jleaf, a.scale, a.agg_class, a.typid) {
             return false;
         }
-        for j in 0..si.naggs {
-            let mut a = CColstatAggInfo::default();
-            crate::abi_readers::colstat_agg_info(spec, j, &mut a);
-            if !is_minmax_only_agg(a.kind, a.fclause, a.jleaf, a.scale, a.agg_class, a.typid) {
-                return false;
-            }
-        }
-        true
     }
+    true
 }
 unsafe extern "C" fn stat_oldest(_ctx: *mut c_void) -> u64 {
     if !STAT_SLOTS_PTR.load(Ordering::Relaxed).is_null() {
@@ -300,78 +314,73 @@ pub unsafe extern "C" fn sift_agg_colstat_forget(rel: *const CRelFileLocator) {
     }
 }
 pub(crate) unsafe fn colstat_begin_impl(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     g: *mut c_void,
     index: *mut HostRel,
     first: *const c_int,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> *mut AggColStat {
-    unsafe {
-        let mut si = CColstatSpecInfo::default();
-        crate::abi_readers::colstat_spec_info(spec, &mut si);
-        if !si.plain || si.count_only {
+    let mut si = CColstatSpecInfo::default();
+    unsafe { crate::abi_readers::colstat_spec_info(spec.cast(), &mut si) };
+    if !si.plain || si.count_only {
+        return ptr::null_mut();
+    }
+    let naggs = si.naggs.max(0) as usize;
+    let mut raw_leaves = Vec::with_capacity(naggs);
+    let mut kinds = Vec::with_capacity(naggs);
+    for j in 0..si.naggs {
+        let mut a = CColstatAggInfo::default();
+        unsafe { crate::abi_readers::colstat_agg_info(spec.cast(), j, &mut a) };
+        if !totals_of(&a) {
             return ptr::null_mut();
         }
-        let naggs = si.naggs.max(0) as usize;
-        let mut raw_leaves = Vec::with_capacity(naggs);
-        let mut kinds = Vec::with_capacity(naggs);
-        for j in 0..si.naggs {
-            let mut a = CColstatAggInfo::default();
-            crate::abi_readers::colstat_agg_info(spec, j, &mut a);
-            if !totals_of(&a) {
-                return ptr::null_mut();
-            }
-            kinds.push(a.kind);
-            let lf = if a.kind == SAGG_COUNT_STAR {
-                -1
-            } else {
-                *first.offset(a.attno as isize)
-            };
-            raw_leaves.push(lf);
+        kinds.push(a.kind);
+        let lf = if a.kind == SAGG_COUNT_STAR {
+            -1
+        } else {
+            unsafe { *first.offset(a.attno as isize) }
+        };
+        raw_leaves.push(lf);
+    }
+    let n = naggs.max(1);
+    unsafe {
+        let cs = crate::common::host_alloc_in(cx.cast(), size_of::<AggColStat>(), 8, true)
+            .cast::<AggColStat>();
+        if cs.is_null() {
+            return ptr::null_mut();
         }
-        let n = naggs.max(1);
+        #[inline]
+        unsafe fn alloc_arr<T>(cx: *mut sift_abi::HostMemCtx, n: usize, align: usize) -> *mut T {
+            unsafe { crate::common::host_alloc_in(cx.cast(), n * size_of::<T>(), align, false) }
+                .cast::<T>()
+        }
+        let leaf = alloc_arr::<c_int>(cx, n, 8);
+        let at = alloc_arr::<c_int>(cx, n, 8);
+        let agg_kinds = alloc_arr::<u32>(cx, n, 8);
+        let tot = alloc_arr::<ColTotals>(cx, n, 32);
+        let known = alloc_arr::<ColTotals>(cx, n, 32);
+        if leaf.is_null() || at.is_null() || agg_kinds.is_null() || tot.is_null() || known.is_null()
         {
-            let cs = crate::common::host_alloc_in(cx.cast(), size_of::<AggColStat>(), 8, true)
-                .cast::<AggColStat>();
-            if cs.is_null() {
-                return ptr::null_mut();
-            }
-            unsafe fn alloc_arr<T>(cx: *mut c_void, n: usize, align: usize) -> *mut T {
-                unsafe { crate::common::host_alloc_in(cx.cast(), n * size_of::<T>(), align, false) }
-                    .cast::<T>()
-            }
-            let leaf = alloc_arr::<c_int>(cx, n, 8);
-            let at = alloc_arr::<c_int>(cx, n, 8);
-            let agg_kinds = alloc_arr::<u32>(cx, n, 8);
-            let tot = alloc_arr::<ColTotals>(cx, n, 32);
-            let known = alloc_arr::<ColTotals>(cx, n, 32);
-            if leaf.is_null()
-                || at.is_null()
-                || agg_kinds.is_null()
-                || tot.is_null()
-                || known.is_null()
-            {
-                return ptr::null_mut();
-            }
-            let mut loc = CRelFileLocator::default();
-            sift_f2e_pg_colstat_rel_locator(index, &mut loc);
-            let cs_ref = &mut *cs;
-            cs_ref.spec = spec;
-            cs_ref.group = g;
-            cs_ref.rel = loc;
-            cs_ref.naggs = si.naggs;
-            cs_ref.leaf = leaf;
-            cs_ref.at = at;
-            cs_ref.agg_kinds = agg_kinds;
-            cs_ref.tot = tot;
-            cs_ref.known = known;
-            let kinds_out = slice_from_raw_mut_opt(agg_kinds, naggs);
-            kinds_out.copy_from_slice(&kinds);
-            let leaf_sl = slice_from_raw_mut_opt(leaf, naggs);
-            let at_sl = slice_from_raw_mut_opt(at, naggs);
-            cs_ref.nleaf = dedup_agg_leaves(&raw_leaves, leaf_sl, at_sl) as i32;
-            cs
+            return ptr::null_mut();
         }
+        let mut loc = CRelFileLocator::default();
+        sift_f2e_pg_colstat_rel_locator(index, &mut loc);
+        let cs_ref = &mut *cs;
+        cs_ref.spec = spec.cast();
+        cs_ref.group = g;
+        cs_ref.rel = loc;
+        cs_ref.naggs = si.naggs;
+        cs_ref.leaf = leaf;
+        cs_ref.at = at;
+        cs_ref.agg_kinds = agg_kinds;
+        cs_ref.tot = tot;
+        cs_ref.known = known;
+        let kinds_out = slice_from_raw_mut_opt(agg_kinds, naggs);
+        kinds_out.copy_from_slice(&kinds);
+        let leaf_sl = slice_from_raw_mut_opt(leaf, naggs);
+        let at_sl = slice_from_raw_mut_opt(at, naggs);
+        cs_ref.nleaf = dedup_agg_leaves(&raw_leaves, leaf_sl, at_sl) as c_int;
+        cs
     }
 }
 unsafe fn fold_totals(cs: &AggColStat, nrows: u64, tot: *const ColTotals) {
@@ -396,7 +405,7 @@ unsafe fn fold_totals(cs: &AggColStat, nrows: u64, tot: *const ColTotals) {
             });
             let (n, v0, v1) = ColTotalsAcc::to_acc_fields(t_opt, kinds[j], nrows);
             let acc = CAggAcc { n, v0, v1, aux: 0 };
-            sift_f2e_pg_colstat_combine_acc(cs.spec, cs.group, j as i32, &acc);
+            sift_f2e_pg_colstat_combine_acc(cs.spec.cast(), cs.group, j as c_int, &acc);
         }
     }
 }
@@ -436,7 +445,7 @@ fn keep_part(cs: &mut AggColStat) {
 }
 pub(crate) unsafe fn colstat_offer_impl(
     cs: *mut AggColStat,
-    d: *const c_void,
+    d: *const CSiftPartDesc,
     whole: bool,
 ) -> bool {
     unsafe {

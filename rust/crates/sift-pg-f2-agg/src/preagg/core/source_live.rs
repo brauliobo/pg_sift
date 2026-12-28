@@ -39,24 +39,24 @@ use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_part_meets_pend;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_r3_dv_mask64;
 use sift_pg_f2_storage::storage::part::vis::{sift_vis_part_class, sift_vis_snap_xmin};
-pub(crate) unsafe fn cd_slot_digest(cd: *const c_void, slot: u32) -> [u64; 3] {
-    let d = unsafe { sift_preagg_cd_slot(cd, slot) };
+pub(crate) unsafe fn cd_slot_digest(cd: *const u8, slot: u32) -> [u64; 3] {
+    let d = unsafe { sift_preagg_cd_slot(cd.cast(), slot) };
     [d.h0, d.h1, d.delta_cut]
 }
 pub(crate) unsafe fn cd_granule_digest(
-    patch: *const c_void,
+    patch: *const u8,
     bloom: u64,
-    inputs: *const c_void,
-    store: *const c_void,
+    inputs: *const u8,
+    store: *const u8,
     err: &mut SiftErrBuf,
 ) -> [u64; 3] {
     let mut d = super::host::CSiftPreaggCdDigest::default();
     unsafe {
         sift_pg_pp_call_c(
             13,
-            patch.cast_mut(),
-            inputs.cast_mut(),
-            store.cast_mut(),
+            patch.cast_mut().cast(),
+            inputs.cast_mut().cast(),
+            store.cast_mut().cast(),
             ptr::addr_of_mut!(d).cast(),
             bloom,
             SiftPgPpCallCArgs { u1: 0, err },
@@ -77,7 +77,7 @@ pub(crate) unsafe fn cd_matches_offer_inner(
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
     att_bloom: u64,
-    inputs: *const c_void,
+    inputs: *const u8,
     has_applied_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
@@ -87,7 +87,7 @@ pub(crate) unsafe fn cd_matches_offer_inner(
         let applied = if has_batch_cd {
             let cd = stored_cd_inner(stored, record, err);
             return_on_error!(err, false);
-            cd_slot_digest(cd, derived_payload_slot(&*record, or.g))
+            cd_slot_digest(cd.cast(), derived_payload_slot(&*record, or.g))
         } else {
             [0; 3]
         };
@@ -108,7 +108,7 @@ pub(crate) unsafe fn cd_matches_offer_inner(
                 ptr::null()
             }
         } else {
-            inputs
+            inputs.cast()
         };
         let rel_patch = !stored.is_null()
             && !or.patch.is_null()
@@ -119,10 +119,10 @@ pub(crate) unsafe fn cd_matches_offer_inner(
             return true;
         }
         let cur = cd_granule_digest(
-            or.patch,
+            or.patch.cast(),
             eff_bloom,
-            eff_inputs,
-            (*stored).binding.store,
+            eff_inputs.cast(),
+            (*stored).binding.store.cast_const().cast(),
             &mut *err,
         );
         if has_err(err) || !cd_equal(cur, applied) {
@@ -137,7 +137,7 @@ pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
     att_bloom: u64,
-    inputs: *const c_void,
+    inputs: *const u8,
 ) -> bool {
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |err| {
@@ -329,15 +329,15 @@ pub(crate) unsafe fn stored_granule_why_inner(
                     != 0)
         {
             let cur = cd_granule_digest(
-                or.patch,
+                or.patch.cast(),
                 sr.att_bloom,
-                sr.inputs,
-                sr.binding.store,
+                sr.inputs.cast(),
+                sr.binding.store.cast_const().cast(),
                 &mut *err,
             );
             let cd = stored_cd_inner(stored, rec, err);
             return_on_error!(err, ptr::null());
-            let applied = cd_slot_digest(cd, derived_payload_slot(rr, or.g));
+            let applied = cd_slot_digest(cd.cast(), derived_payload_slot(rr, or.g));
             if !cd_equal(cur, applied) {
                 set_why(SIFT_PREAGG_FB_COL_DELTA_MISMATCH);
                 return ptr::null();
@@ -379,24 +379,24 @@ pub unsafe fn sift_preagg_record_section(
 pub unsafe extern "C" fn sift_preagg_record_open(
     stored: *const CSiftPreaggStored,
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const u8,
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
 ) -> *mut c_void {
     unsafe {
         run_pg_ret(ptr::null_mut(), ptr::null_mut(), |err| {
             let tag = sift_preagg_record_section(stored, record, o);
-            let mut out: *mut c_void = ptr::null_mut();
+            let mut out: *mut u8 = ptr::null_mut();
             sift_pg_pp_call_c(
                 8,
                 rel.cast(),
-                part.cast_mut(),
+                part.cast_mut().cast(),
                 ptr::addr_of_mut!(out).cast(),
                 ptr::null_mut(),
                 u64::from(tag),
                 SiftPgPpCallCArgs { u1: 0, err },
             );
-            out
+            out.cast()
         })
     }
 }
@@ -625,6 +625,6 @@ pub(crate) unsafe fn live_parts_inner(
         units
     }
 }
-pub(crate) unsafe fn part_hdr_ngranules(part: *const c_void) -> u32 {
-    unsafe { part_hdr_dims(part).1 }
+pub(crate) unsafe fn part_hdr_ngranules(part: *const u8) -> u32 {
+    unsafe { part_hdr_dims(part.cast()).1 }
 }

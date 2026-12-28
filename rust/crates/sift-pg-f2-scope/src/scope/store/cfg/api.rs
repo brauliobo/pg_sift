@@ -11,6 +11,7 @@ use crate::scope::store::map_cells::{CSiftScopeMapMeasure, CSiftStrCell};
 use crate::scope::store::over::core::CSiftMeasMask;
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_abi::handles::{SiftF2ScopeCfg, SiftScopeOptions};
 pub(crate) unsafe fn sift_f2s_cfg(
     rel: *mut sift_abi::HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -41,18 +42,18 @@ pub unsafe extern "C" fn sift_scope_validate_measures(value: *const c_char) {
     }
 }
 pub unsafe extern "C" fn sift_f2s_cfg_options(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     ord: i32,
-    options: *const c_void,
-    sc: *mut c_void,
+    options: *const SiftScopeOptions,
+    sc: *mut SiftF2ScopeCfg,
     missing_ok: bool,
 ) -> bool {
     let mut ret_val = false;
     unsafe {
         crate::pg_status(base.cast(), |eb| {
             sift_rs_f2b_cfg_options(crate::scope::store::cfg::rt::SiftF2bHookCfgOptionsRunArgs {
-                base,
+                base: base.cast(),
                 st_ptr: store,
                 ord,
                 opt_ptr: options.cast(),
@@ -66,31 +67,47 @@ pub unsafe extern "C" fn sift_f2s_cfg_options(
     ret_val
 }
 pub(crate) unsafe fn sift_f2s_route_attrs(
-    base: *mut c_void,
+    base: *mut u8,
     store: *const sift_pg_table::types::CSiftF2Store,
     cfg: *const c_void,
     with_time: bool,
-) -> *mut c_void {
+) -> *mut sift_abi::PgBitmapset {
     let mut ret_val = ptr::null_mut();
     unsafe {
         crate::pg_status(base.cast(), |eb| {
-            sift_rs_f2b_cfg_attrs(base, store, cfg, true, with_time, &mut ret_val, eb)
+            sift_rs_f2b_cfg_attrs(
+                base.cast(),
+                store,
+                cfg.cast(),
+                true,
+                with_time,
+                &mut ret_val,
+                eb,
+            )
         });
     }
-    ret_val
+    ret_val.cast()
 }
 pub unsafe extern "C" fn sift_f2s_index_attrs(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
-    cfg: *const c_void,
-) -> *mut c_void {
+    cfg: *const SiftF2ScopeCfg,
+) -> *mut sift_abi::PgBitmapset {
     let mut ret_val = ptr::null_mut();
     unsafe {
         crate::pg_status(base.cast(), |eb| {
-            sift_rs_f2b_cfg_attrs(base, store, cfg, false, false, &mut ret_val, eb)
+            sift_rs_f2b_cfg_attrs(
+                base.cast(),
+                store,
+                cfg.cast(),
+                false,
+                false,
+                &mut ret_val,
+                eb,
+            )
         });
     }
-    ret_val
+    ret_val.cast()
 }
 pub(crate) unsafe fn sift_f2s_predicate_col(
     rel: *mut sift_abi::HostRel,
@@ -173,24 +190,26 @@ pub(crate) unsafe fn sift_f2s_maps_count(
         crate::pg_status(rel.cast(), |eb| sift_rs_f2b_maps_count(p, s, sink, arg, eb));
     }
 }
-pub(crate) unsafe fn sift_f2s_maps_sort(cfg: *const c_void) -> *mut c_void {
+pub(crate) unsafe fn sift_f2s_maps_sort(
+    cfg: *const c_void,
+) -> *mut sift_abi::handles::Tuplesortstate {
     let mut ret_val = ptr::null_mut();
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_maps_sort(cfg, &mut ret_val, eb)
         });
     }
-    ret_val
+    ret_val.cast()
 }
 pub(crate) unsafe fn sift_f2s_maps_pick(
-    sort: *mut c_void,
+    sort: *mut sift_abi::handles::Tuplesortstate,
     store: *const sift_pg_table::types::CSiftF2Store,
     cfg: *mut c_void,
     maps: *mut c_void,
 ) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_maps_pick(sort, store, cfg, maps, eb)
+            sift_rs_f2b_maps_pick(sort.cast(), store, cfg, maps, eb)
         });
     }
 }
@@ -203,15 +222,21 @@ pub(crate) unsafe fn sift_f2s_maps_from_p1(
     let mut ret_val = false;
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_maps_from_p1(store, codecs, cfg, maps, &mut ret_val, eb)
+            sift_rs_f2b_maps_from_p1(store, codecs.cast(), cfg, maps.cast(), &mut ret_val, eb)
         });
     }
     ret_val
 }
-pub(crate) unsafe fn sift_f2s_maps_infer(scan: *mut c_void, cfg: *mut c_void, maps: *mut c_void) {
+pub(crate) unsafe fn sift_f2s_maps_infer(
+    scan: *mut sift_abi::HostIndexScan,
+    cfg: *mut c_void,
+    maps: *mut c_void,
+) {
     unsafe {
-        let rel = crate::scope::store::cursor_rel(scan.cast());
-        crate::pg_status(rel.cast(), |eb| sift_rs_f2b_maps_infer(scan, cfg, maps, eb));
+        let rel = crate::scope::store::common::cursor_rel(scan.cast());
+        crate::pg_status(rel.cast(), |eb| {
+            sift_rs_f2b_maps_infer(scan.cast(), cfg, maps, eb)
+        });
     }
 }
 pub(crate) unsafe fn sift_f2s_maps_want(

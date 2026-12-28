@@ -3,8 +3,7 @@ use crate::abi::bm::{
     SIFT_COL_MAX_COLS, SIFT_COLK_GROUP, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP,
     SIFT_SEG_LSTATS, ZONES_MAGIC, ZoneArraysC,
 };
-use crate::common::host_out;
-use crate::common::{align8, align8_u64};
+use crate::common::{align8, align8_u64, host_out};
 use crate::core::unit_read::sift_cunit_parse_head;
 use crate::core::{
     SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SIFT_COLZ_OVERFLOW, SiftCChunkC,
@@ -52,13 +51,7 @@ pub fn sift_lst_nsample(nsb: u32) -> u32 {
 }
 pub unsafe fn sift_col_leaf_stats_init(acc: *mut SiftColLeafStatsC) {
     let a = unsafe { &mut *acc };
-    *a = SiftColLeafStatsC {
-        min: i64::MAX,
-        max: i64::MIN,
-        has_range: true,
-        has_sum: true,
-        ..Default::default()
-    };
+    *a = sift_pg_base::req!(SiftColLeafStatsC; min: i64::MAX, max: i64::MIN, has_range: true, has_sum: true);
 }
 #[inline]
 fn kinds_exact_at(format: i32, def: &SiftColDef, nnull: u32, nvals: u32) -> bool {

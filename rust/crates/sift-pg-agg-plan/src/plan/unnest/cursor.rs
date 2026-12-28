@@ -1,6 +1,6 @@
 use crate::plan::bridge::support::{CSiftArrayLayout, opt_slice, opt_slice_mut};
 use crate::plan::common::{c_slice, c_slice_mut};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 pub use sift_pg_agg_exec::shared::plan::unnest_cursor::CSiftUnnestIn;
 use sift_planner::agg2::unnest_float_to_int;
 pub use sift_planner::unnest_exec::CSiftUnnestCursor;
@@ -257,7 +257,7 @@ pub unsafe fn sift_unnest_int_cells(
     lay_ptr: *const CSiftArrayLayout,
     bits: c_int,
     null_raises: bool,
-    cells: *mut c_void,
+    cells: *mut sift_abi::PgNode,
     valid: *const u64,
     poison: *mut u64,
 ) {

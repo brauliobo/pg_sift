@@ -155,9 +155,9 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
                 }
                 crate::leaf::pg::col_track_old_keys(
                     index.cast(),
-                    heap,
-                    ev.tg_relation,
-                    ev.tg_oldtable,
+                    heap.cast(),
+                    ev.tg_relation.cast(),
+                    ev.tg_oldtable.cast(),
                     !superseded,
                 )
             })();

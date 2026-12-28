@@ -148,7 +148,7 @@ unsafe fn table_entry_at<T: Copy>(
             ptr::from_ref(sec),
             base_off + u64::from(idx) * (size_of::<T>() as u64),
             size_of::<T>() as u64,
-            scratch.cast::<c_void>(),
+            scratch.cast(),
             err,
         ))?;
         Ok(scratch.cast_const())
@@ -355,14 +355,14 @@ unsafe fn footer_read(
             ptr::from_ref(s),
             s.len - 16,
             8,
-            f.as_mut_ptr().cast::<c_void>(),
+            f.as_mut_ptr().cast(),
             err,
         ))?;
         crate::check_status(sift_f2a_bytes_read(
             ptr::from_ref(s),
             s.len - 8,
             8,
-            ptr::from_mut(pool).cast::<c_void>(),
+            ptr::from_mut(pool).cast(),
             err,
         ))?;
         *count = f[0];
@@ -525,7 +525,7 @@ unsafe fn topk_unpack(
             ptr::from_ref(&m.topk),
             0,
             4,
-            ptr::from_mut(&mut raw_len).cast::<c_void>(),
+            ptr::from_mut(&mut raw_len).cast(),
             err,
         ))?;
         let clen = m.topk.len - 4;

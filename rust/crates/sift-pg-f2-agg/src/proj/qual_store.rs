@@ -1,4 +1,3 @@
-use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 struct ScopeSpecs {
     n: i32,
@@ -34,12 +33,12 @@ use crate::consts::{
     RELKIND_RELATION, SIFT_CCM_LAYER, SIFT_CCM_NONE, SIFT_CHINT_NUM64, SIFT_FORMAT2_MAJOR,
 };
 use crate::leaf::pg_req::{
-    SiftF2AsPgReq, f2_attr_info, f2_cur_mcxt, f2_mcxt_switch, f2_op_err, f2_palloc_in, f2_pstrdup,
-    f2_rel_close, f2_rel_fields, f2_rel_open, f2_type_oid, sift_f2as_attr_info,
-    sift_f2as_attr_number, sift_f2as_col_type, sift_f2as_detoast, sift_f2as_family_member,
-    sift_f2as_key_numeric, sift_f2as_kll, sift_f2as_numeric_datum, sift_f2as_numeric_leaf,
-    sift_f2as_parse_scope, sift_f2as_policy, sift_f2as_raise_error, sift_f2as_schema_create,
-    sift_f2as_skip_decl, sift_f2as_type_oid,
+    expr, f2_attr_info, f2_cur_mcxt, f2_mcxt_switch, f2_palloc_in, f2_pstrdup, f2_rel_close,
+    f2_rel_fields, f2_rel_open, f2_type_oid, scan, sift_f2as_attr_info, sift_f2as_attr_number,
+    sift_f2as_col_type, sift_f2as_detoast, sift_f2as_family_member, sift_f2as_key_numeric,
+    sift_f2as_kll, sift_f2as_numeric_datum, sift_f2as_numeric_leaf, sift_f2as_parse_scope,
+    sift_f2as_policy, sift_f2as_raise_error, sift_f2as_schema_create, sift_f2as_skip_decl,
+    sift_f2as_type_oid,
 };
 pub use crate::proj::am::*;
 pub use crate::proj::qual::*;
@@ -48,7 +47,6 @@ use crate::source::store_schema::{sift_f2_attr_lossless_str, sift_f2_store_attr_
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use core::slice;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
@@ -56,13 +54,10 @@ use sift_abi::col::{
 };
 use sift_abi::pg::{BLCKSZ, FLOAT4OID};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_agg_exec::abi::win_topn;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
-use sift_pg_agg_plan::plan::expr::lower;
-use sift_pg_base::guard;
-use sift_pg_col::am::index_options;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
+use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::root::rel::rel::{sift_f2_def_hint, sift_f2_def_kind};
 use sift_pg_f2_storage::storage::store::sift_f2_leaf_is_path;
 use sift_pg_table::am::router::sift_tbl_is_f2_oid;
@@ -76,28 +71,27 @@ pub unsafe extern "C" fn sift_f2_num64_cell(
     c: *mut CSiftCell,
 ) {
     unsafe {
-        pg_global::call(|eb| {
-            let old = f2_mcxt_switch(cx);
-            let mut nr = SiftF2AsPgReq::default().u64v(0, d as u64);
+        pg_rs_call(ptr::null_mut(), |eb| {
+            let old = f2_mcxt_switch(cx.cast());
+            let mut nr = expr::F2AsNumericDatum { datum: d as u64 };
             if sift_f2as_numeric_datum(&mut nr, eb) != SiftStatus::Ok {
                 let _ = f2_mcxt_switch(old);
                 return crate::common::err_status(eb);
             }
-            let num_d = nr.u64s[0];
-            let mut kr = SiftF2AsPgReq::default()
-                .i(1, i32::from(sc))
-                .u64v(0, d as u64);
+            let num_d = nr.datum;
+            let mut kr =
+                sift_pg_base::req!(expr::F2AsNumericLeaf; scale: i32::from(sc), datum: d as u64);
             if sift_f2as_numeric_leaf(&mut kr, eb) != SiftStatus::Ok {
                 let _ = f2_mcxt_switch(old);
                 return crate::common::err_status(eb);
             }
-            if kr.b[0] {
-                (*c).i = kr.i64s[0];
+            if kr.fits {
+                (*c).i = kr.key;
             } else {
-                let mut vr = SiftF2AsPgReq::default().u64v(0, num_d);
+                let mut vr = sift_pg_base::req!(expr::F2AsDetoast; datum: num_d);
                 let _ = sift_f2as_detoast(&mut vr, eb);
                 (*c).xp = num_d as usize as *const c_char;
-                (*c).xplen = vr.u32s[1];
+                (*c).xplen = vr.size;
                 (*c).isnull = true;
                 (*c).tag = SIFT_COLTAG_UNSURE;
             }
@@ -106,17 +100,17 @@ pub unsafe extern "C" fn sift_f2_num64_cell(
         });
     }
 }
-pub unsafe fn sift_r3_pg_store_num64_datum(k: i64, sc: u8, err: &mut SiftErrBuf) -> u64 {
-    let mut r = SiftF2AsPgReq::default().i(1, i32::from(sc)).i64v(0, k);
+pub unsafe fn sift_r3_pg_store_num64_datum(k: i64, sc: u8, err: *mut SiftErrBuf) -> u64 {
+    let mut r = sift_pg_base::req!(expr::F2AsKeyNumeric; scale: i32::from(sc), key: k);
     if unsafe { sift_f2as_key_numeric(&mut r, err) } != SiftStatus::Ok {
         return 0;
     }
-    r.u64s[0]
+    r.datum
 }
 pub unsafe extern "C" fn sift_f2_num64_datum(k: i64, sc: u8) -> usize {
     let mut out = 0usize;
     unsafe {
-        pg_global::call(|eb| {
+        pg_rs_call(ptr::null_mut(), |eb| {
             out = sift_r3_pg_store_num64_datum(k, sc, eb) as usize;
             crate::common::err_status(eb)
         });
@@ -136,7 +130,7 @@ pub unsafe fn sift_r3_rs_num64_exc_datum_inner(
             if len > 0 {
                 ptr::copy_nonoverlapping(p.cast::<u8>(), dst.cast::<u8>(), len as usize);
             }
-            guard::write_opt(out, (dst) as usize as u64);
+            sift_pg_base::guard::write_opt(out, dst as usize as u64);
         }
         crate::common::err_status(eb)
     }
@@ -148,7 +142,9 @@ pub unsafe extern "C" fn sift_f2_num64_exception_datum(
 ) -> usize {
     let mut out = 0u64;
     unsafe {
-        pg_global::call(|eb| sift_r3_rs_num64_exc_datum_inner(p, len, cx, &mut out, eb));
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_num64_exc_datum_inner(p, len, cx, &mut out, eb)
+        });
     }
     out as usize
 }
@@ -158,30 +154,28 @@ pub unsafe fn sift_r3_rs_store_scopes_inner(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut rfr = SiftF2AsPgReq::sub(3).p(0, rel);
-        if f2_op_err(2, &mut rfr, eb) != SiftStatus::Ok {
+        let (status, rfr_fields) = crate::leaf::pg_req::f2_rel_fields(rel.cast(), false, eb);
+        if status != SiftStatus::Ok {
             return crate::common::err_status(eb);
         }
-        let relid = rfr.u32s[0];
-        let rname = CStr::from_ptr(rfr.p[3].cast::<c_char>()).to_string_lossy();
+        let relid = rfr_fields.oid;
+        let rname = CStr::from_ptr(rfr_fields.name.cast::<c_char>()).to_string_lossy();
         let store = s.cast::<CSiftF2Store>();
         let scope_opt = (*store).opts.scope;
-        let mut pr = SiftF2AsPgReq::default().p(0, scope_opt);
+        let mut pr = sift_pg_base::req!(expr::F2AsParseScope; input: scope_opt.cast());
         if sift_f2as_parse_scope(&mut pr, eb) != SiftStatus::Ok {
             return crate::common::err_status(eb);
         }
-        let all = pr.p[2];
+        let all = pr.scope;
         if all.is_null() {
-            let serr = if !pr.p[1].is_null() {
-                CStr::from_ptr(pr.p[1].cast::<c_char>()).to_string_lossy()
+            let serr = if !pr.error.is_null() {
+                CStr::from_ptr(pr.error.cast::<c_char>()).to_string_lossy()
             } else {
                 std::borrow::Cow::Borrowed("invalid scope")
             };
             let msg =
                 CString::new(format!("scope of table \"{rname}\": {serr}")).unwrap_or_default();
-            let mut er = SiftF2AsPgReq::default()
-                .i(1, ERRCODE_INVALID_PARAMETER_VALUE as i32)
-                .p(0, msg.as_ptr().cast_mut());
+            let mut er = sift_pg_base::req!(expr::F2AsRaiseError; code: ERRCODE_INVALID_PARAMETER_VALUE as i32, message: (msg.as_ptr().cast_mut()).cast());
             return sift_f2as_raise_error(&mut er, eb);
         }
         let specs = all.cast::<ScopeSpecs>();
@@ -201,9 +195,9 @@ pub unsafe fn sift_r3_rs_store_scopes_inner(
             let att = if fk.is_null() {
                 0
             } else {
-                let mut ar = SiftF2AsPgReq::default().u(0, relid).p(0, fk.cast_mut());
+                let mut ar = sift_pg_base::req!(expr::F2AsAttrNumber; relation: relid, name: (fk.cast_mut()).cast());
                 let _ = sift_f2as_attr_number(&mut ar, eb);
-                ar.i32s[1]
+                ar.number
             };
             let member = if att > 0 && att <= natts {
                 *att_first.add(att as usize)
@@ -220,7 +214,7 @@ pub unsafe fn sift_r3_rs_store_scopes_inner(
                     "scope of table \"{rname}\" names the column \"{fks}\", which it does not have"
                 ))
                 .unwrap_or_default();
-                return crate::leaf::pg_req::f2_err_msg(ERRCODE_UNDEFINED_COLUMN, &msg, &mut *eb);
+                return crate::leaf::pg_req::f2_err_msg(ERRCODE_UNDEFINED_COLUMN, &msg, eb);
             }
             scopes
                 .cast::<sift_pg_table::common::CScopeDecl>()
@@ -241,12 +235,12 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut rfr = SiftF2AsPgReq::sub(3).p(0, rel);
-        if f2_op_err(2, &mut rfr, eb) != SiftStatus::Ok {
+        let (status, rfr_fields) = crate::leaf::pg_req::f2_rel_fields(rel.cast(), false, eb);
+        if status != SiftStatus::Ok {
             return crate::common::err_status(eb);
         }
-        let desc = rfr.p[1];
-        let rname = CStr::from_ptr(rfr.p[3].cast::<c_char>()).to_string_lossy();
+        let desc = rfr_fields.descriptor;
+        let rname = CStr::from_ptr(rfr_fields.name.cast::<c_char>()).to_string_lossy();
         let store = s.cast::<CSiftF2Store>();
         let ncols = (*store).ncols;
         let natts: c_int = (*store).natts;
@@ -267,24 +261,22 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
         let kinds: *const c_int = (*store).kinds;
         let scales: *const u8 = (*store).scales;
         for c in 0..ncols.max(0) as usize {
-            if sift_f2_leaf_is_path(s.cast(), c as i32) {
+            if sift_f2_leaf_is_path(s.cast(), c as c_int) {
                 *defs.add(c) = *path_def.add(c);
                 continue;
             }
             let la = *leaf_attno.add(c);
-            let mut ar = SiftF2AsPgReq::default().i(1, i32::from(la) - 1).p(0, desc);
+            let mut ar = sift_pg_base::req!(expr::F2AsAttrInfo; index: i32::from(la) - 1, descriptor: (desc).cast());
             if sift_f2as_attr_info(&mut ar, eb) != SiftStatus::Ok {
                 return crate::common::err_status(eb);
             }
             let mut typ = if *hints.add(c) == SIFT_CHINT_NUM64 {
                 SIFT_COLT_NUMERIC
             } else {
-                let br_oid = f2_type_oid(0, ar.u32s[0], ptr::null_mut(), eb);
-                let mut br = SiftF2AsPgReq::default();
-                br.u32s[1] = br_oid;
-                let mut tr = SiftF2AsPgReq::default().u(0, br.u32s[1]);
+                let br_oid = f2_type_oid(0, ar.type_id, ptr::null_mut(), eb);
+                let mut tr = sift_pg_base::req!(expr::F2AsColType; type_id: br_oid);
                 let _ = sift_f2as_col_type(&mut tr, eb);
-                tr.u32s[1] as u8
+                tr.column_type as u8
             };
             let kc = *kinds.add(c) as u32;
             if kc != SIFT_CELL_F8 && (typ == SIFT_COLT_FLOAT4 || typ == SIFT_COLT_FLOAT8) {
@@ -293,7 +285,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
             let st = if kc == SIFT_CELL_INT {
                 SIFT_COLS_INT
             } else if kc == SIFT_CELL_F8 {
-                if ar.u32s[0] == FLOAT4OID {
+                if ar.type_id == FLOAT4OID {
                     SIFT_COLS_F4
                 } else {
                     SIFT_COLS_F8
@@ -301,10 +293,9 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
             } else {
                 SIFT_COLS_STR
             };
-            let sr_p = f2_pstrdup(ptr::null_mut(), ar.p[1], &mut *eb);
-            let mut sr = SiftF2AsPgReq::default();
-            sr.p[1] = sr_p;
-            let flags = if kc == SIFT_CELL_STR && !sift_f2_attr_lossless_str(s, ar.p[2]) {
+            let sr_p = f2_pstrdup(ptr::null_mut(), ar.name.cast(), eb);
+            let flags = if kc == SIFT_CELL_STR && !sift_f2_attr_lossless_str(s, ar.attribute.cast())
+            {
                 SIFT_COLD_LOSSY
             } else {
                 0
@@ -323,14 +314,14 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
                 lanes: 0,
                 lane: 0,
                 _pad1: [0; 5],
-                name: sr.p[1].cast(),
+                name: sr_p.cast(),
             };
         }
-        let mut scr = SiftF2AsPgReq::default().i(1, ncols).p(0, cx).p(1, defs);
+        let mut scr = sift_pg_base::req!(expr::F2AsSchemaCreate; count: ncols, relation: (cx).cast(), options: (defs).cast());
         if sift_f2as_schema_create(&mut scr, eb) != SiftStatus::Ok {
             return crate::common::err_status(eb);
         }
-        let schema = scr.p[2].cast::<CSiftColSchema>();
+        let schema = scr.schema.cast::<CSiftColSchema>();
         (*store).schema = schema;
         let cp = f2_palloc_in(cx, 8, true, eb);
         let pol = f2_palloc_in(cx, ncols.max(1) as usize * 8, false, eb);
@@ -344,24 +335,24 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
             *names.add(c) = (*(*schema).cols.add(c)).name;
         }
         let mut cc_def = [0u8; 8];
-        let mut ccr = SiftF2AsPgReq::default()
-            .i(1, ncols)
-            .p(0, (*store).opts.compression)
-            .p(1, names)
-            .p(2, pol)
-            .p(3, cc_def.as_mut_ptr());
+        let mut ccr = expr::F2AsPolicy {
+            count: ncols,
+            relation: (*store).opts.compression.cast(),
+            schema: names.cast(),
+            keys: pol.cast(),
+            options: cc_def.as_mut_ptr().cast(),
+            ..Default::default()
+        };
         let st_cc = sift_f2as_policy(&mut ccr, eb);
         pfree(names.cast());
         if st_cc != SiftStatus::Ok {
             return crate::common::err_status(eb);
         }
-        if !ccr.p[4].is_null() {
-            let cerr = CStr::from_ptr(ccr.p[4].cast::<c_char>()).to_string_lossy();
+        if !ccr.policy.is_null() {
+            let cerr = CStr::from_ptr(ccr.policy.cast::<c_char>()).to_string_lossy();
             let msg = CString::new(format!("compression of table \"{rname}\": {cerr}"))
                 .unwrap_or_default();
-            let mut er = SiftF2AsPgReq::default()
-                .i(1, ERRCODE_INVALID_PARAMETER_VALUE as i32)
-                .p(0, msg.as_ptr().cast_mut());
+            let mut er = sift_pg_base::req!(expr::F2AsRaiseError; code: ERRCODE_INVALID_PARAMETER_VALUE as i32, message: (msg.as_ptr().cast_mut()).cast());
             return sift_f2as_raise_error(&mut er, eb);
         }
         (*store).comp_policy = cp;
@@ -381,11 +372,12 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
             if crate::common::err_failed(eb) {
                 return crate::common::err_status(eb);
             }
-            let mut kr = SiftF2AsPgReq::default()
-                .p(0, rel)
-                .p(1, (*store).att_first)
-                .p(2, sk_opt.cast_mut())
-                .p(3, sp);
+            let mut kr = expr::F2AsKll {
+                relation: rel.cast(),
+                options: (*store).att_first.cast(),
+                columns: sk_opt.cast_mut().cast(),
+                settings: sp.cast(),
+            };
             if sift_f2as_kll(&mut kr, eb) != SiftStatus::Ok {
                 return crate::common::err_status(eb);
             }
@@ -396,13 +388,12 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
         if !skip_opt.is_null() && *skip_opt != 0 {
             let sp = f2_palloc_in(cx, 16, true, eb);
             let decl = f2_palloc_in(cx, ncols.max(1) as usize, true, eb).cast::<u8>();
-            let mut sdr = SiftF2AsPgReq::sub(8).p(0, cx).p(2, skip_opt.cast_mut());
-            let _ = f2_op_err(0, &mut sdr, eb);
+            let option = f2_pstrdup(cx.cast(), skip_opt.cast(), eb);
             if crate::common::err_failed(eb) {
                 return crate::common::err_status(eb);
             }
             sp.cast::<SkipPolicy>().write(SkipPolicy {
-                source: sdr.p[1],
+                source: option.cast(),
                 decl,
             });
             let att_first: *const c_int = (*store).att_first;
@@ -434,23 +425,24 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
                     (start, p.offset_from(start) as usize)
                 };
                 let mut p_mut = p.cast::<c_char>();
-                let mut tr = SiftF2AsPgReq::default().p(0, (&raw mut p_mut));
+                let mut tr =
+                    sift_pg_base::req!(expr::F2AsSkipDecl; declaration: (&raw mut p_mut).cast());
                 let _ = sift_f2as_skip_decl(&mut tr, eb);
                 p = p_mut.cast::<u8>();
-                let fl = tr.u32s[0] as u8;
+                let fl = tr.count as u8;
                 if fl == 0 || nl == 0 {
                     continue;
                 }
-                let needle = slice::from_raw_parts(ns, nl);
+                let needle = core::slice::from_raw_parts(ns, nl);
                 let mut td_n = 0;
                 if natts > 0 {
-                    let (_, ar0) = f2_attr_info(desc, 0, &mut *eb);
-                    td_n = ar0.i32s[5];
+                    let (_, ar0) = f2_attr_info(desc.cast(), 0, eb);
+                    td_n = ar0.columns;
                 }
                 for a in 1..=td_n {
-                    let (_, ar) = f2_attr_info(desc, a - 1, &mut *eb);
-                    if !ar.b[1] && *att_first.add(a as usize) >= 0 {
-                        let an = CStr::from_ptr(ar.p[1].cast::<c_char>()).to_bytes();
+                    let (_, ar) = f2_attr_info(desc.cast(), a - 1, eb);
+                    if !ar.dropped && *att_first.add(a as usize) >= 0 {
+                        let an = CStr::from_ptr(ar.name.cast::<c_char>()).to_bytes();
                         if an == needle {
                             *decl.add(*att_first.add(a as usize) as usize) |= fl;
                             any = true;
@@ -467,13 +459,12 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
         let paths_opt: *const c_char = (*store).opts.paths;
         if !paths_opt.is_null() && *paths_opt != 0 {
             let sh = f2_palloc_in(cx, 16, true, eb);
-            let mut sdr = SiftF2AsPgReq::sub(8).p(0, cx).p(2, paths_opt.cast_mut());
-            let _ = f2_op_err(0, &mut sdr, eb);
+            let option = f2_pstrdup(cx.cast(), paths_opt.cast(), eb);
             if crate::common::err_failed(eb) {
                 return crate::common::err_status(eb);
             }
             sh.cast::<PathPolicy>().write(PathPolicy {
-                source: sdr.p[1],
+                source: option.cast(),
                 automatic: CStr::from_ptr(paths_opt).to_bytes() == b"auto",
             });
             (*store).shred = sh;
@@ -490,27 +481,23 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
             if *att_first.add(a) < 0 {
                 continue;
             }
-            let (_, ar) = f2_attr_info(desc, (a - 1) as i32, &mut *eb);
-            let mut ocr = SiftF2AsPgReq::default().i(1, 8).u(0, ar.u32s[0]);
+            let (_, ar) = f2_attr_info(desc.cast(), (a - 1) as c_int, eb);
+            let mut ocr = sift_pg_base::req!(expr::F2AsTypeOid; kind: 8, oid: ar.type_id);
             let _ = sift_f2as_type_oid(&mut ocr, eb);
-            let oc = ocr.u32s[1];
+            let oc = ocr.result;
             if oc != 0 {
-                ocr.i32s[1] = 5; // get_opclass_family
-                ocr.u32s[0] = oc;
+                ocr.kind = 5; // get_opclass_family
+                ocr.oid = oc;
                 let _ = sift_f2as_type_oid(&mut ocr, eb);
-                let fam = ocr.u32s[1];
-                ocr.i32s[1] = 6; // get_opclass_input_type
-                ocr.u32s[0] = oc;
+                let fam = ocr.result;
+                ocr.kind = 6; // get_opclass_input_type
+                ocr.oid = oc;
                 let _ = sift_f2as_type_oid(&mut ocr, eb);
-                let inp = ocr.u32s[1];
-                let mut mr = SiftF2AsPgReq::default()
-                    .u(0, fam)
-                    .u(1, inp)
-                    .u(2, inp)
-                    .i(1, 3);
+                let inp = ocr.result;
+                let mut mr = sift_pg_base::req!(expr::F2AsFamilyMember; family: fam, left_type: inp, right_type: inp, strategy: 3);
                 let _ = sift_f2as_family_member(&mut mr, eb);
                 *opf.add(a) = fam;
-                *eq.add(a) = mr.u32s[3];
+                *eq.add(a) = mr.operator;
             }
         }
         crate::common::err_status(eb)
@@ -518,29 +505,34 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
 }
 /* ---- SiftStoreOps vtable Rust implementations ---- */
 pub unsafe extern "C" fn sift_r3_rs_f2_owns_rel(relid: u32, is_table: bool) -> bool {
-    unsafe {
-        let rk = get_rel_relkind(relid);
-        if is_table {
-            (rk == RELKIND_RELATION as core::ffi::c_char
-                || rk == RELKIND_MATVIEW as core::ffi::c_char)
-                && sift_tbl_is_f2_oid(relid)
-        } else if rk == RELKIND_INDEX as core::ffi::c_char {
-            let mut r = SiftF2AsPgReq::sub(8).u(0, relid);
-            pg_global::call(|eb| f2_op_err(3, &mut r, eb));
-            r.i32s[1] == SIFT_FORMAT2_MAJOR && !sift_col_index_stale(relid)
-        } else {
-            false
-        }
+    let rk = unsafe { get_rel_relkind(relid) };
+    if is_table {
+        (rk == RELKIND_RELATION as core::ffi::c_char || rk == RELKIND_MATVIEW as core::ffi::c_char)
+            && unsafe { sift_tbl_is_f2_oid(relid) }
+    } else if rk == RELKIND_INDEX as core::ffi::c_char {
+        let mut r_index1: i32 = Default::default();
+        unsafe {
+            pg_rs_call(ptr::null_mut(), |eb| {
+                scan::sift_pg_f2scan_col_index_oid_engine(relid, &raw mut r_index1, eb)
+            })
+        };
+        r_index1 == SIFT_FORMAT2_MAJOR && !unsafe { sift_col_index_stale(relid) }
+    } else {
+        false
     }
 }
 pub unsafe extern "C" fn sift_r3_rs_f2_schema(
     relid: u32,
     is_table: bool,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::SiftStoreSchema,
 ) -> bool {
     unsafe {
-        pg_global::call(|eb| {
-            let Some((rel, st)) = crate::leaf::pg_req::f2_open_and_op3(relid, 2, eb) else {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            let Some((rel, st)) = crate::leaf::pg_req::f2_open_relation_with(
+                relid,
+                scan::sift_pg_f2scan_f2_store_open,
+                eb,
+            ) else {
                 return crate::common::err_status(eb);
             };
             let store = st.cast::<CSiftF2Store>();
@@ -548,9 +540,14 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
             let paths = if !is_table || paths_ptr.is_null() {
                 true
             } else {
-                let mut pr = SiftF2AsPgReq::sub(9).ptrs((rel, st));
-                let _ = f2_op_err(3, &mut pr, eb);
-                pr.b[0]
+                let mut pr_flag0: bool = Default::default();
+                let _ = scan::sift_pg_f2scan_tbl_f2_paths_ready(
+                    rel.cast(),
+                    st.cast(),
+                    &raw mut pr_flag0,
+                    eb,
+                );
+                pr_flag0
             };
             let schema: *const CSiftColSchema = (*store).schema;
             let ncols = (*schema).ncols;
@@ -562,8 +559,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
                 f2_palloc_in(ptr::null_mut(), ncols.max(1) as usize * 4, false, eb).cast::<c_int>();
             let hints =
                 f2_palloc_in(ptr::null_mut(), ncols.max(1) as usize, false, eb).cast::<u8>();
-            let mut cr = SiftF2AsPgReq::sub(1).i(1, 0).i(2, 0).p(0, rel);
-            let _ = f2_op_err(2, &mut cr, eb);
+            let _ = scan::sift_pg_f2scan_i32(rel.cast(), 0, 0, eb);
             if crate::common::err_failed(eb) {
                 return crate::common::err_status(eb);
             }
@@ -572,19 +568,19 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
                 *nleaves.add(a) = if !paths && *path_first.add(a) >= 0 {
                     1
                 } else {
-                    sift_f2_store_attr_leaves(st, a as i32)
+                    sift_f2_store_attr_leaves(st.cast(), a as c_int)
                 };
             }
             let st_kinds: *const c_int = (*store).kinds;
             let st_hints: *const u8 = (*store).hints;
             for c in 0..ncols.max(0) as usize {
                 let cd = (*schema).cols.add(c);
-                *kinds.add(c) = if (c as i32) < st_ncols {
+                *kinds.add(c) = if (c as c_int) < st_ncols {
                     *st_kinds.add(c)
                 } else {
                     sift_f2_def_kind(cd.cast())
                 };
-                *hints.add(c) = if (c as i32) < st_ncols {
+                *hints.add(c) = if (c as c_int) < st_ncols {
                     *st_hints.add(c)
                 } else {
                     sift_f2_def_hint(cd.cast())
@@ -607,8 +603,8 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
             } else {
                 ptr::null_mut()
             };
-            out.cast::<win_topn::CSiftStoreSchema>()
-                .write(win_topn::CSiftStoreSchema {
+            out.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreSchema>()
+                .write(sift_pg_agg_exec::abi::win_topn::CSiftStoreSchema {
                     natts,
                     is_table,
                     has_jsonb: (*store).has_jsonb,
@@ -629,19 +625,27 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
 pub unsafe extern "C" fn sift_r3_rs_f2_card_leaf(relid: u32, col: c_int) -> c_int {
     let mut lf = -1;
     unsafe {
-        pg_global::call(|eb| {
-            let mut mr = SiftF2AsPgReq::sub(10).u(0, relid);
-            if f2_op_err(3, &mut mr, eb) != SiftStatus::Ok {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            let mut mr_oid0: u32 = relid;
+            if scan::sift_pg_f2scan_rel_must_exist(&raw mut mr_oid0, eb) != SiftStatus::Ok {
                 return crate::common::err_status(eb);
             }
-            let ir = f2_rel_open(1, mr.u32s[0], 1, eb);
+            let ir = f2_rel_open(1, mr_oid0, 1, eb);
             if ir.is_null() {
                 return crate::common::err_status(eb);
             }
-            let mut cr = SiftF2AsPgReq::sub(1).p(0, ir);
-            if f2_op_err(3, &mut cr, eb) == SiftStatus::Ok {
-                let r_rel = cr.p[1];
-                let natts: c_int = (*r_rel.cast::<index_options::CSiftColRel>()).natts;
+            let mut cr_ptr1: *mut u8 = core::ptr::null_mut();
+            if scan::sift_pg_f2scan_col_rel_private(
+                ir.cast(),
+                (&raw mut cr_ptr1).cast(),
+                Default::default(),
+                Default::default(),
+                eb,
+            ) == SiftStatus::Ok
+            {
+                let r_rel = cr_ptr1;
+                let natts: c_int =
+                    (*r_rel.cast::<sift_pg_col::am::index_options::CSiftColRel>()).natts;
                 if col >= 0 && col < natts {
                     let first: *const c_int = (*r_rel.cast::<CSiftColRelPrefix>()).first;
                     lf = *first.add((col + 1) as usize);
@@ -661,28 +665,50 @@ struct F2AsStatsMemo {
     _pad: u32,
     stats: StoreStats,
 }
-pub unsafe extern "C" fn sift_r3_rs_f2_stats(relid: u32, is_table: bool, out: *mut c_void) -> bool {
-    let store_stats = out.cast::<StoreStats>();
+pub unsafe extern "C" fn sift_r3_rs_f2_stats(
+    relid: u32,
+    is_table: bool,
+    out: *mut sift_abi::handles::SiftStoreStats,
+) -> bool {
     unsafe {
-        pg_global::call(|eb| {
-            let mut hr = SiftF2AsPgReq::sub(13).u64v(0, size_of::<F2AsStatsMemo>() as u64);
-            if f2_op_err(4, &mut hr, eb) != SiftStatus::Ok {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            let mut hr_ptr0: *mut u8 = core::ptr::null_mut();
+            let mut hr_ptr1: *mut u8 = core::ptr::null_mut();
+            if scan::sift_pg_f2scan_col_plan_memo(
+                (&raw mut hr_ptr0).cast(),
+                (&raw mut hr_ptr1).cast(),
+                size_of::<F2AsStatsMemo>() as u64,
+                eb,
+            ) != SiftStatus::Ok
+            {
                 return crate::common::err_status(eb);
             }
-            let cx = hr.p[0];
-            let ht = hr.p[1];
-            let (mut inval, mut cid) = (0u64, 0u32);
+            let cx = hr_ptr0;
+            let ht = hr_ptr1;
+            let mut inval = 0u64;
+            let mut cid = 0u32;
             if !ht.is_null() {
-                let mut fr = SiftF2AsPgReq::sub(14).p(0, ht).u(0, relid).b(0, is_table);
-                if f2_op_err(4, &mut fr, eb) != SiftStatus::Ok {
+                let mut fr_ptr1 = core::ptr::null_mut();
+                let mut fr_oid1: u32 = Default::default();
+                let mut fr_value0: u64 = Default::default();
+                if scan::sift_pg_f2scan_col_plan_memo_find_rel(
+                    ht.cast(),
+                    &raw mut fr_ptr1,
+                    is_table,
+                    relid,
+                    &raw mut fr_oid1,
+                    &raw mut fr_value0,
+                    eb,
+                ) != SiftStatus::Ok
+                {
                     return crate::common::err_status(eb);
                 }
-                inval = fr.u64s[0];
-                cid = fr.u32s[1];
-                if !fr.p[1].is_null() {
-                    let e = &*fr.p[1].cast::<F2AsStatsMemo>();
+                inval = fr_value0;
+                cid = fr_oid1;
+                if !fr_ptr1.is_null() {
+                    let e = &*fr_ptr1.cast::<F2AsStatsMemo>();
                     if e.inval == inval && e.cid == cid {
-                        store_stats.write(e.stats);
+                        out.cast::<StoreStats>().write(e.stats);
                         return SiftStatus::Ok;
                     }
                 }
@@ -691,47 +717,67 @@ pub unsafe extern "C" fn sift_r3_rs_f2_stats(relid: u32, is_table: bool, out: *m
             if rel.is_null() {
                 return crate::common::err_status(eb);
             }
-            let mut synr = SiftF2AsPgReq::sub(12).p(0, rel);
-            if f2_op_err(4, &mut synr, eb) != SiftStatus::Ok {
+            let mut synr_flag0: bool = Default::default();
+            let mut synr_value0: u64 = Default::default();
+            if scan::sift_pg_f2scan_col_plan_synopsis_stats(
+                rel.cast(),
+                &raw mut synr_flag0,
+                &raw mut synr_value0,
+                eb,
+            ) != SiftStatus::Ok
+            {
                 return crate::common::err_status(eb);
             }
             let mut af = 0.0f64;
-            let live = if synr.b[0] {
-                synr.u64s[0] as f64
+            let live = if synr_flag0 {
+                synr_value0 as f64
             } else {
-                let mut pr = SiftF2AsPgReq::sub(5).i(1, 1).p(0, rel);
-                if f2_op_err(4, &mut pr, eb) != SiftStatus::Ok {
+                let mut pr_ptr3: *mut u8 = core::ptr::null_mut();
+                if scan::sift_pg_f2scan_plan_cache_get_plan(
+                    rel.cast(),
+                    (&raw mut pr_ptr3).cast(),
+                    eb,
+                ) != SiftStatus::Ok
+                {
                     return crate::common::err_status(eb);
                 }
-                let mut pl = pr.p[3];
+                let mut pl = pr_ptr3;
                 if !is_table {
-                    let mut tr = SiftF2AsPgReq::sub(8).ptrs((
-                        rel,
-                        &raw mut pl,
+                    let mut tr_float0: f64 = Default::default();
+                    let _ = scan::sift_pg_f2scan_plan_tail_stats(
+                        rel.cast(),
+                        (&raw mut pl).cast(),
                         if !cx.is_null() {
-                            cx
+                            cx.cast()
                         } else {
                             f2_cur_mcxt().cast()
                         },
-                    ));
-                    let _ = f2_op_err(4, &mut tr, eb);
-                    af = tr.f64s[0];
+                        &raw mut tr_float0,
+                        eb,
+                    );
+                    af = tr_float0;
                 }
                 let plan = pl.cast::<sift_pg_table::types::CPlanSnapshot>();
                 let tr = (*plan).total_rows;
                 let td = (*plan).total_dead;
                 (tr - td.min(tr)) as f64
             };
-            let mut rfr = SiftF2AsPgReq::sub(3).b(0, true).p(0, rel);
-            let _ = f2_op_err(2, &mut rfr, eb);
+            let (_, rfr_fields) = crate::leaf::pg_req::f2_rel_fields(rel.cast(), true, eb);
             let mut av = 1.0f64;
             if !is_table {
-                let mut hor = SiftF2AsPgReq::sub(0).i(1, 1).i(2, 0).u(0, rfr.u32s[1]);
-                if f2_op_err(2, &mut hor, eb) == SiftStatus::Ok {
-                    let hr_rel = hor.p[0];
+                let mut hor_ptr0: *mut u8 = core::ptr::null_mut();
+                if scan::sift_pg_f2scan_relation_open(
+                    (&raw mut hor_ptr0).cast(),
+                    rfr_fields.heap_oid,
+                    1,
+                    0,
+                    eb,
+                ) == SiftStatus::Ok
+                {
+                    let hr_rel = hor_ptr0;
                     let (_, hrf) = f2_rel_fields(hr_rel.cast(), false, eb);
-                    av = if hrf.u32s[2] > 0 {
-                        (f64::from(hrf.u32s[3]) / f64::from(hrf.u32s[2])).min(1.0)
+                    av = if hrf.pages > 0 {
+                        (f64::from(hrf.visible_pages) / f64::from(hrf.pages)).min(1.0)
                     } else {
                         0.0
                     };
@@ -740,22 +786,28 @@ pub unsafe extern "C" fn sift_r3_rs_f2_stats(relid: u32, is_table: bool, out: *m
             }
             let stats = StoreStats {
                 live_rows: live,
-                stored_bytes: rfr.u64s[0] * BLCKSZ as u64,
+                stored_bytes: rfr_fields.blocks * BLCKSZ as u64,
                 allvis_frac: av,
                 row_frac: 0.0,
                 addr_frac: af,
             };
-            store_stats.write(stats);
+            out.cast::<StoreStats>().write(stats);
             let _ = f2_rel_close(0, rel, 1, eb);
             if !ht.is_null() {
                 let mut mk = 0u64;
-                let mut er = SiftF2AsPgReq::sub(15)
-                    .p(0, ht)
-                    .u(0, relid)
-                    .b(0, is_table)
-                    .p(2, &raw mut mk);
-                if f2_op_err(4, &mut er, eb) == SiftStatus::Ok && !er.p[1].is_null() {
-                    let e = &mut *er.p[1].cast::<F2AsStatsMemo>();
+                let mut er_ptr1 = core::ptr::null_mut();
+                let mut er_ptr2: *mut core::ffi::c_void = (&raw mut mk).cast();
+                if scan::sift_pg_f2scan_col_plan_rel_key(
+                    ht.cast(),
+                    &raw mut er_ptr1,
+                    (&raw mut er_ptr2).cast(),
+                    is_table,
+                    relid,
+                    eb,
+                ) == SiftStatus::Ok
+                    && !er_ptr1.is_null()
+                {
+                    let e = &mut *er_ptr1.cast::<F2AsStatsMemo>();
                     e.key = mk;
                     e.inval = inval;
                     e.cid = cid;
@@ -768,33 +820,43 @@ pub unsafe extern "C" fn sift_r3_rs_f2_stats(relid: u32, is_table: bool, out: *m
     true
 }
 pub unsafe extern "C" fn sift_r3_rs_f2_open(
-    es: *mut c_void,
-    in_p: *const c_void,
-    q: *const c_void,
+    es: *mut sift_abi::PgExecutorState,
+    in_p: *const sift_abi::handles::SiftAggInput,
+    q: *const sift_abi::handles::SiftAggVexpr,
     s: bool,
 ) -> *mut c_void {
+    let is_table: bool = unsafe {
+        (*in_p.cast::<sift_pg_agg_exec::shared::plan::expr_lower::CSiftAggInput>()).is_table
+    };
+    let mut r_ptr3: *mut u8 = core::ptr::null_mut();
     unsafe {
-        let is_table: bool = (*in_p.cast::<lower::CSiftAggInput>()).is_table;
-        let mut r =
-            SiftF2AsPgReq::sub(13)
-                .b(0, is_table)
-                .b(1, s)
-                .ptrs((es, in_p.cast_mut(), q.cast_mut()));
-        pg_global::call(|eb| f2_op_err(11, &mut r, eb));
-        r.p[3]
-    }
+        pg_rs_call(ptr::null_mut(), |eb| {
+            scan::sift_pg_f2scan_value_11_13(
+                es.cast(),
+                (in_p.cast_mut()).cast(),
+                (q.cast_mut()).cast(),
+                (&raw mut r_ptr3).cast(),
+                is_table,
+                s,
+                eb,
+            )
+        })
+    };
+    r_ptr3.cast()
 }
 pub unsafe extern "C" fn sift_r3_rs_f2_cached_open(relid: u32) -> bool {
     let mut c = false;
     unsafe {
-        pg_global::call(|eb| {
+        pg_rs_call(ptr::null_mut(), |eb| {
             let rel = f2_rel_open(0, relid, 1, eb);
             if rel.is_null() {
                 return crate::common::err_status(eb);
             }
-            let mut cr = SiftF2AsPgReq::sub(9).p(0, rel);
-            if f2_op_err(4, &mut cr, eb) == SiftStatus::Ok {
-                c = cr.b[0];
+            let mut cr_flag0: bool = Default::default();
+            if scan::sift_pg_f2scan_plan_cache_open_cached(rel.cast(), &raw mut cr_flag0, eb)
+                == SiftStatus::Ok
+            {
+                c = cr_flag0;
             }
             f2_rel_close(0, rel, 1, eb)
         });

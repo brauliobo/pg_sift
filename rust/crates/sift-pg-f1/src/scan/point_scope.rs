@@ -25,7 +25,6 @@ use sift_abi::col::{
 use sift_abi::ffi::{CItemPointerData, CSiftScopePair};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 pub unsafe fn scan_ptid_merge_runs(a: *mut u64, n: u32) {
     let len = n as usize;
     if len <= 1 {
@@ -180,7 +179,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
             let mut got = 0u32;
             let st = crate::guard::run_ffi(&mut eb, || {
                 crate::seg::points_stream::sift_rs_cseg_point_stream_next(
-                    c.ps,
+                    c.ps.cast(),
                     buf.as_mut_ptr(),
                     want,
                     &mut got,
@@ -342,7 +341,7 @@ pub unsafe fn sift_rs_scope_columns(
     kept: *mut c_int,
     all: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(scope_columns_try(index, key_name, kept, all)) }?;
+    crate::guard::call_host(|eb| unsafe { scope_columns_try(index, key_name, kept, all, eb) })?;
     Ok(())
 }
 #[derive(Debug)]

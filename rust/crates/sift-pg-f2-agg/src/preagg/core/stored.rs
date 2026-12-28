@@ -37,6 +37,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
+use sift_abi::handles::{ScanKeyData, SiftColSchema, SiftScopeRouter};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::source_rank::{collect_global_member_skips, stored_try_precheck_reason};
@@ -45,7 +46,6 @@ use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_tak
 use sift_pg_agg_plan::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_wants_part;
@@ -72,7 +72,7 @@ pub(super) unsafe fn note_preagg_fallback(pa: *mut CSiftAggPreagg, why: u32) {
 pub unsafe extern "C" fn sift_agg_preagg_attach(
     pa: *mut CSiftAggPreagg,
     heap: *mut HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
 ) {
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sift_agg_preagg_attach(
                 err,
             ) && !has_err(err)
             {
-                par.base = base;
+                par.base = base.cast();
                 if !sr.derived_quals_implied && !sr.vqual.is_null() {
                     let res = stored_residual_inner(&par.stored, par.spec, err);
                     return_on_error!(err);
@@ -107,7 +107,7 @@ pub unsafe extern "C" fn sift_agg_preagg_attach(
                         let mut ok = true;
                         for i in 0..nq {
                             if !compile_qual_inner(
-                                pg_list_nth((*res).vqual.cast(), i),
+                                pg_list_nth((*res).vqual.cast(), i).cast(),
                                 sq.add(i as usize),
                                 &mut nleaves,
                                 err,
@@ -214,7 +214,7 @@ unsafe fn tracked_part_visible(
 pub unsafe extern "C" fn sift_agg_preagg_try_part(
     pa: *mut CSiftAggPreagg,
     part: *const SiftPartDesc,
-    schema: *const c_void,
+    schema: *const SiftColSchema,
     visible: bool,
 ) -> bool {
     unsafe {
@@ -364,11 +364,11 @@ unsafe fn row_open_month_partner(
                     }
                     continue;
                 }
-                let mut st: CSiftPreaggStored = FromZeros::new_zeroed();
+                let mut st: CSiftPreaggStored = core::mem::zeroed();
                 if !stored_open_inner(
                     &mut st,
                     heap,
-                    par.base,
+                    par.base.cast(),
                     ixoid,
                     (*par.spec).fact_quals,
                     -1,
@@ -714,7 +714,7 @@ unsafe fn fold_global(
         let Some((ns, ng)) = collect_global_member_skips(&chk, members as usize, skip_sl) else {
             return false;
         };
-        *nskip = ns as i32;
+        *nskip = ns as c_int;
         let mut offer = *filter;
         offer.desc = ptr::addr_of!((*global).part).cast();
         if !fold_derived(FoldDerivedArgs {
@@ -740,7 +740,7 @@ unsafe fn fold_global(
 pub(crate) struct PreaggCoverInnerArgs {
     pub(crate) pa: *mut CSiftAggPreagg,
     pub(crate) heap: *mut HostRel,
-    pub(crate) base: *mut c_void,
+    pub(crate) base: *mut u8,
     pub(crate) snap: *mut sift_abi::HostSnap,
     pub(crate) router: *const c_void,
     pub(crate) preds: *const SiftColPred,
@@ -778,7 +778,7 @@ pub(crate) unsafe fn preagg_cover_inner(
         if !pg_env().in_recovery && sift_stage_has_pending(base.cast()) {
             sift_pg_pp_call_c(
                 17,
-                base,
+                base.cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -810,7 +810,7 @@ pub(crate) unsafe fn preagg_cover_inner(
         let units = live_parts_inner(LivePartsInnerArgs {
             stored: &mut par.stored,
             heap,
-            base,
+            base: base.cast(),
             store,
             plan: &mut plan,
             filter: &filter,
@@ -889,9 +889,9 @@ pub(crate) unsafe fn preagg_cover_inner(
 pub unsafe extern "C" fn sift_agg_preagg_cover(
     pa: *mut CSiftAggPreagg,
     heap: *mut HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
-    router: *const c_void,
+    router: *const SiftScopeRouter,
     preds: *const SiftColPred,
     npreds: c_int,
     skip: *mut *const u64,
@@ -902,9 +902,9 @@ pub unsafe extern "C" fn sift_agg_preagg_cover(
             preagg_cover_inner(PreaggCoverInnerArgs {
                 pa,
                 heap,
-                base,
+                base: base.cast(),
                 snap,
-                router,
+                router: router.cast(),
                 preds,
                 npreds,
                 skip,
@@ -919,8 +919,8 @@ pub unsafe extern "C" fn sift_agg_preagg_index_cover(
     heap: *mut HostRel,
     index: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
-    router: *const c_void,
-    keys: *const c_void,
+    router: *const SiftScopeRouter,
+    keys: *const ScanKeyData,
     nkeys: c_int,
     skip: *mut *const u64,
     nskip: *mut c_int,
@@ -936,7 +936,7 @@ pub unsafe extern "C" fn sift_agg_preagg_index_cover(
             let mut quals = CSiftStoreQuals::default();
             quals.possible = true;
             if nkeys > 0 && !(*(*pa).spec).derived_quals_implied {
-                quals = scan_preds_inner(index.cast(), keys, nkeys, err);
+                quals = scan_preds_inner(index, keys.cast(), nkeys, err);
                 return_on_error!(err, ptr::null());
             }
             if !quals.possible || quals.recheck {
@@ -947,7 +947,7 @@ pub unsafe extern "C" fn sift_agg_preagg_index_cover(
                 heap,
                 base: index.cast(),
                 snap,
-                router,
+                router: router.cast(),
                 preds: quals.preds,
                 npreds: quals.npreds,
                 skip,

@@ -24,14 +24,14 @@ request!(
         &raw mut a.scan,
         &raw mut a.scan_ok,
         &raw mut a.rows,
-        &raw mut a.state,
-        &raw mut a.snapshot,
-        &raw mut a.outer,
-        &raw mut a.inner,
-        &raw mut a.plan,
-        &raw mut a.statement,
-        &raw mut a.quals,
-        &raw mut a.relation,
+        (&raw mut a.state).cast(),
+        (&raw mut a.snapshot).cast(),
+        (&raw mut a.outer).cast(),
+        (&raw mut a.inner).cast(),
+        (&raw mut a.plan).cast(),
+        (&raw mut a.statement).cast(),
+        (&raw mut a.quals).cast(),
+        (&raw mut a.relation).cast(),
         &raw mut a.tag,
         err
     )
@@ -59,17 +59,17 @@ request!(
         &raw mut a.returns_set,
         &raw mut a.recheck_or_backward,
         &raw mut a.parallel,
-        &raw mut a.state,
+        (&raw mut a.state).cast(),
         &raw mut a.child_or_index,
-        &raw mut a.relation,
-        &raw mut a.inputs,
+        (&raw mut a.relation).cast(),
+        (&raw mut a.inputs).cast(),
         &raw mut a.index_quals,
-        &raw mut a.identity,
+        (&raw mut a.identity).cast(),
         &raw mut a.children,
         &raw mut a.oid0,
         &raw mut a.kind,
         &raw mut a.bitmap_kind,
-        a.keys,
+        a.keys.cast(),
         err
     )
 );
@@ -90,12 +90,12 @@ request!(
     } | a,
     err | sift_ca_predicate(
         &raw mut a.flag0,
-        &raw mut a.arg0,
-        &raw mut a.arg1,
-        &raw mut a.arg2,
-        &raw mut a.arg3,
-        &raw mut a.arg4,
-        &raw mut a.arg5,
+        (&raw mut a.arg0).cast(),
+        (&raw mut a.arg1).cast(),
+        (&raw mut a.arg2).cast(),
+        (&raw mut a.arg3).cast(),
+        (&raw mut a.arg4).cast(),
+        (&raw mut a.arg5).cast(),
         &raw mut a.index0,
         &raw mut a.index1,
         &raw mut a.oid0,
@@ -124,7 +124,7 @@ request!(
         &raw mut a.flag1,
         &raw mut a.flag2,
         &raw mut a.flag3,
-        a.arg0,
+        a.arg0.cast(),
         &raw mut a.index0,
         &raw mut a.index1,
         &raw mut a.oid0,
@@ -155,16 +155,16 @@ request!(
         &raw mut a.quiet_targets,
         &raw mut a.has_pruning,
         &raw mut a.sort_or_gather,
-        &raw mut a.plan,
-        &raw mut a.external_params,
-        &raw mut a.left,
-        &raw mut a.right,
-        &raw mut a.targets,
-        &raw mut a.quals,
-        &raw mut a.init_plans,
+        (&raw mut a.plan).cast(),
+        (&raw mut a.external_params).cast(),
+        (&raw mut a.left).cast(),
+        (&raw mut a.right).cast(),
+        (&raw mut a.targets).cast(),
+        (&raw mut a.quals).cast(),
+        (&raw mut a.init_plans).cast(),
         &raw mut a.pruning_or_params,
         &raw mut a.index0,
-        a.external_params
+        a.external_params.cast()
     )
 );
 request!(
@@ -195,12 +195,12 @@ request!(
         &raw mut a.aggregate,
         &raw mut a.two_level,
         &raw mut a.first,
-        &raw mut a.plan,
+        (&raw mut a.plan).cast(),
         &raw mut a.arg1,
         &raw mut a.expressions,
         &raw mut a.secondary,
-        &raw mut a.keys,
-        &raw mut a.ordering,
+        (&raw mut a.keys).cast(),
+        (&raw mut a.ordering).cast(),
         &raw mut a.chain_or_operators,
         &raw mut a.index0,
         &raw mut a.option,
@@ -222,10 +222,10 @@ request!(
         count: i32
     } | a,
     _err | sift_ca_ordering(
-        &raw mut a.plan,
+        (&raw mut a.plan).cast(),
         &raw mut a.columns,
         &raw mut a.operators,
-        &raw mut a.collations,
+        (&raw mut a.collations).cast(),
         &raw mut a.count,
         a.ordering
     )
@@ -240,7 +240,7 @@ request!(
     } | a,
     err | sift_ca_target(
         &raw mut a.flag0,
-        a.arg0,
+        a.arg0.cast(),
         a.index1,
         &raw mut a.oid0,
         &raw mut a.oid1,
@@ -264,13 +264,13 @@ request!(
     _err | sift_ca_statement(
         &raw mut a.requires_check,
         &raw mut a.hashed,
-        &raw mut a.statement,
-        &raw mut a.subplan,
-        &raw mut a.subplans,
-        &raw mut a.append_relations,
-        &raw mut a.args,
-        &raw mut a.test,
-        &raw mut a.arg6,
+        (&raw mut a.statement).cast(),
+        (&raw mut a.subplan).cast(),
+        (&raw mut a.subplans).cast(),
+        (&raw mut a.append_relations).cast(),
+        (&raw mut a.args).cast(),
+        (&raw mut a.test).cast(),
+        (&raw mut a.arg6).cast(),
         &raw mut a.id,
         a.relation
     )
@@ -293,15 +293,15 @@ request!(
         &raw mut a.flag0,
         &raw mut a.flag1,
         &raw mut a.flag2,
-        &raw mut a.arg0,
-        &raw mut a.arg1,
+        (&raw mut a.arg0).cast(),
+        (&raw mut a.arg1).cast(),
         &raw mut a.arg2,
         &raw mut a.index0,
         &raw mut a.oid0,
         &raw mut a.oid1,
         &raw mut a.oid2,
-        a.arg0,
-        a.arg3,
+        a.arg0.cast(),
+        a.arg3.cast(),
         err
     )
 );
@@ -311,7 +311,7 @@ request!(
         arg1: Ptr,
         arg2: Ptr
     } | a,
-    err | sift_ca_register(a.arg0, a.arg1, a.arg2, err)
+    err | sift_ca_register(a.arg0.cast(), a.arg1.cast(), a.arg2.cast(), err)
 );
 request!(
     Aggref {
@@ -329,11 +329,11 @@ request!(
     } | a,
     err | sift_ca_aggref(
         a.flag0,
-        a.arg0,
-        a.arg1,
-        a.arg2,
-        a.arg3,
-        &raw mut a.arg4,
+        a.arg0.cast(),
+        a.arg1.cast(),
+        a.arg2.cast(),
+        a.arg3.cast(),
+        (&raw mut a.arg4).cast(),
         a.index0,
         a.oid1,
         a.oid2,
@@ -358,9 +358,9 @@ request!(
         a.flag0,
         a.flag1,
         a.flag2,
-        a.arg0,
+        a.arg0.cast(),
         &raw mut a.arg1,
-        a.arg2,
+        a.arg2.cast(),
         a.index0,
         a.index1,
         a.oid1,
@@ -386,10 +386,10 @@ request!(
         a.flag3,
         a.flag4,
         &raw mut a.state,
-        &raw mut a.rewritten,
+        (&raw mut a.rewritten).cast(),
         &raw mut a.targets,
-        &raw mut a.children,
-        a.state,
+        (&raw mut a.children).cast(),
+        a.state.cast(),
         err
     )
 );
@@ -399,7 +399,7 @@ request!(
         arg1: Ptr,
         index0: i32
     } | a,
-    err | sift_ca_change_var(a.arg0, &raw mut a.arg1, a.index0, err)
+    err | sift_ca_change_var(a.arg0.cast(), (&raw mut a.arg1).cast(), a.index0, err)
 );
 request!(
     Members {
@@ -409,7 +409,13 @@ request!(
         index0: i32,
         index1: i32
     } | a,
-    _err | sift_ca_members(a.flag0, a.arg0, a.arg1, a.index0, &raw mut a.index1)
+    _err | sift_ca_members(
+        a.flag0,
+        a.arg0.cast(),
+        a.arg1.cast(),
+        a.index0,
+        &raw mut a.index1
+    )
 );
 request!(
     Window {
@@ -423,8 +429,8 @@ request!(
         oid4: u32
     } | a,
     _err | sift_ca_window(
-        a.arg0,
-        &raw mut a.arg1,
+        a.arg0.cast(),
+        (&raw mut a.arg1).cast(),
         &raw mut a.oid1,
         &raw mut a.oid2,
         &raw mut a.oid3,
@@ -440,7 +446,7 @@ request!(
         index0: i32,
         value0: u64
     } | a,
-    _err | sift_ca_list_number(a.arg0, a.index0, a.flag0, &raw mut a.value0)
+    _err | sift_ca_list_number(a.arg0.cast(), a.index0, a.flag0, &raw mut a.value0)
 );
 request!(
     Quals {
@@ -454,13 +460,13 @@ request!(
         arg6: Ptr
     } | a,
     err | sift_ca_quals(
-        &raw mut a.arg0,
-        &raw mut a.arg1,
-        &raw mut a.arg2,
-        &raw mut a.arg3,
-        &raw mut a.arg4,
-        &raw mut a.arg5,
-        &raw mut a.arg6,
+        (&raw mut a.arg0).cast(),
+        (&raw mut a.arg1).cast(),
+        (&raw mut a.arg2).cast(),
+        (&raw mut a.arg3).cast(),
+        (&raw mut a.arg4).cast(),
+        (&raw mut a.arg5).cast(),
+        (&raw mut a.arg6).cast(),
         a.flag0,
         err
     )
@@ -473,7 +479,14 @@ request!(
         arg3: Ptr,
         index0: i32
     } | a,
-    err | sift_ca_expression(a.arg0, a.arg1, a.arg2, &raw mut a.arg3, a.index0, err)
+    err | sift_ca_expression(
+        a.arg0.cast(),
+        a.arg1.cast(),
+        a.arg2.cast(),
+        (&raw mut a.arg3).cast(),
+        a.index0,
+        err
+    )
 );
 request!(
     Eval {
@@ -487,10 +500,10 @@ request!(
     } | a,
     err | sift_ca_eval(
         &raw mut a.flag0,
-        a.arg0,
-        a.arg1,
-        a.arg2,
-        a.arg3,
+        a.arg0.cast(),
+        a.arg1.cast(),
+        a.arg2.cast(),
+        a.arg3.cast(),
         &raw mut a.arg4,
         a.index0,
         err
@@ -519,7 +532,7 @@ request!(
         &raw mut a.arg0,
         &raw mut a.arg1,
         &raw mut a.arg2,
-        &raw mut a.arg3,
+        (&raw mut a.arg3).cast(),
         &raw mut a.index0,
         &raw mut a.index1,
         &raw mut a.oid0,
@@ -528,7 +541,7 @@ request!(
         &raw mut a.oid3,
         &raw mut a.oid4,
         &raw mut a.oid5,
-        a.arg0
+        a.arg0.cast()
     )
 );
 request!(
@@ -538,12 +551,12 @@ request!(
         arg2: Ptr,
         value0: u64
     } | a,
-    err | sift_ca_keep(a.arg0, a.arg1, a.arg2, a.value0, err)
+    err | sift_ca_keep(a.arg0.cast(), a.arg1.cast(), a.arg2.cast(), a.value0, err)
 );
 request!(
     Each {
         arg0: Ptr,
         arg1: Ptr
     } | a,
-    err | sift_ca_each(a.arg0, a.arg1, err)
+    err | sift_ca_each(a.arg0.cast(), a.arg1, err)
 );

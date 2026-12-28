@@ -5,7 +5,7 @@ use crate::f2::preagg::pdl::preagg::{
 use sift_pg_base::guard::opt_slice;
 #[inline]
 unsafe fn sift_dv_visible_rows(
-    g: *const c_void,
+    g: *const sift_abi::handles::SiftDvGran,
     snap: *mut sift_abi::HostSnap,
     out: *mut u16,
     max: u16,
@@ -22,7 +22,8 @@ use sift_abi::ffi::CSiftGranuleDesc;
 use sift_f2_preagg::delta_rows::PREAGG_DEAD_MAX;
 const SIFT_CD_ATT_TID_REMAP_BIT: u64 = 1;
 #[repr(C)]
-struct CF2GranOffer {
+#[allow(missing_debug_implementations)]
+pub struct CF2GranOffer {
     rel: *mut sift_abi::HostRel,
     part: *const c_void,
     _pad0: [u8; 16],
@@ -110,7 +111,7 @@ pub unsafe fn sift_preagg_pending_mask(o: *const c_void, dead: *mut u64) -> bool
         true
     }
 }
-pub unsafe fn sift_preagg_dead_rows(o: *const c_void, dead: *mut u16) -> c_int {
+pub unsafe fn sift_preagg_dead_rows(o: *const CF2GranOffer, dead: *mut u16) -> c_int {
     unsafe {
         let info = offer_info(o.cast());
         if !info.has_gd {
@@ -121,7 +122,7 @@ pub unsafe fn sift_preagg_dead_rows(o: *const c_void, dead: *mut u16) -> c_int {
         let ndv = if info.has_dead {
             let offer = &*o.cast::<CF2GranOffer>();
             sift_dv_visible_rows(
-                offer.dead,
+                offer.dead.cast(),
                 offer.snap,
                 dv.as_mut_ptr(),
                 PREAGG_DEAD_MAX as u16,
@@ -132,7 +133,7 @@ pub unsafe fn sift_preagg_dead_rows(o: *const c_void, dead: *mut u16) -> c_int {
         let npend = if usize::from(ndv) > PREAGG_DEAD_MAX {
             0
         } else {
-            sift_preagg_host_pending_rows(o, pend.as_mut_ptr(), PREAGG_DEAD_MAX as u16)
+            sift_preagg_host_pending_rows(o.cast(), pend.as_mut_ptr(), PREAGG_DEAD_MAX as u16)
         };
         if usize::from(ndv) > PREAGG_DEAD_MAX || usize::from(npend) > PREAGG_DEAD_MAX {
             return -1;
@@ -151,7 +152,7 @@ pub unsafe fn sift_preagg_excl_rows(o: *const c_void, excl: *mut u16) -> c_int {
     unsafe {
         let mut dead = [0u16; PREAGG_DEAD_MAX];
         let mut unseen = [0u16; PREAGG_DEAD_MAX];
-        let ndead = sift_preagg_dead_rows(o, dead.as_mut_ptr());
+        let ndead = sift_preagg_dead_rows(o.cast(), dead.as_mut_ptr());
         if ndead < 0 {
             return -1;
         }

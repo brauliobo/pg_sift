@@ -147,7 +147,7 @@ pub(crate) struct RankSeg {
     pub cs: CSegCurs,
     pub phrase_score: Vec<*mut c_void>,
     pub phrase_group: Vec<*const SiftGrp>,
-    pub root: *mut c_void,
+    pub root: *mut crate::SiftCur,
     pub last: i64,
     pub epoch: u32,
     pub lmax: Vec<f32>,
@@ -253,7 +253,7 @@ pub(crate) type VerifyFn = Option<
         *mut c_void,
         *mut super::seg_abi::CItemPointerData,
         bool,
-        *mut *mut c_void,
+        *mut *mut sift_abi::handles::Varlena,
     ) -> bool,
 >;
 #[derive(Debug)]

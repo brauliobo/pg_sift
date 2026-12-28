@@ -12,42 +12,16 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 unsafe extern "C" {
-    pub fn sift_f2_pg_mf_read_parts_try(
-        rel: *mut HostRel,
-        e: *const CSiftPartitionEntry,
-        out: *mut *mut CPartDesc,
-        np_out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2_pg_mf_read_range_try(
-        rel: *mut HostRel,
-        lo: *const u8,
-        hi: *const u8,
-        out: *mut CSiftManifestRead,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2_pg_mf_commit_update_try(
-        rel: *mut HostRel,
-        part_id: u64,
-        key_lo: *const u8,
-        update: *const CPartDesc,
-        expect: *const CPartDesc,
-        nupdate: c_int,
-        release: *const CExtent,
-        nrelease: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2_pg_meta_manifest_version_try(
-        rel: *mut HostRel,
-        ver_out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_f2_pg_maint_step_budget_spent() -> bool;
 }
+sift_pg_base::pg_status! {
+    pub fn sift_f2_pg_mf_read_parts_try(rel: *mut HostRel, e: *const CSiftPartitionEntry, out: *mut *mut CPartDesc, np_out: *mut c_int);
+    pub fn sift_f2_pg_mf_read_range_try(rel: *mut HostRel, lo: *const u8, hi: *const u8, out: *mut CSiftManifestRead);
+    pub fn sift_f2_pg_mf_commit_update_try(rel: *mut HostRel, part_id: u64, key_lo: *const u8, update: *const CPartDesc, expect: *const CPartDesc, nupdate: c_int, release: *const CExtent, nrelease: c_int);
+    pub fn sift_f2_pg_meta_manifest_version_try(rel: *mut HostRel, ver_out: *mut u64);
+}
 #[cfg(feature = "host-pg")]
-pub use sift_pg_table::types::sift_f2_pg_horizon_vac_begin_try;
-#[cfg(feature = "host-pg")]
-pub use sift_pg_table::types::sift_f2_pg_vac_delay_point_try;
+pub use sift_pg_table::types::{sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try};
 #[inline]
 pub unsafe fn sift_f2_pg_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {
     (unsafe {

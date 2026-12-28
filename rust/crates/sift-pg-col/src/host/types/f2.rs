@@ -194,7 +194,7 @@ pub struct CSecInput {
     pub tag: u16,
     pub flags: u16,
     pub _pad0: u32,
-    pub data: *const c_void,
+    pub data: *const u8,
     pub len: u64,
     pub inline_in_header: bool,
     pub _pad1: [u8; 7],
@@ -207,7 +207,7 @@ sift_pg_base::from_zeros!(CSecInput);
 #[cfg(feature = "host-pg")]
 impl CSecInput {
     #[inline]
-    pub fn from_bytes(tag: u16, data: *const c_void, len: u64) -> Self {
+    pub fn from_bytes(tag: u16, data: *const u8, len: u64) -> Self {
         Self {
             tag,
             flags: 1,
@@ -283,7 +283,7 @@ pub struct CPartRowsWriter {
     pub part_gen: u64,
     pub level: u16,
     pub tier: c_int,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub granule_cx: *mut sift_abi::HostMemCtx,
     pub inited: bool,
     pub nc: c_int,
@@ -384,7 +384,7 @@ pub struct SiftDaymaskBuilder {
 pub struct SiftSecInputC {
     pub tag: u16,
     pub flags: u16,
-    pub data: *const c_void,
+    pub data: *const u8,
     pub len: u64,
     pub inline_in_header: bool,
     pub fill: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)>,
@@ -542,11 +542,11 @@ pub struct CDictsEntry {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPartCodecs {
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub ncols: c_int,
     pub nentries: c_int,
     pub fsst: *mut *mut c_void,
-    pub cdict: *mut *mut c_void,
+    pub cdict: *mut *mut sift_abi::handles::ZstdCDict,
     pub raw: *mut *mut u8,
     pub rawlen: *mut u32,
 }

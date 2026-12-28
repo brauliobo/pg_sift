@@ -135,9 +135,8 @@ pub(crate) fn sift_f1c_rel_oid_file(
     *oid_out = ri.oid;
     *file_out = ri.rel_file;
 }
-pub(crate) use crate::store::shims::prelude::{
-    page_init_img as sift_f1c_init_page_image, page_set_used as sift_f1c_set_page_used,
-};
+pub(crate) use crate::store::shims::prelude::page_init_img as sift_f1c_init_page_image;
+pub(crate) use crate::store::shims::prelude::page_set_used as sift_f1c_set_page_used;
 pub(crate) fn sift_f1c_meta_hwm_head(metabuf: i32, hwm_out: &mut u32, fl_head_out: &mut u32) {
     unsafe { f1c_meta_hwm_head(metabuf, hwm_out, fl_head_out) };
 }
@@ -151,14 +150,14 @@ pub(crate) unsafe fn sift_f1c_apply_free_page(
     unsafe { f1c_apply_free_page(meta, flpage, ext, n, newhead) };
 }
 pub(crate) unsafe fn sift_f1c_dir_snap_info(
-    snap: *const c_void,
+    snap: *const CSiftDirSnapshot,
     ndocs_out: &mut u64,
     sum_dl_out: &mut u64,
     nsegs_out: &mut i32,
     segs_out: &mut *const CSiftSegEntry,
 ) {
     unsafe {
-        let s = &*(snap.cast::<CSiftDirSnapshot>());
+        let s = &*(snap);
         *ndocs_out = s.meta_u64(32);
         *sum_dl_out = s.meta_u64(40);
         *nsegs_out = s.nsegs;
@@ -229,9 +228,8 @@ pub(crate) fn sift_f1c_read_locked_try(
     }
     st
 }
-pub(crate) use crate::store::shims::prelude::{
-    f1c_fl_walk_rs as sift_f1c_fl_walk_try, f1c_meta_set_fl_hwm_rs as sift_f1c_meta_set_fl_hwm_try,
-};
+pub(crate) use crate::store::shims::prelude::f1c_fl_walk_rs as sift_f1c_fl_walk_try;
+pub(crate) use crate::store::shims::prelude::f1c_meta_set_fl_hwm_rs as sift_f1c_meta_set_fl_hwm_try;
 pub(crate) fn sift_f1c_rel_truncate_inval_try(
     index: *mut sift_abi::HostRel,
     newhwm: u32,
@@ -257,12 +255,10 @@ pub(crate) unsafe fn sift_f1c_read_page_raw_try(
         Err(st) => st,
     }
 }
-pub(crate) use crate::store::shims::prelude::{
-    f1c_err_no_free_below_rs as sift_f1c_err_no_free_below_try,
-    f1c_live_rewrite_page_rs as sift_f1c_live_rewrite_page_try,
-    f1c_ref_span_rs as sift_f1c_ref_span_try,
-    f1c_write_new_pages_rs as sift_f1c_write_new_pages_try,
-};
+pub(crate) use crate::store::shims::prelude::f1c_err_no_free_below_rs as sift_f1c_err_no_free_below_try;
+pub(crate) use crate::store::shims::prelude::f1c_live_rewrite_page_rs as sift_f1c_live_rewrite_page_try;
+pub(crate) use crate::store::shims::prelude::f1c_ref_span_rs as sift_f1c_ref_span_try;
+pub(crate) use crate::store::shims::prelude::f1c_write_new_pages_rs as sift_f1c_write_new_pages_try;
 pub(crate) unsafe fn sift_f1c_err_live_corrupt_try(
     index: *mut sift_abi::HostRel,
     detail: *const c_char,
@@ -353,7 +349,7 @@ pub(crate) unsafe fn sift_f1c_dir_snap_copy_bytes_try(
             let c = &mut *(p.cast::<CSiftDirSnapshot>());
             c.chain = ptr::null_mut();
             c.nchain = 0;
-            *snap_out = p;
+            *snap_out = p.cast();
         }
         SiftStatus::Ok
     }
@@ -429,10 +425,8 @@ pub(crate) fn sift_f1s_wt_finish_try(wt: *mut c_void) -> Result<(), sift_host::S
     let mut a = pg_leaf!(StoreLock; n0: 9, p0: wt);
     unsafe { a.try_call() }
 }
-pub(crate) use crate::store::shims::prelude::{
-    f1s_read_checked_page_rs as sift_f1s_read_checked_page_try,
-    f1s_remap_page_rs as sift_f1s_remap_page_try,
-};
+pub(crate) use crate::store::shims::prelude::f1s_read_checked_page_rs as sift_f1s_read_checked_page_try;
+pub(crate) use crate::store::shims::prelude::f1s_remap_page_rs as sift_f1s_remap_page_try;
 pub(crate) fn sift_f1s_test_shrink_gate_try() -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreGate; n0: 0);
     unsafe { a.try_call() }
@@ -468,14 +462,14 @@ pub(crate) unsafe fn sift_f1s_lane_extents_try(
     }
 }
 pub(crate) unsafe fn sift_f1s_dir_snap_chain_segs(
-    snap: *const c_void,
+    snap: *const CSiftDirSnapshot,
     segs_out: &mut *const CSiftSegEntry,
     nsegs_out: &mut i32,
     chain_out: &mut *const u32,
     nchain_out: &mut i32,
 ) {
     unsafe {
-        let s = &*(snap.cast::<CSiftDirSnapshot>());
+        let s = &*(snap);
         *segs_out = s.segs_ptr();
         *nsegs_out = s.nsegs;
         *chain_out = s.chain;
@@ -527,6 +521,6 @@ pub(crate) unsafe fn sift_f1s_dir_read_try(
         st
     }
 }
-pub(crate) unsafe fn sift_f1s_dir_free(snap: *mut c_void) {
+pub(crate) unsafe fn sift_f1s_dir_free(snap: *mut sift_abi::HostSnap) {
     unsafe { sift_dir_free(snap.cast()) };
 }

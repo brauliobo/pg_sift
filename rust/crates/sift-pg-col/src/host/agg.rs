@@ -42,7 +42,7 @@ host_group! { agg: AggHost {
     raw_c sift_gpu_blob_unwrap(
         blob: *const u8,
         blen: u32,
-        out: *mut c_void,
+        out: *mut sift_abi::handles::StringInfoData,
         why: *mut *const c_char
     ) -> bool;
     #[cfg(feature = "host-pg")]

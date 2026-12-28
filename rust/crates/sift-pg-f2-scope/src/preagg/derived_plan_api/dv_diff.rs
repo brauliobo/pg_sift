@@ -3,17 +3,18 @@ use super::super::derived_ledger_api::{
 };
 use super::dv_bits::{DiffPreaggDvBitsArgs, check_part_lineage, diff_preagg_dv_bits};
 use super::{
-    CDerivedDirtyPlan, CPlanSpecMeta, DerivedSourceCheckedArgs, MemoryContextDelete,
-    MemoryContextSwitchTo, derived_records_unsettled_carry_ok, derived_source_checked,
-    sift_f2c_current_mem_ctx, sift_host_derived_ops_has_merge, sift_mem_allocset_create,
+    CDerivedDirtyPlan, CPlanSpecMeta, MemoryContextDelete, MemoryContextSwitchTo,
+    derived_records_unsettled_carry_ok, derived_source_checked, sift_f2c_current_mem_ctx,
+    sift_host_derived_ops_has_merge, sift_mem_allocset_create,
 };
 use crate::c::sift_host_free;
 use crate::f2::preagg::common::{
     SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_PARTIALS,
 };
 use crate::f2::preagg::derived_run::sift_host_derived_step_budget_spent;
-use crate::host::sift_maint_step_active;
-use crate::host::{SiftLookupPlanPartArgs, host_alloc_bytes, sift_lookup_plan_part};
+use crate::host::{
+    SiftLookupPlanPartArgs, host_alloc_bytes, sift_lookup_plan_part, sift_maint_step_active,
+};
 use crate::preagg::api::am::{SiftPreaggValidateLookupArgs, sift_preagg_validate_lookup};
 use crate::preagg::derived::abi::{
     SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor,
@@ -22,6 +23,7 @@ use crate::preagg::derived::abi::{
 use crate::preagg::derived::io_read::{
     SiftRsDerivedFullPartDirtyRowsArgs, sift_rs_derived_full_part_dirty_rows,
 };
+use crate::preagg::derived_plan_api::DerivedSourceCheckedArgs;
 use crate::preagg::lookup::route::{SiftPlanBudget, sift_plan_budget_charge};
 use crate::shared::{CDerivedListBuildView, CLookupPartImpact, CLookupPlanCtx};
 use core::ffi::{c_int, c_void};
@@ -133,13 +135,13 @@ unsafe fn plan_set_full_part(
 struct PlanOnePartArgs<'a0, 'a1, 'a2> {
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const u8,
     ops: *const c_void,
     skip_check_src: bool,
     preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
     sm: &'a0 CPlanSpecMeta,
     previous: *const SiftDerivedLedger,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     lookup_view: *mut CDerivedListBuildView,
     verdict: *mut c_void,
     lctx: *mut CLookupPlanCtx,
@@ -207,14 +209,10 @@ unsafe fn plan_one_part(
         let base_current = allow_reuse
             && !old.is_null()
             && covered
-            && derived_source_checked(
-                index,
-                if skip_check_src { ptr::null() } else { base },
-                ops,
-                previous,
-                source,
-                old,
-                DerivedSourceCheckedArgs::new(base, plan, preagg),
+            && check_source_current(
+                (index, base, skip_check_src, ops.cast()),
+                (previous, source, old),
+                (plan, preagg),
             );
         if defer_by_cursor {
             if base_current
@@ -318,7 +316,7 @@ unsafe fn plan_one_part(
                 || ((*old).link.flags & SIFT_DERIVED_PART_PARTIALS) != 0
                 || (!by_granule && !sm.has_lookup && !sr.patched && has_dv && !unsettled))
         {
-            let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
+            let outer = sift_f2c_current_mem_ctx().cast::<u8>();
             let tmp = sift_mem_allocset_create(outer.cast(), c"sift derived part plan".as_ptr());
             let g_start = if !for_health
                 && cursor.src_gen == pgen
@@ -474,12 +472,12 @@ unsafe fn plan_budget_full(
 }
 struct PlanDeferBudgetPartArgs<'a0> {
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const u8,
     ops: *const c_void,
     skip_check_src: bool,
     preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
     previous: *const SiftDerivedLedger,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     lookup_view: *mut CDerivedListBuildView,
     lctx: *mut CLookupPlanCtx,
     source: *const SiftDerivedSourcePart,
@@ -520,14 +518,10 @@ unsafe fn plan_defer_budget_part(
         let base_current = allow_reuse
             && !old.is_null()
             && covered
-            && derived_source_checked(
-                index,
-                if skip_check_src { ptr::null() } else { base },
-                ops,
-                previous,
-                source,
-                old,
-                DerivedSourceCheckedArgs::new(base, plan, preagg),
+            && check_source_current(
+                (index, base, skip_check_src, ops.cast()),
+                (previous, source, old),
+                (plan, preagg),
             );
         ptr::write_bytes(pp, 0, 1);
         (*pp).source = *sr;
@@ -568,13 +562,13 @@ unsafe fn plan_defer_budget_part(
 pub(super) struct PlanStepPartArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub(super) heap: *mut sift_abi::HostRel,
     pub(super) index: *mut sift_abi::HostRel,
-    pub(super) base: *const c_void,
+    pub(super) base: *const u8,
     pub(super) ops: *const c_void,
     pub(super) skip_check_src: bool,
     pub(super) preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
     pub(super) sm: &'a0 CPlanSpecMeta,
     pub(super) previous: *const SiftDerivedLedger,
-    pub(super) plan: *const c_void,
+    pub(super) plan: *const sift_abi::handles::Plan,
     pub(super) lookup_view: *mut CDerivedListBuildView,
     pub(super) verdict: *mut c_void,
     pub(super) lctx: &'a1 mut CLookupPlanCtx,
@@ -675,5 +669,30 @@ pub(super) unsafe fn plan_step_part(
             (*out).last_planned_gen = (*source).part.part_gen;
         }
         plan_accum_part(&mut *out, &mut *pp, for_health, before, after);
+    }
+}
+unsafe fn check_source_current(
+    rel: (*mut sift_abi::HostRel, *const u8, bool, *const u8),
+    src: (
+        *const SiftDerivedLedger,
+        *const SiftDerivedSourcePart,
+        *const SiftDerivedRecord,
+    ),
+    spec: (
+        *const sift_abi::handles::Plan,
+        *const crate::preagg::api::abi::CPreaggIndexSpec,
+    ),
+) -> bool {
+    let src_rel = if rel.2 { ptr::null() } else { rel.1 };
+    unsafe {
+        derived_source_checked(
+            rel.0,
+            src_rel,
+            rel.3.cast(),
+            src.0,
+            src.1,
+            src.2,
+            DerivedSourceCheckedArgs::new(rel.1.cast(), spec.0, spec.1),
+        )
     }
 }

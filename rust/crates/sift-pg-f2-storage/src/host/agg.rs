@@ -1,4 +1,5 @@
 use super::*;
+use sift_abi::handles::{SiftAggElemEval, SiftScopeOps};
 pub use sift_pg_base::abi::externs::sift_host_alloc_huge;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::server::sift_host_mcxt_register_cb;
@@ -37,48 +38,48 @@ rs_unsafe fn sift_afilt_skipped(af: *mut SiftAdaptiveFilter, slot: c_int);
 rs_safe fn sift_cost_class_ns(c: c_int) -> f64;
 c_unsafe fn sift_scope_key_code(typid: u32, km: *mut CSiftKeyMap, d: usize) -> i64;
 rs_unsafe fn sift_agg_scope_route_member(
-    scope: *const c_void,
+    scope: *const sift_abi::handles::SiftScopeOps,
     root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut c_void,
-    dim: *mut c_void,
-    ix: *mut c_void,
+    fact: *mut sift_abi::HostRelOptInfo,
+    dim: *mut sift_abi::HostRelOptInfo,
+    ix: *mut sift_abi::HostIndexOptInfo,
     fact_att: i16,
     ord: *mut c_int,
     summary: *mut u32,
 ) -> bool;
 c_unsafe fn sift_agg_scope_upper_paths(
-    scope: *const c_void,
+    scope: *const SiftScopeOps,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut sift_abi::PgGroupPathExtra,
 );
 rs_unsafe fn sift_agg_scope_route_key(
-    scope: *const c_void,
+    scope: *const sift_abi::handles::SiftScopeOps,
     root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut c_void,
-    pairs: *mut c_void,
-    ix: *mut c_void,
+    fact: *mut sift_abi::HostRelOptInfo,
+    pairs: *mut sift_abi::HostRelOptInfo,
+    ix: *mut sift_abi::HostIndexOptInfo,
     fact_att: i16,
     pairs_att: i16,
     ord: *mut c_int,
-    keys: *mut *mut c_void,
+    keys: *mut *mut sift_abi::handles::Expr,
     summary: *mut u32,
 ) -> bool;
 rs_unsafe fn sift_agg_scope_topk_paths(
-    scope: *const c_void,
+    scope: *const sift_abi::handles::SiftScopeOps,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
 );
 c_unsafe fn sift_agg_elem_cells_ok_f2(
     spec: *const CSiftAggSpec,
-    ee: *const c_void,
+    ee: *const SiftAggElemEval,
     dims: *mut u64,
     allow_vqual: bool,
     allow_month: bool,
 ) -> bool;
-rs_unsafe fn sift_agg_elem_filter_only(spec_ptr: *const CSiftAggSpec, ee: *const c_void) -> u64;
+rs_unsafe fn sift_agg_elem_filter_only(spec_ptr: *const CSiftAggSpec, ee: *const sift_abi::handles::SiftAggElemEval) -> u64;
 rs_unsafe fn sift_unnest_any(
     lay_ptr: *const sift_abi::ffi::CSiftArrayLayout,
     hits: *const u64,
@@ -113,9 +114,9 @@ rs_unsafe fn sift_unnest_expand(
 ) -> u32;
 rs_unsafe fn sift_unnest_semi(input: *const CSiftUnnestIn, hit_out: *mut u64, fallback: *mut u64) -> u32;
 rs_unsafe fn sift_unnest_weights(input: *const CSiftUnnestIn, weight: *mut u32, fallback: *mut u64) -> u64;
-c_unsafe fn sift_agg_elem_eval_open(cx: *mut sift_abi::HostMemCtx, quals: *const core::ffi::c_void) -> *mut c_void;
+c_unsafe fn sift_agg_elem_eval_open(cx: *mut sift_abi::HostMemCtx, quals: *const sift_abi::PgList) -> *mut sift_abi::handles::SiftAggElemEval;
 rs_unsafe fn sift_pg_map_granule_rows() -> u32;
-rs_unsafe fn f2_rel_fields(rel: *mut sift_abi::HostRel, with_blks: bool, err: *mut SiftErrBuf) -> (SiftStatus,SiftF2AsPgReq);
+rs_unsafe fn f2_rel_fields(rel: *mut sift_abi::HostRel, with_blks: bool, err: *mut SiftErrBuf) -> (SiftStatus,ScanRelationFields);
 c_unsafe fn sift_f2_ambeginscan(index: *mut sift_abi::HostRel, nkeys: c_int, norderbys: c_int) -> *mut c_void;
 c_unsafe fn sift_f2_amendscan(scan: *mut c_void);
 c_unsafe fn sift_f2_amgetbitmap(scan: *mut sift_abi::HostF2Scan, tbm: *mut c_void) -> i64;
@@ -232,9 +233,9 @@ rs_unsafe fn sift_store_prefetch_advance(p: *mut c_void, cur_g: u32);
 rs_unsafe fn sift_store_prefetch_close(p: *mut c_void);
 rs_unsafe fn sift_store_prefetch_morsel(p: *mut c_void, g_lo: u32, g_hi: u32);
 rs_unsafe fn sift_store_prefetch_window(p: *mut c_void, cur_g: u32);
-rs_unsafe fn sift_agg_derived_preagg_share(heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel, base: *mut c_void) -> f64;
+rs_unsafe fn sift_agg_derived_preagg_share(heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel, base: *mut sift_abi::HostRel) -> f64;
 rs_unsafe fn sift_agg_preagg_compile_qual(
-    clause: *const c_void,
+    clause: *const sift_abi::PgNode,
     q: *mut CSiftPreaggQual,
     nleaves: *mut c_int,
 ) -> bool;
@@ -267,7 +268,7 @@ rs_unsafe fn sift_agg_preagg_find_meas(
 ) -> c_int;
 rs_safe fn sift_agg_preagg_fn_map(fn_id: u32) -> bool;
 rs_safe fn sift_agg_preagg_fn_ok(fn_id: u32) -> bool;
-rs_unsafe fn sift_agg_preagg_fcols_cubeable(spec: *const c_void) -> bool;
+rs_unsafe fn sift_agg_preagg_fcols_cubeable(spec: *const sift_abi::handles::SiftAggSpec) -> bool;
 c_unsafe fn sift_f2_amcanreturn(index: *mut sift_abi::HostRel, attno: c_int) -> bool;
 c_unsafe fn sift_f2_call_part_sink(
     s: *mut sift_abi::HostF2Scan,
@@ -378,90 +379,18 @@ rs_unsafe fn sift_f2_scan_few_rows(active: *const u64, n: c_int) -> bool;
 rs_unsafe fn sift_f2_scan_rows_to(active: *const u64, n: c_int) -> c_int;
 rs_unsafe fn sift_f2_scan_window(s: *mut sift_abi::HostF2Scan, active: *mut u64, n: c_int) -> u32;
 rs_unsafe fn sift_f2_entry_meets_keys(e: *const c_void, ks: *const CSiftF2KeySetPrefix) -> bool;
-rs_unsafe fn sift_f2_prune_exclude_part(
-    rel: *mut sift_abi::HostRel,
-    zones: *const crate::f2::storage::part::pull_prune::abi::CSiftColPrune,
-    nzones: c_int,
-    schema: *const SiftColSchema,
-    part: *const core::ffi::c_void,
-    zs: *const c_void,
-    zone_by_leaf: *const *const crate::f2::storage::abi::SiftZone,
-    g: u32,
-    nrows: u32,
-    exc: *const c_void,
-    nexc: c_int,
-) -> bool;
-rs_unsafe fn sift_f2_prune_preload_zones(
-    rel: *mut sift_abi::HostRel,
-    zones: *const crate::f2::storage::part::pull_prune::abi::CSiftColPrune,
-    nzones: c_int,
-    part: *const core::ffi::c_void,
-    zs: *const c_void,
-    zone_by_leaf: *mut *mut crate::f2::storage::abi::SiftZone,
-) -> *mut *mut crate::f2::storage::abi::SiftZone;
-rs_unsafe fn sift_f2_sparse_preload_zones(
-    rel: *mut sift_abi::HostRel,
-    part: *const core::ffi::c_void,
-    zs: *const c_void,
-    schema: *const SiftColSchema,
-    preds: *const crate::f2::storage::l0::zone_verdict::SiftColPred,
-    npreds: c_int,
-    gids: *const u32,
-    ng: u32,
-    pred_z: *mut crate::f2::storage::abi::SiftZone,
-    has_pred_z: *mut bool,
-);
-rs_unsafe fn sift_f2_zones_exclude_part(
-    rel: *mut sift_abi::HostRel,
-    s: *const sift_abi::HostF2Scan,
-    schema: *const SiftColSchema,
-    part: *const core::ffi::c_void,
-    zs: *const c_void,
-    zone_by_leaf: *const *const crate::f2::storage::abi::SiftZone,
-    g: u32,
-    nrows: u32,
-    exc: *const c_void,
-    nexc: c_int,
-) -> bool;
-rs_unsafe fn sift_f2_zones_filter_batch(
-    rel: *mut sift_abi::HostRel,
-    s: *const sift_abi::HostF2Scan,
-    schema: *const SiftColSchema,
-    part: *const core::ffi::c_void,
-    zs: *const c_void,
-    zone_by_leaf: *const *const crate::f2::storage::abi::SiftZone,
-    gids: *const u32,
-    gds: *const c_void,
-    ng: u32,
-    exc: *const c_void,
-    nexc: c_int,
-) -> *mut bool;
+rs_unsafe fn sift_f2_prune_exclude_part(rel: *mut sift_abi::HostRel, zones: *const crate::f2::storage::part::pull_prune::abi::CSiftColPrune, nzones: c_int, schema: *const SiftColSchema, part: *const sift_abi::handles::SiftPart, zs: *const c_void, zone_by_leaf: *const *const crate::f2::storage::abi::SiftZone, g: u32, nrows: u32, exc: *const c_void, nexc: c_int) -> bool;
+rs_unsafe fn sift_f2_prune_preload_zones(rel: *mut sift_abi::HostRel, zones: *const crate::f2::storage::part::pull_prune::abi::CSiftColPrune, nzones: c_int, part: *const sift_abi::handles::SiftPart, zs: *const c_void, zone_by_leaf: *mut *mut crate::f2::storage::abi::SiftZone) -> *mut *mut crate::f2::storage::abi::SiftZone;
+rs_unsafe fn sift_f2_sparse_preload_zones(rel: *mut sift_abi::HostRel, part: *const sift_abi::handles::SiftPart, zs: *const core::ffi::c_void, schema: *const sift_pg_col::host::types::SiftColSchema, preds: *const crate::storage::l0::zone_verdict::SiftColPred, npreds: core::ffi::c_int, gids: *const u32, ng: u32, pred_z: *mut crate::storage::l0::zone_verdict::SiftZone, has_pred_z: *mut bool);
+rs_unsafe fn sift_f2_zones_exclude_part(rel: *mut sift_abi::HostRel, s: *const sift_abi::HostF2Scan, schema: *const SiftColSchema, part: *const sift_abi::handles::SiftPart, zs: *const c_void, zone_by_leaf: *const *const crate::f2::storage::abi::SiftZone, g: u32, nrows: u32, exc: *const c_void, nexc: c_int) -> bool;
+rs_unsafe fn sift_f2_zones_filter_batch(rel: *mut sift_abi::HostRel, s: *const sift_abi::HostF2Scan, schema: *const SiftColSchema, part: *const sift_abi::handles::SiftPart, zs: *const c_void, zone_by_leaf: *const *const crate::f2::storage::abi::SiftZone, gids: *const u32, gds: *const c_void, ng: u32, exc: *const c_void, nexc: c_int) -> *mut bool;
 rs_unsafe fn sift_f2_prune_leaves(
     zones: *const crate::f2::storage::part::pull_prune::abi::CSiftColPrune,
     nzones: c_int,
     leaves: *mut bool,
 );
-rs_unsafe fn sift_f2_zone_admits(
-    rel: *mut sift_abi::HostRel,
-    schema: *const SiftColSchema,
-    pin: *mut c_void,
-    z: *const crate::f2::storage::part::pull_prune::abi::CSiftColPrune,
-    g: u32,
-    nrows: u32,
-    exc: *const c_void,
-    nexc: c_int,
-    phys: *const i16,
-) -> bool;
-rs_unsafe fn sift_f2_zones_exclude(
-    rel: *mut sift_abi::HostRel,
-    s: *const sift_abi::HostF2Scan,
-    schema: *const SiftColSchema,
-    pin: *mut c_void,
-    g: u32,
-    nrows: u32,
-    exc: *const c_void,
-    nexc: c_int,
-) -> bool;
+rs_unsafe fn sift_f2_zone_admits(rel: *mut sift_abi::HostRel, schema: *const SiftColSchema, pin: *mut sift_abi::handles::SiftF2PartPin, z: *const crate::f2::storage::part::pull_prune::abi::CSiftColPrune, g: u32, nrows: u32, exc: *const c_void, nexc: c_int, phys: *const i16) -> bool;
+rs_unsafe fn sift_f2_zones_exclude(rel: *mut sift_abi::HostRel, s: *const sift_abi::HostF2Scan, schema: *const sift_pg_col::host::types::SiftColSchema, pin: *mut sift_abi::handles::SiftF2PartPin, g: u32, nrows: u32, exc: *const core::ffi::c_void, nexc: core::ffi::c_int) -> bool;
 rs_unsafe fn sift_f2_zones_leaves(s: *const sift_abi::HostF2Scan, leaves: *mut bool);
 rs_unsafe fn sift_f2_pull_stats(p: *const c_void) -> *const c_void;
 c_unsafe fn sift_aux_check(p: *const CSiftAuxPart, tag: u16, sec: *const c_void, len: u64) -> *const c_char;
@@ -508,7 +437,7 @@ rs_unsafe fn sift_store_time_may_hold(
     dirty: bool,
 ) -> bool;
 rs_unsafe fn sift_r3_rs_num64_datum(key: i64, scale: u8, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-rs_unsafe fn sift_col_plan_synopsis_has_preagg(rel: *mut sift_abi::HostRel, plan: *const c_void, known_out: *mut bool) -> bool;
+rs_unsafe fn sift_col_plan_synopsis_has_preagg(rel: *mut sift_abi::HostRel, plan: *const sift_abi::handles::SiftPlanSnapshot, known_out: *mut bool) -> bool;
 rs_unsafe fn sift_col_plan_synopsis_has_preagg_meta(rel: *mut sift_abi::HostRel, known_out: *mut bool) -> bool;
 c_unsafe fn sift_col_plan_synopsis_refresh(rel: *mut sift_abi::HostRel, is_table: bool, local_only: bool);
 rs_safe fn fmix64(x: u64) -> u64;

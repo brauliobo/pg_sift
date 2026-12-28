@@ -1,4 +1,6 @@
-use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeReadMaskC};
+#![allow(private_interfaces)]
+use crate::f2::cube::abi::SiftScopeCubeAccC;
+use crate::f2::cube::abi::SiftScopeReadMaskC;
 use crate::f2::cube::cube::sift_scube_free;
 use crate::f2::cube::mask::sift_rmask_want_span;
 use crate::scope::store::Phase;
@@ -75,7 +77,7 @@ pub(crate) unsafe fn slot_tix(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -
     if s.tix.is_null() {
         let part = unsafe { slot_part_open(p_ptr, s_ptr) };
         let old = unsafe { sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr)) };
-        let (mut raw, mut len) = (ptr::null_mut::<c_void>(), 0u64);
+        let (mut raw, mut len) = (ptr::null_mut(), 0u64);
         unsafe {
             pg_rs_call((*p_ptr).rel, |eb| {
                 let rs = sift_pg_w5a_part_read_section(
@@ -200,7 +202,7 @@ pub(crate) unsafe fn sift_f2s_unseen_rows(
         let unseen_ins = !vers.is_null()
             && !unsafe {
                 let v = *vers.add(r);
-                sift_pg_w5a_vis_inserted_cached(xc, v[0], v[1])
+                sift_pg_w5a_vis_inserted_cached(xc.cast(), v[0], v[1])
             };
         if hit_del || unseen_ins {
             own.push(r as u16);
@@ -379,7 +381,7 @@ pub(crate) unsafe fn sift_f2s_added_rows(
                 continue;
             }
             if rows.is_null()
-                && !sift_pg_w5a_vis_inserted_cached(xc, *rb_xmin.add(r), *rb_cmin.add(r))
+                && !sift_pg_w5a_vis_inserted_cached(xc.cast(), *rb_xmin.add(r), *rb_cmin.add(r))
             {
                 continue;
             }
@@ -513,7 +515,7 @@ pub unsafe extern "C" fn sift_f2s_rowset_member_sink(
     a_ptr: *const CScopeRowSetFull,
     member: i64,
     span: CSiftScopeSpan,
-    k: *mut c_void,
+    k: *mut sift_abi::handles::SiftF2sSink,
 ) {
     unsafe {
         if a_ptr.is_null() {

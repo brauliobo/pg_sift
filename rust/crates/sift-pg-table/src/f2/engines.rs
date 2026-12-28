@@ -125,23 +125,28 @@ pub unsafe fn sift_rs_f2_ddl_col_map_plan(
 pub fn sift_rs_f2_ddl_is_time(typid: u32) -> bool {
     ddl_is_time_oid(typid)
 }
-pub fn sift_rs_f2_vac_batch_new() -> *mut c_void {
-    Box::into_raw(Box::new(F2VacDeadBatch::default())).cast::<c_void>()
+pub fn sift_rs_f2_vac_batch_new() -> *mut F2VacDeadBatch {
+    Box::into_raw(Box::new(F2VacDeadBatch::default()))
 }
-pub unsafe fn sift_rs_f2_vac_batch_free(b: *mut c_void) {
+pub unsafe fn sift_rs_f2_vac_batch_free(b: *mut F2VacDeadBatch) {
     if !b.is_null() {
-        let _ = unsafe { Box::from_raw(b.cast::<F2VacDeadBatch>()) };
+        let _ = unsafe { Box::from_raw(b) };
     }
 }
-pub unsafe fn sift_rs_f2_vac_batch_push(b: *mut c_void, tids: &[u64], max_tids: u32) -> u32 {
+pub unsafe fn sift_rs_f2_vac_batch_push(
+    b: *mut F2VacDeadBatch,
+    tids: *const u64,
+    n: u32,
+    max_tids: u32,
+) -> u32 {
     if b.is_null() {
         return 0;
     }
-    let (batch, slice) = unsafe { (&mut *b.cast::<F2VacDeadBatch>(), tids) };
+    let (batch, slice) = unsafe { (&mut *b, opt_slice(tids, n as usize)) };
     batch.push_slice(slice, max_tids as usize) as u32
 }
 pub unsafe fn sift_rs_f2_vac_batch_stats(
-    b: *const c_void,
+    b: *const F2VacDeadBatch,
     ntids_out: *mut u32,
     total_out: *mut u64,
     batches_out: *mut c_int,
@@ -150,7 +155,7 @@ pub unsafe fn sift_rs_f2_vac_batch_stats(
         if b.is_null() {
             return;
         }
-        let batch = &*b.cast::<F2VacDeadBatch>();
+        let batch = &*b;
         if !ntids_out.is_null() {
             *ntids_out = batch.tids.len() as u32;
         }
@@ -159,7 +164,7 @@ pub unsafe fn sift_rs_f2_vac_batch_stats(
     }
 }
 pub unsafe extern "C" fn sift_rs_f2_vac_batch_drain(
-    b: *mut c_void,
+    b: *mut F2VacDeadBatch,
     max_per_block: c_int,
     emit_blk: Option<unsafe extern "C" fn(*mut c_void, u32, *const u16, c_int)>,
     ctx: *mut c_void,
@@ -168,7 +173,7 @@ pub unsafe extern "C" fn sift_rs_f2_vac_batch_drain(
         if b.is_null() {
             return;
         }
-        let batch = &mut *b.cast::<F2VacDeadBatch>();
+        let batch = &mut *b;
         let runs = batch.drain_block_runs(max_per_block.max(1) as usize);
         if let Some(cb) = emit_blk {
             for (blk, offs) in runs {

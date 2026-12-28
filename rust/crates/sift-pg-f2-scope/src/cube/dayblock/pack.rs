@@ -1,4 +1,5 @@
 use super::*;
+use core::ffi::c_void;
 use sift_pg_base::zero::FromZeros;
 pub(crate) fn day_entry_as_cube(
     days: &SiftScopeDayTableC,
@@ -77,7 +78,7 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
                 if yr_tbl.n == yr_tbl.cap {
                     yr_tbl.cap = if yr_tbl.cap == 0 { 4 } else { yr_tbl.cap * 2 };
                     yr_tbl.e = repalloc_or_alloc(
-                        yr_tbl.e.cast::<c_void>(),
+                        yr_tbl.e.cast::<c_void>().cast(),
                         (yr_tbl.cap as usize) * size_of::<SiftScopeYearEntryC>(),
                     )
                     .cast::<SiftScopeYearEntryC>();

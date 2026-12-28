@@ -521,7 +521,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_init(
             host.engine.stats.evictions =
                 host.engine.stats.evictions.wrapping_add(cache.st.evictions);
             sync_stats(cache, &host.engine);
-            cache.engine = Box::into_raw(host).cast::<c_void>();
+            cache.engine = Box::into_raw(host).cast();
             ok_out.write(true);
         }
         Ok(())

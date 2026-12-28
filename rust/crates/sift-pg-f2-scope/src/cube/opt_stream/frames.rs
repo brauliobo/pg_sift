@@ -40,7 +40,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
             let ok = if use_dir {
                 let mut r = false;
                 crate::check_status(sift_f2a_opt_dir_read_footer(
-                    dir_sec.cast::<c_void>(),
+                    dir_sec.cast(),
                     expect_magic,
                     &mut cache.ft,
                     &mut r,
@@ -73,14 +73,14 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
                 dir_sec,
                 cache.ft.restarts_off + u64::from(block) * 8,
                 8,
-                ptr::from_mut(&mut cache.block_off).cast::<c_void>(),
+                ptr::from_mut(&mut cache.block_off).cast(),
                 err,
             ))?;
             crate::check_status(sift_f2a_bytes_read(
                 dir_sec,
                 cache.ft.lengths_off + u64::from(block) * u64::from(SIFT_OPT_STREAM_RESTART) * 4,
                 u64::from(cnt) * 4,
-                cache.lens.as_mut_ptr().cast::<c_void>(),
+                cache.lens.as_mut_ptr().cast(),
                 err,
             ))?;
             cache.block = block;
@@ -99,7 +99,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
         }
         let buf = palloc(flen.max(1) as usize, false);
         if flen > 0 {
-            let st = sift_f2a_bytes_read(sec, off, u64::from(flen), buf.cast::<c_void>(), err);
+            let st = sift_f2a_bytes_read(sec, off, u64::from(flen), buf.cast(), err);
             if !st.is_ok() {
                 pfree(buf);
                 return Err(st);
@@ -144,7 +144,7 @@ pub unsafe fn sift_rs_f2a_opt_stream_verify(
         }
         let (mut off, mut vok) = (0u64, false);
         crate::try_status!(sift_f2a_opt_stream_verify_ranges(
-            sec.cast::<c_void>(),
+            sec.cast(),
             &ft,
             ft.restarts_off,
             &mut off,

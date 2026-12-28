@@ -401,13 +401,13 @@ pub(crate) fn sift_agg_ext_stream(
 pub(crate) unsafe fn sift_agg_ext_stream_names(
     x: &crate::execution_kernels::agg_abi::CSiftAggExt,
     s: c_int,
-) -> *mut core::ffi::c_void {
+) -> *mut sift_abi::PgList {
     unsafe {
         let xr = x;
         if s == 0 {
-            xr.elem_names
+            xr.elem_names.cast()
         } else {
-            crate::root::pg_callbacks::list_nth_ptr(xr.stream_names.cast(), s - 1)
+            crate::root::pg_callbacks::list_nth_ptr(xr.stream_names.cast(), s - 1).cast()
         }
     }
 }
@@ -415,17 +415,17 @@ pub(crate) unsafe fn sift_agg_ext_stream_names(
 pub(crate) unsafe fn sift_agg_ext_stream_array(
     x: &crate::execution_kernels::agg_abi::CSiftAggExt,
     s: c_int,
-) -> *mut core::ffi::c_void {
+) -> *mut sift_abi::handles::Expr {
     unsafe {
         let xr = x;
         if s == 0 {
             if xr.elem_array.is_null() {
                 core::ptr::null_mut()
             } else {
-                crate::root::pg_callbacks::list_nth_ptr(xr.elem_array.cast(), 0)
+                crate::root::pg_callbacks::list_nth_ptr(xr.elem_array.cast(), 0).cast()
             }
         } else {
-            crate::root::pg_callbacks::list_nth_ptr(xr.stream_arrays.cast(), s - 1)
+            crate::root::pg_callbacks::list_nth_ptr(xr.stream_arrays.cast(), s - 1).cast()
         }
     }
 }
@@ -462,21 +462,21 @@ pub(crate) unsafe fn sift_agg_unnest_cardinality_input(
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f1_engine: sift_pg_base::FnTable<17> = sift_pg_base::FnTable([
-    pg::cube::sift_f1_cube_begin as *const ::core::ffi::c_void,
-    pg::cube::sift_f1_cube_set_group as *const ::core::ffi::c_void,
-    pg::cube::sift_f1_dict_count_begin as *const ::core::ffi::c_void,
-    pg::cube::sift_f1_ktab_begin as *const ::core::ffi::c_void,
-    pg::cube::sift_f1_range_count_begin as *const ::core::ffi::c_void,
-    pg::src_docs::sift_f1_src_fetch_row as *const ::core::ffi::c_void,
-    pg::src_docs::sift_f1_src_fill_docs as *const ::core::ffi::c_void,
-    pg::src_docs::sift_f1_src_filter_types as *const ::core::ffi::c_void,
-    pg::src_docs::sift_f1_src_put_f8_int as *const ::core::ffi::c_void,
-    pg::src_docs::sift_f1_src_put_num_match as *const ::core::ffi::c_void,
-    pg::src_docs::sift_f1_src_read_types as *const ::core::ffi::c_void,
-    pg::src_jsonb::sift_f1_src_bind_tests as *const ::core::ffi::c_void,
-    pg::src_jsonb::sift_f1_src_filter_key as *const ::core::ffi::c_void,
-    pg::src_jsonb::sift_f1_src_read_presence as *const ::core::ffi::c_void,
-    pg::src_jsonb::sift_f1_src_text_pass as *const ::core::ffi::c_void,
-    pg::src_jsonb::sift_f1_src_tid_narrow as *const ::core::ffi::c_void,
-    pg::src_jsonb::sift_f1_src_tid_pages as *const ::core::ffi::c_void,
+    pg::cube::sift_f1_cube_begin as *const (),
+    pg::cube::sift_f1_cube_set_group as *const (),
+    pg::cube::sift_f1_dict_count_begin as *const (),
+    pg::cube::sift_f1_ktab_begin as *const (),
+    pg::cube::sift_f1_range_count_begin as *const (),
+    pg::src_docs::sift_f1_src_fetch_row as *const (),
+    pg::src_docs::sift_f1_src_fill_docs as *const (),
+    pg::src_docs::sift_f1_src_filter_types as *const (),
+    pg::src_docs::sift_f1_src_put_f8_int as *const (),
+    pg::src_docs::sift_f1_src_put_num_match as *const (),
+    pg::src_docs::sift_f1_src_read_types as *const (),
+    pg::src_jsonb::sift_f1_src_bind_tests as *const (),
+    pg::src_jsonb::sift_f1_src_filter_key as *const (),
+    pg::src_jsonb::sift_f1_src_read_presence as *const (),
+    pg::src_jsonb::sift_f1_src_text_pass as *const (),
+    pg::src_jsonb::sift_f1_src_tid_narrow as *const (),
+    pg::src_jsonb::sift_f1_src_tid_pages as *const (),
 ]);

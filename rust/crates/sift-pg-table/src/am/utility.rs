@@ -2,8 +2,7 @@ use crate::am::util::{
     rebind_one_leaf, rebind_read_leaf, refresh_deferred_one_leaf, reindex_xid_ready_leaf,
     val_alloc_leaf, val_arm_leaf, val_run_scan_leaf, wake_built_index_leaf,
 };
-use crate::common::loc_eq;
-use crate::common::{XACT_EVENT_PRE_COMMIT, tbl_pg_val, tbl_pg_void};
+use crate::common::{XACT_EVENT_PRE_COMMIT, loc_eq, tbl_pg_val, tbl_pg_void};
 use crate::f2::leaf::{
     GetTopTransactionIdIfAny, Q_UTIL_REINDEX_CB, Q_UTIL_VAL_NOTE, sift_db_has_extension,
     sift_maint_here_available, tbl_q,
@@ -11,6 +10,7 @@ use crate::f2::leaf::{
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::handles::{TableScanDescData, ValidateIndexState};
 use sift_col_api::HostRelId;
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
@@ -239,7 +239,7 @@ pub fn rebind_read(concurrent: bool) -> Result<Vec<RebuiltIndex>, SiftError> {
     if !concurrent {
         return Ok(out);
     }
-    let arg = (&raw mut out).cast::<c_void>();
+    let arg = (&raw mut out).cast();
     rebind_read_leaf(rebind_push_cb, arg)?;
     Ok(out)
 }
@@ -322,14 +322,14 @@ unsafe fn validation_key(
 pub unsafe extern "C" fn sift_concurrent_validation_remember(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    scan: *mut c_void,
+    scan: *mut TableScanDescData,
 ) {
     unsafe {
         tbl_pg_void(heap, || {
             let Some((portal, h_oid, i_oid, hf, ixf)) = fetch_val_key(heap, index) else {
                 return Ok(());
             };
-            let handle = val_alloc_leaf(scan)?;
+            let handle = val_alloc_leaf(scan.cast())?;
             sift_rs_util_val_remember(handle, portal, h_oid, i_oid, &hf, &ixf);
             Ok(())
         })
@@ -352,7 +352,7 @@ pub unsafe extern "C" fn sift_concurrent_validation_start(
             let blks = crate::host::sift_f2_validation_heap_blocks(heap) as i64;
             #[cfg(not(feature = "testing"))]
             let blks = 0i64;
-            let _ = tbl_q(Q_UTIL_VAL_NOTE, heap.cast(), handle, blks);
+            let _ = tbl_q(Q_UTIL_VAL_NOTE, heap.cast(), handle.cast(), blks);
             Ok(true)
         })
     }
@@ -366,15 +366,15 @@ pub extern "C" fn sift_tbl_val_forget_cb(handle: *mut c_void) {
 pub unsafe extern "C" fn sift_tbl_val_validate_scan(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
     snapshot: *mut sift_abi::HostSnap,
-    state: *mut c_void,
+    state: *mut ValidateIndexState,
 ) {
     unsafe {
         tbl_pg_void(heap, || {
             let ((portal, h_oid, i_oid, hf, ixf), _) = validation_key(heap, index);
             let handle = sift_rs_util_val_find(portal, h_oid, i_oid, &hf, &ixf);
-            val_run_scan_leaf(heap, index, info, snapshot, state, handle)
+            val_run_scan_leaf(heap, index, info.cast(), snapshot, state.cast(), handle)
         })
     };
 }

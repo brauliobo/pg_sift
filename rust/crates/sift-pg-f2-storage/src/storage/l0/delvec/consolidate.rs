@@ -49,7 +49,7 @@ struct PinReleaseGuard(*mut c_void);
 impl Drop for PinReleaseGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            unsafe { sift_f2_pin_release(self.0) };
+            unsafe { sift_f2_pin_release(self.0.cast()) };
         }
     }
 }
@@ -191,7 +191,7 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
                 let st1 = sift_r3_part_open_desc(rel, d, part_id, &mut part, &mut eb);
                 sift_pg_base::pg::error::check_status(st1, &eb)?;
                 let mut zlen = 0u64;
-                let mut zones_ptr: *mut c_void = ptr::null_mut();
+                let mut zones_ptr = core::ptr::null_mut();
                 let st2 = sift_r3_part_read_section(
                     rel,
                     part,

@@ -1,5 +1,5 @@
 use crate::shared::{SiftProjColumn, SiftProjColumns, SiftProjSpec};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
@@ -99,10 +99,10 @@ pub(crate) unsafe fn sift_proj_layout(
     }
 }
 pub unsafe extern "C" fn sift_proj_part_spec(
-    store: *const c_void,
+    store: *const sift_abi::handles::SiftF2Store,
     s: *const SiftProjSpec,
     cols: *const SiftProjColumns,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::SiftProjPartSpec,
 ) {
     unsafe {
         let base = out.cast::<u8>();
@@ -164,7 +164,7 @@ use crate::host::{sift_proj_host_fill_col, sift_proj_host_store_ncols};
 pub use sift_pg_f2_storage::host::{SiftProjColumnC, SiftProjColumnsC};
 pub unsafe extern "C" fn sift_proj_columns_of_store(
     rel: *mut sift_abi::HostRel,
-    store: *const c_void,
+    store: *const sift_abi::handles::SiftF2Store,
 ) -> SiftProjColumnsC {
     unsafe {
         let ncols = sift_proj_host_store_ncols(store.cast());

@@ -10,8 +10,9 @@ use crate::col::pg_prim::{
     sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc,
 };
 use crate::common::host_out;
-pub(crate) use crate::consts::{PG_ERROR, SIFT_SLICE_SLACK_PCT};
-pub(crate) use crate::consts::{SIFT_COL_CUT_MAX, SIFT_SCOPE_MAX, SIFT_SEG_ROOTS};
+pub(crate) use crate::consts::{
+    PG_ERROR, SIFT_COL_CUT_MAX, SIFT_SCOPE_MAX, SIFT_SEG_ROOTS, SIFT_SLICE_SLACK_PCT,
+};
 use crate::consts::{
     SIFT_COL_FORMAT_PRESENCE, SIFT_COL_FORMAT_TAGS, SIFT_SEG_KEYED, SIFT_SEG_XPENDING,
     SIFT_SEG_XSTAMP,
@@ -46,8 +47,7 @@ use crate::root::am::sift_col_format_minor;
 use crate::scope::fill::sift_scope_stamp_older;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::cseg_close_impl;
-use crate::seg::core_exports::cseg_live_rows;
-use crate::seg::core_exports::sift_rs_col_dir_read;
+use crate::seg::core_exports::{cseg_live_rows, sift_rs_col_dir_read};
 use crate::seg::maint_exports::sift_rs_cseg_decode_unit;
 use crate::table::col::api::{SiftColSchema, sift_cschema_nconn, sift_cschema_nscope};
 use core::ffi::{c_int, c_void};
@@ -72,7 +72,7 @@ pub struct MergeSliceC {
     pub bytes: u64,
     pub nout: *mut c_int,
     pub made: *mut *mut SiftSegEntry,
-    pub from: *mut c_void,
+    pub from: *mut sift_abi::HostRel,
     pub nfrom: c_int,
     pub nparticipants: c_int,
     pub nmax: c_int,
@@ -357,7 +357,7 @@ pub(crate) fn merge_segments_rs(
                 opt_slice(in_segs, n as usize),
                 n,
             );
-            sift_cpg_dir_free(dir_snap);
+            sift_cpg_dir_free(dir_snap.cast());
             let mut seg = vec![ptr::null_mut::<SiftColSegmentC>(); n.max(1) as usize];
             let (mut exact, mut lb, mut lu, mut lr) = (true, 0u64, 0u64, 0u64);
             sift_rs_maint_merge_open_inputs(SiftRsMaintMergeOpenInputsArgs {
@@ -365,7 +365,7 @@ pub(crate) fn merge_segments_rs(
                 from: if slice.is_null() {
                     ptr::null_mut()
                 } else {
-                    (*slice).from
+                    (*slice).from.cast()
                 },
                 nfrom: if slice.is_null() { 0 } else { (*slice).nfrom },
                 icx,
@@ -389,7 +389,7 @@ pub(crate) fn merge_segments_rs(
                 arg1: (icx).cast(),
                 ..Default::default()
             };
-            mtc.arg2 = sift_rs_mw_context(win).cast();
+            mtc.arg2 = sift_rs_mw_context(win.cast()).cast();
             mtc.value0 = mb as u64;
             mtc.execute()?;
             let (mt_i, mt_w) = (mtc.arg3, mtc.arg4);
@@ -671,7 +671,7 @@ pub(crate) fn merge_segments_rs(
             })?;
             let mut ac = crate::maint::merge::hooks::CheckMemory {
                 arg0: (mt_w),
-                arg1: (ptr::null_mut::<c_void>()),
+                arg1: (ptr::null_mut()),
                 ..Default::default()
             };
             ac.execute()?;

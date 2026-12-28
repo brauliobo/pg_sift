@@ -225,7 +225,7 @@ pub struct CF2Stage {
     pub worker_id: c_int,
     pub nparticipants: c_int,
     pub dsa: *mut sift_abi::PgDsaArea,
-    pub fileset: *mut c_void,
+    pub fileset: *mut sift_abi::PgSharedFileSet,
     pub slots: *mut CStageWorkerSlot,
     pub cx: *mut sift_abi::HostMemCtx,
     pub pool_cx: *mut sift_abi::HostMemCtx,
@@ -293,8 +293,8 @@ pub fn sift_r3_st_mem_maint_kb() -> usize {
     crate::host::sift_mem_maint_kb() as usize
 }
 #[inline]
-pub unsafe fn sift_r3_st_chunk_cx(ptr: *const c_void) -> *mut sift_abi::HostMemCtx {
-    unsafe { sift_r3_host_mcxt_chunk_ctx(ptr.cast_mut()) }
+pub unsafe fn sift_r3_st_chunk_cx(ptr: *const u8) -> *mut sift_abi::HostMemCtx {
+    unsafe { sift_r3_host_mcxt_chunk_ctx(ptr.cast_mut().cast()) }
 }
 pub use crate::f2::storage::l0::uniq::sift_r3_uniq_index_nkeyatts as sift_r3_st_index_nkeys;
 #[inline]

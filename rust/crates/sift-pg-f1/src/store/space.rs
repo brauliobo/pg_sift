@@ -353,7 +353,7 @@ pub(crate) struct DirSnapGuard {
 impl Drop for DirSnapGuard {
     fn drop(&mut self) {
         if !self.snap.is_null() {
-            unsafe { sift_f1s_dir_free(self.snap) };
+            unsafe { sift_f1s_dir_free(self.snap.cast()) };
         }
     }
 }

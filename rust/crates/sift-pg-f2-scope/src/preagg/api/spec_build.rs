@@ -477,7 +477,7 @@ pub unsafe fn sift_rs_preagg_spec_prepare_finish(
         let s = &mut *s;
         let base = &*base;
         s.granularity = granularity;
-        s.predicate = predicate;
+        s.predicate = predicate.cast();
         s.plan.ncols = (*base.store).ncols;
         let mask = (1u64 << (s.plan.ncubes as u32)) - 1;
         s.plan.exempt = mask;

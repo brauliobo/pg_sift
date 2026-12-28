@@ -188,7 +188,7 @@ fn dyn_slot_handle(sh: u32, chunk: u32, idx: u32) -> i32 {
         + idx) as i32
 }
 #[inline]
-unsafe fn dyn_chunk_ptr(a: *mut c_void, dp: u64) -> *mut CShmTidLease {
+unsafe fn dyn_chunk_ptr(a: *mut sift_abi::PgDsaArea, dp: u64) -> *mut CShmTidLease {
     let addr = unsafe { sift_shm_host_dsa_addr(a.cast(), dp) } as usize;
     ((addr + 127) & !127) as *mut CShmTidLease
 }
@@ -243,19 +243,19 @@ pub(crate) unsafe fn sift_tid_dyn_acquire(
             if dp == INVALID_DSA_POINTER {
                 continue;
             }
-            let slot = dyn_probe_chunk(dyn_chunk_ptr(a, dp), sh, k, off, loc, seq);
+            let slot = dyn_probe_chunk(dyn_chunk_ptr(a.cast(), dp), sh, k, off, loc, seq);
             if slot >= 0 {
                 return slot;
             }
         }
-        sift_shm_host_lwlock_acq(sv.grow_lock, true);
+        sift_shm_host_lwlock_acq(sv.grow_lock.cast(), true);
         let nc2 = (*sv.nchunks).load(Ordering::Relaxed);
         if nc2 > 0 {
             let dp = (*sv.chunk_dp.add((nc2 - 1) as usize)).load(Ordering::Relaxed);
             if dp != INVALID_DSA_POINTER {
-                let slot = dyn_probe_chunk(dyn_chunk_ptr(a, dp), sh, nc2 - 1, off, loc, seq);
+                let slot = dyn_probe_chunk(dyn_chunk_ptr(a.cast(), dp), sh, nc2 - 1, off, loc, seq);
                 if slot >= 0 {
-                    sift_shm_host_lwlock_rel(sv.grow_lock);
+                    sift_shm_host_lwlock_rel(sv.grow_lock.cast());
                     return slot;
                 }
             }
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_tid_dyn_acquire(
             let bytes = SIFT_TID_DYN_CHUNK_SLOTS * size_of::<CShmTidLease>() + 128;
             let dp = sift_shm_host_dsa_alloc_zero_nooom(a.cast(), bytes);
             if dp != INVALID_DSA_POINTER {
-                let chunk = dyn_chunk_ptr(a, dp);
+                let chunk = dyn_chunk_ptr(a.cast(), dp);
                 for i in 0..SIFT_TID_DYN_CHUNK_SLOTS {
                     let l = chunk.add(i);
                     (*l).owner.store(0, Ordering::Relaxed);
@@ -281,12 +281,12 @@ pub(crate) unsafe fn sift_tid_dyn_acquire(
                 (*sv.chunk_dp.add(nc2 as usize)).store(dp, Ordering::Relaxed);
                 fence(Ordering::Release);
                 (*sv.nchunks).store(nc2 + 1, Ordering::Relaxed);
-                sift_shm_host_lwlock_rel(sv.grow_lock);
+                sift_shm_host_lwlock_rel(sv.grow_lock.cast());
                 sift_shm_host_tid_dyn_note_bytes(a);
                 return dyn_slot_handle(sh, nc2, 0);
             }
         }
-        sift_shm_host_lwlock_rel(sv.grow_lock);
+        sift_shm_host_lwlock_rel(sv.grow_lock.cast());
         -1
     }
 }
@@ -311,7 +311,7 @@ pub(crate) fn sift_tid_dyn_slot(slot: i32) -> *mut CShmTidLease {
         if dp == INVALID_DSA_POINTER {
             return ptr::null_mut();
         }
-        dyn_chunk_ptr(a, dp).add(idx)
+        dyn_chunk_ptr(a.cast(), dp).add(idx)
     }
 }
 pub unsafe fn sift_tid_dyn_scan_floor(sh: u32, loc: *const RelFileLocator, floor: &mut u64) {
@@ -342,7 +342,7 @@ pub unsafe fn sift_tid_dyn_scan_floor(sh: u32, loc: *const RelFileLocator, floor
                 *floor = 0;
                 return;
             }
-            let chunk = dyn_chunk_ptr(a, dp);
+            let chunk = dyn_chunk_ptr(a.cast(), dp);
             for i in 0..SIFT_TID_DYN_CHUNK_SLOTS {
                 let l = chunk.add(i);
                 let mut spins = 0u32;
@@ -590,7 +590,7 @@ pub(crate) fn sift_shm_tid_unleased(locator: &RelFileLocator, delta: i32) -> boo
             (*tv.unleased.add(b)).fetch_add(delta as u32, Ordering::Relaxed);
             return true;
         };
-        sift_shm_host_lwlock_acq(iv.unleased_lock, true);
+        sift_shm_host_lwlock_acq(iv.unleased_lock.cast(), true);
         let mut p = 0usize;
         let found = unleased_probe(iv.unleased, locator, &mut p);
         if delta > 0 {
@@ -621,7 +621,7 @@ pub(crate) fn sift_shm_tid_unleased(locator: &RelFileLocator, delta: i32) -> boo
             }
             (*iv.unleased_total).fetch_sub(sub, Ordering::Relaxed);
         }
-        sift_shm_host_lwlock_rel(iv.unleased_lock);
+        sift_shm_host_lwlock_rel(iv.unleased_lock.cast());
         true
     }
 }
@@ -633,10 +633,10 @@ unsafe fn unleased_has_exact(iv: &CTidIdxView, locator: *const RelFileLocator) -
         if (*iv.unleased_overflow).load(Ordering::Relaxed) > 0 {
             return true;
         }
-        sift_shm_host_lwlock_acq(iv.unleased_lock, false);
+        sift_shm_host_lwlock_acq(iv.unleased_lock.cast(), false);
         let mut p = 0usize;
         let hit = unleased_probe(iv.unleased, locator, &mut p);
-        sift_shm_host_lwlock_rel(iv.unleased_lock);
+        sift_shm_host_lwlock_rel(iv.unleased_lock.cast());
         hit
     }
 }

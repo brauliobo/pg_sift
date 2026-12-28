@@ -18,7 +18,6 @@ const SIFT_AGGTOT_INT: u8 = 1;
 const SIFT_AGGTOT_NUM64: u8 = 2;
 const SIFT_AGGTOT_F_OVERFLOW: u8 = 1 << 2;
 use crate::consts::SIFT_GVIS_HEAP;
-/// C-ABI mirror of `AggAcc` (`src/agg/ffi.h`, 32 bytes).
 pub use sift_pg_base::abi::sift_types::CAggAcc;
 use sift_pg_f2_storage::consts::{SIFT_GVIS_SETTLED, SIFT_PART_DESC_VARIANT_EXC};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PART_DESC_AGG_TOTALS;
@@ -99,8 +98,8 @@ const _: () = {
 };
 unsafe extern "C" {
     pub(crate) fn sift_agg_preagg_rows_known(
-        vet: *const c_void,
-        vis: *mut c_void,
+        vet: *const sift_abi::handles::SiftAggVet,
+        vis: *mut sift_abi::handles::AggVisMap,
         o: *const CSiftF2GranOffer,
     ) -> bool;
 }
@@ -149,12 +148,12 @@ fn agg_eligible(a: &CTotalsAggInfo) -> Option<(u8, i32)> {
     None
 }
 pub unsafe fn sift_agg_totals_begin(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     g: *mut c_void,
     first: *const c_int,
     vet: *mut c_void,
     vis: *mut c_void,
-    stats: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
 ) -> *mut SiftAggTotals {
     unsafe {
         totals_phase_visit(1);
@@ -162,8 +161,9 @@ pub unsafe fn sift_agg_totals_begin(
         if spec.is_null() || first.is_null() {
             return ptr::null_mut();
         }
-        let (mut naggs, mut constant_groups) = (0i32, false);
-        if !crate::abi_readers::totals_spec_header(spec, &mut naggs, &mut constant_groups)
+        let mut naggs = 0i32;
+        let mut constant_groups = false;
+        if !crate::abi_readers::totals_spec_header(spec.cast(), &mut naggs, &mut constant_groups)
             || naggs <= 0
         {
             return ptr::null_mut();
@@ -172,7 +172,7 @@ pub unsafe fn sift_agg_totals_begin(
         let mut infos = Vec::with_capacity(na);
         for j in 0..na {
             let mut info = CTotalsAggInfo::default();
-            crate::abi_readers::totals_spec_agg(spec, j as i32, &mut info);
+            crate::abi_readers::totals_spec_agg(spec.cast(), j as c_int, &mut info);
             let Some((kind, scale)) = agg_eligible(&info) else {
                 return ptr::null_mut();
             };
@@ -192,12 +192,12 @@ pub unsafe fn sift_agg_totals_begin(
             host_alloc_typed::<CAggAcc>(ptr::null_mut(), na, 8, false),
         );
         let tr = &mut *t;
-        tr.spec = spec;
+        tr.spec = spec.cast();
         tr.group = g;
         tr.first = first;
         tr.vet = vet;
         tr.vis = vis;
-        tr.stats = stats;
+        tr.stats = stats.cast();
         tr.naggs = naggs;
         tr.constant_groups = constant_groups;
         tr.agg_kinds = agg_kinds;
@@ -246,7 +246,7 @@ pub unsafe fn sift_agg_totals_begin(
                     return ptr::null_mut();
                 }
             }
-            *at.add(j) = k as i32;
+            *at.add(j) = k as c_int;
         }
         let nbind = tr.nleaf.max(1) as usize;
         tr.bind = host_alloc_in(
@@ -301,10 +301,15 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &CSiftF2GranOffer) -> bool {
             &mut sec_len_v,
             SiftErrBuf::uninit_header().as_mut_ptr(),
         );
-        let (mut hdr, mut cols) = (ptr::null(), ptr::null());
+        let mut hdr = ptr::null();
+        let mut cols = ptr::null();
         if sec.is_null()
             || !sift_pg_f2_storage::storage::part::agg_totals::sift_agg_totals_validate(
-                sec, sec_len_v, ng, &mut hdr, &mut cols,
+                sec.cast(),
+                sec_len_v,
+                ng,
+                &mut hdr,
+                &mut cols,
             )
         {
             return false;
@@ -417,7 +422,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &CSiftF2GranOffer) -> bool {
             let stride = size_of::<CVariantExcSummary>() as u64;
             if !ep.is_null() && elen % stride == 0 {
                 t.exc = ep;
-                t.nexc = (elen / stride) as i32;
+                t.nexc = (elen / stride) as c_int;
             }
         }
         t.usable = true;
@@ -453,7 +458,9 @@ pub unsafe fn sift_agg_totals_try_granule(
             }
         }
         let visible = if or.vis == SIFT_GVIS_HEAP as u32 {
-            !tr.vet.is_null() && !tr.vis.is_null() && sift_agg_preagg_rows_known(tr.vet, tr.vis, o)
+            !tr.vet.is_null()
+                && !tr.vis.is_null()
+                && sift_agg_preagg_rows_known(tr.vet.cast(), tr.vis.cast(), o)
         } else {
             or.vis == SIFT_GVIS_SETTLED
         };
@@ -508,7 +515,7 @@ pub unsafe fn sift_agg_totals_try_granule(
         sift_f2e_pg_totals_merge_cells(
             tr.group,
             tr.accs,
-            tr.stats,
+            tr.stats.cast(),
             nrows,
             do_merge,
             SiftErrBuf::uninit_header().as_mut_ptr(),

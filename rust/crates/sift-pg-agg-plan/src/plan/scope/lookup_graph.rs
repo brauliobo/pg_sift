@@ -10,13 +10,16 @@ use crate::plan::scope::pg_leaf::{
     cost_snapshot, expr_eq, expr_type_mod_coll, lappend, list_len, u2p,
 };
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_host::SiftError;
 use sift_scope_plan::lookup::{
-    LookupKeyCompileIn, LookupKeyCompileOut, compile_lookup_keys, finalize_lookups,
-    lookup_group_rows_clamp, lookup_total_cost,
+    CompileLookupKeysArgs, FinalizeLookupsArgs, LookupKeyCompileIn, LookupKeyCompileOut,
+    compile_lookup_keys, finalize_lookups, lookup_group_rows_clamp, lookup_total_cost,
 };
-pub unsafe fn sift_agg_scope_lookup_out_col(p: *const CScopePlan, n: *const c_void) -> c_int {
+pub unsafe fn sift_agg_scope_lookup_out_col(
+    p: *const CScopePlan,
+    n: *const sift_abi::PgNode,
+) -> c_int {
     let mut col = -1;
     let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_ref() }) else {
@@ -25,8 +28,8 @@ pub unsafe fn sift_agg_scope_lookup_out_col(p: *const CScopePlan, n: *const c_vo
         let ng = plan.spec.nlookup_groups.max(0) as usize;
         let lgs = unsafe { opt_slice(plan.spec.lookup_groups, ng) };
         for (i, lg) in lgs.iter().enumerate() {
-            if expr_eq(n.cast_mut(), lg.expr)? {
-                col = i as i32;
+            if expr_eq(n.cast_mut(), lg.expr.cast())? {
+                col = i as c_int;
                 break;
             }
         }
@@ -62,7 +65,7 @@ pub unsafe fn sift_agg_scope_compile_lookups(p: *mut CScopePlan) -> bool {
                     fact_idx_col: fcol,
                 };
             }
-            if !compile_lookup_keys(sift_scope_plan::lookup::CompileLookupKeysArgs {
+            if !compile_lookup_keys(CompileLookupKeysArgs {
                 map_each: plan.spec.map_each,
                 member_col: plan.layout.member_col,
                 has_entity_month: plan.layout.has_entity_month,
@@ -107,7 +110,7 @@ pub unsafe fn sift_agg_scope_finalize_lookups(p: *mut CScopePlan) -> bool {
             lk.keys[..nk].iter().any(|k| k.kind == 3)
         });
         let grain = if plan.spec.by_month {
-            expr_grain(plan.month_expr)? as u8
+            expr_grain(plan.month_expr.cast_const().cast())? as u8
         } else {
             0
         };
@@ -119,7 +122,7 @@ pub unsafe fn sift_agg_scope_finalize_lookups(p: *mut CScopePlan) -> bool {
         let cols = unsafe { opt_slice(plan.spec.col, ncols) };
         let has_keys_col = cols.contains(&-3);
         let whole = unsafe { sift_agg_scope_windows_whole_units(p) };
-        ok = finalize_lookups(sift_scope_plan::lookup::FinalizeLookupsArgs {
+        ok = finalize_lookups(FinalizeLookupsArgs {
             nlookups: plan.spec.nlookups,
             has_leaf: !plan.leaf.is_null(),
             has_member,
@@ -156,7 +159,7 @@ pub unsafe fn sift_agg_scope_lookup_cost(p: *const CScopePlan, out_rows: f64) ->
         let mut rrs = Vec::with_capacity(n);
         let mut nks = Vec::with_capacity(n);
         for (k, lr) in lrs.iter().enumerate() {
-            let (dc, rr) = lookup_rel_cost_rows(p, k as i32)?;
+            let (dc, rr) = lookup_rel_cost_rows(p, k as c_int)?;
             dcs.push(dc);
             rrs.push(rr);
             nks.push(lr.nkeys);
@@ -169,7 +172,7 @@ pub unsafe fn sift_agg_scope_lookup_cost(p: *const CScopePlan, out_rows: f64) ->
 }
 pub unsafe fn sift_agg_scope_add_lookup_out_exprs(
     p: *mut CScopePlan,
-    out: *mut c_void,
+    out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> bool {
     unsafe {
@@ -184,7 +187,7 @@ pub unsafe fn sift_agg_scope_add_lookup_out_exprs(
 }
 pub unsafe fn sift_agg_scope_lookup_group_rows(
     p: *const CScopePlan,
-    expr: *mut c_void,
+    expr: *mut sift_abi::PgNode,
     dim: *mut f64,
 ) -> bool {
     let mut found = false;
@@ -195,8 +198,8 @@ pub unsafe fn sift_agg_scope_lookup_group_rows(
         let ng = plan.spec.nlookup_groups.max(0) as usize;
         let lgs = unsafe { opt_slice(plan.spec.lookup_groups, ng) };
         for lg in lgs {
-            if lg.is_key && expr_eq(expr, lg.expr)? {
-                let est = lookup_est_groups(p, lg.lookup, expr)?;
+            if lg.is_key && expr_eq(expr, lg.expr.cast())? {
+                let est = lookup_est_groups(p, lg.lookup, expr.cast())?;
                 *dim_slot = lookup_group_rows_clamp(*dim_slot, est);
                 found = true;
                 break;
@@ -209,7 +212,7 @@ pub unsafe fn sift_agg_scope_lookup_group_rows(
 pub unsafe fn sift_rs_scope_lookup_register_out(
     p: *mut CScopePlan,
     k: c_int,
-    e: *mut c_void,
+    e: *mut sift_abi::PgNode,
     is_key: bool,
     has_map_key: bool,
 ) -> c_int {
@@ -221,8 +224,8 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
         let ng = plan.spec.nlookup_groups.max(0) as usize;
         let existing = unsafe { opt_slice(plan.spec.lookup_groups, ng) };
         for (i, lg) in existing.iter().enumerate() {
-            if expr_eq(lg.expr, e)? {
-                slot = i as i32;
+            if expr_eq(lg.expr.cast(), e)? {
+                slot = i as c_int;
                 return Ok(());
             }
         }
@@ -252,7 +255,7 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
         let (ty, _, coll) = expr_type_mod_coll((e) as usize as u64)?;
         let dst = unsafe { opt_slice_mut(plan.spec.lookup_groups, (s + 1) as usize) };
         dst[s as usize] = CScopeLookupGroup {
-            expr: e,
+            expr: e.cast(),
             r#type: ty,
             coll,
             lookup: k,
@@ -267,8 +270,8 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
 }
 pub(crate) fn collect_paths(
     count: i32,
-    build: impl Fn(i32) -> Result<*mut c_void, SiftError>,
-) -> *mut c_void {
+    build: impl Fn(i32) -> Result<*mut sift_abi::PgNode, SiftError>,
+) -> *mut sift_abi::PgNode {
     let mut paths = 0u64;
     let _: Result<(), SiftError> = (0..count).try_for_each(|index| {
         paths = lappend(paths, build(index)? as usize as u64)?;
@@ -276,7 +279,7 @@ pub(crate) fn collect_paths(
     });
     u2p(paths)
 }
-pub unsafe fn sift_agg_scope_lookup_paths(p: *mut CScopePlan) -> *mut c_void {
+pub unsafe fn sift_agg_scope_lookup_paths(p: *mut CScopePlan) -> *mut sift_abi::PgNode {
     let count = unsafe { p.as_ref() }.map_or(0, |plan| plan.nlookup_rels);
     collect_paths(count, |index| lookup_build_path(p, index))
 }

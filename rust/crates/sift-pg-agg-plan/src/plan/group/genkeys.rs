@@ -1,7 +1,8 @@
 use crate::plan::group::generic_keys::{
     sift_genkey_bytes, sift_genkey_code_hash, sift_genkey_datum, sift_genkey_presize,
 };
-use crate::plan::node::ca::{self, Request};
+use crate::plan::node::ca;
+use crate::plan::node::ca::Request;
 use crate::plan::node::datum::{
     CSiftBatchIter, datum_numeric_nan_res, native_datum_res, toast_raw_size, vec_cell_size,
     vec_nan_at,
@@ -25,9 +26,8 @@ use sift_ht::hash::hash_bytes;
 use sift_pg_agg_abi::acc::CSiftHugeBytes;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_agg_abi::externs::{
-    sift_cpg_mcxt_switch as sift_r3_mcxt_switch, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
-};
+use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
+use sift_pg_agg_abi::externs::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_base::zero::FromZeros;
@@ -40,7 +40,7 @@ pub struct RsAggGenKeys {
     scratch: *mut sift_abi::HostMemCtx,
     owned: *mut OwnedSlot,
     nkeys: usize,
-    agen: [*mut c_void; SIFT_AGG_MAX_KEYS],
+    agen: [*mut sift_abi::PgNode; SIFT_AGG_MAX_KEYS],
     raw: [[Option<RawKeysCore>; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS],
     raw_scale: [[i32; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS],
     raw_probes: [[u16; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS],
@@ -146,7 +146,7 @@ fn key_native_code(
         let Some((raw_p, raw_len)) = key_raw_bytes(g, k, v, r) else {
             let d = *v.data.cast::<usize>().add(usize::from(r));
             return if insert {
-                genkey_intern_res(g.agen[k], d)
+                genkey_intern_res(g.agen[k].cast(), d)
             } else {
                 genkey_find_res(g.agen[k], d)
             };
@@ -157,7 +157,7 @@ fn key_native_code(
         }
         if g.raw_bypass[k][vt] && g.raw_scale[k][vt] == scale {
             let d = native_datum_res(v, r, g.typid[k], scale)?;
-            return genkey_intern_res(g.agen[k], d);
+            return genkey_intern_res(g.agen[k].cast(), d);
         }
         if g.raw[k][vt].is_none() {
             let mut core = RawKeysCore::new();
@@ -194,7 +194,7 @@ fn key_native_code(
         let was_miss = slot_code == 0;
         let code = if was_miss {
             let d = native_datum_res(v, r, g.typid[k], scale)?;
-            let c = genkey_intern_res(g.agen[k], d)?;
+            let c = genkey_intern_res(g.agen[k].cast(), d)?;
             let rk = g.raw[k][vt].as_mut().unwrap();
             if let Ok(entry) = rk.code_mut(bytes, hash_bytes) {
                 *entry = c;
@@ -217,24 +217,22 @@ fn key_row_code(
     r: u16,
     insert: bool,
 ) -> Result<u32, SiftError> {
-    unsafe {
-        if vec_nan_at(v, usize::from(r)) {
-            if insert && g.nan_code[k] == 0 {
-                let nan = datum_numeric_nan_res()?;
-                g.nan_code[k] = genkey_intern_res(g.agen[k], nan)?;
-            }
-            return Ok(g.nan_code[k]);
+    if unsafe { vec_nan_at(v, usize::from(r)) } {
+        if insert && g.nan_code[k] == 0 {
+            let nan = datum_numeric_nan_res()?;
+            g.nan_code[k] = genkey_intern_res(g.agen[k].cast(), nan)?;
         }
-        if v.r#type == SVEC_DICT32 {
-            let c = (*v.data.cast::<u32>().add(usize::from(r))) as usize;
-            if g.dict_seen[c] != g.epoch {
-                g.dict_code[c] = key_native_code(g, k, v, r, insert)?;
-                g.dict_seen[c] = g.epoch;
-            }
-            return Ok(g.dict_code[c]);
-        }
-        key_native_code(g, k, v, r, insert)
+        return Ok(g.nan_code[k]);
     }
+    if v.r#type == SVEC_DICT32 {
+        let c = unsafe { *v.data.cast::<u32>().add(usize::from(r)) } as usize;
+        if g.dict_seen[c] != g.epoch {
+            g.dict_code[c] = key_native_code(g, k, v, r, insert)?;
+            g.dict_seen[c] = g.epoch;
+        }
+        return Ok(g.dict_code[c]);
+    }
+    key_native_code(g, k, v, r, insert)
 }
 pub fn genkeys_new_res(
     cx: *mut sift_abi::HostMemCtx,
@@ -448,14 +446,15 @@ pub unsafe fn sift_agg_genkeys_vec_hash(
     unsafe {
         rs_out(|| {
             let (g, v) = (&mut *g_ptr, &*v_ptr);
-            let (ki, idx) = (k as usize, usize::from(r));
+            let ki = k as usize;
+            let idx = usize::from(r);
             if vec_nan_at(v, idx) {
                 if g.nan_code[ki] != 0 {
                     return Ok(sift_genkey_code_hash(g.agen[ki], g.nan_code[ki]));
                 }
                 let old = sift_r3_mcxt_switch(g.scratch);
-                let res =
-                    datum_numeric_nan_res().and_then(|d| genkey_value_hash_res(g.agen[ki], d));
+                let res = datum_numeric_nan_res()
+                    .and_then(|d| genkey_value_hash_res(g.agen[ki].cast(), d));
                 sift_r3_mcxt_switch(old);
                 sift_r3_mcxt_reset(g.scratch);
                 return res;
@@ -471,7 +470,7 @@ pub unsafe fn sift_agg_genkeys_vec_hash(
             };
             let old = sift_r3_mcxt_switch(g.scratch);
             let res = native_datum_res(v, r, g.typid[ki], scale)
-                .and_then(|d| genkey_value_hash_res(g.agen[ki], d));
+                .and_then(|d| genkey_value_hash_res(g.agen[ki].cast(), d));
             sift_r3_mcxt_switch(old);
             sift_r3_mcxt_reset(g.scratch);
             res
@@ -484,7 +483,7 @@ pub unsafe fn sift_agg_genkeys_datum(g: *const RsAggGenKeys, k: c_int, code: i64
 pub unsafe extern "C" fn sift_agg_genkeys_intern(g: *mut RsAggGenKeys, k: c_int, d: usize) -> i64 {
     rs_out(|| {
         let agen = unsafe { (*g).agen[k as usize] };
-        Ok(i64::from(genkey_intern_res(agen, d)?))
+        Ok(i64::from(genkey_intern_res(agen.cast(), d)?))
     })
 }
 pub unsafe fn sift_agg_genkeys_resolve(
@@ -643,26 +642,26 @@ pub unsafe fn sift_agg_genkeys_get(
     k: c_int,
     p: *mut *const c_char,
 ) -> i64 {
-    unsafe {
-        rs_out(|| {
-            let g = &mut *g_ptr;
-            let old = sift_r3_mcxt_switch(g.scratch);
-            let res = (|| {
-                let a = ca::Serialize {
-                    oid0: 1,
-                    arg0: (*p).cast_mut().cast(),
-                    ..Default::default()
-                }
-                .run()?;
-                let code = genkey_intern_res(g.agen[k as usize], a.value0 as usize)?;
-                *p = a.arg0.cast::<c_char>();
-                Ok(i64::from(code))
-            })();
+    rs_out(|| {
+        let g = unsafe { &mut *g_ptr };
+        let old = unsafe { sift_r3_mcxt_switch(g.scratch) };
+        let res = (|| {
+            let a = ca::Serialize {
+                oid0: 1,
+                arg0: unsafe { *p }.cast_mut().cast(),
+                ..Default::default()
+            }
+            .run()?;
+            let code = genkey_intern_res((g.agen[k as usize]).cast(), a.value0 as usize)?;
+            unsafe { *p = a.arg0.cast::<c_char>() };
+            Ok(i64::from(code))
+        })();
+        unsafe {
             sift_r3_mcxt_switch(old);
             sift_r3_mcxt_reset(g.scratch);
-            res
-        })
-    }
+        }
+        res
+    })
 }
 pub unsafe fn sift_agg_genkeys_equal(
     g_ptr: *mut RsAggGenKeys,
@@ -670,30 +669,30 @@ pub unsafe fn sift_agg_genkeys_equal(
     a_ptr: *mut *const c_char,
     b_ptr: *mut *const c_char,
 ) -> bool {
-    unsafe {
-        rs_out(|| {
-            let g = &mut *g_ptr;
-            let old = sift_r3_mcxt_switch(g.scratch);
-            let res = (|| {
-                let read_key = |pp: *mut *const c_char| -> Result<usize, SiftError> {
-                    let r = ca::Serialize {
-                        oid0: 1,
-                        arg0: (*pp).cast_mut().cast(),
-                        ..Default::default()
-                    }
-                    .run()?;
-                    *pp = r.arg0.cast::<c_char>();
-                    Ok(r.value0 as usize)
-                };
-                let da = read_key(a_ptr)?;
-                let db = read_key(b_ptr)?;
-                genkey_equal_res(g.agen[k as usize], da, db)
-            })();
+    rs_out(|| {
+        let g = unsafe { &mut *g_ptr };
+        let old = unsafe { sift_r3_mcxt_switch(g.scratch) };
+        let res = (|| {
+            let read_key = |pp: *mut *const c_char| -> Result<usize, SiftError> {
+                let r = ca::Serialize {
+                    oid0: 1,
+                    arg0: unsafe { *pp }.cast_mut().cast(),
+                    ..Default::default()
+                }
+                .run()?;
+                unsafe { *pp = r.arg0.cast::<c_char>() };
+                Ok(r.value0 as usize)
+            };
+            let da = read_key(a_ptr)?;
+            let db = read_key(b_ptr)?;
+            genkey_equal_res((g.agen[k as usize]).cast(), da, db)
+        })();
+        unsafe {
             sift_r3_mcxt_switch(old);
             sift_r3_mcxt_reset(g.scratch);
-            res
-        })
-    }
+        }
+        res
+    })
 }
 pub unsafe fn sift_agg_genkeys_reset(g_ptr: *mut RsAggGenKeys) {
     let g = unsafe { &mut *g_ptr };
@@ -703,7 +702,7 @@ pub unsafe fn sift_agg_genkeys_reset(g_ptr: *mut RsAggGenKeys) {
     g.raw_bypass = [[false; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS];
     for i in 0..g.nkeys {
         if !g.agen[i].is_null() {
-            genkey_reset_res(g.agen[i]);
+            genkey_reset_res(g.agen[i].cast());
             for t in 0..N_VEC_TYPES {
                 if let Some(rk) = g.raw[i][t].as_mut() {
                     rk.reset();
@@ -724,7 +723,7 @@ pub fn genkeys_free_res(g_ptr: *mut RsAggGenKeys) {
         };
         for i in 0..nkeys {
             if !gens[i].is_null() {
-                genkey_free_res(gens[i]);
+                genkey_free_res(gens[i].cast());
                 pg_free(codes[i].cast());
             }
         }

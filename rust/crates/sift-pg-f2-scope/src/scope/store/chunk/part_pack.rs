@@ -327,7 +327,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_prepare_sub(
             raw_obj,
             raw_off,
             rlen as u64,
-            (*buf_ref).cast::<c_void>(),
+            (*buf_ref).cast::<c_void>().cast(),
         )?;
         let raw_slice = slice::from_raw_parts(*buf_ref, rlen);
         let crc = crc32c(raw_slice);
@@ -380,7 +380,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
             old_ctree,
             oidx,
             u64::from(oc) * esz,
-            ents.cast::<c_void>(),
+            ents.cast::<c_void>().cast(),
         )?;
         *old_cnt_out = oc;
         *ents_out = ents;
@@ -427,7 +427,7 @@ pub unsafe fn sift_scope_preserve_stream_direct(
         if stream_end <= stream_start || old.is_null() {
             return 0;
         }
-        if !sift_f2b_hook_preserve_check(obj, old, hot) {
+        if !sift_f2b_hook_preserve_check(obj, old.cast(), hot) {
             return 0;
         }
         let (mut start_ptr, mut nchunks, mut base, mut chunks_ptr, mut cow_ptr) =

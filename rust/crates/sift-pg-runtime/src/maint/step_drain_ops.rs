@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_rs_maint_drain_utility_cb(uargs: *mut c_void) {
         pg_call(|| {
             let pstmt = *uargs.cast::<*mut c_void>();
             let mut ia = pg::CastNode {
-                arg0: (pstmt),
+                arg0: (pstmt).cast(),
                 ..Default::default()
             };
             ia.execute()?;
@@ -231,7 +231,9 @@ pub unsafe extern "C" fn sift_rs_maint_drain_utility_cb(uargs: *mut c_void) {
                 ptr::null_mut()
             };
             if m.is_null() {
-                let mut pa = pg::PrevUtility { arg0: (uargs) };
+                let mut pa = pg::PrevUtility {
+                    arg0: (uargs).cast(),
+                };
                 pa.execute()?;
                 if kind == 1 {
                     sift_maint_wake_here();
@@ -263,7 +265,9 @@ pub unsafe extern "C" fn sift_rs_maint_drain_utility_cb(uargs: *mut c_void) {
                     };
                     wa.execute()?;
                 }
-                let mut pa = pg::PrevUtility { arg0: (uargs) };
+                let mut pa = pg::PrevUtility {
+                    arg0: (uargs).cast(),
+                };
                 pa.execute()?;
                 if kind == 2 || kind == 3 {
                     sift_maint_db_purge(m, db);
@@ -396,8 +400,8 @@ pub unsafe extern "C" fn sift_mops_sql_promote(
     };
     pg_call(|| {
         let mut ca = pg::IndexClose {
-            arg0: (index),
-            number1: ROW_EXCLUSIVE_LOCK,
+            arg0: (index).cast(),
+            number1: i64::from(ROW_EXCLUSIVE_LOCK),
         };
         ca.execute()
     });
@@ -431,7 +435,7 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
             if has_ml {
                 let mut ma = pg::MergeLocked {
                     arg0: ops.cast_mut().cast(),
-                    arg1: (index),
+                    arg1: (index).cast(),
                     value1: 0,
                     value2: u64::from(force),
                 };
@@ -441,7 +445,7 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
                 loop {
                     let mut ma = pg::MergeNext {
                         arg0: ops.cast_mut().cast(),
-                        arg1: (index),
+                        arg1: (index).cast(),
                         number2: i64::from(SIFT_GOAL_ANY),
                         value0: u64::from(force && n == 0),
                         value1: 1,
@@ -460,8 +464,8 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
             sift_maint_unlock(index.cast());
             sift_mops_cut_free_end(ops, index.cast());
             let mut ca = pg::IndexClose {
-                arg0: (index),
-                number1: ROW_EXCLUSIVE_LOCK,
+                arg0: (index).cast(),
+                number1: i64::from(ROW_EXCLUSIVE_LOCK),
             };
             ca.execute()
         });
@@ -480,8 +484,8 @@ fn ops_of_oid(indexoid: u32) -> Result<*const sift_abi::HostMaintOps, sift_host:
         let rn = unsafe { maintenance_reads::relation_get_relation_name(idx) };
         let rns = unsafe { CStr::from_ptr(rn) }.to_string_lossy().into_owned();
         let mut ca = pg::RelationClose {
-            arg0: (idx),
-            number1: ACCESS_SHARE_LOCK,
+            arg0: (idx).cast(),
+            number1: i64::from(ACCESS_SHARE_LOCK),
         };
         let _ = ca.execute();
         return Err(err_sqlstate(
@@ -492,8 +496,8 @@ fn ops_of_oid(indexoid: u32) -> Result<*const sift_abi::HostMaintOps, sift_host:
         ));
     }
     let mut ca = pg::RelationClose {
-        arg0: (idx),
-        number1: ACCESS_SHARE_LOCK,
+        arg0: (idx).cast(),
+        number1: i64::from(ACCESS_SHARE_LOCK),
     };
     ca.execute()?;
     Ok(ops.cast())

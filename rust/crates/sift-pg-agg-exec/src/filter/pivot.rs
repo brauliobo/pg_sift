@@ -202,10 +202,10 @@ pub unsafe fn sift_fmasks_free(m: *mut CSiftFilterMasks) {
     }
     unsafe {
         for p in [
-            (*m).bits.cast::<core::ffi::c_void>(),
-            (*m).base_bits.cast::<core::ffi::c_void>(),
-            (*m).rows.cast::<core::ffi::c_void>(),
-            m.cast::<core::ffi::c_void>(),
+            (*m).bits.cast::<u8>(),
+            (*m).base_bits.cast(),
+            (*m).rows.cast(),
+            m.cast(),
         ] {
             sift_pg_base::guard::free_opt(p);
         }

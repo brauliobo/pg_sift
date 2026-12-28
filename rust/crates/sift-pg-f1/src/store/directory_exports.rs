@@ -12,9 +12,9 @@ use sift_pg_base::pg_leaf;
 pub unsafe extern "C" fn sift_dir_publish(
     index: *mut sift_abi::HostRel,
     chg: *const CSiftDirChange,
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
 ) {
-    unsafe { store_update(index, chg, true, wt) };
+    unsafe { store_update(index, chg, true, wt.cast()) };
 }
 pub unsafe extern "C" fn sift_meta_update(
     index: *mut sift_abi::HostRel,

@@ -45,7 +45,7 @@ fn hyb_class_helper(
     let (mut i64_v, mut b_v, mut u8_v) = (0i64, false, 0u8);
     unsafe {
         hyb_class_helper_try(HybClassHelperTryArgs {
-            hx_p: hx_opaque,
+            hx_p: hx_opaque.cast(),
             op,
             p,
             g,
@@ -386,7 +386,7 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
             ptr::null()
         };
         hyb_remap_chunk_try(HybRemapChunkTryArgs {
-            hx_p: hx_opaque,
+            hx_p: hx_opaque.cast(),
             p,
             g,
             want: want_ptr,
@@ -427,7 +427,7 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
                     let mut clen = 0u64;
                     let mut nnn = 0u32;
                     hyb_remap_encode_col_try(HybRemapEncodeColTryArgs {
-                        hx_p: hx_opaque,
+                        hx_p: hx_opaque.cast(),
                         raw_rec,
                         gd: &orig_gd,
                         p,

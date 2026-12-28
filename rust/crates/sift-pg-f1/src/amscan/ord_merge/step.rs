@@ -91,7 +91,7 @@ unsafe fn text_tournament(g: *mut SiftOrdMergeC, err: &mut SiftErrBuf) -> Result
             if (*g).tree.is_null() {
                 let mut tp = ptr::null_mut();
                 check_status(alloc_in_try(
-                    chunk_mcxt(g as *const c_void),
+                    chunk_mcxt((g as *const u8).cast()),
                     k.max(1) * size_of::<c_int>(),
                     &mut tp,
                     err,

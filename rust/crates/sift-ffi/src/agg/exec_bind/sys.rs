@@ -42,7 +42,7 @@ pub const SYS: SysHooks = SysHooks {
     sift_morsel_init: crate::sys::crt::host::par::sift_morsel_init,
     #[cfg(feature = "host-pg")]
     sift_par_arenas_create: |a0, a1, a2, a3, a4| unsafe {
-        crate::sys::crt::host::par::sift_par_arenas_create(a0, a1, a2, a3, a4).cast()
+        crate::sys::crt::host::par::sift_par_arenas_create(a0.cast(), a1, a2, a3, a4).cast()
     },
     #[cfg(feature = "host-pg")]
     sift_par_run: |a0, a1, a2, a3, a4| unsafe {
@@ -91,7 +91,7 @@ pub const SYS: SysHooks = SysHooks {
     sift_mem_used: |a0| unsafe { crate::sys::crt::memtrack::sift_mem_used(a0.cast()) },
     #[cfg(feature = "host-pg")]
     sift_progress_finish: |a0| unsafe {
-        crate::sys::crt::progress_ops::sift_progress_finish(a0).cast()
+        crate::sys::crt::progress_ops::sift_progress_finish(a0.cast()).cast()
     },
     #[cfg(feature = "host-pg")]
     sift_progress_value: crate::sys::crt::progress_ops::sift_progress_value,

@@ -174,7 +174,7 @@ pub struct CMetaPeek {
 #[derive(Debug)]
 pub struct CParMember {
     pub b: *mut c_void,
-    pub pcxt: *mut c_void,
+    pub pcxt: *mut sift_abi::handles::ParallelContext,
     pub joined: bool,
     pub next: *mut CParMember,
 }
@@ -223,7 +223,7 @@ pub struct CStreamReader {
     pub cur: i32,
     pub npages: u32,
     pub pagestart: *mut u32,
-    pub stream: *mut c_void,
+    pub stream: *mut sift_abi::HostReadStream,
     pub ahead: CSrAheadFn,
     pub ahead_arg: *mut c_void,
     pub cold: bool,
@@ -236,7 +236,7 @@ pub struct CStreamReader {
     pub pf_buf_page: u32,
     pub ra: u32,
     pub miss_page: i64,
-    pub bas: *mut c_void,
+    pub bas: *mut sift_abi::handles::BufferAccessStrategyData,
 }
 const _: () = assert!(core::mem::size_of::<CStreamReader>() == 216);
 #[repr(C)]
@@ -379,7 +379,7 @@ pub struct CSiftVis {
     pub vmbuf: i32,
     pub vm_nblocks: u32,
     pub heap_nblocks: u32,
-    pub fetch: *mut c_void,
+    pub fetch: *mut sift_abi::handles::IndexFetchTableData,
     pub mcxt: *mut HostMemCtx,
     pub pagevis: *mut c_void,
     pub stream_offered: u64,
@@ -387,7 +387,7 @@ pub struct CSiftVis {
     pub stream_buffer_seq: u64,
     pub stream_buffer: i32,
     pub stream_eof: bool,
-    pub stream: *mut c_void,
+    pub stream: *mut sift_abi::HostReadStream,
     pub next: Option<SiftVisNextFn>,
     pub whole: bool,
     pub next_arg: *mut c_void,
@@ -459,16 +459,16 @@ pub struct CSrRange {
 #[derive(Debug)]
 pub struct CCheck {
     pub relid: u32,
-    pub rows: *mut c_void,
-    pub desc: *mut c_void,
+    pub rows: *mut sift_abi::handles::Tuplestorestate,
+    pub desc: *mut sift_abi::PgTupleDesc,
     pub max_problems: i32,
     pub nproblems: i32,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CSortRun {
-    pub file: *mut c_void,
+    pub file: *mut sift_abi::HostBufFile,
     pub n: u64,
     pub fence: *mut u64,
     pub nblocks: u32,
@@ -476,8 +476,8 @@ pub struct CSortRun {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CSortRunSet {
-    pub cxt: *mut c_void,
-    pub resowner: *mut c_void,
+    pub cxt: *mut sift_abi::HostMemCtx,
+    pub resowner: *mut sift_abi::handles::ResourceOwnerData,
     pub recsz: u32,
     pub runs: *mut CSortRun,
     pub nruns: u32,
@@ -557,7 +557,7 @@ pub struct CSiftKeyMap {
     pub held: *mut c_void,
     pub holds: c_int,
     pub _pad1: c_int,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub pol: [u64; 16], // >= sizeof(SiftCcPolicy)
 }
 #[repr(C)]

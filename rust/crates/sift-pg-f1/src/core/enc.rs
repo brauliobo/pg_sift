@@ -14,7 +14,7 @@ use crate::table::col::dict_ser::{
     SiftCcPolicyC, SiftCcScanSumC, load_cenc_scan_hook, policy_from_c,
 };
 use crate::table::host_helpers::{si_append, si_len, si_pad};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 use sift_abi::col::{
     SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLTAG_JNULL,
@@ -665,7 +665,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
     tags: bool,
     tabfirst: bool,
     absent: *const bool,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
     start: *mut usize,
     zones: *mut SiftCZoneC,
     err: *mut SiftErrBuf,
@@ -780,8 +780,8 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
                     *zones.add(col) = zone;
                 }
             }
-            si_pad(out, 0, 8);
-            let s_off = si_len(out).max(0) as usize;
+            si_pad(out.cast(), 0, 8);
+            let s_off = si_len(out.cast()).max(0) as usize;
             *start = s_off;
             let st = si_append(out, &buf);
             if !st.is_ok() {

@@ -382,7 +382,7 @@ checked!(
         kind: i64,
     )
 );
-record!(AggQuery, group: *mut PgList, targets: *mut c_void, exprs: *mut PgList, relids: *mut PgBitmapset, oid: u64, eligible: bool);
+record!(AggQuery, group: *mut PgList, targets: *mut PgList, exprs: *mut PgList, relids: *mut PgBitmapset, oid: u64, eligible: bool);
 leaf!(agg_query(root: *mut HostPlannerInfo, input: *mut c_void, output: *mut c_void) -> AggQuery);
 record!(Inherited, kind: i64, inherit: bool);
 leaf!(inherited(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) -> Inherited);
@@ -464,4 +464,4 @@ leaf!(watch_merge(context: *mut c_void) -> ());
 guarded!(cancel_merge());
 leaf!(analyzer(doc: *mut c_void) -> *mut c_void);
 record!(SortStats, space: u64, k1: f64, b: f64, quick: bool);
-leaf!(sort_stats(index: *mut HostRel, sort: *mut c_void) -> SortStats);
+leaf!(sort_stats(index: *mut HostRel, sort: *mut sift_abi::handles::Tuplesortstate) -> SortStats);

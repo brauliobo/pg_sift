@@ -44,7 +44,7 @@ unsafe fn attr_leaves(store: &CSiftF2Store, att: c_int) -> c_int {
     let first = unsafe { *store.att_first.add(att as usize) };
     let leaves =
         unsafe { sift_pg_base::guard::opt_slice(store.leaf_attno, store.ncols.max(0) as usize) };
-    store_attr_leaves(first, leaves, att as i16) as i32
+    store_attr_leaves(first, leaves, att as i16) as c_int
 }
 pub unsafe fn sift_f2_attr_lossless_str(store: *const c_void, att: *const c_void) -> bool {
     unsafe {
@@ -195,7 +195,7 @@ pub unsafe fn sift_r3_rs_num64_datum(
     }
 }
 pub unsafe fn sift_r3_rs_proj_am_base_index(
-    rel: *const c_void,
+    rel: *const sift_abi::HostRel,
     heap: *mut HostRel,
     base: *mut c_void,
     out: *mut *mut c_void,
@@ -205,18 +205,18 @@ pub unsafe fn sift_r3_rs_proj_am_base_index(
         let res = if base.is_null() || base == heap.cast() {
             core::ptr::null_mut()
         } else {
-            sift_r3_pg_proj_am_base_index(rel, heap, base, err)
+            sift_r3_pg_proj_am_base_index(rel.cast(), heap.cast(), base.cast(), err)
         };
         finish_out(out, err, res)
     }
 }
 pub unsafe fn sift_r3_rs_proj_am_indexes(
-    rel: *const c_void,
-    out: &mut *mut c_void,
+    rel: *const sift_abi::HostRel,
+    out: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let res = sift_r3_pg_proj_am_indexes(rel, err);
+        let res = sift_r3_pg_proj_am_indexes(rel.cast(), err);
         finish_out(out, err, res)
     }
 }
@@ -225,7 +225,7 @@ pub struct SiftR3RsProjAmPickArgs<'a0, 'a1> {
     pub index: *mut HostRel,
     pub base: *const c_void,
     pub cols: *const c_void,
-    pub spec: *mut c_void,
+    pub spec: *mut sift_abi::handles::SiftAggSpec,
     pub all: f64,
     pub rest: *mut f64,
     pub out: &'a0 mut bool,
@@ -244,16 +244,16 @@ pub unsafe fn sift_r3_rs_proj_am_pick(
     }: SiftR3RsProjAmPickArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let res = sift_r3_pg_proj_am_pick(index, base, cols, spec, all, rest, err);
+        let res = sift_r3_pg_proj_am_pick(index, base.cast(), cols, spec, all, rest, err);
         finish_out(out, err, res)
     }
 }
 pub unsafe fn sift_r3_rs_proj_index_advice(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
     table: u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_r3_pg_proj_index_advice(root, rel, table, err) };
+    unsafe { sift_r3_pg_proj_index_advice(root.cast(), rel, table, err) };
     crate::common::err_status(err)
 }

@@ -89,7 +89,7 @@ pub fn dispatch(vk: &SiftVk, cb: VkHandle, pipe: VkHandle, x: u32, pc: &[u32; 4]
                 VK_SHADER_STAGE_COMPUTE_BIT,
                 0,
                 16,
-                pc.as_ptr().cast::<c_void>(),
+                pc.as_ptr().cast(),
             );
             disp(cb, x, 1, 1);
         }
@@ -584,7 +584,7 @@ fn finish_batch(rc: &mut RunCtx<'_>, slot_idx: usize) -> bool {
                 0,
                 4,
                 core::mem::size_of_val(&ts),
-                ts.as_mut_ptr().cast::<c_void>(),
+                ts.as_mut_ptr().cast(),
                 8,
                 VK_QUERY_RESULT_64_BIT,
             )
@@ -728,5 +728,5 @@ pub fn read_result(rc: &mut RunCtx<'_>, bytes: u64) -> *const c_void {
         }
         off += n;
     }
-    rc.vk.rbuf.as_ptr().cast::<c_void>()
+    rc.vk.rbuf.as_ptr().cast()
 }

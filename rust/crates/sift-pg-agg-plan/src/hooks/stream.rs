@@ -1,3 +1,4 @@
+use sift_abi::handles::SiftVexprCtx;
 pub use sift_pg_agg_exec::compat::agg_core_b_ffi::col_scan::sift_agg_col_scan_rel_paths;
 pub use sift_pg_agg_exec::compat::agg_core_b_ffi::pg_exec::sift_agg_wide_overflow;
 pub use sift_pg_agg_exec::compat::agg_core_b_ffi::pipe_exec::{
@@ -23,9 +24,7 @@ pub use sift_pg_agg_exec::compat::agg_core_b_ffi::shells_ext::{
 pub use sift_pg_agg_exec::compat::agg_core_b_ffi::shells_vexpr::{
     sift_distinct_row_key, sift_dkey_null,
 };
-pub unsafe extern "C" fn sift_vexpr_ctx_new(
-    a0: *mut sift_abi::HostMemCtx,
-) -> *mut core::ffi::c_void {
+pub unsafe extern "C" fn sift_vexpr_ctx_new(a0: *mut sift_abi::HostMemCtx) -> *mut SiftVexprCtx {
     unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::shells_vexpr::sift_vexpr_ctx_new(a0).cast() }
 }
 pub use sift_pg_agg_exec::compat::agg_core_b_ffi::sql_exec::{
@@ -59,17 +58,17 @@ pub unsafe fn sift_ht_upsert_batch(
 pub unsafe fn sift_rec_flush_ht(
     a0: *mut sift_pg_agg_abi::vector::CSiftSaltedHT,
     a1: *const sift_pg_agg_abi::group::CSiftRadixShape,
-    a2: *mut core::ffi::c_void,
+    a2: *mut sift_abi::PgNode,
     a3: unsafe extern "C" fn(*mut core::ffi::c_void, u64, *const u8, u32),
-    a4: *mut core::ffi::c_void,
+    a4: *mut sift_abi::PgNode,
 ) {
     unsafe {
         sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_rec_flush_ht(
             a0,
             a1,
             a2.cast(),
-            a3 as *const core::ffi::c_void,
-            a4,
+            (a3 as *const u8).cast(),
+            a4.cast(),
         )
     }
 }

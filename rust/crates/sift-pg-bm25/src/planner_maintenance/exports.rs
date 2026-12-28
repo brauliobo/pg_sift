@@ -14,7 +14,7 @@ const SIFT_WBUF_DELETED: u16 = 0x0001;
 const WBUF_PAGE_FLAGS_OFF: usize = 6;
 const WBUF_DOC_FLAGS_OFF: usize = 6;
 #[inline]
-unsafe fn page_data_used(page: *mut c_void) -> (*mut u8, usize) {
+unsafe fn page_data_used(page: *mut PgPageHeader) -> (*mut u8, usize) {
     unsafe {
         let hdr = &*page.cast::<PgPageHeader>();
         let used = usize::from(hdr.pd_lower).saturating_sub(SIFT_PAGE_DATA_OFFSET);
@@ -70,7 +70,7 @@ pub unsafe extern "C" fn sift_aminsert(
     heap: *mut sift_abi::HostRel,
     check_unique: c_int,
     _index_unchanged: bool,
-    index_info: *mut c_void,
+    index_info: *mut sift_abi::PgIndexInfo,
 ) -> bool {
     unsafe {
         call_val(index, false, || {
@@ -80,7 +80,7 @@ pub unsafe extern "C" fn sift_aminsert(
                 isnull.cast(),
                 ht_ctid.cast(),
                 heap,
-                index_info,
+                index_info.cast(),
                 i64::from(check_unique),
             )
         })
@@ -145,11 +145,11 @@ pub unsafe extern "C" fn sift_wbuf_bulkdelete(
     entry: *const SiftSegEntry,
     cb: *mut c_void,
     cbstate: *mut c_void,
-    stats: *mut c_void,
+    stats: *mut sift_abi::handles::IndexBulkDeleteResult,
 ) -> i64 {
     unsafe {
         call_val(index, 0, || {
-            wread::wbuf_bulkdelete(index, &*entry, cb, cbstate, stats)
+            wread::wbuf_bulkdelete(index, &*entry, cb, cbstate, stats.cast())
         })
     }
 }
@@ -164,8 +164,8 @@ pub(crate) unsafe extern "C" fn bm25_wbuf_fill_piece_cb(
 ) {
     unsafe {
         call_void(ptr::null_mut(), || {
-            let (cp_data, cp_used) = page_data_used(cp);
-            wbuf::fill_piece_cb(cp, cp_data.cast(), arg, cp_used as u64)
+            let (cp_data, cp_used) = page_data_used(cp.cast());
+            wbuf::fill_piece_cb(cp.cast(), cp_data.cast(), arg.cast(), cp_used as u64)
         });
     }
 }
@@ -176,9 +176,15 @@ pub(crate) unsafe extern "C" fn bm25_wbuf_fill_stage_cb(
 ) {
     unsafe {
         call_void(ptr::null_mut(), || {
-            let (cp_data, _) = page_data_used(cp);
-            let (np_data, np_used) = page_data_used(np);
-            wbuf::fill_stage_cb(np, cp_data.cast(), arg, np_data.cast(), np_used as u64)
+            let (cp_data, _) = page_data_used(cp.cast());
+            let (np_data, np_used) = page_data_used(np.cast());
+            wbuf::fill_stage_cb(
+                np,
+                cp_data.cast(),
+                arg.cast(),
+                np_data.cast(),
+                np_used as u64,
+            )
         });
     }
 }
@@ -186,8 +192,8 @@ pub unsafe extern "C" fn bm25_wbuf_page_skip_cb(arg: *mut c_void, page: *mut c_v
     unsafe {
         let rel = (*arg.cast::<RsPgWbufReader>()).st.index;
         call_val(rel, false, || {
-            let (data, _) = page_data_used(page);
-            wread::page_ruled_out_cb(arg, data.cast())
+            let (data, _) = page_data_used(page.cast());
+            wread::page_ruled_out_cb(arg.cast(), data.cast())
         })
     }
 }
@@ -200,8 +206,14 @@ pub unsafe extern "C" fn bm25_wbuf_collect_docs_cb(
     unsafe {
         let rel = (*arg.cast::<RsPgWbufReader>()).st.index;
         call_val(rel, 0, || {
-            let (data, used) = page_data_used(page);
-            wread::collect_docs_cb(arg, data.cast(), offs.cast(), tids.cast(), used as u64)
+            let (data, used) = page_data_used(page.cast());
+            wread::collect_docs_cb(
+                arg.cast(),
+                data.cast(),
+                offs.cast(),
+                tids.cast(),
+                used as u64,
+            )
         })
     }
 }
@@ -223,9 +235,9 @@ pub(crate) unsafe extern "C" fn bm25_wbuf_verify_page_cb(
         let va = &mut *arg.cast::<VerifyLane>();
         let rel = (*va.reader.cast::<RsPgWbufReader>()).st.index;
         call_void(rel, || {
-            let (data, used) = page_data_used(page);
+            let (data, used) = page_data_used(page.cast());
             va.live = va.live.wrapping_add(wread::verify_page_cb(
-                va.reader,
+                va.reader.cast(),
                 data.cast(),
                 used as u64,
                 u64::from(blk),
@@ -305,11 +317,11 @@ pub unsafe extern "C" fn bm25_bd_imm_cb(
     entry: *const SiftSegEntry,
     cb: *mut c_void,
     state: *mut c_void,
-    stats: *mut c_void,
+    stats: *mut sift_abi::handles::IndexBulkDeleteResult,
 ) {
     unsafe {
         call_void(index, || {
-            maint::bulkdelete_immutable(index, &*entry, cb, state, stats)
+            maint::bulkdelete_immutable(index, &*entry, cb, state, stats.cast())
         });
     }
 }
@@ -329,7 +341,11 @@ pub(crate) unsafe extern "C" fn bm25_merge_segments_cb(
     wt: *mut sift_abi::HostWriteTarget,
     arg: *const c_void,
 ) {
-    unsafe { call_void(index, || step::merge_segments_cb(index, wt, arg.cast_mut())) };
+    unsafe {
+        call_void(index, || {
+            step::merge_segments_cb(index, wt, arg.cast_mut().cast())
+        })
+    };
 }
 pub(crate) unsafe extern "C" fn bm25_promote_step_cb(oid: u32, start: i64, _last: bool) -> c_int {
     unsafe {
@@ -385,26 +401,26 @@ unsafe extern "C" fn bm25_rel_paths(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     rti: u32,
-    rte: *mut sift_abi::PgNode,
+    rte: *mut sift_abi::handles::RangeTblEntry,
 ) {
     unsafe {
         call_void(ptr::null_mut(), || {
-            super::plan::set_rel_pathlist(root, rel, rti, rte)
+            super::plan::set_rel_pathlist(root, rel, rti, rte.cast())
         })
     }
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn bm25_join_paths(
     root: *mut sift_abi::HostPlannerInfo,
-    join: *mut c_void,
+    join: *mut sift_abi::HostRelOptInfo,
     outer: *mut sift_abi::HostRelOptInfo,
     inner: *mut sift_abi::HostRelOptInfo,
     kind: i32,
-    extra: *mut c_void,
+    extra: *mut sift_abi::handles::JoinPathExtraData,
 ) {
     unsafe {
         call_void(ptr::null_mut(), || {
-            super::plan::set_join_pathlist(root, join.cast(), outer, inner, kind, extra)
+            super::plan::set_join_pathlist(root, join.cast(), outer, inner, kind, extra.cast())
         })
     }
 }
@@ -412,7 +428,7 @@ unsafe extern "C" fn bm25_join_paths(
 #[unsafe(no_mangle)]
 pub static sift_vtbl_bm25_planner_maintenance_exports: sift_pg_base::FnTable<3> =
     sift_pg_base::FnTable([
-        sift_bm25_report_exhaustion as *const ::core::ffi::c_void,
-        sift_wbuf_bulkdelete as *const ::core::ffi::c_void,
-        unclaim as *const ::core::ffi::c_void,
+        sift_bm25_report_exhaustion as *const (),
+        sift_wbuf_bulkdelete as *const (),
+        unclaim as *const (),
     ]);

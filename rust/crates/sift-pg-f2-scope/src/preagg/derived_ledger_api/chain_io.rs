@@ -2,6 +2,7 @@ use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_check_kind, sift_host_derived_ledger_crash_and_phase,
     sift_host_derived_read_link_page_raw,
 };
+use sift_abi::handles::SiftUncommittedGuard;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 #[inline]
@@ -51,7 +52,7 @@ unsafe fn sift_page_init_part(img: *mut u8, ptype: c_int, pgen: u64, part_id: u3
 }
 #[inline]
 unsafe fn sift_uncommitted_guard_alloc_meta(
-    guard: *mut c_void,
+    guard: *mut SiftUncommittedGuard,
     rel: *mut sift_abi::HostRel,
 ) -> u32 {
     unsafe { crate::host::sift_uncommitted_guard_alloc_meta(guard.cast(), rel) }
@@ -105,15 +106,12 @@ use super::epochs::{
 use super::{CDerivedOutput, sift_derived_record_cmp};
 use crate::abi::consts::SIFT_PAGE_DATA_OFFSET;
 use crate::c::sift_host_free;
-use crate::f2::preagg::part::{
-    preagg_cost_synopsis_may_carry as sift_preagg_cost_synopsis_may_carry,
-    sift_f2d_f24_ext_write_allowed as sift_f24_ext_write_allowed,
-    sift_host_f25_write_allowed as sift_f25_write_allowed,
-};
+use crate::f2::preagg::part::preagg_cost_synopsis_may_carry as sift_preagg_cost_synopsis_may_carry;
+use crate::f2::preagg::part::sift_f2d_f24_ext_write_allowed as sift_f24_ext_write_allowed;
+use crate::f2::preagg::part::sift_host_f25_write_allowed as sift_f25_write_allowed;
 use crate::f2::scope::store::plan_synopsis::sift_scope_plan_synopsis_decode;
-use crate::host::host_alloc_bytes;
 use crate::host::{
-    sift_bsort_end, sift_meta_memo_inval, sift_uncommitted_guard_disarm,
+    host_alloc_bytes, sift_bsort_end, sift_meta_memo_inval, sift_uncommitted_guard_disarm,
     sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
 };
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
@@ -385,7 +383,7 @@ unsafe extern "C" fn legacy_read_page(
             r.last = item;
             if !l.input.is_null() {
                 sift_spool_write(
-                    l.input,
+                    l.input.cast(),
                     (&raw const item).cast(),
                     size_of::<SiftDerivedRecord>(),
                 );
@@ -446,7 +444,7 @@ pub(super) unsafe fn sift_host_derived_chain_read_full(
         };
         sift_f2_chain_read(index, m.derived_link_blk, &spec);
         if stream {
-            sift_spool_rewind(l.input);
+            sift_spool_rewind(l.input.cast());
         }
         l.gens_valid = true;
         if l.n != n as i32 {
@@ -466,7 +464,7 @@ struct LegacyLedgerWrite {
 unsafe extern "C" fn legacy_alloc_page(index: *mut sift_abi::HostRel, arg: *mut c_void) -> u32 {
     unsafe {
         let w = &*arg.cast::<LegacyLedgerWrite>();
-        sift_uncommitted_guard_alloc_meta(w.guard, index)
+        sift_uncommitted_guard_alloc_meta(w.guard.cast(), index)
     }
 }
 unsafe extern "C" fn legacy_fill_page(
@@ -638,7 +636,7 @@ unsafe fn ledger_write_body(arg: *mut c_void) {
             let ss = usize::from(meta.struct_size);
             let tlen = ss.saturating_sub(base_end);
             if tlen > 0 {
-                let tail = page.add(SIFT_PAGE_DATA_OFFSET + base_end).cast::<c_void>();
+                let tail = page.add(SIFT_PAGE_DATA_OFFSET + base_end).cast();
                 if is_scope {
                     has_scope_syn = sift_scope_plan_synopsis_decode(
                         core::ptr::from_ref(meta).cast(),
@@ -741,7 +739,7 @@ pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
     reuse_syn: bool,
 ) {
     unsafe {
-        let guard = host_alloc_bytes(UNCOMMITTED_GUARD_BYTES, true).cast::<c_void>();
+        let guard = host_alloc_bytes(UNCOMMITTED_GUARD_BYTES, true).cast::<u8>();
         let track =
             if sift_maint_step_active() && sift_host_derived_check_kind(index) == SIFT_AM_SCOPE {
                 index
@@ -757,8 +755,8 @@ pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
             parts,
             below,
             reuse_syn,
-            guard,
-            old_track,
+            guard: guard.cast(),
+            old_track: old_track.cast(),
             publish: CManifestPublish::default(),
             diff: ptr::null_mut(),
         };

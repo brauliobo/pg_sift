@@ -301,7 +301,7 @@ pub struct CSiftStoreScanOpts {
     pub rel: *mut sift_abi::HostRel,
     pub store: *mut CSiftF2Store,
     pub snap: *mut sift_abi::HostSnap,
-    pub scan: *mut c_void,
+    pub scan: *mut sift_abi::HostIndexScan,
     pub preds: *const CColPred,
     pub npreds: c_int,
     pub _pad0: u32,

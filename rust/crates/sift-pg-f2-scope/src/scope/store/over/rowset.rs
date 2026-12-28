@@ -100,7 +100,7 @@ pub struct CSiftF2ScopeRowSet {
     pub pad4: u32,
     pub only_keys: *mut c_void,
 }
-unsafe fn host_repalloc(p: *mut c_void, bytes: usize) -> Result<*mut c_void, SiftError> {
+unsafe fn host_repalloc(p: *mut u8, bytes: usize) -> Result<*mut u8, SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::uninit_header();
         let next = sift_host_realloc(p, ptr::null_mut(), bytes.max(1), eb.as_mut_ptr());

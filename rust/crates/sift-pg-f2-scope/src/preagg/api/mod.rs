@@ -114,7 +114,7 @@ pub(super) unsafe fn try_append_copied_sec(
             let idx = *nsecs as usize;
             *secs.add(idx) = crate::shared::CSecInput {
                 tag,
-                data,
+                data: data.cast(),
                 len,
                 ..crate::shared::CSecInput::default()
             };

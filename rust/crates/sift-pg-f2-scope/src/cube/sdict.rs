@@ -86,16 +86,12 @@ pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u
             let cap = if dr.cap == 0 { 64 } else { dr.cap * 2 };
             dr.str_arr = regrow_in(
                 dr.mcxt,
-                dr.str_arr.cast::<c_void>(),
+                dr.str_arr.cast(),
                 (cap as usize) * size_of::<*mut c_char>(),
             )
             .cast::<*mut c_char>();
-            dr.len = regrow_in(
-                dr.mcxt,
-                dr.len.cast::<c_void>(),
-                (cap as usize) * size_of::<u32>(),
-            )
-            .cast::<u32>();
+            dr.len =
+                regrow_in(dr.mcxt, dr.len.cast(), (cap as usize) * size_of::<u32>()).cast::<u32>();
             dr.cap = cap;
         }
         if (dr.n + 1) * 2 > dr.nslot {
@@ -134,7 +130,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_get(
                 sec,
                 0,
                 4,
-                ptr::from_mut(&mut n).cast::<c_void>(),
+                ptr::from_mut(&mut n).cast(),
                 err
             ));
             slen
@@ -189,7 +185,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_count(
             return SiftStatus::Ok;
         }
         let mut n = 0u32;
-        let st = sift_f2a_bytes_read(sec, 0, 4, ptr::from_mut(&mut n).cast::<c_void>(), err);
+        let st = sift_f2a_bytes_read(sec, 0, 4, ptr::from_mut(&mut n).cast(), err);
         if st.is_ok() {
             *out = n;
         }

@@ -114,8 +114,8 @@ pub unsafe fn sift_rs_gpu_slot_of_leaf(
         let Some(slot) = slot_of_leaf(buf, &mut n, leaf) else {
             return -1;
         };
-        *nc_ref = n as i32;
-        slot as i32
+        *nc_ref = n as c_int;
+        slot as c_int
     }
 }
 #[derive(Debug)]
@@ -163,14 +163,14 @@ pub unsafe fn sift_rs_gpu_dedup_gens(gens: *mut u64, ngran: u32) -> c_int {
     let mut v = buf.to_vec();
     dedup_covered_gens(&mut v);
     buf[..v.len()].copy_from_slice(&v);
-    v.len() as i32
+    v.len() as c_int
 }
 pub unsafe fn sift_rs_gpu_build_cpu_rows(
     raw: *const CGpuRawGranule,
     ngran: u32,
     skip_out: *mut u64,
     nskip_out: *mut c_int,
-) -> *mut c_void {
+) -> *mut sift_abi::PgNode {
     unsafe {
         let n = ngran as usize;
         let (src, dst) = (opt_slice(raw, n), opt_slice_mut(skip_out, n));
@@ -185,8 +185,8 @@ pub unsafe fn sift_rs_gpu_build_cpu_rows(
         let (skip, partial) = partition_covered_rows(grans);
         let copy_n = skip.len().min(dst.len());
         dst[..copy_n].copy_from_slice(&skip[..copy_n]);
-        write_opt(nskip_out, copy_n as i32);
-        Box::into_raw(Box::new(partial)).cast::<c_void>()
+        write_opt(nskip_out, copy_n as c_int);
+        Box::into_raw(Box::new(partial)).cast()
     }
 }
 pub unsafe extern "C" fn sift_rs_gpu_drop_cpu_rows(ptr: *mut c_void) {

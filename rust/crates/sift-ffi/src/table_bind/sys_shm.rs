@@ -7,19 +7,31 @@ pub(super) static TABLE: SysBHost = SysBHost {
     #[cfg(feature = "host-pg")]
     sift_shm_dhash_ctrl_init: crate::sys::crt::host::shm::sift_shm_dhash_ctrl_init,
     #[cfg(feature = "host-pg")]
-    sift_shm_dhash_delete: crate::sys::shm::dhash::sift_shm_dhash_delete,
+    sift_shm_dhash_delete: |a0, a1, a2| unsafe {
+        crate::sys::shm::dhash::sift_shm_dhash_delete(a0, a1.cast(), a2)
+    },
     #[cfg(feature = "host-pg")]
     sift_shm_dhash_delete_if: crate::sys::shm::dhash::sift_shm_dhash_delete_if,
     #[cfg(feature = "host-pg")]
-    sift_shm_dhash_insert_capped: crate::sys::shm::dhash::sift_shm_dhash_insert_capped,
+    sift_shm_dhash_insert_capped: |a0, a1, a2, a3, a4, a5| unsafe {
+        crate::sys::shm::dhash::sift_shm_dhash_insert_capped(a0, a1.cast(), a2, a3, a4, a5)
+    },
     #[cfg(feature = "host-pg")]
-    sift_shm_dhash_lookup_copy: crate::sys::shm::dhash::sift_shm_dhash_lookup_copy,
+    sift_shm_dhash_lookup_copy: |a0, a1, a2, a3| unsafe {
+        crate::sys::shm::dhash::sift_shm_dhash_lookup_copy(a0, a1.cast(), a2, a3)
+    },
     #[cfg(feature = "host-pg")]
-    sift_shm_dhash_mutate: crate::sys::shm::dhash::sift_shm_dhash_mutate,
+    sift_shm_dhash_mutate: |a0, a1, a2, a3, a4, a5, a6| unsafe {
+        crate::sys::shm::dhash::sift_shm_dhash_mutate(a0, a1.cast(), a2, a3, a4, a5, a6)
+    },
     #[cfg(feature = "host-pg")]
-    sift_shm_dhash_visit: crate::sys::shm::dhash::sift_shm_dhash_visit,
+    sift_shm_dhash_visit: |a0, a1, a2, a3, a4| unsafe {
+        crate::sys::shm::dhash::sift_shm_dhash_visit(a0, a1.cast(), a2, a3, a4)
+    },
     #[cfg(feature = "host-pg")]
-    sift_shm_host_lwlock_try: crate::sys::crt::host::shm::sift_shm_host_lwlock_try,
+    sift_shm_host_lwlock_try: |a0| unsafe {
+        crate::sys::crt::host::shm::sift_shm_host_lwlock_try(a0.cast())
+    },
     #[cfg(feature = "host-pg")]
     sift_shm_host_mcxt_delete: crate::sys::crt::host::shm::sift_shm_host_mcxt_delete,
     #[cfg(feature = "host-pg")]

@@ -18,11 +18,11 @@ pub unsafe extern "C" fn sift_part_read_bytes(
     part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_r3_part_read_bytes(rel, part, off, len, dst)
+            sift_r3_part_read_bytes(rel, part, off, len, dst.cast())
         });
     }
 }
@@ -82,7 +82,7 @@ pub unsafe fn sift_part_read_section_prefix(
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) {
     unsafe {
         pg_result(rel, || {
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn sift_part_read_section_bytes(
     sec: *const CSecDirEntry,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) {
     unsafe {
         pg_rs_call(rel, |eb| {
@@ -117,11 +117,11 @@ pub unsafe extern "C" fn sift_wide_read_bytes(
     part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_r3_wide_read_bytes(rel, part, off, len, dst)
+            sift_r3_wide_read_bytes(rel, part, off, len, dst.cast())
         });
     }
 }

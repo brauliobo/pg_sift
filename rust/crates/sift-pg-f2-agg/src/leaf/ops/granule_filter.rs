@@ -6,19 +6,17 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_CFILT_WORDS;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::{
-    A_REL_OPEN_CLOSE, F2AggLeafArgs, call_a, pg_list_len, pg_list_nth,
-};
+use sift_pg_f2_storage::storage::leaf::{pg_list_len, pg_list_nth};
 #[derive(Debug)]
 pub struct SiftRsMapMonthDayPairArgs {
-    pub root: *mut c_void,
+    pub root: *mut sift_abi::HostPlannerInfo,
     pub rel: *mut HostRel,
     pub heap: *mut HostRel,
-    pub base: *mut c_void,
-    pub spec: *const c_void,
-    pub indexes: *mut c_void,
+    pub base: *mut sift_abi::HostRel,
+    pub spec: *const sift_abi::handles::SiftAggSpec,
+    pub indexes: *mut sift_abi::PgList,
     pub rows: f64,
-    pub veto_io: *mut *mut c_void,
+    pub veto_io: *mut *mut sift_abi::PgList,
     pub cover_share_out: *mut f64,
     pub out: *mut u32,
     pub err: *mut SiftErrBuf,
@@ -51,14 +49,16 @@ pub unsafe fn sift_rs_map_month_day_pair(
         base
     };
     let mut rd = leaf::preaggregate::AggSpecRangeDays::new(
-        root,
+        root.cast(),
         rel.cast(),
         heap.cast(),
-        base_idx,
-        spec.cast_mut(),
+        base_idx.cast(),
+        spec.cast_mut().cast(),
     );
     let st = unsafe { rd.call(err) };
-    sift_pg_base::try_status!(st);
+    if st != SiftStatus::Ok {
+        return st;
+    }
     let (full_days, window_days) = (rd.cost0, rd.cost1);
     if !rd.flag0
         || window_days <= 0.0
@@ -80,28 +80,34 @@ pub unsafe fn sift_rs_map_month_day_pair(
             break;
         }
         let ix = unsafe { pg_list_nth(indexes.cast(), i) };
-        let mut ix_a = F2AggLeafArgs::default();
+        let mut ix_a = leaf::primitives::IndexOpen::default();
         let ix_oid = unsafe { *ix.cast::<u32>().add(1) };
-        ix_a.w[0] = 1;
-        ix_a.w[1] = ix_oid;
-        ix_a.s[0] = 1; // AccessShareLock
-        let st = unsafe { call_a(A_REL_OPEN_CLOSE, &mut ix_a, err) };
-        sift_pg_base::try_status!(st);
-        let idx_rel = ix_a.p[0];
-        let mut da =
-            leaf::preaggregate::AggDerivedPreaggCatalogDef::new(heap.cast(), idx_rel, base);
+        ix_a.oid1 = ix_oid;
+        ix_a.index0 = 1; // AccessShareLock
+        let st = unsafe { ix_a.call(err) };
+        if st != SiftStatus::Ok {
+            return st;
+        }
+        let idx_rel = ix_a.arg0;
+        let mut da = leaf::preaggregate::AggDerivedPreaggCatalogDef::new(
+            heap.cast(),
+            idx_rel.cast(),
+            base.cast(),
+        );
         let st = unsafe { da.call(err) };
         let def = da.arg0;
-        let mut cl = leaf::primitives::IndexClose::new(1, idx_rel);
+        let mut cl = leaf::primitives::IndexClose::new(1, idx_rel.cast());
         unsafe { cl.call(err) };
-        sift_pg_base::try_status!(st);
+        if st != SiftStatus::Ok {
+            return st;
+        }
         if !def.is_null() {
             let def_r = unsafe { &*def.cast::<crate::preagg::core::abi::CSiftPreaggIndexSpec>() };
             if def_r.plan.ncubes > 0
                 && def_r.lookup_decl.is_null()
                 && def_r.group_leaf == group_leaf
             {
-                let mut ma = leaf::preaggregate::PreaggPlanIsMonthOnly::new(def);
+                let mut ma = leaf::preaggregate::PreaggPlanIsMonthOnly::new(def.cast());
                 unsafe { ma.call(err) };
                 if month_oid == 0 && ma.flag0 {
                     month_oid = ix_oid;
@@ -117,7 +123,7 @@ pub unsafe fn sift_rs_map_month_day_pair(
     if !veto_io.is_null() && unsafe { !(*veto_io).is_null() } {
         let vl = unsafe { *veto_io };
         for check_oid in [month_oid, day_oid] {
-            let mut va = leaf::preaggregate::PreaggVetoReason::new(check_oid, vl);
+            let mut va = leaf::preaggregate::PreaggVetoReason::new(check_oid, vl.cast());
             unsafe { va.call(err) };
             if !va.arg0.is_null()
                 && unsafe { core::ffi::CStr::from_ptr(va.arg0.cast::<c_char>()).to_bytes() }
@@ -130,22 +136,26 @@ pub unsafe fn sift_rs_map_month_day_pair(
         let n = unsafe { pg_list_len(vl.cast()) };
         for i in 0..n {
             let entry = unsafe { pg_list_nth(vl.cast(), i) };
-            let mut iv = leaf::primitives::IntVal::new(unsafe { pg_list_nth(entry.cast(), 0) });
+            let mut iv =
+                leaf::primitives::IntVal::new(unsafe { pg_list_nth(entry.cast(), 0).cast() });
             unsafe { iv.call(err) };
             let oid = iv.index0 as u32;
             if oid == month_oid || oid == day_oid {
                 continue;
             }
-            let mut ap = leaf::primitives::Lappend::new(kept, entry);
-            sift_pg_base::try_status!(unsafe { ap.call(err) });
-            kept = ap.arg0;
+            let mut ap = leaf::primitives::Lappend::new(kept.cast(), entry);
+            let st = unsafe { ap.call(err) };
+            if st != SiftStatus::Ok {
+                return st;
+            }
+            kept = ap.arg0.cast();
         }
-        unsafe { *veto_io = kept };
+        unsafe { *veto_io = kept.cast() };
     }
-    unsafe {
-        sift_pg_base::guard::write_opt(cover_share_out, full_days / window_days);
-        *out = month_oid;
+    if !cover_share_out.is_null() {
+        unsafe { *cover_share_out = full_days / window_days };
     }
+    unsafe { *out = month_oid };
     SiftStatus::Ok
 }
 #[unsafe(no_mangle)]
@@ -172,7 +182,7 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_cols(
     };
     let ld = unsafe {
         leaf::preaggregate::LazyGranuleLoad::new(
-            ga.arg0,
+            ga.arg0.cast(),
             ga.arg2,
             chunks_ptr.cast_mut().cast(),
             ncols,
@@ -180,7 +190,7 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_cols(
         .query()
     };
     let bytes = ld.value0;
-    let _nb = unsafe { leaf::preaggregate::Grans::new(ctx, bytes).query() };
+    let _nb = unsafe { leaf::preaggregate::Grans::new(ctx.cast(), bytes).query() };
     bytes
 }
 use sift_pg_f2_storage::storage::abi::granule::CChunkRef;
@@ -205,7 +215,7 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_whole(
     let lg_base = ga.value0;
     let prefix_len = ga.value1 as u32;
     let n = ga.index0.max(0) as usize;
-    let sv = unsafe { leaf::preaggregate::Opaque::new(scan).query() };
+    let sv = unsafe { leaf::preaggregate::Opaque::new(scan.cast()).query() };
     let preds: *const SiftColPred = sv.arg5.cast();
     let mut first = u64::MAX;
     let mut last = 0u64;
@@ -230,15 +240,15 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_whole(
     }
     let ld = unsafe {
         leaf::preaggregate::LazyGranuleLoad::new(
-            rel,
+            rel.cast(),
             lg,
             want.as_ptr().cast_mut().cast(),
-            want.len() as i32,
+            want.len() as c_int,
         )
         .query()
     };
     unsafe { *bytes = ld.value0 };
-    let _nb = unsafe { leaf::preaggregate::Grans::new(ctx, ld.value0).query() };
+    let _nb = unsafe { leaf::preaggregate::Grans::new(ctx.cast(), ld.value0).query() };
     true
 }
 #[unsafe(no_mangle)]
@@ -260,21 +270,23 @@ pub unsafe extern "C" fn sift_rs_f2_gf_eval(
     active: *mut u64,
     nactive: *mut u32,
 ) -> bool {
-    unsafe {
-        let ga = leaf::preaggregate::Rel::new(ctx).query();
-        let decided: *mut bool = ga.arg6.cast();
-        let mut mask = [0u64; SIFT_CFILT_WORDS + 2];
-        let mut recheck = [0u64; SIFT_CFILT_WORDS + 2];
-        let ev = leaf::preaggregate::GranuleFilterCompressedLiveEx::new(
+    let ga = unsafe { leaf::preaggregate::Rel::new(ctx).query() };
+    let decided: *mut bool = ga.arg6.cast();
+    let mut mask = [0u64; SIFT_CFILT_WORDS + 2];
+    let mut recheck = [0u64; SIFT_CFILT_WORDS + 2];
+    let ev = unsafe {
+        leaf::preaggregate::GranuleFilterCompressedLiveEx::new(
             1,
             slot,
-            ctx,
+            ctx.cast(),
             active.cast(),
             mask.as_mut_ptr().cast(),
             recheck.as_mut_ptr().cast(),
         )
-        .query();
-        if !sift_f2_cfilt_apply_res(SiftF2CfiltApplyResArgs {
+        .query()
+    };
+    if !unsafe {
+        sift_f2_cfilt_apply_res(SiftF2CfiltApplyResArgs {
             res: ev.oid0,
             mask: mask.as_mut_ptr(),
             recheck: recheck.as_ptr(),
@@ -283,12 +295,12 @@ pub unsafe extern "C" fn sift_rs_f2_gf_eval(
             active,
             nactive,
             decided: decided.add(slot as usize),
-        }) {
-            return false;
-        }
-        let _st = sift_pg_f2_storage::storage::leaf::qb(105, 1, 3, &[ctx]);
-        true
+        })
+    } {
+        return false;
     }
+    unsafe { leaf::preaggregate::CountCompressed::default().query() };
+    true
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_gf_chunk_len(ctx: *mut c_void, _g: u32, col: c_int) -> u32 {

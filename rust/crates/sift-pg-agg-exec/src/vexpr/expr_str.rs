@@ -7,7 +7,7 @@ use crate::consts::{
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::exec_abi_vec::CSiftVec;
 pub use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use core::ffi::c_void;
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::agg::DERIVE_EXTRACT as SVD_EXTRACT;
@@ -23,7 +23,7 @@ use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftVxOut {
     pub vec: CSiftVec,
-    pub data: *mut c_void,
+    pub data: *mut u8,
     pub valid: [u64; VEC_WORDS],
     pub nan: [u64; VEC_WORDS],
 }
@@ -82,7 +82,7 @@ pub unsafe fn sift_vx_out_init_sized(o: *mut CSiftVxOut, cx: *mut HostMemCtx, el
     unsafe {
         ptr::write_bytes(o, 0, 1);
         let total = VEC_LEN.saturating_mul(elem_bytes).saturating_add(VEC_PAD);
-        (*o).data = host_alloc_in(cx, total, VEC_ALIGN, false);
+        (*o).data = host_alloc_in(cx, total, VEC_ALIGN, false).cast();
     }
 }
 #[unsafe(no_mangle)]
@@ -202,8 +202,8 @@ pub unsafe extern "C" fn sift_vx_derive(
                 make_out_vec(o, bs_ref.n_raw, all_ok && bs_ref.all_active, SVEC_I64);
             }
             SVD_CASE_STR => {
-                let else_len = d_ref.else_len.clamp(0, SIFT_AGG_ELSE_BYTES as i32) as usize;
-                let ncond = d_ref.ncond.clamp(0, SIFT_AGG_MAX_CASE as i32) as usize;
+                let else_len = d_ref.else_len.clamp(0, SIFT_AGG_ELSE_BYTES as c_int) as usize;
+                let ncond = d_ref.ncond.clamp(0, SIFT_AGG_MAX_CASE as c_int) as usize;
                 let (sv, ov, else_view, conds) = (
                     opt_slice(src_ref.data.cast::<CSiftStrView>(), n_raw),
                     opt_slice_mut(o.data.cast::<CSiftStrView>(), n_raw),

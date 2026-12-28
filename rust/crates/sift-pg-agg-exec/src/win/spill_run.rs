@@ -15,10 +15,10 @@ use crate::abi::vec::{
     CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
 };
 use crate::consts::{INT2OID, INT8OID};
-use crate::host::sift_bsort_end;
 use crate::host::{
-    sift_bsort_begin_raw, sift_bsort_begin_tuple, sift_bsort_finish, sift_bsort_get_slot,
-    sift_bsort_next_raw, sift_bsort_put_raw, sift_bsort_put_slot, sift_mem_allocset_create,
+    sift_bsort_begin_raw, sift_bsort_begin_tuple, sift_bsort_end, sift_bsort_finish,
+    sift_bsort_get_slot, sift_bsort_next_raw, sift_bsort_put_raw, sift_bsort_put_slot,
+    sift_mem_allocset_create,
 };
 use crate::pg::externs::{MemoryContextReset, sift_rs_owned_drop};
 use crate::win::partsort::{
@@ -54,7 +54,7 @@ pub struct CSiftWinSpill {
     row_cx: *mut HostMemCtx,
     prev_cx: *mut HostMemCtx,
     spec: CSiftWinPsSpec,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     ts: *mut c_void,
     raw_keys: bool,
     slot_in: *mut c_void,
@@ -290,7 +290,7 @@ pub unsafe fn sift_win_spill_begin(
                 (*sp).ts = if (*sp).raw_keys {
                     c_try(|| {
                         sift_bsort_begin_raw(
-                            cx,
+                            cx.cast(),
                             bytes,
                             bound,
                             false,
@@ -303,7 +303,7 @@ pub unsafe fn sift_win_spill_begin(
                 } else {
                     c_try(|| {
                         sift_bsort_begin_tuple(
-                            cx,
+                            cx.cast(),
                             td.cast(),
                             nkeys as i32,
                             att.as_ptr(),
@@ -646,7 +646,7 @@ pub unsafe fn sift_win_spill_end(sp: *mut CSiftWinSpill) {
             })?;
             sift_bsort_end((*sp).ts.cast());
             c_try(|| {
-                sift_rs_owned_drop((*sp).codec_own);
+                sift_rs_owned_drop((*sp).codec_own.cast());
                 MemoryContextDelete((*sp).cx);
             })
         });

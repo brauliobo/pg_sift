@@ -4,15 +4,14 @@ use crate::plan::node::driver::CExecArgs;
 use crate::plan::node::{
     SSO_SCAN, exec_slot_meta, pg_bms_add, pg_bms_free, pg_gucs, pg_mcxt_create,
 };
-use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::CSiftAggScanArm;
 pub(crate) fn cohort_owner(
-    st: *mut c_void,
-    cohort: *mut c_void,
+    st: *mut sift_abi::PgNode,
+    cohort: *mut sift_abi::PgNode,
     idx: i32,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(ca::Parallel {
         oid0: 10,
         index0: 1,
@@ -25,8 +24,8 @@ pub(crate) fn cohort_owner(
     .arg2)
 }
 fn cohort_keep(
-    st: *mut c_void,
-    cohort: *mut c_void,
+    st: *mut sift_abi::PgNode,
+    cohort: *mut sift_abi::PgNode,
     flags: &[bool],
     invert: bool,
 ) -> Result<bool, SiftError> {
@@ -45,7 +44,7 @@ fn cohort_keep(
     pg_bms_free(keep)?;
     Ok(fk.valid)
 }
-fn star_abort_owner(owner: *mut c_void) -> Result<(), SiftError> {
+fn star_abort_owner(owner: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     crate::plan::node::snapshot::clear_star(owner)?;
     ca::Parallel {
         oid0: 8,
@@ -60,14 +59,14 @@ fn star_abort_owner(owner: *mut c_void) -> Result<(), SiftError> {
 pub fn fused_info(a: &mut CExecArgs) -> Result<(), SiftError> {
     let st = a.st;
     if !a.flag_a {
-        let ca = crate::plan::node::snapshot::cohort_state(st, a.ptr_a)?;
+        let ca = crate::plan::node::snapshot::cohort_state(st.cast(), a.ptr_a.cast())?;
         a.i32_a = ca.arms;
         a.u64_a = pg_gucs()?.value0;
         a.flag_a = ca.unnest;
     } else {
-        let owner = cohort_owner(st, a.ptr_a, a.i32_a)?;
+        let owner = cohort_owner(st.cast(), a.ptr_a.cast(), a.i32_a)?;
         let os = crate::plan::node::snapshot::aggregate(owner)?;
-        a.ptr_b = os.spec;
+        a.ptr_b = os.spec.cast();
         a.flag_b = os.detached;
         a.flag_c = !os.star.is_null();
     }
@@ -75,8 +74,8 @@ pub fn fused_info(a: &mut CExecArgs) -> Result<(), SiftError> {
 }
 pub fn fused_try_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
     let st = a.st;
-    let owner = cohort_owner(st, a.ptr_a, a.i32_a)?;
-    crate::plan::node::snapshot::enter_sources(owner, a.ptr_b)?;
+    let owner = cohort_owner(st.cast(), a.ptr_a.cast(), a.i32_a)?;
+    crate::plan::node::snapshot::enter_sources(owner, a.ptr_b.cast())?;
     let os = crate::plan::node::snapshot::aggregate(owner)?;
     let mut star_ok = true;
     if !os.star.is_null() {
@@ -89,7 +88,7 @@ pub fn fused_try_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
         if so.index1 == SSO_SCAN && op1.one_pass {
             ca::BindStar {
                 arg0: owner,
-                arg1: a.ptr_b,
+                arg1: a.ptr_b.cast(),
                 flag0: true,
                 ..Default::default()
             }
@@ -104,7 +103,7 @@ pub fn fused_try_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
         sp.oid0 = 8;
         sp.index0 = 6;
         sp.flag2 = true;
-        sp.arg0 = st;
+        sp.arg0 = st.cast();
         sp.arg1 = owner;
         sp.execute()?;
         sp.flag0
@@ -116,7 +115,7 @@ pub fn fused_try_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
             oid0: 8,
             index0: 6,
             arg0: owner,
-            arg1: a.ptr_c,
+            arg1: a.ptr_c.cast(),
             ..Default::default()
         }
         .run()?
@@ -127,7 +126,7 @@ pub fn fused_try_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
     if routers_ok {
         a.flag_a = true;
         if a.ptr_c.is_null() {
-            a.ptr_c = owner;
+            a.ptr_c = owner.cast();
         }
     } else if !os.star.is_null() && star_ok {
         star_abort_owner(owner)?;
@@ -138,14 +137,14 @@ pub fn fused_apply_keep(a: &mut CExecArgs) -> Result<(), SiftError> {
     unsafe {
         let st = a.st;
         let flags = core::slice::from_raw_parts(a.ptr_b.cast::<bool>(), a.i32_a.max(0) as usize);
-        a.flag_a = cohort_keep(st, a.ptr_a, flags, false)?;
+        a.flag_a = cohort_keep(st.cast(), a.ptr_a.cast(), flags, false)?;
         Ok(())
     }
 }
 pub fn fused_run_alone(a: &mut CExecArgs) -> Result<(), SiftError> {
     let owner = a.ptr_a;
-    let m = crate::plan::node::snapshot::runtime_keys(owner)?;
-    let rm = crate::plan::node::snapshot::fetch_state(owner)?;
+    let m = crate::plan::node::snapshot::runtime_keys(owner.cast())?;
+    let rm = crate::plan::node::snapshot::fetch_state(owner.cast())?;
     let gcx = if rm.context.is_null() {
         pg_mcxt_create(0, m.query_context.cast(), c"sift agg groups")?
     } else {
@@ -154,19 +153,19 @@ pub fn fused_run_alone(a: &mut CExecArgs) -> Result<(), SiftError> {
     ca::Parallel {
         oid0: 10,
         index0: 2,
-        arg0: owner,
+        arg0: owner.cast(),
         arg2: gcx.cast(),
         ..Default::default()
     }
     .execute()?;
-    crate::plan::node::snapshot::scan(owner, a.ptr_b)?;
+    crate::plan::node::snapshot::scan(owner.cast(), a.ptr_b.cast())?;
     Ok(())
 }
-type CohortArms = (Vec<*mut c_void>, Vec<CSiftAggScanArm>);
+type CohortArms = (Vec<*mut sift_abi::PgNode>, Vec<CSiftAggScanArm>);
 fn begin_arms(a: &CExecArgs) -> Result<CohortArms, SiftError> {
     unsafe {
         let st = a.st;
-        let cm = crate::plan::node::snapshot::cohort_state(st, a.ptr_a)?;
+        let cm = crate::plan::node::snapshot::cohort_state(st.cast(), a.ptr_a.cast())?;
         let narms = cm.arms.max(0) as usize;
         let shared_budget = cm.budget;
         let mut bi = ca::GroupUpdate::default();
@@ -178,9 +177,9 @@ fn begin_arms(a: &CExecArgs) -> Result<CohortArms, SiftError> {
         let mut owners = Vec::with_capacity(narms);
         let mut arms = Vec::with_capacity(narms);
         for i in 0..narms {
-            let owner = cohort_owner(st, a.ptr_a, i as i32)?;
+            let owner = cohort_owner(st.cast(), a.ptr_a.cast(), i as i32)?;
             owners.push(owner);
-            crate::plan::node::snapshot::enter_sources(owner, a.ptr_b)?;
+            crate::plan::node::snapshot::enter_sources(owner, a.ptr_b.cast())?;
             let m = crate::plan::node::snapshot::runtime_keys(owner)?;
             let rm = crate::plan::node::snapshot::fetch_state(owner)?;
             let gcx = if rm.context.is_null() {
@@ -194,7 +193,7 @@ fn begin_arms(a: &CExecArgs) -> Result<CohortArms, SiftError> {
             }
             let n0 = crate::plan::node::snapshot::scan_node(owner)?;
             let (_, desc, _) = exec_slot_meta(owner, a.ptr_b.cast(), n0.slot.cast(), n0.context)?;
-            let grp = sift_agg_group_new_within(os.spec.cast(), gcx, desc, a.u64_b);
+            let grp = sift_agg_group_new_within(os.spec.cast(), gcx, desc.cast(), a.u64_b);
             crate::hooks::sift_agg_group_set_budget(grp.cast(), shared_budget.cast());
             let mut su = ca::Parallel::default();
             su.oid0 = 10;
@@ -210,7 +209,7 @@ fn begin_arms(a: &CExecArgs) -> Result<CohortArms, SiftError> {
                 group: grp.cast(),
                 stats: sp.stats.cast(),
                 gate: ptr::null(),
-                star: os.star,
+                star: os.star.cast(),
             });
         }
         Ok((owners, arms))
@@ -224,15 +223,15 @@ pub fn fused_unnest(a: &mut CExecArgs) -> Result<(), SiftError> {
         let mut alone = vec![false; narms];
         let mut ua = ca::Unnest::default();
         ua.index0 = 0;
-        ua.arg0 = st;
-        ua.arg1 = a.ptr_b;
-        ua.arg2 = a.ptr_a;
+        ua.arg0 = st.cast();
+        ua.arg1 = a.ptr_b.cast();
+        ua.arg2 = a.ptr_a.cast();
         ua.arg3 = arms.as_mut_ptr().cast();
         ua.arg4 = alone.as_mut_ptr().cast();
         ua.execute()?;
         finish_arms(&arms, &owners)?;
-        if cohort_keep(st, a.ptr_a, &alone, true)? {
-            crate::plan::node::snapshot::mark_cohort_run(st, a.ptr_a)?;
+        if cohort_keep(st.cast(), a.ptr_a.cast(), &alone, true)? {
+            crate::plan::node::snapshot::mark_cohort_run(st.cast(), a.ptr_a.cast())?;
         }
     }
     Ok(())
@@ -242,7 +241,7 @@ pub fn fused_scan_passes(a: &mut CExecArgs) -> Result<(), SiftError> {
     let (owners, mut arms) = begin_arms(a)?;
     let narms = arms.len();
     {
-        let snap = crate::plan::node::snapshot::aggregate(st)?;
+        let snap = crate::plan::node::snapshot::aggregate(st.cast())?;
         for k in 0..snap.sources {
             for i in 0..narms {
                 let ss = ca::SourceInfo {
@@ -256,19 +255,22 @@ pub fn fused_scan_passes(a: &mut CExecArgs) -> Result<(), SiftError> {
             }
             let mut sa = ca::ScanArms::default();
             sa.index0 = k;
-            sa.arg0 = st;
-            sa.arg1 = a.ptr_b;
-            sa.arg2 = a.ptr_a;
+            sa.arg0 = st.cast();
+            sa.arg1 = a.ptr_b.cast();
+            sa.arg2 = a.ptr_a.cast();
             sa.arg3 = arms.as_mut_ptr().cast();
             sa.execute()?;
         }
         finish_arms(&arms, &owners)?;
-        crate::plan::node::snapshot::mark_cohort_run(st, a.ptr_a)?;
+        crate::plan::node::snapshot::mark_cohort_run(st.cast(), a.ptr_a.cast())?;
     }
     Ok(())
 }
 
-fn finish_arms(arms: &[CSiftAggScanArm], owners: &[*mut c_void]) -> Result<(), SiftError> {
+fn finish_arms(
+    arms: &[CSiftAggScanArm],
+    owners: &[*mut sift_abi::PgNode],
+) -> Result<(), SiftError> {
     for (arm, &owner) in arms.iter().zip(owners) {
         if !arm.star.is_null() {
             ca::Finish {

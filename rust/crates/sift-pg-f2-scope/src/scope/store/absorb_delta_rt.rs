@@ -46,7 +46,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
     index: *mut HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     m_ptr: *const SiftScopeMetaC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -140,7 +140,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_patch_counted_info(
-    p_ptr: *mut c_void,
+    p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     g: u32,
     bm: &mut i32,
@@ -224,7 +224,7 @@ unsafe fn counted_bloom(
 }
 pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
-    a_ptr: *mut c_void,
+    a_ptr: *mut SiftScopeAbsorbedC,
     horizon_u64: u64,
     hits: &mut CSiftScopeRowHits,
     err: &mut SiftErrBuf,
@@ -477,7 +477,7 @@ pub(crate) struct PlanSnapAbsPrefix {
     partlists: *const CPlanPartList,
 }
 pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     index: *mut HostRel,
     meta_ptr: *const crate::cube::abi::SiftScopeMetaC,
     plan_ptr: *const PlanSnapAbsPrefix,
@@ -492,13 +492,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
     if !(absorbs_flags(meta.hdr.flags) && sift_pg_f24_ext_write_allowed()) {
         return SiftStatus::Ok;
     }
-    let st = CSiftScopeStorage {
-        base,
-        summaries: index.cast(),
-        summary_gen: 0,
-        build: core::ptr::null_mut(),
-        publication_cost: 0,
-    };
+    let st = CSiftScopeStorage::new(base.cast(), index.cast());
     let mut store = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_f2_store_open(base.cast(), &mut store, err) });
     let mut hz = 0u64;

@@ -23,16 +23,15 @@ use crate::f2::scope::common::{
 use crate::scope::store::chunk::planes_io::sift_rs_f2b_ctree_verify;
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 pub(crate) use crate::scope::store::pg::{
-    SiftPgKeyMembersRunArgs, sift_pg_bridge_pin_rel, sift_pg_bridge_register_cbs,
-    sift_pg_bridge_register_mcxt, sift_pg_bridge_unpin_lockrel, sift_pg_col_meta_upgrade_minor,
-    sift_pg_delta_stats_merge, sift_pg_key_members_run, sift_pg_meta_probe_step,
-    sift_pg_par_bg_env, sift_pg_par_maint_ok, sift_pg_scope_key_datum, sift_pg_spool_read_row,
-    sift_pg_spool_rewind, sift_pg_spool_write_row, sift_pg_unnamed_register,
-    sift_pg_unnamed_rel_info, sift_pg_unnamed_xact_touch, sift_pg_xs_explain_info,
-    sift_pg_xs_group, sift_pg_xs_prop_text, sift_pg_xs_prop_u64,
+    sift_pg_bridge_pin_rel, sift_pg_bridge_register_cbs, sift_pg_bridge_register_mcxt,
+    sift_pg_bridge_unpin_lockrel, sift_pg_col_meta_upgrade_minor, sift_pg_delta_stats_merge,
+    sift_pg_key_members_run, sift_pg_meta_probe_step, sift_pg_par_bg_env, sift_pg_par_maint_ok,
+    sift_pg_scope_key_datum, sift_pg_spool_read_row, sift_pg_spool_rewind, sift_pg_spool_write_row,
+    sift_pg_unnamed_register, sift_pg_unnamed_rel_info, sift_pg_unnamed_xact_touch,
+    sift_pg_xs_explain_info, sift_pg_xs_group, sift_pg_xs_prop_text, sift_pg_xs_prop_u64,
 };
 use crate::shared::CSecInput;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::{CSiftManifestScopeRef, CSiftSecDirEntry};
@@ -42,7 +41,7 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 #[inline]
-pub(crate) unsafe fn sift_pg_mem_would_exceed(mem: *mut c_void, bytes: usize) -> bool {
+pub(crate) unsafe fn sift_pg_mem_would_exceed(mem: *mut u8, bytes: usize) -> bool {
     unsafe { crate::host::sift_mem_would_exceed(mem.cast(), bytes) }
 }
 pub(crate) use crate::host::sift_fsm_note_orphans;
@@ -64,7 +63,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_read_sec(
     part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -76,20 +75,21 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
     rel: *mut HostRel,
     hdr_ptr: *const CScopeDeltaJournalHdr,
     raw: *mut u8,
-    m_ptr: *mut c_void,
+    m_ptr: *mut SiftScopeMetaC,
     flags: u32,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
-        let (hdr, mut ctree_ok) = (&*hdr_ptr, false);
+        let hdr = &*hdr_ptr;
+        let mut ctree_ok = false;
         crate::try_status!(super::ctree_open_rt::open_part_then(
             rel,
             hdr.base_header_blk,
             hdr.base_part_gen,
             err,
-            |part| sift_rs_f2b_ctree_open(rel, part, m_ptr, flags, &mut ctree_ok, &mut *err),
+            |part| sift_rs_f2b_ctree_open(rel, part, m_ptr.cast(), flags, &mut ctree_ok, &mut *err),
         ));
         if !ctree_ok {
             sift_host_free(raw);
@@ -346,22 +346,20 @@ pub(crate) unsafe fn sift_f2b_hook_unnamed_invariant(
 }
 pub(crate) unsafe fn sift_f2b_hook_preserve_check(
     obj: *const CSiftScopeSection,
-    old: *const c_void,
+    old: *const CScopeChunkReader,
     hot: bool,
 ) -> bool {
-    unsafe {
-        let cr = &*old.cast::<CScopeChunkReader>();
-        let start = if hot { cr.hot_start } else { cr.cold_start };
-        if start.is_null() {
-            return false;
-        }
-        let sr = &*obj.cast::<SiftScopeSectionC>();
-        if sr.read != sift_f2a_scpool_read_fn() {
-            return false;
-        }
-        let p = &*sr.arg.cast::<SiftScopePoolC>();
-        p.borrow_source == old
+    let cr = unsafe { &*old.cast::<CScopeChunkReader>() };
+    let start = if hot { cr.hot_start } else { cr.cold_start };
+    if start.is_null() {
+        return false;
     }
+    let sr = unsafe { &*obj.cast::<SiftScopeSectionC>() };
+    if sr.read != sift_f2a_scpool_read_fn() {
+        return false;
+    }
+    let p = unsafe { &*sr.arg.cast::<SiftScopePoolC>() };
+    p.borrow_source == old.cast()
 }
 pub(crate) unsafe fn sift_f2b_hook_pck2_read_hdr(
     s: *const CSiftScopeSection,

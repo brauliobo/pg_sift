@@ -29,7 +29,10 @@ use sift_pg_agg_exec::shared::fields;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const F_DATERANGE_DATE_DATE: u32 = 3941;
 const F_DATERANGE_DATE_DATE_TEXT: u32 = 3942;
-pub fn append_and_quals_impl(mut q: *mut PgList, n: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn append_and_quals_impl(
+    mut q: *mut PgList,
+    n: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if n.is_null() {
         return Ok(q.cast());
     }
@@ -41,17 +44,19 @@ pub fn append_and_quals_impl(mut q: *mut PgList, n: *mut c_void) -> Result<*mut 
     }
     if native::expression_bool(n, 14, 0)? {
         let args = u64_ptr::<c_void>(native_ast::bool_args(n.cast()));
-        for i in 0..list_len(args)? {
-            q = append_and_quals_impl(q, list_nth(args, i)?)?.cast();
+        for i in 0..list_len(args.cast_const().cast())? {
+            q = append_and_quals_impl(q, list_nth(args.cast_const().cast(), i)?)?.cast();
         }
         return Ok(q.cast());
     }
     Ok(list_append(q, n)?.cast())
 }
 pub unsafe extern "C" fn agg_append_and_quals(q: *mut PgList, n: *mut c_void) -> *mut c_void {
-    ile_pg_entry!(ptr::null_mut(), { append_and_quals_impl(q, n) })
+    ile_pg_entry!(ptr::null_mut(), {
+        (append_and_quals_impl(q, n.cast())).map(|p| p.cast())
+    })
 }
-pub fn const_iso_date_impl(n: *const c_void) -> Result<Option<(bool, i32)>, SiftError> {
+pub fn const_iso_date_impl(n: *const sift_abi::PgNode) -> Result<Option<(bool, i32)>, SiftError> {
     if n.is_null() || node_tag(n)? != TAG_CONST {
         return Ok(None);
     }
@@ -73,7 +78,7 @@ pub fn const_iso_date_impl(n: *const c_void) -> Result<Option<(bool, i32)>, Sift
     Ok(ok.then_some((false, out)))
 }
 fn same_date_var(n: *mut PgNode, v: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    if node_tag(n.cast::<c_void>())? != TAG_VAR {
+    if node_tag(n.cast::<c_void>().cast_const().cast())? != TAG_VAR {
         return Ok(false);
     }
     let a0 = pg_fields::var_info(n.cast_const());
@@ -84,14 +89,14 @@ fn same_date_var(n: *mut PgNode, v: *mut sift_abi::PgNode) -> Result<bool, SiftE
     if pg_fields::var_type(n.cast_const()) != pg_fields::var_type(v.cast_const()) {
         return Ok(false);
     }
-    let an = leaf::nulling_rels(crate::ile::pg::ptr_u64(n))? as usize as *mut c_void;
+    let an = leaf::nulling_rels(crate::ile::pg::ptr_u64(n))? as usize as *mut sift_abi::PgNode;
     let vn = leaf::nulling_rels(crate::ile::pg::ptr_u64(v))?;
     native::expression_bool(an, 7, vn)
 }
 fn values_row_const(
     row: *mut PgList,
     vatt: i16,
-) -> Result<Option<(u32, bool, *mut c_void)>, SiftError> {
+) -> Result<Option<(u32, bool, *mut sift_abi::PgNode)>, SiftError> {
     if i32::from(vatt) > list_len(row.cast())? {
         return Ok(None);
     }
@@ -104,15 +109,15 @@ fn values_row_const(
 }
 fn date_operand_bounds(
     other: *mut PgNode,
-    rtable: *mut c_void,
+    rtable: *mut sift_abi::PgNode,
 ) -> Result<Option<(i32, i32, bool, bool)>, SiftError> {
-    match node_tag(other.cast::<c_void>())? {
+    match node_tag(other.cast::<c_void>().cast_const().cast())? {
         TAG_CONST => {
             let kv = pg_fields::const_info(other.cast_const());
             if (kv >> 32) != 0 || (kv as u32) != DATEOID {
                 return Ok(None);
             }
-            let dw = native::literal_raw(other.cast::<c_void>(), 0, 0)?;
+            let dw = native::literal_raw(other.cast::<c_void>().cast(), 0, 0)?;
             let d = dw[0] as i64 as i32;
             let nb = dw[1] != 0;
             let ne = dw[2] != 0;
@@ -139,8 +144,9 @@ fn date_operand_bounds(
             let mut dlo = i32::MAX;
             let mut dhi = i32::MIN;
             let (mut any, mut has_nb, mut has_ne) = (false, false, false);
-            for r in 0..list_len(vlists)? {
-                let Some((ty, isnull, c)) = values_row_const(list_nth(vlists, r)?.cast(), vatt)?
+            for r in 0..list_len(vlists.cast_const().cast())? {
+                let Some((ty, isnull, c)) =
+                    values_row_const(list_nth(vlists.cast_const().cast(), r)?.cast(), vatt)?
                 else {
                     return Ok(None);
                 };
@@ -176,8 +182,8 @@ fn date_operand_bounds(
 }
 fn cte_values_rows(
     v: *mut PgNode,
-    rtable: *mut c_void,
-    queries: *mut c_void,
+    rtable: *mut sift_abi::PgNode,
+    queries: *mut sift_abi::PgNode,
 ) -> Result<Option<(u64, i32)>, SiftError> {
     let mut vv = pg_fields::var_info(v.cast_const());
     let vno = (vv & 0xffff) as i32;
@@ -196,8 +202,8 @@ fn cte_values_rows(
         let owner = list_nth(queries, qlen - 1 - cte_up)?;
         let cte_list = u64_ptr::<c_void>(fields::query((owner).cast())[0]);
         let want_name = cstr_ref(u64_ptr(rw[6]));
-        for i in 0..list_len(cte_list)? {
-            let cte = list_nth(cte_list, i)?;
+        for i in 0..list_len(cte_list.cast_const().cast())? {
+            let cte = list_nth(cte_list.cast_const().cast(), i)?;
             let cw = fields::cte((cte).cast());
             if cstr_ref(u64_ptr(cw[0])) == want_name
                 && cw[1] == 0
@@ -218,7 +224,7 @@ fn cte_values_rows(
                         return Ok(None);
                     }
                     let te_expr = pg_fields::target_expr(te.cast());
-                    if node_tag(te_expr.cast::<c_void>())? != TAG_VAR {
+                    if node_tag(te_expr.cast::<c_void>().cast_const().cast())? != TAG_VAR {
                         return Ok(None);
                     }
                     vv = pg_fields::var_info(te_expr.cast_const());
@@ -229,7 +235,7 @@ fn cte_values_rows(
                     if irw[0] == RTE_VALUES {
                         return Ok(Some((irw[5], i32::from(vatt))));
                     }
-                    q = pg_fields::subquery(inner.cast());
+                    q = pg_fields::subquery(inner.cast()).cast();
                 }
                 return Ok(None);
             }
@@ -244,10 +250,10 @@ fn range_date_bounds(e: *mut PgNode) -> Result<Option<(i32, i32, bool)>, SiftErr
     if e.is_null() {
         return Ok(None);
     }
-    if node_tag(e.cast::<c_void>())? == TAG_CONST
+    if node_tag(e.cast::<c_void>().cast_const().cast())? == TAG_CONST
         && (pg_fields::const_info(e.cast_const()) >> 32) == 0
     {
-        let w = native::literal_raw(e.cast::<c_void>(), 6, u64::from(DATEOID))?;
+        let w = native::literal_raw(e.cast::<c_void>().cast(), 6, u64::from(DATEOID))?;
         if w[0] != 0 {
             let fl = w[1];
             if (fl & 1) != 0 {
@@ -270,7 +276,7 @@ fn range_date_bounds(e: *mut PgNode) -> Result<Option<(i32, i32, bool)>, SiftErr
             return Ok(Some((lo, hi, has_hi)));
         }
     }
-    if node_tag(e.cast::<c_void>())? == TAG_FUNCEXPR {
+    if node_tag(e.cast::<c_void>().cast_const().cast())? == TAG_FUNCEXPR {
         let fid = pg_fields::function(e.cast_const()) as u32;
         let args = pg_fields::func_args(e.cast_const());
         if (fid == F_DATERANGE_DATE_DATE || fid == F_DATERANGE_DATE_DATE_TEXT)
@@ -505,8 +511,10 @@ impl BoundsHost for IleBoundsHost {
         }
         let vlists = u64_ptr::<c_void>(rw[5]);
         let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-        for r in 0..list_len(vlists)? {
-            let Some((ty, isnull, k)) = values_row_const(list_nth(vlists, r)?.cast(), vatt)? else {
+        for r in 0..list_len(vlists.cast_const().cast())? {
+            let Some((ty, isnull, k)) =
+                values_row_const(list_nth(vlists.cast_const().cast(), r)?.cast(), vatt)?
+            else {
                 return Ok(None);
             };
             if !matches!(ty, INT2OID | INT4OID | INT8OID) {
@@ -530,10 +538,11 @@ impl BoundsHost for IleBoundsHost {
         let rte = list_nth(u64_ptr(rtable), vno - 1)?;
         let rw = fields::rte((rte).cast());
         let fns = u64_ptr::<c_void>(rw[4]);
-        if rw[0] != RTE_FUNCTION || list_len(fns)? != 1 {
+        if rw[0] != RTE_FUNCTION || list_len(fns.cast_const().cast())? != 1 {
             return Ok(None);
         }
-        let fexpr = fields::range_function((list_nth(fns, 0)?).cast())[0] as *mut c_void;
+        let fexpr = fields::range_function((list_nth(fns.cast_const().cast(), 0)?).cast())[0]
+            as *mut sift_abi::PgNode;
         if node_tag(fexpr)? != TAG_FUNCEXPR {
             return Ok(None);
         }
@@ -545,7 +554,7 @@ impl BoundsHost for IleBoundsHost {
     }
     fn const_int_array_bounds(&self, sa: u64) -> Result<Option<IRange>, SiftError> {
         let args = u64_ptr::<c_void>(native_ast::scalar_args(sa as *const _));
-        let k = list_nth(args, 1)?;
+        let k = list_nth(args.cast_const().cast(), 1)?;
         let kv = pg_fields::const_info(k.cast());
         if (kv >> 32) != 0 {
             return Ok(None);
@@ -558,7 +567,7 @@ impl BoundsHost for IleBoundsHost {
         let et = native_ast::element_type(u32::from(arr_t))? as u32;
         if !matches!(et, INT2OID | INT4OID | INT8OID) {
             if aw[1] != 0 {
-                pg_free(arr)?;
+                pg_free(arr.cast())?;
             }
             return Ok(None);
         }
@@ -567,14 +576,14 @@ impl BoundsHost for IleBoundsHost {
         let op_fid = native::opcode_raw(u64::from(opno))?[0] as u32;
         if op_fid == 0 || op_fid >= FIRST_NORMAL_OID {
             if aw[1] != 0 {
-                pg_free(arr)?;
+                pg_free(arr.cast())?;
             }
             return Ok(None);
         }
         let (max, code) = self.int_op_parse_fid(op_fid)?;
         if max == 0 || code != 12 {
             if aw[1] != 0 {
-                pg_free(arr)?;
+                pg_free(arr.cast())?;
             }
             return Ok(None);
         }
@@ -598,7 +607,7 @@ impl BoundsHost for IleBoundsHost {
         pg_free(el.cast())?;
         pg_free(nl.cast())?;
         if aw[1] != 0 {
-            pg_free(arr)?;
+            pg_free(arr.cast())?;
         }
         Ok((lo <= hi).then_some(IRange { lo, hi }))
     }
@@ -678,7 +687,7 @@ impl BoundsHost for IleBoundsHost {
     }
     fn current_date_if_svf(&self, n: u64) -> Result<Option<i32>, SiftError> {
         if node_tag(u64_ptr(n))? == TAG_SQL_VALUE_FUNC
-            && fields::current_date(n as usize as *const c_void)[0] != 0
+            && fields::current_date((n as usize as *const sift_abi::PgNode).cast())[0] != 0
             && native::expression_bool(ptr::null_mut(), 6, 0)?
         {
             let w = native::literal_raw(ptr::null_mut(), 3, 0)?;
@@ -700,11 +709,11 @@ impl BoundsHost for IleBoundsHost {
         }
         let opno = pg_fields::operator(c as *const _) as u32;
         let args = pg_fields::op_args(c as *const _).cast::<c_void>();
-        if list_len(args)? != 2 || opno >= FIRST_NORMAL_OID {
+        if list_len(args.cast_const().cast())? != 2 || opno >= FIRST_NORMAL_OID {
             return Ok(None);
         }
-        let a0 = list_nth(args, 0)?;
-        let a1 = list_nth(args, 1)?;
+        let a0 = list_nth(args.cast_const().cast(), 0)?;
+        let a1 = list_nth(args.cast_const().cast(), 1)?;
         let right = same_date_var(a1.cast(), v as usize as *mut sift_abi::PgNode)?;
         if !right && !same_date_var(a0.cast(), v as usize as *mut sift_abi::PgNode)? {
             return Ok(None);
@@ -731,7 +740,7 @@ impl BoundsHost for IleBoundsHost {
     ) -> Result<Option<(i32, i32, bool, bool)>, SiftError> {
         date_operand_bounds(
             other as usize as *mut PgNode,
-            rtable as usize as *mut c_void,
+            rtable as usize as *mut sift_abi::PgNode,
         )
     }
     fn cte_values_rows(
@@ -742,8 +751,8 @@ impl BoundsHost for IleBoundsHost {
     ) -> Result<Option<(u64, i32)>, SiftError> {
         cte_values_rows(
             v as usize as *mut PgNode,
-            rtable as usize as *mut c_void,
-            queries as usize as *mut c_void,
+            rtable as usize as *mut sift_abi::PgNode,
+            queries as usize as *mut sift_abi::PgNode,
         )
     }
     fn range_date_bounds(&self, e: u64) -> Result<Option<(i32, i32, bool)>, SiftError> {

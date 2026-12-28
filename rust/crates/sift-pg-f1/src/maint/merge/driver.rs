@@ -75,10 +75,10 @@ pub(crate) fn dir_read(
     col_dir: bool,
 ) -> Result<(*mut c_void, *mut SiftSegEntry, c_int, *const c_void), SiftError> {
     let c = merge::directory(index, col_dir)?;
-    Ok((c.snapshot, c.segments.cast(), c.count as i32, c.snapshot))
+    Ok((c.snapshot, c.segments.cast(), c.count as c_int, c.snapshot))
 }
-pub(crate) fn dir_free(snap: *mut c_void) {
-    unsafe { crate::col::pg_prim::sift_cpg_dir_free(snap) };
+pub(crate) fn dir_free(snap: *mut sift_abi::HostSnap) {
+    unsafe { crate::col::pg_prim::sift_cpg_dir_free(snap.cast()) };
 }
 fn use_partitions(segs: *const SiftSegEntry, nsegs: c_int, env: &MrgEnv) {
     unsafe {
@@ -241,7 +241,7 @@ pub(crate) fn pick_rewrite_impl(
             let mut nsel: c_int = 0;
             let p_res = sift_rs_maint_pick_rewrite_view(SiftRsMaintPickRewriteViewArgs {
                 index_oid: env.relid,
-                work_mem_kb: (env.maint_mem / 1024) as i32,
+                work_mem_kb: (env.maint_mem / 1024) as c_int,
                 max_wal_size_mb: env.max_wal_mb,
                 keyed: env.is_index && env.key_cut,
                 cut_leaf: if env.is_index && env.key_cut {
@@ -249,14 +249,14 @@ pub(crate) fn pick_rewrite_impl(
                 } else {
                     0
                 },
-                dir_units,
+                dir_units: dir_units,
                 pass_limit: pass_limit(env),
                 par_bytes: par_bytes(),
-                v,
-                sel,
+                v: v,
+                sel: sel,
                 cut_out: cut,
                 paced_out: paced,
-                rs,
+                rs: rs,
                 nsel_out: &mut nsel,
             });
             let close_res = close_view_segs(&*(v));
@@ -293,12 +293,12 @@ pub(crate) fn pick_merge_impl(
         let par_budget = merge::environment(index, p_workers as i64)?.maint_mem;
         let fan = ((par_budget * 2 / 5 / MERGE_PER_INPUT_BYTES)
             .max(2)
-            .min(env.fanin_limit)) as i32;
+            .min(env.fanin_limit)) as c_int;
         use_partitions(segs, nsegs, env);
         MAINT_FORCE_BOUNDED.store(false, Ordering::Relaxed);
-        let wm_kb = (env.maint_mem / 1024) as i32;
+        let wm_kb = (env.maint_mem / 1024) as c_int;
         let merge_pick = |s_ptr: *mut c_void, frc: bool, dead: bool| -> Result<c_int, SiftError> {
-            Ok(merge::pick(index, s_ptr, frc, sel.cast(), dead)? as i32)
+            Ok(merge::pick(index, s_ptr, frc, sel.cast(), dead)? as c_int)
         };
         if force {
             let mut n = merge_pick(snap.cast(), true, false)?;
@@ -332,7 +332,7 @@ pub(crate) fn pick_merge_impl(
                             n,
                             dc.entries.cast::<SiftSegEntry>(),
                             dc.parts.cast::<SiftDirPartC>(),
-                            dc.count as i32,
+                            dc.count as c_int,
                         )
                     };
                     if all_p {
@@ -362,7 +362,7 @@ pub(crate) fn pick_merge_impl(
             let dc = merge::directory_parts(index, snap.cast())?;
             let ents = dc.entries.cast::<SiftSegEntry>();
             let parts = dc.parts.cast::<SiftDirPartC>();
-            let (np, pol_ptr) = (dc.count as i32, dc.policy);
+            let (np, pol_ptr) = (dc.count as c_int, dc.policy);
             let nh = if np > 0 { (*parts).first } else { 0 };
             let cc = merge::copy_directory(snap.cast())?;
             let ov = cc.copy;
@@ -381,14 +381,14 @@ pub(crate) fn pick_merge_impl(
                 *ov_nsegs_p = k;
             }
             let pick_res = merge_pick(ov, false, false);
-            dir_free(ov);
+            dir_free(ov.cast());
             n = pick_res?;
             if n == 0 && np > 0 {
                 let last_p = &*parts.add((np - 1) as usize);
                 let m = last_p.first + last_p.n - nh;
                 n = sift_rs_maint_pick_ov_runs(
                     ents.add(nh as usize),
-                    m as i32,
+                    m as c_int,
                     SIFT_MERGE_FANIN,
                     SIFT_MERGE_ENTRIES_FANIN,
                     pol_ptr,
@@ -483,7 +483,7 @@ pub(crate) fn merge_switch_impl(
     if nout >= n {
         let env = read_env(index)?;
         unsafe {
-            sift_rs_maint_segs_settle(env.relid, (env.maint_mem / 1024) as i32, out_segs, nout)
+            sift_rs_maint_segs_settle(env.relid, (env.maint_mem / 1024) as c_int, out_segs, nout)
         };
     }
     Ok(())
@@ -501,13 +501,13 @@ fn scope_pick_impl(
         let fam = fc.family;
         let fam_segs = fc.segments.cast::<SiftSegEntry>();
         let fam_nsegs = fc.count.cast::<c_int>();
-        let leaf = fc.leaf as i32;
+        let leaf = fc.leaf as c_int;
         if !force {
             sift_rs_maint_keep_overlays(fam_segs, fam_nsegs);
         }
         let mut n = merge::pick(index, fam, force, sel.cast(), false)
-            .inspect_err(|_| dir_free(fam))? as i32;
-        let wm_kb = (env.maint_mem / 1024) as i32;
+            .inspect_err(|_| dir_free(fam.cast()))? as c_int;
+        let wm_kb = (env.maint_mem / 1024) as c_int;
         if force && n > 1 {
             let settled = sift_rs_maint_merge_settled(env.relid, wm_kb, sel, n);
             let mut ap = settled;
@@ -524,10 +524,10 @@ fn scope_pick_impl(
             }
         } else if !force && n > 1 && sift_rs_maint_merge_settled(env.relid, wm_kb, sel, n) {
             let picked = merge::pick(index, fam, false, sel.cast(), true);
-            dir_free(fam);
-            return Ok(picked? as i32);
+            dir_free(fam.cast());
+            return Ok(picked? as c_int);
         }
-        dir_free(fam);
+        dir_free(fam.cast());
         Ok(n)
     }
 }
@@ -571,12 +571,12 @@ fn scope_merge_due_impl(index: *mut HostRel, force: bool) -> Result<bool, SiftEr
             }
             Ok(_) => {}
             Err(e) => {
-                dir_free(all);
+                dir_free(all.cast());
                 return Err(e);
             }
         }
     }
-    dir_free(all);
+    dir_free(all.cast());
     Ok(due)
 }
 pub(crate) fn scope_merge_step_impl(index: *mut HostRel, force: bool) -> Result<bool, SiftError> {
@@ -591,7 +591,7 @@ pub(crate) fn scope_merge_step_impl(index: *mut HostRel, force: bool) -> Result<
                 continue;
             }
             let fc = merge::scope_family(index, i64::from(s), all, true)?;
-            let leaf = fc.leaf as i32;
+            let leaf = fc.leaf as c_int;
             let (ch, _, _, _) = scope_chained_impl(index, sel.as_mut_ptr(), n, leaf)?;
             prog = !ch;
             #[cfg(feature = "testing")]
@@ -617,7 +617,7 @@ pub(crate) fn scope_merge_step_impl(index: *mut HostRel, force: bool) -> Result<
         }
         Ok(())
     })();
-    dir_free(all);
+    dir_free(all.cast());
     res?;
     Ok(prog)
 }
@@ -637,7 +637,7 @@ pub unsafe fn sift_rs_maint_wbuf_read_due_idx(
             sift_cpg_mrg_wbuf_decoded_cb,
             &mut due,
         );
-        dir_free(snap);
+        dir_free(snap.cast());
         res?;
         *out_due = due;
         Ok(())
@@ -655,7 +655,7 @@ pub unsafe fn sift_rs_maint_wbuf_share_due_idx(
         }
     }
     let res = buf_share_due(index, segs, nsegs, rows);
-    dir_free(snap);
+    dir_free(snap.cast());
     let due = res?;
     *out_due = due;
     Ok(())
@@ -779,7 +779,7 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
             Ok(why)
         })();
         let _ = host_mcxt_delete(cx);
-        dir_free(snap);
+        dir_free(snap.cast());
         let why = res?;
         merge::assert_memory(mt)?;
         *out_why = why;

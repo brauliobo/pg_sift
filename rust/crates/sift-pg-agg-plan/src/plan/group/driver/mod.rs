@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_agg_group_add_rows(g: *mut CSiftAggGroup, n: u64) 
 }
 pub unsafe fn group_group_hash(
     set: *const CAggSet,
-    key: *const c_void,
+    key: *const sift_abi::PgNode,
     klen: u32,
     nulls: u64,
 ) -> u64 {
@@ -134,7 +134,7 @@ pub unsafe fn group_group_hash(
             return 0;
         };
         if st.wide {
-            return hash1(crate::hooks::sift_aggk_hash_bytes(key, klen) ^ nulls);
+            return hash1(crate::hooks::sift_aggk_hash_bytes(key.cast(), klen) ^ nulls);
         }
         if st.packed {
             let bytes = opt_slice(key.cast::<u8>(), 16);
@@ -268,11 +268,11 @@ pub unsafe fn group_merge_acc_run(
 pub unsafe fn group_scan_sink_run(
     g: *mut CSiftAggGroup,
     put: SiftAggDistPutFn,
-    arg: *mut c_void,
+    arg: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     let grp = unsafe { &mut *g };
     grp.dist_put = Some(put);
-    grp.dist_arg = arg;
+    grp.dist_arg = arg.cast();
     for s in 0..(grp.nsets.max(0) as usize) {
         unsafe { (*grp.set.add(s)).cmp_off = true };
     }

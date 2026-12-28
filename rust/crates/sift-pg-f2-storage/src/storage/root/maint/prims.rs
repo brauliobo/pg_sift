@@ -4,6 +4,7 @@ use crate::f2::storage::root::maint::inspect::{
 };
 use core::ffi::{c_int, c_void};
 use sift_abi::ffi::CByteRange;
+use sift_abi::handles::SiftApiRel;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::GranuleDescC;
 use sift_pg_base::zero::FromZeros;
@@ -121,7 +122,7 @@ pub(super) unsafe fn sift_f2s3_maint_check_open_try(
     }
 }
 pub(super) unsafe fn sift_f2s3_maint_check_close(index: *mut HostRel, errctx_buf: *mut c_void) {
-    unsafe { f2e_close(index, true, errctx_buf) };
+    unsafe { f2e_close(index, true, errctx_buf.cast()) };
 }
 pub(super) unsafe fn sift_f2s3_maint_leaves_begin_try(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -219,11 +220,7 @@ pub(super) unsafe fn sift_f2s3_pack_rehome_tail_commit_try(
     e: *const CSiftPartitionEntry,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let edit = crate::f2::manifest::mf::io::CSiftManifestEdit {
-            part_id: (*e).part_id,
-            key_lo: (*e).key_lo.as_ptr(),
-            ..Default::default()
-        };
+        let edit = sift_pg_base::req!(crate::f2::manifest::mf::io::CSiftManifestEdit; part_id: (*e).part_id, key_lo: (*e).key_lo.as_ptr());
         let _ = crate::f2::manifest::mf::rt_write::manifest_commit_inner(rel, &edit)?;
         let _ = crate::f2::manifest::fsm::rt_release::reclaim_rel_inner(rel, true, true)?;
         Ok(())
@@ -242,7 +239,7 @@ pub(super) unsafe fn sift_f2s3_insp_open_try(
             let info = &*info_out;
             if !for_granules && info.major != 2 && !(info.is_derived && info.is_empty) {
                 let name = crate::f2::storage::root::journal::prims::rel_or_att_name(info.rel, 0)?;
-                sift_f2s3_insp_close(handle_buf);
+                sift_f2s3_insp_close(handle_buf.cast());
                 return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                     *b"42809",
                     format!("index \"{name}\" is not a sift index of format major 2"),
@@ -251,7 +248,7 @@ pub(super) unsafe fn sift_f2s3_insp_open_try(
             }
             if for_granules && info.is_bm25 {
                 let name = crate::f2::storage::root::journal::prims::rel_or_att_name(info.rel, 0)?;
-                sift_f2s3_insp_close(handle_buf);
+                sift_f2s3_insp_close(handle_buf.cast());
                 return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                     *b"42809",
                     format!("\"{name}\" is a sift index, which has no granules"),
@@ -393,27 +390,13 @@ pub(super) use crate::storage::root::maint::sql::insp_emit_sections_rs as sift_f
 pub(super) use crate::storage::root::maint::sql::insp_granules_run_rs as sift_f2s3_insp_granules_run_try;
 pub(super) use crate::storage::root::maint::sql::insp_shrink_detail_rs as sift_f2s3_insp_shrink_detail_try;
 unsafe extern "C" {
-    pub(super) fn sift_f2s3_insp_close(handle_buf: *mut c_void);
-    pub(super) fn sift_f2s3_pack_stage_pace_try(
-        first: c_int,
-        nbins: c_int,
-        after_bins: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    pub(super) fn sift_f2s3_insp_close(handle_buf: *mut SiftApiRel);
     pub(super) fn sift_f2s3_pack_visit(tag: c_int);
-    fn f2e_scope_lens(
-        rel: *mut HostRel,
-        part: *mut c_void,
-        lens: *mut CInspScopeLens,
-        opened: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_inspect_open(
-        handle: *mut c_void,
-        info: *mut CInspRelInfo,
-        relid: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+}
+sift_pg_base::pg_status! {
+    pub(super) fn sift_f2s3_pack_stage_pace_try(first: c_int, nbins: c_int, after_bins: bool);
+    fn f2e_scope_lens(rel: *mut HostRel, part: *mut sift_abi::handles::SiftPart, lens: *mut CInspScopeLens, opened: *mut bool);
+    fn f2e_inspect_open(handle: *mut c_void, info: *mut CInspRelInfo, relid: u32);
 }
 use super::sql_ffi::{
     f2e_close, f2e_derived_parts, f2e_diagnostic_open, f2e_guard, f2e_open, f2e_schema, f2e_srf,

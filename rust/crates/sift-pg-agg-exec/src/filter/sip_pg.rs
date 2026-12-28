@@ -51,7 +51,7 @@ use crate::filter::sip::{
     sift_sip_create, sift_sip_finalize, sift_sip_insert_i64, sift_sip_probe_vec_adapt,
 };
 pub unsafe fn sift_agg_sip_start(
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
     key_type: u32,
     est_ndv: f64,
     max_bytes: u64,

@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
             *ok_out = true;
             Ok(())
         })();
-        sift_f2d_scope_free(inner.data.cast::<c_void>());
+        sift_f2d_scope_free(inner.data.cast());
         res
     }
 }

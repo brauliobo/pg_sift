@@ -1,4 +1,5 @@
 use super::*;
+use core::ffi::c_void;
 use sift_pg_base::zero::FromZeros;
 unsafe fn parts_clean(
     m: *const crate::cube::abi::SiftScopeMetaC,

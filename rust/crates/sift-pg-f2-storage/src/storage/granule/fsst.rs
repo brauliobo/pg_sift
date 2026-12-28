@@ -58,7 +58,7 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
             }
             f.own = own;
             f.t = own.cast_const();
-            let consumed = sift_fsst_read_table(own, body, c.body_len);
+            let consumed = sift_fsst_read_table(own.cast(), body, c.body_len);
             if consumed == 0 {
                 return Ok(false);
             }
@@ -157,7 +157,7 @@ pub unsafe extern "C" fn sift_fsst_chunk_close(f: *mut CFsstChunk) {
         }
         let fr = &mut *f;
         if !fr.lens.is_null() {
-            sift_cc_close(fr.lens);
+            sift_cc_close(fr.lens.cast());
             fr.lens = ptr::null_mut();
         }
         sift_f2d_scope_free(fr.own);
@@ -179,8 +179,10 @@ pub unsafe fn sift_rs_fsst_chunk_offsets(
         let n = nn as usize;
         ensure_fsst_clen_off(fr, n)?;
         let mut deb = SiftErrBuf::default();
-        let dst = sift_f2d_gran_cc_decode_try(fr.lens, fr.clen, &mut deb);
-        sift_pg_base::pg::error::check_status(dst, &deb)?;
+        let dst = sift_f2d_gran_cc_decode_try(fr.lens.cast(), fr.clen, &mut deb);
+        if dst != SiftStatus::Ok {
+            return Err(err_from_buf(dst, &deb));
+        }
         bump_fsst_len_decoded(u64::from(nn));
         *fr.off = 0;
         for (k, &cl) in sift_pg_base::guard::opt_slice(fr.clen, n)
@@ -296,7 +298,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_offsets_for(
             };
             let mut deb = SiftErrBuf::default();
             let dst = sift_f2d_gran_cc_decode_range_try(
-                fr.lens,
+                fr.lens.cast(),
                 base,
                 cnt,
                 fr.clen.add(base as usize),
@@ -345,8 +347,11 @@ fn checkpoint_offsets(
             *f.checkpoint.add(frame as usize)
         };
         let mut eb = SiftErrBuf::default();
-        let st = sift_f2d_gran_cc_decode_range_try(f.lens, base, n, len.as_mut_ptr(), &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let st =
+            sift_f2d_gran_cc_decode_range_try(f.lens.cast(), base, n, len.as_mut_ptr(), &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
         bump_fsst_len_decoded(u64::from(n));
         for j in 0..(n as usize) {
             if len[j] < 0 || (len[j] as u64) > u64::from(f.coded_bytes - off[j]) {
@@ -445,7 +450,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_select(
                 let stored = [0u32, len_slice[i]];
                 let mut decoded = [0u32; 2];
                 if !sift_fsst_decode_strs(
-                    fr.t,
+                    fr.t.cast(),
                     fr.coded.add(start[i] as usize),
                     stored.as_ptr(),
                     1,
@@ -460,7 +465,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_select(
                 at += u64::from(decoded[1]);
             }
             if !own.is_null() {
-                *own = bytes.cast::<c_void>();
+                *own = bytes.cast();
             }
             Ok(())
         })();
@@ -519,7 +524,7 @@ pub unsafe fn sift_rs_fsst_chunk_range(
                 return Err(oom_err());
             }
             if !sift_fsst_decode_strs(
-                fr.t,
+                fr.t.cast(),
                 fr.coded.add(start[0] as usize),
                 off.as_ptr(),
                 cnt as u32,
@@ -534,7 +539,7 @@ pub unsafe fn sift_rs_fsst_chunk_range(
                 len_slice[k] = outoff[k + 1] - outoff[k];
             }
             if !own.is_null() {
-                *own = bytes.cast::<c_void>();
+                *own = bytes.cast();
             }
             Ok(())
         })();

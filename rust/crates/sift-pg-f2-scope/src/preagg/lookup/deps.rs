@@ -5,7 +5,7 @@ use crate::preagg::{
     F2C_PV_LDEP_RANGE_OVERLAP, F2C_PV_LDEP_SORT_UNIQUE, F2C_PV_LDEP_V2_CONTAINS,
     F2C_PV_LDEP_V2_POOL_PARSE, F2C_PV_LDEP_VEC_PUSH, f2c_phase_visit,
 };
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_f2_derived::lookup::{
@@ -371,7 +371,7 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
                 }
                 f2c_phase_visit(F2C_PV_LDEP_V2_POOL_PARSE);
                 let perr = sift_deps_pool_parse(
-                    p.deps_v2_data.cast::<c_void>(),
+                    p.deps_v2_data.cast(),
                     dir_end,
                     dh.data_bytes,
                     false,

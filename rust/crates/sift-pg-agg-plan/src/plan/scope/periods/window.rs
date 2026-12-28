@@ -4,7 +4,6 @@ use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::window;
-use core::ffi::c_void;
 use core::mem;
 /* ---- Window & time-grain (`agg_plan_scope_window.c`) ---- */
 pub fn parse_grain_node(unit: u64) -> Result<Option<u8>, SiftError> {
@@ -43,7 +42,7 @@ pub fn strip_period_interval(
     e: u64,
     p: *const CScopePlan,
     iv_out: &mut PgInterval,
-    mut iv_var_out: Option<&mut *mut c_void>,
+    mut iv_var_out: Option<&mut *mut sift_abi::PgNode>,
     mut neg_out: Option<&mut bool>,
     shifted: &mut bool,
 ) -> Result<u64, SiftError> {
@@ -104,10 +103,10 @@ pub fn strip_period_interval(
                 true
             } else {
                 let pr = unsafe { (*p).period_rel };
-                !pr.is_null() && v0[0] == scope_pg::relation_base(pr)?.0
+                !pr.is_null() && v0[0] == scope_pg::relation_base(pr.cast())?.0
             };
             if v0[2] == 0 && (v0[1] as i16) > 0 && v1[0] as u32 == OID_INTERVAL && rel_ok {
-                *iv_var_slot = ivn as usize as *mut c_void;
+                *iv_var_slot = ivn as usize as *mut sift_abi::PgNode;
                 if let Some(ng) = neg_out {
                     *ng = neg;
                 }
@@ -118,16 +117,17 @@ pub fn strip_period_interval(
     }
     Ok(0)
 }
-pub fn expr_grain(e: *const c_void) -> Result<u32, SiftError> {
+pub fn expr_grain(e: *const sift_abi::PgNode) -> Result<u32, SiftError> {
     let mut inner = strip_relabel((e.cast_mut()) as usize as u64)?.1;
     let mut iv = ZERO_INTERVAL;
-    let (mut iv_var, mut neg, mut shifted) = (core::ptr::null_mut::<c_void>(), false, false);
+    let (mut iv_var, mut neg, mut shifted) =
+        (core::ptr::null_mut::<sift_abi::PgNode>(), false, false);
     if inner != 0 {
         inner = strip_period_interval(
             inner,
             ptr::null(),
             &mut iv,
-            Some(&mut iv_var),
+            Some(unsafe { &mut *(&raw mut iv_var).cast() }),
             Some(&mut neg),
             &mut shifted,
         )?;
@@ -297,7 +297,10 @@ pub fn append_range_bound(
         };
         if eh0 != 0
             || eh1 != 0
-            || !expr_eq(l_lo as usize as *mut c_void, l_hi as usize as *mut c_void)?
+            || !expr_eq(
+                l_lo as usize as *mut sift_abi::PgNode,
+                l_hi as usize as *mut sift_abi::PgNode,
+            )?
         {
             return Ok(false);
         }
@@ -317,14 +320,14 @@ pub fn append_range_bound(
     }
     pl.spec.time_type = l_ty;
     pl.lo_exprs = u2p(lappend((pl.lo_exprs) as usize as u64, lo_node)?);
-    pl.lo_strats = lappend_int(pl.lo_strats, lo_strat)?;
+    pl.lo_strats = lappend_int(pl.lo_strats.cast(), lo_strat)?.cast();
     pl.hi_exprs = u2p(lappend((pl.hi_exprs) as usize as u64, hi_node)?);
-    pl.hi_strats = lappend_int(pl.hi_strats, hi_strat)?;
+    pl.hi_strats = lappend_int(pl.hi_strats.cast(), hi_strat)?.cast();
     Ok(true)
 }
 pub fn compile_range_qual(
     p: *mut CScopePlan,
-    op_node: *mut c_void,
+    op_node: *mut sift_abi::PgNode,
     mut l: u64,
     mut r: u64,
 ) -> Result<bool, SiftError> {
@@ -397,7 +400,10 @@ pub fn compile_range_qual(
     let hc = make_time_const(elem_type, ev.hi)?;
     append_range_bound(p, l, lc, ev.lo_strat, hc, ev.hi_strat)
 }
-pub fn compile_window_qual(p: *mut CScopePlan, op_node: *mut c_void) -> Result<bool, SiftError> {
+pub fn compile_window_qual(
+    p: *mut CScopePlan,
+    op_node: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     unsafe {
         let op = nodes::op_expr_fields((op_node) as usize as u64)?;
         let time_col = (*p).layout.time_col;
@@ -454,31 +460,32 @@ pub fn compile_window_qual(p: *mut CScopePlan, op_node: *mut c_void) -> Result<b
         let base_strat = strat & !SCOPE_BOUND_UTC_ONLY;
         if base_strat == 4 || base_strat == 5 {
             pl.lo_exprs = u2p(lappend((pl.lo_exprs) as usize as u64, r)?);
-            pl.lo_strats = lappend_int(pl.lo_strats, strat)?;
+            pl.lo_strats = lappend_int(pl.lo_strats.cast(), strat)?.cast();
         } else {
             pl.hi_exprs = u2p(lappend((pl.hi_exprs) as usize as u64, r)?);
-            pl.hi_strats = lappend_int(pl.hi_strats, strat)?;
+            pl.hi_strats = lappend_int(pl.hi_strats.cast(), strat)?.cast();
         }
         if hi_r != 0 {
             pl.hi_exprs = u2p(lappend((pl.hi_exprs) as usize as u64, hi_r)?);
-            pl.hi_strats = lappend_int(pl.hi_strats, hi_strat)?;
+            pl.hi_strats = lappend_int(pl.hi_strats.cast(), hi_strat)?.cast();
         }
         Ok(true)
     }
 }
-pub fn month_group(p: *mut CScopePlan, g: *mut c_void) -> Result<bool, SiftError> {
+pub fn month_group(p: *mut CScopePlan, g: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     unsafe {
         let pl = &mut *p;
         if pl.layout.time_col == 0 || !pl.month_expr.is_null() {
             return Ok(false);
         }
         let mut iv = ZERO_INTERVAL;
-        let (mut iv_var, mut neg_iv, mut shifted) = (core::ptr::null_mut::<c_void>(), false, false);
+        let (mut iv_var, mut neg_iv, mut shifted) =
+            (core::ptr::null_mut::<sift_abi::PgNode>(), false, false);
         let mut inner = strip_period_interval(
             (g) as usize as u64,
             p,
             &mut iv,
-            Some(&mut iv_var),
+            Some(&mut *(&raw mut iv_var).cast()),
             Some(&mut neg_iv),
             &mut shifted,
         )?;
@@ -553,7 +560,7 @@ pub fn month_group(p: *mut CScopePlan, g: *mut c_void) -> Result<bool, SiftError
         else {
             return Ok(false);
         };
-        pl.month_expr = g;
+        pl.month_expr = g.cast();
         pl.spec.by_month = true;
         pl.spec.time_type = vty;
         pl.spec.month_type = expr_type_mod_coll((g) as usize as u64)?.0;
@@ -563,13 +570,13 @@ pub fn month_group(p: *mut CScopePlan, g: *mut c_void) -> Result<bool, SiftError
         pl.spec.shift_months = iv.month;
         pl.spec.shift_days = iv.day;
         pl.spec.shift_time = iv.time;
-        pl.period_shift_var = iv_var;
+        pl.period_shift_var = iv_var.cast_const().cast();
         pl.period_shift_neg = neg_iv;
         Ok(true)
     }
 }
-pub unsafe extern "C" fn sift_agg_scope_expr_grain(e: *const c_void) -> u32 {
-    unsafe { scope_pg_call(0, || expr_grain(e)) }
+pub unsafe extern "C" fn sift_agg_scope_expr_grain(e: *const sift_abi::PgNode) -> u32 {
+    unsafe { scope_pg_call(0, || expr_grain(e.cast())) }
 }
 pub unsafe extern "C" fn sift_agg_shift_ts_safe(ts: i64, iv: PgInterval, out: *mut i64) -> c_int {
     match shift_ts_safe(ts, iv.month, iv.day, iv.time) {
@@ -581,7 +588,7 @@ pub unsafe extern "C" fn sift_agg_shift_ts_safe(ts: i64, iv: PgInterval, out: *m
     }
 }
 pub fn window_extract_bound(
-    e: *const c_void,
+    e: *const sift_abi::PgNode,
     strat: i32,
 ) -> Result<window::SiftRsWindowBound, SiftError> {
     let mut out = window::SiftRsWindowBound {

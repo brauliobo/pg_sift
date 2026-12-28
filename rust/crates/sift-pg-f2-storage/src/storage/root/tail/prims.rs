@@ -4,9 +4,8 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::part::base::format_abi::CPartMove;
 pub use crate::f2::storage::root::check::prims::sift_f2s3_chk_mcxt_create_try;
-pub(crate) use crate::f2::storage::root::check::prims::{
-    sift_f2s3_chk_mcxt_switch, sift_f2s3_chk_part_open_try as sift_f2s3_tail_part_open_desc_try,
-};
+pub(crate) use crate::f2::storage::root::check::prims::sift_f2s3_chk_mcxt_switch;
+pub(crate) use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try as sift_f2s3_tail_part_open_desc_try;
 pub use crate::f2::storage::root::tail::stream::{
     SiftF2s3TailMfStreamPartlistTryArgs, sift_f2s3_tail_mf_relist_try,
     sift_f2s3_tail_mf_stream_partlist_try,
@@ -30,11 +29,11 @@ pub const TAIL_SCOPE_CHUNK: u32 = 2;
 pub const PIECES_MOVED: c_int = 0;
 pub const PIECES_NO_ROOM: c_int = 1;
 pub const PIECES_SKIPPED: c_int = 2;
-pub use crate::f2::consts::SIFT_SCOPEREF_HELD;
-pub use crate::f2::consts::{SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES};
-pub use crate::f2::consts::{SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_LIVE, SIFT_SCOPEREF_PREBUILT};
-pub use crate::f2::storage::abi::consts::SIFT_SCOPE_LINEAGE_ORD;
-pub use crate::f2::storage::abi::consts::SIFT_SCOPEREF_LINEAGE;
+pub use crate::f2::consts::{
+    SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES, SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_HELD,
+    SIFT_SCOPEREF_LIVE, SIFT_SCOPEREF_PREBUILT,
+};
+pub use crate::f2::storage::abi::consts::{SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_LINEAGE};
 pub use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
 pub const SIFT_FSM_REHOME_SLACK: u32 = 4;
 pub use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
@@ -222,8 +221,10 @@ pub fn tail_blocks_from(ext: &[Extent], cut: u32) -> u64 {
     }
     blocks
 }
-pub unsafe fn sift_f2s3_tail_meta_hw(meta: *const c_void) -> u32 {
-    unsafe { (*(meta.cast::<sift_f2_manifest::wire::SiftColMetaPageData>())).high_water }
+pub unsafe fn sift_f2s3_tail_meta_hw(
+    meta: *const sift_f2_manifest::wire::SiftColMetaPageData,
+) -> u32 {
+    unsafe { (*(meta)).high_water }
 }
 pub unsafe fn sift_f2s3_tail_mcxt_alloc_in_try(
     cx: *mut sift_abi::HostMemCtx,
@@ -474,13 +475,7 @@ pub unsafe fn sift_f2s3_tail_mf_commit_flag_try(
     relist: bool,
     relist_scopes: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let edit = crate::f2::manifest::mf::io::CSiftManifestEdit {
-        part_id,
-        key_lo,
-        relist,
-        relist_scopes,
-        ..Default::default()
-    };
+    let edit = sift_pg_base::req!(crate::f2::manifest::mf::io::CSiftManifestEdit; part_id, key_lo, relist, relist_scopes);
     crate::f2::manifest::mf::rt_write::manifest_commit_inner(rel, &edit).map(|_| ())
 }
 pub fn sift_f2s3_tail_mf_rehome_owners_try(
@@ -531,13 +526,6 @@ pub use crate::f2::storage::root::tail::stream::tail_dv_copy_rs as sift_f2s3_tai
 unsafe extern "C" {
     pub fn sift_f2s3_tail_stats_ptr() -> *mut RehomeStats;
     pub fn sift_f2s3_tail_visit(tag: c_int);
-    fn sift_tail_rel_info(
-        rel: *mut HostRel,
-        store: *const sift_pg_table::types::CSiftF2Store,
-        derived: bool,
-        out: *mut CTailRelSnap,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_f2s3_tail_io_snap(out: *mut CTailIoSnap);
     static mut sift_xlog_pages_written: u64;
     pub fn sift_tail_cursor_get(rel: *mut HostRel, out: *mut TailCursor);
@@ -545,12 +533,8 @@ unsafe extern "C" {
     pub fn sift_f2s3_tail_unlock_rel(rel: *mut HostRel);
     #[cfg(feature = "testing")]
     fn sift_tail_test_move(err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_f2s3_tail_scope_root_read_try(
-        rel: *mut HostRel,
-        part: *const CSiftPart,
-        root_sec: *const c_void,
-        chunks_out: *mut *mut CScopeChunkExtent,
-        count_out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+}
+sift_pg_base::pg_status! {
+    fn sift_tail_rel_info(rel: *mut HostRel, store: *const sift_pg_table::types::CSiftF2Store, derived: bool, out: *mut CTailRelSnap);
+    pub fn sift_f2s3_tail_scope_root_read_try(rel: *mut HostRel, part: *const CSiftPart, root_sec: *const c_void, chunks_out: *mut *mut CScopeChunkExtent, count_out: *mut u32);
 }

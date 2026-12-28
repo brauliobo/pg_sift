@@ -1,35 +1,24 @@
 use crate::guard::call_host;
+use crate::host::f1::{
+    sift_rs_test_col_damage_step, sift_rs_test_col_pagg_fold, sift_rs_test_col_tids,
+    sift_rs_test_col_types, sift_rs_test_col_zone_flags, sift_rs_test_col_zones,
+    sift_rs_test_part_bounds, sift_rs_test_seg_inspect, sift_rs_test_seg_span,
+    sift_rs_test_unit_cube_damage, sift_rs_test_unit_run_damage, sift_rs_test_unit_set_damage,
+};
+use crate::host::types::{CBlobDamage, SiftTestDamageC};
 use crate::leaves::{pg_leaf, testing};
+use crate::pg_prim::{
+    sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_oid, sift_cpg_arg_text,
+    sift_cpg_f8_datum, sift_cpg_mcxt_current, sift_cpg_srf_init,
+};
+use crate::test::granule::{sift_rs_test_f2_framed_chunks, sift_rs_test_granule_point};
 use crate::test::misc::dispatch_extra_test;
 use crate::test::scope_sql::dispatch_scope;
+use crate::test::shred::{
+    sift_rs_test_shred, sift_rs_test_shred_kern_rate, sift_rs_test_shred_payloads,
+    sift_rs_test_shred_recheck, sift_rs_test_shred_summary,
+};
 use crate::test::store;
-use crate::{
-    host::f1::sift_rs_test_col_damage_step, host::f1::sift_rs_test_unit_cube_damage,
-    host::types::SiftTestDamageC,
-};
-use crate::{
-    host::f1::sift_rs_test_col_pagg_fold, host::f1::sift_rs_test_col_tids,
-    host::f1::sift_rs_test_col_types, host::f1::sift_rs_test_col_zone_flags,
-    host::f1::sift_rs_test_col_zones,
-};
-use crate::{host::f1::sift_rs_test_part_bounds, host::f1::sift_rs_test_seg_inspect};
-use crate::{
-    host::f1::sift_rs_test_seg_span, host::f1::sift_rs_test_unit_run_damage,
-    host::f1::sift_rs_test_unit_set_damage, host::types::CBlobDamage,
-};
-use crate::{
-    pg_prim::sift_cpg_arg_bool, pg_prim::sift_cpg_arg_i32, pg_prim::sift_cpg_arg_i64,
-    pg_prim::sift_cpg_arg_oid, pg_prim::sift_cpg_arg_text, pg_prim::sift_cpg_f8_datum,
-    pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_srf_init,
-};
-use crate::{
-    test::granule::sift_rs_test_f2_framed_chunks, test::granule::sift_rs_test_granule_point,
-};
-use crate::{
-    test::shred::sift_rs_test_shred, test::shred::sift_rs_test_shred_kern_rate,
-    test::shred::sift_rs_test_shred_payloads, test::shred::sift_rs_test_shred_recheck,
-    test::shred::sift_rs_test_shred_summary,
-};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -47,7 +36,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 pub(super) fn f1t_open_col(oid: u32, lock: i64, am_check: i64) -> Result<*mut c_void, SiftError> {
-    crate::test::scope::open_col(oid, lock as i32, am_check)
+    crate::test::scope::open_col(oid, lock as c_int, am_check)
 }
 pub(super) fn f1t_dir_read(
     index: *mut HostRel,
@@ -58,34 +47,23 @@ pub(super) fn f1t_dir_read(
             crate::pg_prim::sift_cpg_dir_read(index, snap, segs, count, version, meta, eb)
         },
     )?;
-    Ok((snap, segs.cast(), count, version as u32))
+    Ok((snap.cast(), segs.cast(), count, version as u32))
 }
-pub(super) use crate::test::misc::{cstr_arg as f1t_cstr, res_row as f1t_result_row};
+pub(super) use crate::test::misc::cstr_arg as f1t_cstr;
+pub(super) use crate::test::misc::res_row as f1t_result_row;
 use crate::test::store::next_stored_unit;
 pub(super) fn f1t_text_datum(s: &str) -> Result<usize, SiftError> {
     crate::test::misc::text_datum_bytes(s.as_bytes())
 }
-pub(super) struct RunSegSrfArgs {
-    pub(super) fcinfo: *mut HostCallInfo,
-    pub(super) which: c_int,
-    pub(super) am_check: i64,
-    pub(super) leaf: c_int,
-    pub(super) arg_i64: i64,
-    pub(super) sp: *const c_char,
-    pub(super) slen: u32,
-    pub(super) op_code: c_int,
-}
 pub(super) fn run_seg_srf(
-    RunSegSrfArgs {
-        fcinfo,
-        which,
-        am_check,
-        leaf,
-        arg_i64,
-        sp,
-        slen,
-        op_code,
-    }: RunSegSrfArgs,
+    fcinfo: *mut HostCallInfo,
+    which: c_int,
+    am_check: i64,
+    leaf: c_int,
+    arg_i64: i64,
+    sp: *const c_char,
+    slen: u32,
+    op_code: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let oid = sift_cpg_arg_oid(fcinfo, 0);
@@ -103,7 +81,7 @@ pub(super) fn run_seg_srf(
             let mcxt = sift_cpg_mcxt_current();
             sift_rs_test_seg_inspect(
                 which,
-                rsi,
+                rsi.cast(),
                 index.cast(),
                 mcxt,
                 segs.cast(),
@@ -115,7 +93,7 @@ pub(super) fn run_seg_srf(
                 op_code,
             )
         })();
-        crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as i32);
+        crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int);
         res
     }
 }
@@ -124,7 +102,7 @@ struct Scan {
     schema: *mut c_void,
     pagg: *mut c_void,
     unit: *mut c_void,
-    src: *mut c_void,
+    src: *mut u8,
     callbacks: *mut c_void,
     ncols: i64,
 }
@@ -139,7 +117,7 @@ where
     F: FnOnce(&Scan) -> Result<(), SiftError>,
 {
     let (mut scan, schema, pagg, unit, callbacks, ncols) =
-        crate::test::misc::open_test_scan(oid, preds, flags as i32, want_cx)?;
+        crate::test::misc::open_test_scan(oid, preds, flags as c_int, want_cx)?;
     let sc = Scan {
         ts: (&raw mut *scan).cast(),
         schema,
@@ -156,7 +134,7 @@ fn run_blob_damage(fcinfo: *mut HostCallInfo, is_run: bool) -> Result<usize, Sif
     let mut d = CBlobDamage::default();
     with_test_scan(oid, ptr::null_mut(), TEST_NOWBUF, false, |sc| {
         while d.blobs < i64::from(maxunits) {
-            let Some((seg, u)) = next_stored_unit(sc.ts)? else {
+            let Some((seg, u)) = next_stored_unit(sc.ts.cast())? else {
                 break;
             };
             call_host(|eb| unsafe {
@@ -253,7 +231,7 @@ fn run_section_damage(fcinfo: *mut HostCallInfo, which: c_int) -> Result<usize, 
             }
             Ok(())
         })();
-        crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as i32);
+        crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int);
         work?;
         let vals = [
             items as usize,
@@ -323,23 +301,14 @@ fn dispatch_store(
                         "gt" => sift_abi::col::SIFT_COL_CMP_GT,
                         "ge" => sift_abi::col::SIFT_COL_CMP_GE,
                         _ => sift_abi::col::SIFT_COL_CMP_PREFIX,
-                    } as i32;
+                    } as c_int;
                     pg_leaf!(sift_cpg_arg_text, fcinfo, 3, &mut sp, &mut slen)?;
                 } else if which == 5 {
                     arg64 = sift_cpg_arg_i64(fcinfo, 1);
                 } else if which == 6 {
                     leaf = sift_cpg_arg_i32(fcinfo, 1);
                 }
-                run_seg_srf(RunSegSrfArgs {
-                    fcinfo,
-                    which,
-                    am_check: am,
-                    leaf,
-                    arg_i64: arg64,
-                    sp,
-                    slen,
-                    op_code: opc,
-                })?;
+                run_seg_srf(fcinfo, which, am, leaf, arg64, sp, slen, opc)?;
                 Ok(0)
             }
             31 => {
@@ -352,7 +321,7 @@ fn dispatch_store(
                 with_test_scan(oid, ptr::null_mut(), TEST_NOWBUF, true, |sc| {
                     let (ts, pagg, cx) = (sc.ts, sc.pagg, sc.unit.cast::<HostMemCtx>());
                     while r.blobs < i64::from(maxunits) {
-                        let Some((seg, u)) = next_stored_unit(ts)? else {
+                        let Some((seg, u)) = next_stored_unit(ts.cast())? else {
                             break;
                         };
                         sift_rs_test_unit_cube_damage(
@@ -410,7 +379,7 @@ fn dispatch_store(
                     } else {
                         let mut units = 0i64;
                         while units < i64::from(maxunits) {
-                            let Some((seg, u)) = next_stored_unit(ts)? else {
+                            let Some((seg, u)) = next_stored_unit(ts.cast())? else {
                                 break;
                             };
                             units += 1;
@@ -462,26 +431,32 @@ fn dispatch_store(
                         sc.src,
                         sc.callbacks,
                         sc.unit,
-                        sc.ncols as i32,
+                        sc.ncols as c_int,
                     );
                     match id {
                         41 => {
                             let scan = &*ts.cast::<crate::test::misc::TestScanRs>();
                             sift_rs_test_col_tids(
-                                rsi,
+                                rsi.cast(),
                                 src.cast(),
                                 scan.top,
                                 scan.ntop,
                                 scan.grp,
                                 scan.ngrp,
-                                flags as i32,
+                                flags as c_int,
                                 scan.sb_shift as u32,
                                 qtcbs.cast(),
                             )
                         }
                         42 => {
                             let leaf = sift_cpg_arg_i32(fcinfo, 1);
-                            pg_leaf!(sift_rs_test_col_zones, rsi, src.cast(), leaf, qtcbs.cast())
+                            pg_leaf!(
+                                sift_rs_test_col_zones,
+                                rsi.cast(),
+                                src.cast(),
+                                leaf,
+                                qtcbs.cast()
+                            )
                         }
                         43 => {
                             let leaf = sift_cpg_arg_i32(fcinfo, 1);
@@ -489,7 +464,7 @@ fn dispatch_store(
                             let (deftag, mixed) =
                                 (sift_cpg_arg_i32(fcinfo, 3), sift_cpg_arg_bool(fcinfo, 4));
                             sift_rs_test_col_types(
-                                rsi,
+                                rsi.cast(),
                                 src.cast(),
                                 ncols,
                                 leaf,
@@ -640,16 +615,16 @@ fn dispatch_store(
                     )?;
                     let mcxt = sift_cpg_mcxt_current();
                     sift_rs_test_part_bounds(
-                        pc_p2,
+                        pc_p2.cast(),
                         index.cast(),
                         mcxt,
                         pc_p3.cast(),
                         pc_p4.cast(),
-                        pc_i0 as i32,
+                        pc_i0 as c_int,
                         sift_cpg_f1t_rows_within,
                     )
                 })();
-                crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as i32);
+                crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int);
                 work?;
                 Ok(0)
             }

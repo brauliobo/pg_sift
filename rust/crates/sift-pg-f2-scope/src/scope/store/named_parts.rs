@@ -52,7 +52,7 @@ pub(crate) struct CScopeReadMask {
 }
 /// Prefix of `SiftF2ScopeParts` for reading `p->rel`.
 #[repr(C)]
-struct ScopePartsRelHead {
+pub(crate) struct ScopePartsRelHead {
     _predicate: *mut c_void,
     rel: *mut HostRel,
 }
@@ -249,7 +249,7 @@ impl NamedPartsHost for NamedPartsHostState {
 }
 unsafe fn run_named_parts(
     p: *mut c_void,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     meta: *const c_void,
     missing_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -295,7 +295,7 @@ unsafe fn run_named_parts(
             .collect();
         let mut state = NamedPartsHostState {
             p,
-            plan,
+            plan: plan.cast(),
             meta,
             retired: Vec::new(),
             dead_indexes: Vec::new(),
@@ -333,8 +333,8 @@ unsafe fn run_named_parts(
     }
 }
 pub(crate) unsafe fn sift_f2s_named_parts(
-    p: *mut c_void,
-    plan: *const c_void,
+    p: *mut ScopePartsRelHead,
+    plan: *const sift_abi::handles::Plan,
     m: *const c_void,
 ) -> u64 {
     unsafe {
@@ -344,7 +344,7 @@ pub(crate) unsafe fn sift_f2s_named_parts(
         } else {
             (*p.cast::<ScopePartsRelHead>()).rel
         };
-        crate::pg_result(rel, || run_named_parts(p, plan, m, &mut missing));
+        crate::pg_result(rel, || run_named_parts(p.cast(), plan, m, &mut missing));
         missing
     }
 }

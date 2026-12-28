@@ -1,6 +1,5 @@
 use crate::c::sift_host_free;
-use crate::f2::consts::SIFT_CLNG_GRAN_EXACT;
-use crate::f2::consts::SIFT_DERIVED_SRC_PATCHED;
+use crate::f2::consts::{SIFT_CLNG_GRAN_EXACT, SIFT_DERIVED_SRC_PATCHED};
 pub use crate::f2::storage::abi::CDerivedPayloadRange;
 use crate::f2::storage::abi::base::{CGranuleDesc, SIFT_PART_FLAG_DV_SETTLED};
 use crate::f2::storage::abi::consts::{
@@ -11,14 +10,11 @@ use crate::f2::storage::abi::{
     SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS, SIFT_DERIVED_UNSETTLED_DV,
     SIZEOF_DERIVED_REC, SiftPartDesc, sift_part_granule_dir,
 };
-use crate::f2::storage::common::pg_alloc_cur;
-use crate::f2::storage::common::{
-    compact_lineage_read_for_ledger as sift_compact_lineage_read_for_ledger,
-    dv_read as sift_dv_read, part_open_desc,
-};
+use crate::f2::storage::common::compact_lineage_read_for_ledger as sift_compact_lineage_read_for_ledger;
+use crate::f2::storage::common::dv_read as sift_dv_read;
+use crate::f2::storage::common::{part_open_desc, pg_alloc_cur};
 use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
-use crate::host::sift_derived_range_has_dirty;
-use crate::host::sift_format_write_ceiling;
+use crate::host::{sift_derived_range_has_dirty, sift_format_write_ceiling};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -79,10 +75,9 @@ pub struct CPreaggSplitOut {
 }
 const _: () = assert!(size_of::<CPreaggSplitOut>() == 64);
 use crate::f2::storage::common::host_alloc_bytes;
-use crate::host::{SiftDerivedRecord, host_try_unit, record_payload_range};
 use crate::host::{
-    record_range_slice, sift_derived_granule_record, sift_derived_lower, sift_derived_next_record,
-    sift_derived_record,
+    SiftDerivedRecord, host_try_unit, record_payload_range, record_range_slice,
+    sift_derived_granule_record, sift_derived_lower, sift_derived_next_record, sift_derived_record,
 };
 #[inline]
 unsafe fn sift_part_open_desc(
@@ -163,7 +158,7 @@ unsafe fn sift_r3_derived_rec_try(
 }
 #[inline]
 unsafe fn sift_r3_derived_open_part_dir_try(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     desc: *const SiftPartDesc,
     part_id: u32,
     out_part: *mut *const sift_pg_col::host::types::CSiftPart,
@@ -174,17 +169,17 @@ unsafe fn sift_r3_derived_open_part_dir_try(
         *out_part = ptr::null();
         *out_dir = ptr::null();
         host_try_unit(err, || {
-            let p = sift_part_open_desc(base_rel.cast(), desc, part_id);
+            let p = sift_part_open_desc(base_rel, desc, part_id);
             *out_part = p;
             if !p.is_null() {
-                *out_dir = sift_part_granule_dir(base_rel.cast(), p);
+                *out_dir = sift_part_granule_dir(base_rel, p);
             }
         })
     }
 }
 #[inline]
 unsafe fn sift_r3_derived_read_lineage_try(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     previous: *const c_void,
     lin_out: *mut u8,
@@ -194,18 +189,14 @@ unsafe fn sift_r3_derived_read_lineage_try(
     unsafe {
         *ok_out = false;
         host_try_unit(err, || {
-            *ok_out = sift_compact_lineage_read_for_ledger(
-                base_rel.cast(),
-                part,
-                previous,
-                lin_out.cast(),
-            );
+            *ok_out =
+                sift_compact_lineage_read_for_ledger(base_rel, part, previous, lin_out.cast());
         })
     }
 }
 #[inline]
 unsafe fn sift_r3_derived_dv_read_try(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     desc: *const SiftPartDesc,
     part_id: u32,
     dir: *const CGranuleDesc,
@@ -220,7 +211,7 @@ unsafe fn sift_r3_derived_dv_read_try(
             for g in 0..ng {
                 *grows.add(g) = (*dir.add(g)).nrows;
             }
-            *out_dv = sift_dv_read(base_rel.cast(), desc, part_id, grows);
+            *out_dv = sift_dv_read(base_rel, desc, part_id, grows);
             sift_host_free(grows);
         })
     }
@@ -433,7 +424,7 @@ fn split_lineage_dv_dirty(dirty_bits: *const u64, cur_dv: *const c_void, g: u32)
     }
 }
 fn split_lineage_part(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     pp: *const c_void,
     part_idx: c_int,
     previous: *const c_void,
@@ -592,7 +583,7 @@ fn split_lineage_part(
 }
 /* ---- SIFT_RS_CALL Entrypoints ---- */
 pub unsafe fn sift_rs_derived_split_dirty_part(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     pp: *const c_void,
     part_idx: c_int,
     previous: *const c_void,

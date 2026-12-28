@@ -76,7 +76,7 @@ pub(crate) unsafe fn scope_root_at(
             ptr::from_ref(&mr.l2),
             mr.roots_off + u64::from(idx) * rsz,
             rsz,
-            ptr::from_mut(out).cast::<c_void>(),
+            ptr::from_mut(out).cast(),
             err,
         )
     }
@@ -133,7 +133,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
                 ptr::from_ref(&m.l0),
                 m.slices_off + u64::from(i) * esz,
                 u64::from(take) * esz,
-                e.cast::<c_void>(),
+                e.cast(),
                 err,
             ));
             for j in 0..take {
@@ -197,7 +197,7 @@ unsafe fn merge_slices(
                     ptr::from_ref(&m.l0),
                     m.slices_off + u64::from(pos) * esz,
                     u64::from(take) * esz,
-                    batch.as_mut_ptr().cast::<c_void>(),
+                    batch.as_mut_ptr().cast(),
                     err,
                 ));
                 if m.l0_off64 {
@@ -206,7 +206,7 @@ unsafe fn merge_slices(
                         ptr::from_ref(&m.l0),
                         hi_off + u64::from(pos) * 4,
                         u64::from(take) * 4,
-                        hi.as_mut_ptr().cast::<c_void>(),
+                        hi.as_mut_ptr().cast(),
                         err,
                     ));
                 }
@@ -347,7 +347,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
     arg: *mut MergeSecWin,
     abs_off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -389,7 +389,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
             &w.orig,
             w.win_off,
             u64::from(w.win_len),
-            w.buf.as_mut_ptr().cast::<c_void>(),
+            w.buf.as_mut_ptr().cast(),
             err,
         );
         if !st.is_ok() {
@@ -405,7 +405,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_l1_read(
     arg: *mut MergeSrcWin,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -426,7 +426,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_excl_read(
     arg: *mut MergeSrcWin,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -440,7 +440,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_excl_read(
                 &sw.excl_keys.orig,
                 off,
                 len,
-                ptr::from_mut(&mut sw.excl_ft).cast::<c_void>(),
+                ptr::from_mut(&mut sw.excl_ft).cast(),
                 err,
             ));
             let kbytes = u64::from(sw.excl_ft.nkeys) * (size_of::<SiftScopeExclKeyC>() as u64);
@@ -481,7 +481,7 @@ unsafe fn merge_win_setup(m: &mut SiftScopeMetaC, sw: *mut MergeSrcWin) {
         let end = m.roots_off + u64::from(m.hdr.nkeys) * (size_of::<SiftScopeL2RootC>() as u64);
         swr.l2.init(&m.l2, m.roots_off, end);
         m.l2.read = sec_cb;
-        m.l2.arg = ptr::from_mut(&mut swr.l2).cast::<c_void>();
+        m.l2.arg = ptr::from_mut(&mut swr.l2).cast();
     }
     if m.l1.p.is_null() && !m.l1.read.is_null() && m.hdr.nl1_nodes > 0 {
         let hi_off =
@@ -499,18 +499,18 @@ unsafe fn merge_win_setup(m: &mut SiftScopeMetaC, sw: *mut MergeSrcWin) {
             swr.l1_hi.init(&m.l1, hi_off, hi_end);
         }
         m.l1.read = l1_cb;
-        m.l1.arg = sw.cast::<c_void>();
+        m.l1.arg = sw.cast();
     }
     if m.topk.p.is_null() && !m.topk.read.is_null() && m.topk.read != topk_blk_fn && m.topk.len > 0
     {
         swr.topk.init(&m.topk, 0, m.topk.len);
         m.topk.read = sec_cb;
-        m.topk.arg = ptr::from_mut(&mut swr.topk).cast::<c_void>();
+        m.topk.arg = ptr::from_mut(&mut swr.topk).cast();
     }
     if m.monthmap.p.is_null() && !m.monthmap.read.is_null() && m.monthmap.len > 0 {
         swr.monthmap.init(&m.monthmap, 0, m.monthmap.len);
         m.monthmap.read = sec_cb;
-        m.monthmap.arg = ptr::from_mut(&mut swr.monthmap).cast::<c_void>();
+        m.monthmap.arg = ptr::from_mut(&mut swr.monthmap).cast();
     }
     if m.excl.p.is_null()
         && !m.excl.read.is_null()
@@ -519,6 +519,6 @@ unsafe fn merge_win_setup(m: &mut SiftScopeMetaC, sw: *mut MergeSrcWin) {
         swr.excl_keys.init(&m.excl, m.excl.len, m.excl.len);
         swr.excl_ft_abs = m.excl.off + m.excl.len - (size_of::<SiftScopeExclFooterC>() as u64);
         m.excl.read = excl_cb;
-        m.excl.arg = sw.cast::<c_void>();
+        m.excl.arg = sw.cast();
     }
 }

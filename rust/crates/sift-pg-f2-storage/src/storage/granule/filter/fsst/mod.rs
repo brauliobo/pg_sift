@@ -12,9 +12,9 @@ fn fsst_needle_make(t: *const c_void, p: &CColPred, j: usize) -> Result<CFsstNee
         let enc = scope_alloc(2 * nlen as usize + 2, false)?.cast::<u8>();
         let mut raw = nlen;
         let elen = if p.op == (SIFT_COL_CMP_PREFIX as i32) {
-            sift_fsst_encode_safe_prefix(t, needle, nlen, enc, &mut raw)
+            sift_fsst_encode_safe_prefix(t.cast(), needle, nlen, enc, &mut raw)
         } else {
-            sift_fsst_encode(t, needle, nlen, enc)
+            sift_fsst_encode(t.cast(), needle, nlen, enc)
         };
         Ok(CFsstNeedle { enc, elen, raw })
     }
@@ -205,10 +205,14 @@ fn fsst_rows(
                     let rem = (cl as u32) - elen;
                     let take = rem.min(2 * tail_len);
                     let mut got =
-                        sift_fsst_decode(f.t, s.add(elen as usize), take, out.as_mut_ptr());
+                        sift_fsst_decode(f.t.cast(), s.add(elen as usize), take, out.as_mut_ptr());
                     if got == u32::MAX && take < rem {
-                        got =
-                            sift_fsst_decode(f.t, s.add(elen as usize), take + 1, out.as_mut_ptr());
+                        got = sift_fsst_decode(
+                            f.t.cast(),
+                            s.add(elen as usize),
+                            take + 1,
+                            out.as_mut_ptr(),
+                        );
                     }
                     if got == u32::MAX || got < tail_len || &out[..tail_len as usize] != tail_s {
                         continue;

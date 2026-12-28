@@ -96,7 +96,7 @@ pub unsafe fn emit_row(
         return SiftStatus::Ok;
     }
     if let Some(emit_fn) = w.emit {
-        crate::try_status!(unsafe { sift_r3_win_call_emit(emit_fn, w.emit_arg, row, err) });
+        crate::try_status!(unsafe { sift_r3_win_call_emit(emit_fn, w.emit_arg.cast(), row, err) });
     }
     w.st.rows_out += 1;
     if w.spec.limit != SIFT_WIN_NO_LIMIT && w.seen - w.spec.offset >= w.spec.limit {
@@ -355,10 +355,15 @@ pub unsafe fn drain(w: &mut CSiftWindowExec, closing: bool, err: *mut SiftErrBuf
             if !closing {
                 return SiftStatus::Ok;
             }
-            crate::try_status!(sift_r3_win_frame_finish(w.fb, err));
+            crate::try_status!(sift_r3_win_frame_finish(w.fb.cast(), err));
             while wants_row(w) {
                 let mut got = false;
-                crate::try_status!(sift_r3_win_frame_next(w.fb, w.frame_row, &mut got, err));
+                crate::try_status!(sift_r3_win_frame_next(
+                    w.fb.cast(),
+                    w.frame_row,
+                    &mut got,
+                    err
+                ));
                 if !got {
                     break;
                 }

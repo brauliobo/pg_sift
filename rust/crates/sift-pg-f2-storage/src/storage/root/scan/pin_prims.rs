@@ -3,12 +3,14 @@ use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 use crate::f2::storage::root::scan::pin_win::CPinSlot;
 use core::ffi::{c_int, c_void};
+use sift_abi::handles::{
+    ColView, F2Scan, PartPreds, SiftArena, SiftCfiltPred, SiftColPred, SiftColSchema, SiftErr,
+    SiftPendDelIndex, SiftPinPart, SiftPinReplayGranule, SiftStrMemo,
+};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
-use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
 pub(super) struct SiftF2s3PinWinCheckGranTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub(super) rel: *mut HostRel,
-    pub(super) schema: *const c_void,
+    pub(super) schema: *const sift_abi::handles::SiftColSchema,
     pub(super) pin: *mut CSiftF2PartPin,
     pub(super) pp: *const c_void,
     pub(super) g: u32,
@@ -44,8 +46,8 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
         *data_len_out = gd.data_len;
         let mut eligible_out = false;
         f2e_pin_eligible(
-            schema.cast_mut(),
-            pp.cast_mut(),
+            schema.cast_mut().cast(),
+            pp.cast_mut().cast(),
             g,
             want,
             ncols,
@@ -66,7 +68,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
 pub(super) struct SiftF2s3PinWinTakeTableTryArgs<'a0> {
     pub(super) cx: *mut HostMemCtx,
     pub(super) rel: *mut HostRel,
-    pub(super) schema: *const c_void,
+    pub(super) schema: *const sift_abi::handles::SiftColSchema,
     pub(super) _host: *const c_void,
     pub(super) pin: *const CSiftF2PartPin,
     pub(super) g: u32,
@@ -170,14 +172,17 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         let mut wmask = [false; 1024];
         let nc = usize::try_from(ncols).unwrap_or(0).min(wmask.len());
         core::ptr::copy_nonoverlapping(want, wmask.as_mut_ptr(), nc);
-        host_result!(f2e_pin_reserve(
-            cx,
-            c_part.cast_mut().cast(),
-            decided,
-            wmask.as_mut_ptr(),
-            slot,
-            new_slab_cap
-        ))?;
+        crate::guard::call_host(|eb| {
+            f2e_pin_reserve(
+                cx,
+                c_part.cast_mut().cast(),
+                decided,
+                wmask.as_mut_ptr(),
+                slot,
+                new_slab_cap,
+                eb,
+            )
+        })?;
         let slab = (*slot).slab;
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
             rel,
@@ -195,7 +200,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
             gd,
             &mut (*slot).view,
         )?;
-        host_result!(f2e_pin_dicts(&raw mut (*slot).view, wmask.as_mut_ptr()))?;
+        crate::guard::call_host(|eb| f2e_pin_dicts(&raw mut (*slot).view, wmask.as_mut_ptr(), eb))?;
         (*slot).part = c_part.cast();
         (*slot).granule = g;
         (*slot).job = jobno;
@@ -206,14 +211,15 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         })?;
         let mut ndead = 0u16;
         if !dg.is_null() {
-            host_result!(
+            crate::guard::call_host(|eb| {
                 crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_mask64(
                     dg,
                     snap,
                     (*slot).dead.as_mut_ptr(),
-                    &mut ndead
+                    &mut ndead,
+                    eb,
                 )
-            )?;
+            })?;
         }
         (*slot).any_dead = ndead > 0;
         Ok(())
@@ -244,7 +250,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
             gd,
             rg.0.cast(),
         )?;
-        let mut v: CGranuleView = FromZeros::new_zeroed();
+        let mut v: CGranuleView = core::mem::zeroed();
         crate::f2::storage::granule::core::sift_rs_granule_open_part(
             rel,
             part,
@@ -296,135 +302,24 @@ unsafe extern "C" {
         cx_out: *mut *mut HostMemCtx,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_f2s3_pin_win_release_part(c_part: *mut c_void);
-    pub(super) fn sift_f2s3_pin_win_memo_new(arena: *mut c_void) -> *mut c_void;
-    pub(super) fn sift_f2s3_pin_win_attach_part_try(
-        cx: *mut HostMemCtx,
-        schema: *const c_void,
-        pin: *mut CSiftF2PartPin,
-        pp: *const c_void,
-        preds: *const c_void,
-        npreds: c_int,
-        tids_unneeded: bool,
-        host: *const c_void,
-        c_part_out: *mut *mut c_void,
-        part_gen_out: *mut u64,
-        pp_cf_out: *mut *const c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_f2s3_pin_win_take_check_try(
-        s: *mut c_void,
-        pin: *mut CSiftF2PartPin,
-        pp: *const c_void,
-        g: u32,
-        decided: *const bool,
-        px: *const c_void,
-        part_ok: *const c_void,
-        part_arg: *mut c_void,
-        ok_out: *mut bool,
-        preds_out: *mut *const c_void,
-        npreds_out: *mut c_int,
-        tids_unneeded_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_f2s3_pin_win_table_preds_try(
-        cx: *mut HostMemCtx,
-        schema: *const c_void,
-        preds: *const c_void,
-        npreds: c_int,
-        tcf_out: *mut *mut c_void,
-        tcf_ok_out: *mut *mut bool,
-        ok_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_f2s3_pin_win_replay_try(
-        rel: *mut HostRel,
-        snap: *mut HostSnap,
-        scan: *mut c_void,
-        replay: *const c_void,
-        replay_arg: *mut c_void,
-        c_part: *const c_void,
-        g: u32,
-        preloaded: *const c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_f2s3_pin_win_drain_batch_try(
-        rel: *mut HostRel,
-        snap: *mut HostSnap,
-        scan: *mut c_void,
-        replay: *const c_void,
-        replay_arg: *mut c_void,
-        c_part: *const c_void,
-        gids: *const u32,
-        decideds: *const *const bool,
-        n: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_f2s3_pin_win_json_has_kinds(
-        defs: *const c_void,
-        leaves: *const c_int,
-        nleaves: c_int,
-    ) -> bool;
-    pub(super) fn sift_f2s3_pin_win_scan_cx_swap(
-        scan: *mut c_void,
-        new_cx: *mut HostMemCtx,
-    ) -> *mut HostMemCtx;
-    pub(super) fn sift_f2s3_pin_slot_part_preds(
-        c_part: *const c_void,
-        npreds_out: *mut c_int,
-        cf_out: *mut *const c_void,
-        cf_stride_out: *mut usize,
-    );
-    pub(super) fn sift_f2s3_pin_slot_err_serial(err: *mut c_void, k: c_int);
-    pub(super) fn sift_f2s3_pin_slot_decode_view_a(
-        c_part: *const c_void,
-        view: *const CGranuleView,
-        nrows_gran: u32,
-        arena: *mut c_void,
-        err: *mut c_void,
-        memo: *const c_void,
-        leaf: c_int,
-        codes: bool,
-        rows: *const u16,
-        nrows: c_int,
-        out: *mut c_void,
-    ) -> bool;
-    fn f2e_pin_dicts(
-        view: *mut CGranuleView,
-        want: *const bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_pin_reserve(
-        cx: *mut HostMemCtx,
-        part: *mut sift_pg_col::host::types::CSiftPart,
-        decided: *const bool,
-        want: *mut bool,
-        slot: *mut CPinSlot,
-        capacity: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_pin_predicates(
-        cx: *mut HostMemCtx,
-        rel: *mut HostRel,
-        schema: *mut c_void,
-        pin: *mut CSiftF2PartPin,
-        preds: *mut c_void,
-        filters: *mut c_void,
-        valid: *const bool,
-        pp: *mut c_void,
-        exceptions: *mut c_void,
-        count: i32,
-        nexc: i32,
-        reuse: bool,
-        ready: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_pin_eligible(
-        schema: *mut c_void,
-        pp: *mut c_void,
-        granule: u32,
-        want: *const bool,
-        ncols: i32,
-        eligible: *mut bool,
-    );
+}
+sift_pg_base::pg_extern! {
+    pub(super) fn sift_f2s3_pin_win_release_part(c_part: *mut SiftPinPart);
+    pub(super) fn sift_f2s3_pin_win_json_has_kinds(defs: *const sift_abi::ffi::CSiftColDef, leaves: *const c_int, nleaves: c_int) -> bool;
+    pub(super) fn sift_f2s3_pin_win_scan_cx_swap(scan: *mut F2Scan, new_cx: *mut HostMemCtx) -> *mut HostMemCtx;
+    pub(super) fn sift_f2s3_pin_slot_part_preds(c_part: *const SiftPinPart, npreds_out: *mut c_int, cf_out: *mut *const SiftCfiltPred, cf_stride_out: *mut usize);
+    pub(super) fn sift_f2s3_pin_slot_err_serial(err: *mut SiftErr, k: c_int);
+    pub(super) fn sift_f2s3_pin_slot_decode_view_a(c_part: *const SiftPinPart, view: *const CGranuleView, nrows_gran: u32, arena: *mut SiftArena, err: *mut SiftErr, memo: *const SiftStrMemo, leaf: c_int, codes: bool, rows: *const u16, nrows: c_int, out: *mut ColView) -> bool;
+    fn f2e_pin_eligible(schema: *mut sift_abi::handles::SiftColSchema, pp: *mut sift_abi::handles::PartPreds, granule: u32, want: *const bool, ncols: i32, eligible: *mut bool);
+    pub(super) fn sift_f2s3_pin_win_memo_new(arena: *mut SiftArena) -> *mut SiftStrMemo;
+}
+sift_pg_base::pg_status! {
+    pub(super) fn sift_f2s3_pin_win_attach_part_try(cx: *mut HostMemCtx, schema: *const SiftColSchema, pin: *mut CSiftF2PartPin, pp: *const PartPreds, preds: *const SiftColPred, npreds: c_int, tids_unneeded: bool, host: *const c_void, c_part_out: *mut *mut SiftPinPart, part_gen_out: *mut u64, pp_cf_out: *mut *const SiftCfiltPred);
+    pub(super) fn sift_f2s3_pin_win_take_check_try(s: *mut F2Scan, pin: *mut CSiftF2PartPin, pp: *const PartPreds, g: u32, decided: *const bool, px: *const SiftPendDelIndex, part_ok: *const c_void, part_arg: *mut c_void, ok_out: *mut bool, preds_out: *mut *const SiftColPred, npreds_out: *mut c_int, tids_unneeded_out: *mut bool);
+    pub(super) fn sift_f2s3_pin_win_table_preds_try(cx: *mut HostMemCtx, schema: *const SiftColSchema, preds: *const SiftColPred, npreds: c_int, tcf_out: *mut *mut SiftCfiltPred, tcf_ok_out: *mut *mut bool, ok_out: *mut bool);
+    pub(super) fn sift_f2s3_pin_win_replay_try(rel: *mut HostRel, snap: *mut HostSnap, scan: *mut F2Scan, replay: *const c_void, replay_arg: *mut c_void, c_part: *const SiftPinPart, g: u32, preloaded: *const SiftPinReplayGranule);
+    pub(super) fn sift_f2s3_pin_win_drain_batch_try(rel: *mut HostRel, snap: *mut HostSnap, scan: *mut F2Scan, replay: *const c_void, replay_arg: *mut c_void, c_part: *const SiftPinPart, gids: *const u32, decideds: *const *const bool, n: c_int);
+    fn f2e_pin_dicts(view: *mut CGranuleView, want: *const bool);
+    fn f2e_pin_reserve(cx: *mut HostMemCtx, part: *mut sift_pg_col::host::types::CSiftPart, decided: *const bool, want: *mut bool, slot: *mut CPinSlot, capacity: usize);
+    fn f2e_pin_predicates(cx: *mut HostMemCtx, rel: *mut HostRel, schema: *mut sift_abi::handles::SiftColSchema, pin: *mut CSiftF2PartPin, preds: *mut c_void, filters: *mut c_void, valid: *const bool, pp: *mut c_void, exceptions: *mut c_void, count: i32, nexc: i32, reuse: bool, ready: *mut bool);
 }

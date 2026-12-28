@@ -11,11 +11,8 @@ use crate::c::sift_host_limit_get;
 use crate::consts::{SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
 use crate::host::{
     sift_agg_clause_prune, sift_agg_key_generic, sift_agg_rel_card_view, sift_agg_table_lead,
-    sift_agg_table_prune, sift_store_ops_for_oid,
-};
-use crate::host::{sift_card_mean, sift_par_pool_threads};
-use crate::host::{
-    sift_rs_par_granule_worker_budget, sift_rs_par_pick_workers, sift_rs_par_threads_share,
+    sift_agg_table_prune, sift_card_mean, sift_par_pool_threads, sift_rs_par_granule_worker_budget,
+    sift_rs_par_pick_workers, sift_rs_par_threads_share, sift_store_ops_for_oid,
 };
 use crate::par::exec_bridges::{
     SiftRsParScanMsArgs, SiftRsParUnnestThreadsOkArgs, sift_rs_par_scan_ms,
@@ -108,18 +105,18 @@ unsafe fn is_key_col(sp: *const CSiftAggSpec, ha: i16) -> Result<bool, SiftError
 }
 pub unsafe fn read_rows(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     sp: *const CSiftAggSpec,
     sc: *const CSiftAggAggPrice,
     pg_out: &mut f64,
     fb: bool,
 ) -> Result<f64, SiftError> {
     unsafe {
-        let rf = node_fields(17, rel)?;
+        let rf = node_fields(17, rel.cast())?;
         let relid = rf[0] as u32;
         let rel_rows = f64::from_bits(rf[5]);
         let rel_tups = f64::from_bits(rf[6]);
-        let bri: *mut c_void = u64_p(rf[7]);
+        let bri: *mut u8 = u64_p(rf[7]);
         let gran_rows = f64::from(sift_f2_granule_rows());
         *pg_out = if !sc.is_null() {
             (*sc).granule_rows
@@ -129,9 +126,9 @@ pub unsafe fn read_rows(
         let mut pr = 1.0f64;
         if (*sp).is_table {
             let lead = c_try(|| sift_agg_table_lead((*sp).relid))?;
-            pr = c_try(|| sift_agg_table_prune(root, relid, bri, lead))?;
+            pr = c_try(|| sift_agg_table_prune(root, relid, bri.cast(), lead))?;
         } else if sc.is_null() {
-            pr = c_try(|| sift_agg_clause_prune(root, bri, 0))?;
+            pr = c_try(|| sift_agg_clause_prune(root, bri.cast(), 0))?;
         }
         Ok(sift_agg_exec::par::exec::par_read_rows(
             sift_agg_exec::par::exec::ParReadRowsArgs {
@@ -159,7 +156,7 @@ pub unsafe fn read_rows(
 }
 pub unsafe extern "C" fn sift_agg_granule_rows(
     r: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRel,
+    rel: *mut sift_abi::HostRelOptInfo,
     sp: *const CSiftAggSpec,
     sc: *const CSiftAggAggPrice,
 ) -> f64 {
@@ -502,12 +499,12 @@ pub unsafe fn threads_take(sp: *const CSiftAggSpec, rd: f64) -> bool {
 }
 pub unsafe extern "C" fn sift_agg_threads_price(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     sp: *const CSiftAggSpec,
     sc: *const CSiftAggAggPrice,
     groups: f64,
     once: f64,
-    path: *mut c_void,
+    path: *mut sift_abi::handles::Path,
 ) {
     unsafe {
         pwt_pg_entry(|| {
@@ -519,11 +516,11 @@ pub unsafe extern "C" fn sift_agg_threads_price(
             }
             let mut pg = 0.0;
             let ans = if !sc.is_null() { (*sc).answered } else { 0.0 };
-            let gr = read_rows(root, rel, sp, sc, &mut pg, false)?;
+            let gr = read_rows(root, rel.cast(), sp, sc, &mut pg, false)?;
             if !threads_take(sp, gr) {
                 return Ok(());
             }
-            let rf = node_fields(17, rel)?;
+            let rf = node_fields(17, rel.cast())?;
             let rel_rows = f64::from_bits(rf[5]);
             let er = if ans > 0.0 {
                 rel_rows.min(gr)
@@ -533,12 +530,12 @@ pub unsafe extern "C" fn sift_agg_threads_price(
             let sm = scan_ms_of(sp, gr, er, groups, 1.0 - ans)?;
             let ser = sm
                 + if groups >= COLD_GROUPS {
-                    unnest_rows(sp, er) * cold_ns(root, rel.cast(), sp)? / 1e6
+                    unnest_rows(sp, er) * cold_ns(root, rel, sp)? / 1e6
                 } else {
                     0.0
                 };
             let sh = sift_rs_par_threads_share(sm, ser, sift_par_pool_threads());
-            let pf = node_fields(15, path)?;
+            let pf = node_fields(15, path.cast())?;
             let old_st = f64::from_bits(pf[6]);
             let old_tot = f64::from_bits(pf[7]);
             let o = once.min(old_st);

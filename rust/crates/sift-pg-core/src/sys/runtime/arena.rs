@@ -1,5 +1,4 @@
-pub use crate::abi::consts::SIFT_ARENA_ALIGN;
-pub use crate::abi::consts::SIFT_ERR_ARENA_FULL;
+pub use crate::abi::consts::{SIFT_ARENA_ALIGN, SIFT_ERR_ARENA_FULL};
 use crate::c::{sift_host_alloc, sift_host_free};
 use crate::sys::runtime::shm_par::{CShmArena, CShmErr, arena_alloc_raw, arena_alloc0_raw};
 use core::ffi::{CStr, c_char, c_void};
@@ -26,45 +25,24 @@ unsafe extern "C" {
     pub fn sift_util_scope_longjmp(sc: *mut CSiftScope) -> !;
     pub fn sift_util_current_mcxt() -> *mut HostMemCtx;
     pub(crate) fn sift_util_alloc_huge_aligned(
-        cx: *mut c_void,
+        cx: *mut sift_abi::HostMemCtx,
         bytes: usize,
         align: usize,
         err: *mut SiftErrBuf,
-    ) -> *mut c_void;
-    pub fn sift_util_mcxt_register_cb(
-        cx: *mut HostMemCtx,
-        func: McxtResetCb,
-        arg: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    ) -> *mut u8;
     pub(crate) fn sift_util_spool_arena_data_off() -> usize;
     pub(crate) fn sift_util_spool_arena_next_off() -> usize;
-    pub(crate) fn sift_util_spool_spin_init(lock: *mut c_void);
-    pub(crate) fn sift_util_spool_spin_acquire(lock: *mut c_void);
-    pub(crate) fn sift_util_spool_spin_release(lock: *mut c_void);
-    pub(crate) fn sift_util_buffile_create(
-        context: *mut HostMemCtx,
-        fs: *mut c_void,
-        name: *const c_char,
-        out: *mut *mut HostBufFile,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_util_buffile_open(
-        fs: *mut c_void,
-        name: *const c_char,
-        out: *mut *mut HostBufFile,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_util_buffile_export(
-        file: *mut HostBufFile,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_util_buffile_delete(
-        fs: *mut c_void,
-        name: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    pub(crate) fn sift_util_spool_spin_init(lock: *mut sift_abi::handles::SiftSpoolArena);
+    pub(crate) fn sift_util_spool_spin_acquire(lock: *mut sift_abi::handles::SiftSpoolArena);
+    pub(crate) fn sift_util_spool_spin_release(lock: *mut sift_abi::handles::SiftSpoolArena);
     pub fn sift_util_raise(rel: *mut HostRel, st: SiftStatus, err: *const SiftErrBuf) -> !;
+}
+sift_pg_base::pg_status! {
+    pub fn sift_util_mcxt_register_cb(cx: *mut HostMemCtx, func: McxtResetCb, arg: *mut c_void);
+    pub(crate) fn sift_util_buffile_create(context: *mut HostMemCtx, fs: *mut sift_abi::handles::FileSet, name: *const c_char, out: *mut *mut HostBufFile);
+    pub(crate) fn sift_util_buffile_open(fs: *mut sift_abi::handles::FileSet, name: *const c_char, out: *mut *mut HostBufFile);
+    pub(crate) fn sift_util_buffile_export(file: *mut HostBufFile);
+    pub(crate) fn sift_util_buffile_delete(fs: *mut sift_abi::handles::FileSet, name: *const c_char);
 }
 #[derive(Debug)]
 pub struct StackFmt<const N: usize> {
@@ -153,12 +131,7 @@ pub unsafe fn fill_arena_full(err: *mut CShmErr, arena: &CShmArena, n: usize) {
     }
 }
 #[inline]
-unsafe fn scoped_alloc_impl(
-    sc: *mut CSiftScope,
-    n: usize,
-    align: usize,
-    zero: bool,
-) -> *mut c_void {
+unsafe fn scoped_alloc_impl(sc: *mut CSiftScope, n: usize, align: usize, zero: bool) -> *mut u8 {
     unsafe {
         let p = if zero {
             arena_bump_zero((*sc).arena, n, align)
@@ -173,7 +146,7 @@ unsafe fn scoped_alloc_impl(
     }
 }
 #[inline]
-fn host_alloc_or_raise(n: usize, align: usize, zero: bool) -> *mut c_void {
+fn host_alloc_or_raise(n: usize, align: usize, zero: bool) -> *mut u8 {
     unsafe {
         let mut eb = SiftErrBuf::default();
         let p = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), n, align, zero, &mut eb);
@@ -185,7 +158,10 @@ fn host_alloc_or_raise(n: usize, align: usize, zero: bool) -> *mut c_void {
         p
     }
 }
-pub unsafe extern "C" fn sift_arena_create(cx: *mut c_void, cap: usize) -> *mut CShmArena {
+pub unsafe extern "C" fn sift_arena_create(
+    cx: *mut sift_abi::HostMemCtx,
+    cap: usize,
+) -> *mut CShmArena {
     unsafe {
         let mut eb = SiftErrBuf::default();
         let Some(total) = SIFT_ARENA_ALIGN.checked_add(cap) else {
@@ -206,7 +182,7 @@ pub unsafe extern "C" fn sift_arena_create(cx: *mut c_void, cap: usize) -> *mut 
         a
     }
 }
-pub unsafe extern "C" fn sift_alloc_aligned(n: usize, align: usize) -> *mut c_void {
+pub unsafe extern "C" fn sift_alloc_aligned(n: usize, align: usize) -> *mut u8 {
     unsafe {
         let sc = sift_util_scope_get();
         if sc.is_null() {
@@ -216,7 +192,7 @@ pub unsafe extern "C" fn sift_alloc_aligned(n: usize, align: usize) -> *mut c_vo
         }
     }
 }
-pub unsafe extern "C" fn sift_alloc(n: usize) -> *mut c_void {
+pub unsafe extern "C" fn sift_alloc(n: usize) -> *mut u8 {
     unsafe {
         let sc = sift_util_scope_get();
         if sc.is_null() {
@@ -226,7 +202,7 @@ pub unsafe extern "C" fn sift_alloc(n: usize) -> *mut c_void {
         }
     }
 }
-pub unsafe extern "C" fn sift_alloc0(n: usize) -> *mut c_void {
+pub unsafe extern "C" fn sift_alloc0(n: usize) -> *mut u8 {
     unsafe {
         let sc = sift_util_scope_get();
         if sc.is_null() {

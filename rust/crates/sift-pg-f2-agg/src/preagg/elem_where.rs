@@ -2,7 +2,7 @@ use crate::consts::SIFT_AGG_XELEM_COLS;
 pub(crate) use crate::leaf::ops::sift_f2e_pg_elem_eval_one;
 use crate::preagg::elem::sift_agg_preagg_dict_str_vec;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
@@ -12,7 +12,7 @@ pub unsafe fn sift_agg_preagg_elem_where_passes(
     cdim: *const c_int,
     dict: *const CSiftKeyDict,
     ev: *const CSiftVec,
-    eev: *mut c_void,
+    eev: *mut sift_abi::handles::SiftAggElemEval,
     eev_cols: u64,
 ) -> bool {
     unsafe {
@@ -45,7 +45,7 @@ pub unsafe fn sift_agg_preagg_elem_where_passes(
             }
             let ev_ty = { (*ev.add(c)).r#type };
             ev1[c] = crate::common::make_sift_vec(
-                ptr::addr_of_mut!(buf1[c]).cast::<c_void>(),
+                ptr::addr_of_mut!(buf1[c]).cast(),
                 ptr::addr_of_mut!(valid1[c]),
                 1,
                 false,

@@ -1,6 +1,5 @@
 use crate::abi::bm::SiftMemTrackerC;
-use crate::abi::pg_req::ERRCODE_PROGRAM_LIMIT_EXCEEDED;
-use crate::abi::pg_req::RootDescriptor;
+use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, RootDescriptor};
 use crate::bm25::SiftSegEntry;
 use crate::build::open_orch::{
     sift_rs_colb_key_leaf, sift_rs_colb_key_of, sift_rs_colb_make_room, sift_rs_colb_open_allowed,
@@ -32,9 +31,8 @@ use crate::leaf::pg;
 use crate::root::chunk_spool::{sift_rs_chunkplan_make, sift_rs_chunkplan_row_bytes};
 use crate::root::pg_callbacks::{
     cur_mcxt, dir_read_snap, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, mcxt_switch,
-    opt_str, palloc_cur, pfree,
+    opt_str, palloc_cur, pfree, pg_error, repalloc,
 };
-use crate::root::pg_callbacks::{pg_error, repalloc};
 use crate::scope::fill::sift_rs_scope_fill_member;
 use crate::scope::fill_expand::{SiftRsScopeFillExpandArgs, sift_rs_scope_fill_expand};
 use crate::seg_write::begin::{SiftRsColwBeginArgs, sift_rs_colw_begin};
@@ -109,7 +107,7 @@ fn spill_run_cap(run_cap: usize) -> usize {
         .max(SIFT_MEM_MIN_MAINT_BYTES)
         .min(env.max_alloc_size / 4 * 3)
 }
-struct PriceState {
+pub(crate) struct PriceState {
     cr: *mut c_void,
     batch: *mut SiftColBatchC,
     cx: *mut HostMemCtx,
@@ -119,8 +117,8 @@ struct PriceState {
     seen: u32,
     n: u32,
 }
-pub(crate) unsafe fn price_cb_impl(
-    state: *mut c_void,
+pub(super) unsafe fn price_cb_impl(
+    state: *mut PriceState,
     tid: *const CItemPointerData,
     values: *const usize,
     isnull: *const bool,
@@ -221,7 +219,7 @@ pub(crate) unsafe fn colb_spill_price(
         }
         let mut pr = 0.0f64;
         if !plan.is_null() {
-            pr = unsafe { sift_rs_chunkplan_row_bytes(plan) };
+            pr = unsafe { sift_rs_chunkplan_row_bytes(plan.cast()) };
         } else if n > 0 {
             let const_arr: Vec<*const SiftColBatchC> =
                 held.iter().map(|&b| b.cast_const()).collect();
@@ -404,7 +402,7 @@ pub(crate) unsafe fn colb_spill_batch(
     let s = b.spill.as_ref().expect("colb_spill_batch without spill");
     let mut mt = SiftMemTrackerC::default();
     unsafe { pg_mem_init_sub(&mut mt, c"col_build_spool", s.cx, sift_rs_colb_budget(1))? };
-    unsafe { sift_rs_colb_spill_batch(&s.g, s.cx, s.plan, s.chunk, s.file, s.rows, batch) }?;
+    unsafe { sift_rs_colb_spill_batch(&s.g, s.cx, s.plan.cast(), s.chunk, s.file, s.rows, batch) }?;
     if !s.plan.is_null() {
         unsafe { pg_mem_assert_within(&mut mt)? };
     }
@@ -484,7 +482,7 @@ struct SampleKeys {
     rows: u64,
     entries: u64,
 }
-struct SampleState {
+pub(crate) struct SampleState {
     b: *mut ColBuild,
     stride: u32,
     seen: u64,
@@ -495,8 +493,8 @@ struct SampleState {
     rowcap: u32,
     cx: *mut HostMemCtx,
 }
-pub(crate) unsafe fn sample_cb_impl(
-    state: *mut c_void,
+pub(super) unsafe fn sample_cb_impl(
+    state: *mut SampleState,
     tid: *const CItemPointerData,
     values: *const usize,
     isnull: *const bool,
@@ -751,7 +749,7 @@ pub(crate) unsafe fn colb_scope_say_rollup(index: *mut HostRel) -> Result<(), Si
         }
     })();
     if !snap.is_null() {
-        unsafe { crate::execution_kernels::sift_dir_free(snap) };
+        unsafe { crate::execution_kernels::sift_dir_free(snap.cast()) };
     }
     res
 }

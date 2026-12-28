@@ -23,9 +23,8 @@ pub struct CSiftF2ScopeAdded {
     pub pad: u32,
 }
 const _: () = assert!(size_of::<CSiftF2ScopeAdded>() == 24);
-use super::query_rt::{
-    sift_f2b_hook_added_rowset, sift_pg_over_owns_any_fkeys as sift_f2b_hook_owns_any_fkeys,
-};
+use super::query_rt::sift_f2b_hook_added_rowset;
+use super::query_rt::sift_pg_over_owns_any_fkeys as sift_f2b_hook_owns_any_fkeys;
 use crate::scope::store::delta::rt::{
     SiftF2bHookAddedCellsGroupArgs, SiftF2bHookAddedKeysetInfoArgs,
     SiftF2bHookAddedKeysetMemberApplyArgs, SiftF2bHookAddedKeysetTimeArgs,
@@ -52,7 +51,7 @@ pub unsafe fn sift_rs_f2b_added_keyset(
         let mut can_member_prune = false;
         sift_f2b_hook_added_keyset_info(SiftF2bHookAddedKeysetInfoArgs {
             p_ptr: p.cast(),
-            f,
+            f: f.cast(),
             nk: &mut nkey,
             kc0: &mut key_col0,
             tl: &mut time_leaf,
@@ -96,13 +95,13 @@ pub unsafe fn sift_rs_f2b_added_keyset(
             let ok = sift_pg_base::guard::host_out(false, |output, eb| {
                 sift_f2b_hook_added_keyset_time(SiftF2bHookAddedKeysetTimeArgs {
                     p_ptr: p.cast(),
-                    f,
+                    f: f.cast(),
                     tl: time_leaf,
                     hlo: has_lo,
                     lo: lo_val,
                     hhi: has_hi,
                     hi: hi_val,
-                    ks,
+                    ks: ks.cast(),
                     ok: output,
                     err: eb,
                 })
@@ -116,7 +115,7 @@ pub unsafe fn sift_rs_f2b_added_keyset(
         if can_member_prune {
             let mut nmembers = 0u32;
             let member_ids = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                sift_f2b_hook_added_keyset_member_pm(p, mr, &mut nmembers, output, eb)
+                sift_f2b_hook_added_keyset_member_pm(p.cast(), mr, &mut nmembers, output, eb)
             })?;
             if member_ids.is_null() {
                 return Ok(());
@@ -144,14 +143,14 @@ pub unsafe fn sift_rs_f2b_added_keyset(
                 sift_pg_base::guard::call_host(|__err| {
                     sift_f2b_hook_added_keyset_member_apply(SiftF2bHookAddedKeysetMemberApplyArgs {
                         p_ptr: p.cast(),
-                        f,
+                        f: f.cast(),
                         ml: member_leaf,
                         use_in: own_n <= SIFT_F2S_OWN_IN_MAX,
                         vals: vals.as_ptr(),
                         nvals: vals.len() as u32,
                         lo,
                         hi,
-                        ks,
+                        ks: ks.cast(),
                         any: &mut any,
                         err: __err,
                     })
@@ -233,7 +232,7 @@ pub unsafe fn sift_rs_f2b_added_null_time(
                 }
             }
         }
-        host_pfree(runs as *mut c_void);
+        host_pfree(runs as *mut u8);
         *has_null_out = has_null;
         Ok(())
     }
@@ -413,7 +412,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
                 });
             }
         }
-        host_pfree(runs as *mut c_void);
+        host_pfree(runs as *mut u8);
         if overflowed {
             *count_out = u32::MAX;
             return Ok(());

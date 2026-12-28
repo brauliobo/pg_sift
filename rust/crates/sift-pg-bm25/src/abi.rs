@@ -238,7 +238,7 @@ pub(crate) unsafe fn host_alloc_checked(
     cx: *mut HostMemCtx,
     bytes: usize,
     zero: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     let req = bytes.max(1);
     let ptr = unsafe { sift_host_alloc(cx, ptr::null_mut(), req, 8, zero, &mut eb) };
@@ -254,7 +254,7 @@ pub(crate) unsafe fn host_alloc_checked(
 }
 pub(crate) fn host_pnstrdup(bytes: &[u8]) -> Result<*mut c_char, SiftError> {
     unsafe {
-        let dst = (host_alloc_checked(ptr::null_mut(), bytes.len() + 1, false)?).cast::<u8>();
+        let dst = host_alloc_checked(ptr::null_mut(), bytes.len() + 1, false)?;
         sift_pg_base::guard::write_slice(dst, bytes.as_ref());
         *dst.add(bytes.len()) = 0;
         Ok(dst.cast::<c_char>())

@@ -4,15 +4,15 @@ use sift_pg_core::sys::crt::host_cb as native_ast;
 impl IleLatHost {
     pub(super) fn pack_side(
         &self,
-        inner: *mut c_void,
-        outer: *mut c_void,
+        inner: *mut sift_abi::PgNode,
+        outer: *mut sift_abi::PgNode,
         icoll: u32,
-    ) -> Result<(LatSideIr, *const c_void, *mut c_void), SiftError> {
+    ) -> Result<(LatSideIr, *const sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
         let key = native::plain_var_ptr(inner as *mut _)?;
         let r = lat_levels_of_impl(outer)?;
         let vol = native_ast::volatile(outer.cast())? != 0;
         let (mut lok, mut agr) = (false, false);
-        let mut probe: *mut c_void = ptr::null_mut();
+        let mut probe: *mut sift_abi::PgNode = ptr::null_mut();
         let (kno, katt, kty) = if !key.is_null() {
             let vv = pg_fields::var_info(key.cast());
             (

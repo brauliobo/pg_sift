@@ -146,7 +146,7 @@ pub(crate) unsafe fn sift_r3_gpw_skip_build_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             sift_rs_skip_build(SiftRsSkipBuildArgs {
-                rows,
+                rows: rows.cast(),
                 gstart,
                 ng_in: ng,
                 dicts: dicts.cast(),

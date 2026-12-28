@@ -9,11 +9,10 @@ use crate::f2::consts::{
 };
 pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::{SIFT_PAG_HAS_PACKED_DIST, SIFT_PMEAS_F4};
-pub(super) use crate::f2::preagg::part::{
-    part_buf_reserve as sift_part_buf_reserve, pg_memctx_switch as MemoryContextSwitchTo,
-    preagg_budget_add_granule as sift_preagg_budget_add_granule,
-    sift_host_stat_add as sift_stat_add,
-};
+pub(super) use crate::f2::preagg::part::part_buf_reserve as sift_part_buf_reserve;
+pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+pub(super) use crate::f2::preagg::part::preagg_budget_add_granule as sift_preagg_budget_add_granule;
+pub(super) use crate::f2::preagg::part::sift_host_stat_add as sift_stat_add;
 #[cfg(feature = "testing")]
 pub(crate) use crate::f2::preagg::pdl::preagg::sift_host_preagg_set_cancel_pending;
 pub(crate) use crate::host::sift_part_section_length;
@@ -112,14 +111,14 @@ pub unsafe extern "C" fn sift_preagg_gran_exceeds_budget(
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftPreaggReadSpec,
 ) -> bool {
     let mut ex = false;
     unsafe {
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
             crate::guard::run_ffi(eb, || {
-                sift_rs_preagg_gran_exceeds_budget(rel, pp, cube, g, spec, &mut ex)
+                sift_rs_preagg_gran_exceeds_budget(rel, pp, cube, g, spec.cast(), &mut ex)
             })
         });
     }
@@ -193,7 +192,7 @@ unsafe fn gran_read_impl(
     cube: c_int,
     g: u32,
     borrow: bool,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     out: *mut CPreaggGran,
 ) {
     unsafe {
@@ -228,20 +227,20 @@ pub unsafe extern "C" fn sift_preagg_gran_read_projected(
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftPreaggReadSpec,
     out: *mut CPreaggGran,
 ) {
-    unsafe { gran_read_impl(rel, pp, cube, g, true, spec, out) };
+    unsafe { gran_read_impl(rel, pp, cube, g, true, spec.cast(), out) };
 }
 pub unsafe extern "C" fn sift_preagg_gran_read_projected_owned(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftPreaggReadSpec,
     out: *mut CPreaggGran,
 ) {
-    unsafe { gran_read_impl(rel, pp, cube, g, false, spec, out) };
+    unsafe { gran_read_impl(rel, pp, cube, g, false, spec.cast(), out) };
 }
 pub unsafe extern "C" fn sift_preagg_gran_wire_len(
     rel: *mut sift_abi::HostRel,

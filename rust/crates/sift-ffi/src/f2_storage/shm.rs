@@ -2,9 +2,13 @@ use sift_pg_f2_storage::host::ShmHost;
 pub(super) const SHM_HOST: ShmHost = ShmHost {
     sift_maint_req_merge: crate::sys::shm::maint::jobs::sift_maint_req_merge,
     sift_comb_pool_init: crate::sys::shm::combiner::sift_comb_pool_init,
-    sift_shm_dhash_delete: crate::sys::shm::dhash::sift_shm_dhash_delete,
+    sift_shm_dhash_delete: |a0, a1, a2| unsafe {
+        crate::sys::shm::dhash::sift_shm_dhash_delete(a0, a1.cast(), a2)
+    },
     sift_shm_dhash_delete_if: crate::sys::shm::dhash::sift_shm_dhash_delete_if,
-    sift_shm_dhash_pin_or_insert: crate::sys::shm::dhash::sift_shm_dhash_pin_or_insert,
+    sift_shm_dhash_pin_or_insert: |a0, a1, a2, a3, a4, a5, a6| unsafe {
+        crate::sys::shm::dhash::sift_shm_dhash_pin_or_insert(a0, a1.cast(), a2, a3, a4, a5, a6)
+    },
     sift_shm_dhash_unpin: crate::sys::shm::dhash::sift_shm_dhash_unpin,
     sift_lease_gen_cursor: crate::sys::shm::lease::sift_lease_gen_cursor,
     sift_lease_page_drain: crate::sys::shm::lease::sift_lease_page_drain,

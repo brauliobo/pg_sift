@@ -121,7 +121,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_open(
 }
 
 #[inline]
-fn palloc_st(bytes: usize, zero: bool, err: &mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
+fn palloc_st(bytes: usize, zero: bool, err: &mut SiftErrBuf) -> Result<*mut u8, SiftStatus> {
     match host_palloc(bytes, zero) {
         Ok(p) => Ok(p),
         Err(e) => {
@@ -414,7 +414,7 @@ fn translate_stored_st(
         let mut ok = false;
         let hst = mem_hold_st(mem, err);
         if hst != SiftStatus::Ok {
-            super::host_pfree(m as *mut c_void);
+            super::host_pfree(m as *mut u8);
             return Err(hst);
         }
         let store = (*mem).store;
@@ -435,16 +435,16 @@ fn translate_stored_st(
         if st != SiftStatus::Ok {
             let mut ignored = SiftErrBuf::default();
             let _ = mem_release_st(mem, &mut ignored);
-            super::host_pfree(m as *mut c_void);
+            super::host_pfree(m as *mut u8);
             return Err(st);
         }
         let rel = mem_release_st(mem, err);
         if rel != SiftStatus::Ok {
-            super::host_pfree(m as *mut c_void);
+            super::host_pfree(m as *mut u8);
             return Err(rel);
         }
         if !ok {
-            super::host_pfree(m as *mut c_void);
+            super::host_pfree(m as *mut u8);
             return Ok(false);
         }
         if n > 1 {
@@ -523,7 +523,7 @@ fn translate_transient_st(
                     heap_hits.len()
                 };
                 if old_n + cur_added >= limit_usize {
-                    super::host_pfree(old_m as *mut c_void);
+                    super::host_pfree(old_m as *mut u8);
                     return Ok(false);
                 }
                 if heap_hits.is_empty() && n_stack < stack_hits.len() {
@@ -569,7 +569,7 @@ fn translate_transient_st(
             let new_m =
                 palloc_st(combined.len().max(1) * size_of::<i64>(), false, &mut *err)? as *mut i64;
 
-            super::host_pfree(old_m as *mut c_void);
+            super::host_pfree(old_m as *mut u8);
             sift_pg_base::guard::write_slice(new_m, combined.as_ref());
             *changed = new_m;
             *nchanged = combined.len() as u32;
@@ -587,7 +587,7 @@ fn translate_transient_st(
                 old_slice.len(),
             );
         }
-        super::host_pfree(old_m as *mut c_void);
+        super::host_pfree(old_m as *mut u8);
         *changed = new_m;
         *nchanged = total as u32;
 

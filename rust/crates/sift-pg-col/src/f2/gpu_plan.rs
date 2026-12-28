@@ -367,11 +367,7 @@ fn fold_signature(pv: &mut GpuPlanPriv) {
     }
     pv.sig = sig;
 }
-unsafe fn alloc_in(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    zero: bool,
-) -> Result<*mut c_void, SiftError> {
+unsafe fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
     if p.is_null() {

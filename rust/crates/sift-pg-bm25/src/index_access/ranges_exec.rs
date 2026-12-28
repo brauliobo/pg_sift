@@ -17,21 +17,23 @@ use crate::host::{
 };
 use crate::index_access::build::io::fmt_cstr_buf;
 pub(crate) use crate::index_access::build::io::{
-    BuildUniqueSpoolWriteRsArgs, ExtractDocRunIoRsArgs, build_forget_file_rs,
-    build_home_merge_progress_rs, build_par_adopt_runs_rs, build_par_hand_over_rs,
-    build_run_meta_rs, build_run_set_level_rs, build_unique_part_read_rs,
+    BuildUniqueSpoolWriteRsArgs, ExtractDocRunIoRsArgs,
+};
+pub(crate) use crate::index_access::build::io::{
+    build_forget_file_rs, build_home_merge_progress_rs, build_par_adopt_runs_rs,
+    build_par_hand_over_rs, build_run_meta_rs, build_run_set_level_rs, build_unique_part_read_rs,
     build_unique_spool_export_rs, build_unique_spool_write_rs, extract_doc_run_io_rs,
 };
 use crate::index_access::build::ranges::ranges_publish_impl;
-use crate::index_access::guarded_call;
-use crate::index_access::guarded_status;
-use crate::index_access::host::build::BuildStorage;
 use crate::index_access::host::build::{
-    Bm25aRangesInfo, bm25a_leaf_ranges, bm25a_ranges_info, bm25a_ranges_wait_try,
+    Bm25aRangesInfo, BuildStorage, bm25a_ranges_info, bm25a_ranges_wait_try,
 };
 use crate::index_access::host::system::{
-    Bm25aCall, bm25a_mcxt_create_try, bm25a_phase_visit, bm25a_testing_knob,
+    bm25a_mcxt_create_try, bm25a_phase_visit, bm25a_testing_knob,
 };
+use crate::index_access::requests;
+use crate::index_access::requests::Request;
+use crate::index_access::{guarded_call, guarded_status};
 use crate::planner_maintenance::pg_syms::shm_mq_detach;
 use crate::runs::cuts_api::{
     SiftRunsWriteDocsArgs, sift_runs_cuts, sift_runs_write_docs, sift_runs_write_range,
@@ -55,14 +57,13 @@ use crate::writer::{
 };
 use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_MEM_MIN_MAINT_BYTES;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::shm::bm25_runs::CSegReadPlan;
 const RANGE_MESSAGE_BYTES: usize = RANGE_QUEUE_BYTES / 2;
 const RANGE_BYTES: u64 = 512 * 1024;
@@ -81,7 +82,7 @@ fn fmt_rfile(buf: &mut [u8; 48], g: c_int, r: c_int, k: char) -> *const c_char {
 #[inline]
 unsafe fn open_range_spool(
     arena: *mut c_void,
-    fs: *mut c_void,
+    fs: *mut sift_abi::handles::FileSet,
     g: c_int,
     r: c_int,
     k: char,
@@ -117,13 +118,15 @@ pub(crate) use crate::query_api::check_r3 as check_st;
 pub(crate) unsafe fn rng_field(
     sh: *mut c_void,
     sub: i64,
-    fill: impl FnOnce(&mut Bm25aCall),
-) -> Bm25aCall {
-    let mut a = Bm25aCall::new((sh,)).ints([sub]);
+    fill: impl FnOnce(&mut requests::RangeField),
+) -> requests::RangeField {
+    let mut a = sift_pg_base::req!(requests::RangeField; action: sub, shared: sh.cast());
     fill(&mut a);
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { bm25a_leaf_ranges(11, &mut a, &mut eb) };
-    check_st(st, &eb);
+    let st = unsafe { a.call(&mut eb) };
+    {
+        check_st(st, &eb)
+    };
     a
 }
 #[inline]
@@ -142,15 +145,17 @@ fn queue_call<T: Copy + Default>(mut call: impl FnMut() -> T) -> T {
 unsafe fn rwait_checked(sh: *mut c_void, kind: c_int, arg: c_int) {
     let mut eb = SiftErrBuf::default();
     let st = unsafe { bm25a_ranges_wait_try(sh, kind, arg, &mut eb) };
-    check_st(st, &eb);
+    {
+        check_st(st, &eb)
+    };
 }
 struct RangeSend {
-    mq: *mut c_void,
+    mq: *mut sift_abi::handles::ShmMqHandle,
     used: usize,
     buf: [u8; RANGE_MESSAGE_BYTES],
 }
 struct RangeRecv {
-    mq: *mut c_void,
+    mq: *mut sift_abi::handles::ShmMqHandle,
     left: usize,
     at: *const u8,
 }
@@ -212,17 +217,17 @@ unsafe extern "C" fn rrecv_bytes(arg: *mut c_void, data: *mut c_void, mut len: u
 unsafe fn rclose_ent(sh: *mut c_void, g: c_int, i: c_int, ent: *mut c_void) {
     unsafe {
         pg_spool_close(ent);
-        let last = rng_field(sh, 7, |a| a.i[1] = i64::from(i)).b[0];
+        let last = rng_field(sh, 7, |a| a.index = i64::from(i)).flag;
         if last {
             let BuildStorage { fs, arena, .. } = build_storage(sh);
             let mut er = CSiftSpoolRef::default();
             let _ = rng_field(sh, 3, |a| {
-                a.i[1] = i64::from(i);
-                a.p[2] = (&raw mut er).cast();
-                a.b[0] = false;
+                a.index = i64::from(i);
+                a.output = (&raw mut er).cast();
+                a.flag = false;
             });
             let mut nm = [0u8; 48];
-            pg_spool_delete(arena, fs, fmt_rfile(&mut nm, g, i, 'e'), er);
+            pg_spool_delete(arena.cast(), fs.cast(), fmt_rfile(&mut nm, g, i, 'e'), er);
         }
     }
 }
@@ -259,8 +264,8 @@ unsafe fn rwrite_terms(
             let mut eb = SiftErrBuf::default();
             let mut starts_ref = CSiftSpoolRef::default();
             let _ = rng_field(sh, 1, |a| {
-                a.p[1] = (&raw mut starts_ref).cast();
-                a.b[0] = false;
+                a.data = (&raw mut starts_ref).cast();
+                a.flag = false;
             });
             let mut nm = [0u8; 48];
             let mut off_sp = ptr::null_mut();
@@ -297,12 +302,12 @@ unsafe fn rwrite_terms(
                 pg_spool_seek(off_sp, (i as u64) * (nb as u64), &mut eb),
                 &eb,
             );
-            check_st(pg_spool_read(off_sp, st_raw, nb, &mut eb), &eb);
+            check_st(pg_spool_read(off_sp, st_raw.cast(), nb, &mut eb), &eb);
             pg_spool_close(off_sp);
             let _ = rng_field(sh, 9, |a| {
-                a.i[1] = 1;
-                a.i[2] = i64::from(i);
-                a.u[0] = nb as u64;
+                a.index = 1;
+                a.field = i64::from(i);
+                a.value = nb as u64;
             });
             let rs = rs_raw.cast::<*mut CSiftRun>();
             for k in 0..nruns {
@@ -320,14 +325,14 @@ unsafe fn rwrite_terms(
                 );
                 let mut sr = CSiftSpoolRef::default();
                 let res = rng_field(sh, 4, |a| {
-                    a.i[1] = k as i64;
-                    a.p[1] = (&raw mut sr).cast();
-                    a.b[0] = false;
+                    a.index = k as i64;
+                    a.data = (&raw mut sr).cast();
+                    a.flag = false;
                 });
                 let rr = r_raw.cast::<CSiftRun>();
                 (*rr).fileset = fs;
-                (*rr).worker = res.i[2] as i32;
-                (*rr).id = res.i[3] as i32;
+                (*rr).worker = res.field as c_int;
+                (*rr).id = res.number as c_int;
                 (*rr).arena = arena;
                 (*rr).storage = sr;
                 *rs.add(k) = rr;
@@ -372,17 +377,17 @@ pub(crate) unsafe fn ranges_write_one_rs(
             sift_segw_spool(&mut *rw, sift_merge_term_bytes(budget));
             rwrite_terms(sh, idx, i, rw, budget);
             let (mut post_ref, mut ent_ref) = (CSiftSpoolRef::default(), CSiftSpoolRef::default());
-            check_st(runs_spool_export(post, &mut post_ref, &mut eb), &eb);
-            check_st(runs_spool_export(ent, &mut ent_ref, &mut eb), &eb);
+            check_st(runs_spool_export(post.cast(), &mut post_ref, &mut eb), &eb);
+            check_st(runs_spool_export(ent.cast(), &mut ent_ref, &mut eb), &eb);
             let nterms = sift_segw_range_terms(&*rw);
             let wpost = sift_segw_range_postings(&*rw);
             let _ = rng_field(sh, 3, |a| {
-                a.i[1] = i64::from(i);
-                a.p[1] = (&raw mut post_ref).cast();
-                a.p[2] = (&raw mut ent_ref).cast();
-                a.u[0] = nterms;
-                a.u[1] = wpost;
-                a.b[0] = true;
+                a.index = i64::from(i);
+                a.data = (&raw mut post_ref).cast();
+                a.output = (&raw mut ent_ref).cast();
+                a.value = nterms;
+                a.size = wpost;
+                a.flag = true;
             });
             pg_mem_sample();
             pg_mcxt_switch(old.cast());
@@ -411,11 +416,11 @@ pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<()
                 rwait_checked(sh, WAIT_RANGE_FIN, i);
                 let mut er = CSiftSpoolRef::default();
                 let res = rng_field(sh, 3, |a| {
-                    a.i[1] = i64::from(i);
-                    a.p[2] = (&raw mut er).cast();
-                    a.b[0] = false;
+                    a.index = i64::from(i);
+                    a.output = (&raw mut er).cast();
+                    a.flag = false;
                 });
-                let nterms = res.u[0];
+                let nterms = res.value;
                 let mut enm = [0u8; 48];
                 let mut ent = ptr::null_mut();
                 check_st(
@@ -441,7 +446,7 @@ pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<()
                     );
                     ord += 1;
                     if ord == 1 {
-                        let _ = rng_field(sh, 9, |a| a.i[1] = 3);
+                        let _ = rng_field(sh, 9, |a| a.index = 3);
                     }
                     if (info.flags & (SIFT_TERM_INLINE | SIFT_TERM_POS))
                         == (SIFT_TERM_INLINE | SIFT_TERM_POS)
@@ -462,15 +467,15 @@ pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<()
             let est = sift_fst_builder_bytes(&*fst);
             sift_fst_builder_finish_stream(fst);
             let mut fref = CSiftSpoolRef::default();
-            check_st(runs_spool_export(out, &mut fref, &mut eb), &eb);
+            check_st(runs_spool_export(out.cast(), &mut fref, &mut eb), &eb);
             let _ = rng_field(sh, 2, |a| {
-                a.p[1] = (&raw mut fref).cast();
-                a.u[0] = est;
-                a.b[0] = true;
+                a.data = (&raw mut fref).cast();
+                a.value = est;
+                a.flag = true;
             });
             pg_mcxt_switch(old.cast());
             pg_mcxt_delete(cx.cast());
-            let _ = rng_field(sh, 8, |a| a.i[1] = 0);
+            let _ = rng_field(sh, 8, |a| a.index = 0);
         })
     }
 }
@@ -513,7 +518,7 @@ pub(crate) unsafe fn ranges_stream_worker_rs(
                 i += rinfo.writers;
             }
             queue_call(|| shm_mq_detach(snd.mq));
-            let _ = rng_field(sh, 8, |a| a.i[1] = 1);
+            let _ = rng_field(sh, 8, |a| a.index = 1);
         })
     }
 }
@@ -524,7 +529,7 @@ pub(crate) unsafe fn ranges_stitch_plan_fits_rs(sh: *const c_void) -> bool {
         let BuildStorage {
             seg_ptr, budget, ..
         } = build_storage(sh.cast_mut());
-        let mut plan = <CSegReadPlan as FromZeros>::new_zeroed();
+        let mut plan = MaybeUninit::<CSegReadPlan>::zeroed().assume_init();
         let cand = budget.saturating_sub(2 * SIFT_MEM_MIN_MAINT_BYTES);
         let segs = seg_ptr.cast::<SiftSegEntry>();
         for i in 0..(rinfo.nsegs as usize) {
@@ -549,12 +554,12 @@ pub(crate) unsafe fn ranges_stitch_one_rs(
             } = build_storage(sh);
             let (mut pr, mut er) = (CSiftSpoolRef::default(), CSiftSpoolRef::default());
             let res = rng_field(sh, 3, |a| {
-                a.i[1] = i64::from(i);
-                a.p[1] = (&raw mut pr).cast();
-                a.p[2] = (&raw mut er).cast();
-                a.b[0] = false;
+                a.index = i64::from(i);
+                a.data = (&raw mut pr).cast();
+                a.output = (&raw mut er).cast();
+                a.flag = false;
             });
-            let (nterms, wpost) = (res.u[0], res.u[1]);
+            let (nterms, wpost) = (res.value, res.size);
             let (mut pnm, mut enm) = ([0u8; 48], [0u8; 48]);
             let (mut post, mut ent) = (ptr::null_mut(), ptr::null_mut());
             check_st(
@@ -580,15 +585,15 @@ pub(crate) unsafe fn ranges_stitch_one_rs(
                 &eb,
             );
             if rinfo.nsegs > 0 && i == 0 {
-                let _ = rng_field(sh, 9, |a| a.i[1] = 2);
+                let _ = rng_field(sh, 9, |a| a.index = 2);
             }
             sift_segw_adopt_range(sw.cast(), post, ent, nterms, ref_p.cast());
             let _ = rng_field(sh, 9, |a| {
-                a.i[1] = 0;
-                a.u[0] = wpost;
+                a.index = 0;
+                a.value = wpost;
             });
             rclose_ent(sh, g, i, ent);
-            pg_spool_delete(arena, fs, fmt_rfile(&mut pnm, g, i, 'p'), pr);
+            pg_spool_delete(arena.cast(), fs.cast(), fmt_rfile(&mut pnm, g, i, 'p'), pr);
         })
     }
 }
@@ -608,8 +613,8 @@ pub(crate) unsafe fn ranges_stitch_finish_rs(
             if external_fst {
                 rwait_checked(sh, WAIT_FST_FIN, 0);
                 let res = rng_field(sh, 2, |a| {
-                    a.p[1] = (&raw mut fref).cast();
-                    a.b[0] = false;
+                    a.data = (&raw mut fref).cast();
+                    a.flag = false;
                 });
                 let mut fst = ptr::null_mut();
                 check_st(
@@ -623,11 +628,16 @@ pub(crate) unsafe fn ranges_stitch_finish_rs(
                     ),
                     &eb,
                 );
-                sift_segw_adopt_fst(sw.cast(), fst, res.u[0]);
+                sift_segw_adopt_fst(sw.cast(), fst.cast(), res.value);
             }
             sift_segw_finish(sw.cast(), entry_out);
             if external_fst {
-                pg_spool_delete(arena, fs, fmt_rfile(&mut fnm, g, 0, 'f'), fref);
+                pg_spool_delete(
+                    arena.cast(),
+                    fs.cast(),
+                    fmt_rfile(&mut fnm, g, 0, 'f'),
+                    fref,
+                );
             }
         })
     }
@@ -675,9 +685,9 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
                 let BuildStorage { cut_ptr, npart, .. } = build_storage(sh);
                 let knob = bm25a_testing_knob(KNOB_RANGE_BYTES);
                 let min_bytes = if knob > 0 { knob as u64 } else { RANGE_BYTES };
-                let target = (MAX_RANGES as i32)
+                let target = (MAX_RANGES as c_int)
                     .min(RANGES_PER_PARTICIPANT * if spool { npart } else { writers });
-                let mut pl = <CSiftRunPlan as FromZeros>::new_zeroed();
+                let mut pl = MaybeUninit::<CSiftRunPlan>::zeroed().assume_init();
                 pl.cuts = cut_ptr.cast::<CSiftTermCut>();
                 let mut nm = [0u8; 48];
                 let nc = sift_runs_cuts(
@@ -696,23 +706,23 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
                         let r = &*(*rs.add(i));
                         let mut sr = r.storage;
                         let _ = rng_field(sh, 4, |a| {
-                            a.i[1] = i as i64;
-                            a.i[2] = i64::from(r.worker);
-                            a.i[3] = i64::from(r.id);
-                            a.p[1] = (&raw mut sr).cast();
-                            a.b[0] = true;
+                            a.index = i as i64;
+                            a.field = i64::from(r.worker);
+                            a.number = i64::from(r.id);
+                            a.data = (&raw mut sr).cast();
+                            a.flag = true;
                         });
                     }
                     let mut st_ref = pl.starts;
                     let _ = rng_field(sh, 1, |a| {
-                        a.p[1] = (&raw mut st_ref).cast();
-                        a.b[0] = true;
+                        a.data = (&raw mut st_ref).cast();
+                        a.flag = true;
                     });
                     let _ = rng_field(sh, 5, |a| {
-                        a.i[1] = i64::from(nruns);
-                        a.i[2] = 0;
-                        a.u[0] = writer_mem as u64;
-                        a.p[1] = sref.cast_mut().cast();
+                        a.index = i64::from(nruns);
+                        a.field = 0;
+                        a.value = writer_mem as u64;
+                        a.data = sref.cast_mut().cast();
                     });
                 }
             }
@@ -841,8 +851,8 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                             r.cast(),
                         );
                         let _ = rng_field(sh, 9, |a| {
-                            a.i[1] = 0;
-                            a.u[0] = u64::from(info.df);
+                            a.index = 0;
+                            a.value = u64::from(info.df);
                         });
                         rrecv_bytes(r.cast(), (&raw mut len).cast(), 1);
                     }
@@ -876,20 +886,20 @@ pub(crate) unsafe fn ranges_exec_write_rs(
             }
             let mut starts_ref = CSiftSpoolRef::default();
             let _ = rng_field(sh, 1, |a| {
-                a.p[1] = (&raw mut starts_ref).cast();
-                a.b[0] = false;
+                a.data = (&raw mut starts_ref).cast();
+                a.flag = false;
             });
             #[cfg(feature = "testing")]
             if let Some(mut pl) = LAST_RUN_PLAN.with(|c| c.borrow_mut().take()) {
                 let mut cut_starts_sz = 0u64;
                 for i in 0..rinfo.nranges {
                     let q = rng_field(sh, 9, |a| {
-                        a.i[1] = 1;
-                        a.i[2] = i64::from(i);
-                        a.b[0] = true;
+                        a.index = 1;
+                        a.field = i64::from(i);
+                        a.flag = true;
                     });
-                    pl.reads += q.u[0];
-                    cut_starts_sz = q.u[1];
+                    pl.reads += q.value;
+                    cut_starts_sz = q.size;
                 }
                 let msg = format!(
                     "sift run cuts: {} {} {} {} {} {} {} {} {} {} {} {}",
@@ -917,8 +927,8 @@ pub(crate) unsafe fn ranges_exec_write_rs(
             }
             let mut nm = [0u8; 48];
             pg_spool_delete(
-                arena,
-                fs,
+                arena.cast(),
+                fs.cast(),
                 fmt_rfile(&mut nm, rinfo.seg_gen, 0, 's'),
                 starts_ref,
             );

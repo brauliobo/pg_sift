@@ -1,7 +1,6 @@
 use crate::abi::agg::CAggAcc;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
-use crate::abi::vec::CSiftBatchSel;
-use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
+use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel, CSiftSaltedHT};
 use crate::first::exec::{
     CSiftAggFirst, CSiftAggFirstKeys, sift_rs_agg_first_new, sift_rs_agg_first_next,
     sift_rs_agg_first_offer,
@@ -52,13 +51,14 @@ use crate::win::stream_step::{SiftRsWindowCreateArgs, sift_rs_window_create, sif
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::handles::{ExprState, SiftAggSpec, SiftTwoExtPlan};
 use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn group_dist_init(g: *mut CSiftAggGroup) {
     unsafe { pg_global::call(|eb| sift_rs_group_dist_init(g, eb)) };
 }
 pub unsafe fn sift_agg_first_new(
     cx: *mut HostMemCtx,
-    td: *mut c_void,
+    td: *mut sift_abi::PgTupleDesc,
     keys: *const CSiftAggFirstKeys,
     budget: u64,
 ) -> *mut CSiftAggFirst {
@@ -69,12 +69,12 @@ pub unsafe fn sift_agg_first_new(
     out
 }
 pub unsafe fn sift_agg_first_offer(f: *mut CSiftAggFirst, sl: *mut c_void) {
-    unsafe { pg_global::call(|eb| sift_rs_agg_first_offer(f, sl, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_agg_first_offer(f, sl.cast(), eb)) };
 }
 pub unsafe fn sift_agg_first_next(f: *mut CSiftAggFirst, sl: *mut c_void) -> bool {
     let mut got = false;
     unsafe {
-        pg_global::call(|eb| sift_rs_agg_first_next(f, sl, &raw mut got, eb));
+        pg_global::call(|eb| sift_rs_agg_first_next(f, sl.cast(), &raw mut got, eb));
     }
     got
 }
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn sift_window_create(
     max_bytes: u64,
     next: Option<WinNextFn>,
     skip: Option<WinSkipFn>,
-    src: *mut c_void,
+    src: *mut u8,
     emit: Option<WinEmitFn>,
     emit_arg: *mut c_void,
 ) -> *mut CSiftWindowExec {
@@ -262,7 +262,7 @@ pub unsafe extern "C" fn sift_window_create(
                 max_bytes,
                 next,
                 skip,
-                src,
+                src: src.cast(),
                 emit,
                 emit_arg,
                 out: &raw mut out,
@@ -282,13 +282,15 @@ pub unsafe extern "C" fn sift_window_step(w: *mut CSiftWindowExec) -> bool {
 pub unsafe extern "C" fn sift_gtopk_new(
     cx: *mut HostMemCtx,
     k: u32,
-    td: *mut c_void,
+    td: *mut sift_abi::PgTupleDesc,
     nitems: c_int,
     items: *const CSiftAggTopKItem,
     ties: bool,
 ) -> *mut CSiftGTopK {
     unsafe {
-        crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_gtopk_new(cx, k, td, nitems, items, ties))
+        crate::abi::pg_leaves::pwt_pg_entry(|| {
+            sift_rs_gtopk_new(cx, k, td.cast(), nitems, items, ties)
+        })
     }
 }
 pub unsafe extern "C" fn sift_gtopk_put(t: *mut CSiftGTopK, v: *const u64, n: *const bool) {
@@ -316,9 +318,9 @@ pub unsafe extern "C" fn sift_gtopk_next(
 pub unsafe extern "C" fn sift_agg_topk_run_new(
     cx: *mut HostMemCtx,
     sp: *const CSiftAggSpec,
-    td: *mut c_void,
+    td: *mut sift_abi::PgTupleDesc,
 ) -> *mut CSiftAggTopKRun {
-    unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_topk_run_new(cx, sp, td)) }
+    unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_topk_run_new(cx, sp, td.cast())) }
 }
 pub unsafe extern "C" fn sift_agg_topk_run_next(
     r: *mut CSiftAggTopKRun,
@@ -330,13 +332,13 @@ pub unsafe extern "C" fn sift_agg_topk_run_next(
 pub unsafe extern "C" fn sift_agg_topk_run_groups(
     r: *mut CSiftAggTopKRun,
     g: *mut CSiftAggGroup,
-    q: *mut c_void,
-    ec: *mut c_void,
-    sl: *mut c_void,
+    q: *mut ExprState,
+    ec: *mut sift_abi::PgExprContext,
+    sl: *mut sift_abi::HostSlot,
 ) {
     unsafe {
         crate::abi::pg_leaves::pwt_pg_entry(|| {
-            sift_rs_topk_run_offer_groups(r, g, q, ec, sl)?;
+            sift_rs_topk_run_offer_groups(r, g, q.cast(), ec.cast(), sl.cast())?;
             sift_rs_topk_run_finish(r)
         })
     }
@@ -399,15 +401,15 @@ pub unsafe extern "C" fn sift_agg_rows_next(
 pub unsafe fn sift_agg_rows_skip(r: *mut CSiftAggRows, n: i64) {
     unsafe { pg_global::call(|eb| sift_rs_agg_rows_skip(&mut *r, n, eb)) };
 }
-pub unsafe extern "C" fn sift_two_hash_probe(h: *mut CTwoHash, cell: *mut c_void) {
-    unsafe { pg_global::call(|eb| sift_rs_two_hash_probe(h, cell, eb)) };
+pub unsafe extern "C" fn sift_two_hash_probe(h: *mut CTwoHash, cell: *mut sift_abi::HostSlot) {
+    unsafe { pg_global::call(|eb| sift_rs_two_hash_probe(h, cell.cast(), eb)) };
 }
-pub unsafe extern "C" fn sift_two_hash_next(h: *mut CTwoHash) -> *mut c_void {
+pub unsafe extern "C" fn sift_two_hash_next(h: *mut CTwoHash) -> *mut sift_abi::HostSlot {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| sift_rs_two_hash_next(h, &raw mut out, eb));
     }
-    out
+    out.cast()
 }
 pub unsafe fn sift_two_fold_finish(f: *mut TwoFold) -> *mut c_void {
     let mut out = ptr::null_mut();
@@ -417,18 +419,18 @@ pub unsafe fn sift_two_fold_finish(f: *mut TwoFold) -> *mut c_void {
     out
 }
 pub unsafe extern "C" fn sift_two_fold_outer_spec(
-    spec: *const c_void,
-    plan: *const c_void,
+    spec: *const SiftAggSpec,
+    plan: *const SiftTwoExtPlan,
     left_spine: bool,
-    cx: *mut c_void,
-) -> *mut c_void {
+    cx: *mut sift_abi::HostMemCtx,
+) -> *mut SiftAggSpec {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_two_fold_outer_spec(spec, plan, left_spine, cx, &raw mut out, eb)
+            sift_rs_two_fold_outer_spec(spec.cast(), plan.cast(), left_spine, cx, &raw mut out, eb)
         });
     }
-    out
+    out.cast()
 }
 pub unsafe fn sift_two_run_raw(
     ist: *mut c_void,
@@ -439,7 +441,17 @@ pub unsafe fn sift_two_run_raw(
     snap: *mut sift_abi::HostSnap,
 ) {
     unsafe {
-        pg_global::call(|eb| crate::leaf::sift_r3_tf_run_raw(ist, sr, g, keys, nkeys, snap, eb));
+        pg_global::call(|eb| {
+            crate::leaf::sift_r3_tf_run_raw(
+                ist.cast(),
+                sr.cast(),
+                g.cast(),
+                keys.cast(),
+                nkeys,
+                snap,
+                eb,
+            )
+        });
     }
 }
 #[unsafe(no_mangle)]
@@ -479,7 +491,7 @@ pub unsafe extern "C" fn sift_stream_add_source(
     sr: *mut c_void,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_rs_stream_add_source(se, nx, sr, eb));
+        pg_global::call(|eb| sift_rs_stream_add_source(se, nx, sr.cast(), eb));
     }
 }
 pub unsafe fn sift_stream_step(se: *mut CSiftStreamExec) -> bool {

@@ -7,7 +7,7 @@ pub use crate::plan::consts::{
 pub use crate::plan::consts::{
     SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_SEMI_EQUI, SSC_INT, SSC_STR, SSP_EXACT,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::pg::USECS_PER_DAY;
@@ -347,7 +347,7 @@ pub unsafe fn star_rows_equal(d: &CSiftStarDim, a: u32, b: u32) -> bool {
 /* ---- Flat serialization (replaces src/agg/star/flat.c, 107 LOC) ---- */
 fn each_array<F>(d: &mut CSiftStarDim, mut f: F)
 where
-    F: FnMut(&mut *mut c_void, u64),
+    F: FnMut(&mut *mut sift_abi::PgNode, u64),
 {
     let sh = d.shape;
     let ncols = (sh.nkeys + sh.npay) as usize;
@@ -355,7 +355,7 @@ where
     let dcap = u64::from(d.dcap);
     macro_rules! visit_ptr {
         ($field:expr, $len:expr) => {{
-            let mut p = $field.cast::<c_void>();
+            let mut p = $field.cast();
             f(&mut p, $len);
             $field = p.cast();
         }};
@@ -412,7 +412,7 @@ pub unsafe fn sift_star_dim_flat_write(d: &CSiftStarDim, dst: *mut c_char) {
                     len as usize,
                 );
             }
-            *field = (at as usize) as *mut c_void;
+            *field = ((at as usize) as *mut u8).cast();
             at += maxalign(len);
         });
     }
@@ -426,7 +426,7 @@ pub unsafe fn sift_star_dim_flat_map(d: *mut CSiftStarDim, src: *const c_char) {
         each_array(out, |field, _len| {
             if !field.is_null() {
                 let off = (*field) as usize;
-                *field = base.add(off).cast::<c_void>().cast_mut();
+                *field = base.add(off).cast::<u8>().cast_mut().cast();
             }
         });
         out.shared_matches = !out.matched.is_null();

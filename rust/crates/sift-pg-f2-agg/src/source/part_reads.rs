@@ -45,8 +45,8 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
     let ctx = c.cast::<CF2AggCtx>();
 
     unsafe {
-        let index = (*ctx).index.cast::<c_void>();
-        let snap = (*ctx).snap.cast::<c_void>();
+        let index = (*ctx).index.cast::<u8>();
+        let snap = (*ctx).snap.cast::<u8>();
         let f = { &*(*ctx).f };
         let schema = { &*(*ctx).schema.cast::<CSiftColSchema>() };
         let ncols = f.ncols.max(1) as usize;
@@ -139,7 +139,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_zones(
     let part_state = p.cast::<CF2AggPart>();
 
     unsafe {
-        let index = (*c.cast::<CF2AggCtx>()).index.cast::<c_void>();
+        let index = (*c.cast::<CF2AggCtx>()).index.cast::<u8>();
         let pin = (*part_state).pin;
         let pz = (sift_f2as_pg_pin_aux(index.cast(), pin, 3, leaf as u32, err)).cast::<CZone>();
         if err_failed(err) || pz.is_null() {
@@ -174,7 +174,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_vet(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let vet = (&raw mut (*c.cast::<CF2AggCtx>()).vet).cast::<c_void>();
+        let vet = (&raw mut (*c.cast::<CF2AggCtx>()).vet).cast();
         let r = sift_f2as_pg_vet_mask(vet, tid, n, why, mask, err);
         finish_out(out, err, r)
     }
@@ -185,12 +185,12 @@ pub(crate) unsafe fn f2agg_part_why(c: *mut c_void, p: *const c_void) -> c_int {
         if p.is_null() {
             return SIFT_VET_L0_SLAB as i32;
         }
-        let d = { (*part_state).d.cast::<c_void>() };
-        let vet = (&raw mut (*c.cast::<CF2AggCtx>()).vet).cast::<c_void>();
-        if sift_agg_vis_part_settled(vet, d) {
+        let d = { (*part_state).d.cast::<u8>() };
+        let vet = (&raw mut (*c.cast::<CF2AggCtx>()).vet).cast::<u8>();
+        if sift_agg_vis_part_settled(vet.cast(), d.cast()) {
             return SIFT_VET_NONE;
         }
-        let cd = { (*part_state).cd.cast::<c_void>() };
+        let cd = { (*part_state).cd.cast::<u8>() };
         if !cd.is_null() {
             SIFT_VET_COL_DELTA
         } else {
@@ -221,7 +221,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_fetch(
     }: SiftR3RsF2aggFetchArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let vet = (&raw mut (*c.cast::<CF2AggCtx>()).vet).cast::<c_void>();
+        let vet = (&raw mut (*c.cast::<CF2AggCtx>()).vet).cast();
         let ok = sift_f2as_pg_vet_fetch(vet, addr, attnos, n, values, isnull, err);
         finish_out(out, err, ok)
     }

@@ -19,7 +19,7 @@ const SIFT_STEM_EN: u8 = 1;
 const KEEP_BYTES: usize = 1024 * 1024;
 unsafe extern "C" {
     pub(crate) fn sift_host_ts_stem(
-        ts: *mut c_void,
+        ts: *mut sift_abi::handles::SiftTsStem,
         w: *mut c_char,
         len: c_int,
         out_len: *mut c_int,
@@ -119,7 +119,7 @@ impl RsAnalyzer {
         let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_host_ts_stem(
-                self.ts,
+                self.ts.cast(),
                 w.as_mut_ptr().cast::<c_char>(),
                 n as i32,
                 &mut out_len,

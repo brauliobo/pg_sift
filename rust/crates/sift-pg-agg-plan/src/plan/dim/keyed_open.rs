@@ -27,7 +27,7 @@ use sift_agg_vexpr::dim_cache_keyed::{RelLoc, ScopeAttrDesc, build_scope_key, is
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use sift_pg_core::sys::crt::host_cb as native_ast;
-fn custom_type_walk(node: *const c_void) -> Result<bool, SiftError> {
+fn custom_type_walk(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
     }
@@ -38,7 +38,7 @@ fn custom_type_walk(node: *const c_void) -> Result<bool, SiftError> {
         }
         let tag = pg_fields::tag(cur as *const _) as u32;
         let is_extra = if tag == 99 {
-            let ea = snapshot::expression(cur as usize as *mut c_void)?;
+            let ea = snapshot::expression(cur as usize as *mut sift_abi::PgNode)?;
             (ea.case_or_array, ea.case_when)
         } else {
             (false, false)
@@ -53,12 +53,15 @@ fn custom_type_walk(node: *const c_void) -> Result<bool, SiftError> {
             }
         }
         for ch in pg_children_iter(cur as usize as u64, 0, 0, false)? {
-            stack.push(ch as usize as *mut c_void);
+            stack.push(ch as usize as *mut sift_abi::PgNode);
         }
     }
     Ok(false)
 }
-fn heap_btree_meta(heap: *mut HostRel, btree: *mut c_void) -> Result<ca::Predicate, SiftError> {
+fn heap_btree_meta(
+    heap: *mut HostRel,
+    btree: *mut sift_abi::PgNode,
+) -> Result<ca::Predicate, SiftError> {
     let (mut loc_h, mut loc_b) = (CRelFileLocator::default(), CRelFileLocator::default());
     let mut ha = ca::Predicate::default();
     ha.oid0 = 2;
@@ -70,9 +73,9 @@ fn heap_btree_meta(heap: *mut HostRel, btree: *mut c_void) -> Result<ca::Predica
     Ok(ha)
 }
 fn keyed_is_type_sensitive(
-    inner: *mut c_void,
+    inner: *mut sift_abi::PgNode,
     heap: *mut HostRel,
-    btree: *mut c_void,
+    btree: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let ia = snapshot::plan_state(inner, false)?;
     let scan_ps = ia.outer;
@@ -109,9 +112,9 @@ fn keyed_is_type_sensitive(
     }
 }
 fn keyed_shape(
-    mut ps: *mut c_void,
+    mut ps: *mut sift_abi::PgNode,
     k: &mut RsKeyedDim,
-) -> Result<Option<(*mut c_void, *mut c_void)>, SiftError> {
+) -> Result<Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode)>, SiftError> {
     loop {
         let b = snapshot::scan_state(ps, ptr::null_mut())?;
         if b.kind == 3 && b.simple {
@@ -205,7 +208,7 @@ fn keyed_shape(
     }
     Ok(Some((heap, btree)))
 }
-fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftError> {
+fn keyed_open_inner(ps: *mut sift_abi::PgNode, k: &mut RsKeyedDim) -> Result<bool, SiftError> {
     unsafe {
         let psa = snapshot::plan_state(ps, false)?;
         let snap = psa.snapshot;
@@ -323,10 +326,10 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
         }
         k.scratch = pg_mcxt_create(5, k.t.mcx, c"sift keyed dimension tuple")?;
         sift_pg_base::host_result!(super::keyed::sift_keyed_slots(
-            params,
-            k.inner,
-            &mut k.key_slot,
-            &mut k.hit_slot
+            params.cast(),
+            k.inner.cast(),
+            (&raw mut k.key_slot).cast(),
+            (&raw mut k.hit_slot).cast()
         ))?;
         Ok(true)
     }
@@ -340,7 +343,7 @@ pub unsafe extern "C" fn sift_dimcache_keyed_open(
         if !gucs.flag1 || unsafe { sift_cache_limit_bytes() } == 0 {
             return Ok(ptr::null_mut());
         }
-        let b = snapshot::scan_state(ps, ptr::null_mut())?;
+        let b = snapshot::scan_state(ps.cast(), ptr::null_mut())?;
         if (b.kind != 3 && b.kind != 8) || b.recheck_or_backward {
             return Ok(ptr::null_mut());
         }
@@ -382,7 +385,7 @@ pub unsafe extern "C" fn sift_dimcache_keyed_open(
         }));
         let owned = own_in_cx(cx, k.cast(), drop_rs_keyed_dim)?;
         unsafe { (*k)._owned = owned };
-        let open_res = keyed_open_inner(ps, unsafe { &mut *k });
+        let open_res = keyed_open_inner(ps.cast(), unsafe { &mut *k });
         unsafe { sift_r3_mcxt_switch(old) };
         match open_res {
             Ok(true) => Ok(k),
@@ -397,7 +400,7 @@ pub unsafe extern "C" fn sift_dimcache_keyed_open(
         }
     })
 }
-pub(crate) unsafe fn keyed_next(k: *mut RsKeyedDim) -> Result<*mut c_void, SiftError> {
+pub(crate) unsafe fn keyed_next(k: *mut RsKeyedDim) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe { keyed_next_run(k.cast(), (*k).shm_active, (*k).shm_gen, (*k).local_cache) }
 }
 pub unsafe extern "C" fn sift_dimcache_keyed_close(k_ptr: *mut RsKeyedDim) {

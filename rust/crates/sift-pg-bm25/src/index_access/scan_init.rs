@@ -5,13 +5,11 @@ use crate::eval_api::{
     sift_iter_begin, sift_plan_bind, sift_plan_bind_shared, sift_state_query, sift_state_query_any,
 };
 use crate::host::pg_mcxt_switch;
-use crate::index_access::guarded_call;
 use crate::index_access::guarded_status;
-use crate::index_access::host::doc::bm25a_leaf_doc;
-use crate::index_access::host::scan::{bm25a_leaf_cscan, bm25a_leaf_fb};
-use crate::index_access::host::system::Bm25aCall;
 use crate::index_access::ranges_exec::check_st;
+use crate::index_access::requests::Request;
 use crate::index_access::scan_exec::{CScanHead, SIFT_MODE_RANKED};
+use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
     CreateTemplateTupleDesc, MakeSingleTupleTableSlot, MemoryContextDelete, PredicateLockRelation,
     TIDOID, TupleDescInitEntry, deconstruct_array, palloc, palloc0, pfree, pg_detoast_datum_packed,
@@ -28,7 +26,6 @@ use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 unsafe extern "C" {
     pub(crate) fn bm25a_csc_ranked_vis(h: *mut c_void, tid: *mut CItemPointerData) -> bool;
 }
@@ -89,57 +86,48 @@ struct RsKeyedPage {
     keytype: *const u32,
 }
 pub(crate) unsafe fn csc_bind_queries_inner(
-    pg_handles: *mut c_void,
+    pg_handles: *mut CScanHead,
     st: *mut CSiftIndexState,
     mode: c_int,
     shared: *const c_void,
 ) -> *mut CSiftPlan {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let mut init = Bm25aCall::new((pg_handles, st));
-        init.i = [1, -1, 0, 0, 0, 0];
-        check_st(bm25a_leaf_cscan(20, &mut init, &mut eb), &eb);
-        let n = init.i[2].max(0) as usize;
+        let mut eb = SiftErrBuf::zero();
+        let mut init =
+            sift_pg_base::req!(requests::ScanAction; scan: pg_handles.cast(), state: st.cast());
+        init.action = 1;
+        init.index = -1;
+        check_st(init.call(&mut eb), &eb);
+        let n = init.count.max(0) as usize;
         let qs =
             palloc(n.max(1) * core::mem::size_of::<*mut CSiftQuery>()).cast::<*mut CSiftQuery>();
         for i in 0..n {
-            let mut ev = Bm25aCall::new((pg_handles,));
-            ev.i = [1, i as i64, 0, 0, 0, 0];
-            check_st(bm25a_leaf_cscan(20, &mut ev, &mut eb), &eb);
-            if ev.b[0] {
+            let mut ev = sift_pg_base::req!(requests::ScanAction; scan: pg_handles.cast());
+            ev.action = 1;
+            ev.index = i as i64;
+            check_st(ev.call(&mut eb), &eb);
+            if ev.is_null {
                 return ptr::null_mut();
             }
-            let d = ev.u[0];
-            let q = if !ev.b[1] {
-                let t = pg_detoast_datum_packed(d as usize as *mut c_void);
+            let d = ev.value;
+            let q = if !ev.is_array {
+                let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(d as usize));
                 let (mut p, mut l) = (ptr::null(), 0i32);
-                pos_text_slice(t, &mut p, &mut l);
+                pos_text_slice(t.cast(), &mut p, &mut l);
                 sift_state_query(st, p, l)
             } else {
-                let mut aa = Bm25aCall::new(()).uints([d]);
-                check_st(bm25a_leaf_doc(6, &mut aa, &mut eb), &eb);
-                let (mut es, mut ns, mut an) = (ptr::null_mut(), ptr::null_mut(), 0i32);
-                deconstruct_array(
-                    aa.p[0],
-                    aa.u[1] as u32,
-                    -1,
-                    false,
-                    b'i' as c_char,
-                    &mut es,
-                    &mut ns,
-                    &mut an,
-                );
+                let (es, ns, an) = query_array(d, &mut eb);
                 let ts = palloc((an.max(1) as usize) * core::mem::size_of::<*mut c_void>())
                     .cast::<*mut c_void>();
                 let mut m = 0usize;
                 for j in 0..(an.max(0) as usize) {
                     if !*ns.add(j) {
-                        *ts.add(m) = pg_detoast_datum_packed((*es.add(j)) as *mut c_void);
+                        *ts.add(m) = pg_detoast_datum_packed(((*es.add(j)) as *mut u8).cast());
                         m += 1;
                     }
                 }
                 if m > 0 {
-                    sift_state_query_any(st, ts, m as i32)
+                    sift_state_query_any(st, ts, m as c_int)
                 } else {
                     ptr::null_mut()
                 }
@@ -155,9 +143,9 @@ pub(crate) unsafe fn csc_bind_queries_inner(
             0
         };
         if !shared.is_null() {
-            sift_plan_bind_shared(st, qs, n as i32, fl, shared)
+            sift_plan_bind_shared(st, qs, n as c_int, fl, shared)
         } else {
-            sift_plan_bind(st, qs, n as i32, fl)
+            sift_plan_bind(st, qs, n as c_int, fl)
         }
     }
 }
@@ -170,7 +158,7 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
         let pg = page % SIFT_BLK_PAGES;
         let off = ((key & 0xFFFF) as usize).saturating_sub(1);
         if kc.blk == blk && ((kc.live[off / 64] >> (off % 64)) & 1) != 0 {
-            return pg as i32;
+            return pg as c_int;
         }
         kc.blk = INVALID_BLOCK_NUMBER;
         let nsegs = pl.nsegs.max(0) as usize;
@@ -182,12 +170,12 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
             if sb < hdr.sb_lo || sb > hdr.sb_hi {
                 continue;
             }
-            let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+            let mut dc = core::mem::zeroed::<CSiftDocChunk>();
             if !sift_seg_docs(seg, sb, &mut dc) {
                 sift_sr_release((&raw mut (*seg).sr).cast());
                 continue;
             }
-            sift_seg_page_live(seg, &dc, page as i32, kc.live.as_mut_ptr());
+            sift_seg_page_live(seg, &dc, page as c_int, kc.live.as_mut_ptr());
             if ((kc.live[off / 64] >> (off % 64)) & 1) != 0 {
                 let ncols = sift_seg_attr_ncols(seg);
                 for k in 0..(h.nkeys.max(0) as usize) {
@@ -200,7 +188,7 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
                     sift_seg_block_attr(
                         &mut *seg,
                         &dc,
-                        (page / SIFT_BLK_PAGES) as i32,
+                        (page / SIFT_BLK_PAGES) as c_int,
                         1u32 << pg,
                         col,
                         ab,
@@ -218,11 +206,11 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
                     }
                 }
                 kc.blk = blk;
-                kc.hint = s as i32;
+                kc.hint = s as c_int;
             }
             sift_sr_release((&raw mut (*seg).sr).cast());
             if kc.blk == blk {
-                return pg as i32;
+                return pg as c_int;
             }
         }
         -1
@@ -230,14 +218,14 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
 }
 pub(crate) unsafe fn cscan_keyed_sub_rs(
     op: c_int,
-    pg_handles: *mut c_void,
+    pg_handles: *mut CScanHead,
     key: u64,
     out_bool: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
-            let h = &mut *pg_handles.cast::<CScanHead>();
+            let h = &mut *pg_handles;
             let mut eb = SiftErrBuf::default();
             if op == 0 {
                 if !h.kcx.is_null() {
@@ -245,16 +233,17 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                 }
                 h.kcx = sift_mem_allocset_create(h.cxt, c"sift keyed".as_ptr()).cast();
                 let old = pg_mcxt_switch(h.kcx);
-                let mut a = Bm25aCall::new((pg_handles,)).ints([0]);
-                check_st(bm25a_leaf_fb(21, &mut a, &mut eb), &eb);
+                let mut a =
+                    sift_pg_base::req!(requests::KeyAction; action: 0, scan: pg_handles.cast());
+                check_st(a.call(&mut eb), &eb);
                 h.kfilter = ptr::null_mut();
                 h.ktie_in = ptr::null_mut();
                 let kc = palloc0(core::mem::size_of::<RsKeyedPage>()).cast::<RsKeyedPage>();
                 (*kc).blk = INVALID_BLOCK_NUMBER;
-                (*kc).kkey = a.p[1].cast();
-                (*kc).knull = a.p[2].cast();
-                (*kc).keyinclude = a.p[3].cast();
-                (*kc).keytype = a.p[4].cast();
+                (*kc).kkey = a.slot.cast();
+                (*kc).knull = a.key.cast();
+                (*kc).keyinclude = a.data.cast();
+                (*kc).keytype = a.output.cast();
                 if h.kincluded {
                     let nk = h.nkeys.max(0) as usize;
                     (*kc).attrs = palloc0(nk * core::mem::size_of::<CSiftAttrBlock>()).cast();
@@ -287,9 +276,11 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                             attr_to_datum_rs(*kc.keytype.add(i), v)
                         };
                     } else {
-                        let mut a = Bm25aCall::new((pg_handles,));
-                        a.i = [1, i as i64, 0, 0, 0, 0];
-                        check_st(bm25a_leaf_fb(21, &mut a, &mut eb), &eb);
+                        let mut a =
+                            sift_pg_base::req!(requests::KeyAction; scan: pg_handles.cast());
+                        a.action = 1;
+                        a.index = i as i64;
+                        check_st(a.call(&mut eb), &eb);
                     }
                 }
             } else if op == 14 && h.kincluded && !h.kcache_rs.is_null() {
@@ -300,41 +291,68 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                 kc.rows = ptr::null_mut();
             } else if op == 15 {
                 let mut tid = CItemPointerData::new((key >> 16) as u32, (key & 0xFFFF) as u16);
-                *out_bool = bm25a_csc_ranked_vis(pg_handles, &mut tid);
+                *out_bool = bm25a_csc_ranked_vis(pg_handles.cast(), &mut tid);
             }
         })
     }
 }
 pub(crate) unsafe fn fb_begin_rs(
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
     eflags: c_int,
     nclause_out: &mut c_int,
     need_max_out: &mut bool,
-    pg_handles_out: &mut *mut c_void,
+    pg_handles_out: &mut *mut CScanHead,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
             let td = CreateTemplateTupleDesc(1);
             TupleDescInitEntry(td, 1, c"tid".as_ptr(), TIDOID, -1, 0);
-            let mut a = Bm25aCall::new((node, estate, td)).ints([0]);
-            let mut eb = SiftErrBuf::default();
-            check_st(bm25a_leaf_fb(24, &mut a, &mut eb), &eb);
-            let (h, heap, ttable, qcxt, snap, min_ops) =
-                (a.p[0], a.p[1], a.p[2], a.p[3], a.p[4], a.p[5]);
+            let mut a = sift_pg_base::req!(requests::FallbackInit; action: 0, scan: node.cast(), heap_slot: estate.cast(), load_slot: td.cast());
+            let mut eb = SiftErrBuf::zero();
+            check_st(a.call(&mut eb), &eb);
+            let (h, heap, ttable, qcxt, snap, min_ops) = (
+                a.scan,
+                a.heap_slot,
+                a.load_slot,
+                a.row_slot,
+                a.context,
+                a.node,
+            );
             let heapslot = table_slot_create(heap.cast(), ttable.cast());
             let loadslot = table_slot_create(heap.cast(), ttable.cast());
-            let rowslot = MakeSingleTupleTableSlot(td, min_ops);
+            let rowslot = MakeSingleTupleTableSlot(td, min_ops.cast());
             let cxt = sift_mem_allocset_create(qcxt.cast(), c"sift score scan".as_ptr());
-            let mut b = Bm25aCall::new((h, heapslot, loadslot, rowslot, cxt));
-            b.i[0] = 1;
-            check_st(bm25a_leaf_fb(24, &mut b, &mut eb), &eb);
+            let mut b = sift_pg_base::req!(requests::FallbackInit; scan: h.cast(), heap_slot: heapslot.cast(), load_slot: loadslot.cast(), row_slot: rowslot.cast(), context: cxt.cast());
+            b.action = 1;
+            check_st(b.call(&mut eb), &eb);
             if (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
                 PredicateLockRelation(heap.cast(), snap.cast());
             }
-            *nclause_out = a.i[1] as i32;
-            *need_max_out = a.b[0];
-            *pg_handles_out = h;
+            *nclause_out = a.count as c_int;
+            *need_max_out = a.valid;
+            *pg_handles_out = h.cast();
         })
     }
+}
+pub(super) unsafe fn query_array(
+    datum: u64,
+    err: &mut SiftErrBuf,
+) -> (*mut usize, *mut bool, c_int) {
+    let mut request = sift_pg_base::req!(requests::ArrayInfo; datum);
+    let (mut values, mut nulls, mut count) = (ptr::null_mut(), ptr::null_mut(), 0);
+    unsafe {
+        check_st(request.call(err), err);
+        deconstruct_array(
+            request.array.cast(),
+            request.element as u32,
+            -1,
+            false,
+            b'i' as c_char,
+            &mut values,
+            &mut nulls,
+            &mut count,
+        );
+    }
+    (values, nulls, count)
 }

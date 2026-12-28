@@ -503,7 +503,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
                             break;
                         }
                         let v = *vers.add(r);
-                        if !sift_pg_w5a_vis_inserted_cached(xc, v[0], v[1]) {
+                        if !sift_pg_w5a_vis_inserted_cached(xc.cast(), v[0], v[1]) {
                             unseen += 1;
                         }
                     }

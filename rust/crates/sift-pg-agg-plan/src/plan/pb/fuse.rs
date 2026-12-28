@@ -1,23 +1,25 @@
+use super::PB_TAG_SAOP as TAG_SAOP;
 use super::backend;
 use super::backend::query;
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, bms_is_member, list_len, list_nth, node_tag, pg_equal, pg_lappend,
-    pg_mcxt_delete, pg_mcxt_switch,
+    bms_is_member, list_len, list_nth, node_tag, pg_equal, pg_lappend, pg_mcxt_delete,
+    pg_mcxt_switch,
 };
-use crate::plan::consts::{BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR};
-use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
+use crate::plan::consts::{
+    BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR, TAG_CONST, TAG_OPEXPR, TAG_VAR,
+};
 use crate::plan::host::pg;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::consts::SIFT_FUSE_MAX_SPANS;
 use sift_planner::{fuse_finalize_spans, fuse_narrow_bound};
-fn int_of_const(e: *const c_void) -> Option<i64> {
-    if e.is_null() || node_tag(e) != TAG_CONST {
+fn int_of_const(e: *const sift_abi::PgNode) -> Option<i64> {
+    if e.is_null() || node_tag(e.cast()) != TAG_CONST {
         return None;
     }
-    let ci = query::const_info(e.cast_mut());
+    let ci = query::const_info(e.cast_mut().cast());
     if ci.is_null != 0 {
         return None;
     }
@@ -26,11 +28,11 @@ fn int_of_const(e: *const c_void) -> Option<i64> {
         _ => None,
     }
 }
-fn lead_var(n: *const c_void, att: i32) -> bool {
-    if node_tag(n) != TAG_VAR {
+fn lead_var(n: *const sift_abi::PgNode, att: i32) -> bool {
+    if node_tag(n.cast()) != TAG_VAR {
         return false;
     }
-    let vi = query::var_info(n.cast_mut());
+    let vi = query::var_info(n.cast_mut().cast());
     vi.varno == INDEX_VAR as u64 && vi.attno == att as i64
 }
 fn bounded_keys_rs(
@@ -46,7 +48,7 @@ fn bounded_keys_rs(
     let mut has_array = false;
     for i in 0..list_len(quals.cast()) {
         let q = list_nth(quals.cast(), i);
-        let tag = node_tag(q);
+        let tag = node_tag(q.cast());
         if tag == TAG_OPEXPR {
             let oi = query::tail::op_func_info(q);
             if list_len(oi.args) != 2 {
@@ -57,7 +59,7 @@ fn bounded_keys_rs(
             let Some(v) = int_of_const(a1) else {
                 return Ok(None);
             };
-            if !lead_var(a0, att) {
+            if !lead_var(a0.cast(), att) {
                 return Ok(None);
             }
             let tp = backend::sift_range::index_paths::compatible_types(a0, a1)?;
@@ -71,13 +73,13 @@ fn bounded_keys_rs(
         } else if !has_array && tag == TAG_SAOP {
             let oi = query::tail::op_func_info(q);
             if oi.use_or == 0
-                || !lead_var(list_nth(oi.args, 0), att)
+                || !lead_var(list_nth(oi.args, 0).cast(), att)
                 || pg::operator_strategy(oi.op_or_result_type, family as u64)? != BT_EQUAL_STRAT
             {
                 return Ok(None);
             }
             let arr = list_nth(oi.args, 1);
-            if node_tag(arr) != TAG_CONST {
+            if node_tag(arr.cast()) != TAG_CONST {
                 return Ok(None);
             }
             let Some(values) = backend::run::tail::constant_array(arr, Some(list_nth(oi.args, 0)))?
@@ -106,7 +108,7 @@ fn bounded_keys_rs(
 }
 #[derive(Clone, Debug)]
 pub struct QualSet {
-    pub ents: Vec<(u64, *const c_void)>,
+    pub ents: Vec<(u64, *const sift_abi::PgNode)>,
 }
 impl QualSet {
     fn build(quals: *const sift_abi::PgList) -> Result<Self, SiftError> {
@@ -114,13 +116,13 @@ impl QualSet {
         let mut ents = Vec::with_capacity(n);
         for i in 0..n {
             let q = list_nth(quals.cast(), i as i32);
-            let h = backend::sift_range::index_paths::node_hash(q)?;
+            let h = backend::sift_range::index_paths::node_hash(q.cast())?;
             ents.push((h, q.cast_const()));
         }
         sift_host::sort::sort_by_key(&mut ents[..], |&(hash, _)| hash);
         Ok(Self { ents })
     }
-    fn has(&self, hash: u64, q: *const c_void) -> Result<bool, SiftError> {
+    fn has(&self, hash: u64, q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
         let mut lo = self.ents.partition_point(|&(h, _)| h < hash);
         while lo < self.ents.len() && self.ents[lo].0 == hash {
             if pg_equal(self.ents[lo].1, q)? {
@@ -131,12 +133,11 @@ impl QualSet {
         Ok(false)
     }
 }
-pub fn may_union_rs(a_arm: *const c_void, b_arm: *const c_void) -> Result<bool, SiftError> {
-    let mut info = backend::jstar_fuse::fuse::FuseArm {
-        arm: a_arm.cast_mut(),
-        spec: b_arm.cast_mut(),
-        ..Default::default()
-    };
+pub fn may_union_rs(
+    a_arm: *const sift_abi::PgNode,
+    b_arm: *const sift_abi::PgNode,
+) -> Result<bool, SiftError> {
+    let mut info = sift_pg_base::req!(backend::jstar_fuse::fuse::FuseArm; arm: a_arm.cast_mut(), spec: b_arm.cast_mut());
     info.execute()?;
     if (info.flags & 3) == 3 {
         return Ok(true); // both look up
@@ -154,15 +155,15 @@ pub fn may_union_rs(a_arm: *const c_void, b_arm: *const c_void) -> Result<bool, 
     Ok(false)
 }
 pub fn fuse_describe_rs(
-    arm: *mut c_void,
-    rel: *mut c_void,
+    arm: *mut sift_abi::PgNode,
+    rel: *mut sift_abi::HostRel,
     is_table: bool,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
 ) -> Result<(), SiftError> {
     let mut init = backend::jstar_fuse::fuse::ArmKeys::default();
     init.arm = arm;
-    init.relation = rel;
-    init.spec = spec.cast_mut();
+    init.relation = rel.cast();
+    init.spec = spec.cast_mut().cast();
     init.table = u64::from(is_table);
     init.execute()?;
     let lead_att = init.count as i32;
@@ -171,9 +172,9 @@ pub fn fuse_describe_rs(
     if lead_att <= 0 || opf == 0 {
         return Ok(());
     }
-    let mut lead: *mut c_void = ptr::null_mut();
-    for i in 0..list_len(indexqual) {
-        let q = list_nth(indexqual, i);
+    let mut lead: *mut sift_abi::PgNode = ptr::null_mut();
+    for i in 0..list_len(indexqual.cast()) {
+        let q = list_nth(indexqual.cast(), i);
         let ex = pg::ast_varattnos(q, INDEX_VAR as u64)?;
         if bms_is_member(lead_att - FIRST_LOW_INVALID_HEAP_ATT, ex.cast()) {
             lead = pg_lappend(lead, q)?;
@@ -198,11 +199,11 @@ pub fn fuse_describe_rs(
     }
     Ok(())
 }
-fn common_quals_from_sets(qsets: &[QualSet]) -> Result<*mut c_void, SiftError> {
+fn common_quals_from_sets(qsets: &[QualSet]) -> Result<*mut sift_abi::PgNode, SiftError> {
     if qsets.is_empty() {
         return Ok(ptr::null_mut());
     }
-    let mut common: *mut c_void = ptr::null_mut();
+    let mut common: *mut sift_abi::PgNode = ptr::null_mut();
     for &(h, q) in &qsets[0].ents {
         let mut all = true;
         for qs in &qsets[1..] {
@@ -217,8 +218,11 @@ fn common_quals_from_sets(qsets: &[QualSet]) -> Result<*mut c_void, SiftError> {
     }
     Ok(common)
 }
-fn own_quals_from_sets(qset: &QualSet, shared: &QualSet) -> Result<*mut c_void, SiftError> {
-    let mut own: *mut c_void = ptr::null_mut();
+fn own_quals_from_sets(
+    qset: &QualSet,
+    shared: &QualSet,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let mut own: *mut sift_abi::PgNode = ptr::null_mut();
     for &(h, q) in &qset.ents {
         if !shared.has(h, q)? {
             own = pg_lappend(own, q.cast_mut())?;
@@ -226,11 +230,8 @@ fn own_quals_from_sets(qset: &QualSet, shared: &QualSet) -> Result<*mut c_void, 
     }
     Ok(own)
 }
-pub fn fuse_gates_fit_rs(c: *const c_void) -> Result<bool, SiftError> {
-    let mut ci = backend::jstar_fuse::fuse::GateContext {
-        cohort: c.cast_mut(),
-        ..Default::default()
-    };
+pub fn fuse_gates_fit_rs(c: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+    let mut ci = sift_pg_base::req!(backend::jstar_fuse::fuse::GateContext; cohort: c.cast_mut());
     ci.execute()?;
     let cx = ci.cohort;
     let old = pg_mcxt_switch(cx.cast())?;
@@ -257,12 +258,7 @@ pub fn fuse_gates_fit_rs(c: *const c_void) -> Result<bool, SiftError> {
         let shared = QualSet::build(common.cast())?;
         for i in 0..narms {
             let own = own_quals_from_sets(&qsets[i], &shared)?;
-            let mut cm = backend::jstar_fuse::fuse::GateClause {
-                root: cx,
-                arm: own,
-                clause: specs[i],
-                ..Default::default()
-            };
+            let mut cm = sift_pg_base::req!(backend::jstar_fuse::fuse::GateClause; root: cx.cast(), arm: own, clause: specs[i].cast());
             cm.execute()?;
             if cm.accepted == 0 {
                 return Ok(false);
@@ -275,23 +271,20 @@ pub fn fuse_gates_fit_rs(c: *const c_void) -> Result<bool, SiftError> {
     res
 }
 pub fn fuse_prep_pass_rs(
-    c: *mut c_void,
-    arms: *mut c_void,
-    ps: *mut c_void,
-    cx: *mut c_void,
-    src: *const c_void,
+    c: *mut sift_abi::PgNode,
+    arms: *mut sift_abi::PgNode,
+    ps: *mut sift_abi::handles::PlanState,
+    cx: *mut sift_abi::HostMemCtx,
+    src: *const u8,
     is_part: bool,
     nkeys_out: *mut i32,
-) -> Result<*mut c_void, SiftError> {
-    let mut ci = backend::jstar_fuse::fuse::CohortInfo {
-        cohort: c,
-        ..Default::default()
-    };
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let mut ci = sift_pg_base::req!(backend::jstar_fuse::fuse::CohortInfo; cohort: c);
     ci.execute()?;
     let narms = ci.count as usize;
     let same_keys = (ci.same_keys & 1) != 0;
     let mut qsets = Vec::with_capacity(narms);
-    let mut common: *mut c_void = ptr::null_mut();
+    let mut common: *mut sift_abi::PgNode = ptr::null_mut();
     let mut quals: *mut sift_abi::PgList = ptr::null_mut();
     if !same_keys {
         for i in 0..narms {
@@ -307,7 +300,7 @@ pub fn fuse_prep_pass_rs(
         if !is_part {
             let mut uq = backend::jstar_fuse::fuse::ArmQuals {
                 cohort: c,
-                relation: src.cast_mut(),
+                relation: src.cast_mut().cast(),
                 quals: common.cast(),
             };
             uq.execute()?;
@@ -318,9 +311,9 @@ pub fn fuse_prep_pass_rs(
     }
     let mut ks = backend::jstar_fuse::fuse::ScanKeys {
         same_keys: u64::from(same_keys),
-        root: ps,
-        relation: cx,
-        spec: src.cast_mut(),
+        root: ps.cast(),
+        relation: cx.cast(),
+        spec: src.cast_mut().cast(),
         keys: quals,
         quals: nkeys_out.cast(),
     };
@@ -338,14 +331,14 @@ pub fn fuse_prep_pass_rs(
             ptr::null_mut()
         };
         backend::jstar_fuse::fuse::ArmGate {
-            cohort: cx,
+            cohort: cx.cast(),
             arm: arms,
             gate: own,
             index: i as i64,
         }
         .execute()?;
     }
-    Ok(keys)
+    Ok(keys.cast())
 }
 pub fn json_exc_read_rs(
     typid: u32,
@@ -353,7 +346,7 @@ pub fn json_exc_read_rs(
     payload: *const c_char,
     len: u32,
     cx: *mut sift_abi::HostMemCtx,
-    out: *mut c_void,
+    out: *mut sift_abi::PgNode,
 ) -> Result<u32, SiftError> {
     let old = pg_mcxt_switch(cx)?;
     let res = (|| -> Result<u32, SiftError> {

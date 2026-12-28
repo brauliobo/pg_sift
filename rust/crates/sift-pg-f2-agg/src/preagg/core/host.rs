@@ -1,22 +1,10 @@
-pub(crate) use crate::leaf::ops::{SiftPgPpCallCArgs, SiftPgPpExprLeafArgs, SiftPgPpPlanOpArgs};
-use crate::map::cohort_kmap;
-use sift_abi::format;
-use sift_pg_agg_plan::plan::abi::star;
-use sift_pg_agg_plan::plan::node::misc;
-use sift_pg_agg_plan::plan::node::pg_lappend;
-use sift_pg_agg_plan::plan::pb::list_member_ptr;
-use sift_pg_agg_plan::plan::star::run_exports;
-use sift_pg_agg_plan::plan::unnest::cells::two_dead;
-use sift_pg_base::guard;
-use sift_pg_f2_scope::preagg::api::cd_stamp;
-use sift_pg_f2_scope::preagg::derived_ledger_api;
-use sift_pg_f2_scope::preagg::derived_ledger_api::dir;
+pub(crate) use crate::leaf::ops::preagg_metadata::SiftPgPpExprLeafArgs;
+pub(crate) use crate::leaf::ops::preagg_planning::{SiftPgPpCallCArgs, SiftPgPpPlanOpArgs};
+use sift_abi::handles::{SiftAggStarRun, SiftDerivedCursor, SiftPreaggIndexSpec};
 pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_am::sift_derived_part_id;
-use sift_pg_f2_scope::preagg::pdl::derived_bind;
-use sift_pg_table::types;
 #[inline]
 pub(crate) fn sift_derived_kind(amoid: u32) -> u32 {
-    unsafe { (derived_bind::sift_derived_kind(amoid)) as _ }
+    unsafe { (sift_pg_f2_scope::preagg::pdl::derived_bind::sift_derived_kind(amoid)) as _ }
 }
 use super::abi::{
     CPgEnvState, CPgNodeView, CPgPlanRelInfo, CPgRelInfo, CSiftDerivedBase, CSiftF2StoreView,
@@ -40,7 +28,6 @@ use sift_pg_f2_scope::preagg::derived::abi::{
 };
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::{A_LIST_OP, A_MCXT_CREATE, F2AggLeafArgs};
 pub(crate) use sift_pg_f2_storage::storage::leaf::{
     pg_list_free, pg_list_len, pg_list_nth, pg_list_nth_int, pg_list_nth_oid,
 };
@@ -76,24 +63,34 @@ pub(crate) unsafe fn sift_agg_agg_linear(
     agg: *const c_void,
     out: *mut c_void,
 ) -> bool {
-    unsafe { misc::sift_agg_agg_linear(spec.cast(), agg.cast(), out.cast()) }
+    unsafe {
+        sift_pg_agg_plan::plan::node::misc::sift_agg_agg_linear(spec.cast(), agg.cast(), out.cast())
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_agg_star_dim_try(
-    spec: *const c_void,
+    spec: *const SiftAggStarRun,
     dim: c_int,
-) -> *const star::CSiftStarDim {
-    (unsafe { run_exports::sift_agg_star_dim_try(spec.cast(), dim) }).cast()
+) -> *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim {
+    unsafe { sift_pg_agg_plan::plan::star::run_exports::sift_agg_star_dim_try(spec.cast(), dim) }
 }
 #[inline]
 pub(crate) unsafe fn sift_derived_cursor_find(
-    cur: *mut c_void,
+    cur: *mut SiftDerivedCursor,
     ledger: *const SiftDerivedLedger,
     r#gen: u64,
     g: u32,
     gran_only: bool,
 ) -> *const SiftDerivedRecord {
-    unsafe { dir::sift_derived_cursor_find(cur.cast(), ledger, r#gen, g, gran_only) }
+    unsafe {
+        sift_pg_f2_scope::preagg::derived_ledger_api::dir::sift_derived_cursor_find(
+            cur.cast(),
+            ledger,
+            r#gen,
+            g,
+            gran_only,
+        )
+    }
 }
 pub(crate) use sift_pg_f2_scope::preagg::derived_ledger_api::sift_derived_granule_record;
 pub(crate) use sift_pg_f2_scope::preagg::derived_ledger_api::sift_derived_record;
@@ -103,7 +100,8 @@ pub(crate) unsafe fn sift_derived_get(
     idx: c_int,
     out: *mut SiftDerivedRecord,
 ) -> *const SiftDerivedRecord {
-    (unsafe { derived_ledger_api::sift_derived_get(ledger, idx, out) }).cast_const()
+    (unsafe { sift_pg_f2_scope::preagg::derived_ledger_api::sift_derived_get(ledger, idx, out) })
+        .cast_const()
 }
 #[inline]
 pub(crate) unsafe fn sift_agg_spec_cubeable(
@@ -112,21 +110,28 @@ pub(crate) unsafe fn sift_agg_spec_cubeable(
     paths: bool,
     sets: bool,
 ) -> bool {
-    unsafe { misc::sift_agg_spec_cubeable(spec.cast(), sketches, paths, sets) }
+    unsafe {
+        sift_pg_agg_plan::plan::node::misc::sift_agg_spec_cubeable(
+            spec.cast(),
+            sketches,
+            paths,
+            sets,
+        )
+    }
 }
 pub(crate) use crate::leaf::scan_setup::sift_agg_preagg_star_ok;
 #[inline]
 pub(crate) unsafe fn sift_preagg_cd_slot(cd: *const c_void, g: u32) -> CSiftPreaggCdDigest {
     unsafe {
         {
-            let _r = cd_stamp::sift_preagg_cd_slot(cd, g);
-            ptr::read((&raw const _r).cast())
+            let _r = sift_pg_f2_scope::preagg::api::cd_stamp::sift_preagg_cd_slot(cd, g);
+            core::ptr::read((&raw const _r).cast())
         }
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_agg_two_filter_dims_ok(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     slot: c_int,
     ext: *mut c_void,
     ld: *mut u32,
@@ -134,13 +139,20 @@ pub(crate) unsafe fn sift_agg_two_filter_dims_ok(
     mr_out: *mut c_int,
 ) -> bool {
     unsafe {
-        two_dead::sift_agg_two_filter_dims_ok(spec.cast(), slot, ext.cast(), ld, m_out, mr_out)
+        sift_pg_agg_plan::plan::unnest::cells::two_dead::sift_agg_two_filter_dims_ok(
+            spec.cast(),
+            slot,
+            ext.cast(),
+            ld,
+            m_out,
+            mr_out,
+        )
     }
 }
 pub(crate) use sift_pg_agg_plan::plan::maint::entry::sift_index_quarantined;
 #[inline]
-pub(crate) unsafe fn sift_preagg_plan_is_month_only(def: *const c_void) -> bool {
-    unsafe { cohort_kmap::sift_preagg_plan_is_month_only(def.cast()) }
+pub(crate) unsafe fn sift_preagg_plan_is_month_only(def: *const SiftPreaggIndexSpec) -> bool {
+    unsafe { crate::map::cohort_kmap::sift_preagg_plan_is_month_only(def.cast()) }
 }
 pub(crate) struct SiftPgPpRelSchemaArgs {
     pub(crate) stale_out: *mut bool,
@@ -160,12 +172,12 @@ pub(crate) unsafe fn sift_pg_pp_rel_schema(
             let mut st: *mut CSiftF2StoreView = ptr::null_mut();
             sift_pg_pp_call_c(
                 15,
-                base,
+                base.cast(),
                 ptr::addr_of_mut!(st).cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 0,
-                crate::leaf::ops::preagg_planning::SiftPgPpCallCArgs { u1: 0, err },
+                SiftPgPpCallCArgs { u1: 0, err },
             );
             if has_err(err) || st.is_null() {
                 return;
@@ -180,9 +192,9 @@ pub(crate) unsafe fn sift_pg_pp_rel_schema(
             if !key_cols_out.is_null() {
                 *key_cols_out = (*st).key_cols.as_ptr();
             }
-            guard::write_opt(stale_out, false);
+            sift_pg_base::guard::write_opt(stale_out, false);
         } else {
-            let mut ptrs = [ptr::null::<c_void>(); 3];
+            let mut ptrs = [ptr::null::<u8>(); 3];
             let mut ints = [0i32; 2];
             sift_pg_pp_rel_op(
                 11,
@@ -210,6 +222,7 @@ pub(crate) unsafe fn sift_pg_pp_rel_schema(
         }
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub(crate) struct SiftPgPpDerivedOpArgs<'a0> {
     pub(crate) spec_out: *mut *const c_void,
     pub(crate) hdr_out: *mut SiftDerivedLinkHeader,
@@ -222,7 +235,7 @@ pub(crate) unsafe fn sift_pg_pp_derived_op(
     heap: *mut HostRel,
     index: *mut HostRel,
     base: *mut c_void,
-    store: *mut types::CSiftF2Store,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     b_io: *mut CSiftDerivedBase,
     SiftPgPpDerivedOpArgs {
         spec_out,
@@ -239,55 +252,42 @@ pub(crate) unsafe fn sift_pg_pp_derived_op(
                     45,
                     heap.cast(),
                     index.cast(),
-                    base,
+                    base.cast(),
                     b_io.cast(),
-                    (store.cast::<c_void>()) as usize as u64,
-                    crate::leaf::ops::preagg_planning::SiftPgPpCallCArgs { u1: 0, err },
+                    store as usize as u64,
+                    SiftPgPpCallCArgs { u1: 0, err },
                 );
             }
-            1 => {
-                sift_pg_pp_call_c(
-                    46,
-                    heap.cast(),
-                    index.cast(),
-                    base,
-                    b_io.cast(),
-                    0,
-                    crate::leaf::ops::preagg_planning::SiftPgPpCallCArgs { u1: 0, err },
-                );
-            }
-            2 => {
-                sift_pg_pp_call_c(
-                    47,
-                    heap.cast(),
-                    index.cast(),
-                    b_io.cast(),
-                    spec_out.cast(),
-                    0,
-                    crate::leaf::ops::preagg_planning::SiftPgPpCallCArgs { u1: 0, err },
-                );
-            }
-            3 => {
-                sift_pg_pp_call_c(
-                    48,
-                    b_io.cast(),
-                    index.cast(),
-                    ptr::null_mut(),
-                    hdr_out.cast(),
-                    0,
-                    crate::leaf::ops::preagg_planning::SiftPgPpCallCArgs { u1: 0, err },
-                );
-            }
-            4 | 5 => {
-                let (op_c, a0, b0) = if op == 4 {
-                    (49, heap.cast(), oid_out.cast())
-                } else {
-                    (50, index.cast(), gran_out.cast())
+            1 | 2 | 3 => {
+                let (code, p0, p1, p2, p3) = match op {
+                    1 => (46, heap.cast(), index.cast(), base.cast(), b_io.cast()),
+                    2 => (47, heap.cast(), index.cast(), b_io.cast(), spec_out.cast()),
+                    _ => (
+                        48,
+                        b_io.cast(),
+                        index.cast(),
+                        ptr::null_mut(),
+                        hdr_out.cast(),
+                    ),
                 };
+                sift_pg_pp_call_c(code, p0, p1, p2, p3, 0, SiftPgPpCallCArgs { u1: 0, err });
+            }
+            4 => {
                 sift_pg_pp_call_c(
-                    op_c,
-                    a0,
-                    b0,
+                    49,
+                    heap.cast(),
+                    oid_out.cast(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    0,
+                    SiftPgPpCallCArgs { u1: 0, err },
+                );
+            }
+            5 => {
+                sift_pg_pp_call_c(
+                    50,
+                    index.cast(),
+                    gran_out.cast(),
                     ptr::null_mut(),
                     ptr::null_mut(),
                     0,
@@ -302,7 +302,7 @@ pub(crate) unsafe fn sift_pg_pp_derived_op(
                     hdr_out.cast(),
                     ptr::null_mut(),
                     0,
-                    crate::leaf::ops::preagg_planning::SiftPgPpCallCArgs { u1: 0, err },
+                    SiftPgPpCallCArgs { u1: 0, err },
                 );
             }
         }
@@ -346,7 +346,8 @@ pub(crate) fn sift_preagg_elem_cube_per_cell(cd: &CSiftPreaggCubeDesc, has_dist:
         pc += 0.10;
     }
     for d in 0..usize::from(cd.ndims) {
-        if cd.dim_kind[d] == format::SIFT_PDIM_DICT32 || cd.dim_kind[d] == format::SIFT_PDIM_IMAGE32
+        if cd.dim_kind[d] == sift_abi::format::SIFT_PDIM_DICT32
+            || cd.dim_kind[d] == sift_abi::format::SIFT_PDIM_IMAGE32
         {
             pc += 0.05;
         }
@@ -436,7 +437,7 @@ pub(crate) unsafe fn pg_rel_info(
     info
 }
 #[inline]
-pub(crate) unsafe fn pg_rel_oid(rel: *const c_void) -> u32 {
+pub(crate) unsafe fn pg_rel_oid(rel: *const sift_abi::HostRel) -> u32 {
     if rel.is_null() {
         return 0;
     }
@@ -445,11 +446,11 @@ pub(crate) unsafe fn pg_rel_oid(rel: *const c_void) -> u32 {
 }
 #[inline]
 pub(crate) unsafe fn pg_list_set_ptr(l: *mut c_void, i: c_int, p: *mut c_void) {
-    sift_pg_agg_plan::plan::host::client::list_replace(l.cast(), i64::from(i), p);
+    sift_pg_agg_plan::plan::host::client::list_replace(l.cast(), i64::from(i), p.cast());
 }
 #[inline]
 pub(crate) unsafe fn pg_list_member_ptr(l: *const PgList, p: *const c_void) -> bool {
-    list_member_ptr(l, p)
+    sift_pg_agg_plan::plan::pb::list_member_ptr(l, p.cast())
 }
 pub(crate) use self::bms_next_member as pg_bms_next;
 #[inline]
@@ -464,7 +465,8 @@ pub(crate) unsafe fn pg_list_append_ptr(
     p: *mut c_void,
     _err: &mut SiftErrBuf,
 ) -> *mut PgList {
-    pg_lappend(l.cast(), p).map_or(ptr::null_mut(), |list| list.cast())
+    sift_pg_agg_plan::plan::node::pg_lappend(l.cast(), p.cast())
+        .map_or(ptr::null_mut(), |list| list.cast())
 }
 #[inline]
 pub(crate) unsafe fn pg_list_append_oid(
@@ -472,10 +474,9 @@ pub(crate) unsafe fn pg_list_append_oid(
     oid: u32,
     err: &mut SiftErrBuf,
 ) -> *mut PgList {
-    let args = F2AggLeafArgs::default().ws_arr([6, oid]).ptrs((l,));
-    let (status, result) = unsafe { args.run_a(A_LIST_OP, err) };
-    if status.is_ok() {
-        result.p[0].cast()
+    let mut result = l;
+    if unsafe { leaf::primitives::lappend_oid((&raw mut result).cast(), oid, err) }.is_ok() {
+        result
     } else {
         l
     }
@@ -496,10 +497,19 @@ pub(crate) unsafe fn pg_mcxt_create_exact(
     name: *const c_char,
     err: &mut SiftErrBuf,
 ) -> *mut HostMemCtx {
-    unsafe {
-        F2AggLeafArgs::ws(1, 0)
-            .ptrs((parent, name.cast_mut()))
-            .ptr_a(A_MCXT_CREATE, err)
+    let mut context = parent;
+    if unsafe {
+        leaf::primitives::mem_allocset_exact_create(
+            (&raw mut context).cast(),
+            name.cast_mut().cast(),
+            err,
+        )
+    }
+    .is_ok()
+    {
+        context
+    } else {
+        ptr::null_mut()
     }
 }
 #[inline]
@@ -513,7 +523,7 @@ pub(crate) unsafe fn pg_alloc_aligned(
 #[inline]
 pub(crate) unsafe fn pg_pred_implied(
     pred: *mut c_void,
-    clauses: *mut c_void,
+    clauses: *mut sift_abi::PgList,
     single_clause: bool,
     err: &mut SiftErrBuf,
 ) -> bool {
@@ -525,7 +535,7 @@ pub(crate) unsafe fn pg_pred_implied(
             0,
             u32::from(single_clause),
             pred,
-            crate::leaf::ops::preagg_metadata::SiftPgPpExprLeafArgs {
+            SiftPgPpExprLeafArgs {
                 out1: clauses.cast(),
                 err,
             },
@@ -560,7 +570,7 @@ pub(crate) unsafe fn pg_plan_rel_info(
             ptr::addr_of_mut!(o).cast(),
             ptr::null_mut(),
             ptr::null_mut(),
-            crate::leaf::ops::preagg_planning::SiftPgPpPlanOpArgs {
+            SiftPgPpPlanOpArgs {
                 d0: 0.0,
                 d1: 0.0,
                 err,
@@ -577,10 +587,10 @@ pub(crate) unsafe fn pg_ix_info(ix: *const c_void) -> (u32, u32, bool, bool, boo
             1,
             ptr::null_mut(),
             ptr::null_mut(),
-            ix.cast_mut(),
+            ix.cast_mut().cast(),
             u.as_mut_ptr().cast(),
             ptr::null_mut(),
-            crate::leaf::ops::preagg_planning::SiftPgPpPlanOpArgs {
+            SiftPgPpPlanOpArgs {
                 d0: 0.0,
                 d1: 0.0,
                 err: ptr::null_mut(),
@@ -649,23 +659,23 @@ pub(crate) unsafe fn refuse_preagg_cand(
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::from_ref(cand).cast_mut().cast(),
-            why as usize as *mut c_void,
+            core::ptr::with_exposed_provenance_mut(why as usize),
             relname.cast_mut().cast(),
             SiftPgPpPlanOpArgs {
                 d0: if is_shape { 1.0 } else { 0.0 },
                 d1: 0.0,
-                err,
+                err: err,
             },
         );
     }
 }
 #[inline]
 pub(crate) unsafe fn spec_range_days_inner(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut HostRel,
     heap: *mut HostRel,
-    base: *mut c_void,
-    spec: *const c_void,
+    base: *mut u8,
+    spec: *const sift_abi::handles::SiftAggSpec,
     err: &mut SiftErrBuf,
 ) -> (bool, [f64; 3]) {
     let args = [heap, base.cast(), spec.cast_mut().cast()];
@@ -679,7 +689,7 @@ pub(crate) unsafe fn spec_range_days_inner(
             args.as_ptr().cast_mut().cast(),
             ptr::addr_of_mut!(ok).cast(),
             days.as_mut_ptr().cast(),
-            crate::leaf::ops::preagg_planning::SiftPgPpPlanOpArgs {
+            SiftPgPpPlanOpArgs {
                 d0: 0.0,
                 d1: 0.0,
                 err,
@@ -702,7 +712,7 @@ pub(crate) unsafe fn store_open_inner(
             ptr::null_mut(),
             ptr::null_mut(),
             0,
-            crate::leaf::ops::preagg_planning::SiftPgPpCallCArgs { u1: 0, err },
+            SiftPgPpCallCArgs { u1: 0, err },
         );
     }
     st
@@ -710,19 +720,19 @@ pub(crate) unsafe fn store_open_inner(
 #[inline]
 pub(crate) unsafe fn rel_base_ok(
     heap: *mut HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
 ) -> bool {
     if base == heap.cast() {
         return true;
     }
     unsafe {
-        let bi = pg_rel_info(base.cast(), false, err);
+        let bi = pg_rel_info(base, false, err);
         return_on_error!(err, false);
         let (mut sc, mut stale) = (ptr::null(), false);
         sift_pg_pp_rel_schema(
             heap,
-            base,
+            base.cast(),
             &mut sc,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -738,7 +748,7 @@ pub(crate) unsafe fn rel_base_ok(
 #[inline]
 pub(crate) unsafe fn pg_plan_cache_get(
     rel: *mut HostRel,
-    snap: *mut types::CSiftF2Store,
+    snap: *mut sift_pg_table::types::CSiftF2Store,
     plan_only: bool,
     slab_view: bool,
     err: &mut SiftErrBuf,
@@ -752,7 +762,7 @@ pub(crate) unsafe fn pg_plan_cache_get(
             ptr::addr_of_mut!(bp).cast(),
             ptr::null_mut(),
             u64::from(plan_only),
-            crate::leaf::ops::preagg_planning::SiftPgPpCallCArgs {
+            SiftPgPpCallCArgs {
                 u1: u64::from(slab_view),
                 err,
             },

@@ -26,7 +26,7 @@ use crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id;
 use crate::f2::cube::part_contrib_codec::load_cold;
 use crate::f2::cube::wire::si_append;
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err, set_err_hint};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -140,7 +140,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 dr.bloom_off = blkr.len as u32;
                 let bytes_len = (nmembers as usize) * size_of::<i64>();
                 let slice = core::slice::from_raw_parts(members.cast::<u8>(), bytes_len);
-                crate::try_status!(si_append(blk.cast::<c_void>(), slice, err));
+                crate::try_status!(si_append(blk.cast(), slice, err));
                 dr.bloom_len = bytes_len as u32;
             } else if nmembers <= L1_JOIN_MEMBERS_CAP {
                 let nb = sift_bloom_blocks(nmembers);
@@ -150,7 +150,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 for &mem in opt_slice(members, nmembers as usize) {
                     sift_bloom_add(bits.as_mut_ptr().cast::<c_char>(), nb, mem);
                 }
-                crate::try_status!(si_append(blk.cast::<c_void>(), &bits, err));
+                crate::try_status!(si_append(blk.cast(), &bits, err));
                 dr.bloom_len = blen as u32;
                 dr.flags |= SIFT_L1_HAS_BLOOM;
             }
@@ -164,13 +164,13 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
             }
             dr.bloom_off = blkr.len as u32;
             let slice = core::slice::from_raw_parts(raw_bloom.cast::<u8>(), raw_bloom_len as usize);
-            crate::try_status!(si_append(blk.cast::<c_void>(), slice, err));
+            crate::try_status!(si_append(blk.cast(), slice, err));
             dr.bloom_len = raw_bloom_len;
             dr.flags |= SIFT_L1_HAS_BLOOM;
         }
         dr.all_cube_off = blkr.len as u32;
         crate::try_status!(sift_rs_f2a_scube_write_ex(
-            blk.cast::<c_void>(),
+            blk.cast(),
             all,
             ptr::null_mut(),
             top2_min_rows,
@@ -242,7 +242,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
         if !days.is_null() {
             if (*days).n > 0 {
                 dr.day_off = blkr.len as u32;
-                crate::try_status!(sift_rs_f2a_l1_days_write(days, blk.cast::<c_void>(), err));
+                crate::try_status!(sift_rs_f2a_l1_days_write(days, blk.cast(), err));
                 dr.day_len = (blkr.len as u32) - dr.day_off;
             }
         }
@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 excl_all,
                 excl_months,
                 excl_days,
-                blk.cast::<c_void>(),
+                blk.cast(),
                 err
             ));
             dr.excl_len = (blkr.len as u32) - dr.excl_off;
@@ -624,7 +624,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
                     *cmembers_cap *= 2;
                 }
                 *cmembers = repalloc_or_alloc(
-                    (*cmembers).cast::<c_void>(),
+                    (*cmembers).cast(),
                     (*cmembers_cap as usize) * size_of::<i64>(),
                 )
                 .cast::<i64>();

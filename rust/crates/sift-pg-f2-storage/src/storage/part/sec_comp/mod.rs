@@ -13,7 +13,7 @@ use crate::f2::storage::common::{
     corrupt_err, err_from_buf, invalid_err, oom_err, unsupported_err,
 };
 use core::cell::Cell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
 use sift_abi::format::{
@@ -141,7 +141,7 @@ unsafe fn read_sec_raw(
             ptr::copy_nonoverlapping(payload.add((sec.off + off) as usize), dst, len as usize);
             return Ok(());
         }
-        sift_f2d_part_read_bytes_try(rel, part, sec.off + off, len, dst.cast::<c_void>())?;
+        sift_f2d_part_read_bytes_try(rel, part, sec.off + off, len, dst.cast())?;
         Ok(())
     }
 }
@@ -208,7 +208,7 @@ unsafe fn compress_section_blocked(
                     sec.fill_arg,
                     raw_off,
                     u64::from(raw_len),
-                    fill_buf.as_mut_ptr().cast::<c_void>(),
+                    fill_buf.as_mut_ptr().cast(),
                 );
                 fill_buf.as_ptr()
             } else {
@@ -264,7 +264,7 @@ unsafe fn compress_section_blocked(
         ));
         hdr.dir_crc32c = h.finalize();
         ptr::write(out.cast::<SiftSecBlockHdr>(), hdr);
-        sec.data = out.cast::<c_void>();
+        sec.data = out.cast();
         sec.len = pos;
         sec.fill = None;
         sec.fill_arg = ptr::null_mut();
@@ -338,7 +338,7 @@ fn compress_sections_impl(
                 bound,
             );
             if clen == 0 || (clen as u64) + comp_hdr_sz >= sec.len {
-                pg_free(data.cast::<c_void>());
+                pg_free(data.cast::<u8>());
                 continue;
             }
             let hdr = SiftSecCompression {
@@ -347,7 +347,7 @@ fn compress_sections_impl(
                 reserved: [0; 7],
             };
             ptr::write(data.cast::<SiftSecCompression>(), hdr);
-            sec.data = data.cast::<c_void>();
+            sec.data = data.cast();
             sec.len = (clen as u64) + comp_hdr_sz;
             sec.flags = (sec.flags & !SIFT_SEC_FLAG_NO_CRC) | SIFT_SEC_FLAG_COMPRESSED;
         }

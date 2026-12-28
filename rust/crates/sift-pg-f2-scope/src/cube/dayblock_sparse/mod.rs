@@ -20,7 +20,7 @@ use crate::f2::cube::wire::{
     scope_inner_lz4, si_append, wire_unzig, wire_zig,
 };
 use crate::f2::cube::{palloc, set_err};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub const SP_ALL_SINGLETON: u8 = 1 << 0;

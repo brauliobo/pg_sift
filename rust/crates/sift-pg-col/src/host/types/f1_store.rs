@@ -36,7 +36,7 @@ pub struct CDictInfo {
 }
 #[derive(Copy, Clone, Debug)]
 pub struct CDirSnapView {
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub segs: *const CSiftSegEntry,
     pub nsegs: i32,
     pub version: u32,

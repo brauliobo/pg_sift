@@ -41,7 +41,7 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_wal_snapshot_conflict: crate::sys::crt::host::misc::sift_wal_snapshot_conflict,
     sift_horizon: crate::sys::crt::host::runtime::sift_horizon,
     sift_horizon_vacuum_read_begin: crate::sys::crt::host::runtime::sift_horizon_vacuum_read_begin,
-    sift_mc_init: crate::sys::crt::host::runtime::sift_mc_init,
+    sift_mc_init: |a0, a1| unsafe { crate::sys::crt::host::runtime::sift_mc_init(a0.cast(), a1) },
     sift_part_append_counter: crate::sys::crt::host::runtime::sift_part_append_counter,
     sift_part_appends: crate::sys::crt::host::runtime::sift_part_appends,
     sift_part_cd_append_counter: crate::sys::crt::host::runtime::sift_part_cd_append_counter,
@@ -51,10 +51,16 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_mem_allocset_create: crate::sys::crt::host::runtime_ext::sift_mem_allocset_create,
     sift_mem_allocset_exact_create:
         crate::sys::crt::host::runtime_ext::sift_mem_allocset_exact_create,
-    sift_r3_host_maint_ring: crate::sys::crt::host::runtime_ext::sift_r3_host_maint_ring,
+    sift_r3_host_maint_ring: || unsafe {
+        crate::sys::crt::host::runtime_ext::sift_r3_host_maint_ring().cast()
+    },
     sift_shm_is_exiting: crate::sys::crt::host::shm_budget::sift_shm_is_exiting,
-    sift_comb_queue_init: crate::sys::crt::host::shm::sift_comb_queue_init,
-    sift_fc_shm_host_get: crate::sys::crt::host::shm::sift_fc_shm_host_get,
+    sift_comb_queue_init: |a0, a1| unsafe {
+        crate::sys::crt::host::shm::sift_comb_queue_init(a0.cast(), a1)
+    },
+    sift_fc_shm_host_get: |a0| unsafe {
+        crate::sys::crt::host::shm::sift_fc_shm_host_get(a0.cast())
+    },
     sift_shm_dhash_attach: crate::sys::crt::host::shm::sift_shm_dhash_attach,
     sift_shm_dhash_ctrl_init: crate::sys::crt::host::shm::sift_shm_dhash_ctrl_init,
     sift_struct_epoch_advance: crate::sys::crt::host::shm::sift_struct_epoch_advance,
@@ -62,7 +68,9 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_struct_epoch_enter: crate::sys::crt::host::shm::sift_struct_epoch_enter,
     sift_struct_epoch_floor: crate::sys::crt::host::shm::sift_struct_epoch_floor,
     sift_struct_epoch_leave: crate::sys::crt::host::shm::sift_struct_epoch_leave,
-    sift_tier_quota_dsm_get: crate::sys::crt::host::shm::sift_tier_quota_dsm_get,
+    sift_tier_quota_dsm_get: |a0, a1| unsafe {
+        crate::sys::crt::host::shm::sift_tier_quota_dsm_get(a0.cast(), a1.cast())
+    },
     sift_try_index_open_nowait: crate::sys::crt::host::sql_inspect::sift_try_index_open_nowait,
     sift_par_end: crate::sys::crt::host::worker_par::sift_par_end,
     sift_par_enter: crate::sys::crt::host::worker_par::sift_par_enter,

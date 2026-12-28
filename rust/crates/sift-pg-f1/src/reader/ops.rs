@@ -2,7 +2,7 @@ use super::*;
 use crate::common::host_out;
 use sift_pg_base::host_result;
 pub(crate) unsafe fn sift_rs_f1_idx_read(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     leaf: c_int,
     vec: *mut SiftSrcVecC,
@@ -63,7 +63,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_read(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_dict_match(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     leaf: c_int,
     op: c_int,
@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_dict_match(
     Ok(())
 }
 pub(crate) struct SiftRsF1IdxFilterTextArgs {
-    pub(crate) impl_ptr: *mut c_void,
+    pub(crate) impl_ptr: *mut SiftF1IdxC,
     pub(crate) unit: *const SiftSrcUnitC,
     pub(crate) leaf: c_int,
     pub(crate) op: c_int,
@@ -135,7 +135,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_filter_types(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     unit: *const SiftSrcUnitC,
     leaf: c_int,
     types: u32,
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_types(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_rows(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
@@ -178,7 +178,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_rows(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_zone(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     leaf: c_int,
     z: *mut SiftSrcZoneC,
@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_zone(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_head(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     leaf: c_int,
     desc: bool,
@@ -218,7 +218,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_head(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_agg(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     leaf: c_int,
     agg: &mut SiftSrcUnitAggC,
@@ -246,7 +246,7 @@ fn unit_cx(r: &mut SiftF1IdxC) -> Result<*mut HostMemCtx, SiftError> {
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_hist(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     dim: c_int,
     need: *const SiftSrcRollupNeedC,
@@ -273,7 +273,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_hist(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_rollup(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     list: c_int,
     need: *const SiftSrcRollupNeedC,
@@ -298,7 +298,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_rollup(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_split(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -307,7 +307,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_split(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_except(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     leaf: c_int,
     out: *mut bool,
@@ -316,7 +316,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_except(
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_keeps_except(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     leaf: c_int,
     out: *mut bool,
@@ -325,7 +325,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_keeps_except(
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_presence(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     leaf: c_int,
     p: *mut SiftSrcPresenceC,
@@ -340,7 +340,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_presence(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_hll(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     leaf: c_int,
     blob: *mut *const u8,
@@ -350,7 +350,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_hll(
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_bridge(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     bridge: *const c_void,
     out: *mut bool,
@@ -365,7 +365,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_bridge(
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_f1_idx_seg_count(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     leaf: c_int,
     op: c_int,
@@ -384,7 +384,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_count(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_seg_elem_count(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     p: *const SiftColPredC,
     rows: *mut u64,
@@ -401,7 +401,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_elem_count(
     }
 }
 pub(crate) struct SiftRsF1IdxSegRangeCountArgs {
-    pub(crate) impl_ptr: *mut c_void,
+    pub(crate) impl_ptr: *mut SiftF1IdxC,
     pub(crate) _unit: *const SiftSrcUnitC,
     pub(crate) leaf: c_int,
     pub(crate) range: *const c_void,
@@ -444,7 +444,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_range_count(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_seg_hist(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     dim: c_int,
     h: *mut SiftSrcHistC,

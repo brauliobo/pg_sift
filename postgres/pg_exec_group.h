@@ -219,14 +219,6 @@ extern Node *sift_pg_append_part_prune(const PlannedStmt *stmt, const Plan *plan
 #include "bm25/query/query.h"
 #define PG_TRY_LEAF(err, body) \
 	do { SiftStatus _st; SIFT_HOST_TRY((err), _st) { body; } SIFT_HOST_CATCH(); return _st; } while (0)
-typedef struct Bm25aCall
-{
-	void *p[8];
-	uint64 u[6];
-	int64 i[6];
-	double f[4];
-	bool b[4];
-} Bm25aCall;
 typedef struct Bm25aScanKey
 {
 	AttrNumber attno;
@@ -356,16 +348,6 @@ extern SiftStatus bm25a_rs_own_try(MemoryContext cx, void *p, void (*d) (void *)
 extern SiftStatus bm25a_run_in_subxact_try(void (*cb) (void *), void *arg, bool *had_err, SiftErrBuf *e);
 extern Oid bm25a_rel_must_exist(Oid r);
 extern bool bm25a_relid_is_sift_table(Oid r);
-extern SiftStatus bm25a_leaf_sys(int op, Bm25aCall *a, SiftErrBuf *err);
-extern SiftStatus bm25a_leaf_doc(int op, Bm25aCall *a, SiftErrBuf *err);
-extern SiftStatus bm25a_leaf_uniq(int op, Bm25aCall *a, SiftErrBuf *err);
-extern SiftStatus bm25a_leaf_funcs(int op, Bm25aCall *a, SiftErrBuf *err);
-extern SiftStatus bm25a_leaf_build(int op, Bm25aCall *a, SiftErrBuf *err);
-extern SiftStatus bm25a_leaf_extract(int op, Bm25aCall *a, SiftErrBuf *err);
-extern SiftStatus bm25a_leaf_ranges(int op, Bm25aCall *a, SiftErrBuf *err);
-extern SiftStatus bm25a_leaf_cscan(int op, Bm25aCall *a, SiftErrBuf *err);
-extern SiftStatus bm25a_leaf_fb(int op, Bm25aCall *a, SiftErrBuf *err);
-extern SiftStatus bm25a_leaf_facet(int op, Bm25aCall *a, SiftErrBuf *err);
 #include "bm25/runs.h"
 typedef enum SiftBm25ColKind
 {
@@ -478,4 +460,316 @@ extern TupleTableSlot *bm25a_csc_fill_slot(CScanPg *h, float4 sc, float4 max_sc)
 extern bool bm25a_csc_ranked_vis(CScanPg *h, ItemPointer tid);
 extern bool bm25a_csc_verify_kept(void *arg, ItemPointer tid, bool wd, text **doc);
 extern bool bm25a_csc_group_verify(void *arg, ItemPointer tid, bool wd, text **doc, int64 *ks, uint8 *nm);
+
+/* === f2_storage_requests.h === */
+#pragma once
+typedef struct BuildMetadata
+{
+	uint64 value;
+	uint64 reserved_values[5];
+	int64 position;
+	int64 reserved_positions[1];
+	double reserved_costs[2];
+	void * index;
+	void * info;
+	void * descriptor;
+	void * reserved_pointers[7];
+	uint32 oid;
+	uint32 block;
+	uint32 reserved_ids[6];
+	int32 kind;
+	int32 mode;
+	int32 result_code;
+	int32 count;
+	int32 detail;
+	int32 reserved_indices[3];
+} BuildMetadata;
+
+typedef struct BuildRuntime
+{
+	uint64 value;
+	uint64 size;
+	uint64 reserved_values[4];
+	int64 reserved_positions[2];
+	double reserved_costs[2];
+	void * state;
+	void * relation;
+	void * page;
+	void * reserved_pointers[7];
+	uint32 oid;
+	uint32 reserved_ids[7];
+	int32 kind;
+	int32 mode;
+	int32 result_code;
+	int32 count;
+	int32 detail;
+	int32 reserved_indices[3];
+} BuildRuntime;
+
+typedef struct BuildIndex
+{
+	uint64 value;
+	uint64 size;
+	uint64 offset;
+	uint64 reserved_values[3];
+	int64 position;
+	int64 reserved_positions[1];
+	double rows_estimate;
+	double reserved_costs[1];
+	void * heap;
+	void * index;
+	void * info;
+	void * state;
+	void * slot;
+	void * fetch;
+	void * context;
+	void * snapshot;
+	void * worker;
+	void * reserved_pointers[1];
+	uint32 oid;
+	uint32 block;
+	uint32 part_id;
+	uint32 reserved_ids[5];
+	int32 kind;
+	int32 mode;
+	int32 result_code;
+	int32 count;
+	int32 detail;
+	int32 reserved_indices[3];
+} BuildIndex;
+
+typedef struct StageRows
+{
+	uint64 value;
+	uint64 size;
+	uint64 reserved_values[4];
+	int64 reserved_positions[2];
+	double reserved_costs[2];
+	void * relation;
+	void * rows;
+	void * page;
+	void * buffer;
+	void * source;
+	void * target;
+	void * entry;
+	void * reserved_pointers[3];
+	uint32 oid;
+	uint32 block;
+	uint32 part_id;
+	uint32 reserved_ids[5];
+	int32 kind;
+	int32 mode;
+	int32 result_code;
+	int32 count;
+	int32 detail;
+	int32 ordinal;
+	int32 reserved_indices[2];
+} StageRows;
+
+typedef struct DeleteMetadata
+{
+	uint64 value;
+	uint64 size;
+	uint64 reserved_values[4];
+	int64 reserved_positions[2];
+	void * relation;
+	void * state;
+	void * context;
+	void * descriptor;
+	void * reserved_pointers[4];
+	uint32 oid;
+	uint32 block;
+	uint32 part_id;
+	uint32 reserved_ids[5];
+	int32 kind;
+	int32 mode;
+	int32 result_code;
+	int32 count;
+	int32 detail;
+	int32 ordinal;
+	int32 width;
+	int32 status;
+} DeleteMetadata;
+
+typedef struct WriteDeletes
+{
+	uint64 value;
+	uint64 size;
+	uint64 reserved_values[4];
+	int64 reserved_positions[2];
+	void * relation;
+	void * snapshot;
+	void * page;
+	void * records;
+	void * source;
+	void * reserved_pointers[3];
+	uint32 oid;
+	uint32 block;
+	uint32 part_id;
+	uint32 reserved_ids[5];
+	int32 kind;
+	int32 mode;
+	int32 result_code;
+	int32 reserved_indices[5];
+} WriteDeletes;
+
+typedef struct UniqueIndex
+{
+	uint64 value;
+	uint64 size;
+	uint64 offset;
+	uint64 reserved_values[3];
+	int64 reserved_positions[2];
+	void * index;
+	void * heap;
+	void * key;
+	void * slot;
+	void * context;
+	void * values;
+	void * nulls;
+	void * reserved_pointers[1];
+	uint32 oid;
+	uint32 block;
+	uint32 part_id;
+	uint32 reserved_ids[5];
+	int32 kind;
+	int32 mode;
+	int32 result_code;
+	int32 reserved_indices[5];
+} UniqueIndex;
+
+typedef struct StorageMetadata
+{
+	uint64 value;
+	uint64 size;
+	uint64 reserved_values[4];
+	int64 reserved_positions[2];
+	double reserved_costs[2];
+	void * relation;
+	void * name;
+	void * descriptor;
+	void * snapshot;
+	void * owner;
+	void * anchors;
+	void * reserved_pointers[2];
+	uint32 oid;
+	uint32 block;
+	uint32 part_id;
+	uint32 xid;
+	uint32 flags;
+	uint32 reserved_ids[3];
+	int32 kind;
+	int32 mode;
+	int32 result_code;
+	int32 count;
+	int32 detail;
+	int32 ordinal;
+	int32 width;
+	int32 status;
+} StorageMetadata;
+
+typedef struct StoreLayout
+{
+	uint64 value;
+	uint64 reserved_values[5];
+	int64 reserved_positions[2];
+	double reserved_costs[2];
+	void * store;
+	void * host;
+	void * schema;
+	void * kinds;
+	void * columns;
+	void * keys;
+	void * parent;
+	void * metadata;
+	uint32 oid;
+	uint32 block;
+	uint32 reserved_ids[6];
+	int32 kind;
+	int32 mode;
+	int32 result_code;
+	int32 count;
+	int32 detail;
+	int32 ordinal;
+	int32 width;
+	int32 status;
+} StoreLayout;
+
+typedef struct StorageAccess
+{
+	uint64 value;
+	uint64 reserved_values[5];
+	int64 reserved_positions[2];
+	double rows_estimate;
+	double reserved_costs[1];
+	void * relation;
+	void * context;
+	void * result;
+	void * source;
+	void * reserved_pointers[4];
+	uint32 oid;
+	uint32 block;
+	uint32 reserved_ids[6];
+	int32 kind;
+	int32 mode;
+	int32 result_code;
+	int32 count;
+	int32 reserved_indices[4];
+} StorageAccess;
+
+typedef struct PartitionTier
+{
+	uint64 value;
+	uint64 size;
+	uint64 reserved_values[4];
+	int64 position;
+	int64 reserved_positions[1];
+	double reserved_costs[2];
+	void * relation;
+	void * partition;
+	void * data;
+	void * source;
+	void * target;
+	void * reserved_pointers[3];
+	uint32 oid;
+	uint32 block;
+	uint32 part_id;
+	uint32 xid;
+	uint32 flags;
+	uint32 length;
+	uint32 reserved_ids[2];
+	int32 kind;
+	int32 mode;
+	int32 result_code;
+	int32 count;
+	int32 reserved_indices[4];
+} PartitionTier;
+
+typedef struct ColumnProjection
+{
+	uint64 value;
+	uint64 size;
+	uint64 offset;
+	uint64 reserved_values[3];
+	int64 reserved_positions[2];
+	double reserved_costs[2];
+	void * relation;
+	void * index;
+	void * predicate;
+	void * context;
+	void * values;
+	void * columns;
+	void * reserved_pointers[2];
+	uint32 oid;
+	uint32 block;
+	uint32 reserved_ids[6];
+	int32 kind;
+	int32 mode;
+	int32 result_code;
+	int32 count;
+	int32 detail;
+	int32 reserved_indices[3];
+} ColumnProjection;
+
+
 #endif /* SIFT_AGG_EXEC_PG_GROUP_H */

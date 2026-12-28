@@ -18,8 +18,7 @@ use crate::sink::slice::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_abi::HostMemCtx;
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::scan::{PrefetchSpans, SIFT_COLTAG_JNULL, elem_kind_val, poison_parents_from_exc};
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_agg_plan::plan::unnest::cursor::sift_unnest_int_cells;
@@ -42,7 +41,7 @@ pub unsafe fn sift_f2_pull_child_ints(p: *mut c_void, g: c_int, c: c_int) {
                 ptr::from_ref(&gr.lay),
                 c_int::from(pc.int_bits),
                 pc.null_raises,
-                gr.child_data[cu],
+                gr.child_data[cu].cast(),
                 gr.child_valid[cu],
                 poison,
             );
@@ -71,7 +70,7 @@ pub unsafe fn sift_f2_pull_empty_children(p: *mut c_void, g: c_int) {
             } else {
                 pc.vec_type
             };
-            gr.child_data[c] = host_alloc_in(gcx, VEC_PAD, VEC_ALIGN, true);
+            gr.child_data[c] = host_alloc_in(gcx, VEC_PAD, VEC_ALIGN, true).cast();
             gr.child_valid[c] = host_alloc_in(gcx, size_of::<u64>(), 8, true).cast::<u64>();
         }
     }
@@ -126,7 +125,7 @@ unsafe fn decode_child_codes(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
             }
             (*dict).gcx_gen = gcx_gen;
             gr.child_valid[cu] = valid;
-            gr.child_data[cu] = codes.cast::<c_void>();
+            gr.child_data[cu] = codes.cast();
             gr.child_dict[cu] = dict;
             gr.child_type[cu] = SVEC_DICT32;
             pull_stat_add(p, STAT_CHILD_DICT_SPARSE, 1);
@@ -156,7 +155,7 @@ unsafe fn decode_child_codes(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
             }
         }
         gr.child_valid[cu] = valid;
-        gr.child_data[cu] = codes.cast::<c_void>();
+        gr.child_data[cu] = codes.cast();
         gr.child_dict[cu] = dict;
         gr.child_type[cu] = SVEC_DICT32;
         true
@@ -179,7 +178,7 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
         if tmp_data.is_null() || out_data.is_null() || out_valid.is_null() {
             return;
         }
-        gr.child_data[cu] = out_data;
+        gr.child_data[cu] = out_data.cast();
         gr.child_valid[cu] = out_valid;
         gr.child_type[cu] = vtype;
         let zero_cells = |from: usize, to: usize, pad: usize| {
@@ -191,7 +190,7 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
         let mut filled = 0usize;
         let mut tv = [0u64; VEC_WORDS];
         let mut tmp = CSiftVec {
-            data: tmp_data,
+            data: tmp_data.cast(),
             valid: tv.as_mut_ptr(),
             nan: ptr::null(),
             len: 0,
@@ -211,7 +210,7 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
             *ncur_ptr = cur_idx + 1;
             let ccur = pull_field::<*mut u8>(p, OFF_CHILD_CUR)
                 .add((cur_idx as usize) * SIFT_GRAN_VEC_CURSOR_SIZE)
-                .cast::<c_void>();
+                .cast();
             let gv = p.byte_add(OFF_GV);
             sift_f2as_pg_vec_cursor_open(
                 gv,
@@ -324,7 +323,7 @@ unsafe fn decode_child_kinds(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
         if !valid.is_null() && words > 0 {
             ptr::write_bytes(valid.cast::<u8>(), 0xff, words * size_of::<u64>());
         }
-        gr.child_data[cu] = kind.cast::<c_void>();
+        gr.child_data[cu] = kind.cast();
         gr.child_valid[cu] = valid;
         gr.child_type[cu] = SVEC_I64;
     }
@@ -476,7 +475,7 @@ pub(crate) unsafe fn pull_next_granule_impl(p: *mut c_void, err: *mut SiftErrBuf
             while *ahead_n_ptr < (SIFT_PF_WINDOW_GRANULES as i32) {
                 let mut has_next = false;
                 let _ = crate::guard::run_ffi(err, || {
-                    sift_rs_f2_pull_prune_next(prune, &mut g, stats, &mut has_next)
+                    sift_rs_f2_pull_prune_next(prune.cast(), &mut g, stats.cast(), &mut has_next)
                 });
                 if err_failed(err) || !has_next {
                     break;

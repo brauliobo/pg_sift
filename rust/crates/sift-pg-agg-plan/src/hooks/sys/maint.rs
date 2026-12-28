@@ -6,14 +6,14 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn host_check_interrupts_try(err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe ] unsafe fn host_cut_free_end_try(ops: *const sift_abi::HostMaintOps, index: *mut sift_abi::HostRel, released: bool, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe ] unsafe fn host_dir_snap_info_try(index: *mut sift_abi::HostRel, out: *mut crate::plan::maint::orch::DirSnapInfo, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    [unsafe ] unsafe fn host_errctx_pop(ctx: *mut core::ffi::c_void);
-    [unsafe ] unsafe fn host_errctx_push(ctx: *mut core::ffi::c_void, index: *mut sift_abi::HostRel);
+    [unsafe ] unsafe fn host_errctx_pop(ctx: *mut sift_abi::PgNode);
+    [unsafe ] unsafe fn host_errctx_push(ctx: *mut sift_abi::PgNode, index: *mut sift_abi::HostRel);
     [unsafe ] unsafe fn host_imm_extents_try(index: *mut sift_abi::HostRel, seg: *const sift_pg_base::abi::engine::CSiftSegEntry, ext_out: *mut *const sift_abi::ffi::CSiftExtent, k_out: *mut core::ffi::c_int, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe ] unsafe fn host_lock_try(index: *mut sift_abi::HostRel, wait: bool, mode: core::ffi::c_int, got_out: *mut bool, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe ] unsafe fn host_log_rewrite_try(index: *mut sift_abi::HostRel, all: bool, why: *const core::ffi::c_char, start_us: i64, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe ] unsafe fn host_log_stall_try(index: *mut sift_abi::HostRel, start_us: i64, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe ] unsafe fn host_merge_next_try(ops: *const sift_abi::HostMaintOps, index: *mut sift_abi::HostRel, force: bool, goal: core::ffi::c_int, propagate: bool, busy_out: *mut u64, res_out: *mut core::ffi::c_int, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    [unsafe ] unsafe fn host_mops_is_index_try(ops: *const core::ffi::c_void, index: *mut sift_abi::HostRel, out: *mut bool, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+    [unsafe ] unsafe fn host_mops_is_index_try(ops: *const sift_abi::PgNode, index: *mut sift_abi::HostRel, out: *mut bool, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [] safe fn host_note_wait_done(start_us: i64);
     [] safe fn host_now_us() -> i64;
     [unsafe ] unsafe fn host_page_unlock(index: *mut sift_abi::HostRel, mode: core::ffi::c_int);

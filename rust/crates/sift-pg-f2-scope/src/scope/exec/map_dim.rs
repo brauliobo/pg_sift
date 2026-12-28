@@ -1,11 +1,10 @@
-use crate::f2::scope::common::SIFT_SCOPE_LAYOUT_MEAS;
 use crate::f2::scope::common::{
-    Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, check_interrupts,
+    Datum, SIFT_SCOPE_LAYOUT_MEAS, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, check_interrupts,
     pg_scope_phase_visit_map_dim, read_agg_desc, read_spec_info, scope_rec_size, scope_rec_view,
 };
 use crate::f2::scope::exec::dimension_filter::{
-    SiftF2ScopeExtFilterMatchesArgs, SiftRsScopeResolveDimOutArgs, sift_f2_scope_ext_cell_matches,
-    sift_f2_scope_ext_filter_matches, sift_rs_scope_resolve_dim_out,
+    SiftRsScopeResolveDimOutArgs, sift_f2_scope_ext_cell_matches, sift_f2_scope_ext_filter_matches,
+    sift_rs_scope_resolve_dim_out,
 };
 use crate::f2::scope::exec::dimensions::sift_f2_scope_ext_bin_cnt;
 use crate::f2::scope::exec::map_each::{
@@ -14,6 +13,7 @@ use crate::f2::scope::exec::map_each::{
     sift_rs_scope_can_ent_month_dist,
 };
 pub(crate) use crate::f2::scope::exec::run::execution::*;
+use crate::scope::exec::dimension_filter::SiftF2ScopeExtFilterMatchesArgs;
 use crate::shared::{
     SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC,
     SiftScopeShapeC,
@@ -86,7 +86,10 @@ pub(super) fn group_datums_eq(
     }
     Ok(true)
 }
-pub(super) fn read_aggs_desc(sp: *const c_void, naggs: usize) -> Vec<ScopeAggDesc> {
+pub(super) fn read_aggs_desc(
+    sp: *const sift_abi::handles::SiftAggSpec,
+    naggs: usize,
+) -> Vec<ScopeAggDesc> {
     let mut aggs_desc = Vec::with_capacity(naggs);
     for j in 0..naggs {
         let mut ad = ScopeAggDesc::default();
@@ -96,7 +99,7 @@ pub(super) fn read_aggs_desc(sp: *const c_void, naggs: usize) -> Vec<ScopeAggDes
     aggs_desc
 }
 pub(super) fn setup_dim_view(
-    sp: *const c_void,
+    sp: *const sift_abi::handles::SiftAggSpec,
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     cube: *const SiftScopeCubeAccC,
 ) -> Option<(*const SiftScopeDimC, u32, [i32; SIFT_SCOPE_DIMS_CAP], bool)> {
@@ -128,7 +131,7 @@ pub(super) struct EntMonthDistPrep {
     pub(super) nent: u32,
 }
 pub(super) fn query_ent_month_dist(
-    sp: *const c_void,
+    sp: *const sift_abi::handles::SiftAggSpec,
     sc: *mut HostScope,
     w: *const ScopeMonthWindowC,
     grain: u32,
@@ -190,7 +193,7 @@ pub(super) fn prepare_gone_checked(
 }
 pub(super) fn for_each_ent_month_cube(
     sc: *mut HostScope,
-    sp: *const c_void,
+    sp: *const sift_abi::handles::SiftAggSpec,
     prep: &EntMonthDistPrep,
     cube: *const SiftScopeCubeAccC,
     scratch_name: &'static core::ffi::CStr,
@@ -255,7 +258,7 @@ pub(super) fn for_each_ent_month_cube(
     }
 }
 pub(super) struct MatchAndResolveDimCellArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(super) sp: *const c_void,
+    pub(super) sp: *const sift_abi::handles::SiftAggSpec,
     pub(super) sc: *mut HostScope,
     pub(super) dx: *const c_void,
     pub(super) ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
@@ -309,7 +312,7 @@ pub(super) fn match_and_resolve_dim_cell(
     }
 }
 pub(super) struct BumpFilteredDistAggArgs<'a0, 'a1> {
-    pub(super) sp: *const c_void,
+    pub(super) sp: *const sift_abi::handles::SiftAggSpec,
     pub(super) sc: *const HostScope,
     pub(super) dx: *const c_void,
     pub(super) ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
@@ -488,7 +491,7 @@ fn find_map_dim_bucket(
     Ok(Some(idx))
 }
 struct CountDimDistinctArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    sp: *const c_void,
+    sp: *const sift_abi::handles::SiftAggSpec,
     info: &'a0 ScopeSpecInfo,
     aggs_desc: &'a1 [ScopeAggDesc],
     sc: *mut HostScope,
@@ -646,7 +649,7 @@ fn count_dim_distinct(
 }
 #[derive(Debug)]
 pub struct SiftRsScopeMapDimEmitArgs {
-    pub sp: *const c_void,
+    pub sp: *const sift_abi::handles::SiftAggSpec,
     pub sc: *mut HostScope,
     pub dx: *const c_void,
     pub ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
@@ -678,7 +681,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
     unsafe {
         pg_scope_phase_visit_map_dim();
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp, sc, &mut info);
+        read_spec_info(sp.cast(), sc, &mut info);
         let c = &*cube;
         if info.nmap_active == 0 || c.row_count == 0 {
             return emit_empty_map(sp.cast(), key, emit_fn, arg, &mut *err);

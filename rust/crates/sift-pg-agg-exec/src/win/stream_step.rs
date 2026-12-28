@@ -446,7 +446,7 @@ pub struct SiftRsWindowCreateArgs {
     pub max_bytes: u64,
     pub next: Option<WinNextFn>,
     pub skip: Option<WinSkipFn>,
-    pub src: *mut c_void,
+    pub src: *mut u8,
     pub emit: Option<WinEmitFn>,
     pub emit_arg: *mut c_void,
     pub out: *mut *mut CSiftWindowExec,
@@ -537,7 +537,7 @@ pub unsafe fn sift_rs_window_create(
                 cxt,
                 spec,
                 w.max_bytes,
-                &mut w.fb,
+                (&raw mut w.fb).cast(),
                 err
             ));
             w.frame_row = alloc_or_oom!(w.row_size, 16, true).cast();
@@ -652,7 +652,7 @@ pub unsafe fn sift_window_free(w_ptr: *mut CSiftWindowExec) {
             sift_host_buffile_close(w.spill);
         }
         for p in [
-            w.frame_row.cast::<c_void>(),
+            w.frame_row.cast::<u8>(),
             w.replay.cast(),
             w.distinct_row.cast(),
             w.ring.cast(),

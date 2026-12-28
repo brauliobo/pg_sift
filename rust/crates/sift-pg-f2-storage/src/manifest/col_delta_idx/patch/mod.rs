@@ -217,7 +217,7 @@ pub unsafe fn sift_rs_cdi_remap_tids(
     unsafe { remap_tids_inner(gm, tids, n) }
 }
 unsafe fn resize_elem_arr_inner(
-    src: *const c_void,
+    src: *const u8,
     esz: usize,
     off: u32,
     old_cnt: u32,
@@ -247,7 +247,7 @@ unsafe fn resize_elem_arr_inner(
 }
 #[derive(Debug)]
 pub struct SiftRsCdiResizeElemArrArgs<'a0> {
-    pub src: *const c_void,
+    pub src: *const u8,
     pub esz: usize,
     pub off: u32,
     pub old_cnt: u32,

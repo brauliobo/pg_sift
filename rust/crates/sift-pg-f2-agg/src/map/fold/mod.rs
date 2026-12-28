@@ -22,7 +22,7 @@ use crate::preagg::live::{CLiveGran, CLivePartDict};
 use crate::preagg::scope::{CSiftPreaggGroupHdr, sift_agg_preagg_scope_cell_mult};
 use crate::source::totals::CAggAcc;
 pub(crate) use batch::{prep_batch_rs, sift_pg_map_chunk_cx};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 pub(crate) use dist_plan::*;
 use sift_abi::SiftErrBuf;
@@ -241,14 +241,14 @@ unsafe fn cell_acc_impl(
             let pm = grp
                 .byte_add(144 + (meas as usize) * 48)
                 .cast::<CSiftPreaggMeasure>();
-            let a = (*mr.spec).agg.add(j).cast::<c_void>();
-            if !crate::preagg::cells::sift_agg_preagg_try_meas_acc(a, pm, out) {
+            let a = (*mr.spec).agg.add(j).cast::<u8>();
+            if !crate::preagg::cells::sift_agg_preagg_try_meas_acc(a.cast(), pm, out) {
                 sift_pg_map_float_overflow(err);
                 return;
             }
         }
         if mr.scope_mult > 1 && meas != MAP_ROWS_COUNT {
-            let call = (*mr.spec).agg.add(j).cast::<c_void>();
+            let call = (*mr.spec).agg.add(j).cast::<u8>();
             let _ = sift_agg_scope_scale_acc(call.cast(), out, mr.scope_mult);
         }
         let _ = cd;

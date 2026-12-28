@@ -430,7 +430,7 @@ impl Default for crate::types::CSiftManifestEdit {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftManifestPublish {
-    pub lock: *mut c_void,
+    pub lock: *mut sift_abi::handles::LWLock,
     pub holdoff: u32,
     pub _pad: u32,
 }
@@ -563,7 +563,7 @@ pub struct CSiftF2Counts {
     pub slabs: i64,
     pub partitions: c_int,
 }
-pub type SiftF2PartitionFn = unsafe fn(
+pub type SiftF2PartitionFn = unsafe extern "C" fn(
     rel: *mut HostRel,
     entry: *const sift_f2_manifest::wire::SiftPartitionEntry,
     tail: *const crate::types::CSiftPartTailView,
@@ -619,3 +619,10 @@ pub struct CSiftXlPartTailSet {
 sift_pg_base::from_zeros!(CSiftXlPartTailSet);
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftXlPartTailSet>() == 208);
 pub const SIFT_PART_TAIL_SIZE: usize = 208;
+pub type ManifestPartVisit = unsafe extern "C" fn(
+    *mut sift_abi::HostRel,
+    *const sift_f2_manifest::wire::SiftPartitionEntry,
+    *const crate::types::CSiftPartTailView,
+    u64,
+    *mut core::ffi::c_void,
+) -> bool;

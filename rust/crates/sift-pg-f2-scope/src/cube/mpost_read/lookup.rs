@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                     ptr::from_ref(&oldr.member_postings),
                     h.parts_off + (pi as u64) * psz,
                     psz,
-                    ptr::from_mut(&mut phdrs[pi]).cast::<c_void>(),
+                    ptr::from_mut(&mut phdrs[pi]).cast(),
                     err,
                 );
                 if !status.is_ok() {
@@ -195,7 +195,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 if layouts[pi].ngranules != phdrs[pi].ngranules
                     || layouts[pi].gen_hash != phdrs[pi].part_gen_hash
                 {
-                    pfree(layouts[pi].spans.cast::<c_void>());
+                    pfree(layouts[pi].spans.cast::<u8>());
                     layouts[pi].spans = ptr::null_mut();
                     continue;
                 }
@@ -236,7 +236,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                         rdep_raw,
                         u64::from(h.reserved),
                         mem,
-                        ptr::from_mut(&mut rctx).cast::<c_void>(),
+                        ptr::from_mut(&mut rctx).cast(),
                         err,
                     );
                     if !st.is_ok() {

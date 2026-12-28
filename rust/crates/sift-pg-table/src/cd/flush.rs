@@ -58,10 +58,10 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
         let mut lo = 0;
         while lo < nlive {
             sift_pg_base::pg::check_interrupts()?;
-            let part_id = cdf_item_part_id(cd, ord, lo);
+            let part_id = cdf_item_part_id(cd.cast_const().cast(), ord, lo);
             let mut hi = lo;
             while hi < nlive {
-                if cdf_item_part_id(cd, ord, hi) != part_id {
+                if cdf_item_part_id(cd.cast_const().cast(), ord, hi) != part_id {
                     break;
                 }
                 hi += 1;
@@ -73,7 +73,7 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
                 rel,
                 store_p: store,
                 ts: st_ptr,
-                cd_p: cd,
+                cd_p: cd.cast(),
                 ord,
                 lo,
                 hi,
@@ -108,7 +108,7 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
             regroup_stage_blocks(cd, pressure, &mut ord, &mut nlive, &mut pages, &mut npages)?;
             lo = 0;
         }
-        cdf_compact_stage_try(cd, pressure)?;
+        cdf_compact_stage_try(cd.cast(), pressure)?;
         cdf_conflict_in_try(rel, pages, npages)?;
         Ok(())
     }

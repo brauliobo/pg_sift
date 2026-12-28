@@ -13,10 +13,19 @@ pub const SYS_SHM: SysShmHooks = SysShmHooks {
             a5: *mut core::ffi::c_void,
         ) -> bool {
             unsafe {
-                crate::sys::shm::dhash::sift_shm_dhash_insert_capped(a0.cast(), a1, a2, a3, a4, a5)
+                crate::sys::shm::dhash::sift_shm_dhash_insert_capped(
+                    a0.cast(),
+                    a1.cast(),
+                    a2,
+                    a3,
+                    a4,
+                    a5,
+                )
             }
         }
-        sift_shm_dhash_insert_capped
+        |a0, a1, a2, a3, a4, a5| unsafe {
+            sift_shm_dhash_insert_capped(a0.cast(), a1.cast(), a2, a3, a4, a5.cast())
+        }
     },
     sift_shm_dhash_visit: {
         unsafe fn sift_shm_dhash_visit(
@@ -26,7 +35,9 @@ pub const SYS_SHM: SysShmHooks = SysShmHooks {
             visit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *mut core::ffi::c_void)>,
             arg: *mut core::ffi::c_void,
         ) -> bool {
-            unsafe { crate::sys::shm::dhash::sift_shm_dhash_visit(a0.cast(), a1, a2, visit, arg) }
+            unsafe {
+                crate::sys::shm::dhash::sift_shm_dhash_visit(a0.cast(), a1.cast(), a2, visit, arg)
+            }
         }
         sift_shm_dhash_visit
     },

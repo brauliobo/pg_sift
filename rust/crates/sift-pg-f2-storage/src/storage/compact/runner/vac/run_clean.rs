@@ -356,7 +356,7 @@ pub(crate) unsafe fn end_run(v: *mut RunHostCtx, meta: &CSiftColMeta, lock_skipp
             (*vr.stats).tuples_removed,
             lock_skipped,
         );
-        sift_f2_trace_end(vr.tr);
+        sift_f2_trace_end(vr.tr.cast());
         sift_f2_pace_pay();
     }
 }

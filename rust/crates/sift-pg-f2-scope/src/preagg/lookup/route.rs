@@ -1,5 +1,7 @@
-use crate::host::{sift_f2_step_budget, sift_maint_step_active, sift_maint_step_spent};
-use crate::host::{sift_rdep_validate, sift_rdep_validate_header};
+use crate::host::{
+    sift_f2_step_budget, sift_maint_step_active, sift_maint_step_spent, sift_rdep_validate,
+    sift_rdep_validate_header,
+};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
@@ -63,7 +65,10 @@ pub unsafe fn sift_lookup_route_validate_header(sec: *const c_void, len: u64) ->
             return c"the lookup routing reverse postings lie outside the section".as_ptr();
         }
         return unsafe {
-            sift_rdep_validate_header(sec.byte_add(h.rdep_off as usize), u64::from(h.rdep_len))
+            sift_rdep_validate_header(
+                (sec.byte_add(h.rdep_off as usize)).cast(),
+                u64::from(h.rdep_len),
+            )
         };
     }
     if h.rdep_off != 0 || gens_end > len {
@@ -89,7 +94,10 @@ pub unsafe extern "C" fn sift_lookup_route_validate(sec: *const c_void, len: u64
             }
         }
         if h.rdep_len > 0 {
-            return sift_rdep_validate(sec.byte_add(h.rdep_off as usize), u64::from(h.rdep_len));
+            return sift_rdep_validate(
+                (sec.byte_add(h.rdep_off as usize)).cast(),
+                u64::from(h.rdep_len),
+            );
         }
         ptr::null()
     }

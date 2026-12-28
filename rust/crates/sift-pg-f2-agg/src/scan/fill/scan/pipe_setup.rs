@@ -153,7 +153,8 @@ pub(crate) unsafe fn setup_pipe(
                 VEC_LEN * size_of::<u64>() + SIFT_VEC_PAD,
                 SIFT_VEC_ALIGN,
                 false,
-            );
+            )
+            .cast();
         }
         let pipe = sift_pg_scan_setup_op(
             3,

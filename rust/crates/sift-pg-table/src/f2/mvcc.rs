@@ -1,5 +1,4 @@
-use crate::common::SIFT_TBL_OFFMASK_WORDS;
-use crate::common::{SNAPSHOT_DIRTY, SNAPSHOT_MVCC, err_from_buf};
+use crate::common::{SIFT_TBL_OFFMASK_WORDS, SNAPSHOT_DIRTY, SNAPSHOT_MVCC, err_from_buf};
 use crate::host::{sift_cache_scan_bytes, sift_pdel_idx_free};
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -29,10 +28,10 @@ pub unsafe fn sift_rs_tbl_f2_vis_begin(
         c.set(e);
         e
     });
-    unsafe { vis_begin_init(v, rel, snap, next_epoch) };
+    unsafe { vis_begin_init(v.cast(), rel, snap, next_epoch) };
 }
 pub unsafe fn sift_rs_tbl_f2_delta_visible(v: *mut c_void, xmin: u32, cid: u32) -> bool {
-    unsafe { delta_visible(v, xmin, cid) }
+    unsafe { delta_visible(v.cast(), xmin, cid) }
 }
 pub unsafe fn sift_rs_tbl_f2_vis_row(
     v: *mut c_void,
@@ -51,16 +50,14 @@ pub unsafe fn sift_rs_tbl_f2_vis_granule(
     sel: *mut u64,
     out: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut ins = 0u16;
-        (vis_inserts_try(v, gb, sel, &mut ins))?;
-        if ins == 0 {
-            *out = 0;
-            return Ok(());
-        }
-        vis_deletes_try(v, gb, pdel, sel, out)?;
-        Ok(())
+    let mut ins = 0u16;
+    unsafe { vis_inserts_try(v.cast(), gb.cast(), sel, &mut ins) }?;
+    if ins == 0 {
+        unsafe { *out = 0 };
+        return Ok(());
     }
+    unsafe { vis_deletes_try(v.cast(), gb.cast(), pdel.cast(), sel, out) }?;
+    Ok(())
 }
 #[derive(Debug)]
 pub struct SiftRsTblF2VisScanDirtyRowArgs<'a0, 'a1, 'a2> {
@@ -89,23 +86,35 @@ pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
         out,
     }: SiftRsTblF2VisScanDirtyRowArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *use_relocated = false;
-        let (mut retry, mut vis_ok) = (false, false);
-        if manifest_ver != 0 {
-            (vis_dirty_point_try(v, gb, row, entry, manifest_ver, &mut retry, &mut vis_ok))?;
-            if vis_ok {
-                *out = true;
-                return Ok(());
-            }
-            if !retry {
-                *out = false;
-                return Ok(());
-            }
+    *use_relocated = false;
+    let mut retry = false;
+    let mut vis_ok = false;
+    if manifest_ver != 0 {
+        unsafe {
+            vis_dirty_point_try(
+                v.cast(),
+                gb,
+                row,
+                entry,
+                manifest_ver,
+                &mut retry,
+                &mut vis_ok,
+            )
+        }?;
+        if vis_ok {
+            *out = true;
+            return Ok(());
         }
-        let tid = gbuf_tid_at(gb, row);
-        let (mut waiting, mut found) = (false, false);
-        (locate_visible_try(LocateVisibleTryArgs {
+        if !retry {
+            *out = false;
+            return Ok(());
+        }
+    }
+    let tid = unsafe { gbuf_tid_at(gb, row) };
+    let mut waiting = false;
+    let mut found = false;
+    unsafe {
+        locate_visible_try(LocateVisibleTryArgs {
             rel,
             store,
             tid,
@@ -116,21 +125,21 @@ pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
             waiting: &mut waiting,
             packed: ptr::null_mut(),
             ok_out: &mut found,
-        }))?;
-        if found && !waiting {
-            *use_relocated = true;
-            *out = true;
-        } else {
-            *out = false;
-        }
-        let _ = (
-            SNAPSHOT_MVCC,
-            SNAPSHOT_DIRTY,
-            SIFT_DV_MASK_WORDS,
-            SIFT_TBL_OFFMASK_WORDS,
-        );
-        Ok(())
+        })
+    }?;
+    if found && !waiting {
+        *use_relocated = true;
+        *out = true;
+    } else {
+        *out = false;
     }
+    let _ = (
+        SNAPSHOT_MVCC,
+        SNAPSHOT_DIRTY,
+        SIFT_DV_MASK_WORDS,
+        SIFT_TBL_OFFMASK_WORDS,
+    );
+    Ok(())
 }
 pub unsafe fn sift_rs_tbl_f2_predicate_scan(
     rel: *mut HostRel,
@@ -148,30 +157,31 @@ unsafe extern "C" fn page_pdel_reset_cb(arg: *mut c_void) {
     }
 }
 pub unsafe fn sift_rs_mv_page_pdel_get(
-    pdel_ptr: *mut c_void,
+    pdel_ptr: *mut SiftTblPagePdelRs,
     part_id: u64,
     pd_head: u32,
     vis: *mut c_void,
     cx: *mut sift_abi::HostMemCtx,
     idx_out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
+    let pdel = unsafe { &mut *pdel_ptr.cast::<SiftTblPagePdelRs>() };
+    let key = (part_id, pd_head);
+    if let Some(idx) = pdel.cache.touch_get(key) {
+        *idx_out = idx;
+        return Ok(());
+    }
+    let mut index = ptr::null_mut();
+    let mut bytes: usize = 0;
+    unsafe { pdel_build_in_try(vis.cast(), part_id, pd_head, cx, &mut index, &mut bytes) }?;
+    let limit = sift_cache_scan_bytes();
+    let evicted = pdel.cache.insert_within_budget(key, index, bytes, limit);
     unsafe {
-        let pdel = &mut *pdel_ptr.cast::<SiftTblPagePdelRs>();
-        let key = (part_id, pd_head);
-        if let Some(idx) = pdel.cache.touch_get(key) {
-            *idx_out = idx;
-            return Ok(());
-        }
-        let (mut index, mut bytes) = (ptr::null_mut(), 0usize);
-        (pdel_build_in_try(vis, part_id, pd_head, cx, &mut index, &mut bytes))?;
-        let limit = sift_cache_scan_bytes();
-        let evicted = pdel.cache.insert_within_budget(key, index, bytes, limit);
         for old_idx in evicted {
             sift_pdel_idx_free(old_idx);
         }
         *idx_out = index;
-        Ok(())
     }
+    Ok(())
 }
 pub unsafe fn sift_rs_tbl_f2_filter_page(
     vis: *mut c_void,
@@ -184,7 +194,7 @@ pub unsafe fn sift_rs_tbl_f2_filter_page(
         let mut eb = SiftErrBuf::default();
         let mut pdel_ptr = *pdel_slot;
         if pdel_ptr.is_null() {
-            let boxed = Box::into_raw(Box::new(SiftTblPagePdelRs::default())).cast::<c_void>();
+            let boxed = Box::into_raw(Box::new(SiftTblPagePdelRs::default())).cast();
             let st =
                 crate::types::sift_host_mcxt_register_cb(cx, page_pdel_reset_cb, boxed, &mut eb);
             if st != SiftStatus::Ok {
@@ -194,7 +204,7 @@ pub unsafe fn sift_rs_tbl_f2_filter_page(
             pdel_ptr = boxed;
             *pdel_slot = pdel_ptr;
         }
-        filter_page_visit_try(vis, vblock, offmask, pdel_ptr, cx)?;
+        filter_page_visit_try(vis.cast(), vblock, offmask, pdel_ptr, cx)?;
         Ok(())
     }
 }

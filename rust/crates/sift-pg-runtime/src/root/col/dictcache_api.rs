@@ -17,6 +17,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::HostMemCtx;
+use sift_abi::handles::{SegGOrdHead, SiftColSegment};
 use std::collections::HashSet;
 const CDICT_SLOT_BYTES: usize = 20;
 const CDICT_DEFAULT_BUDGET_BYTES: usize = 32 * 1024 * 1024;
@@ -52,7 +53,7 @@ pub fn sift_cdict_cache_bytes() -> usize {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdict_retire(
-    index: *const c_void,
+    index: *const sift_abi::HostRel,
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
 ) {
     unsafe {
@@ -123,17 +124,17 @@ pub unsafe extern "C" fn sift_cdict_retire(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_head_find(
-    index: *const c_void,
-    entry: *const c_void,
-    h: *const c_void,
+    index: *const sift_abi::HostRel,
+    entry: *const sift_abi::handles::SiftSegEntry,
+    h: *const sift_abi::handles::SiftSegHeaderData,
     mcxt: *mut HostMemCtx,
-) -> *const c_void {
+) -> *const sift_abi::handles::SegHead {
     unsafe {
         if state().lock().map_or(true, |st| !st.registered) {
             return ptr::null();
         }
         let mut k = DictKey::default();
-        sift_flip7_dc_entry_key(index, entry, HEAD_COL, u32::MAX, &mut k);
+        sift_flip7_dc_entry_key(index, entry.cast(), HEAD_COL, u32::MAX, &mut k);
         let matched = {
             let Ok(st) = state().lock() else {
                 return ptr::null();
@@ -141,13 +142,13 @@ pub unsafe extern "C" fn sift_cseg_head_find(
             st.entries
                 .get(&k)
                 .and_then(|id| st.by_id.get(id))
-                .map(|e| e.obj as *const c_void)
+                .map(|e| e.obj as *const u8)
         };
         let Some(hd) = matched else {
             sift_flip7_dc_note_hit(false);
             return ptr::null();
         };
-        if !sift_flip7_dc_head_matches(hd, h) {
+        if !sift_flip7_dc_head_matches(hd.cast(), h.cast()) {
             sift_flip7_dc_note_hit(true);
             return ptr::null();
         }
@@ -158,15 +159,15 @@ pub unsafe extern "C" fn sift_cseg_head_find(
         sift_cdict_cache_stats
             .head_hits
             .fetch_add(1, Ordering::Relaxed);
-        pinned
+        pinned.cast()
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_head_keep(
-    index: *const c_void,
-    entry: *const c_void,
+    index: *const sift_abi::HostRel,
+    entry: *const sift_abi::handles::SiftSegEntry,
     cx: *mut HostMemCtx,
-    hd: *mut c_void,
+    hd: *mut sift_abi::handles::SegHead,
     mcxt: *mut HostMemCtx,
 ) {
     #[cfg(feature = "testing")]
@@ -174,8 +175,8 @@ pub unsafe extern "C" fn sift_cseg_head_keep(
         .head_loads
         .fetch_add(1, Ordering::Relaxed);
     let mut k = DictKey::default();
-    unsafe { sift_flip7_dc_entry_key(index, entry, HEAD_COL, u32::MAX, &mut k) };
-    obj_keep(k, cx, hd, mcxt);
+    unsafe { sift_flip7_dc_entry_key(index, entry.cast(), HEAD_COL, u32::MAX, &mut k) };
+    obj_keep(k, cx, hd.cast(), mcxt);
 }
 unsafe fn leaf_find(seg: *const c_void, col: c_int, unit: u32) -> *mut c_void {
     if state().lock().map_or(true, |st| !st.registered) {
@@ -183,7 +184,7 @@ unsafe fn leaf_find(seg: *const c_void, col: c_int, unit: u32) -> *mut c_void {
     }
     let mut k = DictKey::default();
     let mut mcxt = ptr::null_mut();
-    unsafe { sift_flip7_dc_seg_key(seg, col, unit, &mut k, &mut mcxt) };
+    unsafe { sift_flip7_dc_seg_key(seg.cast(), col, unit, &mut k, &mut mcxt) };
     find_and_pin(&k, mcxt).unwrap_or(ptr::null_mut())
 }
 unsafe fn leaf_keep(
@@ -195,60 +196,72 @@ unsafe fn leaf_keep(
 ) {
     let mut k = DictKey::default();
     let mut mcxt = ptr::null_mut();
-    unsafe { sift_flip7_dc_seg_key(seg, col, unit, &mut k, &mut mcxt) };
+    unsafe { sift_flip7_dc_seg_key(seg.cast(), col, unit, &mut k, &mut mcxt) };
     obj_keep(k, cx, obj, mcxt);
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_zones_find(seg: *const c_void, col: c_int) -> *mut c_void {
-    let z = unsafe { leaf_find(seg, col, ZONES_UNIT) };
+pub unsafe extern "C" fn sift_cseg_zones_find(
+    seg: *const SiftColSegment,
+    col: c_int,
+) -> *mut sift_abi::handles::ZoneArrays {
+    let z = unsafe { leaf_find(seg.cast(), col, ZONES_UNIT) };
     #[cfg(feature = "testing")]
     if !z.is_null() {
         sift_cdict_cache_stats
             .zone_hits
             .fetch_add(1, Ordering::Relaxed);
     }
-    z
+    z.cast()
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_zones_keep(
-    seg: *const c_void,
+    seg: *const SiftColSegment,
     col: c_int,
     cx: *mut HostMemCtx,
-    z: *mut c_void,
+    z: *mut sift_abi::handles::ZoneArrays,
 ) {
     #[cfg(feature = "testing")]
     sift_cdict_cache_stats
         .zone_loads
         .fetch_add(1, Ordering::Relaxed);
-    unsafe { leaf_keep(seg, col, ZONES_UNIT, cx, z) };
+    unsafe { leaf_keep(seg.cast(), col, ZONES_UNIT, cx, z.cast()) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_pts_find(seg: *const c_void) -> *mut c_void {
-    unsafe { leaf_find(seg, HEAD_COL, PTS_UNIT) }
+pub unsafe extern "C" fn sift_cseg_pts_find(
+    seg: *const SiftColSegment,
+) -> *mut sift_abi::handles::SegPts {
+    unsafe { leaf_find(seg.cast(), HEAD_COL, PTS_UNIT).cast() }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_pts_keep(
-    seg: *const c_void,
+    seg: *const SiftColSegment,
     cx: *mut HostMemCtx,
-    p: *mut c_void,
+    p: *mut sift_abi::handles::SegPts,
 ) {
-    unsafe { leaf_keep(seg, HEAD_COL, PTS_UNIT, cx, p) };
+    unsafe { leaf_keep(seg.cast(), HEAD_COL, PTS_UNIT, cx, p.cast()) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_gordh_find(seg: *const c_void, col: c_int) -> *mut c_void {
-    unsafe { leaf_find(seg, col, GORDH_UNIT) }
+pub unsafe extern "C" fn sift_cseg_gordh_find(
+    seg: *const SiftColSegment,
+    col: c_int,
+) -> *mut SegGOrdHead {
+    unsafe { leaf_find(seg.cast(), col, GORDH_UNIT).cast() }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_gordh_keep(
-    seg: *const c_void,
+    seg: *const SiftColSegment,
     col: c_int,
     cx: *mut HostMemCtx,
-    h: *mut c_void,
+    h: *mut SegGOrdHead,
 ) {
-    unsafe { leaf_keep(seg, col, GORDH_UNIT, cx, h) };
+    unsafe { leaf_keep(seg.cast(), col, GORDH_UNIT, cx, h.cast()) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_gordh_grew(seg: *const c_void, col: c_int, bytes: usize) {
+pub unsafe extern "C" fn sift_cseg_gordh_grew(
+    seg: *const SiftColSegment,
+    col: c_int,
+    bytes: usize,
+) {
     let mut k = DictKey::default();
     let mut mcxt = ptr::null_mut();
     unsafe { sift_flip7_dc_seg_key(seg, col, GORDH_UNIT, &mut k, &mut mcxt) };
@@ -289,23 +302,26 @@ pub unsafe extern "C" fn sift_cseg_gordh_grew(seg: *const c_void, col: c_int, by
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_sets_find(seg: *const c_void, col: c_int) -> *mut c_void {
-    unsafe { leaf_find(seg, col, SETS_UNIT) }
+pub unsafe extern "C" fn sift_cseg_sets_find(
+    seg: *const SiftColSegment,
+    col: c_int,
+) -> *mut c_void {
+    unsafe { leaf_find(seg.cast(), col, SETS_UNIT) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_sets_keep(
-    seg: *const c_void,
+    seg: *const SiftColSegment,
     col: c_int,
     cx: *mut HostMemCtx,
     sets: *mut c_void,
 ) {
-    unsafe { leaf_keep(seg, col, SETS_UNIT, cx, sets) };
+    unsafe { leaf_keep(seg.cast(), col, SETS_UNIT, cx, sets) };
 }
 unsafe fn with_ask_ent<R>(seg: *const c_void, col: c_int, f: impl FnOnce(&mut AskEnt) -> R) -> R {
     let _ = ensure_init();
     let mut k = DictKey::default();
     let mut mcxt = ptr::null_mut();
-    unsafe { sift_flip7_dc_seg_key(seg, col, u32::MAX, &mut k, &mut mcxt) };
+    unsafe { sift_flip7_dc_seg_key(seg.cast(), col, u32::MAX, &mut k, &mut mcxt) };
     let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
     if guard.asks.len() >= DICT_ASKS_KEPT && !guard.asks.contains_key(&k) {
         guard.asks.clear();
@@ -314,26 +330,30 @@ unsafe fn with_ask_ent<R>(seg: *const c_void, col: c_int, f: impl FnOnce(&mut As
     f(ent)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_dict_asked(seg: *const c_void, col: c_int) -> u32 {
+pub unsafe extern "C" fn sift_cseg_dict_asked(seg: *const SiftColSegment, col: c_int) -> u32 {
     unsafe {
-        with_ask_ent(seg, col, |e| {
+        with_ask_ent(seg.cast(), col, |e| {
             e.asks = e.asks.wrapping_add(1);
             e.asks
         })
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_dict_spent(seg: *const c_void, col: c_int, add: u64) -> u64 {
+pub unsafe extern "C" fn sift_cseg_dict_spent(
+    seg: *const SiftColSegment,
+    col: c_int,
+    add: u64,
+) -> u64 {
     unsafe {
-        with_ask_ent(seg, col, |e| {
+        with_ask_ent(seg.cast(), col, |e| {
             e.spent = e.spent.wrapping_add(add);
             e.spent
         })
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_dict_nokeep(seg: *const c_void, col: c_int) -> bool {
-    unsafe { with_ask_ent(seg, col, |e| e.nokeep) }
+pub unsafe extern "C" fn sift_cseg_dict_nokeep(seg: *const SiftColSegment, col: c_int) -> bool {
+    unsafe { with_ask_ent(seg.cast(), col, |e| e.nokeep) }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cdict_cache_budget() -> usize {
@@ -351,25 +371,28 @@ pub extern "C" fn sift_cdict_parsed_bytes(nbytes: usize, n: u32) -> usize {
     nbytes + (n as usize) * (size_of::<u32>() + CDICT_SLOT_BYTES)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_dict_heavy(seg: *const c_void, col: c_int, spent: u64) {
+pub unsafe extern "C" fn sift_cseg_dict_heavy(seg: *const SiftColSegment, col: c_int, spent: u64) {
     unsafe {
-        with_ask_ent(seg, col, |e| {
+        with_ask_ent(seg.cast(), col, |e| {
             e.asks = e.asks.max(DICT_PARSE_AFTER);
             e.spent = e.spent.max(spent);
         });
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_dict_peek(seg: *const c_void, col: c_int) -> *mut c_void {
+pub unsafe extern "C" fn sift_cseg_dict_peek(
+    seg: *const sift_abi::handles::SiftColSegment,
+    col: c_int,
+) -> *mut sift_abi::handles::SiftCDict {
     let mut k = DictKey::default();
     let mut mcxt = ptr::null_mut();
-    unsafe { sift_flip7_dc_seg_key(seg, col, u32::MAX, &mut k, &mut mcxt) };
+    unsafe { sift_flip7_dc_seg_key(seg.cast(), col, u32::MAX, &mut k, &mut mcxt) };
     let res = find_and_pin(&k, mcxt);
     #[cfg(feature = "testing")]
     if res.is_some() {
         sift_cdict_cache_stats.hits.fetch_add(1, Ordering::Relaxed);
     }
-    res.unwrap_or(ptr::null_mut())
+    res.unwrap_or(ptr::null_mut()).cast()
 }
 pub unsafe fn sift_rs_cseg_dict_keep(
     seg: *const c_void,
@@ -382,10 +405,10 @@ pub unsafe fn sift_rs_cseg_dict_keep(
     let _ = ensure_init();
     let mut k = DictKey::default();
     let mut seg_mcxt = ptr::null_mut();
-    unsafe { sift_flip7_dc_seg_key(seg, col, u32::MAX, &mut k, &mut seg_mcxt) };
+    unsafe { sift_flip7_dc_seg_key(seg.cast(), col, u32::MAX, &mut k, &mut seg_mcxt) };
     let mut n = 0u32;
     let mut needs_built_cb = false;
-    unsafe { sift_flip7_dc_dict_meta(d, &mut n, &mut needs_built_cb) };
+    unsafe { sift_flip7_dc_dict_meta(d.cast(), &mut n, &mut needs_built_cb) };
     let size = unsafe { sift_flip7_dc_mem_allocated(cx) } + (n as usize) * CDICT_SLOT_BYTES;
     if size > sift_cache_limit_bytes() / 2 || !unsafe { sift_cache_room(size) } {
         unsafe { with_ask_ent(seg, col, |e| e.nokeep = true) };
@@ -394,17 +417,27 @@ pub unsafe fn sift_rs_cseg_dict_keep(
     let (id, stale) = insert_entry(k, cx, d, size, seg_mcxt);
     if !stale && needs_built_cb {
         unsafe {
-            sift_flip7_dc_dict_set_built(d, dict_cached_built_cb, id as usize as *mut c_void)
+            sift_flip7_dc_dict_set_built(
+                d,
+                dict_cached_built_cb,
+                core::ptr::with_exposed_provenance_mut(id as usize),
+            )
         };
     }
     d
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_bisect_find(seg: *const c_void, col: c_int) -> *mut c_void {
-    unsafe { leaf_find(seg, col, BISECT_UNIT) }
+pub unsafe extern "C" fn sift_cseg_bisect_find(
+    seg: *const SiftColSegment,
+    col: c_int,
+) -> *mut sift_abi::handles::SiftCBisect {
+    unsafe { leaf_find(seg.cast(), col, BISECT_UNIT).cast() }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_bisect(seg: *const c_void, col: c_int) -> *mut c_void {
+pub unsafe extern "C" fn sift_cseg_bisect(
+    seg: *const SiftColSegment,
+    col: c_int,
+) -> *mut sift_abi::handles::SiftCBisect {
     unsafe {
         let existing = sift_cseg_bisect_find(seg, col);
         if !existing.is_null() {
@@ -418,19 +451,19 @@ pub unsafe extern "C" fn sift_cseg_bisect(seg: *const c_void, col: c_int) -> *mu
         if !b.is_null() && !cx.is_null() {
             obj_keep(k, cx, b, seg_mcxt);
         }
-        b
+        b.cast()
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_bisect_slots(
-    seg: *const c_void,
+    seg: *const SiftColSegment,
     col: c_int,
     n: u32,
-) -> *mut c_void {
+) -> *mut sift_abi::handles::SiftCBisectSlots {
     unsafe {
-        let existing = leaf_find(seg, col, SLOTS_UNIT);
+        let existing = leaf_find(seg.cast(), col, SLOTS_UNIT);
         if !existing.is_null() {
-            return existing;
+            return existing.cast();
         }
         let mut slots = 256u32;
         while slots < BISECT_SLOTS_MAX && slots < n / 4 {
@@ -444,7 +477,7 @@ pub unsafe extern "C" fn sift_cseg_bisect_slots(
         if !t.is_null() && !cx.is_null() {
             obj_keep(k, cx, t, seg_mcxt);
         }
-        t
+        t.cast()
     }
 }
 pub unsafe fn sift_cseg_lens_find(

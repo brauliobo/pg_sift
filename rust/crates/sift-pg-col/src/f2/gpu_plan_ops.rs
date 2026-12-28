@@ -12,12 +12,11 @@ use sift_gpu::{SIFT_VK_MAXCOLS, SiftVkKey, SiftVkTabKey, wire_gran_meta};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
-use sift_pg_base::zero::FromZeros;
-pub unsafe extern "C" fn sift_rs_gpu_f2_drop_priv(priv_ptr: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_gpu_f2_drop_priv(priv_ptr: *mut GpuPlanPriv) {
     if priv_ptr.is_null() {
         return;
     }
-    let mut pv = unsafe { Box::from_raw(priv_ptr.cast::<GpuPlanPriv>()) };
+    let mut pv = unsafe { Box::from_raw(priv_ptr) };
     release_pins(&mut pv);
 }
 pub unsafe extern "C" fn sift_gpu_f2_tab_key(
@@ -209,7 +208,7 @@ pub unsafe fn sift_rs_gpu_f2_load(
                     }
                     let is_res = !resident.is_null() && *resident.add(idx) != 0;
                     if !is_res {
-                        chunks[n] = (pp.phys[c] as i32) + 1;
+                        chunks[n] = (pp.phys[c] as c_int) + 1;
                         col[n] = c;
                         n += 1;
                     }
@@ -217,7 +216,7 @@ pub unsafe fn sift_rs_gpu_f2_load(
                 let mut data = 0u64;
                 if n > 0 {
                     let expected_nrows = (*plan.gran.add(g as usize)).nrows;
-                    let mut view: CGranuleView = FromZeros::new_zeroed();
+                    let mut view = core::mem::MaybeUninit::<CGranuleView>::zeroed();
                     let mut nrows_ok = false;
                     sift_r3_gpu_load_granule_view(
                         pv.rel,
@@ -225,9 +224,9 @@ pub unsafe fn sift_rs_gpu_f2_load(
                         gl,
                         expected_nrows,
                         chunks.as_ptr(),
-                        n as i32,
+                        n as c_int,
                         pv.load_cx,
-                        &raw mut view,
+                        view.as_mut_ptr(),
                         &mut nrows_ok,
                     )?;
                     if !nrows_ok {
@@ -237,13 +236,13 @@ pub unsafe fn sift_rs_gpu_f2_load(
                         ok = false;
                         break;
                     }
-                    let v = view;
+                    let v = view.assume_init();
                     for &c in col.iter().take(n) {
                         let idx = (g as usize) * ncols + c;
                         let filled = {
                             let ch = plan.chunk.add(idx);
                             let z = pp.zone[c].add(gl as usize);
-                            sift_gpu_chunk_fill(&v, pp.phys[c] as i32, pv.kinds[c], z, ch, why)
+                            sift_gpu_chunk_fill(&v, pp.phys[c] as c_int, pv.kinds[c], z, ch, why)
                         };
                         if !filled {
                             ok = false;

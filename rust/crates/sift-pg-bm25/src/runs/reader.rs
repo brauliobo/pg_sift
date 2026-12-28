@@ -93,7 +93,7 @@ pub unsafe fn sift_rs_r3_run_finish(
             return st;
         }
         if !io_ref.samples.is_null() {
-            let mut left = sift_pg_core::sys::runtime::spool::sift_spool_len(io_ref.samples);
+            let mut left = sift_pg_core::sys::runtime::spool::sift_spool_len(io_ref.samples.cast());
             crate::try_status!(pg_spool_rewind(io_ref.samples, err));
             while left > 0 {
                 let n = left.min(io_ref.cap as u64) as usize;
@@ -111,7 +111,7 @@ pub unsafe fn sift_rs_r3_run_finish(
         }
         if !run_ref.fileset.is_null() {
             crate::try_status!(runs_spool_export(
-                run_ref.spool,
+                run_ref.spool.cast(),
                 &raw mut run_ref.storage,
                 err
             ));

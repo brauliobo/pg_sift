@@ -2,7 +2,8 @@ use crate::ile::sip;
 use crate::plan::node::callbacks as agg;
 use crate::plan::order::{first_exec as first, rank_ops as rank};
 use core::ffi::{c_char, c_void};
-use sift_abi::{PgCustomScanState, PgExecutorState, PgExplainState};
+use sift_abi::handles::{ParallelContext, ScanState};
+use sift_abi::{HostSlot, PgCustomScanState, PgExecutorState, PgExplainState, PgList, PgNode};
 use sift_pg_agg_exec::{
     pipe::stream_exec as stream,
     scan::{col, exec},
@@ -11,37 +12,38 @@ use sift_pg_agg_exec::{
 };
 
 type Ptr = *mut c_void;
-type Fetch = unsafe extern "C" fn(Ptr) -> Ptr;
-type ParallelInit = unsafe extern "C" fn(Ptr, Ptr, Ptr);
+type Fetch<S = ScanState> = unsafe extern "C" fn(*mut S) -> *mut HostSlot;
+type ParallelInit<T> = unsafe extern "C" fn(*mut T, *mut ParallelContext, Ptr);
+type ParallelWorker<T> = unsafe extern "C" fn(*mut T, Ptr, Ptr);
 unsafe extern "C" {
-    fn sift_pg_exec_custom_scan(node: Ptr) -> Ptr;
+    fn sift_pg_exec_custom_scan(node: *mut PgCustomScanState) -> *mut HostSlot;
 }
 
 #[repr(C)]
-struct ScanMethods<T = c_void> {
+struct ScanMethods<T = PgCustomScanState, E = PgCustomScanState> {
     name: *const c_char,
     begin: unsafe extern "C" fn(*mut T, *mut PgExecutorState, i32),
-    exec: Fetch,
+    exec: Fetch<E>,
     end: unsafe extern "C" fn(*mut T),
     rescan: unsafe extern "C" fn(*mut T),
     mark: Option<unsafe extern "C" fn(*mut T)>,
     restore: Option<unsafe extern "C" fn(*mut T)>,
-    estimate: Option<unsafe extern "C" fn(Ptr, Ptr) -> usize>,
-    init: Option<ParallelInit>,
-    reinit: Option<ParallelInit>,
-    worker: Option<ParallelInit>,
+    estimate: Option<unsafe extern "C" fn(*mut PgCustomScanState, *mut ParallelContext) -> usize>,
+    init: Option<ParallelInit<T>>,
+    reinit: Option<ParallelInit<T>>,
+    worker: Option<ParallelWorker<T>>,
     shutdown: Option<unsafe extern "C" fn(*mut T)>,
-    explain: unsafe extern "C" fn(*mut T, Ptr, *mut PgExplainState),
+    explain: unsafe extern "C" fn(*mut T, *mut PgList, *mut PgExplainState),
     next: Option<Fetch>,
 }
-impl<T> ScanMethods<T> {
+impl<T, E> ScanMethods<T, E> {
     const fn new(
         name: &'static core::ffi::CStr,
         begin: unsafe extern "C" fn(*mut T, *mut PgExecutorState, i32),
-        exec: Fetch,
+        exec: Fetch<E>,
         end: unsafe extern "C" fn(*mut T),
         rescan: unsafe extern "C" fn(*mut T),
-        explain: unsafe extern "C" fn(*mut T, Ptr, *mut PgExplainState),
+        explain: unsafe extern "C" fn(*mut T, *mut PgList, *mut PgExplainState),
     ) -> Self {
         Self {
             name: name.as_ptr(),
@@ -68,8 +70,8 @@ struct ScanRegistry {
     sip: ScanMethods,
     column: ScanMethods,
     stream: ScanMethods,
-    rank: ScanMethods,
-    two: ScanMethods<PgCustomScanState>,
+    rank: ScanMethods<PgNode, PgNode>,
+    two: ScanMethods<PgCustomScanState, PgNode>,
 }
 unsafe impl Sync for ScanRegistry {}
 const _: () = assert!(size_of::<ScanRegistry>() == 7 * 14 * size_of::<Ptr>());

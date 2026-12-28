@@ -15,10 +15,10 @@ pub unsafe fn sift_rs_f2_slot_patch_datum(
     kind: c_int,
     scale: u8,
     patch: *const c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sl_patch_datum_try(store.cast(), att, kind, scale, patch, cx, out) }
+    unsafe { sl_patch_datum_try(store.cast(), att, kind, scale, patch.cast(), cx, out) }
 }
 #[derive(Debug)]
 pub struct SiftRsF2SlotStoreArgs {
@@ -45,9 +45,11 @@ pub unsafe fn sift_rs_f2_slot_store(
         frames,
     }: SiftRsF2SlotStoreArgs,
 ) -> Result<(), sift_host::SiftError> {
+    let mut pin = ptr::null_mut();
+    let mut gran = 0u32;
+    let mut tid = 0u64;
+    unsafe { sl_gbuf_tid_pin_gran(gb.cast(), row, &mut pin, &mut gran, &mut tid) };
     unsafe {
-        let (mut pin, mut gran, mut tid) = (ptr::null_mut(), 0u32, 0u64);
-        sl_gbuf_tid_pin_gran(gb, row, &mut pin, &mut gran, &mut tid);
         sl_store_source_try(SlStoreSourceTryArgs {
             s: slot.cast(),
             rel,
@@ -58,14 +60,14 @@ pub unsafe fn sift_rs_f2_slot_store(
             blk: ptr::null(),
             br: 0,
             tid,
-            gb,
+            gb: gb.cast(),
             map,
             gm,
             rcx: rowcx,
             fr: frames,
-        })?;
-        Ok(())
-    }
+        })
+    }?;
+    Ok(())
 }
 #[derive(Debug)]
 pub struct SiftRsF2SlotStorePackedArgs {
@@ -111,7 +113,7 @@ pub unsafe fn sift_rs_f2_slot_store_packed(
             blk,
             br: blk_row,
             tid,
-            gb,
+            gb: gb.cast(),
             map,
             gm,
             rcx: rowcx,
@@ -145,7 +147,7 @@ fn fetch_one_rs(
     }
 }
 pub unsafe fn sift_rs_tbl_f2_index_fetch_tuple(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     packed: u64,
     snap: *mut HostSnap,
     slot: *mut HostSlot,
@@ -154,9 +156,9 @@ pub unsafe fn sift_rs_tbl_f2_index_fetch_tuple(
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let found = fetch_one_rs(scan, packed, snap, slot)?;
+        let found = fetch_one_rs(scan.cast(), packed, snap, slot)?;
         *call_again = false;
-        ft_index_finish_try(scan, packed, snap.cast(), found, all_dead)?;
+        ft_index_finish_try(scan.cast(), packed, snap.cast(), found, all_dead)?;
         *found_out = found;
         Ok(())
     }
@@ -191,14 +193,14 @@ pub unsafe fn sift_rs_tbl_f2_store_locked_row(
         ft_tx_for_try(rel, &mut f)?;
         for _ in 0..SIFT_POINT_FETCH_MAX_RETRIES {
             let mut state: c_int = -1;
-            ft_store_locked_step_try(f, rel, store, loc, slot, false, &mut state)?;
+            ft_store_locked_step_try(f, rel, store, loc.cast(), slot, false, &mut state)?;
             if state >= 0 {
                 *stored_out = state > 0;
                 return Ok(());
             }
         }
         let mut state: c_int = -1;
-        ft_store_locked_step_try(f, rel, store, loc, slot, true, &mut state)?;
+        ft_store_locked_step_try(f, rel, store, loc.cast(), slot, true, &mut state)?;
         if state >= 0 {
             *stored_out = state > 0;
             return Ok(());

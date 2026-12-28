@@ -515,7 +515,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                         item.src = CoalSrcKind::Pool;
                         status = sift_rs_f2a_scpool_append(
                             &raw mut coal_pool,
-                            blk.data.cast::<c_void>(),
+                            blk.data.cast::<c_void>().cast_const().cast(),
                             blk.len as u64,
                             err,
                         );
@@ -558,7 +558,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                     ptr::from_ref(&sorted),
                     u64::from(idx) * crsz,
                     crsz,
-                    (&raw mut cn).cast::<c_void>(),
+                    ((&raw mut cn).cast::<c_void>()).cast(),
                     err,
                 );
                 if !status.is_ok() {

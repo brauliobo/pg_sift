@@ -127,12 +127,15 @@ pub unsafe extern "C" fn sift_f1_att_leaf(
         found
     }
 }
-pub unsafe fn sift_f1_att_expr(lay: *const SiftSrcLayoutC, att: c_int) -> *mut c_void {
+pub unsafe fn sift_f1_att_expr(
+    lay: *const SiftSrcLayoutC,
+    att: c_int,
+) -> *mut sift_abi::handles::Expr {
     unsafe {
         let exprs = (*lay).attexprs;
         let len = list_length(exprs.cast());
         if att >= 1 && att <= len {
-            list_nth(exprs.cast(), att - 1)
+            list_nth(exprs.cast(), att - 1).cast()
         } else {
             ptr::null_mut()
         }
@@ -141,7 +144,7 @@ pub unsafe fn sift_f1_att_expr(lay: *const SiftSrcLayoutC, att: c_int) -> *mut c
 pub unsafe fn sift_f1_att_heap_column(lay: *const SiftSrcLayoutC, att: c_int) -> i16 {
     unsafe {
         let e = sift_f1_att_expr(lay, att);
-        expr_var_attno(e)
+        expr_var_attno(e.cast())
     }
 }
 pub extern "C" fn sift_f1_reader_of(is_table: bool) -> *const c_void {
@@ -166,7 +169,7 @@ fn att_typid_impl(lay: &SiftSrcLayoutC, att: c_int) -> Result<u32, SiftError> {
         }
         let mut base = 0u32;
         host_out(-1i32, |output, err| {
-            expr_type_try(e, &mut base, output, err)
+            expr_type_try(e.cast(), &mut base, output, err)
         })?;
         Ok(base)
     }
@@ -302,7 +305,9 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                 let typid = att_typid_impl(lay, a)?;
                 let mut typmod = -1i32;
                 if !e.is_null() {
-                    host_out(0u32, |output, eb| expr_type_try(e, output, &mut typmod, eb))?;
+                    host_out(0u32, |output, eb| {
+                        expr_type_try(e.cast(), output, &mut typmod, eb)
+                    })?;
                 }
                 let mut sa = SiftStoreAttC {
                     attno: a as i16,

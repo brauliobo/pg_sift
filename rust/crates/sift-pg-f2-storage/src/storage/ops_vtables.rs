@@ -2,98 +2,81 @@
 //! `SiftColJournalOps`) moved from `src/host_pg/` into Rust so their callback
 //! implementations need not be `#[unsafe(no_mangle)]`.
 
-use core::ffi::{c_char, c_void};
+use crate::manifest::rt::inspect::{CInspectRelation, CInspectSpace, CManifestMaintainResult};
+use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_abi::HostRel;
+use sift_abi::handles::{PartRow, StatusRow};
 
 #[repr(C)]
 #[derive(Debug)]
 pub struct F2InspectOpsC {
-    pub space: *const c_void,
-    pub parts: *const c_void,
-    pub status: *const c_void,
-    pub maintain: *const c_void,
-    pub progress_total: *const c_void,
-    pub quarantine_mark: *const c_void,
-    pub quarantine_flags: *const c_void,
+    pub space: unsafe extern "C" fn(*const CInspectRelation, *mut CInspectSpace),
+    pub parts: unsafe extern "C" fn(*mut PartRow, *mut HostRel),
+    pub status: unsafe extern "C" fn(*mut StatusRow, *const CInspectRelation, *const CInspectSpace),
+    pub maintain: unsafe extern "C" fn(*const CInspectRelation, *mut CManifestMaintainResult, bool),
+    pub progress_total: unsafe extern "C" fn(*mut HostRel, bool) -> i64,
+    pub quarantine_mark: unsafe extern "C" fn(*mut HostRel, bool, c_int, *const c_char),
+    pub quarantine_flags: Option<unsafe extern "C" fn(*mut HostRel) -> u32>,
     pub maintain_with_promote: bool,
     pub quarantine_on_write: bool,
-    pub long_words: *const c_void,
-    pub l0_backlog_due: *const c_void,
+    pub long_words: Option<unsafe extern "C" fn(*mut HostRel) -> bool>,
+    pub l0_backlog_due: unsafe extern "C" fn(*mut HostRel) -> bool,
     pub format_note: [*const c_char; 6],
 }
 unsafe impl Sync for F2InspectOpsC {}
 
 #[unsafe(no_mangle)]
 pub static sift_f2_inspect_ops: F2InspectOpsC = F2InspectOpsC {
-    space: crate::manifest::rt::inspect::sift_rs_f2_space as *const c_void,
-    parts: crate::manifest::rt::inspect::sift_rs_f2_parts as *const c_void,
-    status: crate::manifest::rt::inspect_ops::sift_rs_f2_fill as *const c_void,
-    maintain: crate::manifest::rt::inspect_ops::sift_rs_f2_maintain as *const c_void,
-    progress_total: crate::manifest::rt::inspect_ops::sift_rs_f2_progress_total as *const c_void,
-    quarantine_mark: crate::manifest::rt::inspect_ops::sift_rs_f2_quarantine_mark as *const c_void,
-    quarantine_flags: ptr::null(),
+    space: crate::manifest::rt::inspect::sift_rs_f2_space,
+    parts: crate::manifest::rt::inspect::sift_rs_f2_parts,
+    status: crate::manifest::rt::inspect_ops::sift_rs_f2_fill,
+    maintain: crate::manifest::rt::inspect_ops::sift_rs_f2_maintain,
+    progress_total: crate::manifest::rt::inspect_ops::sift_rs_f2_progress_total,
+    quarantine_mark: crate::manifest::rt::inspect_ops::sift_rs_f2_quarantine_mark,
+    quarantine_flags: None,
     maintain_with_promote: true,
     quarantine_on_write: true,
-    long_words: ptr::null(),
-    l0_backlog_due: crate::manifest::rt::inspect::sift_f2_l0_backlog_due as *const c_void,
+    long_words: None,
+    l0_backlog_due: crate::manifest::rt::inspect::sift_f2_l0_backlog_due,
     format_note: [ptr::null(); 6],
 };
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct F2HostOpsC {
-    pub host_kind: u32,
-    pub am_kind: u32,
-    pub base_compat_flags: u64,
-    pub hot_tier: bool,
-    pub fns: [*const c_void; 13],
-}
-unsafe impl Sync for F2HostOpsC {}
-
+use crate::storage::col_delta::host_fb;
+use sift_pg_table::leaf::CSiftF2HostOps;
 #[unsafe(no_mangle)]
-pub static sift_col_host_ops: F2HostOpsC = F2HostOpsC {
-    host_kind: 0, // SIFT_F2_HOST_INDEX
-    am_kind: 2,   // SIFT_AM_COL
+pub static sift_col_host_ops: CSiftF2HostOps = CSiftF2HostOps {
+    host_kind: 0,
+    am_kind: 2,
     base_compat_flags: 0,
     hot_tier: true,
-    fns: [
-        ptr::null(), // build_col_map
-        ptr::null(), // reclaim_dead_blobs
-        ptr::null(), // release_wide_ref
-        ptr::null(), // on_vacuum_dead_tids
-        crate::storage::col_delta::host_fb::sift_rs_cd_host_filter_vis as *const c_void,
-        crate::storage::col_delta::host_fb::sift_rs_cd_host_needs_vet as *const c_void,
-        ptr::null(), // read_wide_blob
-        ptr::null(), // spill_wide_blobs
-        ptr::null(), // on_stage_written
-        crate::storage::col_delta::host_fb::sift_rs_cd_host_load_options as *const c_void,
-        ptr::null(), // build_col_remap
-        crate::storage::col_delta::host_fb::sift_rs_cd_host_reset_shred as *const c_void,
-        crate::storage::col_delta::host_fb::sift_rs_cd_host_key_leaf as *const c_void,
-    ],
+    build_col_map: None,
+    reclaim_dead_blobs: None,
+    release_wide_ref: None,
+    on_vacuum_dead_tids: None,
+    filter_granule_vis: Some(host_fb::sift_rs_cd_host_filter_vis),
+    needs_heap_vet: Some(host_fb::sift_rs_cd_host_needs_vet),
+    read_wide_blob: None,
+    spill_wide_blobs: None,
+    on_stage_written: None,
+    load_options: host_fb::sift_rs_cd_host_load_options,
+    build_col_remap: None,
+    reset_shred_keys: host_fb::sift_rs_cd_host_reset_shred,
+    key_leaf: Some(host_fb::sift_rs_cd_host_key_leaf),
 };
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct F2ColJournalOpsC {
-    pub accepts_auto_key: bool,
-    pub fns: [*const c_void; 10],
-}
-unsafe impl Sync for F2ColJournalOpsC {}
-
+use sift_pg_col::scope::journal::SiftColJournalOps;
 #[unsafe(no_mangle)]
-pub static sift_f2_journal_ops: F2ColJournalOpsC = F2ColJournalOpsC {
+pub static sift_f2_journal_ops: SiftColJournalOps = SiftColJournalOps {
     accepts_auto_key: true,
-    fns: [
-        crate::storage::root::journal::ops::sift_f2_journal_ready as *const c_void,
-        crate::storage::root::journal::ops::sift_f2_journal_on as *const c_void,
-        crate::storage::root::journal::ops::sift_f2s3_jrnl_ops_take as *const c_void,
-        crate::storage::root::journal::ops::sift_f2s3_jrnl_ops_vouches as *const c_void,
-        crate::storage::root::journal::ops::sift_f2s3_jrnl_ops_inserted_rows as *const c_void,
-        crate::storage::root::journal::ops::sift_f2s3_jrnl_ops_changed as *const c_void,
-        crate::storage::root::journal::ops::sift_f2s3_jrnl_ops_unchanged as *const c_void,
-        crate::storage::root::journal::ops::sift_f2s3_jrnl_ops_state as *const c_void,
-        crate::storage::root::plan::connect::sift_f2_connect_alter as *const c_void,
-        sift_pg_col::am::connection_api::sift_conn_fill_none as *const c_void,
-    ],
+    ready: Some(crate::storage::root::journal::ops::sift_f2_journal_ready),
+    on: crate::storage::root::journal::ops::sift_f2_journal_on,
+    take: crate::storage::root::journal::ops::sift_f2s3_jrnl_ops_take,
+    vouches: crate::storage::root::journal::ops::sift_f2s3_jrnl_ops_vouches,
+    inserted_rows: crate::storage::root::journal::ops::sift_f2s3_jrnl_ops_inserted_rows,
+    changed: crate::storage::root::journal::ops::sift_f2s3_jrnl_ops_changed,
+    unchanged: Some(crate::storage::root::journal::ops::sift_f2s3_jrnl_ops_unchanged),
+    state: crate::storage::root::journal::ops::sift_f2s3_jrnl_ops_state,
+    alter: crate::storage::root::plan::connect::sift_f2_connect_alter,
+    fill: sift_pg_col::am::connection_api::sift_conn_fill_none,
 };

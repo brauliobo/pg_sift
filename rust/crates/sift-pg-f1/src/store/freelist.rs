@@ -438,7 +438,7 @@ pub(crate) fn prepare_free_rs(
             index,
             metabuf,
             scan_free_cb,
-            (&raw mut scan).cast::<c_void>()
+            (&raw mut scan).cast()
         ))?;
         let n = coalesced.len();
         for h in &scan.have {

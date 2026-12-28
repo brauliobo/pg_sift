@@ -1,7 +1,6 @@
 use crate::abi::agg::{CAggAcc, CSiftAggGroup};
 use crate::abi::spec::CSiftAggCall;
-use crate::abi::vec::{CSiftGranuleDict, PG_MAX_ALLOC_SIZE};
-use crate::abi::vec::{CSiftStrView, SVEC_DICT32};
+use crate::abi::vec::{CSiftGranuleDict, CSiftStrView, PG_MAX_ALLOC_SIZE, SVEC_DICT32};
 use crate::common::{status, vec_int_at, vec_is_valid};
 use crate::consts::{BOOLOID, FLOAT4OID, FLOAT8OID, SAGG_BOOL_OR, SAGG_MIN, SAGG_STDDEV_SAMP};
 use crate::group::gid_fold::{fsum_has_nan, gid_fsum_deposit};
@@ -220,7 +219,12 @@ unsafe fn tslot_set(
         let room = ((s.aux as u64) >> 8) as usize;
         if len <= SIFT_TSLOT_INLINE_MAX {
             if room > 0 {
-                resize_text(ar, s.v0 as usize as *mut c_void, room, 0)?;
+                resize_text(
+                    ar,
+                    core::ptr::with_exposed_provenance_mut(s.v0 as usize),
+                    room,
+                    0,
+                )?;
             }
             s.v0 = 0;
             s.aux = SIFT_TSLOT_INLINE as i64;
@@ -234,7 +238,7 @@ unsafe fn tslot_set(
             s.v0 as usize as *mut u8
         } else {
             let old = if room != 0 {
-                s.v0 as usize as *mut c_void
+                core::ptr::with_exposed_provenance_mut(s.v0 as usize)
             } else {
                 ptr::null_mut()
             };
@@ -304,7 +308,7 @@ unsafe fn string_append(
             let grow =
                 need.max((PG_MAX_ALLOC_SIZE - (VARHDRSZ as usize)).min(room.saturating_mul(2)));
             let old = if room != 0 {
-                s.v0 as usize as *mut c_void
+                core::ptr::with_exposed_provenance_mut(s.v0 as usize)
             } else {
                 ptr::null_mut()
             };
@@ -334,7 +338,7 @@ unsafe fn string_append(
     }
 }
 pub unsafe fn sift_rs_group_ext_fold_row(
-    g_raw: *mut c_void,
+    g_raw: *mut CSiftAggGroup,
     a_raw: *const c_void,
     acc_raw: *mut CAggAcc,
     v_raw: *const CSiftVec,
@@ -343,13 +347,7 @@ pub unsafe fn sift_rs_group_ext_fold_row(
 ) -> SiftStatus {
     unsafe {
         status(
-            fold_row(
-                &mut (*g_raw.cast::<CSiftAggGroup>()).tx,
-                &*a_raw.cast(),
-                &mut *acc_raw,
-                &*v_raw,
-                r,
-            ),
+            fold_row(&mut (*g_raw).tx, &*a_raw.cast(), &mut *acc_raw, &*v_raw, r),
             err,
         )
     }
@@ -410,8 +408,8 @@ fn fold_row(
     }
 }
 pub unsafe fn sift_rs_group_ext_plain(
-    g_raw: *mut c_void,
-    a_raw: *const c_void,
+    g_raw: *mut CSiftAggGroup,
+    a_raw: *const CSiftAggCall,
     acc: *mut CAggAcc,
     v: *const CSiftVec,
     take: *const u64,
@@ -419,8 +417,8 @@ pub unsafe fn sift_rs_group_ext_plain(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let tx = &mut (*g_raw.cast::<CSiftAggGroup>()).tx;
-        let call = &*a_raw.cast::<CSiftAggCall>();
+        let tx = &mut (*g_raw).tx;
+        let call = &*a_raw;
         let batch = (0..usize::from(n_raw)).try_for_each(|r| {
             if (*take.add(r >> 6) >> (r & 63)) & 1 != 0 && vec_is_valid(&*v, r) {
                 fold_row(tx, call, &mut *acc, &*v, r as u16)?;
@@ -515,16 +513,17 @@ pub(crate) unsafe fn group_ext_merge(
         }
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_group_ext_final(
-    a_raw: *const c_void,
-    acc_raw: &CAggAcc,
-    i_out: &mut i64,
-    f_out: &mut f64,
-    p_out: &mut *const c_char,
-    len_out: &mut u32,
+    a_raw: *const CSiftAggCall,
+    acc_raw: *const CAggAcc,
+    i_out: *mut i64,
+    f_out: *mut f64,
+    p_out: *mut *const c_char,
+    len_out: *mut u32,
 ) -> c_int {
     unsafe {
-        let (kind, acc) = ((*a_raw.cast::<CSiftAggCall>()).kind, acc_raw);
+        let (kind, acc) = ((*a_raw).kind, &*acc_raw);
         if kind == SAGG_COUNT_ROWS {
             *i_out = acc.n;
             return 1;

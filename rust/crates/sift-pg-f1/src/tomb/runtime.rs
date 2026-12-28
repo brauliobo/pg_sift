@@ -1,13 +1,11 @@
 use crate::bm25::consts::SIFT_SEG_WBUF_OPEN;
 use crate::common::host_out;
-use crate::common::{corrupt_other_err, invariant_err};
-use crate::common::{pg_alloc_u8 as pg_alloc, pg_free};
+use crate::common::pg_alloc_u8 as pg_alloc;
+use crate::common::{corrupt_other_err, invariant_err, pg_free};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::store::types::CSiftSegEntry;
 pub use crate::tomb::abi::*;
-use crate::tomb::tomb::CSiftTomb;
-use crate::tomb::tomb::sift_tomb_is_seg;
-use crate::tomb::tomb::{TombEntry, as_tomb_slice, as_tomb_slice_mut};
+use crate::tomb::tomb::{CSiftTomb, TombEntry, as_tomb_slice, as_tomb_slice_mut, sift_tomb_is_seg};
 use crate::tomb::write::CSiftTombChan;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -16,6 +14,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_XID};
 use sift_host::SiftError;
 use sift_maint::tomb::{
@@ -40,13 +39,13 @@ pub(crate) fn tomb_corrupt(rel: *mut HostRel, detail: &str) -> SiftError {
     }
     corrupt_other_err(detail)
 }
-pub unsafe extern "C" fn sift_tomb_find_seg(dir: *const c_void) -> *const CSiftSegEntry {
+pub unsafe extern "C" fn sift_tomb_find_seg(dir: *const SiftDirSnapshot) -> *const CSiftSegEntry {
     unsafe {
         if dir.is_null() {
             return ptr::null();
         }
         let mut segs = ptr::null();
-        let n = sift_f1lt_dir_segs(dir, &mut segs);
+        let n = sift_f1lt_dir_segs(dir.cast(), &mut segs);
         if n <= 0 || segs.is_null() {
             return ptr::null();
         }
@@ -133,7 +132,7 @@ unsafe fn merge_into_arr(
         let k = na.saturating_add(b.len() as u32);
         if k > *cap {
             let new_cap = grow_cap(*cap, k, 64);
-            let mut p = (*arr).cast::<c_void>();
+            let mut p = (*arr).cast();
             sift_f1lt_regrow_huge_try(cxt, &mut p, (new_cap as usize) * size_of::<CSiftTomb>())?;
             *arr = p.cast::<CSiftTomb>();
             *cap = new_cap;
@@ -240,7 +239,7 @@ unsafe fn tomb_sync_hdr_inner(
     dir: *const c_void,
 ) -> Result<Option<(*const CSiftSegEntry, u64, u32, bool)>, SiftError> {
     unsafe {
-        let e_ptr = sift_tomb_find_seg(dir);
+        let e_ptr = sift_tomb_find_seg(dir.cast());
         let Some(e) = e_ptr.as_ref() else {
             tomb_reset(t, ptr::null());
             return Ok(None);
@@ -304,7 +303,7 @@ pub(crate) fn spilled_range_inner(
     unsafe {
         t.nfound = 0;
         if t.spilled.nruns > 0 {
-            let found_p = host_out(t.found.cast::<c_void>(), |output, eb| {
+            let found_p = host_out(t.found.cast(), |output, eb| {
                 sift_f1lt_srun_range_try(
                     &t.spilled,
                     lo,
@@ -336,7 +335,7 @@ fn tomb_find_inner(t: &mut CSiftTombLog, key: u64) -> Result<(*const CSiftTomb, 
             let total = (ns as usize) + nm + nr;
             if (total as u32) > t.capfound {
                 let new_cap = grow_cap(0, (total as u32).saturating_mul(2), 16);
-                let mut fp = t.found.cast::<c_void>();
+                let mut fp = t.found.cast();
                 sift_f1lt_regrow_huge_try(
                     t.cxt,
                     &mut fp,

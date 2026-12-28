@@ -118,7 +118,7 @@ pub unsafe fn host_mops_is_index_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = pg::IsIndex {
-        arg0: (ops.cast_mut()),
+        arg0: (ops.cast_mut()).cast(),
         arg1: (index).cast(),
         ..Default::default()
     };
@@ -183,7 +183,7 @@ pub unsafe fn host_dir_snap_info_try(
             in_p0: sift_rs_maint_f1_in_backoff(now, req_at, flags, nap, true, bo_lim),
             retry_at: sift_rs_maint_f1_retry_at(req_at, flags, nap, nsealed > 0, bo_lim),
         };
-        sift_dir_free(snap);
+        sift_dir_free(snap.cast());
         SiftStatus::Ok
     }
 }

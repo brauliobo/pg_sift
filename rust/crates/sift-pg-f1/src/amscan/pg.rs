@@ -46,25 +46,36 @@ pub(super) unsafe fn scan_fields(
     bool,
 ) {
     let r = unsafe { pg::scan_fields(scan.cast_mut()) };
-    (r.0.cast(), r.1, r.2.cast(), r.3, r.4, r.5, r.6, r.7)
+    (
+        r.0.cast(),
+        r.1.cast(),
+        r.2.cast(),
+        r.3.cast(),
+        r.4.cast(),
+        r.5,
+        r.6,
+        r.7,
+    )
 }
 #[inline]
 pub(super) unsafe fn tdesc_attr(
-    desc: *const c_void,
+    desc: *const sift_abi::PgTupleDesc,
     att_idx: i32,
     align_off: usize,
 ) -> (u32, i32, bool, usize) {
-    let r = unsafe { pg::att_align_nominal(desc.cast_mut(), att_idx, align_off as u64) };
+    let r = unsafe { pg::att_align_nominal(desc.cast_mut().cast(), att_idx, align_off as u64) };
     (r.0, r.1, r.2, r.3 as usize)
 }
 #[inline]
 pub(super) unsafe fn form_index_tuple(
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     vals: *const usize,
     nulls: *const bool,
 ) -> Result<(*mut c_void, usize, usize), SiftError> {
-    let r = unsafe { pg::index_form_tuple(desc, vals.cast_mut().cast(), nulls.cast_mut().cast()) }?;
-    Ok((r.0, r.1 as usize, r.2 as usize))
+    let r = unsafe {
+        pg::index_form_tuple(desc.cast(), vals.cast_mut().cast(), nulls.cast_mut().cast())
+    }?;
+    Ok((r.0.cast(), r.1 as usize, r.2 as usize))
 }
 #[inline]
 fn int_key_pg(typid: u32, datum: usize) -> Result<i64, SiftError> {
@@ -191,59 +202,59 @@ pub(crate) unsafe fn ord_tuples_pg_try(
         err,
     }: OrdTuplesPgTryArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
-    unsafe {
-        let res = (|| -> Result<(), SiftError> {
-            let (_, _, _, desc, _, _, _, _) = scan_fields(scan);
-            let (otype, attlen, _, _) = tdesc_attr(desc, i32::from(pair), 0);
-            let mut vals = [0usize; INDEX_MAX_KEYS];
-            let mut nulls = [true; INDEX_MAX_KEYS];
-            let probe: i64 = 0x0102_0304_0506_0708;
-            let gprobe: i64 = 0x1112_1314_1516_1718;
-            let d = int_datum_of(otype, probe);
-            *out_type = otype;
-            let group = if pair {
-                let (gtype, gattlen, _, _) = tdesc_attr(desc, 0, 0);
-                *out_gtype = gtype;
-                nulls[0] = false;
-                vals[0] = int_datum_of(gtype, gprobe);
-                Some((gtype, gattlen))
-            } else {
-                None
-            };
-            let (ntup, goffn, _) = form_index_tuple(desc, vals.as_ptr(), nulls.as_ptr())?;
-            let key = usize::from(pair);
-            nulls[key] = false;
-            vals[key] = d;
-            let (ktup, start, ksz) = form_index_tuple(desc, vals.as_ptr(), nulls.as_ptr())?;
-            let koff = match group {
-                Some((_, len)) => tdesc_attr(desc, 1, start + len as usize).3,
-                None => start,
-            };
-            {
-                let bytes = core::slice::from_raw_parts(ktup.cast::<u8>(), ksz);
-                let mut chk = bytes.to_vec();
-                chk[start..koff + attlen as usize].fill(0);
-                if let Some((gtype, _)) = group {
-                    ord_key_put(gtype, chk.as_mut_ptr().add(start), gprobe);
-                }
-                ord_key_put(otype, chk.as_mut_ptr().add(koff), probe);
-                if bytes != chk.as_slice() {
-                    return Err(inv_err(if pair {
-                        "the index tuple of an ordered pair scan has its values elsewhere"
-                    } else {
-                        "the index tuple of an ordered scan has its first value elsewhere"
-                    }));
-                }
-                *out_ktup = ktup;
-                *out_ntup = ntup;
-                *out_koff = koff;
-                *out_goff = if pair { start } else { 0 };
-                *out_goffn = if pair { goffn } else { 0 };
+    let res = (|| -> Result<(), SiftError> {
+        let (_, _, _, desc, _, _, _, _) = unsafe { scan_fields(scan) };
+        let (otype, attlen, _, _) = unsafe { tdesc_attr(desc.cast(), i32::from(pair), 0) };
+        let mut vals = [0usize; INDEX_MAX_KEYS];
+        let mut nulls = [true; INDEX_MAX_KEYS];
+        let probe: i64 = 0x0102_0304_0506_0708;
+        let gprobe: i64 = 0x1112_1314_1516_1718;
+        let d = int_datum_of(otype, probe);
+        *out_type = otype;
+        let group = if pair {
+            let (gtype, gattlen, _, _) = unsafe { tdesc_attr(desc.cast(), 0, 0) };
+            *out_gtype = gtype;
+            nulls[0] = false;
+            vals[0] = int_datum_of(gtype, gprobe);
+            Some((gtype, gattlen))
+        } else {
+            None
+        };
+        let (ntup, goffn, _) =
+            unsafe { form_index_tuple(desc.cast(), vals.as_ptr(), nulls.as_ptr())? };
+        let key = usize::from(pair);
+        nulls[key] = false;
+        vals[key] = d;
+        let (ktup, start, ksz) =
+            unsafe { form_index_tuple(desc.cast(), vals.as_ptr(), nulls.as_ptr())? };
+        let koff = match group {
+            Some((_, len)) => unsafe { tdesc_attr(desc.cast(), 1, start + len as usize).3 },
+            None => start,
+        };
+        unsafe {
+            let bytes = core::slice::from_raw_parts(ktup.cast::<u8>(), ksz);
+            let mut chk = bytes.to_vec();
+            chk[start..koff + attlen as usize].fill(0);
+            if let Some((gtype, _)) = group {
+                ord_key_put(gtype, chk.as_mut_ptr().add(start), gprobe);
             }
-            Ok(())
-        })();
-        status_from_res(res, err)
-    }
+            ord_key_put(otype, chk.as_mut_ptr().add(koff), probe);
+            if bytes != chk.as_slice() {
+                return Err(inv_err(if pair {
+                    "the index tuple of an ordered pair scan has its values elsewhere"
+                } else {
+                    "the index tuple of an ordered scan has its first value elsewhere"
+                }));
+            }
+            *out_ktup = ktup;
+            *out_ntup = ntup;
+            *out_koff = koff;
+            *out_goff = if pair { start } else { 0 };
+            *out_goffn = if pair { goffn } else { 0 };
+        }
+        Ok(())
+    })();
+    status_from_res(res, err)
 }
 pub(crate) unsafe fn ord_open_heap_first_pg_try(
     scan: *mut sift_abi::HostIndexScan,
@@ -373,9 +384,9 @@ pub(crate) struct OrdSortBeginPgTryArgs<'a0, 'a1, 'a2, 'a3> {
     pub(crate) desc: bool,
     pub(crate) pair: bool,
     pub(crate) mem_kb: usize,
-    pub(crate) sort_out: &'a0 mut *mut c_void,
-    pub(crate) sput_out: &'a1 mut *mut c_void,
-    pub(crate) sget_out: &'a2 mut *mut c_void,
+    pub(crate) sort_out: &'a0 mut *mut sift_abi::handles::Tuplesortstate,
+    pub(crate) sput_out: &'a1 mut *mut sift_abi::HostSlot,
+    pub(crate) sget_out: &'a2 mut *mut sift_abi::HostSlot,
     pub(crate) err: &'a3 mut SiftErrBuf,
 }
 pub(crate) unsafe fn ord_sort_begin_pg_try(
@@ -390,10 +401,10 @@ pub(crate) unsafe fn ord_sort_begin_pg_try(
         err,
     }: OrdSortBeginPgTryArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
-    let mut r: (*mut c_void, *mut c_void, *mut c_void) = Default::default();
+    let mut r = Default::default();
     let res = {
         unsafe { pg::ord_sort_create(desc, pair, cxt.cast(), mem_kb as u64) }.map(|value| {
-            r = value;
+            r = (value.0.cast(), value.1.cast(), value.2.cast());
         })
     };
     if res.is_ok() {
@@ -404,8 +415,8 @@ pub(crate) unsafe fn ord_sort_begin_pg_try(
     status_from_res(res, err)
 }
 pub(crate) unsafe fn ord_sort_put_pg_try(
-    sort: *mut c_void,
-    sput: *mut c_void,
+    sort: *mut sift_abi::handles::Tuplesortstate,
+    sput: *mut sift_abi::HostSlot,
     g: i64,
     k: i64,
     knull: bool,
@@ -413,19 +424,19 @@ pub(crate) unsafe fn ord_sort_put_pg_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_res(
-        unsafe { pg::ord_sort_put(sput, g, k, tid, knull, sort) },
+        unsafe { pg::ord_sort_put(sput.cast(), g, k, tid, knull, sort.cast()) },
         err,
     )
 }
 pub(crate) unsafe fn ord_sort_perform_pg_try(
-    sort: *mut c_void,
+    sort: *mut sift_abi::handles::Tuplesortstate,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_res(unsafe { pg::ord_sort_perform(sort) }, err)
+    status_from_res(unsafe { pg::ord_sort_perform(sort.cast()) }, err)
 }
 pub(crate) struct OrdSortNextPgTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub(crate) sort: *mut c_void,
-    pub(crate) sget: *mut c_void,
+    pub(crate) sort: *mut sift_abi::handles::Tuplesortstate,
+    pub(crate) sget: *mut sift_abi::HostSlot,
     pub(crate) g: &'a0 mut i64,
     pub(crate) k: &'a1 mut i64,
     pub(crate) knull: &'a2 mut bool,
@@ -447,7 +458,7 @@ pub(crate) unsafe fn ord_sort_next_pg_try(
 ) -> SiftStatus {
     let mut r: (bool, i64, bool, i64, u64) = Default::default();
     let res = {
-        unsafe { pg::ord_sort_next(sget, sort) }.map(|value| {
+        unsafe { pg::ord_sort_next(sget.cast(), sort.cast()) }.map(|value| {
             r = value;
         })
     };
@@ -464,12 +475,16 @@ pub(crate) unsafe fn ord_sort_next_pg_try(
     }
     status_from_res(res, err)
 }
-pub(crate) unsafe fn ord_sort_end_pg(sort: *mut c_void, sput: *mut c_void, sget: *mut c_void) {
+pub(crate) unsafe fn ord_sort_end_pg(
+    sort: *mut sift_abi::handles::Tuplesortstate,
+    sput: *mut sift_abi::HostSlot,
+    sget: *mut sift_abi::HostSlot,
+) {
     let mut r2 = pg_leaf!(RootPage; i32s_0: 7, p0: sput, b1: true);
     let mut r3 = pg_leaf!(RootPage; i32s_0: 7, p0: sget, b1: true);
     unsafe {
         {
-            let _ = pg::ord_sort_end(sort);
+            let _ = pg::ord_sort_end(sort.cast());
         };
         let _ = r2.try_call();
         let _ = r3.try_call();
@@ -518,20 +533,18 @@ pub(crate) unsafe fn ord_check_open_pg_try(
     ordpair: bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let (_, _, _, desc, _, nkeys, _, _) = scan_fields(scan);
-        let (typid, _, _, _) = tdesc_attr(desc, 0, 0);
-        let ok = (nkeys == 0 || (ordpair && nkeys == 1)) && sift_col_ordered_type(typid);
-        if !ok {
-            return status_from_res(
-                Err(inv_err(
-                    "an ordered scan with an index condition or a column it cannot order",
-                )),
-                err,
-            );
-        }
-        SiftStatus::Ok
+    let (_, _, _, desc, _, nkeys, _, _) = unsafe { scan_fields(scan) };
+    let (typid, _, _, _) = unsafe { tdesc_attr(desc.cast(), 0, 0) };
+    let ok = (nkeys == 0 || (ordpair && nkeys == 1)) && sift_col_ordered_type(typid);
+    if !ok {
+        return status_from_res(
+            Err(inv_err(
+                "an ordered scan with an index condition or a column it cannot order",
+            )),
+            err,
+        );
     }
+    SiftStatus::Ok
 }
 pub(crate) struct OrdFillPgArgs {
     pub(crate) scan: *mut sift_abi::HostIndexScan,
@@ -580,7 +593,7 @@ pub(crate) unsafe fn ord_fill_pg(
         let td = &*tid;
         let blk = ((td.bi_hi as u32) << 16) | (td.bi_lo as u32);
         {
-            let _ = pg::scan_tuple(scan, blk, u32::from(td.ip_posid), false, true, t);
+            let _ = pg::scan_tuple(scan, blk, u32::from(td.ip_posid), false, true, t.cast());
         };
     }
 }
@@ -603,18 +616,16 @@ pub(crate) unsafe fn ambeginscan_pg_try(
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let mut r: *mut c_void = Default::default();
-        let res = {
-            pg::scan_begin(index.cast(), nkeys, norderbys).map(|value| {
-                r = value;
-            })
-        };
-        if res.is_ok() {
-            *out = r;
-        }
-        status_from_res(res, err)
+    let mut r: *mut c_void = Default::default();
+    let res = {
+        unsafe { pg::scan_begin(index.cast(), nkeys, norderbys) }.map(|value| {
+            r = value.cast();
+        })
+    };
+    if res.is_ok() {
+        unsafe { *out = r };
     }
+    status_from_res(res, err)
 }
 pub(crate) unsafe fn fetch_end_pg(so: *mut ColScanOpaqueC) {
     unsafe {

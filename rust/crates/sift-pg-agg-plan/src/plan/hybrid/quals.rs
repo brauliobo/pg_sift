@@ -10,7 +10,6 @@ use crate::plan::s1::exec::executor;
 use crate::plan::s1::exec::star_leaves;
 use crate::plan::s1::hybrid::custom_scan;
 use crate::plan::s1::hybrid::exec;
-use core::ffi::c_void;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::PgList;
@@ -62,7 +61,7 @@ use crate::plan::consts::SK_SEARCHNULL_WORD as SK_SEARCHNULL;
 const SK_SEARCHNOTNULL_WORD: u64 = sift_abi::pg::SK_SEARCHNOTNULL as u64;
 
 fn deconstruct_in_cxt<'a>(
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::PgNode,
     d: u64,
 ) -> Result<(&'a [usize], &'a [bool], u64), SiftError> {
     let old = crate::plan::host::pg::switch(cxt);
@@ -102,13 +101,13 @@ struct VarMapCtx<'a> {
     index_var16: u64,
 }
 
-pub fn map_var_step(node: u64, ctx: *mut c_void) -> Result<u64, SiftError> {
+pub fn map_var_step(node: u64, ctx: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     if node == 0 {
         return Ok(0);
     }
     // SAFETY: `ctx` points to live `VarMapCtx` on caller stack.
     let m = unsafe { &*ctx.cast::<VarMapCtx<'_>>() };
-    tree::mutate_expr(node as usize as *mut c_void, &mut |x| {
+    tree::mutate_expr(node as usize as *mut sift_abi::PgNode, &mut |x| {
         if pg_fields::tag(x as *const _) == TAG_VAR {
             let vp = pg_fields::var_info(x as *const _);
             if (vp & 0xffff) == m.index_var16 {
@@ -142,7 +141,7 @@ pub fn map_var_step(node: u64, ctx: *mut c_void) -> Result<u64, SiftError> {
 }
 
 fn ext_init(
-    sh: *mut c_void,
+    sh: *mut sift_abi::PgNode,
     kind: i32,
     fold: bool,
     clause: *mut PgNode,
@@ -214,9 +213,9 @@ fn ext_init(
 }
 
 fn ext_eval(
-    sh: *mut c_void,
-    rt_econtext: *mut c_void,
-    cxt: *mut c_void,
+    sh: *mut sift_abi::PgNode,
+    rt_econtext: *mut sift_abi::PgNode,
+    cxt: *mut sift_abi::PgNode,
     ext: &mut RustHybExt,
     remaining: &mut usize,
 ) -> Result<(bool, bool), SiftError> {
@@ -224,7 +223,7 @@ fn ext_eval(
     unsafe {
         ext.preds.clear();
         ext.iin_vals.clear();
-        let ev = executor::evaluate(ext.rhs_state as usize as *mut c_void, rt_econtext)?;
+        let ev = executor::evaluate(ext.rhs_state as usize as *mut sift_abi::PgNode, rt_econtext)?;
         if ev.1 != 0 {
             return Ok((true, false));
         }
@@ -458,11 +457,11 @@ fn ext_eval(
 }
 
 pub fn hybrid_open(
-    sh: *mut c_void,
+    sh: *mut sift_abi::PgNode,
     estate: u64,
-    heap: *mut c_void,
+    heap: *mut sift_abi::PgNode,
 ) -> Result<*mut RustHybState, SiftError> {
-    let (ptr, p) = hyb_state_attach(sh, estate as usize as *mut c_void)?;
+    let (ptr, p) = hyb_state_attach(sh, estate as usize as *mut sift_abi::PgNode)?;
     let (cpriv, cexprs, scan_tlist) = (
         p[4] as usize as *mut PgList,
         p[5] as usize as *mut PgList,
@@ -506,9 +505,9 @@ pub fn hybrid_open(
     let ops = op_res.0;
     let tsch_att_first = op_res.1.cast::<c_int>();
     let store_index = if is_table {
-        core::ptr::null_mut::<c_void>()
+        core::ptr::null_mut::<sift_abi::PgNode>()
     } else {
-        exec::index_open(u64::from(store_oid))?
+        exec::index_open(u64::from(store_oid))?.cast()
     };
     let res3 = exec::begin_contexts(sh, text_index, heap)?;
     let (qual_econtext, rt_econtext, heapslot, cxt) = (res3.0, res3.1, res3.2, res3.3);
@@ -516,8 +515,8 @@ pub fn hybrid_open(
     let ntl = pg_fields::length(scan_tlist.cast_const()) as usize;
     let mut idx_map = Vec::with_capacity(ntl);
     if !is_table {
-        let indnatts = exec::scan_catalog(store_index)? as usize;
-        let indkey_p = exec::index_key_columns(store_index)?.cast::<i16>();
+        let indnatts = exec::scan_catalog(store_index.cast())? as usize;
+        let indkey_p = exec::index_key_columns(store_index.cast())?.cast::<i16>();
         // SAFETY: `indkey_p` points to `indnatts` `AttrNumber`s.
         let indkey = unsafe { opt_slice(indkey_p, indnatts) };
         for i in 0..ntl {
@@ -562,7 +561,7 @@ pub fn hybrid_open(
 
     let total_exprs = pg_fields::length(cexprs.cast_const()) as i64;
     let first_p = if !is_table {
-        exec::col_rel(store_index)?.cast::<c_int>()
+        exec::col_rel(store_index.cast())?.cast::<c_int>()
     } else {
         ptr::null()
     };
@@ -594,7 +593,7 @@ pub fn hybrid_open(
                 }
                 // SAFETY: `first_p` covers `col + 1`.
                 let leaf = unsafe { *first_p.add((col + 1) as usize) };
-                let ci = exec::column_definition(sh, store_index, leaf as u32 as u64, 0)?;
+                let ci = exec::column_definition(sh, store_index.cast(), leaf as u32 as u64, 0)?;
                 let has_arrlen = ((ci.0 >> 16) & 1) != 0;
                 pushed.push(q);
                 heap_forms.push(map_q(q, u64::from(outer_var), false)?);
@@ -620,13 +619,13 @@ pub fn hybrid_open(
     let hl = to_l(&heap_forms)?;
     let rl = to_l(&rel_forms)?;
     let has_ep = has_extern_param(hl)?;
-    let res_l = to_l(&res_forms)? as usize as *mut c_void;
-    let ex_l = to_l(&ex_forms)? as usize as *mut c_void;
+    let res_l = to_l(&res_forms)? as usize as *mut sift_abi::PgNode;
+    let ex_l = to_l(&ex_forms)? as usize as *mut sift_abi::PgNode;
     let pushed_l = to_l(&pushed)?;
-    let std_l = to_l(&std_quals)? as usize as *mut c_void;
-    let hint_l = to_l(&hint_quals)? as usize as *mut c_void;
+    let std_l = to_l(&std_quals)? as usize as *mut sift_abi::PgNode;
+    let hint_l = to_l(&hint_quals)? as usize as *mut sift_abi::PgNode;
 
-    let heap_quals = crate::plan::host::pg::init_qual(hl as usize as *mut c_void, sh)?;
+    let heap_quals = crate::plan::host::pg::init_qual(hl as usize as *mut sift_abi::PgNode, sh)?;
     let residual_state = crate::plan::host::pg::init_qual(res_l, sh)?;
     let exists_state = crate::plan::host::pg::init_qual(ex_l, sh)?;
 
@@ -635,8 +634,8 @@ pub fn hybrid_open(
             let tq = exec::scope_exec(sh, ops, heap, std_l)?;
             (tq, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         } else {
-            let sk0 = exec::init_scan_keys(sh, store_index, std_l)?;
-            let hk0 = exec::init_scan_keys(sh, store_index, hint_l)?;
+            let sk0 = exec::init_scan_keys(sh, store_index.cast(), std_l)?;
+            let hk0 = exec::init_scan_keys(sh, store_index.cast(), hint_l)?;
             (
                 0,
                 sk0.0,
@@ -701,16 +700,16 @@ pub fn hybrid_open(
 }
 
 pub fn eval_quals(
-    sh: *mut c_void,
+    sh: *mut sift_abi::PgNode,
     ptr: *mut RustHybState,
     work_mem_kb: i64,
 ) -> Result<bool, SiftError> {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (rt_ec, cxt, store_index, keys, rtkeys, nkeys, nrt, nhint, sizeof_sk, est_rows) = (
-            (*ptr).rt_econtext as usize as *mut c_void,
-            (*ptr).cxt as usize as *mut c_void,
-            (*ptr).store_index as usize as *mut c_void,
+            (*ptr).rt_econtext as usize as *mut sift_abi::PgNode,
+            (*ptr).cxt as usize as *mut sift_abi::PgNode,
+            (*ptr).store_index as usize as *mut sift_abi::PgNode,
             (*ptr).keys,
             (*ptr).rtkeys,
             (*ptr).nkeys,
@@ -727,7 +726,7 @@ pub fn eval_quals(
             let bytes = ((nkeys + nhint).max(1) as usize) * sizeof_sk;
             crate::plan::host::pg::context_alloc(cxt, bytes as u64)?
         } else {
-            core::ptr::null_mut::<c_void>()
+            core::ptr::null_mut::<sift_abi::PgNode>().cast()
         };
 
         (*ptr).exact_quals = true;

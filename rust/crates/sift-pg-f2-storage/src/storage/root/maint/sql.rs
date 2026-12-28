@@ -147,7 +147,7 @@ impl F2eField {
 }
 pub(crate) unsafe fn emit_fields(
     fcinfo: *mut sift_abi::HostCallInfo,
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     fs: &[F2eField],
 ) -> Result<usize, SiftError> {
     let mut result_out = 0;
@@ -267,7 +267,7 @@ pub(super) unsafe fn insp_emit_breakdown_rs(
                     F2eField::f8_num(pct),
                     F2eField::f8_num(bpr),
                 ];
-                let _ = emit_fields(fcinfo, rsi, &fs)?;
+                let _ = emit_fields(fcinfo, rsi.cast(), &fs)?;
             }
             Ok(())
         })
@@ -293,7 +293,7 @@ pub(super) unsafe fn insp_emit_sections_rs(
                     F2eField::cstr(name_out),
                     F2eField::i64(*leaf.add(i) as i64),
                 ];
-                let _ = emit_fields(fcinfo, rsi, &fs)?;
+                let _ = emit_fields(fcinfo, rsi.cast(), &fs)?;
             }
             for k in 0..28usize {
                 let fs = [
@@ -301,7 +301,7 @@ pub(super) unsafe fn insp_emit_sections_rs(
                     F2eField::null(),
                     F2eField::i64(*bytes.add(k) as i64),
                 ];
-                let _ = emit_fields(fcinfo, rsi, &fs)?;
+                let _ = emit_fields(fcinfo, rsi.cast(), &fs)?;
             }
             Ok(())
         })
@@ -398,7 +398,7 @@ pub(super) unsafe fn insp_granules_run_rs(
                 f2e_unguard(rel, guarded);
                 res?;
             } else if !is_derived && major == SIFT_FORMAT2_MAJOR {
-                sift_f2_granules_walk_manifest(rel, rsi);
+                sift_f2_granules_walk_manifest(rel, rsi.cast());
             }
             Ok(())
         })
@@ -525,7 +525,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                         F2eField::i64(i64::from(nb)),
                         F2eField::bool(kind == SIFT_BLK_STRUCT_PENDING),
                     ];
-                    let _ = emit_fields(fcinfo, rsi, &fs)?;
+                    let _ = emit_fields(fcinfo, rsi.cast(), &fs)?;
                 }
                 return Ok(());
             }
@@ -607,7 +607,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                             F2eField::i32(i32::from(SIFT_FORMAT2_MAJOR)),
                             F2eField::i32(0),
                         ];
-                        let _ = emit_fields(fcinfo, rsi, &fs)?;
+                        let _ = emit_fields(fcinfo, rsi.cast(), &fs)?;
                     }
                     let mut tv = CSiftPartTailView::none(false);
                     part_tail_read_inner(g.rel, &*e.cast(), &mut tv)?;
@@ -626,7 +626,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                             F2eField::i32(i32::from(SIFT_FORMAT2_MAJOR)),
                             F2eField::null(),
                         ];
-                        let _ = emit_fields(fcinfo, rsi, &fs)?;
+                        let _ = emit_fields(fcinfo, rsi.cast(), &fs)?;
                     }
                     Ok(())
                 })?;

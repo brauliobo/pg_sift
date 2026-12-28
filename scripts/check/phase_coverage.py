@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+from pg_leaves import c_leaves
 import subprocess
 import sys
 
@@ -124,6 +125,7 @@ def check(schema, outputs, sources, list_only, read_fixture, report=False):
     plan = subprocess.check_output(['scripts/ci.sh', '--plan', 'quick'], env=env, text=True)
     replay = bindings(schema, outputs, dispatch(plan))
     subprocess.run(['bash', 'scripts/ci/areas.sh', '--replay', 'scripts/ci/areas.tsv'], input=replay, text=True, check=True)
+    sources = {path: c_leaves(text) for path, text in sources.items()}
     owners = {owner: (sites, ids) for owner, sites, ids in discover(sources)}
     declared, covered, errors = set(), set(), []
     debt = collections.defaultdict(collections.Counter)
@@ -197,6 +199,8 @@ def selftest():
     for loop in ('SIFT_RETRY_LOOP(attempt, 2)',):
         sample['agg/path.c'] = 'route(void)\n{\n  ' + loop + ' palloc(32);\n}\n'
         assert next(discover(sample))[1]['loop'] == 1
+    leaf = c_leaves('SIFT_PG_LEAF(read_row, (SiftErrBuf *err)) {\n palloc(32);\n} SIFT_PG_END')
+    assert list(discover({'agg/row.c': leaf})) == [('agg/row.c@read_row', {'allocate': 1}, [])]
     owner, = discover(sample)
     assert owner == ('agg/path.c@route', {'loop': 1, 'allocate': 1, 'callback': 1, 'sql': 1}, [])
     moved = {'agg/moved.c': sample['agg/path.c'], 'core/hooks.c': sample['core/hooks.c']}

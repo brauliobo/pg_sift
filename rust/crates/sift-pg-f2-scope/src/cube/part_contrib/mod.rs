@@ -106,7 +106,7 @@ pub unsafe fn sift_rs_f2a_scope_part_owner_at(
             ptr::from_ref(&mr.part_owner),
             u64::from(i) * 8,
             8,
-            ptr::from_mut(&mut pid).cast::<c_void>(),
+            ptr::from_mut(&mut pid).cast(),
             err,
         ));
         *out = pid;
@@ -371,7 +371,7 @@ unsafe fn pcw_push_entry(
         );
         crate::try_status!(sift_f2a_scsort_put(
             entry_sort,
-            ptr::from_ref(&e).cast::<c_void>(),
+            ptr::from_ref(&e).cast(),
             err
         ));
         wr.nentries += 1;
@@ -433,7 +433,7 @@ unsafe fn pcontrib_cursor_key_at(
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
-        let sec = cur.dir_sec.cast::<c_void>();
+        let sec = cur.dir_sec.cast::<u8>();
         if cur.is_v3 {
             let e: ScopeKeyPartEntryC = crate::f2::cube::read_pod(
                 sec.cast(),

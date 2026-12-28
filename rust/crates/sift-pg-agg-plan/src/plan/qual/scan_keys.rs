@@ -12,7 +12,7 @@ use crate::plan::qual::time_bounds::{
     sift_rs_tb_parse_year_numeric, sift_rs_tb_peel_cast_ts_date, sift_rs_tb_safe_intersect,
     sift_rs_tb_trunc_unit,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use sift_abi::ffi::CSiftInterval16;
 use sift_abi::pg::{
     DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INTERVALOID, NUMERICOID, TEXTOID,
@@ -47,7 +47,10 @@ pub fn tb_not_finite(t: u32, v: i64) -> bool {
         v == i64::MIN || v == i64::MAX
     }
 }
-pub fn tb_eval_const(n: *const c_void, params: *const c_void) -> Option<(u32, usize)> {
+pub fn tb_eval_const(
+    n: *const sift_abi::PgNode,
+    params: *const sift_abi::PgNode,
+) -> Option<(u32, usize)> {
     let n = strip_relabel_node(n);
     if n.is_null() {
         return None;
@@ -136,7 +139,7 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
     }
 }
 pub fn tb_text_const_cstring(
-    node: *const c_void,
+    node: *const sift_abi::PgNode,
 ) -> Result<Option<(usize, *mut c_char)>, SiftError> {
     let Some(datum) = crate::plan::bridge::support::text_const_datum(strip_relabel_node(node))
     else {
@@ -149,11 +152,11 @@ pub fn tb_text_const_cstring(
 }
 pub fn tb_extract_year_init(
     funcid: u32,
-    args: *const c_void,
+    args: *const sift_abi::PgNode,
     strat: c_int,
     rhs_type: u32,
     rhs_val: usize,
-) -> Result<Option<(*const c_void, TimeInterval)>, SiftError> {
+) -> Result<Option<(*const sift_abi::PgNode, TimeInterval)>, SiftError> {
     if list_len(args) != 2 {
         return Ok(None);
     }
@@ -276,9 +279,9 @@ pub fn tb_trunc_bucket(
 }
 pub fn tb_peel_trunc(
     funcid: u32,
-    args: *const c_void,
+    args: *const sift_abi::PgNode,
     ti: &mut TimeInterval,
-) -> Result<Option<*const c_void>, SiftError> {
+) -> Result<Option<*const sift_abi::PgNode>, SiftError> {
     unsafe {
         let mut tz_d = 0usize;
         let nargs = list_len(args);
@@ -299,7 +302,7 @@ pub fn tb_peel_trunc(
             }
             let mut c = [0u64; 4];
             let _ = const_fields(tzc, c.as_mut_ptr().cast());
-            if c[0] != 0 || (c[1] as u32) != TEXTOID || !sift_agg_utc_zone(tzc.cast_mut()) {
+            if c[0] != 0 || (c[1] as u32) != TEXTOID || !sift_agg_utc_zone(tzc.cast_mut().cast()) {
                 return Ok(None);
             }
             tz_d = c[2] as usize;
@@ -368,10 +371,10 @@ pub fn tb_ceil_datebin(db: &CSiftDateBin, bound: &mut i64) -> bool {
 }
 pub fn tb_peel_datebin(
     funcid: u32,
-    args: *const c_void,
-    params: *const c_void,
+    args: *const sift_abi::PgNode,
+    params: *const sift_abi::PgNode,
     ti: &mut TimeInterval,
-) -> Result<Option<*const c_void>, SiftError> {
+) -> Result<Option<*const sift_abi::PgNode>, SiftError> {
     if list_len(args) != 3 {
         return Ok(None);
     }
@@ -455,9 +458,9 @@ fn date_bounds(
 }
 pub fn tb_peel_cast(
     funcid: u32,
-    args: *const c_void,
+    args: *const sift_abi::PgNode,
     ti: &mut TimeInterval,
-) -> Result<Option<*const c_void>, SiftError> {
+) -> Result<Option<*const sift_abi::PgNode>, SiftError> {
     if list_len(args) != 1 {
         return Ok(None);
     }

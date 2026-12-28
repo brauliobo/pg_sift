@@ -35,10 +35,9 @@ use crate::common::{
     ERRCODE_INSUFFICIENT_PRIV, ERRCODE_INSUFFICIENT_RES, ERRCODE_UNDEFINED_FUNC, pg_run,
     pg_run_void,
 };
-use crate::host::sift_agg_refusal_row;
 use crate::host::{
-    sift_rs_stats_miss_get, sift_rs_stats_misses_count, sift_rs_stats_misses_reset,
-    sift_rs_stats_misses_sorted_order, sift_rs_stats_rollup_miss,
+    sift_agg_refusal_row, sift_rs_stats_miss_get, sift_rs_stats_misses_count,
+    sift_rs_stats_misses_reset, sift_rs_stats_misses_sorted_order, sift_rs_stats_rollup_miss,
 };
 use crate::pipe::sql_host::{
     approx_context, approx_deserialize, approx_hash_extended, approx_serialize, approx_text_bytes,
@@ -53,10 +52,9 @@ use sift_agg_vexpr::approx::{
     approx_sketch_eligible, approx_vec_eligible, classify_approx_hash_kind,
 };
 use sift_host::SiftError;
-use sift_pg_core::sys::hll::SiftHll;
 use sift_pg_core::sys::hll::{
-    sift_hll_add, sift_hll_check, sift_hll_estimate, sift_hll_hash_bytes, sift_hll_hash_i32,
-    sift_hll_hash_i64, sift_hll_init, sift_hll_merge, sift_hll_merge_blob,
+    SiftHll, sift_hll_add, sift_hll_check, sift_hll_estimate, sift_hll_hash_bytes,
+    sift_hll_hash_i32, sift_hll_hash_i64, sift_hll_init, sift_hll_merge, sift_hll_merge_blob,
 };
 const STATS_MISSES: usize = 256;
 use sift_pg_base::abi::consts::AGGGEN_INIT;
@@ -203,11 +201,15 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
         }
     }
 }
-fn put_stat_row(fcinfo: *mut c_void, label: &str, val: i64) -> Result<(), SiftError> {
+fn put_stat_row(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    label: &str,
+    val: i64,
+) -> Result<(), SiftError> {
     let c_label = std::ffi::CString::new(label).unwrap_or_default();
     let mut put = SiftCoreBArgs {
-        p0: fcinfo,
-        p1: c_label.as_ptr().cast_mut().cast::<c_void>(),
+        p0: fcinfo.cast(),
+        p1: c_label.as_ptr().cast_mut().cast(),
         i0: val,
         ..SiftCoreBArgs::default()
     };
@@ -291,8 +293,8 @@ pub unsafe extern "C" fn sift_rs_sql_suggest_indexes(
                 }
                 let mut put = SiftCoreBArgs {
                     p0: fcinfo.cast(),
-                    p1: slug.as_ptr().cast_mut().cast::<c_void>(),
-                    p2: advice.as_ptr().cast_mut().cast::<c_void>(),
+                    p1: slug.as_ptr().cast_mut().cast(),
+                    p2: advice.as_ptr().cast_mut().cast(),
                     u0: u64::from(m.rel),
                     u1: u64::from(m.tbl),
                     i0: m.scans,
@@ -331,7 +333,7 @@ pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(
                     }
                     let mut put = SiftCoreBArgs {
                         p0: fcinfo.cast(),
-                        p1: slug.as_ptr().cast_mut().cast::<c_void>(),
+                        p1: slug.as_ptr().cast_mut().cast(),
                         u0: u64::from(m.rel),
                         i0: m.scans,
                         i1: m.units,
@@ -346,7 +348,7 @@ pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(
         }
     }
 }
-unsafe fn approx_new_hll(cx: *mut c_void) -> Result<*mut SiftHll, SiftError> {
+unsafe fn approx_new_hll(cx: *mut sift_abi::HostMemCtx) -> Result<*mut SiftHll, SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
         let h = sift_host_alloc(
@@ -439,7 +441,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_trans(
                 let h = if !n0 {
                     v0 as usize as *mut SiftHll
                 } else {
-                    approx_new_hll(aggcxt)?
+                    approx_new_hll(aggcxt.cast())?
                 };
                 let (n1, v1) = fcinfo_arg_rs(fcinfo, 1)?;
                 if !n1 {
@@ -505,7 +507,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_combine(
                 }
                 let dst = if n0 {
                     let aggcxt = approx_cxt_rs(fcinfo)?;
-                    approx_new_hll(aggcxt)?
+                    approx_new_hll(aggcxt.cast())?
                 } else {
                     v0 as usize as *mut SiftHll
                 };
@@ -546,7 +548,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_deserial(
         {
             let _f = || {
                 let aggcxt = approx_cxt_rs(fcinfo)?;
-                let h = approx_new_hll(aggcxt)?;
+                let h = approx_new_hll(aggcxt.cast())?;
                 let mut ba = SiftCoreBArgs {
                     p0: fcinfo.cast(),
                     ..SiftCoreBArgs::default()
@@ -634,7 +636,11 @@ pub unsafe fn sift_agg_agg_sketch(spec: *const CSiftAggSpec, a: *const CSiftAggC
         ok
     }
 }
-pub unsafe extern "C" fn sift_agg_sketch_acc(blob: *const u8, cx: *mut c_void, out: *mut CAggAcc) {
+pub unsafe extern "C" fn sift_agg_sketch_acc(
+    blob: *const u8,
+    cx: *mut sift_abi::HostMemCtx,
+    out: *mut CAggAcc,
+) {
     pg_run_void(|| unsafe {
         let h = approx_new_hll(cx)?;
         sift_hll_merge_blob(h, blob);

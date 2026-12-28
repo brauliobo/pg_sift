@@ -1,7 +1,6 @@
 #![no_std]
 #![cfg(feature = "host-pg")]
 
-use core::ffi::c_void;
 use core::slice;
 
 macro_rules! getter {
@@ -42,9 +41,12 @@ pub unsafe fn pg_list_len(list: *const List) -> usize {
 /// # Safety
 /// The list must be NIL or a live pointer list.
 #[inline(always)]
-pub unsafe fn pg_list_nth_ptr(list: *const List, index: usize) -> Option<*mut c_void> {
+pub unsafe fn pg_list_nth_ptr<T>(list: *const List, index: usize) -> Option<*mut T> {
     // SAFETY: the list contains pointer cells.
-    unsafe { pg_list_nth_cell(list, index).map(|cell| pg_cell_ptr(cell)) }
+    unsafe {
+        pg_list_nth_cell(list, index)
+            .map(|cell| cell.byte_add(pg_layout().cell_ptr).cast::<*mut T>().read())
+    }
 }
 
 /// # Safety
@@ -191,7 +193,7 @@ impl ApField {
     }
 
     #[inline(always)]
-    pub fn addr(self, base: *mut c_void) -> *mut c_void {
+    pub fn addr(self, base: *mut u8) -> *mut u8 {
         if base.is_null() {
             base
         } else {
@@ -202,7 +204,7 @@ impl ApField {
     /// # Safety
     /// A non-null base must have an initialized pointer-sized field at this offset.
     #[inline(always)]
-    pub unsafe fn read_ptr(self, base: *const c_void) -> u64 {
+    pub unsafe fn read_ptr(self, base: *const u8) -> u64 {
         if base.is_null() || (self.size == 0 && self.offset == 0) {
             return 0;
         }
@@ -241,7 +243,7 @@ impl ApField {
     /// # Safety
     /// A non-null base must have initialized storage for this field.
     #[inline(always)]
-    pub unsafe fn read(self, base: *const c_void) -> u64 {
+    pub unsafe fn read(self, base: *const u8) -> u64 {
         if base.is_null() {
             return 0;
         }
@@ -270,7 +272,7 @@ impl ApField {
     /// # Safety
     /// A non-null base must allow exclusive writes to this field.
     #[inline(always)]
-    pub unsafe fn write(self, base: *mut c_void, value: u64) {
+    pub unsafe fn write(self, base: *mut u8, value: u64) {
         if base.is_null() {
             return;
         }

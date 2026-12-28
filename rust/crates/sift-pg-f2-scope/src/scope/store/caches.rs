@@ -340,7 +340,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
             let mut eb = SiftErrBuf::default();
             let st = sift_f2b_hook_tid_resolve(SiftF2bHookTidResolveArgs {
                 p_ptr: p,
-                s_ptr: s,
+                s_ptr: s.cast(),
                 miss: miss.as_ptr(),
                 nmiss: miss.len() as u32,
                 hits_tid_out: &mut h_tids,

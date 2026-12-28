@@ -1,24 +1,24 @@
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_abi::handles::SiftAggParScan;
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) use sift_f2_agg::pred_ext::fnv1a_64;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
-pub(crate) use sift_pg_base::guard::{
-    opt_slice as slice_from_raw_opt, opt_slice_mut as slice_from_raw_mut_opt,
-};
+pub(crate) use sift_pg_base::guard::opt_slice as slice_from_raw_opt;
+pub(crate) use sift_pg_base::guard::opt_slice_mut as slice_from_raw_mut_opt;
 #[inline]
 pub(crate) unsafe fn host_alloc_in(
     cx: *mut HostMemCtx,
     bytes: usize,
     align: usize,
     zero: bool,
-) -> *mut c_void {
+) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, &mut eb) }
 }
 #[inline]
-pub(crate) unsafe fn host_realloc_ptr(ptr_arg: *mut c_void, new_bytes: usize) -> *mut c_void {
+pub(crate) unsafe fn host_realloc_ptr(ptr_arg: *mut u8, new_bytes: usize) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     unsafe { sift_host_realloc(ptr_arg, ptr::null_mut(), new_bytes.max(1), &mut eb) }
 }
@@ -56,7 +56,7 @@ pub(crate) unsafe fn host_alloc_typed<T>(
 }
 #[inline]
 pub(crate) const fn make_sift_vec(
-    data: *mut c_void,
+    data: *mut u8,
     valid: *mut u64,
     len: u16,
     all_valid: bool,
@@ -65,7 +65,7 @@ pub(crate) const fn make_sift_vec(
     dict: *const c_void,
 ) -> sift_pg_agg_exec::CSiftVec {
     sift_pg_agg_exec::CSiftVec {
-        data,
+        data: data.cast(),
         valid,
         sel: ptr::null_mut(),
         len,
@@ -96,7 +96,7 @@ pub(crate) unsafe fn ensure_u32_buf(
         let new_ptr = if old_ptr.is_null() {
             host_alloc_in(pcx, bytes, 4, false)
         } else {
-            host_realloc_ptr(old_ptr.cast::<c_void>(), bytes)
+            host_realloc_ptr(old_ptr.cast(), bytes)
         }
         .cast::<u32>();
         if new_ptr.is_null() {
@@ -128,17 +128,13 @@ pub(crate) fn dict_lookup_str(
 }
 pub(crate) use sift_pg_base::pg::externs::{RecoveryInProgress, bms_is_subset};
 pub use sift_pg_base::pg::server::get_rel_relam;
-unsafe extern "C" {
-    pub(crate) fn sift_f2_agg_strip_relabel_node(e: *const c_void) -> *const c_void;
-    pub(crate) fn sift_f2e_pg_pdel_idx_has(px: *const sift_abi::HostPendingIndex, tid: u64)
-    -> bool;
+sift_pg_base::pg_extern! {
+    pub(crate) fn sift_f2_agg_strip_relabel_node(e: *const sift_abi::PgNode) -> *const sift_abi::PgNode;
+    pub(crate) fn sift_f2e_pg_pdel_idx_has(px: *const sift_abi::HostPendingIndex, tid: u64) -> bool;
     pub(crate) fn two_preagg_batch_flush(arg: *mut c_void);
-    pub(crate) fn two_preagg_close_stored(ctx: *mut c_void);
-    pub(crate) fn two_preagg_open_stored(ctx: *mut c_void);
-    pub(crate) fn two_preagg_try_granule(
-        arg: *mut c_void,
-        o: *const crate::preagg::elem_month::CSiftF2GranOffer,
-    ) -> bool;
+    pub(crate) fn two_preagg_close_stored(ctx: *mut sift_abi::handles::TwoPreaggCtx);
+    pub(crate) fn two_preagg_open_stored(ctx: *mut sift_abi::handles::TwoPreaggCtx);
+    pub(crate) fn two_preagg_try_granule(arg: *mut c_void, o: *const crate::preagg::elem_month::CSiftF2GranOffer) -> bool;
 }
 pub use sift_pg_base::pg::externs::sift_host_pg_mcxt_delete;
 pub use sift_pg_base::pg::externs::sift_host_pg_mcxt_reset;
@@ -187,7 +183,7 @@ pub(crate) unsafe fn sift_agg_key_generic(spec: *const c_void, col: *const c_voi
     unsafe { sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic(spec.cast(), col.cast()) }
 }
 #[inline]
-pub(crate) unsafe fn sift_agg_par_end(par: *mut c_void) {
+pub(crate) unsafe fn sift_agg_par_end(par: *mut SiftAggParScan) {
     unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_threads_run::sift_agg_par_end(par.cast()) }
 }
 pub(crate) use sift_pg_base::pg::externs::MemoryContextReset;

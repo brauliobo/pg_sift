@@ -3,6 +3,7 @@ use crate::f2::storage::meta::{
     daymask::sift_daymask_concat, key_marks::sift_key_marks_concat,
     mstats_build::sift_mstats_merge, stats::sift_col_stats_merge_with_mstats,
 };
+use sift_abi::handles::SiftMStatsBuilder;
 use sift_pg_base::pg::frame::pg_result;
 #[inline]
 fn same_key_val(kind: i32, a: &CKeyVal, b: &CKeyVal) -> bool {
@@ -24,17 +25,17 @@ fn same_key_val(kind: i32, a: &CKeyVal, b: &CKeyVal) -> bool {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_col_stats_granule(
-    b: *mut c_void,
+    b: *mut sift_abi::handles::SiftColStatsBuilder,
     c: c_int,
-    col: *const c_void,
+    col: *const sift_abi::handles::SiftColIn,
     nrows: c_int,
     nnull: u32,
     cref: *const c_void,
     dict: *const CDictEnc,
 ) {
     unsafe {
-        let ndv = sift_f2d_col_stats_ndv(b, c);
-        sift_f2d_col_stats_granule(b, c, nrows, nnull, cref);
+        let ndv = sift_f2d_col_stats_ndv(b.cast(), c);
+        sift_f2d_col_stats_granule(b.cast(), c, nrows, nnull, cref.cast());
         if !dict.is_null() {
             return;
         }
@@ -44,7 +45,7 @@ pub unsafe extern "C" fn sift_f2_col_stats_granule(
             ..CKeyVal::default()
         };
         for r in 0..nrows {
-            let v = sift_f2_marks_cell_val(col, r);
+            let v = sift_f2_marks_cell_val(col.cast(), r);
             if v.isnull || (!last.isnull && same_key_val(kind, &last, &v)) {
                 continue;
             }
@@ -116,7 +117,7 @@ fn fold_col_runs<K: Eq + Copy>(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_mstats_granule(
-    mb: *mut c_void,
+    mb: *mut SiftMStatsBuilder,
     cols: *const u8,
     nc: c_int,
     nrows: c_int,
@@ -303,7 +304,7 @@ pub unsafe extern "C" fn sift_f2_col_stats_codes(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_col_stats_finish(
-    b: *mut c_void,
+    b: *mut sift_abi::handles::SiftColStatsBuilder,
     nc: c_int,
     dicts: *const *const CDictEnc,
     ng: u32,
@@ -319,11 +320,11 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
                     continue;
                 }
                 let dr = &*d;
-                let ndv = sift_f2d_col_stats_ndv(b, c as i32);
+                let ndv = sift_f2d_col_stats_ndv(b.cast(), c as c_int);
                 for i in 0..(dr.n as usize) {
                     sift_f2d_ndv_add_bytes(ndv, (*dr.p.add(i)).cast::<u8>(), *dr.len.add(i));
                 }
-                sift_f2d_col_stats_set_ndv_exact(b, c as i32, dr.n);
+                sift_f2d_col_stats_set_ndv_exact(b.cast(), c as c_int, dr.n);
             }
         }
         crate::f2::storage::meta::stats::sift_col_stats_finish(b.cast(), ng, len)
@@ -407,7 +408,15 @@ pub unsafe fn sift_rs_f2_marks_join(
             let mut mlen = 0u64;
             let mjoined = sift_mstats_merge(mblobs.as_ptr(), mlens.as_ptr(), n, &mut mlen);
             if !mjoined.is_null() {
-                sift_f2d_part_add_section(secs, nsec, SEC_MERGEABLE_STATS, 0, mjoined, mlen, false);
+                sift_f2d_part_add_section(
+                    secs,
+                    nsec,
+                    SEC_MERGEABLE_STATS,
+                    0,
+                    mjoined.cast(),
+                    mlen,
+                    false,
+                );
             }
         }
         let specs = [
@@ -452,7 +461,7 @@ pub unsafe fn sift_rs_f2_marks_join(
                     _ => unreachable!(),
                 };
                 if !joined.is_null() {
-                    sift_f2d_part_add_section(secs, nsec, tag, 0, joined, len, false);
+                    sift_f2d_part_add_section(secs, nsec, tag, 0, joined.cast(), len, false);
                     *ext_flags |= flag;
                 }
             }
@@ -490,7 +499,11 @@ pub unsafe fn sift_rs_f2_seed_filter(
     af: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_f2d_seed_filter_apply_try(rel, part, d, preds, npreds, af, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    let st = unsafe {
+        sift_f2d_seed_filter_apply_try(rel, part, d.cast(), preds, npreds, af.cast(), &mut eb)
+    };
+    if st != SiftStatus::Ok {
+        return Err(crate::storage::common::err_from_buf(st, &eb));
+    }
     Ok(())
 }

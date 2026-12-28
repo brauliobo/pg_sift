@@ -17,12 +17,12 @@ impl From<CtxAction> for CPlanCtxAction {
         match act {
             CtxAction::AdoptInto { child, parent } => Self {
                 kind: SIFT_PLAN_ACT_ADOPT_IN,
-                child: child.0 as *mut c_void,
+                child: (child.0 as *mut u8).cast(),
                 parent: parent.0 as *mut sift_abi::HostMemCtx,
             },
             CtxAction::DeleteContext(id) => Self {
                 kind: SIFT_PLAN_ACT_DELETE_CX,
-                child: id.0 as *mut c_void,
+                child: (id.0 as *mut u8).cast(),
                 parent: ptr::null_mut(),
             },
         }
@@ -47,7 +47,7 @@ impl From<SnapViewState> for CPlanViewState {
                 .map_or(ptr::null_mut(), |c| c.0 as *mut sift_abi::HostMemCtx),
             first_retired_card: st
                 .first_retired_card
-                .map_or(ptr::null_mut(), |c| c.0 as *mut c_void),
+                .map_or(ptr::null_mut(), |c| (c.0 as *mut u8).cast()),
         }
     }
 }

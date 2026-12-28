@@ -59,7 +59,7 @@ const SEMI_ENTRIES: usize = 16;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSemiSlot {
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub dim: u32,
     pub attno: i16,
     pub _pad: u16,
@@ -104,22 +104,24 @@ pub fn sift_rs_semi_oldest() -> u64 {
     })
 }
 pub fn sift_rs_semi_evict_one() -> *mut c_void {
-    SEMI_ENTS.with(|cell| {
-        let mut ents = cell.borrow_mut();
-        let mut victim: Option<usize> = None;
-        for (i, e) in ents.iter().enumerate() {
-            if !e.cx.is_null() && victim.is_none_or(|v| e.used < ents[v].used) {
-                victim = Some(i);
+    SEMI_ENTS
+        .with(|cell| {
+            let mut ents = cell.borrow_mut();
+            let mut victim: Option<usize> = None;
+            for (i, e) in ents.iter().enumerate() {
+                if !e.cx.is_null() && victim.is_none_or(|v| e.used < ents[v].used) {
+                    victim = Some(i);
+                }
             }
-        }
-        if let Some(v) = victim {
-            let cx = ents[v].cx;
-            ents[v] = CSemiSlot::default();
-            cx
-        } else {
-            ptr::null_mut()
-        }
-    })
+            if let Some(v) = victim {
+                let cx = ents[v].cx;
+                ents[v] = CSemiSlot::default();
+                cx
+            } else {
+                ptr::null_mut()
+            }
+        })
+        .cast()
 }
 pub struct SiftRsSemiFindArgs {
     pub dim: u32,

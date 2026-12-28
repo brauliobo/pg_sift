@@ -18,13 +18,12 @@ use crate::maint::merge::exec::{
     SIFT_SEG_SCOPE, SIFT_WRITE_SHARED, merge_writer_budget, sift_cpg_mrg_rel_info,
 };
 use crate::maint::merge::orch::{
-    BeginColwWithFillArgs, SiftRsMaintScopeRefillPassArgs, SiftRsMaintScopeRunWriteArgs,
     begin_colw_with_fill, sift_rs_maint_out_full, sift_rs_maint_scope_refill_pass,
     sift_rs_maint_scope_run_write,
 };
 use crate::maint::pick::sift_rs_maint_segs_settle;
 use crate::maint::sift_rs_maint_segs_roots;
-use crate::order::merge::{ColkMergeRsArgs, colk_merge_rs};
+use crate::order::merge::colk_merge_rs;
 use crate::order::sort::{
     sift_colsort_may_range, sift_rs_colsort_begin, sift_rs_colsort_done, sift_rs_colsort_end,
     sift_rs_colsort_sample_end,
@@ -34,7 +33,7 @@ use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::root::am::sift_col_format_minor;
 use crate::scope::fill::{sift_rs_scope_fill_members, sift_scope_fill_fk_leaf};
-use crate::scope::fill_expand::{SiftRsScopeFillExpandArgs, sift_rs_scope_fill_expand};
+use crate::scope::fill_expand::sift_rs_scope_fill_expand;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::types::{ColSegWriter, sift_colw_rows, sift_colw_set_index_rows};
 use crate::seg_write::{sift_rs_colw_set_keyed, sift_rs_colw_set_preagg};
@@ -50,7 +49,8 @@ unsafe fn sr_sample_next(at: u64, stride: u32) -> u64 {
     at.wrapping_add(1)
         .wrapping_add(sift_abi::hash::fmix64(at) % (2u64 * (stride as u64) - 1))
 }
-struct ScopeRunRs {
+#[allow(missing_debug_implementations)]
+pub struct ScopeRunRs {
     index: *mut HostRel,
     sf: *mut c_void,
     info: MergeRelInfoC,
@@ -114,41 +114,40 @@ pub unsafe fn sift_rs_maint_scope_run_begin(
         run_ffi(eb, _f)
     }
 }
-pub unsafe fn sift_rs_maint_scope_run_end(run_p: *mut c_void, eb: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            if !run_p.is_null() {
-                let r = Box::from_raw(run_p.cast::<ScopeRunRs>());
-                let r1 = host_mcxt_delete(r.cx);
-                let r2 = host_mcxt_delete(r.slice);
-                r1.and(r2)?;
-            }
-            Ok(())
-        };
-        run_ffi(eb, _f)
-    }
+pub unsafe fn sift_rs_maint_scope_run_end(
+    run_p: *mut ScopeRunRs,
+    eb: &mut SiftErrBuf,
+) -> SiftStatus {
+    let _f = || {
+        if !run_p.is_null() {
+            let r = unsafe { Box::from_raw(run_p.cast::<ScopeRunRs>()) };
+            let r1 = unsafe { host_mcxt_delete(r.cx) };
+            let r2 = unsafe { host_mcxt_delete(r.slice) };
+            r1.and(r2)?;
+        }
+        Ok(())
+    };
+    unsafe { run_ffi(eb, _f) }
 }
 pub unsafe fn sift_rs_maint_scope_run_batch(
-    run_p: *mut c_void,
+    run_p: *mut ScopeRunRs,
     b: *const SiftColBatchC,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let r = &mut *run_p.cast::<ScopeRunRs>();
-            for s in 0..(r.info.nscope.max(0) as usize) {
-                let m = host_out(ptr::null(), |output, err| {
-                    sift_rs_scope_fill_members(r.sf.cast(), s as i32, b, output, err)
-                })?;
-                r.members[s] = m;
-            }
-            Ok(())
-        };
-        run_ffi(eb, _f)
-    }
+    let _f = || {
+        let r = unsafe { &mut *run_p.cast::<ScopeRunRs>() };
+        for s in 0..(r.info.nscope.max(0) as usize) {
+            let m = host_out(ptr::null(), |output, err| unsafe {
+                sift_rs_scope_fill_members(r.sf.cast(), s as c_int, b, output, err)
+            })?;
+            r.members[s] = m;
+        }
+        Ok(())
+    };
+    unsafe { run_ffi(eb, _f) }
 }
 pub unsafe fn sift_rs_maint_scope_run_add(
-    run_p: *mut c_void,
+    run_p: *mut ScopeRunRs,
     b: *const SiftColBatchC,
     from: u32,
     to: u32,
@@ -158,7 +157,7 @@ pub unsafe fn sift_rs_maint_scope_run_add(
         let _f = || {
             let r = &mut *run_p.cast::<ScopeRunRs>();
             for s in 0..(r.info.nscope.max(0) as usize) {
-                let fkl = sift_scope_fill_fk_leaf(r.sf.cast(), s as i32) as usize;
+                let fkl = sift_scope_fill_fk_leaf(r.sf.cast(), s as c_int) as usize;
                 let fk = &*(*b).col.add(fkl);
                 let nulls = if fk.nulls.is_null() {
                     ptr::null()
@@ -167,17 +166,19 @@ pub unsafe fn sift_rs_maint_scope_run_add(
                 };
                 let old = sift_cpg_mcxt_switch(r.slice);
                 let mut n = 0u32;
-                let er = sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
-                    f: r.sf.cast(),
-                    scope: s as i32,
-                    fk: r.members[s].add(from as usize),
-                    nulls,
-                    nrows: to - from,
-                    row_out: &mut r.row,
-                    key_out: &mut r.key,
-                    cap_io: &mut r.cap,
-                    out_n: &mut n,
-                });
+                let er = sift_rs_scope_fill_expand(
+                    crate::scope::fill_expand::SiftRsScopeFillExpandArgs {
+                        f: r.sf.cast(),
+                        scope: s as c_int,
+                        fk: r.members[s].add(from as usize),
+                        nulls,
+                        nrows: to - from,
+                        row_out: &mut r.row,
+                        key_out: &mut r.key,
+                        cap_io: &mut r.cap,
+                        out_n: &mut n,
+                    },
+                );
                 sift_cpg_mcxt_switch(old);
                 er?;
                 for i in 0..(n as usize) {
@@ -202,7 +203,7 @@ pub unsafe fn sift_rs_maint_scope_run_add(
 }
 #[derive(Debug)]
 pub struct SiftRsMaintScopeRunWriteWrapArgs<'a0, 'a1> {
-    pub run_p: *mut c_void,
+    pub run_p: *mut ScopeRunRs,
     pub wt: *mut c_void,
     pub fill: *mut c_void,
     pub idx_rows: u64,
@@ -223,11 +224,11 @@ pub unsafe fn sift_rs_maint_scope_run_write_wrap(
         eb,
     }: SiftRsMaintScopeRunWriteWrapArgs<'_, '_>,
 ) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let r = &mut *run_p.cast::<ScopeRunRs>();
-            let bud = sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 2);
-            sift_rs_maint_scope_run_write(SiftRsMaintScopeRunWriteArgs {
+    let _f = || {
+        let r = unsafe { &mut *run_p.cast::<ScopeRunRs>() };
+        let bud = unsafe { sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 2) };
+        unsafe {
+            sift_rs_maint_scope_run_write(crate::maint::merge::orch::SiftRsMaintScopeRunWriteArgs {
                 index: r.index,
                 r: r.info.r,
                 schema: r.info.schema,
@@ -246,9 +247,9 @@ pub unsafe fn sift_rs_maint_scope_run_write_wrap(
                 out,
                 n_out,
             })
-        };
-        run_ffi(eb, _f)
-    }
+        }
+    };
+    unsafe { run_ffi(eb, _f) }
 }
 struct ScopeOutRs {
     index: *mut HostRel,
@@ -296,7 +297,7 @@ fn sout_next_rs(
             if let Some(last) = o.out.last() {
                 sift_cpg_wt_expect(o.wt, last.bytes);
             }
-            let nw = begin_colw_with_fill(BeginColwWithFillArgs {
+            let nw = begin_colw_with_fill(crate::maint::merge::orch::BeginColwWithFillArgs {
                 index: o.index,
                 wt: o.wt,
                 schema: o.info.schema,
@@ -369,7 +370,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
             let (fill, sf) = (fc.arg2, fc.arg3);
             let slice_cx = create_context(cx, c"sift_col scope run slice", false)?;
             let mb = sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 1);
-            let skb = (mb / 2 / 1024) as i32;
+            let skb = (mb / 2 / 1024) as c_int;
             let ns = info.nscope.max(0) as usize;
             let mut sorters = [ptr::null_mut(); SIFT_SCOPE_MAX];
             let mut fk_l: [c_int; SIFT_SCOPE_MAX] = [0; SIFT_SCOPE_MAX];
@@ -382,51 +383,53 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                     ..Default::default()
                 };
                 cc.execute()?;
-                let ncut = cc.number1 as i32;
+                let ncut = cc.number1 as c_int;
                 sift_rs_colsort_begin(
                     info.schema,
                     cut.as_ptr(),
                     ncut,
-                    skb / (ns as i32),
+                    skb / (ns as c_int),
                     &mut sorters[s],
                 )?;
-                fk_l[s] = sift_scope_fill_fk_leaf(sf.cast(), s as i32);
+                fk_l[s] = sift_scope_fill_fk_leaf(sf.cast(), s as c_int);
             }
             let run_pass = |is_sample: bool,
                             counts: &mut [u64; SIFT_SCOPE_MAX],
                             sampled_p: *mut u64|
              -> Result<(), SiftError> {
-                sift_rs_maint_scope_refill_pass(SiftRsMaintScopeRefillPassArgs {
-                    index,
-                    cx,
-                    ucx,
-                    slice_cx,
-                    schema: info.schema,
-                    ents: ents.as_ptr(),
-                    nents: ents.len() as i32,
-                    nscope: info.nscope,
-                    sf,
-                    fk_leaves: fk_l.as_ptr(),
-                    scope_leaf: info.scope_leaf.as_ptr(),
-                    scope_cols: info.scope_cols.as_ptr(),
-                    sorters: sorters.as_ptr(),
-                    is_sample,
-                    budget: mb,
-                    members_cb: sr_members_tramp,
-                    peak_cb: Some(sift_colb_peak_note),
-                    sample_next_cb: sr_sample_next,
-                    counts_io: counts.as_mut_ptr(),
-                    sampled_out: sampled_p,
-                })
+                sift_rs_maint_scope_refill_pass(
+                    crate::maint::merge::orch::SiftRsMaintScopeRefillPassArgs {
+                        index,
+                        cx,
+                        ucx,
+                        slice_cx,
+                        schema: info.schema,
+                        ents: ents.as_ptr(),
+                        nents: ents.len() as c_int,
+                        nscope: info.nscope,
+                        sf,
+                        fk_leaves: fk_l.as_ptr(),
+                        scope_leaf: info.scope_leaf.as_ptr(),
+                        scope_cols: info.scope_cols.as_ptr(),
+                        sorters: sorters.as_ptr(),
+                        is_sample,
+                        budget: mb,
+                        members_cb: sr_members_tramp,
+                        peak_cb: Some(sift_colb_peak_note),
+                        sample_next_cb: sr_sample_next,
+                        counts_io: counts.as_mut_ptr(),
+                        sampled_out: sampled_p,
+                    },
+                )
             };
-            if sift_colsort_may_range(rows, skb / (ns as i32)) {
+            if sift_colsort_may_range(rows, skb / (ns as c_int)) {
                 let mut entries = [0u64; SIFT_SCOPE_MAX];
                 let mut sampled = 0u64;
                 run_pass(true, &mut entries, &mut sampled)?;
                 if sampled > 0 {
                     for s in 0..ns {
                         let est = ((entries[s] as f64) * (rows as f64) / (sampled as f64)) as u64;
-                        sift_rs_colsort_sample_end(sorters[s], est)?;
+                        sift_rs_colsort_sample_end(sorters[s].cast(), est)?;
                     }
                 }
             }
@@ -444,15 +447,15 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                 }
             };
             let roots = sift_rs_maint_segs_roots(
-                opt_slice(ents.as_ptr(), (ents.len() as i32) as usize),
-                ents.len() as i32,
+                opt_slice(ents.as_ptr(), (ents.len() as c_int) as usize),
+                ents.len() as c_int,
             );
             let fmt = sift_col_format_minor.load(Ordering::Relaxed);
             let mut out_all = Vec::new();
             for s in 0..ns {
                 let mcx = create_context(cx, c"sift_col scope refill merge", false)?;
                 if count[s] == 0 {
-                    sift_rs_colsort_end(sorters[s])?;
+                    sift_rs_colsort_end(sorters[s].cast())?;
                     host_mcxt_delete(mcx)?;
                     continue;
                 }
@@ -467,13 +470,13 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                     ..Default::default()
                 };
                 cc.execute()?;
-                let ncut = cc.number1 as i32;
-                sift_rs_colsort_done(sorters[s])?;
+                let ncut = cc.number1 as c_int;
+                sift_rs_colsort_done(sorters[s].cast())?;
                 sift_colb_peak_note();
                 let mut o = ScopeOutRs {
                     index,
                     info,
-                    scope: s as i32,
+                    scope: s as c_int,
                     format: fmt,
                     ncut,
                     cut,
@@ -491,7 +494,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                     out: Vec::new(),
                 };
                 let urows = sift_colk_unit_rows(info.aim_rows);
-                let _ = colk_merge_rs(ColkMergeRsArgs {
+                let _ = colk_merge_rs(crate::order::merge::ColkMergeRsArgs {
                     w: ptr::null_mut(),
                     ent: ptr::null(),
                     seg: ptr::null(),
@@ -567,7 +570,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                 )
             })?;
             let relid = sift_cpg_rel_oid(index);
-            let wkb = (mb / 1024) as i32;
+            let wkb = (mb / 1024) as c_int;
             for s in 0..ns {
                 let mut fam = Vec::new();
                 for i in 0..(all_n.max(0) as usize) {
@@ -576,9 +579,9 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                         fam.push(e);
                     }
                 }
-                sift_rs_maint_segs_settle(relid, wkb, fam.as_ptr(), fam.len() as i32);
+                sift_rs_maint_segs_settle(relid, wkb, fam.as_ptr(), fam.len() as c_int);
             }
-            sift_cpg_dir_free(all_snap);
+            sift_cpg_dir_free(all_snap.cast());
             host_result!(sift_cpg_log_maint(
                 index,
                 c"refilled the scope segments of".as_ptr(),

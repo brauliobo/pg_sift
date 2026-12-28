@@ -27,9 +27,13 @@ pub const ILE: IleHooks = IleHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_text_chunk: sift_pg_agg_plan::ile::periodic_text::sift_agg_text_chunk,
     #[cfg(feature = "host-pg")]
-    sift_agg_text_close: sift_pg_agg_plan::ile::periodic_text::sift_agg_text_close,
+    sift_agg_text_close: |a0| unsafe {
+        sift_pg_agg_plan::ile::periodic_text::sift_agg_text_close(a0.cast())
+    },
     #[cfg(feature = "host-pg")]
-    sift_agg_text_open: sift_pg_agg_plan::ile::periodic_text::sift_agg_text_open,
+    sift_agg_text_open: |a0, a1, a2, a3| unsafe {
+        sift_pg_agg_plan::ile::periodic_text::sift_agg_text_open(a0, a1, a2, a3).cast()
+    },
     #[cfg(feature = "host-pg")]
     agg_planned_qual_may_raise: sift_pg_agg_plan::ile::safety::agg_planned_qual_may_raise,
     #[cfg(feature = "host-pg")]

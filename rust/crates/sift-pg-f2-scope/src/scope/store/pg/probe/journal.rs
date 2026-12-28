@@ -47,16 +47,16 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
 ) -> SiftStatus {
     unsafe {
         Phase::ProbeVia.visit();
-        let mut pr = match ProberState::init(InitArgs {
-            rel: via.cast(),
-            ix,
-            a_att: member_att,
-            b_att: group_att,
-            ma: mm,
-            mb: ptr::null_mut(),
+        let mut pr = match ProberState::init(
+            via.cast(),
+            ix.cast(),
+            member_att,
+            group_att,
+            mm,
+            ptr::null_mut(),
             snap,
             err,
-        }) {
+        ) {
             Ok(p) => p,
             Err(st) => return st,
         };
@@ -329,8 +329,10 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
         let ma = rel_attr_meta(prel.cast(), att_a);
         let ka = rel_attr_meta(prel.cast(), att_b);
         let mut inda_p1 = core::ptr::null_mut();
-        let nkey = crate::scope::store::pg::reads::sift_f2s_pg_rel_indkey_find(ix, &raw mut inda_p1)
-            as i32;
+        let nkey = crate::scope::store::pg::reads::sift_f2s_pg_rel_indkey_find(
+            ix.cast(),
+            &raw mut inda_p1,
+        ) as i32;
         let vals = inda_p1.cast::<i16>();
         let find_att = |att: i16| -> i16 {
             for i in 0..nkey.max(0) as usize {
@@ -374,15 +376,15 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
             i64::from(att_a),
             i64::from(att_b),
             scan.as_mut_ptr().cast(),
-            prel,
-            ix,
+            prel.cast(),
+            ix.cast(),
             p.snap,
             err,
         );
         let init_skey = |sk_ptr: *mut c_void, pos: i16, meta: AttrMeta, err: *mut SiftErrBuf| {
             crate::scope::store::pg::storage::sift_f2s_pg_scope_key_eq_init(
                 i64::from(pos),
-                sk_ptr,
+                sk_ptr.cast(),
                 u64::from(meta.typid),
                 u64::from(meta.collation),
                 0,
@@ -396,7 +398,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                            err: *mut SiftErrBuf|
          -> Result<u64, SiftStatus> {
             let d = ixscan_key_datum(typid, km, id, &mut *err)?;
-            let _ = crate::scope::store::pg::storage::sift_f2s_pg_probe_key(sk_ptr, d, err);
+            let _ = crate::scope::store::pg::storage::sift_f2s_pg_probe_key(sk_ptr.cast(), d, err);
             Ok(d)
         };
         if ret_st == SiftStatus::Ok {
@@ -483,7 +485,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                         }
                     }
                     if !ka.byval && kd != 0 {
-                        sift_host_free(kd as usize as *mut c_void);
+                        sift_host_free(core::ptr::with_exposed_provenance_mut::<u8>(kd as usize));
                     }
                     if ret_st != SiftStatus::Ok {
                         break;
@@ -491,7 +493,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                 }
             }
             if !ma.byval && md != 0 {
-                sift_host_free(md as usize as *mut c_void);
+                sift_host_free(core::ptr::with_exposed_provenance_mut::<u8>(md as usize));
             }
         }
         let _ =

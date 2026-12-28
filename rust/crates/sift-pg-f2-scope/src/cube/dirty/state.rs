@@ -482,7 +482,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
                 ptr::from_ref(&oldr.l2),
                 mdoff,
                 (nm * size_of::<SiftScopeMonthCellC>()) as u64,
-                cells.as_mut_ptr().cast::<c_void>(),
+                cells.as_mut_ptr().cast(),
                 err,
             ));
             for cell in &cells {

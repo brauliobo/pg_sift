@@ -14,13 +14,13 @@ mod f2 {
     pub use crate::{consts, cube, preagg, scope};
 }
 #[cfg(feature = "host-pg")]
-use sift_pg_base::{abi, c, ffi_catch_or, guard, pg, try_status};
+use sift_pg_base::pg::frame::pg_result;
+#[cfg(feature = "host-pg")]
+use sift_pg_base::try_status;
+#[cfg(feature = "host-pg")]
+use sift_pg_base::{abi, c, ffi_catch_or, guard, pg};
 #[cfg(feature = "host-pg")]
 use sift_pg_core::{kll, kll_wire};
-#[cfg(feature = "host-pg")]
-mod pg_args;
-#[cfg(feature = "host-pg")]
-use sift_pg_base::pg::frame::pg_result;
 #[cfg(feature = "host-pg")]
 unsafe fn pg_status(
     rel: *mut sift_abi::HostRel,

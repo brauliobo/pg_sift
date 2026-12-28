@@ -9,7 +9,7 @@ use sift_f2_agg::scope::merge_lookup::{
 };
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 struct MatchDimCellCheckInexArgs<'a0, 'a1, 'a2> {
-    sp: *const c_void,
+    sp: *const sift_abi::handles::SiftAggSpec,
     sc: *mut HostScope,
     dx: *const c_void,
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
@@ -118,7 +118,7 @@ pub unsafe fn sift_f2_scope_ext_pk_lookup(
     }
 }
 pub unsafe fn sift_f2_scope_ext_cell_matches(
-    sp: *const c_void,
+    sp: *const sift_abi::handles::SiftAggSpec,
     sc: *const HostScope,
     dx: *const c_void,
     keys: *const i64,
@@ -127,7 +127,7 @@ pub unsafe fn sift_f2_scope_ext_cell_matches(
 ) -> bool {
     unsafe {
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp, sc, &mut info);
+        read_spec_info(sp.cast(), sc, &mut info);
         for f in 0..info.ndim_filters {
             let mut flt = ScopeDimFilterDesc {
                 dim: 0,
@@ -174,7 +174,7 @@ pub unsafe fn sift_f2_scope_ext_cell_matches(
 }
 #[derive(Debug)]
 pub struct SiftF2ScopeExtFilterMatchesArgs<'a0> {
-    pub sp: *const c_void,
+    pub sp: *const sift_abi::handles::SiftAggSpec,
     pub sc: *const HostScope,
     pub dx: *const c_void,
     pub ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
@@ -199,7 +199,7 @@ pub unsafe fn sift_f2_scope_ext_filter_matches(
 ) -> bool {
     unsafe {
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp, sc, &mut info);
+        read_spec_info(sp.cast(), sc, &mut info);
         let mut ds = [-1i32; SIFT_SCOPE_DIMS_CAP];
         ptr::copy_nonoverlapping(dim_slot, ds.as_mut_ptr(), SIFT_SCOPE_DIMS_CAP);
         let max_slot = ds.iter().copied().filter(|&s| s >= 0).max().unwrap_or(0) as usize;
@@ -228,7 +228,7 @@ pub unsafe fn sift_f2_scope_ext_filter_matches(
 }
 #[derive(Debug)]
 pub struct SiftRsScopeResolveDimOutArgs<'a0, 'a1> {
-    pub sp: *const c_void,
+    pub sp: *const sift_abi::handles::SiftAggSpec,
     pub sc: *const HostScope,
     pub ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     pub keys: *const i64,
@@ -255,7 +255,7 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
 ) -> SiftStatus {
     unsafe {
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp, sc, &mut info);
+        read_spec_info(sp.cast(), sc, &mut info);
         for s in 0..info.ngroup_dims {
             let mut gm = DimGroupMeta::default();
             pg_scope_dim_group_meta(sp.cast(), sc, ext, s, &mut gm);
@@ -321,19 +321,19 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
         SiftStatus::Ok
     }
 }
-pub(crate) struct ExtAccumulateAggsArgs<'a1, 'a2, 'a3> {
+pub(crate) struct ExtAccumulateAggsArgs<'a0, 'a1, 'a2> {
     pub(crate) keys: *const i64,
     pub(crate) dim_slot: *const i32,
     pub(crate) cnt: u64,
     pub(crate) gm: *const SiftScopeGroupMC,
     pub(crate) ge: *const SiftScopeGroupExtC,
     pub(crate) gb: *const SiftScopeGroupBinsC,
-    pub(crate) aggs_out: &'a1 mut [ScopeAggAccC],
-    pub(crate) has_rows: &'a2 mut bool,
-    pub(crate) inexact: &'a3 mut bool,
+    pub(crate) aggs_out: &'a0 mut [ScopeAggAccC],
+    pub(crate) has_rows: &'a1 mut bool,
+    pub(crate) inexact: &'a2 mut bool,
 }
 pub(crate) fn ext_accumulate_aggs(
-    sp: *const c_void,
+    sp: *const sift_abi::handles::SiftAggSpec,
     sc: *const HostScope,
     dx: *const c_void,
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
@@ -504,7 +504,7 @@ fn find_or_insert_ext(
 }
 #[derive(Debug)]
 pub struct SiftRsScopeDimEmitCommonArgs<'a0, 'a1> {
-    pub sp: *const c_void,
+    pub sp: *const sift_abi::handles::SiftAggSpec,
     pub sc: *mut HostScope,
     pub dx: *const c_void,
     pub ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
@@ -535,7 +535,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
 ) -> SiftStatus {
     unsafe {
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp, sc, &mut info);
+        read_spec_info(sp.cast(), sc, &mut info);
         if info.map_each {
             return crate::f2::scope::exec::map_dim::sift_rs_scope_map_dim_emit(
                 crate::f2::scope::exec::map_dim::SiftRsScopeMapDimEmitArgs {
@@ -577,7 +577,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                     on: ptr::null(),
                     has_rows: false,
                     aggs: zero_aggs.as_ptr(),
-                    _emit_fn: emit_fn,
+                    _emit_fn: emit_fn.cast(),
                     arg,
                     err,
                 });
@@ -622,14 +622,18 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 if !matched {
                     continue;
                 }
-                accum_rv_aggs(
-                    sp,
-                    sc,
-                    dx,
-                    ext,
-                    (&aggs_desc, c.shape, &rv, dim_slot.as_ptr()),
-                    (&mut single_aggs, &mut single_has_rows, &mut inex),
-                );
+                let args = ExtAccumulateAggsArgs {
+                    keys: rv.keys,
+                    dim_slot: dim_slot.as_ptr(),
+                    cnt: rv.cnt,
+                    gm: rv.gm,
+                    ge: rv.ge,
+                    gb: rv.gb,
+                    aggs_out: &mut single_aggs,
+                    has_rows: &mut single_has_rows,
+                    inexact: &mut inex,
+                };
+                ext_accumulate_aggs(sp, sc, dx, ext, &aggs_desc, c.shape, args);
                 if inex {
                     *inexact = true;
                     return SiftStatus::Ok;
@@ -649,7 +653,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                     on: ptr::null(),
                     has_rows: single_has_rows,
                     aggs: single_aggs.as_ptr(),
-                    _emit_fn: emit_fn,
+                    _emit_fn: emit_fn.cast(),
                     arg,
                     err,
                 });
@@ -748,13 +752,24 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 }
             };
             let b = &mut buckets[b_idx];
-            accum_rv_aggs(
+            ext_accumulate_aggs(
                 sp,
                 sc,
                 dx,
                 ext,
-                (&aggs_desc, c.shape, &rv, dim_slot.as_ptr()),
-                (&mut b.aggs, &mut b.has_rows, &mut inex),
+                &aggs_desc,
+                c.shape,
+                ExtAccumulateAggsArgs {
+                    keys: rv.keys,
+                    dim_slot: dim_slot.as_ptr(),
+                    cnt: rv.cnt,
+                    gm: rv.gm,
+                    ge: rv.ge,
+                    gb: rv.gb,
+                    aggs_out: &mut b.aggs,
+                    has_rows: &mut b.has_rows,
+                    inexact: &mut inex,
+                },
             );
             if inex {
                 *inexact = true;
@@ -788,7 +803,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 on: on_ptr,
                 has_rows: b.has_rows,
                 aggs: b.aggs.as_ptr(),
-                _emit_fn: emit_fn,
+                _emit_fn: emit_fn.cast(),
                 arg,
                 err
             }));
@@ -806,41 +821,4 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
         );
         SiftStatus::Ok
     }
-}
-
-#[inline]
-unsafe fn accum_rv_aggs(
-    sp: *const c_void,
-    sc: *const HostScope,
-    dx: *const c_void,
-    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    src: (
-        &[ScopeAggDesc],
-        SiftScopeShapeC,
-        &crate::scope::common::ScopeRecView,
-        *const i32,
-    ),
-    out: (&mut [ScopeAggAccC], &mut bool, &mut bool),
-) {
-    let (aggs_desc, shape, rv, dim_slot) = src;
-    let (aggs_out, has_rows, inexact) = out;
-    ext_accumulate_aggs(
-        sp,
-        sc,
-        dx,
-        ext,
-        aggs_desc,
-        shape,
-        ExtAccumulateAggsArgs {
-            keys: rv.keys,
-            dim_slot,
-            cnt: rv.cnt,
-            gm: rv.gm,
-            ge: rv.ge,
-            gb: rv.gb,
-            aggs_out,
-            has_rows,
-            inexact,
-        },
-    );
 }

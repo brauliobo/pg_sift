@@ -416,7 +416,7 @@ pub(crate) fn wide_read_bytes_impl(
     part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) -> Result<(), SiftError> {
     let cache_put =
         part_io_mode(part) != SIFT_IOS_MAINT_SEQ && len < 8 * (SIFT_PAGE_PAYLOAD as u64);

@@ -25,6 +25,7 @@ use crate::plan::pb::exports::{sift_agg_make_date_pli, sift_agg_union_day_shifts
 use crate::plan::rewrites::flat::make_join_expr;
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, DATEOID, INT4OID, INT8OID, INTERVALOID};
 use sift_host::SiftError;
 use sift_plan_ir::pg_ast::PgPtr;
@@ -35,9 +36,9 @@ use sift_plan_ir::union_collapse_driver::{
 pub fn build_const_range_node(
     k: &UcKeyInfo,
     b: &ParsedArmBranch,
-    rhs0: *mut c_void,
-    rhs1: *mut c_void,
-    rtc: *mut c_void,
+    rhs0: *mut PgNode,
+    rhs1: *mut PgNode,
+    rtc: *mut PgNode,
 ) -> Result<u64, SiftError> {
     let rhs = [rhs0, rhs1];
     if b.is_range_val {
@@ -93,28 +94,28 @@ pub fn build_const_range_node(
     make_const(k.range_type, -1, 0, -1, datum, false, false)
 }
 fn emit_values_col(
-    vals: *mut c_void,
+    vals: *mut PgNode,
     vals_rti: u32,
-    arm_vals: &mut [*mut c_void],
+    arm_vals: &mut [*mut PgNode],
     name: &[u8],
-    exprs: &[*mut c_void],
+    exprs: &[*mut PgNode],
 ) -> Result<u64, SiftError> {
     let (typ, tm, coll) = expr_type_mod_coll(exprs[0])?;
     let r3 = nodes::rte_columns(vals);
     let r4 = nodes::rte_alias(vals);
-    let cn = lappend(r4[2] as usize as *mut c_void, make_string_node(name)?)?;
+    let cn = lappend(r4[2] as usize as *mut PgNode, make_string_node(name)?)?;
     set::alias_columns(vals, cn, 0);
     let ct = lappend_oid((r3[0]) as usize as u64, typ)?;
     let ctm = lappend_int(r3[1], tm)?;
     let cc = lappend_oid((r3[2]) as usize as u64, coll)?;
     set::column_types(vals, ct, ctm);
-    set::column_values(vals, cc, nodes::rte_source(vals)[3] as usize as *mut c_void);
+    set::column_values(vals, cc, nodes::rte_source(vals)[3] as usize as *mut PgNode);
     for (av, &ex) in arm_vals.iter_mut().zip(exprs.iter()) {
         *av = lappend(*av, ex as usize as u64)?;
     }
     make_var(
         vals_rti,
-        list_len(ct as usize as *mut c_void) as i16,
+        list_len(ct as usize as *mut PgNode) as i16,
         typ,
         tm,
         coll,
@@ -164,21 +165,21 @@ pub fn emit_collapsed_body_impl(
         arms[0].raw.cast::<c_void>(),
     );
     let narms = arms.len();
-    let mut arm_vals = vec![ptr::null_mut::<c_void>(); narms];
-    let mut col_buf = vec![ptr::null_mut::<c_void>(); narms];
+    let mut arm_vals = vec![ptr::null_mut(); narms];
+    let mut col_buf = vec![ptr::null_mut(); narms];
     let vals = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
     let vals_rti = (list_len(read::query_rtable(first).cast()) + 1) as u32;
     set::rte_kind(vals, 5);
     set::eref(vals, make_alias(b"_sift_ub", ptr::null_mut())?);
     set::rte_flags(vals, 0, 1);
-    let mut bounds = ptr::null_mut::<c_void>();
+    let mut bounds = ptr::null_mut::<PgNode>();
     for qs in arm_quals {
         let l = vec_to_list(
             &qs.iter()
                 .map(|&p| (p.raw) as usize as u64)
                 .collect::<Vec<_>>(),
         )?;
-        bounds = lappend(bounds, make_ands_explicit(l)?)?;
+        bounds = lappend(bounds.cast(), make_ands_explicit(l)?)?.cast();
     }
     let contains = match mode {
         CollapseMode::AllEq => {
@@ -188,7 +189,7 @@ pub fn emit_collapsed_body_impl(
                 } else {
                     arm_rhs[i].1
                 };
-                col_buf[i] = copy_object((r.raw).cast())? as usize as *mut c_void;
+                col_buf[i] = (copy_object((r.raw).cast())? as usize as *mut PgNode).cast();
             }
             let kc = emit_values_col(vals, vals_rti, &mut arm_vals, b"_key", &col_buf)?;
             make_opclause(
@@ -206,7 +207,7 @@ pub fn emit_collapsed_body_impl(
                 } else {
                     arm_rhs[i].1
                 };
-                col_buf[i] = copy_object((r.raw).cast())? as usize as *mut c_void;
+                col_buf[i] = (copy_object((r.raw).cast())? as usize as *mut PgNode).cast();
             }
             let lo_c = emit_values_col(vals, vals_rti, &mut arm_vals, b"_lo", &col_buf)?;
             for i in 0..narms {
@@ -215,7 +216,7 @@ pub fn emit_collapsed_body_impl(
                 } else {
                     arm_rhs[i].1
                 };
-                col_buf[i] = copy_object((r.raw).cast())? as usize as *mut c_void;
+                col_buf[i] = (copy_object((r.raw).cast())? as usize as *mut PgNode).cast();
             }
             let hi_c = emit_values_col(vals, vals_rti, &mut arm_vals, b"_hi", &col_buf)?;
             let l_op = make_opclause(
@@ -239,16 +240,17 @@ pub fn emit_collapsed_body_impl(
                 u64::from(key.range_type),
                 TYPECACHE_RANGE_INFO as u64,
             )?
-            .1 as usize as *mut c_void;
+            .1 as usize as *mut PgNode;
             for i in 0..narms {
                 if !branches[i].has_param {
-                    col_buf[i] = build_const_range_node(
+                    col_buf[i] = (build_const_range_node(
                         key,
                         &branches[i],
                         arm_rhs[i].0.raw.cast(),
                         arm_rhs[i].1.raw.cast(),
                         tc,
-                    )? as usize as *mut c_void;
+                    )? as usize as *mut PgNode)
+                        .cast();
                 } else {
                     let r = if branches[i].range_qual_idx == 0 {
                         arm_rhs[i].0
@@ -260,7 +262,7 @@ pub fn emit_collapsed_body_impl(
                     let ce = crate::plan::host::pg::make_or_copy(13, ptr::null_mut())?;
                     set::coalesce_type(ce, u64::from(key.range_type), 0);
                     set::coalesce_args(ce, list_make2(copy_object((r.raw).cast())?, empty_c)?);
-                    col_buf[i] = ce;
+                    col_buf[i] = ce.cast();
                 }
             }
             let rc = emit_values_col(vals, vals_rti, &mut arm_vals, b"_rng", &col_buf)?;
@@ -273,33 +275,41 @@ pub fn emit_collapsed_body_impl(
             )?
         }
     };
-    let range_qual = make_orclause(bounds)?;
-    let mut quals = ptr::null_mut::<c_void>();
+    let range_qual = make_orclause(bounds.cast())?;
+    let mut quals = ptr::null_mut::<PgNode>();
     for &qi in quiet_indices {
-        quals = lappend(quals, (common_quals[qi as usize].raw) as usize as u64)?;
+        quals = (lappend(
+            quals.cast(),
+            (common_quals[qi as usize].raw) as usize as u64,
+        )?)
+        .cast();
     }
     if has_raising {
-        let mut gq = ptr::null_mut::<c_void>();
+        let mut gq = ptr::null_mut::<PgNode>();
         for &gi in guard_indices {
-            gq = lappend(gq, (common_quals[gi as usize].raw) as usize as u64)?;
+            gq = (lappend(gq.cast(), (common_quals[gi as usize].raw) as usize as u64)?).cast();
         }
-        let cond = make_and_qual(range_qual, make_ands_explicit(gq)? as usize as *mut c_void)?;
-        quals = lappend(
-            quals,
-            case_when_impl(cond, (common_quals[raising_idx as usize].raw).cast())?,
+        let cond = make_and_qual(
+            range_qual,
+            make_ands_explicit(gq.cast())? as usize as *mut PgNode,
         )?;
+        quals = (lappend(
+            quals.cast(),
+            case_when_impl(cond, (common_quals[raising_idx as usize].raw).cast())?,
+        )?)
+        .cast();
     }
     let first_fl = read::from_list(read::query_jointree(first)).cast::<c_void>();
     let iq = invoke::ptr_ptr(
-        agg_inner_quals as *mut c_void,
-        make_from_expr(first_fl, make_ands_explicit(quals)?)?,
+        agg_inner_quals as *mut PgNode,
+        make_from_expr(first_fl.cast(), make_ands_explicit(quals.cast())?)?,
     )?;
     let guard = make_and_qual(range_qual, iq)?;
-    let mut bid_var = ptr::null_mut::<c_void>();
-    let mut outputs = ptr::null_mut::<c_void>();
-    let mut exprs = vec![ptr::null_mut::<c_void>(); narms];
+    let mut bid_var = ptr::null_mut::<PgNode>();
+    let mut outputs = ptr::null_mut::<PgNode>();
+    let mut exprs = vec![ptr::null_mut::<PgNode>(); narms];
     for tle in list_to_vec(read::query_target_list(qu))? {
-        let te = copy_object(tle as usize as *mut c_void)?;
+        let te = copy_object(tle as usize as *mut PgNode)?;
         let t0 = nodes::target_entry(te);
         let col = (t0[1] as i64 as i32) - 1;
         if (t0[2] >> 32) != 0 || col < 0 || col as usize >= col_strategies.len() {
@@ -315,64 +325,68 @@ pub fn emit_collapsed_body_impl(
         let new_e = match strat {
             MergeColStrategy::KeepExpr0 => exprs[0],
             MergeColStrategy::CaseWhenGuardExpr0 => {
-                case_when_impl(guard, exprs[0])? as usize as *mut c_void
+                (case_when_impl(guard, exprs[0].cast())? as usize as *mut PgNode).cast()
             }
             MergeColStrategy::ValuesUniform => {
                 for i in 0..narms {
-                    let et = tag_of(exprs[i]);
+                    let et = tag_of(exprs[i].cast());
                     col_buf[i] = if et == TAG_CONST || et == TAG_PARAM {
                         exprs[i]
                     } else {
-                        throwing::eval_const(ptr::null_mut(), exprs[i])?
+                        throwing::eval_const(ptr::null_mut(), exprs[i].cast())?.cast()
                     };
                 }
-                emit_values_col(vals, vals_rti, &mut arm_vals, cname.as_bytes(), &col_buf)? as usize
-                    as *mut c_void
+                (emit_values_col(vals, vals_rti, &mut arm_vals, cname.as_bytes(), &col_buf)?
+                    as usize as *mut PgNode)
+                    .cast()
             }
             MergeColStrategy::DayShiftValues => {
-                let mut eptrs: Vec<*mut c_void> = exprs.iter().map(|&e| e).collect();
-                let mut sptrs: Vec<*mut c_void> = vec![ptr::null_mut(); narms];
-                let mut base_p: *mut c_void = ptr::null_mut();
+                let mut eptrs: Vec<*mut PgNode> = exprs.iter().map(|&e| e).collect();
+                let mut sptrs: Vec<*mut PgNode> = vec![ptr::null_mut(); narms];
+                let mut base_p: *mut PgNode = ptr::null_mut();
                 let _ = invoke::bool_ptr_int_ptr_ptr(
-                    sift_agg_union_day_shifts as *mut c_void,
+                    sift_agg_union_day_shifts as *mut PgNode,
                     eptrs.as_mut_ptr().cast(),
                     narms as u64,
                     sptrs.as_mut_ptr().cast(),
                     (&raw mut base_p).cast(),
                 )?;
                 for i in 0..narms {
-                    col_buf[i] = sptrs[i];
+                    col_buf[i] = sptrs[i].cast();
                 }
                 let sv = emit_values_col(vals, vals_rti, &mut arm_vals, cname.as_bytes(), &col_buf)?
-                    as usize as *mut c_void;
-                invoke::ptr_ptr_ptr(sift_agg_make_date_pli as *mut c_void, base_p, sv)?
+                    as usize as *mut PgNode;
+                (invoke::ptr_ptr_ptr(sift_agg_make_date_pli as *mut PgNode, base_p, sv)?).cast()
             }
             MergeColStrategy::IntervalShiftValues { .. } => {
                 let wrap = exprs[wrap_arm as usize];
-                let base =
-                    list_nth((read::op_args(date_shift_op(wrap)?)).cast(), 0)?.cast::<c_void>();
+                let base = list_nth((read::op_args(date_shift_op(wrap.cast())?)).cast(), 0)?
+                    .cast::<c_void>();
                 for i in 0..narms {
-                    col_buf[i] = if pg_equal(exprs[i], base)? {
-                        make_const(INTERVALOID, -1, 0, 16, palloc0(16)?, false, false)? as usize
-                            as *mut c_void
+                    col_buf[i] = if pg_equal(exprs[i].cast(), base.cast())? {
+                        (make_const(INTERVALOID, -1, 0, 16, palloc0(16)?, false, false)? as usize
+                            as *mut PgNode)
+                            .cast()
                     } else {
-                        list_nth((read::op_args(date_shift_op(exprs[i])?)).cast(), 1)?
+                        list_nth((read::op_args(date_shift_op(exprs[i].cast())?)).cast(), 1)?
                             .cast::<c_void>()
+                            .cast()
                     };
                 }
                 let sv =
                     emit_values_col(vals, vals_rti, &mut arm_vals, cname.as_bytes(), &col_buf)?;
-                with_shift(wrap, base, sv)?
+                with_shift(wrap.cast(), base.cast(), sv)?.cast()
             }
             _ => {
                 if bid_var.is_null() {
                     for i in 0..narms {
-                        col_buf[i] = make_int4_const(i as i32)? as usize as *mut c_void;
+                        col_buf[i] = (make_int4_const(i as i32)? as usize as *mut PgNode).cast();
                     }
-                    bid_var = emit_values_col(vals, vals_rti, &mut arm_vals, b"_bid", &col_buf)?
-                        as usize as *mut c_void;
+                    bid_var = (emit_values_col(vals, vals_rti, &mut arm_vals, b"_bid", &col_buf)?
+                        as usize as *mut PgNode)
+                        .cast();
                 }
-                let (et, etm, ec) = expr_type_mod_coll(exprs[0])?;
+                let (et, etm, ec) = expr_type_mod_coll(exprs[0].cast())?;
                 let ce = crate::plan::host::pg::make_or_copy(11, ptr::null_mut())?;
                 set::case_type(
                     ce,
@@ -380,42 +394,42 @@ pub fn emit_collapsed_body_impl(
                     u64::from(ec) | (((-1i32) as u32 as u64) << 32),
                 );
                 set::case_results(ce, 0, make_null_const(et, etm, ec)?);
-                let mut cargs = ptr::null_mut::<c_void>();
+                let mut cargs = ptr::null_mut::<PgNode>();
                 for (i, &ex) in exprs.iter().enumerate() {
-                    let w = crate::plan::host::pg::make_or_copy(12, ptr::null_mut())?;
+                    let w = crate::plan::host::pg::make_or_copy(12, ptr::null_mut::<PgNode>())?;
                     let eq = make_opclause(
                         INT4_EQUAL_OP,
                         BOOLOID,
-                        copy_object(bid_var)?,
+                        copy_object(bid_var.cast())?,
                         make_int4_const(i as i32)?,
                         0,
                     )?;
                     set::when_results(w, eq, ex as usize as u64);
                     set::when_location(w, (-1i64) as u64);
-                    cargs = lappend(cargs, w as usize as u64)?;
+                    cargs = (lappend(cargs.cast(), w as usize as u64)?).cast();
                 }
-                set::case_args(ce, cargs);
-                ce
+                set::case_args(ce, cargs.cast());
+                ce.cast()
             }
         };
-        if new_e.is_null() || !column_type_matches(new_e, su, col)? {
+        if new_e.is_null() || !column_type_matches(new_e.cast(), su.cast(), col)? {
             return Ok(PgPtr::default());
         }
-        set::target_expr(te as usize as *mut c_void, new_e as usize as u64);
-        outputs = lappend(outputs, te)?;
+        set::target_expr(te as usize as *mut PgNode, new_e as usize as u64);
+        outputs = lappend(outputs.cast(), te)?.cast();
     }
-    let mut vlists = ptr::null_mut::<c_void>();
+    let mut vlists = ptr::null_mut::<PgNode>();
     for &av in &arm_vals {
-        vlists = lappend(vlists, av as usize as u64)?;
+        vlists = (lappend(vlists.cast(), av as usize as u64)?).cast();
     }
     set::column_values(
         vals,
         crate::plan::host::client::fd_get(vals, fields::FD_RANGETBLENTRY_COLCOLLATIONS),
-        vlists,
+        vlists.cast(),
     );
-    let body = crate::plan::host::pg::make_or_copy(1, qu)?;
-    let fq3 = nodes::dependencies(first);
-    let fq4 = nodes::statement(first);
+    let body = crate::plan::host::pg::make_or_copy(1, qu.cast())?;
+    let fq3 = nodes::dependencies(first.cast());
+    let fq4 = nodes::statement(first.cast());
     set::statement(body, fq3[3], (fq4[1] & 0xFFFF_FFFF) | (fq4[2] << 32));
     set::set_operations(body, 0);
     set::permissions(body, fq3[2]);
@@ -424,18 +438,26 @@ pub fn emit_collapsed_body_impl(
         vals as usize as u64,
     )?;
     set::rtable(body, rt);
-    set::target_list(body, outputs);
+    set::target_list(body, outputs.cast());
     set::has_sublinks(body, u64::from(has_sublinks));
-    let from = if list_len(first_fl) == 1 {
-        let join = make_join_expr(body, 0, list_nth(first_fl, 0)?.cast(), make_rtr(vals_rti)?)?;
+    let from = if list_len(first_fl.cast()) == 1 {
+        let join = make_join_expr(
+            body,
+            0,
+            list_nth(first_fl.cast(), 0)?.cast(),
+            make_rtr(vals_rti)?,
+        )?;
         set::join_quals(join, contains);
         list_make1(join)?
     } else {
-        quals = lappend(quals, contains)?;
-        lappend(list_copy(first_fl)?, make_rtr(vals_rti)?)?
+        quals = lappend(quals.cast(), contains)?.cast();
+        lappend(list_copy(first_fl.cast())?, make_rtr(vals_rti)?)?
     };
-    quals = lappend(quals, (range_qual) as usize as u64)?;
-    set::jointree(body, make_from_expr(from, make_ands_explicit(quals)?)?);
+    quals = (lappend(quals.cast(), (range_qual) as usize as u64)?).cast();
+    set::jointree(
+        body,
+        make_from_expr(from, make_ands_explicit(quals.cast())?)?,
+    );
     let body = copy_object(body)?;
     let _ = throwing::increment_levels(body, (-1i64) as u64, 1)?;
     Ok(pg_ptr(body))

@@ -25,8 +25,7 @@ use crate::consts::{
     SVX_CONST, SVX_DATE_TRUNC, SVX_DIV, SVX_EXTRACT, SVX_IS_NOT_NULL, SVX_IS_NULL, SVX_MASK_IN,
     SVX_MOD, SVX_MUL, SVX_NEG, SVX_NOT, SVX_NULL, SVX_OR, SVX_SUB,
 };
-use sift_pg_base::abi::consts::ERRCODE_FEATURE_NOT_SUPPORTED;
-use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use sift_pg_base::abi::consts::{ERRCODE_FEATURE_NOT_SUPPORTED, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 struct VxParser<'a> {
     bytes: &'a [u8],
     pos: usize,
@@ -471,7 +470,7 @@ pub fn run_vexpr(
             let data =
                 pg_palloc_aligned(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true, err)?;
             vecs[idx] = CSiftVec {
-                data,
+                data: data.cast(),
                 valid: valid[idx].as_mut_ptr(),
                 sel: ptr::null_mut(),
                 len: n as u16,
@@ -670,7 +669,7 @@ pub fn run_vexpr(
                         row[1] = str_to_text_datum(&txt, err)?;
                     }
                 }
-                srf_put(rsi, &row, &rnulls, err)?;
+                srf_put(rsi.cast(), &row, &rnulls, err)?;
             }
             Ok(())
         })();

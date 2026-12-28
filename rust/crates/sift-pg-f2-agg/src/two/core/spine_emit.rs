@@ -37,7 +37,6 @@ use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_agg_plan::plan::star::probe::{
     sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str,
 };
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
@@ -99,7 +98,7 @@ pub(crate) unsafe fn two_preagg_put_attr_val(
             }
         } else if zleaf >= 0 {
             let z = &*zones.add(o.g as usize);
-            let nrows = crate::abi_readers::gd_nrows(o.gd.cast::<c_void>());
+            let nrows = crate::abi_readers::gd_nrows(o.gd.cast());
             if z.nnull != nrows {
                 sift_two_put_int(v, n, z.lo_bits as i64);
             }
@@ -217,7 +216,7 @@ pub(crate) unsafe fn two_preagg_verify_jexpr_gran(
                 return false;
             }
             let z = &*ctx.pb.jattr_zones[i].add(offer.g as usize);
-            let nrows = crate::abi_readers::gd_nrows(offer.gd.cast::<c_void>());
+            let nrows = crate::abi_readers::gd_nrows(offer.gd.cast());
             if z.nnull != nrows
                 && (z.nnull != 0 || !zone_has_int_range(z) || z.lo_bits != z.hi_bits)
             {
@@ -264,7 +263,7 @@ unsafe fn eval_two_jexpr(
             valid[c].write([0u64]);
             buf[c].write(CTwoKeyValue::default());
             let vp = in_v[c].write(CSiftVec {
-                data: buf[c].as_mut_ptr().cast::<c_void>(),
+                data: buf[c].as_mut_ptr().cast(),
                 valid: valid[c].as_mut_ptr().cast::<u64>(),
                 len: 1,
                 r#type: sift_agg_vec_type_of(ctx.sp.jexpr[jidx].in_typid[c]),
@@ -273,7 +272,7 @@ unsafe fn eval_two_jexpr(
                 typbyval: false,
                 typlen: 0,
                 typid: 0,
-                ..FromZeros::new_zeroed()
+                ..core::mem::zeroed()
             });
             let dim = ctx.sp.jexpr[jidx].in_dim[c];
             let idx = ctx.sp.jexpr[jidx].in_idx[c];
@@ -300,7 +299,7 @@ unsafe fn eval_two_jexpr(
             mode: 2,
             i: 0,
             arg: ptr::null_mut(),
-            pg,
+            pg: pg.cast(),
             in_p: in_p.as_ptr().cast::<*const CSiftVec>(),
             isnull_out: isnull,
             cx,
@@ -350,55 +349,53 @@ pub unsafe extern "C" fn sift_rs_two_preagg_const_keys(
     ctx: *mut CTwoPreaggCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let _ = {
-            let _f = || {
-                if ctx.is_null() {
+    let _ = {
+        let _f = || {
+            if ctx.is_null() {
+                return Ok(());
+            }
+            unsafe {
+                let cr = &mut *ctx;
+                if cr.ext.is_null() {
                     return Ok(());
                 }
-                {
-                    let cr = &mut *ctx;
-                    if cr.ext.is_null() {
-                        return Ok(());
-                    }
-                    let nkeys = (*cr.outer_spec).nkeys as usize;
-                    for i in 0..nkeys {
-                        let kp = (*cr.ext).keys[i];
-                        if kp.kind == TWO_KEY_CONST {
-                            let c = (*cr.ext).consts[kp.idx as usize];
-                            let mut valid = 0u64;
-                            let mut key = *cr.keyvec[i];
-                            key.data = (&raw mut cr.sp.const_key[i]).cast::<c_void>();
-                            key.valid = &raw mut valid;
-                            let mut isnull = false;
-                            let typid = (*(*cr.outer_spec).key.add(i)).typid;
-                            sift_f2pg_two_eval_expr(SiftF2pgTwoEvalExprArgs {
-                                ctx: cr,
-                                mode: 1,
-                                i: 0,
-                                arg: c as *mut c_void,
-                                pg: ptr::null_mut(),
-                                in_p: ptr::null(),
-                                isnull_out: &mut isnull,
-                                cx: ptr::null_mut(),
-                                put_vec: &raw mut key,
-                                put_n: 0,
-                                put_typid: typid,
-                                err,
-                            });
-                            return_on_error!(err, Ok(()));
-                            if !isnull {
-                                cr.sp.const_valid |= 1u32 << (i as u32);
-                            }
+                let nkeys = (*cr.outer_spec).nkeys as usize;
+                for i in 0..nkeys {
+                    let kp = (*cr.ext).keys[i];
+                    if kp.kind == TWO_KEY_CONST {
+                        let c = (*cr.ext).consts[kp.idx as usize];
+                        let mut valid = 0u64;
+                        let mut key = *cr.keyvec[i];
+                        key.data = (&raw mut cr.sp.const_key[i]).cast();
+                        key.valid = &raw mut valid;
+                        let mut isnull = false;
+                        let typid = (*(*cr.outer_spec).key.add(i)).typid;
+                        sift_f2pg_two_eval_expr(SiftF2pgTwoEvalExprArgs {
+                            ctx: cr,
+                            mode: 1,
+                            i: 0,
+                            arg: (c as *mut u8).cast(),
+                            pg: ptr::null_mut(),
+                            in_p: ptr::null(),
+                            isnull_out: &mut isnull,
+                            cx: ptr::null_mut(),
+                            put_vec: &raw mut key,
+                            put_n: 0,
+                            put_typid: typid,
+                            err,
+                        });
+                        return_on_error!(err, Ok(()));
+                        if !isnull {
+                            cr.sp.const_valid |= 1u32 << (i as u32);
                         }
                     }
                 }
-                Ok(())
-            };
-            crate::guard::run_ffi(err, _f)
+            }
+            Ok(())
         };
-        err_status(err)
-    }
+        unsafe { crate::guard::run_ffi(err, _f) }
+    };
+    err_status(err)
 }
 pub(crate) unsafe fn two_preagg_put_ext_keys(
     ctx: &mut CTwoPreaggCtx,
@@ -426,7 +423,7 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
                         sift_f2pg_two_eval_expr(SiftF2pgTwoEvalExprArgs {
                             ctx,
                             mode: 0,
-                            i: i as i32,
+                            i: i as c_int,
                             arg: sp_slot,
                             pg: ptr::null_mut(),
                             in_p: ptr::null(),
@@ -508,7 +505,7 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
         }
         if ctx.has_period_row {
             sift_agg_preagg_range_set_period_row(
-                (*(*ctx.u).pipe).dim[ctx.range_dim as usize].cast::<c_void>(),
+                (*(*ctx.u).pipe).dim[ctx.range_dim as usize].cast(),
                 ctx.period_row,
                 ctx.rpay.as_ptr(),
                 (*ctx.outer_spec).nkeys,
@@ -530,8 +527,8 @@ fn extract_spine_key(
 ) -> bool {
     unsafe {
         let kp = (*ctx.ext).spine_keys[s];
-        let mut tmp = CSiftVec::default();
-        tmp.data = core::ptr::from_mut(val).cast::<c_void>();
+        let mut tmp: CSiftVec = core::mem::zeroed();
+        tmp.data = core::ptr::from_mut(val).cast();
         tmp.valid = ok as *mut u64;
         tmp.dense = true;
         tmp.r#type = vtype;
@@ -721,7 +718,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
                         att,
                         val: 0,
                         isnull: false,
-                        ptr_in: bp.cast::<c_void>(),
+                        ptr_in: bp.cast(),
                         len: blen,
                         cx_io: &mut old,
                         err,
@@ -818,7 +815,7 @@ pub(crate) unsafe fn two_preagg_probe_spine_cached(
                     TWO_SVEC_BOOL => u64::from((vals[s].words[0] as u8) != 0),
                     TWO_SVEC_STRVIEW => {
                         let (bp, blen) = vstr_bytes(&vals[s]);
-                        sift_hash_bytes(bp.cast::<c_void>(), blen)
+                        sift_hash_bytes(bp.cast(), blen)
                     }
                     _ => vals[s].words[0],
                 };

@@ -21,7 +21,6 @@ use crate::plan::qual::jsonb_vars::{
 };
 use crate::plan::s1::host::{S1Io, pg_make_const, s1_special_vars};
 use crate::plan::s1::qual::jsonb;
-use core::ffi::c_void;
 use core::ffi::{CStr, c_char, c_int};
 use sift_abi::PgList;
 use sift_abi::PgNode;
@@ -82,13 +81,13 @@ fn jq_fn_tag(fnoid: u32) -> u8 {
 #[inline]
 pub fn col_def_has_kinds(d: &CSiftColDef) -> bool {
     d.store != SIFT_COLS_VAR
-        && !cstr_from_u64(d.path.cast_mut().cast::<c_void>()).is_empty()
+        && !cstr_from_u64(d.path.cast_mut().cast::<sift_abi::PgNode>().cast()).is_empty()
         && d.lane == 0
         && (d.flags & SIFT_COLD_DERIVED) == 0
 }
 #[inline]
 pub fn col_def_is_present(d: &CSiftColDef) -> bool {
-    let s = cstr_from_u64(d.path.cast_mut().cast::<c_void>());
+    let s = cstr_from_u64(d.path.cast_mut().cast::<sift_abi::PgNode>().cast());
     s.len() > 8 && s.ends_with("#present")
 }
 #[inline]
@@ -161,7 +160,7 @@ fn expr_has_jsonb_rec(mut n: u64, depth: u32) -> Result<bool, SiftError> {
         let mut single: u64 = 0;
         let mut count = 0u32;
         if let Some(stopped) = crate::plan::host::client::try_visit_expr_children::<SiftError>(
-            n as usize as *mut c_void,
+            n as usize as *mut sift_abi::PgNode,
             false,
             |ch| {
                 let c = crate::plan::join::pg::u64_p(ch);
@@ -232,7 +231,7 @@ fn expr_has_jsonb_iter(root: u64) -> Result<bool, SiftError> {
             return Ok(true);
         }
         if crate::plan::host::client::try_visit_expr_children::<core::convert::Infallible>(
-            n as usize as *mut c_void,
+            n as usize as *mut sift_abi::PgNode,
             false,
             |ch| {
                 stack.push(crate::plan::join::pg::u64_p(ch));
@@ -266,7 +265,7 @@ pub fn doc_of(rel: u64, e: u64) -> Result<Option<c_int>, SiftError> {
     if vno != (ri.0 as u32) || vls != 0 || vt != JSONBOID {
         return Ok(None);
     }
-    let att_info = jsonb::aggrel_relid_fields(rel as usize as *mut c_void)?;
+    let att_info = jsonb::aggrel_relid_fields(rel as usize as *mut sift_abi::PgNode)?;
     let is_table = ((ri.0 >> 32) & 1) != 0;
     let res = unsafe {
         if is_table {
@@ -280,7 +279,7 @@ pub fn doc_of(rel: u64, e: u64) -> Result<Option<c_int>, SiftError> {
     };
     Ok((res > 0).then_some(res))
 }
-pub fn cstr_from_u64<'a>(p: *mut c_void) -> &'a str {
+pub fn cstr_from_u64<'a>(p: *mut sift_abi::PgNode) -> &'a str {
     if p.is_null() {
         return "";
     }
@@ -438,7 +437,7 @@ impl JqHost for S1JqHost<'_> {
         Ok(JqNodeId(native_ast::nth(list.0 as *const _, idx as i64)))
     }
     fn array_text(&mut self, arr: JqNodeId, idx: usize) -> Result<Option<Vec<u8>>, SiftError> {
-        let out = jsonb::const_value(arr.0 as usize as *mut c_void, idx as i64)?;
+        let out = jsonb::const_value(arr.0 as usize as *mut sift_abi::PgNode, idx as i64)?;
         if out.0 == 0 {
             Ok(None)
         } else {

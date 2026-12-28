@@ -1,4 +1,3 @@
-use core::ffi::c_void;
 pub use sift_abi::ffi::CSiftExtent;
 use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
 use sift_host::{Host, RelHandle, SiftError};
@@ -290,11 +289,11 @@ pub(crate) unsafe fn try_alloc(
             oom_err()
         });
     }
-    Ok(p.cast())
+    Ok(p)
 }
 #[inline]
 pub(crate) unsafe fn try_realloc(
-    ptr: *mut c_void,
+    ptr: *mut u8,
     bytes: usize,
     huge: bool,
 ) -> Result<*mut u8, SiftError> {
@@ -307,7 +306,7 @@ pub(crate) unsafe fn try_realloc(
             oom_err()
         });
     }
-    Ok(p.cast())
+    Ok(p)
 }
 pub use crate::abi::consts::{ACCESS_EXCLUSIVE_LOCK, EXCLUSIVE_LOCK, MAX_ALLOC_SIZE, SHARE_LOCK};
 pub const SIFT_BLK_SCOPE: u32 = 11;

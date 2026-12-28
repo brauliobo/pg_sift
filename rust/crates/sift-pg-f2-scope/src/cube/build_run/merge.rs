@@ -13,11 +13,11 @@ unsafe fn append_raw_rec(
         };
         crate::try_status!(sift_rs_f2a_scpool_append(
             pool,
-            ptr::from_ref(&h).cast::<c_void>(),
+            ptr::from_ref(&h).cast(),
             size_of::<RawHead>() as u64,
             err,
         ));
-        sift_rs_f2a_scpool_append(pool, rec.data.cast::<c_void>(), rec.len as u64, err)
+        sift_rs_f2a_scpool_append(pool, rec.data.cast(), rec.len as u64, err)
     }
 }
 #[inline]
@@ -80,12 +80,8 @@ unsafe fn run_write(
                 if status.is_ok() {
                     let ex = &mut extra;
                     ex.block_off = (*v.l1pool).len;
-                    status = sift_rs_f2a_scpool_append(
-                        v.l1pool,
-                        blk.data.cast::<c_void>(),
-                        blk.len as u64,
-                        err,
-                    );
+                    status =
+                        sift_rs_f2a_scpool_append(v.l1pool, blk.data.cast(), blk.len as u64, err);
                 }
                 if status.is_ok() {
                     status = sift_rs_f2a_sbld_fold_l1_to_l2(b, k, err);
@@ -154,7 +150,7 @@ unsafe fn run_write(
                 *v.run_end_ptr = if (*v.run_end_ptr).is_null() {
                     palloc_in(v.run_cx, sz, false).cast::<u64>()
                 } else {
-                    repalloc_or_alloc((*v.run_end_ptr).cast::<c_void>(), sz).cast::<u64>()
+                    repalloc_or_alloc((*v.run_end_ptr).cast(), sz).cast::<u64>()
                 };
             }
             let nr = *v.nruns as usize;

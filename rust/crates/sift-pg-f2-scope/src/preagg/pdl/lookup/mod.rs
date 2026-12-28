@@ -31,7 +31,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 pub(super) struct PkMeta {
     pub(super) ty: u32,
@@ -43,7 +42,7 @@ pub(super) struct PkMeta {
 #[repr(C)]
 pub(in crate::preagg::pdl) struct ExecFields {
     pub(in crate::preagg::pdl) estate: *mut sift_abi::PgExecutorState,
-    pub(in crate::preagg::pdl) qual: *mut c_void,
+    pub(in crate::preagg::pdl) qual: *mut sift_abi::PgList,
     pub(in crate::preagg::pdl) slot: *mut sift_abi::HostSlot,
     pub(in crate::preagg::pdl) qual_direct: bool,
 }
@@ -60,7 +59,7 @@ pub(super) use crate::f2::preagg::common::{DERIVED_LOOKUP_HEAP_PAGES, SIFT_MEM_M
 pub(super) const SIFT_DERIVED_VERSION: u32 = 1;
 pub(super) const SIFT_LDEP_HDR_BYPASS_ONLY: u32 = 1 << 0;
 pub(super) use crate::f2::consts::SIFT_PAG_DERIVED_CARD;
-pub(super) const ENTITY_ATTR_NULL: *const c_void = 1usize as *const c_void;
+pub(super) const ENTITY_ATTR_NULL: *const c_void = (1usize as *const u8).cast();
 #[inline]
 pub(super) fn journal_attr(att: i16) -> u64 {
     if att > 0 && att <= 64 {
@@ -85,11 +84,11 @@ pub(super) struct EntityFullEntry {
     attr: *const c_void,
 }
 #[repr(C)]
-pub(super) struct OldLookupDeps {
+pub(crate) struct OldLookupDeps {
     table: [u32; 2],
     fact: u32,
-    predicate: *mut c_void,
-    expressions: *mut c_void,
+    predicate: *mut sift_abi::PgNode,
+    expressions: *mut sift_abi::PgNode,
     standalone: bool,
 }
 pub(crate) fn cache_ptrs(c: *const c_void) -> [*mut c_void; 11] {
@@ -187,7 +186,7 @@ pub(super) fn entity_open_index(
     snap: *mut sift_abi::HostSnap,
     result: &mut *mut c_void,
 ) -> Result<bool, SiftError> {
-    let at = sift_pdl_pg_get_atttype(i64::from(r.entity_pk), u64::from(rel_oid(r.heap[0])))?;
+    let at = sift_pdl_pg_get_atttype(i64::from(r.entity_pk), u64::from(rel_oid(r.heap[0].cast())))?;
     let bt = sift_pdl_pg_get_base_type(at)?;
     let ty = bt as u32;
     let (ok, idx) = list_lookup_open_index_rs(r.unique, false)?;
@@ -238,76 +237,75 @@ pub(super) fn entity_open_index(
     Ok(!(*result).is_null() || !blocked)
 }
 pub(super) fn scan_entity_fallback(c: *mut CDerivedListCache) -> Result<bool, SiftError> {
-    unsafe {
-        let r = &*(&raw const (*c).r).cast::<CPdlListLookupResolved>();
-        let heap = r.heap[0];
-        if rel_nblocks(heap) > DERIVED_LOOKUP_HEAP_PAGES {
-            return Ok(false);
-        }
-        let ptrs = cache_ptrs(c.cast());
-        let pk_type = *ptrs[1].cast::<u32>();
-        let hc = sift_pdl_pg_hash_create(
-            256,
-            c"sift derived entity fallback".as_ptr().cast_mut().cast(),
-            (*c).cx.cast(),
-            size_of::<i64>() as u64,
-            size_of::<EntityFullEntry>() as u64,
-        )?;
-        let entity_full = hc;
-        *ptrs[3].cast::<*mut c_void>() = entity_full;
-        let bs = sift_pdl_pg_table_beginscan(heap, (*c).snap.cast())?;
-        let scan = bs;
-        let sl = sift_pdl_pg_table_slot_create(heap, core::ptr::null_mut())?;
-        let (slot, mut ok) = (sl, true);
-        loop {
-            let nx = sift_pdl_pg_table_scan_getnextslot(scan, slot)?;
-            if nx == 0 {
-                break;
-            }
-            let ga = sift_pdl_pg_slot_getattr(i64::from(r.entity_pk), slot)?;
-            if ga.1 != 0 {
-                continue;
-            }
-            let pk_val = ga.0;
-            let ne = sift_pdl_pg_hash_get_num_entries(entity_full);
-            if ne >= ENTITY_CACHE_MAX
-                || sift_pdl_validation_room(c.cast(), (SIFT_MEM_MAX_BLOCK) as usize) == 0
-            {
-                ok = false;
-                break;
-            }
-            let key = entity_pk_i64(pk_type, pk_val);
-            let hs = sift_pdl_pg_hash_search(1, entity_full, (&raw const key).cast_mut().cast())?;
-            if hs.1 != 0 {
-                ok = false;
-                break;
-            }
-            let entry = hs.0.cast::<EntityFullEntry>();
-            let aa = sift_pdl_pg_slot_getattr(i64::from(r.entity_attr), slot)?;
-            let attr = if aa.1 != 0 {
-                ENTITY_ATTR_NULL
-            } else {
-                derived_str_intern_datum_rs(
-                    c.cast(),
-                    aa.0,
-                    (*c).entity_wide_cx,
-                    DERIVED_DICT_BYTES,
-                )?
-            };
-            if attr.is_null() {
-                ok = false;
-                break;
-            }
-            (*entry).attr = attr;
-        }
-        sift_pdl_pg_exec_drop_single_tuple_table_slot(slot)?;
-        sift_pdl_pg_table_endscan(scan)?;
-        Ok(ok)
+    let r = unsafe { &*(&raw const (*c).r).cast::<CPdlListLookupResolved>() };
+    let heap = r.heap[0];
+    if rel_nblocks(heap.cast()) > DERIVED_LOOKUP_HEAP_PAGES {
+        return Ok(false);
     }
+    let ptrs = cache_ptrs(c.cast());
+    let pk_type = unsafe { *ptrs[1].cast::<u32>() };
+    let hc = sift_pdl_pg_hash_create(
+        256,
+        c"sift derived entity fallback".as_ptr().cast_mut().cast(),
+        unsafe { (*c).cx.cast() },
+        size_of::<i64>() as u64,
+        size_of::<EntityFullEntry>() as u64,
+    )?;
+    let entity_full = hc;
+    unsafe { *ptrs[3].cast::<*mut c_void>() = entity_full };
+    let bs = sift_pdl_pg_table_beginscan(heap, unsafe { (*c).snap.cast() })?;
+    let scan = bs;
+    let sl = sift_pdl_pg_table_slot_create(heap, core::ptr::null_mut())?;
+    let slot = sl;
+    let mut ok = true;
+    loop {
+        let nx = sift_pdl_pg_table_scan_getnextslot(scan, slot)?;
+        if nx == 0 {
+            break;
+        }
+        let ga = sift_pdl_pg_slot_getattr(i64::from(r.entity_pk), slot)?;
+        if ga.1 != 0 {
+            continue;
+        }
+        let pk_val = ga.0;
+        let ne = sift_pdl_pg_hash_get_num_entries(entity_full);
+        if ne >= ENTITY_CACHE_MAX
+            || sift_pdl_validation_room(c.cast(), (SIFT_MEM_MAX_BLOCK) as usize) == 0
+        {
+            ok = false;
+            break;
+        }
+        let key = entity_pk_i64(pk_type, pk_val);
+        let hs = sift_pdl_pg_hash_search(1, entity_full, (&raw const key).cast_mut().cast())?;
+        if hs.1 != 0 {
+            ok = false;
+            break;
+        }
+        let entry = hs.0.cast::<EntityFullEntry>();
+        let aa = sift_pdl_pg_slot_getattr(i64::from(r.entity_attr), slot)?;
+        let attr = if aa.1 != 0 {
+            ENTITY_ATTR_NULL
+        } else {
+            derived_str_intern_datum_rs(
+                c.cast(),
+                aa.0,
+                unsafe { (*c).entity_wide_cx },
+                DERIVED_DICT_BYTES,
+            )?
+        };
+        if attr.is_null() {
+            ok = false;
+            break;
+        }
+        unsafe { (*entry).attr = attr };
+    }
+    sift_pdl_pg_exec_drop_single_tuple_table_slot(slot)?;
+    sift_pdl_pg_table_endscan(scan)?;
+    Ok(ok)
 }
 pub(super) fn entity_ensure_scan(
     c: *mut CDerivedListCache,
-    sk: *mut c_void,
+    sk: *mut sift_abi::handles::ScanKeyData,
 ) -> Result<(), SiftError> {
     unsafe {
         let ptrs = cache_ptrs(c.cast());
@@ -320,32 +318,32 @@ pub(super) fn entity_ensure_scan(
                 i64::from(r.entity_attr),
                 scan_ptr,
                 r.heap[0],
-                (*c).entity_idx,
+                (*c).entity_idx.cast(),
                 (*c).snap.cast(),
             )?;
             *init_flag = true;
         }
-        sift_pdl_pg_ixscan_rescan(scan_ptr, sk)
+        sift_pdl_pg_ixscan_rescan(scan_ptr, sk.cast())
     }
 }
 pub(super) fn derived_header(
     r: &CPdlListLookupResolved,
     view: &CDerivedListBuildView,
 ) -> CPdlDerivedListHdr {
+    let mut h = unsafe { core::mem::zeroed::<CPdlDerivedListHdr>() };
+    let hp = &raw mut h;
     unsafe {
-        let mut h = <CPdlDerivedListHdr as FromZeros>::new_zeroed();
-        let hp = &raw mut h;
         (*hp).magic = SIFT_DERIVED_MAGIC;
         (*hp).version = SIFT_DERIVED_VERSION as u16;
-        (*hp).entity_relid = rel_oid(r.heap[0]);
-        (*hp).entity_jrnl_oid = rel_oid(r.journal[0]);
-        (*hp).entity_rel_loc = rel_loc(r.heap[0]);
-        (*hp).entity_jrnl_loc = rel_loc(r.journal[0]);
+        (*hp).entity_relid = rel_oid(r.heap[0].cast());
+        (*hp).entity_jrnl_oid = rel_oid(r.journal[0].cast());
+        (*hp).entity_rel_loc = rel_loc(r.heap[0].cast());
+        (*hp).entity_jrnl_loc = rel_loc(r.journal[0].cast());
         (*hp).entity_stamp = *(view.stamps_raw.as_ptr().add(16).cast::<SiftConnStamp>());
-        (*hp).lookup_relid = rel_oid(r.heap[1]);
-        (*hp).lookup_jrnl_oid = rel_oid(r.journal[1]);
-        (*hp).lookup_rel_loc = rel_loc(r.heap[1]);
-        (*hp).lookup_jrnl_loc = rel_loc(r.journal[1]);
+        (*hp).lookup_relid = rel_oid(r.heap[1].cast());
+        (*hp).lookup_jrnl_oid = rel_oid(r.journal[1].cast());
+        (*hp).lookup_rel_loc = rel_loc(r.heap[1].cast());
+        (*hp).lookup_jrnl_loc = rel_loc(r.journal[1].cast());
         (*hp).lookup_stamp = *(view.stamps_raw.as_ptr().add(32).cast::<SiftConnStamp>());
         (*hp).fk_leaf = r.fk as i16;
         (*hp).list_group1 = (r.group + 1) as i16;
@@ -357,8 +355,8 @@ pub(super) fn derived_header(
         (*hp).entity_attr_attnum = r.entity_attr;
         (*hp).lk_attr_attnum = r.lk_attr;
         (*hp).lk_key_attnum = r.key;
-        h
     }
+    h
 }
 pub(super) fn take_stamps(
     r: &CPdlListLookupResolved,
@@ -380,9 +378,10 @@ pub(super) fn take_stamps(
     }
     Ok(PDL_CONN_OK)
 }
-pub(super) fn where_attrs_mask(qual: *mut c_void) -> Result<u64, SiftError> {
-    let attnos = sift_pdl_pg_pull_varattnos(qual, ptr::null_mut())?;
-    let (mut mask, mut x) = (0u64, -1);
+pub(super) fn where_attrs_mask(qual: *mut sift_abi::PgList) -> Result<u64, SiftError> {
+    let attnos = sift_pdl_pg_pull_varattnos(qual.cast(), ptr::null_mut())?;
+    let mut mask = 0u64;
+    let mut x = -1;
     loop {
         x = bms_next(attnos, x);
         if x < 0 {
@@ -401,9 +400,9 @@ pub(super) fn where_attrs_mask(qual: *mut c_void) -> Result<u64, SiftError> {
 pub(super) fn lookup_attrs_mask(
     h: &CPdlDerivedListHdr,
     index: *mut sift_abi::HostRel,
-    lookup_heap: *mut c_void,
+    lookup_heap: *mut sift_abi::HostRel,
     where_str: *const c_char,
-    where_qual: *mut c_void,
+    where_qual: *mut sift_abi::PgList,
 ) -> Result<u64, SiftError> {
     f2c_phase_visit(159);
     let mut lookup = {
@@ -417,17 +416,17 @@ pub(super) fn lookup_attrs_mask(
         )
     };
     if !where_qual.is_null() {
-        lookup |= where_attrs_mask(where_qual)?;
+        lookup |= where_attrs_mask(where_qual.cast())?;
     } else if h.where_str_len != 0 || !where_str.is_null() {
         if !where_str.is_null() && !index.is_null() && !lookup_heap.is_null() {
             let cur = sift_pdl_current_context();
             let tmp = mcxt_create(cur, c"sift lookup where attrs", false)?;
             let old = mcxt_switch(tmp)?;
             let mut qual = ptr::null_mut();
-            let res = list_lookup_predicate_rs(index, lookup_heap, where_str, &mut qual);
+            let res = list_lookup_predicate_rs(index, lookup_heap.cast(), where_str, &mut qual);
             match res {
                 Ok(true) => {
-                    lookup |= where_attrs_mask(qual)?;
+                    lookup |= where_attrs_mask(qual.cast())?;
                 }
                 Ok(false) => {
                     lookup = u64::MAX;
@@ -446,10 +445,10 @@ pub(super) fn lookup_attrs_mask(
     }
     Ok(lookup)
 }
-pub(super) fn rel_loc_eq(loc: [u32; 3], rel: *const c_void) -> bool {
-    loc[0] == sift_pdl_tablespace(rel)
-        && loc[1] == sift_pdl_database(rel)
-        && loc[2] == sift_pdl_rel_number(rel)
+pub(super) fn rel_loc_eq(loc: [u32; 3], rel: *const sift_abi::HostRel) -> bool {
+    loc[0] == sift_pdl_tablespace(rel.cast())
+        && loc[1] == sift_pdl_database(rel.cast())
+        && loc[2] == sift_pdl_rel_number(rel.cast())
 }
 pub(super) struct UnchangedRelArgs {
     pub(super) heap_oid: u32,
@@ -473,74 +472,70 @@ pub(super) fn unchanged_rel(
         lookup_dlp,
     }: UnchangedRelArgs,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let l1 =
-            sift_pdl_pg_conditional_lock_relation_oid(u64::from(heap_oid), PDL_ACCESS_SHARE_LOCK)?;
-        if l1 == 0 {
-            return Ok(false);
-        }
-        let l2 =
-            sift_pdl_pg_conditional_lock_relation_oid(u64::from(jrnl_oid), PDL_ACCESS_SHARE_LOCK)?;
-        if l2 == 0 {
-            sift_pdl_pg_unlock_relation_oid(u64::from(heap_oid), PDL_ACCESS_SHARE_LOCK)?;
-            return Ok(false);
-        }
-        let heap = sift_pdl_pg_try_table_open(u64::from(heap_oid), PDL_NO_LOCK)?;
-        let journal = if !heap.is_null() {
-            sift_pdl_pg_try_index_open(u64::from(jrnl_oid), PDL_NO_LOCK)?
-        } else {
-            ptr::null_mut()
-        };
-        let rls = sift_pdl_pg_agg_relid_has_rls(u64::from(heap_oid))?;
-        let mut ok = !journal.is_null()
-            && rel_loc_eq(heap_loc, heap)
-            && rel_loc_eq(jrnl_loc, journal)
-            && rls == 0
-            && list_lookup_journal_rs(journal.cast(), heap_oid)?;
-        if ok && !stamp.is_null() {
-            let unc = sift_pdl_pg_jrnl_unchanged(heap, journal, stamp.cast_mut().cast(), snap)?;
-            if unc == 0 {
-                let mask = if !lookup_dlp.is_null() {
-                    let dlp = &*lookup_dlp;
-                    lookup_attrs_mask(
-                        &*(&raw const dlp.hdr).cast::<CPdlDerivedListHdr>(),
-                        dlp.source.cast(),
-                        heap,
-                        dlp.where_str,
-                        ptr::null_mut(),
-                    )?
-                } else {
-                    attrs
-                };
-                let unaf = sift_pdl_pg_f2_journal_unaffected(
-                    heap,
-                    journal,
-                    stamp.cast_mut().cast(),
-                    snap,
-                    mask,
-                )?;
-                ok = unaf != 0;
-            }
-        }
-        if !journal.is_null() {
-            sift_pdl_pg_index_close(journal, PDL_NO_LOCK)?;
-        }
-        if !heap.is_null() {
-            sift_pdl_pg_table_close(heap, PDL_NO_LOCK)?;
-        }
-        if !ok {
-            sift_pdl_pg_unlock_relation_oid(u64::from(jrnl_oid), PDL_ACCESS_SHARE_LOCK)?;
-            sift_pdl_pg_unlock_relation_oid(u64::from(heap_oid), PDL_ACCESS_SHARE_LOCK)?;
-        }
-        Ok(ok)
+    let l1 = sift_pdl_pg_conditional_lock_relation_oid(u64::from(heap_oid), PDL_ACCESS_SHARE_LOCK)?;
+    if l1 == 0 {
+        return Ok(false);
     }
+    let l2 = sift_pdl_pg_conditional_lock_relation_oid(u64::from(jrnl_oid), PDL_ACCESS_SHARE_LOCK)?;
+    if l2 == 0 {
+        sift_pdl_pg_unlock_relation_oid(u64::from(heap_oid), PDL_ACCESS_SHARE_LOCK)?;
+        return Ok(false);
+    }
+    let heap = sift_pdl_pg_try_table_open(u64::from(heap_oid), PDL_NO_LOCK)?;
+    let journal = if !heap.is_null() {
+        sift_pdl_pg_try_index_open(u64::from(jrnl_oid), PDL_NO_LOCK)?
+    } else {
+        ptr::null_mut()
+    };
+    let rls = sift_pdl_pg_agg_relid_has_rls(u64::from(heap_oid))?;
+    let mut ok = !journal.is_null()
+        && rel_loc_eq(heap_loc, heap.cast())
+        && rel_loc_eq(jrnl_loc, journal.cast())
+        && rls == 0
+        && list_lookup_journal_rs(journal.cast(), heap_oid)?;
+    if ok && !stamp.is_null() {
+        let unc = sift_pdl_pg_jrnl_unchanged(heap, journal, stamp.cast_mut().cast(), snap)?;
+        if unc == 0 {
+            let mask = if !lookup_dlp.is_null() {
+                let dlp = unsafe { &*lookup_dlp };
+                lookup_attrs_mask(
+                    unsafe { &*(&raw const dlp.hdr).cast::<CPdlDerivedListHdr>() },
+                    dlp.source.cast(),
+                    heap.cast(),
+                    dlp.where_str,
+                    ptr::null_mut(),
+                )?
+            } else {
+                attrs
+            };
+            let unaf = sift_pdl_pg_f2_journal_unaffected(
+                heap,
+                journal,
+                stamp.cast_mut().cast(),
+                snap,
+                mask,
+            )?;
+            ok = unaf != 0;
+        }
+    }
+    if !journal.is_null() {
+        sift_pdl_pg_index_close(journal, PDL_NO_LOCK)?;
+    }
+    if !heap.is_null() {
+        sift_pdl_pg_table_close(heap, PDL_NO_LOCK)?;
+    }
+    if !ok {
+        sift_pdl_pg_unlock_relation_oid(u64::from(jrnl_oid), PDL_ACCESS_SHARE_LOCK)?;
+        sift_pdl_pg_unlock_relation_oid(u64::from(heap_oid), PDL_ACCESS_SHARE_LOCK)?;
+    }
+    Ok(ok)
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_scope_preagg_pdl_pg_lookup_core: sift_pg_base::FnTable<5> =
     sift_pg_base::FnTable([
-        alter::sift_list_lookup_check_type as *const ::core::ffi::c_void,
-        alter::sift_list_lookup_journal_alter as *const ::core::ffi::c_void,
-        entity::sift_derived_cache_open as *const ::core::ffi::c_void,
-        entity::sift_list_lookup_ddl as *const ::core::ffi::c_void,
-        entity::sift_list_lookup_reset as *const ::core::ffi::c_void,
+        alter::sift_list_lookup_check_type as *const (),
+        alter::sift_list_lookup_journal_alter as *const (),
+        entity::sift_derived_cache_open as *const (),
+        entity::sift_list_lookup_ddl as *const (),
+        entity::sift_list_lookup_reset as *const (),
     ]);

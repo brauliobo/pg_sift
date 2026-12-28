@@ -19,19 +19,18 @@ use crate::f2::storage::test_sql::common::{
 };
 use crate::f2::storage::test_sql::core::CScopeRef;
 use crate::f2::storage::test_sql::host::{
-    BUF_LOCK_EXCL, BufPin, F2tCall, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_bool, arg_i32,
-    err_msg, host_call,
+    BUF_LOCK_EXCL, BufPin, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_bool, arg_i32, err_msg,
 };
+use crate::f2::storage::test_sql::requests;
 use crate::host::SiftDerivedLedger;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{size_of, zeroed};
 use core::{ptr, slice};
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 const F2T_SCOPEREF_HELD: u8 = 1 | 2 | 4;
 const F2T_L0_DIR_HEAPREF: u16 = 1 << 0;
 const F2T_L0_SLAB_HEAPREF: u16 = 1 << 3;
@@ -77,9 +76,9 @@ pub(super) fn am_is_derived(am: u16) -> bool {
     matches!(am, 4 | 5 | 6)
 }
 pub(super) fn derived_part_id(rel: *mut HostRel) -> Result<u32, SiftError> {
-    let mut c = F2tCall::default().p(0, rel);
-    host_call(152, &mut c)?;
-    Ok(c.u[0] as u32)
+    let mut c = sift_pg_base::req!(requests::DerivedPart; relation: (rel).cast());
+    c.call()?;
+    Ok(c.part_id as u32)
 }
 pub(super) fn first_part(
     rel: *mut HostRel,
@@ -166,9 +165,9 @@ pub(super) fn derived_ledger_read_rs(rel: *mut HostRel) -> Result<SiftDerivedLed
     if !am_is_derived(meta.common.am_kind) {
         return Err(err_msg("the relation is not a derived index"));
     }
-    let mut ledger: SiftDerivedLedger = FromZeros::new_zeroed();
-    let mut c = F2tCall::default().ptrs((rel, (&raw const meta).cast_mut(), &raw mut ledger));
-    host_call(150, &mut c)?;
+    let mut ledger: SiftDerivedLedger = unsafe { zeroed() };
+    let mut c = sift_pg_base::req!(requests::ReadLedger; relation: (rel).cast(), meta: ((&raw const meta).cast_mut()).cast(), ledger: (&raw mut ledger).cast());
+    c.call()?;
     Ok(ledger)
 }
 fn first_derived_part(rel: *mut HostRel, want_delvec: bool) -> Result<*mut CSiftPart, SiftError> {
@@ -191,11 +190,11 @@ fn first_derived_part(rel: *mut HostRel, want_delvec: bool) -> Result<*mut CSift
 }
 fn first_scope_part(rel: *mut HostRel) -> Result<*mut CSiftPart, SiftError> {
     let meta = col_meta_read(rel)?;
-    let mut c = F2tCall::default().ptrs((rel, (&raw const meta).cast_mut()));
-    host_call(49, &mut c)?;
-    let n = c.u[0] as usize;
-    if n > 0 && !c.p[2].is_null() {
-        let refs = unsafe { slice::from_raw_parts(c.p[2].cast::<CScopeRef>(), n) };
+    let mut c = sift_pg_base::req!(requests::ReadScopes; relation: (rel).cast(), meta: ((&raw const meta).cast_mut()).cast());
+    c.call()?;
+    let n = c.count as usize;
+    if n > 0 && !c.scopes.is_null() {
+        let refs = unsafe { slice::from_raw_parts(c.scopes.cast::<CScopeRef>(), n) };
         for r in refs {
             if (r.flags & F2T_SCOPEREF_HELD) != 0 && r.header_blk != INVALID_BLOCK_NUMBER {
                 return part_open_rs(rel, r.header_blk, r.meta_gen, 0);
@@ -227,7 +226,7 @@ unsafe extern "C" fn first_wide_block_cb(
 fn first_wide_block(part: *const CSiftPart, rel: *mut HostRel) -> Result<u32, SiftError> {
     unsafe {
         let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
-        let mut v: CGranuleView = FromZeros::new_zeroed();
+        let mut v: CGranuleView = zeroed();
         sift_rs_granule_open_part(rel, part, rec, gd.data_len, &gd, &mut v)?;
         let nchunks = i32::from((*v.hdr).nchunks);
         let (mut blk, mut stopped) = (INVALID_BLOCK_NUMBER, false);
@@ -405,7 +404,7 @@ pub(super) fn write_rewritten_part(
             fill_arg: ptr::null_mut(),
         })
         .collect();
-    let mut pin: CPartIn = FromZeros::new_zeroed();
+    let mut pin: CPartIn = unsafe { zeroed() };
     pin.part_id = part_id;
     pin.part_gen = manifest_new_gen(rel, 1)?;
     pin.level = u16::from(level);
@@ -417,7 +416,7 @@ pub(super) fn write_rewritten_part(
     pin.min_xid = min_xid;
     pin.max_xid = max_xid;
     pin.sections = secs.as_ptr();
-    pin.nsections = secs.len() as i32;
+    pin.nsections = secs.len() as c_int;
     part_write_rs(rel, &pin)
 }
 pub use super::check_rewrite::sql_check_rewrite;

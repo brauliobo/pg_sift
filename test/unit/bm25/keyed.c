@@ -8,6 +8,7 @@
 #include "test/common/pgshim.h"
 
 #include "postgres/pg_exec_group.h"
+#include "postgres/ffi.h"
 
 volatile sig_atomic_t InterruptPending = false;
 static int	nprocessed;
@@ -39,7 +40,7 @@ check_cancel(void)
 	static KeyRow r[3];
 	static KeyRow *p[3] = {&r[0], &r[1], &r[2]};
 	CScanPg		h = {0};
-	Bm25aCall	a;
+	Bm25PgKeyAction a;
 	SiftErrBuf	eb = {0};
 	int			scored = 0;
 
@@ -52,11 +53,11 @@ check_cancel(void)
 	for (;;)
 	{
 		memset(&a, 0, sizeof(a));
-		a.p[0] = &h;
-		a.i[0] = 11;
-		SIFT_CHECK(bm25a_leaf_fb(21, &a, &eb) == SIFT_STATUS_OK);
+		a.scan = &h;
+		a.action = 11;
+		SIFT_CHECK(bm25_pg_key_action(&a, &eb) == SIFT_STATUS_OK);
 		CHECK_FOR_INTERRUPTS();
-		if (!a.b[0])
+		if (!a.flag)
 			break;
 		scored++;
 	}

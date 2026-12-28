@@ -47,10 +47,10 @@ use crate::plan::scope::plan_path::{
     measure_col, measure_of, member_var, plan_agg_prep, plan_fact_rinfo_clause, plan_inspect_qual,
     plan_out_walk_and_exprs,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_agg_abi::acc::CSiftAggCall;
-use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::plan_core::{compile_agg_arg_ok, is_int_oid};
 use sift_scope_plan::scan::{
     SAGG_AVG_DISTINCT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_SUM_DISTINCT,
@@ -74,7 +74,11 @@ const fn scope_col_slot(kind: c_int, idx: c_int) -> c_int {
 const fn is_distinct_kind(kind: u32) -> bool {
     kind == SAGG_COUNT_DISTINCT || kind == SAGG_SUM_DISTINCT || kind == SAGG_AVG_DISTINCT
 }
-unsafe fn compile_agg_arg_rs(p: *mut CScopePlan, arg: *const c_void, g: &mut CSiftAggCall) -> bool {
+unsafe fn compile_agg_arg_rs(
+    p: *mut CScopePlan,
+    arg: *const sift_abi::PgNode,
+    g: &mut CSiftAggCall,
+) -> bool {
     if arg.is_null() {
         return false;
     }
@@ -100,7 +104,10 @@ unsafe fn compile_agg_arg_rs(p: *mut CScopePlan, arg: *const c_void, g: &mut CSi
     let exact_float = guc_snapshot().is_ok_and(|g| (g.0 & 16) != 0);
     compile_agg_arg_ok(g.kind, is_f8_leaf, is_f64_class, exact_float, typid)
 }
-pub unsafe fn sift_rs_scope_plan_compile_agg(p: *mut CScopePlan, written: *mut c_void) -> bool {
+pub unsafe fn sift_rs_scope_plan_compile_agg(
+    p: *mut CScopePlan,
+    written: *mut sift_abi::PgNode,
+) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
@@ -117,10 +124,10 @@ pub unsafe fn sift_rs_scope_plan_compile_agg(p: *mut CScopePlan, written: *mut c
                 ok = true;
                 return Ok(());
             }
-            let mut g: CSiftAggCall = FromZeros::new_zeroed();
+            let mut g: CSiftAggCall = MaybeUninit::zeroed().assume_init();
             g.restype = restype;
-            let handled_map =
-                plan.spec.map_each && sift_agg_scope_map_each_agg(p, written, a, &mut g);
+            let handled_map = plan.spec.map_each
+                && sift_agg_scope_map_each_agg(p, written.cast(), a.cast(), &mut g);
             if !handled_map {
                 if plan.spec.list_cube {
                     if is_star_folded || !list_cube_agg(p, written, a, &mut g)? {
@@ -130,8 +137,12 @@ pub unsafe fn sift_rs_scope_plan_compile_agg(p: *mut CScopePlan, written: *mut c
                     g.kind = SAGG_COUNT_STAR;
                     if !aggfilter.is_null() {
                         let is_arr_or_dim =
-                            sift_agg_scope_compile_arr_filter(p, aggfilter, &mut g.fclause)
-                                || sift_agg_scope_compile_dim_filter(p, aggfilter, &mut g.fclause);
+                            sift_agg_scope_compile_arr_filter(p, aggfilter.cast(), &mut g.fclause)
+                                || sift_agg_scope_compile_dim_filter(
+                                    p,
+                                    aggfilter.cast(),
+                                    &mut g.fclause,
+                                );
                         if !is_arr_or_dim {
                             let (mut m, mut bmask) = (0, 0);
                             if !bin_filter(p, aggfilter, &mut m, &mut bmask)? {
@@ -171,8 +182,12 @@ pub unsafe fn sift_rs_scope_plan_compile_agg(p: *mut CScopePlan, written: *mut c
                             return Ok(());
                         }
                         let is_arr_or_dim =
-                            sift_agg_scope_compile_arr_filter(p, aggfilter, &mut g.fclause)
-                                || sift_agg_scope_compile_dim_filter(p, aggfilter, &mut g.fclause);
+                            sift_agg_scope_compile_arr_filter(p, aggfilter.cast(), &mut g.fclause)
+                                || sift_agg_scope_compile_dim_filter(
+                                    p,
+                                    aggfilter.cast(),
+                                    &mut g.fclause,
+                                );
                         if is_arr_or_dim {
                             if g.kind != SAGG_COUNT_STAR
                                 && !compile_agg_arg_rs(p, single_arg, &mut g)
@@ -222,10 +237,10 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
             let Some(plan) = p.as_mut() else {
                 return Ok(());
             };
-            if nodes::rel_security_ok(plan.root.cast(), plan.fact)? == 0 {
+            if nodes::rel_security_ok(plan.root.cast(), plan.fact.cast())? == 0 {
                 return Ok(());
             }
-            let fbr = scope_pg::relation_base(plan.fact)?.1;
+            let fbr = scope_pg::relation_base(plan.fact.cast())?.1;
             let n = list_len(fbr)?;
             for i in 0..n {
                 let (clause, skip) = plan_fact_rinfo_clause(&*p, i)?;
@@ -235,7 +250,7 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
                 if clause.is_null() {
                     return Ok(());
                 }
-                if clause == plan.period_or {
+                if clause == plan.period_or.cast() {
                     continue;
                 }
                 let (is_nt, is_null_op, col, is_op) =
@@ -250,7 +265,7 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
                     {
                         let ops = plan.scope.cast::<CSiftScopeOpsPrefix>();
                         if let Some(excl_fn) = ops.as_ref().and_then(|o| o.excl_ok)
-                            && excl_fn(plan.irel, plan.spec.ord, col)
+                            && excl_fn(plan.irel.cast(), plan.spec.ord, col)
                         {
                             plan.spec.excl_col = col;
                             sd_ok = true;
@@ -258,14 +273,20 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
                     }
                     sd_ok
                         || { sift_agg_scope_compile_dim_qual(p, clause) }
-                        || crate::plan::pb::scope::scope_compile_bin_qual_rs(p.cast(), clause)
-                            .unwrap_or(false)
+                        || crate::plan::pb::scope::scope_compile_bin_qual_rs(
+                            p.cast(),
+                            clause.cast_const().cast(),
+                        )
+                        .unwrap_or(false)
                 } else {
                     (is_op && compile_window_qual(p, clause)?)
                         || { sift_agg_scope_compile_dim_qual(p, clause) }
-                        || compile_member_cover(p, clause)?
-                        || crate::plan::pb::scope::scope_compile_bin_qual_rs(p.cast(), clause)
-                            .unwrap_or(false)
+                        || compile_member_cover(p, clause.cast())?
+                        || crate::plan::pb::scope::scope_compile_bin_qual_rs(
+                            p.cast(),
+                            clause.cast_const().cast(),
+                        )
+                        .unwrap_or(false)
                 };
                 if !q_ok {
                     return Ok(());
@@ -283,11 +304,11 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
                 let buf = pg_alloc_typed::<c_int>(total, false)?;
                 let dst = opt_slice_mut(buf, total);
                 for i in 0..nlo as usize {
-                    dst[i] = list_nth_int((plan.lo_strats) as usize as u64, i as i32)?;
+                    dst[i] = list_nth_int((plan.lo_strats) as usize as u64, i as c_int)?;
                 }
                 for i in 0..nhi as usize {
                     dst[nlo as usize + i] =
-                        list_nth_int((plan.hi_strats) as usize as u64, i as i32)?;
+                        list_nth_int((plan.hi_strats) as usize as u64, i as c_int)?;
                 }
                 plan.spec.bound_strat = buf;
             }
@@ -317,7 +338,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                     if expr_eq(
                         g,
                         list_nth((plan.key_rel_group_exprs) as usize as u64, ki)? as usize
-                            as *mut c_void,
+                            as *mut sift_abi::PgNode,
                     )? {
                         kr_idx = ki;
                         break;
@@ -342,8 +363,8 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                     let mut slot = ndg - 1;
                     let dgs = opt_slice(plan.spec.dim_groups, ndg.max(0) as usize);
                     for (i, dg) in dgs.iter().enumerate() {
-                        if expr_eq(g, dg.expr)? {
-                            slot = i as i32;
+                        if expr_eq(g, dg.expr.cast())? {
+                            slot = i as c_int;
                         }
                     }
                     sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_DIM, slot));
@@ -380,7 +401,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                 let kgs = pg_alloc_typed::<CScopeKeyGroup>(nkr as usize, false)?;
                 let dst = opt_slice_mut(kgs, nkr as usize);
                 for (i, slot) in dst.iter_mut().enumerate() {
-                    let ke = list_nth((plan.key_rel_group_exprs) as usize as u64, i as i32)?;
+                    let ke = list_nth((plan.key_rel_group_exprs) as usize as u64, i as c_int)?;
                     let (ty, _, coll) = expr_type_mod_coll(ke)?;
                     *slot = CScopeKeyGroup { r#type: ty, coll };
                 }
@@ -391,7 +412,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
             if q2.2 != 0
                 && crate::plan::host::scope::summary::scope_compile_member_rollup(
                     p.cast(),
-                    tlist as usize as *mut c_void,
+                    tlist as usize as *mut sift_abi::PgNode,
                 )? == 0
             {
                 return Ok(());
@@ -405,7 +426,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
 pub unsafe fn compile_target_rs(
     p: *mut CScopePlan,
     extra: *mut sift_abi::PgGroupPathExtra,
-    out: *mut c_void,
+    out: *mut sift_abi::PgNode,
 ) -> bool {
     unsafe {
         let mut ok = false;
@@ -414,12 +435,12 @@ pub unsafe fn compile_target_rs(
                 return Ok(());
             };
             periods_begin(p)?;
-            let mut out_exprs: *const c_void = ptr::null();
+            let mut out_exprs: *const sift_abi::PgNode = ptr::null();
             let step_ok = (plan.map_rel.is_null() || { sift_agg_scope_map_each_prepare(p) })
                 && (plan.lc_rel.is_null() || list_cube_prepare(p)?)
                 && compile_groups_rs(p)
-                && sift_agg_scope_add_dim_out_exprs(p, out, extra)
-                && sift_agg_scope_add_lookup_out_exprs(p, out, extra)
+                && sift_agg_scope_add_dim_out_exprs(p, out.cast(), extra)
+                && sift_agg_scope_add_lookup_out_exprs(p, out.cast(), extra)
                 && key_filter(p)?
                 && compile_fact_quals_rs(p)
                 && sift_agg_scope_compile_dim_joins(p)
@@ -449,7 +470,7 @@ pub unsafe fn compile_target_rs(
 pub unsafe fn compile_scan_rs(
     p: *mut CScopePlan,
     extra: *mut sift_abi::PgGroupPathExtra,
-    out: *mut c_void,
+    out: *mut sift_abi::PgNode,
 ) -> bool {
     unsafe {
         let mut ok = false;
@@ -474,7 +495,7 @@ pub unsafe fn compile_scan_rs(
                 plan.spec.key_array,
                 plan.layout.member_col,
             );
-            let mut sp: CScopeSpec = FromZeros::new_zeroed();
+            let mut sp: CScopeSpec = MaybeUninit::zeroed().assume_init();
             sp.relid = relid;
             sp.is_table = is_table;
             sp.ord = ord;
@@ -485,7 +506,7 @@ pub unsafe fn compile_scan_rs(
             sp.scan = true;
             sp.member_col = member_col;
             plan.spec = sp;
-            plan.scan_key_var = key_var_ptr;
+            plan.scan_key_var = key_var_ptr.cast();
             if compile_scan_fact(p, extra, out)? {
                 ok = true;
                 return Ok(());

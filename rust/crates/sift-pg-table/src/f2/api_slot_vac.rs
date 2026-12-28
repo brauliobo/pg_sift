@@ -3,21 +3,28 @@ use crate::leaf::slot_fetch::fetch_rel;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
+use sift_abi::handles::FormDataPgAttribute;
 use sift_pg_core::sys::common::CFullTransactionId;
 /* ---- lazy TupleTableSlot ---- */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slot_patch_datum(
     store: *const crate::types::CSiftF2Store,
-    att: *mut c_void,
+    att: *mut FormDataPgAttribute,
     kind: c_int,
     scale: u8,
-    patch: *const c_void,
-    cx: *mut c_void,
+    patch: *const sift_pg_base::abi::CSiftColDeltaPatch,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> usize {
     unsafe {
         crate::common::tbl_pg_out(ptr::null_mut(), 0usize, |out| {
             crate::f2::slot_fetch::sift_rs_f2_slot_patch_datum(
-                store, att, kind, scale, patch, cx, out,
+                store,
+                att.cast(),
+                kind,
+                scale,
+                patch.cast(),
+                cx.cast(),
+                out,
             )
         })
     }
@@ -36,46 +43,56 @@ pub unsafe extern "C" fn sift_f2_slot_getattr_single(
 /* ---- index / point fetch ---- */
 pub unsafe extern "C" fn sift_tbl_f2_index_fetch_begin_rs(
     rel: *mut sift_abi::HostRel,
-) -> *mut c_void {
+) -> *mut sift_abi::handles::IndexFetchTableData {
     unsafe {
         crate::common::tbl_pg_out(rel, ptr::null_mut(), |out| {
-            crate::leaf::slot_fetch::ft_index_begin_try(rel, out)
+            crate::leaf::slot_fetch::ft_index_begin_try(rel, core::ptr::from_mut(out).cast())
         })
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_index_fetch_reset(data: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_f2_index_fetch_reset(
+    data: *mut sift_abi::handles::IndexFetchTableData,
+) {
     unsafe {
-        let rel = fetch_rel(data);
+        let rel = fetch_rel(data.cast());
         crate::common::tbl_pg_void(rel.cast(), || {
-            crate::leaf::slot_fetch::ft_index_reset_try(data)
+            crate::leaf::slot_fetch::ft_index_reset_try(data.cast())
         })
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_index_fetch_end(data: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_f2_index_fetch_end(
+    data: *mut sift_abi::handles::IndexFetchTableData,
+) {
     unsafe {
-        let rel = fetch_rel(data);
+        let rel = fetch_rel(data.cast());
         crate::common::tbl_pg_void(rel.cast(), || {
-            crate::leaf::slot_fetch::ft_index_end_try(data)
+            crate::leaf::slot_fetch::ft_index_end_try(data.cast())
         })
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
-    data: *mut c_void,
+    data: *mut sift_abi::handles::IndexFetchTableData,
     snap: *mut sift_abi::HostSnap,
     vblock: u32,
     offmask: *mut u64,
 ) -> c_int {
     unsafe {
-        let rel = fetch_rel(data);
+        let rel = fetch_rel(data.cast());
         crate::common::tbl_pg_out(rel.cast(), 0, |out| {
-            crate::leaf::slot_fetch::ft_filter_page_try(data, snap.cast(), vblock, offmask, out)
+            crate::leaf::slot_fetch::ft_filter_page_try(
+                data.cast(),
+                snap.cast(),
+                vblock,
+                offmask,
+                out,
+            )
         })
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_index_fetch_tuple(
-    scan: *mut c_void,
+    scan: *mut sift_abi::handles::IndexFetchTableData,
     tid: *const CItemPointerData,
     snap: *mut sift_abi::HostSnap,
     slot: *mut sift_abi::HostSlot,
@@ -83,24 +100,30 @@ pub unsafe extern "C" fn sift_tbl_f2_index_fetch_tuple(
     all_dead: *mut bool,
 ) -> bool {
     unsafe {
-        let rel = fetch_rel(scan);
+        let rel = fetch_rel(scan.cast());
         let packed = item_ptr_bound_pack(*tid);
         crate::common::tbl_pg_out(rel.cast(), false, |out| {
             crate::f2::slot_fetch::sift_rs_tbl_f2_index_fetch_tuple(
-                scan, packed, snap, slot, call_again, all_dead, out,
+                scan.cast(),
+                packed,
+                snap,
+                slot,
+                call_again,
+                all_dead,
+                out,
             )
         })
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_fetch_order(
-    scan: *mut c_void,
+    scan: *mut sift_abi::handles::IndexFetchTableData,
     tid: *const CItemPointerData,
 ) -> u64 {
     unsafe {
-        let rel = fetch_rel(scan);
+        let rel = fetch_rel(scan.cast());
         let packed = item_ptr_bound_pack(*tid);
         crate::common::tbl_pg_out(rel.cast(), 0u64, |out| {
-            crate::leaf::slot_fetch::ft_fetch_order_try(scan, packed, out)
+            crate::leaf::slot_fetch::ft_fetch_order_try(scan.cast(), packed, out)
         })
     }
 }
@@ -134,7 +157,7 @@ pub fn sift_vac_cutoff_fx(next: CFullTransactionId, xid: u32) -> CFullTransactio
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_vacuum_dead_tids(
-    vc: *mut c_void,
+    vc: *mut crate::leaf::vac::VacCtx,
     tids: *const u64,
     ntids: u32,
 ) {

@@ -27,23 +27,22 @@ pub use crate::plan::consts::F_COUNT_ANY;
 pub use sift_agg_vexpr::ast::F_COUNT_STAR;
 pub const F_SUM_INT2: u32 = 2109;
 pub use crate::abi::consts::F_DATE_TIMESTAMP;
-pub use crate::plan::consts::{
-    F_DATE_PL_INTERVAL, F_ELEM_CONTAINED_BY_RANGE, F_EQSEL_OID as F_EQSEL,
-    F_FLOAT8_FLOAT4_OID as F_FLOAT8_FLOAT4,
-};
+pub use crate::plan::consts::F_EQSEL_OID as F_EQSEL;
+pub use crate::plan::consts::F_FLOAT8_FLOAT4_OID as F_FLOAT8_FLOAT4;
+pub use crate::plan::consts::{F_DATE_PL_INTERVAL, F_ELEM_CONTAINED_BY_RANGE};
 pub const F_FLOAT8_NUMERIC: u32 = 1746;
 pub use crate::abi::consts::DT_NOBEGIN;
-pub use crate::plan::consts::{
-    DATEVAL_NOBEGIN_LONG as DATEVAL_NOBEGIN, F_INT8_NUMERIC, F_NUMERIC_INT4_OID as F_NUMERIC_INT4,
-    F_UNNEST_ANYARRAY, INDEX_VAR, SELF_ITEM_PTR_ATTNO,
-};
+pub use crate::plan::consts::DATEVAL_NOBEGIN_LONG as DATEVAL_NOBEGIN;
+pub use crate::plan::consts::F_INT8_NUMERIC;
+pub use crate::plan::consts::F_NUMERIC_INT4_OID as F_NUMERIC_INT4;
+pub use crate::plan::consts::{F_UNNEST_ANYARRAY, INDEX_VAR, SELF_ITEM_PTR_ATTNO};
 pub const FIRST_LOW_INVALID_HEAP_ATTNO: i32 = -7;
 pub const MAX_TUPLE_ATTR_NUMBER: i32 = 1664;
-pub use crate::plan::consts::{
-    RELKIND_PARTITIONED_TABLE_BYTE as RELKIND_PARTITIONED_TABLE,
-    RELKIND_RELATION_BYTE as RELKIND_RELATION, RELOPT_BASEREL_ID as RELOPT_BASEREL,
-    RELOPT_JOINREL_ID as RELOPT_JOINREL, RELOPT_OTHER_MEMBER_REL_ID as RELOPT_OTHER_MEMBER_REL,
-};
+pub use crate::plan::consts::RELKIND_PARTITIONED_TABLE_BYTE as RELKIND_PARTITIONED_TABLE;
+pub use crate::plan::consts::RELKIND_RELATION_BYTE as RELKIND_RELATION;
+pub use crate::plan::consts::RELOPT_BASEREL_ID as RELOPT_BASEREL;
+pub use crate::plan::consts::RELOPT_JOINREL_ID as RELOPT_JOINREL;
+pub use crate::plan::consts::RELOPT_OTHER_MEMBER_REL_ID as RELOPT_OTHER_MEMBER_REL;
 pub const RELOPT_UPPER_REL: u32 = 4;
 pub const AGG_PLAIN: u32 = 0;
 pub const AGG_SORTED: u32 = 1;
@@ -52,12 +51,11 @@ pub use crate::abi::consts::{
     PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS,
 };
 pub const PVC_INCLUDE_PLACEHOLDERS: i32 = 0x0010;
-pub use crate::plan::consts::{
-    QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES_INT as QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES_INT as QTW_IGNORE_JOINALIASES,
-    QTW_IGNORE_RANGE_TABLE_INT as QTW_IGNORE_RANGE_TABLE,
-    QTW_IGNORE_RT_SUBQUERIES_INT as QTW_IGNORE_RT_SUBQUERIES,
-};
+pub use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
+pub use crate::plan::consts::QTW_IGNORE_CTE_SUBQUERIES_INT as QTW_IGNORE_CTE_SUBQUERIES;
+pub use crate::plan::consts::QTW_IGNORE_JOINALIASES_INT as QTW_IGNORE_JOINALIASES;
+pub use crate::plan::consts::QTW_IGNORE_RANGE_TABLE_INT as QTW_IGNORE_RANGE_TABLE;
+pub use crate::plan::consts::QTW_IGNORE_RT_SUBQUERIES_INT as QTW_IGNORE_RT_SUBQUERIES;
 pub const QTW_DONT_COPY_QUERY: i32 = 0x40;
 pub const TYPECACHE_EQ_OPR: i32 = 0x0001;
 pub const TYPECACHE_LT_OPR: i32 = 0x0002;
@@ -69,10 +67,8 @@ pub use crate::abi::consts::{
     SIFT_AGG_BQ_RELID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT,
     SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT, SIFT_AGG_SCALE_DATUM, SIFT_AGG_SCORE_ATTNO,
 };
-pub use crate::plan::consts::{
-    SIFT_AGG_ELEM_PRESENT_ATTNO as SIFT_AGG_ELEM_PRESENT,
-    SIFT_AGG_PARAM_ROWS_ID as SIFT_AGG_PARAM_ROWS,
-};
+pub use crate::plan::consts::SIFT_AGG_ELEM_PRESENT_ATTNO as SIFT_AGG_ELEM_PRESENT;
+pub use crate::plan::consts::SIFT_AGG_PARAM_ROWS_ID as SIFT_AGG_PARAM_ROWS;
 pub use sift_pg_agg_exec::abi::par::{SIFT_AGG_ROWS_ALL, SIFT_ROWS_MORSELS};
 pub const SIFT_FUSE_PATHS_DONE: u8 = 0x01;
 pub use crate::plan::consts::SIFT_OPEN_OPS;
@@ -154,55 +150,55 @@ pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
 #[derive(Copy, Clone, Debug)]
 pub struct CAggPlan {
     pub root: *mut sift_abi::HostPlannerInfo,
-    pub rel: *mut c_void,
-    pub pg_input: *mut c_void,
-    pub out: *mut c_void,
-    pub numeric_fallback: *mut c_void,
+    pub rel: *mut sift_abi::HostRelOptInfo,
+    pub pg_input: *mut sift_abi::HostRelOptInfo,
+    pub out: *mut sift_abi::HostRelOptInfo,
+    pub numeric_fallback: *mut sift_abi::handles::Path,
     pub relid: u32,
-    pub index: *mut sift_abi::HostRel,
+    pub index: *mut sift_abi::HostIndexOptInfo,
     pub colrel: *const c_void,
     pub leaves: CSiftAggLeaves,
     pub ops: *const c_void,
     pub is_table: bool,
     pub sch: CSiftStoreSchema,
     pub tab_att: *const i16,
-    pub part_leaves: *mut c_void,
+    pub part_leaves: *mut sift_abi::PgList,
     pub spec: CSiftAggSpec,
     pub key_bit: *mut c_int,
     pub cap_aggs: c_int,
     pub cap_funcs: c_int,
     pub scan_tlist: *mut sift_abi::PgList,
-    pub scan_lookup: *mut c_void,
-    pub generated: *mut c_void,
+    pub scan_lookup: *mut sift_abi::handles::HTAB,
+    pub generated: *mut sift_abi::PgList,
     pub generated_loaded: bool,
     pub freg: *mut c_void,
     pub in_filter: bool,
     pub in_filter_case: bool,
     pub pg_derive: bool,
     pub why: u32,
-    pub why_at: *mut c_void,
+    pub why_at: *mut sift_abi::PgNode,
     pub batch_ok: bool,
     pub xseed: *mut CSiftAggExt,
     pub pair_src: [*mut c_void; SIFT_AGG_RESID_COLS],
-    pub dim_rels: *mut c_void,
+    pub dim_rels: *mut sift_abi::PgList,
     pub dim_pexpr: [[*mut c_void; SIFT_STAR_MAX_PAY]; SIFT_STAR_MAX_DIMS],
-    pub gen_vars: *mut c_void,
-    pub elem_rel: *mut c_void,
+    pub gen_vars: *mut sift_abi::PgList,
+    pub elem_rel: *mut sift_abi::HostRelOptInfo,
     pub elem_ord_attno: c_int,
-    pub series_rel: *mut c_void,
+    pub series_rel: *mut sift_abi::HostRelOptInfo,
     pub pair_doc: i16,
     pub numeric_paths: bool,
     pub check_path_avg: bool,
     pub members: bool,
     pub score_ok: bool,
-    pub text: *mut c_void,
-    pub text_quals: *mut c_void,
-    pub text_queries: *mut c_void,
-    pub sub_qual: *const c_void,
-    pub key_quals: *mut c_void,
-    pub batch_quals: *mut c_void,
-    pub tests: *mut c_void,
-    pub test_dims: *const c_void,
+    pub text: *mut sift_abi::HostIndexOptInfo,
+    pub text_quals: *mut sift_abi::PgList,
+    pub text_queries: *mut sift_abi::PgList,
+    pub sub_qual: *const sift_abi::handles::RestrictInfo,
+    pub key_quals: *mut sift_abi::PgList,
+    pub batch_quals: *mut sift_abi::PgList,
+    pub tests: *mut sift_abi::PgList,
+    pub test_dims: *const sift_abi::PgList,
     pub elem_map: *const c_int,
     pub elem_stream: c_int,
     pub heap_rows: bool,
@@ -215,7 +211,7 @@ pub struct CAggPlan {
     pub ext_on_keeps_fact: bool,
     pub ext_no_fanout: bool,
     pub rows_from_store: bool,
-    pub cuts: *mut c_void,
+    pub cuts: *mut sift_abi::PgList,
     pub lift_rows: f64,
     pub route_why: *const c_char,
     pub no_rewrite: bool,
@@ -237,11 +233,11 @@ impl CAggPlan {
 pub struct CSiftAggRel {
     pub relid: u32,
     pub reloid: u32,
-    pub index: *const c_void,
+    pub index: *const sift_abi::HostIndexOptInfo,
     pub colrel: *const c_void,
     pub table: *const CSiftStoreSchema,
     pub ops: *const c_void,
-    pub notnull: *const c_void,
+    pub notnull: *const sift_abi::PgBitmapset,
     pub numeric_paths: bool,
     pub int_casts: bool,
 }
@@ -395,10 +391,10 @@ pub fn agg_ext_stream(ext: *const CSiftAggExt, stream: i32) -> *const CSiftAggXE
     }
 }
 #[inline]
-pub fn agg_refused_at(p: &mut CAggPlan, why: u32, at: *mut c_void) -> bool {
+pub fn agg_refused_at(p: &mut CAggPlan, why: u32, at: *mut sift_abi::PgNode) -> bool {
     if p.why == AGG_REFUSE_NONE {
         p.why = why;
-        p.why_at = at;
+        p.why_at = at.cast();
     }
     false
 }

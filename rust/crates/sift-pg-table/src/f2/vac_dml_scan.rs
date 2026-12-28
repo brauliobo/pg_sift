@@ -87,7 +87,7 @@ impl VacSpoolHost for PgVacSpoolHost {
         self.call(
             VEXPR_CLOSE,
             CVacSpoolIo {
-                p0: sp as *mut c_void,
+                p0: (sp as *mut u8).cast(),
                 ..Default::default()
             },
         )
@@ -97,7 +97,7 @@ impl VacSpoolHost for PgVacSpoolHost {
         self.call(
             VEXPR_REWIND,
             CVacSpoolIo {
-                p0: sp as *mut c_void,
+                p0: (sp as *mut u8).cast(),
                 ..Default::default()
             },
         )
@@ -108,7 +108,7 @@ impl VacSpoolHost for PgVacSpoolHost {
             .call(
                 VEXPR_LEN,
                 CVacSpoolIo {
-                    p0: sp as *mut c_void,
+                    p0: (sp as *mut u8).cast(),
                     ..Default::default()
                 },
             )?
@@ -119,7 +119,7 @@ impl VacSpoolHost for PgVacSpoolHost {
             VEXPR_SEEK,
             CVacSpoolIo {
                 a: idx,
-                p0: sp as *mut c_void,
+                p0: (sp as *mut u8).cast(),
                 ..Default::default()
             },
         )
@@ -129,7 +129,7 @@ impl VacSpoolHost for PgVacSpoolHost {
         let r = self.call(
             VEXPR_READ,
             CVacSpoolIo {
-                p0: sp as *mut c_void,
+                p0: (sp as *mut u8).cast(),
                 p1: buf.as_mut_ptr().cast(),
                 ..Default::default()
             },
@@ -158,7 +158,7 @@ impl VacSpoolHost for PgVacSpoolHost {
             CVacSpoolIo {
                 a: xid,
                 b: gen_id,
-                p0: sp as *mut c_void,
+                p0: (sp as *mut u8).cast(),
                 p1: buf.as_ptr().cast_mut().cast(),
                 ..Default::default()
             },
@@ -215,7 +215,7 @@ impl VacSpoolHost for PgVacSpoolHost {
         self.call(
             VEXPR_TREE_CLOSE,
             CVacSpoolIo {
-                p0: handle as *mut c_void,
+                p0: (handle as *mut u8).cast(),
                 ..Default::default()
             },
         )
@@ -226,7 +226,7 @@ impl VacSpoolHost for PgVacSpoolHost {
             VEXPR_TREE_READ,
             CVacSpoolIo {
                 a: idx,
-                p0: handle as *mut c_void,
+                p0: (handle as *mut u8).cast(),
                 ..Default::default()
             },
         )?;
@@ -246,7 +246,7 @@ impl VacSpoolHost for PgVacSpoolHost {
             VEXPR_TREE_WRITE,
             CVacSpoolIo {
                 a: idx,
-                p0: handle as *mut c_void,
+                p0: (handle as *mut u8).cast(),
                 range: CStrayRange {
                     lo: node.lo,
                     hi: node.hi,
@@ -294,7 +294,7 @@ pub unsafe fn sift_rs_f2_vac_runs_finish(
     };
     let sp = vac_runs_finish_engine(&mut host, stream, mixed, item_size)?;
     if !out.is_null() {
-        unsafe { *out = sp as *mut c_void };
+        unsafe { *out = (sp as *mut u8).cast() };
     }
     Ok(())
 }
@@ -312,24 +312,29 @@ pub unsafe fn sift_rs_f2_bound_key_inc(key: *mut u8) -> bool {
 pub unsafe fn sift_rs_f2_val_bmp_new(
     nb: u64,
     budget_bytes: usize,
-    step_out: &mut u64,
-) -> *mut c_void {
+    step_out: *mut u64,
+) -> *mut F2ValidateBitmap {
     let bmp = F2ValidateBitmap::new(nb, budget_bytes);
     unsafe { sift_pg_base::guard::write_opt(step_out, bmp.step) };
-    Box::into_raw(Box::new(bmp)).cast::<c_void>()
+    Box::into_raw(Box::new(bmp))
 }
-pub unsafe fn sift_rs_f2_val_bmp_clear(bmp: *mut c_void) {
+pub unsafe fn sift_rs_f2_val_bmp_clear(bmp: *mut F2ValidateBitmap) {
     if !bmp.is_null() {
-        unsafe { &mut *bmp.cast::<F2ValidateBitmap>() }.clear();
+        unsafe { &mut *bmp }.clear();
     }
 }
-pub unsafe fn sift_rs_f2_val_bmp_mark(bmp: *mut c_void, blk: u32, off: u16, from_blk: u64) {
+pub unsafe fn sift_rs_f2_val_bmp_mark(
+    bmp: *mut F2ValidateBitmap,
+    blk: u32,
+    off: u16,
+    from_blk: u64,
+) {
     if !bmp.is_null() {
-        unsafe { &mut *bmp.cast::<F2ValidateBitmap>() }.mark(blk, off, from_blk);
+        unsafe { &mut *bmp }.mark(blk, off, from_blk);
     }
 }
 pub unsafe fn sift_rs_f2_val_bmp_test(
-    bmp: *const c_void,
+    bmp: *const F2ValidateBitmap,
     blk: u32,
     off: u16,
     from_blk: u64,
@@ -337,22 +342,23 @@ pub unsafe fn sift_rs_f2_val_bmp_test(
     if bmp.is_null() {
         return false;
     }
-    unsafe { &*bmp.cast::<F2ValidateBitmap>() }.is_set(blk, off, from_blk)
+    unsafe { &*bmp }.is_set(blk, off, from_blk)
 }
-pub unsafe fn sift_rs_f2_val_bmp_free(bmp: *mut c_void) {
+pub unsafe fn sift_rs_f2_val_bmp_free(bmp: *mut F2ValidateBitmap) {
     if !bmp.is_null() {
-        let _ = unsafe { Box::from_raw(bmp.cast::<F2ValidateBitmap>()) };
+        let _ = unsafe { Box::from_raw(bmp) };
     }
 }
-pub fn sift_rs_f2_par_img_push(relid: u32, subid: u32, ptr: *mut c_void) {
+pub fn sift_rs_f2_par_img_push(relid: u32, subid: u32, ptr: *mut u8) {
     F2_PAR_IMAGES.with(|q| q.borrow_mut().push(relid, subid, ptr as usize));
 }
 pub fn sift_rs_f2_par_img_take(relid: u32) -> *mut c_void {
-    F2_PAR_IMAGES.with(|q| {
+    (F2_PAR_IMAGES.with(|q| {
         q.borrow_mut()
             .take_rel(relid)
-            .map_or(ptr::null_mut(), |p| p as *mut c_void)
-    })
+            .map_or(ptr::null_mut(), |p| p as *mut u8)
+    }))
+    .cast()
 }
 pub fn sift_rs_f2_par_img_clear() {
     F2_PAR_IMAGES.with(|q| q.borrow_mut().clear());
@@ -366,7 +372,7 @@ pub unsafe fn sift_rs_f2_par_img_subxact(
     let aborted = F2_PAR_IMAGES.with(|q| q.borrow_mut().on_subxact(is_commit, subid, parent));
     if let Some(cb) = free_cb {
         for p in aborted {
-            unsafe { cb(p as *mut c_void) };
+            unsafe { cb((p as *mut u8).cast()) };
         }
     }
 }

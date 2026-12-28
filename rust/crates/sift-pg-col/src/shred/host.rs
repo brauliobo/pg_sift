@@ -46,6 +46,7 @@ pub(super) use crate::{
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::NumericData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(super) const SIFT_SHRED_RECHECK_ELEMS: u32 = 16_777_216;
 pub(super) const SIFT_SHRED_RECHECK_BYTES: u32 = 268_435_456;
@@ -146,7 +147,7 @@ pub unsafe fn sift_r3_shred_call_pay_fn(
     let c_p1: *mut c_void;
     let mut c_p2 = ptr::null_mut();
     let mut c_u0: u64 = 0;
-    (c_p0, c_p1) = (pay_fn as *mut c_void, ev.cast_mut());
+    (c_p0, c_p1) = ((pay_fn as *mut u8).cast(), ev.cast_mut());
     let st = unsafe { values::sift_cm_shred_call_pay_fn(c_p0, c_p1, &mut c_p2, &mut c_u0, err) };
     if st == SiftStatus::Ok {
         (*bytes_out, *len_out) = (c_p2.cast(), c_u0 as u32);
@@ -353,8 +354,8 @@ pub unsafe fn sift_r3_jb_get_key(
         }
         let mut c_res: bool = false;
         let st = values::sift_cm_jb_get_key(
-            cont as *mut c_void,
-            key as *mut c_void,
+            (cont as *mut u8).cast(),
+            (key as *mut u8).cast(),
             len as i64,
             jbv_buf,
             out.cast(),
@@ -378,7 +379,7 @@ pub unsafe fn sift_r3_jb_iter_init(
         let is_obj = (hdr & JB_FOBJECT) != 0;
         let is_arr = (hdr & JB_FARRAY) != 0;
         if is_obj || is_arr {
-            let pooled = FAST_JB_BUSY.with(|busy| {
+            let pooled: *mut u8 = FAST_JB_BUSY.with(|busy| {
                 let fm = !busy.get();
                 if fm == 0 {
                     return ptr::null_mut();
@@ -405,16 +406,16 @@ pub unsafe fn sift_r3_jb_iter_init(
                         },
                         is_scalar: !is_obj && (hdr & JB_FSCALAR) != 0,
                     };
-                    core::ptr::from_mut(fi).cast::<c_void>()
+                    core::ptr::from_mut(fi).cast()
                 })
             });
             if !pooled.is_null() {
-                *it_out = pooled;
+                *it_out = pooled.cast();
                 return SiftStatus::Ok;
             }
         }
         let mut c_res = ptr::null_mut();
-        let st = values::sift_cm_jb_iter_init(cont as *mut c_void, &mut c_res, err);
+        let st = values::sift_cm_jb_iter_init((cont as *mut u8).cast(), &mut c_res, err);
         if st == SiftStatus::Ok {
             *it_out = c_res;
         }
@@ -422,7 +423,7 @@ pub unsafe fn sift_r3_jb_iter_init(
     }
 }
 #[inline]
-pub(super) fn fast_jb_slot(raw: *mut c_void) -> Option<usize> {
+pub(super) fn fast_jb_slot(raw: *mut u8) -> Option<usize> {
     FAST_JB_POOL.with(|pool| {
         let base = pool.get() as usize;
         let off = (raw as usize).wrapping_sub(base);
@@ -443,7 +444,7 @@ pub unsafe fn sift_r3_jb_iter_next(
 ) -> SiftStatus {
     let raw = unsafe { *it_io };
     if !raw.is_null() {
-        if let Some(slot) = fast_jb_slot(raw) {
+        if let Some(slot) = fast_jb_slot(raw.cast()) {
             let fi = unsafe { &mut *raw.cast::<FastJbIter>() };
             let release = |tok: c_int, st: SiftStatus| {
                 FAST_JB_BUSY.with(|b| b.set(b.get() & !(1u32 << slot)));
@@ -540,7 +541,7 @@ pub unsafe fn sift_r3_jb_iter_free(it: *mut c_void) {
     if it.is_null() {
         return;
     }
-    if let Some(slot) = fast_jb_slot(it) {
+    if let Some(slot) = fast_jb_slot(it.cast()) {
         FAST_JB_BUSY.with(|b| b.set(b.get() & !(1u32 << slot)));
     } else if !it.is_null() {
         unsafe { crate::pg_prim::sift_cpg_pfree(it) };
@@ -572,24 +573,16 @@ pub unsafe fn sift_r3_numeric_scale(
         }
     }
     let mut c_res: i64 = 0;
-    let st = unsafe { values::sift_cm_numeric_scale(num as *mut c_void, &mut c_res, err) };
+    let st = unsafe { values::sift_cm_numeric_scale((num as *mut u8).cast(), &mut c_res, err) };
     if st == SiftStatus::Ok {
         *out = c_res as i32;
     }
     st
 }
-unsafe extern "C" {
-    pub fn sift_r3_check_stack_depth(err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_numeric_float8(
-        num: *const c_void,
-        out: *mut f64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_numeric_out(
-        num: *const c_void,
-        out: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_status! {
+    pub fn sift_r3_check_stack_depth();
+    pub fn sift_r3_numeric_float8(num: *const NumericData, out: *mut f64);
+    pub fn sift_r3_numeric_out(num: *const NumericData, out: *mut *mut c_char);
 }
 unsafe extern "C" {
     pub fn sift_r3_shred_limit(which: c_int, def: u32) -> u32;

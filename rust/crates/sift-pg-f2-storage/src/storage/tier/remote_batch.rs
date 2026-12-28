@@ -51,7 +51,7 @@ fn verify_batch(
         let mut stage = CTierReadStage::default();
         let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
             sift_r3_cache_read_batch_staged_try(SiftR3CacheReadBatchStagedTryArgs {
-                cache: via.cache,
+                cache: via.cache.cast(),
                 be: via.be,
                 key: r.key.as_ptr(),
                 rref: &r.ref_data,

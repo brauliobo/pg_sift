@@ -97,7 +97,7 @@ pub(crate) unsafe fn sift_rs_f2b_publish_borrowed_object(
             st_ptr: storage,
             ord,
             old_ptr: old.cast(),
-            out,
+            out: out.cast(),
             fl: smeta_flags,
             ab: allow_borrow,
             sref,

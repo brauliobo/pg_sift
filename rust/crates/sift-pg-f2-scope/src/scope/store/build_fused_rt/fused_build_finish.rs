@@ -412,7 +412,7 @@ pub(super) fn objs_drop(fz: &mut CF2ScopeFuse, s: i32) {
                 n += 1;
                 push_i32(&mut buf, &mut n, who);
                 buf[n] = 0;
-                sift_pg_w6b_buffile_delete_fs(fz.fs, buf.as_ptr().cast());
+                sift_pg_w6b_buffile_delete_fs(fz.fs.cast(), buf.as_ptr().cast());
             } else {
                 sift_pg_w6b_buffile_close(fz.local.add((s * stride + who) as usize).cast(), false);
             }
@@ -599,7 +599,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
                 sift_scope_par_merge_finish(
                     &mut job,
                     &mut fs.merge_plan,
-                    fz.sfs,
+                    fz.sfs.cast(),
                     pfx.as_ptr(),
                     ptr::null_mut(),
                 );
@@ -676,7 +676,7 @@ pub(super) fn fuse_close(fz: &mut CF2ScopeFuse, unwind: bool) {
         for i in 0..fz.nowned.max(0) as usize {
             spm_free(*fz.owned.add(i));
         }
-        sift_pg_w6b_unreg_snap_owner(fz.snap, fz.snap_owner);
+        sift_pg_w6b_unreg_snap_owner(fz.snap, fz.snap_owner.cast());
     }
 }
 pub unsafe extern "C" fn sift_f2_scope_fuse_end(fz: *mut CF2ScopeFuse) {
@@ -689,8 +689,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_abort(fz: *mut CF2ScopeFuse) {
 pub static sift_vtbl_f2_scope_scope_store_build_fused_rt_fused_build_finish: sift_pg_base::FnTable<
     4,
 > = sift_pg_base::FnTable([
-    sift_f2_scope_fuse_abort as *const ::core::ffi::c_void,
-    sift_f2_scope_fuse_end as *const ::core::ffi::c_void,
-    sift_f2_scope_fuse_finish as *const ::core::ffi::c_void,
-    sift_f2_scope_fuse_flush as *const ::core::ffi::c_void,
+    sift_f2_scope_fuse_abort as *const (),
+    sift_f2_scope_fuse_end as *const (),
+    sift_f2_scope_fuse_finish as *const (),
+    sift_f2_scope_fuse_flush as *const (),
 ]);

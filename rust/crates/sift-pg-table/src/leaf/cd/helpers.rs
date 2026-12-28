@@ -244,13 +244,13 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
 /* ---- Scan Prune builder called from `f2_pr_walk_ps` ---- */
 pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
     rel: *mut HostRel,
-    st_p: *mut c_void,
+    st_p: *mut CSiftF2Store,
     preds: *const c_void,
     npreds: c_int,
     bloom: u64,
 ) -> *const c_void {
     unsafe {
-        let st = &*st_p.cast::<CSiftF2Store>();
+        let st = &*st_p;
         let cx = sift_r3_mcxt_current();
         let psets = sift_f2_pred_sets_new(cx, npreds);
         let f = sift_f2_store_rel(st_p.cast());
@@ -288,9 +288,9 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_18_cd_helpers: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    sift_rs_cd_touched_foreign_install as *const core::ffi::c_void,
-    sift_rs_cdxl_apply as *const core::ffi::c_void,
-    sift_rs_cddir_apply_tail as *const core::ffi::c_void,
-    sift_rs_cddir_apply_both as *const core::ffi::c_void,
-    sift_rs_f2_pr_build_prune as *const core::ffi::c_void,
+    sift_rs_cd_touched_foreign_install as *const (),
+    sift_rs_cdxl_apply as *const (),
+    sift_rs_cddir_apply_tail as *const (),
+    sift_rs_cddir_apply_both as *const (),
+    sift_rs_f2_pr_build_prune as *const (),
 ]);

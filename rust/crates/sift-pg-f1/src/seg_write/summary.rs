@@ -6,8 +6,7 @@ use crate::abi::bm::{
     sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_switch,
     sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
 };
-use crate::common::host_out;
-use crate::common::{align8, zero_si};
+use crate::common::{align8, host_out, zero_si};
 use crate::core::{
     SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_OVERFLOW, SIFT_PAGEMASK_WORDS, SiftCZoneC,
     f1_limit,
@@ -524,7 +523,7 @@ pub(crate) fn segw_write_zones(
             at += zone_block_size(&*(*w.schema).cols.add(c), w.nsb);
         }
         segw_sw_pad8(w.sw)?;
-        sec.off = sift_sw_tell(w.sw);
+        sec.off = sift_sw_tell(w.sw.cast());
         segw_write_mirrored(w, MirrorPrio::Zones, &dir)?;
         let nsb = w.nsb as usize;
         for c in 0..ncols {
@@ -611,7 +610,7 @@ pub(crate) fn segw_write_zones(
         segw_sw_pad8(w.sw)?;
         write_pagg(w)?;
         segw_sw_pad8(w.sw)?;
-        sec.len = sift_sw_tell(w.sw) - sec.off;
+        sec.len = sift_sw_tell(w.sw.cast()) - sec.off;
         Ok(())
     }
 }

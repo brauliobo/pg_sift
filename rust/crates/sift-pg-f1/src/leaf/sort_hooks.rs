@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_begin(
     work_kb: c_int,
 ) -> Result<*mut c_void, sift_host::SiftError> {
     let c = unsafe { pg::sort_create(cx.cast(), i64::from(nleaf), i64::from(work_kb)) }?;
-    Ok(c as usize as *mut c_void)
+    Ok(core::ptr::with_exposed_provenance_mut(c as usize))
 }
 pub(crate) use pg::sort_start as sift_r3_sort_pg_ts_begin;
 pub(crate) unsafe fn sift_r3_sort_pg_ts_end(
@@ -39,7 +39,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_ts_end(
     count_stats: bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::raw::sort_end(pg_ts, count_stats, err).0 }
+    unsafe { pg::raw::sort_end(pg_ts.cast(), count_stats, err).0 }
 }
 unsafe fn pack_sort_row(
     schema: *const SiftColSchema,
@@ -69,7 +69,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
 ) -> SiftStatus {
     unsafe {
         pack_sort_row(schema, row, &*(k), buf);
-        pg::raw::sort_put(pg_ts, k.cast_mut().cast(), (*buf).data.cast(), err).0
+        pg::raw::sort_put(pg_ts.cast(), k.cast_mut().cast(), (*buf).data.cast(), err).0
     }
 }
 pub(crate) unsafe fn sift_r3_sort_pg_pack_len(
@@ -96,27 +96,25 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
     got_out: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let c = crate::pg_value!(pg::raw::sort_next(pg_ts, err));
-        let q = c as usize as *const u8;
-        if q.is_null() {
-            *got_out = false;
-            return SiftStatus::Ok;
-        }
-        {
-            let ver = ptr::read_unaligned(q.cast::<[u32; 2]>());
-            let old = crate::abi::bm::sift_r3_mcxt_switch(rcx);
-            let _ = sift_colrow_unpack(q.add(8).cast(), schema, in_row);
-            crate::abi::bm::sift_r3_mcxt_switch(old);
-            crate::try_status!(sift_rs_cbatch_add_ver(b, in_row, ver[0], ver[1], err));
-            crate::try_status!(crate::abi::bm::sift_r3_mcxt_reset(rcx, err));
-            *got_out = true;
-        }
-        SiftStatus::Ok
+    let c = crate::pg_value!(unsafe { pg::raw::sort_next(pg_ts.cast(), err) });
+    let q = c as usize as *const u8;
+    if q.is_null() {
+        unsafe { *got_out = false };
+        return SiftStatus::Ok;
     }
+    unsafe {
+        let ver = ptr::read_unaligned(q.cast::<[u32; 2]>());
+        let old = crate::abi::bm::sift_r3_mcxt_switch(rcx);
+        let _ = sift_colrow_unpack(q.add(8).cast(), schema, in_row);
+        crate::abi::bm::sift_r3_mcxt_switch(old);
+        crate::try_status!(sift_rs_cbatch_add_ver(b, in_row, ver[0], ver[1], err));
+        crate::try_status!(crate::abi::bm::sift_r3_mcxt_reset(rcx, err));
+        *got_out = true;
+    }
+    SiftStatus::Ok
 }
 pub(crate) unsafe fn sift_r3_sort_pg_drop(pg_ts: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::raw::sort_drop(pg_ts, err).0 }
+    unsafe { pg::raw::sort_drop(pg_ts.cast(), err).0 }
 }
 pub(crate) fn sift_r3_sort_spill_gate(
     rows: u64,

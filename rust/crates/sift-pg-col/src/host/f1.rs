@@ -6,7 +6,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 host_group! { f1: F1Host {
     #[cfg(feature = "host-pg")]
-    raw sift_col_returns_str(desc: *const c_void, a: i32, nleaves: i32, json: bool) -> bool;
+    raw sift_col_returns_str(desc: *const sift_abi::PgTupleDesc, a: i32, nleaves: i32, json: bool) -> bool;
     #[cfg(feature = "host-pg")]
     raw sift_rs_conn_enable(
         heap: *mut sift_abi::HostRel,
@@ -214,7 +214,7 @@ host_group! { f1: F1Host {
     raw_c sift_col_track_on(index: *mut sift_abi::HostRel) -> bool;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw sift_rs_test_changed_emit(
-        rsi: *mut c_void,
+        rsi: *mut sift_abi::handles::ReturnSetInfo,
         why: i32,
         keys: *const i64,
         nkeys: u32) -> Result<(), sift_host::SiftError>;
@@ -222,13 +222,13 @@ host_group! { f1: F1Host {
     raw sift_rs_test_i64_contains(members: *const i64, n: u32, fk: i64) -> bool;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw sift_rs_test_scope_expand_emit(
-        rsi: *mut c_void,
+        rsi: *mut sift_abi::handles::ReturnSetInfo,
         rows: *const u32,
         keys: *const i64,
         entries: u32) -> Result<(), sift_host::SiftError>;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw_c sift_rs_test_scope_floor_emit(
-        rsi: *mut c_void,
+        rsi: *mut sift_abi::handles::ReturnSetInfo,
         nscopes: i32,
         njournals: *const i32,
         floors: *const crate::scope::journal::SiftConnStampC,
@@ -236,7 +236,7 @@ host_group! { f1: F1Host {
     ) -> SiftStatus;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     fallible_c sift_rs_test_scope_legs_emit(
-        rsi: *mut c_void,
+        rsi: *mut sift_abi::handles::ReturnSetInfo,
         legs: *const crate::scope::decl::SiftScopeLegC,
         n: i32,
         pred_text_cb: unsafe extern "C" fn(u32, *mut c_void, *mut bool, *mut usize, *mut SiftErrBuf) -> SiftStatus);
@@ -249,7 +249,7 @@ host_group! { f1: F1Host {
     ) -> SiftStatus;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw sift_rs_test_scope_stamps_emit(
-        rsi: *mut c_void,
+        rsi: *mut sift_abi::handles::ReturnSetInfo,
         why: i32,
         nj: i32,
         st: *const crate::scope::journal::SiftConnStampC) -> Result<(), sift_host::SiftError>;
@@ -275,7 +275,7 @@ host_group! { f1: F1Host {
     );
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw sift_rs_test_part_bounds(
-        rsi: *mut c_void,
+        rsi: *mut sift_abi::handles::ReturnSetInfo,
         index: *mut sift_abi::HostRel,
         mcxt: *mut HostMemCtx,
         segs: *const crate::host::types::agg::SiftSegEntry,
@@ -285,7 +285,7 @@ host_group! { f1: F1Host {
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     fallible sift_rs_test_seg_inspect(
         which: i32,
-        rsi: *mut c_void,
+        rsi: *mut sift_abi::handles::ReturnSetInfo,
         index: *mut sift_abi::HostRel,
         mcxt: *mut HostMemCtx,
         segs: *const crate::host::types::agg::SiftSegEntry,
@@ -479,9 +479,9 @@ host_group! { f1: F1Host {
         cx: *mut HostMemCtx,
         r: *mut crate::host::types::SiftTestDamageC) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw_c sift_scope_paid(_index: *mut c_void, meta: *const u8, ord: i32) -> u64;
+    raw_c sift_scope_paid(_index: *mut sift_abi::HostRel, meta: *const u8, ord: i32) -> u64;
     #[cfg(feature = "host-pg")]
-    safe sift_scope_paid_flush(_index: *mut c_void);
+    safe sift_scope_paid_flush(_index: *mut sift_abi::HostRel);
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw sift_rs_test_col_pagg_fold(
         src: *mut sift_abi::HostColSource,

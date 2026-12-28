@@ -25,7 +25,6 @@ use sift_abi::col::{
 };
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::parallel_streams::{ArmGranSet, intersect_skip_gens, sorted_u64_contains};
-use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 struct SharedSpec {
     ps: CSiftF2PullSpec,
@@ -82,7 +81,7 @@ fn union_child(
     let nu = (*n).max(0) as usize;
     for (i, item) in cols.iter().enumerate().take(nu) {
         if same_col(item, c) {
-            return i as i32;
+            return i as c_int;
         }
     }
     if nu == SIFT_F2_PULL_MAX_CHILD {
@@ -90,7 +89,7 @@ fn union_child(
     }
     cols[nu] = *c;
     *n += 1;
-    nu as i32
+    nu as c_int
 }
 fn union_mask(sh: &mut SharedSpec, leaf: c_int) -> usize {
     if let Some(i) = sh.masks.iter().position(|x| x.leaf == leaf) {
@@ -119,7 +118,7 @@ fn union_group(
     let k = match sh.groups.iter().position(|sg| same_group(sg, g)) {
         Some(idx) => idx,
         None => {
-            let mut ng: CSiftF2PullGroup = FromZeros::new_zeroed();
+            let mut ng: CSiftF2PullGroup = unsafe { core::mem::zeroed() };
             ng.leaf = g.leaf;
             ng.image = g.image;
             ng.absent_empty = g.absent_empty;
@@ -239,15 +238,15 @@ unsafe fn union_arm(
         let nc = u.ps.ncols.max(0) as usize;
         let nm = u.ps.nmasks.max(0) as usize;
         let ng = u.ps.ngroups.max(0) as usize;
-        m.col = vec![FromZeros::new_zeroed(); nc];
+        m.col = vec![core::mem::zeroed(); nc];
         m.mask = vec![0usize; nm];
-        m.masks = vec![FromZeros::new_zeroed(); nm];
+        m.masks = vec![core::mem::zeroed(); nm];
         m.group = vec![0usize; ng];
         m.child = vec![[0usize; SIFT_F2_PULL_MAX_CHILD]; ng];
-        m.elem = vec![FromZeros::new_zeroed(); ng];
+        m.elem = vec![core::mem::zeroed(); ng];
         for i in 0..nc {
             let idx = union_col(sh, &*u.ps.col.add(i));
-            *u.pcol.add(i) = idx as i32;
+            *u.pcol.add(i) = idx as c_int;
         }
         for k in 0..nm {
             m.mask[k] = union_mask(sh, (*u.ps.mask.add(k)).leaf);
@@ -274,7 +273,10 @@ unsafe fn union_arm(
         true
     }
 }
-unsafe extern "C" fn arms_try_granule_cb(arg: *mut c_void, offer: *const c_void) -> bool {
+unsafe extern "C" fn arms_try_granule_cb(
+    arg: *mut c_void,
+    offer: *const sift_abi::handles::SiftF2GranOffer,
+) -> bool {
     unsafe {
         let ctx = &mut *arg.cast::<UnnestArmsCtx>();
         if ctx.cb_status != SiftStatus::Ok {
@@ -324,8 +326,8 @@ unsafe extern "C" fn arms_try_granule_cb(arg: *mut c_void, offer: *const c_void)
     }
 }
 pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
-    cohort: *mut c_void,
-    arms: *const c_void,
+    cohort: *mut sift_abi::handles::SiftAggFuseCohort,
+    arms: *const sift_abi::handles::SiftAggScanArm,
     heap: *mut HostRel,
     index: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -351,7 +353,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
         let mut m_arr: Vec<ArmMap> = (0..n).map(|_| ArmMap::default()).collect();
         let mut maps: Vec<*mut c_void> = vec![ptr::null_mut(); n];
         let mut sh = SharedSpec {
-            ps: FromZeros::new_zeroed(),
+            ps: core::mem::zeroed(),
             cols: Vec::new(),
             masks: Vec::new(),
             groups: Vec::new(),
@@ -373,7 +375,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
             let (mut keys, mut nkeys) = (ptr::null_mut(), 0i32);
             if !arms_sl[i].star.is_null() && !index.is_null() {
                 crate::try_status!(u_pg_star_scan_keys(UPgStarScanKeysArgs {
-                    star: arms_sl[i].star,
+                    star: arms_sl[i].star.cast(),
                     index,
                     base: ptr::null_mut(),
                     nbase: 0,
@@ -387,7 +389,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
             crate::try_status!(unnest_open_run_inner(UnnestOpenRunInnerArgs {
                 u: ui,
                 spec_p: arms_sl[i].spec,
-                g: arms_sl[i].group,
+                g: arms_sl[i].group.cast(),
                 rows: ptr::null_mut(),
                 heap,
                 index,
@@ -395,7 +397,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
                 nkeys,
                 snap,
                 stats: arms_sl[i].stats,
-                star: arms_sl[i].star,
+                star: arms_sl[i].star.cast(),
                 err
             }));
             if ui.where_empty {
@@ -415,7 +417,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
             let ok = union_arm(&mut sh, ui, &mut m_arr[i], sch);
             *alone.add(i) = !ok;
             if ok && first_shared < 0 {
-                first_shared = i as i32;
+                first_shared = i as c_int;
             }
         }
         let mut skip_gens: Vec<Vec<u64>> = vec![Vec::new(); n];
@@ -461,18 +463,18 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
             if !common_skip.is_empty() {
                 sh.ps.plan = shared_plan;
                 sh.ps.skip_gens = common_skip.as_ptr();
-                sh.ps.nskip_gens = common_skip.len() as i32;
+                sh.ps.nskip_gens = common_skip.len() as c_int;
             }
         }
-        sh.ps.ncols = sh.cols.len() as i32;
+        sh.ps.ncols = sh.cols.len() as c_int;
         sh.ps.col = opt_mut_ptr(&mut sh.cols);
-        sh.ps.nmasks = sh.masks.len() as i32;
+        sh.ps.nmasks = sh.masks.len() as c_int;
         sh.ps.mask = opt_mut_ptr(&mut sh.masks);
-        sh.ps.ngroups = sh.groups.len() as i32;
+        sh.ps.ngroups = sh.groups.len() as c_int;
         sh.ps.group = opt_mut_ptr(&mut sh.groups);
-        sh.ps.npred = sh.preds.len() as i32;
+        sh.ps.npred = sh.preds.len() as c_int;
         sh.ps.pred = opt_ptr(&sh.preds).cast();
-        sh.ps.nzones = sh.zones.len() as i32;
+        sh.ps.nzones = sh.zones.len() as c_int;
         sh.ps.zones = opt_ptr(&sh.zones);
         let mut ctx = UnnestArmsCtx {
             n,

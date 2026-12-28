@@ -57,7 +57,7 @@ struct RsTwoFoldHost<'a> {
     rows: *const u32,
     first: [u32; TWO_STAR_MAX_DIMS],
     sp_rows: *const i64,
-    sp_slot: *mut c_void,
+    sp_slot: *mut sift_abi::HostSlot,
     scalar_val: i64,
     cur_vals: *const i64,
     cur_dict: *const CSiftKeyDict,
@@ -228,7 +228,7 @@ impl RsTwoFoldHost<'_> {
             }
             if self.ctx.has_period_row {
                 sift_agg_preagg_range_set_period_row(
-                    (*(*self.ctx.u).pipe).dim[self.ctx.range_dim as usize].cast::<c_void>(),
+                    (*(*self.ctx.u).pipe).dim[self.ctx.range_dim as usize].cast(),
                     self.ctx.period_row,
                     self.ctx.rpay.as_ptr(),
                     (*self.ctx.outer_spec).nkeys,
@@ -243,13 +243,14 @@ impl RsTwoFoldHost<'_> {
     unsafe fn slot_for(&self, sp_idx: u32) -> *mut c_void {
         if sp_idx != u32::MAX {
             unsafe {
-                sift_two_hash_slot_at(
+                (sift_two_hash_slot_at(
                     self.ctx.sp.hash.cast::<CTwoHash>(),
                     *self.sp_rows.add(sp_idx as usize),
-                )
+                ))
+                .cast()
             }
         } else {
-            self.sp_slot
+            self.sp_slot.cast()
         }
     }
 }
@@ -529,7 +530,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
         unsafe {
             let offer = &*self.o;
             let z = &*self.ctx.pb.dist_zones[agg_j].add(offer.g as usize);
-            let nrows = crate::abi_readers::gd_nrows(offer.gd.cast::<c_void>());
+            let nrows = crate::abi_readers::gd_nrows(offer.gd.cast());
             if z.nnull == nrows {
                 None
             } else {
@@ -541,7 +542,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
         let cap = two_preagg_dist_cap(&self.ctx.pb, agg_j);
         unsafe {
             if (*self.f).sets.is_null() {
-                let cx = sift_f2pg_two_chunk_cx(self.ctx.acc.cast::<c_void>());
+                let cx = sift_f2pg_two_chunk_cx(self.ctx.acc.cast());
                 sift_agg_preagg_dist_dvals_grow(
                     cx,
                     &mut self.ctx.dvals,
@@ -666,7 +667,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 };
                 let cnt = sift_preagg_dist_values(dref, bytes, self.ctx.dvals, cap);
                 if !read.is_null() {
-                    sift_f2pg_two_pfree(read.cast::<c_void>());
+                    sift_f2pg_two_pfree(read.cast());
                 }
                 self.cur_vals = self.ctx.dvals;
                 cnt

@@ -71,7 +71,7 @@ c_unsafe fn sift_l0_slab_flush(
 ) -> bool;
 rs_unsafe fn sift_l0_slab_is_dir(rel: *mut HostRel, part_id: u64, blk: u32) -> bool;
 c_unsafe fn sift_l0_slab_rows(p_0: *mut HostRel, p_1: u64, p_2: u32) -> u64;
-c_unsafe fn sift_part_spec_stamp(spec: *mut c_void);
+c_unsafe fn sift_part_spec_stamp(spec: *mut sift_abi::handles::SiftAggSpec);
 rs_unsafe fn sift_pdel_idx_free(px: *mut c_void);
 rs_unsafe fn sift_pend_del_stamp(
     rel: *mut HostRel,
@@ -204,10 +204,7 @@ rs_unsafe fn sift_r3_stage_find_insert(
 rs_unsafe fn sift_r3_stage_flush(rel: *mut HostRel) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_r3_stage_flush_host_pending(rel: *mut HostRel) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_r3_stage_flush_with_deletes(rel: *mut HostRel) -> Result<(), sift_host::SiftError>;
-rs_try fn sift_r3_stage_get(
-    rel: *mut HostRel,
-    spec: *const c_void,
-    out: *mut *mut sift_abi::HostTransactionStage);
+rs_try fn sift_r3_stage_get(rel: *mut sift_abi::HostRel, spec: *const sift_abi::handles::SiftAggSpec, out: *mut *mut sift_abi::HostTransactionStage);
 rs_unsafe fn sift_r3_stage_holds_in(
     rel: *mut HostRel,
     lo: u64,

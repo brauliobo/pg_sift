@@ -12,6 +12,7 @@ use crate::table::common::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
+use sift_abi::handles::TmFailureData;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 #[derive(Copy, Clone, Debug)]
@@ -48,11 +49,7 @@ fn promote_sealed_impl(
     oldest: u32,
     vacuum: bool,
 ) -> Result<c_int, SiftError> {
-    let mut prep = CF1MaintOp {
-        p0: rel.cast(),
-        p1: st.cast(),
-        ..Default::default()
-    };
+    let mut prep = sift_pg_base::req!(CF1MaintOp; p0: rel.cast(), p1: st.cast());
     maint_op(1, &mut prep)?;
     let pctx = prep.p0;
     let metas = prep.p1.cast::<CF1DirSegMeta>();
@@ -68,14 +65,7 @@ fn promote_sealed_impl(
             &mut promoted,
         )
     };
-    let mut fin = CF1MaintOp {
-        p0: rel.cast(),
-        p1: st.cast(),
-        p2: pctx,
-        u64_0: metas as usize as u64,
-        i0: promoted,
-        ..Default::default()
-    };
+    let mut fin = sift_pg_base::req!(CF1MaintOp; p0: rel.cast(), p1: st.cast(), p2: pctx, u64_0: metas as usize as u64, i0: promoted);
     let _ = maint_op(2, &mut fin);
     res?;
     Ok(promoted)
@@ -87,22 +77,14 @@ fn with_f1_maint_lock(
     wait: bool,
     f: impl FnOnce() -> Result<c_int, SiftError>,
 ) -> Result<c_int, SiftError> {
-    let mut lio = CF1MaintOp {
-        p0: rel.cast(),
-        p1: st.cast(),
-        u32_0: oldest,
-        b0: wait,
-        ..Default::default()
-    };
+    let mut lio =
+        sift_pg_base::req!(CF1MaintOp; p0: rel.cast(), p1: st.cast(), u32_0: oldest, b0: wait);
     maint_op(3, &mut lio)?;
     if !lio.b1 {
         return Ok(0);
     }
     let res = f();
-    let mut uio = CF1MaintOp {
-        p0: rel.cast(),
-        ..Default::default()
-    };
+    let mut uio = sift_pg_base::req!(CF1MaintOp; p0: rel.cast());
     let _ = maint_op(4, &mut uio);
     res
 }
@@ -125,13 +107,8 @@ pub(crate) fn settle_rs(
 ) -> Result<c_int, SiftError> {
     with_f1_maint_lock(rel, st, oldest, wait, || {
         let p = promote_sealed_impl(rel, st, oldest, false)?;
-        let mut fio = CF1MaintOp {
-            p0: rel.cast(),
-            p1: st.cast(),
-            u32_0: oldest,
-            i0: steps,
-            ..Default::default()
-        };
+        let mut fio =
+            sift_pg_base::req!(CF1MaintOp; p0: rel.cast(), p1: st.cast(), u32_0: oldest, i0: steps);
         maint_op(5, &mut fio)?;
         Ok(p)
     })
@@ -151,10 +128,7 @@ pub fn sift_tbl_bulk_load_pending(relid: u32) -> bool {
     }
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
-            let mut io = CF1MaintOp {
-                p0: ld,
-                ..Default::default()
-            };
+            let mut io = sift_pg_base::req!(CF1MaintOp; p0: ld);
             maint_op(6, &mut io)?;
             Ok(!io.b0)
         })
@@ -167,34 +141,28 @@ pub fn sift_tbl_bulk_load_publish(relid: u32) {
     }
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let mut io = CF1MaintOp {
-                p0: ld,
-                ..Default::default()
-            };
+            let mut io = sift_pg_base::req!(CF1MaintOp; p0: ld);
             maint_op(7, &mut io)
         });
     }
 }
+#[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
     rel: *mut sift_abi::HostRel,
     tid: *mut CItemPointerData,
-    _snap: *mut c_void,
+    _snap: *mut sift_abi::HostSnap,
     slot: *mut sift_abi::HostSlot,
     cid: u32,
     _mode: c_int,
     wp: c_int,
     fl: u8,
-    tmfd: *mut c_void,
+    tmfd: *mut TmFailureData,
 ) -> c_int {
     unsafe {
         tbl_pg_val(rel, || {
             let st = tbl_rel_impl(rel)?;
-            let mut tio = CF1CoreOp {
-                p0: tmfd,
-                b0: false,
-                ..Default::default()
-            };
+            let mut tio = sift_pg_base::req!(CF1CoreOp; p0: tmfd.cast(), b0: false);
             core_op(25, &mut tio)?;
             loop {
                 let mut del = CSiftTblDel::default();
@@ -207,16 +175,12 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
                     wait: true,
                     pol: wp,
                     locking: true,
-                    tmfd,
+                    tmfd: tmfd.cast(),
                     del: &mut del,
                     rv: &mut rv,
                 })?;
                 if res == TM_UPDATED && (fl & TUPLE_LOCK_FLAG_FIND_LAST_VERSION) != 0 {
-                    let mut cio = CF1CoreOp {
-                        p0: tmfd,
-                        p1: tid.cast(),
-                        ..Default::default()
-                    };
+                    let mut cio = sift_pg_base::req!(CF1CoreOp; p0: tmfd.cast(), p1: tid.cast());
                     core_op(26, &mut cio)?;
                     if cio.i0 == 1 {
                         return Err(raise_pg_err(
@@ -239,17 +203,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
                 if res != TM_OK {
                     return Ok(res);
                 }
-                let mut fio = CF1CoreOp {
-                    p0: rel.cast(),
-                    p1: st,
-                    p2: tid.cast(),
-                    p3: slot.cast(),
-                    u32_0: cid,
-                    i0: SIFT_TOMB_LOCK as i32,
-                    b0: !del.self_locked,
-                    u64_0: (&raw mut rv) as usize as u64,
-                    ..Default::default()
-                };
+                let mut fio = sift_pg_base::req!(CF1CoreOp; p0: rel.cast(), p1: st, p2: tid.cast(), p3: slot.cast(), u32_0: cid, i0: SIFT_TOMB_LOCK as i32, b0: !del.self_locked, u64_0: (&raw mut rv) as usize as u64);
                 core_op(27, &mut fio)?;
                 return Ok(TM_OK);
             }

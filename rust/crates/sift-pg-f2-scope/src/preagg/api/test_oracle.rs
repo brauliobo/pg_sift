@@ -636,10 +636,10 @@ pub unsafe extern "C" fn sift_rs_test_preagg_check_part(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     pd: *const SiftPartDesc,
-    arg: *mut c_void,
+    arg: *mut CCheckTally,
 ) {
     unsafe {
-        let t = &mut *arg.cast::<CCheckTally>();
+        let t = &mut *arg;
         let p = sift_part_open(rel, (*pd).header_blk, (*pd).part_gen, part_id as u32);
         let pp = sift_preagg_part_open(rel, p.cast());
         t.parts += 1;
@@ -706,10 +706,10 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     pd: *const SiftPartDesc,
-    arg: *mut c_void,
+    arg: *mut CPreaggIndexArg,
 ) {
     unsafe {
-        let a = &mut *arg.cast::<CPreaggIndexArg>();
+        let a = &mut *arg;
         let p = sift_part_open(rel, (*pd).header_blk, (*pd).part_gen, part_id as u32);
         let dv = if (*pd).dv_blk != INVALID_BLOCK_NUMBER {
             sift_dv_read(rel, pd, part_id as u32, f2t_dir_rows(rel, p))
@@ -765,10 +765,10 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     pd: *const SiftPartDesc,
-    arg: *mut c_void,
+    arg: *mut CPreaggExclArg,
 ) {
     unsafe {
-        let a = &mut *arg.cast::<CPreaggExclArg>();
+        let a = &mut *arg;
         let p = sift_part_open(rel, (*pd).header_blk, (*pd).part_gen, part_id as u32);
         let dir = sift_part_granule_dir(rel, p.cast());
         let dv = if (*pd).dv_blk != INVALID_BLOCK_NUMBER {

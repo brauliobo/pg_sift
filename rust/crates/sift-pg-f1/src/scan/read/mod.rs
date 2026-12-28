@@ -20,11 +20,12 @@ use crate::scan::{
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftColDictC, SiftColValueC};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::col::SIFT_COL_CMP_EQ;
-use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
+use sift_abi::col::{
+    SIFT_COL_CMP_EQ, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR,
+};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;

@@ -35,7 +35,7 @@ unsafe fn em_next_entry(
                 ptr::from_ref(&m.entity_month),
                 hdr.entries_off + u64::from(*at) * esz,
                 esz,
-                ptr::from_mut(e).cast::<c_void>(),
+                ptr::from_mut(e).cast(),
                 err,
             )
         });
@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
                 ptr::from_ref(&mr.entity_month),
                 hr.cubes_off + er.cube_off,
                 u64::from(er.cube_len),
-                cbuf.as_mut_ptr().cast::<c_void>(),
+                cbuf.as_mut_ptr().cast(),
                 err,
             ));
             cbuf.as_ptr().cast::<c_char>()
@@ -481,7 +481,7 @@ impl EmSecCur {
                     self.sec,
                     off,
                     u64::from(self.hdr.npart_ids) * (size_of::<u64>() as u64),
-                    self.part_ids.as_mut_ptr().cast::<c_void>(),
+                    self.part_ids.as_mut_ptr().cast(),
                     err,
                 )
             };
@@ -499,7 +499,7 @@ impl EmSecCur {
                         self.sec,
                         self.hdr.entries_off + u64::from(self.pos) * esz,
                         u64::from(take) * esz,
-                        self.buf.as_mut_ptr().cast::<c_void>(),
+                        self.buf.as_mut_ptr().cast(),
                         err,
                     ));
                     self.buf_at = 0;

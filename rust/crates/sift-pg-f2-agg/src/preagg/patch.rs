@@ -116,7 +116,7 @@ pub unsafe fn sift_agg_preagg_patch_answerable(
                 return false;
             }
         }
-        if !sift_agg_preagg_quals_patched(pb, o) {
+        if !sift_agg_preagg_quals_patched(pb.cast(), o) {
             return false;
         }
         let cd = &*v.cd;

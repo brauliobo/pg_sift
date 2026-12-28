@@ -134,7 +134,7 @@ pub(super) unsafe fn add_scopes(
                     let st = sift_f2s3_tail_scope_root_read_try(
                         rel,
                         part,
-                        root,
+                        root.cast(),
                         &mut chunks_ptr,
                         &mut count,
                         &mut eb,

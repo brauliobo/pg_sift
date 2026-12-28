@@ -54,7 +54,7 @@ fn make_key_dict(o: &CSiftF2GranOffer, pd: &CSiftPartDict) -> CSiftKeyDict {
 }
 unsafe fn make_list_dict(derived: *const c_void, leaf: u16) -> CSiftKeyDict {
     unsafe {
-        let pd = sift_derived_list_dict(derived, c_int::from(leaf - SIFT_DERIVED_LEAF_BASE));
+        let pd = sift_derived_list_dict(derived.cast(), c_int::from(leaf - SIFT_DERIVED_LEAF_BASE));
         if pd.is_null() {
             return CSiftKeyDict::zero();
         }

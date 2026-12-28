@@ -465,7 +465,7 @@ pub unsafe fn sift_rs_test_wbuf_rows(
                     }
                     let id = check_row(sc, seed, &row, true)?;
                     put_row(
-                        rsinfo,
+                        rsinfo.cast(),
                         [e.r#gen as usize, id as usize, usize::from(deleted)],
                         [false; 3],
                     )?;
@@ -566,7 +566,7 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                     sift_cbatch_row(b, x, &raw mut row);
                     let id = check_row(sc, seed, &row, false)?;
                     put_row(
-                        rsinfo,
+                        rsinfo.cast(),
                         [e.r#gen as usize, sb as usize, id as usize],
                         [false; 3],
                     )?;
@@ -647,7 +647,7 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
                     let id = check_row(sc, seed, rr, false)?;
                     let kv = &*rr.val.add(key_leaf as usize);
                     put_row(
-                        rsinfo,
+                        rsinfo.cast(),
                         [
                             e.r#gen as usize,
                             id as usize,
@@ -710,7 +710,7 @@ pub unsafe fn sift_rs_test_wbuf_inspect(
                         };
                         let k_null = !keyed || (flags & SIFT_WBUFPAGE_KEYS) == 0;
                         put_row(
-                            rsinfo,
+                            rsinfo.cast(),
                             [
                                 e.r#gen as usize,
                                 blk as usize,
@@ -755,7 +755,7 @@ pub unsafe fn sift_rs_test_wbuf_inspect(
                         )
                     })?;
                     put_row(
-                        rsinfo,
+                        rsinfo.cast(),
                         [
                             e.r#gen as usize,
                             kd,
@@ -802,7 +802,7 @@ pub unsafe fn sift_rs_test_wbuf_delete(
                         e,
                         dead_every_cb,
                         (&raw mut m).cast(),
-                        stats,
+                        stats.cast(),
                         output,
                         &mut *err,
                     )

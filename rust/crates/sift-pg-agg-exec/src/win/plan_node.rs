@@ -56,13 +56,13 @@ unsafe fn key_slot(
 ) -> Result<i32, SiftError> {
     unsafe {
         if partsort {
-            let text = c_try(|| sift_agg_input_add_text(inp, v))?;
+            let text = c_try(|| sift_agg_input_add_text(inp, v.cast()))?;
             if text >= 0 {
                 return Ok(text);
             }
-            c_try(|| sift_agg_input_add_value(inp, v))
+            c_try(|| sift_agg_input_add_value(inp, v.cast()))
         } else {
-            c_try(|| sift_agg_input_add_var(inp, v))
+            c_try(|| sift_agg_input_add_var(inp, v.cast()))
         }
     }
 }
@@ -80,7 +80,7 @@ unsafe fn add_keys(
         let len = list_len(vars);
         for i in 0..len {
             let v = list_nth_ptr(vars, i);
-            let slot = key_slot(inp, v, partsort)?;
+            let slot = key_slot(inp, v.cast_const().cast(), partsort)?;
             if slot < 0 {
                 return Ok(false);
             }
@@ -111,20 +111,20 @@ unsafe fn add_keys(
     }
 }
 unsafe fn cond_value(
-    n: *const c_void,
+    n: *const sift_abi::PgNode,
     strict: bool,
-    params: *mut c_void,
+    params: *mut sift_abi::handles::ParamListInfoData,
 ) -> Result<i64, SiftError> {
     let mut k = 1i64;
     if node_tag(n.cast()) == PWT_TAG_CONST {
-        let cf = node_fields(1, n)?;
+        let cf = node_fields(1, n.cast())?;
         k = if (cf[0] as u32) == INT4OID {
             i64::from(cf[2] as i32)
         } else {
             cf[2] as i64
         };
     } else if !params.is_null() {
-        let pf = node_fields(2, n)?;
+        let pf = node_fields(2, n.cast())?;
         let prm = plan_op(1, &[p_u64(params), pf[1]])?;
         k = if prm[1] != 0 {
             0
@@ -136,7 +136,10 @@ unsafe fn cond_value(
     }
     Ok(k.max(0) - i64::from(strict))
 }
-unsafe fn bound_value(bound: *const c_void, params: *mut c_void) -> Result<i64, SiftError> {
+unsafe fn bound_value(
+    bound: *const sift_abi::PgList,
+    params: *mut c_void,
+) -> Result<i64, SiftError> {
     let mut k = i64::MAX;
     let len = list_len(bound.cast());
     let mut i = 0;
@@ -144,7 +147,7 @@ unsafe fn bound_value(bound: *const c_void, params: *mut c_void) -> Result<i64, 
         let cnode = list_nth_ptr(bound.cast(), i);
         let snode = list_nth_ptr(bound.cast(), i + 1);
         let sf = node_fields(1, snode)?;
-        k = k.min(unsafe { cond_value(cnode, (sf[2] as i64) != 0, params)? });
+        k = k.min(unsafe { cond_value(cnode.cast(), (sf[2] as i64) != 0, params.cast())? });
         i += 2;
     }
     Ok(k)
@@ -250,17 +253,15 @@ pub unsafe fn build_window_spec(
         let nfr = list_len(frames.cast());
         for f in 0..nfuncs {
             let wf = list_nth_ptr(funcs.cast(), f);
-            let mut fr = CSiftWinFrameSpec {
-                range: list_nth_i32(ints.cast(), 4) != 0,
-                ..Default::default()
-            };
+            let mut fr =
+                sift_pg_base::req!(CSiftWinFrameSpec; range: list_nth_i32(ints.cast(), 4) != 0);
             if 4 * f + 3 < nfr {
                 fr.range = list_nth_i32(frames.cast(), 4 * f) != 0;
                 fr.rows_frame = list_nth_i32(frames.cast(), 4 * f + 1) != 0;
                 fr.frame_start = list_nth_i32(frames.cast(), 4 * f + 2);
                 fr.frame_end = list_nth_i32(frames.cast(), 4 * f + 3);
             }
-            if !sift_agg_win_func_spec(inp, wf, &raw const fr, out, f) {
+            if !sift_agg_win_func_spec(inp, wf.cast(), &raw const fr, out, f) {
                 return Ok(false);
             }
         }
@@ -274,7 +275,7 @@ pub unsafe fn build_window_spec(
             {
                 return Ok(false);
             }
-            let bv = bound_value(bound, params)?;
+            let bv = bound_value(bound.cast(), params)?;
             (*out).win.topk = CSiftWinTopK {
                 active: true,
                 _pad: [0; 3],

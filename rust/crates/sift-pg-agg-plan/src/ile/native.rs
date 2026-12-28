@@ -1,10 +1,9 @@
 use crate::guard::call_host;
 use crate::plan::join::pg::u64_p;
-use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::externs;
-type Ptr = *mut c_void;
+type Ptr = *mut sift_abi::PgNode;
 type LeafOutput = [u64; 8];
 
 pub(super) trait HostWord {
@@ -400,10 +399,10 @@ macro_rules! scalar {
 scalar!(examine_rtes() -> u64, sift_ile_examine_rtes() -> u64, |flags| flags);
 scalar!(skip_subqueries() -> u64, sift_ile_skip_subqueries() -> u64, |flags| flags);
 scalar!(skip_join_aliases() -> u64, sift_ile_skip_join_aliases() -> u64, |flags| flags);
-scalar!(levels_up(node: u64) -> u64, sift_ile_levels_up(node as Ptr => *const c_void) -> u32, |n| u64::from(n));
-scalar!(nulling_rels(node: u64) -> u64, sift_ile_nulling_rels(node as Ptr => *const c_void) -> *const c_void, |p| u64_p(p));
+scalar!(levels_up(node: u64) -> u64, sift_ile_levels_up(node as Ptr => *const sift_abi::PgNode) -> u32, |n| u64::from(n));
+scalar!(nulling_rels(node: u64) -> u64, sift_ile_nulling_rels(node as Ptr => *const sift_abi::PgNode) -> *const sift_abi::PgNode, |p| u64_p(p));
 scalar!(rebase_var(node: u64) -> u64, sift_ile_rebase_var(node as Ptr => Ptr) -> (), |_done| 0);
-scalar!(rte_alias(node: u64) -> Ptr, sift_ile_rte_alias(node as Ptr => *const c_void) -> *const core::ffi::c_char, |p| p as Ptr);
+scalar!(rte_alias(node: u64) -> Ptr, sift_ile_rte_alias(node as Ptr => *const sift_abi::PgNode) -> *const core::ffi::c_char, |p| p as Ptr);
 
 pub(super) fn clamp_rows(rows: f64) -> f64 {
     unsafe { externs::clamp_row_est(rows) }

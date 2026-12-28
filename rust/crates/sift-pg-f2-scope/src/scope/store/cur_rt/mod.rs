@@ -46,7 +46,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::pg_rs_call;
-use sift_pg_base::zero::FromZeros;
 pub mod pair_currency;
 pub use self::pair_currency::*;
 pub(super) use crate::abi::consts::SIFT_CONN_OVERFLOW;
@@ -63,7 +62,6 @@ pub(crate) struct CCkptDiffWire {
     pub raw: [u8; 64],
     pub cx: *mut sift_abi::HostMemCtx,
 }
-sift_pg_base::from_zeros!(CCkptDiffWire);
 const _: () = assert!(size_of::<CCkptDiffWire>() == 72);
 use crate::host::{sift_conn_keys_free, sift_mem_budget_bytes};
 use crate::scope::store::rt::{
@@ -255,34 +253,32 @@ pub(crate) unsafe fn sift_f2s_read_bloom(
     sc_ptr: *const CScopeCfgFull,
     layout: *const CScopeLayoutFull,
 ) -> u64 {
-    unsafe {
-        let sc = &*sc_ptr;
-        if !sc.owner.is_null() {
-            return sift_pg_w5b_bms_to_bloom(sift_f2s_index_attrs(
-                rel.cast(),
-                store_ptr.cast(),
-                sc_ptr.cast(),
-            ));
-        }
-        let store = &*store_ptr;
-        let is_tbl = sift_pg_store_is_table(store_ptr.cast());
-        let mut bloom = 0u64;
-        for l in 0..store.ncols {
-            let reads = if is_tbl {
-                l == sc.member_leaf
-                    || l == sc.time_leaf
-                    || { sift_f2s_kept(store_ptr.cast(), sc.spec.cast(), l) }
-                    || { sift_f2s_map_reads(store_ptr.cast(), sc_ptr.cast(), l) }
-                    || { sift_f2s_list_reads(store_ptr, sc_ptr, l) }
-            } else {
-                sift_f2s_reads_leaf(store_ptr, sc_ptr, layout, l)
-            };
-            if reads {
-                bloom |= cd_att_bit(sift_pg_f2_delta_attnum(store_ptr.cast(), l));
-            }
-        }
-        bloom
+    let sc = unsafe { &*sc_ptr };
+    if !sc.owner.is_null() {
+        return unsafe {
+            sift_pg_w5b_bms_to_bloom(
+                sift_f2s_index_attrs(rel, store_ptr.cast(), sc_ptr.cast()).cast(),
+            )
+        };
     }
+    let store = unsafe { &*store_ptr };
+    let is_tbl = unsafe { sift_pg_store_is_table(store_ptr.cast()) };
+    let mut bloom = 0u64;
+    for l in 0..store.ncols {
+        let reads = if is_tbl {
+            l == sc.member_leaf
+                || l == sc.time_leaf
+                || unsafe { sift_f2s_kept(store_ptr.cast(), sc.spec.cast(), l) }
+                || unsafe { sift_f2s_map_reads(store_ptr.cast(), sc_ptr.cast(), l) }
+                || unsafe { sift_f2s_list_reads(store_ptr, sc_ptr, l) }
+        } else {
+            unsafe { sift_f2s_reads_leaf(store_ptr, sc_ptr, layout, l) }
+        };
+        if reads {
+            bloom |= cd_att_bit(unsafe { sift_pg_f2_delta_attnum(store_ptr.cast(), l) });
+        }
+    }
+    bloom
 }
 pub(crate) unsafe fn sift_f2s_table_deltas_clear(
     rel: *mut HostRel,
@@ -323,7 +319,7 @@ pub(crate) unsafe fn sift_f2s_deltas_clear(
     unsafe {
         let mut plan = ptr::null();
         pg_rs_call(rel, |eb| sift_pg_w4_plan_cache_get(rel, &mut plan, eb));
-        let mut l: CScopeLayoutFull = FromZeros::new_zeroed();
+        let mut l: CScopeLayoutFull = core::mem::zeroed();
         let layout = if !sift_pg_w4_scope_ref(plan, ord).is_null()
             && sift_f2_scope_layout(rel, ord, &mut l)
         {
@@ -344,12 +340,9 @@ pub(crate) unsafe fn sift_f2s_route_deltas_clear(
     version: u64,
 ) -> bool {
     unsafe {
-        let bloom = sift_pg_w5b_bms_to_bloom(sift_f2s_route_attrs(
-            rel.cast(),
-            store.cast(),
-            cfg.cast(),
-            with_time,
-        ));
+        let bloom = sift_pg_w5b_bms_to_bloom(
+            sift_f2s_route_attrs(rel.cast(), store.cast(), cfg.cast(), with_time).cast(),
+        );
         let mut clear = false;
         pg_rs_call(rel, |eb| {
             sift_pg_w5b_deltas_clear_ex(rel, version, bloom, true, &mut clear, eb)
@@ -358,7 +351,7 @@ pub(crate) unsafe fn sift_f2s_route_deltas_clear(
     }
 }
 pub(crate) unsafe fn sift_f2s_delta_only(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     index: *mut HostRel,
     meta: *const SiftScopeMetaC,
     mut plan: *const CPlanSnapshot,
@@ -368,7 +361,7 @@ pub(crate) unsafe fn sift_f2s_delta_only(
     let mut snap = ptr::null_mut();
     unsafe {
         pg_rs_call(base.cast(), |eb| {
-            crate::try_status!(sift_pg_f2_store_open(base.cast(), &mut store_raw, eb));
+            crate::try_status!(sift_pg_f2_store_open(base, &mut store_raw, eb));
             crate::try_status!(sift_pg_w5b_maint_snap(false, &mut snap, eb));
             sift_pg_w5b_plan_ensure_inputs(base, &mut plan, eb)
         });
@@ -392,18 +385,12 @@ pub(crate) unsafe fn sift_f2s_delta_only(
     if meta.is_null() {
         return true;
     }
-    let storage = CSiftScopeStorage {
-        base,
-        summaries: index.cast(),
-        summary_gen: 0,
-        build: core::ptr::null_mut(),
-        publication_cost: 0,
-    };
-    let mut cfg = CScopeCfgFull::default();
+    let storage = CSiftScopeStorage::new(base.cast(), index.cast());
+    let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
     unsafe {
         sift_f2s_storage_cfg(&storage, store_raw.cast(), 0, &mut cfg);
         sift_f2s_cfg_deltas_clear(
-            base.cast(),
+            base,
             store_raw.cast(),
             &cfg,
             ptr::null(),
@@ -666,7 +653,7 @@ pub(super) unsafe fn set_fb(
     ptr::null_mut()
 }
 pub(crate) struct SiftF2sChangedPairsOpenArgs {
-    pub(crate) owner: *mut c_void,
+    pub(crate) owner: *mut sift_abi::HostRel,
     pub(crate) heap: *mut HostRel,
     pub(crate) ord: i32,
     pub(crate) old_ptr: *const SiftScopeMetaC,
@@ -701,10 +688,10 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
             return set_fb(fb, c"multiset_inexact_ckpt");
         }
         let spec = sift_pg_scope_spec_at(owner.cast(), ord);
-        let mut cfg = CScopeCfgFull::default();
-        cfg.owner = owner;
+        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        cfg.owner = owner.cast();
         cfg.spec = spec;
-        let mut p: CScopeParts = FromZeros::new_zeroed();
+        let mut p: CScopeParts = core::mem::zeroed();
         p.sc = (&raw const cfg).cast();
         p.snap = snap;
         p.heap = heap;
@@ -768,7 +755,7 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
     }
 }
 pub(crate) unsafe fn sift_f2s_changed_pairs(
-    owner: *mut c_void,
+    owner: *mut sift_abi::HostRel,
     ord: i32,
     old: *const SiftScopeMetaC,
     snap: *mut sift_abi::HostSnap,
@@ -799,3 +786,5 @@ pub(crate) unsafe fn sift_f2s_changed_pairs(
         edits
     }
 }
+
+sift_pg_base::from_zeros!(CCkptDiffWire);

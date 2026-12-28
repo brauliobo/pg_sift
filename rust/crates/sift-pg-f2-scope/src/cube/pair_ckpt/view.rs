@@ -21,7 +21,7 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_next(
                 it.v.s,
                 it.v.ids + idx * 8,
                 8,
-                ptr::from_mut(&mut it.cur_mem).cast::<c_void>(),
+                (ptr::from_mut(&mut it.cur_mem).cast::<c_void>()).cast(),
                 err,
             ));
             let r: u32 = match crate::f2::cube::read_pod(it.v.s, it.v.refs + idx * 4, err) {
@@ -210,7 +210,7 @@ impl Pck2ProbeState {
                     self.s,
                     self.h.data_off + blk.data_off,
                     dlen as u64,
-                    self.raw_buf.as_mut_ptr().cast::<c_void>(),
+                    self.raw_buf.as_mut_ptr().cast::<c_void>().cast(),
                     err,
                 ));
             }

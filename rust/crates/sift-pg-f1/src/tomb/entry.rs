@@ -90,7 +90,7 @@ pub unsafe extern "C" fn sift_lane_bulkdelete(
                 err: eb,
             })
         });
-        sift_f1lt_stats_add(stats, live, removed);
+        sift_f1lt_stats_add(stats.cast(), live, removed);
     }
     removed
 }
@@ -317,16 +317,12 @@ pub unsafe fn sift_lane_verify(
 }
 /* ---- F1 Tombstone & Journal entrypoints ---- */
 pub unsafe extern "C" fn sift_tomb_sync(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog) {
-    unsafe {
-        let dir = *(*t).dir;
-        pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir, false));
-    }
+    let dir = unsafe { *(*t).dir };
+    unsafe { pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir.cast(), false)) };
 }
 pub unsafe extern "C" fn sift_tomb_sync_header(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog) {
-    unsafe {
-        let dir = *(*t).dir;
-        pg_result(rel, || sift_rs_f1_tomb_sync_hdr(rel, t, dir));
-    }
+    let dir = unsafe { *(*t).dir };
+    unsafe { pg_result(rel, || sift_rs_f1_tomb_sync_hdr(rel, t, dir.cast())) };
 }
 pub unsafe fn sift_tomb_sync_at(
     rel: *mut sift_abi::HostRel,
@@ -336,10 +332,8 @@ pub unsafe fn sift_tomb_sync_at(
     unsafe { pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir, false)) };
 }
 pub unsafe extern "C" fn sift_tomb_sync_all(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog) {
-    unsafe {
-        let dir = *(*t).dir;
-        pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir, true));
-    }
+    let dir = unsafe { *(*t).dir };
+    unsafe { pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir.cast(), true)) };
 }
 pub unsafe fn sift_tomb_find(t: *const CSiftTombLog, key: u64, n: &mut c_int) -> *const CSiftTomb {
     unsafe { pg_global::result_out(ptr::null(), |res| sift_rs_f1_tomb_find(t, key, n, res)) }

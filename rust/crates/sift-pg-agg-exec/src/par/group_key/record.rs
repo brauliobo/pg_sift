@@ -49,7 +49,7 @@ pub unsafe fn pgk_batch_bytes(
     }
 }
 #[inline]
-unsafe fn radix_reserve_local(o: *mut c_void, part: u32, len: u32) -> *mut u8 {
+unsafe fn radix_reserve_local(o: *mut CRadixOut, part: u32, len: u32) -> *mut u8 {
     let ro = o.cast::<CRadixOut>();
     let pi = part as usize;
     unsafe {
@@ -71,7 +71,7 @@ unsafe fn put_words(
 ) -> bool {
     unsafe {
         let words = (pgk_word_rec_size(sp, partial) / 8) as usize;
-        let dst = radix_reserve_local(o, part, (8 * words) as u32).cast::<u64>();
+        let dst = radix_reserve_local(o.cast(), part, (8 * words) as u32).cast::<u64>();
         if dst.is_null() {
             return false;
         }
@@ -111,7 +111,7 @@ unsafe fn put_mixed(
         if size > u64::from(u32::MAX) {
             return false;
         }
-        let mut q = radix_reserve_local(o, part, size as u32);
+        let mut q = radix_reserve_local(o.cast(), part, size as u32);
         if q.is_null() {
             return false;
         }

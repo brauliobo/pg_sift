@@ -9,6 +9,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CByteRange;
+use sift_abi::handles::SiftCheck;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::rel_view::{LeafCensusC, census_granule_hdrs, plan_granule_hdr_ranges_gdir};
 use sift_host::SiftError;
@@ -137,8 +138,8 @@ pub unsafe fn sift_f2_part_chunk_refs(
 unsafe fn check_rel_steps(ck: *mut c_void, rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe { sift_pg_base::host_result!(f2e_check_relation(ck, rel)) }
 }
-pub unsafe extern "C" fn sift_f2_check_relation(ck: *mut c_void, rel: *mut HostRel) {
-    unsafe { pg_rs_call(rel, |eb| run_ffi(eb, || check_rel_steps(ck, rel))) };
+pub unsafe extern "C" fn sift_f2_check_relation(ck: *mut SiftCheck, rel: *mut HostRel) {
+    unsafe { pg_rs_call(rel, |eb| run_ffi(eb, || check_rel_steps(ck.cast(), rel))) };
 }
 pub unsafe extern "C" fn sift_f2_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
     unsafe {
@@ -257,20 +258,8 @@ pub unsafe fn sift_col_v2_sql(fn_id: c_int, fcinfo: *mut sift_abi::HostCallInfo)
         })
     }
 }
-unsafe extern "C" {
-    fn f2e_check_relation(
-        ck: *mut c_void,
-        rel: *mut sift_abi::HostRel,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_check_journal(
-        ck: *mut c_void,
-        rel: *mut sift_abi::HostRel,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_check_heap(
-        ck: *mut c_void,
-        rel: *mut sift_abi::HostRel,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_status! {
+    fn f2e_check_relation(ck: *mut c_void, rel: *mut sift_abi::HostRel);
+    fn f2e_check_journal(ck: *mut c_void, rel: *mut sift_abi::HostRel);
+    fn f2e_check_heap(ck: *mut c_void, rel: *mut sift_abi::HostRel);
 }

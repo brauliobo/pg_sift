@@ -76,7 +76,7 @@ pub(super) fn io_byte_name(i: usize) -> Option<&'static CStr> {
 #[inline]
 pub(crate) fn phases_slice() -> &'static [CSiftPhase] {
     unsafe {
-        let ptr = (pg::sift_crt_pg_phases() as usize as *mut c_void).cast::<CSiftPhase>();
+        let ptr = (pg::sift_crt_pg_phases() as usize as *mut u8).cast::<CSiftPhase>();
         let len = sift_r3_host_prog_phase_count() as usize;
         slice::from_raw_parts(ptr, len)
     }
@@ -84,7 +84,7 @@ pub(crate) fn phases_slice() -> &'static [CSiftPhase] {
 #[inline]
 pub(crate) fn resources_slice() -> &'static [CSiftResource] {
     unsafe {
-        let ptr = (pg::sift_crt_pg_resources() as usize as *mut c_void).cast::<CSiftResource>();
+        let ptr = (pg::sift_crt_pg_resources() as usize as *mut u8).cast::<CSiftResource>();
         let len = sift_r3_host_prog_resource_count() as usize;
         slice::from_raw_parts(ptr, len)
     }
@@ -92,7 +92,7 @@ pub(crate) fn resources_slice() -> &'static [CSiftResource] {
 #[inline]
 fn res_labels_slice() -> &'static [CResLabels] {
     unsafe {
-        let ptr = (pg::sift_crt_pg_labels() as usize as *mut c_void).cast::<CResLabels>();
+        let ptr = (pg::sift_crt_pg_labels() as usize as *mut u8).cast::<CResLabels>();
         let len = sift_r3_host_prog_resource_count() as usize;
         slice::from_raw_parts(ptr, len)
     }
@@ -231,7 +231,7 @@ pub(crate) unsafe fn explain_resource_inner(
         let res = &resources_slice()[id as usize];
         let ph = &phases_slice()[res.phase as usize];
         let ver = pg::sift_crt_pg_bounds_version() as i64;
-        let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut c_void).cast::<c_char>();
+        let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut u8).cast::<c_char>();
         st_try!(explain_int(es, c"Schema Version", ptr::null(), ver, err));
         st_try!(explain_text(es, c"Schema Digest", dig, err));
         st_try!(explain_text(es, c"Operation ID", ph.operation, err));
@@ -250,7 +250,7 @@ pub(crate) unsafe fn resource_identity_inner(
     let res = &resources_slice()[id as usize];
     let ph = &phases_slice()[res.phase as usize];
     let ver = unsafe { pg::sift_crt_pg_bounds_version() as usize };
-    let dig = unsafe { (pg::sift_crt_pg_bounds_digest() as usize as *mut c_void).cast::<c_char>() };
+    let dig = unsafe { (pg::sift_crt_pg_bounds_digest() as usize as *mut u8).cast::<c_char>() };
     unsafe {
         *schema = ver;
         *schema.add(1) = datum_cstr(dig, err)?;
@@ -386,7 +386,7 @@ impl Reading {
     }
 }
 pub(super) struct ReportCtx {
-    pub(super) rsi: *mut c_void,
+    pub(super) rsi: *mut u8,
     pub(super) es: *mut PgExplainState,
     pub(super) scratch: *mut sift_abi::HostMemCtx,
     pub(super) local: bool,
@@ -454,7 +454,7 @@ impl Fields {
         unsafe {
             self.nulls = [true; 50];
             let ver = pg::sift_crt_pg_bounds_version() as usize;
-            let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut c_void).cast::<c_char>();
+            let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut u8).cast::<c_char>();
             self.put(0, ver);
             st_try!(self.lbl(1, dig, err));
             if epoch != 0 {

@@ -365,13 +365,13 @@ unsafe fn adjust_part(
             let mut prior_gm: *const c_void = ptr::null();
             let (mut has_applied, mut cd_matches, mut dv_diff) = (false, true, false);
             if has_cd {
-                let applied = cd_slot_digest(cd_sec, g);
+                let applied = cd_slot_digest(cd_sec.cast(), g);
                 if !cd_is_zero(applied) {
                     let cur = cd_granule_digest(
-                        o.patch,
+                        o.patch.cast(),
                         (*pa).stored.att_bloom,
-                        (*pa).stored.inputs,
-                        (*pa).stored.binding.store,
+                        (*pa).stored.inputs.cast(),
+                        (*pa).stored.binding.store.cast(),
                         &mut *err,
                     );
                     if has_err(err) {
@@ -451,7 +451,7 @@ unsafe fn adjust_part(
                 err: &mut ce,
             },
         );
-        sift_f2_pin_unhold(pin);
+        sift_f2_pin_unhold(pin.cast());
         if before != (*cost).granules {
             (*cost).parts += 1;
         }
@@ -552,13 +552,13 @@ pub(super) unsafe fn prepare_live(
                     stored_cd_inner(&mut (*pa).stored, record, err)
                 };
                 return_on_error!(err, false);
-                let applied = cd_slot_digest(cd, derived_payload_slot(rr, or.g));
+                let applied = cd_slot_digest(cd.cast(), derived_payload_slot(rr, or.g));
                 if !cd_is_zero(applied) {
                     let cur = cd_granule_digest(
-                        or.patch,
+                        or.patch.cast(),
                         (*pa).stored.att_bloom,
-                        (*pa).stored.inputs,
-                        (*pa).stored.binding.store,
+                        (*pa).stored.inputs.cast(),
+                        (*pa).stored.binding.store.cast(),
                         &mut *err,
                     );
                     return_on_error!(err, false);

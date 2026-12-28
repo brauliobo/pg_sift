@@ -1,7 +1,7 @@
 use crate::abi::pg_leaves::{c_try, invariant_check, mcxt_alloc0, pwt_pg_entry};
-use crate::gpu::scan_api::{
-    CSiftGpuQueryFull, CSiftGpuUnit as CSiftGpuUnitFull, CSiftGpuUnits as CSiftGpuUnitsFull,
-};
+use crate::gpu::scan_api::CSiftGpuQueryFull;
+use crate::gpu::scan_api::CSiftGpuUnit as CSiftGpuUnitFull;
+use crate::gpu::scan_api::CSiftGpuUnits as CSiftGpuUnitsFull;
 use crate::gpu::scan_api::{CSiftGpuUnit, CSiftGpuUnits};
 use crate::group::rec::CSiftAggStrIn;
 use crate::shared::col_f2_gpu_plan::CSiftGpuPlan;
@@ -12,6 +12,7 @@ use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::HostMemCtx;
 use sift_abi::agg::SIFT_CELL_STR;
+use sift_abi::handles::{SiftGpuPlan, SiftGpuQuery, SiftGpuUnit, SiftGpuUnits};
 use sift_gpu::SIFT_VK_MAXKEYS;
 use sift_pg_base::abi::consts::SIFT_CHINT_AUTO;
 use sift_pg_col::f2::gpu_plan::CSiftGpuDictView as DictView;
@@ -52,36 +53,32 @@ unsafe fn dict_code_in(dv: &DictView, s: *const u8, len: u32) -> i64 {
         -1
     }
 }
-pub unsafe fn sift_gpu_units_to_run(us_raw: *const c_void) -> c_int {
-    unsafe {
-        if us_raw.is_null() {
-            return 1;
-        }
-        let us = &*us_raw.cast::<CSiftGpuUnits>();
-        let mut cnt = 0i32;
-        for i in 0..(us.n as usize) {
-            if !((*us.unit.add(i)).skip) {
-                cnt += 1;
-            }
-        }
-        cnt
+pub unsafe fn sift_gpu_units_to_run(us_raw: *const CSiftGpuUnits) -> c_int {
+    if us_raw.is_null() {
+        return 1;
     }
+    let us = unsafe { &*us_raw };
+    let mut cnt = 0i32;
+    for i in 0..(us.n as usize) {
+        if !unsafe { (*us.unit.add(i)).skip } {
+            cnt += 1;
+        }
+    }
+    cnt
 }
 pub unsafe fn sift_gpu_units_rank(us_raw: *const c_void, topk: *mut CSiftVkTopk) -> bool {
-    unsafe {
-        if sift_gpu_units_to_run(us_raw) <= 1 {
-            return true;
-        }
-        let tk = &mut *topk;
-        for i in 0..(tk.ncomp as usize) {
-            if (tk.comp[i] & 1) != 0 {
-                tk.ncomp = i as u32;
-                break;
-            }
-        }
-        tk.cover = 0;
-        tk.ncomp != 0
+    if unsafe { sift_gpu_units_to_run(us_raw.cast()) } <= 1 {
+        return true;
     }
+    let tk = unsafe { &mut *topk };
+    for i in 0..(tk.ncomp as usize) {
+        if (tk.comp[i] & 1) != 0 {
+            tk.ncomp = i as u32;
+            break;
+        }
+    }
+    tk.cover = 0;
+    tk.ncomp != 0
 }
 #[inline]
 fn gpu_slot_is_text(q: &CSiftGpuQueryFull, slot: c_int) -> bool {
@@ -105,11 +102,11 @@ fn gpu_query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
     -1
 }
 pub unsafe extern "C" fn sift_gpu_units(
-    q_raw: *const c_void,
-    p_raw: *const c_void,
+    q_raw: *const SiftGpuQuery,
+    p_raw: *const SiftGpuPlan,
     cx: *mut HostMemCtx,
     why: *mut *const c_char,
-) -> *mut c_void {
+) -> *mut SiftGpuUnits {
     unsafe {
         pwt_pg_entry(|| {
             *why = ptr::null();
@@ -143,7 +140,9 @@ pub unsafe extern "C" fn sift_gpu_units(
             let mut code = [0i64; 4];
             let mut last = [0i64; 4];
             for i in 0..p.ndevice {
-                let (mut g0, mut g1, mut none) = (0u32, 0u32, false);
+                let mut g0 = 0u32;
+                let mut g1 = 0u32;
+                let mut none = false;
                 let dq = q.dict;
                 if !dq.is_null() {
                     for j in 0..((*dq).n as usize) {
@@ -186,10 +185,10 @@ pub unsafe extern "C" fn sift_gpu_units(
     }
 }
 pub unsafe extern "C" fn sift_gpu_key_strings(
-    q_raw: *const c_void,
-    p_raw: *const c_void,
-    us_raw: *const c_void,
-    u_raw: *const c_void,
+    q_raw: *const SiftGpuQuery,
+    p_raw: *const SiftGpuPlan,
+    us_raw: *const SiftGpuUnits,
+    u_raw: *const SiftGpuUnit,
     nkeys: u32,
     key_slot: *const c_int,
     key: *const i64,

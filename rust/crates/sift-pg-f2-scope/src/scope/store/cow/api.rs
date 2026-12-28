@@ -28,6 +28,7 @@ use crate::scope::store::spool::{
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_abi::handles::SiftScopeMeta;
 use sift_abi::{HostBufFile, HostRel, HostSnap};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -35,37 +36,44 @@ use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) unsafe fn sift_scope_cow_open(
     rel: *mut HostRel,
     root: *const sift_pg_col::host::types::CSiftPart,
-    data: *const c_void,
+    data: *const u8,
 ) -> *const CScopeCowDir {
     let mut d = ptr::null();
-    unsafe { pg_rs_call(rel, |eb| sift_rs_f2b_cow_open(rel, root, data, &mut d, eb)) };
+    unsafe {
+        pg_rs_call(rel, |eb| {
+            sift_rs_f2b_cow_open(rel, root, data.cast(), &mut d, eb)
+        })
+    };
     d
 }
-pub(crate) unsafe fn sift_scope_cow_needs_repack(rel: *mut HostRel, root: *const c_void) -> bool {
+pub(crate) unsafe fn sift_scope_cow_needs_repack(
+    rel: *mut HostRel,
+    root: *const sift_abi::HostPlannerInfo,
+) -> bool {
     let mut need = false;
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_f2b_cow_needs_repack(rel, root, &mut need)
+            sift_rs_f2b_cow_needs_repack(rel, root.cast(), &mut need)
         })
     };
     need
 }
 pub unsafe extern "C" fn sift_scope_cow_dead_bytes(
     rel: *mut HostRel,
-    root: *const c_void,
+    root: *const sift_pg_base::abi::CSiftPartDesc,
     dead_bytes: *mut u64,
     total_bytes: *mut u64,
 ) {
     unsafe {
         crate::pg_result(rel, || {
-            sift_rs_f2b_cow_dead_bytes(rel, root, dead_bytes, total_bytes)
+            sift_rs_f2b_cow_dead_bytes(rel, root.cast(), dead_bytes, total_bytes)
         });
     }
 }
 pub(crate) unsafe fn sift_scope_cow_repack(
     rel: *mut HostRel,
     build: *mut sift_abi::HostBuildGuard,
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     publication_cost: u64,
     started: u64,
 ) -> bool {
@@ -79,7 +87,7 @@ pub(crate) unsafe fn sift_scope_cow_repack(
 }
 pub(crate) unsafe fn sift_scope_cow_link(
     rel: *mut HostRel,
-    root: *const c_void,
+    root: *const sift_abi::HostPlannerInfo,
     staging: *const c_void,
     build: *mut c_void,
 ) {
@@ -92,13 +100,13 @@ pub(crate) unsafe fn sift_scope_cow_link(
 pub unsafe extern "C" fn sift_f2_scope_open_part(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
-    m: *mut c_void,
+    m: *mut SiftScopeMeta,
     flags: u32,
 ) -> bool {
     let mut ok = false;
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_f2b_scope_open_part(rel, part, m, flags, &mut ok)
+            sift_rs_f2b_scope_open_part(rel, part, m.cast(), flags, &mut ok)
         });
     }
     ok
@@ -128,7 +136,7 @@ pub(crate) unsafe extern "C" fn sift_ctree_read(
     }
 }
 /* ---- spool / lz4file / handoff ---- */
-pub(crate) unsafe fn sift_scope_spool_new(mem: *mut c_void, kind: i32) -> *mut ScopeSpool {
+pub(crate) unsafe fn sift_scope_spool_new(mem: *mut u8, kind: i32) -> *mut ScopeSpool {
     let mut s = ptr::null_mut();
     unsafe { pg_global::result(|| sift_rs_f2b_spool_new(mem, kind, &mut s)) };
     s
@@ -165,10 +173,10 @@ pub(crate) unsafe fn sift_lz4w_init(
 ) {
     unsafe { pg_global::result(|| sift_rs_f2b_lz4w_init(w, f, mcxt)) };
 }
-pub(crate) unsafe extern "C" fn sift_lz4w_write(arg: *mut c_void, bytes: *const c_void, len: u64) {
+pub(crate) unsafe extern "C" fn sift_lz4w_write(arg: *mut c_void, bytes: *const u8, len: u64) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_lz4w_write(arg, bytes, len, eb)
+            sift_rs_f2b_lz4w_write(arg, bytes.cast(), len, eb)
         })
     };
 }
@@ -188,15 +196,10 @@ pub(crate) unsafe fn sift_lz4r_open(r: *mut c_void, f: *mut HostBufFile, disk_le
         })
     };
 }
-pub(crate) unsafe extern "C" fn sift_lz4r_read(
-    arg: *mut c_void,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-) {
+pub(crate) unsafe extern "C" fn sift_lz4r_read(arg: *mut c_void, off: u64, len: u64, dst: *mut u8) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_lz4r_read(arg, off, len, dst, eb)
+            sift_rs_f2b_lz4r_read(arg, off, len, dst.cast(), eb)
         })
     };
 }
@@ -204,7 +207,7 @@ pub(crate) unsafe fn sift_lz4r_close(r: *mut c_void) {
     unsafe { crate::pg_status(ptr::null_mut(), |eb| sift_rs_f2b_lz4r_close(r, eb)) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_handoff_write(arg: *mut c_void, bytes: *const c_void, len: u64) {
+pub unsafe extern "C" fn sift_handoff_write(arg: *mut c_void, bytes: *const u8, len: u64) {
     unsafe {
         pg_global::result(|| {
             sift_rs_f2b_handoff_write(arg.cast::<CSiftHandoffWriter>(), bytes.cast(), len)
@@ -230,7 +233,7 @@ pub unsafe extern "C" fn sift_handoff_reader_open(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_handoff_read(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
+pub unsafe extern "C" fn sift_handoff_read(arg: *mut c_void, off: u64, len: u64, dst: *mut u8) {
     unsafe {
         pg_global::result(|| {
             sift_rs_f2b_handoff_read(arg.cast::<CSiftHandoffReader>(), off, len, dst)
@@ -246,7 +249,7 @@ pub(crate) unsafe fn sift_scope_dv_delta_put(
     snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
-    val: *const c_void,
+    val: *const u8,
 ) {
     unsafe {
         pg_global::call(|eb| sift_rs_f2b_dv_delta_put(key, snap, settled, settled_after, val, eb));
@@ -257,7 +260,7 @@ pub(crate) unsafe fn sift_scope_slab_cache_put(
     snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
-    val: *const c_void,
+    val: *const u8,
 ) {
     unsafe {
         pg_global::call(|eb| {
@@ -295,7 +298,7 @@ pub(crate) unsafe fn sift_scope_live_cube_put(
 }
 pub(crate) struct SiftF2sProbeCacheGetArgs<'a0, 'a1> {
     pub(crate) rel: *mut HostRel,
-    pub(crate) ix: *mut c_void,
+    pub(crate) ix: *mut sift_abi::HostRel,
     pub(crate) a_att: i16,
     pub(crate) b_att: i16,
     pub(crate) key: i64,
@@ -322,7 +325,7 @@ pub(crate) unsafe fn sift_f2s_probe_cache_get(
         crate::pg_result(rel, || {
             sift_rs_f2b_probe_cache_get(SiftRsF2bProbeCacheGetArgs {
                 rel,
-                ix,
+                ix: ix.cast(),
                 a_att,
                 b_att,
                 key,

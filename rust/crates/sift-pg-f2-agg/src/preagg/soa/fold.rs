@@ -91,7 +91,7 @@ unsafe fn soa_cell_acc_rs(
                                 },
                             },
                         };
-                        if !sift_agg_preagg_try_meas_acc(info.agg_call, &pm, dst) {
+                        if !sift_agg_preagg_try_meas_acc(info.agg_call.cast(), &pm, dst) {
                             return false;
                         }
                     }
@@ -111,7 +111,7 @@ unsafe fn soa_cell_acc_rs(
                             && (pm.flags & (SOA_PM_HAS_NAN | SOA_PM_HAS_PINF | SOA_PM_HAS_NINF))
                                 == 0
                             && !(pm.u.f.sum_hi.is_finite() && pm.u.f.sum_lo.is_finite());
-                        if f_lost || !sift_agg_preagg_try_meas_acc(info.agg_call, pm, dst) {
+                        if f_lost || !sift_agg_preagg_try_meas_acc(info.agg_call.cast(), pm, dst) {
                             return false;
                         }
                     }
@@ -633,12 +633,12 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                 let kscale = scales[i] as i16;
                 let kdata = data[i];
                 let dict_ptr = if d >= 0 && ktype == SVEC_DICT32 {
-                    { &raw const (*fv.dict.add(d as usize)).d }.cast::<c_void>()
+                    { &raw const (*fv.dict.add(d as usize)).d }.cast()
                 } else {
                     ptr::null()
                 };
                 let vec_i = vectors[i].write(CSiftVec {
-                    data: kdata,
+                    data: kdata.cast(),
                     valid: ptr::null_mut(),
                     sel: ptr::null_mut(),
                     len: nout as u16,
@@ -673,7 +673,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                     if all_pass && soar.dim_null_mask.is_null() && dict.n > 0 {
                         let src_codes = slice::from_raw_parts(soar.dim_u32[du].add(base), nout);
                         if src_codes.iter().all(|&c| c < dict.n) {
-                            vec_i.data = soar.dim_u32[du].add(base).cast::<c_void>();
+                            vec_i.data = soar.dim_u32[du].add(base).cast();
                             vec_i.all_valid = true;
                             vec_i.valid = ptr::null_mut();
                             continue;
@@ -693,7 +693,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                 } else {
                     let has_bin = *fv.has_bin_out.add(i);
                     if all_pass && soar.dim_null_mask.is_null() && !has_bin {
-                        vec_i.data = soar.dim_i64[du].add(base).cast::<c_void>();
+                        vec_i.data = soar.dim_i64[du].add(base).cast();
                         vec_i.all_valid = true;
                         vec_i.valid = ptr::null_mut();
                         continue;

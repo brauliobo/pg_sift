@@ -284,7 +284,13 @@ pub(crate) fn cc_blob_open_impl(
         *w = 8 + maxalign(len as usize) as u32;
     }
     sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_r3_cc_open_rows_try(p.cast::<u8>().add(8), len as usize, nvals, output, eb)
+        sift_r3_cc_open_rows_try(
+            p.cast::<u8>().add(8),
+            len as usize,
+            nvals,
+            core::ptr::from_mut(output).cast(),
+            eb,
+        )
     })
 }
 pub(crate) fn cc_blob_open_stack<'a>(
@@ -581,7 +587,7 @@ pub(super) fn block_strs(
     p: *const c_char,
     avail: u32,
     n: u32,
-    ddict: *const c_void,
+    ddict: *const sift_abi::handles::ZstdDDict,
 ) -> Result<(*mut u32, *mut c_char, u32), SiftError> {
     let len = blob_len(p, avail, "a list of strings")?;
     let (off, bytes) = sift_pg_base::guard::host_out(

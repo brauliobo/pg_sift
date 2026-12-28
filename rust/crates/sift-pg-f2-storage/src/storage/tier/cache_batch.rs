@@ -11,7 +11,7 @@ use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::f2::storage::tier::upload::{CTierReadReq, CTierReadStage};
 use crate::guard::{opt_slice, opt_slice_mut};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use sift_f2_tier::cache::{TierReadReq, chunk_bytes_of, next_covered_chunk};
 use sift_f2_tier::cache_engine::{
     BatchGetRange, CHUNK_TRAILER_LEN, copy_slice_into, prime_target_chunk, try_append_batch_get,
@@ -135,7 +135,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_read_batch(
                         key,
                         off: p.off,
                         len: p.len,
-                        dst: b.as_mut_ptr().cast::<c_void>(),
+                        dst: b.as_mut_ptr().cast(),
                     })
                     .collect();
                 rc = be_get_batch(be, &cgets, tier_err)?;
@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_prime(
                     key: kslice[ri],
                     off,
                     len: u64::from(len),
-                    dst: b.as_mut_ptr().cast::<c_void>(),
+                    dst: b.as_mut_ptr().cast(),
                 })
                 .collect();
             be_get_batch(be, &cgets, tier_err)?

@@ -5,7 +5,7 @@ use crate::common::{
 #[cfg(feature = "testing")]
 use crate::proj::merge::proj_phase_visit as pred_phase_visit;
 use crate::source::predicate_sets::{SIFT_LIKE_MAYBE, SIFT_LIKE_YES};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::HostMemCtx;
@@ -211,8 +211,7 @@ pub unsafe extern "C" fn sift_f2_pred_i64_set(
                         let uniq = unique_ints(sl);
                         psr.nivals = uniq as u32;
                         let bytes = uniq.max(1) * size_of::<i64>();
-                        let shrunk =
-                            host_realloc_ptr(psr.ivals.cast::<c_void>(), bytes).cast::<i64>();
+                        let shrunk = host_realloc_ptr(psr.ivals.cast(), bytes).cast::<i64>();
                         if !shrunk.is_null() {
                             psr.ivals = shrunk;
                         }

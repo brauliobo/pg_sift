@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use super::pg_io::CSiftXlog;
 use super::{CSiftPartTailView, core_f2_dsm_rt};
 use crate::f2::manifest::common::{
@@ -138,13 +139,13 @@ pub(crate) unsafe fn sift_mf_pg_dv_stream_len_try(
     *out_len = if st.is_ok() { a.n1 } else { 0 };
     st
 }
-unsafe fn mf_stream_file_op(
+unsafe fn mf_stream_file_op<T>(
     write: impl FnOnce(*mut c_void, *mut c_void, u64, u32, &mut SiftErrBuf) -> SiftStatus,
     op: c_int,
-    handle: *mut *mut c_void,
-    buf: *mut c_void,
+    handle: *mut *mut T,
+    buf: *mut u8,
     len: usize,
-    close_fn: unsafe extern "C" fn(*mut c_void),
+    close_fn: unsafe extern "C" fn(*mut T),
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -155,13 +156,13 @@ unsafe fn mf_stream_file_op(
             }
             return SiftStatus::Ok;
         }
-        write(handle.cast(), buf, len as u64, op as u32, &mut *err)
+        write(handle.cast(), buf.cast(), len as u64, op as u32, &mut *err)
     }
 }
 pub(crate) unsafe fn sift_mf_pg_spool_op_try(
     op: c_int,
-    sp: &mut *mut c_void,
-    buf: *mut c_void,
+    sp: &mut *mut sift_abi::handles::SiftSpool,
+    buf: *mut u8,
     len: usize,
     out_len: *mut u64,
     err: *mut SiftErrBuf,
@@ -171,7 +172,7 @@ pub(crate) unsafe fn sift_mf_pg_spool_op_try(
             |p0, p1, u0, n0, err| crate::manifest::core_f2::Cf2Spool { p0, p1, u0, n0 }.call(err),
             op,
             sp,
-            buf,
+            buf.cast(),
             len,
             sift_spool_close,
             err,
@@ -193,7 +194,7 @@ pub(crate) unsafe fn sift_mf_pg_owner_spill_op_try(
         mf_stream_file_op(
             |p0, p1, u0, n0, err| crate::manifest::core_f2::Cf2File { p0, p1, u0, n0 }.call(err),
             op,
-            handle,
+            handle.cast(),
             buf.cast(),
             len,
             BufFileClose,
@@ -246,14 +247,18 @@ pub(crate) unsafe fn sift_mf_pg_rs_own_try(
     drop_fn: unsafe extern "C" fn(*mut c_void),
     out_owned: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut a = pg_leaf!(Cf2Own; p1: (drop_fn as usize) as *mut c_void, p0: ptr_val);
+    let mut a = pg_leaf!(Cf2Own; p1: (drop_fn as usize) as *mut u8, p0: ptr_val);
     let st = unsafe { a.try_call() };
-    *out_owned = if st.is_ok() { a.p2 } else { ptr::null_mut() };
+    *out_owned = if st.is_ok() {
+        a.p2.cast()
+    } else {
+        ptr::null_mut()
+    };
     st
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_rs_owned_drop(owned: *mut c_void) {
-    unsafe { sift_rs_owned_drop(owned) };
+    unsafe { sift_rs_owned_drop(owned.cast()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_publish_lock_try(
@@ -472,7 +477,7 @@ pub(crate) unsafe fn sift_mf_pg_standby_recycled_cd(
         let a = &*cd;
         let stamp = hash_bytes_extended(
             cd.cast(),
-            core::mem::size_of::<SiftColDeltaAnchor>() as i32,
+            core::mem::size_of::<SiftColDeltaAnchor>() as c_int,
             0,
         );
         sift_mf_pg_standby_recycled(rel, a.delta_head_blkno, stamp, snap_ver)
@@ -486,7 +491,7 @@ pub(crate) unsafe fn sift_mf_pg_lease_take_gen_try(
     out_gen: &mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(Cf2Lease; p1: (grow as usize) as *mut c_void, p0: rel, n0: n);
+    let mut a = pg_leaf!(Cf2Lease; p1: (grow as usize) as *mut u8, p0: rel, n0: n);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
         *out_gen = a.u0;
@@ -617,7 +622,7 @@ pub(crate) unsafe fn sift_mf_pg_plan_cache_get_try(
     m: *const SiftColMetaPageData,
     mcxt: *mut HostMemCtx,
     check_match: bool,
-    out_plan: &mut *const c_void,
+    out_plan: &mut *const CSiftPlanSnapshot,
     out_matched: &mut bool,
 ) -> Result<(), SiftError> {
     let mut a = pg_leaf!(Cf2PlanCache; b1: false, b0: check_match);
@@ -634,68 +639,43 @@ pub(crate) unsafe fn sift_mf_pg_plan_cache_get_try(
     }
     st
 }
-pub(crate) struct SiftMfPgPlanSnapViewArgs<'a5, 'a6, 'a7> {
-    pub(crate) stats_cached: &'a5 mut bool,
-    pub(crate) tail_appends: &'a6 mut u64,
-    pub(crate) stats: &'a7 mut CSiftPlanTailStats,
-}
-pub(crate) unsafe fn sift_mf_pg_plan_snap_view(
-    plan: *const c_void,
-    ver: &mut u64,
-    nparts: &mut c_int,
-    parts: &mut *const SiftPartitionEntry,
-    tails: &mut *const CSiftPartTailView,
-    cacheable: &mut bool,
-    SiftMfPgPlanSnapViewArgs {
-        stats_cached,
-        tail_appends,
-        stats,
-    }: SiftMfPgPlanSnapViewArgs<'_, '_, '_>,
-) {
-    unsafe {
-        let base = plan.cast::<u8>();
-        *ver = *base.add(16).cast::<u64>();
-        *tail_appends = *base.add(56).cast::<u64>();
-        *stats = *base.add(64).cast::<CSiftPlanTailStats>();
-        *stats_cached = *base.add(80).cast::<bool>();
-        *nparts = *base.add(84).cast::<c_int>();
-        *parts = *base.add(88).cast::<*const SiftPartitionEntry>();
-        let t = *base.add(104).cast::<*const CSiftPartTailView>();
-        *tails = t;
-        let slabs_im = *base.add(512).cast::<bool>();
-        let retired = *base.add(540).cast::<bool>();
-        *cacheable = t.is_null() && !slabs_im && !retired && !RecoveryInProgress();
-    }
-}
+use sift_pg_table::types::CSiftPlanSnapshot;
+const _: () = {
+    assert!(core::mem::size_of::<CSiftPlanSnapshot>() == 608);
+    assert!(core::mem::offset_of!(CSiftPlanSnapshot, tail_stats) == 64);
+    assert!(core::mem::offset_of!(CSiftPlanSnapshot, tails) == 104);
+    assert!(core::mem::offset_of!(CSiftPlanSnapshot, retired) == 540);
+};
 pub(crate) unsafe fn sift_mf_pg_plan_snap_cache_stats(
-    plan: *mut c_void,
+    plan: *mut CSiftPlanSnapshot,
     appends: u64,
     stats: CSiftPlanTailStats,
 ) {
     unsafe {
-        let base = plan.cast::<u8>();
-        *base.add(56).cast::<u64>() = appends;
-        *base.add(64).cast::<CSiftPlanTailStats>() = stats;
-        *base.add(80).cast::<bool>() = true;
+        (*plan).tail_appends = appends;
+        (*plan).tail_stats = sift_pg_table::types::CPlanTailStats {
+            addr_frac: stats.addr_frac,
+            has_l0: stats.has_l0,
+        };
+        (*plan).tail_stats_cached = true;
     }
 }
 pub(crate) unsafe fn sift_mf_pg_plan_snap_clone_try(
-    src: *const c_void,
+    src: *const CSiftPlanSnapshot,
     tails: *mut CSiftPartTailView,
     mcxt: *mut HostMemCtx,
-    out_copy: &mut *const c_void,
+    out_copy: &mut *const CSiftPlanSnapshot,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut a = pg_leaf!(Cf2Alloc; p0: mcxt, u0: 608);
+        let mut a =
+            pg_leaf!(Cf2Alloc; p0: mcxt, u0: core::mem::size_of::<CSiftPlanSnapshot>() as u64);
         let st = a.call(err);
         sift_pg_base::try_status!(st);
-        {
-            let dst = a.p1.cast::<u8>();
-            ptr::copy_nonoverlapping(src.cast::<u8>(), dst, 608);
-            *dst.add(104).cast::<*mut CSiftPartTailView>() = tails;
-            *out_copy = dst.cast();
-        }
+        let dst = a.p1.cast::<CSiftPlanSnapshot>();
+        ptr::copy_nonoverlapping(src, dst, 1);
+        (*dst).tails = tails;
+        *out_copy = dst;
         SiftStatus::Ok
     }
 }
@@ -715,11 +695,11 @@ pub(crate) unsafe fn sift_mf_pg_match_cb_try(
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_plan_match_cb_try(
     e: *const SiftPartitionEntry,
-    cb: *const c_void,
+    cb: PlanPartMatch,
     arg: *mut HostF2Scan,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut a = pg_leaf!(Cf2PartMatch; p2: arg, p1: cb.cast_mut(), p0: e.cast_mut());
+    let mut a = pg_leaf!(Cf2PartMatch; p2: arg, matches: Some(cb), p0: e.cast_mut());
     unsafe { a.try_call() }?;
     *out = a.b0;
     Ok(())
@@ -730,11 +710,11 @@ pub(crate) unsafe fn sift_mf_pg_visit_part_cb_try(
     e: *const SiftPartitionEntry,
     tv: *const CSiftPartTailView,
     ver: u64,
-    cb: *const c_void,
-    arg: *mut HostF2Scan,
+    cb: sift_pg_table::types::ManifestPartVisit,
+    arg: *mut c_void,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut a = pg_leaf!(Cf2VisitPart; p4: arg, p3: cb.cast_mut(), p2: tv.cast_mut(), p1: e.cast_mut(), p0: rel, u0: ver);
+    let mut a = pg_leaf!(Cf2VisitPart; p4: arg, visit: Some(cb), p2: tv.cast_mut(), p1: e.cast_mut(), p0: rel, u0: ver);
     unsafe {
         let status = a.try_call();
         if status.is_ok() {
@@ -745,13 +725,13 @@ pub(crate) unsafe fn sift_mf_pg_visit_part_cb_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_owner_visit_cb_try(
-    cb: *const c_void,
+    cb: OwnerVisit,
     arg: *mut c_void,
     blk: u32,
 ) -> Result<(), SiftError> {
     let mut a = Cf2VisitBlock {
         p1: arg,
-        p0: cb.cast_mut(),
+        callback: Some(cb),
         n0: blk,
     };
     unsafe { a.try_call() }

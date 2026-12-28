@@ -437,7 +437,7 @@ pub unsafe extern "C" fn sift_agg_vec_put_datum(v: *mut CSiftVec, n: u32, typid:
             match vec.r#type {
                 SVEC_STRVIEW => {
                     let cp = datum_copy_cur(d, false, -1)?;
-                    result_put_res(TEXTOID, vec.data, n as u16, cp)?;
+                    result_put_res(TEXTOID, vec.data.cast(), n as u16, cp)?;
                 }
                 SVEC_I32 => {
                     let val = if bt == INT2OID {

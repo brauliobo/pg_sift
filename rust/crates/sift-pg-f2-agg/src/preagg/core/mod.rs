@@ -1,3 +1,4 @@
+use sift_abi::handles::{AggVisMap, SiftAggGroup, SiftAggStarRun, SiftAggVet};
 pub mod abi;
 pub(crate) mod cost;
 pub mod cost_memo;
@@ -76,9 +77,8 @@ const SIFT_STAT_UNITS_NO_ROLLUP: u32 = 13;
 pub(crate) use crate::consts::{ASRC_RESIDUAL, SIFT_GVIS_HEAP, SIFT_PREAGG_DEAD_MAX};
 use crate::consts::{SAGG_SRC_DIM, SIFT_PDIM_DATE_MONTH};
 use sift_pg_base::abi::consts::{SAGG_J_RANGE_SMALL, SIFT_AGG_SCALE_DATUM};
-pub(crate) use sift_pg_f2_storage::consts::SIFT_GVIS_SETTLED;
 pub(crate) use sift_pg_f2_storage::consts::{
-    SLUG_L0_PART, SLUG_NO_MATCHING_CUBE, SLUG_NO_PREAGG, SLUG_PRED_NOT_IN_CUBE,
+    SIFT_GVIS_SETTLED, SLUG_L0_PART, SLUG_NO_MATCHING_CUBE, SLUG_NO_PREAGG, SLUG_PRED_NOT_IN_CUBE,
 };
 pub(crate) const SLUG_COL_DELTA_PATCH: &[u8] = b"col_delta_patch\0";
 pub(crate) use sift_pg_f2_storage::consts::SLUG_UNSETTLED_VIS;
@@ -126,15 +126,15 @@ pub(crate) unsafe fn sift_agg_preagg_path_count(arg: &CSiftAggCol, d: *const Sif
         preagg_path_count(a.typid, a.jtype, a.jsonb_cast, a.jint, col_def_info(&*d))
     }
 }
-pub unsafe fn sift_agg_dict_gen(host: *const c_void, part_gen: u64) -> u64 {
+pub unsafe fn sift_agg_dict_gen(host: *const sift_abi::HostRel, part_gen: u64) -> u64 {
     if part_gen == 0 || host.is_null() {
         return 0;
     }
-    preagg_dict_gen(unsafe { pg_rel_oid(host) }, part_gen)
+    preagg_dict_gen(unsafe { pg_rel_oid(host.cast()) }, part_gen)
 }
 pub unsafe fn sift_preagg_note_miss(
     ms: *mut CSiftPreaggMisses,
-    rel: *const c_void,
+    rel: *const sift_abi::HostRel,
     slug: *const c_char,
     fixable: bool,
 ) {
@@ -164,7 +164,7 @@ pub unsafe fn sift_preagg_note_miss(
                 _pad0: [0; 7],
                 units: 1,
             };
-            m.n = (n + 1) as i32;
+            m.n = (n + 1) as c_int;
         }
     }
 }
@@ -223,7 +223,7 @@ pub(crate) unsafe fn preagg_begin_inner(
             quals = pg_alloc_cur((nquals as usize) * size_of::<CSiftPreaggQual>(), true).cast();
             for i in 0..nquals {
                 if !compile_qual_inner(
-                    pg_list_nth(sr.vqual.cast(), i),
+                    pg_list_nth(sr.vqual.cast(), i).cast(),
                     quals.add(i as usize),
                     &mut nqual_leaves,
                     err,
@@ -338,26 +338,29 @@ pub(crate) unsafe fn preagg_begin_inner(
 }
 pub unsafe extern "C" fn sift_agg_preagg_begin(
     spec: *const CSiftAggSpec,
-    g: *mut c_void,
+    g: *mut SiftAggGroup,
     first: *const c_int,
-    vet: *mut c_void,
-    vis: *mut c_void,
+    vet: *mut SiftAggVet,
+    vis: *mut AggVisMap,
     stats: *mut CSiftAggScanStats,
 ) -> *mut CSiftAggPreagg {
     unsafe {
         run_pg_ret(ptr::null_mut(), ptr::null_mut(), |eb| {
-            preagg_begin_inner(spec, g, first, vet, vis, stats, eb)
+            preagg_begin_inner(spec, g.cast(), first, vet.cast(), vis.cast(), stats, eb)
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_set_group(pa: *mut CSiftAggPreagg, g: *mut c_void) {
+pub unsafe extern "C" fn sift_agg_preagg_set_group(pa: *mut CSiftAggPreagg, g: *mut SiftAggGroup) {
     unsafe {
-        (*pa).group = g;
-        sift_agg_totals_set_group((*pa).totals.cast(), g);
+        (*pa).group = g.cast();
+        sift_agg_totals_set_group((*pa).totals.cast(), g.cast());
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_set_star(pa: *mut CSiftAggPreagg, star: *const c_void) {
-    unsafe { (*pa).star = star };
+pub unsafe extern "C" fn sift_agg_preagg_set_star(
+    pa: *mut CSiftAggPreagg,
+    star: *const SiftAggStarRun,
+) {
+    unsafe { (*pa).star = star.cast() };
 }
 pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg, err: *mut SiftErrBuf) {
     unsafe {
@@ -404,7 +407,7 @@ pub unsafe extern "C" fn sift_agg_preagg_end(pa: *mut CSiftAggPreagg) {
 pub unsafe extern "C" fn sift_agg_preagg_finish(
     pa: *mut CSiftAggPreagg,
     spec: *const CSiftAggSpec,
-    index: *const c_void,
+    index: *const sift_abi::HostRel,
     elig: bool,
     scanned: u64,
 ) {
@@ -557,7 +560,7 @@ pub(crate) unsafe fn bind_cube(
                         find_cube_dim(&cdr.dim_leaf[..ndims], &cdr.dim_kind[..ndims], leaf, kind);
                     if sd < 0 && xd.mode == SAGG_J_RANGE_SMALL && xd.ftype[k] == DATEOID {
                         if !par.star.is_null() {
-                            let sdim = sift_agg_star_dim_try(par.star, dim as i32);
+                            let sdim = sift_agg_star_dim_try(par.star.cast(), dim as c_int);
                             if sdim.is_null() || !sift_agg_preagg_range_month_aligned(sdim) {
                                 return -1;
                             }
@@ -593,7 +596,7 @@ pub(crate) unsafe fn bind_cube(
             let a = &*sr.agg.add(j);
             let out = pbr.agg.add(j);
             let bound = if !elements
-                && sift_agg_preagg_bind_cond_agg(pa.cast(), o, pb.cast(), j as i32, out.cast())
+                && sift_agg_preagg_bind_cond_agg(pa.cast(), o, pb.cast(), j as c_int, out.cast())
             {
                 true
             } else {
@@ -662,7 +665,7 @@ pub(crate) unsafe fn bind_cube(
                 o,
                 &*cd,
                 pb.cast(),
-                j as i32,
+                j as c_int,
                 bound,
                 allow_residual,
             ) {
@@ -692,7 +695,7 @@ pub(crate) unsafe fn bind_cube(
         if elements && !sift_agg_preagg_bind_map(par.spec.cast(), par.agg_leaf, o, cd, pb.cast()) {
             return -1;
         }
-        let preds = sift_agg_preagg_bind_preds(o, cd, pb.cast());
+        let preds = sift_agg_preagg_bind_preds(o, cd, pb);
         if preds < 0 {
             -1
         } else {
@@ -702,26 +705,26 @@ pub(crate) unsafe fn bind_cube(
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_agg_preagg_core: sift_pg_base::FnTable<22> = sift_pg_base::FnTable([
-    plan::sift_agg_preagg_base_scan_rows as *const ::core::ffi::c_void,
-    plan::sift_agg_preagg_choose as *const ::core::ffi::c_void,
-    pred_vqual::sift_agg_preagg_map_vqual_bind as *const ::core::ffi::c_void,
-    pred_vqual::sift_agg_preagg_vqual_absence as *const ::core::ffi::c_void,
-    source::sift_agg_preagg_visible_parts as *const ::core::ffi::c_void,
-    source::sift_preagg_stored_can_open as *const ::core::ffi::c_void,
-    source::sift_preagg_stored_candidates as *const ::core::ffi::c_void,
-    source::sift_preagg_stored_open as *const ::core::ffi::c_void,
-    source::sift_preagg_stored_open_shared as *const ::core::ffi::c_void,
-    source_ledger::sift_preagg_stored_close as *const ::core::ffi::c_void,
-    source_ledger::sift_preagg_stored_close_list as *const ::core::ffi::c_void,
-    source_ledger::sift_preagg_stored_note_open as *const ::core::ffi::c_void,
-    source_ledger::sift_preagg_stored_part as *const ::core::ffi::c_void,
-    source_ledger::sift_preagg_stored_sort as *const ::core::ffi::c_void,
-    source_live::sift_preagg_elem_granule as *const ::core::ffi::c_void,
-    source_live::sift_preagg_gran_live_dirty as *const ::core::ffi::c_void,
-    source_live::sift_preagg_record_open as *const ::core::ffi::c_void,
-    source_live::sift_preagg_stored_scan as *const ::core::ffi::c_void,
-    stored::sift_agg_preagg_attach as *const ::core::ffi::c_void,
-    stored::sift_agg_preagg_cover as *const ::core::ffi::c_void,
-    stored::sift_agg_preagg_index_cover as *const ::core::ffi::c_void,
-    stored::sift_agg_preagg_try_part as *const ::core::ffi::c_void,
+    plan::sift_agg_preagg_base_scan_rows as *const (),
+    plan::sift_agg_preagg_choose as *const (),
+    pred_vqual::sift_agg_preagg_map_vqual_bind as *const (),
+    pred_vqual::sift_agg_preagg_vqual_absence as *const (),
+    source::sift_agg_preagg_visible_parts as *const (),
+    source::sift_preagg_stored_can_open as *const (),
+    source::sift_preagg_stored_candidates as *const (),
+    source::sift_preagg_stored_open as *const (),
+    source::sift_preagg_stored_open_shared as *const (),
+    source_ledger::sift_preagg_stored_close as *const (),
+    source_ledger::sift_preagg_stored_close_list as *const (),
+    source_ledger::sift_preagg_stored_note_open as *const (),
+    source_ledger::sift_preagg_stored_part as *const (),
+    source_ledger::sift_preagg_stored_sort as *const (),
+    source_live::sift_preagg_elem_granule as *const (),
+    source_live::sift_preagg_gran_live_dirty as *const (),
+    source_live::sift_preagg_record_open as *const (),
+    source_live::sift_preagg_stored_scan as *const (),
+    stored::sift_agg_preagg_attach as *const (),
+    stored::sift_agg_preagg_cover as *const (),
+    stored::sift_agg_preagg_index_cover as *const (),
+    stored::sift_agg_preagg_try_part as *const (),
 ]);

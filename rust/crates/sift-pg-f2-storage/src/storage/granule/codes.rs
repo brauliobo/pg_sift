@@ -106,8 +106,9 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
         })?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             if nvals > 0 {
-                let (mut mn, mut mx) = (0i64, 0i64);
-                sift_f2d_gran_cc_min_max(cc, &mut mn, &mut mx);
+                let mut mn = 0i64;
+                let mut mx = 0i64;
+                sift_f2d_gran_cc_min_max(cc.cast(), &mut mn, &mut mx);
                 if mn < 0 || mx >= i64::from(max_val) {
                     return Err(corrupt_err(
                         "sift: a dictionary code is past its dictionary",
@@ -115,8 +116,10 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
                 }
                 sift_f2d_gran_dict_stat_code_u32();
                 let mut deb = SiftErrBuf::default();
-                let dst = sift_f2d_gran_cc_decode_u32_try(cc, out, &mut deb);
-                sift_pg_base::pg::error::check_status(dst, &deb)?;
+                let dst = sift_f2d_gran_cc_decode_u32_try(cc.cast(), out, &mut deb);
+                if dst != SiftStatus::Ok {
+                    return Err(err_from_buf(dst, &deb));
+                }
                 let decoded = slice::from_raw_parts(out, nvals as usize);
                 if decoded.iter().copied().max().unwrap_or(0) >= max_val {
                     return Err(corrupt_err(
@@ -126,7 +129,7 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
             }
             Ok(())
         })();
-        sift_cc_close(cc);
+        sift_cc_close(cc.cast());
         res
     }
 }
@@ -279,8 +282,9 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                 }
                 let dn = (*dict).n;
                 let res = (|| -> Result<(), sift_host::SiftError> {
-                    let (mut mn, mut mx) = (0i64, 0i64);
-                    sift_f2d_gran_cc_min_max(cc, &mut mn, &mut mx);
+                    let mut mn = 0i64;
+                    let mut mx = 0i64;
+                    sift_f2d_gran_cc_min_max(cc.cast(), &mut mn, &mut mx);
                     if mn < 0 || mx >= i64::from(dn) {
                         return Err(corrupt_err(
                             "sift: a dictionary code is past its dictionary",
@@ -303,7 +307,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                             if cr.nnonnull == cr.nrows {
                                 let mut reb = SiftErrBuf::default();
                                 let rst = sift_f2d_gran_cc_decode_range_try(
-                                    cc,
+                                    cc.cast(),
                                     at,
                                     cnt,
                                     tmp.as_mut_ptr(),
@@ -336,7 +340,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                                 if k1 > k0 {
                                     let mut reb = SiftErrBuf::default();
                                     let rst = sift_f2d_gran_cc_decode_range_try(
-                                        cc,
+                                        cc.cast(),
                                         k0 as u32,
                                         (k1 - k0) as u32,
                                         tmp.as_mut_ptr(),
@@ -365,7 +369,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                     }
                     Ok(())
                 })();
-                sift_cc_close(cc);
+                sift_cc_close(cc.cast());
                 sift_chunk_close(cr);
                 res?;
                 *coded_out = true;
@@ -563,13 +567,13 @@ pub unsafe fn sift_rs_granule_point_str_codes(
                 ))?;
                 let mut deb = SiftErrBuf::default();
                 let dst = sift_f2d_gran_cc_decode_sel_try(
-                    cc,
+                    cc.cast(),
                     k.as_ptr(),
                     k.len() as u32,
                     vals.as_mut_ptr(),
                     &mut deb,
                 );
-                sift_cc_close(cc);
+                sift_cc_close(cc.cast());
                 sift_pg_base::pg::error::check_status(dst, &deb)?;
             }
             let (dn, mut i) = ((*dict).n, 0usize);

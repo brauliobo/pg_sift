@@ -8,7 +8,6 @@ use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, CPreaggRead, check_granule_dir_impl, preagg_read_bytes,
 };
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_host::SiftError;
@@ -45,7 +44,7 @@ pub(crate) fn ensure_granule_dir_impl(
 pub(crate) fn empty_preagg_gran(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     granule: u32,
 ) -> CPreaggGran {
     CPreaggGran {

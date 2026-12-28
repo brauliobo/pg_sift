@@ -150,7 +150,7 @@ pub(super) fn read_str_dict(
         let pin = part_pin(part);
         if !pin.is_null() && dst == CPinPtr(pin.cast()).cx().cast() && !sift_r3_gb_cache_room(bytes)
         {
-            sift_r3_gb_pin_uncache(pin);
+            sift_r3_gb_pin_uncache(pin.cast());
         }
         let buf = alloc_in(dst, bytes, false, true)?.cast::<c_char>();
         d.off = buf.cast::<u32>();
@@ -354,7 +354,7 @@ pub(super) fn part_dict_load_impl(
             sift_r3_gb_cache_resync_cx(part_cx.cast());
             let pin = part_pin(part);
             if !sift_r3_gb_cache_commit() && !pin.is_null() {
-                sift_r3_gb_pin_uncache(pin);
+                sift_r3_gb_pin_uncache(pin.cast());
             }
             return Ok(d);
         }

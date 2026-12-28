@@ -6,8 +6,7 @@ use crate::f2::preagg::pdl::derived_run::{
     sift_derived_read_root_branches_raw,
 };
 use crate::f2::preagg::trampoline::{sift_derived_bsort_next_try, sift_derived_rec_get_try};
-use crate::host::host_alloc_bytes;
-use crate::host::{sift_index_quarantined, sift_quarantine_planned};
+use crate::host::{host_alloc_bytes, sift_index_quarantined, sift_quarantine_planned};
 use crate::preagg::derived::abi::{DerivedBranchEntry, GRANULE_DIR_LEVELS, SiftDerivedLedger};
 use crate::preagg::derived::io::{
     SiftRsDerivedV4DirWriteCowArgs, SiftRsDerivedV4DirWriteStreamArgs,
@@ -15,6 +14,7 @@ use crate::preagg::derived::io::{
 };
 use crate::preagg::derived_ledger_api::dir::derived_tree_shape_levels;
 use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
@@ -30,10 +30,10 @@ pub use sift_pg_f2_storage::host::DerivedOutputPrefix;
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDerivedPredicateC {
     pub estate: *mut sift_abi::PgExecutorState,
-    pub context: *mut c_void,
-    pub qual: *mut c_void,
-    pub slot: *mut c_void,
-    pub attrs: *mut c_void,
+    pub context: *mut sift_abi::PgExprContext,
+    pub qual: *mut sift_abi::handles::ExprState,
+    pub slot: *mut sift_abi::HostSlot,
+    pub attrs: *mut sift_abi::PgBitmapset,
 }
 type SiftSubxactFn = unsafe extern "C" fn(*mut c_void);
 use crate::pg::server::ExecDropSingleTupleTableSlot;
@@ -87,8 +87,8 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
     }: SiftDerivedV4DirWriteArgs<'_, '_>,
 ) -> u32 {
     unsafe {
-        let mut io = SiftDerivedPgIoCtxC::default();
-        let host = sift_derived_io_host_make(&raw mut io, index, guard);
+        let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
+        let host = sift_derived_io_host_make(io.as_mut_ptr(), index, guard.cast());
         let allow_lz4 = sift_host_colz_available(SIFT_CC_ALG_LZ4);
         let (mut root, mut reused) = (INVALID_BLOCK_NUMBER, 0u64);
         let led = &*ledger;
@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
         if !out_p.is_null() {
             let recs = (*out_p).records;
             if !recs.is_null() {
-                sift_spool_rewind(recs);
+                sift_spool_rewind(recs.cast());
             }
         }
         if validate {
@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
             let mut npages: c_int = 0;
             derived_tree_shape_levels(
                 V4_BRANCH_CAP as i32,
-                GRANULE_DIR_LEVELS as i32,
+                GRANULE_DIR_LEVELS as c_int,
                 (*previous).nleaves,
                 count.as_mut_ptr(),
                 offset.as_mut_ptr(),
@@ -157,21 +157,21 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
             sift_rs_derived_v4_dir_write_cow(SiftRsDerivedV4DirWriteCowArgs {
                 host: &host,
                 ledger: &*ledger,
-                previous,
-                cur_ctx: ledger.cast_mut().cast::<c_void>(),
+                previous: previous,
+                cur_ctx: ledger.cast_mut().cast(),
                 cur_get: sift_derived_rec_get_try,
-                prev_ctx: previous.cast_mut().cast::<c_void>(),
+                prev_ctx: previous.cast_mut().cast(),
                 prev_get: if previous.is_null() {
                     None
                 } else {
                     Some(sift_derived_rec_get_try)
                 },
                 validate_only: validate,
-                root_branches,
+                root_branches: root_branches,
                 nroot_branches: nroot,
-                generation,
-                below,
-                allow_lz4,
+                generation: generation,
+                below: below,
+                allow_lz4: allow_lz4,
                 blocks_out: blocks,
                 nblocks_out: nblocks,
                 reused_out: &mut reused,

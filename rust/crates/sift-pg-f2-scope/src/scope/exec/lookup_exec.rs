@@ -1,4 +1,3 @@
-use super::lookup_dist::CountDistinctArgs;
 use crate::f2::scope::common::{
     Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, check_interrupts, read_agg_desc,
     read_spec_info, scope_rec_size, scope_rec_view,
@@ -23,64 +22,10 @@ use crate::shared::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-#[inline]
-fn slice_opt_ptr<T>(s: &[T]) -> *const T {
-    if s.is_empty() {
-        ptr::null()
-    } else {
-        s.as_ptr()
-    }
-}
 use sift_abi::{HostScope, PgCustomScanState, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::merge_lookup::SAGG_COUNT_DISTINCT;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_SKIP};
-struct ResolveAndFindBucketArgs<'a0, 'a1, 'a2> {
-    info: &'a0 ScopeSpecInfo,
-    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    ls: &'a1 LookupState,
-    sc: *mut HostScope,
-    keys: *const i64,
-    dim_slot: *const i32,
-    member_id: i64,
-    map_slot: i32,
-    mgrp: i32,
-    bucket: i32,
-    inexact: &'a2 mut bool,
-    err: *mut SiftErrBuf,
-}
-struct AccumDimSlotArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    sp: *const c_void,
-    info: &'a0 ScopeSpecInfo,
-    sc: *mut HostScope,
-    dx: *const c_void,
-    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    ls: &'a1 LookupState,
-    shape: SiftScopeShapeC,
-    rv: &'a2 crate::f2::scope::common::ScopeRecView,
-    dim_slot: &'a3 [i32; SIFT_SCOPE_DIMS_CAP],
-    member_id: i64,
-    bucket: i32,
-    member_seq: i32,
-    map_slot: i32,
-    attno: i32,
-    map_gen: u32,
-    inexact: &'a4 mut bool,
-    err: *mut SiftErrBuf,
-}
-struct AddCubeArgs<'a0, 'a1> {
-    sp: *const c_void,
-    info: &'a0 ScopeSpecInfo,
-    sc: *mut HostScope,
-    dx: *const c_void,
-    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    cube: *const SiftScopeCubeAccC,
-    member_id: i64,
-    bucket: i32,
-    is_member: bool,
-    inexact: &'a1 mut bool,
-    err: *mut SiftErrBuf,
-}
 impl LookupAccum {
     fn new(
         sp: *const c_void,
@@ -131,7 +76,11 @@ impl LookupAccum {
             let mut slot_grp = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
             let mut grp_rep = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
             if info.map_each {
-                sift_f2_scope_build_slot_groups(sp, slot_grp.as_mut_ptr(), grp_rep.as_mut_ptr());
+                sift_f2_scope_build_slot_groups(
+                    sp.cast(),
+                    slot_grp.as_mut_ptr(),
+                    grp_rep.as_mut_ptr(),
+                );
             }
             Some(Self {
                 key,
@@ -169,20 +118,18 @@ impl LookupAccum {
     }
     fn resolve_and_find_bucket(
         &mut self,
-        ResolveAndFindBucketArgs {
-            info,
-            ext,
-            ls,
-            sc,
-            keys,
-            dim_slot,
-            member_id,
-            map_slot,
-            mgrp,
-            bucket,
-            inexact,
-            err,
-        }: ResolveAndFindBucketArgs<'_, '_, '_>,
+        info: &ScopeSpecInfo,
+        ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
+        ls: &LookupState,
+        sc: *mut HostScope,
+        keys: *const i64,
+        dim_slot: *const i32,
+        member_id: i64,
+        map_slot: i32,
+        mgrp: i32,
+        bucket: i32,
+        inexact: &mut bool,
+        err: *mut SiftErrBuf,
     ) -> Result<Option<usize>, SiftStatus> {
         let mut lvals = core::mem::take(&mut self.lvals);
         let mut lnulls = core::mem::take(&mut self.lnulls);
@@ -232,45 +179,43 @@ impl LookupAccum {
     }
     fn accum_dim_slot(
         &mut self,
-        AccumDimSlotArgs {
-            sp,
-            info,
-            sc,
-            dx,
-            ext,
-            ls,
-            shape,
-            rv,
-            dim_slot,
-            member_id,
-            bucket,
-            member_seq,
-            map_slot,
-            attno,
-            map_gen,
-            inexact,
-            err,
-        }: AccumDimSlotArgs<'_, '_, '_, '_, '_>,
+        sp: *const sift_abi::handles::SiftAggSpec,
+        info: &ScopeSpecInfo,
+        sc: *mut HostScope,
+        dx: *const c_void,
+        ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
+        ls: &LookupState,
+        shape: SiftScopeShapeC,
+        rv: &crate::f2::scope::common::ScopeRecView,
+        dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
+        member_id: i64,
+        bucket: i32,
+        member_seq: i32,
+        map_slot: i32,
+        attno: i32,
+        map_gen: u32,
+        inexact: &mut bool,
+        err: *mut SiftErrBuf,
     ) -> Result<(), SiftStatus> {
         let mgrp = if map_slot >= 0 {
             self.slot_grp[map_slot as usize]
         } else {
             0
         };
-        let Some(b_idx) = self.resolve_and_find_bucket(ResolveAndFindBucketArgs {
+        let Some(b_idx) = self.resolve_and_find_bucket(
             info,
             ext,
             ls,
             sc,
-            keys: rv.keys,
-            dim_slot: dim_slot.as_ptr(),
+            rv.keys,
+            dim_slot.as_ptr(),
             member_id,
             map_slot,
             mgrp,
             bucket,
             inexact,
             err,
-        })?
+        )?
         else {
             return Ok(());
         };
@@ -321,19 +266,17 @@ impl LookupAccum {
     }
     fn add_cube(
         &mut self,
-        AddCubeArgs {
-            sp,
-            info,
-            sc,
-            dx,
-            ext,
-            cube,
-            member_id,
-            bucket,
-            is_member,
-            inexact,
-            err,
-        }: AddCubeArgs<'_, '_>,
+        sp: *const sift_abi::handles::SiftAggSpec,
+        info: &ScopeSpecInfo,
+        sc: *mut HostScope,
+        dx: *const c_void,
+        ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
+        cube: *const SiftScopeCubeAccC,
+        member_id: i64,
+        bucket: i32,
+        is_member: bool,
+        inexact: &mut bool,
+        err: *mut SiftErrBuf,
     ) -> Result<(), SiftStatus> {
         unsafe {
             let ls_ptr = pg_scope_ext_lookup_ptr(ext);
@@ -425,47 +368,17 @@ impl LookupAccum {
                             }
                             let att = i32::from(info.map_slots[s]);
                             if (*rv.gm.add(att as usize)).nn > 0 {
-                                self.accum_dim_slot(AccumDimSlotArgs {
-                                    sp,
-                                    info,
-                                    sc,
-                                    dx,
-                                    ext,
-                                    ls,
-                                    shape: c.shape,
-                                    rv: &rv,
-                                    dim_slot: &dim_slot,
-                                    member_id,
-                                    bucket,
-                                    member_seq,
-                                    map_slot: s as i32,
-                                    attno: att,
-                                    map_gen: mgen,
-                                    inexact,
-                                    err,
-                                })?;
+                                self.accum_dim_slot(
+                                    sp, info, sc, dx, ext, ls, c.shape, &rv, &dim_slot, member_id,
+                                    bucket, member_seq, s as i32, att, mgen, inexact, err,
+                                )?;
                             }
                         }
                     } else {
-                        self.accum_dim_slot(AccumDimSlotArgs {
-                            sp,
-                            info,
-                            sc,
-                            dx,
-                            ext,
-                            ls,
-                            shape: c.shape,
-                            rv: &rv,
-                            dim_slot: &dim_slot,
-                            member_id,
-                            bucket,
-                            member_seq,
-                            map_slot: -1,
-                            attno: 0,
-                            map_gen: 0,
-                            inexact,
-                            err,
-                        })?;
+                        self.accum_dim_slot(
+                            sp, info, sc, dx, ext, ls, c.shape, &rv, &dim_slot, member_id, bucket,
+                            member_seq, -1, 0, 0, inexact, err,
+                        )?;
                     }
                     if *inexact {
                         return Ok(());
@@ -491,20 +404,20 @@ impl LookupAccum {
                     if c.row_count <= lf.nnull {
                         continue;
                     }
-                    let Some(b_idx) = self.resolve_and_find_bucket(ResolveAndFindBucketArgs {
+                    let Some(b_idx) = self.resolve_and_find_bucket(
                         info,
                         ext,
                         ls,
                         sc,
-                        keys: ptr::null(),
-                        dim_slot: ptr::null(),
+                        ptr::null(),
+                        ptr::null(),
                         member_id,
-                        map_slot: s as i32,
-                        mgrp: self.slot_grp[s],
+                        s as i32,
+                        self.slot_grp[s],
                         bucket,
                         inexact,
                         err,
-                    })?
+                    )?
                     else {
                         if *inexact {
                             return Ok(());
@@ -525,20 +438,20 @@ impl LookupAccum {
                     }
                 }
             } else if is_member {
-                let Some(b_idx) = self.resolve_and_find_bucket(ResolveAndFindBucketArgs {
+                let Some(b_idx) = self.resolve_and_find_bucket(
                     info,
                     ext,
                     ls,
                     sc,
-                    keys: ptr::null(),
-                    dim_slot: ptr::null(),
+                    ptr::null(),
+                    ptr::null(),
                     member_id,
-                    map_slot: -1,
-                    mgrp: 0,
+                    -1,
+                    0,
                     bucket,
                     inexact,
                     err,
-                })?
+                )?
                 else {
                     return Ok(());
                 };
@@ -559,7 +472,7 @@ impl LookupAccum {
     }
     fn emit_all(
         &self,
-        sp: *const c_void,
+        sp: *const sift_abi::handles::SiftAggSpec,
         ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
         emit_fn: *const c_void,
         arg: *mut PgCustomScanState,
@@ -586,24 +499,32 @@ impl LookupAccum {
                     PgLookupEmitBucketArgs {
                         bucket: b.bucket,
                         member_id: b.member_id,
-                        dv: slice_opt_ptr(&b.dvals),
-                        dn: slice_opt_ptr(&b.dnulls),
-                        lv: slice_opt_ptr(&b.lvals),
-                        ln: slice_opt_ptr(&b.lnulls),
+                        dv: opt_ptr(&b.dvals),
+                        dn: opt_ptr(&b.dnulls),
+                        lv: opt_ptr(&b.lvals),
+                        ln: opt_ptr(&b.lnulls),
                         aggs: b.aggs.as_ptr(),
                         _emit_fn: emit_fn,
-                        arg,
-                        err
-                    }
+                        arg: arg,
+                        err: err,
+                    },
                 ));
             }
             SiftStatus::Ok
         }
     }
 }
+#[inline]
+fn opt_ptr<T>(v: &[T]) -> *const T {
+    if v.is_empty() {
+        ptr::null()
+    } else {
+        v.as_ptr()
+    }
+}
 #[derive(Debug)]
 pub struct SiftRsScopeLookupEmitArgs<'a0, 'a1> {
-    pub sp: *const c_void,
+    pub sp: *const sift_abi::handles::SiftAggSpec,
     pub sc: *mut HostScope,
     pub dx: *const c_void,
     pub ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
@@ -633,25 +554,15 @@ pub unsafe fn sift_rs_scope_lookup_emit(
     }: SiftRsScopeLookupEmitArgs<'_, '_>,
 ) -> SiftStatus {
     let mut info = ScopeSpecInfo::default();
-    unsafe { read_spec_info(sp, sc, &mut info) };
+    unsafe { read_spec_info(sp.cast(), sc, &mut info) };
     let mut inex = false;
-    let Some(mut acc) = LookupAccum::new(sp, &info, ext, key, grain, &mut inex) else {
+    let Some(mut acc) = LookupAccum::new(sp.cast(), &info, ext, key, grain, &mut inex) else {
         *inexact = inex;
         return SiftStatus::Ok;
     };
-    if let Err(st) = acc.add_cube(AddCubeArgs {
-        sp,
-        info: &info,
-        sc,
-        dx,
-        ext,
-        cube,
-        member_id: 0,
-        bucket,
-        is_member: false,
-        inexact: &mut inex,
-        err,
-    }) {
+    if let Err(st) = acc.add_cube(
+        sp, &info, sc, dx, ext, cube, 0, bucket, false, &mut inex, err,
+    ) {
         return st;
     }
     if inex {
@@ -659,18 +570,7 @@ pub unsafe fn sift_rs_scope_lookup_emit(
         return SiftStatus::Ok;
     }
     if acc.has_dist && !acc.buckets.is_empty() {
-        match acc.count_distinct(CountDistinctArgs {
-            sp,
-            info: &info,
-            sc,
-            dx,
-            ext,
-            cube,
-            bucket,
-            grain,
-            inexact: &mut inex,
-            err,
-        }) {
+        match acc.count_distinct(sp, &info, sc, dx, ext, cube, bucket, grain, &mut inex, err) {
             Ok(true) => {}
             Ok(false) => {
                 *inexact = inex;
@@ -716,19 +616,19 @@ unsafe extern "C" fn member_lookup_trampoline(
         }
         let acc = &mut *ctx.acc;
         let mut inex = *ctx.inexact;
-        if let Err(st) = acc.add_cube(AddCubeArgs {
-            sp: ctx.sp,
-            info: &ctx.info,
-            sc: ctx.sc,
-            dx: ctx.dx,
-            ext: ctx.ext,
+        if let Err(st) = acc.add_cube(
+            ctx.sp.cast(),
+            &ctx.info,
+            ctx.sc,
+            ctx.dx,
+            ctx.ext,
             cube,
-            member_id: eid,
+            eid,
             bucket,
-            is_member: true,
-            inexact: &mut inex,
-            err: ctx.err,
-        }) {
+            true,
+            &mut inex,
+            ctx.err,
+        ) {
             ctx.cb_status = st;
         }
         *ctx.inexact = inex;
@@ -737,7 +637,7 @@ unsafe extern "C" fn member_lookup_trampoline(
 #[derive(Debug)]
 pub struct SiftRsScopeLookupReadMemberArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub sc: *mut HostScope,
-    pub sp: *const c_void,
+    pub sp: *const sift_abi::handles::SiftAggSpec,
     pub dx: *const c_void,
     pub ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     pub grain: u32,
@@ -775,16 +675,17 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
 ) -> SiftStatus {
     unsafe {
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp, sc, &mut info);
+        read_spec_info(sp.cast(), sc, &mut info);
         let mut inex = false;
-        let Some(mut acc) = LookupAccum::new(sp, &info, ext, kdatum, grain, &mut inex) else {
+        let Some(mut acc) = LookupAccum::new(sp.cast(), &info, ext, kdatum, grain, &mut inex)
+        else {
             *inexact = inex;
             *ok_out = false;
             return SiftStatus::Ok;
         };
         if nkeys > 0 {
             let mut ctx = MemberLookupCbCtx {
-                sp,
+                sp: sp.cast(),
                 info,
                 sc,
                 dx,
@@ -804,7 +705,7 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
                 w,
                 key,
                 cb_fn: member_lookup_trampoline,
-                cb_arg: (&raw mut ctx).cast::<c_void>(),
+                cb_arg: (&raw mut ctx).cast(),
                 keys_read,
                 inexact,
                 fallback,

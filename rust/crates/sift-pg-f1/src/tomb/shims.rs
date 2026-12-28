@@ -3,7 +3,11 @@ use crate::store::host::{
 };
 use crate::store::shims::prelude::*;
 use sift_pg_base::pg_leaf;
-pub(crate) fn sift_f1lt_stats_add(stats: *mut c_void, live: i64, removed: i64) {
+pub(crate) fn sift_f1lt_stats_add(
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    live: i64,
+    removed: i64,
+) {
     let mut a = pg_leaf!(InspectRuntime; n0: 11, p0: stats, i0: live, i1: removed);
     unsafe { a.read() };
 }
@@ -20,11 +24,11 @@ pub(crate) fn sift_f1lt_visit_journal_phase(which: c_int) {
 }
 pub(crate) use crate::store::shims::prelude::f1lt_journal_test_note as sift_f1lt_journal_test_note;
 pub(crate) unsafe fn sift_f1lt_dir_segs(
-    dir: *const c_void,
+    dir: *const CSiftDirSnapshot,
     segs_out: &mut *const CSiftSegEntry,
 ) -> c_int {
     unsafe {
-        let s = &*(dir.cast::<CSiftDirSnapshot>());
+        let s = &*(dir);
         *segs_out = s.segs_ptr();
         s.nsegs
     }
@@ -32,19 +36,21 @@ pub(crate) unsafe fn sift_f1lt_dir_segs(
 pub(crate) fn sift_f1lt_srun_active(s: *const CTombSortRunSet) -> bool {
     unsafe { sift_srun_active(s.cast()) }
 }
-pub(crate) use crate::store::shims::prelude::{
-    f1lt_srun_add_rs as sift_f1lt_srun_add_try,
-    f1lt_srun_cur_chunk_rs as sift_f1lt_srun_cur_chunk_try,
-    f1lt_srun_cur_init_rs as sift_f1lt_srun_cur_init_try,
-    f1lt_srun_cur_next_rs as sift_f1lt_srun_cur_next_try,
-    f1lt_srun_cur_peek_rs as sift_f1lt_srun_cur_peek_try,
-    f1lt_srun_cur_seek_rs as sift_f1lt_srun_cur_seek_try,
-    f1lt_srun_range_rs as sift_f1lt_srun_range_try,
-};
-pub(crate) fn sift_f1lt_hotm_destroy(hotm: *mut c_void) {
+pub(crate) use crate::store::shims::prelude::f1lt_srun_add_rs as sift_f1lt_srun_add_try;
+pub(crate) use crate::store::shims::prelude::f1lt_srun_cur_chunk_rs as sift_f1lt_srun_cur_chunk_try;
+pub(crate) use crate::store::shims::prelude::f1lt_srun_cur_init_rs as sift_f1lt_srun_cur_init_try;
+pub(crate) use crate::store::shims::prelude::f1lt_srun_cur_next_rs as sift_f1lt_srun_cur_next_try;
+pub(crate) use crate::store::shims::prelude::f1lt_srun_cur_peek_rs as sift_f1lt_srun_cur_peek_try;
+pub(crate) use crate::store::shims::prelude::f1lt_srun_cur_seek_rs as sift_f1lt_srun_cur_seek_try;
+pub(crate) use crate::store::shims::prelude::f1lt_srun_range_rs as sift_f1lt_srun_range_try;
+pub(crate) fn sift_f1lt_hotm_destroy(hotm: *mut sift_abi::handles::HTAB) {
     unsafe { hash_destroy(hotm) };
 }
-pub(crate) unsafe fn sift_f1lt_hotm_find(hotm: *mut c_void, key: u64, pred_out: &mut u64) -> bool {
+pub(crate) unsafe fn sift_f1lt_hotm_find(
+    hotm: *mut sift_abi::handles::HTAB,
+    key: u64,
+    pred_out: *mut u64,
+) -> bool {
     unsafe {
         let mut a = pg_leaf!(InspectRuntime; n0: 9, p0: hotm, u0: key);
         a.read();
@@ -54,9 +60,8 @@ pub(crate) unsafe fn sift_f1lt_hotm_find(hotm: *mut c_void, key: u64, pred_out: 
         a.b0
     }
 }
-pub(crate) use crate::store::shims::prelude::{
-    f1lt_hotm_enter_rs as sift_f1lt_hotm_enter_try, f1lt_hotm_spill_rs as sift_f1lt_hotm_spill_try,
-};
+pub(crate) use crate::store::shims::prelude::f1lt_hotm_enter_rs as sift_f1lt_hotm_enter_try;
+pub(crate) use crate::store::shims::prelude::f1lt_hotm_spill_rs as sift_f1lt_hotm_spill_try;
 pub(crate) unsafe fn sift_f1lt_regrow_huge_try(
     cxt: *mut sift_abi::HostMemCtx,
     ptr_io: &mut *mut c_void,
@@ -71,11 +76,9 @@ pub(crate) unsafe fn sift_f1lt_regrow_huge_try(
     }
     st
 }
-pub(crate) use crate::store::shims::prelude::{
-    f1lt_read_tomb_hdr_rs as sift_f1lt_read_tomb_hdr_try,
-    f1lt_read_tomb_page_rs as sift_f1lt_read_tomb_page_try,
-    f1lt_tomb_table_count_rs as sift_f1lt_tomb_table_count_try,
-};
+pub(crate) use crate::store::shims::prelude::f1lt_read_tomb_hdr_rs as sift_f1lt_read_tomb_hdr_try;
+pub(crate) use crate::store::shims::prelude::f1lt_read_tomb_page_rs as sift_f1lt_read_tomb_page_try;
+pub(crate) use crate::store::shims::prelude::f1lt_tomb_table_count_rs as sift_f1lt_tomb_table_count_try;
 pub(crate) fn sift_f1lt_sync_mem_params(
     cache_limit: &mut u64,
     work_mem_kb: &mut u64,
@@ -210,10 +213,8 @@ pub(crate) fn sift_f1lt_ring_slot(ring: *mut u32) -> u32 {
     unsafe { a.read() };
     a.n1
 }
-pub(crate) use crate::store::shims::prelude::{
-    f1lt_jdir_read_page_rs as sift_f1lt_jdir_read_page_try,
-    f1lt_tomb_corrupt_cstr as sift_f1lt_tomb_corrupt_try,
-};
+pub(crate) use crate::store::shims::prelude::f1lt_jdir_read_page_rs as sift_f1lt_jdir_read_page_try;
+pub(crate) use crate::store::shims::prelude::f1lt_tomb_corrupt_cstr as sift_f1lt_tomb_corrupt_try;
 pub(crate) fn sift_f1tw_lock_try(
     rel: *mut sift_abi::HostRel,
     excl: bool,
@@ -224,15 +225,13 @@ pub(crate) fn sift_f1tw_lock_try(
 pub(crate) fn sift_f1tw_unlock(rel: *mut sift_abi::HostRel, excl: bool) {
     unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, excl);
 }
-pub(crate) use crate::store::shims::prelude::{
-    f1lt_tomb_corrupt_cstr as sift_f1tw_tomb_corrupt_try,
-    f1tw_prepare_dv2_rs as sift_f1tw_prepare_dv2_try,
-    f1tw_rewrite_alloc_hdr_rs as sift_f1tw_rewrite_alloc_hdr_try,
-    f1tw_rewrite_drain_and_publish_rs as sift_f1tw_rewrite_drain_and_publish_try,
-    f1tw_rewrite_finish_hdr_rs as sift_f1tw_rewrite_finish_hdr_try,
-    f1tw_rewrite_flush_page_rs as sift_f1tw_rewrite_flush_page_try,
-    f1tw_rewrite_keep_rs as sift_f1tw_rewrite_keep_try,
-};
+pub(crate) use crate::store::shims::prelude::f1lt_tomb_corrupt_cstr as sift_f1tw_tomb_corrupt_try;
+pub(crate) use crate::store::shims::prelude::f1tw_prepare_dv2_rs as sift_f1tw_prepare_dv2_try;
+pub(crate) use crate::store::shims::prelude::f1tw_rewrite_alloc_hdr_rs as sift_f1tw_rewrite_alloc_hdr_try;
+pub(crate) use crate::store::shims::prelude::f1tw_rewrite_drain_and_publish_rs as sift_f1tw_rewrite_drain_and_publish_try;
+pub(crate) use crate::store::shims::prelude::f1tw_rewrite_finish_hdr_rs as sift_f1tw_rewrite_finish_hdr_try;
+pub(crate) use crate::store::shims::prelude::f1tw_rewrite_flush_page_rs as sift_f1tw_rewrite_flush_page_try;
+pub(crate) use crate::store::shims::prelude::f1tw_rewrite_keep_rs as sift_f1tw_rewrite_keep_try;
 pub(crate) fn sift_cut_say_truncated(
     rel: *mut sift_abi::HostRel,
     what: *const c_char,

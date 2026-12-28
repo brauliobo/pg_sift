@@ -12,6 +12,8 @@ Hard ratchet gates (default mode exits 1 on any violation):
        (and fails if `postgres/` exists but 0 C defs were checked).
   (e3) Zero unguarded `#[unsafe(no_mangle)] extern "C" fn` exports with explicit panic/unwrap/expect/assert,
        and ratcheted ceiling on unguarded exports with unchecked slice indexing.
+  (e) Zero indexed `bag[]` slot accesses (`.p[0]`, `.u[0]`, `.i[0]`, `.b[0]`, `.w[0]`, `.s[0]`) in `rust/crates/*/src/**`.
+  (f) `*mut c_void` / `*const c_void` ratchet baseline (`scripts/check/rust-cvoid.baseline`): per-crate count may never grow.
 
 Audit report (`--audit`, exits 0 after printing full counts + top files):
   Prints full (a)-(d) and (e1)-(e3) breakdown with top files.
@@ -47,6 +49,9 @@ TRANSMUTE_RE = re.compile(
     r"\b(?:(?:core|std)::mem::transmute(?:_copy)?|mem::transmute(?:_copy)?|transmute(?:_copy)?\s*(?:::<|\())"
 )
 OFFSET_HELPER_RE = re.compile(r"\b(?:rd_off|wr_off|ptr_off(?:_mut)?)\b(?=\s*(?:\(|<|::\s*<))")
+BAG_SLOT_RE = re.compile(r"\.[puibws]\[\d+\]")
+CVOID_PTR_RE = re.compile(r"\*(?:mut|const)\s+(?:core::ffi::|std::ffi::|libc::)?c_void\b")
+CVOID_BASELINE_REL = "scripts/check/rust-cvoid.baseline"
 READ_WRITE_AT_RE = re.compile(r"\b(unsafe\s+)?fn\s+(read_at|write_at)\s*(?:<[^>]*>)?\s*\(")
 STATIC_MUT_RET_RE = re.compile(
     r"\bfn\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\("
@@ -184,7 +189,10 @@ def scan_rust_safety(root):
         "raw_read_write_at": [],
         "static_mut_ret": [],
         "rust_static_mut": [],
+        "bag_slot": [],
+        "c_void_ratchet": [],
     }
+    cvoid_counts = Counter()
     audit = {
         "opt_slice_calls": 0,
         "from_raw_parts_total": 0,
@@ -248,6 +256,13 @@ def scan_rust_safety(root):
         # (a) transmute / transmute_copy
         for m in TRANSMUTE_RE.finditer(clean):
             gates["transmute"].append({"file": rel, "line": line_of(m.start()), "detail": m.group(0).strip()})
+
+        # (e) indexed bag[] slot access (permanently banned = 0)
+        for m in BAG_SLOT_RE.finditer(clean):
+            gates["bag_slot"].append({"file": rel, "line": line_of(m.start()), "detail": f"banned indexed bag slot `{m.group(0)}`: use a named typed field"})
+
+        # (f) *c_void pointer count per crate (ratcheted against scripts/check/rust-cvoid.baseline)
+        cvoid_counts[crate] += len(CVOID_PTR_RE.findall(clean))
 
         # (b) raw byte-offset read_at / write_at pointer helpers
         for m in READ_WRITE_AT_RE.finditer(clean):
@@ -365,6 +380,27 @@ def scan_rust_safety(root):
                         "calls": p_hits[:6], "rust_importers": importers[:4],
                     })
 
+    baseline_path = root / CVOID_BASELINE_REL
+    audit["c_void_by_crate"] = dict(sorted((k, v) for k, v in cvoid_counts.items() if v > 0))
+    audit["c_void_total"] = sum(cvoid_counts.values())
+    if baseline_path.is_file():
+        baseline = {}
+        for line in baseline_path.read_text(encoding="utf-8").splitlines():
+            s = line.strip()
+            if not s or s.startswith("#"):
+                continue
+            parts_b = s.split()
+            if len(parts_b) == 2:
+                baseline[parts_b[0]] = int(parts_b[1])
+        for crate_name, cnt in sorted(cvoid_counts.items()):
+            limit = baseline.get(crate_name, 0)
+            if cnt > limit:
+                gates["c_void_ratchet"].append({
+                    "file": f"rust/crates/{crate_name}/src",
+                    "line": 1,
+                    "detail": f"*c_void count grew from {limit} to {cnt} (ratchet baseline {CVOID_BASELINE_REL})",
+                })
+
     return gates, audit
 
 
@@ -376,6 +412,8 @@ def print_audit(gates, audit, elapsed):
         ("offset_helper", "(b2) raw offset helpers"),
         ("static_mut_ret", "(c) &'static mut returned by fn (FFI crates)"),
         ("rust_static_mut", "(d) Rust-owned static mut"),
+        ("bag_slot", "(e) indexed bag[] slots"),
+        ("c_void_ratchet", "(f) *c_void ratchet baseline"),
     ]
     for key, label in labels:
         items = gates[key]
@@ -460,12 +498,15 @@ def run_selftest():
             "void *bad_alloc_hook(int n) { return palloc(n); }\n",
             encoding="utf-8",
         )
+        (root / "scripts/check").mkdir(parents=True)
+        (root / CVOID_BASELINE_REL).write_text("# crate max_cvoid\nsift-ffi 1\n", encoding="utf-8")
         (root / "rust/crates/sift-ffi/src/lib.rs").write_text(
             'unsafe extern "C" { fn bad_err_hook(x: i32) -> i32; fn bad_alloc_hook(n: i32) -> *mut u8; }\n'
             "pub static mut BAD_GLOBAL: u32 = 0;\n"
             "pub unsafe fn bad_xform(x: u32) -> f32 { core::mem::transmute(x) }\n"
             "pub unsafe fn read_at(base: *const u8, off: usize) -> u32 { *(base.add(off) as *const u32) }\n"
             "pub unsafe fn leak_ref(p: *mut u32) -> Option<&'static mut u32> { Some(&mut *p) }\n"
+            "pub fn bad_bag(a: &Req, p: *mut c_void, q: *const core::ffi::c_void) { let _ = (a.p[0], p, q); }\n"
             '#[unsafe(no_mangle)] pub unsafe extern "C" fn bad_exp(p: *const u8, n: usize) -> u8 {\n'
             "    let s = core::slice::from_raw_parts(p, n);\n"
             "    s.first().copied().unwrap()\n}\n",
@@ -477,12 +518,14 @@ def run_selftest():
         assert len(gates["raw_read_write_at"]) == 1, f"missed read_at: {gates}"
         assert len(gates["static_mut_ret"]) == 1, f"missed &'static mut: {gates}"
         assert len(gates["rust_static_mut"]) == 1, f"missed static mut: {gates}"
+        assert len(gates["bag_slot"]) == 1, f"missed bag_slot: {gates}"
+        assert len(gates["c_void_ratchet"]) == 1, f"missed c_void_ratchet: {gates}"
         assert len(audit["from_raw_parts_unguarded"]) == 1, f"missed unguarded from_raw_parts: {audit}"
         assert len(audit["c_hooks_direct_err"]) == 1 and audit["c_hooks_direct_err"][0]["symbol"] == "bad_err_hook", f"missed C direct err: {audit}"
         assert len(audit["c_hooks_pg_throw"]) == 1 and audit["c_hooks_pg_throw"][0]["symbol"] == "bad_alloc_hook", f"missed C pg throw: {audit}"
         assert len(audit["unguarded_exports_panic_ops"]) == 1 and audit["unguarded_exports_panic_ops"][0]["fn"] == "bad_exp", f"missed unguarded export: {audit}"
 
-    print("rust-ffi-safety: selftest passed (offset helpers, transmute, read_at, &'static mut, static mut, from_raw_parts, C PG_TRY, unguarded exports)")
+    print("rust-ffi-safety: selftest passed (offset helpers, transmute, read_at, &'static mut, static mut, bag_slot, c_void_ratchet, from_raw_parts, C PG_TRY, unguarded exports)")
     return 0
 
 
@@ -503,6 +546,7 @@ def main():
     ap.add_argument("--selftest", action="store_true", help="run self-test suite")
     ap.add_argument("--audit", action="store_true", help="print full audit report (exits 0)")
     ap.add_argument("--json", action="store_true", help="emit JSON report")
+    ap.add_argument("--update-cvoid-baseline", action="store_true", help="write current per-crate *c_void counts to baseline")
     ap.add_argument("--root", default=None, help="repository root (default: auto-detect)")
     args = ap.parse_args()
     if args.selftest:
@@ -511,6 +555,13 @@ def main():
     t0 = time.monotonic()
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[2]
     gates, audit = scan_rust_safety(root)
+    if args.update_cvoid_baseline:
+        rows = ["# Permanent per-crate *c_void ratchet baseline (only lower; never raise)."]
+        for k, v in sorted(audit["c_void_by_crate"].items()):
+            rows.append(f"{k}\t{v}")
+        (root / CVOID_BASELINE_REL).write_text("\n".join(rows) + "\n", encoding="utf-8")
+        print(f"Updated {CVOID_BASELINE_REL}: {audit['c_void_total']} total *c_void across {len(audit['c_void_by_crate'])} crates")
+        return 0
     ratchet_errs = check_ratchets(root, audit)
     elapsed = time.monotonic() - t0
 
@@ -530,7 +581,8 @@ def main():
     print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) "
           f"(transmute={len(gates['transmute'])}, raw_read_write_at={len(gates['raw_read_write_at'])}, "
           f"offset_helper={len(gates['offset_helper'])}, static_mut_ret={len(gates['static_mut_ret'])}, "
-          f"rust_static_mut={len(gates['rust_static_mut'])}, "
+          f"rust_static_mut={len(gates['rust_static_mut'])}, bag_slot={len(gates['bag_slot'])}, "
+          f"c_void_ratchet={len(gates['c_void_ratchet'])}, c_void_total={audit['c_void_total']}, "
           f"e1_raw_parts={len(audit['from_raw_parts_unguarded'])}/{RATCHET_CEILINGS['from_raw_parts_unguarded']}, "
           f"e2_direct={len(audit['c_hooks_direct_err'])}/{RATCHET_CEILINGS['c_hooks_direct_err']}, "
           f"e2_throw={len(audit['c_hooks_pg_throw'])}/{RATCHET_CEILINGS['c_hooks_pg_throw']}, "

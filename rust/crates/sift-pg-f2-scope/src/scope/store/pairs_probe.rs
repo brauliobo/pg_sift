@@ -4,7 +4,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::host_result;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 pub struct CSiftPartGidxMap {
@@ -38,31 +37,32 @@ use crate::scope::store::dims::lin_rt::sift_f2b_hook_gen_map_find;
 pub extern "C" fn sift_f2s_int_type(oid: u32) -> bool {
     oid == INT2OID || oid == INT4OID || oid == INT8OID
 }
-pub(crate) use super::pairs_rt::{
-    sift_f2b_hook_key_map_run as sift_rs_f2b_key_map,
-    sift_f2b_hook_object_pairs_run as sift_rs_f2b_object_pairs,
-};
+pub(crate) use super::pairs_rt::sift_f2b_hook_key_map_run as sift_rs_f2b_key_map;
+pub(crate) use super::pairs_rt::sift_f2b_hook_object_pairs_run as sift_rs_f2b_object_pairs;
 /* ---- 2. probe.c ---- */
 pub(crate) unsafe fn sift_f2s_pair_bytes(pm: *const c_void) -> usize {
     unsafe { sift_f2b_hook_pair_bytes(pm.cast()) }
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_f2s_pair_fold(pm: *const c_void, begin: bool) {
+pub unsafe extern "C" fn sift_f2s_pair_fold(
+    pm: *const sift_abi::handles::SiftScopePairMap,
+    begin: bool,
+) {
     unsafe { sift_f2b_hook_pair_fold_run(pm.cast(), begin) };
 }
-pub(crate) use super::pair_pages_rt::{
-    sift_f2b_hook_build_pairs_run as sift_rs_f2b_build_pairs,
-    sift_f2b_hook_pair_attach_run as sift_rs_f2b_pair_attach,
-    sift_f2b_hook_pair_pages_run as sift_rs_f2b_pair_pages,
-    sift_f2b_hook_pair_share_run as sift_rs_f2b_pair_share,
-};
+pub(crate) use super::pair_pages_rt::sift_f2b_hook_build_pairs_run as sift_rs_f2b_build_pairs;
+pub(crate) use super::pair_pages_rt::sift_f2b_hook_pair_attach_run as sift_rs_f2b_pair_attach;
+pub(crate) use super::pair_pages_rt::sift_f2b_hook_pair_pages_run as sift_rs_f2b_pair_pages;
+pub(crate) use super::pair_pages_rt::sift_f2b_hook_pair_share_run as sift_rs_f2b_pair_share;
 /* ---- 3. build_fused_par.c ---- */
 pub(crate) unsafe fn sift_rs_f2b_fuse_parts_gen_map(
     parts: *const CSiftScopePartMapEntry,
     nparts: u32,
     gm: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_f2b_hook_gen_map_init_put(gm.cast(), parts, nparts)) }
+    crate::guard::call_host(|eb| unsafe {
+        sift_f2b_hook_gen_map_init_put(gm.cast(), parts, nparts, eb)
+    })
 }
 pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -141,10 +141,8 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub(crate) use super::fuse_rt::{
-    sift_f2b_hook_fuse_par_cleanup_run as sift_rs_f2b_fuse_par_cleanup,
-    sift_f2b_hook_fuse_par_leader_run as sift_rs_f2b_fuse_par_leader,
-    sift_f2b_hook_fuse_par_worker_run as sift_rs_f2b_fuse_par_worker,
-    sift_f2b_hook_fuse_srcs_close_run as sift_rs_f2b_fuse_srcs_close,
-    sift_f2b_hook_fuse_srcs_open_run as sift_rs_f2b_fuse_srcs_open,
-};
+pub(crate) use super::fuse_rt::sift_f2b_hook_fuse_par_cleanup_run as sift_rs_f2b_fuse_par_cleanup;
+pub(crate) use super::fuse_rt::sift_f2b_hook_fuse_par_leader_run as sift_rs_f2b_fuse_par_leader;
+pub(crate) use super::fuse_rt::sift_f2b_hook_fuse_par_worker_run as sift_rs_f2b_fuse_par_worker;
+pub(crate) use super::fuse_rt::sift_f2b_hook_fuse_srcs_close_run as sift_rs_f2b_fuse_srcs_close;
+pub(crate) use super::fuse_rt::sift_f2b_hook_fuse_srcs_open_run as sift_rs_f2b_fuse_srcs_open;

@@ -50,14 +50,7 @@ fn choose_plan(
         sift_test_col_pick_random.store(0, Ordering::Relaxed);
         sift_test_col_pick_spool_bytes.store(0, Ordering::Relaxed);
     }
-    let mut init = btree_reuse::BeginRebuild {
-        arg0: heap.cast(),
-        arg1: index.cast(),
-        arg2: info,
-        flag0: sift_col_build_source.load(core::sync::atomic::Ordering::Relaxed)
-            == SIFT_BUILD_SOURCE_HEAP,
-        ..Default::default()
-    };
+    let mut init = sift_pg_base::req!(btree_reuse::BeginRebuild; arg0: heap.cast(), arg1: index.cast(), arg2: info, flag0: sift_col_build_source.load(core::sync::atomic::Ordering::Relaxed) == SIFT_BUILD_SOURCE_HEAP);
     unsafe { init.execute() }?;
     let (plan_cx, caller, bp, hblks, rows, sp_leaves, early_ret, key_cut) = (
         init.arg3.cast::<HostMemCtx>(),
@@ -87,12 +80,7 @@ fn choose_plan(
     let mut old_blocks = 0u32;
     let mut old_refusal: *const c_char = ptr::null();
     if !heap_only {
-        let mut o = btree_reuse::OldIndex {
-            arg0: heap.cast(),
-            arg1: index.cast(),
-            arg2: info,
-            ..Default::default()
-        };
+        let mut o = sift_pg_base::req!(btree_reuse::OldIndex; arg0: heap.cast(), arg1: index.cast(), arg2: info);
         unsafe { o.execute() }?;
         plan.old = o.arg3;
         old_rows = o.value0;
@@ -119,15 +107,7 @@ fn choose_plan(
     let (mut bt_measured, mut heap_priced, mut ranges, mut no_room) = (false, false, false, false);
     let (mut heap_us, mut heap_mb, mut room_mb) = (0.0, 0.0, 0.0);
     if key_cut && !bt_ban {
-        let mut bc = btree_reuse::ReusePlan {
-            arg0: heap.cast(),
-            arg1: index.cast(),
-            arg2: info,
-            arg3: caller.cast(),
-            value0: u64::from(hblks),
-            value1: rows,
-            ..Default::default()
-        };
+        let mut bc = sift_pg_base::req!(btree_reuse::ReusePlan; arg0: heap.cast(), arg1: index.cast(), arg2: info, arg3: caller.cast(), value0: u64::from(hblks), value1: rows);
         bc.value2 = unsafe { sift_rs_colb_budget(1) } as u64;
         bc.number0 = i64::from(bp);
         bc.metric0 = old_us;
@@ -137,10 +117,7 @@ fn choose_plan(
         plan.bt_owned = btree;
         btrees = bc.arg5.cast();
         if !btree.is_null() {
-            let mut bi = btree_reuse::ReuseName {
-                arg0: btree,
-                ..Default::default()
-            };
+            let mut bi = sift_pg_base::req!(btree_reuse::ReuseName; arg0: btree);
             unsafe { bi.execute() }?;
             bt_name = bi.arg1.cast();
             bt_reads = f64::from_bits(bi.value0);
@@ -201,35 +178,20 @@ fn choose_plan(
                 sp_leaves,
             })
         };
-        let mut say = btree_reuse::FinalName {
-            arg0: index.cast(),
-            arg1: det_s.cast(),
-            arg2: bt_name.cast_mut().cast(),
-            number0: i64::from(plan.source),
-            flag0: no_room,
-            ..Default::default()
-        };
+        let mut say = sift_pg_base::req!(btree_reuse::FinalName; arg0: index.cast(), arg1: det_s.cast(), arg2: bt_name.cast_mut().cast(), number0: i64::from(plan.source), flag0: no_room);
         say.metric0 = heap_mb;
         say.metric1 = room_mb;
         unsafe { say.execute() }?;
     }
-    let mut fin = btree_reuse::PrepareBuild {
-        arg0: caller.cast(),
-        arg1: plan_cx.cast(),
-        ..Default::default()
-    };
+    let mut fin =
+        sift_pg_base::req!(btree_reuse::PrepareBuild; arg0: caller.cast(), arg1: plan_cx.cast());
     unsafe { fin.execute() }?;
     #[cfg(feature = "testing")]
     sift_test_col_build_source_used.store(plan.source, Ordering::Relaxed);
     Ok(plan)
 }
 fn close_plan(plan: &ChosenPlan) -> Result<(), SiftError> {
-    let mut c = btree_reuse::CloseIndexes {
-        arg0: plan.old,
-        arg1: plan.cx.cast(),
-        arg2: plan.bt_owned,
-        ..Default::default()
-    };
+    let mut c = sift_pg_base::req!(btree_reuse::CloseIndexes; arg0: plan.old, arg1: plan.cx.cast(), arg2: plan.bt_owned);
     unsafe { c.execute() }
 }
 pub(crate) fn ambuild_impl(
@@ -243,23 +205,11 @@ pub(crate) fn ambuild_impl(
     let mut res: *mut c_void = ptr::null_mut();
     let run_res = (|| -> Result<(), SiftError> {
         if plan.source == COLB_OLD {
-            let mut ob = btree_reuse::BuildOld {
-                arg0: heap.cast(),
-                arg1: index.cast(),
-                arg2: plan.old,
-                ..Default::default()
-            };
+            let mut ob = sift_pg_base::req!(btree_reuse::BuildOld; arg0: heap.cast(), arg1: index.cast(), arg2: plan.old);
             unsafe { ob.execute() }?;
             res = ob.arg3;
         } else if plan.source == COLB_BTREE && plan.participants > 1 {
-            let mut pb = btree_reuse::BuildBtree {
-                arg0: heap.cast(),
-                arg1: index.cast(),
-                arg2: info,
-                arg3: plan.btree,
-                number0: i64::from(plan.participants - 1),
-                ..Default::default()
-            };
+            let mut pb = sift_pg_base::req!(btree_reuse::BuildBtree; arg0: heap.cast(), arg1: index.cast(), arg2: info, arg3: plan.btree, number0: i64::from(plan.participants - 1));
             unsafe { pb.execute() }?;
             res = pb.arg4;
         } else if plan.source == COLB_HEAP && build.parallel_workers > 0 && !build.journal_empty {

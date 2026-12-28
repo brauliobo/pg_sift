@@ -3,14 +3,15 @@ use crate::f2::gcache::CStrCell;
 use crate::leaf::mvcc::vis_rel;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::handles::SiftPendDelIndex;
 use sift_pg_base::pg::frame::pg_result_out;
 /* ---- MVCC visibility ---- */
 pub unsafe extern "C" fn sift_tbl_f2_vis_begin(
-    v: *mut c_void,
+    v: *mut sift_abi::handles::SiftTblVis,
     rel: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
 ) {
-    unsafe { crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(v, rel, snap) }
+    unsafe { crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(v.cast(), rel, snap) }
 }
 pub unsafe fn sift_tbl_f2_delta_visible(v: *mut c_void, xmin: u32, cid: u32) -> bool {
     unsafe { crate::f2::mvcc::sift_rs_tbl_f2_delta_visible(v, xmin, cid) }
@@ -20,11 +21,12 @@ pub unsafe extern "C" fn sift_tbl_f2_pending_index_head(
     part_id: u64,
     pd_head: u32,
     snap: *mut sift_abi::HostSnap,
-) -> *mut c_void {
+) -> *mut SiftPendDelIndex {
     unsafe {
         crate::common::tbl_pg_ptr(rel, || {
             crate::leaf::mvcc::pending_index_head_res(rel, part_id, pd_head, snap)
         })
+        .cast()
     }
 }
 pub unsafe fn sift_tbl_f2_vis_row(
@@ -34,7 +36,7 @@ pub unsafe fn sift_tbl_f2_vis_row(
     pdel: *const c_void,
 ) -> bool {
     unsafe {
-        let rel = vis_rel(v);
+        let rel = vis_rel(v.cast());
         rs_out(rel.cast(), false, |out, eb| {
             crate::f2::mvcc::sift_rs_tbl_f2_vis_row(v, gb, row, pdel, out, eb)
         })
@@ -47,7 +49,7 @@ pub unsafe fn sift_tbl_f2_vis_granule(
     sel: *mut u64,
 ) -> u16 {
     unsafe {
-        let rel = vis_rel(v);
+        let rel = vis_rel(v.cast());
         crate::common::tbl_pg_out(rel.cast(), 0u16, |out| {
             crate::f2::mvcc::sift_rs_tbl_f2_vis_granule(v, gb, pdel, sel, out)
         })
@@ -79,12 +81,12 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_satisfies_snapshot(
 pub unsafe extern "C" fn sift_f2_gcache_get(
     rel: *mut sift_abi::HostRel,
     store: *mut crate::types::CSiftF2Store,
-    pin: *mut c_void,
+    pin: *mut sift_abi::handles::SiftF2PartPin,
     g: u32,
 ) -> *mut c_void {
     unsafe {
         pg_result_out(rel, ptr::null_mut(), |out| {
-            crate::f2::gcache::sift_rs_f2_gcache_get(rel, store, pin, g, out)
+            crate::f2::gcache::sift_rs_f2_gcache_get(rel, store, pin.cast(), g, out)
         })
     }
 }

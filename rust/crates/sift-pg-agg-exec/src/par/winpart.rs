@@ -663,7 +663,7 @@ fn snapshot(fm: &FuncMeta, s: &WinFold, v: &mut CSiftWinVal, ok: &mut bool) -> b
 pub unsafe extern "C" fn sift_par_win_run(
     sp: *const CSiftParWinSpec,
     it: *const CSiftParWinItem,
-    err: *mut c_void,
+    err: *mut sift_abi::handles::SiftErr,
 ) -> bool {
     unsafe {
         let (spec, item) = (&*sp, &*it);
@@ -683,13 +683,13 @@ pub unsafe extern "C" fn sift_par_win_run(
                 if fm.kind <= SWIN_DENSE_RANK {
                     p.run_ranks(f, &fm);
                 } else if fm.rows_frame {
-                    if !p.run_framed_rows_bounded(f, &fm, err) {
+                    if !p.run_framed_rows_bounded(f, &fm, err.cast()) {
                         return false;
                     }
                 } else if fm.kind <= SWIN_FIRST_VALUE {
                     p.run_shifted(f, &fm);
                 } else {
-                    if !p.run_framed(f, &fm, err) {
+                    if !p.run_framed(f, &fm, err.cast()) {
                         return false;
                     }
                 }

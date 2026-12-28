@@ -22,9 +22,9 @@ pub(super) static TABLE: EngineHost = EngineHost {
     #[cfg(feature = "host-pg")]
     pg_drop_owned_slot: crate::agg::plan::join::pg::pg_drop_owned_slot,
     #[cfg(feature = "host-pg")]
-    ptr_at: c_prims::ptr_at,
+    ptr_at: |p, o| unsafe { c_prims::ptr_at(p.cast(), o) },
     #[cfg(feature = "host-pg")]
-    quar_host_view: pg_entry::quar_host_view,
+    quar_host_view: |a0, a1| unsafe { pg_entry::quar_host_view(a0.cast(), a1) },
     #[cfg(feature = "host-pg")]
     sift_col_wbuf_lookup_ok: |def, p| unsafe {
         point_scope::sift_col_wbuf_lookup_ok(def, p.cast())

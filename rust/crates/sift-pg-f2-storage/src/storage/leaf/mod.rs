@@ -1,12 +1,58 @@
+#[doc(hidden)]
+pub(crate) trait LeafArg<T> {
+    fn into_leaf_arg(self) -> T;
+}
+macro_rules! impl_leaf_arg_id {
+    ($($t:ty),*) => {
+        $(impl LeafArg<$t> for $t {
+            #[inline(always)]
+            fn into_leaf_arg(self) -> $t { self }
+        }
+        impl LeafArg<*mut $t> for &mut $t {
+            #[inline(always)]
+            fn into_leaf_arg(self) -> *mut $t { self }
+        })*
+    };
+}
+impl_leaf_arg_id!(bool, i32, u32, i64, u64, f64);
+impl<T, U> LeafArg<*mut U> for *mut T {
+    #[inline(always)]
+    fn into_leaf_arg(self) -> *mut U {
+        self.cast()
+    }
+}
+impl<T, U> LeafArg<*const U> for *mut T {
+    #[inline(always)]
+    fn into_leaf_arg(self) -> *const U {
+        self.cast()
+    }
+}
+impl<T, U> LeafArg<*mut *mut U> for &mut *mut T {
+    #[inline(always)]
+    fn into_leaf_arg(self) -> *mut *mut U {
+        (self as *mut *mut T).cast()
+    }
+}
+impl<T, U> LeafArg<*mut *const U> for &mut *mut T {
+    #[inline(always)]
+    fn into_leaf_arg(self) -> *mut *const U {
+        (self as *mut *mut T).cast()
+    }
+}
 macro_rules! leaf_request {
-    ($name:ident $(($($input:ident: $param:ty),*))?, $function:ident, $($mode:ident $field:ident: $ty:ty),*) => {
+    ($name:ident $(($($input:ident),*))?, $function:ident, $($mode:ident $field:ident: $ty:ty),*) => {
         #[derive(Default, Debug, Clone, Copy)]
         pub struct $name {
             $(pub $field: $ty,)*
         }
+        #[allow(non_snake_case, unused_macros)]
+        macro_rules! $name {
+            $(($field) => { $ty };)*
+            (@_empty) => {};
+        }
         impl $name {
             $(
-                pub fn new($($input: $param),*) -> Self {
+                pub fn new($($input: $name!($input)),*) -> Self {
                     Self { $($input,)* ..Self::default() }
                 }
             )?
@@ -21,7 +67,14 @@ macro_rules! leaf_request {
             }
             #[inline]
             pub unsafe fn call(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-                unsafe { $function($(sift_pg_base::pg_leaf!(@arg $mode self $field),)* err) }
+                unsafe {
+                    $function(
+                        $($crate::f2::storage::leaf::LeafArg::into_leaf_arg(
+                            sift_pg_base::pg_leaf!(@arg $mode self $field),
+                        ),)*
+                        err,
+                    )
+                }
             }
         }
     };
@@ -32,272 +85,67 @@ pub mod primitives;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
-#[derive(Copy, Clone, Debug)]
-pub struct F2AggLeafArgs {
-    pub p: [*mut c_void; 10],
-    pub u: [u64; 8],
-    pub i: [i64; 4],
-    pub w: [u32; 6],
-    pub s: [i32; 4],
-    pub f: [f64; 4],
-    pub b: [bool; 6],
-}
-impl Default for F2AggLeafArgs {
-    #[inline]
-    fn default() -> Self {
-        Self {
-            p: [ptr::null_mut(); 10],
-            u: [0; 8],
-            i: [0; 4],
-            w: [0; 6],
-            s: [0; 4],
-            f: [0.0; 4],
-            b: [false; 6],
-        }
-    }
-}
-impl F2AggLeafArgs {
-    #[inline]
-    pub fn ws(w0: u32, s0: i32) -> Self {
-        let mut a = Self::default();
-        a.w[0] = w0;
-        a.s[0] = s0;
-        a
-    }
-    sift_pg_base::frame_pointers!();
-    #[inline]
-    pub fn ws_arr<const N: usize>(mut self, ws: [u32; N]) -> Self {
-        self.w[..N].copy_from_slice(&ws);
-        self
-    }
-    #[inline]
-    pub fn ss_arr<const N: usize>(mut self, ss: [i32; N]) -> Self {
-        self.s[..N].copy_from_slice(&ss);
-        self
-    }
-    #[inline]
-    pub fn us_arr<const N: usize>(mut self, us: [u64; N]) -> Self {
-        self.u[..N].copy_from_slice(&us);
-        self
-    }
-    #[inline]
-    pub fn is_arr<const N: usize>(mut self, is: [i64; N]) -> Self {
-        self.i[..N].copy_from_slice(&is);
-        self
-    }
-    #[inline]
-    pub fn fs_arr<const N: usize>(mut self, fs: [f64; N]) -> Self {
-        self.f[..N].copy_from_slice(&fs);
-        self
-    }
-    #[inline]
-    pub fn bs_arr<const N: usize>(mut self, bs: [bool; N]) -> Self {
-        self.b[..N].copy_from_slice(&bs);
-        self
-    }
-    #[inline]
-    pub unsafe fn run_a(mut self, op: u32, err: *mut SiftErrBuf) -> (SiftStatus, Self) {
-        let st = unsafe { call_a(op, &mut self, err) };
-        (st, self)
-    }
-    #[inline]
-    pub unsafe fn run_b(mut self, op: u32, err: *mut SiftErrBuf) -> (SiftStatus, Self) {
-        let st = unsafe { call_b(op, &mut self, err) };
-        (st, self)
-    }
-    #[inline]
-    pub unsafe fn run_c(mut self, op: u32, err: *mut SiftErrBuf) -> (SiftStatus, Self) {
-        let st = unsafe { call_c(op, &mut self, err) };
-        (st, self)
-    }
-    #[inline]
-    pub unsafe fn ptr_a<T>(self, op: u32, err: *mut SiftErrBuf) -> *mut T {
-        let (st, a) = unsafe { self.run_a(op, err) };
-        if st == SiftStatus::Ok {
-            a.p[0].cast()
-        } else {
-            ptr::null_mut()
-        }
-    }
-    #[inline]
-    pub unsafe fn ptr_b<T>(self, op: u32, err: &mut SiftErrBuf) -> *mut T {
-        let (st, a) = unsafe { self.run_b(op, err) };
-        if st == SiftStatus::Ok {
-            a.p[0].cast()
-        } else {
-            ptr::null_mut()
-        }
-    }
-    #[inline]
-    pub unsafe fn ok_b(self, op: u32, err: &mut SiftErrBuf) -> bool {
-        let (st, a) = unsafe { self.run_b(op, err) };
-        st == SiftStatus::Ok && a.b[0]
-    }
-    #[inline]
-    pub unsafe fn ok_c(self, op: u32, err: &mut SiftErrBuf) -> bool {
-        let (st, a) = unsafe { self.run_c(op, err) };
-        st == SiftStatus::Ok && a.b[0]
-    }
-    #[inline]
-    pub unsafe fn qa(self, op: u32) -> Self {
-        unsafe { self.run_a(op, ptr::null_mut()).1 }
-    }
-    #[inline]
-    pub unsafe fn qb(self, op: u32) -> Self {
-        unsafe { self.run_b(op, ptr::null_mut()).1 }
-    }
-    #[inline]
-    pub unsafe fn qc(self, op: u32) -> Self {
-        unsafe { self.run_c(op, ptr::null_mut()).1 }
-    }
-}
-#[inline]
-pub unsafe fn la(
-    op: u32,
-    w0: u32,
-    s0: i32,
-    ps: &[*mut c_void],
-    err: &mut SiftErrBuf,
-) -> (SiftStatus, F2AggLeafArgs) {
-    let mut a = F2AggLeafArgs::ws(w0, s0);
-    a.p[..ps.len()].copy_from_slice(ps);
-    unsafe { a.run_a(op, err) }
-}
-#[inline]
-pub unsafe fn lb(
-    op: u32,
-    w0: u32,
-    s0: i32,
-    ps: &[*mut c_void],
-    err: *mut SiftErrBuf,
-) -> (SiftStatus, F2AggLeafArgs) {
-    let mut a = F2AggLeafArgs::ws(w0, s0);
-    a.p[..ps.len()].copy_from_slice(ps);
-    unsafe { a.run_b(op, err) }
-}
-#[inline]
-pub unsafe fn lc(
-    op: u32,
-    w0: u32,
-    s0: i32,
-    ps: &[*mut c_void],
-    err: *mut SiftErrBuf,
-) -> (SiftStatus, F2AggLeafArgs) {
-    let mut a = F2AggLeafArgs::ws(w0, s0);
-    a.p[..ps.len()].copy_from_slice(ps);
-    unsafe { a.run_c(op, err) }
-}
-#[inline]
-pub unsafe fn qb(op: u32, w0: u32, s0: i32, ps: &[*mut c_void]) -> F2AggLeafArgs {
-    unsafe { lb(op, w0, s0, ps, ptr::null_mut()).1 }
-}
-#[inline]
-pub unsafe fn qc(op: u32, w0: u32, s0: i32, ps: &[*mut c_void]) -> F2AggLeafArgs {
-    unsafe { lc(op, w0, s0, ps, ptr::null_mut()).1 }
-}
 #[inline]
 pub unsafe fn pg_slot_getattr(
     slot: *mut sift_abi::HostSlot,
     att: i32,
     err: *mut SiftErrBuf,
 ) -> (SiftStatus, u64, bool) {
-    let (st, r) = unsafe {
-        F2AggLeafArgs::default()
-            .ws_arr([2])
-            .ss_arr([7, att])
-            .ptrs((slot,))
-            .run_c(201, err)
-    };
-    (st, r.u[0], r.b[0])
+    let (status, result) =
+        unsafe { custom_scan::SlotGetattr::new(att, slot.cast()).with_status(err) };
+    (status, result.value0, result.flag0)
 }
 #[inline]
-pub unsafe fn pg_init_expr_at(exprs: *const PgList, idx: i32, ps: *mut c_void) -> *mut c_void {
+pub unsafe fn pg_init_expr_at(
+    exprs: *const PgList,
+    idx: i32,
+    ps: *mut sift_abi::handles::PlanState,
+) -> *mut c_void {
+    let e = unsafe { pg_list_nth(exprs, idx) };
     unsafe {
-        let e = pg_list_nth(exprs, idx);
-        qc(201, 2, 4, &[e, ps]).p[0]
+        custom_scan::ExecInitExpr::new(e.cast(), ps.cast())
+            .query()
+            .arg0
+            .cast()
     }
 }
 pub unsafe fn pg_create_small_mcxt(
     parent: *mut HostMemCtx,
     name: *const c_char,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> (SiftStatus, *mut HostMemCtx) {
-    let (st, r) = unsafe {
-        la(
-            A_MCXT_CREATE,
-            2,
-            0,
-            &[parent.cast(), name.cast_mut().cast()],
-            err,
-        )
+    let (status, result) = unsafe {
+        primitives::AllocSetContextCreateInternal::new(parent.cast(), name.cast_mut().cast())
+            .with_status(err)
     };
-    (st, r.p[0].cast())
+    (status, result.arg0.cast())
 }
 pub unsafe fn pg_bind_single_pred(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     fidx: c_int,
     err: *mut SiftErrBuf,
-) -> Option<F2AggLeafArgs> {
-    unsafe {
-        let (_, a9) = lb(
-            106,
-            0,
-            9,
-            &[ptr::null_mut(), ptr::null_mut(), spec.cast_mut()],
-            err,
-        );
-        let mut cl_buf = vec![0u8; a9.u[0] as usize];
-        let expr = pg_list_nth(a9.p[1].cast(), fidx);
-        let (st, ba) = lb(
-            104,
-            1,
-            0,
-            &[expr, spec.cast_mut(), cl_buf.as_mut_ptr().cast()],
-            err,
-        );
-        if st != SiftStatus::Ok || !ba.b[0] {
-            return None;
-        }
-        let (_, pi) = F2AggLeafArgs::default()
-            .ws_arr([1])
-            .ss_arr([2, 0, 0])
-            .ptrs((cl_buf.as_mut_ptr(),))
-            .run_b(106, err);
-        (pi.s[0] == 1).then_some(pi)
+) -> Option<preaggregate::Kind> {
+    use preaggregate::{AggClauseBind, AggSpecNvec, Kind};
+    let (_, info) = unsafe {
+        AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut(), spec.cast_mut()).with_status(err)
+    };
+    let mut clause = vec![0u8; info.value0 as usize];
+    let expr = unsafe { pg_list_nth(info.arg1.cast(), fidx) };
+    let (status, bound) = unsafe {
+        AggClauseBind::new(expr.cast(), spec.cast_mut(), clause.as_mut_ptr().cast())
+            .with_status(err)
+    };
+    if status != SiftStatus::Ok || !bound.flag0 {
+        return None;
     }
+    let (_, predicate) =
+        unsafe { Kind::new(1, 2, 0, 0, clause.as_mut_ptr().cast()).with_status(err) };
+    (predicate.index0 == 1).then_some(predicate)
 }
 #[inline]
-pub unsafe fn call_a(op: u32, a: &mut F2AggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::storage::leaf::primitives::invoke(op, a, err) }
+pub unsafe fn pg_mcxt_current() -> *mut HostMemCtx {
+    unsafe { sift_pg_base::pg::mcxt_current() }
 }
-#[inline]
-pub unsafe fn call_b(op: u32, a: &mut F2AggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::storage::leaf::preaggregate::invoke(op, a, err) }
-}
-#[inline]
-pub unsafe fn call_c(op: u32, a: &mut F2AggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::storage::leaf::custom_scan::invoke(op, a, err) }
-}
-pub const A_MCXT_CREATE: u32 = 1; // w[0]: 0=allocset, 1=exact, 2=small, 3=cache_cx, 4=cache_cx_in
-pub const A_MEM_TRACKER: u32 = 3; // w[0]: 0=init, 1=end, 2=would_exceed, 3=alloc, 4=pressure, 5=used, 6=budget_bytes, 7=init_sub, 8=topk_new, 9=topk_end
-pub const A_LIST_OP: u32 = 10; // w[0]: 0=len, 1=nth, 2=nth_int, 3=nth_oid, 4=free, 5=lappend, 6=lappend_oid, 7=lappend_int, 8=append_uniq_ptr, 9=append_uniq_oid, 10=list_concat_copy, 11=list_member, 12=lcons_del_oid, 13=list_make1/2/5
-// w[0]: 0=is_member, 1=free, 2=copy, 3=del_member, 4=equal, 5=next_member, 6=is_empty, 7=singleton, 8=pull_varattnos, 9=pull_var_clause
-pub const A_STR_NODE: u32 = 12; // w[0]: 0=strVal, 1=intVal, 2=pstrdup, 3=makeString, 4=copyObject, 5=equal, 6=pg_strcasecmp, 7=makeBoolConst, 8=makeNullConst, 9=makeConst, 10=makeFuncExpr, 11=makeRelabelType
-pub const A_REL_OPEN_CLOSE: u32 = 20; // w[0]: 0=table_open, 1=index_open, 2=rel_open, 3=try_rel_open, 4=try_index_open, 5=try_index_nowait, 6=table_close, 7=index_close, 8=rel_close
-pub const A_REL_META: u32 = 21; // w[0]: 0=basic(rel->oid/am/kind/indrelid/natts/nblocks/tuples/name/descr/loc), 1=indpred/opts, 2=indkey_find, 3=indkey_at, 4=get_rel_name, 5=relid_relam, 6=ns_relname_relid, 7=get_atttype, 8=pgstat_idx_scan, 9=tupdesc_attr, 10=rel_index_list
-pub const A_STORE_META: u32 = 22; // w[0]: 0=scan_rel_meta, 1=host_schema, 2=store_open, 3=col_rel_priv, 4=has_emb_preagg, 5=store_attr_leaves, 6=store_headerless
-pub const A_ENV_GLOBALS: u32 = 23; // w[0]: 0=pp_env, 1=globals(wm/hm/exact/force/gran_rows/pid/inval/cid/am_leaf/utc/xact_snap)
-pub const A_STAT_PHASE: u32 = 24; // w[0]: 0=phase_visit(s[0]), 1=el_add, 2=dict_stat, 3=sift_stat_add, 4=rstat_inc, 5=preagg_stat_svec, 6=topn_cap_phase, 7=pp_note_stat
-pub const A_ERR_OP: u32 = 25; // w[0]: 0=CFI, 1=float_ovf, 2=corrupt, 3=err_rethrow, 4=feat_not_sup, 5=bigint_oor, 6=invariant
-pub const A_TYPE_OP: u32 = 30; // w[0]: 0=base_type, 1=elem_type, 2=array_type, 3=typlenbyval, 4=typlenbyvalalign, 5=lookup_tc_eq_hash, 6=lookup_tc_cmp_lt, 7=lookup_tc_btree_opf, 8=commutator, 9=opcode, 10=op_strat, 11=op_props, 12=def_btree_opfam, 13=op_strategies_bt, 14=opfam_member_eq
-pub const A_DATUM_OP: u32 = 31; // w[0]: 0=datumCopy+size, 1=datum_image_eq, 2=cstring_to_text, 3=detoast_packed, 4=text_to_cstring, 5=interval_unpack, 6=varlena_bytes, 7=jsonb_detoast, 8=placeholder
-pub const A_ARRAY_OP: u32 = 32; // w[0]: 0=deconstruct, 1=store_deconstruct, 2=construct, 3=nitems_nulls, 4=iter_create, 5=iter_next
-pub const A_FUNC_TZ_OP: u32 = 33; // w[0]: 0=fc1_coll, 1=fc2_coll_bool, 2=fc2_coll_i32, 3=fc1_text_invoke, 4=datum_conv(s[0]), 5=tz_op(s[0]), 6=tz_date_trunc_eq, 7=jsonb_op(s[0])
-pub const A_COLL_OP: u32 = 34; // w[0]: 0=det, 1=collate_c, 2=ctype_c, 3=ascii_lower, 4=icontains_utf8, 5=text_bytes_eq
-pub const A_NODE_UNPACK: u32 = 40; // w[0]: 2=strip_relabel, 3=exprType, 4=is_orclause
-pub const A_EXPR_PRED: u32 = 41; // w[0]: 0=pred_implied, 1=eval_const_canon, 2=fix_opfuncids, 3=node_pred(s[0]), 4=date_in_range, 5=tle_by_resno
-pub const A_SYSCACHE_OP: u32 = 42; // w[0]: 0=hist_span_days, 1=att_notnull_settled
-pub use sift_pg_base::pg::mcxt_current as pg_mcxt_current;
 #[inline]
 pub unsafe fn pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     unsafe {
@@ -310,7 +158,7 @@ pub unsafe fn pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
 }
 #[inline]
 pub unsafe fn pg_chunk_cx(p: *const c_void) -> *mut HostMemCtx {
-    unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(p.cast_mut()) }
+    unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(p.cast_mut().cast()) }
 }
 #[inline]
 pub unsafe fn pg_mcxt_mem_allocated(cx: *mut HostMemCtx) -> usize {
@@ -347,9 +195,9 @@ unsafe extern "C" {
     #[link_name = "sift_f2agg_register_reset"]
     pub fn pg_register_reset(cx: *mut HostMemCtx, callback: *mut c_void);
 }
-pub use sift_pg_base::pg::externs::{
-    bms_free as pg_bms_free, bms_is_member as pg_bms_is_member, list_free as pg_list_free,
-};
+pub use sift_pg_base::pg::externs::bms_free as pg_bms_free;
+pub use sift_pg_base::pg::externs::bms_is_member as pg_bms_is_member;
+pub use sift_pg_base::pg::externs::list_free as pg_list_free;
 #[inline]
 pub unsafe fn pg_list_len(list: *const PgList) -> c_int {
     unsafe { sift_pg_sys::pg_list_len(list.cast()) as i32 }
@@ -359,7 +207,7 @@ pub unsafe fn pg_list_nth(list: *const PgList, index: c_int) -> *mut c_void {
     unsafe { sift_pg_sys::pg_list_nth_ptr(list.cast(), index as usize).expect("valid list index") }
 }
 #[inline]
-unsafe fn list_cell(list: *const c_void, index: c_int) -> *mut sift_pg_sys::ListCell {
+unsafe fn list_cell(list: *const sift_abi::PgList, index: c_int) -> *mut sift_pg_sys::ListCell {
     unsafe { sift_pg_sys::pg_list_nth_cell(list.cast(), index as usize).expect("valid list index") }
 }
 #[inline]
@@ -376,65 +224,49 @@ pub unsafe fn pg_placeholder_datum(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> (SiftStatus, u64) {
-    unsafe {
-        *ok_out = true;
-        let mut et = F2AggLeafArgs::default();
-        et.w[0] = 1;
-        et.w[1] = typid;
-        let st = call_a(A_TYPE_OP, &mut et, err);
-        if st != SiftStatus::Ok {
+    *ok_out = true;
+    let (st, et) = unsafe { primitives::GetElementType::new(1, typid).with_status(err) };
+    if st != SiftStatus::Ok {
+        return (st, 0);
+    }
+    let elem = et.oid0;
+    if elem != 0 {
+        let mut eok = false;
+        let (st, mut d) = unsafe { pg_placeholder_datum(elem, non_empty_text, &mut eok, err) };
+        *ok_out = eok;
+        if st != SiftStatus::Ok || !eok {
             return (st, 0);
         }
-        let elem = et.w[0];
-        if elem != 0 {
-            let mut eok = false;
-            let (st, mut d) = pg_placeholder_datum(elem, non_empty_text, &mut eok, err);
-            *ok_out = eok;
-            if st != SiftStatus::Ok || !eok {
-                return (st, 0);
-            }
-            let mut ca = F2AggLeafArgs::default();
-            ca.w[0] = 2;
-            ca.w[1] = elem;
-            ca.s[0] = 1;
-            ca.p[0] = (&raw mut d).cast();
-            let st = call_a(A_ARRAY_OP, &mut ca, err);
-            return (st, ca.u[0]);
-        }
-        if typid == 25 || typid == 1043 || (typid == 17 && non_empty_text) {
-            let mut ct = F2AggLeafArgs::default();
-            ct.w[0] = 2;
-            let use_a = (typid == 25 || typid == 1043) && non_empty_text;
-            ct.p[0] = if use_a { c"a".as_ptr() } else { c"".as_ptr() }
-                .cast_mut()
-                .cast();
-            ct.s[0] = if use_a { 1 } else { 0 };
-            let st = call_a(A_DATUM_OP, &mut ct, err);
-            return (st, ct.u[0]);
-        }
-        if typid == 2950 {
-            let p = pg_mcxt_alloc(ptr::null_mut(), 16, 0, true, err);
-            let st = if p.is_null() {
-                SiftStatus::ErrOom
-            } else {
-                SiftStatus::Ok
-            };
-            return (st, p as usize as u64);
-        }
-        if typid == 1700 && non_empty_text {
-            let mut nc = F2AggLeafArgs::default();
-            nc.w[0] = 4;
-            nc.s[0] = 13;
-            let st = call_a(A_FUNC_TZ_OP, &mut nc, err);
-            return (st, nc.u[0]);
-        }
-        let mut ti = F2AggLeafArgs::default();
-        ti.w[0] = 4;
-        ti.w[1] = typid;
-        let st = call_a(A_TYPE_OP, &mut ti, err);
-        *ok_out = ti.b[0];
-        (st, 0)
+        let (status, array) = unsafe {
+            primitives::ConstructArray::new((&raw mut d).cast(), elem, 1).with_status(err)
+        };
+        return (status, array.value0);
     }
+    if typid == 25 || typid == 1043 || (typid == 17 && non_empty_text) {
+        let use_a = (typid == 25 || typid == 1043) && non_empty_text;
+        let text = if use_a { c"a" } else { c"" };
+        let (status, datum) = unsafe {
+            primitives::CstringToText::new(i32::from(use_a), text.as_ptr().cast_mut().cast())
+                .with_status(err)
+        };
+        return (status, datum.value0);
+    }
+    if typid == 2950 {
+        let p = unsafe { pg_mcxt_alloc(ptr::null_mut(), 16, 0, true, err) };
+        let st = if p.is_null() {
+            SiftStatus::ErrOom
+        } else {
+            SiftStatus::Ok
+        };
+        return (st, p as usize as u64);
+    }
+    if typid == 1700 && non_empty_text {
+        let (status, datum) = unsafe { primitives::NumericPlaceholder::default().with_status(err) };
+        return (status, datum.value0);
+    }
+    let (status, info) = unsafe { primitives::GetTyplenbyvalalign::new(typid).with_status(err) };
+    *ok_out = info.flag0;
+    (status, 0)
 }
 #[repr(C)]
 #[derive(Default, Debug)]
@@ -464,11 +296,11 @@ pub struct F2NodeView {
     pub row_test: bool,
     pub use_or: bool,
 }
-pub unsafe fn node_view(node: *const c_void, strip: bool) -> F2NodeView {
+pub unsafe fn node_view(node: *const sift_abi::PgNode, strip: bool) -> F2NodeView {
     unsafe extern "C" {
-        fn sift_f2_node_view(node: *const c_void, strip: bool, out: *mut F2NodeView);
+        fn sift_f2_node_view(node: *const sift_abi::PgNode, strip: bool, out: *mut F2NodeView);
     }
     let mut view = F2NodeView::default();
-    unsafe { sift_f2_node_view(node, strip, &raw mut view) };
+    unsafe { sift_f2_node_view(node.cast(), strip, &raw mut view) };
     view
 }

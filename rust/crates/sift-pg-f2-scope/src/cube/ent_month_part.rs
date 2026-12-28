@@ -3,11 +3,10 @@ use crate::f2::consts::{EM_CHECK_STRIDE, EM_PART_MEM};
 use crate::f2::cube::abi::{
     EmFrameInC, EmKeyC, EmPartFileC, EmSlotHdrC, SIFT_MEAS_ASIDE, SIFT_SCOPE_DIMS_CAP,
     SIFT_SCOPE_MEAS_CAP, SiftEntityMonthAccC, SiftScopeDictMapC, SiftScopeDimC, SiftScopeRowsFullC,
-    StringInfoDataC, sift_f2a_buffile_close_slot, sift_f2a_em_add_row_map, sift_f2a_em_close_parts,
-    sift_f2a_em_drop, sift_f2a_em_flush_frame, sift_f2a_em_get, sift_f2a_em_merge_slot,
-    sift_f2a_em_rehash, sift_f2a_em_slot_add_row, sift_f2a_em_spill,
-    sift_f2a_em_test_note_slot_cache_hit, sift_f2a_gran_source_caps,
-    sift_f2a_gran_source_rows_direct, sift_f2a_mcxt_switch,
+    StringInfoDataC, sift_f2a_buffile_close_slot, sift_f2a_em_add_row_map, sift_f2a_em_drop,
+    sift_f2a_em_flush_frame, sift_f2a_em_get, sift_f2a_em_merge_slot, sift_f2a_em_rehash,
+    sift_f2a_em_slot_add_row, sift_f2a_em_spill, sift_f2a_em_test_note_slot_cache_hit,
+    sift_f2a_gran_source_caps, sift_f2a_gran_source_rows_direct, sift_f2a_mcxt_switch,
 };
 use crate::f2::cube::common::{EM_HLL_M, SIFT_ENT_MONTH_MIN_ROWS};
 use crate::f2::cube::dirty::{mm_any, mm_set, mm_test, mm_zero};
@@ -16,13 +15,12 @@ use crate::f2::cube::wire::{WireCurC, put_mm, put_u8, put_var, si_append, wire_u
 use crate::f2::cube::{palloc, pfree, regrow_in, set_err};
 use crate::f2::preagg::distinct::fmix64;
 use core::cmp::Ordering;
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
+use core::ffi::c_char;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering as AtomicOrd};
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
-use sift_pg_base::zero::FromZeros;
+use sift_abi::{SiftErrBuf, SiftStatus};
 #[inline]
 pub(crate) const fn em_hash64(k: &EmKeyC) -> u64 {
     fmix64(k.entity_id as u64)
@@ -96,9 +94,6 @@ pub unsafe fn sift_rs_f2a_em_aborted(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_em_close_parts(a: *mut SiftEntityMonthAccC, close_file: *const c_void) {
-    unsafe { sift_f2a_em_close_parts(a, close_file) };
-}
 pub unsafe fn sift_rs_f2a_em_part_open(
     a: *mut SiftEntityMonthAccC,
     ok_out: &mut bool,
@@ -127,7 +122,7 @@ pub unsafe fn sift_rs_f2a_em_part_open(
             let data = palloc(1024, false).cast::<c_char>();
             sift_pg_base::guard::write_opt(data, 0);
             ar.parts[p] = EmPartFileC {
-                f: f.cast::<c_void>(),
+                f,
                 n: 0,
                 frame: StringInfoDataC {
                     data,
@@ -227,11 +222,7 @@ unsafe fn em_part_row(
         for &v in &values[..n] {
             enc.extend_from_slice(&v.to_ne_bytes());
         }
-        crate::try_status!(si_append(
-            ptr::from_mut(&mut pf.frame).cast::<c_void>(),
-            &enc,
-            err
-        ));
+        crate::try_status!(si_append(ptr::from_mut(&mut pf.frame).cast(), &enc, err));
         pf.n += 1;
         SiftStatus::Ok
     }
@@ -523,7 +514,7 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
                     let cap = (ar.pend_cap * 2).max(ar.npend + ar.nparts);
                     ar.pend = regrow_in(
                         ar.mcxt,
-                        ar.pend.cast::<c_void>(),
+                        ar.pend.cast(),
                         (cap as usize) * size_of::<EmPartFileC>(),
                     )
                     .cast::<EmPartFileC>();
@@ -539,7 +530,7 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
                     break;
                 }
                 for p in 0..(ar.nparts as usize) {
-                    pfree(ar.parts[p].frame.data.cast::<c_void>());
+                    pfree(ar.parts[p].frame.data.cast::<u8>());
                     *ar.pend.add(ar.npend as usize) = ar.parts[p];
                     ar.npend += 1;
                 }
@@ -562,7 +553,7 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
                 break;
             }
             ar.part_used = pf_used;
-            status = sift_host_buffile_seek(pf_f.cast::<HostBufFile>(), 0, 0, 0, err);
+            status = sift_host_buffile_seek(pf_f, 0, 0, 0, err);
             if !status.is_ok() {
                 status = set_err(err, SiftStatus::ErrInvariant, "entity_month: rewind failed");
                 break;
@@ -640,10 +631,10 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
         if !has_rows {
             return sift_f2a_em_drop(a, err);
         }
-        let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
+        let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
         let rows = {
-            (*&raw mut rows).want_filter = want_filter;
-            &mut rows
+            (*rows.as_mut_ptr()).want_filter = want_filter;
+            rows.assume_init_mut()
         };
         let mut map = ptr::null();
         crate::try_status!(sift_f2a_gran_source_rows_direct(

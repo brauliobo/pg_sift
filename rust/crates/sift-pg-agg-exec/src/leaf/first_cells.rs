@@ -4,12 +4,7 @@ use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel};
 use crate::first::exec::CSiftAggFirstKeys;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::host::{sift_rs_group_fold_row, sift_rs_group_merge_acc};
-use crate::leaf::{LeafOp, leaf_take};
-use crate::leaf::{
-    SiftAggLeafArgs, agg_set_bytes, first_free_pg, first_over_budget, first_pass_free_pg,
-    first_row_cx_reset, first_tstore_end, fmasks_rows, group_row_takes, group_set_needs_check,
-    leaf_op, store_min_tup,
-};
+
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group_ops::sift_rs_group_spill_if_over;
@@ -17,43 +12,42 @@ use crate::win::dict::{SiftRsWinDictInternPrepArgs, sift_rs_win_dict_intern_prep
 use crate::win::frame::{CSiftWinDict, CSiftWinVarLoc, sift_rs_win_frame_create};
 use crate::win::frame_eval::{sift_rs_win_frame_finish, sift_rs_win_frame_next};
 use crate::win::stream_abi::{CSiftWinBatch, CSiftWindowSpec, WinEmitFn, WinNextFn, WinSkipFn};
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, HostSlot, SiftErrBuf, SiftStatus};
 pub unsafe fn sift_r3_first_init_pg(
     cx: *mut HostMemCtx,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     keys: *const CSiftAggFirstKeys,
-    pg_out: *mut *mut c_void,
+    pg_out: *mut *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let mut value = core::ptr::null_mut();
     unsafe {
-        crate::leaf::leaf_output(
-            LeafOp::FirstInit as u32,
-            &[cx.cast(), desc, keys.cast_mut().cast()],
-            &[],
-            &[],
-            pg_out,
+        let status = super::leaves::sift_pg_first_init(
+            cx.cast(),
+            desc.cast(),
+            keys.cast_mut().cast(),
+            &mut value,
             err,
-            |args| {
-                let [_, _, _, value, ..] = args.p;
-                value
-            },
-        )
+        );
+        if status.is_ok() {
+            *pg_out = value.cast();
+        }
+        status
     }
 }
-pub unsafe fn sift_r3_first_free_pg(pg_state: *mut c_void) {
-    unsafe { first_free_pg(pg_state) };
+pub unsafe fn sift_r3_first_free_pg(pg_state: *mut u8) {
+    unsafe { crate::leaf::first_free_pg(pg_state) };
 }
 #[derive(Debug)]
 pub struct SiftR3FirstPassNewPgArgs<'a0, 'a1, 'a2> {
     pub parent_cx: *mut HostMemCtx,
-    pub pg_state: *mut c_void,
+    pub pg_state: *mut u8,
     pub keys: *const CSiftAggFirstKeys,
     pub budget: u64,
     pub make_sort: bool,
     pub cx_out: &'a0 mut *mut HostMemCtx,
-    pub sort_out: &'a1 mut *mut c_void,
+    pub sort_out: &'a1 mut *mut u8,
     pub err: &'a2 mut SiftErrBuf,
 }
 pub unsafe fn sift_r3_first_pass_new_pg(
@@ -68,98 +62,105 @@ pub unsafe fn sift_r3_first_pass_new_pg(
         err,
     }: SiftR3FirstPassNewPgArgs<'_, '_, '_>,
 ) -> SiftStatus {
-    match unsafe {
-        crate::leaf::leaf_call(
-            LeafOp::FirstPassNew as u32,
-            &[parent_cx.cast(), pg_state, keys.cast_mut().cast()],
-            &[budget, u64::from(make_sort)],
-            &[],
+    let mut context = core::ptr::null_mut();
+    let mut sort_state = core::ptr::null_mut();
+    unsafe {
+        let status = super::leaves::sift_pg_first_pass_new(
+            parent_cx.cast(),
+            pg_state.cast(),
+            keys.cast_mut().cast(),
+            &mut context,
+            &mut sort_state,
+            budget,
+            u64::from(make_sort),
             err,
-        )
-    } {
-        Ok(a) => {
-            {
-                let [_, _, _, context, sort_state, ..] = a.p;
-                *cx_out = context.cast();
-                *sort_out = sort_state;
-            }
-            SiftStatus::Ok
+        );
+        if status.is_ok() {
+            *cx_out = context.cast();
+            *sort_out = sort_state.cast();
         }
-        Err(st) => st,
+        status
     }
 }
-pub unsafe fn sift_r3_first_pass_free_pg(cx: *mut HostMemCtx, sort: *mut c_void) {
-    unsafe { first_pass_free_pg(cx.cast(), sort) };
+pub unsafe fn sift_r3_first_pass_free_pg(cx: *mut HostMemCtx, sort: *mut u8) {
+    unsafe { crate::leaf::first_pass_free_pg(cx.cast(), sort) };
 }
 pub unsafe fn sift_r3_first_row_hash(
-    pg_state: *mut c_void,
+    pg_state: *mut u8,
     keys: *const CSiftAggFirstKeys,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     level: i32,
     hash_out: &mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let a = SiftAggLeafArgs::new(
-        &[pg_state, keys.cast_mut().cast(), slot],
-        &[],
-        &[i64::from(level)],
-    );
+    let mut row_hash = 0;
     unsafe {
-        leaf_take(LeafOp::FirstRowHash as u32, a, err, |a| {
-            let [row_hash, ..] = a.u;
-            *hash_out = row_hash as u32;
-        })
+        let status = super::leaves::sift_pg_first_row_hash(
+            i64::from(level),
+            pg_state.cast(),
+            keys.cast_mut().cast(),
+            slot.cast(),
+            &mut row_hash,
+            err,
+        );
+        if status.is_ok() {
+            {
+                *hash_out = row_hash as u32;
+            }
+        }
+        status
     }
 }
 pub unsafe fn sift_r3_first_same_group_held(
-    pg_state: *mut c_void,
+    pg_state: *mut u8,
     keys: *const CSiftAggFirstKeys,
-    slot: *mut c_void,
-    held_tup: *mut c_void,
-    same_out: &mut bool,
+    slot: *mut sift_abi::HostSlot,
+    held_tup: *mut sift_abi::handles::MinimalTupleData,
+    same_out: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let mut value = 0;
     unsafe {
-        crate::leaf::leaf_output(
-            LeafOp::FirstSameHeld as u32,
-            &[pg_state, keys.cast_mut().cast(), slot, held_tup],
-            &[],
-            &[],
-            same_out,
+        let status = super::leaves::sift_pg_first_same_held(
+            pg_state.cast(),
+            keys.cast_mut().cast(),
+            slot.cast(),
+            held_tup.cast(),
+            &mut value,
             err,
-            |args| {
-                let [value, ..] = args.u;
-                value != 0
-            },
-        )
+        );
+        if status.is_ok() {
+            *same_out = value != 0;
+        }
+        status
     }
 }
 pub unsafe fn sift_r3_first_sorts_before_held(
-    pg_state: *mut c_void,
+    pg_state: *mut u8,
     keys: *const CSiftAggFirstKeys,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     before_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let mut value = 0;
     unsafe {
-        crate::leaf::leaf_output(
-            LeafOp::FirstBeforeHeld as u32,
-            &[pg_state, keys.cast_mut().cast(), slot],
-            &[],
-            &[],
-            before_out,
+        let status = super::leaves::sift_pg_first_before_held(
+            pg_state.cast(),
+            keys.cast_mut().cast(),
+            slot.cast(),
+            &mut value,
             err,
-            |args| {
-                let [value, ..] = args.u;
-                value != 0
-            },
-        )
+        );
+        if status.is_ok() {
+            *before_out = value != 0;
+        }
+        status
     }
 }
 pub unsafe fn sift_r3_first_copy_min_tup(
     cx: *mut HostMemCtx,
-    slot: *mut c_void,
-    tup_out: &mut *mut c_void,
+    slot: *mut sift_abi::HostSlot,
+    tup_out: *mut *mut sift_abi::handles::MinimalTupleData,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -177,17 +178,17 @@ pub unsafe fn sift_r3_first_copy_min_tup(
 }
 pub unsafe fn sift_r3_first_over_budget(
     pass_cx: *mut HostMemCtx,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     cap: u32,
     budget: u64,
 ) -> bool {
-    let base = unsafe { first_over_budget(pass_cx.cast(), slot) };
+    let base = unsafe { crate::leaf::first_over_budget(pass_cx.cast(), slot.cast()) };
     base + u64::from(cap.max(64)) * 16 > budget
 }
 pub unsafe fn sift_r3_first_spill_put(
     cx: *mut HostMemCtx,
-    part_io: &mut *mut c_void,
-    slot: *mut c_void,
+    part_io: &mut *mut u8,
+    slot: *mut sift_abi::HostSlot,
     kb: i32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -200,38 +201,33 @@ pub unsafe fn sift_r3_first_spill_put(
                     false,
                     false,
                     i64::from(kb) as core::ffi::c_int,
-                );
+                )
+                .cast();
             }
-            crate::shared::externs::tuplestore_puttupleslot(*part_io, slot.cast());
+            crate::shared::externs::tuplestore_puttupleslot((*part_io).cast(), slot.cast());
         })
     }
 }
 pub unsafe fn sift_r3_first_sort_offer(
-    pg_state: *mut c_void,
-    sort: *mut c_void,
-    slot: *mut c_void,
+    pg_state: *mut u8,
+    sort: *mut u8,
+    slot: *mut sift_abi::HostSlot,
     seq: i64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        super::leaf_void(
-            LeafOp::FirstSortOffer as u32,
-            &[pg_state, sort, slot],
-            &[],
-            &[seq],
-            err,
-        )
+        super::leaves::sift_pg_first_sort_offer(seq, pg_state.cast(), sort.cast(), slot.cast(), err)
     }
 }
 #[derive(Debug)]
 pub struct SiftR3FirstSortNextArgs<'a0, 'a1> {
-    pub pg_state: *mut c_void,
+    pub pg_state: *mut u8,
     pub keys: *const CSiftAggFirstKeys,
     pub pass_cx: *mut HostMemCtx,
-    pub sort: *mut c_void,
+    pub sort: *mut u8,
     pub first_call: bool,
-    pub last_io: *mut *mut c_void,
-    pub slot: *mut c_void,
+    pub last_io: *mut *mut sift_abi::handles::MinimalTupleData,
+    pub slot: *mut sift_abi::HostSlot,
     pub got_out: &'a0 mut bool,
     pub err: &'a1 mut SiftErrBuf,
 }
@@ -248,55 +244,65 @@ pub unsafe fn sift_r3_first_sort_next(
         err,
     }: SiftR3FirstSortNextArgs<'_, '_>,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::new(
-        &[
-            pg_state,
+    let mut has_row = 0;
+    let st = unsafe {
+        super::leaves::sift_pg_first_sort_next(
+            pg_state.cast(),
             keys.cast_mut().cast(),
             pass_cx.cast(),
-            sort,
+            sort.cast(),
             last_io.cast(),
-            slot,
-        ],
-        &[u64::from(first_call)],
-        &[],
-    );
-    let st = unsafe { leaf_op(LeafOp::FirstSortNext as u32, &mut a, err) };
+            slot.cast(),
+            u64::from(first_call),
+            &mut has_row,
+            err,
+        )
+    };
     if st.is_ok() {
         {
-            let [_, has_row, ..] = a.u;
             *got_out = has_row != 0
         };
     }
     st
 }
 pub unsafe fn sift_r3_first_tstore_get(
-    pg_state: *mut c_void,
-    tstore: *mut c_void,
+    pg_state: *mut u8,
+    tstore: *mut sift_abi::handles::Tuplestorestate,
     slot_out: &mut *mut HostSlot,
     got_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::new(&[pg_state, tstore], &[], &[]);
-    let st = unsafe { leaf_op(LeafOp::FirstTstoreGet as u32, &mut a, err) };
+    let mut tuple_slot = core::ptr::null_mut();
+    let mut has_row = 0;
+    let st = unsafe {
+        super::leaves::sift_pg_first_tstore_get(
+            pg_state.cast(),
+            tstore.cast(),
+            &mut tuple_slot,
+            &mut has_row,
+            err,
+        )
+    };
     if st.is_ok() {
-        let [_, _, tuple_slot, ..] = a.p;
         *slot_out = tuple_slot.cast();
-        let [has_row, ..] = a.u;
         *got_out = has_row != 0;
     }
     st
 }
-pub unsafe fn sift_r3_first_tstore_end(tstore: *mut c_void) {
-    unsafe { first_tstore_end(tstore) };
+pub unsafe fn sift_r3_first_tstore_end(tstore: *mut sift_abi::handles::Tuplestorestate) {
+    unsafe { crate::leaf::first_tstore_end(tstore.cast()) };
 }
-pub unsafe fn sift_r3_first_store_tup(tup: *mut c_void, slot: *mut HostSlot) {
-    unsafe { store_min_tup(tup, slot.cast()) };
+pub unsafe fn sift_r3_first_store_tup(
+    tup: *mut sift_abi::handles::MinimalTupleData,
+    slot: *mut HostSlot,
+) {
+    unsafe { crate::leaf::store_min_tup(tup.cast(), slot.cast()) };
 }
-pub unsafe fn sift_r3_first_row_cx_reset(pg_state: *mut c_void) {
-    unsafe { first_row_cx_reset(pg_state) };
+pub unsafe fn sift_r3_first_row_cx_reset(pg_state: *mut u8) {
+    unsafe { crate::leaf::first_row_cx_reset(pg_state) };
 }
 pub unsafe fn group_row_takes_c(g: *const CSiftAggGroup, a: *const CSiftAggCall, r: u16) -> bool {
-    unsafe { group_row_takes(g.cast(), a.cast(), i64::from(r)) != 0 }
+    unsafe { crate::leaf::group_row_takes(g.cast(), a.cast(), i64::from(r)) != 0 }
 }
 pub unsafe fn group_filter_take_c(
     g: *const CSiftAggGroup,
@@ -319,7 +325,7 @@ pub unsafe fn sift_r3_agg_set_ext(set: &CAggSet, slot: *const CSiftAggSlot64) ->
     unsafe { crate::group::gid_fold::set_slot_ext(set, slot) }
 }
 pub unsafe fn sift_r3_agg_set_bytes(set: *const CAggSet) -> u64 {
-    unsafe { agg_set_bytes(set.cast()) }
+    unsafe { crate::leaf::agg_set_bytes(set.cast()) }
 }
 pub unsafe fn sift_r3_group_set_needs_check(
     g: *const CSiftAggGroup,
@@ -328,15 +334,12 @@ pub unsafe fn sift_r3_group_set_needs_check(
     was_near: bool,
     row_cap: u16,
 ) -> bool {
-    let a = SiftAggLeafArgs::new(
-        &[g.cast_mut().cast(), set.cast_mut().cast()],
-        &[ht_bytes, u64::from(was_near), u64::from(row_cap)],
-        &[],
-    );
-    unsafe { group_set_needs_check((&raw const a).cast()) != 0 }
+    unsafe {
+        super::direct_q::sift_leaf_needs_check(g.cast(), set.cast(), ht_bytes, was_near, row_cap)
+    }
 }
-pub unsafe fn sift_r3_fmasks_rows(fm: *const c_void) -> *const u64 {
-    unsafe { fmasks_rows(fm) as usize as *const u64 }
+pub unsafe fn sift_r3_fmasks_rows(fm: *const u8) -> *const u64 {
+    unsafe { crate::leaf::fmasks_rows(fm) as usize as *const u64 }
 }
 pub(crate) unsafe fn sift_r3_cells_table_only_pg(
     g: *mut CSiftAggGroup,
@@ -360,7 +363,7 @@ pub struct SiftR3CellsEnterPgArgs<'a0> {
     pub argvec: *const *mut CSiftVec,
     pub eval_fclause_mask: u64,
     pub eval_filters: bool,
-    pub old_cx_out: &'a0 mut *mut c_void,
+    pub old_cx_out: &'a0 mut *mut u8,
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_r3_cells_enter_pg(
@@ -375,24 +378,23 @@ pub unsafe fn sift_r3_cells_enter_pg(
         err,
     }: SiftR3CellsEnterPgArgs<'_>,
 ) -> SiftStatus {
+    let mut cells_enter_ptr2 = keyvec_io.cast();
+    let mut value = core::ptr::null_mut();
     unsafe {
-        crate::leaf::leaf_output(
-            LeafOp::CellsEnter as u32,
-            &[
-                g.cast(),
-                bs.cast_mut().cast(),
-                keyvec_io.cast(),
-                argvec.cast_mut().cast(),
-            ],
-            &[eval_fclause_mask, u64::from(eval_filters)],
-            &[],
-            old_cx_out,
+        let status = super::leaves::sift_pg_cells_enter(
+            g.cast(),
+            bs.cast_mut().cast(),
+            &mut cells_enter_ptr2,
+            argvec.cast_mut().cast(),
+            &mut value,
+            eval_fclause_mask,
+            u64::from(eval_filters),
             err,
-            |args| {
-                let [_, _, _, _, value, ..] = args.p;
-                value
-            },
-        )
+        );
+        if status.is_ok() {
+            *old_cx_out = value.cast();
+        }
+        status
     }
 }
 pub unsafe fn sift_r3_cells_leave_pg(
@@ -442,7 +444,7 @@ pub unsafe fn sift_r3_win_frame_create(
     cxt: *mut HostMemCtx,
     spec: *const CSiftWindowSpec,
     max_bytes: u64,
-    out: *mut *mut c_void,
+    out: *mut *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -454,11 +456,11 @@ pub unsafe fn sift_r3_win_frame_create(
         st
     }
 }
-pub unsafe fn sift_r3_win_frame_finish(fb: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_win_frame_finish(fb: *mut u8, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_rs_win_frame_finish(fb.cast(), err) }
 }
 pub unsafe fn sift_r3_win_frame_next(
-    fb: *mut c_void,
+    fb: *mut u8,
     row: *mut u8,
     got_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -467,7 +469,7 @@ pub unsafe fn sift_r3_win_frame_next(
 }
 pub unsafe fn sift_r3_win_call_next(
     next_fn: WinNextFn,
-    src: *mut c_void,
+    src: *mut u8,
     batch: *mut CSiftWinBatch,
     got_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -475,33 +477,33 @@ pub unsafe fn sift_r3_win_call_next(
     unsafe {
         super::direct::pg_out(
             err,
-            || u64::from(next_fn(src, batch)),
+            || u64::from(next_fn(src.cast(), batch)),
             |value| *got_out = value != 0,
         )
     }
 }
 pub unsafe fn sift_r3_win_call_skip(
     skip_fn: WinSkipFn,
-    src: *mut c_void,
+    src: *mut u8,
     part: *const i64,
     pnull: *const bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::direct::try_pg_err(err, || {
-            skip_fn(src, part, pnull);
+            skip_fn(src.cast(), part, pnull);
         })
     }
 }
 pub unsafe fn sift_r3_win_call_emit(
     emit_fn: WinEmitFn,
-    arg: *mut c_void,
+    arg: *mut u8,
     row: *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::direct::try_pg_err(err, || {
-            emit_fn(arg, row);
+            emit_fn(arg.cast(), row);
         })
     }
 }
@@ -513,21 +515,19 @@ pub unsafe fn sift_r3_win_f8_add_slow(
     out: &mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::new(
-        &[],
-        &[
-            3,
+    let mut sum_bits = 0;
+    let st = unsafe {
+        super::leaves::sift_pg_win_cb(
             u64::from(is_avg),
             u64::from(is_f4),
             va.to_bits(),
             vb.to_bits(),
-        ],
-        &[],
-    );
-    let st = unsafe { leaf_op(LeafOp::WinCb as u32, &mut a, err) };
+            &mut sum_bits,
+            err,
+        )
+    };
     if st.is_ok() {
         {
-            let [_, _, _, _, _, sum_bits, ..] = a.u;
             *out = f64::from_bits(sum_bits)
         };
     }
@@ -537,11 +537,21 @@ pub(crate) unsafe fn create_allocset(
     parent: *mut HostMemCtx,
     kind: i32,
 ) -> Result<*mut HostMemCtx, sift_host::SiftError> {
-    let args = unsafe {
-        SiftAggLeafArgs::new(&[parent.cast()], &[], &[i64::from(kind)])
-            .dispatch(LeafOp::McxtCreate as u32)?
+    let mut mcxt_create_index1 = 0;
+    let mut context = core::ptr::null_mut();
+    let mut mcxt_create_ptr2 = core::ptr::null_mut();
+    unsafe {
+        crate::guard::call_host(|eb| {
+            super::leaves::sift_pg_mcxt_create(
+                i64::from(kind),
+                &mut mcxt_create_index1,
+                parent.cast(),
+                &mut context,
+                &mut mcxt_create_ptr2,
+                eb,
+            )
+        })?
     };
-    let [_, context, ..] = args.p;
     Ok(context.cast())
 }
 pub unsafe fn sift_r3_get_typlenbyval(
@@ -593,7 +603,7 @@ pub unsafe fn sift_r3_win_dict_intern(
         if !found {
             let mut txt = 0u64;
             crate::try_status!(sift_r3_cstring_to_text_in(cx, p, len, &mut txt, err));
-            *(*d).vals.add(code as usize) = (txt as usize as *mut c_void).cast();
+            *(*d).vals.add(code as usize) = core::ptr::with_exposed_provenance_mut(txt as usize);
         }
         *code_out = code;
         SiftStatus::Ok
@@ -632,7 +642,7 @@ pub unsafe fn sift_r3_win_var_write(
             || {
                 let offset: i64;
                 let length: u64;
-                let sp = var_spill.cast::<*mut c_void>();
+                let sp = var_spill.cast::<*mut sift_abi::HostBufFile>();
                 let (off, is_s) = (var_off, is_str);
                 if (*sp).is_null() {
                     let old = crate::pg::externs::CurrentMemoryContext;
@@ -641,7 +651,7 @@ pub unsafe fn sift_r3_win_var_write(
                     crate::pg::externs::CurrentMemoryContext = old;
                 }
                 let (buf, sz) = if is_s {
-                    let p = d as usize as *mut c_void;
+                    let p = core::ptr::with_exposed_provenance_mut(d as usize);
                     let sz = crate::abi::pg_sys::datumGetSize(d, false, -1);
                     (p, sz)
                 } else {
@@ -690,8 +700,12 @@ pub unsafe fn sift_r3_win_var_read(
             err,
             || {
                 let result_out: u64;
-                let rc =
-                    crate::abi::pg_sys::BufFileSeek(var_spill.cast::<c_void>(), 0, (*loc).off, 0);
+                let rc = crate::abi::pg_sys::BufFileSeek(
+                    var_spill.cast::<sift_abi::HostBufFile>(),
+                    0,
+                    (*loc).off,
+                    0,
+                );
                 if rc != 0 {
                     let _ = crate::abi::pg_leaves::invariant_check(
                         false,
@@ -704,7 +718,7 @@ pub unsafe fn sift_r3_win_var_read(
                     (u64::from((*loc).len)) as usize,
                 );
                 crate::abi::pg_sys::BufFileReadExact(
-                    var_spill.cast::<c_void>(),
+                    var_spill.cast::<sift_abi::HostBufFile>(),
                     buf,
                     (u64::from((*loc).len)) as usize,
                 );
@@ -733,7 +747,7 @@ pub unsafe fn sift_r3_cstring_to_text_in(
         super::direct::pg_out(
             err,
             || {
-                if !cx.cast::<c_void>().is_null() {
+                if !cx.cast::<u8>().is_null() {
                     crate::pg::externs::CurrentMemoryContext = cx;
                 }
                 crate::abi::pg_sys::cstring_to_text_with_len(
@@ -757,7 +771,7 @@ pub unsafe fn sift_r3_datum_copy_in(
         super::direct::pg_out(
             err,
             || {
-                if !cx.cast::<c_void>().is_null() {
+                if !cx.cast::<u8>().is_null() {
                     crate::pg::externs::CurrentMemoryContext = cx;
                 }
                 crate::abi::pg_sys::datumCopy(d, typbyval, typlen as core::ffi::c_int)

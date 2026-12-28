@@ -1,5 +1,4 @@
 use super::*;
-use sift_pg_base::zero::FromZeros;
 pub(super) struct RefreshArgs<'a0, 'a1> {
     pub(super) f: &'a0 mut PartsFilter,
     pub(super) index: *mut sift_abi::HostRel,
@@ -44,8 +43,8 @@ pub(super) fn refresh(
                     let id = desc_part_id(d);
                     if let Some(&known) = covered_find(f, &id) {
                         let mut c = known;
-                        c.partition = i as i32;
-                        c.part_idx = p as i32;
+                        c.partition = i as c_int;
+                        c.part_idx = p as c_int;
                         c.desc = *d;
                         now.push(c);
                     }
@@ -72,14 +71,14 @@ pub(super) fn refresh(
                         && sift_r3_uniq_part_overlaps(d, &probe.keys)
                         && covered_find(f, &id).is_none()
                     {
-                        let mut c: Covered = FromZeros::new_zeroed();
-                        if cover(crate::storage::l0::uniq::parts::CoverArgs {
+                        let mut c: Covered = core::mem::zeroed();
+                        if cover(CoverArgs {
                             f,
                             index,
                             heap,
                             partition_id: part_id,
                             partition: i,
-                            part_idx: p as i32,
+                            part_idx: p as c_int,
                             d,
                             key_fp,
                             arg,
@@ -122,9 +121,9 @@ pub(super) fn refresh(
         }
         sift_pg_base::guard::write_slice(cbuf, now.as_ref());
         f.covered = cbuf;
-        f.ncovered = now.len() as i32;
+        f.ncovered = now.len() as c_int;
         f.has_direct = now.iter().any(|c| c.tags.is_null());
-        build_rest_partlists(f, plan)?;
+        build_rest_partlists(f, plan.cast())?;
         f.parts_fp = pfp;
         f.parts_fp_valid = true;
         f.npartitions = plan_npartitions(plan);
@@ -133,7 +132,7 @@ pub(super) fn refresh(
     }
 }
 pub(super) fn shallow_snapshot(
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     partlists: *mut CPlanPartList,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
@@ -156,7 +155,7 @@ pub(super) fn shallow_snapshot(
 }
 pub(super) fn narrowed(
     f: &PartsFilter,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     tag: u32,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut CPlanPartList, SiftError> {
@@ -171,7 +170,7 @@ pub(super) fn narrowed(
         if pick.is_empty() {
             return Ok(f.rest_partlists);
         }
-        let np = plan_npartitions(plan) as usize;
+        let np = plan_npartitions(plan.cast()) as usize;
         let partlists: *mut CPlanPartList =
             crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, np.max(1), false)?;
         ptr::copy_nonoverlapping(f.rest_partlists, partlists, np);
@@ -195,7 +194,7 @@ pub(super) fn narrowed(
                 list.parts = arr.cast();
             }
         }
-        let src_pl = plan_partlists(plan);
+        let src_pl = plan_partlists(plan.cast());
         for &pi in &pick {
             let c = &cov[pi];
             let list = &mut *partlists.add(c.partition as usize);
@@ -225,7 +224,7 @@ pub(super) fn filter_make() -> Result<*mut PartsFilter, SiftError> {
     Ok(f)
 }
 pub(super) fn candidate_parts(
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     parts: *mut CPlanPartList,
     probe: &ProbeRange,
     cx: *mut sift_abi::HostMemCtx,
@@ -234,8 +233,8 @@ pub(super) fn candidate_parts(
         sift_r3_uniq_phase_visit(1);
         let range = &probe.keys.range[0];
         if !range.has_lo && !range.has_hi {
-            return if parts == plan_partlists(plan) {
-                Ok(plan)
+            return if parts == plan_partlists(plan.cast()) {
+                Ok(plan.cast())
             } else {
                 Ok(shallow_snapshot(plan, parts, cx)?.cast_const())
             };
@@ -279,7 +278,7 @@ pub(crate) unsafe fn sift_uniq_parts_forget(locator: *const CRelFileLocator) {
 pub struct SiftR3UniqPartsPruneArgs<'a0, 'a1> {
     pub index: *mut sift_abi::HostRel,
     pub heap: *mut sift_abi::HostRel,
-    pub plan: *const c_void,
+    pub plan: *const sift_abi::handles::Plan,
     pub r: &'a0 CF2KeyRange,
     pub fp64: u64,
     pub key_fp: CUniqSlabKeyFn,
@@ -310,7 +309,7 @@ pub unsafe fn sift_r3_uniq_parts_prune(
             first,
             if r.has_hi { r.hi.as_ptr() } else { ptr::null() },
         );
-        let mut keys: CF2KeySet = FromZeros::new_zeroed();
+        let mut keys: CF2KeySet = core::mem::zeroed();
         keys.n = 1;
         keys.range[0] = *(r as *const _ as *const crate::f2::storage::part::prune::CF2KeyRange);
         let probe = ProbeRange {
@@ -320,7 +319,9 @@ pub unsafe fn sift_r3_uniq_parts_prune(
         };
         let loc = sift_r3_uniq_rel_locator(index);
         let part_key = if probe.count == 1 {
-            pe_part_id(plan_partitions(plan).add((probe.first as usize) * SIZEOF_PARTITION_ENTRY))
+            pe_part_id(
+                plan_partitions(plan.cast()).add((probe.first as usize) * SIZEOF_PARTITION_ENTRY),
+            )
         } else {
             0
         };
@@ -343,7 +344,7 @@ pub unsafe fn sift_r3_uniq_parts_prune(
             f_ptr = nf;
         }
         let lists = if f_ptr.is_null() {
-            plan_partlists(plan)
+            plan_partlists(plan.cast())
         } else {
             if (*f_ptr).torn {
                 let old_cx = (*f_ptr).cx;
@@ -353,7 +354,7 @@ pub unsafe fn sift_r3_uniq_parts_prune(
                 f_ptr = fresh;
             }
             let f = &mut *f_ptr;
-            let pfp = plan_parts_fp(plan);
+            let pfp = plan_parts_fp(plan.cast());
             let mut bypass = false;
             if f.tombstone {
                 if f.tomb_budget_bytes == sift_r3_uniq_cache_limit_bytes()
@@ -367,7 +368,7 @@ pub unsafe fn sift_r3_uniq_parts_prune(
                 }
             }
             if bypass {
-                plan_partlists(plan)
+                plan_partlists(plan.cast())
             } else {
                 let mut committed = true;
                 if !f.parts_fp_valid || f.parts_fp != pfp {
@@ -375,7 +376,7 @@ pub unsafe fn sift_r3_uniq_parts_prune(
                         f,
                         index,
                         heap,
-                        plan,
+                        plan: plan.cast(),
                         probe: &probe,
                         pfp,
                         allow_cover,
@@ -396,11 +397,11 @@ pub unsafe fn sift_r3_uniq_parts_prune(
                         sift_r3_uniq_cache_commit();
                         committed = false;
                     }
-                } else if !f.all_covered && plan_vis_fp(plan) != f.visibility_fp {
+                } else if !f.all_covered && plan_vis_fp(plan.cast()) != f.visibility_fp {
                     build_rest_partlists(f, plan)?;
                 }
                 if !committed || (f.full && f.ncovered == 0) {
-                    plan_partlists(plan)
+                    plan_partlists(plan.cast())
                 } else {
                     let tag = uniq_bloom_tag(fp64);
                     let mut hit = !f.ubits.is_null() && union_has(f, tag);

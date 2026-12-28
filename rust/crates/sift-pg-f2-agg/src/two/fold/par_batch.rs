@@ -20,7 +20,7 @@ use crate::two::shared::cache::{
     two_shared_comp_ref, two_shared_comp_unref, two_shared_dim_ref, two_shared_dim_unref,
     two_shared_dist_ref, two_shared_dist_unref, two_shared_sel_ref, two_shared_sel_unref,
 };
-use core::ffi::c_void;
+use core::ffi::c_int;
 use core::mem::{align_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -30,7 +30,6 @@ use sift_f2_agg::two_preagg::par_reduce::{
     TwoPreaggGranBytesArgs, can_worker_reduce_keys, two_preagg_gran_bytes,
 };
 use sift_f2_agg::two_preagg::worker_pool::TwoParWorkerState;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 fn can_worker_reduce(ctx: &CTwoPreaggCtx, key_mask: u32) -> bool {
@@ -91,7 +90,7 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
             let cr = &mut *ctx;
             let exact_float = sift_f2pg_two_exact_float();
             let mut threads = (crate::host().sift_par_pool_threads)();
-            let naggs = (*cr.outer_spec).naggs.clamp(0, TWO_MAX_AGGS as i32) as usize;
+            let naggs = (*cr.outer_spec).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
             let mut agg_op = [0u8; TWO_MAX_AGGS];
             let mut agg_nan = [0u8; TWO_MAX_AGGS];
             for j in 0..naggs {
@@ -112,7 +111,7 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
             let can_reduce = threads >= 2 && can_worker_reduce(cr, key_mask);
             let mut key_type = [0u8; TWO_MAX_KEYS];
             if can_reduce {
-                let nk = (*cr.outer_spec).nkeys.clamp(0, TWO_MAX_KEYS as i32) as usize;
+                let nk = (*cr.outer_spec).nkeys.clamp(0, TWO_MAX_KEYS as c_int) as usize;
                 for i in 0..nk {
                     key_type[i] = (*cr.keyvec[i]).r#type as u8;
                 }
@@ -144,10 +143,10 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
                 nworkers_prepared: 0,
             });
             let raw = (&mut *bx) as *mut TwoPreaggBatchBox;
-            bx.cb.arg = raw.cast::<c_void>();
+            bx.cb.arg = raw.cast();
             let leaked = Box::into_raw(bx);
             sift_f2pg_two_mcxt_reg_cb(cr.gcx, &raw mut (*leaked).cb);
-            cr.batch = leaked.cast::<c_void>();
+            cr.batch = leaked.cast();
         }
         Ok(())
     })();
@@ -178,8 +177,8 @@ pub(crate) unsafe fn two_preagg_batch_sel_scratch(
             .cast::<u32>();
             return_on_error!(err);
             if !batch.pass_buf.is_null() {
-                sift_f2pg_two_pfree(batch.pass_buf.cast::<c_void>());
-                sift_f2pg_two_pfree(batch.sel_buf.cast::<c_void>());
+                sift_f2pg_two_pfree(batch.pass_buf.cast());
+                sift_f2pg_two_pfree(batch.sel_buf.cast());
             }
             batch.pass_buf = nb;
             batch.sel_buf = ns;
@@ -241,7 +240,7 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
                 w.reset();
             }
             batch.nworkers_prepared = nw;
-            let raw = core::ptr::from_mut(batch).cast::<c_void>();
+            let raw = core::ptr::from_mut(batch).cast();
             (crate::host().sift_par_pool_start)(nw, batch_worker, batch_stop, raw);
             sift_f2pg_two_par_pool_wait(err);
             return_on_error!(err);
@@ -303,7 +302,7 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
             return;
         }
         if batch.n > 1 {
-            let raw = core::ptr::from_mut(batch).cast::<c_void>();
+            let raw = core::ptr::from_mut(batch).cast();
             (crate::host().sift_par_pool_start)(nw, batch_worker, batch_stop, raw);
         }
         let ctx = &mut *batch.ctx;
@@ -344,7 +343,7 @@ pub(crate) unsafe fn two_preagg_batch_flush_rs(ctx: &mut CTwoPreaggCtx, err: *mu
         let (has_const_month, const_month) = (ctx.has_const_month, ctx.const_month);
         run_batch(batch, err);
         if (crate::host().sift_par_pool_busy)() {
-            batch_stop(core::ptr::from_mut(batch).cast::<c_void>());
+            batch_stop(core::ptr::from_mut(batch).cast());
             (crate::host().sift_par_pool_drain)();
         }
         let mut cleanup_eb = SiftErrBuf::uninit_header();
@@ -365,14 +364,14 @@ pub(crate) unsafe fn two_preagg_batch_flush_rs(ctx: &mut CTwoPreaggCtx, err: *mu
     }
 }
 pub unsafe extern "C" fn sift_rs_two_preagg_batch_flush(
-    arg: *mut c_void,
+    arg: *mut CTwoPreaggCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _ = {
             let _f = || {
                 if !arg.is_null() {
-                    two_preagg_batch_flush_rs(&mut *arg.cast::<CTwoPreaggCtx>(), err);
+                    two_preagg_batch_flush_rs(&mut *arg, err);
                 }
                 Ok(())
             };
@@ -413,7 +412,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
         let sync_only = (*batch_ptr).threads < 2;
         let (budget, key_mask) = ((*batch_ptr).budget, (*batch_ptr).key_mask);
         let gd = if offer.gd.is_null() {
-            FromZeros::new_zeroed()
+            core::mem::zeroed()
         } else {
             *offer.gd.cast::<CSiftGranuleDesc>()
         };

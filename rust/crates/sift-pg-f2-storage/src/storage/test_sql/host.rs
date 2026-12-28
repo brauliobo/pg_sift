@@ -1,6 +1,7 @@
 pub use crate::abi::consts::{LOCK_ACCESS_SHARE, LOCK_NO};
 use crate::f2::storage::common::err_from_buf;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use crate::f2::storage::test_sql::requests;
+use core::ffi::{CStr, c_char, c_void};
 use core::{ptr, slice};
 use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -23,26 +24,6 @@ pub const REL_CLOSE_TABLE: i64 = 2;
 pub const RELKIND_INDEX_BYTE: i64 = b'i' as i64;
 pub const F2T_FORMAT2_MAJOR: i64 = 2;
 pub const F2T_FROZEN_XID: u32 = 2;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct F2tCall {
-    pub p: [*mut c_void; 6],
-    pub i: [i64; 6],
-    pub u: [u64; 6],
-    pub b: [bool; 4],
-}
-crate::frame_fields!(
-    F2tCall,
-    with_i => i: i64,
-    with_u => u: u64,
-    with_b => b: bool,
-);
-unsafe extern "C" {
-    fn f2t_host_call(op: c_int, c: *mut F2tCall, err: *mut SiftErrBuf) -> SiftStatus;
-}
-pub fn host_call(op: i32, c: &mut F2tCall) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(f2t_host_call(op, c)) }
-}
 #[inline]
 pub fn check_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
     if st != SiftStatus::Ok {
@@ -104,36 +85,29 @@ pub fn d_i64(v: i64) -> u64 {
     v as u64
 }
 pub fn datum_text(s: &str) -> Result<u64, SiftError> {
-    let mut c = F2tCall::default()
-        .p(0, s.as_ptr().cast_mut())
-        .with_u([s.len() as u64]);
-    host_call(4, &mut c)?;
-    Ok(c.u[0])
+    let mut c = sift_pg_base::req!(requests::TextDatum; bytes: (s.as_ptr().cast_mut()).cast(), length_or_datum: s.len() as u64);
+    c.call()?;
+    Ok(c.length_or_datum)
 }
 pub fn datum_bytea(b: &[u8]) -> Result<u64, SiftError> {
-    let mut c = F2tCall::default()
-        .p(0, b.as_ptr().cast_mut())
-        .with_u([b.len() as u64]);
-    host_call(5, &mut c)?;
-    Ok(c.u[0])
+    let mut c = sift_pg_base::req!(requests::ByteaDatum; bytes: (b.as_ptr().cast_mut()).cast(), length_or_datum: b.len() as u64);
+    c.call()?;
+    Ok(c.length_or_datum)
 }
 pub fn datum_i64_array(vals: &[i64]) -> Result<u64, SiftError> {
     let ds: Vec<u64> = vals.iter().map(|&v| d_i64(v)).collect();
-    let mut c = F2tCall::default()
-        .p(0, ds.as_ptr().cast_mut())
-        .with_i([ds.len() as i64]);
-    host_call(6, &mut c)?;
-    Ok(c.u[0])
+    let mut c = sift_pg_base::req!(requests::IntegerArray; values: (ds.as_ptr().cast_mut()).cast(), count: ds.len() as i64);
+    c.call()?;
+    Ok(c.datum)
 }
 pub fn datum_record(
     fcinfo: *mut HostCallInfo,
     vals: &[u64],
     nulls: &[bool],
 ) -> Result<u64, SiftError> {
-    let mut c =
-        F2tCall::default().ptrs((fcinfo, vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()));
-    host_call(7, &mut c)?;
-    Ok(c.u[0])
+    let mut c = sift_pg_base::req!(requests::RecordDatum; fcinfo: (fcinfo).cast(), values: (vals.as_ptr().cast_mut()).cast(), nulls: (nulls.as_ptr().cast_mut()).cast());
+    c.call()?;
+    Ok(c.datum)
 }
 pub fn datum_record_i64s(fcinfo: *mut HostCallInfo, vals: &[i64]) -> Result<u64, SiftError> {
     let ds: Vec<u64> = vals.iter().map(|&v| d_i64(v)).collect();
@@ -141,39 +115,38 @@ pub fn datum_record_i64s(fcinfo: *mut HostCallInfo, vals: &[i64]) -> Result<u64,
     datum_record(fcinfo, &ds, &nulls)
 }
 pub fn srf_begin(fcinfo: *mut HostCallInfo) -> Result<*mut c_void, SiftError> {
-    let mut c = F2tCall::default().p(0, fcinfo);
-    host_call(8, &mut c)?;
-    Ok(c.p[1])
+    let mut c = sift_pg_base::req!(requests::BeginSet; fcinfo: (fcinfo).cast());
+    c.call()?;
+    Ok(c.result.cast())
 }
-pub fn srf_put(rsi: *mut c_void, vals: &[u64], nulls: &[bool]) -> Result<(), SiftError> {
-    let mut c = F2tCall::default().ptrs((rsi, vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()));
-    host_call(9, &mut c)
+pub fn srf_put(
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    vals: &[u64],
+    nulls: &[bool],
+) -> Result<(), SiftError> {
+    let mut c = sift_pg_base::req!(requests::AppendRow; result: (rsi).cast(), values: (vals.as_ptr().cast_mut()).cast(), nulls: (nulls.as_ptr().cast_mut()).cast());
+    c.call()
 }
 pub fn datum_itemptr(tid: u64) -> Result<u64, SiftError> {
-    let mut c = F2tCall::default().with_u([tid]);
-    host_call(10, &mut c)?;
-    Ok(c.u[0])
+    let mut c = sift_pg_base::req!(requests::ItemPointer; tid: tid);
+    c.call()?;
+    Ok(c.tid)
 }
 pub fn datum_payload_text(has_path: bool, is_num: bool, bytes: &[u8]) -> Result<u64, SiftError> {
-    let mut c = F2tCall::default()
-        .p(0, bytes.as_ptr().cast_mut())
-        .with_u([bytes.len() as u64])
-        .with_b([has_path, is_num]);
-    host_call(11, &mut c)?;
-    Ok(c.u[0])
+    let mut c = sift_pg_base::req!(requests::PayloadText; bytes: (bytes.as_ptr().cast_mut()).cast(), length_or_datum: bytes.len() as u64, path: has_path, numeric: is_num);
+    c.call()?;
+    Ok(c.length_or_datum)
 }
 pub fn run_subxact(kind: i32, rel: *mut HostRel, mode: i32, check: bool) -> Result<u64, SiftError> {
-    let mut c = F2tCall::default()
-        .p(0, rel)
-        .with_i([i64::from(kind), i64::from(mode)])
-        .with_b([check]);
-    host_call(12, &mut c)?;
-    Ok(c.u[0])
+    let mut c = sift_pg_base::req!(requests::Subtransaction; relation: (rel).cast(), kind: i64::from(kind), mode: i64::from(mode), check: check);
+    c.call()?;
+    Ok(c.result)
 }
 pub fn arg_raw(fcinfo: *mut HostCallInfo, idx: i32) -> Result<(u64, bool, i32), SiftError> {
-    let mut c = F2tCall::default().p(0, fcinfo).with_i([i64::from(idx)]);
-    host_call(1, &mut c)?;
-    Ok((c.u[0], c.b[0], c.i[1] as i32))
+    let mut c =
+        sift_pg_base::req!(requests::Argument; fcinfo: (fcinfo).cast(), index: i64::from(idx));
+    c.call()?;
+    Ok((c.datum, c.is_null, c.nargs as i32))
 }
 pub fn arg_oid(fcinfo: *mut HostCallInfo, idx: i32) -> Result<u32, SiftError> {
     Ok(arg_raw(fcinfo, idx)?.0 as u32)
@@ -199,61 +172,63 @@ pub fn arg_opt_bool(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Option<bool>,
     Ok((!isnull).then_some(v != 0))
 }
 pub fn arg_bytes(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Vec<u8>, SiftError> {
-    let mut c = F2tCall::default().p(0, fcinfo).with_i([i64::from(idx)]);
-    host_call(2, &mut c)?;
-    let n = c.u[0] as usize;
-    if n == 0 || c.p[1].is_null() {
+    let mut c =
+        sift_pg_base::req!(requests::TextArgument; fcinfo: (fcinfo).cast(), index: i64::from(idx));
+    c.call()?;
+    let n = c.length as usize;
+    if n == 0 || c.data.is_null() {
         return Ok(Vec::new());
     }
-    Ok(unsafe { slice::from_raw_parts(c.p[1].cast::<u8>(), n) }.to_vec())
+    Ok(unsafe { slice::from_raw_parts(c.data.cast::<u8>(), n) }.to_vec())
 }
 pub fn arg_string(fcinfo: *mut HostCallInfo, idx: i32) -> Result<String, SiftError> {
     let bytes = arg_bytes(fcinfo, idx)?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
+fn array_argument(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    text_array: bool,
+) -> Result<requests::ArrayArgument, SiftError> {
+    let (_, isnull, _) = arg_raw(fcinfo, idx)?;
+    if isnull {
+        return Ok(Default::default());
+    }
+    let mut c = sift_pg_base::req!(requests::ArrayArgument; fcinfo: (fcinfo).cast(), index: i64::from(idx), text_array: i64::from(text_array));
+    c.call()?;
+    Ok(c)
+}
 pub fn arg_array_copy<T: Copy>(
     fcinfo: *mut HostCallInfo,
     idx: i32,
 ) -> Result<(Vec<T>, bool), SiftError> {
-    let (_, isnull, _) = arg_raw(fcinfo, idx)?;
-    if isnull {
-        return Ok((Vec::new(), false));
+    let c = array_argument(fcinfo, idx, false)?;
+    let n = c.count as usize;
+    if n == 0 || c.elements.is_null() {
+        return Ok((Vec::new(), c.has_nulls));
     }
-    let mut c = F2tCall::default().p(0, fcinfo).with_i([i64::from(idx), 0]);
-    host_call(3, &mut c)?;
-    let n = c.u[0] as usize;
-    if n == 0 || c.p[1].is_null() {
-        return Ok((Vec::new(), c.b[0]));
-    }
-    let s = unsafe { slice::from_raw_parts(c.p[1].cast::<T>(), n) };
-    Ok((s.to_vec(), c.b[0]))
+    let s = unsafe { slice::from_raw_parts(c.elements.cast::<T>(), n) };
+    Ok((s.to_vec(), c.has_nulls))
 }
 pub fn arg_text_array(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Vec<String>, SiftError> {
-    unsafe {
-        let (_, isnull, _) = arg_raw(fcinfo, idx)?;
-        if isnull {
-            return Ok(Vec::new());
-        }
-        let mut c = F2tCall::default().p(0, fcinfo).with_i([i64::from(idx), 1]);
-        host_call(3, &mut c)?;
-        let n = c.u[0] as usize;
-        if n == 0 || c.p[1].is_null() {
-            return Ok(Vec::new());
-        }
-        let ds = slice::from_raw_parts(c.p[1].cast::<u64>(), n);
-        let mut out = Vec::with_capacity(n);
-        for &d in ds {
-            let mut sc = F2tCall::default().with_u([d]);
-            host_call(16, &mut sc)?;
-            if sc.p[0].is_null() {
-                out.push(String::new());
-            } else {
-                let cs = CStr::from_ptr(sc.p[0].cast::<c_char>());
-                out.push(cs.to_string_lossy().into_owned());
-            }
-        }
-        Ok(out)
+    let c = array_argument(fcinfo, idx, true)?;
+    let n = c.count as usize;
+    if n == 0 || c.elements.is_null() {
+        return Ok(Vec::new());
     }
+    let ds = unsafe { slice::from_raw_parts(c.elements.cast::<u64>(), n) };
+    let mut out = Vec::with_capacity(n);
+    for &d in ds {
+        let mut sc = sift_pg_base::req!(requests::CString; datum: d);
+        sc.call()?;
+        if sc.text.is_null() {
+            out.push(String::new());
+        } else {
+            let cs = unsafe { CStr::from_ptr(sc.text.cast::<c_char>()) };
+            out.push(cs.to_string_lossy().into_owned());
+        }
+    }
+    Ok(out)
 }
 #[derive(Copy, Clone, Debug, Default)]
 pub struct PgUsage {
@@ -266,16 +241,16 @@ pub struct PgUsage {
     pub wal_bytes: u64,
 }
 pub fn pg_usage() -> Result<PgUsage, SiftError> {
-    let mut c = F2tCall::default();
-    host_call(13, &mut c)?;
+    let mut c = requests::Usage::default();
+    c.call()?;
     Ok(PgUsage {
-        shared_blks_hit: c.i[0],
-        shared_blks_read: c.i[1],
-        shared_blks_dirtied: c.i[2],
-        shared_blks_written: c.i[3],
-        temp_blks_read: c.i[4],
-        temp_blks_written: c.i[5],
-        wal_bytes: c.u[0],
+        shared_blks_hit: c.hits,
+        shared_blks_read: c.reads,
+        shared_blks_dirtied: c.dirtied,
+        shared_blks_written: c.written,
+        temp_blks_read: c.temp_reads,
+        temp_blks_written: c.temp_writes,
+        wal_bytes: c.wal_bytes,
     })
 }
 #[derive(Copy, Clone, Debug)]
@@ -289,16 +264,16 @@ pub struct PgXactCtx {
     pub sub_xid: u32,
 }
 pub fn pg_xact_ctx(flags: i64) -> Result<PgXactCtx, SiftError> {
-    let mut c = F2tCall::default().with_i([flags]);
-    host_call(14, &mut c)?;
+    let mut c = sift_pg_base::req!(requests::Transaction; flags: flags);
+    c.call()?;
     Ok(PgXactCtx {
-        cur_xid: c.u[0] as u32,
-        top_fxid: c.u[1],
-        next_fxid: c.u[2],
-        snap: c.p[0].cast(),
-        cur_cx: c.p[1].cast(),
-        db_id: c.u[3] as u32,
-        sub_xid: c.u[4] as u32,
+        cur_xid: c.xid as u32,
+        top_fxid: c.top_xid,
+        next_fxid: c.next_xid,
+        snap: c.snapshot.cast(),
+        cur_cx: c.context.cast(),
+        db_id: c.database as u32,
+        sub_xid: c.sub_xid as u32,
     })
 }
 #[derive(Clone, Debug)]
@@ -316,28 +291,28 @@ pub struct TestRelationInfo {
     pub resolved_major: i64,
 }
 pub fn rel_info(rel: *mut HostRel, resolve_major: bool) -> Result<TestRelationInfo, SiftError> {
-    let mut c = F2tCall::default().p(0, rel);
-    c.b[2] = resolve_major;
-    host_call(22, &mut c)?;
-    let name = if c.p[2].is_null() {
+    let mut c = sift_pg_base::req!(requests::RelationInfo; relation: (rel).cast());
+    c.resolve_major = resolve_major;
+    c.call()?;
+    let name = if c.name.is_null() {
         String::new()
     } else {
-        unsafe { CStr::from_ptr(c.p[2].cast::<c_char>()) }
+        unsafe { CStr::from_ptr(c.name.cast::<c_char>()) }
             .to_string_lossy()
             .into_owned()
     };
     Ok(TestRelationInfo {
-        relid: c.u[0] as u32,
-        indrelid: c.u[1] as u32,
-        relkind: c.i[0],
-        nblocks: c.u[2] as u32,
-        local_bufs: c.b[0],
-        lock_db_id: c.u[3] as u32,
-        lock_rel_id: c.u[4] as u32,
-        locator_ptr: c.p[1],
+        relid: c.oid as u32,
+        indrelid: c.heap as u32,
+        relkind: c.kind,
+        nblocks: c.blocks as u32,
+        local_bufs: c.local,
+        lock_db_id: c.database as u32,
+        lock_rel_id: c.lock_id as u32,
+        locator_ptr: c.locator.cast(),
         name,
-        is_col_index: c.b[1],
-        resolved_major: c.i[2],
+        is_col_index: c.column_index,
+        resolved_major: c.major,
     })
 }
 #[derive(Debug)]
@@ -354,12 +329,10 @@ impl RelGuard {
         close_kind: i64,
         close_lock: i64,
     ) -> Result<Self, SiftError> {
-        let mut c = F2tCall::default()
-            .with_u([u64::from(oid)])
-            .with_i([lock, open_kind]);
-        host_call(20, &mut c)?;
+        let mut c = sift_pg_base::req!(requests::OpenRelation; oid: u64::from(oid), lock: lock, kind: open_kind);
+        c.call()?;
         let g = Self {
-            rel: c.p[0].cast(),
+            rel: c.relation.cast(),
             close_kind,
             close_lock,
         };
@@ -367,8 +340,8 @@ impl RelGuard {
             let info = rel_info(g.rel, true)?;
             if info.resolved_major != F2T_FORMAT2_MAJOR {
                 let name = info.name;
-                let mut cc = F2tCall::default().p(0, g.rel).with_i([lock, REL_CLOSE_REL]);
-                let _ = host_call(21, &mut cc);
+                let mut cc = sift_pg_base::req!(requests::CloseRelation; relation: (g.rel).cast(), lock: lock, kind: REL_CLOSE_REL);
+                let _ = cc.call();
                 core::mem::forget(g);
                 return Err(err_unsupported(
                     format!("sift_col index \"{name}\" is not in format major 2"),
@@ -431,10 +404,8 @@ impl RelGuard {
 impl Drop for RelGuard {
     fn drop(&mut self) {
         if !self.rel.is_null() {
-            let mut c = F2tCall::default()
-                .p(0, self.rel)
-                .with_i([self.close_lock, self.close_kind]);
-            let _ = host_call(21, &mut c);
+            let mut c = sift_pg_base::req!(requests::CloseRelation; relation: (self.rel).cast(), lock: self.close_lock, kind: self.close_kind);
+            let _ = c.call();
             self.rel = ptr::null_mut();
         }
     }
@@ -448,16 +419,13 @@ pub struct BufPin {
 }
 impl BufPin {
     pub fn read(rel: *mut HostRel, mode: i64, blk: u32, lock: i64) -> Result<Self, SiftError> {
-        let mut c = F2tCall::default()
-            .p(0, rel)
-            .with_i([mode, lock])
-            .with_u([u64::from(blk)]);
-        host_call(23, &mut c)?;
+        let mut c = sift_pg_base::req!(requests::Buffer; relation: (rel).cast(), mode: mode, lock: lock, block: u64::from(blk));
+        c.call()?;
         Ok(Self {
-            buf: c.i[2],
-            page: c.p[1],
-            data: c.p[2].cast::<u8>(),
-            used: c.u[1],
+            buf: c.buffer,
+            page: c.page.cast(),
+            data: c.data.cast::<u8>(),
+            used: c.used,
         })
     }
     pub fn finish(
@@ -467,15 +435,15 @@ impl BufPin {
         seal_meta_sz: Option<u64>,
         wal_newpage: bool,
     ) -> Result<(), SiftError> {
-        let mut c = F2tCall::default().with_i([3]);
-        c.i[2] = self.buf;
-        c.b[0] = seal_page;
-        c.b[1] = seal_meta_sz.is_some();
-        c.u[1] = seal_meta_sz.unwrap_or(0);
-        c.b[2] = wal_newpage;
-        c.b[3] = dirty;
+        let mut c = sift_pg_base::req!(requests::Buffer; mode: 3);
+        c.buffer = self.buf;
+        c.seal = seal_page;
+        c.meta = seal_meta_sz.is_some();
+        c.used = seal_meta_sz.unwrap_or(0);
+        c.wal = wal_newpage;
+        c.dirty = dirty;
         self.buf = 0;
-        host_call(23, &mut c)
+        c.call()
     }
     pub fn into_buf(mut self) -> i64 {
         let b = self.buf;
@@ -486,9 +454,9 @@ impl BufPin {
 impl Drop for BufPin {
     fn drop(&mut self) {
         if self.buf != 0 {
-            let mut c = F2tCall::default().with_i([3]);
-            c.i[2] = self.buf;
-            let _ = host_call(23, &mut c);
+            let mut c = sift_pg_base::req!(requests::Buffer; mode: 3);
+            c.buffer = self.buf;
+            let _ = c.call();
             self.buf = 0;
         }
     }

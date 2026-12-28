@@ -8,20 +8,21 @@ use sift_f2_part::probe_write::{PendDelRecC, ProbeDeadHitC};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::runner::vac::maint_api::sift_maint_step_spent;
 use crate::f2::storage::root::dml::heap_probe::DeadBatchFn;
-
-pub(super) unsafe fn sift_f2s3_hp_vm_contains(vm_ptr: *const c_void, blk: u32) -> bool {
+use sift_abi::handles::{IndexBulkDeleteResult, IndexVacuumInfo, SiftVmDirtySet, Tuplesortstate};
+pub(super) unsafe fn sift_f2s3_hp_vm_contains(
+    vm_ptr: *const crate::f2::storage::compact::vacuum_vm::CVmDirtySet,
+    blk: u32,
+) -> bool {
     unsafe {
-        let ds = &*vm_ptr.cast::<crate::f2::storage::compact::vacuum_vm::CVmDirtySet>();
+        let ds = &*vm_ptr;
         ds.all_dirty
             || blk >= ds.nheap_blocks
             || (*ds.blocks.add((blk / 64) as usize) & (1u64 << (blk % 64))) != 0
     }
 }
-
 pub(super) fn sift_f2s3_wr_step_spent(budget: u64) -> bool {
     sift_maint_step_spent(budget)
 }
-
 pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -55,7 +56,6 @@ pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
         })
     }
 }
-
 pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
@@ -110,11 +110,10 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
         })
     }
 }
-
 pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
-    stats: *mut c_void,
+    stats: *mut crate::storage::root::dml::write_host::CIndexBulkDeleteResult,
     e: *const CSiftPartitionEntry,
     recs: *const PendDelRecC,
     nrecs: c_int,
@@ -138,19 +137,17 @@ pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
             )
         });
         if st == SiftStatus::Ok && !stats.is_null() {
-            let st_p =
-                stats.cast::<crate::storage::root::dml::write_host::CIndexBulkDeleteResult>();
+            let st_p = stats;
             (*st_p).tuples_removed += f64::from(r);
             (*st_p).num_index_tuples -= f64::from(r);
         }
         st
     }
 }
-
 pub(super) struct SiftF2s3WrProbeIndexPartsTryArgs<'a0> {
     pub(super) rel: *mut HostRel,
     pub(super) heap: *mut HostRel,
-    pub(super) stats: *mut c_void,
+    pub(super) stats: *mut sift_abi::handles::SiftAggScanStats,
     pub(super) callback: *const c_void,
     pub(super) callback_state: *mut c_void,
     pub(super) validate: bool,
@@ -174,7 +171,7 @@ pub(super) unsafe fn sift_f2s3_wr_probe_index_parts_try(
             crate::storage::root::dml::write_host::wr_probe_index_parts_rs(
                 rel,
                 heap,
-                stats,
+                stats.cast(),
                 callback,
                 callback_state,
                 validate,
@@ -221,102 +218,23 @@ pub unsafe extern "C" fn sift_f2s3_test_stats_sql_rs(
         })
     }
 }
-
-unsafe extern "C" {
-    pub(super) fn sift_f2s3_hp_begin_try(
-        heap: *mut HostRel,
-        skip_visible: bool,
-        sift_table_out: *mut bool,
-        oldest_out: *mut u32,
-        vm_ptr_out: *mut *mut c_void,
-        vm_heap_blocks_out: *mut u32,
-        vm_nheap_blocks_out: *mut u32,
-        ordered_out: *mut *mut c_void,
-        max_entries_out: *mut usize,
-        max_packed_out: *mut usize,
-        hit_max_out: *mut usize,
-        vm_pages_start_out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_f2s3_hp_end(
-        vm_ptr: *mut c_void,
-        ordered: *mut c_void,
-        vm_pages_start: u64,
-        heap_pages: u64,
-        batches: u64,
-        freed_extra: usize,
-        vm_pages_out: *mut u64,
-    );
-    pub(super) fn sift_f2s3_hp_tuplesort_put_try(
-        ordered: *mut c_void,
-        val: i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    #[link_name = "sift_pg_tuplesort_perform"]
-    pub(super) fn sift_f2s3_hp_tuplesort_sort_try(
-        ordered: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_f2s3_hp_tuplesort_reset_try(
-        ordered: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_f2s3_hp_tuplesort_next_try(
-        ordered: *mut c_void,
-        has_out: *mut bool,
-        val_out: *mut i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_f2s3_hp_vm_check_try(
-        heap: *mut HostRel,
-        blk: u32,
-        vm_buf_inout: *mut c_int,
-        visible_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_extern! {
+    pub(super) fn sift_f2s3_hp_end(vm_ptr: *mut SiftVmDirtySet, ordered: *mut Tuplesortstate, vm_pages_start: u64, heap_pages: u64, batches: u64, freed_extra: usize, vm_pages_out: *mut u64);
     pub(super) fn sift_f2s3_hp_release_buf(buf: c_int);
-    pub(super) fn sift_f2s3_hp_ended_try(
-        heap: *mut HostRel,
-        tid: u64,
-        xmin_out: *mut u32,
-        cmin_out: *mut u32,
-        del_out: *mut PendDelRecC,
-        ended_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_f2s3_hp_row_gone_try(
-        heap: *mut HostRel,
-        oldest: u32,
-        tid: u64,
-        rec_out: *mut PendDelRecC,
-        gone_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_f2s3_hp_build_gate_21_try(err: *mut SiftErrBuf) -> SiftStatus;
-    pub(super) fn sift_f2s3_hp_apply_batch_try(
-        apply: DeadBatchFn,
-        arg: *mut c_void,
-        hits: *const ProbeDeadHitC,
-        nhits: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_f2s3_wr_aminsert_try(
-        index: *mut HostRel,
-        values: *mut c_void,
-        isnull: *mut bool,
-        heap_tid: *mut c_void,
-        heap: *mut HostRel,
-        check_unique: c_int,
-        index_unchanged: bool,
-        index_info: *mut c_void,
-        ret_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(super) fn sift_f2s3_wr_overlay_rows(part_rows: u64) -> u64;
-    pub(super) fn sift_f2s3_wr_amvacuumcleanup_try(
-        info: *mut c_void,
-        stats: *mut c_void,
-        res_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+}
+sift_pg_base::pg_status! {
+    pub(super) fn sift_f2s3_hp_begin_try(heap: *mut HostRel, skip_visible: bool, sift_table_out: *mut bool, oldest_out: *mut u32, vm_ptr_out: *mut *mut SiftVmDirtySet, vm_heap_blocks_out: *mut u32, vm_nheap_blocks_out: *mut u32, ordered_out: *mut *mut Tuplesortstate, max_entries_out: *mut usize, max_packed_out: *mut usize, hit_max_out: *mut usize, vm_pages_start_out: *mut u64);
+    pub(super) fn sift_f2s3_hp_tuplesort_put_try(ordered: *mut Tuplesortstate, val: i64);
+    #[link_name = "sift_pg_tuplesort_perform"]
+    pub(super) fn sift_f2s3_hp_tuplesort_sort_try(ordered: *mut Tuplesortstate);
+    pub(super) fn sift_f2s3_hp_tuplesort_reset_try(ordered: *mut Tuplesortstate);
+    pub(super) fn sift_f2s3_hp_tuplesort_next_try(ordered: *mut Tuplesortstate, has_out: *mut bool, val_out: *mut i64);
+    pub(super) fn sift_f2s3_hp_vm_check_try(heap: *mut HostRel, blk: u32, vm_buf_inout: *mut c_int, visible_out: *mut bool);
+    pub(super) fn sift_f2s3_hp_ended_try(heap: *mut HostRel, tid: u64, xmin_out: *mut u32, cmin_out: *mut u32, del_out: *mut PendDelRecC, ended_out: *mut bool);
+    pub(super) fn sift_f2s3_hp_row_gone_try(heap: *mut HostRel, oldest: u32, tid: u64, rec_out: *mut PendDelRecC, gone_out: *mut bool);
+    pub(super) fn sift_f2s3_hp_build_gate_21_try();
+    pub(super) fn sift_f2s3_hp_apply_batch_try(apply: DeadBatchFn, arg: *mut c_void, hits: *const ProbeDeadHitC, nhits: c_int);
+    pub(super) fn sift_f2s3_wr_aminsert_try(index: *mut HostRel, values: *mut u64, isnull: *mut bool, heap_tid: *mut sift_abi::ffi::CItemPointerData, heap: *mut HostRel, check_unique: c_int, index_unchanged: bool, index_info: *mut sift_abi::PgIndexInfo, ret_out: *mut bool);
+    pub(super) fn sift_f2s3_wr_amvacuumcleanup_try(info: *mut IndexVacuumInfo, stats: *mut IndexBulkDeleteResult, res_out: *mut *mut IndexBulkDeleteResult);
 }

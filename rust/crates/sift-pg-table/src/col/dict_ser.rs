@@ -1,7 +1,7 @@
 use crate::col::dict::{SiftCDictC, cdict_len};
 use crate::col::dict_order::cdict_sort;
 use crate::host_helpers::si_append;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
@@ -381,7 +381,7 @@ unsafe fn serialize_blocks(
     d: &mut SiftCDictC,
     pol: *const SiftCcPolicyC,
     mut form: u32,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
 ) {
     unsafe {
         let n = d.n as usize;
@@ -595,7 +595,7 @@ pub unsafe extern "C" fn sift_cdict_serialize(
     d: *mut SiftCDictC,
     pol: *const SiftCcPolicyC,
     blocks: u32,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
 ) {
     unsafe {
         if d.is_null() || out.is_null() {

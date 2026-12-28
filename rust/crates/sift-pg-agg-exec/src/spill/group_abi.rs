@@ -147,25 +147,24 @@ pub unsafe fn key_typid(spec: *const CSiftAggSpec, k: i32) -> u32 {
 }
 pub(crate) use crate::common::{ht_bytes, ht_next_occupied};
 pub use crate::group::dist_tiered::sift_ht_ext_ptr as ht_ext;
-pub(super) use crate::par::fold::{
-    group_is_gen as is_gen_call, group_is_text_slot as is_text_slot,
-};
+pub(super) use crate::par::fold::group_is_gen as is_gen_call;
+pub(super) use crate::par::fold::group_is_text_slot as is_text_slot;
 #[inline]
-pub unsafe fn ht_wide_key(slot: *const c_void, len_out: &mut u32) -> *const u8 {
+pub unsafe fn ht_wide_key(slot: *const CSiftAggSlot64, len_out: &mut u32) -> *const u8 {
     unsafe {
-        let wk: *const u8 = (*slot.cast::<CSiftAggSlot64>()).key[0] as *const u8;
+        let wk: *const u8 = (*slot).key[0] as *const u8;
         let len: u32 = ptr::read(wk.cast::<u32>());
         *len_out = len;
         wk.add(4)
     }
 }
 #[inline]
-pub unsafe fn budget_room(b: *const c_void, self_bytes: u64) -> u64 {
+pub unsafe fn budget_room(b: *const CSiftAggBudget, self_bytes: u64) -> u64 {
     if b.is_null() {
         return u64::MAX;
     }
     unsafe {
-        let sb = &*b.cast::<CSiftAggBudget>();
+        let sb = &*b;
         if sb.total == u64::MAX {
             return u64::MAX;
         }
@@ -180,7 +179,7 @@ pub unsafe fn spill_avail(g: &CSiftAggGroup) -> u64 {
         let local = budget.saturating_sub(dist_budget);
         let exec_b: *const c_void = g.exec_budget.cast();
         let tracked = g.tracked_group;
-        local.min(budget_room(exec_b, tracked))
+        local.min(budget_room(exec_b.cast(), tracked))
     }
 }
 #[inline]
@@ -258,7 +257,7 @@ pub unsafe fn values_held(g: *const CSiftAggGroup) -> u64 {
                 0
             }
             + if !agen.is_null() {
-                agg_gen_bytes(agen)
+                agg_gen_bytes(agen.cast_const().cast())
             } else {
                 0
             }
@@ -285,6 +284,6 @@ pub unsafe fn states_spill_impl(g: *const CSiftAggGroup) -> bool {
             return false;
         }
         let agen = (*g).r#gen;
-        agen.is_null() || agg_gen_can_spill(agen)
+        agen.is_null() || agg_gen_can_spill(agen.cast_const().cast())
     }
 }

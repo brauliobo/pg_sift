@@ -1,5 +1,4 @@
-use crate::am::relation_access::attribute_info;
-use crate::am::relation_access::{sift_cpg_mcxt_current, sift_cpg_palloc};
+use crate::am::relation_access::{attribute_info, sift_cpg_mcxt_current, sift_cpg_palloc};
 pub use crate::datum_cache::{
     SiftFlip7ShapeRangeDeserArgs, sift_flip7_col_emit_cluster_row, sift_flip7_col_unit_def_shape,
     sift_flip7_dc_alloc_bisect, sift_flip7_dc_alloc_bisect_slots, sift_flip7_dc_alloc_lens,
@@ -36,16 +35,21 @@ use sift_pg_core::sys::root::col::abi::SiftColValue;
 pub(super) static RETIRE_RING_CUR: AtomicU32 = AtomicU32::new(0);
 pub(super) const USECS_PER_DAY_I128: i128 = USECS_PER_DAY_I64 as i128;
 pub(super) use crate::host::types::SiftCLensC;
-pub unsafe fn sift_flip7_types_desc_att_base_oid(desc: *const c_void, attno: c_int) -> u32 {
-    unsafe {
-        let aq = attribute_info(desc as *mut c_void, attno as i16);
-        let (mut bc_res, mut eb) = (0u64, SiftErrBuf::default());
-        let _ = access::sift_cm_base_type(u64::from(aq.type_oid), &mut bc_res, &mut eb);
-        bc_res as u32
-    }
+pub unsafe fn sift_flip7_types_desc_att_base_oid(
+    desc: *const sift_abi::PgTupleDesc,
+    attno: c_int,
+) -> u32 {
+    let aq = unsafe { attribute_info(desc.cast_mut().cast(), attno as i16) };
+    let mut bc_res: u64 = 0;
+    let mut eb = SiftErrBuf::default();
+    let _ = unsafe { access::sift_cm_base_type(u64::from(aq.type_oid), &mut bc_res, &mut eb) };
+    bc_res as u32
 }
-pub unsafe fn sift_flip7_types_desc_att_name(desc: *const c_void, attno: c_int) -> *const c_char {
-    let aq = unsafe { attribute_info(desc as *mut c_void, attno as i16) };
+pub unsafe fn sift_flip7_types_desc_att_name(
+    desc: *const sift_abi::PgTupleDesc,
+    attno: c_int,
+) -> *const c_char {
+    let aq = unsafe { attribute_info(desc.cast_mut().cast(), attno as i16) };
     aq.name
 }
 pub unsafe fn sift_flip7_types_format_type(typid: u32) -> *mut c_char {
@@ -65,7 +69,9 @@ pub unsafe fn sift_flip7_types_att_info(
     typmod: &mut i32,
 ) -> *const c_char {
     let (mut c_i0, mut c_p1, mut c_u0) = (0i64, ptr::null_mut(), 0u64);
-    unsafe { values::sift_cm_types_att_info(att as *mut c_void, &mut c_u0, &mut c_i0, &mut c_p1) };
+    unsafe {
+        values::sift_cm_types_att_info((att as *mut u8).cast(), &mut c_u0, &mut c_i0, &mut c_p1)
+    };
     *base_oid = c_u0 as u32;
     *typmod = c_i0 as i32;
     c_p1.cast()
@@ -368,14 +374,14 @@ pub unsafe extern "C" fn sift_cseg_dict_cached(
     col: c_int,
     load: unsafe extern "C" fn(*mut c_void, c_int, *mut HostMemCtx) -> *mut c_void,
 ) -> *mut c_void {
-    unsafe {
-        let d = sift_cseg_dict_peek(seg, col);
+    let cx = unsafe {
+        let d = sift_cseg_dict_peek(seg.cast(), col);
         if !d.is_null() {
-            return d;
+            return d.cast();
         }
         let (mut key, mut seg_mcxt) = (DictKey::default(), ptr::null_mut());
-        sift_flip7_dc_seg_key(seg, col, 0, &mut key, &mut seg_mcxt);
-        let cx = pg_global::call_out(ptr::null_mut(), |out, eb| {
+        sift_flip7_dc_seg_key(seg.cast(), col, 0, &mut key, &mut seg_mcxt);
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_cpg_mcxt_create(
                 seg_mcxt,
                 c"sift cache segment dictionary".as_ptr(),
@@ -383,10 +389,10 @@ pub unsafe extern "C" fn sift_cseg_dict_cached(
                 out,
                 eb,
             )
-        });
-        let loaded = load(seg, col, cx);
-        sift_rs_cseg_dict_keep(seg, col, cx, loaded)
-    }
+        })
+    };
+    let loaded = unsafe { load(seg, col, cx) };
+    unsafe { sift_rs_cseg_dict_keep(seg, col, cx, loaded) }
 }
 pub fn sift_flip7_types_interval_to_lanes(
     time: i64,
@@ -463,7 +469,7 @@ pub unsafe fn sift_flip7_types_datum_to_values(
             }
         }
         let _ = values::sift_cm_types_datum_to_values(
-            def as *mut c_void,
+            (def as *mut u8).cast(),
             v.cast(),
             d as u64,
             attlen as i64,

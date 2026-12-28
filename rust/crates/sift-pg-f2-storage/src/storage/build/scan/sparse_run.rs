@@ -494,7 +494,7 @@ pub(crate) unsafe fn load_decode_payload(
                     });
                     sift_pg_base::pg::error::check_status(st, &reb)?;
                 }
-                hit = gran_remaps(gm) && !px.is_null();
+                hit = gran_remaps(gm.cast()) && !px.is_null();
             } else {
                 let mut gl = F2GroupLoadCtx {
                     rel,
@@ -520,7 +520,7 @@ pub(crate) unsafe fn load_decode_payload(
                     ..Default::default()
                 };
                 pg_op(57, &mut pop)?;
-                hit = gran_remaps(gm) && !px.is_null();
+                hit = gran_remaps(gm.cast()) && !px.is_null();
             }
         }
         crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, outer_cx);
@@ -538,6 +538,34 @@ pub(crate) struct EmitDeferredBatchArgs {
     pub(crate) has_cdi: bool,
     pub(crate) gcx: *mut sift_abi::HostMemCtx,
     pub(crate) outer_cx: *mut sift_abi::HostMemCtx,
+}
+impl EmitDeferredBatchArgs {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        v: *mut CGranuleView,
+        g: u32,
+        views: *mut CColView,
+        tids: *mut u64,
+        sink_live: *mut u64,
+        sink_maybe: *mut u64,
+        n: c_int,
+        has_cdi: bool,
+        gcx: *mut sift_abi::HostMemCtx,
+        outer_cx: *mut sift_abi::HostMemCtx,
+    ) -> Self {
+        Self {
+            v,
+            g,
+            views,
+            tids,
+            sink_live,
+            sink_maybe,
+            n,
+            has_cdi,
+            gcx,
+            outer_cx,
+        }
+    }
 }
 pub(crate) unsafe fn emit_deferred_batch(
     rel: *mut HostRel,

@@ -7,7 +7,7 @@ crate::agg_plan_hooks! {
     [unsafe extern "C" ] unsafe fn cachebudget_ops_sift_cache_delete_context(cx: *mut sift_abi::HostMemCtx);
     [extern "C" ] safe fn sift_syscache_register(cacheid: i32, fn_ptr: sift_pg_agg_abi::sys::crt_dispatch::CSyscacheCb, arg: usize);
     [extern "C" ] safe fn sift_xact_touch();
-    [unsafe ] unsafe fn core_clear_saved_err(free_it: bool) -> (i32, *mut core::ffi::c_void);
+    [unsafe ] unsafe fn core_clear_saved_err(free_it: bool) -> (i32, *mut sift_abi::PgNode);
     [unsafe ] unsafe fn core_ereport(level: i32, code: i32, msg: &core::ffi::CStr, hint: Option<&core::ffi::CStr>, detail: Option<&core::ffi::CStr>);
     [unsafe ] unsafe fn core_ereport_err(level: i32, code: i32, msg: &core::ffi::CStr, hint: Option<&core::ffi::CStr>, detail: Option<&core::ffi::CStr>, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe ] unsafe fn core_limits() -> [i64; 4];

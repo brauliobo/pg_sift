@@ -51,8 +51,8 @@ impl CSiftColDeltaEntryHdr {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColDeltaHorizon {
-    pub ctx: *mut c_void,
-    pub status: unsafe extern "C" fn(*mut c_void, u32, *mut u64) -> c_int,
+    pub ctx: *mut crate::types::CXidHorizonCache,
+    pub status: unsafe extern "C" fn(*mut crate::types::CXidHorizonCache, u32, *mut u64) -> c_int,
 }
 /// C-ABI mirror of `SiftColDeltaCompactPlan`.
 #[repr(C)]
@@ -405,7 +405,7 @@ fn stream_records_impl(
             crate::c::sift_host_free(recs);
             crate::c::sift_host_free(offs);
         }
-        plan.fate = Box::into_raw(Box::new(fates)).cast::<c_void>();
+        plan.fate = Box::into_raw(Box::new(fates)).cast();
         Ok(())
     }
 }

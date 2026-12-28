@@ -11,17 +11,15 @@ use crate::f2::cube::abi::SiftScopeShapeC;
 use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
 use crate::scope::store::list::meas_exec::CSiftScopeListMeasures;
 use crate::scope::store::over::core::CSiftMeasMask;
-use crate::scope::store::pg::sift_pg_rel_nblocks;
 use crate::scope::store::pg::{
-    sift_pg_w4_pag_cell_size, sift_pg_w4_preagg_candidates, sift_pg_w4_preagg_ensure_ledger,
-    sift_pg_w4_preagg_open, sift_pg_w4_preagg_pred_exact,
+    sift_pg_rel_nblocks, sift_pg_w4_pag_cell_size, sift_pg_w4_preagg_candidates,
+    sift_pg_w4_preagg_ensure_ledger, sift_pg_w4_preagg_open, sift_pg_w4_preagg_pred_exact,
 };
 use crate::scope::store::sibling::{
     SiblingMatchInFfi, SiblingMatchOutFfi, SiftRsF2bSiblingCmpCandArgs,
     sift_rs_f2b_sibling_cmp_cand, sift_rs_f2b_sibling_match_cube,
 };
 use crate::shared::{SiftMeasMaskC, SiftScopeLeafAggC};
-use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::col::SIFT_COLT_DATE;
@@ -32,10 +30,9 @@ use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
 mod sibling_cube_fold;
 pub(crate) use self::sibling_cube_fold::*;
-pub(super) use crate::f2::consts::SIFT_PREAGG_PART;
 pub(super) use crate::f2::consts::{
     SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS,
-    SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_SRC_PATCHED, SIFT_PREAGG_GRANULE,
+    SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_SRC_PATCHED, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
 };
 pub(super) use crate::f2::scope::common::{
     SIFT_F2S_VIEW_NEW, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_L1_CAP,
@@ -243,7 +240,7 @@ pub(super) unsafe fn match_cube(
 }
 pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
     heap: *mut HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     store_ptr: *const CF2Store,
     sc_ptr: *const CScopeCfgFull,
     excl_leaf: i32,
@@ -392,7 +389,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                         if !bad_shape {
                             let rs = sift_pg_w4_preagg_pred_exact(
                                 cand.stored.index.cast(),
-                                sc.predicate,
+                                sc.predicate.cast(),
                                 &mut pred_ok,
                                 eb,
                             );

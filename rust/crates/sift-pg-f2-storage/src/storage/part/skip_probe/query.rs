@@ -4,7 +4,7 @@ pub unsafe fn sift_rs_skip_query(
     def: *const c_void,
     p: *const CColPred,
     dict: *const CDictPredCache,
-    ps: *mut c_void,
+    ps: *mut sift_abi::handles::PlanState,
     out_q: *mut *mut CSkipQuery,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -13,7 +13,7 @@ pub unsafe fn sift_rs_skip_query(
             return Ok(());
         }
         let pr = &*p;
-        if !sift_f2d_col_def_is_net_or_usable(def)
+        if !sift_f2d_col_def_is_net_or_usable(def.cast())
             || matches!(
                 pr.op as u32,
                 SIFT_COL_CMP_ISNULL
@@ -35,7 +35,7 @@ pub unsafe fn sift_rs_skip_query(
         qr.p = p;
         qr.ent = [-1; SKIP_NKINDS + 1];
         let point = pr.op == (SIFT_COL_CMP_EQ as i32) || pr.op == (SIFT_COL_CMP_IN as i32);
-        let store = sift_f2d_col_def_store(def);
+        let store = sift_f2d_col_def_store(def.cast());
         if store == (SIFT_COLS_INT as i32) {
             if pr.op < (SIFT_COL_CMP_EQ as i32) || pr.op > (SIFT_COL_CMP_NOTIN as i32) {
                 return Ok(());
@@ -47,7 +47,7 @@ pub unsafe fn sift_rs_skip_query(
                 && (qr.ent[SkipKind::IntBitset64 as usize] >= 0
                     || qr.ent[SkipKind::ExactSet as usize] >= 0)
             {
-                sift_f2d_pred_i64_set_try(ps, p.cast::<c_void>(), &mut qr.ivals, &mut qr.nivals)?;
+                sift_f2d_pred_i64_set_try(ps, p.cast(), &mut qr.ivals, &mut qr.nivals)?;
                 if qr.ivals.is_null() {
                     return Ok(());
                 }
@@ -69,7 +69,7 @@ pub unsafe fn sift_rs_skip_query(
                 }
             }
         } else if store == (SIFT_COLS_STR as i32) {
-            let undecided = sift_f2d_undecided(def, p.cast::<c_void>());
+            let undecided = sift_f2d_undecided(def, p.cast());
             if !dict.is_null()
                 && (pr.op <= (SIFT_COL_CMP_NOTIN as i32)
                     || pr.op == (SIFT_COL_CMP_IPREFIX as i32)
@@ -197,7 +197,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
                     &rr.sec,
                     u64::from(d.meta_off),
                     bytes as u64,
-                    mem.cast::<c_void>(),
+                    mem.cast(),
                 )?;
                 m.off = mem.cast::<u32>();
                 m.flags = mem.add(((ng as usize) + 1) * 4);
@@ -229,7 +229,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
                         pg_alloc(rr.cx, len as usize, false)
                     } else {
                         sift_host_realloc(
-                            rr.buf.cast::<c_void>(),
+                            rr.buf.cast(),
                             ptr::null_mut(),
                             len as usize,
                             ptr::null_mut(),
@@ -247,7 +247,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
                     &rr.sec,
                     from,
                     len,
-                    rr.buf.cast::<c_void>(),
+                    rr.buf.cast(),
                 )?;
                 rr.buf.cast_const()
             } else {
@@ -277,7 +277,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
                         &rr.sec,
                         from,
                         end - from,
-                        sp.bytes.cast::<c_void>(),
+                        sp.bytes.cast(),
                     )?;
                     sp.from = from;
                     sp.to = end;

@@ -186,7 +186,7 @@ void sift_subxact_warn_free(ErrorData *e, const char *fmt, ...) {
 	ereport(WARNING, (errmsg("%s", msg), errdetail("%s: %s%s%s", unpack_sql_state(e->sqlerrcode), e->message, e->detail != NULL ? ": " : "", e->detail != NULL ? e->detail : "")));
 	FreeErrorData(e);
 }
-static bool crt_cache_check(int *nv pg_attribute_unused(), void **ex, GucSource src) {
+CRT_READ(bool sift_crt_pg_cache_check(int *nv pg_attribute_unused(), void **ex, GucSource src))
 	bool *p = guc_malloc(LOG, sizeof(bool));
 	if (p == NULL)
 		return false;
@@ -194,7 +194,7 @@ static bool crt_cache_check(int *nv pg_attribute_unused(), void **ex, GucSource 
 	*ex = p;
 	return true;
 }
-static bool crt_session_build_check(char **nv pg_attribute_unused(), void **ex pg_attribute_unused(), GucSource src) {
+CRT_READ(bool sift_crt_pg_session_check(char **nv pg_attribute_unused(), void **ex pg_attribute_unused(), GucSource src))
 	return (src == PGC_S_DEFAULT || src == PGC_S_OVERRIDE) ? true : (GUC_check_errdetail("pg_sift sets it to the build the session loaded."), false);
 }
 #ifdef SIFT_TESTING
@@ -920,8 +920,6 @@ CRT_READ(uint64 sift_crt_pg_plan_index(const PlanState *p0))
 	const Plan *p = p0->plan;
 	return IsA(p, IndexScan) ? ((const IndexScan *) p)->indexid : IsA(p, IndexOnlyScan) ? ((const IndexOnlyScan *) p)->indexid : IsA(p, BitmapIndexScan) ? ((const BitmapIndexScan *) p)->indexid : InvalidOid;
 }
-CRT_QUERY(uint64 sift_crt_pg_cache_check(void), return (uint64) (uintptr_t) crt_cache_check;)
-CRT_QUERY(uint64 sift_crt_pg_session_check(void), return (uint64) (uintptr_t) crt_session_build_check;)
 CRT_QUERY(uint64 sift_crt_pg_planner(void), return (uint64) (uintptr_t) crt_entry_planner;)
 CRT_QUERY(uint64 sift_crt_pg_rel_paths(void), return (uint64) (uintptr_t) crt_entry_rel_paths;)
 CRT_QUERY(uint64 sift_crt_pg_join_paths(void), return (uint64) (uintptr_t) crt_entry_join_paths;)

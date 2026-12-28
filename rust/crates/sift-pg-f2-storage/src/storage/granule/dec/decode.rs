@@ -190,7 +190,7 @@ pub(crate) fn chunk_strs_own_impl(
                         let st = crate::guard::run_ffi(&mut eb, || {
                             sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, tmp)
                         });
-                        sift_cc_close(lane);
+                        sift_cc_close(lane.cast());
                         if st != SiftStatus::Ok {
                             scope_free(tmp);
                             return Err(err_from_buf(st, &eb));
@@ -257,7 +257,7 @@ pub(crate) fn chunk_fixed16_sel_impl(
          -> Result<(), SiftError> {
             let lane = cc_blob_open_impl(body, body_len, c.nnonnull as u32, whole_out)?;
             let res = { sift_rs_cc_decode_sel(sift_cc_rs_handle(lane), idx, cnt as u32, tmp) };
-            sift_cc_close(lane);
+            sift_cc_close(lane.cast());
             res?;
             for k in 0..cnt {
                 ptr::copy_nonoverlapping(
@@ -306,7 +306,7 @@ pub(crate) fn chunk_str_one_impl(
                 let st = crate::guard::run_ffi(&mut eb, || {
                     sift_rs_cc_decode_sel(sift_cc_rs_handle(cc), &uk, 1, &mut code)
                 });
-                sift_cc_close(cc);
+                sift_cc_close(cc.cast());
                 sift_pg_base::pg::error::check_status(st, &eb)?;
                 if (code as u64) >= pd.n as u64 {
                     return Err(corrupt_err(

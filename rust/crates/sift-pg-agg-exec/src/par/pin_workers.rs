@@ -4,12 +4,13 @@ use crate::c::sift_host_limit_get;
 use crate::common::{agg_class_of_oid, opt_slice};
 use crate::consts::{
     INT2OID, INT4OID, SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM,
+    SIFT_PAR_WORD_AGGS, SIFT_TS_LEAVES_MAX,
 };
-use crate::consts::{SIFT_PAR_WORD_AGGS, SIFT_TS_LEAVES_MAX};
 use crate::group::cmp::CSiftArena;
-use crate::host::sift_par_pool_threads;
-use crate::host::{par_arena_full, par_rows_array, sift_rs_pin_fit_threads};
-use crate::host::{sift_unnest_done, sift_unnest_expand};
+use crate::host::{
+    par_arena_full, par_rows_array, sift_par_pool_threads, sift_rs_pin_fit_threads,
+    sift_unnest_done, sift_unnest_expand,
+};
 use crate::par::derive::CColView;
 use crate::par::group::{SIFT_ARENA_ALIGN, SIFT_PAR_GROUP_MAX_KEYS};
 use crate::par::group_key::CSiftParGroupSpec;
@@ -17,8 +18,10 @@ use crate::par::tseries::{
     CSiftErr, CSiftParCol, CSiftParGroupBatch, CSiftTsKey, sift_tseries_batch,
 };
 use crate::par::winpart::SIFT_ERR_SERIAL;
-use crate::par::wordsink::{CSiftParWordShape, sift_par_word_shape};
-use crate::par::wordsink::{SAGG_SRC_ATTR, SIFT_ERR_ARENA_FULL, SIFT_PAR_GROUP_MAX_SUM};
+use crate::par::wordsink::{
+    CSiftParWordShape, SAGG_SRC_ATTR, SIFT_ERR_ARENA_FULL, SIFT_PAR_GROUP_MAX_SUM,
+    sift_par_word_shape,
+};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::plan::unnest_cursor::CSiftUnnestIn;
@@ -30,6 +33,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::{ptr, slice};
 use sift_abi::ffi::CSiftArrayLayout;
+use sift_abi::handles::{SiftParWords, SiftUnPairs};
 use sift_agg_exec::par::exec::extract_active_u16;
 use sift_agg_exec::par::threads_pack::prep_ts_bin_slice;
 pub use sift_pg_base::abi::agg_types::SIFT_PIN_ACTIVE_WORDS;
@@ -77,7 +81,7 @@ pub struct CSiftUnSlot {
     pub edata: [*mut c_void; SIFT_UN_ELEMS_MAX],
     pub evalid: [*mut u64; SIFT_UN_ELEMS_MAX],
     pub ebits: *mut u64,
-    pub strings: *mut c_void,
+    pub strings: *mut sift_abi::HostMemCtx,
 }
 use crate::host::sift_agg_key_generic;
 use crate::host::{
@@ -138,10 +142,10 @@ pub unsafe extern "C" fn sift_par_unnest_shape(
     }
 }
 pub unsafe extern "C" fn sift_un_slot_pairs(
-    p: *mut c_void,
+    p: *mut SiftUnPairs,
     sl: *const CSiftUnSlot,
     left: bool,
-    halt: *const c_void,
+    halt: *const SiftParWords,
 ) {
     if p.is_null() || sl.is_null() {
         return;
@@ -165,9 +169,11 @@ pub unsafe extern "C" fn sift_un_slot_pairs(
         };
         let mut cur = CSiftUnnestCursor::default();
         let mut none = [0u64; VEC_WORDS];
-        let pidx = crate::host::un_pairs_pidx(p);
-        let eidx = crate::host::un_pairs_eidx(p);
-        while !sift_unnest_done(&input, &cur) && (halt.is_null() || !sift_par_words_halted(halt)) {
+        let pidx = crate::host::un_pairs_pidx(p.cast());
+        let eidx = crate::host::un_pairs_eidx(p.cast());
+        while !sift_unnest_done(&input, &cur)
+            && (halt.is_null() || !sift_par_words_halted(halt.cast()))
+        {
             let m = sift_unnest_expand(
                 &input,
                 &mut cur,
@@ -177,7 +183,7 @@ pub unsafe extern "C" fn sift_un_slot_pairs(
                 none.as_mut_ptr(),
             );
             if m > 0 {
-                crate::host::un_pairs_emit(p, s.col.as_ptr(), s.elem.as_ptr(), m);
+                crate::host::un_pairs_emit(p.cast(), s.col.as_ptr(), s.elem.as_ptr(), m);
             }
         }
     }
@@ -371,7 +377,7 @@ pub unsafe fn sift_agg_pin_slot_cols(
         if memo.is_null() || act.is_null() {
             return par_arena_full(a, err);
         }
-        if !sift_pin_slot_filter_a(sl, a.cast(), err.cast(), memo, act, nact_out) {
+        if !sift_pin_slot_filter_a(sl.cast(), a.cast(), err.cast(), memo.cast(), act, nact_out) {
             return false;
         }
         let nact = *nact_out;
@@ -395,7 +401,7 @@ pub unsafe fn sift_agg_pin_slot_cols(
                 sl,
                 a.cast(),
                 err.cast(),
-                memo,
+                memo.cast(),
                 *leaf.add(i),
                 false,
                 rows,

@@ -22,8 +22,9 @@ use sift_f2_wire::page::{
 pub const SIFT_PARTHDR_MAGIC: u32 = 0x5048_4432;
 pub const SIFT_PARTHDR_VERSION_2_0: u16 = 1;
 pub use crate::f2::consts::SIFT_PARTHDR_VERSION_2_4;
-pub use crate::f2::storage::abi::consts::{SIFT_PART_F21_DYN_JSONB, SIFT_PART_F21_WIDE};
-pub use crate::f2::storage::abi::consts::{SIFT_PARTHDR_VERSION_2_1, SIFT_PARTHDR_VERSION_2_3};
+pub use crate::f2::storage::abi::consts::{
+    SIFT_PART_F21_DYN_JSONB, SIFT_PART_F21_WIDE, SIFT_PARTHDR_VERSION_2_1, SIFT_PARTHDR_VERSION_2_3,
+};
 pub const SIFT_PART_F21_SEC_COMP: u32 = 8;
 pub const SIFT_PART_F24_BLOCKED_SEC: u32 = 16;
 pub const SIFT_PART_F21_KNOWN_MASK: u32 = 0x3f;
@@ -31,19 +32,20 @@ pub use crate::f2::consts::SIFT_PART_DESC_KNOWN_SECTIONS;
 pub use crate::f2::storage::abi::consts::SIFT_PART_DESC_AGG_TOTALS;
 pub const SIFT_PART_DESC_UNIQUE_FILTER: u32 = 0x4000;
 pub use crate::abi::consts::SIFT_PART_ID_ANY;
-pub use crate::f2::consts::SIFT_PACKED_MAX_SLOTS;
-pub use crate::f2::consts::SIFT_PART_PACK_SLOT_SHIFT;
-pub use crate::f2::consts::{SIFT_FSM_MAX_EXTENT, SIFT_INLINE_EXTENT_RESERVE};
-pub use crate::f2::consts::{SIFT_PT_PACKED_PART, SIFT_PT_PARTHDR};
-pub use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_REQUIRED;
-pub use crate::f2::storage::abi::consts::{SIFT_EXTLIST_CAP, SIFT_PT_DATA};
-pub use crate::f2::storage::abi::consts::{SIFT_PACKED_MAGIC, SIFT_PACKED_VERSION};
+pub use crate::f2::consts::{
+    SIFT_FSM_MAX_EXTENT, SIFT_INLINE_EXTENT_RESERVE, SIFT_PACKED_MAX_SLOTS,
+    SIFT_PART_PACK_SLOT_SHIFT, SIFT_PT_PACKED_PART, SIFT_PT_PARTHDR,
+};
+pub use crate::f2::storage::abi::consts::{
+    SIFT_EXTLIST_CAP, SIFT_PACKED_MAGIC, SIFT_PACKED_VERSION, SIFT_PT_DATA, SIFT_SEC_FLAG_REQUIRED,
+};
 pub const SIFT_SEC_FLAG_KNOWN_MASK: u16 = 0x1f;
 pub const SIFT_WIDE_DEFAULT_GRANULE_BYTES: u32 = 10 << 20;
 pub const SIFT_WIDE_MEM_SPOOL_BYTES: usize = 16 << 20;
 pub use crate::f2::consts::SEC_DYN_JSONB;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_COMPRESSED;
-pub use crate::f2::storage::abi::consts::{SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE};
+pub use crate::f2::storage::abi::consts::{
+    SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE, SIFT_CHUNK_COMPRESSED,
+};
 pub const SEC_PREAGG_CONTRIB: u16 = 0x0220;
 pub use crate::f2::storage::abi::consts::{
     SEC_LOOKUP_ROUTE, SEC_PREAGG_CELL_COUNTS, SEC_TIME_DAYMASK,
@@ -150,7 +152,7 @@ pub(crate) fn sift_r3_pf_crc_init() -> u32 {
     0xFFFF_FFFF
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_pf_crc_comp(crc: u32, data: *const c_void, len: usize) -> u32 {
+pub(crate) unsafe fn sift_r3_pf_crc_comp(crc: u32, data: *const u8, len: usize) -> u32 {
     let bytes = unsafe { opt_slice(data.cast::<u8>(), len) };
     sift_simd::agg::crc32c_update(crc, bytes)
 }

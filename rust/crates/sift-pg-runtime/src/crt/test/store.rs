@@ -607,7 +607,7 @@ pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
             let st = rel_nblocks(idx.cast(), &mut nb, err);
             st.into_result()?;
             let mut ea = StoreWal::default();
-            ea.p0 = idx;
+            ea.p0 = idx.cast();
             ea.n0 = 6;
             ea.n1 = nb + 1;
             let st = unsafe { ea.call(err) };

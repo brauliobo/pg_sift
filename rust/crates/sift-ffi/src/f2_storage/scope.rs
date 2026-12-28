@@ -4,7 +4,9 @@ pub(super) const SCOPE_HOST: ScopeHost = ScopeHost {
         crate::f2::scope::exec::run::core::sift_f2_scope_meta_topk_in_reach,
     sift_agg_two_scope_eligible:
         crate::f2::scope::exec::two_scope::exec_plan::sift_agg_two_scope_eligible,
-    sift_scope_am_stored_share: crate::f2::scope::store::am_rt::sift_scope_am_stored_share,
+    sift_scope_am_stored_share: |a0, a1| unsafe {
+        crate::f2::scope::store::am_rt::sift_scope_am_stored_share(a0.cast(), a1)
+    },
     sift_f2s_bridge_attach: crate::f2::scope::store::bridge_rt::sift_f2s_bridge_attach,
     sift_f2s_bridge_begin: crate::f2::scope::store::bridge_rt::sift_f2s_bridge_begin,
     sift_f2s_bridge_finish: crate::f2::scope::store::bridge_rt::sift_f2s_bridge_finish,

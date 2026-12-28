@@ -1,4 +1,3 @@
-use core::ffi::c_void;
 use core::slice;
 use sift_agg_vexpr::{
     ArithF32Args, ArithF64Args, ArithI16Args, ArithI32Args, ArithI64Args, FailTracker, VecOpCode,
@@ -12,7 +11,7 @@ pub struct CVexprFail {
     pub row: i32,
     pub kind: u8,
     pub at: i32,
-    pub host: *mut c_void,
+    pub host: *mut sift_abi::PgErrorData,
 }
 pub(crate) const E_FOVF: u8 = 4;
 pub(crate) const E_FUNF: u8 = 5;

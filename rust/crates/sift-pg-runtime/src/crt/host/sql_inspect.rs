@@ -152,7 +152,7 @@ pub unsafe extern "C" fn sift_try_index_open_nowait(
     relid: u32,
     lock: c_int,
     busy: *mut bool,
-) -> *mut c_void {
+) -> *mut sift_abi::HostRel {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             return_value(out, |result| {
@@ -200,7 +200,7 @@ pub(crate) unsafe fn set_rel_priv_denied(
         let rel_name = |oid: u32| {
             cstr_or_empty(
                 (crate::crt::host::leaf::q_rt::rel_kind_and_name(i64::from(oid) | (1i64 << 32))
-                    as usize as *mut c_void)
+                    as usize as *mut u8)
                     .cast(),
             )
         };
@@ -417,19 +417,25 @@ pub unsafe extern "C" fn sift_check_catalog_trigger(
 ) {
     unsafe { crate::crt::host::crt_pg_void3_inspect_cat_trig_chk(fcinfo.cast(), fn_name, catalog) };
 }
-pub unsafe fn sift_json_build_object_calls(q: *mut c_void) -> bool {
+pub unsafe fn sift_json_build_object_calls(q: *mut u8) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            return_value(out, |result| pg::sift_crt_pg_json_calls(q, result, eb))
+            return_value(out, |result| {
+                pg::sift_crt_pg_json_calls(q.cast(), result, eb)
+            })
         })
     }
 }
 pub unsafe extern "C" fn sift_json_build_object_swap(q: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_json_swap(q, eb)) };
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            pg::sift_crt_pg_json_swap(q.cast(), eb)
+        })
+    };
 }
 #[repr(C)]
 struct CSiftArgState {
-    m: *mut c_void,
+    m: *mut u8,
     has: bool,
     val_null: bool,
     cmp: usize,
@@ -566,10 +572,10 @@ pub(crate) unsafe fn sift_crt_argext_combine(
 }
 unsafe fn argext_alloc_state(
     cx: *mut HostMemCtx,
-    meta: *mut c_void,
+    meta: *mut u8,
     err: &mut SiftErrBuf,
 ) -> Result<*mut CSiftArgState, SiftStatus> {
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw: *mut u8 = ptr::null_mut();
     let st = unsafe {
         return_value(&mut raw, |result| {
             pg::sift_crt_pg_alloc_zero(
@@ -655,11 +661,15 @@ pub(crate) unsafe fn sift_crt_argext_final(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_argext_aggref_dir(a: *const c_void) -> c_int {
+pub unsafe extern "C" fn sift_argext_aggref_dir(a: *const sift_abi::handles::Aggref) -> c_int {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
             let mut name = 0;
-            sift_pg_base::try_status!(crate::crt::host::pg::sift_crt_pg_agg_name(a, &mut name, eb));
+            sift_pg_base::try_status!(crate::crt::host::pg::sift_crt_pg_agg_name(
+                a.cast(),
+                &mut name,
+                eb
+            ));
             let name = name as usize as *mut c_char;
             *out = sift_rs_argext_aggref_dir(name, false, false, false, false, false);
             if !name.is_null() {
@@ -669,7 +679,7 @@ pub unsafe extern "C" fn sift_argext_aggref_dir(a: *const c_void) -> c_int {
         })
     }
 }
-pub unsafe fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut c_void) {
+pub unsafe fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut u8) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             actions::analyzer_lookup_idx(cfg, u64::from(indexoid), eb)
@@ -692,7 +702,7 @@ pub unsafe extern "C" fn sift_facet_recheck_begin(
     unsafe {
         pg_rs_call(index, |eb| {
             pg::sift_crt_pg_facet_begin(
-                r,
+                r.cast(),
                 heap.cast(),
                 index.cast(),
                 snapshot.cast(),
@@ -703,28 +713,39 @@ pub unsafe extern "C" fn sift_facet_recheck_begin(
     }
 }
 pub unsafe fn sift_facet_recheck_verify(
-    arg: *mut c_void,
-    tid: *mut c_void,
+    arg: *mut u8,
+    tid: *mut u8,
     want_doc: bool,
-    doc: *mut *mut c_void,
+    doc: *mut *mut u8,
 ) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
             return_value(out, |result| {
-                pg::sift_crt_pg_facet_verify(arg, tid, doc.cast(), u64::from(want_doc), result, eb)
+                pg::sift_crt_pg_facet_verify(
+                    arg.cast(),
+                    tid.cast(),
+                    doc.cast(),
+                    u64::from(want_doc),
+                    result,
+                    eb,
+                )
             })
         })
     }
 }
 pub unsafe extern "C" fn sift_facet_recheck_end(r: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_facet_end(r, eb)) };
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            pg::sift_crt_pg_facet_end(r.cast(), eb)
+        })
+    };
 }
 pub unsafe extern "C" fn sift_fsm_struct_reuse_log(rel: *mut HostRel, ext: *const c_void, n: u32) {
     unsafe {
         pg_rs_call(rel, |eb| {
             crate::crt::host::leaf::op_rt::fsm_reuse_log(
                 rel.cast(),
-                ext.cast_mut(),
+                ext.cast_mut().cast(),
                 u64::from(n),
                 eb,
             )
@@ -734,7 +755,7 @@ pub unsafe extern "C" fn sift_fsm_struct_reuse_log(rel: *mut HostRel, ext: *cons
 pub unsafe extern "C" fn sift_fsm_struct_reuse_redo(r: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            crate::crt::host::leaf::op_rt::fsm_reuse_redo(r, eb)
+            crate::crt::host::leaf::op_rt::fsm_reuse_redo(r.cast(), eb)
         })
     };
 }
@@ -767,7 +788,7 @@ pub unsafe extern "C" fn sift_filter_build(
     unsafe {
         let f = sift_filter_create(mcxt);
         pg_rs_call(ptr::null_mut(), |eb| {
-            actions::filter_build(f.cast(), tbm, maxbytes as u64, eb)
+            actions::filter_build(f.cast(), tbm.cast(), maxbytes as u64, eb)
         });
         f.cast()
     }

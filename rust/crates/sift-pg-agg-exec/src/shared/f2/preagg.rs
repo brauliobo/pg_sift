@@ -1,9 +1,9 @@
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggPgItem {
-    pub expr: *mut c_void,
+    pub expr: *mut sift_abi::handles::Expr,
     pub restype: u32,
     pub nin: c_int,
     pub col: [CSiftAggCol; 256],

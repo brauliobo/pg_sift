@@ -5,7 +5,7 @@ pub(crate) use crate::crt::host::misc::{
     sift_r3_host_explain_is_verbose, sift_r3_host_explain_prop_float,
     sift_r3_host_explain_prop_int, sift_r3_host_explain_prop_text,
 };
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 pub use sift_abi::ffi::CStringInfoData;
 use sift_maint::explain::{
     EXPLAIN_XI_KEEP, EXPLAIN_XI_OPT, FormatExplainRefusalArgs, format_explain_item,
@@ -100,7 +100,7 @@ pub unsafe fn sift_explain_end(ln_ptr: *mut CExplainLine) {
         if ln.buf.len > 0 {
             sift_r3_host_explain_prop_text(ln.es, ln.label, ln.buf.data);
         }
-        sift_r3_host_pfree(ln.buf.data.cast::<c_void>());
+        sift_r3_host_pfree(ln.buf.data.cast());
     }
 }
 pub(crate) struct SiftRsR3ExplainFormatRefusalArgs<'a0> {

@@ -32,7 +32,7 @@ pub struct CPlanRaiseWalk {
 struct FuseArmPrefix {
     owner: *mut c_void,
 }
-fn node_bad(n: *const c_void, mode: i32) -> Result<bool, SiftError> {
+fn node_bad(n: *const sift_abi::PgNode, mode: i32) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
@@ -53,7 +53,11 @@ fn node_bad(n: *const c_void, mode: i32) -> Result<bool, SiftError> {
         _ => a.flag5,
     })
 }
-fn plan_exprs_hit(p: *const c_void, stmt: *const c_void, m: i32) -> Result<bool, SiftError> {
+fn plan_exprs_hit(
+    p: *const sift_abi::PgNode,
+    stmt: *const sift_abi::PgNode,
+    m: i32,
+) -> Result<bool, SiftError> {
     let p0 = snapshot::plan_tree(p.cast_mut(), stmt.cast_mut())?;
     let p1 = snapshot::plan_details(p.cast_mut())?;
     let kind = p1.kind; // Fuse plan kind code (1..18)
@@ -103,7 +107,10 @@ fn plan_exprs_hit(p: *const c_void, stmt: *const c_void, m: i32) -> Result<bool,
         _ => Ok(false),
     }
 }
-fn plan_session_dep(ps: *mut c_void, visited: &mut Vec<usize>) -> Result<bool, SiftError> {
+fn plan_session_dep(
+    ps: *mut sift_abi::PgNode,
+    visited: &mut Vec<usize>,
+) -> Result<bool, SiftError> {
     let a = snapshot::plan_state(ps, false)?;
     let plan = a.plan;
     let stmt = a.statement;
@@ -143,14 +150,14 @@ fn plan_session_dep(ps: *mut c_void, visited: &mut Vec<usize>) -> Result<bool, S
 }
 pub unsafe extern "C" fn sift_agg_fuse_session_dependent(arm: *mut c_void) -> bool {
     rs_out(|| {
-        let a = snapshot::plan_state(arm, false)?;
+        let a = snapshot::plan_state(arm.cast(), false)?;
         let (plan, stmt) = (a.plan, a.statement);
         let p0 = snapshot::plan_tree(plan, ptr::null_mut())?;
         if plan_exprs_hit(plan, stmt, 0)? || node_bad(p0.init_plans, 0)? {
             return Ok(true);
         }
         let mut visited = Vec::new();
-        let kids = snapshot::walk_state(arm, 2)?;
+        let kids = snapshot::walk_state(arm.cast(), 2)?;
         let list = kids.states;
         for i in 0..pg_list_len(list.cast())? {
             if plan_session_dep(pg_list_nth(list.cast(), i)?, &mut visited)? {
@@ -180,7 +187,7 @@ fn type_user_compared(typid: u32) -> Result<bool, SiftError> {
     Ok(a.flag0)
 }
 fn cols_may_raise(
-    child: *const c_void,
+    child: *const sift_abi::PgNode,
     ncols: i32,
     col_idx: *const i16,
     ops: *const u32,
@@ -209,7 +216,10 @@ fn cols_may_raise(
         Ok(false)
     }
 }
-fn plan_cols_bad(p: *const c_void, left: *const c_void) -> Result<bool, SiftError> {
+fn plan_cols_bad(
+    p: *const sift_abi::PgNode,
+    left: *const sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     let p2 = snapshot::sort_keys(p.cast_mut(), false)?;
     if p2.count <= 0 {
         return Ok(false);
@@ -260,7 +270,11 @@ fn index_oid_may_raise(indexid: u32, allow_sc: bool) -> Result<bool, SiftError> 
         att_bad: &att_bad,
     }))
 }
-fn scan_relation_unsafe(pl: *const c_void, rv: bool, rel: u32) -> Result<bool, SiftError> {
+fn scan_relation_unsafe(
+    pl: *const sift_abi::PgNode,
+    rv: bool,
+    rel: u32,
+) -> Result<bool, SiftError> {
     if !rv {
         return Ok(false);
     }
@@ -283,7 +297,7 @@ fn scan_relation_unsafe(pl: *const c_void, rv: bool, rel: u32) -> Result<bool, S
     }
     Ok(false)
 }
-fn two_dim_may_raise(dm: *const c_void) -> Result<bool, SiftError> {
+fn two_dim_may_raise(dm: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let n = pg_list_len(dm.cast())?;
     let ops = if n >= 4 {
         pg_list_nth(dm.cast(), 3)?
@@ -307,8 +321,8 @@ fn two_dim_may_raise(dm: *const c_void) -> Result<bool, SiftError> {
     Ok(false)
 }
 fn two_post_may_raise(
-    priv_list: *const c_void,
-    dp: *const c_void,
+    priv_list: *const sift_abi::PgNode,
+    dp: *const sift_abi::PgNode,
     mask: u8,
 ) -> Result<bool, SiftError> {
     let np = pg_list_len(priv_list.cast())?;
@@ -340,8 +354,8 @@ fn two_post_may_raise(
 }
 struct RsFusePlanHost {
     estate: *mut sift_abi::PgExecutorState,
-    planned: *const c_void,
-    fact: *const c_void,
+    planned: *const sift_abi::PgNode,
+    fact: *const sift_abi::PgNode,
 }
 impl FusePlanHost for RsFusePlanHost {
     fn inspect_plan(
@@ -350,7 +364,7 @@ impl FusePlanHost for RsFusePlanHost {
         rv: bool,
         allow_cte: bool,
     ) -> Result<PlanNodeView, SiftError> {
-        let p = plan.0 as usize as *const c_void;
+        let p = plan.0 as usize as *const sift_abi::PgNode;
         let m = if rv { 2 } else { 1 };
         let p0 = snapshot::plan_tree(p.cast_mut(), self.planned.cast_mut())?;
         let p1 = snapshot::plan_details(p.cast_mut())?;
@@ -697,7 +711,7 @@ impl FusePlanHost for RsFusePlanHost {
         plan: PlanId,
         target_mask: u8,
     ) -> Result<(bool, bool), SiftError> {
-        let p1 = snapshot::plan_details(plan.0 as usize as *mut c_void)?;
+        let p1 = snapshot::plan_details(plan.0 as usize as *mut sift_abi::PgNode)?;
         let mut sa = ca::Append::default();
         sa.oid0 = 5;
         sa.arg0 = p1.secondary;
@@ -711,7 +725,7 @@ impl FusePlanHost for RsFusePlanHost {
         target_mask: u8,
         dim_idx: i32,
     ) -> Result<bool, SiftError> {
-        let p1 = snapshot::plan_details(plan.0 as usize as *mut c_void)?;
+        let p1 = snapshot::plan_details(plan.0 as usize as *mut sift_abi::PgNode)?;
         let priv_list = p1.secondary;
         let dp = if pg_list_len(priv_list.cast())? >= 5 {
             pg_list_nth(priv_list.cast(), 4)?
@@ -736,12 +750,12 @@ impl FusePlanHost for RsFusePlanHost {
         Ok(bad)
     }
     fn agg_chain_sort_cols_bad(&mut self, agg: PlanId, ch: PlanId) -> Result<bool, SiftError> {
-        let p0 = snapshot::plan_tree(agg.0 as usize as *mut c_void, ptr::null_mut())?;
-        let p2 = snapshot::sort_keys(ch.0 as usize as *mut c_void, false)?;
+        let p0 = snapshot::plan_tree(agg.0 as usize as *mut sift_abi::PgNode, ptr::null_mut())?;
+        let p2 = snapshot::sort_keys(ch.0 as usize as *mut sift_abi::PgNode, false)?;
         cols_may_raise(p0.left, p2.count, p2.columns.cast(), p2.operators.cast())
     }
     fn probe_spec_raises(&mut self, keys_cs: PlanId) -> Result<bool, SiftError> {
-        let p1 = snapshot::plan_details(keys_cs.0 as usize as *mut c_void)?;
+        let p1 = snapshot::plan_details(keys_cs.0 as usize as *mut sift_abi::PgNode)?;
         let mut sa = ca::Append::default();
         sa.oid0 = 5;
         sa.flag2 = true;
@@ -756,7 +770,7 @@ fn make_plan_walker(w_ptr: *const CPlanRaiseWalk) -> (RsFusePlanHost, FusePlanWa
     (
         RsFusePlanHost {
             estate: w.estate,
-            planned: w.planned,
+            planned: w.planned.cast(),
             fact: ptr::null(),
         },
         FusePlanWalker::new(w.target_mask, w.reject_volatile, w.allow_cte_subplan),
@@ -782,11 +796,11 @@ pub unsafe extern "C" fn agg_lookup_skip_unsafe(
     fact: *const c_void,
 ) -> bool {
     rs_out(|| {
-        let a = snapshot::plan_state(state.cast_mut(), false)?;
+        let a = snapshot::plan_state(state.cast_mut().cast(), false)?;
         let mut host = RsFusePlanHost {
             estate: ptr::null_mut(),
             planned: a.statement,
-            fact,
+            fact: fact.cast(),
         };
         let mut walker = FusePlanWalker::new(0, true, false);
         walker.lookup_skip_unsafe(&mut host, PlanId((a.plan) as usize as u64), probed)
@@ -800,13 +814,13 @@ pub unsafe extern "C" fn sift_agg_subplan_is_quiet(
         if planned.is_null() || plan.is_null() {
             return Ok(false);
         }
-        let p0 = snapshot::plan_tree(plan.cast_mut(), ptr::null_mut())?;
+        let p0 = snapshot::plan_tree(plan.cast_mut().cast(), ptr::null_mut())?;
         if p0.has_external_params {
             return Ok(false);
         }
         let mut host = RsFusePlanHost {
             estate: ptr::null_mut(),
-            planned,
+            planned: planned.cast(),
             fact: ptr::null(),
         };
         let mut walker = FusePlanWalker::new(0, true, true);

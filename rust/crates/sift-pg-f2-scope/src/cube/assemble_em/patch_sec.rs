@@ -21,43 +21,33 @@ pub(super) unsafe fn read_sec_footer(
         err,
     }: ReadSecFooterArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
-    unsafe {
-        *ok_out = false;
-        let slen = (*sec).len;
-        if slen < 16 {
-            return SiftStatus::Ok;
-        }
-        let mut f = [0u32; 2];
-        let mut pool = 0u64;
-        crate::try_status!(sift_f2a_bytes_read(
-            sec,
-            slen - 16,
-            8,
-            f.as_mut_ptr().cast::<c_void>(),
-            err
-        ));
-        crate::try_status!(sift_f2a_bytes_read(
-            sec,
-            slen - 8,
-            8,
-            ptr::from_mut(&mut pool).cast::<c_void>(),
-            err,
-        ));
-        let is_off64 = (f[1] & SIFT_SEC_FOOTER_OFF64) != 0;
-        let extra = if is_off64 { u64::from(f[0]) * 4 } else { 0 };
-        let rbytes = u64::from(f[0]) * u64::from(rec_size);
-        if rbytes > slen - 16 || extra > slen - 16 - rbytes || pool > slen - 16 - extra - rbytes {
-            return SiftStatus::Ok;
-        }
-        *nrec_out = f[0];
-        *recs_off_out = slen - 16 - extra - rbytes;
-        *pool_out = pool;
-        if let Some(o64) = off64_out {
-            *o64 = is_off64;
-        }
-        *ok_out = true;
-        SiftStatus::Ok
+    *ok_out = false;
+    let slen = unsafe { (*sec).len };
+    if slen < 16 {
+        return SiftStatus::Ok;
     }
+    let mut f = [0u32; 2];
+    let mut pool = 0u64;
+    crate::try_status!(unsafe {
+        sift_f2a_bytes_read(sec, slen - 16, 8, f.as_mut_ptr().cast(), err)
+    });
+    crate::try_status!(unsafe {
+        sift_f2a_bytes_read(sec, slen - 8, 8, ptr::from_mut(&mut pool).cast(), err)
+    });
+    let is_off64 = (f[1] & SIFT_SEC_FOOTER_OFF64) != 0;
+    let extra = if is_off64 { u64::from(f[0]) * 4 } else { 0 };
+    let rbytes = u64::from(f[0]) * u64::from(rec_size);
+    if rbytes > slen - 16 || extra > slen - 16 - rbytes || pool > slen - 16 - extra - rbytes {
+        return SiftStatus::Ok;
+    }
+    *nrec_out = f[0];
+    *recs_off_out = slen - 16 - extra - rbytes;
+    *pool_out = pool;
+    if let Some(o64) = off64_out {
+        *o64 = is_off64;
+    }
+    *ok_out = true;
+    SiftStatus::Ok
 }
 struct SecKeyBoundArgs<'a0> {
     sec: *const SiftScopeSectionC,

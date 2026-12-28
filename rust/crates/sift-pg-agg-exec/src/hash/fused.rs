@@ -865,11 +865,7 @@ pub unsafe extern "C" fn sift_fused_free(f: *mut CSiftFusedDistinct) {
             sift_host_free(fd.bk);
             fd.bk = ptr::null_mut();
         }
-        for p in [
-            fd.tab.cast::<core::ffi::c_void>(),
-            fd.scratch.cast::<core::ffi::c_void>(),
-            f.cast::<core::ffi::c_void>(),
-        ] {
+        for p in [fd.tab.cast::<u8>(), fd.scratch.cast(), f.cast()] {
             sift_pg_base::guard::free_opt(p);
         }
     }

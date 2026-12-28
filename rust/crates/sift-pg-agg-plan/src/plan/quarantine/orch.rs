@@ -27,7 +27,7 @@ pub use crate::plan::quarantine::pg_entry::{
     quar_host_worker_subject as sift_quar_host_worker_subject, sift_quar_is_sift_index,
     sift_quar_local, sift_quar_table,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -76,7 +76,7 @@ pub fn shm_view_zero() -> CQuarShmView {
     }
 }
 pub unsafe fn with_shm_lock<R>(
-    q: *mut c_void,
+    q: *mut sift_abi::PgNode,
     exclusive: bool,
     f: impl FnOnce(&CQuarShmView) -> R,
 ) -> R {
@@ -94,7 +94,7 @@ fn shared_flag(key: &CQuarKey, unflaggable: bool) -> bool {
         if q.is_null() {
             return false;
         }
-        with_shm_lock(q, false, |v| {
+        with_shm_lock(q.cast(), false, |v| {
             let idx = sift_rs_quar_find(v, key);
             if idx >= 0 {
                 let ent = &*v.entry.add(idx as usize);
@@ -120,7 +120,7 @@ unsafe fn overlay_has_inner(index: *mut HostRel) -> bool {
             return false;
         }
         let mut v = shm_view_zero();
-        sift_quar_host_view(q, &mut v);
+        sift_quar_host_view(q.cast(), &mut v);
         let (act, nsp, cur_gen) = (
             (*v.active_count.cast::<AtomicU32>()).load(Ordering::Relaxed),
             (*v.nspill.cast::<AtomicU32>()).load(Ordering::Relaxed),
@@ -130,7 +130,7 @@ unsafe fn overlay_has_inner(index: *mut HostRel) -> bool {
             return false;
         }
         if cur_gen != sift_rs_quar_cache_gen() {
-            with_shm_lock(q, false, |lv| sift_rs_quar_cache_refresh(lv));
+            with_shm_lock(q.cast(), false, |lv| sift_rs_quar_cache_refresh(lv));
         }
         sift_rs_quar_cache_has(&key)
     }
@@ -155,10 +155,10 @@ pub unsafe fn sift_quar_is_spilled(index: *mut HostRel) -> bool {
             return false;
         }
         let (key, _, _, _, _) = rel_info(index);
-        with_shm_lock(q, false, |v| sift_rs_quar_spill_has(v, &key))
+        with_shm_lock(q.cast(), false, |v| sift_rs_quar_spill_has(v, &key))
     }
 }
-pub unsafe fn sift_quar_reap(q: *mut c_void, gone: *const CQuarEntry, n: c_int) {
+pub unsafe fn sift_quar_reap(q: *mut sift_abi::PgNode, gone: *const CQuarEntry, n: c_int) {
     unsafe {
         let local = ptr::addr_of_mut!(sift_quar_local).cast::<CQuarEntry>();
         if q.is_null() {
@@ -170,7 +170,7 @@ pub unsafe fn sift_quar_reap(q: *mut c_void, gone: *const CQuarEntry, n: c_int) 
         });
     }
 }
-pub unsafe fn sift_quar_publish(q: *mut c_void) {
+pub unsafe fn sift_quar_publish(q: *mut sift_abi::PgNode) {
     if q.is_null() || !sift_rs_quar_unpublished_get() {
         return;
     }
@@ -182,7 +182,7 @@ pub unsafe fn sift_quar_publish(q: *mut c_void) {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_damage_prepare() {
     if sift_quar_host_on_corruption() == 1 {
-        unsafe { sift_quar_publish(sift_quar_table()) };
+        unsafe { sift_quar_publish(sift_quar_table().cast()) };
     }
 }
 pub unsafe extern "C" fn sift_index_known_out(index: *mut HostRel) -> bool {
@@ -203,7 +203,7 @@ pub unsafe extern "C" fn sift_quarantine_planned(index: *mut HostRel) {
             return;
         }
         let mut v = shm_view_zero();
-        sift_quar_host_view(q, &mut v);
+        sift_quar_host_view(q.cast(), &mut v);
         let (act, nsp) = (
             (*v.active_count.cast::<AtomicU32>()).load(Ordering::Relaxed),
             (*v.nspill.cast::<AtomicU32>()).load(Ordering::Relaxed),
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn sift_quarantine_planned(index: *mut HostRel) {
             return;
         }
         let (key, _, _, _, _) = rel_info(index);
-        let unflagged = with_shm_lock(q, false, |lv| sift_rs_quar_needs_mark(lv, &key));
+        let unflagged = with_shm_lock(q.cast(), false, |lv| sift_rs_quar_needs_mark(lv, &key));
         if unflagged {
             ask_persist_inner(index);
         }
@@ -225,7 +225,7 @@ pub unsafe fn sift_rs_quar_ask_due_locked(key: *const CQuarKey) -> bool {
             return true;
         }
         let (_, _, _, now_us) = env_info();
-        with_shm_lock(q, true, |v| sift_rs_quar_ask_due(v, key, now_us))
+        with_shm_lock(q.cast(), true, |v| sift_rs_quar_ask_due(v, key, now_us))
     }
 }
 pub unsafe fn sift_rs_quar_mark_unflaggable_locked(key: *const CQuarKey) {
@@ -234,7 +234,7 @@ pub unsafe fn sift_rs_quar_mark_unflaggable_locked(key: *const CQuarKey) {
         if q.is_null() {
             return;
         }
-        with_shm_lock(q, true, |v| sift_rs_quar_mark_unflaggable(v, key));
+        with_shm_lock(q.cast(), true, |v| sift_rs_quar_mark_unflaggable(v, key));
     }
 }
 pub unsafe fn sift_rs_quar_orch_needs_mark(
@@ -249,7 +249,7 @@ pub unsafe fn sift_rs_quar_orch_needs_mark(
         if can_check_needs_mark(is_sift, in_rec, is_temp) {
             let q = sift_quar_table();
             if !q.is_null() {
-                let needs = with_shm_lock(q, false, |v| sift_rs_quar_needs_mark(v, &key));
+                let needs = with_shm_lock(q.cast(), false, |v| sift_rs_quar_needs_mark(v, &key));
                 if needs {
                     let (_st, flags, _on_write) = sift_pg_base::guard::host_out(
                         (0u32, 0u32, false),
@@ -352,10 +352,10 @@ pub unsafe fn sift_rs_quar_orch_reason(
             let q = sift_quar_table();
             if !q.is_null() {
                 let mut v = shm_view_zero();
-                sift_quar_host_view(q, &mut v);
+                sift_quar_host_view(q.cast(), &mut v);
                 let act = (*v.active_count.cast::<AtomicU32>()).load(Ordering::Relaxed);
                 if act != 0 {
-                    with_shm_lock(q, false, |lv| {
+                    with_shm_lock(q.cast(), false, |lv| {
                         let idx = sift_rs_quar_find(lv, &key);
                         if idx >= 0 {
                             let ent = &*lv.entry.add(idx as usize);
@@ -410,7 +410,7 @@ pub unsafe fn sift_rs_quar_orch_mark_persisted(
         })?;
         let (key, oid, _, _, _) = rel_info(index);
         let (_, _, _, now_us) = env_info();
-        with_shm_lock(q, true, |v| {
+        with_shm_lock(q.cast(), true, |v| {
             sift_rs_quar_mark_persisted(v, &key, oid, now_us, has_info, code, reason.as_ptr());
         });
         Ok(())
@@ -555,7 +555,7 @@ pub unsafe fn sift_rs_quar_orch_for_crash(
         let local = ptr::addr_of_mut!(sift_quar_local).cast::<CQuarEntry>();
         sift_rs_quar_record_local(local, &mut rec, false);
         sift_rs_quar_unpublished_set(true);
-        sift_quar_publish(sift_quar_table());
+        sift_quar_publish(sift_quar_table().cast());
         sift_rs_quar_orch_mark(index)
     }
 }

@@ -16,6 +16,7 @@ use sift_abi::agg::{
     SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
     SIFT_CELL_F8, SIFT_CELL_STR,
 };
+use sift_abi::handles::SiftVkJob;
 use sift_abi::pg::{
     BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
     VARCHAROID,
@@ -24,12 +25,11 @@ const MAX_OPS: usize = 64;
 const MAX_REGS: u32 = 16;
 const MAX_SLOTS: u32 = 32;
 const POOL_WORDS: usize = 16_384;
-use crate::consts::SIFT_VK_ACT_WORDS;
 use crate::consts::{
-    SIFT_VK_ACT_LOAD_COL, SIFT_VK_ACT_MASK_AND, SIFT_VK_AK_COUNT_STAR, SIFT_VK_AK_MAX,
-    SIFT_VK_AK_MAX_F, SIFT_VK_AK_MIN, SIFT_VK_AK_MIN_F, SIFT_VK_AK_SUM_F, SIFT_VK_GRANULE_ROWS,
-    SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_NONE8, SIFT_VK_T_F64, SIFT_VK_T_I32,
-    SIFT_VK_T_I64, SVF_EPOCH,
+    SIFT_VK_ACT_LOAD_COL, SIFT_VK_ACT_MASK_AND, SIFT_VK_ACT_WORDS, SIFT_VK_AK_COUNT_STAR,
+    SIFT_VK_AK_MAX, SIFT_VK_AK_MAX_F, SIFT_VK_AK_MIN, SIFT_VK_AK_MIN_F, SIFT_VK_AK_SUM_F,
+    SIFT_VK_GRANULE_ROWS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_NONE8,
+    SIFT_VK_T_F64, SIFT_VK_T_I32, SIFT_VK_T_I64, SVF_EPOCH,
 };
 const SIFT_VK_ACT_MASK_NOT: u32 = 14;
 const SIFT_VK_ACT_ACT_AND: u32 = 21;
@@ -530,8 +530,8 @@ pub unsafe extern "C" fn sift_gpu_emit_init(e: *mut CSiftGpuEmit) {
 }
 pub unsafe extern "C" fn sift_gpu_emit_agg(
     e: *mut CSiftGpuEmit,
-    q_raw: *const c_void,
-    job_raw: *mut c_void,
+    q_raw: *const sift_abi::handles::SiftGpuQuery,
+    job_raw: *mut SiftVkJob,
 ) -> *const c_char {
     let (b, q, job, spec) = unsafe {
         let q = &*q_raw.cast::<CSiftGpuQuery>();
@@ -663,17 +663,13 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
 pub unsafe fn sift_gpu_emit_topn(
     e: *mut CSiftGpuEmit,
     q_raw: *const c_void,
-    job_raw: *mut c_void,
+    job_raw: *mut CSiftVkJob,
     k: u32,
     desc: bool,
     nulls_first: bool,
 ) -> *const c_char {
     unsafe {
-        let (b, q, job) = (
-            &mut *e,
-            &*q_raw.cast::<CSiftGpuQuery>(),
-            &mut *job_raw.cast::<CSiftVkJob>(),
-        );
+        let (b, q, job) = (&mut *e, &*q_raw.cast::<CSiftGpuQuery>(), &mut *job_raw);
         let sort_p = q.sort;
         if sort_p.is_null() || k == 0 || k > SIFT_VK_GRANULE_ROWS * 8 {
             return c"no sort expression, or a LIMIT the device does not keep".as_ptr();

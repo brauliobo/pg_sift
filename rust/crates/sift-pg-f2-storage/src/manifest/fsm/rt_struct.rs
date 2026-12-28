@@ -41,7 +41,7 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_struct_epoch_bump_stat, sift_f2_pg_struct_epoch_floor,
     sift_f2_pg_struct_reuse_log_try, sift_f2_pg_xlog_register_try,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
@@ -55,7 +55,6 @@ use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 const SIFT_F24_FSM_STRUCT_HEAD: u64 = 1 << 51;
 use crate::f2::manifest::fsm::rt_slab::{fsm_struct_mut, root_slabs_hdr};
 #[inline]
@@ -269,7 +268,7 @@ fn fence_batch_inner(
         sift_f2_pg_phase_visit(7);
         let mut blk = b.head;
         let is_queue = b.cls == SIFT_FSM_CLASS_QUEUE;
-        let mut forest = <CFsmQueueForest as FromZeros>::new_zeroed();
+        let mut forest = core::mem::zeroed::<CFsmQueueForest>();
         if is_queue {
             (sift_rs_fsm_queue_load(rel, *head, &mut forest))?;
         }
@@ -291,7 +290,7 @@ fn fence_batch_inner(
                 out_n: &mut n,
                 out_old_next: &mut old_next,
             }))?;
-            left -= n as i32;
+            left -= n as c_int;
             if is_queue {
                 (sift_rs_fsm_queue_push(&mut forest, blk, page.add(SIFT_PAGE_DATA_OFFSET)))?;
                 if *head == INVALID_BLOCK_NUMBER {
@@ -545,7 +544,7 @@ fn reclaim_struct_head(
                 n += 1;
             }
             if !in_slab {
-                n = push_class_in_inner(c, &mut x.raw, root, 0, data.as_ptr(), n as i32)? as u32;
+                n = push_class_in_inner(c, &mut x.raw, root, 0, data.as_ptr(), n as c_int)? as u32;
             }
         }
         let unlink = n < limit
@@ -628,100 +627,104 @@ pub(crate) fn reclaim_struct_batch_inner(
 }
 /* ---- Direct Rust hooks for `slab_reclaim_api.rs` (formerly in core_f2_fsm_ext_pg.c) ---- */
 pub(crate) unsafe fn exec_empty_victim_rs(
-    ctx: *mut c_void,
+    ctx: *mut CFsmCtx,
     v: &CRsEmptyVictim,
     truncating: bool,
 ) -> Result<u32, SiftError> {
-    unsafe {
-        pg_check_interrupts()?;
-        let c = &mut *ctx.cast::<CFsmCtx>();
-        let mut x = PgXlog::start(c.rel, c.buf0)?;
-        let _ = x.register_borrowed(c.buf0, 0)?;
-        let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
-        let root = x.register_owned(root_buf, 0)?;
-        let mut extra_buf: Option<PgBuf> = if v.owner_blk != SIFT_FSM_BLKNO {
-            Some(chain_read_buf_inner(
-                c.rel,
-                v.owner_blk,
-                BUFFER_LOCK_EXCLUSIVE,
-            )?)
-        } else {
-            None
-        };
-        let prev_page = if v.lone_host && v.prev_blk != SIFT_FSM_BLKNO {
-            let pbuf = chain_read_buf_inner(c.rel, v.prev_blk, BUFFER_LOCK_EXCLUSIVE)?;
-            x.register_owned(pbuf, 0)?
-        } else {
-            ptr::null_mut()
-        };
-        let owner_page = if v.owner_blk != SIFT_FSM_BLKNO {
-            if v.lone_host {
-                extra_buf.as_ref().map_or(ptr::null_mut(), |b| b.page)
-            } else if let Some(ebuf) = extra_buf.take() {
-                x.register_owned(ebuf, 0)?
-            } else {
-                ptr::null_mut()
-            }
-        } else {
-            ptr::null_mut()
-        };
-        let mut res = CRsEmptyDropOut::default();
-        let hw = sift_fsm_high_water(c);
-        (sift_rs_fsm_apply_empty_victim(root, owner_page, prev_page, v, hw, truncating, &mut res))?;
-        if !res.accepted {
-            x.abort();
-            return Ok(u32::MAX);
-        }
-        if res.clear_chain_flag {
-            set_chain_flag_inner(c, &mut x.raw, false)?;
-        }
+    pg_check_interrupts()?;
+    let c = unsafe { &mut *ctx };
+    let mut x = PgXlog::start(c.rel, c.buf0)?;
+    let _ = x.register_borrowed(c.buf0, 0)?;
+    let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
+    let root = x.register_owned(root_buf, 0)?;
+    let mut extra_buf: Option<PgBuf> = if v.owner_blk != SIFT_FSM_BLKNO {
+        Some(chain_read_buf_inner(
+            c.rel,
+            v.owner_blk,
+            BUFFER_LOCK_EXCLUSIVE,
+        )?)
+    } else {
+        None
+    };
+    let prev_page = if v.lone_host && v.prev_blk != SIFT_FSM_BLKNO {
+        let pbuf = chain_read_buf_inner(c.rel, v.prev_blk, BUFFER_LOCK_EXCLUSIVE)?;
+        x.register_owned(pbuf, 0)?
+    } else {
+        ptr::null_mut()
+    };
+    let owner_page = if v.owner_blk != SIFT_FSM_BLKNO {
         if v.lone_host {
-            drop(extra_buf);
+            extra_buf.as_ref().map_or(ptr::null_mut(), |b| b.page)
+        } else if let Some(ebuf) = extra_buf.take() {
+            x.register_owned(ebuf, 0)?
+        } else {
+            ptr::null_mut()
         }
-        if res.at_end {
-            set_high_water_inner(c, &mut x.raw, res.new_hw)?;
-        }
-        x.finish()?;
-        sift_f2_pg_point_try(c"sift-fsm-recycle-after-unlink".as_ptr())?;
-        if !res.at_end {
-            push_free_run_inner(c, v.start, v.nblocks)?;
-        }
-        Ok(res.nblocks)
+    } else {
+        ptr::null_mut()
+    };
+    let mut res = CRsEmptyDropOut::default();
+    let hw = unsafe { sift_fsm_high_water(c) };
+    unsafe {
+        sift_rs_fsm_apply_empty_victim(root, owner_page, prev_page, v, hw, truncating, &mut res)
+    }?;
+    if !res.accepted {
+        x.abort();
+        return Ok(u32::MAX);
     }
+    if res.clear_chain_flag {
+        unsafe { set_chain_flag_inner(c, &mut x.raw, false)? };
+    }
+    if v.lone_host {
+        drop(extra_buf);
+    }
+    if res.at_end {
+        set_high_water_inner(c, &mut x.raw, res.new_hw)?;
+    }
+    x.finish()?;
+    unsafe { sift_f2_pg_point_try(c"sift-fsm-recycle-after-unlink".as_ptr()) }?;
+    if !res.at_end {
+        push_free_run_inner(c, v.start, v.nblocks)?;
+    }
+    Ok(res.nblocks)
 }
 pub(crate) unsafe fn exec_host_move_rs(
-    ctx: *mut c_void,
+    ctx: *mut CFsmCtx,
     p: &CRsHostMovePlan,
 ) -> Result<bool, SiftError> {
+    let c = unsafe { &mut *ctx };
+    let mut x = PgXlog::start(c.rel, c.buf0)?;
+    let _ = x.register_borrowed(c.buf0, 0)?;
+    let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
+    let root = x.register_owned(root_buf, 0)?;
+    let extra_buf = chain_read_buf_inner(c.rel, p.owner_blk, BUFFER_LOCK_EXCLUSIVE)?;
+    let mut valid = false;
+    let mut target_idx = 0u32;
+    let mut new_blk = INVALID_BLOCK_NUMBER;
     unsafe {
-        let c = &mut *ctx.cast::<CFsmCtx>();
-        let mut x = PgXlog::start(c.rel, c.buf0)?;
-        let _ = x.register_borrowed(c.buf0, 0)?;
-        let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
-        let root = x.register_owned(root_buf, 0)?;
-        let extra_buf = chain_read_buf_inner(c.rel, p.owner_blk, BUFFER_LOCK_EXCLUSIVE)?;
-        let (mut valid, mut target_idx, mut new_blk) = (false, 0u32, INVALID_BLOCK_NUMBER);
-        (sift_rs_fsm_validate_host_move(
+        sift_rs_fsm_validate_host_move(
             extra_buf.page.cast_const(),
             p,
             &mut valid,
             &mut target_idx,
             &mut new_blk,
-        ))?;
-        if !valid {
-            x.abort();
-            return Ok(false);
-        }
-        let prev_page = if p.prev_blk != SIFT_FSM_BLKNO {
-            let pbuf = chain_read_buf_inner(c.rel, p.prev_blk, BUFFER_LOCK_EXCLUSIVE)?;
-            x.register_owned(pbuf, 0)?
-        } else {
-            ptr::null_mut()
-        };
-        let nbuf = PgBuf::new_blk(c.rel, new_blk)?;
-        let new_page = x.register_owned(nbuf, GENERIC_XLOG_FULL_IMAGE)?;
-        let mut ok = false;
-        (sift_rs_fsm_apply_host_move(SiftRsFsmApplyHostMoveArgs {
+        )
+    }?;
+    if !valid {
+        x.abort();
+        return Ok(false);
+    }
+    let prev_page = if p.prev_blk != SIFT_FSM_BLKNO {
+        let pbuf = chain_read_buf_inner(c.rel, p.prev_blk, BUFFER_LOCK_EXCLUSIVE)?;
+        x.register_owned(pbuf, 0)?
+    } else {
+        ptr::null_mut()
+    };
+    let nbuf = PgBuf::new_blk(c.rel, new_blk)?;
+    let new_page = x.register_owned(nbuf, GENERIC_XLOG_FULL_IMAGE)?;
+    let mut ok = false;
+    unsafe {
+        sift_rs_fsm_apply_host_move(SiftRsFsmApplyHostMoveArgs {
             root_page: root,
             owner_page: extra_buf.page.cast_const(),
             prev_page,
@@ -730,46 +733,44 @@ pub(crate) unsafe fn exec_host_move_rs(
             target_idx,
             new_blk,
             out_ok: &mut ok,
-        }))?;
-        if !ok {
-            x.abort();
-            return Ok(false);
-        }
-        x.finish()?;
-        Ok(true)
+        })
+    }?;
+    if !ok {
+        x.abort();
+        return Ok(false);
     }
+    x.finish()?;
+    Ok(true)
 }
 pub(crate) unsafe fn exec_suffix_victim_rs(
-    ctx: *mut c_void,
+    ctx: *mut CFsmCtx,
     v: &CRsSuffixVictim,
 ) -> Result<u32, SiftError> {
-    unsafe {
-        pg_check_interrupts()?;
-        let c = &mut *ctx.cast::<CFsmCtx>();
-        let mut x = PgXlog::start(c.rel, c.buf0)?;
-        let _ = x.register_borrowed(c.buf0, 0)?;
-        let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
-        let root = x.register_owned(root_buf, 0)?;
-        let owner_page = if v.owner_blk != SIFT_FSM_BLKNO {
-            let obuf = chain_read_buf_inner(c.rel, v.owner_blk, BUFFER_LOCK_EXCLUSIVE)?;
-            x.register_owned(obuf, 0)?
-        } else {
-            ptr::null_mut()
-        };
-        let mut res = CRsSuffixTrimOut::default();
-        let hw = sift_fsm_high_water(c);
-        (sift_rs_fsm_apply_suffix_victim(root, owner_page, v, hw, &mut res))?;
-        if !res.accepted {
-            x.abort();
-            return Ok(0);
-        }
-        if res.at_end {
-            set_high_water_inner(c, &mut x.raw, res.new_hw)?;
-        }
-        x.finish()?;
-        if !res.at_end {
-            push_free_run_inner(c, res.trim_start, res.trim_nblocks)?;
-        }
-        Ok(res.trim_nblocks)
+    pg_check_interrupts()?;
+    let c = unsafe { &mut *ctx };
+    let mut x = PgXlog::start(c.rel, c.buf0)?;
+    let _ = x.register_borrowed(c.buf0, 0)?;
+    let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
+    let root = x.register_owned(root_buf, 0)?;
+    let owner_page = if v.owner_blk != SIFT_FSM_BLKNO {
+        let obuf = chain_read_buf_inner(c.rel, v.owner_blk, BUFFER_LOCK_EXCLUSIVE)?;
+        x.register_owned(obuf, 0)?
+    } else {
+        ptr::null_mut()
+    };
+    let mut res = CRsSuffixTrimOut::default();
+    let hw = unsafe { sift_fsm_high_water(c) };
+    unsafe { sift_rs_fsm_apply_suffix_victim(root, owner_page, v, hw, &mut res) }?;
+    if !res.accepted {
+        x.abort();
+        return Ok(0);
     }
+    if res.at_end {
+        set_high_water_inner(c, &mut x.raw, res.new_hw)?;
+    }
+    x.finish()?;
+    if !res.at_end {
+        push_free_run_inner(c, res.trim_start, res.trim_nblocks)?;
+    }
+    Ok(res.trim_nblocks)
 }

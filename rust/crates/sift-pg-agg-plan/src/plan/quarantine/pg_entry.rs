@@ -1,10 +1,8 @@
 pub use crate::hooks::sift_errctx_scope;
-use crate::hooks::sift_rs_qset_add;
-use crate::hooks::{cache_create_context, core_ereport, core_limits, sift_catalog};
-use crate::hooks::{core_tranche_new, core_tranche_register, sift_tranche_shared};
 use crate::hooks::{
+    cache_create_context, core_ereport, core_limits, core_tranche_new, core_tranche_register,
     sift_cache_lru_clear, sift_cache_lru_evict, sift_cache_lru_find, sift_cache_lru_oldest,
-    sift_cache_lru_remove,
+    sift_cache_lru_remove, sift_catalog, sift_rs_qset_add, sift_tranche_shared,
 };
 pub use crate::hooks::{sift_may_inspect_rel, sift_worker_subject};
 pub use crate::pg::externs::{
@@ -21,10 +19,9 @@ use core::num::NonZeroU32;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_agg_abi::sys::crt_entry::{ERRCODE_OUT_OF_MEM, PgConfigEnumEntry};
 use sift_pg_agg_abi::sys::crt_entry::{
-    EntryDatabase, EntryLocator, EntryMetaFormat, EntryQuarantineArea, EntryQuarantineSet,
-    EntryRelationInfo, EntryTablespace,
+    ERRCODE_OUT_OF_MEM, EntryDatabase, EntryLocator, EntryMetaFormat, EntryQuarantineArea,
+    EntryQuarantineSet, EntryRelationInfo, EntryTablespace, PgConfigEnumEntry,
 };
 use sift_pg_agg_abi::sys::root_cache_lru::SiftCacheLru;
 use sift_pg_agg_abi::sys::root_cache_slot::PgMemCtxCallback;
@@ -38,7 +35,7 @@ const QUAR_HASH_SLOTS: usize = 2 * QUAR_ENTRIES;
 const QUAR_SPILL: usize = 64;
 pub use crate::abi::consts::SIFT_META_QUARANTINED;
 #[repr(C)]
-struct CSiftQSet {
+pub(crate) struct CSiftQSet {
     lock: u8,
     _pad0: [u8; 7],
     generation: AtomicU64,
@@ -56,7 +53,7 @@ struct CSiftQSet {
     inline_rel: [RelFileLocator; 256],
 }
 #[repr(C)]
-struct CQuarShm {
+pub(crate) struct CQuarShm {
     lock: [u8; 16],
     index: [u16; QUAR_HASH_SLOTS],
     nused: u16,
@@ -115,9 +112,9 @@ pub static ON_CORRUPTION_OPTS: [PgConfigEnumEntry; 3] = [
 ];
 sift_pg_base::pg_backend_local! {
     static QSET_PTR: Cell<*mut CSiftQSet> = const { Cell::new(ptr::null_mut()) };
-    static QSET_DSA: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
+    static QSET_DSA: Cell<*mut sift_abi::PgNode> = const { Cell::new(ptr::null_mut()) };
     static QSET_TRANCHE_REG: Cell<bool> = const { Cell::new(false) };
-    static QSET_MIRROR_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
+    static QSET_MIRROR_CX: Cell<*mut sift_abi::PgNode> = const { Cell::new(ptr::null_mut()) };
     static QUAR_SHARED: Cell<*mut CQuarShm> = const { Cell::new(ptr::null_mut()) };
     static QUAR_UNAVAIL: Cell<bool> = const { Cell::new(false) };
     pub static QUAR_XACT_HOOKED: Cell<bool> = const { Cell::new(false) };
@@ -162,9 +159,9 @@ unsafe extern "C" {
     static MyDatabaseTableSpace: u32;
     pub static IsUnderPostmaster: bool;
     static ParallelWorkerNumber: c_int;
-    pub fn RelationIdGetRelation(relid: u32) -> *mut c_void;
+    pub fn RelationIdGetRelation(relid: u32) -> *mut sift_abi::HostRel;
     pub fn unpack_sql_state(sqlerrcode: c_int) -> *const c_char;
-    pub fn LocalExecuteInvalidationMessage(msg: *mut c_void);
+    pub fn LocalExecuteInvalidationMessage(msg: *mut core::ffi::c_char);
     pub fn sift_result_row(
         fcinfo: *mut sift_abi::HostCallInfo,
         vals: *mut u64,
@@ -176,7 +173,7 @@ pub unsafe fn is_parallel_worker() -> bool {
     unsafe { ParallelWorkerNumber >= 0 }
 }
 /* ---- DSM init callbacks for QSet & QuarShm ---- */
-pub unsafe fn qset_init_rs(ptr_raw: *mut c_void) {
+pub unsafe fn qset_init_rs(ptr_raw: *mut sift_abi::PgNode) {
     unsafe {
         ptr::write_bytes(ptr_raw.cast::<u8>(), 0, core::mem::size_of::<CSiftQSet>());
         let q = &mut *ptr_raw.cast::<CSiftQSet>();
@@ -187,7 +184,7 @@ pub unsafe fn qset_init_rs(ptr_raw: *mut c_void) {
         q.at_dp = 0;
     }
 }
-pub unsafe fn quar_init_rs(ptr_raw: *mut c_void) {
+pub unsafe fn quar_init_rs(ptr_raw: *mut sift_abi::PgNode) {
     unsafe {
         ptr::write_bytes(ptr_raw.cast::<u8>(), 0, core::mem::size_of::<CQuarShm>());
         let q = &mut *ptr_raw.cast::<CQuarShm>();
@@ -268,7 +265,7 @@ fn qset_map(q: &mut CSiftQSet, create: bool) {
     let mut mine = ptr::null_mut();
     if h.is_none() {
         let mut r = EntryQuarantineArea::default();
-        r.p0 = cx;
+        r.p0 = cx.cast();
         r.b0 = true;
         r.i32s_0 = q.tranche;
         unsafe { pg_global::call(|err| r.call(err)) };
@@ -278,7 +275,7 @@ fn qset_map(q: &mut CSiftQSet, create: bool) {
         h = q.area_handle;
         if h.is_none() {
             let mut pr = EntryQuarantineArea::default();
-            pr.p0 = cx;
+            pr.p0 = cx.cast();
             pr.p1 = mine;
             pr.b1 = true;
             unsafe { pg_global::call(|err| pr.call(err)) };
@@ -290,7 +287,7 @@ fn qset_map(q: &mut CSiftQSet, create: bool) {
         }
     }
     let mut pr = EntryQuarantineArea::default();
-    pr.p0 = cx;
+    pr.p0 = cx.cast();
     if let Some(handle) = h {
         pr.u32s_0 = handle.get();
     } else {
@@ -298,13 +295,13 @@ fn qset_map(q: &mut CSiftQSet, create: bool) {
     }
     pr.b2 = true;
     unsafe { pg_global::call(|err| pr.call(err)) };
-    QSET_DSA.set(pr.p1);
+    QSET_DSA.set(pr.p1.cast());
 }
 pub unsafe fn quar_host_qset_lock(
-    q_raw: *mut c_void,
+    q_raw: *mut sift_abi::PgNode,
     exclusive: bool,
     create: bool,
-) -> *mut c_void {
+) -> *mut sift_abi::PgNode {
     let q = unsafe { &mut *q_raw.cast::<CSiftQSet>() };
     qset_ensure_dsa_lock(q);
     let mut spins = 0u32;
@@ -357,7 +354,7 @@ pub unsafe extern "C" fn sift_quar_table() -> *mut c_void {
     }
     q.cast()
 }
-pub unsafe fn quar_host_view(q_raw: *mut c_void, view_out: *mut CQuarShmView) {
+pub unsafe fn quar_host_view(q_raw: *mut sift_abi::PgNode, view_out: *mut CQuarShmView) {
     let q = unsafe { &mut *q_raw.cast::<CQuarShm>() };
     unsafe {
         *view_out = CQuarShmView {
@@ -373,14 +370,18 @@ pub unsafe fn quar_host_view(q_raw: *mut c_void, view_out: *mut CQuarShmView) {
         };
     }
 }
-pub unsafe fn quar_host_lock(q_raw: *mut c_void, exclusive: bool, view_out: *mut CQuarShmView) {
+pub unsafe fn quar_host_lock(
+    q_raw: *mut sift_abi::PgNode,
+    exclusive: bool,
+    view_out: *mut CQuarShmView,
+) {
     let q = unsafe { &mut *q_raw.cast::<CQuarShm>() };
     unsafe {
         sift_shm_host_lwlock_acq(q.lock.as_mut_ptr().cast(), exclusive);
         quar_host_view(q_raw, view_out);
     }
 }
-pub unsafe fn quar_host_unlock(q_raw: *mut c_void) {
+pub unsafe fn quar_host_unlock(q_raw: *mut sift_abi::PgNode) {
     let q = unsafe { &mut *q_raw.cast::<CQuarShm>() };
     unsafe { sift_shm_host_lwlock_rel(q.lock.as_mut_ptr().cast()) };
 }
@@ -430,8 +431,8 @@ pub unsafe fn quar_host_env(
         *now_us_out = GetCurrentTimestamp();
     }
 }
-pub unsafe fn sift_quar_is_sift_index(rel: *mut c_void) -> bool {
-    let r = unsafe { rel_fields(rel.cast()) };
+pub unsafe fn sift_quar_is_sift_index(rel: *mut sift_abi::HostRel) -> bool {
+    let r = unsafe { rel_fields(rel) };
     if r.i32s_0 != i32::from(b'i') {
         return false;
     }
@@ -531,8 +532,8 @@ pub unsafe fn flags_lru_ptr() -> *mut SiftCacheLru {
         lp
     })
 }
-pub unsafe fn flag_forget_rs(arg: *mut c_void) {
-    let idx = unsafe { (*arg.cast::<CFlagForget>()).index };
+pub unsafe fn flag_forget_rs(arg: *mut CFlagForget) {
+    let idx = unsafe { (*arg).index };
     let lru = unsafe { flags_lru_ptr() };
     let m = unsafe { sift_cache_lru_find(lru, (&raw const idx).cast()) };
     if !m.is_null() {

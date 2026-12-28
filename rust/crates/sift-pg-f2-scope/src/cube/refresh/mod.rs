@@ -1,3 +1,4 @@
+use crate::cube::abi::SiftScopeRowHitsC;
 use crate::f2::cube::abi::{
     SIFT_SCOPE_L1_CAP, SIFT_SMETA_CODED_MEM, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_MULTISET,
     SIFT_SMETA_PART_ALIGNED, SiftCubeKeyPlanC, SiftEntHomeC, SiftF2aGranSourceMemberMaskArgs,
@@ -39,11 +40,10 @@ use crate::f2::cube::row_delta::{
 use crate::f2::cube::{palloc, palloc_huge, pfree, set_err, set_err_hint};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn load_node_and_hits(
     key_old: *const SiftScopeMetaC,
     idx: u32,
@@ -280,7 +280,7 @@ unsafe fn granules_hit(
                     nmembers: members.len() as u32,
                     covered: covered.as_mut_ptr(),
                     cb: sift_f2a_refresh_mpost_hit_cb(),
-                    cb_arg: ptr::from_mut(&mut ctx).cast::<c_void>(),
+                    cb_arg: ptr::from_mut(&mut ctx).cast(),
                     ok_out: &mut ok,
                     err
                 }
@@ -366,11 +366,12 @@ unsafe fn granules_hit(
                             }
                         }
                     } else {
-                        let mut h: SiftScopeGranHeadC = FromZeros::new_zeroed();
-                        status = sift_f2a_gran_source_head(src, g, &raw mut h, err);
+                        let mut h = MaybeUninit::<SiftScopeGranHeadC>::zeroed();
+                        status = sift_f2a_gran_source_head(src, g, h.as_mut_ptr(), err);
                         if !status.is_ok() {
                             break;
                         }
+                        let h = h.assume_init();
                         if !h.member.has_min_max {
                             continue;
                         }
@@ -402,7 +403,7 @@ unsafe fn granules_hit(
     }
 }
 pub(crate) struct HeldGranulesHitArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) spec_held: *const c_void,
+    pub(crate) spec_held: *const SiftScopeRowHitsC,
     pub(crate) dirty: *const SiftScopeDirtyC,
     pub(crate) ndirty: u32,
     pub(crate) below: u32,

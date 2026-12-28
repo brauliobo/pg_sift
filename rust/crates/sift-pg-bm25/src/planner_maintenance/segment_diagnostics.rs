@@ -3,15 +3,16 @@ use super::COL_CSTR;
 use super::maint::open_buffer_due;
 use super::wbuf::wbuf_seal;
 use super::wbuf_open::wbuf_summary;
-use super::{COL_BOOL, COL_F32, COL_I32, COL_I64, COL_RAW, pg_emit_row, pg_result_row};
-use super::{hook_dispatch, host};
+use super::{
+    COL_BOOL, COL_F32, COL_I32, COL_I64, COL_RAW, hook_dispatch, host, pg_emit_row, pg_result_row,
+};
 use crate::consts::{SIFT_BIND_SCORE, SIFT_SEG_WBUF_OPEN, SIFT_TBR_EXACT};
 use crate::dispatch::io::pg_dir_segs;
 use crate::dispatch::{
     pg_check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch, pg_pfree,
 };
 use crate::eval::{
-    SiftRsR3PlanBindArgs, sift_plan_set_tidbridge, sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir,
+    sift_plan_set_tidbridge, sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir,
     sift_rs_r3_state_query, sift_state_close,
 };
 use crate::guard::opt_slice;
@@ -30,7 +31,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::tidbridge::{sift_tidbridge_add_tid, sift_tidbridge_create};
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_finalize;
 struct Xoshiro {
@@ -145,7 +145,7 @@ pub(crate) fn sql_test_posblk(
             {
                 same = false;
             }
-            let mut bk: SiftPosBlk = FromZeros::new_zeroed();
+            let mut bk: SiftPosBlk = core::mem::zeroed();
             if !sift_posblk_open(&raw mut bk, buf.as_ptr(), blk.len as u32, k as u32) {
                 same = false;
             }
@@ -386,7 +386,7 @@ unsafe extern "C" fn bridge_vis_cb(
     arg: *mut c_void,
     tid: *mut CItemPointerData,
     _want_doc: bool,
-    _doc: *mut *mut c_void,
+    _doc: *mut *mut sift_abi::handles::Varlena,
 ) -> bool {
     let (keys, t) = unsafe { (&*arg.cast::<Vec<u64>>(), *tid) };
     let blk = (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo);
@@ -397,7 +397,7 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
     let r = hook_dispatch::bridge(fcinfo)?;
     let index = r.index;
     let q_ptr = r.query.cast::<c_char>();
-    let q_len = r.len as i32;
+    let q_len = r.len as c_int;
     let tids = unsafe { opt_slice(r.tids.cast::<CItemPointerData>(), r.count.max(0) as usize) };
     let k = r.limit;
     let bud = (r.flags as usize) * 1024;
@@ -441,20 +441,18 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
         let sr = (|| -> Result<(), SiftError> {
             unsafe { host_status!(sift_rs_r3_state_query, st, q_ptr, q_len, &raw mut qy) }?;
             let mut pl = ptr::null_mut();
-            unsafe {
-                sift_pg_base::guard::call_host(|__err| {
-                    sift_rs_r3_plan_bind(SiftRsR3PlanBindArgs {
-                        st,
-                        queries: &raw mut qy,
-                        nqueries: 1,
-                        flags: SIFT_BIND_SCORE,
-                        shared: ptr::null(),
-                        bridge: ptr::null(),
-                        out: &raw mut pl,
-                        err: __err,
-                    })
+            sift_pg_base::guard::call_host(|eb| unsafe {
+                sift_rs_r3_plan_bind(crate::eval::SiftRsR3PlanBindArgs {
+                    st: st,
+                    queries: &raw mut qy,
+                    nqueries: 1,
+                    flags: SIFT_BIND_SCORE,
+                    shared: ptr::null(),
+                    bridge: ptr::null(),
+                    out: &raw mut pl,
+                    err: eb,
                 })
-            }?;
+            })?;
             unsafe { sift_plan_set_tidbridge(pl, br.cast()) };
             let mut rk = ptr::null_mut();
             unsafe {
@@ -523,7 +521,7 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
 #[cfg(feature = "testing")]
 #[derive(Copy, Clone)]
 struct MemWatchState {
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     tracker: *mut c_void,
     shared: *mut c_void,
     slot: i32,
@@ -560,25 +558,28 @@ pub(crate) fn mem_clear_rs() {
 #[cfg(feature = "testing")]
 pub(crate) fn mem_sample_rs() -> Result<(), SiftError> {
     let st = MEM_WATCH.with(|m| *m.borrow());
-    hook_dispatch::sample(st.root, st.tracker, st.shared, i64::from(st.slot))?;
+    hook_dispatch::sample(st.root.cast(), st.tracker, st.shared, i64::from(st.slot))?;
     Ok(())
 }
 #[cfg(feature = "testing")]
-pub(crate) fn mem_watch_rs(root: *mut c_void, tracker: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn mem_watch_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    tracker: *mut c_void,
+) -> Result<(), SiftError> {
     MEM_WATCH.with(|m| {
         let mut st = m.borrow_mut();
         st.root = root;
         st.tracker = tracker;
         st.merges = 0;
     });
-    host::watch_merge(root);
+    host::watch_merge(root.cast());
     Ok(())
 }
 #[cfg(feature = "testing")]
 pub(crate) fn mem_watch_gone_rs(arg: *mut c_void) -> bool {
     MEM_WATCH.with(|m| {
         let mut st = m.borrow_mut();
-        if st.root == arg {
+        if st.root == arg.cast() {
             st.root = ptr::null_mut();
             st.tracker = ptr::null_mut();
             true

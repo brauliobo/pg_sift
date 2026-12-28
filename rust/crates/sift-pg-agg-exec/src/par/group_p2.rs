@@ -1,5 +1,4 @@
-use crate::abi::agg::CSiftParArenas;
-use crate::abi::agg::SIFT_PAR_MAX_THREADS;
+use crate::abi::agg::{CSiftParArenas, SIFT_PAR_MAX_THREADS};
 use crate::group::cmp::{CSiftArena, CSiftCompact, cmp_init, cmp_reserve};
 use crate::par::group::{
     CSiftParGroup, CSiftParGroupHooks, FOLD_CHUNK, GroupWalk, GroupWorker, PG_CACHE_LINE_SIZE,
@@ -19,7 +18,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
-use sift_pg_base::zero::FromZeros;
+use sift_abi::handles::{SiftParArenas, SiftParGroup};
 use sift_pg_core::sys::runtime::shm_par::{
     sift_err_fill, sift_par_topk_init, sift_par_topk_merge, sift_radix_init, sift_radix_publish,
     sift_radix_scan,
@@ -113,7 +112,7 @@ unsafe extern "C" fn fold_chunk(arg: *mut c_void, b: *const u8, len: u32) -> boo
         }
         let mut off = 0u32;
         while off < len {
-            let mut r: CSiftParGroupRow = FromZeros::new_zeroed();
+            let mut r: CSiftParGroupRow = core::mem::zeroed();
             let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
             off += pgk_parse(sp, f.partial, b.add(off as usize), &mut r, h32.as_mut_ptr());
             if !pgk_add(c, &*sp, &r, h32.as_ptr()) {
@@ -132,7 +131,7 @@ unsafe extern "C" fn group_phase2(
 ) -> bool {
     unsafe {
         let g = &mut *vg.cast::<CSiftParGroup>();
-        let mut tab: CSiftCompact = FromZeros::new_zeroed();
+        let mut tab: CSiftCompact = core::mem::zeroed();
         let mut bound = 0u64;
         for v in 0..(g.nw as usize) {
             {
@@ -207,7 +206,7 @@ unsafe extern "C" fn drain_chunk(arg: *mut c_void, b: *const u8, len: u32) -> bo
         };
         let mut off = 0u32;
         while off < len {
-            let mut row: CSiftParGroupRow = FromZeros::new_zeroed();
+            let mut row: CSiftParGroupRow = core::mem::zeroed();
             let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
             off += pgk_parse(
                 &g.sp,
@@ -225,7 +224,7 @@ fn flush_fin(g: &CSiftParGroup) {
     for t in 0..(g.nw as usize) {
         let mut d = PartialDrainCtx {
             g,
-            worker: t as i32,
+            worker: t as c_int,
             partial: true,
         };
         for p in 0..SIFT_RADIX_PARTS {
@@ -263,7 +262,7 @@ unsafe extern "C" fn group_finish(vg: *mut c_void) {
         for i in 0..(n as usize) {
             let e = &*(*sorted.add(i)).cast::<SiftTopEnt>();
             let key = top_ent_key(&g.sp, e);
-            let mut row: CSiftParGroupRow = FromZeros::new_zeroed();
+            let mut row: CSiftParGroupRow = core::mem::zeroed();
             row.count = e.count;
             ptr::copy_nonoverlapping(key.word, row.key.as_mut_ptr(), nk);
             ptr::copy_nonoverlapping(e.words.as_ptr().add(nk), row.sum.as_mut_ptr(), nsum);
@@ -294,7 +293,7 @@ unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft:
                 table_each(&wk, |wki, r| {
                     let gi = &*wki.g;
                     if let Some(emit) = gi.hooks.emit {
-                        emit(gi.hooks.arg, wki.t as i32, r);
+                        emit(gi.hooks.arg, wki.t as c_int, r);
                     }
                     true
                 });
@@ -307,7 +306,7 @@ unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft:
             for v in 0..(g.nw as usize) {
                 let mut d = PartialDrainCtx {
                     g,
-                    worker: v as i32,
+                    worker: v as c_int,
                     partial: false,
                 };
                 {
@@ -341,7 +340,7 @@ pub unsafe fn alloc_boot_state<S, W>(
 ) -> Option<(*mut S, *mut W, usize, *mut CSiftArena)> {
     let arenas = unsafe { &mut *ar };
     let nw = arenas.n as usize;
-    let boot = &mut arenas.w[0].state;
+    let boot = &mut arenas.w[crate::abi::agg::CSiftParArenas::LEADER].state;
     let s_ptr = boot.alloc(size_of::<S>(), align, true).cast::<S>();
     let w_ptr = if !s_ptr.is_null() {
         boot.alloc(size_of::<W>() * nw, align, true).cast::<W>()
@@ -392,29 +391,27 @@ pub static sift_par_group_ops: CSiftParOps = CSiftParOps {
     finish: Some(group_finish),
     overflow_drain: Some(group_overflow),
 };
-pub unsafe fn sift_par_group_records(g_raw: *const c_void) -> u64 {
-    unsafe {
-        let g = &*g_raw.cast::<CSiftParGroup>();
-        if g.dict_fast.load(Ordering::Acquire) {
-            return dict_fast_records(g);
-        }
-        let mut n = 0u64;
-        for wt in sift_pg_base::guard::opt_slice(g.w, g.nw as usize) {
-            for p in 0..SIFT_RADIX_PARTS {
-                n += wt.fin.st[p].nrec;
-            }
-        }
-        n
+pub unsafe fn sift_par_group_records(g_raw: *const CSiftParGroup) -> u64 {
+    let g = unsafe { &*g_raw.cast::<CSiftParGroup>() };
+    if g.dict_fast.load(Ordering::Acquire) {
+        return unsafe { dict_fast_records(g) };
     }
+    let mut n = 0u64;
+    for wt in unsafe { sift_pg_base::guard::opt_slice(g.w, g.nw as usize) } {
+        for p in 0..SIFT_RADIX_PARTS {
+            n += wt.fin.st[p].nrec;
+        }
+    }
+    n
 }
 pub unsafe extern "C" fn sift_par_group_create(
-    ar_raw: *mut c_void,
+    ar_raw: *mut SiftParArenas,
     spec: *const CSiftParGroupSpec,
     high_card: bool,
     rows_bound: u64,
     hooks: *const CSiftParGroupHooks,
     err: *mut CSiftErr,
-) -> *mut c_void {
+) -> *mut SiftParGroup {
     unsafe {
         let sp = &*spec;
         if !sift_par_group_spec_holds(spec) {
@@ -440,7 +437,7 @@ pub unsafe extern "C" fn sift_par_group_create(
         g.sp = *sp;
         g.hooks = *hooks;
         g.ar = ar;
-        g.nw = nw as i32;
+        g.nw = nw as c_int;
         g.w = w_ptr;
         if !pgk_layout(&mut g.proto, &*spec, rows_bound) {
             sift_err_fill(

@@ -237,10 +237,10 @@ pub(crate) unsafe fn sift_sql_host_ratio_datum(
 }
 pub(crate) unsafe fn sift_sql_host_parts_run(
     r: *const CApiRel,
-    row: *mut c_void,
+    row: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_parts(r.cast_mut().cast(), row, err) }
+    unsafe { pg::sift_crt_pg_parts(r.cast_mut().cast(), row.cast(), err) }
 }
 pub(crate) unsafe fn sift_sql_host_raise_bm25_no_parts(
     rel: *mut HostRel,
@@ -433,11 +433,11 @@ pub(crate) unsafe fn sift_sql_host_derived_base_oid(
 pub(crate) unsafe fn sift_sql_host_derived_status(
     row: *mut CStatusResult,
     heap: *mut HostRel,
-    base: *mut c_void,
+    base: *mut u8,
     rel: *mut HostRel,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_derived_status(row.cast(), heap.cast(), base, rel.cast(), err) }
+    unsafe { pg::sift_crt_pg_derived_status(row.cast(), heap.cast(), base.cast(), rel.cast(), err) }
 }
 pub(crate) unsafe fn sift_sql_host_inspect_status(
     row: *mut CStatusResult,
@@ -494,9 +494,9 @@ pub(crate) unsafe fn sift_sql_host_status_active_indexes(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_sql_host_free_c_buf(ptr: *mut c_void) {
+pub(crate) unsafe fn sift_sql_host_free_c_buf(ptr: *mut u8) {
     if !ptr.is_null() {
-        unsafe { sift_par_host_pfree(ptr) };
+        unsafe { sift_par_host_pfree(ptr.cast()) };
     }
 }
 pub(crate) unsafe fn sift_sql_host_status_guarded(
@@ -513,7 +513,7 @@ pub(crate) unsafe fn sift_sql_host_status_guarded(
     }
 }
 pub(crate) unsafe fn sift_sql_host_status_emit_row(
-    rsi: *mut c_void,
+    rsi: *mut u8,
     row: *const CStatusResult,
     with_health: bool,
     err: &mut SiftErrBuf,
@@ -570,7 +570,7 @@ pub unsafe extern "C" fn sift_api_close(r: *mut CApiRel, lock: c_int) {
     unsafe { sift_sql_host_api_close(r, lock) };
 }
 pub(super) unsafe fn check_desc_inner(
-    desc: *mut c_void,
+    desc: *mut u8,
     types: &[u32],
     nmin: c_int,
     ncols: c_int,
@@ -578,7 +578,8 @@ pub(super) unsafe fn check_desc_inner(
 ) -> SiftStatus {
     unsafe {
         let mut actual = [0u32; ST_NCOLS + 8];
-        let natts = pg::sift_crt_pg_attr_types(desc, actual.as_mut_ptr().cast()) as i32;
+        let natts =
+            pg::sift_crt_pg_attr_types(desc.cast_const().cast(), actual.as_mut_ptr().cast()) as i32;
         if (natts as usize) <= actual.len()
             && sift_rs_api_check_desc(
                 natts,
@@ -603,11 +604,12 @@ pub(super) unsafe fn check_desc_inner(
     }
 }
 pub unsafe extern "C" fn sift_api_check_desc(
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     types: *const u32,
     nmin: c_int,
     ncols: c_int,
 ) {
+    let desc: *mut u8 = desc.cast();
     unsafe {
         let slice = core::slice::from_raw_parts(types, ncols.max(0) as usize);
         pg_global::call(|eb| check_desc_inner(desc, slice, nmin, ncols, eb));
@@ -631,7 +633,7 @@ pub unsafe extern "C" fn sift_inspect_lock_busy(tag: *const c_void, mode: c_int)
     unsafe {
         pg_global::call_out(false, |out, eb| {
             crate::crt::host::return_value(out, |result| {
-                pg::sift_crt_pg_conflicts(tag.cast_mut(), i64::from(mode), result, eb)
+                pg::sift_crt_pg_conflicts(tag.cast_mut().cast(), i64::from(mode), result, eb)
             })
         })
     }

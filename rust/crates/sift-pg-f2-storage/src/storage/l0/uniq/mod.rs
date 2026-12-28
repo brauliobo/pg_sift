@@ -352,32 +352,38 @@ pub unsafe fn sift_r3_uniq_stage_flush_try(
 }
 pub use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending as sift_r3_uniq_stage_has_pending;
 #[inline]
-pub unsafe fn sift_r3_uniq_first_reaching(plan: *const c_void, lo: *const u8) -> c_int {
-    unsafe { sift_f2_first_reaching(plan, lo) }
+pub unsafe fn sift_r3_uniq_first_reaching(
+    plan: *const sift_abi::handles::Plan,
+    lo: *const u8,
+) -> c_int {
+    unsafe { sift_f2_first_reaching(plan.cast(), lo) }
 }
 #[inline]
 pub unsafe fn sift_r3_uniq_last_overlapping(
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     first: c_int,
     hi: *const u8,
 ) -> c_int {
-    unsafe { sift_f2_last_overlapping(plan, first, hi) }
+    unsafe { sift_f2_last_overlapping(plan.cast(), first, hi) }
 }
 #[inline]
-pub unsafe fn sift_r3_uniq_walk_init(w: *mut c_void, rel: *mut HostRel, label: *const c_char) {
+pub unsafe fn sift_r3_uniq_walk_init(
+    w: *mut crate::f2::storage::root::entry::CWalk,
+    rel: *mut HostRel,
+    label: *const c_char,
+) {
     unsafe {
-        *w.cast::<crate::f2::storage::root::entry::CWalk>() =
-            crate::f2::storage::root::entry::CWalk {
-                rel,
-                what: label,
-                steps: 0,
-                bound: 1024,
-            };
+        *w = crate::f2::storage::root::entry::CWalk {
+            rel,
+            what: label,
+            steps: 0,
+            bound: 1024,
+        };
     }
 }
 #[inline]
 pub unsafe fn sift_r3_uniq_walk_on_try(
-    w: *mut c_void,
+    w: *mut crate::f2::storage::root::entry::CWalk,
     blk: u32,
     out: &mut bool,
     err: &mut SiftErrBuf,
@@ -396,8 +402,8 @@ pub unsafe fn sift_r3_uniq_walk_on_try(
             sift_pg_base::try_status!(st);
         }
         *out = true;
-        SiftStatus::Ok
     }
+    SiftStatus::Ok
 }
 #[inline]
 pub unsafe fn sift_r3_uniq_slab_lru_find(loc: &CRelFileLocator, part_id: u64) -> *mut c_void {
@@ -459,11 +465,18 @@ pub unsafe fn sift_r3_uniq_parts_lru_forget(loc: *const CRelFileLocator) {
     unsafe { sift_r3_uniq_lru_forget(true, loc) };
 }
 #[inline]
-unsafe fn sift_f2_first_reaching(plan: *const c_void, lo: *const u8) -> c_int {
+unsafe fn sift_f2_first_reaching(
+    plan: *const sift_abi::handles::SiftPlanSnapshot,
+    lo: *const u8,
+) -> c_int {
     unsafe { crate::f2::storage::build::scan::sift_f2_first_reaching(plan.cast(), lo) }
 }
 #[inline]
-unsafe fn sift_f2_last_overlapping(plan: *const c_void, first: c_int, hi: *const u8) -> c_int {
+unsafe fn sift_f2_last_overlapping(
+    plan: *const sift_abi::handles::SiftPlanSnapshot,
+    first: c_int,
+    hi: *const u8,
+) -> c_int {
     unsafe { crate::f2::storage::build::scan::sift_f2_last_overlapping(plan.cast(), first, hi) }
 }
 use crate::f2::storage::l0::gbuf::sift_r3_host_cache_create_child;

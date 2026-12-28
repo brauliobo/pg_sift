@@ -549,7 +549,7 @@ fn reduce_append(st: &mut CF2Stage, rd: &mut CStageReduce, rslot: usize) -> Resu
         if rd.files[rslot].is_null() {
             let old = sift_r3_mcxt_current();
             sift_r3_mcxt_switch(st.cx);
-            let mut bf: *mut c_void = ptr::null_mut();
+            let mut bf: *mut c_void = core::ptr::null_mut();
             let rc = sift_host_buffile_create_temp(false, (&raw mut bf).cast(), &mut eb);
             sift_r3_mcxt_switch(old);
             check_host(rc, &eb)?;

@@ -183,7 +183,10 @@ pub unsafe fn sift_rs_conn_keyset_load(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_conn_keyset_has_one(set: *const c_void, k: i64) -> bool {
+pub unsafe extern "C" fn sift_conn_keyset_has_one(
+    set: *const sift_abi::handles::SiftConnKeySet,
+    k: i64,
+) -> bool {
     let st = unsafe { &*set.cast::<KeySetState>() };
     match &st.data {
         KeySetData::Dense {
@@ -237,7 +240,7 @@ pub unsafe fn sift_rs_probe_seen_new(
 #[derive(Debug)]
 pub struct SiftRsConnProbeBatchLoopArgs {
     pub probe: *mut c_void,
-    pub scan: *mut c_void,
+    pub scan: *mut sift_abi::HostIndexScan,
     pub seen_ptr: *mut c_void,
     pub keys: *const i64,
     pub nulls: *const u64,

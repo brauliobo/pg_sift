@@ -16,7 +16,7 @@ pub struct SiftR3F2StageBeginArgs<'a0, 'a1> {
     pub fileset: *mut c_void,
     pub slots: *mut CStageWorkerSlot,
     pub shared_pool_used: *mut u64,
-    pub stats: *mut c_void,
+    pub stats: *mut sift_abi::handles::SiftAggScanStats,
     pub out: &'a0 mut *mut CF2Stage,
     pub err: &'a1 mut SiftErrBuf,
 }
@@ -113,15 +113,15 @@ pub unsafe fn sift_r3_f2_stage_begin(
             }
             st.parallel = parallel;
             st.keys_cover_order =
-                spec.nsort <= (SIFT_BOUND_COMPS as i32) && spec_int_keys(spec) == spec.nsort;
+                spec.nsort <= (SIFT_BOUND_COMPS as c_int) && spec_int_keys(spec) == spec.nsort;
             st.worker_id = worker_id;
             st.nparticipants = nparticipants;
             st.dsa = dsa;
-            st.fileset = fileset;
+            st.fileset = fileset.cast();
             st.slots = slots;
             #[cfg(feature = "testing")]
             {
-                st.stats = stats;
+                st.stats = stats.cast();
             }
             #[cfg(not(feature = "testing"))]
             let _ = stats;
@@ -146,7 +146,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
                 let max_b = SIFT_STAGE_DIRECT_BUCKETS
                     .min((nparts as usize) / participants)
                     .min(budget / (128 * 1024));
-                st.nbuckets = max_b.min(est_stage_bytes / bucket_bytes).max(1) as i32;
+                st.nbuckets = max_b.min(est_stage_bytes / bucket_bytes).max(1) as c_int;
             }
             st.spill_buckets = scope_alloc((st.nbuckets.max(1) as usize) * 8, true)?.cast();
             if parallel {

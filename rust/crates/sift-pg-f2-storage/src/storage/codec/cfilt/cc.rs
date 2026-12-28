@@ -1,7 +1,6 @@
 use crate::f2::storage::codec::cfilt::types::{SiftCfTest, test_to_rust};
 use crate::f2::storage::codec::core::{RsCcHandle, bit_words, col_nwords};
 use crate::f2::storage::common::corrupt_data;
-use core::ffi::c_void;
 use core::slice;
 use sift_granule::cfilt::{CfResult, filter_cc_live, set_i64_keys};
 #[inline]
@@ -17,7 +16,7 @@ fn fill_ones(dst: &mut [u64], n: u32) {
     dst[i..].fill(0);
 }
 pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
-    rs_cc: *const c_void,
+    rs_cc: *const RsCcHandle,
     t: *const SiftCfTest,
     live: *const u64,
     dense: *mut u64,

@@ -10,7 +10,6 @@ use crate::f2::storage::root::plan::order::{CAutoCandInfo, CSiftColSample, Sampl
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostPlannerInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::cost_est::NativeOrderCol;
-use sift_pg_base::host_result;
 pub(super) unsafe fn sift_f2s3_choices_rel_info_try(
     rel: *mut HostRel,
     is_index: bool,
@@ -44,13 +43,13 @@ pub(super) unsafe fn sift_f2s3_choices_rel_info_try(
 }
 pub(super) unsafe fn sift_f2s3_choices_l0_has_try(
     rel: *mut HostRel,
-    entry: *const c_void,
+    entry: *const sift_f2_manifest::wire::SiftPartitionEntry,
     has_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let e = &*entry.cast::<sift_f2_manifest::wire::SiftPartitionEntry>();
+            let e = &*entry;
             let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
             crate::f2::manifest::mf::rt_tail::part_tail_read_inner(rel, e, &mut tv)?;
             *has_out = tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -100,7 +99,7 @@ pub(super) unsafe fn sift_f2s3_cluster_collect_try(
                     index,
                     e.part_id,
                     parts.as_ptr().cast(),
-                    parts.len() as i32,
+                    parts.len() as c_int,
                     arg,
                 ))
             },
@@ -195,21 +194,21 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
             let wanted = match wanted_res {
                 Ok(w) => w,
                 Err(e) => {
-                    leaf::f2r_close_parent(parent.cast(), pindex, true);
+                    leaf::f2r_close_parent(parent.cast(), pindex.cast(), true);
                     return Err(e);
                 }
             };
             if pass_kind == 1 && wanted {
                 let pname =
                     crate::f2::storage::root::journal::prims::rel_or_att_name(pindex.cast(), 0)?;
-                leaf::f2r_close_parent(parent.cast(), pindex, true);
+                leaf::f2r_close_parent(parent.cast(), pindex.cast(), true);
                 return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                     *b"55000",
                     format!("parent index \"{pname}\" has no current key journal"),
                     "Repair the parent journal before reindexing the connected index concurrently.",
                 ));
             }
-            leaf::f2r_close_parent(core::ptr::null_mut(), pindex, true);
+            leaf::f2r_close_parent(core::ptr::null_mut(), pindex.cast(), true);
             let step_res: Result<(), sift_host::SiftError> = (|| {
                 if wanted && (pass_kind == 0 || pass_kind == 3) {
                     let lk = sift_pg_base::guard::host_out(false, |output, eb| {
@@ -243,14 +242,18 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                     if pass_kind == 3 {
                         let pi = ac;
                         let r = (|| {
-                            host_result!(crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_install_try(parent.cast(), pi.cast(), false))?;
+                            crate::guard::call_host(|eb| {
+                                crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_install_try(
+                                        parent.cast(), pi.cast(), false, eb,
+                                    )
+                            })?;
                             crate::f2::storage::root::journal::ops::journal_enable_inner(
                                 parent.cast(),
                                 pi.cast(),
                                 atts[i],
                             )
                         })();
-                        leaf::f2r_close_parent(core::ptr::null_mut(), pi, false);
+                        leaf::f2r_close_parent(core::ptr::null_mut(), pi.cast(), false);
                         r?;
                     }
                 }
@@ -316,11 +319,11 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
                 }
             }
             if bound == 0 {
-                host_result!(
+                crate::guard::call_host(|eb| {
                     crate::f2::storage::root::journal::host::sift_f2s3_jrnl_consumer_key_try(
-                        origin, heap, &mut bound
+                        origin, heap, &mut bound, eb,
                     )
-                )?;
+                })?;
             }
             let _ = crate::f2::storage::root::journal::ops::make_journal_impl(
                 heap, index, false, bound,
@@ -392,11 +395,11 @@ pub(super) unsafe fn sift_f2s3_cost_count_parts_try(
 }
 pub(super) unsafe fn sift_f2s3_cost_pages_fetched(
     root: *mut HostPlannerInfo,
-    path: *mut c_void,
+    path: *mut sift_abi::PgNode,
     pages_total: f64,
     index_pages: f64,
 ) -> f64 {
-    unsafe { leaf::f2r_pages_fetched(root.cast(), path, pages_total, index_pages) }
+    unsafe { leaf::f2r_pages_fetched(root.cast(), path.cast(), pages_total, index_pages) }
 }
 pub(super) fn sift_f2s3_cost_visit() {
     unsafe { leaf::f2r_cost_visit() };
@@ -436,7 +439,7 @@ pub(super) use leaf::f2r_visit_stored as sift_f2s3_order_visit_stored_try;
 pub(super) struct SiftF2s3OrderVisitRangeTryArgs<'a0, 'a1> {
     pub(super) heap: *mut HostRel,
     pub(super) snap: *mut sift_abi::HostSnap,
-    pub(super) slot: *mut c_void,
+    pub(super) slot: *mut sift_abi::HostSlot,
     pub(super) start: u32,
     pub(super) len: u32,
     pub(super) range_idx: c_int,

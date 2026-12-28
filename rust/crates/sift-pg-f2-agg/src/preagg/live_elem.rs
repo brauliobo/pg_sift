@@ -136,12 +136,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_patch_matches_group(
                 parent,
                 matched: false,
             };
-            sift_r3_pg_live_elem_walk_group(
-                p,
-                match_group_cb,
-                ptr::addr_of_mut!(mc).cast::<c_void>(),
-                err,
-            );
+            sift_r3_pg_live_elem_walk_group(p, match_group_cb, ptr::addr_of_mut!(mc).cast(), err);
             !err_failed(err) && mc.matched
         })();
         finish_out(out, err, _res)
@@ -279,11 +274,11 @@ fn find_or_add_group(
         }
         if gran.ncells >= *cap {
             let new_cap = (gran.ncells + 1).max(if *cap != 0 { *cap * 2 } else { 16 });
-            let new_ptr = host_realloc_ptr(gran.cells, (new_cap as usize) * csize);
+            let new_ptr = host_realloc_ptr(gran.cells.cast(), (new_cap as usize) * csize);
             if new_ptr.is_null() {
                 return (ptr::null_mut(), 0);
             }
-            gran.cells = new_ptr;
+            gran.cells = new_ptr.cast();
             *cap = new_cap;
         }
         let idx = gran.ncells;
@@ -346,7 +341,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                 cd_ptr,
                 row,
                 collect_row_cb,
-                ptr::addr_of_mut!(pctx).cast::<c_void>(),
+                ptr::addr_of_mut!(pctx).cast(),
                 err,
             );
             return_on_error!(err, false);

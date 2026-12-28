@@ -429,7 +429,7 @@ pub(crate) unsafe fn v3_route_read_hdr_inner(
             info.key_part_route,
             0,
             hsz,
-            ptr::from_mut(hdr).cast::<c_void>(),
+            ptr::from_mut(hdr).cast(),
             err,
         ))?;
         Ok(hdr.magic == SIFT_SCOPE_KEY_ROUTE_MAGIC

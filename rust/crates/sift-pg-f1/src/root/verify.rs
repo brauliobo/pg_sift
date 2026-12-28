@@ -1,7 +1,7 @@
 use crate::abi::bm::{SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_SCOPE_MAX};
 use crate::core::batch::SiftColRowC;
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef, SiftColSchema};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use sift_abi::col::{SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
 /// C-ABI mirror of `RowHash` in `src/col/f1/verify.c`.
@@ -67,7 +67,7 @@ fn hash_combine64(a: u64, b: u64) -> u64 {
 fn hash_one_value(
     rh: &mut RowHashC,
     def: &SiftColDef,
-    row: *const c_void,
+    row: *const SiftColRowC,
     col: c_int,
     elem_idx: i64,
 ) {
@@ -111,7 +111,7 @@ fn hash_one_value(
 }
 pub(crate) unsafe fn vfy_row_hash_impl(
     sc_ptr: *const SiftColSchema,
-    row: *const c_void,
+    row: *const SiftColRowC,
     key: u64,
     kept: *const bool,
     out_rh: &mut RowHashC,

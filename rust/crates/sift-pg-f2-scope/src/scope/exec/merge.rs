@@ -1,8 +1,7 @@
 use crate::f2::scope::common::{
-    Datum, Oid, ScopeAggDesc, ScopeSpecInfo, pg_scope_phase_visit_merge_sort, read_agg_desc,
-    read_spec_info,
+    Datum, Oid, SCOPE_FCLAUSE_DIST_NOTNULL, SIFT_SCOPE_LAYOUT_MEAS, ScopeAggDesc, ScopeSpecInfo,
+    pg_scope_phase_visit_merge_sort, read_agg_desc, read_spec_info,
 };
-use crate::f2::scope::common::{SCOPE_FCLAUSE_DIST_NOTNULL, SIFT_SCOPE_LAYOUT_MEAS};
 use crate::shared::{SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC};
 use core::cmp::Ordering;
 use core::ffi::c_void;
@@ -149,27 +148,27 @@ fn fill_cube_dsets(
         Ok(())
     }
 }
-pub(super) fn read_scope_agg_items(spec: *const c_void) -> (ScopeSpecInfo, Vec<ScopeAggPlanItem>) {
-    unsafe {
-        let mut info = ScopeSpecInfo::default();
-        read_spec_info(spec, ptr::null(), &mut info);
-        let naggs = info.naggs.max(0) as usize;
-        let mut aggs = Vec::with_capacity(naggs);
-        for i in 0..naggs {
-            let mut ad = ScopeAggDesc::default();
-            read_agg_desc(spec.cast(), i as i32, &mut ad);
-            aggs.push(ScopeAggPlanItem {
-                kind: ad.kind,
-                fclause: ad.fclause,
-                attno: ad.attno,
-                is_map: ad.is_map,
-            });
-        }
-        (info, aggs)
+pub(super) fn read_scope_agg_items(
+    spec: *const sift_abi::handles::SiftAggSpec,
+) -> (ScopeSpecInfo, Vec<ScopeAggPlanItem>) {
+    let mut info = ScopeSpecInfo::default();
+    unsafe { read_spec_info(spec.cast(), ptr::null(), &mut info) };
+    let naggs = info.naggs.max(0) as usize;
+    let mut aggs = Vec::with_capacity(naggs);
+    for i in 0..naggs {
+        let mut ad = ScopeAggDesc::default();
+        unsafe { read_agg_desc(spec.cast(), i as i32, &mut ad) };
+        aggs.push(ScopeAggPlanItem {
+            kind: ad.kind,
+            fclause: ad.fclause,
+            attno: ad.attno,
+            is_map: ad.is_map,
+        });
     }
+    (info, aggs)
 }
 pub unsafe fn sift_rs_scope_merge_begin(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     out_merge: &mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -202,7 +201,7 @@ pub unsafe fn sift_rs_scope_merge_begin(
         ..SiftScopeShapeC::default()
     };
     let state = Box::new(ScopeMergeState {
-        pg_ctx,
+        pg_ctx: pg_ctx.cast(),
         rows: Vec::new(),
         used_bytes: 0,
         budget,
@@ -214,7 +213,7 @@ pub unsafe fn sift_rs_scope_merge_begin(
         shape,
         spilled: false,
     });
-    *out_merge = Box::into_raw(state).cast::<c_void>();
+    *out_merge = Box::into_raw(state).cast();
     SiftStatus::Ok
 }
 pub unsafe fn sift_scope_merge_dset1_meas(merge: *const ScopeMergeState) -> i32 {
@@ -227,7 +226,7 @@ pub unsafe fn sift_rs_scope_merge_add(
     merge: *mut ScopeMergeState,
     key: Datum,
     month: i32,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     dset_filter_meas: i32,
     cube: *const SiftScopeCubeAccC,
     err: &mut SiftErrBuf,
@@ -241,7 +240,7 @@ pub unsafe fn sift_rs_scope_merge_add(
             return SiftStatus::Ok;
         }
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(spec, ptr::null(), &mut info);
+        read_spec_info(spec.cast(), ptr::null(), &mut info);
         let mut dset_ovf = [false; 2];
         let mut dset_ids: [Vec<i64>; 2] = [Vec::new(), Vec::new()];
         if m.shape.ndsets > 0 {
@@ -330,7 +329,7 @@ pub unsafe fn sift_rs_scope_merge_add(
                 &mut pay,
             );
             return pg_merge_sort_put(
-                m.pg_ctx,
+                m.pg_ctx.cast(),
                 m.has_key,
                 key,
                 month,
@@ -339,10 +338,11 @@ pub unsafe fn sift_rs_scope_merge_add(
                 err,
             );
         }
-        let (mut copied_key, mut key_extra_bytes) = (key, 0usize);
+        let mut copied_key = key;
+        let mut key_extra_bytes = 0usize;
         if m.has_key && !m.key_byval {
             crate::try_status!(pg_merge_copy_key(
-                m.pg_ctx,
+                m.pg_ctx.cast(),
                 false,
                 key,
                 m.key_len,
@@ -367,7 +367,12 @@ pub unsafe fn sift_rs_scope_merge_add(
         });
         if m.used_bytes > m.budget {
             pg_scope_phase_visit_merge_sort();
-            crate::try_status!(pg_merge_sort_begin(m.pg_ctx, m.has_key, m.key_type, err));
+            crate::try_status!(pg_merge_sort_begin(
+                m.pg_ctx.cast(),
+                m.has_key,
+                m.key_type,
+                err
+            ));
             m.spilled = true;
             let mut pay = Vec::new();
             for row in m.rows.drain(..) {
@@ -381,7 +386,7 @@ pub unsafe fn sift_rs_scope_merge_add(
                     &mut pay,
                 );
                 crate::try_status!(pg_merge_sort_put(
-                    m.pg_ctx,
+                    m.pg_ctx.cast(),
                     m.has_key,
                     row.key,
                     row.month,
@@ -391,7 +396,7 @@ pub unsafe fn sift_rs_scope_merge_add(
                 ));
             }
             m.used_bytes = 0;
-            pg_merge_reset_buf(m.pg_ctx);
+            pg_merge_reset_buf(m.pg_ctx.cast());
         }
         SiftStatus::Ok
     }
@@ -404,7 +409,7 @@ fn emit_spilled(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::try_status!(pg_merge_sort_perform(m.pg_ctx, err));
+        crate::try_status!(pg_merge_sort_perform(m.pg_ctx.cast(), err));
         let nmeas = usize::from(m.shape.nmeas);
         let lbytes = nmeas * size_of::<SiftScopeLeafAggC>();
         let mut cur_key: Datum = 0;
@@ -419,7 +424,7 @@ fn emit_spilled(
             let mut pay_len: usize = 0;
             let mut got = false;
             let st = pg_merge_sort_next(PgMergeSortNextArgs {
-                ptr: m.pg_ctx,
+                ptr: m.pg_ctx.cast(),
                 has_key: m.has_key,
                 key_out: &mut k,
                 mo_out: &mut mo,
@@ -503,7 +508,7 @@ fn emit_spilled(
                     true
                 } else {
                     let mut cmp = 0i32;
-                    let st = pg_merge_cmp_key(m.pg_ctx, cur_key, k, &mut cmp, err);
+                    let st = pg_merge_cmp_key(m.pg_ctx.cast(), cur_key, k, &mut cmp, err);
                     if st != SiftStatus::Ok {
                         crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                         crate::f2::scope::exec::run::pg::scube_free(&mut cube);
@@ -526,7 +531,7 @@ fn emit_spilled(
             }
             if have {
                 let st = pg_merge_emit_cb(PgMergeEmitCbArgs {
-                    emit_fn,
+                    emit_fn: emit_fn.cast(),
                     arg,
                     key: cur_key,
                     month: cur_month,
@@ -535,7 +540,7 @@ fn emit_spilled(
                     nkeys: cur_nkeys,
                     err,
                 });
-                pg_merge_reset_grp(m.pg_ctx);
+                pg_merge_reset_grp(m.pg_ctx.cast());
                 if st != SiftStatus::Ok {
                     crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                     return st;
@@ -543,8 +548,15 @@ fn emit_spilled(
             }
             if m.has_key && !m.key_byval {
                 let mut dummy = 0usize;
-                let st =
-                    pg_merge_copy_key(m.pg_ctx, true, k, m.key_len, &mut cur_key, &mut dummy, err);
+                let st = pg_merge_copy_key(
+                    m.pg_ctx.cast(),
+                    true,
+                    k,
+                    m.key_len,
+                    &mut cur_key,
+                    &mut dummy,
+                    err,
+                );
                 if st != SiftStatus::Ok {
                     crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                     return st;
@@ -559,7 +571,7 @@ fn emit_spilled(
         }
         if have {
             let st = pg_merge_emit_cb(PgMergeEmitCbArgs {
-                emit_fn,
+                emit_fn: emit_fn.cast(),
                 arg,
                 key: cur_key,
                 month: cur_month,
@@ -625,7 +637,7 @@ fn emit_in_memory(
             let b = &rows[bi];
             if has_key {
                 let mut c = 0i32;
-                let st = pg_merge_cmp_key(pg_ctx, a.key, b.key, &mut c, err);
+                let st = pg_merge_cmp_key(pg_ctx.cast(), a.key, b.key, &mut c, err);
                 if st != SiftStatus::Ok {
                     cmp_err = Some(st);
                     return Ordering::Equal;
@@ -655,7 +667,7 @@ fn emit_in_memory(
                     true
                 } else {
                     let mut c = 0i32;
-                    let st = pg_merge_cmp_key(pg_ctx, first.key, row.key, &mut c, err);
+                    let st = pg_merge_cmp_key(pg_ctx.cast(), first.key, row.key, &mut c, err);
                     if st != SiftStatus::Ok {
                         crate::f2::scope::exec::run::pg::scube_free(&mut cube);
                         return st;
@@ -682,7 +694,7 @@ fn emit_in_memory(
                 }
             }
             let st = pg_merge_emit_cb(PgMergeEmitCbArgs {
-                emit_fn,
+                emit_fn: emit_fn.cast(),
                 arg,
                 key: first.key,
                 month: first.month,
@@ -713,7 +725,7 @@ pub unsafe fn sift_rs_scope_merge_emit_counted(
         } else {
             emit_in_memory(&mut state, emit_fn, arg, nkeys_out, err)
         };
-        pg_merge_ctx_free(state.pg_ctx);
+        pg_merge_ctx_free(state.pg_ctx.cast());
         st
     }
 }
@@ -723,6 +735,6 @@ pub unsafe fn sift_scope_merge_free(merge: *mut ScopeMergeState) {
             return;
         }
         let state = Box::from_raw(merge);
-        pg_merge_ctx_free(state.pg_ctx);
+        pg_merge_ctx_free(state.pg_ctx.cast());
     }
 }

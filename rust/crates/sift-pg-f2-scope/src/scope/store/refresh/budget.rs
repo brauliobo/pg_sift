@@ -122,10 +122,8 @@ pub(crate) unsafe fn sift_f2s_diff_unchanged(
         && diff.absorbable_rows == 0
         && diff.delta_partitions == 0
 }
-pub(crate) use crate::scope::store::refresh::rt::{
-    sift_f2b_hook_diff_parts_run as sift_rs_f2b_diff_parts_with_mode,
-    sift_f2b_hook_part_shape_run as sift_rs_f2b_part_shape,
-};
+pub(crate) use crate::scope::store::refresh::rt::sift_f2b_hook_diff_parts_run as sift_rs_f2b_diff_parts_with_mode;
+pub(crate) use crate::scope::store::refresh::rt::sift_f2b_hook_part_shape_run as sift_rs_f2b_part_shape;
 /* ---- 2. budget.c ---- */
 pub(crate) unsafe fn sift_f2s_refresh_budget_prepare(
     rb: *mut CSiftScopeRefreshBudget,
@@ -168,7 +166,7 @@ pub(crate) unsafe fn sift_f2s_refresh_budget_prepare(
 }
 pub(crate) unsafe fn sift_f2s_refresh_budget_bind(
     rb: *mut CSiftScopeRefreshBudget,
-    spec: *mut c_void,
+    spec: *mut sift_abi::handles::SiftAggSpec,
 ) {
     unsafe {
         let b = &mut *rb;
@@ -204,7 +202,7 @@ pub(crate) unsafe fn sift_f2s_refresh_budget_init(
     rb: *mut CSiftScopeRefreshBudget,
     root_cx: *mut HostMemCtx,
     total_budget: u64,
-    spec: *mut c_void,
+    spec: *mut sift_abi::handles::SiftAggSpec,
 ) {
     unsafe {
         sift_f2s_refresh_budget_prepare(rb, root_cx, total_budget);
@@ -259,7 +257,7 @@ pub(crate) unsafe fn sift_rs_f2b_refresh_budget_attach(
     unsafe {
         let b = &mut *rb;
         sift_pg_base::host_result!(sift_f2b_hook_budget_attach(
-            obj,
+            obj.cast(),
             b.pool_limit,
             &raw mut b.pool_budget
         ))
@@ -336,8 +334,8 @@ pub(crate) unsafe fn sift_rs_f2b_input_slice_budget(
         sift_pg_base::guard::call_host(|__err| {
             sift_f2b_hook_input_slice_budget_run(SiftF2bHookInputSliceBudgetRunArgs {
                 rel,
-                full,
-                mr,
+                full: full.cast(),
+                mr: mr.cast(),
                 cap,
                 partial_out,
                 total_out,

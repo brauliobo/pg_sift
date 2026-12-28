@@ -1,4 +1,3 @@
-use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::guard;
@@ -22,6 +21,7 @@ use crate::plan::scope::union_probe::{
     sift_agg_scope_union_probe_has_member, sift_agg_scope_union_probe_open, union_ix_cache_inval,
 };
 use core::ffi::{c_int, c_void};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::ffi::CSiftConnStamp;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -42,7 +42,7 @@ const UNION_MEMO_N: usize = 8;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CUnionMemberMemo {
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     used: u64,
     index: u32,
     ord: i32,
@@ -94,7 +94,7 @@ fn i64_to_datum(v: i64, typid: u32) -> u64 {
     }
 }
 /* ---- Direct helpers called by `scope_union_probe.rs` ---- */
-pub fn union_open_scope_ix(scope_ix: u32) -> Result<*mut c_void, SiftError> {
+pub fn union_open_scope_ix(scope_ix: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
     let ix = cat::rel_misc_try_index_open(u64::from(scope_ix))?;
     if ix.is_null() {
         return Ok(ptr::null_mut());
@@ -109,7 +109,7 @@ pub fn union_open_scope_ix(scope_ix: u32) -> Result<*mut c_void, SiftError> {
 pub fn union_find_rev_idx(
     relid: u32,
     lead_attno: i16,
-    via_pred: *mut c_void,
+    via_pred: *mut sift_abi::PgNode,
 ) -> Result<u32, SiftError> {
     let rel = cat::relation_open(u64::from(relid))?;
     let idxlist = cat::tail::relation_indexes(rel)? as usize as u64;
@@ -141,13 +141,13 @@ pub fn union_find_rev_idx(
     let _ = cat::relation_close(rel)?;
     Ok(best)
 }
-pub fn union_init_qual(pred: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn union_init_qual(pred: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(crate::plan::scope::pg::exec::init_qual(pred)?)
 }
 #[derive(Debug)]
 pub struct UnionProbePairArgs {
     pub heap: *mut HostRel,
-    pub idx: *mut c_void,
+    pub idx: *mut sift_abi::PgNode,
     pub a1: i16,
     pub v1: i64,
     pub t1: u32,
@@ -207,7 +207,7 @@ pub fn union_probe_twohop(
             return Ok(false);
         }
         let leg = &p.legs[1];
-        let meta = cat::tail::relation_shape(p.via_idx)?;
+        let meta = cat::tail::relation_shape(p.via_idx.cast())?;
         let nkey = ((meta.2 >> 8) & 0xFFFF) as usize;
         let imem = if meta.3 != 0 {
             let ik = guard::opt_slice(u2p::<i16>(meta.3), nkey);
@@ -220,8 +220,8 @@ pub fn union_probe_twohop(
             return Ok(false);
         }
         let r = crate::plan::scope::pg::exec::exec_ap_scope_exec_1_24(
-            p.via_rel,
-            p.via_idx,
+            p.via_rel.cast(),
+            p.via_idx.cast(),
             imem as u64,
             u64::from(eq_fn),
             i64_to_datum(member, p.via_mtype),
@@ -232,7 +232,7 @@ pub fn union_probe_twohop(
         while crate::plan::scope::pg::exec::exec_ap_scope_exec_0_24(sc, slot, 1)? != 0 {
             if !p.via_pred_state.is_null() && !econtext.is_null() {
                 let ok = crate::plan::scope::pg::exec::exec_qual(
-                    p.via_pred_state,
+                    p.via_pred_state.cast(),
                     econtext.cast(),
                     slot,
                 )?;
@@ -249,7 +249,7 @@ pub fn union_probe_twohop(
             };
             if union_probe_pair(UnionProbePairArgs {
                 heap: p.leg1_rel.cast(),
-                idx: p.leg1_idx,
+                idx: p.leg1_idx.cast(),
                 a1: leg.member,
                 v1: via_val,
                 t1: p.l1_vtype,
@@ -267,7 +267,7 @@ pub fn union_probe_twohop(
     }
 }
 pub fn union_match_precheck(
-    subq: *const c_void,
+    subq: *const sift_abi::PgNode,
 ) -> Result<Option<(u32, bool, u64, u64, u32)>, SiftError> {
     let _ = cat::tail::watched_snapshot()?;
     let ci = cat::tail::catalog_state()?;
@@ -288,7 +288,7 @@ pub fn union_match_precheck(
     Ok(Some((scope_am, memo.0 != 0, memo.1, ci.2, ci.3 as u32)))
 }
 fn depend_refs_step(
-    drel: *mut c_void,
+    drel: *mut sift_abi::PgNode,
     ref_class: u64,
     in_list: u64,
     obj_class: u64,
@@ -324,7 +324,7 @@ pub fn union_collect_scope_ix(scope_am: u32) -> Result<Vec<u32>, SiftError> {
     Ok(verified)
 }
 fn extract_union_key_const(
-    matched: *mut c_void,
+    matched: *mut sift_abi::PgNode,
     leg: &CSiftScopeLeg,
 ) -> Result<Option<(i64, u32)>, SiftError> {
     let jt = scope_pg::query_shape(matched)?[2];
@@ -352,7 +352,7 @@ fn extract_union_key_const(
     Ok(datum_to_i64(kc[2], ty).map(|v| (v, ty)))
 }
 pub fn union_try_match_ix(
-    subq: *const c_void,
+    subq: *const sift_abi::PgNode,
     scope_am: u32,
     ix_oid: u32,
 ) -> Result<Option<(i32, i64, u32, u32)>, SiftError> {
@@ -365,25 +365,29 @@ pub fn union_try_match_ix(
         let mut out = None;
         if (meta.1 as u8) == b'i' && meta.0 as u32 == scope_am && (meta.2 & 1) != 0 {
             let nspecs = summary::spec_count(ix)? as i32;
-            let mut legs: [CSiftScopeLeg; 2] = FromZeros::new_zeroed();
+            let mut legs: [CSiftScopeLeg; 2] = MaybeUninit::zeroed().assume_init();
             for ord in 0..nspecs {
                 let nlegs = summary::scope_legs(ix, ord as u64, legs.as_mut_ptr().cast())? as i32;
                 if nlegs != 2 {
                     continue;
                 }
                 let mut why = ptr::null();
-                let matched = sift_agg_scope_match_two_paths(subq, legs.as_ptr(), true, &mut why);
+                let matched =
+                    sift_agg_scope_match_two_paths(subq.cast(), legs.as_ptr(), true, &mut why);
                 if matched.is_null() {
                     continue;
                 }
-                let Some((kv, kty)) = extract_union_key_const(matched, &legs[0])? else {
+                let Some((kv, kty)) = extract_union_key_const(matched.cast(), &legs[0])? else {
                     continue;
                 };
                 if legs[0].btree == 0
                     || legs[1].btree == 0
                     || legs[1].via_rel == 0
-                    || union_find_rev_idx(legs[1].via_rel, legs[1].via_member, legs[1].via_pred)?
-                        == 0
+                    || union_find_rev_idx(
+                        legs[1].via_rel,
+                        legs[1].via_member,
+                        legs[1].via_pred.cast(),
+                    )? == 0
                 {
                     continue;
                 }

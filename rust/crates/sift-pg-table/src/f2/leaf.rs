@@ -9,7 +9,7 @@ pub use sift_pg_base::pg::externs::{
 };
 unsafe extern "C" {
     pub fn sift_tbl_leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64;
-    pub fn heap_freetuple(htup: *mut c_void);
+    pub fn heap_freetuple(htup: *mut sift_abi::handles::HeapTupleData);
 }
 pub use sift_pg_base::pg::externs::list_free;
 pub use sift_pg_base::pg::externs::sift_tbl_is_table;
@@ -33,7 +33,7 @@ pub fn tbl_q_bool(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> boo
 }
 #[inline]
 pub fn tbl_q_ptr(op: u32, p0: *const sift_abi::PgList, p1: *const c_void, i0: i64) -> *mut c_void {
-    tbl_q(op, p0.cast(), p1, i0) as usize as *mut c_void
+    (tbl_q(op, p0.cast(), p1, i0) as usize as *mut u8).cast()
 }
 #[inline]
 pub fn tbl_q_cstr(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> *const c_char {
@@ -91,7 +91,6 @@ pub const Q_WAL_OLDLEN: u32 = 5;
 pub const Q_OPT_F2_GUCS: u32 = 12;
 pub const Q_OPT_F1_STR_GUC: u32 = 13;
 pub const Q_OPT_IS_BIN_UPGRADE: u32 = 14;
-pub const Q_ROW_TMFD_APPLY: u32 = 16;
 pub const Q_ROW_SCAN_REL: u32 = 17;
 pub const Q_ROW_SCAN_SNAP: u32 = 18;
 pub const Q_UTIL_REINDEX_CB: u32 = 24;

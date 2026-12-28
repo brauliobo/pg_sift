@@ -301,7 +301,7 @@ fn compute_sets_kept(ls: *const SiftColLeafStatsC, quals: &[CostQualC]) -> f64 {
 }
 fn compute_point_kept(
     root: *mut HostPlannerInfo,
-    path: *mut c_void,
+    path: *mut sift_abi::PgNode,
     inp: &CostPlanInC,
     quals: &[CostQualC],
     units: f64,
@@ -345,7 +345,7 @@ fn compute_point_kept(
             let cand = 1.0 - cover + cover * share;
             if cand < kept || (cand <= kept && (nprobes == 0 || nkeys < f64::from(nprobes))) {
                 kept = cand;
-                nprobes = nkeys.ceil() as i32;
+                nprobes = nkeys.ceil() as c_int;
                 tid = if inp.is_index_only {
                     0.0
                 } else {
@@ -364,7 +364,7 @@ fn compute_point_kept(
             let mut ranges: Vec<*mut c_void> = Vec::new();
             let (mut other, mut eqonly, mut keys) = (false, true, 0.0f64);
             for q in quals {
-                if q.col != col as i32 {
+                if q.col != col as c_int {
                     continue;
                 }
                 if q.is_op && q.strategy >= BT_LESS && q.strategy <= BT_GREATER {
@@ -397,7 +397,7 @@ fn compute_point_kept(
                     root,
                     path,
                     ranges.as_ptr(),
-                    ranges.len() as i32,
+                    ranges.len() as c_int,
                     &mut rsel,
                 ))?;
                 let rows = rsel * inp.rel_tuples;
@@ -431,7 +431,7 @@ fn compute_point_kept(
 #[derive(Debug)]
 pub struct SiftRsColAmcostestimateArgs {
     pub root: *mut HostPlannerInfo,
-    pub path: *mut c_void,
+    pub path: *mut sift_abi::PgNode,
     pub loop_count: f64,
     pub startup: *mut f64,
     pub total: *mut f64,
@@ -512,7 +512,7 @@ pub unsafe fn sift_rs_col_amcostestimate(
         for (col, nar) in narrowed.iter_mut().enumerate() {
             let (mut product, mut fewest, mut tests) = (1.0f64, 0.0f64, 0usize);
             for q in quals {
-                if q.col != col as i32 {
+                if q.col != col as c_int {
                     continue;
                 }
                 let keys = if q.is_sao && q.use_or && q.strategy == BT_EQUAL {

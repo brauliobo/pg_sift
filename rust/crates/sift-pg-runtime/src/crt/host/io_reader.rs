@@ -20,7 +20,7 @@ pub(crate) unsafe fn sift_crt_sr_page_block(
 pub(crate) unsafe fn sift_r3_host_sr_init_env(
     nextents: i32,
     out_mcxt: &mut *mut sift_abi::HostMemCtx,
-    out_bas: &mut *mut c_void,
+    out_bas: &mut *mut u8,
     out_pagestart: &mut *mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -239,7 +239,7 @@ pub unsafe extern "C" fn sift_sr_get(
 ) -> *const c_void {
     unsafe {
         pg_rs_call_out((*sr).index, ptr::null(), |out, eb| {
-            sift_rs_r3_sr_get(sr, off, len, scratch, out, eb)
+            sift_rs_r3_sr_get(sr, off, len, scratch.cast(), out, eb)
         })
     }
 }

@@ -80,7 +80,7 @@ pub unsafe fn sift_rs_tbl_f2_key_leaf(
     unsafe {
         let mut first: c_int = -1;
         let mut ncols: c_int = 0;
-        if !ops_key_leaf_info(st, att, &mut first, &mut ncols) || first < 0 {
+        if !ops_key_leaf_info(st.cast(), att, &mut first, &mut ncols) || first < 0 {
             return -1;
         }
         let want = if len > 0 && !key.is_null() {
@@ -92,7 +92,7 @@ pub unsafe fn sift_rs_tbl_f2_key_leaf(
             let mut leaf_att: c_int = 0;
             let mut kptr = ptr::null();
             let mut klen: c_int = 0;
-            let has_top = ops_leaf_top_key(st, c, &mut leaf_att, &mut kptr, &mut klen);
+            let has_top = ops_leaf_top_key(st.cast(), c, &mut leaf_att, &mut kptr, &mut klen);
             if leaf_att != att {
                 break;
             }

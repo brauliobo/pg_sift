@@ -1,12 +1,11 @@
+use super::PB_TAG_RELABEL as TAG_RELABEL;
 use super::backend;
 use super::backend::query;
-use super::{
-    PB_TAG_RELABEL as TAG_RELABEL, list_len, list_nth, node_tag, pg_expr_walk, pg_pstrdup,
-};
+use super::{list_len, list_nth, node_tag, pg_expr_walk, pg_pstrdup};
 use crate::abi::consts::USECS_PER_MINUTE;
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_VAR};
 use crate::plan::host::pg;
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
 use core::{ptr, slice};
 use sift_abi::pg::{
     INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY, USECS_PER_SEC,
@@ -45,23 +44,23 @@ enum StepClock {
 }
 struct StepCtx {
     relid: u32,
-    col: *const c_void,
+    col: *const sift_abi::handles::Var,
     col_attno: i16,
     col_type: u32,
     clock: StepClock,
     step: i64,
     ok: bool,
 }
-fn unit_of(f: *const c_void, is_field: bool) -> Result<Option<StepUnit>, SiftError> {
+fn unit_of(f: *const sift_abi::PgNode, is_field: bool) -> Result<Option<StepUnit>, SiftError> {
     let fi = query::tail::op_func_info(f.cast_mut());
     if fi.args.is_null() {
         return Ok(None);
     }
     let k = list_nth(fi.args, 0);
-    if node_tag(k) != TAG_CONST {
+    if node_tag(k.cast()) != TAG_CONST {
         return Ok(None);
     }
-    let ci = query::const_info(k);
+    let ci = query::const_info(k.cast());
     if ci.is_null != 0 || ci.typid as u32 != TEXTOID {
         return Ok(None);
     }
@@ -75,11 +74,11 @@ fn unit_of(f: *const c_void, is_field: bool) -> Result<Option<StepUnit>, SiftErr
         cycle: u.cycle,
     }))
 }
-fn bin_step(f: *const c_void) -> Result<i64, SiftError> {
-    let fi = query::tail::op_func_info(f.cast_mut());
+fn bin_step(f: *const sift_abi::handles::FuncExpr) -> Result<i64, SiftError> {
+    let fi = query::tail::op_func_info(f.cast_mut().cast());
     let s = list_nth(fi.args, 0);
     let o = list_nth(fi.args, 2);
-    if node_tag(s) != TAG_CONST || node_tag(o) != TAG_CONST {
+    if node_tag(s.cast()) != TAG_CONST || node_tag(o.cast()) != TAG_CONST {
         return Ok(0);
     }
     let origin = backend::run::tail::interval_origin(s, o)?;
@@ -88,26 +87,25 @@ fn bin_step(f: *const c_void) -> Result<i64, SiftError> {
     };
     Ok(bin_step_gcd(months, days, time, origin))
 }
-pub fn utc_zone_rs(e: *const c_void) -> Result<bool, SiftError> {
-    if e.is_null() || node_tag(e) != TAG_CONST {
+pub fn utc_zone_rs(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+    if e.is_null() || node_tag(e.cast()) != TAG_CONST {
         return Ok(false);
     }
-    let ci = query::const_info(e.cast_mut());
+    let ci = query::const_info(e.cast_mut().cast());
     if ci.is_null != 0 || ci.typid as u32 != TEXTOID {
         return Ok(false);
     }
-    let mut qa = backend::jstar_fuse::fuse::ZoneText {
-        constant: e.cast_mut(),
-        ..Default::default()
-    };
+    let mut qa = sift_pg_base::req!(backend::jstar_fuse::fuse::ZoneText; constant: e.cast_mut());
     qa.execute()?;
     Ok(qa.valid != 0)
 }
-fn call_step(n: *const c_void) -> Result<(i64, *const c_void, bool, bool), SiftError> {
-    if n.is_null() || node_tag(n) != TAG_FUNCEXPR {
+fn call_step(
+    n: *const sift_abi::PgNode,
+) -> Result<(i64, *const sift_abi::PgNode, bool, bool), SiftError> {
+    if n.is_null() || node_tag(n.cast()) != TAG_FUNCEXPR {
         return Ok((0, ptr::null(), false, false));
     }
-    let fi = query::tail::op_func_info(n.cast_mut());
+    let fi = query::tail::op_func_info(n.cast_mut().cast());
     let nargs = list_len(fi.args);
     if nargs == 0 {
         return Ok((0, ptr::null(), false, false));
@@ -115,36 +113,36 @@ fn call_step(n: *const c_void) -> Result<(i64, *const c_void, bool, bool), SiftE
     let last = list_nth(fi.args, nargs - 1);
     match fi.function {
         F_DATE_TRUNC_TS | F_DATE_TRUNC_TSTZ => {
-            let us = unit_of(n, false)?.map_or(0, |u| u.us);
+            let us = unit_of(n.cast(), false)?.map_or(0, |u| u.us);
             Ok((us, last, false, false))
         }
         F_DATE_TRUNC_TSTZ_TZ => {
             let arg = list_nth(fi.args, 1);
             let us = if utc_zone_rs(list_nth(fi.args, 2))? {
-                unit_of(n, false)?.map_or(0, |u| u.us)
+                unit_of(n.cast(), false)?.map_or(0, |u| u.us)
             } else {
                 0
             };
             Ok((us, arg, false, true))
         }
         F_EXTRACT_TS | F_EXTRACT_TSTZ | F_DATE_PART_TS | F_DATE_PART_TSTZ => {
-            let us = unit_of(n, true)?.map_or(0, |u| u.us);
+            let us = unit_of(n.cast(), true)?.map_or(0, |u| u.us);
             Ok((us, last, false, false))
         }
         F_DATE_TS | F_DATE_TSTZ => Ok((USECS_PER_DAY, last, false, false)),
         F_DATE_BIN_TS | F_DATE_BIN_TSTZ => {
             let arg = list_nth(fi.args, 1);
-            Ok((bin_step(n)?, arg, true, true))
+            Ok((bin_step(n.cast())?, arg, true, true))
         }
         _ => Ok((0, last, false, false)),
     }
 }
 fn column_of(
-    mut n: *const c_void,
+    mut n: *const sift_abi::PgNode,
     relid: u32,
-) -> Result<(Option<(*const c_void, i16, u32)>, bool), SiftError> {
+) -> Result<(Option<(*const sift_abi::handles::Expr, i16, u32)>, bool), SiftError> {
     let mut instant = false;
-    if !n.is_null() && node_tag(n) == TAG_FUNCEXPR {
+    if !n.is_null() && node_tag(n.cast()) == TAG_FUNCEXPR {
         let fi = query::tail::op_func_info(n.cast_mut());
         if fi.function == F_TIMEZONE_TEXT_TSTZ
             && list_len(fi.args) == 2
@@ -154,24 +152,24 @@ fn column_of(
             n = list_nth(fi.args, 1);
         }
     }
-    while !n.is_null() && node_tag(n) == TAG_RELABEL {
+    while !n.is_null() && node_tag(n.cast()) == TAG_RELABEL {
         let mi = query::node_fields::relabel_arg(n.cast_mut());
         n = mi;
     }
-    if !n.is_null() && node_tag(n) == TAG_VAR {
-        let vi = query::var_info(n.cast_mut());
+    if !n.is_null() && node_tag(n.cast()) == TAG_VAR {
+        let vi = query::var_info(n.cast_mut().cast());
         let ty = vi.typid as u32;
         if vi.varno as u32 == relid
             && vi.levelsup == 0
             && (ty == TIMESTAMPOID || ty == TIMESTAMPTZOID)
         {
-            return Ok((Some((n, vi.attno as i16, ty)), instant));
+            return Ok((Some((n.cast(), vi.attno as i16, ty)), instant));
         }
     }
     Ok((None, instant))
 }
-fn chain_step(c: &mut StepCtx, n: *const c_void) -> Result<i64, SiftError> {
-    let (own, arg, bin, instant) = call_step(n)?;
+fn chain_step(c: &mut StepCtx, n: *const sift_abi::PgNode) -> Result<i64, SiftError> {
+    let (own, arg, bin, instant) = call_step(n.cast())?;
     if own == 0 {
         return Ok(0);
     }
@@ -189,7 +187,7 @@ fn chain_step(c: &mut StepCtx, n: *const c_void) -> Result<i64, SiftError> {
         {
             return Ok(0);
         }
-        c.col = v;
+        c.col = v.cast();
         c.col_attno = attno;
         c.col_type = ty;
         c.clock = clk;
@@ -208,32 +206,32 @@ fn chain_step(c: &mut StepCtx, n: *const c_void) -> Result<i64, SiftError> {
     if (et as u32) == TIMESTAMPTZOID && c.clock != want_clk {
         return Ok(inner);
     }
-    let (_, _, inner_bin, _) = call_step(arg)?;
+    let (_, _, inner_bin, _) = call_step(arg.cast())?;
     Ok(if bin || inner_bin {
         inner
     } else {
         inner.max(own)
     })
 }
-fn step_walk(n: *mut c_void, c: &mut StepCtx) -> Result<bool, SiftError> {
+fn step_walk(n: *mut sift_abi::PgNode, c: &mut StepCtx) -> Result<bool, SiftError> {
     if n.is_null() || !c.ok {
         return Ok(false);
     }
-    let s = chain_step(c, n)?;
+    let s = chain_step(c, n.cast())?;
     if s > 0 {
         c.step = c.step.min(s);
         return Ok(false);
     }
-    if node_tag(n) == TAG_VAR {
+    if node_tag(n.cast_const().cast()) == TAG_VAR {
         c.ok = false;
         return Ok(true);
     }
-    pg_expr_walk(n, &mut |child| step_walk(child, c))
+    pg_expr_walk(n.cast(), &mut |child| step_walk(child.cast(), c))
 }
 pub fn calendar_step_rs(
-    e: *const c_void,
+    e: *const sift_abi::PgNode,
     relid: u32,
-) -> Result<(i64, *const c_void, bool), SiftError> {
+) -> Result<(i64, *const sift_abi::PgNode, bool), SiftError> {
     let mut c = StepCtx {
         relid,
         col: ptr::null(),
@@ -243,11 +241,11 @@ pub fn calendar_step_rs(
         step: i64::MAX,
         ok: true,
     };
-    let _ = step_walk(e.cast_mut(), &mut c)?;
+    let _ = step_walk(e.cast_mut().cast(), &mut c)?;
     if !c.ok || c.col.is_null() {
         return Ok((0, ptr::null(), false));
     }
-    Ok((c.step, c.col, c.clock == StepClock::Session))
+    Ok((c.step, c.col.cast(), c.clock == StepClock::Session))
 }
 #[derive(Default)]
 struct CalUnits {
@@ -255,14 +253,14 @@ struct CalUnits {
     calls: i32,
     bare: bool,
 }
-fn call_unit(n: *const c_void) -> Result<Option<StepUnit>, SiftError> {
-    if n.is_null() || node_tag(n) != TAG_FUNCEXPR {
+fn call_unit(n: *const sift_abi::PgNode) -> Result<Option<StepUnit>, SiftError> {
+    if n.is_null() || node_tag(n.cast()) != TAG_FUNCEXPR {
         return Ok(None);
     }
-    let fi = query::tail::op_func_info(n.cast_mut());
+    let fi = query::tail::op_func_info(n.cast_mut().cast());
     match fi.function {
         F_DATE_TS | F_DATE_TSTZ => {
-            if let Some(inner) = call_unit(list_nth(fi.args, 0))?
+            if let Some(inner) = call_unit(list_nth(fi.args, 0).cast())?
                 && inner.len > USECS_PER_DAY as f64
             {
                 return Ok(Some(inner));
@@ -273,19 +271,19 @@ fn call_unit(n: *const c_void) -> Result<Option<StepUnit>, SiftError> {
                 cycle: 0,
             }))
         }
-        F_DATE_TRUNC_TS | F_DATE_TRUNC_TSTZ | F_DATE_TRUNC_TSTZ_TZ => unit_of(n, false),
+        F_DATE_TRUNC_TS | F_DATE_TRUNC_TSTZ | F_DATE_TRUNC_TSTZ_TZ => unit_of(n.cast(), false),
         F_EXTRACT_DATE | F_EXTRACT_TS | F_EXTRACT_TSTZ | F_DATE_PART_DATE | F_DATE_PART_TS
-        | F_DATE_PART_TSTZ => unit_of(n, true),
+        | F_DATE_PART_TSTZ => unit_of(n.cast(), true),
         _ => Ok(None),
     }
 }
-fn units_walk(n: *mut c_void, cu: &mut CalUnits) -> Result<bool, SiftError> {
+fn units_walk(n: *mut sift_abi::PgNode, cu: &mut CalUnits) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
     if let Some(mut u) = call_unit(n)? {
         let mut inner = CalUnits::default();
-        let _ = pg_expr_walk(n, &mut |child| units_walk(child, &mut inner))?;
+        let _ = pg_expr_walk(n.cast(), &mut |child| units_walk(child.cast(), &mut inner))?;
         if let Some(in_f) = inner.finest
             && !inner.bare
             && in_f.len > u.len
@@ -298,14 +296,14 @@ fn units_walk(n: *mut c_void, cu: &mut CalUnits) -> Result<bool, SiftError> {
         }
         return Ok(false);
     }
-    if node_tag(n) == TAG_VAR {
+    if node_tag(n.cast_const().cast()) == TAG_VAR {
         cu.bare = true;
     }
-    pg_expr_walk(n, &mut |child| units_walk(child, cu))
+    pg_expr_walk(n.cast(), &mut |child| units_walk(child.cast(), cu))
 }
-pub fn calendar_values_rs(e: *const c_void, span_us: f64) -> Result<f64, SiftError> {
+pub fn calendar_values_rs(e: *const sift_abi::PgNode, span_us: f64) -> Result<f64, SiftError> {
     let mut cu = CalUnits::default();
-    let _ = units_walk(e.cast_mut(), &mut cu)?;
+    let _ = units_walk(e.cast_mut().cast(), &mut cu)?;
     let Some(f) = cu.finest else {
         return Ok(0.0);
     };
@@ -315,56 +313,55 @@ pub fn calendar_values_rs(e: *const c_void, span_us: f64) -> Result<f64, SiftErr
     Ok(calendar_values_count(span_us, f.len, f.cycle, cu.calls))
 }
 pub(super) fn step_runs_rs(
-    st: *const c_void,
-    v: *const c_void,
-    bs: *const c_void,
-    heads: *mut c_void,
+    st: *const sift_abi::PgNode,
+    v: *const sift_abi::PgNode,
+    bs: *const sift_abi::PgNode,
+    heads: *mut sift_abi::PgNode,
     head_of: *mut u16,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut qa = backend::jstar_fuse::fuse::PrepareBatch::default();
-        qa.state = st.cast_mut();
-        qa.batch = v.cast_mut();
-        qa.slot = bs.cast_mut();
-        qa.values = heads;
-        qa.execute()?;
-        let (n_raw, us) = (qa.ready as u16, qa.count);
-        let data = qa.state.cast::<i64>();
-        let valid = qa.batch.cast::<u64>();
-        let in_mask = qa.slot.cast::<u64>();
-        let offsets = qa.values.cast::<i64>();
-        let heads_mask = qa.context.cast::<u64>();
-        let nwords = ((n_raw as usize) + 63) / 64;
-        let data_s = slice::from_raw_parts(data, n_raw as usize);
-        let valid_opt = if valid.is_null() {
-            None
-        } else {
-            Some(slice::from_raw_parts(valid, nwords))
-        };
-        let in_m = slice::from_raw_parts(in_mask, nwords);
-        let off_opt = if offsets.is_null() {
-            None
-        } else {
-            Some(slice::from_raw_parts(offsets, n_raw as usize))
-        };
-        let hm = slice::from_raw_parts_mut(heads_mask, nwords);
-        let ho = slice::from_raw_parts_mut(head_of, n_raw as usize);
-        let n_active = step_runs_group(StepRunsGroupArgs {
-            n_raw,
-            us,
-            data: data_s,
-            valid: valid_opt,
-            in_mask: in_m,
-            offsets: off_opt,
-            heads_mask: hm,
-            head_of: ho,
-        });
-        let mut fin = backend::jstar_fuse::fuse::FinishBatch::default();
-        fin.state = heads;
-        fin.rows = n_active as u64;
-        fin.flags = n_raw as u64;
-        fin.execute()
-    }
+    let mut qa = backend::jstar_fuse::fuse::PrepareBatch::default();
+    qa.state = st.cast_mut();
+    qa.batch = v.cast_mut();
+    qa.slot = bs.cast_mut().cast();
+    qa.values = heads;
+    qa.execute()?;
+    let n_raw = qa.ready as u16;
+    let us = qa.count;
+    let data = qa.state.cast::<i64>();
+    let valid = qa.batch.cast::<u64>();
+    let in_mask = qa.slot.cast::<u64>();
+    let offsets = qa.values.cast::<i64>();
+    let heads_mask = qa.context.cast::<u64>();
+    let nwords = ((n_raw as usize) + 63) / 64;
+    let data_s = unsafe { slice::from_raw_parts(data, n_raw as usize) };
+    let valid_opt = if valid.is_null() {
+        None
+    } else {
+        Some(unsafe { slice::from_raw_parts(valid, nwords) })
+    };
+    let in_m = unsafe { slice::from_raw_parts(in_mask, nwords) };
+    let off_opt = if offsets.is_null() {
+        None
+    } else {
+        Some(unsafe { slice::from_raw_parts(offsets, n_raw as usize) })
+    };
+    let hm = unsafe { slice::from_raw_parts_mut(heads_mask, nwords) };
+    let ho = unsafe { slice::from_raw_parts_mut(head_of, n_raw as usize) };
+    let n_active = step_runs_group(StepRunsGroupArgs {
+        n_raw,
+        us,
+        data: data_s,
+        valid: valid_opt,
+        in_mask: in_m,
+        offsets: off_opt,
+        heads_mask: hm,
+        head_of: ho,
+    });
+    let mut fin = backend::jstar_fuse::fuse::FinishBatch::default();
+    fin.state = heads;
+    fin.rows = n_active as u64;
+    fin.flags = n_raw as u64;
+    fin.execute()
 }
 pub(super) fn step_text_rs(us: i64) -> Result<*const c_char, SiftError> {
     match us {
@@ -407,24 +404,26 @@ pub(super) fn json_float_int_rs(typid: u32, f: f64, out: *mut u64) -> Result<u32
     }
     Ok(crate::plan::consts::SAGG_JX_VALUE_ID)
 }
-pub(super) fn export_resolve_tz(nm: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut qa = backend::jstar_fuse::fuse::TimeZone { name: nm };
+pub(super) fn export_resolve_tz(
+    nm: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let mut qa = backend::jstar_fuse::fuse::TimeZone { name: nm.cast() };
     qa.execute()?;
-    Ok(qa.name)
+    Ok(qa.name.cast())
 }
 pub(super) fn export_step_open(
-    cx: *mut c_void,
-    e: *mut c_void,
-    o: *mut c_void,
-    c: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
+    e: *mut sift_abi::PgNode,
+    o: *mut sift_abi::PgNode,
+    c: *mut sift_abi::PgNode,
     ri: u32,
 ) -> Result<u64, SiftError> {
     let (us, col, local) = calendar_step_rs(e, ri)?;
     if us > 0 {
-        unsafe { *c.cast::<*const c_void>() = col };
+        unsafe { *c.cast::<*const sift_abi::PgNode>() = col };
     }
     let mut qa = backend::jstar_fuse::fuse::CalendarStep::default();
-    qa.zone = cx; // cx
+    qa.zone = cx.cast(); // cx
     qa.step = o; // out
     qa.micros = us;
     qa.flags = u64::from(local);
@@ -432,8 +431,8 @@ pub(super) fn export_step_open(
     Ok(u64::from(us > 0))
 }
 pub(super) fn export_json_exc_raise(
-    pl: *mut c_void,
-    cx: *mut c_void,
+    pl: *mut sift_abi::PgNode,
+    cx: *mut sift_abi::HostMemCtx,
     ty: u32,
     jc: bool,
     ln: u32,
@@ -443,7 +442,7 @@ pub(super) fn export_json_exc_raise(
         column: u64::from(jc),
         flags: u64::from(ln),
         source: pl,
-        output: cx,
+        output: cx.cast(),
     }
     .execute()
     .map(|_| ())

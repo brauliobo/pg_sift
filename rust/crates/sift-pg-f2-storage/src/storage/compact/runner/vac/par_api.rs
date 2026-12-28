@@ -5,8 +5,7 @@ use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::vacuum_vm::{
     sift_vm_dirty_init, sift_vm_dirty_mark_tail, sift_vm_dirty_scan_words,
 };
-use crate::host::sift_maint_step_lock;
-use crate::host::{sift_maint_set_slice_kb, sift_mem_budget_bytes};
+use crate::host::{sift_maint_set_slice_kb, sift_maint_step_lock, sift_mem_budget_bytes};
 pub(crate) use crate::host::{
     sift_par_end, sift_par_enter, sift_par_launch, sift_par_setup, sift_par_wait,
 };
@@ -52,7 +51,7 @@ use crate::host::{SiftVacSettleArgs, sift_vac_settle};
 use crate::storage::compact::runner::rust_deps::sift_f2_store_open;
 use crate::storage::compact::runner::vac::pg_leaves::{sift_f2v_check_interrupts, sift_f2v_visit};
 pub unsafe extern "C" fn sift_vm_dirty_capture(
-    ds: *mut c_void,
+    ds: *mut sift_abi::handles::SiftVmDirtySet,
     heap: *mut HostRel,
     vm_flag: u8,
     mut limit: u32,
@@ -92,7 +91,10 @@ pub unsafe extern "C" fn sift_vm_dirty_capture(
         u64::from(nblocks).min(u64::from(nvm) * u64::from(SIFT_VM_BLOCKS_PER_PAGE)) as u32
     }
 }
-pub unsafe extern "C" fn sift_vm_dirty_build(ds: *mut c_void, heap: *mut HostRel) {
+pub unsafe extern "C" fn sift_vm_dirty_build(
+    ds: *mut sift_abi::handles::SiftVmDirtySet,
+    heap: *mut HostRel,
+) {
     unsafe {
         let _ = sift_vm_dirty_capture(ds, heap, VISIBILITYMAP_ALL_VISIBLE, PG_MAX_BLOCK_NUMBER);
     }
@@ -107,24 +109,24 @@ pub unsafe extern "C" fn sift_maint_par_worker_run(
         if !heap.is_null() {
             crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_cache_off(true);
             crate::storage::compact::runner::vac::maint_api::sift_horizon_vacuum_read_begin(heap);
-            sift_maint_par_drain(heap, queue_p, window_p);
+            sift_maint_par_drain(heap, queue_p.cast(), window_p.cast());
             crate::host::sift_horizon_vacuum_read_end(heap);
             crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_cache_off(false);
         } else {
-            sift_maint_par_drain(index, queue_p, window_p);
+            sift_maint_par_drain(index, queue_p.cast(), window_p.cast());
         }
     }
 }
 pub(crate) unsafe fn sift_maint_par_drain(
     rel: *mut HostRel,
-    queue_p: *mut c_void,
-    window_p: *mut c_void,
+    queue_p: *mut CMaintQueue,
+    window_p: *mut CSiftMaintWindow,
 ) {
     unsafe {
         crate::storage::compact::runner::pg_try::run_pg_call(rel, || {
             sift_f2v_visit(0);
-            let queue = queue_p.cast::<CMaintQueue>();
-            let window = window_p.cast::<CSiftMaintWindow>();
+            let queue = queue_p;
+            let window = window_p;
             let store = sift_f2_store_open(rel);
             let mut max_m = 0;
             let mut max_p = 0;
@@ -159,7 +161,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
             impl Drop for DrainGuard {
                 fn drop(&mut self) {
                     unsafe {
-                        sift_f2v_par_drain_end(self.rel, self.mode, self.prev_lock);
+                        sift_f2v_par_drain_end(self.rel, self.mode, self.prev_lock.cast());
                         let _ = sift_maint_set_slice_kb(self.saved);
                         sift_f2d_mcxt_delete(self.cx);
                     }
@@ -168,7 +170,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
             let _g = DrainGuard {
                 rel,
                 mode,
-                prev_lock,
+                prev_lock: prev_lock.cast(),
                 saved,
                 cx,
             };
@@ -281,7 +283,7 @@ pub unsafe fn sift_maint_window(rel: *mut HostRel, window: *mut CSiftMaintWindow
                 }
                 let _g = ParEndGuard(leader);
                 pg_try_void(move || {
-                    sift_maint_par_drain(rel, sh_raw, parts_raw);
+                    sift_maint_par_drain(rel, sh_raw.cast(), parts_raw.cast());
                     sift_par_wait(leader);
                     ptr::copy_nonoverlapping(
                         parts_raw.cast::<u8>(),

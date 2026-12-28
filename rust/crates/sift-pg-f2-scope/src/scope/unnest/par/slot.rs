@@ -7,7 +7,6 @@ use core::{fmt, ptr};
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(super) const SLOT_INLINE_BYTES: usize = 12;
 pub(super) const STRING_BLOCK: usize = 64 << 10;
@@ -18,7 +17,7 @@ pub(super) const MAX_UNNEST_ELEMENTS: usize = 16;
 #[derive(Copy, Clone, Debug)]
 pub struct UnParSlotKexpr {
     pub active: bool,
-    pub data: *mut c_void,
+    pub data: *mut u8,
     pub valid: *mut u64,
     pub width: usize,
     pub r#type: u32,
@@ -59,7 +58,6 @@ pub struct UnParSlotFull {
     pub drv_type: [u32; SIFT_AGG_MAX_DERIVE],
     pub kexpr: [UnParSlotKexpr; UN_STAR_MAX_DIMS],
 }
-sift_pg_base::from_zeros!(UnParSlotFull);
 #[derive(Debug)]
 pub(super) struct DictSnap {
     pub(super) src_dict: *const CSiftGranuleDict,
@@ -106,7 +104,7 @@ impl fmt::Debug for UnParSlotFull {
 pub(super) struct FillSlotElemVecArgs<'a0> {
     pub(super) sl: &'a0 mut UnParSlotFull,
     pub(super) c: usize,
-    pub(super) src: *const c_void,
+    pub(super) src: *const u8,
     pub(super) first: usize,
     pub(super) nelems: usize,
     pub(super) width: usize,
@@ -140,7 +138,7 @@ pub(super) unsafe fn fill_slot_elem_vec(
         }
     }
     sl.base.elem[c] = CSiftVec {
-        data: sl.base.edata[c],
+        data: sl.base.edata[c].cast(),
         valid: sl.base.evalid[c],
         sel: ptr::null_mut(),
         len: 0,
@@ -245,9 +243,9 @@ pub(super) unsafe fn alloc_slot(
     err: *mut SiftErrBuf,
 ) -> Result<Box<UnParSlotFull>, SiftStatus> {
     unsafe {
-        let mut sl: Box<UnParSlotFull> = Box::new(FromZeros::new_zeroed());
-        sl.base.ncols = ncols as i32;
-        sl.base.nel = nel as i32;
+        let mut sl: Box<UnParSlotFull> = Box::new(core::mem::zeroed());
+        sl.base.ncols = ncols as c_int;
+        sl.base.nel = nel as c_int;
         sl.base.strings =
             sift_f2agg_mcxt_create(cx, c"sift unnest slot strings".as_ptr(), err).cast();
         if sl.base.strings.is_null() {

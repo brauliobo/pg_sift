@@ -7,12 +7,12 @@ use crate::f2::storage::compact::xform::ops::{
     sift_rs_xform_to_scope_log,
 };
 use core::ffi::c_void;
+use core::mem::zeroed;
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result_out;
-use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_transform_resolve_preagg(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     previous: *const c_void,
     out: *mut CSiftCompactLineageView,
@@ -22,7 +22,7 @@ pub unsafe fn sift_transform_resolve_preagg(
         let p = &*part;
         pg_result_out(base_rel.cast(), false, |ok| {
             sift_rs_xform_resolve_preagg(SiftRsXformResolvePreaggArgs {
-                base_rel,
+                base_rel: base_rel.cast(),
                 part_gen: p.hdr.part_gen,
                 header_blk: p.header_blk,
                 ngranules: p.hdr.ngranules,
@@ -36,7 +36,7 @@ pub unsafe fn sift_transform_resolve_preagg(
     }
 }
 pub unsafe fn sift_transform_resolve_preagg_desc(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     desc: *const CSiftPartDesc,
     previous: *const c_void,
     out: *mut CSiftCompactLineageView,
@@ -59,7 +59,7 @@ pub unsafe fn sift_transform_resolve_preagg_desc(
     }
 }
 pub unsafe fn sift_transform_source_gens(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     gens: *mut c_void,
 ) -> bool {
@@ -67,7 +67,7 @@ pub unsafe fn sift_transform_source_gens(
         sift_f2_pg_xform_visit(2);
         let pgen = (*part).hdr.part_gen;
         pg_result_out(base_rel.cast(), false, |ok| {
-            sift_rs_xform_source_gens(base_rel, part, pgen, gens, ok)
+            sift_rs_xform_source_gens(base_rel.cast(), part, pgen, gens, ok)
         })
     }
 }
@@ -107,23 +107,23 @@ pub unsafe fn sift_transform_preagg_corrs_free(c: *mut CSiftTransformPreaggCorrs
     unsafe {
         pg_free((*c).corrs);
         pg_free((*c).payload);
-        *c = FromZeros::new_zeroed();
+        *c = zeroed();
     }
 }
 pub unsafe fn sift_transform_read_preagg_corrs(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     previous: *const c_void,
     out: *mut CSiftTransformPreaggCorrs,
 ) -> bool {
     unsafe {
-        *out = FromZeros::new_zeroed();
+        *out = zeroed();
         if base_rel.is_null() || part.is_null() {
             return false;
         }
         let pgen = (*part).hdr.part_gen;
         pg_result_out(base_rel.cast(), false, |ok| {
-            sift_rs_xform_read_preagg_corrs(base_rel, pgen, previous, out, ok)
+            sift_rs_xform_read_preagg_corrs(base_rel.cast(), pgen, previous, out, ok)
         })
     }
 }

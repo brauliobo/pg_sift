@@ -1,4 +1,5 @@
 use super::*;
+use sift_abi::handles::{SiftF2Store, SiftProjPartSpec};
 fn host() -> &'static PreaggHost {
     &super::host().preagg
 }
@@ -57,8 +58,8 @@ rs_unsafe fn sift_preagg_v2_cube_granule(
 ) -> bool;
 rs_safe fn f2c_phase_visit(which: c_int);
 rs_safe fn format_24_ext_write_allowed() -> bool;
-c_unsafe fn sift_manifest_read_parts(a0: *mut c_void, a1: *const c_void, a2: *mut c_int) -> *mut c_void;
-c_unsafe fn sift_uncommitted_guard_track_part(a0: *mut sift_abi::HostBuildGuard, a1: *const c_void, a2: u32);
+c_unsafe fn sift_manifest_read_parts(a0: *mut sift_abi::HostRel, a1: *const sift_abi::handles::SiftPartitionEntry, a2: *mut core::ffi::c_int) -> *mut core::ffi::c_void;
+c_unsafe fn sift_uncommitted_guard_track_part(a0: *mut sift_abi::HostBuildGuard, a1: *const core::ffi::c_void, a2: u32);
 c_unsafe fn sift_preagg_cube_declared(
     decl: *const SiftPreaggDecl,
     cd: *const crate::f2::storage::preagg::types::SiftPreaggCubeDesc,
@@ -204,17 +205,8 @@ rs_unsafe fn sift_host_lookup_cache_meta(
 );
 rs_unsafe fn sift_host_lookup_cache_reset_scratch(cache: *mut sift_abi::HostLookupCache);
 rs_unsafe fn sift_host_lookup_schema_date_col(schema: *const c_void, ncols: c_int, cols: *const SiftColIn) -> c_int;
-rs_unsafe fn sift_host_lookup_spec_cache(
-    spec: *const c_void,
-    view: *mut crate::f2::storage::lookup::route::CDerivedListBuildView,
-) -> *mut sift_abi::HostLookupCache;
-rs_unsafe fn sift_host_lookup_spec_dirty_view(
-    spec: *const c_void,
-    view: *const crate::f2::storage::lookup::route::CDerivedListBuildView,
-    h: *const crate::f2::storage::lookup::raw_map::CDerivedListHdr,
-    fk_out: *mut c_int,
-    cx: *mut sift_abi::HostMemCtx,
-) -> *const SiftLookupDirtyView;
+rs_unsafe fn sift_host_lookup_spec_cache(spec: *const sift_abi::handles::SiftAggSpec, view: *mut crate::f2::storage::lookup::route::CDerivedListBuildView) -> *mut sift_abi::HostLookupCache;
+rs_unsafe fn sift_host_lookup_spec_dirty_view(spec: *const sift_abi::handles::SiftAggSpec, view: *const crate::f2::storage::lookup::route::CDerivedListBuildView, h: *const crate::f2::storage::lookup::raw_map::CDerivedListHdr, fk_out: *mut c_int, cx: *mut sift_abi::HostMemCtx) -> *const SiftLookupDirtyView;
 rs_unsafe fn sift_lookup_deps_note_written(index: *mut sift_abi::HostRel, has_rdep: bool);
 c_unsafe fn sift_lookup_granule_current_rdep(src: *const SiftDerivedListPart, g: u32, cache: *mut sift_abi::HostLookupCache) -> bool;
 rs_unsafe fn sift_lookup_rdep_dirty_granules(
@@ -250,10 +242,10 @@ rs_unsafe fn sift_derived_list_refs_match(
 ) -> bool;
 rs_unsafe fn sift_lookup_route_validate_header(sec: *const c_void, len: u64) -> *const c_char;
 rs_unsafe fn sift_plan_budget_charge(budget: *mut SiftPlanBudget, bytes: u64) -> bool;
-rs_unsafe fn sift_derived_base_has_derived(base: *mut c_void) -> bool;
-c_unsafe fn sift_derived_request_for_base(base: *mut c_void);
+rs_unsafe fn sift_derived_base_has_derived(base: *mut sift_abi::HostRel) -> bool;
+c_unsafe fn sift_derived_request_for_base(base: *mut sift_abi::HostRel);
 c_unsafe fn sift_derived_base_oid(heap: *mut sift_abi::HostRel, indexoid: u32) -> u32;
-rs_unsafe fn sift_derived_has_preagg(base: *mut c_void) -> bool;
+rs_unsafe fn sift_derived_has_preagg(base: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_host_derived_corrupt(index: *mut sift_abi::HostRel, msg: *const c_char) -> !;
 rs_unsafe fn sift_host_derived_seg_corrupt(index: *mut sift_abi::HostRel, gen_v: u64, msg: *const c_char) -> !;
 c_unsafe fn sift_derived_list_decode(
@@ -316,16 +308,16 @@ c_unsafe fn sift_preagg_v2_plan(
     ng: c_int,
     plan: *mut SiftPreaggPlan,
 ) -> bool;
-c_unsafe fn sift_proj_columns_of_store(rel: *mut sift_abi::HostRel, store: *const core::ffi::c_void) -> SiftProjColumnsC;
+c_unsafe fn sift_proj_columns_of_store(rel: *mut sift_abi::HostRel, store: *const SiftF2Store) -> SiftProjColumnsC;
 rs_unsafe fn sift_proj_layout_width(
     s: *const crate::f2::storage::derived::core::SiftProjSpec,
     cols: *const crate::f2::storage::derived::core::SiftProjColumns,
 ) -> c_int;
 c_unsafe fn sift_proj_part_spec(
-    store: *const core::ffi::c_void,
+    store: *const SiftF2Store,
     s: *const crate::f2::storage::derived::core::SiftProjSpec,
     cols: *const crate::f2::storage::derived::core::SiftProjColumns,
-    out: *mut c_void,
+    out: *mut SiftProjPartSpec,
 );
 rs_unsafe fn sift_preagg_cube_nulls(
     cd: *const crate::f2::storage::preagg::types::SiftPreaggCubeDesc,

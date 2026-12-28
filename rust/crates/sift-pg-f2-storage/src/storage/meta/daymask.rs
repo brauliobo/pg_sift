@@ -276,7 +276,7 @@ pub unsafe fn sift_daymask_add_section(
                 SiftSecInputC {
                     tag: SiftSectionTag::SecTimeDaymask as u16,
                     flags: 0,
-                    data: dm_sec,
+                    data: dm_sec.cast(),
                     len: dm_len,
                     inline_in_header: false,
                     fill: None,
@@ -287,7 +287,7 @@ pub unsafe fn sift_daymask_add_section(
     }
 }
 pub unsafe fn sift_daymask_open(
-    blob: *const c_void,
+    blob: *const u8,
     len: u64,
     ngranules: u32,
     dm: *mut SiftDaymaskC,
@@ -326,7 +326,7 @@ pub unsafe fn sift_daymask_open(
         }
     }
 }
-pub unsafe fn sift_daymask_verify(blob: *const c_void, len: u64, ngranules: u32) -> *const c_char {
+pub unsafe fn sift_daymask_verify(blob: *const u8, len: u64, ngranules: u32) -> *const c_char {
     if blob.is_null() || (len as usize) < SiftDaymaskHdr::WIRE_SIZE {
         return c"the time daymask section is shorter than its header".as_ptr();
     }

@@ -436,37 +436,37 @@ pub(crate) unsafe fn sift_f2s_entity(p_ptr: *mut CScopeParts) -> CScopeEntityFul
     let p = unsafe { &*p_ptr };
     CScopeEntityFull {
         arg: p_ptr.cast(),
-        live: ent_live as *const c_void,
-        strides: ent_strides as *const c_void,
-        scan_stride: ent_scan_stride as *const c_void,
-        member_cube: sift_f2s_member_cube as *const c_void,
-        part_dirty: ent_part_dirty as *const c_void,
-        dead_count: ent_dead_count as *const c_void,
-        dead_rows: ent_dead_rows as *const c_void,
-        granule_rows: ent_granule_rows as *const c_void,
-        granule_cube: ent_granule_cube as *const c_void,
-        owns: ent_owns as *const c_void,
-        ring_zone: ent_ring_zone as *const c_void,
-        scan_ring: ent_scan_ring as *const c_void,
+        live: (ent_live as *const u8).cast(),
+        strides: (ent_strides as *const u8).cast(),
+        scan_stride: (ent_scan_stride as *const u8).cast(),
+        member_cube: (sift_f2s_member_cube as *const u8).cast(),
+        part_dirty: (ent_part_dirty as *const u8).cast(),
+        dead_count: (ent_dead_count as *const u8).cast(),
+        dead_rows: (ent_dead_rows as *const u8).cast(),
+        granule_rows: (ent_granule_rows as *const u8).cast(),
+        granule_cube: (ent_granule_cube as *const u8).cast(),
+        owns: (ent_owns as *const u8).cast(),
+        ring_zone: (ent_ring_zone as *const u8).cast(),
+        scan_ring: (ent_scan_ring as *const u8).cast(),
         added_cube: if !p.added.is_null() {
-            sift_f2s_added_cube as *const c_void
+            (sift_f2s_added_cube as *const u8).cast()
         } else {
             ptr::null()
         },
         added_months: if !p.added.is_null() {
-            sift_f2s_added_months as *const c_void
+            (sift_f2s_added_months as *const u8).cast()
         } else {
             ptr::null()
         },
-        gone_cube: sift_f2s_gone_cube as *const c_void,
-        owns_count: ent_owns_count as *const c_void,
-        members_cubes: sift_f2s_members_cubes as *const c_void,
+        gone_cube: (sift_f2s_gone_cube as *const u8).cast(),
+        owns_count: (ent_owns_count as *const u8).cast(),
+        members_cubes: (sift_f2s_members_cubes as *const u8).cast(),
         old_owns: if !p.pm_object.is_null() {
-            ent_old_owns as *const c_void
+            (ent_old_owns as *const u8).cast()
         } else {
             ptr::null()
         },
-        any_dirty: ent_any_dirty as *const c_void,
+        any_dirty: (ent_any_dirty as *const u8).cast(),
         meta_excl_covered: p.meta_excl_covered,
         _pad: [0; 7],
     }

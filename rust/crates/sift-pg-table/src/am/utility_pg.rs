@@ -19,6 +19,7 @@ use crate::f2::leaf::{
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::{ParamListInfoData, PlannedStmt, QueryCompletion, QueryEnvironment};
 use sift_col_api::HostRelId;
 use sift_host::SiftError;
 use sift_table_am::utility::resolve_rewrite_source;
@@ -86,13 +87,17 @@ pub fn rewrite_source_impl(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError
 pub unsafe fn sift_tbl_rewrite_source(rel: *mut sift_abi::HostRel) -> u32 {
     unsafe { tbl_pg_val(rel, || rewrite_source_impl(rel)) }
 }
-pub unsafe extern "C" fn sift_check_alter_table_deps(parse: *mut c_void, named: u32, lock: c_int) {
+pub unsafe extern "C" fn sift_check_alter_table_deps(
+    parse: *mut sift_abi::PgNode,
+    named: u32,
+    lock: c_int,
+) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             if named == INVALID_OID || parse.is_null() {
                 return Ok(());
             }
-            check_alter_deps_leaf(parse, named, lock)
+            check_alter_deps_leaf(parse.cast(), named, lock)
         })
     };
 }
@@ -141,23 +146,23 @@ impl Drop for UtilityFinallyGuard {
     }
 }
 pub unsafe extern "C" fn sift_tbl_utility_run_entry(
-    pstmt: *mut c_void,
-    parse: *mut c_void,
+    pstmt: *mut PlannedStmt,
+    parse: *mut sift_abi::PgNode,
     query: *const c_char,
     readonly: bool,
     context: c_int,
-    params: *mut c_void,
-    env: *mut c_void,
+    params: *mut ParamListInfoData,
+    env: *mut QueryEnvironment,
     dest: *mut c_void,
-    qc: *mut c_void,
+    qc: *mut QueryCompletion,
 ) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let pre = run_prepare_leaf(parse)?;
+            let pre = run_prepare_leaf(parse.cast())?;
             let rebuilt = rebind_read(pre.reindex)?;
-            let brin = brin_check_leaf(parse)?;
+            let brin = brin_check_leaf(parse.cast())?;
             check_brin_violation(brin.violation, brin.relname)?;
-            run_before_leaf(parse, &pre)?;
+            run_before_leaf(parse.cast(), &pre)?;
             let wake_reindex = pre.reindex && wake_reindex_begin();
             let defer_derived = pre.is_table_rebuild && defer_derived_begin();
             let mut deferred_derived: Vec<u32> = Vec::new();
@@ -196,7 +201,7 @@ pub unsafe extern "C" fn sift_tbl_utility_run_entry(
             }
             rebind_rebuilt(&rebuilt)?;
             refresh_deferred_derived(&deferred_derived)?;
-            run_after_leaf(parse, &pre)
+            run_after_leaf(parse.cast(), &pre)
         })
     };
 }
@@ -227,11 +232,12 @@ fn run_before_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), Sift
     let n = tbl_q(Q_UTIL_LIST_LEN, pre.relids.cast(), ptr::null(), 0) as i64;
     for i in 0..n {
         let id = tbl_q(Q_UTIL_LIST_NTH_OID, pre.relids.cast(), ptr::null(), i) as u32;
-        let ops = tbl_q(Q_UTIL_LIST_NTH_PTR, pre.formats, ptr::null(), i) as usize as *mut c_void;
-        let s = if id == pre.named { parse } else { inh };
+        let ops =
+            tbl_q(Q_UTIL_LIST_NTH_PTR, pre.formats.cast(), ptr::null(), i) as usize as *mut u8;
+        let s = if id == pre.named { parse } else { inh.cast() };
         if !s.is_null() && tbl_q(Q_UTIL_NODE_TAG, s, ptr::null(), 0) == 1 {
             let r = crate::f2::pg::open_relation(id, 0)?;
-            let res = crate::f2::pg::ddl_before(ops, r, s);
+            let res = crate::f2::pg::ddl_before(ops.cast(), r, s.cast());
             let _ = crate::f2::pg::close_relation(r, 0);
             res?;
         }
@@ -242,77 +248,71 @@ fn run_before_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), Sift
     Ok(())
 }
 fn check_part_pub_leaf(child_rv: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        let cid = crate::f2::pg::range_oid(child_rv)?;
-        if cid == INVALID_OID {
-            return Ok(());
-        }
-        let r = crate::f2::pg::open_relation(cid, 0)?;
-        let res = (|| -> Result<(), SiftError> {
-            if sift_tbl_is_table(r) {
-                if has_brin_idx(r)? {
-                    let n = cstr_str(tbl_q_cstr(Q_REL_NAME, r.cast(), ptr::null(), 0));
-                    return Err(raise_pg_err(
-                        TABLE_ERR_FEATURE_NOT_SUPPORTED,
-                        &format!("BRIN indexes are not supported on sift_table \"{n}\""),
-                        None,
-                        Some(
-                            "Drop the BRIN index from the partitioned table or use a B-tree index.",
-                        ),
-                    ));
-                }
-                crate::f2::pg::check_publication(r)?;
-            }
-            Ok(())
-        })();
-        let _ = crate::f2::pg::close_relation(r, 0);
-        res
+    let cid = crate::f2::pg::range_oid(child_rv.cast())?;
+    if cid == INVALID_OID {
+        return Ok(());
     }
-}
-fn run_after_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftError> {
-    unsafe {
-        let inh = if !pre.relids.is_null() {
-            make_inh_alter(parse)?
-        } else {
-            ptr::null_mut()
-        };
-        let tag = tbl_q(Q_UTIL_NODE_TAG, parse, ptr::null(), 0);
-        if tag == 3 {
-            let cr = crate::f2::ast::create_partition(parse)? as usize as *mut c_void;
-            if !cr.is_null() {
-                check_part_pub_leaf(cr)?;
+    let r = crate::f2::pg::open_relation(cid, 0)?;
+    let res = (|| -> Result<(), SiftError> {
+        if unsafe { sift_tbl_is_table(r) } {
+            if has_brin_idx(r)? {
+                let n = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, r.cast(), ptr::null(), 0)) };
+                return Err(raise_pg_err(
+                    TABLE_ERR_FEATURE_NOT_SUPPORTED,
+                    &format!("BRIN indexes are not supported on sift_table \"{n}\""),
+                    None,
+                    Some("Drop the BRIN index from the partitioned table or use a B-tree index."),
+                ));
             }
-        } else if tag == 1 {
-            let info = crate::f2::ast::alter_stmt(parse)?;
-            let nc = tbl_q(Q_UTIL_LIST_LEN, info.commands.cast(), ptr::null(), 0) as i64;
-            for i in 0..nc {
-                let item = tbl_q(Q_UTIL_LIST_NTH_PTR, info.commands.cast(), ptr::null(), i) as usize
-                    as *mut c_void;
-                let ci = crate::f2::ast::alter_command(item)?;
-                if ci.kind == 9 && !ci.partition.is_null() {
-                    check_part_pub_leaf(ci.partition)?;
-                }
-            }
-        }
-        if pre.is_discard_all {
-            sift_cache_discard_all();
-        }
-        let n = tbl_q(Q_UTIL_LIST_LEN, pre.relids.cast(), ptr::null(), 0) as i64;
-        for i in 0..n {
-            let id = tbl_q(Q_UTIL_LIST_NTH_OID, pre.relids.cast(), ptr::null(), i) as u32;
-            let fallback_ops =
-                tbl_q(Q_UTIL_LIST_NTH_PTR, pre.formats, ptr::null(), i) as usize as *mut c_void;
-            let s = if id == pre.named { parse } else { inh };
-            let r = crate::f2::pg::open_relation(id, 0)?;
-            let ops = if sift_tbl_is_table(r) {
-                crate::f2::pg::format_ops(r)?
-            } else {
-                fallback_ops
-            };
-            let res = crate::f2::pg::ddl_after(ops, r, s);
-            let _ = crate::f2::pg::close_relation(r, 0);
-            res?;
+            crate::f2::pg::check_publication(r)?;
         }
         Ok(())
+    })();
+    let _ = crate::f2::pg::close_relation(r, 0);
+    res
+}
+fn run_after_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftError> {
+    let inh = if !pre.relids.is_null() {
+        make_inh_alter(parse)?
+    } else {
+        ptr::null_mut()
+    };
+    let tag = tbl_q(Q_UTIL_NODE_TAG, parse, ptr::null(), 0);
+    if tag == 3 {
+        let cr = crate::f2::ast::create_partition(parse.cast())? as usize as *mut u8;
+        if !cr.is_null() {
+            check_part_pub_leaf(cr.cast())?;
+        }
+    } else if tag == 1 {
+        let info = crate::f2::ast::alter_stmt(parse.cast())?;
+        let nc = tbl_q(Q_UTIL_LIST_LEN, info.commands.cast(), ptr::null(), 0) as i64;
+        for i in 0..nc {
+            let item = tbl_q(Q_UTIL_LIST_NTH_PTR, info.commands.cast(), ptr::null(), i) as usize
+                as *mut u8;
+            let ci = crate::f2::ast::alter_command(item.cast())?;
+            if ci.kind == 9 && !ci.partition.is_null() {
+                check_part_pub_leaf(ci.partition)?;
+            }
+        }
     }
+    if pre.is_discard_all {
+        unsafe { sift_cache_discard_all() };
+    }
+    let n = tbl_q(Q_UTIL_LIST_LEN, pre.relids.cast(), ptr::null(), 0) as i64;
+    for i in 0..n {
+        let id = tbl_q(Q_UTIL_LIST_NTH_OID, pre.relids.cast(), ptr::null(), i) as u32;
+        let fallback_ops =
+            tbl_q(Q_UTIL_LIST_NTH_PTR, pre.formats.cast(), ptr::null(), i) as usize as *mut u8;
+        let s = if id == pre.named { parse } else { inh.cast() };
+        let r = crate::f2::pg::open_relation(id, 0)?;
+        let ops = if unsafe { sift_tbl_is_table(r) } {
+            crate::f2::pg::format_ops(r)?
+        } else {
+            fallback_ops.cast()
+        };
+        let res = crate::f2::pg::ddl_after(ops, r, s.cast());
+        let _ = crate::f2::pg::close_relation(r, 0);
+        res?;
+    }
+    Ok(())
 }

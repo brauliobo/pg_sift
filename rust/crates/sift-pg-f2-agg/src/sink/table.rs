@@ -17,8 +17,7 @@ use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostMemCtx;
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::scan::{
     SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE, SIFT_COLTAG_ROOTKEY, SIFT_COLTAG_UNKNOWN, elem_kind_val,
     elem_unheld, pull_array_unheld, push_unique_leaf,
@@ -31,7 +30,7 @@ use sift_vec::{VEC_ALIGN, VEC_PAD, VEC_WORDS};
 struct CPullTable {
     o: CSiftStoreScanOpts,
     scan: *mut c_void,
-    run: *mut c_void,
+    run: *mut sift_abi::PgList,
     at: c_int,
     _pad0: u32,
     part: *mut c_void,
@@ -141,7 +140,7 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
                 } else {
                     nulls = true;
                 }
-                sift_f2_pull_put_nan(p, i, j, isnull, tag);
+                sift_f2_pull_put_nan(p.cast(), i, j, isnull, tag);
                 if !isnull {
                     let cell = view_cell(cv, row_at);
                     pull_put_cell_impl(p, v.r#type, v.data, j, &cell, is_bools, err);
@@ -287,7 +286,8 @@ unsafe fn table_granule(
                         .cast::<u64>();
                 let es = crate::sink::slice::vec_cell_size(vt);
                 gr.child_data[cu] =
-                    host_alloc_in(ptr::null_mut(), (ne * es).max(1) + VEC_PAD, VEC_ALIGN, true);
+                    host_alloc_in(ptr::null_mut(), (ne * es).max(1) + VEC_PAD, VEC_ALIGN, true)
+                        .cast();
                 for r in 0..bn as usize {
                     let lo = (*gr.lay.offsets.add(r)) as usize;
                     let hi = (*gr.lay.offsets.add(r + 1)) as usize;
@@ -306,7 +306,7 @@ unsafe fn table_granule(
                             pull_put_cell_impl(
                                 p,
                                 vt,
-                                gr.child_data[cu],
+                                gr.child_data[cu].cast(),
                                 e as u32,
                                 &cell,
                                 false,
@@ -457,12 +457,14 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
         o.store = store;
         o.snap = snap.cast();
         o.leaves = lbuf;
-        o.nleaves = nleaves as i32;
-        o.gran_sink = spec.gran_sink.map_or(ptr::null_mut(), |f| f as *mut c_void);
+        o.nleaves = nleaves as c_int;
+        o.gran_sink = spec
+            .gran_sink
+            .map_or(ptr::null_mut(), |f| (f as *mut u8).cast());
         o.gran_arg = spec.gran_arg;
         o.gran_flush = spec
             .gran_flush
-            .map_or(ptr::null_mut(), |f| f as *mut c_void);
+            .map_or(ptr::null_mut(), |f| (f as *mut u8).cast());
         o.zones = spec.zones.cast();
         o.nzones = spec.nzones;
         o.nan_leaves = nan;

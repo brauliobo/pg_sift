@@ -143,7 +143,7 @@ pub(crate) unsafe fn dir_read_snap(
     let mut r = pg_leaf!(RootDirectory; i32s_0: kind, p0: rel, b0: scope, b1: plain_segs);
     unsafe { r.try_call()? };
     Ok((
-        r.p1,
+        r.p1.cast(),
         r.p2.cast(),
         r.i32s_2,
         r.u32s_0,
@@ -151,7 +151,7 @@ pub(crate) unsafe fn dir_read_snap(
         r.u64s_0,
         r.i32s_3,
         r.u32s_2,
-        r.p5,
+        r.p5.cast(),
     ))
 }
 pub(crate) unsafe fn dir_version(index: *mut HostRel) -> Result<u32, SiftError> {
@@ -365,7 +365,13 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb(
             11 => super::tomblog::tl_evict_all_impl(),
             12 => super::tomblog::tl_unpin_impl(u as u32),
             13 => super::rowkey::dead_share_reset_impl(),
-            15 => return u64::from(super::tombstone_vacuum::drop_keep_cb_rs(a, b, u != 0)),
+            15 => {
+                return u64::from(super::tombstone_vacuum::drop_keep_cb_rs(
+                    a.cast(),
+                    b,
+                    u != 0,
+                ));
+            }
             17 => return u64::from(super::rowkey::dead_share_push_impl(u)),
             _ => (),
         }
@@ -394,10 +400,14 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
                     0
                 }
                 14 => {
-                    super::tombstone_vacuum::dead_keys_write_rs(a)?;
+                    super::tombstone_vacuum::dead_keys_write_rs(a.cast())?;
                     0
                 }
-                16 => u64::from(super::tombstone_vacuum::drop_dv_cb_rs(a, b, u as u32)?),
+                16 => u64::from(super::tombstone_vacuum::drop_dv_cb_rs(
+                    a.cast(),
+                    b,
+                    u as u32,
+                )?),
                 20 => {
                     super::pg_verify::vfy_step_store(a)?;
                     0
@@ -436,7 +446,7 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
                     0
                 }
                 30 => {
-                    super::pg_verify::vfy_heap_cb(a, b, c, d)?;
+                    super::pg_verify::vfy_heap_cb(a.cast(), b.cast(), c, d)?;
                     0
                 }
                 _ => 0,

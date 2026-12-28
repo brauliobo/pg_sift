@@ -27,7 +27,6 @@
 #include "postgres/pg_exec_group.h"
 #include "postgres/callbacks/exec.h"
 static inline int sift_f2_offer_leaf(const SiftF2GranOffer *o, int leaf) { return o->phys == NULL ? leaf : o->phys[leaf]; }
-SiftStatus sift_pg_f2store_sift_preagg_cube_desc(void *p_0, void *p_1, void *p_2, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = ((bool (*) (const SiftPreaggCubeDesc *, void *)) p_0)((const SiftPreaggCubeDesc *) p_1, p_2))); }
 SiftStatus sift_pg_f2store_spec(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, void **p_9, int32 *s_0, int32 *s_1, int32 *s_2, int32 *s_3, bool *b_0, bool *b_1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(SiftAggPreagg *pa = (SiftAggPreagg *) (*p_0);
 	PartBind *pb = (PartBind *) (*p_1);
@@ -351,14 +350,6 @@ SiftStatus sift_pg_f2store_col_def_is_wide(void **p_0, bool *b_0, bool *b_1, Sif
 		(*b_0) = result_b0;
 		(*b_1) = result_b1;
 		(*p_0) = 0;
-		(void) 0;
-	})));
-}
-SiftStatus sift_pg_f2store_cols(void **p_0, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
-		void *result_p0 = (void *) ((const SiftColSchema *) (*p_0))->cols;
-		int32 result_s0 = ((const SiftColSchema *) (*p_0))->ncols;
-		(*p_0) = result_p0;
-		(*s_0) = result_s0;
 		(void) 0;
 	})));
 }

@@ -310,8 +310,7 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
         let inf = &mut *in_f;
         if fh.raw_len > inf.cap {
             inf.cap = fh.raw_len;
-            inf.buf =
-                repalloc_or_alloc(inf.buf.cast::<c_void>(), inf.cap as usize).cast::<c_char>();
+            inf.buf = repalloc_or_alloc(inf.buf.cast(), inf.cap as usize).cast::<c_char>();
         }
         if fh.comp_len > 0 {
             let mut packed = vec![0u8; fh.comp_len as usize];
@@ -373,10 +372,7 @@ impl EmRunWriter {
             sift_pg_base::guard::write_opt(cb_d, 0);
             sift_pg_base::guard::write_opt(fb_d, 0);
             Ok(Self {
-                run: EmSpillRunC {
-                    f: f.cast::<c_void>(),
-                    n: 0,
-                },
+                run: EmSpillRunC { f: f.cast(), n: 0 },
                 prev: 0,
                 cb: StringInfoDataC {
                     data: cb_d,
@@ -408,7 +404,7 @@ impl EmRunWriter {
                 *self.cb.data = 0;
             }
             crate::try_status!(sift_rs_f2a_scube_write(
-                ptr::from_mut(&mut self.cb).cast::<c_void>(),
+                ptr::from_mut(&mut self.cb).cast(),
                 cube,
                 err
             ));
@@ -418,7 +414,7 @@ impl EmRunWriter {
                 crate::try_status!(sift_rs_f2a_em_dm_encode(
                     dm,
                     u32::from(cube.shape.nmeas),
-                    ptr::from_mut(&mut self.cb).cast::<c_void>(),
+                    ptr::from_mut(&mut self.cb).cast(),
                     &mut dm_tag,
                     err,
                 ));
@@ -449,13 +445,9 @@ impl EmRunWriter {
                 put_var(&mut hdr, u64::from(dm_bytes));
             }
             self.prev = k.entity_id as u64;
-            crate::try_status!(si_append(
-                ptr::from_mut(&mut self.fbuf).cast::<c_void>(),
-                &hdr,
-                err
-            ));
+            crate::try_status!(si_append(ptr::from_mut(&mut self.fbuf).cast(), &hdr, err));
             let body = core::slice::from_raw_parts(self.cb.data.cast::<u8>(), self.cb.len as usize);
-            let st = si_append(ptr::from_mut(&mut self.fbuf).cast::<c_void>(), body, err);
+            let st = si_append(ptr::from_mut(&mut self.fbuf).cast(), body, err);
             if st.is_ok() {
                 self.run.n += 1;
             }

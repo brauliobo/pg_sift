@@ -130,16 +130,6 @@ SiftStatus sift_pg_f2agg_datum_get_interval_p(int64 *i_0, uint64 *u_0, int32 *s_
 	});
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_pg_f2agg_vardata_any(void **p_0, uint32 *w_0, SiftErrBuf *err) {
-	(void) (({
-		void *result_p0 = (void *) VARDATA_ANY((const char *) (*p_0));
-		uint32 result_w0 = (uint32) VARSIZE_ANY_EXHDR((const char *) (*p_0));
-		(*p_0) = result_p0;
-		(*w_0) = result_w0;
-		(void) 0;
-	}));
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_pg_f2agg_datum_get_jsonb_p(void **p_0, uint64 *u_0, uint32 *w_0, SiftErrBuf *err) { SIFT_LEAF_TRY(Jsonb *jb = DatumGetJsonbP((Datum) (*u_0)); ({
 					  void *result_p0 = jb;
 					  uint32 result_w0 = (uint32) VARSIZE(jb);
@@ -149,14 +139,6 @@ SiftStatus sift_pg_f2agg_datum_get_jsonb_p(void **p_0, uint64 *u_0, uint32 *w_0,
 					  (void) 0;
 				  });
 	); }
-SiftStatus sift_pg_f2agg_vardata_any_31_8(void **p_0, uint32 *w_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
-		void *result_p0 = (void *) VARDATA_ANY((const char *) (*p_0));
-		uint32 result_w0 = (uint32) VARSIZE_ANY_EXHDR((const char *) (*p_0));
-		(*p_0) = result_p0;
-		(*w_0) = result_w0;
-		(void) 0;
-	})));
-}
 SiftStatus sift_pg_f2agg_datum_get_array_type_p(void **p_0, void **p_1, uint64 u_0, uint32 *w_0, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		ArrayType  *ar = DatumGetArrayTypeP((Datum) u_0);
 		Oid			et = ARR_ELEMTYPE(ar);
@@ -307,38 +289,10 @@ SiftStatus sift_pg_f2agg_numeric_int8(void *p_0, void *p_1, int64 *i_0, uint32 w
 					  ((*i_0) = sift_numeric_int8(val.val.numeric, &nerr), !nerr);
 	); }
 SiftStatus sift_pg_f2agg_datum_get_bool_33_7(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = DatumGetBool(DirectFunctionCall2(jsonb_exists, JsonbPGetDatum((Jsonb *) p_0), PointerGetDatum(p_1))))); }
-SiftStatus sift_pg_f2agg_collation_deterministic(uint32 w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Oid			cid = (Oid) w_1;
-		(*b_0) = OidIsValid(cid) && (cid == C_COLLATION_OID || sift_collation_deterministic(cid));
-	); }
-SiftStatus sift_pg_f2agg_collate_is_c(uint32 w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Oid			cid = (Oid) w_1;
-		(*b_0) = (cid == C_COLLATION_OID || sift_collate_is_c(cid));
-	); }
-SiftStatus sift_pg_f2agg_ctype_is_c(uint32 w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Oid			cid = (Oid) w_1;
-		(*b_0) = (cid == C_COLLATION_OID || sift_ctype_is_c(cid));
-	); }
-SiftStatus sift_pg_f2agg_collation_ascii_lower(uint32 w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Oid			cid = (Oid) w_1;
-		(*b_0) = sift_collation_ascii_lower(cid);
-	); }
-SiftStatus sift_pg_f2agg_str_tolower(void *p_0, void *p_1, uint32 w_1, uint32 w_2, uint32 w_3, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Oid			cid = (Oid) w_1;
-		{
-			char	   *low = str_tolower((const char *) p_1, w_3, cid);
-			(*b_0) = strlen(low) >= w_2 && memmem(low, strlen(low), p_0, w_2) != NULL, pfree(low);
-		}
-	); }
 SiftStatus sift_pg_f2agg_text_bytes_equal(uint32 w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Oid			cid = (Oid) w_1;
 		(*b_0) = sift_text_bytes_equal(cid);
 	); }
-SiftStatus sift_pg_f2agg_is_orclause(void **p_0, bool *b_0, SiftErrBuf *err) {
-	const Node *n = (const Node *) (*p_0);
-	(void) ((void) ((*b_0) = is_orclause(n), (*p_0) = (*b_0) ? ((const BoolExpr *) n)->args : NULL));
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_pg_f2agg_expr_type(void *p_0, uint32 *w_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const Node *n = (const Node *) p_0;
 		(void) ((void) ((*w_0) = exprType(n)));

@@ -162,7 +162,7 @@ fn follow_attribute(indexoid: u32, pos: i32, ch: &SiftNameChange) -> Result<(), 
             ch.to.cast_mut().cast()
         )?;
         let index2 = open_rel(true, indexoid, LOCK_ACCESS_SHARE)?;
-        set_options(index2.cast(), renamed)?;
+        set_options(index2.cast(), renamed.cast())?;
         if built {
             pg_leaf!(
                 names::sift_cm_names_rekey_attribute,
@@ -197,7 +197,7 @@ fn follow_column(heapoid: u32, attno: i16, ch: &SiftNameChange) -> Result<(), Si
             }
             let renamed = sift_names_renamed_options(index.cast(), ch);
             if !renamed.is_null() {
-                set_options(index.cast(), renamed)?;
+                set_options(index.cast(), renamed.cast())?;
             }
             close_rel(true, index.cast(), LOCK_NO)?;
         }
@@ -250,7 +250,7 @@ fn follow_references(ch: &SiftNameChange) -> Result<(), SiftError> {
                     heap = open_rel(false, info.heap_oid, LOCK_ACCESS_SHARE)?;
                     identity = capture_derived(heap.cast(), index.cast())?;
                 }
-                set_options(index.cast(), renamed)?;
+                set_options(index.cast(), renamed.cast())?;
                 if let Some((bhash, shash)) = identity {
                     cci()?;
                     close_rel(true, index.cast(), LOCK_NO)?;

@@ -28,10 +28,10 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_plan_ir::agg2_time_bounds::TimeInterval;
 fn tb_peel_shift(
-    op_node: *const c_void,
-    params: *const c_void,
+    op_node: *const sift_abi::PgNode,
+    params: *const sift_abi::PgNode,
     ti: &mut TimeInterval,
-) -> Result<Option<*const c_void>, SiftError> {
+) -> Result<Option<*const sift_abi::PgNode>, SiftError> {
     let Some(op) = binary_operator(op_node) else {
         return Ok(None);
     };
@@ -96,9 +96,9 @@ fn tb_peel_shift(
     Ok(None)
 }
 fn tb_peel_to_var(
-    mut expr: *const c_void,
+    mut expr: *const sift_abi::PgNode,
     relid: u32,
-    params: *const c_void,
+    params: *const sift_abi::PgNode,
     ti: &mut TimeInterval,
 ) -> Result<Option<CSiftTimeBound>, SiftError> {
     for _ in 0..SIFT_TB_MAX_DEPTH {
@@ -159,15 +159,15 @@ fn tb_peel_to_var(
     Ok(None)
 }
 fn time_bound_of_impl(
-    mut clause: *const c_void,
+    mut clause: *const sift_abi::PgNode,
     relid: u32,
-    params: *const c_void,
+    params: *const sift_abi::PgNode,
 ) -> Result<Option<CSiftTimeBound>, SiftError> {
     if clause.is_null() {
         return Ok(None);
     }
     if node_kind(clause) == 10 {
-        clause = restrict_clause(clause) as usize as *const c_void;
+        clause = restrict_clause(clause) as usize as *const sift_abi::PgNode;
     }
     if node_kind(clause) != 4 {
         return Ok(None);
@@ -285,7 +285,7 @@ pub unsafe extern "C" fn sift_agg_time_bound_of(
 ) -> bool {
     let mut found = false;
     crate::plan::bridge::support::pg_call(|| {
-        if let Some(tb) = time_bound_of_impl(clause, relid, params)? {
+        if let Some(tb) = time_bound_of_impl(clause.cast(), relid, params.cast())? {
             unsafe { *out = tb };
             found = true;
         }
@@ -298,7 +298,7 @@ pub unsafe extern "C" fn sift_agg_two_const_double(n: *const c_void, out: *mut f
     unsafe {
         let mut ok = false;
         crate::plan::bridge::support::pg_call(|| {
-            let n = sift_strip_relabel_const(n);
+            let n = sift_strip_relabel_const(n.cast());
             if n.is_null() || node_kind(n) != 2 {
                 return Ok(());
             }
@@ -339,13 +339,13 @@ pub unsafe extern "C" fn sift_agg_two_const_double(n: *const c_void, out: *mut f
     }
 }
 pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) -> *const c_void {
-    let mut ref_var: *const c_void = ptr::null();
+    let mut ref_var: *const sift_abi::PgNode = ptr::null();
     crate::plan::bridge::support::pg_call(|| {
         if clause.is_null() {
             return Ok(());
         }
         let mut a = planner::ContainVolatileFunctions::default();
-        a.arg0 = clause.cast_mut();
+        a.arg0 = clause.cast_mut().cast();
         a.execute()?;
         let vars = a.value0 as usize as *mut sift_abi::PgList;
         if vars.is_null() {
@@ -383,7 +383,7 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
         fa.execute()?;
         Ok(())
     });
-    ref_var
+    ref_var.cast()
 }
 pub unsafe extern "C" fn sift_agg_cells_month_key_ok(
     spec: *const CSiftAggSpec,
@@ -423,15 +423,15 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
         let mut ok = false;
         crate::plan::bridge::support::pg_call(|| {
             let r = &*rte;
-            if node_kind(r.base) != 1 {
+            if node_kind(r.base.cast()) != 1 {
                 return Ok(());
             }
             let mut vi = [0u64; 6];
-            let _ = var_fields(r.base, vi.as_mut_ptr().cast());
+            let _ = var_fields(r.base.cast(), vi.as_mut_ptr().cast());
             let varattno = vi[1] as i64 as i16;
             let vartype = vi[3] as u32;
             let mut pi = [0u64; 11];
-            let _ = agg_plan_seed_fields(p, pi.as_mut_ptr().cast());
+            let _ = agg_plan_seed_fields(p.cast(), pi.as_mut_ptr().cast());
             let natts = pi[7] as i64;
             if varattno <= 0 || i64::from(varattno) > natts {
                 return Ok(());
@@ -461,12 +461,12 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                     xe.col_leaf[c as usize] = -1;
                     xe.col_type[c as usize] = t;
                     let snode = list_nth(r.names.cast(), c);
-                    let sptr = string_value(snode) as usize as *mut c_void;
+                    let sptr = string_value(snode) as usize as *mut sift_abi::PgNode;
                     let mut a = planner::Lappend::default();
-                    a.arg0 = *names;
+                    a.arg0 = (*names).cast();
                     a.arg1 = sptr;
                     a.execute()?;
-                    *names = a.value0 as usize as *mut c_void;
+                    *names = (a.value0 as usize as *mut sift_abi::PgNode).cast();
                 }
                 xe.ncols = n;
                 ok = true;
@@ -483,7 +483,7 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                 let mut a = planner::ListMake1::default();
                 a.arg0 = lbl.as_ptr().cast_mut().cast();
                 a.execute()?;
-                *names = a.value0 as usize as *mut c_void;
+                *names = (a.value0 as usize as *mut sift_abi::PgNode).cast();
                 ok = true;
                 return Ok(());
             }

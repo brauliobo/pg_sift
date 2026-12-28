@@ -6,7 +6,6 @@ use core::ptr;
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
-use sift_pg_base::zero::FromZeros;
 /* ---- Direct `host_try_copy` wrappers around Rust-already `sift-ffi` functions ---- */
 pub(crate) unsafe fn sift_pg_part_open(
     rel: *mut HostRel,
@@ -59,12 +58,12 @@ pub(crate) unsafe fn sift_pg_part_read_sec_bytes(
     sec: *const CSiftSecDirEntry,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            crate::host::sift_part_read_section_bytes(rel, part, sec.cast(), off, len, dst);
+            crate::host::sift_part_read_section_bytes(rel, part, sec.cast(), off, len, dst.cast());
         })
     }
 }
@@ -132,10 +131,10 @@ pub(crate) unsafe fn sift_pg_part_move_tail_guarded(
     }
 }
 pub(crate) struct SiftPgColMetaTailApplyArgs<'a0> {
-    pub(crate) page: *mut c_void,
+    pub(crate) page: *mut u8,
     pub(crate) compat_bit: u64,
     pub(crate) mask: u64,
-    pub(crate) data: *mut c_void,
+    pub(crate) data: *mut u8,
     pub(crate) len: usize,
     pub(crate) crc_off: usize,
     pub(crate) crc_from: usize,
@@ -169,7 +168,7 @@ pub(crate) unsafe fn sift_pg_col_meta_tail_apply(
 }
 pub(crate) unsafe fn sift_pg_col_meta_read_tail(
     index: *mut HostRel,
-    buf: *mut c_void,
+    buf: *mut u8,
     cap: usize,
     tlen_out: &mut usize,
     meta_out: *mut c_void,
@@ -178,7 +177,7 @@ pub(crate) unsafe fn sift_pg_col_meta_read_tail(
     unsafe {
         host_try_copy(err, || {
             let m = crate::host::sift_col_meta_read_tail(index, buf.cast(), cap, tlen_out);
-            crate::scope::store::pg::pg_copy_val(&m, meta_out);
+            super::pg_copy_val(&m, meta_out.cast());
         })
     }
 }
@@ -283,7 +282,7 @@ pub(crate) unsafe fn sift_pg_manifest_commit_scopes(
             &raw mut com
         };
         let st = host_try_copy(err, || {
-            let mut ed: crate::shared::CSiftManifestEdit = FromZeros::new_zeroed();
+            let mut ed: crate::shared::CSiftManifestEdit = core::mem::zeroed();
             ed.update_scopes = upd.cast();
             ed.nupdate_scopes = nupd;
             ed.expect_scopes = exp.cast();
@@ -443,7 +442,7 @@ pub(crate) unsafe fn sift_pg_uncommitted_track_part(
     unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_uncommitted_guard_track_part(
             build,
-            d.cast_mut(),
+            d.cast_mut().cast(),
             part_id,
             1,
             err,
@@ -458,7 +457,7 @@ pub(crate) unsafe fn sift_pg_uncommitted_track_part_guard(
     unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_uncommitted_guard_track_part(
             guard,
-            d.cast_mut(),
+            d.cast_mut().cast(),
             0,
             0,
             err,
@@ -477,7 +476,7 @@ pub(crate) unsafe fn sift_pg_derived_append(
     }
 }
 pub(crate) unsafe fn sift_pg_derived_move_idle_tail<L>(
-    ix: *mut c_void,
+    ix: *mut sift_abi::HostRel,
     prev: *const L,
     guard: *mut sift_abi::HostBuildGuard,
     sg: u64,
@@ -488,7 +487,7 @@ pub(crate) unsafe fn sift_pg_derived_move_idle_tail<L>(
         *moved_out = false;
         host_try_copy(err, || {
             *moved_out = crate::f2::preagg::derived_maint_api::tail::sift_derived_move_idle_tail(
-                ix.cast(),
+                ix,
                 prev.cast(),
                 guard,
                 sg,
@@ -497,7 +496,7 @@ pub(crate) unsafe fn sift_pg_derived_move_idle_tail<L>(
     }
 }
 pub(crate) unsafe fn sift_pg_derived_tail_cut<L>(
-    ix: *mut c_void,
+    ix: *mut sift_abi::HostRel,
     prev: *const L,
     hw: u32,
     cut_out: &mut u32,
@@ -508,7 +507,7 @@ pub(crate) unsafe fn sift_pg_derived_tail_cut<L>(
         *ok_out = false;
         host_try_copy(err, || {
             *ok_out = crate::f2::preagg::derived_maint_api::tail::sift_derived_tail_cut(
-                ix.cast(),
+                ix,
                 prev.cast(),
                 hw,
                 cut_out,

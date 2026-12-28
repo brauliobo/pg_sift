@@ -75,12 +75,16 @@ pub unsafe fn sift_rs_scope_journal_managed(index: u32, out: *mut bool) -> Resul
     unsafe { *out = journal_managed_inner(index)? };
     Ok(())
 }
-fn journal_cand_rank(ioid: u32, open_idx: *mut c_void, scope_key: i16) -> Result<c_int, SiftError> {
+fn journal_cand_rank(
+    ioid: u32,
+    open_idx: *mut sift_abi::HostRel,
+    scope_key: i16,
+) -> Result<c_int, SiftError> {
     if unsafe { crate::ks::sift_ks_binary_upgrade() } {
         return Ok(if journal_managed_inner(ioid)? { 2 } else { 0 });
     }
     let c_att: i64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::host_b2::journal_cand_rank(u64::from(ioid), open_idx.cast(), output, eb)
+        super::host_b2::journal_cand_rank(u64::from(ioid), open_idx, output, eb)
     })?;
     Ok(sift_scope_plan::scan_routing::journal_rank_score(
         c_att as i16,
@@ -93,7 +97,7 @@ fn journal_index_inner(
     scope_key: i16,
     pair_btree: u32,
 ) -> Result<u32, SiftError> {
-    let mut lc_oids: *mut c_void = Default::default();
+    let mut lc_oids = core::ptr::null_mut();
     let lc_count: u64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
         super::host_b2::journal_rel_index_list(rel.cast(), &mut lc_oids, output, eb)
     })?;
@@ -116,8 +120,8 @@ fn journal_index_inner(
             continue;
         }
         let mut cc_loaded: bool = Default::default();
-        let mut cc_predicate: *mut c_void = Default::default();
-        let mut cc_index: *mut c_void = Default::default();
+        let mut cc_predicate = core::ptr::null_mut();
+        let mut cc_index = core::ptr::null_mut();
         let cc_valid: bool =
             sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
                 super::host_b2::journal_cand_check(super::host_b2::JournalCandCheckArgs {
@@ -143,7 +147,7 @@ fn journal_index_inner(
         }
         let close_idx = |r: *mut c_void| -> Result<(), SiftError> {
             {
-                unsafe { super::host_b2::journal_close(r) };
+                unsafe { super::host_b2::journal_close(r.cast()) };
                 Ok(())
             }
         };
@@ -159,7 +163,7 @@ fn journal_index_inner(
                 return Ok(best);
             }
         }
-        let rank = journal_cand_rank(ioid, idx_rel, scope_key)?;
+        let rank = journal_cand_rank(ioid, idx_rel.cast(), scope_key)?;
         close_idx(idx_rel)?;
         if rank == 2 {
             return Ok(ioid);
@@ -206,7 +210,7 @@ pub unsafe fn sift_rs_scope_hop_journal(
 }
 #[derive(Debug)]
 pub struct SiftRsScopeJournalMakeArgs<'a0> {
-    pub spec: *const c_void,
+    pub spec: *const sift_abi::handles::SiftAggSpec,
     pub rel: *mut HostRel,
     pub hop: c_int,
     pub member: i16,
@@ -229,7 +233,7 @@ pub unsafe fn sift_rs_scope_journal_make(
 ) -> Result<(), SiftError> {
     unsafe {
         host_result!(super::host_b2::journal_make_lock_check(
-            spec.cast_mut(),
+            spec.cast_mut().cast(),
             rel.cast(),
             i64::from(member),
             i64::from(key)
@@ -252,7 +256,7 @@ pub unsafe fn sift_rs_scope_journal_make(
     }
     let bc_journal: u32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
         super::host_b2::journal_make_build_and_finish(
-            spec.cast_mut(),
+            spec.cast_mut().cast(),
             rel.cast(),
             i64::from(member),
             i64::from(key),

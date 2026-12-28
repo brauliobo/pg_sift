@@ -3,22 +3,16 @@ use crate::common::{
     CSiftOwnedHandle, alloc_owned_wrapper, du_stats_ptr, free_owned_handle, host_limit, pg_run_void,
 };
 use crate::guard::opt_slice;
-use crate::host::sift_rs_acc_wide_overflow_err;
 use crate::host::{
-    sift_rs_du64_add, sift_rs_du64_bytes, sift_rs_du64_bytes_after, sift_rs_du64_count,
-    sift_rs_du64_create, sift_rs_du64_drop, sift_rs_du64_iter_next,
-};
-use crate::host::{
+    sift_rs_acc_wide_overflow_err, sift_rs_du64_add, sift_rs_du64_bytes, sift_rs_du64_bytes_after,
+    sift_rs_du64_count, sift_rs_du64_create, sift_rs_du64_drop, sift_rs_du64_iter_next,
     sift_rs_du64g_add_batch, sift_rs_du64g_bytes, sift_rs_du64g_create, sift_rs_du64g_drop,
     sift_rs_du64g_groups_next, sift_rs_du64g_groups_prepare, sift_rs_du64g_pairs_next,
-    sift_rs_du64g_pairs_prepare, sift_rs_du64g_set_budget,
+    sift_rs_du64g_pairs_prepare, sift_rs_du64g_set_budget, sift_rs_tiered_add_slow,
+    sift_rs_tiered_bytes, sift_rs_tiered_create, sift_rs_tiered_drain_collect, sift_rs_tiered_drop,
+    sift_rs_vcal_date_to_ts, sift_rs_vcal_date_trunc, sift_rs_vcal_extract, zone_cover,
+    zone_local_offset, zone_offset_at,
 };
-use crate::host::{
-    sift_rs_tiered_add_slow, sift_rs_tiered_bytes, sift_rs_tiered_create,
-    sift_rs_tiered_drain_collect, sift_rs_tiered_drop,
-};
-use crate::host::{sift_rs_vcal_date_to_ts, sift_rs_vcal_date_trunc, sift_rs_vcal_extract};
-use crate::host::{zone_cover, zone_local_offset, zone_offset_at};
 use crate::shared::plan::dist_tiered::SiftRsTieredSet;
 use crate::shared::plan::group_distinct_u64::SiftRsDistinctU64;
 use crate::shared::plan::group_du64_grouped::SiftRsDu64G;
@@ -276,7 +270,7 @@ pub unsafe fn vcal_extract_impl(
                 }
                 sift_rs_vcal_extract(
                     out,
-                    local_in.as_ptr().cast::<c_void>(),
+                    local_in.as_ptr().cast(),
                     false,
                     n,
                     field,
@@ -311,12 +305,19 @@ const SIFT_TIER2_MAX_BITS: usize = 8192;
 pub type CSiftDistinctU64 = CSiftOwnedHandle<SiftRsDistinctU64>;
 pub type CSiftDu64G = CSiftOwnedHandle<SiftRsDu64G>;
 pub type CSiftTieredSet = CSiftOwnedHandle<SiftRsTieredSet>;
-pub unsafe fn sift_du64_create(cx: *mut c_void, budget_bytes: u64) -> *mut CSiftDistinctU64 {
+pub unsafe fn sift_du64_create(
+    cx: *mut sift_abi::HostMemCtx,
+    budget_bytes: u64,
+) -> *mut CSiftDistinctU64 {
     let mut out = ptr::null_mut();
-    pg_run_void(|| unsafe {
-        let rs = sift_rs_du64_create(budget_bytes);
-        out =
-            alloc_owned_wrapper::<CSiftDistinctU64, SiftRsDistinctU64>(cx, rs, sift_rs_du64_drop)?;
+    pg_run_void(|| {
+        out = unsafe {
+            alloc_owned_wrapper::<CSiftDistinctU64, SiftRsDistinctU64>(
+                cx.cast(),
+                sift_rs_du64_create(budget_bytes),
+                sift_rs_du64_drop,
+            )
+        }?;
         Ok(())
     });
     out
@@ -353,15 +354,15 @@ pub unsafe fn sift_du64_free(d: *mut CSiftDistinctU64) {
     unsafe { free_owned_handle(d) };
 }
 unsafe fn du64g_create_inner(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     budget_bytes: u64,
     radix_cap: u64,
 ) -> Result<*mut CSiftDu64G, SiftError> {
     let rs = sift_rs_du64g_create(budget_bytes, radix_cap);
-    unsafe { alloc_owned_wrapper::<CSiftDu64G, SiftRsDu64G>(cx, rs, sift_rs_du64g_drop) }
+    unsafe { alloc_owned_wrapper::<CSiftDu64G, SiftRsDu64G>(cx.cast(), rs, sift_rs_du64g_drop) }
 }
 pub unsafe fn sift_du64g_create_ex(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     budget_bytes: u64,
     radix_cap: u64,
 ) -> *mut CSiftDu64G {
@@ -372,7 +373,10 @@ pub unsafe fn sift_du64g_create_ex(
     });
     out
 }
-pub unsafe fn sift_du64g_create(cx: *mut c_void, budget_bytes: u64) -> *mut CSiftDu64G {
+pub unsafe fn sift_du64g_create(
+    cx: *mut sift_abi::HostMemCtx,
+    budget_bytes: u64,
+) -> *mut CSiftDu64G {
     let cap = dist_pair_radix();
     unsafe { sift_du64g_create_ex(cx, budget_bytes, cap) }
 }
@@ -455,7 +459,7 @@ pub unsafe fn sift_tiered_free(ts: *mut CSiftTieredSet) {
     unsafe { free_owned_handle(ts) };
 }
 pub unsafe fn sift_tiered_add_slow(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     budget: u64,
     ts_ptr: *mut *mut CSiftTieredSet,
     gflat_ptr: *mut *mut CSiftDu64G,
@@ -476,7 +480,7 @@ pub unsafe fn sift_tiered_add_slow(
             let ts_b = budget.saturating_sub(gflat_b);
             let rs = sift_rs_tiered_create(ts_b);
             *ts_ptr = alloc_owned_wrapper::<CSiftTieredSet, SiftRsTieredSet>(
-                cx,
+                cx.cast(),
                 rs,
                 sift_rs_tiered_drop,
             )?;

@@ -104,7 +104,7 @@ fn own_reg(c: &mut CSiftVexprCtx, reg: usize, ty: u32, scale: i16, n: u16) -> *m
     let data = unsafe { c.bufs.add(reg * c.reg_bytes) }.cast::<c_void>();
     let valid_p = c.valid[reg].as_mut_ptr();
     c.regs[reg] = CSiftVec {
-        data,
+        data: data.cast(),
         valid: valid_p,
         sel: ptr::null_mut(),
         len: n,
@@ -413,13 +413,13 @@ pub unsafe fn sift_rs_vexpr_step(
                             r.chk[w] = aw & present;
                         }
                         r.src_a = a;
-                        r.src_a.data = src.cast_mut();
+                        r.src_a.data = src.cast_mut().cast();
                         return VX_ACT_EXT_CAST_DATUM;
                     }
                     exec_cast_values(ExecCastValuesArgs {
                         ty,
                         ty_to,
-                        src,
+                        src: src.cast(),
                         dst: (*d_ptr).data,
                         a: &a,
                         scale_from: op.aux,
@@ -503,14 +503,20 @@ pub unsafe fn sift_rs_vexpr_step(
                                 r.src_b = b;
                                 return VX_ACT_EXT_ARITH_I16;
                             }
+                            let (dst, pa, pb, chk) = (
+                                (*d_ptr).data,
+                                a.data.cast_const().cast(),
+                                b.data.cast_const().cast(),
+                                r.chk.as_ptr(),
+                            );
                             exec_arith_i32(ExecArithI32Args {
                                 op: op.op,
-                                dst: (*d_ptr).data,
-                                a: a.data,
-                                b: b.data,
+                                dst,
+                                a: pa,
+                                b: pb,
                                 c: op.imm.imm_i64 as i32,
                                 bk,
-                                chk: r.chk.as_ptr(),
+                                chk,
                                 n,
                                 fail: &mut r.fail,
                             });
@@ -519,8 +525,8 @@ pub unsafe fn sift_rs_vexpr_step(
                             exec_arith_i64(
                                 op.op,
                                 (*d_ptr).data,
-                                a.data,
-                                b.data,
+                                a.data.cast_const().cast(),
+                                b.data.cast_const().cast(),
                                 op.imm.imm_i64,
                                 bk,
                                 ExecArithI64Args {
@@ -534,8 +540,8 @@ pub unsafe fn sift_rs_vexpr_step(
                             exec_arith_i128(
                                 op.op,
                                 (*d_ptr).data,
-                                a.data,
-                                b.data,
+                                a.data.cast_const().cast(),
+                                b.data.cast_const().cast(),
                                 i128::from(op.imm.imm_i64),
                                 bk,
                                 n_usize,
@@ -555,8 +561,8 @@ pub unsafe fn sift_rs_vexpr_step(
                             exec_arith_f64(ExecArithF64Args {
                                 op: op.op,
                                 dst: (*d_ptr).data,
-                                a: a.data,
-                                b: b.data,
+                                a: a.data.cast_const().cast(),
+                                b: b.data.cast_const().cast(),
                                 c: op.imm.imm_f64,
                                 bk,
                                 chk: r.chk.as_ptr(),

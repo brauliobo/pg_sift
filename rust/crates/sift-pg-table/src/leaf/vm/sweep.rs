@@ -1,3 +1,4 @@
+use crate::leaf::vac::VacCompactChunksTryArgs;
 use crate::leaf::vm::*;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
@@ -201,7 +202,8 @@ pub unsafe fn vm_fold_col_deltas_try(
     }
 }
 /* ---- VM Sweep Host Context & IO (replaces sift_r3_vm_io_try) ---- */
-struct VmHostCtx {
+#[allow(missing_debug_implementations)]
+pub struct VmHostCtx {
     rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
     entries: Vec<CSiftPartitionEntry>,
@@ -210,14 +212,14 @@ struct VmHostCtx {
     cur_l0: Vec<u64>,
     cur_pd: Vec<u64>,
 }
-pub unsafe fn vm_ctx_end(vp: *mut c_void) {
+pub unsafe fn vm_ctx_end(vp: *mut VmHostCtx) {
     if !vp.is_null() {
         unsafe { drop(Box::from_raw(vp.cast::<VmHostCtx>())) };
     }
 }
 pub unsafe fn vm_io_try(
     rel: *mut sift_abi::HostRel,
-    vp: *mut c_void,
+    vp: *mut VmHostCtx,
     op: c_int,
     io_p: *mut CVmIo,
 ) -> Result<(), sift_host::SiftError> {
@@ -237,7 +239,7 @@ pub unsafe fn vm_io_try(
                 io.p0 = nc.cast();
             }
             2 => {
-                let c = &mut *vp.cast::<VmHostCtx>();
+                let c = &mut *vp;
                 c.entries.clear();
                 c.plan_parts.clear();
                 c.cur_metas.clear();
@@ -318,7 +320,7 @@ pub unsafe fn vm_io_try(
                 io.b0 = sift_tbl_vm_orphan_clear(rel, s);
             }
             8 => {
-                let c = &mut *vp.cast::<VmHostCtx>();
+                let c = &mut *vp;
                 if c.store.is_null() {
                     c.store = store_open_impl(c.rel)?;
                 }
@@ -341,7 +343,7 @@ pub unsafe fn vm_io_try(
                 io.i0 = c.entries.len() as i32;
             }
             9 => {
-                let c = &mut *vp.cast::<VmHostCtx>();
+                let c = &mut *vp;
                 let out = &mut *io.p0.cast::<CVmPartSnap>();
                 *out = CVmPartSnap::default();
                 let ent = c.entries[io.i0 as usize];
@@ -542,7 +544,7 @@ pub unsafe fn vm_io_try(
                 }
             }
             11 => {
-                let c = &mut *vp.cast::<VmHostCtx>();
+                let c = &mut *vp;
                 let mut pin_raw = ptr::null_mut();
                 sift_r3_pin_open(c.rel, c.store, io.cp0.cast(), io.u0, false, &mut pin_raw)?;
                 let pin_held = hold_pin_try(pin_raw)?;
@@ -566,7 +568,7 @@ pub unsafe fn vm_io_try(
                     }
                     Ok(())
                 })();
-                sift_f2_pin_unhold(pin_held);
+                sift_f2_pin_unhold(pin_held.cast());
                 res?;
             }
             12 => {

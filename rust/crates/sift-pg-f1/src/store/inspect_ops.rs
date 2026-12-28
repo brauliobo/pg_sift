@@ -10,6 +10,7 @@ use crate::store::space_relocation::{
     PC_PREAGG_BYTES, PC_ROWS, PC_UNFROZEN, SIFT_API_BM25, SIFT_API_COL, SIFT_BUDGET_MAINT_MEM,
     SIFT_CHECK_WHOLE, SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF, SegmentPartRow, StoreStatusRow,
 };
+use core::ffi::c_void;
 use sift_pg_base::pg_leaf;
 pub(crate) unsafe fn f1s_orphan_sweep_rs(
     index: *mut sift_abi::HostRel,
@@ -108,7 +109,7 @@ pub(crate) struct F1iVerifyRunRsArgs<'a0> {
     pub(crate) ck: *mut c_void,
     pub(crate) index: *mut sift_abi::HostRel,
     pub(crate) heapallindexed: bool,
-    pub(crate) ops_ptr: *const c_void,
+    pub(crate) ops_ptr: *const CSiftF1VerifyOps,
     pub(crate) ctx: *mut c_void,
     pub(crate) snap_p: *mut *mut c_void,
     pub(crate) seg_p: *mut *const CSiftSegEntry,
@@ -132,13 +133,13 @@ pub(crate) unsafe fn f1i_verify_run_rs(
         err,
     }: F1iVerifyRunRsArgs<'_>,
 ) -> SiftStatus {
-    let ops = unsafe { &*(ops_ptr.cast::<CSiftF1VerifyOps>()) };
+    let ops = unsafe { &*(ops_ptr) };
     let old_cx = current_mcxt();
     let mut sa = pg_leaf!(StoreBitmap; n0: 2, p0: ops.cxt_name.cast_mut());
     crate::try_status!(unsafe { sa.call(err) });
     let (snapshot, cxt) = (sa.p2, sa.p3);
     unsafe {
-        *cxt_out = cxt;
+        *cxt_out = cxt.cast();
         *snap_out = snapshot.cast();
     }
     switch_mcxt(cxt.cast());
@@ -399,7 +400,7 @@ pub(crate) unsafe fn insp_space_tbl_rs(
         s.rows += e.ndocs as i64;
         s.dead_rows += (e.ndocs - unsafe { sift_cseg_live_rows(seg) }) as i64;
         s.bytes += e.bytes as i64;
-        unsafe { sift_cseg_close(seg) };
+        unsafe { sift_cseg_close(seg.cast()) };
     }
     s.last_shrink = i64::from_ne_bytes(dir.meta[680..688].try_into().unwrap_or([0; 8]));
     let sb = u16::from_ne_bytes(dir.meta[698..700].try_into().unwrap_or([0; 2]));
@@ -433,11 +434,11 @@ pub(crate) unsafe fn insp_parts_col_rs(
                 };
             let st = part_begin(row, c"immutable", err);
             if !st.is_ok() {
-                unsafe { sift_cseg_close(seg) };
+                unsafe { sift_cseg_close(seg.cast()) };
                 return st;
             }
             insp_seg_f1_rs(row, e, seg);
-            unsafe { sift_cseg_close(seg) };
+            unsafe { sift_cseg_close(seg.cast()) };
         } else if e.kind == SiftSegKind::Tomb as u8 {
             crate::try_status!(part_begin(row, c"tombstones", err));
             part_set(row, PC_PART_GEN, e.generation);
@@ -483,7 +484,7 @@ pub(crate) unsafe fn insp_parts_tbl_rs(
             let unf = unsafe { sift_tbl_seg_unfrozen(ptr::from_ref(e).cast()) };
             let st = part_begin(row, c"immutable", err);
             if !st.is_ok() {
-                unsafe { sift_cseg_close(seg) };
+                unsafe { sift_cseg_close(seg.cast()) };
                 return st;
             }
             insp_seg_f1_rs(row, e, seg);
@@ -494,7 +495,7 @@ pub(crate) unsafe fn insp_parts_tbl_rs(
                 part_set(row, PC_MIN_XID, u64::from(lo));
                 part_set(row, PC_MAX_XID, u64::from(hi));
             }
-            unsafe { sift_cseg_close(seg) };
+            unsafe { sift_cseg_close(seg.cast()) };
         } else {
             let kind = if (e.flags & SIFT_TBL_SEG_TOMB) != 0 {
                 c"tombstones"
@@ -509,11 +510,7 @@ pub(crate) unsafe fn insp_parts_tbl_rs(
                 part_set(row, PC_LEVEL, 0);
             }
             if (e.flags & SIFT_TBL_SEG_WBUF) != 0 {
-                let mut tseg = crate::store::eng::CSiftTblSeg {
-                    gen_id: e.generation,
-                    hdr: e.header_blk,
-                    ..Default::default()
-                };
+                let mut tseg = sift_pg_base::req!(crate::store::eng::CSiftTblSeg; gen_id: e.generation, hdr: e.header_blk);
                 crate::try_status!(tbl_seg_load_rs(rel, &mut tseg, err));
                 part_set(row, PC_BYTES, u64::from(tseg.npages) * SIFT_BLCKSZ as u64);
             }

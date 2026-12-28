@@ -100,7 +100,7 @@ unsafe extern "C" fn delta_next(r: *mut CSiftDeltaReader) -> *const c_void {
         if (*r).position < map.ndirty_granules {
             let pos = (*r).position as usize;
             (*r).position += 1;
-            map.grans.add(pos).cast::<c_void>()
+            map.grans.add(pos).cast()
         } else {
             ptr::null()
         }
@@ -110,12 +110,12 @@ unsafe extern "C" fn delta_changes(source: *const c_void, unit: u32) -> *const c
     f2c_phase_visit(F2C_PV_PATCH_CHANGES);
     unsafe {
         crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_gran_map(source.cast(), unit)
-            .cast::<c_void>()
+            .cast()
     }
 }
 unsafe extern "C" fn delta_close(r: *mut CSiftDeltaReader) {
     f2c_phase_visit(F2C_PV_PATCH_CLOSE);
-    unsafe { sift_col_delta_part_map_free((*r).source) };
+    unsafe { sift_col_delta_part_map_free((*r).source.cast()) };
 }
 #[unsafe(no_mangle)]
 pub static sift_f2_delta_ops: CSiftDeltaOps = CSiftDeltaOps {

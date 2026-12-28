@@ -269,11 +269,11 @@ pub(crate) unsafe fn sift_dict_writer_external_fst(w: *mut CSiftDictWriter) {
 }
 pub(crate) unsafe fn sift_dict_writer_adopt_fst(
     w: *mut CSiftDictWriter,
-    sp: *mut c_void,
+    sp: *mut sift_abi::handles::SiftAggSpec,
     estimate: u64,
 ) {
     unsafe {
-        (*w).fst_spool = sp;
+        (*w).fst_spool = sp.cast();
         (*w).fst_estimate = estimate;
     }
 }
@@ -306,10 +306,10 @@ pub(crate) unsafe fn dict_writer_finish_status(
         (*hdr).nterms = nterms;
         (*hdr).sections[SIFT_SEC_DICT].off = seg_sw_tell((*w).sw);
         (*hdr).sections[SIFT_SEC_DICT].len = dict_len;
-        crate::try_status!(seg_sw_write_spool((*w).sw, (*w).spool, eb));
+        crate::try_status!(seg_sw_write_spool((*w).sw, (*w).spool.cast(), eb));
         (*hdr).sections[SIFT_SEC_DICTIDX].off = seg_sw_tell((*w).sw);
         (*hdr).sections[SIFT_SEC_DICTIDX].len = idx_len;
-        crate::try_status!(seg_sw_write_spool((*w).sw, (*w).idx, eb));
+        crate::try_status!(seg_sw_write_spool((*w).sw, (*w).idx.cast(), eb));
         (*hdr).dictroot_off = seg_sw_tell((*w).sw);
         (*hdr).dictroot_n = root_n;
         if root_n > 0 {
@@ -330,7 +330,9 @@ pub(crate) unsafe fn dict_writer_finish_status(
                 let fhdr = CSiftFstHeader {
                     magic: SIFT_FST_MAGIC,
                     version: SIFT_FST_VERSION,
-                    fst_bytes: sift_pg_core::sys::runtime::spool::sift_spool_len((*w).fst_spool),
+                    fst_bytes: sift_pg_core::sys::runtime::spool::sift_spool_len(
+                        (*w).fst_spool.cast(),
+                    ),
                 };
                 crate::try_status!(crate::dispatch::io::seg_sw_write(
                     (*w).sw,
@@ -338,7 +340,7 @@ pub(crate) unsafe fn dict_writer_finish_status(
                     core::mem::size_of::<CSiftFstHeader>(),
                     eb
                 ));
-                crate::try_status!(seg_sw_write_spool((*w).sw, (*w).fst_spool, eb));
+                crate::try_status!(seg_sw_write_spool((*w).sw, (*w).fst_spool.cast(), eb));
                 (*w).fst_spool = ptr::null_mut();
             } else if !(*w).fst.is_null() && sift_fst_builder_bytes(&*(*w).fst) <= dict_len {
                 let fb = (*w).fst;
@@ -363,7 +365,7 @@ pub(crate) unsafe fn dict_writer_finish_status(
                     eb,
                 );
                 let st6 = if st5 == SiftStatus::Ok {
-                    seg_sw_write_spool((*w).sw, (*fb).spool, eb)
+                    seg_sw_write_spool((*w).sw, (*fb).spool.cast(), eb)
                 } else {
                     st5
                 };

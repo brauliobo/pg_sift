@@ -5,7 +5,6 @@ use crate::col::dict_ser::{
     DICT_STRS, count_head, count_nb, hash_slots, perm_bits, perm_bytes, unpack_u32_bit,
 };
 use crate::host_helpers::{host_alloc, host_free, write_err};
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -293,7 +292,7 @@ unsafe fn alloc_dict_arrays(
 }
 pub unsafe extern "C" fn sift_rs_cdict_parse(
     mcxt: *mut HostMemCtx,
-    data: *const c_void,
+    data: *const u8,
     len: usize,
     used: *mut usize,
     err: *mut SiftErrBuf,

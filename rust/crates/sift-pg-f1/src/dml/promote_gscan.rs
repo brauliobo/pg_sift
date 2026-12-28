@@ -73,7 +73,7 @@ struct PgAuxHost {
 }
 impl PgAuxHost {
     fn call(&self, op: c_int, mut io: CF1AuxIo) -> Result<CF1AuxIo, SiftError> {
-        aux_io_impl(self.ctx, op, &mut io)?;
+        aux_io_impl(self.ctx.cast(), op, &mut io)?;
         Ok(io)
     }
 }
@@ -157,7 +157,7 @@ impl F1AuxHost for PgAuxHost {
                 u3: cmin,
                 b0: frozen,
                 b1: new_sb.is_some(),
-                p0: new_sb.unwrap_or(0) as usize as *mut c_void,
+                p0: (new_sb.unwrap_or(0) as usize as *mut u8).cast(),
                 ..Default::default()
             },
         )
@@ -235,7 +235,7 @@ struct PgGScanNavHost {
 }
 impl PgGScanNavHost {
     fn call(&self, op: c_int, src: i32, a: u32, b: u32) -> Result<(u32, bool), SiftError> {
-        gscan_nav_io_impl(self.g, op, src, a, b, self.rv_out)
+        gscan_nav_io_impl(self.g, op, src, a, b, self.rv_out.cast())
     }
 }
 impl F1GScanNavHost for PgGScanNavHost {
@@ -263,26 +263,26 @@ impl F1GScanNavHost for PgGScanNavHost {
     }
 }
 pub(crate) fn sift_rs_f1_gnav_new(nsrc: c_int) -> *mut c_void {
-    Box::into_raw(Box::new(F1GScanNav::new(nsrc))).cast::<c_void>()
+    Box::into_raw(Box::new(F1GScanNav::new(nsrc))).cast()
 }
-pub(crate) unsafe fn sift_rs_f1_gnav_free(nav: *mut c_void) {
+pub(crate) unsafe fn sift_rs_f1_gnav_free(nav: *mut F1GScanNav) {
     if !nav.is_null() {
         let _ = unsafe { Box::from_raw(nav.cast::<F1GScanNav>()) };
     }
 }
-pub(crate) unsafe fn sift_rs_f1_gnav_range(nav: *mut c_void, sb_lo: u32, sb_hi: u32) {
+pub(crate) unsafe fn sift_rs_f1_gnav_range(nav: *mut F1GScanNav, sb_lo: u32, sb_hi: u32) {
     if !nav.is_null() {
         unsafe { &mut *nav.cast::<F1GScanNav>() }.set_range(sb_lo, sb_hi);
     }
 }
-pub(crate) unsafe fn sift_rs_f1_gnav_last_idx(nav: *const c_void) -> u32 {
+pub(crate) unsafe fn sift_rs_f1_gnav_last_idx(nav: *const F1GScanNav) -> u32 {
     if nav.is_null() {
         return 0;
     }
     unsafe { &*nav.cast::<F1GScanNav>() }.last_row_idx()
 }
 pub(crate) unsafe fn sift_rs_f1_gnav_step(
-    nav: *mut c_void,
+    nav: *mut F1GScanNav,
     g: *mut GscanState,
     mode: c_int, // 0=seek_end, 1=next, 2=prev
     rv_out: *mut c_void,

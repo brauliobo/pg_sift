@@ -81,61 +81,6 @@ impl core::fmt::Debug for SiftScopeMetaC {
     }
 }
 #[cfg(feature = "host-pg")]
-impl Default for SiftF2AsPgReq {
-    #[inline]
-    fn default() -> Self {
-        Self {
-            p: [ptr::null_mut(); 12],
-            u64s: [0; 6],
-            i64s: [0; 4],
-            f64s: [0.0; 4],
-            u32s: [0; 6],
-            i32s: [0; 6],
-            b: [false; 6],
-        }
-    }
-}
-#[cfg(feature = "host-pg")]
-impl SiftF2AsPgReq {
-    #[inline]
-    pub fn sub(s: i32) -> Self {
-        let mut r = Self::default();
-        r.i32s[0] = s;
-        r
-    }
-    sift_pg_base::frame_pointers!();
-    #[inline]
-    pub fn i(mut self, idx: usize, v: i32) -> Self {
-        self.i32s[idx] = v;
-        self
-    }
-    #[inline]
-    pub fn u(mut self, idx: usize, v: u32) -> Self {
-        self.u32s[idx] = v;
-        self
-    }
-    #[inline]
-    pub fn u64v(mut self, idx: usize, v: u64) -> Self {
-        self.u64s[idx] = v;
-        self
-    }
-    #[inline]
-    pub fn i64v(mut self, idx: usize, v: i64) -> Self {
-        self.i64s[idx] = v;
-        self
-    }
-    #[inline]
-    pub fn f64v(mut self, idx: usize, v: f64) -> Self {
-        self.f64s[idx] = v;
-        self
-    }
-    #[inline]
-    pub fn b(mut self, idx: usize, v: bool) -> Self {
-        self.b[idx] = v;
-        self
-    }
-}
-#[cfg(feature = "host-pg")]
 impl CSiftF2PullCol {
     #[inline]
     pub fn key(self) -> SlabPullColKey {

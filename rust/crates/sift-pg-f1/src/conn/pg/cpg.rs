@@ -3,10 +3,9 @@ use crate::abi::consts::{
     DEPENDENCY_NORMAL, RELKIND_RELATION, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK,
 };
 use crate::abi::engine::CErrCtx;
-use crate::abi::pg_req::ERRCODE_FEATURE_NOT_SUPPORTED;
 use crate::abi::pg_req::{
-    ParallelBuild, RootArgument, RootDescriptor, RootDirectory, RootFormat, RootOptions,
-    RootPredicate,
+    ERRCODE_FEATURE_NOT_SUPPORTED, ParallelBuild, RootArgument, RootDescriptor, RootDirectory,
+    RootFormat, RootOptions, RootPredicate,
 };
 use crate::bm25::SiftSegEntry;
 use crate::build::pg::choices_par::col_final_name_impl;
@@ -50,7 +49,7 @@ use sift_pg_base::zero::FromZeros;
 crate::col::build_request!(ReadSpecs {
     arg0: *mut c_void, arg1: *mut c_void
 } |c| {
-    c.arg1 = unsafe { conn_specs_impl(c.arg0)? }.cast();
+    c.arg1 = unsafe { conn_specs_impl(c.arg0.cast())? }.cast();
 });
 crate::col::build_request!(ParentRelations {
     number0: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void,
@@ -314,14 +313,14 @@ crate::col::build_request!(ForeignKey {
             why = c"its columns are not in the index".as_ptr();
         }
     }
-    let mut parent: *mut c_void = ptr::null_mut();
+    let mut parent: *mut c_void = core::ptr::null_mut();
     let res_fk = (|| -> Result<(), SiftError> {
         if why.is_null() {
             parent = unsafe { table_open(confrelid, ACCESS_SHARE_LOCK)?.cast() };
             let pm = unsafe { rel_meta_info(parent.cast())? };
             if pm.relkind as u8 as u32 != RELKIND_RELATION || !pm.is_heap_am {
                 why = c"the referenced table is not a plain heap table".as_ptr();
-            } else if !unsafe { has_sift_index(parent)? } {
+            } else if !unsafe { has_sift_index(parent.cast())? } {
                 why = c"the referenced table has no sift_col index".as_ptr();
             }
             if why.is_null() {
@@ -345,7 +344,7 @@ crate::col::build_request!(ForeignKey {
                     check_host_st(
                         unsafe {
                             sift_rs_conn_serving_index(
-                                parent,
+                                parent.cast(),
                                 key,
                                 rfm.u32s_0 as u16,
                                 &mut srv,
@@ -498,7 +497,7 @@ crate::col::build_request!(DirectorySnapshot {
     let r = (|| -> Result<(*mut c_void, *const SiftSegEntry, c_int, u64), SiftError> {
         flush_held_impl()?;
         let rsnap = unsafe { pg_leaf!(RootDirectory; i32s_0: 0, p0: index).try_run()? };
-        Ok((rsnap.p1, rsnap.p2.cast(), rsnap.i32s_2, rsnap.u64s_1))
+        Ok((rsnap.p1.cast(), rsnap.p2.cast(), rsnap.i32s_2, rsnap.u64s_1))
     })();
     unsafe { sift_errctx_pop(&mut ctx) };
     let (snap, segs, nsegs, inserted) = r?;
@@ -511,7 +510,7 @@ crate::col::build_request!(FreeDirectory {
     arg0: *mut c_void
 } |c| {
     if !c.arg0.is_null() {
-        unsafe { crate::execution_kernels::sift_dir_free(c.arg0) };
+        unsafe { crate::execution_kernels::sift_dir_free(c.arg0.cast()) };
     }
 });
 crate::col::build_request!(EnableArgs {
@@ -576,9 +575,9 @@ crate::col::build_request!(TrackSegment {
     }
 });
 pub unsafe extern "C" fn sift_conn_connect(
-    child_index: *mut c_void,
-    parent_heap: *mut c_void,
-    parent_index: *mut c_void,
+    child_index: *mut sift_abi::HostRel,
+    parent_heap: *mut sift_abi::HostRel,
+    parent_index: *mut sift_abi::HostRel,
 ) {
     unsafe {
         pg_global::result(|| {

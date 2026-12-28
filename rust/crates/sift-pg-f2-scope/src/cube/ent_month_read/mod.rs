@@ -68,31 +68,20 @@ pub unsafe fn sift_rs_f2a_em_out_init_budget(
         eor.base = sift_f2a_write_len(out);
         let mcxt = sift_host_current_mcxt();
         crate::try_status!(sift_f2a_scpool_init(
-            eor.entries_pool.as_mut_ptr().cast::<c_void>(),
+            eor.entries_pool.as_mut_ptr().cast(),
             mcxt,
             pool_limit,
             err,
         ));
-        let st = sift_f2a_scpool_init(
-            eor.fences_pool.as_mut_ptr().cast::<c_void>(),
-            mcxt,
-            pool_limit,
-            err,
-        );
+        let st = sift_f2a_scpool_init(eor.fences_pool.as_mut_ptr().cast(), mcxt, pool_limit, err);
         if !st.is_ok() {
             let mut eb_c = SiftErrBuf::default();
             let _ = sift_f2a_scpool_close(eor.entries_pool.as_mut_ptr().cast(), false, &mut eb_c);
             return st;
         }
         if !budget.is_null() {
-            sift_f2a_scpool_attach_budget(
-                eor.entries_pool.as_mut_ptr().cast(),
-                budget.cast::<c_void>(),
-            );
-            sift_f2a_scpool_attach_budget(
-                eor.fences_pool.as_mut_ptr().cast(),
-                budget.cast::<c_void>(),
-            );
+            sift_f2a_scpool_attach_budget(eor.entries_pool.as_mut_ptr().cast(), budget.cast());
+            sift_f2a_scpool_attach_budget(eor.fences_pool.as_mut_ptr().cast(), budget.cast());
         }
         eor.pools_open = true;
         let buf = palloc(1024, false).cast::<c_char>();
@@ -186,7 +175,7 @@ pub unsafe fn sift_rs_f2a_em_out_push(
         if (eor.n % EM_FENCE) == 0 {
             crate::try_status!(sift_f2a_scpool_append(
                 eor.fences_pool.as_mut_ptr().cast(),
-                ptr::from_ref(&kr.entity_id).cast::<c_void>(),
+                ptr::from_ref(&kr.entity_id).cast(),
                 size_of::<i64>() as u64,
                 err,
             ));
@@ -194,7 +183,7 @@ pub unsafe fn sift_rs_f2a_em_out_push(
         }
         crate::try_status!(sift_f2a_scpool_append(
             eor.entries_pool.as_mut_ptr().cast(),
-            ptr::from_ref(&e).cast::<c_void>(),
+            ptr::from_ref(&e).cast(),
             size_of::<SiftScopeEntityMonthEntryC>() as u64,
             err,
         ));
@@ -218,23 +207,24 @@ pub unsafe fn sift_rs_f2a_em_out_emit_cube(
             *eor.scratch.data = 0;
         }
         crate::try_status!(sift_rs_f2a_scube_write(
-            ptr::from_mut(&mut eor.scratch).cast::<c_void>(),
+            ptr::from_mut(&mut eor.scratch).cast(),
             cube,
             err
         ));
-        let (clen, mut dmlen) = (eor.scratch.len as u32, 0u8);
+        let clen = eor.scratch.len as u32;
+        let mut dmlen = 0u8;
         if !dm.is_null() {
             crate::try_status!(sift_rs_f2a_em_dm_encode(
                 dm,
                 u32::from(cr.shape.nmeas),
-                ptr::from_mut(&mut eor.scratch).cast::<c_void>(),
+                ptr::from_mut(&mut eor.scratch).cast(),
                 &mut dmlen,
                 err,
             ));
         }
         crate::try_status!(sift_f2a_scope_write(
             eor.out,
-            eor.scratch.data.cast::<c_void>(),
+            eor.scratch.data.cast(),
             eor.scratch.len as u64,
             err,
         ));
@@ -250,19 +240,17 @@ pub unsafe fn sift_rs_f2a_em_out_finish(eo: *mut EmOutC, err: *mut SiftErrBuf) -
             let st = sift_f2a_scpool_stream_and_close(eor.out, pool, err);
             if st.is_ok() { Ok(off) } else { Err(st) }
         };
-        let fences_off = sift_pg_base::try_status!(
-            value,
-            stream_and_close(eor.fences_pool.as_mut_ptr().cast::<c_void>())
-        );
+        let fences_off =
+            sift_pg_base::try_status!(value, stream_and_close(eor.fences_pool.as_mut_ptr().cast()));
         let entries_off = sift_pg_base::try_status!(
             value,
-            stream_and_close(eor.entries_pool.as_mut_ptr().cast::<c_void>())
+            stream_and_close(eor.entries_pool.as_mut_ptr().cast())
         );
         eor.pools_open = false;
         if eor.npart_ids > 0 {
             crate::try_status!(sift_f2a_scope_write(
                 eor.out,
-                eor.part_ids.cast::<c_void>(),
+                eor.part_ids.cast(),
                 u64::from(eor.npart_ids) * (size_of::<u64>() as u64),
                 err,
             ));
@@ -285,36 +273,30 @@ pub unsafe fn sift_rs_f2a_em_open_sec_hdr(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let (sr, hr) = {
-            *ok_out = false;
-            (&*sec, &mut *hdr)
-        };
-        let hsz = size_of::<SiftScopeEntityMonthHeaderC>() as u64;
-        if sr.len < hsz {
-            return SiftStatus::Ok;
-        }
-        let body_end = sr.len - hsz;
-        crate::try_status!(sift_f2a_bytes_read(
-            sec,
-            body_end,
-            hsz,
-            hdr.cast::<c_void>(),
-            err
-        ));
-        let ent_bytes = u64::from(hr.nentries) * (size_of::<SiftScopeEntityMonthEntryC>() as u64);
-        let ok = hr.magic == SIFT_ENT_MONTH_MAGIC
-            && hr.nfences == hr.nentries.div_ceil(EM_FENCE)
-            && hr.cubes_off <= body_end
-            && hr.fences_off <= body_end
-            && hr.entries_off <= body_end
-            && u64::from(hr.nfences) * (size_of::<i64>() as u64) <= body_end - hr.fences_off
-            && ent_bytes <= body_end - hr.entries_off
-            && u64::from(hr.npart_ids) * (size_of::<u64>() as u64)
-                <= body_end - hr.entries_off - ent_bytes;
-        *ok_out = ok;
-        SiftStatus::Ok
+    let (sr, hr) = unsafe {
+        *ok_out = false;
+        (&*sec, &mut *hdr)
+    };
+    let hsz = size_of::<SiftScopeEntityMonthHeaderC>() as u64;
+    if sr.len < hsz {
+        return SiftStatus::Ok;
     }
+    let body_end = sr.len - hsz;
+    crate::try_status!(unsafe { sift_f2a_bytes_read(sec, body_end, hsz, hdr.cast(), err) });
+    let ent_bytes = u64::from(hr.nentries) * (size_of::<SiftScopeEntityMonthEntryC>() as u64);
+    let ok = hr.magic == SIFT_ENT_MONTH_MAGIC
+        && hr.nfences == hr.nentries.div_ceil(EM_FENCE)
+        && hr.cubes_off <= body_end
+        && hr.fences_off <= body_end
+        && hr.entries_off <= body_end
+        && u64::from(hr.nfences) * (size_of::<i64>() as u64) <= body_end - hr.fences_off
+        && ent_bytes <= body_end - hr.entries_off
+        && u64::from(hr.npart_ids) * (size_of::<u64>() as u64)
+            <= body_end - hr.entries_off - ent_bytes;
+    {
+        *ok_out = ok
+    };
+    SiftStatus::Ok
 }
 pub unsafe fn sift_rs_f2a_em_has_parts(
     sec: *const SiftScopeSectionC,
@@ -335,7 +317,8 @@ pub unsafe fn sift_rs_f2a_em_has_unowned(
 ) -> SiftStatus {
     unsafe {
         *has_out = false;
-        let (mut hdr, mut ok) = (SiftScopeEntityMonthHeaderC::default(), false);
+        let mut hdr = SiftScopeEntityMonthHeaderC::default();
+        let mut ok = false;
         let st = sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok, err);
         if !st.is_ok() || !ok || hdr.npart_ids == 0 {
             return st;
@@ -350,7 +333,7 @@ pub unsafe fn sift_rs_f2a_em_has_unowned(
                     sec,
                     hdr.entries_off + u64::from(pos) * esz,
                     u64::from(take) * esz,
-                    buf.as_mut_ptr().cast::<c_void>(),
+                    buf.as_mut_ptr().cast(),
                     err,
                 ));
             }
@@ -389,7 +372,8 @@ pub unsafe fn sift_rs_f2a_em_find_entity(
         if hr.nentries == 0 {
             return SiftStatus::Ok;
         }
-        let (mut lo, mut hi) = (0u32, hr.nfences);
+        let mut lo = 0u32;
+        let mut hi = hr.nfences;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let mut fv = 0i64;
@@ -397,7 +381,7 @@ pub unsafe fn sift_rs_f2a_em_find_entity(
                 sec,
                 hr.fences_off + u64::from(mid) * 8,
                 8,
-                ptr::from_mut(&mut fv).cast::<c_void>(),
+                ptr::from_mut(&mut fv).cast(),
                 err,
             ));
             if fv < entity_id {

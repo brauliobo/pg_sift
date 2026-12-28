@@ -5,6 +5,7 @@ use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::inlines;
 use crate::plan::host::{invoke, pg};
+use sift_abi::PgNode;
 #[cfg(feature = "host-pg")]
 pub mod scope_join;
 use super::u2p;
@@ -82,7 +83,7 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
             0 => {
                 let nf = pg::alloc_zero(struct_size(SZ_SIFTAGGRECFN))?;
                 let desc =
-                    invoke::ptr_int(CreateTemplateTupleDesc as *mut c_void, a.i32s[1] as u64)?;
+                    invoke::ptr_int(CreateTemplateTupleDesc as *mut PgNode, a.i32s[1] as u64)?;
                 fd_set_ptr(nf, FD_SIFTAGGRECFN_DESC, desc);
                 a.arg0 = nf;
                 a.arg1 = desc;
@@ -90,7 +91,7 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
             1 => {
                 let desc = fd_ptr(f, FD_SIFTAGGRECFN_DESC);
                 invoke::void_ptr_i16_ptr_u32_i32_int(
-                    TupleDescInitEntry as *mut c_void,
+                    TupleDescInitEntry as *mut PgNode,
                     desc,
                     a.i32s[1] as u64,
                     a.arg1,
@@ -100,7 +101,7 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
                 )?;
                 if a.u64s[1] != 0 {
                     invoke::void_ptr_i16_u32(
-                        TupleDescInitEntryCollation as *mut c_void,
+                        TupleDescInitEntryCollation as *mut PgNode,
                         desc,
                         a.i32s[1] as u64,
                         a.u64s[1],
@@ -114,37 +115,37 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
                     .cast::<u8>()
                     .add(a.i32s[1] as usize * struct_size(SZ_FMGRINFO) as usize);
                 invoke::void_u32_ptr_ptr(
-                    getTypeInputInfo as *mut c_void,
+                    getTypeInputInfo as *mut PgNode,
                     a.u64s[0],
                     (&raw mut ti).cast(),
                     vio.add(a.i32s[1] as usize).cast(),
                 )?;
-                invoke::void_u32_ptr(fmgr_info as *mut c_void, u64::from(ti), vin.cast())?;
+                invoke::void_u32_ptr(fmgr_info as *mut PgNode, u64::from(ti), vin.cast())?;
             }
             3 => {
                 let desc = fd_ptr(f, FD_SIFTAGGRECFN_DESC);
                 inlines::sift_tupdesc_finalize(desc.cast())?;
-                invoke::ptr_ptr(BlessTupleDesc as *mut c_void, desc)?;
+                invoke::ptr_ptr(BlessTupleDesc as *mut PgNode, desc)?;
                 if a.u64s[0] != 0 {
                     let vfn = crate::plan::host::client::fd_addr(f, FD_SIFTAGGRECFN_VFN);
-                    invoke::void_u32_ptr(fmgr_info as *mut c_void, a.u64s[0], vfn)?;
-                    let rt = invoke::u32_u32(get_func_rettype as *mut c_void, a.u64s[0])?;
+                    invoke::void_u32_ptr(fmgr_info as *mut PgNode, a.u64s[0], vfn)?;
+                    let rt = invoke::u32_u32(get_func_rettype as *mut PgNode, a.u64s[0])?;
                     fd_set(f, FD_SIFTAGGRECFN_VTYPE, rt);
                 }
                 if a.i32s[1] != 0 {
-                    let ea = invoke::ptr_u32(construct_empty_array as *mut c_void, 25)?;
+                    let ea = invoke::ptr_u32(construct_empty_array as *mut PgNode, 25)?;
                     fd_set_ptr(f, FD_SIFTAGGRECFN_EMPTY_PATH, ea);
                 }
                 let fl = crate::plan::host::client::fd_addr(f, FD_SIFTAGGRECFN_FLINFO);
-                invoke::void_u32_ptr(fmgr_info as *mut c_void, a.u64s[1], fl)?;
-                let ec = invoke::ptr(CreateStandaloneExprContext as *mut c_void)?;
+                invoke::void_u32_ptr(fmgr_info as *mut PgNode, a.u64s[1], fl)?;
+                let ec = invoke::ptr(CreateStandaloneExprContext as *mut PgNode)?;
                 let sa = pg::single_slot(desc, 1)?;
                 fd_set_ptr(f, FD_SIFTAGGRECFN_ECONTEXT, ec);
                 fd_set_ptr(f, FD_SIFTAGGRECFN_SLOT, sa);
             }
             13 => {
                 let fa = crate::plan::host::client::fd_addr;
-                let ptrs: [*mut c_void; 23] = [
+                let ptrs: [*mut PgNode; 23] = [
                     fa(f, FD_SIFTAGGRECFN_NCOLS),
                     fa(f, FD_SIFTAGGRECFN_ORD_SLOT),
                     fa(f, FD_SIFTAGGRECFN_KIND_SLOT),
@@ -169,12 +170,12 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
                     fa(f, FD_SIFTAGGRECFN_KEY),
                     field_pointer(f, FD_SIFTAGGRECFN_DESC),
                 ];
-                ptr::copy_nonoverlapping(ptrs.as_ptr(), a.arg1.cast::<*mut c_void>(), 23);
+                ptr::copy_nonoverlapping(ptrs.as_ptr(), a.arg1.cast::<*mut PgNode>(), 23);
             }
             12 => {
                 let doc = invoke::ptr_ptr(
-                    pg_detoast_datum as *mut c_void,
-                    a.u64s[0] as usize as *mut c_void,
+                    pg_detoast_datum as *mut PgNode,
+                    a.u64s[0] as usize as *mut PgNode,
                 )?;
                 let vsz = u32::from_ne_bytes([
                     *doc.cast::<u8>(),
@@ -185,7 +186,7 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
                 let mut val = [0u64; 3]; // SiftAggJsonValue: { text: *const, tlen: u32, value: u64 } -> value at [2]
                 let vt = fd_get(f, FD_SIFTAGGRECFN_VTYPE);
                 let ex = invoke::u32_u32_bool_ptr_u32_ptr_ptr(
-                    sift_agg_json_exception_read as *mut c_void,
+                    sift_agg_json_exception_read as *mut PgNode,
                     vt,
                     1,
                     doc,
@@ -200,7 +201,7 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
             5 => {
                 let sr = fd_ptr(f, FD_SIFTAGGRECFN_RSINFO_SETRESULT);
                 let cnt = if !sr.is_null() {
-                    invoke::u64_ptr(tuplestore_tuple_count as *mut c_void, sr)?
+                    invoke::u64_ptr(tuplestore_tuple_count as *mut PgNode, sr)?
                 } else {
                     0
                 };
@@ -213,7 +214,7 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
                 let sl = fd_ptr(f, FD_SIFTAGGRECFN_SLOT);
                 let ok = !sr.is_null()
                     && invoke::bool_ptr_bool_bool_ptr(
-                        tuplestore_gettupleslot as *mut c_void,
+                        tuplestore_gettupleslot as *mut PgNode,
                         sr,
                         1,
                         0,
@@ -230,20 +231,20 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
                 let sr = fd_ptr(f, FD_SIFTAGGRECFN_RSINFO_SETRESULT);
                 let ec = fd_ptr(f, FD_SIFTAGGRECFN_ECONTEXT);
                 if !sr.is_null() {
-                    invoke::void_ptr(tuplestore_end as *mut c_void, sr)?;
+                    invoke::void_ptr(tuplestore_end as *mut PgNode, sr)?;
                 }
                 fd_set_ptr(
                     f,
                     FD_SIFTAGGRECFN_RSINFO_SETRESULT,
-                    ptr::null_mut::<c_void>(),
+                    ptr::null_mut::<PgNode>(),
                 );
                 inlines::reset_expr_context(ec)?;
             }
             8 => {
                 let ec = fd_ptr(f, FD_SIFTAGGRECFN_ECONTEXT);
                 let sl = fd_ptr(f, FD_SIFTAGGRECFN_SLOT);
-                invoke::void_ptr_bool(FreeExprContext as *mut c_void, ec, 1)?;
-                invoke::void_ptr(ExecDropSingleTupleTableSlot as *mut c_void, sl)?;
+                invoke::void_ptr_bool(FreeExprContext as *mut PgNode, ec, 1)?;
+                invoke::void_ptr(ExecDropSingleTupleTableSlot as *mut PgNode, sl)?;
             }
             4 => pg::record_open(f, a.u64s[0], a.arg1, i64::from(a.i32s[1]), a.arg2)?,
             9 => a.arg0 = pg::record_check(f, a.u64s[0], a.arg1)?,
@@ -267,13 +268,13 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
     a.u64s[0] = u64::from(a.u32s[0]);
     let [p0, p1, p2, p3, p4] = [a.arg0, a.arg1, a.arg2, a.arg3, a.arg4].map(|p| p);
     match k {
-        0 => a.u64s[0] = invoke::u32_ptr_ptr(sift_agg_pgexpr_vec_type as *mut c_void, p0, p1)?,
+        0 => a.u64s[0] = invoke::u32_ptr_ptr(sift_agg_pgexpr_vec_type as *mut PgNode, p0, p1)?,
         1 => {
-            invoke::void_ptr_ptr_ptr(sift_agg_pgexpr_item as *mut c_void, p0, p1, p2)?;
+            invoke::void_ptr_ptr_ptr(sift_agg_pgexpr_item as *mut PgNode, p0, p1, p2)?;
         }
         2 => {
             a.arg0 = invoke::ptr_ptr_ptr_ptr_ptr_ptr(
-                sift_agg_pgexpr_of as *mut c_void,
+                sift_agg_pgexpr_of as *mut PgNode,
                 p0,
                 p1,
                 p2,
@@ -283,7 +284,7 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
         }
         3 => {
             a.arg0 = invoke::ptr_ptr_ptr_ptr_int_ptr(
-                sift_agg_pgexpr_open as *mut c_void,
+                sift_agg_pgexpr_open as *mut PgNode,
                 p0,
                 p1,
                 p2,
@@ -292,16 +293,16 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
             )?
         }
         4 => {
-            invoke::void_ptr_ptr_ptr(sift_agg_pgexpr_eval as *mut c_void, p0, p1, p2)?;
+            invoke::void_ptr_ptr_ptr(sift_agg_pgexpr_eval as *mut PgNode, p0, p1, p2)?;
         }
         5 => {
-            invoke::void_ptr_ptr_ptr_ptr(sift_agg_pgexpr_derive as *mut c_void, p0, p1, p2, p3)?;
+            invoke::void_ptr_ptr_ptr_ptr(sift_agg_pgexpr_derive as *mut PgNode, p0, p1, p2, p3)?;
         }
-        6 => a.u64s[0] = invoke::bool_ptr_ptr(sift_agg_pgexpr_plan_ok as *mut c_void, p0, p1)?,
-        7 => a.u64s[0] = invoke::bool_ptr(sift_agg_pgexpr_exec as *mut c_void, p0)?,
+        6 => a.u64s[0] = invoke::bool_ptr_ptr(sift_agg_pgexpr_plan_ok as *mut PgNode, p0, p1)?,
+        7 => a.u64s[0] = invoke::bool_ptr(sift_agg_pgexpr_exec as *mut PgNode, p0)?,
         8 => {
             a.u64s[0] = invoke::bool_ptr_u32_int_ptr(
-                sift_agg_pgexpr_vars as *mut c_void,
+                sift_agg_pgexpr_vars as *mut PgNode,
                 p0,
                 a.u64s[0],
                 a.i32s[1] as u64,
@@ -310,7 +311,7 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
         }
         9 => {
             a.arg0 = invoke::ptr_ptr_u32_int_ptr(
-                sift_agg_pgexpr_renumber as *mut c_void,
+                sift_agg_pgexpr_renumber as *mut PgNode,
                 p0,
                 a.u64s[0],
                 a.i32s[1] as u64,
@@ -341,7 +342,7 @@ pub(crate) fn pipe_exec(a: &mut requests::PipeExec) -> Result<(), SiftError> {
     match k {
         0 => {
             a.arg0 = invoke::ptr_ptr_ptr_ptr_ptr_int_ptr(
-                sift_agg_pipe_new as *mut c_void,
+                sift_agg_pipe_new as *mut PgNode,
                 p0,
                 p1,
                 p2,
@@ -351,29 +352,29 @@ pub(crate) fn pipe_exec(a: &mut requests::PipeExec) -> Result<(), SiftError> {
             )?
         }
         1 => {
-            invoke::void_ptr_u32(sift_agg_pipe_semi as *mut c_void, p0, a.i32s[1] as u64)?;
+            invoke::void_ptr_u32(sift_agg_pipe_semi as *mut PgNode, p0, a.i32s[1] as u64)?;
         }
         2 => {
-            invoke::void_ptr_ptr(sift_agg_star_attach as *mut c_void, p0, p1)?;
+            invoke::void_ptr_ptr(sift_agg_star_attach as *mut PgNode, p0, p1)?;
         }
         3 => {
-            invoke::void_ptr_ptr_ptr(sift_agg_pipe_run as *mut c_void, p0, p1, p2)?;
+            invoke::void_ptr_ptr_ptr(sift_agg_pipe_run as *mut PgNode, p0, p1, p2)?;
         }
         4 => {
-            invoke::void_ptr_ptr_ptr_ptr(sift_agg_pipe_cells as *mut c_void, p0, p1, p2, p3)?;
+            invoke::void_ptr_ptr_ptr_ptr(sift_agg_pipe_cells as *mut PgNode, p0, p1, p2, p3)?;
         }
         5 => {
-            invoke::void_ptr_ptr_ptr_ptr(sift_agg_pipe_gated as *mut c_void, p0, p1, p2, p3)?;
+            invoke::void_ptr_ptr_ptr_ptr(sift_agg_pipe_gated as *mut PgNode, p0, p1, p2, p3)?;
         }
         7 => {
-            invoke::void_ptr_ptr_ptr_ptr(sift_agg_group_update as *mut c_void, p0, p1, p2, p3)?;
+            invoke::void_ptr_ptr_ptr_ptr(sift_agg_group_update as *mut PgNode, p0, p1, p2, p3)?;
         }
         8 => {
             invoke::void_ptr_ptr_ptr_ptr(a.arg0, p1, p2, p3, p4)?;
         }
-        9 => a.arg0 = invoke::ptr_ptr_int(sift_agg_star_dim as *mut c_void, p0, a.i32s[1] as u64)?,
+        9 => a.arg0 = invoke::ptr_ptr_int(sift_agg_star_dim as *mut PgNode, p0, a.i32s[1] as u64)?,
         10 => {
-            invoke::u32_ptr_ptr_ptr(sift_star_probe as *mut c_void, p0, p1, p2)?;
+            invoke::u32_ptr_ptr_ptr(sift_star_probe as *mut PgNode, p0, p1, p2)?;
         }
         6 => a.arg0 = pg::pipe_filter(a.arg0, a.arg1, a.arg2)?,
         11 => {
@@ -394,11 +395,11 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
     match k {
         0 => {
             a.u64s[0] =
-                invoke::bool_ptr_ptr_ptr_ptr(sift_agg_clause_bind as *mut c_void, p0, p1, p2, p3)?
+                invoke::bool_ptr_ptr_ptr_ptr(sift_agg_clause_bind as *mut PgNode, p0, p1, p2, p3)?
         }
         1 => {
             a.u64s[0] = invoke::bool_ptr_ptr_ptr_ptr_ptr_bool_ptr(
-                sift_agg_clause_make_exec as *mut c_void,
+                sift_agg_clause_make_exec as *mut PgNode,
                 p0,
                 p1,
                 p2,
@@ -410,7 +411,7 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
         }
         2 => {
             a.u64s[0] = invoke::bool_ptr_ptr_ptr_ptr_ptr(
-                sift_agg_clause_make_params as *mut c_void,
+                sift_agg_clause_make_params as *mut PgNode,
                 p0,
                 p1,
                 p2,
@@ -426,7 +427,7 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
                 let ps = if !ex.is_null() {
                     fd_ptr(ex, FD_SIFTAGGEXEC_PS)
                 } else {
-                    ptr::null_mut::<c_void>()
+                    ptr::null_mut::<PgNode>().cast()
                 };
                 if !ps.is_null() {
                     field_pointer(ps, FD_PLANSTATE_STATE)
@@ -448,7 +449,7 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
             [a.arg0, a.arg1] = [qc, pl];
         }
         6 => a.arg0 = prepare_qual(p0, p1)?,
-        7 => a.arg0 = invoke::ptr_ptr_ptr(ExecPrepareExpr as *mut c_void, p0, p1)?,
+        7 => a.arg0 = invoke::ptr_ptr_ptr(ExecPrepareExpr as *mut PgNode, p0, p1)?,
         8 => a.u64s[0] = eval_qual(a.arg0, a.arg1)?,
         9 => {
             pg::eval_switch(a.arg0, a.arg1)?;
@@ -468,7 +469,7 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
                 *vals.cast::<u64>().add(a.i32s[1] as usize) = a.u64s[1];
                 *nulls.cast::<bool>().add(a.i32s[1] as usize) = a.i32s[2] != 0;
             }
-            let vs = invoke::ptr_ptr(ExecStoreVirtualTuple as *mut c_void, p0)?;
+            let vs = invoke::ptr_ptr(ExecStoreVirtualTuple as *mut PgNode, p0)?;
             fd_set_ptr(a.arg1, FD_EXPRCONTEXT_ECXT_INNERTUPLE, vs);
         }
         5 => a.arg0 = pg::extra_slot(a.arg0, a.arg1)?,
@@ -476,9 +477,9 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn prepare_qual(expr: *mut c_void, estate: *mut c_void) -> Result<*mut c_void, SiftError> {
-    invoke::ptr_ptr_ptr(ExecPrepareQual as *mut c_void, expr, estate)
+pub fn prepare_qual(expr: *mut PgNode, estate: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    invoke::ptr_ptr_ptr(ExecPrepareQual as *mut PgNode, expr, estate)
 }
-pub fn eval_qual(expr: *mut c_void, context: *mut c_void) -> Result<u64, SiftError> {
+pub fn eval_qual(expr: *mut PgNode, context: *mut PgNode) -> Result<u64, SiftError> {
     pg::exec_qual(expr, context, ptr::null_mut())
 }

@@ -4,7 +4,6 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::digest::{CompactLineageHdr, CompactLineageSrc};
 use sift_f2_compact::visit::CompactVisit;
-use sift_pg_base::zero::FromZeros;
 const CLNG_HDR_BYTES: usize = 56;
 const CLNG_SRC_BYTES: usize = 40;
 const CLNG_GRAN_BYTES: usize = 16;
@@ -71,7 +70,6 @@ pub struct CSiftTransformPreaggCorrs {
     pub payload_bytes: u32,
     pub _pad2: u32,
 }
-sift_pg_base::from_zeros!(CSiftTransformPreaggCorrs);
 const _: () = assert!(core::mem::size_of::<CSiftCompactLineageHdr>() == 56);
 const _: () = assert!(core::mem::size_of::<CSiftCompactLineageView>() == 120);
 const _: () = assert!(core::mem::size_of::<CSiftLineageLogHdr>() == 16);
@@ -80,30 +78,24 @@ const _: () = assert!(core::mem::size_of::<CSiftLineageEvent>() == 96);
 const _: () = assert!(core::mem::size_of::<CSiftLineageLog>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftTransformPreaggCorrs>() == 48);
 unsafe extern "C" {
-    pub(crate) fn sift_f2_pg_xform_read_root_try(
-        rel: *mut HostRel,
-        rv_out: *mut CSiftTransformRootView,
-        ok_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(crate) fn sift_f2_pg_xform_root_free(rv: *mut CSiftTransformRootView);
-    pub(crate) fn sift_f2_pg_ledger_has_src_try(
-        prev: *const c_void,
-        src_gen: u64,
-        has_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(crate) fn sift_f2_pg_xform_visit(tag: core::ffi::c_int);
+}
+sift_pg_base::pg_status! {
+    pub(crate) fn sift_f2_pg_xform_read_root_try(rel: *mut HostRel, rv_out: *mut CSiftTransformRootView, ok_out: *mut bool);
+    pub(crate) fn sift_f2_pg_ledger_has_src_try(prev: *const c_void, src_gen: u64, has_out: *mut bool);
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_u64set_add_try(
-    set: *mut c_void,
+    set: *mut sift_abi::handles::SiftU64Set,
     val: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     (unsafe {
         crate::f2::storage::compact::runner::xform_lineage_api::sift_f2_pg_u64set_add_try(
-            set, val, err,
+            set.cast(),
+            val,
+            err,
         )
     }) as SiftStatus
 }
@@ -383,12 +375,12 @@ impl ResolveHost for PgResolveHost {
 }
 #[derive(Debug)]
 pub struct SiftRsXformResolvePreaggArgs {
-    pub base_rel: *mut c_void,
+    pub base_rel: *mut sift_abi::HostRel,
     pub part_gen: u64,
     pub header_blk: u32,
     pub ngranules: u32,
     pub nrows: u64,
-    pub part: *const c_void,
+    pub part: *const sift_abi::handles::SiftPart,
     pub previous: *const c_void,
     pub out_view: *mut CSiftCompactLineageView,
     pub ok_out: *mut bool,
@@ -470,7 +462,7 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
     }
 }
 pub unsafe fn sift_rs_xform_source_gens(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     part_gen: u64,
     gens_set: *mut c_void,
@@ -491,7 +483,7 @@ pub unsafe fn sift_rs_xform_source_gens(
         };
         for g in gens {
             let mut eb = SiftErrBuf::default();
-            let st = sift_f2_pg_u64set_add_try(gens_set, g, &mut eb);
+            let st = sift_f2_pg_u64set_add_try(gens_set.cast(), g, &mut eb);
             sift_pg_base::pg::error::check_status(st, &eb)?;
         }
         *ok_out = true;
@@ -507,7 +499,7 @@ pub unsafe fn sift_rs_xform_to_scope_log(
         let (Some(lo), Some(ok)) = (log_out.as_mut(), ok_out.as_mut()) else {
             return Err(invalid_err("null to_scope_log arg"));
         };
-        *lo = FromZeros::new_zeroed();
+        *lo = core::mem::zeroed();
         *ok = false;
         let mut host = PgResolveHost {
             rel,
@@ -607,7 +599,7 @@ pub unsafe fn sift_rs_xform_has_folded(
     Ok(())
 }
 pub unsafe fn sift_rs_xform_read_preagg_corrs(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     part_gen: u64,
     previous: *const c_void,
     out: *mut CSiftTransformPreaggCorrs,
@@ -617,7 +609,7 @@ pub unsafe fn sift_rs_xform_read_preagg_corrs(
         if out.is_null() || ok_out.is_null() {
             return Err(invalid_err("null read_preagg_corrs arg"));
         }
-        *out = FromZeros::new_zeroed();
+        *out = core::mem::zeroed();
         *ok_out = false;
         let mut host = PgResolveHost {
             rel: base_rel.cast(),

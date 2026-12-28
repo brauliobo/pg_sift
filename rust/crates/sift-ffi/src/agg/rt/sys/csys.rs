@@ -5,7 +5,9 @@ pub const SYS_CSYS: SysCsysHooks = SysCsysHooks {
     sift_dsm_note_mapped_bytes: crate::sys::csys::shm_dsmreg::sift_dsm_note_mapped_bytes,
     sift_store_ops_any: crate::sys::csys::store::sift_store_ops_any,
     sift_store_ops_at: {
-        extern "C" fn sift_store_ops_at(a0: core::ffi::c_int) -> *const core::ffi::c_void {
+        extern "C" fn sift_store_ops_at(
+            a0: core::ffi::c_int,
+        ) -> *const sift_abi::handles::SiftStoreOps {
             crate::sys::csys::store::sift_store_ops_at(a0).cast()
         }
         sift_store_ops_at
@@ -14,14 +16,14 @@ pub const SYS_CSYS: SysCsysHooks = SysCsysHooks {
     sift_store_ops_may_own: crate::sys::csys::store::sift_store_ops_may_own,
     sift_store_table_col_exact: crate::sys::csys::store_qual::sift_store_table_col_exact,
     sift_vis_end: {
-        unsafe extern "C" fn sift_vis_end(a0: *mut core::ffi::c_void) {
+        unsafe extern "C" fn sift_vis_end(a0: *mut sift_abi::handles::SiftVis) {
             unsafe { crate::sys::csys::vis::sift_vis_end(a0.cast()) }
         }
         sift_vis_end
     },
     sift_vis_begin: {
         unsafe extern "C" fn sift_vis_begin(
-            a0: *mut core::ffi::c_void,
+            a0: *mut sift_abi::handles::SiftVis,
             a1: *mut sift_abi::HostRel,
             a2: *mut sift_abi::HostSnap,
             a3: *mut sift_abi::HostRel,
@@ -46,9 +48,9 @@ pub const SYS_CSYS: SysCsysHooks = SysCsysHooks {
     },
     sift_vis_fetch: {
         unsafe extern "C" fn sift_vis_fetch(
-            a0: *mut core::ffi::c_void,
+            a0: *mut sift_abi::handles::SiftVis,
             a1: *mut core::ffi::c_void,
-            a2: *mut core::ffi::c_void,
+            a2: *mut sift_abi::HostSlot,
         ) -> bool {
             unsafe { crate::sys::csys::vis_entry::sift_vis_fetch(a0.cast(), a1, a2.cast()) }
         }
@@ -56,7 +58,7 @@ pub const SYS_CSYS: SysCsysHooks = SysCsysHooks {
     },
     sift_vis_filter_page: {
         unsafe extern "C" fn sift_vis_filter_page(
-            a0: *mut core::ffi::c_void,
+            a0: *mut sift_abi::handles::SiftVis,
             a1: u32,
             a2: *mut u64,
         ) -> core::ffi::c_int {

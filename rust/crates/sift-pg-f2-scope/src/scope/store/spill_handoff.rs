@@ -62,14 +62,15 @@ struct SiftLz4Footer {
     raw_len: u64,
     dir_off: u64,
 }
+use super::pg_leaf::sift_pg_fs_create as sift_f2b_hook_fs_create;
+use super::pg_leaf::sift_pg_fs_open as sift_f2b_hook_fs_open;
+use super::pg_leaf::sift_pg_mcxt_allocated as sift_f2b_hook_mcxt_allocated;
 use super::pg_leaf::{
     sift_f2b_hook_handoff_has_offsets, sift_f2b_hook_handoff_log_consumed,
     sift_f2b_hook_handoff_log_read, sift_f2b_hook_handoff_log_write, sift_f2b_hook_spill_append,
     sift_f2b_hook_spill_finish_lz4, sift_f2b_hook_spill_free, sift_f2b_hook_spill_init,
     sift_f2b_hook_spill_open_lz4, sift_f2b_hook_spill_raw_len, sift_f2b_hook_spill_read,
-    sift_f2b_hook_spill_set_prefix, sift_pg_fs_create as sift_f2b_hook_fs_create,
-    sift_pg_fs_open as sift_f2b_hook_fs_open,
-    sift_pg_mcxt_allocated as sift_f2b_hook_mcxt_allocated,
+    sift_f2b_hook_spill_set_prefix,
 };
 pub(crate) unsafe fn sift_rs_f2b_lz4w_init(
     w: *mut c_void,
@@ -86,13 +87,11 @@ pub(crate) unsafe fn sift_rs_f2b_lz4w_init(
     );
     status_to_err(st, &eb)
 }
-pub(crate) use super::pg_leaf::{
-    sift_f2b_hook_spill_append as sift_rs_f2b_lz4w_write,
-    sift_f2b_hook_spill_finish_lz4 as sift_rs_f2b_lz4w_finish,
-    sift_f2b_hook_spill_free as sift_rs_f2b_lz4r_close,
-    sift_f2b_hook_spill_open_lz4 as sift_rs_f2b_lz4r_open,
-    sift_f2b_hook_spill_read as sift_rs_f2b_lz4r_read,
-};
+pub(crate) use super::pg_leaf::sift_f2b_hook_spill_append as sift_rs_f2b_lz4w_write;
+pub(crate) use super::pg_leaf::sift_f2b_hook_spill_finish_lz4 as sift_rs_f2b_lz4w_finish;
+pub(crate) use super::pg_leaf::sift_f2b_hook_spill_free as sift_rs_f2b_lz4r_close;
+pub(crate) use super::pg_leaf::sift_f2b_hook_spill_open_lz4 as sift_rs_f2b_lz4r_open;
+pub(crate) use super::pg_leaf::sift_f2b_hook_spill_read as sift_rs_f2b_lz4r_read;
 /* ---- handoff.c ---- */
 pub(crate) unsafe fn sift_handoff_writer_init(
     w: *mut CSiftHandoffWriter,
@@ -176,18 +175,22 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_write(
         if take == len {
             return Ok(());
         }
-        let lz4_ptr = w.lz4.as_mut_ptr().cast::<c_void>();
+        let lz4_ptr = w.lz4.as_mut_ptr().cast::<u8>();
         let inline_dir = !sift_f2b_hook_handoff_has_offsets(lz4_ptr.cast());
         if w.file.is_null() {
             host_result!(sift_f2b_hook_fs_create(w.mcxt, w.fs, w.name, &mut w.file))?;
-            host_result!(sift_f2b_hook_spill_init(lz4_ptr, w.file, w.mcxt))?;
+            host_result!(sift_f2b_hook_spill_init(lz4_ptr.cast(), w.file, w.mcxt))?;
             if w.shm_len > 0 {
                 sift_f2b_hook_spill_set_prefix(lz4_ptr.cast(), w.shm, w.shm_len);
-                host_result!(sift_f2b_hook_spill_append(lz4_ptr, w.shm.cast(), w.shm_len))?;
+                host_result!(sift_f2b_hook_spill_append(
+                    lz4_ptr.cast(),
+                    w.shm.cast(),
+                    w.shm_len
+                ))?;
             }
         }
         sift_pg_base::host_result!(sift_f2b_hook_spill_append(
-            lz4_ptr,
+            lz4_ptr.cast(),
             bytes.add(take as usize).cast(),
             len - take
         ))?;
@@ -243,7 +246,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_reader_open(
             return Ok(());
         }
         host_result!(sift_f2b_hook_fs_open(fs, name, &mut r.file))?;
-        let lz4_ptr = r.lz4.as_mut_ptr().cast::<c_void>();
+        let lz4_ptr = r.lz4.as_mut_ptr().cast();
         host_result!(sift_f2b_hook_spill_open_lz4(lz4_ptr, r.file, len.disk_len))?;
         sift_f2b_hook_spill_set_prefix(lz4_ptr.cast(), shm, len.shm_len);
         sift_f2b_hook_handoff_log_read(r_ptr, name);
@@ -261,7 +264,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_read(
     r_ptr: *mut CSiftHandoffReader,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let r = &mut *r_ptr;
@@ -273,7 +276,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_read(
             r.lz4.as_mut_ptr().cast(),
             off,
             len,
-            dst
+            dst.cast()
         ))
     }
 }

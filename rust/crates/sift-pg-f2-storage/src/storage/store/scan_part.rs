@@ -1,5 +1,6 @@
+use super::op_dispatch::cmap_direct_col as sift_cmap_direct_col;
+use super::op_dispatch::pdel_has as sift_pdel_idx_has;
 use super::op_dispatch::pdel_may_hit as sift_pdel_idx_may_hit_granule;
-use super::op_dispatch::{cmap_direct_col as sift_cmap_direct_col, pdel_has as sift_pdel_idx_has};
 use super::scan_filter::{store_filter_part_init, store_granule_prune_impl};
 use super::scan_rows::{granule_batch, part_order_granules};
 use super::scan_views::{store_part_dicts_answer, store_scan_init_phys};
@@ -573,7 +574,7 @@ pub(crate) fn granule_load(p: *mut CSiftStorePart, g: u32) -> Result<bool, SiftE
             ptr::null::<u64>()
         } else {
             let rm_rows = super::op_dispatch_scan::row_mask(
-                o.row_mask.cast_mut(),
+                o.row_mask.cast_mut().cast(),
                 (*(*p).d).part_gen,
                 u64::from(g),
             )?;

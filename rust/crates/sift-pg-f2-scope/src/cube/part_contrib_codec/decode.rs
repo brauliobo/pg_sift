@@ -336,7 +336,7 @@ pub(crate) unsafe fn load_cold(
                     old,
                     r,
                     old_ord,
-                    ptr::from_mut(&mut si).cast::<c_void>(),
+                    ptr::from_mut(&mut si).cast(),
                     &mut ok,
                     err,
                 );

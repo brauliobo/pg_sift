@@ -3,7 +3,6 @@ use crate::f2::engines::CVacPartInput;
 use crate::host::{sift_f2_pin_unhold, sift_f2s_lineage_has_consumers};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_col::gran::chunk_api::sift_part_read_vers;
 use sift_pg_core::sys::runtime::spool::{
     CSiftSpoolPool, sift_spool_close, sift_spool_len, sift_spool_pool, sift_spool_read,
@@ -62,12 +61,11 @@ use crate::host::{
     sift_vacuum_say_deferred, sift_worker_paced, sift_xid_horizon_init, sift_xid_horizon_status,
     store_open_impl,
 };
+use crate::leaf::CSiftF2PgIo;
 use crate::leaf::am::{CSiftVacRuns, sift_vac_runs_add, sift_vac_runs_finish};
 pub use crate::leaf::vac::io::*;
 pub use crate::leaf::vac::io_run::*;
-use crate::leaf::{
-    CSiftF2PgIo, c_op, d_op, d2_op, hold_pin_try, sift_f2_pg_rel_info, sift_f2_pg_xid_flags,
-};
+use crate::leaf::{c_op, d_op, d2_op, hold_pin_try, sift_f2_pg_rel_info, sift_f2_pg_xid_flags};
 use crate::lock::api::sift_tbl_rowlock_vacuum_mxid;
 use crate::lock::tier1::sift_tbl_rowlock_clear_lockers;
 use crate::types::{
@@ -76,7 +74,7 @@ use crate::types::{
     sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_UNFROZEN};
@@ -107,14 +105,15 @@ const PROGRESS_VACUUM_PHASE_FINAL_CLEANUP: u32 = 6;
 const PROGRESS_VACUUM_PHASE_TRUNCATE: u32 = 5;
 use sift_pg_base::abi::consts_shared::SIFT_JOB_VACUUM;
 use sift_pg_base::pg::externs::sift_fsm_scanned_here;
-struct VacCtx {
+#[allow(missing_debug_implementations)]
+pub struct VacCtx {
     cx: *mut sift_abi::HostMemCtx,
     rel: *mut HostRel,
-    indexes: *mut *mut c_void,
+    indexes: *mut *mut sift_abi::HostRel,
     nindexes: c_int,
-    stats: *mut *mut c_void,
-    strategy: *mut c_void,
-    rs_batch: *mut c_void,
+    stats: *mut *mut sift_abi::handles::IndexBulkDeleteResult,
+    strategy: *mut sift_abi::handles::BufferAccessStrategyData,
+    rs_batch: *mut sift_table_am::ddl_vac_engine::F2VacDeadBatch,
     parts_done: c_int,
     parts_total: c_int,
     nblocks: u32,
@@ -197,7 +196,7 @@ pub fn vac_compact_dead_due(nd: u64, nr: u64, ds: f64) -> bool {
 }
 #[derive(Debug)]
 pub struct VacPartInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub d_p: *const c_void,
+    pub d_p: *const CSiftPartDesc,
     pub lv: &'a0 mut u8,
     pub fl: &'a1 mut u32,
     pub ef: &'a2 mut u32,
@@ -284,9 +283,9 @@ fn vc_flush(vc: &mut VacCtx, prep: *const c_void) -> Result<bool, SiftError> {
             p1: vc.indexes.cast(),
             p2: vc.stats.cast(),
             p3: ptr::from_mut(&mut orphans).cast(),
-            p4: vc.rs_batch,
+            p4: vc.rs_batch.cast(),
             cp0: prep,
-            cp1: vc.strategy,
+            cp1: vc.strategy.cast(),
             a: vc.nindexes as u32,
             u0: vc_max_b() / 2,
             ..Default::default()
@@ -364,7 +363,7 @@ fn vc_slab_old(rel: *mut HostRel, pid: u64, hd: u32, mut lo: u64) -> Result<u64,
 }
 fn vc_part_old(rel: *mut HostRel, e: &CSiftPartitionEntry, mut lo: u64) -> Result<u64, SiftError> {
     unsafe {
-        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
+        let mut tv: CSiftPartTailView = zeroed();
         part_tail_read_inner(
             rel,
             &*ptr::from_ref(e).cast::<SiftPartitionEntry>(),
@@ -377,8 +376,8 @@ fn vc_part_old(rel: *mut HostRel, e: &CSiftPartitionEntry, mut lo: u64) -> Resul
             sift_rs_col_delta_min_xid(rel, ptr::from_ref(e).cast(), &mut cd_min)?;
             lo = fx_older(lo, cd_min);
         }
-        let mut cur: CSiftSourceCursor = FromZeros::new_zeroed();
-        let mut pg: CSiftSourcePage = FromZeros::new_zeroed();
+        let mut cur: CSiftSourceCursor = zeroed();
+        let mut pg: CSiftSourcePage = zeroed();
         sift_source_begin(&mut cur, ptr::from_ref(e).cast());
         while sift_source_next(rel, ptr::from_ref(e).cast(), &mut cur, &mut pg) {
             for j in 0..pg.n as usize {
@@ -493,7 +492,7 @@ fn vc_cmp_planned(
     }: VcCmpPlannedArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
+        let mut e: CSiftPartitionEntry = zeroed();
         let mut found = false;
         sift_r3_del_manifest_find_entry_try(
             r.cast(),
@@ -520,7 +519,7 @@ fn vc_cmp_planned(
         let mut ng = 0i32;
         let gr = sift_compact_plan_rewrites_cut(
             pts.as_ptr().cast(),
-            pts.len() as i32,
+            pts.len() as c_int,
             bf,
             nb,
             bud,
@@ -602,7 +601,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
             let bdg = sift_f2_step_budget();
             let cand = vr.entries[idx];
             host_result!(sift_f2_pg_vac_delay_point_try())?;
-            let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
+            let mut tv: CSiftPartTailView = zeroed();
             part_tail_read_inner(
                 vr.rel,
                 &*ptr::from_ref(&cand).cast::<SiftPartitionEntry>(),
@@ -660,7 +659,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
             }
             let _ = sift_dv_consolidate(vr.rel, cand.part_id, cand.key_lo.as_ptr());
             if !sift_maint_step_spent(bdg) && tv.has_col_delta {
-                let mut gc: CSiftColDeltaGc = FromZeros::new_zeroed();
+                let mut gc: CSiftColDeltaGc = zeroed();
                 sift_rs_col_delta_gc(
                     vr.rel,
                     cand.part_id,
@@ -669,7 +668,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                     &mut gc,
                 )?;
             }
-            let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
+            let mut e: CSiftPartitionEntry = zeroed();
             let mut found = false;
             sift_r3_del_manifest_find_entry_try(
                 vr.rel,
@@ -679,8 +678,8 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                 &mut found,
             )?;
             if found {
-                let mut cur: CSiftSourceCursor = FromZeros::new_zeroed();
-                let mut pg: CSiftSourcePage = FromZeros::new_zeroed();
+                let mut cur: CSiftSourceCursor = zeroed();
+                let mut pg: CSiftSourcePage = zeroed();
                 sift_source_begin(&mut cur, ptr::from_ref(&e).cast());
                 while !sift_maint_step_spent(bdg)
                     && sift_source_next(vr.rel, ptr::from_ref(&e).cast(), &mut cur, &mut pg)
@@ -709,7 +708,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                             let mut rs = vec![0u16; SIFT_GRANULE_ROWS];
                             let mut xm = vec![0u32; SIFT_GRANULE_ROWS];
                             let mut dvx = vec![0u32; SIFT_GRANULE_ROWS];
-                            let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
+                            let mut hc: CXidHorizonCache = zeroed();
                             let old_x = vr.old_fx as u32;
                             let nx = sift_f2d_read_next_fxid();
                             let hfx = vac_cutoff_allowable(nx, old_x);
@@ -757,9 +756,9 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                                     };
                                     nn = sift_rs_f2_vac_select_dead(SiftRsF2VacSelectDeadArgs {
                                         nrows: gd.nrows,
-                                        frz,
-                                        sgl,
-                                        sab,
+                                        frz: frz,
+                                        sgl: sgl,
+                                        sab: sab,
                                         dv_rows: opt_slice(dv_rows, dv_n.max(0) as usize),
                                         dv_xmaxs: opt_slice(
                                             if dvg.is_null() {
@@ -775,7 +774,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                                         } else {
                                             xm.as_ptr()
                                         },
-                                        old_x,
+                                        old_x: old_x,
                                         did_commit: vc_did_commit_cb,
                                         xmin_aborted: vc_xmin_aborted_cb,
                                         cb_ctx: ptr::from_mut(&mut hc).cast(),
@@ -816,7 +815,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                                 )?;
                                 host_result!(sift_f2_pg_vac_delay_point_try())?;
                             }
-                            sift_f2_pin_unhold(pin_held);
+                            sift_f2_pin_unhold(pin_held.cast());
                         }
                         vr.vc.parts_done += 1;
                         let ds = vr.vc.parts_done.min(vr.vc.parts_total) * VAC_PROGRESS_STEPS;

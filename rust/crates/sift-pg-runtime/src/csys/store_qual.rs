@@ -54,7 +54,7 @@ pub unsafe extern "C" fn sift_store_table_col_exact(schema: *const c_void, attno
         return false;
     }
     let mut info = CTableColInfo::default();
-    unsafe { sift_qual_host_col_info(schema, attno, &mut info) };
+    unsafe { sift_qual_host_col_info(schema.cast(), attno, &mut info) };
     info.holds
         && (info.flags & SIFT_COLD_LOSSY) == 0
         && info.lanes <= 1
@@ -124,18 +124,21 @@ pub(crate) unsafe fn sift_rs_store_table_operand_exact(
         SiftStatus::Ok
     }
 }
-fn table_column(schema: *const c_void, node: *mut sift_abi::PgNode) -> i16 {
+fn table_column(
+    schema: *const sift_abi::handles::SiftColSchema,
+    node: *mut sift_abi::PgNode,
+) -> i16 {
     unsafe {
         let (mut is_var, mut levelsup, mut attno) = (false, 0u32, 0i16);
         sift_qual_host_strip_var(node, &mut is_var, &mut levelsup, &mut attno);
-        if !is_var || levelsup != 0 || !sift_store_table_col_exact(schema, attno) {
+        if !is_var || levelsup != 0 || !sift_store_table_col_exact(schema.cast(), attno) {
             return 0;
         }
         attno
     }
 }
 fn table_compare(
-    schema: *const c_void,
+    schema: *const sift_abi::handles::SiftColSchema,
     op: *mut sift_abi::PgNode,
     out: *mut *mut sift_abi::PgNode,
     err: &mut SiftErrBuf,
@@ -194,7 +197,7 @@ fn table_compare(
     }
 }
 fn table_in_list(
-    schema: *const c_void,
+    schema: *const sift_abi::handles::SiftColSchema,
     sa: *mut sift_abi::PgNode,
     out: *mut *mut sift_abi::PgNode,
     err: &mut SiftErrBuf,
@@ -245,7 +248,7 @@ fn table_in_list(
     }
 }
 fn table_null_test(
-    schema: *const c_void,
+    schema: *const sift_abi::handles::SiftColSchema,
     nt: *mut sift_abi::PgNode,
     out: *mut *mut sift_abi::PgNode,
     err: &mut SiftErrBuf,
@@ -261,7 +264,7 @@ fn table_null_test(
     }
 }
 pub(crate) unsafe fn sift_rs_store_table_qual(
-    schema: *const c_void,
+    schema: *const sift_abi::handles::SiftColSchema,
     clause: *mut sift_abi::PgNode,
     out: *mut *mut sift_abi::PgNode,
     err: &mut SiftErrBuf,

@@ -1,6 +1,5 @@
 use crate::consts::MIRROR_MAGIC;
 use crate::guard::opt_slice;
-use core::ffi::c_void;
 use core::slice;
 const MIRROR_HDR_SIZE: usize = 24;
 const MIRROR_RANGE_SIZE: usize = 16;
@@ -58,7 +57,7 @@ fn read_range(blk: &[u8], i: u32) -> MirrorRangeC {
     }
 }
 /// Multiplicative word hash of a segment mirror block (`seg_mirror_sum`).
-pub unsafe fn seg_mirror_sum(data: *const c_void, len: usize) -> u64 {
+pub unsafe fn seg_mirror_sum(data: *const u8, len: usize) -> u64 {
     let bytes = unsafe { opt_slice(data.cast::<u8>(), len) };
     sift_f1_store::seg_blocks::seg_mirror_sum(bytes)
 }

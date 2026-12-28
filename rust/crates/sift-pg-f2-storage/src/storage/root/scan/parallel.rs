@@ -3,7 +3,7 @@ use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 #[derive(Default)]
 #[repr(C)]
 pub(super) struct PreparedScan {
-    pub(super) irel: *mut c_void,
+    pub(super) irel: *mut sift_abi::HostRel,
     pub(super) snap: *mut HostSnap,
     pub(super) scan_s: *mut c_void,
     pub(super) f: *mut c_void,
@@ -17,30 +17,20 @@ pub(super) struct PreparedScan {
     pub(super) npreds: i32,
     pub(super) heard_xmin: u64,
 }
-unsafe extern "C" {
+sift_pg_base::pg_status! {
     pub(super) fn f2e_parallel_wanted(
         rel: *mut HostRel,
-        scan: *mut c_void,
+        scan: *mut sift_abi::HostIndexScan,
         entry: *mut c_void,
         tail: *mut c_void,
-        desc: *mut c_void,
+        desc: *mut sift_abi::PgTupleDesc,
         wanted: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn f2e_parallel_prepare(
-        scan: *mut c_void,
-        prepared: *mut PreparedScan,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn f2e_parallel_finish(
-        shared: *mut c_void,
-        data: *mut *mut c_void,
-        words: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    );
+    pub(super) fn f2e_parallel_prepare(scan: *mut sift_abi::HostIndexScan, prepared: *mut PreparedScan);
+    pub(super) fn f2e_parallel_finish(shared: *mut c_void, data: *mut *mut core::ffi::c_char, words: *mut u32);
     pub(super) fn f2e_parallel_units(
         rel: *mut HostRel,
-        scan: *mut c_void,
+        scan: *mut sift_abi::HostIndexScan,
         snapshot: *mut HostSnap,
         staged: *const u64,
         n: i32,
@@ -53,24 +43,9 @@ unsafe extern "C" {
         arg: *mut c_void,
         magic: u64,
         shared: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn f2e_parallel_spans(
-        rel: *mut HostRel,
-        scan: *mut c_void,
-        metadata: *mut c_void,
-        desc: *mut c_void,
-        part_id: u32,
-        count: *mut i32,
-        items: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn f2e_parallel_append(
-        shared: *mut c_void,
-        tail: *mut c_void,
-        offset: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    );
+    pub(super) fn f2e_parallel_spans(rel: *mut HostRel, scan: *mut sift_abi::HostIndexScan, metadata: *mut c_void, desc: *mut sift_abi::PgTupleDesc, part_id: u32, count: *mut i32, items: *mut *mut u32);
+    pub(super) fn f2e_parallel_append(shared: *mut c_void, tail: *mut c_void, offset: *mut u32);
     pub(super) fn f2e_stream_visit(
         visit: *mut c_void,
         arg: *mut c_void,
@@ -78,37 +53,15 @@ unsafe extern "C" {
         entry: *mut c_void,
         tail: *mut c_void,
         version: u64,
-        desc: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn f2e_stream_match(
-        matches: *mut c_void,
-        entry: *mut c_void,
-        arg: *mut c_void,
-        matched: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn f2e_stream_delta(
-        rel: *mut HostRel,
-        tail: *mut c_void,
-        part_id: u32,
-        version: u64,
-        data: *mut *mut c_void,
-        length: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn f2e_stream_note(tail: *mut c_void, matched: bool);
-    pub(super) fn f2e_stream_begin(
-        caller: *mut HostMemCtx,
-        stream: *mut *mut HostMemCtx,
-        part: *mut *mut c_void,
-        recovery: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn f2e_stream_emit(
-        emit: *mut c_void,
-        arg: *mut c_void,
-        plan: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+        desc: *mut sift_abi::PgTupleDesc,
+    );
+    pub(super) fn f2e_stream_match(matches: *mut c_void, entry: *mut c_void, arg: *mut c_void, matched: *mut bool);
+    pub(super) fn f2e_stream_delta(rel: *mut HostRel, tail: *mut c_void, part_id: u32, version: u64, data: *mut *mut core::ffi::c_char, length: *mut u32);
+}
+unsafe extern "C" {
+    pub(super) fn f2e_stream_note(tail: *mut sift_abi::handles::SiftPartTailView, matched: bool);
+}
+sift_pg_base::pg_status! {
+    pub(super) fn f2e_stream_begin(caller: *mut HostMemCtx, stream: *mut *mut HostMemCtx, part: *mut *mut sift_abi::HostMemCtx, recovery: *mut bool);
+    pub(super) fn f2e_stream_emit(emit: *mut c_void, arg: *mut c_void, plan: *mut sift_abi::handles::Plan);
 }

@@ -138,7 +138,7 @@ unsafe fn stamp_of_page(page: *const u8, blk: u32) -> CPageStamp {
 struct PendingProbe {
     rel: *mut HostRel,
     part_id: u32,
-    rs: *mut c_void,
+    rs: *mut u8,
     nresult: c_int,
     pair: [CPendDelRec; 2],
 }
@@ -228,7 +228,7 @@ fn pd_next_impl(p: &mut PendingProbe) -> c_int {
         }
     }
 }
-pub unsafe fn sift_pend_del_log_newest(l: *const c_void, tid: u64) -> c_int {
+pub unsafe fn sift_pend_del_log_newest(l: *const u8, tid: u64) -> c_int {
     unsafe {
         let log = &mut *l.cast_mut().cast::<PendDelLogRs>();
         if let Some(p) = log.probe.as_mut() {
@@ -238,7 +238,7 @@ pub unsafe fn sift_pend_del_log_newest(l: *const c_void, tid: u64) -> c_int {
         log.ix.newest_pd(log.deletes, tid & SIFT_PD_TID_MASK)
     }
 }
-pub unsafe fn sift_pend_del_log_prev(l: *const c_void, i: c_int) -> c_int {
+pub unsafe fn sift_pend_del_log_prev(l: *const u8, i: c_int) -> c_int {
     unsafe {
         let log = &mut *l.cast_mut().cast::<PendDelLogRs>();
         if let Some(p) = log.probe.as_mut() {
@@ -247,14 +247,14 @@ pub unsafe fn sift_pend_del_log_prev(l: *const c_void, i: c_int) -> c_int {
         log.ix.prev_pd(log.deletes, i)
     }
 }
-pub unsafe fn sift_pend_del_log_count(l: *const c_void) -> c_int {
+pub unsafe fn sift_pend_del_log_count(l: *const u8) -> c_int {
     let log = unsafe { &*l.cast::<PendDelLogRs>() };
     if let Some(p) = log.probe.as_ref() {
         return p.nresult;
     }
     log.n
 }
-pub unsafe fn sift_pend_del_log_rec(l: *const c_void, i: c_int) -> *const CPendDelRec {
+pub unsafe fn sift_pend_del_log_rec(l: *const u8, i: c_int) -> *const CPendDelRec {
     unsafe {
         let log = &*l.cast::<PendDelLogRs>();
         if let Some(p) = log.probe.as_ref() {
@@ -263,7 +263,7 @@ pub unsafe fn sift_pend_del_log_rec(l: *const c_void, i: c_int) -> *const CPendD
         log.deletes.add(i as usize)
     }
 }
-pub unsafe fn sift_col_delta_log_newest(l: *const c_void, tid: u64) -> c_int {
+pub unsafe fn sift_col_delta_log_newest(l: *const u8, tid: u64) -> c_int {
     unsafe {
         let log = &*l.cast::<ColDeltaLogRs>();
         if log.n == 0 {
@@ -273,13 +273,13 @@ pub unsafe fn sift_col_delta_log_newest(l: *const c_void, tid: u64) -> c_int {
         }
     }
 }
-pub unsafe fn sift_col_delta_log_prev(l: *const c_void, i: c_int) -> c_int {
+pub unsafe fn sift_col_delta_log_prev(l: *const u8, i: c_int) -> c_int {
     unsafe {
         let log = &*l.cast::<ColDeltaLogRs>();
         log.ix.prev_cd(log.headers, i)
     }
 }
-pub unsafe fn sift_col_delta_log_hdr(l: *const c_void, i: c_int) -> *const CSiftColDeltaEntryHdr {
+pub unsafe fn sift_col_delta_log_hdr(l: *const u8, i: c_int) -> *const CSiftColDeltaEntryHdr {
     unsafe {
         let log = &*l.cast::<ColDeltaLogRs>();
         log.headers.add(i as usize)
@@ -331,7 +331,7 @@ struct CacheCxState {
     gc_fu_cx: *mut HostMemCtx,
     gc_b_cx: *mut HostMemCtx,
     gc_bu_cx: *mut HostMemCtx,
-    gc_bu_blk: *mut c_void,
+    gc_bu_blk: *mut u8,
 }
 sift_pg_base::pg_backend_local! {
 static CACHE_CX: Cell<CacheCxState> = const {
@@ -373,7 +373,7 @@ fn ensure_gc_inval() {
         CACHE_CX.set(s);
     }
 }
-fn init_cache_kind(name: &core::ffi::CStr, kind: &CCacheKind, with_inval: bool) -> *mut c_void {
+fn init_cache_kind(name: &core::ffi::CStr, kind: &CCacheKind, with_inval: bool) -> *mut u8 {
     unsafe {
         let mut cx = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
@@ -401,7 +401,7 @@ unsafe fn make_unkept_cx(
 }
 unsafe fn pin_key_base(
     rel: *mut HostRel,
-    pin: *mut c_void,
+    pin: *mut u8,
     uc: &mut bool,
     rh: *mut u32,
 ) -> (RelFileLocator, u64, u32) {
@@ -444,7 +444,7 @@ pub unsafe fn cc_adopt_cached(cx: *mut HostMemCtx) {
 #[derive(Debug)]
 pub struct CcRelInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
     pub rel: *mut HostRel,
-    pub entry: *const c_void,
+    pub entry: *const u8,
     pub loc_out: &'a0 mut RelFileLocator,
     pub rh_out: &'a1 mut u32,
     pub pid_out: &'a2 mut u64,
@@ -497,7 +497,7 @@ pub unsafe fn cc_rel_info(
 }
 pub unsafe fn cc_read_pd_head_try(
     rel: *mut HostRel,
-    entry: *const c_void,
+    entry: *const u8,
     ver: u64,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -527,7 +527,7 @@ pub unsafe fn cc_stamp_read_try(
         Ok(())
     }
 }
-pub unsafe fn cc_pd_set_probe_rel(log: *mut c_void, rel: *mut HostRel) {
+pub unsafe fn cc_pd_set_probe_rel(log: *mut u8, rel: *mut HostRel) {
     let l = unsafe { &mut *log.cast::<PendDelLogRs>() };
     if let Some(p) = l.probe.as_mut() {
         p.rel = rel;
@@ -536,10 +536,10 @@ pub unsafe fn cc_pd_set_probe_rel(log: *mut c_void, rel: *mut HostRel) {
 #[derive(Debug)]
 pub struct CcPdLoadTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub rel: *mut HostRel,
-    pub entry: *const c_void,
+    pub entry: *const u8,
     pub head: u32,
     pub cx_out: &'a0 mut *mut HostMemCtx,
-    pub log_out: &'a1 mut *mut c_void,
+    pub log_out: &'a1 mut *mut u8,
     pub stamp_out: &'a2 mut CPageStamp,
     pub is_probe_out: &'a3 mut bool,
     pub stable_out: &'a4 mut bool,
@@ -727,14 +727,10 @@ pub unsafe fn cc_pd_load_try(
         }
     }
 }
-pub unsafe fn cc_tv_info(tv: *const c_void, seq_out: &mut u64) {
+pub unsafe fn cc_tv_info(tv: *const u8, seq_out: &mut u64) {
     unsafe { *seq_out = (*tv.cast::<CSiftPartTailView>()).tail_seq };
 }
-pub unsafe fn cc_cd_watch_matches(
-    log: *const c_void,
-    entry: *const c_void,
-    tv: *const c_void,
-) -> bool {
+pub unsafe fn cc_cd_watch_matches(log: *const u8, entry: *const u8, tv: *const u8) -> bool {
     unsafe {
         let (l, e, t) = (
             &*log.cast::<ColDeltaLogRs>(),
@@ -811,10 +807,10 @@ unsafe extern "C" fn cc_cd_idx_pg_cb(
 }
 pub unsafe fn cc_cd_follow_try(
     rel: *mut HostRel,
-    entry: *const c_void,
-    tv: *const c_void,
+    entry: *const u8,
+    tv: *const u8,
     cx: *mut HostMemCtx,
-    log: *mut c_void,
+    log: *mut u8,
     ext_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -845,8 +841,8 @@ pub unsafe fn cc_cd_follow_try(
             reader: ptr::from_ref(&reader),
             read_page_try: sift_pg_cd_watch_read_page_try,
             visit_try: sift_pg_cd_watch_visit_try,
-            visit_fn: cc_cd_idx_pg_cb as *mut c_void,
-            visit_arg: log,
+            visit_fn: (cc_cd_idx_pg_cb as *mut u8).cast(),
+            visit_arg: log.cast(),
             r: &mut r,
             ok_out: &mut ext,
         });

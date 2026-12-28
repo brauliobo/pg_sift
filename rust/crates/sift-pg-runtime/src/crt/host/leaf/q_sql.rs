@@ -25,35 +25,35 @@ use sift_abi::PgNode;
 use sift_pg_agg_plan::plan::maint::inspect;
 use sift_pg_col::host::types;
 sift_pg_base::pg_backend_local! {
-    static PAR_LEASE: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
+    static PAR_LEASE: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
     static PAR_LEASE_TRIED: Cell<bool> = const { Cell::new(false) };
     static PAR_EXIT_REG: Cell<bool> = const { Cell::new(false) };
 }
 unsafe extern "C" fn par_lease_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe { par::sift_crt_par_lease_init(type_align(128, ptr).cast()) };
+    unsafe { par::sift_crt_par_lease_init(type_align(128, ptr.cast()).cast()) };
 }
-pub(crate) unsafe fn sql_rel_am(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn sql_rel_am(p0: *const u8) -> u64 {
     unsafe {
         let mut raw = [0u8; 80];
-        pg::sift_crt_pg_relation_info(p0, raw.as_mut_ptr().cast());
+        pg::sift_crt_pg_relation_info(p0.cast(), raw.as_mut_ptr().cast());
         let u = slice::from_raw_parts(raw.as_ptr().cast::<u32>(), 4);
         u64::from(u[3])
     }
 }
-pub(crate) unsafe fn sql_rel_close_share(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn sql_rel_close_share(p0: *const u8) -> u64 {
     unsafe {
         relation_close(p0.cast_mut().cast(), ACCESS_SHARE_LOCK);
         0
     }
 }
-pub(crate) unsafe fn sql_now_and_wal(p0: *const c_void, p1: *const c_void) -> u64 {
+pub(crate) unsafe fn sql_now_and_wal(p0: *const u8, p1: *const u8) -> u64 {
     unsafe {
         *p0.cast_mut().cast::<i64>() = crate::crt::host::sift_r3_host_now_us();
         *p1.cast_mut().cast::<u64>() = pgWalUsage.wal_bytes;
         0
     }
 }
-pub(crate) unsafe fn sql_note_maint_obs(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn sql_note_maint_obs(p0: *const u8) -> u64 {
     unsafe {
         #[repr(C)]
         struct CObs {
@@ -91,7 +91,7 @@ pub(crate) unsafe fn sql_note_maint_obs(p0: *const c_void) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn sql_api_close(p0: *const c_void, i0: i64) -> u64 {
+pub(crate) unsafe fn sql_api_close(p0: *const u8, i0: i64) -> u64 {
     unsafe {
         let r = &mut *p0.cast_mut().cast::<sql_api::CApiRel>();
         if !r.rel.is_null() {
@@ -116,9 +116,9 @@ pub(crate) fn store_cat_am(i0: i64) -> u64 {
 pub(crate) fn store_relid_relam(i0: i64) -> u64 {
     u64::from(relid_relam(i0 as u32))
 }
-pub(crate) unsafe fn qual_col_info(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
+pub(crate) unsafe fn qual_col_info(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
     unsafe {
-        let col = pg::sift_crt_pg_schema_column(p0, i0 as i16) as usize
+        let col = pg::sift_crt_pg_schema_column(p0.cast(), i0 as i16) as usize
             as *const sift_abi::ffi::CSiftColDef;
         let out = &mut *p1.cast_mut().cast::<store_qual::CTableColInfo>();
         ptr::write_bytes(out, 0, 1);
@@ -130,13 +130,13 @@ pub(crate) unsafe fn qual_col_info(p0: *const c_void, p1: *const c_void, i0: i64
             out.store = d.store;
             out.col_type = d.col_type;
             out.scale = c_int::from(d.scale);
-            out.opfamily = pg::sift_crt_pg_opfamily(p0, i0 as i16) as u32;
+            out.opfamily = pg::sift_crt_pg_opfamily(p0.cast(), i0 as i16) as u32;
             out.is_varlena_timetz_other = matches!(d.col_type, 0 | 19 | 22);
         }
         0
     }
 }
-pub(crate) unsafe fn qual_const_info(p0: *const PgNode, p1: *const c_void) -> u64 {
+pub(crate) unsafe fn qual_const_info(p0: *const PgNode, p1: *const u8) -> u64 {
     unsafe {
         let mut raw = [0u64; 4];
         pg::sift_crt_pg_const_fields(p0, raw.as_mut_ptr().cast());
@@ -161,7 +161,7 @@ pub(crate) fn qual_f4_nan(i0: i64) -> u64 {
 pub(crate) fn qual_f8_nan(i0: i64) -> u64 {
     u64::from(f64::from_bits(i0 as u64).is_nan())
 }
-pub(crate) unsafe fn qual_strip_var(p0: *const PgNode, p1: *const c_void) -> u64 {
+pub(crate) unsafe fn qual_strip_var(p0: *const PgNode, p1: *const u8) -> u64 {
     unsafe {
         let mut raw = [0u64; 4];
         pg::sift_crt_pg_var_fields(p0, raw.as_mut_ptr().cast());
@@ -179,26 +179,26 @@ pub(crate) fn qual_op_strat(i0: i64) -> u64 {
         i64::from(get_op_opfamily_strategy(opno, opf)) as u64
     }
 }
-pub(crate) unsafe fn qual_saop_inspect(p0: *const PgNode, p1: *const c_void) -> u64 {
+pub(crate) unsafe fn qual_saop_inspect(p0: *const PgNode, p1: *const u8) -> u64 {
     unsafe {
         let mut raw = [0u64; 4];
         pg::sift_crt_pg_array_fields(p0, raw.as_mut_ptr().cast());
         #[repr(C)]
         struct CSaopOut {
-            l: *mut c_void,
-            r: *mut c_void,
+            l: *mut u8,
+            r: *mut u8,
             opno: u32,
             use_or: bool,
         }
         let out = &mut *p1.cast_mut().cast::<CSaopOut>();
-        out.l = raw[0] as usize as *mut c_void;
-        out.r = raw[1] as usize as *mut c_void;
+        out.l = (raw[0] as usize as *mut u8).cast();
+        out.r = (raw[1] as usize as *mut u8).cast();
         out.opno = (raw[2] & 0xFFFF_FFFF) as u32;
         out.use_or = (raw[2] >> 32) != 0;
         0
     }
 }
-pub(crate) unsafe fn store_memo_env(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn store_memo_env(p0: *const u8) -> u64 {
     unsafe {
         #[repr(C)]
         struct CMemoEnv {
@@ -225,7 +225,7 @@ pub(crate) unsafe fn store_memo_env(p0: *const c_void) -> u64 {
         0
     }
 }
-pub(crate) fn par_lease_get() -> *mut c_void {
+pub(crate) fn par_lease_get() -> *mut u8 {
     unsafe {
         if !PAR_LEASE_TRIED.with(Cell::get) {
             PAR_LEASE_TRIED.with(|c| c.set(true));
@@ -235,7 +235,7 @@ pub(crate) fn par_lease_get() -> *mut c_void {
                 par_lease_init,
             );
             if !raw.is_null() {
-                PAR_LEASE.with(|c| c.set(type_align(128, raw)));
+                PAR_LEASE.with(|c| c.set(type_align(128, raw.cast())));
             }
         }
         PAR_LEASE.with(Cell::get)
@@ -274,7 +274,7 @@ pub(crate) fn par_should_cancel() -> u64 {
         )
     }
 }
-pub(crate) unsafe fn par_sigmask_push(p0: *const c_void, i0: i64) -> u64 {
+pub(crate) unsafe fn par_sigmask_push(p0: *const u8, i0: i64) -> u64 {
     unsafe {
         if (i0 as usize) < 128 {
             return 0;
@@ -291,16 +291,16 @@ pub(crate) unsafe fn par_sigmask_push(p0: *const c_void, i0: i64) -> u64 {
         for sig in fault_sigs {
             let _ = sigdelset(full.as_mut_ptr().cast(), sig);
         }
-        u64::from(pthread_sigmask(SIG_BLOCK, full.as_ptr().cast(), p0.cast_mut()) == 0)
+        u64::from(pthread_sigmask(SIG_BLOCK, full.as_ptr().cast(), p0.cast_mut().cast()) == 0)
     }
 }
-pub(crate) unsafe fn par_sigmask_pop(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn par_sigmask_pop(p0: *const u8) -> u64 {
     unsafe {
-        let _ = pthread_sigmask(SIG_SETMASK, p0, ptr::null_mut());
+        let _ = pthread_sigmask(SIG_SETMASK, p0.cast(), ptr::null_mut());
         0
     }
 }
-pub(crate) unsafe fn par_arena_init(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
+pub(crate) unsafe fn par_arena_init(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
     unsafe {
         use types::CArena;
         let arenas = p0.cast_mut().cast::<CArena>();
@@ -327,9 +327,9 @@ pub(crate) unsafe fn par_arena_init(p0: *const c_void, p1: *const c_void, i0: i6
         0
     }
 }
-pub(crate) unsafe fn page_init(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
+pub(crate) unsafe fn page_init(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
     unsafe {
-        sift_page_init_data(p0.cast_mut(), i0 as u16, *p1.cast::<u64>());
+        sift_page_init_data(p0.cast_mut().cast(), i0 as u16, *p1.cast::<u64>());
         0
     }
 }

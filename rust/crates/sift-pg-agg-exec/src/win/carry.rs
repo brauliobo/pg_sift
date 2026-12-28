@@ -54,7 +54,7 @@ fn datum_at(typid: u32, v: &CSiftVec, r: usize) -> usize {
         }
     }
 }
-pub unsafe fn sift_rs_win_carry_put(p: *mut c_void, b: *const CSiftAggBatch) {
+pub unsafe fn sift_rs_win_carry_put(p: *mut WinCarryTable, b: *const CSiftAggBatch) {
     unsafe {
         let (c, n_rows, mask, tags, col_ptr) = {
             let c = &mut *p.cast::<WinCarryTable>();
@@ -111,7 +111,7 @@ pub unsafe fn sift_rs_win_carry_put(p: *mut c_void, b: *const CSiftAggBatch) {
     }
 }
 pub unsafe fn sift_rs_win_carry_take(
-    p: *mut c_void,
+    p: *mut WinCarryTable,
     tag: u64,
     values: *mut usize,
     isnull: *mut bool,

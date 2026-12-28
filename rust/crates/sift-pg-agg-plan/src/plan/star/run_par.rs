@@ -10,7 +10,7 @@ pub struct CStarRunParView {
     pub found: *mut *mut c_void,
 }
 #[inline]
-unsafe fn run_view(r: *const c_void) -> CStarRunParView {
+unsafe fn run_view(r: *const sift_abi::PgNode) -> CStarRunParView {
     let mut v = CStarRunParView {
         ndims: 0,
         dim: core::ptr::null_mut(),
@@ -34,8 +34,8 @@ fn dim_flat_bytes(v: &CStarRunParView, d: usize) -> u64 {
         }
     }
 }
-pub unsafe fn sift_agg_star_flat_bytes(r: *const c_void) -> u64 {
-    let v = unsafe { run_view(r) };
+pub unsafe fn sift_agg_star_flat_bytes(r: *const sift_abi::handles::SiftAggStarRun) -> u64 {
+    let v = unsafe { run_view(r.cast()) };
     let ndims = v.ndims as usize;
     let mut bytes = maxalign((2 * ndims * core::mem::size_of::<u64>()) as u64);
     for d in 0..ndims {
@@ -43,9 +43,12 @@ pub unsafe fn sift_agg_star_flat_bytes(r: *const c_void) -> u64 {
     }
     bytes
 }
-pub unsafe fn sift_agg_star_flat_write(r: *const c_void, dst: *mut c_char) -> u64 {
+pub unsafe fn sift_agg_star_flat_write(
+    r: *const sift_abi::handles::SiftAggStarRun,
+    dst: *mut c_char,
+) -> u64 {
     unsafe {
-        let v = run_view(r);
+        let v = run_view(r.cast());
         let ndims = v.ndims as usize;
         let off = dst.cast::<u64>();
         let mut at = maxalign((2 * ndims * core::mem::size_of::<u64>()) as u64);

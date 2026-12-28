@@ -690,7 +690,7 @@ fn has_score_column(mt: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
 }
 
 fn finish_walk(
-    stmt: *mut c_void,
+    stmt: *mut sift_abi::handles::PlannedStmt,
     plan: *mut sift_abi::PgNode,
     scans: bool,
 ) -> Result<(), SiftError> {
@@ -728,8 +728,11 @@ fn finish_walk(
     Ok(())
 }
 
-pub(crate) fn finish_plan(stmt: *mut c_void, scans: bool) -> Result<(), SiftError> {
-    let r = host::statement(stmt)?;
+pub(crate) fn finish_plan(
+    stmt: *mut sift_abi::handles::PlannedStmt,
+    scans: bool,
+) -> Result<(), SiftError> {
+    let r = host::statement(stmt.cast())?;
     if !r.installed {
         return Ok(());
     }

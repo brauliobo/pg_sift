@@ -46,7 +46,7 @@ pub(crate) fn col_in_xplen(col: &CColIn) -> *const u32 {
 pub(crate) fn col_in_promo(col: &CColIn) -> *const c_void {
     let mut raw = [0u8; 8];
     raw.copy_from_slice(&col._tail[7..15]);
-    usize::from_ne_bytes(raw) as *const c_void
+    (usize::from_ne_bytes(raw) as *const u8).cast()
 }
 #[inline]
 pub(crate) fn view_hdr_chunks(v: &CGranuleView) -> *const CChunkRef {
@@ -82,7 +82,7 @@ pub(crate) fn chunk_exc_len(c: &CChunk) -> u32 {
 }
 #[inline]
 pub(crate) fn chunk_set_exc_len(c: &mut CChunk, len: u32) {
-    c._f48 = (len as usize) as *mut c_void;
+    c._f48 = ((len as usize) as *mut u8).cast();
 }
 #[inline]
 pub(crate) fn chunk_keyp(c: &CChunk) -> *const CKeyPresentHdr {
@@ -93,7 +93,7 @@ pub(crate) fn chunk_set_keyp(c: &mut CChunk, p: *const CKeyPresentHdr) {
     c._f56 = p.cast_mut().cast();
 }
 #[inline]
-pub(crate) fn part_dict_zstd(pd: &CGranulePartDict) -> *const c_void {
+pub(crate) fn part_dict_zstd(pd: &CGranulePartDict) -> *const sift_abi::handles::ZstdDDict {
     pd._tail
 }
 pub const SIFT_CHUNK_RAW_MAX: u32 = 1_073_741_815;
@@ -104,10 +104,9 @@ pub const SIFT_EXC_SPARSE_MAX: u32 = 511;
 pub const SIFT_EXC_MASK_WORDS: usize = 128;
 pub const SIFT_EXC_MASK_MIN_ROWS: i32 = 2048;
 pub use crate::f2::consts::SIFT_NULL_SPARSE_MAX_DIV;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_OWN_RAW;
 pub use crate::f2::storage::abi::consts::{
     SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS,
-    SIFT_CHUNK_GROUP_SHIFT, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW,
+    SIFT_CHUNK_GROUP_SHIFT, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_CHUNK_OWN_RAW,
 };
 pub const SIFT_CHUNK_OWN_VALID: u8 = 2;
 pub const SIFT_CHUNK_OWN_EXC: u8 = 4;
@@ -138,14 +137,11 @@ pub use crate::f2::storage::abi::consts::{
     SIFT_CENC_FIXED16, SIFT_CENC_KEY_PRESENT, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST,
 };
 pub const SIFT_CENC_ALP_RD: u16 = 25;
-pub use crate::abi::consts::SIFT_CHINT_F4;
-pub use crate::abi::consts::{SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1};
+pub use crate::abi::consts::{SIFT_CHINT_F4, SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1};
 pub use crate::f2::consts::{SIFT_CHINT_DOC_PRESENT, SIFT_CHINT_KEY_PRESENT, SIFT_CHINT_LIST};
-pub use crate::f2::storage::abi::consts::SIFT_CCM_LAYER;
-pub use crate::f2::storage::abi::consts::SIFT_CENC_STR_PROMO;
 pub use crate::f2::storage::abi::consts::{
-    SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM64, SIFT_CHINT_NUM128,
-    SIFT_CHINT_UUID, SIFT_CHINT_VIEW,
+    SIFT_CCM_LAYER, SIFT_CENC_STR_PROMO, SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_INTERVAL,
+    SIFT_CHINT_NUM64, SIFT_CHINT_NUM128, SIFT_CHINT_UUID, SIFT_CHINT_VIEW,
 };
 pub const SIFT_CCN_CONST: u8 = 1;
 pub const SIFT_CCN_FORBIT: u8 = 2;
@@ -348,21 +344,26 @@ pub unsafe fn sift_f2_undecided(def: *const CR3ColDef, p: *const CColPred) -> bo
 }
 #[inline]
 pub unsafe fn sift_fsst_train(
-    t: *mut c_void,
+    t: *mut crate::codec::SiftFsst,
     p: *const *const c_char,
     len: *const u32,
     nn: c_int,
     permille: *mut u32,
 ) {
-    unsafe { crate::codec::sift_fsst_train(t.cast(), p, len, nn as u32, permille) }
+    unsafe { crate::codec::sift_fsst_train(t, p, len, nn as u32, permille) }
 }
 #[inline]
-pub unsafe fn sift_fsst_encode(t: *const c_void, s: *const c_char, len: u32, out: *mut u8) -> u32 {
+pub unsafe fn sift_fsst_encode(
+    t: *const crate::codec::SiftFsst,
+    s: *const c_char,
+    len: u32,
+    out: *mut u8,
+) -> u32 {
     unsafe { crate::codec::sift_fsst_encode(t.cast(), s, len, out) }
 }
 #[inline]
 pub unsafe fn sift_fsst_encode_safe_prefix(
-    t: *const c_void,
+    t: *const crate::codec::SiftFsst,
     s: *const c_char,
     len: u32,
     out: *mut u8,
@@ -371,7 +372,12 @@ pub unsafe fn sift_fsst_encode_safe_prefix(
     unsafe { crate::codec::sift_fsst_encode_safe_prefix(t.cast(), s, len, out, raw_out) }
 }
 #[inline]
-pub unsafe fn sift_fsst_decode(t: *const c_void, coded: *const u8, len: u32, out: *mut u8) -> u32 {
+pub unsafe fn sift_fsst_decode(
+    t: *const crate::codec::SiftFsst,
+    coded: *const u8,
+    len: u32,
+    out: *mut u8,
+) -> u32 {
     unsafe { crate::codec::sift_fsst_decode(t.cast(), coded, len, out) }
 }
 pub use crate::host::sift_cpg_mcxt_current as sift_r3_mcxt_current;
@@ -423,9 +429,9 @@ pub fn vstr_make(p: *const c_char, len: u32) -> SiftStrView {
 pub unsafe fn host_colz_compress(
     alg: c_int,
     level: c_int,
-    src: *const c_void,
+    src: *const u8,
     src_len: usize,
-    dst: *mut c_void,
+    dst: *mut u8,
     dst_cap: usize,
 ) -> usize {
     unsafe {

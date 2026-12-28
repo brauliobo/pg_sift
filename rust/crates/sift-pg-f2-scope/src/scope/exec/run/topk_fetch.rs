@@ -90,7 +90,7 @@ pub unsafe fn topk_run(
         let cm = css_meta(css);
         let (mut limit, mut offset) = (i64::from(sp.limit), i64::from(sp.offset));
         if !limit_expr.is_null() {
-            let (d, isnull) = eval_expr(limit_expr, cm.ec, err)?;
+            let (d, isnull) = eval_expr(limit_expr.cast(), cm.ec, err)?;
             limit = d as i64;
             if isnull || limit < 1 || limit > SCOPE_TOPK_MAX {
                 *fallback = c"the LIMIT is NULL or out of the range a ring keeps".as_ptr();
@@ -98,7 +98,7 @@ pub unsafe fn topk_run(
             }
         }
         if !offset_expr.is_null() {
-            let (d, isnull) = eval_expr(offset_expr, cm.ec, err)?;
+            let (d, isnull) = eval_expr(offset_expr.cast(), cm.ec, err)?;
             offset = if isnull { 0 } else { d as i64 };
         }
         if offset < 0 || limit < 1 || offset > SCOPE_TOPK_MAX - limit {
@@ -194,7 +194,7 @@ pub unsafe fn topk_run(
             {
                 *rn.add(j) = kc.attno != SCOPE_COL_KEY;
                 *rv.add(j) = if kc.attno == SCOPE_COL_KEY {
-                    scope_key_datum(sp.key_type, km, row_keys[k], err)?
+                    scope_key_datum(sp.key_type, km.cast(), row_keys[k], err)?
                 } else {
                     0
                 };
@@ -303,7 +303,7 @@ pub unsafe fn topk_run(
                         if k >= out_start {
                             for j in 0..nk {
                                 if (*scan_spec.key.add(j)).attno == SCOPE_COL_HEAP {
-                                    let att = tlist_varattno(cm.tlist, j as i32);
+                                    let att = tlist_varattno(cm.tlist.cast(), j as i32);
                                     match copy_slot_col(slot.cast(), att, err) {
                                         Ok((copied, isnull)) => {
                                             *(*nulls.add(k)).add(j) = isnull;
@@ -365,7 +365,7 @@ pub unsafe fn topk_run(
             let mut qstates = Vec::with_capacity(nq.max(0) as usize);
             for qi in 0..nq {
                 let qe = list_nth(td.quals.cast(), qi);
-                match init_expr(ptr::null_mut(), qe, err) {
+                match init_expr(ptr::null_mut(), qe.cast(), err) {
                     Ok((es, _)) => qstates.push(es),
                     Err(s) => {
                         ret_st = s;
@@ -386,12 +386,12 @@ pub unsafe fn topk_run(
                         continue;
                     }
                     let pair = list_nth(sp.topk_dim_exprs.cast(), eidx as i32);
-                    let d_idx = list_first_int(sp.topk_dim_exprs, eidx as i32);
+                    let d_idx = list_first_int(sp.topk_dim_exprs.cast_const().cast(), eidx as i32);
                     if d_idx != d as i32 {
                         continue;
                     }
                     let expr = list_nth(pair.cast(), 1);
-                    match init_expr(ptr::null_mut(), expr, err).and_then(|(es, _)| {
+                    match init_expr(ptr::null_mut(), expr.cast(), err).and_then(|(es, _)| {
                         type_ops(kc.typid, err).map(|(_, _, l, bv, _)| (es, l, bv))
                     }) {
                         Ok((es, l, bv)) => outs.push((j, es, l, bv)),
@@ -445,7 +445,7 @@ pub unsafe fn topk_run(
                         if hit {
                             let mut pass = true;
                             for &qs in &qstates {
-                                match btree_eval(&mut bctx, true, cm.ec, qs, err) {
+                                match btree_eval(&mut bctx, true, cm.ec.cast(), qs.cast(), err) {
                                     Ok((qd, qn)) => {
                                         if qn || qd == 0 {
                                             pass = false;
@@ -474,13 +474,14 @@ pub unsafe fn topk_run(
                     continue;
                 }
                 for &(j, es, len, byval) in &outs {
-                    let (od, on) = match btree_eval(&mut bctx, matched, cm.ec, es, err) {
-                        Ok(v) => v,
-                        Err(s) => {
-                            ret_st = s;
-                            break;
-                        }
-                    };
+                    let (od, on) =
+                        match btree_eval(&mut bctx, matched, cm.ec.cast(), es.cast(), err) {
+                            Ok(v) => v,
+                            Err(s) => {
+                                ret_st = s;
+                                break;
+                            }
+                        };
                     let copied = if on {
                         0
                     } else {

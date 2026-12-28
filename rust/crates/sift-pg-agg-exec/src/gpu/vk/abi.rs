@@ -237,7 +237,7 @@ pub struct SiftVkTabKey {
 #[derive(Copy, Clone, Debug)]
 pub struct SiftVkChunk {
     pub key: SiftVkKey,
-    pub bytes: *const c_void,
+    pub bytes: *const u8,
     pub len: u32,
     pub enc: u32,
     pub flags: u32,

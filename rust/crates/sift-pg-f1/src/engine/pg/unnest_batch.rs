@@ -55,7 +55,7 @@ fn un_heap_load(u: &mut UnRun, tag: u64) -> Result<bool, SiftError> {
         }
         let st = &mut *u.stats;
         st.heap_reread_rows += 1;
-        let units = sift_f1_source_units(u.src);
+        let units = sift_f1_source_units(u.src.cast());
         if units != u.reread_unit {
             st.grans_reread += 1;
             u.reread_unit = units;
@@ -269,7 +269,7 @@ pub(crate) unsafe fn evaluate_tests(
                         el,
                         k as i32,
                         u.st[s].etype[k],
-                        ebs.child_data[k],
+                        ebs.child_data[k].cast(),
                         ebs.child_valid[k],
                         ebs.layout.n_elems,
                         u.bcx,
@@ -419,7 +419,7 @@ pub(crate) unsafe fn emit_elements(
                 ptr::addr_of!((*u.x).elem),
                 k as i32,
                 u.st[0].etype[k],
-                eb0.child_data[k],
+                eb0.child_data[k].cast(),
                 eb0.child_valid[k],
                 eb0.layout.n_elems,
                 u.bcx,
@@ -619,7 +619,7 @@ pub(crate) unsafe fn open_shared(
     let src = rso.p2;
     for i in 0..n {
         if !unsafe { *alone.add(i) } {
-            unsafe { (*runs.add(i)).src = src };
+            unsafe { (*runs.add(i)).src = src.cast() };
         }
     }
     Ok(src)
@@ -627,7 +627,7 @@ pub(crate) unsafe fn open_shared(
 pub(crate) unsafe fn project_arm(
     u: &UnRun,
     m: &mut F1UnnestArmMap,
-    src: *mut c_void,
+    src: *mut u8,
     b: &SiftAggBatchC,
     view: &mut SiftAggBatchC,
 ) -> Result<*mut *const SiftF1ElemBatchC, SiftError> {
@@ -670,8 +670,8 @@ pub(crate) unsafe fn open_alone(
     let rso = unsafe {
         pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0:  cur_mcxt() , p1: snap, p2: ptr::addr_of_mut!(u.r#in), p4: ptr::from_ref(&sc).cast_mut()).try_run()?
     };
-    u.src = rso.p2;
-    Ok(u.src)
+    u.src = rso.p2.cast();
+    Ok(u.src.cast())
 }
 fn element_request(u: &mut UnRun, row: u32) -> ParallelJson {
     pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: ptr::addr_of_mut!(u.em), p1: u.fv.as_mut_ptr(), u32s_0: row)

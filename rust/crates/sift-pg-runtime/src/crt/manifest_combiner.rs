@@ -100,7 +100,7 @@ pub(crate) unsafe fn sift_rs_r3_mc_init(
         sift_comb_pool_init(mc.cast());
         let qbase = mc.cast::<u8>().add(queues_offset);
         for i in 0..SIFT_MC_QUEUES {
-            sift_comb_queue_init(qbase.add(i * queue_stride).cast::<c_void>(), tranche_id);
+            sift_comb_queue_init(qbase.add(i * queue_stride).cast(), tranche_id);
         }
     }
 }
@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_rs_r3_mc_commit(
         let queue = mc.byte_add(queues_offset + queue_idx * queue_stride);
         let st = sift_r3_host_mc_submit(
             &arena,
-            queue,
+            queue.cast(),
             &mut adapter,
             &raw mut local.h.hdr,
             core::mem::size_of::<CMcSlot>(),

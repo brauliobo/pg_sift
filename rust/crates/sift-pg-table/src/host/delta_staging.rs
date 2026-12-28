@@ -6,6 +6,7 @@ use crate::types::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
+use sift_abi::handles::SiftManifestBatch;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 host_table! {
 manifest_b ManifestBHost;
@@ -89,15 +90,12 @@ rs_unsafe fn sift_fsm_release_quiet(
 rs_unsafe fn sift_fsm_stats_fast(rel: *mut HostRel) -> CSiftFsmStats;
 rs_unsafe fn sift_fsm_tail_shrink(rel: *mut HostRel, relocated: bool) -> CSiftTailShrinkResult;
 c_unsafe fn sift_manifest_batch_expect(
-    batch: *mut c_void,
+    batch: *mut SiftManifestBatch,
     input: *const sift_f2_manifest::wire::SiftPartDesc,
     dv_len: u32,
 );
-c_unsafe fn sift_manifest_batch_put(
-    b: *mut c_void,
-    part: *const sift_f2_manifest::wire::SiftPartDesc,
-);
-c_unsafe fn sift_manifest_batch_retire(batch: *mut c_void, ext: *const CSiftExtent, n: i32);
+c_unsafe fn sift_manifest_batch_put(b: *mut sift_abi::handles::SiftManifestBatch, part: *const sift_f2_manifest::wire::SiftPartDesc);
+c_unsafe fn sift_manifest_batch_retire(batch: *mut SiftManifestBatch, ext: *const CSiftExtent, n: i32);
 c_unsafe fn sift_manifest_commit(rel: *mut HostRel, edit: *const CSiftManifestEdit) -> u64;
 c_unsafe fn sift_manifest_read_col_delta(
     rel: *mut HostRel,
@@ -107,8 +105,8 @@ c_unsafe fn sift_manifest_walk_close(walk: *mut CSiftManifestWalk);
 c_unsafe fn sift_manifest_walk_open(read: *const CSiftStructRead) -> CSiftManifestWalk;
 c_unsafe fn sift_manifest_walk_partitions(
     walk: *const CSiftManifestWalk,
-    visit_cb: *const c_void,
-    arg: *mut sift_abi::HostF2Scan,
+    visit_cb: crate::types::ManifestPartVisit,
+    arg: *mut c_void,
 ) -> bool;
 rs_try fn sift_mf_pg_page_expect_snap_try(
     rel: *mut HostRel,

@@ -438,7 +438,7 @@ pub unsafe fn sift_f2_reclaimable_blocks(rel: *mut HostRel, meta: *const c_void,
             run_ffi(eb, || {
                 let mut host = RehomeHost::new(rel, ptr::null_mut());
                 let space = host.space()?;
-                let hw = sift_f2s3_tail_meta_hw(meta);
+                let hw = sift_f2s3_tail_meta_hw(meta.cast());
                 *out = rehome::reclaimable(&mut host, &space, hw, top)?;
                 Ok(())
             })

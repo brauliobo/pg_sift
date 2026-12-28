@@ -11,14 +11,12 @@ use sift_abi::{HostMemCtx, HostRel, PgList, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
+use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::node_view;
 use sift_pg_f2_storage::storage::leaf::{
-    A_REL_OPEN_CLOSE, F2AggLeafArgs, call_a, pg_list_free, pg_list_len, pg_list_nth,
-    pg_mcxt_current, pg_mcxt_switch, pg_pfree,
+    node_view, pg_list_free, pg_list_len, pg_list_nth, pg_mcxt_current, pg_mcxt_switch, pg_pfree,
 };
 unsafe fn hist_span_days(heap_oid: u32, attno: i16, err: &mut SiftErrBuf) -> f64 {
     let mut a = leaf::primitives::SearchSysCache3::new(heap_oid, i32::from(attno));
@@ -28,12 +26,12 @@ unsafe fn hist_span_days(heap_oid: u32, attno: i16, err: &mut SiftErrBuf) -> f64
     a.cost0
 }
 pub(crate) struct SiftF2pgTwoQualRangeDaysArgs<'a0> {
-    pub(crate) root: *mut c_void,
-    pub(crate) rel: *mut HostRel,
+    pub(crate) root: *mut sift_abi::HostPlannerInfo,
+    pub(crate) rel: *mut sift_abi::HostRelOptInfo,
     pub(crate) heap: *mut HostRel,
     pub(crate) index: *mut HostRel,
     pub(crate) spec: *const CSiftAggSpec,
-    pub(crate) quals: *const c_void,
+    pub(crate) quals: *const sift_abi::PgList,
     pub(crate) relid: u32,
     pub(crate) fd: *mut f64,
     pub(crate) wd: *mut f64,
@@ -84,7 +82,7 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
         if quals.is_null() {
             return false;
         }
-        let mut inp: CSiftAggInput = FromZeros::new_zeroed();
+        let mut inp: CSiftAggInput = core::mem::zeroed();
         let mut ii = leaf::custom_scan::AggInputInitRel::new(
             !index.is_null(),
             (&raw mut inp).cast(),
@@ -103,7 +101,7 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
             let mut bo = leaf::custom_scan::AggBoundsOf::new(
                 nb,
                 relid,
-                clause,
+                clause.cast(),
                 (&raw mut inp).cast(),
                 bounds.as_mut_ptr().cast(),
             );
@@ -118,7 +116,7 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
             };
             let mut or_a = leaf::custom_scan::AggOrRangesOf::new(
                 relid,
-                clause,
+                clause.cast(),
                 (&raw mut inp).cast(),
                 (&raw mut rset).cast(),
             );
@@ -154,7 +152,7 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
 }
 pub(crate) struct SiftF2pgTwoDerivedMetaArgs<'a0, 'a1, 'a2> {
     pub(crate) drel: *mut c_void,
-    pub(crate) meta_out: *mut c_void,
+    pub(crate) meta_out: *mut sift_pg_f2_scope::preagg::api::abi::CColMetaPageData,
     pub(crate) syn_out: *mut c_void,
     pub(crate) has_syn_out: *mut bool,
     pub(crate) guarded_out: *mut bool,
@@ -177,13 +175,17 @@ pub(crate) unsafe fn sift_f2pg_two_derived_meta(
     }: SiftF2pgTwoDerivedMetaArgs<'_, '_, '_>,
 ) {
     if !syn_out.is_null() {
-        let mut hg = leaf::preaggregate::HorizonReadGuard::new(drel);
+        let mut hg = leaf::preaggregate::HorizonReadGuard::new(drel.cast());
         if unsafe { hg.call(err) } != SiftStatus::Ok {
             return;
         }
         unsafe { *guarded_out = hg.flag0 };
     }
-    let mut mr = leaf::custom_scan::PreaggCostSynopsisReadMeta::new(drel, meta_out, syn_out);
+    let mut mr = leaf::custom_scan::PreaggCostSynopsisReadMeta::new(
+        drel.cast(),
+        meta_out.cast(),
+        syn_out.cast(),
+    );
     if unsafe { mr.call(err) } != SiftStatus::Ok {
         return;
     }
@@ -191,14 +193,14 @@ pub(crate) unsafe fn sift_f2pg_two_derived_meta(
         unsafe { *has_syn_out = mr.flag0 };
     }
     let mut rm = leaf::primitives::RelationGetDescr {
-        arg0: drel,
+        arg0: drel.cast(),
         flag0: true,
         ..Default::default()
     };
     if unsafe { rm.call(err) } != SiftStatus::Ok {
         return;
     }
-    let meta = unsafe { &*meta_out.cast::<sift_pg_f2_scope::preagg::api::abi::CColMetaPageData>() };
+    let meta = unsafe { &*meta_out };
     let meta_slab_end = unsafe { ptr::read_unaligned(meta_out.byte_add(80).cast::<u32>()) };
     unsafe {
         *total_blocks_out = rm.value0 as f64;
@@ -214,42 +216,49 @@ pub(crate) unsafe fn sift_f2pg_two_quals_eval_pg(
     actual: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> bool {
-    let mut to = F2AggLeafArgs::default().ws_arr([0, lookup_oid]);
-    to.s[0] = 0; // NoLock
-    if unsafe { call_a(A_REL_OPEN_CLOSE, &mut to, err) } != SiftStatus::Ok {
+    let mut to = leaf::primitives::TableOpen {
+        oid1: lookup_oid,
+        index0: 0,
+        ..Default::default()
+    };
+    if unsafe { to.call(err) } != SiftStatus::Ok {
         return false;
     }
-    let lookup = to.p[0];
+    let lookup = to.arg0;
     let mut lp = leaf::custom_scan::ListLookupPredicate::new(
         index.cast(),
-        lookup,
+        lookup.cast(),
         where_str.cast_mut().cast(),
     );
     let mut matched = unsafe { lp.call(err) == SiftStatus::Ok && lp.flag0 };
     let expected = lp.arg3;
     if matched {
-        let mut fx = leaf::primitives::FixOpfuncids::new(expected);
+        let mut fx = leaf::primitives::FixOpfuncids::new(expected.cast());
         let _ = unsafe { fx.call(err) };
         let lr = &mut *lctx;
         if !lr.static_quals_ready {
             let old = unsafe { pg_mcxt_switch(lr.cache_cx) };
-            let mut ev = leaf::primitives::EvalConstExpressions::new(true, actual);
+            let mut ev = leaf::primitives::EvalConstExpressions::new(true, actual.cast());
             let _ = unsafe { ev.call(err) };
-            let mut sn = leaf::custom_scan::ListLookupSimplifyNotnullCoalesce::new(lookup, ev.arg0);
+            let mut sn = leaf::custom_scan::ListLookupSimplifyNotnullCoalesce::new(
+                lookup.cast(),
+                ev.arg0.cast(),
+            );
             let _ = unsafe { sn.call(err) };
-            let mut cn = leaf::primitives::MakeAndsImplicit::new(sn.arg0);
+            let mut cn = leaf::primitives::MakeAndsImplicit::new(sn.arg0.cast());
             let _ = unsafe { cn.call(err) };
-            lr.static_quals_canon = cn.arg0;
+            lr.static_quals_canon = cn.arg0.cast();
             lr.static_quals_ready = true;
             unsafe { pg_mcxt_switch(old) };
         }
         let ne = unsafe { pg_list_len(expected.cast()) };
         for i in 0..ne {
             let c = unsafe { pg_list_nth(expected.cast(), i) };
-            let mut nt = leaf::custom_scan::ListLookupNotnullTautology::new(lookup, c);
+            let mut nt =
+                leaf::custom_scan::ListLookupNotnullTautology::new(lookup.cast(), c.cast());
             unsafe { nt.call(err) };
             if !nt.flag0 {
-                let mut lm = leaf::primitives::ListMember::new(lr.static_quals_canon, c);
+                let mut lm = leaf::primitives::ListMember::new(lr.static_quals_canon.cast(), c);
                 unsafe { lm.call(err) };
                 if !lm.flag0 {
                     matched = false;
@@ -262,7 +271,8 @@ pub(crate) unsafe fn sift_f2pg_two_quals_eval_pg(
                 break;
             }
             let c = unsafe { pg_list_nth(lr.static_quals_canon.cast(), i) };
-            let mut nt = leaf::custom_scan::ListLookupNotnullTautology::new(lookup, c);
+            let mut nt =
+                leaf::custom_scan::ListLookupNotnullTautology::new(lookup.cast(), c.cast());
             unsafe { nt.call(err) };
             if !nt.flag0 {
                 let mut lm = leaf::primitives::ListMember::new(expected, c);
@@ -273,7 +283,7 @@ pub(crate) unsafe fn sift_f2pg_two_quals_eval_pg(
             }
         }
     }
-    let _cl = unsafe { leaf::primitives::TableClose::new(lookup).query() };
+    let _cl = unsafe { leaf::primitives::TableClose::new(lookup.cast()).query() };
     matched
 }
 pub(crate) unsafe fn sift_f2pg_two_validation_open(
@@ -299,7 +309,7 @@ pub(crate) unsafe fn sift_f2pg_two_validation_open(
         index.cast(),
         or.rel.cast(),
         or.schema.cast_mut().cast(),
-        list_opt,
+        list_opt.cast(),
         or.snap.cast(),
         cx.cast(),
         mem.cast(),
@@ -309,7 +319,7 @@ pub(crate) unsafe fn sift_f2pg_two_validation_open(
     if st != SiftStatus::Ok {
         ptr::null_mut()
     } else {
-        dc.arg0
+        dc.arg0.cast()
     }
 }
 pub(crate) unsafe fn sift_f2pg_two_rdep_check(
@@ -318,7 +328,7 @@ pub(crate) unsafe fn sift_f2pg_two_rdep_check(
     cache: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> bool {
-    let mut a = leaf::custom_scan::DerivedListMatchesView::new(slot, lookup.cast(), cache);
+    let mut a = leaf::custom_scan::DerivedListMatchesView::new(slot, lookup.cast(), cache.cast());
     let ok = unsafe { a.call(err) == SiftStatus::Ok && a.flag0 };
     ok
 }
@@ -327,8 +337,8 @@ pub(crate) unsafe fn sift_f2pg_two_open_eev(
     mapped: *mut c_void,
     cols_out: &mut u64,
     err: &mut SiftErrBuf,
-) -> *mut c_void {
-    let mut cc = leaf::primitives::ListConcatCopy::new(kept.cast(), mapped);
+) -> *mut sift_abi::handles::SiftAggElemEval {
+    let mut cc = leaf::primitives::ListConcatCopy::new(kept.cast(), mapped.cast());
     if unsafe { cc.call(err) } != SiftStatus::Ok {
         return ptr::null_mut();
     }
@@ -341,8 +351,8 @@ pub(crate) unsafe fn sift_f2pg_two_open_eev(
         }
         eo.arg0
     };
-    unsafe { *cols_out = super::two_level_storage::sift_f2pg_two_eev_cols(res) };
-    res
+    unsafe { *cols_out = super::two_level_storage::sift_f2pg_two_eev_cols(res.cast()) };
+    res.cast()
 }
 pub(crate) unsafe fn sift_f2pg_two_drop_slot_cx(
     slot: *mut sift_abi::HostSlot,
@@ -402,7 +412,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
     if is_jx {
         let ext = unsafe { &*ispec.ext };
         let expr = unsafe { pg_list_nth(ext.jexpr.cast(), idx) };
-        let mut ex = leaf::custom_scan::AggPgexprExec::new(expr);
+        let mut ex = leaf::custom_scan::AggPgexprExec::new(expr.cast());
         if unsafe { ex.call(err) } != SiftStatus::Ok {
             return false;
         }
@@ -411,7 +421,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
         if ex.flag0 && (ps.is_null() || two_ext.jexpr_cache.is_null()) {
             return false;
         }
-        let mut pv = leaf::preaggregate::AggPgexprVars::new(expr);
+        let mut pv = leaf::preaggregate::AggPgexprVars::new(expr.cast());
         if unsafe { pv.call(err) } != SiftStatus::Ok || !pv.flag0 || pv.arg1.is_null() {
             return false;
         }
@@ -420,7 +430,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
         let n = unsafe { pg_list_len(vars.cast()) };
         *nin = n;
         for c in 0..n {
-            let vu = unsafe { node_view(pg_list_nth(vars.cast(), c), false) };
+            let vu = unsafe { node_view(pg_list_nth(vars.cast(), c).cast(), false) };
             unsafe { *ridxs.add(c as usize) = vu.attno - 1 };
         }
         return true;
@@ -441,7 +451,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
     } else {
         false
     };
-    let mut ex = leaf::custom_scan::AggPgexprExec::new(unsafe { (*it_out).expr });
+    let mut ex = leaf::custom_scan::AggPgexprExec::new(unsafe { (*it_out).expr.cast() });
     if unsafe { ex.call(err) } != SiftStatus::Ok {
         return false;
     }
@@ -489,13 +499,13 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
             ptr::null_mut()
         };
         let p = if ne && !cached.is_null() {
-            let mut rc = leaf::custom_scan::AggPgexprResetCache::new(cached);
+            let mut rc = leaf::custom_scan::AggPgexprResetCache::new(cached.cast());
             let _ = unsafe { rc.call(err) };
             cached
         } else {
             let cx = if ne {
                 let estate = unsafe { *ps.cast::<*mut c_void>().add(2) };
-                let mut ei = leaf::preaggregate::EsQueryCxt::new(estate);
+                let mut ei = leaf::preaggregate::EsQueryCxt::new(estate.cast());
                 unsafe { ei.call(err) };
                 ei.arg0.cast::<HostMemCtx>()
             } else {
@@ -505,14 +515,14 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
             let mut op = leaf::custom_scan::AggPgexprOpen::new(
                 nin,
                 cx.cast(),
-                if ne { ps } else { ptr::null_mut() },
-                expr,
+                if ne { ps.cast() } else { ptr::null_mut() },
+                expr.cast(),
                 vars.cast(),
                 pin.cast_mut().cast(),
             );
             let st = unsafe { op.call(err) };
             if st == SiftStatus::Ok && !op.arg0.is_null() {
-                let mut et = leaf::primitives::ExprType::new(3, expr);
+                let mut et = leaf::primitives::ExprType::new(3, expr.cast());
                 unsafe { et.call(err) };
                 let mut bt = leaf::primitives::GetBaseType::new(et.oid0);
                 unsafe { bt.call(err) };
@@ -527,9 +537,9 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
                 return ptr::null_mut();
             }
             if ne {
-                unsafe { *two_ext.jexpr_cache.add(idx as usize) = op.arg0 };
+                unsafe { *two_ext.jexpr_cache.add(idx as usize) = op.arg0.cast() };
             }
-            op.arg0
+            op.arg0.cast()
         };
         unsafe { pg_list_free(vars) };
         return p;
@@ -551,7 +561,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
     if !ispec.exec.is_null() {
         let items = unsafe { *ispec.exec.cast::<*mut *mut c_void>().add(3) };
         if !items.is_null() && unsafe { !(*items.add(aux)).is_null() } {
-            let mut rc = leaf::custom_scan::AggPgexprResetCache::new(of.arg0);
+            let mut rc = leaf::custom_scan::AggPgexprResetCache::new(of.arg0.cast());
             let _ = unsafe { rc.call(err) };
         }
     }
@@ -569,12 +579,12 @@ pub(crate) unsafe fn sift_f2pg_two_bind_filter_clause(
     }) else {
         return false;
     };
-    let is_str = pi.w[1] == 2; // SPK_STR
+    let is_str = pi.oid1 == 2; // SPK_STR
     let ju = j as usize;
     cr.sp.filter_is_str[ju] = is_str;
-    cr.sp.filter_str[ju] = if is_str { pi.p[1].cast() } else { ptr::null() };
-    cr.sp.filter_len[ju] = if is_str { pi.w[3] } else { 0 };
-    cr.sp.filter_int[ju] = if is_str { 0 } else { pi.i[0] };
+    cr.sp.filter_str[ju] = if is_str { pi.arg1.cast() } else { ptr::null() };
+    cr.sp.filter_len[ju] = if is_str { pi.oid3 } else { 0 };
+    cr.sp.filter_int[ju] = if is_str { 0 } else { pi.number0 };
     true
 }
 pub(crate) struct SiftF2pgTwoEvalExprArgs<'a0> {
@@ -582,7 +592,7 @@ pub(crate) struct SiftF2pgTwoEvalExprArgs<'a0> {
     pub(crate) mode: c_int,
     pub(crate) i: c_int,
     pub(crate) arg: *mut c_void,
-    pub(crate) pg: *mut c_void,
+    pub(crate) pg: *mut CSiftAggPgExpr,
     pub(crate) in_p: *const *const CSiftVec,
     pub(crate) isnull_out: &'a0 mut bool,
     pub(crate) cx: *mut HostMemCtx,
@@ -618,10 +628,10 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
             let cr = &*ctx;
             let mut a = leaf::custom_scan::AggVecPutDatum::new(
                 put_n,
-                put_typid as i32,
+                put_typid as c_int,
                 cr.sp.spine_cx.cast(),
-                arg,
-                cr.sp.spine_expr[i as usize],
+                arg.cast(),
+                cr.sp.spine_expr[i as usize].cast(),
                 put_vec.cast(),
             );
             if a.call(err) == SiftStatus::Ok {
@@ -630,7 +640,7 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
             }
             let _rs = leaf::custom_scan::ResetExprContext::new(cr.sp.spine_cx.cast()).query();
         } else if mode == 1 {
-            let nu = node_view(arg, false);
+            let nu = node_view(arg.cast(), false);
             *isnull_out = nu.is_null;
             if !nu.is_null {
                 sift_pg_agg_plan::plan::node::datum::sift_agg_vec_put_datum(
@@ -641,7 +651,8 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
                 );
             }
         } else {
-            let mut ev = leaf::custom_scan::AggPgexprEvalOne::new(pg, in_p.cast_mut().cast());
+            let mut ev =
+                leaf::custom_scan::AggPgexprEvalOne::new(pg.cast(), in_p.cast_mut().cast());
             if ev.call(err) == SiftStatus::Ok {
                 let pgr =
                     &*pg.cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>();
@@ -715,7 +726,7 @@ pub(crate) unsafe fn sift_f2pg_two_slot_op(
             }
         }
         1 => {
-            let nu = unsafe { node_view(ptr_in.cast_mut(), false) };
+            let nu = unsafe { node_view(ptr_in.cast_mut().cast(), false) };
             let mut sl = leaf::custom_scan::TtsValues::new(21, slot.cast());
             unsafe { sl.call(err) };
             let idx = (att - 1) as usize;
@@ -738,7 +749,8 @@ pub(crate) unsafe fn sift_f2pg_two_slot_op(
             let v = if op == 2 {
                 val as usize
             } else {
-                let mut ct = leaf::primitives::CstringToText::new(len as i32, ptr_in.cast_mut());
+                let mut ct =
+                    leaf::primitives::CstringToText::new(len as c_int, ptr_in.cast_mut().cast());
                 unsafe { ct.call(err) };
                 ct.value0 as usize
             };

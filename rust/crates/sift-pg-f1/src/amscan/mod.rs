@@ -3,7 +3,9 @@ use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::scan::{SIFT_GORD_PIN_MAX, SiftCGOrdCutsC};
 use crate::table::col::api::SiftColDef;
-use ::core::ffi::{c_char, c_int, c_void};
+use ::core::ffi::c_char;
+use ::core::ffi::c_int;
+use ::core::ffi::c_void;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 pub mod core;
@@ -103,7 +105,7 @@ pub struct OrdMergeCurC {
     pub slen: u32,
     pub skey: i64,
     pub clean: i8,
-    pub buf: *mut c_void,
+    pub buf: *mut u8,
     pub str_buf: [u8; SIFT_CGORD_STR_MAX],
 }
 /// C-ABI mirror of `SiftOrdMerge` (440 bytes).
@@ -208,14 +210,12 @@ pub fn tid_to_key_d(tid: &CItemPointerData) -> u64 {
     (blk << 16) | (tid.ip_posid as u64)
 }
 pub(crate) use crate::amscan::pg::{
-    OrdFillPgArgs, OrdHeapKeyPgTryArgs, OrdSortBeginPgTryArgs, OrdSortNextPgTryArgs,
-    OrdTuplesPgTryArgs, ambeginscan_pg_try, amendscan_finish_pg_try, amrescan_copy_keys,
-    cgord_str_order_try, fetch_end_pg, gbuf_register, gdead_stat_add, noskip_enabled,
-    ord_check_open_pg_try, ord_fill_pg, ord_heap_key_pg_try, ord_index_rel,
-    ord_open_heap_first_pg_try, ord_pair_key_pg_try, ord_snapshot, ord_sort_begin_pg_try,
-    ord_sort_end_pg, ord_sort_next_pg_try, ord_sort_perform_pg_try, ord_sort_put_pg_try,
-    ord_spill_visit, ord_tuples_pg_try, ord_want_itup, ord_work_mem_kb, ordm_register_release_try,
-    scan_opaque,
+    ambeginscan_pg_try, amendscan_finish_pg_try, amrescan_copy_keys, cgord_str_order_try,
+    fetch_end_pg, gbuf_register, gdead_stat_add, noskip_enabled, ord_check_open_pg_try,
+    ord_fill_pg, ord_heap_key_pg_try, ord_index_rel, ord_open_heap_first_pg_try,
+    ord_pair_key_pg_try, ord_snapshot, ord_sort_begin_pg_try, ord_sort_end_pg,
+    ord_sort_next_pg_try, ord_sort_perform_pg_try, ord_sort_put_pg_try, ord_spill_visit,
+    ord_tuples_pg_try, ord_want_itup, ord_work_mem_kb, ordm_register_release_try, scan_opaque,
 };
 pub(crate) use pg_ord_hooks::scan_init_pg;
 pub(crate) use pg_scan_itup::{

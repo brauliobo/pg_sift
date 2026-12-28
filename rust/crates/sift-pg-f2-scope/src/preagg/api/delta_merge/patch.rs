@@ -70,7 +70,7 @@ pub(super) unsafe fn read_rows(
                     return false;
                 }
             } else {
-                let dptr: *const c_void =
+                let dptr: *const u8 =
                     if !rr.cell_dict.is_null() && !(*rr.cell_dict.add(d)).is_null() {
                         (*rr.cell_dict.add(d)).cast()
                     } else {
@@ -257,7 +257,7 @@ pub(crate) unsafe fn sift_preagg_contrib_patch_parts(
         if prior_part.is_null() || (nretired <= 0 && nadded <= 0) {
             return ptr::null_mut();
         }
-        let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
+        let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let ncols = if !prior_part.is_null() {
             c_int::from((*prior_part.cast::<super::super::abi::CPart>()).hdr.ncols)
         } else {

@@ -160,15 +160,15 @@ unsafe fn capture_maps(
                 classify_map_edit(has_old, has_new, !repl.is_null(), attrs, km, spec.sig);
             hold_edit_impl(HoldEditImplArgs {
                 index: index_oid,
-                kind,
-                op,
+                kind: kind,
+                op: op,
                 domain: SIFT_KJ_DOM_MAPPING,
                 edit_flags: eflags,
                 spec: spec.spec64,
                 before_key: if has_old { h_old } else { 0 },
                 after_key: if has_new { h_new } else { 0 },
                 tid: 0,
-                attrs,
+                attrs: attrs,
             })?;
         }
         let tag = if set.n == 1 {
@@ -192,7 +192,13 @@ pub(crate) unsafe fn journal_ended_inner(
         let mut attrs = u64::MAX;
         if !replacement.is_null() {
             sift_f2s3_jrnl_visit(2, 1);
-            let st = sift_f2s3_jrnl_changed_attrs_try(heap, old, replacement, &mut attrs, &mut ceb);
+            let st = sift_f2s3_jrnl_changed_attrs_try(
+                heap,
+                old.cast(),
+                replacement.cast(),
+                &mut attrs,
+                &mut ceb,
+            );
             sift_pg_base::pg::error::check_status(st, &ceb)?;
         }
         let mut old_null = false;
@@ -204,8 +210,8 @@ pub(crate) unsafe fn journal_ended_inner(
         let mut tid = 0u64;
         let st = sift_f2s3_jrnl_ended_keys_try(
             heap,
-            old,
-            replacement,
+            old.cast(),
+            replacement.cast(),
             att,
             attrs,
             &mut old_null,
@@ -267,7 +273,7 @@ pub(crate) unsafe fn journal_ended_inner(
             hold_edit_impl(HoldEditImplArgs {
                 index: index_oid,
                 kind: make_kind(SIFT_KJ_CHG, tag),
-                op,
+                op: op,
                 domain: SIFT_KJ_DOM_ENTITY,
                 edit_flags: eflags,
                 spec: spec64,
@@ -277,8 +283,8 @@ pub(crate) unsafe fn journal_ended_inner(
                 } else {
                     0
                 },
-                tid,
-                attrs,
+                tid: tid,
+                attrs: attrs,
             })?;
         }
         Ok(())
@@ -287,9 +293,9 @@ pub(crate) unsafe fn journal_ended_inner(
 pub unsafe extern "C" fn sift_f2_journal_added(
     index: *mut HostRel,
     heap: *mut HostRel,
-    values: *const c_void,
+    values: *const u64,
     isnull: *const bool,
-    heap_tid: *const c_void,
+    heap_tid: *const sift_abi::ffi::CItemPointerData,
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
@@ -316,9 +322,9 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                 sift_f2s3_jrnl_added_extract(
                     heap,
                     index,
-                    values,
+                    values.cast(),
                     isnull,
-                    heap_tid,
+                    heap_tid.cast(),
                     key_att,
                     &mut has_key,
                     &mut k,
@@ -358,7 +364,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                                 heap,
                                 index,
                                 tup: ptr::null_mut(),
-                                values,
+                                values: values.cast(),
                                 isnull,
                                 spec,
                                 covered_out: &mut covered,
@@ -372,10 +378,10 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                                 let st = sift_f2s3_jrnl_heap_fetch_map_try(
                                     SiftF2s3JrnlHeapFetchMapTryArgs {
                                         heap,
-                                        heap_tid,
+                                        heap_tid: heap_tid.cast(),
                                         specs: set.specs.as_ptr(),
-                                        nspecs: set.n as i32,
-                                        start_i: i as i32,
+                                        nspecs: set.n as c_int,
+                                        start_i: i as c_int,
                                         has_map_out: fetched_has.as_mut_ptr(),
                                         hashes_out: fetched_h.as_mut_ptr(),
                                         fetch_ok_out: &mut fetch_ok,
@@ -417,14 +423,14 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                         );
                         hold_edit_impl(HoldEditImplArgs {
                             index: index_oid,
-                            kind,
+                            kind: kind,
                             op: SIFT_KJ_ACT_INSERT,
                             domain: SIFT_KJ_DOM_MAPPING,
                             edit_flags: eflags,
                             spec: spec.spec64,
                             before_key: 0,
                             after_key: if has_map { h } else { 0 },
-                            tid,
+                            tid: tid,
                             attrs: u64::MAX,
                         })?;
                     }
@@ -449,7 +455,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                         spec: spec64,
                         before_key: 0,
                         after_key: k,
-                        tid,
+                        tid: tid,
                         attrs: u64::MAX,
                     })?;
                 } else {
@@ -475,7 +481,7 @@ pub unsafe extern "C" fn sift_f2_journal_dirty(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const CConnStamp,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     attrs: u64,
     spec_sig: u32,
     spec64: u64,

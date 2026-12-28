@@ -21,8 +21,8 @@ use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
-    SiftApArgs, arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags,
-    pull_vars, read,
+    arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags, pull_vars,
+    read,
 };
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, new_node};
@@ -37,7 +37,10 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_agg_vexpr::pipe::PIPE_SERIES_DIM;
 use sift_host::SiftError;
-pub fn make_null_test(arg: *mut c_void, ntt: u64) -> Result<*mut c_void, SiftError> {
+pub fn make_null_test(
+    arg: *mut sift_abi::PgNode,
+    ntt: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let nt = new_node(
         9,
         [
@@ -49,19 +52,23 @@ pub fn make_null_test(arg: *mut c_void, ntt: u64) -> Result<*mut c_void, SiftErr
     Ok(nt)
 }
 pub fn member_flags(
-    p: *mut c_void,
-    c: *mut c_void,
-    rs: *mut *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    p: *mut sift_abi::PgNode,
+    c: *mut sift_abi::PgNode,
+    rs: *mut *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe { *rs = ptr::null_mut() };
     if fd_get(p, FD_AGGPLAN_TESTS) == 0 {
         return Ok(ptr::null_mut());
     }
-    let ms = invoke::ptr_ptr_ptr(sift_agg_unnest_path_members as *mut c_void, c, rs.cast())?;
+    let ms = invoke::ptr_ptr_ptr(
+        sift_agg_unnest_path_members as *mut sift_abi::PgNode,
+        c,
+        rs.cast(),
+    )?;
     let mut fl = ptr::null_mut();
     for i in 0..list_length(ms.cast()) as i64 {
         let q = invoke::ptr_ptr_ptr(
-            sift_agg_unnest_test_qual as *mut c_void,
+            sift_agg_unnest_test_qual as *mut sift_abi::PgNode,
             p,
             list_ptr(ms.cast(), i).cast(),
         )?;
@@ -72,15 +79,15 @@ pub fn member_flags(
     }
     Ok(fl)
 }
-pub fn rel_opf(rel: *mut c_void, tb: bool, att: i64, ty: u64) -> Result<u64, SiftError> {
+pub fn rel_opf(rel: *mut sift_abi::PgNode, tb: bool, att: i64, ty: u64) -> Result<u64, SiftError> {
     if !tb {
-        let mut r2 = SiftApArgs::default();
+        let mut r2 = crate::plan::host::operations::ApStarExec::default();
         host_op!(r2, star_exec, u = [2], p = [rel], i = [2])?;
-        return Ok(arr_rw(r2.p[3], 4, (att - 1) as u64, false, 0));
+        return Ok(arr_rw(r2.output.cast(), 4, (att - 1) as u64, false, 0));
     }
     let relation_info = inspect::relation_info(rel);
     let rid = relation_info.oid;
-    let ops = invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut c_void, rid, 1)?;
+    let ops = invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut sift_abi::PgNode, rid, 1)?;
     if !ops.is_null() {
         let sfn = field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA);
         let mut sch = [0u64; 32];
@@ -115,10 +122,10 @@ impl NativeType {
 #[derive(Default)]
 pub(crate) struct StarKeys {
     pub(crate) count: i64,
-    pub(crate) root: *mut c_void,
-    pub(crate) index: *mut c_void,
-    pub(crate) keys: *mut c_void,
-    pub(crate) node: *mut c_void,
+    pub(crate) root: *mut sift_abi::PgNode,
+    pub(crate) index: *mut sift_abi::PgNode,
+    pub(crate) keys: *mut sift_abi::PgNode,
+    pub(crate) node: *mut sift_abi::PgNode,
     pub(crate) mode: u64,
 }
 impl StarKeys {
@@ -130,9 +137,9 @@ impl StarKeys {
 }
 #[derive(Default)]
 pub(crate) struct SeriesPlan {
-    pub(crate) plan: *mut c_void,
-    pub(crate) relation: *mut c_void,
-    pub(crate) function: *mut c_void,
+    pub(crate) plan: *mut sift_abi::PgNode,
+    pub(crate) relation: *mut sift_abi::PgNode,
+    pub(crate) function: *mut sift_abi::PgNode,
     pub(crate) accepted: u64,
     pub(crate) left: u64,
 }
@@ -177,7 +184,7 @@ impl SeriesPlan {
         let rcol = fd_addr(xs, FD_SIFTAGGEXT_RCOL);
         for sd in 0..2 {
             let bd = list_node(args.cast(), sd).cast();
-            let e = invoke::ptr_ptr_ptr(sift_agg_pair_expr as *mut c_void, p, bd)?;
+            let e = invoke::ptr_ptr_ptr(sift_agg_pair_expr as *mut sift_abi::PgNode, p, bd)?;
             if e.is_null() {
                 a.accepted = 0;
                 return Ok(());
@@ -220,9 +227,9 @@ impl SeriesPlan {
 }
 #[derive(Default)]
 pub(crate) struct SeriesColumn {
-    pub(crate) plan: *mut c_void,
-    pub(crate) variable: *mut c_void,
-    pub(crate) output: *mut c_void,
+    pub(crate) plan: *mut sift_abi::PgNode,
+    pub(crate) variable: *mut sift_abi::PgNode,
+    pub(crate) output: *mut sift_abi::PgNode,
     pub(crate) found: u64,
 }
 impl SeriesColumn {
@@ -249,9 +256,9 @@ impl SeriesColumn {
 }
 #[derive(Default)]
 pub(crate) struct JoinInputs {
-    pub(crate) root: *mut c_void,
+    pub(crate) root: *mut sift_abi::PgNode,
     pub(crate) other: *mut sift_abi::HostRelOptInfo,
-    pub(crate) extra: *mut c_void,
+    pub(crate) extra: *mut sift_abi::PgNode,
     pub(crate) flags: u64,
 }
 impl JoinInputs {
@@ -308,11 +315,11 @@ impl JoinInputs {
 }
 #[derive(Default)]
 pub(crate) struct SemiJoin {
-    pub(crate) root: *mut c_void,
-    pub(crate) join: *mut c_void,
-    pub(crate) other: *mut c_void,
-    pub(crate) relation: *mut c_void,
-    pub(crate) extra: *mut c_void,
+    pub(crate) root: *mut sift_abi::PgNode,
+    pub(crate) join: *mut sift_abi::PgNode,
+    pub(crate) other: *mut sift_abi::PgNode,
+    pub(crate) relation: *mut sift_abi::PgNode,
+    pub(crate) extra: *mut sift_abi::PgNode,
     pub(crate) join_type: u64,
 }
 impl SemiJoin {
@@ -332,7 +339,7 @@ impl SemiJoin {
             }
         }
         let rids = field_pointer(rl, FD_RELOPTINFO_RELIDS);
-        if invoke::bool_ptr_ptr(sift_agg_rels_have_index as *mut c_void, rt, rids)? == 0 {
+        if invoke::bool_ptr_ptr(sift_agg_rels_have_index as *mut sift_abi::PgNode, rt, rids)? == 0 {
             return Ok(());
         }
         let ks = pg::make_or_copy(26, ptr::null_mut())?;
@@ -377,7 +384,7 @@ impl SemiJoin {
         );
         fd_set(sb, FD_PLANNERINFO_PROCESSED_DISTINCTCLAUSE, 0);
         invoke::void_ptr_ptr_ptr_ptr_ptr(
-            sift_agg_scan_paths as *mut c_void,
+            sift_agg_scan_paths as *mut sift_abi::PgNode,
             sb,
             rl,
             ks,
@@ -440,11 +447,11 @@ impl SemiJoin {
 }
 #[derive(Default)]
 pub(crate) struct RteSafety {
-    pub(crate) root: *mut c_void,
-    pub(crate) relation: *mut c_void,
-    pub(crate) entry: *mut c_void,
-    pub(crate) quals: *mut c_void,
-    pub(crate) context: *mut c_void,
+    pub(crate) root: *mut sift_abi::PgNode,
+    pub(crate) relation: *mut sift_abi::PgNode,
+    pub(crate) entry: *mut sift_abi::PgNode,
+    pub(crate) quals: *mut sift_abi::PgNode,
+    pub(crate) context: *mut sift_abi::PgNode,
     pub(crate) raises: u64,
     pub(crate) flags: u64,
 }
@@ -465,7 +472,7 @@ impl RteSafety {
 }
 #[derive(Default)]
 pub(crate) struct Equivalences {
-    pub(crate) root: *mut c_void,
+    pub(crate) root: *mut sift_abi::PgNode,
     pub(crate) relation: *mut sift_abi::PgBitmapset,
     pub(crate) found: u64,
 }
@@ -474,11 +481,11 @@ impl Equivalences {
         let a = self;
         let [rt, rl] = [a.root, a.relation.cast()];
         let ecs = field_pointer(rt, FD_PLANNERINFO_EQ_CLASSES);
-        let mut exprs: sift_host::StackVec<*mut c_void, 32> = sift_host::StackVec::new();
+        let mut exprs: sift_host::StackVec<*mut sift_abi::PgNode, 32> = sift_host::StackVec::new();
         let mut rz = false;
         let rl_bms = crate::plan::host::client::bitmap(rl.cast());
         for &ec_u in crate::plan::host::client::ptr_list_slice(ecs.cast()) {
-            let ec = ec_u as usize as *mut c_void;
+            let ec = ec_u as usize as *mut sift_abi::PgNode;
             let srcs = fd_ptr(ec, FD_EQUIVALENCECLASS_EC_SOURCES);
             let hc = fd_get(ec, FD_EQUIVALENCECLASS_EC_HAS_CONST);
             let opfs = fd_ptr(ec, FD_EQUIVALENCECLASS_EC_OPFAMILIES);
@@ -490,7 +497,7 @@ impl Equivalences {
             let ms_slice = crate::plan::host::client::ptr_list_slice(ms.cast());
             let mut inn = 0i32;
             for &em_u in ms_slice {
-                let em = em_u as usize as *mut c_void;
+                let em = em_u as usize as *mut sift_abi::PgNode;
                 let er = fd_ptr(em, FD_EQUIVALENCEMEMBER_EM_RELIDS);
                 let ex = fd_ptr(em, FD_EQUIVALENCEMEMBER_EM_EXPR);
                 if !er.is_null() && crate::plan::host::client::bitmap(er.cast()).subset(rl_bms) {
@@ -501,7 +508,7 @@ impl Equivalences {
                 }
             }
             for &ri_u in crate::plan::host::client::ptr_list_slice(srcs.cast()) {
-                let ri = ri_u as usize as *mut c_void;
+                let ri = ri_u as usize as *mut sift_abi::PgNode;
                 let cr = fd_ptr(ri, FD_RESTRICTINFO_CLAUSE_RELIDS);
                 let pc = fd_get(ri, FD_RESTRICTINFO_PSEUDOCONSTANT);
                 let rr = fd_ptr(ri, FD_RESTRICTINFO_REQUIRED_RELIDS);
@@ -525,12 +532,12 @@ impl Equivalences {
                             break;
                         }
                         let da = fd_get(
-                            em_a as usize as *mut c_void,
+                            em_a as usize as *mut sift_abi::PgNode,
                             FD_EQUIVALENCEMEMBER_EM_DATATYPE,
                         ) as u32;
                         for &em_b in ms_slice {
                             let db = fd_get(
-                                em_b as usize as *mut c_void,
+                                em_b as usize as *mut sift_abi::PgNode,
                                 FD_EQUIVALENCEMEMBER_EM_DATATYPE,
                             ) as u32;
                             if btree_pair_user_proc_impl(opf, da, db)? {
@@ -543,7 +550,7 @@ impl Equivalences {
                 if !rz {
                     for &em_u in ms_slice {
                         let dt = fd_get(
-                            em_u as usize as *mut c_void,
+                            em_u as usize as *mut sift_abi::PgNode,
                             FD_EQUIVALENCEMEMBER_EM_DATATYPE,
                         ) as u32;
                         if type_user_compared_impl(dt)? {

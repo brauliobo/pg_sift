@@ -25,7 +25,7 @@ use sift_scope_plan::legs::{
     ScopeCounts, scope_changed_price, scope_entity_price, scope_refresh_price, scope_units_price,
 };
 pub unsafe fn sift_rs_test_scope_expand_emit(
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     rows: *const u32,
     keys: *const i64,
     entries: u32,
@@ -42,7 +42,7 @@ pub unsafe fn sift_rs_test_scope_expand_emit(
     }
 }
 pub unsafe extern "C" fn sift_rs_test_scope_entries(
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntry,
@@ -142,7 +142,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
     }
 }
 pub unsafe extern "C" fn sift_rs_test_scope_floor_emit(
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     nscopes: c_int,
     njournals: *const c_int,
     floors: *const SiftConnStampC,
@@ -169,7 +169,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_floor_emit(
     }
 }
 pub unsafe fn sift_rs_test_scope_stamps_emit(
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     why: c_int,
     nj: c_int,
     st: *const SiftConnStampC,
@@ -194,7 +194,7 @@ pub unsafe fn sift_rs_test_scope_stamps_emit(
     Ok(())
 }
 pub unsafe fn sift_rs_test_changed_emit(
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     why: c_int,
     keys: *const i64,
     nkeys: u32,
@@ -288,7 +288,7 @@ pub unsafe fn sift_rs_test_scope_price_sql(
     }
 }
 pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     legs: *const SiftScopeLegC,
     n: c_int,
     pred_text_cb: unsafe extern "C" fn(
@@ -320,7 +320,14 @@ pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
                 vals[2] = att_datum(l.rel, l.member)?;
                 vals[3] = att_datum(l.rel, l.key)?;
                 vals[4] = l.btree as usize;
-                unsafe { host_result!(pred_text_cb(l.rel, l.pred, &mut nulls[5], &mut vals[5])) }?;
+                unsafe {
+                    host_result!(pred_text_cb(
+                        l.rel,
+                        l.pred.cast(),
+                        &mut nulls[5],
+                        &mut vals[5]
+                    ))
+                }?;
                 if joined {
                     vals[6] = l.via_rel as usize;
                     vals[7] = att_datum(l.via_rel, l.via_join)?;
@@ -329,7 +336,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
                     unsafe {
                         sift_pg_base::host_result!(pred_text_cb(
                             l.via_rel,
-                            l.via_pred,
+                            l.via_pred.cast(),
                             &mut nulls[10],
                             &mut vals[10]
                         ))

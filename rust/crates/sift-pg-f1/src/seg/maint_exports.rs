@@ -217,7 +217,7 @@ pub unsafe fn sift_rs_cseg_bulkdelete(
     seg: *mut SiftColSegmentC,
     cb: *const c_void,
     cbstate: *mut c_void,
-    stats: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
     out: *mut i64,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -260,7 +260,7 @@ pub unsafe fn sift_rs_cseg_bulkdelete(
             removed += nd as i64;
         }
         cseg_close_impl(seg)?;
-        sift_r3_bulkdelete_stats_add(stats, kept_tuples, if scope { 0 } else { removed });
+        sift_r3_bulkdelete_stats_add(stats.cast(), kept_tuples, if scope { 0 } else { removed });
         *out = removed;
         Ok(())
     }

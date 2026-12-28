@@ -161,34 +161,21 @@ pub(super) unsafe fn store_slice(
         };
         let mut sb = StringInfoDataC::default();
         strinfo_init(&mut sb);
-        let mut status = sift_rs_f2a_scube_write_opt(
-            ptr::from_mut(&mut sb).cast::<c_void>(),
-            cube,
-            ptr::null_mut(),
-            err,
-        );
+        let mut status =
+            sift_rs_f2a_scube_write_opt(ptr::from_mut(&mut sb).cast(), cube, ptr::null_mut(), err);
         if status.is_ok() {
             e.cube_len = sb.len as u32;
             if direct {
-                status = sift_f2a_scope_write(out, sb.data.cast::<c_void>(), sb.len as u64, err);
+                status = sift_f2a_scope_write(out, sb.data.cast(), sb.len as u64, err);
             } else {
-                status = sift_rs_f2a_scpool_append(
-                    v.l0pool,
-                    sb.data.cast::<c_void>(),
-                    sb.len as u64,
-                    err,
-                );
+                status = sift_rs_f2a_scpool_append(v.l0pool, sb.data.cast(), sb.len as u64, err);
             }
         }
         pfree(sb.data);
         crate::try_status!(status);
         sift_f2a_bld_testing_dir_hash(b, &e);
-        status = sift_rs_f2a_scpool_append(
-            v.entries_pool,
-            ptr::from_ref(&e).cast::<c_void>(),
-            entry_bytes,
-            err,
-        );
+        status =
+            sift_rs_f2a_scpool_append(v.entries_pool, ptr::from_ref(&e).cast(), entry_bytes, err);
         if status.is_ok() {
             *id_out = id as u32;
         }

@@ -350,12 +350,12 @@ pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
         });
     }
 }
-pub(crate) unsafe fn sift_rs_r3_cache_free(ptr: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_r3_cache_free(ptr: *mut u8, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         resolve_resets();
-        let cx = sift_r3_host_mcxt_chunk_ctx(ptr);
+        let cx = sift_r3_host_mcxt_chunk_ctx(ptr.cast());
         let tracked = !cx.is_null() && CACHE.with(|c| c.borrow().in_budget(cx));
-        sift_r3_host_pfree(ptr);
+        sift_r3_host_pfree(ptr.cast());
         if tracked {
             return sift_rs_r3_cache_resync_context(cx, err);
         }
@@ -369,12 +369,12 @@ pub(crate) unsafe fn sift_rs_r3_cache_destroy_hash(
     unsafe {
         resolve_resets();
         let (cx, survivor) = {
-            let c = sift_r3_host_mcxt_chunk_ctx(hash);
+            let c = sift_r3_host_mcxt_chunk_ctx(hash.cast());
             let p = sift_r3_host_mcxt_parent(c);
             (c, p)
         };
         let tracked = CACHE.with(|c| c.borrow().in_budget(cx));
-        sift_r3_host_hash_destroy(hash);
+        sift_r3_host_hash_destroy(hash.cast());
         if tracked {
             return sift_rs_r3_cache_resync_context(survivor, err);
         }

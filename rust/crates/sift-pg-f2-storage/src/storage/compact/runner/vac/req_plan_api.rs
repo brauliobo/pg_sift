@@ -13,13 +13,11 @@ use crate::f2::storage::compact::vac_req_seal::{
 use crate::f2::storage::l0::delvec::api::sift_dv_refresh_desc;
 use crate::f2::storage::tier::vac::sift_rs_vac_defer_l2_tiered;
 pub(crate) use crate::host::sift_cache_create_context;
-use crate::host::sift_worker_paced;
 use crate::host::{
     sift_maint_enqueue_here, sift_maint_here_available, sift_maint_last_run,
-    sift_maint_note_tail_deferred,
+    sift_maint_note_tail_deferred, sift_maint_standby_blocks_tail, sift_maint_worker_budget_bytes,
+    sift_worker_paced, sift_xact_callback, sift_xact_touch,
 };
-use crate::host::{sift_maint_standby_blocks_tail, sift_maint_worker_budget_bytes};
-use crate::host::{sift_xact_callback, sift_xact_touch};
 use crate::storage::compact::runner::pg_try::{
     CSiftCompactChain, CSiftCompactGroup, pg_try_void, run_pg_call,
 };
@@ -43,8 +41,9 @@ use sift_pg_base::zero::FromZeros;
 const BUILD_REQUEST_KIND: c_int = 14;
 use crate::abi::consts::SIFT_MAINT_TIER_DEFAULT;
 use crate::f2::consts::DERIVED_REFRESH_KIND;
-use crate::f2::storage::abi::consts::{SIFT_COMPACT_FOREGROUND, SIFT_COMPACT_LIGHT};
-use crate::f2::storage::abi::consts::{SIFT_MK_L0_SETTLE, SIFT_MK_TAIL_SHRINK};
+use crate::f2::storage::abi::consts::{
+    SIFT_COMPACT_FOREGROUND, SIFT_COMPACT_LIGHT, SIFT_MK_L0_SETTLE, SIFT_MK_TAIL_SHRINK,
+};
 const SIFT_COMPACT_FOLD_DELTA: u8 = 1 << 0;
 const SIFT_COMPACT_REWRITE_DEAD: u8 = 1 << 1;
 const SIFT_COMPACT_SETTLE_L0: u8 = 1 << 2;
@@ -110,14 +109,14 @@ use crate::storage::compact::runner::vac::pg_leaves::{
     sift_f2v_meta_version, sift_f2v_read_col_delta_anchor,
 };
 pub(crate) unsafe fn vac_maint_enq_one_try(
-    req_p: *mut c_void,
+    req_p: *mut CVacuumMaintRequest,
     kind: c_int,
     db: u32,
     is_prepare: bool,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try_void(move || {
-            let req = req_p.cast::<CVacuumMaintRequest>();
+            let req = req_p;
             if kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail() {
                 sift_maint_note_tail_deferred(db);
             } else {

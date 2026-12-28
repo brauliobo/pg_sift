@@ -1,3 +1,4 @@
+use sift_abi::handles::SiftDv;
 #[inline]
 unsafe fn sift_compact_lineage_read_desc(
     rel: *mut sift_abi::HostRel,
@@ -17,7 +18,7 @@ unsafe fn sift_dv_read(
     desc: *const crate::shared::SiftPartDesc,
     part_id: u32,
     grows: *const u16,
-) -> *const c_void {
+) -> *const SiftDv {
     unsafe { (crate::host::sift_dv_read(rel, desc.cast(), part_id, grows)).cast() }
 }
 use super::super::api::cd_stamp::sift_preagg_cd_dirty_granules;
@@ -43,8 +44,7 @@ use crate::f2::preagg::derived_run::{
     sift_host_derived_dv_open_packed, sift_host_derived_dv_pred_end,
     sift_host_derived_dv_pred_excluded,
 };
-use crate::host::host_alloc_bytes;
-use crate::host::sift_dv_granule_equal;
+use crate::host::{host_alloc_bytes, sift_dv_granule_equal};
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
 use crate::preagg::lookup::route::{SiftPlanBudget, sift_plan_budget_charge};
 use crate::shared::CSiftCompactLineageView;
@@ -70,7 +70,7 @@ unsafe fn sift_part_granule_dir(
     rel: *mut sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
 ) -> *const CSiftGranuleDesc {
-    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel.cast(), part) }.cast()
+    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel, part) }.cast()
 }
 #[inline]
 unsafe fn mark_bit(bits: *mut u64, g: u32) {
@@ -87,7 +87,7 @@ unsafe fn mark_range_bits(bits: *mut u64, start: u32, count: u32) {
     }
 }
 pub(super) unsafe fn check_part_lineage(
-    base: *const c_void,
+    base: *const u8,
     s: *const SiftDerivedSourcePart,
     previous: *const SiftDerivedLedger,
     by_granule: bool,
@@ -104,7 +104,7 @@ pub(super) unsafe fn check_part_lineage(
             return false;
         }
         let base_rel = sift_host_derived_base_rel(base.cast());
-        let old = sift_f2c_current_mem_ctx().cast::<c_void>();
+        let old = sift_f2c_current_mem_ctx().cast::<u8>();
         let tmp = sift_mem_allocset_create(old.cast(), c"sift derived plan lineage".as_ptr());
         MemoryContextSwitchTo(tmp.cast());
         let mut lin = CSiftCompactLineageView::default();
@@ -224,7 +224,7 @@ unsafe fn dv_cache_get(
 struct DiffDvInnerArgs<'a0> {
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const u8,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     source: *const SiftDerivedSourcePart,
     previous: *const SiftDerivedLedger,
@@ -314,7 +314,7 @@ unsafe fn diff_dv_inner(
                 }
             }
         }
-        let mut pred_state: *mut c_void = ptr::null_mut();
+        let mut pred_state = core::ptr::null_mut();
         let mut covered = 0u32;
         while sift_derived_next_record(previous, desc.part_gen, &mut pos, &mut r) {
             let start = if by_granule { r.granule } else { 0 };
@@ -389,7 +389,8 @@ unsafe fn diff_dv_inner(
                 let mut cur_slice_ndead = 0u64;
                 for g in start..stop {
                     if !cur_dv.is_null() {
-                        cur_slice_ndead += u64::from(sift_host_derived_dv_gran_ndead(cur_dv, g));
+                        cur_slice_ndead +=
+                            u64::from(sift_host_derived_dv_gran_ndead(cur_dv.cast(), g));
                     }
                 }
                 if cur_slice_ndead == r.part.ndead {
@@ -451,17 +452,17 @@ unsafe fn diff_dv_inner(
                     if !unsettled && has_pred && !cur_dv.is_null() && !heap.is_null() {
                         dv_clean =
                             sift_host_derived_dv_pred_excluded(SiftHostDerivedDvPredExcludedArgs {
-                                heap,
-                                base,
-                                bpart,
-                                remap,
-                                spec,
+                                heap: heap,
+                                base: base,
+                                bpart: bpart,
+                                remap: remap,
+                                spec: spec,
                                 pred_state: &mut pred_state,
                                 gdesc: dir.add(g as usize),
-                                g,
-                                reuse_dv,
+                                g: g,
+                                reuse_dv: reuse_dv,
                                 reuse_g: if batch_dv { pslot } else { g },
-                                cur_dv,
+                                cur_dv: cur_dv.cast(),
                             });
                     }
                 }
@@ -491,11 +492,11 @@ unsafe fn diff_dv_inner(
 pub(super) struct DiffPreaggDvBitsArgs<'a0, 'a1, 'a2, 'a3> {
     pub(super) heap: *mut sift_abi::HostRel,
     pub(super) index: *mut sift_abi::HostRel,
-    pub(super) base: *const c_void,
+    pub(super) base: *const u8,
     pub(super) preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
     pub(super) source: *const SiftDerivedSourcePart,
     pub(super) previous: *const SiftDerivedLedger,
-    pub(super) plan: *const c_void,
+    pub(super) plan: *const sift_abi::handles::Plan,
     pub(super) ng: u32,
     pub(super) g_start: u32,
     pub(super) by_granule: bool,

@@ -2,7 +2,7 @@ use crate::col::api::{SiftColDef, SiftColSchema, def_has_kinds};
 use crate::col::ktab::{SIFT_COL_MAX_COLS, SiftCPaggSpecHeadC};
 use crate::col::runs::{SiftCPaggColC, cpagg_dim_ok, resolve_auto_leaf_list_c};
 use crate::host_helpers::{host_limit, si_append};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4,
@@ -267,7 +267,7 @@ pub unsafe extern "C" fn sift_cset_build(
     keys: *const i64,
     nd: u32,
     limit: u32,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
 ) -> bool {
     unsafe {
         if keys.is_null() || out.is_null() || nd < 2 {
@@ -318,7 +318,7 @@ pub unsafe fn sift_cset_build_filter(
     keys: *const i64,
     nd: u32,
     max_bytes: usize,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
 ) -> bool {
     unsafe {
         if keys.is_null() || out.is_null() || nd < 2 || max_bytes <= SIFT_CSET_HDR {
@@ -346,7 +346,7 @@ pub unsafe fn sift_cset_build_filter(
         let mut buf = Vec::with_capacity(SIFT_CSET_HDR + filter.len());
         push_head(&mut buf, SIFT_CSET_BLOOM, k as u8, nd, nbits);
         buf.extend_from_slice(&filter);
-        let _ = si_append(out, &buf);
+        let _ = si_append(out.cast(), &buf);
         true
     }
 }
@@ -445,7 +445,7 @@ fn encode_runs(lo: i64, off: &[u64], max_bytes: usize) -> Option<Vec<u8>> {
 pub unsafe extern "C" fn sift_cset_build_pres(
     c: *const SiftCPaggColC,
     max_bytes: usize,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
 ) -> bool {
     unsafe {
         if c.is_null() || out.is_null() {

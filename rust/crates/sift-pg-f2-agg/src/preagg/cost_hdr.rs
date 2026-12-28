@@ -5,7 +5,6 @@ pub(crate) use crate::leaf::ops::{
 use crate::preagg::source_preds::SIFT_PREAGG_MAX_CUBES;
 use core::ffi::{c_int, c_void};
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
 use std::sync::Mutex;
 const DERIVED_HDR_CACHE_SIZE: usize = 64;
 const HDR_Q_NONE: u8 = 0;
@@ -232,22 +231,18 @@ struct CostHdrKey {
 }
 unsafe fn read_cost_hdr_key(index: *mut HostRel, meta: *const c_void) -> CostHdrKey {
     let rel = unsafe { leaf::primitives::RelationGetDescr::new(index.cast()).query() };
-    let link = unsafe {
-        F2AggLeafArgs::default()
-            .ptrs((core::ptr::null_mut::<core::ffi::c_void>(), meta.cast_mut()))
-            .qb(103)
-    };
+    let link = unsafe { leaf::preaggregate::LinkInfo::new(meta.cast_mut().cast()).query() };
     CostHdrKey {
-        hdr_bytes: link.u[0] as usize,
-        fm_bytes: link.u[1] as usize,
+        hdr_bytes: link.header_size as usize,
+        fm_bytes: link.family_size as usize,
         loc: CRelFileLocator {
             spc_oid: rel.oid3,
             db_oid: rel.oid4,
             rel_number: rel.oid5,
         },
-        link_blk: link.w[0],
-        nlinks: link.w[1],
-        link_gen: link.u[2],
+        link_blk: link.block,
+        nlinks: link.links,
+        link_gen: link.generation,
     }
 }
 fn find_matching_entry(

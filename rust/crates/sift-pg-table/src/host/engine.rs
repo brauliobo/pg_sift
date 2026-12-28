@@ -1,5 +1,6 @@
 use core::ffi::{c_char, c_void};
 use sift_abi::ffi::CItemPointerData;
+use sift_abi::handles::SiftConnSpecs;
 use sift_pg_base::abi::sift_types;
 use sift_pg_core::sys::runtime::quarantine;
 host_table! {
@@ -32,7 +33,7 @@ rs_unsafe fn sift_col_wbuf_lookup_ok(
     p: *const c_void,
 ) -> bool;
 rs_unsafe fn sift_conn_parse(text: *const c_char, err: *mut *const c_char) -> *mut c_void;
-rs_unsafe fn sift_conn_specs_free(all: *mut c_void);
+rs_unsafe fn sift_conn_specs_free(all: *mut SiftConnSpecs);
 c_safe fn sift_maint_standby_streams() -> bool;
 c_unsafe fn sift_quar_table() -> *mut c_void;
 rs_safe fn slot_tid() -> usize;

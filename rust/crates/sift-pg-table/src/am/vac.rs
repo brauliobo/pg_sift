@@ -73,13 +73,13 @@ pub unsafe extern "C" fn sift_tbl_vacuum_orphan_batch_take(
         let ip = &*itemptr;
         let blk = (u64::from(ip.bi_hi) << 16) | u64::from(ip.bi_lo);
         let tid = (blk << 16) | u64::from(ip.ip_posid);
-        sift_rs_f2_orphan_batch_take((*batch).rs, tid, &mut (*batch).deferred)
+        sift_rs_f2_orphan_batch_take((*batch).rs.cast(), tid, &mut (*batch).deferred)
     }
 }
 pub unsafe fn sift_tbl_vacuum_orphan_batch_free(batch: &mut CSiftVacOrphanBatch) {
     unsafe {
         if !batch.rs.is_null() {
-            sift_rs_f2_orphan_batch_free(batch.rs);
+            sift_rs_f2_orphan_batch_free(batch.rs.cast());
             batch.rs = ptr::null_mut();
         }
     }

@@ -72,7 +72,7 @@ fn exc_has(exc: &[CVariantExcSummary], g: u32, col: i32) -> bool {
 }
 unsafe fn col_clustering_inner(
     index: *mut HostRel,
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     width: f64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -183,11 +183,11 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
                         unsafe { leaf::f2r_index_close(self.0.cast(), true) };
                     }
                 }
-                let _cg = CloseIdx(idx);
+                let _cg = CloseIdx(idx.cast());
                 let result = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| {
                     crate::f2::storage::root::maint::sql::f2e_srf(fcinfo, 0, output, e)
                 })?;
-                col_clustering_inner(idx.cast(), result, width)?;
+                col_clustering_inner(idx.cast(), result.cast(), width)?;
                 *out = 0;
                 Ok(())
             })

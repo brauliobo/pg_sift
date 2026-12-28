@@ -108,7 +108,7 @@ pub unsafe fn sift_scube_dset_append(
             if s.n + take > s.cap {
                 s.cap = (s.cap * 2).max(16).max(s.n + take).min(SIFT_SCOPE_DSET_CAP);
                 let bytes = (s.cap as usize) * size_of::<i64>();
-                s.ids = repalloc_or_alloc(s.ids.cast::<c_void>(), bytes).cast::<i64>();
+                s.ids = repalloc_or_alloc(s.ids.cast(), bytes).cast::<i64>();
             }
             ptr::copy_nonoverlapping(ids, s.ids.add(s.n as usize), take as usize);
             ids = ids.add(take as usize);

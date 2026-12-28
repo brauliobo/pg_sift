@@ -3,7 +3,9 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
     par_arena_full: crate::agg::plan::par::compute::par_arena_full,
     #[cfg(feature = "host-pg")]
-    par_rows_array: crate::agg::plan::par::compute::par_rows_array,
+    par_rows_array: |a0, a1, a2, a3| unsafe {
+        crate::agg::plan::par::compute::par_rows_array(a0, a1, a2, a3).cast()
+    },
     #[cfg(feature = "host-pg")]
     par_serial: crate::agg::plan::par::compute::par_serial,
     #[cfg(feature = "host-pg")]
@@ -248,7 +250,9 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_par_coord_size_custom: crate::agg::plan::par::radix::sift_rs_par_coord_size_custom,
     #[cfg(feature = "host-pg")]
-    sift_rs_par_dist_lean_aggs: crate::agg::plan::par::radix::sift_rs_par_dist_lean_aggs,
+    sift_rs_par_dist_lean_aggs: |a0| unsafe {
+        crate::agg::plan::par::radix::sift_rs_par_dist_lean_aggs(a0.cast())
+    },
     #[cfg(feature = "host-pg")]
     sift_rs_par_mq_size_for: crate::agg::plan::par::radix::sift_rs_par_mq_size_for,
     #[cfg(feature = "host-pg")]

@@ -37,8 +37,8 @@ const F_JSON_AGG_STRICT: u32 = 6276;
 /* ---- 1. sort_raises ---- */
 pub fn window_frame_raises_impl(
     fo: i32,
-    s: *const c_void,
-    e: *const c_void,
+    s: *const sift_abi::PgNode,
+    e: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let is_range = ((fo as u32) & FRAMEOPTION_RANGE) != 0;
     if !s.is_null() && (is_range || !int_const_in_impl(s.cast_mut(), 0, i64::MAX, false)?) {
@@ -51,8 +51,8 @@ pub fn window_frame_raises_impl(
 }
 pub unsafe extern "C" fn agg_window_frame_raises(
     fo: c_int,
-    s: *const c_void,
-    e: *const c_void,
+    s: *const sift_abi::PgNode,
+    e: *const sift_abi::PgNode,
 ) -> bool {
     ile_pg_entry!(true, { window_frame_raises_impl(fo, s, e) })
 }
@@ -65,13 +65,13 @@ fn builtin_scalar(typid: u32) -> Result<bool, SiftError> {
         && leaf::type_kind(t)? == TYPTYPE_BASE
         && (native_ast::type_flags(u32::from(t))? & 1) == 0)
 }
-fn cmp_raises(t: u32, sgc: *const c_void) -> Result<bool, SiftError> {
+fn cmp_raises(t: u32, sgc: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let w = fields::sort_group((sgc.cast_mut()).cast());
     Ok(!builtin_scalar(t)?
         || (w[0] as u32) >= FIRST_NORMAL_OID
         || (w[1] as u32) >= FIRST_NORMAL_OID)
 }
-pub fn cast_raises_impl(c: *const c_void) -> Result<bool, SiftError> {
+pub fn cast_raises_impl(c: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let w = native::coercion_raw(c as *mut _)?;
     let res_t = w[1] as u32;
     if res_t == DATEOID && iso_date_cast_bounds_impl(c)?.is_some() {
@@ -83,7 +83,7 @@ pub fn sort_raises_impl(clauses: *mut PgList, tlist: *mut PgList) -> Result<bool
     for i in 0..list_len(clauses.cast())? {
         let sgc = list_nth(clauses.cast(), i)?;
         let ex = u64_ptr::<c_void>(native_ast::sort_expr(sgc.cast(), tlist.cast())?);
-        if cmp_raises(expr_type(ex)?, sgc)? {
+        if cmp_raises(expr_type(ex.cast_const().cast())?, sgc)? {
             return Ok(true);
         }
     }
@@ -92,23 +92,23 @@ pub fn sort_raises_impl(clauses: *mut PgList, tlist: *mut PgList) -> Result<bool
 pub unsafe extern "C" fn agg_sort_raises(clauses: *mut PgList, tlist: *mut PgList) -> bool {
     ile_pg_entry!(true, { sort_raises_impl(clauses, tlist) })
 }
-fn set_op_sorts_raise(n: *const c_void) -> Result<bool, SiftError> {
+fn set_op_sorts_raise(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if n.is_null() || node_tag(n)? == TAG_RANGETBLREF {
         return Ok(false);
     }
     let w = fields::set_columns((n.cast_mut()).cast());
     let ct = u64_ptr::<c_void>(w[0]);
     let gc = u64_ptr::<c_void>(w[1]);
-    let nitems = list_len(ct)?.min(list_len(gc)?);
+    let nitems = list_len(ct.cast_const().cast())?.min(list_len(gc.cast_const().cast())?);
     for i in 0..nitems {
         let oid = client::list_oid(ct.cast(), i as i64) as u32;
-        if cmp_raises(oid, list_nth(gc, i)?)? {
+        if cmp_raises(oid, list_nth(gc.cast_const().cast(), i)?)? {
             return Ok(true);
         }
     }
     Ok(set_op_sorts_raise(u64_ptr(w[2]))? || set_op_sorts_raise(u64_ptr(w[3]))?)
 }
-pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
+pub fn query_sorts_raise_impl(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let tl = pg_fields::targets(q.cast());
     let wcs = pg_fields::windows(q.cast()).cast();
     for i in 0..list_len(wcs)? {
@@ -123,14 +123,14 @@ pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
     }
     let grp = pg_fields::groups(q.cast());
     let dst = pg_fields::distinct(q.cast());
-    let srt = pg_fields::sort(q.cast()).cast::<c_void>();
+    let srt = pg_fields::sort(q.cast()).cast::<sift_abi::PgNode>();
     let sop = u64_ptr::<c_void>(fields::query((q.cast_mut()).cast())[4]);
     Ok(sort_raises_impl(grp, tl.cast())?
         || sort_raises_impl(dst.cast(), tl.cast())?
         || sort_raises_impl(srt.cast(), tl.cast())?
-        || set_op_sorts_raise(sop)?)
+        || set_op_sorts_raise(sop.cast_const().cast())?)
 }
-pub fn aggref_raises_impl(a: *const c_void) -> Result<bool, SiftError> {
+pub fn aggref_raises_impl(a: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let a0 = pg_fields::agg_info(a.cast());
     let fnoid = a0 as u32;
     let flags = native_ast::agg_flags(a.cast());
@@ -139,8 +139,9 @@ pub fn aggref_raises_impl(a: *const c_void) -> Result<bool, SiftError> {
     let variadic = ((flags >> 9) & 1) != 0;
     let aw = fields::aggregate((a.cast_mut()).cast());
     let args = u64_ptr::<c_void>(aw[3]);
-    let arg = if list_len(args)? == 1 {
-        pg_fields::target_expr((list_nth(args, 0)?) as *const _).cast::<c_void>()
+    let arg = if list_len(args.cast_const().cast())? == 1 {
+        pg_fields::target_expr((list_nth(args.cast_const().cast(), 0)?) as *const _)
+            .cast::<sift_abi::PgNode>()
     } else {
         ptr::null_mut()
     };
@@ -167,21 +168,23 @@ pub fn aggref_raises_impl(a: *const c_void) -> Result<bool, SiftError> {
     }
     if (fnoid == F_JSON_AGG || fnoid == F_JSON_AGG_STRICT) && !variadic && !star && !args.is_null()
     {
-        let n = list_len(args)?;
-        let te0 = list_nth(args, 0)?;
+        let n = list_len(args.cast_const().cast())?;
+        let te0 = list_nth(args.cast_const().cast(), 0)?;
         let mut one = (pg_fields::target_info(te0.cast()) & 1) == 0;
         for i in 1..n {
-            one &= (pg_fields::target_info((list_nth(args, i)?) as *const _) & 1) != 0;
+            one &= (pg_fields::target_info((list_nth(args.cast_const().cast(), i)?) as *const _)
+                & 1)
+                != 0;
         }
-        let ex0 = pg_fields::target_expr(te0.cast()).cast::<c_void>();
+        let ex0 = pg_fields::target_expr(te0.cast()).cast::<sift_abi::PgNode>();
         return Ok(!one || !json_value_type_safe(expr_type(ex0)?, false));
     }
     Ok(agg_fn_raises(fnoid))
 }
-pub unsafe extern "C" fn agg_aggref_raises(a: *const c_void) -> bool {
+pub unsafe extern "C" fn agg_aggref_raises(a: *const sift_abi::PgNode) -> bool {
     ile_pg_entry!(true, { aggref_raises_impl(a) })
 }
-pub unsafe extern "C" fn agg_aggref_trans_raises(a: *const c_void) -> bool {
+pub unsafe extern "C" fn agg_aggref_trans_raises(a: *const sift_abi::PgNode) -> bool {
     ile_pg_entry!(true, {
         let fnoid = pg_fields::agg_info(a.cast()) as u32;
         if fnoid != F_SUM_NUMERIC && fnoid != F_AVG_NUMERIC {
@@ -195,15 +198,21 @@ pub unsafe extern "C" fn agg_aggref_trans_raises(a: *const c_void) -> bool {
             || sort_raises_impl(u64_ptr(aw[2]), args.cast())?)
     })
 }
-pub fn winfunc_raises_impl(w: *const c_void) -> Result<bool, SiftError> {
+pub fn winfunc_raises_impl(w: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let ww = fields::window_func((w.cast_mut()).cast());
     let fid = ww[0] as u32;
     if sift_rs_agg_winfunc_always_safe(fid) {
         return Ok(false);
     }
     let args = u64_ptr::<c_void>(ww[2]);
-    if (fid == F_JSON_AGG || fid == F_JSON_AGG_STRICT) && ww[1] == 0 && list_len(args)? == 1 {
-        return Ok(!json_value_type_safe(expr_type(list_nth(args, 0)?)?, false));
+    if (fid == F_JSON_AGG || fid == F_JSON_AGG_STRICT)
+        && ww[1] == 0
+        && list_len(args.cast_const().cast())? == 1
+    {
+        return Ok(!json_value_type_safe(
+            expr_type(list_nth(args.cast_const().cast(), 0)?)?,
+            false,
+        ));
     }
     Ok(agg_fn_raises(fid))
 }
@@ -288,12 +297,12 @@ fn row_security_enabled_cached(rid: u32, uid: u32) -> Result<bool, SiftError> {
     Ok(enabled)
 }
 
-unsafe extern "C" fn rls_memo_cb(arg: *mut c_void) {
-    sift_rs_rls_memo_evict(arg);
+unsafe extern "C" fn rls_memo_cb(arg: *mut sift_abi::PgNode) {
+    sift_rs_rls_memo_evict(arg.cast_const().cast());
 }
 pub(crate) fn rte_has_rls_cached(
-    q: *const c_void,
-    rte: *const c_void,
+    q: *const sift_abi::PgNode,
+    rte: *const sift_abi::PgNode,
     invoker_too: bool,
     safe_cache: &mut [(u32, u32); 16],
     safe_len: &mut usize,
@@ -313,7 +322,7 @@ pub(crate) fn rte_has_rls_cached(
     let perm_idx = read::rte_perminfoindex(rte) as i64;
     let perms = read::query_rteperminfos(q);
     let owner = if perm_idx > 0 && (perm_idx as u64) <= list_length(perms) {
-        let pi = list_node(perms, perm_idx - 1).cast::<c_void>();
+        let pi = list_node(perms, perm_idx - 1).cast::<sift_abi::PgNode>();
         fd_get(pi, FD_RTEPERMISSIONINFO_CHECKASUSER) as u32
     } else {
         0
@@ -337,8 +346,8 @@ pub(crate) fn rte_has_rls_cached(
     Ok(invoker_too && owner != 0 && check_pair(relid, 0)?)
 }
 pub fn rte_has_rls_impl(
-    q: *const c_void,
-    rte: *const c_void,
+    q: *const sift_abi::PgNode,
+    rte: *const sift_abi::PgNode,
     invoker_too: bool,
 ) -> Result<bool, SiftError> {
     let mut cache = [(0u32, 0u32); 16];
@@ -347,7 +356,7 @@ pub fn rte_has_rls_impl(
 }
 pub fn root_rte_has_rls_impl(
     root: *mut sift_abi::HostPlannerInfo,
-    rte: *const c_void,
+    rte: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     if root.is_null() {
         return Ok(true);
@@ -356,11 +365,11 @@ pub fn root_rte_has_rls_impl(
     if parse.is_null() {
         return Ok(true);
     }
-    rte_has_rls_impl(parse, rte, true)
+    rte_has_rls_impl(parse.cast_const().cast(), rte, true)
 }
 pub unsafe extern "C" fn agg_rte_has_rls(
     root: *mut sift_abi::HostPlannerInfo,
-    rte: *const c_void,
+    rte: *const sift_abi::PgNode,
 ) -> bool {
     ile_pg_entry!(true, { root_rte_has_rls_impl(root, rte) })
 }
@@ -375,8 +384,8 @@ pub fn rel_security_ok_impl(
         return Ok(false);
     }
     let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
-    for i in 0..list_len(br)? {
-        if fields::restriction((list_nth(br, i)?).cast())[0] > 0 {
+    for i in 0..list_len(br.cast_const().cast())? {
+        if fields::restriction((list_nth(br.cast_const().cast(), i)?).cast())[0] > 0 {
             return Ok(false);
         }
     }
@@ -409,11 +418,11 @@ pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<b
 pub unsafe extern "C" fn agg_query_has_rls(root: *mut sift_abi::HostPlannerInfo) -> bool {
     ile_pg_entry!(true, { query_has_rls_root_impl(root) })
 }
-pub(crate) fn query_reads_rls_impl(q: *const c_void) -> Result<bool, SiftError> {
+pub(crate) fn query_reads_rls_impl(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let host = super::safety_host::RlsSafetyHost::new();
     query_has_rls(&host, u64_p(q.cast_mut()))
 }
-pub fn agg_query_reads_rls(q: *const c_void) -> bool {
+pub fn agg_query_reads_rls(q: *const sift_abi::PgNode) -> bool {
     ile_pg_entry!(true, { query_reads_rls_impl(q) })
 }
 pub unsafe extern "C" fn agg_relid_has_rls(relid: u32) -> bool {
@@ -439,7 +448,7 @@ pub unsafe extern "C" fn agg_rinfos_may_raise(rinfos: *const PgList) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_planned_qual_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
-    n: *mut c_void,
+    n: *mut sift_abi::PgNode,
 ) -> bool {
     ile_pg_entry!(true, {
         planned_expr_may_raise_after_impl(root, n, ptr::null_mut())
@@ -470,13 +479,13 @@ pub unsafe extern "C" fn agg_planned_rinfos_may_raise(
 }
 pub fn initplan_of_impl(
     root: *mut sift_abi::HostPlannerInfo,
-    prm: *const c_void,
-) -> Result<*mut c_void, SiftError> {
+    prm: *const sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let inits = u64_ptr::<c_void>(fields::planner((root).cast())[3]);
     let pid = ((native_ast::param(prm.cast()) >> 8) & 0xffff) as i16 as i32;
-    for i in 0..list_len(inits)? {
-        let sp = list_nth(inits, i)?;
-        let set_p = fields::subplan((sp).cast())[7] as usize as *mut c_void;
+    for i in 0..list_len(inits.cast_const().cast())? {
+        let sp = list_nth(inits.cast_const().cast(), i)?;
+        let set_p = fields::subplan((sp).cast())[7] as usize as *mut sift_abi::PgNode;
         if native::expression_bool(set_p, 9, pid as i64 as u64)? {
             return Ok(sp);
         }

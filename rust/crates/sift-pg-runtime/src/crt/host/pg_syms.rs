@@ -51,8 +51,8 @@ pub(crate) use crate::pg::externs::{mallinfo2, malloc_trim};
 use core::ffi::{c_char, c_int, c_long, c_void};
 pub(crate) use sift_abi::ffi::CSiftExtent;
 pub(crate) use sift_abi::pg::INVALID_BUFFER;
-pub(crate) type ExecStartHook = unsafe extern "C" fn(*mut c_void, c_int);
-pub(crate) type ExecFinishHook = unsafe extern "C" fn(*mut c_void);
+pub(crate) type ExecStartHook = unsafe extern "C" fn(*mut sift_abi::handles::QueryDesc, c_int);
+pub(crate) type ExecFinishHook = unsafe extern "C" fn(*mut sift_abi::handles::QueryDesc);
 pub(crate) type ObjectAccessHook = unsafe extern "C" fn(c_int, u32, u32, c_int, *mut c_void);
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -84,7 +84,7 @@ sift_pg_base::from_zeros!(CSiftAnalyzerConfig);
 pub(crate) struct CSiftWriteTarget {
     pub index: *mut sift_abi::HostRel,
     pub mode: c_int,
-    pub bulk: *mut c_void,
+    pub bulk: *mut sift_abi::handles::BulkWriteState,
     pub bulk_pages: u16,
     pub bulk_taken: u16,
     pub bulk_active: u16,
@@ -112,7 +112,7 @@ pub(crate) struct CSiftParWorker {
     pub parts: *mut c_void,
     pub heap: *mut sift_abi::HostRel,
     pub index: *mut sift_abi::HostRel,
-    pub info: *mut c_void,
+    pub info: *mut sift_abi::PgIndexInfo,
     pub snapshot: *mut sift_abi::HostSnap,
     pub heaplock: c_int,
     pub indexlock: c_int,
@@ -121,8 +121,8 @@ pub(crate) struct CSiftParWorker {
 #[repr(C)]
 pub(crate) struct CSiftCheck {
     pub relid: u32,
-    pub rows: *mut c_void,
-    pub desc: *mut c_void,
+    pub rows: *mut sift_abi::handles::Tuplestorestate,
+    pub desc: *mut sift_abi::PgTupleDesc,
     pub max_problems: c_int,
     pub cx: *mut sift_abi::HostMemCtx,
 }
@@ -337,7 +337,7 @@ pub unsafe fn sift_db_has_extension() -> bool {
 }
 /// Rust mirror of `static inline void sift_page_init(Page, SiftPageType, uint64)` (`src/core/sift.h`).
 #[inline]
-pub(crate) unsafe fn sift_page_init_data(page: *mut c_void, ptype: u16, gen_id: u64) {
+pub(crate) unsafe fn sift_page_init_data(page: *mut u8, ptype: u16, gen_id: u64) {
     unsafe {
         let b = page.cast::<u8>();
         core::ptr::write_bytes(b, 0, 8192);
@@ -351,7 +351,7 @@ pub(crate) unsafe fn sift_page_init_data(page: *mut c_void, ptype: u16, gen_id: 
 }
 /// Rust mirror of `SiftPageSetUsed(page, n)` (`src/core/sift.h`).
 #[inline]
-pub(crate) unsafe fn sift_page_set_used(page: *mut c_void, used: u16) {
+pub(crate) unsafe fn sift_page_set_used(page: *mut u8, used: u16) {
     unsafe { *page.byte_add(12).cast::<u16>() = 24u16.wrapping_add(used) };
 }
 pub(crate) use crate::col::am::tramps::sift_col_is_scope_journal;

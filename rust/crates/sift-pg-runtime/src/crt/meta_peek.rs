@@ -105,9 +105,9 @@ pub extern "C" fn sift_meta_inspect_ops(peek: CMetaPeek, table: bool) -> *const 
         (core::ptr::null(), core::ptr::null(), core::ptr::null());
     unsafe { sift_r3_host_meta_inspect_ops_ptrs(&mut f2, &mut f1_tbl, &mut f1_dir) };
     if peek.major == SIFT_FORMAT2_MAJOR {
-        f2
+        f2.cast()
     } else if peek.major == SIFT_FORMAT_MAJOR {
-        if table { f1_tbl } else { f1_dir }
+        if table { f1_tbl.cast() } else { f1_dir.cast() }
     } else {
         core::ptr::null()
     }
@@ -309,7 +309,7 @@ pub(crate) unsafe fn sift_rs_r3_maint_storage_failed(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match is_f2_storage(rel, err) {
-        Ok(true) => unsafe { sift_r3_host_col_meta_note_failure(rel, ed, err) },
+        Ok(true) => unsafe { sift_r3_host_col_meta_note_failure(rel, ed.cast(), err) },
         Ok(false) => SiftStatus::Ok,
         Err(st) => st,
     }
@@ -341,7 +341,7 @@ pub(crate) unsafe fn sift_rs_r3_maint_storage_step(
             );
             return set_err(err, SiftStatus::ErrInvalidParam, &msg, None, None);
         }
-        sift_r3_host_f2_maint_step(rel, claim, out_step, err)
+        sift_r3_host_f2_maint_step(rel, claim.cast(), out_step, err)
     }
 }
 pub(crate) unsafe fn sift_rs_r3_quar_meta_info(

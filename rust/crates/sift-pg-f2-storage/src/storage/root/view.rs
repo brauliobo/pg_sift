@@ -156,18 +156,22 @@ unsafe fn sift_granule_f8(
 use crate::host::sift_granule_tags;
 #[inline]
 unsafe fn sift_cfstr_memo_strs_in(
-    memo: *const c_void,
+    memo: *const sift_abi::handles::SiftStrMemo,
     v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     rows: *const u16,
     nrows: u16,
     sc: *mut CStrCell,
 ) -> bool {
-    unsafe { crate::host::sift_cfstr_memo_strs_in(memo, v, c, rows, nrows, sc.cast()) }
+    unsafe { crate::host::sift_cfstr_memo_strs_in(memo.cast(), v, c, rows, nrows, sc.cast()) }
 }
 #[inline]
-unsafe fn sift_vec_cursor_open_key_present(v: *const c_void, c: c_int, cur: *mut CGranVecCursor) {
-    unsafe { crate::host::sift_vec_cursor_open_key_present(v, c, cur.cast()) };
+unsafe fn sift_vec_cursor_open_key_present(
+    v: *const sift_abi::handles::SiftGranuleView,
+    c: c_int,
+    cur: *mut CGranVecCursor,
+) {
+    unsafe { crate::host::sift_vec_cursor_open_key_present(v.cast(), c, cur.cast()) };
 }
 #[inline]
 unsafe fn sift_vec_cursor_key_present(
@@ -228,7 +232,7 @@ pub unsafe extern "C" fn sift_f2_decode_payloads(
             sift_exc_reader_close(&mut er);
         }
         if !rows.is_null() {
-            sift_free(rows.cast::<c_void>());
+            sift_free(rows.cast());
         }
         (*cv).xpay = xp.cast_const();
         (*cv).xplen = xl.cast_const();
@@ -261,8 +265,8 @@ unsafe fn strs_view(
                 cv.dict = d;
                 return;
             }
-            sift_free(dc.cast::<c_void>());
-            sift_free(d.cast::<c_void>());
+            sift_free(dc.cast());
+            sift_free(d.cast());
         }
         #[cfg(feature = "testing")]
         note_str_view_alloc();
@@ -270,7 +274,9 @@ unsafe fn strs_view(
             let sp = sift_alloc(nu * size_of::<*const c_char>()).cast::<*const c_char>();
             let sl = sift_alloc(nu * size_of::<u32>()).cast::<u32>();
             let sc = sift_alloc(nu * size_of::<CStrCell>()).cast::<CStrCell>();
-            if memo.is_null() || !sift_cfstr_memo_strs_in(memo, v, c, ptr::null(), n as u16, sc) {
+            if memo.is_null()
+                || !sift_cfstr_memo_strs_in(memo.cast(), v, c, ptr::null(), n as u16, sc)
+            {
                 sift_granule_strs(v, c, sc);
             }
             for (r, &cell) in sift_pg_base::guard::opt_slice(sc, nu).iter().enumerate() {
@@ -384,7 +390,8 @@ unsafe fn sparse_view(
             let sv = sift_alloc(nru * size_of::<CStrCell>()).cast::<CStrCell>();
             let sp = sift_alloc0(nu * size_of::<*const c_char>()).cast::<*const c_char>();
             let sl = sift_alloc0(nu * size_of::<u32>()).cast::<u32>();
-            if memo.is_null() || !sift_cfstr_memo_strs_in(memo, v, c, rows, nrows as u16, sv) {
+            if memo.is_null() || !sift_cfstr_memo_strs_in(memo.cast(), v, c, rows, nrows as u16, sv)
+            {
                 sift_granule_point_strs(v, c, rows, nrows as u16, sv);
             }
             for j in 0..nru {
@@ -653,9 +660,9 @@ unsafe extern "C" fn decode_view_a_cb(arg: *mut c_void) {
     }
 }
 pub unsafe extern "C" fn sift_f2_decode_view_a(
-    a: *mut c_void,
-    err: *mut c_void,
-    memo: *const c_void,
+    a: *mut sift_abi::handles::SiftArena,
+    err: *mut sift_abi::handles::SiftErr,
+    memo: *const sift_abi::handles::SiftStrMemo,
     d: *const CSiftColDefView,
     v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
@@ -666,7 +673,7 @@ pub unsafe extern "C" fn sift_f2_decode_view_a(
     out: *mut CColView,
 ) -> bool {
     let mut args = DecodeViewArgs {
-        memo,
+        memo: memo.cast(),
         d,
         v,
         c,
@@ -676,9 +683,20 @@ pub unsafe extern "C" fn sift_f2_decode_view_a(
         nrows,
         out,
     };
-    unsafe { sift_f2d_arena_try_call(a, err, decode_view_a_cb, (&raw mut args).cast::<c_void>()) }
+    unsafe {
+        sift_f2d_arena_try_call(
+            a.cast(),
+            err.cast(),
+            decode_view_a_cb,
+            (&raw mut args).cast(),
+        )
+    }
 }
-pub unsafe extern "C" fn sift_f2_decode_keyp(v: *const c_void, c: c_int, n: c_int) -> *mut bool {
+pub unsafe extern "C" fn sift_f2_decode_keyp(
+    v: *const sift_abi::handles::SiftGranuleView,
+    c: c_int,
+    n: c_int,
+) -> *mut bool {
     unsafe {
         let kp = sift_alloc0(n.max(0) as usize).cast::<bool>();
         let mut cur: CGranVecCursor = FromZeros::new_zeroed();

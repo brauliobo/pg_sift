@@ -246,7 +246,7 @@ fn run_sweep_walk(rel: *mut sift_abi::HostRel) -> Result<SweepPass, SiftError> {
             sift_f2_pg_sweep_walk_try(SiftF2PgSweepWalkTryArgs {
                 rel,
                 emit: sweep_emit_cb,
-                ctx: (&raw mut pass).cast::<c_void>(),
+                ctx: (&raw mut pass).cast(),
                 out_meta_bytes: pass.meta_bytes.as_mut_ptr(),
                 meta_cap: pass.meta_bytes.len(),
                 out_root: pass.root.as_mut_ptr(),
@@ -402,51 +402,49 @@ fn sweep_locked_inner(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
         Ok(blocks)
     }
 }
-pub(crate) fn sift_fsm_names_all_extents(_rel: *mut c_void) -> bool {
+pub(crate) fn sift_fsm_names_all_extents(_rel: *mut sift_abi::HostRel) -> bool {
     true
 }
 pub(crate) fn sweep_orphans_inner(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
-    unsafe {
-        if !sift_f2_pg_rel_can_sweep(rel) {
-            return Ok(0);
-        }
-        let mut had_rel = false;
-        let got = sift_pg_base::guard::host_out(false, |output, e| {
-            sift_f2_pg_sweep_lock_try(rel, &mut had_rel, output, e)
-        })?;
-        if !got {
-            return Ok(0);
-        }
-        struct SweepLockGuard {
-            rel: *mut sift_abi::HostRel,
-            had_rel: bool,
-        }
-        impl Drop for SweepLockGuard {
-            fn drop(&mut self) {
-                unsafe { sift_f2_pg_sweep_unlock(self.rel, self.had_rel, true) };
-            }
-        }
-        let _lock_guard = SweepLockGuard { rel, had_rel };
-        meta_pool_drain_inner(rel)?;
-        let mut old_cx = ptr::null_mut();
-        let sweep_cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| {
-            sift_f2_pg_sweep_mcxt_enter_try(&mut old_cx, output, e)
-        })?;
-        struct SweepMcxtGuard {
-            old: *mut c_void,
-            cx: *mut c_void,
-        }
-        impl Drop for SweepMcxtGuard {
-            fn drop(&mut self) {
-                unsafe { sift_f2_pg_sweep_mcxt_leave(self.old.cast(), self.cx.cast()) };
-            }
-        }
-        let _mcxt_guard = SweepMcxtGuard {
-            old: old_cx,
-            cx: sweep_cx.cast(),
-        };
-        sweep_locked_inner(rel)
+    if !unsafe { sift_f2_pg_rel_can_sweep(rel) } {
+        return Ok(0);
     }
+    let mut had_rel = false;
+    let got = sift_pg_base::guard::host_out(false, |output, e| unsafe {
+        sift_f2_pg_sweep_lock_try(rel, &mut had_rel, output, e)
+    })?;
+    if !got {
+        return Ok(0);
+    }
+    struct SweepLockGuard {
+        rel: *mut sift_abi::HostRel,
+        had_rel: bool,
+    }
+    impl Drop for SweepLockGuard {
+        fn drop(&mut self) {
+            unsafe { sift_f2_pg_sweep_unlock(self.rel, self.had_rel, true) };
+        }
+    }
+    let _lock_guard = SweepLockGuard { rel, had_rel };
+    meta_pool_drain_inner(rel)?;
+    let mut old_cx = ptr::null_mut();
+    let sweep_cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| unsafe {
+        sift_f2_pg_sweep_mcxt_enter_try(&mut old_cx, output, e)
+    })?;
+    struct SweepMcxtGuard {
+        old: *mut c_void,
+        cx: *mut sift_abi::HostMemCtx,
+    }
+    impl Drop for SweepMcxtGuard {
+        fn drop(&mut self) {
+            unsafe { sift_f2_pg_sweep_mcxt_leave(self.old.cast(), self.cx.cast()) };
+        }
+    }
+    let _mcxt_guard = SweepMcxtGuard {
+        old: old_cx,
+        cx: sweep_cx.cast(),
+    };
+    sweep_locked_inner(rel)
 }
 pub unsafe extern "C" fn sift_fsm_sweep_orphans(rel: *mut sift_abi::HostRel) -> u64 {
     if !unsafe { sift_f2_pg_rel_can_sweep(rel) } {

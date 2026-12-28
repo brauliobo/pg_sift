@@ -10,9 +10,7 @@ use core::mem;
 pub mod params_and_results;
 #[cfg(feature = "host-pg")]
 pub mod tail;
-use crate::plan::host::client::{
-    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, read, struct_size,
-};
+use crate::plan::host::client::{arr_rw, fd_addr, fd_batch, fd_get, fd_set, read, struct_size};
 use crate::plan::host::fields::*;
 use crate::plan::host::scope::{p2u, u2p};
 use core::ffi::{CStr, c_int, c_void};
@@ -181,12 +179,12 @@ pub fn varlena_len(ptr: *const u8) -> usize {
         }
     }
 }
-pub fn cstr_to_text(p: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn cstr_to_text(p: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     if p.is_null() {
         return Ok(core::ptr::null_mut());
     }
     let len = unsafe { CStr::from_ptr(p.cast()) }.to_bytes().len() as u64;
-    invoke::ptr_ptr_int(cstring_to_text_with_len as *mut c_void, p, len)
+    invoke::ptr_ptr_int(cstring_to_text_with_len as *mut sift_abi::PgNode, p, len)
 }
 pub fn is_polymorphic(ty: u32) -> bool {
     matches!(
@@ -194,42 +192,61 @@ pub fn is_polymorphic(ty: u32) -> bool {
         2276 | 2277 | 2283 | 2776 | 3500 | 3831 | 5077 | 5078 | 5079 | 5080 | 4537 | 4538
     )
 }
-pub fn memo_publish(sl: *mut c_void, cx: *mut c_void) -> Result<bool, SiftError> {
+pub fn memo_publish(
+    sl: *mut sift_abi::PgNode,
+    cx: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     let settings = snapshot::planner_settings();
     let top_tx = settings.transaction_context;
-    let lim = invoke::u64(sift_cache_limit_bytes as *mut c_void)?;
+    let lim = invoke::u64(sift_cache_limit_bytes as *mut sift_abi::PgNode)?;
     let alloc = if lim != 0 {
-        invoke::u64_ptr_bool(MemoryContextMemAllocated as *mut c_void, cx, 1)?
+        invoke::u64_ptr_bool(MemoryContextMemAllocated as *mut sift_abi::PgNode, cx, 1)?
     } else {
         0
     };
-    if lim == 0 || invoke::bool_u64(sift_cache_room as *mut c_void, alloc)? == 0 {
-        invoke::void_ptr_ptr(sift_cache_adopt_in as *mut c_void, cx, top_tx)?;
+    if lim == 0 || invoke::bool_u64(sift_cache_room as *mut sift_abi::PgNode, alloc)? == 0 {
+        invoke::void_ptr_ptr(
+            sift_cache_adopt_in as *mut sift_abi::PgNode,
+            cx,
+            top_tx.cast(),
+        )?;
         let prev = fd_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX);
         if !prev.is_null() {
-            invoke::void_ptr(sift_cache_delete_context as *mut c_void, prev)?;
+            invoke::void_ptr(sift_cache_delete_context as *mut sift_abi::PgNode, prev)?;
         }
-        fd_set_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX, core::ptr::null_mut::<c_void>());
+        fd_set_ptr(
+            sl,
+            FD_SIFTSCOPEMEMOSLOT_CX,
+            core::ptr::null_mut::<sift_abi::PgNode>(),
+        );
         return Ok(false);
     }
-    invoke::void_ptr(sift_cache_adopt as *mut c_void, cx)?;
+    invoke::void_ptr(sift_cache_adopt as *mut sift_abi::PgNode, cx)?;
     let prev = fd_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX);
     if !prev.is_null() {
-        invoke::void_ptr(sift_cache_delete_context as *mut c_void, prev)?;
+        invoke::void_ptr(sift_cache_delete_context as *mut sift_abi::PgNode, prev)?;
     }
-    let tick = invoke::u64(sift_cache_tick as *mut c_void)?;
+    let tick = invoke::u64(sift_cache_tick as *mut sift_abi::PgNode)?;
     fd_set_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX, cx);
     fd_set(sl, FD_SIFTSCOPEMEMOSLOT_USED, tick);
-    if invoke::bool(sift_cache_commit as *mut c_void)? == 0 {
-        invoke::void_ptr_ptr(sift_cache_adopt_in as *mut c_void, cx, top_tx)?;
-        fd_set_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX, core::ptr::null_mut::<c_void>());
+    if invoke::bool(sift_cache_commit as *mut sift_abi::PgNode)? == 0 {
+        invoke::void_ptr_ptr(
+            sift_cache_adopt_in as *mut sift_abi::PgNode,
+            cx,
+            top_tx.cast(),
+        )?;
+        fd_set_ptr(
+            sl,
+            FD_SIFTSCOPEMEMOSLOT_CX,
+            core::ptr::null_mut::<sift_abi::PgNode>(),
+        );
         return Ok(false);
     }
     Ok(true)
 }
-pub fn copy_cte_name(owner: *const c_void, s: *const c_void) -> CteName {
+pub fn copy_cte_name(owner: *const sift_abi::PgNode, s: *const sift_abi::PgNode) -> CteName {
     let mut k = CteName {
-        owner,
+        owner: owner.cast(),
         name: [0; 64],
     };
     if !s.is_null() {
@@ -239,12 +256,12 @@ pub fn copy_cte_name(owner: *const c_void, s: *const c_void) -> CteName {
     }
     k
 }
-pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
-    if a.u[0] != 0 {
+pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Result<bool, SiftError> {
+    if a.action != 0 {
         return Ok(false);
     }
     {
-        let p = a.p[0];
+        let p = a.root;
         let fds: [u16; 28] = [
             FD_AGGPLAN_ROOT,
             FD_AGGPLAN_REL,
@@ -275,24 +292,24 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             FD_AGGPLAN_HEAP_ROWS,
             FD_AGGPLAN_IN_FILTER_CASE,
         ];
-        let dst = a.p[1].cast::<*mut c_void>();
+        let dst = a.relation.cast::<*mut sift_abi::PgNode>();
         for (i, &id) in fds.iter().enumerate() {
-            unsafe { *dst.add(i) = fd_addr(p, id) };
+            unsafe { *dst.add(i) = fd_addr(p.cast(), id) };
         }
         let ops = field_pointer(p, FD_AGGPLAN_OPS);
-        let features = inspect::features(ops);
+        let features = inspect::features(ops.cast_const().cast());
         let jf = features.json;
         let jb = if !ops.is_null() {
-            fd_ptr(ops, FD_SIFTSTOREOPS_JSONB)
+            fd_ptr(ops.cast_const().cast(), FD_SIFTSTOREOPS_JSONB)
         } else {
-            core::ptr::null_mut::<c_void>()
+            core::ptr::null_mut::<sift_abi::PgNode>().cast()
         };
         let zn = if !ops.is_null() {
-            fd_get(ops, FD_SIFTSTOREOPS_ZONE)
+            fd_get(ops.cast_const().cast(), FD_SIFTSTOREOPS_ZONE)
         } else {
             0
         };
-        a.u[0] = u64::from(!ops.is_null())
+        a.action = u64::from(!ops.is_null())
             | (u64::from(!jb.is_null()) << 1)
             | (((jf >> 10) & 1) << 2)
             | (((jf >> 5) & 1) << 3)
@@ -309,7 +326,11 @@ pub(crate) fn native_kind(node: u64) -> Result<u64, SiftError> {
     Ok(u64::from(matches!(node, 6 | 7 | 10 | 11)))
 }
 
-pub(crate) fn leaf_holds(node: *mut c_void, other: u64, third: u64) -> Result<u64, SiftError> {
+pub(crate) fn leaf_holds(
+    node: *mut sift_abi::PgNode,
+    other: u64,
+    third: u64,
+) -> Result<u64, SiftError> {
     let ops = fd_ptr(node, FD_AGGPLAN_OPS);
     let rid = fd_get(node, FD_AGGPLAN_RELID);
     let it = fd_get(node, FD_AGGPLAN_IS_TABLE);
@@ -327,9 +348,9 @@ pub(crate) fn leaf_holds(node: *mut c_void, other: u64, third: u64) -> Result<u6
 }
 
 pub(crate) fn path_declared(
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     other: u64,
-    third: *mut c_void,
+    third: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
     let ops = fd_ptr(node, FD_AGGPLAN_OPS);
     let rid = fd_get(node, FD_AGGPLAN_RELID);
@@ -344,7 +365,11 @@ pub(crate) fn path_declared(
     )?)
 }
 
-pub(crate) fn load_schema(node: *mut c_void, other: u64, third: u64) -> Result<u64, SiftError> {
+pub(crate) fn load_schema(
+    node: *mut sift_abi::PgNode,
+    other: u64,
+    third: u64,
+) -> Result<u64, SiftError> {
     let ops = fd_ptr(node, FD_AGGPLAN_OPS);
     Ok(if !ops.is_null() {
         invoke::bool_u32_bool_ptr(
@@ -358,28 +383,33 @@ pub(crate) fn load_schema(node: *mut c_void, other: u64, third: u64) -> Result<u
     })
 }
 
-pub(crate) fn attr_numbers(node: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn attr_numbers(
+    node: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(fd_ptr(node, FD_ATTRMAP_ATTNUMS))
 }
 
-pub(crate) fn missing_column(node: *mut c_void, other: u64) -> Result<*mut c_void, SiftError> {
+pub(crate) fn missing_column(
+    node: *mut sift_abi::PgNode,
+    other: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let rt = fd_ptr(node, FD_AGGPLAN_ROOT);
     let rl = fd_ptr(node, FD_AGGPLAN_REL);
-    let ra = pg::planner_rte(rt, read::relopt_relid(rl))?;
-    let rid = fd_get(ra, FD_RANGETBLENTRY_RELID);
-    let an = invoke::ptr_u32_i16_bool(get_attname as *mut c_void, rid, other, 0)?;
+    let ra = pg::planner_rte(rt.cast(), read::relopt_relid(rl))?;
+    let rid = fd_get(ra.cast_const().cast(), FD_RANGETBLENTRY_RELID);
+    let an = invoke::ptr_u32_i16_bool(get_attname as *mut sift_abi::PgNode, rid, other, 0)?;
     let s = unsafe { CStr::from_ptr(an.cast()) }.to_str().unwrap_or("");
     let msg = format!("the index does not hold the column \"{s}\"\0");
     Ok(pg::duplicate(msg.as_ptr().cast_mut().cast())?)
 }
-pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
-    match a.u[0] {
+pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool, SiftError> {
+    match a.action {
         5 => {
-            let rid = a.u[1] as u32;
+            let rid = a.mode as u32;
             let mut ex = false;
-            let rels = fd_ptr(a.p[0], FD_SCANMEMO_RELS);
+            let rels = fd_ptr(a.plan.cast_const().cast(), FD_SCANMEMO_RELS);
             let rd = invoke::ptr_ptr_ptr_int_ptr(
-                hash_search as *mut c_void,
+                hash_search as *mut sift_abi::PgNode,
                 rels,
                 (&raw const rid).cast_mut().cast(),
                 1,
@@ -387,25 +417,25 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             )?
             .cast::<RelRead>();
             if ex {
-                a.u[0] = u64::from(unsafe { (*rd).scannable });
+                a.action = u64::from(unsafe { (*rd).scannable });
             } else {
                 let sc = keys_src::rel_scannable_impl(rid)?;
                 unsafe { (*rd).scannable = sc };
-                a.u[0] = u64::from(sc);
+                a.action = u64::from(sc);
             }
             Ok(true)
         }
-        6 if a.u[1] == 1 || a.u[1] == 3 => {
-            let base = a.p[0];
-            let ctes = fd_ptr(base, FD_SCANMEMO_CTES);
-            let names = fd_ptr(base, FD_SCANMEMO_NAMES);
-            let insert = a.u[1] == 1;
+        6 if a.mode == 1 || a.mode == 3 => {
+            let base = a.plan;
+            let ctes = fd_ptr(base.cast_const().cast(), FD_SCANMEMO_CTES);
+            let names = fd_ptr(base.cast_const().cast(), FD_SCANMEMO_NAMES);
+            let insert = a.mode == 1;
             if !insert && names.is_null() {
                 return Ok(true);
             }
-            let nm = copy_cte_name(a.p[1], a.p[2]);
+            let nm = copy_cte_name(a.input.cast_const().cast(), a.context.cast_const().cast());
             let en = invoke::ptr_ptr_ptr_int_ptr(
-                hash_search as *mut c_void,
+                hash_search as *mut sift_abi::PgNode,
                 names,
                 (&raw const nm).cast_mut().cast(),
                 u64::from(insert),
@@ -413,17 +443,17 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             )?
             .cast::<NamedCte>();
             if insert {
-                unsafe { (*en).cte = a.p[3] };
+                unsafe { (*en).cte = a.target.cast_const().cast() };
             } else if let Some(entry) = unsafe { en.as_ref() } {
                 let cte = entry.cte;
-                let rec = fd_get(cte, FD_COMMONTABLEEXPR_CTERECURSIVE);
+                let rec = fd_get(cte.cast(), FD_COMMONTABLEEXPR_CTERECURSIVE);
                 let rd = if rec == 0 {
                     let ck = CteKey {
                         owner: nm.owner,
                         cte,
                     };
                     invoke::ptr_ptr_ptr_int_ptr(
-                        hash_search as *mut c_void,
+                        hash_search as *mut sift_abi::PgNode,
                         ctes,
                         (&raw const ck).cast_mut().cast(),
                         0,
@@ -432,30 +462,30 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 } else {
                     ptr::null_mut()
                 };
-                a.p[0] = cte.cast_mut();
-                a.u[0] = rec;
-                a.p[1] = rd;
+                a.plan = cte.cast_mut().cast();
+                a.action = rec;
+                a.input = rd.cast();
             } else {
-                a.p[0] = ptr::null_mut();
-                a.p[1] = ptr::null_mut();
+                a.plan = ptr::null_mut();
+                a.input = ptr::null_mut();
             }
             Ok(true)
         }
         7 => {
-            let (bd, tg) = (a.p[0], a.p[1]);
-            let mut bci = fd_ptr(bd, FD_CTEREAD_BODY_COPY_INDEX);
+            let (bd, tg) = (a.plan, a.input);
+            let mut bci = fd_ptr(bd.cast_const().cast(), FD_CTEREAD_BODY_COPY_INDEX);
             if bci.is_null() {
                 bci = invoke::ptr_ptr_size_size(
-                    sift_cte_scan_memo_table as *mut c_void,
+                    sift_cte_scan_memo_table as *mut sift_abi::PgNode,
                     c"sift CTE body copies".as_ptr().cast_mut().cast(),
-                    mem::size_of::<*mut c_void>() as u64,
+                    mem::size_of::<*mut sift_abi::PgNode>() as u64,
                     mem::size_of::<CteCopies>() as u64,
                 )?;
-                fd_set_ptr(bd, FD_CTEREAD_BODY_COPY_INDEX, bci);
+                fd_set_ptr(bd.cast(), FD_CTEREAD_BODY_COPY_INDEX, bci);
             }
             let mut ex = false;
             let en = invoke::ptr_ptr_ptr_int_ptr(
-                hash_search as *mut c_void,
+                hash_search as *mut sift_abi::PgNode,
                 bci,
                 (&raw const tg).cast_mut().cast(),
                 1,
@@ -464,90 +494,96 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             .cast::<CteCopies>();
             if !ex {
                 unsafe { (*en).copies = 0 };
-                let bc = pg::append(field_pointer(bd, FD_CTEREAD_BODY_COPIES), en.cast())?;
-                fd_set_ptr(bd, FD_CTEREAD_BODY_COPIES, bc);
+                let bc = pg::append(
+                    field_pointer(bd.cast_const().cast(), FD_CTEREAD_BODY_COPIES),
+                    en.cast(),
+                )?;
+                fd_set_ptr(bd.cast(), FD_CTEREAD_BODY_COPIES, bc);
             }
-            unsafe { (*en).copies = ((*en).copies + a.i[0] as i32).min(9) };
+            unsafe { (*en).copies = ((*en).copies + a.kind as c_int).min(9) };
             Ok(true)
         }
         15 => {
-            let p = a.p[0];
-            let xs = fd_ptr(p, FD_AGGPLAN_XSEED);
-            let er = fd_ptr(p, FD_AGGPLAN_ELEM_REL);
-            let rt_p = fd_ptr(p, FD_AGGPLAN_ROOT);
-            let rl = fd_ptr(p, FD_AGGPLAN_REL);
-            let col_fn = if a.u[1] != 0 && er.is_null() {
-                let mut ra = SiftApArgs::default();
-                ra.u[0] = 15;
+            let p = a.plan;
+            let xs = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_XSEED);
+            let er = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_ELEM_REL);
+            let rt_p = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_ROOT);
+            let rl = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_REL);
+            let col_fn = if a.mode != 0 && er.is_null() {
+                let mut ra = crate::plan::host::operations::ApCteHost::default();
+                ra.action = 15;
                 operations::pg_cte_host(&mut ra)?;
-                ra.p[0]
+                ra.plan
             } else {
-                u2p(invoke::column_resolver()?)
+                u2p(invoke::column_resolver()?).cast()
             };
             let un = !xs.is_null() && fd_get(xs, FD_SIFTAGGEXT_UNNEST) != 0;
             let rs = SiftAggResolver {
-                column: col_fn,
-                ctx: p,
-                arith_ok: a.u[1] == 0 && un,
-                elem_relid: if a.u[1] != 0 && !er.is_null() {
+                column: col_fn.cast(),
+                ctx: p.cast(),
+                arith_ok: a.mode == 0 && un,
+                elem_relid: if a.mode != 0 && !er.is_null() {
                     read::relopt_relid(er) as u32
                 } else {
                     0
                 },
             };
             let mut rtype: u32 = 0;
-            let ok = if a.u[1] == 0 {
+            let ok = if a.mode == 0 {
                 invoke::bool_ptr_ptr_bool_ptr_ptr(
-                    sift_agg_derive_of as *mut c_void,
+                    sift_agg_derive_of as *mut sift_abi::PgNode,
                     (&raw const rs).cast_mut().cast(),
-                    a.p[2],
-                    u64::from(a.u[2] != 0),
-                    a.p[1],
+                    a.context.cast(),
+                    u64::from(a.flags != 0),
+                    a.input.cast(),
                     (&raw mut rtype).cast(),
                 )? != 0
                     && (xs.is_null()
                         || un
-                        || invoke::bool_ptr(sift_agg_derive_vec_typed as *mut c_void, a.p[1])? != 0)
+                        || invoke::bool_ptr(
+                            sift_agg_derive_vec_typed as *mut sift_abi::PgNode,
+                            a.input.cast(),
+                        )? != 0)
             } else {
-                let sp = fd_addr(p, FD_AGGPLAN_SPEC);
+                let sp = fd_addr(p.cast(), FD_AGGPLAN_SPEC);
                 let pgx = fd_addr(sp, FD_SIFTAGGSPEC_PGEXPR);
                 invoke::bool_ptr_ptr_u32_ptr_bool_ptr_ptr_ptr(
-                    sift_agg_pgexpr_derive_of as *mut c_void,
+                    sift_agg_pgexpr_derive_of as *mut sift_abi::PgNode,
                     rt_p,
                     (&raw const rs).cast_mut().cast(),
                     read::relopt_relid(rl),
-                    a.p[2],
-                    u64::from(a.u[2] != 0),
-                    a.p[1],
+                    a.context.cast(),
+                    u64::from(a.flags != 0),
+                    a.input.cast(),
                     (&raw mut rtype).cast(),
                     pgx,
                 )? != 0
             };
-            a.u[0] = u64::from(ok);
-            a.u[1] = u64::from(rtype);
+            a.action = u64::from(ok);
+            a.mode = u64::from(rtype);
             Ok(true)
         }
-        18 if a.u[1] == 1 => {
+        18 if a.mode == 1 => {
             let lv = SiftAggLeaves {
-                schema: a.p[1],
-                first: a.p[2],
-                nleaves: a.p[3],
-                json: a.p[4],
+                schema: a.input.cast_const().cast(),
+                first: a.context.cast_const().cast(),
+                nleaves: a.target.cast_const().cast(),
+                json: a.expression.cast_const().cast(),
             };
             unsafe {
                 ptr::copy_nonoverlapping(
                     &lv,
-                    fd_addr(a.p[0], FD_AGGPLAN_LEAVES).cast::<SiftAggLeaves>(),
+                    fd_addr(a.plan.cast(), FD_AGGPLAN_LEAVES).cast::<SiftAggLeaves>(),
                     1,
                 )
             };
             Ok(true)
         }
-        18 if a.u[1] == 2 => {
+        18 if a.mode == 2 => {
             let settings = snapshot::planner_constants();
             let sz = (settings.store_sizes & 0xFFFF) as usize;
-            let dst = unsafe { a.p[1].cast::<u8>().add(a.i[0] as usize * sz) };
-            let src = unsafe { a.p[2].cast::<u8>().add(a.i[1] as usize * sz) };
+            let dst = unsafe { a.input.cast::<u8>().add(a.kind as usize * sz) };
+            let src = unsafe { a.context.cast::<u8>().add(a.attribute as usize * sz) };
             unsafe { ptr::copy_nonoverlapping(src, dst, sz) };
             let _ = (dst, src);
             Ok(false)

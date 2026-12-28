@@ -4,11 +4,11 @@ use crate::f2::storage::abi::structs::{CSiftColRemap, CSiftPartSpec, CSiftRowBuf
 use crate::f2::storage::common::{err_from_buf, oom_err};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
-use core::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use core::sync::atomic::AtomicBool;
+use core::sync::atomic::Ordering as AtomicOrdering;
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::pg_result_out;
-use sift_pg_base::zero::FromZeros;
 use std::collections::BinaryHeap;
 const PART_DICT_SIZE: usize = 40;
 use crate::f2::storage::abi::consts::COL_IN_SIZE;
@@ -201,7 +201,7 @@ pub unsafe fn sift_dict_merge_plan_from(
                 p_2,
                 p_3,
                 p_4,
-                p_5,
+                p_5.cast(),
                 SiftRsDictMergePlanFromArgs {
                     keep_strings: p_6,
                     remaps: p_7,
@@ -225,7 +225,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
     at: *const *const c_void,
     opened: *const *mut sift_pg_col::host::types::CSiftPart,
     nparts: c_int,
-    spec: *const c_void,
+    spec: *const CSiftPartSpec,
     SiftRsDictMergePlanFromArgs {
         keep_strings,
         remaps,
@@ -257,7 +257,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
             ptr::copy_nonoverlapping(spec_kinds, kinds, ncols);
         }
         let mr = &mut *m;
-        mr.ncols = ncols as i32;
+        mr.ncols = ncols as c_int;
         mr.nparts = nparts;
         mr.kinds = kinds;
         mr.dict = dict;
@@ -290,7 +290,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
                     let mut eb = SiftErrBuf::default();
                     let st = sift_f2d_compact_open_input_try(
                         rel,
-                        *at.add(k),
+                        (*at.add(k)).cast(),
                         part_id,
                         &mut icx,
                         &mut p,
@@ -308,13 +308,13 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
                     let phys_col = if !remaps.is_null() {
                         let rk = *remaps.add(k);
                         if rk.is_null() {
-                            c as i32
+                            c as c_int
                         } else {
                             let phys = (*rk.cast::<CSiftColRemap>()).phys;
                             c_int::from(*phys.add(c))
                         }
                     } else {
-                        c as i32
+                        c as c_int
                     };
                     let mut dptr = ptr::null();
                     if phys_col >= 0 {
@@ -382,7 +382,7 @@ pub unsafe fn sift_dict_merge_spec(
     spec: *const CSiftPartSpec,
 ) -> CSiftPartSpec {
     unsafe {
-        let mut out: CSiftPartSpec = FromZeros::new_zeroed();
+        let mut out: CSiftPartSpec = core::mem::zeroed();
         sift_rs_dict_merge_spec(m, spec.cast(), (&raw mut out).cast());
         out
     }
@@ -396,7 +396,7 @@ pub unsafe fn sift_rs_dict_merge_spec(m: *const CDictMerge, spec: *const u8, out
 }
 pub unsafe fn sift_dict_merge_finish(
     m: *const CDictMerge,
-    rb: *const c_void,
+    rb: *const CSiftRowBuf,
     cols: *mut u8,
     res: *mut u8,
 ) {
@@ -412,7 +412,7 @@ pub unsafe fn sift_dict_merge_finish(
                 continue;
             }
             let dn = d.n as usize;
-            let nvals = sift_f2d_rowbuf_values(rb, c as i32) as usize;
+            let nvals = sift_f2d_rowbuf_values(rb, c as c_int) as usize;
             let (code, isnull) = (*rb_i.add(c), *rb_null.add(c));
             let mut used = vec![false; dn];
             let mut nn = 0u32;

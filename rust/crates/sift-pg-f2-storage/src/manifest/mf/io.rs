@@ -126,8 +126,8 @@ pub type SiftMcPublishFn = unsafe extern "C" fn(
 ) -> u64;
 pub use crate::manifest::core_f2::sift_manifest_publish_unlock;
 pub(crate) use crate::manifest::core_f2_wrap_mf::{
-    SiftMfPgCddirLoadTryArgs, SiftMfPgPlanSnapViewArgs, sift_mf_pg_bump_appends,
-    sift_mf_pg_bump_meta_locks, sift_mf_pg_cddir_load_try, sift_mf_pg_col_meta_copy_inline_try,
+    SiftMfPgCddirLoadTryArgs, sift_mf_pg_bump_appends, sift_mf_pg_bump_meta_locks,
+    sift_mf_pg_cddir_load_try, sift_mf_pg_col_meta_copy_inline_try,
     sift_mf_pg_col_meta_read_inline_try, sift_mf_pg_col_meta_recheck_ver_try,
     sift_mf_pg_col_meta_set_inline, sift_mf_pg_combine_available, sift_mf_pg_combine_submit_try,
     sift_mf_pg_dv_stream_len_try, sift_mf_pg_gate_try, sift_mf_pg_get_top_xid_try,
@@ -138,14 +138,14 @@ pub(crate) use crate::manifest::core_f2_wrap_mf::{
     sift_mf_pg_part_appends, sift_mf_pg_part_lock_held, sift_mf_pg_part_lock_release,
     sift_mf_pg_part_lock_try, sift_mf_pg_phase_visit, sift_mf_pg_plan_cache_get_try,
     sift_mf_pg_plan_match_cb_try, sift_mf_pg_plan_snap_cache_stats, sift_mf_pg_plan_snap_clone_try,
-    sift_mf_pg_plan_snap_view, sift_mf_pg_publish_lock_try, sift_mf_pg_rel_unshared,
-    sift_mf_pg_rs_own_try, sift_mf_pg_rs_owned_drop, sift_mf_pg_split_lock_try,
-    sift_mf_pg_split_unlock, sift_mf_pg_spool_op_try, sift_mf_pg_standby_recycled,
-    sift_mf_pg_standby_recycled_cd, sift_mf_pg_store_open_meta_try, sift_mf_pg_struct_epoch_enter,
-    sift_mf_pg_struct_epoch_leave, sift_mf_pg_take_preferred_page_try, sift_mf_pg_test_fault_try,
-    sift_mf_pg_test_postwal_fault, sift_mf_pg_usage, sift_mf_pg_visit_part_cb_try,
-    sift_mf_pg_waits_own_xid, sift_mf_pg_write_image_try, sift_mf_pg_write_pages_try,
-    sift_mf_pg_write_part_tail_xlog_try, sift_mf_pg_xlog_catch_release_buf,
+    sift_mf_pg_publish_lock_try, sift_mf_pg_rel_unshared, sift_mf_pg_rs_own_try,
+    sift_mf_pg_rs_owned_drop, sift_mf_pg_split_lock_try, sift_mf_pg_split_unlock,
+    sift_mf_pg_spool_op_try, sift_mf_pg_standby_recycled, sift_mf_pg_standby_recycled_cd,
+    sift_mf_pg_store_open_meta_try, sift_mf_pg_struct_epoch_enter, sift_mf_pg_struct_epoch_leave,
+    sift_mf_pg_take_preferred_page_try, sift_mf_pg_test_fault_try, sift_mf_pg_test_postwal_fault,
+    sift_mf_pg_usage, sift_mf_pg_visit_part_cb_try, sift_mf_pg_waits_own_xid,
+    sift_mf_pg_write_image_try, sift_mf_pg_write_pages_try, sift_mf_pg_write_part_tail_xlog_try,
+    sift_mf_pg_xlog_catch_release_buf,
 };
 pub use crate::manifest::core_f2_wrap_mf::{
     SiftMfPgPageExpectSnapTryArgs, sift_mf_pg_page_expect_snap_try,

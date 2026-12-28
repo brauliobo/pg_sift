@@ -74,7 +74,7 @@ unsafe fn scan_rest_into_topk(
     let rest_ok = unsafe {
         sift_r3_pg_sort_scan_rest(SiftR3PgSortScanRestArgs {
             h: s.h,
-            plan: s.cv.plan,
+            plan: s.cv.plan.cast(),
             skip,
             nskip,
             leaves: leaves.as_ptr(),
@@ -203,7 +203,7 @@ unsafe fn drain_parts_topk(
             }
             let mut l = l0;
             while let Some(proj_gen) = next_proj_gen(&mut l, links_end, src_gen) {
-                let read = sift_r3_pg_sort_open_read(s.src_ptr, proj_gen, err);
+                let read = sift_r3_pg_sort_open_read(s.src_ptr.cast(), proj_gen, err);
                 if err_failed(err) {
                     sift_r3_pg_mcxt_switch(scan_cx);
                     sift_host_pg_mcxt_delete(part_cx, err);
@@ -306,7 +306,7 @@ unsafe fn open_part_streams(
         return_on_error!(err, false);
         let mut l = l0;
         while let Some(proj_gen) = next_proj_gen(&mut l, links_end, src_gen) {
-            let read = sift_r3_pg_sort_open_read(s.src_ptr, proj_gen, &mut *err);
+            let read = sift_r3_pg_sort_open_read(s.src_ptr.cast(), proj_gen, &mut *err);
             return_on_error!(err, false);
             s.nparts += 1;
             for &pr in streams {
@@ -371,7 +371,8 @@ pub(crate) unsafe fn open_streams(
             &mut leaves,
         ) as i32;
         let mut nskip = 0i32;
-        let skip = sift_r3_pg_sort_served_gens(s.ctx_storage, s.src_ptr, &mut nskip, &mut *err);
+        let skip =
+            sift_r3_pg_sort_served_gens(s.ctx_storage, s.src_ptr.cast(), &mut nskip, &mut *err);
         return_on_error!(err, false);
         let limit_bytes = sift_r3_pg_mem_work_half();
         let held = sift_r3_pg_mcxt_alloc_bytes(true);

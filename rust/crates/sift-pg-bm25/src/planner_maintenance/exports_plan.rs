@@ -7,6 +7,7 @@ use crate::guard::opt_slice;
 use crate::planner_maintenance::plan::{build, path};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::handles::SiftDirSnapshot;
 /// C-ABI mirror of `ScoreRefs` (`src/bm25/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -61,12 +62,12 @@ pub unsafe extern "C" fn sift_index_matches_key(
 pub unsafe extern "C" fn sift_match_clause(
     clause: *mut sift_abi::PgNode,
     index: *mut sift_abi::HostIndexOptInfo,
-    query: *mut *mut sift_abi::PgNode,
+    query: *mut *mut sift_abi::handles::Expr,
 ) -> bool {
     unsafe {
         call_val(ptr::null_mut(), false, || {
             if let Some(q) = plan_match::match_clause(clause, index)? {
-                *query = q;
+                *query = q.cast();
                 Ok(true)
             } else {
                 Ok(false)
@@ -151,7 +152,7 @@ pub unsafe extern "C" fn scan_limit(root: *mut sift_abi::HostPlannerInfo, ranked
 }
 pub unsafe extern "C" fn sift_amcostestimate(
     root: *mut sift_abi::HostPlannerInfo,
-    path: *mut sift_abi::PgNode,
+    path: *mut sift_abi::handles::IndexPath,
     loop_count: f64,
     st: *mut f64,
     tot: *mut f64,
@@ -161,7 +162,7 @@ pub unsafe extern "C" fn sift_amcostestimate(
 ) {
     unsafe {
         call_void(ptr::null_mut(), || {
-            [*st, *tot, *sel, *cor, *pg] = path::amcostestimate(root, path, loop_count)?;
+            [*st, *tot, *sel, *cor, *pg] = path::amcostestimate(root, path.cast(), loop_count)?;
             Ok(())
         });
     }
@@ -207,45 +208,50 @@ pub unsafe extern "C" fn score_outputs(
 pub unsafe extern "C" fn bm25_plan_scan_cb(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-    best_path: *mut sift_abi::PgNode,
+    best_path: *mut sift_abi::handles::CustomPath,
     tlist: *mut sift_abi::PgList,
     clauses: *mut sift_abi::PgList,
     custom_plans: *mut sift_abi::PgList,
-) -> *mut sift_abi::PgNode {
+) -> *mut sift_abi::handles::Plan {
     unsafe {
         call_val(ptr::null_mut(), ptr::null_mut(), || {
-            build::plan_scan(root, rel, best_path, tlist, clauses, custom_plans)
+            build::plan_scan(root, rel, best_path.cast(), tlist, clauses, custom_plans)
+                .map(|plan| plan.cast())
         })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_plan_count_cb(
     root: *mut sift_abi::HostPlannerInfo,
-    _rel: *mut c_void,
-    best_path: *mut sift_abi::PgNode,
+    _rel: *mut sift_abi::HostRelOptInfo,
+    best_path: *mut sift_abi::handles::CustomPath,
     tlist: *mut sift_abi::PgList,
-    _clauses: *mut c_void,
-    _custom_plans: *mut c_void,
-) -> *mut sift_abi::PgNode {
+    _clauses: *mut sift_abi::PgList,
+    _custom_plans: *mut sift_abi::PgList,
+) -> *mut sift_abi::handles::Plan {
     unsafe {
         call_val(ptr::null_mut(), ptr::null_mut(), || {
-            build::plan_count(root, best_path, tlist)
+            build::plan_count(root, best_path.cast(), tlist).map(|plan| plan.cast())
         })
     }
 }
-pub unsafe extern "C" fn sift_bm25_scans_only(path: *mut sift_abi::PgNode) -> bool {
-    unsafe { call_val(ptr::null_mut(), false, || plan::bm25_scans_only(path)) }
+pub unsafe extern "C" fn sift_bm25_scans_only(path: *mut sift_abi::handles::Path) -> bool {
+    unsafe {
+        call_val(ptr::null_mut(), false, || {
+            plan::bm25_scans_only(path.cast())
+        })
+    }
 }
-pub unsafe extern "C" fn sift_finish_plan(stmt: *mut c_void, scans: bool) {
-    unsafe { call_void(ptr::null_mut(), || plan::finish_plan(stmt, scans)) };
+pub unsafe extern "C" fn sift_finish_plan(stmt: *mut sift_abi::handles::PlannedStmt, scans: bool) {
+    unsafe { call_void(ptr::null_mut(), || plan::finish_plan(stmt.cast(), scans)) };
 }
 /* ---- Seg SQL & Test C-ABI exports + callbacks ---- */
 pub unsafe extern "C" fn sift_bm25_stats_snap(
     index: *mut sift_abi::HostRel,
-    snap: *const c_void,
+    snap: *const SiftDirSnapshot,
     st: *mut CSiftIndexStats,
 ) {
-    unsafe { call_void(index, || seg_sql::bm25_stats_snap(index, snap, st)) };
+    unsafe { call_void(index, || seg_sql::bm25_stats_snap(index, snap.cast(), st)) };
 }
 pub unsafe extern "C" fn sift_bm25_stats(index: *mut sift_abi::HostRel, st: *mut CSiftIndexStats) {
     unsafe { call_void(index, || seg_sql::bm25_stats(index, st)) };
@@ -253,10 +259,14 @@ pub unsafe extern "C" fn sift_bm25_stats(index: *mut sift_abi::HostRel, st: *mut
 pub unsafe extern "C" fn sift_maintenance_busy(index: *mut sift_abi::HostRel) -> bool {
     unsafe { call_val(index, false, || seg_sql::maintenance_busy(index)) }
 }
-pub unsafe extern "C" fn sift_bm25_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
+pub unsafe extern "C" fn sift_bm25_check(
+    ck: *mut sift_abi::handles::SiftCheck,
+    indexoid: u32,
+    heapallindexed: bool,
+) {
     unsafe {
         call_void(ptr::null_mut(), || {
-            seg_sql::bm25_check(ck, indexoid, heapallindexed)
+            seg_sql::bm25_check(ck.cast(), indexoid, heapallindexed)
         })
     };
 }
@@ -265,7 +275,7 @@ pub unsafe extern "C" fn bm25_v_step_seg(arg: *mut c_void) {
     unsafe {
         let bv = &*arg.cast::<CBm25VerifyWrap>();
         call_void(bv.index, || {
-            seg_sql::verify_step_segment(bv.index, bv.snap, bv.seg, bv.cxt, bv.rs_vctx)
+            seg_sql::verify_step_segment(bv.index, bv.snap, bv.seg, bv.cxt, bv.rs_vctx.cast())
         });
     }
 }
@@ -274,7 +284,7 @@ pub unsafe extern "C" fn bm25_v_step_totals(arg: *mut c_void) {
     unsafe {
         let bv = &*arg.cast::<CBm25VerifyWrap>();
         call_void(bv.index, || {
-            seg_sql::verify_step_totals(bv.index.cast(), bv.snap, bv.rs_vctx)
+            seg_sql::verify_step_totals(bv.index.cast(), bv.snap, bv.rs_vctx.cast())
         });
     }
 }
@@ -283,7 +293,7 @@ pub unsafe extern "C" fn bm25_v_step_heap(arg: *mut c_void) {
     unsafe {
         let bv = &*arg.cast::<CBm25VerifyWrap>();
         call_void(bv.index, || {
-            seg_sql::verify_step_heap(bv.index, bv.snap, bv.snapshot, bv.cxt, bv.rs_vctx)
+            seg_sql::verify_step_heap(bv.index, bv.snap, bv.snapshot, bv.cxt, bv.rs_vctx.cast())
         });
     }
 }
@@ -297,10 +307,10 @@ pub unsafe extern "C" fn mem_sample() {
     unsafe { call_void(ptr::null_mut(), seg_test::mem_sample_rs) };
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn mem_watch(cx: *mut c_void) {
+pub unsafe extern "C" fn mem_watch(cx: *mut sift_abi::HostMemCtx) {
     unsafe {
         call_void(ptr::null_mut(), || {
-            seg_test::mem_watch_rs(cx, ptr::null_mut())
+            seg_test::mem_watch_rs(cx.cast(), ptr::null_mut())
         })
     };
 }
@@ -325,19 +335,19 @@ pub unsafe extern "C" fn bm25_test_merge_term_cb(nterms: u32, df: u64) {
 #[unsafe(no_mangle)]
 pub static sift_vtbl_bm25_planner_maintenance_exports_plan: sift_pg_base::FnTable<15> =
     sift_pg_base::FnTable([
-        reads_score_of as *const ::core::ffi::c_void,
-        rel_secured as *const ::core::ffi::c_void,
-        score_exprs as *const ::core::ffi::c_void,
-        score_outputs as *const ::core::ffi::c_void,
-        score_walker as *const ::core::ffi::c_void,
-        sift_bm25_check as *const ::core::ffi::c_void,
-        sift_bm25_scans_only as *const ::core::ffi::c_void,
-        sift_bm25_stats as *const ::core::ffi::c_void,
-        sift_bm25_stats_snap as *const ::core::ffi::c_void,
-        sift_dict_cost as *const ::core::ffi::c_void,
-        sift_finish_plan as *const ::core::ffi::c_void,
-        sift_index_matches_key as *const ::core::ffi::c_void,
-        sift_is_score_expr as *const ::core::ffi::c_void,
-        sift_maintenance_busy as *const ::core::ffi::c_void,
-        sift_match_clause as *const ::core::ffi::c_void,
+        reads_score_of as *const (),
+        rel_secured as *const (),
+        score_exprs as *const (),
+        score_outputs as *const (),
+        score_walker as *const (),
+        sift_bm25_check as *const (),
+        sift_bm25_scans_only as *const (),
+        sift_bm25_stats as *const (),
+        sift_bm25_stats_snap as *const (),
+        sift_dict_cost as *const (),
+        sift_finish_plan as *const (),
+        sift_index_matches_key as *const (),
+        sift_is_score_expr as *const (),
+        sift_maintenance_busy as *const (),
+        sift_match_clause as *const (),
     ]);

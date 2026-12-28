@@ -40,7 +40,7 @@ pub(crate) struct FacetBufferState {
 impl FacetBufferState {
     pub(crate) fn count(
         &mut self,
-        fst: *mut c_void,
+        fst: *mut u8,
         cutoff: u32,
         kb: c_int,
         mut visit: impl FnMut(u64, &[u8]) -> Result<(), SiftError>,
@@ -121,15 +121,15 @@ impl FacetBufferState {
                 bm25a_phase_visit(VISIT_READ_BUFFER);
                 bm25a_facet_stat_inc(STAT_WBUF_OPENS, 1);
                 let mut wctx = WbufCtx {
-                    tsort_handle: self.tsort_handle,
+                    tsort_handle: self.tsort_handle.cast(),
                     cutoff,
                     visit: &mut visit,
                     err: None,
                 };
                 sift_pg_base::host_result!(facet_wbuf_scan_rs(
-                    fst,
+                    fst.cast(),
                     wbuf_doc_cb,
-                    (&raw mut wctx).cast::<c_void>()
+                    (&raw mut wctx).cast()
                 ))?;
                 if let Some(e) = wctx.err.take() {
                     return Err(e);

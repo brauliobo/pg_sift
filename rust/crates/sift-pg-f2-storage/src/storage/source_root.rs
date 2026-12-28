@@ -29,11 +29,12 @@ pub fn sift_f2rs_plan_snap_memo_get(
     inval: u64,
     cid: u32,
 ) -> *const core::ffi::c_void {
-    PLAN_SNAP_MEMO.with(|m| {
+    (PLAN_SNAP_MEMO.with(|m| {
         m.borrow_mut()
             .get(epoch, (spc_oid, db_oid, rel_number), inval, cid)
-            .map_or(ptr::null(), |addr| addr as *const core::ffi::c_void)
-    })
+            .map_or(ptr::null(), |addr| addr as *const u8)
+    }))
+    .cast()
 }
 
 pub fn sift_f2rs_plan_snap_memo_put(
@@ -43,7 +44,7 @@ pub fn sift_f2rs_plan_snap_memo_put(
     rel_number: u32,
     inval: u64,
     cid: u32,
-    snap: *const core::ffi::c_void,
+    snap: *const sift_abi::HostSnap,
 ) {
     PLAN_SNAP_MEMO.with(|m| {
         m.borrow_mut().put(

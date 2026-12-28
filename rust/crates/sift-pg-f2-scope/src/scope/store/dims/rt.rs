@@ -1,3 +1,4 @@
+#![allow(private_interfaces)]
 use crate::c::sift_host_free;
 use crate::f2::consts::{SIFT_SCOPE_ROLLUPS_CAP, SIFT_SMETA_DUAL_EXCL};
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeRollupDefC};
@@ -414,7 +415,7 @@ pub(crate) unsafe fn sift_f2b_dim_seen_begin(
 pub(crate) unsafe fn sift_f2b_dim_seen_end(r_ptr: *mut CDimReader) {
     unsafe {
         let r = &mut *r_ptr;
-        let mut eb = SiftErrBuf::default();
+        let mut eb = SiftErrBuf::zero();
         let _ = sift_host_pg_mcxt_delete(r.seen_cx, &mut eb);
     }
 }
@@ -656,7 +657,7 @@ pub(crate) unsafe fn sift_f2s_dims_infer(
             pg_global::result(|| {
                 sift_rs_f2b_dims_infer(&inp, (&raw mut reader).cast(), raw.as_mut_ptr(), &mut nraw)
             });
-            let mut eb = SiftErrBuf::default();
+            let mut eb = SiftErrBuf::zero();
             let _ = sift_host_pg_mcxt_delete(reader.scratch, &mut eb);
             if (!sift_f2s_dims_finalize(
                 raw.as_mut_ptr(),
@@ -696,10 +697,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
             sift_rs_f2a_scope_dict_count(p.meta.cast(), &mut nold, eb)
         })
     };
-    let (mut cx, mut seen) = (
-        ptr::null_mut::<sift_abi::HostMemCtx>(),
-        ptr::null_mut::<c_void>(),
-    );
+    let (mut cx, mut seen) = (ptr::null_mut::<sift_abi::HostMemCtx>(), ptr::null_mut());
     unsafe {
         let parent = sift_host_current_mcxt();
         pg_rs_call(p.rel, |eb| {
@@ -724,7 +722,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
         phys: -1,
         pphys: -1,
     };
-    let mut vec = CSiftDimStrVec::default();
+    let mut vec: CSiftDimStrVec = unsafe { core::mem::zeroed() };
     let mut ok = false;
     unsafe {
         sift_f2s_dim_vec_init(
@@ -744,7 +742,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
                 &mut ok,
             )
         });
-        let mut eb = SiftErrBuf::default();
+        let mut eb = SiftErrBuf::zero();
         let _ = sift_host_pg_mcxt_delete(reader.scratch, &mut eb);
         if ok {
             let n = vec.n.max(1) as usize;

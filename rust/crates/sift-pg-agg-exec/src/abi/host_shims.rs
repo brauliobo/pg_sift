@@ -10,7 +10,7 @@ unsafe extern "C" fn pwt_guard_xact(ev: c_int, _arg: *mut c_void) {
         if matches!(ev, 0 | 1 | 5 | 6) {
             let f = PWT_GUARD_ABORT_FN.load(Ordering::Acquire);
             if f != 0 {
-                let cb: unsafe extern "C" fn() = fn_ptr(f as *const c_void);
+                let cb: unsafe extern "C" fn() = fn_ptr((f as *const u8).cast());
                 cb();
             }
         }
@@ -20,7 +20,7 @@ unsafe extern "C" fn pwt_guard_exit(_code: c_int, _arg: usize) {
     unsafe {
         let f = PWT_GUARD_ABORT_FN.load(Ordering::Acquire);
         if f != 0 {
-            let cb: unsafe extern "C" fn() = fn_ptr(f as *const c_void);
+            let cb: unsafe extern "C" fn() = fn_ptr((f as *const u8).cast());
             cb();
         }
     }
@@ -52,7 +52,7 @@ pub unsafe fn sift_host_numeric_hash(a: usize) -> u32 {
 }
 pub unsafe extern "C" fn sift_agg_live_register() {
     unsafe extern "C" {
-        fn RegisterCustomScanMethods(methods: *const c_void);
+        fn RegisterCustomScanMethods(methods: *const sift_abi::handles::CustomScanMethods);
         static sift_agg_two_plan_methods: c_void;
         static sift_agg_topn_plan_methods: c_void;
         static sift_agg_window_plan_methods: c_void;
@@ -76,7 +76,7 @@ pub unsafe extern "C" fn sift_agg_live_register() {
             &raw const sift_agg_scope_scan_methods,
         ];
         for m in ms {
-            RegisterCustomScanMethods(m);
+            RegisterCustomScanMethods(m.cast());
         }
     }
 }

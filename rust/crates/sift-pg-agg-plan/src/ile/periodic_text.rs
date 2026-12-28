@@ -44,10 +44,10 @@ use crate::abi::consts::BT_EQUAL_STRATEGY;
 use crate::plan::consts::SIFT_BIND_SCORE;
 /* ---- 1. Periodic calendar ranges ---- */
 struct PeriodicStep {
-    f: *mut c_void,
+    f: *mut sift_abi::PgNode,
     ttype: u32,
     operand: u64,
-    calls: *mut c_void,
+    calls: *mut sift_abi::PgNode,
 }
 unsafe extern "C" fn per_step_cmp_cb(
     ctx: *mut c_void,
@@ -66,7 +66,7 @@ unsafe extern "C" fn per_step_cmp_cb(
     }
 }
 unsafe fn per_win_step(
-    ctx: *mut c_void,
+    ctx: *mut sift_abi::PgNode,
     win: c_int,
     val: i64,
     next: u64,
@@ -97,7 +97,7 @@ unsafe extern "C" fn per_wstart_cb(
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { per_win_step(ctx, win, x, 0, &mut *(out), &mut *err) }
+    unsafe { per_win_step(ctx.cast(), win, x, 0, &mut *(out), &mut *err) }
 }
 unsafe extern "C" fn per_wnext_cb(
     ctx: *mut c_void,
@@ -106,7 +106,7 @@ unsafe extern "C" fn per_wnext_cb(
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { per_win_step(ctx, win, ws, 1, &mut *(out), &mut *err) }
+    unsafe { per_win_step(ctx.cast(), win, ws, 1, &mut *(out), &mut *err) }
 }
 unsafe extern "C" fn per_reset_cb(ctx: *mut c_void) {
     let s = unsafe { &*ctx.cast::<PeriodicStep>() };
@@ -122,15 +122,15 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
 ) -> bool {
     unsafe {
         ile_pg_entry!(false, {
-            if node_tag(clause)? != TAG_OPEXPR {
+            if node_tag(clause.cast())? != TAG_OPEXPR {
                 return Ok(false);
             }
             let op_args = pg_fields::op_args(clause.cast()).cast::<c_void>();
-            if list_len(op_args)? != 2 {
+            if list_len(op_args.cast_const().cast())? != 2 {
                 return Ok(false);
             }
-            let mut l = list_nth(op_args, 0)?;
-            let mut r = list_nth(op_args, 1)?;
+            let mut l = list_nth(op_args.cast_const().cast(), 0)?;
+            let mut r = list_nth(op_args.cast_const().cast(), 1)?;
             if node_tag(l)? != TAG_FUNCEXPR {
                 mem::swap(&mut l, &mut r);
             }
@@ -224,7 +224,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 let _ = val;
                 (raw_val, nul)
             } else if node_tag(r)? == TAG_PARAM {
-                let pw = native::param_raw(r as *mut _, params, core::ptr::null_mut())?;
+                let pw = native::param_raw(r as *mut _, params.cast(), core::ptr::null_mut())?;
                 if pw[0] != 2 && pw[0] != 3 {
                     return Ok(false);
                 }
@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 let ncut = native::transitions(
                     min_i64 as u64,
                     max_i64 as u64,
-                    cuts.as_mut_ptr().cast::<c_void>(),
+                    cuts.as_mut_ptr().cast::<c_void>().cast(),
                     4096,
                 )? as i64;
                 if ncut < 0 {
@@ -341,13 +341,13 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
     }
 }
 /* ---- 2. BM25 text bridge ---- */
-pub(crate) fn text_index_ok(ix: *const c_void) -> Result<bool, SiftError> {
+pub(crate) fn text_index_ok(ix: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let cat = native::catalog_raw()?;
     let w = native::index_info_raw(ix as *mut _)?;
     let flags = w[5];
     Ok(w[0] == cat[0] && (flags & 1) == 0 && ((flags & 2) == 0 || (flags & 4) != 0))
 }
-fn text_query_given(q: *const c_void) -> Result<bool, SiftError> {
+fn text_query_given(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     match node_tag(q)? {
         TAG_PARAM => {
             let pv = native_ast::param(q.cast());
@@ -370,10 +370,10 @@ pub unsafe extern "C" fn sift_agg_text_match(
             *branches = ptr::null_mut();
             let rw = native::rel_paths_raw(rel as *mut _)?;
             let ixs = u64_ptr::<c_void>(rw[0]);
-            let nix = list_len(ixs)?;
+            let nix = list_len(ixs.cast_const().cast())?;
             let mut has_text_idx = false;
             for i in 0..nix {
-                if text_index_ok(list_nth(ixs, i)?)? {
+                if text_index_ok(list_nth(ixs.cast_const().cast(), i)?)? {
                     has_text_idx = true;
                     break;
                 }
@@ -382,22 +382,22 @@ pub unsafe extern "C" fn sift_agg_text_match(
                 return Ok(ptr::null_mut());
             }
             let clause = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
-            let is_or = node_tag(clause)? == TAG_BOOLEXPR
+            let is_or = node_tag(clause.cast_const().cast())? == TAG_BOOLEXPR
                 && native_ast::bool_kind(clause.cast()) == OR_EXPR;
             let clauses = if is_or {
                 u64_ptr::<c_void>(native_ast::bool_args(clause.cast()))
             } else {
-                list_append(ptr::null_mut(), clause)?.cast()
+                list_append(ptr::null_mut(), clause.cast())?.cast()
             };
-            let nc = list_len(clauses)?;
-            let mut text: *mut c_void = ptr::null_mut();
+            let nc = list_len(clauses.cast_const().cast())?;
+            let mut text: *mut sift_abi::PgNode = ptr::null_mut();
             let mut out_br: *mut PgList = ptr::null_mut();
             for c in 0..nc {
-                let branch = list_nth(clauses, c)?;
-                let mut found: *mut c_void = ptr::null_mut();
-                let mut q: *mut c_void = ptr::null_mut();
+                let branch = list_nth(clauses.cast_const().cast(), c)?;
+                let mut found: *mut sift_abi::PgNode = ptr::null_mut();
+                let mut q: *mut sift_abi::PgNode = ptr::null_mut();
                 for i in 0..nix {
-                    let ix = list_nth(ixs, i)?;
+                    let ix = list_nth(ixs.cast_const().cast(), i)?;
                     let ixw = native::index_info_raw(ix as *mut _)?;
                     if text_index_ok(ix)?
                         && leaf::relation_kind(ixw[1])? == u64::from(RELKIND_INDEX)
@@ -417,16 +417,19 @@ pub unsafe extern "C" fn sift_agg_text_match(
                 out_br = list_append(out_br, q)?;
             }
             *branches = out_br;
-            Ok(text)
+            Ok(text.cast())
         })
     }
 }
-fn text_clause_impl(rel: *mut c_void, ri: *mut c_void) -> Result<bool, SiftError> {
+fn text_clause_impl(
+    rel: *mut sift_abi::PgNode,
+    ri: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     let cat = native::catalog_raw()?;
     let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
     let clause = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
-    for i in 0..list_len(ixs)? {
-        let ix = list_nth(ixs, i)?;
+    for i in 0..list_len(ixs.cast_const().cast())? {
+        let ix = list_nth(ixs.cast_const().cast(), i)?;
         let ixw = native::index_info_raw(ix as *mut _)?;
         if ixw[0] == cat[0]
             && (ixw[5] & 1) == 0
@@ -438,7 +441,7 @@ fn text_clause_impl(rel: *mut c_void, ri: *mut c_void) -> Result<bool, SiftError
     Ok(false)
 }
 pub unsafe extern "C" fn sift_agg_text_clause(rel: *mut c_void, ri: *mut c_void) -> bool {
-    ile_pg_entry!(false, { text_clause_impl(rel, ri) })
+    ile_pg_entry!(false, { text_clause_impl(rel.cast(), ri.cast()) })
 }
 pub unsafe extern "C" fn sift_agg_search_key_first(
     root: *mut sift_abi::HostPlannerInfo,
@@ -454,9 +457,9 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
         let tuples = f64::from_bits(rw[4]);
         let br = u64_ptr::<c_void>(rw[6]);
         let mut own: *mut PgList = ptr::null_mut();
-        for i in 0..list_len(br)? {
-            let ri = list_nth(br, i)?;
-            if !text_clause_impl(rel, ri)? {
+        for i in 0..list_len(br.cast_const().cast())? {
+            let ri = list_nth(br.cast_const().cast(), i)?;
+            if !text_clause_impl(rel.cast(), ri)? {
                 own = list_append(own, ri)?;
             }
         }
@@ -467,8 +470,8 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
         let cat = native::catalog_raw()?;
         let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
         let mut by_key = false;
-        'outer: for i in 0..list_len(ixs)? {
-            let ix = list_nth(ixs, i)?;
+        'outer: for i in 0..list_len(ixs.cast_const().cast())? {
+            let ix = list_nth(ixs.cast_const().cast(), i)?;
             let ixw = native::index_info_raw(ix as *mut _)?;
             let key0 = ixw[3] as i64 as i16;
             let opf0 = ixw[4] as u32;
@@ -484,20 +487,20 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
             for j in 0..list_len(own.cast())? {
                 let ri = list_nth(own.cast(), j)?;
                 let cl = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
-                let mut col: *mut c_void = ptr::null_mut();
-                let mut other: *mut c_void = ptr::null_mut();
-                match node_tag(cl)? {
+                let mut col: *mut sift_abi::PgNode = ptr::null_mut();
+                let mut other: *mut sift_abi::PgNode = ptr::null_mut();
+                match node_tag(cl.cast_const().cast())? {
                     TAG_NULLTEST => {
                         col = u64_ptr(native_ast::null_arg(cl.cast()));
                     }
                     TAG_OPEXPR => {
                         let oargs = pg_fields::op_args(cl.cast()).cast::<c_void>();
                         let opno = pg_fields::operator(cl.cast()) as u32;
-                        if list_len(oargs)? == 2
+                        if list_len(oargs.cast_const().cast())? == 2
                             && native::family_contains_bool(u64::from(opno), u64::from(opf0))?
                         {
-                            let a0 = list_nth(oargs, 0)?;
-                            let a1 = list_nth(oargs, 1)?;
+                            let a0 = list_nth(oargs.cast_const().cast(), 0)?;
+                            let a1 = list_nth(oargs.cast_const().cast(), 1)?;
                             if node_tag(a0)? == TAG_VAR
                                 && (pg_fields::var_info(a0.cast()) & 0xffff) as u32 == relid
                             {
@@ -539,25 +542,25 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
 }
 /* ---- BM25 text execution state ---- */
 struct RsAggText {
-    own: *mut c_void,
-    cx: *mut c_void,
-    tmp: *mut c_void,
+    own: *mut sift_abi::PgNode,
+    cx: *mut sift_abi::PgNode,
+    tmp: *mut sift_abi::PgNode,
     index: *mut HostRel,
     heap: *mut HostRel,
-    ist: *mut c_void,
-    run: *mut c_void,
-    plans: Vec<*mut c_void>,
-    iters: Vec<*mut c_void>,
+    ist: *mut sift_abi::PgNode,
+    run: *mut sift_abi::PgNode,
+    plans: Vec<*mut sift_abi::PgNode>,
+    iters: Vec<*mut sift_abi::PgNode>,
     arm_has: Vec<bool>,
     arm_pm: Vec<CSiftPageMatch>,
     page: CSiftPageMatch,
     word: c_int,
     scored: bool,
-    rank: *mut c_void,
-    vis: *mut c_void,
-    info: *mut c_void,
+    rank: *mut sift_abi::PgNode,
+    vis: *mut sift_abi::PgNode,
+    info: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
-    slot: *mut c_void,
+    slot: *mut sift_abi::PgNode,
 }
 unsafe extern "C" fn drop_agg_text_mem(ptr: *mut c_void) {
     if !ptr.is_null() {
@@ -575,7 +578,7 @@ fn empty_page_match() -> CSiftPageMatch {
 }
 struct TextRecheckCtx {
     t: *mut RsAggText,
-    plan: *mut c_void,
+    plan: *mut sift_abi::PgNode,
 }
 unsafe fn text_row_cb(
     arg: *mut c_void,
@@ -587,7 +590,7 @@ unsafe fn text_row_cb(
     unsafe {
         let rc = &*arg.cast::<TextRecheckCtx>();
         let t = &*rc.t;
-        let mut o = [core::ptr::null_mut::<c_void>(); 8];
+        let mut o = [core::ptr::null_mut::<sift_abi::PgNode>(); 8];
         let st0 = native::sift_ile_switch(t.tmp as *mut _, o.as_mut_ptr().cast());
         sift_pg_base::try_status!(st0);
         let old = o[0];
@@ -607,7 +610,7 @@ unsafe fn text_row_cb(
             err,
         );
         let mut dummy = [0u64; 8];
-        let _ = native::sift_ile_switch(old, dummy.as_mut_ptr());
+        let _ = native::sift_ile_switch(old.cast(), dummy.as_mut_ptr());
         let _ = native::sift_ile_reset(2, (t.tmp) as usize as u64, 0, dummy.as_mut_ptr(), err);
         if st == SiftStatus::Ok {
             *ok_out = ro[0] != 0;
@@ -654,7 +657,7 @@ unsafe extern "C" fn text_rank_verify(
             t.index.cast(),
             t.slot,
             t.estate.cast(),
-            tid,
+            tid.cast(),
             t.info,
             0,
             core::ptr::null_mut(),
@@ -722,7 +725,7 @@ fn text_heap_begin(
     t: &mut RsAggText,
     heap: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
-    plan: *const c_void,
+    plan: *const sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     let w = native::visibility_raw(
         0,
@@ -748,19 +751,20 @@ pub unsafe fn sift_agg_text_open(
     spec: *const CSiftAggSpec,
     heap: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
-    parent: *mut c_void,
-) -> *mut c_void {
+    parent: *mut sift_abi::HostMemCtx,
+) -> *mut sift_abi::PgNode {
+    let parent: *mut sift_abi::PgNode = parent.cast();
     unsafe {
         ile_pg_entry!(ptr::null_mut(), {
             let cx = native::reset_ptr(0, parent, 2)?;
             let old = mcxt_switch(cx.cast())?;
-            let res = (|| -> Result<*mut c_void, SiftError> {
+            let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
                 let sp = &*spec;
                 let index =
                     native::close_ptr(2, u64::from(sp.text_indexoid), ACCESS_SHARE_LOCK as u64)?;
                 leaf::count_scan(index)?;
                 let ist = native::rank_ptr(0, index, cx, 0, 0)?;
-                let narms = list_len(sp.text_queries)?.max(0) as usize;
+                let narms = list_len(sp.text_queries.cast_const().cast())?.max(0) as usize;
                 let scored =
                     native::rank_bool(1, spec.cast_mut().cast(), core::ptr::null_mut(), 0, 0)?;
                 let t = Box::new(RsAggText {
@@ -799,7 +803,7 @@ pub unsafe fn sift_agg_text_open(
                             "sift agg text score requires a single query arm",
                         ));
                     }
-                    let arm0 = list_nth(sp.text_queries, 0)?;
+                    let arm0 = list_nth(sp.text_queries.cast_const().cast(), 0)?;
                     let plan = native::rank_ptr(2, ist, arm0, SIFT_BIND_SCORE, 0)?;
                     tr.plans[0] = plan;
                     if !plan.is_null() {
@@ -816,7 +820,7 @@ pub unsafe fn sift_agg_text_open(
                     }
                 } else {
                     for i in 0..narms {
-                        let armi = list_nth(sp.text_queries, i as i32)?;
+                        let armi = list_nth(sp.text_queries.cast_const().cast(), i as i32)?;
                         let plan = native::rank_ptr(2, ist, armi, 0, 0)?;
                         tr.plans[i] = plan;
                         if plan.is_null() {
@@ -839,7 +843,11 @@ pub unsafe fn sift_agg_text_open(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_text_chunk(arg: *mut c_void, bridge: *mut *const c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_text_chunk(
+    arg: *mut c_void,
+    bridge: *mut *const sift_abi::handles::SiftTidBridge,
+) -> bool {
+    let bridge: *mut *const sift_abi::PgNode = bridge.cast();
     unsafe {
         ile_pg_entry!(false, {
             let t = &mut *arg.cast::<RsAggText>();
@@ -848,7 +856,7 @@ pub unsafe extern "C" fn sift_agg_text_chunk(arg: *mut c_void, bridge: *mut *con
             } else {
                 (text_union_next as *const ()).cast_mut().cast::<c_void>()
             };
-            if !native::rank_bool(8, t.run, next_fn, arg, u64::from(t.scored))? {
+            if !native::rank_bool(8, t.run, next_fn.cast(), arg, u64::from(t.scored))? {
                 return Ok(false);
             }
             let br = native::rank_ptr(9, t.run, core::ptr::null_mut(), 0, 0)?;
@@ -857,7 +865,7 @@ pub unsafe extern "C" fn sift_agg_text_chunk(arg: *mut c_void, bridge: *mut *con
         })
     }
 }
-pub unsafe fn sift_agg_text_close(ptr: *mut c_void) {
+pub unsafe fn sift_agg_text_close(ptr: *mut sift_abi::PgNode) {
     unsafe {
         ile_pg_entry!((), {
             if ptr.is_null() {

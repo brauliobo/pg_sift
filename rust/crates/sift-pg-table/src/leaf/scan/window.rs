@@ -4,7 +4,7 @@ use sift_pg_base::zero::FromZeros;
 fn sc_drop_pin(s: &mut ScanStateRs) {
     unsafe {
         if !s.remote_pf.is_null() {
-            sift_tier_pf_close(s.remote_pf);
+            sift_tier_pf_close(s.remote_pf.cast());
             s.remote_pf = ptr::null_mut();
         }
         s.pf_next_g = 0;
@@ -25,7 +25,7 @@ pub(super) fn sc_release(s: &mut ScanStateRs) {
     sc_drop_gb(s);
     sc_drop_pin(s);
     if !s.page.is_null() {
-        unsafe { sift_rs_tbl_f2_page_end(s.page) };
+        unsafe { sift_rs_tbl_f2_page_end(s.page.cast()) };
         s.page = ptr::null_mut();
     }
 }
@@ -255,7 +255,7 @@ fn sc_list_units(
                 let mut sp: CSiftF2Spans = FromZeros::new_zeroed();
                 let mut n = 0;
                 crate::leaf::scan_prune::pr_spans_try(crate::leaf::scan_prune::PrSpansTryArgs {
-                    p_raw: s.prune,
+                    p_raw: s.prune.cast(),
                     rel: s.rel,
                     st: s.store,
                     e_raw: ptr::from_ref(&part.entry).cast(),
@@ -489,7 +489,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
             crate::leaf::mvcc::vis_deletes_try(
                 vis_p,
                 s.gb.cast(),
-                s.pdel,
+                s.pdel.cast_const().cast(),
                 s.sel.as_mut_ptr(),
                 &mut n,
             )?;

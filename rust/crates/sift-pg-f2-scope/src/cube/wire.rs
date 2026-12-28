@@ -134,12 +134,9 @@ impl WireCurC {
     }
     #[inline]
     pub fn get_mm(&mut self, nmeas: u32) -> SiftMeasMaskC {
-        let mut m = SiftMeasMaskC::default();
-        m.w[0] = self.get_var();
-        if nmeas > 64 {
-            m.w[1] = self.get_var();
+        SiftMeasMaskC {
+            w: [self.get_var(), if nmeas > 64 { self.get_var() } else { 0 }],
         }
-        m
     }
 }
 #[inline]
@@ -169,9 +166,10 @@ pub const fn varint_len(mut v: u64) -> u32 {
 }
 #[inline]
 pub const fn wire_mm_len(m: SiftMeasMaskC, nmeas: u32) -> u32 {
-    let mut len = varint_len(m.w[0]);
+    let [lo, hi] = m.w;
+    let mut len = varint_len(lo);
     if nmeas > 64 {
-        len += varint_len(m.w[1]);
+        len += varint_len(hi);
     }
     len
 }
@@ -197,10 +195,7 @@ pub fn put_var128(out: &mut Vec<u8>, mut v: u128) {
 }
 #[inline]
 pub fn put_mm(out: &mut Vec<u8>, m: SiftMeasMaskC, nmeas: u32) {
-    put_var(out, m.w[0]);
-    if nmeas > 64 {
-        put_var(out, m.w[1]);
-    }
+    m.to_wire().encode_wire(nmeas, out);
 }
 #[inline]
 pub fn put_pod<T: Copy>(out: &mut Vec<u8>, val: &T) {
@@ -213,7 +208,7 @@ pub unsafe fn si_append(si: *mut c_void, data: &[u8], err: *mut SiftErrBuf) -> S
     if data.is_empty() {
         return SiftStatus::Ok;
     }
-    unsafe { sift_host_stringinfo_append(si, data.as_ptr(), data.len(), err) }
+    unsafe { sift_host_stringinfo_append(si.cast(), data.as_ptr(), data.len(), err) }
 }
 #[inline]
 pub fn scope_inner_lz4() -> bool {

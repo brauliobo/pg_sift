@@ -2,10 +2,8 @@ use crate::c::{sift_host_alloc, sift_host_free};
 use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SCOPE_CTREE_MAX_CHUNKS, SIFT_SMETA_L1_MEAS_ONLY};
 use crate::f2::scope::common::{
     SEC_SCOPE_CHUNK, SIFT_F21_L1_MEAS_ONLY, SIFT_F23_PAIR_JOURNAL, SIFT_F23_SCOPE_NATIVE,
-    SIFT_F24_SMP2, SIFT_F25_SCOPE_OPT_SPLIT, SIFT_SEC_FLAG_REQUIRED, SIFT_SMETA_NATIVE_V3,
-};
-use crate::f2::scope::common::{
-    SIFT_SCOPE_COW_TARGET_PACKED, SIFT_SCOPE_CTREE_VER, SIFT_SCOPE_CTREE_VER_OPT_SPLIT,
+    SIFT_F24_SMP2, SIFT_F25_SCOPE_OPT_SPLIT, SIFT_SCOPE_COW_TARGET_PACKED, SIFT_SCOPE_CTREE_VER,
+    SIFT_SCOPE_CTREE_VER_OPT_SPLIT, SIFT_SEC_FLAG_REQUIRED, SIFT_SMETA_NATIVE_V3,
 };
 use crate::scope::store::chunk::cow::{
     CScopeCowDir, CScopeCowSpan, SiftRsF2bCowCopySpansArgs, sift_rs_f2b_cow_copy_spans,
@@ -35,11 +33,11 @@ use crate::scope::store::pg_leaf::{
 use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
 #[cfg(feature = "testing")]
 use crate::scope::store::types::CSiftPart;
-use crate::scope::store::types::{CPartHeaderData, CScopeWrite, CSecInput, CSiftExtent};
 use crate::scope::store::types::{
-    extent_slots, payload_pages, sift_pg_buffile_close, sift_pg_buffile_create_temp,
-    sift_pg_buffile_write, sift_pg_col_meta_compat_flags, sift_pg_maint_step_active,
-    sift_pg_maint_step_spent, sift_pg_meta_is_f2, sift_pg_rel_nblocks,
+    CPartHeaderData, CScopeWrite, CSecInput, CSiftExtent, extent_slots, payload_pages,
+    sift_pg_buffile_close, sift_pg_buffile_create_temp, sift_pg_buffile_write,
+    sift_pg_col_meta_compat_flags, sift_pg_maint_step_active, sift_pg_maint_step_spent,
+    sift_pg_meta_is_f2, sift_pg_rel_nblocks,
 };
 use crate::scope::store::{SIFT_PAGE_PAYLOAD, SIFT_SCOPE_EXTENT_BIT};
 use core::ffi::{c_char, c_void};
@@ -236,7 +234,7 @@ pub(crate) unsafe extern "C" fn pappend_cb(arg: *mut c_void, bs: *const c_void, 
                     crate::try_status!(sift_rs_f2b_scope_file_seek(o.file, o.phys_len, eb));
                     o.file_at_end = true;
                 }
-                crate::try_status!(sift_pg_buffile_write(o.file, bs, len, eb));
+                crate::try_status!(sift_pg_buffile_write(o.file, bs.cast(), len, eb));
             } else if len > 0 {
                 o.bytes
                     .extend_from_slice(slice::from_raw_parts(bs.cast::<u8>(), len as usize));
@@ -277,7 +275,7 @@ pub(crate) unsafe extern "C" fn pwrite_at_cb(
         unsafe {
             pg_global::call(|eb| {
                 crate::try_status!(sift_rs_f2b_scope_file_seek(o.file, ph, eb));
-                sift_pg_buffile_write(o.file, bs, n, eb)
+                sift_pg_buffile_write(o.file, bs.cast(), n, eb)
             });
         }
     } else if n > 0 {
@@ -559,7 +557,7 @@ unsafe fn store_extent(
                     return SiftStatus::ErrOom;
                 }
                 fill_slice_cb((&raw mut slc).cast(), 0, len, b.cast());
-                sec.data = b;
+                sec.data = b.cast();
                 sec.fill = None;
             }
             let mut rf = CSiftManifestScopeRef::default();

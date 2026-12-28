@@ -108,7 +108,7 @@ pub unsafe fn sift_rs_conn_found_proof(
         *oldest = SiftConnStampC::default();
         *clean = true;
         let mut nsegs: c_int = 0;
-        let segs = sift_r3_dir_segs(dir, &mut nsegs);
+        let segs = sift_r3_dir_segs(dir.cast(), &mut nsegs);
         let n = nsegs.max(0) as usize;
         for i in 0..n {
             let (mut is_wbuf, mut rows) = (false, 0u64);

@@ -1,41 +1,41 @@
 use crate::preagg::pdl::lookup_ddl::*;
 pub unsafe extern "C" fn sift_list_lookup_simplify_notnull_coalesce(
-    lookup: *mut c_void,
-    expr: *mut c_void,
-) -> *mut c_void {
-    mut_simplify_notnull_coalesce(expr, lookup)
+    lookup: *mut sift_abi::HostRel,
+    expr: *mut sift_abi::PgNode,
+) -> *mut sift_abi::PgNode {
+    mut_simplify_notnull_coalesce(expr.cast(), lookup.cast()).cast()
 }
 pub unsafe extern "C" fn sift_list_lookup_notnull_tautology(
-    lookup: *mut c_void,
-    clause: *const c_void,
+    lookup: *mut sift_abi::HostRel,
+    clause: *const sift_abi::PgNode,
 ) -> bool {
-    if clause.is_null() || sift_pdl_node_tag(clause) != 6 {
+    if clause.is_null() || sift_pdl_node_tag(clause.cast()) != 6 {
         return false;
     }
     let mut o = [0u64; 3];
-    sift_pdl_null_test(clause, o.as_mut_ptr().cast());
-    let arg = o[0] as *const c_void;
-    if o[2] != 1 || o[1] != 0 || arg.is_null() || sift_pdl_node_tag(arg) != 1 {
+    sift_pdl_null_test(clause.cast(), o.as_mut_ptr().cast());
+    let arg = o[0] as *const u8;
+    if o[2] != 1 || o[1] != 0 || arg.is_null() || sift_pdl_node_tag(arg.cast()) != 1 {
         return false;
     }
     let mut vo = [0u64; 4];
-    sift_pdl_var(arg, vo.as_mut_ptr().cast());
+    sift_pdl_var(arg.cast(), vo.as_mut_ptr().cast());
     let att = vo[2] as i32;
     vo[0] == 1
         && att >= 1
-        && att <= rel_natts(lookup)
-        && sift_pdl_not_null(lookup, (att - 1) as usize) != 0
+        && att <= rel_natts(lookup.cast())
+        && sift_pdl_not_null(lookup.cast(), (att - 1) as usize) != 0
 }
 pub unsafe extern "C" fn sift_list_lookup_predicate(
     index: *mut sift_abi::HostRel,
-    lookup: *mut c_void,
+    lookup: *mut sift_abi::HostRel,
     text: *const c_char,
-    qual: *mut *mut c_void,
+    qual: *mut *mut sift_abi::PgList,
 ) -> bool {
     pg_call_val(|| {
         let mut q = ptr::null_mut();
-        let ok = list_lookup_predicate_rs(index, lookup, text, &mut q)?;
-        unsafe { *qual = q };
+        let ok = list_lookup_predicate_rs(index, lookup.cast(), text, &mut q)?;
+        unsafe { *qual = q.cast() };
         Ok(ok)
     })
 }

@@ -125,7 +125,7 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
                 continue;
             }
             put_row(
-                rsi,
+                rsi.cast(),
                 [
                     e.seg_gen as usize,
                     a.pages_damaged as usize,
@@ -355,7 +355,7 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
                 v[10] = usize::from(e.format);
                 nl[10] = e.format < SIFT_COL_FORMAT_M1;
             }
-            put_row(rsi, v, nl)?;
+            put_row(rsi.cast(), v, nl)?;
         }
         Ok(())
     }
@@ -387,7 +387,7 @@ pub(crate) unsafe fn sift_rs_maint_leaves_emit(
             }
             v[9] = (*by.add(c)) as usize;
             v[10] = (*db.add(c)) as usize;
-            put_row(rsi, v, [false; 11])?;
+            put_row(rsi.cast(), v, [false; 11])?;
         }
         Ok(())
     }
@@ -418,7 +418,7 @@ pub(crate) unsafe fn sift_rs_maint_extents_emit(
                 let is_free = what_s == b"free extent";
                 let wd = cstr_ptr_datum(r.what)?;
                 put_row(
-                    rsi,
+                    rsi.cast(),
                     [
                         wd,
                         r.seg_gen as usize,

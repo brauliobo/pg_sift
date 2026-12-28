@@ -1,7 +1,6 @@
-use crate::am::relation_access::attribute_info;
 use crate::am::relation_access::{
-    cm_rel_info, sift_cpg_cstr_to_text, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
-    sift_cpg_palloc, sift_cpg_srf_put,
+    attribute_info, cm_rel_info, sift_cpg_cstr_to_text, sift_cpg_mcxt_current,
+    sift_cpg_mcxt_switch, sift_cpg_palloc, sift_cpg_srf_put,
 };
 use crate::host::types::{BisectSlotC, SiftCBisectC, SiftCBisectSlotsC, SiftLeafClust};
 use crate::leaves::{access, values};
@@ -16,6 +15,9 @@ use sift_abi::col::{
     SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8, SIFT_COLT_MONEY, SIFT_COLT_NUMERIC, SIFT_COLT_OTHER,
     SIFT_COLT_TIME, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_TIMETZ, SIFT_COLT_UUID,
     SIFT_COLT_VARLENA,
+};
+use sift_abi::handles::{
+    SegHead, SiftCDict, SiftColSegment, SiftColUnit, SiftSegEntry, SiftSegHeaderData,
 };
 use sift_abi::pg::{NAMEDATALEN, NAMEOID};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -55,7 +57,7 @@ pub unsafe fn sift_flip7_types_values_to_datum(
             let csz = if ty == SIFT_COLT_TIMETZ { 12 } else { asz };
             let mut p = ptr::null_mut();
             let mut eb = SiftErrBuf::default();
-            if unsafe { sift_cpg_palloc(cx.cast(), asz, true, &mut p, &mut eb) } == SiftStatus::Ok {
+            if unsafe { sift_cpg_palloc(cx, asz, true, &mut p, &mut eb) } == SiftStatus::Ok {
                 unsafe { ptr::copy_nonoverlapping(val.v.s.cast::<u8>(), p.cast::<u8>(), csz) };
                 return p as usize;
             }
@@ -64,7 +66,7 @@ pub unsafe fn sift_flip7_types_values_to_datum(
         SIFT_COLT_BYTEA | SIFT_COLT_VARLENA => {
             let mut p = ptr::null_mut();
             let mut eb = SiftErrBuf::default();
-            if unsafe { sift_cpg_palloc(cx.cast(), val.len as usize, true, &mut p, &mut eb) }
+            if unsafe { sift_cpg_palloc(cx, val.len as usize, true, &mut p, &mut eb) }
                 == SiftStatus::Ok
             {
                 unsafe {
@@ -77,7 +79,7 @@ pub unsafe fn sift_flip7_types_values_to_datum(
         SIFT_COLT_OTHER if !typbyval => {
             let mut p = ptr::null_mut();
             let mut eb = SiftErrBuf::default();
-            if unsafe { sift_cpg_palloc(cx.cast(), val.len as usize, true, &mut p, &mut eb) }
+            if unsafe { sift_cpg_palloc(cx, val.len as usize, true, &mut p, &mut eb) }
                 == SiftStatus::Ok
             {
                 unsafe {
@@ -99,7 +101,7 @@ pub unsafe fn sift_flip7_types_values_to_datum(
                     unsafe { sift_cpg_cstr_to_text(val.v.s, val.len as i32, &mut res, &mut eb) };
             } else {
                 let mut p = ptr::null_mut();
-                if unsafe { sift_cpg_palloc(cx.cast(), NAMEDATALEN, true, &mut p, &mut eb) }
+                if unsafe { sift_cpg_palloc(cx, NAMEDATALEN, true, &mut p, &mut eb) }
                     == SiftStatus::Ok
                 {
                     let n = (val.len as usize).min(NAMEDATALEN - 1);
@@ -114,8 +116,8 @@ pub unsafe fn sift_flip7_types_values_to_datum(
     let mut c_res: u64 = 0;
     if unsafe {
         values::sift_cm_types_values_to_datum(
-            def as *mut c_void,
-            v as *mut c_void,
+            (def as *mut u8).cast(),
+            (v as *mut u8).cast(),
             cx.cast(),
             typlen as i64,
             &mut c_res,
@@ -137,11 +139,11 @@ pub unsafe fn sift_flip7_dc_register(
     let mut c_res = ptr::null_mut();
     if unsafe {
         values::sift_cm_dc_register(
-            oldest as *mut c_void,
-            evict_one as *mut c_void,
-            evict_all as *mut c_void,
-            bytes as *mut c_void,
-            relcache_cb as *mut c_void,
+            (oldest as *mut u8).cast(),
+            (evict_one as *mut u8).cast(),
+            (evict_all as *mut u8).cast(),
+            (bytes as *mut u8).cast(),
+            (relcache_cb as *mut u8).cast(),
             &mut c_res,
             &mut SiftErrBuf::default(),
         ) == SiftStatus::Ok
@@ -163,7 +165,7 @@ pub unsafe fn sift_flip7_dc_pin_register(
         values::sift_cm_dc_pin_register(
             mcxt.cast(),
             ent_id,
-            unpin_cb as *mut c_void,
+            (unpin_cb as *mut u8).cast(),
             &mut SiftErrBuf::default(),
         ) == SiftStatus::Ok
     };
@@ -214,7 +216,7 @@ pub unsafe fn sift_flip7_dc_dict_set_built(
     cb: unsafe extern "C" fn(*mut c_void, *mut c_void),
     arg: *mut c_void,
 ) {
-    unsafe { values::sift_cm_dc_dict_set_built(d, cb as *mut c_void, arg) };
+    unsafe { values::sift_cm_dc_dict_set_built(d, (cb as *mut u8).cast(), arg) };
 }
 unsafe fn dc_alloc_subcx(
     parent: *mut HostMemCtx,
@@ -312,7 +314,7 @@ pub unsafe fn sift_flip7_dc_alloc_lens(
     p
 }
 pub unsafe fn sift_flip7_col_emit_cluster_row(
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     index: *mut HostRel,
     col_idx: c_int,
     def: &SiftColDef,
@@ -367,7 +369,7 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
             }
         }
     }
-    let _ = unsafe { sift_cpg_srf_put(rsi, v.as_ptr(), nulls.as_ptr(), &mut eb) };
+    let _ = unsafe { sift_cpg_srf_put(rsi.cast(), v.as_ptr(), nulls.as_ptr(), &mut eb) };
 }
 pub unsafe fn sift_flip7_shape_range_elem_oid(typid: u32) -> u32 {
     let mut c_res: u64 = 0;
@@ -512,7 +514,7 @@ pub unsafe fn sift_flip7_shape_decide(
     let _ = unsafe {
         values::sift_cm_shape_decide(
             rows.cast(),
-            unit as *mut c_void,
+            (unit as *mut u8).cast(),
             col as i64,
             unary,
             fn_info,
@@ -522,41 +524,17 @@ pub unsafe fn sift_flip7_shape_decide(
         ) == SiftStatus::Ok
     };
 }
-unsafe extern "C" {
+sift_pg_base::pg_extern! {
     pub fn sift_flip7_dc_note_hit(hit: bool);
-    pub fn sift_flip7_dc_entry_key(
-        index: *const c_void,
-        entry: *const c_void,
-        col: c_int,
-        unit: u32,
-        out: *mut DictKey,
-    );
-    pub fn sift_flip7_dc_seg_key(
-        seg: *const c_void,
-        col: c_int,
-        unit: u32,
-        out: *mut DictKey,
-        seg_mcxt_out: *mut *mut HostMemCtx,
-    );
+    pub fn sift_flip7_dc_entry_key(index: *const sift_abi::HostRel, entry: *const SiftSegEntry, col: c_int, unit: u32, out: *mut DictKey);
+    pub fn sift_flip7_dc_seg_key(seg: *const SiftColSegment, col: c_int, unit: u32, out: *mut DictKey, seg_mcxt_out: *mut *mut HostMemCtx);
 }
-unsafe extern "C" {
+sift_pg_base::pg_extern! {
     pub fn sift_flip7_dc_backend_cache_kb() -> c_int;
-    pub fn sift_flip7_dc_index_loc(
-        index: *const c_void,
-        spc: *mut u32,
-        db: *mut u32,
-        rel: *mut u32,
-    );
-    pub fn sift_flip7_dc_head_matches(hd: *const c_void, h: *const c_void) -> bool;
-    pub fn sift_flip7_dc_snap_info(
-        snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
-        version_out: *mut u32,
-        nsegs_out: *mut c_int,
-    );
-    pub fn sift_flip7_dc_snap_gen(
-        snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
-        idx: c_int,
-    ) -> u64;
-    pub fn sift_flip7_dc_dict_meta(d: *mut c_void, n_out: *mut u32, needs_built_cb: *mut bool);
-    pub fn sift_flip7_col_unit_def_shape(unit: *const c_void, col: c_int) -> c_int;
+    pub fn sift_flip7_dc_index_loc(index: *const sift_abi::HostRel, spc: *mut u32, db: *mut u32, rel: *mut u32);
+    pub fn sift_flip7_dc_head_matches(hd: *const SegHead, h: *const SiftSegHeaderData) -> bool;
+    pub fn sift_flip7_dc_snap_info(snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot, version_out: *mut u32, nsegs_out: *mut c_int);
+    pub fn sift_flip7_dc_snap_gen(snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot, idx: c_int) -> u64;
+    pub fn sift_flip7_dc_dict_meta(d: *mut SiftCDict, n_out: *mut u32, needs_built_cb: *mut bool);
+    pub fn sift_flip7_col_unit_def_shape(unit: *const SiftColUnit, col: c_int) -> c_int;
 }

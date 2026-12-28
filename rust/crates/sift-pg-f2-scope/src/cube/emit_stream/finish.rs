@@ -426,12 +426,8 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
             ),
         );
         if res.is_ok() {
-            res = sift_f2a_scope_write(
-                out,
-                ft.cast::<c_void>(),
-                size_of::<SiftParShardFooterC>() as u64,
-                err,
-            );
+            res =
+                sift_f2a_scope_write(out, ft.cast(), size_of::<SiftParShardFooterC>() as u64, err);
         }
         crate::try_status!(res);
         stream_close(st, false);
@@ -456,16 +452,16 @@ pub unsafe fn sift_emit_stream_stitch_info(
             mm_wr: ptr::from_mut(&mut s.mm_wr),
             l2_wr: ptr::from_mut(&mut s.l2_wr),
             year_wr: ptr::from_mut(&mut s.year_wr),
-            year_desc_pool: ptr::from_mut(&mut s.year_desc_pool).cast::<c_void>(),
+            year_desc_pool: ptr::from_mut(&mut s.year_desc_pool).cast(),
             nyears: &mut s.nyears,
             day_wr: ptr::from_mut(&mut s.day_wr),
-            day_desc_pool: ptr::from_mut(&mut s.day_desc_pool).cast::<c_void>(),
+            day_desc_pool: ptr::from_mut(&mut s.day_desc_pool).cast(),
             ndays: &mut s.ndays,
             excl_wr: ptr::from_mut(&mut s.excl_wr),
             excl_key_pool: ptr::from_mut(&mut s.excl_key_pool),
-            excl_year_pool: ptr::from_mut(&mut s.excl_year_pool).cast::<c_void>(),
+            excl_year_pool: ptr::from_mut(&mut s.excl_year_pool).cast(),
             excl_month_pool: ptr::from_mut(&mut s.excl_month_pool),
-            excl_db_pool: ptr::from_mut(&mut s.excl_db_pool).cast::<c_void>(),
+            excl_db_pool: ptr::from_mut(&mut s.excl_db_pool).cast(),
             nexcl_keys: &mut s.nexcl_keys,
             nexcl_years: &mut s.nexcl_years,
             nexcl_months: &mut s.nexcl_months,
@@ -499,13 +495,13 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
             if s.raw_topk {
                 status = sift_f2a_scope_write(
                     ptr::from_mut(&mut s.topk_wr),
-                    topk_bytes.cast::<c_void>(),
+                    topk_bytes.cast(),
                     u64::from(topk_len),
                     err,
                 );
             } else if topk_len > 0 {
                 let sl = core::slice::from_raw_parts(topk_bytes.cast::<u8>(), topk_len as usize);
-                status = si_append(ptr::from_mut(&mut s.topk_blk).cast::<c_void>(), sl, err);
+                status = si_append(ptr::from_mut(&mut s.topk_blk).cast(), sl, err);
             }
             rr.topk_off = off as u32;
             rr.reserved0 = (off >> 32) as u32;

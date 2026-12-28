@@ -115,7 +115,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_scan_release(arg: *mut c_void) {
         let ds = Box::from_raw(arg.cast::<SiftColDeltaScanRs>());
         for sp in ds.parts.values() {
             if !sp.map.is_null() {
-                sift_col_delta_part_map_unref(sp.map);
+                sift_col_delta_part_map_unref(sp.map.cast());
             }
         }
     }
@@ -189,14 +189,14 @@ pub unsafe fn sift_col_delta_scan_set_tail(
     }
     unsafe {
         let s = &mut *ds;
-        s.view = cds_set_par_tail(s.par_view_holder, e, tv, manifest_ver);
+        s.view = cds_set_par_tail(s.par_view_holder.cast(), e.cast(), tv.cast(), manifest_ver);
     }
 }
 pub unsafe fn sift_col_delta_scan_set_attnums(ds: *mut SiftColDeltaScanRs, attnum_bloom: u64) {
     unsafe {
         let s = &mut *ds;
         let (mut snap_type, mut serializable) = (0, false);
-        cds_vis_info(s.vis, &mut snap_type, &mut serializable);
+        cds_vis_info(s.vis.cast(), &mut snap_type, &mut serializable);
         s.attnum_bloom = if serializable { 0 } else { attnum_bloom | 1 };
         let parts = core::mem::take(&mut s.parts);
         let _ = core::mem::take(&mut s.lru);
@@ -204,7 +204,7 @@ pub unsafe fn sift_col_delta_scan_set_attnums(ds: *mut SiftColDeltaScanRs, attnu
         s.cur_key = None;
         for sp in parts.into_values() {
             if !sp.map.is_null() {
-                sift_col_delta_part_map_unref(sp.map);
+                sift_col_delta_part_map_unref(sp.map.cast());
             }
         }
     }
@@ -228,14 +228,14 @@ fn scan_granule_impl(
 ) -> Result<*const c_void, sift_host::SiftError> {
     unsafe {
         let (mut snap_type, mut serializable) = (0, false);
-        cds_vis_info(s.vis, &mut snap_type, &mut serializable);
+        cds_vis_info(s.vis.cast(), &mut snap_type, &mut serializable);
         let mutable_snap = s.point_lookup && snap_type != SNAPSHOT_MVCC;
         let (mut part_id, mut entry_flags, mut part_gen) = (0u64, 0u32, 0u64);
         let (mut ngranules, mut tv_has_cd, mut tv_cov_clean) = (0u32, false, false);
         cds_entry_pin_info(CdsEntryPinInfoArgs {
-            e_p: entry,
-            pin_p: pin,
-            tv_p: tv,
+            e_p: entry.cast(),
+            pin_p: pin.cast(),
+            tv_p: tv.cast(),
             pid: &mut part_id,
             ef: &mut entry_flags,
             pg: &mut part_gen,
@@ -291,7 +291,15 @@ fn scan_granule_impl(
                 ..Default::default()
             };
             let mut keyed = false;
-            sift_r3_cds_map_key_now_try(s.rel, s.vis, entry, pin, tv, &mut now, &mut keyed)?;
+            sift_r3_cds_map_key_now_try(
+                s.rel,
+                s.vis.cast(),
+                entry.cast(),
+                pin.cast(),
+                tv.cast(),
+                &mut now,
+                &mut keyed,
+            )?;
             now.one_granule = !whole;
             now.granule = if whole { 0 } else { granule_id };
             let mut sp_new = sp_cur;
@@ -309,16 +317,16 @@ fn scan_granule_impl(
                 sp_new.map = ptr::null_mut();
                 sp_new.map_bytes = 0;
                 if !old_map.is_null() {
-                    sift_col_delta_part_map_unref(old_map);
+                    sift_col_delta_part_map_unref(old_map.cast());
                 }
                 let (mut loaded, mut mbytes, mut settled) = (ptr::null_mut(), 0usize, false);
                 let mut from_cache = false;
                 cds_load_map_try(CdsLoadMapTryArgs {
                     rel: s.rel,
                     cx: s.cx,
-                    vis: s.vis,
-                    e: entry,
-                    tv,
+                    vis: s.vis.cast(),
+                    e: entry.cast(),
+                    tv: tv.cast(),
                     ver,
                     pg: part_gen,
                     ng: ngranules,
@@ -335,7 +343,7 @@ fn scan_granule_impl(
                     now.one_granule = false;
                     now.granule = 0;
                 }
-                sp_new.map = loaded;
+                sp_new.map = loaded.cast();
                 sp_new.map_bytes = mbytes;
                 sp_new.key = if keyed {
                     now
@@ -369,13 +377,13 @@ fn scan_granule_impl(
             if let Some(dropped) = s.parts.remove(&head) {
                 s.bytes = s.bytes.saturating_sub(part_bytes(&dropped));
                 if !dropped.map.is_null() {
-                    sift_col_delta_part_map_unref(dropped.map);
+                    sift_col_delta_part_map_unref(dropped.map.cast());
                 }
             }
         }
         s.cur_key = Some(id);
         let pm = s.parts[&id].map;
-        Ok(cds_gran_changes(pm, granule_id))
+        Ok(cds_gran_changes(pm.cast(), granule_id).cast())
     }
 }
 pub unsafe fn sift_rs_col_delta_scan_granule_tv(
@@ -403,8 +411,8 @@ pub unsafe fn sift_rs_col_delta_scan_granule(
     unsafe {
         let s = &mut *ds;
         let mut ver = 0u64;
-        let tv = cds_view_tail(s.view, entry, &mut ver);
-        let gm = scan_granule_impl(s, entry, pin, granule_id, tv, ver)?;
+        let tv = cds_view_tail(s.view.cast(), entry.cast(), &mut ver);
+        let gm = scan_granule_impl(s, entry, pin, granule_id, tv.cast(), ver)?;
         *out = gm;
         Ok(())
     }
@@ -422,13 +430,13 @@ pub unsafe fn sift_rs_col_delta_scan_point(
         s.cur_key = None;
         sift_r3_cds_point_read_try(CdsPointReadTryArgs {
             rel: s.rel,
-            vis_p: s.vis,
-            tail_p: s.point_tail_holder,
-            entry_p: entry,
-            gb_p: gb,
+            vis_p: s.vis.cast(),
+            tail_p: s.point_tail_holder.cast(),
+            entry_p: entry.cast(),
+            gb_p: gb.cast(),
             ver: manifest_ver,
             ds: ds.cast(),
-            mo: map_out,
+            mo: &mut *(&raw mut *map_out).cast(),
             cur: current_out,
         })?;
         Ok(())
@@ -442,10 +450,10 @@ pub unsafe fn sift_rs_col_delta_scan_attach(
     unsafe {
         let s = &mut *ds;
         let (mut pin, mut gran) = (ptr::null(), 0u32);
-        cds_gb_pin_gran(gb, &mut pin, &mut gran);
+        cds_gb_pin_gran(gb.cast_const().cast(), &mut pin, &mut gran);
         let mut ver = 0u64;
-        let tv = cds_view_tail(s.view, entry, &mut ver);
-        let gm = scan_granule_impl(s, entry, pin, gran, tv, ver)?;
+        let tv = cds_view_tail(s.view.cast(), entry.cast(), &mut ver);
+        let gm = scan_granule_impl(s, entry, pin.cast(), gran, tv.cast(), ver)?;
         if gm.is_null() {
             return Ok(());
         }
@@ -453,7 +461,7 @@ pub unsafe fn sift_rs_col_delta_scan_attach(
             .cur_key
             .and_then(|k| s.parts.get(&k))
             .map_or(ptr::null_mut(), |sp| sp.map);
-        cds_attach_gb_try(gb, pm, gm)?;
+        cds_attach_gb_try(gb.cast(), pm.cast(), gm.cast())?;
         Ok(())
     }
 }

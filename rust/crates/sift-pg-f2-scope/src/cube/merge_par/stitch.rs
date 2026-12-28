@@ -11,7 +11,7 @@ pub(super) unsafe fn handoff_read_pod<T: Default>(
             hr,
             off,
             size_of::<T>() as u64,
-            ptr::from_mut(&mut v).cast::<c_void>(),
+            (ptr::from_mut(&mut v).cast::<c_void>()).cast(),
             err,
         )
     };
@@ -35,7 +35,7 @@ pub(super) unsafe fn for_each_handoff_batch<T: Copy + Default>(
                 hr,
                 base_off + u64::from(done) * esz,
                 u64::from(take) * esz,
-                buf.as_mut_ptr().cast::<c_void>(),
+                buf.as_mut_ptr().cast::<c_void>().cast(),
                 &mut *err,
             ));
             crate::try_status!(on_batch(done, &mut buf[..take as usize]));
@@ -91,7 +91,7 @@ pub(super) unsafe fn stitch_l1_nodes(
                         hr,
                         ft.l1_hi_off + u64::from(done) * 4,
                         (take * 4) as u64,
-                        his.as_mut_ptr().cast::<c_void>(),
+                        his.as_mut_ptr().cast::<c_void>().cast(),
                         &mut *err,
                     ));
                 }
@@ -168,7 +168,7 @@ pub(super) unsafe fn stitch_roots_and_topk(
                     hr,
                     ft.topk_off + topk_pos,
                     u64::from(batch_topk),
-                    topk_buf.as_mut_ptr().cast::<c_void>(),
+                    topk_buf.as_mut_ptr().cast::<c_void>().cast(),
                     &mut *err,
                 ));
                 topk_pos += u64::from(batch_topk);
@@ -264,7 +264,7 @@ pub(super) unsafe fn stitch_descs<T>(
                 hr,
                 desc_off + u64::from(done) * (elem as u64),
                 bytes as u64,
-                buf.as_mut_ptr().cast::<c_void>(),
+                buf.as_mut_ptr().cast::<c_void>().cast(),
                 err,
             ));
             for i in 0..(take as usize) {
@@ -282,7 +282,7 @@ pub(super) unsafe fn stitch_descs<T>(
             }
             crate::try_status!(sift_rs_f2a_scpool_append(
                 dst_pool,
-                buf.as_ptr().cast::<c_void>(),
+                buf.as_ptr().cast::<c_void>().cast(),
                 bytes as u64,
                 err
             ));
@@ -329,7 +329,7 @@ pub(super) unsafe fn stitch_excl(
                     }
                     sift_rs_f2a_scpool_append(
                         info.excl_key_pool,
-                        batch.as_ptr().cast::<c_void>(),
+                        batch.as_ptr().cast::<c_void>().cast(),
                         (batch.len() as u64) * ksz,
                         err,
                     )
@@ -360,7 +360,7 @@ pub(super) unsafe fn stitch_excl(
                     hr,
                     ft.excl_month_off + u64::from(done) * msz,
                     u64::from(take) * msz,
-                    cells.as_mut_ptr().cast::<c_void>(),
+                    cells.as_mut_ptr().cast::<c_void>().cast(),
                     &mut *err,
                 ));
                 for c in cells.iter_mut().take(take as usize) {
@@ -368,7 +368,7 @@ pub(super) unsafe fn stitch_excl(
                 }
                 crate::try_status!(sift_rs_f2a_scpool_append(
                     info.excl_month_pool,
-                    cells.as_ptr().cast::<c_void>(),
+                    cells.as_ptr().cast::<c_void>().cast(),
                     u64::from(take) * msz,
                     err,
                 ));
@@ -421,7 +421,12 @@ pub(super) unsafe fn rebind_one_cube(
         );
         let out_len = cb.len as u32;
         if st.is_ok() && out_len > 0 {
-            st = sift_f2a_scope_write(dst, cb.data.cast::<c_void>(), u64::from(out_len), err);
+            st = sift_f2a_scope_write(
+                dst,
+                cb.data.cast::<c_void>().cast_const().cast(),
+                u64::from(out_len),
+                err,
+            );
         }
         pfree(cb.data);
         if st.is_ok() {
@@ -499,7 +504,12 @@ pub(super) unsafe fn rebind_l2_root(
             st = sift_f2a_scope_write_pad(l2_wr, err);
             if st.is_ok() {
                 let new_l2 = (*l2_wr).len;
-                st = sift_f2a_scope_write(l2_wr, blk.data.cast::<c_void>(), blk.len as u64, err);
+                st = sift_f2a_scope_write(
+                    l2_wr,
+                    blk.data.cast::<c_void>().cast_const().cast(),
+                    blk.len as u64,
+                    err,
+                );
                 if st.is_ok() {
                     if new_l2 + (blk.len as u64) <= u64::from(u32::MAX) {
                         r.flags = (r.flags & !SIFT_L2_REL_OFF) | SIFT_L2_CELL_REL;
@@ -552,7 +562,7 @@ pub(super) unsafe fn opt_drain_year_cells(
                 c.hr,
                 c.desc_off + u64::from(c.pos) * ysz,
                 ysz,
-                ptr::from_mut(&mut cell).cast::<c_void>(),
+                (ptr::from_mut(&mut cell).cast::<c_void>()).cast(),
                 err,
             ));
             if by_key && cell.key_ord != want_k {
@@ -572,7 +582,7 @@ pub(super) unsafe fn opt_drain_year_cells(
             ));
             crate::try_status!(sift_rs_f2a_scpool_append(
                 c.dst_pool,
-                ptr::from_ref(&cell).cast::<c_void>(),
+                ptr::from_ref(&cell).cast::<c_void>().cast(),
                 ysz,
                 err
             ));

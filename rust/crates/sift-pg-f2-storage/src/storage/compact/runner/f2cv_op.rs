@@ -4,6 +4,10 @@ pub(crate) use crate::storage::compact::runner::f2cv_vac_op::*;
 #[cfg(feature = "testing")]
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
+use sift_abi::handles::{
+    LWLock, MaintQueue, ParallelContext, SiftDerivedListBuildView, SiftDerivedListPart,
+    SiftPreaggCubeDesc, SiftPreaggPart,
+};
 use sift_abi::{HostMemCtx, HostRel};
 #[cfg(feature = "testing")]
 thread_local! {
@@ -33,8 +37,11 @@ unsafe extern "C" {
     pub(crate) fn sift_f2c_gate_parallel();
     pub(crate) fn sift_f2c_gate_fold(folded: bool);
     pub(crate) fn sift_f2c_gate_vacuum();
-    pub(crate) fn sift_f2c_bridge_slot_push(list: *mut c_void, slot: c_int) -> *mut c_void;
-    pub(crate) fn sift_f2c_bridge_slots_finish(list: *mut c_void, committed: bool);
+    pub(crate) fn sift_f2c_bridge_slot_push(
+        list: *mut sift_abi::PgList,
+        slot: c_int,
+    ) -> *mut sift_abi::PgList;
+    pub(crate) fn sift_f2c_bridge_slots_finish(list: *mut sift_abi::PgList, committed: bool);
     pub(crate) fn sift_f2c_compact_note(res: *const CSiftCompactResult, is_join: bool, done: bool);
     pub(crate) fn sift_f2c_rel_is_table(rel: *mut HostRel) -> bool;
     pub(crate) fn sift_xform_pg_rel_id(rel: *mut HostRel) -> u32;
@@ -43,7 +50,7 @@ unsafe extern "C" {
     pub(crate) fn sift_f2v_keeps_dead(rel: *mut HostRel) -> bool;
     pub(crate) fn sift_f2v_tail_tier(rel: *mut HostRel) -> c_int;
     pub(crate) fn sift_f2c_mem_cx_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize;
-    pub(crate) fn sift_f2c_mem_budget(mem: *const c_void) -> usize;
+    pub(crate) fn sift_f2c_mem_budget(mem: *const sift_abi::HostMemTracker) -> usize;
     pub(crate) fn sift_f2v_my_db_rel(rel: *mut HostRel, db_out: *mut u32, rel_out: *mut u32);
     pub(crate) fn sift_f2c_par_env(
         rel: *mut HostRel,
@@ -70,15 +77,26 @@ unsafe extern "C" {
         pwk: *mut c_int,
         mw: *mut c_int,
     );
-    pub(crate) fn sift_f2c_par_fileset_init(fs: *mut c_void, pcxt: *mut c_void);
-    pub(crate) fn sift_f2c_par_finish_workers(pcxt: *mut c_void, cx: *mut HostMemCtx) -> bool;
+    pub(crate) fn sift_f2c_par_fileset_init(
+        fs: *mut sift_abi::PgSharedFileSet,
+        pcxt: *mut ParallelContext,
+    );
+    pub(crate) fn sift_f2c_par_finish_workers(
+        pcxt: *mut ParallelContext,
+        cx: *mut HostMemCtx,
+    ) -> bool;
     pub(crate) fn sift_f2c_par_write_wide(
-        fs: *mut c_void,
+        fs: *mut sift_abi::PgSharedFileSet,
         share: u32,
         ext: *const CExtent,
         n: c_int,
     );
-    pub(crate) fn sift_f2c_par_read_wide(fs: *mut c_void, share: u32, n: u32, dst: *mut CExtent);
+    pub(crate) fn sift_f2c_par_read_wide(
+        fs: *mut sift_abi::PgSharedFileSet,
+        share: u32,
+        n: u32,
+        dst: *mut CExtent,
+    );
     pub(crate) fn sift_f2c_par_dsm_fail(tag: *const c_char);
     pub(crate) fn sift_f2v_par_leader_ptrs(
         ldr: *mut sift_abi::HostParallelLeader,
@@ -86,7 +104,7 @@ unsafe extern "C" {
         pt: *mut *mut c_void,
     );
     pub(crate) fn sift_f2v_par_queue_init(
-        q: *mut c_void,
+        q: *mut MaintQueue,
         is_index: bool,
         relid: u32,
         slice_kb: c_int,
@@ -94,23 +112,23 @@ unsafe extern "C" {
     pub(crate) fn sift_f2v_par_drain_begin(
         rel: *mut HostRel,
         mode: c_int,
-        q: *mut c_void,
-        prev: *mut *mut c_void,
+        q: *mut MaintQueue,
+        prev: *mut *mut LWLock,
     );
-    pub(crate) fn sift_f2v_par_drain_end(rel: *mut HostRel, mode: c_int, prev: *mut c_void);
-    pub(crate) fn sift_f2c_derived_part_preagg_off(part: *const c_void) -> u64;
-    pub(crate) fn sift_f2c_derived_view_nout(view: *const c_void) -> u16;
+    pub(crate) fn sift_f2v_par_drain_end(rel: *mut HostRel, mode: c_int, prev: *mut LWLock);
+    pub(crate) fn sift_f2c_derived_part_preagg_off(part: *const SiftDerivedListPart) -> u64;
+    pub(crate) fn sift_f2c_derived_view_nout(view: *const SiftDerivedListBuildView) -> u16;
     pub(crate) fn sift_f2c_derived_cubes_fields(
-        cubes: *const c_void,
-        c: *mut *const c_void,
+        cubes: *const SiftPreaggPart,
+        c: *mut *const SiftPreaggCubeDesc,
         sk: *mut *const c_void,
         nc: *mut c_int,
     );
-    pub(crate) fn sift_f2c_hyb_derived_preagg(part: *const c_void) -> *mut c_void;
+    pub(crate) fn sift_f2c_hyb_derived_preagg(part: *const SiftDerivedListPart) -> *mut c_void;
     pub(crate) fn sift_f2c_preagg_am() -> u32;
-    pub(crate) fn sift_f2c_preagg_heap(rel: *mut HostRel) -> *mut c_void;
+    pub(crate) fn sift_f2c_preagg_heap(rel: *mut HostRel) -> *mut sift_abi::HostRel;
     pub(crate) fn sift_f2c_index_am(oid: u32) -> u32;
-    pub(crate) fn sift_f2c_needs_dicts(idx: *mut c_void) -> bool;
+    pub(crate) fn sift_f2c_needs_dicts(idx: *mut sift_abi::HostRel) -> bool;
     pub(crate) fn sift_f2v_report_vacuum(rel: *mut HostRel, live: u64, dead: u64);
     pub(crate) fn sift_f2v_policy_index(rel: *mut HostRel, l0: *mut c_int, sc: *mut f64);
     fn LockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int);
@@ -137,5 +155,5 @@ pub(crate) unsafe fn sift_f2v_rel_is_index(rel: *mut HostRel) -> bool {
     !unsafe { sift_f2c_rel_is_table(rel) }
 }
 pub(crate) unsafe fn sift_f2c_par_wait_attach(pcxt: *mut c_void) {
-    unsafe { WaitForParallelWorkersToAttach(pcxt) };
+    unsafe { WaitForParallelWorkersToAttach(pcxt.cast()) };
 }

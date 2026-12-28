@@ -1,9 +1,6 @@
-use crate::abi::consts::SIFT_AGG_JF8_VATT;
-use crate::abi::consts::SIFT_AGG_JINT_VATT;
-use crate::abi::consts::SIFT_AGG_JPRES_VATT;
-use crate::hooks::pg_children_iter;
-use crate::hooks::pg_fields;
+use crate::abi::consts::{SIFT_AGG_JF8_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT};
 use crate::hooks::{expr_collect_vars, expr_evaluate, expr_plan_ok, pg_list};
+use crate::hooks::{pg_children_iter, pg_fields};
 use crate::plan::abi::unnest::CSiftAggInCol;
 pub use crate::plan::consts::SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID;
 use crate::plan::consts::SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM;
@@ -23,10 +20,10 @@ use crate::plan::qual::jsonb::eval;
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::host::{S1Io, handle};
-use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use core::{
+    ffi::{c_int, c_void},
+    mem, ptr, slice,
+};
 use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
     SIFT_VEC_WORDS,
@@ -36,6 +33,7 @@ use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID,
     TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
 };
+use sift_abi::{PgList, PgNode};
 use sift_col_am::qual_pipeline::{run_plan_optional, run_specialize_optional, run_split_quals};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -43,7 +41,6 @@ use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, MAX_COLS};
 use sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const SIFT_BQ_VX: i32 = 1;
 struct RustQualSource {
@@ -104,14 +101,14 @@ fn add_input_col(inp: &mut CSiftAggInput, att: i16, typid: u32, vec_ty: u32, sca
         ..CSiftAggInCol::default()
     };
     inp.ncols += 1;
-    idx as i32
+    idx as c_int
 }
 fn find_input_col(inp: &CSiftAggInput, att: i16) -> Option<c_int> {
     (0..(inp.ncols as usize))
         .find(|&k| inp.col[k].attno == att)
-        .map(|k| k as i32)
+        .map(|k| k as c_int)
 }
-fn pgqual_add_col(in_ptr: *mut c_void, var: *mut PgNode) -> Result<c_int, SiftError> {
+fn pgqual_add_col(in_ptr: *mut PgNode, var: *mut PgNode) -> Result<c_int, SiftError> {
     let vp = pg_fields::var_info(var.cast_const());
     let varattno = ((vp >> 16) & 0xffff) as i16;
     let vartype = pg_fields::var_type(var.cast_const()) as u32;
@@ -170,7 +167,7 @@ fn pgqual_add_col(in_ptr: *mut c_void, var: *mut PgNode) -> Result<c_int, SiftEr
 fn pgqual_open_expr(
     cx: u64,
     ps: u64,
-    e: *mut c_void,
+    e: *mut PgNode,
     vars: *mut PgList,
 ) -> Result<*mut CSiftAggPgExpr, SiftError> {
     let n = pg_fields::length(vars.cast_const()) as usize;
@@ -198,7 +195,7 @@ fn pgqual_open_expr(
     crate::plan::expr::compile::pgexpr_open_entry(&mut io)?;
     Ok(io.out[0] as usize as *mut CSiftAggPgExpr)
 }
-fn pgqual_conj(quals: *mut c_void) -> Result<(*mut PgList, *mut PgList), SiftError> {
+fn pgqual_conj(quals: *mut PgNode) -> Result<(*mut PgList, *mut PgList), SiftError> {
     let cp = ast::copy_list(quals)?.cast::<PgList>();
     let e = native_ast::explicit(cp.cast_const())?;
     let (vars, ok) = expr_collect_vars(e, SIFT_AGG_BQ_RELID as u32, 0)?;
@@ -211,10 +208,10 @@ fn pgqual_conj(quals: *mut c_void) -> Result<(*mut PgList, *mut PgList), SiftErr
 }
 #[inline]
 pub fn register_owned_drop(
-    cx: *mut c_void,
-    old: *mut c_void,
-    raw: *mut c_void,
-    drop_fn: *mut c_void,
+    cx: *mut PgNode,
+    old: *mut PgNode,
+    raw: *mut PgNode,
+    drop_fn: *mut PgNode,
 ) -> Result<(), SiftError> {
     let _ = crate::plan::host::pg::own(cx, raw, drop_fn)?;
     let _ = crate::plan::host::pg::switch(old);
@@ -226,13 +223,13 @@ pub fn pgqual_open(
     in_ptr: u64,
     prepared: *mut CSiftAggPgExpr,
 ) -> Result<*mut RustPgQual, SiftError> {
-    let old = crate::plan::host::pg::switch(cx as usize as *mut c_void);
-    let (e, vars) = pgqual_conj(quals as usize as *mut c_void)?;
+    let old = crate::plan::host::pg::switch(cx as usize as *mut PgNode);
+    let (e, vars) = pgqual_conj(quals as usize as *mut PgNode)?;
     let n = pg_fields::length(vars.cast_const()) as usize;
     let mut slots = Vec::with_capacity(n);
     for i in 0..n {
         let sl = pgqual_add_col(
-            in_ptr as usize as *mut c_void,
+            in_ptr as usize as *mut PgNode,
             pg_fields::nth(vars.cast_const(), i as i64).cast(),
         )?;
         if sl < 0 {
@@ -250,7 +247,7 @@ pub fn pgqual_open(
     };
     let raw = Box::into_raw(Box::new(RustPgQual { x, slots }));
     register_owned_drop(
-        cx as usize as *mut c_void,
+        cx as usize as *mut PgNode,
         old,
         raw.cast(),
         (drop_pgqual as *const ()).cast_mut().cast(),
@@ -299,7 +296,7 @@ fn pgqual_plan_ok(root: u64, in_ptr: u64, clause: u64) -> Result<bool, SiftError
         let n = pg_fields::length(vars as *const _) as i64;
         let mut ok = true;
         for i in 0..n {
-            if pgqual_add_col(sc_ptr, pg_fields::nth(vars as *const _, i).cast())? < 0 {
+            if pgqual_add_col(sc_ptr.cast(), pg_fields::nth(vars as *const _, i).cast())? < 0 {
                 ok = false;
                 break;
             }
@@ -356,20 +353,20 @@ pub fn bq_machine_runs(in_ptr: u64, clause: u64) -> Result<bool, SiftError> {
     Ok(crate::plan::s1::qual::machine_eligible(ptr::null_mut(), ql, in_ptr, 0)? != 0)
 }
 pub fn bq_text_slot(
-    in_ptr: *mut c_void,
+    in_ptr: *mut PgNode,
     clause: u64,
-    tq_out: *mut c_void,
+    tq_out: *mut PgNode,
 ) -> Result<c_int, SiftError> {
     Ok(
-        crate::plan::s1::qual::text_qual_of(in_ptr, clause as usize as *mut c_void, tq_out)? as i64
-            as i32,
+        crate::plan::s1::qual::text_qual_of(in_ptr, clause as usize as *mut PgNode, tq_out)? as i64
+            as c_int,
     )
 }
 pub fn bq_step(clause: u64) -> Result<i64, SiftError> {
     if pgexpr_exec(clause)? {
         return Ok(0);
     }
-    Ok(crate::plan::s1::qual::qual_text_qual_of(clause as usize as *mut c_void)? as i64)
+    Ok(crate::plan::s1::qual::qual_text_qual_of(clause as usize as *mut PgNode)? as i64)
 }
 pub fn bq_plan_ok(root: u64, in_ptr: u64, clause: u64) -> Result<bool, SiftError> {
     let mut sc = unsafe { *(in_ptr as usize as *const CSiftAggInput) };
@@ -449,12 +446,17 @@ fn bq_uncast(quals: *mut PgList) -> Result<u64, SiftError> {
     }
 }
 pub fn pgqual_plan_ok_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = u64::from(pgqual_plan_ok(r.a[0], r.a[1], r.a[2])?);
+    r.out[0] = u64::from(pgqual_plan_ok(r.subject, r.input, r.context)?);
     Ok(())
 }
 pub fn pgqual_prepare_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let (cx, ps, quals, ordered) = (r.a[0], r.a[1], r.a[2] as usize as *mut PgList, r.i[0] != 0);
-    let old = crate::plan::host::pg::switch(cx as usize as *mut c_void);
+    let (cx, ps, quals, ordered) = (
+        r.subject,
+        r.input,
+        r.context as usize as *mut PgList,
+        r.mode != 0,
+    );
+    let old = crate::plan::host::pg::switch(cx as usize as *mut PgNode);
     let n = pg_fields::length(quals.cast_const()) as i64;
     let mut xq = Vec::new();
     for i in 0..n {
@@ -468,9 +470,9 @@ pub fn pgqual_prepare_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let target = if ordered {
             (quals).cast::<c_void>()
         } else {
-            pg_list(&xq)? as usize as *mut c_void
+            (pg_list(&xq)? as usize as *mut PgNode).cast()
         };
-        let (e, vars) = pgqual_conj(target)?;
+        let (e, vars) = pgqual_conj(target.cast())?;
         x = pgqual_open_expr(cx, ps, e.cast(), vars)?;
     }
     let _ = crate::plan::host::pg::switch(old);
@@ -479,7 +481,7 @@ pub fn pgqual_prepare_entry(r: &mut S1Io) -> Result<(), SiftError> {
 }
 pub fn bq_plan_stage_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
-        let (root, in_ptr, clause) = (r.a[0], r.a[1], r.a[2]);
+        let (root, in_ptr, clause) = (r.subject, r.input, r.context);
         let mut sc = *(in_ptr as usize as *const CSiftAggInput);
         let has_text = bq_text_slot((&raw mut sc).cast(), clause, ptr::null_mut())? >= 0;
         let has_pgx = !has_text && pgexpr_exec(clause)?;
@@ -491,19 +493,19 @@ pub fn bq_plan_stage_entry(r: &mut S1Io) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn bq_plan_ok_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = u64::from(bq_plan_ok(r.a[0], r.a[1], r.a[2])?);
+    r.out[0] = u64::from(bq_plan_ok(r.subject, r.input, r.context)?);
     Ok(())
 }
 pub fn bq_step_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = bq_step(r.a[0])? as u64;
+    r.out[0] = bq_step(r.subject)? as u64;
     Ok(())
 }
 pub fn bq_clause_stage_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = i64::from(bq_clause_stage_impl(r.a[0], r.a[1])?) as u64;
+    r.out[0] = i64::from(bq_clause_stage_impl(r.subject, r.input)?) as u64;
     Ok(())
 }
 pub fn bq_vx_stable_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let (in_ptr, quals) = (r.a[0], r.a[1] as usize as *mut PgList);
+    let (in_ptr, quals) = (r.subject, r.input as usize as *mut PgList);
     let n = pg_fields::length(quals.cast_const()) as i64;
     let mut mach = Vec::new();
     for i in 0..n {
@@ -517,18 +519,18 @@ pub fn bq_vx_stable_entry(r: &mut S1Io) -> Result<(), SiftError> {
     } else {
         let cur = executor::current_context();
         let tr = crate::plan::host::pg::small_context(
-            cur as usize as *mut c_void,
+            cur as usize as *mut PgNode,
             c"sift batch qual stage probe".as_ptr().cast_mut().cast(),
         )?;
         let ok = crate::plan::s1::qual::machine_eligible(tr, pg_list(&mach)?, in_ptr, 1)? != 0;
-        let _ = crate::plan::host::pg::delete_context(tr as usize as *mut c_void)?;
+        let _ = crate::plan::host::pg::delete_context(tr as usize as *mut PgNode)?;
         r.out[0] = u64::from(ok);
     }
     Ok(())
 }
 pub fn bq_runs_pg_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
-        let (in_ptr, clause) = (r.a[0], r.a[1]);
+        let (in_ptr, clause) = (r.subject, r.input);
         let mut sc = *(in_ptr as usize as *const CSiftAggInput);
         let has_t = bq_text_slot((&raw mut sc).cast(), clause, ptr::null_mut())? >= 0;
         r.out[0] = u64::from(!has_t && (pgexpr_exec(clause)? || !bq_machine_runs(in_ptr, clause)?));
@@ -536,18 +538,18 @@ pub fn bq_runs_pg_entry(r: &mut S1Io) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn bq_pg_clauses_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    {
+    unsafe {
         let (ix, vqual) = (
-            r.a[0] as usize as *mut c_void,
-            r.a[1] as usize as *mut PgList,
+            r.subject as usize as *mut PgNode,
+            r.input as usize as *mut PgList,
         );
         if vqual.is_null() {
             r.out[0] = 0;
             return Ok(());
         }
-        let mut inp: CSiftAggInput = FromZeros::new_zeroed();
+        let mut inp: CSiftAggInput = mem::zeroed();
         let in_ptr = (&raw mut inp).cast::<c_void>();
-        let _ = crate::plan::s1::qual::input_init_info(ix, in_ptr)?;
+        let _ = crate::plan::s1::qual::input_init_info(ix, in_ptr.cast())?;
         let n = pg_fields::length(vqual.cast_const()) as i64;
         let mut pg = Vec::new();
         for i in 0..n {
@@ -564,51 +566,51 @@ pub fn bq_pg_clauses_entry(r: &mut S1Io) -> Result<(), SiftError> {
 }
 pub fn bq_open_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
-        let prep = if r.a[5] != 0 {
-            (*(r.a[5] as usize as *const CSiftAggExec)).qual.cast()
+        let prep = if r.callback != 0 {
+            (*(r.callback as usize as *const CSiftAggExec)).qual.cast()
         } else {
             ptr::null_mut()
         };
         r.out[0] = (bq_open(
-            r.a[0] as usize as *mut c_void,
-            r.a[1],
-            r.a[2] as usize as *mut c_void,
-            r.a[3] as usize as *mut c_void,
-            r.a[4] as usize as *mut c_void,
+            r.subject as usize as *mut PgNode,
+            r.input,
+            r.context as usize as *mut PgNode,
+            r.target as usize as *mut PgNode,
+            r.data as usize as *mut PgNode,
             prep,
-            r.i[0] != 0,
+            r.mode != 0,
         )?
         .cast::<c_void>()) as usize as u64;
     }
     Ok(())
 }
 pub fn bq_uncast_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = bq_uncast(r.a[0] as usize as *mut PgList)?;
+    r.out[0] = bq_uncast(r.subject as usize as *mut PgList)?;
     Ok(())
 }
 pub fn bq_open_uncast_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
-        let u = bq_uncast(r.a[1] as usize as *mut PgList)?;
+        let u = bq_uncast(r.input as usize as *mut PgList)?;
         if u == 0 {
             r.out[0] = 0;
         } else {
-            let prep = if r.a[5] != 0 {
-                (*(r.a[5] as usize as *const CSiftAggExec))
+            let prep = if r.callback != 0 {
+                (*(r.callback as usize as *const CSiftAggExec))
                     .qual_uncast
                     .cast()
             } else {
                 ptr::null_mut()
             };
             let bq = bq_open(
-                r.a[0] as usize as *mut c_void,
+                r.subject as usize as *mut PgNode,
                 u,
-                r.a[2] as usize as *mut c_void,
-                r.a[3] as usize as *mut c_void,
-                r.a[4] as usize as *mut c_void,
+                r.context as usize as *mut PgNode,
+                r.target as usize as *mut PgNode,
+                r.data as usize as *mut PgNode,
                 prep,
-                r.i[0] != 0,
+                r.mode != 0,
             )?;
-            let _ = ast::free_list(u as usize as *mut c_void)?;
+            let _ = ast::free_list(u as usize as *mut PgNode)?;
             r.out[0] = (bq.cast::<c_void>()) as usize as u64;
         }
     }
@@ -616,28 +618,28 @@ pub fn bq_open_uncast_entry(r: &mut S1Io) -> Result<(), SiftError> {
 }
 pub fn bq_filter_entry(r: &mut S1Io) -> Result<(), SiftError> {
     bq_filter(
-        r.a[0] as usize as *mut RustBq,
-        r.a[1] as usize as *mut CSiftBatchSel,
+        r.subject as usize as *mut RustBq,
+        r.input as usize as *mut CSiftBatchSel,
     )?;
     Ok(())
 }
 pub fn bq_limit_text_pruning_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
-        let bq = &mut *(r.a[0] as usize as *mut RustBq);
-        bq.first_unsafe = r.i[0] as i32;
-        bq.end_unsafe = r.i[1] as i32;
+        let bq = &mut *(r.subject as usize as *mut RustBq);
+        bq.first_unsafe = r.mode as c_int;
+        bq.end_unsafe = r.detail as c_int;
     }
     Ok(())
 }
 pub fn bq_text_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
-        if r.a[0] == 0 {
+        if r.subject == 0 {
             r.out[0] = 0;
             return Ok(());
         }
         let (bq, next) = (
-            &*(r.a[0] as usize as *const RustBq),
-            &mut *(r.a[1] as usize as *mut c_int),
+            &*(r.subject as usize as *const RustBq),
+            &mut *(r.input as usize as *mut c_int),
         );
         while (*next as usize) < bq.texts.len() {
             let t = &bq.texts[*next as usize];
@@ -645,7 +647,7 @@ pub fn bq_text_entry(r: &mut S1Io) -> Result<(), SiftError> {
             if t.clause_index < bq.first_unsafe || t.clause_index >= bq.end_unsafe {
                 let att =
                     (*(bq.in_ptr as usize as *const CSiftAggInput)).col[t.slot as usize].attno;
-                *(r.a[2] as usize as *mut i16) = att;
+                *(r.context as usize as *mut i16) = att;
                 r.out[0] = t.q_ptr;
                 return Ok(());
             }
@@ -655,9 +657,9 @@ pub fn bq_text_entry(r: &mut S1Io) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn qual_private_strategy_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let neg = native_ast::negator((r.a[0]) as u32)? as u32;
+    let neg = native_ast::negator((r.subject) as u32)? as u32;
     r.out[0] = if neg != 0 {
-        let st = native_ast::strategy(u32::from(neg), (r.a[1]) as u32)? as i32;
+        let st = native_ast::strategy(u32::from(neg), (r.input) as u32)? as i32;
         i64::from(qual_private_strategy(st)) as u64
     } else {
         0
@@ -666,12 +668,12 @@ pub fn qual_private_strategy_entry(r: &mut S1Io) -> Result<(), SiftError> {
 }
 pub fn qual_like_exact_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
-        let ci = pg_fields::const_info((r.a[0]) as *const _);
+        let ci = pg_fields::const_info((r.subject) as *const _);
         if (ci >> 32) != 0 || ast::pg_layout()? == 0 {
             r.out[0] = 0;
             return Ok(());
         }
-        let cv = ast::const_value(r.a[0] as usize as *mut c_void)?;
+        let cv = ast::const_value(r.subject as usize as *mut PgNode)?;
         let dt = executor::packed_bytes(cv)?;
         let bytes = crate::guard::opt_slice(dt.0 as usize as *const u8, dt.1 as usize);
         r.out[0] = u64::from(qual_like_exact_bytes(bytes));
@@ -681,13 +683,13 @@ pub fn qual_like_exact_entry(r: &mut S1Io) -> Result<(), SiftError> {
 pub fn qual_scankeys_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         let (ps, jsonqual, index, quals, extra) = (
-            r.a[0],
-            r.a[1],
-            r.a[2] as usize as *mut c_void,
-            r.a[3] as usize as *mut PgList,
-            r.i[0],
+            r.subject,
+            r.input,
+            r.context as usize as *mut PgNode,
+            r.target as usize as *mut PgList,
+            r.mode,
         );
-        let outp = r.a[4] as usize as *const u64;
+        let outp = r.data as usize as *const u64;
         let n = pg_fields::length(quals.cast_const()) as i64;
         let (mut std_l, mut own_l) = (Vec::new(), Vec::new());
         for i in 0..n {
@@ -712,9 +714,9 @@ pub fn qual_scankeys_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let njq = pg_fields::length(jsonqual as *const _) as i64;
         let cap_extra = own_l.len() as i64 + njq + extra;
         let built = crate::plan::s1::qual::build_scan_keys(
-            ps as usize as *mut c_void,
+            ps as usize as *mut PgNode,
             index,
-            pg_list(&std_l)? as usize as *mut c_void,
+            pg_list(&std_l)? as usize as *mut PgNode,
             cap_extra as u64,
             own_l.len() as u64,
         )?;
@@ -730,7 +732,7 @@ pub fn qual_scankeys_entry(r: &mut S1Io) -> Result<(), SiftError> {
             let added = crate::plan::s1::qual::op_args(
                 ps,
                 index,
-                op,
+                op.cast(),
                 dst_keys,
                 dst_rt,
                 nrt as u64,
@@ -760,14 +762,14 @@ pub fn qual_scankeys_entry(r: &mut S1Io) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn qual_eval_null_test_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    if let Some(res) = eval_null_test(r.a[0], r.a[1])? {
+    if let Some(res) = eval_null_test(r.subject, r.input)? {
         r.out[0] = 1;
         r.out[1] = u64::from(res);
     }
     Ok(())
 }
 pub fn qual_optional_param_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let cl = r.a[0] as usize as *mut PgNode;
+    let cl = r.subject as usize as *mut PgNode;
     if pg_fields::tag(cl.cast_const()) != TAG_BOOLEXPR
         || native_ast::bool_kind(cl.cast_const()) != OR_EXPR
     {
@@ -797,15 +799,15 @@ pub fn qual_optional_param_entry(r: &mut S1Io) -> Result<(), SiftError> {
 }
 pub fn qual_plan_optional_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
-        if r.a[1] == 0 {
+        if r.input == 0 {
             return Ok(());
         }
-        let spec = &*(r.a[0] as usize as *const CSiftAggSpec);
+        let spec = &*(r.subject as usize as *const CSiftAggSpec);
         let host = S1QualPipeHost {
             cx: 0,
             bq: ptr::null_mut(),
             prepared: ptr::null_mut(),
-            index: r.a[1],
+            index: r.input,
             spec: ptr::null_mut(),
             allow_ext_where: false,
             root: 0,
@@ -817,9 +819,9 @@ pub fn qual_plan_optional_entry(r: &mut S1Io) -> Result<(), SiftError> {
         if let Some((extra, out, pn)) =
             run_plan_optional(&host, (spec.vqual) as usize as u64, spec.vqual_prune_n)?
         {
-            let cp = ast::copy_list(spec.indexqual)?;
+            let cp = ast::copy_list(spec.indexqual.cast())?;
             r.out[0] = 1;
-            r.out[1] = (ast::concat(cp, pg_list(&extra)? as usize as *mut c_void)?) as usize as u64;
+            r.out[1] = (ast::concat(cp, pg_list(&extra)? as usize as *mut PgNode)?) as usize as u64;
             r.out[2] = pg_list(&out)?;
             r.out[3] = pn as u32 as u64;
         }
@@ -828,14 +830,14 @@ pub fn qual_plan_optional_entry(r: &mut S1Io) -> Result<(), SiftError> {
 }
 pub fn qual_specialize_optional_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
-        let spec = &mut *(r.a[0] as usize as *mut CSiftAggSpec);
+        let spec = &mut *(r.subject as usize as *mut CSiftAggSpec);
         let host = S1QualPipeHost {
             cx: 0,
             bq: ptr::null_mut(),
             prepared: ptr::null_mut(),
-            index: r.a[1],
-            spec: r.a[0] as usize as *mut CSiftAggSpec,
-            allow_ext_where: r.i[0] != 0,
+            index: r.input,
+            spec: r.subject as usize as *mut CSiftAggSpec,
+            allow_ext_where: r.mode != 0,
             root: 0,
             relid: 0,
             params: 0,
@@ -846,9 +848,9 @@ pub fn qual_specialize_optional_entry(r: &mut S1Io) -> Result<(), SiftError> {
             &host,
             (spec.vqual) as usize as u64,
             spec.vqual_prune_n,
-            r.a[1] != 0,
+            r.input != 0,
         )? {
-            spec.vqual = pg_list(&out)? as usize as *mut c_void;
+            spec.vqual = (pg_list(&out)? as usize as *mut PgNode).cast();
             spec.vqual_prune_n = pn;
             r.out[0] = 1;
         }
@@ -856,25 +858,26 @@ pub fn qual_specialize_optional_entry(r: &mut S1Io) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn split_quals_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let _ = crate::plan::s1::qual::set_aggsplitquals_text_fields(r.a[5] as usize as *mut c_void)?;
+    let _ =
+        crate::plan::s1::qual::set_aggsplitquals_text_fields(r.callback as usize as *mut PgNode)?;
     let host = S1QualPipeHost {
-        cx: r.a[0],
+        cx: r.subject,
         bq: ptr::null_mut(),
         prepared: ptr::null_mut(),
         index: 0,
         spec: ptr::null_mut(),
         allow_ext_where: false,
-        root: r.a[1],
-        relid: r.i[0] as u64,
-        params: r.a[3],
-        split_in: r.a[4],
-        split_out: r.a[5],
+        root: r.input,
+        relid: r.mode as u64,
+        params: r.target,
+        split_in: r.data,
+        split_out: r.callback,
     };
-    r.out[0] = u64::from(run_split_quals(&host, r.a[2])?);
+    r.out[0] = u64::from(run_split_quals(&host, r.context)?);
     Ok(())
 }
 pub fn split_quals_columns_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let (in_ptr, sq) = (r.a[0] as usize as *mut c_void, r.a[1]);
+    let (in_ptr, sq) = (r.subject as usize as *mut PgNode, r.input);
     let txt = crate::plan::s1::qual::aggsplitquals_text(sq)?.cast::<PgList>();
     let n = pg_fields::length(txt.cast_const()) as i64;
     for i in 0..n {
@@ -897,10 +900,10 @@ pub fn split_quals_columns_entry(r: &mut S1Io) -> Result<(), SiftError> {
 pub fn source_over_quals_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         let (cx, inner, in_ptr, sq) = (
-            r.a[0] as usize as *mut c_void,
-            r.a[1],
-            r.a[2] as usize as *mut c_void,
-            r.a[3],
+            r.subject as usize as *mut PgNode,
+            r.input,
+            r.context as usize as *mut PgNode,
+            r.target,
         );
         let txt = crate::plan::s1::qual::aggsplitquals_text(sq)?;
         if txt.is_null() {
@@ -910,8 +913,8 @@ pub fn source_over_quals_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let rs_raw = Box::into_raw(Box::new(RustQualSource {
             bq: ptr::null_mut(),
             inp: *in_ptr.cast::<CSiftAggInput>(),
-            held: FromZeros::new_zeroed(),
-            sel: FromZeros::new_zeroed(),
+            held: mem::zeroed(),
+            sel: mem::zeroed(),
             mask: [0u64; SIFT_VEC_WORDS],
         }));
         let _ = crate::plan::host::pg::own(
@@ -921,7 +924,7 @@ pub fn source_over_quals_entry(r: &mut S1Io) -> Result<(), SiftError> {
         )?;
         let wrapped = crate::plan::s1::qual::wrap_filtered_source(
             cx,
-            inner as usize as *mut c_void,
+            inner as usize as *mut PgNode,
             rs_raw.cast(),
         )?;
         let rs = &mut *rs_raw;
@@ -942,15 +945,15 @@ pub fn source_over_quals_entry(r: &mut S1Io) -> Result<(), SiftError> {
 pub fn residual_next_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         if crate::plan::s1::qual::join_exec(
-            r.a[0] as usize as *mut c_void,
-            r.a[2] as usize as *mut c_void,
+            r.subject as usize as *mut PgNode,
+            r.context as usize as *mut PgNode,
         )? == 0
         {
             r.out[0] = 0;
             return Ok(());
         }
-        let rs = &mut *(r.a[1] as usize as *mut RustQualSource);
-        let out = &mut *(r.a[2] as usize as *mut CSiftAggBatchHead);
+        let rs = &mut *(r.input as usize as *mut RustQualSource);
+        let out = &mut *(r.context as usize as *mut CSiftAggBatchHead);
         for i in 0..(rs.inp.ncols as usize) {
             rs.held[i] = *out.col.add(i);
         }
@@ -973,8 +976,8 @@ pub fn residual_next_entry(r: &mut S1Io) -> Result<(), SiftError> {
 }
 pub fn residual_held_column_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
-        let rs = &*(r.a[0] as usize as *const RustQualSource);
-        let att = r.i[0] as i16;
+        let rs = &*(r.subject as usize as *const RustQualSource);
+        let att = r.mode as i16;
         for i in 0..(rs.inp.ncols as usize) {
             if rs.inp.col[i].attno == att {
                 r.out[0] = ((&raw const rs.held[i]).cast_mut().cast::<c_void>()) as usize as u64;

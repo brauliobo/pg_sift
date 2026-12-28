@@ -88,13 +88,13 @@ unsafe fn try_meas_acc_inner(
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_try_meas_acc(
-    a: *const c_void,
+    a: *const sift_abi::handles::SiftAggCall,
     pm: *const CSiftPreaggMeasure,
     out: *mut CAggAcc,
 ) -> bool {
     let (mut kind, mut is_float) = (0u32, false);
     unsafe {
-        crate::abi_readers::cells_call_info(a, &mut kind, &mut is_float);
+        crate::abi_readers::cells_call_info(a.cast(), &mut kind, &mut is_float);
         try_meas_acc_inner(kind, is_float, &*pm, out)
     }
 }
@@ -259,13 +259,13 @@ pub(super) unsafe fn kb_reset(v: &CPreaggCellsView, pb: *const HostPreaggBlock) 
         {
             let kt = *v.key_type.add(i);
             let dict = if d >= 0 && kt == SVEC_DICT32 {
-                (&raw const (*v.dict.add(d as usize)).d).cast::<c_void>()
+                (&raw const (*v.dict.add(d as usize)).d).cast()
             } else {
                 ptr::null()
             };
             let vp = v.kb_vec.add(i);
             *vp = CSiftVec {
-                data: *v.kb_data.add(i),
+                data: *v.kb_data.add(i).cast(),
                 valid: ptr::null_mut(),
                 sel: ptr::null_mut(),
                 len: 0,
@@ -373,35 +373,35 @@ pub(super) unsafe fn cells_flush(
         } else {
             ptr::null_mut()
         };
-        sift_agg_preagg_cells_to(v.group, fc, pb, keys, acc, n);
+        sift_agg_preagg_cells_to(v.group.cast(), fc, pb, keys, acc, n);
         kb_reset(v, pb);
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_merge_cells(
-    pa: *mut c_void,
+    pa: *mut sift_abi::handles::SiftAggPreagg,
     pb: *const HostPreaggBlock,
-    gran: *const c_void,
+    gran: *const sift_abi::handles::SiftPreaggGran,
     cells: *const c_int,
     ncells: c_int,
     acc: *const CAggAcc,
 ) {
     unsafe {
         let mut v = CPreaggCellsView::default();
-        sift_f2e_pg_cells_view(pa, pb, gran, &mut v);
+        sift_f2e_pg_cells_view(pa.cast(), pb, gran.cast(), &mut v);
         let cd = &*v.cd;
         kb_reset(&v, pb);
         for i in 0..ncells {
             let ci = *cells.add(i as usize);
             if ci >= 0 {
                 let grp = pag_group(cd, v.gran_cells, ci as u32);
-                kb_put(pa, pb, &v, cd, grp);
+                kb_put(pa.cast(), pb, &v, cd, grp);
             } else {
                 *v.kb_n += 1;
             }
             let kbn = *v.kb_n;
             if kbn == (VEC_LEN as i32) || i == ncells - 1 {
                 let start = ((i + 1 - kbn) as usize) * (v.naggs as usize);
-                cells_flush(pa, pb, &v, acc.add(start));
+                cells_flush(pa.cast(), pb, &v, acc.add(start));
             }
         }
     }
@@ -591,7 +591,7 @@ pub(super) unsafe fn merge_dist(
             SVEC_I64
         };
         *v.dvec = crate::common::make_sift_vec(
-            v.ddata,
+            v.ddata.cast(),
             ptr::null_mut(),
             0,
             false,
@@ -631,6 +631,6 @@ pub(super) unsafe fn merge_dist(
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_agg_preagg_cells_acc: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_agg_preagg_merge_cells as *const ::core::ffi::c_void,
-    sift_agg_preagg_try_meas_acc as *const ::core::ffi::c_void,
+    sift_agg_preagg_merge_cells as *const (),
+    sift_agg_preagg_try_meas_acc as *const (),
 ]);

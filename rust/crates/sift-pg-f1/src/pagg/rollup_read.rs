@@ -10,7 +10,7 @@ use crate::pagg::types::{
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::{host_alloc, si_append};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::HostMemCtx;
@@ -19,7 +19,6 @@ use sift_f1_store::enc::{
     SIFT_COL_FORMAT_CALENDAR, SIFT_COL_FORMAT_MEASLEN, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS,
 };
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 struct OwnedRollupHead {
     list: i32,
     nt: u32,
@@ -232,8 +231,8 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
         let nt = nt_u32 as usize;
         rr.list = list;
         rr.ntuples = nt_u32;
-        rr.ndims = dims.len() as i32;
-        rr.nmeas = meas.len() as i32;
+        rr.ndims = dims.len() as c_int;
+        rr.nmeas = meas.len() as c_int;
         rr.measlen = measlen;
         for (j, &d) in dims.iter().enumerate() {
             rr.dim[j] = d;
@@ -610,7 +609,7 @@ fn spec_of_blobs(
     eblob: &[u8],
     format: i32,
 ) -> Option<SiftCPaggSpecC> {
-    let mut spec: SiftCPaggSpecC = FromZeros::new_zeroed();
+    let mut spec: SiftCPaggSpecC = unsafe { core::mem::zeroed() };
     spec.fixed = true;
     spec.rfixed = true;
     spec.max_groups = SIFT_PAGG_CUBE_GROUPS;
@@ -742,8 +741,8 @@ pub struct SiftCpaggCubeLikeArgs {
     pub eblob: *const u8,
     pub elen: u32,
     pub format: c_int,
-    pub out: *mut c_void,
-    pub eout: *mut c_void,
+    pub out: *mut sift_abi::handles::StringInfoData,
+    pub eout: *mut sift_abi::handles::StringInfoData,
 }
 pub unsafe fn sift_cpagg_cube_like(
     SiftCpaggCubeLikeArgs {
@@ -771,10 +770,10 @@ pub unsafe fn sift_cpagg_cube_like(
         let (again, eagain) =
             build_cube_vecs(sr, &spec, cslice, nrows, 0, elen > 0 && !eout.is_null());
         if !again.is_empty() {
-            let _ = si_append(out, &again);
+            let _ = si_append(out.cast(), &again);
         }
         if elen > 0 && !eout.is_null() && !eagain.is_empty() {
-            let _ = si_append(eout, &eagain);
+            let _ = si_append(eout.cast(), &eagain);
         }
         let _ = (cb, eb);
         true

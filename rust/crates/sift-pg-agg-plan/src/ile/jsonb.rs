@@ -103,16 +103,16 @@ fn jpi_raises(v: &mut [u64; 8]) -> Result<bool, SiftError> {
     Ok(native::jsonpath_bool(
         1,
         v.as_ptr().cast_mut().cast(),
-        a.as_mut_ptr().cast::<c_void>(),
+        a.as_mut_ptr().cast::<c_void>().cast(),
         ptr::null_mut(),
     )? && jpi_raises(&mut a)?)
 }
-pub fn jsp_raises_const(path_const: *const c_void) -> Result<bool, SiftError> {
+pub fn jsp_raises_const(path_const: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut v = [0u64; 8];
     if !native::jsonpath_bool(
         0,
         path_const.cast_mut(),
-        v.as_mut_ptr().cast::<c_void>(),
+        v.as_mut_ptr().cast::<c_void>().cast(),
         ptr::null_mut(),
     )? {
         return Ok(true);
@@ -147,7 +147,7 @@ fn jpi_is_current_type(v: &[u64; 8]) -> Result<bool, SiftError> {
     if !native::jsonpath_bool(
         1,
         v.as_ptr().cast_mut().cast(),
-        nxt.as_mut_ptr().cast::<c_void>(),
+        nxt.as_mut_ptr().cast::<c_void>().cast(),
         ptr::null_mut(),
     )? {
         return Ok(false);
@@ -198,7 +198,10 @@ fn jpi_type_cmp(cmp: &[u64; 8], op: u64, want: &[u8]) -> Result<bool, SiftError>
         Ok(false)
     }
 }
-pub fn jp_const_numeric_impl(n: *const c_void, path: *const PgList) -> Result<bool, SiftError> {
+pub fn jp_const_numeric_impl(
+    n: *const sift_abi::PgNode,
+    path: *const PgList,
+) -> Result<bool, SiftError> {
     if n.is_null() || node_tag(n)? != crate::ile::pg::TAG_CONST {
         return Ok(false);
     }
@@ -210,7 +213,7 @@ pub fn jp_const_numeric_impl(n: *const c_void, path: *const PgList) -> Result<bo
     if !native::jsonpath_bool(
         0,
         n.cast_mut(),
-        v.as_mut_ptr().cast::<c_void>(),
+        v.as_mut_ptr().cast::<c_void>().cast(),
         ptr::null_mut(),
     )? {
         return Ok(false);
@@ -222,7 +225,7 @@ pub fn jp_const_numeric_impl(n: *const c_void, path: *const PgList) -> Result<bo
     while native::jsonpath_bool(
         1,
         v.as_ptr().cast_mut().cast(),
-        next.as_mut_ptr().cast::<c_void>(),
+        next.as_mut_ptr().cast::<c_void>().cast(),
         ptr::null_mut(),
     )? {
         more = true;
@@ -260,7 +263,7 @@ pub fn jp_const_numeric_impl(n: *const c_void, path: *const PgList) -> Result<bo
         if !native::jsonpath_bool(
             1,
             cur.as_ptr().cast_mut().cast(),
-            next.as_mut_ptr().cast::<c_void>(),
+            next.as_mut_ptr().cast::<c_void>().cast(),
             ptr::null_mut(),
         )? {
             return Ok(false);
@@ -317,8 +320,8 @@ pub fn jp_const_numeric_impl(n: *const c_void, path: *const PgList) -> Result<bo
     )
 }
 fn numeric_cast_path(
-    p: *mut c_void,
-    n: *mut c_void,
+    p: *mut sift_abi::PgNode,
+    n: *mut sift_abi::PgNode,
     col: &mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
     if !matches!(node_tag(n)?, TAG_COERCE_VIA_IO | TAG_FUNCEXPR) {
@@ -331,8 +334,8 @@ fn numeric_cast_path(
     native::json_bool(2, p, n, ptr::from_mut(col).cast::<c_void>(), 0, 0, 0)
 }
 fn walk_fact_numeric_paths(
-    p: *mut c_void,
-    n: *mut c_void,
+    p: *mut sift_abi::PgNode,
+    n: *mut sift_abi::PgNode,
     leaves: &mut *mut sift_abi::PgBitmapset,
     found: &mut bool,
 ) -> Result<(), SiftError> {
@@ -360,20 +363,20 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
         let rel = u64_ptr::<c_void>(pw[1]);
         let relid = pw[3] as u32;
         let ix = u64_ptr::<c_void>(pw[4]);
-        let ops = pw[5] as usize as *mut c_void;
+        let ops = pw[5] as usize as *mut sift_abi::PgNode;
         let is_table = (pw[6] & 1) != 0;
         let rw = native::rel_info_raw(rel as *mut _)?;
         let br = u64_ptr::<c_void>(rw[6]);
         let (mut leaves_bms, mut min_cast_cost) = (ptr::null_mut(), 1e100f64);
-        for i in 0..list_len(br)? {
-            let riw = native::restriction_raw(list_nth(br, i)?)?;
+        for i in 0..list_len(br.cast_const().cast())? {
+            let riw = native::restriction_raw(list_nth(br.cast_const().cast(), i)?)?;
             if (riw[6] & 1) != 0 {
                 continue;
             }
             let mut found = false;
-            walk_fact_numeric_paths(p, u64_ptr(riw[0]), &mut leaves_bms, &mut found)?;
+            walk_fact_numeric_paths(p.cast(), u64_ptr(riw[0]), &mut leaves_bms, &mut found)?;
             if found {
-                let qc = native::scan_cost_raw(3, riw[0], root, 0, 0, 0, 0)?;
+                let qc = native::scan_cost_raw(3, riw[0], root.cast(), 0, 0, 0, 0)?;
                 min_cast_cost = min_cast_cost.min(f64::from_bits(qc[0]) + f64::from_bits(qc[1]));
             }
         }
@@ -388,12 +391,12 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
                     bms_free(leaves_bms.cast())?;
                     return Ok(ptr::null_mut());
                 }
-                for j in 0..list_len(indpred)? {
-                    let pred = copy_object(list_nth(indpred, j)?)?;
+                for j in 0..list_len(indpred.cast_const().cast())? {
+                    let pred = copy_object(list_nth(indpred.cast_const().cast(), j)?)?;
                     leaf::change_vars(pred, 1, rw[0])?;
                     let mut matched = false;
-                    for i in 0..list_len(br)? {
-                        let riw = native::restriction_raw(list_nth(br, i)?)?;
+                    for i in 0..list_len(br.cast_const().cast())? {
+                        let riw = native::restriction_raw(list_nth(br.cast_const().cast(), i)?)?;
                         if (riw[6] & 1) != 0
                             || native_ast::volatile((riw[0]) as *const _)? != 0
                             || planned_expr_may_raise_after_impl(
@@ -405,7 +408,7 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
                         {
                             continue;
                         }
-                        let qc = native::scan_cost_raw(3, riw[0], root, 0, 0, 0, 0)?;
+                        let qc = native::scan_cost_raw(3, riw[0], root.cast(), 0, 0, 0, 0)?;
                         if f64::from_bits(qc[0]) + f64::from_bits(qc[1]) < min_cast_cost {
                             matched = true;
                             break;
@@ -419,7 +422,7 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
             }
         }
         let host = native::relation_ptr(12, u64::from(relid), ACCESS_SHARE_LOCK as u64)?;
-        let mut out_l: *mut c_void = ptr::null_mut();
+        let mut out_l: *mut sift_abi::PgNode = ptr::null_mut();
         if native::json_bool(3, ops, 0, host, u64::from(is_table), leaves_bms, 0)? {
             let mut leaf = bitmap(leaves_bms).next(-1);
             while leaf >= 0 {
@@ -429,16 +432,23 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
         }
         leaf::unlock_relation(host, NO_LOCK as u64)?;
         bms_free(leaves_bms.cast())?;
-        Ok(out_l)
+        Ok(out_l.cast())
     })
 }
 fn guarded_numeric_path(spec: &CSiftAggSpec, c: &CSiftAggCol) -> Result<bool, SiftError> {
     if !is_numeric_cast_type(c.typid) || c.jleaf <= 0 || c.jtype {
         return Ok(false);
     }
-    native::expression_bool(spec.exact_numeric_paths, 9, i64::from(c.jleaf - 1) as u64)
+    native::expression_bool(
+        spec.exact_numeric_paths.cast(),
+        9,
+        i64::from(c.jleaf - 1) as u64,
+    )
 }
-pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<bool, SiftError> {
+pub fn json_check_safe_impl(
+    p: *const sift_abi::PgNode,
+    c: *const CSiftAggCol,
+) -> Result<bool, SiftError> {
     unsafe {
         if p.is_null() || c.is_null() {
             return Ok(false);
@@ -452,7 +462,7 @@ pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<b
         if guarded_numeric_path(spec, col)? {
             return Ok(true);
         }
-        let schema = pw[7] as usize as *mut c_void;
+        let schema = pw[7] as usize as *mut sift_abi::PgNode;
         if (col.typid != FLOAT8OID && col.typid != FLOAT4OID) || schema.is_null() {
             return Ok(false);
         }
@@ -470,7 +480,7 @@ pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<b
             heap_att = if is_table {
                 col.attno as i16
             } else {
-                let iks = fields::index((ix).cast())[4] as usize as *mut c_void;
+                let iks = fields::index((ix).cast())[4] as usize as *mut sift_abi::PgNode;
                 *iks.cast::<i32>().add((col.attno - 1) as usize) as i16
             };
         } else if col.jleaf > 0 && !col.jtype && col.jleaf <= ncols {
@@ -480,14 +490,14 @@ pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<b
             heap_att = if is_table {
                 d_att
             } else {
-                let iks = fields::index((ix).cast())[4] as usize as *mut c_void;
+                let iks = fields::index((ix).cast())[4] as usize as *mut sift_abi::PgNode;
                 *iks.cast::<i32>().add((d_att - 1) as usize) as i16
             };
             if let Some(ps) = cstr_ref(u64_ptr(dw[3])) {
                 if let Some(pos) = ps.find('.') {
                     let mut rest = ps[pos + 1..].as_bytes().to_vec();
                     rest.push(0);
-                    let s = native::string_ptr(rest.as_ptr().cast_mut().cast::<c_void>())?;
+                    let s = native::string_ptr(rest.as_ptr().cast_mut().cast::<c_void>().cast())?;
                     path = list_append(ptr::null_mut(), s)?;
                 }
             }
@@ -514,9 +524,9 @@ pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<b
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_check_safe(p: *const c_void, c: *const CSiftAggCol) -> bool {
-    ile_pg_entry!(false, { json_check_safe_impl(p, c) })
+    ile_pg_entry!(false, { json_check_safe_impl(p.cast(), c) })
 }
-fn json_check_vatt_safe_impl(p: *const c_void, attno: i32) -> Result<bool, SiftError> {
+fn json_check_vatt_safe_impl(p: *const sift_abi::PgNode, attno: i32) -> Result<bool, SiftError> {
     if p.is_null() {
         return Ok(false);
     }
@@ -524,13 +534,14 @@ fn json_check_vatt_safe_impl(p: *const c_void, attno: i32) -> Result<bool, SiftE
     let p1 = native::json_raw(1, p.cast_mut(), 0, 0, 0, 0, 0)?;
     if attno >= SIFT_AGG_JMEMBER_VATT {
         leaf::member_column(
-            p1[0] as usize as *mut c_void,
+            p1[0] as usize as *mut sift_abi::PgNode,
             i64::from(attno) as u64,
             (&raw mut c).cast(),
         )?;
     } else if (SIFT_AGG_JF8_VATT..SIFT_AGG_JB_VATT).contains(&attno) {
         let leaf = (attno - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
-        let schema = native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?[7] as usize as *mut c_void;
+        let schema =
+            native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?[7] as usize as *mut sift_abi::PgNode;
         if schema.is_null() || leaf < 0 {
             return Ok(false);
         }
@@ -552,9 +563,9 @@ fn json_check_vatt_safe_impl(p: *const c_void, attno: i32) -> Result<bool, SiftE
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_check_vatt_safe(p: *const c_void, attno: c_int) -> bool {
-    ile_pg_entry!(false, { json_check_vatt_safe_impl(p, attno) })
+    ile_pg_entry!(false, { json_check_vatt_safe_impl(p.cast(), attno) })
 }
-pub fn quiet_param_impl(n: *const c_void) -> Result<*mut c_void, SiftError> {
+pub fn quiet_param_impl(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     native::parameter_ptr(
         0,
         1,
@@ -564,7 +575,9 @@ pub fn quiet_param_impl(n: *const c_void) -> Result<*mut c_void, SiftError> {
     )
 }
 pub unsafe extern "C" fn sift_agg_quiet_param(n: *const c_void) -> *mut c_void {
-    ile_pg_entry!(ptr::null_mut(), { quiet_param_impl(n) })
+    ile_pg_entry!(ptr::null_mut(), {
+        (quiet_param_impl(n.cast())).map(|p| p.cast())
+    })
 }
 #[inline]
 const fn vatt_raises(attno: i32) -> bool {
@@ -581,13 +594,13 @@ pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
                 return Ok(node);
             }
             let spec_p = u64_ptr::<CSiftAggSpec>(native::json_raw(1, p, 0, 0, 0, 0, 0)?[0]);
-            tree_mutate(node, false, 0, |n| {
+            (tree_mutate(node.cast(), false, 0, |n| {
                 match node_tag(n)? {
                     TAG_VAR => {
                         let vatt =
                             i32::from(((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16);
                         if (vatt >= SIFT_AGG_JMEMBER_VATT || vatt_raises(vatt))
-                            && json_check_vatt_safe_impl(p, vatt)?
+                            && json_check_vatt_safe_impl(p.cast_const().cast(), vatt)?
                         {
                             return Ok(MutAction::Replace(quiet_param_impl(n)?));
                         }
@@ -596,7 +609,7 @@ pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
                         let spec = &*spec_p;
                         let mut col = CSiftAggCol::default();
                         if !spec.exact_numeric_paths.is_null()
-                            && numeric_cast_path(p, n, &mut col)?
+                            && numeric_cast_path(p.cast(), n, &mut col)?
                             && guarded_numeric_path(spec, &col)?
                         {
                             return Ok(MutAction::Replace(quiet_param_impl(n)?));
@@ -605,7 +618,7 @@ pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
                         if node_tag(jv)? == TAG_VAR {
                             let vatt =
                                 i32::from(((pg_fields::var_info(jv.cast()) >> 16) & 0xffff) as i16);
-                            if json_check_vatt_safe_impl(p, vatt)? {
+                            if json_check_vatt_safe_impl(p.cast_const().cast(), vatt)? {
                                 return Ok(MutAction::Replace(quiet_param_impl(n)?));
                             }
                         }
@@ -613,7 +626,8 @@ pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
                     _ => {}
                 }
                 Ok(MutAction::Recurse)
-            })
+            }))
+            .map(|p| p.cast())
         })
     }
 }
@@ -647,11 +661,11 @@ pub unsafe extern "C" fn sift_agg_has_jsonb_srf(q: *const c_void) -> bool {
     })
 }
 pub(crate) fn strip_srfs(
-    q: *mut c_void,
-    stack: *mut c_void,
-    owner: *mut c_void,
-    body: *mut c_void,
-    cte_name: *mut c_void,
+    q: *mut sift_abi::PgNode,
+    stack: *mut sift_abi::PgNode,
+    owner: *mut sift_abi::PgNode,
+    body: *mut sift_abi::PgNode,
+    cte_name: *mut sift_abi::PgNode,
 ) -> Result<(), sift_host::SiftError> {
     let cx = StripCheckedCtx {
         owner: u64_p(owner),

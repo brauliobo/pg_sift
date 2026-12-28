@@ -139,7 +139,7 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
         };
         let mut admitted = false;
         let st = crate::guard::run_ffi(err, || {
-            sift_r3_l0_slab_write_part(rel, part_id, spec, rb, &mut d, adm_p, &mut admitted)
+            sift_r3_l0_slab_write_part(rel, part_id, spec, rb.cast(), &mut d, adm_p, &mut admitted)
         });
         if st != SiftStatus::Ok {
             let loc = crate::f2::storage::l0::uniq::sift_r3_uniq_rel_locator(rel);

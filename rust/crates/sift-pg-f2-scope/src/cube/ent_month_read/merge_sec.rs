@@ -76,7 +76,7 @@ pub unsafe fn sift_rs_f2a_em_split(
                 largest,
                 hdr.entries_off + at * esz,
                 esz,
-                ptr::from_mut(&mut e).cast::<c_void>(),
+                ptr::from_mut(&mut e).cast(),
                 err,
             ));
             let dup = n > 0 && { *cuts.add((n - 1) as usize) == e.entity_id };

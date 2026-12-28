@@ -19,7 +19,7 @@ use crate::f2::storage::preagg::v2_wire::{
 use crate::host::f2c_phase_visit;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_read_stats;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_host::SiftError;
@@ -29,7 +29,7 @@ pub(super) fn gran_read_stored(
     cube: c_int,
     g: u32,
     borrow: bool,
-    spec: *const c_void,
+    spec: *const SiftPreaggReadSpec,
     out: &mut CPreaggGran,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -42,8 +42,8 @@ pub(super) fn gran_read_stored(
         if g >= pp.hdr.ngranules {
             return Err(corrupt("a granule number"));
         }
-        let cur_cx = sift_f2c_current_mem_ctx().cast::<c_void>();
-        *out = empty_preagg_gran(rel, pp as *const _, cur_cx, g);
+        let cur_cx = sift_f2c_current_mem_ctx().cast::<u8>();
+        *out = empty_preagg_gran(rel, pp as *const _, cur_cx.cast(), g);
         ensure_granule_dir_impl(rel, pp, cd, r)?;
         let (from, to) = gran_wire_range(cd, layout, r.dir, g);
         let wlen = to.saturating_sub(from);
@@ -233,7 +233,7 @@ pub(super) fn gran_read_filled(
     cube: c_int,
     g: u32,
     borrow: bool,
-    spec: *const c_void,
+    spec: *const SiftPreaggReadSpec,
     out: &mut CPreaggGran,
 ) -> Result<(), SiftError> {
     unsafe {

@@ -9,16 +9,13 @@ use crate::manifest::fsm::rt_struct::page_lsn;
 use crate::manifest::mf::io::sift_f2_note_plan_tail_hydration;
 use crate::manifest::mf::io::{
     CSiftManifestEdit, CSiftPlanTailStats, PublishGuard, SIFT_F2_FMT_2_3, SIFT_PART_TAIL_VER,
-    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PT_PART_TAIL, disk_tail_blk, free_opt, is_tail_backed,
-    rel_name_str,
-};
-use crate::manifest::mf::io::{
-    SiftMfPgCddirLoadTryArgs, SiftMfPgPageExpectSnapTryArgs, SiftMfPgPlanSnapViewArgs,
+    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PT_PART_TAIL, SiftMfPgCddirLoadTryArgs,
+    SiftMfPgPageExpectSnapTryArgs, disk_tail_blk, free_opt, is_tail_backed, rel_name_str,
     sift_mf_pg_cddir_load_try, sift_mf_pg_page_expect_snap_try, sift_mf_pg_part_appends,
     sift_mf_pg_part_lock_held, sift_mf_pg_phase_visit, sift_mf_pg_plan_cache_get_try,
     sift_mf_pg_plan_match_cb_try, sift_mf_pg_plan_snap_cache_stats, sift_mf_pg_plan_snap_clone_try,
-    sift_mf_pg_plan_snap_view, sift_mf_pg_standby_recycled, sift_mf_pg_standby_recycled_cd,
-    sift_mf_pg_test_fault_try, sift_mf_pg_write_part_tail_xlog_try,
+    sift_mf_pg_standby_recycled, sift_mf_pg_standby_recycled_cd, sift_mf_pg_test_fault_try,
+    sift_mf_pg_write_part_tail_xlog_try,
 };
 use crate::manifest::mf::rt_parts::read_col_delta_inner;
 use crate::manifest::mf::rt_read::{
@@ -30,7 +27,7 @@ use crate::manifest::pg_io::{
     BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, PgBuf, pg_call_res, sift_f2_pg_col_meta_read_try,
     sift_f2_pg_recovery,
 };
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -44,6 +41,7 @@ use sift_f2_manifest::wire::{
 };
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
+use sift_pg_table::types::CSiftPlanSnapshot as SiftPlanSnapshot;
 fn serialization_err(msg: String, hint: &str) -> SiftError {
     if hint.is_empty() {
         SiftError::new(sift_host::SiftErrorKind::Serialization { msg })
@@ -376,7 +374,7 @@ pub unsafe fn sift_f2_cddir_handle_error(
 #[derive(Copy, Clone, Eq, PartialEq)]
 enum TailLoad {
     Stats,
-    Inputs,
+    Inputs(u64),
     Directory,
 }
 struct PlanView {
@@ -389,40 +387,29 @@ struct PlanView {
     tail_appends: u64,
     stats: CSiftPlanTailStats,
 }
-fn plan_view(plan: *const c_void) -> PlanView {
-    let (mut ver, mut nparts, mut tail_appends) = (0u64, 0i32, 0u64);
-    let (mut parts, mut tails) = (ptr::null(), ptr::null());
-    let (mut cacheable, mut stats_cached) = (false, false);
-    let mut stats = CSiftPlanTailStats::default();
-    unsafe {
-        sift_mf_pg_plan_snap_view(
-            plan,
-            &mut ver,
-            &mut nparts,
-            &mut parts,
-            &mut tails,
-            &mut cacheable,
-            SiftMfPgPlanSnapViewArgs {
-                stats_cached: &mut stats_cached,
-                tail_appends: &mut tail_appends,
-                stats: &mut stats,
-            },
-        );
-    }
+fn plan_view(plan: *const SiftPlanSnapshot) -> PlanView {
+    let plan = unsafe { &*plan };
     PlanView {
-        ver,
-        nparts,
-        parts,
-        tails,
-        cacheable,
-        stats_cached,
-        tail_appends,
-        stats,
+        ver: plan.manifest_version,
+        nparts: plan.npartitions,
+        parts: plan.partitions.cast(),
+        tails: plan.tails,
+        cacheable: plan.tails.is_null()
+            && !plan.slabs_in_memory
+            && !plan.retired
+            && !unsafe { crate::manifest::core_f2::RecoveryInProgress() },
+        stats_cached: plan.tail_stats_cached,
+        tail_appends: plan.tail_appends,
+        stats: CSiftPlanTailStats {
+            addr_frac: plan.tail_stats.addr_frac,
+            has_l0: plan.tail_stats.has_l0,
+            _pad: [0; 7],
+        },
     }
 }
 fn plan_needs_hydration(
     pv: &PlanView,
-    match_cb: *const c_void,
+    match_cb: Option<crate::manifest::core_f2::PlanPartMatch>,
     arg: *mut sift_abi::HostF2Scan,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -431,9 +418,9 @@ fn plan_needs_hydration(
         } else {
             &[]
         };
-        if match_cb.is_null() {
+        let Some(match_cb) = match_cb else {
             return Ok(plan_needs_hydration_all(slice));
-        }
+        };
         for e in slice {
             let mut matched = false;
             (sift_mf_pg_plan_match_cb_try(e, match_cb, arg, &mut matched))?;
@@ -482,7 +469,7 @@ fn read_plan_tails(
     pv: &PlanView,
     mcxt: *mut sift_abi::HostMemCtx,
     mode: TailLoad,
-    match_cb: *const c_void,
+    match_cb: Option<crate::manifest::core_f2::PlanPartMatch>,
     arg: *mut sift_abi::HostF2Scan,
     tails: *mut CSiftPartTailView,
 ) -> Result<(), SiftError> {
@@ -493,7 +480,7 @@ fn read_plan_tails(
             .enumerate()
         {
             let tv = &mut *tails.add(i);
-            if !match_cb.is_null() {
+            if let Some(match_cb) = match_cb {
                 let mut matched = false;
                 (sift_mf_pg_plan_match_cb_try(e, match_cb, arg, &mut matched))?;
                 if !matched {
@@ -505,11 +492,10 @@ fn read_plan_tails(
             if mode != TailLoad::Stats {
                 #[cfg(feature = "testing")]
                 sift_f2_note_plan_tail_hydration(tv);
-                let inputs_mode = mode == TailLoad::Inputs;
-                let inputs = if inputs_mode && !arg.is_null() {
-                    *arg.cast::<u64>()
+                let (inputs_mode, inputs) = if let TailLoad::Inputs(mask) = mode {
+                    (true, mask)
                 } else {
-                    0
+                    (false, 0)
                 };
                 (sift_pg_base::guard::call_host(|__err| {
                     sift_mf_pg_cddir_load_try(SiftMfPgCddirLoadTryArgs {
@@ -530,10 +516,10 @@ fn read_plan_tails(
 }
 fn plan_tails_inner(
     rel: *mut sift_abi::HostRel,
-    plan_p: &mut *const c_void,
+    plan_p: &mut *const SiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,
     mode: TailLoad,
-    match_cb: *const c_void,
+    match_cb: Option<crate::manifest::core_f2::PlanPartMatch>,
     arg: *mut sift_abi::HostF2Scan,
 ) -> Result<*mut CSiftPartTailView, SiftError> {
     unsafe {
@@ -582,12 +568,11 @@ fn plan_tails_inner(
         Ok(tails)
     }
 }
-pub(crate) unsafe fn sift_plan_hydrate_tails_matching(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_plan_hydrate_tails(
     rel: *mut sift_abi::HostRel,
-    plan_p: *mut *const c_void,
+    plan_p: *mut *const SiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,
-    match_cb: *const c_void,
-    arg: *mut sift_abi::HostF2Scan,
 ) -> *mut CSiftPartTailView {
     pg_call_res(rel, || {
         plan_tails_inner(
@@ -595,17 +580,10 @@ pub(crate) unsafe fn sift_plan_hydrate_tails_matching(
             unsafe { &mut *plan_p },
             mcxt,
             TailLoad::Directory,
-            match_cb,
-            arg,
+            None,
+            ptr::null_mut(),
         )
     })
-}
-pub unsafe extern "C" fn sift_plan_hydrate_tails(
-    rel: *mut sift_abi::HostRel,
-    plan_p: *mut *const c_void,
-    mcxt: *mut sift_abi::HostMemCtx,
-) -> *mut CSiftPartTailView {
-    unsafe { sift_plan_hydrate_tails_matching(rel, plan_p, mcxt, ptr::null(), ptr::null_mut()) }
 }
 fn plan_tail_appends(rel: *mut sift_abi::HostRel, pv: &PlanView) -> u64 {
     unsafe {
@@ -627,78 +605,76 @@ fn plan_manifest_matches_shm(rel: *mut sift_abi::HostRel, ver: u64) -> Result<bo
 }
 pub unsafe extern "C" fn sift_plan_tail_stats(
     rel: *mut sift_abi::HostRel,
-    plan_p: *mut *const c_void,
+    plan_p: *mut *const SiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> CSiftPlanTailStats {
-    unsafe {
-        pg_call_res(rel, || {
-            let cached = *plan_p;
-            let cv = plan_view(cached);
-            let appends = if cv.cacheable {
-                plan_tail_appends(rel, &cv)
-            } else {
-                0
-            };
-            if cv.cacheable
-                && cv.stats_cached
-                && cv.tail_appends == appends
-                && plan_manifest_matches_shm(rel, cv.ver)?
-            {
-                return Ok(cv.stats);
-            }
-            let mut owned = ptr::null_mut();
-            let tails = if !cv.tails.is_null() {
-                cv.tails
-            } else {
-                owned = plan_tails_inner(
-                    rel,
-                    &mut *plan_p,
-                    mcxt,
-                    TailLoad::Stats,
-                    ptr::null(),
-                    ptr::null_mut(),
-                )?;
-                owned.cast_const()
-            };
-            let pv = plan_view(*plan_p);
-            let n = pv.nparts.max(0) as usize;
-            let parts_s = if n > 0 {
-                core::slice::from_raw_parts(pv.parts, n)
-            } else {
-                &[]
-            };
-            let items: Vec<(u64, u32, u32, bool)> = (0..n)
-                .map(|i| {
-                    let tv = &*tails.add(i);
-                    (
-                        parts_s[i].total_rows,
-                        tv.l0_head,
-                        tv.pd_head,
-                        tv.has_col_delta,
-                    )
-                })
-                .collect();
-            let (has_l0, addr_frac) = summarize_plan_tail_stats(&items);
-            free_opt(owned);
-            let stats = CSiftPlanTailStats {
-                addr_frac,
-                has_l0,
-                _pad: [0; 7],
-            };
-            if cv.cacheable
-                && *plan_p == cached
-                && appends == plan_tail_appends(rel, &cv)
-                && plan_manifest_matches_shm(rel, cv.ver)?
-            {
-                sift_mf_pg_plan_snap_cache_stats(cached.cast_mut(), appends, stats);
-            }
-            Ok(stats)
-        })
-    }
+    pg_call_res(rel, || {
+        let cached = unsafe { *plan_p };
+        let cv = plan_view(cached);
+        let appends = if cv.cacheable {
+            plan_tail_appends(rel, &cv)
+        } else {
+            0
+        };
+        if cv.cacheable
+            && cv.stats_cached
+            && cv.tail_appends == appends
+            && plan_manifest_matches_shm(rel, cv.ver)?
+        {
+            return Ok(cv.stats);
+        }
+        let mut owned = ptr::null_mut();
+        let tails = if !cv.tails.is_null() {
+            cv.tails
+        } else {
+            owned = plan_tails_inner(
+                rel,
+                unsafe { &mut *plan_p },
+                mcxt,
+                TailLoad::Stats,
+                None,
+                ptr::null_mut(),
+            )?;
+            owned.cast_const()
+        };
+        let pv = plan_view(unsafe { *plan_p });
+        let n = pv.nparts.max(0) as usize;
+        let parts_s = if n > 0 {
+            unsafe { core::slice::from_raw_parts(pv.parts, n) }
+        } else {
+            &[]
+        };
+        let items: Vec<(u64, u32, u32, bool)> = (0..n)
+            .map(|i| {
+                let tv = unsafe { &*tails.add(i) };
+                (
+                    parts_s[i].total_rows,
+                    tv.l0_head,
+                    tv.pd_head,
+                    tv.has_col_delta,
+                )
+            })
+            .collect();
+        let (has_l0, addr_frac) = summarize_plan_tail_stats(&items);
+        unsafe { free_opt(owned) };
+        let stats = CSiftPlanTailStats {
+            addr_frac,
+            has_l0,
+            _pad: [0; 7],
+        };
+        if cv.cacheable
+            && unsafe { *plan_p } == cached
+            && appends == plan_tail_appends(rel, &cv)
+            && plan_manifest_matches_shm(rel, cv.ver)?
+        {
+            unsafe { sift_mf_pg_plan_snap_cache_stats(cached.cast_mut(), appends, stats) };
+        }
+        Ok(stats)
+    })
 }
 pub unsafe extern "C" fn sift_plan_has_l0(
     rel: *mut sift_abi::HostRel,
-    plan_p: *mut *const c_void,
+    plan_p: *mut *const SiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> bool {
     unsafe { sift_plan_tail_stats(rel, plan_p, mcxt) }.has_l0
@@ -706,9 +682,9 @@ pub unsafe extern "C" fn sift_plan_has_l0(
 pub unsafe extern "C" fn sift_plan_hydrated_get_matching(
     rel: *mut sift_abi::HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
-    match_cb: *const c_void,
+    match_cb: Option<crate::manifest::core_f2::PlanPartMatch>,
     arg: *mut sift_abi::HostF2Scan,
-) -> *const c_void {
+) -> *const SiftPlanSnapshot {
     pg_call_res(rel, || {
         let mut plan = ptr::null();
         let tails = plan_tails_inner(rel, &mut plan, mcxt, TailLoad::Directory, match_cb, arg)?;
@@ -716,57 +692,49 @@ pub unsafe extern "C" fn sift_plan_hydrated_get_matching(
             sift_mf_pg_plan_snap_clone_try(plan, tails, mcxt, output, eb)
         })
     })
+    .cast()
 }
 pub unsafe extern "C" fn sift_plan_hydrated_get(
     rel: *mut sift_abi::HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
-) -> *const c_void {
-    unsafe { sift_plan_hydrated_get_matching(rel, mcxt, ptr::null(), ptr::null_mut()) }
+) -> *const SiftPlanSnapshot {
+    unsafe { sift_plan_hydrated_get_matching(rel, mcxt, None, ptr::null_mut()) }
 }
 pub unsafe fn sift_plan_ensure_inputs(
     rel: *mut sift_abi::HostRel,
-    plan_p: *mut *const c_void,
+    plan_p: *mut *const SiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,
     inputs: u64,
 ) {
-    unsafe {
-        pg_call_res(rel, || {
-            sift_mf_pg_phase_visit(25);
-            let cur = *plan_p;
-            if !plan_view(cur).tails.is_null() {
-                return Ok(());
-            }
-            let mut inp = inputs;
-            let tails = if inputs == u64::MAX {
-                plan_tails_inner(
-                    rel,
-                    &mut *plan_p,
-                    mcxt,
-                    TailLoad::Directory,
-                    ptr::null(),
-                    ptr::null_mut(),
-                )?
-            } else {
-                plan_tails_inner(
-                    rel,
-                    &mut *plan_p,
-                    mcxt,
-                    TailLoad::Inputs,
-                    ptr::null(),
-                    (&raw mut inp).cast(),
-                )?
-            };
-            let copy = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                sift_mf_pg_plan_snap_clone_try(*plan_p, tails, mcxt, output, eb)
-            })?;
-            *plan_p = copy;
-            Ok(())
-        });
-    }
+    pg_call_res(rel, || {
+        sift_mf_pg_phase_visit(25);
+        let cur = unsafe { *plan_p };
+        if !plan_view(cur).tails.is_null() {
+            return Ok(());
+        }
+        let mode = if inputs == u64::MAX {
+            TailLoad::Directory
+        } else {
+            TailLoad::Inputs(inputs)
+        };
+        let tails = plan_tails_inner(
+            rel,
+            unsafe { &mut *plan_p },
+            mcxt,
+            mode,
+            None,
+            ptr::null_mut(),
+        )?;
+        let copy = sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
+            sift_mf_pg_plan_snap_clone_try(*plan_p, tails, mcxt, output, eb)
+        })?;
+        unsafe { *plan_p = copy };
+        Ok(())
+    });
 }
 pub unsafe extern "C" fn sift_plan_ensure_hydrated(
     rel: *mut sift_abi::HostRel,
-    plan_p: *mut *const c_void,
+    plan_p: *mut *const SiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,
 ) {
     unsafe { sift_plan_ensure_inputs(rel, plan_p, mcxt, u64::MAX) };

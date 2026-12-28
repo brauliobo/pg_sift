@@ -49,7 +49,6 @@ pub struct SiftBlobC {
     pub flen: u64,
     pub tail: StringInfoDataC,
 }
-sift_pg_base::from_zeros!(SiftBlobC);
 /// C-ABI mirror of `SiftCGOrdPlain` in `src/col/f1/gorder/gorder.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -121,7 +120,7 @@ fn entry_positions(plain: &SiftCGOrdPlainC, ent: &[OrdEnt]) -> Vec<i64> {
 }
 struct BuildBlockArgs<'a0> {
     ent: Option<Vec<OrdEnt>>,
-    src: *mut c_void,
+    src: *mut u8,
     read_fn: Option<SiftEntSrcReadFn>,
     nvals: u32,
     nnull: u32,
@@ -261,7 +260,7 @@ unsafe fn build_block(
                     av[i] = ev[at as usize + i].code as i64;
                 }
             } else if let Some(rf) = read_fn {
-                let _ = rf(src, es.as_mut_ptr(), m as u32);
+                let _ = rf(src.cast(), es.as_mut_ptr(), m as u32);
                 for i in 0..m {
                     kv[i] = es[i].key;
                     av[i] = es[i].code as i64;
@@ -352,9 +351,9 @@ unsafe fn build_block(
             head_bytes.extend_from_slice(&d.alen.to_le_bytes());
             head_bytes.extend_from_slice(&d.pad.to_le_bytes());
         }
-        let head_si = (&raw mut out_ref.head).cast::<c_void>();
-        let tail_si = (&raw mut out_ref.tail).cast::<c_void>();
-        let _ = si_append(head_si, &head_bytes);
+        let head_si: *mut u8 = (&raw mut out_ref.head).cast();
+        let tail_si = (&raw mut out_ref.tail).cast();
+        let _ = si_append(head_si.cast(), &head_bytes);
         let last_si = if !sink_file.is_null() {
             if !sink_mem.is_empty() {
                 let mut eb = SiftErrBuf::default();
@@ -365,21 +364,21 @@ unsafe fn build_block(
             out_ref.flen = sink_len;
             tail_si
         } else {
-            let _ = si_append(head_si, &sink_mem);
+            let _ = si_append(head_si.cast(), &sink_mem);
             head_si
         };
         let total_so_far = (out_ref.head.len as u64) + out_ref.flen + (out_ref.tail.len as u64);
         let rem = (total_so_far % 8) as usize;
         if rem != 0 {
             let zeros = [0u8; 8];
-            let _ = si_append(last_si, &zeros[..8 - rem]);
+            let _ = si_append(last_si.cast(), &zeros[..8 - rem]);
         }
         if let Some(sb) = strs {
-            let _ = si_append(last_si, sb);
+            let _ = si_append(last_si.cast(), sb);
         }
         if grouped {
             if !gtab.is_empty() {
-                let _ = si_append(last_si, &gtab);
+                let _ = si_append(last_si.cast(), &gtab);
             } else {
                 let mut gbytes = Vec::with_capacity(gs.len() * 24);
                 for g in &gs {
@@ -389,84 +388,83 @@ unsafe fn build_block(
                     gbytes.extend_from_slice(&g.nstart.to_le_bytes());
                     gbytes.extend_from_slice(&g.ncount.to_le_bytes());
                 }
-                let _ = si_append(last_si, &gbytes);
+                let _ = si_append(last_si.cast(), &gbytes);
             }
         }
     }
 }
 unsafe fn ends_collect(
-    src: *mut c_void,
+    src: *mut u8,
     read_fn: SiftEntSrcReadFn,
     nvals: &mut u32,
     nnull: &mut u32,
     head: &mut u32,
     vtotal: &mut u32,
 ) -> Vec<OrdEnt> {
-    unsafe {
-        let k = sift_cgord_ends() as usize;
-        let nv = *nvals as usize;
-        let l0 = nv - k - 1;
-        let nn = (*nnull as usize).min(k);
-        let mut first = vec![SiftEntC::default(); k + 1];
-        let mut last = vec![SiftEntC::default(); k + 1];
-        let mut nulls = vec![SiftEntC::default(); nn.max(1)];
-        let mut blk = vec![SiftEntC::default(); SIFT_ESET_BLOCK];
-        let mut at = 0usize;
-        while at < nv {
-            let m = SIFT_ESET_BLOCK.min(nv - at);
-            let _ = read_fn(src, blk.as_mut_ptr(), m as u32);
-            for i in 0..m {
-                if at + i <= k {
-                    first[at + i] = blk[i];
-                }
-                if at + i >= l0 {
-                    last[at + i - l0] = blk[i];
-                }
+    let k = sift_cgord_ends() as usize;
+    let nv = *nvals as usize;
+    let l0 = nv - k - 1;
+    let nn = (*nnull as usize).min(k);
+    let mut first = vec![SiftEntC::default(); k + 1];
+    let mut last = vec![SiftEntC::default(); k + 1];
+    let mut nulls = vec![SiftEntC::default(); nn.max(1)];
+    let mut blk = vec![SiftEntC::default(); SIFT_ESET_BLOCK];
+    let mut at = 0usize;
+    while at < nv {
+        let m = SIFT_ESET_BLOCK.min(nv - at);
+        let _ = unsafe { read_fn(src.cast(), blk.as_mut_ptr(), m as u32) };
+        for i in 0..m {
+            if at + i <= k {
+                first[at + i] = blk[i];
             }
-            at += m;
+            if at + i >= l0 {
+                last[at + i - l0] = blk[i];
+            }
         }
-        if nn > 0 {
-            let _ = read_fn(src, nulls.as_mut_ptr(), nn as u32);
-        }
-        let (mut h, mut s) = (k, nv - k);
-        while h > 0 && first[h - 1].key == first[h].key {
-            h -= 1;
-        }
-        while s < nv && last[s - 1 - l0].key == last[s - l0].key {
-            s += 1;
-        }
-        let mut ent = Vec::with_capacity(h + (nv - s) + nn);
-        for item in &first[..h] {
-            ent.push(OrdEnt {
-                group: 0,
-                key: item.key,
-                code: item.code,
-            });
-        }
-        for i in s..nv {
-            ent.push(OrdEnt {
-                group: 0,
-                key: last[i - l0].key,
-                code: last[i - l0].code,
-            });
-        }
-        for item in &nulls[..nn] {
-            ent.push(OrdEnt {
-                group: 0,
-                key: 0,
-                code: item.code,
-            });
-        }
-        *vtotal = nv as u32;
-        *head = h as u32;
-        *nvals = (h + (nv - s)) as u32;
-        *nnull = nn as u32;
-        ent
+        at += m;
     }
+    if nn > 0 {
+        let _ = unsafe { read_fn(src.cast(), nulls.as_mut_ptr(), nn as u32) };
+    }
+    let mut h = k;
+    let mut s = nv - k;
+    while h > 0 && first[h - 1].key == first[h].key {
+        h -= 1;
+    }
+    while s < nv && last[s - 1 - l0].key == last[s - l0].key {
+        s += 1;
+    }
+    let mut ent = Vec::with_capacity(h + (nv - s) + nn);
+    for item in &first[..h] {
+        ent.push(OrdEnt {
+            group: 0,
+            key: item.key,
+            code: item.code,
+        });
+    }
+    for i in s..nv {
+        ent.push(OrdEnt {
+            group: 0,
+            key: last[i - l0].key,
+            code: last[i - l0].code,
+        });
+    }
+    for item in &nulls[..nn] {
+        ent.push(OrdEnt {
+            group: 0,
+            key: 0,
+            code: item.code,
+        });
+    }
+    *vtotal = nv as u32;
+    *head = h as u32;
+    *nvals = (h + (nv - s)) as u32;
+    *nnull = nn as u32;
+    ent
 }
 #[derive(Debug)]
 pub struct SiftRsCgordBuildArgs {
-    pub src: *mut c_void,
+    pub src: *mut u8,
     pub read_fn: SiftEntSrcReadFn,
     pub nvals: u32,
     pub nnull: u32,
@@ -487,29 +485,23 @@ pub unsafe fn sift_rs_cgord_build(
         out,
     }: SiftRsCgordBuildArgs,
 ) {
+    let mut head = 0u32;
+    let mut vtotal = 0u32;
+    let ent = if ends && nvals > 2 * sift_cgord_ends() {
+        Some(unsafe { ends_collect(src, read_fn, &mut nvals, &mut nnull, &mut head, &mut vtotal) })
+    } else {
+        None
+    };
+    let eff_layout = if dense
+        && vtotal == 0
+        && nvals > 8 * sift_cgord_ends()
+        && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE
+    {
+        layout
+    } else {
+        SIFT_CGORD_L_WHOLE
+    };
     unsafe {
-        let (mut head, mut vtotal) = (0u32, 0u32);
-        let ent = if ends && nvals > 2 * sift_cgord_ends() {
-            Some(ends_collect(
-                src,
-                read_fn,
-                &mut nvals,
-                &mut nnull,
-                &mut head,
-                &mut vtotal,
-            ))
-        } else {
-            None
-        };
-        let eff_layout = if dense
-            && vtotal == 0
-            && nvals > 8 * sift_cgord_ends()
-            && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE
-        {
-            layout
-        } else {
-            SIFT_CGORD_L_WHOLE
-        };
         build_block(BuildBlockArgs {
             ent,
             src,
@@ -601,12 +593,12 @@ pub unsafe fn sift_cgord_build_grouped(
             ent: Some(ent),
             src: ptr::null_mut(),
             read_fn: None,
-            nvals,
-            nnull,
-            gcol,
+            nvals: nvals,
+            nnull: nnull,
+            gcol: gcol,
             grouped: true,
-            dense,
-            out,
+            dense: dense,
+            out: out,
             collid: 0,
             strs: None,
             strver: 0,
@@ -619,7 +611,7 @@ pub unsafe fn sift_cgord_build_grouped(
 }
 #[derive(Debug)]
 pub struct SiftRsCgordBuildTextArgs {
-    pub src: *mut c_void,
+    pub src: *mut u8,
     pub read_fn: SiftEntSrcReadFn,
     pub nvals: u32,
     pub nnull: u32,
@@ -696,15 +688,15 @@ pub unsafe fn sift_rs_cgord_build_text(
         pad8(&mut strs);
         build_block(BuildBlockArgs {
             ent: None,
-            src,
+            src: src,
             read_fn: Some(read_fn),
-            nvals,
-            nnull,
+            nvals: nvals,
+            nnull: nnull,
             gcol: 0,
             grouped: false,
-            dense,
-            out,
-            collid,
+            dense: dense,
+            out: out,
+            collid: collid,
             strs: Some(&strs),
             strver: if perm {
                 SIFT_CGORD_VERSION_TEXTPERM
@@ -718,3 +710,5 @@ pub unsafe fn sift_rs_cgord_build_text(
         });
     }
 }
+
+sift_pg_base::from_zeros!(SiftBlobC);

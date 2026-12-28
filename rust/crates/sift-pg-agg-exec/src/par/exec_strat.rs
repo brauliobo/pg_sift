@@ -103,7 +103,10 @@ unsafe fn emit_parts_inner(
 fn barrier_wait(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     let ev = par_barrier_event()?;
     unsafe {
-        let bar = (*r.hdr).phase_barrier.as_mut_ptr().cast::<c_void>();
+        let bar = (*r.hdr)
+            .phase_barrier
+            .as_mut_ptr()
+            .cast::<sift_abi::handles::Barrier>();
         c_try(|| {
             let _ = BarrierArriveAndWait(bar, ev);
         })
@@ -262,7 +265,10 @@ unsafe fn dist_next_inner(
                     let env = (*(*r).eng).env;
                     (*r).local = c_try(|| local_new(env, true))?;
                     let loc = (*r).local;
-                    let fs = (*(*r).coord).spill_files.as_mut_ptr().cast::<c_void>();
+                    let fs = (*(*r).coord)
+                        .spill_files
+                        .as_mut_ptr()
+                        .cast::<sift_abi::handles::FileSet>();
                     for i in 0..=(u32::from(h.nworkers_planned)) {
                         let sl = (*r)
                             .hdr

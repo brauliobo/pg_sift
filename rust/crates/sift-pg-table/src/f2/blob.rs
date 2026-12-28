@@ -1,8 +1,6 @@
 pub use crate::cd::dir_cov_pg::CSiftExtent;
-use crate::common::cstr_str;
-use crate::common::sift_crc32c;
-use crate::common::{SIFT_TBL_BLOB_MAGIC, SIFT_TBL_WIDE_THRESHOLD};
-use core::ffi::{c_char, c_void};
+use crate::common::{SIFT_TBL_BLOB_MAGIC, SIFT_TBL_WIDE_THRESHOLD, cstr_str, sift_crc32c};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
@@ -24,9 +22,8 @@ const _: () = assert!(core::mem::size_of::<CSiftTblBlobRefHdr>() == 32);
 use crate::leaf::aux::{
     blob_decompress_datum_try, blob_ext_vec_add_try, blob_read_extents_try, damage_other,
 };
-use crate::leaf::page_smp::{
-    blob_reclaim_visit_try, blob_spill_rows_try as sift_r3_blob_spill_rows_try,
-};
+use crate::leaf::page_smp::blob_reclaim_visit_try;
+use crate::leaf::page_smp::blob_spill_rows_try as sift_r3_blob_spill_rows_try;
 fn ref_is_inline(h: &CSiftTblBlobRefHdr) -> bool {
     (h.flags & SIFT_BLOB_FLAG_INLINE) != 0
 }
@@ -96,9 +93,9 @@ fn decode_checked_ref(
 }
 pub unsafe fn sift_rs_tbl_blob_spill_rows(
     rel: *mut HostRel,
-    rb: *mut c_void,
+    rb: *mut crate::types::CSiftRowBuf,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_blob_spill_rows_try(rel, rb) }?;
+    unsafe { sift_r3_blob_spill_rows_try(rel, rb.cast()) }?;
     Ok(())
 }
 pub unsafe fn sift_rs_tbl_blob_read(
@@ -155,7 +152,7 @@ pub unsafe fn sift_rs_tbl_blob_release_ref(
     rel: *mut HostRel,
     ref_bytes: *const c_char,
     ref_len: u32,
-    release: *mut c_void,
+    release: *mut crate::leaf::CExtVec,
 ) -> Result<(), sift_host::SiftError> {
     let (_hdr, exts, _inline) = decode_checked_ref(rel, ref_bytes, ref_len)?;
     for ext in &exts {
@@ -165,10 +162,10 @@ pub unsafe fn sift_rs_tbl_blob_release_ref(
 }
 pub unsafe fn sift_rs_tbl_blob_reclaim(
     rel: *mut HostRel,
-    view: *const c_void,
+    view: *const sift_pg_col::host::types::CGranuleView,
     dropped_mask: *const u64,
-    release: *mut c_void,
+    release: *mut crate::leaf::CExtVec,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { blob_reclaim_visit_try(rel, view, dropped_mask, release) }?;
+    unsafe { blob_reclaim_visit_try(rel, view.cast(), dropped_mask, release) }?;
     Ok(())
 }

@@ -1,10 +1,11 @@
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::pdl::derived_run::sift_host_derived_seg_corrupt;
+use sift_abi::handles::*;
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 unsafe fn sift_host_preagg_cd_load_part(
-    base_rel: *mut c_void,
-    plan: *const c_void,
+    base_rel: *mut sift_abi::HostRel,
+    plan: *const sift_abi::handles::Plan,
     part_id: u32,
     part_gen: u64,
     ngranules: u32,
@@ -12,7 +13,7 @@ unsafe fn sift_host_preagg_cd_load_part(
 ) -> *mut c_void {
     unsafe {
         crate::f2::preagg::pdl::preagg::sift_host_preagg_cd_load_part(
-            base_rel,
+            base_rel.cast(),
             plan.cast(),
             part_id,
             part_gen,
@@ -22,7 +23,7 @@ unsafe fn sift_host_preagg_cd_load_part(
     }
 }
 struct SiftHostPreaggCdPriorGranuleArgs {
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     tail: *const c_void,
     version: u64,
@@ -32,7 +33,7 @@ struct SiftHostPreaggCdPriorGranuleArgs {
     snap: *mut sift_abi::HostSnap,
     att_bloom: u64,
     inputs: *const c_void,
-    store: *const c_void,
+    store: *const sift_abi::handles::SiftF2Store,
     applied: SiftPreaggCdDigestC,
 }
 #[inline]
@@ -54,9 +55,9 @@ unsafe fn sift_host_preagg_cd_prior_granule(
 ) -> *mut c_void {
     unsafe {
         crate::f2::preagg::pdl::preagg::sift_host_preagg_cd_prior_granule(
-            base_rel,
+            base_rel.cast(),
             entry,
-            tail,
+            tail.cast(),
             version,
             part_gen,
             ngranules,
@@ -80,7 +81,12 @@ unsafe fn sift_host_preagg_cd_part_dv_deser(
 ) -> *const c_void {
     unsafe {
         (crate::f2::preagg::pdl::preagg::sift_host_preagg_cd_part_dv_deser(
-            hdr, len, src_gen, src_dv_gen, dir, ng,
+            hdr.cast(),
+            len,
+            src_gen,
+            src_dv_gen,
+            dir,
+            ng,
         ))
         .cast()
     }
@@ -123,18 +129,17 @@ use crate::c::sift_host_free;
 use crate::f2::consts::{
     SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_GSTATE_HAS_DELTA,
 };
-use crate::f2::preagg::common::SIFT_DERIVED_BATCH_CD;
 use crate::f2::preagg::common::{
-    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID,
-    SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV,
+    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS,
+    SIFT_DERIVED_PART_ID, SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV,
 };
 use crate::f2::preagg::derived_run::sift_host_derived_dv_gran_ndead;
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::{
-    host_alloc_bytes, sift_col_delta_gran_map, sift_granule_state_find,
-    sift_granule_state_project_digest, sift_part_section,
+    host_alloc_bytes, sift_col_delta_gran_map, sift_dv_cov_check_stream, sift_dv_granule,
+    sift_dvd_check_stream, sift_granule_state_find, sift_granule_state_project_digest,
+    sift_part_section,
 };
-use crate::host::{sift_dv_cov_check_stream, sift_dv_granule, sift_dvd_check_stream};
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
 use crate::shared::CSecInput;
 pub(crate) use check::*;
@@ -145,9 +150,9 @@ use sift_abi::ffi::CSiftGranuleDesc;
 const SIFT_GSTATE_HDR_APPLIED: u16 = 1u16 << 1;
 use crate::f2::preagg::api::build_read::sift_part_dict_load;
 use crate::f2::preagg::common::{
-    MemoryContextDelete, bms_is_member, bms_next_member, sift_col_delta_part_map_free,
+    MemoryContextDelete, SIFT_DICT_KIND_STR, SIFT_PREAGG_PART, bms_is_member, bms_next_member,
+    sift_col_delta_part_map_free,
 };
-use crate::f2::preagg::common::{SIFT_DICT_KIND_STR, SIFT_PREAGG_PART};
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 #[inline]
 pub(crate) fn cd_equal(a: SiftPreaggCdDigestC, b: SiftPreaggCdDigestC) -> bool {
@@ -170,10 +175,10 @@ pub(crate) unsafe fn sift_preagg_cd_begin(
     }
 }
 pub unsafe extern "C" fn sift_preagg_cd_granule_digest(
-    gm: *const c_void,
+    gm: *const SiftColDeltaGranMap,
     att_bloom: u64,
     inputs: *const sift_abi::PgBitmapset,
-    store: *const c_void,
+    store: *const SiftF2Store,
 ) -> SiftPreaggCdDigestC {
     unsafe { super::exec_read::cd_granule_digest_exec(gm.cast(), att_bloom, inputs, store.cast()) }
 }
@@ -181,7 +186,7 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
     index: *mut sift_abi::HostRel,
     record: *const SiftDerivedRecord,
     part: *const sift_pg_col::host::types::CSiftPart,
-) -> *mut c_void {
+) -> *mut SiftGranuleStateSec {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_READ);
     unsafe {
         if record.is_null() || ((*record).link.flags & SIFT_DERIVED_BATCH_CD) == 0 {
@@ -189,7 +194,7 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
         }
         let gs = sift_granule_state_read(index, part);
         if !gs.is_null() {
-            return gs;
+            return gs.cast();
         }
         let mut len = 0u64;
         let legacy = sift_part_read_section(
@@ -213,7 +218,7 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
                 c"The pre-aggregate column delta stamp section is invalid.".as_ptr(),
             );
         }
-        upgraded
+        upgraded.cast()
     }
 }
 pub unsafe fn sift_preagg_cd_slot(sec: *const c_void, slot: u32) -> SiftPreaggCdDigestC {
@@ -489,12 +494,12 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
             }
             pg_global::result(|| {
                 sift_rs_preagg_cd_folded_gran_matches(SiftRsPreaggCdFoldedGranMatchesArgs {
-                    f_has,
+                    f_has: f_has,
                     f_flags: if !f.is_null() { (*f).flags as u16 } else { 0 },
                     f_delta_cut: if !f.is_null() { (*f).delta_cut } else { 0 },
-                    fh0,
-                    fh1,
-                    a_has,
+                    fh0: fh0,
+                    fh1: fh1,
+                    a_has: a_has,
                     a_flags: if !a.is_null() { (*a).flags as u16 } else { 0 },
                     a_delta_cut: if !a.is_null() { (*a).delta_cut } else { 0 },
                     ah0: if !a.is_null() { (*a).hash_lo } else { 0 },
@@ -511,44 +516,47 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
     }
 }
 pub(crate) unsafe fn sift_preagg_cd_load_part(
-    base: *mut c_void,
-    plan: *const c_void,
+    base: *mut u8,
+    plan: *const sift_abi::handles::Plan,
     part_id: u32,
     part_gen: u64,
     ngranules: u32,
     att_bloom: u64,
 ) -> *mut c_void {
-    unsafe { sift_host_preagg_cd_load_part(base, plan, part_id, part_gen, ngranules, att_bloom) }
+    unsafe {
+        sift_host_preagg_cd_load_part(base.cast(), plan, part_id, part_gen, ngranules, att_bloom)
+    }
 }
 pub unsafe extern "C" fn sift_preagg_cd_prior_granule(
-    base: *mut c_void,
-    entry: *const c_void,
-    tail: *const c_void,
+    base: *mut sift_abi::HostRel,
+    entry: *const SiftPartitionEntry,
+    tail: *const SiftPartTailView,
     version: u64,
     part_gen: u64,
     ngranules: u32,
     g: u32,
     snap: *mut sift_abi::HostSnap,
     att_bloom: u64,
-    inputs: *const c_void,
-    store: *const c_void,
+    inputs: *const sift_abi::PgBitmapset,
+    store: *const SiftF2Store,
     applied: SiftPreaggCdDigestC,
-) -> *mut c_void {
+) -> *mut SiftColDeltaPartMap {
     unsafe {
         sift_host_preagg_cd_prior_granule(SiftHostPreaggCdPriorGranuleArgs {
             base_rel: base,
-            entry,
-            tail,
+            entry: entry.cast(),
+            tail: tail.cast(),
             version,
             part_gen,
             ngranules,
             g,
             snap,
             att_bloom,
-            inputs,
+            inputs: inputs.cast(),
             store,
             applied,
         })
+        .cast()
     }
 }
 pub(crate) unsafe fn read_derived_part_section(

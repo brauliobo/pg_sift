@@ -18,7 +18,7 @@ use crate::f2::storage::granule::core::{
 use crate::f2::storage::granule::part::write_abi::{CPartColIdentity, CPartIn, CSecInput};
 use crate::f2::storage::part::base::format_abi::CDynProbe;
 use crate::f2::storage::root::stor::{
-    SiftF2StorReq, st_fast, st_op, st_op_res, st_req, stor_rel_att, stor_rel_info, stor_store_info,
+    PartitionTier, StorageMetadata, stor_rel_att, stor_rel_info, stor_store_info,
 };
 use crate::f2::storage::store::store_open_impl;
 use crate::guard::call_host;
@@ -34,7 +34,6 @@ use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::pg::JSONBOID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 const SIFT_DYN_SUBCOL_DEFAULT: u32 = 256;
 const SIFT_DYN_BLOB_THRESHOLD: u32 = 4096;
 /* ---- Dyn JSONB builder / probe / granule processor (in Rust!) ---- */
@@ -44,17 +43,17 @@ unsafe fn varlena_size_any(p: *const u8) -> usize {
         let b0 = *p;
         if (b0 & 1) != 0 {
             if b0 == 1 {
-                return 1 + usize::from(*p.add(1));
+                return 1 + usize::from({ *p.add(1) });
             }
             return usize::from(b0 >> 1);
         }
-        let h = u32::from_ne_bytes(*(p.cast::<[u8; 4]>()));
+        let h = u32::from_ne_bytes({ *(p.cast::<[u8; 4]>()) });
         ((h >> 2) & 0x3FFF_FFFF) as usize
     }
 }
 #[inline]
-fn varlena_is_extended(p: &u8) -> bool {
-    let b0 = *p;
+fn varlena_is_extended(p: *const u8) -> bool {
+    let b0 = unsafe { *p };
     (b0 & 1) != 0 || (b0 & 2) != 0
 }
 unsafe fn dyn_decode_jsonb(
@@ -73,20 +72,18 @@ unsafe fn dyn_decode_jsonb(
             jbuf.resize(l.max(4096), 0);
         }
         ptr::copy_nonoverlapping(p.cast::<u8>(), jbuf.as_mut_ptr(), l);
-        if varlena_size_any(jbuf.as_ptr()) > l {
+        if { varlena_size_any(jbuf.as_ptr()) } > l {
             return Ok(ptr::null_mut());
         }
-        if !(varlena_is_extended(&*(jbuf.as_ptr()))) {
+        if !{ varlena_is_extended(jbuf.as_ptr()) } {
             return Ok(jbuf.as_mut_ptr().cast());
         }
         sift_r3_mcxt_switch(row_cx);
-        let mut r = SiftF2StorReq::default()
-            .with_i32s([12, 0])
-            .p(0, jbuf.as_mut_ptr());
-        let res = st_op_res(4, &mut r);
+        let mut r = PartitionTier::new(12, 0, (jbuf.as_mut_ptr()).cast());
+        let res = r.read_result();
         sift_r3_mcxt_switch(scratch);
         res?;
-        Ok(r.p[1])
+        Ok(r.partition)
     }
 }
 pub unsafe fn sift_r3_dyn_probe_rel_try(
@@ -101,16 +98,16 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
         *out = CDynProbe::default();
         let res = (|| -> Result<(), SiftError> {
             let ri = stor_rel_info(rel, ptr::null_mut());
-            let is_index = ri.i32s[2] == RELKIND_INDEX;
-            let mut chk = SiftF2StorReq::default().with_i32s([9]).p(0, rel);
-            st_fast(1, &mut chk);
-            let mut idx_chk = SiftF2StorReq::default().with_i32s([5, 5]).p(0, rel);
-            st_fast(1, &mut idx_chk);
+            let is_index = ri.result_code == RELKIND_INDEX;
+            let mut chk = StorageMetadata::new(9, 0, rel.cast());
+            chk.inspect();
+            let mut idx_chk = StorageMetadata::new(5, 5, rel.cast());
+            idx_chk.inspect();
             if is_index {
-                if idx_chk.i32s[1] == 0 {
+                if idx_chk.mode == 0 {
                     return Ok(());
                 }
-            } else if ri.i32s[2] != RELKIND_RELATION || chk.i32s[4] == 0 {
+            } else if ri.result_code != RELKIND_RELATION || chk.detail == 0 {
                 return Ok(());
             }
             let store = store_open_impl(rel)?;
@@ -122,27 +119,27 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
             let o = &mut *out;
             o.is_index = is_index;
             o.store = store.cast();
-            o.has_wide_blob_reader = s0.i32s[6] != 0;
-            let td_natts = stor_rel_att(rel, -1).i32s[1];
-            let store_natts = s0.i32s[2];
-            let store_ncols = s0.i32s[1];
-            let pin_ncols = i32::from((*pin).ncols);
-            let kinds = s0.p[3].cast::<i32>();
+            o.has_wide_blob_reader = s0.width != 0;
+            let td_natts = stor_rel_att(rel, -1).mode;
+            let store_natts = s0.result_code;
+            let store_ncols = s0.mode;
+            let pin_ncols = i32::from({ (*pin).ncols });
+            let kinds = s0.kinds.cast::<i32>();
             if is_index {
                 let ncols = store_ncols.min(pin_ncols);
-                let schema_ptr = s0.p[2].cast::<CSiftColSchema>();
-                if s0.p[1].is_null() || s0.u32s[1] != SIFT_AM_COL as u32 || schema_ptr.is_null() {
+                let schema_ptr = s0.schema.cast::<CSiftColSchema>();
+                if s0.host.is_null() || s0.block != SIFT_AM_COL as u32 || schema_ptr.is_null() {
                     return Ok(());
                 }
                 let schema = &*schema_ptr;
                 for a in 1..=td_natts.min(store_natts) {
                     let ai = stor_rel_att(rel, a - 1);
-                    if ai.i32s[4] != 0 || ai.u32s[0] != JSONBOID {
+                    if ai.detail != 0 || ai.oid != JSONBOID {
                         continue;
                     }
-                    let attname = CStr::from_ptr(ai.p[1].cast()).to_bytes();
+                    let attname = { CStr::from_ptr(ai.name.cast()) }.to_bytes();
                     let mut gcol = -1i32;
-                    for (c, d) in (sift_pg_base::guard::opt_slice(schema.cols, ncols as usize))
+                    for (c, d) in { sift_pg_base::guard::opt_slice(schema.cols, ncols as usize) }
                         .iter()
                         .enumerate()
                     {
@@ -151,7 +148,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                             && d.parent < 0
                             && !d.path.is_null()
                         {
-                            let pb = CStr::from_ptr(d.path).to_bytes();
+                            let pb = { CStr::from_ptr(d.path) }.to_bytes();
                             if pb.starts_with(attname) && &pb[attname.len()..] == b".*" {
                                 gcol = c as i32;
                                 break;
@@ -161,20 +158,22 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                     if gcol < 0 || { *kinds.add(gcol as usize) } != SIFT_CELL_INT as i32 {
                         continue;
                     }
-                    let (mut kcol, mut vcol, mut nvals) = (-1i32, -1i32, 0i32);
-                    for (c, d) in (sift_pg_base::guard::opt_slice(schema.cols, ncols as usize))
+                    let mut kcol = -1i32;
+                    let mut vcol = -1i32;
+                    let mut nvals = 0i32;
+                    for (c, d) in { sift_pg_base::guard::opt_slice(schema.cols, ncols as usize) }
                         .iter()
                         .enumerate()
                     {
                         if i32::from(d.parent) != gcol {
                             continue;
                         }
-                        let is_key = d.store == SIFT_COLS_STR
-                            && !d.path.is_null()
-                            && CStr::from_ptr(d.path)
-                                .to_bytes()
-                                .windows(4)
-                                .any(|w| w == b"#key");
+                        let is_key = d.store == SIFT_COLS_STR && !d.path.is_null() && {
+                            CStr::from_ptr(d.path)
+                        }
+                        .to_bytes()
+                        .windows(4)
+                        .any(|w| w == b"#key");
                         if is_key {
                             kcol = c as i32;
                         } else {
@@ -187,7 +186,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                     {
                         continue;
                     }
-                    let vk = (*kinds.add(vcol as usize)) as u32;
+                    let vk = { *kinds.add(vcol as usize) } as u32;
                     if vk != SIFT_CELL_INT && vk != SIFT_CELL_F8 && vk != SIFT_CELL_STR {
                         continue;
                     }
@@ -201,13 +200,13 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                     break;
                 }
             } else {
-                let path_first = s1.p[0].cast::<i32>();
-                let att_first = s0.p[7].cast::<i32>();
+                let path_first = s1.store.cast::<i32>();
+                let att_first = s0.metadata.cast::<i32>();
                 let mut jsonb_att = 0i32;
                 for a in 1..=td_natts.min(store_natts) {
                     let ai = stor_rel_att(rel, a - 1);
-                    if ai.i32s[4] == 0
-                        && ai.u32s[0] == JSONBOID
+                    if ai.detail == 0
+                        && ai.oid == JSONBOID
                         && (path_first.is_null() || { *path_first.add(a as usize) } < 0)
                     {
                         jsonb_att = a;
@@ -219,7 +218,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                 }
                 let mut jsonb_col = *att_first.add(jsonb_att as usize);
                 let mut schema_sec: Option<&CSecInput> = None;
-                for s in sift_pg_base::guard::opt_slice(secs, nsec as usize) {
+                for s in { sift_pg_base::guard::opt_slice(secs, nsec as usize) } {
                     if s.tag == SEC_SCHEMA {
                         schema_sec = Some(s);
                         break;
@@ -232,19 +231,23 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                 {
                     let mut nids: c_int = 0;
                     let mut ids_raw = ptr::null();
-                    (sift_rs_tbl_f2_schema_identities(
-                        ss.data.cast(),
-                        ss.len,
-                        &mut nids,
-                        &mut ids_raw,
-                    ))?;
+                    {
+                        sift_rs_tbl_f2_schema_identities(
+                            ss.data.cast(),
+                            ss.len,
+                            &mut nids,
+                            &mut ids_raw,
+                        )
+                    }?;
                     let ids = ids_raw.cast::<CPartColIdentity>();
                     if !ids.is_null() {
                         jsonb_col = -1;
-                        for (p, id) in (sift_pg_base::guard::opt_slice(
-                            ids,
-                            (nids.min(pin_ncols)).max(0) as usize,
-                        ))
+                        for (p, id) in {
+                            sift_pg_base::guard::opt_slice(
+                                ids,
+                                (nids.min(pin_ncols)).max(0) as usize,
+                            )
+                        }
                         .iter()
                         .enumerate()
                         {
@@ -292,12 +295,10 @@ pub unsafe fn sift_r3_dyn_builder_create_try(
         granule_ends: gran_ends,
         ngranule_ends: ng,
     };
-    let mut r = SiftF2StorReq::default()
-        .with_i32s([12, 2])
-        .p(0, (&raw const cfg).cast_mut());
-    let st = unsafe { st_op(4, &mut r, err) };
+    let mut r = PartitionTier::new(12, 2, ((&raw const cfg).cast_mut()).cast());
+    let st = unsafe { r.read(err) };
     if st == SiftStatus::Ok {
-        *out = r.p[1];
+        *out = r.partition;
     }
     st
 }
@@ -305,9 +306,9 @@ pub unsafe fn sift_r3_dyn_builder_free(b: *mut c_void) {
     if b.is_null() {
         return;
     }
-    let mut r = st_req(12, 3, b, ptr::null_mut());
+    let mut r = PartitionTier::new(12, 3, b.cast());
     let mut eb = SiftErrBuf::default();
-    let _ = unsafe { st_op(4, &mut r, &mut eb) };
+    let _ = unsafe { r.read(&mut eb) };
 }
 pub unsafe fn sift_r3_dyn_builder_finish_serialize_try(
     b: *mut c_void,
@@ -317,12 +318,15 @@ pub unsafe fn sift_r3_dyn_builder_finish_serialize_try(
     len_out: &mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = st_req(12, 4, b, out_cx.cast());
-    r.i32s[2] = i32::from(is_index);
-    let st = unsafe { st_op(4, &mut r, err) };
+    let mut r = PartitionTier {
+        partition: out_cx.cast(),
+        ..PartitionTier::new(12, 4, b.cast())
+    };
+    r.result_code = i32::from(is_index);
+    let st = unsafe { r.read(err) };
     if st == SiftStatus::Ok {
-        *wire_out = r.p[2];
-        *len_out = r.u64s[0];
+        *wire_out = r.data.cast();
+        *len_out = r.value;
     }
     st
 }
@@ -335,9 +339,10 @@ unsafe fn dyn_read_exc_jsonb(
     scratch: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut er = CExcReader::default();
-        let (mut rlen, mut rref) = (0u32, ptr::null());
-        let res = (sift_rs_granule_exc_payload_in(v, col, row, &mut er, &mut rlen, &mut rref))
+        let mut er: CExcReader = core::mem::zeroed();
+        let mut rlen: u32 = 0;
+        let mut rref = ptr::null();
+        let res = { sift_rs_granule_exc_payload_in(v, col, row, &mut er, &mut rlen, &mut rref) }
             .and_then(|()| dyn_decode_jsonb(rref, rlen, jbuf, row_cx, scratch));
         sift_exc_reader_close(&mut er);
         res
@@ -351,7 +356,7 @@ pub struct SiftR3DynProcessGranuleTryArgs<'a0, 'a1, 'a2, 'a3> {
     pub has_dicts: bool,
     pub rec: *const c_char,
     pub data_len: u32,
-    pub gd_ptr: *const c_void,
+    pub gd_ptr: *const CGranuleDesc,
     pub b: *mut c_void,
     pub row_cx: *mut sift_abi::HostMemCtx,
     pub scratch: *mut sift_abi::HostMemCtx,
@@ -378,14 +383,14 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
-            let (gd, b_rs) = (&*gd_ptr.cast::<CGranuleDesc>(), *(b.cast::<*mut c_void>()));
+            let (gd, b_rs) = (&*gd_ptr, *(b.cast::<*mut c_void>()));
             let mut tags = vec![0u8; SIFT_GRANULE_ROWS];
             let mut jbuf: Vec<u8> = Vec::new();
             sift_r3_mcxt_switch(row_cx);
-            let mut v = <CGranuleView as FromZeros>::new_zeroed();
+            let mut v = core::mem::zeroed::<CGranuleView>();
             call_host(|eb| {
                 if has_dicts {
-                    crate::guard::run_ffi(eb, || {
+                    sift_pg_base::guard::run_ffi(eb, || {
                         sift_rs_granule_open_part(
                             rel,
                             tmp_part.cast(),
@@ -396,7 +401,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                         )
                     })
                 } else {
-                    crate::guard::run_ffi(eb, || {
+                    sift_pg_base::guard::run_ffi(eb, || {
                         sift_rs_granule_open(rec, data_len, gd_ptr.cast(), &mut v)
                     })
                 }
@@ -408,13 +413,15 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
             };
             if probe.is_index {
                 let mut nelems: c_int = 0;
-                sift_rs_granule_chunk_len(&v, probe.key_col, &mut nelems)?;
+                { sift_rs_granule_chunk_len(&v, probe.key_col, &mut nelems) }?;
                 let mut val_nelems: c_int = 0;
-                sift_rs_granule_chunk_len(&v, probe.val_col, &mut val_nelems)?;
+                { sift_rs_granule_chunk_len(&v, probe.val_col, &mut val_nelems) }?;
                 let mut elem_off: u32 = 0;
                 if nelems < 0 || nelems != val_nelems {
-                    sift_r3_mcxt_switch(scratch);
-                    *incomplete = true;
+                    {
+                        sift_r3_mcxt_switch(scratch);
+                        *incomplete = true;
+                    }
                     return Ok(());
                 }
                 let ne = nelems as usize;
@@ -443,41 +450,56 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                     Vec::new()
                 };
                 let mut ntags: c_int = 0;
-                sift_rs_granule_ints(&v, probe.group_col, g_cnt.as_mut_ptr(), g_null.as_mut_ptr())?;
-                sift_rs_granule_tags(&v, probe.group_col, tags.as_mut_ptr(), &mut ntags)?;
-                if ne > 0 {
-                    sift_rs_granule_strs_range(
+                {
+                    sift_rs_granule_ints(
                         &v,
-                        probe.key_col,
-                        0,
-                        nelems,
-                        true,
-                        key_cells.as_mut_ptr(),
-                    )?;
-                    sift_rs_granule_tags(&v, probe.val_col, val_tags.as_mut_ptr(), &mut ntags)?;
-                    if probe.val_kind == SIFT_CELL_INT as i32 {
-                        sift_rs_granule_ints(
-                            &v,
-                            probe.val_col,
-                            val_ints.as_mut_ptr(),
-                            val_null.as_mut_ptr(),
-                        )?;
-                    } else if probe.val_kind == SIFT_CELL_F8 as i32 {
-                        sift_rs_granule_f8(
-                            &v,
-                            probe.val_col,
-                            val_f8s.as_mut_ptr(),
-                            val_null.as_mut_ptr(),
-                        )?;
-                    } else {
+                        probe.group_col,
+                        g_cnt.as_mut_ptr(),
+                        g_null.as_mut_ptr(),
+                    )
+                }?;
+                { sift_rs_granule_tags(&v, probe.group_col, tags.as_mut_ptr(), &mut ntags) }?;
+                if ne > 0 {
+                    {
                         sift_rs_granule_strs_range(
                             &v,
-                            probe.val_col,
+                            probe.key_col,
                             0,
                             nelems,
                             true,
-                            val_strs.as_mut_ptr(),
-                        )?;
+                            key_cells.as_mut_ptr(),
+                        )
+                    }?;
+                    { sift_rs_granule_tags(&v, probe.val_col, val_tags.as_mut_ptr(), &mut ntags) }?;
+                    if probe.val_kind == SIFT_CELL_INT as i32 {
+                        {
+                            sift_rs_granule_ints(
+                                &v,
+                                probe.val_col,
+                                val_ints.as_mut_ptr(),
+                                val_null.as_mut_ptr(),
+                            )
+                        }?;
+                    } else if probe.val_kind == SIFT_CELL_F8 as i32 {
+                        {
+                            sift_rs_granule_f8(
+                                &v,
+                                probe.val_col,
+                                val_f8s.as_mut_ptr(),
+                                val_null.as_mut_ptr(),
+                            )
+                        }?;
+                    } else {
+                        {
+                            sift_rs_granule_strs_range(
+                                &v,
+                                probe.val_col,
+                                0,
+                                nelems,
+                                true,
+                                val_strs.as_mut_ptr(),
+                            )
+                        }?;
                     }
                 }
                 sift_r3_mcxt_switch(scratch);
@@ -487,24 +509,31 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                     }
                     if g_null[row] {
                         if tags[row] == SIFT_COLTAG_OBJECT {
-                            let jb = dyn_read_exc_jsonb(
-                                &v,
-                                probe.group_col,
-                                row as i32,
-                                &mut jbuf,
-                                row_cx,
-                                scratch,
-                            )?;
+                            let jb = {
+                                dyn_read_exc_jsonb(
+                                    &v,
+                                    probe.group_col,
+                                    row as c_int,
+                                    &mut jbuf,
+                                    row_cx,
+                                    scratch,
+                                )?
+                            };
                             if jb.is_null() {
                                 *incomplete = true;
                                 break;
                             }
-                            let mut ar = st_req(12, 5, b, jb);
-                            st_op_res(4, &mut ar)?;
+                            let mut ar = PartitionTier {
+                                partition: jb,
+                                ..PartitionTier::new(12, 5, b.cast())
+                            };
+                            ar.read_result()?;
                             *non_empty += 1;
                         } else {
-                            sift_rs_dyn_builder_begin_row(b_rs);
-                            sift_rs_dyn_builder_end_row(b_rs);
+                            {
+                                sift_rs_dyn_builder_begin_row(b_rs);
+                                sift_rs_dyn_builder_end_row(b_rs);
+                            }
                         }
                         continue;
                     }
@@ -527,43 +556,54 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                             val_null[e]
                         };
                         if !vnull {
-                            if probe.val_kind == SIFT_CELL_INT as i32 {
-                                if probe.val_is_bool {
-                                    sift_rs_dyn_builder_put_bool(b_rs, ks, kl, val_ints[e] != 0);
+                            {
+                                if probe.val_kind == SIFT_CELL_INT as i32 {
+                                    if probe.val_is_bool {
+                                        sift_rs_dyn_builder_put_bool(
+                                            b_rs,
+                                            ks,
+                                            kl,
+                                            val_ints[e] != 0,
+                                        );
+                                    } else {
+                                        sift_rs_dyn_builder_put_i64(b_rs, ks, kl, val_ints[e]);
+                                    }
+                                } else if probe.val_kind == SIFT_CELL_F8 as i32 {
+                                    sift_rs_dyn_builder_put_f64(b_rs, ks, kl, val_f8s[e]);
                                 } else {
-                                    sift_rs_dyn_builder_put_i64(b_rs, ks, kl, val_ints[e]);
+                                    sift_rs_dyn_builder_put_str(
+                                        b_rs,
+                                        ks,
+                                        kl,
+                                        val_strs[e].p,
+                                        val_strs[e].len,
+                                    );
                                 }
-                            } else if probe.val_kind == SIFT_CELL_F8 as i32 {
-                                sift_rs_dyn_builder_put_f64(b_rs, ks, kl, val_f8s[e]);
-                            } else {
-                                sift_rs_dyn_builder_put_str(
-                                    b_rs,
-                                    ks,
-                                    kl,
-                                    val_strs[e].p,
-                                    val_strs[e].len,
-                                );
                             }
                         } else if val_tags[e] == SIFT_COLTAG_JNULL {
                             sift_rs_dyn_builder_put_null(b_rs, ks, kl);
                         } else if val_tags[e] != 0 {
-                            let jb = dyn_read_exc_jsonb(
-                                &v,
-                                probe.val_col,
-                                e as i32,
-                                &mut jbuf,
-                                row_cx,
-                                scratch,
-                            )?;
+                            let jb = {
+                                dyn_read_exc_jsonb(
+                                    &v,
+                                    probe.val_col,
+                                    e as c_int,
+                                    &mut jbuf,
+                                    row_cx,
+                                    scratch,
+                                )?
+                            };
                             if jb.is_null() {
                                 *incomplete = true;
                                 break;
                             }
-                            let mut pr = SiftF2StorReq::default()
-                                .with_i32s([13])
-                                .ptrs((b, jb, ks.cast_mut()))
-                                .with_u32s([kl]);
-                            st_op_res(4, &mut pr)?;
+                            let mut pr = PartitionTier {
+                                partition: jb.cast(),
+                                data: ks.cast_mut().cast(),
+                                oid: kl,
+                                ..PartitionTier::new(13, 0, b.cast())
+                            };
+                            pr.read_result()?;
                         }
                     }
                     sift_rs_dyn_builder_end_row(b_rs);
@@ -575,45 +615,54 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
             } else {
                 let mut ntags: c_int = 0;
                 let mut cells = vec![empty_str; SIFT_GRANULE_ROWS];
-                sift_rs_granule_strs_range(
-                    &v,
-                    probe.jsonb_col,
-                    0,
-                    c_int::from(gd.nrows),
-                    true,
-                    cells.as_mut_ptr(),
-                )?;
-                sift_rs_granule_tags(&v, probe.jsonb_col, tags.as_mut_ptr(), &mut ntags)?;
+                {
+                    sift_rs_granule_strs_range(
+                        &v,
+                        probe.jsonb_col,
+                        0,
+                        c_int::from(gd.nrows),
+                        true,
+                        cells.as_mut_ptr(),
+                    )
+                }?;
+                { sift_rs_granule_tags(&v, probe.jsonb_col, tags.as_mut_ptr(), &mut ntags) }?;
                 sift_r3_mcxt_switch(scratch);
                 for row in 0..usize::from(gd.nrows) {
                     if tags[row] == SIFT_COLTAG_WIDE_BLOB && probe.has_wide_blob_reader {
                         let mut er = CExcReader::default();
                         let mut rlen: u32 = 0;
                         let mut rref = ptr::null();
-                        let wres = sift_rs_granule_exc_payload_in(
-                            &v,
-                            probe.jsonb_col,
-                            row as i32,
-                            &mut er,
-                            &mut rlen,
-                            &mut rref,
-                        )
+                        let wres = {
+                            sift_rs_granule_exc_payload_in(
+                                &v,
+                                probe.jsonb_col,
+                                row as c_int,
+                                &mut er,
+                                &mut rlen,
+                                &mut rref,
+                            )
+                        }
                         .and_then(|()| -> Result<bool, SiftError> {
                             if !rref.is_null() && rlen > 0 {
-                                let mut wr = st_req(4, 0, rel.cast(), probe.store.cast());
-                                wr.p[2] = rref.cast_mut().cast();
-                                wr.p[3] = row_cx.cast();
-                                wr.u32s[0] = rlen;
-                                st_op_res(3, &mut wr)?;
-                                let mut jr = st_req(
+                                let mut wr = PartitionTier {
+                                    partition: probe.store.cast(),
+                                    ..PartitionTier::new(4, 0, rel.cast())
+                                };
+                                wr.data = rref.cast_mut().cast();
+                                wr.source = row_cx.cast();
+                                wr.oid = rlen;
+                                wr.partition_result()?;
+                                let mut jr = PartitionTier::new(
                                     12,
                                     0,
-                                    wr.u64s[0] as usize as *mut c_void,
-                                    ptr::null_mut(),
+                                    core::ptr::with_exposed_provenance_mut(wr.value as usize),
                                 );
-                                st_op_res(4, &mut jr)?;
-                                let mut ar = st_req(12, 5, b, jr.p[1]);
-                                st_op_res(4, &mut ar)?;
+                                jr.read_result()?;
+                                let mut ar = PartitionTier {
+                                    partition: jr.partition,
+                                    ..PartitionTier::new(12, 5, b.cast())
+                                };
+                                ar.read_result()?;
                                 *non_empty += 1;
                                 return Ok(true);
                             }
@@ -627,13 +676,18 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                     let jb =
                         dyn_decode_jsonb(cells[row].p, cells[row].len, &mut jbuf, row_cx, scratch)?;
                     if !jb.is_null() {
-                        let mut ar = st_req(12, 5, b, jb);
-                        st_op_res(4, &mut ar)?;
+                        let mut ar = PartitionTier {
+                            partition: jb,
+                            ..PartitionTier::new(12, 5, b.cast())
+                        };
+                        ar.read_result()?;
                         *non_empty += 1;
                         continue;
                     }
-                    sift_rs_dyn_builder_begin_row(b_rs);
-                    sift_rs_dyn_builder_end_row(b_rs);
+                    {
+                        sift_rs_dyn_builder_begin_row(b_rs);
+                        sift_rs_dyn_builder_end_row(b_rs);
+                    }
                 }
             }
             Ok(())

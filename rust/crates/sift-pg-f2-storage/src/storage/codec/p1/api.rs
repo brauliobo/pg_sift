@@ -16,6 +16,7 @@ use crate::f2::storage::codec::p1::{CBuildSharedCodecs, CF2Rel, CP1WorkerSummary
 use crate::f2::storage::l0::rowbuf::{CRowBuf, CRows};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::{SiftAuxBudget, SiftPartStreamWriter};
 use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe extern "C" fn sift_part_codecs_train(
     rows: *const CRows,
@@ -91,7 +92,7 @@ pub unsafe extern "C" fn sift_shared_codecs_deserialize(
 ) -> *mut CBuildSharedCodecs {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |sc| {
-            sift_r3_shared_codecs_deserialize(&*f, blob, len, sc)
+            sift_r3_shared_codecs_deserialize(&*f, blob.cast(), len, sc)
         })
     }
 }
@@ -105,19 +106,23 @@ pub unsafe extern "C" fn sift_shared_dict_code(
     unsafe { pg_global::result_out(0u32, |c| sift_r3_shared_dict_code(&*sc, col, s, len, c)) }
 }
 pub unsafe extern "C" fn sift_stream_skip_add(
-    w: *mut c_void,
+    w: *mut SiftPartStreamWriter,
     g: u32,
     gcols: *const CColIn,
     cnt: c_int,
 ) {
     unsafe {
-        pg_global::result(|| sift_r3_stream_skip_add(w, g, gcols, cnt));
+        pg_global::result(|| sift_r3_stream_skip_add(w.cast(), g, gcols, cnt));
     }
 }
 pub unsafe extern "C" fn sift_stream_skip_finish(
-    w: *mut c_void,
-    aux: *const c_void,
+    w: *mut SiftPartStreamWriter,
+    aux: *const SiftAuxBudget,
     out: *mut CPartBuf,
 ) -> bool {
-    unsafe { pg_global::result_out(false, |ok| sift_r3_stream_skip_finish(w, aux, out, ok)) }
+    unsafe {
+        pg_global::result_out(false, |ok| {
+            sift_r3_stream_skip_finish(w.cast(), aux.cast(), out, ok)
+        })
+    }
 }

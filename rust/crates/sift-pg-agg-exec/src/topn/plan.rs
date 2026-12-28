@@ -38,7 +38,7 @@ unsafe fn sort_key_text(
     e: *mut c_void,
 ) -> Result<String, SiftError> {
     let mut_e: *mut c_void = u64_p(plan_op(8, &[p_u64(e), p_u64(root)])?[0]);
-    let p = unsafe { c_try(|| sift_agg_deparse_planning(root, mut_e, false))? };
+    let p = unsafe { c_try(|| sift_agg_deparse_planning(root, mut_e.cast(), false))? };
     Ok(cstr_from_ptr(p).to_owned())
 }
 pub unsafe extern "C" fn sift_agg_topn_desc(
@@ -59,7 +59,7 @@ pub unsafe extern "C" fn sift_agg_topn_desc(
                 let mut desc = false;
                 let _ = c_try(|| get_equality_op_for_ordering_op(sf[0] as u32, &raw mut desc))?;
                 let nf = sf[1] != 0;
-                let expr = c_try(|| get_sortgroupclause_expr(sgc, tlist))?;
+                let expr = c_try(|| get_sortgroupclause_expr(sgc.cast(), tlist.cast()))?;
                 let txt = sort_key_text(root, expr.cast())?;
                 let d_s = if desc { " DESC" } else { "" };
                 let n_s = if nf == desc {
@@ -71,7 +71,7 @@ pub unsafe extern "C" fn sift_agg_topn_desc(
                 };
                 let cs = alloc_null_safe_cstr(&format!("{}{}{}", txt, d_s, n_s))?;
                 let sn = c_try(|| makeString(cs))?;
-                keys = c_try(|| lappend(keys, sn))?;
+                keys = c_try(|| lappend(keys, sn.cast()))?;
             }
             Ok(keys)
         })
@@ -82,14 +82,14 @@ pub unsafe extern "C" fn sift_agg_topn_bound(limit: *const c_void, offset: *cons
         if limit.is_null() || node_tag(limit.cast()) != PWT_TAG_CONST {
             return Ok(-1);
         }
-        let lf = node_fields(1, limit)?;
+        let lf = node_fields(1, limit.cast())?;
         if lf[1] != 0 {
             return Ok(-1);
         }
         let ov = if offset.is_null() {
             0i64
         } else if node_tag(offset.cast()) == PWT_TAG_CONST {
-            let of = node_fields(1, offset)?;
+            let of = node_fields(1, offset.cast())?;
             if of[1] != 0 {
                 return Ok(-1);
             }
@@ -122,7 +122,7 @@ pub unsafe extern "C" fn sift_agg_topn_explain(
                 c"Sort Key".as_ptr()
             };
             c_try(|| {
-                ExplainPropertyList(prop, labels, es);
+                ExplainPropertyList(prop, labels.cast(), es);
                 if bound >= 0 {
                     ExplainPropertyInteger(c"Row Bound".as_ptr(), ptr::null(), bound, es);
                 } else if bound == -1 {
@@ -160,13 +160,13 @@ pub unsafe fn sift_agg_topn_tournament_keys_ok(spec: *const CSiftAggTopNSpec) ->
 }
 unsafe fn count_param(mut n: *const c_void) -> Result<*const c_void, SiftError> {
     if node_tag(n.cast()) == PWT_TAG_FUNCEXPR {
-        let ff = node_fields(4, n)?;
+        let ff = node_fields(4, n.cast())?;
         let fid = ff[0] as u32;
         if fid == PG_F_INT8_INT4 || fid == PG_F_INT8_INT2 {
-            n = list_nth_ptr(u64_p(ff[2]), 0);
+            n = list_nth_ptr(u64_p(ff[2]), 0).cast_const().cast();
         }
     }
-    if node_tag(n.cast()) == PWT_TAG_PARAM && node_fields(2, n)?[0] == PG_PARAM_EXTERN {
+    if node_tag(n.cast()) == PWT_TAG_PARAM && node_fields(2, n.cast())?[0] == PG_PARAM_EXTERN {
         Ok(n)
     } else {
         Ok(ptr::null())
@@ -177,13 +177,13 @@ unsafe fn count_ok(n: *const c_void) -> Result<bool, SiftError> {
         return Ok(true);
     }
     if node_tag(n.cast()) == PWT_TAG_CONST {
-        return Ok((node_fields(1, n)?[0] as u32) == INT8OID);
+        return Ok((node_fields(1, n.cast())?[0] as u32) == INT8OID);
     }
     let prm = unsafe { count_param(n)? };
     if prm.is_null() {
         return Ok(false);
     }
-    let pt = node_fields(2, prm)?[2] as u32;
+    let pt = node_fields(2, prm.cast())?[2] as u32;
     Ok(pt == INT8OID || pt == INT4OID || pt == INT2OID)
 }
 pub unsafe fn sift_agg_topn_count_value(
@@ -197,13 +197,13 @@ pub unsafe fn sift_agg_topn_count_value(
     unsafe {
         pwt_pg_entry(|| {
             if node_tag(n.cast()) == PWT_TAG_CONST {
-                let cf = node_fields(1, n)?;
+                let cf = node_fields(1, n.cast())?;
                 let isnull = cf[1] != 0;
                 *out = if isnull { 0 } else { cf[2] as i64 };
                 return Ok(!isnull);
             }
             let param = count_param(n)?;
-            let pf = node_fields(2, param)?;
+            let pf = node_fields(2, param.cast())?;
             let pid = pf[1];
             let ptype = pf[2] as u32;
             let prm = plan_op(1, &[p_u64(params), pid])?;
@@ -223,7 +223,7 @@ pub unsafe fn sift_agg_topn_count_value(
 }
 pub unsafe fn plan_rows(limit: *const c_void, offset: *const c_void) -> Result<f64, SiftError> {
     let lv = if !limit.is_null() && node_tag(limit.cast()) == PWT_TAG_CONST {
-        let lf = node_fields(1, limit)?;
+        let lf = node_fields(1, limit.cast())?;
         if lf[1] == 0 {
             (lf[2] as i64) as f64
         } else {
@@ -233,7 +233,7 @@ pub unsafe fn plan_rows(limit: *const c_void, offset: *const c_void) -> Result<f
         SIFT_AGG_PARAM_ROWS
     };
     let ov = if !offset.is_null() && node_tag(offset.cast()) == PWT_TAG_CONST {
-        let of = node_fields(1, offset)?;
+        let of = node_fields(1, offset.cast())?;
         if of[1] == 0 {
             (of[2] as i64) as f64
         } else {
@@ -248,7 +248,7 @@ unsafe fn outputs_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
     q: *const c_void,
 ) -> Result<bool, SiftError> {
-    let qf = node_fields(20, q)?;
+    let qf = node_fields(20, q.cast())?;
     let tl: *const c_void = u64_p(qf[2]);
     let sc: *mut c_void = u64_p(qf[3]);
     let n = list_len(tl.cast());
@@ -257,7 +257,7 @@ unsafe fn outputs_may_raise(
             let te = list_nth_ptr(tl.cast(), i);
             let tef = node_fields(8, te)?;
             let sref = tef[2] as u32;
-            if c_try(|| get_sortgroupref_clause_noerr(sref, sc))?.is_null()
+            if c_try(|| get_sortgroupref_clause_noerr(sref, sc.cast()))?.is_null()
                 && c_try(|| agg_planned_expr_may_raise(root, u64_p(tef[0])))?
             {
                 return Ok(true);
@@ -272,7 +272,7 @@ pub unsafe fn shape_ok(
 ) -> Result<bool, SiftError> {
     let rtf = node_fields(19, root.cast())?;
     let q: *const c_void = u64_p(rtf[0]);
-    let qf = node_fields(20, q)?;
+    let qf = node_fields(20, q.cast())?;
     let fl = qf[1];
     let sc: *const c_void = u64_p(qf[3]);
     let lc: *mut c_void = u64_p(qf[6]);
@@ -291,20 +291,20 @@ pub unsafe fn shape_ok(
             return Ok(false);
         }
         if node_tag(lc.cast()) == PWT_TAG_CONST {
-            let lcf = node_fields(1, lc)?;
+            let lcf = node_fields(1, lc.cast_const().cast())?;
             if lcf[1] != 0 || (lcf[2] as i64) <= 0 {
                 return Ok(false);
             }
         }
         if !lo.is_null() && node_tag(lo.cast()) == PWT_TAG_CONST {
-            let lof = node_fields(1, lo)?;
+            let lof = node_fields(1, lo.cast_const().cast())?;
             if lof[1] == 0 && (lof[2] as i64) < 0 {
                 return Ok(false);
             }
         }
         let lopt = ((fl >> 16) & 0xffff) as u32;
-        (*spec).limit = lc;
-        (*spec).offset = lo;
+        (*spec).limit = lc.cast();
+        (*spec).offset = lo.cast();
         (*spec).with_ties = lopt == PG_LIMIT_WITH_TIES;
         Ok(lopt == PG_LIMIT_COUNT || (*spec).with_ties)
     }
@@ -326,7 +326,7 @@ unsafe fn key_col(
     v: *const c_void,
     key: &mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
-    let vf = node_fields(0, v)?;
+    let vf = node_fields(0, v.cast())?;
     let vatt = vf[1] as i64 as i16;
     let vtype = vf[3] as u32;
     unsafe {
@@ -337,9 +337,9 @@ unsafe fn key_col(
             return Ok(sift_agg_exec::win::plan::topn_table_key_type_ok(vtype));
         }
         let slot = if vtype == TEXTOID || vtype == VARCHAROID {
-            c_try(|| sift_agg_input_add_text(&raw mut p.inp, v))?
+            c_try(|| sift_agg_input_add_text(&raw mut p.inp, v.cast()))?
         } else {
-            c_try(|| sift_agg_input_add_var(&raw mut p.inp, v))?
+            c_try(|| sift_agg_input_add_var(&raw mut p.inp, v.cast()))?
         };
         if slot < 0 {
             return Ok(false);
@@ -357,7 +357,7 @@ unsafe fn key_col(
 }
 unsafe fn json_doc(n: *const c_void, relid: u32) -> Result<bool, SiftError> {
     if node_tag(n.cast()) == PWT_TAG_VAR {
-        let vf = node_fields(0, n)?;
+        let vf = node_fields(0, n.cast())?;
         return Ok((vf[0] as u32) == relid
             && vf[2] == 0
             && (vf[1] as i64 as i16) > 0
@@ -370,7 +370,7 @@ unsafe fn json_member(n: *const c_void, relid: u32, fnoid: u32) -> Result<bool, 
         if node_tag(n.cast()) != PWT_TAG_OPEXPR {
             return Ok(false);
         }
-        let of = node_fields(3, n)?;
+        let of = node_fields(3, n.cast())?;
         if c_try(|| get_opcode(of[0] as u32))? != fnoid {
             return Ok(false);
         }
@@ -379,19 +379,19 @@ unsafe fn json_member(n: *const c_void, relid: u32, fnoid: u32) -> Result<bool, 
         if node_tag(a1.cast()) != PWT_TAG_CONST || node_fields(1, a1)?[1] != 0 {
             return Ok(false);
         }
-        json_doc(list_nth_ptr(args, 0), relid)
+        json_doc(list_nth_ptr(args, 0).cast_const().cast(), relid)
     }
 }
 unsafe fn uncast(n: *const c_void) -> Result<*const c_void, SiftError> {
     unsafe {
         let tag = node_tag(n.cast());
         if tag == PWT_TAG_RELABEL || tag == PWT_TAG_COERCEVIAIO {
-            return uncast(u64_p(node_fields(22, n)?[0]));
+            return uncast(u64_p(node_fields(22, n.cast())?[0]));
         }
         if tag != PWT_TAG_FUNCEXPR {
             return Ok(n);
         }
-        let ff = node_fields(4, n)?;
+        let ff = node_fields(4, n.cast())?;
         if ff[1] == PG_COERCE_EXPLICIT_CALL || (ff[0] as u32) >= PG_FIRST_NORMAL_OID {
             return Ok(n);
         }
@@ -402,7 +402,7 @@ unsafe fn uncast(n: *const c_void) -> Result<*const c_void, SiftError> {
                 return Ok(n);
             }
         }
-        uncast(list_nth_ptr(args, 0))
+        uncast(list_nth_ptr(args, 0).cast_const().cast())
     }
 }
 unsafe fn pg_reads_in_order(out: *const sift_abi::HostRelOptInfo) -> Result<bool, SiftError> {
@@ -410,15 +410,15 @@ unsafe fn pg_reads_in_order(out: *const sift_abi::HostRelOptInfo) -> Result<bool
     let n = list_len(plist.cast());
     for i in 0..n {
         let path = list_nth_ptr(plist.cast(), i);
-        let mut cur: *const c_void = path;
+        let mut cur: *const c_void = path.cast_const().cast();
         while matches!(
             node_tag(cur.cast()),
             PWT_TAG_PROJECTIONPATH | PWT_TAG_GATHERMERGEPATH
         ) {
-            cur = u64_p(node_fields(16, cur)?[3]);
+            cur = u64_p(node_fields(16, cur.cast())?[3]);
         }
         if node_tag(path.cast()) != PWT_TAG_CUSTOMPATH
-            && !sift_path_disabled(path)
+            && !sift_path_disabled(path.cast_const().cast())
             && node_tag(cur.cast()) != PWT_TAG_SORTPATH
         {
             return Ok(true);
@@ -427,7 +427,7 @@ unsafe fn pg_reads_in_order(out: *const sift_abi::HostRelOptInfo) -> Result<bool
     Ok(false)
 }
 unsafe fn json_key(p: &mut TopNPlan, sort: *mut c_void, k: usize) -> Result<bool, SiftError> {
-    let relid = node_fields(17, p.rel)?[0] as u32;
+    let relid = node_fields(17, p.rel.cast_const().cast())?[0] as u32;
     unsafe {
         let typid = c_try(|| exprType(sort.cast()))?;
         let unc = uncast(sort)?;
@@ -435,7 +435,8 @@ unsafe fn json_key(p: &mut TopNPlan, sort: *mut c_void, k: usize) -> Result<bool
             && !json_member(unc, relid, PG_F_JSONB_OBJECT_FIELD)?)
             || typid >= PG_FIRST_NORMAL_OID
             || c_try(|| contain_volatile_functions(sort.cast()))?
-            || (c_try(|| agg_planned_expr_may_raise(p.root, sort))? && pg_reads_in_order(p.out)?)
+            || (c_try(|| agg_planned_expr_may_raise(p.root, sort.cast()))?
+                && pg_reads_in_order(p.out)?)
         {
             return Ok(false);
         }
@@ -450,7 +451,7 @@ pub unsafe fn compile_keys(p: &mut TopNPlan) -> Result<bool, SiftError> {
     let qf = node_fields(20, u64_p(rtf[0]))?;
     let sc: *const c_void = u64_p(qf[3]);
     let tl: *mut c_void = u64_p(qf[2]);
-    let relid = node_fields(17, p.rel)?[0] as u32;
+    let relid = node_fields(17, p.rel.cast_const().cast())?[0] as u32;
     let n = list_len(sc.cast());
     unsafe {
         for i in 0..n {
@@ -458,7 +459,7 @@ pub unsafe fn compile_keys(p: &mut TopNPlan) -> Result<bool, SiftError> {
             let sf = node_fields(12, sgc)?;
             let sortop = sf[0] as u32;
             let nf = sf[1] != 0;
-            let sort = c_try(|| get_sortgroupclause_expr(sgc, tl))?;
+            let sort = c_try(|| get_sortgroupclause_expr(sgc.cast(), tl.cast()))?;
             let e = sift_strip_relabel(sort);
             let mut reverse = false;
             if c_try(|| get_equality_op_for_ordering_op(sortop, &raw mut reverse))? == 0 {
@@ -489,7 +490,7 @@ pub unsafe fn compile_keys(p: &mut TopNPlan) -> Result<bool, SiftError> {
                 } else {
                     ptr::null_mut()
                 };
-                if c_try(|| sift_agg_var_nonnull(p.root, p.rel, p.lead))? {
+                if c_try(|| sift_agg_var_nonnull(p.root, p.rel.cast(), p.lead.cast()))? {
                     p.spec.order[0].nulls_first = reverse;
                 }
             }
@@ -508,7 +509,7 @@ pub unsafe fn tlist_pos(
     for i in 0..n {
         let te = list_nth_ptr(tlist, i);
         let e: *const c_void = u64_p(node_fields(8, te)?[0]);
-        if (node_fields(0, e)?[1] as i64 as i32) == target {
+        if (node_fields(0, e.cast())?[1] as i64 as i32) == target {
             return Ok(i);
         }
     }
@@ -516,7 +517,7 @@ pub unsafe fn tlist_pos(
 }
 pub unsafe fn compile_outputs(p: &mut TopNPlan) -> Result<bool, SiftError> {
     let of = node_fields(18, p.out.cast())?;
-    let rf = node_fields(17, p.rel)?;
+    let rf = node_fields(17, p.rel.cast_const().cast())?;
     let inv_tag = fast_window_tag(0) as i32;
     unsafe {
         p.scan_tlist = c_try(|| sift_agg_scan_tlist(u64_p(of[1]), rf[0] as u32, inv_tag))?.cast();
@@ -524,7 +525,7 @@ pub unsafe fn compile_outputs(p: &mut TopNPlan) -> Result<bool, SiftError> {
         for i in 0..n {
             let te = list_nth_ptr(p.scan_tlist, i);
             let e: *const c_void = u64_p(node_fields(8, te)?[0]);
-            if (node_fields(0, e)?[1] as i64 as i16) <= 0 {
+            if (node_fields(0, e.cast())?[1] as i64 as i16) <= 0 {
                 return Ok(false);
             }
         }
@@ -543,7 +544,7 @@ pub unsafe fn compile_outputs(p: &mut TopNPlan) -> Result<bool, SiftError> {
     Ok(!p.scan_tlist.is_null())
 }
 pub unsafe fn compile_quals(p: &mut TopNPlan) -> Result<bool, SiftError> {
-    let rf = node_fields(17, p.rel)?;
+    let rf = node_fields(17, p.rel.cast_const().cast())?;
     let relid = rf[0] as u32;
     let bri: *mut sift_abi::PgList = u64_p(rf[7]);
     let n = list_len(bri);

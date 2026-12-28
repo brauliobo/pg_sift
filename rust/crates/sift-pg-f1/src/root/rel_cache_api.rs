@@ -51,7 +51,7 @@ pub(crate) unsafe fn col_gorder_chunks_impl(
                 Ok(())
             })();
             if !snap.is_null() {
-                crate::execution_kernels::sift_dir_free(snap);
+                crate::execution_kernels::sift_dir_free(snap.cast());
             }
             loop_res?;
             Ok(total)
@@ -74,7 +74,7 @@ pub unsafe fn col_pre_stats_impl(
                 .map_or(ptr::null_mut(), |e| e.cls[cls_i].pre)
         });
         if !existing.is_null() {
-            return Ok(existing);
+            return Ok(existing.cast_const().cast());
         }
         let sz = size_of::<SiftColPreStatsC>();
         let mut pre_buf = vec![0u8; sz];
@@ -86,10 +86,10 @@ pub unsafe fn col_pre_stats_impl(
             true,
             ptr::null_mut(),
             ptr::null_mut(),
-            pre_buf.as_mut_ptr().cast::<c_void>(),
+            pre_buf.as_mut_ptr().cast::<c_void>().cast(),
         );
         if !snap.is_null() {
-            crate::execution_kernels::sift_dir_free(snap);
+            crate::execution_kernels::sift_dir_free(snap.cast());
         }
         fold_r?;
         let _ = leaf_cache_entry(index, ptr::null())?;
@@ -105,10 +105,10 @@ pub unsafe fn col_pre_stats_impl(
             if let Some(e) = st.entries.get_mut(&key)
                 && e.cx == entry_cx
             {
-                e.cls[cls_i].pre = pre_ptr;
+                e.cls[cls_i].pre = pre_ptr.cast();
             }
         });
-        Ok(pre_ptr)
+        Ok(pre_ptr.cast_const().cast())
     }
 }
 unsafe fn col_index_meta_impl(
@@ -128,7 +128,7 @@ unsafe fn col_index_meta_impl(
                 Ok((ptr::null(), ptr::null()))
             };
             if !snap.is_null() {
-                crate::execution_kernels::sift_dir_free(snap);
+                crate::execution_kernels::sift_dir_free(snap.cast());
             }
             let (l0, l1) = lres?;
             if has_memo {
@@ -163,7 +163,7 @@ unsafe fn col_index_meta_impl(
                     Ok((ptr::null(), ptr::null()))
                 };
                 if !snap.is_null() {
-                    crate::execution_kernels::sift_dir_free(snap);
+                    crate::execution_kernels::sift_dir_free(snap.cast());
                 }
                 (meta, lr)
             }
@@ -221,7 +221,7 @@ pub unsafe fn col_leaf_fold_check_impl(
             .iter()
             .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
             .count() as i32;
-        crate::execution_kernels::sift_dir_free(snap);
+        crate::execution_kernels::sift_dir_free(snap.cast());
         let _ = leaf_cache_entry(index, ptr::null())?;
         let _ = col_pre_stats_impl(index, false)?;
         Ok((n, n, true))

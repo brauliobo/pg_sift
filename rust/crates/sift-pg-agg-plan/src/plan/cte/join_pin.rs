@@ -50,7 +50,7 @@ impl CteJoinPinHost for PgCteHost {
         let raises = body_may_raise(resolved.cast())?
             && !run_values_query_quiet_direct(
                 (q.raw) as usize as u64,
-                crate::plan::cte::leaf::p_list_slice(anc_list.cast::<c_void>()),
+                crate::plan::cte::leaf::p_list_slice(anc_list.cast::<c_void>().cast()),
             )?
             && !run_series_query_safe(self, q, PgPtr::new(anc_list))?;
         p_list_free(anc_list.cast());
@@ -74,8 +74,8 @@ impl CteJoinPinHost for PgCteHost {
         let stk = pg_list_from(parents_top.iter().copied())?
             .raw
             .cast::<c_void>();
-        let ok = checks::exact_bounded(top.raw.cast(), stk, cte.raw.cast())? != 0;
-        p_list_free(stk);
+        let ok = checks::exact_bounded(top.raw.cast(), stk.cast(), cte.raw.cast())? != 0;
+        p_list_free(stk.cast());
         Ok(ok)
     }
     fn series_nonempty(&mut self, body: PgPtr, outer: &[PgPtr]) -> Result<bool, SiftError> {
@@ -270,7 +270,7 @@ impl CteJoinPinHost for PgCteHost {
         Ok(())
     }
 }
-pub fn scan_origin_id_rs(rte: *mut c_void) -> i32 {
+pub fn scan_origin_id_rs(rte: *mut sift_abi::PgNode) -> i32 {
     if rte.is_null() {
         return -1;
     }

@@ -11,7 +11,7 @@ pub unsafe fn sift_f2_prune_preload_zones(
     rel: *mut HostRel,
     zones: *const CSiftColPrune,
     nzones: c_int,
-    part: *const c_void,
+    part: *const sift_abi::handles::SiftPart,
     zs: *const c_void,
     mut zone_by_leaf: *mut *mut SiftZone,
 ) -> *mut *mut SiftZone {
@@ -19,9 +19,9 @@ pub unsafe fn sift_f2_prune_preload_zones(
         if nzones <= 0 || zs.is_null() || part.is_null() {
             return zone_by_leaf;
         }
-        let (ncols, ng) = crate::abi_readers::part_hdr_dims(part);
+        let (ncols, ng) = crate::abi_readers::part_hdr_dims(part.cast());
         let expect_len = (u64::from(ncols)) * (u64::from(ng)) * (size_of::<SiftZone>() as u64);
-        if crate::abi_readers::sec_len(zs) != expect_len || ncols == 0 {
+        if crate::abi_readers::sec_len(zs.cast()) != expect_len || ncols == 0 {
             return zone_by_leaf;
         }
         if zone_by_leaf.is_null() {
@@ -51,10 +51,10 @@ pub unsafe fn sift_f2_prune_preload_zones(
             if sift_f2e_pg_part_read_sec(
                 rel,
                 part,
-                zs,
+                zs.cast(),
                 off,
                 leaf_bytes as u64,
-                buf.cast::<c_void>(),
+                buf.cast(),
                 SiftErrBuf::uninit_header().as_mut_ptr(),
             ) {
                 *zone_by_leaf.add(leaf) = buf;
@@ -69,7 +69,7 @@ pub struct SiftF2PruneExcludePartArgs {
     pub zones: *const CSiftColPrune,
     pub nzones: c_int,
     pub schema: *const SiftColSchema,
-    pub part: *const c_void,
+    pub part: *const sift_abi::handles::SiftPart,
     pub zs: *const c_void,
     pub zone_by_leaf: *const *const SiftZone,
     pub g: u32,
@@ -95,12 +95,12 @@ pub unsafe fn sift_f2_prune_exclude_part(
     let src = ZoneSrc {
         rel,
         pin: ptr::null_mut(),
-        part,
+        part: part.cast(),
         zs,
         zone_by_leaf,
     };
     unsafe {
-        any_zone_excludes(crate::scan::zones::AnyZoneExcludesArgs {
+        any_zone_excludes(AnyZoneExcludesArgs {
             src: &src,
             schema,
             zones,
@@ -117,7 +117,7 @@ pub struct SiftF2ZonesExcludePartArgs {
     pub rel: *mut HostRel,
     pub s: *const HostF2Scan,
     pub schema: *const SiftColSchema,
-    pub part: *const c_void,
+    pub part: *const sift_abi::handles::SiftPart,
     pub zs: *const c_void,
     pub zone_by_leaf: *const *const SiftZone,
     pub g: u32,
@@ -198,7 +198,7 @@ pub struct SiftF2ZonesFilterBatchArgs {
     pub rel: *mut HostRel,
     pub s: *const HostF2Scan,
     pub schema: *const SiftColSchema,
-    pub part: *const c_void,
+    pub part: *const sift_abi::handles::SiftPart,
     pub zs: *const c_void,
     pub zone_by_leaf: *const *const SiftZone,
     pub gids: *const u32,
@@ -235,12 +235,12 @@ pub unsafe fn sift_f2_zones_filter_batch(
         if excluded.is_null() {
             return ptr::null_mut();
         }
-        let (part_ncols, _part_ng) = crate::abi_readers::part_hdr_dims(part);
+        let (part_ncols, _part_ng) = crate::abi_readers::part_hdr_dims(part.cast());
         let cols = (*schema).cols;
         let src = ZoneSrc {
             rel,
             pin: ptr::null_mut(),
-            part,
+            part: part.cast(),
             zs,
             zone_by_leaf,
         };
@@ -293,14 +293,14 @@ pub unsafe fn sift_f2_zones_filter_batch(
                             bits &= bits - 1;
                             let g = *gids.add((base + j) as usize);
                             let zv = &*zl.add(g as usize);
-                            let nrows = crate::abi_readers::gds_nrows(gds, base + j);
-                            if sift_f2_exc_blocks_pred(ZonesExcBlocksPredArgs {
+                            let nrows = crate::abi_readers::gds_nrows(gds.cast(), base + j);
+                            if sift_f2_exc_blocks_pred(crate::scan::zones::ZonesExcBlocksPredArgs {
                                 rel,
                                 pin: ptr::null_mut(),
-                                part,
-                                def,
-                                p: p as *const _ as *const SiftColPred,
-                                exc,
+                                part: part.cast(),
+                                def: def.cast_const().cast(),
+                                p: (p as *const _ as *const SiftColPred).cast(),
+                                exc: exc.cast(),
                                 nexc,
                                 g,
                                 leaf,
@@ -338,7 +338,7 @@ pub unsafe fn sift_f2_zones_filter_batch(
                     continue;
                 }
                 let g = *gids.add((base + j) as usize);
-                let nrows = crate::abi_readers::gds_nrows(gds, base + j);
+                let nrows = crate::abi_readers::gds_nrows(gds.cast(), base + j);
                 for zi in 0..nzones as usize {
                     if !zone_admits(crate::scan::zones::ZoneAdmitsArgs {
                         src: &src,
@@ -363,7 +363,7 @@ pub unsafe fn sift_f2_zones_filter_batch(
 #[derive(Debug)]
 pub struct SiftF2SparsePreloadZonesArgs {
     pub rel: *mut HostRel,
-    pub part: *const c_void,
+    pub part: *const sift_abi::handles::SiftPart,
     pub zs: *const c_void,
     pub schema: *const SiftColSchema,
     pub preds: *const SiftColPred,
@@ -394,7 +394,7 @@ pub unsafe fn sift_f2_sparse_preload_zones(
         let src = ZoneSrc {
             rel,
             pin: ptr::null_mut(),
-            part,
+            part: part.cast(),
             zs,
             zone_by_leaf: ptr::null(),
         };
@@ -443,7 +443,7 @@ pub unsafe fn sift_f2_entry_meets_keys(e: *const c_void, ks: *const CSiftF2KeySe
         }
         let mut elo = [0u8; SIFT_BOUND_BYTES];
         let mut ehi = [0u8; SIFT_BOUND_BYTES];
-        crate::abi_readers::entry_key_bounds(e, elo.as_mut_ptr(), ehi.as_mut_ptr());
+        crate::abi_readers::entry_key_bounds(e.cast(), elo.as_mut_ptr(), ehi.as_mut_ptr());
         let hi_inf = ehi.iter().all(|&b| b == 0);
         let mut desc = CSiftPartDesc {
             part_gen: u64::MAX,

@@ -2,8 +2,9 @@ use crate::abi::agg::{CAggAcc, CSiftHugeBytes};
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::common::agg_col_class;
-use crate::consts::SIFT_AGG_MAX_DERIVE;
-use crate::consts::{SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT_DISTINCT};
+use crate::consts::{
+    SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT_DISTINCT, SIFT_AGG_MAX_DERIVE,
+};
 use crate::filter::pivot::CSiftFilterMasks;
 use crate::group::fast::{CSiftInlineKey16, CSiftWideBatch};
 use crate::group::lock::{CSiftLockSet, CSiftPackSpec};
@@ -170,7 +171,7 @@ pub struct CSiftAggGroup {
     pub tracked_group: u64,
     pub tracked_dist: u64,
     pub mt: CSiftMemTracker,
-    pub desc: *mut c_void,
+    pub desc: *mut sift_abi::PgTupleDesc,
     pub spilled: bool,
     pub may_overflow: bool,
     pub spill_overflow: bool,
@@ -185,7 +186,7 @@ pub struct CSiftAggGroup {
     pub dist_fused_put: Option<SiftAggDistFusedPutFn>,
     pub pkey: CSiftBytes,
     pub nfilters: c_int,
-    pub clause: *mut c_void,
+    pub clause: *mut crate::filter::eval::CSiftClause,
     pub fmasks: *mut CSiftFilterMasks,
     pub filter_cached: bool,
     pub filter_sliced: bool,

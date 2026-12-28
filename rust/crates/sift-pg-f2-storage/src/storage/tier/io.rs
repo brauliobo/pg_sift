@@ -13,7 +13,8 @@ use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::store::{TierScheme, parse_uri};
 use sift_f2_tier::wire::key_ok;
-use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::fs;
+use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
@@ -33,7 +34,7 @@ pub struct CTierRangeGet {
     pub key: *const c_char,
     pub off: u64,
     pub len: u64,
-    pub dst: *mut c_void,
+    pub dst: *mut u8,
 }
 const _: () = assert!(size_of::<CTierRangeGet>() == 32);
 /// C-ABI mirror of `SiftTierListing` (20496 bytes).
@@ -239,7 +240,7 @@ pub(crate) unsafe fn sift_tier_list_close(be: *mut CTierBackend, page: *mut CTie
 pub(crate) unsafe fn sift_rs_tier_file_put(
     be: *mut CTierBackend,
     key: *const c_char,
-    src: *const c_void,
+    src: *const u8,
     _sha256_hex: *const c_char,
     info: *mut CTierObjInfo,
     tier_err: *mut SiftTierErrC,
@@ -285,13 +286,14 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
                 return Ok(());
             }
         };
-        let total = sift_r3_tier_src_len(src);
+        let total = sift_r3_tier_src_len(src.cast());
         let mut buf = vec![0u8; SIFT_TIER_CHUNK.min(total.max(1)) as usize];
         let (mut off, mut rc) = (0u64, SIFT_TIER_OK);
         while off < total && rc == SIFT_TIER_OK {
             let n = SIFT_TIER_CHUNK.min(total - off);
             let mut eb = SiftErrBuf::default();
-            let st = sift_r3_tier_src_read_try(src, off, n, buf.as_mut_ptr().cast(), &mut eb);
+            let st =
+                sift_r3_tier_src_read_try(src.cast(), off, n, buf.as_mut_ptr().cast(), &mut eb);
             if st != SiftStatus::Ok {
                 drop(f);
                 let _ = fs::remove_file(&tmp_s);

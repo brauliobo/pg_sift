@@ -49,7 +49,7 @@ use crate::f2::cube::{
 };
 use crate::host::sift_host_current_mcxt;
 use core::cmp::Ordering;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering as AtomicOrd};

@@ -48,14 +48,9 @@ const _: () = {
 };
 unsafe extern "C" {
     fn sift_f2e_pg_pred_budget_default() -> usize;
-    fn sift_f2e_pg_icontains_utf8(
-        collid: u32,
-        needle: *const u8,
-        nlen: u32,
-        s: *const c_char,
-        len: u32,
-        err: *mut SiftErrBuf,
-    ) -> bool;
+}
+sift_pg_base::pg_extern! {
+    fn sift_f2e_pg_icontains_utf8(collid: u32, needle: *const u8, nlen: u32, s: *const c_char, len: u32, err: *mut SiftErrBuf) -> bool;
     fn sift_f2e_pg_ctype_is_c(collid: u32, err: *mut SiftErrBuf) -> bool;
 }
 use crate::proj::ctx_key::sift_f2e_pg_collation_deterministic;

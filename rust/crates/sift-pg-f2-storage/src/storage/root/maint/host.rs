@@ -45,7 +45,7 @@ impl Drop for PackLocksGuard {
             unsafe { f2e_pack_split_unlock(self.rel) };
         }
         if !self.guard.is_null() {
-            unsafe { f2e_pack_end(self.guard, self.comm) };
+            unsafe { f2e_pack_end(self.guard.cast(), self.comm) };
         }
     }
 }
@@ -426,28 +426,13 @@ pub(super) unsafe fn insp_col_stats_rs(
     }
 }
 unsafe extern "C" {
-    fn f2e_pack_publish(
-        rel: *mut HostRel,
-        updated: u64,
-        retired: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_pack_track(guard: *mut c_void, block: u32, err: *mut SiftErrBuf) -> SiftStatus;
-    fn f2e_pack_lock(
-        rel: *mut HostRel,
-        group: u64,
-        change: bool,
-        acquired: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_pack_begin(
-        rel: *mut HostRel,
-        split: bool,
-        guard: *mut *mut c_void,
-        locked: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_pack_end(guard: *mut c_void, committed: bool);
+    fn f2e_pack_end(guard: *mut sift_abi::handles::SiftUncommittedGuard, committed: bool);
     fn f2e_pack_split_unlock(rel: *mut HostRel);
     fn f2e_pack_unlock(rel: *mut HostRel, group: u64, change: bool);
+}
+sift_pg_base::pg_status! {
+    fn f2e_pack_publish(rel: *mut HostRel, updated: u64, retired: u64);
+    fn f2e_pack_track(guard: *mut c_void, block: u32);
+    fn f2e_pack_lock(rel: *mut HostRel, group: u64, change: bool, acquired: *mut bool);
+    fn f2e_pack_begin(rel: *mut HostRel, split: bool, guard: *mut *mut c_void, locked: *mut bool);
 }

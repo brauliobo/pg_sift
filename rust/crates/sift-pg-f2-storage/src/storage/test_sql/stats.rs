@@ -7,12 +7,12 @@ use crate::f2::storage::test_sql::common::{
     partentry_disk_tail_blk, read_all_partitions,
 };
 use crate::f2::storage::test_sql::host::{
-    BUF_LOCK_EXCL, BUF_LOCK_SHARE, BufPin, F2tCall, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL,
-    LOCK_SHARE, REL_CLOSE_INDEX, REL_CLOSE_TABLE, REL_OPEN_PG_INDEX, REL_OPEN_PG_TABLE, RelGuard,
-    SqlRet, arg_bool, arg_bytes, arg_i32, arg_i64, arg_oid, check_st, d_bool, d_i32, d_i64,
-    datum_record, datum_record_i64s, datum_text, err_msg, host_call, pg_usage, pg_xact_ctx,
-    rel_info,
+    BUF_LOCK_EXCL, BUF_LOCK_SHARE, BufPin, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, LOCK_SHARE,
+    REL_CLOSE_INDEX, REL_CLOSE_TABLE, REL_OPEN_PG_INDEX, REL_OPEN_PG_TABLE, RelGuard, SqlRet,
+    arg_bool, arg_bytes, arg_i32, arg_i64, arg_oid, check_st, d_bool, d_i32, d_i64, datum_record,
+    datum_record_i64s, datum_text, err_msg, pg_usage, pg_xact_ctx, rel_info,
 };
+use crate::f2::storage::test_sql::requests;
 use crate::host::{sift_rs_r3_cache_discard_all, sift_rs_r3_part_lock_acquire};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
@@ -137,19 +137,19 @@ fn lock_compact() -> std::sync::MutexGuard<'static, CompactTotals> {
         Err(p) => p.into_inner(),
     }
 }
-fn read_stage_stat(stage: *const c_void, idx: usize) -> i64 {
+fn read_stage_stat(stage: *const CStageStats, idx: usize) -> i64 {
     if stage.is_null() {
         return 0;
     }
-    let st = unsafe { &*stage.cast::<CStageStats>() };
+    let st = unsafe { &*stage };
     st.vals[idx].load(Ordering::Relaxed) as i64
 }
 fn set_unique_stats_locked(bs: &mut BuildStats, stage: *const c_void, failed: bool) {
-    bs.unique_stats[0] = read_stage_stat(stage, 10);
-    bs.unique_stats[1] = read_stage_stat(stage, 11);
-    bs.unique_stats[2] = read_stage_stat(stage, 12);
+    bs.unique_stats[0] = read_stage_stat(stage.cast(), 10);
+    bs.unique_stats[1] = read_stage_stat(stage.cast(), 11);
+    bs.unique_stats[2] = read_stage_stat(stage.cast(), 12);
     bs.unique_stats[3] = if failed {
-        read_stage_stat(stage, 13)
+        read_stage_stat(stage.cast(), 13)
     } else {
         0
     };
@@ -166,9 +166,11 @@ pub unsafe extern "C" fn sift_f2_build_stats_reset() {
 pub unsafe extern "C" fn sift_f2_build_stats_monotonic() {
     lock_build().sample_monotonic = true;
 }
-pub unsafe extern "C" fn sift_f2_build_unique_stats_error(stage: *const c_void) {
+pub unsafe extern "C" fn sift_f2_build_unique_stats_error(
+    stage: *const sift_abi::handles::SiftF2StageStats,
+) {
     let mut bs = lock_build();
-    set_unique_stats_locked(&mut bs, stage, true);
+    set_unique_stats_locked(&mut bs, stage.cast(), true);
 }
 pub fn sift_f2_build_set_derived_parts(partitions: i32, parts_written: i32) {
     let mut bs = lock_build();
@@ -184,26 +186,26 @@ pub fn sift_f2_build_set_derived_workers(workers_launched: i32) {
     lock_build().workers_launched = workers_launched;
 }
 pub unsafe extern "C" fn sift_f2_build_set_stats(
-    stage: *const c_void,
+    stage: *const sift_abi::handles::SiftF2StageStats,
     partitions: i32,
     parts_written: i32,
     workers_launched: i32,
 ) {
     let mut bs = lock_build();
-    set_unique_stats_locked(&mut bs, stage, false);
-    bs.ambuild_temp_bytes = read_stage_stat(stage, 2);
-    bs.ambuild_temp_files = read_stage_stat(stage, 3);
+    set_unique_stats_locked(&mut bs, stage.cast(), false);
+    bs.ambuild_temp_bytes = read_stage_stat(stage.cast(), 2);
+    bs.ambuild_temp_files = read_stage_stat(stage.cast(), 3);
     bs.partitions = partitions;
     bs.parts_written = parts_written;
     bs.workers_launched = workers_launched;
-    bs.peak_stage_bytes = read_stage_stat(stage, 1);
-    bs.spilled_slices = read_stage_stat(stage, 4);
-    bs.buf_file_seeks = read_stage_stat(stage, 5);
-    bs.chunks_encoded = read_stage_stat(stage, 6);
-    bs.chunks_decoded = read_stage_stat(stage, 7);
-    bs.evictions = read_stage_stat(stage, 8);
-    bs.reduce_passes = read_stage_stat(stage, 9);
-    bs.first_claim = read_stage_stat(stage, 14) as i32;
+    bs.peak_stage_bytes = read_stage_stat(stage.cast(), 1);
+    bs.spilled_slices = read_stage_stat(stage.cast(), 4);
+    bs.buf_file_seeks = read_stage_stat(stage.cast(), 5);
+    bs.chunks_encoded = read_stage_stat(stage.cast(), 6);
+    bs.chunks_decoded = read_stage_stat(stage.cast(), 7);
+    bs.evictions = read_stage_stat(stage.cast(), 8);
+    bs.reduce_passes = read_stage_stat(stage.cast(), 9);
+    bs.first_claim = read_stage_stat(stage.cast(), 14) as i32;
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_note(
@@ -310,12 +312,8 @@ pub fn sql_partition_lock(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
         };
         check_st(st, &eb)?;
     } else {
-        let mut c = F2tCall::default()
-            .p(0, rel.raw())
-            .with_i([4])
-            .with_u([part_id, second])
-            .with_b([true]);
-        host_call(28, &mut c)?;
+        let mut c = sift_pg_base::req!(requests::Lock; relation: (rel.raw()).cast(), action: 4, database: part_id, oid: second, held: true);
+        c.call()?;
     }
     Ok(SqlRet::bool(true))
 }
@@ -323,10 +321,8 @@ pub fn sql_partition_lock_tag(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sql
     let relid = arg_oid(fcinfo, 0)?;
     let part_id = arg_i64(fcinfo, 1)? as u64;
     let db_id = pg_xact_ctx(0)?.db_id;
-    let mut c = F2tCall::default()
-        .with_i([5, i64::from(SIFT_PART_CHANGE)])
-        .with_u([u64::from(db_id), u64::from(relid), part_id]);
-    host_call(28, &mut c)?;
+    let mut c = sift_pg_base::req!(requests::Lock; action: 5, key: i64::from(SIFT_PART_CHANGE), database: u64::from(db_id), oid: u64::from(relid), block: part_id);
+    c.call()?;
     Ok(SqlRet::Void)
 }
 pub fn sql_l0_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -341,40 +337,39 @@ pub fn sql_l0_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
     Ok(SqlRet::Datum(datum_record_i64s(fcinfo, &vals)?))
 }
 pub fn sql_l0_plan_probe(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    unsafe {
-        let rel = open_idx_share_nolock(fcinfo)?;
-        let cx = pg_xact_ctx(0)?.cur_cx;
-        let mut c = F2tCall::default().ptrs((rel.raw(), cx));
-        host_call(113, &mut c)?;
-        let mut plan = c.p[2];
-        let mut hc = F2tCall::default().ptrs((rel.raw(), plan, cx));
-        host_call(114, &mut hc)?;
-        let before = hc.b[0];
-        plan = hc.p[1];
-        let version = (*plan.cast::<CPlanSnapshotHead>()).manifest_version;
-        let io0 = pg_usage()?;
-        hc.p[1] = plan;
-        host_call(114, &mut hc)?;
-        plan = hc.p[1];
-        let io1 = pg_usage()?;
-        let blocks = (io1.shared_blks_hit - io0.shared_blks_hit)
-            + (io1.shared_blks_read - io0.shared_blks_read);
-        let lock_key = arg_i64(fcinfo, 1)?;
-        if lock_key != 0 {
-            let mut lc = F2tCall::default().with_i([0, lock_key]);
-            host_call(28, &mut lc)?;
-        }
-        hc.p[1] = plan;
-        host_call(114, &mut hc)?;
-        let after = hc.b[0];
-        plan = hc.p[1];
-        let version_after = (*plan.cast::<CPlanSnapshotHead>()).manifest_version;
-        SqlRet::text(&format!(
-            "{}|{version}|{}|{version_after}|{blocks}",
-            i32::from(before),
-            i32::from(after)
-        ))
+    let rel = open_idx_share_nolock(fcinfo)?;
+    let cx = pg_xact_ctx(0)?.cur_cx;
+    let mut c =
+        sift_pg_base::req!(requests::PlanCache; relation: (rel.raw()).cast(), context: (cx).cast());
+    c.call()?;
+    let mut plan = c.plan;
+    let mut hc = sift_pg_base::req!(requests::HasLevelZero; relation: (rel.raw()).cast(), plan: (plan).cast(), context: (cx).cast());
+    hc.call()?;
+    let before = hc.found;
+    plan = hc.plan;
+    let version = unsafe { (*plan.cast::<CPlanSnapshotHead>()).manifest_version };
+    let io0 = pg_usage()?;
+    hc.plan = plan;
+    hc.call()?;
+    plan = hc.plan;
+    let io1 = pg_usage()?;
+    let blocks =
+        (io1.shared_blks_hit - io0.shared_blks_hit) + (io1.shared_blks_read - io0.shared_blks_read);
+    let lock_key = arg_i64(fcinfo, 1)?;
+    if lock_key != 0 {
+        let mut lc = sift_pg_base::req!(requests::Lock; action: 0, key: lock_key);
+        lc.call()?;
     }
+    hc.plan = plan;
+    hc.call()?;
+    let after = hc.found;
+    plan = hc.plan;
+    let version_after = unsafe { (*plan.cast::<CPlanSnapshotHead>()).manifest_version };
+    SqlRet::text(&format!(
+        "{}|{version}|{}|{version_after}|{blocks}",
+        i32::from(before),
+        i32::from(after)
+    ))
 }
 pub fn sql_tail_snapshot(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
@@ -408,8 +403,8 @@ pub fn sql_tail_read(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     let mut vb = [0u8; 8];
     vb.copy_from_slice(&raw[esz..esz + 8]);
     let version = u64::from_ne_bytes(vb);
-    let mut sc = F2tCall::default();
-    host_call(85, &mut sc)?;
+    let sc = requests::AttachStandby;
+    sc.call()?;
     let view = part_tail_read_rs(rel.raw(), &entry, at_ver.then_some(version))?;
     Ok(SqlRet::bool(view.pd_head != INVALID_BLOCK_NUMBER))
 }
@@ -443,8 +438,8 @@ pub fn sql_hold_track_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
         LOCK_ACCESS_SHARE,
     )?;
     let _buf = BufPin::read(rel.raw(), 2, 0, BUF_LOCK_EXCL)?;
-    let mut c = F2tCall::default().with_i([1, arg_i64(fcinfo, 1)?]);
-    host_call(28, &mut c)?;
+    let mut c = sift_pg_base::req!(requests::Lock; action: 1, key: arg_i64(fcinfo, 1)?);
+    c.call()?;
     Ok(SqlRet::Void)
 }
 fn track_read_us(index: *mut HostRel, heap: *mut HostRel) -> Result<i64, SiftError> {
@@ -492,10 +487,8 @@ pub fn sql_track_read(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         let meta = col_meta_read(index.raw())?;
         let mut timings = [0i64; 9];
         for slot in &mut timings {
-            let mut pc = F2tCall::default()
-                .p(0, index.raw())
-                .with_u([u64::from(meta.track_witness), u64::from(meta.track_xid)]);
-            host_call(44, &mut pc)?;
+            let mut pc = sift_pg_base::req!(requests::SetProbed; relation: (index.raw()).cast(), generation: u64::from(meta.track_witness), xid: u64::from(meta.track_xid));
+            pc.call()?;
             *slot = track_read_us(index.raw(), heap.raw())?;
         }
         timings.sort_unstable();
@@ -508,39 +501,36 @@ pub fn sql_track_read(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     Ok(SqlRet::i64(us))
 }
 pub fn sql_pend_loop(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    unsafe {
-        let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-        let (entry, _) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
-        let pd_head = part_pd_head_rs(rel.raw(), &entry)?;
-        if pd_head == INVALID_BLOCK_NUMBER {
-            let pid = arg_i64(fcinfo, 1)?;
-            return Err(err_msg(format!("partition {pid} has no pending deletes")));
-        }
-        let (mut pages, mut last) = (1i32, pd_head);
-        loop {
-            let pin = BufPin::read(rel.raw(), 0, last, BUF_LOCK_SHARE)?;
-            let next = (*pin.data.cast::<CPendDelPageHead>()).next_blk;
-            drop(pin);
-            if next == INVALID_BLOCK_NUMBER {
-                break;
-            }
-            last = next;
-            pages += 1;
-        }
-        let pin = BufPin::read(rel.raw(), 0, last, BUF_LOCK_EXCL)?;
-        let mut xc = F2tCall::default()
-            .p(0, rel.raw())
-            .with_i([0, pin.into_buf()]);
-        host_call(24, &mut xc)?;
-        (*xc.p[3].cast::<CPendDelPageHead>()).next_blk = pd_head;
-        xc.i[0] = 1;
-        xc.b[0] = true;
-        host_call(24, &mut xc)?;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_rs_r3_cache_discard_all(&mut eb);
-        check_st(st, &eb)?;
-        Ok(SqlRet::i32(pages))
+    let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+    let (entry, _) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
+    let pd_head = part_pd_head_rs(rel.raw(), &entry)?;
+    if pd_head == INVALID_BLOCK_NUMBER {
+        let pid = arg_i64(fcinfo, 1)?;
+        return Err(err_msg(format!("partition {pid} has no pending deletes")));
     }
+    let mut pages = 1i32;
+    let mut last = pd_head;
+    loop {
+        let pin = BufPin::read(rel.raw(), 0, last, BUF_LOCK_SHARE)?;
+        let next = unsafe { (*pin.data.cast::<CPendDelPageHead>()).next_blk };
+        drop(pin);
+        if next == INVALID_BLOCK_NUMBER {
+            break;
+        }
+        last = next;
+        pages += 1;
+    }
+    let pin = BufPin::read(rel.raw(), 0, last, BUF_LOCK_EXCL)?;
+    let mut xc = sift_pg_base::req!(requests::PageUpdate; relation: (rel.raw()).cast(), mode: 0, buffer: pin.into_buf());
+    xc.call()?;
+    unsafe { (*xc.data.cast::<CPendDelPageHead>()).next_blk = pd_head };
+    xc.mode = 1;
+    xc.seal = true;
+    xc.call()?;
+    let mut eb = SiftErrBuf::zero();
+    let st = unsafe { sift_rs_r3_cache_discard_all(&mut eb) };
+    check_st(st, &eb)?;
+    Ok(SqlRet::i32(pages))
 }
 pub fn sql_poke_sealed(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
@@ -569,11 +559,9 @@ pub fn sql_poke_sealed(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
 }
 pub fn sql_unique_partial_insert(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let (index, heap) = open_index_and_heap(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let mut c = F2tCall::default()
-        .ptrs((index.raw(), heap.raw()))
-        .with_i([i64::from(arg_i32(fcinfo, 1)?)]);
-    host_call(29, &mut c)?;
-    let returned = c.b[0];
+    let mut c = sift_pg_base::req!(requests::Insert; index: (index.raw()).cast(), heap: (heap.raw()).cast(), value: i64::from(arg_i32(fcinfo, 1)?));
+    c.call()?;
+    let returned = c.unique;
     let staged = unsafe { sift_stage_rows(index.raw()) };
     SqlRet::text(&format!(
         "{} {staged}",
@@ -592,13 +580,11 @@ pub fn sql_part_stream_abort_holdoff(
     )?;
     let caller = arg_i32(fcinfo, 1)? as u32;
     let info = rel_info(rel.raw(), false)?;
-    let mut c = F2tCall::default()
-        .p(0, rel.raw())
-        .with_u([u64::from(info.nblocks), u64::from(caller)]);
-    host_call(27, &mut c)?;
+    let mut c = sift_pg_base::req!(requests::AbortStream; relation: (rel.raw()).cast(), block: u64::from(info.nblocks), holdoff: u64::from(caller));
+    c.call()?;
     SqlRet::text(&format!(
         "{} {}",
         if info.local_bufs { "local" } else { "shared" },
-        c.u[0] as u32
+        c.block as u32
     ))
 }

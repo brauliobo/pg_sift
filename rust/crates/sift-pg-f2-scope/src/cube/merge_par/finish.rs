@@ -3,7 +3,8 @@ use super::stitch::{
     rebind_one_cube, stitch_descs, stitch_excl, stitch_l1_nodes, stitch_roots_and_topk,
 };
 use super::*;
-use sift_pg_base::zero::FromZeros;
+use crate::scope::store::spill_handoff::CSiftHandoffReader;
+use core::mem::MaybeUninit;
 struct StitchTarget {
     pay: (u64, u64),
     dst_wr: *mut crate::cube::abi::SiftScopeWriteC,
@@ -60,12 +61,8 @@ unsafe fn append_pod_and_inc<T>(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let res = sift_rs_f2a_scpool_append(
-            pool,
-            ptr::from_ref(val).cast::<c_void>(),
-            size_of::<T>() as u64,
-            err,
-        );
+        let res =
+            sift_rs_f2a_scpool_append(pool, ptr::from_ref(val).cast(), size_of::<T>() as u64, err);
         if res.is_ok() {
             *count += 1;
         }
@@ -169,7 +166,7 @@ unsafe fn stitch_opt_shard(
                     hr,
                     ft.topk_off + topk_pos,
                     u64::from(tlen),
-                    topk_buf.as_mut_ptr().cast::<c_void>(),
+                    topk_buf.as_mut_ptr().cast(),
                     err,
                 ));
             }
@@ -333,7 +330,7 @@ unsafe fn stitch_opt_shard(
                 db.off = new_off;
                 crate::try_status!(sift_rs_f2a_scpool_append(
                     info.excl_db_pool.cast::<SiftScopePoolC>(),
-                    ptr::from_ref(&db).cast::<c_void>(),
+                    ptr::from_ref(&db).cast(),
                     dsz,
                     err,
                 ));
@@ -345,9 +342,32 @@ unsafe fn stitch_opt_shard(
 }
 pub(crate) struct ParStitchCtx {
     plan: *mut SiftScopeParMergePlanC,
-    fs: *mut c_void,
+    fs: *mut sift_abi::PgSharedFileSet,
     prefix: *const c_char,
     shm: *mut c_char,
+}
+impl ParStitchCtx {
+    unsafe fn close_shard(
+        &self,
+        plan: &mut SiftScopeParMergePlanC,
+        idx: u32,
+        reader: *mut CSiftHandoffReader,
+        name: &ShardNameBuf,
+        status: SiftStatus,
+        err: *mut SiftErrBuf,
+    ) {
+        let i = idx as usize;
+        unsafe {
+            sift_f2a_handoff_reader_close(reader);
+            if status.is_ok() && plan.shard_len[i].disk_len > 0 {
+                let _ = sift_f2a_handoff_delete_file(self.fs, name.as_ptr().cast(), err);
+            }
+            let slot = core::mem::take(&mut plan.shard_slot[i]);
+            if slot != 0 {
+                sift_f2a_par_plan_slot_release(plan, i32::from(slot) - 1);
+            }
+        }
+    }
 }
 pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
     job: *const SiftScopeMergeJobC,
@@ -380,10 +400,10 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
         if !jr.await_ranges.is_null() {
             crate::try_status!(sift_f2a_merge_job_await_ranges(job, err));
         }
-        let mut info: SiftEmitStreamStitchC = FromZeros::new_zeroed();
+        let mut info = MaybeUninit::<SiftEmitStreamStitchC>::zeroed();
         let info = {
-            sift_emit_stream_stitch_info(st, &raw mut info);
-            info
+            sift_emit_stream_stitch_info(st, info.as_mut_ptr());
+            info.assume_init()
         };
         let mut io_buf = vec![0u8; SHARD_IO_BUF];
         let mut topk_buf = Vec::new();
@@ -394,16 +414,16 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
             if slen.raw_len == 0 {
                 continue;
             }
-            let mut slot = i32::from(plan.shard_slot[idx as usize]) - 1;
+            let slot = i32::from(plan.shard_slot[idx as usize]) - 1;
             let slot_shm = if slot >= 0 && !ctx.shm.is_null() {
                 ctx.shm.add((slot as usize) * (plan.pool_slot_cap as usize))
             } else {
                 ptr::null_mut()
             };
             let name = format_shard_name(ctx.prefix, idx);
-            let mut hr = [0u64; 182];
+            let mut hr = MaybeUninit::<CSiftHandoffReader>::zeroed();
             let mut sres = sift_f2a_handoff_reader_open(
-                hr.as_mut_ptr().cast::<c_void>(),
+                hr.as_mut_ptr(),
                 slot_shm,
                 slen,
                 ctx.fs,
@@ -420,10 +440,10 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
             let mut ft = SiftParShardFooterC::default();
             if sres.is_ok() {
                 sres = sift_f2a_handoff_read(
-                    hr.as_mut_ptr().cast::<c_void>(),
+                    hr.as_mut_ptr().cast(),
                     slen.raw_len - ftsz,
                     ftsz,
-                    ptr::from_mut(&mut ft).cast::<c_void>(),
+                    ptr::from_mut(&mut ft).cast(),
                     err,
                 );
             }
@@ -436,7 +456,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                 sres = sift_f2a_par_stitch_hook(idx, &info, err);
                 if sres.is_ok() {
                     sres = stitch_l1_nodes(StitchL1NodesArgs {
-                        hr: hr.as_mut_ptr().cast::<c_void>(),
+                        hr: hr.as_mut_ptr().cast(),
                         ft: &ft,
                         st,
                         info: &info,
@@ -450,7 +470,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                 if sres.is_ok() {
                     mm_byte_base = (*info.mm_wr).len;
                     sres = shard_copy_to_write(
-                        hr.as_mut_ptr().cast::<c_void>(),
+                        hr.as_mut_ptr().cast(),
                         ft.mm_off,
                         ft.mm_len,
                         info.mm_wr,
@@ -462,7 +482,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                     let opt = sift_emit_stream_opt(st);
                     if !opt.is_null() {
                         sres = stitch_opt_shard(StitchOptShardArgs {
-                            hr: hr.as_mut_ptr().cast::<c_void>(),
+                            hr: hr.as_mut_ptr().cast(),
                             raw_len: slen.raw_len,
                             ft: &ft,
                             st,
@@ -481,7 +501,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                             let base = (*info.l2_wr).len;
                             if sres.is_ok() {
                                 sres = shard_copy_to_write(
-                                    hr.as_mut_ptr().cast::<c_void>(),
+                                    hr.as_mut_ptr().cast(),
                                     ft.l2_off,
                                     ft.l2_len,
                                     info.l2_wr,
@@ -495,7 +515,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                         };
                         if sres.is_ok() {
                             sres = stitch_roots_and_topk(StitchRootsAndTopkArgs {
-                                hr: hr.as_mut_ptr().cast::<c_void>(),
+                                hr: hr.as_mut_ptr().cast(),
                                 ft: &ft,
                                 st,
                                 info: &info,
@@ -508,7 +528,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                         }
                         if sres.is_ok() && info.has_time {
                             let (year_base, day_base) = ((*info.year_wr).len, (*info.day_wr).len);
-                            let hr_p = hr.as_mut_ptr().cast::<c_void>();
+                            let hr_p = hr.as_mut_ptr().cast();
                             let y_off = offset_of!(SiftScopeYearCellC, cube_off);
                             let d_off = offset_of!(SiftScopeDayBlockEntryC, off);
                             let year_tgt = StitchTarget::new(
@@ -546,7 +566,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                         }
                         if sres.is_ok() && info.has_excl {
                             sres = stitch_excl(
-                                hr.as_mut_ptr().cast::<c_void>(),
+                                hr.as_mut_ptr().cast(),
                                 &ft,
                                 &info,
                                 key_ord_base,
@@ -557,16 +577,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                     }
                 }
             }
-            sift_f2a_handoff_reader_close(hr.as_mut_ptr().cast::<c_void>());
-            if sres.is_ok() && slen.disk_len > 0 {
-                let _ = sift_f2a_handoff_delete_file(ctx.fs, name.as_ptr().cast::<c_char>(), err);
-            }
-            if slot >= 0 {
-                plan.shard_slot[idx as usize] = 0;
-                sift_f2a_par_plan_slot_release(ctx.plan, slot);
-                slot = -1;
-            }
-            let _ = slot;
+            ctx.close_shard(plan, idx, hr.as_mut_ptr(), &name, sres, err);
             crate::try_status!(sres);
             if !jr.range_done.is_null() {
                 crate::try_status!(sift_f2a_merge_job_range_done(job, err));
@@ -583,17 +594,17 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
 }
 pub unsafe fn sift_rs_f2a_par_stitch_members(
     out: *mut SiftScopeWriteC,
-    arg: *mut c_void,
+    arg: *mut ParStitchCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (ctx, plan) = unsafe {
         sift_f2a_phase_visit_merge_par(1);
-        let c = &*arg.cast::<ParStitchCtx>();
+        let c = &*arg;
         (c, &mut *c.plan)
     };
-    let mut eo: EmOutC = FromZeros::new_zeroed();
-    crate::try_status!(unsafe { sift_rs_f2a_em_out_init(&raw mut eo, out, err) });
-    let eo = &mut eo;
+    let mut eo = MaybeUninit::<EmOutC>::zeroed();
+    crate::try_status!(unsafe { sift_rs_f2a_em_out_init(eo.as_mut_ptr(), out, err) });
+    let eo = unsafe { eo.assume_init_mut() };
     let read_cb = sift_f2a_handoff_read_cb();
     let mut status = SiftStatus::Ok;
     for i in 0..plan.em_ranges {
@@ -613,10 +624,10 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
             ptr::null_mut()
         };
         let name = format_shard_name(ctx.prefix, idx);
-        let mut hr = [0u64; 182];
+        let mut hr = MaybeUninit::<CSiftHandoffReader>::zeroed();
         status = unsafe {
             sift_f2a_handoff_reader_open(
-                hr.as_mut_ptr().cast::<c_void>(),
+                hr.as_mut_ptr(),
                 slot_shm,
                 slen,
                 ctx.fs,
@@ -630,19 +641,12 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
                 len: slen.raw_len,
                 off: 0,
                 read: read_cb,
-                arg: hr.as_mut_ptr().cast::<c_void>(),
+                arg: hr.as_mut_ptr().cast(),
             };
             status = unsafe { sift_rs_f2a_em_stitch(eo, &sec, err) };
         }
         unsafe {
-            sift_f2a_handoff_reader_close(hr.as_mut_ptr().cast::<c_void>());
-            if status.is_ok() && slen.disk_len > 0 {
-                let _ = sift_f2a_handoff_delete_file(ctx.fs, name.as_ptr().cast::<c_char>(), err);
-            }
-            if slot >= 0 {
-                plan.shard_slot[idx as usize] = 0;
-                sift_f2a_par_plan_slot_release(ctx.plan, slot);
-            }
+            ctx.close_shard(plan, idx, hr.as_mut_ptr(), &name, status, err);
         }
         if !status.is_ok() {
             break;
@@ -651,7 +655,7 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
     if status.is_ok() {
         status = unsafe { sift_rs_f2a_em_out_finish(eo, err) };
     }
-    let mut eb_f = SiftErrBuf::default();
+    let mut eb_f = SiftErrBuf::zero();
     let st_f = unsafe { sift_rs_f2a_em_out_free(eo, if status.is_ok() { err } else { &mut eb_f }) };
     crate::try_status!(status);
     st_f
@@ -667,7 +671,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
     unsafe {
         let mut ctx = ParStitchCtx {
             plan,
-            fs,
+            fs: fs.cast(),
             prefix,
             shm,
         };
@@ -681,7 +685,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
             ptr::null_mut(),
             shards_cb,
             if has_em { members_cb } else { ptr::null() },
-            ptr::from_mut(&mut ctx).cast::<c_void>(),
+            ptr::from_mut(&mut ctx).cast(),
             err,
         )
     }

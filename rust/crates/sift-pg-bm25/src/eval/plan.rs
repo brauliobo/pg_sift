@@ -240,7 +240,7 @@ unsafe fn resolve_leaf(
                 over = true;
                 hit_plan = true;
             } else {
-                p.exp_used += added.min(i64::from(rem)) as i32;
+                p.exp_used += added.min(i64::from(rem)) as c_int;
             }
         }
         if over
@@ -279,7 +279,7 @@ unsafe fn phrase_prepare(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<(), 
                     }
                 }
                 if !seen[lf] && ph.required {
-                    *p.pleaf.add(p.npleaf as usize) = lf as i32;
+                    *p.pleaf.add(p.npleaf as usize) = lf as c_int;
                     p.npleaf += 1;
                 }
                 seen[lf] |= ph.required;
@@ -384,7 +384,7 @@ pub struct SiftRsR3PlanBindArgs {
     pub queries: *mut *mut CSiftQuery,
     pub nqueries: c_int,
     pub flags: c_int,
-    pub shared: *const c_void,
+    pub shared: *const CSharedBind,
     pub bridge: *const CSiftTidBridge,
     pub out: *mut *mut CSiftPlan,
     pub err: *mut SiftErrBuf,
@@ -454,7 +454,7 @@ pub unsafe fn sift_rs_r3_plan_bind(
         p.capped = (flags & SIFT_BIND_CAPPED) != 0;
         p.no_reads = (flags & SIFT_BIND_NO_READS) != 0;
         p.scoring = (flags & SIFT_BIND_SCORE) != 0;
-        let mut seg_p: *mut c_void = ptr::null_mut();
+        let mut seg_p = core::ptr::null_mut();
         let status = pg_alloc(
             mcxt,
             (p.nsegs.max(1) as usize) * size_of::<*mut CSiftSegment>(),
@@ -473,7 +473,7 @@ pub unsafe fn sift_rs_r3_plan_bind(
             *p.seg.add(s) = seg;
         }
         if !shared.is_null() {
-            let h = &*shared.cast::<CSharedBind>();
+            let h = &*shared;
             p.seg_ndocs = h.seg_ndocs;
             p.seg_sum_dl = h.seg_sum_dl;
         } else {
@@ -594,7 +594,7 @@ pub unsafe fn sift_rs_r3_plan_bind(
             return status;
         }
         if p.scoring && p.complement {
-            let mut pos_raw: *mut c_void = ptr::null_mut();
+            let mut pos_raw = core::ptr::null_mut();
             let status = pg_alloc(
                 mcxt,
                 (p.nleaves.max(1) as usize) * size_of::<*mut CEvalNode>(),
@@ -615,13 +615,13 @@ pub unsafe fn sift_rs_r3_plan_bind(
                         value,
                         en_make(p, EN_LEAF, 0, ptr::null_mut(), &mut *err)
                     );
-                    (*node).leaf = i as i32;
+                    (*node).leaf = i as c_int;
                     *pos.add(n) = node;
                     n += 1;
                 }
             }
             if n > 0 {
-                p.score_root = match en_make(p, EN_OR, n as i32, pos, &mut *err) {
+                p.score_root = match en_make(p, EN_OR, n as c_int, pos, &mut *err) {
                     Ok(r) => r,
                     Err(status) => return status,
                 };

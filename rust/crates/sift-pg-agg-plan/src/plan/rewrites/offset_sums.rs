@@ -23,6 +23,7 @@ use crate::plan::rewrites::planner::{derive_pack_rs, derive_unpack_rs, write_der
 use crate::plan::s1::exports::{sift_agg_strip_zero_interval, sift_vn_derive_of};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, INT2OID, INT8OID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -60,26 +61,26 @@ fn rw_ext_dispatch(
             if b == 1 {
                 out[0] = u64::from(catalog::pg_try_cat_operator_info(a)?.0 != 0);
             } else {
-                let kids = expr_kids(a as usize as *mut c_void, true)?;
+                let kids = expr_kids(a as usize as *mut PgNode, true)?;
                 let mut nkids = Vec::with_capacity(kids.len());
                 for k in kids {
                     nkids.push(
-                        (collapse_offset_sums_impl(k as usize as *mut c_void)?) as usize as u64,
+                        (collapse_offset_sums_impl(k as usize as *mut PgNode)?) as usize as u64,
                     );
                 }
-                out[0] = expr_replace_kids(a as usize as *mut c_void, &nkids)?;
+                out[0] = expr_replace_kids(a as usize as *mut PgNode, &nkids)?;
             }
         }
         601 => {
-            let sum = copy_object(a as usize as *mut c_void)? as usize as *mut c_void;
-            let cnt = copy_object(a as usize as *mut c_void)? as usize as *mut c_void;
+            let sum = copy_object(a as usize as *mut PgNode)? as usize as *mut PgNode;
+            let cnt = copy_object(a as usize as *mut PgNode)? as usize as *mut PgNode;
             set::agg_function(sum, u64::from(F_SUM_INT2), nodes::aggregate(sum)[0] >> 32);
             set::agg_types(
                 sum,
                 list_make1_oid(INT2OID)?,
                 nodes::aggregate_options(sum)[1],
             );
-            set::agg_args(sum, make_arg_list(copy_object(b as usize as *mut c_void)?)?);
+            set::agg_args(sum, make_arg_list(copy_object(b as usize as *mut PgNode)?)?);
             set::agg_numbers(sum, (-1i64) as u64, (-1i64) as u64);
             set::agg_function(cnt, u64::from(F_COUNT_ANY), u64::from(INT8OID));
             set::agg_transition(cnt, u64::from(INT8OID), 0);
@@ -88,7 +89,7 @@ fn rw_ext_dispatch(
                 list_make1_oid(INT2OID)?,
                 nodes::aggregate_options(cnt)[1],
             );
-            set::agg_args(cnt, make_arg_list(copy_object(b as usize as *mut c_void)?)?);
+            set::agg_args(cnt, make_arg_list(copy_object(b as usize as *mut PgNode)?)?);
             set::agg_numbers(cnt, (-1i64) as u64, (-1i64) as u64);
             let w = crate::plan::host::pg::make_or_copy(12, ptr::null_mut())?;
             let cx = crate::plan::host::pg::make_or_copy(11, ptr::null_mut())?;
@@ -109,9 +110,9 @@ fn rw_ext_dispatch(
         }
         602 => match c {
             0 => {
-                let rel = nodes::simple_rel(a as usize as *mut c_void, b);
+                let rel = nodes::simple_rel(a as usize as *mut PgNode, b);
                 let ok = !rel.is_null() && ((nodes::relation(rel.cast())[0] >> 24) & 0xFF) == 0;
-                let baserels = read::planner_baserels(a as usize as *mut c_void);
+                let baserels = read::planner_baserels(a as usize as *mut PgNode);
                 out = [
                     u64::from(ok),
                     (rel) as usize as u64,
@@ -121,22 +122,22 @@ fn rw_ext_dispatch(
             }
             1 => {
                 let p0 = nodes::planner(a as *const _);
-                let eqc = read::planner_classes(a as usize as *mut c_void).cast::<c_void>();
+                let eqc = read::planner_classes(a as usize as *mut PgNode).cast::<c_void>();
                 let gsets =
-                    read::query_grouping_sets(p0[0] as usize as *mut c_void).cast::<c_void>();
+                    read::query_grouping_sets(p0[0] as usize as *mut PgNode).cast::<c_void>();
                 out = [(eqc) as usize as u64, p0[2], (gsets) as usize as u64, 0];
             }
             2 => {
-                let rte = catalog::planner_rte(b, a as usize as *mut c_void)?;
+                let rte = catalog::planner_rte(b, a as usize as *mut PgNode)?;
                 out[0] = nodes::rte(rte)[1];
             }
             _ => {
                 let att = in_i32[0] as i16;
-                let old_no = read::var_no(a as usize as *mut c_void);
+                let old_no = read::var_no(a as usize as *mut PgNode);
                 set::var_source(a, old_no, i64::from(att) as u64);
                 let t = catalog::attribute_layout(b, i64::from(att) as u64)?;
                 set::var_type(
-                    a as usize as *mut c_void,
+                    a as usize as *mut PgNode,
                     t.0,
                     (t.1 & 0xFFFF_FFFF) | (t.2 << 32),
                 );
@@ -147,7 +148,7 @@ fn rw_ext_dispatch(
                 let r0 = nodes::relation(a as *const _);
                 out = [r0[0] & 0xFFFF, r0[1], r0[2], r0[3]];
             } else {
-                let r1 = nodes::relation_paths(a as usize as *mut c_void);
+                let r1 = nodes::relation_paths(a as usize as *mut PgNode);
                 out = [r1[0] as usize as u64, r1[1] as usize as u64, 0, 0];
             }
         }
@@ -160,8 +161,8 @@ fn rw_ext_dispatch(
                 } else {
                     ((i0[1] >> 32) & 1) != 0
                         && catalog::implied(
-                            i0[3] as usize as *mut c_void,
-                            catalog::actual_clauses(b as usize as *mut c_void)?,
+                            i0[3] as usize as *mut PgNode,
+                            catalog::actual_clauses(b as usize as *mut PgNode)?,
                         )? != 0
                 };
                 let ok = ((i0[1] >> 33) & 1) != 0
@@ -169,7 +170,7 @@ fn rw_ext_dispatch(
                     && ((i0[1] >> 35) & 1) == 0
                     && nk >= 1
                     && pred_ok;
-                let nnd = catalog::nulls_equal(a as usize as *mut c_void)?;
+                let nnd = catalog::nulls_equal(a as usize as *mut PgNode)?;
                 out = [u64::from(ok), nk, nnd, 0];
             } else {
                 let i1 = nodes::index_columns(a as *const _);
@@ -182,7 +183,7 @@ fn rw_ext_dispatch(
         }
         605 => {
             if c == -1 {
-                let em = nodes::member(a as usize as *mut c_void);
+                let em = nodes::member(a as usize as *mut PgNode);
                 out[0] = u64::from(em[2] == 0 && bms_equal(em[3], b)?);
                 out[1] = em[0];
             } else {
@@ -199,11 +200,11 @@ fn rw_ext_dispatch(
         }
         606 => match c {
             0 => {
-                let tl = read::query_target_list(read::planner_parse(a as usize as *mut c_void))
+                let tl = read::query_target_list(read::planner_parse(a as usize as *mut PgNode))
                     .cast::<c_void>();
                 let sg = nodes::sort_group(b);
                 out = [
-                    throwing::sort_expression(b, tl)? as usize as u64,
+                    throwing::sort_expression(b, tl.cast())? as usize as u64,
                     sg[1],
                     sg[0],
                     0,
@@ -212,7 +213,7 @@ fn rw_ext_dispatch(
             1 => out[0] = u64::from(list_member_int(a, b as i32)?),
             _ => {
                 let dist =
-                    nodes::aggregate_options(a as usize as *mut c_void)[1] as usize as *mut c_void;
+                    nodes::aggregate_options(a as usize as *mut PgNode)[1] as usize as *mut PgNode;
                 if list_len(dist) == 1 {
                     out[0] = 1;
                     out[1] = nodes::sort_group(list_nth(dist, 0)? as usize as u64)[1];
@@ -226,12 +227,12 @@ fn rw_ext_dispatch(
                 let ok = !pushed
                     && !bms_is_empty(r[2])
                     && !bms_is_member(b as i32, r[2] as usize as *mut sift_abi::PgBitmapset)?
-                    && tag_of(r[0] as usize as *mut c_void) == TAG_OPER_EXPR;
+                    && tag_of(r[0] as usize as *mut PgNode) == TAG_OPER_EXPR;
                 out = [u64::from(ok), r[0], 0, 0];
             } else if b == 0 {
                 out[0] = nodes::restriction(a)[0];
             } else {
-                out[0] = nodes::operator(a as usize as *mut c_void)[2] >> 32;
+                out[0] = nodes::operator(a as usize as *mut PgNode)[2] >> 32;
             }
         }
         608 => {
@@ -247,7 +248,7 @@ fn rw_ext_dispatch(
                 if invoke::bool_ptr_ptr_bool_ptr(
                     rs.0,
                     rs.1,
-                    b as usize as *mut c_void,
+                    b as usize as *mut PgNode,
                     0,
                     (&raw mut col).cast(),
                 )? != 0
@@ -281,17 +282,17 @@ fn rw_ext_dispatch(
             let mut us = 0i64;
             out[0] = if c == 0 {
                 invoke::bool_ptr_ptr(
-                    sift_agg_date_trunc_unit as *mut c_void,
-                    a as usize as *mut c_void,
+                    sift_agg_date_trunc_unit as *mut PgNode,
+                    a as usize as *mut PgNode,
                     (&raw mut us).cast(),
                 )?
             } else {
                 let s = invoke::ptr_ptr(
-                    sift_agg_strip_zero_interval as *mut c_void,
-                    a as usize as *mut c_void,
+                    sift_agg_strip_zero_interval as *mut PgNode,
+                    a as usize as *mut PgNode,
                 )?;
                 (invoke::ptr_ptr_ptr(
-                    sift_agg_date_trunc_source as *mut c_void,
+                    sift_agg_date_trunc_source as *mut PgNode,
                     s,
                     (&raw mut us).cast(),
                 )?) as usize as u64
@@ -323,9 +324,9 @@ fn rw_ext_dispatch(
             if let Some(rc) = rc
                 && !rc.d_out.is_null()
                 && invoke::bool_ptr_ptr_ptr(
-                    sift_vn_derive_of as *mut c_void,
-                    a as usize as *mut c_void,
-                    b as usize as *mut c_void,
+                    sift_vn_derive_of as *mut PgNode,
+                    a as usize as *mut PgNode,
+                    b as usize as *mut PgNode,
                     rc.d_out.cast(),
                 )? != 0
             {
@@ -342,7 +343,7 @@ fn run_rw(
     rc: Option<&mut RwState>,
     args: &[u64],
     out: &mut [u64],
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     let cell = core::cell::RefCell::new(rc);
     let _ext = PlanRestHost::bind(|op, a, b, c, u, i, b8| {
         let mut g = cell.borrow_mut();
@@ -350,37 +351,37 @@ fn run_rw(
     });
     let host = PlanRestHost::new(&_ext);
     dispatch_entry(entry, &host, args, out)?;
-    Ok(out.first().copied().unwrap_or(0) as usize as *mut c_void)
+    Ok(out.first().copied().unwrap_or(0) as usize as *mut PgNode)
 }
-fn has_offset_sum_cand(n: *mut c_void) -> Result<bool, SiftError> {
+fn has_offset_sum_cand(n: *mut PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
     if tag_of(n) == TAG_AGGREF {
         let a0 = nodes::aggregate(n);
         let a1 = nodes::aggregate_options(n);
-        if a0[3] == 0 && a1[2] == 0 && a1[1] == 0 && list_len(a0[2] as usize as *mut c_void) == 1 {
-            let te = list_nth(a0[2] as usize as *mut c_void, 0)?.cast::<c_void>();
+        if a0[3] == 0 && a1[2] == 0 && a1[1] == 0 && list_len(a0[2] as usize as *mut PgNode) == 1 {
+            let te = list_nth(a0[2] as usize as *mut PgNode, 0)?.cast::<c_void>();
             if tag_of((read::tle_expr(te)).cast()) == TAG_OPER_EXPR {
                 return Ok(true);
             }
         }
     }
     for k in expr_kids(n, false)? {
-        if has_offset_sum_cand(k as usize as *mut c_void)? {
+        if has_offset_sum_cand(k as usize as *mut PgNode)? {
             return Ok(true);
         }
     }
     Ok(false)
 }
-pub fn collapse_offset_sums_impl(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn collapse_offset_sums_impl(expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     if expr.is_null() || !has_offset_sum_cand(expr)? {
         return Ok(expr);
     }
     let mut out = [0u64; 1];
     run_rw(7, None, &[expr as usize as u64], &mut out)
 }
-pub fn count_counts_rows_impl(root: *mut c_void, a: *mut c_void) -> Result<bool, SiftError> {
+pub fn count_counts_rows_impl(root: *mut PgNode, a: *mut PgNode) -> Result<bool, SiftError> {
     let mut out = [0u64; 1];
     Ok(!run_rw(
         8,
@@ -390,7 +391,7 @@ pub fn count_counts_rows_impl(root: *mut c_void, a: *mut c_void) -> Result<bool,
     )?
     .is_null())
 }
-pub fn distinct_key_of_row_impl(a: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
+pub fn distinct_key_of_row_impl(a: *mut PgNode, rel: *mut PgNode) -> Result<bool, SiftError> {
     let mut out = [0u64; 1];
     Ok(!run_rw(
         9,
@@ -401,9 +402,9 @@ pub fn distinct_key_of_row_impl(a: *mut c_void, rel: *mut c_void) -> Result<bool
     .is_null())
 }
 pub fn count_present_vars_impl(
-    root: *mut c_void,
-    a: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    root: *mut PgNode,
+    a: *mut PgNode,
+) -> Result<*mut PgNode, SiftError> {
     let mut out = [0u64; 1];
     run_rw(
         10,
@@ -412,16 +413,16 @@ pub fn count_present_vars_impl(
         &mut out,
     )
 }
-pub fn affine_of_impl(e: u64) -> Result<(*mut c_void, i64, u32), SiftError> {
+pub fn affine_of_impl(e: u64) -> Result<(*mut PgNode, i64, u32), SiftError> {
     let mut out = [0u64; 3];
     if run_rw(11, None, &[e], &mut out)?.is_null() {
-        return Ok((ptr::null_mut::<c_void>(), 0, 0));
+        return Ok((ptr::null_mut::<PgNode>().cast(), 0, 0));
     }
-    Ok((out[0] as usize as *mut c_void, out[1] as i64, out[2] as u32))
+    Ok((out[0] as usize as *mut PgNode, out[1] as i64, out[2] as u32))
 }
 pub fn date_trunc_bin_impl(
-    rs: *mut c_void,
-    e: *mut c_void,
+    rs: *mut PgNode,
+    e: *mut PgNode,
     src: *mut CSiftAggCol,
 ) -> Result<(bool, i64, bool), SiftError> {
     let mut rc = RwState {
@@ -442,7 +443,11 @@ pub fn date_trunc_bin_impl(
     Ok((true, out[1] as i64, out[2] != 0))
 }
 pub unsafe extern "C" fn sift_agg_collapse_offset_sums(expr: *mut c_void) -> *mut c_void {
-    unsafe { run_pg(expr, || collapse_offset_sums_impl(expr)) }
+    unsafe {
+        run_pg(expr, || {
+            (collapse_offset_sums_impl(expr.cast())).map(|p| p.cast())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_agg_distinct_key_of_row(
     a: *const c_void,
@@ -450,7 +455,7 @@ pub unsafe extern "C" fn sift_agg_distinct_key_of_row(
 ) -> bool {
     unsafe {
         run_pg(false, || {
-            distinct_key_of_row_impl(a.cast_mut(), rel.cast_mut())
+            distinct_key_of_row_impl(a.cast_mut().cast(), rel.cast_mut().cast())
         })
     }
 }
@@ -501,7 +506,7 @@ pub unsafe extern "C" fn sift_agg_derive_pack(
             let encoded = derive_pack_rs(s)?;
             let mut l = ints;
             for v in encoded {
-                l = lappend_int(l, v)?;
+                l = lappend_int(l.cast(), v)?.cast();
             }
             Ok(l)
         })
@@ -514,10 +519,10 @@ pub unsafe extern "C" fn sift_agg_derive_unpack(
 ) {
     unsafe {
         run_pg((), || {
-            let n = (list_len(ints.cast_mut()) - at).max(0);
+            let n = (list_len(ints.cast_mut().cast()) - at).max(0);
             let mut buf = Vec::with_capacity(n as usize);
             for i in 0..n {
-                buf.push(list_nth_int(ints.cast_mut(), at + i)?);
+                buf.push(list_nth_int(ints.cast_mut().cast(), at + i)?);
             }
             derive_unpack_rs(s, &buf)
         });

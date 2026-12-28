@@ -276,7 +276,7 @@ unsafe extern "C" fn write_object_cb(arg: *mut c_void, bytes: *const c_void, len
         let out = &mut *arg.cast::<ParOutput>();
         let before = (*out.writer).raw_len;
         Phase::WriteObject.visit();
-        sift_handoff_write(out.writer.cast(), bytes, len);
+        sift_handoff_write(out.writer.cast(), bytes.cast(), len);
         if before / 8192 != (*out.writer).raw_len / 8192 {
             let _ = sift_pg_w6b_mem_used(out.mem);
         }
@@ -560,7 +560,7 @@ pub(super) unsafe fn participate(
         let lists_local = unsafe { (*sh).lists };
         let mut sink = ParOutput { writer: out, mem };
         let mut wout = SiftScopeWriteC::default();
-        wout.append = write_object_cb as *const c_void;
+        wout.append = (write_object_cb as *const u8).cast();
         wout.arg = (&raw mut sink).cast();
         spec.source = (&raw const scan.source).cast();
         let mbud = unsafe { (*mem).budget };
@@ -709,9 +709,8 @@ pub(super) unsafe fn open_merge_readers(
         Phase::OpenMergeReaders.visit();
         mr.np = np;
         let n = np.max(1) as usize;
-        let alloc_zero = |sz: usize| -> *mut c_void {
-            crate::f2::scope::store::common::host_alloc_cur_a8(sz, true)
-        };
+        let alloc_zero =
+            |sz: usize| -> *mut u8 { crate::f2::scope::store::common::host_alloc_cur_a8(sz, true) };
         mr.readers = alloc_zero(size_of::<CHandoffReader>() * n).cast();
         mr.metas = alloc_zero(size_of::<SiftScopeMetaC>() * n).cast();
         mr.src = alloc_zero(size_of::<SiftScopeMergeSrcC>() * n).cast();
@@ -722,7 +721,7 @@ pub(super) unsafe fn open_merge_readers(
                 p: ptr::null(),
                 len: len.raw_len,
                 off: 0,
-                read: sift_handoff_read as *const c_void,
+                read: (sift_handoff_read as *const u8).cast(),
                 arg: r.cast(),
             };
             let meta = mr.metas.add(who as usize);

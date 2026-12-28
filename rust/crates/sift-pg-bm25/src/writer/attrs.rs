@@ -111,7 +111,7 @@ pub(super) unsafe fn write_region(
                 err,
             ))?;
         }
-        let end = sift_pg_core::sys::runtime::spool::sift_spool_len(w.liverows);
+        let end = sift_pg_core::sys::runtime::spool::sift_spool_len(w.liverows.cast());
         let rref = CSiftLive2RegionRef {
             after: idx + 1,
             end,
@@ -360,7 +360,7 @@ pub(super) unsafe fn flush_attr(
                     ..CSiftAttrColHdr::default()
                 }
             };
-            let start = sift_pg_core::sys::runtime::spool::sift_spool_len(out);
+            let start = sift_pg_core::sys::runtime::spool::sift_spool_len(out.cast());
             status_ok(pg_spool_write(
                 out,
                 (&raw const hdr).cast(),
@@ -385,7 +385,7 @@ pub(super) unsafe fn flush_attr(
                 pg_spool_close(rows);
                 w.ain[c].rows = ptr::null_mut();
             }
-            let total = sift_pg_core::sys::runtime::spool::sift_spool_len(out) - start;
+            let total = sift_pg_core::sys::runtime::spool::sift_spool_len(out.cast()) - start;
             let entry = CSiftAttrDirEntry {
                 rf: CSiftAttrRef {
                     off: start,

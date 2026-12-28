@@ -135,7 +135,7 @@ unsafe fn open_seg_readers(
             } else {
                 (ptr::null(), 0)
             };
-            r.sc = sift_seg_cursor(seg, readers, lt, ll);
+            r.sc = sift_seg_cursor(seg, readers.cast(), lt, ll).cast();
             r.nf = sift_seg_cursor_nfields(r.sc.cast());
             r.haspos = ((*seg).entry.flags & SIFT_SEG_POSITIONS) != 0;
             *positions &= r.haspos;

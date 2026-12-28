@@ -3,6 +3,7 @@
 extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
 extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
 #include "postgres.h"
+#include "postgres/pg_exec_group.h"
 #include "utils/timestamp.h"
 #include "access/heapam.h"
 #include "common/percentrepl.h"
@@ -57,16 +58,6 @@ ord_value(Oid t, Datum d)
 #include "col/skip/skip.h"
 #include "col/f2/tier/ffi.h"
 #include "col/pg.h"
-typedef struct SiftF2AsPgReq
-{
-	void	   *p[12];
-	uint64		u64[6];
-	int64		i64[4];
-	double		f64[4];
-	uint32		u32[6];
-	int32		i32[6];
-	bool		b[6];
-} SiftF2AsPgReq;
 #define F2AGG_TRY_RET(err, ty, defval, stmt) \
 	do { \
 		ty volatile _res = (defval); \
@@ -106,16 +97,8 @@ extern bool sift_rs_proj_merge_part_cb(Relation heap, Relation index, const Sift
 extern bool sift_rs_proj_reuse_part_cb(Relation index, const SiftDerivedSourcePart *source, const SiftDerivedRecord *old);
 extern void sift_rs_proj_hash_options_cb(Relation index, StringInfo spec);
 extern uint64 sift_rs_proj_col_delta_bloom_cb(const void *spec);
-typedef struct SiftF2StorReq {
-	uint64		u64s[6];
-	int64		i64s[2];
-	double		f64s[2];
-	void	   *p[8];
-	uint32		u32s[8];
-	int32		i32s[8];
-} SiftF2StorReq;
-#define ST_OP_WRAP(fn, call) \
-SiftStatus fn(SiftF2StorReq *r, SiftErrBuf *err) { \
+#define ST_OP_WRAP(fn, type, call) \
+SiftStatus fn(type *r, SiftErrBuf *err) { \
 	SiftStatus st; \
 	SIFT_HOST_TRY(err, st) { call; } \
 	SIFT_HOST_CATCH(); \
@@ -192,14 +175,6 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0Table
 #define BL_VQ_BYTES (16 * 1024)
 #define BL_RMGR_ID 142
 #define BL_XLOG_L0_APPEND 0x50
-typedef struct SiftF2BlReq {
-	uint64		u64s[6];
-	int64		i64s[2];
-	double		f64s[2];
-	void	   *p[10];
-	uint32		u32s[8];
-	int32		i32s[8];
-} SiftF2BlReq;
 struct SiftF2BuildSnapshot {
 	Size		bytes;
 	char		snapshot[FLEXIBLE_ARRAY_MEMBER];
@@ -255,18 +230,570 @@ extern void sift_r3_sf_layout_on_subxact(bool is_commit, SubTransactionId mySubi
 #define sift_f2_scope_fuse_par_leader ((void (*)(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa, const SiftF2BuildRange *ranges, const SiftF2BuildRangeOut *range_out, int nranges, bool concurrent)) sift_vtbl_f2_scope_host_pg[34])
 extern void sift_f2_scope_fuse_par_worker(void *fuse_shm, SharedFileSet *sfs, dsa_area *dsa);
 #define sift_f2_scope_fuse_par_cleanup ((void (*)(void *fuse_shm, dsa_area *dsa)) sift_vtbl_f2_scope_host_pg[33])
-extern void sift_pg_f2_bl_fast1(SiftF2BlReq *r);
-extern void sift_pg_f2_bl_fast2(SiftF2BlReq *r);
-extern SiftStatus sift_pg_f2_bl_op1(SiftF2BlReq *r, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2_bl_op2(SiftF2BlReq *r, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2_bl_op3(SiftF2BlReq *r, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2_bl_op4(SiftF2BlReq *r, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2_bl_op5(SiftF2BlReq *r, SiftErrBuf *err);
-#define BL_OP_WRAP(fn, call) \
-SiftStatus fn(SiftF2BlReq *r, SiftErrBuf *err) { \
+struct BuildMetadata;
+struct BuildRuntime;
+struct BuildIndex;
+extern void sift_pg_f2_bl_fast1(struct BuildMetadata *r);
+extern void sift_pg_f2_bl_fast2(struct BuildRuntime *r);
+extern SiftStatus sift_pg_f2_bl_op1(struct BuildIndex *r, SiftErrBuf *err);
+extern SiftStatus sift_pg_f2_bl_op2(struct BuildIndex *r, SiftErrBuf *err);
+extern SiftStatus sift_pg_f2_bl_op3(struct BuildIndex *r, SiftErrBuf *err);
+struct StageRows;
+extern SiftStatus sift_pg_f2_bl_op4(struct StageRows *r, SiftErrBuf *err);
+extern SiftStatus sift_pg_f2_bl_op5(struct StageRows *r, SiftErrBuf *err);
+#define BL_OP_WRAP(fn, type, call) \
+SiftStatus fn(type *r, SiftErrBuf *err) { \
 	SiftStatus st; \
 	SIFT_HOST_TRY(err, st) { call; } \
 	SIFT_HOST_CATCH(); \
 	return st; \
 }
+
+/* === f2_planner_requests.h === */
+#pragma once
+
+typedef struct F2AsNodeInfo
+{
+	void * node;
+	int32 kind;
+	uint32 identifier;
+	uint32 metadata;
+	void * arguments;
+	int32 attribute;
+	uint32 type_id;
+	uint32 collation;
+	bool is_null;
+	uint64 datum;
+	void * cases;
+	void * default_result;
+	void * condition;
+	void * result;
+} F2AsNodeInfo;
+typedef struct F2AsRelInfo
+{
+	void * relation;
+	void * indexes;
+	void * paths;
+	void * restrictions;
+	uint32 relid;
+	double rows;
+} F2AsRelInfo;
+typedef struct F2AsIndexInfo
+{
+	void * index;
+	uint32 oid;
+	uint32 access_method;
+	bool hypothetical;
+	bool no_predicate;
+	bool predicate_ok;
+	int32 columns;
+	void * keys;
+} F2AsIndexInfo;
+typedef struct F2AsPlannerKeys
+{
+	void * root;
+	void * pathkeys;
+	void * limit;
+	void * offset;
+} F2AsPlannerKeys;
+typedef struct F2AsPathKey
+{
+	void * key;
+	void * members;
+	uint32 collation;
+	uint32 family;
+	bool descending;
+	bool nulls_first;
+	void * expression;
+} F2AsPathKey;
+typedef struct F2AsRestriction
+{
+	void * clause;
+	void * restriction;
+} F2AsRestriction;
+typedef struct F2AsStringValue
+{
+	void * value;
+	void * node;
+} F2AsStringValue;
+typedef struct F2AsLimits
+{
+	void * query;
+	void * limit;
+	void * offset;
+} F2AsLimits;
+typedef struct F2AsMakeVar
+{
+	void * variable;
+	int32 attribute;
+	uint32 type_id;
+	int32 typmod;
+	uint32 collation;
+} F2AsMakeVar;
+typedef struct F2AsNullTest
+{
+	void * test;
+	void * argument;
+	bool is_null;
+} F2AsNullTest;
+typedef struct F2AsRelabel
+{
+	void * result;
+	void * argument;
+	uint32 type_id;
+	uint32 collation;
+} F2AsRelabel;
+typedef struct F2AsOpClause
+{
+	void * clause;
+	uint32 operator;
+	void * left;
+	void * right;
+	uint32 collation;
+} F2AsOpClause;
+typedef struct F2AsBoolNot
+{
+	void * result;
+	void * expression;
+} F2AsBoolNot;
+typedef struct F2AsScalarArray
+{
+	uint32 operator;
+	bool use_or;
+	uint32 collation;
+	void * left;
+	void * right;
+	void * expression;
+} F2AsScalarArray;
+typedef struct F2AsImplied
+{
+	bool implied;
+	void * predicate;
+	void * clauses;
+} F2AsImplied;
+typedef struct F2AsImmutable
+{
+	bool immutable;
+	void * expression;
+} F2AsImmutable;
+typedef struct F2AsEstimate
+{
+	void * result;
+	void * root;
+	void * expression;
+} F2AsEstimate;
+typedef struct F2AsVarattnos
+{
+	void * expression;
+	void * attributes;
+} F2AsVarattnos;
+typedef struct F2AsMutate
+{
+	void * result;
+	void * node;
+	int32 attribute;
+	uint32 type_id;
+	uint32 collation;
+	int32 typmod;
+} F2AsMutate;
+typedef struct F2AsInitExpr
+{
+	void * state;
+	void * expression;
+} F2AsInitExpr;
+typedef struct F2AsEvalExpr
+{
+	uint64 datum;
+	bool use_context;
+	void * state;
+	void * context;
+	bool is_null;
+} F2AsEvalExpr;
+typedef struct F2AsCreateContext
+{
+	uint32 type_id;
+	void * context;
+	void * params;
+} F2AsCreateContext;
+typedef struct F2AsResetContext
+{
+	bool free_context;
+	void * context;
+} F2AsResetContext;
+typedef struct F2AsShapeTest
+{
+	void * column;
+	uint32 type_id;
+	int32 strategy;
+	uint64 datum;
+	int32 alternatives;
+	void * predicates;
+	int32 count;
+} F2AsShapeTest;
+typedef struct F2AsZoneEmpty
+{
+	void * view;
+	int32 index;
+	uint32 sample;
+	int32 column;
+	bool empty;
+	void * predicates;
+	void * spec;
+} F2AsZoneEmpty;
+typedef struct F2AsCardView
+{
+	void * view;
+	uint32 relid;
+	bool required;
+} F2AsCardView;
+typedef struct F2AsInitInput
+{
+	void * input;
+	void * relation;
+} F2AsInitInput;
+typedef struct F2AsTimeBound
+{
+	bool valid;
+	void * expression;
+	void * spec;
+	void * bound;
+} F2AsTimeBound;
+typedef struct F2AsEvalConst
+{
+	bool valid;
+	void * spec;
+	void * expression;
+	uint64 datum;
+	bool is_null;
+} F2AsEvalConst;
+typedef struct F2AsJsonMember
+{
+	bool valid;
+	void * expression;
+	bool text_output;
+	void * document;
+	void * key;
+} F2AsJsonMember;
+typedef struct F2AsMemberCol
+{
+	void * spec;
+	int32 column;
+	int32 attribute;
+	uint32 type_id;
+	bool jsonb_cast;
+	void * path;
+} F2AsMemberCol;
+typedef struct F2AsJsonKeys
+{
+	void * spec;
+	uint32 count;
+	void * keys;
+	int32 index;
+} F2AsJsonKeys;
+typedef struct F2AsColPreds
+{
+	void * keys;
+	bool valid;
+	void * spec;
+	int32 count;
+	void * predicates;
+	bool recheck;
+	int32 lanes;
+} F2AsColPreds;
+typedef struct F2AsOrConsts
+{
+	void * column;
+	void * expression;
+	uint32 type_id;
+	void * values;
+	int32 count;
+} F2AsOrConsts;
+typedef struct F2AsParseScope
+{
+	void * scope;
+	void * input;
+	void * error;
+} F2AsParseScope;
+typedef struct F2AsSchemaCreate
+{
+	void * schema;
+	void * relation;
+	void * options;
+	int32 count;
+} F2AsSchemaCreate;
+typedef struct F2AsPolicy
+{
+	void * policy;
+	void * relation;
+	void * schema;
+	int32 count;
+	void * keys;
+	void * options;
+} F2AsPolicy;
+typedef struct F2AsKll
+{
+	void * options;
+	void * columns;
+	void * relation;
+	void * settings;
+} F2AsKll;
+typedef struct F2AsSkipDecl
+{
+	uint32 count;
+	void * declaration;
+} F2AsSkipDecl;
+typedef struct F2AsProjColumns
+{
+	void * columns;
+	void * store;
+	void * spec;
+} F2AsProjColumns;
+typedef struct F2AsPartSpec
+{
+	void * store;
+	void * part;
+	void * spec;
+	void * columns;
+} F2AsPartSpec;
+typedef struct F2AsRowDead
+{
+	bool dead;
+	void * scan;
+	void * part;
+	uint64 tid;
+} F2AsRowDead;
+typedef struct F2AsReadOpen
+{
+	void * reader;
+	void * store;
+	void * part;
+} F2AsReadOpen;
+typedef struct F2AsCursorOpen
+{
+	void * cursor;
+	void * reader;
+	void * spec;
+} F2AsCursorOpen;
+typedef struct F2AsCursorNext
+{
+	bool found;
+	void * cursor;
+	void * rows;
+	int32 count;
+} F2AsCursorNext;
+typedef struct F2AsCursorSeek
+{
+	bool found;
+	void * cursor;
+	void * key;
+	void * position;
+} F2AsCursorSeek;
+typedef struct F2AsCursorClose
+{
+	void * cursor;
+} F2AsCursorClose;
+typedef struct F2AsSeekPrepare
+{
+	int32 count;
+	void * spec;
+	void * relation;
+	void * predicates;
+	int32 length;
+	void * keys;
+	void * result;
+} F2AsSeekPrepare;
+typedef struct F2AsProjChoose
+{
+	void * choice;
+	void * context;
+	void * spec;
+} F2AsProjChoose;
+typedef struct F2AsServedGens
+{
+	void * generations;
+	void * context;
+	void * choice;
+	int32 count;
+} F2AsServedGens;
+typedef struct F2AsDerivedSpec
+{
+	bool valid;
+	void * relation;
+	void * base;
+	void * spec;
+	void * options;
+} F2AsDerivedSpec;
+typedef struct F2AsDerivedReady
+{
+	void * relation;
+	bool ready;
+	bool force;
+	void * ledger;
+	bool strict;
+	void * base;
+} F2AsDerivedReady;
+typedef struct F2AsNoteUnusable
+{
+	void * relation;
+	void * base;
+	void * reason;
+} F2AsNoteUnusable;
+typedef struct F2AsQuarantineGuard
+{
+	bool allowed;
+	void * relation;
+	void * callback;
+	void * state;
+	void * message;
+} F2AsQuarantineGuard;
+typedef struct F2AsDerivedBase
+{
+	void * base;
+	void * relation;
+	void * spec;
+	void * ledger;
+	void * context;
+} F2AsDerivedBase;
+typedef struct F2AsHorizonGuard
+{
+	bool release;
+	void * relation;
+	bool guarded;
+} F2AsHorizonGuard;
+typedef struct F2AsRefuseCandidate
+{
+	void * context;
+	void * candidate;
+} F2AsRefuseCandidate;
+typedef struct F2AsQuarantinePlanned
+{
+	void * relation;
+} F2AsQuarantinePlanned;
+typedef struct F2AsQuarantined
+{
+	bool quarantined;
+	void * relation;
+} F2AsQuarantined;
+typedef struct F2AsExplain
+{
+	void * name;
+	void * state;
+	int32 parts;
+} F2AsExplain;
+typedef struct F2AsAdvice
+{
+	uint32 relid;
+	int64 rows;
+	void * reason;
+} F2AsAdvice;
+typedef struct F2AsPrune
+{
+	int32 verdict;
+	void * store;
+	uint32 granule;
+	void * predicates;
+	void * context;
+} F2AsPrune;
+typedef struct F2AsAnswered
+{
+	bool answered;
+	void * store;
+	uint32 granule;
+} F2AsAnswered;
+typedef struct F2AsRaiseError
+{
+	int32 code;
+	void * message;
+	void * hint;
+} F2AsRaiseError;
+typedef struct F2AsCorrupt
+{
+	void * relation;
+	uint64 segment;
+	void * message;
+} F2AsCorrupt;
+typedef struct F2AsInvariant
+{
+	void * message;
+} F2AsInvariant;
+typedef struct F2AsFilterAction
+{
+	bool accepted;
+	void * callback;
+	void * context;
+	void * filter;
+} F2AsFilterAction;
+typedef struct F2AsInvoke
+{
+	void * callback;
+	void * context;
+} F2AsInvoke;
+typedef struct F2AsRecheck
+{
+	bool accepted;
+	void * callback;
+	void * context;
+	uint64 tid;
+} F2AsRecheck;
+typedef struct F2AsVet
+{
+	bool accepted;
+	void * callback;
+	void * context;
+	void * row;
+	uint64 tid;
+	bool recheck;
+} F2AsVet;
+typedef struct F2AsConsume
+{
+	void * callback;
+	void * context;
+	void * row;
+} F2AsConsume;
+typedef struct F2AsSink
+{
+	bool accepted;
+	void * callback;
+	void * context;
+	void * part;
+	bool last;
+	void * result;
+} F2AsSink;
+typedef struct F2AsCompare
+{
+	bool matched;
+	void * callback;
+	void * context;
+	void * left;
+	void * right;
+} F2AsCompare;
+typedef struct F2AsLookup
+{
+	void * result;
+	void * callback;
+	void * context;
+	uint64 key;
+	uint32 index;
+} F2AsLookup;
+typedef struct F2AsUnit
+{
+	void * callback;
+	void * scan;
+	void * relation;
+	void * entry;
+	void * descriptor;
+	void * pending;
+	void * tail;
+	uint64 manifest_version;
+	void * argument;
+} F2AsUnit;
+typedef struct F2AsRow
+{
+	void * callback;
+	void * context;
+	uint64 tid;
+	void * row;
+} F2AsRow;
+
+
 #endif /* SIFT_HOST_PG_F2_ROOT_PG_H */

@@ -8,7 +8,7 @@ mod topn_scan;
 use crate::map::abi::make_str_view;
 use crate::source::pred::CColView;
 pub use bridge::*;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::slice;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE};
@@ -55,7 +55,7 @@ pub(crate) struct SourceFillColRustArgs {
     pub(crate) k0: c_int,
     pub(crate) ty: u32,
     pub(crate) numeric: bool,
-    pub(crate) data: *mut c_void,
+    pub(crate) data: *mut u8,
     pub(crate) valid: *mut u64,
     pub(crate) nan: *mut u64,
     pub(crate) has_nan: *mut bool,
@@ -223,7 +223,7 @@ pub(crate) unsafe fn source_cmp_rows_rust(
                 )
             })
             .find(|o| o.is_ne())
-            .map_or(0, |o| o as i32)
+            .map_or(0, |o| o as c_int)
     }
 }
 pub(crate) unsafe fn bound_preds_rust(
@@ -262,7 +262,7 @@ pub(crate) unsafe fn bound_preds_rust(
             }
         }
     }
-    n as i32
+    n as c_int
 }
 pub(crate) unsafe fn dict_code_rust(d: &CSiftGranuleDict, name: *const u8, len: u32) -> u32 {
     unsafe {
@@ -338,6 +338,6 @@ pub(crate) unsafe fn member_match_rust(
             },
         );
         *any = found.any;
-        found.n_elems as i32
+        found.n_elems as c_int
     }
 }

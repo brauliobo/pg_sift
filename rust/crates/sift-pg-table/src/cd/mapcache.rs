@@ -1,15 +1,16 @@
 use crate::cd::xlog::CSiftColDeltaAnchor;
 pub use crate::common::sift_col_delta_part_map_unref;
+pub(super) use crate::common::sift_f2_inval_hits;
 use crate::common::{
     SNAPSHOT_MVCC, SUBXACT_EVENT_ABORT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT,
     XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PREPARE,
 };
-pub(super) use crate::common::{sift_f2_inval_hits, sift_pg_xid_follows, sift_pg_xid_precedes};
 pub use crate::host::sift_cache_room;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 pub(super) use sift_abi::pg::BLCKSZ;
+use sift_abi::xid::{xid_follows, xid_precedes};
 use sift_shm::RelFileLocator;
 use std::collections::{HashMap, HashSet, VecDeque};
 pub(super) const ALL_ATTRS: u64 = u64::MAX;
@@ -127,11 +128,11 @@ impl MapSlot {
         let old_parts = core::mem::take(&mut self.part_maps);
         self.part_maps_bytes = 0;
         if !old_map.is_null() {
-            unsafe { sift_col_delta_part_map_unref(old_map) };
+            unsafe { sift_col_delta_part_map_unref(old_map.cast()) };
         }
         for (_, (m, _)) in old_parts {
             if !m.is_null() {
-                unsafe { sift_col_delta_part_map_unref(m) };
+                unsafe { sift_col_delta_part_map_unref(m.cast()) };
             }
         }
     }
@@ -140,7 +141,7 @@ impl MapSlot {
             let old = core::mem::replace(&mut self.map, map);
             self.map_bytes = bytes;
             if !old.is_null() {
-                unsafe { sift_col_delta_part_map_unref(old) };
+                unsafe { sift_col_delta_part_map_unref(old.cast()) };
             }
             return;
         }
@@ -152,7 +153,7 @@ impl MapSlot {
         if let Some((old, _)) = prev
             && !old.is_null()
         {
-            unsafe { sift_col_delta_part_map_unref(old) };
+            unsafe { sift_col_delta_part_map_unref(old.cast()) };
         }
     }
     pub(super) fn widen(&mut self, want: u64) {
@@ -274,20 +275,13 @@ pub struct CMapGenResult {
     pub map_bytes: usize,
 }
 pub(super) use crate::cd::delta_events::sift_col_delta_watch_matches;
-pub(super) use crate::leaf::cd_maint::{
-    mc_cache_commit as sift_r3_mc_cache_commit, mc_map_ref as sift_r3_mc_map_ref,
-    mc_map_ref_checked as sift_r3_mc_map_ref_checked,
-    mc_register_hooks as sift_r3_mc_register_hooks, mc_req_info_try as sift_r3_mc_req_info_try,
-    mc_tail_info_try as sift_r3_mc_tail_info_try, mc_xid_in_snap, mc_xid_settled_status,
-};
-#[inline]
-pub(super) fn xid_precedes(a: u32, b: u32) -> bool {
-    unsafe { sift_pg_xid_precedes(a, b) }
-}
-#[inline]
-pub(super) fn xid_follows(a: u32, b: u32) -> bool {
-    unsafe { sift_pg_xid_follows(a, b) }
-}
+pub(super) use crate::leaf::cd_maint::mc_cache_commit as sift_r3_mc_cache_commit;
+pub(super) use crate::leaf::cd_maint::mc_map_ref as sift_r3_mc_map_ref;
+pub(super) use crate::leaf::cd_maint::mc_map_ref_checked as sift_r3_mc_map_ref_checked;
+pub(super) use crate::leaf::cd_maint::mc_register_hooks as sift_r3_mc_register_hooks;
+pub(super) use crate::leaf::cd_maint::mc_req_info_try as sift_r3_mc_req_info_try;
+pub(super) use crate::leaf::cd_maint::mc_tail_info_try as sift_r3_mc_tail_info_try;
+pub(super) use crate::leaf::cd_maint::{mc_xid_in_snap, mc_xid_settled_status};
 #[inline]
 pub(super) fn advance_max(dst: &mut u32, xid: u32) {
     if *dst == 0 || xid_follows(xid, *dst) {
@@ -325,7 +319,7 @@ pub(super) fn slot_settled_for(s: &MapSlot, info: &CMapCacheReqInfo, vis: *mut c
             return true;
         }
         for &xid in &w.recent {
-            if mc_xid_in_snap(xid, vis) {
+            if mc_xid_in_snap(xid, vis.cast()) {
                 return false;
             }
         }
@@ -372,7 +366,7 @@ pub(super) unsafe extern "C" fn settled_keep_cb(ctx: *mut c_void, xmin: u32) -> 
             s.last = xmin;
             let (mut is_cur, mut in_prog, mut xstat, mut aborted) = (false, false, 0, false);
             mc_xid_settled_status(
-                s.vis,
+                s.vis.cast(),
                 xmin,
                 &mut is_cur,
                 &mut in_prog,

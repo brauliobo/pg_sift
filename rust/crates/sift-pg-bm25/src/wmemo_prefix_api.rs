@@ -47,7 +47,7 @@ unsafe fn memo_eligible(p: *const CSiftPlan, l: *const CEvalLeaf) -> bool {
             && (*l).deferred
             && !(*l).wide_key.is_null()
             && (*p).nsegs > 0
-            && ((*l).mtab.is_null() || eval_mtab_count((*l).mtab) == 0)
+            && ((*l).mtab.is_null() || eval_mtab_count((*l).mtab.cast()) == 0)
     }
 }
 unsafe fn memo_name_key(
@@ -442,7 +442,11 @@ pub(crate) unsafe fn prefix_union_status(
             });
             let id = sift_rs_prefix_cache_pin(&probe, info, left_out, &mut cached_blob);
             if id != 0 {
-                rs_register_drop(mcxt, id as usize as *mut c_void, prefix_unpin_void);
+                rs_register_drop(
+                    mcxt,
+                    core::ptr::with_exposed_provenance_mut(id as usize),
+                    prefix_unpin_void,
+                );
                 *pinned = true;
                 *out_blob = cached_blob;
                 return SiftStatus::Ok;

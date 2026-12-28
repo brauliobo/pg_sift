@@ -1,13 +1,13 @@
-use core::ffi::c_void;
+use crate::shared::sys::crt_expr_eval::CSiftAggPgExpr;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct CSiftAggExec {
-    pub ps: *mut c_void,
-    pub qual: *mut c_void,
-    pub qual_uncast: *mut c_void,
-    pub item: *mut *mut c_void,
-    pub heap_qual: *mut c_void,
-    pub joined: *mut *mut c_void,
-    pub map_joined: *mut *mut c_void,
-    pub map_resid: *mut *mut c_void,
+    pub ps: *mut sift_abi::handles::PlanState,
+    pub qual: *mut CSiftAggPgExpr,
+    pub qual_uncast: *mut CSiftAggPgExpr,
+    pub item: *mut *mut CSiftAggPgExpr,
+    pub heap_qual: *mut sift_abi::handles::ExprState,
+    pub joined: *mut *mut crate::pipe::direct::CSiftAggKeyExpr,
+    pub map_joined: *mut *mut CSiftAggPgExpr,
+    pub map_resid: *mut *mut CSiftAggPgExpr,
 }

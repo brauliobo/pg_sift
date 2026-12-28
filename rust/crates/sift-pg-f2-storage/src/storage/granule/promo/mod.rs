@@ -14,7 +14,7 @@ use crate::f2::storage::abi::granule::{
     sift_prefix_derive, sift_prefix_format, sift_prefix_typed, sift_promo_prefix_infer,
 };
 use crate::f2::storage::common::{corrupt_data, oom_err};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 use sift_abi::col::{
     SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,

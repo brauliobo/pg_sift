@@ -231,7 +231,7 @@ unsafe fn keep_wide_or_narrow<W: Copy, N: Copy>(
                 return None;
             }
             sift_pg_base::guard::write_slice(p, src.as_ref());
-            Some(p.cast::<c_void>())
+            Some(p.cast())
         } else {
             let bytes = src.len() * size_of::<N>();
             let p = host_alloc_in(cx, bytes, 4, false).cast::<N>();
@@ -241,7 +241,7 @@ unsafe fn keep_wide_or_narrow<W: Copy, N: Copy>(
             for (r, &val) in src.iter().enumerate() {
                 *p.add(r) = narrow(val);
             }
-            Some(p.cast::<c_void>())
+            Some(p.cast())
         }
     }
 }

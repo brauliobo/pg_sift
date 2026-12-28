@@ -102,7 +102,7 @@ pub(crate) unsafe fn part_buf_reserve(b: *mut SiftPartBuf, extra: u64) {
         }
     }
 }
-pub(crate) unsafe fn part_buf_append(b: *mut SiftPartBuf, src: *const c_void, n: usize) {
+pub(crate) unsafe fn part_buf_append(b: *mut SiftPartBuf, src: *const u8, n: usize) {
     if n == 0 {
         return;
     }
@@ -129,7 +129,7 @@ pub(crate) unsafe fn preagg_budget_add_granule(
     }
 }
 #[inline]
-pub(crate) unsafe fn preagg_wire_layout_buf(raw: *const c_void, len: u64) -> u32 {
+pub(crate) unsafe fn preagg_wire_layout_buf(raw: *const u8, len: u64) -> u32 {
     if raw.is_null() {
         return 0;
     }
@@ -138,7 +138,7 @@ pub(crate) unsafe fn preagg_wire_layout_buf(raw: *const c_void, len: u64) -> u32
 }
 pub(crate) unsafe fn preagg_cube_desc_unpack(
     ver: u16,
-    src: *const c_void,
+    src: *const u8,
     dst: *mut SiftPreaggCubeDesc,
 ) {
     unsafe {

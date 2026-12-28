@@ -1,5 +1,4 @@
-use crate::abi::bm::SIFT_ESET_ROWS;
-use crate::abi::bm::SiftMemTrackerC;
+use crate::abi::bm::{SIFT_ESET_ROWS, SiftMemTrackerC};
 use crate::abi::consts::{SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR};
 use crate::abi::pg_req::{RootMemory, RootPredicate};
 use crate::amscan::pg::status_from_res;
@@ -38,7 +37,6 @@ use sift_abi::{HostMemCtx, HostRel, PgIndexInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
-use sift_pg_base::zero::FromZeros;
 const SIFT_COL_BTREE_WORKERS: i32 = 15;
 struct ClsVer {
     self_tid: u64,
@@ -62,7 +60,7 @@ pub(crate) unsafe fn btree_old_pgclass_cb(
     });
 }
 struct ColOld {
-    view: *mut c_void,
+    view: *mut sift_abi::HostRel,
     in_segs: Vec<SiftSegEntry>,
     buffers: Vec<SiftSegEntry>,
     why: *const c_char,
@@ -137,7 +135,7 @@ unsafe fn colb_old_open(
     let rvw = unsafe { pg::col_rel_file_view(index.cast(), spc, db, relnum) }?;
     let view = rvw;
     let mut o = Box::new(ColOld {
-        view,
+        view: view.cast(),
         in_segs: Vec::new(),
         buffers: Vec::new(),
         why: ptr::null(),
@@ -162,8 +160,8 @@ unsafe fn colb_old_open(
                 unsafe { rscx.try_call()? };
                 let seg_cx: *mut HostMemCtx = rscx.p2.cast();
                 let cap = nsegs.max(1) as usize;
-                let mut in_buf: Vec<SiftSegEntry> = vec![FromZeros::new_zeroed(); cap];
-                let mut bf_buf: Vec<SiftSegEntry> = vec![FromZeros::new_zeroed(); cap];
+                let mut in_buf: Vec<SiftSegEntry> = vec![unsafe { core::mem::zeroed() }; cap];
+                let mut bf_buf: Vec<SiftSegEntry> = vec![unsafe { core::mem::zeroed() }; cap];
                 let mut nin = 0;
                 let mut nbuf = 0;
                 let mut why = ptr::null();
@@ -177,7 +175,7 @@ unsafe fn colb_old_open(
                 let _ = env;
                 unsafe {
                     sift_rs_colb_old_check_segs(SiftRsColbOldCheckSegsArgs {
-                        view,
+                        view: view.cast(),
                         sc: cr.schema,
                         seg_cx,
                         segs: opt_slice(segs, nsegs.max(0) as usize),
@@ -206,7 +204,7 @@ unsafe fn colb_old_open(
             unsafe {
                 mcxt_delete(cx);
                 if !snap.is_null() {
-                    crate::execution_kernels::sift_dir_free(snap);
+                    crate::execution_kernels::sift_dir_free(snap.cast());
                 }
             }
             chk_res?;
@@ -237,24 +235,22 @@ unsafe fn rs_ob_fill_begin(
     out: *mut *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let mut r: *mut c_void = Default::default();
-        let res = {
-            pg::conn_fill_begin(idx, cx.cast(), br).map(|value| {
-                r = value;
-            })
-        };
-        if res.is_ok() {
-            *out = r;
-        }
-        status_from_res(res, eb)
+    let mut r: *mut c_void = Default::default();
+    let res = {
+        unsafe { pg::conn_fill_begin(idx.cast(), cx.cast(), br) }.map(|value| {
+            r = value.cast();
+        })
+    };
+    if res.is_ok() {
+        unsafe { *out = r };
     }
+    status_from_res(res, eb)
 }
 unsafe fn rs_colk_run_rows(index: *mut HostRel, in_b: *const *mut SiftColBatchC, n: c_int) -> u32 {
     unsafe { sift_colk_run_rows(index, in_b.cast(), n) }
 }
 unsafe fn rs_ob_fill_end(fl: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
-    status_from_res(unsafe { pg::conn_fill_end(fl) }, eb)
+    status_from_res(unsafe { pg::conn_fill_end(fl.cast()) }, eb)
 }
 unsafe fn rs_ob_set_xstamp(e: *mut SiftSegEntry, xw: *const c_void) {
     unsafe {
@@ -263,15 +259,13 @@ unsafe fn rs_ob_set_xstamp(e: *mut SiftSegEntry, xw: *const c_void) {
     }
 }
 unsafe fn colb_old_close(o: *mut ColOld) {
-    unsafe {
-        if !o.is_null() {
-            let b = Box::from_raw(o);
+    if !o.is_null() {
+        let b = unsafe { Box::from_raw(o) };
+        {
             {
-                {
-                    let _ = pg::col_rel_file_view_close(b.view);
-                }
-            };
-        }
+                let _ = unsafe { pg::col_rel_file_view_close(b.view.cast()) };
+            }
+        };
     }
 }
 unsafe fn colb_old_build(
@@ -290,21 +284,22 @@ unsafe fn colb_old_build(
             if crate::build::SIFT_TEST_COL_FROM_INDEX_MUTANT.load(Ordering::Relaxed) == 1 {
                 o.buffers.clear();
             }
-            let (n_base, n_bufs) = (o.in_segs.len(), o.buffers.len());
-            let mut in_arr: Vec<SiftSegEntry> =
-                vec![FromZeros::new_zeroed(); (n_base + n_bufs).max(1)];
+            let n_base = o.in_segs.len();
+            let n_bufs = o.buffers.len();
+            let mut in_arr: Vec<SiftSegEntry> = vec![core::mem::zeroed(); (n_base + n_bufs).max(1)];
             for i in 0..n_base {
                 in_arr[i] = o.in_segs[i];
             }
-            let mut nin = n_base as i32;
+            let mut nin = n_base as c_int;
             let mut wt: *mut c_void = ptr::null_mut();
-            let (mut rel, mut nrel) = (ptr::null_mut(), 0);
+            let mut rel = ptr::null_mut();
+            let mut nrel = 0;
             sift_rs_colb_init_meta(index, false)?;
             if n_bufs > 0 {
                 wt = pg_wt_begin(index, SIFT_WRITE_SHARED)?;
                 sift_rs_colb_old_build_bufs(SiftRsColbOldBuildBufsArgs {
                     index,
-                    view: o.view,
+                    view: o.view.cast(),
                     wt,
                     cx,
                     sc: cr.schema,
@@ -315,7 +310,7 @@ unsafe fn colb_old_build(
                     key_cut: cr.key_cut,
                     track: cr.track,
                     buffers: o.buffers.as_ptr(),
-                    nbuffers: n_bufs as i32,
+                    nbuffers: n_bufs as c_int,
                     in_segs: in_arr.as_mut_ptr(),
                     nin_io: &mut nin,
                     fill_begin_cb: rs_ob_fill_begin,
@@ -328,15 +323,15 @@ unsafe fn colb_old_build(
             }
             let rmf = pg::col_merge_from(
                 index.cast(),
-                o.view,
+                o.view.cast(),
                 in_arr.as_mut_ptr().cast(),
                 nin,
                 n_base as i32,
             )?;
             let (out_segs, nout) = (rmf.0.cast::<SiftSegEntry>(), rmf.1);
             if !wt.is_null() {
-                pg::wt_release(wt, rel.cast(), nrel)?;
-                pg_wt_finish(wt)?;
+                pg::wt_release(wt.cast(), rel.cast(), nrel)?;
+                pg_wt_finish(wt.cast())?;
             }
             let mut rows = 0.0f64;
             for i in 0..nin as usize {
@@ -350,7 +345,7 @@ unsafe fn colb_old_build(
             let rres = pg::build_alloc(heap_tuples, rows)?;
             #[cfg(feature = "testing")]
             crate::build::SIFT_TEST_COL_FROM_INDEX_USED.store(1, Ordering::Relaxed);
-            Ok(rres)
+            Ok(rres.cast())
         })();
         mcxt_switch(caller);
         mcxt_delete(cx);
@@ -455,7 +450,7 @@ crate::col::build_request!(ReusePlan {
         };
         let cands = unsafe { colb_btree_candidates(index.cast(), heap.cast(), info)? };
         if let Some(bt) = unsafe {
-            colb_btree_best(ColbBtreeBestArgs { heap: heap.cast(), index: index.cast(), info, cands: &cands, tuples: c.value1, participants: c.number0 as i32, plan_cx: c.arg3.cast(), names: &mut nm, price: &mut price })?
+            colb_btree_best(ColbBtreeBestArgs { heap: heap.cast(), index: index.cast(), info, cands: &cands, tuples: c.value1, participants: c.number0 as c_int, plan_cx: c.arg3.cast(), names: &mut nm, price: &mut price })?
         } {
             let cnm = cstr_of(&nm);
             c.arg5 = unsafe { pstrdup(cnm.as_ptr())? }.cast();
@@ -506,7 +501,7 @@ crate::col::build_request!(FinalName {
             .to_str()
             .unwrap_or("")
     };
-    let src = c.number0 as i32;
+    let src = c.number0 as c_int;
     let hint = "SET sift.col_build_source = heap reads the heap, as releases before 5.1 did.";
     if src == COLB_OLD {
             pg_notice(
@@ -583,6 +578,6 @@ crate::col::build_request!(BuildBtree {
 } |c| {
     let bt = unsafe { &*c.arg3.cast::<BtPlan>() };
     c.arg4 = unsafe {
-        colb_btree_build_par(c.arg0.cast(), c.arg1.cast(), c.arg2, bt, c.number0 as i32)?
+        colb_btree_build_par(c.arg0.cast(), c.arg1.cast(), c.arg2, bt, c.number0 as c_int)?
     };
 });

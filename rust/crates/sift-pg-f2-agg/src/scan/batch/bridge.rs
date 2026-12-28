@@ -57,8 +57,7 @@ pub(crate) use sift_pg_agg_exec::vexpr_eval::CSiftVexprMaskIn;
 pub(crate) use sift_pg_base::abi::sift_types::CSiftF2Spans;
 use sift_pg_f2_storage::consts::SIFT_KEY_PLAN_EMPTY;
 pub(crate) use sift_pg_f2_storage::consts::{SIFT_PAR_PART_L0_SLAB, SIFT_VET_VM};
-use sift_pg_f2_storage::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
-use sift_pg_f2_storage::storage::abi::consts::SIFT_VEC_PAD;
+use sift_pg_f2_storage::storage::abi::consts::{SIFT_MANIFEST_TIME_COLS, SIFT_VEC_PAD};
 /// C-ABI mirror of `F2MorselCursor` (`src/col/f2/agg/scan_int.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -236,7 +235,7 @@ pub(crate) struct CF2Src {
 #[inline]
 pub(crate) const fn agg_in_vec(
     ic: &CSiftAggInCol,
-    data: *mut c_void,
+    data: *mut u8,
     valid: *mut u64,
     nan: *const u64,
     n: u16,
@@ -245,7 +244,7 @@ pub(crate) const fn agg_in_vec(
 ) -> CSiftVec {
     let datum = ic.r#type == SVEC_DATUM;
     CSiftVec {
-        data,
+        data: data.cast(),
         valid,
         sel: ptr::null_mut(),
         len: n,
@@ -621,7 +620,8 @@ pub(crate) unsafe fn eval_new_impl(
                     (VEC_LEN + SIFT_VEC_PAD) * elem_size(ic.r#type),
                     SIFT_VEC_ALIGN,
                     true,
-                );
+                )
+                .cast();
                 (*s).valid[i] = alloc_bm(cx);
                 (*s).nan[i] = alloc_bm(cx);
             }

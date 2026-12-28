@@ -28,7 +28,10 @@ use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_vec::VEC_LEN;
 const STACK_PCOLS_CAP: usize = 64;
-pub unsafe fn sift_agg_map_budget_dominated(m: *const CMapPreagg, stored: *const c_void) -> bool {
+pub unsafe fn sift_agg_map_budget_dominated(
+    m: *const CMapPreagg,
+    stored: *const CMapPreaggStored,
+) -> bool {
     let mut res = false;
     let _: Result<(), sift_host::SiftError> = (|| {
         if m.is_null() || stored.is_null() {
@@ -39,7 +42,7 @@ pub unsafe fn sift_agg_map_budget_dominated(m: *const CMapPreagg, stored: *const
             if !mr.dim_ctx.has_mem_filter || sift_pg_map_force_agg() {
                 return Ok(());
             }
-            let st = &*stored.cast::<CMapPreaggStored>();
+            let st = &*stored;
             let nsup = st.plan_layout.ncubes;
             let has_pred = sift_pg_map_index_has_pred(st.index);
             if nsup <= 0 || has_pred {
@@ -53,7 +56,8 @@ pub unsafe fn sift_agg_map_budget_dominated(m: *const CMapPreagg, stored: *const
             let mut sub_infos: Vec<PlanCubeInfo<'_>> = Vec::new();
             for i in 0..(mr.part_cache_n.max(0) as usize) {
                 let ce = &*mr.part_cache.add(i);
-                if !ce.has_budget_rej || !ce.rej_all_blocks || ce.stored == stored.cast_mut() {
+                if !ce.has_budget_rej || !ce.rej_all_blocks || ce.stored == stored.cast_mut().cast()
+                {
                     continue;
                 }
                 let sub = if !ce.pb.pp.is_null() {

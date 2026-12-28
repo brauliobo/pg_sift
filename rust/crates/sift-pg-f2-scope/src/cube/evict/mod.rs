@@ -39,11 +39,10 @@ use crate::f2::cube::pool::{
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::{palloc, palloc_in, pfree, repalloc_or_alloc, set_err};
 use crate::host::sift_host_current_mcxt;
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
+use core::ffi::c_char;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::zero::FromZeros;
 pub(crate) mod fold;
 pub(crate) mod unspill;
 pub use fold::{
@@ -69,7 +68,7 @@ pub(crate) fn strinfo_init(s: &mut StringInfoDataC) {
     }
 }
 #[inline]
-pub(crate) unsafe fn strinfo_append(s: *mut StringInfoDataC, src: *const c_void, len: usize) {
+pub(crate) unsafe fn strinfo_append(s: *mut StringInfoDataC, src: *const u8, len: usize) {
     if len == 0 {
         return;
     }
@@ -81,7 +80,7 @@ pub(crate) unsafe fn strinfo_append(s: *mut StringInfoDataC, src: *const c_void,
             while newcap < need {
                 newcap *= 2;
             }
-            sr.data = repalloc_or_alloc(sr.data.cast::<c_void>(), newcap).cast::<c_char>();
+            sr.data = repalloc_or_alloc(sr.data.cast(), newcap).cast::<c_char>();
             sr.maxlen = newcap as i32;
         }
         ptr::copy_nonoverlapping(
@@ -113,10 +112,10 @@ pub(crate) const ST_SPLIT_GRANULES: usize = 15;
 pub(crate) use crate::f2::cube::abi::direct_orch::get_bld_view as bld_view;
 #[inline]
 pub(crate) fn bld_spec(v: &SiftBuildViewC) -> SiftBuildSpecSnapC {
-    let mut sp: SiftBuildSpecSnapC = FromZeros::new_zeroed();
+    let mut sp = MaybeUninit::<SiftBuildSpecSnapC>::zeroed();
     unsafe {
-        sift_f2a_bld_spec_snap(v.spec_ptr.cast(), &raw mut sp);
-        sp
+        sift_f2a_bld_spec_snap(v.spec_ptr.cast(), sp.as_mut_ptr());
+        sp.assume_init()
     }
 }
 #[inline]
@@ -175,7 +174,7 @@ pub(crate) unsafe fn sbld_excl_free(e: &mut *mut KeyExclAccC) {
                 None,
                 &mut (*p).months,
                 &mut (*p).days,
-                p.cast::<c_void>(),
+                p.cast(),
             );
             *e = ptr::null_mut();
         }
@@ -194,7 +193,7 @@ pub(crate) unsafe fn sbld_node_at(
             nodes,
             u64::from(idx) * sz,
             sz,
-            ptr::from_mut(out).cast::<c_void>(),
+            ptr::from_mut(out).cast(),
             err,
         )
     }
@@ -382,7 +381,7 @@ unsafe fn spill_head_write(
     put_varint(&mut buf, &mut pos, u64::from(h.comp_bytes));
     buf[0] = (pos - 1) as u8;
     *len_out = pos;
-    unsafe { sift_rs_f2a_scpool_append(pool, buf.as_ptr().cast::<c_void>(), pos as u64, err) }
+    unsafe { sift_rs_f2a_scpool_append(pool, buf.as_ptr().cast(), pos as u64, err) }
 }
 unsafe fn spill_head_read(
     pool: *mut crate::f2::cube::abi::SiftScopePoolC,
@@ -391,47 +390,37 @@ unsafe fn spill_head_read(
     next_pos: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let mut len = 0u8;
-        crate::try_status!(sift_rs_f2a_scpool_read(
-            pool,
-            pos,
-            1,
-            ptr::from_mut(&mut len).cast::<c_void>(),
-            err
-        ));
-        if usize::from(len) > SPILL_HEAD_BYTES {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "scope summary: invalid spill header length",
-            );
-        }
-        let mut buf = [0u8; SPILL_HEAD_BYTES];
-        crate::try_status!(sift_rs_f2a_scpool_read(
-            pool,
-            pos + 1,
-            u64::from(len),
-            buf.as_mut_ptr().cast::<c_void>(),
+    let mut len = 0u8;
+    crate::try_status!(unsafe {
+        sift_rs_f2a_scpool_read(pool, pos, 1, ptr::from_mut(&mut len).cast(), err)
+    });
+    if usize::from(len) > SPILL_HEAD_BYTES {
+        return set_err(
             err,
-        ));
-        let mut c = WireSlice::new(&buf[..usize::from(len)]);
-        h.prev_file = (c.get_var() as i64 - 1) as i32;
-        h.prev_off = c.get_var() as i64;
-        h.nmonths = c.get_var() as u32;
-        h.nexcl_months = c.get_var() as u32;
-        h.raw_bytes = c.get_var() as u32;
-        h.comp_bytes = c.get_var() as u32;
-        if c.bad || c.pos != c.data.len() {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "scope summary: damaged spill header",
-            );
-        }
-        *next_pos = pos + 1 + u64::from(len);
-        SiftStatus::Ok
+            SiftStatus::ErrInvariant,
+            "scope summary: invalid spill header length",
+        );
     }
+    let mut buf = [0u8; SPILL_HEAD_BYTES];
+    crate::try_status!(unsafe {
+        sift_rs_f2a_scpool_read(pool, pos + 1, u64::from(len), buf.as_mut_ptr().cast(), err)
+    });
+    let mut c = WireSlice::new(&buf[..usize::from(len)]);
+    h.prev_file = (c.get_var() as i64 - 1) as i32;
+    h.prev_off = c.get_var() as i64;
+    h.nmonths = c.get_var() as u32;
+    h.nexcl_months = c.get_var() as u32;
+    h.raw_bytes = c.get_var() as u32;
+    h.comp_bytes = c.get_var() as u32;
+    if c.bad || c.pos != c.data.len() {
+        return set_err(
+            err,
+            SiftStatus::ErrInvariant,
+            "scope summary: damaged spill header",
+        );
+    }
+    *next_pos = pos + 1 + u64::from(len);
+    SiftStatus::Ok
 }
 unsafe fn unspill_months(
     v: &SiftBuildViewC,
@@ -448,7 +437,8 @@ unsafe fn unspill_months(
                 "scope summary: could not seek the spill pool",
             );
         }
-        let (mut h, mut pos) = (SpillHead::default(), 0u64);
+        let mut h = SpillHead::default();
+        let mut pos = 0u64;
         crate::try_status!(spill_head_read(
             v.spills,
             kr.spill_off as u64,
@@ -471,7 +461,7 @@ unsafe fn unspill_months(
             v.spills,
             pos,
             dir_bytes,
-            dir.as_mut_ptr().cast::<c_void>(),
+            dir.as_mut_ptr().cast(),
             err,
         ));
         pos += dir_bytes;
@@ -480,7 +470,7 @@ unsafe fn unspill_months(
                 v.spills,
                 pos,
                 dst.len() as u64,
-                dst.as_mut_ptr().cast::<c_void>(),
+                dst.as_mut_ptr().cast(),
                 err,
             )
         };

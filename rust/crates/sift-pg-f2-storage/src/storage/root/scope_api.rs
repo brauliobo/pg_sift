@@ -60,21 +60,19 @@ unsafe fn finish_cc_buf(
         granule,
     }: FinishCcBufArgs<'_>,
 ) -> bool {
-    unsafe {
-        if st != SiftStatus::Ok {
-            sift_rs_cc_buf_free(ptr, len, cap);
-            if granule {
-                check_granule_st(st, eb);
-            } else {
-                check_pg_st(st, eb);
-            }
+    if st != SiftStatus::Ok {
+        unsafe { sift_rs_cc_buf_free(ptr, len, cap) };
+        if granule {
+            check_granule_st(st, eb);
+        } else {
+            check_pg_st(st, eb);
         }
-        append_and_free(append, out, ptr, len, cap, wrote);
-        wrote
     }
+    unsafe { append_and_free(append, out.cast(), ptr, len, cap, wrote) };
+    wrote
 }
 pub unsafe extern "C" fn sift_chunk_put_tids(
-    s: *mut c_void,
+    s: *mut sift_abi::handles::StringInfoData,
     tid: *const u64,
     n: c_int,
     cref: *mut CChunkRef,
@@ -99,7 +97,7 @@ pub unsafe extern "C" fn sift_chunk_put_tids(
         });
         finish_cc_buf(FinishCcBufArgs {
             append: append_chunk,
-            out: s,
+            out: s.cast(),
             st,
             ptr,
             len,
@@ -129,8 +127,8 @@ pub unsafe extern "C" fn sift_skip_join(
     rel: *mut HostRel,
     src: *const *mut c_void,
     n: c_int,
-    aux: *const c_void,
-    out: *mut c_void,
+    aux: *const sift_abi::handles::SiftAuxBudget,
+    out: *mut sift_abi::handles::SiftPartBuf,
 ) -> bool {
     unsafe {
         if n <= 0 {
@@ -188,7 +186,7 @@ pub unsafe extern "C" fn sift_skip_join(
         })();
         finish_cc_buf(FinishCcBufArgs {
             append: f2e_append_part,
-            out,
+            out: out.cast(),
             st,
             ptr,
             len,
@@ -263,12 +261,12 @@ pub unsafe extern "C" fn sift_slc_merge(
     }
 }
 pub unsafe extern "C" fn sift_slc_read_header(
-    sec: *const c_void,
+    sec: *const sift_abi::handles::SiftScopeSection,
     hdr: *mut CListCubeHdr,
     groups: *mut CListCubeGroup,
 ) -> bool {
     unsafe {
-        let (buf, len) = read_scope_sec_bytes(sec);
+        let (buf, len) = read_scope_sec_bytes(sec.cast());
         let ok = !buf.is_null()
             && sift_rs_slc_read_header(opt_slice(buf, len as usize), len, hdr, groups);
         if !buf.is_null() {
@@ -278,13 +276,13 @@ pub unsafe extern "C" fn sift_slc_read_header(
     }
 }
 pub unsafe extern "C" fn sift_slc_read_dict(
-    sec: *const c_void,
+    sec: *const sift_abi::handles::SiftScopeSection,
     _hdr: *const CListCubeHdr,
     offs_out: *mut *mut u32,
     data_out: *mut *mut c_char,
 ) -> bool {
     unsafe {
-        let (buf, len) = read_scope_sec_bytes(sec);
+        let (buf, len) = read_scope_sec_bytes(sec.cast());
         let ok = !buf.is_null()
             && sift_rs_slc_read_dict(opt_slice(buf, len as usize), len, offs_out, data_out);
         if !buf.is_null() {
@@ -294,14 +292,14 @@ pub unsafe extern "C" fn sift_slc_read_dict(
     }
 }
 pub unsafe extern "C" fn sift_slc_read_key(
-    sec: *const c_void,
+    sec: *const sift_abi::handles::SiftScopeSection,
     _hdr: *const CListCubeHdr,
     scope_key: i64,
     cells_out: *mut *mut CListCubeCell,
     ncells_out: *mut u32,
 ) -> bool {
     unsafe {
-        let (buf, len) = read_scope_sec_bytes(sec);
+        let (buf, len) = read_scope_sec_bytes(sec.cast());
         let ok = !buf.is_null()
             && sift_rs_slc_read_key(
                 opt_slice(buf, len as usize),
@@ -316,11 +314,16 @@ pub unsafe extern "C" fn sift_slc_read_key(
         ok
     }
 }
-pub unsafe extern "C" fn sift_scope_map_meas_write(out: *mut c_void, maps: *const CMapMeasures) {
-    let (mut ptr, mut len, mut cap) = (ptr::null_mut(), 0usize, 0usize);
+pub unsafe extern "C" fn sift_scope_map_meas_write(
+    out: *mut sift_abi::handles::StringInfoData,
+    maps: *const CMapMeasures,
+) {
+    let mut ptr = ptr::null_mut();
+    let mut len = 0usize;
+    let mut cap = 0usize;
     unsafe {
         sift_rs_scope_map_meas_write(maps, &mut ptr, &mut len, &mut cap);
-        append_and_free(f2e_append_string, out, ptr, len, cap, true);
+        append_and_free(f2e_append_string, out.cast(), ptr, len, cap, true);
     }
 }
 pub unsafe extern "C" fn sift_scope_map_meas_read(
@@ -328,7 +331,7 @@ pub unsafe extern "C" fn sift_scope_map_meas_read(
     sec: *const c_void,
 ) -> bool {
     unsafe {
-        let (buf, len) = read_scope_sec_bytes(sec);
+        let (buf, len) = read_scope_sec_bytes(sec.cast());
         let ok = !buf.is_null() && sift_rs_scope_map_meas_read(maps, buf, len);
         if !buf.is_null() {
             pg_free(buf);
@@ -336,11 +339,16 @@ pub unsafe extern "C" fn sift_scope_map_meas_read(
         ok
     }
 }
-pub unsafe extern "C" fn sift_scope_base_bins_write(out: *mut c_void, bins: *const CBaseBins) {
-    let (mut ptr, mut len, mut cap) = (ptr::null_mut(), 0usize, 0usize);
+pub unsafe extern "C" fn sift_scope_base_bins_write(
+    out: *mut sift_abi::handles::StringInfoData,
+    bins: *const CBaseBins,
+) {
+    let mut ptr = ptr::null_mut();
+    let mut len = 0usize;
+    let mut cap = 0usize;
     unsafe {
         sift_rs_scope_base_bins_write(bins, &mut ptr, &mut len, &mut cap);
-        append_and_free(f2e_append_string, out, ptr, len, cap, true);
+        append_and_free(f2e_append_string, out.cast(), ptr, len, cap, true);
     }
 }
 pub unsafe extern "C" fn sift_scope_base_bins_read(
@@ -349,7 +357,7 @@ pub unsafe extern "C" fn sift_scope_base_bins_read(
     sec: *const c_void,
 ) -> bool {
     unsafe {
-        let (buf, len) = read_scope_sec_bytes(sec);
+        let (buf, len) = read_scope_sec_bytes(sec.cast());
         let ok = !buf.is_null() && sift_rs_scope_base_bins_read(bins, maps, buf, len);
         if !buf.is_null() {
             pg_free(buf);
@@ -357,18 +365,23 @@ pub unsafe extern "C" fn sift_scope_base_bins_read(
         ok
     }
 }
-pub unsafe extern "C" fn sift_scope_list_meas_write(out: *mut c_void, lists: *const CListMeasures) {
-    let (mut ptr, mut len, mut cap) = (ptr::null_mut(), 0usize, 0usize);
+pub unsafe extern "C" fn sift_scope_list_meas_write(
+    out: *mut sift_abi::handles::StringInfoData,
+    lists: *const CListMeasures,
+) {
+    let mut ptr = ptr::null_mut();
+    let mut len = 0usize;
+    let mut cap = 0usize;
     unsafe {
         sift_rs_scope_list_meas_write(lists, &mut ptr, &mut len, &mut cap);
-        append_and_free(f2e_append_string, out, ptr, len, cap, true);
+        append_and_free(f2e_append_string, out.cast(), ptr, len, cap, true);
     }
 }
 pub unsafe extern "C" fn sift_scope_list_meas_read(meta: *mut c_void, sec: *const c_void) -> bool {
     unsafe {
         let (mut lists, mut maps, mut bins) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        f2e_scope_measures(meta, &mut lists, &mut maps, &mut bins);
-        let (buf, len) = read_scope_sec_bytes(sec);
+        f2e_scope_measures(meta.cast(), &mut lists, &mut maps, &mut bins);
+        let (buf, len) = read_scope_sec_bytes(sec.cast());
         let ok = !buf.is_null()
             && sift_rs_scope_list_meas_read(lists.cast(), maps.cast(), bins.cast(), buf, len);
         if !buf.is_null() {
@@ -427,11 +440,19 @@ pub unsafe extern "C" fn sift_promo_prefix_infer(
         true
     }
 }
-pub unsafe extern "C" fn sift_prefix_put_head(s: *mut c_void, cx: *const CSiftPromoPrefix) {
+pub unsafe extern "C" fn sift_prefix_put_head(
+    s: *mut sift_abi::handles::StringInfoData,
+    cx: *const CSiftPromoPrefix,
+) {
+    let h: [u8; 8] = unsafe { [(*cx).plen, (*cx).min_digits, 0, 0, 0, 0, 0, 0] };
     unsafe {
-        let h: [u8; 8] = [(*cx).plen, (*cx).min_digits, 0, 0, 0, 0, 0, 0];
-        append_bytes(s, h.as_ptr(), 8, false);
-        append_bytes(s, (*cx).prefix.as_ptr(), usize::from((*cx).plen), true);
+        append_bytes(s.cast(), h.as_ptr(), 8, false);
+        append_bytes(
+            s.cast(),
+            (*cx).prefix.as_ptr(),
+            usize::from((*cx).plen),
+            true,
+        );
     }
 }
 pub unsafe extern "C" fn sift_prefix_get_head(
@@ -520,8 +541,8 @@ pub unsafe extern "C" fn sift_opt_stream_verify_ranges(
     }
 }
 pub unsafe extern "C" fn sift_opt_stream_verify_v2(
-    pay_sec: *const c_void,
-    opt_dir: *const c_void,
+    pay_sec: *const sift_abi::handles::SiftScopeSection,
+    opt_dir: *const sift_abi::handles::SiftScopeSection,
     expect_magic: u32,
 ) -> bool {
     unsafe {
@@ -532,62 +553,41 @@ pub unsafe extern "C" fn sift_opt_stream_verify_v2(
             return true;
         }
         let (mut ft, mut off) = (COptStreamFooter::default(), 0u64);
-        sift_opt_dir_read_footer(opt_dir, expect_magic, &mut ft)
-            && sift_opt_stream_verify_ranges(opt_dir, &ft, pay_len, &mut off)
+        sift_opt_dir_read_footer(opt_dir.cast(), expect_magic, &mut ft)
+            && sift_opt_stream_verify_ranges(opt_dir.cast(), &ft, pay_len, &mut off)
             && off == pay_len
     }
 }
 unsafe extern "C" {
-    fn f2e_scope_length(section: *mut c_void, length: *mut u64);
-    fn f2e_scope_read(
-        section: *mut c_void,
-        data: *mut c_void,
-        offset: u64,
-        length: u64,
-        size: *mut u64,
-        valid: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    fn f2e_scope_length(section: *mut sift_abi::handles::SiftScopeSection, length: *mut u64);
     fn f2e_scope_measures(
-        meta: *mut c_void,
-        lists: *mut *mut c_void,
-        maps: *mut *mut c_void,
-        bins: *mut *mut c_void,
+        meta: *mut sift_abi::handles::SiftScopeMeta,
+        lists: *mut *mut sift_abi::handles::SiftScopeListMeasures,
+        maps: *mut *mut sift_abi::handles::SiftScopeMapMeasures,
+        bins: *mut *mut sift_abi::handles::SiftScopeBaseBins,
     );
-    fn f2e_scope_list(
-        meta: *mut c_void,
-        data: *mut *mut c_void,
-        length: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn f2e_skip_caps(
-        aux: *mut c_void,
+        aux: *mut sift_abi::handles::SiftAuxBudget,
         auto_cap: *mut u64,
         explicit_cap: *mut u64,
         off_max: *mut u64,
     );
-    fn f2e_append_string(
-        dst: *mut c_void,
-        data: *const u8,
-        len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_append_part(
-        dst: *mut c_void,
-        data: *const u8,
-        len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+}
+sift_pg_base::pg_status! {
+    fn f2e_scope_read(section: *mut c_void, data: *mut u8, offset: u64, length: u64, size: *mut u64, valid: *mut bool);
+    fn f2e_scope_list(meta: *mut c_void, data: *mut *mut c_void, length: *mut u64);
+    fn f2e_append_string(dst: *mut u8, data: *const u8, len: usize);
+    fn f2e_append_part(dst: *mut u8, data: *const u8, len: usize);
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_2_scope_api: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
-    sift_slc_merge as *const core::ffi::c_void,
-    sift_scope_map_meas_write as *const core::ffi::c_void,
-    sift_scope_map_meas_read as *const core::ffi::c_void,
-    sift_scope_base_bins_write as *const core::ffi::c_void,
-    sift_scope_base_bins_read as *const core::ffi::c_void,
-    sift_scope_list_meas_write as *const core::ffi::c_void,
-    sift_scope_list_meas_read as *const core::ffi::c_void,
-    sift_opt_dir_read_footer as *const core::ffi::c_void,
-    sift_opt_stream_verify_ranges as *const core::ffi::c_void,
+    sift_slc_merge as *const (),
+    sift_scope_map_meas_write as *const (),
+    sift_scope_map_meas_read as *const (),
+    sift_scope_base_bins_write as *const (),
+    sift_scope_base_bins_read as *const (),
+    sift_scope_list_meas_write as *const (),
+    sift_scope_list_meas_read as *const (),
+    sift_opt_dir_read_footer as *const (),
+    sift_opt_stream_verify_ranges as *const (),
 ]);

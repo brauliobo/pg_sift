@@ -17,7 +17,9 @@ use crate::f2::storage::part::base::format_exports::{
 };
 use crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps;
 use crate::host::sift_rs_f2_kll_add_section;
+use core::ffi::c_void;
 use core::ptr;
+use sift_abi::handles::*;
 use sift_pg_base::guard::opt_slice;
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_stage_merge_try(
@@ -302,7 +304,7 @@ pub unsafe fn sift_r3_bs_derived_abort(d: *mut c_void) {
 }
 #[inline]
 pub unsafe fn sift_r3_bs_bulk_run_abort(run: *mut c_void) {
-    unsafe { sift_bulk_run_abort(run) };
+    unsafe { sift_bulk_run_abort(run.cast()) };
 }
 #[inline]
 pub fn sift_r3_bs_part_inline_sec_bytes(secs: &[CSecInput]) -> u64 {
@@ -470,7 +472,7 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
     }
 }
 #[inline]
-unsafe fn sift_bulk_run_abort(run: *mut c_void) {
+unsafe fn sift_bulk_run_abort(run: *mut SiftBulkRun) {
     unsafe { crate::f2::manifest::rt::bulk::sift_bulk_run_abort(run.cast()) };
 }
 pub use crate::f2::storage::build::core::pg::build::{

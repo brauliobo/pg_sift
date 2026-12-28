@@ -15,7 +15,8 @@ use crate::abi::ws::{
     sift_rs_col_zone, srczone_preds_try,
 };
 use crate::common::host_out;
-use crate::common::{pg_alloc_aligned as pg_alloc, pg_realloc};
+use crate::common::pg_alloc_aligned as pg_alloc;
+use crate::common::pg_realloc;
 use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
@@ -183,15 +184,15 @@ pub unsafe fn sift_rs_f1_idx_open_keys(
     }
 }
 pub unsafe fn sift_rs_f1_idx_view_export(
-    impl_ptr: *mut c_void,
-    buf: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
+    buf: *mut u8,
 ) -> Result<(), SiftError> {
     {
         unsafe { col_view_export_try((*(impl_ptr as *mut SiftF1IdxC)).cs, buf) };
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f1_idx_close(impl_ptr: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_f1_idx_close(impl_ptr: *mut SiftF1IdxC) -> Result<(), SiftError> {
     unsafe {
         let r = &mut *(impl_ptr as *mut SiftF1IdxC);
         let dirty_rows = (*crate::scan::source::ops::sift_col_counters(r.cs.cast())).dirty_rows;
@@ -201,7 +202,7 @@ pub unsafe fn sift_rs_f1_idx_close(impl_ptr: *mut c_void) -> Result<(), SiftErro
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_begin(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     sb_lo: u32,
     sb_hi: u32,
     prune: *const SiftSrcPruneC,
@@ -257,7 +258,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_begin(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_next(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     unit: *mut SiftSrcUnitC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
@@ -284,13 +285,13 @@ pub(crate) unsafe fn sift_rs_f1_idx_next(
         (*unit).sb = r.unit.sb;
         (*unit).nrow = nrow as i32;
         (*unit).nsu = r.unit.nsu;
-        (*unit).priv_ptr = impl_ptr;
+        (*unit).priv_ptr = impl_ptr.cast();
         *out = true;
         Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_live(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     bits: *mut u64,
 ) -> Result<(), SiftError> {
@@ -300,7 +301,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_live(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_vet(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     bits: *mut u64,
 ) -> Result<(), SiftError> {
@@ -310,7 +311,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_vet(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_vet_needed(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
@@ -322,7 +323,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_vet_needed(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_tids(
-    impl_ptr: *mut c_void,
+    impl_ptr: *mut SiftF1IdxC,
     _unit: *const SiftSrcUnitC,
     rows: *const u32,
     n: c_int,
@@ -364,7 +365,7 @@ fn wide_unit(r: &mut SiftF1IdxC, leaf: c_int) -> Result<*const SiftSrcWideC, Sif
             srcwide_build_impl(w, &*def, v.as_ptr(), v[0].n)?;
             r.wseq += 1;
             *r.dict.add(idx) = SiftSrcDictC {
-                id: (0x7000_0000_0000_0000u64 + r.wseq) as usize as *const c_void,
+                id: ((0x7000_0000_0000_0000u64 + r.wseq) as usize as *const u8).cast(),
                 n: w.nd,
                 off: w.off,
                 bytes: w.bytes,

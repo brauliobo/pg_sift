@@ -29,7 +29,7 @@ pub fn child(node: PgPtr, field: u16) -> PgPtr {
 }
 
 #[inline]
-pub fn fd_ptr<T>(p: *const T, id: u16) -> *mut c_void {
+pub fn fd_ptr<T>(p: *const T, id: u16) -> *mut sift_abi::PgNode {
     ap_host::fd_ptr(p.cast(), id)
 }
 
@@ -51,31 +51,36 @@ pub fn fd_set<T>(p: *mut T, id: u16, v: u64) -> Result<(), SiftError> {
 }
 
 #[inline]
-pub fn fd_addr(p: *mut c_void, id: u16) -> *mut c_void {
+pub fn fd_addr(p: *mut sift_abi::PgNode, id: u16) -> *mut sift_abi::PgNode {
     ap_host::fd_addr(p, id)
 }
 
 #[inline]
-pub fn arr_get(base: *mut c_void, elem_sz: u64, idx: u64, signed: bool) -> u64 {
+pub fn arr_get(base: *mut sift_abi::PgNode, elem_sz: u64, idx: u64, signed: bool) -> u64 {
     ap_host::arr_rw(base, elem_sz, idx, false, u64::from(signed))
 }
 
 #[inline]
-pub fn arr_set(base: *mut c_void, elem_sz: u64, idx: u64, val: u64) -> Result<(), SiftError> {
+pub fn arr_set(
+    base: *mut sift_abi::PgNode,
+    elem_sz: u64,
+    idx: u64,
+    val: u64,
+) -> Result<(), SiftError> {
     ap_host::arr_rw(base, elem_sz, idx, true, val);
     Ok(())
 }
 
 /// Returns `(raw_node_tag, node_kind_ext, plan_kind)`.
 #[inline]
-pub fn node_tags(n: *mut c_void) -> (u32, u8, u8) {
+pub fn node_tags(n: *mut sift_abi::PgNode) -> (u32, u8, u8) {
     let (raw, ast, plan, _, _) = ap_host::node_tags(n, false);
     (raw, ast, plan)
 }
 
 /// Compares two nullable NUL-terminated C string pointers without heap allocation.
 #[inline]
-pub fn cstr_eq_u64(a: *mut c_void, b: *mut c_void) -> bool {
+pub fn cstr_eq_u64(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> bool {
     if a == b {
         return true;
     }
@@ -96,7 +101,7 @@ pub fn cstr_eq_u64(a: *mut c_void, b: *mut c_void) -> bool {
 
 /// Compares a nullable NUL-terminated C string pointer against a Rust `&str` without allocation.
 #[inline]
-pub fn cstr_eq_str(a: *mut c_void, b: &str) -> bool {
+pub fn cstr_eq_str(a: *mut sift_abi::PgNode, b: &str) -> bool {
     if a.is_null() {
         return b.is_empty();
     }
@@ -145,7 +150,7 @@ pub fn with_cstr<T>(
 
 /// Registers a boxed Rust object with PG `CurrentMemoryContext` via `sift_rs_own`.
 fn own_in_pg_mcxt<T>(val: T) -> Result<PgPtr, SiftError> {
-    unsafe fn drop_box<T>(ptr: *mut c_void) {
+    unsafe fn drop_box<T>(ptr: *mut sift_abi::PgNode) {
         if !ptr.is_null() {
             // SAFETY: `ptr` came from `Box::into_raw` in `own_in_pg_mcxt`.
             let _ = unsafe { Box::from_raw(ptr.cast::<T>()) };
@@ -722,22 +727,22 @@ pub const PL_DEFAULT_COLLATION_OID: u32 = 100;
 pub const PL_FIRST_NORMAL_OID: u32 = 16384;
 
 #[inline]
-pub fn p_list_len(l: *mut c_void) -> usize {
+pub fn p_list_len(l: *mut sift_abi::PgNode) -> usize {
     ap_host::list_length(l.cast()) as usize
 }
 
 #[inline]
-pub fn p_list_nth(l: *mut c_void, i: usize) -> *mut PgNode {
+pub fn p_list_nth(l: *mut sift_abi::PgNode, i: usize) -> *mut PgNode {
     ap_host::list_ptr(l.cast(), i as i64).cast::<PgNode>()
 }
 
 #[inline]
-pub fn p_list_nth_int(l: *mut c_void, i: usize) -> i32 {
+pub fn p_list_nth_int(l: *mut sift_abi::PgNode, i: usize) -> i32 {
     crate::plan::host::client::list_int(l.cast(), i as i64) as i32
 }
 
 #[inline]
-pub fn p_list_nth_oid(l: *mut c_void, i: usize) -> u32 {
+pub fn p_list_nth_oid(l: *mut sift_abi::PgNode, i: usize) -> u32 {
     crate::plan::host::client::list_oid(l.cast(), i as i64) as u32
 }
 
@@ -747,8 +752,12 @@ pub fn p_lappend(l: u64, v: u64) -> Result<u64, SiftError> {
 }
 
 #[inline]
-pub fn p_list_append_unique_ptr(l: *mut PgNode, v: u64) -> Result<*mut c_void, SiftError> {
-    expressions::append_unique(PgPtr::new(l), pg_ptr(v)).map(|p: PgPtr| p.raw.cast::<c_void>())
+pub fn p_list_append_unique_ptr(
+    l: *mut PgNode,
+    v: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    (expressions::append_unique(PgPtr::new(l), pg_ptr(v)).map(|p: PgPtr| p.raw.cast::<c_void>()))
+        .map(|p| p.cast())
 }
 
 #[inline]
@@ -757,14 +766,14 @@ pub fn p_list_member_ptr(l: *mut PgNode, v: *mut PgNode) -> bool {
 }
 
 #[inline]
-pub fn p_list_free(l: *mut c_void) {
+pub fn p_list_free(l: *mut sift_abi::PgNode) {
     if !l.is_null() {
         let _ = pg::free_list(l);
     }
 }
 
 #[inline]
-pub fn p_bms_free(b: *mut c_void) {
+pub fn p_bms_free(b: *mut sift_abi::PgNode) {
     if !b.is_null() {
         let _ = pg::bms_free(b);
     }
@@ -776,7 +785,7 @@ pub fn p_bms_member(b: *mut PgNode, x: i32) -> bool {
 }
 
 #[inline]
-pub fn p_bms_empty(b: *mut c_void) -> bool {
+pub fn p_bms_empty(b: *mut sift_abi::PgNode) -> bool {
     b.is_null()
 }
 
@@ -790,11 +799,11 @@ pub fn p_bms_members(b: *mut PgNode) -> Vec<u32> {
 }
 
 #[inline]
-pub fn p_list_slice<'a>(l: *mut c_void) -> &'a [u64] {
+pub fn p_list_slice<'a>(l: *mut sift_abi::PgNode) -> &'a [u64] {
     ap_host::ptr_list_slice(l.cast())
 }
 
-pub fn p_list_vec(l: *mut c_void) -> Vec<u64> {
+pub fn p_list_vec(l: *mut sift_abi::PgNode) -> Vec<u64> {
     ap_host::ptr_list_vec(l.cast())
 }
 
@@ -806,11 +815,15 @@ pub fn pg_is_18_plus() -> bool {
     snapshot::immutable_tags().pg_version >= 180_000
 }
 
-pub fn p_list_make2(a: *mut c_void, b: u64) -> Result<u64, SiftError> {
+pub fn p_list_make2(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
     p_ptrs_to_list(&[(a) as usize as u64, b])
 }
 
-pub fn p_list_make3(a: *mut c_void, b: *mut c_void, c: *mut c_void) -> Result<u64, SiftError> {
+pub fn p_list_make3(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+    c: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     p_ptrs_to_list(&[
         (a) as usize as u64,
         (b) as usize as u64,
@@ -819,10 +832,10 @@ pub fn p_list_make3(a: *mut c_void, b: *mut c_void, c: *mut c_void) -> Result<u6
 }
 
 pub fn p_list_make4(
-    a: *mut c_void,
+    a: *mut sift_abi::PgNode,
     b: u64,
-    c: *mut c_void,
-    d: *mut c_void,
+    c: *mut sift_abi::PgNode,
+    d: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
     p_ptrs_to_list(&[
         (a) as usize as u64,
@@ -833,11 +846,11 @@ pub fn p_list_make4(
 }
 
 pub fn p_list_make5(
-    a: *mut c_void,
-    b: *mut c_void,
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
     c: u64,
-    d: *mut c_void,
-    e: *mut c_void,
+    d: *mut sift_abi::PgNode,
+    e: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
     p_ptrs_to_list(&[
         (a) as usize as u64,

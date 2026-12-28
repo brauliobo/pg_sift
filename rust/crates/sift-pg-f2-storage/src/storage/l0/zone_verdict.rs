@@ -1,5 +1,4 @@
 use crate::host::sift_f2_collation_undecided;
-use core::ffi::c_void;
 use core::slice;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
@@ -8,10 +7,11 @@ use sift_abi::col::{
     SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_OTHER,
     SIFT_COLT_VARLENA, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
 };
+use sift_f2_part::prune::ZoneVerdict as RustZoneVerdict;
 use sift_f2_part::prune::{
     SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_KEY_ALL_ABSENT,
     SIFT_ZONE_KEY_ALL_PRESENT, SIFT_ZONE_KEY_EXACT, SIFT_ZONE_NONE, SIFT_ZONE_PROMO,
-    SIFT_ZONE_PROMO_EXC, ZoneVerdict as RustZoneVerdict,
+    SIFT_ZONE_PROMO_EXC,
 };
 const SIFT_F8_EXACT_INT: f64 = 9_007_199_254_740_992.0;
 /// C-ABI mirror of `ZoneVerdict` in `src/col/f2/f2.h`.
@@ -61,7 +61,7 @@ pub use sift_pg_core::sys::root::col::abi::SiftColValue;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPredSetPrefix {
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub remaining: *mut usize,
     pub sorted: bool,
     pub built: bool,

@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_f2s_map_accum_cells(
 pub(crate) unsafe fn sift_f2s_dv_entry_rows(e: *const c_void) -> SiftScopeRowsFullC {
     let mut o = SiftScopeRowsFullC::default();
     unsafe {
-        sift_rs_f2b_dv_entry_rows(e, (&raw mut o).cast::<c_void>());
+        sift_rs_f2b_dv_entry_rows(e, (&raw mut o).cast());
         o
     }
 }
@@ -170,7 +170,7 @@ pub(crate) unsafe fn sift_f2s_slot_dirty(
     let mut r = false;
     unsafe {
         crate::pg_status(parts_rel(p.cast()).cast(), |eb| {
-            sift_rs_f2b_slot_dirty(p, s, &mut r, eb)
+            sift_rs_f2b_slot_dirty(p, s.cast(), &mut r, eb)
         })
     };
     r

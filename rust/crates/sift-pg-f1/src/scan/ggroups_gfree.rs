@@ -24,7 +24,7 @@ use crate::scan::{
 };
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::{SiftSegEntryC, cbatch_create_try};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COLS_INT;
@@ -126,7 +126,7 @@ unsafe fn slot_grow(
         *cap = (*cap * 2).max(256);
         let mut np = ptr::null_mut();
         check_status(repalloc_try(
-            *a as *mut c_void,
+            (*a as *mut u8).cast(),
             *cap as usize * size_of::<GOrdPairC>(),
             &mut np,
             err,
@@ -296,10 +296,10 @@ unsafe fn gord_load_unit(
         let _ = pfree_try(kp, err);
         let _ = pfree_try(lp, err);
         if !val.is_null() {
-            let _ = pfree_try(val as *mut c_void, err);
+            let _ = pfree_try((val as *mut u8).cast(), err);
         }
         if !gvals.is_null() {
-            let _ = pfree_try(gvals as *mut c_void, err);
+            let _ = pfree_try((gvals as *mut u8).cast(), err);
         }
         body
     }
@@ -341,7 +341,7 @@ pub(crate) unsafe fn gord_free_group_values_impl(
             })();
             let _ = pfree_try(lp, err);
             if !val.is_null() {
-                let _ = pfree_try(val as *mut c_void, err);
+                let _ = pfree_try((val as *mut u8).cast(), err);
             }
             if !body? {
                 return Ok(false);
@@ -390,7 +390,7 @@ unsafe fn gfree_open(
         let nseg: c_int = src_field(src, CS_OFF_NSEG);
         let segs: *mut ColCursorC = src_field(src, CS_OFF_SEG);
         let tok = crate::common::palloc_typed::<GFreeTokC>(nseg.max(1) as usize, err)?;
-        let _tp = tok.cast::<c_void>();
+        let _tp = tok.cast::<u8>();
         let mut n = 0;
         for i in 0..nseg as usize {
             let c = segs.add(i);
@@ -717,7 +717,7 @@ pub unsafe fn sift_rs_col_gorder_groups_open(
             }
             let sp =
                 crate::common::alloc_zero_in_typed::<GroupSegC>(cxt, nseg.max(1) as usize, err)?
-                    .cast::<c_void>();
+                    .cast();
             (*c).seg = sp as *mut GroupSegC;
             for j in 0..nseg as usize {
                 let seg = (*segs.add(j)).seg;

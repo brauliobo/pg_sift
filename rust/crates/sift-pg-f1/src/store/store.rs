@@ -1,5 +1,5 @@
-use crate::common::host_out;
-use crate::common::{err_from_buf, pg_alloc_u8 as pg_alloc};
+use crate::common::pg_alloc_u8 as pg_alloc;
+use crate::common::{err_from_buf, host_out};
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
 use crate::guard::opt_slice;
 use crate::store::shims::{
@@ -17,6 +17,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
+use sift_abi::handles::SiftMetaPageData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::{
     SIFT_DIR_FLAT_MAX, SIFT_DIR_WIDE_MAX, SIFT_DIRECTORY_BLKNO, SIFT_FORMAT_MAJOR,
@@ -240,8 +241,17 @@ pub(crate) unsafe fn sift_rs_f1_dir_corpus_stats(
             *ok_out = false;
             return Ok(());
         }
-        let (mut ndocs, mut sum_dl, mut nsegs, mut segs_ptr) = (0u64, 0u64, 0i32, ptr::null());
-        sift_f1c_dir_snap_info(snap, &mut ndocs, &mut sum_dl, &mut nsegs, &mut segs_ptr);
+        let mut ndocs = 0u64;
+        let mut sum_dl = 0u64;
+        let mut nsegs = 0i32;
+        let mut segs_ptr = ptr::null();
+        sift_f1c_dir_snap_info(
+            snap.cast(),
+            &mut ndocs,
+            &mut sum_dl,
+            &mut nsegs,
+            &mut segs_ptr,
+        );
         if ndocs == 0 || sum_dl == 0 {
             *ok_out = false;
             return Ok(());
@@ -465,7 +475,7 @@ pub unsafe fn sift_rs_f1_check_dir_payload(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe extern "C" fn sift_dir_cap(meta: *const c_void) -> i32 {
+pub unsafe extern "C" fn sift_dir_cap(meta: *const SiftMetaPageData) -> i32 {
     let flags = unsafe { ptr::read_unaligned(meta.byte_add(20).cast::<u32>()) };
     if (flags & SIFT_COL_META_FLAG) != 0 {
         SIFT_DIR_WIDE_MAX as i32

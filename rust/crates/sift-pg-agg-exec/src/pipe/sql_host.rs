@@ -292,7 +292,7 @@ pub fn approx_hash_extended(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
         let ah = a.p0.cast::<CApproxHashHead>();
         let collid = (*ah).collid;
         let finfo = (&raw mut (*ah).fn_off).cast::<c_void>();
-        a.u0 = c_try(|| FunctionCall2Coll(finfo, collid, a.u0, 0))?;
+        a.u0 = c_try(|| FunctionCall2Coll(finfo.cast(), collid, a.u0, 0))?;
         Ok(())
     }
 }
@@ -370,7 +370,7 @@ pub fn stream_paths_stageable(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                 use crate::host::{
                     sift_agg_group_methods, sift_agg_spec_unpack, sift_agg_stage_target,
                 };
-                let pl = u64_p::<c_void>(node_fields(18, a.p1)?[2]);
+                let pl = u64_p::<c_void>(node_fields(18, a.p1.cast_const().cast())?[2]);
                 let mut ok = true;
                 for i in 0..list_len(pl.cast()) {
                     let path = list_nth_ptr(pl.cast(), i);
@@ -476,12 +476,12 @@ pub fn stream_source_cost(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                 a.p2,
                 a.p3,
                 a.p4,
-                a.u0 as *mut c_void,
-                a.u1 as *mut c_void,
+                (a.u0 as *mut u8).cast(),
+                (a.u1 as *mut u8).cast(),
                 a.u2 as *mut f64,
-                a.i0 as *mut c_void,
-                a.i1 as *mut c_void,
-                a.d0.to_bits() as *mut c_void,
+                (a.i0 as *mut u8).cast(),
+                (a.i1 as *mut u8).cast(),
+                (a.d0.to_bits() as *mut u8).cast(),
                 &mut a.b0,
                 &mut a.b1,
                 &mut a.d0,
@@ -536,7 +536,7 @@ pub fn stream_open_context(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
             crate::host::sift_agg_source_close(sr, a.b0, 0);
         })?;
         a.p2 = mcxt_switch(cx.cast()).cast();
-        a.p0 = cx;
+        a.p0 = cx.cast();
         a.p1 = es;
         Ok(())
     }
@@ -550,7 +550,7 @@ pub fn stream_open_source(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                 a.p2,
                 a.p3,
                 a.p4.cast(),
-                a.u1 as *mut c_void,
+                (a.u1 as *mut u8).cast(),
                 &mut a.p0,
                 &mut a.p1,
             )
@@ -574,7 +574,7 @@ pub fn stream_begin_run(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                 a.p4,
                 a.i0,
                 a.i1,
-                a.u1 as *mut c_void,
+                (a.u1 as *mut u8).cast(),
             )
         })
     }

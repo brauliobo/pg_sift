@@ -75,8 +75,8 @@ impl HybPlanHost for S1HybPlanHost {
         text_ix: HybPtr,
     ) -> Result<Option<(HybPtr, bool, bool, bool)>, SiftError> {
         let r = hybrid::match_clause(
-            clause.0 as usize as *mut c_void,
-            text_ix.0 as usize as *mut c_void,
+            clause.0 as usize as *mut sift_abi::PgNode,
+            text_ix.0 as usize as *mut sift_abi::PgNode,
         )?;
         if r.0.is_null() {
             return Ok(None);
@@ -123,11 +123,12 @@ impl HybPlanHost for S1HybPlanHost {
         Ok((self.is_table, self.tbl_relid))
     }
     fn open_col_index(&mut self, ix: HybPtr) -> Result<HybPtr, SiftError> {
-        let oid = hybrid::store_ops_may_own(ix.0 as usize as *mut c_void)?.0 & 0xffff_ffff;
+        let oid =
+            hybrid::store_ops_may_own(ix.0 as usize as *mut sift_abi::PgNode)?.0 & 0xffff_ffff;
         Ok(HybPtr(u64_p(star_leaves::index_open(oid)?.0)))
     }
     fn close_col_index(&mut self, rel: HybPtr) -> Result<(), SiftError> {
-        let _ = star_leaves::index_close(rel.0 as usize as *mut c_void)?;
+        let _ = star_leaves::index_close(rel.0 as usize as *mut sift_abi::PgNode)?;
         Ok(())
     }
     fn count_held_vars(
@@ -143,7 +144,9 @@ impl HybPlanHost for S1HybPlanHost {
         for k in 0..(pg_fields::length(brl.cast_const()) as i64) {
             let ri = pg_fields::nth(brl.cast_const(), k);
             let cl = hybrid::custom_scan::restrictinfo_clause(ri)?;
-            if !match_ris.iter().any(|m| m.0 as usize as *mut c_void == ri)
+            if !match_ris
+                .iter()
+                .any(|m| m.0 as usize as *mut sift_abi::PgNode == ri)
                 && !hybrid_key_set(cl.cast())?.0
             {
                 exprs = ast::append(exprs, cl)?;
@@ -183,8 +186,9 @@ impl HybPlanHost for S1HybPlanHost {
         clause: HybPtr,
     ) -> Result<HybPushRes, SiftError> {
         if is_table {
-            let q = hybrid::store_table_qual(self.scratch, clause.0 as usize as *mut c_void)?
-                .cast::<PgNode>();
+            let q =
+                hybrid::store_table_qual(self.scratch, clause.0 as usize as *mut sift_abi::PgNode)?
+                    .cast::<PgNode>();
             if q.is_null() {
                 return Ok(HybPushRes::default());
             }
@@ -236,7 +240,7 @@ impl HybPlanHost for S1HybPlanHost {
         let param = if saop.0 != 0 {
             pg_fields::nth((native_ast::scalar_args(saop.0 as *const _)) as *const _, 1)
         } else {
-            ptr::null_mut::<c_void>()
+            ptr::null_mut::<sift_abi::PgNode>().cast()
         };
         let (has_lim, lim, _) = initplan_info(self.root, param.cast())?;
         let wm = hybrid::planner_settings(&mut [0.0; 4])?.0 as i64;
@@ -293,8 +297,8 @@ impl HybPlanHost for S1HybPlanHost {
             let rel_tlist = hybrid::plannerinfo_processed_tlist_fields(self.root, self.rel, 0)?
                 .0
                 .cast::<c_void>();
-            let cls_l = ptrs_to_pg_list(clauses)? as usize as *mut c_void;
-            let combined = ast::concat(ast::copy_list(rel_tlist)?, cls_l)?;
+            let cls_l = ptrs_to_pg_list(clauses)? as usize as *mut sift_abi::PgNode;
+            let combined = ast::concat(ast::copy_list(rel_tlist.cast())?, cls_l)?;
             let vars = ast::var_clause(combined, PVC_RECURSE_PLACEHOLDERS)?.cast::<PgList>();
             for i in 0..(pg_fields::length(vars.cast_const()) as i64) {
                 let v = pg_fields::nth(vars.cast_const(), i).cast::<PgNode>();
@@ -318,10 +322,12 @@ impl HybPlanHost for S1HybPlanHost {
             for k in 0..(pg_fields::length(brl.cast_const()) as i64) {
                 let ri = pg_fields::nth(brl.cast_const(), k);
                 let cl = hybrid::custom_scan::restrictinfo_clause(ri)?;
-                if !match_ris.iter().any(|m| m.0 as usize as *mut c_void == ri)
+                if !match_ris
+                    .iter()
+                    .any(|m| m.0 as usize as *mut sift_abi::PgNode == ri)
                     && !residuals
                         .iter()
-                        .any(|rc| rc.0 as usize as *mut c_void == cl)
+                        .any(|rc| rc.0 as usize as *mut sift_abi::PgNode == cl)
                 {
                     pushed_vec.push(HybPtr(u64_p(ri)));
                 }
@@ -341,8 +347,8 @@ impl HybPlanHost for S1HybPlanHost {
         let nl_ix = (gio_out.2 & (1 << 32)) != 0;
         let mut prows = 0.0f64;
         if keyset_clause.0 != 0 && !params && !ranked && !self.has_score_exprs()? && nl_ix {
-            let sa = ast::booleantest_arg_fields(keyset_clause.0 as usize as *mut c_void)?.1
-                as usize as *mut PgNode;
+            let sa = ast::booleantest_arg_fields(keyset_clause.0 as usize as *mut sift_abi::PgNode)?
+                .1 as usize as *mut PgNode;
             let sa_args = native_ast::scalar_args(sa.cast_const()) as usize as *mut PgList;
             let col =
                 pg_fields::strip((pg_fields::nth(sa_args.cast_const(), 0)).cast()).cast::<PgNode>();
@@ -366,13 +372,13 @@ impl HybPlanHost for S1HybPlanHost {
             }
         }
         let sh = hybrid::plan_shape(self.root, self.rel, self.out, self.rte, 0)?;
-        let tx_meta = hybrid::store_ops_may_own(text_ix.0 as usize as *mut c_void)?;
+        let tx_meta = hybrid::store_ops_may_own(text_ix.0 as usize as *mut sift_abi::PgNode)?;
         let mut sel_bm25 = 1.0f64;
         for &me in match_exprs {
             let mut sio_f: [f64; 4] = [0.0; 4];
             hybrid::clause_selectivity(
                 self.root,
-                me.0 as usize as *mut c_void,
+                me.0 as usize as *mut sift_abi::PgNode,
                 self.relid,
                 &mut sio_f,
             )?;
@@ -382,7 +388,7 @@ impl HybPlanHost for S1HybPlanHost {
             let mut sio_f: [f64; 4] = [0.0; 4];
             hybrid::clause_list_selectivity(
                 self.root,
-                ptrs_to_pg_list(quals)? as usize as *mut c_void,
+                ptrs_to_pg_list(quals)? as usize as *mut sift_abi::PgNode,
                 self.relid,
                 &mut sio_f,
             )?;
@@ -393,8 +399,8 @@ impl HybPlanHost for S1HybPlanHost {
         let mut qio_f: [f64; 4] = [sel_bm25, 0.0, 0.0, 0.0];
         let qio_out = hybrid::query_estimate(
             self.rel,
-            text_ix.0 as usize as *mut c_void,
-            ptrs_to_pg_list(queries)? as usize as *mut c_void,
+            text_ix.0 as usize as *mut sift_abi::PgNode,
+            ptrs_to_pg_list(queries)? as usize as *mut sift_abi::PgNode,
             &mut qio_f,
         )?;
         let has_qest = qio_out.0 != 0;
@@ -404,17 +410,17 @@ impl HybPlanHost for S1HybPlanHost {
             hybrid::pushdown_estimate(
                 self.root,
                 if is_table {
-                    self.relid as usize as *mut c_void
+                    self.relid as usize as *mut sift_abi::PgNode
                 } else {
                     self.rel
                 },
-                ptrs_to_pg_list(&pushed_vec)? as usize as *mut c_void,
+                ptrs_to_pg_list(&pushed_vec)? as usize as *mut sift_abi::PgNode,
                 if is_table {
                     u64::from(self.tbl_relid)
                 } else {
                     col_ix.0
                 },
-                u64::from(is_table) as usize as *mut c_void,
+                u64::from(is_table) as usize as *mut sift_abi::PgNode,
                 &mut pio_f,
             )?;
         }
@@ -529,7 +535,7 @@ impl HybPlanHost for S1HybPlanHost {
                 ptrs_to_pg_list(clauses)?,
             ],
             false,
-        )? as usize as *mut c_void;
+        )? as usize as *mut sift_abi::PgNode;
         let fl = u64::from(disjunct) | (u64::from(ranked) << 1);
         let ok = hybrid::hybrid_par_can_parallel(self.root, self.rel, args, fl, k)? != 0;
         let cheapest = min_path_cost(self.root, self.rel)?;
@@ -548,8 +554,8 @@ impl HybPlanHost for S1HybPlanHost {
         clauses: &[HybPtr],
     ) -> Result<(), SiftError> {
         let exprs = ast::concat(
-            ptrs_to_pg_list(queries)? as usize as *mut c_void,
-            ptrs_to_pg_list(quals)? as usize as *mut c_void,
+            ptrs_to_pg_list(queries)? as usize as *mut sift_abi::PgNode,
+            ptrs_to_pg_list(quals)? as usize as *mut sift_abi::PgNode,
         )?;
         let priv_l = pg_node_list(
             &[
@@ -560,14 +566,14 @@ impl HybPlanHost for S1HybPlanHost {
                 f64s_to_pg_list(est_consts)?,
             ],
             false,
-        )? as usize as *mut c_void;
+        )? as usize as *mut sift_abi::PgNode;
         let fl = i64::from(ranked) | (i64::from(par_safe) << 1) | (i64::from(ch.add_partial) << 2);
         let mut io_f: [f64; 4] = [ch.startup_cost, ch.total_cost, ch.path_rows, 0.0];
         hybrid::add_scan_path(
             self.root,
             self.rel,
             self.scratch,
-            text_ix.0 as usize as *mut c_void,
+            text_ix.0 as usize as *mut sift_abi::PgNode,
             priv_l,
             fl,
             &mut io_f,
@@ -581,7 +587,8 @@ impl HybPlanHost for S1HybPlanHost {
         colrel: HybPtr,
         disjunct: bool,
     ) -> Result<HybAggCompiled, SiftError> {
-        let args = pg_node_list(&[col_ix.0, colrel.0, self.extra], false)? as usize as *mut c_void;
+        let args = pg_node_list(&[col_ix.0, colrel.0, self.extra], false)? as usize
+            as *mut sift_abi::PgNode;
         let r = hybrid::compile_grouped_aggregate(
             self.root,
             self.rel,
@@ -671,11 +678,11 @@ impl HybPlanHost for S1HybPlanHost {
     ) -> Result<(), SiftError> {
         let mut qi = ints_to_pg_list(qinfo)?;
         let mut exprs = ast::concat(
-            ptrs_to_pg_list(queries)? as usize as *mut c_void,
-            ptrs_to_pg_list(quals)? as usize as *mut c_void,
+            ptrs_to_pg_list(queries)? as usize as *mut sift_abi::PgNode,
+            ptrs_to_pg_list(quals)? as usize as *mut sift_abi::PgNode,
         )?;
         for (&rc, &is_ex) in residuals.iter().zip(res_is_exists.iter()) {
-            exprs = ast::append(exprs, rc.0 as usize as *mut c_void)?;
+            exprs = ast::append(exprs, rc.0 as usize as *mut sift_abi::PgNode)?;
             let kind = if is_ex { SHQ_EXISTS } else { SHQ_RESIDUAL };
             qi = ast::ast_append_int(qi, kind as u64)?;
             qi = ast::ast_append_int(qi, 0)?;
@@ -702,7 +709,7 @@ impl HybPlanHost for S1HybPlanHost {
             false,
         )?;
         let pack = pg_node_list(&[priv_base, u64_p(exprs), u64_p(atlist), hv], false)? as usize
-            as *mut c_void;
+            as *mut sift_abi::PgNode;
         let ngroup = hybrid::custom_scan::add_aggregate_path(
             self.out,
             self.scratch,
@@ -721,7 +728,7 @@ impl HybPlanHost for S1HybPlanHost {
             groups: ch.groups,
             priv_base,
             exprs: u64_p(exprs),
-            atlist,
+            atlist: atlist.cast(),
             having: hv,
             ngroup,
         })

@@ -7,11 +7,11 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 #[derive(Default)]
 pub(crate) struct CpgDirRead {
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::handles::SiftDirSnapshot,
     pub segs: *mut SiftSegEntry,
     pub nsegs: c_int,
     pub ver: u64,
-    pub meta: *mut c_void,
+    pub meta: *mut sift_abi::handles::SiftMetaPageData,
 }
 #[inline]
 pub(crate) unsafe fn cpg_dir_read(
@@ -57,7 +57,7 @@ pub(crate) unsafe fn b1_open_rel(
     err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let c = pg::checked(unsafe { pg::raw::table_open(u64::from(relid), err) })?;
-    Ok(c)
+    Ok(c.cast())
 }
 #[inline]
 pub(crate) unsafe fn cpg_palloc_typed<T>(
@@ -116,11 +116,11 @@ pub(crate) unsafe fn cpg_grow_huge(
                 Err(st)
             }
         } else {
-            let raw = sift_pg_agg_exec::sift_host_realloc_huge(cur, bytes, err);
+            let raw = sift_pg_agg_exec::sift_host_realloc_huge(cur.cast(), bytes, err);
             if raw.is_null() {
                 Err(SiftStatus::ErrOom)
             } else {
-                Ok(raw)
+                Ok(raw.cast())
             }
         }
     }
@@ -142,15 +142,14 @@ macro_rules! f1_b2_xact_open_rx {
     }};
 }
 #[inline]
-pub(crate) unsafe fn b2_start_xact_open_index(
+pub(crate) fn b2_start_xact_open_index(
     oid: u64,
     lockmode: i64,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    unsafe {
-        pg::checked(pg::raw::set_current_statement_start_timestamp(err))?;
-        Ok(pg::checked(pg::raw::try_open_index(oid, lockmode, err))?)
-    }
+    pg::checked(unsafe { pg::raw::set_current_statement_start_timestamp(err) })?;
+    let oc = pg::checked(unsafe { pg::raw::try_open_index(oid, lockmode, err) })?;
+    Ok(oc.cast())
 }
 pub(crate) unsafe fn index_attribute(
     index: *mut HostRel,

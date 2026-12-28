@@ -35,7 +35,6 @@ use core::{ptr, slice};
 use sift_abi::col::SIFT_COLTAG_JNULL;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
-use sift_pg_base::zero::FromZeros;
 const F2B_BM: u32 = 256;
 use crate::f2::consts::{SIFT_F2S_NEED_TIME, SIFT_ROUTE_NONE};
 use crate::f2::scope::common::SIFT_F2S_NEED_ALL;
@@ -626,7 +625,7 @@ unsafe fn route_want_slots(
             sm.sort_unstable();
             all.sort_unstable();
             all.dedup();
-            let mut refs = [<SiftScopeGranRefC as FromZeros>::new_zeroed(); SIFT_SCOPE_L1_CAP];
+            let mut refs = [core::mem::zeroed::<SiftScopeGranRefC>(); SIFT_SCOPE_L1_CAP];
             for &hk in &all {
                 let (mut sc_buf, mut r_ptr) = (SiftScopeL2RootC::default(), ptr::null());
                 crate::check_status(sift_rs_f2a_scope_l2_find_ord(
@@ -835,7 +834,7 @@ pub(crate) struct SiftF2bHookSpanRowsDecodeRestArgs<'a0> {
     pub(crate) p_ptr: *mut c_void,
     pub(crate) s_ptr: *mut c_void,
     pub(crate) g: u32,
-    pub(crate) r_ptr: *mut c_void,
+    pub(crate) r_ptr: *mut SiftScopeRowsFullC,
     pub(crate) at: *const u16,
     pub(crate) n: u32,
     pub(crate) time: *mut i64,
@@ -855,23 +854,23 @@ pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_rest(
         err,
     }: SiftF2bHookSpanRowsDecodeRestArgs<'_>,
 ) -> SiftStatus {
-    unsafe {
-        let r = &mut *r_ptr.cast::<SiftScopeRowsFullC>();
-        r.n = 0;
-        if n > 0 {
-            crate::try_status!(sift_pg_decode_cols(SiftPgDecodeColsArgs {
+    let r = unsafe { &mut *r_ptr };
+    r.n = 0;
+    if n > 0 {
+        crate::try_status!(unsafe {
+            sift_pg_decode_cols(SiftPgDecodeColsArgs {
                 p: p_ptr,
                 s: s_ptr,
                 g,
                 at,
                 n,
                 need: SIFT_F2S_NEED_ALL & !SIFT_F2S_NEED_TIME,
-                r: r_ptr,
-                err
-            }));
-            r.time = time;
-            r.time_null = time_null;
-        }
-        SiftStatus::Ok
+                r: r_ptr.cast(),
+                err,
+            })
+        });
+        r.time = time;
+        r.time_null = time_null;
     }
+    SiftStatus::Ok
 }

@@ -17,6 +17,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from pg_leaves import rust_leaves
 from rust_abi_tramp import leaf_imports
 
 FFI_SRCS = tuple(f"rust/crates/{crate}/src/" for crate in ("sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-bm25", "sift-pg-col", "sift-pg-core", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-pg-f2-scope", "sift-pg-f2-agg"))
@@ -43,7 +44,7 @@ def scan_files(file_texts):
             externs.update(item[4] for item in leaf_imports(text, rel, "", int))
         in_extern = False
         depth = 0
-        for line in text.splitlines():
+        for line in rust_leaves(text).splitlines():
             s = line.strip()
             if s.startswith(('unsafe extern "C" {', 'extern "C" {')):
                 in_extern = True

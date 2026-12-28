@@ -55,7 +55,7 @@ unsafe fn row_emit(
     unsafe { fn_cb(arg, row) };
 }
 pub unsafe extern "C" fn sift_par_distinct_each(
-    d_raw: *const c_void,
+    d_raw: *const sift_abi::handles::SiftParDistinct,
     fn_cb: EachRowFn,
     arg: *mut c_void,
 ) {
@@ -188,13 +188,13 @@ unsafe extern "C" fn input_values_chunk(arg: *mut c_void, bytes: *const u8, len:
     }
 }
 pub unsafe fn sift_par_distinct_each_input(
-    d_raw: *const c_void,
+    d_raw: *const CSiftParDistinct,
     row_cb: EachRowFn,
     val_cb: EachValueFn,
     arg: *mut c_void,
 ) {
     unsafe {
-        let d = &*d_raw.cast::<CSiftParDistinct>();
+        let d = &*d_raw;
         for w in sift_pg_base::guard::opt_slice(d.w, d.nw as usize) {
             let mut input = DistInputCtx {
                 d,

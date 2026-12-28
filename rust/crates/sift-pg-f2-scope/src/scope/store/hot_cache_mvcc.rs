@@ -245,7 +245,7 @@ fn put_mvcc_slot<T: MvccPutSlot>(
             let claimed = T::with_probe(&key, mv, |probe| {
                 with_hot(|st| {
                     let pool = T::pool_of(st);
-                    let e = hot_claim_adopted(pool, same, probe, cx).cast::<T>();
+                    let e = hot_claim_adopted(pool, same, probe.cast(), cx).cast::<T>();
                     if e.is_null() {
                         return None;
                     }
@@ -301,7 +301,7 @@ pub(crate) unsafe fn sift_rs_f2b_dv_delta_put(
     snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
-    val: *const c_void,
+    val: *const u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     put_mvcc_slot::<DvSlot>(*key_ptr, snap, settled, settled_after, val.cast(), err)
@@ -372,7 +372,7 @@ pub(crate) unsafe fn sift_rs_f2b_slab_cache_put(
     snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
-    val: *const c_void,
+    val: *const u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     put_mvcc_slot::<SlabSlot>(*key_ptr, snap, settled, settled_after, val.cast(), err)

@@ -35,11 +35,14 @@ use sift_scope_plan::scope_drivers::{MultiRelTryHost, drive_multi_rel_pair_searc
 const FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
 use crate::plan::consts::OID_INT8;
 #[inline]
-fn rel_joininfo_empty(rel: *const c_void) -> Result<bool, SiftError> {
+fn rel_joininfo_empty(rel: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(scope_pg::relation_shape(rel.cast_mut())?.2 == 0)
 }
 #[inline]
-fn map_fact_lateral_ok(fact: *const c_void, map_rel: *const c_void) -> Result<bool, SiftError> {
+fn map_fact_lateral_ok(
+    fact: *const sift_abi::PgNode,
+    map_rel: *const sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     let fact_rti = scope_pg::relation_base(fact.cast_mut())?.0 as i32;
     let lat = scope_pg::relation_base(map_rel.cast_mut())?.2;
     bms_is_member(fact_rti, lat)
@@ -72,8 +75,8 @@ impl Drop for ScratchPlan {
 struct AttachDimRelsAndCheckJiArgs<'a0> {
     p: *mut CScopePlan,
     root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut c_void,
-    out: *mut c_void,
+    fact: *mut sift_abi::PgNode,
+    out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
     rs: &'a0 [i32],
     fi: i32,
@@ -117,7 +120,7 @@ fn attach_dim_rels_and_check_ji(
 fn compile_and_emit_summary(
     p: *mut CScopePlan,
     input_rel: *mut sift_abi::HostRelOptInfo,
-    out: *mut c_void,
+    out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<bool, SiftError> {
     if !unsafe { sift_agg_scope_compile_summary_rel(p, extra, out) } {
@@ -131,12 +134,19 @@ fn compile_and_emit_summary(
 }
 fn init_pair_plan(
     scratch: &mut ScratchPlan,
-    scope: *const c_void,
+    scope: *const sift_abi::PgNode,
     root: *mut sift_abi::HostPlannerInfo,
     rs: &[i32],
     fi: i32,
     pi: i32,
-) -> Result<Option<(*mut CScopePlan, *mut c_void, *mut c_void)>, SiftError> {
+) -> Result<
+    Option<(
+        *mut CScopePlan,
+        *mut sift_abi::PgNode,
+        *mut sift_abi::PgNode,
+    )>,
+    SiftError,
+> {
     let fact = rel_at(root.cast(), rs[fi as usize])?;
     let pairs = rel_at(root.cast(), rs[pi as usize])?;
     if fact.is_null() || pairs.is_null() || !rel_joininfo_empty(pairs)? {
@@ -144,33 +154,40 @@ fn init_pair_plan(
     }
     let p = scratch.acquire_zeroed()?;
     unsafe {
-        (*p).scope = scope;
+        (*p).scope = scope.cast();
         (*p).root = root;
-        (*p).fact = fact;
-        (*p).pairs = pairs;
+        (*p).fact = fact.cast();
+        (*p).pairs = pairs.cast();
     }
     Ok(Some((p, fact, pairs)))
 }
-struct InitSemiPairPlanArgs<'a2> {
-    rs: &'a2 [i32],
+struct InitSemiPairPlanArgs<'a0> {
+    rs: &'a0 [i32],
     fi: i32,
     pi: i32,
     check_outer: bool,
 }
 fn init_semi_pair_plan(
     scratch: &mut ScratchPlan,
-    scope: *const c_void,
+    scope: *const sift_abi::PgNode,
     root: *mut sift_abi::HostPlannerInfo,
     semi: &CSiftScopeSemi,
-    map_rel: *mut c_void,
-    period_rel: *mut c_void,
+    map_rel: *mut sift_abi::PgNode,
+    period_rel: *mut sift_abi::PgNode,
     InitSemiPairPlanArgs {
         rs,
         fi,
         pi,
         check_outer,
     }: InitSemiPairPlanArgs<'_>,
-) -> Result<Option<(*mut CScopePlan, *mut c_void, *mut c_void)>, SiftError> {
+) -> Result<
+    Option<(
+        *mut CScopePlan,
+        *mut sift_abi::PgNode,
+        *mut sift_abi::PgNode,
+    )>,
+    SiftError,
+> {
     let Some((p, fact, pairs)) = init_pair_plan(scratch, scope, root, rs, fi, pi)? else {
         return Ok(None);
     };
@@ -185,8 +202,8 @@ fn init_semi_pair_plan(
         }
         (*p).folded = semi.folded;
         (*p).folded_member_att = semi.folded_att;
-        (*p).period_rel = period_rel;
-        (*p).map_rel = map_rel;
+        (*p).period_rel = period_rel.cast();
+        (*p).map_rel = map_rel.cast();
         if !sift_agg_scope_pairs_ok(p) || !sift_agg_scope_pairs_joined(p) || (*p).outer {
             return Ok(None);
         }
@@ -250,10 +267,10 @@ fn run_pair_search(
     Ok(ok)
 }
 pub unsafe fn sift_agg_scope_try_dim_compose(
-    scope: *const c_void,
+    scope: *const sift_abi::PgNode,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
-    out: *mut c_void,
+    out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> bool {
     unsafe {
@@ -267,7 +284,7 @@ pub unsafe fn sift_agg_scope_try_dim_compose(
                 rs,
                 |rti| {
                     let fp = rel_at(root.cast(), rti)?;
-                    Ok(!fp.is_null() && fact_ok(root, fp)?)
+                    Ok(!fp.is_null() && fact_ok(root, fp.cast())?)
                 },
                 |scratch, fi, pi| {
                     let Some((p, fact, _)) = init_pair_plan(scratch, scope, root, rs, fi, pi)?
@@ -299,7 +316,7 @@ pub unsafe fn sift_agg_scope_try_dim_compose(
 }
 pub unsafe fn sift_agg_scope_compile_arr_filter(
     p: *mut CScopePlan,
-    filter: *const c_void,
+    filter: *const sift_abi::PgNode,
     fclause_out: *mut c_int,
 ) -> bool {
     unsafe {
@@ -320,10 +337,10 @@ pub unsafe fn sift_agg_scope_compile_arr_filter(
     }
 }
 pub unsafe fn sift_agg_scope_try_map_each(
-    scope: *const c_void,
+    scope: *const sift_abi::PgNode,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
-    out: *mut c_void,
+    out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
     semi: *const CSiftScopeSemi,
 ) -> bool {
@@ -339,7 +356,7 @@ pub unsafe fn sift_agg_scope_try_map_each(
                 |rti| {
                     let fact = rel_at(root.cast(), rti)?;
                     Ok(!fact.is_null()
-                        && fact_ok(root, fact)?
+                        && fact_ok(root, fact.cast())?
                         && map_fact_lateral_ok(fact, map_rel)?)
                 },
                 |scratch, fi, pi| {
@@ -385,8 +402,8 @@ pub unsafe fn sift_agg_scope_try_map_each(
 }
 pub unsafe fn sift_agg_scope_map_each_agg(
     p: *mut CScopePlan,
-    written: *mut c_void,
-    a: *mut c_void,
+    written: *mut sift_abi::PgNode,
+    a: *mut sift_abi::PgNode,
     g: *mut CSiftAggCall,
 ) -> bool {
     unsafe {
@@ -438,7 +455,7 @@ pub unsafe fn sift_agg_scope_map_each_agg(
                     if dim_ok {
                         call.kind = SAGG_COUNT_STAR;
                     } else {
-                        if !sift_agg_scope_map_bin_filter(p, filter, &mut bmask) {
+                        if !sift_agg_scope_map_bin_filter(p, filter.cast(), &mut bmask) {
                             return Ok(false);
                         }
                         call.kind = SAGG_COUNT;
@@ -470,7 +487,7 @@ pub unsafe fn sift_agg_scope_map_each_agg(
             }
             let case_pred = case_count(a, kind)?;
             if !case_pred.is_null() {
-                if !sift_agg_scope_map_bin_filter(p, case_pred, &mut bmask) {
+                if !sift_agg_scope_map_bin_filter(p, case_pred.cast(), &mut bmask) {
                     return Ok(false);
                 }
                 call.kind = kind;
@@ -492,8 +509,8 @@ pub unsafe fn sift_agg_scope_map_each_agg(
                 let dim_ok = sift_agg_scope_compile_arr_filter(p, filter, &mut call.fclause)
                     || sift_agg_scope_compile_dim_filter(p, filter, &mut call.fclause);
                 if !dim_ok {
-                    let bin_ok =
-                        kind == SAGG_COUNT && sift_agg_scope_map_bin_filter(p, filter, &mut bmask);
+                    let bin_ok = kind == SAGG_COUNT
+                        && sift_agg_scope_map_bin_filter(p, filter.cast(), &mut bmask);
                     if bin_ok {
                         call.fclause = (bmask & 31) + 1;
                     } else {
@@ -516,10 +533,10 @@ pub unsafe fn sift_agg_scope_map_each_agg(
     }
 }
 pub unsafe fn sift_agg_scope_try_deferred_lookup(
-    scope: *const c_void,
+    scope: *const sift_abi::PgNode,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
-    out: *mut c_void,
+    out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
     semi: *const CSiftScopeSemi,
 ) -> bool {
@@ -545,7 +562,7 @@ pub unsafe fn sift_agg_scope_try_deferred_lookup(
                 |rti| {
                     let fact = rel_at(root.cast(), rti)?;
                     Ok(!fact.is_null()
-                        && fact_ok(root, fact)?
+                        && fact_ok(root, fact.cast())?
                         && (map_rel.is_null() || map_fact_lateral_ok(fact, map_rel)?))
                 },
                 |scratch, fi, pi| {
@@ -588,7 +605,7 @@ pub unsafe fn sift_agg_scope_try_deferred_lookup(
 }
 pub unsafe fn sift_agg_scope_compile_lookup_group(
     p: *mut CScopePlan,
-    g: *mut c_void,
+    g: *mut sift_abi::PgNode,
     slot_out: *mut c_int,
 ) -> bool {
     unsafe {

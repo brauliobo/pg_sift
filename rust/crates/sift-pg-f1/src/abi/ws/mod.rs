@@ -15,8 +15,10 @@ pub use crate::consts::{SIFT_SRC_MAX_MEAS, SIFT_SRC_MAX_RDIMS};
 pub const SIFT_SRC_MAX_BOUNDS: usize = 12;
 pub const SIFT_SRC_MAX_SETS: usize = 4;
 pub use crate::abi::consts_shared::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-pub use crate::consts::{SIFT_AGG_MAX_COLS, SIFT_AGG_SCORE_ATTNO};
-pub use crate::consts::{SIFT_COLSRC_MAX_LEAVES, SIFT_PAGG_CAL, SIFT_SRC_CAL, SIFT_SRCZONE_MAX};
+pub use crate::consts::{
+    SIFT_AGG_MAX_COLS, SIFT_AGG_SCORE_ATTNO, SIFT_COLSRC_MAX_LEAVES, SIFT_PAGG_CAL, SIFT_SRC_CAL,
+    SIFT_SRCZONE_MAX,
+};
 pub use crate::table::col::runs::SIFT_CRUN_HEAD_MAX;
 pub const JSON_LEAF_ATTR_BASE: c_int = 16384;
 pub use crate::consts::SIFT_F1_MAX_ELEM_COLS;
@@ -48,15 +50,12 @@ pub const SIFT_COLW_SHAPE_FIRST: c_int = 16;
 pub(crate) use crate::table::col_am::preds_core::{SIFT_COL_ROUND_DOWN, SIFT_COL_ROUND_UP};
 pub const SIFT_SRC_JT_NONE: u32 = 0x20;
 pub const SIFT_SRC_JT_ALL: u32 = 0x7F;
-pub use crate::consts::SSN_ISNULL;
-pub use crate::consts::{SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS};
+pub use crate::consts::{SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS, SSN_ISNULL};
 pub const SIFT_CAGG_LOOSE: u32 = 4;
 pub use crate::consts::{SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW};
 pub use sift_abi::agg::{
-    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT,
-};
-pub use sift_abi::agg::{
-    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
+    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SVEC_BOOL,
+    SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
 };
 pub const JSON_EXTRACT_VALUE: c_int = 1;
 pub use sift_abi::agg::JSON_EXTRACT_RAISES;
@@ -169,7 +168,7 @@ pub struct SiftSrcDictC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcVecC {
-    pub data: *const c_void,
+    pub data: *const u8,
     pub isnull: *const u8,
     pub dict: *const SiftSrcDictC,
     pub n: i64,
@@ -179,7 +178,7 @@ pub struct SiftSrcVecC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcBufC {
-    pub data: *mut c_void,
+    pub data: *mut u8,
     pub isnull: *mut u8,
     pub ovf: *mut u64,
 }
@@ -187,7 +186,7 @@ pub struct SiftSrcBufC {
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcLeafBufC {
     pub cap: usize,
-    pub data: *mut c_void,
+    pub data: *mut u8,
     pub isnull: *mut u8,
     pub ovf: *mut u64,
 }

@@ -31,10 +31,10 @@ unsafe fn sift_cdi_resize_elem_arr(
     old_cnt: u32,
     new_cnt: u32,
     total: u32,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> *mut c_void {
     unsafe {
-        crate::host::sift_cdi_resize_elem_arr(old, elem_sz, off, old_cnt, new_cnt, total, cx.cast())
+        crate::host::sift_cdi_resize_elem_arr(old.cast(), elem_sz, off, old_cnt, new_cnt, total, cx)
     }
 }
 use crate::host::sift_cdi_walk_group;
@@ -48,8 +48,12 @@ unsafe fn sift_hybrid_encode_col_dcodes(
 }
 use crate::host::sift_rowbuf_add_granule_cols;
 #[inline]
-unsafe fn sift_corr_row_init(corr: *mut CCorrRowBuf, rel: *mut sift_abi::HostRel, cx: *mut c_void) {
-    unsafe { crate::host::sift_corr_row_init(corr, rel.cast(), cx.cast()) }
+unsafe fn sift_corr_row_init(
+    corr: *mut CCorrRowBuf,
+    rel: *mut sift_abi::HostRel,
+    cx: *mut sift_abi::HostMemCtx,
+) {
+    unsafe { crate::host::sift_corr_row_init(corr, rel.cast(), cx) }
 }
 use super::super::contrib_cd::SiftPreaggCdDigestC;
 use super::super::corr::{
@@ -78,14 +82,12 @@ use crate::f2::consts::{SIFT_CENC_DICT_CODE, SIFT_CHUNK_GROUP_SHIFT};
 use crate::f2::preagg::api::delta_merge::sift_preagg_v2_subtract;
 use crate::f2::preagg::common::{FIRST_LOW_INVALID_HEAP_ATTNUM, SIFT_F2_HOST_TABLE};
 use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
-use crate::f2::preagg::part::{
-    col_delta_patch_next as sift_col_delta_patch_next, pg_memctx_switch as MemoryContextSwitchTo,
-};
-use crate::host::host_alloc_bytes;
+use crate::f2::preagg::part::col_delta_patch_next as sift_col_delta_patch_next;
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::{
-    sift_col_delta_gran_map, sift_col_delta_patches_all, sift_col_delta_patches_of,
-    sift_corr_row_diff_after_fold, sift_corr_row_snapshot_before_fold, sift_dv_granule,
-    sift_f2_store_attr_leaves, sift_granule_state_digest_col_patch,
+    host_alloc_bytes, sift_col_delta_gran_map, sift_col_delta_patches_all,
+    sift_col_delta_patches_of, sift_corr_row_diff_after_fold, sift_corr_row_snapshot_before_fold,
+    sift_dv_granule, sift_f2_store_attr_leaves, sift_granule_state_digest_col_patch,
     sift_granule_state_digest_finish, sift_rowbuf_rows,
 };
 use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
@@ -182,12 +184,12 @@ unsafe fn sift_part_read_granule_into(
 ) {
     unsafe {
         crate::f2::preagg::common::sift_part_read_granule_into(
-            rel.cast(),
+            rel,
             part.cast(),
             g,
             want,
             gd.cast(),
-            dst.cast(),
+            dst,
         )
     }
 }
@@ -428,7 +430,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
                         old_cnt,
                         elem_count,
                         total,
-                        (*rb).cx,
+                        (*rb).cx.cast(),
                     )
                     .cast();
                     if !(*(*rb).tag.add(li)).is_null() {
@@ -439,7 +441,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
                             old_cnt,
                             elem_count,
                             total,
-                            (*rb).cx,
+                            (*rb).cx.cast(),
                         )
                         .cast();
                     }
@@ -452,7 +454,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
                                 old_cnt,
                                 elem_count,
                                 total,
-                                (*rb).cx,
+                                (*rb).cx.cast(),
                             )
                             .cast();
                             *len_slot = sift_cdi_resize_elem_arr(
@@ -462,7 +464,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
                                 old_cnt,
                                 elem_count,
                                 total,
-                                (*rb).cx,
+                                (*rb).cx.cast(),
                             )
                             .cast();
                         };
@@ -475,7 +477,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
                             old_cnt,
                             elem_count,
                             total,
-                            (*rb).cx,
+                            (*rb).cx.cast(),
                         )
                         .cast();
                     } else if rk == SIFT_CELL_F8 as i32 {
@@ -486,7 +488,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
                             old_cnt,
                             elem_count,
                             total,
-                            (*rb).cx,
+                            (*rb).cx.cast(),
                         )
                         .cast();
                     } else {

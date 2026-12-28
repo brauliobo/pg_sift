@@ -19,8 +19,9 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
         }
         sift_arr_query_add
     },
-    sift_agg_proj_sort_offered:
-        crate::f2::agg::source::store_ops_prefetch::sift_agg_proj_sort_offered,
+    sift_agg_proj_sort_offered: |a0| unsafe {
+        crate::f2::agg::source::store_ops_prefetch::sift_agg_proj_sort_offered(a0.cast())
+    },
     sift_agg_preagg_granule_cells:
         crate::f2::agg::stats::card_mstats::sift_agg_preagg_granule_cells,
     sift_agg_preagg_has_elem_distinct:
@@ -108,7 +109,10 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
     caches_sift_cache_limit_bytes: crate::f2::scope::store::caches::sift_cache_limit_bytes,
     caches_sift_cache_room: crate::f2::scope::store::caches::sift_cache_room,
     caches_sift_cache_tick: crate::f2::scope::store::caches::sift_cache_tick,
-    sift_agg_budget_release: crate::f2::scope::unnest::run::host::sift_agg_budget_release,
-    sift_agg_budget_reserve_force:
-        crate::f2::scope::unnest::run::host::sift_agg_budget_reserve_force,
+    sift_agg_budget_release: |a0, a1, a2| unsafe {
+        crate::f2::scope::unnest::run::host::sift_agg_budget_release(a0.cast(), a1, a2)
+    },
+    sift_agg_budget_reserve_force: |a0, a1, a2| unsafe {
+        crate::f2::scope::unnest::run::host::sift_agg_budget_reserve_force(a0.cast(), a1, a2)
+    },
 };

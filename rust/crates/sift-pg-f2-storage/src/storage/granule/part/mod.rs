@@ -6,15 +6,11 @@ pub mod read_tids;
 pub mod write;
 pub mod write_abi;
 pub mod write_stream;
-pub use crate::f2::consts::SEC_ZONES;
-pub use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
+pub use crate::f2::consts::{SEC_ZONES, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
 use crate::f2::storage::abi::base::CGranuleDesc;
 pub use crate::f2::storage::abi::consts::{
     SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_GRANULES, SEC_TID_OFFSETS,
-    SEC_VARIANT_EXC, SEC_VERS,
-};
-pub use crate::f2::storage::abi::consts::{
-    SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC,
+    SEC_VARIANT_EXC, SEC_VERS, SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC,
 };
 use crate::f2::storage::codec::blob::{sift_rs_cc_decode_strs_into, sift_rs_cc_strs_bytes};
 use crate::f2::storage::l0::gbuf::CByteRange;
@@ -216,7 +212,7 @@ pub(crate) fn sift_r3_gp_part_read_bytes_try(
     part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     sift_r3_part_read_bytes(rel, part, off, len, dst)
 }
@@ -226,7 +222,7 @@ pub(crate) unsafe fn sift_r3_gp_part_read_ranges_try(
     part: *const sift_pg_col::host::types::CSiftPart,
     ranges: *const CByteRange,
     n: c_int,
-    dst: *mut c_void,
+    dst: *mut u8,
     mode: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {

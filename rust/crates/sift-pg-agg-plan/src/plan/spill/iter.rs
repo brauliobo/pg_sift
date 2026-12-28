@@ -35,7 +35,7 @@ pub struct SpillPartitionFrame {
 #[derive(Debug)]
 pub struct RsGroupSpillIter {
     pub sp: *mut RsGroupSpill,
-    pub owned_slot: *mut c_void,
+    pub owned_slot: *mut sift_abi::PgNode,
     pub budget: u64,
     pub consume: bool,
     pub rec_c: CSiftRecBuf,
@@ -56,7 +56,7 @@ unsafe extern "C" fn sort_put_cb(arg: *mut c_void, hash: u64, rec: *const u8, le
     unsafe {
         let a = &mut *arg.cast::<SortPutArg>();
         if a.status == SiftStatus::Ok {
-            a.status = sift_r3_bsort_put_raw(a.sort, hash, rec, len, a.err);
+            a.status = sift_r3_bsort_put_raw(a.sort.cast(), hash, rec, len, a.err);
         }
     }
 }
@@ -229,7 +229,7 @@ impl RsGroupSpillIter {
         &mut self,
         shape: *const CSiftRadixShape,
         cb: SiftRecPutFn,
-        arg: *mut c_void,
+        arg: *mut sift_abi::PgNode,
         cb_status: *const SiftStatus,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
@@ -261,7 +261,7 @@ impl RsGroupSpillIter {
             run.sort = bs;
             sp.run = Some(run);
             let mut spa = SortPutArg {
-                sort: bs,
+                sort: bs.cast(),
                 err,
                 status: SiftStatus::Ok,
             };

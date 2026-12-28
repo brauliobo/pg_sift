@@ -86,7 +86,7 @@ host_group! { table: TableHost {
         out_oid: *mut u32) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_conn_serving_index(
-        parent: *mut c_void,
+        parent: *mut sift_abi::HostRel,
         key: i16,
         want_major: u16,
         out_oid: *mut u32,
@@ -196,7 +196,7 @@ host_group! { table: TableHost {
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_key_preds(
-        keys: *const c_void,
+        keys: *const sift_abi::handles::ScanKeyData,
         nkeys: i32,
         k_ptr: *mut crate::host::types::CColKeys,
         preds_ptr: *mut crate::host::types::SiftColPred,
@@ -213,11 +213,11 @@ host_group! { table: TableHost {
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_or_consts(
-        q: *const c_void,
+        q: *const sift_abi::PgNode,
         opno: *mut u32,
         vals: *mut *mut usize,
         nvals: *mut i32,
-        out_var: *mut *const c_void,
+        out_var: *mut *const sift_abi::handles::Var,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]

@@ -1,7 +1,6 @@
 use super::abi::{CPgInterval, SIFT_SCOPE_KEY_REL_MAX_KEYS, key_rel_group_at};
 use crate::abi::consts::{DT_NOBEGIN, DT_NOEND, END_TIMESTAMP, MIN_TIMESTAMP};
-use crate::f2::scope::common::{DATEVAL_NOBEGIN, DATEVAL_NOEND};
-use crate::f2::scope::common::{Datum, Oid};
+use crate::f2::scope::common::{DATEVAL_NOBEGIN, DATEVAL_NOEND, Datum, Oid};
 use crate::scope::exec::run::core::{scope_key_code, sort_dedup_key_idx};
 use crate::scope::exec::run::pg::{
     F2sPgDatumOpArgs, F2sPgTzOpArgs, child_next, datum_copy, deconstruct_array_raw, eq2_coll,
@@ -67,16 +66,16 @@ pub unsafe fn scope_key_list(
         let mut named: Vec<i64> = Vec::new();
         let has_key = !key_es.is_null();
         if has_key {
-            let (d, isnull) = eval_expr(key_es, ec, err)?;
+            let (d, isnull) = eval_expr(key_es.cast(), ec, err)?;
             if !isnull {
                 if !array {
-                    named.push(scope_key_code(key_type, km, d, err)?);
+                    named.push(scope_key_code(key_type, km.cast(), d, err)?);
                 } else {
                     let (_, elems, nulls, n_d) = deconstruct_array_raw(d, err)?;
                     for i in 0..n_d {
                         if !*nulls.add(i) {
                             let v = *elems.add(i);
-                            named.push(scope_key_code(key_type, km, v, err)?);
+                            named.push(scope_key_code(key_type, km.cast(), v, err)?);
                         }
                     }
                     let u = sort_dedup_i64(&mut named);
@@ -107,7 +106,7 @@ pub unsafe fn scope_key_list(
             if raw_keys.len() == SIFT_SCOPE_KEY_REL_MAX_KEYS {
                 return Ok(None);
             }
-            raw_keys.push(scope_key_code(typid, km, d, err)?);
+            raw_keys.push(scope_key_code(typid, km.cast(), d, err)?);
             if ng > 0 {
                 let gv = (pg_alloc(ng * size_of::<Datum>(), false, err)?).cast::<Datum>();
                 let gn = (pg_alloc(ng * size_of::<bool>(), false, err)?).cast::<bool>();
@@ -346,7 +345,7 @@ unsafe fn eval_bound(
             }
             strat &= !UTC_ONLY_BOUND;
         }
-        let (d, isnull) = eval_expr(e, ec, err)?;
+        let (d, isnull) = eval_expr(e.cast(), ec, err)?;
         if isnull {
             return Ok(BOUND_EMPTY);
         }
@@ -688,26 +687,28 @@ pub unsafe fn month_window(
             || i64::from(w.last) - i64::from(w.first) < MONTH_WINDOW_MAX)
     }
 }
-pub unsafe fn apply_period_shift(scopes: *const c_void, spec0: *mut CScopeSpec, period: i32) {
-    unsafe {
-        let sp0 = &mut *spec0;
-        if !sp0.has_period_shift || period < 0 || period >= sp0.nperiods {
-            return;
-        }
-        let iv = *sp0.period_shift.cast::<CPgInterval>().add(period as usize);
-        sp0.month_shifted = true;
-        sp0.shift_months = iv.month;
-        sp0.shift_days = iv.day;
-        sp0.shift_time = iv.time;
-        let n = list_len(scopes.cast());
-        for i in 0..n {
-            let sp = &mut *list_nth(scopes.cast(), i).cast::<CScopeSpec>();
-            let piv = *sp.period_shift.cast::<CPgInterval>().add(period as usize);
-            sp.month_shifted = true;
-            sp.shift_months = piv.month;
-            sp.shift_days = piv.day;
-            sp.shift_time = piv.time;
-        }
+pub unsafe fn apply_period_shift(
+    scopes: *const sift_abi::PgList,
+    spec0: *mut CScopeSpec,
+    period: i32,
+) {
+    let sp0 = unsafe { &mut *spec0 };
+    if !sp0.has_period_shift || period < 0 || period >= sp0.nperiods {
+        return;
+    }
+    let iv = unsafe { *sp0.period_shift.cast::<CPgInterval>().add(period as usize) };
+    sp0.month_shifted = true;
+    sp0.shift_months = iv.month;
+    sp0.shift_days = iv.day;
+    sp0.shift_time = iv.time;
+    let n = unsafe { list_len(scopes.cast()) };
+    for i in 0..n {
+        let sp = unsafe { &mut *list_nth(scopes.cast(), i).cast::<CScopeSpec>() };
+        let piv = unsafe { *sp.period_shift.cast::<CPgInterval>().add(period as usize) };
+        sp.month_shifted = true;
+        sp.shift_months = piv.month;
+        sp.shift_days = piv.day;
+        sp.shift_time = piv.time;
     }
 }
 #[inline]

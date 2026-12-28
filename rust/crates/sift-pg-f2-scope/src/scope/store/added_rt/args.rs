@@ -21,7 +21,7 @@ pub(crate) struct SiftF2bHookDeltaKeyCubeUnchangedArgs<'a0, 'a1, 'a2> {
 
 pub(crate) struct SiftF2bHookDeltaKeyCubeChangedArgs<'a0, 'a1, 'a2> {
     pub(crate) nch: u32,
-    pub(crate) out_ptr: *mut c_void,
+    pub(crate) out_ptr: *mut u8,
     pub(crate) ex: &'a0 mut bool,
     pub(crate) have: &'a1 mut bool,
     pub(crate) err: &'a2 mut SiftErrBuf,
@@ -94,7 +94,7 @@ pub(crate) struct SiftF2bHookDeltaEmDayPresenceArgs<'a0, 'a1, 'a2> {
 
 pub(crate) struct SiftF2bHookAddedKeysetInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
     pub(crate) p_ptr: *const CScopeParts,
-    pub(crate) f: *const c_void,
+    pub(crate) f: *const u8,
     pub(crate) nk: &'a0 mut i32,
     pub(crate) kc0: &'a1 mut i32,
     pub(crate) tl: &'a2 mut i32,
@@ -106,27 +106,27 @@ pub(crate) struct SiftF2bHookAddedKeysetInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, '
 
 pub(crate) struct SiftF2bHookAddedKeysetTimeArgs<'a0, 'a1> {
     pub(crate) p_ptr: *mut CScopeParts,
-    pub(crate) f: *const c_void,
+    pub(crate) f: *const u8,
     pub(crate) tl: i32,
     pub(crate) hlo: bool,
     pub(crate) lo: i64,
     pub(crate) hhi: bool,
     pub(crate) hi: i64,
-    pub(crate) ks: *mut c_void,
+    pub(crate) ks: *mut u8,
     pub(crate) ok: &'a0 mut bool,
     pub(crate) err: &'a1 mut SiftErrBuf,
 }
 
 pub(crate) struct SiftF2bHookAddedKeysetMemberApplyArgs<'a0, 'a1> {
     pub(crate) p_ptr: *mut CScopeParts,
-    pub(crate) f: *const c_void,
+    pub(crate) f: *const u8,
     pub(crate) ml: i32,
     pub(crate) use_in: bool,
     pub(crate) vals: *const i64,
     pub(crate) nvals: u32,
     pub(crate) lo: i64,
     pub(crate) hi: i64,
-    pub(crate) ks: *mut c_void,
+    pub(crate) ks: *mut u8,
     pub(crate) any: &'a0 mut bool,
     pub(crate) err: &'a1 mut SiftErrBuf,
 }

@@ -9,9 +9,9 @@ use super::{
 use crate::c::sift_host_free;
 use crate::f2::consts::{
     SEC_SCOPE_ABSORBED, SEC_SCOPE_HDR, SEC_SCOPE_MEMBER_POSTINGS, SEC_SCOPE_PART_DIR,
-    SEC_SCOPE_PART_OWNER, SIFT_MPOST_MAGIC, SIFT_MPOST_VER, SIFT_SMETA_L1_OFF64,
+    SEC_SCOPE_PART_OWNER, SIFT_MPOST_MAGIC, SIFT_MPOST_VER, SIFT_SCOPE_TOPK_CAP,
+    SIFT_SMETA_L1_OFF64, SIFT_TOPK_COMPACT_GRANS,
 };
-use crate::f2::consts::{SIFT_SCOPE_TOPK_CAP, SIFT_TOPK_COMPACT_GRANS};
 use crate::f2::cube::abi::{
     SiftEntRouteHeaderC, SiftKeyRecC, SiftScopeAbsorbedC, SiftScopeGranRefC, SiftScopeL1NodeC,
     SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopeNewestC,
@@ -28,10 +28,9 @@ use crate::f2::cube::object::{sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_node_
 use crate::f2::cube::ring_io::sift_rs_f2a_scope_topk_write;
 use crate::f2::cube::route::sift_ent_route_base_len;
 use crate::f2::cube::topk::{sift_hdr_rings, sift_rs_f2a_scope_topk_get_ring};
-use crate::f2::scope::common::SIFT_SCOPE_L1_CAP;
 use crate::f2::scope::common::{
     SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_TOPK,
-    SIFT_ENT_ROUTE_HAS_PARTS,
+    SIFT_ENT_ROUTE_HAS_PARTS, SIFT_SCOPE_L1_CAP,
 };
 /// Exact C ABI mirror of `SiftScopeHandoffPlan` (4584 bytes).
 pub(crate) use crate::f2::scope::store::handoff_exec_rt::CScopeHandoffPlan;
@@ -51,7 +50,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct CMemberPostHdr {
@@ -183,8 +181,8 @@ unsafe fn copy_stream_bytes(
 }
 pub(crate) unsafe fn sift_f2b_hook_handoff_rewrite_mpost_run(
     out: *mut crate::cube::abi::SiftScopeWriteC,
-    old_ptr: *const c_void,
-    plan_ptr: *const c_void,
+    old_ptr: *const SiftScopeMetaC,
+    plan_ptr: *const CScopeHandoffPlan,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -227,10 +225,10 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_rewrite_mpost_run(
                     opt_slice_mut(pids_vec.as_mut_ptr(), plan.new_nparts as usize),
                 );
             }
-            (np_vec.as_ptr().cast::<c_void>(), pids_vec.as_ptr())
+            (np_vec.as_ptr().cast(), pids_vec.as_ptr())
         } else {
             (
-                plan.new_parts.cast::<c_void>().cast_const(),
+                plan.new_parts.cast::<u8>().cast_const(),
                 plan.owners.cast_const(),
             )
         };
@@ -247,7 +245,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_rewrite_mpost_run(
             let (mut gh, mut bg, mut ng) = (0u64, 0u32, 0u32);
             crate::try_status!(sift_pg_mpost_build_layout(SiftPgMpostBuildLayoutArgs {
                 part_id: pd.part_id,
-                np: np_ptr,
+                np: np_ptr.cast(),
                 pids: pids_ptr,
                 nparts: plan.new_nparts,
                 gen_hash_out: &mut gh,
@@ -289,11 +287,11 @@ unsafe fn gen_stays_cb(arg: *mut c_void, gen_id: u64) -> bool {
     unsafe { sift_rs_f2b_handoff_gen_stays(opt_slice(p.gen_swaps, p.ngen_swaps as usize), gen_id) }
 }
 pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
-    old_ptr: *const c_void,
-    plan_ptr: *const c_void,
-    summary_ptr: *const c_void,
+    old_ptr: *const SiftScopeMetaC,
+    plan_ptr: *const CScopeHandoffPlan,
+    summary_ptr: *const CSiftPartDesc,
     sw: *mut crate::cube::abi::SiftScopeWriteC,
-    nh_out: *mut c_void,
+    nh_out: *mut SiftScopeMetaHeaderC,
     nr_out: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -348,7 +346,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
         let mut l1_64 = (old.hdr.flags & SIFT_SMETA_L1_OFF64) != 0;
         let mut roots: Vec<SiftScopeL2RootC> = Vec::new();
         if nr && old.hdr.nkeys > 0 {
-            roots.resize(old.hdr.nkeys as usize, FromZeros::new_zeroed());
+            roots.resize(old.hdr.nkeys as usize, core::mem::zeroed());
             crate::try_status!(sift_f2b_hook_bytes_read(
                 (&raw const old.l2).cast(),
                 old.roots_off,
@@ -408,7 +406,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
                     sift_rs_f2b_handoff_rewrite_ent_route(
                         sw,
                         (&raw const old.ent_route).cast(),
-                        plan_ptr,
+                        plan_ptr.cast(),
                     )
                 }),
                 SEC_SCOPE_MEMBER_POSTINGS => {
@@ -422,7 +420,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
                         r1 = sift_rs_f2a_scope_absorbed_keep(
                             &mut a,
                             gen_stays_cb,
-                            plan_ptr.cast_mut(),
+                            plan_ptr.cast_mut().cast(),
                             err,
                         );
                     }
@@ -530,10 +528,10 @@ unsafe fn rewrite_l1_section(
         let mut ds: Vec<SiftScopeL1NodeC> = Vec::with_capacity(nn);
         let mut hi: Vec<u32> = vec![0u32; nn];
         *l1_64 = false;
-        let mut blk: StringInfoDataC = FromZeros::new_zeroed();
+        let mut blk: StringInfoDataC = core::mem::zeroed();
         crate::try_status!(sift_pg_stringinfo_init((&raw mut blk).cast(), err));
         let l1_sec = (&raw const old.l1).cast::<CSiftScopeSection>();
-        let mut refs = [<SiftScopeGranRefC as FromZeros>::new_zeroed(); SIFT_SCOPE_L1_CAP];
+        let mut refs = [core::mem::zeroed::<SiftScopeGranRefC>(); SIFT_SCOPE_L1_CAP];
         let mut status = SiftStatus::Ok;
         for k in 0..nn {
             let mut nd = SiftScopeL1NodeC::default();
@@ -652,8 +650,8 @@ unsafe fn rewrite_topk_section(
     unsafe {
         let nk = old.hdr.nkeys as usize;
         let nrg = sift_hdr_rings(&old.hdr);
-        let mut recs: Vec<SiftKeyRecC> = vec![FromZeros::new_zeroed(); nk.max(1)];
-        let mut rb: StringInfoDataC = FromZeros::new_zeroed();
+        let mut recs: Vec<SiftKeyRecC> = vec![core::mem::zeroed(); nk.max(1)];
+        let mut rb: StringInfoDataC = core::mem::zeroed();
         crate::try_status!(sift_pg_stringinfo_init((&raw mut rb).cast(), err));
         let mut owned_bufs: Vec<Vec<u8>> = Vec::with_capacity(nk);
         let mut status = SiftStatus::Ok;
@@ -666,7 +664,7 @@ unsafe fn rewrite_topk_section(
             }
             rb.len = 0;
             for r in 0..nrg {
-                let mut e = [<SiftScopeNewestC as FromZeros>::new_zeroed(); SIFT_SCOPE_TOPK_CAP];
+                let mut e = [core::mem::zeroed::<SiftScopeNewestC>(); SIFT_SCOPE_TOPK_CAP];
                 let mut ne = 0u32;
                 status = sift_rs_f2a_scope_topk_get_ring(
                     core::ptr::from_ref(old),

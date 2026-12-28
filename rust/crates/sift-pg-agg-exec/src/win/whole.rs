@@ -5,7 +5,6 @@ use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::unnest::leaf::CSiftAggWindowSpec;
 use crate::win::partsort::sift_win_ps_elem_size;
 use crate::win::stream_abi::{CSiftWinTopK, CSiftWindowSpec};
-use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 fn rows_held(spec: &CSiftAggWindowSpec, rows: f64) -> f64 {
     if !spec.win.topk.active {
@@ -20,8 +19,8 @@ fn rows_held(spec: &CSiftAggWindowSpec, rows: f64) -> f64 {
     }
 }
 pub unsafe fn sift_agg_window_whole_fits(
-    spec_raw: *const c_void,
-    in_raw: *const c_void,
+    spec_raw: *const CSiftAggWindowSpec,
+    in_raw: *const CSiftAggInput,
     rows: f64,
 ) -> bool {
     unsafe {
@@ -39,7 +38,7 @@ pub unsafe fn sift_agg_window_whole_fits(
         held * row_bytes <= f64::from(wm) * 1024.0 / 4.0
     }
 }
-pub unsafe fn sift_agg_window_whole_cost(spec_raw: *const c_void, rows: f64) -> f64 {
+pub unsafe fn sift_agg_window_whole_cost(spec_raw: *const CSiftAggWindowSpec, rows: f64) -> f64 {
     unsafe {
         let spec = &*spec_raw.cast::<CSiftAggWindowSpec>();
         let held = rows_held(spec, rows).max(2.0);

@@ -364,7 +364,7 @@ pub(crate) fn be_get(
             key,
             off,
             len: dst.len() as u64,
-            dst: dst.as_mut_ptr().cast::<c_void>(),
+            dst: dst.as_mut_ptr().cast(),
             tier_err,
             rc_out: output,
             err: eb,
@@ -377,7 +377,7 @@ pub(crate) fn be_get_batch(
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
     sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| unsafe {
-        sift_r3_be_get_batch_try(be, gets.as_ptr(), gets.len() as i32, tier_err, output, eb)
+        sift_r3_be_get_batch_try(be, gets.as_ptr(), gets.len() as c_int, tier_err, output, eb)
     })
 }
 pub(crate) unsafe fn sift_rs_tier_cache_forget(
@@ -497,7 +497,7 @@ pub(crate) struct SiftRsTierCacheReadArgs {
     pub(crate) ref_p: *const SiftTierPartRefC,
     pub(crate) off: u64,
     pub(crate) len: u64,
-    pub(crate) dst: *mut c_void,
+    pub(crate) dst: *mut u8,
     pub(crate) stage: *mut CTierReadStage,
     pub(crate) tier_err: *mut SiftTierErrC,
     pub(crate) rc_out: *mut c_int,

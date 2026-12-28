@@ -1,11 +1,15 @@
 use sift_pg_agg_exec::host::PlanSpillHooks;
 pub const PLAN_SPILL: PlanSpillHooks = PlanSpillHooks {
     #[cfg(feature = "host-pg")]
-    sift_genkey_free: crate::agg::plan::spill::ht::sift_genkey_free,
+    sift_genkey_free: |a0| unsafe { crate::agg::plan::spill::ht::sift_genkey_free(a0.cast()) },
     #[cfg(feature = "host-pg")]
-    sift_genkey_intern: crate::agg::plan::spill::ht::sift_genkey_intern,
+    sift_genkey_intern: |a0, a1| unsafe {
+        crate::agg::plan::spill::ht::sift_genkey_intern(a0.cast(), a1)
+    },
     #[cfg(feature = "host-pg")]
-    sift_genkey_new: crate::agg::plan::spill::ht::sift_genkey_new,
+    sift_genkey_new: |a0, a1, a2| unsafe {
+        crate::agg::plan::spill::ht::sift_genkey_new(a0, a1, a2).cast()
+    },
     #[cfg(feature = "host-pg")]
     sift_genkey_supported: crate::agg::plan::spill::ht::sift_genkey_supported,
     #[cfg(feature = "host-pg")]

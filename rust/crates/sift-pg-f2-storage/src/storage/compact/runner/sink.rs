@@ -312,7 +312,7 @@ impl GranuleHost for PgCompact<'_> {
                         .cast::<c_char>();
                 sift_part_read_granule_into(rel, (*ins).part, g, ptr::null(), gd, rec);
                 *view_ptr = sift_granule_open_part(rel, (*ins).part, rec, (*gd).data_len, gd);
-                *vers_ptr = sift_part_read_vers(rel, (*ins).part, (*ins).dir, g);
+                *vers_ptr = sift_part_read_vers(rel, (*ins).part, (*ins).dir, g).cast();
                 i32::from((*(*view_ptr).hdr).nrows)
             })
         }

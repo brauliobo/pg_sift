@@ -2,8 +2,7 @@ use crate::cd::dir_cov_pg::CSiftExtent;
 use crate::cd::scan::{
     sift_col_delta_scan_part_map, sift_col_delta_scan_set_view, sift_rs_col_delta_scan_granule,
 };
-use crate::common::INVALID_BLOCK_NUMBER;
-use crate::common::sift_crc32c;
+use crate::common::{INVALID_BLOCK_NUMBER, sift_crc32c};
 use crate::f2::api_cache::sift_f2_gcache_get;
 use crate::f2::blob::sift_rs_tbl_blob_release_ref;
 use crate::f2::engines::{
@@ -14,19 +13,19 @@ use crate::f2::page_sample::{
     sift_rs_tbl_f2_scan_page_load, sift_rs_tbl_f2_scan_page_store, sift_rs_tbl_f2_scan_page_view,
 };
 use crate::f2::slot_fetch::{SiftRsF2SlotStoreArgs, sift_rs_f2_slot_store};
-use crate::host::sift_f2_pin_unhold;
 use crate::host::{
     new_gen_inner, sift_bulk_abort, sift_bulk_begin, sift_bulk_end, sift_bulk_extend,
     sift_bulk_page, sift_bulk_run_abort, sift_bulk_run_begin, sift_bulk_run_end,
     sift_bulk_run_fresh, sift_bulk_run_page, sift_bulk_run_write, sift_col_delta_part_map_hold_in,
-    sift_f2_tid_scan_view, sift_f2s3_chk_mcxt_create_try, sift_fsm_alloc_stream,
-    sift_fsm_release_quiet, sift_page_init_part, sift_pdel_idx_free, sift_r3_gbuf_tids,
-    sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_pin_granule_tids, sift_r3_pin_open,
-    sift_r3_pin_tidx, tid_scan_open_res, tid_scan_visit_res,
+    sift_f2_pin_unhold, sift_f2_tid_scan_view, sift_f2s3_chk_mcxt_create_try,
+    sift_fsm_alloc_stream, sift_fsm_release_quiet, sift_page_init_part, sift_pdel_idx_free,
+    sift_r3_gbuf_tids, sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_pin_granule_tids,
+    sift_r3_pin_open, sift_r3_pin_tidx, tid_scan_open_res, tid_scan_visit_res,
 };
+use crate::leaf::CSiftF2PgIo;
 use crate::leaf::aux::scan_rel;
 use crate::leaf::mvcc::{pending_index_head_res, vis_row_try};
-use crate::leaf::{CSiftF2PgIo, c_op, hold_pin_try, sift_f2_pg_gate, sift_f2_pg_point};
+use crate::leaf::{c_op, hold_pin_try, sift_f2_pg_gate, sift_f2_pg_point};
 use crate::types::{
     CSiftF2GranuleBuf, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry, CSiftPlanSnapshot,
     CSiftRowBuf, CSiftTblVis,
@@ -157,14 +156,14 @@ fn alloc_blob_ref(rb: &CSiftRowBuf, v: &WideVal, fl: u16, ne: u16) -> Result<*mu
     }
 }
 fn visit_wide_raw(
-    rb_p: *mut c_void,
+    rb_p: *mut CSiftRowBuf,
     n: i32,
     visit: unsafe extern "C" fn(*const c_void, c_int, c_int, *mut c_void),
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         if !rb_p.is_null() {
-            let rb = &*rb_p.cast::<CSiftRowBuf>();
+            let rb = &*rb_p;
             if !rb.tag.is_null() {
                 let r1 = n.min(rb.n);
                 for c in 0..rb.ncols.max(0) as usize {
@@ -175,7 +174,7 @@ fn visit_wide_raw(
                     }
                     for r in 0..r1.max(0) as usize {
                         if *tags.add(r) == SIFT_COLTAG_WIDE_RAW {
-                            visit(rb_p, c as i32, r as i32, arg);
+                            visit(rb_p.cast(), c as c_int, r as c_int, arg);
                         }
                     }
                 }
@@ -184,11 +183,19 @@ fn visit_wide_raw(
         Ok(())
     }
 }
-pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn blob_spill_rows_try(
+    rel: *mut HostRel,
+    rb_p: *mut CSiftRowBuf,
+) -> Result<(), SiftError> {
     unsafe {
         let rb = &mut *rb_p.cast::<CSiftRowBuf>();
         let mut nw = 0u32;
-        visit_wide_raw(rb_p, rb.n, blob_cnt_cb, ptr::from_mut(&mut nw).cast())?;
+        visit_wide_raw(
+            rb_p.cast(),
+            rb.n,
+            blob_cnt_cb,
+            ptr::from_mut(&mut nw).cast(),
+        )?;
         if nw == 0 {
             return Ok(());
         }
@@ -198,7 +205,12 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
             next_gen: gen0,
             npages: 0,
         };
-        visit_wide_raw(rb_p, rb.n, blob_col_cb, ptr::from_mut(&mut ctx).cast())?;
+        visit_wide_raw(
+            rb_p.cast(),
+            rb.n,
+            blob_col_cb,
+            ptr::from_mut(&mut ctx).cast(),
+        )?;
         if ctx.npages > 0 {
             let mx = (ctx.npages / 1024) as usize + 32;
             let mut ext = vec![
@@ -215,7 +227,7 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
                 };
                 mx
             ];
-            let ne = sift_fsm_alloc_stream(rel, ctx.npages, ext.as_mut_ptr(), mx as i32);
+            let ne = sift_fsm_alloc_stream(rel, ctx.npages, ext.as_mut_ptr(), mx as c_int);
             let mut w_buf = [0u8; 256];
             sift_bulk_begin(w_buf.as_mut_ptr().cast(), rel);
             let mut run = ptr::null_mut();
@@ -244,16 +256,17 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
                         refp.add(size_of::<BlobRefHdr>()).cast::<CSiftExtent>(),
                         k as usize,
                     );
-                    let (mut done, total) = (0u64, u64::from(v.stored_len));
+                    let mut done = 0u64;
+                    let total = u64::from(v.stored_len);
                     for e in cut.iter().take(k as usize) {
                         for b in 0..e.nblocks {
                             if done >= total {
                                 break;
                             }
                             let blk = e.start + b;
-                            let fr = !run.is_null() && sift_bulk_run_fresh(run, blk);
+                            let fr = !run.is_null() && sift_bulk_run_fresh(run.cast(), blk);
                             let pg = if fr {
-                                sift_bulk_run_page(run)?
+                                sift_bulk_run_page(run.cast())?
                             } else {
                                 sift_bulk_page(w_buf.as_mut_ptr().cast(), blk)?
                             };
@@ -267,7 +280,7 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
                             *pg.byte_add(12).cast::<u16>() =
                                 (SIFT_PAGE_HDR_SIZE + nn as usize) as u16;
                             if fr {
-                                sift_bulk_run_write(run, blk, pg)?;
+                                sift_bulk_run_write(run.cast(), blk, pg)?;
                             }
                             done += u64::from(nn);
                         }
@@ -276,14 +289,14 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
                 sift_f2_pg_point(c"sift-table-blob-buffered".as_ptr());
                 sift_bulk_end(w_buf.as_mut_ptr().cast())?;
                 if !run.is_null() {
-                    sift_bulk_run_end(run)?;
+                    sift_bulk_run_end(run.cast())?;
                 }
                 Ok(())
             })();
             if let Err(e) = spill_res {
                 sift_bulk_abort(w_buf.as_mut_ptr().cast(), 0);
                 if !run.is_null() {
-                    sift_bulk_run_abort(run);
+                    sift_bulk_run_abort(run.cast());
                 }
                 sift_fsm_release_quiet(rel, ext.as_ptr(), ne, 0);
                 return Err(e);
@@ -318,7 +331,7 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
 struct ReclaimCtx {
     rel: *mut HostRel,
     mask: *const u64,
-    relv: *mut c_void,
+    relv: *mut crate::leaf::CExtVec,
     err: Option<SiftError>,
 }
 unsafe extern "C" fn blob_reclaim_cb(
@@ -342,7 +355,8 @@ unsafe extern "C" fn blob_reclaim_cb(
     }
 }
 #[repr(C)]
-struct GranuleViewPrefix {
+#[allow(missing_debug_implementations)]
+pub struct GranuleViewPrefix {
     hdr: *const GranuleHdrPrefix,
 }
 struct GranuleHdrPrefix {
@@ -352,9 +366,9 @@ struct GranuleHdrPrefix {
 }
 pub unsafe fn blob_reclaim_visit_try(
     rel: *mut HostRel,
-    v: *const c_void,
+    v: *const GranuleViewPrefix,
     dm: *const u64,
-    relv: *mut c_void,
+    relv: *mut crate::leaf::CExtVec,
 ) -> Result<(), SiftError> {
     let hdr = unsafe { &*(*v.cast::<GranuleViewPrefix>()).hdr };
     let mut x = ReclaimCtx {
@@ -366,8 +380,8 @@ pub unsafe fn blob_reclaim_visit_try(
     c_op(
         43,
         &mut CSiftF2PgIo {
-            cp0: v,
-            cp1: blob_reclaim_cb as *const c_void,
+            cp0: v.cast(),
+            cp1: (blob_reclaim_cb as *const u8).cast(),
             p2: ptr::from_mut(&mut x).cast(),
             a: 1,
             b: u32::from(hdr.nchunks.saturating_sub(1)),
@@ -417,7 +431,7 @@ pub unsafe fn pg_open_state_try(
         let ts = unsafe { tid_scan_open_res(rel.cast(), st, ow)? };
         let cx = crate::leaf::alloc_mcxt(ow, c"sift f2 page patches")?;
         unsafe {
-            sift_col_delta_scan_set_view(d.cast(), sift_f2_tid_scan_view(ts.cast()));
+            sift_col_delta_scan_set_view(d.cast(), sift_f2_tid_scan_view(ts.cast()).cast());
             sift_f2_pg_gate(SIFT_F2_GATE_BITMAP_VIEW);
         }
         Ok((ts.cast(), cx))
@@ -431,7 +445,7 @@ pub unsafe fn pg_open_state_try(
     Ok(())
 }
 struct PageLoadCtx {
-    pg: *mut c_void,
+    pg: *mut crate::f2::page_sample::SiftTblF2PageRs,
     rel: *mut HostRel,
     vis: *mut CSiftTblVis,
     delta: *mut c_void,
@@ -522,7 +536,7 @@ unsafe extern "C" fn pg_visit_cb(
 pub struct PgLoadVisitTryArgs<'a0, 'a1> {
     pub pg: *mut c_void,
     pub rel: *mut HostRel,
-    pub vis: *mut c_void,
+    pub vis: *mut CSiftTblVis,
     pub delta: *mut c_void,
     pub ts: *mut c_void,
     pub ow: *mut c_void,
@@ -551,7 +565,7 @@ pub unsafe fn pg_load_visit_try(
 ) -> Result<(), SiftError> {
     let vr = unsafe { &mut *vis.cast::<CSiftTblVis>() };
     let mut pl = PageLoadCtx {
-        pg,
+        pg: pg.cast(),
         rel,
         vis: vr,
         delta,
@@ -571,8 +585,8 @@ pub unsafe fn pg_load_visit_try(
             &*ts.cast(),
             lo,
             lo | 0xFFFF,
-            sift_f2_gcache_get as *const c_void,
-            pg_visit_cb as *const c_void,
+            (sift_f2_gcache_get as *const u8).cast(),
+            (pg_visit_cb as *const u8).cast(),
             ptr::from_mut(&mut pl).cast(),
         )?;
     }
@@ -688,7 +702,7 @@ pub unsafe fn smp_collect_parts_try(
         *ro = scan_rel(scan).cast();
         *so = st_ptr;
         *po = arr;
-        *np = tot as i32;
+        *np = tot as c_int;
         Ok(())
     }
 }
@@ -776,7 +790,7 @@ pub unsafe fn smp_sparse_part_try(
         }
         Ok(())
     })();
-    unsafe { sift_f2_pin_unhold(pin_held) };
+    unsafe { sift_f2_pin_unhold(pin_held.cast()) };
     res
 }
 pub unsafe fn smp_next_block_try(
@@ -844,7 +858,7 @@ pub unsafe fn smp_bitmap_next_try(
             sift_rs_tbl_f2_scan_page_load(scan, io.a, ptr::null(), -1)?;
             unsafe { *lp += 1 };
         } else {
-            sift_rs_tbl_f2_scan_page_load(scan, io.a, offs.as_ptr(), io.b as i32)?;
+            sift_rs_tbl_f2_scan_page_load(scan, io.a, offs.as_ptr(), io.b as c_int)?;
             unsafe { *ep += 1 };
         }
         unsafe { *rc = io.b2 };

@@ -24,7 +24,7 @@ unsafe fn rollup_partials_into(
     }: RollupPartialsIntoArgs<'_, '_>,
 ) {
     unsafe {
-        sec.data = sift_preagg_rollup_partials(SiftPreaggRollupPartialsArgs {
+        sec.data = (sift_preagg_rollup_partials(SiftPreaggRollupPartialsArgs {
             index,
             spec: spec.cast(),
             dicts,
@@ -34,7 +34,9 @@ unsafe fn rollup_partials_into(
             level,
             partials: *partials,
             out_len: &mut sec.len,
-        });
+        }))
+        .cast_const()
+        .cast();
         if sec.data.is_null() {
             *partials = CSecInput::default();
         }
@@ -74,7 +76,12 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
         let dir = sift_part_granule_dir(base_rel, part.cast());
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
         let remap = match (*(*(*base).store).host).build_col_remap {
-            Some(f) => f((*base).store, base_rel.cast(), part, outer),
+            Some(f) => f(
+                (*base).store.cast_const().cast(),
+                base_rel.cast(),
+                part.cast_const().cast(),
+                outer.cast(),
+            ),
             None => ptr::null_mut(),
         };
         let has_lookup = !(*spec).lookup.decl.is_null();
@@ -125,7 +132,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
         let mut prior_dv: *const CDv = ptr::null();
         input.cd_map = sift_preagg_cd_load_part(
             base_rel.cast(),
-            (*build).plan,
+            (*build).plan.cast(),
             part_id,
             (*desc).part_gen,
             (*part).hdr.ngranules,
@@ -298,7 +305,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                                 r: reuse,
                                 spec,
                                 build: &mut *build,
-                                local: input.local_dicts,
+                                local: input.local_dicts.cast_const().cast(),
                                 dicts,
                                 remap_local: false,
                                 dir,
@@ -567,7 +574,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         r,
                         spec,
                         build: &mut *build,
-                        local: input.local_dicts,
+                        local: input.local_dicts.cast_const().cast(),
                         dicts,
                         remap_local: !images.is_null(),
                         dir,
@@ -609,7 +616,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         let mut remap_ctx = CPreaggPriorImageRemap {
                             images,
                             prior_dicts: prior.src.prior_dicts,
-                            local: input.local_dicts,
+                            local: input.local_dicts.cast_const().cast(),
                             ncols: (*spec).plan.ncols,
                             _pad0: 0,
                         };
@@ -745,7 +752,9 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         &mut deps_refs,
                     );
                     sec.data =
-                        sift_derived_list_finish(lookup, g - start, remap_images, &mut sec.len);
+                        (sift_derived_list_finish(lookup, g - start, remap_images, &mut sec.len))
+                            .cast_const()
+                            .cast();
                 } else {
                     sift_derived_list_abort(lookup);
                 }
@@ -756,7 +765,9 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         0
                     };
             } else if !stream.is_null() && complete && images_ok {
-                sec.data = sift_preagg_stream_finish(stream, remap_images, &mut sec.len);
+                sec.data = (sift_preagg_stream_finish(stream, remap_images, &mut sec.len))
+                    .cast_const()
+                    .cast();
             } else if !pa.is_null()
                 && (complete || by_granule)
                 && images_ok
@@ -766,7 +777,9 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 let emit_part_partials = part_partials
                     && (!sink.is_null() || (start == 0 && g == (*desc).ngranules && g - start > 1));
                 if emit_part_partials {
-                    partials.data = sift_preagg_v2_finish_ng(pa, g - start, &mut partials.len);
+                    partials.data = (sift_preagg_v2_finish_ng(pa, g - start, &mut partials.len))
+                        .cast_const()
+                        .cast();
                     if sink.is_null() {
                         rollup_partials_into(RollupPartialsIntoArgs {
                             index,
@@ -781,7 +794,9 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         });
                     }
                 } else {
-                    sec.data = sift_preagg_v2_finish_ng(pa, g - start, &mut sec.len);
+                    sec.data = (sift_preagg_v2_finish_ng(pa, g - start, &mut sec.len))
+                        .cast_const()
+                        .cast();
                 }
             } else if part_partials && !complete {
                 part_partials = false;
@@ -799,9 +814,9 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 stage_fn(
                     (*sink).arg,
                     if use_partials_for_sink {
-                        partials.data
+                        partials.data.cast()
                     } else {
-                        sec.data
+                        sec.data.cast()
                     },
                     CPreaggRange {
                         first: start,
@@ -894,7 +909,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             }
         }
         if !input.cd_map.is_null() {
-            sift_col_delta_part_map_free(input.cd_map);
+            sift_col_delta_part_map_free(input.cd_map.cast());
         }
         MemoryContextDelete(batch_cx.cast());
         MemoryContextDelete(prior_cx.cast());

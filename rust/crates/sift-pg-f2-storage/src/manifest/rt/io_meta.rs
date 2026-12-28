@@ -59,9 +59,9 @@ pub struct CSiftExtentReadStream {
     pub expect_type: u16,
     pub expect_gen: u64,
     pub expect_part_id: u32,
-    pub bas: *mut c_void,
+    pub bas: *mut sift_abi::handles::BufferAccessStrategyData,
     pub paced: bool,
-    pub stream: *mut c_void,
+    pub stream: *mut sift_abi::HostReadStream,
     pub extents: *const CSiftExtent,
     pub pagestart: *const u64,
     pub nextents: u32,
@@ -132,7 +132,7 @@ fn ios_begin_stream(
     ios.paced = paced;
     ios.bas = ptr::null_mut();
     ios.stream = ptr::null_mut();
-    let ios_ptr = core::ptr::from_mut(ios).cast::<c_void>();
+    let ios_ptr = core::ptr::from_mut(ios).cast();
     unsafe {
         sift_f2r_pg_ios_open_stream_try(ios.rel, fk, sk, ios_ptr, &mut ios.bas, &mut ios.stream)
     }
@@ -221,9 +221,9 @@ fn ios_next_inner(
         let mut m = CSiftIoBufMeta::default();
         if !ios.stream.is_null() {
             sift_f2r_pg_ios_next_buf_try(
-                ios.stream,
+                ios.stream.cast(),
                 ios.rel,
-                ios.bas,
+                ios.bas.cast(),
                 INVALID_BLOCK_NUMBER,
                 &mut buf,
                 &mut m,
@@ -236,7 +236,14 @@ fn ios_next_inner(
             if blk == INVALID_BLOCK_NUMBER {
                 return Ok(INVALID_BUFFER);
             }
-            sift_f2r_pg_ios_next_buf_try(ptr::null_mut(), ios.rel, ios.bas, blk, &mut buf, &mut m)?;
+            sift_f2r_pg_ios_next_buf_try(
+                ptr::null_mut(),
+                ios.rel,
+                ios.bas.cast(),
+                blk,
+                &mut buf,
+                &mut m,
+            )?;
         }
         sift_f2r_pg_ios_pace_and_progress(2, 1);
         sift_f2r_pg_blk_lock(buf, BUFFER_LOCK_SHARE);
@@ -268,7 +275,7 @@ pub unsafe extern "C" fn sift_ios_next(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ios_end(ios: *mut CSiftExtentReadStream) {
     let s = unsafe { &mut *ios };
-    unsafe { sift_f2r_pg_ios_close_stream(s.stream, s.bas) };
+    unsafe { sift_f2r_pg_ios_close_stream(s.stream.cast(), s.bas.cast()) };
     s.stream = ptr::null_mut();
     s.bas = ptr::null_mut();
 }
@@ -537,7 +544,7 @@ pub(crate) fn store_open_meta_inner(
     unsafe {
         sift_rs_f2_validate_store_meta(page, am as u16, min_size, for_write, rname, is_tbl, ident)
     }?;
-    Ok(hdr.cast::<c_void>())
+    Ok(hdr.cast())
 }
 pub unsafe extern "C" fn sift_store_open_meta(
     rel: *mut sift_abi::HostRel,
@@ -553,8 +560,8 @@ pub unsafe extern "C" fn sift_store_open_meta(
 pub unsafe extern "C" fn sift_meta_seal(page: *mut u8, struct_size: usize) {
     unsafe { sift_rs_f2_meta_seal(page, struct_size) };
 }
-pub unsafe fn sift_f2_track_metadata(rel: *mut sift_abi::HostRel) -> *mut c_void {
-    TRACKED_METADATA.with(|c| c.replace(rel.cast()))
+pub unsafe fn sift_f2_track_metadata(rel: *mut sift_abi::HostRel) -> *mut sift_abi::HostRel {
+    TRACKED_METADATA.with(|c| c.replace(rel.cast())).cast()
 }
 pub(crate) fn finish_xlog(x: &mut CSiftXlog) -> Result<(), SiftError> {
     unsafe { host_result!(sift_f2_pg_xlog_finish_try(x)) }?;

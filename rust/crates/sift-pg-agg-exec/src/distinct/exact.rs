@@ -10,7 +10,6 @@ use crate::spill::set::{
     sift_rs_spill_nparts_of, sift_rs_spill_part_bytes, sift_rs_spill_part_records,
     sift_rs_spill_total_bytes, sift_rs_spill_total_records, spill_flush, spill_put, spill_rewind,
 };
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::num::NonZeroU32;
 use core::ptr;
@@ -95,7 +94,7 @@ pub struct RsDistinct {
     pub nent: u64,
     pub arena: Vec<u8>,
     pub count: Vec<u64>,
-    pub spill: *mut c_void,
+    pub spill: *mut crate::spill::set::RsSpillSet,
     pub cache: Vec<CSiftDistCache>,
     pub resident: u32,
     pub by_group: bool,
@@ -111,7 +110,7 @@ pub struct RsDistinct {
 impl Drop for RsDistinct {
     fn drop(&mut self) {
         if !self.spill.is_null() {
-            unsafe { sift_rs_spill_drop(self.spill) };
+            unsafe { sift_rs_spill_drop(self.spill.cast()) };
             self.spill = ptr::null_mut();
         }
     }
@@ -287,7 +286,7 @@ impl RsDistinct {
         };
         unsafe {
             spill_put(
-                self.spill,
+                self.spill.cast(),
                 part,
                 0,
                 record.as_ptr(),
@@ -590,7 +589,7 @@ impl RsDistinct {
                     rec.len() as u32
                 ))?;
             }
-            sift_rs_spill_drop_part(self.spill, p);
+            sift_rs_spill_drop_part(self.spill.cast(), p);
             host_result!(sift_rs_bsort_finish(sort.0))?;
             let mut scratch = [0u8; DIST_PACK_MAX];
             let mut cur_head: Option<(u32, u64)> = None;
@@ -683,19 +682,19 @@ impl RsDistinct {
             self.nent = 0;
             self.arena = Vec::new();
             self.cache = Vec::new();
-            spill_flush(self.spill)?;
+            spill_flush(self.spill.cast())?;
             let nparts = sift_rs_spill_nparts_of(self.spill);
             let total = sift_rs_spill_total_records(self.spill);
             self.st.spilled_records = total;
-            self.st.spilled_bytes = sift_rs_spill_total_bytes(self.spill);
+            self.st.spilled_bytes = sift_rs_spill_total_bytes(self.spill.cast());
             let mut buf = crate::distinct::exports::SpillReadBuf::new();
             let mut scratch = [0u8; DIST_PACK_MAX];
             for p in 0..nparts {
-                let records = sift_rs_spill_part_records(self.spill, p);
+                let records = sift_rs_spill_part_records(self.spill.cast(), p);
                 if records == 0 {
                     continue;
                 }
-                let pbytes = sift_rs_spill_part_bytes(self.spill, p);
+                let pbytes = sift_rs_spill_part_bytes(self.spill.cast(), p);
                 let open_bufs = u64::from(nparts - p) * 8192;
                 let child_budget = if self.budget > open_bufs + DIST_MIN_BUDGET {
                     self.budget - open_bufs
@@ -703,7 +702,7 @@ impl RsDistinct {
                     DIST_MIN_BUDGET
                 };
                 let part_need = records.saturating_mul(24).saturating_add(pbytes);
-                spill_rewind(self.spill, p)?;
+                spill_rewind(self.spill.cast(), p)?;
                 if self.level >= SIFT_DISTINCT_MAX_LEVEL - 1
                     || part_need > child_budget
                     || (self.by_group && records >= total - total / 4 && pbytes > self.budget)
@@ -725,7 +724,7 @@ impl RsDistinct {
                     let slot = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]);
                     child.add_key(slot, &k[4..])?;
                 }
-                sift_rs_spill_drop_part(self.spill, p);
+                sift_rs_spill_drop_part(self.spill.cast(), p);
                 child.finish_all(on_group, on_value)?;
                 for (s, &c_val) in child.count.iter().enumerate() {
                     if c_val == 0 {
@@ -743,7 +742,7 @@ impl RsDistinct {
                 self.st.spilled_bytes += child.st.spilled_bytes;
                 self.st.peak_bytes = self.st.peak_bytes.max(child.st.peak_bytes);
             }
-            sift_rs_spill_drop(self.spill);
+            sift_rs_spill_drop(self.spill.cast());
             self.spill = ptr::null_mut();
             Ok(())
         }

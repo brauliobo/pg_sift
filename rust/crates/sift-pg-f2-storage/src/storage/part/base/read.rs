@@ -52,7 +52,7 @@ pub(crate) fn part_read_phys_bytes_impl(
     part: *const sift_pg_col::host::types::CSiftPart,
     phys_off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
         if len == 0 {
@@ -84,7 +84,7 @@ pub fn part_read_bytes_impl(
     part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
         check_range(part, off, len)?;
@@ -133,10 +133,10 @@ fn read_stored_section(
                 );
             }
         } else {
-            part_read_bytes_impl(rel, part, s.off, s.len, out)?;
+            part_read_bytes_impl(rel, part, s.off, s.len, out.cast())?;
         }
         if (s.flags & SIFT_SEC_FLAG_NO_CRC) == 0
-            && s.crc32c != sift_r3_part_crc32c(out, s.len as usize)
+            && s.crc32c != sift_r3_part_crc32c(out.cast(), s.len as usize)
         {
             return Err(corrupt_err(format!(
                 "Section 0x{:04x} of the part does not match its checksum.",
@@ -178,8 +178,11 @@ fn blocked_dir(
         if (*entry).blk_dir.is_null() {
             let mut dir = ptr::null_mut();
             let mut eb = SiftErrBuf::default();
-            let st = sift_r3_part_blocked_dir_open_try(rel, part, sec, cx, &mut dir, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            let st =
+                sift_r3_part_blocked_dir_open_try(rel, part, sec, cx.cast(), &mut dir, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
             (*entry).blk_dir = dir;
         }
         Ok((*entry).blk_dir)
@@ -203,7 +206,7 @@ fn decoded_section(
                     part,
                     sec,
                     dir,
-                    cx,
+                    cx: cx.cast(),
                     len_out: &mut len,
                     out: &mut data,
                     err: &mut eb,
@@ -222,7 +225,7 @@ fn decoded_section(
                     _part: part,
                     sec,
                     stored,
-                    cx,
+                    cx: cx.cast(),
                     len_out: &mut len,
                     out: &mut data,
                     err: &mut eb,
@@ -242,7 +245,7 @@ pub(crate) unsafe fn part_read_section_bytes_impl(
     sec: *const CSecDirEntry,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
         let s = &*sec;
@@ -577,7 +580,7 @@ pub unsafe fn sift_r3_part_read_section_prefix(
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
         let s = &*sec;
@@ -613,7 +616,7 @@ pub unsafe fn sift_r3_part_read_section_bytes(
     sec: *const CSecDirEntry,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -636,7 +639,7 @@ pub unsafe fn sift_r3_part_read_section_kept(
         if kept.is_null() {
             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
         }
-        if let Err(e) = part_read_section_bytes_impl(rel, part, sec, off, len, kept) {
+        if let Err(e) = part_read_section_bytes_impl(rel, part, sec, off, len, kept.cast()) {
             scope_free(kept);
             return Err(e);
         }
@@ -677,7 +680,7 @@ pub unsafe fn sift_r3_part_blocks(
         if text > 0 {
             ptr::copy_nonoverlapping(part_extents(part), exts.add(k), text as usize);
         }
-        *n_out = total as i32;
+        *n_out = total as c_int;
         *out = exts;
         Ok(())
     }

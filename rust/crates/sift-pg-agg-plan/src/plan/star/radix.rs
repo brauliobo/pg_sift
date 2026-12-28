@@ -18,7 +18,6 @@ use core::{ptr, slice};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_agg_abi::vector::CSiftBytes;
-use sift_pg_base::zero::FromZeros;
 /// C-ABI mirror of `SiftStarRadix` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -175,9 +174,15 @@ pub unsafe fn sift_rs_star_radix_put(
         encode_row(&mut buf, sh, row);
         if is_null {
             if rx.nulls.is_null() {
-                crate::try_status!(sift_agg2_spill_create(rx.cx, 2, &mut rx.nulls, err));
+                crate::try_status!(sift_agg2_spill_create(
+                    rx.cx,
+                    2,
+                    (&raw mut rx.nulls).cast(),
+                    err
+                ));
             }
-            let st = sift_agg2_spill_put(rx.nulls, 0, 0, buf.as_ptr(), buf.len() as u32, err);
+            let st =
+                sift_agg2_spill_put(rx.nulls.cast(), 0, 0, buf.as_ptr(), buf.len() as u32, err);
             if st == SiftStatus::Ok {
                 rx.nnull += 1;
             }
@@ -189,7 +194,7 @@ pub unsafe fn sift_rs_star_radix_put(
             0
         };
         let st = sift_agg2_spill_put(
-            rx.parts,
+            rx.parts.cast(),
             part,
             u64::from(part),
             buf.as_ptr(),
@@ -215,19 +220,19 @@ pub unsafe fn sift_rs_star_radix_spill_dim(
         crate::try_status!(sift_agg2_spill_create(
             rx.cx,
             rx.nparts.max(2),
-            &mut rx.parts,
+            (&raw mut rx.parts).cast(),
             err
         ));
         rx.nrows = 0;
         rx.bytes = 0;
-        let mut row = <CSiftStarRow as FromZeros>::new_zeroed();
+        let mut row = core::mem::MaybeUninit::<CSiftStarRow>::zeroed();
         if dim.dense {
             for s in 0..dim.dcap {
                 if !star_dense_has(dim, u64::from(s)) {
                     continue;
                 }
-                ptr::write_bytes(&raw mut row, 0, 1);
-                let r = &mut *&raw mut row;
+                ptr::write_bytes(row.as_mut_ptr(), 0, 1);
+                let r = &mut *row.as_mut_ptr();
                 r.key_i[0] = dim.dbase.wrapping_add(i64::from(s));
                 for c in 0..(sh.npay as usize) {
                     let isnull = (((*dim.dnull[c].add((s >> 6) as usize)) >> (s & 63)) & 1) != 0;
@@ -272,8 +277,8 @@ pub unsafe fn sift_rs_star_radix_spill_dim(
         };
         for i in 0..dim.nrows {
             let idx = i as usize;
-            ptr::write_bytes(&raw mut row, 0, 1);
-            let r = &mut *&raw mut row;
+            ptr::write_bytes(row.as_mut_ptr(), 0, 1);
+            let r = &mut *row.as_mut_ptr();
             load_slots(
                 0,
                 sh.nkeys as usize,
@@ -308,7 +313,7 @@ pub unsafe fn sift_rs_star_radix_spill_dim(
 }
 pub unsafe fn sift_rs_star_radix_get(
     rx_ptr: *mut CSiftStarRadix,
-    set: *mut c_void,
+    set: *mut sift_abi::PgNode,
     part: u32,
     sh_ptr: *const CSiftStarShape,
     row_out: *mut CSiftStarRow,
@@ -413,11 +418,11 @@ pub unsafe fn sift_rs_star_radix_load(
     unsafe {
         let (rx, sh, dim) = (&mut *rx_ptr, &*sh_ptr, &mut *dim_ptr);
         if rewind {
-            crate::try_status!(sift_agg2_spill_rewind(rx.parts, part, &mut *err));
+            crate::try_status!(sift_agg2_spill_rewind(rx.parts.cast(), part, &mut *err));
             free_pending_strings(rx, sh);
         }
         sift_star_dim_init(dim, sh);
-        let mut row = core::mem::MaybeUninit::new(<CSiftStarRow as FromZeros>::new_zeroed());
+        let mut row = core::mem::MaybeUninit::<CSiftStarRow>::zeroed();
         if chunked {
             if rx.has_pending {
                 let pend = rx.pend_row;
@@ -494,22 +499,30 @@ unsafe fn radix_repart(
             err
         ));
         rx.nparts = eff;
-        rx.parts = new_parts;
+        rx.parts = new_parts.cast();
         rx.nrows = 0;
         rx.bytes = 0;
         free_pending_strings(rx, sh);
-        let mut row = <CSiftStarRow as FromZeros>::new_zeroed();
+        let mut row = core::mem::MaybeUninit::<CSiftStarRow>::zeroed();
         for p in 0..old_nparts {
-            let st = sift_agg2_spill_rewind(old_parts, p, err);
+            let st = sift_agg2_spill_rewind(old_parts.cast(), p, err);
             if st != SiftStatus::Ok {
-                sift_agg2_spill_free(old_parts);
+                sift_agg2_spill_free(old_parts.cast());
                 return st;
             }
             loop {
                 let mut got = false;
-                let st = sift_rs_star_radix_get(rx, old_parts, p, sh, &raw mut row, &mut got, err);
+                let st = sift_rs_star_radix_get(
+                    rx,
+                    old_parts.cast(),
+                    p,
+                    sh,
+                    row.as_mut_ptr(),
+                    &mut got,
+                    err,
+                );
                 if st != SiftStatus::Ok {
-                    sift_agg2_spill_free(old_parts);
+                    sift_agg2_spill_free(old_parts.cast());
                     return st;
                 }
                 if !got {
@@ -518,18 +531,18 @@ unsafe fn radix_repart(
                 if sift_host_interrupt_pending() {
                     let st = sift_host_check_interrupts(err);
                     if st != SiftStatus::Ok {
-                        sift_agg2_spill_free(old_parts);
+                        sift_agg2_spill_free(old_parts.cast());
                         return st;
                     }
                 }
-                let st = sift_rs_star_radix_put(rx, sh, &raw const row, false, err);
+                let st = sift_rs_star_radix_put(rx, sh, row.as_ptr(), false, err);
                 if st != SiftStatus::Ok {
-                    sift_agg2_spill_free(old_parts);
+                    sift_agg2_spill_free(old_parts.cast());
                     return st;
                 }
             }
         }
-        sift_agg2_spill_free(old_parts);
+        sift_agg2_spill_free(old_parts.cast());
         SiftStatus::Ok
     }
 }
@@ -658,7 +671,15 @@ unsafe fn next_radix_row_checked(
 ) -> Result<Option<&CSiftStarRow>, SiftStatus> {
     unsafe {
         let mut got = false;
-        let st = sift_rs_star_radix_get(rx, (*rx).parts, part, sh, row.as_mut_ptr(), &mut got, err);
+        let st = sift_rs_star_radix_get(
+            rx,
+            (*rx).parts.cast(),
+            part,
+            sh,
+            row.as_mut_ptr(),
+            &mut got,
+            err,
+        );
         st.into_result()?;
         if !got {
             return Ok(None);

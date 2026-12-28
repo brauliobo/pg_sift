@@ -22,17 +22,20 @@ use crate::{pg_rs_call, pg_rs_call_out};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
+use sift_abi::handles::{SiftCheck, SiftIxScan};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::codec_policy::{SiftCcPolicy, sift_cc_policy_for_columns};
 use sift_pg_core::kll::SiftKllSpecCol as CSiftKllSpecCol;
 use sift_pg_core::kll_wire::sift_kll_spec_parse;
 use sift_pg_core::sys::shm::col_track::{CColTrackEntry, sift_rs_col_track_get};
-pub unsafe extern "C" fn sift_conn_route_check_parents(h: *mut c_void, idx: *mut HostRel, m: u16) {
+pub unsafe extern "C" fn sift_conn_route_check_parents(
+    h: *mut sift_abi::HostRel,
+    idx: *mut HostRel,
+    m: u16,
+) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(idx, || {
-            sift_rs_conn_route_check_parents(h.cast(), idx, m)
-        })
+        sift_pg_base::pg::frame::pg_result(idx, || sift_rs_conn_route_check_parents(h, idx, m))
     };
 }
 pub unsafe extern "C" fn sift_conn_fill_none(
@@ -155,9 +158,9 @@ pub unsafe fn sift_col_alter_check(index: *mut HostRel, before: usize) {
             crate::try_status!(sift_cpg_rel_nblocks(index, &mut nblks, eb));
             let ops = sift_pg_base::try_status!(value, cm_col_ops(index, eb));
             if nblks == 0 {
-                return access::sift_cm_reconcile(ops as *mut c_void, index.cast(), eb);
+                return access::sift_cm_reconcile((ops as *mut u8).cast(), index.cast(), eb);
             }
-            access::sift_cm_alter_check(ops as *mut c_void, index.cast(), before as u64, eb)
+            access::sift_cm_alter_check((ops as *mut u8).cast(), index.cast(), before as u64, eb)
         });
     }
 }
@@ -168,7 +171,7 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
             let ops = sift_pg_base::try_status!(value, cm_col_ops(index, eb));
             crate::try_status!(sift_rs_scope_journal_alter(index, eb));
             crate::try_status!(access::sift_cm_reconcile(
-                ops as *mut c_void,
+                (ops as *mut u8).cast(),
                 index.cast(),
                 eb
             ));
@@ -204,7 +207,7 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
             if (*(rel.cast::<CSiftColRel>())).stale {
                 let mut tc_res: bool = false;
                 crate::try_status!(access::sift_cm_take_leaves(
-                    ops as *mut c_void,
+                    (ops as *mut u8).cast(),
                     index.cast(),
                     &mut tc_res,
                     eb
@@ -212,7 +215,7 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
                 if !tc_res {
                     return access::sift_cm_refuse_alter(
                         index.cast(),
-                        c"column definitions".as_ptr() as *mut c_void,
+                        c"column definitions".as_ptr().cast_mut().cast(),
                         eb,
                     );
                 }
@@ -221,14 +224,14 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
         });
     }
 }
-pub unsafe extern "C" fn sift_col_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
+pub unsafe extern "C" fn sift_col_check(ck: *mut SiftCheck, indexoid: u32, heapallindexed: bool) {
     unsafe {
         pg_global::call(|eb| {
             access::sift_cm_check_relation(
                 indexoid as u64,
-                c"sift_col".as_ptr() as *mut c_void,
+                c"sift_col".as_ptr().cast_mut().cast(),
                 true,
-                ck,
+                ck.cast(),
                 heapallindexed,
                 eb,
             )
@@ -239,7 +242,7 @@ pub unsafe extern "C" fn sift_col_track_reconcile(index: *mut HostRel) {
     unsafe {
         pg_rs_call(index, |eb| {
             let ops = sift_pg_base::try_status!(value, cm_col_ops(index, eb));
-            access::sift_cm_reconcile(ops as *mut c_void, index.cast(), eb)
+            access::sift_cm_reconcile((ops as *mut u8).cast(), index.cast(), eb)
         });
     }
 }
@@ -412,15 +415,15 @@ pub unsafe extern "C" fn sift_col_track_ctid(index: *mut HostRel) -> bool {
     }
     out
 }
-pub unsafe extern "C" fn sift_ixscan_end(s: *mut c_void) {
+pub unsafe extern "C" fn sift_ixscan_end(s: *mut SiftIxScan) {
     unsafe {
         pg_global::result(|| crate::admin::sift_rs_ixscan_end(s.cast()));
     }
 }
-pub unsafe extern "C" fn sift_col_plan_memo(p: *mut u64) -> *mut c_void {
+pub unsafe extern "C" fn sift_col_plan_memo(p: *mut u64) -> *mut sift_abi::HostMemCtx {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |o, eb| {
-            crate::host::table::sift_rs_col_plan_memo(p, (o as *mut *mut c_void).cast(), eb)
+            crate::host::table::sift_rs_col_plan_memo(p, o, eb)
         })
     }
 }

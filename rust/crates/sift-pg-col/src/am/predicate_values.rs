@@ -1,7 +1,7 @@
 use crate::am::index_options::{CSiftColRel, SIFT_COL_PRESENT_ALL, SIFT_COL_PRESENT_NULLABLE};
-use crate::am::relation_access::attribute_info;
 use crate::am::relation_access::{
-    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_palloc, sift_r3_raise_err_try,
+    attribute_info, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_palloc,
+    sift_r3_raise_err_try,
 };
 use crate::am::relation_schema::build_rel_with_inner;
 use crate::host::agg::{sift_rs_col_bpchar_pad_spaces, sift_rs_col_bpchar_trimmed_len};
@@ -10,6 +10,7 @@ use crate::host::types::CScanKeyView;
 use crate::leaves::{access, values};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::{IndexPath, OpExpr, ScanKeyData};
 use sift_abi::pg::{
     BOOLOID, BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID,
     TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
@@ -47,7 +48,7 @@ pub unsafe fn sift_r3_pred_key_value_try(
                 let mut len = sift_rs_col_bpchar_trimmed_len(s, c_i1 as i32);
                 let mut mc_res = 0i64;
                 crate::try_status!(access::sift_cm_text_length(
-                    s as *mut c_void,
+                    (s as *mut u8).cast(),
                     len as i64,
                     &mut mc_res,
                     err
@@ -179,18 +180,18 @@ pub unsafe fn sift_r3_pred_text_datum_bytes_try(
     }
 }
 pub unsafe fn sift_r3_pred_or_consts_try(
-    q: *const c_void,
+    q: *const sift_abi::PgNode,
     opno: *mut u32,
     vals: *mut *mut usize,
     nvals: *mut c_int,
-    out_var: *mut *const c_void,
+    out_var: *mut *const sift_abi::handles::Var,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut c_b0: bool = false;
         let (mut c_p2, mut c_u0, mut c_u1) = (ptr::null_mut(), 0u64, 0u64);
         crate::try_status!(access::sift_cm_or_constant(
-            q as *mut c_void,
+            (q as *mut u8).cast(),
             &mut c_p2,
             &mut c_b0,
             &mut c_u0,
@@ -202,7 +203,7 @@ pub unsafe fn sift_r3_pred_or_consts_try(
             return SiftStatus::Ok;
         }
         *opno = c_u0 as u32;
-        *out_var = c_p2;
+        *out_var = c_p2.cast();
         if c_b0 {
             let mut p = ptr::null_mut();
             crate::try_status!(sift_cpg_palloc(
@@ -250,10 +251,10 @@ pub unsafe fn sift_r3_pred_key_leaf_try(
     unsafe {
         let mut c_res = 0i64;
         let st = access::sift_cm_compare_key(
-            func as *mut c_void,
-            arg as *mut c_void,
+            (func as *mut u8).cast(),
+            (arg as *mut u8).cast(),
             attno as i64,
-            key as *mut c_void,
+            (key as *mut u8).cast(),
             len as i64,
             &mut c_res,
             err,
@@ -264,7 +265,10 @@ pub unsafe fn sift_r3_pred_key_leaf_try(
         st
     }
 }
-pub unsafe fn sift_r3_rel_desc_attname(desc: *mut c_void, attno: c_int) -> *const c_char {
+pub unsafe fn sift_r3_rel_desc_attname(
+    desc: *mut sift_abi::PgTupleDesc,
+    attno: c_int,
+) -> *const c_char {
     let aq = unsafe { attribute_info(desc, attno as i16) };
     aq.name
 }
@@ -276,7 +280,7 @@ pub unsafe fn sift_r3_rel_present_layouts_try(index: *mut HostRel, layouts_out: 
     }
 }
 pub(super) unsafe fn alloc_arr<T>(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     count: usize,
     zero: bool,
     err: &mut SiftErrBuf,
@@ -302,66 +306,23 @@ pub unsafe fn build_rel_with_rs(
         res
     }
 }
-unsafe extern "C" {
-    pub fn sift_r3_pred_coll_deterministic_try(
-        collid: u32,
-        out_det: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_pred_extract_scankey_try(
-        keys: *const c_void,
-        idx: c_int,
-        idesc: *mut c_void,
-        out: *mut CScanKeyView,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_status! {
+    pub fn sift_r3_pred_coll_deterministic_try(collid: u32, out_det: *mut bool);
+    pub fn sift_r3_pred_extract_scankey_try(keys: *const ScanKeyData, idx: c_int, idesc: *mut sift_abi::PgTupleDesc, out: *mut CScanKeyView);
+}
+sift_pg_base::pg_extern! {
+    pub fn sift_r3_pred_date_midnight_try(totype: u32, day: i32, out_ts: *mut i64, err: *mut SiftErrBuf) -> SiftStatus;
+}
+sift_pg_base::pg_extern! {
+    pub fn sift_r3_pred_ts_to_tz_try(d: usize, out_tz: *mut i64, out_overflow: *mut c_int, err: *mut SiftErrBuf) -> SiftStatus;
 }
 unsafe extern "C" {
-    pub fn sift_r3_pred_date_midnight_try(
-        totype: u32,
-        day: i32,
-        out_ts: *mut i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
-unsafe extern "C" {
-    pub fn sift_r3_pred_ts_to_tz_try(
-        d: usize,
-        out_tz: *mut i64,
-        out_overflow: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
-unsafe extern "C" {
-    pub fn sift_r3_pred_tz_to_date_try(
-        d: usize,
-        out_day: *mut i32,
-        out_valid_neighbors: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_r3_pred_db_encoding_allows_like() -> bool;
     pub fn sift_r3_pred_hash_bytes(data: *const u8, len: c_int) -> u32;
-    pub fn sift_r3_pred_deconstruct_array_try(
-        arr_datum: usize,
-        out_elemtype: *mut u32,
-        out_elems: *mut *mut usize,
-        out_nulls: *mut *mut bool,
-        out_n: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_pred_handed_sel_try(
-        root: *mut c_void,
-        path: *const c_void,
-        infix: bool,
-        out_sel: *mut f64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_pred_eq_info_try(
-        eq: *const c_void,
-        out_collid: *mut u32,
-        out_basetype: *mut u32,
-        out_typmod: *mut i32,
-        out_val: *mut usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+}
+sift_pg_base::pg_status! {
+    pub fn sift_r3_pred_tz_to_date_try(d: usize, out_day: *mut i32, out_valid_neighbors: *mut bool);
+    pub fn sift_r3_pred_deconstruct_array_try(arr_datum: usize, out_elemtype: *mut u32, out_elems: *mut *mut usize, out_nulls: *mut *mut bool, out_n: *mut c_int);
+    pub fn sift_r3_pred_handed_sel_try(root: *mut sift_abi::HostPlannerInfo, path: *const IndexPath, infix: bool, out_sel: *mut f64);
+    pub fn sift_r3_pred_eq_info_try(eq: *const OpExpr, out_collid: *mut u32, out_basetype: *mut u32, out_typmod: *mut i32, out_val: *mut usize);
 }

@@ -11,6 +11,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_abi::handles::SMgrRelationData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::{
@@ -281,14 +282,24 @@ unsafe extern "C" fn edit_fail_cb(
     m.maint_errmsg = n.msg;
     true
 }
-pub unsafe extern "C" fn sift_col_meta_note_failure(rel: *mut HostRel, err: *const c_void) {
+pub unsafe extern "C" fn sift_col_meta_note_failure(
+    rel: *mut HostRel,
+    err: *const sift_abi::PgErrorData,
+) {
     let mut note = FailNote {
         errcode: 0,
         now_ts: 0,
         msg: [0u8; SIFT_COL_MAINT_ERR_LEN],
     };
     let mut c = leaf::RootErrorNote::default();
-    unsafe { leaf::f2r_error_note(err, note.msg.as_mut_ptr(), SIFT_COL_MAINT_ERR_LEN, &mut c) };
+    unsafe {
+        leaf::f2r_error_note(
+            err.cast(),
+            note.msg.as_mut_ptr(),
+            SIFT_COL_MAINT_ERR_LEN,
+            &mut c,
+        )
+    };
     note.errcode = c.sqlstate;
     note.now_ts = c.ts;
     run_meta_edit(rel, edit_fail_cb, (&raw const note).cast(), true, false);
@@ -559,7 +570,7 @@ pub unsafe extern "C" fn sift_col_meta_init_fork(
     check_pg(st, &eb);
 }
 pub unsafe extern "C" fn sift_col_meta_init_smgr(
-    srel: *mut c_void,
+    srel: *mut SMgrRelationData,
     fork: c_int,
     use_wal: bool,
     am: i32,
@@ -572,7 +583,7 @@ pub unsafe extern "C" fn sift_col_meta_init_smgr(
     let st = unsafe {
         leaf::f2r_write_pages(
             core::ptr::null_mut(),
-            srel,
+            srel.cast(),
             fork,
             use_wal,
             build_pages_cb,

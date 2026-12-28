@@ -59,7 +59,7 @@ pub fn sort_dedup_key_idx(keys: &[i64]) -> (Vec<i64>, Vec<u32>) {
 }
 pub unsafe fn scope_key_code(
     typid: Oid,
-    km: *mut c_void,
+    km: *mut u8,
     d: Datum,
     err: &mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
@@ -73,7 +73,7 @@ pub unsafe fn scope_key_code(
 }
 pub unsafe fn scope_key_datum(
     typid: Oid,
-    km: *mut c_void,
+    km: *mut u8,
     code: i64,
     err: &mut SiftErrBuf,
 ) -> Result<Datum, SiftStatus> {
@@ -86,9 +86,9 @@ pub unsafe fn scope_key_datum(
     }
 }
 struct PrepareSetArgs<'a0, 'a1> {
-    ps: *mut c_void,
-    expr: *mut c_void,
-    ec: *mut c_void,
+    ps: *mut u8,
+    expr: *mut u8,
+    ec: *mut u8,
     sc: *const sift_abi::HostScope,
     funcid: Oid,
     collid: Oid,
@@ -108,7 +108,7 @@ unsafe fn prepare_set(
     }: PrepareSetArgs<'_, '_>,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        let (arr, isnull, _) = init_and_eval_expr(ps, expr, ec, err)?;
+        let (arr, isnull, _) = init_and_eval_expr(ps.cast(), expr.cast(), ec.cast(), err)?;
         set.has_null = isnull;
         if isnull {
             return Ok(());
@@ -176,15 +176,18 @@ unsafe fn prepare_set(
             let Some((s_ptr, len, owned)) = scope_dict_get_raw(sv.meta, code, err)? else {
                 continue;
             };
-            let args = crate::shared::F2AggLeafArgs::default()
-                .ws_arr([3, funcid, collid])
-                .ss_arr([len as i32])
-                .ptrs((s_ptr.cast_mut(),));
-            let (status, result) = args.run_a(crate::shared::A_FUNC_TZ_OP, err);
+            let (status, result) =
+                sift_pg_f2_storage::storage::leaf::primitives::TransformText::new(
+                    s_ptr.cast_mut().cast(),
+                    funcid,
+                    collid,
+                    len as i32,
+                )
+                .with_status(err);
             pg_pfree(owned);
             crate::check_status(status)?;
-            if !result.b[0] {
-                let rsl = crate::guard::opt_slice(result.p[0].cast::<u8>(), result.u[0] as usize);
+            if !result.is_null {
+                let rsl = crate::guard::opt_slice(result.text.cast::<u8>(), result.length as usize);
                 if targets.binary_search_by(|t| t.as_slice().cmp(rsl)).is_ok() {
                     matched.push(i64::from(code));
                 }
@@ -217,9 +220,9 @@ pub unsafe fn dim_sets_prepare(
             let fe = unsafe { &mut *dx.filters.add(f) };
             unsafe {
                 prepare_set(PrepareSetArgs {
-                    ps: cm.ps,
-                    expr,
-                    ec: cm.ec,
+                    ps: cm.ps.cast(),
+                    expr: expr.cast(),
+                    ec: cm.ec.cast(),
                     sc,
                     funcid: flt.funcid,
                     collid: flt.collid,
@@ -469,11 +472,11 @@ pub unsafe extern "C" fn sift_f2_scope_members_covered(
 pub struct VerifyMemberCoverArgs<'a0, 'a1, 'a2, 'a3> {
     pub css: *mut sift_abi::PgCustomScanState,
     pub sp: &'a0 CScopeSpec,
-    pub base: *mut c_void,
+    pub base: *mut u8,
     pub sc: *const sift_abi::HostScope,
-    pub km: *mut c_void,
+    pub km: *mut u8,
     pub snap: *mut sift_abi::HostSnap,
-    pub member_cover: *mut c_void,
+    pub member_cover: *mut u8,
     pub member_cover_type: Oid,
     pub keys: &'a1 [i64],
     pub fallback: &'a2 mut *const c_char,
@@ -506,7 +509,7 @@ pub unsafe fn verify_member_cover(
         let owner = if !sv.summary.is_null() {
             sv.summary
         } else {
-            base
+            base.cast()
         };
         let cm = css_meta(css);
         if sp.has_cover_probe {
@@ -528,7 +531,7 @@ pub unsafe fn verify_member_cover(
                 a0: i64::from(sp.ord),
                 a1: 0,
                 span: sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL,
-                p0: owner,
+                p0: owner.cast(),
                 p1: (&raw mut pr).cast(),
                 p2: ptr::null_mut(),
                 u_out: ptr::null_mut(),
@@ -546,7 +549,7 @@ pub unsafe fn verify_member_cover(
                 return Ok(true);
             }
             let (live, nlive, got_live) =
-                match fetch_live_key_members(base, owner, sp, snap, km, keys[0], err) {
+                match fetch_live_key_members(base, owner.cast(), sp, snap, km, keys[0], err) {
                     Ok(v) => v,
                     Err(st) => {
                         crate::host::sift_agg_scope_union_probe_close(&mut pr);
@@ -587,7 +590,7 @@ pub unsafe fn verify_member_cover(
             return Ok(ok);
         }
         let (live, nlive, got_live) =
-            fetch_live_key_members(base, owner, sp, snap, km, keys[0], err)?;
+            fetch_live_key_members(base, owner.cast(), sp, snap, km, keys[0], err)?;
         if !got_live {
             *fallback = c"live scope member set exceeds memory budget for coverage proof".as_ptr();
             return Ok(false);
@@ -598,7 +601,7 @@ pub unsafe fn verify_member_cover(
             if member_cover.is_null() {
                 *fallback = c"missing member filter expression".as_ptr();
             } else {
-                let eval_res = eval_expr(member_cover, cm.ec, err);
+                let eval_res = eval_expr(member_cover.cast(), cm.ec, err);
                 match eval_res {
                     Err(st) => {
                         pg_pfree(live);
@@ -617,7 +620,7 @@ pub unsafe fn verify_member_cover(
                                 a1: member_cover_type,
                                 span: sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL,
                                 p0: stack.as_mut_ptr().cast(),
-                                p1: 64usize as *mut c_void,
+                                p1: (64usize as *mut c_void).cast(),
                                 p2: (&raw mut vals).cast(),
                                 u_out: &mut nvals_u,
                                 b_out: ptr::null_mut(),
@@ -732,11 +735,11 @@ pub unsafe fn verify_member_cover(
     }
 }
 unsafe fn fetch_live_key_members(
-    base: *mut c_void,
-    owner: *mut c_void,
+    base: *mut u8,
+    owner: *mut u8,
     sp: &CScopeSpec,
     snap: *mut sift_abi::HostSnap,
-    km: *mut c_void,
+    km: *mut u8,
     key: i64,
     err: &mut SiftErrBuf,
 ) -> Result<(*mut i64, i32, bool), SiftStatus> {

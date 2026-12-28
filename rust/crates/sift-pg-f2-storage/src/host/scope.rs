@@ -1,4 +1,5 @@
 use super::*;
+use sift_abi::handles::SiftScopeMeta;
 fn host() -> &'static ScopeHost {
     &super::host().scope
 }
@@ -12,7 +13,7 @@ rs_unsafe fn sift_f2_scope_meta_topk_in_reach(
     want: c_int,
 ) -> bool;
 c_unsafe fn sift_agg_two_scope_eligible(inner_spec: *const CSiftAggSpec) -> bool;
-rs_unsafe fn sift_scope_am_stored_share(base: *mut c_void, summary: *mut c_void) -> f64;
+rs_unsafe fn sift_scope_am_stored_share(base: *mut sift_abi::HostRel, summary: *mut sift_abi::HostRel) -> f64;
 rs_unsafe fn sift_f2s_bridge_attach();
 rs_unsafe fn sift_f2s_bridge_begin(
     rel: *mut sift_abi::HostRel,
@@ -26,7 +27,7 @@ rs_unsafe fn sift_f2s_bridge_begin(
 c_unsafe fn sift_f2s_bridge_finish(slot: i32, committed: bool);
 c_unsafe fn sift_f2s_bridge_needed(rel: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_f2s_bridge_prune(rel: *mut sift_abi::HostRel);
-rs_unsafe fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bool;
+rs_unsafe fn sift_f2s_lineage_has_consumers(base: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_f2_scope_fuse_size(fz: *const CF2ScopeFuse) -> usize;
 rs_unsafe fn sift_rs_f2b_ctree_verify(rel: *mut sift_abi::HostRel, part: *const sift_pg_col::host::types::CSiftPart, err: *mut SiftErrBuf) -> SiftStatus;
 c_unsafe fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap;
@@ -57,7 +58,7 @@ rs_unsafe fn sift_f2s_pairs_unchanged_stamps(
 c_unsafe fn sift_f2s_key_members(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    summary: *mut c_void,
+    summary: *mut sift_abi::HostRel,
     ord: i32,
     snap: *mut sift_abi::HostSnap,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
@@ -107,7 +108,7 @@ rs_unsafe fn sift_f2s_lineage_fold_add(
     old_row: u16,
     flags: u16,
 );
-rs_unsafe fn sift_f2s_scope_dependents(rel: *mut sift_abi::HostRel) -> *mut c_void;
+rs_unsafe fn sift_f2s_scope_dependents(rel: *mut sift_abi::HostRel) -> *mut sift_abi::PgList;
 rs_unsafe fn sift_f2s_unnamed_named(rel: *mut sift_abi::HostRel);
 c_unsafe fn sift_f2_scope_request_refresh(rel: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_scope_plan_synopsis_find_key(
@@ -173,19 +174,11 @@ rs_unsafe fn sift_f2_scope_layout_storage(
 rs_unsafe fn sift_f2_scope_keymap(rel: *mut sift_abi::HostRel, ord: i32) -> *mut sift_pg_base::abi::engine::CSiftKeyMap;
 rs_unsafe fn sift_f2_scope_reads_any(rel: *mut sift_abi::HostRel, leaves: *const i16, n: i32) -> bool;
 c_unsafe fn sift_f2_scoped(rel: *mut sift_abi::HostRel) -> bool;
-rs_unsafe fn sift_f2s_write_sections(
-    rel: *mut sift_abi::HostRel,
-    ord: i32,
-    sec: *const c_void,
-    nsec: i32,
-    gen_id: u64,
-    nkeys: u32,
-    part: *mut core::ffi::c_void,
-) -> sift_abi::ffi::CSiftManifestScopeRef;
+rs_unsafe fn sift_f2s_write_sections(rel: *mut sift_abi::HostRel, ord: i32, sec: *const c_void, nsec: i32, gen_id: u64, nkeys: u32, part: *mut sift_abi::handles::SiftPart) -> sift_abi::ffi::CSiftManifestScopeRef;
 c_unsafe fn sift_scope_storage_open(
     storage: *const CSiftScopeStorage,
     ord: i32,
-    meta: *mut c_void,
+    meta: *mut SiftScopeMeta,
     flags: u32,
 ) -> bool;
 }

@@ -2,7 +2,7 @@ use crate::common::{
     PG_MAX_ALLOC_SIZE, host_alloc_in, host_free_ptr, host_realloc_ptr, slice_from_raw_mut_opt,
     slice_from_raw_opt,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -298,7 +298,7 @@ fn query_insert(q: &mut CSiftArrQuery, i: usize) {
         arr_query_insert(slots, h, i);
     }
 }
-unsafe fn alloc_or_realloc(old: *mut c_void, bytes: usize, align: usize) -> *mut c_void {
+unsafe fn alloc_or_realloc(old: *mut u8, bytes: usize, align: usize) -> *mut u8 {
     unsafe {
         if old.is_null() {
             host_alloc_in(ptr::null_mut(), bytes, align, false)

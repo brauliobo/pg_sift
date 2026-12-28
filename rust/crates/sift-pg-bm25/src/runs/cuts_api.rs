@@ -1,11 +1,9 @@
-#[cfg(feature = "testing")]
-use crate::host::pg_mcxt_current;
-#[cfg(feature = "testing")]
-use crate::host::pg_mem_sample;
 use crate::host::{
     check_interrupts, host_in_temp_mcxt, pg_alloc, pg_spool_budget, pg_spool_close, pg_spool_read,
     pg_spool_rewind, pg_spool_seek, pg_spool_write,
 };
+#[cfg(feature = "testing")]
+use crate::host::{pg_mcxt_current, pg_mem_sample};
 use crate::query_api::check_r3;
 use crate::runs::entry::CSiftRunPlan;
 #[cfg(feature = "testing")]
@@ -42,13 +40,13 @@ unsafe fn open_samples(
         io.buf = win;
         io.cap = 2048;
         crate::try_status!(pg_spool_seek(sp, (*run).trailer, eb));
-        if !sift_pg_core::sys::runtime::spool::sift_spool_spilled(sp) {
+        if !sift_pg_core::sys::runtime::spool::sift_spool_spilled(sp.cast()) {
             io.spool = sp;
             io.phys_off = (*run).trailer;
             return SiftStatus::Ok;
         }
         io.spool = pool;
-        io.phys_off = sift_pg_core::sys::runtime::spool::sift_spool_len(pool);
+        io.phys_off = sift_pg_core::sys::runtime::spool::sift_spool_len(pool.cast());
         let mut left = (*run).storage.len - (*run).trailer;
         while left > 0 {
             let n = (left as usize).min(2048);
@@ -59,7 +57,7 @@ unsafe fn open_samples(
                 return ist;
             }
         }
-        io.slice_end = sift_pg_core::sys::runtime::spool::sift_spool_len(pool);
+        io.slice_end = sift_pg_core::sys::runtime::spool::sift_spool_len(pool.cast());
         #[cfg(feature = "testing")]
         {
             (*plan).peak = (*plan).peak.max(pg_mcxt_allocated(pg_mcxt_current()));
@@ -144,7 +142,7 @@ pub unsafe fn sift_runs_cuts(
                     (*plan).samples = samples;
                     (*plan).comparisons = comparisons;
                     (*plan).live = live;
-                    (*plan).copied = sift_pg_core::sys::runtime::spool::sift_spool_len(pool);
+                    (*plan).copied = sift_pg_core::sys::runtime::spool::sift_spool_len(pool.cast());
                     let mp = pg_mcxt_allocated(cxt.cast()) + size_of::<CSiftTermCut>();
                     pg_mem_sample();
                     mp
@@ -172,7 +170,11 @@ pub unsafe fn sift_runs_cuts(
                     }
                 }
                 pg_spool_close(pool);
-                crate::try_status!(runs_spool_export(offsets, &raw mut (*plan).starts, &mut eb));
+                crate::try_status!(runs_spool_export(
+                    offsets.cast(),
+                    &raw mut (*plan).starts,
+                    &mut eb
+                ));
                 if ncuts == 0 {
                     pg_spool_delete((**runs).arena, (**runs).fileset, name, (*plan).starts);
                 }

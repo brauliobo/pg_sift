@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_granule_prepare_dicts(v: *mut CGranuleView, want: 
             };
             let _ = sift_granule_part_dict(vr, (c - 1) as i32, i32::from(kind));
         }
-        vr.dicts = sift_f2d_gran_part_dicts_of(vr.dict_part);
+        vr.dicts = sift_f2d_gran_part_dicts_of(vr.dict_part.cast());
         vr.load_dict = None;
     }
 }
@@ -163,10 +163,10 @@ pub unsafe extern "C" fn sift_colin_slice(c: *const CColIn, from: c_int) -> CCol
             s.eoff = s.eoff.offset(off);
         }
         if !s._res0.is_null() {
-            s._res0 = s._res0.cast::<*const c_char>().offset(off).cast::<c_void>();
+            s._res0 = s._res0.cast::<*const c_char>().offset(off).cast();
         }
         if !s._res1.is_null() {
-            s._res1 = s._res1.cast::<u32>().offset(off).cast::<c_void>();
+            s._res1 = s._res1.cast::<u32>().offset(off).cast();
         }
         s
     }

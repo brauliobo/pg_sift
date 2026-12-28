@@ -446,7 +446,7 @@ pub struct CRowBuf {
     pub mem_bytes: u64,
     pub row_slot_bytes: u32,
     pub _pad3: u32,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub strs: [u8; 48],
 }
 sift_pg_base::from_zeros!(CRowBuf);

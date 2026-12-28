@@ -85,11 +85,11 @@ fn render_value(sh: &CSiftShred, cd: &CSiftShredColDef, v: &CSiftShredVal) -> St
 }
 fn text_datum(s: &str) -> Result<usize, SiftError> {
     sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
-        sift_cpg_cstr_to_text(s.as_ptr().cast(), s.len() as i32, output, eb)
+        sift_cpg_cstr_to_text(s.as_ptr().cast(), s.len() as c_int, output, eb)
     })
 }
 struct PutShredRowArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     kind: &'a0 str,
     path: &'a1 str,
     parent: i32,
@@ -134,7 +134,7 @@ fn put_shred_row(
             None => 0,
         },
     ];
-    unsafe { host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr())) }
+    unsafe { host_result!(sift_cpg_srf_put(rsi.cast(), vals.as_ptr(), nulls.as_ptr())) }
 }
 fn parse_spec(spec_text: *const c_char) -> Result<*mut CSiftShredSpec, SiftError> {
     sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
@@ -196,9 +196,9 @@ pub unsafe extern "C" fn sift_rs_test_shred(
                                 None
                             };
                             put_shred_row(PutShredRowArgs {
-                                rsi,
+                                rsi: rsi.cast(),
                                 kind: "col",
-                                path,
+                                path: path,
                                 parent: if cd.group != 0 { parents[i] as i32 } else { -1 },
                                 ord: i as i32,
                                 key: key_s.as_deref(),
@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_rs_test_shred(
                             let (hi, lstate) = (*gr.end.add(p), *gr.lstate.add(p));
                             let cnt = format!("{}", hi - lo);
                             put_shred_row(PutShredRowArgs {
-                                rsi,
+                                rsi: rsi.cast(),
                                 kind: "list",
                                 path: gname,
                                 parent: p as i32,
@@ -237,7 +237,7 @@ pub unsafe extern "C" fn sift_rs_test_shred(
                         if ovf != 0 {
                             let r = format!("{ovf}");
                             put_shred_row(PutShredRowArgs {
-                                rsi,
+                                rsi: rsi.cast(),
                                 kind: "ovf",
                                 path: cname,
                                 parent: -1,
@@ -278,7 +278,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_payloads(
                     (sift_rs_shred_enter(sh, false, &mut entered))?;
                     sift_shred_in_row(&mut *sh);
                     (*sh).ev = ptr::null();
-                    let att_len = CStr::from_ptr(attname).to_bytes().len() as i32;
+                    let att_len = CStr::from_ptr(attname).to_bytes().len() as c_int;
                     let mut key_res = SIFT_SHRED_SKIP;
                     (sift_rs_shred_key(sh, attname, att_len, &mut key_res))?;
                     if key_res != SIFT_SHRED_SKIP {
@@ -308,7 +308,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_payloads(
                         );
                         let vals = [pay_rec.key as usize, pay_rec.slot as usize, copy as usize];
                         let nulls = [false; 3];
-                        host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr()))?;
+                        host_result!(sift_cpg_srf_put(rsi.cast(), vals.as_ptr(), nulls.as_ptr()))?;
                     }
                     Ok(())
                 })();
@@ -379,7 +379,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_recheck(
                                 None => 0,
                             },
                         ];
-                        host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr()))?;
+                        host_result!(sift_cpg_srf_put(rsi.cast(), vals.as_ptr(), nulls.as_ptr()))?;
                     }
                     Ok(())
                 })();
@@ -404,7 +404,7 @@ where
         (sift_rs_shred_create(spec, ptr::null(), false, &mut sh))?;
         let res = (|| -> Result<(), SiftError> {
             let rsi = crate::pg_prim::init_srf(fcinfo)?;
-            f(spec, sh, rsi)
+            f(spec, sh, rsi.cast())
         })();
         sift_shred_free(sh);
         res
@@ -481,7 +481,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_summary(
                             d5,
                             d6,
                         ];
-                        host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr()))?;
+                        host_result!(sift_cpg_srf_put(rsi.cast(), vals.as_ptr(), nulls.as_ptr()))?;
                     }
                     Ok(())
                 })
@@ -606,7 +606,7 @@ pub unsafe fn sift_rs_test_shred_count_vals(sh: &CSiftShred) -> i64 {
     }
 }
 pub struct SiftRsTestDynJsonbRoundtripArgs<'a0> {
-    pub rsi: *mut c_void,
+    pub rsi: *mut sift_abi::handles::ReturnSetInfo,
     pub max_subcols: i32,
     pub gran_rows: i32,
     pub probe_key: *const c_char,
@@ -744,7 +744,7 @@ pub unsafe fn sift_rs_test_dyn_jsonb_roundtrip(
                     skip_pruned as u32 as usize,
                 ];
                 let nls = [false; 11];
-                host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nls.as_ptr()))
+                host_result!(sift_cpg_srf_put(rsi.cast(), vals.as_ptr(), nls.as_ptr()))
             };
             sift_pg_base::guard::run_ffi(err, _f)
         }

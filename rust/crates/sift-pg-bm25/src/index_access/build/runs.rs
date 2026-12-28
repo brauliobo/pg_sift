@@ -49,7 +49,7 @@ pub(crate) fn build_group_docs(bs: &BuildCtx) -> u64 {
 }
 pub(crate) fn run_metric_of(run: *const c_void) -> RunMetric {
     let mut m = Bm25aRunMeta::default();
-    unsafe { build_run_meta_rs(run, &mut m) };
+    unsafe { build_run_meta_rs(run.cast(), &mut m) };
     RunMetric {
         ndocs: m.ndocs,
         maxdf: m.maxdf,
@@ -156,7 +156,7 @@ impl RunHost for CompactionHost<'_> {
                 Ok(out)
             })?;
         }
-        unsafe { build_run_set_level_rs(run, level) };
+        unsafe { build_run_set_level_rs(run.cast(), level) };
         self.bs.runs[slot] = run;
         Ok(run_metric_of(run))
     }
@@ -166,7 +166,7 @@ impl RunHost for CompactionHost<'_> {
 }
 pub(crate) fn build_add_run(bs: &mut BuildCtx, run: *mut c_void) -> Result<(), SiftError> {
     let mut rm = Bm25aRunMeta::default();
-    unsafe { build_run_meta_rs(run, &mut rm) };
+    unsafe { build_run_meta_rs(run.cast_const().cast(), &mut rm) };
     if rm.is_spilled {
         bs.spills += 1;
     }
@@ -237,7 +237,7 @@ fn spool_ranges(bs: &BuildCtx, runs: &[*mut c_void]) -> bool {
     }
     for &r in runs {
         let mut m = Bm25aRunMeta::default();
-        unsafe { build_run_meta_rs(r, &mut m) };
+        unsafe { build_run_meta_rs(r.cast_const().cast(), &mut m) };
         if m.is_spilled {
             return true;
         }
@@ -379,7 +379,7 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
             }
             let (mut _d, mut _t) = (0u64, 0u64);
             build_home_merge_progress_rs(
-                bs.home,
+                bs.home.cast(),
                 true,
                 if bs.is_worker {
                     None
@@ -407,7 +407,14 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
             if n > fanin {
                 if bs.scanned && !bs.is_worker {
                     let (mut done, mut total) = (0u64, 0u64);
-                    build_home_merge_progress_rs(bs.home, false, None, &mut done, &mut total, 0);
+                    build_home_merge_progress_rs(
+                        bs.home.cast(),
+                        false,
+                        None,
+                        &mut done,
+                        &mut total,
+                        0,
+                    );
                     if total > 0 {
                         host_result!(build_progress_merge_rs(done, total, false))?;
                     }
@@ -444,7 +451,7 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
                 })?;
             }
             for i in 0..n {
-                bm25a_pfree(bs.runs[first + i]);
+                bm25a_pfree((bs.runs[first + i]).cast());
             }
             bs.segs.push(entry);
             progress_written(bs, &entry)?;
@@ -452,7 +459,7 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
         }
         if bs.scanned {
             let (mut done, mut total) = (0u64, 0u64);
-            build_home_merge_progress_rs(bs.home, false, None, &mut done, &mut total, 0);
+            build_home_merge_progress_rs(bs.home.cast(), false, None, &mut done, &mut total, 0);
             if done != total {
                 return Err(SiftError::invariant(
                     "sift: build run merge work did not match its plan",

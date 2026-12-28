@@ -512,7 +512,7 @@ pub unsafe fn sift_rs_fold_idx_gran_build(
                     }
                     idx.inner
                         .win_set(true, gen_idx, granule_id, win_hi, tid_remap_only);
-                    idx.win_map = win_map.cast::<c_void>();
+                    idx.win_map = win_map.cast();
                     if !win_map.is_null() {
                         *gm_out = sift_col_delta_gran_map(win_map, granule_id);
                     }

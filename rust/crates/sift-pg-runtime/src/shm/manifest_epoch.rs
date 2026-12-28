@@ -147,11 +147,11 @@ pub(crate) unsafe fn sift_rs_struct_epoch_clear(mine: *const CBackendReaderView)
     unsafe {
         let m = &*mine;
         if (*m.count).load(Ordering::Relaxed) != 0 {
-            sift_shm_host_spin_lock(m.lock);
+            sift_shm_host_spin_lock(m.lock.cast());
             *m.used = 0;
             *m.wide = 0;
             (*m.count).store(0, Ordering::Relaxed);
-            sift_shm_host_spin_unlock(m.lock);
+            sift_shm_host_spin_unlock(m.lock.cast());
         }
     }
 }
@@ -177,7 +177,7 @@ pub(crate) unsafe fn sift_rs_struct_epoch_enter(
         }
         let epoch = (*clock).load(Ordering::Relaxed);
         let mut widened = false;
-        sift_shm_host_spin_lock(m.lock);
+        sift_shm_host_spin_lock(m.lock.cast());
         let cur_used = *m.used;
         if (cur_used as usize) < STRUCT_READERS {
             *m.slots.add(cur_used as usize) = CStructReader {
@@ -195,7 +195,7 @@ pub(crate) unsafe fn sift_rs_struct_epoch_enter(
             }
         }
         (*m.count).store(n + 1, Ordering::Relaxed);
-        sift_shm_host_spin_unlock(m.lock);
+        sift_shm_host_spin_unlock(m.lock.cast());
         fence(Ordering::SeqCst);
         if widened {
             (*stats).overflows += 1;
@@ -222,7 +222,7 @@ pub(crate) unsafe fn sift_rs_struct_epoch_leave(
             return false;
         }
         fence(Ordering::SeqCst);
-        sift_shm_host_spin_lock(m.lock);
+        sift_shm_host_spin_lock(m.lock.cast());
         if i < *m.used {
             let last = *m.used - 1;
             *m.used = last;
@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_rs_struct_epoch_leave(
         }
         let prev = (*m.count).load(Ordering::Relaxed);
         (*m.count).store(prev.saturating_sub(1), Ordering::Relaxed);
-        sift_shm_host_spin_unlock(m.lock);
+        sift_shm_host_spin_unlock(m.lock.cast());
         true
     }
 }
@@ -266,12 +266,12 @@ pub(crate) unsafe fn sift_rs_struct_epoch_floor(
         (*stats).samples += 1;
         for i in 0..max_backends {
             let mut rv = CBackendReaderView::default();
-            sift_shm_host_epoch_reader_view(epochs_raw, i, &raw mut rv);
+            sift_shm_host_epoch_reader_view(epochs_raw.cast(), i, &raw mut rv);
             let b = rv;
             if (*b.count).load(Ordering::Relaxed) == 0 {
                 continue;
             }
-            sift_shm_host_spin_lock(b.lock);
+            sift_shm_host_spin_lock(b.lock.cast());
             let used = *b.used;
             let slot = reader_index(b.slots, used, l);
             if slot < used {
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_rs_struct_epoch_floor(
                 (*stats).conflicts += 1;
             }
             (*stats).checked += u64::from((slot + 1).min(used));
-            sift_shm_host_spin_unlock(b.lock);
+            sift_shm_host_spin_unlock(b.lock.cast());
         }
     }
     floor

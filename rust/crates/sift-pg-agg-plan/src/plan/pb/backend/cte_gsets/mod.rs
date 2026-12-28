@@ -25,8 +25,7 @@ use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
-    SiftApArgs, arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags,
-    struct_size,
+    arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags, struct_size,
 };
 use crate::plan::host::externs::deparse_expression;
 use crate::plan::host::fields::*;
@@ -53,7 +52,7 @@ unsafe extern "C" {
 #[derive(Debug)]
 pub struct AdviceCtx {
     natts: i64,
-    indkeys: *mut c_void,
+    indkeys: *mut sift_abi::PgNode,
     remap: bool,
     valid: bool,
 }
@@ -70,9 +69,9 @@ pub unsafe extern "C" fn advice_qual_mut(
         let mut out = n;
         let rc = guard::run_ffi(err, || {
             let q = &mut *ctx.cast::<AdviceCtx>();
-            let tg = node_tags(n, false).1;
+            let tg = node_tags(n.cast_const().cast(), false).1;
             if tg == 6 {
-                let v = pg::ast_copy(n)?;
+                let v = pg::ast_copy(n.cast())?;
                 let lvl = fd_get(v, FD_VAR_VARLEVELSUP);
                 let mut att = fd_get(v, FD_VAR_VARATTNO);
                 let mut att_i = att as i64;
@@ -87,13 +86,18 @@ pub unsafe extern "C" fn advice_qual_mut(
                 fd_set(v, FD_VAR_VARNO, 1);
                 fd_set(v, FD_VAR_VARNOSYN, 1);
                 fd_set(v, FD_VAR_VARATTNOSYN, att);
-                out = v;
+                out = v.cast();
                 return Ok(());
             }
             if tg == 8 || tg == 27 {
                 q.valid = false;
             }
-            out = pg::mutate_expr(n, advice_qual_mut as *mut c_void, ctx)?;
+            out = (pg::mutate_expr(
+                n.cast(),
+                advice_qual_mut as *mut sift_abi::PgNode,
+                ctx.cast(),
+            )?)
+            .cast();
             Ok(())
         });
         if rc != SiftStatus::Ok {
@@ -102,7 +106,7 @@ pub unsafe extern "C" fn advice_qual_mut(
         out
     }
 }
-pub fn members_flags(p: *mut c_void, ok: bool) -> Result<u64, SiftError> {
+pub fn members_flags(p: *mut sift_abi::PgNode, ok: bool) -> Result<u64, SiftError> {
     let sp = fd_addr(p, FD_AGGPLAN_SPEC);
     let jm = fd_ptr(sp, FD_SIFTAGGSPEC_JMEMBERS);
     let vq = fd_ptr(sp, FD_SIFTAGGSPEC_VQUAL);
@@ -131,7 +135,7 @@ pub fn members_flags(p: *mut c_void, ok: bool) -> Result<u64, SiftError> {
 }
 #[derive(Default)]
 pub(crate) struct WalkStatement {
-    pub(crate) statement: *mut c_void,
+    pub(crate) statement: *mut sift_abi::PgNode,
     pub(crate) found: u64,
 }
 impl WalkStatement {
@@ -148,7 +152,7 @@ impl WalkStatement {
 }
 #[derive(Default)]
 pub(crate) struct StatementFlags {
-    pub(crate) statement: *mut c_void,
+    pub(crate) statement: *mut sift_abi::PgNode,
     pub(crate) flags: u64,
 }
 impl StatementFlags {
@@ -157,7 +161,7 @@ impl StatementFlags {
         let p = a.statement;
         let b0 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(13), 0, true)?);
         let b1 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(13), 1, true)?);
-        let b2 = invoke::bool_ptr(sift_agg_scope_planned as *mut c_void, p)?;
+        let b2 = invoke::bool_ptr(sift_agg_scope_planned as *mut sift_abi::PgNode, p)?;
         let b3 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(14), 0, true)?);
         a.flags = b0 | (b1 << 1) | (b2 << 2) | (b3 << 3);
         Ok(())
@@ -166,31 +170,31 @@ impl StatementFlags {
 #[derive(Default)]
 pub(crate) struct CopyReader {
     pub(crate) cursor_options: i64,
-    pub(crate) query: *mut c_void,
-    pub(crate) query_string: *mut c_void,
-    pub(crate) params: *mut c_void,
-    pub(crate) explain_state: *mut c_void,
+    pub(crate) query: *mut sift_abi::PgNode,
+    pub(crate) query_string: *mut sift_abi::PgNode,
+    pub(crate) params: *mut sift_abi::PgNode,
+    pub(crate) explain_state: *mut sift_abi::PgNode,
 }
 impl CopyReader {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let mut ap = SiftApArgs::default();
-        ap.p[..3].copy_from_slice(&[a.query, a.query_string, a.params]);
-        ap.i[0] = a.cursor_options;
-        a.query = op_d(3, 0, ap)?.p[0];
+        let mut ap = crate::plan::host::operations::ApPlanHooks::default();
+        ap.set_p_slice(0, &[a.query, a.query_string, a.params]);
+        ap.kind = a.cursor_options;
+        a.query = op_d(3, 0, ap)?.query.cast();
         Ok(())
     }
 }
 #[derive(Default)]
 pub(crate) struct MoveReaders {
-    pub(crate) query: *mut c_void,
+    pub(crate) query: *mut sift_abi::PgNode,
 }
 impl MoveReaders {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         sift_plan_ir::cte::scan_driver::run_move_readers(
             &mut crate::plan::bridge::pg_ast::PgCteHost,
-            crate::plan::bridge::pg_ast::from_ptr(a.query),
+            crate::plan::bridge::pg_ast::from_ptr(a.query.cast()),
         )?;
         Ok(())
     }
@@ -198,7 +202,7 @@ impl MoveReaders {
 #[derive(Default)]
 pub(crate) struct NamedContext {
     pub(crate) parent: *mut sift_abi::HostMemCtx,
-    pub(crate) name: *mut c_void,
+    pub(crate) name: *mut sift_abi::PgNode,
     pub(crate) length: u64,
 }
 impl NamedContext {
@@ -211,29 +215,37 @@ impl NamedContext {
 }
 #[derive(Default)]
 pub(crate) struct InitWalk {
-    pub(crate) query: *mut c_void,
-    pub(crate) walk: *mut c_void,
+    pub(crate) query: *mut sift_abi::PgNode,
+    pub(crate) walk: *mut sift_abi::PgNode,
     pub(crate) scope_only: u64,
 }
 impl InitWalk {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let w = a.walk;
-        let mut ap = SiftApArgs::default();
+        let mut ap = crate::plan::host::operations::ApPlanHooks::default();
         fd_set_ptr(w, FD_CTEWALK_TOP, a.query);
         fd_set(w, FD_CTEWALK_SCOPE_ONLY, u64::from(a.scope_only != 0));
-        fd_set_ptr(w, FD_CTEWALK_PROOF_CX, ptr::null_mut::<c_void>());
-        fd_set_ptr(w, FD_CTEWALK_FOLDED_CACHE, ptr::null_mut::<c_void>());
+        fd_set_ptr(w, FD_CTEWALK_PROOF_CX, ptr::null_mut::<sift_abi::PgNode>());
+        fd_set_ptr(
+            w,
+            FD_CTEWALK_FOLDED_CACHE,
+            ptr::null_mut::<sift_abi::PgNode>(),
+        );
         let uc = fd_get(w, FD_CTEWALK_UNION_COLLAPSED);
         let km = fd_ptr(w, FD_CTEWALK_KEEP_MATERIALIZED);
         if uc != 0 && !km.is_null() {
             let _ = pg::free_list(km)?;
-            let nkm = invoke::ptr_ptr_bool(sift_cte_prepare_filters as *mut c_void, a.query, 0)?;
+            let nkm = invoke::ptr_ptr_bool(
+                sift_cte_prepare_filters as *mut sift_abi::PgNode,
+                a.query,
+                0,
+            )?;
             fd_set_ptr(w, FD_CTEWALK_KEEP_MATERIALIZED, nkm);
         }
-        ap.p[0] = a.query;
-        ap.p[1] = w;
-        a.query = op_d(3, 1, ap)?.p[0];
+        ap.query = a.query.cast();
+        ap.sql = w.cast();
+        a.query = op_d(3, 1, ap)?.query.cast();
         Ok(())
     }
 }
@@ -241,10 +253,10 @@ impl InitWalk {
 pub(crate) struct ReadCte {
     pub(crate) index: i64,
     pub(crate) count: i64,
-    pub(crate) query: *mut c_void,
-    pub(crate) cte: *mut c_void,
-    pub(crate) reader: *mut c_void,
-    pub(crate) walk: *mut c_void,
+    pub(crate) query: *mut sift_abi::PgNode,
+    pub(crate) cte: *mut sift_abi::PgNode,
+    pub(crate) reader: *mut sift_abi::PgNode,
+    pub(crate) walk: *mut sift_abi::PgNode,
     pub(crate) accepted: u64,
 }
 impl ReadCte {
@@ -300,10 +312,10 @@ impl ReadCte {
 #[derive(Default)]
 pub(crate) struct InlineCte {
     pub(crate) matches: i64,
-    pub(crate) query: *mut c_void,
-    pub(crate) cte: *mut c_void,
-    pub(crate) reader: *mut c_void,
-    pub(crate) walk: *mut c_void,
+    pub(crate) query: *mut sift_abi::PgNode,
+    pub(crate) cte: *mut sift_abi::PgNode,
+    pub(crate) reader: *mut sift_abi::PgNode,
+    pub(crate) walk: *mut sift_abi::PgNode,
     pub(crate) accepted: u64,
     pub(crate) flags: u64,
 }
@@ -340,10 +352,10 @@ impl InlineCte {
         let w_sl = fd_get(wk, FD_CTEWALK_SHARE_LATERAL);
         let w_lse = fd_get(wk, FD_CTEWALK_LATERAL_SHARE_ELIGIBLE);
         let (mut bar, mut fn_, mut df, mut es) = (
-            ptr::null_mut::<c_void>(),
-            ptr::null_mut::<c_void>(),
-            ptr::null_mut::<c_void>(),
-            ptr::null_mut::<c_void>(),
+            ptr::null_mut::<sift_abi::PgNode>(),
+            ptr::null_mut::<sift_abi::PgNode>(),
+            ptr::null_mut::<sift_abi::PgNode>(),
+            ptr::null_mut::<sift_abi::PgNode>(),
         );
         let (mut sh, mut sk, mut le, mut fwr, mut ns) = (false, false, false, false, false);
         let mut copies: c_int = 0;
@@ -356,7 +368,7 @@ impl InlineCte {
             && b_ct == 1
             && b_rm == 0
             && invoke::bool_ptr_ptr_bool(
-                sift_cte_needs_materialization as *mut c_void,
+                sift_cte_needs_materialization as *mut sift_abi::PgNode,
                 body,
                 r_dp,
                 u64::from(rcnt_i > 1),
@@ -374,7 +386,7 @@ impl InlineCte {
                     crate::plan::bridge::pg_ast::from_ptr(w_top),
                 )? != 0)
                 && invoke::bool_ptr_ptr_ptr_ptr_bool_ptr_ptr_ptr(
-                    sift_cte_prepare_safe_queries as *mut c_void,
+                    sift_cte_prepare_safe_queries as *mut sift_abi::PgNode,
                     w_top,
                     q,
                     body,
@@ -395,10 +407,10 @@ impl InlineCte {
                 let fj_ptr = if !w_jo.is_null() {
                     fd_addr(wk, FD_CTEWALK_FULL_JOIN_ORDER_NEEDED)
                 } else {
-                    ptr::null_mut::<c_void>()
+                    ptr::null_mut::<sift_abi::PgNode>().cast()
                 };
                 sh = invoke::bool_ptr_ptr_ptr_ptr_u32_int_ptr_ptr_bool_ptr_ptr_ptr_ptr_ptr(
-                    sift_cte_readers_raise_alike as *mut c_void,
+                    sift_cte_readers_raise_alike as *mut sift_abi::PgNode,
                     w_top,
                     q,
                     cte,
@@ -406,7 +418,7 @@ impl InlineCte {
                     if ub { 2 } else { 1 },
                     mc as u64,
                     (&raw mut copies).cast(),
-                    es,
+                    es.cast(),
                     u64::from(fwr),
                     (&raw mut ns).cast(),
                     fj_ptr,
@@ -419,13 +431,13 @@ impl InlineCte {
             if sh && ns {
                 fd_set(wk, FD_CTEWALK_SERIAL_APPEND_NEEDED, 1);
             }
-            let _ = pg::free_list(es)?;
+            let _ = pg::free_list(es.cast())?;
         }
         if !sh && r_sc == 0 {
             let oc = scan::enter_proof_cx_rs(wk)?;
             let fc = fd_ptr(wk, FD_CTEWALK_FOLDED_CACHE);
             sk = invoke::bool_ptr_ptr_ptr_ptr_ptr(
-                sift_cte_scope_key as *mut c_void,
+                sift_cte_scope_key as *mut sift_abi::PgNode,
                 cte,
                 q,
                 w_top,
@@ -475,9 +487,13 @@ impl InlineCte {
             fd_set(cte, FD_COMMONTABLEEXPR_CTEMATERIALIZED, 2);
             if sh {
                 let sq2 = pg::append(field_pointer(wk, FD_CTEWALK_SAFE_QUERIES), body)?;
-                let km2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED), bar)?;
-                let fr2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_FENCE_RTES), fn_)?;
-                let df2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_DEFERRED_FENCE_RTES), df)?;
+                let km2 =
+                    pg::concat_unique(field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED), bar.cast())?;
+                let fr2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_FENCE_RTES), fn_.cast())?;
+                let df2 = pg::concat_unique(
+                    field_pointer(wk, FD_CTEWALK_DEFERRED_FENCE_RTES),
+                    df.cast(),
+                )?;
                 let hr2 = pg::append(field_pointer(wk, FD_CTEWALK_HOIST_READS), rd)?;
                 set_pointers(
                     wk,
@@ -551,9 +567,9 @@ impl InlineCte {
                 }
             }
         }
-        let _ = pg::free_list(bar)?;
-        let _ = pg::free_list(fn_)?;
-        let _ = pg::free_list(df)?;
+        let _ = pg::free_list(bar.cast())?;
+        let _ = pg::free_list(fn_.cast())?;
+        let _ = pg::free_list(df.cast())?;
         a.accepted = u64::from(rf);
         Ok(())
     }

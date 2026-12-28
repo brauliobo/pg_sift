@@ -39,9 +39,9 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
             let tlist = list_nth_ptr(priv_, 1);
             let spec = c_try(|| sift_agg_topn_spec_unpack(list_nth_ptr(priv_, 0).cast()))?;
             let quals = list_nth_ptr(priv_, 2);
-            let ps: *mut c_void = u64_p(fast_plan_state(opaque(node)));
+            let ps: *mut u8 = u64_p(fast_plan_state(opaque(node)));
             let offset = if (*spec).skips_offset {
-                c_try(|| ExecInitExpr((*spec).offset, ps))?
+                c_try(|| ExecInitExpr((*spec).offset.cast(), ps.cast()))?
             } else {
                 ptr::null_mut()
             };
@@ -49,11 +49,11 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
             let mut attnos = Vec::with_capacity(nattrs);
             for i in 0..nattrs {
                 let te = list_nth_ptr(tlist.cast(), i as i32);
-                let expr: *mut c_void = u64_p(node_fields(8, te)?[0]);
+                let expr: *mut u8 = u64_p(node_fields(8, te)?[0]);
                 attnos.push(node_fields(0, expr)?[1] as i64 as i16);
             }
             let st = Box::new(TopNState {
-                node,
+                node: node.cast(),
                 spec,
                 attnos,
                 quals: quals.cast(),
@@ -70,7 +70,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
                 payload_values: Vec::new(),
                 payload_nulls: Vec::new(),
                 skip: 0,
-                offset,
+                offset: offset.cast(),
                 gpu: CSiftAggGpu {
                     run: ptr::null_mut(),
                     skip: ptr::null_mut(),
@@ -106,7 +106,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_next(
             let st = &mut *u64_p::<TopNState>(fast_state(opaque(ss)));
             let mut csf = [0u64; 9];
             fast_scan(opaque(ss), opaque(csf.as_mut_ptr()));
-            let slot: *mut c_void = u64_p(csf[1]);
+            let slot: *mut u8 = u64_p(csf[1]);
             let estate: *mut sift_abi::PgExecutorState = u64_p(csf[2]);
             if !st.ran {
                 let mut ectx = [0u64; 25];
@@ -117,21 +117,21 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_next(
             }
             fast_clear(opaque(slot));
             if !st.sort.is_null() {
-                *slot_out = topn_sorted_next(st, slot)?;
+                *slot_out = topn_sorted_next(st, slot)?.cast();
                 return Ok(());
             }
             let got = c_try(|| {
                 sift_topn_win_batch_next(
                     &raw mut st.win_batch,
-                    st.tourn,
+                    st.tourn.cast(),
                     &raw const st.src,
                     st.attnos.as_ptr(),
                     st.attnos.len() as i32,
                     (*st.spec).indexoid,
-                    slot,
+                    slot.cast(),
                 )
             })?;
-            *slot_out = if got { slot } else { ptr::null_mut() };
+            *slot_out = if got { slot.cast() } else { ptr::null_mut() };
             Ok(())
         })
     }
@@ -207,7 +207,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
             let flags = fast_flags(opaque(es));
             let verbose = (flags & 1) != 0;
             let analyze = (flags & 2) != 0;
-            let bnd = sift_agg_topn_bound(spec.limit, spec.offset);
+            let bnd = sift_agg_topn_bound(spec.limit.cast(), spec.offset.cast());
             c_try(|| {
                 sift_agg_explain_index(es, spec.indexoid, spec.is_table);
                 sift_agg_topn_explain(es, spec.desc.cast(), bnd, false, spec.with_ties);
@@ -218,7 +218,9 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
             })?;
             let expand_phase = fast_phase(18) as i32;
             if !st.resources.is_null() || (!analyze && !spec.is_table) {
-                c_try(|| sift_progress_explain(es, expand_phase, st.resources))?;
+                c_try(|| {
+                    sift_progress_explain(es, expand_phase, st.resources.cast_const().cast())
+                })?;
             }
             if !st.tourn.is_null() && st.src.global_order {
                 c_try(|| {
@@ -226,7 +228,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
                 })?;
             }
             if analyze && let Some(fetches_fn) = st.src.fetches {
-                let nf = c_try(|| fetches_fn(st.src.src))?;
+                let nf = c_try(|| fetches_fn(st.src.src.cast()))?;
                 sift_agg_topn_explain_fetches(es, nf);
             }
             if !st.tourn.is_null() {

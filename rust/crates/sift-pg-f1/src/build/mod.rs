@@ -107,11 +107,11 @@ pub struct ColRangesC {
 pub(crate) use crate::build::pg::ops::{sift_r3_bld_init_meta, sift_r3_bld_publish_dir};
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f1_build: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    pg::ops::sift_scope_refuse as *const ::core::ffi::c_void,
-    pg::ops::sift_scope_report as *const ::core::ffi::c_void,
-    pg::choices_par::sift_col_choices_say as *const ::core::ffi::c_void,
-    pg::choices_par::sift_col_final_name as *const ::core::ffi::c_void,
-    pg::choices_par::sift_col_index_ref as *const ::core::ffi::c_void,
+    pg::ops::sift_scope_refuse as *const (),
+    pg::ops::sift_scope_report as *const (),
+    pg::choices_par::sift_col_choices_say as *const (),
+    pg::choices_par::sift_col_final_name as *const (),
+    pg::choices_par::sift_col_index_ref as *const (),
 ]);
 
 #[cfg(feature = "testing")]

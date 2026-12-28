@@ -30,14 +30,14 @@ pub struct RootReadScopeMap {
 #[repr(C)]
 #[derive(Default)]
 pub struct RootTestInitHash {
-    pub idx: *mut c_void,
+    pub idx: *mut sift_abi::HostRel,
     pub hash: u32,
 }
 #[cfg(feature = "testing")]
 #[repr(C)]
 #[derive(Default)]
 pub struct RootTestTrackXid {
-    pub idx: *mut c_void,
+    pub idx: *mut sift_abi::HostRel,
     pub heap: *mut sift_abi::HostRel,
     pub snap: *mut sift_abi::HostSnap,
 }
@@ -45,7 +45,7 @@ pub struct RootTestTrackXid {
 #[repr(C)]
 #[derive(Default)]
 pub struct RootTestSeal {
-    pub idx: *mut c_void,
+    pub idx: *mut sift_abi::HostRel,
     pub heap: *mut sift_abi::HostRel,
     pub is_null: bool,
     pub allow_rearm: bool,
@@ -58,7 +58,7 @@ pub struct RootSealOpen {
     pub workers_off: bool,
     pub keep: bool,
     pub heap: *mut sift_abi::HostRel,
-    pub idx: *mut c_void,
+    pub idx: *mut sift_abi::HostRel,
     pub top_xid: u32,
 }
 #[repr(C)]
@@ -147,7 +147,7 @@ pub struct RootRelSizes {
 #[repr(C)]
 #[derive(Default)]
 pub struct RootJsonKey {
-    pub doc: *mut c_void,
+    pub doc: *mut sift_abi::handles::Jsonb,
     pub found: bool,
 }
 #[repr(C)]
@@ -194,8 +194,8 @@ pub struct RootIndexSize {
 #[repr(C)]
 #[derive(Default)]
 pub struct RootOpenParent {
-    pub parent: *mut c_void,
-    pub idx: *mut c_void,
+    pub parent: *mut sift_abi::HostRel,
+    pub idx: *mut sift_abi::HostRel,
     pub tracking: bool,
 }
 #[repr(C)]
@@ -236,15 +236,15 @@ pub struct RootAutoPaths {
 #[repr(C)]
 #[derive(Default)]
 pub struct RootPlannerIndexes {
-    pub indexes: *mut *mut c_void,
+    pub indexes: *mut *mut sift_abi::HostIndexOptInfo,
     pub glob: *mut c_void,
     pub count: i32,
 }
 #[repr(C)]
 #[derive(Default)]
 pub struct RootOrderedPaths {
-    pub paths: *mut *mut c_void,
-    pub restrictions: *mut *mut c_void,
+    pub paths: *mut *mut sift_abi::handles::Path,
+    pub restrictions: *mut *mut sift_abi::handles::RestrictInfo,
     pub npaths: i32,
     pub nrestrictions: i32,
 }
@@ -265,7 +265,7 @@ pub struct RootCompareTypes {
 #[repr(C)]
 #[derive(Default)]
 pub struct RootCostInputs {
-    pub irel: *mut c_void,
+    pub irel: *mut sift_abi::HostRel,
     pub glob: *mut c_void,
     pub ncols: i32,
     pub nkeys: i32,
@@ -292,7 +292,7 @@ pub struct RootCostInputs {
 #[repr(C)]
 #[derive(Default)]
 pub struct RootColumnClauses {
-    pub clauses: *mut *mut c_void,
+    pub clauses: *mut *mut sift_abi::handles::RestrictInfo,
     pub count: i32,
     pub expr_type: u32,
     pub family: u32,
@@ -307,7 +307,7 @@ pub struct RootFilterClause {
     pub is_const: bool,
     pub use_or: bool,
     pub nonnull: bool,
-    pub array: *mut c_void,
+    pub array: *mut sift_abi::PgNode,
     pub length: u32,
 }
 #[repr(C)]
@@ -329,7 +329,7 @@ pub struct RootArrayValues {
 pub struct RootPointClause {
     pub col: i32,
     pub deterministic: bool,
-    pub expr: *mut c_void,
+    pub expr: *mut sift_abi::PgNode,
     pub expr_type: u32,
     pub values: u32,
 }
@@ -366,9 +366,9 @@ pub struct RootBeginMemo {
 pub struct RootTrigger {
     pub td: *mut c_void,
     pub entry: *mut c_void,
-    pub tg_rel: *mut c_void,
-    pub trig_tup: *mut c_void,
-    pub new_tup: *mut c_void,
+    pub tg_rel: *mut sift_abi::HostRel,
+    pub trig_tup: *mut sift_abi::handles::HeapTupleData,
+    pub new_tup: *mut sift_abi::handles::HeapTupleData,
     pub entry_cx: *mut sift_abi::HostMemCtx,
     pub old_state: *mut c_void,
     pub is_row: bool,
@@ -394,10 +394,10 @@ pub struct RootTrackTarget {
 #[repr(C)]
 #[derive(Default)]
 pub struct RootPrepareTrack {
-    pub info: *mut c_void,
+    pub info: *mut sift_abi::PgIndexInfo,
     pub estate: *mut sift_abi::PgExecutorState,
-    pub slot: *mut c_void,
-    pub pred: *mut c_void,
+    pub slot: *mut sift_abi::HostSlot,
+    pub pred: *mut sift_abi::handles::ExprState,
 }
 #[repr(C)]
 #[derive(Default)]
@@ -408,21 +408,21 @@ pub struct RootExtractKey {
 #[repr(C)]
 #[derive(Default)]
 pub struct RootRecursiveTrack {
-    pub old: *mut c_void,
-    pub cx: *mut c_void,
+    pub old: *mut sift_abi::HostMemCtx,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub hot: *mut c_void,
 }
 #[repr(C)]
 #[derive(Default)]
 pub struct RootLiveTarget {
     pub live: bool,
-    pub idx: *mut c_void,
+    pub idx: *mut sift_abi::HostRel,
     pub ready: bool,
 }
 #[repr(C)]
 #[derive(Default)]
 pub struct RootCopyTarget {
-    pub idx: *mut c_void,
+    pub idx: *mut sift_abi::HostRel,
     pub copy: bool,
     pub skip: bool,
 }
@@ -437,7 +437,7 @@ pub struct RootChainTid {
 #[repr(C)]
 #[derive(Default)]
 pub struct RootStageOpen {
-    pub idx: *mut c_void,
+    pub idx: *mut sift_abi::HostRel,
     pub spec: *mut c_void,
     pub next_tid: *mut c_void,
     pub tid: u64,

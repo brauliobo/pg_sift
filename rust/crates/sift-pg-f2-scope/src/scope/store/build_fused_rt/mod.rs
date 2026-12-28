@@ -36,6 +36,7 @@ use crate::scope::store::rt::*;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::handles::{FileSet, ParallelContext};
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
@@ -91,7 +92,7 @@ pub(super) unsafe fn fuse_lens(h: *const CFuseHdr) -> *mut u64 {
 #[inline]
 pub(super) unsafe fn fuse_pm_view(h: *mut CFuseHdr, fs: &CFuseScope) -> SiftScopePairMapC {
     unsafe {
-        let p = h.byte_add(fs.pairs_off).cast::<c_void>();
+        let p = h.byte_add(fs.pairs_off).cast();
         sift_f2s_pair_attach((&raw const fs.pairs).cast(), p)
     }
 }
@@ -286,11 +287,11 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
         (*fz).h = h;
         (*fz).size = size;
         (*fz).snap = snap;
-        (*fz).snap_owner = sift_pg_w6b_current_resowner();
+        (*fz).snap_owner = sift_pg_w6b_current_resowner().cast();
         (*fz).cx = sift_host_current_mcxt().cast();
         (*fz).owned = owned;
         (*fz).nowned = n as i32;
-        (*fz).local = local;
+        (*fz).local = local.cast();
         fz
     }
 }
@@ -526,21 +527,21 @@ pub unsafe fn sift_f2_scope_fuse_size(fz: *const CF2ScopeFuse) -> usize {
 pub unsafe extern "C" fn sift_f2_scope_fuse_share(
     fz_ptr: *mut CF2ScopeFuse,
     at: *mut c_void,
-    fs: *mut c_void,
-    pcxt: *mut c_void,
+    fs: *mut FileSet,
+    pcxt: *mut ParallelContext,
 ) {
     unsafe {
         let fz = &mut *fz_ptr;
         ptr::copy_nonoverlapping(fz.h.cast::<u8>(), at.cast::<u8>(), fz.size);
         sift_host_free(fz.h);
         fz.h = at.cast();
-        fz.fs = fs;
+        fz.fs = fs.cast();
         sift_pg_w6b_par_barrier_init((*fz.h).phase3.as_mut_ptr().cast());
         if (*fz.h).nparticipants >= 2 && (*fz.h).nscopes > 0 {
             sift_pg_w6b_par_barrier_join(
                 fz.phase3.as_mut_ptr().cast(),
                 (*fz.h).phase3.as_mut_ptr().cast(),
-                pcxt,
+                pcxt.cast(),
             );
         }
         (*fz.h).phase3_ready = false;
@@ -557,7 +558,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_attach(
     heap: *mut HostRel,
     index: *mut HostRel,
     at: *mut c_void,
-    fs: *mut c_void,
+    fs: *mut FileSet,
     who: i32,
 ) -> *mut CF2ScopeFuse {
     let fz = crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopeFuse>(), true)
@@ -568,10 +569,10 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_attach(
         (*fz).heap = heap;
         (*fz).index = index;
         (*fz).h = at.cast();
-        (*fz).fs = fs;
+        (*fz).fs = fs.cast();
         (*fz).cx = sift_host_current_mcxt().cast();
         (*fz).snap = snap;
-        (*fz).snap_owner = sift_pg_w6b_current_resowner();
+        (*fz).snap_owner = sift_pg_w6b_current_resowner().cast();
         (*fz).who = who;
     }
     fz

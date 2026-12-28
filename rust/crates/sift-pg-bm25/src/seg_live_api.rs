@@ -14,6 +14,7 @@ use crate::seg_api::sift_seg_docs_next;
 use crate::{SiftCur, SiftTermInfo, swar_pc64};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::{SiftSegCursor, SiftSegReaders};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
@@ -134,7 +135,7 @@ pub unsafe extern "C" fn sift_seg_live_docs(seg: *mut CSiftSegment) -> u64 {
     n
 }
 pub unsafe fn sift_seg_readers(budget: usize, depth: c_int) -> *mut c_void {
-    let mut p: *mut c_void = ptr::null_mut();
+    let mut p: *mut c_void = core::ptr::null_mut();
     unsafe { checked_call(|eb| sift_rs_r3_seg_readers(budget, depth, (&raw mut p).cast(), eb)) };
     p
 }
@@ -148,11 +149,11 @@ pub unsafe extern "C" fn sift_seg_stream(
 }
 pub unsafe extern "C" fn sift_seg_cursor(
     seg: *mut CSiftSegment,
-    pool: *mut c_void,
+    pool: *mut SiftSegReaders,
     lo: *const c_char,
     lolen: c_int,
-) -> *mut c_void {
-    let mut c: *mut c_void = ptr::null_mut();
+) -> *mut SiftSegCursor {
+    let mut c: *mut c_void = core::ptr::null_mut();
     unsafe {
         checked_call(|eb| {
             sift_rs_r3_seg_cursor(
@@ -165,10 +166,10 @@ pub unsafe extern "C" fn sift_seg_cursor(
             )
         })
     };
-    c
+    c.cast()
 }
 pub unsafe extern "C" fn sift_seg_cursor_doc(
-    c: *mut c_void,
+    c: *mut SiftSegCursor,
     key: *mut u64,
     dl: *mut u16,
     fdl: *mut *const u16,

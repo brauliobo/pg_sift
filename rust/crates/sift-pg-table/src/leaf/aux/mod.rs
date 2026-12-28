@@ -5,14 +5,15 @@ mod paths;
 use crate::am::ops_upgrade::{CR3MetaPeek, CR3RowState};
 use crate::cd::dir_cov_pg::CSiftExtent;
 use crate::common::{
-    INVALID_BLOCK_NUMBER, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err,
+    INVALID_BLOCK_NUMBER, SIFT_DEFAULTS_OK, SIFT_PAGE_HDR_SIZE, TABLE_ERR_FEATURE_NOT_SUPPORTED,
+    cstr_str, raise_pg_err,
 };
-use crate::common::{SIFT_DEFAULTS_OK, SIFT_PAGE_HDR_SIZE};
 use crate::f2::ddl::sift_rs_tbl_f2_build_col_map;
 use crate::f2::defaults_paths::{CR3PathDefMeta, sift_rs_tbl_f2_paths_distinct};
 use crate::f2::vac_dml_scan::{
     sift_rs_f2_path_ready_drop, sift_rs_f2_path_ready_has, sift_rs_f2_path_ready_put,
 };
+use crate::host::sift_r3_rs_num64_exc_datum_inner as sift_r3_rs_num64_exc_datum;
 use crate::host::{
     pg_mcxt_delete, sift_col_shred_leaf, sift_col_shred_nleaves, sift_defaults_add,
     sift_defaults_add_dropped, sift_defaults_check, sift_defaults_decode, sift_defaults_encode,
@@ -20,9 +21,8 @@ use crate::host::{
     sift_f2_def_kind, sift_f2_def_top_key, sift_f2_inspect_partitions, sift_f2_pg_blk_read_try,
     sift_f2_pg_buf_unlock_release, sift_f2_pg_page_expect_try, sift_f2_rel_invalidate,
     sift_plan_cache_get, sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_part_open_desc,
-    sift_r3_part_read_section, sift_r3_rs_num64_datum,
-    sift_r3_rs_num64_exc_datum_inner as sift_r3_rs_num64_exc_datum,
-    sift_r3_stage_note_uncommitted_layout, store_open_impl,
+    sift_r3_part_read_section, sift_r3_rs_num64_datum, sift_r3_stage_note_uncommitted_layout,
+    store_open_impl,
 };
 pub use crate::leaf::aux::paths::*;
 use crate::leaf::{
@@ -30,10 +30,11 @@ use crate::leaf::{
     sift_f2_pg_upg_op_try, tbl_extra,
 };
 use crate::row::orch::read_row_state_inner;
+use crate::types::CDefaultVal as CSiftDefaultVal;
+use crate::types::CSchemaDefaults as CSiftSchemaDefaults;
 use crate::types::CSiftColRemap;
 use crate::types::{
-    CDefaultVal as CSiftDefaultVal, CSchemaDefaults as CSiftSchemaDefaults, CSiftF2Store,
-    CSiftPartTailView, CSiftPartitionEntry, sift_host_mcxt_register_cb,
+    CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry, sift_host_mcxt_register_cb,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -101,7 +102,7 @@ pub unsafe fn ops_has_unkeyed_part_try(
             rel,
             true,
             Some(core::ptr::read(
-                ptr::from_ref(&(ops_unkeyed_cb as *const c_void)).cast(),
+                ptr::from_ref(&(ops_unkeyed_cb as *const u8)).cast(),
             )),
             ptr::from_mut(&mut u).cast(),
         )
@@ -125,7 +126,7 @@ pub unsafe fn ops_row_state_read_try(
     Ok(())
 }
 pub unsafe fn ops_key_leaf_info(
-    st: *const c_void,
+    st: *const CSiftF2Store,
     att: c_int,
     first: &mut c_int,
     ncols: &mut c_int,
@@ -141,7 +142,7 @@ pub unsafe fn ops_key_leaf_info(
     }
 }
 pub unsafe fn ops_leaf_top_key(
-    st: *const c_void,
+    st: *const CSiftF2Store,
     leaf: c_int,
     att: &mut c_int,
     k: &mut *const c_char,
@@ -463,7 +464,7 @@ pub unsafe fn def_build_col_remap_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     cx: *mut sift_abi::HostMemCtx,
-    out: *mut *const c_void,
+    out: *mut *const crate::types::CSiftColRemap,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let m_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
@@ -522,7 +523,7 @@ pub unsafe fn def_build_col_remap_try(
                         &mut num_d
                     ))?;
                 }
-                let num_ptr = num_d as usize as *mut c_void;
+                let num_ptr: *mut u8 = core::ptr::with_exposed_provenance_mut(num_d as usize);
                 d_op(
                     10,
                     &mut CSiftF2PgIo {
@@ -564,7 +565,7 @@ pub unsafe fn def_build_col_remap_try(
                     slen: cell.slen,
                     _pad1: 0,
                 };
-                if cell.s.cast::<c_void>() != num_ptr && !cell.s.is_null() {
+                if cell.s.cast() != num_ptr && !cell.s.is_null() {
                     sift_host_free(cell.s.cast_mut());
                 }
                 sift_pg_base::guard::free_opt(num_ptr);
@@ -632,7 +633,7 @@ pub unsafe fn def_build_col_remap_try(
             incomplete,
             _pad1: [0; 7],
         };
-        *out = rp;
+        *out = rp.cast();
         Ok(())
     }
 }

@@ -4,7 +4,7 @@ use sift_shm::RelFileLocator;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CQSetView {
-    pub raw: *mut c_void,
+    pub raw: *mut u8,
     pub spin_lock: *mut c_void,
     pub generation: *mut AtomicU64,
     pub dsa_state: *mut AtomicU32,

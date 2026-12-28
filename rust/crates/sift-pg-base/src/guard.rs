@@ -59,8 +59,8 @@ pub fn install_panic_hook() {
 #[inline(never)]
 pub unsafe fn run_ffi_raw(
     err_out: *mut SiftErrBuf,
-    data: *mut core::ffi::c_void,
-    call: unsafe fn(*mut core::ffi::c_void) -> Result<(), SiftError>,
+    data: *mut u8,
+    call: unsafe fn(*mut u8) -> Result<(), SiftError>,
 ) -> SiftStatus {
     match panic::catch_unwind(AssertUnwindSafe(|| unsafe { call(data) })) {
         Ok(Ok(())) => SiftStatus::Ok,
@@ -82,22 +82,14 @@ pub unsafe fn run_ffi<F>(err_out: *mut SiftErrBuf, f: F) -> SiftStatus
 where
     F: FnOnce() -> Result<(), SiftError>,
 {
-    unsafe fn invoke<F: FnOnce() -> Result<(), SiftError>>(
-        data: *mut core::ffi::c_void,
-    ) -> Result<(), SiftError> {
+    unsafe fn invoke<F: FnOnce() -> Result<(), SiftError>>(data: *mut u8) -> Result<(), SiftError> {
         // SAFETY: `data` points to an initialized `ManuallyDrop<F>` invoked at most once.
         let func = unsafe { core::ptr::read(data.cast::<F>()) };
         func()
     }
     let mut f = core::mem::ManuallyDrop::new(f);
     // SAFETY: `f` is read and consumed exactly once by `invoke::<F>` inside `run_ffi_raw`.
-    unsafe {
-        run_ffi_raw(
-            err_out,
-            (&raw mut f).cast::<core::ffi::c_void>(),
-            invoke::<F>,
-        )
-    }
+    unsafe { run_ffi_raw(err_out, (&raw mut f).cast::<u8>(), invoke::<F>) }
 }
 
 /// Out-of-line core for `SIFT_HOST_TRY` wrappers (`c_try`, `pg_try`) that lease
@@ -159,7 +151,7 @@ macro_rules! ptr_field_accessors {
 pub unsafe fn free_opt<T>(p: *mut T) {
     if !p.is_null() {
         // SAFETY: caller upholds `p` allocation contract.
-        unsafe { crate::c::sift_host_free(p.cast::<core::ffi::c_void>()) };
+        unsafe { crate::c::sift_host_free(p) };
     }
 }
 
@@ -384,11 +376,7 @@ unsafe fn release_err_buf(eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), Sif
 #[cfg(feature = "host-pg")]
 #[cold]
 #[inline(never)]
-unsafe fn pg_call_raise_cold(
-    frame: *mut core::ffi::c_void,
-    st: SiftStatus,
-    lease: ErrBufLease,
-) -> ! {
+unsafe fn pg_call_raise_cold(frame: *mut u8, st: SiftStatus, lease: ErrBufLease) -> ! {
     // SAFETY: `lease.0` is valid and exclusively leased; copy out, clear, and release
     // the pool slot before `sift_pg_raise_status` longjmps out of Rust.
     let raised = unsafe {
@@ -399,7 +387,7 @@ unsafe fn pg_call_raise_cold(
     };
     let _ = lease.finish(SiftStatus::Ok);
     // SAFETY: caller popped frame and dropped all Rust locals; `sift_pg_raise_status` diverges.
-    unsafe { crate::pg::externs::sift_pg_raise_status(frame, st, &raised) }
+    unsafe { crate::pg::externs::sift_pg_raise_status(frame.cast(), st, &raised) }
 }
 
 #[cfg(feature = "host-pg")]
@@ -407,8 +395,8 @@ unsafe fn pg_call_raise_cold(
 pub(crate) unsafe fn pg_call_with_err_buf(
     frame: *mut crate::pg::frame::CSiftFfiFrame,
     rel: *mut sift_abi::HostRel,
-    data: *mut core::ffi::c_void,
-    call: unsafe fn(*mut core::ffi::c_void, &mut SiftErrBuf) -> SiftStatus,
+    data: *mut u8,
+    call: unsafe fn(*mut u8, &mut SiftErrBuf) -> SiftStatus,
 ) {
     let lease = ErrBufLease::acquire();
     // SAFETY: pushes and pops the stack `SiftFfiFrame` around `call` with an exclusively leased `SiftErrBuf`.
@@ -423,7 +411,7 @@ pub(crate) unsafe fn pg_call_with_err_buf(
         return;
     }
     // SAFETY: `call` has returned and frame is popped; raises PG error after releasing lease.
-    unsafe { pg_call_raise_cold(frame.cast::<core::ffi::c_void>(), st, lease) }
+    unsafe { pg_call_raise_cold(frame.cast::<u8>(), st, lease) }
 }
 
 #[cold]

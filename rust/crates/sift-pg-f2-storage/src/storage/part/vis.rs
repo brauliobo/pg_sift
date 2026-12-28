@@ -1,6 +1,6 @@
-use crate::abi::consts::SIFT_DV_FLAG_ALL_SETTLED;
-use crate::abi::consts::SNAPSHOT_MVCC;
-use crate::abi::consts::{SIFT_VIS_GRANULE_SETTLED, SIFT_VIS_PER_ROW};
+use crate::abi::consts::{
+    SIFT_DV_FLAG_ALL_SETTLED, SIFT_VIS_GRANULE_SETTLED, SIFT_VIS_PER_ROW, SNAPSHOT_MVCC,
+};
 use crate::f2::consts::SIFT_VIS_PART_SETTLED_DV;
 use crate::f2::storage::abi::base::{
     CGranuleDesc, CPartDesc, CPendDelRec, CVisStats, INVALID_BLOCK_NUMBER, SEC_TID_INDEX,
@@ -15,13 +15,14 @@ use crate::f2::storage::abi::base::{
     sift_f2d_xid_horizon_status, sift_f2d_xid_horizon_value, sift_f2d_xid_snapshot_sees,
     sift_f2d_xid_visible_cached,
 };
-use crate::f2::storage::abi::consts::SIFT_VIS_PART_CLEAN;
-use crate::f2::storage::abi::consts::SNAPSHOT_ANY;
-use crate::f2::storage::abi::consts::{SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD};
-use crate::f2::storage::abi::consts::{SIFT_PD_TID_MASK, SIFT_PD_TID_SUCC};
+use crate::f2::storage::abi::consts::{
+    SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SIFT_PD_TID_MASK, SIFT_PD_TID_SUCC,
+    SIFT_VIS_PART_CLEAN, SNAPSHOT_ANY,
+};
 use crate::f2::storage::common::{corrupt_err, err_from_buf};
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
+use sift_abi::handles::SiftXidCache;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 const TID_INDEX_ENTRY_SIZE: usize = 24;
 #[inline]
@@ -133,14 +134,22 @@ pub unsafe extern "C" fn sift_vis_deleted(xmax: u32, cmax: u32, snap: *const Hos
     }
     !xid_is_normal(xmax) || unsafe { sift_f2d_xid_snapshot_sees(snap, xmax, cmax, false) }
 }
-pub unsafe extern "C" fn sift_vis_inserted_cached(c: *mut c_void, xmin: u32, cmin: u32) -> bool {
-    !xid_is_normal(xmin) || sift_f2d_xid_visible_cached(c, xmin, cmin, true)
+pub unsafe extern "C" fn sift_vis_inserted_cached(
+    c: *mut SiftXidCache,
+    xmin: u32,
+    cmin: u32,
+) -> bool {
+    !xid_is_normal(xmin) || unsafe { sift_f2d_xid_visible_cached(c.cast(), xmin, cmin, true) }
 }
-pub unsafe extern "C" fn sift_vis_deleted_cached(c: *mut c_void, xmax: u32, cmax: u32) -> bool {
-    if unsafe { sift_f2d_xid_cache_snap_type(c) } == SNAPSHOT_ANY {
+pub unsafe extern "C" fn sift_vis_deleted_cached(
+    c: *mut SiftXidCache,
+    xmax: u32,
+    cmax: u32,
+) -> bool {
+    if unsafe { sift_f2d_xid_cache_snap_type(c.cast()) } == SNAPSHOT_ANY {
         return false;
     }
-    !xid_is_normal(xmax) || sift_f2d_xid_visible_cached(c, xmax, cmax, false)
+    !xid_is_normal(xmax) || unsafe { sift_f2d_xid_visible_cached(c.cast(), xmax, cmax, false) }
 }
 pub unsafe fn sift_part_seal_due(d: *const CPartDesc, horizon: u64) -> bool {
     if d.is_null() {
@@ -163,7 +172,7 @@ pub unsafe fn sift_rs_part_inserts_visible(
         })?;
         let ng = (*part).hdr.ngranules;
         let mut xc = [0u64; 67]; // 536 bytes == sizeof(SiftXidCache)
-        sift_f2d_xid_cache_init(xc.as_mut_ptr().cast::<c_void>(), snap);
+        sift_f2d_xid_cache_init(xc.as_mut_ptr().cast(), snap);
         for g in 0..ng {
             let gd = &*dir_ptr.add(g as usize);
             if (gd.flags & SIFT_GDESC_ALL_FROZEN) != 0 {
@@ -171,8 +180,7 @@ pub unsafe fn sift_rs_part_inserts_visible(
             }
             if (gd.flags & SIFT_GDESC_SINGLE_XACT) != 0 {
                 let xmin = gd.min_xid as u32;
-                if !sift_vis_inserted_cached(xc.as_mut_ptr().cast::<c_void>(), xmin, gd.single_cmin)
-                {
+                if !sift_vis_inserted_cached(xc.as_mut_ptr().cast(), xmin, gd.single_cmin) {
                     *out_vis = false;
                     return Ok(());
                 }
@@ -184,12 +192,12 @@ pub unsafe fn sift_rs_part_inserts_visible(
             sift_pg_base::pg::error::check_status(vst, &veb)?;
             let mut vis = true;
             for &rv in sift_pg_base::guard::opt_slice(vers, usize::from(gd.nrows)) {
-                if !sift_vis_inserted_cached(xc.as_mut_ptr().cast::<c_void>(), rv.xmin, rv.cmin) {
+                if !sift_vis_inserted_cached(xc.as_mut_ptr().cast(), rv.xmin, rv.cmin) {
                     vis = false;
                     break;
                 }
             }
-            pg_free(vers.cast::<c_void>());
+            pg_free(vers.cast::<u8>());
             if !vis {
                 *out_vis = false;
                 return Ok(());
@@ -240,7 +248,7 @@ pub unsafe fn sift_rs_part_try_seal(
                         break;
                     }
                 }
-                unsafe { pg_free(vers.cast::<c_void>()) };
+                unsafe { pg_free(vers.cast::<u8>()) };
                 if !all_ok {
                     return Ok(false);
                 }
@@ -307,14 +315,14 @@ pub unsafe fn sift_rs_part_count_visible(
         return Ok(());
     }
     let mut xc = [0u64; 67];
-    let xc_ptr = xc.as_mut_ptr().cast::<c_void>();
+    let xc_ptr = xc.as_mut_ptr().cast();
     unsafe { sift_f2d_xid_cache_init(xc_ptr, snap) };
     let px = if npend > 0 && !pend.is_null() {
         let pslice = unsafe { slice::from_raw_parts(pend, npend as usize) };
         let mut seen: Vec<u64> = Vec::with_capacity(pslice.len());
         for rec in pslice {
             if (rec.tid & SIFT_PD_TID_SUCC) == 0
-                && unsafe { sift_vis_deleted_cached(xc_ptr, rec.xmax, rec.cmax) }
+                && unsafe { sift_vis_deleted_cached(xc_ptr.cast(), rec.xmax, rec.cmax) }
             {
                 seen.push(rec.tid & SIFT_PD_TID_MASK);
             }
@@ -322,7 +330,7 @@ pub unsafe fn sift_rs_part_count_visible(
         if seen.is_empty() {
             ptr::null_mut()
         } else {
-            unsafe { sift_f2d_pdel_idx_build(seen.as_ptr(), seen.len() as i32) }
+            unsafe { sift_f2d_pdel_idx_build(seen.as_ptr(), seen.len() as c_int) }
         }
     } else {
         ptr::null_mut()
@@ -414,7 +422,7 @@ pub unsafe fn sift_rs_part_count_visible(
                 sift_f2d_part_read_tids_try(rel, part_ptr.cast(), dir_ptr, g, &mut tids, &mut teb)
             };
             if tst != SiftStatus::Ok {
-                unsafe { pg_free(vers.cast::<c_void>()) };
+                unsafe { pg_free(vers.cast::<u8>()) };
                 return Err(err_from_buf(tst, &teb));
             }
         }
@@ -432,21 +440,23 @@ pub unsafe fn sift_rs_part_count_visible(
             continue;
         }
         let mut dc = [0u64; 2]; // 16 bytes == sizeof(SiftDvCursor)
-        unsafe { sift_f2d_dv_cursor_init(dc.as_mut_ptr().cast::<c_void>(), dg) };
+        unsafe { sift_f2d_dv_cursor_init(dc.as_mut_ptr().cast(), dg) };
         for r in 0..nrows {
-            let x = unsafe { sift_f2d_dv_cursor_find(dc.as_mut_ptr().cast::<c_void>(), r as i32) };
+            let x = unsafe { sift_f2d_dv_cursor_find(dc.as_mut_ptr().cast(), r as c_int) };
             if gc == SIFT_VIS_PER_ROW {
                 st.rows_checked += 1;
             }
             if !vers.is_null() {
                 let rv = unsafe { *vers.add(r) };
-                if !unsafe { sift_vis_inserted_cached(xc_ptr, rv.xmin, rv.cmin) } {
+                if !unsafe { sift_vis_inserted_cached(xc_ptr.cast(), rv.xmin, rv.cmin) } {
                     continue;
                 }
             }
             if !x.is_null() {
                 let xr = unsafe { *x };
-                if dv_outright || unsafe { sift_vis_deleted_cached(xc_ptr, xr.xmax, xr.cmax) } {
+                if dv_outright
+                    || unsafe { sift_vis_deleted_cached(xc_ptr.cast(), xr.xmax, xr.cmax) }
+                {
                     continue;
                 }
             }
@@ -459,8 +469,8 @@ pub unsafe fn sift_rs_part_count_visible(
             count += 1;
         }
         unsafe {
-            pg_free(vers.cast::<c_void>());
-            pg_free(tids.cast::<c_void>());
+            pg_free(vers.cast::<u8>());
+            pg_free(tids.cast::<u8>());
         }
     }
     *out_count = count;

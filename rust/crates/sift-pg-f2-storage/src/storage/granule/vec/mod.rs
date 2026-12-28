@@ -174,7 +174,7 @@ fn vec_cursor_open_impl(
 pub(crate) fn vec_cursor_close_impl(cur: &mut CGranVecCursor) {
     unsafe {
         if !cur.cc.is_null() {
-            sift_cc_close(cur.cc);
+            sift_cc_close(cur.cc.cast());
         }
         if cur.dict_ready && !cur.dict.part {
             scope_free(cur.dict.off.cast_mut());
@@ -652,7 +652,7 @@ fn granule_decode_vec_impl(
             cur.dict_ready = false;
         }
         if !cur.cc.is_null() {
-            sift_cc_close(cur.cc);
+            sift_cc_close(cur.cc.cast());
             cur.cc = ptr::null_mut();
         }
         if cur.exc.is_null() {

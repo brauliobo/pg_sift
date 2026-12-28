@@ -528,30 +528,32 @@ pub(crate) fn sift_r3_dir_read(
     st
 }
 pub(crate) unsafe fn sift_r3_dir_copy(
-    snap: *const c_void,
+    snap: *const sift_abi::HostSnap,
     out: &mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let call = unsafe { pg::raw::dir_copy(snap.cast_mut().cast(), err) };
     unsafe {
-        let call = pg::raw::dir_copy(snap.cast_mut(), err);
-        cpg_out(call, out, |c| c as usize as *mut c_void)
+        cpg_out(call, out, |c| {
+            core::ptr::with_exposed_provenance_mut(c as usize)
+        })
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_dir_segs(
-    snap: *const c_void,
+    snap: *const CSiftDirSnapshot,
     nsegs_out: &mut c_int,
 ) -> *mut SiftSegEntry {
     unsafe {
-        *nsegs_out = (*snap.cast::<CSiftDirSnapshot>()).nsegs;
+        *nsegs_out = (*snap).nsegs;
         snap.cast_mut()
             .byte_add(core::mem::size_of::<CSiftDirSnapshot>())
             .cast()
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_dir_set_nsegs(snap: *mut c_void, nsegs: c_int) {
-    unsafe { (*snap.cast::<CSiftDirSnapshot>()).nsegs = nsegs };
+pub(crate) unsafe fn sift_r3_dir_set_nsegs(snap: *mut CSiftDirSnapshot, nsegs: c_int) {
+    unsafe { (*snap).nsegs = nsegs };
 }
 pub(crate) unsafe fn sift_r3_dict_cached(
     seg: *mut SiftColSegmentC,
@@ -632,7 +634,7 @@ pub(crate) unsafe fn sift_r3_mark_dirty_clear(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bulkdelete_stats_add(
-    stats: *mut c_void,
+    stats: *mut sift_abi::handles::IndexBulkDeleteResult,
     num_tuples: i64,
     removed: i64,
 ) {

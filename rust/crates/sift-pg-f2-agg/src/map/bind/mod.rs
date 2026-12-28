@@ -463,7 +463,7 @@ pub(crate) unsafe fn bind_bins_rs(
                     } else {
                         let mut pmask = 0u8;
                         let pred_ptr = ptr::addr_of!(cl.pred[p]).cast::<u8>();
-                        if !bin_pred_mask_cb(pred_ptr, cd.cast::<c_void>(), &mut pmask) {
+                        if !bin_pred_mask_cb(pred_ptr, cd.cast(), &mut pmask) {
                             return false;
                         }
                         gmask |= pmask;

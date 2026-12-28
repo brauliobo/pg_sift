@@ -17,7 +17,7 @@ use crate::f2::storage::col_delta::{
 };
 use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_delete};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -25,7 +25,6 @@ use sift_f2_agg::col_delta::srv_validate::{move_slot_hash, tid_bit_pos};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
-use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 const LIVE_GENERATION: u64 = u64::MAX;
 const REMAP_RESIDENT_BYTES: usize = 2 * BLCKSZ;
@@ -232,7 +231,7 @@ unsafe extern "C" fn part_moves_page_cb(arg: *mut c_void, page: *const c_char, d
     let pd_lower = unsafe { ptr::read_unaligned(page.byte_add(12).cast::<u16>()) } as usize;
     let first = unsafe { page.cast::<u8>().add(PAGE_HDR_SZ + CD_PAGE_DATA_SZ) };
     let end = unsafe { page.cast::<u8>().add(pd_lower) };
-    let mut recs: CSiftColDeltaRecs = FromZeros::new_zeroed();
+    let mut recs: CSiftColDeltaRecs = unsafe { zeroed() };
     unsafe { sift_col_delta_recs_init_hdrs(&mut recs, first, end) };
     let mut rec = ptr::null();
     let mut h = SiftColDeltaEntryHdr::default();
@@ -279,7 +278,7 @@ unsafe extern "C" fn part_moves_page_cb(arg: *mut c_void, page: *const c_char, d
 #[derive(Debug)]
 pub struct SiftCdiValidation {
     cx: *mut sift_abi::HostMemCtx,
-    visit: *mut c_void,
+    visit: *mut sift_abi::HostMemCtx,
     xc: CXidCache,
     tids: RemapPages,
     slabs: RemapPages,
@@ -543,7 +542,7 @@ unsafe fn build_membership(
     for i in 0..view.npartitions.max(0) as usize {
         check_interrupts()?;
         let (entry, parts) = unsafe { (&*view.partitions.add(i), view.partlists.add(i)) };
-        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
+        let mut tv: CSiftPartTailView = unsafe { zeroed() };
         let mut teb = SiftErrBuf::default();
         let tst = unsafe {
             sift_cd_pg_part_tail_read_captured_try(
@@ -661,7 +660,7 @@ pub unsafe extern "C" fn sift_cdi_validation_begin(
         let mut val = Box::new(SiftCdiValidation {
             cx,
             visit: visit.cast(),
-            xc: FromZeros::new_zeroed(),
+            xc: zeroed(),
             tids: RemapPages::new(0),
             slabs: RemapPages::new(tid_kb * 1024),
             heads: RemapPages::new(BLCKSZ),
@@ -727,7 +726,7 @@ pub unsafe extern "C" fn sift_cdi_validation_holds(
         let mut found = false;
         let mut leb = SiftErrBuf::default();
         let st = sift_cd_pg_validate_locate_try(SiftCdPgValidateLocateTryArgs {
-            visit: val.visit,
+            visit: val.visit.cast(),
             index,
             tid,
             xc: (&raw mut val.xc).cast(),

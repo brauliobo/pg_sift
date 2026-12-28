@@ -15,7 +15,7 @@ use crate::f2::storage::abi::consts::SIFT_META_FLAG_AUTO_PENDING;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColSampleRow {
-    pub tuple: *mut c_void,
+    pub tuple: *mut sift_abi::handles::HeapTupleData,
     pub range: c_int,
 }
 #[repr(C)]
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_col_sample_visit(
                         let st = sift_f2s3_order_visit_range_try(SiftF2s3OrderVisitRangeTryArgs {
                             heap,
                             snap: snap.cast(),
-                            slot,
+                            slot: slot.cast(),
                             start,
                             len,
                             range_idx: i,
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_f2_resolve_auto(
                         heap,
                         index,
                         cands.as_mut_ptr(),
-                        cands.len() as i32,
+                        cands.len() as c_int,
                         &mut nc,
                         &mut ceb,
                     );

@@ -2,8 +2,7 @@ use super::types::{
     CSpecColInfo, CSpecPreaggInfo, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, SOURCE_ATTRIBUTE,
 };
 use crate::f2::storage::compact::runner::pg_try::pg_try;
-use crate::host::CSiftAggCol;
-use crate::host::{CSiftAggBin, CSiftAggSpec};
+use crate::host::{CSiftAggBin, CSiftAggCol, CSiftAggSpec};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -14,7 +13,7 @@ use sift_pg_base::zero::FromZeros;
 struct CAggScopeRoute {
     summary_oid: u32,
     ord: c_int,
-    keys: *mut c_void,
+    keys: *mut sift_abi::handles::Expr,
     dim: c_int,
     joined: bool,
     once: bool,
@@ -61,7 +60,7 @@ pub(super) fn jpath_shm(rel: *mut sift_abi::HostRel, sz: usize) -> Result<*mut c
             JPATH_SHM.with(|c| c.set(p));
             JPATH_SHM_FAILED.with(|c| c.set(fail_flag));
         }
-        Ok(p as *mut c_void)
+        Ok((p as *mut u8).cast())
     }
 }
 fn fill_spec_col(c: &CSiftAggCol, bin: Option<&CSiftAggBin>, kind: u8) -> CSpecColInfo {
@@ -80,7 +79,7 @@ fn fill_spec_col(c: &CSiftAggCol, bin: Option<&CSiftAggBin>, kind: u8) -> CSpecC
         origin: bin.map_or(0, |b| b.origin),
     }
 }
-pub(crate) fn extract_spec_info(spec: *mut c_void, out: *mut c_void) {
+pub(crate) fn extract_spec_info(spec: *mut CSiftAggSpec, out: *mut CSpecPreaggInfo) {
     unsafe {
         let sp = &*spec.cast::<CSiftAggSpec>();
         let o = &mut *out.cast::<CSpecPreaggInfo>();
@@ -160,7 +159,7 @@ pub(crate) fn extract_spec_info(spec: *mut c_void, out: *mut c_void) {
         }
     }
 }
-pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError> {
+pub(super) fn cubeable(spec: *mut CSiftAggSpec) -> Result<(bool, u64, u64), SiftError> {
     unsafe {
         let sp_ptr = spec.cast::<CSiftAggSpec>();
         let has_ext = !(*sp_ptr).ext.is_null();
@@ -170,16 +169,22 @@ pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError>
                 let mut dims = 0;
                 let ext = &*(*sp_ptr).ext;
                 let ee = if !ext.elem_where.is_null() {
-                    crate::host::sift_agg_elem_eval_open(cur, ext.elem_where)
+                    crate::host::sift_agg_elem_eval_open(cur, ext.elem_where.cast())
                 } else {
                     ptr::null_mut()
                 };
                 let ok = ext.unnest
                     && ext.elem.image == 0
                     && crate::host::sift_agg_preagg_fn_ok(ext.elem.r#fn)
-                    && crate::host::sift_agg_elem_cells_ok_f2(sp_ptr, ee, &mut dims, true, true);
+                    && crate::host::sift_agg_elem_cells_ok_f2(
+                        sp_ptr,
+                        ee.cast(),
+                        &mut dims,
+                        true,
+                        true,
+                    );
                 let filters = if ok {
-                    crate::host::sift_agg_elem_filter_only(sp_ptr, ee)
+                    crate::host::sift_agg_elem_filter_only(sp_ptr, ee.cast())
                 } else {
                     0
                 };
@@ -206,7 +211,11 @@ pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError>
             for i in 0..n {
                 let mut q: crate::host::CSiftPreaggQual = FromZeros::new_zeroed();
                 let mut nl: c_int = 0;
-                if !crate::host::sift_agg_preagg_compile_qual(*qptr.add(i), &mut q, &mut nl) {
+                if !crate::host::sift_agg_preagg_compile_qual(
+                    (*qptr.add(i)).cast(),
+                    &mut q,
+                    &mut nl,
+                ) {
                     return false;
                 }
             }
@@ -218,7 +227,7 @@ pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError>
 pub(super) fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Result<Vec<*mut c_void>, SiftError> {
     crate::storage::store::pg::pg_list_ptrs::<c_void>(list)
 }
-pub(crate) fn range_prune(spec: *mut c_void) -> Result<f64, SiftError> {
+pub(crate) fn range_prune(spec: *mut CSiftAggSpec) -> Result<f64, SiftError> {
     let sp_ptr = spec.cast::<CSiftAggSpec>();
     unsafe {
         pg_try(move || {

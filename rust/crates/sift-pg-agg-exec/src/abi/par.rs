@@ -470,7 +470,7 @@ pub struct CSiftAggParRun {
 #[derive(Debug)]
 pub struct CSiftAggParOwner {
     pub grant: [u8; 32],
-    pub launch: *mut c_void,
+    pub launch: *mut sift_abi::handles::ParallelContext,
 }
 /// C-ABI mirror of `MemoryContextCallback` (size 24).
 #[repr(C)]
@@ -487,7 +487,7 @@ pub struct CSiftAggParNode {
     pub owner: CSiftAggParOwner,
     pub cleanup: CMemoryContextCallback,
     pub spec: *const CSiftAggSpec,
-    pub desc: *mut c_void,
+    pub desc: *mut sift_abi::PgTupleDesc,
     pub base: *const CSiftAggScanSrc,
     pub sources: *mut CSiftAggScanSrc,
     pub nsources: c_int,
@@ -527,7 +527,7 @@ pub struct CParEnv {
     pub scan_spec: CSiftAggSpec,
     pub cx: *mut HostMemCtx,
     pub scan_cx: *mut HostMemCtx,
-    pub desc: *mut c_void,
+    pub desc: *mut sift_abi::PgTupleDesc,
     pub tuple_cx: *mut HostMemCtx,
     pub hdr: *mut CSiftAggParDsmHdr,
     pub owner: CSiftMemTracker,
@@ -539,7 +539,7 @@ pub struct CParEnv {
     pub nsources: u32,
     _pad0: u32,
     pub snap: *mut sift_abi::HostSnap,
-    pub scan: *mut *mut c_void,
+    pub scan: *mut *mut sift_abi::handles::SiftAggScan,
     pub reader: *mut c_void,
     pub stats: CSiftAggScanStats,
     pub seen: CSiftAggScanStats,

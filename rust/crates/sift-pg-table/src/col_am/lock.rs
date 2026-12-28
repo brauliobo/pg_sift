@@ -29,12 +29,10 @@ fn build_option<'a>(
     stmt: *const c_void,
     name: &core::ffi::CStr,
 ) -> Result<&'a str, sift_host::SiftError> {
-    unsafe {
-        let ptr = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-            sift_r3_lock_build_option_try(stmt, name.as_ptr(), output, eb)
-        })?;
-        Ok(cstr_str(ptr))
-    }
+    let ptr = sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
+        sift_r3_lock_build_option_try(stmt.cast(), name.as_ptr(), output, eb)
+    })?;
+    Ok(unsafe { cstr_str(ptr) })
 }
 fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -54,7 +52,7 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
             return Ok(());
         }
         let child: u32 = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
-            sift_r3_lock_child_relid_try(stmt, 0, output, eb)
+            sift_r3_lock_child_relid_try(stmt.cast(), 0, output, eb)
         })?;
         if child == INVALID_OID {
             return Ok(());
@@ -68,7 +66,13 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
         let mut raw_keys = ptr::null_mut();
         let mut nkeys: c_int = 0;
         let st = if text == "auto" {
-            sift_r3_lock_collect_auto_parents_try(child, stmt, &mut raw_keys, &mut nkeys, &mut eb)
+            sift_r3_lock_collect_auto_parents_try(
+                child,
+                stmt.cast(),
+                &mut raw_keys,
+                &mut nkeys,
+                &mut eb,
+            )
         } else {
             let c_text = CString::new(text).unwrap_or_default();
             sift_r3_lock_collect_named_parents_try(
@@ -103,11 +107,15 @@ fn query_build_ops_info() -> Result<(bool, bool, *const c_void), sift_host::Sift
     })?;
     Ok((has_journal_ready, tracks_addresses, ops))
 }
-fn lock_child(stmt: *mut c_void, child: u32, mode: c_int) -> Result<u32, sift_host::SiftError> {
+fn lock_child(
+    stmt: *mut sift_abi::handles::IndexStmt,
+    child: u32,
+    mode: c_int,
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
         if child == INVALID_OID || !sift_r3_lock_held_by_me(child, LOCKMODE_ROW_EXCLUSIVE) {
             let oid = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
-                sift_r3_lock_child_relid_try(stmt, mode, output, eb)
+                sift_r3_lock_child_relid_try(stmt.cast(), mode, output, eb)
             })?;
             return Ok(oid);
         }
@@ -134,13 +142,13 @@ fn lock_child(stmt: *mut c_void, child: u32, mode: c_int) -> Result<u32, sift_ho
 fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut child = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
-            sift_r3_lock_child_relid_try(stmt, 0, output, eb)
+            sift_r3_lock_child_relid_try(stmt.cast(), 0, output, eb)
         })?;
         let connect = build_option(stmt, c"connect")?;
         let scope = build_option(stmt, c"scope")?;
         let track = build_option(stmt, c"track_changes")?;
         let list_lookup = build_option(stmt, c"list_lookup")?;
-        let idxname = cstr_str(sift_r3_lock_stmt_idxname(stmt));
+        let idxname = cstr_str(sift_r3_lock_stmt_idxname(stmt.cast()));
         let is_repack = parse_repack_index_oid(idxname).is_some();
         let (_has_journal_ready, tracks_addresses, _ops) = query_build_ops_info()?;
         let mut is_plain = false;
@@ -164,7 +172,7 @@ fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
             if sift_r3_lock_held_by_me(child, LOCKMODE_SHARE) {
                 return Ok(());
             }
-            child = lock_child(stmt, child, LOCKMODE_SHARE)?;
+            child = lock_child(stmt.cast(), child, LOCKMODE_SHARE)?;
             if child == INVALID_OID {
                 return Ok(());
             }
@@ -176,12 +184,12 @@ fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
             }
             host_result!(sift_r3_lock_unlock_oid_try(child, LOCKMODE_SHARE))?;
         }
-        let _ = lock_child(stmt, child, LOCKMODE_SHARE_ROW_EXCLUSIVE)?;
+        let _ = lock_child(stmt.cast(), child, LOCKMODE_SHARE_ROW_EXCLUSIVE)?;
         Ok(())
     }
 }
 pub unsafe fn sift_rs_col_prepare_connect(parse: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let stmt = unsafe { sift_r3_lock_ordinary_col_index(parse) };
+    let stmt = unsafe { sift_r3_lock_ordinary_col_index(parse.cast()) };
     if !stmt.is_null() {
         prepare_connect_impl(stmt)?;
     }
@@ -246,7 +254,7 @@ pub unsafe fn sift_rs_col_build_lock(
                     None,
                 ));
             }
-            let stmt = sift_r3_lock_ordinary_col_index(parse);
+            let stmt = sift_r3_lock_ordinary_col_index(parse.cast());
             if !stmt.is_null() {
                 prepare_connect_impl(stmt)?;
                 lock_build_heap_impl(stmt)?;

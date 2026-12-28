@@ -6,7 +6,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 use sift_vec::scope_plan::ScopeHost;
 pub const PG_LOCK_NO_LOCK: u64 = 0;
 pub const PG_LOCK_ACCESS_SHARE: u64 = 1;
@@ -248,7 +247,7 @@ pub use scope_pg::{
     list_nth_oid,
 };
 #[inline]
-pub fn expr_eq(a: *mut c_void, b: *mut c_void) -> Result<bool, SiftError> {
+pub fn expr_eq(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(scope_pg::expression((a) as usize as u64, (b) as usize as u64, 1)?[0] != 0)
 }
 #[inline]
@@ -261,12 +260,15 @@ pub fn expr_type_mod_coll(n: u64) -> Result<(u32, i32, u32), SiftError> {
     Ok((r[0] as u32, r[1] as i64 as i32, r[2] as u32))
 }
 #[inline]
-pub fn rte_fetch(root: *mut c_void, rti: u32) -> Result<*mut c_void, SiftError> {
-    Ok(crate::plan::host::pg::planner_rte(root, u64::from(rti))?)
+pub fn rte_fetch(
+    root: *mut sift_abi::PgNode,
+    rti: u32,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(crate::plan::host::pg::planner_rte(root.cast(), u64::from(rti))?.cast())
 }
 #[inline]
-pub fn rel_at(root: *mut c_void, rti: i32) -> Result<*mut c_void, SiftError> {
-    Ok(scope_pg::relation((root) as usize as u64, 100 + rti)?[0] as usize as *mut c_void)
+pub fn rel_at(root: *mut sift_abi::PgNode, rti: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(scope_pg::relation((root) as usize as u64, 100 + rti)?[0] as usize as *mut sift_abi::PgNode)
 }
 #[inline]
 pub fn guc_snapshot() -> Result<(u64, i32, i32, usize), SiftError> {
@@ -311,7 +313,7 @@ pub fn pg_alloc_typed<T>(n: usize, zero: bool) -> Result<*mut T, SiftError> {
     Ok(p.cast())
 }
 #[inline]
-pub fn pg_free(ptr: *mut c_void) -> Result<(), SiftError> {
+pub fn pg_free(ptr: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if !ptr.is_null() {
         crate::plan::host::pg::free(ptr)?;
     }
@@ -341,9 +343,9 @@ pub fn table_open(oid: u32, lock: u64) -> Result<*mut sift_abi::HostRel, SiftErr
     Ok(crate::plan::host::pg::table_open(u64::from(oid), lock as i64)?.cast())
 }
 #[inline]
-pub fn table_close(rel: *mut c_void, lock: u64) -> Result<(), SiftError> {
+pub fn table_close(rel: *mut sift_abi::HostRel, lock: u64) -> Result<(), SiftError> {
     if !rel.is_null() {
-        crate::plan::host::pg::table_close(rel, lock as i64)?;
+        crate::plan::host::pg::table_close(rel.cast(), lock as i64)?;
     }
     Ok(())
 }
@@ -352,9 +354,9 @@ pub fn index_open(oid: u32, lock: u64) -> Result<*mut sift_abi::HostRel, SiftErr
     Ok(crate::plan::host::pg::index_open(u64::from(oid), lock as i64)?.cast())
 }
 #[inline]
-pub fn index_close(rel: *mut c_void, lock: u64) -> Result<(), SiftError> {
+pub fn index_close(rel: *mut sift_abi::HostRel, lock: u64) -> Result<(), SiftError> {
     if !rel.is_null() {
-        crate::plan::host::pg::index_close(rel, lock as i64)?;
+        crate::plan::host::pg::index_close(rel.cast(), lock as i64)?;
     }
     Ok(())
 }
@@ -383,10 +385,10 @@ pub fn extract_plain_var_op2(
 }
 #[derive(Debug)]
 pub struct TryAuxCtx {
-    pub scope: *const c_void,
+    pub scope: *const sift_abi::PgNode,
     pub root: *mut sift_abi::HostPlannerInfo,
     pub input_rel: *mut sift_abi::HostRelOptInfo,
-    pub out: *mut c_void,
+    pub out: *mut sift_abi::PgNode,
     pub extra: *mut sift_abi::PgGroupPathExtra,
     pub semi: *const crate::plan::abi::scope::CSiftScopeSemi,
 }
@@ -398,29 +400,32 @@ pub fn init_aux_scope_plan(
 ) -> Result<crate::plan::abi::scope::CScopePlan, SiftError> {
     unsafe {
         let semi = &*tc.semi;
-        let mut p: crate::plan::abi::scope::CScopePlan = FromZeros::new_zeroed();
-        p.scope = tc.scope;
+        let mut p: crate::plan::abi::scope::CScopePlan = mem::MaybeUninit::zeroed().assume_init();
+        p.scope = tc.scope.cast();
         p.root = tc.root;
-        p.fact = rel_at(tc.root.cast(), fact_rti)?;
-        p.pairs = rel_at(tc.root.cast(), pairs_rti)?;
+        p.fact = rel_at(tc.root.cast(), fact_rti)?.cast();
+        p.pairs = rel_at(tc.root.cast(), pairs_rti)?.cast();
         p.outer = is_outer;
         p.folded = semi.folded;
         p.folded_member_att = semi.folded_att;
         Ok(p)
     }
 }
-pub fn make_text_const_cstr(key_ptr: *const c_char, coll: u64) -> Result<*mut c_void, SiftError> {
-    let kd = tail::cstring_to_text(key_ptr.cast_mut().cast::<c_void>())?;
+pub fn make_text_const_cstr(
+    key_ptr: *const c_char,
+    coll: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let kd = tail::cstring_to_text(key_ptr.cast_mut().cast::<c_void>().cast())?;
     crate::plan::host::pg::make_const(25, -1, coll, -1, kd, 0, 0)
 }
 pub unsafe fn walk_plan_outs(
     p: *mut crate::plan::abi::scope::CScopePlan,
-    out: *mut c_void,
+    out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
     count: impl FnOnce(&crate::plan::abi::scope::CScopePlan) -> c_int,
     walk: impl FnOnce(
         *mut crate::plan::abi::scope::CScopePlan,
-        *mut c_void,
+        *mut sift_abi::PgNode,
         *mut sift_abi::PgGroupPathExtra,
     ) -> Result<bool, SiftError>,
 ) -> bool {

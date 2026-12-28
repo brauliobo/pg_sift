@@ -3,7 +3,7 @@ pub use sift_pg_base::abi::agg_types::CScopeMemberArrays;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CParLeader {
-    pub pcxt: *mut c_void,
+    pub pcxt: *mut sift_abi::handles::ParallelContext,
     pub aux_workers: i32,
     pub _pad0: u32,
     pub snapshot: *mut sift_abi::HostSnap,
@@ -212,11 +212,22 @@ pub struct CScopeRouter {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeStorage {
-    pub base: *mut c_void,
-    pub summaries: *mut c_void,
+    pub base: *mut sift_abi::HostRel,
+    pub summaries: *mut sift_abi::HostRel,
     pub summary_gen: u64,
-    pub build: *mut c_void,
+    pub build: *mut sift_abi::handles::SiftDerivedBuild,
     pub publication_cost: u64,
+}
+impl CSiftScopeStorage {
+    pub fn new(base: *mut sift_abi::HostRel, summaries: *mut sift_abi::HostRel) -> Self {
+        Self {
+            base,
+            summaries,
+            summary_gen: 0,
+            build: core::ptr::null_mut(),
+            publication_cost: 0,
+        }
+    }
 }
 /// Exact C ABI mirror of `SiftF2ScopeLayout` (13216 bytes).
 #[repr(C)]
@@ -302,17 +313,17 @@ pub struct CF2ScopeFuse {
     pub nowned: i32,
     pub _pad0: u32,
     pub size: usize,
-    pub fs: *mut c_void,
-    pub sfs: *mut c_void,
-    pub dsa: *mut c_void,
-    pub local: *mut *mut c_void,
-    pub cx: *mut c_void,
+    pub fs: *mut sift_abi::handles::FileSet,
+    pub sfs: *mut sift_abi::PgSharedFileSet,
+    pub dsa: *mut sift_abi::PgDsaArea,
+    pub local: *mut *mut sift_abi::HostBufFile,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub bcx: *mut sift_abi::HostMemCtx,
     pub mem: sift_pg_base::abi::engine::CMemTracker,
     pub wb: *mut CFuseBuilder,
     pub flush_order: *mut i32,
     pub snap: *mut sift_abi::HostSnap,
-    pub snap_owner: *mut c_void,
+    pub snap_owner: *mut sift_abi::handles::ResourceOwnerData,
     pub who: i32,
     pub _pad1: u32,
     pub phase3: [u8; 32],

@@ -530,7 +530,7 @@ pub(super) unsafe fn tail_move_pieces(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let prev = sift_fsm_meta_move_set(rel);
-        let _guard = MetaMoveGuard(prev);
+        let _guard = MetaMoveGuard(prev.cast());
         let res = if kind == TAIL_SCOPE || kind == TAIL_SCOPE_CHUNK {
             move_scope(rel, kind, it, part, cut, whole)
         } else {
@@ -599,41 +599,8 @@ pub(super) unsafe fn tail_move_below(
         Ok((true, rewritten))
     }
 }
-unsafe extern "C" {
-    fn sift_tail_transform_move_event(
-        rel: *mut HostRel,
-        slot: u32,
-        generation: u64,
-        header: u32,
-        cut: u32,
-        to: *const CExtent,
-        nto: c_int,
-        ok: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_tail_f2_scope_move_chunk(
-        rel: *mut HostRel,
-        ord: c_int,
-        slot: u32,
-        generation: u64,
-        header: u32,
-        cut: u32,
-        to: *const CExtent,
-        nto: c_int,
-        root_to: *const CExtent,
-        nroot_to: c_int,
-        ok: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_tail_f2_scope_move_tail(
-        rel: *mut HostRel,
-        ord: c_int,
-        generation: u64,
-        header: u32,
-        cut: u32,
-        to: *const CExtent,
-        nto: c_int,
-        ok: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_status! {
+    fn sift_tail_transform_move_event(rel: *mut HostRel, slot: u32, generation: u64, header: u32, cut: u32, to: *const CExtent, nto: c_int, ok: *mut bool);
+    fn sift_tail_f2_scope_move_chunk(rel: *mut HostRel, ord: c_int, slot: u32, generation: u64, header: u32, cut: u32, to: *const CExtent, nto: c_int, root_to: *const CExtent, nroot_to: c_int, ok: *mut bool);
+    fn sift_tail_f2_scope_move_tail(rel: *mut HostRel, ord: c_int, generation: u64, header: u32, cut: u32, to: *const CExtent, nto: c_int, ok: *mut bool);
 }

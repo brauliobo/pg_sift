@@ -1,7 +1,7 @@
 use crate::guard::opt_slice;
 use crate::hooks::pg_alloc_u8 as pg_alloc;
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -15,14 +15,14 @@ use sift_pg_base::abi::engine::CSiftSegEntry;
 use sift_pg_base::host_result;
 const MAX_MOPS_KINDS: usize = 4;
 use crate::abi::consts::SIFT_GOAL_ANY;
+use sift_abi::engine::GOAL_REWRITE as SIFT_GOAL_REWRITE;
 pub use sift_abi::engine::JOB_MERGE as SIFT_JOB_MERGE;
-use sift_abi::engine::{
-    GOAL_REWRITE as SIFT_GOAL_REWRITE, JOB_REWRITE as SIFT_JOB_REWRITE, SIFT_GOAL_BACKGROUND,
-};
+use sift_abi::engine::JOB_REWRITE as SIFT_JOB_REWRITE;
+use sift_abi::engine::SIFT_GOAL_BACKGROUND;
 pub use sift_pg_bm25::pg_b::maint::SIFT_JOB_PROMOTE;
 static MAINT_WRITTEN: AtomicU64 = AtomicU64::new(0);
 struct MopsRegistry {
-    kinds: [*const c_void; MAX_MOPS_KINDS],
+    kinds: [*const sift_abi::PgNode; MAX_MOPS_KINDS],
     n: usize,
 }
 sift_pg_base::pg_backend_local! {
@@ -33,38 +33,36 @@ static MOPS_REG: RefCell<MopsRegistry> = const {
     })
 };
 }
-pub use crate::hooks::{
-    host_async_request_try as sift_maint_host_async_request_try,
-    host_bulk_load_pending as sift_maint_host_bulk_load_pending,
-    host_bulk_load_publish as sift_maint_host_bulk_load_publish,
-    host_check_interrupts_try as sift_maint_host_check_interrupts_try,
-    host_cut_free_end_try as sift_maint_host_cut_free_end_try,
-    host_dir_snap_info_try as sift_maint_host_dir_snap_info_try,
-    host_errctx_pop as sift_maint_host_errctx_pop, host_errctx_push as sift_maint_host_errctx_push,
-    host_imm_extents_try as sift_maint_host_imm_extents_try,
-    host_lock_try as sift_maint_host_lock_try,
-    host_log_rewrite_try as sift_maint_host_log_rewrite_try,
-    host_log_stall_try as sift_maint_host_log_stall_try,
-    host_merge_next_try as sift_maint_host_merge_next_try,
-    host_mops_is_index_try as sift_maint_host_mops_is_index_try,
-    host_note_wait_done as sift_maint_host_note_wait_done, host_now_us as sift_maint_host_now_us,
-    host_page_unlock as sift_maint_host_page_unlock,
-    host_progress_begin_try as sift_maint_host_progress_begin_try,
-    host_progress_end as sift_maint_host_progress_end,
-    host_promote_next_try as sift_maint_host_promote_next_try,
-    host_rewrite_due_try as sift_maint_host_rewrite_due_try,
-    host_schedule_f1_retry_try as sift_maint_host_schedule_f1_retry_try,
-    host_seal_try as sift_maint_host_seal_try,
-    host_step_lock_mode as sift_maint_host_step_lock_mode,
-    host_wait_claim_try as sift_maint_host_wait_claim_try,
-    host_worker_ok_try as sift_maint_host_worker_ok_try,
-};
-pub use crate::hooks::{
-    host_claim_wait_try as sift_maint_host_claim_wait_try,
-    host_vac_budget_try as sift_maint_host_vac_budget_try,
-    host_vac_ops_flags as sift_maint_host_vac_ops_flags,
-    host_vac_say_deferred_try as sift_maint_host_vac_say_deferred_try,
-};
+pub use crate::hooks::host_async_request_try as sift_maint_host_async_request_try;
+pub use crate::hooks::host_bulk_load_pending as sift_maint_host_bulk_load_pending;
+pub use crate::hooks::host_bulk_load_publish as sift_maint_host_bulk_load_publish;
+pub use crate::hooks::host_check_interrupts_try as sift_maint_host_check_interrupts_try;
+pub use crate::hooks::host_claim_wait_try as sift_maint_host_claim_wait_try;
+pub use crate::hooks::host_cut_free_end_try as sift_maint_host_cut_free_end_try;
+pub use crate::hooks::host_dir_snap_info_try as sift_maint_host_dir_snap_info_try;
+pub use crate::hooks::host_errctx_pop as sift_maint_host_errctx_pop;
+pub use crate::hooks::host_errctx_push as sift_maint_host_errctx_push;
+pub use crate::hooks::host_imm_extents_try as sift_maint_host_imm_extents_try;
+pub use crate::hooks::host_lock_try as sift_maint_host_lock_try;
+pub use crate::hooks::host_log_rewrite_try as sift_maint_host_log_rewrite_try;
+pub use crate::hooks::host_log_stall_try as sift_maint_host_log_stall_try;
+pub use crate::hooks::host_merge_next_try as sift_maint_host_merge_next_try;
+pub use crate::hooks::host_mops_is_index_try as sift_maint_host_mops_is_index_try;
+pub use crate::hooks::host_note_wait_done as sift_maint_host_note_wait_done;
+pub use crate::hooks::host_now_us as sift_maint_host_now_us;
+pub use crate::hooks::host_page_unlock as sift_maint_host_page_unlock;
+pub use crate::hooks::host_progress_begin_try as sift_maint_host_progress_begin_try;
+pub use crate::hooks::host_progress_end as sift_maint_host_progress_end;
+pub use crate::hooks::host_promote_next_try as sift_maint_host_promote_next_try;
+pub use crate::hooks::host_rewrite_due_try as sift_maint_host_rewrite_due_try;
+pub use crate::hooks::host_schedule_f1_retry_try as sift_maint_host_schedule_f1_retry_try;
+pub use crate::hooks::host_seal_try as sift_maint_host_seal_try;
+pub use crate::hooks::host_step_lock_mode as sift_maint_host_step_lock_mode;
+pub use crate::hooks::host_vac_budget_try as sift_maint_host_vac_budget_try;
+pub use crate::hooks::host_vac_ops_flags as sift_maint_host_vac_ops_flags;
+pub use crate::hooks::host_vac_say_deferred_try as sift_maint_host_vac_say_deferred_try;
+pub use crate::hooks::host_wait_claim_try as sift_maint_host_wait_claim_try;
+pub use crate::hooks::host_worker_ok_try as sift_maint_host_worker_ok_try;
 pub use sift_pg_base::abi::engine::CSiftMaintInputs;
 pub fn maint_written_bytes() -> u64 {
     MAINT_WRITTEN.load(Ordering::Relaxed)
@@ -72,26 +70,26 @@ pub fn maint_written_bytes() -> u64 {
 pub fn sift_rs_maint_add_written(bytes: u64) {
     MAINT_WRITTEN.fetch_add(bytes, Ordering::Relaxed);
 }
-pub unsafe extern "C" fn sift_mops_register(ops: *const c_void) {
+pub unsafe extern "C" fn sift_mops_register(ops: *const sift_abi::HostMaintOps) {
     MOPS_REG.with(|r| {
         let mut reg = r.borrow_mut();
         if reg.n < MAX_MOPS_KINDS {
             let idx = reg.n;
-            reg.kinds[idx] = ops;
+            reg.kinds[idx] = ops.cast();
             reg.n += 1;
         }
     });
 }
 pub unsafe fn sift_rs_mops_of(
     index: *mut sift_abi::HostRel,
-    out: *mut *const c_void,
+    out: *mut *const sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     unsafe {
         let (kinds, n) = MOPS_REG.with(|r| {
             let reg = r.borrow();
             (reg.kinds, reg.n)
         });
-        let mut found: *const c_void = ptr::null();
+        let mut found: *const sift_abi::PgNode = ptr::null();
         for ops in kinds.iter().take(n) {
             let hit = sift_pg_base::guard::host_out(false, |output, eb| {
                 sift_maint_host_mops_is_index_try(*ops, index, output, eb)
@@ -190,7 +188,7 @@ unsafe fn with_step_lock_progress<R>(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
     wait: bool,
-    errctx_buf: *mut c_void,
+    errctx_buf: *mut sift_abi::PgNode,
     job: c_int,
     phase: *const c_char,
     f: impl FnOnce() -> Result<R, SiftError>,
@@ -280,7 +278,7 @@ pub unsafe fn sift_rs_mops_promote(
     index: *mut sift_abi::HostRel,
     wait: bool,
     limit: c_int,
-    errctx_buf: *mut c_void,
+    errctx_buf: *mut sift_abi::PgNode,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -303,7 +301,7 @@ pub unsafe fn sift_rs_mops_promote(
 pub unsafe fn sift_rs_mops_make_room(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
-    errctx_buf: *mut c_void,
+    errctx_buf: *mut sift_abi::PgNode,
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -334,7 +332,7 @@ pub unsafe fn sift_rs_mops_merge_step(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
     wait: bool,
-    errctx_buf: *mut c_void,
+    errctx_buf: *mut sift_abi::PgNode,
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -373,7 +371,7 @@ pub unsafe fn sift_rs_mops_after_seal(
     index: *mut sift_abi::HostRel,
     do_seal: bool,
     allow_self_promote: bool,
-    errctx_buf: *mut c_void,
+    errctx_buf: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     unsafe {
         let threshold = self_promote_threshold(allow_self_promote);
@@ -412,7 +410,7 @@ pub unsafe fn sift_rs_mops_after_seal(
 pub unsafe fn sift_rs_mops_rewrite_ex(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
-    errctx_buf: *mut c_void,
+    errctx_buf: *mut sift_abi::PgNode,
     promoted_out: *mut c_int,
     out: *mut c_int,
 ) -> Result<(), SiftError> {

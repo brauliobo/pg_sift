@@ -11,6 +11,7 @@ use crate::plan::node::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::slice;
+use sift_abi::handles::ParamListInfoData;
 use sift_agg_vexpr::agg_root::{
     BoundSlot, agg_bound_merge, agg_range_is_empty, coalesce_fallback_rejects,
 };
@@ -23,8 +24,8 @@ const SIFT_AGG_MAX_BOUNDS: usize = 8;
 const SIFT_AGG_MAX_RANGES: usize = 64;
 /* ---- 2. WHERE granule bound extractors & Param binding ---- */
 fn param_value_res(
-    params: *mut c_void,
-    p: *const c_void,
+    params: *mut sift_abi::PgNode,
+    p: *const sift_abi::PgNode,
 ) -> Result<Option<(usize, bool)>, SiftError> {
     if params.is_null() {
         return Ok(None);
@@ -45,7 +46,7 @@ pub unsafe extern "C" fn sift_agg_param_value(
     isnull: *mut bool,
 ) -> bool {
     rs_out(|| {
-        let Some((val, null)) = param_value_res(params, p)? else {
+        let Some((val, null)) = param_value_res(params.cast(), p.cast())? else {
             return Ok(false);
         };
         unsafe {
@@ -55,7 +56,10 @@ pub unsafe extern "C" fn sift_agg_param_value(
         Ok(true)
     })
 }
-fn bind_param_node_res(n: *mut c_void, params: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn bind_param_node_res(
+    n: *mut sift_abi::PgNode,
+    params: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -72,20 +76,24 @@ pub unsafe extern "C" fn sift_agg_bind_param_node(
     n: *mut c_void,
     params: *mut c_void,
 ) -> *mut c_void {
-    rs_out(|| bind_param_node_res(n, params))
+    rs_out(|| bind_param_node_res(n.cast(), params.cast())).cast()
 }
-pub unsafe extern "C" fn sift_agg_bind_params(spec_ptr: *mut CSiftAggSpec, params: *mut c_void) {
+pub unsafe extern "C" fn sift_agg_bind_params(
+    spec_ptr: *mut CSiftAggSpec,
+    params: *mut ParamListInfoData,
+) {
+    let params: *mut sift_abi::PgNode = params.cast();
     unsafe {
         rs_void(|| {
             if params.is_null() {
                 return Ok(());
             }
             let spec = &mut *spec_ptr;
-            spec.vqual = bind_param_node_res(spec.vqual, params)?;
-            spec.filter = bind_param_node_res(spec.filter, params)?;
-            spec.text_queries = bind_param_node_res(spec.text_queries, params)?;
-            spec.topk_count = bind_param_node_res(spec.topk_count, params)?;
-            spec.skip = bind_param_node_res(spec.skip, params)?;
+            spec.vqual = bind_param_node_res(spec.vqual.cast(), params)?.cast();
+            spec.filter = bind_param_node_res(spec.filter.cast(), params)?.cast();
+            spec.text_queries = bind_param_node_res(spec.text_queries.cast(), params)?.cast();
+            spec.topk_count = bind_param_node_res(spec.topk_count.cast(), params)?.cast();
+            spec.skip = bind_param_node_res(spec.skip.cast(), params)?.cast();
             let npg = pg_list_len(spec.pgexpr.cast())?;
             let mut pgexpr = ptr::null_mut();
             for i in 0..npg {
@@ -98,10 +106,10 @@ pub unsafe extern "C" fn sift_agg_bind_params(spec_ptr: *mut CSiftAggSpec, param
             spec.pgexpr = pgexpr.cast();
             if !spec.ext.is_null() {
                 let ext = &mut *spec.ext;
-                ext.r#where = bind_param_node_res(ext.r#where, params)?;
-                ext.heap_where = bind_param_node_res(ext.heap_where, params)?;
-                ext.test_quals = bind_param_node_res(ext.test_quals, params)?;
-                ext.elem_where = bind_param_node_res(ext.elem_where, params)?;
+                ext.r#where = bind_param_node_res(ext.r#where.cast(), params)?.cast();
+                ext.heap_where = bind_param_node_res(ext.heap_where.cast(), params)?.cast();
+                ext.test_quals = bind_param_node_res(ext.test_quals.cast(), params)?.cast();
+                ext.elem_where = bind_param_node_res(ext.elem_where.cast(), params)?.cast();
             }
             Ok(())
         });
@@ -109,14 +117,18 @@ pub unsafe extern "C" fn sift_agg_bind_params(spec_ptr: *mut CSiftAggSpec, param
 }
 struct BoundCtx {
     relid: u32,
-    params: *mut c_void,
-    input: *mut c_void,
+    params: *mut sift_abi::PgNode,
+    input: *mut sift_abi::PgNode,
 }
-fn unwrap_rinfo(n: *const c_void) -> Result<*const c_void, SiftError> {
+fn unwrap_rinfo(n: *const sift_abi::PgNode) -> Result<*const sift_abi::PgNode, SiftError> {
     let a = snapshot::expression(n.cast_mut())?;
     Ok(a.clause)
 }
-fn bound_operand(c: &BoundCtx, e: *const c_void, vartype: u32) -> Result<Option<i64>, SiftError> {
+fn bound_operand(
+    c: &BoundCtx,
+    e: *const sift_abi::PgNode,
+    vartype: u32,
+) -> Result<Option<i64>, SiftError> {
     let tag = pg_fields::tag(e as *const _);
     let (d, isnull, t) = if tag == 2 {
         let pk = pg_fields::const_info(e as *const _);
@@ -146,7 +158,7 @@ fn bound_operand(c: &BoundCtx, e: *const c_void, vartype: u32) -> Result<Option<
 }
 struct BoundAddArgs<'a0, 'a1, 'a2> {
     c: &'a0 BoundCtx,
-    var: *const c_void,
+    var: *const sift_abi::PgNode,
     bounds: &'a1 mut [CSiftAggBound],
     n: &'a2 mut i32,
     has_lo: bool,
@@ -230,7 +242,7 @@ fn op_name_and_ns(opno: u32) -> Result<(Option<String>, u32), SiftError> {
 }
 fn bound_of_op(
     c: &BoundCtx,
-    op: *const c_void,
+    op: *const sift_abi::PgNode,
     bounds: &mut [CSiftAggBound],
     n: &mut i32,
 ) -> Result<(), SiftError> {
@@ -263,7 +275,7 @@ fn bound_of_op(
         };
         (lhs, v)
     } else if lhstag == 11 {
-        let cargs = native_ast::coalesce_args(lhs as *const _) as usize as *const c_void;
+        let cargs = native_ast::coalesce_args(lhs as *const _) as usize as *const sift_abi::PgNode;
         if pg_list_len(cargs.cast())? != 2 {
             return Ok(());
         }
@@ -312,8 +324,8 @@ fn bound_of_op(
 }
 fn scalar_array_ints(
     c: &BoundCtx,
-    sa: *const c_void,
-) -> Result<Option<(*mut c_void, *const i64, usize)>, SiftError> {
+    sa: *const sift_abi::PgNode,
+) -> Result<Option<(*mut sift_abi::PgNode, *const i64, usize)>, SiftError> {
     let pk = native_ast::scalar_op(sa as *const _);
     let opno = (pk & 0xffff_ffff) as u32;
     let use_or = (pk >> 32) != 0;
@@ -326,7 +338,7 @@ fn scalar_array_ints(
     if name != "=" {
         return Ok(None);
     }
-    let args = native_ast::scalar_args(sa as *const _) as usize as *const c_void;
+    let args = native_ast::scalar_args(sa as *const _) as usize as *const sift_abi::PgNode;
     let var = pg_list_nth(args.cast(), 0)?;
     if pg_fields::tag(var as *const _) != 1 {
         return Ok(None);
@@ -348,7 +360,7 @@ fn scalar_array_ints(
 }
 fn bounds_of_res(
     c: &BoundCtx,
-    raw_clause: *const c_void,
+    raw_clause: *const sift_abi::PgNode,
     bounds: &mut [CSiftAggBound],
     n: &mut i32,
 ) -> Result<(), SiftError> {
@@ -374,7 +386,7 @@ fn bounds_of_res(
         }
     } else if tag == 6 {
         let bop = native_ast::bool_kind(clause as *const _);
-        let args = native_ast::bool_args(clause as *const _) as usize as *const c_void;
+        let args = native_ast::bool_args(clause as *const _) as usize as *const sift_abi::PgNode;
         if bop == 2 && pg_list_len(args.cast())? == 1 {
             let de = pg_list_nth(args.cast(), 0)?;
             if pg_fields::tag(de as *const _) == 28 {
@@ -422,12 +434,12 @@ pub unsafe extern "C" fn sift_agg_bounds_of(
         rs_void(|| {
             let c = BoundCtx {
                 relid,
-                params,
-                input,
+                params: params.cast(),
+                input: input.cast(),
             };
             let bslice = slice::from_raw_parts_mut(bound, SIFT_AGG_MAX_BOUNDS);
             let nref = &mut *n;
-            bounds_of_res(&c, clause, bslice, nref)
+            bounds_of_res(&c, clause.cast(), bslice, nref)
         });
     }
 }
@@ -468,14 +480,14 @@ fn zero_range() -> CSiftAggRange {
 }
 fn ranges_of(
     c: &BoundCtx,
-    raw_d: *const c_void,
+    raw_d: *const sift_abi::PgNode,
     out: &mut CSiftAggRangeSet,
 ) -> Result<bool, SiftError> {
     unsafe {
         let d = unwrap_rinfo(raw_d)?;
         let tag = pg_fields::tag(d as *const _);
         if tag == 6 && native_ast::bool_kind(d as *const _) == 1 {
-            let args = native_ast::bool_args(d as *const _) as usize as *const c_void;
+            let args = native_ast::bool_args(d as *const _) as usize as *const sift_abi::PgNode;
             for i in 0..pg_list_len(args.cast())? {
                 if !ranges_of(c, pg_list_nth(args.cast(), i)?, out)? {
                     return Ok(false);
@@ -527,9 +539,9 @@ fn ranges_of(
         let is_and = tag == 6 && native_ast::bool_kind(d as *const _) == 0;
         let mut items = Vec::new();
         if is_and {
-            let args = native_ast::bool_args(d as *const _) as usize as *const c_void;
+            let args = native_ast::bool_args(d as *const _) as usize as *const sift_abi::PgNode;
             for i in 0..pg_list_len(args.cast())? {
-                items.push(pg_list_nth(args.cast(), i)? as *const c_void);
+                items.push(pg_list_nth(args.cast(), i)? as *const sift_abi::PgNode);
             }
         } else {
             items.push(d);
@@ -539,7 +551,8 @@ fn ranges_of(
                 let nt = native_ast::null_test(arg as *const _);
                 let nt_type = nt & 0xff;
                 let argisrow = (nt >> 8) != 0;
-                let inner = native_ast::null_arg(arg as *const _) as usize as *const c_void;
+                let inner =
+                    native_ast::null_arg(arg as *const _) as usize as *const sift_abi::PgNode;
                 if nt_type == 0 && !argisrow && pg_fields::tag(inner as *const _) == 1 {
                     bound_add(BoundAddArgs {
                         c,
@@ -560,12 +573,12 @@ fn ranges_of(
     }
 }
 fn range_set_of(
-    keep: *mut c_void,
-    raw_clause: *const c_void,
+    keep: *mut sift_abi::PgNode,
+    raw_clause: *const sift_abi::PgNode,
     null_test: bool,
     relid: u32,
-    params: *mut c_void,
-    input: *mut c_void,
+    params: *mut sift_abi::PgNode,
+    input: *mut sift_abi::PgNode,
     out: &mut CSiftAggRangeSet,
 ) -> Result<bool, SiftError> {
     let clause = unwrap_rinfo(raw_clause)?;
@@ -606,9 +619,15 @@ pub unsafe extern "C" fn sift_agg_or_ranges_of(
     out: *mut CSiftAggRangeSet,
 ) -> bool {
     rs_out(|| {
-        range_set_of(keep, clause, false, relid, params, input, unsafe {
-            &mut *out
-        })
+        range_set_of(
+            keep.cast(),
+            clause.cast(),
+            false,
+            relid,
+            params.cast(),
+            input.cast(),
+            unsafe { &mut *out },
+        )
     })
 }
 pub unsafe extern "C" fn sift_agg_null_range_of(
@@ -620,9 +639,15 @@ pub unsafe extern "C" fn sift_agg_null_range_of(
     out: *mut CSiftAggRangeSet,
 ) -> bool {
     rs_out(|| {
-        range_set_of(keep, clause, true, relid, params, input, unsafe {
-            &mut *out
-        })
+        range_set_of(
+            keep.cast(),
+            clause.cast(),
+            true,
+            relid,
+            params.cast(),
+            input.cast(),
+            unsafe { &mut *out },
+        )
     })
 }
 pub unsafe extern "C" fn sift_agg_ranges_of(
@@ -634,16 +659,24 @@ pub unsafe extern "C" fn sift_agg_ranges_of(
     out: *mut CSiftAggRangeSet,
 ) -> bool {
     rs_out(|| {
-        let cl = unwrap_rinfo(clause)?;
-        if range_set_of(keep, cl, false, relid, params, input, unsafe { &mut *out })? {
+        let cl = unwrap_rinfo(clause.cast())?;
+        if range_set_of(
+            keep.cast(),
+            cl,
+            false,
+            relid,
+            params.cast(),
+            input.cast(),
+            unsafe { &mut *out },
+        )? {
             return Ok(true);
         }
         let mut a = ca::Ranges::default();
-        a.arg0 = keep;
+        a.arg0 = keep.cast();
         a.arg1 = cl.cast_mut();
         a.oid1 = relid;
-        a.arg2 = params;
-        a.arg3 = input;
+        a.arg2 = params.cast();
+        a.arg3 = input.cast();
         a.arg4 = out.cast();
         a.execute()?;
         Ok(a.flag0)

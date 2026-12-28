@@ -106,7 +106,7 @@ impl Drop for MemGuard {
     fn drop(&mut self) {
         unsafe {
             sift_r3_mcxt_switch(self.old);
-            sift_r3_del_mem_end(self.mem);
+            sift_r3_del_mem_end(self.mem.cast());
         }
     }
 }

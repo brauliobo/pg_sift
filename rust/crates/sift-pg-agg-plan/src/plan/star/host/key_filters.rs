@@ -1,9 +1,13 @@
 use super::*;
 use crate::hooks::pg_fields;
 use crate::plan::s1::exec::star_leaves;
-use core::ffi::c_void;
-use sift_pg_base::zero::FromZeros;
-pub fn star_try_scope_probe(r_u64: *mut c_void, d: i32, budget: u64) -> Result<bool, SiftError> {
+use crate::plan::star::lazy::exec::StarLazyTryArgs;
+use core::mem;
+pub fn star_try_scope_probe(
+    r_u64: *mut sift_abi::PgNode,
+    d: i32,
+    budget: u64,
+) -> Result<bool, SiftError> {
     unsafe {
         let r = &mut *r_u64.cast::<CSiftAggStarRun>();
         let x = &*r.x;
@@ -51,7 +55,7 @@ pub fn star_try_scope_probe(r_u64: *mut c_void, d: i32, budget: u64) -> Result<b
         let members = (opt_slice(r.dim[src as usize].exact, nm)).to_vec();
         let mut keep = vec![false; nm];
         let ok = star_leaves::scope_probe_members(
-            r.fact_src.cast_mut(),
+            r.fact_src.cast_mut().cast(),
             u64::from(xd.scope_summary_oid),
             kexpr.cast(),
             members.as_ptr().cast_mut().cast(),
@@ -62,7 +66,7 @@ pub fn star_try_scope_probe(r_u64: *mut c_void, d: i32, budget: u64) -> Result<b
         if !ok {
             return Ok(false);
         }
-        let mut sh: CSiftStarShape = FromZeros::new_zeroed();
+        let mut sh: CSiftStarShape = mem::zeroed();
         let _ = star_leaves::star_shape_of(
             r.x.cast_mut().cast(),
             d as u64,
@@ -73,7 +77,7 @@ pub fn star_try_scope_probe(r_u64: *mut c_void, d: i32, budget: u64) -> Result<b
         let mut kept = 0u32;
         for i in 0..nm {
             if keep[i] {
-                let mut row: CSiftStarRow = FromZeros::new_zeroed();
+                let mut row: CSiftStarRow = mem::zeroed();
                 row.key_i[0] = members[i];
                 let _ = star_leaves::star_dim_add_key(
                     (&raw mut r.dim[d as usize]).cast(),
@@ -90,7 +94,7 @@ pub fn star_try_scope_probe(r_u64: *mut c_void, d: i32, budget: u64) -> Result<b
         Ok(true)
     }
 }
-pub fn star_map_impl(r_u64: *mut c_void, src: u64) -> Result<(), SiftError> {
+pub fn star_map_impl(r_u64: *mut sift_abi::PgNode, src: u64) -> Result<(), SiftError> {
     unsafe {
         let r = &mut *r_u64.cast::<CSiftAggStarRun>();
         let (ndims, off_ptr) = ((*r.x).ndims as usize, src as usize as *const u64);
@@ -100,17 +104,17 @@ pub fn star_map_impl(r_u64: *mut c_void, src: u64) -> Result<(), SiftError> {
                 if !(r.have[d] && !r.dim[d].lazy.is_null()) {
                     star_free_dim(r, d)?;
                     if r.ps[d].is_null() && !r.css.is_null() {
-                        r.ps[d] = star_leaves::list_ptr(r_u64, d as u64)?;
+                        r.ps[d] = (star_leaves::list_ptr(r_u64, d as u64)?).cast();
                     }
                     let budget = star_dim_budget_impl(r_u64, d)?;
-                    if !star_lazy_try(crate::plan::star::lazy::exec::StarLazyTryArgs {
-                        ps: r.ps[d],
+                    if !star_lazy_try(StarLazyTryArgs {
+                        ps: r.ps[d].cast(),
                         x_u64: r.x.cast_mut().cast(),
                         d: d as i32,
                         budget,
                         unfiltered_fact_rows: 0.0,
-                        fact: r.fact_src.cast_mut(),
-                        cx: r.cx,
+                        fact: r.fact_src.cast_mut().cast(),
+                        cx: r.cx.cast(),
                         dim_u64: (&raw mut r.dim[d]).cast(),
                     })? {
                         return Err(SiftError::invalid(
@@ -124,7 +128,7 @@ pub fn star_map_impl(r_u64: *mut c_void, src: u64) -> Result<(), SiftError> {
             } else {
                 star_free_dim(r, d)?;
                 r.found[d] = if tag == 1 {
-                    star_leaves::found_flat_map(src + off, r.cx)?
+                    star_leaves::found_flat_map(src + off, r.cx.cast())?.cast()
                 } else {
                     ptr::null_mut()
                 };
@@ -164,7 +168,7 @@ pub unsafe fn sift_agg_star_leaf_reads(r: *const CSiftAggStarRun) -> u64 {
     let (r, ndims) = unsafe { (&*r, (*(*r).x).ndims as usize) };
     let mut total = 0u64;
     for d in 0..ndims {
-        total += dim_leaves_reads(r.leaves[d]);
+        total += dim_leaves_reads(r.leaves[d].cast());
     }
     total
 }
@@ -185,6 +189,6 @@ pub unsafe fn sift_agg_star_add_key_filters(r: *mut CSiftAggStarRun, columns: u3
 pub unsafe extern "C" fn sift_agg_star_set_key_filters(r: *mut CSiftAggStarRun, columns: u32) {
     unsafe { (*r).key_filters = columns };
 }
-pub unsafe fn sift_agg_star_set_budget(r: *mut CSiftAggStarRun, b: *mut c_void) {
-    unsafe { (*r).exec_budget = b };
+pub unsafe fn sift_agg_star_set_budget(r: *mut CSiftAggStarRun, b: *mut sift_abi::PgNode) {
+    unsafe { (*r).exec_budget = b.cast() };
 }

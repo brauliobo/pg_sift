@@ -1,7 +1,6 @@
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::hooks::{sift_col_nan_numeric, sift_col_w128_to_decimal};
-use crate::hooks::{sift_like_shape_holds, sift_like_test};
 use crate::hooks::{
+    sift_col_nan_numeric, sift_col_w128_to_decimal, sift_like_shape_holds, sift_like_test,
     sift_rs_vx_ext_str_concat, sift_rs_vx_ext_str_unary, sift_rs_vx_ext_substr_masks,
 };
 use crate::plan::expr::vector::{
@@ -21,13 +20,11 @@ use sift_pg_agg_abi::core_vexpr_kern::CVexprFail;
 use sift_pg_agg_abi::externs::{
     sift_row_arithmetic, sift_row_case, sift_row_int4, sift_row_int8, sift_row_json, sift_row_like,
     sift_row_numeric, sift_row_numeric_cmp, sift_row_parse, sift_row_regex, sift_row_string_cmp,
-    vector_leaf,
 };
 use sift_pg_agg_abi::f1_core_wide::SiftW128C;
 use sift_pg_agg_abi::f2_agg_source_pred::CSiftLikeNeedle;
-use sift_pg_agg_abi::host_rt::CTgvIo;
-use sift_pg_agg_abi::host_rt::VexprHostOp;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
+use sift_pg_agg_exec::shared::externs::vector as vx;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape, SiftLikeVerdict};
 use sift_vec::VEC_WORDS;
@@ -51,11 +48,11 @@ pub struct CSiftVexprPat {
     pub nd: CSiftLikeNeedle,
     pub lit: *mut u8,
     pub litlen: u32,
-    pub pat_text: *mut c_void,
+    pub pat_text: *mut sift_abi::handles::Varlena,
 }
 #[inline]
-unsafe fn record_data_exception(f: &mut CVexprFail, host_err: *mut c_void) {
-    let fr = &mut *f;
+unsafe fn record_data_exception(f: *mut CVexprFail, host_err: *mut sift_abi::PgErrorData) {
+    let fr = unsafe { &mut *f };
     fr.host = host_err;
     fr.row = fr.at;
     fr.kind = E_HOST;
@@ -90,7 +87,7 @@ pub unsafe extern "C" fn vx_ext_num_arith(
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
             let mut live = [0u64; VEC_WORDS];
-            let active = sift_rs_vx_before_fail(live.as_mut_ptr(), chk, &*f, nw as i32);
+            let active = sift_rs_vx_before_fail(live.as_mut_ptr(), chk, &*f, nw as c_int);
             let act_s = opt_slice(active, nw);
             let x = opt_slice((*a).data.cast::<usize>(), n as usize);
             let y = if b.is_null() {
@@ -99,16 +96,16 @@ pub unsafe extern "C" fn vx_ext_num_arith(
                 opt_slice((*b).data.cast::<usize>(), n as usize)
             };
             let out = opt_slice_mut((*d).data.cast::<usize>(), n as usize);
-            let mut host_err: *mut c_void;
+            let mut host_err: *mut sift_abi::PgErrorData;
             'outer: for (w, &mw) in act_s.iter().enumerate() {
                 let mut m = mw;
                 while m != 0 {
                     let row = 64 * w + m.trailing_zeros() as usize;
                     m &= m - 1;
-                    (*f).at = row as i32;
+                    (*f).at = row as c_int;
                     let rhs = if row < y.len() { y[row] } else { 0 };
                     host_err = ptr::null_mut();
-                    sift_pg_base::try_status!(sift_row_arithmetic(
+                    let st = sift_row_arithmetic(
                         bcx.cast(),
                         code,
                         x[row],
@@ -116,7 +113,10 @@ pub unsafe extern "C" fn vx_ext_num_arith(
                         &mut out[row],
                         &mut host_err,
                         eb,
-                    ));
+                    );
+                    if st != SiftStatus::Ok {
+                        return st;
+                    }
                     if !host_err.is_null() {
                         record_data_exception(&mut *f, host_err);
                         break 'outer;
@@ -220,8 +220,8 @@ pub unsafe extern "C" fn vx_ext_cmp_numeric(
             for w in 0..nw {
                 out_s[w] = 0;
                 let mut rows = act_s[w]
-                    & sift_rs_vx_vword(&*a, w as i32, n)
-                    & sift_rs_vx_vword(&*b, w as i32, n);
+                    & sift_rs_vx_vword(&*a, w as c_int, n)
+                    & sift_rs_vx_vword(&*b, w as c_int, n);
                 while rows != 0 {
                     let bit = rows.trailing_zeros() as usize;
                     rows &= rows - 1;
@@ -255,15 +255,24 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut byte_fast = collid == 0;
             if !byte_fast {
-                let mut ci = CTgvIo::default();
-                ci.u[0] = u64::from(collid);
-                let st = vector_leaf(VexprHostOp::CollInfo as u32, &mut ci, eb);
+                let mut collation_binary: bool = Default::default();
+                let mut collation_deterministic: bool = Default::default();
+                let mut collation_ctype: bool = Default::default();
+                let mut collation_ascii: bool = Default::default();
+                let st = vx::sift_vx_collation(
+                    u64::from(collid),
+                    &raw mut collation_binary,
+                    &raw mut collation_deterministic,
+                    &raw mut collation_ctype,
+                    &raw mut collation_ascii,
+                    eb,
+                );
                 if st != SiftStatus::Ok {
                     return st;
                 }
-                let is_c = ci.b[0];
-                let det = ci.b[1];
-                byte_fast = is_c || ((cmp as i32 == SCMP_EQ || cmp as i32 == SCMP_NE) && det);
+                let is_c = collation_binary;
+                let det = collation_deterministic;
+                byte_fast = is_c || ((cmp as c_int == SCMP_EQ || cmp as c_int == SCMP_NE) && det);
             }
             if byte_fast {
                 sift_rs_vx_cmp_str_byte(SiftRsVxCmpStrByteArgs {
@@ -291,11 +300,11 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
             let mut host_err = ptr::null_mut();
             for w in 0..nw {
                 let mut rows = act_s[w]
-                    & sift_rs_vx_vword(&*a, w as i32, n)
+                    & sift_rs_vx_vword(&*a, w as c_int, n)
                     & if bk {
                         !0u64
                     } else {
-                        sift_rs_vx_vword(&*b, w as i32, n)
+                        sift_rs_vx_vword(&*b, w as c_int, n)
                     };
                 let mut res = 0u64;
                 while rows != 0 {
@@ -305,16 +314,19 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
                     let ab = av[row].as_bytes();
                     let bb = if bk { bcb } else { bv[row].as_bytes() };
                     let mut order = 0;
-                    sift_pg_base::try_status!(sift_row_string_cmp(
+                    let st = sift_row_string_cmp(
                         ab.as_ptr(),
-                        ab.len() as i32,
+                        ab.len() as c_int,
                         bb.as_ptr(),
-                        bb.len() as i32,
+                        bb.len() as c_int,
                         collid,
                         &mut order,
                         &mut host_err,
                         eb,
-                    ));
+                    );
+                    if st != SiftStatus::Ok {
+                        return st;
+                    }
                     res |= u64::from(cmp_op_holds(cmp, order)) << bit;
                 }
                 out_s[w] = res;
@@ -327,7 +339,7 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
 struct UnarySlowCtx {
     bcx: *mut HostMemCtx,
     collid: u32,
-    host_err: *mut c_void,
+    host_err: *mut sift_abi::PgErrorData,
 }
 unsafe extern "C" fn unary_slow_cb(
     arg: *mut c_void,
@@ -338,8 +350,8 @@ unsafe extern "C" fn unary_slow_cb(
     out_len: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let u = unsafe { &mut *arg.cast::<UnarySlowCtx>() };
     unsafe {
-        let u = &mut *arg.cast::<UnarySlowCtx>();
         sift_row_case(
             u.bcx.cast(),
             s,
@@ -391,9 +403,10 @@ unsafe fn like_pg_fb_row(
     f: &mut CVexprFail,
     eb: &mut SiftErrBuf,
 ) -> Result<Option<bool>, SiftStatus> {
-    unsafe {
-        let (mut hit, mut host_err) = (false, ptr::null_mut());
-        let st = sift_row_like(
+    let mut hit = false;
+    let mut host_err = ptr::null_mut();
+    let st = unsafe {
+        sift_row_like(
             bcx.cast(),
             sb.as_ptr(),
             sb.len() as u32,
@@ -403,14 +416,14 @@ unsafe fn like_pg_fb_row(
             &mut hit,
             &mut host_err,
             eb,
-        );
-        st.into_result()?;
-        if !host_err.is_null() {
-            record_data_exception(&mut *f, host_err);
-            return Ok(None);
-        }
-        Ok(Some(hit))
+        )
+    };
+    st.into_result()?;
+    if !host_err.is_null() {
+        unsafe { record_data_exception(&mut *f, host_err) };
+        return Ok(None);
     }
+    Ok(Some(hit))
 }
 struct RunStrMatchArgs<'a0, 'a1, 'a2> {
     bcx: *mut HostMemCtx,
@@ -438,45 +451,53 @@ unsafe fn run_str_match(
 ) -> SiftStatus {
     unsafe {
         let nw = words_for_rows(n);
-        let pat = &*op.imm.ext.cast::<CSiftVexprPat>();
+        let pat = { &*op.imm.ext.cast::<CSiftVexprPat>() };
         let neg = (op.flags & VEXPR_FLAG_NEGATE) != 0;
-        let (av, act_s, mv_s, mk_s) = (
-            opt_slice(a.data.cast::<CSiftStrView>(), n as usize),
-            opt_slice(act, nw),
-            opt_slice_mut(m_v, nw),
-            opt_slice_mut(m_k, nw),
-        );
+        let (av, act_s, mv_s, mk_s) = {
+            (
+                opt_slice(a.data.cast::<CSiftStrView>(), n as usize),
+                opt_slice(act, nw),
+                opt_slice_mut(m_v, nw),
+                opt_slice_mut(m_k, nw),
+            )
+        };
         mv_s.fill(0);
         mk_s.fill(0);
         let mut re = ptr::null_mut();
-        let mut host_err: *mut c_void;
+        let mut host_err: *mut sift_abi::PgErrorData;
         for w in 0..nw {
-            let vw = sift_rs_vx_vword(a, w as i32, n);
+            let vw = { sift_rs_vx_vword(a, w as c_int, n) };
             mk_s[w] = vw;
             let mut rows = act_s[w] & vw;
             while rows != 0 {
                 let bit = rows.trailing_zeros() as usize;
                 rows &= rows - 1;
                 let row = 64 * w + bit;
-                (*f).at = row as i32;
-                let sb = av[row].as_bytes();
+                {
+                    (*f).at = row as c_int
+                };
+                let sb = { av[row].as_bytes() };
                 let sl = sb.len() as u32;
                 let hit = if pat.is_regex {
                     let mut hit = false;
                     host_err = ptr::null_mut();
-                    let st = sift_row_regex(
-                        bcx.cast(),
-                        sb.as_ptr(),
-                        sl,
-                        pat.pat_text,
-                        pat.collid,
-                        pat.cflags,
-                        &mut re,
-                        &mut hit,
-                        &mut host_err,
-                        eb,
-                    );
-                    sift_pg_base::try_status!(st);
+                    let st = {
+                        sift_row_regex(
+                            bcx.cast(),
+                            sb.as_ptr(),
+                            sl,
+                            pat.pat_text,
+                            pat.collid,
+                            pat.cflags,
+                            &mut re,
+                            &mut hit,
+                            &mut host_err,
+                            eb,
+                        )
+                    };
+                    if st != SiftStatus::Ok {
+                        return st;
+                    }
                     if !host_err.is_null() {
                         record_data_exception(&mut *f, host_err);
                         return SiftStatus::Ok;
@@ -496,18 +517,22 @@ unsafe fn run_str_match(
                         4 => SiftLikeShape::Equal,
                         _ => SiftLikeShape::Other,
                     };
-                    sift_like_shape_holds(
-                        sh,
-                        (&raw const pat.nd).cast::<SiftLikeNeedle>(),
-                        sb.as_ptr(),
-                        sl,
-                    )
+                    {
+                        sift_like_shape_holds(
+                            sh,
+                            (&raw const pat.nd).cast::<SiftLikeNeedle>(),
+                            sb.as_ptr(),
+                            sl,
+                        )
+                    }
                 } else if pat.shape == SIFT_LIKE_CONTAINS {
-                    let lv = sift_like_test(
-                        (&raw const pat.nd).cast::<SiftLikeNeedle>(),
-                        sb.as_ptr(),
-                        sl,
-                    );
+                    let lv = {
+                        sift_like_test(
+                            (&raw const pat.nd).cast::<SiftLikeNeedle>(),
+                            sb.as_ptr(),
+                            sl,
+                        )
+                    };
                     if lv != SiftLikeVerdict::Maybe {
                         lv == SiftLikeVerdict::Yes
                     } else if pat.c_ctype {
@@ -562,7 +587,7 @@ pub unsafe extern "C" fn vx_ext_op_run(
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
             let mut live = [0u64; VEC_WORDS];
-            let active = sift_rs_vx_before_fail(live.as_mut_ptr(), act, &*f, nw as i32);
+            let active = sift_rs_vx_before_fail(live.as_mut_ptr(), act, &*f, nw as c_int);
             let op_r = &*op;
             let a = *regs.add(op_r.a as usize);
             let st = if op_r.op == VEXPR_STR_MATCH {
@@ -611,18 +636,18 @@ pub unsafe extern "C" fn vx_ext_op_run(
                 let act_s = opt_slice(active, nw);
                 let dv = opt_slice_mut((*d).valid, nw);
                 (*d).all_valid = false;
-                let mut host_err: *mut c_void;
+                let mut host_err: *mut sift_abi::PgErrorData;
                 let mut ret = SiftStatus::Ok;
                 'jloop: for w in 0..nw {
                     let mut rows = act_s[w]
-                        & sift_rs_vx_vword(&a, w as i32, n)
-                        & sift_rs_vx_vword(&b, w as i32, n);
+                        & sift_rs_vx_vword(&a, w as c_int, n)
+                        & sift_rs_vx_vword(&b, w as c_int, n);
                     dv[w] = 0;
                     while rows != 0 {
                         let bit = rows.trailing_zeros() as usize;
                         rows &= rows - 1;
                         let row = 64 * w + bit;
-                        (*f).at = row as i32;
+                        (*f).at = row as c_int;
                         let kb = keys[row].as_bytes();
                         let mut res_ptr = ptr::null();
                         let mut res_len = 0;
@@ -660,14 +685,23 @@ pub unsafe extern "C" fn vx_ext_op_run(
                     let mut cc = op_r.collid == 0;
                     let mut aok = cc;
                     if !cc {
-                        let mut ci = CTgvIo::default();
-                        ci.u[0] = u64::from(op_r.collid);
-                        let s = vector_leaf(VexprHostOp::CollInfo as u32, &mut ci, eb);
+                        let mut collation_binary: bool = Default::default();
+                        let mut collation_deterministic: bool = Default::default();
+                        let mut collation_ctype: bool = Default::default();
+                        let mut collation_ascii: bool = Default::default();
+                        let s = vx::sift_vx_collation(
+                            u64::from(op_r.collid),
+                            &raw mut collation_binary,
+                            &raw mut collation_deterministic,
+                            &raw mut collation_ctype,
+                            &raw mut collation_ascii,
+                            eb,
+                        );
                         if s != SiftStatus::Ok {
                             return s;
                         }
-                        cc = ci.b[2];
-                        aok = cc || ci.b[3];
+                        cc = collation_ctype;
+                        aok = cc || collation_ascii;
                     }
                     let mut uctx = UnarySlowCtx {
                         bcx,

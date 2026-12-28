@@ -54,8 +54,13 @@ unsafe extern "C" fn read_cold_cb(arg: *mut c_void, off: u64, len: u64, dst: *mu
         let lo = off.max(mm.raw_off);
         let hi = (off + len).min(mm.raw_off + mm.raw_len);
         let mut eb = SiftErrBuf::default();
-        let _ =
-            crate::scope::store::pg_leaf::sift_f2b_hook_bytes_read(src.raw, off, len, dst, &mut eb);
+        let _ = crate::scope::store::pg_leaf::sift_f2b_hook_bytes_read(
+            src.raw,
+            off,
+            len,
+            dst.cast(),
+            &mut eb,
+        );
         if hi > lo {
             ptr::write_bytes(
                 dst.cast::<u8>().add((lo - off) as usize),
@@ -624,7 +629,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
             len: raw_len,
             off: 0,
             read: Some(read_cold_cb),
-            arg: (&raw mut cold_in).cast::<c_void>(),
+            arg: (&raw mut cold_in).cast(),
         };
         let cold_src = if has_mark { &raw const masked } else { raw_obj };
         let mut patches: Vec<CScopeSubIndexPatch> = Vec::new();

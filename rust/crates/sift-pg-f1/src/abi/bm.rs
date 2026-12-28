@@ -1,20 +1,17 @@
-pub use crate::abi::consts::SIFT_COL_MAX_COLS;
-pub use crate::abi::consts::SIFT_SEG_SCOPE;
-pub(crate) use crate::bm25::consts::SIFT_SEG_DIRTY;
-pub(crate) use crate::bm25::consts::{SIFT_SEC_DICT, SIFT_SEC_DICTIDX};
+pub use crate::abi::consts::{SIFT_COL_MAX_COLS, SIFT_SEG_SCOPE};
+pub(crate) use crate::bm25::consts::{SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEG_DIRTY};
 pub(crate) use crate::bm25::seg_abi::{SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS};
 pub(crate) use crate::col::common::SIFT_SCOPE_JOURNALS;
-pub use crate::consts::{SIFT_COL_CUT_MAX, SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_MAX};
-pub use crate::consts::{SIFT_SEG_BYKEY, SIFT_SEG_BYTID};
+pub use crate::consts::{
+    SIFT_COL_CUT_MAX, SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_MAX, SIFT_SEG_BYKEY, SIFT_SEG_BYTID,
+};
 use crate::core::SiftColBatchC;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
-pub use sift_abi::format::SIFT_SEG_IMMUTABLE;
+pub use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_SEG_IMMUTABLE};
 pub use sift_abi::pg::BLCKSZ; // 8152
 pub const SIFT_SEG_CUTREC: u16 = 0x0080;
-pub use crate::consts::SIFT_COL_FORMAT_TAGS;
-pub use crate::consts::{SIFT_SEG_KEYED, SIFT_SEG_LSTATS, SIFT_SEG_VERS};
+pub use crate::consts::{SIFT_COL_FORMAT_TAGS, SIFT_SEG_KEYED, SIFT_SEG_LSTATS, SIFT_SEG_VERS};
 pub const SIFT_COL_FORMAT_VERS: u8 = 4;
 pub const SIFT_COL_FORMAT_WIDE: u8 = 5;
 pub use crate::consts::SIFT_COL_FORMAT_KINDS;
@@ -206,12 +203,11 @@ pub unsafe fn sift_mem_used(t: *mut SiftMemTrackerC) -> usize {
     unsafe { crate::host::sift_mem_used(t.cast()) }
 }
 #[inline]
-pub unsafe fn sift_sw_tell(sw: *const c_void) -> u64 {
+pub unsafe fn sift_sw_tell(sw: *const sift_abi::handles::SiftStreamWriter) -> u64 {
     unsafe { (*sw.cast::<sift_pg_base::abi::engine::CStreamWriter>()).pos }
 }
-pub use crate::col::pg_prim::{
-    sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_cpg_mcxt_switch as sift_r3_mcxt_switch,
-};
+pub use crate::col::pg_prim::sift_cpg_mcxt_current as sift_r3_mcxt_current;
+pub use crate::col::pg_prim::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 pub(crate) use crate::leaf::segment_callbacks::{
     SiftR3WtWriteSeghdrArgs, sift_r3_fill_scope_journals, sift_r3_fill_scope_stamp,
     sift_r3_fill_stamp, sift_r3_first_unit_cb, sift_r3_live_write, sift_r3_mcxt_create,
@@ -219,7 +215,6 @@ pub(crate) use crate::leaf::segment_callbacks::{
     sift_r3_sw_begin, sift_r3_sw_finish, sift_r3_sw_write, sift_r3_sw_write_file,
     sift_r3_wt_write_seghdr,
 };
-pub use crate::pg::externs::{
-    sift_host_pg_mcxt_delete as sift_r3_mcxt_delete, sift_host_pg_mcxt_reset as sift_r3_mcxt_reset,
-};
+pub use crate::pg::externs::sift_host_pg_mcxt_delete as sift_r3_mcxt_delete;
+pub use crate::pg::externs::sift_host_pg_mcxt_reset as sift_r3_mcxt_reset;
 pub use crate::seg::zone_prune::{sift_lst_leaf, sift_lst_nsample, sift_lst_sampled};

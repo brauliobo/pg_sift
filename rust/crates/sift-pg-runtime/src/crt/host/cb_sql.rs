@@ -79,13 +79,13 @@ pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
     }
 }
 #[inline]
-unsafe fn fc_relid(fc: *mut c_void) -> u32 {
-    unsafe { pg::sift_crt_pg_arg(fc, 0) as u32 }
+unsafe fn fc_relid(fc: *mut u8) -> u32 {
+    unsafe { pg::sift_crt_pg_arg(fc.cast_const().cast(), 0) as u32 }
 }
 #[inline]
-unsafe fn fc_opt_relid(fc: *mut c_void) -> (bool, u32) {
+unsafe fn fc_opt_relid(fc: *mut u8) -> (bool, u32) {
     unsafe {
-        let isnull = pg::sift_crt_pg_arg_null(fc, 0) != 0;
+        let isnull = pg::sift_crt_pg_arg_null(fc.cast_const().cast(), 0) != 0;
         (isnull, if isnull { 0 } else { fc_relid(fc) })
     }
 }
@@ -120,8 +120,8 @@ sql_entry!(sift_in_follow_refresh_entry, |_fc, d, _n, _err| {
     SiftStatus::Ok
 });
 sql_entry!(sift_check_raise_entry, |fc, _d, _n, err| unsafe {
-    let relid = pg::sift_crt_pg_arg(fc, 0) as u32;
-    let heapall = pg::sift_crt_pg_arg(fc, 1) != 0;
+    let relid = pg::sift_crt_pg_arg(fc.cast_const().cast(), 0) as u32;
+    let heapall = pg::sift_crt_pg_arg(fc.cast_const().cast(), 1) != 0;
     crate::crt::errctx_extlock::sift_rs_r3_check_relation(
         ptr::null_mut(),
         relid,
@@ -130,15 +130,15 @@ sql_entry!(sift_check_raise_entry, |fc, _d, _n, err| unsafe {
     )
 });
 sql_entry!(sift_check_one_entry, |fc, _d, _n, err| unsafe {
-    let relid = pg::sift_crt_pg_arg(fc, 0) as u32;
-    let heapall = pg::sift_crt_pg_arg(fc, 1) != 0;
-    let max_p = pg::sift_crt_pg_arg(fc, 2) as i32;
+    let relid = pg::sift_crt_pg_arg(fc.cast_const().cast(), 0) as u32;
+    let heapall = pg::sift_crt_pg_arg(fc.cast_const().cast(), 1) != 0;
+    let max_p = pg::sift_crt_pg_arg(fc.cast_const().cast(), 2) as i32;
     memory_transactions::sift_crt_check_one(fc.cast(), relid, heapall, max_p, err)
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_progress_frames_entry, |fc, d, _n, err| unsafe {
-    let relid = pg::sift_crt_pg_arg(fc, 0) as u32;
-    let count = pg::sift_crt_pg_arg(fc, 1) as i32;
+    let relid = pg::sift_crt_pg_arg(fc.cast_const().cast(), 0) as u32;
+    let count = pg::sift_crt_pg_arg(fc.cast_const().cast(), 1) as i32;
     let mut rej = false;
     let st = prog_sql_emit::sift_crt_test_progress_frames(relid, count, &mut rej, err);
     *d = usize::from(rej);
@@ -173,25 +173,25 @@ sql_entry!(sift_test_plan_work_entry, |_fc, d, _n, err| unsafe {
     st
 });
 sql_entry!(sift_may_inspect_sql_entry, |fc, d, _n, err| unsafe {
-    let (isnull, relid) = fc_opt_relid(fc);
+    let (isnull, relid) = fc_opt_relid(fc.cast());
     let mut ok = false;
     let st = sql_inspect::sift_crt_may_inspect_sql(isnull, relid, false, &mut ok, err);
     *d = usize::from(ok);
     st
 });
 sql_entry!(sift_may_inspect_outer_entry, |fc, d, _n, err| unsafe {
-    let (isnull, relid) = fc_opt_relid(fc);
+    let (isnull, relid) = fc_opt_relid(fc.cast());
     let mut ok = false;
     let st = sql_inspect::sift_crt_may_inspect_sql(isnull, relid, true, &mut ok, err);
     *d = usize::from(ok);
     st
 });
 sql_entry!(sift_require_owner_entry, |fc, _d, _n, err| unsafe {
-    let (isnull, relid) = fc_opt_relid(fc);
+    let (isnull, relid) = fc_opt_relid(fc.cast());
     sql_inspect::sift_crt_require_owner(isnull, relid, err)
 });
 sql_entry!(sift_require_select_entry, |fc, _d, _n, err| unsafe {
-    let (isnull, relid) = fc_opt_relid(fc);
+    let (isnull, relid) = fc_opt_relid(fc.cast());
     sql_inspect::sift_crt_require_select(isnull, relid, err)
 });
 sql_entry!(sift_argmax_trans_entry, |fc, d, n, err| unsafe {
@@ -219,32 +219,32 @@ sql_entry!(sift_tokenize_entry, |fc, _d, _n, err| unsafe {
     sql_inspect::sift_crt_tokenize(fc.cast(), err)
 });
 sql_entry!(sift_index_format_entry, |fc, d, _n, err| unsafe {
-    sql::sift_crt_index_format(fc.cast(), fc_relid(fc), d, err)
+    sql::sift_crt_index_format(fc.cast(), fc_relid(fc.cast()), d, err)
 });
 sql_entry!(sift_parts_entry, |fc, _d, _n, err| unsafe {
-    sql::sift_crt_parts(fc.cast(), fc_relid(fc), err)
+    sql::sift_crt_parts(fc.cast(), fc_relid(fc.cast()), err)
 });
 sql_entry!(sift_space_entry, |fc, _d, _n, err| unsafe {
-    sql::sift_crt_space(fc.cast(), fc_relid(fc), err)
+    sql::sift_crt_space(fc.cast(), fc_relid(fc.cast()), err)
 });
 sql_entry!(sift_maintain_entry, |fc, _d, _n, err| unsafe {
-    sql::sift_crt_maintain(fc.cast(), fc_relid(fc), err)
+    sql::sift_crt_maintain(fc.cast(), fc_relid(fc.cast()), err)
 });
 sql_entry!(sift_status_entry, |fc, _d, _n, err| unsafe {
-    let (isnull, relid) = fc_opt_relid(fc);
+    let (isnull, relid) = fc_opt_relid(fc.cast());
     sql::sift_crt_status(fc.cast(), !isnull, relid, false, err)
 });
 sql_entry!(sift_status_health_entry, |fc, _d, _n, err| unsafe {
-    let (isnull, relid) = fc_opt_relid(fc);
+    let (isnull, relid) = fc_opt_relid(fc.cast());
     sql::sift_crt_status(fc.cast(), !isnull, relid, true, err)
 });
 sql_entry!(sift_derived_lag_entry, |fc, d, n, err| unsafe {
-    sql::sift_crt_derived_lag(fc_relid(fc), d, n, err)
+    sql::sift_crt_derived_lag(fc_relid(fc.cast()), d, n, err)
 });
 sql_entry!(
     sift_table_options_unapplied_entry,
     |fc, d, _n, err| unsafe {
-        let relid = fc_relid(fc);
+        let relid = fc_relid(fc.cast());
         let mut ok = false;
         let st = sql::sift_crt_table_options_unapplied(relid, &mut ok, err);
         *d = usize::from(ok);
@@ -252,7 +252,7 @@ sql_entry!(
     }
 );
 sql_entry!(sift_l0_backlog_due_entry, |fc, d, _n, err| unsafe {
-    let relid = fc_relid(fc);
+    let relid = fc_relid(fc.cast());
     let mut ok = false;
     let st = sql::sift_crt_l0_backlog_due(relid, &mut ok, err);
     *d = usize::from(ok);
@@ -260,7 +260,7 @@ sql_entry!(sift_l0_backlog_due_entry, |fc, d, _n, err| unsafe {
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_f2_epoch_leave_entry, |fc, _d, _n, err| unsafe {
-    shm::sift_crt_test_f2_epoch_leave(fc_relid(fc), err)
+    shm::sift_crt_test_f2_epoch_leave(fc_relid(fc.cast()), err)
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_f2_epoch_stats_entry, |fc, d, _n, err| unsafe {
@@ -289,7 +289,10 @@ pub(crate) unsafe fn cache_reclaim_cb() {
         pg_global::call(|eb| crate::crt::cachebudget_evict::sift_rs_r3_cache_reclaim_for_admit(eb));
     }
 }
-pub(crate) unsafe extern "C" fn cache_assign_cb(newval: c_int, extra: *mut c_void) {
+pub(crate) unsafe extern "C" fn cache_assign_cb(
+    newval: c_int,
+    extra: *mut sift_abi::handles::GucExtra,
+) {
     unsafe {
         let explicit = !extra.is_null() && *extra.cast::<bool>();
         pg_global::call(|eb| {
@@ -386,7 +389,10 @@ pub(crate) unsafe extern "C" fn shm_budget_xact_cb(ev: c_int, _arg: *mut c_void)
         shm_budget::sift_crt_shm_budget_xact_end();
     }
 }
-pub(crate) unsafe extern "C" fn shm_max_mem_assign_cb(newval: c_int, _extra: *mut c_void) {
+pub(crate) unsafe extern "C" fn shm_max_mem_assign_cb(
+    newval: c_int,
+    _extra: *mut sift_abi::handles::GucExtra,
+) {
     shm_budget::sift_crt_shm_max_mem_assign(newval);
 }
 pub(crate) unsafe extern "C" fn comb_lead_exit_cb(_code: c_int, _arg: usize) {
@@ -410,7 +416,10 @@ pub(crate) unsafe extern "C" fn census_exit_cb(_code: c_int, _arg: usize) {
     crate::crt::memcensus_limits::sift_rs_r3_census_at_exit(has_top);
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe extern "C" fn limits_assign_cb(_newval: *const c_char, extra: *mut c_void) {
+pub(crate) unsafe extern "C" fn limits_assign_cb(
+    _newval: *const c_char,
+    extra: *mut sift_abi::handles::GucExtra,
+) {
     unsafe {
         let defs = pg::sift_crt_pg_defaults() as usize as *const i64;
         let eff = pg::sift_crt_pg_effective() as usize as *mut i64;
@@ -418,13 +427,13 @@ pub(crate) unsafe extern "C" fn limits_assign_cb(_newval: *const c_char, extra: 
         misc::sift_crt_limits_assign(extra.cast(), defs, eff, count);
     }
 }
-pub(crate) unsafe extern "C" fn guard_exec_start(qd: *mut c_void, ef: c_int) {
+pub(crate) unsafe extern "C" fn guard_exec_start(qd: *mut sift_abi::handles::QueryDesc, ef: c_int) {
     unsafe {
         misc::sift_parallel_check_build();
         if let Some(f) = PREV_GUARD_START.with(Cell::get) {
-            f(qd, ef);
+            f(qd.cast(), ef);
         } else {
-            standard_ExecutorStart(qd, ef);
+            standard_ExecutorStart(qd.cast(), ef);
         }
     }
 }
@@ -438,14 +447,14 @@ pub(crate) unsafe extern "C" fn per_plan(es: *mut PgExplainState) {
 pub(crate) unsafe extern "C" fn per_node(ps: *mut c_void, es: *mut PgExplainState) {
     unsafe {
         if pg::sift_crt_pg_explain_state(es) != 0 {
-            let idx = pg::sift_crt_pg_plan_index(ps) as u32;
+            let idx = pg::sift_crt_pg_plan_index(ps.cast_const().cast()) as u32;
             if idx != 0 {
                 misc::sift_explain_index(es, idx);
             }
         }
     }
 }
-pub(crate) unsafe extern "C" fn entry_start(qd: *mut c_void, ef: c_int) {
+pub(crate) unsafe extern "C" fn entry_start(qd: *mut sift_abi::handles::QueryDesc, ef: c_int) {
     unsafe {
         let enabled = sift_db_has_extension();
         let fp = if enabled {
@@ -454,16 +463,16 @@ pub(crate) unsafe extern "C" fn entry_start(qd: *mut c_void, ef: c_int) {
             sift_r3_before_hooks.start
         };
         if let Some(f) = fp {
-            f(qd, ef);
+            f(qd.cast(), ef);
         } else {
-            standard_ExecutorStart(qd, ef);
+            standard_ExecutorStart(qd.cast(), ef);
         }
         if enabled {
-            sift_pg_agg_plan::plan::fuse::scope::fuse_dependencies(qd);
+            sift_pg_agg_plan::plan::fuse::scope::fuse_dependencies(qd.cast());
         }
     }
 }
-pub(crate) unsafe extern "C" fn entry_finish(qd: *mut c_void) {
+pub(crate) unsafe extern "C" fn entry_finish(qd: *mut sift_abi::handles::QueryDesc) {
     unsafe {
         let fp = if sift_db_has_extension() {
             sift_r3_sift_hooks.finish
@@ -471,9 +480,9 @@ pub(crate) unsafe extern "C" fn entry_finish(qd: *mut c_void) {
             sift_r3_before_hooks.finish
         };
         if let Some(f) = fp {
-            f(qd);
+            f(qd.cast());
         } else {
-            standard_ExecutorFinish(qd);
+            standard_ExecutorFinish(qd.cast());
         }
     }
 }

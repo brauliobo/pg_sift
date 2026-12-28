@@ -12,8 +12,8 @@ use core::ffi::c_void;
 pub(crate) struct CombineValues {
     pub(crate) left: f64,
     pub(crate) right: f64,
-    pub(crate) state: *mut c_void,
-    pub(crate) function: *mut c_void,
+    pub(crate) state: *mut sift_abi::PgNode,
+    pub(crate) function: *mut sift_abi::PgNode,
 }
 impl CombineValues {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -27,7 +27,7 @@ pub(crate) struct SetFrame {
     pub(crate) start: i64,
     pub(crate) end: i64,
     pub(crate) offset: i64,
-    pub(crate) spec: *mut c_void,
+    pub(crate) spec: *mut sift_abi::PgNode,
     pub(crate) flags: u64,
 }
 impl SetFrame {
@@ -42,7 +42,7 @@ pub(crate) struct AllocateWindow {
     pub(crate) partitions: i64,
     pub(crate) ordering: i64,
     pub(crate) functions: i64,
-    pub(crate) spec: *mut c_void,
+    pub(crate) spec: *mut sift_abi::PgNode,
 }
 impl AllocateWindow {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -67,12 +67,12 @@ impl ScaledNumeric {
 }
 #[derive(Default)]
 pub(crate) struct RunWindow {
-    pub(crate) context: *mut c_void,
-    pub(crate) spec: *mut c_void,
-    pub(crate) source: *mut c_void,
-    pub(crate) cycle: *mut c_void,
-    pub(crate) emit: *mut c_void,
-    pub(crate) argument: *mut c_void,
+    pub(crate) context: *mut sift_abi::PgNode,
+    pub(crate) spec: *mut sift_abi::PgNode,
+    pub(crate) source: *mut sift_abi::PgNode,
+    pub(crate) cycle: *mut sift_abi::PgNode,
+    pub(crate) emit: *mut sift_abi::PgNode,
+    pub(crate) argument: *mut sift_abi::PgNode,
 }
 impl RunWindow {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -83,9 +83,9 @@ impl RunWindow {
 }
 #[derive(Default)]
 pub(crate) struct Periods {
-    pub(crate) spec: *mut c_void,
-    pub(crate) keys: *mut c_void,
-    pub(crate) extra: *mut c_void,
+    pub(crate) spec: *mut sift_abi::PgNode,
+    pub(crate) keys: *mut sift_abi::PgNode,
+    pub(crate) extra: *mut sift_abi::PgNode,
 }
 impl Periods {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -120,7 +120,7 @@ impl Periods {
         }
         let mm = fd_ptr(s, FD_SCOPESPEC_MAP_MEAS);
         let pl = fd_ptr(s, FD_SCOPESPEC_PERIOD_LABELS);
-        let dp = invoke::ptr_ptr(sift_agg_scope_dim_pack as *mut c_void, s)?;
+        let dp = invoke::ptr_ptr(sift_agg_scope_dim_pack as *mut sift_abi::PgNode, s)?;
         a.spec = pg::list5(a.keys, mm, dp, pl, ex)?;
         Ok(())
     }
@@ -143,9 +143,13 @@ impl NewSpec {
         let d = if list_length(pk) >= 3 {
             list_ptr(pk, 2).cast::<c_void>()
         } else {
-            core::ptr::null_mut::<c_void>()
+            core::ptr::null_mut()
         };
-        invoke::void_ptr_ptr(sift_agg_scope_dim_unpack as *mut c_void, d, sp)?;
+        invoke::void_ptr_ptr(
+            sift_agg_scope_dim_unpack as *mut sift_abi::PgNode,
+            d.cast(),
+            sp,
+        )?;
         a.keys = sp.cast();
         Ok(())
     }
@@ -153,8 +157,8 @@ impl NewSpec {
 #[derive(Default)]
 pub(crate) struct SetPeriods {
     pub(crate) count: i64,
-    pub(crate) spec: *mut c_void,
-    pub(crate) extra: *mut c_void,
+    pub(crate) spec: *mut sift_abi::PgNode,
+    pub(crate) extra: *mut sift_abi::PgNode,
 }
 impl SetPeriods {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -186,8 +190,8 @@ impl SetPeriods {
 #[derive(Default)]
 pub(crate) struct WindowDimensionQuals {
     pub(crate) count: i64,
-    pub(crate) spec: *mut c_void,
-    pub(crate) quals: *mut c_void,
+    pub(crate) spec: *mut sift_abi::PgNode,
+    pub(crate) quals: *mut sift_abi::PgNode,
 }
 impl WindowDimensionQuals {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -204,7 +208,7 @@ impl WindowDimensionQuals {
 }
 #[derive(Default)]
 pub(crate) struct FindIndexes {
-    pub(crate) relation: *mut c_void,
+    pub(crate) relation: *mut sift_abi::PgNode,
     pub(crate) first_am: u64,
     pub(crate) second_am: u64,
 }
@@ -229,7 +233,7 @@ impl FindIndexes {
 }
 #[derive(Default)]
 pub(crate) struct WindowStep {
-    pub(crate) state: *mut c_void,
+    pub(crate) state: *mut sift_abi::PgNode,
     pub(crate) ready: u64,
 }
 impl WindowStep {
@@ -252,7 +256,7 @@ impl CheckDateBin {
 }
 #[derive(Default)]
 pub(crate) struct AverageNumeric {
-    pub(crate) aggregate: *mut c_void,
+    pub(crate) aggregate: *mut sift_abi::PgNode,
     pub(crate) datum: u64,
 }
 impl AverageNumeric {
@@ -266,7 +270,7 @@ impl AverageNumeric {
 pub(crate) struct DateRange {
     pub(crate) low: f64,
     pub(crate) high: f64,
-    pub(crate) expression: *mut c_void,
+    pub(crate) expression: *mut sift_abi::PgNode,
     pub(crate) valid: u64,
 }
 impl DateRange {
@@ -304,7 +308,7 @@ impl CompareType {
 #[derive(Default)]
 pub(crate) struct RangeRelation {
     pub(crate) count: i64,
-    pub(crate) relation: *mut c_void,
+    pub(crate) relation: *mut sift_abi::PgNode,
     pub(crate) oid: u64,
 }
 impl RangeRelation {
@@ -312,7 +316,7 @@ impl RangeRelation {
         let a = self;
         let ho = pg::relation_open(a.oid, 1, 0)?;
         let hp = ho;
-        let ixs = invoke::ptr_ptr(sift_scope_read_indexes as *mut c_void, hp)?;
+        let ixs = invoke::ptr_ptr(sift_scope_read_indexes as *mut sift_abi::PgNode, hp)?;
         let buf = pg::alloc(192 * 8)?;
         let mut cnt = 0i64;
         for i in 0..list_length(ixs.cast()) as i64 {
@@ -333,8 +337,8 @@ impl RangeRelation {
 }
 #[derive(Default)]
 pub(crate) struct WindowTarget {
-    pub(crate) scan: *mut c_void,
-    pub(crate) target: *mut c_void,
+    pub(crate) scan: *mut sift_abi::PgNode,
+    pub(crate) target: *mut sift_abi::PgNode,
 }
 impl WindowTarget {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -379,8 +383,8 @@ impl WindowTarget {
 }
 #[derive(Default)]
 pub(crate) struct WindowExpr {
-    pub(crate) inner: *mut c_void,
-    pub(crate) expression: *mut c_void,
+    pub(crate) inner: *mut sift_abi::PgNode,
+    pub(crate) expression: *mut sift_abi::PgNode,
 }
 impl WindowExpr {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {

@@ -1,5 +1,5 @@
 /* check-memory: allow-allocs arrays follow query key count (<= INDEX_MAX_KEYS) */
-#include "postgres/pg_exec_group.h"
+#include "postgres/requests.h"
 #include <math.h>
 #include "access/table.h"
 #include "catalog/index.h"
@@ -91,6 +91,7 @@ static void csc_reinit_dsm(CustomScanState *n, ParallelContext *p, void *c) { SI
 static void csc_init_wkr(CustomScanState *n, shm_toc *t, void *c) { SIFT_RS_CALL(NULL, sift_rs_bm25a_cscan_dsm(3, n, ((Bm25aWrapState *) n)->rs, t, c, NULL, &_sift_eb)); }
 static const CustomExecMethods bm25a_cscan_methods = {"Sift BM25 Search", csc_begin, csc_exec, csc_end, csc_rescan, NULL, NULL, csc_est_dsm, csc_init_dsm, csc_reinit_dsm, csc_init_wkr, NULL, csc_explain};
 Node *sift_create_scan_state(CustomScan *cscan) { return sift_cscan_create_state(sizeof(Bm25aWrapState), &bm25a_cscan_methods, cscan, NULL); }
+
 static void fb_begin_cb(CustomScanState *n, EState *e, int f) { SIFT_RS_CALL(NULL, sift_rs_bm25a_fb_begin(n, e, f, &((Bm25aWrapState *) n)->rs, &_sift_eb)); }
 static TupleTableSlot *fb_exec_cb(CustomScanState *n) {
 	TupleTableSlot *s = NULL;
@@ -116,7 +117,8 @@ RS_SQL_BOOL(sift_match_idx, sift_rs_bm25a_match(fcinfo, true, &_h, &_sift_eb))
 PG_FUNCTION_INFO_V1(sift_match_any);
 RS_SQL_BOOL(sift_match_any, sift_rs_bm25a_match_any(fcinfo, &_h, &_sift_eb))
 PG_FUNCTION_INFO_V1(sift_key_equal);
-RS_SQL_BOOL(sift_key_equal, sift_rs_bm25a_key_equal(fcinfo, &_h, &_sift_eb)) Datum sift_version(PG_FUNCTION_ARGS) { PG_RETURN_TEXT_P(cstring_to_text(SIFT_MODULE_VERSION)); }
+RS_SQL_BOOL(sift_key_equal, sift_rs_bm25a_key_equal(fcinfo, &_h, &_sift_eb))
+Datum sift_version(PG_FUNCTION_ARGS) { PG_RETURN_TEXT_P(cstring_to_text(SIFT_MODULE_VERSION)); }
 RS_SQL_F4(sift_score, sift_rs_bm25a_score_only(fcinfo, false, &_sift_eb))
 RS_SQL_F4(sift_max_score, sift_rs_bm25a_score_only(fcinfo, true, &_sift_eb))
 RS_SQL_VOID(sift_build_info, sift_rs_bm25a_build_info(fcinfo, &_sift_eb))
@@ -301,581 +303,618 @@ static bool fb_match_ops(Node *cl, Node **doc, Node **q, bool *any, Oid *idx) {
 	*q = lsecond(args);
 	return !contain_var_clause(*q) && !contain_volatile_functions(*q) && !contain_volatile_functions(*doc);
 }
-SiftStatus bm25a_leaf_cscan(int op, Bm25aCall *a, SiftErrBuf *err) {
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st) {
-		if (op == 0) {
-			CustomScanState *n = a->p[0];
-			EState *es = a->p[1];
-			int ef = (int) a->i[0];
+
+BM25_REQUEST_BEGIN(bm25_pg_init_scan, Bm25PgInitScan)
+		CustomScanState *n = a->node;
+		EState *es = a->estate;
+		int ef = (int) a->flags;
+		CustomScan *cs = (CustomScan *) n->ss.ps.plan;
+		Bm25aCScanPlanInfo *o = a->scan;
+		CScanPg *h = palloc0(sizeof(CScanPg));
+		int grp = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GROUP))->constvalue);
+		List *flat = list_nth_node(List, cs->custom_private, SIFT_PRIV_ATTR),
+			 *ap = list_length(cs->custom_exprs) > SIFT_EXPR_ATTR_PARAMS
+					   ? list_nth_node(List, cs->custom_exprs, SIFT_EXPR_ATTR_PARAMS)
+					   : NIL,
+			 *keys = lfourth_node(List, cs->custom_exprs),
+			 *kops = list_nth_node(List, cs->custom_private, SIFT_PRIV_KEYOPS);
+		h->node = n;
+		h->hd.vis_ptr = &h->vis;
+		h->hd.par_ptr = &h->par;
+		*o = (Bm25aCScanPlanInfo){
+			.indexoid =
+				DatumGetObjectId(((Const *) list_nth(cs->custom_private, SIFT_PRIV_INDEX_OID))->constvalue),
+			.heapoid =
+				DatumGetObjectId(((Const *) list_nth(cs->custom_private, SIFT_PRIV_HEAP_OID))->constvalue),
+			.mode = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_MODE))->constvalue),
+			.k = DatumGetInt64(((Const *) list_nth(cs->custom_private, SIFT_PRIV_K))->constvalue),
+			.late_rows = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_LATE))->constvalue),
+			.gate = DatumGetFloat8(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GATE))->constvalue),
+			.gate_to = DatumGetFloat8(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GATE_TO))->constvalue),
+			.ties = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_TIES))->constvalue) != 0,
+			.group_id = grp,
+			.secure = list_length(cs->custom_exprs) > SIFT_EXPR_SECURE,
+			.explain_only = (ef & EXEC_FLAG_EXPLAIN_ONLY) != 0};
+		h->queries = ExecInitExprList(linitial_node(List, cs->custom_exprs), &n->ss.ps);
+		h->query_any = palloc(Max(list_length(h->queries), 1) * sizeof(bool));
+		foreach_ptr(Node, qn, linitial_node(List, cs->custom_exprs))
+			h->query_any[foreach_current_index(qn)] = OidIsValid(get_element_type(exprType(qn)));
+		h->hd.quals = o->mode == SIFT_MODE_COUNT ? ExecPrepareQual(list_nth_node(List, cs->custom_private, SIFT_NPRIV), es) : ExecInitQual(lsecond_node(List, cs->custom_exprs), &n->ss.ps);
+		h->cuts = ExecInitQual(list_nth_node(List, cs->custom_exprs, 4), &n->ss.ps);
+		if (flat != NIL) {
+			int nt = list_length(flat) / 5;
+			bool hp = false;
+			SiftAttrTest *at = h->hd.attr_ptr = palloc0(nt * sizeof(SiftAttrTest));
+			h->attr_param = ap != NIL ? palloc0(nt * sizeof(ExprState *)) : NULL;
+			h->attr_ptype = ap != NIL ? palloc0(nt * sizeof(Oid)) : NULL;
+			for (int na = 0; na < nt; na++) {
+				Const *bl = list_nth_node(Const, flat, 5 * na + 3);
+				int pi = (int) DatumGetInt64(list_nth_node(Const, flat, 5 * na + 4)->constvalue);
+				at[na] = (SiftAttrTest){
+					.col = (int) DatumGetInt64(list_nth_node(Const, flat, 5 * na)->constvalue),
+					.op = (int) DatumGetInt64(list_nth_node(Const, flat, 5 * na + 1)->constvalue),
+					.v = DatumGetInt64(list_nth_node(Const, flat, 5 * na + 2)->constvalue)};
+				if (pi >= 0) {
+					Node *pe = list_nth(ap, pi);
+					Oid pt = exprType(pe);
+					h->attr_param[na] = ExecInitExpr((Expr *) pe, &n->ss.ps);
+					h->attr_ptype[na] = (at[na].op == SIFT_AT_IN || at[na].op == SIFT_AT_NOT_IN) ? get_element_type(pt) : pt;
+					hp = true;
+				} else if (!bl->constisnull) {
+					bytea *b = DatumGetByteaPP(bl->constvalue);
+					Size ln = VARSIZE_ANY_EXHDR(b);
+					at[na].nset = (int) (ln / sizeof(int64));
+					at[na].set = memcpy(palloc(ln), VARDATA_ANY(b), ln);
+				}
+			}
+			if (!hp)
+				h->attr_param = NULL;
+			h->hd.has_attr_param = hp;
+			h->hd.nattr = h->hd.nattr_base = nt;
+		}
+		h->semi = list_nth_node(List, cs->custom_private, SIFT_PRIV_SEMI);
+		if (grp != 0 && !o->explain_only) {
+			ParamExecData *pe = &es->es_param_exec_vals[grp - 1];
+			if (!DatumGetPointer(pe->value)) {
+				pe->value = PointerGetDatum(MemoryContextAlloc(es->es_query_cxt, sizeof(float4)));
+				*(float4 *) DatumGetPointer(pe->value) = -INFINITY;
+			}
+			h->hd.group_floor = (float4 *) DatumGetPointer(pe->value);
+		}
+		a->limit = 0;
+		if (o->k == 0 && !o->explain_only) {
+			List *lm = ExecInitExprList(lthird_node(List, cs->custom_exprs), &n->ss.ps);
+			a->limit = list_length(lm);
+			foreach_ptr(ExprState, le, lm)
+				((int64 *) a->index)[foreach_current_index(le)] = DatumGetInt64(ExecEvalExprSwitchContext(le, n->ss.ps.ps_ExprContext, &((bool *) a->heap)[foreach_current_index(le)]));
+		}
+		h->hd.heap = n->ss.ss_currentRelation ? n->ss.ss_currentRelation : (h->heap_opened = true, table_open(o->heapoid, AccessShareLock));
+		h->hd.heap_is_pg_heap = h->hd.heap->rd_rel->relam == HEAP_TABLE_AM_OID;
+		h->hd.index = index_open(o->indexoid, AccessShareLock);
+		h->iinfo = BuildIndexInfo(h->hd.index);
+		h->hd.heapslot = table_slot_create(h->hd.heap, &es->es_tupleTable);
+		h->hd.cxt = sift_mem_allocset_create(es->es_query_cxt, "sift scan");
+		h->hd.tmpcx = sift_mem_allocset_create(es->es_query_cxt, "sift recheck");
+		if (o->mode == SIFT_MODE_COUNT) {
+			List *gl = list_nth_node(List, cs->custom_private, SIFT_NPRIV + 1);
+			h->hd.ngcols = list_length(gl) / 3;
+			for (int gi = 0; gi < h->hd.ngcols; gi++) {
+				h->hd.gcol[gi] = DatumGetInt32(list_nth_node(Const, gl, 3 * gi)->constvalue);
+				h->gattno[gi] = (AttrNumber) DatumGetInt32(list_nth_node(Const, gl, 3 * gi + 1)->constvalue);
+				h->gtype[gi] = DatumGetObjectId(list_nth_node(Const, gl, 3 * gi + 2)->constvalue);
+			}
+		}
+		bm25a_csc_init_cols(h, cs, o->mode);
+		h->hd.nkeys = list_length(keys);
+		if (h->hd.nkeys > 0) {
+			int nk = IndexRelationGetNumberOfKeyAttributes(h->hd.index), ni = Min(IndexRelationGetNumberOfAttributes(h->hd.index) - nk, SIFT_ATTR_MAXCOLS), i = 0;
+			h->keyexpr = palloc(h->hd.nkeys * sizeof(ExprState *));
+			h->keysort = palloc0(h->hd.nkeys * sizeof(SortSupportData));
+			h->keylen = palloc(h->hd.nkeys * sizeof(int16));
+			h->keytype = palloc(h->hd.nkeys * sizeof(Oid));
+			h->keyinclude = palloc(h->hd.nkeys * sizeof(int));
+			h->keybyval = palloc(h->hd.nkeys * sizeof(bool));
+			foreach_ptr(Expr, ke, keys) {
+				Var *v = IsA(ke, Var) ? (Var *) ke : NULL;
+				SortSupport ss = &h->keysort[i];
+				h->keyexpr[i] = ExecInitExpr(ke, &n->ss.ps);
+				h->keytype[i] = exprType((Node *) ke);
+				h->keyinclude[i] = -1;
+				if (v && v->varno == INDEX_VAR && v->varattno > 0 && h->col[v->varattno - 1].kind == COL_VAR)
+					for (int c = 0; c < ni; c++)
+						if (h->hd.index->rd_index->indkey.values[nk + c] == h->col[v->varattno - 1].attno)
+							h->keyinclude[i] = c;
+				get_typlenbyval(h->keytype[i], &h->keylen[i], &h->keybyval[i]);
+				*ss = (SortSupportData) {.ssup_cxt = CurrentMemoryContext, .ssup_collation = DatumGetObjectId(list_nth_node(Const, kops, 3 * i + 1)->constvalue), .ssup_nulls_first = DatumGetBool(list_nth_node(Const, kops, 3 * i + 2)->constvalue)};
+				PrepareSortSupportFromOrderingOp(DatumGetObjectId(list_nth_node(Const, kops, 3 * i)->constvalue), ss);
+				i++;
+			}
+		}
+		foreach_ptr(Plan, ch, cs->custom_plans)
+			n->custom_ps = lappend(n->custom_ps, ExecInitNode(ch, es, ef));
+		if (n->custom_ps)
+			h->hd.bitmap = linitial(n->custom_ps);
+		if (!o->explain_only)
+			PredicateLockRelation(h->hd.heap, es->es_snapshot);
+		*o = (Bm25aCScanPlanInfo){.indexoid = o->indexoid,
+								  .heapoid = o->heapoid,
+								  .mode = o->mode,
+								  .k = o->k,
+								  .late_rows = o->late_rows,
+								  .gate = o->gate,
+								  .gate_to = o->gate_to,
+								  .ties = o->ties,
+								  .group_id = o->group_id,
+								  .secure = o->secure,
+								  .explain_only = o->explain_only,
+								  .nqueries = list_length(h->queries),
+								  .nattrs = h->hd.nattr,
+								  .nsemi = list_length(h->semi) / 4,
+								  .nkeys = h->hd.nkeys,
+								  .ncols = h->hd.ncols,
+								  .ngcols = h->hd.ngcols,
+								  .has_quals = h->hd.quals != NULL,
+								  .has_cuts = h->cuts != NULL,
+								  .has_bitmap = h->hd.bitmap != NULL,
+								  .has_param_attrs = h->hd.has_attr_param};
+		for (int i = 0; i < Min(h->hd.ncols, (int) a->count); i++)
+			((Bm25aColDesc *) a->context)[i] = (Bm25aColDesc) {h->col[i].kind, h->col[i].attno, h->col[i].gidx};
+		a->slot = h;
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_inspect_scan, Bm25PgInspectScan)
+		CScanPg *h = a->scan;
+		*a = (Bm25PgInspectScan){.scan = h, .node = a->node, .context = h->hd.cxt, .temporary = h->hd.tmpcx, .index = h->hd.index, .heap = h->hd.heap, .slot = ((CustomScanState *) a->node)->custom_ps, .flag = h->heap_opened};
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_rescan, Bm25PgRescan)
+		if (((CScanPg *) a->scan)->hd.group_floor)
+			*((CScanPg *) a->scan)->hd.group_floor = -INFINITY;
+		sift_cscan_rescan(a->state);
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_explain_scan, Bm25PgExplainScan)
+		CustomScanState *n = a->node;
+		CScanPg *h = a->scan;
+		ExplainState *es = a->explain;
+		CustomScan *cs = (CustomScan *) n->ss.ps.plan;
+		List *dc = set_deparse_context_plan(es->deparse_cxt, n->ss.ps.plan, a->state), *ks = NIL;
+		int i = 0;
+		if (a->kind == SIFT_MODE_RANKED)
+			foreach_ptr(Node, e, lfourth_node(List, cs->custom_exprs)) {
+				const SortSupportData *k = &h->keysort[i++];
+				ks = lappend(ks, psprintf("%s%s%s", deparse_expression(e, dc, false, false), k->ssup_reverse ? " DESC" : "", k->ssup_nulls_first == k->ssup_reverse ? "" : k->ssup_nulls_first ? " NULLS FIRST" : " NULLS LAST"));
+			}
+		*a = (Bm25PgExplainScan){
+			.node = h->hd.index,
+			.scan = csc_and_text(linitial_node(List, cs->custom_exprs), dc),
+			.state = list_nth_node(List, cs->custom_exprs, 4) != NIL
+					  ? csc_and_text(list_nth_node(List, cs->custom_exprs, 4), dc)
+					  : NULL,
+			.explain = ks,
+			.info = h->hd.plan,
+			.value = RelationGetRelid(h->hd.index),
+			.kind = 0,
+			.count = h->hd.vis_open ? h->vis.heap_checks : 0,
+			.limit = h->hd.vis_open ? h->vis.heap_pages : 0,
+			.keys = (h->hd.bitmap && h->hd.filter) ? h->hd.filter->nsb : 0,
+			.rows = (h->hd.bitmap && h->hd.filter) ? h->hd.filter->exact_pages : 0,
+			.mode = (h->hd.bitmap && h->hd.filter) ? h->hd.filter->lossy_pages : 0,
+			.verbose = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GROUP))->constvalue) != 0,
+			.analyze = h->hd.bitmap != NULL,
+			.costs = es->verbose,
+			.buffers = es->analyze
+		};
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_fill_slot, Bm25PgFillSlot)
+		a->slot = bm25a_csc_fill_slot(a->scan, (float4) a->score, (float4) a->max_score);
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_scan_expression, Bm25PgScanExpression)
+		CScanPg *h = a->scan;
+		ExprContext *ec = h->node->ss.ps.ps_ExprContext;
+		int sub = (int) a->action;
+		if (sub != 0)
+			ResetExprContext(ec);
+		ec->ecxt_scantuple = (sub == 2 && a->valid) ? h->hd.heapslot : bm25a_csc_fill_slot(h, (float4) a->score, (float4) a->max_score);
+		if (sub == 0)
+			a->matched = !h->hd.quals || ExecQual((ExprState *) h->hd.quals, ec);
+		else if (sub == 1)
+			a->matched = ExecQual(h->cuts, ec) && (!a->valid || ExecQual((ExprState *) h->hd.quals, ec));
+		else if (sub == 2)
+			a->matched = ExecQual((ExprState *) h->hd.quals, ec);
+		else
+			a->matched = ExecQual(h->cuts, ec) && ExecQual((ExprState *) h->hd.quals, ec);
+		a->result = !a->matched ? NULL : (sub == 3 && h->node->ss.ps.ps_ProjInfo) ? ExecProject(h->node->ss.ps.ps_ProjInfo) : ec->ecxt_scantuple;
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_count_slot, Bm25PgCountSlot)
+		CScanPg *h = a->scan;
+		TupleTableSlot *sl = h->node->ss.ss_ScanTupleSlot;
+		const SiftGroupCounts *gc = a->counts;
+		int idx = (int) a->index;
+		ExecClearTuple(sl);
+		for (int i = 0; i < h->hd.ncols; i++) {
+			int g = h->col[i].gidx;
+			bool isc = !a->found || h->col[i].kind == COL_COUNT, isn = !isc && ((gc->nulls[idx] >> g) & 1) != 0;
+			sl->tts_isnull[i] = isn;
+			sl->tts_values[i] = isc ? Int64GetDatum(a->found ? gc->counts[idx] : a->count) : isn ? 0 : sift_attr_to_datum(h->gtype[g], gc->keys[(Size) idx * h->hd.ngcols + g]);
+		}
+		a->slot = ExecStoreVirtualTuple(sl);
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_count_tuples, Bm25PgCountTuples)
+		pgstat_count_index_tuples(((CScanPg *) a->scan)->hd.index, a->count);
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_fetch_epq, Bm25PgFetchEpq)
+		CScanPg *h = a->scan;
+		EPQState *epq = h->node->ss.ps.state->es_epq_active;
+		Index rti = ((Scan *) h->node->ss.ps.plan)->scanrelid;
+		TupleTableSlot *test = epq->relsubs_slot[rti - 1];
+		a->found = false;
+		if (!epq->relsubs_done[rti - 1]) {
+			epq->relsubs_done[rti - 1] = true;
+			if (test ? !TupIsNull(test) : EvalPlanQualFetchRowMark(epq, rti, h->hd.heapslot) && !TupIsNull(h->hd.heapslot)) {
+				if (test)
+					ExecCopySlot(h->hd.heapslot, test);
+				a->found = true;
+			}
+		}
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_scan_action, Bm25PgScanAction)
+		int sub = (int) a->action;
+		CScanPg *h = a->scan;
+		if (sub == 0) {
+			MemoryContext old = MemoryContextSwitchTo(h->node->ss.ps.state->es_query_cxt);
+			TIDBitmap *tbm = (TIDBitmap *) MultiExecProcNode((PlanState *) h->hd.bitmap);
+			MemoryContextSwitchTo(old);
+			a->state = sift_filter_build(tbm, (Size) work_mem * 1024, h->hd.cxt);
+			tbm_free(tbm);
+		} else if (sub == 1) {
+			if (a->index < 0) {
+				pgstat_count_index_scan(h->hd.index);
+				sift_quarantine_net(h->hd.index, ((SiftIndexState *) a->state)->dir->meta.flags);
+				a->count = list_length(h->queries);
+			} else {
+				int idx = (int) a->index;
+				a->value = (uint64) ExecEvalExprSwitchContext(list_nth(h->queries, idx), h->node->ss.ps.ps_ExprContext, &a->is_null);
+				a->is_array = h->query_any[idx];
+			}
+		} else if (sub == 2) {
+			int idx = (int) a->index;
+			a->is_null = h->attr_param[idx] != NULL;
+			if (a->is_null) {
+				a->value = (uint64) ExecEvalExprSwitchContext(h->attr_param[idx], h->node->ss.ps.ps_ExprContext, &a->is_array);
+				a->size = h->attr_ptype[idx];
+			}
+		} else if (sub == 3)
+			sift_vis_begin(&h->vis, h->hd.heap, h->node->ss.ps.state->es_snapshot, h->hd.index, (uint32) a->value);
+		else if (sub == 4) {
+			int kind = (int) a->index;
+			if (kind == 9)
+				SIFT_TEST_GATE(sift_test_export_gate, 5);
+			else if (kind == 0)
+				a->count = ((ParallelContext *) a->data)->nworkers;
+			else {
+				CScanPg *hh = a->state;
+				hh->par = (SiftPar) {.sh = a->result, .area = ((CustomScanState *) a->scan)->ss.ps.state->es_query_dsa};
+				a->count = kind != 3 ? ((ParallelContext *) a->data)->nworkers : 0;
+				a->value = kind != 3 ? sift_vis_nblocks(hh->hd.heap) : 0;
+			}
+		} else if (sub == 5)
+			a->is_null = a->index == 0 ? sift_prefetch : (PrefetchBuffer(a->scan, MAIN_FORKNUM, (BlockNumber) a->value), false); else if (sub == 6)
+			a->state = csc_index_text(h);
+		else if (sub == 7) {
+			h->hd.vcb = (bool (*) (void *, ItemPointer, bool, text **)) a->state;
+			h->hd.varg = a->data;
+		}
+BM25_REQUEST_END
+
+BM25_REQUEST_BEGIN(bm25_pg_semi_info, Bm25PgSemiInfo)
+		CScanPg *h = a->scan;
+		EState *es = h->node->ss.ps.state;
+		int i = (int) a->index;
+		List *qs = list_nth(h->semi, 4 * i + 3);
+		*a = (Bm25PgSemiInfo){
+			.scan = h,
+			.estate = es,
+			.snapshot = es->es_snapshot,
+			.context = es->es_query_cxt,
+			.quals = qs,
+			.key = (!contain_mutable_functions((Node *) qs) && !csc_has_param((Node *) qs, NULL))
+								   ? nodeToString(qs)
+								   : NULL,
+			.relid = DatumGetObjectId(((Const *) list_nth(h->semi, 4 * i))->constvalue),
+			.index = 0,
+			.column = DatumGetInt64(((Const *) list_nth(h->semi, 4 * i + 1))->constvalue),
+			.attribute = DatumGetInt64(((Const *) list_nth(h->semi, 4 * i + 2))->constvalue)
+		};
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_semi_begin, Bm25PgSemiBegin)
+		a->scan = sift_table_beginscan(a->heap, a->snapshot, 0, NULL);
+		a->qual = ExecPrepareQual(a->quals, a->estate);
+		a->type_id = TupleDescAttr(RelationGetDescr((Relation) a->heap), (int) a->column - 1)->atttypid;
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_semi_next, Bm25PgSemiNext)
+		a->found = table_scan_getnextslot(a->scan, ForwardScanDirection, a->slot);
+		a->valid = false;
+		if (a->found) {
+			ExprContext *ec = a->context;
+			bool isn = false;
+			ResetExprContext(ec);
+			ec->ecxt_scantuple = a->slot;
+			if (ExecQual(a->qual, ec)) {
+				Datum d = slot_getattr(a->slot, (AttrNumber) a->column, &isn);
+				if (!isn) {
+					a->valid = true;
+					a->index = sift_attr_datum((Oid) a->value, d);
+				}
+			}
+		}
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_semi_end, Bm25PgSemiEnd)
+		table_endscan(a->scan);
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_append_attribute, Bm25PgAppendAttribute)
+		CScanPg *h = a->scan;
+		SiftAttrTest *at = h->hd.attr_ptr;
+		SIFT_REGROW_IN(h->node->ss.ps.state->es_query_cxt, at, (h->hd.nattr + 1) * sizeof(SiftAttrTest));
+		h->hd.attr_ptr = at;
+		at[h->hd.nattr++] = (SiftAttrTest) {.col = (int) a->column, .op = SIFT_AT_IN, .set = a->data, .nset = (int) a->kind};
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_key_action, Bm25PgKeyAction)
+		int sub = (int) a->action;
+		CScanPg *h = a->scan;
+		if (sub == 0) {
+			h->kkey = palloc(h->hd.nkeys * sizeof(Datum));
+			h->knull = palloc(h->hd.nkeys * sizeof(bool));
+			h->hd.kincluded = false;
+			h->kbytes = 0;
+			for (int i = 0; i < h->hd.nkeys; i++)
+				h->hd.kincluded |= h->keyinclude[i] >= 0;
+			*a = (Bm25PgKeyAction){.scan = h, .slot = h->kkey, .key = h->knull, .data = h->keyinclude, .output = h->keytype};
+		} else if (sub == 1) {
+			ExprContext *ec = h->node->ss.ps.ps_ExprContext;
+			MemoryContext old = MemoryContextSwitchTo(ec->ecxt_per_tuple_memory);
+			int i = (int) a->index;
+			h->kkey[i] = ExecEvalExpr(h->keyexpr[i], ec, &h->knull[i]);
+			MemoryContextSwitchTo(old);
+		} else if (sub == 2) {
+			KeyRow *ra = a->key, *rb = a->data;
+			MemoryContext old = MemoryContextSwitchTo(h->node->ss.ps.ps_ExprContext->ecxt_per_tuple_memory);
+			a->index = csc_key_cmp(h, ra ? ra->key : h->kkey, ra ? ra->isnull : h->knull, rb->key, rb->isnull);
+			MemoryContextSwitchTo(old);
+		} else if (sub == 3) {
+			MemoryContext old = MemoryContextSwitchTo(h->hd.kcx);
+			KeyRow *r = palloc(sizeof(KeyRow) + h->hd.nkeys * (sizeof(Datum) + sizeof(bool)));
+			sift_key_to_tid(a->value, &r->tid);
+			r->key = (Datum *) (r + 1);
+			r->isnull = (bool *) (r->key + h->hd.nkeys);
+			for (int i = 0; i < h->hd.nkeys; i++) {
+				r->isnull[i] = h->knull[i];
+				r->key[i] = h->knull[i] ? 0 : datumCopy(h->kkey[i], h->keybyval[i], h->keylen[i]);
+				if (!h->keybyval[i] && !r->isnull[i])
+					h->kbytes += GetMemoryChunkSpace(DatumGetPointer(r->key[i]));
+			}
+			MemoryContextSwitchTo(old);
+			sift_budget_check(a->size * SIFT_KEYED_ROW_BYTES(h->hd.nkeys) + h->kbytes, work_mem, "a search ordered by keys and score", "work_mem", "add a LIMIT, or order by fewer matches");
+			a->context = r;
+		} else if (sub == 4) {
+			KeyRow *r = a->key;
+			for (int i = 0; i < h->hd.nkeys; i++)
+				if (!h->keybyval[i] && !r->isnull[i]) {
+					h->kbytes -= GetMemoryChunkSpace(DatumGetPointer(r->key[i]));
+					pfree(DatumGetPointer(r->key[i]));
+				}
+			pfree(r);
+		} else if (sub == 11) {
+			ItemPointerData tid;
+			float4 sc = 0;
+			if ((a->flag = sift_rank_next(h->hd.rank, &tid, &sc))) {
+				a->value = sift_key_from_tid(&tid);
+				a->score = sc;
+			}
+		}
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_fallback_init, Bm25PgFallbackInit)
+		if (a->action == 1) {
+			CScanPg *h = a->scan;
+			h->hd.heapslot = a->heap_slot;
+			h->loadslot = a->load_slot;
+			h->rowslot = a->row_slot;
+			h->hd.cxt = a->context;
+		} else {
+			CustomScanState *n = a->scan;
+			EState *es = a->heap_slot;
 			CustomScan *cs = (CustomScan *) n->ss.ps.plan;
-			Bm25aCScanPlanInfo *o = a->p[2];
 			CScanPg *h = palloc0(sizeof(CScanPg));
-			int grp = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GROUP))->constvalue);
-			List *flat = list_nth_node(List, cs->custom_private, SIFT_PRIV_ATTR),
-				 *ap = list_length(cs->custom_exprs) > SIFT_EXPR_ATTR_PARAMS
-						   ? list_nth_node(List, cs->custom_exprs, SIFT_EXPR_ATTR_PARAMS)
-						   : NIL,
-				 *keys = lfourth_node(List, cs->custom_exprs),
-				 *kops = list_nth_node(List, cs->custom_private, SIFT_PRIV_KEYOPS);
-			h->node = n;
-			h->hd.vis_ptr = &h->vis;
-			h->hd.par_ptr = &h->par;
-			*o = (Bm25aCScanPlanInfo){
-				.indexoid =
-					DatumGetObjectId(((Const *) list_nth(cs->custom_private, SIFT_PRIV_INDEX_OID))->constvalue),
-				.heapoid =
-					DatumGetObjectId(((Const *) list_nth(cs->custom_private, SIFT_PRIV_HEAP_OID))->constvalue),
-				.mode = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_MODE))->constvalue),
-				.k = DatumGetInt64(((Const *) list_nth(cs->custom_private, SIFT_PRIV_K))->constvalue),
-				.late_rows = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_LATE))->constvalue),
-				.gate = DatumGetFloat8(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GATE))->constvalue),
-				.gate_to = DatumGetFloat8(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GATE_TO))->constvalue),
-				.ties = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_TIES))->constvalue) != 0,
-				.group_id = grp,
-				.secure = list_length(cs->custom_exprs) > SIFT_EXPR_SECURE,
-				.explain_only = (ef & EXEC_FLAG_EXPLAIN_ONLY) != 0};
-			h->queries = ExecInitExprList(linitial_node(List, cs->custom_exprs), &n->ss.ps);
-			h->query_any = palloc(Max(list_length(h->queries), 1) * sizeof(bool));
-			foreach_ptr(Node, qn, linitial_node(List, cs->custom_exprs))
-				h->query_any[foreach_current_index(qn)] = OidIsValid(get_element_type(exprType(qn)));
-			h->hd.quals = o->mode == SIFT_MODE_COUNT ? ExecPrepareQual(list_nth_node(List, cs->custom_private, SIFT_NPRIV), es) : ExecInitQual(lsecond_node(List, cs->custom_exprs), &n->ss.ps);
-			h->cuts = ExecInitQual(list_nth_node(List, cs->custom_exprs, 4), &n->ss.ps);
-			if (flat != NIL) {
-				int nt = list_length(flat) / 5;
-				bool hp = false;
-				SiftAttrTest *at = h->hd.attr_ptr = palloc0(nt * sizeof(SiftAttrTest));
-				h->attr_param = ap != NIL ? palloc0(nt * sizeof(ExprState *)) : NULL;
-				h->attr_ptype = ap != NIL ? palloc0(nt * sizeof(Oid)) : NULL;
-				for (int na = 0; na < nt; na++) {
-					Const *bl = list_nth_node(Const, flat, 5 * na + 3);
-					int pi = (int) DatumGetInt64(list_nth_node(Const, flat, 5 * na + 4)->constvalue);
-					at[na] = (SiftAttrTest){
-						.col = (int) DatumGetInt64(list_nth_node(Const, flat, 5 * na)->constvalue),
-						.op = (int) DatumGetInt64(list_nth_node(Const, flat, 5 * na + 1)->constvalue),
-						.v = DatumGetInt64(list_nth_node(Const, flat, 5 * na + 2)->constvalue)};
-					if (pi >= 0) {
-						Node *pe = list_nth(ap, pi);
-						Oid pt = exprType(pe);
-						h->attr_param[na] = ExecInitExpr((Expr *) pe, &n->ss.ps);
-						h->attr_ptype[na] = (at[na].op == SIFT_AT_IN || at[na].op == SIFT_AT_NOT_IN) ? get_element_type(pt) : pt;
-						hp = true;
-					} else if (!bl->constisnull) {
-						bytea *b = DatumGetByteaPP(bl->constvalue);
-						Size ln = VARSIZE_ANY_EXHDR(b);
-						at[na].nset = (int) (ln / sizeof(int64));
-						at[na].set = memcpy(palloc(ln), VARDATA_ANY(b), ln);
-					}
-				}
-				if (!hp)
-					h->attr_param = NULL;
-				h->hd.has_attr_param = hp;
-				h->hd.nattr = h->hd.nattr_base = nt;
+			List *ds = ExecInitExprList(list_nth_node(List, cs->custom_exprs, 0), &n->ss.ps), *qs = ExecInitExprList(list_nth_node(List, cs->custom_exprs, 1), &n->ss.ps), *sec = list_nth_node(List, cs->custom_exprs, 2);
+			int nc = Max(list_length(ds), 1);
+			bool need_max = false;
+			sift_tupdesc_finalize(a->load_slot);
+			*h = (CScanPg){
+				.hd = {.heap = n->ss.ss_currentRelation,
+					   .quals = ExecInitQual(list_concat_copy(sec, list_nth_node(List, cs->custom_exprs, 3)),
+											 &n->ss.ps)},
+				.node = n,
+				.secure_expr = ExecInitQual(sec, &n->ss.ps),
+				.cuts = ExecInitQual(list_nth_node(List, cs->custom_exprs, 4), &n->ss.ps),
+				.nclause = list_length(ds),
+				.fb_doc = palloc0(nc * sizeof(ExprState *)),
+				.fb_query = palloc0(nc * sizeof(ExprState *)),
+				.fb_any = palloc0(nc * sizeof(bool)),
+				.fb_index = palloc0(nc * sizeof(Oid)),
+				.fb_an = palloc0(nc * sizeof(SiftAnalyzer *)),
+				.fb_q = palloc0(nc * sizeof(SiftQuery *))};
+			for (int i = 0; i < h->nclause; i++) {
+				h->fb_doc[i] = list_nth(ds, i);
+				h->fb_query[i] = list_nth(qs, i);
+				h->fb_any[i] = list_nth_int(linitial(cs->custom_private), i);
+				h->fb_index[i] = list_nth_oid(lsecond(cs->custom_private), i);
 			}
-			h->semi = list_nth_node(List, cs->custom_private, SIFT_PRIV_SEMI);
-			if (grp != 0 && !o->explain_only) {
-				ParamExecData *pe = &es->es_param_exec_vals[grp - 1];
-				if (!DatumGetPointer(pe->value)) {
-					pe->value = PointerGetDatum(MemoryContextAlloc(es->es_query_cxt, sizeof(float4)));
-					*(float4 *) DatumGetPointer(pe->value) = -INFINITY;
-				}
-				h->hd.group_floor = (float4 *) DatumGetPointer(pe->value);
-			}
-			a->i[2] = 0;
-			if (o->k == 0 && !o->explain_only) {
-				List *lm = ExecInitExprList(lthird_node(List, cs->custom_exprs), &n->ss.ps);
-				a->i[2] = list_length(lm);
-				foreach_ptr(ExprState, le, lm)
-					((int64 *) a->p[4])[foreach_current_index(le)] = DatumGetInt64(ExecEvalExprSwitchContext(le, n->ss.ps.ps_ExprContext, &((bool *) a->p[5])[foreach_current_index(le)]));
-			}
-			h->hd.heap = n->ss.ss_currentRelation ? n->ss.ss_currentRelation : (h->heap_opened = true, table_open(o->heapoid, AccessShareLock));
-			h->hd.heap_is_pg_heap = h->hd.heap->rd_rel->relam == HEAP_TABLE_AM_OID;
-			h->hd.index = index_open(o->indexoid, AccessShareLock);
-			h->iinfo = BuildIndexInfo(h->hd.index);
-			h->hd.heapslot = table_slot_create(h->hd.heap, &es->es_tupleTable);
-			h->hd.cxt = sift_mem_allocset_create(es->es_query_cxt, "sift scan");
-			h->hd.tmpcx = sift_mem_allocset_create(es->es_query_cxt, "sift recheck");
-			if (o->mode == SIFT_MODE_COUNT) {
-				List *gl = list_nth_node(List, cs->custom_private, SIFT_NPRIV + 1);
-				h->hd.ngcols = list_length(gl) / 3;
-				for (int gi = 0; gi < h->hd.ngcols; gi++) {
-					h->hd.gcol[gi] = DatumGetInt32(list_nth_node(Const, gl, 3 * gi)->constvalue);
-					h->gattno[gi] = (AttrNumber) DatumGetInt32(list_nth_node(Const, gl, 3 * gi + 1)->constvalue);
-					h->gtype[gi] = DatumGetObjectId(list_nth_node(Const, gl, 3 * gi + 2)->constvalue);
-				}
-			}
-			bm25a_csc_init_cols(h, cs, o->mode);
-			h->hd.nkeys = list_length(keys);
-			if (h->hd.nkeys > 0) {
-				int nk = IndexRelationGetNumberOfKeyAttributes(h->hd.index), ni = Min(IndexRelationGetNumberOfAttributes(h->hd.index) - nk, SIFT_ATTR_MAXCOLS), i = 0;
-				h->keyexpr = palloc(h->hd.nkeys * sizeof(ExprState *));
-				h->keysort = palloc0(h->hd.nkeys * sizeof(SortSupportData));
-				h->keylen = palloc(h->hd.nkeys * sizeof(int16));
-				h->keytype = palloc(h->hd.nkeys * sizeof(Oid));
-				h->keyinclude = palloc(h->hd.nkeys * sizeof(int));
-				h->keybyval = palloc(h->hd.nkeys * sizeof(bool));
-				foreach_ptr(Expr, ke, keys) {
-					Var *v = IsA(ke, Var) ? (Var *) ke : NULL;
-					SortSupport ss = &h->keysort[i];
-					h->keyexpr[i] = ExecInitExpr(ke, &n->ss.ps);
-					h->keytype[i] = exprType((Node *) ke);
-					h->keyinclude[i] = -1;
-					if (v && v->varno == INDEX_VAR && v->varattno > 0 && h->col[v->varattno - 1].kind == COL_VAR)
-						for (int c = 0; c < ni; c++)
-							if (h->hd.index->rd_index->indkey.values[nk + c] == h->col[v->varattno - 1].attno)
-								h->keyinclude[i] = c;
-					get_typlenbyval(h->keytype[i], &h->keylen[i], &h->keybyval[i]);
-					*ss = (SortSupportData) {.ssup_cxt = CurrentMemoryContext, .ssup_collation = DatumGetObjectId(list_nth_node(Const, kops, 3 * i + 1)->constvalue), .ssup_nulls_first = DatumGetBool(list_nth_node(Const, kops, 3 * i + 2)->constvalue)};
-					PrepareSortSupportFromOrderingOp(DatumGetObjectId(list_nth_node(Const, kops, 3 * i)->constvalue), ss);
-					i++;
-				}
-			}
-			foreach_ptr(Plan, ch, cs->custom_plans)
-				n->custom_ps = lappend(n->custom_ps, ExecInitNode(ch, es, ef));
-			if (n->custom_ps)
-				h->hd.bitmap = linitial(n->custom_ps);
-			if (!o->explain_only)
-				PredicateLockRelation(h->hd.heap, es->es_snapshot);
-			*o = (Bm25aCScanPlanInfo){.indexoid = o->indexoid,
-									  .heapoid = o->heapoid,
-									  .mode = o->mode,
-									  .k = o->k,
-									  .late_rows = o->late_rows,
-									  .gate = o->gate,
-									  .gate_to = o->gate_to,
-									  .ties = o->ties,
-									  .group_id = o->group_id,
-									  .secure = o->secure,
-									  .explain_only = o->explain_only,
-									  .nqueries = list_length(h->queries),
-									  .nattrs = h->hd.nattr,
-									  .nsemi = list_length(h->semi) / 4,
-									  .nkeys = h->hd.nkeys,
-									  .ncols = h->hd.ncols,
-									  .ngcols = h->hd.ngcols,
-									  .has_quals = h->hd.quals != NULL,
-									  .has_cuts = h->cuts != NULL,
-									  .has_bitmap = h->hd.bitmap != NULL,
-									  .has_param_attrs = h->hd.has_attr_param};
-			for (int i = 0; i < Min(h->hd.ncols, (int) a->i[1]); i++)
-				((Bm25aColDesc *) a->p[3])[i] = (Bm25aColDesc) {h->col[i].kind, h->col[i].attno, h->col[i].gidx};
-			a->p[6] = h;
-		} else if (op == 1) {
-			CScanPg *h = a->p[0];
-			*a = (Bm25aCall) {.p = {h, a->p[1], h->hd.cxt, h->hd.tmpcx, h->hd.index, h->hd.heap, ((CustomScanState *) a->p[1])->custom_ps}, .b = {h->heap_opened}};
-		} else if (op == 2) {
-			if (((CScanPg *) a->p[0])->hd.group_floor)
-				*((CScanPg *) a->p[0])->hd.group_floor = -INFINITY;
-			sift_cscan_rescan(a->p[1]);
-		} else if (op == 3) {
-			CustomScanState *n = a->p[0];
-			CScanPg *h = a->p[1];
-			ExplainState *es = a->p[3];
-			CustomScan *cs = (CustomScan *) n->ss.ps.plan;
-			List *dc = set_deparse_context_plan(es->deparse_cxt, n->ss.ps.plan, a->p[2]), *ks = NIL;
-			int i = 0;
-			if (a->i[0] == SIFT_MODE_RANKED)
-				foreach_ptr(Node, e, lfourth_node(List, cs->custom_exprs)) {
-					const SortSupportData *k = &h->keysort[i++];
-					ks = lappend(ks, psprintf("%s%s%s", deparse_expression(e, dc, false, false), k->ssup_reverse ? " DESC" : "", k->ssup_nulls_first == k->ssup_reverse ? "" : k->ssup_nulls_first ? " NULLS FIRST" : " NULLS LAST"));
-				}
-			*a = (Bm25aCall){
-				.p = {h->hd.index, csc_and_text(linitial_node(List, cs->custom_exprs), dc),
-					  list_nth_node(List, cs->custom_exprs, 4) != NIL
-						  ? csc_and_text(list_nth_node(List, cs->custom_exprs, 4), dc)
-						  : NULL,
-					  ks, h->hd.plan},
-				.u = {RelationGetRelid(h->hd.index)},
-				.i = {0, h->hd.vis_open ? h->vis.heap_checks : 0, h->hd.vis_open ? h->vis.heap_pages : 0,
-					  (h->hd.bitmap && h->hd.filter) ? h->hd.filter->nsb : 0,
-					  (h->hd.bitmap && h->hd.filter) ? h->hd.filter->exact_pages : 0,
-					  (h->hd.bitmap && h->hd.filter) ? h->hd.filter->lossy_pages : 0},
-				.b = {DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GROUP))->constvalue) != 0,
-					  h->hd.bitmap != NULL, es->verbose, es->analyze},
+			bm25a_csc_init_cols(h, cs, 0);
+			for (int i = 0; i < h->hd.ncols; i++)
+				need_max |= h->col[i].kind == COL_MAX_SCORE;
+			*a = (Bm25PgFallbackInit){
+				.scan = h,
+				.heap_slot = h->hd.heap,
+				.load_slot = &es->es_tupleTable,
+				.row_slot = es->es_query_cxt,
+				.context = es->es_snapshot,
+				.node = (void *) &TTSOpsMinimalTuple,
+				.action = 0,
+				.count = h->nclause,
+				.valid = need_max
 			};
-		} else if (op == 5)
-			a->p[1] = bm25a_csc_fill_slot(a->p[0], (float4) a->f[0], (float4) a->f[1]);
-		else if (op == 10) {
-			CScanPg *h = a->p[0];
-			ExprContext *ec = h->node->ss.ps.ps_ExprContext;
-			int sub = (int) a->i[0];
-			if (sub != 0)
+		}
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_bind_clause, Bm25PgBindClause)
+		if (a->action == -1) {
+			const SiftOptions *o = sift_index_options(a->scan);
+			a->k1 = (float4) o->k1;
+			a->b = (float4) o->b;
+		} else if (a->action == -2) {
+			CScanPg *h = a->scan;
+			h->fb_an[a->index] = a->clause;
+			h->fb_q[a->index] = a->data;
+		} else {
+			CScanPg *h = a->scan;
+			bool isn;
+			Datum d = ExecEvalExprSwitchContext(h->fb_query[a->action], h->node->ss.ps.ps_ExprContext, &isn);
+			*a = (Bm25PgBindClause){.scan = h, .clause = h->hd.cxt, .value = (uint64) d, .type_id = h->fb_index[a->action], .valid = isn, .flag = h->fb_any[a->action]};
+		}
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_fallback_scan, Bm25PgFallbackScan)
+		CScanPg *h = a->scan;
+		int sub = (int) a->action;
+		ExprContext *ec = h->node->ss.ps.ps_ExprContext;
+		a->matched = false;
+		a->slot = NULL;
+		if (sub == 0) {
+			if (a->valid) {
+				MemoryContext old = MemoryContextSwitchTo(h->hd.cxt);
+				h->fb_rows = tuplestore_begin_heap(true, false, work_mem);
+				MemoryContextSwitchTo(old);
+			}
+			h->fb_saved_slot = h->hd.heapslot;
+			h->hd.heapslot = h->loadslot;
+			h->fb_scan = sift_table_beginscan(h->hd.heap, h->node->ss.ps.state->es_snapshot, 0, NULL);
+		} else if (sub == 1) {
+			while (table_scan_getnextslot(h->fb_scan, ForwardScanDirection, h->loadslot)) {
+				CHECK_FOR_INTERRUPTS();
 				ResetExprContext(ec);
-			ec->ecxt_scantuple = (sub == 2 && a->b[0]) ? h->hd.heapslot : bm25a_csc_fill_slot(h, (float4) a->f[0], (float4) a->f[1]);
-			if (sub == 0)
-				a->b[1] = !h->hd.quals || ExecQual((ExprState *) h->hd.quals, ec);
-			else if (sub == 1)
-				a->b[1] = ExecQual(h->cuts, ec) && (!a->b[0] || ExecQual((ExprState *) h->hd.quals, ec));
-			else if (sub == 2)
-				a->b[1] = ExecQual((ExprState *) h->hd.quals, ec);
-			else
-				a->b[1] = ExecQual(h->cuts, ec) && ExecQual((ExprState *) h->hd.quals, ec);
-			a->p[1] = !a->b[1] ? NULL : (sub == 3 && h->node->ss.ps.ps_ProjInfo) ? ExecProject(h->node->ss.ps.ps_ProjInfo) : ec->ecxt_scantuple;
-		} else if (op == 14) {
-			CScanPg *h = a->p[0];
+				ec->ecxt_scantuple = bm25a_csc_fill_slot(h, 0, 0);
+				if (!ExecQual(h->secure_expr, ec))
+					continue;
+				if (a->valid && ExecQual((ExprState *) h->hd.quals, ec)) {
+					ExecClearTuple(h->rowslot);
+					h->rowslot->tts_values[0] = ItemPointerGetDatum(&h->loadslot->tts_tid);
+					h->rowslot->tts_isnull[0] = false;
+					tuplestore_puttupleslot(h->fb_rows, ExecStoreVirtualTuple(h->rowslot));
+				}
+				a->matched = true;
+				break;
+			}
+		} else if (sub == 2) {
+			if (h->fb_scan)
+				table_endscan(h->fb_scan);
+			h->fb_scan = NULL;
+			h->hd.heapslot = h->fb_saved_slot;
+			ExecClearTuple(h->loadslot);
+		} else if (sub == 3) {
+			bool isn;
+			Datum d = ExecEvalExprSwitchContext(h->fb_doc[a->count], ec, &isn);
+			*a = (Bm25PgFallbackScan){.scan = h, .slot = ec->ecxt_per_tuple_memory, .context = h->fb_an[a->count], .value = (uint64) d, .valid = false, .matched = !isn};
+		} else if (sub == 4 && h->fb_rows && tuplestore_gettupleslot(h->fb_rows, true, false, h->rowslot)) {
+			bool isn;
+			ItemPointerData tid = *DatumGetItemPointer(slot_getattr(h->rowslot, 1, &isn));
+			TupleTableSlot *sv = h->hd.heapslot;
+			SIFT_INVARIANT(table_tuple_fetch_row_version(h->hd.heap, &tid, h->node->ss.ps.state->es_snapshot, h->loadslot), "sift: the score scan lost a row it kept");
+			h->hd.heapslot = h->loadslot;
+			ResetExprContext(ec);
+			ec->ecxt_scantuple = bm25a_csc_fill_slot(h, 0, 0);
+			h->hd.heapslot = sv;
+			a->matched = true;
+		} else if (sub == 5 || sub == 7 || sub == 8) {
+			Tuplestorestate *rows = h->fb_rows;
+			if (sub != 5)
+				h->fb_rows = NULL;
+			*a = (Bm25PgFallbackScan){.scan = h, .slot = rows, .context = h->hd.cxt, .data = h->rowslot};
+		} else if (sub == 6) {
 			TupleTableSlot *sl = h->node->ss.ss_ScanTupleSlot;
-			const SiftGroupCounts *gc = a->p[1];
-			int idx = (int) a->i[0];
-			ExecClearTuple(sl);
-			for (int i = 0; i < h->hd.ncols; i++) {
-				int g = h->col[i].gidx;
-				bool isc = !a->b[0] || h->col[i].kind == COL_COUNT, isn = !isc && ((gc->nulls[idx] >> g) & 1) != 0;
-				sl->tts_isnull[i] = isn;
-				sl->tts_values[i] = isc ? Int64GetDatum(a->b[0] ? gc->counts[idx] : a->i[1]) : isn ? 0 : sift_attr_to_datum(h->gtype[g], gc->keys[(Size) idx * h->hd.ngcols + g]);
+			for (int i = 0; i < h->hd.ncols; i++)
+				if (h->col[i].kind == COL_SCORE || h->col[i].kind == COL_MAX_SCORE)
+					sl->tts_values[i] = sift_f4_datum((float4) (h->col[i].kind == COL_SCORE ? a->score : a->max_score));
+			a->slot = (a->matched = ExecQual(h->cuts, ec)) ? sl : NULL;
+		} else if (sub == 9)
+			ec->ecxt_scantuple = bm25a_csc_fill_slot(h, 0, 0);
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_plan_clauses, Bm25PgPlanClauses)
+		RelOptInfo *rel = a->relation;
+		int n = 0;
+		foreach_node(RestrictInfo, ri, (List *) a->clauses) {
+			if (n < (int) a->capacity) {
+				((Index *) a->security_levels)[n] = ri->security_level;
+				((bool *) a->pseudo)[n] = ri->pseudoconstant;
+				((bool *) a->reads_score)[n] = reads_score_of((Node *) ri->clause, rel->relid);
 			}
-			a->p[2] = ExecStoreVirtualTuple(sl);
-		} else if (op == 15)
-			pgstat_count_index_tuples(((CScanPg *) a->p[0])->hd.index, a->i[0]);
-		else if (op == 16) {
-			CScanPg *h = a->p[0];
-			EPQState *epq = h->node->ss.ps.state->es_epq_active;
-			Index rti = ((Scan *) h->node->ss.ps.plan)->scanrelid;
-			TupleTableSlot *test = epq->relsubs_slot[rti - 1];
-			a->b[0] = false;
-			if (!epq->relsubs_done[rti - 1]) {
-				epq->relsubs_done[rti - 1] = true;
-				if (test ? !TupIsNull(test) : EvalPlanQualFetchRowMark(epq, rti, h->hd.heapslot) && !TupIsNull(h->hd.heapslot)) {
-					if (test)
-						ExecCopySlot(h->hd.heapslot, test);
-					a->b[0] = true;
-				}
-			}
-		} else if (op == 20) {
-			int sub = (int) a->i[0];
-			CScanPg *h = a->p[0];
-			if (sub == 0) {
-				MemoryContext old = MemoryContextSwitchTo(h->node->ss.ps.state->es_query_cxt);
-				TIDBitmap *tbm = (TIDBitmap *) MultiExecProcNode((PlanState *) h->hd.bitmap);
-				MemoryContextSwitchTo(old);
-				a->p[1] = sift_filter_build(tbm, (Size) work_mem * 1024, h->hd.cxt);
-				tbm_free(tbm);
-			} else if (sub == 1) {
-				if (a->i[1] < 0) {
-					pgstat_count_index_scan(h->hd.index);
-					sift_quarantine_net(h->hd.index, ((SiftIndexState *) a->p[1])->dir->meta.flags);
-					a->i[2] = list_length(h->queries);
-				} else {
-					int idx = (int) a->i[1];
-					a->u[0] = (uint64) ExecEvalExprSwitchContext(list_nth(h->queries, idx), h->node->ss.ps.ps_ExprContext, &a->b[0]);
-					a->b[1] = h->query_any[idx];
-				}
-			} else if (sub == 2) {
-				int idx = (int) a->i[1];
-				a->b[0] = h->attr_param[idx] != NULL;
-				if (a->b[0]) {
-					a->u[0] = (uint64) ExecEvalExprSwitchContext(h->attr_param[idx], h->node->ss.ps.ps_ExprContext, &a->b[1]);
-					a->u[1] = h->attr_ptype[idx];
-				}
-			} else if (sub == 3)
-				sift_vis_begin(&h->vis, h->hd.heap, h->node->ss.ps.state->es_snapshot, h->hd.index, (uint32) a->u[0]);
-			else if (sub == 4) {
-				int kind = (int) a->i[1];
-				if (kind == 9)
-					SIFT_TEST_GATE(sift_test_export_gate, 5);
-				else if (kind == 0)
-					a->i[2] = ((ParallelContext *) a->p[2])->nworkers;
-				else {
-					CScanPg *hh = a->p[1];
-					hh->par = (SiftPar) {.sh = a->p[3], .area = ((CustomScanState *) a->p[0])->ss.ps.state->es_query_dsa};
-					a->i[2] = kind != 3 ? ((ParallelContext *) a->p[2])->nworkers : 0;
-					a->u[0] = kind != 3 ? sift_vis_nblocks(hh->hd.heap) : 0;
-				}
-			} else if (sub == 5)
-				a->b[0] = a->i[1] == 0 ? sift_prefetch : (PrefetchBuffer(a->p[0], MAIN_FORKNUM, (BlockNumber) a->u[0]), false); else if (sub == 6)
-				a->p[1] = csc_index_text(h);
-			else if (sub == 7) {
-				h->hd.vcb = (bool (*) (void *, ItemPointer, bool, text **)) a->p[1];
-				h->hd.varg = a->p[2];
-			}
+			n++;
 		}
-	} SIFT_HOST_CATCH();
-	return st;
-}
-SiftStatus bm25a_leaf_fb(int op, Bm25aCall *a, SiftErrBuf *err) {
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st) {
-		if (op == 19) {
-			CScanPg *h = a->p[0];
-			EState *es = h->node->ss.ps.state;
-			int i = (int) a->i[0];
-			List *qs = list_nth(h->semi, 4 * i + 3);
-			*a = (Bm25aCall){.p = {h, es, es->es_snapshot, es->es_query_cxt, qs,
-								   (!contain_mutable_functions((Node *) qs) && !csc_has_param((Node *) qs, NULL))
-									   ? nodeToString(qs)
-									   : NULL},
-							 .u = {DatumGetObjectId(((Const *) list_nth(h->semi, 4 * i))->constvalue)},
-							 .i = {0, DatumGetInt64(((Const *) list_nth(h->semi, 4 * i + 1))->constvalue),
-								   DatumGetInt64(((Const *) list_nth(h->semi, 4 * i + 2))->constvalue)}};
-		} else if (op == 31) {
-			a->p[6] = sift_table_beginscan(a->p[0], a->p[5], 0, NULL);
-			a->p[7] = ExecPrepareQual(a->p[1], a->p[2]);
-			a->u[0] = TupleDescAttr(RelationGetDescr((Relation) a->p[0]), (int) a->i[0] - 1)->atttypid;
-		} else if (op == 32) {
-			a->b[0] = table_scan_getnextslot(a->p[0], ForwardScanDirection, a->p[1]);
-			a->b[1] = false;
-			if (a->b[0]) {
-				ExprContext *ec = a->p[2];
-				bool isn = false;
-				ResetExprContext(ec);
-				ec->ecxt_scantuple = a->p[1];
-				if (ExecQual(a->p[3], ec)) {
-					Datum d = slot_getattr(a->p[1], (AttrNumber) a->i[0], &isn);
-					if (!isn) {
-						a->b[1] = true;
-						a->i[1] = sift_attr_datum((Oid) a->u[0], d);
-					}
+		a->count = n;
+		a->security_level = ((PlannerInfo *) a->root)->qual_security_level;
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_inspect_clause, Bm25PgInspectClause)
+		RelOptInfo *rel = a->relation;
+		Node *c = (Node *) list_nth_node(RestrictInfo, a->clauses, (int) a->index)->clause, *doc = NULL, *q = NULL;
+		Oid ix = InvalidOid, *os = NULL;
+		bool ia = false, *fs = NULL, m = fb_match_ops(c, &doc, &q, &ia, &ix);
+		int k = 0;
+		if (m && !OidIsValid(ix) && list_length(rel->indexlist) > 0) {
+			int cap = list_length(rel->indexlist);
+			os = palloc(cap * sizeof(Oid));
+			fs = palloc(cap * sizeof(bool));
+			foreach_node(IndexOptInfo, ii, rel->indexlist)
+				if (!ii->hypothetical && (ii->indpred == NIL || ii->predOK) && sift_index_matches_key(ii, doc)) {
+					os[k] = ii->indexoid;
+					fs[k++] = ii->indpred == NIL;
 				}
-			}
-		} else if (op == 33)
-			table_endscan(a->p[0]);
-		else if (op == 20) {
-			CScanPg *h = a->p[0];
-			SiftAttrTest *at = h->hd.attr_ptr;
-			SIFT_REGROW_IN(h->node->ss.ps.state->es_query_cxt, at, (h->hd.nattr + 1) * sizeof(SiftAttrTest));
-			h->hd.attr_ptr = at;
-			at[h->hd.nattr++] = (SiftAttrTest) {.col = (int) a->i[0], .op = SIFT_AT_IN, .set = a->p[1], .nset = (int) a->i[1]};
-		} else if (op == 21) {
-			int sub = (int) a->i[0];
-			CScanPg *h = a->p[0];
-			if (sub == 0) {
-				h->kkey = palloc(h->hd.nkeys * sizeof(Datum));
-				h->knull = palloc(h->hd.nkeys * sizeof(bool));
-				h->hd.kincluded = false;
-				h->kbytes = 0;
-				for (int i = 0; i < h->hd.nkeys; i++)
-					h->hd.kincluded |= h->keyinclude[i] >= 0;
-				*a = (Bm25aCall) {.p = {h, h->kkey, h->knull, h->keyinclude, h->keytype}};
-			} else if (sub == 1) {
-				ExprContext *ec = h->node->ss.ps.ps_ExprContext;
-				MemoryContext old = MemoryContextSwitchTo(ec->ecxt_per_tuple_memory);
-				int i = (int) a->i[1];
-				h->kkey[i] = ExecEvalExpr(h->keyexpr[i], ec, &h->knull[i]);
-				MemoryContextSwitchTo(old);
-			} else if (sub == 2) {
-				KeyRow *ra = a->p[2], *rb = a->p[3];
-				MemoryContext old = MemoryContextSwitchTo(h->node->ss.ps.ps_ExprContext->ecxt_per_tuple_memory);
-				a->i[1] = csc_key_cmp(h, ra ? ra->key : h->kkey, ra ? ra->isnull : h->knull, rb->key, rb->isnull);
-				MemoryContextSwitchTo(old);
-			} else if (sub == 3) {
-				MemoryContext old = MemoryContextSwitchTo(h->hd.kcx);
-				KeyRow *r = palloc(sizeof(KeyRow) + h->hd.nkeys * (sizeof(Datum) + sizeof(bool)));
-				sift_key_to_tid(a->u[0], &r->tid);
-				r->key = (Datum *) (r + 1);
-				r->isnull = (bool *) (r->key + h->hd.nkeys);
-				for (int i = 0; i < h->hd.nkeys; i++) {
-					r->isnull[i] = h->knull[i];
-					r->key[i] = h->knull[i] ? 0 : datumCopy(h->kkey[i], h->keybyval[i], h->keylen[i]);
-					if (!h->keybyval[i] && !r->isnull[i])
-						h->kbytes += GetMemoryChunkSpace(DatumGetPointer(r->key[i]));
-				}
-				MemoryContextSwitchTo(old);
-				sift_budget_check(a->u[1] * SIFT_KEYED_ROW_BYTES(h->hd.nkeys) + h->kbytes, work_mem, "a search ordered by keys and score", "work_mem", "add a LIMIT, or order by fewer matches");
-				a->p[5] = r;
-			} else if (sub == 4) {
-				KeyRow *r = a->p[2];
-				for (int i = 0; i < h->hd.nkeys; i++)
-					if (!h->keybyval[i] && !r->isnull[i]) {
-						h->kbytes -= GetMemoryChunkSpace(DatumGetPointer(r->key[i]));
-						pfree(DatumGetPointer(r->key[i]));
-					}
-				pfree(r);
-			} else if (sub == 11) {
-				ItemPointerData tid;
-				float4 sc = 0;
-				if ((a->b[0] = sift_rank_next(h->hd.rank, &tid, &sc))) {
-					a->u[0] = sift_key_from_tid(&tid);
-					a->f[0] = sc;
-				}
-			}
-		} else if (op == 24) {
-			if (a->i[0] == 1) {
-				CScanPg *h = a->p[0];
-				h->hd.heapslot = a->p[1];
-				h->loadslot = a->p[2];
-				h->rowslot = a->p[3];
-				h->hd.cxt = a->p[4];
-			} else {
-				CustomScanState *n = a->p[0];
-				EState *es = a->p[1];
-				CustomScan *cs = (CustomScan *) n->ss.ps.plan;
-				CScanPg *h = palloc0(sizeof(CScanPg));
-				List *ds = ExecInitExprList(list_nth_node(List, cs->custom_exprs, 0), &n->ss.ps), *qs = ExecInitExprList(list_nth_node(List, cs->custom_exprs, 1), &n->ss.ps), *sec = list_nth_node(List, cs->custom_exprs, 2);
-				int nc = Max(list_length(ds), 1);
-				bool need_max = false;
-				sift_tupdesc_finalize(a->p[2]);
-				*h = (CScanPg){
-					.hd = {.heap = n->ss.ss_currentRelation,
-						   .quals = ExecInitQual(list_concat_copy(sec, list_nth_node(List, cs->custom_exprs, 3)),
-												 &n->ss.ps)},
-					.node = n,
-					.secure_expr = ExecInitQual(sec, &n->ss.ps),
-					.cuts = ExecInitQual(list_nth_node(List, cs->custom_exprs, 4), &n->ss.ps),
-					.nclause = list_length(ds),
-					.fb_doc = palloc0(nc * sizeof(ExprState *)),
-					.fb_query = palloc0(nc * sizeof(ExprState *)),
-					.fb_any = palloc0(nc * sizeof(bool)),
-					.fb_index = palloc0(nc * sizeof(Oid)),
-					.fb_an = palloc0(nc * sizeof(SiftAnalyzer *)),
-					.fb_q = palloc0(nc * sizeof(SiftQuery *))};
-				for (int i = 0; i < h->nclause; i++) {
-					h->fb_doc[i] = list_nth(ds, i);
-					h->fb_query[i] = list_nth(qs, i);
-					h->fb_any[i] = list_nth_int(linitial(cs->custom_private), i);
-					h->fb_index[i] = list_nth_oid(lsecond(cs->custom_private), i);
-				}
-				bm25a_csc_init_cols(h, cs, 0);
-				for (int i = 0; i < h->hd.ncols; i++)
-					need_max |= h->col[i].kind == COL_MAX_SCORE;
-				*a = (Bm25aCall) {.p = {h, h->hd.heap, &es->es_tupleTable, es->es_query_cxt, es->es_snapshot, (void *) &TTSOpsMinimalTuple}, .i = {0, h->nclause}, .b = {need_max}};
-			}
-		} else if (op == 25) {
-			if (a->i[0] == -1) {
-				const SiftOptions *o = sift_index_options(a->p[0]);
-				a->f[0] = (float4) o->k1;
-				a->f[1] = (float4) o->b;
-			} else if (a->i[0] == -2) {
-				CScanPg *h = a->p[0];
-				h->fb_an[a->i[1]] = a->p[1];
-				h->fb_q[a->i[1]] = a->p[2];
-			} else {
-				CScanPg *h = a->p[0];
-				bool isn;
-				Datum d = ExecEvalExprSwitchContext(h->fb_query[a->i[0]], h->node->ss.ps.ps_ExprContext, &isn);
-				*a = (Bm25aCall) {.p = {h, h->hd.cxt}, .u = {(uint64) d, h->fb_index[a->i[0]]}, .b = {isn, h->fb_any[a->i[0]]}};
-			}
-		} else if (op == 26) {
-			CScanPg *h = a->p[0];
-			int sub = (int) a->i[0];
-			ExprContext *ec = h->node->ss.ps.ps_ExprContext;
-			a->b[1] = false;
-			a->p[1] = NULL;
-			if (sub == 0) {
-				if (a->b[0]) {
-					MemoryContext old = MemoryContextSwitchTo(h->hd.cxt);
-					h->fb_rows = tuplestore_begin_heap(true, false, work_mem);
-					MemoryContextSwitchTo(old);
-				}
-				h->fb_saved_slot = h->hd.heapslot;
-				h->hd.heapslot = h->loadslot;
-				h->fb_scan = sift_table_beginscan(h->hd.heap, h->node->ss.ps.state->es_snapshot, 0, NULL);
-			} else if (sub == 1) {
-				while (table_scan_getnextslot(h->fb_scan, ForwardScanDirection, h->loadslot)) {
-					CHECK_FOR_INTERRUPTS();
-					ResetExprContext(ec);
-					ec->ecxt_scantuple = bm25a_csc_fill_slot(h, 0, 0);
-					if (!ExecQual(h->secure_expr, ec))
-						continue;
-					if (a->b[0] && ExecQual((ExprState *) h->hd.quals, ec)) {
-						ExecClearTuple(h->rowslot);
-						h->rowslot->tts_values[0] = ItemPointerGetDatum(&h->loadslot->tts_tid);
-						h->rowslot->tts_isnull[0] = false;
-						tuplestore_puttupleslot(h->fb_rows, ExecStoreVirtualTuple(h->rowslot));
-					}
-					a->b[1] = true;
-					break;
-				}
-			} else if (sub == 2) {
-				if (h->fb_scan)
-					table_endscan(h->fb_scan);
-				h->fb_scan = NULL;
-				h->hd.heapslot = h->fb_saved_slot;
-				ExecClearTuple(h->loadslot);
-			} else if (sub == 3) {
-				bool isn;
-				Datum d = ExecEvalExprSwitchContext(h->fb_doc[a->i[1]], ec, &isn);
-				*a = (Bm25aCall) {.p = {h, ec->ecxt_per_tuple_memory, h->fb_an[a->i[1]]}, .u = {(uint64) d}, .b = {false, !isn}};
-			} else if (sub == 4 && h->fb_rows && tuplestore_gettupleslot(h->fb_rows, true, false, h->rowslot)) {
-				bool isn;
-				ItemPointerData tid = *DatumGetItemPointer(slot_getattr(h->rowslot, 1, &isn));
-				TupleTableSlot *sv = h->hd.heapslot;
-				SIFT_INVARIANT(table_tuple_fetch_row_version(h->hd.heap, &tid, h->node->ss.ps.state->es_snapshot, h->loadslot), "sift: the score scan lost a row it kept");
-				h->hd.heapslot = h->loadslot;
-				ResetExprContext(ec);
-				ec->ecxt_scantuple = bm25a_csc_fill_slot(h, 0, 0);
-				h->hd.heapslot = sv;
-				a->b[1] = true;
-			} else if (sub == 5 || sub == 7 || sub == 8) {
-				Tuplestorestate *rows = h->fb_rows;
-				if (sub != 5)
-					h->fb_rows = NULL;
-				*a = (Bm25aCall) {.p = {h, rows, h->hd.cxt, h->rowslot}};
-			} else if (sub == 6) {
-				TupleTableSlot *sl = h->node->ss.ss_ScanTupleSlot;
-				for (int i = 0; i < h->hd.ncols; i++)
-					if (h->col[i].kind == COL_SCORE || h->col[i].kind == COL_MAX_SCORE)
-						sl->tts_values[i] = sift_f4_datum((float4) a->f[h->col[i].kind == COL_SCORE ? 0 : 1]);
-				a->p[1] = (a->b[1] = ExecQual(h->cuts, ec)) ? sl : NULL;
-			} else if (sub == 9)
-				ec->ecxt_scantuple = bm25a_csc_fill_slot(h, 0, 0);
-		} else if (op == 27) {
-			RelOptInfo *rel = a->p[1];
-			int n = 0;
-			foreach_node(RestrictInfo, ri, (List *) a->p[4]) {
-				if (n < (int) a->i[0]) {
-					((Index *) a->p[5])[n] = ri->security_level;
-					((bool *) a->p[6])[n] = ri->pseudoconstant;
-					((bool *) a->p[7])[n] = reads_score_of((Node *) ri->clause, rel->relid);
-				}
-				n++;
-			}
-			a->i[1] = n;
-			a->u[0] = ((PlannerInfo *) a->p[0])->qual_security_level;
-		} else if (op == 28) {
-			RelOptInfo *rel = a->p[0];
-			Node *c = (Node *) list_nth_node(RestrictInfo, a->p[1], (int) a->i[0])->clause, *doc = NULL, *q = NULL;
-			Oid ix = InvalidOid, *os = NULL;
-			bool ia = false, *fs = NULL, m = fb_match_ops(c, &doc, &q, &ia, &ix);
-			int k = 0;
-			if (m && !OidIsValid(ix) && list_length(rel->indexlist) > 0) {
-				int cap = list_length(rel->indexlist);
-				os = palloc(cap * sizeof(Oid));
-				fs = palloc(cap * sizeof(bool));
-				foreach_node(IndexOptInfo, ii, rel->indexlist)
-					if (!ii->hypothetical && (ii->indpred == NIL || ii->predOK) && sift_index_matches_key(ii, doc)) {
-						os[k] = ii->indexoid;
-						fs[k++] = ii->indpred == NIL;
-					}
-			}
-			*a = (Bm25aCall) {.p = {rel, a->p[1], c, doc, q, os, fs}, .u = {ix}, .i = {0, k}, .b = {m, ia}};
-		} else if (op == 35) {
-			RelOptInfo *rel = a->p[1];
-			ScoreRefs refs = {rel->relid, score_exprs(a->p[0], rel)};
-			score_walker(a->p[6], &refs);
-			*a = (Bm25aCall) {.p = {0, 0, 0, 0, rel->reltarget->exprs, refs.found}, .i = {rel->relid}};
-		} else if (op == 36) {
-			CustomScan *cs = makeNode(CustomScan);
-			*cs = (CustomScan){
-				.scan = {.plan = {.type = T_CustomScan, .targetlist = score_outputs(a->p[0], a->p[1], a->p[3])},
-						 .scanrelid = ((RelOptInfo *) a->p[1])->relid},
-				.flags = ((CustomPath *) a->p[2])->flags,
-				.custom_scan_tlist = a->p[4],
-				.custom_private = list_make2(a->p[5], a->p[6]),
-				.methods = &sift_fallback_plan_methods};
-			a->p[0] = &cs->scan.plan;
-		} else if (op == 37)
-			((CustomScan *) a->p[0])->custom_exprs = list_make5(a->p[1], a->p[2], a->p[3], a->p[4], a->p[5]);
-		else if (op == 29) {
-			RelOptInfo *rel = a->p[1];
-			Path seq = {.parent = rel, .pathtarget = rel->reltarget};
-			double ct = cpu_tuple_cost;
-			cost_seqscan(&seq, a->p[0], rel, NULL);
-			*a = (Bm25aCall) {.f = {seq.total_cost, rel->tuples, rel->rows, cpu_operator_cost}};
-			memcpy(&a->u[0], &ct, sizeof(double));
-		} else if (op == 30) {
-			RelOptInfo *rel = a->p[0];
-			CustomPath *cp = makeNode(CustomPath);
-			*cp = (CustomPath){.path = {.type = T_CustomPath,
-										.pathtype = T_CustomScan,
-										.parent = rel,
-										.pathtarget = rel->reltarget,
-										.rows = rel->rows,
-										.startup_cost = a->f[0],
-										.total_cost = a->f[1]},
-							   .flags = CUSTOMPATH_SUPPORT_PROJECTION,
-							   .methods = &sift_fallback_path_methods};
-			rel->pathlist = list_make1(cp);
-			rel->partial_pathlist = NIL;
 		}
-	} SIFT_HOST_CATCH();
-	return st;
-}
+		*a = (Bm25PgInspectClause){.relation = rel, .clauses = a->clauses, .document = c, .query = doc, .expression = q, .args = os, .output = fs, .oid = ix, .index = 0, .kind = k, .valid = m, .flag = ia};
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_score_references, Bm25PgScoreReferences)
+		RelOptInfo *rel = a->relation;
+		ScoreRefs refs = {rel->relid, score_exprs(a->root, rel)};
+		score_walker(a->node, &refs);
+		*a = (Bm25PgScoreReferences){.root = 0, .relation = 0, .target = 0, .expressions = 0, .refs = rel->reltarget->exprs, .output = refs.found, .count = rel->relid};
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_make_scan, Bm25PgMakeScan)
+		CustomScan *cs = makeNode(CustomScan);
+		*cs = (CustomScan){
+			.scan = {.plan = {.type = T_CustomScan, .targetlist = score_outputs(a->root, a->relation, a->clauses)},
+					 .scanrelid = ((RelOptInfo *) a->relation)->relid},
+			.flags = ((CustomPath *) a->target)->flags,
+			.custom_scan_tlist = a->expressions,
+			.custom_private = list_make2(a->scan, a->output),
+			.methods = &sift_fallback_plan_methods};
+		a->root = &cs->scan.plan;
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_set_expressions, Bm25PgSetExpressions)
+		((CustomScan *) a->scan)->custom_exprs = list_make5(a->keys, a->queries, a->weights, a->filters, a->scores);
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_cost_scan, Bm25PgCostScan)
+		RelOptInfo *rel = a->relation;
+		Path seq = {.parent = rel, .pathtarget = rel->reltarget};
+		double ct = cpu_tuple_cost;
+		cost_seqscan(&seq, a->root, rel, NULL);
+		*a = (Bm25PgCostScan){.total_cost = seq.total_cost, .tuples = rel->tuples, .rows = rel->rows, .operator_cost = cpu_operator_cost};
+		memcpy(&a->tuple_cost_bits, &ct, sizeof(double));
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_publish_path, Bm25PgPublishPath)
+		RelOptInfo *rel = a->relation;
+		CustomPath *cp = makeNode(CustomPath);
+		*cp = (CustomPath){.path = {.type = T_CustomPath,
+									.pathtype = T_CustomScan,
+									.parent = rel,
+									.pathtarget = rel->reltarget,
+									.rows = rel->rows,
+									.startup_cost = a->startup,
+									.total_cost = a->total},
+						   .flags = CUSTOMPATH_SUPPORT_PROJECTION,
+						   .methods = &sift_fallback_path_methods};
+		rel->pathlist = list_make1(cp);
+		rel->partial_pathlist = NIL;
+BM25_REQUEST_END

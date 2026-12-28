@@ -121,7 +121,7 @@ pub unsafe fn sift_rs_part_blocked_read_slice(
     dir: *mut CSecBlockDir,
     mut off: u64,
     mut len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (sr, dr) = (&*sec, &mut *dir);
@@ -215,7 +215,7 @@ pub unsafe fn sift_rs_part_check_blocked_section(
             }
             Ok(())
         })();
-        pg_free(dir.cast::<c_void>());
+        pg_free(dir.cast::<u8>());
         res
     }
 }
@@ -276,7 +276,7 @@ pub unsafe fn sift_rs_part_decompress_section(
 pub unsafe fn sift_rs_part_decompress_prefix(
     sec: *const CSecDirEntry,
     stored: *const c_char,
-    dst: *mut c_void,
+    dst: *mut u8,
     len: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

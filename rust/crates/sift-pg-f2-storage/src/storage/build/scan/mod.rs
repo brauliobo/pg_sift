@@ -26,8 +26,10 @@ use crate::f2::storage::cube::scope::sift_scope_router_wants_part;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::f2::storage::part::prune::{CF2TimeWin, sift_f2_part_overlaps};
 use crate::f2::storage::part::pull_prune::sift_f2_time_window_clean_flags;
-use crate::host::{sift_f2_entry_meets_keys, sift_f2_undecided};
-use crate::host::{sift_f2_scan_bridge_part_skip, sift_f2_scan_tid_part_skip};
+use crate::host::{
+    sift_f2_entry_meets_keys, sift_f2_scan_bridge_part_skip, sift_f2_scan_tid_part_skip,
+    sift_f2_undecided,
+};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -499,7 +501,7 @@ pub unsafe extern "C" fn sift_f2_part_wanted(
 pub unsafe extern "C" fn sift_f2_select_entry(
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
-    keys: *const c_void,
+    keys: *const sift_abi::handles::SiftF2KeySet,
     time: *const CF2TimeWin,
     win: *mut CF2TimeWin,
 ) -> bool {
@@ -513,10 +515,10 @@ pub unsafe extern "C" fn sift_f2_select_entry(
         sift_f2_entry_meets_keys(e.cast(), keys.cast())
     }
 }
-pub unsafe extern "C" fn sift_f2_scan_count(scan: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_scan_count(scan: *mut sift_abi::HostIndexScan) {
     run_pg(ptr::null_mut(), || {
         let mut op = CScanOp {
-            p0: scan,
+            p0: scan.cast(),
             ..Default::default()
         };
         pg_op(36, &mut op)
@@ -539,9 +541,9 @@ pub unsafe extern "C" fn sift_f2_scan_plan_get(
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_storage_storage_build_scan: sift_pg_base::FnTable<5> =
     sift_pg_base::FnTable([
-        exec_gran::part_open as *const ::core::ffi::c_void,
-        exec_gran::part_open_slot as *const ::core::ffi::c_void,
-        exec_gran::scan_span as *const ::core::ffi::c_void,
-        exec_walk::scan_slab as *const ::core::ffi::c_void,
-        exec_walk::sift_f2_scan_collect as *const ::core::ffi::c_void,
+        exec_gran::part_open as *const (),
+        exec_gran::part_open_slot as *const (),
+        exec_gran::scan_span as *const (),
+        exec_walk::scan_slab as *const (),
+        exec_walk::sift_f2_scan_collect as *const (),
     ]);

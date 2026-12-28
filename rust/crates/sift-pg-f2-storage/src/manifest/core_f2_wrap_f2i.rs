@@ -56,7 +56,7 @@ pub(crate) unsafe fn sift_f2i_pg_visit_cb_try(
         out_more,
     }: SiftF2iPgVisitCbTryArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2Partition; p5: arg, p4: parts.cast_mut(), p3: tail.cast_mut(), p2: e.cast_mut(), p1: rel, p0: (visit as usize) as *mut c_void, i0: i64::from(nparts));
+    let mut a = pg_leaf!(Cf2Partition; p5: arg, p4: parts.cast_mut(), p3: tail.cast_mut(), p2: e.cast_mut(), p1: rel, callback: Some(visit), i0: i64::from(nparts));
     let st = unsafe { a.try_call() };
     *out_more = st.is_ok() && a.b0;
     st
@@ -186,7 +186,11 @@ pub(crate) unsafe fn sift_f2i_pg_pdel_idx_build_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2PendingIndex; p0: tids.cast_mut(), i0: i64::from(n));
     let st = unsafe { a.try_call() };
-    *out_px = if st.is_ok() { a.p1 } else { ptr::null_mut() };
+    *out_px = if st.is_ok() {
+        a.p1.cast()
+    } else {
+        ptr::null_mut()
+    };
     st
 }
 #[inline]
@@ -321,7 +325,7 @@ unsafe fn part_dirty_granules_rs(
             if !tix.is_null() && sa.u0 == u64::from(ng) * 24 {
                 for g in 0..ng as usize {
                     if (bits[g >> 6] & (1u64 << (g & 63))) == 0
-                        && sift_pdel_idx_may_hit_granule(pend_px, tix.add(g * 24).cast())
+                        && sift_pdel_idx_may_hit_granule(pend_px.cast(), tix.add(g * 24).cast())
                     {
                         bits[g >> 6] |= 1u64 << (g & 63);
                     }
@@ -424,7 +428,7 @@ pub(crate) unsafe fn sift_f2i_pg_fill_status_row_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut a = Cf2Status {
         p1: f.cast_mut().cast(),
-        p0: row,
+        p0: row.cast(),
     };
     unsafe { a.try_call() }
 }

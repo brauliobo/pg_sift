@@ -4,8 +4,8 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
 /* ---- 5. compact/outputs.c ---- */
-pub unsafe fn sift_compact_output_row_cap(mem: *const c_void) -> c_int {
-    unsafe { sift_f2d_compact_output_row_cap(mem) }
+pub unsafe fn sift_compact_output_row_cap(mem: *const u8) -> c_int {
+    unsafe { sift_f2d_compact_output_row_cap(mem.cast()) }
 }
 pub unsafe fn sift_compact_open_input(
     p_0: *mut sift_abi::HostRel,
@@ -27,8 +27,12 @@ pub unsafe fn sift_rs_compact_open_input(
     part_out: *mut *mut sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_f2d_compact_open_input_raw_try(rel, d, part_id, cx, part_out, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    let st = unsafe {
+        sift_f2d_compact_open_input_raw_try(rel, d.cast(), part_id, cx, part_out, &mut eb)
+    };
+    if st != SiftStatus::Ok {
+        return Err(crate::storage::common::err_from_buf(st, &eb));
+    }
     Ok(())
 }
 pub unsafe fn sift_compact_adopt_part_dicts(
@@ -234,7 +238,7 @@ pub unsafe fn sift_compact_drop_dead_outputs(
     out: *mut u8,
     nout: *mut c_int,
     from: c_int,
-    es: *mut c_void,
+    es: *mut CSiftEpochSink,
 ) {
     unsafe {
         let (n, esr) = (*nout, &*es.cast::<CSiftEpochSink>());
@@ -289,7 +293,7 @@ unsafe fn can_join_entries(a: *const u8, b: *const u8) -> bool {
         ar.key_hi == br.key_lo
     }
 }
-pub unsafe fn sift_compact_neighbours_due(mr: *const c_void) -> bool {
+pub unsafe fn sift_compact_neighbours_due(mr: *const CSiftManifestRead) -> bool {
     unsafe {
         let mrr = &*mr.cast::<CSiftManifestRead>();
         let (ents, n) = (mrr.entries, mrr.n);
@@ -516,7 +520,7 @@ pub unsafe fn sift_rs_compact_join_parts(
                 at_in: at,
                 n,
                 spec_p: spec,
-                cut_p: cut,
+                cut_p: cut.cast(),
                 bounds_hold,
                 horizon,
                 keep_level,

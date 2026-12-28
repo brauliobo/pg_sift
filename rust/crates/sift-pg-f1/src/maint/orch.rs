@@ -101,7 +101,7 @@ pub(crate) unsafe extern "C" fn sift_rs_mw_free(w: *mut c_void) {
     }
 }
 pub(crate) unsafe fn sift_rs_mw_take(
-    w: *mut c_void,
+    w: *mut MergeWindowRs,
     out: &mut *mut SiftColBatchC,
 ) -> Result<(), SiftError> {
     let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
@@ -110,7 +110,7 @@ pub(crate) unsafe fn sift_rs_mw_take(
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_mw_add(
-    w: *mut c_void,
+    w: *mut MergeWindowRs,
     b: *mut SiftColBatchC,
     sb: u32,
 ) -> Result<(), SiftError> {
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_rs_mw_add(
     }
 }
 pub(crate) unsafe fn sift_rs_mw_rows(
-    w: *mut c_void,
+    w: *mut MergeWindowRs,
     sb: u32,
     out: &mut *mut SiftColBatchC,
 ) -> Result<(), SiftError> {
@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_rs_mw_discard(w: *mut c_void, b: *mut SiftColBatchC) {
 pub(crate) unsafe fn sift_rs_mw_peak(w: *const c_void) -> usize {
     unsafe { (*w.cast::<MergeWindowRs>()).peak }
 }
-pub(crate) unsafe fn sift_rs_mw_context(w: *const c_void) -> *mut HostMemCtx {
+pub(crate) unsafe fn sift_rs_mw_context(w: *const MergeWindowRs) -> *mut HostMemCtx {
     unsafe { (*w.cast::<MergeWindowRs>()).cx }
 }
 pub(crate) unsafe fn sift_rs_maint_keycut_spans(

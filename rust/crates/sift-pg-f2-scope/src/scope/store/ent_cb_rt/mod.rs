@@ -1,4 +1,5 @@
-use sift_pg_base::zero::FromZeros;
+#![allow(private_interfaces)]
+use sift_abi::handles::SiftScopeDictMap;
 mod entity_strides;
 pub(crate) use self::entity_strides::*;
 pub(super) use super::absorb::{sift_f2s_absorbed_count, sift_f2s_view_counts_cells};
@@ -64,7 +65,7 @@ unsafe fn sift_scube_add_rows(
     r: *const CScopeRowsFull,
     sel: *const u16,
     n: u32,
-    map: *const c_void,
+    map: *const SiftScopeDictMap,
     cuts: *const [f64; 2],
 ) {
     unsafe {
@@ -350,7 +351,7 @@ unsafe extern "C" fn src_tail_ring(
         let mut g = 0u32;
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         with_reset_gcx(p_ptr, || {
-            let mut r: CScopeRowsFull = FromZeros::new_zeroed();
+            let mut r: CScopeRowsFull = core::mem::zeroed();
             r.want_extra = if ring > 0 { 1u8 << (ring - 1) } else { 0 };
             let has_last = *parts_field::<bool>(p_ptr, OFF_PARTS_HAS_LAST_GIDX);
             let last_g = *parts_field::<u32>(p_ptr, OFF_PARTS_LAST_GIDX);
@@ -414,7 +415,7 @@ pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut 
         let has_m = parts_field::<bool>(p_ptr, OFF_PARTS_HAS_MEM_GIDX);
         let mem_g = parts_field::<u32>(p_ptr, OFF_PARTS_MEM_GIDX);
         if !*has_m || *mem_g != gidx {
-            let mut r: CScopeRowsFull = FromZeros::new_zeroed();
+            let mut r: CScopeRowsFull = core::mem::zeroed();
             with_reset_child_cx(p_ptr, OFF_PARTS_MEM_CX, c"sift scope member", || {
                 decode_sel(crate::scope::store::ent_rt::DecodeSelArgs {
                     p_ptr,
@@ -460,13 +461,13 @@ pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut 
 pub(crate) unsafe fn sift_f2s_source(p: *mut CScopeParts) -> CScopeGranSourceFull {
     CScopeGranSourceFull {
         arg: p.cast(),
-        head: src_head as *const c_void,
-        cube: src_cube as *const c_void,
-        tail_ring: src_tail_ring as *const c_void,
-        rows: src_rows as *const c_void,
-        runs: src_runs as *const c_void,
-        member_mask: sift_f2s_member_mask as *const c_void,
-        part_preagg: sift_f2s_part_preagg as *const c_void,
+        head: (src_head as *const u8).cast(),
+        cube: (src_cube as *const u8).cast(),
+        tail_ring: (src_tail_ring as *const u8).cast(),
+        rows: (src_rows as *const u8).cast(),
+        runs: (src_runs as *const u8).cast(),
+        member_mask: (sift_f2s_member_mask as *const u8).cast(),
+        part_preagg: (sift_f2s_part_preagg as *const u8).cast(),
     }
 }
 unsafe extern "C" fn ent_live(arg: *mut c_void, gidx: u32, row: u32) -> bool {
@@ -537,7 +538,7 @@ pub(crate) unsafe extern "C" fn ent_owns_count(
         }
         let mut owners = 0u32;
         pg_rs_call((*p_ptr).rel, |eb| {
-            let mut it = SiftScopeOwnersC::default();
+            let mut it: SiftScopeOwnersC = core::mem::zeroed();
             crate::try_status!(sift_rs_f2a_spm_owners(pm_ptr, member, &mut it, eb));
             if it.end - it.pos <= u64::from(nkeys) {
                 while !(semi && owners > 0) {

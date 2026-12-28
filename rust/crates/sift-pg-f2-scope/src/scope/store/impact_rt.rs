@@ -78,10 +78,10 @@ unsafe fn plan_base_impact(
     unsafe {
         let (mut delta_only, mut bloom) = (false, 0u64);
         crate::try_status!(sift_pg_cur_delta_and_bloom(
-            base,
+            base.cast(),
             index,
             core::ptr::from_ref(meta).cast(),
-            plan_ptr,
+            plan_ptr.cast(),
             &mut delta_only,
             &mut bloom,
             err,
@@ -90,7 +90,7 @@ unsafe fn plan_base_impact(
             (*out).delta_only_exempt = true;
             return SiftStatus::Ok;
         }
-        crate::try_status!(sift_pg_plan_ensure_inputs(base, &mut plan_ptr, err));
+        crate::try_status!(sift_pg_plan_ensure_inputs(base.cast(), &mut plan_ptr, err));
         let plan = &*plan_ptr.cast::<PlanSnapshotPrefixC>();
         let mr = ManifestReadC {
             entries: plan.partitions,
@@ -110,7 +110,7 @@ unsafe fn plan_base_impact(
         let (mut have_handoff, mut extra_gens, mut nextra) = (false, ptr::null_mut(), 0u32);
         if diff.nretired > 0 {
             let st = sift_pg_cur_lineage_handoff_extra(SiftPgCurLineageHandoffExtraArgs {
-                base,
+                base: base.cast(),
                 meta: core::ptr::from_ref(meta).cast(),
                 diff: &diff,
                 bloom,
@@ -171,7 +171,7 @@ unsafe fn plan_base_impact(
                     continue;
                 }
                 let mut dg = 0u32;
-                let st = sift_pg_dv_refresh_dirty(base, &mut pd, ng, &mut dg, err);
+                let st = sift_pg_dv_refresh_dirty(base.cast(), &mut pd, ng, &mut dg, err);
                 if st != SiftStatus::Ok {
                     if !diff.retired.is_null() {
                         sift_host_free(diff.retired);

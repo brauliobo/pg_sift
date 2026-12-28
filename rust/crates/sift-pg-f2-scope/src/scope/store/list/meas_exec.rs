@@ -3,7 +3,6 @@ use crate::scope::store::state::CSiftScopeListMeasure;
 use crate::shared::SiftMeasMaskC;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::list_meas::{
     EnumCandSet, InferredListMeasure, LIST_ENUM_MAX, LIST_MAX, LIST_VAL_BYTES, ListColMeta,
     ListInferHost, ListMeasureMeta, P1ListColSummary, find_list_slot_owner, infer_lists_from_p1,
@@ -198,16 +197,18 @@ pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
         let mut p1 = Vec::with_capacity(p1_cols.len());
         for c in p1_cols {
             let dn = c.dict_n as usize;
-            let (freqs, strs, lens) = (
-                opt_slice(c.dict_freq, dn),
-                opt_slice(c.dict_str, dn),
-                opt_slice(c.dict_len, dn),
-            );
+            let (freqs, strs, lens) = {
+                (
+                    opt_slice(c.dict_freq, dn),
+                    opt_slice(c.dict_str, dn),
+                    opt_slice(c.dict_len, dn),
+                )
+            };
             let mut active = Vec::new();
             if !c.dict_overflow && dn > 0 && dn <= 4 {
                 for i in 0..dn {
                     if freqs[i] > 0 {
-                        let bytes = opt_slice(strs[i].cast::<u8>(), lens[i] as usize);
+                        let bytes = { opt_slice(strs[i].cast::<u8>(), lens[i] as usize) };
                         active.push(bytes.to_vec());
                     }
                 }
@@ -218,7 +219,7 @@ pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
                 active_vals: active,
             });
         }
-        let dst = &mut *lists_out;
+        let dst = { &mut *lists_out };
         dst.n = 0;
         match infer_lists_from_p1(has_parent, usize::from(base_nmeas), &cs, &p1) {
             Some(items) => {
@@ -263,8 +264,8 @@ impl ListInferHost for PgListInferHost {
         let mut bad: Vec<bool> = cands.iter().map(|c| c.bad).collect();
         let mut exact: Vec<bool> = cands.iter().map(|c| c.exact).collect();
         let mut slice_ref: &mut [EnumCandSet] = cands;
-        unsafe {
-            sift_pg_base::host_result!((self.scan_cb)(
+        crate::guard::call_host(|eb| unsafe {
+            (self.scan_cb)(
                 self.ctx,
                 part_idx,
                 parent_leaf,
@@ -274,9 +275,10 @@ impl ListInferHost for PgListInferHost {
                 bad.as_mut_ptr(),
                 exact.as_mut_ptr(),
                 (&mut slice_ref as *mut &mut [EnumCandSet]).cast(),
-                add_enum_val_trampoline
-            ))
-        }?;
+                add_enum_val_trampoline,
+                eb,
+            )
+        })?;
         for (i, ec) in cands.iter_mut().enumerate() {
             ec.bad |= bad[i];
             ec.exact &= exact[i];
@@ -319,11 +321,11 @@ pub(crate) unsafe fn sift_rs_f2b_list_plan_decode_enums(
         let ne = usize::from(lm.nenums).min(LIST_ENUM_MAX);
         let leaves: Vec<u16> = lm.enums[..ne].iter().map(|e| e.leaf).collect();
         let slots: Vec<u16> = lm.enums[..ne].iter().map(|e| e.slot).collect();
-        let mask = SiftMeasMask::new(list_mask.w[0], list_mask.w[1]);
+        let mask = list_mask.to_wire();
         let (uniq, map) = plan_decode_enum_leaves(&leaves, &slots, mask);
-        let u_dst = opt_slice_mut(unique_out, LIST_ENUM_MAX);
+        let u_dst = { opt_slice_mut(unique_out, LIST_ENUM_MAX) };
         u_dst[..uniq.len()].copy_from_slice(&uniq);
-        let m_dst = opt_slice_mut(el_of_enum_out, LIST_ENUM_MAX);
+        let m_dst = { opt_slice_mut(el_of_enum_out, LIST_ENUM_MAX) };
         m_dst[..map.len()].copy_from_slice(&map);
         *nel_out = uniq.len() as i32;
     }

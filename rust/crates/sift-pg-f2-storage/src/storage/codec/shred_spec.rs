@@ -1,6 +1,6 @@
 use crate::c::{sift_host_alloc, sift_host_limit_get};
 use core::cmp::Ordering;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -8,7 +8,7 @@ pub use sift_pg_col::host::types::{
     CSiftShredColDef, CSiftShredGroupDef, CSiftShredMember, CSiftShredNode, CSiftShredSpec,
 };
 use sift_shred::{ShredNode, ShredSpec, SpecLimits, parse_spec_with_limits};
-fn host_alloc_zero(bytes: usize) -> Result<*mut c_void, SiftError> {
+fn host_alloc_zero(bytes: usize) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     let ptr = unsafe {
         sift_host_alloc(

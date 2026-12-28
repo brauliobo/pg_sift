@@ -1,21 +1,18 @@
-pub(crate) use crate::bm25::sift_agg_refuse;
-pub(crate) use crate::bm25::{sift_agg_adaptive_branch, sift_agg_semi_paths};
+pub(crate) use crate::bm25::{sift_agg_adaptive_branch, sift_agg_refuse, sift_agg_semi_paths};
 pub(crate) use crate::consts::SIFT_SEG_WBUF_SEALED;
 use crate::index_access::guarded_call;
 pub(crate) use crate::pg::externs::GetCurrentTransactionId;
 #[cfg(feature = "testing")]
 pub(crate) use crate::pg::externs::MemoryContextMemAllocated;
-pub(crate) use crate::pg::externs::bms_is_member;
 pub(crate) use crate::pg::externs::{
     BufferGetBlockNumber, ConditionalLockPage, FreeErrorData, FreeExecutorState,
     GetCurrentSubTransactionId, GetCurrentTimestamp, GetUserId, IndexGetRelation,
-    MemoryContextDelete, RecoveryInProgress, UnlockPage, UnlockReleaseBuffer, bms_is_subset,
-    bms_next_member, clamp_row_est, get_element_type, get_func_name, get_op_opfamily_strategy,
-    get_opclass_family, get_rel_name, get_rel_relkind, index_close, pfree,
-    pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param,
+    MemoryContextDelete, RecoveryInProgress, UnlockPage, UnlockReleaseBuffer, bms_is_member,
+    bms_is_subset, bms_next_member, clamp_row_est, get_element_type, get_func_name,
+    get_op_opfamily_strategy, get_opclass_family, get_rel_name, get_rel_relkind, index_close,
+    pfree, pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param,
     pgstat_progress_update_param, relation_close, table_close, try_relation_open,
 };
-pub(crate) use crate::pg::server::pg_verifymbstr;
 pub(crate) use crate::pg::server::{
     BufFileReadExact, BufFileSeek, ChangeVarNodes, CreateExprContext, CreateTemplateTupleDesc,
     ExecDropSingleTupleTableSlot, ExplainPropertyBool, ExplainPropertyInteger, ExplainPropertyList,
@@ -24,8 +21,8 @@ pub(crate) use crate::pg::server::{
     copyObjectImpl, cstring_to_text_with_len, equal, estimate_num_groups, exprCollation, exprType,
     fmgr_info, get_commutator, get_func_namespace, get_sortgroupclause_expr, get_typlenbyval,
     index_open, lappend, lappend_int, list_concat, list_concat_copy, list_copy, list_copy_head,
-    list_member, pull_var_clause, relation_open, shm_mq_attach, shm_mq_create, shm_mq_set_receiver,
-    shm_mq_set_sender, table_open, table_slot_create,
+    list_member, pg_verifymbstr, pull_var_clause, relation_open, shm_mq_attach, shm_mq_create,
+    shm_mq_set_receiver, shm_mq_set_sender, table_open, table_slot_create,
 };
 use core::ffi::{c_char, c_int, c_void};
 pub(crate) use sift_abi::pg::BYTEAOID;
@@ -75,9 +72,9 @@ unsafe extern "C" {
     pub(crate) fn bms_singleton_member(a: *const sift_abi::PgBitmapset) -> c_int;
     /* Expr / AST / Catalog / Planner */
     pub(crate) fn tlist_member(
-        node: *mut sift_abi::PgNode,
+        node: *mut sift_abi::handles::Expr,
         targetlist: *mut sift_abi::PgList,
-    ) -> *mut c_void;
+    ) -> *mut sift_abi::handles::TargetEntry;
     pub(crate) fn strip_implicit_coercions(node: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode;
     pub(crate) fn get_negator(opno: u32) -> u32;
     pub(crate) fn get_opfamily_member(
@@ -89,14 +86,14 @@ unsafe extern "C" {
     pub(crate) fn contain_var_clause(node: *mut sift_abi::PgNode) -> bool;
     pub(crate) fn contain_leaked_vars(clause: *mut sift_abi::PgNode) -> bool;
     pub(crate) fn restriction_is_securely_promotable(
-        restrictinfo: *mut sift_abi::PgNode,
+        restrictinfo: *mut sift_abi::handles::RestrictInfo,
         rel: *mut sift_abi::HostRelOptInfo,
     ) -> bool;
     pub(crate) fn adjust_appendrel_attrs_multilevel(
         root: *mut sift_abi::HostPlannerInfo,
         node: *mut sift_abi::PgNode,
-        childrel: *mut c_void,
-        parentrel: *mut c_void,
+        childrel: *mut sift_abi::HostRelOptInfo,
+        parentrel: *mut sift_abi::HostRelOptInfo,
     ) -> *mut sift_abi::PgNode;
     pub(crate) fn pull_varnos(
         root: *mut sift_abi::HostPlannerInfo,
@@ -109,10 +106,10 @@ unsafe extern "C" {
     pub(crate) fn extract_actual_clauses(
         restrictinfo_list: *mut sift_abi::PgList,
         pseudoconstant: bool,
-    ) -> *mut sift_abi::PgNode;
+    ) -> *mut sift_abi::PgList;
     pub(crate) fn add_partial_path(
         parent_rel: *mut sift_abi::HostRelOptInfo,
-        new_path: *mut sift_abi::PgNode,
+        new_path: *mut sift_abi::handles::Path,
     );
     pub(crate) fn get_tablespace_page_costs(
         spcid: u32,
@@ -127,17 +124,17 @@ unsafe extern "C" {
         vartypmod: i32,
         varcollid: u32,
         varlevelsup: u32,
-    ) -> *mut sift_abi::PgNode;
+    ) -> *mut sift_abi::handles::Var;
     pub(crate) fn make_opclause(
         opno: u32,
         opresulttype: u32,
         opretset: bool,
-        leftop: *mut c_void,
-        rightop: *mut sift_abi::PgNode,
+        leftop: *mut sift_abi::handles::Expr,
+        rightop: *mut sift_abi::handles::Expr,
         opcollid: u32,
         inputcollid: u32,
-    ) -> *mut sift_abi::PgNode;
-    pub(crate) fn set_opfuncid(opexpr: *mut sift_abi::PgNode);
+    ) -> *mut sift_abi::handles::Expr;
+    pub(crate) fn set_opfuncid(opexpr: *mut sift_abi::handles::OpExpr);
     pub(crate) fn clause_selectivity(
         root: *mut sift_abi::HostPlannerInfo,
         clause: *mut sift_abi::PgNode,
@@ -148,7 +145,7 @@ unsafe extern "C" {
     pub(crate) fn bm25_pg_start_xact_cmd();
     pub(crate) fn GetAccessStrategy(btype: c_int) -> *mut c_void;
     pub(crate) fn deconstruct_array(
-        array: *mut c_void,
+        array: *mut sift_abi::handles::ArrayType,
         elmtype: u32,
         elmlen: c_int,
         elmbyval: bool,
@@ -166,7 +163,7 @@ unsafe extern "C" {
         elmlen: c_int,
         elmbyval: bool,
         elmalign: c_char,
-    ) -> *mut c_void;
+    ) -> *mut sift_abi::handles::ArrayType;
     pub(crate) fn CommitTransactionCommand();
     pub(crate) fn PopActiveSnapshot();
     pub(crate) fn CopyErrorData() -> *mut sift_abi::PgErrorData;
@@ -177,8 +174,8 @@ unsafe extern "C" {
         key1: usize,
         key2: usize,
         key3: usize,
-    ) -> *mut c_void;
-    pub(crate) fn ReleaseSysCache(tuple: *mut c_void);
+    ) -> *mut sift_abi::handles::HeapTupleData;
+    pub(crate) fn ReleaseSysCache(tuple: *mut sift_abi::handles::HeapTupleData);
     pub(crate) fn LockTuple(relation: *mut sift_abi::HostRel, tid: *mut c_void, lockmode: c_int);
     pub(crate) fn UnlockTuple(relation: *mut sift_abi::HostRel, tid: *mut c_void, lockmode: c_int);
     pub(crate) fn SpeculativeInsertionWait(xid: u32, token: u32);
@@ -193,20 +190,20 @@ unsafe extern "C" {
     pub(crate) fn OidOutputFunctionCall(function_id: u32, val: usize) -> *mut c_char;
     pub(crate) fn pg_class_aclcheck(table_oid: u32, roleid: u32, mode: u64) -> c_int;
     pub(crate) fn pg_mbcliplen(mbstr: *const c_char, len: c_int, limit: c_int) -> c_int;
-    pub(crate) fn shm_mq_detach(mqh: *mut c_void);
+    pub(crate) fn shm_mq_detach(mqh: *mut sift_abi::handles::ShmMqHandle);
     pub(crate) fn vacuum_delay_point(is_analyze: bool);
     pub(crate) fn find_all_inheritors(
         parentrelId: u32,
         lockmode: c_int,
-        numparents: *mut *mut c_void,
+        numparents: *mut *mut sift_abi::PgList,
     ) -> *mut sift_abi::PgList;
     pub(crate) fn pull_vars_of_level(
         node: *mut sift_abi::PgNode,
         levelsup: c_int,
     ) -> *mut sift_abi::PgList;
     pub(crate) fn FreeTupleDesc(tupdesc: *mut sift_abi::PgTupleDesc);
-    pub(crate) fn tuplesort_set_bound(state: *mut c_void, bound: i64);
-    pub(crate) fn tuplestore_rescan(state: *mut c_void);
+    pub(crate) fn tuplesort_set_bound(state: *mut sift_abi::handles::Tuplesortstate, bound: i64);
+    pub(crate) fn tuplestore_rescan(state: *mut sift_abi::handles::Tuplestorestate);
     pub(crate) fn SPI_connect() -> c_int;
     pub(crate) fn SPI_execute_with_args(
         src: *const c_char,
@@ -228,7 +225,7 @@ unsafe extern "C" {
         work_mem: c_int,
         coord: *mut c_void,
         sortopt: c_int,
-    ) -> *mut c_void;
+    ) -> *mut sift_abi::handles::Tuplesortstate;
     pub(crate) fn GetTransactionSnapshot() -> *mut sift_abi::HostSnap;
     pub(crate) fn PushActiveSnapshot(snap: *mut sift_abi::HostSnap);
     pub(crate) fn get_typlenbyvalalign(
@@ -237,17 +234,17 @@ unsafe extern "C" {
         typbyval: *mut bool,
         typalign: *mut c_char,
     );
-    pub(crate) fn cstring_to_text(s: *const c_char) -> *mut c_void;
+    pub(crate) fn cstring_to_text(s: *const c_char) -> *mut sift_abi::handles::Varlena;
     pub(crate) fn compute_bitmap_pages(
         root: *mut sift_abi::HostPlannerInfo,
         baserel: *mut sift_abi::HostRelOptInfo,
-        bitmapqual: *mut sift_abi::PgNode,
+        bitmapqual: *mut sift_abi::handles::Path,
         loop_count: f64,
         cost: *mut f64,
         tuple: *mut f64,
     ) -> f64;
     pub(crate) fn cost_bitmap_tree_node(
-        path: *mut sift_abi::PgNode,
+        path: *mut sift_abi::handles::Path,
         cost: *mut f64,
         selec: *mut f64,
     );
@@ -262,8 +259,9 @@ unsafe extern "C" {
 }
 /* ---- Typed thin wrappers over canonical `agg_pwt_ffi::pg_sys` / `pg::externs` ---- */
 #[inline]
-pub(crate) unsafe fn alloc_set_context_create_internal(
-    parent: *mut c_void,
+#[allow(non_snake_case)]
+pub(crate) unsafe fn AllocSetContextCreateInternal(
+    parent: *mut sift_abi::HostMemCtx,
     name: *const c_char,
     min_size: usize,
     init_size: usize,
@@ -282,7 +280,7 @@ pub(crate) unsafe fn alloc_set_context_create_internal(
 }
 pub(crate) use crate::pg::server::MemoryContextAllocZero as memory_context_alloc_zero;
 #[inline]
-pub(crate) fn palloc(size: usize) -> *mut c_void {
+pub(crate) fn palloc(size: usize) -> *mut u8 {
     unsafe { crate::pg::server::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext, size) }
 }
 #[inline]
@@ -305,17 +303,18 @@ pub(crate) fn make_const(
             constisnull,
             constbyval,
         )
+        .cast()
     }
 }
 #[inline]
 pub(crate) unsafe fn make_func_expr(
     funcid: u32,
     funcresulttype: u32,
-    args: *mut c_void,
+    args: *mut sift_abi::PgList,
     funccollid: u32,
     inputcollid: u32,
     fformat: c_int,
-) -> *mut sift_abi::PgNode {
+) -> *mut sift_abi::handles::FuncExpr {
     unsafe {
         crate::pg::server::makeFuncExpr(
             funcid,
@@ -329,22 +328,24 @@ pub(crate) unsafe fn make_func_expr(
 }
 #[inline]
 pub(crate) unsafe fn shm_mq_send(
-    mqh: *mut c_void,
+    mqh: *mut sift_abi::handles::ShmMqHandle,
     nbytes: usize,
-    data: *const c_void,
+    data: *const u8,
     nowait: bool,
     force_flush: bool,
 ) -> c_int {
-    unsafe { crate::pg::server::shm_mq_send(mqh, nbytes, data, nowait, force_flush) as i32 }
+    unsafe {
+        crate::pg::server::shm_mq_send(mqh, nbytes, data.cast(), nowait, force_flush) as c_int
+    }
 }
 #[inline]
 pub(crate) unsafe fn shm_mq_receive(
-    mqh: *mut c_void,
+    mqh: *mut sift_abi::handles::ShmMqHandle,
     nbytesp: *mut usize,
-    datap: *mut *mut c_void,
+    datap: *mut *mut u8,
     nowait: bool,
 ) -> c_int {
-    unsafe { crate::pg::server::shm_mq_receive(mqh, nbytesp, datap, nowait) as i32 }
+    unsafe { crate::pg::server::shm_mq_receive(mqh, nbytesp, datap, nowait) as c_int }
 }
 #[inline]
 pub(crate) fn unpack_sql_state(sql_state: c_int) -> *mut c_char {

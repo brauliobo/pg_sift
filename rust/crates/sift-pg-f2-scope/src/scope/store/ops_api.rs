@@ -33,7 +33,7 @@ pub(crate) unsafe fn sift_f2s_part_shape(
 ) {
     unsafe {
         crate::pg_status(rel, |eb| {
-            sift_rs_f2b_part_shape(rel, d, part_id, ngranules, nrows, eb)
+            sift_rs_f2b_part_shape(rel, d.cast(), part_id, ngranules, nrows, eb)
         });
     }
 }
@@ -46,7 +46,7 @@ pub(crate) unsafe fn sift_f2s_diff_parts_with_mode(
 ) {
     unsafe {
         crate::pg_status(rel, |eb| {
-            sift_rs_f2b_diff_parts_with_mode(rel, old, mr, allow_v3_skip, d, eb)
+            sift_rs_f2b_diff_parts_with_mode(rel, old, mr.cast(), allow_v3_skip, d, eb)
         });
     }
 }
@@ -256,12 +256,12 @@ pub(crate) unsafe fn sift_f2s_exclude_absorbed(
 }
 pub(crate) unsafe fn sift_f2s_absorbed_verify(
     index: *mut sift_abi::HostRel,
-    base: *mut c_void,
+    base: *mut u8,
     m: *const c_void,
 ) {
     unsafe {
         crate::pg_status(index, |eb| {
-            sift_rs_f2b_absorbed_verify(index, base, m.cast(), eb)
+            sift_rs_f2b_absorbed_verify(index, base.cast(), m.cast(), eb)
         });
     }
 }
@@ -294,17 +294,17 @@ pub(crate) unsafe fn sift_f2s_diff_deltas(
     }
 }
 pub(crate) unsafe fn sift_f2s_plan_deltas_unread(
-    base: *mut c_void,
+    base: *mut u8,
     index: *mut sift_abi::HostRel,
     meta: *const crate::cube::abi::SiftScopeMetaC,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     min_absorb: u64,
 ) -> bool {
     let mut ret_val = false;
     unsafe {
         crate::pg_status(base.cast(), |eb| {
             sift_rs_f2b_plan_deltas_unread(
-                base,
+                base.cast(),
                 index,
                 meta,
                 plan.cast(),
@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_f2s_maps_decode(
     }
 }
 pub(crate) struct SiftF2sListCubeAttachArgs {
-    pub(crate) scan: *mut c_void,
+    pub(crate) scan: *mut sift_abi::HostIndexScan,
     pub(crate) b: *mut crate::cube::abi::RustScopeBuild,
     pub(crate) legacy_f2: bool,
     pub(crate) excl_leaf: i32,
@@ -340,7 +340,7 @@ pub(crate) struct SiftF2sListCubeAttachArgs {
     pub(crate) end: u32,
     pub(crate) key_shard_id: u32,
     pub(crate) key_shard_n: u32,
-    pub(crate) buf: *mut c_void,
+    pub(crate) buf: *mut u8,
 }
 pub(crate) unsafe fn sift_f2s_list_cube_attach(
     SiftF2sListCubeAttachArgs {

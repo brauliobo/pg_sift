@@ -36,10 +36,10 @@ fn put_const_row(
         if x.res_native {
             let _ = executor::put_result(
                 u64::from(x.restype),
-                (*out).data,
+                (*out).data.cast(),
                 u64::from(r),
                 val,
-                (x as *const CSiftAggPgExpr).cast_mut().cast::<c_void>(),
+                ((x as *const CSiftAggPgExpr).cast_mut().cast::<c_void>()).cast(),
             )?;
         } else {
             *(*out).data.cast::<usize>().add(usize::from(r)) = val as usize;
@@ -51,7 +51,7 @@ unsafe extern "C" {
     fn sift_pgexpr_eval_mask(
         x: *mut CSiftAggPgExpr,
         inputs: *const *const CSiftVec,
-        result: *mut c_void,
+        result: *mut sift_abi::HostMemCtx,
         mask: *const u64,
         first: c_int,
         nw: c_int,
@@ -69,7 +69,7 @@ unsafe fn eval_mask(
         host_result!(sift_pgexpr_eval_mask(
             x,
             inputs,
-            result,
+            result.cast(),
             mask.as_ptr(),
             first.into(),
             mask.len() as i32
@@ -83,7 +83,7 @@ pub unsafe fn eval_one_row_pub(
     rcx: u64,
     _to_cache: bool,
 ) -> Result<(u64, bool), SiftError> {
-    unsafe { eval_mask(x, inputs, rcx as *mut c_void, &[1], r)? };
+    unsafe { eval_mask(x, inputs, (rcx as *mut u8).cast(), &[1], r)? };
     Ok((x.vals[usize::from(r)] as u64, x.isnull[usize::from(r)]))
 }
 struct CExprHost<'a> {
@@ -116,7 +116,7 @@ impl CExprHost<'_> {
     fn fetch_input0(&self, v0_ptr: *const CSiftVec, r: u16) -> Result<(u64, bool), SiftError> {
         let inp = self.x.inputs[0];
         let out = executor::vector_datum(
-            v0_ptr.cast_mut().cast::<c_void>(),
+            v0_ptr.cast_mut().cast::<c_void>().cast(),
             u64::from(r),
             u64::from(inp.typid),
             inp.scale as u32 as u64,
@@ -190,7 +190,7 @@ impl ExprEvalHost for CExprHost<'_> {
         let inp = self.x.inputs[in_idx];
         if self.x.eval_byval {
             return Ok(executor::native_datum(
-                sv.cast_mut().cast::<c_void>(),
+                sv.cast_mut().cast::<c_void>().cast(),
                 u64::from(r),
                 u64::from(inp.typid),
                 inp.scale as u32 as u64,
@@ -201,7 +201,7 @@ impl ExprEvalHost for CExprHost<'_> {
             executor::numeric_nan()?
         } else {
             executor::native_datum(
-                sv.cast_mut().cast::<c_void>(),
+                sv.cast_mut().cast::<c_void>().cast(),
                 u64::from(r),
                 u64::from(inp.typid),
                 inp.scale as u32 as u64,
@@ -246,7 +246,7 @@ impl ExprEvalHost for CExprHost<'_> {
                 return Ok(());
             }
             if self.x.res_native && !self.out.is_null() {
-                sift_rs_coal_put_vec_native(self.inputs[in_idx], take, w, (*self.out).data);
+                sift_rs_coal_put_vec_native(self.inputs[in_idx], take, w, (*self.out).data.cast());
             }
             Ok(())
         }
@@ -320,7 +320,7 @@ impl ExprEvalHost for CExprHost<'_> {
         let vc = self.x.val_cache;
         if !vc.is_null() {
             let ccx = unsafe { ((*vc).cache_cx).cast::<c_void>() };
-            let _ = executor::delete_context(ccx)?;
+            let _ = executor::delete_context(ccx.cast())?;
             let _ = executor::free(vc.cast())?;
             self.x.val_cache = ptr::null_mut();
         }
@@ -454,11 +454,11 @@ impl ExprEvalHost for CExprHost<'_> {
         head_of: &mut [u16; VEC_LEN],
     ) -> Result<u16, SiftError> {
         Ok(executor::step_runs(
-            (&mut self.x.step as *mut CSiftAggStep).cast::<c_void>(),
-            self.inputs[0].cast_mut().cast::<c_void>(),
-            self.bs.cast_mut().cast::<c_void>(),
-            heads_mask.as_mut_ptr().cast::<c_void>(),
-            head_of.as_mut_ptr().cast::<c_void>(),
+            ((&mut self.x.step as *mut CSiftAggStep).cast::<c_void>()).cast(),
+            self.inputs[0].cast_mut().cast::<c_void>().cast(),
+            self.bs.cast_mut().cast::<c_void>().cast(),
+            heads_mask.as_mut_ptr().cast::<c_void>().cast(),
+            head_of.as_mut_ptr().cast::<c_void>().cast(),
         )? as u16)
     }
     fn copy_eval_from_head(&mut self, dst: u16, src: u16) {

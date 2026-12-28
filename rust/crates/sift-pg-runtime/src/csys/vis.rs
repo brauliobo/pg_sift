@@ -48,19 +48,19 @@ pub use sift_pg_base::abi::engine::SiftVisNextFn;
 pub type SiftTidTestFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
 pub use crate::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 use crate::crt::host::pg_syms::sift_tbl_is_table;
+use crate::crt::vis_dsm::vis_host_fetch_end as sift_vis_host_fetch_end;
+use crate::crt::vis_dsm::vis_host_fetch_reset as sift_vis_host_fetch_reset;
+use crate::crt::vis_dsm::vis_host_own_cache as sift_vis_host_own_cache;
+use crate::crt::vis_dsm::vis_host_page_cache_enabled as sift_vis_host_page_cache_enabled;
+use crate::crt::vis_dsm::vis_host_release_buf as sift_vis_host_release_buf;
+use crate::crt::vis_dsm::vis_host_stream_end as sift_vis_host_stream_end;
+use crate::crt::vis_dsm::vis_host_test_pause as sift_vis_host_test_pause;
 use crate::crt::vis_dsm::{
     sift_vis_host_begin, sift_vis_host_buf_block_num, sift_vis_host_buf_contents,
     sift_vis_host_call_next, sift_vis_host_dir_check, sift_vis_host_fetch_tuple,
     sift_vis_host_heap_filter_page, sift_vis_host_nblocks, sift_vis_host_read_vm_buf,
     sift_vis_host_relid, sift_vis_host_stream_begin, sift_vis_host_stream_next_buf,
     sift_vis_host_table_filter_page, sift_vis_host_tid_test, sift_vis_host_vm_nblocks,
-    vis_host_fetch_end as sift_vis_host_fetch_end,
-    vis_host_fetch_reset as sift_vis_host_fetch_reset,
-    vis_host_own_cache as sift_vis_host_own_cache,
-    vis_host_page_cache_enabled as sift_vis_host_page_cache_enabled,
-    vis_host_release_buf as sift_vis_host_release_buf,
-    vis_host_stream_end as sift_vis_host_stream_end,
-    vis_host_test_pause as sift_vis_host_test_pause,
 };
 pub use sift_pg_base::abi::engine::CSiftVis;
 unsafe extern "C" fn drop_vis_page_cache(ptr: *mut c_void) {
@@ -174,8 +174,11 @@ pub unsafe fn sift_rs_vis_begin(
 ) -> SiftStatus {
     unsafe {
         ptr::write_bytes(v, 0, 1);
-        let (mut use_vm, mut mcxt, mut fetch) = (false, ptr::null_mut(), ptr::null_mut());
-        let (mut heap_nblocks, mut vm_nblocks) = (0u32, 0u32);
+        let mut use_vm = false;
+        let mut mcxt = ptr::null_mut();
+        let mut fetch = ptr::null_mut();
+        let mut heap_nblocks = 0u32;
+        let mut vm_nblocks = 0u32;
         try_status!(sift_vis_host_begin(
             heap,
             snapshot,
@@ -195,7 +198,7 @@ pub unsafe fn sift_rs_vis_begin(
         vis.vmbuf = INVALID_BUFFER;
         vis.dirbuf = INVALID_BUFFER;
         vis.mcxt = mcxt;
-        vis.fetch = fetch;
+        vis.fetch = fetch.cast();
         vis.heap_nblocks = heap_nblocks;
         vis.vm_nblocks = vm_nblocks;
         SiftStatus::Ok
@@ -216,8 +219,8 @@ pub unsafe extern "C" fn sift_vis_end(v: *mut CSiftVis) {
             vis.dirbuf = INVALID_BUFFER;
         }
         if !vis.fetch.is_null() {
-            sift_vis_host_fetch_reset(vis.fetch);
-            sift_vis_host_fetch_end(vis.fetch);
+            sift_vis_host_fetch_reset(vis.fetch.cast());
+            sift_vis_host_fetch_end(vis.fetch.cast());
             vis.fetch = ptr::null_mut();
         }
     }
@@ -503,7 +506,7 @@ pub unsafe fn sift_rs_vis_stream_begin(
         let mut stream = ptr::null_mut();
         let st = sift_vis_host_stream_begin(v, &mut stream, err);
         if st == SiftStatus::Ok {
-            vis.stream = stream;
+            vis.stream = stream.cast();
         }
         st
     }
@@ -521,7 +524,7 @@ pub unsafe extern "C" fn sift_vis_stream_end(v: *mut CSiftVis) {
             sift_vis_host_release_buf(vis.stream_buffer);
             vis.stream_buffer = INVALID_BUFFER;
         }
-        sift_vis_host_stream_end(vis.stream);
+        sift_vis_host_stream_end(vis.stream.cast());
         vis.stream = ptr::null_mut();
         if !vis.pagevis.is_null() {
             (*(vis.pagevis as *mut VisPageCache)).unpin_all();
@@ -534,13 +537,13 @@ fn ensure_page_cache(
 ) -> Result<&mut VisPageCache, SiftStatus> {
     unsafe {
         if v.pagevis.is_null() {
-            let raw = Box::into_raw(Box::new(VisPageCache::default())) as *mut c_void;
-            let st = sift_vis_host_own_cache(v.mcxt, raw, drop_vis_page_cache, &mut *err);
+            let raw = Box::into_raw(Box::new(VisPageCache::default())) as *mut u8;
+            let st = sift_vis_host_own_cache(v.mcxt, raw.cast(), drop_vis_page_cache, &mut *err);
             if st != SiftStatus::Ok {
                 drop(Box::from_raw(raw as *mut VisPageCache));
                 return Err(st);
             }
-            v.pagevis = raw;
+            v.pagevis = raw.cast();
         }
         Ok(&mut *(v.pagevis as *mut VisPageCache))
     }
@@ -548,8 +551,11 @@ fn ensure_page_cache(
 fn stream_take(v: &mut CSiftVis, err: &mut SiftErrBuf) -> Result<i32, SiftStatus> {
     v.stream_consumed += 1;
     if v.stream_buffer == INVALID_BUFFER && !v.stream_eof {
-        let (mut buf, mut seq) = (INVALID_BUFFER, 0u64);
-        status_ok(unsafe { sift_vis_host_stream_next_buf(v.stream, &mut buf, &mut seq, err) })?;
+        let mut buf = INVALID_BUFFER;
+        let mut seq = 0u64;
+        status_ok(unsafe {
+            sift_vis_host_stream_next_buf(v.stream.cast(), &mut buf, &mut seq, err)
+        })?;
         v.stream_buffer = buf;
         v.stream_eof = buf == INVALID_BUFFER;
         if !v.stream_eof {
@@ -600,7 +606,7 @@ pub unsafe fn sift_rs_vis_filter_page(
         }
         if sift_tbl_is_table(vis.heap) {
             return sift_vis_host_table_filter_page(
-                vis.fetch,
+                vis.fetch.cast(),
                 vis.snapshot,
                 blk,
                 offmask,
@@ -675,9 +681,16 @@ pub unsafe fn sift_rs_vis_fetch(
     out_ok: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let vis = { &mut *v };
+    vis.heap_checks += 1;
     unsafe {
-        let vis = &mut *v;
-        vis.heap_checks += 1;
-        sift_vis_host_fetch_tuple(vis.fetch, tid, vis.snapshot, slot, out_ok, err)
+        sift_vis_host_fetch_tuple(
+            vis.fetch.cast(),
+            tid.cast(),
+            vis.snapshot,
+            slot,
+            out_ok,
+            err,
+        )
     }
 }

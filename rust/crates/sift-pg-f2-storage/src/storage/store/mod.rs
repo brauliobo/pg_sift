@@ -317,12 +317,12 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             if seen == i2_generation {
                 break (ag, ig, asig, isig, s);
             }
-            let cx = (*s).cx.cast::<c_void>();
+            let cx = (*s).cx.cast::<u8>();
             op_dispatch::delete_cache(cx.cast())?;
         };
-        let cx = (*s).cx.cast::<c_void>();
+        let cx = (*s).cx.cast::<u8>();
         let limit = sift_cache_limit_bytes();
-        let sz = op_dispatch::cache_bytes(cx);
+        let sz = op_dispatch::cache_bytes(cx.cast());
         let has_room = if limit == 0 || sz > limit {
             false
         } else {
@@ -417,7 +417,7 @@ fn packers_build(rel: *mut sift_abi::HostRel, store: *mut CSiftF2Store) -> Resul
         let (cx, natts, headerless, att_first, relid) = {
             let st = &*store;
             (
-                st.cx.cast::<c_void>(),
+                st.cx.cast::<u8>(),
                 st.natts,
                 st.headerless,
                 st.att_first,
@@ -588,7 +588,7 @@ pub unsafe fn sift_f2_store_pack_row(
                         rel,
                         store,
                         row_cx.cast(),
-                        tid,
+                        tid.cast(),
                         values,
                         isnull,
                         cells.cast(),
@@ -646,7 +646,7 @@ pub unsafe fn sift_f2_store_pack_row(
                     elem.cast(),
                 )?;
             }
-            op_dispatch::row_key(store, cells.cast(), tid.cast_mut(), key.cast())
+            op_dispatch::row_key(store, cells.cast(), tid.cast_mut().cast(), key.cast())
         });
     }
 }

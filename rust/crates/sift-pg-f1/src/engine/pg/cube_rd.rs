@@ -65,12 +65,7 @@ pub(crate) unsafe fn sift_cpg_f1_stats_add(
     s.grans_preagg_net += pn;
     s.grans_except_read += er;
 }
-fn unit_req(
-    op: c_int,
-    rd: *const c_void,
-    src: *mut c_void,
-    u: *const SiftSrcUnitC,
-) -> ParallelPlanner {
+fn unit_req(op: c_int, rd: *const c_void, src: *mut u8, u: *const SiftSrcUnitC) -> ParallelPlanner {
     let unit = u.cast_mut();
     pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: op, p0: rd.cast_mut(), p1: src, p2: unit)
 }
@@ -87,7 +82,7 @@ unsafe fn run_rd(
 }
 pub(crate) unsafe fn sift_cpg_f1rd_unit_rows(
     rd: *const c_void,
-    src: *mut c_void,
+    src: *mut u8,
     u: *const SiftSrcUnitC,
     out: *mut c_int,
     eb: &mut SiftErrBuf,
@@ -97,7 +92,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_rows(
 }
 pub(crate) unsafe fn sift_cpg_f1rd_unit_agg(
     rd: *const c_void,
-    src: *mut c_void,
+    src: *mut u8,
     u: *const SiftSrcUnitC,
     leaf: c_int,
     z: *mut SiftSrcUnitAggC,
@@ -113,7 +108,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_agg(
 }
 pub(crate) struct SiftCpgF1rdUnitHistArgs<'a0> {
     pub(crate) rd: *const c_void,
-    pub(crate) src: *mut c_void,
+    pub(crate) src: *mut u8,
     pub(crate) u: *const SiftSrcUnitC,
     pub(crate) dim: c_int,
     pub(crate) need: *const SiftSrcRollupNeedC,
@@ -143,7 +138,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_hist(
 }
 pub(crate) struct SiftCpgF1rdUnitRollupArgs<'a0> {
     pub(crate) rd: *const c_void,
-    pub(crate) src: *mut c_void,
+    pub(crate) src: *mut u8,
     pub(crate) u: *const SiftSrcUnitC,
     pub(crate) list: c_int,
     pub(crate) need: *const SiftSrcRollupNeedC,
@@ -173,7 +168,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_rollup(
 }
 pub(crate) unsafe fn sift_cpg_f1rd_unit_presence(
     rd: *const c_void,
-    src: *mut c_void,
+    src: *mut u8,
     u: *const SiftSrcUnitC,
     leaf: c_int,
     p: *mut SiftSrcPresenceC,
@@ -189,7 +184,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_presence(
 }
 pub(crate) unsafe fn sift_cpg_f1rd_unit_hll(
     rd: *const c_void,
-    src: *mut c_void,
+    src: *mut u8,
     u: *const SiftSrcUnitC,
     leaf: c_int,
     blob: &mut *const u8,
@@ -209,7 +204,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_hll(
 }
 pub(crate) unsafe fn sift_cpg_f1rd_unit_except(
     rd: *const c_void,
-    src: *mut c_void,
+    src: *mut u8,
     u: *const SiftSrcUnitC,
     leaf: c_int,
     out: *mut bool,
@@ -223,7 +218,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_except(
 }
 pub(crate) unsafe fn sift_cpg_f1rd_unit_keeps_except(
     rd: *const c_void,
-    src: *mut c_void,
+    src: *mut u8,
     u: *const SiftSrcUnitC,
     leaf: c_int,
     out: *mut bool,
@@ -237,7 +232,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_keeps_except(
 }
 pub(crate) unsafe fn sift_cpg_f1rd_unit_seg(
     rd: *const c_void,
-    src: *mut c_void,
+    src: *mut u8,
     u: *const SiftSrcUnitC,
 ) -> *const sift_pg_col::host::types::SiftColSegmentC {
     let mut r = unit_req(8, rd, src, u);
@@ -246,7 +241,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_seg(
 }
 pub(crate) unsafe fn sift_cpg_f1rd_seg_hist(
     rd: *const c_void,
-    src: *mut c_void,
+    src: *mut u8,
     u: *const SiftSrcUnitC,
     leaf: c_int,
     h: *mut SiftSrcHistC,
@@ -262,7 +257,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_hist(
 }
 pub(crate) struct SiftCpgF1rdSegCountArgs<'a0, 'a1> {
     pub(crate) rd: *const c_void,
-    pub(crate) src: *mut c_void,
+    pub(crate) src: *mut u8,
     pub(crate) u: *const SiftSrcUnitC,
     pub(crate) leaf: c_int,
     pub(crate) op: c_int,
@@ -303,7 +298,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_count(
 pub(crate) unsafe fn sift_cpg_f1_sink_offer(
     s: *const SiftF1UnitSinkC,
     rd: *const c_void,
-    src: *mut c_void,
+    src: *mut u8,
     u: *const SiftSrcUnitC,
     out: *mut bool,
     eb: &mut SiftErrBuf,

@@ -605,13 +605,19 @@ pub(crate) unsafe fn group_dist_tiered_finish(
                         continue;
                     }
                     let avail = avail_dist_budget(g, 0);
-                    let st = crate::leaf::dist_tiered::dt_fused_spill_finish(g, set, f, fs, avail);
+                    let st = crate::leaf::dist_tiered::dt_fused_spill_finish(
+                        g,
+                        set,
+                        f,
+                        fs.cast(),
+                        avail,
+                    );
                     if !st.is_ok() {
                         fail = st;
                         break 'done;
                     }
                     sift_fused_spill_stats(
-                        fs,
+                        fs.cast(),
                         &raw mut (*g).dist_spill_puts,
                         &raw mut (*g).dist_spill_bytes,
                         &raw mut (*g).dist_spill_parts,

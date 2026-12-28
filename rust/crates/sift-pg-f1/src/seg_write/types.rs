@@ -180,7 +180,7 @@ pub unsafe fn sift_colw_set_index_rows(w: *mut ColSegWriter, rows: u64) {
     unsafe { (*w).index_rows = rows };
 }
 pub unsafe fn sift_colw_bytes(w: &ColSegWriter) -> u64 {
-    unsafe { crate::abi::bm::sift_sw_tell(w.sw) }
+    unsafe { crate::abi::bm::sift_sw_tell(w.sw.cast()) }
 }
 pub unsafe fn sift_colw_held(w: &mut ColSegWriter) -> usize {
     unsafe { crate::abi::bm::sift_mem_used(&mut w.tracker) }

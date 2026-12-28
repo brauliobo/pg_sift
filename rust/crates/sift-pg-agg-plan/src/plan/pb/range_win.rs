@@ -23,7 +23,7 @@ use crate::plan::host::exec::bridge;
 use crate::plan::host::pg;
 use crate::plan::join::pg::u64_p;
 use crate::plan::scope::pg_leaf::PgOnlyHost;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::PgList;
 use sift_abi::PgNode;
@@ -41,7 +41,7 @@ use std::collections::HashSet;
 const USECS_PER_DAY_F: f64 = 86_400_000_000.0;
 const FRAMEOPTION_ROWS: i32 = 0x00004;
 use crate::plan::consts::RELKIND_RELATION_WORD as RELKIND_RELATION;
-fn period_const_day(c: *const c_void) -> Option<f64> {
+fn period_const_day(c: *const sift_abi::PgNode) -> Option<f64> {
     if c.is_null() || node_tag(c) != TAG_CONST {
         return None;
     }
@@ -55,7 +55,12 @@ fn period_const_day(c: *const c_void) -> Option<f64> {
         _ => None,
     }
 }
-fn invoke_period_cb(cb: *mut c_void, ctx: *mut c_void, lo: f64, hi: f64) -> Result<f64, SiftError> {
+fn invoke_period_cb(
+    cb: *mut sift_abi::PgNode,
+    ctx: *mut sift_abi::PgNode,
+    lo: f64,
+    hi: f64,
+) -> Result<f64, SiftError> {
     let mut ca = backend::win_scope::range_win::CombineValues::default();
     ca.state = cb;
     ca.function = ctx;
@@ -67,12 +72,12 @@ fn invoke_period_cb(cb: *mut c_void, ctx: *mut c_void, lo: f64, hi: f64) -> Resu
 pub(crate) struct RangeJoinPeriodsRsArgs {
     pub(crate) root: *mut sift_abi::HostPlannerInfo,
     pub(crate) rel: *mut sift_abi::HostRelOptInfo,
-    pub(crate) spec: *mut c_void,
-    pub(crate) att_out: *mut c_void,
-    pub(crate) cb: *mut c_void,
-    pub(crate) ctx: *mut c_void,
-    pub(crate) wd_out: *mut c_void,
-    pub(crate) cs_out: *mut c_void,
+    pub(crate) spec: *mut sift_abi::PgNode,
+    pub(crate) att_out: *mut sift_abi::PgNode,
+    pub(crate) cb: *mut sift_abi::PgNode,
+    pub(crate) ctx: *mut sift_abi::PgNode,
+    pub(crate) wd_out: *mut sift_abi::PgNode,
+    pub(crate) cs_out: *mut sift_abi::PgNode,
 }
 pub(super) fn range_join_periods_rs(
     RangeJoinPeriodsRsArgs {
@@ -112,8 +117,8 @@ pub(super) fn range_join_periods_rs(
             if xd.mode != 5 || xd.fsrc[0] != 0 || xd.kx[0] != 0 {
                 continue; // only SAGG_J_RANGE_SMALL (= 5)
             }
-            let mut lo_var: *const c_void = ptr::null();
-            let mut hi_var: *const c_void = ptr::null();
+            let mut lo_var: *const sift_abi::PgNode = ptr::null();
+            let mut hi_var: *const sift_abi::PgNode = ptr::null();
             let mut pair_att = 0i16;
             let (mut lo_strict, mut hi_strict) = (false, false);
             for j in 0..list_len(joininfo) {
@@ -126,7 +131,7 @@ pub(super) fn range_join_periods_rs(
                 if list_len(oi.args) != 2 {
                     continue;
                 }
-                if let Some((col, other)) = range_join_clause_vars(cl, relid) {
+                if let Some((col, other)) = range_join_clause_vars(cl.cast_const().cast(), relid) {
                     if let Some(ranges) = range_join_dim_range_consts(root, other)? {
                         let cvi = query::var_info(col.cast_mut());
                         for k in 0..list_len(ranges) {
@@ -179,8 +184,8 @@ pub(super) fn range_join_periods_rs(
                 if vn == hvi.varno as u32 && vn > 0 && vn < nrels {
                     let rta = query::planner_rt(root, vn as u64);
                     if let (Some(los), Some(his)) = (
-                        range_join_list_vals(root, rta, lvi.attno as i32, false)?,
-                        range_join_list_vals(root, rta, hvi.attno as i32, false)?,
+                        range_join_list_vals(root, rta.cast(), lvi.attno as i32, false)?,
+                        range_join_list_vals(root, rta.cast(), hvi.attno as i32, false)?,
                     ) {
                         let nl = list_len(los);
                         if nl > 0 && nl == list_len(his) {
@@ -217,7 +222,7 @@ pub(super) fn range_join_periods_rs(
         Ok(true)
     }
 }
-fn win_frame_off_const(n: *const c_void) -> Option<i64> {
+fn win_frame_off_const(n: *const sift_abi::PgNode) -> Option<i64> {
     if n.is_null() || node_tag(n) != TAG_CONST {
         return None;
     }
@@ -229,13 +234,13 @@ fn win_frame_off_const(n: *const c_void) -> Option<i64> {
     }
 }
 pub(super) fn win_frame_rs(
-    wc: *const c_void,
+    wc: *const sift_abi::PgNode,
     range_out: *mut c_int,
     has_frame_out: *mut bool,
-    fr_out: *mut c_void,
+    fr_out: *mut sift_abi::PgNode,
 ) -> bool {
     let wi = query::node_fields::window(wc.cast_mut());
-    let (opts, start_off, end_off) = (wi.options as i32, wi.start, wi.end);
+    let (opts, start_off, end_off) = (wi.options as c_int, wi.start, wi.end);
     let s = win_frame_off_const(start_off);
     let e = win_frame_off_const(end_off);
     unsafe {
@@ -253,7 +258,10 @@ pub(super) fn win_frame_rs(
         })
     }
 }
-pub(super) fn win_rolling_frame_rs(wc: *const c_void, out: *mut c_void) -> Result<bool, SiftError> {
+pub(super) fn win_rolling_frame_rs(
+    wc: *const sift_abi::PgNode,
+    out: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     let limit = query::window_offset() as i32;
     let mut range: c_int = 0;
     let mut custom = false;
@@ -281,7 +289,10 @@ pub(super) fn win_rolling_frame_rs(wc: *const c_void, out: *mut c_void) -> Resul
     wr.execute()?;
     Ok(true)
 }
-fn win_clause_prefix_of(pref: *const c_void, full: *const c_void) -> Result<bool, SiftError> {
+fn win_clause_prefix_of(
+    pref: *const sift_abi::PgNode,
+    full: *const sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     let np = list_len(pref);
     if np > list_len(full) {
         return Ok(false);
@@ -296,11 +307,11 @@ fn win_clause_prefix_of(pref: *const c_void, full: *const c_void) -> Result<bool
 pub(super) fn win_compat_order_rs(
     wcs: *const PgList,
     target_exprs: *const PgList,
-    best_out: *mut *const c_void,
+    best_out: *mut *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let n = list_len(wcs.cast());
     let mut best = list_nth(wcs.cast(), 0);
-    let get_wc = |w: *mut c_void| {
+    let get_wc = |w: *mut sift_abi::PgNode| {
         let wi = query::node_fields::window(w);
         (
             wi.options as i32,
@@ -358,14 +369,14 @@ pub(super) fn win_compat_order_rs(
     unsafe { *best_out = best };
     Ok(true)
 }
-fn scope_i32_to_list(v: &[i32]) -> Result<*mut c_void, SiftError> {
-    let mut l: *mut c_void = ptr::null_mut();
+fn scope_i32_to_list(v: &[i32]) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let mut l: *mut sift_abi::PgNode = ptr::null_mut();
     for &x in v {
         l = pg::append_int(l, x as i64)?;
     }
     Ok(l)
 }
-fn scope_list_to_i32(il: *const c_void) -> Vec<i32> {
+fn scope_list_to_i32(il: *const sift_abi::PgNode) -> Vec<i32> {
     let n = list_len(il) as usize;
     let mut v = Vec::with_capacity(n);
     for i in 0..n {
@@ -373,18 +384,20 @@ fn scope_list_to_i32(il: *const c_void) -> Vec<i32> {
     }
     v
 }
-pub(super) fn scope_spec_pack_rs(s: *const c_void) -> Result<*mut c_void, SiftError> {
+pub(super) fn scope_spec_pack_rs(
+    s: *const sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
-        let np = sift_rs_scope_spec_pack_prim(s, ptr::null_mut(), 0) as usize;
+        let np = sift_rs_scope_spec_pack_prim(s.cast(), ptr::null_mut(), 0) as usize;
         let mut pv = vec![0i32; np];
         if np > 0 {
-            sift_rs_scope_spec_pack_prim(s, pv.as_mut_ptr(), np as i32);
+            sift_rs_scope_spec_pack_prim(s.cast(), pv.as_mut_ptr(), np as c_int);
         }
         let ints = scope_i32_to_list(&pv)?;
-        let ne = sift_rs_scope_spec_pack_extra(s, ptr::null_mut(), 0) as usize;
+        let ne = sift_rs_scope_spec_pack_extra(s.cast(), ptr::null_mut(), 0) as usize;
         let eints = if ne > 0 {
             let mut ev = vec![0i32; ne];
-            sift_rs_scope_spec_pack_extra(s, ev.as_mut_ptr(), ne as i32);
+            sift_rs_scope_spec_pack_extra(s.cast(), ev.as_mut_ptr(), ne as c_int);
             scope_i32_to_list(&ev)?
         } else {
             ptr::null_mut()
@@ -398,7 +411,9 @@ pub(super) fn scope_spec_pack_rs(s: *const c_void) -> Result<*mut c_void, SiftEr
         Ok(pa.spec)
     }
 }
-pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftError> {
+pub fn scope_spec_unpack_rs(
+    packed: *const sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let v = scope_list_to_i32(list_nth(packed, 0));
         let mut counts: [c_int; 3] = [0; 3];
@@ -409,7 +424,7 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
         let s = pa.keys;
         let err = sift_rs_scope_spec_unpack_prim_hdr(
             v.as_ptr(),
-            v.len() as i32,
+            v.len() as c_int,
             s.cast(),
             counts.as_mut_ptr(),
         );
@@ -434,9 +449,9 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
             let qlen = list_len(quals);
             let eerr = sift_rs_scope_spec_unpack_extra_counts(
                 ev.as_ptr(),
-                ev.len() as i32,
+                ev.len() as c_int,
                 qlen,
-                nper.count as i32,
+                nper.count as c_int,
                 ec.as_mut_ptr(),
             );
             if !eerr.is_null() {
@@ -450,14 +465,14 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
                 bridge::allocate_groups(s.cast(), ec.as_ptr().cast_mut().cast())?;
             sift_rs_scope_spec_unpack_extra_body(
                 ev.as_ptr(),
-                ev.len() as i32,
+                ev.len() as c_int,
                 qlen,
                 s.cast(),
-                keys,
-                dimensions,
-                intervals,
-                joins,
-                groups,
+                keys.cast(),
+                dimensions.cast(),
+                intervals.cast(),
+                joins.cast(),
+                groups.cast(),
             );
             if ec[1] > 0 {
                 let mut sq = backend::win_scope::range_win::WindowDimensionQuals::default();
@@ -471,7 +486,7 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
             bridge::allocate_columns(s.cast(), counts.as_ptr().cast_mut().cast())?;
         sift_rs_scope_spec_unpack_prim_body(
             v.as_ptr(),
-            v.len() as i32,
+            v.len() as c_int,
             columns.cast(),
             strategies.cast(),
             calls.cast(),
@@ -479,7 +494,9 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
         Ok(s.cast())
     }
 }
-pub fn scope_read_indexes_rs(heap: *mut sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
+pub fn scope_read_indexes_rs(
+    heap: *mut sift_abi::HostRel,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let cat = query::catalog_oids();
     if cat.col_am == 0 && cat.scope_am == 0 {
         return Ok(ptr::null_mut());
@@ -491,7 +508,7 @@ pub fn scope_read_indexes_rs(heap: *mut sift_abi::HostRel) -> Result<*mut c_void
     a.execute()?;
     Ok(a.relation)
 }
-pub fn scope_rewrite_rs(q: *mut c_void) -> Result<bool, SiftError> {
+pub fn scope_rewrite_rs(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     run_scope_rewrite(&PgOnlyHost, q.cast())
 }
 fn scope_rw_see_table(
@@ -524,8 +541,8 @@ fn scope_rw_see_table(
     Ok(())
 }
 fn scope_rw_tables(
-    n: *mut c_void,
-    visit: &mut impl FnMut(*mut c_void) -> Result<bool, SiftError>,
+    n: *mut sift_abi::PgNode,
+    visit: &mut impl FnMut(*mut sift_abi::PgNode) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     walk_query_tree(n, QTW_EXAMINE_RTES_BEFORE, &mut |node, tag| {
         if tag != TAG_RTE {
@@ -539,7 +556,7 @@ fn scope_rw_tables(
     })
 }
 fn scope_rw_table(
-    n: *mut c_void,
+    n: *mut sift_abi::PgNode,
     seen: &mut HashSet<u32>,
     keys: &mut ScopeKeys,
 ) -> Result<bool, SiftError> {
@@ -603,9 +620,9 @@ impl ScopeRewrite for PgOnlyHost {
     }
 }
 pub(super) fn win_datum_rs(
-    s_p: *const c_void,
+    s_p: *const sift_abi::PgNode,
     f: i32,
-    v_p: *const c_void,
+    v_p: *const sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
     unsafe {
         let s = &*s_p.cast::<CSiftAggWindowSpec>();
@@ -713,7 +730,7 @@ pub(super) fn export_datebin_raise(s: u32) -> Result<(), SiftError> {
     da.stride = u64::from(s);
     da.execute()
 }
-pub(super) fn export_numavg_datum(a: *mut c_void) -> Result<u64, SiftError> {
+pub(super) fn export_numavg_datum(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let mut da = backend::win_scope::range_win::AverageNumeric {
         aggregate: a,
         ..Default::default()

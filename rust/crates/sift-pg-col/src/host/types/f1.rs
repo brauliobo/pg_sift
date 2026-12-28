@@ -26,7 +26,7 @@ sift_pg_base::from_zeros!(SiftColSelC);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColUnitC {
-    pub src: *mut c_void,
+    pub src: *mut u8,
     pub sb: u32,
     pub nrows: u32,
     pub in_wbuf: bool,

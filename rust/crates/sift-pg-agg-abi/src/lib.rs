@@ -39,9 +39,10 @@ pub use sift_pg_agg_exec::unnest::leaf as exec_unnest_leaf;
 pub use sift_pg_agg_exec::unnest::plan as exec_unnest_plan;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::unnest::test as exec_unnest_test;
+pub use sift_pg_agg_exec::vexpr::expr_str as core_expr_str;
+pub use sift_pg_agg_exec::vexpr::kern as core_vexpr_kern;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::vexpr::types as core_vexpr;
-pub use sift_pg_agg_exec::vexpr::{expr_str as core_expr_str, kern as core_vexpr_kern};
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::win::carry as acc_win_carry;
 #[cfg(feature = "host-pg")]
@@ -57,8 +58,6 @@ pub mod f1_abi_ws;
 pub use sift_pg_agg_exec::shared::f2::preagg as f2_agg_preagg_core;
 pub use sift_pg_col::host::types as f1_core_wide;
 pub mod f2;
-#[cfg(feature = "host-pg")]
-pub mod host_rt;
 pub mod sys;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::group::abi as f2_scope_exec_run;
@@ -72,15 +71,15 @@ pub use sift_pg_col::host::types as f2_agg_source_pred;
 pub mod input;
 pub use sift_pg_agg_exec::shared::plan::consts;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::shared::plan::expr_coalesce;
-#[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::shared::plan::fuse_scope;
+pub use sift_pg_agg_exec::shared::plan::{expr_coalesce, fuse_scope};
 #[cfg(feature = "host-pg")]
 pub mod plan_hybrid_sel;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::abi::par as pwt_abi_par;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::abi::pg_leaves as pwt_pg_leaves;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_agg_exec::abi::spec::CSiftAggScanArm;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::abi::state as stream_state;
 pub use sift_pg_agg_exec::abi::vec as vector;
@@ -99,16 +98,6 @@ pub use sift_pg_col::host::types as sys_crt_cachebudget;
 pub use sift_pg_col::host::types as table_col_api;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_core::sys::common as sys_common;
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggScanArm {
-    pub spec: *const sift_pg_agg_exec::abi::spec::CSiftAggSpec,
-    pub group: *mut core::ffi::c_void,
-    pub stats: *mut sift_pg_agg_exec::abi::spec::CSiftAggScanStats,
-    pub gate: *const core::ffi::c_void,
-    pub star: *mut core::ffi::c_void,
-}
 #[cfg(feature = "host-pg")]
 const _: () = {
     use core::mem::{align_of, offset_of, size_of};

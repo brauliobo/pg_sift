@@ -104,11 +104,11 @@ pub const PB_TAG_SEQ_SCAN: u64 = 79;
 use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
 use crate::plan::host::client;
 pub use backend::query::map_pb_tag as node_tag;
-pub fn list_len(list: *const c_void) -> i32 {
+pub fn list_len(list: *const sift_abi::PgNode) -> i32 {
     client::list_length(list.cast()) as i32
 }
-pub fn list_nth(list: *const c_void, idx: i32) -> *mut c_void {
-    client::list_ptr(list.cast(), idx as i64).cast::<::core::ffi::c_void>()
+pub fn list_nth(list: *const sift_abi::PgNode, idx: i32) -> *mut sift_abi::PgNode {
+    (client::list_ptr(list.cast(), idx as i64).cast::<::core::ffi::c_void>()).cast()
 }
 pub fn list_nth_int(list: *const PgList, idx: i32) -> i32 {
     client::list_int(list, idx as i64) as i32
@@ -116,7 +116,7 @@ pub fn list_nth_int(list: *const PgList, idx: i32) -> i32 {
 pub fn list_nth_oid(list: *const PgList, idx: i32) -> u32 {
     client::list_oid(list, idx as i64) as u32
 }
-pub fn list_member_ptr(list: *const PgList, ptr: *const c_void) -> bool {
+pub fn list_member_ptr(list: *const PgList, ptr: *const sift_abi::PgNode) -> bool {
     client::contains_ptr(list, ptr.cast_mut()) != 0
 }
 pub fn list_member_int(list: *const PgList, v: i32) -> bool {
@@ -146,10 +146,10 @@ pub fn pg_list_free(list: *mut PgList) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn pg_copy_object(node: *const c_void) -> Result<*mut c_void, SiftError> {
+pub fn pg_copy_object(node: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::ast_copy(node.cast_mut())
 }
-pub fn pg_equal(x: *const c_void, y: *const c_void) -> Result<bool, SiftError> {
+pub fn pg_equal(x: *const sift_abi::PgNode, y: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(pg::ast_equal(x.cast_mut(), y.cast_mut())? != 0)
 }
 pub fn pg_pstrdup(s: &str) -> Result<*mut c_char, SiftError> {
@@ -176,7 +176,7 @@ pub fn pg_mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
     pg::delete_context(cx.cast()).map(|_| ())
 }
 #[inline]
-pub fn pg_palloc(sz: usize, zero: bool) -> Result<*mut c_void, SiftError> {
+pub fn pg_palloc(sz: usize, zero: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
     if zero {
         pg::alloc_zero(sz as u64)
     } else {
@@ -196,26 +196,26 @@ pub fn pg_check_interrupts() -> Result<(), SiftError> {
 }
 pub use sift_pg_base::guard::opt_cstr as cstr_opt;
 struct PlannerWalkContext<'a> {
-    f: &'a mut dyn FnMut(*mut c_void) -> Result<bool, SiftError>,
+    f: &'a mut dyn FnMut(*mut sift_abi::PgNode) -> Result<bool, SiftError>,
 }
 struct MutCtx<'a> {
-    f: &'a mut dyn FnMut(*mut c_void) -> Result<*mut c_void, SiftError>,
+    f: &'a mut dyn FnMut(*mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError>,
 }
 fn walk_query_tree(
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     flags: i32,
-    visit: &mut impl FnMut(*mut c_void, u64) -> Result<WalkCtrl, SiftError>,
+    visit: &mut impl FnMut(*mut sift_abi::PgNode, u64) -> Result<WalkCtrl, SiftError>,
 ) -> Result<bool, SiftError> {
     fn step(
         n: *mut ::core::ffi::c_void,
         flags: i32,
-        visit: &mut impl FnMut(*mut c_void, u64) -> Result<WalkCtrl, SiftError>,
+        visit: &mut impl FnMut(*mut sift_abi::PgNode, u64) -> Result<WalkCtrl, SiftError>,
     ) -> Result<WalkCtrl, SiftError> {
         let node = n;
-        let tag = node_tag(node);
-        match visit(node, tag)? {
+        let tag = node_tag(node.cast_const().cast());
+        match visit(node.cast(), tag)? {
             WalkCtrl::Recurse if tag == PB_TAG_QUERY => {
-                let hit = walk_query(n, flags as u64, false, &mut |child| {
+                let hit = walk_query(n.cast(), flags as u64, false, &mut |child| {
                     step(child as usize as *mut ::core::ffi::c_void, flags, visit)
                 })?;
                 Ok(if hit { WalkCtrl::Stop } else { WalkCtrl::Skip })
@@ -228,8 +228,8 @@ fn walk_query_tree(
     })
 }
 pub fn pg_expr_walk(
-    node: *mut c_void,
-    f: &mut dyn FnMut(*mut c_void) -> Result<bool, SiftError>,
+    node: *mut sift_abi::PgNode,
+    f: &mut dyn FnMut(*mut sift_abi::PgNode) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     if let Some(hit) = crate::plan::host::client::try_visit_expr_children(node, false, |c| f(c))? {
         return Ok(hit);
@@ -237,37 +237,37 @@ pub fn pg_expr_walk(
     let mut ctx = PlannerWalkContext { f };
     Ok(pg::walk_expr(
         node,
-        run::ap_pb_walk_tramp as *mut c_void,
+        run::ap_pb_walk_tramp as *mut sift_abi::PgNode,
         (&raw mut ctx).cast(),
     )? != 0)
 }
 pub fn pg_query_walk(
-    q: *mut c_void,
+    q: *mut sift_abi::PgNode,
     flags: i32,
-    f: &mut dyn FnMut(*mut c_void) -> Result<bool, SiftError>,
+    f: &mut dyn FnMut(*mut sift_abi::PgNode) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     let mut ctx = PlannerWalkContext { f };
     Ok(pg::walk_query(
         q,
-        run::ap_pb_walk_tramp as *mut c_void,
+        run::ap_pb_walk_tramp as *mut sift_abi::PgNode,
         (&raw mut ctx).cast(),
         flags,
     )? != 0)
 }
 pub fn pg_expr_mut(
-    node: *mut c_void,
-    f: &mut dyn FnMut(*mut c_void) -> Result<*mut c_void, SiftError>,
-) -> Result<*mut c_void, SiftError> {
+    node: *mut sift_abi::PgNode,
+    f: &mut dyn FnMut(*mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError>,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut ctx = MutCtx { f };
     pg::mutate_expr(
         node,
-        run::ap_pb_mut_tramp as *mut c_void,
+        run::ap_pb_mut_tramp as *mut sift_abi::PgNode,
         (&raw mut ctx).cast(),
     )
 }
 pub unsafe fn sift_rs_pb_walk_step(
-    ctx: *mut c_void,
-    node: *mut c_void,
+    ctx: *mut sift_abi::PgNode,
+    node: *mut sift_abi::PgNode,
     stop_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let w = unsafe { &mut *ctx.cast::<PlannerWalkContext<'_>>() };
@@ -276,9 +276,9 @@ pub unsafe fn sift_rs_pb_walk_step(
     Ok(())
 }
 pub unsafe fn sift_rs_pb_mut_step(
-    ctx: *mut c_void,
-    node: *mut c_void,
-    out: &mut *mut c_void,
+    ctx: *mut sift_abi::PgNode,
+    node: *mut sift_abi::PgNode,
+    out: &mut *mut sift_abi::PgNode,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let m = &mut *ctx.cast::<MutCtx<'_>>();
@@ -289,13 +289,13 @@ pub unsafe fn sift_rs_pb_mut_step(
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_agg_plan_plan_pb: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
-    core::sift_agg_choose_workers as *const ::core::ffi::c_void,
-    core::sift_agg_cold_share as *const ::core::ffi::c_void,
-    core::sift_freg_add as *const ::core::ffi::c_void,
-    misc_plan::sift_has_agg_spec as *const ::core::ffi::c_void,
-    misc_plan::sift_is_agg_family_scan as *const ::core::ffi::c_void,
-    misc_plan::sift_is_agg_path as *const ::core::ffi::c_void,
-    misc_plan::sift_is_agg_scan as *const ::core::ffi::c_void,
-    misc_plan::sift_is_agg_scan_excl_join_filter as *const ::core::ffi::c_void,
-    misc_plan::sift_is_scope_scan as *const ::core::ffi::c_void,
+    (core::sift_agg_choose_workers as *const ::core::ffi::c_void).cast(),
+    (core::sift_agg_cold_share as *const ::core::ffi::c_void).cast(),
+    (core::sift_freg_add as *const ::core::ffi::c_void).cast(),
+    (misc_plan::sift_has_agg_spec as *const ::core::ffi::c_void).cast(),
+    (misc_plan::sift_is_agg_family_scan as *const ::core::ffi::c_void).cast(),
+    (misc_plan::sift_is_agg_path as *const ::core::ffi::c_void).cast(),
+    (misc_plan::sift_is_agg_scan as *const ::core::ffi::c_void).cast(),
+    (misc_plan::sift_is_agg_scan_excl_join_filter as *const ::core::ffi::c_void).cast(),
+    (misc_plan::sift_is_scope_scan as *const ::core::ffi::c_void).cast(),
 ]);

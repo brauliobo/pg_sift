@@ -377,7 +377,7 @@ pub unsafe fn sift_rs_skip_open(
             sec,
             0,
             hdr_sz,
-            (&raw mut rr.h).cast::<c_void>(),
+            (&raw mut rr.h).cast(),
             &mut eb,
         );
         sift_pg_base::pg::error::check_status(st, &eb)?;
@@ -395,7 +395,7 @@ pub unsafe fn sift_rs_skip_open(
             ));
         }
         if rr.h.nentries == 0 {
-            pg_free(r.cast::<c_void>());
+            pg_free(r.cast::<u8>());
             return Ok(());
         }
         let ne = rr.h.nentries as usize;
@@ -416,7 +416,7 @@ pub unsafe fn sift_rs_skip_open(
             sec,
             hdr_sz,
             u64::from(rr.h.nentries) * desc_sz,
-            rr.desc.cast::<c_void>(),
+            rr.desc.cast(),
             &mut deb,
         );
         sift_pg_base::pg::error::check_status(dst, &deb)?;
@@ -466,7 +466,7 @@ pub unsafe fn sift_rs_skip_check(
                         &rr.sec,
                         u64::from(d.meta_off),
                         4,
-                        (&raw mut last_off).cast::<c_void>(),
+                        (&raw mut last_off).cast(),
                         &mut seb,
                     );
                     sift_pg_base::pg::error::check_status(sst, &seb)?;
@@ -489,7 +489,7 @@ pub unsafe fn sift_rs_skip_check(
                         &rr.sec,
                         u64::from(d.meta_off) + at * 4,
                         ((n + 1) * 4) as u64,
-                        off_buf.as_mut_ptr().cast::<c_void>(),
+                        off_buf.as_mut_ptr().cast(),
                         &mut oeb,
                     );
                     sift_pg_base::pg::error::check_status(ost, &oeb)?;
@@ -500,7 +500,7 @@ pub unsafe fn sift_rs_skip_check(
                         &rr.sec,
                         flags_off + at,
                         n as u64,
-                        fl_buf.as_mut_ptr().cast::<c_void>(),
+                        fl_buf.as_mut_ptr().cast(),
                         &mut feb,
                     );
                     sift_pg_base::pg::error::check_status(fst, &feb)?;
@@ -548,9 +548,9 @@ pub unsafe fn sift_rs_skip_check(
             }
             Ok(())
         })();
-        pg_free(rr.desc.cast::<c_void>());
-        pg_free(rr.meta.cast::<c_void>());
-        pg_free(r.cast::<c_void>());
+        pg_free(rr.desc.cast::<u8>());
+        pg_free(rr.meta.cast::<u8>());
+        pg_free(r.cast::<u8>());
         res
     }
 }

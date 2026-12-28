@@ -60,7 +60,7 @@ fn row_key_syntax_check(value: &str) -> Result<Option<&'static str>, sift_host::
 fn return_walk_impl(
     opt: &str,
     r: *mut c_void,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
 ) -> Result<Option<String>, sift_host::SiftError> {
     let trimmed = opt.trim_start_matches(|c: char| c.is_ascii_whitespace());
     if trimmed.is_empty() || trimmed == "off" {
@@ -75,7 +75,7 @@ fn return_walk_impl(
         if !r.is_null() {
             let c_name = CString::new(name_str.as_bytes()).unwrap_or_default();
             let status: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
-                sift_r3_opt_return_col_check_try(r, desc, c_name.as_ptr(), output, eb)
+                sift_r3_opt_return_col_check_try(r.cast(), desc, c_name.as_ptr(), output, eb)
             })?;
             if status == 1 {
                 return Ok(Some(format!("\"{name_str}\" is not a column of the index")));
@@ -95,7 +95,7 @@ fn return_walk_impl(
 pub unsafe fn sift_rs_col_am_return_walk(
     opt: *const c_char,
     r: *mut c_void,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     out_err: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -393,7 +393,7 @@ pub unsafe fn sift_rs_col_amoptions(
         }
         host_result!(sift_r3_opt_check_alter_gate_try(validate))?;
         if !o.is_null() {
-            sift_r3_opt_apply_aliases(o);
+            sift_r3_opt_apply_aliases(o.cast());
         }
         if validate && !o.is_null() && reloptions != 0 {
             for (name, _) in untransform_pairs(reloptions)? {
@@ -447,7 +447,7 @@ pub unsafe fn sift_rs_col_amoptions(
                     ));
                 }
                 sift_pg_base::host_result!(sift_r3_opt_expand_key_order_try(
-                    &mut o,
+                    (&raw mut o).cast(),
                     items.as_ptr(),
                     n,
                     autochosen

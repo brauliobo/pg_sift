@@ -38,7 +38,6 @@ use sift_pg_agg_plan::plan::node::pipe::exports::{sift_agg_pipe_dim_slot, sift_a
 pub(crate) use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) const SIZEOF_SIFT_I256: usize = 32;
@@ -60,7 +59,10 @@ pub(crate) static NO_VEC: SyncVec = SyncVec(CSiftVec {
     typbyval: false,
 });
 #[inline]
-pub(crate) unsafe fn sift_agg_xdim_key_col(xd: *const c_void, k: c_int) -> CSiftAggCol {
+pub(crate) unsafe fn sift_agg_xdim_key_col(
+    xd: *const sift_abi::handles::SiftAggXDim,
+    k: c_int,
+) -> CSiftAggCol {
     unsafe { sift_pg_agg_plan::ile::host_spec::sift_agg_xdim_key_col(xd.cast(), k) }
 }
 #[inline]
@@ -99,7 +101,7 @@ pub(crate) const fn col_def_value_lanes(d: &SiftColDef) -> c_int {
     if arrlen_head || (d.flags & SIFT_COLD_SHAPE) != 0 || d.lanes < 2 {
         1
     } else {
-        d.lanes as i32
+        d.lanes as c_int
     }
 }
 #[inline]
@@ -122,7 +124,7 @@ pub(crate) fn spec_distinct(spec: &CSiftAggSpec) -> bool {
 #[inline]
 pub(crate) fn vec_takes_nan(spec: &CSiftAggSpec, v: c_int) -> bool {
     unsafe {
-        let fvec = spec_fvec(spec) as i32;
+        let fvec = spec_fvec(spec) as c_int;
         let f = v - fvec;
         if f >= 0 && f < spec.nfcols {
             let fc = &spec.fcol[f as usize];
@@ -208,7 +210,7 @@ unsafe fn col_init(
             0
         };
         let is_tbl = sr.is_table && c.jleaf == 0;
-        *n = FromZeros::new_zeroed();
+        *n = core::mem::zeroed();
         n.leaf = leaf;
         n.attno = c.attno;
         n.scale = c.scale;
@@ -367,8 +369,8 @@ pub(crate) unsafe fn col_for(
                 (*s).spec.cast(),
                 ptr::null(),
                 ptr::addr_of_mut!(vc).cast(),
-                (c.typid as usize) as *mut c_void,
-                (c.scale as isize) as *mut c_void,
+                ((c.typid as usize) as *mut u8).cast(),
+                ((c.scale as isize) as *mut u8).cast(),
                 SiftPgScanSetupOpArgs { n: c.attno, err },
             );
             return_on_error!(err, ptr::null_mut());
@@ -458,7 +460,7 @@ pub(crate) unsafe fn slot_of(
         if col.is_null() {
             return 0;
         }
-        col.offset_from((*s).cols) as i32
+        col.offset_from((*s).cols) as c_int
     }
 }
 struct BqColsCtx {
@@ -468,7 +470,7 @@ struct BqColsCtx {
     headerless: bool,
     err: *mut SiftErrBuf,
 }
-unsafe fn input_col_cb(arg: *mut c_void, c: &CSiftAggInCol, takes_nan: bool) -> *const CSiftVec {
+unsafe fn input_col_cb(arg: *mut BqColsCtx, c: &CSiftAggInCol, takes_nan: bool) -> *const CSiftVec {
     unsafe {
         let b = &*arg.cast::<BqColsCtx>();
         let dcap = if (*(*b.s).spec).ext.is_null() {
@@ -501,10 +503,10 @@ unsafe fn input_col_cb(arg: *mut c_void, c: &CSiftAggInCol, takes_nan: bool) -> 
     }
 }
 unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
-    unsafe { input_col_cb(arg, &*(c), false) }
+    unsafe { input_col_cb(arg.cast(), &*(c), false) }
 }
 unsafe extern "C" fn pg_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
-    unsafe { input_col_cb(arg, &*(c), true) }
+    unsafe { input_col_cb(arg.cast(), &*(c), true) }
 }
 unsafe fn setup_spec(
     s: *mut CAggScan,
@@ -520,31 +522,31 @@ unsafe fn setup_spec(
         for i in 0..(spec.nkeys.max(0) as usize) {
             let kcol = *spec.key.add(i);
             if reads_fact(&kcol) && !sourceless(&*s, &kcol, &mut *err) {
-                let k_ok = x.is_null() && (!spec.rows || sift_agg_rows_code_key(spec, i as i32));
-                let takes_nan = sift_agg_key_takes_nan(spec, i as i32);
+                let k_ok = x.is_null() && (!spec.rows || sift_agg_rows_code_key(spec, i as c_int));
+                let takes_nan = sift_agg_key_takes_nan(spec, i as c_int);
                 let col = col_for(ColForArgs {
-                    s,
-                    first,
+                    s: s,
+                    first: first,
                     c: kcol,
                     key: k_ok,
                     dcap: if k_ok { AGG_DCAP_GROUP } else { AGG_DCAP_BLOCK },
-                    takes_nan,
+                    takes_nan: takes_nan,
                     gate: 0,
-                    headerless,
-                    err,
+                    headerless: headerless,
+                    err: err,
                 });
                 return_on_error!(err);
                 *(*s).keyvec.add(i) = ptr::addr_of_mut!((*col).vec);
             }
         }
         for v in 0..nvec {
-            let vc = sift_agg_vec_col(spec, v as i32);
+            let vc = sift_agg_vec_col(spec, v as c_int);
             if !vc.is_null() && reads_fact(&*vc) && !sourceless(&*s, &*vc, &mut *err) {
                 let gate = if v >= fvec {
                     -1
                 } else {
                     sift_pg_agg_plan::plan::node::pipe::exports::sift_agg_vec_fclause(
-                        spec, v as i32,
+                        spec, v as c_int,
                     )
                 };
                 let ak = if v < spec.naggs.max(0) as usize {
@@ -559,7 +561,7 @@ unsafe fn setup_spec(
                     c: *vc,
                     key: false,
                     dcap,
-                    takes_nan: vec_takes_nan(spec, v as i32),
+                    takes_nan: vec_takes_nan(spec, v as c_int),
                     gate,
                     headerless,
                     err,
@@ -574,7 +576,7 @@ unsafe fn setup_spec(
                 let xd = &xr.dim[d];
                 for k in 0..(xd.nkeys.max(0) as usize) {
                     if xd.kx[k] == 0 && xd.fsrc[k] == SAGG_SRC_ATTR {
-                        let key = sift_agg_xdim_key_col(ptr::from_ref(xd).cast(), k as i32);
+                        let key = sift_agg_xdim_key_col(ptr::from_ref(xd).cast(), k as c_int);
                         let col = col_for(ColForArgs {
                             s,
                             first,
@@ -635,7 +637,7 @@ unsafe fn setup_spec(
                 8,
                 s.cast(),
                 ptr::null(),
-                bq_col_cb as *mut c_void,
+                (bq_col_cb as *mut u8).cast(),
                 ptr::addr_of_mut!(bq_ctx).cast(),
                 ptr::addr_of_mut!(bq_ctx.stage).cast(),
                 SiftPgScanSetupOpArgs { n: 0, err },
@@ -657,7 +659,7 @@ unsafe fn setup_spec(
                     0,
                     (*s).spec.cast(),
                     dv.d.cast(),
-                    pg_col_cb as *mut c_void,
+                    (pg_col_cb as *mut u8).cast(),
                     ptr::addr_of_mut!(pg_ctx).cast(),
                     dv.pgin.as_mut_ptr().cast(),
                     SiftPgScanSetupOpArgs { n: 0, err },
@@ -833,11 +835,11 @@ pub unsafe extern "C" fn sift_f2_agg_scan_setup(
     s: *mut CAggScan,
     defs: *const SiftColDef,
     first: *const c_int,
-    star: *mut c_void,
+    star: *mut sift_abi::handles::SiftAggStarRun,
 ) {
     unsafe {
         pg_global::call(|eb| {
-            scan_setup_impl(s, defs, first, star, eb);
+            scan_setup_impl(s, defs, first, star.cast(), eb);
             err_status(eb)
         });
     }

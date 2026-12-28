@@ -32,7 +32,7 @@ unsafe fn publish_opt_converted<S, T: Copy + From<S>>(
     }
 }
 pub unsafe fn sift_tier_obj_parse_header(
-    buf: *const c_void,
+    buf: *const u8,
     hdr: *mut SiftRemotePartHeaderC,
     err: *mut SiftTierErrC,
 ) -> i32 {
@@ -85,7 +85,7 @@ pub unsafe fn sift_tier_obj_parse_tail(
 }
 #[derive(Debug)]
 pub struct SiftTierObjParseV2RootArgs {
-    pub buf: *const c_void,
+    pub buf: *const u8,
     pub len: u32,
     pub ref_p: *const SiftTierPartRefC,
     pub hdr: *mut SiftRemotePartHeaderC,
@@ -162,7 +162,7 @@ unsafe fn publish_idx_items<S, T: Copy + From<S>>(
 }
 #[derive(Debug)]
 pub struct SiftTierObjParseV2IdxBlockArgs<'a0> {
-    pub buf: *const c_void,
+    pub buf: *const u8,
     pub len: u32,
     pub expected_level: u16,
     pub expected_crc: u32,

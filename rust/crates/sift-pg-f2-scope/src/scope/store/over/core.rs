@@ -56,17 +56,17 @@ const _: () = assert!(size_of::<CSiftScopeNewest>() == 16);
 const _: () = assert!(size_of::<CSiftF2ScopeCell>() == 32);
 const _: () = assert!(size_of::<CSiftPendDelIndex>() == 64);
 const _: () = assert!(size_of::<CSiftScopeOwners>() == 24);
+pub(crate) use crate::scope::store::query_rt::sift_f2b_hook_scube_free;
+pub(crate) use crate::scope::store::query_rt::sift_pg_over_key_runs as sift_f2b_hook_key_runs;
+use crate::scope::store::query_rt::sift_pg_over_pairs_array as sift_f2b_hook_pairs_array;
+use crate::scope::store::query_rt::sift_pg_pdel_may_hit_granule as sift_f2b_hook_pdel_may_hit_granule;
 use crate::scope::store::query_rt::{
     sift_f2b_hook_keys_mask_fill, sift_f2b_hook_keys_mask_lookup_or_slot,
     sift_f2b_hook_mcxt_alloc_of, sift_f2b_hook_pend_need_mask, sift_f2b_hook_px_build_granules,
     sift_f2b_hook_px_slot_state, sift_f2b_hook_rowset_index_prep, sift_f2b_hook_rowset_run_info,
     sift_f2b_hook_rowset_set_index, sift_f2b_hook_scube_add_row, sift_f2b_hook_sink_day_invariant,
     sift_f2b_hook_slot_bridge_dead, sift_f2b_hook_spm_key_of, sift_f2b_hook_spm_next,
-    sift_f2b_hook_spm_owners, sift_pg_over_pairs_array as sift_f2b_hook_pairs_array,
-    sift_pg_pdel_may_hit_granule as sift_f2b_hook_pdel_may_hit_granule,
-};
-pub(crate) use crate::scope::store::query_rt::{
-    sift_f2b_hook_scube_free, sift_pg_over_key_runs as sift_f2b_hook_key_runs,
+    sift_f2b_hook_spm_owners,
 };
 #[inline]
 pub(crate) const fn to_span_bounds(s: CSiftScopeSpan) -> SpanBounds {
@@ -113,7 +113,7 @@ pub unsafe fn sift_rs_f2b_rowset_index(
             (0u32, ptr::null(), ptr::null(), ptr::null_mut());
         crate::scope::store::call_eb(|eb| {
             sift_f2b_hook_rowset_index_prep(
-                p,
+                p.cast(),
                 a.cast(),
                 &mut nruns,
                 &mut run_first,
@@ -237,7 +237,7 @@ pub(crate) unsafe fn sift_rs_f2b_sink_add(
             let slot = sink.day.add(at as usize);
             let mut cur = *slot;
             if cur.is_null() {
-                cur = host_palloc(size_of::<crate::cube::abi::SiftScopeCubeAccC>(), false)?;
+                cur = host_palloc(size_of::<crate::cube::abi::SiftScopeCubeAccC>(), false)?.cast();
                 crate::cube::cube::init_cube(cur.cast(), sink.shape)?;
                 *slot = cur;
             }
@@ -311,7 +311,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_sink(
                 crate::pg::check_interrupts()?;
                 sift_rs_f2b_rowset_run_sink(a, run, span, k)
             });
-        host_pfree(runs as *mut c_void);
+        host_pfree(runs as *mut u8);
         res
     }
 }
@@ -408,7 +408,7 @@ pub unsafe fn sift_rs_f2b_px_may_hit(
             let mut eb = SiftErrBuf::default();
             let st = sift_f2b_hook_px_build_granules(
                 p,
-                s,
+                s.cast(),
                 crate::nullable_mut(&mut tids),
                 tids.len() as u32,
                 &mut eb,

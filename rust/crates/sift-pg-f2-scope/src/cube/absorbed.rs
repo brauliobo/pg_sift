@@ -88,22 +88,10 @@ unsafe fn alloc_read_pair<A, B>(
         *out_a = palloc((n_a.max(1) as usize) * size_of::<A>(), false).cast::<A>();
         *out_b = palloc((n_b.max(1) as usize) * size_of::<B>(), false).cast::<B>();
         if a_bytes > 0 {
-            crate::try_status!(sift_f2a_bytes_read(
-                sec,
-                off,
-                a_bytes,
-                (*out_a).cast::<c_void>(),
-                err
-            ));
+            crate::try_status!(sift_f2a_bytes_read(sec, off, a_bytes, (*out_a).cast(), err));
         }
         if b_bytes > 0 {
-            return sift_f2a_bytes_read(
-                sec,
-                off + a_bytes,
-                b_bytes,
-                (*out_b).cast::<c_void>(),
-                err,
-            );
+            return sift_f2a_bytes_read(sec, off + a_bytes, b_bytes, (*out_b).cast(), err);
         }
     }
     SiftStatus::Ok
@@ -147,11 +135,11 @@ unsafe fn write_hdr_and_pair<H, A, B>(
         crate::try_status!(crate::f2::cube::write_pod_st(out, hdr, err));
         crate::try_status!(sift_f2a_scope_write(
             out,
-            a.cast::<c_void>(),
+            a.cast(),
             n_a * (size_of::<A>() as u64),
             err
         ));
-        sift_f2a_scope_write(out, b.cast::<c_void>(), n_b * (size_of::<B>() as u64), err)
+        sift_f2a_scope_write(out, b.cast(), n_b * (size_of::<B>() as u64), err)
     }
 }
 unsafe fn read_deltas(
@@ -171,7 +159,7 @@ unsafe fn read_deltas(
                 sec,
                 at,
                 hdr_sz,
-                ptr::from_mut(&mut h).cast::<c_void>(),
+                ptr::from_mut(&mut h).cast(),
                 err
             ));
         }
@@ -244,7 +232,7 @@ unsafe fn compact_kept<E: Copy, V>(
 unsafe fn insert_entry_slot<E>(arr: &mut *mut E, n: &mut u32, at: u32, val: E) {
     let new_n = (*n + 1) as usize;
     unsafe {
-        *arr = repalloc_or_alloc((*arr).cast::<c_void>(), new_n * size_of::<E>()).cast::<E>();
+        *arr = repalloc_or_alloc((*arr).cast(), new_n * size_of::<E>()).cast::<E>();
         let move_n = (*n - at) as usize;
         if move_n > 0 {
             ptr::copy((*arr).add(at as usize), (*arr).add(at as usize + 1), move_n);
@@ -273,7 +261,7 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
                 sec,
                 0,
                 slen.min(hdr_sz),
-                ptr::from_mut(&mut h).cast::<c_void>(),
+                ptr::from_mut(&mut h).cast(),
                 err,
             ));
             (or, slen)
@@ -426,11 +414,8 @@ pub(crate) unsafe fn sift_scope_absorbed_add(
         let add_rows = opt_slice(rows, n as usize);
         let merged = merge_sorted_u16_rows(old_rows, add_rows);
         let new_nrows = ar.nrows + u64::from(n);
-        ar.rows = repalloc_or_alloc(
-            ar.rows.cast::<c_void>(),
-            (new_nrows as usize) * size_of::<u16>(),
-        )
-        .cast::<u16>();
+        ar.rows = repalloc_or_alloc(ar.rows.cast(), (new_nrows as usize) * size_of::<u16>())
+            .cast::<u16>();
         let tail = (ar.nrows - at - u64::from(had)) as usize;
         if tail > 0 {
             ptr::copy(
@@ -549,7 +534,7 @@ pub(crate) unsafe fn sift_scope_absorbed_set_cells(
         if n > had {
             let new_cap = (ar.ncells + n - had) as usize;
             ar.cells = repalloc_or_alloc(
-                ar.cells.cast::<c_void>(),
+                ar.cells.cast(),
                 new_cap * size_of::<SiftScopeAbsorbedCellC>(),
             )
             .cast::<SiftScopeAbsorbedCellC>();

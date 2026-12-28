@@ -36,6 +36,7 @@ use crate::storage::compact::runner::xform_log_api::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::SiftU64Set;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::guard::opt_slice;
@@ -49,12 +50,8 @@ use crate::f2::storage::build::delta_hooks::sift_f2d_cd_att_bit;
 use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
 use crate::f2::storage::root::stor::sift_f2d_store_delta_attnum;
 use crate::storage::compact::runner::rust_deps::{sift_f2_store_open, sift_part_open_desc};
-unsafe extern "C" {
-    pub(crate) fn sift_f2_pg_u64set_add_try(
-        set: *mut c_void,
-        v: u64,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
+sift_pg_base::pg_extern! {
+    pub(crate) fn sift_f2_pg_u64set_add_try(set: *mut SiftU64Set, v: u64, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
 }
 use crate::f2::storage::compact::runner::f2cv_vac_op::sift_f2st_phase_visit;
 #[inline]
@@ -310,7 +307,9 @@ pub unsafe fn sift_compact_lineage_source_gens(
         }
         for i in 0..view.hdr.nsources as usize {
             let src_gen = (*view.sources.add(i)).src_gen;
-            pg_rs_call(rel, |eb| sift_f2_pg_u64set_add_try(gens, src_gen, eb));
+            pg_rs_call(rel, |eb| {
+                sift_f2_pg_u64set_add_try(gens.cast(), src_gen, eb)
+            });
         }
     }
 }

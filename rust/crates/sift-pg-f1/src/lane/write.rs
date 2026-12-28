@@ -26,7 +26,12 @@ struct PublishWbufSwapArgs<'a0, 'a1> {
     hdrsize: usize,
     format: u16,
     flags: u16,
-    cb: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void),
+    cb: unsafe extern "C" fn(
+        *mut sift_abi::handles::SiftMetaPageData,
+        *mut sift_abi::handles::SiftDirectoryData,
+        *mut c_void,
+        *mut c_void,
+    ),
     arg: &'a0 mut LaneSwapArg,
     err: &'a1 mut SiftErrBuf,
 }

@@ -1,6 +1,7 @@
 use super::{
     SiftRouteViewC, SiftScopeMemberSpanC, SiftScopePairMapC, SiftScopeWriteC, sift_f2a_phase_visit,
 };
+use crate::f2::cube::abi::pg::cube;
 use crate::f2::cube::route_api::{rs_out, rs_void};
 use core::ffi::c_void;
 use core::ptr;
@@ -55,16 +56,22 @@ pub unsafe fn sift_f2a_probe_box_new(
     out: *mut *mut SiftScopePairMapC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let mut a =
-            super::SiftF2aPgArgs::new(&[nmembers, nkeys], &[vt.cast_mut().cast(), rs_state])
-                .unsigned(&[npairs]);
-        let st = super::f2a_op(6, &mut a, err);
-        if st == SiftStatus::Ok {
-            *out = a.p[2].cast();
-        }
-        st
+    let mut a_ptr2: *mut u8 = core::ptr::null_mut();
+    let st = unsafe {
+        cube::sift_pg_cube_palloc0(
+            vt.cast_mut().cast(),
+            rs_state,
+            (&raw mut a_ptr2).cast(),
+            npairs,
+            nmembers,
+            nkeys,
+            err,
+        )
+    };
+    if st == SiftStatus::Ok {
+        unsafe { *out = a_ptr2.cast() };
     }
+    st
 }
 #[inline]
 unsafe fn box_state(arg: *mut c_void) -> *mut c_void {
@@ -193,7 +200,7 @@ unsafe extern "C" fn cow_pr_mat(arg: *mut c_void) -> *mut SiftScopePairMapC {
     unsafe {
         let st = box_state(arg);
         rs_out(ptr::null_mut(), |o, eb| {
-            crate::f2::cube::pair_ckpt_cow::write::sift_rs_f2a_cow_materialize(st, o, eb)
+            crate::f2::cube::pair_ckpt_cow::write::sift_rs_f2a_cow_materialize(st.cast(), o, eb)
         })
     }
 }
@@ -324,14 +331,14 @@ pub(crate) unsafe fn sift_f2a_cow_init_probe(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let vt = F2aProbeVtableC {
-        lookup_member: cow_pr_lookup as *const c_void,
-        ordinal_at: cow_pr_ord as *const c_void,
-        key_at: cow_pr_key as *const c_void,
-        range_hits: cow_pr_range as *const c_void,
-        scan_range: cow_pr_scan as *const c_void,
-        write_pck2: cow_pr_write as *const c_void,
-        materialize: cow_pr_mat as *const c_void,
-        close: cow_pr_close as *const c_void,
+        lookup_member: (cow_pr_lookup as *const u8).cast(),
+        ordinal_at: (cow_pr_ord as *const u8).cast(),
+        key_at: (cow_pr_key as *const u8).cast(),
+        range_hits: (cow_pr_range as *const u8).cast(),
+        scan_range: (cow_pr_scan as *const u8).cast(),
+        write_pck2: (cow_pr_write as *const u8).cast(),
+        materialize: (cow_pr_mat as *const u8).cast(),
+        close: (cow_pr_close as *const u8).cast(),
         repeat,
         lazy_keys: true,
         ..F2aProbeVtableC::default()

@@ -15,15 +15,15 @@ use sift_pg_base::pg::pg_special_vars;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::node_view;
 use sift_pg_f2_storage::storage::leaf::{
-    A_REL_OPEN_CLOSE, F2AggLeafArgs, call_a, pg_bms_free, pg_list_free, pg_list_len, pg_list_nth,
+    node_view, pg_bms_free, pg_list_free, pg_list_len, pg_list_nth,
 };
 pub(crate) unsafe fn sift_pg_map_veto_has_cost_exceeds(veto_list: *const c_void) -> bool {
     let n = unsafe { pg_list_len(veto_list.cast()) };
     for i in 0..n {
         let entry = unsafe { pg_list_nth(veto_list.cast(), i) };
-        let s = unsafe { leaf::primitives::StrVal::new(pg_list_nth(entry.cast(), 1)).query() };
+        let s =
+            unsafe { leaf::primitives::StrVal::new(pg_list_nth(entry.cast(), 1).cast()).query() };
         if !s.arg0.is_null()
             && unsafe { CStr::from_ptr(s.arg0.cast::<c_char>()).to_bytes() }
                 == b"cube_cost_exceeds_raw"
@@ -58,14 +58,14 @@ pub(crate) unsafe fn sift_pg_map_live_subtract<G>(
         flag0: has_bcol,
         flag1: has_dist,
         flag2: is_per_fact,
-        arg0: st.cast_mut(),
-        arg1: rec.cast_mut(),
+        arg0: st.cast_mut().cast(),
+        arg1: rec.cast_mut().cast(),
         arg2: o.cast_mut().cast(),
         arg3: cd.cast_mut().cast(),
-        arg4: dict.cast_mut(),
-        arg5: aggs.cast_mut(),
+        arg4: dict.cast_mut().cast(),
+        arg5: aggs.cast_mut().cast(),
         arg6: meas.cast_mut().cast(),
-        arg7: inputs.cast_mut(),
+        arg7: inputs.cast_mut().cast(),
         arg8: gran.cast(),
     };
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
@@ -82,20 +82,20 @@ pub(crate) unsafe fn sift_pg_map_pull_quals_attnos(
         return -1;
     }
     let mut attnos: *mut c_void = ptr::null_mut();
-    for q in [ri.arg1, fact_quals] {
+    for q in [ri.arg1, fact_quals.cast()] {
         if !q.is_null() {
-            let mut pv = leaf::primitives::PullVarattnos::new(1, attnos, q);
+            let mut pv = leaf::primitives::PullVarattnos::new(1, attnos.cast(), q.cast());
             if unsafe { pv.call(err) } != SiftStatus::Ok {
                 unsafe { pg_bms_free(attnos.cast()) };
                 return -1;
             }
-            attnos = pv.arg0;
+            attnos = pv.arg0.cast();
         }
     }
     let mut n = 0i32;
     let mut bit = -1i32;
     loop {
-        let nx = unsafe { leaf::primitives::BmsNextMember::new(bit, attnos).query() };
+        let nx = unsafe { leaf::primitives::BmsNextMember::new(bit, attnos.cast()).query() };
         bit = nx.index0;
         if bit < 0 {
             break;
@@ -144,19 +144,21 @@ pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
                 leaf::primitives::F2StoreAttrLeaves::new(i32::from(attno), store.cast_mut().cast());
             unsafe { al.call(err) };
             if al.index0 == 1 {
-                let mut dl = leaf::primitives::BmsDelMember::new(leaf, rel);
+                let mut dl = leaf::primitives::BmsDelMember::new(leaf, rel.cast());
                 unsafe { dl.call(err) };
-                rel = dl.arg0;
+                rel = dl.arg0.cast();
             }
         }
     }
-    let eq =
-        unsafe { leaf::primitives::BmsEqual::new(rel, stored_inputs.cast_mut().cast()).query() };
+    let eq = unsafe {
+        leaf::primitives::BmsEqual::new(rel.cast(), stored_inputs.cast_mut().cast()).query()
+    };
     if eq.flag0 {
         unsafe { pg_bms_free(rel.cast()) };
         stored_inputs
     } else {
-        let mut bl = leaf::preaggregate::PreaggInputsAttBloom::new(rel, store.cast_mut().cast());
+        let mut bl =
+            leaf::preaggregate::PreaggInputsAttBloom::new(rel.cast(), store.cast_mut().cast());
         if unsafe { bl.call(err) } != SiftStatus::Ok {
             return stored_inputs;
         }
@@ -164,34 +166,30 @@ pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
         rel.cast()
     }
 }
-pub(crate) unsafe fn sift_pg_map_notnull_elem_var(quals: *const c_void) -> c_int {
-    unsafe {
-        if pg_list_len(quals.cast()) != 1 {
-            return -1;
-        }
-        let a = node_view(pg_list_nth(quals.cast(), 0), false);
-        if a.kind != 5 || a.row_test || a.test_kind != 1 {
-            return -1; // NullTest, !argisrow, IS_NOT_NULL (1)
-        }
-        let v = node_view(a.args, false);
-        let (_, _, index_var) = pg_special_vars();
-        if v.kind != 1 || v.varno != (index_var as i32) {
-            return -1;
-        }
-        v.attno - SIFT_AGG_ELEM_VATT
+pub(crate) unsafe fn sift_pg_map_notnull_elem_var(quals: *const sift_abi::PgList) -> c_int {
+    if unsafe { pg_list_len(quals.cast()) } != 1 {
+        return -1;
     }
+    let a = unsafe { node_view(pg_list_nth(quals.cast(), 0).cast(), false) };
+    if a.kind != 5 || a.row_test || a.test_kind != 1 {
+        return -1; // NullTest, !argisrow, IS_NOT_NULL (1)
+    }
+    let v = unsafe { node_view(a.args.cast(), false) };
+    let (_, _, index_var) = pg_special_vars();
+    if v.kind != 1 || v.varno != (index_var as i32) {
+        return -1;
+    }
+    v.attno - SIFT_AGG_ELEM_VATT
 }
 pub(crate) unsafe fn sift_pg_map_on_const_true(on: *const c_void) -> bool {
-    unsafe {
-        let n = pg_list_len(on.cast());
-        for i in 0..n {
-            let a = node_view(pg_list_nth(on.cast(), i), false);
-            if a.kind != 2 || a.is_null || a.type_id != BOOLOID || a.value == 0 {
-                return false;
-            }
+    let n = unsafe { pg_list_len(on.cast()) };
+    for i in 0..n {
+        let a = unsafe { node_view(pg_list_nth(on.cast(), i).cast(), false) };
+        if a.kind != 2 || a.is_null || a.type_id != BOOLOID || a.value == 0 {
+            return false;
         }
-        true
     }
+    true
 }
 pub(crate) unsafe fn sift_pg_map_host_schema(
     host: *mut c_void,
@@ -201,7 +199,7 @@ pub(crate) unsafe fn sift_pg_map_host_schema(
     err: *mut SiftErrBuf,
 ) -> *const sift_pg_f2_storage::storage::abi::structs::CSiftColSchema {
     let mut a = leaf::primitives::F2StoreOpen {
-        arg0: host,
+        arg0: host.cast(),
         flag0: is_table,
         flag1: priv_rel,
         ..Default::default()
@@ -234,8 +232,8 @@ pub(crate) unsafe fn sift_pg_map_close_owned_pgexpr(pg_v: *mut c_void) {
         }
     }
 }
-pub(crate) unsafe fn sift_pg_map_quals_cal_aligned(
-    node: *const c_void,
+unsafe fn map_cal_align_walk(
+    node: *const sift_abi::PgNode,
     first: *const c_int,
     target_leaf: c_int,
     err: *mut SiftErrBuf,
@@ -247,8 +245,8 @@ pub(crate) unsafe fn sift_pg_map_quals_cal_aligned(
     match nu.kind {
         3 => {
             if nu.count == 2 {
-                let a0 = unsafe { node_view(nu.first, true) };
-                let a1 = unsafe { node_view(nu.second, true) };
+                let a0 = unsafe { node_view(nu.first.cast(), true) };
+                let a1 = unsafe { node_view(nu.second.cast(), true) };
                 let swapped = a1.kind == 1 && a0.kind == 2;
                 let (v, c) = if a0.kind == 1 && a1.kind == 2 {
                     (Some(a0), Some(a1))
@@ -296,8 +294,8 @@ pub(crate) unsafe fn sift_pg_map_quals_cal_aligned(
             let n = unsafe { pg_list_len(nu.args.cast()) };
             for i in 0..n {
                 if !unsafe {
-                    sift_pg_map_quals_cal_aligned(
-                        pg_list_nth(nu.args.cast(), i),
+                    map_cal_align_walk(
+                        pg_list_nth(nu.args.cast(), i).cast(),
                         first,
                         target_leaf,
                         err,
@@ -308,9 +306,17 @@ pub(crate) unsafe fn sift_pg_map_quals_cal_aligned(
             }
             true
         }
-        5 => unsafe { sift_pg_map_quals_cal_aligned(nu.args, first, target_leaf, err) },
+        5 => unsafe { map_cal_align_walk(nu.args.cast(), first, target_leaf, err) },
         _ => true,
     }
+}
+pub(crate) unsafe fn sift_pg_map_quals_cal_aligned(
+    quals: *const sift_abi::PgList,
+    first: *const c_int,
+    target_leaf: c_int,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe { map_cal_align_walk(quals.cast(), first, target_leaf, err) }
 }
 pub(crate) unsafe fn sift_pg_map_quals_varattnos(
     lst: *const c_void,
@@ -320,7 +326,7 @@ pub(crate) unsafe fn sift_pg_map_quals_varattnos(
     cap: c_int,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    let mut rm = leaf::primitives::RelationGetDescr::new(base_v);
+    let mut rm = leaf::primitives::RelationGetDescr::new(base_v.cast());
     if unsafe { rm.call(err) } != SiftStatus::Ok {
         return -1;
     }
@@ -329,12 +335,11 @@ pub(crate) unsafe fn sift_pg_map_quals_varattnos(
     let mut n = 0i32;
     for i in 0..nq {
         let q = unsafe { pg_list_nth(lst.cast(), i) };
-        let nu = unsafe { node_view(q, false) };
+        let nu = unsafe { node_view(q.cast(), false) };
         if nu.kind == 5 {
             continue; // NullTest
         }
-        let mut pv =
-            leaf::primitives::PullVarattnos::new(1, ptr::null_mut::<core::ffi::c_void>(), q);
+        let mut pv = leaf::primitives::PullVarattnos::new(1, ptr::null_mut(), q.cast());
         if unsafe { pv.call(err) } != SiftStatus::Ok {
             return -1;
         }
@@ -348,7 +353,7 @@ pub(crate) unsafe fn sift_pg_map_quals_varattnos(
             }
             let mut attno = att + FIRST_LOW_INVALID_HEAP_ATTNUM;
             if attno > 0 && map_idx {
-                let mut fk = leaf::primitives::RelationGetDescr212::new(attno, base_v);
+                let mut fk = leaf::primitives::RelationGetDescr212::new(attno, base_v.cast());
                 unsafe { fk.call(err) };
                 attno = if fk.index1 > 0 { fk.index1 } else { 0 };
             }
@@ -374,8 +379,12 @@ pub(crate) unsafe fn sift_pg_map_load_part_dict(
 ) -> bool {
     let mut oa = leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast());
     unsafe { oa.call(err) };
-    let mut pd =
-        leaf::preaggregate::PartDictLoad::new(SIFT_DICT_KIND_STR as u32, leaf, oa.arg0, oa.arg1);
+    let mut pd = leaf::preaggregate::PartDictLoad::new(
+        SIFT_DICT_KIND_STR as u32,
+        leaf,
+        oa.arg0.cast(),
+        oa.arg1,
+    );
     if unsafe { pd.call(err) } != SiftStatus::Ok || pd.arg0.is_null() {
         return false;
     }
@@ -388,11 +397,11 @@ pub(crate) unsafe fn sift_pg_map_load_part_dict(
         off: d.off,
         bytes: d.bytes.cast::<u8>(),
     };
-    *raw_out = pd.arg0;
+    *raw_out = pd.arg0.cast();
     true
 }
 pub(crate) unsafe fn sift_pg_map_filter_eq_str(
-    spec_v: *const c_void,
+    spec_v: *const CSiftAggSpec,
     o: *const CSiftF2GranOffer,
     f: c_int,
     want_leaf: c_int,
@@ -400,25 +409,16 @@ pub(crate) unsafe fn sift_pg_map_filter_eq_str(
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a9 = leaf::preaggregate::AggSpecNvec::new(
-        9,
-        ptr::null_mut::<core::ffi::c_void>(),
-        ptr::null_mut::<core::ffi::c_void>(),
-        spec_v.cast_mut(),
-    );
-    unsafe { a9.call(err) };
-    let clause_sz = a9.value0 as usize;
-    let _cl_buf = vec![0u8; clause_sz];
     let Some(pi) =
-        (unsafe { sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(spec_v, f, err) })
+        (unsafe { sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(spec_v.cast(), f, err) })
     else {
         return false;
     };
-    if pi.w[0] != SPO_EQ || pi.w[1] != SPK_STR {
+    if pi.oid0 != SPO_EQ || pi.oid1 != SPK_STR {
         return false;
     }
-    let sp = unsafe { &*spec_v.cast::<CSiftAggSpec>() };
-    let col = &sp.fcol[pi.s[2] as usize];
+    let sp = unsafe { &*spec_v };
+    let col = &sp.fcol[pi.index2 as usize];
     if col.src != SAGG_SRC_ELEM || col.derive != 0 {
         return false;
     }
@@ -431,18 +431,18 @@ pub(crate) unsafe fn sift_pg_map_filter_eq_str(
     if ol.index1 != want_leaf {
         return false;
     }
-    *bytes_out = pi.p[1].cast();
-    *len_out = pi.w[3];
+    *bytes_out = pi.arg1.cast();
+    *len_out = pi.oid3;
     true
 }
 pub(crate) unsafe fn sift_pg_map_where_eq_str(
-    eev: *const c_void,
+    eev: *const sift_abi::handles::SiftAggElemEval,
     col: c_int,
     bytes_out: &mut *const u8,
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = leaf::preaggregate::AggElemEvalWhereEqStr::new(col, eev.cast_mut());
+    let mut a = leaf::preaggregate::AggElemEvalWhereEqStr::new(col, eev.cast_mut().cast());
     if unsafe { a.call(err) } != SiftStatus::Ok {
         return false;
     }
@@ -458,14 +458,14 @@ pub(crate) unsafe fn sift_pg_map_bind_filter_clause<C>(
 ) {
     let mut a9 = leaf::preaggregate::AggSpecNvec::new(
         9,
-        ptr::null_mut::<core::ffi::c_void>(),
-        ptr::null_mut::<core::ffi::c_void>(),
-        spec_v.cast_mut(),
+        ptr::null_mut(),
+        ptr::null_mut::<u8>().cast::<u8>().cast(),
+        spec_v.cast_mut().cast(),
     );
     unsafe { a9.call(err) };
     let mut ba = leaf::preaggregate::AggClauseBind::new(
-        unsafe { pg_list_nth(a9.arg1.cast(), f) },
-        spec_v.cast_mut(),
+        unsafe { pg_list_nth(a9.arg1.cast(), f).cast() },
+        spec_v.cast_mut().cast(),
         cl_out.cast(),
     );
     if unsafe { ba.call(err) } == SiftStatus::Ok && !ba.flag0 {
@@ -478,12 +478,12 @@ pub(crate) unsafe fn sift_pg_map_bind_filter_clause<C>(
     }
 }
 pub(crate) unsafe fn sift_pg_map_spec_probe_meta(
-    base: *mut c_void,
+    base: *mut u8,
     base_oid: &mut u32,
     inval: &mut u64,
     cid: &mut u32,
 ) {
-    let rm = unsafe { leaf::primitives::RelationGetDescr::new(base).query() };
+    let rm = unsafe { leaf::primitives::RelationGetDescr::new(base.cast()).query() };
     let env = unsafe { leaf::primitives::Catalog230::default().query() };
     *base_oid = rm.oid0;
     *inval = env.value0;
@@ -506,26 +506,29 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
     implied_out: &mut *mut sift_abi::PgBitmapset,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut op = F2AggLeafArgs::default().ws_arr([5, oid]);
-    op.s[0] = 1; // AccessShareLock
-    if unsafe { call_a(A_REL_OPEN_CLOSE, &mut op, err) } != SiftStatus::Ok {
+    let mut op = leaf::primitives::TryIndexOpenNowait {
+        oid1: oid,
+        index0: 1,
+        ..Default::default()
+    };
+    if unsafe { op.call(err) } != SiftStatus::Ok {
         return false;
     }
-    *busy_out = op.b[0];
-    let derived = op.p[0];
-    if op.b[0] || derived.is_null() {
+    *busy_out = op.flag0;
+    let derived = op.arg0;
+    if op.flag0 || derived.is_null() {
         return false;
     }
     let mut ok = false;
-    let mut rm = leaf::primitives::RelationGetDescr::new(derived);
-    let mut ri = leaf::primitives::Catalog::new(derived);
+    let mut rm = leaf::primitives::RelationGetDescr::new(derived.cast());
+    let mut ri = leaf::primitives::Catalog::new(derived.cast());
     if unsafe { rm.call(err) } == SiftStatus::Ok && unsafe { ri.call(err) } == SiftStatus::Ok {
         let indpred = ri.arg1;
         *has_pred_out = ri.flag0;
-        let mut pb = leaf::preaggregate::DerivedPlanBaseOid::new(5, oid, heap_v);
+        let mut pb = leaf::preaggregate::DerivedPlanBaseOid::new(5, oid, heap_v.cast());
         let mut imp = leaf::primitives::PredicateImpliedBy {
             arg0: indpred,
-            arg1: fq.cast_mut(),
+            arg1: fq.cast_mut().cast(),
             ..Default::default()
         };
         let dkind = crate::preagg::core::host::sift_derived_kind(rm.oid1);
@@ -536,7 +539,12 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
             && unsafe { imp.call(err) } == SiftStatus::Ok
             && imp.flag0;
         if pred_ok {
-            let mut pr = leaf::preaggregate::DerivedBound::new(5, heap_v, derived, base_v);
+            let mut pr = leaf::preaggregate::DerivedBound::new(
+                5,
+                heap_v.cast(),
+                derived.cast(),
+                base_v.cast(),
+            );
             if unsafe { pr.call(err) } == SiftStatus::Ok {
                 *gran_out = pr.oid0;
                 if !pr.arg0.is_null() {
@@ -572,7 +580,7 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
             }
         }
     }
-    let mut cl = leaf::primitives::IndexClose::new(1, derived);
+    let mut cl = leaf::primitives::IndexClose::new(1, derived.cast());
     unsafe { cl.call(err) };
     ok
 }
@@ -584,7 +592,8 @@ pub(crate) unsafe fn sift_pg_map_stored_candidates(
     cap: c_int,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    let mut a = leaf::preaggregate::PreaggStoredCandidates::new(preferred, heap.cast(), veto);
+    let mut a =
+        leaf::preaggregate::PreaggStoredCandidates::new(preferred, heap.cast(), veto.cast());
     if unsafe { a.call(err) } != SiftStatus::Ok || a.arg0.is_null() {
         return 0;
     }
@@ -592,7 +601,7 @@ pub(crate) unsafe fn sift_pg_map_stored_candidates(
     let len = unsafe { pg_list_len(oids.cast()) };
     let n = len.min(cap);
     for i in 0..n {
-        let g = unsafe { leaf::primitives::ListNthOid::new(3, i, oids).query() };
+        let g = unsafe { leaf::primitives::ListNthOid::new(3, i, oids.cast()).query() };
         unsafe { *out.add(i as usize) = g.oid0 };
     }
     unsafe { pg_list_free(oids.cast()) };

@@ -25,7 +25,7 @@ pub(crate) unsafe fn peek_bound_att(index: *mut HostRel) -> Result<i16, SiftErro
         let mut eb = SiftErrBuf::default();
         let (st, rf) = crate::host::f2_rel_fields(index, true, &mut eb);
         sift_pg_base::pg::error::check_status(st, &eb)?;
-        let nblocks = rf.u64s[0] as u32;
+        let nblocks = rf.blocks as u32;
         let (mut has_r, mut r) = (false, CJrnlColRelCache::default());
         let st = sift_f2s3_jrnl_col_rel_get_try(index, true, &mut has_r, &mut r, &mut eb);
         sift_pg_base::pg::error::check_status(st, &eb)?;
@@ -250,19 +250,9 @@ pub unsafe extern "C" fn sift_f2_journal_key(
 }
 unsafe extern "C" {
     fn sift_jrnl_explicit(index: *mut sift_abi::HostRel) -> i16;
-    fn sift_jrnl_eligible(
-        heap: *mut sift_abi::HostRel,
-        att: i16,
-        require_notnull: bool,
-        oid: *mut u32,
-        status: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_jrnl_primary(
-        heap: *mut sift_abi::HostRel,
-        oid: *mut u32,
-        att: *mut i16,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_jrnl_lock_key(oid: u32, err: *mut SiftErrBuf) -> SiftStatus;
+}
+sift_pg_base::pg_status! {
+    fn sift_jrnl_eligible(heap: *mut sift_abi::HostRel, att: i16, require_notnull: bool, oid: *mut u32, status: *mut c_int);
+    fn sift_jrnl_primary(heap: *mut sift_abi::HostRel, oid: *mut u32, att: *mut i16);
+    fn sift_jrnl_lock_key(oid: u32);
 }

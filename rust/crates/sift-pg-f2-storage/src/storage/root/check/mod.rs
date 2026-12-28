@@ -25,10 +25,9 @@ use crate::f2::storage::part::skip_probe::sift_rs_skip_check;
 use crate::f2::storage::part::tid::sift_rs_tid_hash_check;
 use crate::f2::storage::root::entry::sift_rs_f2_check_section_sums;
 use crate::guard::{opt_slice, run_ffi};
-use crate::host::sift_mem_trim_os;
 use crate::host::{
     CSiftAuxPart, CSiftAuxSchema, sift_aux_check, sift_aux_check_absent, sift_aux_checked,
-    sift_aux_schema,
+    sift_aux_schema, sift_mem_trim_os,
 };
 use crate::kll_wire::sift_kll_sec_find;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -114,7 +113,7 @@ pub(crate) struct HeapCloseGuard {
 }
 impl Drop for HeapCloseGuard {
     fn drop(&mut self) {
-        unsafe { sift_f2s3_chk_heap_close(self.heap, self.snap, self.moves) };
+        unsafe { sift_f2s3_chk_heap_close(self.heap, self.snap, self.moves.cast()) };
         sift_mem_trim_os();
     }
 }
@@ -447,9 +446,14 @@ pub(crate) unsafe fn check_part_impl(
             && sift_f2_part_key_spec((&raw const spec), &mut km_spec)
         {
             let (blob, blen) = read_section_try(rel, part, SEC_KEY_MARKS)?;
-            has_marks =
-                sift_key_marks_open(blob, blen, (&raw const km_spec).cast(), ng, &mut marks)
-                    .is_null();
+            has_marks = sift_key_marks_open(
+                blob.cast(),
+                blen,
+                (&raw const km_spec).cast(),
+                ng,
+                &mut marks,
+            )
+            .is_null();
         }
         let mut exc = ptr::null();
         let mut nexc = 0u32;

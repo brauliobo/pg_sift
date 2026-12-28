@@ -55,7 +55,7 @@ pub(crate) struct KeyedState {
 }
 fn keyed_op(
     op: c_int,
-    pg_handles: *mut c_void,
+    pg_handles: *mut crate::index_access::scan_exec::CScanHead,
     pa: *mut c_void,
     pb: *mut c_void,
     tid: &mut u64,

@@ -303,7 +303,7 @@ fn store_slice(st: &mut CF2Stage, mut s: CStageSlice) -> Result<(), SiftError> {
                     } else {
                         let ptr_out =
                             crate::f2::storage::common::mcxt_alloc(st.pool_cx, bytes, false)?;
-                        s.local_ptr = ptr_out;
+                        s.local_ptr = ptr_out.cast();
                         ptr_out as u64
                     };
                     let node = ram_node(st, link);

@@ -20,13 +20,13 @@ pub const PLAN_ORDER: PlanOrderHooks = PlanOrderHooks {
                               err| unsafe {
         crate::agg::plan::order::bsort::sift_rs_bsort_begin_raw(
             crate::agg::plan::order::bsort::SiftRsBsortBeginRawArgs {
-                parent,
+                parent: parent.cast(),
                 budget,
                 bound,
                 random_access,
                 parallel_safe,
                 cmp,
-                cmp_arg,
+                cmp_arg: cmp_arg.cast(),
                 out,
                 err,
             },

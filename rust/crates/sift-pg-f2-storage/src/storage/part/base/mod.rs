@@ -193,7 +193,7 @@ pub(crate) fn part_io_mode(p: *const sift_pg_col::host::types::CSiftPart) -> c_i
     unsafe { *p.byte_add(256).cast::<c_int>() }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_part_crc32c(data: *const c_void, len: usize) -> u32 {
+pub(crate) unsafe fn sift_r3_part_crc32c(data: *const u8, len: usize) -> u32 {
     sift_simd::agg::crc32c(unsafe { opt_slice(data.cast::<u8>(), len) })
 }
 #[inline]
@@ -220,7 +220,7 @@ pub(crate) unsafe fn sift_r3_part_tier_read_try(
     remote: *mut c_void,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || sift_rs_tier_host_read(rel, remote, off, len, dst)) }
@@ -230,7 +230,7 @@ pub(crate) unsafe fn sift_r3_part_blocked_dir_open_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -245,7 +245,7 @@ pub(crate) struct SiftR3PartBlockedDecompAllTryArgs<'a0, 'a1> {
     pub(crate) part: *const sift_pg_col::host::types::CSiftPart,
     pub(crate) sec: *const CSecDirEntry,
     pub(crate) dir: *mut c_void,
-    pub(crate) cx: *mut c_void,
+    pub(crate) cx: *mut sift_abi::HostMemCtx,
     pub(crate) len_out: &'a0 mut u64,
     pub(crate) out: *mut *const c_char,
     pub(crate) err: &'a1 mut SiftErrBuf,
@@ -282,7 +282,7 @@ pub(crate) struct SiftR3PartDecompSectionTryArgs<'a0, 'a1> {
     pub(crate) _part: *const sift_pg_col::host::types::CSiftPart,
     pub(crate) sec: *const CSecDirEntry,
     pub(crate) stored: *const c_char,
-    pub(crate) cx: *mut c_void,
+    pub(crate) cx: *mut sift_abi::HostMemCtx,
     pub(crate) len_out: &'a0 mut u64,
     pub(crate) out: *mut *const c_char,
     pub(crate) err: &'a1 mut SiftErrBuf,
@@ -318,7 +318,7 @@ pub(crate) unsafe fn sift_r3_part_decomp_prefix_try(
     _part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     stored: *const c_char,
-    dst: *mut c_void,
+    dst: *mut u8,
     len: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {

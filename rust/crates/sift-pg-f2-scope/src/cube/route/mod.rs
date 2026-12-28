@@ -46,7 +46,7 @@ pub unsafe fn sift_rs_f2a_homes_init(
         .cast::<SiftEntHomeC>();
         let sr = &mut *s;
         sr.runs = runs;
-        sift_f2a_scsort_init_route(sr.parts.as_mut_ptr().cast::<c_void>(), mcxt, budget, err)
+        sift_f2a_scsort_init_route(sr.parts.as_mut_ptr().cast(), mcxt, budget, err)
     }
 }
 pub unsafe fn sift_rs_f2a_homes_runs(
@@ -105,8 +105,8 @@ pub unsafe fn sift_rs_f2a_homes_keep_part(
                 part_gen,
             };
             crate::try_status!(sift_f2a_scsort_put(
-                sr.parts.as_mut_ptr().cast::<c_void>(),
-                ptr::from_ref(&rec).cast::<c_void>(),
+                sr.parts.as_mut_ptr().cast(),
+                ptr::from_ref(&rec).cast(),
                 err,
             ));
         }
@@ -158,55 +158,49 @@ pub(crate) unsafe fn ent_route_view_open_inner(
     v: &mut SiftRouteViewC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    unsafe {
-        if s.is_null() {
-            return Ok(false);
-        }
-        let slen = sift_f2a_section_len(s);
-        let hsz = size_of::<SiftEntRouteHeaderC>() as u64;
-        if slen < hsz {
-            return Ok(false);
-        }
-        crate::check_status(sift_f2a_bytes_read(
-            s,
-            0,
-            hsz,
-            ptr::from_mut(&mut v.h).cast::<c_void>(),
-            err,
-        ))?;
-        let known = SIFT_ENT_ROUTE_HAS_PARTS | SIFT_ENT_ROUTE_MULT | SIFT_ENT_ROUTE_EXACT;
-        let expect_fences = u64::from(v.h.nentities).div_ceil(u64::from(SIFT_ENT_ROUTE_FENCE));
-        if v.h.magic != SIFT_ENT_ROUTE_MAGIC
-            || v.h.version != SIFT_ENT_ROUTE_VER
-            || (v.h.flags & !known) != 0
-            || u64::from(v.h.nfences) != expect_fences
-        {
-            return Ok(false);
-        }
-        let len = sift_ent_route_base_len(&v.h);
-        if (v.h.flags & SIFT_ENT_ROUTE_HAS_PARTS) != 0 {
-            let ph_sz = size_of::<SiftEntRoutePartsHdrC>() as u64;
-            if len + ph_sz > slen {
-                return Ok(false);
-            }
-            let ph: SiftEntRoutePartsHdrC = crate::f2::cube::read_pod(s, len, err)?;
-            let tail = ph_sz
-                + u64::from(ph.nparts) * 8
-                + u64::from(ph.nentries) * (size_of::<SiftEntRoutePartTripleC>() as u64);
-            if ph.magic != SIFT_ENT_ROUTE_PARTS_MAGIC || len + align8_u64(tail) != slen {
-                return Ok(false);
-            }
-        } else if len != slen {
-            return Ok(false);
-        }
-        v.s = s;
-        v.keys = hsz;
-        v.fences = v.keys + 8 * u64::from(v.h.nhome_keys);
-        v.ids = v.fences + 8 * u64::from(v.h.nfences);
-        v.refs = v.ids + 8 * u64::from(v.h.nentities);
-        v.over = v.refs + align8_u64(4 * u64::from(v.h.nentities));
-        Ok(true)
+    if s.is_null() {
+        return Ok(false);
     }
+    let slen = unsafe { sift_f2a_section_len(s) };
+    let hsz = size_of::<SiftEntRouteHeaderC>() as u64;
+    if slen < hsz {
+        return Ok(false);
+    }
+    crate::check_status(unsafe {
+        sift_f2a_bytes_read(s, 0, hsz, ptr::from_mut(&mut v.h).cast(), err)
+    })?;
+    let known = SIFT_ENT_ROUTE_HAS_PARTS | SIFT_ENT_ROUTE_MULT | SIFT_ENT_ROUTE_EXACT;
+    let expect_fences = u64::from(v.h.nentities).div_ceil(u64::from(SIFT_ENT_ROUTE_FENCE));
+    if v.h.magic != SIFT_ENT_ROUTE_MAGIC
+        || v.h.version != SIFT_ENT_ROUTE_VER
+        || (v.h.flags & !known) != 0
+        || u64::from(v.h.nfences) != expect_fences
+    {
+        return Ok(false);
+    }
+    let len = sift_ent_route_base_len(&v.h);
+    if (v.h.flags & SIFT_ENT_ROUTE_HAS_PARTS) != 0 {
+        let ph_sz = size_of::<SiftEntRoutePartsHdrC>() as u64;
+        if len + ph_sz > slen {
+            return Ok(false);
+        }
+        let ph: SiftEntRoutePartsHdrC = unsafe { crate::f2::cube::read_pod(s, len, err)? };
+        let tail = ph_sz
+            + u64::from(ph.nparts) * 8
+            + u64::from(ph.nentries) * (size_of::<SiftEntRoutePartTripleC>() as u64);
+        if ph.magic != SIFT_ENT_ROUTE_PARTS_MAGIC || len + align8_u64(tail) != slen {
+            return Ok(false);
+        }
+    } else if len != slen {
+        return Ok(false);
+    }
+    v.s = s;
+    v.keys = hsz;
+    v.fences = v.keys + 8 * u64::from(v.h.nhome_keys);
+    v.ids = v.fences + 8 * u64::from(v.h.nfences);
+    v.refs = v.ids + 8 * u64::from(v.h.nentities);
+    v.over = v.refs + align8_u64(4 * u64::from(v.h.nentities));
+    Ok(true)
 }
 pub unsafe extern "C" fn sift_rs_f2a_ent_route_check(
     s: *const SiftScopeSectionC,

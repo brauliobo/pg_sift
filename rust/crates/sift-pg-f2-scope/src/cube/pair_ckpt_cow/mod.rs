@@ -108,7 +108,7 @@ unsafe fn cow_decode_block(
                 s,
                 h.data_off + blk.data_off,
                 dlen as u64,
-                raw_buf.as_mut_ptr().cast::<c_void>(),
+                raw_buf.as_mut_ptr().cast(),
                 err,
             ));
         }
@@ -410,10 +410,8 @@ unsafe fn cow_stage_emit_member(
         let start = st.nruns;
         if st.nruns + nr > st.rcap {
             let ncap = (st.rcap * 2).max(st.nruns + nr).max(64);
-            st.keys =
-                repalloc_or_alloc(st.keys.cast::<c_void>(), (ncap as usize) * 8).cast::<i64>();
-            st.mults =
-                repalloc_or_alloc(st.mults.cast::<c_void>(), (ncap as usize) * 8).cast::<u64>();
+            st.keys = repalloc_or_alloc(st.keys.cast(), (ncap as usize) * 8).cast::<i64>();
+            st.mults = repalloc_or_alloc(st.mults.cast(), (ncap as usize) * 8).cast::<u64>();
             st.rcap = ncap;
         }
         for j in 0..(nr as usize) {

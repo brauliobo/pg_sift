@@ -106,7 +106,7 @@ pub unsafe fn sift_part_build_desc(
             | sift_f2_l0::l0_wire::part_desc_f21_flags(hdr_version, fmt21_flags);
         for s in sift_pg_base::guard::opt_slice(r.sections, r.nsections as usize) {
             if s.tag == SEC_VARIANT_EXC && !has_exc {
-                exc_data = s.data;
+                exc_data = s.data.cast();
                 exc_len = s.len;
                 has_exc = true;
             } else if s.tag == SEC_AGG_TOTALS {

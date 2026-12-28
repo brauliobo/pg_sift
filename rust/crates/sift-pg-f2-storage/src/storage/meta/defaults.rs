@@ -1,6 +1,6 @@
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, pg_alloc, pg_free};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 use sift_abi::SiftErrBuf;
 use sift_f2_wire::page::crc32c;
@@ -137,12 +137,12 @@ pub unsafe extern "C" fn sift_defaults_free(d: *mut CSchemaDefaults) {
         for i in 0..(dr.n as usize) {
             let sp = (*dr.e.add(i)).s;
             if !sp.is_null() {
-                pg_free(sp.cast_mut().cast::<c_void>());
+                pg_free(sp.cast_mut().cast::<u8>());
             }
         }
-        pg_free(dr.e.cast::<c_void>());
-        pg_free(dr.dropped.cast::<c_void>());
-        pg_free(d.cast::<c_void>());
+        pg_free(dr.e.cast::<u8>());
+        pg_free(dr.dropped.cast::<u8>());
+        pg_free(d.cast::<u8>());
     }
 }
 pub unsafe fn sift_defaults_add(d: *mut CSchemaDefaults, v: *const CDefaultVal) -> c_int {
@@ -202,7 +202,7 @@ unsafe fn grow_pg_array<T>(arr: &mut *mut T, cap: &mut c_int) {
             pg_alloc(ptr::null_mut(), bytes, false).cast::<T>()
         } else {
             let mut eb = SiftErrBuf::default();
-            sift_host_realloc(arr.cast::<c_void>(), ptr::null_mut(), bytes, &mut eb).cast::<T>()
+            sift_host_realloc(arr.cast(), ptr::null_mut(), bytes, &mut eb).cast::<T>()
         };
     }
 }

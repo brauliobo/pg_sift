@@ -41,7 +41,7 @@ pub unsafe fn sift_rs_point_dir_open(
             se,
             0,
             to_read,
-            head.as_mut_ptr().cast::<c_void>(),
+            head.as_mut_ptr().cast(),
             &mut eb,
         );
         sift_pg_base::pg::error::check_status(st, &eb)?;
@@ -83,7 +83,7 @@ pub unsafe fn sift_rs_point_dir_open(
                 || u64::from(c.off_buckets) + ((1u64 << c.log2_buckets) + 1) * 4 > ser.len
                 || u64::from(c.off_entries) + u64::from(c.nentries) * 4 > ser.len
             {
-                pg_free(pd.cast::<c_void>());
+                pg_free(pd.cast::<u8>());
                 return Err(corrupt_err(
                     "sift: a point directory has a column past its end",
                 ));
@@ -96,14 +96,14 @@ pub unsafe fn sift_rs_point_dir_open(
 fn leaf_pred(schema: &CSiftColSchema, leaf: usize, preds: &[CColPred]) -> Option<*const CColPred> {
     unsafe {
         let dr = &*schema.cols.add(leaf);
-        let d = ptr::from_ref(dr).cast::<c_void>();
+        let d = ptr::from_ref(dr).cast::<u8>();
         if dr.parent >= 0 || (dr.flags & SIFT_COLD_ASTEXT) != 0 {
             return None;
         }
-        if dr.lane != 0 && !sift_f2d_col_def_net_lane(d) {
+        if dr.lane != 0 && !sift_f2d_col_def_net_lane(d.cast()) {
             return None;
         }
-        if sift_f2d_col_def_is_wide(d) {
+        if sift_f2d_col_def_is_wide(d.cast()) {
             return None;
         }
         if dr.store != SIFT_COLS_INT
@@ -113,11 +113,11 @@ fn leaf_pred(schema: &CSiftColSchema, leaf: usize, preds: &[CColPred]) -> Option
             return None;
         }
         for p in preds {
-            let p_void = ptr::from_ref(p).cast::<c_void>();
-            let und = sift_f2d_undecided(d, p_void);
-            if p.col == (leaf as i32)
+            let p_void = ptr::from_ref(p).cast();
+            let und = sift_f2d_undecided(d.cast(), p_void);
+            if p.col == (leaf as c_int)
                 && (p.op == (SIFT_COL_CMP_EQ as i32) || p.op == (SIFT_COL_CMP_IN as i32))
-                && p.nvals <= (SIFT_POINT_MAX_VALUES as i32)
+                && p.nvals <= (SIFT_POINT_MAX_VALUES as c_int)
                 && !und
             {
                 return Some(ptr::from_ref(p));
@@ -170,7 +170,7 @@ pub unsafe extern "C" fn sift_point_dir_cands(
     p_0: *mut sift_abi::HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
     p_2: *const CPointDir,
-    p_3: *const c_void,
+    p_3: *const sift_abi::handles::SiftColSchema,
     p_4: *const CColPred,
     p_5: c_int,
     p_6: *mut HostMemCtx,
@@ -182,7 +182,7 @@ pub unsafe extern "C" fn sift_point_dir_cands(
                 rel: p_0,
                 part: p_1,
                 pd: p_2,
-                schema: p_3,
+                schema: p_3.cast(),
                 preds: p_4,
                 npreds: p_5,
                 cx: p_6,
@@ -197,7 +197,7 @@ pub struct SiftRsPointDirCandsArgs {
     pub rel: *mut sift_abi::HostRel,
     pub part: *const sift_pg_col::host::types::CSiftPart,
     pub pd: *const CPointDir,
-    pub schema: *const c_void,
+    pub schema: *const CSiftColSchema,
     pub preds: *const CColPred,
     pub npreds: c_int,
     pub cx: *mut HostMemCtx,
@@ -244,7 +244,7 @@ pub unsafe fn sift_rs_point_dir_cands(
         let scols = sch.cols;
         let is_str = (*scols.add(usize::from(col.leaves[0]))).store == SIFT_COLS_STR;
         let p0 = &*best_preds[0];
-        let pred_idx = best_preds[0].offset_from(preds) as i32;
+        let pred_idx = best_preds[0].offset_from(preds) as c_int;
         let mut vals_vec: Vec<CColValue> = Vec::with_capacity(p0.nvals.max(0) as usize);
         for &v in sift_pg_base::guard::opt_slice(p0.vals, p0.nvals.max(0) as usize) {
             if !v.is_null() {
@@ -306,7 +306,7 @@ pub unsafe fn sift_rs_point_dir_cands(
                 &pdr.sec,
                 u64::from(col.off_buckets) + u64::from(b) * 4,
                 8,
-                range.as_mut_ptr().cast::<c_void>(),
+                range.as_mut_ptr().cast(),
                 &mut eb,
             );
             sift_pg_base::pg::error::check_status(st, &eb)?;
@@ -331,7 +331,7 @@ pub unsafe fn sift_rs_point_dir_cands(
                     &pdr.sec,
                     u64::from(col.off_entries) + u64::from(range[0]) * 4,
                     (cnt as u64) * 4,
-                    refs_vec[old_len..].as_mut_ptr().cast::<c_void>(),
+                    refs_vec[old_len..].as_mut_ptr().cast(),
                     &mut reb,
                 );
                 sift_pg_base::pg::error::check_status(rst, &reb)?;
@@ -365,7 +365,7 @@ pub unsafe fn sift_rs_point_dir_cands(
             rref: ref_buf,
             pred: best_preds[0],
             vals: vals_buf,
-            nvals: vals_vec.len() as i32,
+            nvals: vals_vec.len() as c_int,
             pred_idx,
             is_str,
             _pad1: [0; 7],
@@ -449,7 +449,7 @@ pub unsafe fn sift_rs_point_cands_verify(
                 col,
                 rows,
                 n_us as u16,
-                cells.as_mut_ptr().cast::<c_void>(),
+                cells.as_mut_ptr().cast(),
                 &mut eb,
             )
         } else {
@@ -485,7 +485,7 @@ pub unsafe fn sift_rs_point_cands_verify(
                 kept += 1;
             }
         }
-        *kept_out = kept as i32;
+        *kept_out = kept as c_int;
         Ok(())
     }
 }

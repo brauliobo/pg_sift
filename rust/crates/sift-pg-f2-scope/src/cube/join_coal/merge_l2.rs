@@ -93,14 +93,14 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_unpack_key(
             ptr::from_ref(&mr.dayblocks),
             mr.dayblocks.len - 16,
             8,
-            f.as_mut_ptr().cast::<c_void>(),
+            f.as_mut_ptr().cast(),
             err,
         ));
         crate::try_status!(sift_f2a_bytes_read(
             ptr::from_ref(&mr.dayblocks),
             mr.dayblocks.len - 8,
             8,
-            ptr::from_mut(&mut pool).cast::<c_void>(),
+            ptr::from_mut(&mut pool).cast(),
             err,
         ));
         let esz = size_of::<SiftScopeDayBlockEntryC>() as u64;
@@ -162,7 +162,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_merge_key(
                 ptr::from_ref(&mr.excl),
                 ft.keys_off + u64::from(mid) * ek_sz,
                 ek_sz,
-                ptr::from_mut(&mut ek).cast::<c_void>(),
+                ptr::from_mut(&mut ek).cast(),
                 err,
             ));
             if ek.key_ord == key_ord {

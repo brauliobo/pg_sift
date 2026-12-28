@@ -29,7 +29,7 @@ unsafe fn stream_topk_key(
                     if status.is_ok() {
                         status = sift_f2a_scope_write(
                             ptr::from_mut(&mut s.topk_wr),
-                            s.topk_blk.data.cast::<c_void>(),
+                            s.topk_blk.data.cast(),
                             s.topk_blk.len as u64,
                             err,
                         );
@@ -81,7 +81,7 @@ unsafe fn ensure_l1_hi_pool(
             let n = zeros_before.min(zbuf.len() as u32);
             crate::try_status!(sift_rs_f2a_scpool_append(
                 &mut s.l1_hi_pool,
-                zbuf.as_ptr().cast::<c_void>(),
+                zbuf.as_ptr().cast(),
                 u64::from(n) * 4,
                 err,
             ));
@@ -118,7 +118,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_l1_desc(
         let s = &mut *st;
         crate::try_status!(sift_rs_f2a_scpool_append(
             &mut s.l1_desc_pool,
-            d.cast::<c_void>(),
+            d.cast(),
             size_of::<SiftScopeL1NodeC>() as u64,
             err,
         ));
@@ -131,7 +131,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_l1_desc(
             }
             crate::try_status!(sift_rs_f2a_scpool_append(
                 &mut s.l1_hi_pool,
-                ptr::from_ref(&hi).cast::<c_void>(),
+                ptr::from_ref(&hi).cast(),
                 4,
                 err,
             ));
@@ -185,7 +185,7 @@ pub(super) unsafe fn stream_record_root(
     crate::try_status!(unsafe {
         sift_rs_f2a_scpool_append(
             &mut s.root_pool,
-            ptr::from_ref(root).cast::<c_void>(),
+            ptr::from_ref(root).cast(),
             size_of::<SiftScopeL2RootC>() as u64,
             err,
         )
@@ -232,7 +232,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             } else {
                 crate::try_status!(sift_f2a_scope_write(
                     ptr::from_mut(&mut s.mm_wr),
-                    rr.monthmap.cast::<c_void>(),
+                    rr.monthmap.cast(),
                     u64::from(rr.root.monthmap_len),
                     err,
                 ));
@@ -262,7 +262,12 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             if n == 0 {
                 return SiftStatus::Ok;
             }
-            let r = sift_rs_f2a_scpool_append(pool, ptr_raw, u64::from(n) * (rec_sz as u64), err);
+            let r = sift_rs_f2a_scpool_append(
+                pool,
+                ptr_raw.cast(),
+                u64::from(n) * (rec_sz as u64),
+                err,
+            );
             if r.is_ok() {
                 *total += n;
             }
@@ -285,7 +290,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             if res.is_ok() {
                 res = append_desc(
                     &mut s.year_desc_pool,
-                    s.tmp_years.cast::<c_void>(),
+                    s.tmp_years.cast(),
                     ny,
                     size_of::<SiftScopeYearCellC>(),
                     &mut s.nyears,
@@ -310,7 +315,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             if res.is_ok() {
                 res = append_desc(
                     &mut s.day_desc_pool,
-                    s.tmp_days.cast::<c_void>(),
+                    s.tmp_days.cast(),
                     nd,
                     size_of::<SiftScopeDayBlockEntryC>(),
                     &mut s.ndays,
@@ -422,7 +427,7 @@ pub(super) unsafe fn finish_topk_section(
             flags = if packed { SIFT_SEC_LZ4 } else { 0 };
             crate::try_status!(sift_f2a_scope_write(
                 out,
-                s.topk_blk.data.cast::<c_void>(),
+                s.topk_blk.data.cast(),
                 s.topk_blk.len as u64,
                 err,
             ));
@@ -456,7 +461,7 @@ pub(super) unsafe fn finish_topk_section(
                     .collect();
                 crate::try_status!(sift_f2a_scope_write(
                     out,
-                    small.as_ptr().cast::<c_void>(),
+                    small.as_ptr().cast(),
                     (small.len() * size_of::<SiftScopeTopKBlockC>()) as u64,
                     err,
                 ));
@@ -464,7 +469,7 @@ pub(super) unsafe fn finish_topk_section(
             } else {
                 crate::try_status!(sift_f2a_scope_write(
                     out,
-                    s.topk_dir.as_ptr().cast::<c_void>(),
+                    s.topk_dir.as_ptr().cast(),
                     (s.topk_dir.len() * size_of::<SiftScopeTopKBlock64C>()) as u64,
                     err,
                 ));

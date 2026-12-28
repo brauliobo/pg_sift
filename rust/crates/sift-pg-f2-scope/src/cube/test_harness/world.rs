@@ -40,8 +40,8 @@ fn sift_f2a_test_build_object(req: &mut TestBuildReq, err: &mut SiftErrBuf) -> S
         spec.pool_limit = r.pool_limit;
         spec.time_leaf = r.time_leaf;
         src.arg = r.arg;
-        src.head = (r.head_fn as usize) as *const c_void;
-        src.rows = (r.rows_fn as usize) as *const c_void;
+        src.head = ((r.head_fn as usize) as *const u8).cast();
+        src.rows = ((r.rows_fn as usize) as *const u8).cast();
         let mut b = ptr::null_mut();
         crate::try_status!(crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
             (&raw const spec),

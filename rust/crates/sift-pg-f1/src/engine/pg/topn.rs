@@ -23,6 +23,7 @@ use crate::root::pg_callbacks::{
 };
 use crate::store_run::sift_f1_att_leaf;
 use core::ffi::{c_int, c_void};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -32,10 +33,12 @@ use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_wt::{
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
-use sift_pg_base::zero::FromZeros;
 /* ---- Public gorder entrypoints + `f1_order_ops` callbacks ---- */
-unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut c_void) -> Result<c_int, SiftError> {
-    let qi = unsafe { pg::inspect_node(q) }.unwrap_or_default();
+unsafe fn pinned_leaf(
+    lay: *const SiftSrcLayoutC,
+    q: *mut sift_abi::PgNode,
+) -> Result<c_int, SiftError> {
+    let qi = unsafe { pg::inspect_node(q.cast()) }.unwrap_or_default();
     if qi.0 != TAG_OPER_EXPR || unsafe { list_len(qi.3.cast()) } != 2 {
         return Ok(-1);
     }
@@ -50,20 +53,20 @@ unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut c_void) -> Result<c_in
     Ok(if lp.is_null() {
         -1
     } else {
-        unsafe { lp.offset_from((*lay).leaf) as i32 }
+        unsafe { lp.offset_from((*lay).leaf) as c_int }
     })
 }
 unsafe fn gwalk_rows_impl(
     sh: &SiftF1GWalkShapeC,
     index: *mut HostRel,
-    indexqual: *mut c_void,
+    indexqual: *mut sift_abi::PgList,
     sel: f64,
 ) -> Result<f64, SiftError> {
     unsafe {
         let Some((lay, leaf, _, _)) = walk_shape_init(sh, index)? else {
             return Ok(-1.0);
         };
-        let mut st: SiftSrcStatsC = FromZeros::new_zeroed();
+        let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
         let _rs =
         pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: index, p3: ptr::from_mut(&mut st), b0: false).try_run()?
     ;
@@ -72,7 +75,7 @@ unsafe fn gwalk_rows_impl(
         let nq = list_len(indexqual.cast());
         for i in 0..nq {
             let q = list_nth_ptr(indexqual.cast(), i);
-            if group >= 0 && pinned_leaf(lay, q)? == group {
+            if group >= 0 && pinned_leaf(lay, q.cast())? == group {
                 pinned = true;
             }
         }
@@ -121,40 +124,41 @@ pub unsafe extern "C" fn sift_rs_f1_ord_lead_att(relid: u32, is_t: bool) -> c_in
     }
     att
 }
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_ord_scan_rows(
-    spec: *const c_void,
-    rows: *mut c_void,
-    totals: *mut c_void,
-    star: *mut c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    rows: *mut sift_abi::handles::SiftAggRows,
+    totals: *mut sift_abi::handles::SiftAggGroup,
+    star: *mut sift_abi::handles::SiftAggStarRun,
     heap: *mut HostRel,
     index: *mut HostRel,
-    keys: *mut c_void,
+    keys: *mut sift_abi::handles::ScanKeyData,
     nkeys: c_int,
-    quals: *const c_void,
+    quals: *const sift_abi::handles::SiftStoreQuals,
     snap: *mut HostSnap,
-    _router: *const c_void,
-    stats: *mut c_void,
+    _router: *const sift_abi::handles::SiftScopeRouter,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
     next_chunk: *const c_void,
     chunk_arg: *mut c_void,
-    keep: *mut c_void,
+    keep: *mut sift_abi::handles::SiftRowsKeep,
 ) {
     unsafe {
         pg_result(index, || {
             sift_rs_f1_order_scan_rows(SiftRsF1OrderScanRowsArgs {
-                spec,
-                rows,
-                totals,
-                star,
+                spec: spec.cast(),
+                rows: rows.cast(),
+                totals: totals.cast(),
+                star: star.cast(),
                 heap,
                 index,
-                keys,
+                keys: keys.cast(),
                 nkeys,
-                quals,
+                quals: quals.cast(),
                 snap,
-                stats,
+                stats: stats.cast(),
                 next_chunk,
                 chunk_arg,
-                keep,
+                keep: keep.cast(),
             })
         });
     }
@@ -191,7 +195,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_walk_rows(spec_p: *const CSiftAggSpec, s
             let mut sh = rows_shape(spec)?;
             sh.clauses = spec.vqual.cast();
             walked = crate::engine::cube_abi::with_f1_rel(spec.relid, false, |rel| {
-                gwalk_rows_impl(&sh, rel.rel, spec.indexqual, sel)
+                gwalk_rows_impl(&sh, rel.rel, spec.indexqual.cast(), sel)
             })?;
             Ok(())
         });
@@ -208,8 +212,8 @@ struct TopNSrc {
     att: [i16; SIFT_TOURN_MAX_KEYS],
     w: SiftF1GWinnersC,
     fetched: u64,
-    fetch: *mut c_void,
-    slot: *mut c_void,
+    fetch: *mut sift_abi::handles::IndexFetchTableData,
+    slot: *mut sift_abi::HostSlot,
 }
 unsafe extern "C" fn topn_seed_tramp(_src: *mut c_void, t: *mut c_void) {
     unsafe {
@@ -323,8 +327,8 @@ unsafe extern "C" fn topn_close_tramp(src: *mut c_void) {
 pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
     estate: *mut sift_abi::PgExecutorState,
     spec_p: *const CSiftAggTopNSpec,
-    _in_p: *const c_void,
-    _quals: *const c_void,
+    _in_p: *const sift_abi::handles::SiftAggInput,
+    _quals: *const sift_abi::handles::SiftAggVexpr,
     clauses: *mut sift_abi::PgList,
     dst: *mut CSiftAggTopNSource,
 ) -> bool {
@@ -407,8 +411,8 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let mut rsl = pg_leaf!(RootPage; i32s_0: 8, p0: heap, b1: true);
             rft.try_call()?;
             rsl.try_call()?;
-            s.fetch = rft.p1;
-            s.slot = rsl.p1;
+            s.fetch = rft.p1.cast();
+            s.slot = rsl.p1.cast();
             index_close(index, NO_LOCK)?;
             let skipped = s.w.skipped;
             let raw = Box::into_raw(s);

@@ -232,7 +232,7 @@ pub unsafe extern "C" fn sift_preagg_decl_distinct(
         return false;
     };
     let n = (d.ndist.max(0) as usize).min(d.dist.len());
-    d.dist[..n].contains(&leaf)
+    d.dist.get(..n).is_some_and(|s| s.contains(&leaf))
 }
 pub unsafe fn sift_preagg_decl_dim(decl: *const SiftPreaggDecl, leaf: c_int) -> bool {
     let Some(d) = (unsafe { decl.as_ref() }) else {

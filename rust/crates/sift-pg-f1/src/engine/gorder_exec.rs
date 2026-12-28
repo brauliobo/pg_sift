@@ -66,7 +66,7 @@ pub unsafe fn sift_rs_f1_gwalk_exec(
 }
 #[derive(Debug)]
 pub struct SiftRsF1OrderScanRowsArgs {
-    pub spec: *const c_void,
+    pub spec: *const sift_abi::handles::SiftAggSpec,
     pub rows: *mut c_void,
     pub totals: *mut c_void,
     pub star: *mut c_void,
@@ -74,9 +74,9 @@ pub struct SiftRsF1OrderScanRowsArgs {
     pub index: *mut HostRel,
     pub keys: *mut c_void,
     pub nkeys: c_int,
-    pub quals: *const c_void,
+    pub quals: *const sift_abi::PgList,
     pub snap: *mut HostSnap,
-    pub stats: *mut c_void,
+    pub stats: *mut sift_abi::handles::SiftAggScanStats,
     pub next_chunk: *const c_void,
     pub chunk_arg: *mut c_void,
     pub keep: *mut c_void,
@@ -102,7 +102,7 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
     let mut answered = false;
     let caller = unsafe { sift_cpg_mcxt_current() };
     let mut try_gord = gorder_op::OrderKeys {
-        arg0: spec.cast_mut(),
+        arg0: spec.cast_mut().cast(),
         arg1: index.cast(),
         arg2: keys,
         number0: i64::from(nkeys),
@@ -116,7 +116,7 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
         let r = (|| -> Result<(), SiftError> {
             let mut pc = gorder_op::PrepareRows {
                 arg0: cx.cast(),
-                arg1: spec.cast_mut(),
+                arg1: spec.cast_mut().cast(),
                 arg2: index.cast(),
                 arg3: keys,
                 arg4: keep,
@@ -139,9 +139,9 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
             }?;
             let mut ec = gorder_op::ReleaseRows {
                 arg0: rows,
-                arg1: stats,
+                arg1: stats.cast(),
                 arg2: (&raw mut w).cast(),
-                arg3: spec.cast_mut(),
+                arg3: spec.cast_mut().cast(),
                 flag0: answered,
                 ..Default::default()
             };
@@ -155,7 +155,7 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
         let r = (|| -> Result<(), SiftError> {
             let mut fc = gorder_op::FinishOrder {
                 arg0: cx.cast(),
-                arg1: spec.cast_mut(),
+                arg1: spec.cast_mut().cast(),
                 arg2: rows,
                 arg3: totals,
                 arg4: star,

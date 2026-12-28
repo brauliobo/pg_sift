@@ -12,13 +12,13 @@ request!(
     } | a,
     _err | sift_ca_state(
         &raw mut a.outside_probe,
-        &raw mut a.state,
-        &raw mut a.plan,
-        &raw mut a.estate,
-        &raw mut a.slot,
-        &raw mut a.context,
-        &raw mut a.children,
-        &raw mut a.arg6
+        (&raw mut a.state).cast(),
+        (&raw mut a.plan).cast(),
+        (&raw mut a.estate).cast(),
+        (&raw mut a.slot).cast(),
+        (&raw mut a.context).cast(),
+        (&raw mut a.children).cast(),
+        (&raw mut a.arg6).cast()
     )
 );
 request!(
@@ -33,10 +33,10 @@ request!(
         value2: u64
     } | a,
     err | sift_ca_init(
-        a.arg0,
-        a.arg1,
-        &raw mut a.arg2,
-        &raw mut a.arg3,
+        a.arg0.cast(),
+        a.arg1.cast(),
+        (&raw mut a.arg2).cast(),
+        (&raw mut a.arg3).cast(),
         a.index0,
         a.value0,
         a.value1,
@@ -51,7 +51,7 @@ request!(
         index0: i32,
         oid1: u32
     } | a,
-    err | sift_ca_source(a.flag0, a.arg0, a.index0, a.oid1, err)
+    err | sift_ca_source(a.flag0, a.arg0.cast(), a.index0, a.oid1, err)
 );
 request!(
     Child {
@@ -61,7 +61,14 @@ request!(
         arg3: Ptr,
         index0: i32
     } | a,
-    err | sift_ca_child(a.flag0, a.arg1, a.arg2, &raw mut a.arg3, a.index0, err)
+    err | sift_ca_child(
+        a.flag0,
+        a.arg1.cast(),
+        a.arg2.cast(),
+        (&raw mut a.arg3).cast(),
+        a.index0,
+        err
+    )
 );
 request!(
     Runtime {
@@ -78,8 +85,8 @@ request!(
         a.flag1,
         &raw mut a.flag2,
         a.flag3,
-        a.arg0,
-        a.arg1,
+        a.arg0.cast(),
+        a.arg1.cast(),
         a.index0,
         err
     )
@@ -91,7 +98,7 @@ request!(
         arg2: Ptr,
         index0: i32
     } | a,
-    err | sift_ca_scan_rows(a.arg0, a.arg1, a.arg2, a.index0, err)
+    err | sift_ca_scan_rows(a.arg0.cast(), a.arg1.cast(), a.arg2.cast(), a.index0, err)
 );
 request!(
     ScanArms {
@@ -101,7 +108,14 @@ request!(
         arg3: Ptr,
         index0: i32
     } | a,
-    err | sift_ca_scan_arms(a.arg0, a.arg1, a.arg2, a.arg3, a.index0, err)
+    err | sift_ca_scan_arms(
+        a.arg0.cast(),
+        a.arg1.cast(),
+        a.arg2.cast(),
+        a.arg3.cast(),
+        a.index0,
+        err
+    )
 );
 request!(
     Fetch {
@@ -109,14 +123,14 @@ request!(
         arg0: Ptr,
         index0: i32
     } | a,
-    err | sift_ca_fetch(a.flag0, a.arg0, a.index0, err)
+    err | sift_ca_fetch(a.flag0, a.arg0.cast(), a.index0, err)
 );
 request!(
     Close {
         arg0: Ptr,
         index0: i32
     } | a,
-    err | sift_ca_close(a.arg0, a.index0, err)
+    err | sift_ca_close(a.arg0.cast(), a.index0, err)
 );
 request!(
     Unnest {
@@ -127,7 +141,15 @@ request!(
         arg4: Ptr,
         index0: i32
     } | a,
-    err | sift_ca_unnest(a.arg0, a.arg1, a.arg2, a.arg3, a.arg4, a.index0, err)
+    err | sift_ca_unnest(
+        a.arg0.cast(),
+        a.arg1.cast(),
+        a.arg2.cast(),
+        a.arg3.cast(),
+        a.arg4.cast(),
+        a.index0,
+        err
+    )
 );
 request!(
     Exact {
@@ -136,7 +158,13 @@ request!(
         arg1: Ptr,
         index0: i32
     } | a,
-    err | sift_ca_exact(&raw mut a.flag0, a.arg0, a.arg1, a.index0, err)
+    err | sift_ca_exact(
+        &raw mut a.flag0,
+        a.arg0.cast(),
+        a.arg1.cast(),
+        a.index0,
+        err
+    )
 );
 request!(
     Enter {
@@ -144,7 +172,7 @@ request!(
         arg0: Ptr,
         arg1: Ptr
     } | a,
-    err | sift_ca_enter(a.flag0, a.arg0, a.arg1, err)
+    err | sift_ca_enter(a.flag0, a.arg0.cast(), a.arg1.cast(), err)
 );
 request!(
     Route {
@@ -153,7 +181,7 @@ request!(
         arg1: Ptr,
         index1: i32
     } | a,
-    err | sift_ca_route(a.flag0, a.arg0, a.arg1, a.index1, err)
+    err | sift_ca_route(a.flag0, a.arg0.cast(), a.arg1.cast(), a.index1, err)
 );
 request!(
     Star {
@@ -162,7 +190,7 @@ request!(
         arg1: Ptr,
         arg2: Ptr
     } | a,
-    err | sift_ca_star(a.flag0, a.arg0, a.arg1, a.arg2, err)
+    err | sift_ca_star(a.flag0, a.arg0.cast(), a.arg1.cast(), a.arg2.cast(), err)
 );
 request!(
     Batch {
@@ -170,7 +198,7 @@ request!(
         arg0: Ptr,
         arg1: Ptr
     } | a,
-    err | sift_ca_batch(a.flag0, a.arg0, a.arg1, err)
+    err | sift_ca_batch(a.flag0, a.arg0.cast(), a.arg1.cast(), err)
 );
 request!(
     Allowed {
@@ -178,14 +206,14 @@ request!(
         state: Ptr,
         mask: u32
     } | a,
-    err | sift_ca_allowed(&raw mut a.valid, a.state, &raw mut a.mask, err)
+    err | sift_ca_allowed(&raw mut a.valid, a.state.cast(), &raw mut a.mask, err)
 );
 request!(
     Describe {
         arg0: Ptr,
         arg1: Ptr
     } | a,
-    err | sift_ca_describe(a.arg0, a.arg1, err)
+    err | sift_ca_describe(a.arg0.cast(), a.arg1.cast(), err)
 );
 request!(
     Retain {
@@ -195,7 +223,14 @@ request!(
         estate: Ptr,
         arg2: Ptr
     } | a,
-    err | sift_ca_retain(&raw mut a.valid, a.flag1, a.state, a.estate, a.arg2, err)
+    err | sift_ca_retain(
+        &raw mut a.valid,
+        a.flag1,
+        a.state.cast(),
+        a.estate.cast(),
+        a.arg2.cast(),
+        err
+    )
 );
 request!(
     Lead {
@@ -203,7 +238,12 @@ request!(
         estate: Ptr,
         lead: Ptr
     } | a,
-    err | sift_ca_lead(a.state, a.estate, &raw mut a.lead, err)
+    err | sift_ca_lead(
+        a.state.cast(),
+        a.estate.cast(),
+        (&raw mut a.lead).cast(),
+        err
+    )
 );
 request!(
     Bounds {
@@ -211,7 +251,7 @@ request!(
         state: Ptr,
         count: u32
     } | a,
-    err | sift_ca_bounds(&raw mut a.offset, a.state, &raw mut a.count, err)
+    err | sift_ca_bounds(&raw mut a.offset, a.state.cast(), &raw mut a.count, err)
 );
 request!(
     Rows {
@@ -219,14 +259,14 @@ request!(
         flag1: bool,
         arg0: Ptr
     } | a,
-    err | sift_ca_rows(a.flag0, a.flag1, a.arg0, err)
+    err | sift_ca_rows(a.flag0, a.flag1, a.arg0.cast(), err)
 );
 request!(
     RowBatch {
         arg0: Ptr,
         arg1: Ptr
     } | a,
-    err | sift_ca_row_batch(a.arg0, a.arg1, err)
+    err | sift_ca_row_batch(a.arg0.cast(), a.arg1.cast(), err)
 );
 request!(
     StarOpen {
@@ -234,7 +274,7 @@ request!(
         index1: i32,
         oid1: u32
     } | a,
-    err | sift_ca_star_open(a.arg0, &raw mut a.index1, a.oid1, err)
+    err | sift_ca_star_open(a.arg0.cast(), &raw mut a.index1, a.oid1, err)
 );
 request!(
     BindStar {
@@ -242,7 +282,7 @@ request!(
         arg0: Ptr,
         arg1: Ptr
     } | a,
-    err | sift_ca_bind_star(a.flag0, a.arg0, a.arg1, err)
+    err | sift_ca_bind_star(a.flag0, a.arg0.cast(), a.arg1.cast(), err)
 );
 request!(
     Finish {
@@ -250,7 +290,7 @@ request!(
         arg0: Ptr,
         arg1: Ptr
     } | a,
-    err | sift_ca_finish(a.flag0, a.arg0, a.arg1, err)
+    err | sift_ca_finish(a.flag0, a.arg0.cast(), a.arg1.cast(), err)
 );
 request!(
     Topk {
@@ -258,7 +298,7 @@ request!(
         arg0: Ptr,
         arg1: Ptr
     } | a,
-    err | sift_ca_topk(a.flag0, a.arg0, a.arg1, err)
+    err | sift_ca_topk(a.flag0, a.arg0.cast(), a.arg1.cast(), err)
 );
 request!(
     Estimate {
@@ -266,7 +306,7 @@ request!(
         context: Ptr,
         bytes: u64
     } | a,
-    err | sift_ca_estimate(a.state, a.context, &raw mut a.bytes, err)
+    err | sift_ca_estimate(a.state.cast(), a.context.cast(), &raw mut a.bytes, err)
 );
 request!(
     Next {
@@ -276,7 +316,14 @@ request!(
         state: Ptr,
         slot: Ptr
     } | a,
-    err | sift_ca_next(&raw mut a.found, a.flag1, a.flag2, a.state, a.slot, err)
+    err | sift_ca_next(
+        &raw mut a.found,
+        a.flag1,
+        a.flag2,
+        a.state.cast(),
+        a.slot.cast(),
+        err
+    )
 );
 request!(
     Order {
@@ -286,7 +333,14 @@ request!(
         state: Ptr,
         slot: Ptr
     } | a,
-    err | sift_ca_order(&raw mut a.found, a.flag1, a.flag2, a.state, a.slot, err)
+    err | sift_ca_order(
+        &raw mut a.found,
+        a.flag1,
+        a.flag2,
+        a.state.cast(),
+        a.slot.cast(),
+        err
+    )
 );
 request!(
     Fallback {
@@ -294,7 +348,12 @@ request!(
         slot: Ptr,
         arg3: Ptr
     } | a,
-    err | sift_ca_fallback(a.state, &raw mut a.slot, &raw mut a.arg3, err)
+    err | sift_ca_fallback(
+        a.state.cast(),
+        (&raw mut a.slot).cast(),
+        (&raw mut a.arg3).cast(),
+        err
+    )
 );
 request!(
     RescanNode {
@@ -309,9 +368,9 @@ request!(
         a.flag0,
         a.flag1,
         a.flag2,
-        a.arg0,
-        a.arg1,
-        &raw mut a.arg2,
+        a.arg0.cast(),
+        a.arg1.cast(),
+        (&raw mut a.arg2).cast(),
         err
     )
 );
@@ -321,7 +380,7 @@ request!(
         flag1: bool,
         arg0: Ptr
     } | a,
-    err | sift_ca_end(a.flag0, a.flag1, a.arg0, err)
+    err | sift_ca_end(a.flag0, a.flag1, a.arg0.cast(), err)
 );
 request!(
     FuseParams {
@@ -329,7 +388,7 @@ request!(
         arg0: Ptr,
         arg1: Ptr
     } | a,
-    err | sift_ca_fuse_params(&raw mut a.flag0, a.arg0, a.arg1, err)
+    err | sift_ca_fuse_params(&raw mut a.flag0, a.arg0.cast(), a.arg1.cast(), err)
 );
 request!(
     ExplainInfo {
@@ -347,8 +406,8 @@ request!(
         &raw mut a.flag1,
         &raw mut a.flag2,
         &raw mut a.flag3,
-        &raw mut a.arg0,
-        &raw mut a.arg1,
+        (&raw mut a.arg0).cast(),
+        (&raw mut a.arg1).cast(),
         &raw mut a.index0,
         &raw mut a.index1
     )
@@ -364,10 +423,16 @@ request!(
         oid1: u32
     } | a,
     _err | sift_ca_explain_only(
-        a.flag0, a.arg0, a.arg1, a.index1, a.value0, a.value1, a.oid1
+        a.flag0,
+        a.arg0.cast(),
+        a.arg1.cast(),
+        a.index1,
+        a.value0,
+        a.value1,
+        a.oid1
     )
 );
-request!(Clear { arg0: Ptr } | a, _err | sift_ca_clear(a.arg0));
+request!(Clear { arg0: Ptr } | a, _err | sift_ca_clear(a.arg0.cast()));
 request!(
     Execution {
         ran: bool,
@@ -393,14 +458,14 @@ request!(
         &raw mut a.detached,
         &raw mut a.parallel_aware,
         &raw mut a.owned,
-        &raw mut a.state,
-        &raw mut a.spec,
-        &raw mut a.fallback,
-        &raw mut a.parallel,
-        &raw mut a.budget,
-        &raw mut a.star,
-        &raw mut a.sweep,
-        &raw mut a.pg_fallback,
+        (&raw mut a.state).cast(),
+        (&raw mut a.spec).cast(),
+        (&raw mut a.fallback).cast(),
+        (&raw mut a.parallel).cast(),
+        (&raw mut a.budget).cast(),
+        (&raw mut a.star).cast(),
+        (&raw mut a.sweep).cast(),
+        (&raw mut a.pg_fallback).cast(),
         &raw mut a.sources,
         &raw mut a.flags,
         &raw mut a.path_avgs
@@ -419,13 +484,13 @@ request!(
         sources: i32
     } | a,
     _err | sift_ca_outputs(
-        &raw mut a.state,
-        &raw mut a.parallel,
-        &raw mut a.topk,
-        &raw mut a.rows,
-        &raw mut a.order,
-        &raw mut a.batch,
-        &raw mut a.group,
+        (&raw mut a.state).cast(),
+        (&raw mut a.parallel).cast(),
+        (&raw mut a.topk).cast(),
+        (&raw mut a.rows).cast(),
+        (&raw mut a.order).cast(),
+        (&raw mut a.batch).cast(),
+        (&raw mut a.group).cast(),
         &raw mut a.index0,
         &raw mut a.sources
     )
@@ -436,7 +501,11 @@ request!(
         group: Ptr,
         run: Ptr
     } | a,
-    _err | sift_ca_release(a.state, &raw mut a.group, &raw mut a.run)
+    _err | sift_ca_release(
+        a.state.cast(),
+        (&raw mut a.group).cast(),
+        (&raw mut a.run).cast()
+    )
 );
 request!(
     Keys {
@@ -448,10 +517,10 @@ request!(
         sources: i32
     } | a,
     _err | sift_ca_keys(
-        &raw mut a.state,
-        &raw mut a.spec,
-        &raw mut a.context,
-        &raw mut a.query_context,
+        (&raw mut a.state).cast(),
+        (&raw mut a.spec).cast(),
+        (&raw mut a.context).cast(),
+        (&raw mut a.query_context).cast(),
         &raw mut a.index0,
         &raw mut a.sources
     )
@@ -465,8 +534,8 @@ request!(
         count: i32
     } | a,
     _err | sift_ca_source_info(
-        &raw mut a.state,
-        &raw mut a.spec,
+        (&raw mut a.state).cast(),
+        (&raw mut a.spec).cast(),
         &raw mut a.index0,
         &raw mut a.index,
         &raw mut a.count,
@@ -478,7 +547,7 @@ request!(
         arg0: Ptr,
         arg1: Ptr
     } | a,
-    _err | sift_ca_set_keys(a.arg0, a.arg1)
+    _err | sift_ca_set_keys(a.arg0.cast(), a.arg1.cast())
 );
 request!(
     Sources {
@@ -486,23 +555,26 @@ request!(
         arg1: Ptr,
         index1: i32
     } | a,
-    err | sift_ca_sources(a.arg0, &raw mut a.arg1, a.index1, err)
+    err | sift_ca_sources(a.arg0.cast(), (&raw mut a.arg1).cast(), a.index1, err)
 );
-request!(Entered { arg0: Ptr } | a, _err | sift_ca_entered(a.arg0));
+request!(
+    Entered { arg0: Ptr } | a,
+    _err | sift_ca_entered(a.arg0.cast())
+);
 request!(
     ScanRoute {
         flag0: bool,
         flag1: bool,
         arg0: Ptr
     } | a,
-    _err | sift_ca_scan_route(a.flag0, &raw mut a.flag1, a.arg0)
+    _err | sift_ca_scan_route(a.flag0, &raw mut a.flag1, a.arg0.cast())
 );
 request!(
     Avgs {
         arg0: Ptr,
         index1: i32
     } | a,
-    _err | sift_ca_avgs(a.arg0, a.index1)
+    _err | sift_ca_avgs(a.arg0.cast(), a.index1)
 );
 request!(
     Ran {
@@ -510,7 +582,7 @@ request!(
         arg1: Ptr,
         arg2: Ptr
     } | a,
-    _err | sift_ca_ran(a.arg0, a.arg1, a.arg2)
+    _err | sift_ca_ran(a.arg0.cast(), a.arg1.cast(), a.arg2.cast())
 );
 request!(
     KeepCtx {
@@ -519,7 +591,7 @@ request!(
         arg1: Ptr,
         index1: i32
     } | a,
-    _err | sift_ca_keep_ctx(&raw mut a.flag0, a.arg0, a.arg1, a.index1)
+    _err | sift_ca_keep_ctx(&raw mut a.flag0, a.arg0.cast(), a.arg1.cast(), a.index1)
 );
 request!(
     Skipped {
@@ -532,20 +604,20 @@ request!(
     } | a,
     _err | sift_ca_skipped(
         &raw mut a.fetch,
-        &raw mut a.state,
-        &raw mut a.group,
-        &raw mut a.spec,
-        &raw mut a.context,
+        (&raw mut a.state).cast(),
+        (&raw mut a.group).cast(),
+        (&raw mut a.spec).cast(),
+        (&raw mut a.context).cast(),
         &raw mut a.skipped
     )
 );
 request!(
     Totals {
         arg0: Ptr,
-        arg1: Ptr,
-        arg2: Ptr
+        arg1: *mut usize,
+        arg2: *mut bool
     } | a,
-    _err | sift_ca_totals(a.arg0, a.arg1, a.arg2)
+    _err | sift_ca_totals(a.arg0.cast(), a.arg1.cast(), a.arg2)
 );
 request!(
     Values {
@@ -558,24 +630,31 @@ request!(
         totals_null: Ptr
     } | a,
     _err | sift_ca_values(
-        &raw mut a.state,
+        (&raw mut a.state).cast(),
         &raw mut a.slot,
-        &raw mut a.values,
-        &raw mut a.nulls,
-        &raw mut a.group,
-        &raw mut a.totals,
-        &raw mut a.totals_null,
-        a.slot
+        (&raw mut a.values).cast(),
+        (&raw mut a.nulls).cast(),
+        (&raw mut a.group).cast(),
+        (&raw mut a.totals).cast(),
+        (&raw mut a.totals_null).cast(),
+        a.slot.cast()
     )
 );
-request!(Deferred { arg0: Ptr } | a, _err | sift_ca_deferred(a.arg0));
+request!(
+    Deferred { arg0: Ptr } | a,
+    _err | sift_ca_deferred(a.arg0.cast())
+);
 request!(
     Done {
         ran: bool,
         state: Ptr,
         stats: Ptr
     } | a,
-    _err | sift_ca_done(&raw mut a.ran, &raw mut a.state, &raw mut a.stats)
+    _err | sift_ca_done(
+        &raw mut a.ran,
+        (&raw mut a.state).cast(),
+        (&raw mut a.stats).cast()
+    )
 );
 request!(
     Weighted {
@@ -589,7 +668,7 @@ request!(
         [a.value0, 0, 0, 0, 0, 0].as_ptr(),
         [a.flag0, false, false, false, false, false].as_ptr(),
         a.number0,
-        a.arg0,
+        a.arg0.cast(),
         a.oid1,
         err
     )

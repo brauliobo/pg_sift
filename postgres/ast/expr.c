@@ -1,5 +1,4 @@
 /* check-memory: allow-allocs generic PG host leaf primitives follow caller MemoryContext */
-/* check-memory: allow-allocs follows statement quals/preds/dims */
 #include "postgres.h"
 #include "postgres/pg_storage.h"
 #include "access/genam.h"
@@ -48,29 +47,106 @@
 #include "core/store/ops.h"
 #include "postgres/pg_exec_group.h"
 #include "postgres/ffi.h"
+
+/*
+ * host_pg/f2_agg_pg_expr.c - PostgreSQL API leaves
+ * for `r3_f2as_ffi` (AST, Expr, Tuplesort, Slot, Qual, Datum, StoreSchema, ProjAM).
+ */
+/* check-memory: allow-allocs follows statement quals/preds/dims */
+#include "postgres/pg_storage.h"
+#include "postgres/requests.h"
+#include "access/genam.h"
+#include "access/heapam.h"
+#include "access/visibilitymap.h"
+#include "catalog/pg_am_d.h"
+#include "catalog/pg_operator_d.h"
+#include "catalog/pg_type_d.h"
+#include "commands/defrem.h"
+#include "commands/explain.h"
+#include "executor/executor.h"
+#include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
+#include "optimizer/optimizer.h"
+#include "storage/predicate.h"
+#include "utils/array.h"
+#include "utils/builtins.h"
+#include "utils/datum.h"
+#include "utils/fmgroids.h"
+#include "utils/jsonb.h"
+#include "utils/lsyscache.h"
+#include "utils/numeric.h"
+#include "utils/snapmgr.h"
+#include "utils/tuplesort.h"
+#include "utils/typcache.h"
+#include "utils/uuid.h"
+#include "agg/ext.h"
+#include "agg/expr/pg.h"
+#include "agg/planning.h"
+#include "agg/star/ffi.h"
+#include "agg/ffi.h"
+#include "agg/vec.h"
+#include "col/ffi.h"
+#include "col/f2/agg/ffi.h"
+#include "col/f2/preagg/ffi.h"
+#include "col/f2/ffi.h"
+#include "col/granule/filter.h"
+#include "col/f2/scan/int.h"
+#include "col/skip/skip.h"
+#include "core/compat.h"
+#include "core/f2/ffi.h"
+#include "core/ffi.h"
+#include "core/limits.h"
+#include "core/sift.h"
+#include "core/store/ops.h"
 #include "postgres/callbacks/ast.h"
-static inline const char * sift_vstr_bytes(const SiftStrView *v) { return v->len <= 12 ? (const char *) v + 4 : v->u.ptr; }
-static inline bool sift_int_pair(Oid coltype, Oid argtype) { return (coltype == INT2OID || coltype == INT4OID || coltype == INT8OID) && (argtype == INT2OID || argtype == INT4OID || argtype == INT8OID); }
-static inline bool sift_proj_sort_row_dead(const SiftPendDelIndex *dv_dead, const SiftPendDelIndex *pend, uint64 tid) {
+
+static inline const char *
+sift_vstr_bytes(const SiftStrView *v)
+{
+	return v->len <= 12 ? (const char *) v + 4 : v->u.ptr;
+}
+
+static inline bool
+sift_int_pair(Oid coltype, Oid argtype)
+{
+	return (coltype == INT2OID || coltype == INT4OID || coltype == INT8OID) && (argtype == INT2OID || argtype == INT4OID || argtype == INT8OID);
+}
+
+static inline bool
+sift_proj_sort_row_dead(const SiftPendDelIndex *dv_dead, const SiftPendDelIndex *pend, uint64 tid)
+{
 	return (dv_dead != NULL && sift_pdel_idx_has(dv_dead, tid)) || (pend != NULL && sift_pdel_idx_has(pend, tid));
 }
-static inline void sift_f2_scan_emit_tid(IndexScanDesc scan, F2Scan *s, uint64 t) {
+
+static inline void
+sift_f2_scan_emit_tid(IndexScanDesc scan, F2Scan *s, uint64 t)
+{
 	sift_f2_tid_set(&scan->xs_heaptid, t >> 1);
 	scan->xs_recheck = (t & 1) != 0;
 	if (scan->xs_want_itup)
 		scan->xs_hitup = sift_f2_returned_tuple(scan, s);
 }
-typedef struct F2AsDpredCtx {
+
+
+
+
+typedef struct F2AsDpredCtx
+{
 	AttrNumber	attno;
 	Oid			vartype, collid;
 	int32		typmod;
 } F2AsDpredCtx;
+
 #define sift_r3_rs_sort_part_next ((SiftStatus (*)(void *arg, uint64 *tid, const SiftCell **row, bool *r, SiftErrBuf *err)) sift_vtbl_f2_agg_host[63])
 extern void sift_r3_rs_cb_dispatch(uint32 id, void *a, void *b, void *c, void *d, uint64 u);
 #define sift_f2_agg_text_view ((SiftStrView (*)(const ColView *cv, int r, bool copy)) sift_vtbl_f2_agg_host[33])
 extern bool sift_f2_agg_eval_const_or_runtime(const SiftAggSpec *spec, const Node *r, Datum *out, bool *isnull);
 extern bool sift_text_bytes_equal(Oid collid);
-static bool f2as_sort_part_next_cb(void *a, uint64 *t, const SiftCell **row) {
+
+static bool
+f2as_sort_part_next_cb(void *a, uint64 *t, const SiftCell **row)
+{
 	bool		r = false;
 	SIFT_RS_CALL(NULL, sift_r3_rs_sort_part_next(a, t, row, &r, &_sift_eb));
 	return r;
@@ -78,11 +154,15 @@ static bool f2as_sort_part_next_cb(void *a, uint64 *t, const SiftCell **row) {
 static void f2as_rest_sink_cb(void *a, const SiftF2Batch *b) { sift_r3_rs_cb_dispatch(0, a, (void *) (uintptr_t) b, NULL, NULL, 0); }
 static void f2as_proj_pick_cb(void *a) { sift_r3_rs_cb_dispatch(7, a, NULL, NULL, NULL, 0); }
 static void f2as_proj_src_cb(void *a) { sift_r3_rs_cb_dispatch(8, a, NULL, NULL, NULL, 0); }
-static Node * f2as_dpred_mut(Node *n, void *c) {
+
+static Node *
+f2as_dpred_mut(Node *n, void *c)
+{
 	const F2AsDpredCtx *ctx = c;
 	if (n == NULL)
 		return NULL;
-	if (IsA(n, Var) && ((const Var *) n)->varattno == ctx->attno && ((const Var *) n)->varlevelsup == 0) {
+	if (IsA(n, Var) && ((const Var *) n)->varattno == ctx->attno && ((const Var *) n)->varlevelsup == 0)
+	{
 		Param	   *p = makeNode(Param);
 		p->paramkind = PARAM_EXTERN;
 		p->paramid = 1;
@@ -94,239 +174,243 @@ static Node * f2as_dpred_mut(Node *n, void *c) {
 	}
 	return expression_tree_mutator(n, f2as_dpred_mut, c);
 }
-static void f2as_limits(const Query *query, void **out) {
-	out[0] = query->limitCount;
-	out[1] = query->limitOffset;
+
+static void
+f2as_limits(const Query *query, void **limit, void **offset)
+{
+	*limit = query->limitCount;
+	*offset = query->limitOffset;
 }
-static void f2as_index_info(SiftF2AsPgReq *r) {
-	const IndexOptInfo *ix = r->p[0];
-	r->u32[0] = ix->indexoid;
-	r->u32[1] = ix->relam;
-	r->b[0] = ix->hypothetical;
-	r->b[2] = ix->indpred == NIL;
-	r->b[1] = r->b[2] || ix->predOK;
-	r->i32[1] = ix->ncolumns;
-	r->p[1] = ix->indexkeys;
-}
-#define F2AS_READ(name, ...) \
-	SiftStatus name(SiftF2AsPgReq *r, SiftErrBuf *err) \
+
+
+#define F2AS_READ(name, request, ...) \
+	SiftStatus name(request *r, SiftErrBuf *err) \
 	{ __VA_ARGS__ return SIFT_STATUS_OK; }
-#define F2AS_CALL(name, ...) \
-	SiftStatus name(SiftF2AsPgReq *r, SiftErrBuf *err) \
+
+#define F2AS_CALL(name, request, ...) \
+	SiftStatus name(request *r, SiftErrBuf *err) \
 	{ \
 	    SiftStatus st; \
 	    SIFT_HOST_TRY(err, st) { __VA_ARGS__ } \
 	    SIFT_HOST_CATCH(); \
 	    return st; \
 	}
-F2AS_CALL(sift_f2as_tuple_desc, r->p[0] = CreateTemplateTupleDesc(r->i32[1]);)
-F2AS_CALL(sift_f2as_tuple_entry, TupleDescInitEntry(r->p[0], (AttrNumber) r->i32[1], r->p[1], r->u32[0], r->i32[2], r->i32[3]);)
-F2AS_CALL(sift_f2as_tuple_finalize, sift_tupdesc_finalize(r->p[0]);)
-F2AS_CALL(sift_f2as_slot_create, r->p[1] = MakeSingleTupleTableSlot(r->p[0], r->b[0] ? &TTSOpsMinimalTuple : &TTSOpsVirtual);)
-F2AS_CALL(sift_f2as_slot_drop, ExecDropSingleTupleTableSlot(r->p[0]);)
-F2AS_CALL(sift_f2as_slot_action, (r->i32[1] == 0   ? ExecClearTuple(r->p[0])
-								  : r->i32[1] == 1 ? (void) ExecStoreVirtualTuple(r->p[0])
-								  : r->i32[1] == 2 ? (void) ExecStoreMinimalTuple(r->p[1], r->p[0], false)
-								  : r->i32[1] == 3 ? (void) ExecCopySlot(r->p[0], r->p[1])
-												   : slot_getallattrs(r->p[0]));)
-F2AS_CALL(sift_f2as_slot_copy, r->p[1] = ExecCopySlotMinimalTuple(r->p[0]);)
-F2AS_CALL(sift_f2as_slot_attr, r->u64[0] = (uint64) slot_getattr(r->p[0], (AttrNumber) r->i32[1], &r->b[0]);)
-F2AS_CALL(sift_f2as_tuple_form, r->p[3] = r->b[0] ? (void *) index_form_tuple(r->p[0], r->p[1], r->p[2]) : (void *) heap_form_tuple(r->p[0], r->p[1], r->p[2]);)
-F2AS_CALL(sift_f2as_tuple_free, heap_freetuple(r->p[0]);)
-F2AS_READ(sift_f2as_slot_info,
-	TupleTableSlot *s = r->p[0];
-	r->p[1] = s->tts_tupleDescriptor;
-	r->p[2] = s->tts_values;
-	r->p[3] = s->tts_isnull;
-	r->i32[1] = s->tts_tupleDescriptor->natts;
+
+F2AS_CALL(sift_f2as_tuple_desc, F2AsTupleDesc, r->descriptor = CreateTemplateTupleDesc(r->columns);)
+F2AS_CALL(sift_f2as_tuple_entry, F2AsTupleEntry, TupleDescInitEntry(r->descriptor, (AttrNumber) r->attribute, r->name, r->type_id, r->typmod, r->dimensions);)
+F2AS_CALL(sift_f2as_tuple_finalize, F2AsTupleFinalize, sift_tupdesc_finalize(r->descriptor);)
+F2AS_CALL(sift_f2as_slot_create, F2AsSlotCreate, r->slot = MakeSingleTupleTableSlot(r->descriptor, r->minimal ? &TTSOpsMinimalTuple : &TTSOpsVirtual);)
+F2AS_CALL(sift_f2as_slot_drop, F2AsSlotDrop, ExecDropSingleTupleTableSlot(r->slot);)
+F2AS_CALL(sift_f2as_slot_action, F2AsSlotAction, (r->action == 0   ? ExecClearTuple(r->slot)
+								  : r->action == 1 ? (void) ExecStoreVirtualTuple(r->slot)
+								  : r->action == 2 ? (void) ExecStoreMinimalTuple(r->source, r->slot, false)
+								  : r->action == 3 ? (void) ExecCopySlot(r->slot, r->source)
+												   : slot_getallattrs(r->slot));)
+F2AS_CALL(sift_f2as_slot_copy, F2AsSlotCopy, r->tuple = ExecCopySlotMinimalTuple(r->slot);)
+F2AS_CALL(sift_f2as_slot_attr, F2AsSlotAttr, r->datum = (uint64) slot_getattr(r->slot, (AttrNumber) r->attribute, &r->is_null);)
+F2AS_CALL(sift_f2as_tuple_form, F2AsTupleForm, r->tuple = r->is_index ? (void *) index_form_tuple(r->descriptor, r->values, r->nulls) : (void *) heap_form_tuple(r->descriptor, r->values, r->nulls);)
+F2AS_CALL(sift_f2as_tuple_free, F2AsTupleFree, heap_freetuple(r->tuple);)
+F2AS_READ(sift_f2as_slot_info, F2AsSlotInfo,
+	TupleTableSlot *s = r->slot;
+	r->descriptor = s->tts_tupleDescriptor;
+	r->values = s->tts_values;
+	r->nulls = s->tts_isnull;
+	r->columns = s->tts_tupleDescriptor->natts;
 )
-F2AS_READ(sift_f2as_attr_info,
-	Form_pg_attribute a = TupleDescAttr((TupleDesc) r->p[0], r->i32[1]);
-	r->u32[0] = a->atttypid;
-	r->i32[2] = a->atttypmod;
-	r->i32[3] = a->attndims;
-	r->i32[4] = a->attlen;
-	r->b[0] = a->attbyval;
-	r->b[1] = a->attisdropped;
-	r->p[1] = NameStr(a->attname);
-	r->p[2] = a;
-	r->i32[5] = ((TupleDesc) r->p[0])->natts;
+F2AS_READ(sift_f2as_attr_info, F2AsAttrInfo,
+	Form_pg_attribute a = TupleDescAttr((TupleDesc) r->descriptor, r->index);
+	r->type_id = a->atttypid;
+	r->typmod = a->atttypmod;
+	r->dimensions = a->attndims;
+	r->length = a->attlen;
+	r->by_value = a->attbyval;
+	r->dropped = a->attisdropped;
+	r->name = NameStr(a->attname);
+	r->attribute = a;
+	r->columns = ((TupleDesc) r->descriptor)->natts;
 )
-F2AS_CALL(sift_f2as_sort_begin, r->p[5] = tuplesort_begin_heap(r->p[0], r->i32[1], r->p[1], r->p[2], r->p[3], r->p[4], r->i32[2], NULL, TUPLESORT_RANDOMACCESS);)
-F2AS_CALL(sift_f2as_sort_put, tuplesort_puttupleslot(r->p[0], r->p[1]);)
-F2AS_CALL(sift_f2as_sort_get, r->b[1] = tuplesort_gettupleslot(r->p[0], r->b[0], false, r->p[1], NULL);)
-F2AS_CALL(sift_f2as_sort_action, (r->i32[1] == 0   ? tuplesort_performsort
-								  : r->i32[1] == 1 ? tuplesort_rescan
-								  : r->i32[1] == 2 ? tuplesort_markpos
-								  : r->i32[1] == 3 ? tuplesort_restorepos
-												   : tuplesort_end)(r->p[0]);)
-F2AS_CALL(sift_f2as_index_scan,
-	IndexScanDesc sc = RelationGetIndexScan(r->p[0], r->i32[1], r->i32[2]);
-	sift_quarantine_net(r->p[0], sift_meta_peek_format(r->p[0]).flags);
+
+F2AS_CALL(sift_f2as_sort_begin, F2AsSortBegin, r->sort = tuplesort_begin_heap(r->descriptor, r->keys, r->attributes, r->operators, r->collations, r->nulls_first, r->work_mem, NULL, TUPLESORT_RANDOMACCESS);)
+F2AS_CALL(sift_f2as_sort_put, F2AsSortPut, tuplesort_puttupleslot(r->sort, r->slot);)
+F2AS_CALL(sift_f2as_sort_get, F2AsSortGet, r->found = tuplesort_gettupleslot(r->sort, r->forward, false, r->slot, NULL);)
+F2AS_CALL(sift_f2as_sort_action, F2AsSortAction, (r->action == 0   ? tuplesort_performsort
+								  : r->action == 1 ? tuplesort_rescan
+								  : r->action == 2 ? tuplesort_markpos
+								  : r->action == 3 ? tuplesort_restorepos
+												   : tuplesort_end)(r->sort);)
+
+F2AS_CALL(sift_f2as_index_scan, F2AsIndexScan,
+	IndexScanDesc sc = RelationGetIndexScan(r->index, r->keys, r->order_by);
+	sift_quarantine_net(r->index, sift_meta_peek_format(r->index).flags);
 	SIFT_COL_OPEN_GATE();
-	r->p[1] = sc;
+	r->scan = sc;
 )
-F2AS_CALL(sift_f2as_ioss_take, r->b[0] = sift_col_ioss_take(r->p[0], &r->b[1], &r->b[2], r->p[1]);)
-F2AS_CALL(sift_f2as_snapshot,
-	Snapshot	sn = r->p[0];
-	r->b[0] = sn && IsMVCCSnapshot(sn);
-	r->u32[0] = sn ? sn->curcid : 0;
-	r->u32[1] = GetCurrentCommandId(false);
-	r->b[1] = IsolationIsSerializable();
-	r->b[2] = ActiveSnapshotSet();
-	r->p[1] = r->b[2] ? GetActiveSnapshot() : GetTransactionSnapshot();
-	r->b[3] = r->p[1] && r->p[2] && r->b[1] && CheckForSerializableConflictOutNeeded(r->p[2], r->p[0]);
+F2AS_CALL(sift_f2as_ioss_take, F2AsIossTake, r->taken = sift_col_ioss_take(r->scan, &r->visible, &r->covered, r->data);)
+F2AS_CALL(sift_f2as_snapshot, F2AsSnapshot,
+	Snapshot	sn = r->snapshot;
+	r->mvcc = sn && IsMVCCSnapshot(sn);
+	r->snapshot_cid = sn ? sn->curcid : 0;
+	r->current_cid = GetCurrentCommandId(false);
+	r->serializable = IsolationIsSerializable();
+	r->has_active = ActiveSnapshotSet();
+	r->active = r->has_active ? GetActiveSnapshot() : GetTransactionSnapshot();
+	r->conflict = r->active && r->relation && r->serializable && CheckForSerializableConflictOutNeeded(r->relation, r->snapshot);
 )
-F2AS_CALL(sift_f2as_interrupts, CHECK_FOR_INTERRUPTS();)
-F2AS_CALL(sift_f2as_visibility, r->u32[1] = visibilitymap_get_status(r->p[0], r->u32[0], r->p[1]);)
-F2AS_READ(sift_f2as_stat_add, sift_stat_add((SiftStat) r->i32[1], r->i64[0]);)
-F2AS_READ(sift_f2as_scan_stat,
-	if (r->i32[1] == 0)
-		F2_STAT_ADD(zone_skipped, r->u64[0]);
-	else if (r->i32[1] == 1)
-		F2_STAT_ADD(strides_pruned, r->u64[0]);
-	else if (r->i32[1] == 2)
+SiftStatus sift_f2as_interrupts(SiftErrBuf *err) { SIFT_LEAF_TRY(CHECK_FOR_INTERRUPTS()); }
+F2AS_CALL(sift_f2as_visibility, F2AsVisibility, r->status = visibilitymap_get_status(r->relation, r->block, r->buffer);)
+F2AS_READ(sift_f2as_stat_add, F2AsStatAdd, sift_stat_add((SiftStat) r->statistic, r->amount);)
+F2AS_READ(sift_f2as_scan_stat, F2AsScanStat,
+	if (r->statistic == 0)
+		F2_STAT_ADD(zone_skipped, r->amount);
+	else if (r->statistic == 1)
+		F2_STAT_ADD(strides_pruned, r->amount);
+	else if (r->statistic == 2)
 		F2_STAT(partitions_time_skipped);
-	else if (r->i32[1] == 3)
-		F2_STAT_ADD(parts_time_skipped, r->u64[0]);
-	else if (r->i32[1] == 4)
-		F2_STAT_ADD(prefetched, r->u64[0]);
-	else if (r->i32[1] == 5)
-		sift_stat_add(SIFT_STAT_ROWS_DIRTY, (int64) r->u64[0]);
+	else if (r->statistic == 3)
+		F2_STAT_ADD(parts_time_skipped, r->amount);
+	else if (r->statistic == 4)
+		F2_STAT_ADD(prefetched, r->amount);
+	else if (r->statistic == 5)
+		sift_stat_add(SIFT_STAT_ROWS_DIRTY, (int64) r->amount);
 )
-F2AS_CALL(sift_f2as_scan_gate, SIFT_F2_GATE(SIFT_F2_GATE_PROJ_SCAN_REST);)
-F2AS_READ(sift_f2as_costs,
-	r->f64[0] = seq_page_cost;
-	r->f64[1] = random_page_cost;
-	r->f64[2] = cpu_tuple_cost;
-	r->f64[3] = cpu_operator_cost;
-	r->u64[0] = (uint64) work_mem;
-	r->u64[1] = (uint64) sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM);
-	r->i32[1] = sift_limit(int_digits, SIFT_COL_MAX_SCALE);
-	r->i32[2] = sift_limit(key_order_cols, SIFT_KEY_ORDER_MAX);
-	r->p[0] = (void *) f2as_sort_part_next_cb;
-	r->p[1] = (void *) f2as_rest_sink_cb;
-	r->p[2] = (void *) f2as_proj_pick_cb;
-	r->p[3] = (void *) f2as_proj_src_cb;
-	r->p[4] = (void *) &sift_agg_proj_sort_path_methods;
+SiftStatus sift_f2as_scan_gate(SiftErrBuf *err) { SIFT_LEAF_TRY(SIFT_F2_GATE(SIFT_F2_GATE_PROJ_SCAN_REST)); }
+F2AS_READ(sift_f2as_costs, F2AsCosts,
+	r->sequential_page = seq_page_cost;
+	r->random_page = random_page_cost;
+	r->cpu_tuple = cpu_tuple_cost;
+	r->cpu_operator = cpu_operator_cost;
+	r->work_mem = (uint64) work_mem;
+	r->budget = (uint64) sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM);
+	r->max_scale = sift_limit(int_digits, SIFT_COL_MAX_SCALE);
+	r->max_keys = sift_limit(key_order_cols, SIFT_KEY_ORDER_MAX);
+	r->next_part = (void *) f2as_sort_part_next_cb;
+	r->rest_sink = (void *) f2as_rest_sink_cb;
+	r->pick_projection = (void *) f2as_proj_pick_cb;
+	r->projection_source = (void *) f2as_proj_src_cb;
+	r->path_methods = (void *) &sift_agg_proj_sort_path_methods;
 )
-F2AS_READ(sift_f2as_index_cost, r->f64[0] = cpu_index_tuple_cost;)
-F2AS_CALL(sift_f2as_scan_count, sift_f2_scan_count(r->p[0]);)
-F2AS_CALL(sift_f2as_scan_collect, sift_f2_scan_collect(r->p[0], r->p[1]);)
-F2AS_CALL(sift_f2as_emit_tid, sift_f2_scan_emit_tid(r->p[0], r->p[1], r->u64[0]);)
-F2AS_CALL(sift_f2as_scan_append, r->i32[2] = sift_f2_scan_append_ext(r->p[0], r->i32[1]);)
-F2AS_CALL(sift_f2as_scan_plan, r->p[2] = (void *) sift_f2_scan_plan_get(r->p[0], r->p[1]);)
-F2AS_READ(sift_f2as_scan_bound, r->i32[1] = r->b[0] ? sift_f2_first_reaching(r->p[0], r->p[1]) : sift_f2_last_overlapping(r->p[0], r->i32[2], r->p[1]);)
-F2AS_READ(sift_f2as_select_entry, r->b[0] = sift_f2_select_entry(r->p[0], r->p[1], r->p[2], r->p[3], r->p[4]);)
-F2AS_READ(sift_f2as_entry_time, r->b[0] = sift_f2_entry_meets_time(r->p[0], r->p[1]);)
-F2AS_READ(sift_f2as_part_time, r->b[0] = sift_f2_part_meets_time(r->p[0], r->p[1]);)
-F2AS_READ(sift_f2as_part_overlap, r->b[0] = sift_f2_part_overlaps(r->p[0], r->p[1]);)
-F2AS_CALL(sift_f2as_part_wanted, r->b[0] = sift_f2_part_wanted(r->p[0], r->p[1], r->p[2]);)
-F2AS_CALL(sift_f2as_slab_wanted, r->b[0] = sift_f2_slab_wanted(r->p[0], r->p[1], r->p[2], r->p[3]);)
-F2AS_READ(sift_f2as_bounds_wanted, r->b[0] = sift_f2_l0_bounds_wanted(r->p[0], r->p[1], r->p[2], sift_f2_spec_key_sig(r->p[3]));)
-F2AS_CALL(sift_f2as_key_set, r->b[0] = sift_f2_key_set(r->p[0], r->p[1], r->p[2], r->i32[1], r->p[3]);)
-F2AS_CALL(sift_f2as_key_union, sift_f2_key_set_union(r->p[0], r->p[1], r->p[2], r->p[3]);)
-F2AS_CALL(sift_f2as_time_window, r->b[0] = sift_f2_time_window(r->p[0], r->p[1], r->i32[1], r->p[2]);)
-F2AS_CALL(sift_f2as_key_plan, sift_f2_key_plan(r->p[0], r->p[1], r->p[2], r->i32[1], r->p[3], r->p[4]);)
-F2AS_CALL(sift_f2as_rel_key_spec, r->b[0] = sift_f2_rel_key_spec(r->p[0], r->p[1]);)
-F2AS_CALL(sift_f2as_row_bound, sift_key_plan_row_bound(r->p[0], r->p[1], (SiftKeyOp) r->u32[0], r->p[2], r->i32[1]);)
-F2AS_CALL(sift_f2as_build_keys, sift_key_plan_build(r->p[0], r->p[1], r->i32[1], r->p[2]);)
-F2AS_CALL(sift_f2as_order_matches, r->b[0] = sift_f2_native_order_matches(r->p[0]);)
-F2AS_CALL(sift_f2as_drain, sift_f2_stream_drain(r->p[0], (void (*) (F2Scan *, uint64)) r->p[1]);)
-F2AS_CALL(sift_f2as_compile_preds, compile_preds(r->p[0], r->p[1]);)
-F2AS_CALL(sift_f2as_scan_slab, scan_slab(r->p[0], r->p[1], r->p[2], r->p[3], r->p[4], r->u32[0], r->p[5], r->p[6]);)
-F2AS_CALL(sift_f2as_scan_span, scan_span(r->p[0], r->p[1], r->p[2], r->p[3], r->p[4], r->u32[0], r->u32[1], r->p[5], r->p[6]);)
-F2AS_CALL(sift_f2as_open_slot, r->b[0] = part_open_slot(r->p[0], r->p[1], r->p[2], r->p[3], r->p[4], r->p[5], r->u64[0], r->p[6], r->p[7], PG_UINT32_MAX, r->p[8]);)
-F2AS_CALL(sift_f2as_note_parts, sift_f2_maint_note_parts(r->p[0], r->p[1], r->i32[1], r->b[0]);)
+F2AS_READ(sift_f2as_index_cost, F2AsIndexCost, r->cpu_index_tuple = cpu_index_tuple_cost;)
+
+F2AS_CALL(sift_f2as_scan_count, F2AsScanCount, sift_f2_scan_count(r->scan);)
+F2AS_CALL(sift_f2as_scan_collect, F2AsScanCollect, sift_f2_scan_collect(r->scan, r->batch);)
+F2AS_CALL(sift_f2as_emit_tid, F2AsEmitTid, sift_f2_scan_emit_tid(r->scan, r->batch, r->tid);)
+F2AS_CALL(sift_f2as_scan_append, F2AsScanAppend, r->result = sift_f2_scan_append_ext(r->scan, r->count);)
+F2AS_CALL(sift_f2as_scan_plan, F2AsScanPlan, r->plan = (void *) sift_f2_scan_plan_get(r->scan, r->key);)
+F2AS_READ(sift_f2as_scan_bound, F2AsScanBound, r->index = r->first ? sift_f2_first_reaching(r->scan, r->bound) : sift_f2_last_overlapping(r->scan, r->count, r->bound);)
+F2AS_READ(sift_f2as_select_entry, F2AsSelectEntry, r->selected = sift_f2_select_entry(r->entry, r->view, r->keys, r->time, r->window);)
+F2AS_READ(sift_f2as_entry_time, F2AsEntryTime, r->matches = sift_f2_entry_meets_time(r->entry, r->window);)
+F2AS_READ(sift_f2as_part_time, F2AsPartTime, r->matches = sift_f2_part_meets_time(r->part, r->window);)
+F2AS_READ(sift_f2as_part_overlap, F2AsPartOverlap, r->overlaps = sift_f2_part_overlaps(r->part, r->keys);)
+F2AS_CALL(sift_f2as_part_wanted, F2AsPartWanted, r->wanted = sift_f2_part_wanted(r->part, r->keys, r->window);)
+F2AS_CALL(sift_f2as_slab_wanted, F2AsSlabWanted, r->wanted = sift_f2_slab_wanted(r->slab, r->keys, r->window, r->spec);)
+F2AS_READ(sift_f2as_bounds_wanted, F2AsBoundsWanted, r->wanted = sift_f2_l0_bounds_wanted(r->bounds, r->keys, r->window, sift_f2_spec_key_sig(r->spec));)
+F2AS_CALL(sift_f2as_key_set, F2AsKeySet, r->valid = sift_f2_key_set(r->relation, r->spec, r->predicates, r->count, r->keys);)
+F2AS_CALL(sift_f2as_key_union, F2AsKeyUnion, sift_f2_key_set_union(r->dest, r->left, r->right, r->spec);)
+F2AS_CALL(sift_f2as_time_window, F2AsTimeWindow, r->valid = sift_f2_time_window(r->spec, r->predicates, r->count, r->window);)
+F2AS_CALL(sift_f2as_key_plan, F2AsKeyPlan, sift_f2_key_plan(r->relation, r->spec, r->predicates, r->count, r->keys, r->plan);)
+F2AS_CALL(sift_f2as_rel_key_spec, F2AsRelKeySpec, r->valid = sift_f2_rel_key_spec(r->relation, r->spec);)
+F2AS_CALL(sift_f2as_row_bound, F2AsRowBound, sift_key_plan_row_bound(r->plan, r->key, (SiftKeyOp) r->operator, r->value, r->count);)
+F2AS_CALL(sift_f2as_build_keys, F2AsBuildKeys, sift_key_plan_build(r->plan, r->predicates, r->count, r->keys);)
+F2AS_CALL(sift_f2as_order_matches, F2AsOrderMatches, r->matches = sift_f2_native_order_matches(r->scan);)
+F2AS_CALL(sift_f2as_drain, F2AsDrain, sift_f2_stream_drain(r->scan, (void (*) (F2Scan *, uint64)) r->emit);)
+F2AS_CALL(sift_f2as_compile_preds, F2AsCompilePreds, compile_preds(r->scan, r->predicates);)
+F2AS_CALL(sift_f2as_scan_slab, F2AsScanSlab, scan_slab(r->relation, r->scan, r->store, r->schema, r->entry, r->head, r->pending, r->snapshot);)
+F2AS_CALL(sift_f2as_scan_span, F2AsScanSpan, scan_span(r->relation, r->scan, r->schema, r->pin, r->predicates, r->start, r->end, r->pending, r->snapshot);)
+F2AS_CALL(sift_f2as_open_slot, F2AsOpenSlot, r->opened = part_open_slot(r->relation, r->scan, r->slot, r->schema, r->entry, r->tail, r->manifest_version, r->pin, r->snapshot, PG_UINT32_MAX, r->context);)
+F2AS_CALL(sift_f2as_note_parts, F2AsNoteParts, sift_f2_maint_note_parts(r->relation, r->parts, r->count, r->force);)
 #ifdef SIFT_TESTING
-F2AS_CALL(sift_f2as_invalidate, sift_col_test_inval(r->p[0]);)
+F2AS_CALL(sift_f2as_invalidate, F2AsInvalidate, sift_col_test_inval(r->relation);)
 #else
-F2AS_READ(sift_f2as_invalidate, (void) r;)
+F2AS_READ(sift_f2as_invalidate, F2AsInvalidate, (void) r;)
 #endif
-F2AS_CALL(sift_f2as_scan_preds, r->b[0] = scan_preds(r->p[0], r->p[1], r->p[2]);)
-F2AS_CALL(sift_f2as_values_datum, r->u64[0] = (uint64) sift_col_values_datum(r->p[0], r->u32[0], (int16) r->i32[1], r->b[0], r->p[1], r->p[2]);)
-F2AS_CALL(sift_f2as_numeric_exception, r->u64[0] = (uint64) sift_f2_view_numeric_exception(r->p[0], r->i32[1]);)
-F2AS_CALL(sift_f2as_key_numeric, r->u64[0] = (uint64) sift_col_key_numeric(r->i32[1], r->i64[0]);)
-F2AS_CALL(sift_f2as_numeric_leaf, r->b[0] = sift_col_numeric_leaf_key(r->i32[1], (Datum) r->u64[0], &r->i64[0]);)
-F2AS_CALL(sift_f2as_numeric_bounds,
-	r->b[0] = sift_col_numeric_key_fits(r->i32[1], (Datum) r->u64[0]);
-	if (r->b[0]) {
-		r->i64[0] = sift_col_numeric_key(r->i32[1], (Datum) r->u64[0], SIFT_COL_ROUND_DOWN);
-		r->i64[1] = sift_col_numeric_key(r->i32[1], (Datum) r->u64[0], SIFT_COL_ROUND_UP);
+F2AS_CALL(sift_f2as_scan_preds, F2AsScanPreds, r->matched = scan_preds(r->scan, r->batch, r->predicates);)
+
+F2AS_CALL(sift_f2as_values_datum, F2AsValuesDatum, r->datum = (uint64) sift_col_values_datum(r->values, r->type_id, (int16) r->length, r->by_value, r->context, r->nulls);)
+F2AS_CALL(sift_f2as_numeric_exception, F2AsNumericException, r->datum = (uint64) sift_f2_view_numeric_exception(r->view, r->row);)
+F2AS_CALL(sift_f2as_key_numeric, F2AsKeyNumeric, r->datum = (uint64) sift_col_key_numeric(r->scale, r->key);)
+F2AS_CALL(sift_f2as_numeric_leaf, F2AsNumericLeaf, r->fits = sift_col_numeric_leaf_key(r->scale, (Datum) r->datum, &r->key);)
+F2AS_CALL(sift_f2as_numeric_bounds, F2AsNumericBounds,
+	r->fits = sift_col_numeric_key_fits(r->scale, (Datum) r->datum);
+	if (r->fits)
+	{
+		r->lower = sift_col_numeric_key(r->scale, (Datum) r->datum, SIFT_COL_ROUND_DOWN);
+		r->upper = sift_col_numeric_key(r->scale, (Datum) r->datum, SIFT_COL_ROUND_UP);
 	}
 )
-F2AS_CALL(sift_f2as_bare_datum, r->u64[0] = (uint64) sift_f2_bare_datum_of(r->u32[0], r->p[0], r->u32[1], r->p[1]);)
-F2AS_CALL(sift_f2as_jsonb_datum,
+F2AS_CALL(sift_f2as_bare_datum, F2AsBareDatum, r->datum = (uint64) sift_f2_bare_datum_of(r->type_id, r->view, r->row, r->context);)
+F2AS_CALL(sift_f2as_jsonb_datum, F2AsJsonbDatum,
 	JsonbValue	v = {.type = jbvNull};
-	if (r->b[0]) {
-		SiftStrView sv = sift_f2_agg_text_view(r->p[0], r->i32[1], false);
+	if (r->is_string)
+	{
+		SiftStrView sv = sift_f2_agg_text_view(r->view, r->row, false);
 		v = (JsonbValue) {.type = jbvString, .val.string = {.len = sv.len, .val = (char *) sift_vstr_bytes(&sv)}};
 	}
-	r->u64[0] = (uint64) JsonbPGetDatum(JsonbValueToJsonb(&v));
+	r->datum = (uint64) JsonbPGetDatum(JsonbValueToJsonb(&v));
 )
-F2AS_CALL(sift_f2as_text_datum, r->u64[0] = (uint64) PointerGetDatum(cstring_to_text_with_len(r->p[0], r->i32[1]));)
-F2AS_CALL(sift_f2as_detoast,
-	struct varlena *t = pg_detoast_datum_packed((struct varlena *) DatumGetPointer((Datum) r->u64[0]));
-	r->p[0] = VARDATA_ANY(t);
-	r->u32[0] = (uint32) VARSIZE_ANY_EXHDR(t);
-	r->u32[1] = (uint32) VARSIZE_ANY(t);
+F2AS_CALL(sift_f2as_text_datum, F2AsTextDatum, r->datum = (uint64) PointerGetDatum(cstring_to_text_with_len(r->data, r->length));)
+F2AS_CALL(sift_f2as_detoast, F2AsDetoast,
+	struct varlena *t = pg_detoast_datum_packed((struct varlena *) DatumGetPointer((Datum) r->datum));
+	r->bytes = VARDATA_ANY(t);
+	r->length = (uint32) VARSIZE_ANY_EXHDR(t);
+	r->size = (uint32) VARSIZE_ANY(t);
 )
-F2AS_CALL(sift_f2as_copy_datum, r->u64[1] = (uint64) datumCopy((Datum) r->u64[0], r->b[0], (int16) r->i32[1]);)
-F2AS_READ(sift_f2as_fetch_attr, r->u64[1] = (uint64) fetch_att(r->p[0], true, r->i32[1]);)
-F2AS_CALL(sift_f2as_scalar_datum, r->u64[0] = (uint64) sift_derived_scalar_datum(r->p[0], r->p[1], r->i32[1], *(const SiftCell *) r->p[2], r->p[3]);)
-F2AS_CALL(sift_f2as_array_info,
-	ArrayType  *a = DatumGetArrayTypeP((Datum) r->u64[0]);
-	r->u32[0] = ARR_ELEMTYPE(a);
-	r->i32[1] = ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a));
-	if (r->b[0])
-		sift_store_deconstruct_array(a, r->u32[1], r->p[0], r->p[1], &r->i32[2]);
+F2AS_CALL(sift_f2as_copy_datum, F2AsCopyDatum, r->copy = (uint64) datumCopy((Datum) r->datum, r->by_value, (int16) r->length);)
+F2AS_READ(sift_f2as_fetch_attr, F2AsFetchAttr, r->datum = (uint64) fetch_att(r->tuple, true, r->attribute);)
+F2AS_CALL(sift_f2as_scalar_datum, F2AsScalarDatum, r->datum = (uint64) sift_derived_scalar_datum(r->values, r->nulls, r->index, *(const SiftCell *) r->descriptor, r->context);)
+F2AS_CALL(sift_f2as_array_info, F2AsArrayInfo,
+	ArrayType  *a = DatumGetArrayTypeP((Datum) r->datum);
+	r->element_type = ARR_ELEMTYPE(a);
+	r->count = ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a));
+	if (r->deconstruct)
+		sift_store_deconstruct_array(a, r->type_id, r->values, r->nulls, &r->elements);
 )
-F2AS_CALL(sift_f2as_array_make, r->p[1] = construct_array(r->p[0], r->i32[1], r->u32[0], (int) r->i32[2], r->b[0], (char) r->i32[3]);)
-F2AS_CALL(sift_f2as_key_value, key_value(r->u32[0], -1, (Datum) r->u64[0], r->p[0]);)
-F2AS_CALL(sift_f2as_numeric_datum, r->u64[0] = (uint64) NumericGetDatum(DatumGetNumeric((Datum) r->u64[0]));)
-F2AS_CALL(sift_f2as_type_oid, r->u32[1] = r->i32[1] == 0   ? getBaseType(r->u32[0])
-										  : r->i32[1] == 1 ? exprType(r->p[0])
-										  : r->i32[1] == 2 ? get_commutator(r->u32[0])
-										  : r->i32[1] == 3 ? get_negator(r->u32[0])
-										  : r->i32[1] == 4 ? get_opcode(r->u32[0])
-										  : r->i32[1] == 5 ? get_opclass_family(r->u32[0])
-										  : r->i32[1] == 6 ? get_opclass_input_type(r->u32[0])
-										  : r->i32[1] == 7 ? GetDefaultOpClass(r->u32[0], BTREE_AM_OID)
-										  : r->i32[1] == 8 ? sift_default_btree_opclass(r->u32[0])
-										  : r->i32[1] == 9 ? sift_default_btree_opfamily(r->u32[0])
-														   : get_array_type(r->u32[0]);)
-F2AS_CALL(sift_f2as_strategy, r->i32[1] = get_op_opfamily_strategy(r->u32[0], r->u32[1]);)
-F2AS_CALL(sift_f2as_op_properties, get_op_opfamily_properties(r->u32[0], r->u32[1], false, &r->i32[1], &r->u32[2], &r->u32[3]);)
-F2AS_CALL(sift_f2as_family_member, r->u32[3] = get_opfamily_member(r->u32[0], r->u32[1], r->u32[2], (int16) r->i32[1]);)
-F2AS_CALL(sift_f2as_type_cache,
-	TypeCacheEntry *t = lookup_type_cache(r->u32[0], TYPECACHE_BTREE_OPFAMILY | TYPECACHE_EQ_OPR);
-	r->u32[1] = t->btree_opf;
-	r->u32[2] = t->btree_opintype;
-	r->u32[3] = t->eq_opr;
+F2AS_CALL(sift_f2as_array_make, F2AsArrayMake, r->array = construct_array(r->values, r->count, r->element_type, (int) r->length, r->by_value, (char) r->alignment);)
+F2AS_CALL(sift_f2as_key_value, F2AsKeyValue, key_value(r->type_id, -1, (Datum) r->datum, r->key);)
+F2AS_CALL(sift_f2as_numeric_datum, F2AsNumericDatum, r->datum = (uint64) NumericGetDatum(DatumGetNumeric((Datum) r->datum));)
+
+F2AS_CALL(sift_f2as_type_oid, F2AsTypeOid, r->result = r->kind == 0   ? getBaseType(r->oid)
+										  : r->kind == 1 ? exprType(r->node)
+										  : r->kind == 2 ? get_commutator(r->oid)
+										  : r->kind == 3 ? get_negator(r->oid)
+										  : r->kind == 4 ? get_opcode(r->oid)
+										  : r->kind == 5 ? get_opclass_family(r->oid)
+										  : r->kind == 6 ? get_opclass_input_type(r->oid)
+										  : r->kind == 7 ? GetDefaultOpClass(r->oid, BTREE_AM_OID)
+										  : r->kind == 8 ? sift_default_btree_opclass(r->oid)
+										  : r->kind == 9 ? sift_default_btree_opfamily(r->oid)
+														   : get_array_type(r->oid);)
+F2AS_CALL(sift_f2as_strategy, F2AsStrategy, r->strategy = get_op_opfamily_strategy(r->operator, r->family);)
+F2AS_CALL(sift_f2as_op_properties, F2AsOpProperties, get_op_opfamily_properties(r->operator, r->family, false, &r->strategy, &r->left_type, &r->right_type);)
+F2AS_CALL(sift_f2as_family_member, F2AsFamilyMember, r->operator = get_opfamily_member(r->family, r->left_type, r->right_type, (int16) r->strategy);)
+F2AS_CALL(sift_f2as_type_cache, F2AsTypeCache,
+	TypeCacheEntry *t = lookup_type_cache(r->type_id, TYPECACHE_BTREE_OPFAMILY | TYPECACHE_EQ_OPR);
+	r->family = t->btree_opf;
+	r->input_type = t->btree_opintype;
+	r->equality = t->eq_opr;
 )
-F2AS_CALL(sift_f2as_type_layout,
+F2AS_CALL(sift_f2as_type_layout, F2AsTypeLayout,
 	int16		el;
 	char		ea;
-	get_typlenbyvalalign(r->u32[0], &el, &r->b[0], &ea);
-	r->i32[1] = el;
-	r->i32[2] = (int32) ea;
+	get_typlenbyvalalign(r->type_id, &el, &r->by_value, &ea);
+	r->length = el;
+	r->alignment = (int32) ea;
 )
-F2AS_CALL(sift_f2as_private_strategy, r->i32[1] = sift_agg_qual_private_strategy(r->u32[0], r->u32[1]);)
-F2AS_CALL(sift_f2as_comparable, r->b[0] = r->b[1] ? sift_text_bytes_equal(r->u32[0]) : sift_int_pair(r->u32[0], r->u32[1]);)
-F2AS_CALL(sift_f2as_attr_type, get_atttypetypmodcoll(r->u32[0], (AttrNumber) r->i32[1], &r->u32[1], &r->i32[2], &r->u32[2]);)
-F2AS_CALL(sift_f2as_attr_number, r->i32[1] = get_attnum(r->u32[0], r->p[0]);)
-F2AS_CALL(sift_f2as_catalog_name,
-		  r->p[1] = r->i32[1] == 0	 ? (void *) get_rel_name(r->u32[0])
-					: r->i32[1] == 1 ? (void *) get_attname(r->u32[0], (AttrNumber) r->i32[2], false)
-					: r->i32[1] == 2 ? (void *) quote_identifier(r->p[0])
-					: r->i32[1] == 3
-						? (void *) quote_qualified_identifier(get_namespace_name(get_rel_namespace(r->u32[0])),
-															  get_rel_name(r->u32[0]))
-						: (void *) quote_literal_cstr(r->p[0]);)
-F2AS_CALL(sift_f2as_col_type, r->u32[1] = (uint32) sift_col_type_of_oid(r->u32[0]);)
-F2AS_READ(
-	sift_f2as_node_info, const Node *n = r->p[0]; if (n != NULL) {
-		r->i32[1] = IsA(n, OpExpr)				? 1
+F2AS_CALL(sift_f2as_private_strategy, F2AsPrivateStrategy, r->strategy = sift_agg_qual_private_strategy(r->operator, r->type_id);)
+F2AS_CALL(sift_f2as_comparable, F2AsComparable, r->valid = r->text ? sift_text_bytes_equal(r->left) : sift_int_pair(r->left, r->right);)
+F2AS_CALL(sift_f2as_attr_type, F2AsAttrType, get_atttypetypmodcoll(r->relation, (AttrNumber) r->number, &r->type_id, &r->typmod, &r->collation);)
+F2AS_CALL(sift_f2as_attr_number, F2AsAttrNumber, r->number = get_attnum(r->relation, r->name);)
+F2AS_CALL(sift_f2as_catalog_name, F2AsCatalogName,
+		  r->result = r->kind == 0	 ? (void *) get_rel_name(r->oid)
+					: r->kind == 1 ? (void *) get_attname(r->oid, (AttrNumber) r->number, false)
+					: r->kind == 2 ? (void *) quote_identifier(r->input)
+					: r->kind == 3
+						? (void *) quote_qualified_identifier(get_namespace_name(get_rel_namespace(r->oid)),
+															  get_rel_name(r->oid))
+						: (void *) quote_literal_cstr(r->input);)
+F2AS_CALL(sift_f2as_col_type, F2AsColType, r->column_type = (uint32) sift_col_type_of_oid(r->type_id);)
+
+F2AS_READ(sift_f2as_node_info, F2AsNodeInfo, const Node *n = r->node; if (n != NULL) {
+		r->kind = IsA(n, OpExpr)				? 1
 					: IsA(n, FuncExpr)			? 2
 					: IsA(n, Var)				? 3
 					: IsA(n, Const)				? 4
@@ -338,186 +422,214 @@ F2AS_READ(
 					: IsA(n, CoerceViaIO)		? 10
 					: IsA(n, CustomPath)		? 11
 												: 0;
-		if (r->i32[1] == 1)
-			(r->u32[0] = ((const OpExpr *) n)->opno, r->u32[1] = ((const OpExpr *) n)->inputcollid, r->p[1] = ((const OpExpr *) n)->args);
-		else if (r->i32[1] == 2)
-			(r->u32[0] = ((const FuncExpr *) n)->funcid, r->u32[1] = ((const FuncExpr *) n)->funcresulttype, r->p[1] = ((const FuncExpr *) n)->args);
-		else if (r->i32[1] == 3) {
+		if (r->kind == 1)
+			(r->identifier = ((const OpExpr *) n)->opno, r->metadata = ((const OpExpr *) n)->inputcollid, r->arguments = ((const OpExpr *) n)->args);
+		else if (r->kind == 2)
+			(r->identifier = ((const FuncExpr *) n)->funcid, r->metadata = ((const FuncExpr *) n)->funcresulttype, r->arguments = ((const FuncExpr *) n)->args);
+		else if (r->kind == 3)
+		{
 			const Var  *v = (const Var *) n;
-			r->u32[0] = v->varno;
-			r->i32[2] = v->varattno;
-			r->u32[1] = v->varlevelsup;
-			r->u32[2] = v->vartype;
-			r->u32[3] = v->varcollid;
-		} else if (r->i32[1] == 4)
-			(r->u32[0] = ((const Const *) n)->consttype, r->b[0] = ((const Const *) n)->constisnull, r->u64[0] = (uint64) ((const Const *) n)->constvalue);
-		else if (r->i32[1] == 5 || r->i32[1] == 6)
-			r->p[1] = ((const BoolExpr *) n)->args;
-		else if (r->i32[1] == 7)
-			(r->p[1] = ((const NullTest *) n)->arg, r->b[0] = ((const NullTest *) n)->nulltesttype == IS_NULL);
-		else if (r->i32[1] == 8)
-			(r->u32[0] = ((const ScalarArrayOpExpr *) n)->opno, r->u32[1] = ((const ScalarArrayOpExpr *) n)->inputcollid, r->p[1] = ((const ScalarArrayOpExpr *) n)->args);
-		else if (r->i32[1] == 9) {
+			r->identifier = v->varno;
+			r->attribute = v->varattno;
+			r->metadata = v->varlevelsup;
+			r->type_id = v->vartype;
+			r->collation = v->varcollid;
+		}
+		else if (r->kind == 4)
+			(r->identifier = ((const Const *) n)->consttype, r->is_null = ((const Const *) n)->constisnull, r->datum = (uint64) ((const Const *) n)->constvalue);
+		else if (r->kind == 5 || r->kind == 6)
+			r->arguments = ((const BoolExpr *) n)->args;
+		else if (r->kind == 7)
+			(r->arguments = ((const NullTest *) n)->arg, r->is_null = ((const NullTest *) n)->nulltesttype == IS_NULL);
+		else if (r->kind == 8)
+			(r->identifier = ((const ScalarArrayOpExpr *) n)->opno, r->metadata = ((const ScalarArrayOpExpr *) n)->inputcollid, r->arguments = ((const ScalarArrayOpExpr *) n)->args);
+		else if (r->kind == 9)
+		{
 			const CaseExpr *ce = (const CaseExpr *) n;
-			r->p[1] = ce->arg;
-			r->p[2] = ce->args;
-			r->p[3] = ce->defresult;
-			if (list_length(ce->args) == 1) {
+			r->arguments = ce->arg;
+			r->cases = ce->args;
+			r->default_result = ce->defresult;
+			if (list_length(ce->args) == 1)
+			{
 				const CaseWhen *cw = linitial_node(CaseWhen, ce->args);
-				r->p[4] = cw->expr;
-				r->p[5] = cw->result;
+				r->condition = cw->expr;
+				r->result = cw->result;
 			}
-		} else if (r->i32[1] == 10)
-			(r->u32[0] = ((const CoerceViaIO *) n)->resulttype, r->p[1] = ((const CoerceViaIO *) n)->arg);
-		else if (r->i32[1] == 11)
-			r->p[1] = (void *) ((const CustomPath *) n)->methods;
+		}
+		else if (r->kind == 10)
+			(r->identifier = ((const CoerceViaIO *) n)->resulttype, r->arguments = ((const CoerceViaIO *) n)->arg);
+		else if (r->kind == 11)
+			r->arguments = (void *) ((const CustomPath *) n)->methods;
 	})
-F2AS_READ(sift_f2as_rel_info,
-	const RelOptInfo *rel = r->p[0];
-	r->p[1] = rel->indexlist;
-	r->p[2] = rel->pathlist;
-	r->p[3] = rel->baserestrictinfo;
-	r->u32[0] = rel->relid;
-	r->f64[0] = rel->rows;
+F2AS_READ(sift_f2as_rel_info, F2AsRelInfo,
+	const RelOptInfo *rel = r->relation;
+	r->indexes = rel->indexlist;
+	r->paths = rel->pathlist;
+	r->restrictions = rel->baserestrictinfo;
+	r->relid = rel->relid;
+	r->rows = rel->rows;
 )
-F2AS_READ(sift_f2as_index_info, f2as_index_info(r);)
-F2AS_READ(sift_f2as_planner_keys,
-	const PlannerInfo *rt = r->p[0];
-	r->p[1] = rt->query_pathkeys;
-	f2as_limits(rt->parse, &r->p[2]);
+F2AS_READ(sift_f2as_index_info, F2AsIndexInfo,
+	const IndexOptInfo *ix = r->index;
+
+	r->oid = ix->indexoid;
+	r->access_method = ix->relam;
+	r->hypothetical = ix->hypothetical;
+	r->no_predicate = ix->indpred == NIL;
+	r->predicate_ok = r->no_predicate || ix->predOK;
+	r->columns = ix->ncolumns;
+	r->keys = ix->indexkeys;)
+F2AS_READ(sift_f2as_planner_keys, F2AsPlannerKeys,
+	const PlannerInfo *rt = r->root;
+	r->pathkeys = rt->query_pathkeys;
+	f2as_limits(rt->parse, &r->limit, &r->offset);
 )
-F2AS_READ(sift_f2as_path_key,
-	const PathKey *pk = r->p[0];
-	r->p[1] = pk->pk_eclass->ec_members;
-	r->u32[0] = pk->pk_eclass->ec_collation;
-	r->u32[1] = pk->pk_opfamily;
-	r->b[0] = sift_pathkey_descending(pk);
-	r->b[1] = pk->pk_nulls_first;
-	r->p[2] = list_length(pk->pk_eclass->ec_members) > 0 ? ((const EquivalenceMember *) linitial(pk->pk_eclass->ec_members))->em_expr : NULL;
+F2AS_READ(sift_f2as_path_key, F2AsPathKey,
+	const PathKey *pk = r->key;
+	r->members = pk->pk_eclass->ec_members;
+	r->collation = pk->pk_eclass->ec_collation;
+	r->family = pk->pk_opfamily;
+	r->descending = sift_pathkey_descending(pk);
+	r->nulls_first = pk->pk_nulls_first;
+	r->expression = list_length(pk->pk_eclass->ec_members) > 0 ? ((const EquivalenceMember *) linitial(pk->pk_eclass->ec_members))->em_expr : NULL;
 )
-F2AS_READ(sift_f2as_restriction, r->p[1] = ((const RestrictInfo *) r->p[0])->clause;)
-F2AS_READ(sift_f2as_string_value, r->p[1] = (void *) strVal(r->p[0]);)
-F2AS_READ(sift_f2as_limits, f2as_limits(r->p[0], &r->p[1]);)
-F2AS_CALL(sift_f2as_make_var, r->p[1] = makeVar(1, (AttrNumber) r->i32[1], r->u32[0], r->i32[2], r->u32[1], 0);)
-F2AS_CALL(sift_f2as_null_test, r->p[1] = makeNode(NullTest), ((NullTest *) r->p[1])->arg = r->p[0], ((NullTest *) r->p[1])->nulltesttype = r->b[0] ? IS_NULL : IS_NOT_NULL, ((NullTest *) r->p[1])->location = -1;)
-F2AS_CALL(sift_f2as_relabel, r->p[1] = makeRelabelType(r->p[0], r->u32[0], -1, r->u32[1], COERCE_IMPLICIT_CAST);)
-Const * sift_f2as_make_const(Oid typ, Oid coll, int len, uint64 value, bool byval, SiftErrBuf *err) { F2AGG_TRY_RET(err, Const *, NULL, makeConst(typ, -1, coll, len, (Datum) value, false, byval)); }
-F2AS_CALL(sift_f2as_op_clause, r->p[2] = make_opclause(r->u32[0], BOOLOID, false, r->p[0], r->p[1], InvalidOid, r->u32[1]);)
-F2AS_CALL(sift_f2as_bool_not, r->p[1] = makeBoolExpr(NOT_EXPR, list_make1(r->p[0]), -1);)
-F2AS_CALL(sift_f2as_scalar_array,
+F2AS_READ(sift_f2as_restriction, F2AsRestriction, r->clause = ((const RestrictInfo *) r->restriction)->clause;)
+F2AS_READ(sift_f2as_string_value, F2AsStringValue, r->value = (void *) strVal(r->node);)
+F2AS_READ(sift_f2as_limits, F2AsLimits, f2as_limits(r->query, &r->limit, &r->offset);)
+
+F2AS_CALL(sift_f2as_make_var, F2AsMakeVar, r->variable = makeVar(1, (AttrNumber) r->attribute, r->type_id, r->typmod, r->collation, 0);)
+F2AS_CALL(sift_f2as_null_test, F2AsNullTest, r->test = makeNode(NullTest), ((NullTest *) r->test)->arg = r->argument, ((NullTest *) r->test)->nulltesttype = r->is_null ? IS_NULL : IS_NOT_NULL, ((NullTest *) r->test)->location = -1;)
+F2AS_CALL(sift_f2as_relabel, F2AsRelabel, r->result = makeRelabelType(r->argument, r->type_id, -1, r->collation, COERCE_IMPLICIT_CAST);)
+Const *
+sift_f2as_make_const(Oid typ, Oid coll, int len, uint64 value, bool byval, SiftErrBuf *err)
+{
+	F2AGG_TRY_RET(err, Const *, NULL, makeConst(typ, -1, coll, len, (Datum) value, false, byval));
+}
+
+F2AS_CALL(sift_f2as_op_clause, F2AsOpClause, r->clause = make_opclause(r->operator, BOOLOID, false, r->left, r->right, InvalidOid, r->collation);)
+F2AS_CALL(sift_f2as_bool_not, F2AsBoolNot, r->result = makeBoolExpr(NOT_EXPR, list_make1(r->expression), -1);)
+F2AS_CALL(sift_f2as_scalar_array, F2AsScalarArray,
 	ScalarArrayOpExpr *sa = makeNode(ScalarArrayOpExpr);
-	*sa = (ScalarArrayOpExpr) {.xpr.type = T_ScalarArrayOpExpr, .opno = r->u32[0], .opfuncid = get_opcode(r->u32[0]), .useOr = r->b[0], .inputcollid = r->u32[1], .args = list_make2(r->p[0], r->p[1]), .location = -1};
-	r->p[2] = sa;
+	*sa = (ScalarArrayOpExpr) {.xpr.type = T_ScalarArrayOpExpr, .opno = r->operator, .opfuncid = get_opcode(r->operator), .useOr = r->use_or, .inputcollid = r->collation, .args = list_make2(r->left, r->right), .location = -1};
+	r->expression = sa;
 )
-F2AS_CALL(sift_f2as_implied, r->b[0] = predicate_implied_by(list_make1(r->p[0]), r->p[1], false);)
-F2AS_CALL(sift_f2as_immutable, r->b[0] = !contain_var_clause(r->p[0]) && !contain_volatile_functions(r->p[0]) && !contain_subplans(r->p[0]);)
-F2AS_CALL(sift_f2as_estimate, r->p[2] = estimate_expression_value(r->p[0], r->p[1]);)
-F2AS_CALL(sift_f2as_varattnos, pull_varattnos(r->p[0], 1, r->p[1]);)
-F2AS_CALL(sift_f2as_mutate, r->p[1] = f2as_dpred_mut(r->p[0], &(F2AsDpredCtx) {(AttrNumber) r->i32[1], r->u32[0], r->u32[1], r->i32[2]});)
-F2AS_CALL(sift_f2as_init_expr, r->p[1] = ExecInitExpr(r->p[0], NULL);)
-F2AS_CALL(sift_f2as_eval_expr, r->u64[0] = (uint64) (r->b[1] ? ExecEvalExprSwitchContext(r->p[0], r->p[1], &r->b[0]) : ExecEvalExpr(r->p[0], r->p[1], &r->b[0]));)
-F2AS_CALL(sift_f2as_create_context,
+F2AS_CALL(sift_f2as_implied, F2AsImplied, r->implied = predicate_implied_by(list_make1(r->predicate), r->clauses, false);)
+F2AS_CALL(sift_f2as_immutable, F2AsImmutable, r->immutable = !contain_var_clause(r->expression) && !contain_volatile_functions(r->expression) && !contain_subplans(r->expression);)
+F2AS_CALL(sift_f2as_estimate, F2AsEstimate, r->result = estimate_expression_value(r->root, r->expression);)
+F2AS_CALL(sift_f2as_varattnos, F2AsVarattnos, pull_varattnos(r->expression, 1, r->attributes);)
+F2AS_CALL(sift_f2as_mutate, F2AsMutate, r->result = f2as_dpred_mut(r->node, &(F2AsDpredCtx) {(AttrNumber) r->attribute, r->type_id, r->collation, r->typmod});)
+F2AS_CALL(sift_f2as_init_expr, F2AsInitExpr, r->state = ExecInitExpr(r->expression, NULL);)
+F2AS_CALL(sift_f2as_eval_expr, F2AsEvalExpr, r->datum = (uint64) (r->use_context ? ExecEvalExprSwitchContext(r->state, r->context, &r->is_null) : ExecEvalExpr(r->state, r->context, &r->is_null));)
+F2AS_CALL(sift_f2as_create_context, F2AsCreateContext,
 	ExprContext *ec = CreateStandaloneExprContext();
 	ParamListInfo pli = makeParamList(1);
-	pli->params[0] = (ParamExternData) {.value = (Datum) 0, .isnull = true, .pflags = PARAM_FLAG_CONST, .ptype = r->u32[0]};
+	pli->params[0] = (ParamExternData) {.value = (Datum) 0, .isnull = true, .pflags = PARAM_FLAG_CONST, .ptype = r->type_id};
 	ec->ecxt_param_list_info = pli;
-	r->p[0] = ec;
-	r->p[1] = pli;
-) F2AS_CALL(sift_f2as_reset_context, (r->b[0] ? FreeExprContext((ExprContext *) r->p[0], true) : ResetExprContext((ExprContext *) r->p[0]));) void sift_f2as_set_param(ParamListInfo pli, uint64 value) {
+	r->context = ec;
+	r->params = pli;
+)
+F2AS_CALL(sift_f2as_reset_context, F2AsResetContext, (r->free_context ? FreeExprContext((ExprContext *) r->context, true) : ResetExprContext((ExprContext *) r->context));)
+void
+sift_f2as_set_param(ParamListInfo pli, uint64 value)
+{
 	pli->params[0].isnull = false;
 	pli->params[0].value = (Datum) value;
 }
-F2AS_CALL(sift_f2as_shape_test,
+
+F2AS_CALL(sift_f2as_shape_test, F2AsShapeTest,
 	SiftColWTest t;
 	const SiftColPred *alt[2];
 	int			n[2];
-	sift_col_shape_test(r->p[0], r->u32[0], r->i32[1], (Datum) r->u64[0], CurrentMemoryContext, &t);
-	r->i32[2] = sift_colw_alts(&t, alt, n);
-	r->p[1] = (void *) alt[0];
-	r->i32[3] = n[0];
+	sift_col_shape_test(r->column, r->type_id, r->strategy, (Datum) r->datum, CurrentMemoryContext, &t);
+	r->alternatives = sift_colw_alts(&t, alt, n);
+	r->predicates = (void *) alt[0];
+	r->count = n[0];
 )
-F2AS_CALL(sift_f2as_zone_empty,
-	SiftCardZone z = sift_card_zone(r->p[0], r->i32[1], r->u32[0]), h = sift_card_zone(r->p[0], r->i32[2], r->u32[0]);
+F2AS_CALL(sift_f2as_zone_empty, F2AsZoneEmpty,
+	SiftCardZone z = sift_card_zone(r->view, r->index, r->sample), h = sift_card_zone(r->view, r->column, r->sample);
 	SiftZone	zn = {.min = z.min, .max = z.max, .nnull = z.nnull};
-	r->b[0] = z.nnull <= h.nnull && sift_f2_zone_verdict(r->p[1], r->p[2], &zn, ((const SiftCardStatsView *) r->p[0])->sample[r->u32[0]].nrows, false, NULL) == Z_NONE;
+	r->empty = z.nnull <= h.nnull && sift_f2_zone_verdict(r->predicates, r->spec, &zn, ((const SiftCardStatsView *) r->view)->sample[r->sample].nrows, false, NULL) == Z_NONE;
 )
-F2AS_CALL(sift_f2as_card_view, r->p[0] = (void *) sift_f2_agg_card_view(r->u32[0], r->b[0]);)
-F2AS_CALL(sift_f2as_init_input, sift_agg_input_init_rel(r->p[0], r->p[1]);)
-F2AS_CALL(sift_f2as_time_bound, r->b[0] = sift_agg_time_bound_of(r->p[0], SIFT_AGG_BQ_RELID, r->p[1], r->p[2]);)
-F2AS_CALL(sift_f2as_eval_const, r->b[0] = sift_f2_agg_eval_const_or_runtime(r->p[0], r->p[1], (Datum *) &r->u64[0], &r->b[1]);)
-F2AS_CALL(sift_f2as_json_member, r->b[0] = sift_agg_json_member(r->p[0], r->b[1], (const Var **) &r->p[1], (const char **) &r->p[2]);)
-F2AS_CALL(sift_f2as_member_col,
-	SiftAggCol	col = sift_agg_member_col(r->p[0], (AttrNumber) r->i32[1]);
-	r->i32[2] = col.attno;
-	r->u32[0] = col.typid;
-	r->b[0] = col.jsonb_cast;
-	r->p[1] = sift_agg_member_path(r->p[0], col.jmember);
+F2AS_CALL(sift_f2as_card_view, F2AsCardView, r->view = (void *) sift_f2_agg_card_view(r->relid, r->required);)
+F2AS_CALL(sift_f2as_init_input, F2AsInitInput, sift_agg_input_init_rel(r->input, r->relation);)
+F2AS_CALL(sift_f2as_time_bound, F2AsTimeBound, r->valid = sift_agg_time_bound_of(r->expression, SIFT_AGG_BQ_RELID, r->spec, r->bound);)
+F2AS_CALL(sift_f2as_eval_const, F2AsEvalConst, r->valid = sift_f2_agg_eval_const_or_runtime(r->spec, r->expression, (Datum *) &r->datum, &r->is_null);)
+F2AS_CALL(sift_f2as_json_member, F2AsJsonMember, r->valid = sift_agg_json_member(r->expression, r->text_output, (const Var **) &r->document, (const char **) &r->key);)
+F2AS_CALL(sift_f2as_member_col, F2AsMemberCol,
+	SiftAggCol	col = sift_agg_member_col(r->spec, (AttrNumber) r->column);
+	r->attribute = col.attno;
+	r->type_id = col.typid;
+	r->jsonb_cast = col.jsonb_cast;
+	r->path = sift_agg_member_path(r->spec, col.jmember);
 )
-F2AS_CALL(sift_f2as_json_keys, sift_agg_json_append_scankeys(r->p[0], r->u32[0], true, r->p[1], &r->i32[1]);)
-F2AS_CALL(sift_f2as_col_preds,
-	ColKeys    *ck = r->p[2];
-	r->b[0] = sift_col_key_preds(r->p[0], r->i32[1], ck, r->p[1]);
-	r->b[1] = ck->recheck;
-	r->i32[2] = r->b[0] ? sift_f2_net_lane_preds(ck->defs, r->p[1], sift_col_preds_keep(r->p[1], r->i32[1])) : 0;
+F2AS_CALL(sift_f2as_json_keys, F2AsJsonKeys, sift_agg_json_append_scankeys(r->spec, r->count, true, r->keys, &r->index);)
+F2AS_CALL(sift_f2as_col_preds, F2AsColPreds,
+	ColKeys    *ck = r->keys;
+	r->valid = sift_col_key_preds(r->spec, r->count, ck, r->predicates);
+	r->recheck = ck->recheck;
+	r->lanes = r->valid ? sift_f2_net_lane_preds(ck->defs, r->predicates, sift_col_preds_keep(r->predicates, r->count)) : 0;
 )
-F2AS_CALL(sift_f2as_or_consts, r->p[1] = (void *) sift_col_or_consts(r->p[0], &r->u32[0], (Datum **) &r->p[2], &r->i32[1]);)
-F2AS_CALL(sift_f2as_parse_scope, r->p[2] = sift_scope_parse(r->p[0], (const char **) &r->p[1]);)
-F2AS_CALL(sift_f2as_schema_create, r->p[2] = sift_cschema_create(r->p[0], r->p[1], r->i32[1]);)
-F2AS_CALL(sift_f2as_policy, r->p[4] = (void *) sift_cc_policy_for_columns(r->p[0], r->p[1], r->i32[1], r->p[2], r->p[3]);)
-F2AS_CALL(sift_f2as_kll,
-	SiftColRel	ba = {.first = r->p[1]};
-	sift_f2_kll_validate(r->p[2]);
-	sift_f2_kll_columns(r->p[0], &ba, r->p[2], r->p[3]);
+F2AS_CALL(sift_f2as_or_consts, F2AsOrConsts, r->column = (void *) sift_col_or_consts(r->expression, &r->type_id, (Datum **) &r->values, &r->count);)
+
+F2AS_CALL(sift_f2as_parse_scope, F2AsParseScope, r->scope = sift_scope_parse(r->input, (const char **) &r->error);)
+F2AS_CALL(sift_f2as_schema_create, F2AsSchemaCreate, r->schema = sift_cschema_create(r->relation, r->options, r->count);)
+F2AS_CALL(sift_f2as_policy, F2AsPolicy, r->policy = (void *) sift_cc_policy_for_columns(r->relation, r->schema, r->count, r->keys, r->options);)
+F2AS_CALL(sift_f2as_kll, F2AsKll,
+	SiftColRel	ba = {.first = r->options};
+	sift_f2_kll_validate(r->columns);
+	sift_f2_kll_columns(r->relation, &ba, r->columns, r->settings);
 )
-F2AS_CALL(sift_f2as_skip_decl, r->u32[0] = sift_skip_decl_take((const char **) r->p[0]);)
-F2AS_CALL(sift_f2as_proj_columns, *(SiftProjColumns *) r->p[2] = sift_proj_columns_of_store(r->p[0], r->p[1]);)
-F2AS_CALL(sift_f2as_part_spec, sift_proj_part_spec(r->p[0], r->p[1], r->p[2], r->p[3]);)
-F2AS_CALL(sift_f2as_row_dead, r->b[0] = sift_proj_sort_row_dead(r->p[0], r->p[1], r->u64[0]);)
-F2AS_CALL(sift_f2as_read_open, r->p[2] = sift_proj_read_open(r->p[0], r->p[1], SIFT_PROJ_PART_ID);)
-F2AS_CALL(sift_f2as_cursor_open, r->p[2] = sift_proj_cursor_on(r->p[0], r->p[1], false);)
-F2AS_CALL(sift_f2as_cursor_next, r->b[0] = sift_proj_cursor_next(r->p[0], (const SiftRowBuf **) &r->p[1], &r->i32[1]);)
-F2AS_CALL(sift_f2as_cursor_seek, r->b[0] = sift_proj_cursor_seek(r->p[0], r->p[1], r->p[2]);)
-F2AS_CALL(sift_f2as_cursor_close, sift_proj_cursor_close(r->p[0]);)
-F2AS_CALL(sift_f2as_seek_prepare, r->i32[2] = sift_agg_proj_seek_prepare(r->p[0], r->p[1], r->p[2], r->i32[1], r->p[3], (SiftKeyPred **) &r->p[4]);)
-F2AS_CALL(sift_f2as_proj_choose, *(SiftAggProjChoice *) r->p[2] = sift_agg_proj_ctx_choose(r->p[0], r->p[1]);)
-F2AS_CALL(sift_f2as_served_gens, r->p[2] = sift_agg_proj_served_gens(r->p[0], r->p[1], &r->i32[1]);)
-F2AS_CALL(sift_f2as_derived_spec, r->b[0] = sift_derived_proj_spec(r->p[0], r->p[1], r->p[2], r->p[3], false);)
-F2AS_CALL(sift_f2as_derived_ready,
-	SiftColMetaPageData m = sift_col_meta_read(r->p[0]);
-	r->b[0] = m.nderived_links != 0;
-	if (r->b[0] || r->b[2]) {
-		sift_derived_ledger_read(r->p[0], &m, r->p[2], r->b[1]);
-		if (r->p[1] != NULL) {
-			SiftDerivedLinkHeader id = sift_derived_identity(r->p[1], r->p[0]);
-			SiftDerivedLedger *l = r->p[2];
-			r->b[0] = l->header.derived_state == SIFT_DERIVED_READY && sift_derived_same_base(&id, &l->header);
+F2AS_CALL(sift_f2as_skip_decl, F2AsSkipDecl, r->count = sift_skip_decl_take((const char **) r->declaration);)
+F2AS_CALL(sift_f2as_proj_columns, F2AsProjColumns, *(SiftProjColumns *) r->columns = sift_proj_columns_of_store(r->store, r->spec);)
+F2AS_CALL(sift_f2as_part_spec, F2AsPartSpec, sift_proj_part_spec(r->store, r->part, r->spec, r->columns);)
+F2AS_CALL(sift_f2as_row_dead, F2AsRowDead, r->dead = sift_proj_sort_row_dead(r->scan, r->part, r->tid);)
+F2AS_CALL(sift_f2as_read_open, F2AsReadOpen, r->reader = sift_proj_read_open(r->store, r->part, SIFT_PROJ_PART_ID);)
+F2AS_CALL(sift_f2as_cursor_open, F2AsCursorOpen, r->cursor = sift_proj_cursor_on(r->reader, r->spec, false);)
+F2AS_CALL(sift_f2as_cursor_next, F2AsCursorNext, r->found = sift_proj_cursor_next(r->cursor, (const SiftRowBuf **) &r->rows, &r->count);)
+F2AS_CALL(sift_f2as_cursor_seek, F2AsCursorSeek, r->found = sift_proj_cursor_seek(r->cursor, r->key, r->position);)
+F2AS_CALL(sift_f2as_cursor_close, F2AsCursorClose, sift_proj_cursor_close(r->cursor);)
+F2AS_CALL(sift_f2as_seek_prepare, F2AsSeekPrepare, r->count = sift_agg_proj_seek_prepare(r->spec, r->relation, r->predicates, r->length, r->keys, (SiftKeyPred **) &r->result);)
+F2AS_CALL(sift_f2as_proj_choose, F2AsProjChoose, *(SiftAggProjChoice *) r->choice = sift_agg_proj_ctx_choose(r->context, r->spec);)
+F2AS_CALL(sift_f2as_served_gens, F2AsServedGens, r->generations = sift_agg_proj_served_gens(r->context, r->choice, &r->count);)
+F2AS_CALL(sift_f2as_derived_spec, F2AsDerivedSpec, r->valid = sift_derived_proj_spec(r->relation, r->base, r->spec, r->options, false);)
+F2AS_CALL(sift_f2as_derived_ready, F2AsDerivedReady,
+	SiftColMetaPageData m = sift_col_meta_read(r->relation);
+	r->ready = m.nderived_links != 0;
+	if (r->ready || r->force)
+	{
+		sift_derived_ledger_read(r->relation, &m, r->ledger, r->strict);
+		if (r->base != NULL)
+		{
+			SiftDerivedLinkHeader id = sift_derived_identity(r->base, r->relation);
+			SiftDerivedLedger *l = r->ledger;
+			r->ready = l->header.derived_state == SIFT_DERIVED_READY && sift_derived_same_base(&id, &l->header);
 		}
 	}
 )
-F2AS_CALL(sift_f2as_note_unusable, sift_derived_note_unusable(r->p[0], r->p[1], r->p[2], "sift_proj");)
-F2AS_CALL(sift_f2as_quarantine_guard, r->b[0] = sift_derived_quarantine_guard(r->p[0], (void (*) (void *)) r->p[1], r->p[2], CurrentMemoryContext, r->p[3]);)
-F2AS_CALL(sift_f2as_derived_base, *(SiftDerivedBase *) r->p[4] = sift_derived_base_of(r->p[0], r->p[1], r->p[2], r->p[3]);)
-F2AS_CALL(sift_f2as_horizon_guard, (r->b[1] ? sift_horizon_read_unguard(r->p[0], r->b[0]) : (void) (r->b[0] = sift_horizon_read_guard(r->p[0])));)
-F2AS_CALL(sift_f2as_refuse_candidate, sift_agg_arm_candidate_refused("sift_proj", r->p[0], AGG_REFUSE_PREDICATE, r->p[1], false);)
-F2AS_CALL(sift_f2as_quarantine_planned, sift_quarantine_planned(r->p[0]);)
-F2AS_CALL(sift_f2as_quarantined, r->b[0] = sift_index_quarantined(r->p[0]);)
-F2AS_CALL(sift_f2as_explain, (ExplainPropertyText("Derived Index", r->p[0], r->p[1]), ExplainPropertyInteger("Projection Parts Used", NULL, r->i32[1], r->p[1]));)
-F2AS_CALL(sift_f2as_advice, sift_stats_index_advice(r->u32[0], "sorted_projection_missing", r->i64[0], r->p[0]);)
-F2AS_CALL(sift_f2as_prune, r->i32[1] = (int32) sift_store_granule_prune(r->p[0], r->u32[0], false, r->p[1], r->p[2]);)
-F2AS_CALL(sift_f2as_answered, r->b[0] = sift_store_granule_answered(r->p[0], r->u32[0]);)
-F2AS_CALL(sift_f2as_raise_error, ereport(ERROR, (errcode(r->i32[1]), errmsg("%s", (const char *) r->p[0]), r->p[1] ? errhint("%s", (const char *) r->p[1]) : 0));)
-F2AS_CALL(sift_f2as_corrupt, SIFT_SEG_CORRUPT((Relation) r->p[0], r->u64[0], "%s", (const char *) r->p[1]);)
-F2AS_CALL(sift_f2as_invariant, SIFT_INVARIANT(false, "%s", (const char *) r->p[0]);)
-F2AS_CALL(sift_f2as_filter_action, r->b[0] = ((bool (*) (void *, const void *)) r->p[0])(r->p[1], r->p[2]);)
-F2AS_CALL(sift_f2as_invoke, ((void (*) (void *)) r->p[0])(r->p[1]);)
-F2AS_CALL(sift_f2as_recheck, r->b[0] = ((SiftAggRecheck) r->p[0])(r->p[1], r->u64[0]);)
-F2AS_CALL(sift_f2as_vet, r->b[0] = ((SiftAggSortVetFn) r->p[0])(r->p[1], r->p[2], r->u64[0], r->b[1]);)
-F2AS_CALL(sift_f2as_consume, ((void (*) (void *, const void *)) r->p[0])(r->p[1], r->p[2]);)
-F2AS_CALL(sift_f2as_sink, r->b[0] = ((SiftF2PartSink) r->p[0])(r->p[1], r->p[2], r->b[1], r->p[3]);)
-F2AS_CALL(sift_f2as_compare, r->b[0] = ((bool (*) (void *, const void *, const void *)) r->p[0])(r->p[1], r->p[2], r->p[3]);)
-F2AS_CALL(sift_f2as_lookup, r->p[2] = (void *) ((const uint64 *(*) (void *, uint64, uint32)) r->p[0])(r->p[1], r->u64[0], r->u32[0]);)
-F2AS_CALL(sift_f2as_unit, ((F2UnitFn) r->p[0])(r->p[1], r->p[2], &(F2Unit) {r->p[3], r->p[4], r->p[5], r->p[6], r->u64[0]}, r->p[7]);)
-F2AS_CALL(sift_f2as_row, ((SiftAggRowFn) r->p[0])(r->p[1], r->u64[0], r->p[2]);)
+F2AS_CALL(sift_f2as_note_unusable, F2AsNoteUnusable, sift_derived_note_unusable(r->relation, r->base, r->reason, "sift_proj");)
+F2AS_CALL(sift_f2as_quarantine_guard, F2AsQuarantineGuard, r->allowed = sift_derived_quarantine_guard(r->relation, (void (*) (void *)) r->callback, r->state, CurrentMemoryContext, r->message);)
+F2AS_CALL(sift_f2as_derived_base, F2AsDerivedBase, *(SiftDerivedBase *) r->base = sift_derived_base_of(r->relation, r->spec, r->ledger, r->context);)
+F2AS_CALL(sift_f2as_horizon_guard, F2AsHorizonGuard, (r->release ? sift_horizon_read_unguard(r->relation, r->guarded) : (void) (r->guarded = sift_horizon_read_guard(r->relation)));)
+F2AS_CALL(sift_f2as_refuse_candidate, F2AsRefuseCandidate, sift_agg_arm_candidate_refused("sift_proj", r->context, AGG_REFUSE_PREDICATE, r->candidate, false);)
+F2AS_CALL(sift_f2as_quarantine_planned, F2AsQuarantinePlanned, sift_quarantine_planned(r->relation);)
+F2AS_CALL(sift_f2as_quarantined, F2AsQuarantined, r->quarantined = sift_index_quarantined(r->relation);)
+F2AS_CALL(sift_f2as_explain, F2AsExplain, (ExplainPropertyText("Derived Index", r->name, r->state), ExplainPropertyInteger("Projection Parts Used", NULL, r->parts, r->state));)
+F2AS_CALL(sift_f2as_advice, F2AsAdvice, sift_stats_index_advice(r->relid, "sorted_projection_missing", r->rows, r->reason);)
+F2AS_CALL(sift_f2as_prune, F2AsPrune, r->verdict = (int32) sift_store_granule_prune(r->store, r->granule, false, r->predicates, r->context);)
+F2AS_CALL(sift_f2as_answered, F2AsAnswered, r->answered = sift_store_granule_answered(r->store, r->granule);)
+F2AS_CALL(sift_f2as_raise_error, F2AsRaiseError, ereport(ERROR, (errcode(r->code), errmsg("%s", (const char *) r->message), r->hint ? errhint("%s", (const char *) r->hint) : 0));)
+F2AS_CALL(sift_f2as_corrupt, F2AsCorrupt, SIFT_SEG_CORRUPT((Relation) r->relation, r->segment, "%s", (const char *) r->message);)
+F2AS_CALL(sift_f2as_invariant, F2AsInvariant, SIFT_INVARIANT(false, "%s", (const char *) r->message);)
+F2AS_CALL(sift_f2as_filter_action, F2AsFilterAction, r->accepted = ((bool (*) (void *, const void *)) r->callback)(r->context, r->filter);)
+F2AS_CALL(sift_f2as_invoke, F2AsInvoke, ((void (*) (void *)) r->callback)(r->context);)
+F2AS_CALL(sift_f2as_recheck, F2AsRecheck, r->accepted = ((SiftAggRecheck) r->callback)(r->context, r->tid);)
+F2AS_CALL(sift_f2as_vet, F2AsVet, r->accepted = ((SiftAggSortVetFn) r->callback)(r->context, r->row, r->tid, r->recheck);)
+F2AS_CALL(sift_f2as_consume, F2AsConsume, ((void (*) (void *, const void *)) r->callback)(r->context, r->row);)
+F2AS_CALL(sift_f2as_sink, F2AsSink, r->accepted = ((SiftF2PartSink) r->callback)(r->context, r->part, r->last, r->result);)
+F2AS_CALL(sift_f2as_compare, F2AsCompare, r->matched = ((bool (*) (void *, const void *, const void *)) r->callback)(r->context, r->left, r->right);)
+F2AS_CALL(sift_f2as_lookup, F2AsLookup, r->result = (void *) ((const uint64 *(*) (void *, uint64, uint32)) r->callback)(r->context, r->key, r->index);)
+F2AS_CALL(sift_f2as_unit, F2AsUnit, ((F2UnitFn) r->callback)(r->scan, r->relation, &(F2Unit) {r->entry, r->descriptor, r->pending, r->tail, r->manifest_version}, r->argument);)
+F2AS_CALL(sift_f2as_row, F2AsRow, ((SiftAggRowFn) r->callback)(r->context, r->tid, r->row);)
 SiftStatus sift_ile_jsonpath(uint64 arg0, void *arg1, JsonPathItem *arg2, JsonPathItem *arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
 			int32 len = 0;
 			const char *sp = NULL;
@@ -527,7 +639,8 @@ SiftStatus sift_ile_jsonpath(uint64 arg0, void *arg1, JsonPathItem *arg2, JsonPa
 					out[0] = ((jp->header & JSONPATH_LAX) ? (jspInit(arg2, jp), 1) : 0);
 					goto done;
 				}
-			} {
+			}
+			{
 				out[0] = (arg0 == 1	  ? jspGetNext(P(JsonPathItem, arg1), arg2)
 						  : arg0 == 2 ? (jspGetArg(P(JsonPathItem, arg1), arg2), 0)
 						  : arg0 == 3 ? (jspGetLeftArg(P(JsonPathItem, arg1), arg2),
@@ -569,10 +682,13 @@ SiftStatus sift_ile_json_value(JsonPathItem *arg0, void *arg1, Lit *arg2, uint64
 			}
 			if (v->type == jpiVariable) {
 				out[0] = (arg1 != 0 &&
-						  ((sp = jspGetString(v, &len)), getKeyJsonValueFromContainer((JsonbContainer *)&P(const Jsonb, arg1)->root, sp, len, &jv) != NULL) &&
+						  ((sp = jspGetString(v, &len)),
+						   getKeyJsonValueFromContainer((JsonbContainer *)&P(const Jsonb, arg1)->root, sp,
+														len, &jv) != NULL) &&
 						  json_literal(&jv, arg2));
 				goto done;
-			} {
+			}
+			{
 				out[0] =
 					((v->type != jpiString && v->type != jpiNumeric && v->type != jpiBool &&
 					  v->type != jpiNull)
@@ -589,6 +705,7 @@ SiftStatus sift_ile_json_value(JsonPathItem *arg0, void *arg1, Lit *arg2, uint64
 	done:
 		(void)0;
 	); }
+
 SiftStatus sift_ile_json_key(JsonPathItem *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		JsonPathItem k, *v = arg0;
 		int32 len = 0;
@@ -597,6 +714,7 @@ SiftStatus sift_ile_json_key(JsonPathItem *arg0, uint64 *out, SiftErrBuf *err) {
 					  ? ((sp = jspGetString(&k, &len)), U(pnstrdup(sp, len)))
 					  : 0);
 	); }
+
 SiftStatus sift_ile_json_vars(Node *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Node *vars = sift_strip_relabel(arg0);
 		Jsonb *jb = (IsA(vars, Const) && !((Const *)vars)->constisnull)
@@ -606,6 +724,7 @@ SiftStatus sift_ile_json_vars(Node *arg0, uint64 *out, SiftErrBuf *err) { SIFT_L
 			(jb ? p2(out, JB_ROOT_IS_OBJECT(jb), JB_ROOT_IS_OBJECT(jb) && JB_ROOT_COUNT(jb) > 0 ? U(jb) : 0)
 				: p2(out, 0, 0));
 	); }
+
 SiftStatus sift_ile_array_items(ArrayType *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		ArrayType *a = arg0;
 		int16 len;
@@ -617,6 +736,7 @@ SiftStatus sift_ile_array_items(ArrayType *arg0, uint64 *out, SiftErrBuf *err) {
 				  deconstruct_array(a, ARR_ELEMTYPE(a), len, bv, al, &el, &nl, &cnt),
 				  p3(out, U(el), U(nl), (uint64)cnt));
 	); }
+
 SiftStatus sift_ile_array(uint64 arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		ArrayType *a = DatumGetArrayTypeP((Datum)arg0);
 		out[0] = (p2(out, U(a), (Pointer)a != DatumGetPointer((Datum)arg0)));
@@ -648,7 +768,9 @@ SiftStatus sift_ile_param(const Param *arg0, void *arg1, void *arg2, uint64 *out
 	done:
 		(void)0;
 	); }
-SiftStatus sift_ile_map(const void *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
+
+SiftStatus
+sift_ile_map(const void *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
 		bytea *map = palloc(VARHDRSZ + (Size)arg1);
@@ -656,6 +778,7 @@ SiftStatus sift_ile_map(const void *arg0, uint64 arg1, uint64 *out, SiftErrBuf *
 		out[0] = (memcpy(VARDATA(map), arg0, (Size)arg1),
 				  U(makeConst(BYTEAOID, -1, InvalidOid, -1, PointerGetDatum(map), false, false)));
 	); }
+
 SiftStatus sift_ile_compare(const FuncExpr *arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const FuncExpr *f = arg0;
 		Datum r = f->funcresulttype == TEXTOID
@@ -671,7 +794,9 @@ SiftStatus sift_ile_compare(const FuncExpr *arg0, uint64 arg1, uint64 arg2, uint
 						  (DatumGetFloat8(r) < DatumGetFloat8((Datum)arg1));
 		out[0] = ((uint64)(int64)((c > 0) - (c < 0)));
 	); }
-SiftStatus sift_ile_step(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
+
+SiftStatus sift_ile_step(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		{
 			static const char *const unit[] = {NULL, "year", "month", "day", "hour", "minute"};
 			int w = (int)arg1;
 			Timestamp x = (Timestamp)arg2;
@@ -700,26 +825,34 @@ SiftStatus sift_ile_step(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uin
 	done:
 		(void)0;
 	); }
+
 SiftStatus sift_ile_timestamp(uint64 arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		struct pg_tm tm = {0};
 		fsec_t fsec = 0;
 		bool ok = timestamp2tm((int64)arg0, NULL, &tm, &fsec, NULL, NULL) == 0;
 		p2(out, ok, (uint64)(int64)tm.tm_year);
 	); }
-SiftStatus sift_ile_transitions(uint64 arg0, uint64 arg1, Timestamp *arg2, uint64 arg3, uint64 *out, SiftErrBuf *err)
+
+SiftStatus
+sift_ile_transitions(uint64 arg0, uint64 arg1, Timestamp *arg2, uint64 arg3, uint64 *out, SiftErrBuf *err)
 {
-	SIFT_LEAF_TRY( {
+	SIFT_LEAF_TRY(
+		{
 			pg_time_t pt = timestamptz_to_time_t((int64)arg0), end = timestamptz_to_time_t((int64)arg1),
 					  bnd = 0;
 			long int bef = 0, aft = 0;
 			int bdst = 0, adst = 0, n = 0;
-			while (pt <= end && pg_next_dst_boundary(&pt, &bef, &bdst, &bnd, &aft, &adst, session_timezone) == 1 && bnd <= end) {
+			while (pt <= end &&
+				   pg_next_dst_boundary(&pt, &bef, &bdst, &bnd, &aft, &adst, session_timezone) == 1 &&
+				   bnd <= end)
+			{
 				if (aft < bef && n >= (int)arg3) {
 					out[0] = ((uint64)(int64)-1);
 					goto done;
 				}
 				pt = bnd, (aft < bef ? (void)(arg2[n++] = time_t_to_timestamptz(bnd)) : (void)0);
-			} {
+			}
+			{
 				out[0] = ((uint64)n);
 				goto done;
 			}
@@ -727,7 +860,9 @@ SiftStatus sift_ile_transitions(uint64 arg0, uint64 arg1, Timestamp *arg2, uint6
 	done:
 		(void)0;
 	); }
-SiftStatus sift_ile_literal(const Const *arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
+
+SiftStatus sift_ile_literal(const Const *arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		{
 			if (arg1 == 4) {
 				Jsonb *j = DatumGetJsonbP(arg0->constvalue);
 				uint64 fl = (uint64)JB_ROOT_IS_OBJECT(j) | ((uint64)JB_ROOT_IS_SCALAR(j) << 1);
@@ -744,17 +879,23 @@ SiftStatus sift_ile_literal(const Const *arg0, uint64 arg1, uint64 arg2, uint64 
 				if (!tc || !tc->rngelemtype || tc->rngelemtype->type_id != (Oid)arg2) {
 					out[0] = (0);
 					goto done;
-				} {
+				}
+				{
 					out[0] = (range_deserialize(tc, r, &lo, &hi, &em),
 							  p4(out, 1,
 								 (uint64)em | ((uint64)lo.infinite << 1) | ((uint64)lo.inclusive << 2) |
 									 ((uint64)hi.infinite << 3) | ((uint64)hi.inclusive << 4) |
-									 ((uint64)(!em && !lo.infinite && (Oid)arg2 == DATEOID && DATE_NOT_FINITE(DatumGetDateADT(lo.val))) << 5) |
-									 ((uint64)(!em && !hi.infinite && (Oid)arg2 == DATEOID && DATE_NOT_FINITE(DatumGetDateADT(hi.val))) << 6),
+									 ((uint64)(!em && !lo.infinite && (Oid)arg2 == DATEOID &&
+											   DATE_NOT_FINITE(DatumGetDateADT(lo.val)))
+									  << 5) |
+									 ((uint64)(!em && !hi.infinite && (Oid)arg2 == DATEOID &&
+											   DATE_NOT_FINITE(DatumGetDateADT(hi.val)))
+									  << 6),
 								 (uint64)lo.val, (uint64)hi.val));
 					goto done;
 				}
-			} {
+			}
+			{
 				out[0] = (arg1 == 0	  ? p3(out, (uint64)(int64)DatumGetDateADT(arg0->constvalue),
 										   DATE_IS_NOBEGIN(DatumGetDateADT(arg0->constvalue)),
 										   DATE_IS_NOEND(DatumGetDateADT(arg0->constvalue)))
@@ -778,10 +919,12 @@ SiftStatus sift_ile_bytes(void *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_
 		const struct varlena *v = (const struct varlena *)DatumGetByteaPP(P(const Const, arg0)->constvalue);
 		out[0] = (p2(out, U(VARDATA_ANY(v)), (uint64)VARSIZE_ANY_EXHDR(v)));
 	); }
+
 SiftStatus sift_ile_packed(uint64 arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const struct varlena *v = pg_detoast_datum_packed((struct varlena *)DatumGetPointer((Datum)arg0));
 		out[0] = (p2(out, U(VARDATA_ANY(v)), (uint64)VARSIZE_ANY_EXHDR(v)));
 	); }
+
 SiftStatus sift_ile_const_info(const Const *arg0, uint64 *out) {
 	out[0] =
 		(p3(out, arg0->consttype, arg0->constisnull,

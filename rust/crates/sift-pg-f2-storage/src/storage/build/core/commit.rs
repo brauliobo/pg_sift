@@ -56,7 +56,7 @@ unsafe fn range_reserve(
                 }
                 *ref_slot = next;
             } else {
-                let cur = *ref_slot as *mut c_void;
+                let cur = *ref_slot as *mut u8;
                 let p = if !cur.is_null() {
                     let q = sift_host_realloc(cur, ptr::null_mut(), bytes, &mut eb);
                     if q.is_null() {
@@ -73,7 +73,7 @@ unsafe fn range_reserve(
         if !dsa.is_null() {
             Ok(sift_r3_bs_dsa_get_address(dsa, *ref_slot))
         } else {
-            Ok(*ref_slot as *mut c_void)
+            Ok((*ref_slot as *mut u8).cast())
         }
     }
 }
@@ -95,14 +95,14 @@ unsafe fn range_free(out: *mut CBuildRangeOut, dsa: *mut PgDsaArea) -> Result<()
             if !dsa.is_null() {
                 check_host(sift_r3_bs_dsa_free_try(dsa, (*out).parts_ref, &mut eb), &eb)?;
             } else {
-                scope_free((*out).parts_ref as *mut c_void);
+                scope_free((*out).parts_ref as *mut u8);
             }
         }
         if (*out).dels_cap != 0 {
             if !dsa.is_null() {
                 check_host(sift_r3_bs_dsa_free_try(dsa, (*out).dels_ref, &mut eb), &eb)?;
             } else {
-                scope_free((*out).dels_ref as *mut c_void);
+                scope_free((*out).dels_ref as *mut u8);
             }
         }
         ptr::write_bytes(out, 0, 1);
@@ -160,7 +160,7 @@ pub unsafe extern "C" fn sift_f2_build_stage_begin(
     #[cfg(feature = "testing")] stats: *mut c_void,
 ) {
     #[cfg(not(feature = "testing"))]
-    let stats = ptr::null_mut();
+    let stats: *mut u8 = ptr::null_mut();
     unsafe {
         crate::f2::storage::build::core::stage_abi::sift_r3_st_phase_visit(7);
         pg_global::call(|eb| {
@@ -175,7 +175,7 @@ pub unsafe extern "C" fn sift_f2_build_stage_begin(
                 fileset,
                 slots,
                 shared_pool_used,
-                stats,
+                stats: stats.cast(),
                 err: eb,
             })
         });
@@ -193,7 +193,7 @@ pub struct SiftR3F2BuildStageBeginArgs<'a0> {
     pub fileset: *mut c_void,
     pub slots: *mut c_void,
     pub shared_pool_used: *mut c_void,
-    pub stats: *mut c_void,
+    pub stats: *mut sift_abi::handles::SiftAggScanStats,
     pub err: &'a0 mut SiftErrBuf,
 }
 pub unsafe fn sift_r3_f2_build_stage_begin(

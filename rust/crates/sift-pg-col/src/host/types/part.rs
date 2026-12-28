@@ -29,7 +29,7 @@ pub struct CPartDict {
     pub off: *mut u32,
     pub bytes: *mut c_char,
     pub fsst: *mut c_void,
-    pub zstd_ddict: *mut c_void,
+    pub zstd_ddict: *mut sift_abi::handles::ZstdDDict,
 }
 #[cfg(feature = "host-pg")]
 sift_pg_base::from_zeros!(CPartDict);

@@ -125,7 +125,7 @@ pub(crate) unsafe fn derived_retire_push(
     }
 }
 pub(crate) unsafe fn derived_retain_superseded(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
     pending: *mut c_void,
@@ -204,7 +204,7 @@ pub(crate) unsafe fn derived_retain_superseded(
         }
         let merged = sift_spool_budget(((*build).budget / 16) as usize);
         let out_p = &mut *(*cur).output.cast::<CDerivedOutput>();
-        sift_spool_rewind(out_p.records);
+        sift_spool_rewind(out_p.records.cast());
         let mut i: c_int = 0;
         let mut j: c_int = 0;
         let mut out_n: c_int = 0;
@@ -214,7 +214,7 @@ pub(crate) unsafe fn derived_retain_superseded(
         while i < (*cur).n || have_b || j < (*previous).n {
             if !have_a && i < (*cur).n {
                 sift_spool_read(
-                    out_p.records,
+                    out_p.records.cast(),
                     (&raw mut a).cast(),
                     size_of::<SiftDerivedRecord>(),
                 );
@@ -260,8 +260,8 @@ pub(crate) unsafe fn derived_retain_superseded(
                 out_n += 1;
             }
         }
-        sift_spool_close(out_p.records);
-        out_p.records = merged;
+        sift_spool_close(out_p.records.cast());
+        out_p.records = merged.cast();
         (*cur).n = out_n;
         sift_host_derived_u64set_free(retain);
     }

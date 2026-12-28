@@ -1,4 +1,3 @@
-use sift_pg_base::zero::FromZeros;
 pub(crate) mod api;
 mod lf;
 mod locked;
@@ -36,7 +35,8 @@ use crate::f2::storage::root::pg_prims::{
     sift_f2_pg_check_interrupts_try, sift_f2_pg_maint_step_budget_spent,
 };
 use crate::storage::l0::del::bulk_orch::api::*;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
+use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -234,7 +234,7 @@ pub(super) struct WriteMergedDvArgs<'a0, 'a1> {
     pub(super) dv_gen_cur: &'a0 mut u64,
     pub(super) gen_end: &'a1 mut u64,
     pub(super) nwant: u64,
-    pub(super) guard: *mut c_void,
+    pub(super) guard: *mut u8,
     pub(super) outp: *mut CPartDesc,
 }
 impl<'a0, 'a1> WriteMergedDvArgs<'a0, 'a1> {
@@ -245,7 +245,7 @@ impl<'a0, 'a1> WriteMergedDvArgs<'a0, 'a1> {
         dv_gen_cur: &'a0 mut u64,
         gen_end: &'a1 mut u64,
         nwant: u64,
-        guard: *mut c_void,
+        guard: *mut u8,
         outp: *mut CPartDesc,
     ) -> Self {
         Self {
@@ -282,7 +282,7 @@ pub(super) unsafe fn write_merged_dv(
         if *dv_gen_cur == *gen_end {
             let mut g0 = 0u64;
             check_st(
-                sift_r3_bld_manifest_new_gen_try(rel, nwant as i32, &mut g0, &mut eb),
+                sift_r3_bld_manifest_new_gen_try(rel, nwant as c_int, &mut g0, &mut eb),
                 &eb,
             )?;
             *dv_gen_cur = g0;
@@ -318,7 +318,7 @@ pub(super) unsafe fn write_merged_dv(
                 &stream,
                 descs_arr.as_mut_ptr(),
                 1,
-                guard,
+                guard.cast(),
                 &mut eb,
             ),
             &eb,
@@ -403,7 +403,7 @@ pub(super) unsafe fn append_pend_release_extents(
                 (rel_ext as *mut *mut CExtent).cast(),
                 nrel,
                 init_exts.as_ptr().cast(),
-                init_exts.len() as i32,
+                init_exts.len() as c_int,
             );
         }
     }
@@ -727,9 +727,10 @@ pub(crate) unsafe fn del_bulk_range_orch(
     unsafe {
         let nested = sift_r3_del_part_lock_held(rel, part_id);
         let max_retries =
-            sift_host_limit_get(c"del_lockfree_retries".as_ptr(), SIFT_DEL_LOCKFREE_RETRIES) as i32;
+            sift_host_limit_get(c"del_lockfree_retries".as_ptr(), SIFT_DEL_LOCKFREE_RETRIES)
+                as c_int;
         if n_in == 0 {
-            let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
+            let mut entry: CSiftPartitionEntry = zeroed();
             let mut tv = CPartTailViewBuf([0; 264]);
             if del_entry_tail(rel, part_id, key_lo, &mut entry, &mut tv)?
                 && tv.pd_head() == INVALID_BLOCK_NUMBER
@@ -760,7 +761,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
                         return Ok(0);
                     }
                 }
-                let mut probe: CSiftPartitionEntry = FromZeros::new_zeroed();
+                let mut probe: CSiftPartitionEntry = zeroed();
                 let mut tv = CPartTailViewBuf([0; 264]);
                 if !key_hi.is_null() && !route_check(rel, part_id, key_lo, key_hi, &mut probe)? {
                     return Ok(-1);
@@ -787,7 +788,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
                             recs_in,
                             n_in,
                             fold,
-                            mem,
+                            mem: mem.cast(),
                             resolved_out: &mut resolved,
                             range_changed: &mut range_changed,
                         },
@@ -819,7 +820,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
                         n_in,
                         fold,
                         spec,
-                        mem,
+                        mem: mem.cast(),
                         flush_out: allow_flush.then_some(&mut flush),
                     },
                 )?

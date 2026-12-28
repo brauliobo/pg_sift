@@ -17,7 +17,7 @@ use crate::seg::{
 };
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::host_helpers::{host_free, si_append, si_reset};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -259,29 +259,15 @@ pub unsafe fn sift_rs_cseg_net_build(
             len: blob_off + (blobs.len() as u64),
         };
         let res_si = sift_r3_make_stringinfo()?;
-        {
-            let sp = res_si.cast::<c_void>();
-            let _ = si_append(
-                sp,
-                core::slice::from_raw_parts((&raw const h).cast::<u8>(), size_of::<NetHeaderC>()),
-            );
-            let _ = si_append(
-                sp,
-                core::slice::from_raw_parts(
-                    units.as_ptr().cast::<u8>(),
-                    size_of_val(units.as_slice()),
-                ),
-            );
-            let _ = si_append(
-                sp,
-                core::slice::from_raw_parts(
-                    aggs.as_ptr().cast::<u8>(),
-                    size_of_val(aggs.as_slice()),
-                ),
-            );
-            let _ = si_append(sp, &blobs);
-            *out = res_si;
+        for bytes in [
+            core::slice::from_raw_parts((&raw const h).cast::<u8>(), size_of::<NetHeaderC>()),
+            core::slice::from_raw_parts(units.as_ptr().cast(), size_of_val(units.as_slice())),
+            core::slice::from_raw_parts(aggs.as_ptr().cast(), size_of_val(aggs.as_slice())),
+            &blobs,
+        ] {
+            let _ = si_append(res_si.cast(), bytes);
         }
+        *out = res_si;
         Ok(())
     }
 }

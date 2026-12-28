@@ -11,5 +11,7 @@ pub const PLAN_SCOPE: PlanScopeHooks = PlanScopeHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_scope_route_explain: crate::agg::plan::scope::route_plan::sift_agg_scope_route_explain,
     #[cfg(feature = "host-pg")]
-    sift_agg_scope_routers_equal: crate::agg::plan::scope::route_plan::sift_agg_scope_routers_equal,
+    sift_agg_scope_routers_equal: |a0, a1| unsafe {
+        crate::agg::plan::scope::route_plan::sift_agg_scope_routers_equal(a0.cast(), a1.cast())
+    },
 };

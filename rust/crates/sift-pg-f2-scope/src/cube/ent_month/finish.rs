@@ -152,7 +152,7 @@ pub unsafe fn sift_rs_f2a_em_get(
             ar.slots = (if ar.slots.is_null() {
                 palloc_huge(sz, false)
             } else {
-                repalloc_huge(ar.slots.cast::<c_void>(), sz)
+                repalloc_huge(ar.slots.cast(), sz)
             })
             .cast::<c_char>();
             if ar.ndim_all > 0 {
@@ -160,7 +160,7 @@ pub unsafe fn sift_rs_f2a_em_get(
                 ar.slot_dims = (if ar.slot_dims.is_null() {
                     palloc_huge(dsz, false)
                 } else {
-                    repalloc_huge(ar.slot_dims.cast::<c_void>(), dsz)
+                    repalloc_huge(ar.slot_dims.cast(), dsz)
                 })
                 .cast::<SiftScopeDimC>();
             }

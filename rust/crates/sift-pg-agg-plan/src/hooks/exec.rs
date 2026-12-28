@@ -1,12 +1,12 @@
 pub use sift_pg_agg_exec::compat::execution_kernels::explain_stats::sift_agg_explain_scan_stats;
 pub use sift_pg_agg_exec::compat::execution_kernels::{aggk, make_strview};
-pub unsafe fn sift_agg_first_free(a0: *mut core::ffi::c_void) {
+pub unsafe fn sift_agg_first_free(a0: *mut sift_abi::PgNode) {
     unsafe {
         sift_pg_agg_exec::compat::execution_kernels::first_exec::sift_agg_first_free(a0.cast())
     }
 }
 pub unsafe fn sift_agg_first_stats(
-    a0: *const core::ffi::c_void,
+    a0: *const sift_abi::PgNode,
 ) -> *const sift_pg_agg_abi::exec_first_exec::CSiftAggFirstStats {
     unsafe {
         sift_pg_agg_exec::compat::execution_kernels::first_exec::sift_agg_first_stats(a0.cast())
@@ -24,20 +24,20 @@ pub unsafe extern "C" fn sift_agg_par_admit(
 pub use sift_pg_agg_exec::compat::execution_kernels::handles::{
     group_int_datum, sift_agg_pipe_cells,
 };
-pub unsafe fn sift_spill_nparts_of(a0: *const core::ffi::c_void) -> u32 {
+pub unsafe fn sift_spill_nparts_of(a0: *const sift_abi::PgNode) -> u32 {
     unsafe { sift_pg_agg_exec::compat::execution_kernels::handles::sift_spill_nparts_of(a0.cast()) }
 }
-pub unsafe fn sift_spill_part_bytes(a0: *const core::ffi::c_void, a1: u32) -> u64 {
+pub unsafe fn sift_spill_part_bytes(a0: *const sift_abi::PgNode, a1: u32) -> u64 {
     unsafe {
         sift_pg_agg_exec::compat::execution_kernels::handles::sift_spill_part_bytes(a0.cast(), a1)
     }
 }
-pub unsafe fn sift_spill_part_records(a0: *const core::ffi::c_void, a1: u32) -> u64 {
+pub unsafe fn sift_spill_part_records(a0: *const sift_abi::PgNode, a1: u32) -> u64 {
     unsafe {
         sift_pg_agg_exec::compat::execution_kernels::handles::sift_spill_part_records(a0.cast(), a1)
     }
 }
-pub unsafe fn sift_spill_total_bytes(a0: *const core::ffi::c_void) -> u64 {
+pub unsafe fn sift_spill_total_bytes(a0: *const sift_abi::PgNode) -> u64 {
     unsafe {
         sift_pg_agg_exec::compat::execution_kernels::handles::sift_spill_total_bytes(a0.cast())
     }
@@ -71,20 +71,20 @@ pub use sift_pg_agg_exec::compat::execution_kernels::star_lazy_index_ffi::{
     SiftRsStarLazyMatchIndexKeysAtArgs, sift_rs_star_lazy_const_op_ok,
     sift_rs_star_lazy_match_index_keys_at,
 };
-pub unsafe fn sift_agg_rows_end(a0: *mut core::ffi::c_void) {
+pub unsafe fn sift_agg_rows_end(a0: *mut sift_abi::PgNode) {
     unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_end(a0.cast()) }
 }
-pub unsafe fn sift_agg_rows_key(a0: *const core::ffi::c_void, a1: i32, a2: *mut bool) -> u64 {
+pub unsafe fn sift_agg_rows_key(a0: *const sift_abi::PgNode, a1: i32, a2: *mut bool) -> u64 {
     unsafe {
         sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_key(a0.cast(), a1, a2)
     }
 }
-pub unsafe fn sift_agg_rows_source(a0: *mut core::ffi::c_void, a1: u32) {
+pub unsafe fn sift_agg_rows_source(a0: *mut sift_abi::PgNode, a1: u32) {
     unsafe {
         sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_source(a0.cast(), a1)
     }
 }
-pub unsafe fn sift_agg_topk_run_end(a0: *mut core::ffi::c_void) {
+pub unsafe fn sift_agg_topk_run_end(a0: *mut sift_abi::PgNode) {
     unsafe {
         sift_pg_agg_exec::compat::execution_kernels::topn_topk_run::sift_agg_topk_run_end(a0.cast())
     }

@@ -396,7 +396,7 @@ pub unsafe fn bin_band_emit_leaf(
             {
                 let dec = scope_col_decode(ci);
                 if dec == Some((SCOPE_COL_BIN_BAND, 0)) {
-                    let (bv, bn) = list_const(sp.bin_band_vals, b as i32);
+                    let (bv, bn) = list_const(sp.bin_band_vals.cast(), b as i32);
                     n[i] = bn;
                     v[i] = bv;
                 } else if map_slot_rep >= 0 && matches!(dec, Some((SCOPE_COL_MAP_KEY, _))) {
@@ -826,7 +826,7 @@ pub unsafe fn add_row(
             let datum = if sp.by_member {
                 key as Datum
             } else if st.emit_key {
-                scope_key_datum(sp.key_type, st.km, key, err)?
+                scope_key_datum(sp.key_type, st.km.cast(), key, err)?
             } else {
                 0
             };

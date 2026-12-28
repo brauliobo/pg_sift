@@ -31,7 +31,7 @@ pub struct SiftConnProbeC {
     pub _pad2: u32,
     pub snap: *mut HostSnap,
     pub cx: *mut HostMemCtx,
-    pub seen: *mut c_void,
+    pub seen: *mut sift_abi::handles::HTAB,
 }
 #[repr(C)]
 #[derive(Debug, Default)]
@@ -79,9 +79,9 @@ pub(crate) unsafe fn sift_r3_scope_cut_info(
     scope_leaf_out: &mut c_int,
     time_leaf_out: &mut c_int,
 ) {
-    let c = unsafe { pg::scope_time_leaf(r.cast_mut(), i64::from(scope)) };
-    let tl = c.0 as i64 as i32;
-    *scope_leaf_out = c.1 as i32;
+    let c = unsafe { pg::scope_time_leaf(r.cast_mut().cast(), i64::from(scope)) };
+    let tl = c.0 as i64 as c_int;
+    *scope_leaf_out = c.1 as c_int;
     *time_leaf_out = tl;
 }
 pub(crate) unsafe fn sift_r3_scope_fill_init_hook(head: *mut SiftScopeFillHeadC) {
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
         let heap = hc;
         let snap_xmin = { pg::xmin(snap) as u32 };
         let mut out_st = SiftStatus::Ok;
-        *n_out = n as i32;
+        *n_out = n as c_int;
         for i in 0..n {
             let (src0, stamp0) = (srcs_out.add(i * 3), stamps_out.add(i * SIFT_SCOPE_JOURNALS));
             let (st, s0) = pg::raw::scope_relation(
@@ -176,8 +176,8 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
                 break;
             }
             let nsrc = s0.0 as usize;
-            *nsrc_out.add(i) = nsrc as i32;
-            *fk_leaves_out.add(i) = s0.1 as i32;
+            *nsrc_out.add(i) = nsrc as c_int;
+            *fk_leaves_out.add(i) = s0.1 as c_int;
             for h in 1..nsrc {
                 let srch = src0.add(h);
                 let (st, _) = pg::raw::scope_relation(
@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_r3_scope_carry_info(
 ) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::scope_config(index.cast(), nj_out.cast(), err) };
     if st == SiftStatus::Ok {
-        *n_out = c as i32;
+        *n_out = c as c_int;
     }
     st
 }
@@ -440,14 +440,14 @@ pub(crate) unsafe fn sift_r3_meta_floor_get(
     scope: c_int,
     out: *mut SiftConnStampC,
 ) {
-    unsafe { pg::meta_floor_get(out.cast(), meta.cast_mut(), i64::from(scope)) };
+    unsafe { pg::meta_floor_get(out.cast(), meta.cast_mut().cast(), i64::from(scope)) };
 }
 pub(crate) unsafe fn sift_r3_meta_floor_put(
     meta: *mut c_void,
     scope: c_int,
     stamp: *const SiftConnStampC,
 ) {
-    unsafe { pg::meta_floor_set(meta, i64::from(scope), stamp.cast_mut().cast()) };
+    unsafe { pg::meta_floor_set(meta.cast(), i64::from(scope), stamp.cast_mut().cast()) };
 }
 pub(crate) unsafe fn sift_r3_dir_read_full(
     index: *mut HostRel,
@@ -491,7 +491,7 @@ pub(crate) unsafe fn sift_r3_scope_precheck_info(
 ) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::scope_count(index.cast(), heap, err) };
     if st == SiftStatus::Ok {
-        *n_out = c.1 as i32;
+        *n_out = c.1 as c_int;
         *nblocks_out = c.0 as u32;
     }
     st

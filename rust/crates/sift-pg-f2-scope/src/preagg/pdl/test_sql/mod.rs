@@ -122,21 +122,21 @@ pub(super) fn f2t_open_index_rs(
     lock: u64,
 ) -> Result<*mut c_void, SiftError> {
     let a = sift_pdl_pg_f2t_open_index(fcinfo.cast(), lock)?;
-    Ok(a as *mut c_void)
+    Ok((a as *mut u8).cast())
 }
 pub(super) fn f2t_srf_begin_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> Result<*mut c_void, SiftError> {
     let a = sift_pdl_pg_f2t_srf_begin(fcinfo.cast())?;
-    Ok(a as *mut c_void)
+    Ok((a as *mut u8).cast())
 }
 pub(super) fn f2t_srf_put_rs(
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     vals: &[u64],
     nulls: &[bool],
 ) -> Result<(), SiftError> {
     sift_pdl_pg_f2t_srf_put(
-        rsi,
+        rsi.cast(),
         vals.as_ptr().cast_mut().cast(),
         nulls.as_ptr().cast_mut().cast(),
     )
@@ -187,7 +187,7 @@ pub(super) fn read_derived_state(
 #[repr(C)]
 pub(super) struct ListVisitCtx {
     mode: i32,
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     paired: bool,
 }
 pub unsafe extern "C" fn sift_rs_pdl_test_list_visit_desc(
@@ -224,7 +224,7 @@ pub unsafe extern "C" fn sift_rs_pdl_test_list_visit_desc(
                 let vals = [(*part).hdr.part_gen, mk];
                 let nulls = [false, false];
                 f2t_srf_put_rs(v.rsi, &vals, &nulls)?;
-                pfree_pg(mk as *mut c_void)?;
+                pfree_pg((mk as *mut u8).cast())?;
                 pfree_pg(data)?;
             }
             Ok(())

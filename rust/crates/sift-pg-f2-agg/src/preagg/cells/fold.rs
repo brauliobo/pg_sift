@@ -72,7 +72,7 @@ fn kb_gather_star(
                 is_str,
                 src_ptr,
                 n,
-                *ctx.v.kb_data.add(i),
+                *ctx.v.kb_data.add(i).cast(),
                 (*ctx.v.kb_valid.add(i)).as_mut_ptr(),
             );
             *ctx.v.kb_any_null.add(i) = true;
@@ -129,7 +129,7 @@ fn merge_dist_star(
         };
         let mut row_map = [0u16; VEC_LEN];
         *ctx.v.dvec = crate::common::make_sift_vec(
-            ctx.v.ddata,
+            ctx.v.ddata.cast(),
             ptr::null_mut(),
             0,
             false,
@@ -350,9 +350,9 @@ fn fold_star_stage(
                         }
                     }
                     (
-                        codes.cast::<c_void>(),
+                        codes.cast(),
                         SVEC_DICT32,
-                        (gd as *const CSiftGranuleDict).cast::<c_void>(),
+                        (gd as *const CSiftGranuleDict).cast(),
                     )
                 } else {
                     for (r, &cell_val) in cell_idx.iter().enumerate().take(nu) {
@@ -365,11 +365,7 @@ fn fold_star_stage(
                         }
                         any_null |= is_null;
                     }
-                    (
-                        st.kdata[k].as_mut_ptr().cast::<c_void>(),
-                        SVEC_I64,
-                        ptr::null(),
-                    )
+                    (st.kdata[k].as_mut_ptr().cast(), SVEC_I64, ptr::null())
                 };
                 kvecs[k] = crate::common::make_sift_vec(
                     data_ptr,
@@ -400,7 +396,7 @@ fn fold_star_stage(
             nkeys,
             kvecs.as_ptr(),
             star_expand_cb,
-            (&mut ea as *mut ExpandArg<'_, '_>).cast::<c_void>(),
+            (&mut ea as *mut ExpandArg<'_, '_>).cast(),
         );
     }
 }
@@ -557,7 +553,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
             }
             return true;
         }
-        sift_agg_preagg_merge_cells(pa, pb, gran, cells, ncells, acc);
+        sift_agg_preagg_merge_cells(pa.cast(), pb, gran.cast(), cells, ncells, acc);
         for (j, slot) in set_map.iter().enumerate().take(naggs as usize) {
             if let Some(pool_idx) = *slot {
                 merge_dist(MergeDistArgs {

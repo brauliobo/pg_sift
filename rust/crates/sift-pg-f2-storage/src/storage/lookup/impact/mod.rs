@@ -1,5 +1,4 @@
 use crate::host::sift_host_derived_corrupt as sift_host_lookup_corrupt;
-use sift_pg_base::zero::FromZeros;
 #[inline]
 pub unsafe fn sift_derived_list_stamps_current(
     verdict: *mut c_void,
@@ -10,11 +9,12 @@ pub unsafe fn sift_derived_list_stamps_current(
 }
 use crate::f2::storage::abi::SiftPartDesc;
 use crate::f2::storage::abi::consts::SIFT_DERIVED_PAYLOAD_SLICE;
+use crate::f2::storage::abi::mcxt_delete_raw as MemoryContextDelete;
+use crate::f2::storage::abi::mcxt_register_cb as MemoryContextRegisterResetCallback;
+use crate::f2::storage::abi::mcxt_reset_raw as MemoryContextReset;
 use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::abi::{
     CDerivedPayloadRange, PgMcxtCallback, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS,
-    mcxt_delete_raw as MemoryContextDelete, mcxt_register_cb as MemoryContextRegisterResetCallback,
-    mcxt_reset_raw as MemoryContextReset,
 };
 use crate::f2::storage::common::{part_open_desc, sift_f2c_current_mem_ctx};
 use crate::f2::storage::lookup::raw_map::CDerivedListHdr;
@@ -26,18 +26,16 @@ use crate::host::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_mem_allocset_create;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_refresh_stats;
-use crate::host::{SiftConnStamp, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
-use crate::host::{SiftDerivedListPart, SiftLookupDirtyView};
-use crate::host::{SiftPlanBudget, sift_plan_budget_charge};
-use crate::host::{sift_derived_get, sift_derived_lower, sift_derived_next_record};
-pub(super) use crate::host::{sift_derived_list_dirty_view, sift_host_lookup_cache_reset_scratch};
-use crate::host::{sift_derived_list_matches_view, sift_derived_list_open_plan};
 use crate::host::{
-    sift_host_lookup_base_part_pruned, sift_host_lookup_spec_cache,
-    sift_host_lookup_spec_dirty_view,
+    SiftConnStamp, SiftDerivedLedger, SiftDerivedListPart, SiftDerivedRecord,
+    SiftDerivedSourcePart, SiftLookupDirtyView, SiftPlanBudget, sift_derived_get,
+    sift_derived_list_matches_view, sift_derived_list_open_plan, sift_derived_lower,
+    sift_derived_next_record, sift_host_lookup_base_part_pruned, sift_host_lookup_spec_cache,
+    sift_host_lookup_spec_dirty_view, sift_plan_budget_charge,
 };
+pub(super) use crate::host::{sift_derived_list_dirty_view, sift_host_lookup_cache_reset_scratch};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_f2_derived::lookup::{SIFT_LOOKUP_IMPACT_FULL, SIFT_LOOKUP_IMPACT_UNUSED};
@@ -207,8 +205,8 @@ unsafe fn make_stamp_part(
     ls: &SiftConnStamp,
 ) -> SiftDerivedListPart {
     unsafe {
-        let mut dlp: SiftDerivedListPart = FromZeros::new_zeroed();
-        dlp.source = source;
+        let mut dlp: SiftDerivedListPart = MaybeUninit::zeroed().assume_init();
+        dlp.source = source.cast();
         let mut h = *hdr;
         if !where_str.is_null() {
             h.where_str_len = core::ffi::CStr::from_ptr(where_str).to_bytes().len() as u32;
@@ -280,7 +278,7 @@ unsafe fn verify_first_payload_identity(
 pub struct SiftLookupPlanCtxInitArgs<'a0, 'a1> {
     pub lctx: &'a0 mut CLookupPlanCtx,
     pub index: *mut sift_abi::HostRel,
-    pub spec: *const c_void,
+    pub spec: *const sift_abi::handles::SiftAggSpec,
     pub ledger: *const SiftDerivedLedger,
     pub view: *mut CDerivedListBuildView,
     pub verdict: *mut c_void,
@@ -326,8 +324,13 @@ pub unsafe fn sift_lookup_plan_ctx_init(
         (*lctx).route = lookup_route_open(index, ledger, view, cx);
         if !spec.is_null() {
             let mut fk: c_int = -1;
-            let dirty =
-                sift_host_lookup_spec_dirty_view(spec, view, hdr_of_part(&synth), &mut fk, cx);
+            let dirty = sift_host_lookup_spec_dirty_view(
+                spec.cast(),
+                view,
+                hdr_of_part(&synth),
+                &mut fk,
+                cx,
+            );
             if !dirty.is_null() {
                 (*lctx).cert_dirty = dirty;
                 (*lctx).cert_fk = fk;
@@ -354,8 +357,8 @@ pub unsafe fn sift_lookup_plan_ctx_end(lctx: *mut CLookupPlanCtx) {
     }
 }
 struct BasePartPrunedArgs<'a0, 'a1> {
-    base: *const c_void,
-    spec: *const c_void,
+    base: *const u8,
+    spec: *const sift_abi::handles::SiftAggSpec,
     source: *const SiftDerivedSourcePart,
     ledger: &'a0 SiftDerivedLedger,
     view: *const CDerivedListBuildView,
@@ -402,7 +405,7 @@ unsafe fn base_part_pruned(
             hdr.lookup_stamp_lineage = ledger.certified_lookup[1].lineage;
             hdr.lookup_stamp_xmin = ledger.certified_lookup[1].xmin;
             hdr.lookup_stamp_reserved = ledger.certified_lookup[1].reserved;
-            sift_host_lookup_spec_dirty_view(spec, view, &hdr, &mut fk, pcx.cast())
+            sift_host_lookup_spec_dirty_view(spec.cast(), view, &hdr, &mut fk, pcx.cast())
         };
         let mut pruned = false;
         if !dirty.is_null() {
@@ -413,7 +416,7 @@ unsafe fn base_part_pruned(
                 } else {
                     let _ = sift_plan_budget_charge(budget, BLCKSZ as u64);
                     pruned = sift_host_lookup_base_part_pruned(
-                        base,
+                        base.cast(),
                         &(*source).part,
                         (*source).part_id,
                         fk,
@@ -435,7 +438,7 @@ struct RouteRangePrunedArgs<'a0, 'a1, 'a2> {
     ledger: &'a0 SiftDerivedLedger,
     rec: *const SiftDerivedRecord,
     range: &'a1 CDerivedPayloadRange,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     view: *const CDerivedListBuildView,
     verdict: *mut c_void,
     stamps_matched: &'a2 mut bool,
@@ -482,7 +485,7 @@ unsafe fn route_range_pruned(
                 return true;
             }
             let dirty = sift_host_lookup_spec_dirty_view(
-                spec,
+                spec.cast(),
                 view,
                 hdr_of_part(&synth),
                 ptr::null_mut(),
@@ -514,8 +517,8 @@ unsafe extern "C" fn pcache_reset_cb(arg: *mut c_void) {
 #[derive(Debug)]
 pub struct SiftLookupPlanPartArgs {
     pub index: *mut sift_abi::HostRel,
-    pub base: *const c_void,
-    pub spec: *const c_void,
+    pub base: *const u8,
+    pub spec: *const sift_abi::handles::SiftAggSpec,
     pub source: *const SiftDerivedSourcePart,
     pub ledger: *const SiftDerivedLedger,
     pub view: *mut CDerivedListBuildView,
@@ -792,7 +795,7 @@ pub unsafe fn sift_lookup_plan_part(
                 && sift_derived_list_stamps_current(verdict, dlp, (*view).snapshot)
             {
             } else {
-                let cache = sift_host_lookup_spec_cache(spec, view);
+                let cache = sift_host_lookup_spec_cache(spec.cast(), view);
                 all_stamps_current = false;
                 if cache.is_null() {
                     (*impact).dirty_granules += span;

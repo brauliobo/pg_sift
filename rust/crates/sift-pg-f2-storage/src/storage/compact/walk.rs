@@ -24,7 +24,7 @@ struct CompactResultPrefix {
 }
 /// C-ABI mirror of `SiftCompactRowFilter` (`src/col/f2/f2.h`).
 #[repr(C)]
-struct SiftCompactRowFilterC {
+pub(crate) struct SiftCompactRowFilterC {
     dead: *const *const u64,
     settled: *mut u64,
     part_gen: u64,

@@ -15,7 +15,7 @@ use crate::f2::storage::l0::delvec::write::{
     dvb_finish_impl, dvb_gran_impl, dvb_raw_impl, serialize_dv, sift_dvb_new,
 };
 use crate::storage::l0::delvec::dv::*;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::{ptr, slice};
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -249,10 +249,10 @@ pub unsafe fn sift_r3_dv_visible_rows(
 }
 pub unsafe extern "C" fn sift_dv_conflict_out(
     p_0: *const CDvGran,
-    p_1: *mut c_void,
+    p_1: *mut sift_abi::HostRel,
     p_2: *mut HostSnap,
 ) {
-    unsafe { pg_result(p_1.cast(), || sift_r3_dv_conflict_out(p_0, p_1.cast(), p_2)) };
+    unsafe { pg_result(p_1.cast(), || sift_r3_dv_conflict_out(p_0, p_1, p_2)) };
 }
 pub unsafe fn sift_r3_dv_conflict_out(
     g: *const CDvGran,

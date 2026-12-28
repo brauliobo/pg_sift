@@ -3,7 +3,6 @@ use crate::pg::externs::{get_hash_memory_limit, parallel_leader_participation};
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, offset_of, size_of};
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 const BLOCK_ALIGN: usize = 256;
 use crate::abi::par::SIFT_RADIX_CHUNK_SIZE;
 use sift_pg_base::abi::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD;
@@ -94,18 +93,27 @@ pub fn sift_agg_par_chunks(strategy: u32, expected_bytes: f64) -> u32 {
     dsm_chunks((capped / SIFT_RADIX_CHUNK_SIZE as f64).max(1.0) as u32)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_par_dsm_layout(sh_raw: *const c_void, h_raw: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_agg_par_dsm_layout(
+    sh_raw: *const sift_abi::handles::SiftAggParShape,
+    h_raw: *mut sift_abi::handles::SiftAggParDsmHdr,
+) {
     let (sh, h) = unsafe {
         (
             &*sh_raw.cast::<CSiftAggParShape>(),
             &mut *h_raw.cast::<CSiftAggParDsmHdr>(),
         )
     };
-    let (strategy, nworkers, n_parts) = (sh.strategy, sh.nworkers as usize, sh.n_parts);
-    let (part_ref_bytes, n_children) = (sh.part_ref_bytes, sh.n_children as usize);
-    let (n_staged_dead, n_dist) = (sh.n_staged_dead as usize, sh.n_dist as usize);
-    let (max_chunks, plain_slot_bytes) = (sh.max_chunks, sh.plain_slot_bytes as usize);
-    let (lookup_bytes, participants) = (sh.lookup_bytes, nworkers + 1);
+    let strategy = sh.strategy;
+    let nworkers = sh.nworkers as usize;
+    let n_parts = sh.n_parts;
+    let part_ref_bytes = sh.part_ref_bytes;
+    let n_children = sh.n_children as usize;
+    let n_staged_dead = sh.n_staged_dead as usize;
+    let n_dist = sh.n_dist as usize;
+    let max_chunks = sh.max_chunks;
+    let plain_slot_bytes = sh.plain_slot_bytes as usize;
+    let lookup_bytes = sh.lookup_bytes;
+    let participants = nworkers + 1;
     let mut at = line_align(SIFT_AGG_PAR_DSM_HDR_SIZE);
     h.part_ref_bytes = part_ref_bytes;
     h.parts_off = at;
@@ -131,11 +139,9 @@ pub unsafe extern "C" fn sift_rs_agg_par_dsm_layout(sh_raw: *const c_void, h_raw
     h.total_bytes = line_align(at + lookup_bytes);
 }
 pub unsafe extern "C" fn sift_agg_par_dsm_size(sh_raw: *const c_void) -> usize {
-    unsafe {
-        let mut hdr: CSiftAggParDsmHdr = FromZeros::new_zeroed();
-        sift_rs_agg_par_dsm_layout(sh_raw, core::ptr::from_mut(&mut hdr).cast());
-        hdr.total_bytes + BLOCK_ALIGN
-    }
+    let mut hdr: CSiftAggParDsmHdr = unsafe { core::mem::zeroed() };
+    unsafe { sift_rs_agg_par_dsm_layout(sh_raw.cast(), core::ptr::from_mut(&mut hdr).cast()) };
+    hdr.total_bytes + BLOCK_ALIGN
 }
 pub extern "C" fn sift_agg_par_fit_workers(workers: c_int, rows: bool, distinct: bool) -> c_int {
     unsafe {
@@ -162,7 +168,7 @@ pub extern "C" fn sift_agg_par_fit_workers(workers: c_int, rows: bool, distinct:
         if slots <= leader {
             return 0;
         }
-        (workers as u64).min(slots - leader) as i32
+        (workers as u64).min(slots - leader) as c_int
     }
 }
 fn admit_bounds(
@@ -189,8 +195,8 @@ fn admit_bounds(
         (bytes, pool, fixed, min_pool, priv_b, consumers)
     }
 }
-pub unsafe fn sift_agg_par_admit_fits(sh_raw: *const c_void, plan_window: usize) -> bool {
-    let sh = unsafe { &*sh_raw.cast::<CSiftAggParShape>() };
+pub unsafe fn sift_agg_par_admit_fits(sh_raw: *const CSiftAggParShape, plan_window: usize) -> bool {
+    let sh = unsafe { &*sh_raw };
     if sh.nworkers <= 0 {
         return false;
     }
@@ -238,8 +244,10 @@ pub(crate) fn admit(sh: &mut CSiftAggParShape, plan_window: usize) -> Result<usi
     sh.radix_nparts = radix_nparts;
     Ok(bytes - pool + (max_chunks as usize) * SIFT_RADIX_CHUNK_SIZE)
 }
-pub extern "C" fn sift_agg_par_dsm_block(chunk: *mut c_void) -> *mut c_void {
-    line_align(chunk as usize) as *mut c_void
+pub extern "C" fn sift_agg_par_dsm_block(
+    chunk: *mut c_void,
+) -> *mut sift_abi::handles::SiftAggParDsmHdr {
+    line_align(chunk as usize) as *mut _
 }
 const _: () = {
     assert!(size_of::<CSiftAggParShape>() == 104);

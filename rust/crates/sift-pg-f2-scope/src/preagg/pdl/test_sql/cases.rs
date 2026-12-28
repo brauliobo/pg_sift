@@ -1,4 +1,5 @@
-use crate::preagg::pdl::test_sql::*;
+use super::*;
+use core::ffi::c_void;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_sql(fcinfo: *mut sift_abi::HostCallInfo, which: i32) -> u64 {
     pg_call_val(|| dispatch_sql(fcinfo, which))
@@ -36,7 +37,7 @@ pub(crate) unsafe fn sift_host_derived_test_track_retired(
     });
 }
 pub(crate) struct SiftHostTestListEmitCellArgs {
-    pub(crate) rsi: *mut c_void,
+    pub(crate) rsi: *mut sift_abi::handles::ReturnSetInfo,
     pub(crate) p0: *const c_char,
     pub(crate) l0: u32,
     pub(crate) n0: bool,
@@ -101,8 +102,8 @@ pub(crate) unsafe fn sift_host_test_list_emit_cell(
         f2t_srf_put_rs(rsi, &v, &n)
     });
 }
-pub(crate) fn sift_host_test_list_emit_cube(
-    rsi: *mut c_void,
+pub(crate) unsafe fn sift_host_test_list_emit_cube(
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     part_gen: i64,
     ng: i32,
     covered: i32,

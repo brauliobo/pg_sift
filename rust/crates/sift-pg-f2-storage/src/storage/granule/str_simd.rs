@@ -362,7 +362,7 @@ fn fsst_live(
                     }
                     let mut decoded = [0u32; 2];
                     let ok = sift_fsst_decode_strs(
-                        f.t,
+                        f.t.cast(),
                         f.coded,
                         f.off.add(k as usize),
                         1,
@@ -435,7 +435,8 @@ fn fsst_bits(
                         return Err(e);
                     }
                 };
-                let dec_ok = sift_fsst_decode_strs(f.t, f.coded, f.off, nn, out, cap, outoff);
+                let dec_ok =
+                    sift_fsst_decode_strs(f.t.cast(), f.coded, f.off, nn, out, cap, outoff);
                 if !dec_ok {
                     scope_free(outoff);
                     scope_free(out);

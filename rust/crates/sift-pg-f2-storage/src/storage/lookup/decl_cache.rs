@@ -166,7 +166,7 @@ pub unsafe fn sift_rs_deps_base_zones_pruned(
     }
 }
 /* ---- Lookup caches (`cache.c`, `probe.c`) ---- */
-struct LookupCacheHost {
+pub(crate) struct LookupCacheHost {
     entity: EntitySetAssocCache,
     str_pool: StrPoolIndex,
     lookup: LookupLruCache,
@@ -179,7 +179,7 @@ pub unsafe fn sift_rs_lookup_cache_new(out: *mut *mut c_void) -> Result<(), sift
         lookup: LookupLruCache::new(),
         dirty: DirtyViewCache::new(),
     });
-    unsafe { out.write(Box::into_raw(h).cast::<c_void>()) };
+    unsafe { out.write(Box::into_raw(h).cast()) };
     Ok(())
 }
 pub unsafe fn sift_rs_dirty_view_probe(
@@ -200,7 +200,7 @@ pub unsafe fn sift_rs_dirty_view_probe(
         } else {
             false
         };
-        entry_out.write(found as *mut c_void);
+        entry_out.write((found as *mut u8).cast());
         reset_out.write(reset);
         Ok(())
     }
@@ -233,8 +233,8 @@ pub unsafe fn sift_rs_str_pool_find(
             &*h.cast::<LookupCacheHost>(),
             opt_slice(bytes.cast::<u8>(), len as usize),
         );
-        let p = host.str_pool.find(sl) as *const c_void;
-        atom_out.write(p);
+        let p = host.str_pool.find(sl) as *const u8;
+        atom_out.write(p.cast());
         Ok(())
     }
 }
@@ -260,8 +260,8 @@ pub unsafe fn sift_rs_entity_cache_find(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let host = &*h.cast::<LookupCacheHost>();
-        let p = host.entity.find(key) as *const c_void;
-        attr_out.write(p);
+        let p = host.entity.find(key) as *const u8;
+        attr_out.write(p.cast());
         Ok(())
     }
 }
@@ -347,8 +347,8 @@ pub unsafe fn sift_rs_lookup_lru_find(
             &mut *h.cast::<LookupCacheHost>(),
             build_lookup_key(p0, l0, p1, l1, p2, l2),
         );
-        let ptr = host.lookup.find(&key, touch_lru) as *mut c_void;
-        entry_out.write(ptr);
+        let ptr = host.lookup.find(&key, touch_lru) as *mut u8;
+        entry_out.write(ptr.cast());
         Ok(())
     }
 }
@@ -397,8 +397,8 @@ pub unsafe fn sift_rs_lookup_lru_evict(
         let v = host
             .lookup
             .evict_lru()
-            .map_or(ptr::null_mut(), |p| p as *mut c_void);
-        victim_out.write(v);
+            .map_or(ptr::null_mut(), |p| p as *mut u8);
+        victim_out.write(v.cast());
         Ok(())
     }
 }

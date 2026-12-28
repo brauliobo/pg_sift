@@ -44,10 +44,10 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
             0 => {
                 let arg = &*c.cast::<DirMutArg>();
                 pg_global::call(|eb| match arg.kind {
-                    0 => maint_adopt_switch_rs(b, arg.data, eb),
-                    1 => maint_stamp_settled_rs(b, arg.data),
-                    2 => maint_refill_switch_rs(a, b, arg.data, eb),
-                    _ => maint_set_roots_rs(b, arg.data),
+                    0 => maint_adopt_switch_rs(b, arg.data.cast(), eb),
+                    1 => maint_stamp_settled_rs(b, arg.data.cast()),
+                    2 => maint_refill_switch_rs(a, b, arg.data.cast(), eb),
+                    _ => maint_set_roots_rs(b, arg.data.cast()),
                 });
             }
             1 => {
@@ -81,7 +81,9 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
                 });
             }
             _ => {
-                pg_global::call(|eb| run_worker_body_rs(a, b, c, u0 as u32, u1 as i32, eb));
+                pg_global::call(|eb| {
+                    run_worker_body_rs(a.cast(), b.cast(), c, u0 as u32, u1 as c_int, eb)
+                });
             }
         }
     }
@@ -210,7 +212,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_wbuf(
                 e.cast(),
                 cb,
                 st,
-                res,
+                res.cast(),
                 &mut out,
                 eb,
             )
@@ -241,9 +243,9 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
             let s = crate::guard::run_ffi(eb, || {
                 crate::seg::maint_exports::sift_rs_cseg_bulkdelete(
                     seg,
-                    cb as *const c_void,
+                    (cb as *const u8).cast(),
                     st,
-                    res,
+                    res.cast(),
                     &mut out,
                 )
             });
@@ -373,7 +375,7 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
     let relid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
     let (st, oc) = unsafe { pg::raw::inspect_expect(u64::from(relid), core::ptr::null_mut(), err) };
     sift_pg_base::try_status!(st);
-    let index = oc as usize as *mut c_void;
+    let index = core::ptr::with_exposed_provenance_mut::<c_void>(oc as usize);
     let CpgDirRead {
         snap, segs, nsegs, ..
     } = match unsafe { cpg_dir_read(index.cast(), err) } {
@@ -402,7 +404,7 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
         }
     }
     unsafe {
-        sift_cpg_dir_free(snap);
+        sift_cpg_dir_free(snap.cast());
         sift_cpg_index_close(index.cast(), 0);
     }
     out_st

@@ -7,7 +7,6 @@ use crate::gpu::vk::abi::{
     VK_SUCCESS, VkHandle, VkSpecializationInfo, VkSpecializationMapEntry,
 };
 use crate::gpu::vk::mem::fail;
-use core::ffi::c_void;
 use core::ptr;
 const NU_MAX: usize = 15;
 const FAGG_MAX: u32 = 8;
@@ -353,7 +352,7 @@ fn make_fast_pipeline(vk: &mut SiftVk, pl: usize, sc: &[u32; FAST_NSC]) -> VkHan
         map_entry_count: FAST_NSC as u32,
         p_map_entries: map.as_ptr(),
         data_size: FAST_NSC * 4,
-        p_data: sc.as_ptr().cast::<c_void>(),
+        p_data: sc.as_ptr().cast(),
     };
     let cpi = crate::gpu::vk::pipe::compute_pipeline_ci(vk.shader_mod[pl], vk.pl, &si);
     let mut p = VK_NULL;

@@ -350,7 +350,12 @@ pub(super) unsafe extern "C" fn stream_term_cb(
             let buffered = s.dirty && !haspos && live.df <= STREAM_POSTINGS;
             let mut pr = ptr::null_mut();
             if haspos {
-                status_ok(seg_post_pos_reader(pc, (*s.w).tcxt, &raw mut pr, err))?;
+                status_ok(seg_post_pos_reader(
+                    pc.cast(),
+                    (*s.w).tcxt,
+                    &raw mut pr,
+                    err,
+                ))?;
             }
             s.field = if (*s.sink).field_posting_dl && sift_field_term(*term, s.nf.max(0) as usize)
             {

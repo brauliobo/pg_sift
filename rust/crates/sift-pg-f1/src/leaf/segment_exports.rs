@@ -5,6 +5,7 @@ use crate::seg::{SegPrivC, SiftColSegmentC};
 use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::handles::{SiftCZone, SiftColDict, SiftDirSnapshot};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::{pg_result, pg_rs_call_out};
 pub unsafe fn sift_cseg_ver_range(seg: *mut SiftColSegmentC, xmin_lo: *mut u32, xmin_hi: *mut u32) {
@@ -18,7 +19,7 @@ pub unsafe extern "C" fn sift_cseg_zone(
     seg: *mut SiftColSegmentC,
     col: c_int,
     u: u32,
-    out: *mut c_void,
+    out: *mut SiftCZone,
 ) {
     unsafe {
         seg_rs_call(seg, |eb| {
@@ -113,20 +114,30 @@ unsafe fn col_dir_read_mode(index: *mut HostRel, mode: c_int, scope: bool) -> *m
         })
     }
 }
-pub unsafe extern "C" fn sift_col_dir_read(index: *mut HostRel, scope: bool) -> *mut c_void {
-    unsafe { col_dir_read_mode(index, 0, scope) }
+pub unsafe extern "C" fn sift_col_dir_read(
+    index: *mut HostRel,
+    scope: bool,
+) -> *mut SiftDirSnapshot {
+    unsafe { col_dir_read_mode(index, 0, scope).cast() }
 }
-pub unsafe extern "C" fn sift_col_dir_read_segs(index: *mut HostRel, scope: bool) -> *mut c_void {
-    unsafe { col_dir_read_mode(index, 1, scope) }
+pub unsafe extern "C" fn sift_col_dir_read_segs(
+    index: *mut HostRel,
+    scope: bool,
+) -> *mut SiftDirSnapshot {
+    unsafe { col_dir_read_mode(index, 1, scope).cast() }
 }
 pub unsafe extern "C" fn sift_col_dir_read_families(
     index: *mut HostRel,
-    entity: *mut *mut c_void,
-    scope: *mut *mut c_void,
+    entity: *mut *mut SiftDirSnapshot,
+    scope: *mut *mut SiftDirSnapshot,
 ) {
     unsafe {
         pg_result(index, || {
-            crate::seg::core_exports::sift_rs_col_dir_read_families(index, entity, scope)
+            crate::seg::core_exports::sift_rs_col_dir_read_families(
+                index,
+                entity.cast(),
+                scope.cast(),
+            )
         });
     }
 }
@@ -174,18 +185,18 @@ pub unsafe extern "C" fn sift_cseg_verify(seg: *mut SiftColSegmentC) -> u64 {
         })
     }
 }
-pub unsafe extern "C" fn sift_col_dict_full(gctx: *const c_void, self_p: *mut c_void) {
+pub unsafe extern "C" fn sift_col_dict_full(gctx: *const c_void, self_p: *mut SiftColDict) {
+    let idx = unsafe {
+        let seg = *gctx.cast::<*mut crate::seg::SiftColSegmentC>();
+        if seg.is_null() {
+            ptr::null_mut()
+        } else {
+            (*seg).index
+        }
+    };
     unsafe {
-        let idx = {
-            let seg = *gctx.cast::<*mut crate::seg::SiftColSegmentC>();
-            if seg.is_null() {
-                ptr::null_mut()
-            } else {
-                (*seg).index
-            }
-        };
         pg_result(idx, || {
-            crate::seg::dict_exports::sift_rs_col_dict_full(gctx, self_p.cast())
+            crate::seg::dict_exports::sift_rs_col_dict_full(gctx.cast(), self_p.cast())
         });
     }
 }

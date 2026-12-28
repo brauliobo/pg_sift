@@ -14,7 +14,6 @@ use sift_f2_wire::synopses::{
     SiftScopePlanSynopsisHdr, SiftScopePlanSynopsisKey, SiftScopeStampImage,
     scope_synopsis_bloom_test,
 };
-use sift_pg_base::zero::FromZeros;
 const SCOPE_SYN_CRC_FROM: usize = 16;
 pub use sift_pg_f2_storage::host::CScopePlanSynopsis;
 #[repr(C)]
@@ -55,7 +54,6 @@ pub struct CPlanSynopsisBuildRaw {
     pub nkeys: u32,
     pub keys_ptr: *mut CPlanSynopsisKeyRow,
 }
-sift_pg_base::from_zeros!(CPlanSynopsisBuildRaw);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPlanSynopsisKeyRow {
@@ -177,12 +175,13 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         ptr::write_bytes(out, 0, 1);
-        let mut raw: CPlanSynopsisBuildRaw = FromZeros::new_zeroed();
+        let mut raw = core::mem::MaybeUninit::<CPlanSynopsisBuildRaw>::zeroed();
         sift_pg_base::host_result!(sift_f2b_hook_syn_collect(
             index,
             ledger.cast(),
-            &raw mut raw
+            raw.as_mut_ptr()
         ))?;
+        let raw = raw.assume_init();
         if !raw.eligible {
             *ok_out = false;
             return Ok(());
@@ -300,12 +299,12 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_apply(
-    page: *mut c_void,
+    page: *mut u8,
     syn: *const CScopePlanSynopsis,
     has_syn: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let page_ok = sift_f2b_hook_syn_page_meta_ok(page);
+        let page_ok = sift_f2b_hook_syn_page_meta_ok(page.cast_const().cast());
         let ntop = if syn.is_null() {
             0
         } else {
@@ -333,11 +332,11 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_read_meta(
     meta_out: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut raw_syn: CScopePlanSynopsis = FromZeros::new_zeroed();
+        let mut raw_syn = core::mem::MaybeUninit::<CScopePlanSynopsis>::zeroed();
         let tlen = sift_pg_base::guard::host_out(0usize, |output, eb| {
             super::pg_leaf::sift_pg_col_meta_read_tail(
                 index,
-                (&raw mut raw_syn).cast(),
+                raw_syn.as_mut_ptr().cast(),
                 size_of::<CScopePlanSynopsis>(),
                 output,
                 meta_out,
@@ -345,12 +344,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_read_meta(
             )
         })?;
         let ok = if !syn_out.is_null() && tlen > 0 {
-            sift_scope_plan_synopsis_decode(
-                meta_out,
-                (&raw const raw_syn).cast::<c_void>(),
-                tlen,
-                syn_out,
-            )
+            sift_scope_plan_synopsis_decode(meta_out, raw_syn.as_ptr().cast(), tlen, syn_out)
         } else {
             false
         };
@@ -361,7 +355,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_read_meta(
 pub(crate) struct SiftRsF2bPlanSynopsisFillLayoutArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub(crate) rel: *mut sift_abi::HostRel,
     pub(crate) owner: *mut c_void,
-    pub(crate) store: *const c_void,
+    pub(crate) store: *const sift_abi::handles::SiftF2Store,
     pub(crate) time_leaf: i32,
     pub(crate) dims_layout: *mut c_void,
     pub(crate) has_base_bins: &'a0 mut bool,
@@ -387,15 +381,16 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
     }: SiftRsF2bPlanSynopsisFillLayoutArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut syn: CScopePlanSynopsis = FromZeros::new_zeroed();
+        let mut syn = core::mem::MaybeUninit::<CScopePlanSynopsis>::zeroed();
         let mut has_syn = false;
         let mut meta_buf = [0u64; 64];
         sift_rs_f2b_plan_synopsis_read_meta(
             owner.cast(),
-            &raw mut syn,
+            syn.as_mut_ptr(),
             &mut has_syn,
-            meta_buf.as_mut_ptr().cast::<c_void>(),
+            meta_buf.as_mut_ptr().cast(),
         )?;
+        let syn = syn.assume_init();
         if !has_syn
             || (syn.hdr.flags & SIFT_SSYN_HAS_SUMMARY) == 0
             || (syn.hdr.flags & SIFT_SSYN_HAS_LAYOUT) == 0

@@ -1,9 +1,8 @@
 use crate::am::col_opts::sift_skip_index_syntax;
 use crate::am::leaf::{opt_invalidate_rs, read_option_rows_rs, sift_cat_oid_rs};
 use crate::am::opts_orch::COptsOp;
-use crate::common::CScopeDecl;
 use crate::common::{
-    INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_INVALID_PARAM,
+    CScopeDecl, INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_INVALID_PARAM,
     TABLE_ERR_UNDEFINED_COLUMN, cstr_str, pg_alloc_in, pg_strdup_in, raise_pg_err, tbl_pg_val,
     tbl_pg_void,
 };
@@ -13,10 +12,9 @@ use crate::f2::leaf::{
     F1_OPT_META, Q_OPT_F1_STR_GUC, Q_OPT_F2_GUCS, Q_OPT_IS_BIN_UPGRADE, Q_REL_NAME, Q_REL_OID,
     pfree, tbl_q, tbl_q_bool, tbl_q_cstr,
 };
-use crate::host::sift_f2s_pair_types;
 use crate::host::{
-    sift_conn_parse, sift_epoch_parse, sift_f2_attr_lossless_str, sift_preagg_decl_parse,
-    store_open_impl,
+    sift_conn_parse, sift_epoch_parse, sift_f2_attr_lossless_str, sift_f2s_pair_types,
+    sift_preagg_decl_parse, store_open_impl,
 };
 use crate::row::cost_opts::{
     sift_rs_tbl_f1_opt_find, sift_rs_tbl_f1_opt_name, sift_rs_tbl_f2_option_kind,
@@ -162,7 +160,7 @@ pub fn opt_rel_open(
         crate::f2::pg::acl_error(rname.cast_mut().cast(), relid, rk as i8, 2)?;
     }
     let ops = crate::f2::pg::format_ops(rel)?;
-    let fl = crate::f2::pg::option_flags(ops)? as u64;
+    let fl = crate::f2::pg::option_flags(ops.cast())? as u64;
     Ok((rel, (fl & 1) != 0, (fl & 2) != 0))
 }
 pub fn opt_require_any_priv(rel: *mut HostRel) -> Result<(), SiftError> {
@@ -363,7 +361,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
             }
             5 => {
                 if !tbl_q_bool(Q_OPT_IS_BIN_UPGRADE, ptr::null(), ptr::null(), 0) {
-                    crate::f2::leaf_fast::ignored_option(io.p0, io.cp0.cast_mut().cast())?;
+                    crate::f2::leaf_fast::ignored_option(io.p0.cast(), io.cp0.cast_mut().cast())?;
                 }
             }
             6 => {
@@ -390,7 +388,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                     io.cp1 = a.hint.cast();
                     io.i2 = min_v;
                     io.u32_0 = max_v;
-                    io.p1 = unit_kind as *mut c_void;
+                    io.p1 = (unit_kind as *mut u8).cast();
                 }
             }
             8 => {
@@ -440,13 +438,14 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                     io.p0.cast(),
                     io.cp0.cast_mut().cast(),
                     io.cp1.cast_mut().cast(),
-                    io.p1,
+                    io.p1.cast(),
                 )?;
                 io.b0 = (a as u64) != 0;
             }
             13 => {
-                let a = crate::f2::leaf_fast::key_order_check(io.p0, io.cp0.cast_mut().cast())?;
-                io.p1 = a as usize as *mut c_void;
+                let a =
+                    crate::f2::leaf_fast::key_order_check(io.p0.cast(), io.cp0.cast_mut().cast())?;
+                io.p1 = core::ptr::with_exposed_provenance_mut(a as usize);
             }
             14 => {
                 let rel = io.p0;
@@ -461,7 +460,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                 opt_invalidate_rs(io.u32_0)?;
                 crate::f2::pg::command_increment()?;
                 if io.b0 {
-                    crate::f2::leaf_fast::key_order_notice(rel, io.cp1.cast_mut().cast())?;
+                    crate::f2::leaf_fast::key_order_notice(rel.cast(), io.cp1.cast_mut().cast())?;
                 }
                 crate::f2::pg::close_relation(rel.cast(), 0)?;
             }
@@ -635,7 +634,10 @@ pub unsafe extern "C" fn sift_tbl_f2_load_options(
         });
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_apply_key_order(rel: *mut HostRel, store: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_f2_apply_key_order(
+    rel: *mut HostRel,
+    store: *mut sift_abi::handles::SiftF2Store,
+) {
     unsafe {
         tbl_pg_void(rel, || {
             let st = &mut *store.cast::<CSiftF2Store>();
@@ -660,7 +662,7 @@ pub unsafe extern "C" fn sift_tbl_f2_apply_key_order(rel: *mut HostRel, store: *
                     )?;
                     if sift_f2s_pair_types(ai.typid as u32, INT8OID)
                         && (*st.kinds.add(sc.member_leaf as usize) == SIFT_CELL_INT as i32
-                            || sift_f2_attr_lossless_str(store, ai.attr))
+                            || sift_f2_attr_lossless_str(store.cast(), ai.attr))
                     {
                         st.spec.sort_flags[st.nkey as usize] = 0;
                         st.key_cols[st.nkey as usize] = sc.member_leaf as u16;
@@ -720,13 +722,13 @@ pub unsafe extern "C" fn sift_tbl_f2_apply_key_order(rel: *mut HostRel, store: *
                     None,
                 ));
             }
-            check_key_order_items(rel, store, &items[..parsed.count.max(0) as usize])
+            check_key_order_items(rel, store.cast(), &items[..parsed.count.max(0) as usize])
         });
     }
 }
 fn check_key_order_items(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut CSiftF2Store,
     items: &[CKeyOrderItem],
 ) -> Result<(), SiftError> {
     unsafe {

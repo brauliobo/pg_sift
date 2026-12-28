@@ -10,7 +10,7 @@ pub fn rescan_param(n: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
     }
-    if tag(n)? == 9 && nodes::param_paramkind_fields(n as usize as *mut c_void)? != 0 {
+    if tag(n)? == 9 && nodes::param_paramkind_fields(n as usize as *mut sift_abi::PgNode)? != 0 {
         return Ok(true);
     }
     let kids = cat::walk_expr_children(n)?;
@@ -44,7 +44,7 @@ pub fn card_route_share_pg(
     Ok(est)
 }
 pub fn route_exact_share_memo(
-    ops: *mut c_void,
+    ops: *mut sift_abi::PgNode,
     relid: u32,
     is_table: bool,
     summary_oid: u32,
@@ -80,7 +80,10 @@ pub fn route_exact_share_memo(
     let cur_cx = exec::current_context()?;
     let rcx = exec::create_context(
         cur_cx,
-        c"sift route share".as_ptr().cast_mut().cast::<c_void>(),
+        c"sift route share"
+            .as_ptr()
+            .cast_mut()
+            .cast::<sift_abi::PgNode>(),
     )?;
     let snap = cat::tail::watched_snapshot()?;
     let r = exec::host_operation(
@@ -92,7 +95,7 @@ pub fn route_exact_share_memo(
             (summary) as usize as u64,
             ord as u64,
             (snap) as usize as u64,
-            (k.as_ptr().cast_mut().cast::<c_void>()) as usize as u64,
+            (k.as_ptr().cast_mut().cast::<sift_abi::PgNode>()) as usize as u64,
             k.len() as u64,
             rcx as usize as u64,
         ],
@@ -125,12 +128,12 @@ pub fn route_exact_share_memo(
 }
 #[derive(Debug)]
 pub struct RouteShareSummaryArgs {
-    pub ops: *const c_void,
+    pub ops: *const sift_abi::PgNode,
     pub relid: u32,
     pub is_table: bool,
     pub summary_oid: u32,
     pub ord: i32,
-    pub keys: *const c_void,
+    pub keys: *const sift_abi::PgNode,
     pub member_col: i32,
     pub join_share: f64,
 }
@@ -218,7 +221,7 @@ pub fn route_share_summary(
         let (mut share, mut key_share, mut used_join) = (1.0f64, -1.0f64, false);
         if n > 0 && ord == 0 && has_v && n_scope > 0 && live_rows > 0 {
             let sr = f64::from_bits(cat::tail::card_scope_rows(
-                vr[0] as usize as *mut c_void,
+                vr[0] as usize as *mut sift_abi::PgNode,
                 kptr.cast(),
                 n as u64,
             )?);
@@ -233,7 +236,7 @@ pub fn route_share_summary(
                     u64::from(relid),
                     u64::from(summary_oid),
                     ord as u64,
-                    (kptr.cast::<c_void>()) as usize as u64,
+                    (kptr.cast::<sift_abi::PgNode>()) as usize as u64,
                     n as u64,
                 ],
             )?;
@@ -271,7 +274,7 @@ pub fn route_share_summary(
                 [
                     u64::from(summary_oid),
                     ord as u64,
-                    (kptr.cast::<c_void>()) as usize as u64,
+                    (kptr.cast::<sift_abi::PgNode>()) as usize as u64,
                     n as u64,
                 ],
             )?;
@@ -316,7 +319,10 @@ pub fn route_share_summary(
         Ok(1.0)
     }
 }
-pub unsafe extern "C" fn sift_agg_scope_plan_route_share(p: *const c_void, join_share: f64) -> f64 {
+pub unsafe extern "C" fn sift_agg_scope_plan_route_share(
+    p: *const sift_abi::PgNode,
+    join_share: f64,
+) -> f64 {
     unsafe {
         scope_pg_call(1.0, || {
             let ap = nodes::aggplan_spec_route_fields((p.cast_mut()) as usize as u64)?;
@@ -336,7 +342,7 @@ pub unsafe extern "C" fn sift_agg_scope_plan_route_share(p: *const c_void, join_
                     is_table,
                     summary_oid: r_mut.summary_oid,
                     ord: r_mut.ord,
-                    keys: r_mut.keys,
+                    keys: r_mut.keys.cast_const().cast(),
                     member_col: r_mut.member_col,
                     join_share,
                 })?;
@@ -353,7 +359,7 @@ pub unsafe extern "C" fn sift_agg_scope_plan_route_share(p: *const c_void, join_
                             is_table,
                             summary_oid: nr.summary_oid,
                             ord: nr.ord,
-                            keys: nr.keys,
+                            keys: nr.keys.cast_const().cast(),
                             member_col: nr.member_col,
                             join_share: -1.0,
                         })?
@@ -387,7 +393,7 @@ pub fn append_route_node(
     }
     Ok(())
 }
-pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn route_attach_impl(p: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let cands =
         core::cell::RefCell::new(Vec::<RouteCand>::with_capacity(SIFT_AGG_SCOPE_ROUTES_MAX));
     let _ext = PgScopeHost::bind(|op, a, b, c, in_u64, in_i32, _| {
@@ -404,7 +410,7 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
                 let fl = if ap0.1 != 0 {
                     exec::host_operation(
                         exec::HostOperation::Store,
-                        ap0.1 as usize as *mut c_void,
+                        ap0.1 as usize as *mut sift_abi::PgNode,
                         100,
                         [],
                     )?[0]
@@ -426,7 +432,7 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
                     && (fl & 64) != 0;
                 out[0] = u64::from(ok);
                 out[1] = if ok { u64::from(ndims) } else { 0 };
-                out[2] = scope_pg::relation_base(ap1[0] as usize as *mut c_void)?.0;
+                out[2] = scope_pg::relation_base(ap1[0] as usize as *mut sift_abi::PgNode)?.0;
                 out[3] = ap0.3;
             }
             202 => {
@@ -436,7 +442,7 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
                 let xd = nodes::plan_spec_fields(a, c as u64)?;
                 if b == 0 {
                     let dim = list_nth(ap2.1, c)?;
-                    let d3 = scope_pg::relation_shape(dim as usize as *mut c_void)?;
+                    let d3 = scope_pg::relation_shape(dim as usize as *mut sift_abi::PgNode)?;
                     out[0] = xd.0 & 0xFFFF;
                     out[1] = dim;
                     out[2] = u64::from((d3.0 & 1) != 0);
@@ -454,8 +460,10 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
                     let kres = (xk.1 >> 32) as u32 as i32;
                     let is_tab = ((ap0.2 >> 32) & 1) != 0;
                     let ix_ncols = if ap1[1] != 0 {
-                        ((nodes::indexoptinfo_indexoid_fields(ap1[1] as usize as *mut c_void)?.2
-                            >> 24)
+                        ((nodes::indexoptinfo_indexoid_fields(
+                            ap1[1] as usize as *mut sift_abi::PgNode,
+                        )?
+                        .2 >> 24)
                             & 0xFFFF) as i16
                     } else {
                         0
@@ -474,7 +482,7 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
                             fatt
                         } else {
                             nodes::indexoptinfo_indexkeys_fields(
-                                ap1[1] as usize as *mut c_void,
+                                ap1[1] as usize as *mut sift_abi::PgNode,
                                 (fatt - 1) as u64,
                             )?
                             .0 as i16
@@ -493,7 +501,7 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
                 let fatt = ((xk.0 >> 16) & 0xFFFF) as u16 as i16;
                 let rk = exec::host_operation(
                     exec::HostOperation::Store,
-                    ap0.1 as usize as *mut c_void,
+                    ap0.1 as usize as *mut sift_abi::PgNode,
                     7,
                     [
                         ap0.3,
@@ -507,15 +515,18 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
                 let mut cv = cands.borrow_mut();
                 if rk[0] != 0 {
                     let ord = rk[1] as i64 as i32;
-                    let keys = rk[2] as usize as *mut c_void;
+                    let keys = rk[2] as usize as *mut sift_abi::PgNode;
                     let summary = rk[3] as u32;
                     let has_rp = rescan_param((keys) as usize as u64)?;
                     let _ = cat::tail::set_aggplan_route_why(
                         a,
                         if has_rp {
-                            c"rescan_param".as_ptr().cast_mut().cast::<c_void>()
+                            c"rescan_param"
+                                .as_ptr()
+                                .cast_mut()
+                                .cast::<sift_abi::PgNode>()
                         } else {
-                            core::ptr::null_mut::<c_void>()
+                            core::ptr::null_mut::<c_void>().cast()
                         },
                     )?;
                     if !has_rp {
@@ -531,11 +542,11 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
                             member_col: i32::from(fatt),
                             join_share: -1.0,
                         })?;
-                        let d0 = scope_pg::relation_base(b as usize as *mut c_void)?;
-                        let d3 = scope_pg::relation_shape(b as usize as *mut c_void)?;
+                        let d0 = scope_pg::relation_base(b as usize as *mut sift_abi::PgNode)?;
+                        let d3 = scope_pg::relation_shape(b as usize as *mut sift_abi::PgNode)?;
                         let joined = (d3.0 & 1) == 0
                             || (scope_pg::range_entry(rte_fetch(
-                                ap0.3 as usize as *mut c_void,
+                                ap0.3 as usize as *mut sift_abi::PgNode,
                                 d0.0 as u32,
                             )?)?
                             .0 & 0xF)
@@ -545,7 +556,7 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
                             route: CSiftAggScopeRoute {
                                 summary_oid: summary,
                                 ord,
-                                keys: keys,
+                                keys: keys.cast(),
                                 dim: c,
                                 joined,
                                 once: mode == 3,
@@ -567,7 +578,7 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
                         let npay_xd = ((xd.0 >> 16) & 0xFFFF) as i32;
                         if nkeys_xd == 1 && npay_xd == 0 && xd.1 == 0 && xd.2 == 0 {
                             let _ = cat::tail::set_plan_spec_fields(
-                                a as usize as *mut c_void,
+                                a as usize as *mut sift_abi::PgNode,
                                 c as u64,
                                 u64::from(summary),
                                 ord as u64,
@@ -583,7 +594,7 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
                             if dup_idx < 0
                                 && item.route.summary_oid == summary
                                 && item.route.ord == ord
-                                && expr_eq(item.route.keys, keys)?
+                                && expr_eq(item.route.keys.cast(), keys)?
                             {
                                 dup_idx = i as i32;
                             }
@@ -646,15 +657,17 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
                 let ap2 = nodes::aggplan_spec_ext_fields(a)?;
                 let fl = exec::host_operation(
                     exec::HostOperation::Store,
-                    ap0.1 as usize as *mut c_void,
+                    ap0.1 as usize as *mut sift_abi::PgNode,
                     100,
                     [],
                 )?[0];
                 if (fl & (128 | 4)) == (128 | 4) {
                     let is_tab = ((ap0.2 >> 32) & 1) != 0;
                     let ix_ncols = if ap1[1] != 0 {
-                        ((nodes::indexoptinfo_indexoid_fields(ap1[1] as usize as *mut c_void)?.2
-                            >> 24)
+                        ((nodes::indexoptinfo_indexoid_fields(
+                            ap1[1] as usize as *mut sift_abi::PgNode,
+                        )?
+                        .2 >> 24)
                             & 0xFFFF) as i16
                     } else {
                         0
@@ -685,12 +698,12 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
                         {
                             continue;
                         }
-                        let dim = list_nth(ap2.1, d)? as usize as *mut c_void;
+                        let dim = list_nth(ap2.1, d)? as usize as *mut sift_abi::PgNode;
                         let fa = if is_tab {
                             fatt
                         } else {
                             nodes::indexoptinfo_indexkeys_fields(
-                                ap1[1] as usize as *mut c_void,
+                                ap1[1] as usize as *mut sift_abi::PgNode,
                                 (fatt - 1) as u64,
                             )?
                             .0 as i16
@@ -699,10 +712,11 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
                         let mut sums = [0u32; SIFT_AGG_SCOPE_ROUTES_MAX];
                         let sc_ptr = exec::host_operation(
                             exec::HostOperation::Scope,
-                            ap0.1 as usize as *mut c_void,
+                            ap0.1 as usize as *mut sift_abi::PgNode,
                             6,
                             [],
-                        )?[0] as usize as *mut c_void;
+                        )?[0] as usize
+                            as *mut sift_abi::PgNode;
                         let nm =
                             route_members(crate::plan::scope::keys_cube::keys::RouteMembersArgs {
                                 scope: sc_ptr,
@@ -720,7 +734,7 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
                             let d3 = scope_pg::relation_shape(dim)?;
                             let joined = (d3.0 & 1) == 0
                                 || (scope_pg::range_entry(rte_fetch(
-                                    ap0.3 as usize as *mut c_void,
+                                    ap0.3 as usize as *mut sift_abi::PgNode,
                                     d0.0 as u32,
                                 )?)?
                                 .0 & 0xF)
@@ -758,8 +772,8 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
             }
             206 => {
                 let _ = crate::plan::host::scope::summary::scope_index_advice(
-                    a as usize as *mut core::ffi::c_void,
-                    b as usize as *mut core::ffi::c_void,
+                    a as usize as *mut sift_abi::PgNode,
+                    b as usize as *mut sift_abi::PgNode,
                     in_i32[0] as i16 as u64,
                     in_i32[1] as i16 as u64,
                 )?;
@@ -771,12 +785,12 @@ pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
     let h = PgScopeHost::new(&_ext);
     run_route_attach(&h, p2u(p))
 }
-pub unsafe fn sift_agg_scope_route_attach(p: *mut c_void) {
+pub unsafe fn sift_agg_scope_route_attach(p: *mut sift_abi::PgNode) {
     unsafe {
         scope_pg_call((), || route_attach_impl(p));
     }
 }
-pub(crate) fn route_price_impl(p: *mut c_void, input_rows: f64) -> Result<(), SiftError> {
+pub(crate) fn route_price_impl(p: *mut sift_abi::PgNode, input_rows: f64) -> Result<(), SiftError> {
     route_attach_impl(p)?;
     let ap0 = nodes::aggplan_spec_route_fields((p) as usize as u64)?;
     if ap0.0 == 0 {
@@ -784,18 +798,19 @@ pub(crate) fn route_price_impl(p: *mut c_void, input_rows: f64) -> Result<(), Si
     }
     let ap1 = nodes::aggplan_rel_fields((p) as usize as u64)?;
     let ap2 = nodes::aggplan_spec_ext_fields((p) as usize as u64)?;
-    let rel_rows = f64::from_bits(scope_pg::relation_size(ap1[0] as usize as *mut c_void)?[0]);
+    let rel_rows =
+        f64::from_bits(scope_pg::relation_size(ap1[0] as usize as *mut sift_abi::PgNode)?[0]);
     let has_elem = ap1[3] != 0;
     let elem_tups = has_elem
         .then(|| {
             Ok::<f64, SiftError>(f64::from_bits(
-                scope_pg::relation_paths(ap1[3] as usize as *mut c_void)?.3,
+                scope_pg::relation_paths(ap1[3] as usize as *mut sift_abi::PgNode)?.3,
             ))
         })
         .transpose()?;
     let js = route_price_join_share(input_rows, rel_rows, elem_tups);
     let rshare = unsafe { sift_agg_scope_plan_route_share(p, js) };
-    let out_rel = ap1[2] as usize as *mut c_void;
+    let out_rel = ap1[2] as usize as *mut sift_abi::PgNode;
     let normal = if !out_rel.is_null() {
         f64::from_bits(crate::plan::host::scope::summary::normal_cost(out_rel)?)
     } else {
@@ -820,7 +835,7 @@ pub(crate) fn route_price_impl(p: *mut c_void, input_rows: f64) -> Result<(), Si
     }
     Ok(())
 }
-pub unsafe fn sift_agg_scope_route_price(p: *mut c_void, input_rows: f64) {
+pub unsafe fn sift_agg_scope_route_price(p: *mut sift_abi::PgNode, input_rows: f64) {
     unsafe {
         scope_pg_call((), || route_price_impl(p, input_rows));
     }
@@ -843,7 +858,9 @@ pub fn route_pack_inner(r: *const CSiftAggScopeRoute) -> Result<u64, SiftError> 
     }
     Ok(l)
 }
-pub unsafe extern "C" fn sift_agg_scope_route_pack(r: *const CSiftAggScopeRoute) -> *mut c_void {
+pub unsafe extern "C" fn sift_agg_scope_route_pack(
+    r: *const CSiftAggScopeRoute,
+) -> *mut sift_abi::PgNode {
     unsafe { scope_pg_call(ptr::null_mut(), || Ok(u2p(route_pack_inner(r)?))) }
 }
 pub fn route_unpack_inner(l: u64) -> Result<*mut CSiftAggScopeRoute, SiftError> {
@@ -853,7 +870,7 @@ pub fn route_unpack_inner(l: u64) -> Result<*mut CSiftAggScopeRoute, SiftError> 
     let n = list_len(l)?;
     let r = pg_alloc_typed::<CSiftAggScopeRoute>(1, true)?;
     let ord = nodes::integer_value(list_nth(l, 0)?)? as i64 as i32;
-    let keys = list_nth(l, 1)? as usize as *mut c_void;
+    let keys = list_nth(l, 1)? as usize as *mut sift_abi::PgNode;
     let once = nodes::boolean_value(list_nth(l, 2)?)? != 0;
     let dim = nodes::integer_value(list_nth(l, 3)?)? as i64 as i32;
     let joined = nodes::boolean_value(list_nth(l, 4)?)? != 0;
@@ -874,7 +891,7 @@ pub fn route_unpack_inner(l: u64) -> Result<*mut CSiftAggScopeRoute, SiftError> 
     };
     unsafe {
         (*r).ord = ord;
-        (*r).keys = keys;
+        (*r).keys = keys.cast();
         (*r).once = once;
         (*r).dim = dim;
         (*r).joined = joined;
@@ -884,7 +901,9 @@ pub fn route_unpack_inner(l: u64) -> Result<*mut CSiftAggScopeRoute, SiftError> 
     }
     Ok(r)
 }
-pub unsafe extern "C" fn sift_agg_scope_route_unpack(l: *const c_void) -> *mut CSiftAggScopeRoute {
+pub unsafe extern "C" fn sift_agg_scope_route_unpack(
+    l: *const sift_abi::PgNode,
+) -> *mut CSiftAggScopeRoute {
     unsafe {
         scope_pg_call(ptr::null_mut(), || {
             route_unpack_inner((l.cast_mut()) as usize as u64)

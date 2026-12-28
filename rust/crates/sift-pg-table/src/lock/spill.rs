@@ -34,7 +34,7 @@ impl From<TouchedSpillRec> for CSiftTouched {
 }
 #[derive(Copy, Clone, Debug)]
 struct SpillRun {
-    file: *mut c_void,
+    file: *mut sift_abi::HostBufFile,
     nrecs: u32,
 }
 #[derive(Default, Debug)]
@@ -50,30 +50,30 @@ pub struct CSpillHostOps {
     pub create_and_write: unsafe extern "C" fn(
         data: *const CSiftTouched,
         n: u32,
-        file_out: *mut *mut c_void,
+        file_out: *mut *mut sift_abi::HostBufFile,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
     pub append: unsafe extern "C" fn(
-        file_slot: *mut *mut c_void,
+        file_slot: *mut *mut sift_abi::HostBufFile,
         data: *const CSiftTouched,
         n: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
     pub seek_start: unsafe extern "C" fn(
-        file: *mut c_void,
+        file: *mut sift_abi::HostBufFile,
         aborting: bool,
         ok_out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
     pub read_recs: unsafe extern "C" fn(
-        file: *mut c_void,
+        file: *mut sift_abi::HostBufFile,
         dst: *mut CSiftTouched,
         want: u32,
         aborting: bool,
         got_out: *mut u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub close_file: unsafe extern "C" fn(file: *mut c_void),
+    pub close_file: unsafe extern "C" fn(file: *mut sift_abi::HostBufFile),
     pub release_env: unsafe extern "C" fn(),
     pub invoke_batch: unsafe extern "C" fn(
         fn_ptr: unsafe extern "C" fn(*const CSiftTouched, u32, *mut c_void),
@@ -147,7 +147,7 @@ pub unsafe fn sift_rs_rowlock_spill_write_run(
     }
 }
 struct SpillCursor {
-    file: *mut c_void,
+    file: *mut sift_abi::HostBufFile,
     buf: [TouchedSpillRec; SIFT_SPILL_READ_BUF],
     pos: usize,
     len: usize,
@@ -284,7 +284,7 @@ fn dispatch_batch(
 }
 fn append_keep(
     host: &CSpillHostOps,
-    keep_bf: &mut *mut c_void,
+    keep_bf: &mut *mut sift_abi::HostBufFile,
     keep_buf: &mut Vec<CSiftTouched>,
     keep_nrecs: &mut u32,
 ) -> Result<(), SiftError> {
@@ -407,14 +407,14 @@ pub unsafe fn sift_rs_rowlock_spill_consume_batches(
         } else {
             for r in &runs {
                 if !r.file.is_null() {
-                    (host.close_file)(r.file);
+                    (host.close_file)(r.file.cast());
                 }
             }
             SPILL.with(|cell| {
                 let mut st_ref = cell.borrow_mut();
                 st_ref.runs.clear();
                 st_ref.runs.push(SpillRun {
-                    file: keep_bf,
+                    file: keep_bf.cast(),
                     nrecs: keep_nrecs,
                 });
             });
@@ -431,7 +431,7 @@ pub unsafe fn sift_rs_rowlock_spill_reset(ops: *const CSpillHostOps) {
         if let Some(host) = ops.as_ref() {
             for r in runs {
                 if !r.file.is_null() {
-                    (host.close_file)(r.file);
+                    (host.close_file)(r.file.cast());
                 }
             }
             (host.release_env)();

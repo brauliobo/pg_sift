@@ -1,4 +1,3 @@
-use core::ffi::c_void;
 use sift_abi::{
     HostBuf, HostBufFile, HostMemCtx, HostMemTracker, HostRel, HostXlog, SIFT_BUF_LOCK_EXCLUSIVE,
     SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus,
@@ -17,7 +16,7 @@ struct CAbiXlogTx {
 #[inline]
 pub unsafe fn sift_host_free<T>(ptr: *mut T) {
     unsafe extern "C" {
-        fn sift_host_free(ptr: *mut c_void);
+        fn sift_host_free(ptr: *mut u8);
     }
     unsafe { sift_host_free(ptr.cast()) }
 }
@@ -31,13 +30,13 @@ unsafe extern "C" {
         align: usize,
         zero: bool,
         err: *mut SiftErrBuf,
-    ) -> *mut c_void;
+    ) -> *mut u8;
     pub fn sift_host_realloc(
-        ptr: *mut c_void,
+        ptr: *mut u8,
         tracker: *mut HostMemTracker,
         new_bytes: usize,
         err: *mut SiftErrBuf,
-    ) -> *mut c_void;
+    ) -> *mut u8;
     pub fn sift_host_mem_pressure(tracker: *mut HostMemTracker, exact: bool) -> u8;
     pub fn sift_host_mem_budget_bytes(budget_class: u8, npart: i32, nops: i32) -> usize;
     pub fn sift_host_pin_heap();
@@ -95,13 +94,13 @@ unsafe extern "C" {
     pub fn sift_host_colz_available(alg: u8) -> bool;
     pub fn sift_host_colz_bound(alg: u8, len: usize) -> usize;
     pub fn sift_host_stringinfo_append(
-        si: *mut c_void,
+        si: *mut sift_abi::ffi::CStringInfoData,
         data: *const u8,
         len: usize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_host_stringinfo_reset(si: *mut c_void);
-    pub fn sift_host_stringinfo_len(si: *const c_void) -> i32;
+    pub fn sift_host_stringinfo_reset(si: *mut sift_abi::ffi::CStringInfoData);
+    pub fn sift_host_stringinfo_len(si: *const sift_abi::ffi::CStringInfoData) -> i32;
     pub fn sift_host_limit_get(name: *const core::ffi::c_char, def: i64) -> i64;
     pub fn sift_host_lz4_compress(
         src: *const u8,

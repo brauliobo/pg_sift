@@ -182,7 +182,7 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
     }
 }
 pub(crate) unsafe fn sift_r3_f2_unique_lookup(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     cx: *mut sift_abi::HostMemCtx,
     out: *mut CUniqLookup,
     ok_out: *mut bool,
@@ -200,7 +200,7 @@ pub struct SiftR3F2UniqueInsertArgs {
     pub isnull: *const bool,
     pub heap_tid: *const CItemPointerData,
     pub check: c_int,
-    pub info: *mut c_void,
+    pub info: *mut sift_abi::PgIndexInfo,
     pub out: *mut bool,
 }
 pub unsafe fn sift_r3_f2_unique_insert(

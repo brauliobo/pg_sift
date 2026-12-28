@@ -2,7 +2,7 @@ use super::u2p;
 use crate::plan::host::client::fd_ptr;
 use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::{SiftApArgs, fd_batch, fd_get, fd_set};
+use crate::plan::host::client::{fd_batch, fd_get, fd_set};
 use crate::plan::host::exec;
 use crate::plan::host::fields::*;
 use crate::plan::host::snapshot;
@@ -10,28 +10,19 @@ use crate::plan::host::{inspect, operations, pg};
 use crate::plan::unnest::host::requests;
 use core::ptr;
 use sift_host::SiftError;
-impl requests::PlanFields {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
-        let mut r = self;
-        let mut a = SiftApArgs::default();
-        host_op!(a, unnest_plan, u = [0], p = [r.arg0, r.arg1])?;
-        r.u32s[0] = a.u[0] as u32;
-        Ok(r)
-    }
-}
 impl requests::AllocatePlan {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let mut a = SiftApArgs::default();
-        a.u[0] = 1;
-        a.p[0..4].copy_from_slice(&[r.arg0, r.arg1, r.arg2, r.arg3]);
+        let mut a = crate::plan::host::operations::ApUnnestPlan::default();
+        a.action = 1;
+        a.set_p_slice(0, &[r.arg0, r.arg1, r.arg2, r.arg3]);
         operations::unnest_plan(&mut a)?;
-        r.arg0 = a.p[0];
+        r.arg0 = a.root.cast();
         Ok(r)
     }
 }
 impl requests::PlannerInfo {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let parse = fd_ptr(r.arg0, FD_PLANNERINFO_PARSE);
         let glob = fd_ptr(r.arg0, FD_PLANNERINFO_GLOB);
@@ -58,15 +49,15 @@ impl requests::PlannerInfo {
     }
 }
 impl requests::PlannerRelation {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         match r.i32s[0] {
             0 => {
                 r.arg0 = inspect::simple_rel(r.arg0, i64::from(r.i32s[1]));
             }
             1 => {
-                let a = pg::planner_rte(r.arg0, u64::from(r.u32s[0]))?;
-                r.arg0 = a;
+                let a = pg::planner_rte(r.arg0.cast(), u64::from(r.u32s[0]))?;
+                r.arg0 = a.cast();
             }
             3 => fd_set_ptr(r.arg0, FD_PLANNERINFO_INIT_PLANS, r.arg1),
             _ => {
@@ -78,7 +69,7 @@ impl requests::PlannerRelation {
     }
 }
 impl requests::RelationPaths {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let rid = fd_get(r.arg0, FD_RELOPTINFO_RELID);
         let rok = fd_get(r.arg0, FD_RELOPTINFO_RELOPTKIND);
@@ -110,7 +101,7 @@ impl requests::RelationPaths {
     }
 }
 impl requests::SetRows {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let r = self;
         let bits = r.f64s[0].to_bits();
         fd_set(r.arg0, FD_RELOPTINFO_ROWS, bits);
@@ -119,7 +110,7 @@ impl requests::SetRows {
     }
 }
 impl requests::PathRows {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         if r.i32s[0] != 0 {
             fd_set(r.arg0, FD_PATH_ROWS, r.f64s[0].to_bits());
@@ -136,7 +127,7 @@ impl requests::PathRows {
     }
 }
 impl requests::PathInfo {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let oid = fd_get(r.arg0, FD_INDEXOPTINFO_INDEXOID);
         let nc = fd_get(r.arg0, FD_INDEXOPTINFO_NCOLUMNS);
@@ -151,7 +142,7 @@ impl requests::PathInfo {
     }
 }
 impl requests::PathTarget {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         r.arg0 = if r.arg0.is_null() {
             ptr::null_mut()
@@ -162,17 +153,17 @@ impl requests::PathTarget {
     }
 }
 impl requests::Sources {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let mut a = SiftApArgs::default();
+        let mut a = crate::plan::host::operations::ApUnnestPlan::default();
         host_op!(a, unnest_plan, u = [2], p = [r.arg0, r.arg1])?;
-        r.arg0 = a.p[0];
-        r.i32s[0] = a.i[0] as i32;
+        r.arg0 = a.root.cast();
+        r.i32s[0] = a.kind as i32;
         Ok(r)
     }
 }
 impl requests::SourceInfo {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let s = inspect::source(r.arg0, i64::from(r.i32s[0]));
         let oid = fd_get(s, FD_SIFTAGGRELSOURCE_RELOID);
@@ -185,9 +176,9 @@ impl requests::SourceInfo {
     }
 }
 impl requests::CloseSource {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let r = self;
-        let mut a = SiftApArgs::default();
+        let mut a = crate::plan::host::operations::ApUnnestPlan::default();
         host_op!(
             a,
             unnest_plan,
@@ -199,20 +190,20 @@ impl requests::CloseSource {
     }
 }
 impl requests::JoinPath {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let r = self;
-        let mut a = SiftApArgs::default();
-        a.u[0] = 5;
-        a.p[0..4].copy_from_slice(&[r.arg0, r.arg1, r.arg2, r.arg3]);
-        a.d[0..3].copy_from_slice(&r.f64s[0..3]);
+        let mut a = crate::plan::host::operations::ApUnnestPlan::default();
+        a.action = 5;
+        a.set_p_slice(0, &[r.arg0, r.arg1, r.arg2, r.arg3]);
+        a.set_d_slice(0, &r.f64s[0..3]);
         operations::unnest_plan(&mut a)?;
         Ok(r)
     }
 }
 impl requests::PlanTarget {
-    pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
+    pub fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
-        let mut a = SiftApArgs::default();
+        let mut a = crate::plan::host::operations::ApUnnestPlan::default();
         host_op!(
             a,
             unnest_plan,
@@ -220,16 +211,16 @@ impl requests::PlanTarget {
             p = [r.arg0, r.arg1]
         )?;
         if op == 40 {
-            r.arg0 = a.p[0];
+            r.arg0 = a.root.cast();
         }
-        r.i32s[0] = a.i[0] as i32;
+        r.i32s[0] = a.kind as i32;
         Ok(r)
     }
 }
 impl requests::PlanCosts {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let mut a = SiftApArgs::default();
+        let mut a = crate::plan::host::operations::ApUnnestPlan::default();
         host_op!(
             a,
             unnest_plan,
@@ -237,33 +228,33 @@ impl requests::PlanCosts {
             p = [r.arg0],
             i = [i64::from(r.i32s[0])]
         )?;
-        r.u64s[0] = a.u[0];
-        [r.arg0, r.arg1] = [a.p[0], a.p[1]];
+        r.u64s[0] = a.action;
+        [r.arg0, r.arg1] = [a.root.cast(), a.relation.cast()];
         Ok(r)
     }
 }
 impl requests::PricePlan {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let mut a = SiftApArgs::default();
-        a.u[0] = 9;
-        a.i[0] = i64::from(r.i32s[0]);
-        a.p[0] = r.arg0;
-        a.p[1] = r.arg1;
-        a.u[1] = if r.i32s[0] == 1 {
+        let mut a = crate::plan::host::operations::ApUnnestPlan::default();
+        a.action = 9;
+        a.kind = i64::from(r.i32s[0]);
+        a.root = r.arg0.cast();
+        a.relation = r.arg1.cast();
+        a.expression = if r.i32s[0] == 1 {
             u64::from(r.u32s[1])
         } else {
             u64::from(r.u32s[0])
         };
         host_op!(a, unnest_plan, d = [r.f64s[0], r.f64s[1]])?;
-        r.u64s[0] = a.u[0];
+        r.u64s[0] = a.action;
         Ok(r)
     }
 }
 impl requests::PlanInput {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let mut a = SiftApArgs::default();
+        let mut a = crate::plan::host::operations::ApUnnestPlan::default();
         host_op!(
             a,
             unnest_plan,
@@ -271,54 +262,54 @@ impl requests::PlanInput {
             i = [i64::from(r.i32s[0]), i64::from(r.i32s[1])],
             p = [r.arg0, r.arg1]
         )?;
-        r.arg0 = a.p[0];
-        r.u64s[0] = a.u[0];
+        r.arg0 = a.root.cast();
+        r.u64s[0] = a.action;
         Ok(r)
     }
 }
 impl requests::PlanOutput {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let mut a = SiftApArgs::default();
-        a.u[0] = 11;
-        a.i[0] = i64::from(r.i32s[0]);
-        a.i[1] = i64::from(r.i32s[1]);
-        a.u[1] = u64::from(r.u32s[0]);
-        a.p[0..3].copy_from_slice(&[r.arg0, r.arg1, r.arg2]);
+        let mut a = crate::plan::host::operations::ApUnnestPlan::default();
+        a.action = 11;
+        a.kind = i64::from(r.i32s[0]);
+        a.attribute = i64::from(r.i32s[1]);
+        a.expression = u64::from(r.u32s[0]);
+        a.set_p_slice(0, &[r.arg0, r.arg1, r.arg2]);
         host_op!(a, unnest_plan, d[2] = [r.f64s[2]])?;
-        [r.arg0, r.arg1] = [a.p[0], a.p[1]];
-        r.u64s[0] = a.u[0];
-        r.f64s[..2].copy_from_slice(&a.d[..2]);
+        [r.arg0, r.arg1] = [a.root.cast(), a.relation.cast()];
+        r.u64s[0] = a.action;
+        r.f64s[..2].copy_from_slice(&[a.rows, a.startup]);
         Ok(r)
     }
 }
 impl requests::PlanAction {
-    pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
+    pub fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
-        let mut a = SiftApArgs::default();
-        a.u[0] = 12;
-        a.u[1] = u64::from(op);
-        a.u[2] = u64::from(r.u32s[0]);
-        a.u[3] = u64::from(r.u32s[1]);
-        a.i[0] = i64::from(r.i32s[0]);
-        a.i[1] = i64::from(r.i32s[1]);
-        a.p[0..4].copy_from_slice(&[r.arg0, r.arg1, r.arg2, r.arg3]);
+        let mut a = crate::plan::host::operations::ApUnnestPlan::default();
+        a.action = 12;
+        a.expression = u64::from(op);
+        a.type_id = u64::from(r.u32s[0]);
+        a.flags = u64::from(r.u32s[1]);
+        a.kind = i64::from(r.i32s[0]);
+        a.attribute = i64::from(r.i32s[1]);
+        a.set_p_slice(0, &[r.arg0, r.arg1, r.arg2, r.arg3]);
         operations::unnest_plan(&mut a)?;
-        r.arg0 = a.p[0];
-        r.arg2 = a.p[2];
-        r.u64s[0] = a.u[0];
+        r.arg0 = a.root.cast();
+        r.arg2 = a.input.cast();
+        r.u64s[0] = a.action;
         Ok(r)
     }
 }
 impl requests::SwitchContext {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         r.arg0 = pg::switch(r.arg0);
         Ok(r)
     }
 }
 impl requests::Allocate {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let k = r.i32s[0];
         r.arg0 = match k {
@@ -330,14 +321,14 @@ impl requests::Allocate {
             6 => pg::create_context(r.arg0, r.arg1)?,
             _ => {
                 let settings = snapshot::planner_settings();
-                settings.current_context
+                settings.current_context.cast()
             }
         };
         Ok(r)
     }
 }
 impl requests::Datum {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let k = r.i32s[0];
         match k {
@@ -378,7 +369,7 @@ impl requests::Datum {
     }
 }
 impl requests::Array {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let k = r.i32s[0];
         match k {
@@ -426,7 +417,7 @@ impl requests::Array {
     }
 }
 impl requests::VectorExpr {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         use exec::runtime;
         runtime::vector_expr(&mut r)?;
@@ -434,7 +425,7 @@ impl requests::VectorExpr {
     }
 }
 impl requests::PipeExec {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         use exec::runtime;
         runtime::pipe_exec(&mut r)?;
@@ -442,7 +433,7 @@ impl requests::PipeExec {
     }
 }
 impl requests::TupleExec {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         use exec::runtime;
         runtime::tuple_exec(&mut r)?;
@@ -450,7 +441,7 @@ impl requests::TupleExec {
     }
 }
 impl requests::RecordFunction {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         use exec::runtime;
         runtime::record_function(&mut r)?;
@@ -458,7 +449,7 @@ impl requests::RecordFunction {
     }
 }
 impl requests::JsonValue {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let k = r.i32s[0];
         match k {
@@ -501,7 +492,7 @@ impl requests::JsonValue {
     }
 }
 impl requests::JsonPath {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
+    pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let k = r.i32s[0];
         match k {

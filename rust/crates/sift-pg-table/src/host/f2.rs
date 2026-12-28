@@ -7,8 +7,8 @@ rs_unsafe fn pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
 c_unsafe fn sift_am_oid_is_derived(am: u32) -> bool;
 rs_unsafe fn sift_derived_restore_bases(
     heap: *mut HostRel,
-    base: *mut c_void,
-    changed: *mut c_void,
+    base: *mut sift_abi::HostRel,
+    changed: *mut sift_abi::PgList,
 );
 rs_unsafe fn sift_f2_attr_lossless_str(store: *const c_void, att: *const c_void) -> bool;
 rs_unsafe fn sift_f2_pred_nleaves(
@@ -35,7 +35,7 @@ rs_unsafe fn sift_f2_undecided(
     p: *const SiftColPred,
 ) -> bool;
 rs_unsafe fn sift_f2s_kept(store: *const crate::types::CSiftF2Store, sp: *const c_void, leaf: i32) -> bool;
-rs_unsafe fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bool;
+rs_unsafe fn sift_f2s_lineage_has_consumers(base: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_f2s_pair_types(member: u32, key: u32) -> bool;
 c_unsafe fn sift_preagg_decl_any(decl: *const SiftPreaggDecl) -> bool;
 c_unsafe fn sift_preagg_decl_parse(

@@ -289,20 +289,22 @@ fn keys_grow(v: &SiftBuildViewC) {
         let old_cap = *v.capkeys as usize;
         let cap = old_cap * 2;
         *v.keys_ptr = repalloc_or_alloc(
-            (*v.keys_ptr).cast::<c_void>(),
+            (*v.keys_ptr).cast::<c_void>().cast(),
             size_of::<*mut KeyAccC>() * cap,
         )
         .cast::<*mut KeyAccC>();
         let new_open = repalloc_or_alloc(
-            (*v.open_size_ptr).cast::<c_void>(),
+            (*v.open_size_ptr).cast::<c_void>().cast(),
             size_of::<usize>() * cap,
         )
         .cast::<usize>();
         ptr::write_bytes(new_open.add(old_cap), 0, cap - old_cap);
         *v.open_size_ptr = new_open;
-        let new_l2m =
-            repalloc_or_alloc((*v.l2m_size_ptr).cast::<c_void>(), size_of::<usize>() * cap)
-                .cast::<usize>();
+        let new_l2m = repalloc_or_alloc(
+            (*v.l2m_size_ptr).cast::<c_void>().cast(),
+            size_of::<usize>() * cap,
+        )
+        .cast::<usize>();
         ptr::write_bytes(new_l2m.add(old_cap), 0, cap - old_cap);
         *v.l2m_size_ptr = new_l2m;
         sift_mheap_grow(v.open, cap as u32, new_open);

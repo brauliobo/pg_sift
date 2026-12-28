@@ -135,17 +135,6 @@ sift_pg_base::from_zeros!(CSiftCompactCut);
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftCompactCut>() == 40);
 #[cfg(feature = "host-pg")]
-/// C-ABI prefix mirror of `SiftF2HostOps` (`src/col/f2/part/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2HostOpsPrefix {
-    pub host_kind: c_int,
-    pub am_kind: c_int,
-    pub base_compat_flags: u64,
-    pub hot_tier: bool,
-    pub _pad0: [u8; 7],
-}
-#[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types::CSiftF2PartPin;
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2PartPin>() == 720);
@@ -187,7 +176,7 @@ const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2Rel>() == 312);
 pub struct CSiftF2Store {
     pub relid: u32,
     pub locator: CRelFileLocator,
-    pub host: *const crate::types::CSiftF2HostOpsPrefix,
+    pub host: *const crate::leaf::CSiftF2HostOps,
     pub cx: *mut HostMemCtx,
     pub row_cx: *mut HostMemCtx,
     pub opts: crate::types::CSiftF2StoreOpts,
@@ -399,3 +388,13 @@ pub struct CSiftColDeltaGranMap {
 sift_pg_base::from_zeros!(CSiftColDeltaGranMap);
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftColDeltaGranMap>() == 40);
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftF2HostOpsPrefix {
+    pub host_kind: core::ffi::c_int,
+    pub am_kind: core::ffi::c_int,
+    pub base_compat_flags: u64,
+    pub hot_tier: bool,
+    pub _pad0: [u8; 7],
+}

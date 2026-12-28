@@ -598,7 +598,7 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
             cells: 0,
             full: false,
         });
-        Box::into_raw(batch).cast::<c_void>()
+        Box::into_raw(batch).cast()
     }
 }
 pub unsafe fn sift_two_stream_outer_free(b: *mut StreamOuterBatchState) {
@@ -743,34 +743,21 @@ pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
         if st.meta.has_spine && !st.spine_matched.is_empty() {
             two_outer_mark_spine(st.plan_ptr.cast(), &st.spine_matched);
         }
-        for seg in &st.segs[..st.sealed] {
-            crate::try_status!(two_outer_emit_table(
+        let mut emit = |groups, acc, cells, values| {
+            two_outer_emit_table(
                 scratch,
-                fold,
+                fold.cast(),
                 st.plan_ptr.cast(),
-                codes,
-                &seg.groups,
-                &seg.acc,
-                TwoOuterEmitTableArgs {
-                    cells: seg.cells,
-                    values: &seg.values,
-                    err
-                }
-            ));
+                codes.cast(),
+                groups,
+                acc,
+                TwoOuterEmitTableArgs { cells, values, err },
+            )
+        };
+        for seg in &st.segs[..st.sealed] {
+            crate::try_status!(emit(&seg.groups, &seg.acc, seg.cells, &seg.values));
         }
-        crate::try_status!(two_outer_emit_table(
-            scratch,
-            fold,
-            st.plan_ptr.cast(),
-            codes,
-            &st.groups,
-            &st.acc,
-            TwoOuterEmitTableArgs {
-                cells: st.cells,
-                values: &st.values,
-                err
-            }
-        ));
+        crate::try_status!(emit(&st.groups, &st.acc, st.cells, &st.values));
         *ok_out = true;
         SiftStatus::Ok
     }

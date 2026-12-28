@@ -46,7 +46,7 @@ fn am_beginscan_impl(
         let mut slot = core::ptr::null_mut();
         if let Err(e) = host_result!(bm25a_rs_own_try(
             parent_cx,
-            raw.cast::<c_void>(),
+            raw.cast(),
             drop_am_scan_state,
             &mut slot
         )) {
@@ -56,9 +56,7 @@ fn am_beginscan_impl(
         }
         (*raw).own_slot = slot.cast();
         let mut scan = core::ptr::null_mut();
-        if let Err(e) =
-            bm25a_am_scan_alloc_try(index, nkeys, norderbys, raw.cast::<c_void>(), &mut scan)
-        {
+        if let Err(e) = bm25a_am_scan_alloc_try(index, nkeys, norderbys, raw.cast(), &mut scan) {
             bm25a_rs_owned_drop(slot.cast());
             bm25a_mcxt_delete(cxt);
             return Err(e);
@@ -66,7 +64,10 @@ fn am_beginscan_impl(
         Ok(scan)
     }
 }
-fn am_rescan_impl(scan: *mut c_void, keys: *const c_void) -> Result<(), SiftError> {
+fn am_rescan_impl(
+    scan: *mut sift_abi::HostIndexScan,
+    keys: *const c_void,
+) -> Result<(), SiftError> {
     unsafe {
         let so = &mut *(bm25a_am_scan_opaque(scan).cast::<AmScanState>());
         bm25a_am_scan_copy_keys(scan, keys);
@@ -77,7 +78,7 @@ fn am_rescan_impl(scan: *mut c_void, keys: *const c_void) -> Result<(), SiftErro
         Ok(())
     }
 }
-fn am_gettuple_impl(scan: *mut c_void) -> Result<bool, SiftError> {
+fn am_gettuple_impl(scan: *mut sift_abi::HostIndexScan) -> Result<bool, SiftError> {
     unsafe {
         let so = &mut *(bm25a_am_scan_opaque(scan).cast::<AmScanState>());
         if !so.probed {
@@ -102,7 +103,11 @@ fn am_gettuple_impl(scan: *mut c_void) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-fn add_tbm_page(tbm: *mut c_void, pm: &CSiftPageMatch, recheck: bool) -> Result<i64, SiftError> {
+fn add_tbm_page(
+    tbm: *mut sift_abi::handles::TIDBitmap,
+    pm: &CSiftPageMatch,
+    recheck: bool,
+) -> Result<i64, SiftError> {
     let mut offs = [0u16; SIFT_OFFMASK_WORDS * 64];
     let mut n = 0usize;
     for wd in 0..SIFT_OFFMASK_WORDS {
@@ -119,7 +124,7 @@ fn add_tbm_page(tbm: *mut c_void, pm: &CSiftPageMatch, recheck: bool) -> Result<
     }?;
     Ok(n as i64)
 }
-fn add_all_pages(heap_oid: u32, tbm: *mut c_void) -> Result<i64, SiftError> {
+fn add_all_pages(heap_oid: u32, tbm: *mut sift_abi::handles::TIDBitmap) -> Result<i64, SiftError> {
     unsafe {
         let mut heap = core::ptr::null_mut();
         (table_open_rs(heap_oid, false, &mut heap))?;
@@ -135,7 +140,10 @@ fn add_all_pages(heap_oid: u32, tbm: *mut c_void) -> Result<i64, SiftError> {
         res
     }
 }
-fn am_getbitmap_impl(scan: *mut c_void, tbm: *mut c_void) -> Result<i64, SiftError> {
+fn am_getbitmap_impl(
+    scan: *mut sift_abi::HostIndexScan,
+    tbm: *mut sift_abi::handles::TIDBitmap,
+) -> Result<i64, SiftError> {
     unsafe {
         let so = &mut *(bm25a_am_scan_opaque(scan).cast::<AmScanState>());
         let began = bm25a_now_us();
@@ -214,37 +222,45 @@ fn am_getbitmap_impl(scan: *mut c_void, tbm: *mut c_void) -> Result<i64, SiftErr
         res
     }
 }
-fn am_endscan_impl(scan: *mut c_void) -> Result<(), SiftError> {
+fn am_endscan_impl(scan: *mut sift_abi::HostIndexScan) -> Result<(), SiftError> {
+    let so = unsafe { &mut *(bm25a_am_scan_opaque(scan).cast::<AmScanState>()) };
+    let cxt = so.cxt;
+    let slot = so.own_slot;
     unsafe {
-        let so = &mut *(bm25a_am_scan_opaque(scan).cast::<AmScanState>());
-        let (cxt, slot) = (so.cxt, so.own_slot);
-        bm25a_rs_owned_drop(slot);
+        bm25a_rs_owned_drop(slot.cast());
         bm25a_mcxt_delete(cxt);
-        Ok(())
     }
+    Ok(())
 }
 pub unsafe extern "C" fn sift_ambeginscan(
     index: *mut sift_abi::HostRel,
     nkeys: c_int,
     norderbys: c_int,
-) -> *mut c_void {
-    pg_call(index, || am_beginscan_impl(index, nkeys, norderbys))
+) -> *mut sift_abi::HostIndexScan {
+    pg_call(index, || am_beginscan_impl(index, nkeys, norderbys)).cast()
 }
 pub unsafe extern "C" fn sift_amrescan(
-    scan: *mut c_void,
-    keys: *const c_void,
+    scan: *mut sift_abi::HostIndexScan,
+    keys: *const sift_abi::handles::ScanKeyData,
     _nkeys: c_int,
-    _orderbys: *const c_void,
+    _orderbys: *const sift_abi::handles::ScanKeyData,
     _norderbys: c_int,
 ) {
-    pg_call(core::ptr::null_mut(), || am_rescan_impl(scan, keys));
+    pg_call(core::ptr::null_mut(), || {
+        am_rescan_impl(scan.cast(), keys.cast())
+    });
 }
-pub unsafe extern "C" fn sift_amgettuple(scan: *mut c_void, _dir: c_int) -> bool {
-    pg_call(core::ptr::null_mut(), || am_gettuple_impl(scan))
+pub unsafe extern "C" fn sift_amgettuple(scan: *mut sift_abi::HostIndexScan, _dir: c_int) -> bool {
+    pg_call(core::ptr::null_mut(), || am_gettuple_impl(scan.cast()))
 }
-pub unsafe extern "C" fn sift_amgetbitmap(scan: *mut c_void, tbm: *mut c_void) -> i64 {
-    pg_call(core::ptr::null_mut(), || am_getbitmap_impl(scan, tbm))
+pub unsafe extern "C" fn sift_amgetbitmap(
+    scan: *mut sift_abi::HostIndexScan,
+    tbm: *mut sift_abi::handles::TIDBitmap,
+) -> i64 {
+    pg_call(core::ptr::null_mut(), || {
+        am_getbitmap_impl(scan.cast(), tbm)
+    })
 }
-pub unsafe extern "C" fn sift_amendscan(scan: *mut c_void) {
-    pg_call(core::ptr::null_mut(), || am_endscan_impl(scan));
+pub unsafe extern "C" fn sift_amendscan(scan: *mut sift_abi::HostIndexScan) {
+    pg_call(core::ptr::null_mut(), || am_endscan_impl(scan.cast()));
 }

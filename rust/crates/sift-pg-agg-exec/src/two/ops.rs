@@ -8,11 +8,11 @@ use crate::abi::pg_sys::{
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::host::{
-    sift_agg_force_price, sift_agg_group_finish, sift_agg_group_free, sift_genkey_supported,
+    sift_agg_force_price, sift_agg_group_exprs_of, sift_agg_group_finish, sift_agg_group_free,
+    sift_agg_group_spill_cost, sift_agg_kind_takes, sift_agg_plan_base_relids,
+    sift_agg_two_dim_cost, sift_agg_two_shared_savings, sift_genkey_supported,
     sift_store_ops_for_oid,
 };
-use crate::host::{sift_agg_group_exprs_of, sift_agg_group_spill_cost, sift_agg_kind_takes};
-use crate::host::{sift_agg_plan_base_relids, sift_agg_two_dim_cost, sift_agg_two_shared_savings};
 use crate::pg::externs::list_free;
 use crate::shared::externs::{
     add_column_to_pathtarget, create_empty_pathtarget, get_opfamily_proc, lappend_oid,
@@ -26,19 +26,19 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::sys::pg_layout;
 unsafe extern "C" {
-    pub fn ExecStoreAllNullTuple(slot: *mut sift_abi::HostSlot) -> *mut c_void;
+    pub fn ExecStoreAllNullTuple(slot: *mut sift_abi::HostSlot) -> *mut sift_abi::HostSlot;
     pub fn get_collation_isdeterministic(collid: u32) -> bool;
     pub fn func_parallel(funcid: u32) -> core::ffi::c_char;
     fn get_op_hash_functions(opno: u32, lhs: *mut u32, rhs: *mut u32) -> bool;
     fn create_subqueryscan_path(
         root: *mut sift_abi::HostPlannerInfo,
-        rel: *mut c_void,
-        subpath: *mut c_void,
+        rel: *mut sift_abi::HostRelOptInfo,
+        subpath: *mut sift_abi::handles::Path,
         trivial_pathtarget: bool,
-        pathkeys: *mut c_void,
+        pathkeys: *mut sift_abi::PgList,
         req_outer: *mut c_void,
     ) -> *mut c_void;
-    fn makeInteger(i: c_int) -> *mut c_void;
+    fn makeInteger(i: c_int) -> *mut sift_abi::handles::Integer;
     fn list_make5_impl(
         t: c_int,
         d1: *mut c_void,
@@ -50,7 +50,7 @@ unsafe extern "C" {
     fn sift_add_path(rel: *mut c_void, path: *mut c_void);
     static sift_agg_two_path_methods: c_void;
 }
-unsafe fn path_rows_get(path: *const c_void) -> f64 {
+unsafe fn path_rows_get(path: *const sift_abi::PgNode) -> f64 {
     unsafe {
         path.cast::<u8>()
             .add(pg_layout().path_rows)
@@ -58,7 +58,7 @@ unsafe fn path_rows_get(path: *const c_void) -> f64 {
             .read()
     }
 }
-unsafe fn path_rows_set(path: *mut c_void, rows: f64) {
+unsafe fn path_rows_set(path: *mut sift_abi::PgNode, rows: f64) {
     unsafe {
         path.cast::<u8>()
             .add(pg_layout().path_rows)
@@ -66,7 +66,7 @@ unsafe fn path_rows_set(path: *mut c_void, rows: f64) {
             .write(rows)
     };
 }
-unsafe fn path_total_get(path: *const c_void) -> f64 {
+unsafe fn path_total_get(path: *const sift_abi::PgNode) -> f64 {
     unsafe {
         path.cast::<u8>()
             .add(pg_layout().path_total)
@@ -74,7 +74,7 @@ unsafe fn path_total_get(path: *const c_void) -> f64 {
             .read()
     }
 }
-unsafe fn path_target_set(path: *mut c_void, pt: *mut c_void) {
+unsafe fn path_target_set(path: *mut sift_abi::PgNode, pt: *mut c_void) {
     unsafe {
         path.cast::<u8>()
             .add(pg_layout().path_target)
@@ -82,7 +82,7 @@ unsafe fn path_target_set(path: *mut c_void, pt: *mut c_void) {
             .write(pt)
     };
 }
-unsafe fn path_safe_set(path: *mut c_void, safe: bool) {
+unsafe fn path_safe_set(path: *mut sift_abi::PgNode, safe: bool) {
     unsafe {
         path.cast::<u8>()
             .add(pg_layout().path_safe)
@@ -111,7 +111,7 @@ fn preagg_share(
     };
     unsafe {
         let f: unsafe extern "C" fn(*const CSiftAggSpec) -> f64 =
-            crate::abi::pg_leaves::fn_ptr(ops.stored_share);
+            crate::abi::pg_leaves::fn_ptr(ops.stored_share.cast());
         c_try(|| f(spec))
     }
 }
@@ -126,7 +126,7 @@ fn read_cost(
     };
     unsafe {
         let f: unsafe extern "C" fn(*const CSiftAggSpec, f64, f64, *mut u32) -> f64 =
-            crate::abi::pg_leaves::fn_ptr(ops.stored_read_cost);
+            crate::abi::pg_leaves::fn_ptr(ops.stored_read_cost.cast());
         let mut oid = 0;
         let cost = c_try(|| f(spec, rows, share, &mut oid))?;
         Ok((cost, oid))
@@ -150,7 +150,7 @@ pub(super) unsafe fn list_contains(
 ) -> Result<bool, SiftError> {
     unsafe { c_try(|| list_member(list, item)) }
 }
-pub(super) unsafe fn contains_vars(expr: *mut c_void) -> Result<bool, SiftError> {
+pub(super) unsafe fn contains_vars(expr: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     unsafe {
         Ok(
             !c_try(|| pull_var_clause(expr.cast(), pg_layout().pvc_recurse_placeholders))?
@@ -159,19 +159,19 @@ pub(super) unsafe fn contains_vars(expr: *mut c_void) -> Result<bool, SiftError>
     }
 }
 pub(super) unsafe fn spine_expr_ok(
-    spec: *mut c_void,
+    spec: *mut CSiftAggSpec,
     key_index: i64,
-    expr: *mut c_void,
+    expr: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     unsafe {
         use crate::abi::pg_leaves::{list_len, list_nth_ptr, node_fields};
         unsafe extern "C" {
-            fn contain_agg_clause(clause: *mut c_void) -> bool;
-            fn contain_window_function(clause: *mut c_void) -> bool;
+            fn contain_agg_clause(clause: *mut sift_abi::PgNode) -> bool;
+            fn contain_window_function(clause: *mut sift_abi::PgNode) -> bool;
         }
         let e = expr;
         let sp = &*spec.cast::<CSiftAggSpec>();
-        let k = key_index as i32;
+        let k = key_index as c_int;
         let has_bin = (0..(sp.nbins as usize)).any(|b| sp.bin[b].key == k);
         let mut ok = !e.is_null() && !has_bin;
         if ok {
@@ -186,7 +186,7 @@ pub(super) unsafe fn spine_expr_ok(
             ok = !vars.is_null();
             for i in 0..list_len(vars) {
                 let f = node_fields(0, list_nth_ptr(vars, i))?;
-                if f[0] as i32 != pg_layout().outer_var || f[2] != 0 || (f[1] as i64) < 1 {
+                if f[0] as c_int != pg_layout().outer_var || f[2] != 0 || (f[1] as i64) < 1 {
                     ok = false;
                 }
             }
@@ -194,13 +194,13 @@ pub(super) unsafe fn spine_expr_ok(
             ok = ok
                 && !c_try(|| contain_agg_clause(e))?
                 && !c_try(|| contain_window_function(e))?
-                && c_try(|| crate::host::agg_node_quiet(e))?;
+                && c_try(|| crate::host::agg_node_quiet(e.cast()))?;
         }
         Ok(ok)
     }
 }
 pub(super) unsafe fn dimension_info(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     dimension: *mut sift_abi::HostRelOptInfo,
 ) -> Result<(bool, f64, i64, i64, *mut sift_abi::PgBitmapset, *mut c_void), SiftError> {
     unsafe {
@@ -214,11 +214,11 @@ pub(super) unsafe fn dimension_info(
         let dp = crate::host::dimension_path(root.cast(), dr.cast())?;
         let lat = node_fields(18, dr.cast())?[3];
         relids = c_try(|| sift_agg_plan_base_relids(root, dr))?.cast();
-        cheapest = dp;
-        let ok = !dp.is_null() && lat == 0 && node_fields(15, dp)?[3] == 0;
+        cheapest = dp.cast();
+        let ok = !dp.is_null() && lat == 0 && node_fields(15, dp.cast())?[3] == 0;
         if ok {
-            let f15 = node_fields(15, dp)?;
-            let f16 = node_fields(16, dp)?;
+            let f15 = node_fields(15, dp.cast())?;
+            let f16 = node_fields(16, dp.cast())?;
             dimension_rows = f64::from_bits(f15[5]);
             dimension_width = f16[1] as i64;
             columns = i64::from(list_len(u64_p(f16[2])));
@@ -233,26 +233,26 @@ pub(super) unsafe fn dimension_info(
         ))
     }
 }
-pub(super) unsafe fn path_costs(path: *const c_void) -> (f64, f64) {
+pub(super) unsafe fn path_costs(path: *const sift_abi::PgNode) -> (f64, f64) {
     unsafe { (path_rows_get(path), path_total_get(path)) }
 }
 pub(super) unsafe fn subquery_path(
     root: *mut sift_abi::HostPlannerInfo,
-    relation: *mut c_void,
-    path: *mut c_void,
+    relation: *mut sift_abi::HostRelOptInfo,
+    path: *mut sift_abi::PgNode,
     subroot: *mut c_void,
     vars: *mut sift_abi::PgList,
     column_count: i64,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         use crate::abi::pg_leaves::{list_len, list_nth_ptr, node_fields, u64_p};
-        let ptl = u64_p::<c_void>(node_fields(21, subroot)?[1]);
-        let trivial = list_len(ptl.cast()) == column_count as i32;
+        let ptl = u64_p::<c_void>(node_fields(21, subroot.cast_const().cast())?[1]);
+        let trivial = list_len(ptl.cast()) == column_count as c_int;
         let sp = c_try(|| {
             create_subqueryscan_path(
                 root,
                 relation,
-                path,
+                path.cast(),
                 trivial,
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -261,24 +261,27 @@ pub(super) unsafe fn subquery_path(
         let pt = c_try(|| create_empty_pathtarget())?;
         for i in 0..list_len(vars) {
             let v = list_nth_ptr(vars, i);
-            c_try(|| add_column_to_pathtarget(pt, v.cast(), 0))?;
+            c_try(|| add_column_to_pathtarget(pt.cast(), v.cast(), 0))?;
         }
-        c_try(|| set_pathtarget_cost_width(root, pt))?;
-        path_target_set(sp, pt);
-        path_rows_set(sp, path_rows_get(path));
+        c_try(|| set_pathtarget_cost_width(root, pt.cast()))?;
+        path_target_set(sp.cast(), pt);
+        path_rows_set(sp.cast(), path_rows_get(path));
         Ok(sp)
     }
 }
-pub(super) fn group_index(root: *mut c_void, sort_ref: u64) -> Result<i64, SiftError> {
+pub(super) fn group_index(
+    root: *mut sift_abi::HostPlannerInfo,
+    sort_ref: u64,
+) -> Result<i64, SiftError> {
     use crate::abi::pg_leaves::{node_fields, u64_p};
-    let pgc = u64_p::<c_void>(node_fields(21, root)?[0]);
+    let pgc = u64_p::<c_void>(node_fields(21, root.cast())?[0]);
     Ok(i64::from(group_position(pgc, sort_ref as u32)?))
 }
 pub(super) fn group_position(pgc: *mut c_void, sort_ref: u32) -> Result<c_int, SiftError> {
     use crate::abi::pg_leaves::{list_len, list_nth_ptr};
     for idx in 0..list_len(pgc.cast()) {
         let sgc = list_nth_ptr(pgc.cast(), idx);
-        if crate::host::group_sort_ref(sgc)? == sort_ref {
+        if crate::host::group_sort_ref(sgc.cast())? == sort_ref {
             return Ok(idx);
         }
     }
@@ -291,16 +294,17 @@ pub(super) unsafe fn cheapest_cost(
     unsafe {
         use crate::abi::pg_leaves::{list_len, list_nth_ptr, node_fields, u64_p};
         c_try(|| {
-            crate::host::sift_agg_price_distinct_sorts(root, output_rel);
+            crate::host::sift_agg_price_distinct_sorts(root, output_rel.cast());
         })?;
-        let pl = u64_p::<c_void>(node_fields(18, output_rel)?[2]);
-        let (mut c, mut g) = (-1.0f64, 1.0f64);
+        let pl = u64_p::<c_void>(node_fields(18, output_rel.cast_const().cast())?[2]);
+        let mut c = -1.0f64;
+        let mut g = 1.0f64;
         for idx in 0..list_len(pl.cast()) {
             let p = list_nth_ptr(pl.cast(), idx);
-            let tc = path_total_get(p);
+            let tc = path_total_get(p.cast());
             if c < 0.0 || tc < c {
                 c = tc;
-                g = path_rows_get(p);
+                g = path_rows_get(p.cast());
             }
         }
         Ok((c, g))
@@ -342,14 +346,14 @@ pub(super) unsafe fn inspect_path(
         use crate::host::{sift_agg_group_methods, sift_agg_spec_unpack};
         let mut p = arm_path;
         if !p.is_null() && fast_tag(opaque(p)) == 16 {
-            p = u64_p(node_fields(16, p)?[3]);
+            p = u64_p(node_fields(16, p.cast_const().cast())?[3]);
         }
         if !p.is_null() && fast_tag(opaque(p)) == 17 {
-            p = u64_p(node_fields(16, p)?[3]);
+            p = u64_p(node_fields(16, p.cast_const().cast())?[3]);
         }
         let is_cp = !p.is_null() && fast_tag(opaque(p)) == 15;
         let (methods, cpriv) = if is_cp {
-            let f = node_fields(16, p)?;
+            let f = node_fields(16, p.cast_const().cast())?;
             (u64_p::<c_void>(f[3]), u64_p::<c_void>(f[5]))
         } else {
             (ptr::null_mut(), ptr::null_mut())
@@ -382,7 +386,9 @@ pub(super) unsafe fn inspect_path(
                         );
                         if !rt.keys.is_null() && rt.summary_oid != 0 {
                             let f: unsafe extern "C" fn(*const CSiftAggSpec) -> bool =
-                                crate::abi::pg_leaves::fn_ptr((*(*ops).jsonb).two_scope_eligible);
+                                crate::abi::pg_leaves::fn_ptr(
+                                    (*(*ops).jsonb).two_scope_eligible.cast(),
+                                );
                             c_try(|| f(is))?
                         } else {
                             false
@@ -399,7 +405,7 @@ pub(super) unsafe fn inspect_path(
                     && !(*(*ops).preagg).keeps_cubes.is_null()
                 {
                     let f: unsafe extern "C" fn(u32, bool) -> bool =
-                        crate::abi::pg_leaves::fn_ptr((*(*ops).preagg).keeps_cubes);
+                        crate::abi::pg_leaves::fn_ptr((*(*ops).preagg).keeps_cubes.cast());
                     c_try(|| f(is_r.relid, is_r.is_table))?
                 } else {
                     false
@@ -459,13 +465,13 @@ pub(super) unsafe fn stream_specs(specs: &[*const CSiftAggSpec]) -> Result<bool,
             return Ok(false);
         };
         let f: unsafe extern "C" fn(*const *const CSiftAggSpec, c_int) -> bool =
-            crate::abi::pg_leaves::fn_ptr(json.two_stream_specs);
-        c_try(|| f(specs.as_ptr(), specs.len() as i32))
+            crate::abi::pg_leaves::fn_ptr(json.two_stream_specs.cast());
+        c_try(|| f(specs.as_ptr(), specs.len() as c_int))
     }
 }
 pub(super) unsafe fn add_target(
     tl_ptr: &mut *mut sift_abi::PgList,
-    expr: *mut c_void,
+    expr: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     unsafe {
         let resno = (crate::abi::pg_leaves::list_len(*tl_ptr) + 1) as i16;
@@ -502,7 +508,7 @@ pub(super) unsafe fn dimension_cost(
         let savings: f64;
         let dimension_cost: f64;
         let input_rows: u64;
-        let r = crate::abi::pg_leaves::node_fields(17, input)?;
+        let r = crate::abi::pg_leaves::node_fields(17, input.cast_const().cast())?;
         savings = c_try(|| sift_agg_two_shared_savings(arms.cast()))?;
         dimension_cost = c_try(|| sift_agg_two_dim_cost(arms.cast()))?;
         input_rows = r[5];
@@ -540,7 +546,7 @@ pub(super) unsafe fn fold_cost(
         let hsel = if having.is_null() {
             1.0
         } else {
-            c_try(|| crate::host::sift_agg_quals_sel(t.root, having, 0))?
+            c_try(|| crate::host::sift_agg_quals_sel(t.root, having.cast(), 0))?
         };
         let denom = if having.is_null() {
             1.0
@@ -618,13 +624,21 @@ pub(super) unsafe fn build_path(
         let labels = super::labels::sift_two_labels(t)?;
         let sort_l = if sorted { t.sort } else { ptr::null_mut() };
         let mi = c_try(|| makeInteger(single_id))?;
-        let mut rest =
-            c_try(|| list_make5_impl(pg_layout().t_list, labels.cast(), sort_l, spine, mi, dims))?;
+        let mut rest = c_try(|| {
+            list_make5_impl(
+                pg_layout().t_list,
+                labels.cast(),
+                sort_l.cast(),
+                spine,
+                mi.cast(),
+                dims,
+            )
+        })?;
         rest = c_try(|| lappend(rest, arm_ids.cast()))?;
         rest = c_try(|| lappend(rest, stored_arms.cast()))?;
         let pk = if sorted {
             let ptl = u64_p::<c_void>(node_fields(21, t.root.cast())?[1]);
-            c_try(|| make_pathkeys_for_sortclauses(t.root, t.sort_clauses, ptl))?
+            c_try(|| make_pathkeys_for_sortclauses(t.root, t.sort_clauses, ptl.cast()))?
         } else {
             ptr::null_mut()
         };
@@ -632,7 +646,7 @@ pub(super) unsafe fn build_path(
         let priv_l = c_try(|| {
             list_make5_impl(
                 pg_layout().t_list,
-                packed,
+                packed.cast(),
                 t.scan_tlist.cast(),
                 having,
                 t.inputs.cast(),
@@ -642,7 +656,7 @@ pub(super) unsafe fn build_path(
         let cp = c_try(|| {
             crate::host::sift_agg_make_path(
                 output_rel.cast(),
-                &raw const sift_agg_two_path_methods,
+                (&raw const sift_agg_two_path_methods).cast(),
                 startup,
                 total,
                 groups,
@@ -651,12 +665,12 @@ pub(super) unsafe fn build_path(
                 arms,
             )
         })?;
-        path_safe_set(cp, parallel_safe);
-        Ok(cp)
+        path_safe_set(cp.cast(), parallel_safe);
+        Ok(cp.cast())
     }
 }
 pub(super) unsafe fn group_expressions(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     output_rel: *mut c_void,
     having: *mut c_void,
 ) -> Result<(*mut sift_abi::PgList, *mut c_void), SiftError> {
@@ -664,7 +678,7 @@ pub(super) unsafe fn group_expressions(
         let group_exprs: *mut sift_abi::PgList;
         let aggregate_exprs: *mut c_void;
         use crate::abi::pg_leaves::{node_fields, u64_p};
-        let exprs = u64_p::<c_void>(node_fields(18, output_rel)?[1]);
+        let exprs = u64_p::<c_void>(node_fields(18, output_rel.cast_const().cast())?[1]);
         group_exprs = c_try(|| sift_agg_group_exprs_of(root))?.cast();
         aggregate_exprs =
             c_try(|| crate::abi::pg_sys::list_concat_copy(exprs.cast(), having.cast()))?.cast();
@@ -680,10 +694,10 @@ pub(super) unsafe fn submit_path(
 ) -> Result<(), SiftError> {
     unsafe {
         if !best.is_null() {
-            let cost = path_total_get(best);
+            let cost = path_total_get(best.cast());
             c_try(|| {
                 sift_agg_arm_priced(ARM_NAME_TWO_LEVEL, cost, normal);
-                sift_agg_force_price(best);
+                sift_agg_force_price(best.cast());
                 sift_add_path(output_rel, best);
             })?;
         } else if !reason.is_null() {

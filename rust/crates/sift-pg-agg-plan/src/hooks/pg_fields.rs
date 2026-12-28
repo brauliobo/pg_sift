@@ -7,11 +7,11 @@ pub fn length(list: *const PgList) -> u64 {
     list_length(list)
 }
 #[inline]
-pub fn nth(list: *const PgList, index: i64) -> *mut c_void {
-    list_ptr(list, index).cast::<c_void>()
+pub fn nth(list: *const PgList, index: i64) -> *mut sift_abi::PgNode {
+    list_ptr(list, index).cast::<c_void>().cast()
 }
 #[inline]
-pub fn strip(node: *const PgNode) -> *mut c_void {
+pub fn strip(node: *const PgNode) -> *mut sift_abi::PgNode {
     node_tags(node.cast(), true).4
 }
 #[inline]
@@ -59,11 +59,13 @@ pub fn op_collation(node: *const PgNode) -> u64 {
     (unsafe { sift_pg_sys::pg_op_inputcollid(node.cast()) }) as u64
 }
 #[inline]
-pub fn func_args(node: *const PgNode) -> *mut c_void {
+pub fn func_args(node: *const PgNode) -> *mut sift_abi::PgNode {
     if node.is_null() {
         return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_func_args(node.cast()) }).cast::<c_void>()
+    (unsafe { sift_pg_sys::pg_func_args(node.cast()) })
+        .cast::<c_void>()
+        .cast()
 }
 #[inline]
 pub fn func_collation(node: *const PgNode) -> u64 {
@@ -80,18 +82,22 @@ pub fn result_type(node: *const PgNode) -> u64 {
     (unsafe { sift_pg_sys::pg_func_resulttype(node.cast()) }) as u64
 }
 #[inline]
-pub fn agg_args(node: *const PgNode) -> *mut c_void {
+pub fn agg_args(node: *const PgNode) -> *mut sift_abi::PgNode {
     if node.is_null() {
         return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_agg_args(node.cast()) }).cast::<c_void>()
+    (unsafe { sift_pg_sys::pg_agg_args(node.cast()) })
+        .cast::<c_void>()
+        .cast()
 }
 #[inline]
-pub fn agg_filter(node: *const PgNode) -> *mut c_void {
+pub fn agg_filter(node: *const PgNode) -> *mut sift_abi::PgNode {
     if node.is_null() {
         return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_agg_filter(node.cast()) }).cast::<c_void>()
+    (unsafe { sift_pg_sys::pg_agg_filter(node.cast()) })
+        .cast::<c_void>()
+        .cast()
 }
 #[inline]
 pub fn target_expr(node: *const PgNode) -> *mut PgNode {
@@ -108,11 +114,13 @@ pub fn rtable(node: *const PgNode) -> *mut PgList {
     ((unsafe { sift_pg_sys::pg_query_rtable(node.cast()) }).cast::<c_void>()).cast::<PgList>()
 }
 #[inline]
-pub fn targets(node: *const PgNode) -> *mut c_void {
+pub fn targets(node: *const PgNode) -> *mut sift_abi::PgNode {
     if node.is_null() {
         return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_query_target_list(node.cast()) }).cast::<c_void>()
+    (unsafe { sift_pg_sys::pg_query_target_list(node.cast()) })
+        .cast::<c_void>()
+        .cast()
 }
 #[inline]
 pub fn windows(node: *const PgNode) -> *mut PgList {
@@ -122,11 +130,13 @@ pub fn windows(node: *const PgNode) -> *mut PgList {
     unsafe { sift_pg_sys::pg_query_window_clause(node.cast()) }.cast()
 }
 #[inline]
-pub fn distinct(node: *const PgNode) -> *mut c_void {
+pub fn distinct(node: *const PgNode) -> *mut sift_abi::PgNode {
     if node.is_null() {
         return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_query_distinct_clause(node.cast()) }).cast::<c_void>()
+    (unsafe { sift_pg_sys::pg_query_distinct_clause(node.cast()) })
+        .cast::<c_void>()
+        .cast()
 }
 #[inline]
 pub fn sort(node: *const PgNode) -> *mut PgList {
@@ -150,7 +160,7 @@ pub fn limit(node: *const PgNode) -> *mut PgNode {
     unsafe { sift_pg_sys::pg_query_limit_count(node.cast()) }.cast()
 }
 #[inline]
-pub fn rte(node: *const PgNode, other: u32) -> *mut c_void {
+pub fn rte(node: *const PgNode, other: u32) -> *mut sift_abi::PgNode {
     if node.is_null() {
         return ptr::null_mut();
     }
@@ -159,6 +169,7 @@ pub fn rte(node: *const PgNode, other: u32) -> *mut c_void {
         i64::from(other) - 1,
     )
     .cast::<c_void>()
+    .cast()
 }
 #[inline]
 pub fn relid(node: *const PgNode) -> u64 {
@@ -168,11 +179,13 @@ pub fn relid(node: *const PgNode) -> u64 {
     (unsafe { sift_pg_sys::pg_rte_relid(node.cast()) }) as u64
 }
 #[inline]
-pub fn subquery(node: *const PgNode) -> *mut c_void {
+pub fn subquery(node: *const PgNode) -> *mut sift_abi::PgNode {
     if node.is_null() {
         return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_rte_subquery_ptr(node.cast()) }).cast::<c_void>()
+    (unsafe { sift_pg_sys::pg_rte_subquery_ptr(node.cast()) })
+        .cast::<c_void>()
+        .cast()
 }
 #[inline]
 pub fn var_info(node: *const PgNode) -> u64 {

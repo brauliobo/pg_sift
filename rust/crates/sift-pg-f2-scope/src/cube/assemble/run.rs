@@ -216,7 +216,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                     e = swr.entry;
                     crate::try_status!(sift_rs_f2a_scpool_append(
                         pool,
-                        swr.bytes.cast::<c_void>(),
+                        swr.bytes.cast(),
                         u64::from(e.cube_len),
                         err,
                     ));
@@ -225,7 +225,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                     crate::try_status!(sift_rs_f2a_scope_l0_cube_off(old, i, &e, &mut coff, err));
                     let mut borrowed = false;
                     crate::try_status!(sift_rs_f2a_scpool_borrow(
-                        ptr::from_mut(pool).cast::<c_void>(),
+                        ptr::from_mut(pool).cast(),
                         &oldr.l0,
                         coff,
                         u64::from(e.cube_len),
@@ -246,7 +246,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             e.cube_off = (pool.len - u64::from(e.cube_len)) as u32;
             crate::try_status!(sift_rs_f2a_scpool_append(
                 entries_pool,
-                ptr::from_ref(&e).cast::<c_void>(),
+                ptr::from_ref(&e).cast(),
                 esz,
                 err
             ));
@@ -270,14 +270,14 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 let mut e = swr.entry;
                 crate::try_status!(sift_rs_f2a_scpool_append(
                     pool,
-                    swr.bytes.cast::<c_void>(),
+                    swr.bytes.cast(),
                     u64::from(e.cube_len),
                     err,
                 ));
                 e.cube_off = (pool.len - u64::from(e.cube_len)) as u32;
                 crate::try_status!(sift_rs_f2a_scpool_append(
                     entries_pool,
-                    ptr::from_ref(&e).cast::<c_void>(),
+                    ptr::from_ref(&e).cast(),
                     esz,
                     err,
                 ));
@@ -299,7 +299,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             e.cube_off = (pool.len - u64::from(e.cube_len)) as u32;
             crate::try_status!(sift_rs_f2a_scpool_append(
                 entries_pool,
-                ptr::from_ref(&e).cast::<c_void>(),
+                ptr::from_ref(&e).cast(),
                 esz,
                 err
             ));
@@ -315,13 +315,13 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if snap.nchanged == 0 && oldr.pair_ckpt_v2.len > 0 {
                 p.pair_ckpt_v2 = oldr.pair_ckpt_v2;
             }
-            p.map_meas = ptr::from_ref(&oldr.map_meas).cast::<c_void>();
+            p.map_meas = ptr::from_ref(&oldr.map_meas).cast();
             p.base_bins = if oldr.has_base_bins {
-                ptr::from_ref(&oldr.base_bins).cast::<c_void>()
+                ptr::from_ref(&oldr.base_bins).cast()
             } else {
                 ptr::null()
             };
-            p.list_meas = ptr::from_ref(&oldr.list_meas).cast::<c_void>();
+            p.list_meas = ptr::from_ref(&oldr.list_meas).cast();
             p.absorbed = sinfo.absorbed;
             p.hdr.meta_epoch = sinfo.meta_epoch;
             p.hdr.schema_hash = sinfo.schema_hash;

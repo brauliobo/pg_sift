@@ -185,8 +185,8 @@ pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
         };
         let hull_max = if span_slice.is_empty() { -1 } else { mb[1] };
         crate::abi_readers::rdim_init_sub(crate::abi_readers::RdimInitSubArgs {
-            orig,
-            sub_out,
+            orig: orig.cast(),
+            sub_out: sub_out.cast(),
             nrng,
             sz,
             ord_buf,

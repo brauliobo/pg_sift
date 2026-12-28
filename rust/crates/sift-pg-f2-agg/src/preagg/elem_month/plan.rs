@@ -4,8 +4,7 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_abi::HostMemCtx;
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone, ZoneVerdict};
@@ -262,7 +261,7 @@ pub unsafe fn sift_agg_preagg_partial_months(
                 }
             }
             if !boundary && !active_vq.is_null() {
-                let vv = sift_agg_preagg_vqual_month(active_vq, m);
+                let vv = sift_agg_preagg_vqual_month(active_vq.cast(), m);
                 if vv == ZoneVerdict::ZNone {
                     continue;
                 }

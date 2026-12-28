@@ -224,7 +224,7 @@ pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
                 palloc_in(v.mcxt, size_of::<SiftScopePartMapEntryC>() * cap, false)
             } else {
                 repalloc_or_alloc(
-                    (*v.parts_ptr).cast::<c_void>(),
+                    (*v.parts_ptr).cast(),
                     size_of::<SiftScopePartMapEntryC>() * cap,
                 )
             }
@@ -232,16 +232,13 @@ pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
             *v.part_ids_ptr = if (*v.part_ids_ptr).is_null() {
                 palloc_in(v.mcxt, size_of::<u64>() * cap, true)
             } else {
-                repalloc_or_alloc((*v.part_ids_ptr).cast::<c_void>(), size_of::<u64>() * cap)
+                repalloc_or_alloc((*v.part_ids_ptr).cast(), size_of::<u64>() * cap)
             }
             .cast::<u64>();
             *v.part_phys_first_ptr = if (*v.part_phys_first_ptr).is_null() {
                 palloc_in(v.mcxt, size_of::<u32>() * cap, true)
             } else {
-                repalloc_or_alloc(
-                    (*v.part_phys_first_ptr).cast::<c_void>(),
-                    size_of::<u32>() * cap,
-                )
+                repalloc_or_alloc((*v.part_phys_first_ptr).cast(), size_of::<u32>() * cap)
             }
             .cast::<u32>();
         }
@@ -355,7 +352,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
         loop {
             let (mut str_owned, mut len, mut sptr) = (ptr::null_mut(), 0u32, ptr::null());
             status = sift_rs_f2a_scope_dict_get(
-                src.cast::<c_void>(),
+                src.cast(),
                 code,
                 &mut len,
                 &mut str_owned,
@@ -482,8 +479,7 @@ pub unsafe fn sift_rs_f2a_sbld_member_note(
                         (kr.capmembers * 2).min(L1_MEMBERS_CAP)
                     };
                     let bytes = (kr.capmembers as usize) * size_of::<i64>();
-                    kr.members =
-                        repalloc_or_alloc(kr.members.cast::<c_void>(), bytes).cast::<i64>();
+                    kr.members = repalloc_or_alloc(kr.members.cast(), bytes).cast::<i64>();
                 }
             }
             *kr.members.add(kr.nmembers as usize) = member;

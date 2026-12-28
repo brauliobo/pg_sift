@@ -22,7 +22,7 @@ pub(super) fn build_str_codec(
         if avg_len < 64 {
             let t = scope_alloc(SIFT_FSST_SIZE, false)?;
             sift_fsst_train(
-                t,
+                t.cast(),
                 m.str_p.as_ptr(),
                 m.str_len.as_ptr(),
                 m.str_p.len() as i32,
@@ -31,7 +31,7 @@ pub(super) fn build_str_codec(
             let mut tmp = [0u8; 1024];
             let mut coded = 0u64;
             for (&sp, &sl) in m.str_p.iter().zip(m.str_len.iter()) {
-                coded += sift_fsst_encode(t, sp, sl, tmp.as_mut_ptr()) as u64;
+                coded += sift_fsst_encode(t.cast(), sp, sl, tmp.as_mut_ptr()) as u64;
             }
             let mut table = CStringInfoData {
                 data: ptr::null_mut(),
@@ -42,7 +42,7 @@ pub(super) fn build_str_codec(
             };
             sb_init(&mut table)?;
             let mut eb = SiftErrBuf::default();
-            let st = sift_r3_fsst_put_table_try(&mut table, t, &mut eb);
+            let st = sift_r3_fsst_put_table_try(&mut table, t.cast(), &mut eb);
             if st != SiftStatus::Ok {
                 sb_free(&mut table);
                 scope_free(t);
@@ -239,7 +239,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     merge_from_blob(
                         &mut mc,
                         f.ncols as usize,
-                        *blobs.add(i),
+                        *blobs.add(i).cast(),
                         *blob_lens.add(i),
                         &mut total_rows,
                         SIFT_P1_STR_SAMPLES,

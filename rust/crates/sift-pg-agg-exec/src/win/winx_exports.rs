@@ -3,7 +3,6 @@ use crate::win::datebin::{
     CSiftWinxBatch, CSiftWinxSpec, CSiftWinxStats, CSiftWinxVal, SWX_LAG, SWX_LEAD,
 };
 use crate::win::winx::{RsWinx, WinxCell, WinxKey, WinxState, sift_winx_lead_fits, winx_has_cell};
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_host::SiftError;
@@ -99,14 +98,14 @@ pub(crate) unsafe fn create(s: &CSiftWinxSpec) -> Result<Box<RsWinx>, SiftError>
         Ok(w)
     }
 }
-pub unsafe fn sift_rs_winx_drop(p: *mut c_void) {
+pub unsafe fn sift_rs_winx_drop(p: *mut RsWinx) {
     if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<RsWinx>()) });
+        drop(unsafe { Box::from_raw(p) });
     }
 }
-pub unsafe fn sift_rs_winx_drop_mem(p: *mut c_void) {
+pub unsafe fn sift_rs_winx_drop_mem(p: *mut RsWinx) {
     if !p.is_null() {
-        let mut w = unsafe { Box::from_raw(p.cast::<RsWinx>()) };
+        let mut w = unsafe { Box::from_raw(p) };
         w.pspill = ptr::null_mut();
         drop(w);
     }

@@ -1,8 +1,9 @@
-use super::pg_io::{CSiftXlog, SiftF2BlockEmitFn};
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
+use super::pg_io::CSiftXlog;
+use super::pg_io::SiftF2BlockEmitFn;
 use super::{CSiftExtent, core_f2_dsm_rt};
 use crate::f2::manifest::common::SIFT_BLK_SCOPE;
-use crate::host::sift_mem_maint_kb;
-use crate::host::{sift_progress_page, sift_progress_requests};
+use crate::host::{sift_mem_maint_kb, sift_progress_page, sift_progress_requests};
 use crate::manifest::core_f2::Cf2AlignedBlocks;
 use crate::manifest::core_f2::*;
 use crate::manifest::core_f2::{
@@ -42,7 +43,7 @@ pub(crate) unsafe fn sift_f2r_pg_emit_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut a = Cf2EmitBlock {
         p1: ctx,
-        p0: (emit as usize) as *mut c_void,
+        callback: Some(emit),
         n2: nblocks,
         n1: start,
         n0: kind,
@@ -92,7 +93,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_open_part_try(
             *out_is_packed = a.b0;
             *out_packed_blk = a.n3;
             *out_ext = a.p3.cast();
-            *out_n = a.i0 as i32;
+            *out_n = a.i0 as c_int;
         }
         st
     }
@@ -109,7 +110,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_part_wide_try(
     let mut a = pg_leaf!(Cf2StoreOpen; p2: d.cast_mut(), p1: open_cx, p0: rel, n0: part_id);
     unsafe {
         let status = a.try_call();
-        write_extents(status, out_ext, &mut *(out_n), a.p3.cast(), a.i0 as i32)
+        write_extents(status, out_ext, &mut *(out_n), a.p3.cast(), a.i0 as c_int)
     }
 }
 #[inline]
@@ -129,7 +130,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_delta_try(
         a.try_call()?;
         *out_bad = a.b0;
         *out_ext = a.p2.cast();
-        *out_n = a.i0 as i32;
+        *out_n = a.i0 as c_int;
         Ok(())
     }
 }
@@ -143,7 +144,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_dv_try(
     let mut a = pg_leaf!(Cf2DvExtents; p1: d.cast_mut(), p0: rel);
     unsafe {
         let status = a.try_call();
-        write_extents(status, out_ext, &mut *(out_n), a.p2.cast(), a.i0 as i32)
+        write_extents(status, out_ext, &mut *(out_n), a.p2.cast(), a.i0 as c_int)
     }
 }
 pub(crate) struct SiftF2rPgWalkSlabTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
@@ -208,11 +209,11 @@ pub(crate) unsafe fn sift_f2r_pg_walk_slab_try(
         let is_dir =
             crate::f2::storage::l0::ops::shard_dir::scan::sift_l0_page_is_dir(pg.as_ptr().cast());
         *out_is_dir = is_dir;
-        let mut a = pg_leaf!(Cf2StoreExtents; p3: (on_slab_page as usize) as *mut c_void, p2: emit_ctx, p1: open_cx, p0: rel, u0: part_id, n0: l0_head, b0: is_dir);
+        let mut a = pg_leaf!(Cf2StoreExtents; p3: (on_slab_page as usize) as *mut u8, p2: emit_ctx, p1: open_cx, p0: rel, u0: part_id, n0: l0_head, b0: is_dir);
         let st2 = a.call(err);
         if st2 == SiftStatus::Ok {
             *out_wide = a.p4.cast();
-            *out_nwide = a.i0 as i32;
+            *out_nwide = a.i0 as c_int;
         }
         st2
     }
@@ -443,7 +444,7 @@ pub(crate) unsafe fn sift_f2r_pg_smgr_bulk_write_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut a = Cf2BulkWrite {
         p1: page.cast(),
-        p0: state,
+        p0: state.cast(),
         n0: blk,
     };
     unsafe { a.try_call() }
@@ -455,7 +456,7 @@ pub(crate) unsafe fn sift_f2r_pg_smgr_bulk_finish_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = Cf2BulkFinish {
-        p0: state,
+        p0: state.cast(),
         b0: quiet,
     };
     unsafe { a.call(err) }
@@ -520,7 +521,7 @@ pub(crate) unsafe fn sift_f2r_pg_pages_fill_cb_try(
         p3: arg,
         p2: blks.cast_mut().cast(),
         p1: img.cast(),
-        p0: (fill as usize) as *mut c_void,
+        callback: Some(fill),
         i1: i64::from(n),
         i0: i64::from(p),
     };
@@ -533,7 +534,7 @@ pub(crate) unsafe fn sift_f2r_pg_blk_alloc_cb_try(
     arg: *mut sift_abi::HostBuildGuard,
     out_blk: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2AllocateBlock; p2: arg, p1: rel, p0: (alloc as usize) as *mut c_void);
+    let mut a = pg_leaf!(Cf2AllocateBlock; p2: arg, p1: rel, callback: Some(alloc));
     let st = unsafe { a.try_call() };
     *out_blk = if st.is_ok() {
         a.n0
@@ -554,7 +555,7 @@ pub(crate) unsafe fn sift_f2r_pg_chain_fill_cb_try(
     let mut a = Cf2FillChain {
         p2: arg,
         p1: img.cast(),
-        p0: (fill as usize) as *mut c_void,
+        callback: Some(fill),
         i1: i64::from(cnt),
         i0: i64::from(from),
         n0: next,
@@ -570,7 +571,7 @@ pub(crate) unsafe fn sift_f2r_pg_chain_page_cb_try(
     arg: *mut c_void,
     out_next: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2ChainPage; p3: arg, p2: img, p1: rel, p0: (on_page as usize) as *mut c_void, n0: blk);
+    let mut a = pg_leaf!(Cf2ChainPage; p3: arg, p2: img, p1: rel, callback: Some(on_page), n0: blk);
     let st = unsafe { a.try_call() };
     *out_next = if st.is_ok() {
         a.n1
@@ -589,19 +590,19 @@ pub(crate) unsafe fn sift_f2r_pg_ios_open_stream_try(
     flag_kind: u8,
     strat_kind: u8,
     ios: *mut c_void,
-    out_bas: &mut *mut c_void,
-    out_stream: &mut *mut c_void,
+    out_bas: &mut *mut sift_abi::handles::BufferAccessStrategyData,
+    out_stream: &mut *mut sift_abi::HostReadStream,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2StreamBegin; p1: ios, p0: rel, n1: u32::from(strat_kind), n0: u32::from(flag_kind));
     unsafe {
         let status = a.try_call();
         *out_bas = if status.is_ok() {
-            a.p2
+            a.p2.cast()
         } else {
             ptr::null_mut()
         };
         *out_stream = if status.is_ok() {
-            a.p3
+            a.p3.cast()
         } else {
             ptr::null_mut()
         };
@@ -630,10 +631,10 @@ pub(crate) unsafe fn sift_f2r_pg_ios_next_buf_try(
 pub(crate) unsafe fn sift_f2r_pg_ios_close_stream(stream: *mut c_void, bas: *mut c_void) {
     unsafe {
         if !stream.is_null() {
-            read_stream_end(stream);
+            read_stream_end(stream.cast());
         }
         if !bas.is_null() && bas != sift_r3_host_maint_ring() {
-            FreeAccessStrategy(bas);
+            FreeAccessStrategy(bas.cast());
         }
     }
 }

@@ -45,14 +45,13 @@ use sift_host::SiftError;
 pub use sift_pg_base::abi::consts::SIFT_XI_KEEP;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
-unsafe fn tournament_rows(params: *mut c_void, spec: &CSiftAggTopNSpec, rows: *mut u64) -> bool {
+unsafe fn tournament_rows(params: *mut u8, spec: &CSiftAggTopNSpec, rows: *mut u64) -> bool {
     let (mut limit, mut offset) = (0i64, 0i64);
     unsafe {
-        if !sift_agg_topn_count_value(params, spec.limit, &raw mut limit) {
+        if !sift_agg_topn_count_value(params.cast(), spec.limit.cast(), &raw mut limit) {
             return false;
         }
-        let _ = sift_agg_topn_count_value(params, spec.offset, &raw mut offset);
+        let _ = sift_agg_topn_count_value(params.cast(), spec.offset.cast(), &raw mut offset);
         sift_rs_topn_tournament_rows(limit, offset, rows)
             && sift_tourn_fits(*rows, (work_mem as u64) * 1024 / 4)
     }
@@ -61,7 +60,7 @@ unsafe fn topn_tournament(
     cxt: *mut HostMemCtx,
     spec: &CSiftAggTopNSpec,
     src: *mut CSiftAggTopNSource,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut u8, SiftError> {
     unsafe {
         let ts = CSiftTournSpec {
             nkeys: spec.nkeys as u8,
@@ -80,7 +79,7 @@ unsafe fn topn_tournament(
             let s = (*src).src;
             let ops = &raw const (*src).ops;
             c_try(|| {
-                seed_fn(s, t.cast());
+                seed_fn(s.cast(), t.cast());
                 sift_tourn_run(t, ops.cast(), s);
             })?;
         }
@@ -90,36 +89,36 @@ unsafe fn topn_tournament(
 }
 #[derive(Debug)]
 pub struct TopNState {
-    pub node: *mut c_void,
+    pub node: *mut u8,
     pub spec: *mut CSiftAggTopNSpec,
     pub attnos: Vec<i16>,
     pub quals: *mut sift_abi::PgList,
     pub cx: *mut HostMemCtx,
     pub src: CSiftAggTopNSource,
-    pub tourn: *mut c_void,
+    pub tourn: *mut u8,
     pub win_batch: CSiftTopNWinBatch,
-    pub resources: *mut c_void,
+    pub resources: *mut u8,
     pub sort_src: *mut CSiftAggSource,
-    pub sort_in: *mut c_void,
+    pub sort_in: *mut u8,
     pub payload: Vec<i16>,
     pub npayload: usize,
     pub payload_pos: Vec<i32>,
     pub payload_values: Vec<u64>,
     pub payload_nulls: Vec<bool>,
     pub skip: i64,
-    pub offset: *mut c_void,
+    pub offset: *mut u8,
     pub gpu: CSiftAggGpu,
     pub ran: bool,
-    pub sort: *mut c_void,
-    pub sorted: *mut c_void,
+    pub sort: *mut u8,
+    pub sorted: *mut u8,
     pub ties_at: i64,
     pub given: i64,
-    pub last: *mut c_void,
-    pub row: *mut c_void,
+    pub last: *mut u8,
+    pub row: *mut u8,
     pub row_att: Vec<i16>,
     pub key_from: [i32; SIFT_TOURN_MAX_KEYS],
-    pub key_state: [*mut c_void; SIFT_TOURN_MAX_KEYS],
-    pub keycx: *mut c_void,
+    pub key_state: [*mut u8; SIFT_TOURN_MAX_KEYS],
+    pub keycx: *mut u8,
     pub keycol: Vec<i32>,
     pub eq: [[u8; FMGR_INFO_SIZE]; SIFT_TOURN_MAX_KEYS],
 }
@@ -164,7 +163,7 @@ pub unsafe fn topn_release(st: &mut TopNState) -> Result<(), SiftError> {
         };
         if let Some(close_fn) = st.src.close {
             let s = st.src.src;
-            c_try(|| close_fn(s))?;
+            c_try(|| close_fn(s.cast()))?;
         }
         if !st.cx.is_null() {
             let cx = st.cx;
@@ -172,7 +171,7 @@ pub unsafe fn topn_release(st: &mut TopNState) -> Result<(), SiftError> {
             c_try(|| MemoryContextDelete(cx))?;
         }
         st.resources = ptr::null_mut();
-        st.src = FromZeros::new_zeroed();
+        st.src = core::mem::zeroed();
         st.ran = false;
         st.npayload = 0;
         Ok(())
@@ -188,7 +187,7 @@ unsafe extern "C" fn row_place_cb(ctx: *mut c_void, v: *const c_void) -> c_int {
     unsafe {
         pwt_pg_entry(|| {
             let rv = &mut *ctx.cast::<RowVarsCtx>();
-            let vf = node_fields(0, v)?;
+            let vf = node_fields(0, v.cast())?;
             let vatt = vf[1] as i64 as i16;
             if let Some(pos) = rv.row_att.iter().position(|&a| a == vatt) {
                 return Ok(pos as i32);
@@ -235,7 +234,7 @@ unsafe fn key_row_init(
             if spec.keyexpr[k].is_null() {
                 st.key_state[k] = ptr::null_mut();
             } else {
-                let mut_e: *mut c_void = u64_p(
+                let mut_e: *mut u8 = u64_p(
                     plan_op(
                         11,
                         &[
@@ -246,7 +245,7 @@ unsafe fn key_row_init(
                         ],
                     )?[0],
                 );
-                st.key_state[k] = c_try(|| ExecInitExpr(mut_e, ptr::null_mut()))?;
+                st.key_state[k] = c_try(|| ExecInitExpr(mut_e.cast(), ptr::null_mut()))?.cast();
             }
         }
         let nrow = rv.row_att.len();
@@ -270,7 +269,7 @@ unsafe fn key_row_init(
         Ok(())
     }
 }
-unsafe fn row_keys(st: &mut TopNState, tag: u64, input: *mut c_void) -> Result<bool, SiftError> {
+unsafe fn row_keys(st: &mut TopNState, tag: u64, input: *mut u8) -> Result<bool, SiftError> {
     unsafe {
         let row = st.row;
         fast_clear(opaque(row));
@@ -308,16 +307,17 @@ unsafe fn topn_sort_rows(
     st: &mut TopNState,
     estate: *mut PgExecutorState,
     inp: *const CSiftAggInput,
-    quals: *const c_void,
+    quals: *const u8,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut csf = [0u64; 9];
         fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
-        let params: *mut c_void = u64_p(csf[7]);
+        let params: *mut u8 = u64_p(csf[7]);
         let spec = &*st.spec;
         let old = mcxt_switch(st.cx);
         let setup_res = (|| -> Result<(), SiftError> {
-            st.sort_src = c_try(|| sift_agg_rel_open(estate, inp.cast(), quals, false))?.cast();
+            st.sort_src =
+                c_try(|| sift_agg_rel_open(estate, inp.cast(), quals.cast(), false))?.cast();
             let nattrs = st.attnos.len();
             st.payload = vec![0i16; nattrs];
             st.payload_pos = vec![0i32; nattrs];
@@ -335,7 +335,7 @@ unsafe fn topn_sort_rows(
                 let eqp = st.eq[k].as_mut_ptr().cast::<c_void>();
                 c_try(|| {
                     let eq_op = get_equality_op_for_ordering_op(sop, ptr::null_mut());
-                    fmgr_info(get_opcode(eq_op), eqp);
+                    fmgr_info(get_opcode(eq_op), eqp.cast());
                 })?;
             }
             st.npayload = sift_rs_topn_partition_payload(
@@ -385,9 +385,9 @@ unsafe fn topn_sort_rows(
         mcxt_switch(old);
         setup_res?;
         let (mut limit, mut offset) = (0i64, 0i64);
-        let _ = sift_agg_topn_count_value(params, spec.offset, &raw mut offset);
+        let _ = sift_agg_topn_count_value(params.cast(), spec.offset.cast(), &raw mut offset);
         st.ties_at = -1;
-        if sift_agg_topn_count_value(params, spec.limit, &raw mut limit)
+        if sift_agg_topn_count_value(params.cast(), spec.limit.cast(), &raw mut limit)
             && let Some(bound) = limit.checked_add(offset)
         {
             if spec.with_ties {
@@ -396,7 +396,7 @@ unsafe fn topn_sort_rows(
                 sift_bsort_set_bound(st.sort.cast(), bound);
             }
         }
-        let mut b: CSiftAggBatch = FromZeros::new_zeroed();
+        let mut b: CSiftAggBatch = core::mem::zeroed();
         let next_fn = (*st.sort_src).next.unwrap_or_else(|| unreachable!());
         let ss = st.sort_src;
         let mut isf = [0u64; 4];
@@ -453,7 +453,7 @@ fn topn_tie(st: &mut TopNState) -> Result<bool, SiftError> {
             if !na {
                 let eqp = st.eq[k].as_mut_ptr().cast::<c_void>();
                 let coll = spec.collation[k];
-                let eq = c_try(|| FunctionCall2Coll(eqp, coll, ga[0], gb[0]))?;
+                let eq = c_try(|| FunctionCall2Coll(eqp.cast(), coll, ga[0], gb[0]))?;
                 if (eq & 0xff) == 0 {
                     return Ok(false);
                 }
@@ -462,10 +462,7 @@ fn topn_tie(st: &mut TopNState) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-pub unsafe fn topn_sorted_next(
-    st: &mut TopNState,
-    slot: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+pub unsafe fn topn_sorted_next(st: &mut TopNState, slot: *mut u8) -> Result<*mut u8, SiftError> {
     unsafe {
         let nkeys = (*st.spec).nkeys as usize;
         if st.ties_at == 0
@@ -554,7 +551,7 @@ unsafe fn topn_device(
         if taken? {
             let dev_fn = st.src.device.unwrap_or_else(|| unreachable!());
             let s = st.src.src;
-            c_try(|| dev_fn(s, &raw const dev))?;
+            c_try(|| dev_fn(s.cast(), &raw const dev))?;
         }
         Ok(())
     }
@@ -579,13 +576,13 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Resu
         fast_phase(16);
         let mut csf = [0u64; 9];
         fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
-        let ec: *mut c_void = u64_p(csf[3]);
+        let ec: *mut u8 = u64_p(csf[3]);
         let qcx: *mut HostMemCtx = u64_p(csf[5]);
         let snap: *mut HostSnap = u64_p(csf[6]);
-        let params: *mut c_void = u64_p(csf[7]);
+        let params: *mut u8 = u64_p(csf[7]);
         let instr = csf[8] != 0;
         let spec = st.spec;
-        let mut inp: CSiftAggInput = FromZeros::new_zeroed();
+        let mut inp: CSiftAggInput = core::mem::zeroed();
         let source = c_try(|| {
             sift_agg_source_open((*spec).indexoid, (*spec).is_table, 1, (&raw mut inp).cast())
         })?;
@@ -595,7 +592,7 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Resu
             sift_store_order_ops((*spec).indexoid, false)
                 .cast::<crate::abi::win_topn::CSiftOrderOps>()
         };
-        st.skip = c_try(|| sift_agg_offset_value(st.offset, ec))?;
+        st.skip = c_try(|| sift_agg_offset_value(st.offset.cast(), ec.cast()))?;
         (*spec).skip = st.skip as u64;
         c_try(|| sift_agg_source_enter(source, (*spec).is_table, snap))?;
         st.cx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg topn".as_ptr()))?.cast();
@@ -606,7 +603,7 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Resu
                 st.cx,
                 st.quals,
                 (*spec).rti,
-                params,
+                params.cast(),
                 &raw mut inp,
                 quals_buf.as_mut_ptr().cast(),
             )
@@ -650,7 +647,7 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Resu
         };
         if !opened {
             c_try(|| sift_agg_source_close(source, (*spec).is_table, 0))?;
-            topn_sort_rows(st, estate, &raw const inp, qptr)?;
+            topn_sort_rows(st, estate, &raw const inp, qptr.cast())?;
             return topn_rewind(st);
         }
         topn_device(st, snap, source.cast(), &raw mut inp)?;
@@ -664,7 +661,8 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Resu
         if report {
             let ft_res = fast_phase(17) as i32;
             sift_progress_value(ft_res, 0);
-            st.resources = sift_progress_finish(if instr { st.cx.cast() } else { ptr::null_mut() });
+            st.resources =
+                sift_progress_finish(if instr { st.cx.cast() } else { ptr::null_mut() }).cast();
         }
         st.skip -= st.src.skipped as i64;
         topn_rewind(st)

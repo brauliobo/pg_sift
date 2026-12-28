@@ -13,7 +13,6 @@ use crate::win::tseries::sift_datebin_row;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_agg_exec::par::exec::UnitZoneEntry;
-use sift_pg_base::guard::opt_slice;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const SWEEP_ACTIVE: usize = 64;
 const SWEEP_FAR: f64 = 1e30;
@@ -383,7 +382,7 @@ pub unsafe extern "C" fn sift_rs_sweep_plan_drop(p: *mut c_void) {
     }
 }
 pub unsafe fn sift_rs_sweep_route_batch(
-    p: *mut c_void,
+    p: *mut RsSweepPlan,
     bs: *const CSiftBatchSel,
     v: &CSiftVec,
     bands_out: *mut u32,
@@ -435,54 +434,57 @@ pub unsafe fn sift_rs_sweep_route_batch(
         n_seen as u32
     }
 }
-pub unsafe fn sift_rs_sweep_next_unit(p: *mut c_void, ref_out: *mut u32, g_out: *mut u32) -> bool {
+pub unsafe fn sift_rs_sweep_next_unit(
+    p: *mut RsSweepPlan,
+    ref_out: *mut u32,
+    g_out: *mut u32,
+) -> bool {
+    let plan = unsafe { &mut *p.cast::<RsSweepPlan>() };
+    if plan.read >= plan.units.len() {
+        return false;
+    }
+    let u = plan.units[plan.read];
     unsafe {
-        let plan = &mut *p.cast::<RsSweepPlan>();
-        if plan.read >= plan.units.len() {
-            return false;
-        }
-        let u = plan.units[plan.read];
         *ref_out = u.ref_idx;
         *g_out = u.g;
-        true
     }
+    true
 }
-pub unsafe fn sift_rs_sweep_advance_read(p: *mut c_void) {
+pub unsafe fn sift_rs_sweep_advance_read(p: *mut RsSweepPlan) {
     unsafe { (*p.cast::<RsSweepPlan>()).read += 1 };
 }
 pub unsafe fn sift_rs_sweep_band_meta(
-    p: *const c_void,
+    p: *const RsSweepPlan,
     b: u32,
     emit: u32,
     spec_groups_est: u32,
     est_open_out: *mut u32,
     groups_est_out: *mut u32,
 ) {
+    let plan = unsafe { &*p.cast::<RsSweepPlan>() };
+    let bu = b as usize;
+    let n = plan.units.len() as u32;
+    let rem = n - emit;
+    let est_open = if bu == plan.read {
+        1
+    } else if plan.inexact_rows > 0 && plan.read < plan.units.len() && !plan.units[plan.read].exact
+    {
+        rem.min(plan.inexact_rows)
+    } else {
+        1
+    };
+    let groups_est = if bu == plan.read && plan.units[bu].exact {
+        (spec_groups_est / n.max(1)).min(plan.units[bu].rows + plan.units[bu].lrows)
+    } else {
+        0
+    };
     unsafe {
-        let plan = &*p.cast::<RsSweepPlan>();
-        let (bu, n) = (b as usize, plan.units.len() as u32);
-        let rem = n - emit;
-        let est_open = if bu == plan.read {
-            1
-        } else if plan.inexact_rows > 0
-            && plan.read < plan.units.len()
-            && !plan.units[plan.read].exact
-        {
-            rem.min(plan.inexact_rows)
-        } else {
-            1
-        };
-        let groups_est = if bu == plan.read && plan.units[bu].exact {
-            (spec_groups_est / n.max(1)).min(plan.units[bu].rows + plan.units[bu].lrows)
-        } else {
-            0
-        };
         *est_open_out = est_open;
         *groups_est_out = groups_est;
     }
 }
 pub unsafe fn sift_rs_sweep_info(
-    p: *const c_void,
+    p: *const RsSweepPlan,
     n_out: *mut u32,
     read_out: *mut u32,
     rows_out: *mut f64,
@@ -497,8 +499,8 @@ pub unsafe fn sift_rs_sweep_info(
     }
 }
 pub unsafe fn sift_agg_sweep_lead_col(
-    spec_raw: *const c_void,
-    c_raw: *const c_void,
+    spec_raw: *const CSiftAggSpec,
+    c_raw: *const CSiftAggCol,
     key: c_int,
     lead_out: *mut CSiftAggSweepLead,
 ) -> bool {
@@ -544,49 +546,51 @@ pub unsafe fn sift_agg_sweep_lead_col(
     }
 }
 pub unsafe fn sift_rs_sweep_dist_agg(
-    spec_raw: *const c_void,
+    spec_raw: *const CSiftAggSpec,
     has_ext: bool,
     par_strategy: c_int,
     any_generic_key: bool,
 ) -> c_int {
-    unsafe {
-        let spec = &*spec_raw.cast::<CSiftAggSpec>();
-        let ok = spec.nsets == 0
-            && !has_ext
-            && spec.nparts == 0
-            && spec.topk == 0
-            && !spec.rows
-            && spec.text_indexoid == 0
-            && par_strategy == 0
-            && !any_generic_key;
-        if !ok {
+    let spec = unsafe { &*spec_raw.cast::<CSiftAggSpec>() };
+    let ok = spec.nsets == 0
+        && !has_ext
+        && spec.nparts == 0
+        && spec.topk == 0
+        && !spec.rows
+        && spec.text_indexoid == 0
+        && par_strategy == 0
+        && !any_generic_key;
+    if !ok {
+        return -1;
+    }
+    let nkeys = spec.nkeys as usize;
+    for i in 0..nkeys {
+        let cls = agg_class_of_oid(unsafe { (*spec.key.add(i)).typid });
+        if cls != SAGG_C_I32 && cls != SAGG_C_I64 {
             return -1;
         }
-        let nkeys = spec.nkeys as usize;
-        for i in 0..nkeys {
-            let cls = agg_class_of_oid((*spec.key.add(i)).typid);
-            if cls != SAGG_C_I32 && cls != SAGG_C_I64 {
+    }
+    let naggs = spec.naggs as usize;
+    let mut found = -1i32;
+    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs) }
+        .iter()
+        .enumerate()
+    {
+        if a.kind == SAGG_COUNT_DISTINCT && a.nxcols == 0 && found < 0 {
+            found = j as i32;
+        } else {
+            let oe = match a.kind {
+                SAGG_COUNT_STAR | SAGG_COUNT => true,
+                SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX => {
+                    let cls = agg_class_of_oid(a.arg.typid);
+                    (cls == SAGG_C_I32 || cls == SAGG_C_I64) && a.arg.derive == 0
+                }
+                _ => false,
+            };
+            if !oe {
                 return -1;
             }
         }
-        let (naggs, mut found) = (spec.naggs as usize, -1i32);
-        for (j, a) in opt_slice(spec.agg, naggs).iter().enumerate() {
-            if a.kind == SAGG_COUNT_DISTINCT && a.nxcols == 0 && found < 0 {
-                found = j as i32;
-            } else {
-                let oe = match a.kind {
-                    SAGG_COUNT_STAR | SAGG_COUNT => true,
-                    SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX => {
-                        let cls = agg_class_of_oid(a.arg.typid);
-                        (cls == SAGG_C_I32 || cls == SAGG_C_I64) && a.arg.derive == 0
-                    }
-                    _ => false,
-                };
-                if !oe {
-                    return -1;
-                }
-            }
-        }
-        found
     }
+    found
 }

@@ -37,18 +37,18 @@ pub unsafe extern "C" fn sift_vec_gather(
             {
                 let indices = slice::from_raw_parts(idx, n_usize);
                 match w {
-                    1 => gather::<1>(s, indices, out_data, valid_out),
-                    4 => gather::<4>(s, indices, out_data, valid_out),
-                    8 => gather::<8>(s, indices, out_data, valid_out),
-                    16 => gather::<16>(s, indices, out_data, valid_out),
-                    _ => gather::<32>(s, indices, out_data, valid_out),
+                    1 => gather::<1>(s, indices, out_data.cast(), valid_out),
+                    4 => gather::<4>(s, indices, out_data.cast(), valid_out),
+                    8 => gather::<8>(s, indices, out_data.cast(), valid_out),
+                    16 => gather::<16>(s, indices, out_data.cast(), valid_out),
+                    _ => gather::<32>(s, indices, out_data.cast(), valid_out),
                 }
             }
         } else {
             valid_out[..n_usize.div_ceil(64)].fill(0);
         }
         *out = CSiftVec {
-            data: out_data,
+            data: out_data.cast(),
             valid: out_valid,
             sel: ptr::null_mut(),
             len: n as u16,
@@ -64,32 +64,25 @@ pub unsafe extern "C" fn sift_vec_gather(
         };
     }
 }
-unsafe fn gather<const W: usize>(
-    s: &CSiftVec,
-    indices: &[u32],
-    dst: *mut c_void,
-    valid: &mut [u64],
-) {
-    unsafe {
-        let from = s.data.cast::<[u8; W]>();
-        let mut dst = dst.cast::<[u8; W]>();
-        for (word, rows) in valid.iter_mut().zip(indices.chunks(64)) {
-            let mut bits = 0;
-            for (i, &r) in rows.iter().enumerate() {
-                {
-                    let ok = r != SIFT_GATHER_NONE && s.valid_at(r as usize);
-                    let lane = dst.add(i);
-                    if ok && !from.is_null() {
-                        ptr::copy_nonoverlapping(from.add(r as usize), lane, 1);
-                    } else {
-                        lane.write([0; W]);
-                    }
-                    bits |= u64::from(ok) << i;
+unsafe fn gather<const W: usize>(s: &CSiftVec, indices: &[u32], dst: *mut u8, valid: &mut [u64]) {
+    let from = s.data.cast::<[u8; W]>();
+    let mut dst = dst.cast::<[u8; W]>();
+    for (word, rows) in valid.iter_mut().zip(indices.chunks(64)) {
+        let mut bits = 0;
+        for (i, &r) in rows.iter().enumerate() {
+            unsafe {
+                let ok = r != SIFT_GATHER_NONE && s.valid_at(r as usize);
+                let lane = dst.add(i);
+                if ok && !from.is_null() {
+                    ptr::copy_nonoverlapping(from.add(r as usize), lane, 1);
+                } else {
+                    lane.write([0; W]);
                 }
+                bits |= u64::from(ok) << i;
             }
-            *word = bits;
-            dst = dst.add(rows.len());
         }
+        *word = bits;
+        dst = unsafe { dst.add(rows.len()) };
     }
 }
 pub unsafe fn sift_vec_gather_nan(

@@ -28,20 +28,20 @@ impl CtePolicyHost for PgCteHost {
         let mut out = Vec::new();
         let rtable = client::fd_ptr(stmt.raw.cast(), FD_PSTMT_RTABLE);
         let rlen = p_list_len(rtable);
-        stmt_walk(stmt.raw.cast::<c_void>(), &mut |p, _| {
+        stmt_walk(stmt.raw.cast::<c_void>().cast(), &mut |p, _| {
             let (_, _, pk) = node_tags(p);
             if pk == 20 {
                 let list =
                     cte::plan(&[0, (p) as usize as u64, 0, 0, 0, 0, 0, 0])?[0].cast::<c_void>();
                 if !list.is_null() {
-                    let n = p_list_len(list);
+                    let n = p_list_len(list.cast());
                     for i in 0..n {
-                        let oid = p_list_nth_oid(list, i);
+                        let oid = p_list_nth_oid(list.cast(), i);
                         if seen.insert(oid) {
                             out.push(oid);
                         }
                     }
-                    p_list_free(list);
+                    p_list_free(list.cast());
                 } else {
                     let srid = fd_get(p, FD_SCAN_RELID) as usize;
                     if srid > 0 && srid <= rlen && (expressions::scan_flags(p)? & 2) != 0 {
@@ -94,7 +94,7 @@ impl CtePolicyHost for PgCteHost {
         impl crate::plan::cte::tree_walk::WalkVisitor for CollectVars<'_> {
             #[inline(always)]
             fn visit(&mut self, n: u64) -> Result<WalkCtrl, SiftError> {
-                if node_tags(n as usize as *mut c_void).1 == NK_VAR {
+                if node_tags(n as usize as *mut sift_abi::PgNode).1 == NK_VAR {
                     self.0.push(pg_ptr(n));
                     return Ok(WalkCtrl::Skip);
                 }

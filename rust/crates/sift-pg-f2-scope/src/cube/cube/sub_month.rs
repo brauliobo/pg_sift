@@ -218,13 +218,13 @@ pub unsafe extern "C" fn sift_scube_group(
     a: *const SiftScopeCubeAccC,
     dim: u32,
     key: i64,
-) -> *const c_void {
+) -> *const c_char {
     unsafe {
         let sh = ptr::addr_of!((*a).shape);
         let d_ptr = dim_at_ptr(a.cast_mut(), dim);
         sift_sdim_sort(&*sh, d_ptr);
         if let Ok(at) = sift_sdim_search(&*sh, &*d_ptr, &[key]) {
-            dim_rec(&*sh, &*d_ptr, at).cast::<c_void>()
+            dim_rec(&*sh, &*d_ptr, at)
         } else {
             ptr::null()
         }
@@ -288,8 +288,7 @@ pub unsafe fn sift_rs_f2a_smonth_get(
             let old = (tr.cap as usize) * esz;
             tr.cap = if tr.cap == 0 { 1 } else { tr.cap * 2 };
             let new_bytes = (tr.cap as usize) * esz;
-            tr.e =
-                repalloc_or_alloc(tr.e.cast::<c_void>(), new_bytes).cast::<SiftScopeMonthEntryC>();
+            tr.e = repalloc_or_alloc(tr.e.cast(), new_bytes).cast::<SiftScopeMonthEntryC>();
             tr.bytes += new_bytes - old;
         }
         crate::try_status!(
@@ -322,7 +321,7 @@ pub unsafe extern "C" fn sift_smonth_find(
         sift_smonth_sort(t);
         let mut found = false;
         let at = sift_idix_search(
-            (*t).e.cast::<c_void>(),
+            (*t).e.cast(),
             size_of::<SiftScopeMonthEntryC>(),
             (*t).n,
             month_id,

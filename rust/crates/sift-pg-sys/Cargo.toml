@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[dependencies]
+sift-abi.workspace = true
+
 [features]
 default = []
 host-pg = []

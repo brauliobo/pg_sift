@@ -6,8 +6,6 @@ use crate::f2::cube::absorbed::sift_rs_f2a_scope_absorbed_read;
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::f2::cube::pool::sift_scpool_attach_budget;
 use crate::f2::scope::common::{SIFT_SCOPE_FRESH, SIFT_SCOPE_URGENT, SIFT_SMETA_OPEN_LAZY_TOPK};
-use crate::scope::store::Phase;
-use crate::scope::store::SIFT_PAGE_PAYLOAD;
 use crate::scope::store::absorb_rt::{
     sift_f2b_hook_absorbable_rows, sift_f2s_diff_parts, sift_pg_f2_store_open, sift_pg_horizon_u64,
     sift_pg_manifest_read_parts, sift_pg_snap_unregister,
@@ -26,8 +24,8 @@ pub(crate) use crate::scope::store::pg::{
 use crate::scope::store::pg_leaf::sift_pg_debug1;
 use crate::scope::store::pg_leaf::{
     create_temp_mcxt, enter_temp_mcxt, sift_host_current_mcxt, sift_host_pg_mcxt_delete,
+    sift_pg_mcxt_switch, sift_pg_part_open_desc,
 };
-use crate::scope::store::pg_leaf::{sift_pg_mcxt_switch, sift_pg_part_open_desc};
 use crate::scope::store::refresh::budget::{CSiftF2PartDiff, sift_f2s_due};
 use crate::scope::store::refresh::parts::{sift_f2s_v3_plan_diff_free, sift_rs_f2b_v3_plan_diff};
 use crate::scope::store::scan_rt::sift_f2b_hook_capture_run;
@@ -40,6 +38,7 @@ use crate::scope::store::types::{
     sift_pg_gen_map_put, sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end,
     sift_pg_mem_budget_maint, sift_pg_meta_map,
 };
+use crate::scope::store::{Phase, SIFT_PAGE_PAYLOAD};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
@@ -47,7 +46,6 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 /// Exact C ABI mirror of `SiftScopeBuildSpec` budget fields (offsets 2192..2216).
 #[repr(C)]
 pub(crate) struct BuildSpecBudgetPrefix {
@@ -57,7 +55,6 @@ pub(crate) struct BuildSpecBudgetPrefix {
     pool_budget: *mut CSiftScopePoolBudget,
 }
 use crate::f2::scope::store::common::CScopeNewPart;
-/// Exact C ABI mirror of `SiftV3DiffPlan` (64 bytes).
 use crate::f2::scope::store::v3_rt::CV3DiffPlan;
 const _: () = {
     assert!(size_of::<CV3DiffPlan>() == 64);
@@ -72,17 +69,15 @@ pub(crate) fn sift_f2b_hook_budget_pair_cap_base() -> u64 {
     sift_pg_mem_budget_maint(1, 32)
 }
 pub(crate) unsafe fn sift_f2b_hook_budget_attach(
-    obj_ptr: *mut c_void,
+    obj_ptr: *mut CScopeObjectOutput,
     pl: u64,
     pb: *mut CSiftScopePoolBudget,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::try_status!(sift_f2b_hook_cow_obj_init(obj_ptr.cast(), pl, err));
-        let obj = &mut *obj_ptr.cast::<CScopeObjectOutput>();
-        sift_scpool_attach_budget(&mut obj.pool, pb.cast());
-        SiftStatus::Ok
-    }
+    crate::try_status!(unsafe { sift_f2b_hook_cow_obj_init(obj_ptr.cast(), pl, err) });
+    let obj = unsafe { &mut *obj_ptr.cast::<CScopeObjectOutput>() };
+    unsafe { sift_scpool_attach_budget(&mut obj.pool, pb.cast()) };
+    SiftStatus::Ok
 }
 pub(crate) unsafe fn sift_f2b_hook_budget_bind_spec(
     spec_ptr: *mut BuildSpecBudgetPrefix,
@@ -132,7 +127,7 @@ unsafe fn read_input_part(
                 err,
             ))?;
         }
-        let mut part: CScopeInputPart = FromZeros::new_zeroed();
+        let mut part: CScopeInputPart = core::mem::zeroed();
         crate::check_status(sift_pg_buffile_read_exact(
             *file,
             (&raw mut part).cast(),
@@ -144,8 +139,8 @@ unsafe fn read_input_part(
 }
 pub(crate) struct SiftF2bHookInputSliceBudgetRunArgs<'a0, 'a1, 'a2, 'a3> {
     pub(crate) rel: *mut HostRel,
-    pub(crate) full: *const c_void,
-    pub(crate) mr: *const c_void,
+    pub(crate) full: *const CScopeInput,
+    pub(crate) mr: *const CManifestRead,
     pub(crate) cap: u64,
     pub(crate) partial_out: &'a0 mut bool,
     pub(crate) total_out: &'a1 mut u32,
@@ -171,7 +166,7 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
                 Ok(v) => v,
                 Err(st) => return st,
             };
-            let mut tmp: CScopeCursor = FromZeros::new_zeroed();
+            let mut tmp: CScopeCursor = core::mem::zeroed();
             tmp.rel = rel;
             tmp.cx = cx;
             let rs = sift_f2b_hook_capture_run(&raw mut tmp, mr.cast(), 0, err);
@@ -216,7 +211,8 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
             return SiftStatus::ErrOom;
         }
         let out = &mut *out_raw.cast::<CScopeInput>();
-        let (mut acc, mut outf) = (InputSliceAccC::default(), ptr::null_mut());
+        let mut acc = InputSliceAccC::default();
+        let mut outf = ptr::null_mut();
         out.has_l0 = sref.has_l0;
         out.frontier = src;
         for i in 0..take {
@@ -287,7 +283,7 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
         crate::try_status!(sift_pg_fileset_export_close(&mut outf, err));
         *partial_out = true;
         sift_f2b_hook_budget_log_slice(take, sref.nparts, bytes, cap, true);
-        *out_ptr = out_raw;
+        *out_ptr = out_raw.cast();
         SiftStatus::Ok
     }
 }
@@ -325,7 +321,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
             return rs;
         }
         let mut due = SIFT_SCOPE_FRESH;
-        let mut mr: CManifestRead = FromZeros::new_zeroed();
+        let mut mr: CManifestRead = core::mem::zeroed();
         let mut status = sift_pg_manifest_read_range(rel, &mut mr, err);
         if status == SiftStatus::Ok {
             for s in 0..nscope {
@@ -335,7 +331,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
                 if !sift_f2b_hook_cfg_supported(rel.cast(), store, s) {
                     continue;
                 }
-                let mut m: SiftScopeMetaC = FromZeros::new_zeroed();
+                let mut m: SiftScopeMetaC = core::mem::zeroed();
                 let mut opened = false;
                 status = sift_pg_scope_object_open(
                     rel,
@@ -391,34 +387,36 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
 }
 pub(crate) unsafe fn sift_f2b_hook_part_shape_run(
     rel: *mut HostRel,
-    d_ptr: *const c_void,
+    d_ptr: *const CSiftPartDesc,
     part_id: u32,
     ng: *mut u32,
     nr: *mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let d = unsafe { &*d_ptr.cast::<CSiftPartDesc>() };
     unsafe {
-        let d = &*d_ptr.cast::<CSiftPartDesc>();
         *ng = d.ngranules;
         *nr = d.nrows;
-        if d.ngranules == 0 && d.nrows != 0 {
-            let (sc, old) = match enter_temp_mcxt(c"sift scope part shape".as_ptr(), err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            let mut pt = ptr::null_mut();
-            let rs = sift_pg_part_open_desc(rel, d_ptr, part_id, &mut pt, err);
-            if rs == SiftStatus::Ok {
-                let p = &*pt;
+    }
+    if d.ngranules == 0 && d.nrows != 0 {
+        let (sc, old) = match unsafe { enter_temp_mcxt(c"sift scope part shape".as_ptr(), err) } {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let mut pt = ptr::null_mut();
+        let rs = unsafe { sift_pg_part_open_desc(rel, d_ptr.cast(), part_id, &mut pt, err) };
+        if rs == SiftStatus::Ok {
+            let p = unsafe { &*pt };
+            unsafe {
                 *ng = p.hdr.ngranules;
                 *nr = p.hdr.nrows;
             }
-            let _ = sift_pg_mcxt_switch(old.cast());
-            let _ = sift_host_pg_mcxt_delete(sc.cast(), err);
-            return rs;
         }
-        SiftStatus::Ok
+        let _ = unsafe { sift_pg_mcxt_switch(old.cast()) };
+        let _ = unsafe { sift_host_pg_mcxt_delete(sc.cast(), err) };
+        return rs;
     }
+    SiftStatus::Ok
 }
 fn sort_dedup_u64_in_place(ptr: *mut u64, n: u32) -> u32 {
     if n <= 1 || ptr.is_null() {
@@ -438,14 +436,14 @@ fn sort_dedup_u64_in_place(ptr: *mut u64, n: u32) -> u32 {
 pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
     rel: *mut HostRel,
     old_ptr: *const crate::cube::abi::SiftScopeMetaC,
-    mr_ptr: *const c_void,
+    mr_ptr: *const CManifestRead,
     allow_v3_skip: bool,
     d_ptr: *mut CSiftF2PartDiff,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (old, mr, d) = (&*old_ptr, &*mr_ptr.cast::<CManifestRead>(), &mut *d_ptr);
-        let mut v3p: CV3DiffPlan = FromZeros::new_zeroed();
+        let mut v3p: CV3DiffPlan = core::mem::zeroed();
         let mut v3f = false;
         crate::try_status!(sift_rs_f2b_v3_plan_diff(
             &*old_ptr,

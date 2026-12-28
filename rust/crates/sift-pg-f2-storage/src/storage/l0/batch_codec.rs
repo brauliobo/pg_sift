@@ -605,14 +605,14 @@ pub unsafe fn sift_l0_batch_tids(
 ) {
     unsafe {
         pg_result(p_0.cast(), || {
-            sift_rs_l0_batch_tids(p_0.cast(), p_1, p_2, p_3)
+            sift_rs_l0_batch_tids(p_0.cast(), p_1, p_2.cast(), p_3)
         })
     };
 }
 pub unsafe fn sift_rs_l0_batch_tids(
     rel: *mut HostRel,
     b: *const u8,
-    spec: *const c_void,
+    spec: *const CSiftPartSpec,
     tids: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -700,14 +700,14 @@ pub unsafe fn sift_rs_l0_batch_tids(
 pub unsafe fn sift_rs_l0_batch_tid_bounds(
     rel: *mut HostRel,
     b: *const u8,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     tid_min: &mut u64,
     tid_max: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2d_phase_stage_decode(3);
         let mut tids = [0u64; SIFT_GRANULE_ROWS];
-        sift_rs_l0_batch_tids(rel, b, spec, tids.as_mut_ptr())?;
+        sift_rs_l0_batch_tids(rel, b, spec.cast(), tids.as_mut_ptr())?;
         let nrows = usize::from(ptr::read_unaligned(b.cast::<u16>()));
         let (mut lo, mut hi) = (*tid_min, *tid_max);
         for &t in &tids[..nrows] {

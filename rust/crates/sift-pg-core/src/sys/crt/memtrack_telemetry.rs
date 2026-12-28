@@ -11,26 +11,26 @@ use sift_pg_base::host_result;
 sift_pg_base::pg_backend_local! {
     static TELEMETRY: RefCell<MemTelemetry> = RefCell::new(MemTelemetry::default());
 }
-pub fn sift_rs_memt_kinds_new() -> *mut c_void {
-    Box::into_raw(Box::new(MemKinds::default())).cast::<c_void>()
+pub fn sift_rs_memt_kinds_new() -> *mut MemKinds {
+    Box::into_raw(Box::new(MemKinds::default()))
 }
-pub unsafe fn sift_rs_memt_kinds_drop(ptr: *mut c_void) {
+pub unsafe fn sift_rs_memt_kinds_drop(ptr: *mut MemKinds) {
     if !ptr.is_null() {
-        let _ = unsafe { Box::from_raw(ptr.cast::<MemKinds>()) };
+        let _ = unsafe { Box::from_raw(ptr) };
     }
 }
-pub unsafe fn sift_rs_memt_kinds_add(k: *mut c_void, name: *const c_char, bytes: u64) {
+pub unsafe fn sift_rs_memt_kinds_add(k: *mut MemKinds, name: *const c_char, bytes: u64) {
     unsafe {
-        if let Some(mk) = k.cast::<MemKinds>().as_mut() {
+        if let Some(mk) = k.as_mut() {
             let s = cstr_or_empty(name);
             mk.add(s, bytes);
         }
     }
 }
-pub unsafe fn sift_rs_memt_kinds_top(k: *const c_void, buf: &mut [c_char]) {
+pub unsafe fn sift_rs_memt_kinds_top(k: *const MemKinds, buf: &mut [c_char]) {
     unsafe {
         let dst = buf;
-        if let Some(mk) = k.cast::<MemKinds>().as_ref() {
+        if let Some(mk) = k.as_ref() {
             let _ = copy_cstr(dst, &mk.format_top());
         } else if !dst.is_empty() {
             dst[0] = 0;
@@ -52,14 +52,14 @@ pub unsafe fn sift_rs_memt_note(
     name: *const c_char,
     used: u64,
     budget: u64,
-    kinds: *const c_void,
+    kinds: *const MemKinds,
     record_tree: bool,
     record_trace: bool,
     census_only: bool,
 ) {
     unsafe {
         let n = cstr_or_empty(name);
-        let mk = kinds.cast::<MemKinds>().as_ref();
+        let mk = kinds.as_ref();
         TELEMETRY.with(|t| {
             let mut tel = t.borrow_mut();
             if census_only {

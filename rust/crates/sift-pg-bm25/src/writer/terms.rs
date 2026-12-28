@@ -16,7 +16,6 @@ use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_rs_r3_segw_begin_term(
     w: *mut CSiftSegmentWriter,
     term: *const u8,
@@ -74,7 +73,7 @@ pub unsafe fn sift_rs_r3_segw_end_term(
                 err,
             );
         }
-        let mut info = <SiftTermInfo as FromZeros>::new_zeroed();
+        let mut info = core::mem::zeroed::<SiftTermInfo>();
         crate::try_status!(crate::postw_api::postw_end_term_status(
             w.pw.cast(),
             &raw mut info,
@@ -234,12 +233,12 @@ pub unsafe fn sift_rs_r3_segw_receive_term(
     SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_segw_adopt_fst(
-    w: &CSiftSegmentWriter,
-    sp: *mut c_void,
+    w: *mut CSiftSegmentWriter,
+    sp: *mut sift_abi::handles::SiftAggSpec,
     estimate: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { seg_dictw_adopt_fst(w.dw, sp, estimate, err) }
+    unsafe { seg_dictw_adopt_fst((*w).dw, sp, estimate, err) }
 }
 pub unsafe fn sift_rs_r3_segw_range_entry(
     ent: *mut c_void,
@@ -273,7 +272,7 @@ pub unsafe fn sift_rs_r3_segw_adopt_range(
     unsafe {
         let w = &mut *w;
         let r = &*rf;
-        let post_len = sift_pg_core::sys::runtime::spool::sift_spool_len(post);
+        let post_len = sift_pg_core::sys::runtime::spool::sift_spool_len(post.cast());
         if w.pw.is_null()
             && let Err(st) = start_terms(w, err)
         {
@@ -296,7 +295,7 @@ pub unsafe fn sift_rs_r3_segw_adopt_range(
             if let Err(st) = sw_pad4(w.sw, err) {
                 return st;
             }
-            crate::try_status!(seg_sw_write_spool(w.sw, post, err));
+            crate::try_status!(seg_sw_write_spool(w.sw, post.cast(), err));
         } else {
             pg_spool_close(post);
         }
@@ -307,7 +306,7 @@ pub unsafe fn sift_rs_r3_segw_adopt_range(
         crate::try_status!(pg_spool_rewind(ent, err));
         let mut pos_buf: Vec<u8> = Vec::new();
         for _ in 0..nterms {
-            let mut info = <SiftTermInfo as FromZeros>::new_zeroed();
+            let mut info = core::mem::zeroed::<SiftTermInfo>();
             let mut term = [0u8; SIFT_MAX_TERM_BYTES];
             let mut tlen = 0;
             crate::try_status!(sift_rs_r3_segw_range_entry(
@@ -382,8 +381,8 @@ pub unsafe fn sift_rs_r3_segw_finish(
                 seg_gen: w.seg_gen,
                 nsb,
                 nslots,
-                reg: w.reg,
-                rows: w.liverows,
+                reg: w.reg.cast(),
+                rows: w.liverows.cast(),
                 fields,
                 first: &raw mut w.hdr.live_first,
                 npages: &raw mut w.hdr.live_npages,

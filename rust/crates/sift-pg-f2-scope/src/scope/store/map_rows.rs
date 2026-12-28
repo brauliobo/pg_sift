@@ -323,28 +323,21 @@ pub(crate) unsafe fn sift_f2s_maps_slab_exact(
     want: CSiftMeasMask,
     span: *const CSiftScopeSpan,
 ) -> CSiftMeasMask {
-    unsafe {
-        let mut exact = want;
-        if !want.any() {
-            return exact;
-        }
-        let (nmaps, entries, _, _) = read_map_rows_meta(p, ptr::null());
-        if entries.is_null() {
-            return exact;
-        }
-        for m in sift_pg_base::guard::opt_slice(entries, nmaps.max(0) as usize) {
-            let sl = u32::from(m.slot);
-            if want.test(sl) && !sift_f2b_hook_map_slab_check_exact(p, rb, m, span) {
-                let idx = sl as usize;
-                if idx < 64 {
-                    exact.w[0] &= !(1u64 << idx);
-                } else if idx < 128 {
-                    exact.w[1] &= !(1u64 << (idx - 64));
-                }
-            }
-        }
-        exact
+    let mut exact = want;
+    if !want.any() {
+        return exact;
     }
+    let (nmaps, entries, _, _) = read_map_rows_meta(p, ptr::null());
+    if entries.is_null() {
+        return exact;
+    }
+    for m in unsafe { sift_pg_base::guard::opt_slice(entries, nmaps.max(0) as usize) } {
+        let sl = u32::from(m.slot);
+        if want.test(sl) && !unsafe { sift_f2b_hook_map_slab_check_exact(p.cast(), rb, m, span) } {
+            exact.clear(sl);
+        }
+    }
+    exact
 }
 pub(crate) unsafe fn sift_f2s_maps_slab_complete(
     p: *const c_void,

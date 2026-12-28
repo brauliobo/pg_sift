@@ -1,7 +1,6 @@
 use super::ffi;
-use crate::am::relation_access::attribute_info;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, cm_rel_info, sift_cpg_get_attnum, sift_cpg_pfree,
+    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum, sift_cpg_pfree,
     sift_cpg_rel_name, sift_cpg_rel_oid, sift_cpg_table_open, sift_r3_proj_quote_ident,
     sift_r3_raise_err_try,
 };
@@ -86,14 +85,14 @@ pub struct SpecView {
     pub b: *const c_char,
     pub index_name: *const c_char,
     pub text: *const c_char,
-    pub cols_list: *mut c_void,
+    pub cols_list: *mut sift_abi::PgList,
     pub max_mult: f64,
     pub has_joined: bool,
     pub has_cols: bool,
 }
-pub(super) unsafe fn read_spec(spec: *const c_void, hop: i64) -> SpecView {
+pub(super) unsafe fn read_spec(spec: *const sift_abi::handles::SiftAggSpec, hop: i64) -> SpecView {
     let mut view = SpecView::default();
-    unsafe { ffi::sift_sc_spec_view(spec, hop as i32, &mut view) };
+    unsafe { ffi::sift_sc_spec_view(spec.cast(), hop as i32, &mut view) };
     view
 }
 pub(super) unsafe fn relation_column(
@@ -185,7 +184,7 @@ pub(super) unsafe fn relation_column(
 }
 pub(super) unsafe fn open_table_and_cols(
     heap: *mut HostRel,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     hop: i64,
     eb: &mut SiftErrBuf,
 ) -> Result<(*mut HostRel, i16, i16), SiftStatus> {
@@ -256,7 +255,7 @@ pub(super) unsafe fn open_table_and_cols(
     }
 }
 pub(super) unsafe fn check_select(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     rel: *mut HostRel,
     att: i16,
     eb: &mut SiftErrBuf,
@@ -305,7 +304,7 @@ pub(super) unsafe fn check_select(
     }
 }
 pub(super) unsafe fn check_same_type(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     role: &str,
     x: *mut c_void,
     xa: i16,
@@ -358,7 +357,7 @@ pub(super) unsafe fn check_same_type(
 pub unsafe fn scope_relation_rs(
     heap: *mut HostRel,
     index: *mut HostRel,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     rel_out: *mut *mut HostRel,
     member_out: *mut i16,
     key_out: *mut i16,
@@ -420,9 +419,13 @@ pub unsafe fn scope_relation_rs(
         *member_out = member;
         *key_out = scope_key;
         if sv.has_cols {
-            let mut names = ptr::null_mut();
-            let mut count = 0;
-            crate::try_status!(ffi::sift_sc_names(sv.cols_list, &mut names, &mut count, eb));
+            let (mut names, mut count) = (ptr::null_mut(), 0);
+            crate::try_status!(ffi::sift_sc_names(
+                sv.cols_list.cast(),
+                &mut names,
+                &mut count,
+                eb
+            ));
             let ncols = count as usize;
             let iinfo = cm_rel_info(index);
             let natts = iinfo.natts as usize;
@@ -514,20 +517,20 @@ pub unsafe fn scope_relation_rs(
 pub unsafe extern "C" fn sift_scope_relation(
     heap: *mut HostRel,
     index: *mut HostRel,
-    s: *const c_void,
+    s: *const sift_abi::handles::SiftScopeSpec,
     rel: *mut *mut HostRel,
     member: *mut i16,
     scope_key: *mut i16,
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
-            scope_relation_rs(heap, index, s, rel, member, scope_key, eb)
+            scope_relation_rs(heap, index, s.cast(), rel, member, scope_key, eb)
         })
     };
 }
 pub(super) unsafe fn col_is_text(
     index: *mut HostRel,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     key: bool,
     eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {

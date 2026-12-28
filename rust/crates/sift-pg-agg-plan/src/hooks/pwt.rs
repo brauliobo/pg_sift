@@ -1,3 +1,4 @@
+use sift_abi::handles::{SiftAggParNode, SiftAggParSummary};
 pub use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::{
     sift_hbytes_init, sift_hbytes_put, sift_hbytes_room,
 };
@@ -36,7 +37,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
             a1,
             a2,
             a3,
-            a4,
+            a4.cast(),
             a5,
             a6,
             a7,
@@ -44,19 +45,19 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
         )
     }
 }
-pub unsafe fn sift_agg_par_node_attached(a0: *const core::ffi::c_void) -> bool {
+pub unsafe fn sift_agg_par_node_attached(a0: *const sift_abi::PgNode) -> bool {
     unsafe {
         sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_attached(a0.cast())
     }
 }
-pub unsafe fn sift_agg_par_node_set_alone(a0: *mut core::ffi::c_void, a1: bool) {
+pub unsafe fn sift_agg_par_node_set_alone(a0: *mut sift_abi::PgNode, a1: bool) {
     unsafe {
         sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_set_alone(a0.cast(), a1)
     }
 }
 pub unsafe extern "C" fn sift_agg_par_node_summary(
-    a0: *const core::ffi::c_void,
-    a1: *mut core::ffi::c_void,
+    a0: *const SiftAggParNode,
+    a1: *mut SiftAggParSummary,
 ) {
     unsafe {
         sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_summary(
@@ -93,12 +94,12 @@ pub unsafe extern "C" fn sift_agg_threads_price(
     unsafe {
         sift_pg_agg_exec::compat::agg_pwt_ffi::par_path::sift_agg_threads_price(
             a0,
-            a1,
+            a1.cast(),
             a2,
             a3.cast(),
             a4,
             a5,
-            a6,
+            a6.cast(),
         )
     }
 }
@@ -122,7 +123,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
     unsafe {
         sift_pg_agg_exec::compat::agg_pwt_ffi::par_path_add::sift_agg_par_add_path(
             a0,
-            a1,
+            a1.cast(),
             a2,
             a3,
             a4.cast(),
@@ -151,10 +152,10 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
     unsafe {
         sift_pg_agg_exec::compat::agg_pwt_ffi::par_path_add::sift_agg_par_add_rows(
             a0,
-            a1,
+            a1.cast(),
             a2,
             a3.cast(),
-            a4,
+            a4.cast(),
             a5,
             a6,
             a7,

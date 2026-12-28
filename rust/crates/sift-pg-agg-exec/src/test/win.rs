@@ -182,7 +182,7 @@ unsafe extern "C" fn wsrc_skip_cb(p: *mut c_void, part_key: *const i64, part_nul
     }
 }
 struct WinEmitCtx {
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     funcs: Vec<CSiftWinFuncSpec>,
     err: *mut SiftErrBuf,
     failed: bool,
@@ -465,7 +465,7 @@ pub fn run_window(
         spec.offset = offset;
         spec.limit = limit;
         let mut emit_ctx = Box::new(WinEmitCtx {
-            rsi,
+            rsi: rsi.cast(),
             funcs,
             err,
             failed: false,

@@ -20,8 +20,9 @@ use super::slot_rt::{
 };
 use super::structs::{CScopeDvGran, CScopeParts, CScopeSlot};
 use crate::c::{sift_host_alloc, sift_host_free};
-use crate::f2::consts::{SEC_GRANULE_DIR, SEC_ZONES, SLOT_BATCH_MAX_GRANS};
-use crate::f2::consts::{SIFT_GDESC_PREAGG_SKIP, SIFT_SMETA_L2_ONLY};
+use crate::f2::consts::{
+    SEC_GRANULE_DIR, SEC_ZONES, SIFT_GDESC_PREAGG_SKIP, SIFT_SMETA_L2_ONLY, SLOT_BATCH_MAX_GRANS,
+};
 use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeShapeC};
 use crate::f2::scope::common::SIFT_F2S_EXCL_SLOTS;
 use crate::scope::store::Phase;
@@ -44,17 +45,18 @@ use core::ptr;
 use sift_abi::SiftStatus;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_PREAGG, SIFT_PCUBE_KIND, SIFT_ZONE_NONE};
+use sift_abi::handles::{SiftScopeDayTable, SiftScopeDictMap, SiftScopeMonthTable};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::pg_rs_call;
 #[inline]
 unsafe fn sift_smonth_merge_cube(
-    t: *mut c_void,
+    t: *mut SiftScopeMonthTable,
     shape: SiftScopeShapeC,
     month_id: i32,
     c: *const SiftScopeCubeAccC,
-    map: *const c_void,
+    map: *const SiftScopeDictMap,
 ) {
     unsafe {
         crate::f2::cube::api_io::sift_smonth_merge_cube(t.cast(), shape, month_id, c, map.cast())
@@ -62,11 +64,11 @@ unsafe fn sift_smonth_merge_cube(
 }
 #[inline]
 unsafe fn sift_sday_merge_cube(
-    t: *mut c_void,
+    t: *mut SiftScopeDayTable,
     shape: SiftScopeShapeC,
     day_id: i32,
     c: *const SiftScopeCubeAccC,
-    map: *const c_void,
+    map: *const SiftScopeDictMap,
 ) {
     unsafe { crate::f2::cube::api_io::sift_sday_merge_cube(t.cast(), shape, day_id, c, map.cast()) }
 }
@@ -360,8 +362,8 @@ pub(crate) unsafe fn sift_f2s_preagg_single_day(
         (*all).time_min = tmin;
         (*all).time_max = tmax;
         if sc.time_leaf >= 0 {
-            sift_smonth_merge_cube(months, sc.shape, month_id, all, ptr::null());
-            sift_sday_merge_cube(days, sc.shape, day_id, all, ptr::null());
+            sift_smonth_merge_cube(months.cast(), sc.shape, month_id, all, ptr::null());
+            sift_sday_merge_cube(days.cast(), sc.shape, day_id, all, ptr::null());
         }
         true
     }
@@ -416,7 +418,7 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(
                     );
                 }
                 if s.count != 0 {
-                    sift_pg_w5a_note_window(s.scan);
+                    sift_pg_w5a_note_window(s.scan.cast());
                 }
                 crate::try_status!(sift_host_pg_mcxt_reset(s.window, eb));
                 s.zones = ptr::null_mut();

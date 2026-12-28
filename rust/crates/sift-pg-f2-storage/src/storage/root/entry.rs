@@ -207,7 +207,7 @@ pub unsafe fn sift_str_arena_init(a: *mut CStrArena, cx: *mut HostMemCtx) {
 fn arena_chunk_alloc(a: &mut CStrArena, payload: usize) -> *mut u8 {
     unsafe {
         let c = pg_alloc(a.cx, 8 + payload, false).cast::<*mut c_void>();
-        *c = a.chunks.cast::<c_void>();
+        *c = a.chunks.cast();
         a.chunks = c;
         a.nchunks += 1;
         c.cast::<u8>().add(8)
@@ -243,7 +243,7 @@ pub unsafe fn sift_str_arena_free(a: *mut CStrArena) {
         let mut c = ar.chunks;
         while !c.is_null() {
             let next = (*c).cast::<*mut c_void>();
-            pg_free(c.cast::<c_void>());
+            pg_free(c.cast::<u8>());
             c = next;
         }
         let cx = ar.cx;
@@ -407,31 +407,29 @@ unsafe fn collect_unsorted_pending_dead(
     pd_head: u32,
     snap: *const sift_abi::HostSnap,
 ) -> Result<Option<Vec<u64>>, sift_host::SiftError> {
-    unsafe {
-        if pd_head == INVALID_BLOCK_NUMBER {
-            return Ok(None);
-        }
-        let mut nrecs: c_int = 0;
-        let recs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_f2d_pend_del_read_live_try(rel, part_id, pd_head, &mut nrecs, output, eb)
-        })?;
-        let mut xc = [0u64; 67];
-        let xc_ptr = xc.as_mut_ptr().cast::<c_void>();
-        sift_f2d_xid_cache_init(xc_ptr, snap);
-        let mut dead = Vec::with_capacity(nrecs.max(0) as usize);
-        if nrecs > 0 && !recs.is_null() {
-            let rslice = slice::from_raw_parts(recs, nrecs as usize);
-            for r in rslice {
-                if (r.tid & SIFT_PD_TID_SUCC) == 0
-                    && sift_vis_deleted_cached(xc_ptr, r.xmax, r.cmax)
-                {
-                    dead.push(r.tid & SIFT_PD_TID_MASK);
-                }
+    if pd_head == INVALID_BLOCK_NUMBER {
+        return Ok(None);
+    }
+    let mut nrecs: c_int = 0;
+    let recs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_f2d_pend_del_read_live_try(rel, part_id, pd_head, &mut nrecs, output, eb)
+    })?;
+    let mut xc = [0u64; 67];
+    let xc_ptr = xc.as_mut_ptr().cast();
+    unsafe { sift_f2d_xid_cache_init(xc_ptr, snap) };
+    let mut dead = Vec::with_capacity(nrecs.max(0) as usize);
+    if nrecs > 0 && !recs.is_null() {
+        let rslice = unsafe { slice::from_raw_parts(recs, nrecs as usize) };
+        for r in rslice {
+            if (r.tid & SIFT_PD_TID_SUCC) == 0
+                && unsafe { sift_vis_deleted_cached(xc_ptr.cast(), r.xmax, r.cmax) }
+            {
+                dead.push(r.tid & SIFT_PD_TID_MASK);
             }
         }
-        pg_free(recs.cast::<c_void>());
-        Ok(Some(dead))
     }
+    unsafe { pg_free(recs.cast::<u8>()) };
+    Ok(Some(dead))
 }
 pub unsafe fn sift_f2_pending_dead_head(
     p_0: *mut HostRel,
@@ -473,14 +471,14 @@ pub unsafe fn sift_rs_f2_pending_dead_head(
 }
 pub unsafe fn sift_rs_f2_pending_dead(
     rel: *mut HostRel,
-    entry: *const c_void,
+    entry: *const CSiftPartitionEntry,
     snap: *const sift_abi::HostSnap,
     n_out: &mut c_int,
     out_ptr: &mut *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let head = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
-            sift_f2d_part_pd_head_try(rel, entry, output, eb)
+            sift_f2d_part_pd_head_try(rel, entry.cast(), output, eb)
         })?;
         let part_id = (*entry.cast::<CSiftPartitionEntry>()).part_id;
         sift_rs_f2_pending_dead_head(rel, part_id, head, snap, n_out, out_ptr)?;
@@ -567,7 +565,7 @@ pub unsafe fn sift_rs_f2_check_section_sums(
                     s,
                     off,
                     n,
-                    buf.as_mut_ptr().cast::<c_void>(),
+                    buf.as_mut_ptr().cast(),
                     &mut reb,
                 );
                 sift_pg_base::pg::error::check_status(rst, &reb)?;
@@ -591,7 +589,9 @@ pub unsafe fn sift_rs_f2_check_l0(
     entry: *const c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_host_try(err, |eb| sift_f2d_check_l0_try(rel, spec, entry, eb)) }
+    unsafe {
+        crate::guard::run_host_try(err, |eb| sift_f2d_check_l0_try(rel, spec, entry.cast(), eb))
+    }
 }
 pub unsafe fn sift_rs_f2_check_objects(rel: *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| sift_f2d_check_objects_try(rel, eb)) }

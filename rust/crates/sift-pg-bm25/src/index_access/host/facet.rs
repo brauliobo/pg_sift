@@ -1,15 +1,16 @@
-use crate::index_access::guarded_call;
-use crate::index_access::host::scan::bm25a_leaf_facet;
-use crate::index_access::host::system::{Bm25aCall, leaf_try};
+use crate::index_access::requests::Request;
+use crate::index_access::{guarded_call, requests};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_core::bm25::simd::SiftGrp;
-/* ---- Facet / RLS / Reduce / F2 leaves (bm25a_leaf_facet) ---- */
 pub(crate) fn bm25a_facet_stat_inc(kind: c_int, val: u64) {
-    let a = Bm25aCall::new(()).ints([i64::from(kind)]).uints([val]);
-    unsafe { a.invoke_infallible(bm25a_leaf_facet, 0) };
+    let a = requests::FacetStat {
+        count: val,
+        kind: i64::from(kind),
+    };
+    unsafe { a.invoke_infallible() };
 }
 pub(crate) unsafe fn bm25a_facet_open_check_try(
     _fcinfo: *mut sift_abi::HostCallInfo,
@@ -31,20 +32,18 @@ pub(crate) unsafe fn bm25a_facet_rls_open_try(
     snap: *mut sift_abi::HostSnap,
     mcxt: *mut HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
-    let a = unsafe { Bm25aCall::new((heap, snap, mcxt)).invoke(bm25a_leaf_facet, 3) }?;
-    Ok(a.p[3])
+    let request = sift_pg_base::req!(requests::RlsOpen; heap: heap.cast(), snapshot: snap.cast(), context: mcxt.cast());
+    let a = unsafe { request.invoke() }?;
+    Ok(a.state.cast())
 }
 pub(crate) unsafe fn bm25a_facet_rls_version_try(
     rls_ctx: *mut c_void,
     blk: u32,
     off: u16,
 ) -> Result<u64, SiftError> {
-    let a = unsafe {
-        Bm25aCall::new((rls_ctx,))
-            .uints([u64::from(blk), u64::from(off)])
-            .invoke(bm25a_leaf_facet, 4)
-    }?;
-    Ok(a.u[2])
+    let request = sift_pg_base::req!(requests::RlsVersion; block: u64::from(blk), offset: u64::from(off), state: rls_ctx.cast());
+    let a = unsafe { request.invoke() }?;
+    Ok(a.version)
 }
 pub(crate) unsafe fn bm25a_facet_state_close(st: *mut c_void) {
     if !st.is_null() {
@@ -52,12 +51,12 @@ pub(crate) unsafe fn bm25a_facet_state_close(st: *mut c_void) {
     }
 }
 pub(crate) unsafe fn bm25a_facet_fseg_post_seek_try(
-    cur: *mut c_void,
+    cur: *mut crate::SiftCur,
     sb: u32,
 ) -> Result<*const SiftGrp, SiftError> {
     unsafe {
         guarded_call(|| {
-            let c = cur.cast::<crate::SiftCur>();
+            let c = cur;
             (*c).seek.map_or(ptr::null(), |f| f(c, sb))
         })
     }
@@ -98,9 +97,9 @@ pub(crate) unsafe fn bm25a_facet_reduce_op_try(
         err,
     }: Bm25aFacetReduceOpTryArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
-    unsafe {
-        if op >= 6 {
-            return crate::index_access::facet_exec::facet_reduce_spool_op_rs(
+    if op >= 6 {
+        return unsafe {
+            crate::index_access::facet_exec::facet_reduce_spool_op_rs(
                 crate::index_access::facet_exec::FacetReduceSpoolOpRsArgs {
                     op,
                     kb,
@@ -113,8 +112,10 @@ pub(crate) unsafe fn bm25a_facet_reduce_op_try(
                     out_count,
                     err,
                 },
-            );
-        }
+            )
+        };
+    }
+    unsafe {
         crate::index_access::facet_access::facet_reduce_op_rs(
             crate::index_access::facet_access::FacetReduceOpRsArgs {
                 op,
@@ -165,21 +166,19 @@ pub(crate) unsafe fn bm25a_facet_f2_find_store_try(
     }: Bm25aFacetF2FindStoreTryArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
-        leaf_try(
-            bm25a_leaf_facet,
-            28,
+        requests::FindStore::run(
             err,
             |a| {
-                *a = Bm25aCall::new((heap, findex, mcxt));
+                *a = sift_pg_base::req!(requests::FindStore; heap: heap.cast(), index: findex.cast(), store: mcxt.cast());
             },
             |a| {
-                *ok_out = a.b[0];
-                *attno_out = a.i[0] as i16;
-                *leaf_out = a.i[1] as i32;
-                *col_idx_out = a.p[3];
-                *ops_out = a.p[4];
-                *tquals_out = a.p[5];
-                *fan_out = a.p[6];
+                *ok_out = a.found;
+                *attno_out = a.leaf as i16;
+                *leaf_out = a.column as c_int;
+                *col_idx_out = a.ops.cast();
+                *ops_out = a.context.cast();
+                *tquals_out = a.relation.cast();
+                *fan_out = a.data.cast();
             },
         )
     }
@@ -191,13 +190,9 @@ pub(crate) unsafe fn bm25a_facet_f2_fetch_tag_try(
     out_text: &mut *mut c_void,
     must_free_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let a = unsafe {
-        Bm25aCall::new((rc,))
-            .ints([i64::from(attno)])
-            .uints([packed_tid])
-            .invoke(bm25a_leaf_facet, 31)
-    }?;
-    *out_text = a.p[1];
-    *must_free_out = a.b[0];
+    let request = sift_pg_base::req!(requests::FetchTag; tid: packed_tid, column: i64::from(attno), recheck: rc.cast());
+    let a = unsafe { request.invoke() }?;
+    *out_text = a.tag;
+    *must_free_out = a.found;
     Ok(())
 }

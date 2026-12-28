@@ -12,7 +12,8 @@ use crate::plan::abi::rewrite::{
     TAG_FUNC_EXPR, TAG_MINMAX_EXPR, TAG_NULL_TEST, TAG_OPER_EXPR,
 };
 use crate::plan::bridge::ast_helpers::{
-    collect_union_arms_impl, query_is_simple_arm_impl, single_rel_query_impl,
+    CollectUnionArmsImplArgs, collect_union_arms_impl, query_is_simple_arm_impl,
+    single_rel_query_impl,
 };
 use crate::plan::bridge::pg::{
     bms_add_member, bms_free, bms_is_member, copy_object, cstr_eq, expr_kids, expr_replace_kids,
@@ -39,7 +40,10 @@ use sift_abi::PgList;
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
 use sift_host::SiftError;
 use sift_planner::plan_rewrites::dispatch_entry;
-fn mask_uncond_mut(n: *mut c_void, uncond: *mut c_void) -> Result<u64, SiftError> {
+fn mask_uncond_mut(
+    n: *mut sift_abi::PgNode,
+    uncond: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     if n.is_null() {
         return Ok(0);
     }
@@ -49,11 +53,14 @@ fn mask_uncond_mut(n: *mut c_void, uncond: *mut c_void) -> Result<u64, SiftError
     let kids = expr_kids(n, true)?;
     let mut nkids = sift_host::StackVec::<u64, 16>::with_capacity(kids.len());
     for k in kids {
-        nkids.push(mask_uncond_mut(k as usize as *mut c_void, uncond)?);
+        nkids.push(mask_uncond_mut(
+            k as usize as *mut sift_abi::PgNode,
+            uncond,
+        )?);
     }
     expr_replace_kids(n, &nkids)
 }
-fn lu_tag_info(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+fn lu_tag_info(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     if a.is_null() {
         return Ok([0; 4]);
     }
@@ -113,10 +120,10 @@ fn lu_tag_info(a: *mut c_void) -> Result<[u64; 4], SiftError> {
 }
 fn lu_rebuild_node(
     c: i32,
-    a: *mut c_void,
+    a: *mut sift_abi::PgNode,
     b: u64,
     in_u64: &[u64],
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let copy = |kind| crate::plan::host::pg::make_or_copy(kind, a).map(|node| node);
     match c {
         2 => {
@@ -125,21 +132,21 @@ fn lu_rebuild_node(
                 set::case_results(nd, in_u64[0], in_u64[1]);
                 nd
             };
-            let mut args = ptr::null_mut::<c_void>();
+            let mut args = ptr::null_mut::<sift_abi::PgNode>();
             for (idx, w) in list_to_vec(nodes::case_expr(cx)[1] as usize as *mut PgList)?
                 .into_iter()
                 .enumerate()
             {
                 let nw = crate::plan::host::pg::make_or_copy(12, w as *mut _)?;
                 set::when_results(nw, in_u64[2 + idx * 2], in_u64[3 + idx * 2]);
-                args = lappend(args, nw as usize as u64)?;
+                args = (lappend(args.cast(), nw as usize as u64)?).cast();
             }
-            set::case_args(cx, args);
+            set::case_args(cx, args.cast());
             Ok(cx)
         }
         3 => {
             let nd = copy(13)?;
-            set::coalesce_args(nd, b as usize as *mut c_void);
+            set::coalesce_args(nd, b as usize as *mut sift_abi::PgNode);
             Ok(nd)
         }
         5 => {
@@ -164,7 +171,7 @@ fn lu_rebuild_node(
                 set::behavior_expr(n, in_u64[3]);
                 n
             } else {
-                ptr::null_mut::<c_void>()
+                ptr::null_mut::<sift_abi::PgNode>().cast()
             };
             set::json_defaults(je, in_u64[2], oe);
             if jb[2] != 0 {
@@ -178,11 +185,11 @@ fn lu_rebuild_node(
     }
 }
 fn lu_ext_dispatch(
-    short_fn: *mut c_void,
-    short_ctx: *mut c_void,
+    short_fn: *mut sift_abi::PgNode,
+    short_ctx: *mut sift_abi::PgNode,
     in_short: *mut c_int,
     op: u32,
-    a: *mut c_void,
+    a: *mut sift_abi::PgNode,
     b: u64,
     c: i32,
     in_u64: &[u64],
@@ -196,29 +203,31 @@ fn lu_ext_dispatch(
             out[1] = limits.union_distinct;
         }
         201 => {
-            let s0 = nodes::set_operation(b as usize as *mut c_void);
-            let s1 = nodes::set_columns(b as usize as *mut c_void);
+            let s0 = nodes::set_operation(b as usize as *mut sift_abi::PgNode);
+            let s1 = nodes::set_columns(b as usize as *mut sift_abi::PgNode);
             let want_all = ((s0[0] >> 8) & 1) != 0;
-            let mut refs = ptr::null_mut::<c_void>();
-            let mut ok = collect_union_arms_impl(
-                crate::plan::bridge::ast_helpers::CollectUnionArmsImplArgs {
-                    sq: a,
-                    node: read::query_set_operations(a).cast(),
-                    want_all,
-                    rej_sb: true,
-                    max_arms: c,
-                    arm_ok_fn: ptr::null_mut(),
-                    arm_ok_arg: ptr::null_mut(),
-                    refs: &mut refs,
-                },
-            )?;
+            let mut refs = ptr::null_mut::<sift_abi::PgNode>();
+            let mut ok = collect_union_arms_impl(CollectUnionArmsImplArgs {
+                sq: a,
+                node: read::query_set_operations(a).cast(),
+                want_all: want_all,
+                rej_sb: true,
+                max_arms: c,
+                arm_ok_fn: ptr::null_mut(),
+                arm_ok_arg: ptr::null_mut(),
+                refs: unsafe { &mut *(&raw mut refs).cast() },
+            })?;
             if ok {
                 let rt = read::query_rtable(a).cast::<c_void>();
                 for rf in list_to_vec(refs.cast())? {
                     let sub = nodes::rte_source(
-                        rt_fetch(read::range_index(rf as usize as *mut c_void) as u32, rt)?.cast(),
-                    )[0] as usize as *mut c_void;
-                    let jt = nodes::from(read::query_jointree(sub));
+                        rt_fetch(
+                            read::range_index(rf as usize as *mut sift_abi::PgNode) as u32,
+                            rt.cast(),
+                        )?
+                        .cast(),
+                    )[0] as usize as *mut sift_abi::PgNode;
+                    let jt = nodes::from(read::query_jointree(sub).cast());
                     if !query_is_simple_arm_impl(sub, false, false)
                         || jt[0] != 0
                         || jt[1] != 0
@@ -232,16 +241,17 @@ fn lu_ext_dispatch(
             out = [
                 u64::from(ok),
                 (refs) as usize as u64,
-                u64::from(want_all) | ((list_len(s0[3] as usize as *mut c_void) as u64) << 32),
-                list_len(s1[2] as usize as *mut c_void) as u64,
+                u64::from(want_all)
+                    | ((list_len(s0[3] as usize as *mut sift_abi::PgNode) as u64) << 32),
+                list_len(s1[2] as usize as *mut sift_abi::PgNode) as u64,
             ];
         }
         203 => {
-            let s0 = nodes::set_operation(b as usize as *mut c_void);
-            let s1 = nodes::set_columns(b as usize as *mut c_void);
-            let nty = list_len(s0[3] as usize as *mut c_void);
+            let s0 = nodes::set_operation(b as usize as *mut sift_abi::PgNode);
+            let s1 = nodes::set_columns(b as usize as *mut sift_abi::PgNode);
+            let nty = list_len(s0[3] as usize as *mut sift_abi::PgNode);
             let mut ti = 0i32;
-            let mut cols = ptr::null_mut::<c_void>();
+            let mut cols = ptr::null_mut::<sift_abi::PgNode>();
             let mut failed = false;
             for te in list_to_vec(read::query_target_list(a))? {
                 let t = nodes::target_entry(te);
@@ -252,17 +262,17 @@ fn lu_ext_dispatch(
                     failed = true;
                     break;
                 }
-                let e = copy_object(t[0] as usize as *mut c_void)?;
+                let e = copy_object(t[0] as usize as *mut sift_abi::PgNode)?;
                 let _ = throwing::increment_levels(e, (-1i64) as u64, 1)?;
-                let et = expr_type_mod_coll(e as usize as *mut c_void)?.0;
+                let et = expr_type_mod_coll(e as usize as *mut sift_abi::PgNode)?.0;
                 let tty = list_nth_oid(s0[3], ti)?;
-                let ttm = list_nth_int(s1[0] as usize as *mut c_void, ti)?;
+                let ttm = list_nth_int(s1[0] as usize as *mut sift_abi::PgNode, ti)?;
                 let ce = throwing::coerce(e, u64::from(et), u64::from(tty), ttm as i64 as u64, 0)?;
                 if ce == 0 {
                     failed = true;
                     break;
                 }
-                cols = lappend(cols, ce)?;
+                cols = lappend(cols.cast(), ce)?.cast();
                 ti += 1;
             }
             out[0] = if !failed && ti == nty {
@@ -294,43 +304,47 @@ fn lu_ext_dispatch(
         205 => {
             let vals = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
             set::rte_kind(vals, 5);
-            let mut vlists = ptr::null_mut::<c_void>();
+            let mut vlists = ptr::null_mut::<sift_abi::PgNode>();
             for k in 1..=in_u64[1] as i32 {
-                vlists = lappend(
-                    vlists,
-                    (list_make1(make_int4_const(k)? as usize as *mut c_void)?) as usize as u64,
-                )?;
+                vlists = (lappend(
+                    vlists.cast(),
+                    (list_make1(make_int4_const(k)? as usize as *mut sift_abi::PgNode)?) as usize
+                        as u64,
+                )?)
+                .cast();
             }
             set::column_types(vals, list_make1_oid(INT4OID)?, list_make1_int(-1)?);
-            set::column_values(vals, list_make1_oid(0)?, vlists);
+            set::column_values(vals, list_make1_oid(0)?, vlists.cast());
             set::eref(
                 vals,
                 make_alias(
                     b"arms",
-                    list_make1(make_string_node(b"i")? as usize as *mut c_void)?,
+                    list_make1(make_string_node(b"i")? as usize as *mut sift_abi::PgNode)?,
                 )?,
             );
             set::rte_flags(vals, 0, 1);
             let mut names = Vec::new();
             if c == 1 {
-                let cn = nodes::rte_alias(b as usize as *mut c_void)[2] as usize as *mut c_void;
+                let cn = nodes::rte_alias(b as usize as *mut sift_abi::PgNode)[2] as usize
+                    as *mut sift_abi::PgNode;
                 names.push(nodes::string_value(list_nth(cn, 0)?.cast())[0]);
             } else {
                 for te in list_to_vec(read::query_target_list(a))? {
                     let t = nodes::target_entry(te);
                     if (t[2] >> 32) == 0 {
-                        names.push(t[3] as usize as *mut c_void);
+                        names.push(t[3] as usize as *mut sift_abi::PgNode);
                     }
                 }
             }
-            let mut tl = ptr::null_mut::<c_void>();
+            let mut tl = ptr::null_mut::<sift_abi::PgNode>();
             for (col, &nm) in names.iter().enumerate() {
-                tl = lappend(
-                    tl,
+                tl = (lappend(
+                    tl.cast(),
                     make_tlist_entry(in_u64[2 + col], (col + 1) as i16, nm, false)?,
-                )?;
+                )?)
+                .cast();
             }
-            let nq = single_rel_query_impl(vals, ptr::null_mut(), in_u64[0], tl)?;
+            let nq = single_rel_query_impl(vals, ptr::null_mut(), in_u64[0], tl.cast())?;
             if c == 0 {
                 set::source(nq, nodes::statement(a)[0]);
             }
@@ -338,56 +352,56 @@ fn lu_ext_dispatch(
         }
         206 => {
             let r0 = nodes::rte(a)[0];
-            let funcs = nodes::rte_join(a)[1] as usize as *mut c_void;
-            let cn = nodes::rte_alias(a)[2] as usize as *mut c_void;
+            let funcs = nodes::rte_join(a)[1] as usize as *mut sift_abi::PgNode;
+            let cn = nodes::rte_alias(a)[2] as usize as *mut sift_abi::PgNode;
             let fe = if list_len(funcs) == 1 {
                 nodes::range_function(list_nth(funcs, 0)?.cast())[0]
             } else {
-                ptr::null_mut::<c_void>()
+                ptr::null_mut::<sift_abi::PgNode>().cast()
             };
             let ar = if !fe.is_null()
                 && tag_of(fe) == TAG_FUNC_EXPR
                 && read::func_id(fe) as u32 == F_UNNEST_ANYARRAY
             {
                 let a0 = list_nth((read::func_args(fe)).cast(), 0)?.cast::<c_void>();
-                if tag_of(a0) == TAG_ARRAY_EXPR {
+                if tag_of(a0.cast()) == TAG_ARRAY_EXPR {
                     a0
                 } else {
-                    ptr::null_mut::<c_void>()
+                    ptr::null_mut()
                 }
             } else {
-                ptr::null_mut::<c_void>()
+                ptr::null_mut()
             };
             if ((r0 >> 23) & 1) == 0 && list_len(cn) == 1 && !ar.is_null() {
-                let a3 = nodes::arguments(ar);
+                let a3 = nodes::arguments(ar.cast());
                 if a3[2] == 0
                     && a3[0] != 0
-                    && list_len(a3[0] as usize as *mut c_void) <= c
-                    && throwing::vars_at_level(ar, 0)? != 0
-                    && throwing::volatile(ar)? == 0
-                    && throwing::returns_set(ar)? == 0
-                    && throwing::sublink(ar)? == 0
+                    && list_len(a3[0] as usize as *mut sift_abi::PgNode) <= c
+                    && throwing::vars_at_level(ar.cast(), 0)? != 0
+                    && throwing::volatile(ar.cast())? == 0
+                    && throwing::returns_set(ar.cast())? == 0
+                    && throwing::sublink(ar.cast())? == 0
                 {
                     out = [1, a3[0], a3[1], u64::from(expr_type_mod_coll(fe)?.2)];
                 }
             }
         }
         207 => {
-            let mut r = ptr::null_mut::<c_void>();
+            let mut r = ptr::null_mut::<sift_abi::PgNode>();
             for &m in in_i32 {
-                r = bms_add_member(r, m)?;
+                r = bms_add_member(r.cast(), m)?.cast();
             }
             out[0] = invoke::bool_ptr_u32_ptr(
-                sift_agg_lateral_raising_ok as *mut c_void,
+                sift_agg_lateral_raising_ok as *mut sift_abi::PgNode,
                 a,
                 c as u32 as u64,
-                r,
+                r.cast(),
             )?;
-            bms_free(r)?;
+            bms_free(r.cast())?;
         }
         208 => {
             set::rte_kind(a, 2);
-            set::subquery(a, b as usize as *mut c_void);
+            set::subquery(a, b as usize as *mut sift_abi::PgNode);
             set::functions(a, 0, nodes::rte(a)[3]);
         }
         212 => {
@@ -398,14 +412,14 @@ fn lu_ext_dispatch(
                 if !rel.is_null() {
                     let r0 = nodes::relation(rel.cast());
                     let ji = read::relopt_joininfo(rel).cast::<c_void>();
-                    if r0[3] == 0 && list_len(ji) <= 1 {
+                    if r0[3] == 0 && list_len(ji.cast()) <= 1 {
                         let rte = catalog::planner_rte(b, a)?;
                         let rt4 = nodes::rte_alias(rte);
                         let no_alias = (rt4[0] >> 32) == 0;
                         let is_arms = no_alias
                             && cstr_eq(
-                                rt4[3] as usize as *mut c_void,
-                                b"arms\0".as_ptr().cast_mut().cast::<c_void>(),
+                                rt4[3] as usize as *mut sift_abi::PgNode,
+                                b"arms\0".as_ptr().cast_mut().cast::<c_void>().cast(),
                             );
                         out = [
                             1,
@@ -421,12 +435,12 @@ fn lu_ext_dispatch(
             for ec in list_to_vec(read::planner_classes(a))? {
                 if bms_is_member(
                     b as i32,
-                    nodes::class_relids(ec as usize as *mut c_void)[0].cast(),
+                    nodes::class_relids(ec as usize as *mut sift_abi::PgNode)[0].cast(),
                 )? {
                     for em in list_to_vec(nodes::equivalence_class(ec)[3] as usize as *mut PgList)?
                     {
-                        let e =
-                            nodes::member(em as usize as *mut c_void)[0] as usize as *mut c_void;
+                        let e = nodes::member(em as usize as *mut sift_abi::PgNode)[0] as usize
+                            as *mut sift_abi::PgNode;
                         if tag_of(e) == TAG_VAR && read::var_no(e) == b {
                             out[0] = 1;
                         }
@@ -438,14 +452,16 @@ fn lu_ext_dispatch(
         215 => {
             let e = nodes::operator(a);
             let opno = e[0] as u32;
-            if list_len(e[3] as usize as *mut c_void) == 2 && opno < FIRST_NORMAL_OID {
+            if list_len(e[3] as usize as *mut sift_abi::PgNode) == 2 && opno < FIRST_NORMAL_OID {
                 let neg = catalog::operator_info(u64::from(opno))?[3] as u32;
                 if neg != 0 {
-                    let lt =
-                        expr_type_mod_coll(list_nth(e[3] as usize as *mut c_void, 0)?.cast())?.0;
+                    let lt = expr_type_mod_coll(
+                        list_nth(e[3] as usize as *mut sift_abi::PgNode, 0)?.cast(),
+                    )?
+                    .0;
                     let hj = catalog::operator_strategy(u64::from(neg), 0, u64::from(lt))?.3 != 0;
                     let ne = invoke::int_u32_u32(
-                        agg_op_strategy as *mut c_void,
+                        agg_op_strategy as *mut sift_abi::PgNode,
                         u64::from(opno),
                         u64::from(lt),
                     )? as i64 as i32
@@ -494,8 +510,8 @@ fn lu_ext_dispatch(
         }
         217 => {
             let uc = vec_to_list(in_u64)?;
-            let masked = mask_uncond_mut(copy_object(a)? as usize as *mut c_void, uc)? as usize
-                as *mut c_void;
+            let masked = mask_uncond_mut(copy_object(a)? as usize as *mut sift_abi::PgNode, uc)?
+                as usize as *mut sift_abi::PgNode;
             out[0] = u64::from(crate::ile::safety_pred::node_may_raise_impl(masked)?);
             list_free(uc)?;
         }
@@ -525,7 +541,7 @@ fn enter_lateral<const N: usize>(entry: u32, handles: [u64; N]) -> Result<bool, 
             ptr::null_mut(),
             ptr::null_mut(),
             op,
-            a as usize as *mut c_void,
+            a as usize as *mut sift_abi::PgNode,
             b,
             c,
             u,
@@ -537,7 +553,7 @@ fn enter_lateral<const N: usize>(entry: u32, handles: [u64; N]) -> Result<bool, 
     Ok(out[0] != 0)
 }
 pub unsafe extern "C" fn sift_agg_lateral_union(q: *mut c_void) -> bool {
-    if q.is_null() || (nodes::query(q)[0] & 1) == 0 {
+    if q.is_null() || (nodes::query(q.cast())[0] & 1) == 0 {
         return false;
     }
     unsafe { run_pg(false, || enter_lateral(2, [u64_p(q)])) }
@@ -559,7 +575,7 @@ pub unsafe extern "C" fn sift_agg_short_mutator(
     in_short: *mut c_int,
 ) -> *mut c_void {
     unsafe {
-        run_pg(ptr::null_mut::<c_void>(), || {
+        run_pg(ptr::null_mut(), || {
             let init_s = if in_short.is_null() {
                 0
             } else {
@@ -567,11 +583,11 @@ pub unsafe extern "C" fn sift_agg_short_mutator(
             };
             let _ext = PlanRestHost::bind(|op, a, b, c, u, i, _| {
                 lu_ext_dispatch(
-                    fn_ptr,
-                    ctx,
+                    fn_ptr.cast(),
+                    ctx.cast(),
                     in_short,
                     op,
-                    a as usize as *mut c_void,
+                    a as usize as *mut sift_abi::PgNode,
                     b,
                     c,
                     u,
@@ -586,7 +602,7 @@ pub unsafe extern "C" fn sift_agg_short_mutator(
                 &[u64_p(n), u64_p(root.cast_mut()), init_s],
                 &mut out,
             )?;
-            Ok(out[0] as usize as *mut c_void)
+            Ok((out[0] as usize as *mut sift_abi::PgNode).cast())
         })
     }
 }

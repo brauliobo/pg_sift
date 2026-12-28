@@ -244,12 +244,13 @@ pub(crate) unsafe fn sift_preagg_cell_counts_serialize(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cell_counts_validate(
-    data: *const c_void,
+    data: *const u8,
     len: u64,
     pag_sec: *const c_void,
     pag_len: u64,
 ) -> bool {
-    let Some(hdr) = (unsafe { super::read_sec_pod::<SiftPreaggCellCountsHdr>(data, len) }) else {
+    let Some(hdr) = (unsafe { super::read_sec_pod::<SiftPreaggCellCountsHdr>(data.cast(), len) })
+    else {
         return false;
     };
     if hdr.magic != SIFT_PAG_CELL_COUNTS_MAGIC

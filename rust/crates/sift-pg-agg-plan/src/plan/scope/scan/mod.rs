@@ -43,10 +43,10 @@ pub struct ScopeScanSource {
     ops: u64,
     rel: u64,
     heap: u64,
-    keys: *mut c_void,
+    keys: *mut sift_abi::handles::ScanKeyData,
     nkeys: c_int,
     table_quals: u64,
-    rtkeys: *mut c_void,
+    rtkeys: *mut sift_abi::handles::IndexRuntimeKeyInfo,
     nrt: c_int,
     router: u64,
     members: CSiftScopeMembers,
@@ -129,7 +129,7 @@ pub fn weight_entry(
         let hash = if wt.hash.is_null() {
             fmix64(value) as u32
         } else {
-            tail::hash_value(wt.hash, value)? as u32
+            tail::hash_value(wt.hash.cast(), value)? as u32
         };
         let mut i = hash & wt.mask;
         loop {
@@ -209,7 +209,7 @@ fn row_weight(
         }
         let cnt = (*weight_entry(w, dr[0])?).count;
         if !wt.byval && mv.r#type != SVEC_DATUM {
-            pg_free(dr[0] as usize as *mut c_void)?;
+            pg_free(dr[0] as usize as *mut sift_abi::PgNode)?;
         }
         Ok(cnt)
     }
@@ -367,7 +367,7 @@ fn scale_agg_cell(
                     4,
                 ],
             )?;
-            let fold = |into: *mut c_void, from: *const c_void| {
+            let fold = |into: *mut sift_abi::PgNode, from: *const sift_abi::PgNode| {
                 let operands = [v as usize as u64, u64::from(r), 5, from as usize as u64];
                 let kind = crate::plan::scope::pg::exec::HostOperation::Fold;
                 crate::plan::scope::pg::exec::host_operation(
@@ -418,7 +418,7 @@ fn scale_agg_cell(
     }
 }
 pub fn scan_fold_scaled(
-    group: *mut c_void,
+    group: *mut sift_abi::PgNode,
     extra_bs: *const CSiftBatchSel,
     last_row: u16,
     weight: *const u32,
@@ -431,7 +431,7 @@ pub fn scan_fold_scaled(
             group,
             4,
             [],
-        )?[0] as usize as *mut c_void;
+        )?[0] as usize as *mut sift_abi::PgNode;
         let spec = &*sp_ptr.cast::<CSiftAggSpec>();
         let naggs = spec.naggs.max(0) as usize;
         let exact_fl = (guc_snapshot()?.0 & 16) != 0;

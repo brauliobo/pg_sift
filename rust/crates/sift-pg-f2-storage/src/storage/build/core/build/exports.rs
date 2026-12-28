@@ -63,7 +63,7 @@ pub unsafe fn sift_r3_f2_build_begin(
         *b.field::<*const CF2Rel>(16) = f;
         let spec = &*f2rel_spec(f);
         *b_keys_cover_order(b) =
-            spec.nsort <= (SIFT_BOUND_COMPS as i32) && spec_int_keys(spec) == spec.nsort;
+            spec.nsort <= (SIFT_BOUND_COMPS as c_int) && spec_int_keys(spec) == spec.nsort;
         let mut rcx = ptr::null_mut();
         check_host(
             sift_r3_bld_small_allocset_try(
@@ -102,8 +102,8 @@ pub unsafe fn sift_r3_f2_build_begin(
 }
 pub unsafe fn sift_r3_f2_build_scan(
     bs: *mut sift_abi::HostF2Build,
-    info: *mut c_void,
-    mut scan: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
+    mut scan: *mut sift_abi::HostIndexScan,
     progress: bool,
     sort: *mut c_void,
     out: &mut f64,
@@ -122,7 +122,7 @@ pub unsafe fn sift_r3_f2_build_scan(
                     b.heap().cast(),
                     b.index().cast(),
                     scan,
-                    &mut scan,
+                    (&raw mut scan).cast(),
                     &mut eb,
                 ),
                 &eb,
@@ -242,7 +242,7 @@ pub unsafe fn sift_r3_f2_build_commit_hands(
                 }
                 *b_tiny(b) |= h.tiny;
             }
-            commit_parts(b, all, nall as i32)
+            commit_parts(b, all, nall as c_int)
         })();
         scope_free(all);
         res
@@ -300,7 +300,7 @@ pub unsafe fn sift_r3_f2_forget_file(
 pub unsafe fn sift_r3_f2_ambuild(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
     out_res: *mut *mut CIndexBuildResult,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -381,7 +381,7 @@ pub unsafe fn sift_r3_f2_ambuild(
                             fileset: ptr::null_mut(),
                             slots: ptr::null_mut(),
                             shared_pool_used: ptr::null_mut(),
-                            stats: b_stage_stats(b),
+                            stats: b_stage_stats(b).cast(),
                             err: &mut eb,
                         }),
                         &eb,
@@ -449,7 +449,7 @@ pub unsafe fn sift_r3_f2_ambuild(
                         &eb,
                     )?;
                 }
-                sift_r3_bld_stats_set(b_stage_stats(b), *b.ranges(), *b.parts_written(), 0);
+                sift_r3_bld_stats_set(b_stage_stats(b).cast(), *b.ranges(), *b.parts_written(), 0);
             }
             sift_r3_bld_progress_build_phase(c"publish".as_ptr(), 0);
             Ok(())
@@ -495,7 +495,7 @@ pub(crate) unsafe fn sift_r3_f2_ambuildempty(
 pub unsafe fn sift_f2_ambuild(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
 ) -> *mut CIndexBuildResult {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |res, eb| {

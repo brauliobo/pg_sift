@@ -8,10 +8,8 @@ use crate::hash::twolevel::sift_tlht_bytes;
 use crate::host::{sift_gspill_bytes, sift_gspill_nparts, sift_gspill_puts};
 use crate::leaf::sift_distinct_stats;
 use crate::shared::exec::CSiftAggBudget;
-use crate::spill::group::{
-    sift_rs_group_dist_bytes as group_dist_bytes,
-    sift_rs_group_dist_live_bytes as group_dist_live_bytes,
-};
+use crate::spill::group::sift_rs_group_dist_bytes as group_dist_bytes;
+use crate::spill::group::sift_rs_group_dist_live_bytes as group_dist_live_bytes;
 use crate::spill::rows::sift_rs_group_rows_stats as group_rows_stats;
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
@@ -25,10 +23,10 @@ fn set_bytes(set: &CAggSet) -> u64 {
         ht_bytes(&set.ht)
     }
 }
-pub unsafe fn sift_agg_group_bytes(g_raw: *const c_void) -> u64 {
+pub unsafe fn sift_agg_group_bytes(g_raw: *const CSiftAggGroup) -> u64 {
     unsafe {
         let g = &*g_raw.cast::<CSiftAggGroup>();
-        let mut bytes = group_bulk_bytes(g_raw) + group_dist_bytes(g_raw);
+        let mut bytes = group_bulk_bytes(g_raw.cast()) + group_dist_bytes(g_raw);
         let nsets = g.nsets as usize;
         for set in sift_pg_base::guard::opt_slice(g.set, nsets) {
             if set.nk > 0 {
@@ -38,11 +36,14 @@ pub unsafe fn sift_agg_group_bytes(g_raw: *const c_void) -> u64 {
         g.peak_bytes.max(bytes)
     }
 }
-pub unsafe fn sift_agg_group_budget(g_raw: *const c_void) -> u64 {
+pub unsafe fn sift_agg_group_budget(g_raw: *const CSiftAggGroup) -> u64 {
     let b = unsafe { (*g_raw.cast::<CSiftAggGroup>()).budget };
     if b == u64::MAX { 0 } else { b }
 }
-pub unsafe fn sift_agg_group_set_budget(g_raw: *mut c_void, exec_budget: *mut CSiftAggBudget) {
+pub unsafe fn sift_agg_group_set_budget(
+    g_raw: *mut CSiftAggGroup,
+    exec_budget: *mut CSiftAggBudget,
+) {
     unsafe {
         let g = &mut *g_raw.cast::<CSiftAggGroup>();
         let cur = g.exec_budget;
@@ -52,10 +53,10 @@ pub unsafe fn sift_agg_group_set_budget(g_raw: *mut c_void, exec_budget: *mut CS
         budget_update(cur, SIFT_AMEM_GROUP, &mut g.tracked_group, 0);
         budget_update(cur, SIFT_AMEM_DIST, &mut g.tracked_dist, 0);
         g.exec_budget = exec_budget;
-        group_note_peak(g_raw);
+        group_note_peak(g_raw.cast());
     }
 }
-pub unsafe fn sift_agg_group_exec_budget(g_raw: *mut c_void) -> *mut CSiftAggBudget {
+pub unsafe fn sift_agg_group_exec_budget(g_raw: *mut CSiftAggGroup) -> *mut CSiftAggBudget {
     if g_raw.is_null() {
         ptr::null_mut()
     } else {
@@ -65,7 +66,7 @@ pub unsafe fn sift_agg_group_exec_budget(g_raw: *mut c_void) -> *mut CSiftAggBud
 pub unsafe fn group_note_peak(g_raw: *mut c_void) {
     unsafe {
         let mut grp = group_bulk_bytes(g_raw);
-        let dist = group_dist_live_bytes(g_raw);
+        let dist = group_dist_live_bytes(g_raw.cast());
         let g = &mut *g_raw.cast::<CSiftAggGroup>();
         let nsets = g.nsets as usize;
         for set in sift_pg_base::guard::opt_slice(g.set, nsets) {
@@ -87,7 +88,7 @@ pub unsafe fn group_note_peak(g_raw: *mut c_void) {
 }
 pub unsafe fn group_dist_note_peak(g_raw: *mut c_void) {
     unsafe {
-        let cur = group_dist_live_bytes(g_raw);
+        let cur = group_dist_live_bytes(g_raw.cast());
         let g = &mut *g_raw.cast::<CSiftAggGroup>();
         if cur > g.dist_peak_bytes {
             g.dist_peak_bytes = cur;
@@ -96,21 +97,25 @@ pub unsafe fn group_dist_note_peak(g_raw: *mut c_void) {
         budget_update(eb, SIFT_AMEM_DIST, &mut g.tracked_dist, cur);
     }
 }
-pub unsafe fn sift_agg_group_spill_stats(g_raw: *const c_void, puts: *mut u64, bytes: *mut u64) {
+pub unsafe fn sift_agg_group_spill_stats(
+    g_raw: *const CSiftAggGroup,
+    puts: *mut u64,
+    bytes: *mut u64,
+) {
     unsafe {
         let g = &*g_raw.cast::<CSiftAggGroup>();
         let (mut p, mut b, nsets) = (g.dist_spill_puts, g.dist_spill_bytes, g.nsets as usize);
         for set in sift_pg_base::guard::opt_slice(g.set, nsets) {
             let dist = set.dstate.dist.cast_const();
             if !dist.is_null() {
-                let st = &*sift_distinct_stats(dist);
+                let st = &*sift_distinct_stats(dist.cast());
                 p += st.spilled_records;
                 b += st.spilled_bytes;
             }
             let sp = set.spill.cast_const();
             if !sp.is_null() {
-                p += u64::from(sift_gspill_puts(sp));
-                b += sift_gspill_bytes(sp);
+                p += u64::from(sift_gspill_puts(sp.cast()));
+                b += sift_gspill_bytes(sp.cast());
             }
         }
         *puts = p;
@@ -118,24 +123,24 @@ pub unsafe fn sift_agg_group_spill_stats(g_raw: *const c_void, puts: *mut u64, b
         group_rows_stats(g_raw, puts, bytes);
     }
 }
-pub unsafe fn sift_agg_group_spill_parts(g_raw: *const c_void) -> u64 {
+pub unsafe fn sift_agg_group_spill_parts(g_raw: *const CSiftAggGroup) -> u64 {
     unsafe {
         let g = &*g_raw.cast::<CSiftAggGroup>();
         let (mut parts, nsets) = (g.dist_spill_parts, g.nsets as usize);
         for set in sift_pg_base::guard::opt_slice(g.set, nsets) {
             let dist = set.dstate.dist.cast_const();
             if !dist.is_null() {
-                parts += u64::from((*sift_distinct_stats(dist)).passes);
+                parts += u64::from((*sift_distinct_stats(dist.cast())).passes);
             }
             let sp = set.spill.cast_const();
-            if !sp.is_null() && sift_gspill_puts(sp) > 0 {
-                parts += u64::from(sift_gspill_nparts(sp));
+            if !sp.is_null() && sift_gspill_puts(sp.cast()) > 0 {
+                parts += u64::from(sift_gspill_nparts(sp.cast()));
             }
         }
         parts
     }
 }
-pub unsafe fn sift_agg_group_mode(g_raw: *const c_void) -> *const c_char {
+pub unsafe fn sift_agg_group_mode(g_raw: *const CSiftAggGroup) -> *const c_char {
     let (g, spec) = unsafe {
         let g = &*g_raw.cast::<CSiftAggGroup>();
         (g, &*g.spec)
@@ -149,13 +154,13 @@ pub unsafe fn sift_agg_group_mode(g_raw: *const c_void) -> *const c_char {
     }
 }
 pub unsafe fn sift_rs_group_tlht_next_slot(
-    set_raw: *mut c_void,
-    bht_out: &mut *const CSiftSaltedHT,
-    slot_out: &mut *const CSiftAggSlot64,
+    set_raw: *mut CAggSet,
+    bht_out: *mut *const CSiftSaltedHT,
+    slot_out: *mut *const CSiftAggSlot64,
 ) -> bool {
     unsafe {
         let (set, tlht) = {
-            let set = &mut *set_raw.cast::<CAggSet>();
+            let set = &mut *set_raw;
             let tlht = &*set.tlht.cast::<CSiftTwoLevelHT>();
             (set, tlht)
         };

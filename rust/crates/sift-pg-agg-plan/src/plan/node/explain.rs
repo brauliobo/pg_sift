@@ -175,7 +175,7 @@ pub unsafe fn spec_part_is_table(spec: &CSiftAggSpec, k: usize) -> bool {
         spec.is_table
     }
 }
-fn reads_json_type(node: *const c_void) -> Result<bool, SiftError> {
+fn reads_json_type(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
     }
@@ -193,7 +193,7 @@ fn reads_json_type(node: *const c_void) -> Result<bool, SiftError> {
             continue;
         }
         for ch in pg_children_iter(cur as usize as u64, 0, 0, false)? {
-            stack.push(ch as usize as *mut c_void);
+            stack.push(ch as usize as *mut sift_abi::PgNode);
         }
     }
     Ok(false)
@@ -222,10 +222,10 @@ pub fn explain_col_name(
     }
 }
 fn deparse_expr(
-    node: *mut c_void,
-    dpctx: *mut c_void,
+    node: *mut sift_abi::PgNode,
+    dpctx: *mut sift_abi::PgNode,
     forceprefix: bool,
-    as_written_index: Option<*mut c_void>,
+    as_written_index: Option<*mut sift_abi::PgNode>,
 ) -> Result<String, SiftError> {
     let mut a = ca::Rewrite::default();
     a.arg0 = node;
@@ -239,7 +239,10 @@ fn deparse_expr(
     a.execute()?;
     Ok(cstr_owned(a.arg3.cast::<c_char>()))
 }
-fn explain_computed_key(e: *mut c_void, dpctx: *mut c_void) -> Result<String, SiftError> {
+fn explain_computed_key(
+    e: *mut sift_abi::PgNode,
+    dpctx: *mut sift_abi::PgNode,
+) -> Result<String, SiftError> {
     let a = snapshot::calendar(e)?;
     let first_var = a.var;
     let step_txt = if a.step > 0 && !a.label.is_null() {
@@ -257,9 +260,10 @@ fn explain_computed_key(e: *mut c_void, dpctx: *mut c_void) -> Result<String, Si
 }
 pub unsafe extern "C" fn sift_agg_deparse_planning(
     root: *mut sift_abi::HostPlannerInfo,
-    e: *mut c_void,
+    e: *mut sift_abi::PgNode,
     prefix: bool,
 ) -> *mut c_char {
+    let e: *mut sift_abi::PgNode = e.cast();
     rs_out(|| {
         let a = ca::Deparse {
             arg0: root.cast(),
@@ -306,7 +310,7 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
                 let n = pg_list_len(list.cast())?;
                 for i in 0..n {
                     let q = pg_list_nth(list.cast(), i)?;
-                    if reads_json_type(q)? || (!mqual.is_null() && q == mqual) {
+                    if reads_json_type(q)? || (!mqual.is_null() && q == mqual.cast()) {
                         continue;
                     }
                     let step_txt = if is_vqual {
@@ -335,8 +339,8 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
                 explain_text(es, "Pushed Filter", &buf)?;
             }
             let mut ma = ca::ExplainMarker::default();
-            ma.arg0 = spec.marker;
-            ma.arg1 = spec.route;
+            ma.arg0 = spec.marker.cast();
+            ma.arg1 = spec.route.cast();
             ma.arg2 = es.cast();
             ma.oid1 = spec.relid;
             ma.execute()?;
@@ -380,11 +384,11 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
     }
 }
 fn dimension_names(
-    ps: *mut c_void,
+    ps: *mut sift_abi::PgNode,
     mode: u32,
     es: *mut sift_abi::PgExplainState,
-    mut names: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    mut names: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let wa = snapshot::walk_state(ps, 0)?;
     let rels = wa.states;
     let tag = explain_join_tag(mode);
@@ -439,7 +443,7 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
 ) {
     rs_void(|| {
         let ext = unsafe { &*ext_ptr };
-        let ca = snapshot::custom_scan(css)?;
+        let ca = snapshot::custom_scan(css.cast())?;
         let custom_ps = ca.children;
         let ndims = (ext.ndims.max(0) as usize).min(ext.dim.len());
         let (mut names, mut first_rows) = (ptr::null_mut(), 0i64);
@@ -550,13 +554,13 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
     unsafe {
         rs_void(|| {
             let spec = &*spec_ptr;
-            let ca = snapshot::custom_scan(css)?;
+            let ca = snapshot::custom_scan(css.cast())?;
             let tlist = ca.targets;
             let dpctx = ca::Context {
                 flag0: true,
                 arg0: es.cast(),
-                arg1: css,
-                arg2: ancestors,
+                arg1: css.cast(),
+                arg2: ancestors.cast(),
                 ..Default::default()
             }
             .run()?
@@ -585,13 +589,13 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
                 }
                 let is_var = pg_fields::tag(e as *const _) == 1;
                 let has_vars = if comp && spec.ext.is_null() && !is_var {
-                    let va = snapshot::calendar(e)?;
+                    let va = snapshot::calendar(e.cast())?;
                     !va.var.is_null()
                 } else {
                     false
                 };
                 if has_vars {
-                    let label = explain_computed_key(e, dpctx)?;
+                    let label = explain_computed_key(e.cast(), dpctx)?;
                     let p = pg_strdup_cx(ptr::null_mut(), &label)?;
                     keys = pg_lappend(keys, p.cast())?.cast();
                 } else if let Some(qname) = explain_col_name(oid0, tbl0, col, true)? {
@@ -707,11 +711,11 @@ pub unsafe extern "C" fn sift_agg_explain_pushed_aggs(
         let mut dp = ca::Context::default();
         dp.flag0 = true;
         dp.arg0 = es.cast();
-        dp.arg1 = css;
-        dp.arg2 = ancestors;
+        dp.arg1 = css.cast();
+        dp.arg2 = ancestors.cast();
         dp.execute()?;
         let dpctx = dp.arg2;
-        let ca = snapshot::custom_scan(css)?;
+        let ca = snapshot::custom_scan(css.cast())?;
         let (rewritten, mut aggs) = (ca.rewritten, Vec::new());
         collect_aggs_preorder(rewritten, &mut aggs)?;
         let mut labels = ptr::null_mut();
@@ -730,7 +734,10 @@ pub unsafe extern "C" fn sift_agg_explain_pushed_aggs(
         Ok(())
     });
 }
-fn collect_aggs_preorder(node: *mut c_void, out: &mut Vec<*mut c_void>) -> Result<(), SiftError> {
+fn collect_aggs_preorder(
+    node: *mut sift_abi::PgNode,
+    out: &mut Vec<*mut sift_abi::PgNode>,
+) -> Result<(), SiftError> {
     if node.is_null() {
         return Ok(());
     }
@@ -740,7 +747,7 @@ fn collect_aggs_preorder(node: *mut c_void, out: &mut Vec<*mut c_void>) -> Resul
         return Ok(());
     }
     for ch in pg_children_iter(node as usize as u64, 0, 0, false)? {
-        collect_aggs_preorder(ch as usize as *mut c_void, out)?;
+        collect_aggs_preorder(ch as usize as *mut sift_abi::PgNode, out)?;
     }
     Ok(())
 }

@@ -3,6 +3,10 @@ use crate::types::{
     CSiftPlanSnapshot, CTidHashMatchFn, CVariantExcSummary, TidScan,
 };
 use core::ffi::{c_char, c_int, c_void};
+use sift_abi::handles::{
+    SiftDictPredCache, SiftF2GranuleBuf, SiftF2PartPin, SiftParPartRef, SiftPendDelIndex,
+    SiftPredSet, SiftSkipQuery, SiftSkipReader, SiftXidHorizonCache, SiftZone,
+};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 host_table! {
 root RootHost;
@@ -36,13 +40,13 @@ rs_unsafe fn sift_f2_def_hint(d: *const c_void) -> u8;
 rs_unsafe fn sift_f2_def_kind(d: *const c_void) -> i32;
 rs_unsafe fn sift_f2_def_map_key(d: *const c_void) -> bool;
 c_unsafe fn sift_f2_def_top_key(
-    d: *const c_void,
+    d: *const sift_abi::ffi::CSiftColDef,
     key: *mut *const c_char,
     len: *mut c_int,
 ) -> bool;
-c_unsafe fn sift_f2_gbuf_hold(gb: *mut c_void) -> *mut c_void;
+c_unsafe fn sift_f2_gbuf_hold(gb: *mut SiftF2GranuleBuf) -> *mut SiftF2GranuleBuf;
 rs_unsafe fn sift_f2_gbuf_track_xact(gb: *mut c_void);
-c_unsafe fn sift_f2_gbuf_unhold(gb: *mut c_void);
+c_unsafe fn sift_f2_gbuf_unhold(gb: *mut SiftF2GranuleBuf);
 rs_unsafe fn sift_f2_gbuf_untrack_xact(gb: *mut c_void);
 rs_unsafe fn sift_f2_locate_checked(
     rel: *mut HostRel,
@@ -56,7 +60,7 @@ rs_unsafe fn sift_f2_locate_checked(
 rs_unsafe fn sift_f2_locate_order(rel: *mut HostRel, store: *mut crate::types::CSiftF2Store, tid: u64) -> u64;
 c_unsafe fn sift_f2_manifest_meta(rel: *mut HostRel) -> CShmIndexMeta;
 c_unsafe fn sift_f2_par_plan_stream(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     bytes: usize,
     emit: *const c_void,
     arg: *mut c_void,
@@ -69,20 +73,20 @@ c_unsafe fn sift_f2_parallel_view(
 rs_unsafe fn sift_f2_pg_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus;
 c_unsafe fn sift_f2_pin_exc(
     rel: *mut HostRel,
-    pin: *mut c_void,
+    pin: *mut SiftF2PartPin,
     nexc: *mut c_int,
 ) -> *const CVariantExcSummary;
-rs_unsafe fn sift_f2_pin_hold_ref(pin: *mut c_void) -> *mut c_void;
-c_unsafe fn sift_f2_pin_unhold(pin: *mut c_void);
-c_unsafe fn sift_f2_pin_zones(rel: *mut HostRel, pin: *mut c_void, leaf: c_int) -> *const c_void;
-c_unsafe fn sift_f2_scan_morsel(scan: *mut c_void, r: *const c_void, first: u32, n: u32);
+rs_unsafe fn sift_f2_pin_hold_ref(pin: *mut sift_abi::handles::SiftF2PartPin) -> *mut core::ffi::c_void;
+c_unsafe fn sift_f2_pin_unhold(pin: *mut SiftF2PartPin);
+c_unsafe fn sift_f2_pin_zones(rel: *mut HostRel, pin: *mut SiftF2PartPin, leaf: c_int) -> *const SiftZone;
+c_unsafe fn sift_f2_scan_morsel(scan: *mut sift_abi::HostIndexScan, r: *const SiftParPartRef, first: u32, n: u32);
 c_unsafe fn sift_f2_scan_morsel_begin(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     sink: *const c_void,
     arg: *mut c_void,
     leaves: *const c_int,
     nleaves: c_int,
-    staged: *const c_void,
+    staged: *const SiftPendDelIndex,
 );
 c_unsafe fn sift_f2_slab_desc_read(
     rel: *mut HostRel,
@@ -103,7 +107,7 @@ rs_unsafe fn sift_f2_tail_relocate_ex(
     skip_gen_from: u64,
     lock_skipped: *mut bool,
 ) -> bool;
-rs_unsafe fn sift_f2_tid_scan_view(scan: *const c_void) -> *const c_void;
+rs_unsafe fn sift_f2_tid_scan_view(scan: *const sift_abi::handles::SiftAggScan) -> *const core::ffi::c_void;
 c_unsafe fn sift_f2s3_chk_mcxt_create_try(
     name: *const c_char,
     out: *mut *mut HostMemCtx,
@@ -118,25 +122,25 @@ c_unsafe fn sift_part_try_seal(
     rel: *mut HostRel,
     part_id: u32,
     d: *mut CPartDesc,
-    hc: *mut c_void,
+    hc: *mut SiftXidHorizonCache,
 ) -> bool;
 c_unsafe fn sift_plan_cache_get(rel: *mut HostRel, mcxt: *mut HostMemCtx) -> *const CSiftPlanSnapshot;
-rs_unsafe fn sift_skip_open(rel: *mut HostRel, part: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void;
+rs_unsafe fn sift_skip_open(rel: *mut HostRel, part: *const sift_pg_col::host::types::CSiftPart) -> *mut SiftSkipReader;
 rs_unsafe fn sift_skip_probe(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
-    r: *mut c_void,
-    q: *const c_void,
+    r: *mut SiftSkipReader,
+    q: *const SiftSkipQuery,
     g: u32,
     no_nulls: bool,
 ) -> c_int;
 rs_unsafe fn sift_skip_query(
-    r: *const c_void,
-    def: *const c_void,
+    r: *const SiftSkipReader,
+    def: *const sift_abi::ffi::CSiftColDef,
     p: *const CColPred,
-    dict: *const c_void,
-    ps: *mut c_void,
-) -> *mut c_void;
+    dict: *const SiftDictPredCache,
+    ps: *mut SiftPredSet,
+) -> *mut SiftSkipQuery;
 rs_unsafe fn sift_tid_hash_probe(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,

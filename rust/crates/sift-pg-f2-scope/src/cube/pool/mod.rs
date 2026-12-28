@@ -129,7 +129,7 @@ unsafe fn pool_write(
             }
             st
         } else {
-            sift_f2a_spill_append(&mut p.spill, data.cast::<c_void>(), len, err)
+            sift_f2a_spill_append(&mut p.spill, data.cast(), len, err)
         }
     }
 }
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_scpool_attach_budget(
 }
 pub unsafe fn sift_rs_f2a_scpool_append(
     p: *mut SiftScopePoolC,
-    data: *const c_void,
+    data: *const u8,
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -260,9 +260,8 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                     want_cap = max_cap.min(grow);
                     if pool_budget_charge(pr, want_cap) {
                         let old = sift_f2a_mcxt_switch(pr.mcxt);
-                        pr.bytes.data =
-                            repalloc_or_alloc(pr.bytes.data.cast::<c_void>(), want_cap as usize)
-                                .cast::<c_char>();
+                        pr.bytes.data = repalloc_or_alloc(pr.bytes.data.cast(), want_cap as usize)
+                            .cast::<c_char>();
                         pr.bytes.maxlen = want_cap as i32;
                         sift_f2a_mcxt_switch(old);
                         over_shared = false;
@@ -302,7 +301,7 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                     sift_f2a_mcxt_switch(old);
                     return st;
                 }
-                pr.spill.file = f.cast::<c_void>();
+                pr.spill.file = f.cast();
                 if pr.spill.blk == 0 {
                     sift_f2a_pool_dir_transition_log(pr);
                 }
@@ -339,11 +338,7 @@ pub unsafe fn sift_rs_f2a_scpool_append(
             crate::try_status!(pool_write(pr, data.cast::<c_char>(), len, err));
         } else {
             let sl = core::slice::from_raw_parts(data.cast::<u8>(), len as usize);
-            crate::try_status!(si_append(
-                ptr::from_mut(&mut pr.bytes).cast::<c_void>(),
-                sl,
-                err
-            ));
+            crate::try_status!(si_append(ptr::from_mut(&mut pr.bytes).cast(), sl, err));
             if !pr.shared.is_null() && (pr.bytes.maxlen as u64) < pr.shared_held {
                 let refund = pr.shared_held - (pr.bytes.maxlen as u64);
                 let shared = &mut *pr.shared;
@@ -400,18 +395,18 @@ pub unsafe fn sift_rs_f2a_scpool_copy_blocks(
             }
             if !pr.spill.file.is_null() && take == blk {
                 let b = (off / blk) as u32;
-                status = sift_f2a_spill_copy_block(&mut pr.spill, sr, b, buf.cast::<c_void>(), err);
+                status = sift_f2a_spill_copy_block(&mut pr.spill, sr, b, buf.cast(), err);
                 if !status.is_ok() {
                     break;
                 }
                 pr.owned_len += blk;
                 pr.len += blk;
             } else {
-                status = sift_f2a_spill_read(sr, off, take, buf.cast::<c_void>(), err);
+                status = sift_f2a_spill_read(sr, off, take, buf.cast(), err);
                 if !status.is_ok() {
                     break;
                 }
-                status = sift_rs_f2a_scpool_append(p, buf.cast::<c_void>(), take, err);
+                status = sift_rs_f2a_scpool_append(p, buf.cast(), take, err);
                 if !status.is_ok() {
                     break;
                 }
@@ -467,7 +462,7 @@ unsafe fn append_ref(
             }
             p.refs = regrow_in(
                 p.mcxt,
-                p.refs.cast::<c_void>(),
+                p.refs.cast(),
                 (cap as usize) * size_of::<SiftScopePoolRefC>(),
             )
             .cast::<SiftScopePoolRefC>();
@@ -497,8 +492,8 @@ fn bytes_check(s: &SiftScopeSectionC, off: u64, len: u64, err: *mut SiftErrBuf) 
     }
 }
 pub unsafe fn sift_rs_f2a_scpool_borrow(
-    arg: *mut c_void,
-    s: &SiftScopeSectionC,
+    arg: *mut SiftScopePoolC,
+    s: *const SiftScopeSectionC,
     mut off: u64,
     mut len: u64,
     ok_out: *mut bool,
@@ -509,6 +504,7 @@ pub unsafe fn sift_rs_f2a_scpool_borrow(
             *ok_out = false;
             (&mut *arg.cast::<SiftScopePoolC>(), s)
         };
+        let sr = { &*sr };
         if p.borrow_source.is_null() || !sr.p.is_null() || len == 0 {
             return SiftStatus::Ok;
         }

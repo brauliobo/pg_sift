@@ -59,8 +59,8 @@ unsafe extern "C" fn no_dead_cb(_rel: *mut c_void, _e: *const CSiftSegEntry) -> 
     false
 }
 unsafe extern "C" fn freeze_swap_cb(
-    _m: *mut c_void,
-    d: *mut c_void,
+    _m: *mut sift_abi::handles::SiftMetaPageData,
+    d: *mut sift_abi::handles::SiftDirectoryData,
     _x: *mut c_void,
     arg: *mut c_void,
 ) {
@@ -70,7 +70,7 @@ unsafe extern "C" fn freeze_swap_cb(
         if nsegs == 0 {
             return;
         }
-        let segs = ptr_at(d, 8).cast::<CSiftSegEntry>();
+        let segs = ptr_at(d.cast(), 8).cast::<CSiftSegEntry>();
         let mut sgens = vec![0u64; nsegs];
         let mut sfmts = vec![0u32; nsegs];
         let mut sflgs = vec![0u32; nsegs];
@@ -102,7 +102,7 @@ pub(crate) unsafe fn dir_segs<'a>(st: *mut sift_abi::HostTableState) -> &'a [CSi
     unsafe {
         let dir: *mut c_void = rd_at(st, rel_off::DIR);
         let n = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
-        core::slice::from_raw_parts(ptr_at(dir, dir_off::SEGS).cast::<CSiftSegEntry>(), n)
+        core::slice::from_raw_parts(ptr_at(dir.cast(), dir_off::SEGS).cast::<CSiftSegEntry>(), n)
     }
 }
 pub(crate) fn drop_dead_groups_rs(
@@ -466,7 +466,7 @@ pub(crate) fn group_live_rows_rs(
                     e.reserved,
                 ) {
                     let cx = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)? as usize
-                        as *mut c_void;
+                        as *mut u8;
                     let old = MemoryContextSwitchTo(cx.cast());
                     let step = (|| -> Result<(), SiftError> {
                         let seg = crate::dml::stor_direct::cseg_open(
@@ -647,7 +647,7 @@ pub(crate) fn merge_rs(
         }
         if n > 0 {
             let mut spec = vec![0u8; 3512];
-            pagg_spec_rs(rel, l_schema, spec.as_mut_ptr().cast())?;
+            pagg_spec_rs(rel, l_schema.cast(), spec.as_mut_ptr().cast())?;
             let policy = layout_policy_rs(rel, l.cast())?;
             let mut fin = CXidFinal {
                 oldest,
@@ -658,11 +658,11 @@ pub(crate) fn merge_rs(
             let fmt = tbl_col_format_rs(any_v);
             crate::table::f2::pg::merge_segments(
                 rel,
-                l_schema.cast_mut(),
-                policy,
+                l_schema.cast_mut().cast(),
+                policy.cast(),
                 spec.as_mut_ptr().cast(),
                 sel.as_mut_ptr().cast(),
-                sift_rs_f1_xid_final as *mut c_void,
+                (sift_rs_f1_xid_final as *mut u8).cast(),
                 (&raw mut fin).cast(),
                 n,
                 fmt,

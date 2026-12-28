@@ -97,21 +97,27 @@ unsafe extern "C" {
     ) -> SiftStatus;
     #[link_name = "sift_pg_pfree_if"]
     pub fn sift_cpg_pfree(p: *mut c_void);
-    pub fn sift_cpg_strinfo_init(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_cpg_strinfo_init(
+        s: *mut sift_abi::handles::StringInfoData,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
     pub fn sift_cpg_strinfo_enlarge(
-        s: *mut c_void,
+        s: *mut sift_abi::handles::StringInfoData,
         needed: c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_buffile_create(
         interxact: bool,
-        out: *mut *mut c_void,
+        out: *mut *mut sift_abi::HostBufFile,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_buffile_close(f: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_cpg_buffile_tell(f: *mut c_void, fileno: *mut c_int, off: *mut i64);
+    pub fn sift_cpg_buffile_close(
+        f: *mut sift_abi::HostBufFile,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_cpg_buffile_tell(f: *mut sift_abi::HostBufFile, fileno: *mut c_int, off: *mut i64);
     pub fn sift_cpg_buffile_seek(
-        f: *mut c_void,
+        f: *mut sift_abi::HostBufFile,
         fileno: c_int,
         off: i64,
         whence: c_int,
@@ -119,14 +125,14 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_buffile_read_exact(
-        f: *mut c_void,
-        dst: *mut c_void,
+        f: *mut sift_abi::HostBufFile,
+        dst: *mut u8,
         len: usize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_buffile_read_maybe_eof(
-        f: *mut c_void,
-        dst: *mut c_void,
+        f: *mut sift_abi::HostBufFile,
+        dst: *mut u8,
         len: usize,
         eof_ok: bool,
         got_out: *mut usize,
@@ -139,7 +145,7 @@ unsafe extern "C" {
         slot_out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_mcxt_disarm_drop(slot: *mut c_void);
+    pub fn sift_cpg_mcxt_disarm_drop(slot: *mut sift_abi::HostSlot);
     pub fn sift_cpg_rel_oid(rel: *mut HostRel) -> u32;
     pub fn sift_cpg_rel_name(rel: *mut HostRel) -> *const c_char;
     #[link_name = "sift_pg_check_interrupts"]
@@ -154,11 +160,11 @@ unsafe extern "C" {
     pub fn sift_cpg_unlock_page(rel: *mut HostRel, blk: u32, mode: c_int);
     pub fn sift_cpg_srf_init(
         fcinfo: *mut HostCallInfo,
-        out: *mut *mut c_void,
+        out: *mut *mut sift_abi::handles::ReturnSetInfo,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_srf_put(
-        rsi: *mut c_void,
+        rsi: *mut sift_abi::handles::ReturnSetInfo,
         vals: *const usize,
         nulls: *const bool,
         err: *mut SiftErrBuf,
@@ -259,22 +265,28 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_maint_unlock(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_cpg_active_snap(out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_cpg_xact_snap(out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_cpg_active_snap(
+        out: *mut *mut sift_abi::HostSnap,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_cpg_xact_snap(
+        out: *mut *mut sift_abi::HostSnap,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
     #[link_name = "GetCurrentTimestamp"]
     pub fn sift_cpg_now_ts() -> i64;
     pub fn sift_cpg_cur_xid(out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_cur_cid(used: bool, out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_dir_read(
         rel: *mut HostRel,
-        snap_out: *mut *mut c_void,
+        snap_out: *mut *mut sift_abi::handles::SiftDirSnapshot,
         segs_out: *mut *mut crate::host::types::agg::SiftSegEntry,
         nsegs_out: *mut c_int,
         ver_out: *mut u64,
-        meta_out: *mut *mut c_void,
+        meta_out: *mut *mut sift_abi::handles::SiftMetaPageData,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_dir_free(snap: *mut c_void);
+    pub fn sift_cpg_dir_free(snap: *mut sift_abi::handles::SiftDirSnapshot);
     pub fn sift_cpg_result_row(
         fcinfo: *mut HostCallInfo,
         vals: *const usize,
@@ -307,7 +319,7 @@ unsafe extern "C" {
     pub fn sift_cpg_get_attnum(relid: u32, name: *const c_char) -> i16;
     pub fn sift_cpg_slot_create(
         heap: *mut HostRel,
-        out: *mut *mut c_void,
+        out: *mut *mut sift_abi::HostSlot,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_slot_drop(slot: *mut sift_abi::HostSlot);
@@ -334,7 +346,7 @@ unsafe extern "C" {
     ) -> *const crate::host::types::agg::SiftSegEntry;
     pub fn sift_cpg_tomb_append(
         rel: *mut HostRel,
-        log: *mut c_void,
+        log: *mut sift_abi::handles::SiftTombLog,
         key: u64,
         xid: u32,
         cid: u32,
@@ -345,8 +357,8 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_cpg_tomb_set_chan(
         rel: *mut HostRel,
-        log: *mut c_void,
-        ch: *const c_void,
+        log: *mut sift_abi::handles::SiftTombLog,
+        ch: *const sift_abi::handles::SiftTombChan,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
@@ -372,7 +384,7 @@ pub unsafe fn register_box_drop<T>(
 }
 pub(crate) unsafe fn init_srf(
     fcinfo: *mut HostCallInfo,
-) -> Result<*mut c_void, sift_host::SiftError> {
+) -> Result<*mut sift_abi::handles::ReturnSetInfo, sift_host::SiftError> {
     sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe {
         sift_cpg_srf_init(fcinfo, output, eb)
     })

@@ -8,7 +8,7 @@ pub(crate) use crate::scope::store::v3_rt::sift_f2b_hook_v3_plan_diff_run as sif
 use crate::scope::store::v3_rt::{
     sift_f2b_hook_refresh_parts_free, sift_f2b_hook_v3_plan_diff_free,
 };
-pub(crate) unsafe fn sift_f2s_v3_plan_diff_free(plan: *mut c_void) {
+pub(crate) unsafe fn sift_f2s_v3_plan_diff_free(plan: *mut sift_abi::handles::Plan) {
     unsafe { sift_f2b_hook_v3_plan_diff_free(plan.cast()) };
 }
 pub(crate) use crate::scope::store::ckpt_diff_rt::sift_f2b_hook_checkpoint_diff_run as sift_rs_f2b_checkpoint_diff;

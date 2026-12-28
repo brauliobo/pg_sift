@@ -52,8 +52,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod finish;
 pub(crate) mod init;
 pub(crate) mod topk;
-use crate::f2::consts::SIFT_MEM_POOL_MAX_INLINE;
-use crate::f2::consts::SIFT_SCOPE_TOPK_LZ4_MIN_PCT;
+use crate::f2::consts::{SIFT_MEM_POOL_MAX_INLINE, SIFT_SCOPE_TOPK_LZ4_MIN_PCT};
 use crate::f2::cube::common::SIFT_EMIT_STREAM_POOL_CAP;
 pub use finish::{
     sift_emit_stream_abort, sift_emit_stream_stitch_info, sift_key_rec_free,
@@ -83,7 +82,7 @@ pub(crate) unsafe fn key_excl_free(e: &mut *mut SiftKeyExclC) {
                 Some(&mut (*p).years),
                 &mut (*p).months,
                 &mut (*p).days,
-                p.cast::<c_void>(),
+                p.cast(),
             );
             *e = ptr::null_mut();
         }
@@ -251,7 +250,7 @@ unsafe fn init_pool(
     if let Some(w) = wr {
         *w = zero_write();
         w.append = sift_f2a_scpool_write_cb_fn();
-        w.arg = p.cast::<c_void>();
+        w.arg = p.cast();
     }
     *flag = true;
     SiftStatus::Ok
@@ -269,12 +268,12 @@ pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
                 len: pr.len,
                 off: 0,
                 read: sift_f2a_scpool_read_fn(),
-                arg: p.cast::<c_void>(),
+                arg: p.cast(),
             };
             sift_rs_f2a_scope_stream_range(out, &sec, 0, pr.len, err)
         } else if pr.spill.file.is_null() {
             if pr.len > 0 {
-                sift_f2a_scope_write(out, pr.bytes.data.cast::<c_void>(), pr.len, err)
+                sift_f2a_scope_write(out, pr.bytes.data.cast(), pr.len, err)
             } else {
                 SiftStatus::Ok
             }

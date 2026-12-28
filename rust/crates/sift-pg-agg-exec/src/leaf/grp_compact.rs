@@ -89,7 +89,7 @@ pub(crate) unsafe fn sets_fold_spill_rs(
         crate::spill::group_ops::native_group_spill_set(g, set)?;
         if !(*set).spill.is_null() {
             return crate::leaf::direct::try_pg(|| {
-                crate::host::sift_gspill_flush((*set).spill);
+                crate::host::sift_gspill_flush((*set).spill.cast());
             });
         }
         Ok(())
@@ -228,7 +228,9 @@ pub(crate) unsafe fn group_sets_settle_rs(
             }
             crate::spill::group_ops::native_group_spill_set(g, fine)?;
             let budget = ((*g).budget - (*g).dist_budget) / 4 * 3;
-            let it = try_pg(|| crate::host::sift_gspill_iter_begin((*fine).spill, budget, false))?;
+            let it = try_pg(|| {
+                crate::host::sift_gspill_iter_begin((*fine).spill.cast(), budget, false)
+            })?;
             let result = (|| {
                 loop {
                     let ht = try_pg(|| crate::host::sift_gspill_iter_next(it))?;
@@ -389,7 +391,7 @@ unsafe fn compact_gid_fold_rs(
             naggs
         ];
         let n_fb = sift_rs_group_compact_gid_fold(SiftRsGroupCompactGidFoldArgs {
-            c_raw: &*c,
+            c_raw: &mut *c,
             g_raw: g.cast(),
             cslots,
             n,
@@ -616,7 +618,7 @@ pub unsafe fn sift_rs_group_compact_any(
             let mut result_u2 = 0u64;
             crate::try_status!(super::direct::try_pg_err(err, || {
                 let f: unsafe extern "C" fn(*mut c_void, u32, *mut c_void) -> bool =
-                    crate::abi::pg_leaves::fn_ptr(fn_cb);
+                    crate::abi::pg_leaves::fn_ptr(fn_cb.cast_const().cast());
                 result_u2 = u64::from(f(
                     g.cast_mut().cast::<c_void>(),
                     u64::from((*set).mask) as u32,
@@ -650,7 +652,7 @@ pub unsafe fn sift_rs_group_compact_next(
             if mem.is_null() {
                 return SiftStatus::ErrOom;
             }
-            (*c).emit_acc = mem;
+            (*c).emit_acc = mem.cast();
         }
         crate::try_status!(crate::common::status(
             group_compact_key_datums_rs(g, set, slot, values, isnull, AGG_KEYS_ALL),

@@ -35,10 +35,11 @@ pub fn sift_rs_f1_gcache_schema_by_gen(
     if st.is_null() {
         return ptr::null_mut();
     }
-    with_gcache(st as usize, |gc| {
+    (with_gcache(st as usize, |gc| {
         gc.schema_by_gen(gen_id)
-            .map_or(ptr::null_mut(), |p| p as *mut c_void)
-    })
+            .map_or(ptr::null_mut(), |p| p as *mut u8)
+    }))
+    .cast()
 }
 pub fn sift_rs_f1_gcache_schema_by_hash(
     st: *const sift_abi::HostTableState,
@@ -47,16 +48,17 @@ pub fn sift_rs_f1_gcache_schema_by_hash(
     if st.is_null() {
         return ptr::null_mut();
     }
-    with_gcache(st as usize, |gc| {
+    (with_gcache(st as usize, |gc| {
         gc.schema_by_hash(hash)
-            .map_or(ptr::null_mut(), |p| p as *mut c_void)
-    })
+            .map_or(ptr::null_mut(), |p| p as *mut u8)
+    }))
+    .cast()
 }
 pub fn sift_rs_f1_gcache_schema_put(
     st: *const sift_abi::HostTableState,
     gen_id: u64,
     hash: u64,
-    schema: *mut c_void,
+    schema: *mut sift_abi::handles::SiftColSchema,
 ) {
     if st.is_null() || schema.is_null() {
         return;
@@ -230,10 +232,11 @@ pub fn sift_rs_f1_fcache_find(st: *const sift_abi::HostTableState, sb: u32) -> *
     if st.is_null() {
         return ptr::null_mut();
     }
-    with_gcache(st as usize, |gc| {
+    (with_gcache(st as usize, |gc| {
         gc.fetch_find_sb(sb)
-            .map_or(ptr::null_mut(), |p| p as *mut c_void)
-    })
+            .map_or(ptr::null_mut(), |p| p as *mut u8)
+    }))
+    .cast()
 }
 pub unsafe fn sift_rs_f1_fcache_drain_all(
     st: *const sift_abi::HostTableState,
@@ -248,7 +251,7 @@ pub unsafe fn sift_rs_f1_fcache_drain_all(
         let n = scans.len().min(cap.max(0) as usize);
         let out = unsafe { opt_slice_mut(dst, n) };
         for (d, s) in out.iter_mut().zip(&scans[..n]) {
-            *d = *s as *mut c_void;
+            *d = (*s as *mut u8).cast();
         }
         n as i32
     })
@@ -260,7 +263,7 @@ pub unsafe fn sift_rs_f1_fcache_slots(st: *const sift_abi::HostTableState, dst: 
     with_gcache(st as usize, |gc| {
         let out = unsafe { opt_slice_mut(dst, SIFT_TBL_FETCH_SCANS) };
         for (d, slot) in out.iter_mut().zip(&gc.fetch_slots) {
-            *d = slot.map_or(ptr::null_mut(), |s| s.scan_ptr as *mut c_void);
+            *d = slot.map_or(ptr::null_mut(), |s| (s.scan_ptr as *mut u8).cast());
         }
     });
 }
@@ -286,15 +289,16 @@ pub fn sift_rs_f1_fcache_take(st: *const sift_abi::HostTableState, idx: c_int) -
     if st.is_null() || idx < 0 {
         return ptr::null_mut();
     }
-    with_gcache(st as usize, |gc| {
+    (with_gcache(st as usize, |gc| {
         gc.fetch_take_slot(idx as usize)
-            .map_or(ptr::null_mut(), |p| p as *mut c_void)
-    })
+            .map_or(ptr::null_mut(), |p| p as *mut u8)
+    }))
+    .cast()
 }
 pub fn sift_rs_f1_fcache_install(
     st: *const sift_abi::HostTableState,
     idx: c_int,
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     sb: u32,
     dir_version: u32,
     tx_xmin: u32,
@@ -306,7 +310,10 @@ pub fn sift_rs_f1_fcache_install(
         gc.fetch_install_slot(idx as usize, scan as usize, sb, dir_version, tx_xmin);
     });
 }
-pub fn sift_rs_f1_fcache_push_dropped(st: *const sift_abi::HostTableState, scan: *mut c_void) {
+pub fn sift_rs_f1_fcache_push_dropped(
+    st: *const sift_abi::HostTableState,
+    scan: *mut sift_abi::HostIndexScan,
+) {
     if st.is_null() || scan.is_null() {
         return;
     }
@@ -328,7 +335,7 @@ pub unsafe fn sift_rs_f1_fcache_sweep_dropped(
                     true
                 } else {
                     match can_free {
-                        Some(cb) => cb(ptr as *mut c_void),
+                        Some(cb) => cb((ptr as *mut u8).cast()),
                         None => false,
                     }
                 }
@@ -336,7 +343,7 @@ pub unsafe fn sift_rs_f1_fcache_sweep_dropped(
         });
         if let Some(fcb) = free_cb {
             for ptr in to_free {
-                fcb(ptr as *mut c_void);
+                fcb((ptr as *mut u8).cast());
             }
         }
     }

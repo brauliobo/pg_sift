@@ -180,7 +180,7 @@ unsafe fn heap_next_chunk(
             }
             ev[0] = FromZeros::new_zeroed();
             ev[0].r#type = st.etype[0];
-            ev[0].data = dp;
+            ev[0].data = dp.cast();
             ev[0].valid = vp.cast();
         }
         let mut n = 0u32;
@@ -572,7 +572,7 @@ unsafe fn heap_flags(
             if !u.heap_test[k].is_null() {
                 let (mut ok_v, mut iv, mut fv) = (false, 0i64, 0.0f64);
                 crate::try_status!(u_pg_heap_val(UPgHeapValArgs {
-                    es: u.heap_test[k],
+                    es: u.heap_test[k].cast(),
                     ec: u.econtext.cast(),
                     slot: ptr::null_mut(),
                     att: 0,

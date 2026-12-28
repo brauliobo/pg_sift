@@ -129,7 +129,7 @@ pub fn heap_budget_free(vk: &SiftVk) -> u64 {
     };
     let mut mp2 = VkPhysicalDeviceMemoryProperties2 {
         s_type: VK_STYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2,
-        p_next: (&raw mut bud).cast::<c_void>(),
+        p_next: (&raw mut bud).cast(),
         memory_properties: vk.mp,
     };
     if let Some(f) = vk.fns.get_phys_mem_props2 {

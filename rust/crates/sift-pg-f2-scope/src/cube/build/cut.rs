@@ -308,7 +308,7 @@ pub(super) unsafe fn granule_cut(
         let first_owned_row = rows_full.first_owned_row;
         let mut r = if !want_em
             && rows_full.has_first_owners
-            && rows_full.first_owners_pm == v.pm.cast::<c_void>().cast_const()
+            && rows_full.first_owners_pm == v.pm.cast::<u8>().cast_const().cast()
         {
             first_owned_row
         } else {
@@ -352,7 +352,7 @@ pub(super) unsafe fn granule_cut(
                 }
             }
             let mut owners = if rows_full.has_first_owners
-                && rows_full.first_owners_pm == v.pm.cast::<c_void>().cast_const()
+                && rows_full.first_owners_pm == v.pm.cast::<u8>().cast_const().cast()
                 && start == first_owned_row
             {
                 SiftScopeOwnersC {

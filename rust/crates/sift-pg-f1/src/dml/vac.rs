@@ -40,10 +40,9 @@ pub struct CF1CopyCtx {
     pub counter: F1CopyCounter,
     pub st: *const sift_abi::HostTableState,
 }
-use crate::dml::leaf::{
-    t1_xid_did_commit as sift_t1_xid_did_commit, t1_xid_in_progress as sift_t1_xid_in_progress,
-    t1_xid_is_current as sift_t1_xid_is_current,
-};
+use crate::dml::leaf::t1_xid_did_commit as sift_t1_xid_did_commit;
+use crate::dml::leaf::t1_xid_in_progress as sift_t1_xid_in_progress;
+use crate::dml::leaf::t1_xid_is_current as sift_t1_xid_is_current;
 #[inline]
 unsafe fn tomb_hot_pred(tomb: *const c_void, key: u64, pred: *mut u64) -> bool {
     let mut ok = false;
@@ -109,29 +108,29 @@ fn tomb_to_view(e: &CSiftTomb) -> F1TombView {
     }
 }
 pub(crate) fn sift_rs_f1_vac_batch_new(oldest: u32, budget: u64) -> *mut c_void {
-    Box::into_raw(Box::new(F1VacBatch::new(oldest, budget))).cast::<c_void>()
+    Box::into_raw(Box::new(F1VacBatch::new(oldest, budget))).cast()
 }
-pub(crate) unsafe fn sift_rs_f1_vac_batch_free(batch: *mut c_void) {
+pub(crate) unsafe fn sift_rs_f1_vac_batch_free(batch: *mut F1VacBatch) {
     if !batch.is_null() {
         let _ = unsafe { Box::from_raw(batch.cast::<F1VacBatch>()) };
     }
 }
-pub(crate) unsafe fn sift_rs_f1_vac_batch_runs_room(batch: *const c_void) -> c_int {
+pub(crate) unsafe fn sift_rs_f1_vac_batch_runs_room(batch: *const F1VacBatch) -> c_int {
     if batch.is_null() {
         return 0;
     }
     unsafe { &*batch.cast::<F1VacBatch>() }.runs_room()
 }
-pub(crate) unsafe fn sift_rs_f1_vac_batch_is_full(batch: *const c_void) -> bool {
+pub(crate) unsafe fn sift_rs_f1_vac_batch_is_full(batch: *const F1VacBatch) -> bool {
     if batch.is_null() {
         return false;
     }
     unsafe { &*batch.cast::<F1VacBatch>() }.is_full()
 }
 pub(crate) unsafe fn sift_rs_f1_vac_batch_add_runs(
-    batch: *mut c_void,
-    runs: &[[u64; 2]],
-
+    batch: *mut F1VacBatch,
+    runs: *const [u64; 2],
+    n: c_int,
     sb_lo: u32,
     sb_hi: u32,
 ) {
@@ -139,11 +138,15 @@ pub(crate) unsafe fn sift_rs_f1_vac_batch_add_runs(
         return;
     }
     let (b, slice) = unsafe { (&mut *batch.cast::<F1VacBatch>(), runs) };
-    let pairs: Vec<(u64, u64)> = slice.iter().map(|r| (r[0], r[1])).collect();
+    let pairs: Vec<(u64, u64)> =
+        unsafe { sift_pg_base::guard::opt_slice(slice, n.max(0) as usize) }
+            .iter()
+            .map(|r| (r[0], r[1]))
+            .collect();
     b.push_dead_runs(&pairs, sb_lo, sb_hi);
 }
 pub(crate) unsafe fn sift_rs_f1_vac_batch_prepare_drain(
-    batch: *mut c_void,
+    batch: *mut F1VacBatch,
     sb_lo_out: &mut u32,
     sb_hi_out: &mut u32,
 ) -> bool {
@@ -155,33 +158,33 @@ pub(crate) unsafe fn sift_rs_f1_vac_batch_prepare_drain(
     *sb_hi_out = hi;
     any
 }
-pub(crate) unsafe fn sift_rs_f1_vac_batch_finish_drain(batch: *mut c_void, cleared: i64) {
+pub(crate) unsafe fn sift_rs_f1_vac_batch_finish_drain(batch: *mut F1VacBatch, cleared: i64) {
     if !batch.is_null() {
         unsafe { &mut *batch.cast::<F1VacBatch>() }.finish_drain(cleared);
     }
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_vac_dead_has(
     ip: *mut CItemPointerData,
-    state: *mut c_void,
+    state: *mut F1VacBatch,
 ) -> bool {
     if ip.is_null() || state.is_null() {
         return false;
     }
-    let (key, b) = unsafe { (ip_to_key(*ip), &*state.cast::<F1VacBatch>()) };
+    let (key, b) = unsafe { (ip_to_key(*ip), &*state) };
     b.dead_has(key)
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_vac_index_dead_has(
     ip: *mut CItemPointerData,
-    state: *mut c_void,
+    state: *mut F1VacBatch,
 ) -> bool {
     if ip.is_null() || state.is_null() {
         return false;
     }
-    let (key, b) = unsafe { (ip_to_key(*ip), &*state.cast::<F1VacBatch>()) };
+    let (key, b) = unsafe { (ip_to_key(*ip), &*state) };
     b.index_dead_has(key)
 }
 pub(crate) unsafe fn sift_rs_f1_vac_eval_wbuf_rec(
-    batch: *mut c_void,
+    batch: *mut F1VacBatch,
     st: *const sift_abi::HostTableState,
     vblock: u32,
     off: u16,
@@ -215,7 +218,7 @@ pub(crate) unsafe fn sift_rs_f1_vac_eval_wbuf_rec(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_vac_group_dead_step(
-    batch: *mut c_void,
+    batch: *mut F1VacBatch,
     st: *const sift_abi::HostTableState,
     e: *const CSiftTomb,
     wbufs: &[CF1WbufSpan],
@@ -232,7 +235,7 @@ pub(crate) unsafe fn sift_rs_f1_vac_group_dead_step(
     b.eval_group_dead_entry(&mut oracle, &tv, &spans);
 }
 pub(crate) unsafe fn sift_rs_f1_vac_note_passed_step(
-    batch: *mut c_void,
+    batch: *mut F1VacBatch,
     st: *const sift_abi::HostTableState,
     tomb: *const c_void,
     e: *const CSiftTomb,
@@ -244,20 +247,20 @@ pub(crate) unsafe fn sift_rs_f1_vac_note_passed_step(
     let (b, tv) = unsafe { (&mut *batch.cast::<F1VacBatch>(), tomb_to_view(&*e)) };
     b.note_passed_entry(&mut oracle, &tv);
 }
-pub(crate) unsafe fn sift_rs_f1_vac_sort_passed(batch: *mut c_void) {
+pub(crate) unsafe fn sift_rs_f1_vac_sort_passed(batch: *mut F1VacBatch) {
     if !batch.is_null() {
         unsafe { &mut *batch.cast::<F1VacBatch>() }.sort_passed();
     }
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_vac_tomb_keep(
     e: *mut CSiftTomb,
-    arg: *mut c_void,
+    arg: *mut CF1TombCtx,
 ) -> bool {
     unsafe {
         if e.is_null() || arg.is_null() {
             return false;
         }
-        let (ctx, ent) = (&*arg.cast::<CF1TombCtx>(), &mut *e);
+        let (ctx, ent) = (&*arg, &mut *e);
         if ctx.batch.is_null() {
             return false;
         }
@@ -280,7 +283,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_vac_tomb_keep(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_vac_note_and_live(
-    batch: *mut c_void,
+    batch: *mut F1VacBatch,
     xid: u32,
     add_group_live: bool,
     group_live: f64,
@@ -295,7 +298,7 @@ pub(crate) unsafe fn sift_rs_f1_vac_note_and_live(
         b.note_xid(xid);
     }
 }
-pub(crate) unsafe fn sift_rs_f1_vac_summary(batch: *const c_void, out: &mut CF1VacSummary) {
+pub(crate) unsafe fn sift_rs_f1_vac_summary(batch: *const F1VacBatch, out: &mut CF1VacSummary) {
     if batch.is_null() {
         return;
     }
@@ -378,9 +381,9 @@ pub(crate) fn sift_rs_f1_copy_new(st: *const sift_abi::HostTableState, oldest: u
         counter: F1CopyCounter::new(oldest),
         st,
     }))
-    .cast::<c_void>()
+    .cast()
 }
-pub(crate) unsafe fn sift_rs_f1_copy_keep(rv: *const CSiftTblRowVer, arg: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_rs_f1_copy_keep(rv: *const CSiftTblRowVer, arg: *mut CF1CopyCtx) -> bool {
     if rv.is_null() || arg.is_null() {
         return false;
     }
@@ -392,7 +395,7 @@ pub(crate) unsafe fn sift_rs_f1_copy_keep(rv: *const CSiftTblRowVer, arg: *mut c
     ctx.counter.classify(&mut oracle, r.key, r.flags, r.xmin)
 }
 pub(crate) unsafe fn sift_rs_f1_copy_finish(
-    ctx: *mut c_void,
+    ctx: *mut CF1CopyCtx,
     num_tuples: *mut f64,
     tups_vacuumed: *mut f64,
     tups_recently_dead: *mut f64,
@@ -424,27 +427,27 @@ pub(crate) unsafe fn sift_rs_f1_validate_root(tomb: *const c_void, mut key: u64)
     key
 }
 pub(crate) fn sift_rs_f1_tidset_new(max: usize) -> *mut c_void {
-    Box::into_raw(Box::new(F1ValidateTidSet::new(max))).cast::<c_void>()
+    Box::into_raw(Box::new(F1ValidateTidSet::new(max))).cast()
 }
-pub(crate) unsafe fn sift_rs_f1_tidset_push(set: *mut c_void, addr: u64) -> bool {
+pub(crate) unsafe fn sift_rs_f1_tidset_push(set: *mut F1ValidateTidSet, addr: u64) -> bool {
     if set.is_null() {
         return false;
     }
     unsafe { &mut *set.cast::<F1ValidateTidSet>() }.push(addr)
 }
-pub(crate) unsafe fn sift_rs_f1_tidset_full(set: *const c_void) -> bool {
+pub(crate) unsafe fn sift_rs_f1_tidset_full(set: *const F1ValidateTidSet) -> bool {
     if set.is_null() {
         return true;
     }
     unsafe { &*set.cast::<F1ValidateTidSet>() }.is_full()
 }
-pub(crate) unsafe fn sift_rs_f1_tidset_has(set: *const c_void, addr: u64) -> bool {
+pub(crate) unsafe fn sift_rs_f1_tidset_has(set: *const F1ValidateTidSet, addr: u64) -> bool {
     if set.is_null() {
         return false;
     }
     unsafe { &*set.cast::<F1ValidateTidSet>() }.contains(addr)
 }
-pub(crate) unsafe fn sift_rs_f1_tidset_next(set: *mut c_void, out: &mut i64) -> bool {
+pub(crate) unsafe fn sift_rs_f1_tidset_next(set: *mut F1ValidateTidSet, out: &mut i64) -> bool {
     if set.is_null() {
         return false;
     }
@@ -455,7 +458,7 @@ pub(crate) unsafe fn sift_rs_f1_tidset_next(set: *mut c_void, out: &mut i64) -> 
         false
     }
 }
-pub(crate) unsafe fn sift_rs_f1_tidset_free(set: *mut c_void) {
+pub(crate) unsafe fn sift_rs_f1_tidset_free(set: *mut F1ValidateTidSet) {
     if !set.is_null() {
         let _ = unsafe { Box::from_raw(set.cast::<F1ValidateTidSet>()) };
     }

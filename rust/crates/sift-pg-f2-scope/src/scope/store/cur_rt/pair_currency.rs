@@ -71,7 +71,7 @@ sift_pg_base::pg_backend_local! {
 }
 pub(super) unsafe extern "C" fn delta_forget(arg: *mut c_void) {
     PARKED.with(|p| {
-        if p.get().cast::<c_void>() == arg {
+        if p.get().cast() == arg {
             p.set(ptr::null_mut());
         }
     });
@@ -369,7 +369,7 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
         } else {
             ptr::null_mut()
         };
-        let mut old_cx = sift_host_current_mcxt().cast::<c_void>();
+        let mut old_cx = sift_host_current_mcxt().cast::<u8>();
         if !d_ptr.is_null() {
             let d = &mut *d_ptr;
             if !d.journal_cx.is_null() {
@@ -425,7 +425,7 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
     }
 }
 pub(crate) unsafe fn sift_f2s_checkpoint_changed(
-    owner: *mut c_void,
+    owner: *mut sift_abi::HostRel,
     heap: *mut HostRel,
     cfg_ptr: *const CScopeCfgFull,
     old: *const SiftScopeMetaC,
@@ -471,7 +471,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_changed(
     }
 }
 pub(crate) unsafe fn sift_f2s_checkpoint_changes(
-    owner: *mut c_void,
+    owner: *mut sift_abi::HostRel,
     heap: *mut HostRel,
     cfg_ptr: *const CScopeCfgFull,
     old: *const SiftScopeMetaC,
@@ -506,7 +506,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_changes(
     }
 }
 pub(crate) unsafe fn sift_f2s_range_resume_record(
-    owner: *mut c_void,
+    owner: *mut sift_abi::HostRel,
     ord: i32,
     part_gen: u64,
     after_member: i64,
@@ -526,13 +526,13 @@ pub(crate) unsafe fn sift_f2s_range_resume_record(
         sift_rs_f2b_range_resume_record(loc, ord, part_gen, after_member, ok, st.as_ptr());
     }
 }
-pub(crate) unsafe fn sift_f2s_range_resume_clear(owner: *mut c_void, ord: i32) {
+pub(crate) unsafe fn sift_f2s_range_resume_clear(owner: *mut sift_abi::HostRel, ord: i32) {
     let mut loc = CRelFileLocator::default();
     unsafe { sift_pg_rel_locator_copy(owner.cast(), &mut loc) };
     sift_rs_f2b_range_resume_clear(loc, ord);
 }
 pub(crate) unsafe fn sift_f2s_range_resume_start(
-    owner: *mut c_void,
+    owner: *mut sift_abi::HostRel,
     ord: i32,
     old: *const SiftScopeMetaC,
     snap: *mut sift_abi::HostSnap,
@@ -667,8 +667,8 @@ pub(crate) unsafe fn sift_derived_lock_inputs(
     };
     locked
 }
-pub(crate) unsafe fn sift_f2s_scope_tables_unlock(locks: *mut c_void) {
-    unsafe { sift_pg_w5b_scope_tables_unlock(locks) };
+pub(crate) unsafe fn sift_f2s_scope_tables_unlock(locks: *mut sift_abi::PgList) {
+    unsafe { sift_pg_w5b_scope_tables_unlock(locks.cast()) };
 }
 pub unsafe extern "C" fn sift_f2_scope_current_nowait(
     rel: *mut HostRel,
@@ -681,7 +681,7 @@ pub unsafe extern "C" fn sift_f2_scope_current_nowait(
         if locked {
             *current = sift_f2_scope_current(rel, ord);
         }
-        sift_f2s_scope_tables_unlock(locks);
+        sift_f2s_scope_tables_unlock(locks.cast());
         locked
     }
 }

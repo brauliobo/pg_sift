@@ -36,7 +36,6 @@ use sift_pg_base::c::sift_host_free;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 const SIFT_FOLD_PAGE_ITEMS: usize = 255;
 #[repr(C)]
@@ -103,26 +102,32 @@ pub struct FoldState {
 }
 use crate::leaf::cd_disk::{sift_col_delta_safe_cddir_entries, sift_col_delta_safe_cddir_open};
 use crate::leaf::cd_exec::sift_col_delta_disk_reader;
+pub use crate::leaf::cd_fold::cd_corrupt_why as sift_pg_cd_corrupt_why;
+pub use crate::leaf::cd_fold::cd_entry_part_id as sift_pg_cd_entry_part_id;
+pub use crate::leaf::cd_fold::cd_fill_density_in as sift_pg_cd_fill_density_in;
+pub use crate::leaf::cd_fold::cd_fo_apply_gran as sift_pg_cd_fo_apply_gran;
+pub use crate::leaf::cd_fold::cd_fo_commit_edit as sift_pg_cd_fo_commit_edit;
+pub use crate::leaf::cd_fold::cd_fo_env_open as sift_pg_cd_fo_env_open;
+pub use crate::leaf::cd_fold::cd_fo_finish_disk as sift_pg_cd_fo_finish_disk;
+pub use crate::leaf::cd_fold::cd_fo_hz_reinit as sift_pg_cd_fo_hz_reinit;
+pub use crate::leaf::cd_fold::cd_fo_open_hook_try as sift_pg_cd_fo_open_hook_try;
+pub use crate::leaf::cd_fold::cd_fo_place_leaf as sift_pg_cd_fo_place_leaf;
+pub use crate::leaf::cd_fold::cd_fo_prepare_check as sift_pg_cd_fo_prepare_check;
+pub use crate::leaf::cd_fold::cd_fold_due as sift_pg_cd_fold_due;
+pub use crate::leaf::cd_fold::cd_gc_commit_empty as sift_pg_cd_gc_commit_empty;
+pub use crate::leaf::cd_fold::cd_gc_replace_segment as sift_pg_cd_gc_replace_segment;
+pub use crate::leaf::cd_fold::cd_hc_new_on_stack as sift_pg_cd_hc_new_on_stack;
+pub use crate::leaf::cd_fold::cd_holdoff as sift_pg_cd_holdoff;
+pub use crate::leaf::cd_fold::cd_manifest_read_cd as sift_pg_cd_manifest_read_cd;
+pub use crate::leaf::cd_fold::cd_manifest_read_parts as sift_pg_cd_manifest_read_parts;
+pub use crate::leaf::cd_fold::cd_own as sift_pg_cd_own;
+pub use crate::leaf::cd_fold::cd_part_lock as sift_pg_cd_part_lock;
+pub use crate::leaf::cd_fold::cd_part_unlock as sift_pg_cd_part_unlock;
+pub use crate::leaf::cd_fold::cd_phase_visit as sift_pg_cd_phase_visit;
+pub use crate::leaf::cd_fold::cd_read_next_fxid as sift_pg_cd_read_next_fxid;
+pub use crate::leaf::cd_fold::cd_rel_is_index as sift_pg_cd_rel_is_index;
 #[cfg(feature = "testing")]
 pub use crate::leaf::cd_fold::cd_test_classify_bytes as sift_pg_cd_test_classify_bytes;
-pub use crate::leaf::cd_fold::{
-    CdFoApplyGranArgs, CdFoCommitEditArgs, CdFoEnvOpenArgs, CdFoPlaceLeafArgs,
-    cd_corrupt_why as sift_pg_cd_corrupt_why, cd_entry_part_id as sift_pg_cd_entry_part_id,
-    cd_fill_density_in as sift_pg_cd_fill_density_in, cd_fo_apply_gran as sift_pg_cd_fo_apply_gran,
-    cd_fo_commit_edit as sift_pg_cd_fo_commit_edit, cd_fo_env_open as sift_pg_cd_fo_env_open,
-    cd_fo_finish_disk as sift_pg_cd_fo_finish_disk, cd_fo_hz_reinit as sift_pg_cd_fo_hz_reinit,
-    cd_fo_open_hook_try as sift_pg_cd_fo_open_hook_try,
-    cd_fo_place_leaf as sift_pg_cd_fo_place_leaf,
-    cd_fo_prepare_check as sift_pg_cd_fo_prepare_check, cd_fold_due as sift_pg_cd_fold_due,
-    cd_gc_commit_empty as sift_pg_cd_gc_commit_empty,
-    cd_gc_replace_segment as sift_pg_cd_gc_replace_segment,
-    cd_hc_new_on_stack as sift_pg_cd_hc_new_on_stack, cd_holdoff as sift_pg_cd_holdoff,
-    cd_manifest_read_cd as sift_pg_cd_manifest_read_cd,
-    cd_manifest_read_parts as sift_pg_cd_manifest_read_parts, cd_own as sift_pg_cd_own,
-    cd_part_lock as sift_pg_cd_part_lock, cd_part_unlock as sift_pg_cd_part_unlock,
-    cd_phase_visit as sift_pg_cd_phase_visit, cd_read_next_fxid as sift_pg_cd_read_next_fxid,
-    cd_rel_is_index as sift_pg_cd_rel_is_index,
-};
 pub use crate::leaf::cd_fold::{
     cd_trail_read_blk_try as sift_pg_cd_trail_read_blk_try,
     cd_xlog_pages_written as sift_pg_cd_xlog_pages_written,
@@ -141,7 +146,7 @@ pub unsafe fn trail_read_blk_cb(
 }
 pub unsafe fn trail_free(t: &mut Trail) {
     if !t.rs.is_null() {
-        unsafe { sift_rs_trail_free(t.rs) };
+        unsafe { sift_rs_trail_free(t.rs.cast()) };
     }
     t.rs = ptr::null_mut();
     t.npages = 0;
@@ -193,7 +198,7 @@ unsafe fn trail_finish(
                 entries: ent,
                 dir_blks,
                 ndir,
-                pre: pre_rs,
+                pre: pre_rs.cast(),
                 read_fn: trail_read_blk_cb,
                 read_ctx: core::ptr::from_mut(t).cast(),
                 out_handle: &mut t.rs,
@@ -206,7 +211,7 @@ unsafe fn trail_finish(
             sift_pg_cd_corrupt_why(rel, rs_why, pid);
         }
         sift_rs_trail_info(SiftRsTrailInfoArgs {
-            ptr: t.rs,
+            ptr: t.rs.cast(),
             npages_out: &mut t.npages,
             ndir_out: ptr::null_mut(),
             from_out: ptr::null_mut(),
@@ -257,14 +262,21 @@ pub unsafe fn trail_open(
     let mut a = crate::cd::xlog::CSiftColDeltaAnchor::default();
     let (mut en, mut db, mut nd, mut has) = (ptr::null_mut(), ptr::null_mut(), 0, false);
     unsafe {
-        let w =
-            sift_col_delta_safe_cddir_open(rel, entry, &mut a, &mut en, &mut db, &mut nd, &mut has);
+        let w = sift_col_delta_safe_cddir_open(
+            rel,
+            entry.cast(),
+            &mut a,
+            &mut en,
+            &mut db,
+            &mut nd,
+            &mut has,
+        );
         has && a.delta_head_blkno != u32::MAX
             && a.npages > 0
             && trail_finish(TrailFinishArgs {
                 t,
                 rel,
-                pid: sift_pg_cd_entry_part_id(entry),
+                pid: sift_pg_cd_entry_part_id(entry.cast()),
                 a,
                 pre,
                 why: w,
@@ -286,7 +298,7 @@ pub unsafe extern "C" fn trail_page_at_cb(
         rs_void(t.rel, |eb| {
             crate::guard::run_ffi(eb, || {
                 sift_rs_trail_read_page(SiftRsTrailReadPageArgs {
-                    ptr: t.rs,
+                    ptr: t.rs.cast(),
                     idx: i,
                     read_fn: trail_read_blk_cb,
                     read_ctx: ctx,
@@ -321,7 +333,7 @@ unsafe fn fo_open_hook_cb(
             sift_pg_cd_fo_open_hook_try(
                 f.store,
                 f.folded_leaf.as_mut_ptr(),
-                f.folded_leaf.len() as i32,
+                f.folded_leaf.len() as c_int,
                 is_pace,
                 pt.cast(),
                 attnum,
@@ -348,7 +360,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
     };
     let (mut parts_copy, mut pre_entry) = (ptr::null_mut(), ptr::null_mut());
     unsafe {
-        sift_pg_cd_fo_env_open(CdFoEnvOpenArgs {
+        sift_pg_cd_fo_env_open(crate::leaf::cd_fold::CdFoEnvOpenArgs {
             rel,
             parts,
             np,
@@ -392,13 +404,13 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
             let live = sift_col_delta_sorted_gens(parts, np);
             let mut why = ptr::null();
             f.idx =
-                sift_col_delta_fold_idx_new(f.gens.as_ptr(), f.gens.len() as i32, f.trail.npages);
+                sift_col_delta_fold_idx_new(f.gens.as_ptr(), f.gens.len() as c_int, f.trail.npages);
             let f_ptr: *mut FoldState = &mut *f;
             pg_result(rel, || {
                 sift_rs_fold_open_scan(SiftRsFoldOpenScanArgs {
                     trail: f.trail.rs,
                     gens: f.gens.as_ptr(),
-                    ngens: f.gens.len() as i32,
+                    ngens: f.gens.len() as c_int,
                     live,
                     nlive: np,
                     hz: &f.hz,
@@ -417,10 +429,10 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
             });
             sift_host_free(live);
             if !why.is_null() {
-                sift_pg_cd_corrupt_why(rel, why, sift_pg_cd_entry_part_id(e));
+                sift_pg_cd_corrupt_why(rel, why, sift_pg_cd_entry_part_id(e.cast()));
             }
         }
-        let raw = Box::into_raw(f).cast::<c_void>();
+        let raw = Box::into_raw(f).cast();
         sift_pg_cd_own(raw, fold_state_drop);
         raw
     }
@@ -434,22 +446,26 @@ unsafe extern "C" fn fold_state_drop(ptr: *mut c_void) {
         }
     }
 }
-pub unsafe extern "C" fn dummy_hz(_: *mut c_void, _: u32, _: *mut u64) -> c_int {
+pub unsafe extern "C" fn dummy_hz(
+    _: *mut crate::types::CXidHorizonCache,
+    _: u32,
+    _: *mut u64,
+) -> c_int {
     0
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_leaves(fold: *mut c_void) -> *const bool {
-    unsafe { (*fold.cast::<FoldState>()).folded_leaf.as_ptr() }
+pub unsafe extern "C" fn sift_tbl_cd_fo_leaves(fold: *mut FoldState) -> *const bool {
+    unsafe { (*fold).folded_leaf.as_ptr() }
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_wm(fold: *mut c_void) -> u64 {
-    unsafe { (*fold.cast::<FoldState>()).delta_cut }
+pub unsafe extern "C" fn sift_tbl_cd_fo_wm(fold: *mut FoldState) -> u64 {
+    unsafe { (*fold).delta_cut }
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_folds_part(fold: *mut c_void, pg: u64) -> bool {
+pub unsafe extern "C" fn sift_tbl_cd_fo_folds_part(fold: *mut FoldState, pg: u64) -> bool {
     unsafe {
-        let f = &*fold.cast::<FoldState>();
+        let f = &*fold;
         if !f.has_folds || f.idx.is_null() {
             return false;
         }
-        let pos = f.gens.partition_point(|&x| x < pg) as i32;
+        let pos = f.gens.partition_point(|&x| x < pg) as c_int;
         sift_col_delta_fold_idx_has_part(f.idx, pos)
     }
 }
@@ -465,7 +481,7 @@ fn fo_pos_and_trail(f: &mut FoldState, pg: u64) -> (*mut Trail, c_int, c_int) {
     unsafe {
         let t = fo_active_trail(f);
         let np = (*t).npages;
-        let pos = f.gens.partition_point(|&x| x < pg) as i32;
+        let pos = f.gens.partition_point(|&x| x < pg) as c_int;
         (t, np, pos)
     }
 }
@@ -477,7 +493,7 @@ fn fo_gran_map(f: &mut FoldState, pg: u64, gid: u32, tids_only: bool) -> *const 
                 x: f.idx,
                 gen_id: pos,
                 granule_id: gid,
-                page_fn: trail_page_at_cb as *const () as *mut c_void,
+                page_fn: (trail_page_at_cb as *const ()).cast_mut().cast(),
                 page_ctx: t.cast(),
                 npages: np,
                 nrecords: f.nrecords,
@@ -488,17 +504,21 @@ fn fo_gran_map(f: &mut FoldState, pg: u64, gid: u32, tids_only: bool) -> *const 
         }
     }
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_folds_gran(fold: *mut c_void, pg: u64, gid: u32) -> bool {
+pub unsafe extern "C" fn sift_tbl_cd_fo_folds_gran(
+    fold: *mut FoldState,
+    pg: u64,
+    gid: u32,
+) -> bool {
     unsafe {
-        let f = &mut *fold.cast::<FoldState>();
+        let f = &mut *fold;
         let gm = fo_gran_map(f, pg, gid, false);
-        let mut it = <CSiftColDeltaPatchIter as FromZeros>::new_zeroed();
+        let mut it = core::mem::MaybeUninit::<CSiftColDeltaPatchIter>::zeroed().assume_init();
         sift_col_delta_patches_all(&mut it, gm.cast());
         !patch_next(&mut it).is_null()
     }
 }
 pub unsafe extern "C" fn sift_tbl_cd_fo_gran_state(
-    fold: *mut c_void,
+    fold: *mut FoldState,
     pg: u64,
     gid: u32,
     dc: *mut u64,
@@ -509,7 +529,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_gran_state(
 ) -> bool {
     unsafe {
         sift_pg_cd_phase_visit(5);
-        let f = &mut *fold.cast::<FoldState>();
+        let f = &mut *fold;
         let t = fo_active_trail(f);
         let np = (*t).npages;
         if !sift_tbl_cd_fo_folds_part(fold, pg) || np == 0 {
@@ -520,12 +540,12 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_gran_state(
             sift_pg_base::guard::write_opt(nc, 0);
             return false;
         }
-        let pos = f.gens.partition_point(|&x| x < pg) as i32;
+        let pos = f.gens.partition_point(|&x| x < pg) as c_int;
         sift_col_delta_fold_idx_gran_state(SiftColDeltaFoldIdxGranStateArgs {
             x: f.idx,
             gen_id: pos,
             granule_id: gid,
-            page_fn: trail_page_at_cb as *const () as *mut c_void,
+            page_fn: (trail_page_at_cb as *const ()).cast_mut().cast(),
             page_ctx: t.cast(),
             npages: np,
             nrecords: f.nrecords,
@@ -537,10 +557,10 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_gran_state(
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_part_dig(fold: *mut c_void, pg: u64) -> u64 {
+pub unsafe extern "C" fn sift_tbl_cd_fo_part_dig(fold: *mut FoldState, pg: u64) -> u64 {
     unsafe {
         sift_pg_cd_phase_visit(6);
-        let f = &mut *fold.cast::<FoldState>();
+        let f = &mut *fold;
         let (t, np, pos) = fo_pos_and_trail(f, pg);
         if !sift_tbl_cd_fo_folds_part(fold, pg) || np == 0 {
             return 0;
@@ -548,7 +568,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_part_dig(fold: *mut c_void, pg: u64) -> 
         sift_col_delta_fold_idx_part_digest(
             f.idx,
             pos,
-            trail_page_at_cb as *const () as *mut c_void,
+            (trail_page_at_cb as *const ()).cast_mut().cast(),
             t.cast(),
             np,
             f.nrecords,
@@ -556,7 +576,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_part_dig(fold: *mut c_void, pg: u64) -> 
     }
 }
 pub unsafe extern "C" fn sift_tbl_cd_fo_apply(
-    fold: *mut c_void,
+    fold: *mut FoldState,
     pg: u64,
     gid: u32,
     r0: u32,
@@ -568,21 +588,21 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_apply(
         if !sift_tbl_cd_fo_folds_part(fold, pg) {
             return;
         }
-        let f = &mut *fold.cast::<FoldState>();
+        let f = &mut *fold;
         let gm = fo_gran_map(f, pg, gid, false);
-        let mut it = <CSiftColDeltaPatchIter as FromZeros>::new_zeroed();
+        let mut it = core::mem::MaybeUninit::<CSiftColDeltaPatchIter>::zeroed().assume_init();
         sift_col_delta_patches_all(&mut it, gm.cast());
-        sift_pg_cd_fo_apply_gran(CdFoApplyGranArgs {
+        sift_pg_cd_fo_apply_gran(crate::leaf::cd_fold::CdFoApplyGranArgs {
             rel: f.rel,
             store_p: f.store,
             cx: f.cx,
-            parts_p: f.parts,
+            parts_p: f.parts.cast(),
             nparts: f.nparts,
             part_id: f.trail.part_id,
             pg,
             r0,
             it: &mut it,
-            rows_p: rows,
+            rows_p: rows.cast(),
             rel_ext,
             nrel,
             remap_gen: &mut f.remap_gen,
@@ -591,7 +611,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_apply(
     }
 }
 pub unsafe extern "C" fn sift_tbl_cd_fo_row_tids(
-    fold: *mut c_void,
+    fold: *mut FoldState,
     pg: u64,
     gid: u32,
     tids: *mut u64,
@@ -601,7 +621,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_row_tids(
         if !sift_tbl_cd_fo_folds_part(fold, pg) {
             return;
         }
-        let f = &mut *fold.cast::<FoldState>();
+        let f = &mut *fold;
         let gm = fo_gran_map(f, pg, gid, true);
         sift_rs_fold_apply_row_tids(gm.cast(), tids, n);
     }
@@ -616,7 +636,7 @@ unsafe extern "C" fn fo_pl_at_cb(
     unsafe {
         sift_pg_cd_phase_visit(7);
         let mut found = false;
-        pg_global::result(|| sift_rs_fold_store_lookup(c, tid, pg, g, r, &mut found));
+        pg_global::result(|| sift_rs_fold_store_lookup(c.cast(), tid, pg, g, r, &mut found));
         found
     }
 }
@@ -639,19 +659,19 @@ pub unsafe fn fo_carry_plan(
                 sift_pg_cd_phase_visit(9);
                 pg_result(f.rel, || {
                     sift_rs_fold_store_leaf_keys(
-                        plan.want,
+                        plan.want.cast(),
                         id,
                         want.as_mut_ptr(),
-                        SIFT_FOLD_PAGE_ITEMS as i32,
+                        SIFT_FOLD_PAGE_ITEMS as c_int,
                         &mut nwant,
                         &mut next_id,
                     )
                 });
                 let (mut pl, mut npl, mut twice) = (ptr::null_mut(), 0, false);
-                sift_pg_cd_fo_place_leaf(CdFoPlaceLeafArgs {
+                sift_pg_cd_fo_place_leaf(crate::leaf::cd_fold::CdFoPlaceLeafArgs {
                     rel: f.rel,
                     pid,
-                    out_p: out,
+                    out_p: out.cast(),
                     nout,
                     want: want.as_ptr(),
                     nwant,
@@ -662,7 +682,7 @@ pub unsafe fn fo_carry_plan(
                 let mut leaf_dup = false;
                 pg_result(f.rel, || {
                     sift_rs_fold_store_leaf_apply(
-                        plan.want,
+                        plan.want.cast(),
                         id,
                         opt_slice(pl.cast(), npl.max(0) as usize),
                         &mut leaf_dup,
@@ -686,15 +706,15 @@ pub unsafe fn fo_carry_plan(
         true
     }
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_finish(fold: *mut c_void, pub_ok: bool, ho: u32) {
+pub unsafe extern "C" fn sift_tbl_cd_fo_finish(fold: *mut FoldState, pub_ok: bool, ho: u32) {
     unsafe {
-        let f = &mut *fold.cast::<FoldState>();
+        let f = &mut *fold;
         if !f.out.is_null() {
             let d = sift_col_delta_chain_out_disk(f.out);
             if pub_ok {
                 sift_col_delta_disk_finish(d);
             } else {
-                sift_pg_cd_fo_finish_disk(d, false, ho);
+                sift_pg_cd_fo_finish_disk(d.cast(), false, ho);
                 sift_col_delta_disk_abort(d);
             }
             sift_col_delta_chain_out_free(f.out);

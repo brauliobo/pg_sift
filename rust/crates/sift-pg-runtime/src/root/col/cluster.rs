@@ -1,8 +1,9 @@
 use crate::col::types::sift_flip7_col_emit_cluster_row;
 use crate::guard::opt_slice_mut;
 use crate::root::col::abi::SiftColDef;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
+use sift_abi::handles::ReturnSetInfo;
 pub use sift_col_am::cluster::SiftClusterZone;
 use sift_col_am::cluster::{ClusterVerdict, compute_leaf_clustering};
 pub use sift_pg_col::host::types::SiftLeafClust;
@@ -38,7 +39,7 @@ pub unsafe extern "C" fn sift_col_leaf_clustering(
     }
 }
 pub unsafe extern "C" fn sift_col_emit_clustering_row(
-    rsi: *mut c_void,
+    rsi: *mut ReturnSetInfo,
     index: *mut sift_abi::HostRel,
     c: c_int,
     def: *const SiftColDef,

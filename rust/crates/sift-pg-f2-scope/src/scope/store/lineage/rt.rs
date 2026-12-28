@@ -1,8 +1,6 @@
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePartMapEntryC, sift_f2a_scope_part_at};
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
-use crate::scope::store::INVALID_BLOCK_NUMBER;
-use crate::scope::store::Phase;
 use crate::scope::store::bridge_rt::sift_f2s_lineage_has_consumers;
 use crate::scope::store::hooks_exec::{
     SiftRsF2bLineageEvalLosslessArgs, SiftRsF2bLineagePruneEncodeArgs,
@@ -37,13 +35,13 @@ use crate::scope::store::types::{
     sift_pg_part_blocks,
 };
 use crate::scope::store::unnamed::sift_f2s_unnamed_named;
+use crate::scope::store::{INVALID_BLOCK_NUMBER, Phase};
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 use std::collections::HashSet;
 const SEC_SCOPE_LINEAGE: u16 = 0x0419;
 use crate::f2::consts::{
@@ -69,7 +67,7 @@ struct CTransformPrepared {
 }
 /// Exact C ABI mirror of `SiftLineagePrepared` (80 bytes).
 #[repr(C)]
-struct CLineagePrepared {
+pub(crate) struct CLineagePrepared {
     active: bool,
     _pad0: [u8; 7],
     xform: CTransformPrepared,
@@ -176,7 +174,7 @@ pub(crate) struct SiftF2bHookLineagePrepareRunArgs<'a0> {
     pub(crate) ad: u64,
     pub(crate) fd: bool,
     pub(crate) fb: *const CSiftLineageFoldBuf,
-    pub(crate) pr: *mut c_void,
+    pub(crate) pr: *mut CLineagePrepared,
     pub(crate) err: &'a0 mut SiftErrBuf,
 }
 pub(crate) unsafe fn sift_f2b_hook_lineage_prepare_run(
@@ -208,7 +206,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_prepare_run(
             in_p,
             st_sz: st,
             no,
-            o,
+            o: o.cast(),
             nn,
             pgo,
             dd,
@@ -240,7 +238,7 @@ unsafe fn attach_prepared_to_edit(
             let new_re = if old_re.is_null() {
                 crate::f2::scope::store::common::host_alloc_cur(new_bytes, false, err)
             } else {
-                sift_host_realloc(old_re, ptr::null_mut(), new_bytes, err)
+                sift_host_realloc(old_re.cast(), ptr::null_mut(), new_bytes, err)
             };
             if new_re.is_null() {
                 return SiftStatus::ErrOom;
@@ -250,7 +248,7 @@ unsafe fn attach_prepared_to_edit(
                 new_re.cast::<CSiftExtent>().add(cur_n),
                 add_n,
             );
-            *re = new_re;
+            *re = new_re.cast();
             *nr = (cur_n + add_n) as i32;
         }
         ed.update_scopes = &mut pr.xform.sref;
@@ -274,7 +272,7 @@ pub(crate) struct SiftF2bHookLineageAttachRunArgs<'a0> {
     pub(crate) ad: u64,
     pub(crate) fd: bool,
     pub(crate) fb: *const CSiftLineageFoldBuf,
-    pub(crate) pr: *mut c_void,
+    pub(crate) pr: *mut CLineagePrepared,
     pub(crate) ed: *mut c_void,
     pub(crate) re: *mut *mut c_void,
     pub(crate) nr: *mut i32,
@@ -310,7 +308,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_attach_run(
             sift_pg_transform_attach_draft(SiftPgTransformAttachDraftArgs {
                 rel,
                 pid,
-                dr_raw: dr,
+                dr_raw: dr.cast(),
                 in_p,
                 st_sz: st,
                 no,
@@ -503,7 +501,7 @@ pub(crate) unsafe fn sift_f2b_hook_foreach_summary_run(
             if (r.flags & SIFT_SCOPEREF_ACTIVE) == 0 {
                 continue;
             }
-            let mut sm: SiftScopeMetaC = FromZeros::new_zeroed();
+            let mut sm: SiftScopeMetaC = core::mem::zeroed();
             status = sift_rs_f2b_scope_open_ref(
                 rel,
                 &r,

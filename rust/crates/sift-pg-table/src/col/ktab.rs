@@ -2,7 +2,7 @@ use crate::col::api::{SiftColDef, SiftColSchema};
 use crate::col::runs::SiftCPaggColC;
 use crate::col::setsum::bit_test;
 use crate::host_helpers::{host_alloc, host_free, host_realloc, le_i64, si_append};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::bytes::u64_at;
@@ -437,7 +437,11 @@ pub unsafe fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPaggColC, nrows
         }
     }
 }
-pub unsafe fn sift_ktab_finish(t: *mut SiftCKtab, bytes: usize, out: *mut c_void) {
+pub unsafe fn sift_ktab_finish(
+    t: *mut SiftCKtab,
+    bytes: usize,
+    out: *mut sift_abi::handles::StringInfoData,
+) {
     unsafe {
         if t.is_null() || out.is_null() {
             return;
@@ -458,7 +462,7 @@ pub unsafe fn sift_ktab_finish(t: *mut SiftCKtab, bytes: usize, out: *mut c_void
             }
             budget -= sz;
             let blob = encode_leaf_blob(l, nm);
-            let _ = si_append(out, &blob);
+            let _ = si_append(out.cast(), &blob);
         }
     }
 }

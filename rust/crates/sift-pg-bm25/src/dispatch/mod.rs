@@ -1,3 +1,4 @@
+use sift_abi::handles::{ConditionVariable, SiftAtomicBound};
 pub mod eval;
 pub mod io;
 pub mod live;
@@ -56,7 +57,7 @@ pub(crate) unsafe fn host_try_val<T, F: FnMut() -> T>(
             f,
             out: core::mem::MaybeUninit::uninit(),
         };
-        let st = pg_try(tramp::<F, T>, (&raw mut ctx).cast::<c_void>(), err);
+        let st = pg_try(tramp::<F, T>, (&raw mut ctx).cast(), err);
         if st == SiftStatus::Ok {
             (st, Some(ctx.out.assume_init()))
         } else {
@@ -89,6 +90,7 @@ sift_pg_base::pg_leaf!(ChunkContext, sift_host_chunk_context, call(err: *mut Sif
 sift_pg_base::pg_leaf!(ContextAllocated, sift_host_context_allocated, call(err: *mut SiftErrBuf) -> SiftStatus, in cx: *mut HostMemCtx, out bytes: usize);
 sift_pg_base::pg_leaf!(ChunkSpace, sift_host_chunk_space, call(err: *mut SiftErrBuf) -> SiftStatus, in ptr: *mut c_void, out bytes: usize);
 sift_pg_base::pg_leaf!(Bm25Free, sift_bm25_pg_free, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void);
+sift_pg_base::pg_leaf!(Bm25Budget, sift_bm25_pg_budget, call(err: *mut SiftErrBuf) -> SiftStatus, in u0: u64, in p0: *mut HostMemCtx, in u2: u64, in u1: u64);
 sift_pg_base::pg_leaf!(
     StackCheck,
     sift_host_stack_check,
@@ -99,22 +101,22 @@ sift_pg_base::pg_leaf!(
     sift_host_memory_sample,
     call(err: *mut SiftErrBuf) -> SiftStatus,
 );
-sift_pg_base::pg_leaf!(Bm25Text, sift_bm25_pg_text, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut c_void, in p0: *mut c_void, out i0: i64);
-sift_pg_base::pg_leaf!(Bm25Float, sift_bm25_pg_float, call(err: *mut SiftErrBuf) -> SiftStatus, in f0: f64, in p0: *mut c_void);
-sift_pg_base::pg_leaf!(Bm25Regex, sift_bm25_pg_regex, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out i1: i64, in p0: *mut c_void, out p1: *mut c_void, out i2: i64, out b1: bool, in p2: *mut c_void, in u0: u64, out b0: bool, out i3: i64);
+sift_pg_base::pg_leaf!(Bm25Text, sift_bm25_pg_text, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut core::ffi::c_char, in p0: *mut c_void, out i0: i64);
+sift_pg_base::pg_leaf!(Bm25Float, sift_bm25_pg_float, call(err: *mut SiftErrBuf) -> SiftStatus, in f0: f64, in p0: *mut core::ffi::c_char);
+sift_pg_base::pg_leaf!(Bm25Regex, sift_bm25_pg_regex, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out i1: i64, in p0: *mut c_void, out p1: *mut c_void, out i2: i64, out b1: bool, in p2: *mut core::ffi::c_char, in u0: u64, out b0: bool, out i3: i64);
 sift_pg_base::pg_leaf!(Bm25Encoding, sift_bm25_pg_encoding, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out b0: bool, in p0: *mut c_void, out p2: *mut c_void, out p1: *mut c_void, out i1: i64, out i2: i64, out b1: bool, out b2: bool);
 sift_pg_base::pg_leaf!(Bm25Lz4, sift_bm25_pg_lz4, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out b0: bool, out i1: i64, out i3: i64, in p0: *mut c_void, in p1: *mut c_void, in i2: i64);
 sift_pg_base::pg_leaf!(Bm25Spool, sift_bm25_pg_spool, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, in p0: *mut sift_pg_base::abi::engine::CStreamWriter, out p1: *mut sift_pg_base::abi::engine::CStreamWriter, in u0: u64, in p2: *mut c_void, out u1: u64);
 sift_pg_base::pg_leaf!(Bm25Limits, sift_bm25_pg_limits, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out i1: i64, out i2: i64, out i3: i64, out i4: i64, out i5: i64, out i6: i64, out u0: u64, out b0: bool, out u1: u64, out u2: u64, out u3: u64, out u4: u64, out u5: u64);
-sift_pg_base::pg_leaf!(Bm25Corrupt, sift_bm25_pg_corrupt, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, in p0: *mut c_void, in u0: u64, in p1: *mut c_void, in u1: u64, in u2: u64, in u3: u64, in u4: u64, in f0: f64);
-sift_pg_base::pg_leaf!(Bm25Cache, sift_bm25_pg_cache, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out p1: *mut c_void, in p0: *mut c_void, out u0: u64, out u1: u64, out b0: bool, in i1: i64, in p2: *mut c_void, in p3: *mut c_void, in p4: *mut c_void);
+sift_pg_base::pg_leaf!(Bm25Corrupt, sift_bm25_pg_corrupt, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, in p0: *mut sift_abi::HostRel, in u0: u64, in p1: *mut core::ffi::c_char, in u1: u64, in u2: u64, in u3: u64, in u4: u64, in f0: f64);
+sift_pg_base::pg_leaf!(Bm25Cache, sift_bm25_pg_cache, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out p1: *mut sift_abi::ffi::CRelFileLocator, in p0: *mut c_void, out u0: u64, out u1: u64, out b0: bool, in i1: i64, in p2: *mut c_void, in p3: *mut c_void, in p4: *mut c_void);
 sift_pg_base::pg_leaf!(Bm25Directory, sift_bm25_pg_directory, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, in p0: *mut c_void, out p1: *mut c_void, out i1: i64, out u0: u64, out u1: u64, out f0: f64, out f1: f64, in i2: i64);
 sift_pg_base::pg_leaf!(Bm25Query, sift_bm25_pg_query, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out i1: i64, in p2: *mut c_void, out p0: *mut c_void, out p1: *mut c_void, out b0: bool);
-sift_pg_base::pg_leaf!(Bm25Parallel, sift_bm25_pg_parallel, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out p0: *mut c_void, out p1: *mut c_void, out p2: *mut c_void, out p3: *mut c_void, out p4: *mut c_void, out p5: *mut c_void, out p6: *mut c_void, out p7: *mut c_void, out u0: u64, out u1: u64, out u2: u64, out u3: u64, out u4: u64, out u5: u64, in i1: i64, out f0: f64);
+sift_pg_base::pg_leaf!(Bm25Parallel, sift_bm25_pg_parallel, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out p0: *mut c_void, out p1: *mut SiftAtomicBound, out p2: *mut c_void, out p3: *mut ConditionVariable, out p4: *mut u8, out p5: *mut ConditionVariable, out p6: *mut c_void, out p7: *mut ConditionVariable, out u0: u64, out u1: u64, out u2: u64, out u3: u64, out u4: u64, out u5: u64, in i1: i64, out f0: f64);
 #[cfg(feature = "host-pg")]
-pub(crate) use sift_pg_base::pg::mcxt::{
-    mcxt_current as pg_mcxt_current, mcxt_switch as pg_mcxt_switch,
-};
+pub(crate) use sift_pg_base::pg::mcxt::mcxt_current as pg_mcxt_current;
+#[cfg(feature = "host-pg")]
+pub(crate) use sift_pg_base::pg::mcxt::mcxt_switch as pg_mcxt_switch;
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {
     #[link_name = "sift_bm25_mcxt_current"]
@@ -149,13 +151,9 @@ unsafe extern "C" {
         out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(crate) fn sift_bm25_repalloc(
-        ptr: *mut c_void,
-        bytes: usize,
-        huge: bool,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+}
+sift_pg_base::pg_extern! {
+    pub(crate) fn sift_bm25_repalloc(ptr: *mut u8, bytes: usize, huge: bool, out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 }
 #[inline]
 pub(crate) unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx) {
@@ -166,10 +164,10 @@ pub(crate) unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx) {
     let _ = unsafe { ContextDelete { cx }.run() };
 }
 #[inline]
-pub(crate) unsafe fn pg_chunk_mcxt(ptr: *mut c_void) -> *mut HostMemCtx {
+pub(crate) unsafe fn pg_chunk_mcxt(ptr: *mut u8) -> *mut HostMemCtx {
     unsafe {
         ChunkContext {
-            ptr,
+            ptr: ptr.cast(),
             ..Default::default()
         }
         .run()
@@ -189,10 +187,10 @@ pub(crate) unsafe fn pg_mcxt_allocated(cx: *mut HostMemCtx) -> usize {
     .bytes
 }
 #[inline]
-pub(crate) unsafe fn pg_mem_chunk_space(ptr: *mut c_void) -> usize {
+pub(crate) unsafe fn pg_mem_chunk_space(ptr: *mut u8) -> usize {
     unsafe {
         ChunkSpace {
-            ptr,
+            ptr: ptr.cast(),
             ..Default::default()
         }
         .run()
@@ -207,16 +205,16 @@ pub(crate) unsafe fn pg_pfree<T>(ptr: *mut T) {
 }
 #[inline]
 pub(crate) unsafe fn pg_check_stack(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { StackCheck {}.call(err) }
+    unsafe { crate::dispatch::StackCheck {}.call(err) }
 }
 #[inline]
 pub(crate) fn pg_mem_sample() {
-    let _ = unsafe { MemorySample {}.run() };
+    let _ = unsafe { crate::dispatch::MemorySample {}.run() };
 }
 /* ---- Text, float, regex, encoding, TS, options, callback wrappers (op 10..14) ---- */
 #[inline]
 pub(crate) unsafe fn pos_text_slice(
-    doc: *const c_void,
+    doc: *const sift_abi::handles::Varlena,
     ptr_out: *mut *const c_char,
     len_out: *mut c_int,
 ) {

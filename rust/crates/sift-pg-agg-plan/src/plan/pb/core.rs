@@ -28,10 +28,8 @@ use sift_pg_col::scope_options::{
 };
 const SCP_SCOPE_IN: c_int = 8;
 use crate::abi::consts::SIFT_SCOPE_MAX;
-use crate::plan::consts::{
-    RELKIND_PARTITIONED_TABLE, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL,
-    RTE_RELATION_WORD as RTE_RELATION,
-};
+use crate::plan::consts::RTE_RELATION_WORD as RTE_RELATION;
+use crate::plan::consts::{RELKIND_PARTITIONED_TABLE, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL};
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftFilterReg {
@@ -167,13 +165,15 @@ pub fn card_sample_kept_rs(
     unsafe { sift_rs_card_sample_kept(s, q, kept) };
     Ok(())
 }
-pub(super) fn freg_create_rs(cx: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(super) fn freg_create_rs(
+    cx: *mut sift_abi::HostMemCtx,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let lim = query::pivot_filters() as u32;
     let rs = sift_rs_freg_create(lim);
     backend::run::path_properties::freg_own(
-        cx,
+        cx.cast(),
         rs.cast(),
-        sift_rs_freg_drop as *const () as *mut c_void,
+        (sift_rs_freg_drop as *const ()).cast_mut().cast(),
     )
     .inspect_err(|_| unsafe { sift_rs_freg_drop(rs.cast()) })
 }
@@ -186,7 +186,7 @@ pub unsafe extern "C" fn sift_freg_add(
         let Some(reg) = r.as_ref() else {
             return -1;
         };
-        sift_rs_freg_add(reg.rs, canon, len)
+        sift_rs_freg_add(reg.rs, canon.cast(), len)
     }
 }
 pub unsafe extern "C" fn sift_freg_count(r: *const CSiftFilterReg) -> c_int {
@@ -216,16 +216,19 @@ pub fn plan_query_ok_rs(
     }
     let pi = query::planner_info(root);
     let parse = pi.parse;
-    let qi = query::query_info(parse);
+    let qi = query::query_info(parse.cast());
     let has_aggs = (qi.flags & (1 << 0)) != 0;
     let has_distinct_on = (qi.flags & (1 << 3)) != 0;
     let has_target_srfs = (qi.flags & (1 << 2)) != 0;
     if has_distinct_on || has_target_srfs {
         return Ok(false);
     }
-    let ql = query::query_lists(parse);
-    let (tlist, group_clause, distinct_clause) = (ql.targets, ql.groups, ql.distinct);
-    let (having_qual, jointree) = (ql.having, ql.jointree);
+    let ql = query::query_lists(parse.cast());
+    let tlist = ql.targets;
+    let group_clause = ql.groups;
+    let distinct_clause = ql.distinct;
+    let having_qual = ql.having;
+    let jointree = ql.jointree;
     if !has_aggs && group_clause.is_null() && distinct_clause.is_null() {
         return Ok(false);
     }
@@ -242,7 +245,9 @@ pub fn plan_fact_ok_rs(
     rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
     let ri = query::rel_info(rel.cast());
-    let (reloptkind, relid, lateral_relids) = (ri.kind, ri.relid, ri.lateral_relids);
+    let reloptkind = ri.kind;
+    let relid = ri.relid;
+    let lateral_relids = ri.lateral_relids;
     if reloptkind != RELOPT_BASEREL || !lateral_relids.is_null() {
         return Ok(false);
     }
@@ -252,19 +257,19 @@ pub fn plan_fact_ok_rs(
     }
     let rta = query::planner_rt(root, relid);
     let rte = rta;
-    let rti = query::rte_info(rte);
+    let rti = query::rte_info(rte.cast());
     let inh = (rti.flags & (1 << 0)) != 0;
     let tablesample = rti.sample;
     if inh || !tablesample.is_null() {
         return Ok(false);
     }
-    let cb = backend::sift_range::stored_source(root, rel, rte)?;
+    let cb = backend::sift_range::stored_source(root, rel, rte.cast())?;
     Ok(cb != 0)
 }
 pub fn plan_base_relids_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let ri = query::rel_info(rel.cast());
     let relids = ri.relids;
     let pi = query::planner_info(root);
@@ -299,7 +304,9 @@ pub fn plan_shape_rs(
         return Ok(false);
     }
     let iri = query::rel_info(input_rel.cast());
-    let (reloptkind, relid, lateral_relids) = (iri.kind, iri.relid, iri.lateral_relids);
+    let reloptkind = iri.kind;
+    let relid = iri.relid;
+    let lateral_relids = iri.lateral_relids;
     let part_scheme = iri.partitions;
     if reloptkind != RELOPT_BASEREL && reloptkind != RELOPT_OTHER_MEMBER_REL {
         return Ok(false);
@@ -310,14 +317,15 @@ pub fn plan_shape_rs(
     }
     let rta = query::planner_rt(root, relid);
     let rte = rta;
-    let rti = query::rte_info(rte);
-    let (rtekind, relkind) = (rti.kind, rti.relkind);
+    let rti = query::rte_info(rte.cast());
+    let rtekind = rti.kind;
+    let relkind = rti.relkind;
     let inh = (rti.flags & (1 << 0)) != 0;
     let tablesample = rti.sample;
     if rtekind != RTE_RELATION || !tablesample.is_null() {
         return Ok(false);
     }
-    let ca = backend::sift_range::relation_flags(root, input_rel, rte)?;
+    let ca = backend::sift_range::relation_flags(root, input_rel, rte.cast())?;
     let sec_ok = (ca & 1) != 0;
     let rte_stored = (ca & 2) != 0;
     if !sec_ok {
@@ -327,30 +335,37 @@ pub fn plan_shape_rs(
         || (relkind == RELKIND_PARTITIONED_TABLE && inh && !part_scheme.is_null()))
 }
 #[inline]
-fn list_has_member(list: *mut c_void, node: *mut c_void) -> Result<bool, SiftError> {
+fn list_has_member(
+    list: *mut sift_abi::PgList,
+    node: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     if list.is_null() {
         return Ok(false);
     }
-    let target_tag = if !node.is_null() { node_tag(node) } else { 0 };
+    let target_tag = if !node.is_null() {
+        node_tag(node.cast())
+    } else {
+        0
+    };
     let mut need_equal = false;
     for &elem in crate::plan::host::client::ptr_list_ptrs(list.cast()) {
-        if elem == node {
+        if elem == node.cast() {
             return Ok(true);
         }
-        if !elem.is_null() && !node.is_null() && node_tag(elem) == target_tag {
+        if !elem.is_null() && !node.is_null() && node_tag(elem.cast()) == target_tag {
             need_equal = true;
         }
     }
     if !need_equal {
         return Ok(false);
     }
-    Ok(pg::list_member(list, node)? != 0)
+    Ok(pg::list_member(list.cast(), node.cast())? != 0)
 }
 
 fn dependent_cols_walk(
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     keys: &mut *mut sift_abi::PgList,
-    grouped: *mut c_void,
+    grouped: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
@@ -360,19 +375,19 @@ fn dependent_cols_walk(
         if list_has_member((*keys).cast(), p)? {
             return Ok(crate::plan::cte::tree::WalkCtrl::Skip);
         }
-        let tag = node_tag(p);
+        let tag = node_tag(p.cast());
         if tag == TAG_AGGREF || tag == TAG_GROUPINGFUNC || tag == TAG_WINDOWFUNC {
             return Ok(crate::plan::cte::tree::WalkCtrl::Skip);
         }
         let is_top_var = if tag == TAG_VAR {
-            let vi = query::var_info(p);
+            let vi = query::var_info(p.cast());
             vi.levelsup == 0 // varlevelsup == 0
         } else {
             false
         };
         let is_grouped_var = if !is_top_var {
-            if list_has_member(grouped, p)? {
-                pg::ast_has_vars(p)? != 0
+            if list_has_member(grouped.cast(), p)? {
+                pg::ast_has_vars(p.cast())? != 0
             } else {
                 false
             }
@@ -380,18 +395,20 @@ fn dependent_cols_walk(
             false
         };
         if is_top_var || is_grouped_var {
-            *keys = pg_lappend((*keys).cast(), p)?.cast();
+            *keys = pg_lappend((*keys).cast(), p.cast())?.cast();
             return Ok(crate::plan::cte::tree::WalkCtrl::Skip);
         }
         Ok(crate::plan::cte::tree::WalkCtrl::Recurse)
     })
 }
-pub fn group_exprs_of_rs(root: *mut sift_abi::HostPlannerInfo) -> Result<*mut c_void, SiftError> {
+pub fn group_exprs_of_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let pi = query::planner_info(root);
     let parse = pi.parse;
     let proc_gc = pi.group_clause;
     let upper_group_exprs = pi.target_exprs; // upper_targets[UPPERREL_GROUP_AGG]->exprs or NULL
-    let ql = query::query_lists(parse);
+    let ql = query::query_lists(parse.cast());
     let tlist = ql.targets;
     let group_clause = ql.groups;
     let grouping_sets = ql.grouping_sets;
@@ -412,7 +429,7 @@ pub fn group_exprs_of_rs(root: *mut sift_abi::HostPlannerInfo) -> Result<*mut c_
 pub fn scope_parse_rs(
     text: *const c_char,
     err_out: *mut *const c_char,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let mut eb = sift_abi::SiftErrBuf::default();
         let mut parsed = ptr::null_mut();
@@ -436,7 +453,9 @@ pub fn scope_parse_rs(
         res
     }
 }
-fn materialize_scope_parsed(parsed: *mut SiftRsScopeParsed) -> Result<*mut c_void, SiftError> {
+fn materialize_scope_parsed(
+    parsed: *mut SiftRsScopeParsed,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let all = backend::run::path_properties::new_specs()?;
         let n = (sift_rs_scope_parsed_len(parsed) as usize).min(SIFT_SCOPE_MAX);
@@ -456,7 +475,7 @@ fn materialize_scope_parsed(parsed: *mut SiftRsScopeParsed) -> Result<*mut c_voi
             if !sift_rs_scope_parsed_get(parsed, i as i32, &raw mut view) {
                 break;
             }
-            let mut cols_list: *mut c_void = ptr::null_mut();
+            let mut cols_list: *mut sift_abi::PgNode = ptr::null_mut();
             for c in 0..view.ncols {
                 let col = sift_rs_scope_parsed_col(parsed, i as i32, c);
                 if !col.is_null() {
@@ -481,7 +500,7 @@ struct ScopeMemoState {
 sift_pg_base::pg_backend_local! {
     static SCOPE_MEMO_STATE: RefCell<ScopeMemoState> = RefCell::new(ScopeMemoState::default());
 }
-pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
+pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::PgNode, SiftError> {
     query::node_fields::count_specs();
     let rmeta = crate::plan::host::inspect::index_relation(index.cast());
     let relid = rmeta.oid;
@@ -557,7 +576,7 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut c_void, Sift
 pub fn scope_legs_rs(
     index: *mut sift_abi::HostRel,
     scope: c_int,
-    legs: *mut c_void,
+    legs: *mut sift_abi::PgNode,
 ) -> Result<c_int, SiftError> {
     query::node_fields::count_legs();
     let rmeta = crate::plan::host::inspect::index_relation(index.cast());

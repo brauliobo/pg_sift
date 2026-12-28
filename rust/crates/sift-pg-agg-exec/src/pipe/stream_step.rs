@@ -57,7 +57,7 @@ pub struct CSiftStreamRow {
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPartCursor {
     pub next: Option<unsafe extern "C" fn(*mut c_void, *mut CSiftStreamBatch) -> bool>,
-    pub src: *mut c_void,
+    pub src: *mut u8,
     pub batch: CSiftStreamBatch,
     pub pos: u16,
     pub live: bool,
@@ -190,7 +190,7 @@ unsafe fn group_close(se: &mut CSiftStreamExec, err: &mut SiftErrBuf) -> SiftSta
         && let Some(emit_fn) = se.emit_group
     {
         crate::try_status!(unsafe {
-            sift_r3_stream_call_emit_group(emit_fn, se.arg, &se.cur_group, err)
+            sift_r3_stream_call_emit_group(emit_fn, se.arg.cast(), &se.cur_group, err)
         });
     }
     finish_one(se);
@@ -297,7 +297,12 @@ unsafe fn feed(
             if se.emitted >= se.offset_count
                 && let Some(emit_fn) = se.emit_row
             {
-                crate::try_status!(sift_r3_stream_call_emit_row(emit_fn, se.arg, r, &mut *err));
+                crate::try_status!(sift_r3_stream_call_emit_row(
+                    emit_fn,
+                    se.arg.cast(),
+                    r,
+                    &mut *err
+                ));
             }
             finish_one(se);
             return SiftStatus::Ok;
@@ -337,7 +342,7 @@ unsafe fn cursor_head(
         if let Some(next_fn) = c.next {
             let mut got = false;
             crate::try_status!(unsafe {
-                sift_r3_stream_call_next(next_fn, c.src, &mut c.batch, &mut got, err)
+                sift_r3_stream_call_next(next_fn, c.src.cast(), &mut c.batch, &mut got, err)
             });
             c.live = got;
         } else {
@@ -429,7 +434,7 @@ pub unsafe fn sift_rs_stream_init(
                 if p.is_null() {
                     Err(SiftStatus::ErrOom)
                 } else {
-                    Ok(p)
+                    Ok(p.cast())
                 }
             };
         let Ok(p) = alloc_arr(nk, size_of::<i64>(), align_of::<i64>()) else {
@@ -473,7 +478,7 @@ pub unsafe fn sift_rs_stream_init(
 pub unsafe fn sift_rs_stream_add_source(
     se: *mut CSiftStreamExec,
     next: Option<unsafe extern "C" fn(*mut c_void, *mut CSiftStreamBatch) -> bool>,
-    src: *mut c_void,
+    src: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -498,7 +503,7 @@ pub unsafe fn sift_rs_stream_add_source(
         let slot = s.cursors.add(s.n_parts as usize);
         ptr::write_bytes(slot, 0, 1);
         (*slot).next = next;
-        (*slot).src = src;
+        (*slot).src = src.cast();
         (*slot).live = true;
         s.n_parts += 1;
     }

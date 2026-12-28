@@ -1,7 +1,8 @@
 #![cfg(feature = "testing")]
-use crate::abi::pg_req::{ERRCODE_INTERNAL_ERROR, ERRCODE_WRONG_OBJECT_TYPE};
+use crate::abi::pg_req::ERRCODE_INTERNAL_ERROR;
 use crate::abi::pg_req::{
-    ParallelJson, ParallelPlanner, ParallelWorker, RootArgument, RootDescriptor, RootOpen, RootPage,
+    ERRCODE_WRONG_OBJECT_TYPE, ParallelJson, ParallelPlanner, ParallelWorker, RootArgument,
+    RootDescriptor, RootOpen, RootPage,
 };
 use crate::abi::src::{SiftAggInColC, SiftAggInputC, SiftVecC};
 use crate::abi::ws::{SiftAggBatchC, SiftF1ScanC};
@@ -45,7 +46,7 @@ fn active_snap() -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_cpg_active_snap(&mut snap, &mut eb) };
     crate::common::check_host_st(st, &eb)?;
-    Ok(snap)
+    Ok(snap.cast())
 }
 fn test_ops_of(relid: u32, is_table: bool) -> Result<*const c_void, SiftError> {
     unsafe {
@@ -81,7 +82,7 @@ fn open_relation(relid: u32) -> Result<*mut c_void, SiftError> {
         pg_leaf!(RootOpen; i32s_0: 1, u32s_0: relid, i32s_2: ACCESS_SHARE_LOCK, b0: true)
             .try_run()?
     };
-    Ok(r.p0)
+    Ok(r.p0.cast())
 }
 fn open_rel_must_exist(
     relid: u32,
@@ -116,7 +117,7 @@ pub(crate) fn sift_cpg_test_f1_ops_info(
     let rkl = unsafe {
         pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 7, p3: c"k".as_ptr().cast_mut(), b1: true).try_run()?
     };
-    out.key_leaf = unsafe { sift_rs_f1_jb_key_leaf(relid, is_table, att, rkl.p2) };
+    out.key_leaf = unsafe { sift_rs_f1_jb_key_leaf(relid, is_table, att, rkl.p2.cast()) };
     out.has_unnest = true;
     out.has_cube = unsafe { sift_rs_f1_pa_keeps_cubes(relid, is_table) };
     if out.has_cube {
@@ -224,7 +225,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
             let snap = active_snap()?;
             sift_rs_f1_ord_scan_rows(
                 spec.cast(),
-                rows,
+                rows.cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 heap.cast(),
@@ -235,7 +236,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
                 },
                 sk_buf.as_mut_ptr().cast(),
                 i32::from(has_gt && !is_table),
-                quals_c,
+                quals_c.cast(),
                 snap.cast(),
                 ptr::null(),
                 ptr::from_mut(&mut stats).cast(),
@@ -283,7 +284,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
                     ;
                         vals[1] = ro2.u64s_1 as usize;
                     }
-                    put_row(rsi, &vals, &nulls)?;
+                    put_row(rsi.cast(), &vals, &nulls)?;
                 }
                 Ok(())
             })();
@@ -355,7 +356,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                 (*x).elem.col_type[1] = TEXTOID;
                 if recordset {
                     let rln = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 7, p3: c"a".as_ptr().cast_mut(), p4: c"b".as_ptr().cast_mut(), b2: true).try_run()?;
-                    (*x).elem_names = rln.p2;
+                    (*x).elem_names = rln.p2.cast();
                 }
                 (*spec).relid = relid;
                 (*spec).is_table = is_table;
@@ -398,7 +399,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
             let snap = active_snap()?;
             sift_f1_unnest_run(
                 spec.cast(),
-                g,
+                g.cast(),
                 heap.cast(),
                 if is_table {
                     ptr::null_mut()
@@ -440,7 +441,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                     slot += 1;
                 }
                 out_v[3] = vals[nkeys as usize];
-                put_row(rsi, &out_v, &out_n)?;
+                put_row(rsi.cast(), &out_v, &out_n)?;
             }
             Ok(())
         })();
@@ -494,7 +495,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_filter_add_page(
     status_from_res(unsafe { r.try_call() }, eb)
 }
 pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     relid: u32,
     is_table: bool,
     att: c_int,
@@ -576,7 +577,7 @@ pub unsafe extern "C" fn sift_rs_test_f1_match(fcinfo: *mut sift_abi::HostCallIn
     unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(3, fcinfo, out)) }
 }
 unsafe fn put_row<const N: usize>(
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     vals: &[usize; N],
     nulls: &[bool; N],
 ) -> Result<(), SiftError> {

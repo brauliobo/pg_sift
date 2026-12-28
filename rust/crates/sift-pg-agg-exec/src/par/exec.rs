@@ -45,12 +45,12 @@ pub struct CSiftAggParTopK {
 pub unsafe fn sift_agg_par_topk_new(
     cx: *mut HostMemCtx,
     sp: *const CSiftAggSpec,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
 ) -> *mut CSiftAggParTopK {
     unsafe {
         pwt_pg_entry(|| {
             let t = mcxt_alloc0(cx, size_of::<CSiftAggParTopK>())?.cast::<CSiftAggParTopK>();
-            (*t).run = sift_agg_topk_run_new(cx, sp, desc)?;
+            (*t).run = sift_agg_topk_run_new(cx, sp, desc.cast())?;
             Ok(t)
         })
     }
@@ -172,14 +172,17 @@ pub unsafe fn par_attach_inner(r: *mut CSiftAggParRun) -> Result<i32, SiftError>
             "parallel aggregate participant index fits the shared block",
         )?;
         (*r).generation = h.mem_budget.generation;
-        let mb = (&raw mut h.mem_budget).cast::<c_void>();
+        let mb: *mut u8 = (&raw mut h.mem_budget).cast();
         let gen_v = (*r).generation;
-        (*r).admitted = c_try(|| sift_par_budget_join(mb, gen_v))?;
+        (*r).admitted = c_try(|| sift_par_budget_join(mb.cast(), gen_v))?;
         invariant_check(
             (*r).admitted,
             "a parallel aggregate participant takes an unclaimed reservation",
         )?;
-        let bar = h.phase_barrier.as_mut_ptr().cast::<c_void>();
+        let bar = h
+            .phase_barrier
+            .as_mut_ptr()
+            .cast::<sift_abi::handles::Barrier>();
         let phase = c_try(|| BarrierAttach(bar))?;
         (*r).attached = true;
         Ok(phase)
@@ -191,7 +194,10 @@ pub unsafe fn par_leave_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
             return Ok(());
         }
         (*r).attached = false;
-        let bar = (*(*r).hdr).phase_barrier.as_mut_ptr().cast::<c_void>();
+        let bar = (*(*r).hdr)
+            .phase_barrier
+            .as_mut_ptr()
+            .cast::<sift_abi::handles::Barrier>();
         c_try(|| {
             let _ = BarrierDetach(bar);
         })
@@ -200,9 +206,9 @@ pub unsafe fn par_leave_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
 pub unsafe fn release_slot_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
         if (*r).admitted {
-            let mb = (&raw mut (*(*r).hdr).mem_budget).cast::<c_void>();
+            let mb: *mut u8 = (&raw mut (*(*r).hdr).mem_budget).cast();
             let gen_v = (*r).generation;
-            let rel = c_try(|| sift_par_budget_leave(mb, gen_v))?;
+            let rel = c_try(|| sift_par_budget_leave(mb.cast(), gen_v))?;
             invariant_check(
                 rel,
                 "the participant releases its reservation in the same generation",
@@ -329,7 +335,10 @@ pub unsafe fn par_scan_inner(
             && (*(*r).hdr).aborted.load(Ordering::Acquire) == 0
         {
             let ev = par_barrier_event()?;
-            let bar = (*(*r).hdr).phase_barrier.as_mut_ptr().cast::<c_void>();
+            let bar = (*(*r).hdr)
+                .phase_barrier
+                .as_mut_ptr()
+                .cast::<sift_abi::handles::Barrier>();
             let elected = c_try(|| BarrierArriveAndWait(bar, ev))?;
             if elected && (*(*r).hdr).aborted.load(Ordering::Acquire) == 0 {
                 let loc = (*r).local;
@@ -401,7 +410,10 @@ pub unsafe extern "C" fn put_slot_cb(arg: *mut c_void, rec: *const u8, len: u32)
                 (*r).pid as u32
             ))
             .unwrap_or_default();
-            let fs = (*(*r).coord).spill_files.as_mut_ptr().cast::<c_void>();
+            let fs = (*(*r).coord)
+                .spill_files
+                .as_mut_ptr()
+                .cast::<sift_abi::handles::FileSet>();
             c_try(|| {
                 let bf = BufFileCreateFileSet(fs, name.as_ptr());
                 BufFileWrite(bf, (&raw const len).cast(), 4);
@@ -586,7 +598,7 @@ pub unsafe extern "C" fn radix_relief_cb(arg: *mut c_void) {
             let load_fn = (*(*r).eng).local_load.unwrap_or_else(|| unreachable!());
             let loc = (*r).local;
             let load = c_try(|| load_fn(loc))?;
-            if load >= sift_agg_par_local_cap((*(*r).eng).env, (*r).export_cap) {
+            if load >= sift_agg_par_local_cap((*(*r).eng).env.cast(), (*r).export_cap) {
                 par_export_inner(r)?;
             }
             Ok(())
@@ -604,7 +616,7 @@ pub unsafe extern "C" fn ts_relief_cb(arg: *mut c_void) {
             let grps = c_try(|| grp_fn(loc))?;
             let nw = u32::from((*(*r).hdr).nworkers_planned);
             let ts_cap = SIFT_PAR_TWO_STAGE_MAX_GROUPS.min(262_144 / nw.max(1));
-            if load < sift_agg_par_local_cap((*(*r).eng).env, (*r).export_cap)
+            if load < sift_agg_par_local_cap((*(*r).eng).env.cast(), (*r).export_cap)
                 && grps < u64::from(ts_cap)
             {
                 return Ok(());

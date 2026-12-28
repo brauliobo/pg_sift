@@ -65,9 +65,9 @@ pub unsafe fn sift_rs_f2a_mpost_init(
             }
         }
         crate::try_status!(sift_f2a_scsort_init_mpost(
-            ar.recs.as_mut_ptr().cast::<c_void>(),
+            ar.recs.as_mut_ptr().cast(),
             mcxt,
-            budget.cast::<c_void>(),
+            budget.cast(),
             size_of::<SiftMpostRecC>(),
             err,
         ));
@@ -82,7 +82,7 @@ pub unsafe fn sift_rs_f2a_mpost_close(a: *mut SiftMpostAccC, err: &mut SiftErrBu
         if !ar.active {
             return SiftStatus::Ok;
         }
-        let st = sift_f2a_scsort_close(ar.recs.as_mut_ptr().cast::<c_void>(), err);
+        let st = sift_f2a_scsort_close(ar.recs.as_mut_ptr().cast(), err);
         pfree(ar.coarse);
         ptr::write_bytes(a, 0, 1);
         st
@@ -106,11 +106,7 @@ pub unsafe fn sift_rs_f2a_mpost_note(
             gidx,
             pad: 0,
         };
-        sift_f2a_scsort_put(
-            ar.recs.as_mut_ptr().cast::<c_void>(),
-            ptr::from_ref(&rec).cast::<c_void>(),
-            err,
-        )
+        sift_f2a_scsort_put(ar.recs.as_mut_ptr().cast(), ptr::from_ref(&rec).cast(), err)
     }
 }
 pub unsafe fn sift_mpost_note_coarse(a: &mut SiftMpostAccC, part_id: u64, lo: i64, hi: i64) {
@@ -416,13 +412,13 @@ pub unsafe fn sift_rs_f2a_mpost_mw_init(
             SIFT_SCOPE_POOL_INLINE
         };
         crate::try_status!(sift_f2a_scpool_init(
-            wr.data.as_mut_ptr().cast::<c_void>(),
+            wr.data.as_mut_ptr().cast(),
             mcxt,
             lim,
             err
         ));
         if !budget.is_null() {
-            sift_f2a_scpool_attach_budget(wr.data.as_mut_ptr().cast(), budget.cast::<c_void>());
+            sift_f2a_scpool_attach_budget(wr.data.as_mut_ptr().cast(), budget.cast());
         }
         SiftStatus::Ok
     }
@@ -441,7 +437,7 @@ pub(crate) unsafe fn mw_push_block_inner(
         if len > 0 {
             crate::try_status!(sift_f2a_scpool_append(
                 w.data.as_mut_ptr().cast(),
-                bytes.cast::<c_void>(),
+                bytes.cast(),
                 u64::from(len),
                 err,
             ));

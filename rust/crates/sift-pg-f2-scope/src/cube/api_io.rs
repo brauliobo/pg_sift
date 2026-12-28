@@ -1,6 +1,5 @@
 use super::abi::*;
 use super::route_api::{rs_out, rs_void};
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostMemCtx;
 pub unsafe extern "C" fn sift_scpool_stream_and_close(
@@ -12,12 +11,10 @@ pub unsafe extern "C" fn sift_scpool_stream_and_close(
     };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scpool_write_cb(
-    p: *mut SiftScopePoolC,
-    data: *const c_void,
-    len: u64,
-) {
-    unsafe { rs_void(|eb| crate::f2::cube::pool::sift_rs_f2a_scpool_append(p, data, len, eb)) };
+pub unsafe extern "C" fn sift_scpool_write_cb(p: *mut SiftScopePoolC, data: *const u8, len: u64) {
+    unsafe {
+        rs_void(|eb| crate::f2::cube::pool::sift_rs_f2a_scpool_append(p, data.cast(), len, eb))
+    };
 }
 pub(crate) unsafe fn sift_scube_add_row(
     a: *mut SiftScopeCubeAccC,
@@ -56,8 +53,11 @@ pub unsafe extern "C" fn sift_scube_widen(a: *mut SiftScopeCubeAccC, to: *const 
         rs_void(|eb| crate::f2::cube::dim::idix_widen::sift_rs_f2a_scube_widen(&mut *a, &*to, eb))
     };
 }
-pub unsafe extern "C" fn sift_scube_write(out: *mut c_void, a: *const SiftScopeCubeAccC) {
-    unsafe { rs_void(|eb| crate::f2::cube::cubewire::sift_rs_f2a_scube_write(out, a, eb)) };
+pub unsafe extern "C" fn sift_scube_write(
+    out: *mut sift_abi::ffi::CStringInfoData,
+    a: *const SiftScopeCubeAccC,
+) {
+    unsafe { rs_void(|eb| crate::f2::cube::cubewire::sift_rs_f2a_scube_write(out.cast(), a, eb)) };
 }
 pub(crate) unsafe fn sift_sday_add_rows(
     t: *mut SiftScopeDayTableC,

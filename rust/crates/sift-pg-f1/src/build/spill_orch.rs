@@ -670,7 +670,7 @@ allow / 1_048_576.0
     }
     let block = (budget / (gn.max(1) * 2)).clamp(SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWFILE_BLOCK_MAX);
     let row_b = if !plan.is_null() {
-        unsafe { sift_rs_chunkplan_row_bytes(plan) }
+        unsafe { sift_rs_chunkplan_row_bytes(plan.cast()) }
     } else {
         spill_row_bytes(block)?
     };
@@ -744,7 +744,7 @@ need / 1_048_576.0
             sift_rs_colb_spill_batch(
                 g_out,
                 scx,
-                plan,
+                plan.cast(),
                 chunks_p.cast(),
                 files_p.cast(),
                 rows_p.cast(),

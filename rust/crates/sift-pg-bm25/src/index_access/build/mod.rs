@@ -44,8 +44,7 @@ use crate::index_access::ranges_exec::{
 };
 use crate::index_access::unique::UniqueBuilder;
 use crate::index_access::{pg_call, pg_ereport, status_from_err, with_mcxt};
-use crate::seg_abi::CSiftScoreRef;
-use crate::seg_abi::SIFT_ATTR_MAXCOLS;
+use crate::seg_abi::{CSiftScoreRef, SIFT_ATTR_MAXCOLS};
 use crate::{SiftAnalyzerConfig, SiftSegEntry};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -450,7 +449,7 @@ unsafe extern "C" fn table_scan_cb(
 pub(crate) fn build_scan(
     bs: &mut BuildCtx,
     heap: *mut HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
     use_parallel: bool,
     progress: bool,
 ) -> Result<f64, SiftError> {
@@ -468,7 +467,7 @@ pub(crate) fn build_scan(
             shared,
             progress,
             table_scan_cb,
-            core::ptr::from_mut(bs).cast::<c_void>(),
+            core::ptr::from_mut(bs).cast(),
             &mut reltuples
         )))?;
         if let Some(e) = bs.cb_err.take() {
@@ -505,7 +504,7 @@ fn build_participant_minimum(index: *mut HostRel, unique: bool) -> Result<usize,
 fn ambuild_impl(
     heap: *mut HostRel,
     index: *mut HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let began = bm25a_now_us();
@@ -688,7 +687,7 @@ fn ambuild_impl(
                 bs.free_inv()?;
                 bm25a_build_par_add_counts(shared, heap_tuples, bs.indexed);
                 export_keys(&mut bs)?;
-                build_par_adopt_runs_rs(ldr, bs.cxt, adopt_run_cb, (&raw mut bs).cast::<c_void>())?;
+                build_par_adopt_runs_rs(ldr, bs.cxt, adopt_run_cb, (&raw mut bs).cast())?;
                 bm25a_build_shared_info(shared, ldr, &mut sinfo);
                 heap_tuples = sinfo.reltuples;
                 index_tuples = sinfo.indexed;
@@ -735,9 +734,9 @@ fn ambuild_impl(
 pub unsafe extern "C" fn sift_ambuild(
     heap: *mut HostRel,
     index: *mut HostRel,
-    info: *mut c_void,
-) -> *mut c_void {
-    pg_call(index, || ambuild_impl(heap, index, info))
+    info: *mut sift_abi::PgIndexInfo,
+) -> *mut sift_abi::handles::IndexBuildResult {
+    pg_call(index, || ambuild_impl(heap, index, info)).cast()
 }
 pub unsafe extern "C" fn sift_ambuildempty(index: *mut HostRel) {
     unsafe {
@@ -761,9 +760,9 @@ pub extern "C" fn sift_ambuildphasename(phase: i64) -> *mut c_char {
     }
 }
 pub unsafe extern "C" fn sift_rs_bm25a_build_worker(
-    seg: *mut c_void,
+    seg: *mut sift_abi::handles::DsmSegment,
     toc: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || build_worker_impl(seg, toc))
+    status_from_err(err, || build_worker_impl(seg.cast(), toc))
 }

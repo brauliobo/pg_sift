@@ -149,7 +149,7 @@ unsafe fn iter_merge(
             let ic = &*it.curs.add(s);
             for &lf in sift_pg_base::guard::opt_slice(p.pleaf, p.npleaf as usize) {
                 let pc = *(*ic.leafpc.add(lf as usize));
-                status_ok(eval_posctx_bind_leaf(it.pos, lf, pc, g.gid, err))?;
+                status_ok(eval_posctx_bind_leaf(it.pos, lf, pc.cast(), g.gid, err))?;
             }
         }
         let mut off = g.off;

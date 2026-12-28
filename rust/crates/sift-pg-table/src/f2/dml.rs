@@ -1,7 +1,7 @@
-use crate::common::XACT_EVENT_PARALLEL_PRE_COMMIT;
 use crate::common::{
     SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
-    XACT_EVENT_ABORT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PRE_COMMIT, cstr_str, raise_pg_err,
+    XACT_EVENT_ABORT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_PRE_COMMIT,
+    XACT_EVENT_PRE_COMMIT, cstr_str, raise_pg_err,
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -144,7 +144,7 @@ pub unsafe fn sift_rs_tbl_f2_tid_next(
 ) -> Result<(), sift_host::SiftError> {
     let epoch = tid_touch_rs(relid, sub, is_temp, vm_rmgr);
     let mut exhausted = false;
-    unsafe { dml_tid_next_try(rel, store, tid, epoch, &mut exhausted) }?;
+    unsafe { dml_tid_next_try(rel, store, tid.cast(), epoch, &mut exhausted) }?;
     if exhausted {
         return Err(vblocks_exhausted_err(rel));
     }

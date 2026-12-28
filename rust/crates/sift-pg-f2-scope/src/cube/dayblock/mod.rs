@@ -25,7 +25,7 @@ use crate::f2::cube::wire::{
 };
 use crate::f2::cube::{pfree, repalloc_or_alloc, set_err};
 use crate::host::{sift_scube_align_leaves, sift_sday_null_leaves, sift_sday_widen};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -153,14 +153,13 @@ unsafe fn sday_slot(
             } else {
                 tr.cap * 2
             };
-            tr.e = repalloc_or_alloc(tr.e.cast::<c_void>(), (tr.cap as usize) * esz)
+            tr.e = repalloc_or_alloc(tr.e.cast(), (tr.cap as usize) * esz)
                 .cast::<SiftScopeDayEntryC>();
             if tr.shape.nmeas > 0 {
                 let msz = (tr.cap as usize)
                     * usize::from(tr.shape.nmeas)
                     * size_of::<SiftScopeLeafAggC>();
-                tr.meas =
-                    repalloc_or_alloc(tr.meas.cast::<c_void>(), msz).cast::<SiftScopeLeafAggC>();
+                tr.meas = repalloc_or_alloc(tr.meas.cast(), msz).cast::<SiftScopeLeafAggC>();
             }
             tr.bytes += (tr.cap as usize) * stride - old;
         }

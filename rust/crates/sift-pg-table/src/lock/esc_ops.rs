@@ -16,7 +16,7 @@ use crate::lock::esc::{
     sift_r3_esc_reset_txn_cx, sift_r3_esc_temp_file_limit, sift_r3_esc_tmfd_set_xmax,
     sift_r3_esc_xact_wait_try, sift_xact_touch,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_pg_base::c::sift_host_limit_get;
 use sift_shm::RelFileLocator;
 fn take_page(
@@ -83,7 +83,7 @@ fn take_coarse(
         struct CoarseGuard {
             active: bool,
             idx: usize,
-            shm: *mut c_void,
+            shm: *mut crate::leaf::lock::CSiftRowLockShmLayout,
             loc: RelFileLocator,
             part_id: u64,
         }
@@ -137,7 +137,7 @@ fn take_intent(
     mode: c_int,
     wait_policy: c_int,
     reread: &mut bool,
-    tmfd: *mut c_void,
+    tmfd: *mut crate::leaf::lock::CTmFailureData,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let want = intent_modes(mode);
@@ -199,8 +199,8 @@ pub unsafe fn esc_before_row_lock_impl(
     mode: c_int,
     wait_policy: c_int,
     covered_out: &mut bool,
-    reread_out: &mut bool,
-    tmfd: *mut c_void,
+    reread_out: *mut bool,
+    tmfd: *mut crate::leaf::lock::CTmFailureData,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         {
@@ -372,7 +372,7 @@ fn publish_lock(idx: usize) {
         }
     }
 }
-pub struct EscPromoteImplArgs<'a0, 'a1> {
+pub struct EscPromoteImplArgs<'a0> {
     pub rel: *mut sift_abi::HostRel,
     pub part_id: u64,
     pub nparts: u32,
@@ -381,10 +381,10 @@ pub struct EscPromoteImplArgs<'a0, 'a1> {
     pub stripe_full: bool,
     pub release_cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32),
     pub escalated_out: &'a0 mut bool,
-    pub reread_out: &'a1 mut bool,
-    pub tmfd: *mut c_void,
+    pub reread_out: *mut bool,
+    pub tmfd: *mut crate::leaf::lock::CTmFailureData,
 }
-impl core::fmt::Debug for EscPromoteImplArgs<'_, '_> {
+impl core::fmt::Debug for EscPromoteImplArgs<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("EscPromoteImplArgs").finish_non_exhaustive()
     }
@@ -401,7 +401,7 @@ pub unsafe fn esc_promote_impl(
         escalated_out,
         reread_out,
         tmfd,
-    }: EscPromoteImplArgs<'_, '_>,
+    }: EscPromoteImplArgs<'_>,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         {

@@ -77,7 +77,7 @@ unsafe fn keep_rows(
             part_id,
             nrows,
         };
-        let raw = Box::into_raw(Box::new((key, rb))).cast::<c_void>();
+        let raw = Box::into_raw(Box::new((key, rb))).cast();
         let mut eb = SiftErrBuf::default();
         let st = sift_host_mcxt_register_cb(mcxt, forget_slab_rows_cb, raw, &mut eb);
         if st != SiftStatus::Ok {
@@ -258,7 +258,7 @@ pub unsafe fn sift_f2_slab_locate_tid(
     }
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, false, |out| {
-            sift_f2s3_slab_locate_try(rel, store, e, l0_head, tid, loc, out)
+            sift_f2s3_slab_locate_try(rel, store, e, l0_head, tid, loc.cast(), out)
         })
     }
 }

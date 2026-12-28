@@ -103,7 +103,7 @@ const PB_PLAN_MAP: [u8; 49] = {
 };
 
 #[inline]
-pub fn map_pb_tag(p: *const c_void) -> u64 {
+pub fn map_pb_tag(p: *const sift_abi::PgNode) -> u64 {
     if p.is_null() {
         return 0;
     }
@@ -120,7 +120,7 @@ pub fn map_pb_tag(p: *const c_void) -> u64 {
     }
     PB_PLAN_MAP.get(plan as usize).copied().map_or(0, u64::from)
 }
-pub fn guc_snapshot(p0: *mut c_void) {
+pub fn guc_snapshot(p0: *mut sift_abi::PgNode) {
     let g0 = snapshot::planner_settings();
     let g6 = snapshot::path_settings();
     let g8 = snapshot::scan_settings();
@@ -242,13 +242,13 @@ pub fn catalog_oids() -> CatalogOids {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PlannerInfo {
-    pub parse: *mut c_void,
+    pub parse: *mut sift_abi::PgNode,
     pub base_rels: *mut sift_abi::PgBitmapset,
     pub group_clause: *mut PgList,
-    pub row_marks: *mut c_void,
-    pub equivalences: *mut c_void,
+    pub row_marks: *mut sift_abi::PgNode,
+    pub equivalences: *mut sift_abi::PgNode,
     pub target_exprs: *mut PgList,
-    pub parent_root: *mut c_void,
+    pub parent_root: *mut sift_abi::PgNode,
     pub parallel_ok: u64,
     pub array_size: i64,
     pub query_level: i64,
@@ -260,15 +260,18 @@ pub fn planner_info(root: *mut sift_abi::HostPlannerInfo) -> PlannerInfo {
     }
     let rp = root.cast::<c_void>();
     let parse = read::planner_parse(rp).cast();
-    let br = fd_ptr(rp, FD_PLANNERINFO_ALL_BASERELS);
-    let pgc = fd_ptr(rp, FD_PLANNERINFO_PROCESSED_GROUPCLAUSE);
-    let rm = fd_ptr(rp, FD_PLANNERINFO_ROWMARKS);
+    let br = fd_ptr(rp.cast_const().cast(), FD_PLANNERINFO_ALL_BASERELS);
+    let pgc = fd_ptr(rp.cast_const().cast(), FD_PLANNERINFO_PROCESSED_GROUPCLAUSE);
+    let rm = fd_ptr(rp.cast_const().cast(), FD_PLANNERINFO_ROWMARKS);
     let ec = read::planner_classes(rp).cast();
     let pr = read::planner_parent(rp);
-    let glob = fd_ptr(rp, FD_PLANNERINFO_GLOB);
+    let glob = fd_ptr(rp.cast_const().cast(), FD_PLANNERINFO_GLOB);
     let sras = unsafe { sift_pg_sys::pg_planner_rel_count(root.cast()) } as i64;
-    let ut = fd_ptr(rp, FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG);
-    let ql = fd_get(rp, FD_PLANNERINFO_QUERY_LEVEL);
+    let ut = fd_ptr(
+        rp.cast_const().cast(),
+        FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG,
+    );
+    let ql = fd_get(rp.cast_const().cast(), FD_PLANNERINFO_QUERY_LEVEL);
     let ut_ex = read::target_exprs(ut);
     let pmok = u64::from(!glob.is_null() && fd_get(glob, FD_PLANNERGLOBAL_PARALLELMODEOK) != 0);
     PlannerInfo {
@@ -278,41 +281,41 @@ pub fn planner_info(root: *mut sift_abi::HostPlannerInfo) -> PlannerInfo {
         row_marks: rm,
         equivalences: ec,
         target_exprs: ut_ex,
-        parent_root: pr,
+        parent_root: pr.cast(),
         parallel_ok: pmok,
         array_size: sras,
         query_level: ql as i64,
     }
 }
 #[inline]
-pub fn planner_rt(root: *mut sift_abi::HostPlannerInfo, u0: u64) -> *mut c_void {
+pub fn planner_rt(root: *mut sift_abi::HostPlannerInfo, u0: u64) -> *mut sift_abi::PgNode {
     let rtes = fd_ptr(root.cast(), FD_PLANNERINFO_SIMPLE_RTE_ARRAY);
     if !rtes.is_null() {
-        arr_rw(rtes, 8, u0, false, 0) as usize as *mut c_void
+        arr_rw(rtes, 8, u0, false, 0) as usize as *mut sift_abi::PgNode
     } else {
-        ptr::null_mut::<c_void>()
+        ptr::null_mut::<c_void>().cast()
     }
 }
 #[inline]
 pub fn planner_rel(root: *mut sift_abi::HostPlannerInfo, i0: i64) -> *mut sift_abi::HostRelOptInfo {
     let rels = fd_ptr(root.cast(), FD_PLANNERINFO_SIMPLE_REL_ARRAY);
     if !rels.is_null() {
-        arr_rw(rels, 8, i0 as u64, false, 0) as usize as *mut c_void
+        arr_rw(rels, 8, i0 as u64, false, 0) as usize as *mut sift_abi::PgNode
     } else {
-        ptr::null_mut::<c_void>()
+        ptr::null_mut::<c_void>().cast()
     }
     .cast()
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct QueryInfo {
     pub rtable: *mut PgList,
-    pub limit_count: *mut c_void,
+    pub limit_count: *mut sift_abi::PgNode,
     pub command: u64,
     pub flags: u64,
     pub limit_option: u64,
 }
 #[inline]
-pub fn query_info(p0: *mut c_void) -> QueryInfo {
+pub fn query_info(p0: *mut sift_abi::PgNode) -> QueryInfo {
     let rt = read::query_rtable(p0);
     let lc = read::query_limit_count(p0).cast();
     let ct = read::query_command_type(p0);
@@ -335,16 +338,16 @@ pub fn query_info(p0: *mut c_void) -> QueryInfo {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct QueryLists {
     pub targets: *mut PgList,
-    pub groups: *mut c_void,
+    pub groups: *mut sift_abi::PgNode,
     pub grouping_sets: *mut PgList,
-    pub distinct: *mut c_void,
-    pub having: *mut c_void,
-    pub ctes: *mut c_void,
-    pub jointree: *mut c_void,
-    pub set_operations: *mut c_void,
+    pub distinct: *mut sift_abi::PgNode,
+    pub having: *mut sift_abi::PgNode,
+    pub ctes: *mut sift_abi::PgNode,
+    pub jointree: *mut sift_abi::PgNode,
+    pub set_operations: *mut sift_abi::PgNode,
 }
 #[inline]
-pub fn query_lists(p0: *mut c_void) -> QueryLists {
+pub fn query_lists(p0: *mut sift_abi::PgNode) -> QueryLists {
     QueryLists {
         targets: read::query_target_list(p0),
         groups: read::query_group_clause(p0).cast(),
@@ -352,19 +355,19 @@ pub fn query_lists(p0: *mut c_void) -> QueryLists {
         distinct: read::query_distinct_clause(p0).cast(),
         having: read::query_having_qual(p0).cast(),
         ctes: read::query_cte_list(p0).cast(),
-        jointree: read::query_jointree(p0),
+        jointree: read::query_jointree(p0).cast(),
         set_operations: read::query_set_operations(p0).cast(),
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RelInfo {
     pub relids: *mut sift_abi::PgBitmapset,
-    pub target: *mut c_void,
+    pub target: *mut sift_abi::PgNode,
     pub lateral_relids: *mut sift_abi::PgBitmapset,
     pub paths: *mut PgList,
-    pub indexes: *mut c_void,
-    pub cheapest: *mut c_void,
-    pub partitions: *mut c_void,
+    pub indexes: *mut sift_abi::PgNode,
+    pub cheapest: *mut sift_abi::PgNode,
+    pub partitions: *mut sift_abi::PgNode,
     pub target_exprs: *mut PgList,
     pub kind: u64,
     pub relid: u64,
@@ -378,18 +381,18 @@ pub struct RelInfo {
     pub tuple_cost: f64,
 }
 #[inline]
-pub fn rel_info(p0: *mut c_void) -> RelInfo {
+pub fn rel_info(p0: *mut sift_abi::PgNode) -> RelInfo {
     let a = p0;
     let rt = read::relopt_reltarget(a);
     RelInfo {
         relids: read::relopt_relids(a).cast(),
-        target: rt,
+        target: rt.cast(),
         lateral_relids: read::relopt_lateral_relids(a).cast(),
-        paths: read::relopt_pathlist(a).cast::<c_void>().cast(),
+        paths: read::relopt_pathlist(a).cast::<sift_abi::PgNode>().cast(),
         indexes: read::relopt_indexlist(a).cast(),
-        cheapest: read::relopt_cheapest_total_path(a),
-        partitions: read::relopt_scheme(a),
-        target_exprs: read::target_exprs(rt).cast::<c_void>().cast(),
+        cheapest: read::relopt_cheapest_total_path(a).cast(),
+        partitions: read::relopt_scheme(a).cast(),
+        target_exprs: read::target_exprs(rt).cast::<sift_abi::PgNode>().cast(),
         kind: read::relopt_reloptkind(a),
         relid: read::relopt_relid(a),
         parallel: read::relopt_parallel(a),
@@ -405,13 +408,13 @@ pub fn rel_info(p0: *mut c_void) -> RelInfo {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RelLists {
     pub restrictions: *mut PgList,
-    pub joins: *mut c_void,
-    pub stats: *mut c_void,
-    pub subroot: *mut c_void,
-    pub cheapest_startup: *mut c_void,
+    pub joins: *mut sift_abi::PgNode,
+    pub stats: *mut sift_abi::PgNode,
+    pub subroot: *mut sift_abi::PgNode,
+    pub cheapest_startup: *mut sift_abi::PgNode,
 }
 #[inline]
-pub fn rel_lists(p0: *mut c_void) -> RelLists {
+pub fn rel_lists(p0: *mut sift_abi::PgNode) -> RelLists {
     let bri = fd_ptr(p0, FD_RELOPTINFO_BASERESTRICTINFO);
     let ji = fd_ptr(p0, FD_RELOPTINFO_JOININFO);
     let sl = fd_ptr(p0, FD_RELOPTINFO_STATLIST);
@@ -427,12 +430,12 @@ pub fn rel_lists(p0: *mut c_void) -> RelLists {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RteInfo {
-    pub sample: *mut c_void,
-    pub security_quals: *mut c_void,
-    pub subquery: *mut c_void,
-    pub functions: *mut c_void,
+    pub sample: *mut sift_abi::PgNode,
+    pub security_quals: *mut sift_abi::PgNode,
+    pub subquery: *mut sift_abi::PgNode,
+    pub functions: *mut sift_abi::PgNode,
     pub values: *mut PgList,
-    pub cte_name: *mut c_void,
+    pub cte_name: *mut sift_abi::PgNode,
     pub kind: u64,
     pub relkind: u64,
     pub flags: u64,
@@ -440,7 +443,7 @@ pub struct RteInfo {
     pub levelsup: u64,
 }
 #[inline]
-pub fn rte_info(p0: *mut c_void) -> RteInfo {
+pub fn rte_info(p0: *mut sift_abi::PgNode) -> RteInfo {
     let ts = read::rte_tablesample(p0);
     let sq = read::rte_security_quals(p0).cast();
     let sub = read::rte_subquery(p0).cast();
@@ -456,12 +459,12 @@ pub fn rte_info(p0: *mut c_void) -> RteInfo {
     let rid = read::rte_relid(p0);
     let cl = read::rte_ctelevelsup(p0);
     RteInfo {
-        sample: ts,
+        sample: ts.cast(),
         security_quals: sq,
         subquery: sub,
         functions: fns,
         values: vl,
-        cte_name: cn,
+        cte_name: cn.cast(),
         kind: rk,
         relkind: rkd & 0xFF,
         flags: inh | (lat << 1) | (sr << 2) | (fo << 3),
@@ -471,7 +474,7 @@ pub fn rte_info(p0: *mut c_void) -> RteInfo {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct IndexInfo {
-    pub predicate: *mut c_void,
+    pub predicate: *mut sift_abi::PgNode,
     pub restrictions: *mut PgList,
     pub oid: u64,
     pub am: u64,
@@ -482,7 +485,7 @@ pub struct IndexInfo {
     pub keys: i64,
 }
 #[inline]
-pub fn index_info(p0: *mut c_void) -> IndexInfo {
+pub fn index_info(p0: *mut sift_abi::PgNode) -> IndexInfo {
     let ip = fd_ptr(p0, FD_INDEXOPTINFO_INDPRED);
     let ir = fd_ptr(p0, FD_INDEXOPTINFO_INDRESTRICTINFO);
     let oid = fd_get(p0, FD_INDEXOPTINFO_INDEXOID);
@@ -512,15 +515,15 @@ pub fn index_info(p0: *mut c_void) -> IndexInfo {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RestrictInfo {
-    pub clause: *mut c_void,
-    pub or_clause: *mut c_void,
+    pub clause: *mut sift_abi::PgNode,
+    pub or_clause: *mut sift_abi::PgNode,
     pub clause_relids: *mut sift_abi::PgBitmapset,
     pub required_relids: *mut sift_abi::PgBitmapset,
     pub flags: u64,
     pub selectivity: f64,
 }
 #[inline]
-pub fn restrict_info(p0: *mut c_void) -> RestrictInfo {
+pub fn restrict_info(p0: *mut sift_abi::PgNode) -> RestrictInfo {
     let cl = fd_ptr(p0, FD_RESTRICTINFO_CLAUSE);
     let oc = fd_ptr(p0, FD_RESTRICTINFO_ORCLAUSE);
     let cr = fd_ptr(p0, FD_RESTRICTINFO_CLAUSE_RELIDS);
@@ -540,7 +543,7 @@ pub fn restrict_info(p0: *mut c_void) -> RestrictInfo {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct VarInfo {
-    pub nulling_rels: *mut c_void,
+    pub nulling_rels: *mut sift_abi::PgNode,
     pub varno: u64,
     pub typid: u64,
     pub levelsup: u64,
@@ -549,9 +552,9 @@ pub struct VarInfo {
     pub typmod: i64,
 }
 #[inline]
-pub fn var_info(p0: *mut c_void) -> VarInfo {
+pub fn var_info(p0: *mut sift_abi::PgNode) -> VarInfo {
     VarInfo {
-        nulling_rels: read::var_nulling(p0),
+        nulling_rels: read::var_nulling(p0).cast(),
         varno: read::var_no(p0),
         typid: read::var_type(p0),
         levelsup: read::var_levelsup(p0),
@@ -570,7 +573,7 @@ pub struct ConstInfo {
     pub len: i64,
     pub float: f64,
 }
-pub fn const_info(p0: *mut c_void) -> ConstInfo {
+pub fn const_info(p0: *mut sift_abi::PgNode) -> ConstInfo {
     let ct = fd_get(p0, FD_CONST_CONSTTYPE);
     let nl = fd_get(p0, FD_CONST_CONSTISNULL);
     let bv = fd_get(p0, FD_CONST_CONSTBYVAL);

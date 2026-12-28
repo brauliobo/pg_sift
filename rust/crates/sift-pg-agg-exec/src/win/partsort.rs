@@ -232,7 +232,14 @@ pub unsafe fn cell_cmp(
             SVEC_DATUM => {
                 let p = c.data.cast::<u64>();
                 let mut r = 0i32;
-                let st = sift_r3_ps_datum_cmp(c.cmp_fn, collid, *p.add(i), *p.add(j), &mut r, err);
+                let st = sift_r3_ps_datum_cmp(
+                    c.cmp_fn.cast(),
+                    collid,
+                    *p.add(i),
+                    *p.add(j),
+                    &mut r,
+                    err,
+                );
                 st.into_result()?;
                 Ok(i32::from(r > 0) - i32::from(r < 0))
             }

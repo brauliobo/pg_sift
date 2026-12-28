@@ -3,7 +3,6 @@ use crate::f2::preagg::pdl::derived_run::sift_host_derived_index_has_lookup;
 use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_is_parallel_worker, sift_preagg_index_granularity,
 };
-use sift_pg_base::zero::FromZeros;
 pub(crate) mod shims;
 use self::shims::*;
 use super::api::abi::{CColMetaPageData, CDerivedBase, CDerivedOps, CPreaggIndexSpec};
@@ -24,17 +23,15 @@ use crate::f2::preagg::lookup::orch::{
     sift_derived_list_mvcc_ok, sift_derived_list_prepare_on, sift_derived_list_unlock,
     sift_derived_list_view_end, sift_lookup_planner_close, sift_lookup_planner_open,
 };
-use crate::f2::preagg::part::{sift_host_stat_add as sift_stat_add, u64set_has as sift_u64set_has};
+use crate::f2::preagg::part::sift_host_stat_add as sift_stat_add;
+use crate::f2::preagg::part::u64set_has as sift_u64set_has;
 use crate::f2::scope::store::am_rt::sift_scope_am_release_superseded;
-use crate::host::host_alloc_bytes;
 use crate::host::{
-    sift_f2_journal_flush, sift_f2_step_budget, sift_fsm_quarantine_backpressure_min,
-    sift_index_quarantined, sift_maint_step_can_write_est, sift_maint_step_watch_rel,
-    sift_tbl_f2_vis_begin, sift_transform_max_seq_at_version, sift_vacuum_maint_snap,
-};
-use crate::host::{
-    sift_horizon_read_unguard, sift_mem_budget_bytes, sift_mem_end, sift_progress_begin,
-    sift_progress_build_phase, sift_progress_end_more,
+    host_alloc_bytes, sift_f2_journal_flush, sift_f2_step_budget,
+    sift_fsm_quarantine_backpressure_min, sift_horizon_read_unguard, sift_index_quarantined,
+    sift_maint_step_can_write_est, sift_maint_step_watch_rel, sift_mem_budget_bytes, sift_mem_end,
+    sift_progress_begin, sift_progress_build_phase, sift_progress_end_more, sift_tbl_f2_vis_begin,
+    sift_transform_max_seq_at_version, sift_vacuum_maint_snap,
 };
 use crate::preagg::derived::abi::{
     SiftConnStamp, SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord,
@@ -48,7 +45,7 @@ use crate::preagg::derived_run::{
 use crate::preagg::lookup::deps::SiftDerivedListPart;
 use crate::shared::{CDerivedListBuildView, SiftPartDesc};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{offset_of, size_of};
+use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
 use sift_f2_derived::status::SiftDerivedDirty;
 const SKIP_STORAGE_PRESSURE: c_int = 10;
@@ -153,7 +150,7 @@ use crate::host::sift_f2_progress_phase;
 use crate::pg::externs::qsort;
 /* ---- 1. Public C-ABI derived source helpers ---- */
 pub(crate) unsafe fn sift_derived_source_part(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     plan: *const CPlanSnapshot,
     i: c_int,
     part: *const SiftPartDesc,
@@ -171,7 +168,7 @@ pub(crate) unsafe fn sift_derived_source_part(
                 entry.cast(),
                 tv.cast(),
                 part,
-                vis,
+                vis.cast(),
                 (*pl).manifest_version,
                 att_bloom,
             ) & att_bloom)
@@ -185,12 +182,12 @@ pub(crate) unsafe fn sift_derived_source_part(
         }
     }
 }
-pub(crate) unsafe fn sift_derived_track_col_delta(ops: *const c_void) -> bool {
-    unsafe { (*ops.cast::<CDerivedOps>()).col_delta_bloom.is_some() }
+pub(crate) unsafe fn sift_derived_track_col_delta(ops: *const CDerivedOps) -> bool {
+    unsafe { (*ops).col_delta_bloom.is_some() }
 }
 pub(crate) unsafe fn sift_derived_sources(
-    base: *mut c_void,
-    plan: *const c_void,
+    base: *mut sift_abi::HostRel,
+    plan: *const CPlanSnapshot,
     mut att_bloom: u64,
     budget: u64,
     unchanged: *const c_void,
@@ -208,7 +205,7 @@ pub(crate) unsafe fn sift_derived_sources(
         );
         let mut vis = [0u64; 73];
         att_bloom = open_cd_vis(base, att_bloom, vis.as_mut_ptr().cast());
-        let pl = plan.cast::<CPlanSnapshot>();
+        let pl = plan;
         for i in 0..(*pl).npartitions {
             let list = &*(*pl).partlists.add(i as usize);
             for j in 0..(list.nparts as usize) {
@@ -225,7 +222,7 @@ pub(crate) unsafe fn sift_derived_sources(
                     src.unchanged =
                         !unchanged.is_null() && sift_u64set_has(unchanged.cast(), (*part).part_gen);
                     sift_bsort_put_raw(
-                        parts,
+                        parts.cast(),
                         (*part).part_gen,
                         (&raw const src).cast(),
                         size_of::<SiftDerivedSourcePart>() as u32,
@@ -233,7 +230,7 @@ pub(crate) unsafe fn sift_derived_sources(
                 }
             }
         }
-        sift_bsort_finish(parts);
+        sift_bsort_finish(parts.cast());
         parts
     }
 }
@@ -329,7 +326,7 @@ pub(crate) unsafe fn sift_host_derived_scope_pairs_changed(
 pub(crate) struct SiftHostDerivedInspectCheckDirtyArgs<'a0, 'a1> {
     pub(crate) heap: *mut sift_abi::HostRel,
     pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base: *const c_void,
+    pub(crate) base: *const u8,
     pub(crate) ledger: *const SiftDerivedLedger,
     pub(crate) scope_root: *const SiftDerivedRecord,
     pub(crate) state: u8,
@@ -378,7 +375,8 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
                         if !(*ledger).lookup_certified {
                             dirty.lookup_dirty = true;
                         } else {
-                            let mut dlp = <SiftDerivedListPart as FromZeros>::new_zeroed();
+                            let mut dlp =
+                                MaybeUninit::<SiftDerivedListPart>::zeroed().assume_init();
                             sift_host_preagg_stamp_part(
                                 &(*lp).view.header,
                                 index,
@@ -415,13 +413,13 @@ pub(crate) unsafe fn sift_host_derived_inspect_close_lplanner(lplanner_buf: *mut
     }
 }
 unsafe fn add_base_parts_leaf(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     plan: &mut *const CPlanSnapshot,
     sealed_only: bool,
     dirty: *mut SiftDerivedDirty,
 ) {
     unsafe {
-        sift_plan_ensure_inputs(base.cast(), plan, sift_f2c_current_mem_ctx().cast(), 0);
+        sift_plan_ensure_inputs(base, plan, sift_f2c_current_mem_ctx().cast(), 0);
         let pl = *plan;
         for i in 0..(*pl).npartitions {
             let list = &*(*pl).partlists.add(i as usize);
@@ -494,14 +492,14 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
                 }
             }
         } else {
-            let mut dplan = <CDerivedDirtyPlan as FromZeros>::new_zeroed();
+            let mut dplan = MaybeUninit::<CDerivedDirtyPlan>::zeroed().assume_init();
             let prev = if state == SIFT_DERIVED_READY || state == SIFT_DERIVED_BUILDING {
                 full
             } else {
                 ptr::null()
             };
             if spec.is_null() && (*ops).kind == SIFT_AM_PREAGG {
-                spec = sift_host_derived_ops_prepare(ops, heap, index, binding);
+                spec = sift_host_derived_ops_prepare(ops, heap, index, binding.cast());
             }
             if !(*lp).ready
                 && !spec.is_null()
@@ -518,7 +516,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
             sift_derived_dirty_plan_build(SiftDerivedDirtyPlanBuildArgs {
                 heap,
                 index,
-                base: binding,
+                base: binding.cast(),
                 ops: ops.cast(),
                 spec,
                 previous: prev,
@@ -613,7 +611,7 @@ pub(crate) unsafe fn sift_host_derived_collect_sorted_sources(
     base: *const CDerivedBase,
     ops: *const CDerivedOps,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     budget: u64,
     unchanged: *const c_void,
 ) -> *mut c_void {
@@ -622,13 +620,13 @@ pub(crate) unsafe fn sift_host_derived_collect_sorted_sources(
             Some(f) => f(spec),
             None => 0,
         };
-        sift_derived_sources((*base).rel.cast(), plan, bloom, budget, unchanged)
+        sift_derived_sources((*base).rel.cast(), plan.cast(), bloom, budget, unchanged)
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_progress_build_parts_begin(
     index: *mut sift_abi::HostRel,
-    info: *const c_void,
+    info: *const sift_abi::PgIndexInfo,
     total_rows: u64,
     n: c_int,
     cand_rows: u64,
@@ -651,7 +649,7 @@ pub(crate) unsafe fn sift_host_derived_progress_build_parts_raw(
 #[inline]
 pub(crate) unsafe fn sift_host_derived_progress_phase_finish(
     _index: *mut c_void,
-    info: *const c_void,
+    info: *const sift_abi::PgIndexInfo,
 ) {
     unsafe {
         if info.is_null() {
@@ -662,7 +660,7 @@ pub(crate) unsafe fn sift_host_derived_progress_phase_finish(
     }
 }
 pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     plan: *const CPlanSnapshot,
     ledger: *mut SiftDerivedLedger,
     epoch_cmp: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int,
@@ -702,7 +700,11 @@ pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
         }
     }
 }
-pub(super) unsafe fn open_cd_vis(base_rel: *mut c_void, bloom: u64, vis: *mut c_void) -> u64 {
+pub(super) unsafe fn open_cd_vis(
+    base_rel: *mut sift_abi::HostRel,
+    bloom: u64,
+    vis: *mut c_void,
+) -> u64 {
     if bloom == 0 {
         return 0;
     }
@@ -711,7 +713,7 @@ pub(super) unsafe fn open_cd_vis(base_rel: *mut c_void, bloom: u64, vis: *mut c_
         if snap.is_null() {
             return 0;
         }
-        sift_tbl_f2_vis_begin(vis, base_rel.cast(), snap);
+        sift_tbl_f2_vis_begin(vis.cast(), base_rel, snap);
         bloom
     }
 }

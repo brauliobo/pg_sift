@@ -436,7 +436,7 @@ unsafe fn put_slice_swap(
 ) -> SiftStatus {
     unsafe {
         let mut sb = crate::f2::cube::stringinfo_new(1024);
-        let st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast::<c_void>(), cube, err);
+        let st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast(), cube, err);
         if !st.is_ok() {
             pfree(sb.data);
             return st;

@@ -11,6 +11,7 @@ use crate::two::cohort::{sift_rs_two_cohort_fold_action, sift_rs_two_cohort_plan
 use crate::two::plan_bridges::{sift_rs_two_cohort_xdims_match, sift_rs_two_guard_blocks_dim};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::handles::SiftTwoCoverage;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::opt_slice;
@@ -18,7 +19,7 @@ use sift_pg_base::guard::opt_slice;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftTwoCoverage {
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub date_leaf: c_int,
     pub any_covered: bool,
     pub any_uncovered: bool,
@@ -51,12 +52,26 @@ pub struct CSiftTwoSharedArm {
     pub handled: bool,
 }
 unsafe extern "C" {
-    fn sift_cohort_bind(st: *const c_void, arm: c_int, hash: *mut c_void, plan: *mut c_void);
-    fn sift_cohort_plan(plans: *const c_void, arm: c_int) -> *const c_void;
-    fn sift_cohort_dead_dim(plan: *const c_void, lookup: *mut bool) -> c_int;
-    fn sift_cohort_skip(state: *const c_void, dim: c_int) -> bool;
-    fn sift_cohort_distinct(lead: *const c_void, state: *const c_void, plan: *const c_void)
-    -> bool;
+    fn sift_cohort_bind(
+        st: *const sift_abi::handles::TwoState,
+        arm: c_int,
+        hash: *mut sift_abi::handles::TwoHash,
+        plan: *mut sift_abi::handles::SiftTwoExtPlan,
+    );
+    fn sift_cohort_plan(
+        plans: *const sift_abi::handles::SiftTwoExtPlan,
+        arm: c_int,
+    ) -> *const sift_abi::handles::SiftTwoExtPlan;
+    fn sift_cohort_dead_dim(
+        plan: *const sift_abi::handles::SiftTwoExtPlan,
+        lookup: *mut bool,
+    ) -> c_int;
+    fn sift_cohort_skip(state: *const sift_abi::handles::SiftAggState, dim: c_int) -> bool;
+    fn sift_cohort_distinct(
+        lead: *const sift_abi::handles::SiftAggState,
+        state: *const sift_abi::handles::SiftAggState,
+        plan: *const sift_abi::handles::SiftTwoExtPlan,
+    ) -> bool;
     fn sift_cohort_append(
         st: *mut sift_abi::PgCustomScanState,
         arm: c_int,
@@ -65,17 +80,17 @@ unsafe extern "C" {
     ) -> bool;
     fn sift_cohort_prepare(
         req: *mut CohortPrepReq,
-        inner: *mut *mut c_void,
+        inner: *mut *mut sift_abi::HostMemCtx,
         grans: *mut u64,
-    ) -> *mut c_void;
+    ) -> *mut sift_abi::handles::TwoFold;
     fn sift_cohort_stream(
         st: *mut sift_abi::PgCustomScanState,
-        arms: *mut c_void,
-        ids: *mut c_void,
-        hash: *mut c_void,
-        fold: *mut c_void,
-        cov: *const c_void,
-    ) -> *mut c_void;
+        arms: *mut sift_abi::PgList,
+        ids: *mut sift_abi::PgList,
+        hash: *mut sift_abi::handles::TwoHash,
+        fold: *mut sift_abi::handles::TwoFold,
+        cov: *const SiftTwoCoverage,
+    ) -> *mut sift_abi::handles::TwoFold;
 }
 unsafe fn commit_arm_fold(
     st: *mut sift_abi::PgCustomScanState,
@@ -105,16 +120,16 @@ unsafe fn run_multi(
             let in_max = (*(*s0.ops).zone).in_keys_max;
             c_try(|| {
                 crate::host::sift_agg_star_scan_keys(
-                    st.star,
+                    st.star.cast(),
                     s0.index.cast(),
-                    s0.keys,
+                    s0.keys.cast(),
                     0,
                     in_max,
                     (&raw mut nk).cast(),
                 )
             })?
         } else {
-            s0.keys
+            s0.keys.cast()
         };
         let mut es_info = [0u64; 2];
         let _ = crate::abi::pg_leaves::fast_estate(
@@ -130,17 +145,17 @@ unsafe fn run_multi(
             c_int,
             *mut c_void,
             *const c_void,
-        ) -> bool = crate::abi::pg_leaves::fn_ptr((*(*s0.ops).jsonb).unnest_two_level_multi);
+        ) -> bool = crate::abi::pg_leaves::fn_ptr((*(*s0.ops).jsonb).unnest_two_level_multi.cast());
         c_try(|| {
             f(
                 arms,
                 count,
                 s0.heap,
                 s0.index,
-                ks,
+                ks.cast(),
                 nk,
                 crate::abi::pg_leaves::u64_p(es_info[0]),
-                s0.router,
+                s0.router.cast(),
             )
         })
     }
@@ -160,7 +175,7 @@ fn finish_arm(r: &mut CohortFinReq, stream: bool) -> Result<(u64, i64), SiftErro
             if stream && r.needs_stream {
                 let arm = list_nth_ptr(r.cohort_arms.cast(), r.idx);
                 let id = crate::abi::pg_leaves::list_nth_i32(r.cohort_ids, r.idx);
-                r.stream_arms = c_try(|| lappend(r.stream_arms.cast(), arm))?.cast();
+                r.stream_arms = c_try(|| lappend(r.stream_arms.cast(), arm.cast()))?.cast();
                 r.stream_ids =
                     c_try(|| crate::abi::pg_sys::lappend_int(r.stream_ids.cast(), id))?.cast();
             } else {
@@ -201,17 +216,20 @@ fn finish_arm(r: &mut CohortFinReq, stream: bool) -> Result<(u64, i64), SiftErro
     Ok(counts)
 }
 pub unsafe extern "C" fn sift_two_bind_plan_hash(
-    st: *const c_void,
+    st: *const sift_abi::handles::TwoState,
     a_idx: c_int,
-    hash: *mut c_void,
-    plan: *mut c_void,
+    hash: *mut sift_abi::handles::TwoHash,
+    plan: *mut sift_abi::handles::SiftTwoExtPlan,
 ) {
     if hash.is_null() {
         return;
     }
-    unsafe { sift_cohort_bind(st, a_idx, hash, plan) };
+    unsafe { sift_cohort_bind(st, a_idx, hash, plan.cast()) };
 }
-unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const c_void) -> Result<bool, SiftError> {
+unsafe fn arm_star_open_inner(
+    ist: *mut c_void,
+    plan: *const sift_abi::handles::Plan,
+) -> Result<bool, SiftError> {
     unsafe {
         let st = agg_state_tail(ist);
         if st.star.is_null() {
@@ -221,12 +239,12 @@ unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const c_void) -> Result<b
             return Ok(false);
         }
         let mut lookup_valid = false;
-        let dead_left = sift_cohort_dead_dim(plan, &mut lookup_valid);
+        let dead_left = sift_cohort_dead_dim(plan.cast(), &mut lookup_valid);
         let guard_blocks = sift_rs_two_guard_blocks_dim((*st.spec).ext, dead_left);
         let skip_unsafe = dead_left >= 0
             && !guard_blocks
             && !lookup_valid
-            && c_try(|| sift_cohort_skip(ist, dead_left))?;
+            && c_try(|| sift_cohort_skip(ist.cast(), dead_left))?;
         let eff_d = sift_agg_two::cohort_exec::cohort_effective_dead_dim(
             dead_left,
             guard_blocks,
@@ -237,13 +255,13 @@ unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const c_void) -> Result<b
             == 2
         {
             st.star_preopened = true;
-            let one = c_try(|| crate::host::sift_agg_star_one_pass(st.star))?;
+            let one = c_try(|| crate::host::sift_agg_star_one_pass(st.star.cast()))?;
             if one {
                 let f: unsafe extern "C" fn(*const c_void, *const c_void) -> bool =
                     crate::abi::pg_leaves::fn_ptr(
-                        (*(*(*st.sources).ops).jsonb).two_lookup_distinct_ok,
+                        (*(*(*st.sources).ops).jsonb).two_lookup_distinct_ok.cast(),
                     );
-                if c_try(|| f(st.star, plan))? {
+                if c_try(|| f(st.star, plan.cast()))? {
                     let mut info = [0u64; 9];
                     let _ = crate::abi::pg_leaves::fast_scan(
                         u64_p(crate::abi::pg_leaves::p_u64(ist)),
@@ -254,7 +272,7 @@ unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const c_void) -> Result<b
                             st.spec.cast(),
                             st.sources.cast(),
                             st.nsources,
-                            st.star,
+                            st.star.cast(),
                             crate::abi::pg_leaves::u64_p(info[6]),
                             crate::abi::pg_leaves::u64_p(info[5]),
                         );
@@ -266,10 +284,13 @@ unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const c_void) -> Result<b
         Ok(false)
     }
 }
-pub unsafe extern "C" fn sift_two_arm_star_open(ist: *mut c_void, plan: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_two_arm_star_open(
+    ist: *mut sift_abi::handles::SiftAggState,
+    plan: *const sift_abi::handles::SiftTwoExtPlan,
+) -> bool {
     let mut ok = false;
     pg_run_void(|| unsafe {
-        ok = arm_star_open_inner(ist, plan)?;
+        ok = arm_star_open_inner(ist.cast(), plan.cast())?;
         Ok(())
     });
     ok
@@ -324,8 +345,13 @@ fn set_fallback_reason(st: *mut sift_abi::PgCustomScanState, reason: &'static co
         tail.fallback_reason = reason.as_ptr().cast_mut();
     }
 }
-use self::pg_bms_add as bms_add;
-fn list_free_ptr(list: *mut c_void) -> Result<(), SiftError> {
+fn bms_add(
+    bms: *mut sift_abi::PgBitmapset,
+    member: c_int,
+) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
+    pg_bms_add(bms, member)
+}
+fn list_free_ptr(list: *mut sift_abi::PgList) -> Result<(), SiftError> {
     pg_list_free(list.cast())
 }
 struct MakeFinReqArgs<'a0> {
@@ -358,17 +384,17 @@ unsafe fn make_fin_req(
         CohortFinReq {
             st: ctx.st,
             sarms,
-            sub_a: *ctx.subs.add(arm as usize),
-            css_a: *ctx.csss.add(arm as usize),
+            sub_a: (*ctx.subs.add(arm as usize)).cast(),
+            css_a: (*ctx.csss.add(arm as usize)).cast(),
             ist_a: *ctx.ists.add(arm as usize),
             hash: ctx.hash,
             afold,
-            icx,
+            icx: icx.cast(),
             cohort_arms: ptr::null_mut(),
             cohort_ids: ptr::null_mut(),
             stream_arms: ptr::null_mut(),
             stream_ids: ptr::null_mut(),
-            idx: idx as i32,
+            idx: idx as c_int,
             grans0,
             handled,
             needs_stream: false,
@@ -407,10 +433,10 @@ unsafe fn run_cohorts_inner(
             crate::two::join_plan::sift_two_partition_cohorts(
                 crate::two::join_plan::SiftTwoPartitionCohortsArgs {
                     order: order.as_ptr(),
-                    nord: order.len() as i32,
+                    nord: order.len() as c_int,
                     narms,
                     eligible,
-                    csss: ctx.csss,
+                    csss: ctx.csss.cast(),
                     ists: ctx.ists,
                     has_pair: ctx.has_pair,
                     pair_a0: ctx.pair_a0,
@@ -430,7 +456,7 @@ unsafe fn run_cohorts_inner(
             for &oi_arm in order {
                 if oi_arm >= 0
                     && (oi_arm as usize) < narms_u
-                    && cohort_of[oi_arm as usize] == c as i32
+                    && cohort_of[oi_arm as usize] == c as c_int
                 {
                     cohort.push(oi_arm);
                 }
@@ -476,20 +502,27 @@ unsafe fn run_one_cohort(
         let mut stars_ok = true;
         if share_star {
             n_opened = 1;
-            stars_ok = arm_star_open_inner(ist0, sift_cohort_plan(ctx.plans, cohort[0]))?;
+            stars_ok =
+                arm_star_open_inner(ist0, sift_cohort_plan(ctx.plans.cast(), cohort[0]).cast())?;
             for &arm in &cohort[1..] {
                 if !stars_ok {
                     break;
                 }
                 let ist_i = *ctx.ists.add(arm as usize);
-                stars_ok =
-                    c_try(|| sift_cohort_distinct(ist0, ist_i, sift_cohort_plan(ctx.plans, arm)))?;
+                stars_ok = c_try(|| {
+                    sift_cohort_distinct(
+                        ist0.cast(),
+                        ist_i.cast(),
+                        sift_cohort_plan(ctx.plans.cast(), arm),
+                    )
+                })?;
             }
         } else {
             for (i, &arm) in cohort.iter().enumerate() {
                 let ist_a = *ctx.ists.add(arm as usize);
                 n_opened = i + 1;
-                let opened = arm_star_open_inner(ist_a, sift_cohort_plan(ctx.plans, arm))?;
+                let opened =
+                    arm_star_open_inner(ist_a, sift_cohort_plan(ctx.plans.cast(), arm).cast())?;
                 if !opened {
                     stars_ok = false;
                     break;
@@ -542,7 +575,7 @@ unsafe fn run_one_cohort(
                 }
                 can = c_try(|| sift_cohort_append(ctx.st, arm, &mut cohort_arms, &mut cohort_ids))?;
             }
-            if can && list_len(cohort_arms) == ncohort as i32 {
+            if can && list_len(cohort_arms) == ncohort as c_int {
                 cohort_stream_ok = true;
                 let tail = state_tail(ctx.st);
                 cov = mcxt_alloc0(tail.gcx, size_of::<CSiftTwoCoverage>())?;
@@ -558,9 +591,9 @@ unsafe fn run_one_cohort(
             }
         }
         let sarms = pg_alloc_in::<CSiftTwoSharedArm>(ptr::null_mut(), ncohort, 0, true)?;
-        let sarms_void = sarms.cast::<c_void>();
-        let mut afolds = vec![ptr::null_mut::<c_void>(); ncohort];
-        let mut icxs = vec![ptr::null_mut::<c_void>(); ncohort];
+        let sarms_void = sarms.cast();
+        let mut afolds = vec![ptr::null_mut(); ncohort];
+        let mut icxs = vec![ptr::null_mut::<u8>(); ncohort];
         let mut grans0 = vec![0u64; ncohort];
         let mut any_stored = false;
         for (i, &arm) in cohort.iter().enumerate() {
@@ -573,13 +606,13 @@ unsafe fn run_one_cohort(
                 sarms: sarms_void,
                 fold: *fold,
                 hash: ctx.hash,
-                cov,
+                cov: cov.cast(),
                 plans: ctx.plans,
                 ist0,
                 ist_a,
-                css_a,
+                css_a: css_a.cast(),
                 arm,
-                idx: i as i32,
+                idx: i as c_int,
                 pair_a0: ctx.pair_a0,
                 pair_a1: ctx.pair_a1,
                 disj,
@@ -588,7 +621,9 @@ unsafe fn run_one_cohort(
                 share_star,
                 fold_was_null,
             };
-            afolds[i] = c_try(|| sift_cohort_prepare(&mut req, &mut icxs[i], &mut grans0[i]))?;
+            afolds[i] =
+                c_try(|| sift_cohort_prepare(&mut req, (&raw mut icxs[i]).cast(), &mut grans0[i]))?
+                    .cast();
             *fold = req.fold;
         }
         let mut ok_multi = false;
@@ -601,7 +636,7 @@ unsafe fn run_one_cohort(
                 arm_star_close_inner(*ctx.ists.add(arm as usize))?;
             }
         } else {
-            let run_res = run_multi(ist0, ctx.estate, sarms_void, ncohort as i32);
+            let run_res = run_multi(ist0, ctx.estate, sarms_void, ncohort as c_int);
             for &arm in cohort[..n_opened].iter().rev() {
                 let _ = arm_star_close_inner(*ctx.ists.add(arm as usize));
             }
@@ -647,7 +682,7 @@ unsafe fn run_one_cohort(
                     arm,
                     idx: i,
                     afold: afolds[i],
-                    icx: icxs[i],
+                    icx: icxs[i].cast(),
                     grans0: grans0[i],
                     handled: handled_arr[i],
                     has_l0: has_l0_arr[i],
@@ -671,21 +706,28 @@ unsafe fn run_one_cohort(
                 let _ = sift_rs_two_remap_cov_masks(
                     c.entries,
                     c.nentries,
-                    opt_slice(stream_pos.as_ptr(), (ncohort as i32) as usize),
-                    ncohort as i32,
+                    opt_slice(stream_pos.as_ptr(), (ncohort as c_int) as usize),
+                    ncohort as c_int,
                     nstream,
                     &mut c.all_arms_mask,
                     &mut c.partial_arms,
                 );
             }
             let sf = c_try(|| {
-                sift_cohort_stream(ctx.st, stream_arms, stream_ids, ctx.hash, *fold, cov)
+                sift_cohort_stream(
+                    ctx.st,
+                    stream_arms.cast(),
+                    stream_ids.cast(),
+                    ctx.hash.cast(),
+                    (*fold).cast(),
+                    cov.cast(),
+                )
             })?;
             if !sf.is_null() {
-                *fold = sf;
+                *fold = sf.cast();
                 let tail = state_tail(ctx.st);
                 tail.preagg_grans += added_grans;
-                tail.stored_preagg_arms += added_stored_arms as i32;
+                tail.stored_preagg_arms += added_stored_arms as c_int;
                 for (i, &arm) in cohort.iter().enumerate() {
                     if handled_arr[i] {
                         *shared_done = bms_add(*shared_done, arm)?;
@@ -700,8 +742,8 @@ unsafe fn run_one_cohort(
                     *shared_bailed = bms_add(*shared_bailed, arm)?;
                 }
             }
-            list_free_ptr(stream_arms)?;
-            list_free_ptr(stream_ids)?;
+            list_free_ptr(stream_arms.cast())?;
+            list_free_ptr(stream_ids.cast())?;
         } else {
             let mut all_handled_disj = true;
             let mut any_bailed = false;
@@ -732,7 +774,7 @@ unsafe fn run_one_cohort(
                     arm,
                     idx: i,
                     afold: afolds[i],
-                    icx: icxs[i],
+                    icx: icxs[i].cast(),
                     grans0: grans0[i],
                     handled: arm_ok,
                     has_l0: has_l0_arr[i],
@@ -776,7 +818,7 @@ pub struct CohortPrepReq {
     pub plans: *mut c_void,
     pub ist0: *mut c_void,
     pub ist_a: *mut c_void,
-    pub css_a: *mut c_void,
+    pub css_a: *mut sift_abi::PgCustomScanState,
     pub arm: c_int,
     pub idx: c_int,
     pub pair_a0: c_int,
@@ -791,12 +833,12 @@ pub struct CohortPrepReq {
 pub struct CohortFinReq {
     pub st: *mut sift_abi::PgCustomScanState,
     pub sarms: *mut c_void,
-    pub sub_a: *mut c_void,
-    pub css_a: *mut c_void,
+    pub sub_a: *mut sift_abi::handles::SubqueryScanState,
+    pub css_a: *mut sift_abi::PgCustomScanState,
     pub ist_a: *mut c_void,
     pub hash: *mut c_void,
     pub afold: *mut c_void,
-    pub icx: *mut c_void,
+    pub icx: *mut sift_abi::HostMemCtx,
     pub cohort_arms: *mut c_void,
     pub cohort_ids: *mut sift_abi::PgList,
     pub stream_arms: *mut c_void,
@@ -817,8 +859,8 @@ pub struct SiftTwoRunPreaggCohortsArgs {
     pub nord: c_int,
     pub narms: c_int,
     pub eligible: *const sift_abi::PgBitmapset,
-    pub subs: *mut *mut c_void,
-    pub csss: *mut *mut c_void,
+    pub subs: *mut *mut sift_abi::handles::SubqueryScanState,
+    pub csss: *mut *mut sift_abi::PgCustomScanState,
     pub ists: *mut *mut c_void,
     pub plans: *mut c_void,
     pub has_pair: bool,
@@ -856,8 +898,8 @@ pub unsafe fn sift_two_run_preagg_cohorts(
         let ctx = CohortCtx {
             st,
             estate,
-            subs,
-            csss,
+            subs: subs.cast(),
+            csss: csss.cast(),
             ists,
             plans,
             has_pair,

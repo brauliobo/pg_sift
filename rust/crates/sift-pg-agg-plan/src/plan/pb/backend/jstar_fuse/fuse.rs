@@ -6,7 +6,6 @@ use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::inlines;
 use crate::plan::host::{inspect, invoke, operations, pg};
-use core::ffi::c_void;
 use sift_abi::PgList;
 #[derive(Default)]
 pub(crate) struct FuseArm {
@@ -14,8 +13,8 @@ pub(crate) struct FuseArm {
     pub(crate) keys: i64,
     pub(crate) columns: i64,
     pub(crate) groups: i64,
-    pub(crate) arm: *mut c_void,
-    pub(crate) spec: *mut c_void,
+    pub(crate) arm: *mut sift_abi::PgNode,
+    pub(crate) spec: *mut sift_abi::PgNode,
     pub(crate) flags: u64,
 }
 impl FuseArm {
@@ -48,9 +47,9 @@ impl FuseArm {
 #[derive(Default)]
 pub(crate) struct ArmKeys {
     pub(crate) count: i64,
-    pub(crate) arm: *mut c_void,
-    pub(crate) relation: *mut c_void,
-    pub(crate) spec: *mut c_void,
+    pub(crate) arm: *mut sift_abi::PgNode,
+    pub(crate) relation: *mut sift_abi::PgNode,
+    pub(crate) spec: *mut sift_abi::PgNode,
     pub(crate) valid: u64,
     pub(crate) table: u64,
 }
@@ -61,7 +60,11 @@ impl ArmKeys {
         let tb = a.table != 0;
         let relation_info = inspect::relation_info(rl);
         let rid = relation_info.oid;
-        let ops = invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut c_void, rid, u64::from(tb))?;
+        let ops = invoke::ptr_u32_bool(
+            sift_store_ops_for_oid as *mut sift_abi::PgNode,
+            rid,
+            u64::from(tb),
+        )?;
         let np = fd_get(sp, FD_SIFTAGGSPEC_NPARTS);
         let iq = fd_ptr(sp, FD_SIFTAGGSPEC_INDEXQUAL);
         let jq = fd_ptr(sp, FD_SIFTAGGSPEC_JSONQUAL);
@@ -71,13 +74,13 @@ impl ArmKeys {
             let features = inspect::features(ops);
             if (features.order & (1 << 10)) != 0 {
                 let ins = [rid, u64::from(tb)];
-                let mut la_a = SiftApArgs::default();
-                la_a.u[0] = 7;
-                la_a.u[1] = 12;
-                la_a.p[0] = ops;
-                la_a.p[2] = ins.as_ptr().cast_mut().cast();
+                let mut la_a = crate::plan::host::operations::ApScopeExec::default();
+                la_a.action = 7;
+                la_a.mode = 12;
+                la_a.scope = ops.cast();
+                la_a.context = ins.as_ptr().cast_mut().cast();
                 operations::scope_exec(&mut la_a)?;
-                la_a.u[0] as i64
+                la_a.action as i64
             } else {
                 0
             }
@@ -106,9 +109,9 @@ impl ArmKeys {
 #[derive(Default)]
 pub(crate) struct KeySpans {
     pub(crate) count: i64,
-    pub(crate) arm: *mut c_void,
-    pub(crate) keys: *mut c_void,
-    pub(crate) spans: *mut c_void,
+    pub(crate) arm: *mut sift_abi::PgNode,
+    pub(crate) keys: *mut sift_abi::PgNode,
+    pub(crate) spans: *mut sift_abi::PgNode,
 }
 impl KeySpans {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -119,7 +122,7 @@ impl KeySpans {
 }
 #[derive(Default)]
 pub(crate) struct TimeZone {
-    pub(crate) name: *mut c_void,
+    pub(crate) name: *mut sift_abi::PgNode,
 }
 impl TimeZone {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -131,24 +134,25 @@ impl TimeZone {
 }
 #[derive(Default)]
 pub(crate) struct ZoneText {
-    pub(crate) constant: *mut c_void,
+    pub(crate) constant: *mut sift_abi::PgNode,
     pub(crate) valid: u64,
 }
 impl ZoneText {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let ta = pg::text_cstring(fd_get(a.constant, FD_CONST_CONSTVALUE))?;
-        let tz = invoke::ptr_ptr(sift_agg_resolve_tz as *mut c_void, ta)?;
-        a.valid =
-            u64::from(!tz.is_null() && invoke::bool_ptr(zone_is_utc as *mut c_void, tz)? != 0);
+        let tz = invoke::ptr_ptr(sift_agg_resolve_tz as *mut sift_abi::PgNode, ta)?;
+        a.valid = u64::from(
+            !tz.is_null() && invoke::bool_ptr(zone_is_utc as *mut sift_abi::PgNode, tz)? != 0,
+        );
         Ok(())
     }
 }
 #[derive(Default)]
 pub(crate) struct CalendarStep {
     pub(crate) micros: i64,
-    pub(crate) zone: *mut c_void,
-    pub(crate) step: *mut c_void,
+    pub(crate) zone: *mut sift_abi::PgNode,
+    pub(crate) step: *mut sift_abi::PgNode,
     pub(crate) flags: u64,
 }
 impl CalendarStep {
@@ -158,7 +162,7 @@ impl CalendarStep {
         let z = if a.micros > 0 && a.flags != 0 {
             pg::session_zone(a.zone)?
         } else {
-            core::ptr::null_mut::<c_void>()
+            core::ptr::null_mut::<sift_abi::PgNode>().cast()
         };
         fd_set_ptr(a.step, FD_SIFTAGGSTEP_ZONE, z);
         Ok(())
@@ -167,11 +171,11 @@ impl CalendarStep {
 #[derive(Default)]
 pub(crate) struct PrepareBatch {
     pub(crate) count: i64,
-    pub(crate) state: *mut c_void,
-    pub(crate) batch: *mut c_void,
-    pub(crate) slot: *mut c_void,
-    pub(crate) values: *mut c_void,
-    pub(crate) context: *mut c_void,
+    pub(crate) state: *mut sift_abi::PgNode,
+    pub(crate) batch: *mut sift_abi::PgNode,
+    pub(crate) slot: *mut sift_abi::PgNode,
+    pub(crate) values: *mut sift_abi::PgNode,
+    pub(crate) context: *mut sift_abi::PgNode,
     pub(crate) ready: u64,
 }
 impl PrepareBatch {
@@ -192,7 +196,7 @@ impl PrepareBatch {
 }
 #[derive(Default)]
 pub(crate) struct FinishBatch {
-    pub(crate) state: *mut c_void,
+    pub(crate) state: *mut sift_abi::PgNode,
     pub(crate) rows: u64,
     pub(crate) flags: u64,
 }
@@ -205,8 +209,8 @@ impl FinishBatch {
 }
 #[derive(Default)]
 pub(crate) struct ExtractJson {
-    pub(crate) source: *mut c_void,
-    pub(crate) output: *mut c_void,
+    pub(crate) source: *mut sift_abi::PgNode,
+    pub(crate) output: *mut sift_abi::PgNode,
     pub(crate) value: u64,
     pub(crate) type_id: u64,
     pub(crate) column: u64,
@@ -221,8 +225,8 @@ impl ExtractJson {
 }
 #[derive(Default)]
 pub(crate) struct JsonCast {
-    pub(crate) source: *mut c_void,
-    pub(crate) output: *mut c_void,
+    pub(crate) source: *mut sift_abi::PgNode,
+    pub(crate) output: *mut sift_abi::PgNode,
     pub(crate) type_id: u64,
     pub(crate) column: u64,
     pub(crate) flags: u64,
@@ -250,7 +254,7 @@ impl NumericCast {
 pub(crate) struct GateContext {
     pub(crate) count: i64,
     pub(crate) keys: i64,
-    pub(crate) cohort: *mut c_void,
+    pub(crate) cohort: *mut sift_abi::PgNode,
     pub(crate) same_keys: u64,
 }
 impl GateContext {
@@ -275,7 +279,7 @@ impl GateContext {
 #[derive(Default)]
 pub(crate) struct CohortArm {
     pub(crate) index: i64,
-    pub(crate) cohort: *mut c_void,
+    pub(crate) cohort: *mut sift_abi::PgNode,
     pub(crate) quals: *mut PgList,
     pub(crate) flags: u64,
 }
@@ -304,9 +308,9 @@ impl CohortArm {
 }
 #[derive(Default)]
 pub(crate) struct GateClause {
-    pub(crate) root: *mut c_void,
-    pub(crate) arm: *mut c_void,
-    pub(crate) clause: *mut c_void,
+    pub(crate) root: *mut sift_abi::PgNode,
+    pub(crate) arm: *mut sift_abi::PgNode,
+    pub(crate) clause: *mut sift_abi::PgNode,
     pub(crate) accepted: u64,
 }
 impl GateClause {
@@ -319,7 +323,7 @@ impl GateClause {
 #[derive(Default)]
 pub(crate) struct CohortInfo {
     pub(crate) count: i64,
-    pub(crate) cohort: *mut c_void,
+    pub(crate) cohort: *mut sift_abi::PgNode,
     pub(crate) same_keys: u64,
 }
 impl CohortInfo {
@@ -338,15 +342,15 @@ impl CohortInfo {
 #[derive(Default)]
 pub(crate) struct FuseScanArm {
     pub(crate) index: i64,
-    pub(crate) arm: *mut c_void,
-    pub(crate) spec: *mut c_void,
+    pub(crate) arm: *mut sift_abi::PgNode,
+    pub(crate) spec: *mut sift_abi::PgNode,
     pub(crate) scan: u64,
 }
 impl FuseScanArm {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let sp = if a.scan != 0 {
-            let arm = (p2u(a.spec) + (a.index as u64) * 40) as usize as *mut c_void; // verify sizeof(SiftAggScanArm)!
+            let arm = (p2u(a.spec) + (a.index as u64) * 40) as usize as *mut sift_abi::PgNode; // verify sizeof(SiftAggScanArm)!
             field_pointer(arm, FD_SIFTAGGSCANARM_SPEC)
         } else {
             let ar = u2p(arr_rw(
@@ -364,8 +368,8 @@ impl FuseScanArm {
 }
 #[derive(Default)]
 pub(crate) struct ArmQuals {
-    pub(crate) cohort: *mut c_void,
-    pub(crate) relation: *mut c_void,
+    pub(crate) cohort: *mut sift_abi::PgNode,
+    pub(crate) relation: *mut sift_abi::PgNode,
     pub(crate) quals: *mut PgList,
 }
 impl ArmQuals {
@@ -449,11 +453,11 @@ impl ArmQuals {
 }
 #[derive(Default)]
 pub(crate) struct ScanKeys {
-    pub(crate) root: *mut c_void,
-    pub(crate) relation: *mut c_void,
-    pub(crate) spec: *mut c_void,
+    pub(crate) root: *mut sift_abi::PgNode,
+    pub(crate) relation: *mut sift_abi::PgNode,
+    pub(crate) spec: *mut sift_abi::PgNode,
     pub(crate) keys: *mut PgList,
-    pub(crate) quals: *mut c_void,
+    pub(crate) quals: *mut sift_abi::PgNode,
     pub(crate) same_keys: u64,
 }
 impl ScanKeys {
@@ -466,9 +470,9 @@ impl ScanKeys {
 #[derive(Default)]
 pub(crate) struct ArmGate {
     pub(crate) index: i64,
-    pub(crate) cohort: *mut c_void,
-    pub(crate) arm: *mut c_void,
-    pub(crate) gate: *mut c_void,
+    pub(crate) cohort: *mut sift_abi::PgNode,
+    pub(crate) arm: *mut sift_abi::PgNode,
+    pub(crate) gate: *mut sift_abi::PgNode,
 }
 impl ArmGate {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {

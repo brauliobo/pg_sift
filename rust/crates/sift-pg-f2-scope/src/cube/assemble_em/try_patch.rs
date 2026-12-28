@@ -628,7 +628,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 ptr::from_ref(&oldr.keydir),
                 0,
                 u64::from(nkeydir) * 8,
-                keydir.as_mut_ptr().cast::<c_void>(),
+                keydir.as_mut_ptr().cast(),
                 err,
             ));
         }

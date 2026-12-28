@@ -74,7 +74,7 @@ pub unsafe fn sift_topn_win_batch_next(
     attnos: *const i16,
     nattrs: c_int,
     indexoid: u32,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> bool {
     unsafe {
         pwt_pg_entry(|| {
@@ -108,11 +108,18 @@ pub unsafe fn sift_topn_win_batch_next(
                 fast_tuple(opaque(slot), opaque(tsf.as_mut_ptr()));
                 let vals: *mut u64 = u64_p(tsf[0]);
                 let nulls: *mut bool = u64_p(tsf[1]);
-                let td: *mut c_void = u64_p(tsf[2]);
+                let td: *mut u8 = u64_p(tsf[2]);
                 let fetch_fn = (*src).fetch.unwrap_or_else(|| unreachable!());
                 if n == 1 {
                     let fetched = c_try(|| {
-                        fetch_fn((*src).src, &raw const wins[0], attnos, nattrs, vals, nulls)
+                        fetch_fn(
+                            (*src).src.cast(),
+                            &raw const wins[0],
+                            attnos,
+                            nattrs,
+                            vals,
+                            nulls,
+                        )
                     })?;
                     invariant_check(
                         fetched,
@@ -140,7 +147,14 @@ pub unsafe fn sift_topn_win_batch_next(
                         let p = item.pos as usize;
                         fast_clear(opaque(slot));
                         let fetched = c_try(|| {
-                            fetch_fn((*src).src, &raw const wins[p], attnos, nattrs, vals, nulls)
+                            fetch_fn(
+                                (*src).src.cast(),
+                                &raw const wins[p],
+                                attnos,
+                                nattrs,
+                                vals,
+                                nulls,
+                            )
                         })?;
                         invariant_check(
                             fetched,
@@ -163,7 +177,7 @@ pub unsafe fn sift_topn_win_batch_next(
             let tup = (*b).tups[at];
             let ms = (*b).min_slot;
             c_try(|| {
-                let _ = ExecStoreMinimalTuple(tup, ms.cast(), false);
+                let _ = ExecStoreMinimalTuple(tup.cast(), ms.cast(), false);
             })?;
             let _ = pg_op(6, &[0, p_u64(slot), p_u64(ms)])?;
             Ok(true)
@@ -233,7 +247,7 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
                 let ntl = list_len(tlist) as usize;
                 for i in 0..ntl {
                     let te = list_nth_ptr(tlist, i as i32);
-                    let expr: *mut c_void = u64_p(node_fields(8, te)?[0]);
+                    let expr: *mut u8 = u64_p(node_fields(8, te)?[0]);
                     let et = c_try(|| exprType(expr.cast()))?;
                     let (tl, bv) = pg_type_len_byval(et)?;
                     typlen[i] = tl;
@@ -241,9 +255,9 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
                     let out = &*(*spec).out.add(i);
                     if out.from == SAGG_OUT_HEAP {
                         has_fact_heap = true;
-                        attno[i] = node_fields(0, expr)?[1] as i64 as i16;
+                        attno[i] = node_fields(0, expr.cast())?[1] as i64 as i16;
                     } else if out.from == SAGG_OUT_DIM_HEAP {
-                        let vf = node_fields(0, expr)?;
+                        let vf = node_fields(0, expr.cast())?;
                         let d = (*(*spec).key.add(out.at as usize)).dim as usize;
                         has_dim_heap = true;
                         attno[i] = vf[1] as i64 as i16;
@@ -515,12 +529,12 @@ unsafe fn fill_row_batch(
 }
 pub unsafe extern "C" fn sift_agg_row_batch_next(
     b: *mut CSiftAggRowBatch,
-    rows: *mut c_void,
+    rows: *mut sift_abi::handles::SiftAggRows,
     spec: *const CSiftAggSpec,
     sources: *mut CSiftAggScanSrc,
     totals: *const u64,
     totals_null: *const bool,
-    _tlist: *const c_void,
+    _tlist: *const sift_abi::PgList,
     snap: *mut sift_abi::HostSnap,
     stats: *mut CSiftAggScanStats,
     slot: *mut sift_abi::HostSlot,
@@ -534,7 +548,7 @@ pub unsafe extern "C" fn sift_agg_row_batch_next(
                 }
                 fill_row_batch(FillRowBatchArgs {
                     b: bx,
-                    rows,
+                    rows: rows.cast(),
                     spec,
                     sources,
                     totals,

@@ -1,5 +1,4 @@
 use super::{SiftErrBuf, SiftStatus};
-use core::ffi::c_void;
 mod cat_run;
 mod exec_run;
 mod plan_run;
@@ -7,7 +6,7 @@ use crate::plan::node::ca::cat_run::*;
 use crate::plan::node::ca::exec_run::*;
 use crate::plan::node::ca::plan_run::*;
 use sift_host::SiftError;
-type Ptr = *mut c_void;
+type Ptr = *mut sift_abi::PgNode;
 pub(crate) trait Request: Sized {
     fn execute(&mut self) -> Result<(), SiftError>;
     fn run(mut self) -> Result<Self, SiftError> {

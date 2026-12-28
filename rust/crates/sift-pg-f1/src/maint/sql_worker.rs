@@ -44,7 +44,6 @@ use sift_abi::{HostCallInfo, HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 static WORKER_WORKED: AtomicBool = AtomicBool::new(false);
 use crate::abi::consts::{SIFT_DIR_POLICY_MAX, SIFT_STEP_DONE};
@@ -60,14 +59,14 @@ fn cstr_datum(s: *const c_char) -> Result<usize, SiftError> {
             CStr::from_ptr(s).to_bytes()
         };
         host_out(0, |output, err| {
-            sift_cpg_cstr_to_text(bytes.as_ptr().cast(), bytes.len() as i32, output, err)
+            sift_cpg_cstr_to_text(bytes.as_ptr().cast(), bytes.len() as c_int, output, err)
         })
     }
 }
 #[inline]
 fn str_datum(s: &str) -> Result<usize, SiftError> {
     host_out(0, |output, err| unsafe {
-        sift_cpg_cstr_to_text(s.as_ptr().cast(), s.len() as i32, output, err)
+        sift_cpg_cstr_to_text(s.as_ptr().cast(), s.len() as c_int, output, err)
     })
 }
 #[inline]
@@ -78,7 +77,7 @@ fn form_row(fcinfo: *mut HostCallInfo, vals: &[usize], nulls: &[bool]) -> Result
 }
 use super::worker_dispatch as worker;
 use crate::col::pg_prim::sift_cpg_dir_free;
-fn init_srf(fcinfo: *mut HostCallInfo) -> Result<*mut c_void, SiftError> {
+fn init_srf(fcinfo: *mut HostCallInfo) -> Result<*mut sift_abi::handles::ReturnSetInfo, SiftError> {
     host_out(ptr::null_mut(), |output, err| unsafe {
         sift_cpg_srf_init(fcinfo, output, err)
     })
@@ -216,7 +215,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         opt_slice(dc.segments, dc.nsegs.max(0) as usize),
                         dry,
                         sift_cpg_mnt_repair_gate_cb,
-                        rsi,
+                        rsi.cast(),
                     )
                 })();
                 let mut uc = crate::maint::worker_dispatch::SqlRepairLock {
@@ -309,7 +308,11 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         ..Default::default()
                     };
                     ec.execute()?;
-                    sift_rs_maint_extents_emit(rsi, ec.arg1.cast::<ExtRowC>(), ec.number0 as i32)
+                    sift_rs_maint_extents_emit(
+                        rsi.cast(),
+                        ec.arg1.cast::<ExtRowC>(),
+                        ec.number0 as c_int,
+                    )
                 })();
                 worker::close_inspection(index);
                 res?;
@@ -372,7 +375,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                     let dc = dir_read(index, false)?;
                     let mcxt = sift_cpg_mcxt_current();
                     sift_rs_maint_segments_sql(
-                        rsi,
+                        rsi.cast(),
                         index,
                         mcxt,
                         opt_slice(dc.segments, dc.nsegs.max(0) as usize),
@@ -417,7 +420,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                     };
                     nc.execute()?;
                     sift_rs_maint_leaves_emit(
-                        rsi,
+                        rsi.cast(),
                         sc,
                         paths.as_ptr(),
                         types.as_ptr(),
@@ -434,10 +437,13 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
         }
     }
 }
-pub(crate) fn col_stats_impl(index: *mut HostRel, st: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn col_stats_impl(
+    index: *mut HostRel,
+    st: *mut SiftIndexStatsC,
+) -> Result<(), SiftError> {
+    let dc = dir_read(index, false)?;
+    let mcxt = unsafe { sift_cpg_mcxt_current() };
     unsafe {
-        let dc = dir_read(index, false)?;
-        let mcxt = sift_cpg_mcxt_current();
         sift_rs_maint_stats_scan(
             index,
             mcxt,
@@ -501,7 +507,6 @@ pub(crate) struct PromotePrepC {
     pub fmt: c_int,
     pub ctx_state: *mut c_void,
 }
-sift_pg_base::from_zeros!(PromotePrepC);
 pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError> {
     unsafe {
         let dc = dir_read(index, true)?;
@@ -521,20 +526,20 @@ pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError>
                 sealed_idx = Some(i);
             }
         }
-        let mut prep: PromotePrepC = FromZeros::new_zeroed();
+        let mut prep = core::mem::MaybeUninit::<PromotePrepC>::zeroed();
         let prep_res = host_result!(worker::prepare_promotion(
             index,
             snap.cast(),
             &xpend,
             sealed_idx,
-            &raw mut prep
+            prep.as_mut_ptr()
         ));
         if prep_res.is_err() || sealed_idx.is_none() {
             sift_cpg_dir_free(snap);
             prep_res?;
             return Ok(SIFT_STEP_IDLE);
         }
-        let p = prep;
+        let p = prep.assume_init();
         let mut rows = 0u64;
         let mut fmt = p.fmt;
         let mut idx_rows = 0u64;
@@ -544,12 +549,12 @@ pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError>
                 rows = r_out;
                 fmt = f_out;
                 idx_rows = ir_out;
-                host_result!(worker::finish_write(p.ctx_state, fmt, idx_rows))?;
+                host_result!(worker::finish_write(p.ctx_state.cast(), fmt, idx_rows))?;
             }
             Ok(())
         })();
         let commit_res = sift_pg_base::host_result!(worker::commit_promotion(
-            p.ctx_state,
+            p.ctx_state.cast(),
             rows,
             write_res.is_ok()
         ));
@@ -594,14 +599,14 @@ fn promote_write_impl(
             sift_pg_base::host_result!(sift_cpg_mnt_pagg_rewrite_cb(
                 index,
                 imm.as_ptr(),
-                imm.len() as i32,
+                imm.len() as c_int,
                 p.pagg
             ))?;
         }
         (*p.pagg).lean = p.is_index && sift_cpg_mnt_is_ov_cb(nbr, largest);
         let ovr = sift_rs_maint_overlay_rows(
-            opt_slice(imm.as_ptr(), (imm.len() as i32) as usize),
-            imm.len() as i32,
+            opt_slice(imm.as_ptr(), (imm.len() as c_int) as usize),
+            imm.len() as c_int,
             &[],
             0,
         );
@@ -674,7 +679,7 @@ pub(crate) fn worker_step_impl(indexoid: u32, last: bool) -> Result<c_int, SiftE
         ..Default::default()
     };
     c.execute()?;
-    let r = c.number0 as i32;
+    let r = c.number0 as c_int;
     if r == SIFT_STEP_DONE {
         WORKER_WORKED.store(true, Ordering::Relaxed);
     } else if r == SIFT_STEP_FAILED {

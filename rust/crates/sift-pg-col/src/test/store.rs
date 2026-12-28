@@ -1,9 +1,10 @@
+use crate::guard::call_host;
 use crate::host::f1::{
     col_leaf_fold_check_impl, col_pre_stats_impl, sift_col_unit_stored, sift_colk_cut_near,
     sift_rs_col_adopt_partitions, sift_rs_cseg_close, sift_rs_cseg_open,
 };
 use crate::host::types::agg::SiftSegEntry;
-use crate::host::types::{SIFT_CFSTAT_COUNT, SiftColPreStatsC, SiftColUnitC, SiftDirPartC};
+use crate::host::types::{SIFT_CFSTAT_COUNT, SiftColUnitC, SiftDirPartC};
 use crate::leaves::{granules, pg_leaf, testing};
 use crate::pg_prim::{
     sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull, sift_cpg_arg_oid,
@@ -14,10 +15,11 @@ use crate::pg_prim::{
 };
 use crate::shred::exports::{sift_rs_shred_create, sift_shred_free};
 use crate::shred::pg::sift_rs_shred_jsonb;
+use crate::test::misc::TEST_ROW_EXCL as ROW_EXCL;
 use crate::test::misc::{
     ACCESS_SHARE, CdictCacheStatsC, CountCacheRs, ParticipantC, SIFT_SB_PAGES, StreamDictStatsC,
-    TEST_ROW_EXCL as ROW_EXCL, TestScanRs, cstr_arg, next_unit, res_row, sift_cdict_cache_stats,
-    sift_col_pre_folds, sift_shred_spec_parse, sift_stream_dict_stats, sift_test_cut_sort_cut,
+    TestScanRs, cstr_arg, next_unit, res_row, sift_cdict_cache_stats, sift_col_pre_folds,
+    sift_shred_spec_parse, sift_stream_dict_stats, sift_test_cut_sort_cut,
     sift_test_cut_sort_disk_kb, sift_test_cut_sort_rows, sift_test_seg_flip_at,
     sift_test_seg_flip_mask, text_datum_cstr,
 };
@@ -25,7 +27,8 @@ use crate::test::shred::{
     SiftRsTestDynJsonbRoundtripArgs, sift_rs_test_dyn_jsonb_roundtrip,
     sift_rs_test_shred_count_vals,
 };
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_core::sys::runtime::cpu_api::{sift_cpu, sift_simd_level_name};
@@ -73,7 +76,7 @@ pub(super) fn run_store_alloc_cache(
                         batches as usize,
                     ];
                     let on = [nc_b1, false, naggs < 2, false];
-                    unsafe { pg_leaf!(sift_cpg_srf_put, rsi, out.as_ptr(), on.as_ptr()) }?;
+                    unsafe { pg_leaf!(sift_cpg_srf_put, rsi.cast(), out.as_ptr(), on.as_ptr()) }?;
                 }
                 Ok(())
             })();
@@ -249,7 +252,7 @@ pub(super) fn run_store_alloc_cache(
                         &mut c_p2
                     )
                 }?;
-                let (nl, stp) = (c_i1 as i32, c_p2);
+                let (nl, stp) = (c_i1 as c_int, c_p2);
                 for col in 0..nl {
                     let mut vals_f = [0.0f64; 5];
                     unsafe { testing::sift_cm_test_stats_column(stp, col, vals_f.as_mut_ptr()) };
@@ -261,7 +264,14 @@ pub(super) fn run_store_alloc_cache(
                         unsafe { sift_cpg_f8_datum(vals_f[3]) },
                         unsafe { sift_cpg_f8_datum(vals_f[4]) },
                     ];
-                    unsafe { pg_leaf!(sift_cpg_srf_put, rsi, v.as_ptr(), [false; 6].as_ptr()) }?;
+                    unsafe {
+                        pg_leaf!(
+                            sift_cpg_srf_put,
+                            rsi.cast(),
+                            v.as_ptr(),
+                            [false; 6].as_ptr()
+                        )
+                    }?;
                 }
                 Ok(())
             })();
@@ -290,7 +300,7 @@ pub(super) fn run_part_op(
                         pc_b0
                     )
                 }?;
-                let np = pc_i1 as i32;
+                let np = pc_i1 as c_int;
                 if k < 0 || k + 1 >= np {
                     return Err(SiftError::invalid(format!(
                         "sift test: partition {k} has no partition after it ({np})"
@@ -333,7 +343,7 @@ pub(super) fn run_part_op(
                         true
                     )
                 }?;
-                let np = pc_i1 as i32;
+                let np = pc_i1 as c_int;
                 let parts = pc_p3.cast::<SiftDirPartC>();
                 let segs = pc_p2.cast::<SiftSegEntry>();
                 let (same, high) = (how == "equal", how == "high");
@@ -497,7 +507,7 @@ pub fn dispatch_extra_test(
                         runs as usize,
                     ];
                     let nl = [false, k == 63, false, sum_att == 0, false];
-                    unsafe { pg_leaf!(sift_cpg_srf_put, rsi, v.as_ptr(), nl.as_ptr()) }?;
+                    unsafe { pg_leaf!(sift_cpg_srf_put, rsi.cast(), v.as_ptr(), nl.as_ptr()) }?;
                 }
             }
             *isnull = true;
@@ -593,7 +603,7 @@ pub(super) fn leaf_stats(
             crate::test::scope::open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 0)?;
         let r = (|| -> Result<(), SiftError> {
             let pre_p = unsafe { col_pre_stats_impl(idx.cast(), false) }?;
-            let pre = unsafe { &*pre_p.cast::<SiftColPreStatsC>() };
+            let pre = unsafe { &*pre_p.cast::<crate::host::types::SiftColPreStatsC>() };
             let nc_res = unsafe { pg_leaf!([nc_res], testing::sift_cm_test_column_count, idx) }?;
             for col in 0..(nc_res as usize) {
                 if pre.dim[col] > 0.0 || pre.roll[col] > 0.0 {
@@ -606,7 +616,14 @@ pub(super) fn leaf_stats(
                         0,
                         0,
                     ];
-                    unsafe { pg_leaf!(sift_cpg_srf_put, rsi, v.as_ptr(), [false; 7].as_ptr()) }?;
+                    unsafe {
+                        pg_leaf!(
+                            sift_cpg_srf_put,
+                            rsi.cast(),
+                            v.as_ptr(),
+                            [false; 7].as_ptr()
+                        )
+                    }?;
                 }
             }
             Ok(())
@@ -632,18 +649,19 @@ pub(super) fn leaf_stats(
     }?;
     Ok(result as usize)
 }
-pub(super) fn next_stored_unit(scan: *mut c_void) -> Result<Option<(*mut c_void, u32)>, SiftError> {
-    unsafe {
-        let ts = &*scan.cast::<TestScanRs>();
-        loop {
-            let mut unit = SiftColUnitC::default();
-            if !next_unit(ts, &mut unit)? {
-                return Ok(None);
-            }
-            let (mut segment, mut number) = (ptr::null_mut(), 0);
-            if sift_col_unit_stored(&raw const unit, &mut segment, &mut number) {
-                return Ok(Some((segment.cast(), number)));
-            }
+pub(super) fn next_stored_unit(
+    scan: *mut TestScanRs,
+) -> Result<Option<(*mut c_void, u32)>, SiftError> {
+    let ts = unsafe { &*scan };
+    loop {
+        let mut unit = MaybeUninit::<SiftColUnitC>::zeroed();
+        if !next_unit(ts, unsafe { unit.assume_init_mut() })? {
+            return Ok(None);
+        }
+        let mut segment = ptr::null_mut();
+        let mut number = 0;
+        if unsafe { sift_col_unit_stored(unit.as_ptr(), &mut segment, &mut number) } {
+            return Ok(Some((segment.cast(), number)));
         }
     }
 }
@@ -675,31 +693,29 @@ pub(super) fn json_roundtrip(
         i1,
     }: JsonRoundtripArgs,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let fcinfo = p0;
-        let eq_cb: unsafe extern "C" fn(*const u8, *const u8, usize) -> bool =
-            *(&raw const ac).cast();
-        sift_pg_base::guard::call_host(|__err| {
-            sift_rs_test_dyn_jsonb_roundtrip(SiftRsTestDynJsonbRoundtripArgs {
-                rsi: p5,
-                max_subcols: sift_cpg_arg_i32(fcinfo.cast(), 1),
-                gran_rows: sift_cpg_arg_i32(fcinfo.cast(), 2),
-                probe_key: pk,
-                probe_key_len: pk_len,
-                probe_lo: sift_cpg_arg_i64(fcinfo.cast(), 4),
-                probe_hi: sift_cpg_arg_i64(fcinfo.cast(), 5),
-                probe_val: sift_cpg_arg_i64(fcinfo.cast(), 6),
-                probe_str: ps,
-                probe_str_len: ps_len,
-                jbs: p1.cast(),
-                jblens: p2.cast(),
-                nulls: p3.cast(),
-                nelems: i1 as i32,
-                jsonb_eq_cb: eq_cb,
-                err: __err,
-            })
+    let fcinfo = p0;
+    let eq_cb: unsafe extern "C" fn(*const u8, *const u8, usize) -> bool =
+        unsafe { *(&raw const ac).cast() };
+    call_host(|eb| unsafe {
+        sift_rs_test_dyn_jsonb_roundtrip(SiftRsTestDynJsonbRoundtripArgs {
+            rsi: p5.cast(),
+            max_subcols: sift_cpg_arg_i32(fcinfo.cast(), 1),
+            gran_rows: sift_cpg_arg_i32(fcinfo.cast(), 2),
+            probe_key: pk,
+            probe_key_len: pk_len,
+            probe_lo: sift_cpg_arg_i64(fcinfo.cast(), 4),
+            probe_hi: sift_cpg_arg_i64(fcinfo.cast(), 5),
+            probe_val: sift_cpg_arg_i64(fcinfo.cast(), 6),
+            probe_str: ps,
+            probe_str_len: ps_len,
+            jbs: p1.cast(),
+            jblens: p2.cast(),
+            nulls: p3.cast(),
+            nelems: i1 as c_int,
+            jsonb_eq_cb: eq_cb,
+            err: eb,
         })
-    }
+    })
 }
 pub(super) fn shred_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, SiftError> {
     unsafe {

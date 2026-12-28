@@ -1,8 +1,7 @@
 use crate::abi::spec::{CSiftAggExt, CSiftAggXCmp, SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS};
 use crate::common::aggk;
 use crate::host::sift_unnest_any;
-use crate::scan::gather::sift_gather_width;
-use crate::scan::gather::sift_vec_gather;
+use crate::scan::gather::{sift_gather_width, sift_vec_gather};
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
@@ -23,7 +22,6 @@ pub struct CSiftAggStreamIn {
     pub doc_valid: *const u64,
     pub ev: *const CSiftVec,
 }
-sift_pg_base::from_zeros!(CSiftAggStreamIn);
 type EvalStepCb = unsafe fn(
     *mut c_void,
     c_int,
@@ -33,44 +31,38 @@ type EvalStepCb = unsafe fn(
     *mut u64,
     *mut SiftErrBuf,
 ) -> SiftStatus;
-#[derive(Debug)]
-pub struct EvalPartCbArgs {
-    pub arg: *mut c_void,
-    pub k: c_int,
-    pub i: c_int,
-    pub ev: *const CSiftVec,
-    pub lo: u32,
-    pub hi: u32,
-    pub keep: *mut u64,
-    pub err: *mut SiftErrBuf,
-}
-#[derive(Debug)]
-pub struct EvalOrArmCbArgs {
-    pub arg: *mut c_void,
-    pub k: c_int,
-    pub g_idx: c_int,
-    pub ev: *const CSiftVec,
-    pub lo: u32,
-    pub hi: u32,
-    pub any: *mut u64,
-    pub err: *mut SiftErrBuf,
-}
-#[derive(Debug)]
-pub struct EvalDimCbArgs {
-    pub arg: *mut c_void,
-    pub k: c_int,
-    pub ev: *const CSiftVec,
-    pub col: *const CSiftVec,
-    pub par: *const u32,
-    pub row: u32,
-    pub lo: u32,
-    pub hi: u32,
-    pub keep: *mut u64,
-    pub err: *mut SiftErrBuf,
-}
-type EvalPartCb = unsafe fn(EvalPartCbArgs) -> SiftStatus;
-type EvalOrArmCb = unsafe fn(EvalOrArmCbArgs) -> SiftStatus;
-type EvalDimCb = unsafe fn(EvalDimCbArgs) -> SiftStatus;
+type EvalPartCb = unsafe fn(
+    *mut c_void,
+    c_int,
+    c_int,
+    *const CSiftVec,
+    u32,
+    u32,
+    *mut u64,
+    *mut SiftErrBuf,
+) -> SiftStatus;
+type EvalOrArmCb = unsafe fn(
+    *mut c_void,
+    c_int,
+    c_int,
+    *const CSiftVec,
+    u32,
+    u32,
+    *mut u64,
+    *mut SiftErrBuf,
+) -> SiftStatus;
+type EvalDimCb = unsafe fn(
+    *mut c_void,
+    c_int,
+    *const CSiftVec,
+    *const CSiftVec,
+    *const u32,
+    u32,
+    u32,
+    u32,
+    *mut u64,
+    *mut SiftErrBuf,
+) -> SiftStatus;
 type DimOnPredCb = unsafe fn(
     *mut c_void,
     *const u64,
@@ -176,7 +168,7 @@ unsafe fn eval_cmp_rows(
             sift_vec_gather(
                 &mut g,
                 buf.gvalid.as_mut_ptr(),
-                buf.gdata.as_mut_ptr().cast::<c_void>(),
+                buf.gdata.as_mut_ptr().cast(),
                 outer,
                 idx_ptr,
                 cnt,
@@ -281,16 +273,16 @@ unsafe fn eval_keep_cmps(
         apply_cmp_group(buf, 0, false);
         for g_idx in 0..n_ors {
             bitset_fill_range(&mut buf.any, lo, hi, 0);
-            crate::try_status!(or_cb(EvalOrArmCbArgs {
-                arg: cb_ctx,
+            crate::try_status!(or_cb(
+                cb_ctx,
                 k,
                 g_idx,
                 ev,
                 lo,
                 hi,
-                any: buf.any.as_mut_ptr(),
+                buf.any.as_mut_ptr(),
                 err
-            }));
+            ));
             apply_cmp_group(buf, g_idx + 1, true);
             bitset_and_range(&mut buf.keep, &buf.any, lo, hi);
         }
@@ -299,7 +291,7 @@ unsafe fn eval_keep_cmps(
 }
 #[derive(Debug)]
 pub struct SiftRsUnRowTestsEvalMaskArgs<'a0> {
-    pub buf_ptr: *mut c_void,
+    pub buf_ptr: *mut RowTestsScratch,
     pub x_ptr: *const CSiftAggExt,
     pub nparts: *const c_int,
     pub n_ors: *const c_int,
@@ -409,20 +401,20 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
             }
             let (np_k, no_k) = (*nparts.add(k), *n_ors.add(k));
             for i in 0..np_k {
-                crate::try_status!(part_cb(EvalPartCbArgs {
-                    arg: cb_ctx,
-                    k: k as i32,
+                crate::try_status!(part_cb(
+                    cb_ctx,
+                    k as c_int,
                     i,
-                    ev: ev.as_ptr(),
+                    ev.as_ptr(),
                     lo,
                     hi,
-                    keep: buf.keep.as_mut_ptr(),
-                    err
-                }));
+                    buf.keep.as_mut_ptr(),
+                    err,
+                ));
                 crate::try_status!(eval_keep_cmps(EvalKeepCmpsArgs {
                     buf,
                     x,
-                    k: k as i32,
+                    k: k as c_int,
                     n_ors: no_k,
                     ev: ev.as_ptr(),
                     outer_cols: &outer_cols,
@@ -434,18 +426,18 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                     err
                 }));
                 if xt.dim >= 0 {
-                    crate::try_status!(dim_cb(EvalDimCbArgs {
-                        arg: cb_ctx,
-                        k: k as i32,
-                        ev: ev.as_ptr(),
+                    crate::try_status!(dim_cb(
+                        cb_ctx,
+                        k as c_int,
+                        ev.as_ptr(),
                         col,
-                        par: buf.par.as_ptr(),
-                        row: 0,
+                        buf.par.as_ptr(),
+                        0,
                         lo,
                         hi,
-                        keep: buf.keep.as_mut_ptr(),
-                        err
-                    }));
+                        buf.keep.as_mut_ptr(),
+                        err,
+                    ));
                 }
                 let r_in = if i == 0 { rows } else { buf.prior.as_ptr() };
                 let kn_out = if i == 0 {
@@ -470,7 +462,7 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
 }
 #[derive(Debug)]
 pub struct SiftRsUnRowTestOneArgs<'a0, 'a1, 'a2> {
-    pub buf_ptr: *mut c_void,
+    pub buf_ptr: *mut RowTestsScratch,
     pub x_ptr: *const CSiftAggExt,
     pub k: c_int,
     pub nparts_k: c_int,
@@ -535,16 +527,16 @@ pub unsafe fn sift_rs_un_row_test_one(
             Some(s.iter().map(|p| !p.is_null()).collect())
         };
         for i in 0..nparts_k {
-            crate::try_status!(part_cb(EvalPartCbArgs {
-                arg: cb_ctx,
+            crate::try_status!(part_cb(
+                cb_ctx,
                 k,
                 i,
                 ev,
-                lo: 0,
-                hi: nel,
-                keep: buf.keep.as_mut_ptr(),
+                0,
+                nel,
+                buf.keep.as_mut_ptr(),
                 err
-            }));
+            ));
             crate::try_status!(eval_keep_cmps(EvalKeepCmpsArgs {
                 buf,
                 x,
@@ -560,24 +552,24 @@ pub unsafe fn sift_rs_un_row_test_one(
                 err
             }));
             if xt.dim >= 0 {
-                crate::try_status!(dim_cb(EvalDimCbArgs {
-                    arg: cb_ctx,
+                crate::try_status!(dim_cb(
+                    cb_ctx,
                     k,
                     ev,
                     col,
-                    par: ptr::null(),
+                    ptr::null(),
                     row,
-                    lo: 0,
-                    hi: nel,
-                    keep: buf.keep.as_mut_ptr(),
-                    err
-                }));
+                    0,
+                    nel,
+                    buf.keep.as_mut_ptr(),
+                    err,
+                ));
             }
             match find_first_pass_or_late_err(&buf.keep, nel, late_flags.as_deref()) {
                 Ok(true) => {}
                 Ok(false) => return SiftStatus::Ok,
                 Err(e_idx) => {
-                    *late_err_idx_out = e_idx as i32;
+                    *late_err_idx_out = e_idx as c_int;
                     return SiftStatus::Ok;
                 }
             }
@@ -693,3 +685,5 @@ pub unsafe fn sift_rs_un_dim_apply_res(
         &truthy[..cnt as usize],
     );
 }
+
+sift_pg_base::from_zeros!(CSiftAggStreamIn);

@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_curl_open(
             c"curl_multi_info_read",
             c"curl_slist_free_all",
         ];
-        let mut ptrs = [ptr::null_mut::<c_void>(); 17];
+        let mut ptrs = [ptr::null_mut(); 17];
         for (i, sym) in SYMS.iter().enumerate() {
             let p = dlsym(lib, sym.as_ptr());
             if p.is_null() {
@@ -214,7 +214,7 @@ pub(crate) unsafe fn sift_curl_open(
         SIFT_TIER_OK
     }
 }
-pub(crate) unsafe fn sift_curl_close(c: *mut c_void) {
+pub(crate) unsafe fn sift_curl_close(c: *mut CSiftCurl) {
     if c.is_null() {
         return;
     }
@@ -277,9 +277,9 @@ fn push_headers(c: &CSiftCurl, r: &CSiftCurlReq) -> Result<*mut c_void, *mut c_v
 fn easy_acquire(c: &CSiftCurl, st: &mut CurlMultiState) -> *mut c_void {
     unsafe {
         if let Some(h) = st.pop_pooled_easy() {
-            let p = h as *mut c_void;
-            (c.easy_reset)(p);
-            return p;
+            let p = h as *mut u8;
+            (c.easy_reset)(p.cast());
+            return p.cast();
         }
         (c.easy_init)()
     }
@@ -320,7 +320,7 @@ unsafe fn drain_multi_info(c: *mut CSiftCurl, st: &mut CurlMultiState) {
                 }
                 easy_release(cr, st, msg.easy, msg.result == SC_OK);
                 if headers_p != 0 {
-                    (cr.slist_free_all)(headers_p as *mut c_void);
+                    (cr.slist_free_all)((headers_p as *mut u8).cast());
                 }
             }
         }
@@ -343,13 +343,13 @@ unsafe fn curl_state_close_inner(c: *mut CSiftCurl) {
         let cr = &*c;
         for xf in st.drain_all() {
             if xf.added && xf.easy != 0 {
-                (cr.multi_remove)(cr.multi, xf.easy as *mut c_void);
+                (cr.multi_remove)(cr.multi, (xf.easy as *mut u8).cast());
             }
             if xf.easy != 0 {
-                (cr.easy_cleanup)(xf.easy as *mut c_void);
+                (cr.easy_cleanup)((xf.easy as *mut u8).cast());
             }
             if xf.headers != 0 {
-                (cr.slist_free_all)(xf.headers as *mut c_void);
+                (cr.slist_free_all)((xf.headers as *mut u8).cast());
             }
             if xf.xfer_box != 0 {
                 let bx = Box::from_raw(xf.xfer_box as *mut CCurlXferData);
@@ -359,7 +359,7 @@ unsafe fn curl_state_close_inner(c: *mut CSiftCurl) {
             }
         }
         for easy in st.drain_pool() {
-            (cr.easy_cleanup)(easy as *mut c_void);
+            (cr.easy_cleanup)((easy as *mut u8).cast());
         }
     }
 }
@@ -441,7 +441,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_submit(
             easy as usize,
             hdrs as usize,
         );
-        out.write(id as usize as *mut c_void);
+        out.write(core::ptr::with_exposed_provenance_mut(id as usize));
         rc_out.write(SIFT_TIER_OK);
         Ok(())
     }
@@ -552,7 +552,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_pop(
             )
         };
         req_out.write(bx.r);
-        ud_out.write(xf.ud as *mut c_void);
+        ud_out.write((xf.ud as *mut u8).cast());
         status_out.write(tst);
         found_out.write(true);
         Ok(())
@@ -560,7 +560,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_pop(
 }
 pub(crate) unsafe fn sift_rs_curl_multi_cancel(
     c: *mut CSiftCurl,
-    target: *mut c_void,
+    target: *mut sift_abi::PgNode,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if c.is_null() || target.is_null() {
@@ -571,11 +571,11 @@ pub(crate) unsafe fn sift_rs_curl_multi_cancel(
             return Ok(());
         };
         if xf.added && xf.easy != 0 {
-            (cr.multi_remove)(cr.multi, xf.easy as *mut c_void);
+            (cr.multi_remove)(cr.multi, (xf.easy as *mut u8).cast());
         }
-        easy_release(cr, st, xf.easy as *mut c_void, false);
+        easy_release(cr, st, (xf.easy as *mut u8).cast(), false);
         if xf.headers != 0 {
-            (cr.slist_free_all)(xf.headers as *mut c_void);
+            (cr.slist_free_all)((xf.headers as *mut u8).cast());
         }
         if xf.xfer_box != 0 {
             let bx = Box::from_raw(xf.xfer_box as *mut CCurlXferData);
@@ -632,7 +632,7 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
         held_out.write(ptr::null_mut());
         rc_out.write(SIFT_TIER_OK);
         let count = n.max(0) as usize;
-        let owner = requests.cast::<c_void>();
+        let owner = requests.cast();
         let mut xfers: Vec<*mut c_void> = vec![ptr::null_mut(); count];
         let mut st = SIFT_TIER_OK;
         let mut inflight: c_int = 0;
@@ -640,7 +640,15 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
         for (i, slot) in xfers.iter_mut().enumerate() {
             let req = requests.add(i);
             let s = crate::guard::run_ffi(&mut eb, || {
-                sift_rs_curl_multi_submit(c, owner, req, i as *mut c_void, slot, tier_err, &mut st)
+                sift_rs_curl_multi_submit(
+                    c,
+                    owner,
+                    req,
+                    (i as *mut u8).cast(),
+                    slot,
+                    tier_err,
+                    &mut st,
+                )
             });
             if s != SiftStatus::Ok || st != SIFT_TIER_OK {
                 break;
@@ -678,7 +686,8 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
         for xf in xfers {
             if !xf.is_null() {
                 {
-                    let _ = crate::guard::run_ffi(&mut eb, || sift_rs_curl_multi_cancel(c, xf));
+                    let _ =
+                        crate::guard::run_ffi(&mut eb, || sift_rs_curl_multi_cancel(c, xf.cast()));
                 }
             }
         }

@@ -9,6 +9,7 @@ use crate::index_access::host::system::{
 use crate::index_access::{pg_call, pg_ereport};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use sift_abi::handles::SiftTsStem;
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_host::SiftError;
 use std::collections::HashMap;
@@ -291,18 +292,17 @@ fn ts_stem_impl(cfg: u32, w: *mut c_char, n: c_int) -> Result<c_int, SiftError> 
 pub unsafe extern "C" fn sift_ts_open(
     config: *const c_char,
     mcxt: *mut sift_abi::HostMemCtx,
-) -> *mut c_void {
-    unsafe {
-        pg_call(core::ptr::null_mut(), || {
-            let name = CStr::from_ptr(config).to_str().unwrap_or("");
-            let oid = ts_config_oid(name)?;
-            let raw = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
-                bm25a_palloc_try(mcxt, core::mem::size_of::<u32>(), false, false, output, eb)
-            })?;
-            *raw.cast::<u32>() = oid;
-            Ok(raw)
-        })
-    }
+) -> *mut SiftTsStem {
+    pg_call(core::ptr::null_mut(), || {
+        let name = unsafe { CStr::from_ptr(config) }.to_str().unwrap_or("");
+        let oid = ts_config_oid(name)?;
+        let raw = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe {
+            bm25a_palloc_try(mcxt, core::mem::size_of::<u32>(), false, false, output, eb)
+        })?;
+        unsafe { *raw.cast::<u32>() = oid };
+        Ok(raw)
+    })
+    .cast()
 }
 pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
     unsafe {
@@ -326,7 +326,7 @@ pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ts_begin(ts: *mut c_void) {
+pub unsafe extern "C" fn sift_ts_begin(ts: *mut SiftTsStem) {
     if ts.is_null() {
         return;
     }
@@ -338,7 +338,7 @@ pub unsafe extern "C" fn sift_ts_begin(ts: *mut c_void) {
     let _ = cache.touch_or_create(cfg, cur_gen, tick);
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ts_stem(ts: *mut c_void, w: *mut c_char, n: c_int) -> c_int {
+pub unsafe extern "C" fn sift_ts_stem(ts: *mut SiftTsStem, w: *mut c_char, n: c_int) -> c_int {
     pg_call(core::ptr::null_mut(), || {
         let cfg = unsafe { *ts.cast::<u32>() };
         ts_stem_impl(cfg, w, n)

@@ -159,7 +159,7 @@ unsafe fn verify_null_sub_with_bins(
         let mut rgran = CPreaggGran::default();
         if !ctx.shared.is_null() && !subtract {
             two_preagg_shared_read_gran(TwoPreaggSharedReadGranArgs {
-                shared_p: ctx.shared,
+                shared_p: ctx.shared.cast(),
                 rel: read_rel.cast(),
                 part_gen: read_gen,
                 pp: ctx.pb.pp,
@@ -386,7 +386,6 @@ pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
         true
     }
 }
-#[inline]
 unsafe fn two_preagg_cell_passes(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,

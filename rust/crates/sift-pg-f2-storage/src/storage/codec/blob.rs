@@ -7,7 +7,7 @@ use crate::f2::storage::common::corrupt_data;
 use crate::host::{
     sift_colz_available, sift_colz_bound, sift_colz_compress_zdict, sift_colz_decompress_zdict,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{
@@ -31,7 +31,10 @@ fn colz_zstd_available() -> bool {
     }
 }
 #[inline]
-unsafe fn colz_compress_zdict_buf(cdict: *const c_void, src: &[u8]) -> Option<Vec<u8>> {
+unsafe fn colz_compress_zdict_buf(
+    cdict: *const sift_abi::handles::ZstdCDict,
+    src: &[u8],
+) -> Option<Vec<u8>> {
     #[cfg(feature = "host-pg")]
     {
         let total = src.len();
@@ -40,9 +43,9 @@ unsafe fn colz_compress_zdict_buf(cdict: *const c_void, src: &[u8]) -> Option<Ve
         let zlen = unsafe {
             sift_colz_compress_zdict(
                 cdict,
-                src.as_ptr().cast::<c_void>(),
+                src.as_ptr().cast(),
                 total,
-                zbuf.as_mut_ptr().cast::<c_void>(),
+                zbuf.as_mut_ptr().cast(),
                 cap,
             )
         };
@@ -59,7 +62,11 @@ unsafe fn colz_compress_zdict_buf(cdict: *const c_void, src: &[u8]) -> Option<Ve
     }
 }
 #[inline]
-unsafe fn colz_decompress_zdict_buf(ddict: *const c_void, src: &[u8], dst: &mut [u8]) -> bool {
+unsafe fn colz_decompress_zdict_buf(
+    ddict: *const sift_abi::handles::ZstdDDict,
+    src: &[u8],
+    dst: &mut [u8],
+) -> bool {
     #[cfg(feature = "host-pg")]
     {
         if ddict.is_null() {
@@ -68,9 +75,9 @@ unsafe fn colz_decompress_zdict_buf(ddict: *const c_void, src: &[u8], dst: &mut 
         unsafe {
             sift_colz_decompress_zdict(
                 ddict,
-                src.as_ptr().cast::<c_void>(),
+                src.as_ptr().cast(),
                 src.len(),
-                dst.as_mut_ptr().cast::<c_void>(),
+                dst.as_mut_ptr().cast(),
                 dst.len(),
             )
         }
@@ -115,7 +122,7 @@ pub struct SiftRsCcEncodeStrsArgs {
     pub n: u32,
     pub pol: *const SiftCcPolicy,
     pub scan: *mut CSiftCcScan,
-    pub cdict: *const c_void,
+    pub cdict: *const sift_abi::handles::ZstdCDict,
     pub used_dict_out: *mut bool,
     pub out_ptr: *mut *mut u8,
     pub out_len: *mut usize,
@@ -213,7 +220,7 @@ pub unsafe fn sift_rs_cc_decode_strs_into(
     blob: *const u8,
     len: usize,
     n: u32,
-    ddict: *const c_void,
+    ddict: *const sift_abi::handles::ZstdDDict,
     off: *mut u32,
     bytes: *mut c_char,
     cap: usize,

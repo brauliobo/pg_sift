@@ -23,16 +23,12 @@ use crate::host::{
     sift_colz_cctx_release, sift_horizon_vacuum_read_end, sift_mem_release_os, sift_worker_paced,
 };
 pub use crate::host::{
-    sift_f2_pace_pay, sift_f2_step_budget, sift_maint_standby_blocks_tail,
-    sift_standby_safe_horizon,
-};
-pub use crate::host::{
-    sift_maint_here_available, sift_maint_note_tail_deferred, sift_maint_page_write_cost,
-    sift_maint_set_cursor, sift_maint_skip, sift_maint_skip_until, sift_maint_stage,
+    sift_f2_pace_pay, sift_f2_step_budget, sift_maint_here_available,
+    sift_maint_note_tail_deferred, sift_maint_page_write_cost, sift_maint_set_cursor,
+    sift_maint_skip, sift_maint_skip_until, sift_maint_stage, sift_maint_standby_blocks_tail,
     sift_maint_step_active, sift_maint_step_bytes, sift_maint_step_spent,
-};
-pub use crate::host::{
     sift_maint_worker_budget_bytes, sift_pacer_defer, sift_pacer_note_lock_yield,
+    sift_standby_safe_horizon,
 };
 use crate::storage::compact::runner::pg_try::{
     CSiftCompactPolicy, part_l0_head, pg_try, pg_try_void, run_pg_call, run_pg_call_out,
@@ -580,7 +576,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(
                             sift_horizon_vacuum_read_end(self.rel);
                         }
                         let mut pr = self.prev_ring;
-                        sift_f2v_maint_ring_swap(false, &mut pr);
+                        sift_f2v_maint_ring_swap(false, (&raw mut pr).cast());
                         sift_f2d_mcxt_switch(self.caller);
                         sift_colz_cctx_release();
                         sift_f2d_mcxt_delete(self.plan);
@@ -594,7 +590,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(
                 let _fin = MaintStepGuard {
                     rel,
                     vac_active: &raw mut hctx.vac_read_active,
-                    prev_ring,
+                    prev_ring: prev_ring.cast(),
                     caller,
                     plan,
                     cx,

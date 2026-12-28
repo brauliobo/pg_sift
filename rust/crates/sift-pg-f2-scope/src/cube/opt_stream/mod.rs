@@ -108,8 +108,8 @@ unsafe fn writer_activate(w: &mut SiftOptStreamWriterC, err: *mut SiftErrBuf) ->
             err,
         ));
         for (pool, lim) in [
-            (w.restarts.as_mut_ptr().cast::<c_void>(), rlim),
-            (w.lengths.as_mut_ptr().cast::<c_void>(), llim),
+            (w.restarts.as_mut_ptr().cast(), rlim),
+            (w.lengths.as_mut_ptr().cast(), llim),
         ] {
             crate::try_status!(sift_f2a_scpool_init(pool, w.mcxt, lim, err));
         }
@@ -199,7 +199,7 @@ unsafe fn opt_read_footer(
             sec,
             slen - ft_sz,
             ft_sz,
-            ptr::from_mut(ft).cast::<c_void>(),
+            ptr::from_mut(ft).cast(),
             err,
         ))?;
         if ft.magic != expect_magic
@@ -244,7 +244,7 @@ unsafe fn writer_seed_one(
         let ok = if use_dir {
             let mut r = false;
             crate::check_status(sift_f2a_opt_dir_read_footer(
-                opt_dir.cast::<c_void>(),
+                opt_dir.cast(),
                 w.magic,
                 &mut ft,
                 &mut r,
@@ -264,14 +264,14 @@ unsafe fn writer_seed_one(
             dir_sec,
             ft.restarts_off + u64::from(ft.nrestarts - 1) * 8,
             8,
-            ptr::from_mut(&mut last_off).cast::<c_void>(),
+            ptr::from_mut(&mut last_off).cast(),
             err,
         ))?;
         crate::check_status(sift_f2a_bytes_read(
             dir_sec,
             ft.lengths_off + u64::from(ft.nrestarts - 1) * u64::from(SIFT_OPT_STREAM_RESTART) * 4,
             u64::from(last_cnt) * 4,
-            lens.as_mut_ptr().cast::<c_void>(),
+            lens.as_mut_ptr().cast(),
             err,
         ))?;
         for &l in &lens[..last_cnt as usize] {
@@ -324,14 +324,8 @@ unsafe fn pool_append_bytes(
     if bytes.is_empty() {
         return Ok(());
     }
-    let st = unsafe {
-        sift_f2a_scpool_append(
-            pool,
-            bytes.as_ptr().cast::<c_void>(),
-            bytes.len() as u64,
-            err,
-        )
-    };
+    let st =
+        unsafe { sift_f2a_scpool_append(pool, bytes.as_ptr().cast(), bytes.len() as u64, err) };
     if st.is_ok() { Ok(()) } else { Err(st) }
 }
 pub unsafe fn sift_rs_f2a_opt_writers_seed(

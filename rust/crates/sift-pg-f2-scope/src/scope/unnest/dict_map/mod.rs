@@ -1,4 +1,3 @@
-use sift_pg_base::zero::FromZeros;
 pub mod emit;
 pub mod slot;
 use crate::f2::scope::unnest::run::abi::*;
@@ -29,7 +28,7 @@ pub struct UnDictDrv {
     pub typbyval: bool,
     pub pg: *mut c_void,
     pub slot: usize,
-    pub data: *mut c_void,
+    pub data: *mut u8,
     pub valid: *mut u64,
 }
 impl Default for UnDictDrv {
@@ -205,7 +204,7 @@ fn dict_dim_keys(u: &CUnRun, d: usize) -> Option<(c_int, c_int)> {
     if xd.nkeys == 2 {
         for a in 0..2 {
             if is_attr_key(xd, a) && is_elem0_key(x, d, 1 - a).is_some() {
-                return Some(((1 - a) as i32, a as i32));
+                return Some(((1 - a) as c_int, a as c_int));
             }
         }
     }
@@ -257,7 +256,7 @@ pub(crate) unsafe fn dict_open_inner(u: &mut CUnRun, err: *mut SiftErrBuf) -> Si
             if d.kind != UN_SVD_PG_EXPR {
                 continue;
             }
-            let mut it: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
+            let mut it: Box<CSiftAggPgItem> = Box::new(core::mem::zeroed());
             sift_agg_pgexpr_item(u.spec, d, &mut *it);
             if it.nin == 1
                 && it.col[0].src == UN_SRC_ELEM
@@ -335,7 +334,7 @@ pub(crate) unsafe fn dict_open_inner(u: &mut CUnRun, err: *mut SiftErrBuf) -> Si
         for k in 0..(spec.nderive.max(0) as usize) {
             if !dm.drv[k].active {
                 if spec.derive[k].kind == UN_SVD_PG_EXPR {
-                    let mut it: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
+                    let mut it: Box<CSiftAggPgItem> = Box::new(core::mem::zeroed());
                     sift_agg_pgexpr_item(u.spec, &spec.derive[k], &mut *it);
                     for c in 0..(it.nin.max(0) as usize) {
                         direct.push(*(*u.em.pgslot.add(k)).add(c));
@@ -452,7 +451,8 @@ pub(crate) unsafe fn use_dict_inner(
         let mut drv_w = [0u64; SIFT_AGG_MAX_DERIVE];
         let mut dk_w = [0u64; UN_STAR_MAX_DIMS];
         let mut d1k = [false; UN_STAR_MAX_DIMS];
-        let (mut ndrv, mut ndims) = (0i32, 0i32);
+        let mut ndrv = 0i32;
+        let mut ndims = 0i32;
         for k in 0..nd {
             if dm.drv[k].active && (ndrv as usize) < SIFT_AGG_MAX_DERIVE {
                 drv_w[ndrv as usize] = dm.drv[k].width as u64;
@@ -522,7 +522,8 @@ pub(crate) unsafe fn use_dict_inner(
                     UN_VEC_ALIGN,
                     true,
                     err,
-                );
+                )
+                .cast();
                 dm.drv[k].valid = u_pg_alloc(
                     dm.gcx,
                     ptr::null_mut(),
@@ -604,7 +605,8 @@ pub(crate) unsafe fn use_dict_inner(
     }
 }
 #[repr(C)]
-struct CSiftVxOutHdr {
+#[allow(missing_debug_implementations)]
+pub struct CSiftVxOutHdr {
     vec: CSiftVec,
 }
 pub(crate) struct EvalExprOnTodoArgs {
@@ -619,7 +621,7 @@ pub(crate) struct EvalExprOnTodoArgs {
     pub(crate) ntodo: u32,
     pub(crate) dst_data: *mut c_void,
     pub(crate) dst_valid: *mut u64,
-    pub(crate) out: *mut c_void,
+    pub(crate) out: *mut CSiftVxOutHdr,
     pub(crate) err: *mut SiftErrBuf,
 }
 pub(crate) unsafe fn eval_expr_on_todo(
@@ -639,40 +641,40 @@ pub(crate) unsafe fn eval_expr_on_todo(
         err,
     }: EvalExprOnTodoArgs,
 ) -> SiftStatus {
-    unsafe {
-        let mut off = 0u32;
-        while off < ntodo {
-            let cnt = (VEC_LEN as u32).min(ntodo - off) as usize;
-            let mut in_sv = [CSiftStrView::empty(); VEC_LEN];
-            let mut in_valid = [0u64; VEC_WORDS];
-            let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
-            bs.n_raw = cnt as u16;
-            bs.n_active = cnt as u16;
-            bs.all_active = true;
-            for i in 0..cnt {
-                let code = *todo.add(off as usize + i);
-                bs.mask[i >> 6] |= 1u64 << (i & 63);
-                if code < dict_n {
-                    in_sv[i] = *dict_sv.add(code as usize);
-                    in_valid[i >> 6] |= 1u64 << (i & 63);
-                }
+    let mut off = 0u32;
+    while off < ntodo {
+        let cnt = (VEC_LEN as u32).min(ntodo - off) as usize;
+        let mut in_sv = [CSiftStrView::empty(); VEC_LEN];
+        let mut in_valid = [0u64; VEC_WORDS];
+        let mut bs: CSiftBatchSel = unsafe { core::mem::zeroed() };
+        bs.n_raw = cnt as u16;
+        bs.n_active = cnt as u16;
+        bs.all_active = true;
+        for i in 0..cnt {
+            let code = unsafe { *todo.add(off as usize + i) };
+            bs.mask[i >> 6] |= 1u64 << (i & 63);
+            if code < dict_n {
+                in_sv[i] = unsafe { *dict_sv.add(code as usize) };
+                in_valid[i >> 6] |= 1u64 << (i & 63);
             }
-            let mut in_v = CSiftVec::default();
-            in_v.r#type = SVEC_STRVIEW;
-            in_v.data = in_sv.as_mut_ptr().cast();
-            in_v.valid = in_valid.as_mut_ptr();
-            in_v.len = cnt as u16;
-            in_v.dense = true;
-            let in_p: *const CSiftVec = &in_v;
-            crate::try_status!(u_pg_pgexpr_derive(pg, &in_p, &bs, out, err));
-            let ovec = &(*out.cast::<CSiftVxOutHdr>()).vec;
-            for i in 0..cnt {
-                let ok = ovec.all_valid
-                    || ovec.valid.is_null()
-                    || ((*ovec.valid.add(i >> 6) >> (i & 63)) & 1) != 0;
-                if ok {
-                    let code = (*todo.add(off as usize + i)) as usize;
-                    crate::try_status!(copy_cell(CopyCellArgs {
+        }
+        let mut in_v: CSiftVec = unsafe { core::mem::zeroed() };
+        in_v.r#type = SVEC_STRVIEW;
+        in_v.data = in_sv.as_mut_ptr().cast();
+        in_v.valid = in_valid.as_mut_ptr();
+        in_v.len = cnt as u16;
+        in_v.dense = true;
+        let in_p: *const CSiftVec = &in_v;
+        crate::try_status!(unsafe { u_pg_pgexpr_derive(pg, &in_p, &bs, out.cast(), err) });
+        let ovec = unsafe { &(*out.cast::<CSiftVxOutHdr>()).vec };
+        for i in 0..cnt {
+            let ok = ovec.all_valid
+                || ovec.valid.is_null()
+                || (unsafe { (*ovec.valid.add(i >> 6) >> (i & 63)) & 1 }) != 0;
+            if ok {
+                let code = unsafe { *todo.add(off as usize + i) } as usize;
+                crate::try_status!(unsafe {
+                    copy_cell(CopyCellArgs {
                         cx: dst_cx,
                         t: vtype,
                         typlen,
@@ -681,15 +683,15 @@ pub(crate) unsafe fn eval_expr_on_todo(
                         di: code,
                         sa: ovec.data.cast(),
                         si: i,
-                        err
-                    }));
-                    *dst_valid.add(code >> 6) |= 1u64 << (code & 63);
-                }
+                        err,
+                    })
+                });
+                unsafe { *dst_valid.add(code >> 6) |= 1u64 << (code & 63) };
             }
-            off += VEC_LEN as u32;
         }
-        SiftStatus::Ok
+        off += VEC_LEN as u32;
     }
+    SiftStatus::Ok
 }
 pub(crate) unsafe fn probe_1key_todo(
     u: &mut CUnRun,
@@ -751,7 +753,7 @@ pub(crate) unsafe fn probe_1key_todo(
             kvec.valid = key_valid.as_mut_ptr();
             kvec.len = cnt as u16;
             kvec.dense = true;
-            let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
+            let mut pr: crate::shared::CSiftStarProbe = core::mem::zeroed();
             pr.n = cnt as u16;
             pr.active = active.as_ptr();
             pr.key[0] = &raw const kvec;
@@ -791,9 +793,9 @@ pub(crate) unsafe fn resolve_todo_all(
                     dict_n: dn,
                     todo: dm.todo.as_ptr(),
                     ntodo,
-                    dst_data: dr.data,
+                    dst_data: dr.data.cast(),
                     dst_valid: dr.valid,
-                    out: pgout_k,
+                    out: pgout_k.cast(),
                     err
                 }));
             }
@@ -835,10 +837,10 @@ pub(crate) unsafe fn resolve_todo_all(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_rs_unnest_dict_open(u: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_unnest_dict_open(u: *mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { dict_open_inner(&mut *u.cast::<CUnRun>(), err) }
 }
-pub unsafe fn sift_f2_unnest_dict_close(u: *mut c_void) {
+pub unsafe fn sift_f2_unnest_dict_close(u: *mut CUnRun) {
     if !u.is_null() {
         unsafe { dict_close_inner(&mut *u.cast::<CUnRun>()) };
     }

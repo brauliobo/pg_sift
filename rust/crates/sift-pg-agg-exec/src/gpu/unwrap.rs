@@ -1,5 +1,5 @@
 use crate::c::{sift_host_colz_available, sift_host_stringinfo_append, sift_host_zstd_decompress};
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
 use core::slice;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
@@ -56,7 +56,7 @@ const fn unwrap_err_cstr(msg: &str) -> &'static CStr {
 pub unsafe extern "C" fn sift_gpu_blob_unwrap(
     blob: *const u8,
     blen: u32,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
     why: *mut *const c_char,
 ) -> bool {
     unsafe {
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn sift_gpu_blob_unwrap(
             Ok(BlobUnwrapOutcome::Unchanged) => true,
             Ok(BlobUnwrapOutcome::Rewritten(tmp)) => {
                 let mut eb = SiftErrBuf::default();
-                let st = sift_host_stringinfo_append(out, tmp.as_ptr(), tmp.len(), &mut eb);
+                let st = sift_host_stringinfo_append(out.cast(), tmp.as_ptr(), tmp.len(), &mut eb);
                 if !st.is_ok() {
                     if !why.is_null() {
                         *why = c"out of memory unwrapping GPU blob".as_ptr();

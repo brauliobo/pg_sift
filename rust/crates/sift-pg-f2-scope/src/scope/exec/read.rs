@@ -1,5 +1,6 @@
-use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
-use crate::f2::scope::common::{ScopeSpecInfo, check_interrupts, read_spec_info};
+use crate::f2::scope::common::{
+    SIFT_SCOPE_NO_MONTH, ScopeSpecInfo, check_interrupts, read_spec_info,
+};
 pub(crate) use crate::f2::scope::exec::run::execution::*;
 use crate::shared::SiftScopeCubeAccC;
 use core::ffi::c_void;
@@ -11,10 +12,10 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 #[derive(Debug)]
 pub struct SiftRsScopeReadMonthsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub sc: *mut sift_abi::HostScope,
-    pub sp: *const c_void,
+    pub sp: *const sift_abi::handles::SiftAggSpec,
     pub grain: u32,
     pub merging: bool,
-    pub root: *const c_void,
+    pub root: *const sift_abi::HostPlannerInfo,
     pub key: i64,
     pub q: *const c_void,
     pub w: *const ScopeMonthWindowC,
@@ -53,7 +54,7 @@ pub unsafe fn sift_rs_scope_read_months(
         }
         *keys_read = keys_read.wrapping_add(1);
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp, sc, &mut info);
+        read_spec_info(sp.cast(), sc, &mut info);
         if grain != GRAIN_MONTH {
             if grain == GRAIN_DAY && merging && info.month_shifted && info.shift_months != 0 {
                 *ok_out = false;
@@ -67,7 +68,7 @@ pub unsafe fn sift_rs_scope_read_months(
                 key,
                 q: q.cast(),
                 w: &*w,
-                _add_row_fn: add_row,
+                _add_row_fn: add_row.cast(),
                 add_arg,
                 inexact,
                 ok_out,
@@ -187,7 +188,7 @@ pub unsafe fn sift_rs_scope_read_months(
 #[derive(Debug)]
 pub struct SiftRsScopeReadMergedArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
     pub sc: *mut sift_abi::HostScope,
-    pub sp: *const c_void,
+    pub sp: *const sift_abi::handles::SiftAggSpec,
     pub keys: *const i64,
     pub nkeys: u32,
     pub q: *const c_void,
@@ -234,7 +235,7 @@ pub unsafe fn sift_rs_scope_read_merged(
             &[]
         };
         *merged_keys = 0;
-        let flat = flat_need(q);
+        let flat = flat_need(q.cast());
         let mut all = SiftScopeCubeAccC::default();
         let mut any = false;
         let mut i = 0u32;
@@ -290,14 +291,14 @@ pub unsafe fn sift_rs_scope_read_merged(
             *keys_read = keys_read.wrapping_add(1);
             let mut c = SiftScopeCubeAccC::default();
             let mut got = false;
-            let root_ptr = if has_root {
-                scratch.as_ptr().cast::<c_void>()
+            let root_ptr: *const u8 = if has_root {
+                scratch.as_ptr().cast()
             } else {
                 ptr::null()
             };
             let st = pg_scope_read_cube_cb(PgScopeReadCubeCbArgs {
                 sc,
-                root: root_ptr,
+                root: root_ptr.cast(),
                 key,
                 q: q.cast(),
                 w,

@@ -152,14 +152,14 @@ pub struct CF1XidFinal {
     pub _pad: [u8; 3],
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_xid_final(
-    arg: *mut c_void,
+    arg: *mut CF1XidFinal,
     xmin: u32,
     _cmin: u32,
 ) -> bool {
     if arg.is_null() {
         return false;
     }
-    let raw = unsafe { &mut *arg.cast::<CF1XidFinal>() };
+    let raw = unsafe { &mut *arg };
     let mut memo = F1XidFinalMemo {
         oldest: raw.oldest,
         xid: raw.xid,
@@ -196,11 +196,12 @@ pub(crate) unsafe fn sift_rs_f1_freeze_apply(
     }
 }
 pub(crate) fn sift_rs_f1_load_reg_find(relid: u32) -> *mut c_void {
-    F1_LOADS.with(|r| {
+    (F1_LOADS.with(|r| {
         r.borrow()
             .find(relid)
-            .map_or(ptr::null_mut(), |p| p as *mut c_void)
-    })
+            .map_or(ptr::null_mut(), |p| p as *mut u8)
+    }))
+    .cast()
 }
 pub(crate) fn sift_rs_f1_load_reg_put(relid: u32, load_ptr: *mut c_void, subid: u32) {
     F1_LOADS.with(|r| r.borrow_mut().insert(relid, load_ptr as usize, subid));
@@ -225,7 +226,7 @@ pub(crate) unsafe fn sift_rs_f1_load_reg_snap(
     let n = list.len().min(cap.max(0) as usize);
     let out = unsafe { opt_slice_mut(dst, n) };
     for (d, p) in out.iter_mut().zip(&list[..n]) {
-        *d = *p as *mut c_void;
+        *d = (*p as *mut u8).cast();
     }
     n as i32
 }

@@ -21,7 +21,7 @@ unsafe extern "C" {
     #[link_name = "sift_sw_write"]
     fn embed_sw_write(
         sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-        src: *const c_void,
+        src: *const u8,
         len: usize,
     );
     #[link_name = "sift_sw_finish"]
@@ -163,14 +163,14 @@ pub(crate) unsafe fn seg_sw_tell(sw: *const sift_pg_base::abi::engine::CStreamWr
 #[inline]
 pub(crate) unsafe fn seg_sw_write(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-    src: *const c_void,
+    src: *const u8,
     len: usize,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::bm25::sift_sw_write(sw, src, len);
+            crate::bm25::sift_sw_write(sw, src.cast(), len);
             #[cfg(not(feature = "host-pg"))]
             embed_sw_write(sw, src, len);
         })
@@ -179,10 +179,10 @@ pub(crate) unsafe fn seg_sw_write(
 #[inline]
 pub(crate) unsafe fn seg_sw_write_spool(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-    sp: *mut c_void,
+    sp: *mut sift_abi::handles::SiftAggSpec,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { host_try_void(err, || sift_sw_write_spool(sw, sp)) }
+    unsafe { host_try_void(err, || sift_sw_write_spool(sw, sp.cast())) }
 }
 #[inline]
 pub(crate) unsafe fn seg_sw_finish(
@@ -281,16 +281,16 @@ pub(crate) unsafe fn seg_sr_read(
     sr: *mut CSiftStreamReader,
     off: u64,
     len: usize,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            let src = crate::bm25::sift_sr_get(sr.cast(), off, len, dst);
+            let src = crate::bm25::sift_sr_get(sr.cast(), off, len, dst.cast());
             #[cfg(not(feature = "host-pg"))]
-            let src = embed_sr_get(sr, off, len, dst);
-            if src != dst.cast_const() {
+            let src = embed_sr_get(sr, off, len, dst.cast());
+            if src != dst.cast_const().cast() {
                 ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), len);
             }
             #[cfg(feature = "host-pg")]

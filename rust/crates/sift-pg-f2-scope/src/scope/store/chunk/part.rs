@@ -382,7 +382,7 @@ pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
     nsegs_out: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if nsegs == 0 || !sift_f2b_hook_preserve_check(obj, old, hot) {
+        if nsegs == 0 || !sift_f2b_hook_preserve_check(obj, old.cast(), hot) {
             *nsegs_out = nsegs;
             return Ok(());
         }

@@ -30,7 +30,7 @@ struct S3AsyncReq {
     key: String,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 }
 use crate::f2::storage::tier::curl_policy::{sift_curl_close, sift_curl_open};
 use crate::f2::storage::tier::remote_api::{
@@ -265,13 +265,13 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_cancel(be: *mut CTierBackend, r
             &*be.cast::<CS3Be>(),
             Box::from_raw(req.cast::<S3AsyncReq>()),
         );
-        sift_curl_multi_cancel(b.curl, r.xfer);
+        sift_curl_multi_cancel(b.curl, r.xfer.cast());
     }
 }
 pub(crate) unsafe extern "C" fn sift_r3_s3_close(be: *mut CTierBackend) {
     unsafe {
         let mut b = Box::from_raw(be.cast::<CS3Be>());
-        sift_curl_close(b.curl);
+        sift_curl_close(b.curl.cast());
         b.secret.as_bytes_mut().fill(0);
         b.token.as_bytes_mut().fill(0);
     }
@@ -297,7 +297,7 @@ pub(crate) unsafe fn sift_tier_s3_open(
         let (scheme, host, path_style) = if !ep_s.is_empty() {
             let Some((sc, ho)) = parse_endpoint(ep_s) else {
                 {
-                    sift_curl_close(curl);
+                    sift_curl_close(curl.cast());
                     let _ = write_tier_err(
                         err,
                         SIFT_TIER_E_URI,
@@ -309,7 +309,7 @@ pub(crate) unsafe fn sift_tier_s3_open(
             (sc, ho, true)
         } else if r2 {
             {
-                sift_curl_close(curl);
+                sift_curl_close(curl.cast());
                 let _ = write_tier_err(
                     err,
                     SIFT_TIER_E_URI,
@@ -327,7 +327,7 @@ pub(crate) unsafe fn sift_tier_s3_open(
             ("https".to_owned(), ho, ps)
         } else {
             {
-                sift_curl_close(curl);
+                sift_curl_close(curl.cast());
                 let _ = write_tier_err(
                     err,
                     SIFT_TIER_E_URI,
@@ -342,7 +342,7 @@ pub(crate) unsafe fn sift_tier_s3_open(
             region_env.unwrap_or_else(|| "us-east-1".to_owned())
         };
         let Some((access, secret, token)) = load_credentials_into(getenv_fn, err) else {
-            sift_curl_close(curl);
+            sift_curl_close(curl.cast());
             return ptr::null_mut();
         };
         let boxed = Box::new(CS3Be {

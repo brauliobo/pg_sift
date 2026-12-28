@@ -59,8 +59,8 @@ pub(crate) fn wide_write_impl(
         ));
         let mut comp_buf = vec![0u8; comp_cap];
         let holdoff = sift_r3_pf_holdoff_count();
-        let mut bw: *mut c_void = ptr::null_mut();
-        let mut run: *mut c_void = ptr::null_mut();
+        let mut bw = core::ptr::null_mut();
+        let mut run = core::ptr::null_mut();
         let res = (|| -> Result<bool, SiftError> {
             let mut hdr_w = WideStreamWriter::new(SIFT_WIDE_STREAM_HDR);
             let mut col_w: Vec<WideStreamWriter> =

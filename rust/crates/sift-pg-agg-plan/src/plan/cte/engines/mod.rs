@@ -51,8 +51,7 @@ use sift_vec::cte_plan::series_engine::{
     run_resolve_rte_values_rows, run_series_column_ref, run_series_multi_ok,
     run_values_query_inspect,
 };
-#[inline]
-fn pack_qflags_rs(q: *mut c_void) -> u64 {
+fn pack_qflags_rs(q: *mut sift_abi::PgNode) -> u64 {
     if q.is_null() {
         return 0;
     }
@@ -60,26 +59,27 @@ fn pack_qflags_rs(q: *mut c_void) -> u64 {
     let fl = if !jt.is_null() {
         read::from_list(jt).cast::<c_void>()
     } else {
-        ptr::null_mut::<c_void>()
+        ptr::null_mut()
     };
-    let f0 = if p_list_len(fl) == 1 {
-        p_list_nth(fl, 0).cast::<c_void>()
+    let f0 = if p_list_len(fl.cast()) == 1 {
+        p_list_nth(fl.cast(), 0).cast::<c_void>()
     } else {
-        ptr::null_mut::<c_void>()
+        ptr::null_mut()
     };
     let rt = read::query_rtable(q).cast::<c_void>();
-    let rlen = p_list_len(rt);
-    let rti0 = if !f0.is_null() && node_tags(f0).1 == NK_RTR {
+    let rlen = p_list_len(rt.cast());
+    let rti0 = if !f0.is_null() && node_tags(f0.cast()).1 == NK_RTR {
         read::range_index(f0) as usize
     } else {
         0
     };
-    let f0_fn =
-        rti0 >= 1 && rti0 <= rlen && read::rte_kind(p_list_nth(rt, rti0 - 1)) == PG_RTE_FUNCTION;
+    let f0_fn = rti0 >= 1
+        && rti0 <= rlen
+        && read::rte_kind(p_list_nth(rt.cast(), rti0 - 1)) == PG_RTE_FUNCTION;
     let jq = if !jt.is_null() {
         read::from_quals(jt)
     } else {
-        ptr::null_mut::<c_void>()
+        ptr::null_mut()
     };
     let flags_arr = [
         read::query_command_type(q) == PG_CMD_SELECT,
@@ -104,12 +104,12 @@ fn pack_qflags_rs(q: *mut c_void) -> u64 {
         !jt.is_null() && fl.is_null(),
         !f0.is_null(),
         rti0 != 0,
-        !f0.is_null() && node_tags(f0).1 == NK_JOIN,
+        !f0.is_null() && node_tags(f0.cast()).1 == NK_JOIN,
         f0_fn,
         rlen == 0,
         rlen == 1,
         rlen == 3,
-        !jq.is_null() && node_tags(jq).1 == NK_CONST,
+        !jq.is_null() && node_tags(jq.cast()).1 == NK_CONST,
         read::query_limit_option(q) == PG_LIMIT_COUNT,
         rlen == 1 && rti0 == 1 && f0_fn,
     ];
@@ -122,7 +122,7 @@ fn pack_qflags_rs(q: *mut c_void) -> u64 {
 pub(super) fn rewrite_tag(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0; 4];
     let n = if b == 1 {
-        unwrap_relabel(a as usize as *mut c_void)
+        unwrap_relabel(a as usize as *mut sift_abi::PgNode)
     } else {
         a as usize as *mut PgNode
     };
@@ -155,7 +155,7 @@ pub(super) fn rewrite_tag(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     }
     Ok(out)
 }
-pub(super) fn rewrite_rte(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub(super) fn rewrite_rte(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let rk = read::rte_kind(a);
     let k = match rk {
         PG_RTE_VALUES => 1,
@@ -186,7 +186,7 @@ pub(super) fn rewrite_rte(a: *mut c_void) -> Result<[u64; 4], SiftError> {
         (a) as usize as u64,
     ])
 }
-pub(super) fn rewrite_join(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub(super) fn rewrite_join(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let jt = match fd_get(a, FD_JOIN_TYPE) {
         PG_JOIN_INNER => 0,
         PG_JOIN_LEFT => 1,
@@ -201,7 +201,7 @@ pub(super) fn rewrite_join(a: *mut c_void) -> Result<[u64; 4], SiftError> {
         fd_get(a, FD_JOIN_QUALS),
     ])
 }
-pub(super) fn rewrite_const(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub(super) fn rewrite_const(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let isnull = read::const_isnull(a);
     let ty = read::const_type(a);
     let val = read::const_value(a);
@@ -212,11 +212,11 @@ pub(super) fn rewrite_const(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     };
     Ok([isnull, ty, val, is_true])
 }
-pub(super) fn rewrite_operator(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub(super) fn rewrite_operator(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let args = read::op_args(a).cast::<c_void>();
     let opno = read::op_no(a) as u32;
-    let hj = if p_list_len(args) == 2 {
-        let t0 = expressions::expression_info(PgPtr::new(p_list_nth(args, 0)))?[0];
+    let hj = if p_list_len(args.cast()) == 2 {
+        let t0 = expressions::expression_info(PgPtr::new(p_list_nth(args.cast(), 0)))?[0];
         u64::from((cte::operator_flags(u64::from(opno), t0)? & 2) != 0)
     } else {
         0
@@ -228,7 +228,7 @@ pub(super) fn rewrite_operator(a: *mut c_void) -> Result<[u64; 4], SiftError> {
         hj,
     ])
 }
-pub(super) fn rewrite_function(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub(super) fn rewrite_function(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let fid = read::func_id(a) as u32;
     Ok([
         crate::plan::host::client::fd_get(a, fields::FD_FUNCEXPR_ARGS),
@@ -262,16 +262,20 @@ impl PgAstHost for SeriesHost {
                     if bad {
                         return Ok(WalkCtrl::Stop);
                     }
-                    let (_, k, _) = node_tags(n as usize as *mut c_void);
+                    let (_, k, _) = node_tags(n as usize as *mut sift_abi::PgNode);
                     if k == NK_QUERY
-                        || (k == NK_OP && fd_get(n as usize as *mut c_void, FD_OPER_RETSET) != 0)
+                        || (k == NK_OP
+                            && fd_get(n as usize as *mut sift_abi::PgNode, FD_OPER_RETSET) != 0)
                     {
                         bad = true;
                         return Ok(WalkCtrl::Stop);
                     }
-                    if k == NK_FUNC && fd_get(n as usize as *mut c_void, FD_FE_RETSET) != 0 {
-                        let na = p_list_len(read::func_args(n as usize as *mut c_void).cast());
-                        let id = read::func_id(n as usize as *mut c_void) as u32;
+                    if k == NK_FUNC
+                        && fd_get(n as usize as *mut sift_abi::PgNode, FD_FE_RETSET) != 0
+                    {
+                        let na =
+                            p_list_len(read::func_args(n as usize as *mut sift_abi::PgNode).cast());
+                        let id = read::func_id(n as usize as *mut sift_abi::PgNode) as u32;
                         let ok = (na == 2
                             && matches!(
                                 id,
@@ -301,15 +305,15 @@ impl PgAstHost for SeriesHost {
             }
             301 => {
                 let mut ok = true;
-                let rlen = p_list_len(b as usize as *mut c_void) as i32;
-                let res = mutate_expr(a as usize as *mut c_void, &mut |n| {
+                let rlen = p_list_len(b as usize as *mut sift_abi::PgNode) as i32;
+                let res = mutate_expr(a as usize as *mut sift_abi::PgNode, &mut |n| {
                     if !ok {
                         return Ok(Some(0));
                     }
-                    if node_tags(n as usize as *mut c_void).1 == NK_VAR {
-                        let att = read::var_attno(n as usize as *mut c_void) as i32;
-                        if read::var_levelsup(n as usize as *mut c_void) != 0
-                            || read::var_no(n as usize as *mut c_void) as i32 != c
+                    if node_tags(n as usize as *mut sift_abi::PgNode).1 == NK_VAR {
+                        let att = read::var_attno(n as usize as *mut sift_abi::PgNode) as i32;
+                        if read::var_levelsup(n as usize as *mut sift_abi::PgNode) != 0
+                            || read::var_no(n as usize as *mut sift_abi::PgNode) as i32 != c
                             || att < 1
                             || att > rlen
                         {
@@ -318,7 +322,7 @@ impl PgAstHost for SeriesHost {
                         }
                         return Ok(Some(
                             (expressions::copy_node(PgPtr::new(p_list_nth(
-                                b as usize as *mut c_void,
+                                b as usize as *mut sift_abi::PgNode,
                                 (att - 1) as usize,
                             )))?
                             .raw) as usize as u64,
@@ -331,7 +335,7 @@ impl PgAstHost for SeriesHost {
             }
             302 => {
                 let repl = in_u64.first().copied().unwrap_or(0) as usize as *mut PgNode;
-                out[0] = mutate_expr(a as usize as *mut c_void, &mut |n| {
+                out[0] = mutate_expr(a as usize as *mut sift_abi::PgNode, &mut |n| {
                     if n == b {
                         Ok(Some(
                             (expressions::copy_node(PgPtr::new(repl))?.raw) as usize as u64,
@@ -352,13 +356,13 @@ impl PgAstHost for SeriesHost {
                 fd_set(
                     ct,
                     FD_CTEST_TYPID,
-                    fd_get(a as usize as *mut c_void, FD_FE_RETTYPE),
+                    fd_get(a as usize as *mut sift_abi::PgNode, FD_FE_RETTYPE),
                 )?;
                 fd_set(ct, FD_CTEST_TYPMOD, (-1i32) as i64 as u64)?;
                 fd_set(
                     ct,
                     FD_CTEST_COLL,
-                    fd_get(a as usize as *mut c_void, FD_FE_COLLID),
+                    fd_get(a as usize as *mut sift_abi::PgNode, FD_FE_COLLID),
                 )?;
                 out[0] = (ct) as usize as u64;
             }
@@ -376,9 +380,9 @@ impl PgAstHost for SeriesHost {
             }
             306 => {
                 let c2 = if c != 0 {
-                    in_u64.first().copied().unwrap_or(0) as usize as *mut c_void
+                    in_u64.first().copied().unwrap_or(0) as usize as *mut sift_abi::PgNode
                 } else {
-                    ptr::null_mut::<c_void>()
+                    ptr::null_mut::<sift_abi::PgNode>().cast()
                 };
                 let f0 = pg::constant_value(a as *mut _, 0)?.finite != 0;
                 let f1 = pg::constant_value(b as *mut _, 0)?.finite != 0;
@@ -393,8 +397,8 @@ impl PgAstHost for SeriesHost {
                         pg::numeric_compare(const_value(c2), 0, 0)? as u64
                     };
                     out[2] = pg::numeric_compare(
-                        const_value(a as usize as *mut c_void),
-                        const_value(b as usize as *mut c_void),
+                        const_value(a as usize as *mut sift_abi::PgNode),
+                        const_value(b as usize as *mut sift_abi::PgNode),
                         0,
                     )? as u64;
                 } else {
@@ -402,12 +406,12 @@ impl PgAstHost for SeriesHost {
                 }
             }
             307 => {
-                let c2 = in_u64.first().copied().unwrap_or(0) as usize as *mut c_void;
+                let c2 = in_u64.first().copied().unwrap_or(0) as usize as *mut sift_abi::PgNode;
                 let r = pg::evaluate_step(u64::from(c != 0), 0, a as *mut _, b as *mut _, c2)?;
                 out[..3].copy_from_slice(&[r.ok, r.comparison, (r.node) as usize as u64]);
             }
             308 => {
-                let c2 = in_u64.first().copied().unwrap_or(0) as usize as *mut c_void;
+                let c2 = in_u64.first().copied().unwrap_or(0) as usize as *mut sift_abi::PgNode;
                 let i0 = pg::constant_value(a as *mut _, 0)?;
                 let i1 = pg::constant_value(b as *mut _, 0)?;
                 let i2 = pg::constant_value(c2, 0)?;
@@ -420,7 +424,7 @@ impl PgAstHost for SeriesHost {
                 out[2] = i2.time;
             }
             309 => {
-                let c2 = in_u64.first().copied().unwrap_or(0) as usize as *mut c_void;
+                let c2 = in_u64.first().copied().unwrap_or(0) as usize as *mut sift_abi::PgNode;
                 let r = pg::evaluate_step(c as u64, 1, a as *mut _, b as *mut _, c2)?;
                 out[..3].copy_from_slice(&[r.ok, r.comparison, (r.node) as usize as u64]);
             }
@@ -428,24 +432,24 @@ impl PgAstHost for SeriesHost {
                 out[0] = (make_int_const(a as u32, c == 1, b as i64)?) as usize as u64;
             }
             311 => {
-                if a != 0 && read::tle_resjunk(a as usize as *mut c_void) == 0 {
-                    let row = if p_list_len(b as usize as *mut c_void) == 1 {
-                        p_list_nth(b as usize as *mut c_void, 0).cast::<c_void>()
+                if a != 0 && read::tle_resjunk(a as usize as *mut sift_abi::PgNode) == 0 {
+                    let row = if p_list_len(b as usize as *mut sift_abi::PgNode) == 1 {
+                        p_list_nth(b as usize as *mut sift_abi::PgNode, 0).cast::<c_void>()
                     } else {
-                        ptr::null_mut::<c_void>()
+                        ptr::null_mut()
                     };
                     let keep_v = in_u64.first().copied().unwrap_or(0) as u32;
                     let expr = if row.is_null() {
-                        Some(read::tle_expr(a as usize as *mut c_void).cast())
+                        Some(read::tle_expr(a as usize as *mut sift_abi::PgNode).cast())
                     } else {
                         series_subst_mutator(
-                            read::tle_expr(a as usize as *mut c_void).cast(),
+                            read::tle_expr(a as usize as *mut sift_abi::PgNode).cast(),
                             c as u32,
                             keep_v,
                             0,
                             ptr::null_mut(),
                             ptr::null_mut(),
-                            row,
+                            row.cast(),
                         )?
                     };
                     if let Some(ex) = expr {
@@ -506,8 +510,8 @@ impl PgAstHost for SeriesHost {
     }
 }
 pub fn run_resolve_rte_values_rows_rs(
-    q: *mut c_void,
-    rte: *mut c_void,
+    q: *mut sift_abi::PgNode,
+    rte: *mut sift_abi::PgNode,
     outer: &[u64],
     depth: i32,
 ) -> Result<u64, SiftError> {
@@ -564,7 +568,7 @@ pub fn run_series_column_ref_rs(
     r1: u32,
     r2: u32,
     values_lists: u64,
-    tracked_bms: *mut c_void,
+    tracked_bms: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     if q == 0 {
         return Ok(false);
@@ -583,7 +587,7 @@ pub fn run_series_multi_ok_rs(
     fn_varno: u32,
     fn_ptr: u64,
     rtf: u64,
-    tracked_bms: *mut c_void,
+    tracked_bms: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     if rq == 0 || values_lists == 0 {
         return Ok(false);

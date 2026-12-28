@@ -32,15 +32,15 @@ const KEYED_PROBE_SHARD_CAP: u32 = 512;
 use crate::plan::consts::SIFT_ADMIT_DENY_ID as SIFT_ADMIT_DENY;
 pub struct RsKeyedDim {
     pub t: SiftDimTry,
-    pub loop_ps: *mut c_void,
-    pub wrappers: Vec<*mut c_void>,
-    pub inner: *mut c_void,
+    pub loop_ps: *mut sift_abi::PgNode,
+    pub wrappers: Vec<*mut sift_abi::PgNode>,
+    pub inner: *mut sift_abi::PgNode,
     pub ent: *mut DimEnt,
     pub pin: *mut DimPin,
-    pub local_cache: *mut c_void,
+    pub local_cache: *mut sift_abi::PgNode,
     pub scratch: *mut sift_abi::HostMemCtx,
-    pub key_slot: *mut c_void,
-    pub hit_slot: *mut c_void,
+    pub key_slot: *mut sift_abi::PgNode,
+    pub hit_slot: *mut sift_abi::PgNode,
     pub shm_gen: u64,
     pub shm_expr_epoch: u64,
     pub shm_type_epoch: u64,
@@ -231,9 +231,9 @@ pub fn keyed_extract_key(a: &mut CDkArgs) -> Result<(), SiftError> {
         let k = &mut *a.k.cast::<RsKeyedDim>();
         {
             host_result!(sift_keyed_build(
-                k.loop_ps,
+                k.loop_ps.cast(),
                 a.ptr_a,
-                k.key_slot,
+                k.key_slot.cast(),
                 k.scratch,
                 &mut a.bytes_a,
                 &mut a.u32_a
@@ -252,7 +252,7 @@ pub fn keyed_store_hit(a: &mut CDkArgs) -> Result<(), SiftError> {
                 a.u32_a,
                 k.hit_slot.cast()
             ))?;
-            a.ptr_a = k.hit_slot;
+            a.ptr_a = k.hit_slot.cast();
         }
         Ok(())
     }
@@ -262,9 +262,9 @@ pub fn keyed_run_inner(a: &mut CDkArgs) -> Result<(), SiftError> {
         let k = &mut *a.k.cast::<RsKeyedDim>();
         {
             sift_pg_base::host_result!(sift_keyed_rescan(
-                k.loop_ps,
-                k.inner,
-                k.key_slot,
+                k.loop_ps.cast(),
+                k.inner.cast(),
+                k.key_slot.cast(),
                 &mut a.ptr_a
             ))?;
             a.flag_b = !k.shm_active && !k.ent.is_null() && (*k.ent).dead;
@@ -330,7 +330,7 @@ pub fn keyed_setup_shm_local(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
         let k = &mut *a.k.cast::<RsKeyedDim>();
         {
-            pg_mcxt_register(k.t.mcx, keyed_local_drop_cb, a.ptr_a)?;
+            pg_mcxt_register(k.t.mcx, keyed_local_drop_cb, a.ptr_a.cast())?;
         }
         Ok(())
     }
@@ -340,8 +340,8 @@ pub fn keyed_next_start(a: &mut CDkArgs) -> Result<(), SiftError> {
         let k = &mut *a.k.cast::<RsKeyedDim>();
         {
             sift_pg_base::host_result!(sift_keyed_start(
-                k.loop_ps,
-                k.wrappers.as_ptr(),
+                k.loop_ps.cast(),
+                k.wrappers.as_ptr().cast(),
                 k.wrappers.len()
             ))?;
         }
@@ -353,8 +353,8 @@ pub fn keyed_next_outer(a: &mut CDkArgs) -> Result<(), SiftError> {
         let k = &mut *a.k.cast::<RsKeyedDim>();
         {
             sift_pg_base::host_result!(sift_keyed_outer(
-                k.loop_ps,
-                k.hit_slot,
+                k.loop_ps.cast(),
+                k.hit_slot.cast(),
                 &mut a.ptr_a,
                 &mut a.ptr_b
             ))?;
@@ -368,8 +368,8 @@ pub fn keyed_next_finish(a: &mut CDkArgs) -> Result<(), SiftError> {
         let k = &mut *a.k.cast::<RsKeyedDim>();
         {
             host_result!(sift_keyed_project(
-                k.loop_ps,
-                k.wrappers.as_ptr(),
+                k.loop_ps.cast(),
+                k.wrappers.as_ptr().cast(),
                 k.wrappers.len(),
                 &mut a.ptr_a
             ))?;
@@ -416,7 +416,7 @@ pub fn keyed_fallback_open(a: &mut CDkArgs) -> Result<(), SiftError> {
                 }
                 let rcx = dimcache_read_cx_res(&mut k.t)?;
                 e = dimcache_ent_new(&k.t)?;
-                host_result!(sift_keyed_table(rcx, &raw mut (*e).probes))?;
+                host_result!(sift_keyed_table(rcx.cast(), (&raw mut (*e).probes).cast()))?;
             }
             k.ent = e;
             pg_mcxt_register(k.t.mcx, probe_abort_cb, core::ptr::from_mut(k).cast())?;
@@ -503,7 +503,7 @@ pub fn keyed_shm_insert(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
         {
             let _ = sift_shm_dhash_insert_capped(
-                sift_keyed_probes(),
+                sift_keyed_probes().cast(),
                 (&raw const a.pkey).cast(),
                 a.u64_a,
                 KEYED_PROBE_SHARD_CAP,
@@ -529,9 +529,9 @@ pub fn keyed_local_probe_find(a: &mut CDkArgs) -> Result<(), SiftError> {
         {
             let probes = (*k.ent).probes;
             host_result!(sift_keyed_find(
-                probes,
+                probes.cast(),
                 a.bytes_a,
-                k.hit_slot,
+                k.hit_slot.cast(),
                 &mut a.flag_b,
                 &mut a.ptr_a
             ))?;
@@ -549,7 +549,7 @@ pub fn keyed_local_probe_keep(a: &mut CDkArgs) -> Result<(), SiftError> {
             if (a.u32_a as usize + a.u32_b as usize) <= limit && before <= limit {
                 k.dirty = true;
                 host_result!(sift_keyed_insert(
-                    e.probes,
+                    e.probes.cast(),
                     e.cx.cast(),
                     a.bytes_a,
                     a.u32_a,
@@ -572,7 +572,7 @@ pub fn keyed_local_probe_keep(a: &mut CDkArgs) -> Result<(), SiftError> {
 }
 
 unsafe extern "C" fn keyed_local_drop_cb(p: *mut c_void) {
-    unsafe { keyed_local_drop(p) };
+    unsafe { keyed_local_drop(p.cast()) };
 }
 pub fn drop_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     if slot.is_null() {
@@ -584,7 +584,7 @@ pub fn drop_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
         })
     }
 }
-pub fn nestloop_params(loop_ps: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn nestloop_params(loop_ps: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let a = crate::plan::node::snapshot::plan_state(loop_ps, false)?;
     let p1 = crate::plan::node::snapshot::plan_details(a.plan)?;
     Ok(p1.secondary)

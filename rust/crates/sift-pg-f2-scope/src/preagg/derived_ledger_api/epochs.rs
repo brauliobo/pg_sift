@@ -36,12 +36,14 @@ use crate::preagg::derived::ops::SiftExtentC;
 use crate::preagg::derived::v4::sift_derived_dir_wants_v4;
 use crate::preagg::derived::v4_api::{SiftDerivedV4DirWriteArgs, sift_derived_v4_dir_write};
 use core::ffi::{c_int, c_void};
+use core::mem::MaybeUninit;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{
     SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_INLINE_STREAM, SIFT_PART_FLAG_PACKED_SLOT,
     SIFT_PART_FLAG_SCOPE,
 };
+use sift_abi::handles::SiftColMetaPageData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
@@ -154,8 +156,8 @@ pub(crate) unsafe fn sift_derived_ledger_first(
             return false;
         }
         if mi.has_dir {
-            let mut ledger = SiftDerivedLedger::default();
-            sift_derived_dir_read(index, meta, &mut ledger, true, first);
+            let mut ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+            sift_derived_dir_read(index, meta.cast(), &mut ledger, true, first);
             header.write(ledger.header);
             return mi.derived_links > 0;
         }
@@ -209,13 +211,13 @@ unsafe fn read_ledger(
             return;
         }
         if stream {
-            (*ledger).input = sift_spool_budget(sift_host_derived_maint_budget_div(2));
+            (*ledger).input = sift_spool_budget(sift_host_derived_maint_budget_div(2)).cast();
         }
         if !header_only && mi.is_preagg {
             (*ledger).verdict = sift_host_derived_preagg_verdict(index);
         }
         if mi.has_dir {
-            sift_derived_dir_read(index, meta, ledger, header_only, ptr::null_mut());
+            sift_derived_dir_read(index, meta.cast(), ledger, header_only, ptr::null_mut());
             if !(*ledger).verdict.is_null() {
                 sift_host_derived_preagg_verdict_certify(
                     (*ledger).verdict,
@@ -230,11 +232,11 @@ unsafe fn read_ledger(
 }
 pub unsafe extern "C" fn sift_derived_ledger_read(
     index: *mut sift_abi::HostRel,
-    meta: *const c_void,
+    meta: *const SiftColMetaPageData,
     ledger: *mut SiftDerivedLedger,
     header_only: bool,
 ) {
-    unsafe { read_ledger(index, meta, ledger, header_only, false) };
+    unsafe { read_ledger(index, meta.cast(), ledger, header_only, false) };
 }
 pub(crate) unsafe fn sift_derived_previous(
     index: *mut sift_abi::HostRel,
@@ -265,7 +267,7 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
         pg_global::result(|| {
             sift_rs_derived_retirement_diff_io(ledger, previous, get_fn, sort, put_fn)
         });
-        sift_bsort_finish(sort);
+        sift_bsort_finish(sort.cast());
         sort
     }
 }
@@ -291,8 +293,9 @@ pub unsafe fn sift_rs_derived_retire_records(
         let mut seen = 0u64;
         #[cfg(feature = "testing")]
         let live = host_alloc_bytes(size_of::<u64>(), true).cast::<u64>();
-        let (mut data, mut len) = (ptr::null(), 0u32);
-        while !sort.is_null() && sift_bsort_next_raw(sort, &mut data, &mut len) {
+        let mut data = ptr::null();
+        let mut len: u32 = 0;
+        while !sort.is_null() && sift_bsort_next_raw(sort.cast(), &mut data, &mut len) {
             if (len as usize) == size_of::<u64>() {
                 ptr::copy_nonoverlapping(data, (&raw mut seen).cast::<u8>(), size_of::<u64>());
                 continue;
@@ -486,8 +489,8 @@ pub(crate) unsafe fn sift_derived_dir_write(
                 below,
             });
         }
-        let mut io = SiftDerivedPgIoCtxC::default();
-        let host = sift_derived_io_host_make(&raw mut io, index, guard);
+        let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
+        let host = sift_derived_io_host_make(io.as_mut_ptr(), index, guard.cast());
         let has_old =
             !previous.is_null() && (*previous).keyed && !(*previous).v4 && (*previous).nleaves > 0;
         let old = if has_old {
@@ -542,7 +545,8 @@ pub(crate) unsafe fn sift_derived_dir_write(
                 nroot,
             );
         }
-        let (mut reused, mut root) = (0u64, INVALID_BLOCK_NUMBER);
+        let mut reused = 0u64;
+        let mut root = INVALID_BLOCK_NUMBER;
         let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
         let prev_get: Option<SiftRecGetTryFn> = if previous.is_null() {
             None

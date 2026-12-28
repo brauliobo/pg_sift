@@ -46,7 +46,6 @@ use sift_abi::col::{
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::shape::scope_month_of;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 unsafe fn tags_exact_or_invalidate(
     v: &CGranuleView,
     ph: i32,
@@ -249,7 +248,7 @@ unsafe fn slc_scan_grp(
         }
         let mut sc_vecs: [Vec<CSiftStrCell>; SIFT_SLC_MAX_STR] = Default::default();
         for j in 0..usize::from(g.nstr) {
-            sc_vecs[j] = vec![FromZeros::new_zeroed(); ne];
+            sc_vecs[j] = vec![core::mem::zeroed(); ne];
             crate::try_status!(sift_pg_granule_strs(v, sp[j], sc_vecs[j].as_mut_ptr(), err));
             match tags_exact_or_invalidate(v, sp[j], ne as u32, lcb, gi, err) {
                 Ok(true) => {}
@@ -352,14 +351,14 @@ unsafe fn slc_scan_grp(
     }
 }
 pub(crate) struct SiftF2bHookListCubeAttachRunArgs<'a0> {
-    pub(crate) scan_ptr: *mut c_void,
+    pub(crate) scan_ptr: *mut CScopeCursor,
     pub(crate) b: *mut crate::cube::abi::RustScopeBuild,
     pub(crate) excl_leaf: i32,
     pub(crate) first: u32,
     pub(crate) end: u32,
     pub(crate) ksid: u32,
     pub(crate) ksn: u32,
-    pub(crate) buf: *mut c_void,
+    pub(crate) buf: *mut u8,
     pub(crate) err: &'a0 mut SiftErrBuf,
 }
 pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
@@ -376,7 +375,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
     }: SiftF2bHookListCubeAttachRunArgs<'_>,
 ) -> SiftStatus {
     unsafe {
-        let rs = sift_pg_stringinfo_init(buf, err);
+        let rs = sift_pg_stringinfo_init(buf.cast(), err);
         if rs != SiftStatus::Ok || scan_ptr.is_null() || first >= end {
             return rs;
         }
@@ -420,7 +419,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                 break;
             }
             let p = &mut *p_ptr;
-            let s_ptr = p.s.cast::<c_void>();
+            let s_ptr = p.s.cast::<u8>();
             let s = &mut *p.s;
             let lim = end.min(s.base + s.ng);
             let mut part_ptr = ptr::null_mut();
@@ -465,30 +464,40 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                         want[ep as usize] = true;
                     }
                     if !p.predicate.is_null() {
-                        status =
-                            sift_f2b_hook_cfg_predicate_want(p_ptr, s_ptr, want.as_mut_ptr(), err);
+                        status = sift_f2b_hook_cfg_predicate_want(
+                            p_ptr,
+                            s_ptr.cast(),
+                            want.as_mut_ptr(),
+                            err,
+                        );
                     }
                     for grp in groups.iter().take(usize::from(ng)) {
                         if status == SiftStatus::Ok {
-                            status = mark_want_leaf(p_ptr, s_ptr, grp.parent_leaf, &mut want, err);
+                            status = mark_want_leaf(
+                                p_ptr,
+                                s_ptr.cast(),
+                                grp.parent_leaf,
+                                &mut want,
+                                err,
+                            );
                         }
                         for &lf in &grp.str_leaf[..usize::from(grp.nstr)] {
                             if status == SiftStatus::Ok {
-                                status = mark_want_leaf(p_ptr, s_ptr, lf, &mut want, err);
+                                status = mark_want_leaf(p_ptr, s_ptr.cast(), lf, &mut want, err);
                             }
                         }
                         for &lf in &grp.val_leaf[..usize::from(grp.nval)] {
                             if status == SiftStatus::Ok {
-                                status = mark_want_leaf(p_ptr, s_ptr, lf, &mut want, err);
+                                status = mark_want_leaf(p_ptr, s_ptr.cast(), lf, &mut want, err);
                             }
                         }
                     }
-                    let mut gv: CF2sGranView = FromZeros::new_zeroed();
+                    let mut gv: CF2sGranView = core::mem::zeroed();
                     if status == SiftStatus::Ok {
                         status = sift_pg_view_open_project(SiftPgViewOpenProjectArgs {
                             gv: &mut gv,
                             p: p_ptr,
-                            s: s_ptr,
+                            s: s_ptr.cast(),
                             gi,
                             want: want.as_mut_ptr(),
                             mp,
@@ -534,7 +543,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                         if status == SiftStatus::Ok {
                             sift_f2s_exclude_absorbed(
                                 p_ptr,
-                                s_ptr,
+                                s_ptr.cast(),
                                 gi,
                                 ptr::null(),
                                 nr as u32,
@@ -544,7 +553,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                             if !p.predicate.is_null() {
                                 status = sift_f2b_hook_cfg_predicate_filter(
                                     p_ptr,
-                                    s_ptr,
+                                    s_ptr.cast(),
                                     (&raw const gv.v).cast(),
                                     ptr::null(),
                                     (&raw mut rows).cast(),
@@ -559,7 +568,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                         gi: k_i as u8,
                                         g: grp,
                                         p_ptr,
-                                        s_ptr,
+                                        s_ptr: s_ptr.cast(),
                                         v: &gv.v,
                                         nr,
                                         mem: &mem,
@@ -603,7 +612,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                 )
             });
             if status == SiftStatus::Ok && wrote {
-                status = sift_pg_stringinfo_init_set(buf, out_ptr, out_len as i32, err);
+                status = sift_pg_stringinfo_init_set(buf.cast(), out_ptr, out_len as i32, err);
                 if status == SiftStatus::Ok {
                     let data_p = *(buf.cast::<*const c_char>());
                     status = sift_pg_build_set_list_cube(b, data_p, out_len as u64, err);

@@ -17,7 +17,7 @@ use crate::plan::maint::orch::{
     maint_written_bytes, read_dir_snap_info, sift_rs_mops_merge_step, sift_rs_mops_promote,
 };
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::engine::SIFT_GOAL_VACUUM;
 use sift_maint::orch::{
     EvalLauncherRoundArgs, LauncherAction, MaintServerCfg, SIFT_STEP_IDLE, VacMergeAction,
@@ -33,7 +33,7 @@ sift_pg_base::pg_backend_local! {
 pub unsafe fn sift_rs_mops_f1_step(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
-    errctx_buf: *mut c_void,
+    errctx_buf: *mut sift_abi::PgNode,
     out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

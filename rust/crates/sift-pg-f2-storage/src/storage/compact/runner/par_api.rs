@@ -469,7 +469,7 @@ pub unsafe fn sift_compact_par_write(
             (*sh).nparticipants = n;
             (*sh).nshares = nshares;
             (*sh).slot_cap = cap;
-            sift_f2c_par_fileset_init((*sh).fileset.as_mut_ptr().cast(), (*ldr).pcxt);
+            sift_f2c_par_fileset_init((*sh).fileset.as_mut_ptr().cast(), (*ldr).pcxt.cast());
             ptr::copy_nonoverlapping(in_parts, inputs_of(sh), nin_u);
             ptr::copy_nonoverlapping(granules, granules_of(sh), nin_u);
             share_directories(rel, sh)?;
@@ -480,7 +480,7 @@ pub unsafe fn sift_compact_par_write(
                 return Ok(SIFT_COMPACT_PAR_OFF);
             }
             let run_res = pg_try_void(move || {
-                sift_f2c_par_wait_attach((*ldr).pcxt);
+                sift_f2c_par_wait_attach((*ldr).pcxt.cast());
                 sift_compact_par_run_shares(rel, sh.cast(), (*ldr).parts);
                 sift_f2c_par_dsm_fail(c"compact_par_share".as_ptr());
                 sift_par_wait(ldr.cast());
@@ -488,7 +488,7 @@ pub unsafe fn sift_compact_par_write(
             if let Err(err) = run_res {
                 (*sh).abort.store(1, Ordering::Release);
                 let _ = pg_try_void(move || sift_par_terminate(ldr.cast()));
-                let wspace = sift_f2c_par_finish_workers((*ldr).pcxt, cx);
+                let wspace = sift_f2c_par_finish_workers((*ldr).pcxt.cast(), cx);
                 let space = wspace || sift_f2c_err_is_space();
                 let (ab_out, ab_nout) = collect_slot_outputs_try((*ldr).parts, cap, nshares)
                     .unwrap_or((ptr::null_mut(), 0));
@@ -526,8 +526,8 @@ pub unsafe fn sift_compact_par_write(
                     let buf =
                         pg_alloc(ptr::null_mut(), (nw as usize) * size_of::<CExtent>(), false)
                             .cast::<CExtent>();
-                    let fs_ptr = (*sh).fileset.as_mut_ptr().cast::<c_void>();
-                    pg_try_void(move || sift_f2c_par_read_wide(fs_ptr, s, nw, buf))?;
+                    let fs_ptr = (*sh).fileset.as_mut_ptr().cast::<u8>();
+                    pg_try_void(move || sift_f2c_par_read_wide(fs_ptr.cast(), s, nw, buf))?;
                     let mut v = SiftExtVec {
                         ext: buf.cast(),
                         n: nw as i32,

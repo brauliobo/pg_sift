@@ -39,8 +39,6 @@ pub use crate::shared::store::granule::*;
 #[cfg(feature = "host-pg")]
 pub use crate::shared::store::l0::*;
 #[cfg(feature = "host-pg")]
-pub use crate::shared::store::leaf::*;
-#[cfg(feature = "host-pg")]
 pub use crate::shared::store::lookup::*;
 #[cfg(feature = "host-pg")]
 pub use crate::shared::store::part::*;

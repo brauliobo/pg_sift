@@ -515,14 +515,14 @@ pub use ops::*;
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_storage_storage_root_journal: sift_pg_base::FnTable<10> =
     sift_pg_base::FnTable([
-        identity::sift_f2_journal_bind_lock as *const ::core::ffi::c_void,
-        identity::sift_f2_journal_key as *const ::core::ffi::c_void,
-        lookup::sift_f2_journal_added as *const ::core::ffi::c_void,
-        lookup::sift_f2_journal_dirty as *const ::core::ffi::c_void,
-        ops::sift_f2_journal_check as *const ::core::ffi::c_void,
-        ops::sift_f2_journal_enable as *const ::core::ffi::c_void,
-        ops::sift_f2_journal_on as *const ::core::ffi::c_void,
-        ops::sift_f2_journal_ready as *const ::core::ffi::c_void,
-        ops::sift_f2_journal_take as *const ::core::ffi::c_void,
-        ops::sift_f2_journal_unaffected as *const ::core::ffi::c_void,
+        identity::sift_f2_journal_bind_lock as *const (),
+        identity::sift_f2_journal_key as *const (),
+        lookup::sift_f2_journal_added as *const (),
+        lookup::sift_f2_journal_dirty as *const (),
+        ops::sift_f2_journal_check as *const (),
+        ops::sift_f2_journal_enable as *const (),
+        ops::sift_f2_journal_on as *const (),
+        ops::sift_f2_journal_ready as *const (),
+        ops::sift_f2_journal_take as *const (),
+        ops::sift_f2_journal_unaffected as *const (),
     ]);

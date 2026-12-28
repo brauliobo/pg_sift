@@ -204,7 +204,7 @@ pub unsafe fn sift_rs_preagg_contrib_serialize(
         {
             let dst = host_alloc_bytes(raw.len().max(1), false);
             sift_pg_base::guard::write_slice(dst, raw.as_ref());
-            *out_data = dst.cast::<c_void>();
+            *out_data = dst.cast();
             *out_len = raw.len() as u64;
         }
         Ok(())
@@ -484,7 +484,7 @@ pub unsafe fn sift_rs_preagg_cd_upgrade_legacy(
                     col_count: 0,
                 };
             }
-            *out_sec = buf.cast::<c_void>();
+            *out_sec = buf.cast();
             *out_ok = true;
         }
         Ok(())

@@ -36,14 +36,14 @@ use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
 use crate::scope::store::over::rowset::{
     sift_rs_f2b_route_collect_members, sift_rs_f2b_route_probe_members,
 };
-use crate::scope::store::pg::sift_pg_w4_table_close_nolock;
-use crate::scope::store::pg::{sift_pg_w5b_f2_rel_time_info, sift_pg_w5b_scope_ops_readable};
+use crate::scope::store::pg::{
+    sift_pg_w4_table_close_nolock, sift_pg_w5b_f2_rel_time_info, sift_pg_w5b_scope_ops_readable,
+};
 use crate::scope::store::rt::scope_part_at as sift_scope_part_at;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::col::SIFT_COL_CMP_IN;
-use sift_abi::col::SIFT_COLS_INT;
+use sift_abi::col::{SIFT_COL_CMP_IN, SIFT_COLS_INT};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
@@ -252,7 +252,7 @@ pub unsafe fn sift_f2_scope_build_router_storage(
                 return false;
             }
             if nchanged == 0 {
-                sift_scope_rmask_build(crate::scope::store::route_rt::RouteRmaskBuildArgs {
+                sift_scope_rmask_build(RouteRmaskBuildArgs {
                     m,
                     keys,
                     nkeys,
@@ -281,7 +281,7 @@ pub unsafe fn sift_f2_scope_build_router_storage(
                     span,
                     mask,
                 });
-                if heap != rel {
+                if heap != rel.cast() {
                     sift_pg_w4_table_close_nolock(heap.cast());
                 }
             }
@@ -312,13 +312,7 @@ pub unsafe fn sift_f2_scope_build_router(
         mcxt,
     }: SiftF2ScopeBuildRouterArgs,
 ) -> *mut CScopeRouter {
-    let st = CSiftScopeStorage {
-        base: rel.cast(),
-        summaries: rel.cast(),
-        summary_gen: 0,
-        build: core::ptr::null_mut(),
-        publication_cost: 0,
-    };
+    let st = CSiftScopeStorage::new(rel.cast(), rel.cast());
     unsafe {
         sift_f2_scope_build_router_storage(SiftF2ScopeBuildRouterStorageArgs {
             storage_ptr: &st,
@@ -443,7 +437,7 @@ pub unsafe fn sift_f2_scope_probe_members(
                 }
                 let mut edits: *mut SiftScopePairMapC = ptr::null_mut();
                 if nchanged > 0 {
-                    let clr = if (*st).summaries == rel {
+                    let clr = if (*st).summaries == rel.cast() {
                         sift_f2s_deltas_clear(rel.cast(), store, ord, (*plan).manifest_version)
                     } else {
                         sift_f2s_cfg_deltas_clear(
@@ -471,7 +465,7 @@ pub unsafe fn sift_f2_scope_probe_members(
                     (*p).fkeys = keys;
                     (*p).nfkeys = nkeys;
                     edits = sift_f2s_probe_edited(p);
-                    if heap != rel {
+                    if heap != rel.cast() {
                         sift_pg_w4_table_close_nolock(heap.cast());
                     }
                     if edits.is_null() {
@@ -555,7 +549,7 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
                 }
                 let src = CScopeGranSourceFull {
                     arg: p.cast(),
-                    head: member_head as *const c_void,
+                    head: (member_head as *const u8).cast(),
                     cube: ptr::null(),
                     tail_ring: ptr::null(),
                     rows: ptr::null(),
@@ -564,7 +558,7 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
                     part_preagg: ptr::null(),
                 };
                 sift_scope_rmask_members(&*m, keys, nkeys, keyless, nkeyless, &src, mask);
-                if heap != rel {
+                if heap != rel.cast() {
                     sift_pg_w4_table_close_nolock(heap.cast());
                 }
             }
@@ -599,13 +593,7 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
     let mut store_raw = ptr::null_mut();
     unsafe { pg_rs_call(rel, |eb| sift_pg_f2_store_open(rel, &mut store_raw, eb)) };
     let nscopes = unsafe { sift_f2s_nscopes(store_raw) };
-    let st = CSiftScopeStorage {
-        base: rel.cast(),
-        summaries: rel.cast(),
-        summary_gen: 0,
-        build: core::ptr::null_mut(),
-        publication_cost: 0,
-    };
+    let st = CSiftScopeStorage::new(rel.cast(), rel.cast());
     for i in 0..npreds.max(0) as usize {
         let pred = unsafe { &*preds.add(i) };
         if pred.op != SIFT_COL_CMP_IN as i32 {

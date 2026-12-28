@@ -13,9 +13,10 @@ use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::CSiftAggSlot64;
 use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes};
 use crate::group::fast::CSiftInlineKey16;
-use crate::host::group_group_hash;
-use crate::host::{sift_agg_group_scan_sink, sift_agg_key_generic};
-use crate::host::{sift_rs_dist_fill_value, sift_rs_dist_value_head, sift_rs_par_dist_lean_aggs};
+use crate::host::{
+    group_group_hash, sift_agg_group_scan_sink, sift_agg_key_generic, sift_rs_dist_fill_value,
+    sift_rs_dist_value_head, sift_rs_par_dist_lean_aggs,
+};
 use crate::pipe::pg_exec::{
     sift_du64_add, sift_du64_bytes_after, sift_du64_count, sift_du64_create, sift_du64_each,
     sift_du64_free, sift_du64g_add_batch, sift_du64g_create,
@@ -128,7 +129,7 @@ unsafe extern "C" fn row_sink(
             let o = &mut *arg.cast::<CSiftAggParDistOut>();
             let b = bytes.cast::<u8>();
             let h0 = sift_aggk_hash_bytes(bytes, len);
-            if sift_dist_cache_seen(o.cache, h0, slot, bytes, len) {
+            if sift_dist_cache_seen(o.cache.cast(), h0, slot, bytes.cast(), len) {
                 return Ok(());
             }
             let (mut pl, mut val) = (0u32, 0i64);
@@ -185,7 +186,7 @@ fn flush_plain(o: &mut CSiftAggParDistOut, s: &mut PlainSink) -> Result<(), Sift
         c_try(|| {
             sift_du64_each(
                 set.cast(),
-                put_plain_cb as *const c_void,
+                (put_plain_cb as *const u8).cast(),
                 core::ptr::from_mut(s).cast(),
             );
             sift_du64_free(set.cast());
@@ -256,7 +257,8 @@ pub unsafe fn sift_agg_par_dist_out_new(
             (*o).flush_bytes = (share / 4).min(DIST_OUT_FLUSH_MAX);
             c_try(|| sift_bytes_init(&raw mut (*o).recs, cx))?;
             if (*(*g).set).nk > 0 {
-                (*o).cache = mcxt_alloc0(cx, SIFT_DIST_CACHE_SLOTS * SIFT_DIST_CACHE_ENTRY_BYTES)?;
+                (*o).cache =
+                    mcxt_alloc0(cx, SIFT_DIST_CACHE_SLOTS * SIFT_DIST_CACHE_ENTRY_BYTES)?.cast();
                 c_try(|| sift_agg_group_scan_sink(g, row_sink, o.cast()))?;
             } else {
                 (*o).flat =
@@ -468,7 +470,7 @@ unsafe fn flush_slot_impl(
                     c_try(|| {
                         sift_du64_each(
                             fset.cast(),
-                            mv_val_cb as *const c_void,
+                            (mv_val_cb as *const u8).cast(),
                             (&raw mut to).cast(),
                         );
                         sift_du64_free(fset.cast());

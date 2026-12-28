@@ -21,9 +21,10 @@ use crate::f2::storage::test_sql::common::{
     read_parts_vec,
 };
 use crate::f2::storage::test_sql::host::{
-    BUF_LOCK_EXCL, BufPin, F2tCall, LOCK_ACCESS_SHARE, RelGuard, SqlRet, arg_bool, arg_bytes,
-    arg_i64, arg_string, check_st, d_bool, d_i32, d_i64, err_msg, host_call, srf_begin, srf_put,
+    BUF_LOCK_EXCL, BufPin, LOCK_ACCESS_SHARE, RelGuard, SqlRet, arg_bool, arg_bytes, arg_i64,
+    arg_string, check_st, d_bool, d_i32, d_i64, err_msg, srf_begin, srf_put,
 };
+use crate::f2::storage::test_sql::requests;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
@@ -49,7 +50,7 @@ fn stats_row<const N: usize>(
     if clear {
         reset();
     }
-    srf_put(rsi, &values, &[false; N])?;
+    srf_put(rsi.cast(), &values, &[false; N])?;
     Ok(SqlRet::Void)
 }
 pub fn sql_wide_io_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -90,107 +91,132 @@ pub fn sql_meta_compat_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlR
     Ok(SqlRet::i64(m.common.compat_flags as i64))
 }
 pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
-    let key = arg_bytes(fcinfo, 1)?;
-    let probe_lo = arg_i64(fcinfo, 2)?;
-    let probe_hi = arg_i64(fcinfo, 3)?;
-    let probe_val = arg_i64(fcinfo, 4)?;
-    let sval = arg_bytes(fcinfo, 5)?;
-    let rsi = srf_begin(fcinfo)?;
-    let (mut n_dyn_parts, mut total_rows, mut max_subcols) = (0i32, 0i32, 0i32);
-    let (mut max_distinct, mut mixed_subcols, mut blob_values) = (0i32, 0i32, 0i32);
-    let (mut zone_pruned, mut skip_i64_pruned, mut skip_str_pruned) = (0i32, 0i32, 0i32);
-    let (mut subcol_bytes, mut residual_bytes, mut recon_ok) = (0i64, 0i64, true);
-    for_each_part_rs(rel.raw(), |e, pd| unsafe {
-        let mut raw_pin = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_rs_f2_scan_pin(
-            rel.raw(),
-            (&raw const *pd).cast::<CPartDesc>(),
-            e.part_id as u32,
-            &mut raw_pin,
-            &mut eb,
-        );
-        check_st(st, &eb)?;
-        let mut hc = F2tCall::default();
-        hc.p[2] = raw_pin;
-        host_call(132, &mut hc)?;
-        let pin = hc.p[3];
-        let inner = (|| -> Result<(), SiftError> {
-            let mut dp = ptr::null();
-            sift_rs_f2_pin_dyn(rel.raw(), pin, &mut dp)?;
-            if !dp.is_null() {
-                let dp = crate::f2::storage::root::api::handle_rs(dp);
-                let st_dyn = sift_rs_dyn_part_stats(dp);
-                let sc = sift_rs_dyn_find_subcol(dp, key.as_ptr().cast(), key.len() as u32);
-                n_dyn_parts += 1;
-                total_rows += st_dyn.nrows as i32;
-                max_subcols = max_subcols.max(st_dyn.n_subcols as i32);
-                max_distinct = max_distinct.max(st_dyn.n_distinct_keys as i32);
-                mixed_subcols += st_dyn.mixed_type_subcols as i32;
-                blob_values += st_dyn.blob_values as i32;
-                subcol_bytes += st_dyn.subcol_bytes as i64;
-                residual_bytes += st_dyn.residual_bytes as i64;
-                if sc >= 0 {
-                    for g in 0..st_dyn.ngranules {
-                        let z = sift_rs_dyn_subcol_zone(dp, sc, g);
-                        if !sift_dyn_zone_may_match_i64(z, probe_lo, probe_hi) {
-                            zone_pruned += 1;
+    unsafe {
+        let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
+        let key = arg_bytes(fcinfo, 1)?;
+        let probe_lo = arg_i64(fcinfo, 2)?;
+        let probe_hi = arg_i64(fcinfo, 3)?;
+        let probe_val = arg_i64(fcinfo, 4)?;
+        let sval = arg_bytes(fcinfo, 5)?;
+        let rsi = srf_begin(fcinfo)?;
+        let mut n_dyn_parts = 0i32;
+        let mut total_rows = 0i32;
+        let mut max_subcols = 0i32;
+        let mut max_distinct = 0i32;
+        let mut mixed_subcols = 0i32;
+        let mut blob_values = 0i32;
+        let mut zone_pruned = 0i32;
+        let mut skip_i64_pruned = 0i32;
+        let mut skip_str_pruned = 0i32;
+        let mut subcol_bytes = 0i64;
+        let mut residual_bytes = 0i64;
+        let mut recon_ok = true;
+        for_each_part_rs(rel.raw(), |e, pd| {
+            let mut raw_pin = ptr::null_mut();
+            let mut eb = SiftErrBuf::zero();
+            let st = {
+                sift_rs_f2_scan_pin(
+                    rel.raw(),
+                    (&raw const *pd).cast::<CPartDesc>(),
+                    e.part_id as u32,
+                    &mut raw_pin,
+                    &mut eb,
+                )
+            };
+            check_st(st, &eb)?;
+            let mut hc = requests::HoldPin::default();
+            hc.part = raw_pin.cast();
+            hc.call()?;
+            let pin = hc.pin;
+            let inner = (|| -> Result<(), SiftError> {
+                let mut dp = ptr::null();
+                { sift_rs_f2_pin_dyn(rel.raw(), pin.cast(), &mut dp) }?;
+                if !dp.is_null() {
+                    let dp = { crate::f2::storage::root::api::handle_rs(dp.cast()) };
+                    let st_dyn = { sift_rs_dyn_part_stats(dp.cast()) };
+                    let sc = {
+                        sift_rs_dyn_find_subcol(dp.cast(), key.as_ptr().cast(), key.len() as u32)
+                    };
+                    n_dyn_parts += 1;
+                    total_rows += st_dyn.nrows as i32;
+                    max_subcols = max_subcols.max(st_dyn.n_subcols as i32);
+                    max_distinct = max_distinct.max(st_dyn.n_distinct_keys as i32);
+                    mixed_subcols += st_dyn.mixed_type_subcols as i32;
+                    blob_values += st_dyn.blob_values as i32;
+                    subcol_bytes += st_dyn.subcol_bytes as i64;
+                    residual_bytes += st_dyn.residual_bytes as i64;
+                    if sc >= 0 {
+                        for g in 0..st_dyn.ngranules {
+                            let z = { sift_rs_dyn_subcol_zone(dp.cast(), sc, g) };
+                            {
+                                if !sift_dyn_zone_may_match_i64(z, probe_lo, probe_hi) {
+                                    zone_pruned += 1;
+                                }
+                                if !sift_dyn_skip_may_match_i64(z, probe_val) {
+                                    skip_i64_pruned += 1;
+                                }
+                                if !sift_dyn_skip_may_match_str(
+                                    z,
+                                    sval.as_ptr().cast(),
+                                    sval.len() as u32,
+                                ) {
+                                    skip_str_pruned += 1;
+                                }
+                            }
                         }
-                        if !sift_dyn_skip_may_match_i64(z, probe_val) {
-                            skip_i64_pruned += 1;
+                    }
+                    if st_dyn.nrows > 0 {
+                        let mut found = false;
+                        let mut out_ptr = ptr::null_mut();
+                        let mut out_len = 0usize;
+                        let mut out_cap = 0usize;
+                        let mut reb = SiftErrBuf::zero();
+                        let rst = {
+                            sift_pg_base::guard::run_ffi(&mut reb, || {
+                                sift_rs_dyn_reconstruct_jsonb(
+                                    dp.cast(),
+                                    0,
+                                    &mut found,
+                                    &mut out_ptr,
+                                    &mut out_len,
+                                    &mut out_cap,
+                                )
+                            })
+                        };
+                        if !out_ptr.is_null() {
+                            {
+                                sift_rs_cc_buf_free(out_ptr, out_len, out_cap)
+                            };
                         }
-                        if !sift_dyn_skip_may_match_str(z, sval.as_ptr().cast(), sval.len() as u32)
-                        {
-                            skip_str_pruned += 1;
+                        check_st(rst, &reb)?;
+                        if !found {
+                            recon_ok = false;
                         }
                     }
                 }
-                if st_dyn.nrows > 0 {
-                    let (mut found, mut out_ptr, mut out_len) = (false, ptr::null_mut(), 0usize);
-                    let mut out_cap = 0usize;
-                    let mut reb = SiftErrBuf::default();
-                    let rst = crate::guard::run_ffi(&mut reb, || {
-                        sift_rs_dyn_reconstruct_jsonb(
-                            dp,
-                            0,
-                            &mut found,
-                            &mut out_ptr,
-                            &mut out_len,
-                            &mut out_cap,
-                        )
-                    });
-                    if !out_ptr.is_null() {
-                        sift_rs_cc_buf_free(out_ptr, out_len, out_cap);
-                    }
-                    check_st(rst, &reb)?;
-                    if !found {
-                        recon_ok = false;
-                    }
-                }
-            }
-            Ok(())
-        })();
-        let mut uc = F2tCall::default().p(0, pin);
-        let _ = host_call(134, &mut uc);
-        inner
-    })?;
-    let v = [
-        d_i32(n_dyn_parts),
-        d_i32(total_rows),
-        d_i32(max_subcols),
-        d_i32(max_distinct),
-        d_i32(mixed_subcols),
-        d_i32(blob_values),
-        d_i64(subcol_bytes),
-        d_i64(residual_bytes),
-        d_i32(zone_pruned),
-        d_i32(skip_i64_pruned),
-        d_i32(skip_str_pruned),
-        d_bool(recon_ok && n_dyn_parts > 0),
-    ];
-    srf_put(rsi, &v, &[false; 12])?;
-    Ok(SqlRet::Void)
+                Ok(())
+            })();
+            let mut uc = sift_pg_base::req!(requests::Unhold; handle: (pin).cast());
+            let _ = uc.call();
+            inner
+        })?;
+        let v = [
+            d_i32(n_dyn_parts),
+            d_i32(total_rows),
+            d_i32(max_subcols),
+            d_i32(max_distinct),
+            d_i32(mixed_subcols),
+            d_i32(blob_values),
+            d_i64(subcol_bytes),
+            d_i64(residual_bytes),
+            d_i32(zone_pruned),
+            d_i32(skip_i64_pruned),
+            d_i32(skip_str_pruned),
+            d_bool(recon_ok && n_dyn_parts > 0),
+        ];
+        srf_put(rsi.cast(), &v, &[false; 12])?;
+        Ok(SqlRet::Void)
+    }
 }
 pub fn sql_part_desc_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
@@ -201,7 +227,7 @@ pub fn sql_part_desc_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
             d_bool((pd.ext_flags & F2T_PART_EXT_REMOTE) != 0),
             d_i32(pd.section_flags as i32),
         ];
-        srf_put(rsi, &v, &[false; 3])
+        srf_put(rsi.cast(), &v, &[false; 3])
     })?;
     Ok(SqlRet::Void)
 }
@@ -210,11 +236,13 @@ fn wide_target_phys(rel: *mut HostRel, p: *const CSiftPart, mode: &str) -> Resul
         let Some(sec) = part_section_rs(p, SEC_WIDE_STREAMS) else {
             return Err(err_msg("missing SEC_WIDE_STREAMS"));
         };
-        let m = ptr::read_unaligned(
-            (*p).inline_payload
-                .byte_add(sec.off as usize)
-                .cast::<SiftWideMeta>(),
-        );
+        let m = {
+            ptr::read_unaligned(
+                (*p).inline_payload
+                    .byte_add(sec.off as usize)
+                    .cast::<SiftWideMeta>(),
+            )
+        };
         if mode == "wide_footer_hdr" {
             return Ok(m.idx_phys_off + offset_of!(CWideIdxHdr, pad) as u64);
         }
@@ -227,7 +255,7 @@ fn wide_target_phys(rel: *mut HostRel, p: *const CSiftPart, mode: &str) -> Resul
                 + u64::from(m.nstreams) * size_of::<CWideStreamLoc>() as u64,
             &mut loc_buf,
         )?;
-        let loc = ptr::read_unaligned(loc_buf.as_ptr().cast::<CWideStreamLoc>());
+        let loc = { ptr::read_unaligned(loc_buf.as_ptr().cast::<CWideStreamLoc>()) };
         if mode == "wide_dir" {
             return Ok(loc.phys_off
                 + size_of::<CWideStreamHdr>() as u64
@@ -240,7 +268,7 @@ fn wide_target_phys(rel: *mut HostRel, p: *const CSiftPart, mode: &str) -> Resul
             loc.phys_off + size_of::<CWideStreamHdr>() as u64,
             &mut bd_buf,
         )?;
-        let bd = ptr::read_unaligned(bd_buf.as_ptr().cast::<CWideBlockDesc>());
+        let bd = { ptr::read_unaligned(bd_buf.as_ptr().cast::<CWideBlockDesc>()) };
         Ok(loc.phys_off + bd.file_off + u64::from(bd.comp_len / 2))
     }
 }
@@ -275,8 +303,8 @@ fn corrupt_sec_offset(
         Ok(true)
     }
 }
-fn find_blocked_sec(p: &CSiftPart) -> Option<CSecDirEntry> {
-    let (nsec, secdir) = (p.hdr.nsec as usize, p.secdir);
+fn find_blocked_sec(p: *const CSiftPart) -> Option<CSecDirEntry> {
+    let (nsec, secdir) = unsafe { ((*p).hdr.nsec as usize, (*p).secdir) };
     if nsec == 0 || secdir.is_null() {
         return None;
     }
@@ -291,9 +319,9 @@ fn read_sec_pod<T: Copy>(
     sec: &CSecDirEntry,
     rel_off: usize,
 ) -> Result<T, SiftError> {
-    unsafe {
-        let mut buf = vec![0u8; size_of::<T>()];
-        if (sec.flags & SIFT_SEC_FLAG_INLINE) != 0 {
+    let mut buf = vec![0u8; size_of::<T>()];
+    if (sec.flags & SIFT_SEC_FLAG_INLINE) != 0 {
+        unsafe {
             ptr::copy_nonoverlapping(
                 (*p).inline_payload
                     .cast::<u8>()
@@ -301,11 +329,11 @@ fn read_sec_pod<T: Copy>(
                 buf.as_mut_ptr(),
                 buf.len(),
             );
-        } else {
-            part_read_bytes_rs(rel, p, sec.off + rel_off as u64, &mut buf)?;
         }
-        Ok(ptr::read_unaligned(buf.as_ptr().cast::<T>()))
+    } else {
+        part_read_bytes_rs(rel, p, sec.off + rel_off as u64, &mut buf)?;
     }
+    Ok(unsafe { ptr::read_unaligned(buf.as_ptr().cast::<T>()) })
 }
 pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
@@ -322,9 +350,9 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     continue;
                 }
                 let p = part_open_desc_rs(rel.raw(), pd, e.part_id as u32)?;
-                let has_wide = !(*p).wide.is_null();
+                let has_wide = { !(*p).wide.is_null() };
                 if is_blocked {
-                    let Some(bsec) = find_blocked_sec(&*(p)) else {
+                    let Some(bsec) = find_blocked_sec(p) else {
                         continue;
                     };
                     if has_wide {
@@ -357,7 +385,7 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         let mut rhb = [0u8; size_of::<SiftRowPackHdr>()];
                         let mut ev2b = [0u8; size_of::<SiftRowPackBlockEntryV2>()];
                         part_read_sec_bytes_rs(rel.raw(), p, &rsec, 0, &mut rhb)?;
-                        let rh = ptr::read_unaligned(rhb.as_ptr().cast::<SiftRowPackHdr>());
+                        let rh = { ptr::read_unaligned(rhb.as_ptr().cast::<SiftRowPackHdr>()) };
                         part_read_sec_bytes_rs(
                             rel.raw(),
                             p,
@@ -365,8 +393,9 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                             u64::from(rh.dir_off),
                             &mut ev2b,
                         )?;
-                        let ev2 =
-                            ptr::read_unaligned(ev2b.as_ptr().cast::<SiftRowPackBlockEntryV2>());
+                        let ev2 = {
+                            ptr::read_unaligned(ev2b.as_ptr().cast::<SiftRowPackBlockEntryV2>())
+                        };
                         u64::from(rh.data_off)
                             + u64::from(ev2.base.off_qwords) * 8
                             + u64::from(ev2.base.comp_len / 2)
@@ -396,7 +425,7 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 };
                 let page_no = phys / (SIFT_PAGE_PAYLOAD as u64);
                 let page_off = (phys % (SIFT_PAGE_PAYLOAD as u64)) as usize;
-                let blk = sift_part_page_block(p, page_no);
+                let blk = { sift_part_page_block(p, page_no) };
                 corrupt_wal_byte(rel.raw(), blk, page_off)?;
                 return Ok(SqlRet::i64(pd.part_gen as i64));
             }
@@ -454,7 +483,7 @@ pub fn sql_blocked_sec_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                     d_i32(nblocks),
                     d_i32(blk_sz),
                 ];
-                srf_put(rsi, &v, &[false; 7])?;
+                srf_put(rsi.cast(), &v, &[false; 7])?;
             }
             Ok(())
         })?;

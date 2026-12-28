@@ -12,16 +12,28 @@ pub const PLAN_UNNEST: PlanUnnestHooks = PlanUnnestHooks {
     #[cfg(feature = "host-pg")]
     sift_un_pairs_new: crate::agg::plan::unnest::pairs::sift_un_pairs_new,
     #[cfg(feature = "host-pg")]
-    un_pairs_eidx: crate::agg::plan::unnest::pairs::un_pairs_eidx,
+    un_pairs_eidx: |a0| unsafe { crate::agg::plan::unnest::pairs::un_pairs_eidx(a0.cast()) },
     #[cfg(feature = "host-pg")]
-    un_pairs_emit: crate::agg::plan::unnest::pairs::un_pairs_emit,
+    un_pairs_emit: |a0, a1, a2, a3| unsafe {
+        crate::agg::plan::unnest::pairs::un_pairs_emit(a0.cast(), a1, a2, a3)
+    },
     #[cfg(feature = "host-pg")]
-    un_pairs_pidx: crate::agg::plan::unnest::pairs::un_pairs_pidx,
+    un_pairs_pidx: |a0| unsafe { crate::agg::plan::unnest::pairs::un_pairs_pidx(a0.cast()) },
     #[cfg(feature = "host-pg")]
     sift_rs_un_bs_set_all: crate::agg::plan::unnest::pairs_api::sift_rs_un_bs_set_all,
     #[cfg(feature = "host-pg")]
-    sift_rs_un_emit_row_numbers: crate::agg::plan::unnest::pairs_api::sift_rs_un_emit_row_numbers,
+    sift_rs_un_emit_row_numbers: |a0, a1, a2, a3, a4| unsafe {
+        crate::agg::plan::unnest::pairs_api::sift_rs_un_emit_row_numbers(a0, a1.cast(), a2, a3, a4)
+    },
     #[cfg(feature = "host-pg")]
-    sift_rs_un_gather_dict_strview:
-        crate::agg::plan::unnest::pairs_api::sift_rs_un_gather_dict_strview,
+    sift_rs_un_gather_dict_strview: |a0, a1, a2, a3, a4, a5| unsafe {
+        crate::agg::plan::unnest::pairs_api::sift_rs_un_gather_dict_strview(
+            a0,
+            a1,
+            a2.cast(),
+            a3,
+            a4,
+            a5,
+        )
+    },
 };

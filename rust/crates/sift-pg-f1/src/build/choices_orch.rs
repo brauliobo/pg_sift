@@ -286,9 +286,9 @@ pub(crate) unsafe fn sift_rs_ch_derive_key_overflow(
     }
 }
 pub(crate) unsafe fn sift_rs_ch_help_run(
-    rsi: *mut c_void,
-    rows: &[SiftMsgRowC],
-
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    rows: *const SiftMsgRowC,
+    nrows: c_int,
     all: bool,
     slug: *const c_char,
     refusal_cb: unsafe fn(
@@ -298,12 +298,16 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
         action: *mut *const c_char,
         limit: *mut bool,
     ) -> bool,
-    put_row_cb: unsafe fn(rsi: *mut c_void, cells: *const *const c_char, n: c_int),
+    put_row_cb: unsafe fn(
+        rsi: *mut sift_abi::handles::ReturnSetInfo,
+        cells: *const *const c_char,
+        n: c_int,
+    ),
 ) -> Result<(), SiftError> {
     unsafe {
         let want = cstr(slug);
         let mut found = all;
-        for r in rows {
+        for r in opt_slice(rows, nrows.max(0) as usize) {
             if !all && cstr(r.id) != want {
                 continue;
             }

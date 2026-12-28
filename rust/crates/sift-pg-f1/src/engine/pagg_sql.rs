@@ -19,13 +19,13 @@ use crate::seg::SiftColSegmentC;
 use crate::seg::dict_exports::sift_rs_cseg_dict;
 use crate::seg::pagg::sift_rs_cseg_agg;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
 pub(crate) const ACCESS_SHARE_I: c_int = 1;
 use crate::engine::pg::pagg_rc::{sift_cpg_pagg_attname, sift_cpg_pagg_index_info};
 #[derive(Copy, Clone, Debug)]
@@ -63,7 +63,7 @@ fn unit_stored_seg(unit: &SiftColUnitC) -> Option<(*mut SiftColSegmentC, u32)> {
     }
 }
 pub unsafe fn sift_rs_col_unit_aggs_sql(
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     index: *mut HostRel,
     src: *mut crate::abi::src::SiftColSourceC,
     sc: *const SiftColSchema,
@@ -134,7 +134,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
 }
 #[derive(Debug)]
 pub struct SiftRsColUnitHistsSqlArgs<'a0> {
-    pub rsi: *mut c_void,
+    pub rsi: *mut sift_abi::handles::ReturnSetInfo,
     pub index: *mut HostRel,
     pub src: *mut crate::abi::src::SiftColSourceC,
     pub mcxt: *mut HostMemCtx,
@@ -166,7 +166,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
         let Some((seg, u)) = unit_stored_seg(&unit) else {
             continue;
         };
-        let mut hd: SiftCHistDimC = FromZeros::new_zeroed();
+        let mut hd: SiftCHistDimC = unsafe { MaybeUninit::zeroed().assume_init() };
         let mut ok = false;
         unsafe { sift_rs_pagg_seg_hist(seg, u, dim, mcxt, &mut hd, &mut ok) }?;
         if !ok {
@@ -202,7 +202,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
                     unsafe {
                         host_result!(sift_cpg_cstr_to_text(
                             sp.cast::<c_char>(),
-                            (off1 - off0) as i32,
+                            (off1 - off0) as c_int,
                             &mut v[3]
                         ))
                     }?;
@@ -240,7 +240,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
 fn find_leaf_rs(
     index: *mut HostRel,
     sc: &SiftColSchema,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     name_p: *const c_char,
     scalar: bool,
 ) -> Result<c_int, SiftError> {
@@ -258,7 +258,7 @@ fn find_leaf_rs(
                 sift_cpg_pagg_attname(desc, def.attno)
             };
             if !candidate.is_null() && core::ffi::CStr::from_ptr(candidate).to_bytes() == want {
-                return Ok(c as i32);
+                return Ok(c as c_int);
             }
         }
         let iname = core::ffi::CStr::from_ptr(sift_cpg_rel_name(index)).to_string_lossy();
@@ -327,15 +327,15 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(
                     sift_cpg_arg_cstr(fcinfo, 1, output, err)
                 })?;
                 if !is_hist {
-                    let leaf = find_leaf_rs(index, &*(sc), desc, n1, false)?;
+                    let leaf = find_leaf_rs(index, &*(sc), desc.cast(), n1, false)?;
                     sift_rs_col_unit_aggs_sql(rsi, index, src.cast(), sc, leaf, cbs)
                 } else {
-                    let dim = find_leaf_rs(index, &*(sc), desc, n1, true)?;
+                    let dim = find_leaf_rs(index, &*(sc), desc.cast(), n1, true)?;
                     let meas = if !sift_cpg_arg_isnull(fcinfo, 2) {
                         let n2 = host_out(ptr::null_mut(), |output, err| {
                             sift_cpg_arg_cstr(fcinfo, 2, output, err)
                         })?;
-                        find_leaf_rs(index, &*(sc), desc, n2, true)?
+                        find_leaf_rs(index, &*(sc), desc.cast(), n2, true)?
                     } else {
                         -1
                     };

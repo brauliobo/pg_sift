@@ -4,9 +4,9 @@ use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
 use sift_pg_agg_exec::f2::proj::{
-    CSiftAggProjPred, CSiftAggProjQuery, CSiftProjKey, CSiftProjSpec, sift_agg_sort_use,
+    CSiftAggProjPred, CSiftAggProjQuery, CSiftCell, CSiftProjConst, CSiftProjKey, CSiftProjPred,
+    CSiftProjSpec, sift_agg_sort_use,
 };
-use sift_pg_agg_exec::f2::proj::{CSiftCell, CSiftProjConst, CSiftProjPred};
 use sift_pg_agg_exec::f2::proj_pred::{
     sift_agg_in_seek_order, sift_agg_in_seek_pred_index, sift_agg_in_seek_values,
     sift_f2_agg_lead_range, sift_proj_pred_pass,
@@ -289,7 +289,7 @@ fn tseries_datebin_and_winvar_parity() {
         assert!(sift_winvar_int_add(&mut vi, 20));
         assert!(sift_winvar_int_final(&vi, 1, &mut exact)); // VAR_SAMP: (2*500 - 900) / 2 = 50
         assert!(!exact.null);
-        assert_eq!(exact.num.w[0], 100);
+        assert_eq!(exact.num.w, [100, 0, 0, 0]);
         assert_eq!(exact.den.lo, 2);
     }
 }

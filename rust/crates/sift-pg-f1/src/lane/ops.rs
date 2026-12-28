@@ -224,7 +224,7 @@ pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
                 Err(st) => return st,
             };
             let mut a =
-                pg_leaf!(StoreCallback; n0: 0, p0: skip_fn as *mut c_void, p1: skip_arg, p2: page);
+                pg_leaf!(StoreCallback; n0: 0, p0: skip_fn as *mut u8, p1: skip_arg, p2: page);
             let st = a.call(err);
             if !st.is_ok() {
                 UnlockReleaseBuffer(buf);
@@ -297,12 +297,12 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
     }: F1ltLaneBulkdeletePageRsArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let mut a = pg_leaf!(StoreCallback; n0: 2, p0: collect as *mut c_void, p1: arg, p2: scratch, p3: offs, p4: tids);
+        let mut a = pg_leaf!(StoreCallback; n0: 2, p0: collect as *mut u8, p1: arg, p2: scratch, p3: offs, p4: tids);
         crate::try_status!(a.call(err));
         let n = a.i0 as usize;
         let (mut ndead, mut live) = (0usize, 0i64);
         for k in 0..n {
-            let mut cba = pg_leaf!(StoreCallback; n0: 3, p0: cb as *mut c_void);
+            let mut cba = pg_leaf!(StoreCallback; n0: 3, p0: cb as *mut u8);
             cba.p1 = tids.add(k).cast();
             cba.p2 = cbstate;
             crate::try_status!(cba.call(err));
@@ -333,7 +333,7 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
                 return st;
             }
             for k in 0..ndead {
-                let mut fa = pg_leaf!(StoreCallback; n0: 4, p0: flag as *mut c_void, p1: wp);
+                let mut fa = pg_leaf!(StoreCallback; n0: 4, p0: flag as *mut u8, p1: wp);
                 fa.u0 = (*offs.add(k)) as u64;
                 let st = fa.call(err);
                 if !st.is_ok() {
@@ -432,8 +432,8 @@ pub(crate) fn last_failure_str(snap: *const CSiftDirSnapshot) -> Option<String> 
     }
 }
 pub(crate) unsafe extern "C" fn swap_active_cb(
-    _m: *mut c_void,
-    d: *mut c_void,
+    _m: *mut sift_abi::handles::SiftMetaPageData,
+    d: *mut sift_abi::handles::SiftDirectoryData,
     _x: *mut c_void,
     a: *mut c_void,
 ) {
@@ -443,8 +443,8 @@ pub(crate) unsafe extern "C" fn swap_active_cb(
     }
 }
 pub(crate) unsafe extern "C" fn open_first_cb(
-    m: *mut c_void,
-    d: *mut c_void,
+    m: *mut sift_abi::handles::SiftMetaPageData,
+    d: *mut sift_abi::handles::SiftDirectoryData,
     x: *mut c_void,
     a: *mut c_void,
 ) {

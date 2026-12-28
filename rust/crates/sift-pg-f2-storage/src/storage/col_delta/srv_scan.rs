@@ -61,7 +61,7 @@ struct SiftCdiScan {
     own: CSiftCdiMapSlot,
 }
 unsafe extern "C" fn snapshot_sees_cb(ctx: *mut c_void, xmin: u32, cid: u32) -> bool {
-    unsafe { sift_cd_pg_vis_inserted(ctx, xmin, cid) }
+    unsafe { sift_cd_pg_vis_inserted(ctx.cast(), xmin, cid) }
 }
 struct LoadChainCheckedArgs<'a0> {
     rel: *mut HostRel,

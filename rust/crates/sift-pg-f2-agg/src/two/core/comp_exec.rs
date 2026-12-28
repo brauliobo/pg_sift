@@ -20,7 +20,7 @@ use crate::preagg::elem_month::{
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::two::shared::cache::two_preagg_shared_comp_get;
 use crate::two::star_read::CSiftPreaggReadSpec;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -62,7 +62,7 @@ pub(crate) unsafe fn zone_key_ok(
             return false;
         }
         let z = &*(*zones).add(offer.g as usize);
-        let nrows = crate::abi_readers::gd_nrows(offer.gd.cast::<c_void>());
+        let nrows = crate::abi_readers::gd_nrows(offer.gd.cast());
         if z.nnull == nrows {
             return true;
         }
@@ -407,12 +407,18 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
             let read_slot = stored_slot(ctx.pb.record, offer.g);
             if !ctx.shared.is_null() {
                 let sc = two_preagg_shared_comp_get(
-                    ctx, &*o, cd, read_rel, read_gen, read_slot, &mut *err,
+                    ctx,
+                    &*o,
+                    cd,
+                    read_rel.cast(),
+                    read_gen,
+                    read_slot,
+                    &mut *err,
                 );
                 if sc.is_null() || err_failed(err) {
                     return false;
                 }
-                ctx.shared_comp = sc.cast::<c_void>();
+                ctx.shared_comp = sc.cast();
                 ctx.comp_ix = (*sc).ix;
             } else {
                 let comp_gran = sift_f2pg_two_mcxt_alloc(
@@ -480,7 +486,7 @@ unsafe fn lookup_head(
             (v, key)
         } else {
             let z = &*bind.zones.add(o.g as usize);
-            let nrows = crate::abi_readers::gd_nrows(o.gd.cast::<c_void>());
+            let nrows = crate::abi_readers::gd_nrows(o.gd.cast());
             let v = z.nnull != nrows;
             (v, if v { z.lo_bits as i64 } else { 0 })
         };

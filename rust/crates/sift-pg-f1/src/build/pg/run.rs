@@ -238,8 +238,8 @@ pub(crate) fn colb_report_rows(b: &mut ColBuild) {
     pg_progress_incr(F1_PROGRESS_TUPLES_DONE, delta);
     b.reported = b.indexed;
 }
-pub(crate) unsafe fn build_cb_impl(
-    state: *mut c_void,
+pub(super) unsafe fn build_cb_impl(
+    state: *mut ColBuild,
     tid: *const CItemPointerData,
     values: *const usize,
     isnull: *const bool,
@@ -508,7 +508,7 @@ pub(crate) unsafe fn colb_begin(
             nscope,
         })?;
         let rf = pg::conn_fill_begin(index.cast(), b.cxt.cast(), b.share)?;
-        b.fill = rf;
+        b.fill = rf.cast();
         if nscope > 0 {
             b.nscope = b.r.nscope;
             b.metagen = true;
@@ -622,7 +622,7 @@ pub(crate) fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
         for sb in &mut b.scopes {
             finish_runs(sb)?;
         }
-        pg::conn_fill_end(b.fill)?;
+        pg::conn_fill_end(b.fill.cast())?;
         for s in 0..b.scopes.len() {
             let rows = segs_sum(opt_slice(b.segs, b.nsegs as usize), false);
             let entries = segs_sum(
@@ -721,13 +721,13 @@ pub(crate) unsafe fn serial_build(
         let index_tuples = b.indexed;
         if !key_cut {
             let hash = (*b.r.schema).hash;
-            pg::store_init_meta_ex(wt, hash)?;
+            pg::store_init_meta_ex(wt.cast(), hash)?;
         }
-        pg_wt_finish(wt)?;
+        pg_wt_finish(wt.cast())?;
         let stamped = !is_conc && sift_col_track_on(index);
         sift_rs_colb_publish(index, b.segs, nsegs, stamped)?;
         colb_free(b);
         let rres = pg::build_alloc(heap_tuples, index_tuples)?;
-        Ok(rres)
+        Ok(rres.cast())
     }
 }

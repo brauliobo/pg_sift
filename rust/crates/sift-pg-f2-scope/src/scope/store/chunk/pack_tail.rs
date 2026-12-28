@@ -450,7 +450,7 @@ pub(crate) fn pack_tail_and_patch(
         cth.chunks_off = chunks_off;
         let patch_at = |off: u64, ptr_data: *const c_void, plen: u64| -> Result<(), SiftError> {
             let mut peb = SiftErrBuf::default();
-            let st = sift_f2b_hook_write_at_or_si(out, off, ptr_data, plen, &mut peb);
+            let st = sift_f2b_hook_write_at_or_si(out, off, ptr_data.cast(), plen, &mut peb);
             status_to_err(st, &peb)
         };
         patch_at(

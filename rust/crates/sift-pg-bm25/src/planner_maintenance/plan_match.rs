@@ -12,7 +12,6 @@ use crate::planner_maintenance::plan::ast::{
 };
 use crate::planner_maintenance::planner;
 use core::cell::Cell;
-use core::ffi::c_void;
 use core::ptr;
 use sift_bm25::planner_rules::{tie_hybrid_k, tie_limit_rows, tie_ranked_scan_ok};
 use sift_host::SiftError;
@@ -291,7 +290,7 @@ pub(crate) fn score_walker_collect(
 pub(crate) fn reads_score_of(node: *mut sift_abi::PgNode, relid: u32) -> Result<bool, SiftError> {
     Ok(!score_walker_collect(node, relid, ptr::null_mut())?.is_null())
 }
-fn score_operand(mut arg: *mut c_void, relid: u32) -> Result<bool, SiftError> {
+fn score_operand(mut arg: *mut sift_abi::PgNode, relid: u32) -> Result<bool, SiftError> {
     let fi = node_inspect(arg.cast());
     if fi.tag == NT_FUNCEXPR && fi.float_cast {
         arg = list_nth(fi.child.cast(), 0).cast();
@@ -649,7 +648,7 @@ fn tie_scan(plan: *mut sift_abi::PgNode, rows: i64) -> Result<(), SiftError> {
     Ok(())
 }
 fn floor_scans(
-    stmt: *mut c_void,
+    stmt: *mut sift_abi::handles::PlannedStmt,
     merge: *mut sift_abi::PgNode,
     rows: i64,
 ) -> Result<(), SiftError> {
@@ -666,14 +665,17 @@ fn floor_scans(
             return Ok(());
         }
     }
-    let pid = host::add_param(stmt, u64::from(INTERNALOID))? as i32;
+    let pid = host::add_param(stmt.cast(), u64::from(INTERNALOID))? as i32;
     for i in 0..n {
         let cp = node_inspect(list_nth(mplans, i)).extra;
         list_set_nth(cp, SIFT_PRIV_GROUP as usize, make_int4_const(pid)?);
     }
     Ok(())
 }
-pub(crate) fn tie_node(stmt: *mut c_void, plan: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub(crate) fn tie_node(
+    stmt: *mut sift_abi::handles::PlannedStmt,
+    plan: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
     let pi = node_inspect(plan);
     if pi.tag != NT_LIMIT || pi.kind != i64::from(pg_layout().limit_option_count) {
         return Ok(());

@@ -1,17 +1,16 @@
 use crate::crt::test::TestRelation;
 use crate::crt::test::f1_store::prelude::*;
 use crate::crt::test::f1_store::{
-    SIFT_ALLOC_MAX_LOCKED, SIFT_TOMB_DIR_LANE, SIFT_WRITE_SHARED, close_rel, find_segment_rs,
-    maint_lock, maint_unlock, open_index,
-};
-use crate::crt::test::f1_store::{
-    WriteTestSegmentRsArgs, read_segment_rs, sleep_ms_rs, write_test_segment_rs,
+    SIFT_ALLOC_MAX_LOCKED, SIFT_TOMB_DIR_LANE, SIFT_WRITE_SHARED, WriteTestSegmentRsArgs,
+    close_rel, find_segment_rs, maint_lock, maint_unlock, open_index, read_segment_rs, sleep_ms_rs,
+    write_test_segment_rs,
 };
 use crate::f1::store::host::{InspectRuntime, StoreCallback, StoreLock};
+use core::ffi::c_void;
 use sift_pg_base::pg_leaf;
 pub(super) unsafe extern "C" fn add_seg_cb(
-    _m: *mut c_void,
-    dir: *mut c_void,
+    _m: *mut sift_abi::handles::SiftMetaPageData,
+    dir: *mut sift_abi::handles::SiftDirectoryData,
     _x: *mut c_void,
     arg: *mut c_void,
 ) {
@@ -24,8 +23,8 @@ pub(super) unsafe extern "C" fn add_seg_cb(
     }
 }
 pub(super) unsafe extern "C" fn drop_seg_cb(
-    _m: *mut c_void,
-    dir: *mut c_void,
+    _m: *mut sift_abi::handles::SiftMetaPageData,
+    dir: *mut sift_abi::handles::SiftDirectoryData,
     _x: *mut c_void,
     arg: *mut c_void,
 ) {

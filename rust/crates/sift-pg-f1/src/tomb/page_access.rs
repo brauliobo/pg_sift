@@ -1,24 +1,25 @@
 use crate::store::host::{InspectRuntime, StoreTomb};
 use crate::tomb::ops::prelude::*;
-use crate::tomb::ops::read_tomb_head;
 use crate::tomb::ops::{
     CSiftTombAppend, SIFT_TBL_SEG_TOMB, SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE, SIFT_TOMB_MAGIC,
-    SIFT_TOMB_PAGE_INIT, tomb_corrupt_rs, tomb_ents_ptr, tomb_hdr_ptr, tomb_page_ptr,
+    SIFT_TOMB_PAGE_INIT, read_tomb_head, tomb_corrupt_rs, tomb_ents_ptr, tomb_hdr_ptr,
+    tomb_page_ptr,
 };
 use crate::tomb::rewrite::{
     TombAppendSegRsArgs, TombPrepRsArgs, tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs,
 };
+use sift_abi::handles::SiftDirSnapshot;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 pub unsafe extern "C" fn sift_tomb_init(
     t: *mut CSiftTombLog,
     cxt: *mut sift_abi::HostMemCtx,
-    dir: *mut *mut c_void,
+    dir: *mut *mut SiftDirSnapshot,
 ) {
     unsafe {
         let tl = &mut *t;
         tl.cxt = cxt;
-        tl.dir = dir;
+        tl.dir = dir.cast();
         tl.last = INVALID_BLOCK_NUMBER;
         sift_srun_init(
             ptr::addr_of_mut!(tl.spilled).cast(),
@@ -164,8 +165,8 @@ pub unsafe extern "C" fn sift_tomb_set_keys(
     }
 }
 pub(crate) unsafe extern "C" fn set_tomb_fmt_cb(
-    _m: *mut c_void,
-    d: *mut c_void,
+    _m: *mut sift_abi::handles::SiftMetaPageData,
+    d: *mut sift_abi::handles::SiftDirectoryData,
     _x: *mut c_void,
     a: *mut c_void,
 ) {
@@ -295,7 +296,7 @@ pub unsafe extern "C" fn sift_tomb_new_segment(
 pub unsafe extern "C" fn sift_tomb_edit(
     ap: *const CSiftTombAppend,
     ents: *const CSiftTomb,
-    ed: *mut c_void,
+    ed: *mut sift_abi::handles::SiftPageEdit,
 ) {
     unsafe {
         let a = &*ap;

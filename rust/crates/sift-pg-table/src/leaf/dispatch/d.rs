@@ -35,7 +35,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 };
                 let mut sub = CSiftF2PgIo {
                     p0: io.p0,
-                    p1: dml_vb_chunk_cb as *mut c_void,
+                    p1: (dml_vb_chunk_cb as *mut u8).cast(),
                     p2: ptr::from_mut(&mut ctx).cast(),
                     u0: io.u0,
                     u1: io.u1,
@@ -102,11 +102,12 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     *p.add(pg_layout().scan_key).cast::<*mut c_void>() = io.p2;
                     *p.add(pg_layout().scan_rs_flags).cast::<u32>() = io.a;
                     *p.add(pg_layout().scan_rs_parallel).cast::<*mut c_void>() = io.p3;
-                    *p.add(pg_layout().f2_scan_ops).cast::<*const c_void>() =
-                        ptr::addr_of!(sift_tbl_v2_ops);
+                    *p.add(pg_layout().f2_scan_ops)
+                        .cast::<*const crate::f2::ops_vtable::SiftTableFormatOps>() =
+                        &raw const crate::f2::ops_vtable::sift_tbl_v2_ops;
                     *p.add(pg_layout().f2_scan_rs).cast::<*mut c_void>() = io.p4;
                 }
-                io.p1 = raw;
+                io.p1 = raw.cast();
                 io.p2 = sn;
                 Ok(())
             }
@@ -235,7 +236,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 Ok(())
             }
             22 => {
-                io.b0 = sift_struct_epoch_hold(io.p0.cast(), io.p1);
+                io.b0 = sift_struct_epoch_hold(io.p0.cast(), io.p1.cast());
                 Ok(())
             }
             23 if io.a == 1 => {
@@ -367,7 +368,8 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 if io.b0 && ((io.cp1 as usize) % al) == 0 {
                     io.u0 = io.cp1 as usize as u64;
                 } else {
-                    let dst = crate::leaf::copy_bytes_in_cx(io.p3, io.cp1.cast(), io.c as usize)?;
+                    let dst =
+                        crate::leaf::copy_bytes_in_cx(io.p3.cast(), io.cp1.cast(), io.c as usize)?;
                     io.u0 = dst as usize as u64;
                 }
                 Ok(())
@@ -453,7 +455,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 let shell = raw.cast::<F2FetchShell>();
                 (*shell).rel = io.p0.cast();
                 (*shell).rs = io.p3;
-                io.p1 = raw;
+                io.p1 = raw.cast();
                 Ok(())
             }
             8 if io.a != 0 => {
@@ -596,7 +598,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             },
             19 if io.a != 0 => {
                 sift_manifest_publish_unlock(CSiftManifestPublish {
-                    lock: io.p1,
+                    lock: io.p1.cast(),
                     holdoff: 0,
                     _pad: 0,
                 });

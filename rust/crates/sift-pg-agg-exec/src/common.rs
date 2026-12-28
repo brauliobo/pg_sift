@@ -59,7 +59,7 @@ pub fn pg_run_void<F: FnOnce() -> Result<(), SiftError>>(f: F) {
 }
 #[inline]
 pub unsafe fn pg_alloc_in<T>(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     count: usize,
     align: usize,
     zero: bool,
@@ -73,7 +73,7 @@ pub unsafe fn pg_alloc_in<T>(
     Ok(p.cast::<T>())
 }
 pub unsafe fn alloc_owned_wrapper<W, T>(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     rs: *mut T,
     drop_fn: unsafe extern "C" fn(*mut c_void),
 ) -> Result<*mut W, SiftError> {
@@ -104,7 +104,7 @@ pub unsafe fn free_owned_handle<T>(h: *mut CSiftOwnedHandle<T>) {
         return;
     }
     unsafe {
-        sift_rs_owned_drop((*h).own);
+        sift_rs_owned_drop((*h).own.cast());
         sift_host_free(h);
     }
 }
@@ -128,7 +128,7 @@ pub fn pg_list_len(list: *const sift_abi::PgList) -> Result<usize, SiftError> {
 }
 #[inline]
 pub fn pg_list_nth(list: *const sift_abi::PgList, idx: usize) -> Result<*mut c_void, SiftError> {
-    Ok(PgAstBridge.list_nth(list as usize as u64, idx)? as usize as *mut c_void)
+    Ok((PgAstBridge.list_nth(list as usize as u64, idx)? as usize as *mut u8).cast())
 }
 #[inline]
 pub fn pg_list_free(list: *mut sift_abi::PgList) -> Result<(), SiftError> {
@@ -178,7 +178,7 @@ pub fn pg_bms_next(bms: *const sift_abi::PgBitmapset, prev: c_int) -> Result<c_i
 pub use sift_pg_base::pg::server::sift_host_mcxt_register_cb;
 pub use sift_pg_base::pg::server::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 #[inline]
-pub unsafe fn sift_dir_free(snap: *mut c_void) {
+pub unsafe fn sift_dir_free(snap: *mut sift_abi::handles::SiftDirSnapshot) {
     unsafe { crate::host::sift_dir_free(snap) };
 }
 #[inline]
@@ -318,15 +318,11 @@ pub unsafe fn alloc_pg_bytes(
     align: usize,
     zero: bool,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut u8 {
     unsafe { crate::abi::vec::sift_host_alloc_huge(cx, bytes.max(1), align, zero, err) }
 }
 #[inline]
-pub unsafe fn realloc_pg_bytes(
-    ptr: *mut c_void,
-    new_bytes: usize,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
+pub unsafe fn realloc_pg_bytes(ptr: *mut u8, new_bytes: usize, err: *mut SiftErrBuf) -> *mut u8 {
     unsafe { crate::abi::vec::sift_host_realloc_huge(ptr, new_bytes.max(1), err) }
 }
 #[inline]
@@ -338,9 +334,6 @@ pub const fn ht_bytes(ht: &crate::abi::vec::CSiftSaltedHT) -> u64 {
 #[inline]
 pub fn set_err(err: *mut SiftErrBuf, status: sift_abi::SiftStatus, msg: &str) {
     crate::abi::vec::write_err_buf(err, status, msg, None, None);
-}
-pub(crate) fn copy_prefix<T: Copy>(target: &mut [T], values: &[T]) {
-    target[..values.len()].copy_from_slice(values);
 }
 pub(crate) unsafe fn status(result: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
     result.map_or_else(

@@ -27,10 +27,10 @@ pub const RANK_MAX_KEYS: c_int = 8;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScanMemo {
-    pub ctes: *mut c_void,
-    pub rels: *mut c_void,
-    pub names: *mut c_void,
-    pub with_queries: *mut c_void,
+    pub ctes: *mut sift_abi::PgNode,
+    pub rels: *mut sift_abi::PgNode,
+    pub names: *mut sift_abi::PgNode,
+    pub with_queries: *mut sift_abi::PgNode,
 }
 impl Default for CScanMemo {
     fn default() -> Self {
@@ -55,15 +55,15 @@ pub struct CScanDiscovery {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CCteWalk {
-    pub top: *mut c_void,
+    pub top: *mut sift_abi::PgNode,
     pub memo: *mut CScanMemo,
     pub proof_cx: *mut sift_abi::HostMemCtx,
-    pub folded_cache: *mut c_void,
-    pub safe_queries: *mut c_void,
-    pub hoist_reads: *mut c_void,
-    pub keep_materialized: *mut c_void,
-    pub fence_rtes: *mut c_void,
-    pub deferred_fence_rtes: *mut c_void,
+    pub folded_cache: *mut sift_abi::PgNode,
+    pub safe_queries: *mut sift_abi::PgNode,
+    pub hoist_reads: *mut sift_abi::PgNode,
+    pub keep_materialized: *mut sift_abi::PgNode,
+    pub fence_rtes: *mut sift_abi::PgNode,
+    pub deferred_fence_rtes: *mut sift_abi::PgNode,
     pub scope_dimensions: bool,
     pub plain_dimension: bool,
     pub scope_only: bool,
@@ -79,9 +79,9 @@ pub struct CCteWalk {
     pub share_lateral: bool,
     pub materialized_lateral: bool,
     pub lateral_share_eligible: bool,
-    pub shared_lateral_names: *mut c_void,
-    pub join_origins: *const c_void,
-    pub union_raising_rels: *mut c_void,
+    pub shared_lateral_names: *mut sift_abi::PgNode,
+    pub join_origins: *const sift_abi::PgNode,
+    pub union_raising_rels: *mut sift_abi::PgNode,
 }
 impl CCteWalk {
     fn with_memo(memo: *mut CScanMemo) -> Self {
@@ -91,21 +91,24 @@ impl CCteWalk {
     }
 }
 /* ---- 1. Top-level CTE / Statement Planner ---- */
-pub fn cte_plan_query_op(pctx: *mut c_void, q: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn cte_plan_query_op(
+    pctx: *mut sift_abi::PgNode,
+    q: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut a = planner::CtePlanQuery::default();
     a.arg0 = pctx;
-    a.arg1 = q;
+    a.arg1 = q.cast();
     a.execute()?;
-    Ok(a.value0 as usize as *mut c_void)
+    Ok(a.value0 as usize as *mut sift_abi::PgNode)
 }
 pub fn cte_prepare_variant(
-    parse: *mut c_void,
-    caller: *mut c_void,
+    parse: *mut sift_abi::PgNode,
+    caller: *mut sift_abi::PgNode,
     name: &'static core::ffi::CStr,
     has_cte: bool,
     mark_dims: bool,
     w: *mut CCteWalk,
-) -> Result<(*mut c_void, *mut c_void), SiftError> {
+) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
     let q = crate::plan::pb::cte::cte_prepare_variant_rs(
         parse,
@@ -120,14 +123,14 @@ pub fn cte_prepare_variant(
 }
 #[derive(Debug)]
 pub struct CtePlanDimAltArgs {
-    pub pctx: *mut c_void,
-    pub q: *mut c_void,
-    pub orig: *mut c_void,
+    pub pctx: *mut sift_abi::PgNode,
+    pub q: *mut sift_abi::PgNode,
+    pub orig: *mut sift_abi::PgNode,
     pub w: *mut CCteWalk,
     pub mark_dims: bool,
-    pub cx: *mut c_void,
-    pub plain: *mut c_void,
-    pub plain_out: *mut *mut c_void,
+    pub cx: *mut sift_abi::PgNode,
+    pub plain: *mut sift_abi::PgNode,
+    pub plain_out: *mut *mut sift_abi::PgNode,
     pub plain_cx: *mut *mut sift_abi::HostMemCtx,
 }
 pub fn cte_plan_dim_alt(
@@ -142,10 +145,10 @@ pub fn cte_plan_dim_alt(
         plain_out,
         plain_cx,
     }: CtePlanDimAltArgs,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut a = planner::CtePlanDimensionAlternative {
         arg0: pctx,
-        arg1: q,
+        arg1: q.cast(),
         arg2: orig,
         arg3: w.cast(),
         arg4: cx,
@@ -156,7 +159,7 @@ pub fn cte_plan_dim_alt(
         ..Default::default()
     };
     a.execute()?;
-    Ok(a.value0 as usize as *mut c_void)
+    Ok(a.value0 as usize as *mut sift_abi::PgNode)
 }
 pub fn mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
     let mut a = planner::MemoryContextSwitchTo::default();
@@ -165,13 +168,13 @@ pub fn mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
 }
 #[derive(Debug)]
 pub struct PlanKeptDimensionsArgs<'a0> {
-    pub pctx: *mut c_void,
-    pub parse: *mut c_void,
-    pub dimensions: *mut c_void,
+    pub pctx: *mut sift_abi::PgNode,
+    pub parse: *mut sift_abi::PgNode,
+    pub dimensions: *mut sift_abi::PgNode,
     pub dw: *mut CCteWalk,
-    pub dcx: *mut c_void,
-    pub caller: *mut c_void,
-    pub plain_out: *mut *mut c_void,
+    pub dcx: *mut sift_abi::PgNode,
+    pub caller: *mut sift_abi::PgNode,
+    pub plain_out: *mut *mut sift_abi::PgNode,
     pub plain_cx: *mut *mut sift_abi::HostMemCtx,
     pub kept_done: &'a0 mut bool,
 }
@@ -187,7 +190,7 @@ pub fn plan_kept_dimensions(
         plain_cx,
         kept_done,
     }: PlanKeptDimensionsArgs<'_>,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let (memo, join_origins) = ((*dw).memo, (*dw).join_origins);
         let mut w = CCteWalk::with_memo(memo);
@@ -270,7 +273,7 @@ pub fn tlist_has_func_expr(tlist: *const PgList) -> bool {
     for i in 0..n {
         let mut ti = [ptr::null_mut::<c_void>(); 5];
         let _ = target_entry_fields(list_nth(tlist.cast(), i), ti.as_mut_ptr().cast());
-        let k = node_kind(ti[0]);
+        let k = node_kind(ti[0].cast_const().cast());
         if !matches!(k, 1 | 2 | 9) {
             return true;
         }
@@ -278,9 +281,9 @@ pub fn tlist_has_func_expr(tlist: *const PgList) -> bool {
     false
 }
 pub fn plan_statement_impl(
-    mut parse: *mut c_void,
-    pctx: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    mut parse: *mut sift_abi::PgNode,
+    pctx: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let mut qi = [ptr::null_mut::<PgList>(); 8];
         let _ = query_fields(parse, qi.as_mut_ptr().cast());
@@ -308,10 +311,10 @@ pub fn plan_statement_impl(
                                 ti.as_mut_ptr().cast(),
                             );
                             let expr = ti[0].cast_const();
-                            let k = node_kind(expr);
+                            let k = node_kind(expr.cast());
                             if k == 9 {
                                 let mut ai = [ptr::null_mut::<PgList>(); 5];
-                                let _ = aggref_fields(expr, ai.as_mut_ptr().cast());
+                                let _ = aggref_fields(expr.cast(), ai.as_mut_ptr().cast());
                                 if !ai[0].is_null() {
                                     may_factor = true;
                                     break;
@@ -324,7 +327,7 @@ pub fn plan_statement_impl(
                                         list_nth(aargs.cast(), j),
                                         ati.as_mut_ptr().cast(),
                                     );
-                                    if node_kind(ati[0]) == 4 {
+                                    if node_kind(ati[0].cast_const().cast()) == 4 {
                                         may_factor = true;
                                         break 'outer;
                                     }
@@ -344,7 +347,7 @@ pub fn plan_statement_impl(
                                 a.arg0 = parse;
                                 a.execute()?;
                             }
-                            if has_func && sift_json_build_object_calls(parse) {
+                            if has_func && sift_json_build_object_calls(parse.cast()) {
                                 let mut a = planner::JsonBuildObjectSwap::default();
                                 a.arg0 = parse;
                                 a.execute()?;
@@ -359,7 +362,7 @@ pub fn plan_statement_impl(
         let mut memo = CScanMemo::default();
         let mut ma = planner::CteScanMemoTable::default();
         ma.execute()?;
-        memo.rels = ma.value0 as usize as *mut c_void;
+        memo.rels = ma.value0 as usize as *mut sift_abi::PgNode;
         let mut discovery = CScanDiscovery {
             memo: &mut memo,
             scannable: false,
@@ -382,19 +385,19 @@ pub fn plan_statement_impl(
         let mut dw = CCteWalk::with_memo(&mut memo);
         let mut probe_once = false;
         let mut plain_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-        let mut plain: *mut c_void = ptr::null_mut();
-        let mut best: *mut c_void = ptr::null_mut();
+        let mut plain: *mut sift_abi::PgNode = ptr::null_mut();
+        let mut best: *mut sift_abi::PgNode = ptr::null_mut();
         let run_res = (|| -> Result<(), SiftError> {
             let mut na = planner::AggNormalizeOrMembership::default();
             na.arg0 = parse;
             na.execute()?;
             let has_cte = discovery.has_cte;
-            let mut postgres: *mut c_void = ptr::null_mut();
+            let mut postgres: *mut sift_abi::PgNode = ptr::null_mut();
             if has_cte && cmd == CMD_SELECT {
                 let mut joa = planner::CteMarkJoinOrigins::default();
                 joa.arg0 = parse;
                 joa.execute()?;
-                let jo = joa.value0 as usize as *const c_void;
+                let jo = joa.value0 as usize as *const sift_abi::PgNode;
                 w.join_origins = jo;
                 dw.join_origins = jo;
                 if !jo.is_null() {
@@ -402,7 +405,7 @@ pub fn plan_statement_impl(
                     let mut ca = planner::CopyObject::default();
                     ca.arg0 = parse;
                     ca.execute()?;
-                    parse = ca.value0 as usize as *mut c_void;
+                    parse = ca.value0 as usize as *mut sift_abi::PgNode;
                 }
             }
             if cmd == CMD_SELECT {
@@ -417,7 +420,7 @@ pub fn plan_statement_impl(
                     a.execute()?;
                 }
             }
-            if cmd == CMD_SELECT && sift_json_build_object_calls(parse) {
+            if cmd == CMD_SELECT && sift_json_build_object_calls(parse.cast()) {
                 let mut a = planner::JsonBuildObjectSwap::default();
                 a.arg0 = parse;
                 a.execute()?;
@@ -442,10 +445,10 @@ pub fn plan_statement_impl(
             if cmd == CMD_SELECT {
                 let mut ua = planner::CtePlanUnionBucketsAlternative::default();
                 ua.arg0 = pctx;
-                ua.arg1 = parse;
+                ua.arg1 = parse.cast();
                 ua.arg3 = caller.cast();
                 ua.execute()?;
-                best = ua.value0 as usize as *mut c_void;
+                best = ua.value0 as usize as *mut sift_abi::PgNode;
                 if !best.is_null() {
                     return Ok(());
                 }
@@ -464,11 +467,11 @@ pub fn plan_statement_impl(
                 && !dw.full_join_order_needed
                 && !agg_force;
             let mut kept_done = false;
-            let mut alt: *mut c_void = ptr::null_mut();
-            let mut cx: *mut c_void = ptr::null_mut();
+            let mut alt: *mut sift_abi::PgNode = ptr::null_mut();
+            let mut cx: *mut sift_abi::PgNode = ptr::null_mut();
             let mut best_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-            let mut lcx: *mut c_void = ptr::null_mut();
-            let mut lat: *mut c_void = ptr::null_mut();
+            let mut lcx: *mut sift_abi::PgNode = ptr::null_mut();
+            let mut lat: *mut sift_abi::PgNode = ptr::null_mut();
             if collapsed && dw.plain_dimension {
                 best = plan_kept_dimensions(PlanKeptDimensionsArgs {
                     pctx,
@@ -521,14 +524,14 @@ pub fn plan_statement_impl(
                 ca.arg0 = caller.cast();
                 ca.arg2 = c"sift shared lateral cte plan".as_ptr().cast_mut().cast();
                 ca.execute()?;
-                lcx = ca.value0 as usize as *mut c_void;
+                lcx = ca.value0 as usize as *mut sift_abi::PgNode;
                 mcxt_switch(lcx.cast())?;
                 let mut cnt = planner::SiftPlanCount::default();
                 cnt.execute()?;
                 let mut cpy = planner::CopyObject::default();
                 cpy.arg0 = parse;
                 cpy.execute()?;
-                lat = cpy.value0 as usize as *mut c_void;
+                lat = cpy.value0 as usize as *mut sift_abi::PgNode;
             }
             mcxt_switch(caller)?;
             if !dimensions.is_null() {
@@ -537,7 +540,7 @@ pub fn plan_statement_impl(
                 }
                 let mut pa = planner::CtePlanPlainIn {
                     arg0: pctx,
-                    arg1: parse,
+                    arg1: parse.cast(),
                     arg2: caller.cast(),
                     arg3: (&raw mut plain_cx).cast(),
                     arg4: (&raw mut dw).cast(),
@@ -547,7 +550,7 @@ pub fn plan_statement_impl(
                     ..Default::default()
                 };
                 pa.execute()?;
-                plain = pa.value0 as usize as *mut c_void;
+                plain = pa.value0 as usize as *mut sift_abi::PgNode;
                 best = cte_plan_dim_alt(CtePlanDimAltArgs {
                     pctx,
                     q: dimensions,
@@ -569,7 +572,11 @@ pub fn plan_statement_impl(
                 if alt.is_null() {
                     if !plain.is_null()
                         && (kept_done
-                            || !sift_agg_union_scans_safe(plain, dw.union_raising_rels, true))
+                            || !sift_agg_union_scans_safe(
+                                plain.cast_const().cast(),
+                                dw.union_raising_rels.cast_const().cast(),
+                                true,
+                            ))
                     {
                         best = plain;
                     } else {
@@ -595,7 +602,7 @@ pub fn plan_statement_impl(
                     mcxt_switch(caller)?;
                     let mut ca = planner::CtePlanCteAlternative {
                         arg0: pctx,
-                        arg1: parse,
+                        arg1: parse.cast(),
                         arg2: alt,
                         arg3: (&raw mut w).cast(),
                         arg4: caller.cast(),
@@ -607,7 +614,7 @@ pub fn plan_statement_impl(
                         ..Default::default()
                     };
                     ca.execute()?;
-                    best = ca.value0 as usize as *mut c_void;
+                    best = ca.value0 as usize as *mut sift_abi::PgNode;
                 }
             }
             if !lat.is_null() {
@@ -617,7 +624,7 @@ pub fn plan_statement_impl(
                 ) {
                     let mut la = planner::CtePlanLateralShareAlternative {
                         arg0: pctx,
-                        arg1: parse,
+                        arg1: parse.cast(),
                         arg2: lat,
                         arg3: lcx,
                         arg4: (&raw mut memo).cast(),
@@ -629,7 +636,7 @@ pub fn plan_statement_impl(
                         ..Default::default()
                     };
                     la.execute()?;
-                    best = la.value0 as usize as *mut c_void;
+                    best = la.value0 as usize as *mut sift_abi::PgNode;
                 } else {
                     pg_mcxt_delete(lcx.cast());
                 }
@@ -656,9 +663,9 @@ pub fn plan_statement_impl(
     }
 }
 pub unsafe extern "C" fn sift_rs_plan_statement(
-    parse: *mut c_void,
-    pctx: *mut c_void,
-) -> *mut c_void {
+    parse: *mut sift_abi::PgNode,
+    pctx: *mut sift_abi::PgNode,
+) -> *mut sift_abi::PgNode {
     let mut out = ptr::null_mut();
     crate::plan::bridge::support::pg_call(|| {
         out = plan_statement_impl(parse, pctx)?;

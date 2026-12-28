@@ -36,7 +36,7 @@ pub struct SiftSrcLeafC {
     pub lossy: bool,
     pub astext: bool,
     pub scope: bool,
-    pub path: *mut c_void,
+    pub path: *mut sift_abi::PgNode,
     pub name: [c_char; NAMEDATALEN],
     pub colpath: *const c_char,
 }
@@ -47,8 +47,8 @@ pub struct SiftSrcLayoutC {
     pub heapoid: u32,
     pub is_table: bool,
     pub natts: c_int,
-    pub attexprs: *mut c_void,
-    pub attalias: *mut c_void,
+    pub attexprs: *mut sift_abi::PgList,
+    pub attalias: *mut sift_abi::PgList,
     pub nleaves: c_int,
     pub leaf: *mut SiftSrcLeafC,
 }

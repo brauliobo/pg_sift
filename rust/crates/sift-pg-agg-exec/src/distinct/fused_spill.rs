@@ -11,7 +11,6 @@ use crate::spill::set::{
     sift_rs_spill_nparts_of, sift_rs_spill_part_records, sift_rs_spill_total_bytes,
     sift_rs_spill_total_records, spill_flush, spill_put, spill_rewind,
 };
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::HostMemCtx;
@@ -59,7 +58,7 @@ struct PendingEmit {
 #[derive(Debug)]
 pub struct RsFusedSpill {
     cx: *mut HostMemCtx,
-    spill: *mut c_void,
+    spill: *mut crate::spill::set::RsSpillSet,
     exec_budget: *mut CSiftAggBudget,
     reserved: u64,
     key_set: *const CAggSet,
@@ -76,7 +75,7 @@ impl Drop for RsFusedSpill {
     fn drop(&mut self) {
         unsafe {
             if !self.spill.is_null() {
-                sift_rs_spill_drop(self.spill);
+                sift_rs_spill_drop(self.spill.cast());
                 self.spill = ptr::null_mut();
             }
             if !self.exec_budget.is_null() && self.reserved > 0 {
@@ -151,7 +150,7 @@ pub(crate) unsafe fn sift_rs_fused_spill_create(
     budget: u64,
     exec_budget: *mut CSiftAggBudget,
     key_set: *const CAggSet,
-) -> *mut c_void {
+) -> *mut RsFusedSpill {
     let nparts = fs_nparts(budget.max(FS_MIN_BUDGET));
     let spill = unsafe { sift_rs_spill_create(cx, nparts) };
     let mut fs = Box::new(RsFusedSpill {
@@ -170,28 +169,26 @@ pub(crate) unsafe fn sift_rs_fused_spill_create(
         emit_pos: 0,
     });
     fs.sync_budget(0);
-    Box::into_raw(fs).cast()
+    Box::into_raw(fs)
 }
-pub unsafe extern "C" fn sift_rs_fused_spill_drop(p: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_fused_spill_drop(p: *mut RsFusedSpill) {
     if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<RsFusedSpill>()) });
+        drop(unsafe { Box::from_raw(p) });
     }
 }
-pub unsafe extern "C" fn sift_rs_fused_spill_drop_mem(p: *mut c_void) {
-    unsafe {
-        if !p.is_null() {
-            let mut fs = Box::from_raw(p.cast::<RsFusedSpill>());
-            if !fs.spill.is_null() {
-                crate::spill::set::sift_rs_spill_drop_mem(fs.spill);
-                fs.spill = ptr::null_mut();
-            }
-            fs.exec_budget = ptr::null_mut();
-            drop(fs);
+pub unsafe extern "C" fn sift_rs_fused_spill_drop_mem(p: *mut RsFusedSpill) {
+    if !p.is_null() {
+        let mut fs = unsafe { Box::from_raw(p) };
+        if !fs.spill.is_null() {
+            unsafe { crate::spill::set::sift_rs_spill_drop_mem(fs.spill.cast()) };
+            fs.spill = ptr::null_mut();
         }
+        fs.exec_budget = ptr::null_mut();
+        drop(fs);
     }
 }
 pub(crate) unsafe fn fused_spill_put(
-    p: *mut c_void,
+    p: *mut RsFusedSpill,
     gkey_ptr: *const u8,
     gkey_len: u32,
     val: u64,
@@ -219,7 +216,7 @@ pub(crate) unsafe fn fused_spill_put(
         fs.scratch.extend_from_slice(&mask.to_ne_bytes());
         fs.scratch.extend_from_slice(gkey);
         spill_put(
-            fs.spill,
+            fs.spill.cast(),
             part,
             h,
             fs.scratch.as_ptr(),
@@ -231,7 +228,7 @@ pub(crate) unsafe fn fused_spill_put(
     }
 }
 pub(crate) unsafe fn fused_spill_finish_part(
-    p: *mut c_void,
+    p: *mut RsFusedSpill,
     part: u32,
     budget: u64,
     nparts_out: &mut u32,
@@ -246,20 +243,20 @@ pub(crate) unsafe fn fused_spill_finish_part(
                 return Ok(());
             }
             fs.finished = true;
-            spill_flush(fs.spill)?;
+            spill_flush(fs.spill.cast())?;
             fs.sync_budget(0);
             *nparts_out = sift_rs_spill_nparts_of(fs.spill);
             fs.spilled_records = sift_rs_spill_total_records(fs.spill);
-            fs.spilled_bytes = sift_rs_spill_total_bytes(fs.spill);
+            fs.spilled_bytes = sift_rs_spill_total_bytes(fs.spill.cast());
         }
         let nparts = sift_rs_spill_nparts_of(fs.spill);
         if part >= nparts {
-            sift_rs_spill_drop(fs.spill);
+            sift_rs_spill_drop(fs.spill.cast());
             fs.spill = ptr::null_mut();
             fs.sync_budget(0);
             return Ok(());
         }
-        let records = sift_rs_spill_part_records(fs.spill, part);
+        let records = sift_rs_spill_part_records(fs.spill.cast(), part);
         if records == 0 {
             return Ok(());
         }
@@ -270,7 +267,7 @@ pub(crate) unsafe fn fused_spill_finish_part(
             FS_MIN_BUDGET
         };
         let lim = room.min(PG_MAX_ALLOC_SIZE as u64);
-        spill_rewind(fs.spill, part)?;
+        spill_rewind(fs.spill.cast(), part)?;
         let mut buf = crate::distinct::exports::SpillReadBuf::new();
         let mut cap = 256usize;
         let mut tab: Vec<Option<MergeRec>> = vec![None; cap];
@@ -337,7 +334,7 @@ pub(crate) unsafe fn fused_spill_finish_part(
         }
         if !overflow {
             fs.sync_budget((cap as u64) * 40 + arena_bytes);
-            sift_rs_spill_drop_part(fs.spill, part);
+            sift_rs_spill_drop_part(fs.spill.cast(), part);
             for item in tab.into_iter().flatten() {
                 fs.emits.push(PendingEmit {
                     gkey: item.gkey,
@@ -346,7 +343,7 @@ pub(crate) unsafe fn fused_spill_finish_part(
             }
         } else {
             drop(tab);
-            spill_rewind(fs.spill, part)?;
+            spill_rewind(fs.spill.cast(), part)?;
             let mut sort_raw = ptr::null_mut();
             host_result!(sift_rs_bsort_begin_raw(
                 fs.cx.cast(),
@@ -381,7 +378,7 @@ pub(crate) unsafe fn fused_spill_finish_part(
                     scratch.len() as u32
                 ))?;
             }
-            sift_rs_spill_drop_part(fs.spill, part);
+            sift_rs_spill_drop_part(fs.spill.cast(), part);
             host_result!(sift_rs_bsort_finish(sort.0))?;
             let mut cur_key: Option<(u64, u64)> = None;
             let mut run_groups: Vec<(Vec<u8>, u64)> = Vec::new();
@@ -423,13 +420,13 @@ pub(crate) unsafe fn fused_spill_finish_part(
     }
 }
 pub unsafe fn sift_rs_fused_spill_next_emit(
-    p: *mut c_void,
-    prefix_out: &mut *const u8,
-    plen_out: &mut u32,
-    mask_out: &mut u64,
+    p: *mut RsFusedSpill,
+    prefix_out: *mut *const u8,
+    plen_out: *mut u32,
+    mask_out: *mut u64,
 ) -> bool {
     unsafe {
-        let fs = &mut *p.cast::<RsFusedSpill>();
+        let fs = &mut *p;
         if fs.emit_pos >= fs.emits.len() {
             return false;
         }
@@ -449,7 +446,7 @@ pub unsafe fn sift_rs_fused_spill_next_emit(
     }
 }
 pub unsafe fn sift_rs_fused_spill_stats(
-    p: *const c_void,
+    p: *const RsFusedSpill,
     records: *mut u64,
     bytes: *mut u64,
     passes: *mut u64,
@@ -459,7 +456,7 @@ pub unsafe fn sift_rs_fused_spill_stats(
         if p.is_null() {
             return;
         }
-        let fs = &*p.cast::<RsFusedSpill>();
+        let fs = &*p;
         if !records.is_null() {
             *records += fs.spilled_records;
         }

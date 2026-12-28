@@ -19,7 +19,7 @@ use sift_pg_agg_abi::agg::SIFT_AGG_MAX_KEYS;
 use sift_planner::join::batch_agg::{bagg_classify_agg_packed, bagg_plan_costs, bagg_plan_gate_ok};
 pub const BAGG_MAX_KEYS: usize = SIFT_AGG_MAX_KEYS;
 pub const BAGG_MAX_AGGS: usize = 64;
-fn plan_has_sift(p: *mut c_void) -> Result<bool, SiftError> {
+fn plan_has_sift(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if p.is_null() {
         return Ok(false);
     }
@@ -38,11 +38,16 @@ fn plan_has_sift(p: *mut c_void) -> Result<bool, SiftError> {
             }
         }
     }
-    Ok((tag == 10 && plan_has_sift(p3[3] as usize as *mut c_void)?)
-        || plan_has_sift(p0[3] as usize as *mut c_void)?
-        || plan_has_sift(p1[0] as usize as *mut c_void)?)
+    Ok(
+        (tag == 10 && plan_has_sift(p3[3] as usize as *mut sift_abi::PgNode)?)
+            || plan_has_sift(p0[3] as usize as *mut sift_abi::PgNode)?
+            || plan_has_sift(p1[0] as usize as *mut sift_abi::PgNode)?,
+    )
 }
-fn cte_touches_sift(root: *mut c_void, rte: *mut c_void) -> Result<bool, SiftError> {
+fn cte_touches_sift(
+    root: *mut sift_abi::PgNode,
+    rte: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     let rte0 = join_host::complex::tail::rte_info(rte)?;
     let rte1 = join_host::complex::tail::rte_subquery_node(rte)?;
     let mut cur = root;
@@ -50,14 +55,14 @@ fn cte_touches_sift(root: *mut c_void, rte: *mut c_void) -> Result<bool, SiftErr
         if cur.is_null() {
             break;
         }
-        cur = join_host::structs::planner(cur)?[1] as usize as *mut c_void;
+        cur = join_host::structs::planner(cur)?[1] as usize as *mut sift_abi::PgNode;
     }
     if cur.is_null() {
         return Ok(false);
     }
     let parse = join_host::structs::planner(cur)?[0];
     let ctes = join_host::structs::query_tree(parse)?[0];
-    let pids = join_host::structs::planner_params(cur)?[3] as usize as *mut c_void;
+    let pids = join_host::structs::planner_params(cur)?[3] as usize as *mut sift_abi::PgNode;
     let subplans = join_host::complex::tail::planned_subplans(root)?.1;
     let nsub = list_len(subplans.cast())?;
     let npids = list_len(pids.cast())?;
@@ -71,16 +76,16 @@ fn cte_touches_sift(root: *mut c_void, rte: *mut c_void) -> Result<bool, SiftErr
     }
     Ok(false)
 }
-fn unwrap_path(p: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn unwrap_path(p: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let tag = (join_host::complex::tail::path_info(p)?[0] & 0xff) as u32;
     if matches!(tag, 24 | 19 | 18 | 8 | 15) {
-        return join_host::subpath(p, 2).map(|v| v[0] as usize as *mut c_void);
+        return join_host::subpath(p, 2).map(|v| v[0] as usize as *mut sift_abi::PgNode);
     }
     Ok(ptr::null_mut())
 }
 pub fn path_has_sift(
-    root: *mut c_void,
-    p: *mut c_void,
+    root: *mut sift_abi::PgNode,
+    p: *mut sift_abi::PgNode,
     allow_base_rel: bool,
 ) -> Result<bool, SiftError> {
     if p.is_null() || root.is_null() {
@@ -97,20 +102,20 @@ pub fn path_has_sift(
     }
     if tag == 14 {
         let sr = if p0[2] != 0 {
-            let s = join_host::structs::relation_subquery(p0[2] as usize as *mut c_void)?[0]
-                as usize as *mut c_void;
+            let s = join_host::structs::relation_subquery(p0[2] as usize as *mut sift_abi::PgNode)?
+                [0] as usize as *mut sift_abi::PgNode;
             if !s.is_null() { s } else { root }
         } else {
             root
         };
         return path_has_sift(
             sr,
-            join_host::complex::tail::path_children(p)?[0] as usize as *mut c_void,
+            join_host::complex::tail::path_children(p)?[0] as usize as *mut sift_abi::PgNode,
             allow_base_rel,
         );
     }
     if tag == 5 || tag == 6 {
-        let subs = join_host::complex::tail::path_children(p)?[0] as usize as *mut c_void;
+        let subs = join_host::complex::tail::path_children(p)?[0] as usize as *mut sift_abi::PgNode;
         for i in 0..list_len(subs.cast())? {
             if path_has_sift(root, list_nth(subs.cast(), i)?.cast(), allow_base_rel)? {
                 return Ok(true);
@@ -120,23 +125,28 @@ pub fn path_has_sift(
     }
     if matches!(tag, 2..=4) {
         let jp = join_host::structs::tail::join_path(p)?;
-        return Ok(
-            path_has_sift(root, jp[2] as usize as *mut c_void, allow_base_rel)?
-                || path_has_sift(root, jp[3] as usize as *mut c_void, allow_base_rel)?,
-        );
+        return Ok(path_has_sift(
+            root,
+            jp[2] as usize as *mut sift_abi::PgNode,
+            allow_base_rel,
+        )? || path_has_sift(
+            root,
+            jp[3] as usize as *mut sift_abi::PgNode,
+            allow_base_rel,
+        )?);
     }
     if p0[2] != 0 {
-        let r0 = join_host::structs::relation(p0[2] as usize as *mut c_void)?[0];
+        let r0 = join_host::structs::relation(p0[2] as usize as *mut sift_abi::PgNode)?[0];
         let rti = (r0 >> 32) as u32;
         let parse = join_host::structs::planner(root)?[0];
-        let rtable = join_host::structs::query_flags(parse)?[1] as usize as *mut c_void;
+        let rtable = join_host::structs::query_flags(parse)?[1] as usize as *mut sift_abi::PgNode;
         if (r0 & 0xff) == 0 && rti > 0 && (rti as usize) <= list_len(rtable.cast())? {
             let sr = join_host::structs::planner_relation(root, u64::from(rti))?[1];
             let rte = if !sr.is_null() {
                 sr
             } else {
                 join_host::complex::tail::rte_by_index(rtable, u64::from(rti))?.1 as usize
-                    as *mut c_void
+                    as *mut sift_abi::PgNode
             };
             if !rte.is_null() {
                 let rk = (join_host::complex::tail::rte_info(rte)?.0 & 0xff) as u32;
@@ -146,7 +156,7 @@ pub fn path_has_sift(
                 if allow_base_rel && rk == 0 {
                     return join_rels_have_index(
                         root.cast(),
-                        bms_singleton(rti)? as usize as *mut c_void,
+                        bms_singleton(rti)? as usize as *mut sift_abi::PgNode,
                     );
                 }
             }
@@ -154,7 +164,11 @@ pub fn path_has_sift(
     }
     Ok(false)
 }
-pub fn sift_agg_path_has_sift_op(root: *mut sift_abi::HostPlannerInfo, p: *const c_void) -> bool {
+pub extern "C" fn sift_agg_path_has_sift_op(
+    root: *mut sift_abi::HostPlannerInfo,
+    p: *const sift_abi::handles::Path,
+) -> bool {
+    let p: *const sift_abi::PgNode = p.cast();
     pg_call_ret(false, || path_has_sift((root).cast(), p.cast_mut(), false))
 }
 #[repr(C)]
@@ -163,21 +177,22 @@ struct VarCheck {
     target: u64,
     ok: bool,
 }
-pub fn cb_walk_vars_in_target(ctx: *mut c_void, n: u64) -> Result<bool, SiftError> {
+pub fn cb_walk_vars_in_target(ctx: *mut sift_abi::PgNode, n: u64) -> Result<bool, SiftError> {
     let vc = unsafe { &mut *ctx.cast::<VarCheck>() };
     if n == 0 || !vc.ok {
         return Ok(false);
     }
-    let exprs = join_host::pathtarget_exprs(vc.target as usize as *mut c_void)?;
+    let exprs = join_host::pathtarget_exprs(vc.target as usize as *mut sift_abi::PgNode)?;
     if list_member(exprs, n)? {
         return Ok(false);
     }
-    let tag = pg_node_tag(n as usize as *mut c_void)?;
+    let tag = pg_node_tag(n as usize as *mut sift_abi::PgNode)?;
     let is_exec_param =
         tag == 3 && (join_host::structs::parameter(n, ptr::null_mut())?[0] & 0xffff_ffff) == 1;
     if matches!(tag, 1 | 11 | 8 | 12 | 13 | 10) || is_exec_param {
-        vc.ok &=
-            tag == 1 && pg_var_info(n as usize as *mut c_void)?.3 == 0 && target_has(vc.target, n)?;
+        vc.ok &= tag == 1
+            && pg_var_info(n as usize as *mut sift_abi::PgNode)?.3 == 0
+            && target_has(vc.target, n)?;
         return Ok(false);
     }
     Ok(join_host::mutate(n, ptr::from_mut(vc).cast(), 1, &[])?[0] != 0)
@@ -196,14 +211,14 @@ fn expr_resolvable(target: u64, n: u64) -> Result<bool, SiftError> {
         target,
         ok: true,
     };
-    cb_walk_vars_in_target((&raw mut vc).cast::<c_void>(), n)?;
+    cb_walk_vars_in_target((&raw mut vc).cast::<c_void>().cast(), n)?;
     Ok(vc.ok)
 }
 struct BaggPlanItem {
     kind: u32,
-    aggref: *mut c_void,
-    arg: *mut c_void,
-    filter: *mut c_void,
+    aggref: *mut sift_abi::PgNode,
+    arg: *mut sift_abi::PgNode,
+    filter: *mut sift_abi::PgNode,
     arg_typid: u32,
     restype: u32,
     is_gen: bool,
@@ -217,19 +232,19 @@ struct BaggPlan {
     ok: bool,
     keys_pass: bool,
 }
-pub fn cb_walk_collect_aggs(ctx: *mut c_void, n: u64) -> Result<bool, SiftError> {
+pub fn cb_walk_collect_aggs(ctx: *mut sift_abi::PgNode, n: u64) -> Result<bool, SiftError> {
     let bp = unsafe { &mut *ctx.cast::<BaggPlan>() };
     if n == 0 || !bp.ok {
         return Ok(false);
     }
-    let tag = pg_node_tag(n as usize as *mut c_void)?;
+    let tag = pg_node_tag(n as usize as *mut sift_abi::PgNode)?;
     if bp.keys_pass {
         if tag == 12 {
             return Ok(false);
         }
         for i in 0..list_len(bp.keys as usize as *mut sift_abi::PgList)? {
             if pg_equal(
-                n as usize as *mut c_void,
+                n as usize as *mut sift_abi::PgNode,
                 list_nth(bp.keys as usize as *mut sift_abi::PgList, i)?.cast(),
             )? {
                 return Ok(false);
@@ -243,11 +258,11 @@ pub fn cb_walk_collect_aggs(ctx: *mut c_void, n: u64) -> Result<bool, SiftError>
     }
     if tag == 12 {
         for it in &bp.aggs {
-            if pg_equal(it.aggref, n as usize as *mut c_void)? {
+            if pg_equal(it.aggref, n as usize as *mut sift_abi::PgNode)? {
                 return Ok(false);
             }
         }
-        let ag = join_host::complex::aggregate_properties(n as usize as *mut c_void)?;
+        let ag = join_host::complex::aggregate_properties(n as usize as *mut sift_abi::PgNode)?;
         let flags0 = ag.0;
         let pkind = ((flags0 >> 8) & 0xff) as u32;
         let agglevelsup = ((flags0 >> 16) & 0xffff) as u32;
@@ -257,7 +272,7 @@ pub fn cb_walk_collect_aggs(ctx: *mut c_void, n: u64) -> Result<bool, SiftError>
         let restype = ag.3 as u32;
         let incoll = (ag.3 >> 32) as u32;
         let (atyp, acoll) = if arg != 0 {
-            let e = pg_expr_type_mod_coll(arg as usize as *mut c_void)?;
+            let e = pg_expr_type_mod_coll(arg as usize as *mut sift_abi::PgNode)?;
             (e.0, e.2)
         } else {
             (0, 0)
@@ -289,13 +304,13 @@ pub fn cb_walk_collect_aggs(ctx: *mut c_void, n: u64) -> Result<bool, SiftError>
         } else {
             bp.aggs.push(BaggPlanItem {
                 kind: res.kind,
-                aggref: n as usize as *mut c_void,
+                aggref: n as usize as *mut sift_abi::PgNode,
                 arg: if pkind == SAGG_COUNT_STAR {
-                    ptr::null_mut::<c_void>()
+                    ptr::null_mut::<sift_abi::PgNode>().cast()
                 } else {
-                    arg as usize as *mut c_void
+                    arg as usize as *mut sift_abi::PgNode
                 },
-                filter: filter as usize as *mut c_void,
+                filter: filter as usize as *mut sift_abi::PgNode,
                 arg_typid: res.arg_typid,
                 restype,
                 is_gen: res.is_gen,
@@ -314,16 +329,21 @@ struct RemapOuterCtx {
     hdr: ExprCbHeader,
     tlist: u64,
 }
-pub fn cb_mutate_remap_outer(ctx: *mut c_void, n: u64) -> Result<u64, SiftError> {
+pub fn cb_mutate_remap_outer(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u64, SiftError> {
     if n == 0 {
         return Ok(0);
     }
     let c = unsafe { &*ctx.cast::<RemapOuterCtx>() };
     for i in 0..list_len(c.tlist as usize as *mut sift_abi::PgList)? {
         let te = list_nth(c.tlist as usize as *mut sift_abi::PgList, i)?.cast::<c_void>();
-        let ti = join_host::structs::target(te)?;
-        if ti[2] == 0 && pg_equal(ti[0] as usize as *mut c_void, n as usize as *mut c_void)? {
-            let (ty, tm, co) = pg_expr_type_mod_coll(ti[0] as usize as *mut c_void)?;
+        let ti = join_host::structs::target(te.cast())?;
+        if ti[2] == 0
+            && pg_equal(
+                ti[0] as usize as *mut sift_abi::PgNode,
+                n as usize as *mut sift_abi::PgNode,
+            )?
+        {
+            let (ty, tm, co) = pg_expr_type_mod_coll(ti[0] as usize as *mut sift_abi::PgNode)?;
             return join_host::complex::make_var(
                 u64::from(OUTER_VAR),
                 ti[1],
@@ -334,10 +354,10 @@ pub fn cb_mutate_remap_outer(ctx: *mut c_void, n: u64) -> Result<u64, SiftError>
             .map(|v| v[0]);
         }
     }
-    if pg_node_tag(n as usize as *mut c_void)? == 1 {
+    if pg_node_tag(n as usize as *mut sift_abi::PgNode)? == 1 {
         let resno = child_resno(c.tlist, n)?;
         if resno > 0 {
-            let (_, _, ty, _, tm, co, _) = pg_var_info(n as usize as *mut c_void)?;
+            let (_, _, ty, _, tm, co, _) = pg_var_info(n as usize as *mut sift_abi::PgNode)?;
             return join_host::complex::make_var(
                 u64::from(OUTER_VAR),
                 resno as u64,
@@ -367,15 +387,15 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             output_rel.cast::<c_void>(),
             extra,
         );
-        let in_path = join_host::structs::relation_paths(in_r)?[2];
+        let in_path = join_host::structs::relation_paths(in_r.cast())?[2];
         if in_path == 0 {
             return Ok(());
         }
-        let out2 = join_host::structs::relation_paths(out_r)?;
+        let out2 = join_host::structs::relation_paths(out_r.cast())?;
         let mut has_native = false;
         for &pl in &[
-            out2[0] as usize as *mut c_void,
-            out2[1] as usize as *mut c_void,
+            out2[0] as usize as *mut sift_abi::PgNode,
+            out2[1] as usize as *mut sift_abi::PgNode,
         ] {
             if has_native {
                 break;
@@ -383,7 +403,7 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             for i in 0..list_len(pl.cast())? {
                 let mut q = list_nth(pl.cast(), i)?.cast::<c_void>();
                 while !q.is_null() {
-                    let tag = (join_host::complex::tail::path_info(q)?[0] & 0xff) as u32;
+                    let tag = (join_host::complex::tail::path_info(q.cast())?[0] & 0xff) as u32;
                     if tag == 13 {
                         break;
                     }
@@ -391,37 +411,42 @@ pub extern "C" fn sift_agg_batch_agg_paths(
                         q = ptr::null_mut();
                         break;
                     }
-                    q = unwrap_path(q)?;
+                    q = unwrap_path(q.cast())?.cast();
                 }
-                if !q.is_null() && (join_host::ext::tail::custom_path(q)?[0] & 32) != 0 {
+                if !q.is_null() && (join_host::ext::tail::custom_path(q.cast())?[0] & 32) != 0 {
                     has_native = true;
                     break;
                 }
             }
         }
-        let gexprs = join_host::ext::group_exprs_of(r)?;
+        let gexprs = join_host::ext::group_exprs_of(r.cast())?;
         let gucs = pg_cost_gucs()?;
-        let r0 = join_host::structs::planner(r)?;
+        let r0 = join_host::structs::planner(r.cast())?;
         let q0 = join_host::structs::query_flags(r0[0])?;
         let q1 = join_host::structs::query_clauses(r0[0])?;
-        let in0 = join_host::structs::relation(in_r)?;
+        let in0 = join_host::structs::relation(in_r.cast())?;
         let is_base_rel = (in0[0] & 0xff) == 0
-            && (join_host::complex::tail::planner_rte_info(r, in0[0] >> 32)?.0 & 0xff) == 0;
+            && (join_host::complex::tail::planner_rte_info(r.cast(), in0[0] >> 32)?.0 & 0xff) == 0;
         let fail = u32::from(!gucs.sift_enable_agg)
             | (u32::from(gucs.sift_planning_without_sift_agg) << 1)
             | (u32::from((q0[0] & 0xff) != 1) << 2)
             | (u32::from(q1[3] != 0) << 3)
-            | (u32::from(join_host::ext::query_has_rls_root(r)? != 0) << 4)
+            | (u32::from(join_host::ext::query_has_rls_root(r.cast())? != 0) << 4)
             | (u32::from(((r0[3] >> 2) & 1) != 0) << 5)
             | (u32::from(((q0[0] >> 14) & 1) != 0) << 6)
             | (u32::from(((q0[0] >> 9) & 1) != 0) << 7)
             | (u32::from(
-                join_host::complex::tail::path_info(in_path as usize as *mut c_void)?[3] != 0,
+                join_host::complex::tail::path_info(in_path as usize as *mut sift_abi::PgNode)?[3]
+                    != 0,
             ) << 8)
             | (u32::from(is_base_rel) << 9)
-            | (u32::from(!path_has_sift(r, in_path as usize as *mut c_void, false)?) << 10)
+            | (u32::from(!path_has_sift(
+                r.cast(),
+                in_path as usize as *mut sift_abi::PgNode,
+                false,
+            )?) << 10)
             | (u32::from(has_native) << 11);
-        let in_pt = join_host::structs::tail::path_keys(in_path as usize as *mut c_void)?;
+        let in_pt = join_host::structs::tail::path_keys(in_path as usize as *mut sift_abi::PgNode)?;
         let in_ncols = list_len(in_pt[1] as usize as *mut sift_abi::PgList)? as i32;
         if !bagg_plan_gate_ok(
             fail,
@@ -447,20 +472,20 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             if !expr_resolvable(bp.in_pt, k as usize as u64)? {
                 return Ok(());
             }
-            bp.keys = list_append(bp.keys, pg_copy_object(k)?)?;
+            bp.keys = list_append(bp.keys, pg_copy_object(k.cast())?)?;
         }
         let having = if !ex.is_null() {
-            join_host::grouppathextradata_havingqual(ex)?
+            join_host::grouppathextradata_havingqual(ex.cast())?
         } else {
             0
         };
-        let out_exprs = join_host::structs::relation(out_r)?[3];
+        let out_exprs = join_host::structs::relation(out_r.cast())?[3];
         for pass in 0..2 {
             bp.keys_pass = pass == 1;
             let bpp = (&raw mut bp).cast::<c_void>();
-            cb_walk_collect_aggs(bpp, out_exprs)?;
+            cb_walk_collect_aggs(bpp.cast(), out_exprs)?;
             if having != 0 {
-                cb_walk_collect_aggs(bpp, having)?;
+                cb_walk_collect_aggs(bpp.cast(), having)?;
             }
             if !bp.ok || (pass == 0 && bp.keys == 0 && bp.aggs.is_empty()) {
                 return Ok(());
@@ -492,11 +517,11 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             ])?;
             agg_items = list_append(agg_items, u64_p(item))?;
         }
-        let ip1 = join_host::structs::tail::path_costs(in_path as usize as *mut c_void)?;
+        let ip1 = join_host::structs::tail::path_costs(in_path as usize as *mut sift_abi::PgNode)?;
         let in_rows = f64::from_bits(ip1[0]);
         let groups = f64::from_bits(join_host::estimate_groups(
-            r,
-            bp.keys as usize as *mut c_void,
+            r.cast(),
+            bp.keys as usize as *mut sift_abi::PgNode,
             ip1[0],
         )?);
         let (startup, total) = bagg_plan_costs(sift_planner::join::batch_agg::BaggPlanCostsArgs {
@@ -514,11 +539,11 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             scan_tlist,
             bp.keys,
             agg_items,
-            pg_copy_object(having as usize as *mut c_void)?,
+            pg_copy_object(having as usize as *mut sift_abi::PgNode)?,
         ])?;
         let cpaths = list_make_ptrs(&[in_path])?;
         let cp = join_host::complex::tail::custom_path_for_dimension(
-            out_r,
+            out_r.cast(),
             startup.to_bits(),
             total.to_bits(),
             groups.to_bits(),
@@ -526,20 +551,20 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             cpaths,
             (ip1[3] >> 32) as i32 as i64 as u64,
         )?;
-        join_host::add_path(out_r, cp)?;
+        join_host::add_path(out_r.cast(), cp)?;
         Ok(())
     });
 }
 pub fn bagg_plan_path(
-    _root: *mut c_void,
-    _rel: *mut c_void,
-    best: *mut c_void,
-    tlist: *mut c_void,
-    _clauses: *mut c_void,
-    custom_plans: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    _root: *mut sift_abi::PgNode,
+    _rel: *mut sift_abi::PgNode,
+    best: *mut sift_abi::PgNode,
+    tlist: *mut sift_abi::PgNode,
+    _clauses: *mut sift_abi::PgNode,
+    custom_plans: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let cp = join_host::ext::tail::custom_path(best)?;
-    let priv_l = cp[2] as usize as *mut c_void;
+    let priv_l = cp[2] as usize as *mut sift_abi::PgNode;
     let ctlist = join_host::structs::tail::plan(list_nth(custom_plans.cast(), 0)?.cast())?[1];
     let mut rctx = RemapOuterCtx {
         hdr: ExprCbHeader {
@@ -552,14 +577,14 @@ pub fn bagg_plan_path(
     let keys_in = list_nth(priv_l.cast(), 1)?.cast::<c_void>();
     for i in 0..list_len(keys_in.cast())? {
         let k = list_nth(keys_in.cast(), i)?.cast::<c_void>();
-        let m = cb_mutate_remap_outer(rp, pg_copy_object(k)?)?;
-        let dres = if m != 0 && pg_node_tag(m as usize as *mut c_void)? == 1 {
-            let v = pg_var_info(m as usize as *mut c_void)?;
+        let m = cb_mutate_remap_outer(rp.cast(), pg_copy_object(k.cast())?)?;
+        let dres = if m != 0 && pg_node_tag(m as usize as *mut sift_abi::PgNode)? == 1 {
+            let v = pg_var_info(m as usize as *mut sift_abi::PgNode)?;
             if v.0 == OUTER_VAR { i32::from(v.1) } else { 0 }
         } else {
             0
         };
-        let coll = pg_expr_type_mod_coll(k)?.2;
+        let coll = pg_expr_type_mod_coll(k.cast())?.2;
         let entry = list_make_ptrs(&[
             join_host::make_integer(i64::from(dres) as u64)?,
             join_host::make_integer(u64::from(coll))?,
@@ -572,8 +597,10 @@ pub fn bagg_plan_path(
     for i in 0..list_len(aggs_in.cast())? {
         let item = list_nth(aggs_in.cast(), i)?.cast::<c_void>();
         let meta = list_nth(item.cast(), 0)?.cast::<c_void>();
-        let marg = cb_mutate_remap_outer(rp, pg_copy_object(list_nth(item.cast(), 1)?.cast())?)?;
-        let mfilt = cb_mutate_remap_outer(rp, pg_copy_object(list_nth(item.cast(), 2)?.cast())?)?;
+        let marg =
+            cb_mutate_remap_outer(rp.cast(), pg_copy_object(list_nth(item.cast(), 1)?.cast())?)?;
+        let mfilt =
+            cb_mutate_remap_outer(rp.cast(), pg_copy_object(list_nth(item.cast(), 2)?.cast())?)?;
         let gref = if list_nth_int(meta.cast(), 3)? != 0 {
             join_host::complex::copy(
                 list_nth(item.cast(), 3)?.cast(),
@@ -581,10 +608,10 @@ pub fn bagg_plan_path(
                 list_nth_int(meta.cast(), 1)? as u32 as u64,
             )?
         } else {
-            ptr::null_mut::<c_void>()
+            ptr::null_mut::<sift_abi::PgNode>().cast()
         };
-        let dres = if marg != 0 && pg_node_tag(marg as usize as *mut c_void)? == 1 {
-            let v = pg_var_info(marg as usize as *mut c_void)?;
+        let dres = if marg != 0 && pg_node_tag(marg as usize as *mut sift_abi::PgNode)? == 1 {
+            let v = pg_var_info(marg as usize as *mut sift_abi::PgNode)?;
             if v.0 == OUTER_VAR { i32::from(v.1) } else { 0 }
         } else {
             0

@@ -3,8 +3,7 @@ use crate::abi::pg_leaves::{
     c_try, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small,
     mcxt_switch, pwt_pg_entry,
 };
-use crate::abi::pg_sys::proc_exit_inprogress;
-use crate::abi::pg_sys::repalloc;
+use crate::abi::pg_sys::{proc_exit_inprogress, repalloc};
 use crate::abi::vec::CSiftBatchSel;
 use crate::par::group::CSiftRadixOut;
 use crate::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec};
@@ -13,9 +12,9 @@ use crate::par::wordsink::{
     sift_rs_par_words_drop, sift_rs_par_words_halted, sift_rs_par_words_new, sift_rs_par_words_out,
     sift_rs_par_words_refused, sift_rs_par_words_reset, sift_rs_par_words_sink,
 };
-use crate::pg::externs::InterruptPending;
-use crate::pg::externs::{IsTransactionState, sift_rs_owned_drop};
-use crate::pg::externs::{MemoryContextReset, pfree};
+use crate::pg::externs::{
+    InterruptPending, IsTransactionState, MemoryContextReset, pfree, sift_rs_owned_drop,
+};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::set::{
     sift_rs_spill_create, sift_rs_spill_drop, sift_rs_spill_drop_mem, sift_rs_spill_drop_part,
@@ -33,6 +32,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
+use sift_abi::handles::{SiftAggInput, SiftAggVexpr, SiftParGroupBatch, SiftParWordShape};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_ARENA_ALIGN, SIFT_PAR_MAX_THREADS};
@@ -57,14 +57,14 @@ fn check_interrupts() -> Result<(), SiftError> {
 pub struct CSiftSpillSet {
     pub cx: *mut HostMemCtx,
     pub own: *mut c_void,
-    pub rs: *mut c_void,
+    pub rs: *mut crate::spill::set::RsSpillSet,
 }
 unsafe extern "C" fn spill_drop_cb(p: *mut c_void) {
     unsafe {
         if IsTransactionState() && !proc_exit_inprogress {
-            sift_rs_spill_drop(p);
+            sift_rs_spill_drop(p.cast());
         } else {
-            sift_rs_spill_drop_mem(p);
+            sift_rs_spill_drop_mem(p.cast());
         }
     }
 }
@@ -78,7 +78,7 @@ pub unsafe extern "C" fn sift_spill_create(cx: *mut HostMemCtx, nparts: u32) -> 
             let s = mcxt_alloc0(cx, size_of::<CSiftSpillSet>())?.cast::<CSiftSpillSet>();
             (*s).cx = cx;
             (*s).rs = sift_rs_spill_create(cx, nparts);
-            (*s).own = c_try(|| sift_rs_own(cx, (*s).rs, spill_drop_cb))?;
+            (*s).own = c_try(|| sift_rs_own(cx, (*s).rs.cast(), spill_drop_cb))?;
             Ok(s)
         })
     }
@@ -113,7 +113,7 @@ pub unsafe extern "C" fn sift_spill_free(s: *mut CSiftSpillSet) {
     unsafe {
         pwt_pg_entry(|| {
             c_try(|| {
-                sift_rs_owned_drop((*s).own);
+                sift_rs_owned_drop((*s).own.cast());
                 pfree(s.cast());
             })
         });
@@ -127,7 +127,7 @@ pub struct CSiftWinCarry {
     pub rs: *mut c_void,
 }
 pub unsafe extern "C" fn sift_win_carry_put(c: *mut CSiftWinCarry, b: *const CSiftAggBatch) {
-    unsafe { sift_rs_win_carry_put((*c).rs, b) };
+    unsafe { sift_rs_win_carry_put((*c).rs.cast(), b) };
 }
 pub unsafe fn sift_win_carry_take(
     c: *mut CSiftWinCarry,
@@ -135,13 +135,13 @@ pub unsafe fn sift_win_carry_take(
     v: *mut u64,
     n: *mut bool,
 ) -> bool {
-    unsafe { sift_rs_win_carry_take((*c).rs, tag, v.cast(), n) }
+    unsafe { sift_rs_win_carry_take((*c).rs.cast(), tag, v.cast(), n) }
 }
 pub unsafe fn sift_win_carry_free(c: *mut CSiftWinCarry) {
     unsafe {
         pwt_pg_entry(|| {
             c_try(|| {
-                sift_rs_owned_drop((*c).own);
+                sift_rs_owned_drop((*c).own.cast());
                 pfree(c.cast());
             })
         });
@@ -156,16 +156,16 @@ pub struct CSiftWinx {
     own: *mut c_void,
     rs: *mut c_void,
     next: Option<WinxNextFn>,
-    src: *mut c_void,
+    src: *mut u8,
     emit: Option<WinxEmitFn>,
     emit_arg: *mut c_void,
 }
 unsafe extern "C" fn winx_drop_cb(p: *mut c_void) {
     unsafe {
         if IsTransactionState() && !proc_exit_inprogress {
-            sift_rs_winx_drop(p);
+            sift_rs_winx_drop(p.cast());
         } else {
-            sift_rs_winx_drop_mem(p);
+            sift_rs_winx_drop_mem(p.cast());
         }
     }
 }
@@ -173,7 +173,7 @@ pub unsafe fn sift_winx_create(
     cx: *mut HostMemCtx,
     spec: &CSiftWinxSpec,
     next: Option<WinxNextFn>,
-    src: *mut c_void,
+    src: *mut u8,
     emit: Option<WinxEmitFn>,
     emit_arg: *mut c_void,
 ) -> *mut CSiftWinx {
@@ -209,7 +209,7 @@ pub unsafe fn sift_winx_step(w: *mut CSiftWinx) -> bool {
                         state.pos = 0;
                         check_interrupts()?;
                         state.eof = match (*w).next {
-                            Some(next) => !c_try(|| next((*w).src, &mut state.batch))?,
+                            Some(next) => !c_try(|| next((*w).src.cast(), &mut state.batch))?,
                             None => true,
                         };
                     }
@@ -226,7 +226,7 @@ pub unsafe fn sift_winx_free(w: *mut CSiftWinx) {
     unsafe {
         pwt_pg_entry(|| {
             c_try(|| {
-                sift_rs_owned_drop((*w).own);
+                sift_rs_owned_drop((*w).own.cast());
                 pfree(w.cast());
             })
         });
@@ -241,20 +241,20 @@ pub struct CSiftParWords {
 }
 pub unsafe extern "C" fn sift_par_words_new(
     cx: *mut HostMemCtx,
-    sh: *const c_void,
+    sh: *const SiftParWordShape,
     cap: u32,
 ) -> *mut CSiftParWords {
     unsafe {
         pwt_pg_entry(|| {
             let w = mcxt_alloc0(cx, size_of::<CSiftParWords>())?.cast::<CSiftParWords>();
-            (*w).rs = sift_rs_par_words_new(sh, cap);
+            (*w).rs = sift_rs_par_words_new(sh.cast(), cap);
             (*w).own = c_try(|| sift_rs_own(cx, (*w).rs, sift_rs_par_words_drop))?;
             Ok(w)
         })
     }
 }
 pub unsafe extern "C" fn sift_par_words_reset(w: *mut CSiftParWords) {
-    unsafe { sift_rs_par_words_reset((*w).rs) };
+    unsafe { sift_rs_par_words_reset((*w).rs.cast()) };
 }
 pub unsafe extern "C" fn sift_par_words_sink(
     arg: *mut c_void,
@@ -262,16 +262,16 @@ pub unsafe extern "C" fn sift_par_words_sink(
     kv: *const *mut CSiftVec,
     av: *const *mut CSiftVec,
 ) {
-    unsafe { sift_rs_par_words_sink((*arg.cast::<CSiftParWords>()).rs, bs, kv, av) };
+    unsafe { sift_rs_par_words_sink((*arg.cast::<CSiftParWords>()).rs.cast(), bs, kv, av) };
 }
 pub unsafe fn sift_par_words_halted(w: *const CSiftParWords) -> bool {
-    unsafe { sift_rs_par_words_halted((*w).rs) }
+    unsafe { sift_rs_par_words_halted((*w).rs.cast()) }
 }
 pub unsafe fn sift_par_words_refused(w: *const CSiftParWords, err: *mut c_void) -> bool {
-    unsafe { sift_rs_par_words_refused((*w).rs, err) }
+    unsafe { sift_rs_par_words_refused((*w).rs.cast(), err) }
 }
-pub unsafe extern "C" fn sift_par_words_out(w: *const CSiftParWords, out: *mut c_void) {
-    unsafe { sift_rs_par_words_out((*w).rs, out) };
+pub unsafe extern "C" fn sift_par_words_out(w: *const CSiftParWords, out: *mut SiftParGroupBatch) {
+    unsafe { sift_rs_par_words_out((*w).rs.cast(), out.cast()) };
 }
 /* ---- SiftAggGSink ---- */
 #[repr(C)]
@@ -302,7 +302,7 @@ pub unsafe extern "C" fn sift_agg_gsink_new(
             for t in 0..(nthreads as usize) {
                 let st = mcxt_alloc_aligned(cx, size_of::<GSinkStream>(), SIFT_ARENA_ALIGN, false)?
                     .cast::<GSinkStream>();
-                (*st).arena = c_try(|| sift_arena_create(cx.cast(), bytes))?.cast();
+                (*st).arena = c_try(|| sift_arena_create(cx, bytes))?.cast();
                 sift_radix_init((&raw mut (*st).out).cast(), (*st).arena.cast());
                 (*k).s[t] = st;
             }
@@ -326,7 +326,7 @@ pub unsafe extern "C" fn sift_agg_gsink_full(k: *const CSiftAggGSink) -> bool {
 }
 pub unsafe fn sift_agg_gsink_records(k: *const CSiftAggGSink) -> u64 {
     unsafe {
-        let mut outs = [ptr::null::<c_void>(); SIFT_PAR_MAX_THREADS];
+        let mut outs = [ptr::null(); SIFT_PAR_MAX_THREADS];
         for t in 0..((*k).nthreads as usize) {
             outs[t] = (&raw const (*(*k).s[t]).out).cast();
         }
@@ -378,18 +378,18 @@ pub unsafe extern "C" fn sift_agg_gsink_drain(
 use crate::group::abi::CSiftTextArena;
 pub unsafe extern "C" fn sift_tarena_resize(
     ar: *mut CSiftTextArena,
-    p: *mut c_void,
+    p: *mut u8,
     room: usize,
     need: usize,
-) -> *mut c_void {
+) -> *mut u8 {
     unsafe { pwt_pg_entry(|| resize_text(&mut *ar, p, room, need)) }
 }
 pub(crate) unsafe fn resize_text(
     ar: &mut CSiftTextArena,
-    p: *mut c_void,
+    p: *mut u8,
     room: usize,
     need: usize,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut u8, SiftError> {
     unsafe {
         ar.cap = (*ar)
             .cap
@@ -405,7 +405,7 @@ pub(crate) unsafe fn resize_text(
         if ar.chunks.is_null() {
             ar.chunks = mcxt_create_small(ar.cx, c"Sift aggregate state chunks")?;
         }
-        mcxt_alloc(ar.chunks, need)
+        mcxt_alloc(ar.chunks, need).map(|p| p.cast())
     }
 }
 pub unsafe fn sift_tarena_reset(ar: *mut CSiftTextArena) {
@@ -430,11 +430,12 @@ pub unsafe extern "C" fn sift_agg_vexpr_dup(cx: *mut HostMemCtx, q: *const u8) -
             ptr::copy_nonoverlapping(q, dst.cast(), bytes);
             Ok(dst)
         })
+        .cast()
     }
 }
 pub unsafe extern "C" fn sift_agg_vexpr_cover(
-    quals: *const c_void,
-    in_p: *const c_void,
+    quals: *const SiftAggVexpr,
+    in_p: *const SiftAggInput,
     b: *const CSiftAggBatch,
 ) {
     let mut zone = ptr::null_mut();
@@ -442,8 +443,8 @@ pub unsafe extern "C" fn sift_agg_vexpr_cover(
     let mut hi = 0i64;
     unsafe {
         if crate::batch::source::sift_rs_agg_vexpr_ts_bounds(
-            quals,
-            in_p,
+            quals.cast(),
+            in_p.cast(),
             b,
             &raw mut zone,
             &raw mut lo,
@@ -503,20 +504,13 @@ pub unsafe fn sift_spill_get_in(
     cap: *mut u32,
     len: &mut u32,
 ) -> bool {
-    unsafe extern "C" {
-        fn sift_spill_get(
-            s: *mut CSiftSpillSet,
-            part: u32,
-            tag: *mut u64,
-            buf: *mut *mut u8,
-            cap: *mut u32,
-            len: *mut u32,
-        ) -> bool;
+    sift_pg_base::pg_extern! {
+        fn sift_spill_get(s: *mut sift_abi::handles::SiftSpillSet, part: u32, tag: *mut u64, buf: *mut *mut u8, cap: *mut u32, len: *mut u32) -> bool;
     }
     unsafe {
         pwt_pg_entry(|| {
             let old = mcxt_switch((*s).cx);
-            let res = c_try(|| sift_spill_get(s, part, tag, buf, cap, len));
+            let res = c_try(|| sift_spill_get(s.cast(), part, tag, buf, cap, len));
             mcxt_switch(old);
             res
         })
@@ -524,7 +518,7 @@ pub unsafe fn sift_spill_get_in(
 }
 pub unsafe fn sift_win_carry_open(
     cx: *mut HostMemCtx,
-    in_p: *mut c_void,
+    in_p: *mut crate::shared::plan::expr_lower::CSiftAggInput,
     vars: *const *const sift_abi::PgList,
     nvars: c_int,
     max_bytes: u64,
@@ -541,7 +535,7 @@ pub unsafe fn sift_win_carry_open(
             let nv = nvars as usize;
             let slots = mcxt_alloc(cx, nv * size_of::<c_int>())?.cast::<c_int>();
             let typids = mcxt_alloc(cx, nv * size_of::<u32>())?.cast::<u32>();
-            let mut cand: CSiftAggInput = ptr::read(in_p.cast::<CSiftAggInput>());
+            let mut cand: CSiftAggInput = ptr::read(in_p);
             for (i, &v) in sift_pg_base::guard::opt_slice(vars, nv).iter().enumerate() {
                 let f = node_fields(0, v.cast())?;
                 let vtype = f[3] as u32;
@@ -558,7 +552,7 @@ pub unsafe fn sift_win_carry_open(
                 *slots.add(i) = sl;
                 *typids.add(i) = vtype;
             }
-            ptr::write(in_p.cast::<CSiftAggInput>(), cand);
+            ptr::write(in_p, cand);
             let cs = CSiftWinCarrySpec {
                 nvars,
                 slot: slots,
@@ -585,7 +579,7 @@ pub unsafe fn sift_cb_pipe_invoke_sink(
             *mut CSiftBatchSel,
             *const *mut CSiftVec,
             *const *mut CSiftVec,
-        ) = crate::abi::pg_leaves::fn_ptr(sink);
+        ) = crate::abi::pg_leaves::fn_ptr(sink.cast());
         f(arg, bs, kv, av);
     }
 }
@@ -598,21 +592,21 @@ pub extern "C" fn sift_host_current_mcxt() -> *mut HostMemCtx {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_host_alloc_huge(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
     align: usize,
     zero: bool,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut u8 {
     unsafe { crate::abi::vec::host_alloc_huge(cx.cast(), bytes, align, zero, err) }
         .unwrap_or(ptr::null_mut())
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_host_realloc_huge(
-    p: *mut c_void,
+    p: *mut u8,
     new_bytes: usize,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut u8 {
     unsafe { crate::abi::vec::host_realloc_huge(p, new_bytes, err) }.unwrap_or(ptr::null_mut())
 }
 pub extern "C" fn group_int_datum(typid: u32, x: i64) -> u64 {

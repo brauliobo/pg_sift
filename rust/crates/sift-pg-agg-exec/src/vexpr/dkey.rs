@@ -1,10 +1,14 @@
 use crate::abi::pg_leaves::c_try;
 use crate::abi::vec::{CSiftBytes, CSiftStrView};
 use crate::c::sift_host_free;
-use crate::distinct::key::{self, sift_dkey_reset};
+use crate::distinct::key;
+use crate::distinct::key::sift_dkey_reset;
 use crate::filter::eval::{CSiftInSet, CSiftPredValue};
-use crate::host::sift_col_decimal_to_w128;
-use crate::host::{vx_ext_arith_f32, vx_ext_arith_i16, vx_ext_load_str_col, vx_ext_load_str_const};
+use crate::guard::call_host;
+use crate::host::{
+    sift_col_decimal_to_w128, vx_ext_arith_f32, vx_ext_arith_i16, vx_ext_load_str_col,
+    vx_ext_load_str_const,
+};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::eval::{
     CSiftVexprCtx, CSiftVexprIn, CSiftVexprOut, VX_ACT_CALENDAR, VX_ACT_DONE, VX_ACT_EXT_ARITH_F32,
@@ -24,16 +28,10 @@ use sift_abi::pg::{
 use sift_f1_col::wide_codec::SIFT_W128_OK;
 use sift_host::SiftError;
 use sift_ht::hash::canon_f64_bits;
-use sift_pg_base::host_result;
 use sift_vec::{VEC_LEN, VEC_WORDS};
-unsafe extern "C" {
-    fn sift_distinct_varlena(
-        d: u64,
-        trim: bool,
-        data: *mut *mut c_void,
-        copy: *mut *mut c_void,
-    ) -> u32;
-    fn sift_distinct_wire(d: u64, data: *mut *mut c_void, len: *mut u32) -> *mut c_void;
+sift_pg_base::pg_extern! {
+    fn sift_distinct_varlena(d: u64, trim: bool, data: *mut *mut core::ffi::c_char, copy: *mut *mut c_void) -> u32;
+    fn sift_distinct_wire(d: u64, data: *mut *mut core::ffi::c_char, len: *mut u32) -> *mut c_void;
     fn sift_distinct_decimal(d: u64, text: *mut *mut c_char) -> c_int;
     fn sift_vector_arithmetic(req: *mut VexprExtReq);
     fn sift_vector_cast(req: *mut VexprExtReq);
@@ -70,15 +68,14 @@ unsafe fn dkey_varlena_inner(
     d: u64,
     trim_blanks: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let (mut data, mut copy) = (ptr::null_mut(), ptr::null_mut());
-        let len = c_try(|| sift_distinct_varlena(d, trim_blanks, &mut data, &mut copy))?;
-        let res = key::bytes(&mut *k, data, len);
-        if !copy.is_null() {
-            sift_host_free(copy);
-        }
-        res
+    let mut data = ptr::null_mut();
+    let mut copy = ptr::null_mut();
+    let len = unsafe { c_try(|| sift_distinct_varlena(d, trim_blanks, &mut data, &mut copy))? };
+    let res = unsafe { key::bytes(&mut *k, data.cast(), len) };
+    if !copy.is_null() {
+        unsafe { sift_host_free(copy) };
     }
+    res
 }
 unsafe fn dkey_datum_inner(k: *mut CSiftBytes, typid: u32, d: u64) -> Result<(), SiftError> {
     unsafe {
@@ -95,7 +92,7 @@ unsafe fn dkey_datum_inner(k: *mut CSiftBytes, typid: u32, d: u64) -> Result<(),
         }
         let (mut data, mut len) = (ptr::null_mut(), 0);
         let wire = c_try(|| sift_distinct_wire(d, &mut data, &mut len))?;
-        let res = key::bytes(&mut *k, data, len);
+        let res = key::bytes(&mut *k, data.cast(), len);
         sift_host_free(wire);
         res
     }
@@ -142,7 +139,7 @@ pub unsafe fn sift_distinct_row_key_res(
                 FLOAT8OID => key::integer(&mut *k, canon_f64_bits(f64::from_bits(d)) as i64)?,
                 TEXTOID | VARCHAROID | BYTEAOID => dkey_varlena_inner(k, d, false)?,
                 BPCHAROID => dkey_varlena_inner(k, d, true)?,
-                UUIDOID => key::bytes(&mut *k, d as *const c_void, 16)?,
+                UUIDOID => key::bytes(&mut *k, (d as *const u8).cast(), 16)?,
                 NUMERICOID => dkey_datum_inner(k, NUMERICOID, d)?,
                 _ => {
                     return Err(SiftError::unsupported(
@@ -218,7 +215,7 @@ const E_TSRANGE: u8 = 7;
 const E_DATERANGE: u8 = 8;
 #[repr(C)]
 struct VexprExtReq {
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
     batch_cxt: *mut *mut HostMemCtx,
     d: *mut c_void,
     valid: *mut u64,
@@ -232,7 +229,7 @@ struct VexprExtReq {
     bufs: *mut u8,
     scratch: *mut u8,
     reg_bytes: usize,
-    op: *const c_void,
+    op: *const sift_abi::PgNode,
     act_v: *const u64,
     dst_v: *mut u64,
     dst_k: *mut u64,
@@ -276,7 +273,7 @@ pub unsafe extern "C" fn sift_vexpr_ctx_new(cxt: *mut HostMemCtx) -> *mut CSiftV
 pub unsafe extern "C" fn sift_vexpr_ctx_free(c: *mut CSiftVexprCtx) {
     pg_run_void(|| unsafe {
         if !(*c).batch_cxt.is_null() {
-            host_result!(sift_host_pg_mcxt_delete((*c).batch_cxt))?;
+            call_host(|e| sift_host_pg_mcxt_delete((*c).batch_cxt, e))?;
         }
         sift_rs_vexpr_ctx_free_mem(c);
         Ok(())
@@ -292,7 +289,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
 ) {
     pg_run_void(|| unsafe {
         if !(*c).batch_cxt.is_null() {
-            host_result!(sift_host_pg_mcxt_reset((*c).batch_cxt))?;
+            call_host(|e| sift_host_pg_mcxt_reset((*c).batch_cxt, e))?;
         }
         let mut run = begin(&mut *c, &*prog, active, n)?;
         loop {
@@ -381,7 +378,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                     } else {
                         let mut special = [0u64; VEC_WORDS];
                         vcal_extract_impl(VcalExtractImplArgs {
-                            out: d.data,
+                            out: d.data.cast(),
                             a: run.cal_src,
                             is_date,
                             n,
@@ -402,26 +399,26 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                         usize::from((*op).b)
                     };
                     let mut req = VexprExtReq {
-                        cxt: (*c).cxt.cast::<c_void>(),
+                        cxt: (*c).cxt.cast(),
                         batch_cxt: (&raw mut (*c).batch_cxt as *mut *mut c_void).cast(),
-                        d: (&raw mut (*c).regs[usize::from((*op).dst)]).cast::<c_void>(),
+                        d: (&raw mut (*c).regs[usize::from((*op).dst)]).cast(),
                         valid: (*c).valid[usize::from((*op).dst)].as_mut_ptr(),
-                        src_a: (&raw const run.src_a).cast::<c_void>(),
-                        src_b: (&raw const run.src_b).cast::<c_void>(),
-                        reg_a: (&raw const (*c).regs[usize::from((*op).a)]).cast::<c_void>(),
-                        reg_b: (&raw const (*c).regs[b_reg]).cast::<c_void>(),
-                        regs: (*c).regs.as_mut_ptr().cast::<c_void>(),
+                        src_a: (&raw const run.src_a).cast(),
+                        src_b: (&raw const run.src_b).cast(),
+                        reg_a: (&raw const (*c).regs[usize::from((*op).a)]).cast(),
+                        reg_b: (&raw const (*c).regs[b_reg]).cast(),
+                        regs: (*c).regs.as_mut_ptr().cast(),
                         own: (*c).own.as_mut_ptr(),
-                        valid_all: (*c).valid.as_mut_ptr().cast::<c_void>(),
+                        valid_all: (*c).valid.as_mut_ptr().cast(),
                         bufs: (*c).bufs,
                         scratch: (*c).scratch,
                         reg_bytes: (*c).reg_bytes,
-                        op: (op as *const crate::vexpr::types::CSiftVecOp).cast::<c_void>(),
+                        op: ((op as *const crate::vexpr::types::CSiftVecOp).cast::<u8>()).cast(),
                         act_v: (*c).m[usize::from((*op).act)].v.as_ptr(),
                         dst_v: (*c).m[usize::from((*op).dst)].v.as_mut_ptr(),
                         dst_k: (*c).m[usize::from((*op).dst)].k.as_mut_ptr(),
                         chk: run.chk.as_ptr(),
-                        fail: (&raw mut run.fail).cast::<c_void>(),
+                        fail: (&raw mut run.fail).cast(),
                         act,
                         n,
                     };

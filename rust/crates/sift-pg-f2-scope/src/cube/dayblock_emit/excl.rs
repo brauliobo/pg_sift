@@ -475,7 +475,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
                     )
                 };
             }
-            let tables: [(*const c_void, u64, &mut u64); 4] = [
+            let tables: [(*const u8, u64, &mut u64); 4] = [
                 dir_tab!(keys, nk, SiftScopeExclKeyC, &mut ft.keys_off),
                 dir_tab!(years, ny, SiftScopeYearCellC, &mut ft.years_off),
                 dir_tab!(months, nm, SiftScopeExclMonthCellC, &mut ft.months_off),
@@ -488,7 +488,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
                 }
                 *off_slot = sift_f2a_write_len(out) - base;
                 if bytes > 0 {
-                    st = sift_f2a_scope_write(out, data, bytes, err);
+                    st = sift_f2a_scope_write(out, data.cast(), bytes, err);
                     if !st.is_ok() {
                         break;
                     }

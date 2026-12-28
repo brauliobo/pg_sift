@@ -1,6 +1,7 @@
 pub(crate) use super::cov::{TsCovInnerArgs, ts_can_add_inner, ts_cov_inner};
 use crate::f2::scope::common::{Datum, check_interrupts};
-use crate::f2::scope::unnest::run::abi::{sift_agg_genkeys_bytes, *};
+use crate::f2::scope::unnest::run::abi::sift_agg_genkeys_bytes;
+use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::sift_f2_unnest_close;
 use crate::f2::scope::unnest::run::rows::xtest_open_inner;
 use crate::f2::scope::unnest::run::{
@@ -19,13 +20,13 @@ use crate::f2::scope::unnest::two_plan::{
     sift_agg_native_datum, t_pg_ast_meta, t_pg_genkeys_new, t_pg_genkeys_slice_apply,
     t_pg_slot_ops,
 };
+use crate::host::sift_two_fold_set_stream_parallel_batches as sift_rs_two_fold_set_stream_parallel_batches;
 use crate::host::{
     sift_clause_eval, sift_r3_rs_pull_begin, sift_r3_rs_pull_next, sift_rs_two_fold_values,
     sift_rs_two_hash_next, sift_rs_two_hash_probe,
-    sift_two_fold_set_stream_parallel_batches as sift_rs_two_fold_set_stream_parallel_batches,
 };
 use crate::shared::{CSiftAggExt, CSiftAggSpec, CSiftBatchSel, CSiftF2GranOffer, CSiftVec};
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
@@ -78,7 +79,7 @@ pub(crate) unsafe fn ts_fold_output(
             let out = &arm.out[o];
             if !out.constant.is_null() {
                 let mut ci = CUNodeInfo::default();
-                u_pg_node_unpack(out.constant, false, &mut ci);
+                u_pg_node_unpack(out.constant.cast(), false, &mut ci);
                 values[o] = ci.val;
                 nulls[o] = ci.b1;
             } else if out.slot < nkeys {
@@ -171,10 +172,10 @@ pub(crate) unsafe fn ts_fold_output(
             ptr::null_mut(),
             err,
         ));
-        crate::try_status!(sift_rs_two_hash_probe(spine.cast(), probe, err));
+        crate::try_status!(sift_rs_two_hash_probe(spine.cast(), probe.cast(), err));
         let mut sp = ptr::null_mut();
         crate::try_status!(sift_rs_two_hash_next(spine.cast(), &mut sp, err));
-        *last_spine = sp;
+        *last_spine = sp.cast();
         *probed_spine = reuse_spine;
         while !sp.is_null() {
             crate::try_status!(sift_rs_two_fold_values(
@@ -182,7 +183,7 @@ pub(crate) unsafe fn ts_fold_output(
                 inputs.cast(),
                 values.as_ptr(),
                 nulls.as_ptr(),
-                sp,
+                sp.cast(),
                 err,
             ));
             crate::try_status!(sift_rs_two_hash_next(spine.cast(), &mut sp, err));
@@ -318,7 +319,7 @@ pub(crate) unsafe fn ts_finalize_cell(
                 m &= m - 1;
                 let ck = *cell_keys.add(k);
                 let kd = if ((coded >> k) & 1) != 0 {
-                    sift_agg_genkeys_datum(codes, k as i32, ck as i64)
+                    sift_agg_genkeys_datum(codes, k as c_int, ck as i64)
                 } else {
                     ck
                 };
@@ -529,7 +530,10 @@ unsafe fn stable_spine_keys(
         true
     }
 }
-unsafe extern "C" fn stream_cov_gran_skip(arg: *mut c_void, offer: *const c_void) -> bool {
+unsafe extern "C" fn stream_cov_gran_skip(
+    arg: *mut c_void,
+    offer: *const sift_abi::handles::SiftF2GranOffer,
+) -> bool {
     unsafe {
         let cov = arg.cast::<CUnnestCoverage>();
         let o = &*offer.cast::<CSiftF2GranOffer>();
@@ -606,14 +610,14 @@ pub(crate) unsafe fn ts_scan_driver(
         let base_nkeys = (*ast.spec).nkeys.max(0) as usize;
         if !codes.is_null() {
             for k in 0..base_nkeys {
-                if sift_agg_genkeys_is(codes, k as i32) {
+                if sift_agg_genkeys_is(codes.cast(), k as c_int) {
                     coded |= 1u32 << k;
                 }
             }
         }
         let mut spec_copy: CSiftAggSpec = *src.spec;
         let mut x_copy: CSiftAggExt = *spec_copy.ext;
-        x_copy.resid = plan.resid;
+        x_copy.resid = plan.resid.cast();
         spec_copy.ext = &raw mut x_copy;
         let (mut keys, mut nkeys, mut in_keys_max) = (src.keys, src.nkeys, 0i32);
         let snap = t_pg_ast_meta(ast_p, ptr::null_mut(), ptr::null_mut(), &mut in_keys_max);
@@ -686,7 +690,7 @@ pub(crate) unsafe fn ts_scan_driver(
                     .enumerate()
                 {
                     if c.leaf == cr.date_leaf && !c.month && !c.json && c.mask == 0 {
-                        u.cov_date_col = i as i32;
+                        u.cov_date_col = i as c_int;
                         break;
                     }
                 }
@@ -708,10 +712,10 @@ pub(crate) unsafe fn ts_scan_driver(
             }
             u.stream_rejected = rejected_ptr;
             {
-                (*u.pipe).sink = batch_cb as *const c_void;
+                (*u.pipe).sink = (batch_cb as *const u8).cast();
                 (*u.pipe).sink_arg = ctx;
             }
-            u.ps.router = src.router;
+            u.ps.router = src.router.cast();
             xtest_open_inner(u);
             st = sift_r3_rs_pull_begin(u.host.cast(), u.snap, &u.ps, &mut u.pull, err);
             if st == SiftStatus::Ok {
@@ -759,7 +763,7 @@ pub(crate) unsafe fn ts_scan_driver(
                 }
             }
         }
-        sift_f2_unnest_close(u_raw);
+        sift_f2_unnest_close(u_raw.cast());
         u_pg_mcxt_ctx(old_cx, 2);
         MemoryContextDelete(scan_cx);
         *ok_out = !*rejected_ptr;

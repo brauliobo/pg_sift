@@ -2,11 +2,9 @@ use super::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 unsafe fn len_open(out: *mut StringInfoDataC, at_out: &mut u32) {
-    unsafe {
-        let at = ((*out).len) as u32;
-        *at_out = at;
-        strinfo_append(out, ptr::from_ref(&at).cast::<c_void>(), 4);
-    }
+    let at = unsafe { (*out).len } as u32;
+    *at_out = at;
+    unsafe { strinfo_append(out, ptr::from_ref(&at).cast(), 4) };
 }
 fn len_close(out: &mut StringInfoDataC, at: u32) {
     unsafe {
@@ -19,7 +17,7 @@ fn len_close(out: &mut StringInfoDataC, at: u32) {
     }
 }
 unsafe fn put_u32(out: *mut StringInfoDataC, v: u32) {
-    unsafe { strinfo_append(out, ptr::from_ref(&v).cast::<c_void>(), 4) };
+    unsafe { strinfo_append(out, ptr::from_ref(&v).cast(), 4) };
 }
 unsafe fn put_cube(
     out: *mut StringInfoDataC,
@@ -29,7 +27,7 @@ unsafe fn put_cube(
     unsafe {
         let mut at = 0u32;
         len_open(out, &mut at);
-        let st = sift_rs_f2a_scube_dump(out.cast::<c_void>(), c, err);
+        let st = sift_rs_f2a_scube_dump(out.cast(), c, err);
         if st.is_ok() {
             len_close(&mut *(out), at);
         }
@@ -53,7 +51,7 @@ pub unsafe fn sift_rs_f2a_key_tables_put(
         }
         let mut at = 0u32;
         len_open(out, &mut at);
-        let st = sift_rs_f2a_l1_days_write(days, out.cast::<c_void>(), err);
+        let st = sift_rs_f2a_l1_days_write(days, out.cast(), err);
         if st.is_ok() {
             len_close(&mut *(out), at);
         }
@@ -65,12 +63,12 @@ unsafe fn put_rings(out: *mut StringInfoDataC, ring: &[SiftTopKHeapC]) {
         for rq in ring {
             let dropped = u8::from(rq.dropped);
             put_u32(out, rq.n);
-            strinfo_append(out, ptr::from_ref(&dropped).cast::<c_void>(), 1);
-            strinfo_append(out, ptr::from_ref(&rq.excl_bits).cast::<c_void>(), 8);
+            strinfo_append(out, ptr::from_ref(&dropped).cast(), 1);
+            strinfo_append(out, ptr::from_ref(&rq.excl_bits).cast(), 8);
             if rq.n > 0 {
                 strinfo_append(
                     out,
-                    rq.e.cast::<c_void>(),
+                    rq.e.cast(),
                     size_of::<SiftScopeNewestC>() * (rq.n as usize),
                 );
             }
@@ -84,7 +82,7 @@ unsafe fn put_mmap(out: *mut StringInfoDataC, mr: &SiftMonthMapAccC) {
             put_u32(out, entry.month_id as u32);
             put_u32(out, entry.n);
             if entry.n > 0 {
-                strinfo_append(out, entry.ord.cast::<c_void>(), 4 * (entry.n as usize));
+                strinfo_append(out, entry.ord.cast(), 4 * (entry.n as usize));
             }
         }
     }
@@ -98,36 +96,28 @@ pub(super) unsafe fn put_key(
     out: &mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let kr = unsafe { &*k };
+    let total_nodes = nnodes + u32::from(!extra.is_null());
+    let rk = RawKey {
+        member_total: kr.member_total,
+        spill_file: kr.spill_file,
+        spill_pad: 0,
+        spill_off: kr.spill_off,
+        narrivals: kr.narrivals,
+        spill_arrival: kr.spill_arrival,
+        nnodes: total_nodes,
+        has_null_time: kr.has_null_time,
+        l2_from_l1: kr.l2_from_l1,
+        has_excl: !kr.excl.is_null(),
+        pad0: 0,
+    };
     unsafe {
-        let kr = &*k;
-        let total_nodes = nnodes + u32::from(!extra.is_null());
-        let rk = RawKey {
-            member_total: kr.member_total,
-            spill_file: kr.spill_file,
-            spill_pad: 0,
-            spill_off: kr.spill_off,
-            narrivals: kr.narrivals,
-            spill_arrival: kr.spill_arrival,
-            nnodes: total_nodes,
-            has_null_time: kr.has_null_time,
-            l2_from_l1: kr.l2_from_l1,
-            has_excl: !kr.excl.is_null(),
-            pad0: 0,
-        };
-        strinfo_append(
-            out,
-            ptr::from_ref(&rk).cast::<c_void>(),
-            size_of::<RawKey>(),
-        );
+        strinfo_append(out, ptr::from_ref(&rk).cast(), size_of::<RawKey>());
         if nnodes > 0 {
-            strinfo_append(
-                out,
-                nodes.cast::<c_void>(),
-                size_of::<NodeRecC>() * (nnodes as usize),
-            );
+            strinfo_append(out, nodes.cast(), size_of::<NodeRecC>() * (nnodes as usize));
         }
         if !extra.is_null() {
-            strinfo_append(out, extra.cast::<c_void>(), size_of::<NodeRecC>());
+            strinfo_append(out, extra.cast(), size_of::<NodeRecC>());
         }
         crate::try_status!(sift_rs_f2a_key_tables_put(
             out,
@@ -144,8 +134,8 @@ pub(super) unsafe fn put_key(
         }
         put_rings(out, opt_slice(kr.ring, (*v.nrings) as usize));
         put_mmap(out, &kr.mmap);
-        SiftStatus::Ok
     }
+    SiftStatus::Ok
 }
 pub(super) unsafe fn rd_bytes(
     r: &mut RawRd,
@@ -498,7 +488,7 @@ pub(super) unsafe fn fold_key(
             node.first_arrival += narr;
             crate::try_status!(sift_rs_f2a_scpool_append(
                 nodes,
-                ptr::from_ref(&node).cast::<c_void>(),
+                ptr::from_ref(&node).cast(),
                 size_of::<NodeRecC>() as u64,
                 err,
             ));

@@ -1,5 +1,226 @@
 #ifndef SIFT_AGG_PLAN_PG_CALLS_H
 #define SIFT_AGG_PLAN_PG_CALLS_H
+
+/* === agg_plan_requests.h === */
+#pragma once
+typedef struct ApStarPlan
+{
+	void * plan;
+	void * input;
+	void * expression;
+	void * target;
+	void * relation;
+	void * reserved_pointers[3];
+	uint64 action;
+	uint64 value;
+	uint64 flags;
+	uint64 serialize_fn;
+	uint64 deserialize_fn;
+	uint64 transition_type;
+	uint64 reserved_values[2];
+	int64 kind;
+	int64 attribute;
+	int64 reserved_indices[2];
+	double reserved_costs[6];
+} ApStarPlan;
+
+typedef struct ApStarBuild
+{
+	void * aggregate;
+	void * context;
+	void * input;
+	void * reserved_pointers[5];
+	uint64 action;
+	uint64 final_fn;
+	uint64 combine_fn;
+	uint64 serialize_fn;
+	uint64 deserialize_fn;
+	uint64 transition_type;
+	uint64 final_extra;
+	uint64 owner;
+	int64 kind;
+	int64 index;
+	int64 object_aggregate;
+	int64 object_function;
+	double reserved_costs[6];
+} ApStarBuild;
+
+typedef struct ApStarExec
+{
+	void * state;
+	void * input;
+	void * context;
+	void * output;
+	void * slot;
+	void * plan;
+	void * keys;
+	void * reserved_pointers[1];
+	uint64 action;
+	uint64 value;
+	uint64 flags;
+	uint64 count;
+	uint64 size;
+	uint64 limit;
+	uint64 reserved_values[2];
+	int64 kind;
+	int64 index;
+	int64 reserved_indices[2];
+	double rows;
+	double reserved_costs[5];
+} ApStarExec;
+
+typedef struct ApJoinExec
+{
+	void * join;
+	void * context;
+	void * input;
+	void * output;
+	void * reserved_pointers[4];
+	uint64 action;
+	uint64 tag;
+	uint64 timestamp;
+	uint64 flags;
+	uint64 reserved_values[4];
+	int64 kind;
+	int64 index;
+	int64 reserved_indices[2];
+	double rows;
+	double cost;
+	double startup;
+	double total;
+	double reserved_costs[2];
+} ApJoinExec;
+
+typedef struct ApScopeCatalog
+{
+	void * object;
+	void * descriptor;
+	void * context;
+	void * reserved_pointers[5];
+	uint64 action;
+	uint64 lookup;
+	uint64 flags;
+	uint64 type_id;
+	uint64 reserved_values[4];
+	int64 kind;
+	int64 reserved_indices[3];
+	double rows;
+	double reserved_costs[5];
+} ApScopeCatalog;
+
+typedef struct ApScopeExec
+{
+	void * scope;
+	void * state;
+	void * context;
+	void * reserved_pointers[5];
+	uint64 action;
+	uint64 mode;
+	uint64 flags;
+	uint64 count;
+	uint64 reserved_values[4];
+	int64 kind;
+	int64 reserved_indices[3];
+	double reserved_costs[6];
+} ApScopeExec;
+
+typedef struct ApCtePredicate
+{
+	void * node;
+	void * context;
+	void * argument;
+	void * result;
+	void * query;
+	void * reserved_pointers[3];
+	uint64 predicate;
+	uint64 type_id;
+	uint64 collation;
+	uint64 reserved_values[5];
+	int64 attribute;
+	int64 reserved_indices[3];
+	double reserved_costs[6];
+} ApCtePredicate;
+
+typedef struct ApUnnestPlan
+{
+	void * root;
+	void * relation;
+	void * input;
+	void * output;
+	void * reserved_pointers[4];
+	uint64 action;
+	uint64 expression;
+	uint64 type_id;
+	uint64 flags;
+	uint64 reserved_values[4];
+	int64 kind;
+	int64 attribute;
+	int64 reserved_indices[2];
+	double rows;
+	double startup;
+	double total;
+	double reserved_costs[3];
+} ApUnnestPlan;
+
+typedef struct ApCteColumns
+{
+	void * plan;
+	void * column;
+	void * expression;
+	void * path;
+	void * reserved_pointers[4];
+	uint64 kind;
+	uint64 numeric_paths;
+	uint64 type_id;
+	uint64 reserved_values[5];
+	int64 reserved_indices[4];
+	double reserved_costs[6];
+} ApCteColumns;
+
+typedef struct ApPlanHooks
+{
+	void * query;
+	void * sql;
+	void * statement;
+	void * store;
+	void * descriptor;
+	void * context;
+	void * parameters;
+	void * environment;
+	uint64 action;
+	uint64 hook;
+	uint64 flags;
+	uint64 count;
+	uint64 hash;
+	uint64 reserved_values[3];
+	int64 kind;
+	int64 index;
+	int64 reserved_indices[2];
+	double cost;
+	double rows;
+	double reserved_costs[4];
+} ApPlanHooks;
+
+typedef struct ApCteHost
+{
+	void * plan;
+	void * input;
+	void * context;
+	void * target;
+	void * expression;
+	void * reserved_pointers[3];
+	uint64 action;
+	uint64 mode;
+	uint64 flags;
+	uint64 reserved_values[5];
+	int64 kind;
+	int64 attribute;
+	int64 reserved_indices[2];
+	double reserved_costs[6];
+} ApCteHost;
+
+
+
 typedef struct ApEvalValue
 {
 	uint64 value;
@@ -27,10 +248,10 @@ typedef struct ApMinimalTuple
 extern SiftStatus sift_ap_minimal_tuple(void *slot, ApMinimalTuple *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_result_count(void *state, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_scope_shell(void *shell, void *state, int64 write, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_scope_exec(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_join_exec(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_star_build(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_star_exec(SiftApArgs *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_scope_exec(ApScopeExec *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_join_exec(ApJoinExec *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_star_build(ApStarBuild *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_star_exec(ApStarExec *a, SiftErrBuf *err);
 typedef struct ApJsonScalar
 {
 	void *data;
@@ -40,6 +261,11 @@ typedef struct ApJsonScalar
 	bool boolean;
 } ApJsonScalar;
 extern SiftStatus sift_ap_json_scalar(void *data, uint64 length, bool render, ApJsonScalar *out, SiftErrBuf *err);
+typedef struct ApRecordValue
+{
+	uint64 valid;
+	uint64 value;
+} ApRecordValue;
 extern SiftStatus sift_ap_parse_input(void *input, void *text, ApRecordValue *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_session_zone(void *name, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_window_run(void *context, void *spec, void *source, void *carry, void *emit, void *arg, void **out, SiftErrBuf *err);
@@ -418,6 +644,7 @@ extern SiftStatus sift_ap_invoke_void_ptr_ptr_int_ptr_ptr(void * fn_ptr, void * 
 extern SiftStatus sift_ap_invoke_bool_ptr_i16(void * fn_ptr, void * x0, int16 x1, uint64 *out, SiftErrBuf *err);
 extern void *sift_ap_s1_cb(uint32 idx);
 extern bool sift_ap_semi_planning(void);
-extern void sift_ap_s1_call(uint32 entry, S1Io *io);
+struct S1Io;
+extern void sift_ap_s1_call(uint32 entry, struct S1Io *io);
 extern void *sift_ap_pb_cb(uint32 idx);
 #endif

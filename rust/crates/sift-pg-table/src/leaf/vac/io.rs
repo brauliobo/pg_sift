@@ -32,7 +32,7 @@ pub unsafe fn vac_io_try(
                     {
                         io.i0 = 1;
                     } else {
-                        vs.keep = unsafe { sift_spool_pool(ptr::from_mut(&mut vs.pool)) };
+                        vs.keep = unsafe { sift_spool_pool(ptr::from_mut(&mut vs.pool)).cast() };
                         unsafe { sift_source_begin(&mut vs.cur, ptr::from_ref(&vs.entry).cast()) };
                         io.i0 = 2;
                     }
@@ -76,23 +76,15 @@ pub unsafe fn vac_io_try(
                         if io.b1 {
                             d2_op(
                                 18,
-                                &mut CSiftF2PgIo {
-                                    a: 9,
-                                    b: vs.cur.ordinal,
-                                    c: vs.pk,
-                                    u0: vs.cur.chain.steps,
-                                    u1: vs.cur.reads.saturating_sub(vs.cur.chain.steps),
-                                    u2: u64::from(runs_n),
-                                    ..Default::default()
-                                },
+                                &mut sift_pg_base::req!(CSiftF2PgIo; a: 9, b: vs.cur.ordinal, c: vs.pk, u0: vs.cur.chain.steps, u1: vs.cur.reads.saturating_sub(vs.cur.chain.steps), u2: u64::from(runs_n)),
                             )?;
                         }
                         if !io.b1 || runs_n == 0 {
-                            unsafe { sift_spool_close(vs.keep) };
+                            unsafe { sift_spool_close(vs.keep.cast()) };
                             for j in 0..2 {
                                 let fp = vs.runs.file[j];
                                 if !fp.is_null() {
-                                    unsafe { sift_spool_close(fp) };
+                                    unsafe { sift_spool_close(fp.cast()) };
                                 }
                             }
                         }
@@ -106,7 +98,7 @@ pub unsafe fn vac_io_try(
                             if unsafe { *kf.add(i) } {
                                 unsafe {
                                     sift_spool_write(
-                                        vs.keep,
+                                        vs.keep.cast(),
                                         ptr::from_ref(&vs.pg.parts[i]).cast(),
                                         size_of::<CSiftPartDesc>(),
                                     )
@@ -133,16 +125,16 @@ pub unsafe fn vac_io_try(
                     let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
                     unsafe {
                         sift_xid_horizon_init(&mut hc, CFullTransactionId { value: vs.raw_o });
-                        sift_spool_rewind(vs.keep);
+                        sift_spool_rewind(vs.keep.cast());
                     }
-                    let klen = unsafe { sift_spool_len(vs.keep) };
+                    let klen = unsafe { sift_spool_len(vs.keep.cast()) };
                     let mut at = 0u64;
                     while at < klen {
                         crate::leaf::check_interrupts()?;
                         let mut d: CSiftPartDesc = FromZeros::new_zeroed();
                         unsafe {
                             sift_spool_read(
-                                vs.keep,
+                                vs.keep.cast(),
                                 ptr::from_mut(&mut d).cast(),
                                 size_of::<CSiftPartDesc>(),
                             )
@@ -162,7 +154,7 @@ pub unsafe fn vac_io_try(
                                 let (mut rl, mut nr) = (ptr::null_mut(), 0i32);
                                 unsafe {
                                     sift_manifest_batch_expect(
-                                        (*bp).list,
+                                        (*bp).list.cast(),
                                         ptr::from_ref(&d).cast(),
                                         len,
                                     );
@@ -177,11 +169,11 @@ pub unsafe fn vac_io_try(
                                     let mut d_out = cur;
                                     d_out.header_blk = INVALID_BLOCK_NUMBER;
                                     sift_spool_write(
-                                        (*bp).outputs,
+                                        (*bp).outputs.cast(),
                                         ptr::from_ref(&d_out).cast(),
                                         size_of::<CSiftPartDesc>(),
                                     );
-                                    sift_manifest_batch_retire((*bp).list, rl, nr);
+                                    sift_manifest_batch_retire((*bp).list.cast(), rl, nr);
                                     d = cur;
                                     (*bp).changed = true;
                                 }
@@ -200,15 +192,15 @@ pub unsafe fn vac_io_try(
                         unsafe {
                             (*bp).plan_rewrites |=
                                 d.level > 0 || (u32::from(d.flags) & SIFT_PART_FLAG_UNFROZEN) != 0;
-                            sift_manifest_batch_put((*bp).list, ptr::from_ref(&d).cast());
+                            sift_manifest_batch_put((*bp).list.cast(), ptr::from_ref(&d).cast());
                         }
                         at += size_of::<CSiftPartDesc>() as u64;
                     }
-                    unsafe { sift_spool_close(vs.keep) };
+                    unsafe { sift_spool_close(vs.keep.cast()) };
                     vs.ord = unsafe { sift_vac_runs_finish(&mut vs.runs) };
                     vs.ord_at = 0;
-                    vs.ord_len = unsafe { sift_spool_len(vs.ord) };
-                    vs.grp = unsafe { sift_spool_pool(ptr::from_mut(&mut vs.pool)) };
+                    vs.ord_len = unsafe { sift_spool_len(vs.ord.cast()) };
+                    vs.grp = unsafe { sift_spool_pool(ptr::from_mut(&mut vs.pool)).cast() };
                     vs.b = Some(b);
                     io.a = unsafe { sift_f2_vac_output_budget() };
                     io.b = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2) as u64;
@@ -218,7 +210,7 @@ pub unsafe fn vac_io_try(
                         crate::leaf::check_interrupts()?;
                         unsafe {
                             sift_spool_read(
-                                vs.ord,
+                                vs.ord.cast(),
                                 ptr::from_mut(&mut vs.cur_it).cast(),
                                 size_of::<CSiftVacItem>(),
                             )
@@ -234,14 +226,14 @@ pub unsafe fn vac_io_try(
                 }
                 6 => unsafe {
                     sift_spool_write(
-                        vs.grp,
+                        vs.grp.cast(),
                         ptr::from_ref(&vs.cur_it.part).cast(),
                         size_of::<CSiftPartDesc>(),
                     )
                 },
                 7 => {
                     let bp: *mut CSiftCompactBatch = &mut **vs.b.as_mut().unwrap();
-                    unsafe { sift_spool_rewind(vs.grp) };
+                    unsafe { sift_spool_rewind(vs.grp.cast()) };
                     if io.b > 0 && unsafe { sift_f2_vac_can_rewrite(io.a, io.i0) } {
                         let w = unsafe { sift_f2_vac_stage_chunk(bp, vs.grp, io.i0) }?;
                         io.b = io.b.saturating_sub(w);
@@ -250,31 +242,29 @@ pub unsafe fn vac_io_try(
                             let mut d: CSiftPartDesc = FromZeros::new_zeroed();
                             unsafe {
                                 sift_spool_read(
-                                    vs.grp,
+                                    vs.grp.cast(),
                                     ptr::from_mut(&mut d).cast(),
                                     size_of::<CSiftPartDesc>(),
                                 );
-                                sift_manifest_batch_put((*bp).list, ptr::from_ref(&d).cast());
+                                sift_manifest_batch_put(
+                                    (*bp).list.cast(),
+                                    ptr::from_ref(&d).cast(),
+                                );
                             }
                         }
                     }
-                    unsafe { sift_spool_close(vs.grp) };
+                    unsafe { sift_spool_close(vs.grp.cast()) };
                     vs.grp = if io.b0 {
                         ptr::null_mut()
                     } else {
-                        unsafe { sift_spool_pool(ptr::from_mut(&mut vs.pool)) }
+                        unsafe { sift_spool_pool(ptr::from_mut(&mut vs.pool)).cast() }
                     };
                 }
                 8 => {
-                    unsafe { sift_spool_close(vs.ord) };
+                    unsafe { sift_spool_close(vs.ord.cast()) };
                     d2_op(
                         18,
-                        &mut CSiftF2PgIo {
-                            a: 10,
-                            u0: io.a,
-                            u1: io.a.saturating_sub(io.b),
-                            ..Default::default()
-                        },
+                        &mut sift_pg_base::req!(CSiftF2PgIo; a: 10, u0: io.a, u1: io.a.saturating_sub(io.b)),
                     )?;
                     let bp: *mut CSiftCompactBatch = &mut **vs.b.as_mut().unwrap();
                     if unsafe { sift_compact_batch_publish(bp) }? {
@@ -320,11 +310,10 @@ pub unsafe fn vac_io_try(
             let sc = unsafe { &mut *ctx.cast::<VacSettleCtx>() };
             match op {
                 11 => {
-                    unsafe { sift_pg_base::host_result!(sift_f2_pg_vac_delay_point_try()) }?;
-                    let mut pio = CSiftF2PgIo {
-                        p0: sc.rel.cast(),
-                        ..Default::default()
-                    };
+                    sift_pg_base::guard::call_host(|eb| unsafe {
+                        sift_f2_pg_vac_delay_point_try(eb)
+                    })?;
+                    let mut pio = sift_pg_base::req!(CSiftF2PgIo; p0: sc.rel.cast());
                     let _ = d2_op(11, &mut pio);
                     io.b0 = (pio.u0 & 8) != 0;
                 }
@@ -451,10 +440,7 @@ pub unsafe fn vac_io_try(
                         );
                     }
                     if io.b0 {
-                        let mut pio = CSiftF2PgIo {
-                            p0: sc.rel.cast(),
-                            ..Default::default()
-                        };
+                        let mut pio = sift_pg_base::req!(CSiftF2PgIo; p0: sc.rel.cast());
                         let _ = d2_op(11, &mut pio);
                         let is_av = (pio.u0 & 4) != 0;
                         {

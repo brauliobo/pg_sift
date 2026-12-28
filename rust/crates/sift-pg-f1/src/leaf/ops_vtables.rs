@@ -44,15 +44,15 @@ pub static sift_f1_journal_ops: F1ColJournalOpsC = F1ColJournalOpsC {
     accepts_auto_key: false,
     fns: [
         ptr::null(), // ready
-        crate::conn::pg::io::sift_conn_journal_on as *const c_void,
-        crate::conn::pg::walk::sift_rs_f1_jops_take as *const c_void,
-        crate::conn::pg::walk::sift_conn_vouches as *const c_void,
-        crate::conn::pg::walk::sift_conn_inserted_rows as *const c_void,
-        crate::conn::pg::walk::sift_conn_changed as *const c_void,
+        (crate::conn::pg::io::sift_conn_journal_on as *const u8).cast(),
+        (crate::conn::pg::walk::sift_rs_f1_jops_take as *const u8).cast(),
+        (crate::conn::pg::walk::sift_conn_vouches as *const u8).cast(),
+        (crate::conn::pg::walk::sift_conn_inserted_rows as *const u8).cast(),
+        (crate::conn::pg::walk::sift_conn_changed as *const u8).cast(),
         ptr::null(), // unchanged
-        crate::conn::pg::walk::sift_rs_f1_jops_state as *const c_void,
-        crate::conn::pg::walk::sift_rs_f1_jops_alter as *const c_void,
-        crate::conn::pg::walk::sift_rs_f1_jops_fill as *const c_void,
+        (crate::conn::pg::walk::sift_rs_f1_jops_state as *const u8).cast(),
+        (crate::conn::pg::walk::sift_rs_f1_jops_alter as *const u8).cast(),
+        (crate::conn::pg::walk::sift_rs_f1_jops_fill as *const u8).cast(),
     ],
 };
 
@@ -71,13 +71,13 @@ unsafe impl Sync for F1OrderOpsC {}
 
 #[unsafe(no_mangle)]
 pub static f1_order_ops: F1OrderOpsC = F1OrderOpsC {
-    sorted_by: crate::engine::pg::topn::sift_rs_f1_ord_sorted_by as *const c_void,
-    lead_att: crate::engine::pg::topn::sift_rs_f1_ord_lead_att as *const c_void,
-    scan_rows: crate::engine::pg::topn::sift_rs_f1_ord_scan_rows as *const c_void,
-    rows_end: crate::engine::pg::topn::sift_rs_f1_ord_rows_end as *const c_void,
+    sorted_by: (crate::engine::pg::topn::sift_rs_f1_ord_sorted_by as *const u8).cast(),
+    lead_att: (crate::engine::pg::topn::sift_rs_f1_ord_lead_att as *const u8).cast(),
+    scan_rows: (crate::engine::pg::topn::sift_rs_f1_ord_scan_rows as *const u8).cast(),
+    rows_end: (crate::engine::pg::topn::sift_rs_f1_ord_rows_end as *const u8).cast(),
     rows_serves: 0x0f, // SIFT_ROWS_ALL
-    walk_rows: crate::engine::pg::topn::sift_rs_f1_ord_walk_rows as *const c_void,
-    topn_open: crate::engine::pg::topn::sift_rs_f1_ord_topn_open as *const c_void,
+    walk_rows: (crate::engine::pg::topn::sift_rs_f1_ord_walk_rows as *const u8).cast(),
+    topn_open: (crate::engine::pg::topn::sift_rs_f1_ord_topn_open as *const u8).cast(),
 };
 
 #[repr(C)]
@@ -94,13 +94,13 @@ pub static f1_hybrid_ops: F1HybridOpsC = F1HybridOpsC {
     numeric_keys: false,
     facet_docvalues: false,
     fns: [
-        crate::engine::pg::hyb_scope::sift_rs_f1_hyb_scan_entry as *const c_void,
-        crate::engine::pg::hyb_scope::sift_rs_f1_hyb_survey_entry as *const c_void,
-        crate::engine::pg::hyb_scope::sift_rs_f1_hyb_table_has_preds as *const c_void,
-        crate::engine::pg::hyb_scope::sift_rs_f1_hyb_fold_begin_entry as *const c_void,
-        crate::engine::misc_driver::sift_rs_f1_hyb_fold_cols as *const c_void,
-        crate::engine::pg::hyb_scope::sift_rs_f1_hyb_fold_batch_entry as *const c_void,
-        crate::engine::pg::hyb_scope::sift_rs_f1_hyb_fold_end_entry as *const c_void,
+        (crate::engine::pg::hyb_scope::sift_rs_f1_hyb_scan_entry as *const u8).cast(),
+        (crate::engine::pg::hyb_scope::sift_rs_f1_hyb_survey_entry as *const u8).cast(),
+        (crate::engine::pg::hyb_scope::sift_rs_f1_hyb_table_has_preds as *const u8).cast(),
+        (crate::engine::pg::hyb_scope::sift_rs_f1_hyb_fold_begin_entry as *const u8).cast(),
+        (crate::engine::misc_driver::sift_rs_f1_hyb_fold_cols as *const u8).cast(),
+        (crate::engine::pg::hyb_scope::sift_rs_f1_hyb_fold_batch_entry as *const u8).cast(),
+        (crate::engine::pg::hyb_scope::sift_rs_f1_hyb_fold_end_entry as *const u8).cast(),
         ptr::null(), // can_hybrid
         ptr::null(), // open_hybrid
         ptr::null(), // batch_scores
@@ -114,9 +114,9 @@ unsafe impl Sync for F1PreaggOpsC {}
 
 #[unsafe(no_mangle)]
 pub static f1_preagg_ops: F1PreaggOpsC = F1PreaggOpsC([
-    crate::engine::pg::cube::sift_rs_f1_pa_keeps_cubes as *const c_void,
-    crate::engine::pg::cube::sift_rs_f1_pa_answered as *const c_void,
-    crate::engine::pg::cube::sift_rs_f1_pa_stored_share as *const c_void,
+    (crate::engine::pg::cube::sift_rs_f1_pa_keeps_cubes as *const u8).cast(),
+    (crate::engine::pg::cube::sift_rs_f1_pa_answered as *const u8).cast(),
+    (crate::engine::pg::cube::sift_rs_f1_pa_stored_share as *const u8).cast(),
     ptr::null(), // stored_read_cost
     ptr::null(), // cohort_worth_stored
 ]);
@@ -128,12 +128,12 @@ unsafe impl Sync for F1StoreParOpsC {}
 
 #[unsafe(no_mangle)]
 pub static sift_f1_unnest_par_ops: F1StoreParOpsC = F1StoreParOpsC([
-    crate::engine::pg::unnest_par::sift_rs_f1_unpar_begin as *const c_void,
-    crate::engine::pg::unnest_par::sift_rs_f1_unpar_plan as *const c_void,
-    crate::engine::pg::unnest_par::sift_rs_f1_unpar_morsel_begin as *const c_void,
-    crate::engine::pg::unnest_par::sift_rs_f1_unpar_morsel as *const c_void,
+    (crate::engine::pg::unnest_par::sift_rs_f1_unpar_begin as *const u8).cast(),
+    (crate::engine::pg::unnest_par::sift_rs_f1_unpar_plan as *const u8).cast(),
+    (crate::engine::pg::unnest_par::sift_rs_f1_unpar_morsel_begin as *const u8).cast(),
+    (crate::engine::pg::unnest_par::sift_rs_f1_unpar_morsel as *const u8).cast(),
     ptr::null(), // unmatched
-    crate::engine::pg::unnest_par::sift_rs_f1_unpar_end as *const c_void,
+    (crate::engine::pg::unnest_par::sift_rs_f1_unpar_end as *const u8).cast(),
     ptr::null(), // zones
     ptr::null(), // source_plan
     ptr::null(), // plan_window
@@ -149,18 +149,18 @@ unsafe impl Sync for F1ScopeOpsC {}
 
 #[unsafe(no_mangle)]
 pub static sift_f1_scope_ops: F1ScopeOpsC = F1ScopeOpsC([
-    crate::engine::pg::hyb_scope::sift_rs_f1_scp_readable as *const c_void,
+    (crate::engine::pg::hyb_scope::sift_rs_f1_scp_readable as *const u8).cast(),
     ptr::null(), // readiness
     ptr::null(), // derived_readiness
-    crate::engine::pg::hyb_scope::sift_rs_f1_scp_count as *const c_void,
-    f1_scope_layout as *const c_void,
+    (crate::engine::pg::hyb_scope::sift_rs_f1_scp_count as *const u8).cast(),
+    (f1_scope_layout as *const u8).cast(),
     ptr::null(), // derived_layout
     ptr::null(), // excl_ok
     ptr::null(), // ring_col
-    crate::engine::pg::hyb_scope::sift_rs_f1_scp_key_codes as *const c_void,
+    (crate::engine::pg::hyb_scope::sift_rs_f1_scp_key_codes as *const u8).cast(),
     ptr::null(), // exec
-    crate::engine::pg::hyb_scope::sift_rs_f1_scp_key_members_entry as *const c_void,
-    f1a2_scope_upper_paths as *const c_void,
+    (crate::engine::pg::hyb_scope::sift_rs_f1_scp_key_members_entry as *const u8).cast(),
+    (f1a2_scope_upper_paths as *const u8).cast(),
     ptr::null(), // topk_paths
     ptr::null(), // route_key
     ptr::null(), // route_member
@@ -224,38 +224,39 @@ pub static sift_col_f1_ops: F1ColFormatOpsC = F1ColFormatOpsC {
     major: 1,
     name: c"f1".as_ptr(),
     first_build_phase: i64::MIN,
-    max_leaves: crate::root::rel::sift_f1_max_leaves as *const c_void,
+    max_leaves: (crate::root::rel::sift_f1_max_leaves as *const u8).cast(),
     infer_paths: false,
-    derived_leaves: crate::root::rel::sift_f1_derived_leaves as *const c_void,
-    init_rel: crate::root::rel::sift_f1_init_rel as *const c_void,
-    stored_layout: crate::root::rel::sift_f1_stored_layout as *const c_void,
-    rekey_layout: crate::root::rel::sift_f1_rekey_layout as *const c_void,
+    derived_leaves: (crate::root::rel::sift_f1_derived_leaves as *const u8).cast(),
+    init_rel: (crate::root::rel::sift_f1_init_rel as *const u8).cast(),
+    stored_layout: (crate::root::rel::sift_f1_stored_layout as *const u8).cast(),
+    rekey_layout: (crate::root::rel::sift_f1_rekey_layout as *const u8).cast(),
     take_leaves: ptr::null(),
-    alter_check: crate::root::rel::sift_f1_alter_check as *const c_void,
-    check_build_features: crate::root::rel::sift_f1_check_build_features as *const c_void,
-    ambuild: crate::build::pg::ops::sift_col_ambuild as *const c_void,
-    ambuildempty: crate::build::pg::ops::sift_col_ambuildempty as *const c_void,
-    ambuildphasename: crate::build::pg::ops::sift_col_ambuildphasename as *const c_void,
-    aminsert: crate::root::am::sift_col_aminsert as *const c_void,
-    ambulkdelete: crate::maint::maintenance_exports::sift_col_ambulkdelete as *const c_void,
-    amvacuumcleanup: crate::maint::maintenance_exports::sift_col_amvacuumcleanup as *const c_void,
-    amcostestimate: crate::amscan::pg_ord_hooks::sift_col_amcostestimate as *const c_void,
-    ambeginscan: crate::amscan::pg_scan_itup::sift_col_ambeginscan as *const c_void,
-    amrescan: crate::amscan::pg_scan_itup::sift_col_amrescan as *const c_void,
-    amgetbitmap: crate::amscan::pg_scan_itup::sift_col_amgetbitmap as *const c_void,
-    amgettuple: crate::amscan::pg_scan_itup::sift_col_amgettuple as *const c_void,
-    amendscan: crate::amscan::pg_scan_itup::sift_col_amendscan as *const c_void,
-    amcanreturn: crate::amscan::pg_scan_itup::sift_col_amcanreturn as *const c_void,
-    ammarkpos: crate::amscan::pg_scan_itup::sift_col_ammarkpos as *const c_void,
-    amrestrpos: crate::amscan::pg_scan_itup::sift_col_amrestrpos as *const c_void,
-    flush_held: crate::root::am::sift_col_f1_flush_held as *const c_void,
-    track_trigger: sift_col_f1_track_old_rows as *const c_void,
-    track_reconcile: crate::track::orphan_worker::sift_col_f1_track_reconcile as *const c_void,
+    alter_check: (crate::root::rel::sift_f1_alter_check as *const u8).cast(),
+    check_build_features: (crate::root::rel::sift_f1_check_build_features as *const u8).cast(),
+    ambuild: (crate::build::pg::ops::sift_col_ambuild as *const u8).cast(),
+    ambuildempty: (crate::build::pg::ops::sift_col_ambuildempty as *const u8).cast(),
+    ambuildphasename: (crate::build::pg::ops::sift_col_ambuildphasename as *const u8).cast(),
+    aminsert: (crate::root::am::sift_col_aminsert as *const u8).cast(),
+    ambulkdelete: (crate::maint::maintenance_exports::sift_col_ambulkdelete as *const u8).cast(),
+    amvacuumcleanup: (crate::maint::maintenance_exports::sift_col_amvacuumcleanup as *const u8)
+        .cast(),
+    amcostestimate: (crate::amscan::pg_ord_hooks::sift_col_amcostestimate as *const u8).cast(),
+    ambeginscan: (crate::amscan::pg_scan_itup::sift_col_ambeginscan as *const u8).cast(),
+    amrescan: (crate::amscan::pg_scan_itup::sift_col_amrescan as *const u8).cast(),
+    amgetbitmap: (crate::amscan::pg_scan_itup::sift_col_amgetbitmap as *const u8).cast(),
+    amgettuple: (crate::amscan::pg_scan_itup::sift_col_amgettuple as *const u8).cast(),
+    amendscan: (crate::amscan::pg_scan_itup::sift_col_amendscan as *const u8).cast(),
+    amcanreturn: (crate::amscan::pg_scan_itup::sift_col_amcanreturn as *const u8).cast(),
+    ammarkpos: (crate::amscan::pg_scan_itup::sift_col_ammarkpos as *const u8).cast(),
+    amrestrpos: (crate::amscan::pg_scan_itup::sift_col_amrestrpos as *const u8).cast(),
+    flush_held: (crate::root::am::sift_col_f1_flush_held as *const u8).cast(),
+    track_trigger: (sift_col_f1_track_old_rows as *const u8).cast(),
+    track_reconcile: (crate::track::orphan_worker::sift_col_f1_track_reconcile as *const u8).cast(),
     tracks_addresses: false,
     deletes_heard: ptr::null(),
-    sql: f1_sql as *const c_void,
+    sql: (f1_sql as *const u8).cast(),
     journal: (&raw const sift_f1_journal_ops).cast(),
-    check: crate::root::pg_verify::sift_col_f1_check as *const c_void,
+    check: (crate::root::pg_verify::sift_col_f1_check as *const u8).cast(),
 };
 
 unsafe extern "C" {
@@ -288,28 +289,28 @@ pub static maint_col_ops: F1MaintOpsC = F1MaintOpsC {
     vacuum_budget: true,
     force_seals: true,
     fns: [
-        sift_pg_col::am::index_api::sift_col_is_index as *const c_void,
-        crate::leaf::write_buffer_exports::sift_cwbuf_seal as *const c_void,
-        crate::leaf::maintenance_callbacks::sift_rs_b2_mops_promote_next as *const c_void,
-        crate::leaf::maintenance_callbacks::sift_rs_b2_mops_merge_next as *const c_void,
+        (sift_pg_col::am::index_api::sift_col_is_index as *const u8).cast(),
+        (crate::leaf::write_buffer_exports::sift_cwbuf_seal as *const u8).cast(),
+        (crate::leaf::maintenance_callbacks::sift_rs_b2_mops_promote_next as *const u8).cast(),
+        (crate::leaf::maintenance_callbacks::sift_rs_b2_mops_merge_next as *const u8).cast(),
         ptr::null(), // merge_locked
-        crate::leaf::maintenance_callbacks::sift_rs_b2_mops_bd_imm as *const c_void,
-        crate::leaf::maintenance_callbacks::sift_rs_b2_mops_bd_wbuf as *const c_void,
-        crate::root::tomblog::maint_bulkdelete_tomb as *const c_void,
-        sift_f1_maint_vac_trunc as *const c_void,
-        crate::leaf::write_buffer_exports::sift_cwbuf_rotate as *const c_void,
-        crate::leaf::write_buffer_exports::sift_cwbuf_seal_vacuum as *const c_void,
+        (crate::leaf::maintenance_callbacks::sift_rs_b2_mops_bd_imm as *const u8).cast(),
+        (crate::leaf::maintenance_callbacks::sift_rs_b2_mops_bd_wbuf as *const u8).cast(),
+        (crate::root::tomblog::maint_bulkdelete_tomb as *const u8).cast(),
+        (sift_f1_maint_vac_trunc as *const u8).cast(),
+        (crate::leaf::write_buffer_exports::sift_cwbuf_rotate as *const u8).cast(),
+        (crate::leaf::write_buffer_exports::sift_cwbuf_seal_vacuum as *const u8).cast(),
         ptr::null(), // vacuum_refresh
-        crate::leaf::maintenance_callbacks::sift_rs_b2_mops_net as *const c_void,
-        crate::leaf::maintenance_callbacks::sift_rs_b2_mops_roots as *const c_void,
-        crate::root::tomblog::maint_vacuum_log as *const c_void,
-        crate::leaf::maintenance_callbacks::sift_rs_b2_mops_reap as *const c_void,
-        crate::leaf::maintenance_callbacks::sift_rs_b2_mops_vac_done as *const c_void,
-        crate::leaf::maintenance_callbacks::sift_rs_b2_mops_rewrite_due as *const c_void,
-        crate::leaf::maintenance_callbacks::sift_rs_b2_mops_switching as *const c_void,
-        sift_f1_maint_dv_switched as *const c_void,
-        crate::leaf::maintenance_callbacks::sift_rs_b2_mops_relocated as *const c_void,
-        crate::leaf::maintenance_callbacks::sift_rs_b2_mops_rewrite_all as *const c_void,
+        (crate::leaf::maintenance_callbacks::sift_rs_b2_mops_net as *const u8).cast(),
+        (crate::leaf::maintenance_callbacks::sift_rs_b2_mops_roots as *const u8).cast(),
+        (crate::root::tomblog::maint_vacuum_log as *const u8).cast(),
+        (crate::leaf::maintenance_callbacks::sift_rs_b2_mops_reap as *const u8).cast(),
+        (crate::leaf::maintenance_callbacks::sift_rs_b2_mops_vac_done as *const u8).cast(),
+        (crate::leaf::maintenance_callbacks::sift_rs_b2_mops_rewrite_due as *const u8).cast(),
+        (crate::leaf::maintenance_callbacks::sift_rs_b2_mops_switching as *const u8).cast(),
+        (sift_f1_maint_dv_switched as *const u8).cast(),
+        (crate::leaf::maintenance_callbacks::sift_rs_b2_mops_relocated as *const u8).cast(),
+        (crate::leaf::maintenance_callbacks::sift_rs_b2_mops_rewrite_all as *const u8).cast(),
     ],
 };
 
@@ -327,17 +328,17 @@ unsafe impl Sync for F1JsonbOpsC {}
 
 #[unsafe(no_mangle)]
 pub static f1_jsonb_ops: F1JsonbOpsC = F1JsonbOpsC {
-    key_leaf: crate::engine::pg::src_jsonb::sift_rs_f1_jb_key_leaf as *const c_void,
-    member_leaf: crate::engine::pg::src_jsonb::sift_rs_f1_jb_member_leaf as *const c_void,
+    key_leaf: (crate::engine::pg::src_jsonb::sift_rs_f1_jb_key_leaf as *const u8).cast(),
+    member_leaf: (crate::engine::pg::src_jsonb::sift_rs_f1_jb_member_leaf as *const u8).cast(),
     flags_a: [true, true, false, false, true],
     paths_fns: [ptr::null(); 4],
     flags_b: [
         true, true, true, true, true, true, false, false, false, true, true, true,
     ],
     tail_fns: [
-        crate::engine::pg::src_jsonb::sift_rs_f1_jb_path_declared as *const c_void,
-        crate::engine::pg::unnest_par::sift_f1_unnest_run as *const c_void,
-        crate::engine::pg::unnest_par::sift_f1_unnest_run_arms as *const c_void,
+        (crate::engine::pg::src_jsonb::sift_rs_f1_jb_path_declared as *const u8).cast(),
+        (crate::engine::pg::unnest_par::sift_f1_unnest_run as *const u8).cast(),
+        (crate::engine::pg::unnest_par::sift_f1_unnest_run_arms as *const u8).cast(),
         ptr::null(),
         ptr::null(),
         ptr::null(),
@@ -364,24 +365,24 @@ unsafe impl Sync for F1TableFormatOpsC {}
 pub static sift_tbl_f1_ops: F1TableFormatOpsC = F1TableFormatOpsC {
     format_major: 1,
     name: c"f1".as_ptr(),
-    tam: (&raw const sift_tbl_f1_methods),
+    tam: (&raw const sift_tbl_f1_methods).cast(),
     stages_rows: true,
     fns: [
         ptr::null(), // slot_getattr_single
         ptr::null(), // option_check_set
         ptr::null(), // options_unapplied
         ptr::null(), // option_known
-        sift_pg_table::am::opts::sift_tbl_f1_option_names as *const c_void,
-        sift_pg_table::am::opts_orch::sift_tbl_f1_option_default as *const c_void,
+        (sift_pg_table::am::opts::sift_tbl_f1_option_names as *const u8).cast(),
+        (sift_pg_table::am::opts_orch::sift_tbl_f1_option_default as *const u8).cast(),
         ptr::null(), // ddl_before
         ptr::null(), // ddl_after
         ptr::null(), // paths_changed
-        crate::dml::seg_layout::sift_tbl_f1_paths_check as *const c_void,
-        crate::dml::scan::exec::sift_tbl_filter_page as *const c_void,
+        (crate::dml::seg_layout::sift_tbl_f1_paths_check as *const u8).cast(),
+        (crate::dml::scan::exec::sift_tbl_filter_page as *const u8).cast(),
         ptr::null(), // fetch_order
-        crate::dml::core_fetch::sift_tbl_nvblocks as *const c_void,
-        crate::dml::core_orch::sift_tbl_f1_chain_end as *const c_void,
-        crate::dml::aux_bulk::sift_tbl_f1_check as *const c_void,
+        (crate::dml::core_fetch::sift_tbl_nvblocks as *const u8).cast(),
+        (crate::dml::core_orch::sift_tbl_f1_chain_end as *const u8).cast(),
+        (crate::dml::aux_bulk::sift_tbl_f1_check as *const u8).cast(),
         ptr::null(), // dropping
     ],
 };

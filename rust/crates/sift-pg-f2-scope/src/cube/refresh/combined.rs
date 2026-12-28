@@ -633,7 +633,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
         let (mut held, mut held_off) = (ptr::null_mut(), ptr::null_mut());
         if status.is_ok() {
             status = held_granules_hit(crate::cube::refresh::HeldGranulesHitArgs {
-                spec_held: sinfo.held,
+                spec_held: sinfo.held.cast(),
                 dirty,
                 ndirty,
                 below: snap.all_lo,

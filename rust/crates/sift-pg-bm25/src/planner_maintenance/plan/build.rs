@@ -74,9 +74,14 @@ pub(crate) fn plan_scan(
     let cut_exprs = planner::actual_clauses(cuts)?;
     let out_tlist = score_outputs(root, rel, tlist)?;
     let mut sscores = score_exprs(root, rel)?;
-    sscores = score_walker_collect(cut_exprs, relid, sscores)?;
-    let scan_tl =
-        planner_costs::build_scan_tlist(rel.cast(), res_exprs, keys.cast(), cut_exprs, sscores)?;
+    sscores = score_walker_collect(cut_exprs.cast(), relid, sscores)?;
+    let scan_tl = planner_costs::build_scan_tlist(
+        rel.cast(),
+        res_exprs.cast(),
+        keys.cast(),
+        cut_exprs.cast(),
+        sscores,
+    )?;
     let cpriv = list_copy_head(bpriv.cast(), SIFT_NPRIV as usize)?;
     let qpk = crate::planner_maintenance::plan::ast::root_info(root).pathkeys;
     let use_lp = plan_use_limit_params(
@@ -96,10 +101,10 @@ pub(crate) fn plan_scan(
         cexprs,
         copy_object(list_nth(bpriv.cast(), SIFT_NPRIV as usize))?,
     )?;
-    cexprs = list_append(cexprs, res_exprs)?;
+    cexprs = list_append(cexprs, res_exprs.cast())?;
     cexprs = list_append(cexprs, lp.cast())?;
     cexprs = list_append(cexprs, copy_object(keys)?)?;
-    cexprs = list_append(cexprs, cut_exprs)?;
+    cexprs = list_append(cexprs, cut_exprs.cast())?;
     cexprs = list_append(
         cexprs,
         copy_object(list_nth(bpriv.cast(), (SIFT_NPRIV + 2) as usize))?,

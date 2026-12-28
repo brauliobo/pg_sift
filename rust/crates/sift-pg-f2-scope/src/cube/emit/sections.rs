@@ -57,7 +57,12 @@ pub unsafe fn sift_rs_f2a_scope_stream_range(
             );
         }
         if !sr.p.is_null() {
-            return sift_f2a_scope_write(out, sr.p.add(off as usize).cast::<c_void>(), len, err);
+            return sift_f2a_scope_write(
+                out,
+                (sr.p.add(off as usize).cast::<u8>()).cast::<u8>(),
+                len,
+                err,
+            );
         }
         if len == 0 {
             return SiftStatus::Ok;
@@ -83,13 +88,9 @@ pub unsafe fn sift_rs_f2a_scope_stream_range(
         while at < len {
             let n = cap.min(len - at);
             crate::try_status!(sift_host_check_interrupts(err));
-            if let Err(st) = crate::f2::cube::read_bytes(
-                section,
-                off + at,
-                n,
-                buf.as_mut_ptr().cast::<c_void>(),
-                err,
-            ) {
+            if let Err(st) =
+                crate::f2::cube::read_bytes(section, off + at, n, buf.as_mut_ptr().cast(), err)
+            {
                 return st;
             }
             crate::try_status!(crate::f2::cube::write_bytes_st(
@@ -128,64 +129,52 @@ pub(crate) unsafe fn sift_rs_f2a_emit_block(
         err,
     }: SiftRsF2aEmitBlockArgs,
 ) -> SiftStatus {
-    unsafe {
-        if p.is_null() && (nmonths == 0 || delta == 0) {
-            return sift_rs_f2a_scope_stream_range(out, section, lo, u64::from(len), err);
-        }
-        let mut owned = ptr::null_mut();
-        let bytes = if !p.is_null() {
-            p
-        } else {
-            let mut raw = ptr::null();
-            crate::try_status!(sift_f2a_bytes_view(
-                section,
-                lo,
-                u64::from(len),
-                &mut owned,
-                &mut raw,
-                err
-            ));
-            raw
-        };
-        let status = if nmonths != 0 && delta != 0 {
-            {
-                let at = (cells - base_off) as usize;
-                let size = (nmonths as usize) * size_of::<SiftScopeMonthCellC>();
-                let mut rebased = vec![0u8; size];
-                ptr::copy_nonoverlapping(bytes.add(at).cast::<u8>(), rebased.as_mut_ptr(), size);
-                let st = rebase_cells(&mut rebased, nmonths, delta, err);
-                if st.is_ok() {
-                    let s1 = sift_f2a_scope_write(out, bytes.cast::<c_void>(), at as u64, err);
-                    if s1.is_ok() {
-                        let s2 = sift_f2a_scope_write(
+    if p.is_null() && (nmonths == 0 || delta == 0) {
+        return unsafe { sift_rs_f2a_scope_stream_range(out, section, lo, u64::from(len), err) };
+    }
+    let mut owned = ptr::null_mut();
+    let bytes = if !p.is_null() {
+        p
+    } else {
+        let mut raw = ptr::null();
+        crate::try_status!(unsafe {
+            sift_f2a_bytes_view(section, lo, u64::from(len), &mut owned, &mut raw, err)
+        });
+        raw
+    };
+    let status = if nmonths != 0 && delta != 0 {
+        unsafe {
+            let at = (cells - base_off) as usize;
+            let size = (nmonths as usize) * size_of::<SiftScopeMonthCellC>();
+            let mut rebased = vec![0u8; size];
+            ptr::copy_nonoverlapping(bytes.add(at).cast::<u8>(), rebased.as_mut_ptr(), size);
+            let st = rebase_cells(&mut rebased, nmonths, delta, err);
+            if st.is_ok() {
+                let s1 = sift_f2a_scope_write(out, bytes.cast(), at as u64, err);
+                if s1.is_ok() {
+                    let s2 = sift_f2a_scope_write(out, rebased.as_ptr().cast(), size as u64, err);
+                    if s2.is_ok() {
+                        sift_f2a_scope_write(
                             out,
-                            rebased.as_ptr().cast::<c_void>(),
-                            size as u64,
+                            bytes.add(at + size).cast(),
+                            ((len as usize) - at - size) as u64,
                             err,
-                        );
-                        if s2.is_ok() {
-                            sift_f2a_scope_write(
-                                out,
-                                bytes.add(at + size).cast::<c_void>(),
-                                ((len as usize) - at - size) as u64,
-                                err,
-                            )
-                        } else {
-                            s2
-                        }
+                        )
                     } else {
-                        s1
+                        s2
                     }
                 } else {
-                    st
+                    s1
                 }
+            } else {
+                st
             }
-        } else {
-            sift_f2a_scope_write(out, bytes.cast::<c_void>(), u64::from(len), err)
-        };
-        pfree(owned);
-        status
-    }
+        }
+    } else {
+        unsafe { sift_f2a_scope_write(out, bytes.cast(), u64::from(len), err) }
+    };
+    unsafe { pfree(owned) };
+    status
 }
 pub(super) struct EmitAlignedBlockArgs {
     pub(super) out: *mut SiftScopeWriteC,
@@ -321,16 +310,12 @@ unsafe fn l0_read_batch(
         }
         let ebytes = scope_l0_entry_bytes(em.l0_entries_untimed);
         let total = (take as usize) * ebytes;
-        let dst = buf
-            .as_mut_ptr()
-            .add(take as usize)
-            .byte_sub(total)
-            .cast::<c_void>();
+        let dst: *mut u8 = buf.as_mut_ptr().add(take as usize).byte_sub(total).cast();
         sift_f2a_bytes_read(
             ptr::from_ref(&em.l0_entries_sec),
             u64::from(pos) * (ebytes as u64),
             total as u64,
-            dst,
+            dst.cast(),
             err,
         )
     }
@@ -386,7 +371,10 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
             );
         }
         crate::try_status!(sift_f2a_scope_write_pad(out, err));
-        let (mut cur, mut entry_hash, mut memberships, mut visited) = (0u64, 0u64, 0u64, 0u32);
+        let mut cur = 0u64;
+        let mut entry_hash = 0u64;
+        let mut memberships = 0u64;
+        let mut visited = 0u32;
         let mut pos = 0u32;
         while pos < emr.l0_nentries {
             let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
@@ -422,7 +410,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
             }
             crate::try_status!(sift_f2a_scope_write(
                 out,
-                batch.as_ptr().cast::<c_void>(),
+                batch.as_ptr().cast(),
                 u64::from(take) * (size_of::<SiftScopeL0SliceEntryC>() as u64),
                 err,
             ));
@@ -453,7 +441,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
                 }
                 crate::try_status!(sift_f2a_scope_write(
                     out,
-                    hi.as_ptr().cast::<c_void>(),
+                    hi.as_ptr().cast(),
                     u64::from(take) * 4,
                     err
                 ));
@@ -465,15 +453,10 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
             emr.l0_nentries,
             if use64 { SIFT_SEC_FOOTER_OFF64 } else { 0 },
         ];
+        crate::try_status!(sift_f2a_scope_write(out, f.as_ptr().cast(), 8, err));
         crate::try_status!(sift_f2a_scope_write(
             out,
-            f.as_ptr().cast::<c_void>(),
-            8,
-            err
-        ));
-        crate::try_status!(sift_f2a_scope_write(
-            out,
-            ptr::from_ref(&emr.l0.len).cast::<c_void>(),
+            ptr::from_ref(&emr.l0.len).cast(),
             8,
             err
         ));

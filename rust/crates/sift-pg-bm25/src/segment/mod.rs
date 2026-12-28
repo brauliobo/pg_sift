@@ -8,7 +8,7 @@ use super::seg_abi::{
 };
 use crate::SiftSegEntry;
 use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_SEG_IMMUTABLE};
@@ -49,7 +49,7 @@ pub(super) unsafe fn seg_read_rs(
     seg: &mut CSiftSegment,
     off: u64,
     len: usize,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     status_ok(unsafe { seg_sr_read(&raw mut seg.sr, off, len, dst, err) })

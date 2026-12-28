@@ -200,7 +200,7 @@ pub(crate) fn verify_step_segment(
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     entry_ptr: *const SiftSegEntry,
     cxt: *mut sift_abi::HostMemCtx,
-    vctx_ptr: *mut c_void,
+    vctx_ptr: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
         let (entry, vctx) = (*entry_ptr, &mut *vctx_ptr.cast::<VerifyCtx>());
@@ -318,9 +318,9 @@ pub(crate) fn verify_step_segment(
     }
 }
 pub(crate) fn verify_step_totals(
-    _index: *mut c_void,
+    _index: *mut u8,
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
-    vctx_ptr: *mut c_void,
+    vctx_ptr: *mut u8,
 ) -> Result<(), SiftError> {
     let vctx = unsafe { &*vctx_ptr.cast::<VerifyCtx>() };
     let r = host::corpus(snap.cast_mut());
@@ -448,7 +448,7 @@ pub(crate) fn verify_step_heap(
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     snapshot: *mut sift_abi::HostSnap,
     cxt: *mut sift_abi::HostMemCtx,
-    vctx_ptr: *mut c_void,
+    vctx_ptr: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
         let vctx = &*vctx_ptr.cast::<VerifyCtx>();
@@ -594,7 +594,7 @@ pub(crate) fn verify_step_heap(
     }
 }
 pub(crate) fn bm25_check(
-    ck: *mut c_void,
+    ck: *mut u8,
     indexoid: u32,
     heapallindexed: bool,
 ) -> Result<(), SiftError> {
@@ -608,7 +608,7 @@ pub(crate) fn bm25_check(
         seg_idx: 0,
     };
     sql_workers::verify_run(
-        ck,
+        ck.cast(),
         (&raw mut vctx).cast(),
         u64::from(indexoid),
         heapallindexed,

@@ -259,7 +259,7 @@ pub unsafe fn sift_f2_scope_lookup_free(ls_ptr: *mut *mut c_void) {
 }
 pub unsafe fn sift_rs_scope_lookup_prepare(
     css: *mut sift_abi::PgCustomScanState,
-    sp: *const c_void,
+    sp: *const sift_abi::handles::SiftAggSpec,
     out: &mut *mut c_void,
     ok_out: &mut bool,
     err: &mut SiftErrBuf,
@@ -267,8 +267,9 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     unsafe {
         sift_f2_scope_lookup_free(out);
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp, ptr::null(), &mut info);
-        let (mut budget, mut pg_ctx) = (0usize, ptr::null_mut());
+        read_spec_info(sp.cast(), ptr::null(), &mut info);
+        let mut budget = 0usize;
+        let mut pg_ctx = ptr::null_mut();
         crate::try_status!(pg_lookup_ctx_new(
             css,
             sp.cast(),
@@ -306,7 +307,8 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             }
             used_bytes += init_bytes;
             let mut tbl_ok = false;
-            let st = pg_lookup_begin_table(pg_ctx, css, sp.cast(), k as i32, &mut tbl_ok, err);
+            let st =
+                pg_lookup_begin_table(pg_ctx.cast(), css, sp.cast(), k as i32, &mut tbl_ok, err);
             if st != SiftStatus::Ok {
                 pg_lookup_ctx_free(pg_ctx.cast());
                 return st;
@@ -449,7 +451,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                 let st = pg_lookup_eval_map_null(PgLookupEvalMapNullArgs {
                     ptr: pg_ctx.cast(),
                     css,
-                    _sp: sp,
+                    _sp: sp.cast(),
                     s: s as i32,
                     _ms: ms as i32,
                     v_out: &mut mv[ms],
@@ -474,7 +476,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             map_null_vals,
             map_null_nulls,
         });
-        *out = Box::into_raw(state).cast::<c_void>();
+        *out = Box::into_raw(state).cast();
         *ok_out = true;
         SiftStatus::Ok
     }

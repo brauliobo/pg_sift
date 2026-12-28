@@ -9,6 +9,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::fmt::Write;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
+use sift_abi::handles::{HeapTupleData, MinimalTupleData};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::c::sift_host_stringinfo_append;
@@ -149,14 +150,14 @@ fn log_key_impl(
     rel: *mut HostRel,
     op: c_int,
     newrow: *mut c_void,
-    key: *mut c_void,
+    key: *mut u8,
 ) -> Result<(), SiftError> {
     let newlen = tbl_q(Q_WAL_NEWLEN, newrow, ptr::null(), 0);
-    let oldlen = tbl_q(Q_WAL_OLDLEN, key, ptr::null(), 0);
+    let oldlen = tbl_q(Q_WAL_OLDLEN, key.cast(), ptr::null(), 0);
     let name = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
     check_size_impl(name, newlen, oldlen)?;
     let info = sift_rs_tbl_wal_info_byte(op);
-    crate::f2::pg::log_change(rel, newrow, key, info)?;
+    crate::f2::pg::log_change(rel, newrow.cast(), key.cast(), info)?;
     Ok(())
 }
 pub extern "C" fn sift_tbl_wal_set_active(active: bool) {
@@ -205,28 +206,29 @@ pub unsafe extern "C" fn sift_tbl_check_publication(rel: *mut HostRel) -> bool {
 pub unsafe extern "C" fn sift_tbl_log_key(
     rel: *mut HostRel,
     op: c_int,
-    newrow: *mut c_void,
-    key: *mut c_void,
+    newrow: *mut MinimalTupleData,
+    key: *mut HeapTupleData,
 ) {
-    unsafe { tbl_pg_void(rel, || log_key_impl(rel, op, newrow, key)) };
+    unsafe { tbl_pg_void(rel, || log_key_impl(rel, op, newrow.cast(), key.cast())) };
 }
 pub unsafe fn sift_tbl_log_change(
     rel: *mut HostRel,
     op: c_int,
-    newrow: *mut c_void,
-    old: *mut c_void,
+    newrow: *mut sift_abi::handles::MinimalTupleData,
+    old: *mut sift_abi::handles::HeapTupleData,
 ) {
     unsafe {
         tbl_pg_void(rel, || {
-            let (mut key, mut should_free) = (ptr::null_mut(), false);
+            let mut key = ptr::null_mut();
+            let mut should_free = false;
             if !old.is_null() {
-                let (k, sf) = identity_tuple_rs(rel, old, false)?;
+                let (k, sf) = identity_tuple_rs(rel, old.cast(), false)?;
                 key = k;
                 should_free = sf;
             }
-            let res = log_key_impl(rel, op, newrow, key);
+            let res = log_key_impl(rel, op, newrow.cast(), key.cast());
             if should_free && !key.is_null() {
-                heap_freetuple(key);
+                heap_freetuple(key.cast());
             }
             res
         })
@@ -235,9 +237,14 @@ pub unsafe fn sift_tbl_log_change(
 pub extern "C" fn sift_tbl_wal_rm_identify(info: u8) -> *const c_char {
     sift_rs_tbl_wal_identify(info)
 }
-pub unsafe extern "C" fn sift_tbl_wal_rm_desc(buf: *mut c_void, record: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_wal_rm_desc(
+    buf: *mut sift_abi::ffi::CStringInfoData,
+    record: *mut sift_abi::handles::XLogReaderState,
+) {
+    let (_info, _data, _len) = unsafe { record_info(record.cast()) };
+    let _tmp: [c_char; 128] = [0; 128];
     unsafe {
-        let (info, data, len) = record_info(record);
+        let (info, data, len) = record_info(record.cast());
         let mut tmp: [c_char; 128] = [0; 128];
         {
             let n = sift_rs_tbl_wal_desc(
@@ -252,10 +259,13 @@ pub unsafe extern "C" fn sift_tbl_wal_rm_desc(buf: *mut c_void, record: *mut c_v
         }
     }
 }
-pub unsafe extern "C" fn sift_tbl_wal_rm_decode(ctx: *mut c_void, buf: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_wal_rm_decode(
+    ctx: *mut sift_abi::handles::LogicalDecodingContext,
+    buf: *mut sift_abi::handles::XLogRecordBuffer,
+) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let (info, data, len) = record_info(sift_table_pg_buffer_record(buf));
+            let (info, data, len) = record_info(sift_table_pg_buffer_record(buf).cast());
             if !sift_rs_tbl_wal_validate(info, data, len) {
                 crate::f2::pg::damaged_change(buf, len)?;
                 return Ok(());
@@ -266,17 +276,14 @@ pub unsafe extern "C" fn sift_tbl_wal_rm_decode(ctx: *mut c_void, buf: *mut c_vo
         })
     };
 }
-unsafe extern "C" {
-    fn sift_table_pg_record(
-        record: *mut c_void,
-        info: *mut u8,
-        data: *mut *const u8,
-        len: *mut u32,
-    );
-    fn sift_table_pg_buffer_record(buf: *mut c_void) -> *mut c_void;
+sift_pg_base::pg_extern! {
+    fn sift_table_pg_record(record: *mut sift_abi::handles::XLogReaderState, info: *mut u8, data: *mut *const u8, len: *mut u32);
+    fn sift_table_pg_buffer_record(buf: *mut sift_abi::handles::XLogRecordBuffer) -> *mut sift_abi::handles::XLogReaderState;
 }
 unsafe fn record_info(record: *mut c_void) -> (u8, *const u8, u32) {
-    let (mut info, mut data, mut len) = (0, ptr::null(), 0);
-    unsafe { sift_table_pg_record(record, &mut info, &mut data, &mut len) };
+    let mut info = 0;
+    let mut data = ptr::null();
+    let mut len = 0;
+    unsafe { sift_table_pg_record(record.cast(), &mut info, &mut data, &mut len) };
     (info, data, len)
 }

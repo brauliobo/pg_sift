@@ -128,7 +128,7 @@ fn drop_updates(head: *mut *mut UpdateQueue) {
         *head = (*q).next;
         let rows = (*q).rows;
         if !rows.is_null() {
-            sift_r3_l0_spool_close(rows);
+            sift_r3_l0_spool_close(rows.cast());
         }
         scope_free(q);
     }
@@ -157,10 +157,15 @@ fn take_update(
         } else {
             let mut eb = SiftErrBuf::default();
             if (*q).pos == 1 {
-                let rc = sift_r3_l0_spool_rewind_try((*q).rows, &mut eb);
+                let rc = sift_r3_l0_spool_rewind_try((*q).rows.cast(), &mut eb);
                 sift_pg_base::pg::error::check_status(rc, &eb)?;
             }
-            let rc = sift_r3_l0_spool_read_try((*q).rows, (&raw mut (*q).first).cast(), 8, &mut eb);
+            let rc = sift_r3_l0_spool_read_try(
+                (*q).rows.cast(),
+                (&raw mut (*q).first).cast(),
+                8,
+                &mut eb,
+            );
             sift_pg_base::pg::error::check_status(rc, &eb)?;
         }
         Ok(true)
@@ -251,7 +256,7 @@ pub unsafe fn sift_r3_stage_part_trim_tail(
             && sift_r3_l0_bms_is_member(p.dropped, rb_n(p.rb) - 1)
         {
             let last = rb_n(p.rb) - 1;
-            p.dropped = sift_r3_l0_bms_del_member(p.dropped, last);
+            p.dropped = sift_r3_l0_bms_del_member(p.dropped, last).cast();
             p.ndropped -= 1;
             *st_ndropped_mut(st) -= 1;
             let rc = sift_r3_l0_rowbuf_drop_at_try(p.rb, last, &mut eb);
@@ -417,8 +422,12 @@ pub unsafe fn sift_r3_stage_queue_update(
                     let rc = sift_r3_l0_spool_pool_try(pool, &mut (*q).rows, &mut eb);
                     sift_pg_base::pg::error::check_status(rc, &eb)?;
                 }
-                let rc =
-                    sift_r3_l0_spool_write_top_try((*q).rows, (&raw const tid).cast(), 8, &mut eb);
+                let rc = sift_r3_l0_spool_write_top_try(
+                    (*q).rows.cast(),
+                    (&raw const tid).cast(),
+                    8,
+                    &mut eb,
+                );
                 sift_pg_base::pg::error::check_status(rc, &eb)?;
             }
             (*q).n += 1;

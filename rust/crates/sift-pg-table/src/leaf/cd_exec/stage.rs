@@ -1,5 +1,4 @@
 use crate::leaf::cd_exec::*;
-use sift_pg_base::zero::FromZeros;
 /* ---- 3. Ops & Disk Reader ---- */
 unsafe extern "C" fn cdi_op_vis(c: *mut c_void, x: u32, cid: u32) -> bool {
     if c.is_null() {
@@ -140,8 +139,8 @@ pub unsafe extern "C" fn sift_col_delta_disk_reader(
 }
 /* ---- 4. IO / Plan / Stage (`cd_io.rs`) ---- */
 pub unsafe fn cdi_head_mask_read_try(
-    d_p: *mut c_void,
-    tv_p: *const c_void,
+    d_p: *mut CSiftColDeltaDiskReader,
+    tv_p: *const CSiftPartTailView,
     o_p: *mut CHeadMaskInfo,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -150,7 +149,7 @@ pub unsafe fn cdi_head_mask_read_try(
             &*tv_p.cast::<CSiftPartTailView>(),
             &mut *o_p,
         );
-        *o = FromZeros::new_zeroed();
+        *o = zeroed();
         if tv.cd_mask != 0 {
             o.has_tv_mask = true;
             o.tv_mask = tv.cd_mask;
@@ -210,7 +209,7 @@ fn cdi_read_cap_rs(
             head_mask: ptr::null_mut(),
         };
         let r = sift_col_delta_disk_reader(&mut d);
-        *c = FromZeros::new_zeroed();
+        *c = zeroed();
         if tv.has_col_delta
             && !pr.is_null()
             && (*pr).attnum_bloom != 0
@@ -221,7 +220,7 @@ fn cdi_read_cap_rs(
             return Ok(false);
         }
         let (mut why, mut rec) = (ptr::null(), false);
-        if !(sift_col_delta_load_chain_view(SiftColDeltaLoadChainViewArgs {
+        if !(sift_col_delta_load_chain_view(crate::leaf::cd_disk::SiftColDeltaLoadChainViewArgs {
             rel,
             e,
             tv_p: tv,
@@ -257,11 +256,11 @@ fn cdi_load_pruned_rs(
     c: *mut CSiftColDeltaChain,
 ) -> Result<bool, SiftError> {
     unsafe {
-        *c = FromZeros::new_zeroed();
+        *c = zeroed();
         if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
             return Ok(false);
         }
-        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
+        let mut tv: CSiftPartTailView = zeroed();
         if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
             part_tail_read_inner(
                 rel,
@@ -325,8 +324,8 @@ unsafe extern "C" fn cdi_settled_vis_cb(ctx: *mut c_void, x: u32, cid: u32) -> b
 }
 pub unsafe fn cdi_read_captured_try(
     r: *mut c_void,
-    e: *const c_void,
-    tv: *const c_void,
+    e: *const CSiftPartitionEntry,
+    tv: *const CSiftPartTailView,
     smv: u64,
     p: *const CSiftColDeltaPrune,
     c: *mut CSiftColDeltaChain,
@@ -347,7 +346,7 @@ pub unsafe fn cdi_read_captured_try(
 }
 pub unsafe fn cdi_load_pruned_try(
     r: *mut c_void,
-    e: *const c_void,
+    e: *const CSiftPartitionEntry,
     smv: u64,
     p: *const CSiftColDeltaPrune,
     c: *mut CSiftColDeltaChain,
@@ -362,8 +361,8 @@ pub unsafe fn cdi_load_pruned_try(
 #[derive(Debug)]
 pub struct CdiLoadMapPrunedTryArgs {
     pub r: *mut c_void,
-    pub e: *const c_void,
-    pub tv: *const c_void,
+    pub e: *const CSiftPartitionEntry,
+    pub tv: *const CSiftPartTailView,
     pub p: *const CSiftColDeltaPrune,
     pub ng: u32,
     pub v: *mut c_void,
@@ -385,7 +384,7 @@ pub unsafe fn cdi_load_map_pruned_try(
     }: CdiLoadMapPrunedTryArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut ch: CSiftColDeltaChain = FromZeros::new_zeroed();
+        let mut ch: CSiftColDeltaChain = zeroed();
         let loaded = if !tv.is_null() {
             cdi_read_cap_rs(
                 r.cast(),
@@ -420,7 +419,7 @@ pub unsafe fn cdi_load_map_pruned_try(
                 (*p).part_gen,
                 ng,
                 ptr::from_ref(&ops).cast(),
-                &mut why,
+                &raw mut why,
                 ptr::null_mut(),
             )
             .cast();
@@ -443,7 +442,7 @@ pub struct CdiPartAttBloomTryArgs {
     pub r: *mut c_void,
     pub e: *const c_void,
     pub tv: *const c_void,
-    pub part_p: *const c_void,
+    pub part_p: *const CSiftPartDesc,
     pub v: *mut c_void,
     pub ver: u64,
     pub inp: u64,
@@ -470,11 +469,20 @@ pub unsafe fn cdi_part_att_bloom_try(
             granule_hi: 0,
             attnum_bloom: inp,
         };
-        let m = sift_col_delta_load_map_pruned(r, e, tv, &pr, p.ngranules, v, ver, ptr::null_mut());
+        let m = sift_col_delta_load_map_pruned(
+            r.cast(),
+            e.cast(),
+            tv.cast(),
+            &pr,
+            p.ngranules,
+            v.cast(),
+            ver,
+            ptr::null_mut(),
+        );
         if !m.is_null() {
             let mut io = CSiftF2PgIo {
                 a: 14,
-                cp0: m,
+                cp0: m.cast(),
                 ..Default::default()
             };
             cd_op(7, &mut io)?;
@@ -489,10 +497,10 @@ pub unsafe fn cdi_part_att_bloom_try(
 pub unsafe fn cdi_plan_try(
     rel: *mut sift_abi::HostRel,
     store_p: *mut crate::types::CSiftF2Store,
-    loc_p: *const c_void,
+    loc_p: *const CSiftF2Loc,
     old_sl: *mut c_void,
     nw_sl: *mut c_void,
-    plan_p: *mut c_void,
+    plan_p: *mut CSiftColDeltaPlan,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (store, loc, plan) = (
@@ -500,7 +508,7 @@ pub unsafe fn cdi_plan_try(
             &*loc_p.cast::<CSiftF2Loc>(),
             &mut *plan_p.cast::<CSiftColDeltaPlan>(),
         );
-        *plan = FromZeros::new_zeroed();
+        *plan = zeroed();
         let x = tbl_extra(&*store_p);
         let mut ts = ptr::null_mut();
         sift_r3_stage_get(rel, ptr::from_ref(&store.spec).cast(), &mut ts)?;
@@ -565,7 +573,7 @@ pub unsafe fn cdi_plan_try(
             hs |= bio.b2;
             hp |= (bio.u0 & 1) != 0;
             let n_null = *nn_ptr.add(au);
-            let mut cell: CSiftCell = FromZeros::new_zeroed();
+            let mut cell: CSiftCell = zeroed();
             cell.isnull = n_null;
             if !n_null {
                 let mut cio = CSiftF2PgIo {
@@ -606,7 +614,7 @@ pub unsafe fn cdi_plan_try(
         let after_upd = tio.b0;
         let mut chain_pages = 0u32;
         if row_in_part {
-            let mut cur: CSiftPartitionEntry = FromZeros::new_zeroed();
+            let mut cur: CSiftPartitionEntry = zeroed();
             let mut found = false;
             sift_r3_del_manifest_find_entry_try(
                 rel,
@@ -663,7 +671,7 @@ pub unsafe fn cdi_plan_try(
 }
 pub unsafe fn cdi_stage_plan_try(
     rel: *mut sift_abi::HostRel,
-    plan_p: *const c_void,
+    plan_p: *const CSiftColDeltaPlan,
     cid: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -678,7 +686,7 @@ pub unsafe fn cdi_stage_plan_try(
             ..Default::default()
         };
         crate::leaf::lock_op(8, &mut xio)?;
-        let fl = sift_rs_stage_plan_record_flags(plan.flags, env.a as i32, plan.nchanged);
+        let fl = sift_rs_stage_plan_record_flags(plan.flags, env.a as c_int, plan.nchanged);
         let mut rec = [0u8; SIFT_COL_DELTA_MAX_REC_BYTES];
         let n = sift_col_delta_encode(
             rec.as_mut_ptr(),

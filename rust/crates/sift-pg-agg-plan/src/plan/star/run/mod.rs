@@ -6,10 +6,11 @@ use crate::plan::abi::star::{
     SAGG_J_SEMI_EQUI, star_filters, star_keeps_fact, star_period,
 };
 use crate::plan::bridge::support::sift_star_chunks;
-use crate::plan::consts::{
-    MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SAGG_EMPTY_ALL, SSO_DONE_WORD as SSO_DONE, SSO_EMPTY,
-    SSO_SCAN_WORD as SSO_SCAN,
-};
+use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
+use crate::plan::consts::SAGG_EMPTY_ALL;
+use crate::plan::consts::SSO_DONE_WORD as SSO_DONE;
+use crate::plan::consts::SSO_EMPTY;
+use crate::plan::consts::SSO_SCAN_WORD as SSO_SCAN;
 use crate::plan::consts::{
     SAGG_J_FULL_EQUI, SAGG_J_RANGE_RIGHT, SAGG_J_RIGHT_ANTI, SAGG_J_RIGHT_EQUI,
 };
@@ -40,7 +41,7 @@ pub use sift_pg_agg_abi::f2_scope_exec_run::CSiftMemTracker;
 #[derive(Debug)]
 pub struct CSiftAggStarRun {
     pub x: *const CSiftAggExt,
-    pub css: *mut c_void,
+    pub css: *mut sift_abi::PgCustomScanState,
     pub first: *mut c_void,
     pub ps: [*mut c_void; SIFT_STAR_MAX_DIMS],
     pub leaves: [*mut c_void; SIFT_STAR_MAX_DIMS],
@@ -71,9 +72,9 @@ pub struct CSiftAggStarRun {
     pub tracked_dim: u64,
     pub exec_budget: *mut c_void,
     pub unfiltered_fact_rows: f64,
-    pub qcx: *mut c_void,
-    pub cx: *mut c_void,
-    pub rowcx: *mut c_void,
+    pub qcx: *mut sift_abi::HostMemCtx,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub rowcx: *mut sift_abi::HostMemCtx,
     pub mt: CSiftMemTracker,
 }
 /// C-ABI mirror of `SiftStarIntersectIn` (`src/agg/star/intersect.h`).
@@ -134,7 +135,7 @@ pub fn star_streams_nulls(r: &CSiftAggStarRun, d: usize) -> Result<bool, SiftErr
     {
         return Ok(false);
     }
-    Ok(star_leaves::starradix_parts_fields(r.radix[d])?.0 > 0)
+    Ok(star_leaves::starradix_parts_fields(r.radix[d].cast())?.0 > 0)
 }
 pub fn star_free_dim(r: &mut CSiftAggStarRun, d: usize) -> Result<(), SiftError> {
     if r.have[d] && !r.kept[d] && !r.shared[d] {
@@ -158,7 +159,7 @@ pub unsafe fn star_fill_shape(
 }
 #[inline]
 unsafe fn star_radix_load_checked(
-    rx: *mut c_void,
+    rx: *mut sift_abi::PgNode,
     part: u32,
     sh: &CSiftStarShape,
     dim: *mut CSiftStarDim,
@@ -183,19 +184,19 @@ unsafe fn star_radix_load_checked(
 }
 #[inline]
 fn star_radix_put_row<T>(
-    radix: *mut c_void,
+    radix: *mut sift_abi::PgNode,
     rd_buf: &[T],
-    row_ptr: *mut c_void,
+    row_ptr: *mut sift_abi::PgNode,
     is_null: u64,
 ) -> Result<(), SiftError> {
     let _ =
         star_leaves::star_radix_put(radix, rd_buf.as_ptr().cast_mut().cast(), row_ptr, is_null)?;
     Ok(())
 }
-pub fn star_skip_dim(r_u64: *mut c_void, d: usize) -> Result<(), SiftError> {
+pub fn star_skip_dim(r_u64: *mut sift_abi::PgNode, d: usize) -> Result<(), SiftError> {
     unsafe {
         let r = &mut *r_u64.cast::<CSiftAggStarRun>();
-        let old = crate::plan::host::pg::switch(r.cx);
+        let old = crate::plan::host::pg::switch(r.cx.cast());
         star_free_dim(r, d)?;
         r.dc[d] = ptr::null_mut();
         r.found[d] = ptr::null_mut();
@@ -213,7 +214,7 @@ pub fn star_budget_for(ndims: c_int) -> Result<u64, SiftError> {
     let lim = star_leaves::hash_limit()?;
     Ok(star_budget(lim, ndims, MAX_ALLOC_SIZE))
 }
-pub fn star_dim_budget_impl(r_u64: *mut c_void, d: usize) -> Result<u64, SiftError> {
+pub fn star_dim_budget_impl(r_u64: *mut sift_abi::PgNode, d: usize) -> Result<u64, SiftError> {
     unsafe {
         let r = &*r_u64.cast::<CSiftAggStarRun>();
         let ndims = ((*r.x).ndims) as usize;
@@ -237,7 +238,7 @@ pub fn star_dim_budget_impl(r_u64: *mut c_void, d: usize) -> Result<u64, SiftErr
         let _ =
             star_leaves::star_shape_of(r.x.cast_mut().cast(), d as u64, 0, (&raw mut sh).cast())?;
         let dense_shape = star_leaves::star_dense_shape((&raw const sh).cast_mut().cast())? != 0;
-        let room = star_leaves::budget_room(r.exec_budget, r.tracked_dim)?;
+        let room = star_leaves::budget_room(r.exec_budget.cast(), r.tracked_dim)?;
         Ok(star_dim_budget(
             sift_planner::star_run_plan::StarDimBudgetArgs {
                 lim: r.budget.min(room),
@@ -253,7 +254,7 @@ pub fn star_dim_budget_impl(r_u64: *mut c_void, d: usize) -> Result<u64, SiftErr
         ))
     }
 }
-fn star_in_keys_budget_impl(r_u64: *mut c_void, d: usize) -> Result<u64, SiftError> {
+fn star_in_keys_budget_impl(r_u64: *mut sift_abi::PgNode, d: usize) -> Result<u64, SiftError> {
     unsafe {
         let r = &*r_u64.cast::<CSiftAggStarRun>();
         let ndims = ((*r.x).ndims) as usize;
@@ -343,7 +344,7 @@ fn star_dim_none_empty_impl(r: &CSiftAggStarRun) -> Result<bool, SiftError> {
         x.dim_empty_none,
     ))
 }
-pub fn star_filters_fact_impl(r_u64: *mut c_void, d: usize) -> Result<bool, SiftError> {
+pub fn star_filters_fact_impl(r_u64: *mut sift_abi::PgNode, d: usize) -> Result<bool, SiftError> {
     unsafe {
         let r = &*r_u64.cast::<CSiftAggStarRun>();
         let (dims, ndims) = build_dim_run_info(r)?;
@@ -367,7 +368,12 @@ pub fn star_filters_fact_impl(r_u64: *mut c_void, d: usize) -> Result<bool, Sift
         ))
     }
 }
-fn star_load_radix(r_u64: *mut c_void, d: usize, budget: u64, pass: u32) -> Result<(), SiftError> {
+fn star_load_radix(
+    r_u64: *mut sift_abi::PgNode,
+    d: usize,
+    budget: u64,
+    pass: u32,
+) -> Result<(), SiftError> {
     unsafe {
         let r = &mut *r_u64.cast::<CSiftAggStarRun>();
         let x = &*r.x;
@@ -382,7 +388,7 @@ fn star_load_radix(r_u64: *mut c_void, d: usize, budget: u64, pass: u32) -> Resu
                 | (u64::from(r.pass[d].in_keys) << 1)
                 | (u64::from(r.pass[d].in_keys) << 2);
             star_radix_load_checked(
-                rx,
+                rx.cast(),
                 r.pass[d].part,
                 &sh,
                 &raw mut r.dim[d],
@@ -393,7 +399,7 @@ fn star_load_radix(r_u64: *mut c_void, d: usize, budget: u64, pass: u32) -> Resu
         }
         sh.mode = x.dim[d].mode;
         let fit = star_leaves::star_radix_fit(
-            rx,
+            rx.cast(),
             u64::from(r.pass[d].part),
             (&raw const sh).cast_mut().cast(),
             (&raw mut r.dim[d]).cast(),
@@ -418,7 +424,7 @@ fn star_load_radix(r_u64: *mut c_void, d: usize, budget: u64, pass: u32) -> Resu
         sh.mode = star_pass_mode(m, r.pass[d].keyed, r.pass[d].in_keys);
         let fl = u64::from(!r.pass[d].in_keys) | 2u64 | (u64::from(r.pass[d].in_keys) << 2);
         star_radix_load_checked(
-            rx,
+            rx.cast(),
             r.pass[d].part,
             &sh,
             &raw mut r.dim[d],
@@ -430,11 +436,11 @@ fn star_load_radix(r_u64: *mut c_void, d: usize, budget: u64, pass: u32) -> Resu
 fn finish_cached_dim_hit(
     r: &mut CSiftAggStarRun,
     d: usize,
-    old: *mut c_void,
+    old: *mut sift_abi::PgNode,
     is_shared: bool,
 ) -> Result<(), SiftError> {
     if !r.keyed_read.is_null() {
-        let _ = star_leaves::dimcache_keyed_close(r.keyed_read)?;
+        let _ = star_leaves::dimcache_keyed_close(r.keyed_read.cast())?;
         r.keyed_read = ptr::null_mut();
     }
     if is_shared {
@@ -459,7 +465,7 @@ pub fn star_set_pair_empty(
         dim: r.dim.as_ptr(),
         have: r.have.as_ptr(),
         pushes: pushes.as_ptr(),
-        found: r.found.as_ptr() as *const *const c_void,
+        found: (r.found.as_ptr() as *const *const sift_abi::PgNode).cast(),
         budget: r.budget,
     };
     r.pair_empty = star_leaves::star_intersect_empty((&raw const isin).cast_mut().cast())? != 0;

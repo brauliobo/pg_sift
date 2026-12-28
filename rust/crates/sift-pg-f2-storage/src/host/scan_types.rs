@@ -17,16 +17,19 @@ pub struct CF2Batch {
     pub leaf_zone: *const c_void,
     pub load_ctx: *mut c_void,
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftF2AsPgReq {
-    pub p: [*mut c_void; 12],
-    pub u64s: [u64; 6],
-    pub i64s: [i64; 4],
-    pub f64s: [f64; 4],
-    pub u32s: [u32; 6],
-    pub i32s: [i32; 6],
-    pub b: [bool; 6],
+#[derive(Default, Debug, Copy, Clone)]
+pub struct ScanRelationFields {
+    pub descriptor: *mut sift_abi::PgTupleDesc,
+    pub predicate: *mut c_void,
+    pub name: *mut core::ffi::c_char,
+    pub options: *mut c_void,
+    pub keys: *mut c_void,
+    pub oid: u32,
+    pub heap_oid: u32,
+    pub pages: u32,
+    pub visible_pages: u32,
+    pub blocks: u64,
+    pub kind: i32,
 }
 /// C-ABI mirror of `SiftPreaggPart` (`src/col/f2/preagg/v2.h`, 13512 bytes).
 #[repr(C)]
@@ -228,4 +231,6 @@ pub struct CSiftStoreTimeWindow {
     pub hi: i64,
 }
 #[cfg(feature = "host-pg")]
-pub use sift_pg_table::types::{CSiftF2F2Bound as CSiftF2Bound, CSiftPredSet, SiftIinSet};
+pub use sift_pg_table::types::CSiftF2F2Bound as CSiftF2Bound;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::types::{CSiftPredSet, SiftIinSet};

@@ -247,7 +247,7 @@ impl PipeHost for PipeBridge {
     fn series_begin(&mut self, b: usize) -> Result<usize, Self::Err> {
         let buf = self.series_buf.as_mut_ptr().cast::<c_void>();
         let mut a = CPipePgArgs {
-            ptr_a: b as *mut c_void,
+            ptr_a: (b as *mut sift_abi::PgNode).cast(),
             ptr_b: buf,
             ..CPipePgArgs::default()
         };
@@ -256,8 +256,8 @@ impl PipeHost for PipeBridge {
     }
     fn series_next(&mut self, b: usize, cur: usize) -> Result<usize, Self::Err> {
         let mut a = CPipePgArgs {
-            ptr_a: b as *mut c_void,
-            ptr_b: cur as *mut c_void,
+            ptr_a: (b as *mut sift_abi::PgNode).cast(),
+            ptr_b: (cur as *mut sift_abi::PgNode).cast(),
             ..CPipePgArgs::default()
         };
         call_pg(self.pipe, crate::hooks::pipe_series_next, &mut a)?;
@@ -281,7 +281,7 @@ impl PipeHost for PipeBridge {
         let mut a = CPipePgArgs {
             i32_a: slot,
             i32_b: limit,
-            ptr_a: b as *mut c_void,
+            ptr_a: (b as *mut sift_abi::PgNode).cast(),
             flag_a: reach_copy_only,
             ..CPipePgArgs::default()
         };
@@ -291,7 +291,7 @@ impl PipeHost for PipeBridge {
     fn resid_filter(&mut self, slot: i32, b: usize) -> Result<u16, Self::Err> {
         let mut a = CPipePgArgs {
             i32_a: slot,
-            ptr_a: b as *mut c_void,
+            ptr_a: (b as *mut sift_abi::PgNode).cast(),
             ..CPipePgArgs::default()
         };
         call_pg(self.pipe, crate::hooks::pipe_filter_residual, &mut a)?;
@@ -306,7 +306,7 @@ impl PipeHost for PipeBridge {
     }
     fn gate_raise_jexpr(&mut self, b: usize) -> Result<(), Self::Err> {
         let mut a = CPipePgArgs {
-            ptr_a: b as *mut c_void,
+            ptr_a: (b as *mut sift_abi::PgNode).cast(),
             ..CPipePgArgs::default()
         };
         call_pg(self.pipe, crate::hooks::pipe_raise_expression_gate, &mut a)
@@ -337,7 +337,7 @@ impl PipeHost for PipeBridge {
     }
     fn check_filter_raises(&mut self, b: usize) -> Result<(), Self::Err> {
         let mut a = CPipePgArgs {
-            ptr_a: b as *mut c_void,
+            ptr_a: (b as *mut sift_abi::PgNode).cast(),
             ..CPipePgArgs::default()
         };
         call_pg(self.pipe, crate::hooks::pipe_check_filter_raises, &mut a)
@@ -348,7 +348,7 @@ impl PipeHost for PipeBridge {
             return Ok(());
         }
         let mut a = CPipePgArgs {
-            ptr_a: b as *mut c_void,
+            ptr_a: (b as *mut sift_abi::PgNode).cast(),
             flag_a: rowwise,
             ..CPipePgArgs::default()
         };
@@ -405,8 +405,8 @@ impl PipeHost for PipeBridge {
                 let kx = self.p().kexpr[d][k];
                 if !kx.is_null() {
                     let mut a = CPipePgArgs {
-                        ptr_a: kx,
-                        ptr_b: b as *mut c_void,
+                        ptr_a: kx.cast(),
+                        ptr_b: (b as *mut sift_abi::PgNode).cast(),
                         ..CPipePgArgs::default()
                     };
                     call_pg(pipe_ptr, crate::hooks::pipe_evaluate_key, &mut a)?;
@@ -629,7 +629,7 @@ impl PipeHost for PipeBridge {
                 let w = sift_gather_width(ty);
                 ptr::write_bytes(data_ptr, 0, VEC_LEN * w);
                 *(*nb).vec.add(s) = CSiftVec {
-                    data: data_ptr.cast::<c_void>(),
+                    data: data_ptr.cast::<c_void>().cast(),
                     valid,
                     nan: ptr::null_mut(),
                     sel: ptr::null_mut(),

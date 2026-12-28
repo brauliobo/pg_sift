@@ -42,7 +42,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_init(
         let mut pool_budget = ptr::null_mut();
         sift_f2a_spec_pool_info(spec, &mut pool_limit, &mut pool_budget);
         let job = job;
-        let kept_pool = (&raw mut (*job).kept).cast::<c_void>();
+        let kept_pool = (&raw mut (*job).kept).cast();
         let limit = sift_refresh_pool_inline(spec);
         let mcxt = sift_host_current_mcxt();
         crate::try_status!(sift_f2a_scpool_init(kept_pool, mcxt, limit, err));
@@ -108,7 +108,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         sift_smonth_init(&raw mut no_months);
         sift_sday_init(&raw mut no_days);
         let mut buf = crate::f2::cube::stringinfo_new(1024);
-        let st = si_append(ptr::from_mut(&mut buf).cast::<c_void>(), &[flags], err);
+        let st = si_append(ptr::from_mut(&mut buf).cast(), &[flags], err);
         if !st.is_ok() {
             pfree(buf.data);
             return st;
@@ -139,15 +139,10 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
             }
         }
         let job = job;
-        let kept_pool = (&raw mut (*job).kept).cast::<c_void>();
+        let kept_pool = (&raw mut (*job).kept).cast::<u8>();
         pr.kept_off = sift_f2a_scpool_len(kept_pool.cast());
         pr.kept_len = buf.len as u32;
-        let st = sift_f2a_scpool_append(
-            kept_pool.cast(),
-            buf.data.cast::<c_void>(),
-            buf.len as u64,
-            err,
-        );
+        let st = sift_f2a_scpool_append(kept_pool.cast(), buf.data.cast(), buf.len as u64, err);
         pfree(buf.data);
         crate::try_status!(st);
         sift_plan_free_kept(p);
@@ -165,7 +160,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         }
         sift_f2a_phase_visit_kept_load();
         let job = job;
-        let kept_pool = (&raw const (*job).kept).cast_mut().cast::<c_void>();
+        let kept_pool: *mut c_void = (&raw const (*job).kept).cast_mut().cast();
         let shape = (*job).spec.shape;
         let klen = pr.kept_len as usize;
         let buf = palloc(klen, false).cast::<c_char>();
@@ -173,7 +168,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
             kept_pool.cast(),
             pr.kept_off,
             u64::from(pr.kept_len),
-            buf.cast::<c_void>(),
+            buf.cast(),
             err,
         );
         if !st.is_ok() {
@@ -278,7 +273,7 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(
 ) -> SiftStatus {
     unsafe {
         let job = job;
-        let kept_pool = (&raw mut (*job).kept).cast::<c_void>();
+        let kept_pool = (&raw mut (*job).kept).cast::<u8>();
         let (plans, nplans) = ((*job).plans, (*job).nplans);
         if !plans.is_null() {
             for i in 0..(nplans as usize) {
@@ -298,12 +293,12 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(
                     pfree(pr.patched_nodes);
                 }
                 let ptrs: [*mut c_void; 6] = [
-                    pr.dirty_refs.cast::<c_void>(),
-                    pr.dirty_node.cast::<c_void>(),
-                    pr.drop.cast::<c_void>(),
-                    pr.dead_slices.cast::<c_void>(),
-                    pr.mask.cast::<c_void>(),
-                    pr.rebuilt_parts.cast::<c_void>(),
+                    pr.dirty_refs.cast(),
+                    pr.dirty_node.cast(),
+                    pr.drop.cast(),
+                    pr.dead_slices.cast(),
+                    pr.mask.cast(),
+                    pr.rebuilt_parts.cast(),
                 ];
                 for ptr_item in ptrs {
                     if !ptr_item.is_null() {

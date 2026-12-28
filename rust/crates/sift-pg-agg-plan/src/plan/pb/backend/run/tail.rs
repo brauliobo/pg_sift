@@ -28,16 +28,18 @@ pub(crate) fn array_column_stats(
     let stats = pg::lookup_column_stats(table, att, 0)?;
     Ok((stats.found != 0).then_some(stats))
 }
-pub(crate) fn relation_indexes(oid: u64) -> Result<(*mut c_void, u32, *mut c_void), SiftError> {
+pub(crate) fn relation_indexes(
+    oid: u64,
+) -> Result<(*mut sift_abi::PgNode, u32, *mut sift_abi::PgNode), SiftError> {
     let rel = pg::table_open(oid, 1)?;
-    let mut ra = SiftApArgs::default();
+    let mut ra = crate::plan::host::operations::ApScopeCatalog::default();
     host_op!(ra, scope_catalog, u = [1], p = [rel], i = [1])?;
-    Ok((rel, ra.u[0] as u32, pg::relation_indexes(rel)?))
+    Ok((rel, ra.action as u32, pg::relation_indexes(rel)?))
 }
 pub(crate) fn not_null_indexes(
     oid: u64,
     att: i64,
-) -> Result<(*mut c_void, bool, *mut c_void), SiftError> {
+) -> Result<(*mut sift_abi::PgNode, bool, *mut sift_abi::PgNode), SiftError> {
     let rel = pg::table_open(oid, 1)?;
     let valid = att > 0
         && att <= inspect::relation_info(rel).natts as i64
@@ -50,7 +52,7 @@ pub(crate) fn not_null_indexes(
     };
     Ok((rel, valid, indexes))
 }
-pub(crate) fn literal_bytes(value: *mut c_void) -> Result<(*mut u8, u32), SiftError> {
+pub(crate) fn literal_bytes(value: *mut sift_abi::PgNode) -> Result<(*mut u8, u32), SiftError> {
     let ap = pg::packed_bytes(fd_get(value, FD_CONST_CONSTVALUE))?;
     let ln = ap.len as u32;
     let dst = pg::alloc(u64::from(ln.max(1)))?;
@@ -59,21 +61,23 @@ pub(crate) fn literal_bytes(value: *mut c_void) -> Result<(*mut u8, u32), SiftEr
     }
     Ok((dst.cast(), ln))
 }
-pub(crate) fn constant_double(value: *mut c_void) -> Result<(bool, f64), SiftError> {
+pub(crate) fn constant_double(value: *mut sift_abi::PgNode) -> Result<(bool, f64), SiftError> {
     let number = pg::finite_double(u2p(fd_get(value, FD_CONST_CONSTVALUE)))?;
     Ok((number.finite != 0, number.value))
 }
-pub(crate) fn array_count(value: *mut c_void) -> Result<u32, SiftError> {
+pub(crate) fn array_count(value: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
     Ok(pg::array_info(fd_get(value, FD_CONST_CONSTVALUE))?
         .count
         .max(0) as u32)
 }
-pub(crate) fn constant_text(value: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn constant_text(
+    value: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::text_cstring(fd_get(value, FD_CONST_CONSTVALUE))
 }
 pub(crate) fn interval_origin(
-    stride: *mut c_void,
-    origin: *mut c_void,
+    stride: *mut sift_abi::PgNode,
+    origin: *mut sift_abi::PgNode,
 ) -> Result<Option<(i32, i32, i64, i64)>, SiftError> {
     let cnl = fd_get(stride, FD_CONST_CONSTISNULL);
     let cty = fd_get(stride, FD_CONST_CONSTTYPE);
@@ -93,8 +97,8 @@ pub(crate) fn interval_origin(
     }
 }
 pub(crate) fn constant_array(
-    ac: *mut c_void,
-    expression: Option<*mut c_void>,
+    ac: *mut sift_abi::PgNode,
+    expression: Option<*mut sift_abi::PgNode>,
 ) -> Result<Option<Vec<i64>>, SiftError> {
     if read::const_isnull(ac) != 0 {
         return Ok(None);
@@ -128,9 +132,12 @@ pub(crate) fn constant_array(
     }
     Ok(Some(values))
 }
-pub(crate) fn plan_queries(raw: *mut c_void, sql: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn plan_queries(
+    raw: *mut sift_abi::PgNode,
+    sql: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let qts = invoke::ptr_ptr_ptr_ptr_int_ptr(
-        pg_analyze_and_rewrite_fixedparams as *mut c_void,
+        pg_analyze_and_rewrite_fixedparams as *mut sift_abi::PgNode,
         raw,
         sql,
         core::ptr::null_mut(),
@@ -138,7 +145,7 @@ pub(crate) fn plan_queries(raw: *mut c_void, sql: *mut c_void) -> Result<*mut c_
         core::ptr::null_mut(),
     )?;
     Ok(u2p(invoke::hybrid_plan(
-        pg_plan_queries as *mut c_void,
+        pg_plan_queries as *mut sift_abi::PgNode,
         qts,
         sql,
         2048,
@@ -147,39 +154,58 @@ pub(crate) fn plan_queries(raw: *mut c_void, sql: *mut c_void) -> Result<*mut c_
 }
 pub(crate) fn explain_input(
     fcinfo: *mut sift_abi::HostCallInfo,
-) -> Result<[*mut c_void; 6], SiftError> {
-    let ap = SiftApArgs::default().ptrs((fcinfo,));
-    let [raw, sql, stmt, store, desc, context, ..] = op_d(0, 1, ap)?.p;
-    Ok([raw, sql, stmt, store, desc, context])
+) -> Result<[*mut sift_abi::PgNode; 6], SiftError> {
+    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((fcinfo,));
+    let r = op_d(0, 1, ap)?;
+    Ok([
+        r.query.cast(),
+        r.sql.cast(),
+        r.statement.cast(),
+        r.store.cast(),
+        r.descriptor.cast(),
+        r.context.cast(),
+    ])
 }
 pub(crate) fn prepared_plan(
-    stmt: *mut c_void,
-    sql: *mut c_void,
-) -> Result<([*mut c_void; 7], i32), SiftError> {
-    let ap = SiftApArgs::default().ptrs((stmt, sql));
+    stmt: *mut sift_abi::PgNode,
+    sql: *mut sift_abi::PgNode,
+) -> Result<([*mut sift_abi::PgNode; 7], i32), SiftError> {
+    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((stmt, sql));
     let plan = op_d(0, 2, ap)?;
-    let [raw, query, stmts, types, params, cached, estate, ..] = plan.p;
+    let [raw, query, stmts, types, params, cached, estate] = [
+        plan.query.cast(),
+        plan.sql.cast(),
+        plan.statement.cast(),
+        plan.store.cast(),
+        plan.descriptor.cast(),
+        plan.context.cast(),
+        plan.parameters.cast(),
+    ];
     Ok((
         [raw, query, stmts, types, params, cached, estate],
-        plan.i[0] as i32,
+        plan.kind as i32,
     ))
 }
 pub(crate) fn release_plan(
-    cached: *mut c_void,
+    cached: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<(), SiftError> {
-    op_d(0, 3, SiftApArgs::default().ptrs((cached, estate)))?;
+    op_d(
+        0,
+        3,
+        crate::plan::host::operations::ApPlanHooks::default().ptrs((cached, estate)),
+    )?;
     Ok(())
 }
 pub(crate) fn replan(
-    raw: *mut c_void,
-    sql: *mut c_void,
-    types: *mut c_void,
-    params: *mut c_void,
+    raw: *mut sift_abi::PgNode,
+    sql: *mut sift_abi::PgNode,
+    types: *mut sift_abi::PgNode,
+    params: *mut sift_abi::PgNode,
     count: i32,
-) -> Result<*mut c_void, SiftError> {
-    let ap = SiftApArgs::default()
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let ap = crate::plan::host::operations::ApPlanHooks::default()
         .ptrs((raw, sql, types, params))
         .with_i(&[i64::from(count)]);
-    Ok(op_d(0, 0, ap)?.p[0])
+    Ok(op_d(0, 0, ap)?.query.cast())
 }

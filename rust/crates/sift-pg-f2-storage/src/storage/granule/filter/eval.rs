@@ -3,7 +3,7 @@ use crate::f2::storage::codec::cfilt::types::{SiftCfTest, test_to_rust};
 use crate::f2::storage::codec::core::RsCcHandle;
 use sift_granule::cfilt::{CfResult, CfStats, filter_cc_live};
 pub(super) fn eval_cf_cc_live_stats(
-    cc_rs: *const c_void,
+    cc_rs: *const RsCcHandle,
     cft: &CCfTest,
     live: *const u64,
     dense: *mut u64,
@@ -59,7 +59,8 @@ pub(super) fn eval_cf_cc_live_stats(
             } else if st.packed_passes > 0
                 && let Some(lv) = live_s
             {
-                let (mut touched, mut skipped) = (0u64, 0u64);
+                let mut touched = 0u64;
+                let mut skipped = 0u64;
                 let nblks = (n as usize).div_ceil(1024);
                 for b in 0..nblks {
                     let w0 = b * 16;
@@ -212,7 +213,7 @@ pub(super) fn numeric_dense(
                 }
                 let cc = cc_blob_open_impl(c.body, c.body_len, nn, None)?;
                 if cascade_has_nan(sift_cc_rs_handle(cc)) {
-                    sift_cc_close(cc);
+                    sift_cc_close(cc.cast());
                     return Ok(SIFT_CFILT_UNSUPPORTED);
                 }
                 cc
@@ -220,7 +221,7 @@ pub(super) fn numeric_dense(
             _ => return Ok(SIFT_CFILT_UNSUPPORTED),
         };
         let res = cascade_test(sift_cc_rs_handle(cc), &cp.ct, nn, live, live_nn, dense);
-        sift_cc_close(cc);
+        sift_cc_close(cc.cast());
         res
     }
 }
@@ -244,8 +245,9 @@ fn dict_probe_bits(
             nmember: dict_n,
             _pad2: 0,
         };
-        let (mut tag, mut handled) = (0u8, false);
-        eval_cf_cc_live_stats(cc_rs, &cft, live, out, &mut tag, &mut handled)?;
+        let mut tag = 0u8;
+        let mut handled = false;
+        eval_cf_cc_live_stats(cc_rs.cast(), &cft, live, out, &mut tag, &mut handled)?;
         crate::f2::storage::abi::granule_gp::sift_r3_cf_cc_note(tag, handled);
         if !handled {
             { sift_rs_cc_filter_member_live(cc_rs, bits, dict_n, live, out) }?;
@@ -289,7 +291,8 @@ pub(super) fn dict_dense(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let mut d = granule_dict_zeroed();
-        let (mut codes, mut codes_len) = (ptr::null(), 0u32);
+        let mut codes = ptr::null();
+        let mut codes_len = 0u32;
         chunk_dict_impl(c, &mut d, &mut codes, &mut codes_len)?;
         let is_part = ((*c.ref_).enc & SIFT_ENC_PART_DICT) != 0;
         let use_part = is_part && !cp.part.is_null() && (*cp.part).dict_n == d.n;
@@ -338,7 +341,7 @@ pub(super) fn dict_dense(
                     dict_eval_matches(cc_rs, dc, live, nn, live_nn, dense)
                 }
             })();
-            sift_cc_close(cc);
+            sift_cc_close(cc.cast());
             r
         })();
         if !own.is_null() {

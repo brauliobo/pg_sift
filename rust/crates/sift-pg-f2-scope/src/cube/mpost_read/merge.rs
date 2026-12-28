@@ -118,7 +118,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                     ptr::from_ref(&mr.member_postings),
                     sh.parts_off + u64::from(pi) * psz,
                     psz,
-                    ptr::from_mut(&mut sp).cast::<c_void>(),
+                    (ptr::from_mut(&mut sp).cast::<c_void>()).cast(),
                     err,
                 );
                 if !status.is_ok() {
@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
         if status.is_ok() && ok {
             status = sift_rs_f2a_mpost_finish_source(SiftRsF2aMpostFinishSourceArgs {
                 a: acc,
-                src: part_source,
+                src: part_source.cast(),
                 parts,
                 part_ids,
                 nparts,
@@ -402,7 +402,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                                                 ptr::from_ref(&tmp_sec),
                                                 th.parts_off + u64::from(ti) * psz,
                                                 psz,
-                                                ptr::from_mut(&mut tp).cast::<c_void>(),
+                                                (ptr::from_mut(&mut tp).cast::<c_void>()).cast(),
                                                 err,
                                             );
                                             if !status.is_ok() {

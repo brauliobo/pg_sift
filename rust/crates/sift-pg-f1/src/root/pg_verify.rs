@@ -104,7 +104,7 @@ unsafe fn snap_details(
 fn keys_begin(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
     let mut r = pg_leaf!(RootOwner; i32s_0: 0, p0: cv.owner);
     unsafe { r.try_call()? };
-    cv.keys = r.p1;
+    cv.keys = r.p1.cast();
     Ok(())
 }
 fn keys_end(cv: &mut ColVerifyRs) {
@@ -119,8 +119,8 @@ fn keys_end(cv: &mut ColVerifyRs) {
 fn rows_begin(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
     let mut r = pg_leaf!(RootOwner; i32s_0: 4, p0: cv.owner, u64s_0: size_of::<RowHashC>() as u64, b0: cv.heapallindexed && cv.scoped);
     unsafe { r.try_call()? };
-    cv.rows = r.p1;
-    cv.put = r.p2;
+    cv.rows = r.p1.cast();
+    cv.put = r.p2.cast();
     cv.get = r.p3;
     cv.img = r.p4;
     Ok(())
@@ -162,8 +162,8 @@ unsafe fn cb_put_key(cv_p: *mut c_void, key: u64, err: *mut SiftErrBuf) -> SiftS
             let cv = &*(cv_p.cast::<ColVerifyRs>());
             let mut r = RootOwner {
                 i32s_0: 1,
-                p0: cv.owner,
-                p1: cv.keys,
+                p0: cv.owner.cast(),
+                p1: cv.keys.cast(),
                 i64s_0: key as i64,
                 ..Default::default()
             };
@@ -178,9 +178,9 @@ unsafe fn cb_put_row(cv_p: *mut c_void, rh: *const RowHashC, err: *mut SiftErrBu
             let (cv, h) = (&*(cv_p.cast::<ColVerifyRs>()), &*rh);
             let mut r = RootOwner {
                 i32s_0: 5,
-                p0: cv.owner,
-                p1: cv.rows,
-                p2: cv.put,
+                p0: cv.owner.cast(),
+                p1: cv.rows.cast(),
+                p2: cv.put.cast(),
                 p3: cv.img,
                 p4: rh.cast_mut().cast(),
                 i64s_0: h.key as i64,
@@ -427,7 +427,7 @@ pub(super) unsafe fn vfy_step_duplicates(sh: *mut c_void) -> Result<(), SiftErro
                 opt_slice(segs, nsegs.max(0) as usize),
                 &VFY_CBS,
             );
-            crate::execution_kernels::sift_dir_free(view);
+            crate::execution_kernels::sift_dir_free(view.cast());
             col_res
         })();
         let mut r_unlk = pg_leaf!(RootOpen; i32s_0: 9, p0: cv.index, b0: false);

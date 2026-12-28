@@ -107,7 +107,7 @@ pub fn sift_run_file(worker: c_int, run: c_int) -> *const c_char {
 }
 pub unsafe fn run_new(
     mcxt: *mut HostMemCtx,
-    fileset: *mut c_void,
+    fileset: *mut sift_abi::handles::FileSet,
     arena: *mut c_void,
     worker: c_int,
     id: c_int,
@@ -150,7 +150,7 @@ pub unsafe fn run_new_home(
                 .resident_budget
                 .saturating_sub((*home).resident_used.min((*home).resident_budget));
             (*run).resident_limit = reserved.max(
-                sift_pg_core::sys::runtime::spool::sift_spool_arena_free((*home).arena),
+                sift_pg_core::sys::runtime::spool::sift_spool_arena_free((*home).arena.cast()),
             );
         }
         run
@@ -172,7 +172,7 @@ pub(crate) unsafe fn run_open_write_status(
                 &mut sp,
                 eb,
             ));
-            pg_spool_limit_resident(sp, (*run).resident_limit);
+            pg_spool_limit_resident(sp.cast(), (*run).resident_limit);
         } else {
             let old = pg_mcxt_switch(pg_chunk_mcxt(run.cast()));
             let st = pg_spool_budget(0, &mut sp, eb);

@@ -1,6 +1,5 @@
 use crate::scope::store::CSiftScopeSection;
 use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_pg_base::host_result;
@@ -37,9 +36,9 @@ fn copy_section_stream(
     while len > 0 {
         let take = len.min(buf.len() as u64);
         unsafe {
-            crate::scope::store::read_section_into(src, off, take, buf.as_mut_ptr() as *mut c_void)
+            crate::scope::store::common::read_section_into(src, off, take, buf.as_mut_ptr().cast())
         }?;
-        unsafe { crate::scope::store::write_scope_data(out, buf.as_ptr() as *const c_void, take) }?;
+        unsafe { crate::scope::store::common::write_scope_data(out, buf.as_ptr().cast(), take) }?;
         off += take;
         len -= take;
     }
@@ -82,7 +81,7 @@ fn read_typed_vec<T: Copy + Default>(
 pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     old_sec: *const CSiftScopeSection,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut swaps_ptr = ptr::null();
@@ -127,7 +126,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
             old_sec,
             base_len,
             size_of::<CSiftEntRoutePartsHdr>() as u64,
-            &raw mut ph as *mut c_void,
+            (&raw mut ph as *mut u8).cast(),
         )?;
         let gens_off = base_len + size_of::<CSiftEntRoutePartsHdr>() as u64;
         let triples_off = gens_off + u64::from(ph.nparts) * size_of::<u64>() as u64;
@@ -172,7 +171,5 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
         host_result!(sift_f2b_hook_scope_write_pad(out))
     }
 }
-pub(crate) use crate::scope::store::handoff_rt::{
-    sift_f2b_hook_handoff_build_object_run as sift_rs_f2b_handoff_build_object,
-    sift_f2b_hook_handoff_rewrite_mpost_run as sift_rs_f2b_handoff_rewrite_mpost,
-};
+pub(crate) use crate::scope::store::handoff_rt::sift_f2b_hook_handoff_build_object_run as sift_rs_f2b_handoff_build_object;
+pub(crate) use crate::scope::store::handoff_rt::sift_f2b_hook_handoff_rewrite_mpost_run as sift_rs_f2b_handoff_rewrite_mpost;

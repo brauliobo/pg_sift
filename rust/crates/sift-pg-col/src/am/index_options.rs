@@ -8,9 +8,8 @@ pub use crate::am::predicate_values::{
     sift_r3_pred_shape_test_try, sift_r3_pred_text_datum_bytes_try, sift_r3_pred_ts_to_tz_try,
     sift_r3_pred_tz_to_date_try, sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try,
 };
-use crate::am::relation_access::attribute_info;
 use crate::am::relation_access::{
-    sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_r3_raise_err_try,
+    attribute_info, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_r3_raise_err_try,
 };
 pub use crate::am::relation_schema::{
     sift_r3_rel_build_with_try, sift_r3_rel_cache_snap_state, sift_r3_rel_create_cache_memo_try,
@@ -35,6 +34,7 @@ use crate::track::swap::sift_rs_col_swap_origin;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::SIFT_COLT_OTHER;
+use sift_abi::handles::SiftColOptions;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::abi::SiftColDef;
@@ -122,8 +122,8 @@ pub unsafe fn sift_r3_opt_register_one_try(
             d.lockmode == 1,
             kind as u64,
             d.kind as i64,
-            d.name as *mut c_void,
-            d.desc as *mut c_void,
+            (d.name as *mut u8).cast(),
+            (d.desc as *mut u8).cast(),
             if d.kind == 3 {
                 d.validator_id as i64
             } else {
@@ -135,7 +135,7 @@ pub unsafe fn sift_r3_opt_register_one_try(
             d.min_real,
             d.max_real,
             d.default_bool,
-            d.default_str as *mut c_void,
+            (d.default_str as *mut u8).cast(),
             err,
         )
     }
@@ -286,13 +286,13 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
     SiftStatus::Ok
 }
 pub unsafe fn sift_r3_opt_return_col_check_try(
-    r: *mut c_void,
-    desc: *mut c_void,
+    r: *mut CSiftColRel,
+    desc: *mut sift_abi::PgTupleDesc,
     name: *const c_char,
     out_status: &mut c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let rel = unsafe { &mut *(r.cast::<CSiftColRel>()) };
+    let rel = unsafe { &mut *(r) };
     let mut a = 0i32;
     for i in 1..=rel.natts {
         let aq = unsafe { attribute_info(desc, i as i16) };
@@ -309,7 +309,7 @@ pub unsafe fn sift_r3_opt_return_col_check_try(
         return SiftStatus::Ok;
     }
     let (nleaves, is_json) = unsafe { (*rel.nleaves.add(a as usize), *rel.json.add(a as usize)) };
-    if unsafe { sift_col_returns_str(desc, a, nleaves, is_json) } {
+    if unsafe { sift_col_returns_str(desc.cast(), a, nleaves, is_json) } {
         unsafe {
             *rel.ret.add(a as usize) = true;
             *out_status = 0;
@@ -408,32 +408,27 @@ pub unsafe fn sift_r3_opt_alias_notice_try(
     new_name: *const c_char,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { access::sift_cm_option_notice(new_name as *mut c_void, old_name as *mut c_void, err) }
+    unsafe {
+        access::sift_cm_option_notice(
+            (new_name as *mut u8).cast(),
+            (old_name as *mut u8).cast(),
+            err,
+        )
+    }
 }
 pub unsafe fn sift_r3_opt_removed_notice_try(
     name: *const c_char,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let c_new_name: *mut c_void = ptr::null_mut();
-    unsafe { access::sift_cm_option_notice(c_new_name, name as *mut c_void, err) }
+    unsafe { access::sift_cm_option_notice(c_new_name, (name as *mut u8).cast(), err) }
 }
-unsafe extern "C" {
-    pub fn sift_r3_opt_check_alter_gate_try(validate: bool, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_opt_build_reloptions_try(
-        reloptions: usize,
-        validate: bool,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_status! {
+    pub fn sift_r3_opt_check_alter_gate_try(validate: bool);
+    pub fn sift_r3_opt_build_reloptions_try(reloptions: usize, validate: bool, out: *mut *mut c_void);
 }
-unsafe extern "C" {
+sift_pg_base::pg_extern! {
     pub fn sift_r3_opt_super_fan_max() -> i64;
-    pub fn sift_r3_opt_apply_aliases(o: *mut c_void);
-    pub fn sift_r3_opt_expand_key_order_try(
-        op: *mut *mut c_void,
-        items: *const CSiftKeyOrderItem,
-        n: c_int,
-        autochosen: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    pub fn sift_r3_opt_apply_aliases(o: *mut SiftColOptions);
+    pub fn sift_r3_opt_expand_key_order_try(op: *mut *mut SiftColOptions, items: *const CSiftKeyOrderItem, n: c_int, autochosen: bool, err: *mut SiftErrBuf) -> SiftStatus;
 }

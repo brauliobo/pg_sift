@@ -269,12 +269,12 @@ pub(crate) fn alloc_tracking_slot(err: *mut SiftErrBuf) -> Result<*mut c_void, S
         let mut ptr = core::ptr::null_mut();
         check_status(sift_r3_host_cache_slab_alloc(track_cx, size, &mut ptr, err))?;
         CACHE.with(|c| c.borrow_mut().live_slots += 1);
-        Ok(ptr)
+        Ok(ptr.cast())
     }
 }
-pub(crate) fn free_tracking_slot(slot: *mut c_void) {
+pub(crate) fn free_tracking_slot(slot: *mut sift_abi::HostSlot) {
     CACHE.with(|c| c.borrow_mut().live_slots -= 1);
-    unsafe { sift_r3_host_pfree(slot) };
+    unsafe { sift_r3_host_pfree(slot.cast()) };
 }
 fn release_tracking_entry(te: *mut CEntrySlot) {
     CACHE.with(|c| {
@@ -515,7 +515,7 @@ pub(crate) fn resolve_resets() {
                     (*te).reset_parent = core::ptr::null_mut();
                     (*te).cb = CMemContextCallback {
                         func: Some(entry_reset_cb),
-                        arg: te.cast::<c_void>(),
+                        arg: te.cast(),
                         next: core::ptr::null_mut(),
                     };
                     (*te).accounted = sift_r3_host_mcxt_allocated((*te).cx, true);
@@ -575,7 +575,7 @@ pub(crate) fn register_container(
             (*slot).last_head = sift_r3_host_mcxt_firstchild(cx);
             (*slot).cb = CMemContextCallback {
                 func: Some(container_reset_cb),
-                arg: slot.cast::<c_void>(),
+                arg: slot.cast(),
                 next: core::ptr::null_mut(),
             };
             s.container_by_cx.insert(cx as usize, slot);
@@ -631,7 +631,7 @@ pub(crate) fn track_entry(
                     s.entry_by_cx.insert(cx as usize, slot);
                     (*slot).cb = CMemContextCallback {
                         func: Some(entry_reset_cb),
-                        arg: slot.cast::<c_void>(),
+                        arg: slot.cast(),
                         next: core::ptr::null_mut(),
                     };
                 });

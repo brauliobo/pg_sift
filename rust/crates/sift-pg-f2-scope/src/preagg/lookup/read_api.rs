@@ -83,7 +83,13 @@ use sift_f2_part::lookup::dict::lookup_ref_outputs_match;
 fn hash_lookup_key(spec_sig: u32, key: &CDerivedLookupKey) -> i64 {
     unsafe {
         sift_map_key_hash(
-            spec_sig, key.p[0], key.len[0], key.p[1], key.len[1], key.p[2], key.len[2],
+            spec_sig,
+            key.attribute,
+            key.attribute_len,
+            key.keys[0],
+            key.lengths[0],
+            key.keys[1],
+            key.lengths[1],
         ) as i64
     }
 }
@@ -104,11 +110,11 @@ fn span_ok(off: u32, len: u32, limit: u64) -> bool {
     let uo = u64::from(off);
     uo >= (size_of::<CDerivedListHdr>() as u64) && uo <= limit && u64::from(len) <= limit - uo
 }
-fn seg_corrupt_ref_trunc(dlp: &SiftDerivedListPart) -> ! {
+fn seg_corrupt_ref_trunc(dlp: *const SiftDerivedListPart) -> ! {
     unsafe {
-        let part = dlp.part;
+        let part = (*dlp).part;
         sift_host_lookup_seg_corrupt(
-            dlp.source.cast(),
+            (*dlp).source.cast(),
             (*part).hdr.part_gen,
             c"A derived list granule reference is truncated.".as_ptr(),
             ptr::null(),
@@ -164,7 +170,7 @@ unsafe fn alloc_dlp_in_cx(
         let old = MemoryContextSwitchTo(cx.cast());
         let dlp =
             host_alloc_bytes(size_of::<SiftDerivedListPart>(), true).cast::<SiftDerivedListPart>();
-        (*dlp).cx = cx;
+        (*dlp).cx = cx.cast();
         (*dlp).source = rel.cast();
         (*dlp).part = part;
         (*dlp).has_raw_cube = !sift_part_section(part, SEC_LOOKUP_RAW_CUBE).is_null();
@@ -631,7 +637,7 @@ pub unsafe fn sift_derived_list_refs_match(
             return true;
         }
         if corrupt {
-            seg_corrupt_ref_trunc(&*(dlp));
+            seg_corrupt_ref_trunc(dlp);
         }
         let skip_unlisted_fk =
             !dirty.is_null() && (*dirty).lookup_unchanged && (*dirty).entity_exact;
@@ -703,12 +709,14 @@ pub unsafe fn sift_derived_list_refs_match(
                 }
             };
             if pref_corrupt {
-                seg_corrupt_ref_trunc(&*(dlp));
+                seg_corrupt_ref_trunc(dlp);
             }
             if nfks > 0 && !fks_pg.is_null() {
                 sift_derived_cache_prefetch_fks(cache, fks_pg, nfks, sift_f2c_current_mem_ctx());
             }
-            sift_pg_base::guard::free_opt(fks_pg);
+            if !fks_pg.is_null() {
+                sift_pg_base::c::sift_host_free(fks_pg);
+            }
         }
         let mut rec = SiftDepsRefRec::default();
         while sift_deps_ref_iter_next(itr, &raw mut rec, &mut corrupt) {
@@ -716,17 +724,13 @@ pub unsafe fn sift_derived_list_refs_match(
             if rr.key_len[0] == u32::MAX
                 || ((rr.key_len[1] == u32::MAX) != (dh.lk_key_attnum[1] == 0))
             {
-                seg_corrupt_ref_trunc(&*(dlp));
+                seg_corrupt_ref_trunc(dlp);
             }
-            let mut key = CDerivedLookupKey {
-                p: [ptr::null(); 3],
-                len: [0; 3],
-                _pad: 0,
-            };
+            let mut key = CDerivedLookupKey::default();
             for i in 0..2 {
                 if rr.key_len[i] != u32::MAX {
-                    key.p[i + 1] = rr.key[i];
-                    key.len[i + 1] = rr.key_len[i];
+                    key.keys[i] = rr.key[i];
+                    key.lengths[i] = rr.key_len[i];
                 }
             }
             if skip_unlisted_fk
@@ -742,8 +746,8 @@ pub unsafe fn sift_derived_list_refs_match(
             let mut scratch = CDerivedLookupEntry::default();
             let mut entry: *mut CDerivedLookupEntry = ptr::null_mut();
             if !attr.is_null() {
-                key.p[0] = attr.add(1).cast::<c_char>();
-                key.len[0] = (*attr).len;
+                key.attribute = attr.add(1).cast::<c_char>();
+                key.attribute_len = (*attr).len;
                 if skip_unlisted_map {
                     let h_ref = hash_lookup_key(spec_sig, &key);
                     if !sift_host_lookup_conn_has(&raw const (*dirty).map_hashes, h_ref) {
@@ -780,7 +784,7 @@ pub unsafe fn sift_derived_list_refs_match(
             }
         }
         if corrupt {
-            seg_corrupt_ref_trunc(&*(dlp));
+            seg_corrupt_ref_trunc(dlp);
         }
         true
     }

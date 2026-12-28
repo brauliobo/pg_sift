@@ -18,7 +18,7 @@ use sift_planner::sort_layout::{
 unsafe fn raw_entry_cmp(
     arena: *const u8,
     cmp: SiftBsRawCmp,
-    arg: *mut c_void,
+    arg: *mut sift_abi::PgNode,
     a: &BsEntry,
     b: &BsEntry,
 ) -> i32 {
@@ -30,7 +30,7 @@ unsafe fn raw_entry_cmp(
             arena.add(b.off as usize),
             b.len_flags & BSORT_LEN_MASK,
             b.k0,
-            arg,
+            arg.cast(),
         )
     };
     if c != 0 {
@@ -47,7 +47,7 @@ struct BsOrder {
     s: *mut CSiftBlockSort,
     arena: *const u8,
     cmp: Option<SiftBsRawCmp>,
-    arg: *mut c_void,
+    arg: *mut sift_abi::PgNode,
     stop: *const AtomicU32,
     err: *mut SiftErrBuf,
 }
@@ -121,7 +121,7 @@ unsafe extern "C" fn bsort_par_worker(_worker: c_int, ctx: *mut c_void) {
             s: ptr::null_mut(),
             arena: job.arena,
             cmp: job.cmp,
-            arg: job.arg,
+            arg: job.arg.cast(),
             stop: &job.stop,
             err: ptr::null_mut(),
         };
@@ -192,7 +192,7 @@ pub unsafe fn bsort_sort_in_memory(
                     nt,
                     bsort_par_worker,
                     bsort_par_stop,
-                    ptr::addr_of_mut!(job).cast::<c_void>(),
+                    ptr::addr_of_mut!(job).cast(),
                     err,
                 ))?;
                 let mut bounds = [0u64; SIFT_PAR_MAX_THREADS + 1];
@@ -219,7 +219,7 @@ pub unsafe fn bsort_sort_in_memory(
                                 &src_s[lo..mid],
                                 &src_s[mid..hi],
                                 &mut dst_s[lo..hi],
-                                |a, b| raw_entry_cmp(arena, raw_cmp, raw_arg, a, b),
+                                |a, b| raw_entry_cmp(arena, raw_cmp, raw_arg.cast(), a, b),
                             );
                             next_slices += 1;
                             next_bounds[next_slices] = bounds[p + 2];
@@ -237,13 +237,13 @@ pub unsafe fn bsort_sort_in_memory(
                 if src_ptr != s.entries {
                     ptr::copy_nonoverlapping(src_ptr, s.entries, nrows);
                 }
-                sift_apc_bsort_pfree(tmp.cast::<c_void>());
+                sift_apc_bsort_pfree(tmp.cast());
                 return Ok(());
             }
         }
         if s.is_tuple {
             return check_status(sift_pg_agg_abi::externs::sift_tgv_bsort_tuple_sort(
-                s.tuple_ctx,
+                s.tuple_ctx.cast(),
                 s.arena,
                 s.entries.cast::<c_void>(),
                 s.nrows,
@@ -257,7 +257,7 @@ pub unsafe fn bsort_sort_in_memory(
             s: ptr::null_mut(),
             arena: s.arena,
             cmp: s.raw_cmp,
-            arg: s.raw_arg,
+            arg: s.raw_arg.cast(),
             stop: ptr::null(),
             err,
         };

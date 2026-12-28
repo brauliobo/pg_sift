@@ -318,43 +318,39 @@ unsafe fn row_vis_res(
         Ok(!dead)
     }
 }
-pub unsafe fn vis_rel(v: *mut c_void) -> *mut c_void {
-    unsafe { (*v.cast::<CSiftTblVis>()).rel.cast() }
+pub unsafe fn vis_rel(v: *mut CSiftTblVis) -> *mut c_void {
+    unsafe { (*v).rel.cast() }
 }
 pub unsafe fn vis_begin_init(
-    v: *mut c_void,
+    v: *mut CSiftTblVis,
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
     ep: u64,
 ) {
-    unsafe {
-        let vr = &mut *v.cast::<CSiftTblVis>();
-        vr.rel = rel;
-        vr.snap = snap;
-        sift_xid_cache_init(&mut vr.xc, snap);
-        vr.snap_xmin = sift_vis_snap_xmin(snap);
-        let mut ser = false;
-        let mut eb = SiftErrBuf::default();
-        let _ = sift_f2_pg_ser_op_try(rel, snap.cast(), 0, 0, &mut ser, &mut eb);
-        vr.serializable = ser;
-        let stype = snap_type_of(snap);
-        vr.pd_epoch = if stype == SNAPSHOT_MVCC && !ser {
-            ep
-        } else {
-            0
-        };
-        vr.pd_cid = snap_curcid_of(snap);
-    }
+    let vr = unsafe { &mut *v };
+    vr.rel = rel;
+    vr.snap = snap;
+    unsafe { sift_xid_cache_init(&mut vr.xc, snap) };
+    vr.snap_xmin = unsafe { sift_vis_snap_xmin(snap) };
+    let mut ser = false;
+    let mut eb = SiftErrBuf::default();
+    let _ = unsafe { sift_f2_pg_ser_op_try(rel, snap.cast(), 0, 0, &mut ser, &mut eb) };
+    vr.serializable = ser;
+    let stype = unsafe { snap_type_of(snap) };
+    vr.pd_epoch = if stype == SNAPSHOT_MVCC && !ser {
+        ep
+    } else {
+        0
+    };
+    vr.pd_cid = unsafe { snap_curcid_of(snap) };
 }
-pub unsafe fn delta_visible(v: *mut c_void, xmin: u32, cid: u32) -> bool {
-    unsafe {
-        let vr = &mut *v.cast::<CSiftTblVis>();
-        let stype = snap_type_of(vr.snap);
-        if stype == SNAPSHOT_DIRTY || stype == SNAPSHOT_ANY {
-            return !xid_is_normal(xmin) || (sift_f2_pg_xid_flags(xmin) & 0b101) != 0;
-        }
-        chg_vis(&mut *vr, xmin, cid, true).unwrap_or(false)
+pub unsafe fn delta_visible(v: *mut CSiftTblVis, xmin: u32, cid: u32) -> bool {
+    let vr = unsafe { &mut *v };
+    let stype = unsafe { snap_type_of(vr.snap) };
+    if stype == SNAPSHOT_DIRTY || stype == SNAPSHOT_ANY {
+        return !xid_is_normal(xmin) || (unsafe { sift_f2_pg_xid_flags(xmin) } & 0b101) != 0;
     }
+    unsafe { chg_vis(vr, xmin, cid, true).unwrap_or(false) }
 }
 pub unsafe fn pending_index_head_res(
     rel: *mut HostRel,
@@ -452,37 +448,36 @@ pub unsafe fn vis_row_try(
     }
 }
 pub unsafe fn vis_inserts_try(
-    v: *mut c_void,
-    gb: *mut c_void,
+    v: *mut CSiftTblVis,
+    gb: *mut CSiftF2GranuleBuf,
     sel: *mut u64,
     out: &mut u16,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let vr = &mut *v.cast::<CSiftTblVis>();
-        let g = &*gb.cast::<CSiftF2GranuleBuf>();
-        let dirty = snap_type_of(vr.snap) == SNAPSHOT_DIRTY;
-        let ds = if dirty {
-            dsave(vr.snap)
-        } else {
-            DirtySnap::default()
-        };
-        let nrows = g.nrows as usize;
-        let (full, rem) = (nrows / 64, nrows & 63);
-        for w in 0..SIFT_DV_MASK_WORDS {
-            let word = if w < full {
-                u64::MAX
-            } else if w == full && rem > 0 {
-                (1u64 << rem) - 1
-            } else {
-                0
-            };
-            *sel.add(w) = word;
-        }
-        if ins_all_vis(&*(vr), &*g) {
-            *out = g.nrows;
-            return Ok(());
-        }
-        let res = (|| -> Result<u16, SiftError> {
+    let vr = unsafe { &mut *v };
+    let g = unsafe { &*gb };
+    let dirty = unsafe { snap_type_of(vr.snap) } == SNAPSHOT_DIRTY;
+    let ds = if dirty {
+        unsafe { dsave(vr.snap) }
+    } else {
+        DirtySnap::default()
+    };
+    let nrows = g.nrows as usize;
+    let res = (|| -> Result<u16, SiftError> {
+        unsafe {
+            let (full, rem) = (nrows / 64, nrows & 63);
+            for w in 0..SIFT_DV_MASK_WORDS {
+                let word = if w < full {
+                    u64::MAX
+                } else if w == full && rem > 0 {
+                    (1u64 << rem) - 1
+                } else {
+                    0
+                };
+                *sel.add(w) = word;
+            }
+            if ins_all_vis(&*(vr), &*g) {
+                return Ok(g.nrows);
+            }
             if g.is_single_xact {
                 if !chg_vis(&mut *vr, g.single_xmin, g.single_cmin, true)? {
                     for w in 0..SIFT_DV_MASK_WORDS {
@@ -500,11 +495,11 @@ pub unsafe fn vis_inserts_try(
                 }
             }
             Ok(cnt_sel(sel))
-        })();
-        if dirty {
-            drest(vr.snap, ds);
         }
-        *out = res?;
-        Ok(())
+    })();
+    if dirty {
+        unsafe { drest(vr.snap, ds) };
     }
+    *out = res?;
+    Ok(())
 }

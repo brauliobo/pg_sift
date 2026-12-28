@@ -30,8 +30,12 @@ postgres/am/col/granule.c		sift_cm_gp_phase_visit sift_cm_gpw_phase_visit
 postgres/am/col/granule.c	allocate	sift_cm_dc_pin_register sift_cm_jsonb_shred_ensure sift_cm_shape_fmgr_init
 postgres/am/col/granule.c	allocate loop	sift_r3_recheck_init_fmgr
 postgres/am/table/upgrade.c	callback	sift_tbl_f2_relation_copy_for_cluster
+postgres/am/col/rel.c		sift_root_pg_limit
+postgres/am/col/rel.c	allocate	sift_root_pg_callbacks sift_root_pg_memory sift_root_pg_verify
+postgres/am/col/rel.c	allocate*2	sift_root_pg_cache
 postgres/am/col/rel.c	allocate*2 loop*3	sift_col_make_row
-postgres/am/col/rel.c	allocate*3 read	SIFT_PG_LEAF
+postgres/am/col/rel.c	loop	sift_root_pg_stats
+postgres/am/col/rel.c	read	sift_root_pg_page
 postgres/am/table/dml.c	allocate*2 loop*3 write	sift_table_pg_lock_index_heap
 postgres/am/table/dml.c	callback	t_cluster t_idx_build t_upd
 postgres/am/table/page.c		f1_delta_next f1_delta_open
@@ -39,11 +43,13 @@ postgres/am/table/page.c	allocate	f1_delta_changes
 postgres/am/table/page.c	callback	dc_oldest_cb dm_oldest_cb f1_set_rel_pathlist insp_fl insp_lw insp_pr insp_qm
 postgres/am/table/page.c	loop	SIFT_PG_ACCESSOR f1_tbl_vector_price
 postgres/am/table/page.c	loop*6 write*2	sift_page_edit_end
-postgres/am/scope/memo.c	allocate	member_of_group
+postgres/am/scope/memo.c	allocate	member_of_group sift_store_pg_column
 postgres/am/scope/memo.c	allocate loop	sift_sc_parent
-postgres/am/scope/memo.c	allocate loop write	SIFT_PG_LEAF
+postgres/am/scope/memo.c	allocate*4 loop	sift_store_pg_tomb
 postgres/am/scope/memo.c	callback	tomb_close_runs
-postgres/am/scope/memo.c	loop	sift_sc_predicate_attrs
+postgres/am/scope/memo.c	loop	sift_sc_predicate_attrs sift_store_pg_catalog
+postgres/am/scope/memo.c	read*4	sift_store_pg_buffer
+postgres/am/scope/memo.c	write	sift_store_pg_wal
 postgres/am/col/fold.c	loop	sift_cm_fold_scan_quals sift_cm_fold_vectors
 postgres/am/scope/journal.c	allocate*2	sift_table_pg_heap_sort
 postgres/am/scope/journal.c	allocate*2 loop*3	sift_sc_create_journal sift_table_pg_build_callback
@@ -65,7 +71,9 @@ postgres/am/col/names.c	allocate loop	sift_cm_names_spi_oids
 postgres/am/col/names.c	loop	sift_cm_names_parse_options sift_r3_th_oid_list_make
 postgres/am/col/names.c	read	sift_cm_root_tuples
 postgres/am/col/ixscan.c	loop	sift_cm_foreign_key sift_r3_ixscan_fetch_heap sift_r3_ixscan_index_row
-postgres/am/table/catalog.c	allocate*3	SIFT_PG_LEAF
+postgres/am/table/catalog.c	allocate loop	sift_root_pg_query
+postgres/am/table/catalog.c	allocate*3	sift_root_pg_column
+postgres/am/table/catalog.c	allocate*3 loop	sift_root_pg_owner
 postgres/ast/walk.c	loop*3	sift_pgexpr_eval_mask
 postgres/ast/node.c		sift_tourn_note_add sift_tourn_note_frontier sift_tourn_note_push sift_tourn_note_tokens sift_tourn_note_winners
 postgres/ast/alloc_fast.c	allocate*2	sift_ap_make_or_copy
@@ -93,8 +101,14 @@ postgres/ast/equal.c	loop*2	sift_pg_th_spill_row
 postgres/ast/json.c	loop*2	sift_json_order_reads
 postgres/buf/scope/options.c	loop	sift_scope_list_meas_slots
 postgres/buf/store/access.c		cf2_phase_visit
-postgres/buf/store/access.c	allocate	copy_extents_out
-postgres/buf/store/access.c	loop	emit_part_row
+postgres/buf/store/access.c	allocate	copy_extents_out sift_cf2_pg_aligned_blocks sift_cf2_pg_alloc
+postgres/buf/store/access.c	allocate*2	sift_cf2_pg_resize
+postgres/buf/store/access.c	loop	emit_part_row sift_cf2_pg_read_granule sift_cf2_pg_smgr
+postgres/buf/store/access.c	loop write	sift_cf2_pg_invalidate_blocks
+postgres/buf/store/access.c	loop*2	sift_cf2_pg_status
+postgres/buf/store/access.c	read write	sift_cf2_pg_file
+postgres/buf/store/access.c	read*2	sift_cf2_pg_stream_next
+postgres/buf/store/access.c	write	sift_cf2_pg_wal_register
 postgres/buf/derived/pack.c		sift_f2s3_pack_visit
 postgres/buf/derived/pack.c	allocate	f2e_pack_begin
 postgres/buf/scope/cube.c		f2a_phase_visit
@@ -159,7 +173,7 @@ postgres/exec/scan/delta.c	allocate	sift_store_build sift_store_indexes
 postgres/exec/scan/delta.c	allocate*2	sift_cd_pg_restore_open_try sift_f2_bare_datum_of
 postgres/exec/scan/delta.c	allocate*3 loop*3	sift_store_shred
 postgres/exec/scan/delta.c	loop	relation_invalidated sift_f2_invalidator_register sift_store_attributes sift_store_bitmap sift_store_index_att sift_store_join_stats sift_store_windows
-postgres/exec/scan/scope.c	loop*4	SIFT_PG_LEAF
+postgres/exec/scan/scope.c	loop*4	sift_parallel_pg_worker
 postgres/exec/agg/topn.c	allocate	sift_pwt_bytes
 postgres/exec/agg/topn.c	loop	sift_two_pg_path tgv_expr_nn tgv_row_col
 postgres/exec/agg/topn.c	loop*2	sift_two_pg_unique tgv_dim_vars_m tgv_qual_nn
@@ -221,7 +235,7 @@ postgres/rt/err.c	loop*2 read	sift_host_buf_read_batch
 postgres/rt/err.c	read	sift_host_buf_read
 postgres/rt/err.c	write	sift_host_xlog_register
 postgres/rt/hooks.c	allocate	sift_entry_pg_hash
-postgres/rt/hooks.c	loop	adjust_indexes
+postgres/rt/hooks.c	loop	adjust_indexes sift_entry_pg_catalog sift_entry_pg_quarantine_worker
 postgres/rt/hooks.c	loop*3 read	sift_vis_host_heap_filter_page
 postgres/rt/hooks.c	read	sift_vis_host_read_vm_buf sift_vis_host_stream_next_buf
 postgres/rt/hooks.c	sql	sift_handler

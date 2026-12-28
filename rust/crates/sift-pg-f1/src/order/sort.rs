@@ -2,8 +2,7 @@ use crate::abi::bm::{
     SIFT_COL_CUT_MAX, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
     sift_r3_mcxt_switch, sift_r3_si_init,
 };
-use crate::common::host_out;
-use crate::common::{check_host_st, zero_si};
+use crate::common::{check_host_st, host_out, zero_si};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::core::batch_copy::{sift_cbatch_row, sift_cbatch_row_free};
@@ -39,7 +38,8 @@ struct SortRanges {
     next: usize,
     _scratch: Box<StringInfoDataC>,
 }
-struct SiftColSorterRust {
+#[allow(missing_debug_implementations)]
+pub struct SiftColSorterRust {
     schema: *const SiftColSchema,
     leaf: [c_int; SIFT_COL_CUT_MAX],
     nleaf: usize,
@@ -62,11 +62,11 @@ use crate::leaf::segment_callbacks::{
     sift_r3_sort_pg_ts_end, sift_r3_sort_read_keys, sift_r3_sort_row_init,
     sift_r3_sort_row_scope_patch, sift_r3_sort_spill_gate,
 };
-use crate::root::rowfile::{
-    order_rowfile_create as sift_r3_rowfile_create, order_rowfile_get as sift_r3_rowfile_get,
-    order_rowfile_seal as sift_r3_rowfile_seal, sift_rs_rowfile_close as sift_r3_rowfile_close,
-    sift_rs_rowfile_put as sift_r3_rowfile_put,
-};
+use crate::root::rowfile::order_rowfile_create as sift_r3_rowfile_create;
+use crate::root::rowfile::order_rowfile_get as sift_r3_rowfile_get;
+use crate::root::rowfile::order_rowfile_seal as sift_r3_rowfile_seal;
+use crate::root::rowfile::sift_rs_rowfile_close as sift_r3_rowfile_close;
+use crate::root::rowfile::sift_rs_rowfile_put as sift_r3_rowfile_put;
 #[inline]
 fn next_pow2_u64(v: u64) -> u64 {
     if v <= 1 { 1 } else { v.next_power_of_two() }
@@ -217,7 +217,7 @@ unsafe fn put_row(
         let k = build_row(s, b, r, scope_leaf, key, kept);
         let res = if let Some(ref mut rg) = s.ranges {
             let i = range_of(&rg.bounds, &k);
-            let result = sift_r3_rowfile_put(rg.files[i], &s.row, k.ver[0], k.ver[1]);
+            let result = sift_r3_rowfile_put(rg.files[i].cast(), &s.row, k.ver[0], k.ver[1]);
             rg.rows[i] += 1;
             result
         } else {
@@ -232,7 +232,7 @@ unsafe fn put_row(
     }
 }
 pub(crate) unsafe fn colsort_put_impl(
-    ptr: *mut c_void,
+    ptr: *mut SiftColSorterRust,
     b: *const SiftColBatchC,
     r: u32,
 ) -> Result<(), SiftError> {
@@ -247,7 +247,7 @@ pub(crate) unsafe fn colsort_put_impl(
         )
     }
 }
-pub unsafe fn colsort_done_impl(ptr: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn colsort_done_impl(ptr: *mut SiftColSorterRust) -> Result<(), SiftError> {
     unsafe {
         let s = &mut *ptr.cast::<SiftColSorterRust>();
         sift_cbatch_row_free(&mut s.row);
@@ -257,12 +257,12 @@ pub unsafe fn colsort_done_impl(ptr: *mut c_void) -> Result<(), SiftError> {
             }
             return sift_r3_sort_spill_gate(s.rows, rg.files.len() as i32);
         }
-        sift_r3_sort_pg_perform(s.pg_ts, s.rows)
+        sift_r3_sort_pg_perform(s.pg_ts.cast(), s.rows)
     }
 }
 fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
     unsafe {
-        sift_r3_sort_pg_ts_begin(s.pg_ts)?;
+        sift_r3_sort_pg_ts_begin(s.pg_ts.cast())?;
         let (rf, nrows) = {
             let Some(rg) = s.ranges.as_mut() else {
                 return Err(SiftError::invalid("sort ranges missing"));
@@ -294,7 +294,7 @@ fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
             ))?;
             host_mcxt_reset(s.rcx)?;
         }
-        sift_r3_rowfile_close(rf)?;
+        sift_r3_rowfile_close(rf.cast())?;
         {
             let Some(rg) = s.ranges.as_mut() else {
                 return Err(SiftError::invalid("sort ranges missing"));
@@ -302,11 +302,11 @@ fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
             rg.files[rg.next] = ptr::null_mut();
             rg.next += 1;
         }
-        sift_r3_sort_pg_perform(s.pg_ts, 0)
+        sift_r3_sort_pg_perform(s.pg_ts.cast(), 0)
     }
 }
 pub(crate) unsafe fn colsort_next_impl(
-    ptr: *mut c_void,
+    ptr: *mut SiftColSorterRust,
     b: *mut SiftColBatchC,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -327,7 +327,7 @@ pub(crate) unsafe fn colsort_next_impl(
         }
     }
 }
-pub unsafe fn colsort_end_impl(ptr: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn colsort_end_impl(ptr: *mut SiftColSorterRust) -> Result<(), SiftError> {
     unsafe {
         if ptr.is_null() {
             return Ok(());
@@ -338,7 +338,7 @@ pub unsafe fn colsort_end_impl(ptr: *mut c_void) -> Result<(), SiftError> {
         if let Some(ref mut rg) = s.ranges {
             for rf in &mut rg.files {
                 if !rf.is_null() {
-                    let _ = sift_r3_rowfile_close(*rf);
+                    let _ = sift_r3_rowfile_close((*rf).cast());
                     *rf = ptr::null_mut();
                 }
             }
@@ -364,7 +364,7 @@ pub unsafe fn sift_rs_colsort_begin(
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_colsort_put_scoped(
-    s: *mut c_void,
+    s: *mut SiftColSorterRust,
     b: *const SiftColBatchC,
     r: u32,
     scope_leaf: c_int,
@@ -383,7 +383,7 @@ pub(crate) unsafe fn sift_rs_colsort_put_scoped(
     }
 }
 pub unsafe fn sift_rs_colsort_sample_put_scoped(
-    ptr: *mut c_void,
+    ptr: *mut SiftColSorterRust,
     b: *const SiftColBatchC,
     r: u32,
     scope_leaf: c_int,
@@ -406,7 +406,10 @@ pub unsafe fn sift_rs_colsort_sample_put_scoped(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_colsort_sample_end(ptr: *mut c_void, entries: u64) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_colsort_sample_end(
+    ptr: *mut SiftColSorterRust,
+    entries: u64,
+) -> Result<(), SiftError> {
     unsafe {
         let s = &mut *ptr.cast::<SiftColSorterRust>();
         if s.sampled > 0 {

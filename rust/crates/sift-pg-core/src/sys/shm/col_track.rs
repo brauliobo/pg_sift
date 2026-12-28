@@ -143,10 +143,10 @@ pub fn sift_rs_ioss_pending_len() -> i32 {
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_16_col_am_rest: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
-    sift_rs_col_track_bump_gen as *const core::ffi::c_void,
-    sift_rs_col_track_end_xact as *const core::ffi::c_void,
-    sift_rs_ioss_add as *const core::ffi::c_void,
-    sift_rs_ioss_remove as *const core::ffi::c_void,
-    sift_rs_ioss_swap_cur as *const core::ffi::c_void,
-    sift_rs_ioss_cur as *const core::ffi::c_void,
+    sift_rs_col_track_bump_gen as *const (),
+    sift_rs_col_track_end_xact as *const (),
+    sift_rs_ioss_add as *const (),
+    sift_rs_ioss_remove as *const (),
+    sift_rs_ioss_swap_cur as *const (),
+    sift_rs_ioss_cur as *const (),
 ]);

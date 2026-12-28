@@ -136,7 +136,7 @@ unsafe fn cost_part_count(
 }
 pub unsafe extern "C" fn sift_f2_amcostestimate(
     root: *mut sift_abi::HostPlannerInfo,
-    path: *mut c_void,
+    path: *mut sift_abi::handles::IndexPath,
     loop_count: f64,
     index_startup_cost: *mut f64,
     index_total_cost: *mut f64,
@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                 let mut rel = ptr::null_mut();
                 let st = crate::f2::storage::root::plan::cost_host::cost_gather_rust(
                     root,
-                    path,
+                    path.cast(),
                     &mut inp,
                     &mut in_arg,
                     &mut rel,
@@ -235,7 +235,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                         let pages = (out.bytes_read / 8192.0).max(1.0);
                         let fetched = sift_f2s3_cost_pages_fetched(
                             root,
-                            path,
+                            path.cast(),
                             pages * loop_count,
                             inp.index_pages.max(1.0),
                         );
@@ -259,7 +259,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                         let io_reuse = if loop_count > 1.0 {
                             let fetched = sift_f2s3_cost_pages_fetched(
                                 root,
-                                path,
+                                path.cast(),
                                 plan.read * loop_count,
                                 inp.index_pages.max(1.0),
                             );

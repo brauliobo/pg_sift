@@ -1,4 +1,3 @@
-use sift_pg_base::zero::FromZeros;
 pub mod summary_maintenance;
 pub use self::summary_maintenance::*;
 pub(super) use super::absorb_rt::sift_pg_f2_store_open;
@@ -88,7 +87,7 @@ pub(super) unsafe fn read_col_meta_eb(
 #[inline]
 pub(super) unsafe fn read_col_meta(rel: *mut sift_abi::HostRel) -> SiftColMetaPageData {
     unsafe {
-        let mut meta: SiftColMetaPageData = FromZeros::new_zeroed();
+        let mut meta: SiftColMetaPageData = core::mem::zeroed();
         pg_rs_call(rel, |eb| read_col_meta_eb(rel, &mut meta, eb));
         meta
     }
@@ -225,9 +224,10 @@ pub unsafe extern "C" fn sift_rs_f2b_am_validate(
 pub unsafe extern "C" fn sift_rs_f2b_am_prepare(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    info: *const c_void,
+    info: *const sift_abi::PgIndexInfo,
 ) {
-    let (mut workers, mut concurrent) = (0i32, false);
+    let mut workers = 0i32;
+    let mut concurrent = false;
     unsafe {
         sift_pg_w6a_index_info_read(info, &mut workers, &mut concurrent);
         pg_rs_call(index, |eb| {
@@ -287,9 +287,9 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
         }
         let mut store = ptr::null_mut();
         let mut identity = CDerivedLinkHeader::default();
-        let mut meta: SiftColMetaPageData = FromZeros::new_zeroed();
+        let mut meta: SiftColMetaPageData = core::mem::zeroed();
         let mut header = CDerivedLinkHeader::default();
-        let mut root: CDerivedRecord = FromZeros::new_zeroed();
+        let mut root: CDerivedRecord = core::mem::zeroed();
         let mut got = CSiftManifestScopeRef::default();
         let mut found = false;
         let mut ok = false;
@@ -297,7 +297,13 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
             sift_pg_f2_store_open(st.base.cast(), &mut store, eb)
         });
         pg_rs_call(st.summaries.cast(), |eb| {
-            sift_pg_w6a_derived_identity(st.base, store, st.summaries, &mut identity, eb)
+            sift_pg_w6a_derived_identity(
+                st.base.cast(),
+                store,
+                st.summaries.cast(),
+                &mut identity,
+                eb,
+            )
         });
         pg_rs_call(st.summaries.cast(), |eb| {
             sift_pg_w4_horizon_begin(st.summaries.cast(), eb)
@@ -402,44 +408,54 @@ pub unsafe extern "C" fn sift_scope_am_ref(
     storage_ptr: *const CScopeStorageFull,
     ref_out: *mut CSiftManifestScopeRef,
 ) -> bool {
-    unsafe {
-        let mut header = CDerivedLinkHeader::default();
-        let ok = sift_scope_am_ref_header(storage_ptr, ref_out, &mut header, ptr::null_mut());
-        if !ok {
-            let (st, mut store) = (&*storage_ptr, ptr::null_mut());
+    let mut header: CDerivedLinkHeader = unsafe { core::mem::zeroed() };
+    let ok =
+        unsafe { sift_scope_am_ref_header(storage_ptr, ref_out, &mut header, ptr::null_mut()) };
+    if !ok {
+        let st = unsafe { &*storage_ptr };
+        let mut store = ptr::null_mut();
+        unsafe {
             pg_rs_call(st.base.cast(), |eb| {
                 sift_pg_f2_store_open(st.base.cast(), &mut store, eb)
             });
             pg_rs_call(st.summaries.cast(), |eb| {
-                sift_pg_w6a_derived_note_unusable(st.summaries, st.base, store, &header, eb)
+                sift_pg_w6a_derived_note_unusable(
+                    st.summaries.cast(),
+                    st.base.cast(),
+                    store,
+                    &header,
+                    eb,
+                )
             });
         }
-        ok
     }
+    ok
 }
 pub unsafe extern "C" fn sift_scope_f2_stamps(
-    user: *mut c_void,
+    user: *mut sift_abi::HostRel,
     scope: i32,
     stamps: *mut c_void,
     max_stamps: i32,
 ) -> bool {
-    unsafe {
-        let st = CScopeStorageFull {
-            base: user,
-            summaries: user,
-            summary_gen: 0,
-            build: ptr::null_mut(),
-            publication_cost: 0,
-        };
-        let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
-        if !(sift_scope_storage_open(
+    let st = CScopeStorageFull {
+        base: user.cast(),
+        summaries: user.cast(),
+        summary_gen: 0,
+        build: ptr::null_mut(),
+        publication_cost: 0,
+    };
+    let mut meta: SiftScopeMetaC = unsafe { core::mem::zeroed() };
+    if !unsafe {
+        sift_scope_storage_open(
             (&raw const st).cast(),
             scope,
             (&raw mut meta).cast(),
             SIFT_SMETA_OPEN_LAZY_TOPK,
-        )) {
-            return false;
-        }
+        )
+    } {
+        return false;
+    }
+    unsafe {
         for j in 0..max_stamps.max(0) as usize {
             ptr::copy_nonoverlapping(
                 meta.hdr.stamps[j].as_ptr(),
@@ -448,18 +464,18 @@ pub unsafe extern "C" fn sift_scope_f2_stamps(
             );
         }
         sift_scope_meta_close(&mut meta);
-        true
     }
+    true
 }
 pub unsafe extern "C" fn sift_scope_am_stamps(
-    summary: *mut c_void,
+    summary: *mut sift_abi::HostRel,
     stamps: *mut c_void,
     max_stamps: i32,
 ) -> bool {
-    let mut col_meta: SiftColMetaPageData = FromZeros::new_zeroed();
+    let mut col_meta: SiftColMetaPageData = unsafe { core::mem::zeroed() };
     let mut header = CDerivedLinkHeader::default();
-    let mut root: CDerivedRecord = FromZeros::new_zeroed();
-    let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
+    let mut root: CDerivedRecord = unsafe { core::mem::zeroed() };
+    let mut meta: SiftScopeMetaC = unsafe { core::mem::zeroed() };
     let mut ok = false;
     unsafe {
         pg_rs_call(summary.cast(), |eb| {
@@ -498,7 +514,7 @@ pub unsafe extern "C" fn sift_scope_am_stamps(
     ok
 }
 pub(crate) unsafe fn sift_scope_am_delta_only(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     ledger_ptr: *const CDerivedLedger,
     plan: *const CPlanSnapshot,
@@ -512,7 +528,7 @@ pub(crate) unsafe fn sift_scope_am_delta_only(
         return false;
     }
     let r = summary_ref(unsafe { &*ledger.records });
-    let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
+    let mut meta: SiftScopeMetaC = unsafe { core::mem::zeroed() };
     unsafe {
         crate::scope::store::cow::api::sift_f2_scope_open_ref(
             index,
@@ -526,14 +542,14 @@ pub(crate) unsafe fn sift_scope_am_delta_only(
     }
 }
 pub unsafe extern "C" fn sift_scope_am_current(
-    base: *mut c_void,
-    summary: *mut c_void,
+    base: *mut sift_abi::HostRel,
+    summary: *mut sift_abi::HostRel,
     meta: *const SiftScopeMetaC,
 ) -> bool {
     unsafe {
         let mut plan = ptr::null();
         let cm = read_col_meta(summary.cast());
-        let mut ledger: CDerivedLedger = FromZeros::new_zeroed();
+        let mut ledger: CDerivedLedger = core::mem::zeroed();
         pg_rs_call(base.cast(), |eb| {
             sift_pg_w4_plan_cache_get(base.cast(), &mut plan, eb)
         });
@@ -574,31 +590,29 @@ pub(crate) unsafe fn sift_scope_am_links_base_rows(index: *mut sift_abi::HostRel
     };
     (flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS as u32) != 0
 }
-pub unsafe fn sift_scope_am_stored_share(base: *mut c_void, summary: *mut c_void) -> f64 {
-    unsafe {
-        let mut syn = [0u8; 2032];
-        let mut has_syn = false;
-        let meta = sift_scope_plan_synopsis_read_meta(
-            summary.cast(),
-            syn.as_mut_ptr().cast(),
-            &mut has_syn,
-        );
-        let bmeta = read_col_meta(base.cast());
-        let mut header = CDerivedLinkHeader::default();
-        let mut root: CDerivedRecord = FromZeros::new_zeroed();
-        let ready = if has_syn {
-            syn[48] == SIFT_DERIVED_READY
-        } else {
+pub unsafe fn sift_scope_am_stored_share(base: *mut u8, summary: *mut sift_abi::HostRel) -> f64 {
+    let mut syn = [0u8; 2032];
+    let mut has_syn = false;
+    let meta = unsafe {
+        sift_scope_plan_synopsis_read_meta(summary.cast(), syn.as_mut_ptr().cast(), &mut has_syn)
+    };
+    let bmeta = unsafe { read_col_meta(base.cast()) };
+    let mut header: CDerivedLinkHeader = unsafe { core::mem::zeroed() };
+    let mut root: CDerivedRecord = unsafe { core::mem::zeroed() };
+    let ready = if has_syn {
+        syn[48] == SIFT_DERIVED_READY
+    } else {
+        unsafe {
             cached_scope_root(summary.cast(), &meta, &mut header, &mut root)
                 && header.derived_state == SIFT_DERIVED_READY
-        };
-        let covered = if has_syn {
-            u64::from_ne_bytes(syn[88..96].try_into().unwrap_or([0; 8]))
-        } else {
-            meta.total_rows
-        };
-        sift_f2_scope_store::cur_bridge_alg::stored_share_ratio(ready, covered, bmeta.total_rows)
-    }
+        }
+    };
+    let covered = if has_syn {
+        u64::from_ne_bytes(syn[88..96].try_into().unwrap_or([0; 8]))
+    } else {
+        meta.total_rows
+    };
+    sift_f2_scope_store::cur_bridge_alg::stored_share_ratio(ready, covered, bmeta.total_rows)
 }
 pub(super) unsafe fn checkpoint_pairs_changed(
     index: *mut sift_abi::HostRel,
@@ -630,7 +644,7 @@ pub(super) unsafe fn checkpoint_pairs_changed(
     }
 }
 pub(super) unsafe fn deltas_unread(
-    base: *mut c_void,
+    base: *mut u8,
     index: *mut sift_abi::HostRel,
     previous: &CDerivedLedger,
     for_refresh: bool,
@@ -648,7 +662,7 @@ pub(super) unsafe fn deltas_unread(
         1
     };
     let r = summary_ref(unsafe { &*previous.records });
-    let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
+    let mut meta: SiftScopeMetaC = unsafe { core::mem::zeroed() };
     let mut plan: *const CPlanSnapshot = ptr::null();
     unsafe {
         crate::scope::store::cow::api::sift_f2_scope_open_ref(
@@ -688,7 +702,7 @@ pub(super) unsafe fn scope_pairs_refresh_needed(
         return true;
     }
     let r = summary_ref(unsafe { &*prev.records });
-    let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
+    let mut meta: SiftScopeMetaC = unsafe { core::mem::zeroed() };
     let mut journal_lagged = false;
     unsafe {
         crate::scope::store::cow::api::sift_f2_scope_open_ref(
@@ -727,21 +741,21 @@ pub(super) unsafe fn scope_pairs_refresh_needed(
     }
 }
 pub unsafe extern "C" fn sift_rs_f2b_am_refresh_needed(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     previous: *const CDerivedLedger,
     for_refresh: bool,
 ) -> bool {
-    unsafe {
-        let prev = &*previous;
-        if scope_pairs_refresh_needed(index, previous, for_refresh, true)
+    let prev = unsafe { &*previous };
+    if unsafe {
+        scope_pairs_refresh_needed(index, previous, for_refresh, true)
             || !sift_scope_am_links_base_rows(index)
-            || deltas_unread(base, index, prev, for_refresh)
-        {
-            return true;
-        }
-        prev.n > 0 && sift_scope_cow_needs_repack(index, (&raw const (*prev.records).part).cast())
+            || deltas_unread(base.cast(), index, prev, for_refresh)
+    } {
+        return true;
     }
+    prev.n > 0
+        && unsafe { sift_scope_cow_needs_repack(index, (&raw const (*prev.records).part).cast()) }
 }
 pub(crate) unsafe fn sift_scope_am_pairs_changed_nowait(
     index: *mut sift_abi::HostRel,
@@ -751,7 +765,7 @@ pub(crate) unsafe fn sift_scope_am_pairs_changed_nowait(
         let mut locks = ptr::null_mut();
         let changed = sift_f2s_scope_tables_lock_nowait(index, 0, &mut locks)
             && scope_pairs_refresh_needed(index, ledger, false, false);
-        sift_f2s_scope_tables_unlock(locks);
+        sift_f2s_scope_tables_unlock(locks.cast());
         changed
     }
 }

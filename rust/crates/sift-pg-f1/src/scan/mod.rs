@@ -496,7 +496,7 @@ pub(crate) unsafe fn alloc_in_try(
     unsafe {
         match crate::common::pg_alloc_aligned(cx, bytes, 8, false) {
             Ok(p) => {
-                *out = p;
+                *out = p.cast();
                 SiftStatus::Ok
             }
             Err(e) => err_to_status(e, err),
@@ -513,7 +513,7 @@ pub(crate) unsafe fn alloc_zero_in_try(
     unsafe {
         match crate::common::pg_alloc_aligned(cx, bytes, 8, true) {
             Ok(p) => {
-                *out = p;
+                *out = p.cast();
                 SiftStatus::Ok
             }
             Err(e) => err_to_status(e, err),
@@ -544,9 +544,9 @@ pub(crate) unsafe fn repalloc_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        match crate::common::pg_realloc(p, bytes) {
+        match crate::common::pg_realloc(p.cast(), bytes) {
             Ok(np) => {
-                *out = np;
+                *out = np.cast();
                 SiftStatus::Ok
             }
             Err(e) => err_to_status(e, err),

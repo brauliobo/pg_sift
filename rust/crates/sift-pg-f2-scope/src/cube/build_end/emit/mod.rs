@@ -681,7 +681,7 @@ unsafe fn build_end_emit(
                 };
                 status = sift_rs_f2a_mpost_finish_source(SiftRsF2aMpostFinishSourceArgs {
                     a: v.mpost,
-                    src: sp.source,
+                    src: sp.source.cast(),
                     parts: *v.parts_ptr,
                     part_ids: pids,
                     nparts: *v.nparts,

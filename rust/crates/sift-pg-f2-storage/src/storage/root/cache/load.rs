@@ -367,7 +367,7 @@ unsafe fn load_snap(
             sr.scope_maps = scope_maps;
             sr.nscope_maps = if !scope_maps.is_null() { nscopes } else { 0 };
             if !sr.preagg.is_null() {
-                sift_f2s3_cache_preagg_free(sr.preagg);
+                sift_f2s3_cache_preagg_free(sr.preagg.cast());
                 sr.preagg = ptr::null_mut();
             }
             sr.part_id_ht = part_id_ht;

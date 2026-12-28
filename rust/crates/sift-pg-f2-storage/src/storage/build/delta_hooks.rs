@@ -24,6 +24,7 @@ use crate::f2::storage::root::entry::{
 };
 use crate::host::sift_maint_objects;
 use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
 use core::ptr;
 use sift_abi::format::{
     SIFT_F2_FMT_2_4, SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNFROZEN,
@@ -31,7 +32,6 @@ use sift_abi::format::{
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 const SIFT_F24_COMPAT_LATEST: c_int = 1;
 #[repr(C)]
 struct CCompactResult {
@@ -52,7 +52,6 @@ struct CCompactResult {
     nparts_out: c_int,
     promoted: bool,
 }
-sift_pg_base::from_zeros!(CCompactResult);
 use sift_pg_base::pg::externs::{sift_dead_rewrite_pct, sift_format_write_ceiling};
 unsafe extern "C" {
     static sift_format_24_compat: c_int;
@@ -88,8 +87,8 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
     }: SiftF2dCompactJoinOutputsTryArgs,
 ) -> SiftStatus {
     unsafe {
-        let mut joined: CSiftPartDesc = FromZeros::new_zeroed();
-        let mut result: CCompactResult = FromZeros::new_zeroed();
+        let mut joined: CSiftPartDesc = zeroed();
+        let mut result: CCompactResult = zeroed();
         let mut done = false;
         {
             let _sc = match ScratchCx::enter(c"sift compact output join".as_ptr(), err) {
@@ -145,7 +144,7 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
             ));
             if !done && n > 2 {
                 ngiven = 0;
-                result = FromZeros::new_zeroed();
+                result = zeroed();
                 sift_pg_base::try_status!(try_join(
                     n - 1,
                     &mut given,
@@ -183,7 +182,7 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_partentry_idle(e: *const c_void) -> bool {
+pub unsafe fn sift_f2d_partentry_idle(e: *const CSiftPartitionEntry) -> bool {
     let er = unsafe { &*e.cast::<CSiftPartitionEntry>() };
     if (er.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
         return er.pend_del_blk == INVALID_BLOCK_NUMBER;
@@ -251,7 +250,7 @@ pub struct SiftF2dCompactJoinScratchTryArgs<'a0> {
     pub at_in: *const *const c_void,
     pub n: c_int,
     pub spec_p: *const sift_pg_base::abi::CSiftPartSpec,
-    pub cut_p: *const c_void,
+    pub cut_p: *const CSiftCompactCut,
     pub bounds_hold: bool,
     pub horizon: u64,
     pub keep_level: bool,
@@ -418,7 +417,13 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             for i in 0..n_us {
                 let mut ok = false;
                 let st = crate::guard::run_ffi(err, || {
-                    crate::host::sift_rs_f2_kll_merge_part(kll, rel, src[i], at[i].cast(), &mut ok)
+                    crate::host::sift_rs_f2_kll_merge_part(
+                        kll,
+                        rel,
+                        src[i].cast(),
+                        at[i].cast(),
+                        &mut ok,
+                    )
                 });
                 if st != SiftStatus::Ok || !ok {
                     crate::host::sift_f2_kll_free(kll);
@@ -502,9 +507,12 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         );
         if !dv.is_null() {
             let mut ext_ign = CExtent::default();
-            sift_pg_base::try_status!(crate::guard::run_ffi(err, || {
+            let st = crate::guard::run_ffi(err, || {
                 sift_r3_dv_write(rel, dv, part_id as u32, out_p.cast(), &mut ext_ign)
-            }));
+            });
+            if st != SiftStatus::Ok {
+                return st;
+            }
         }
         if stripped > res.stripped {
             res.stripped = stripped;
@@ -542,17 +550,15 @@ pub unsafe fn sift_f2d_part_dict_load_str_try(
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_rowbuf_values(rb: *const c_void, c: c_int) -> u32 {
-    unsafe {
-        let r = &*rb.cast::<CSiftRowBuf>();
-        if !r.parent.is_null() {
-            let p = *r.parent.add(c as usize);
-            if p >= 0 {
-                return *r.nelem.add(p as usize);
-            }
+pub unsafe fn sift_f2d_rowbuf_values(rb: *const CSiftRowBuf, c: c_int) -> u32 {
+    let r = unsafe { &*rb.cast::<CSiftRowBuf>() };
+    if !r.parent.is_null() {
+        let p = unsafe { *r.parent.add(c as usize) };
+        if p >= 0 {
+            return unsafe { *r.nelem.add(p as usize) };
         }
-        r.n as u32
     }
+    r.n as u32
 }
 #[inline]
 pub unsafe fn sift_f2d_f24_ext_write_allowed() -> bool {

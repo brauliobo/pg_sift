@@ -106,13 +106,13 @@ impl GOrdProbeGuard {
         if self.0.is_null() {
             return Ok(false);
         }
-        unsafe { probe_key_impl(self.0, addr, out) }
+        unsafe { probe_key_impl(self.0.cast(), addr, out) }
     }
     pub(crate) unsafe fn close(mut self) -> Result<(), SiftError> {
         let h = self.0;
         self.0 = ptr::null_mut();
         if !h.is_null() {
-            unsafe { probe_close_impl(h)? };
+            unsafe { probe_close_impl(h.cast())? };
         }
         Ok(())
     }
@@ -120,7 +120,7 @@ impl GOrdProbeGuard {
 impl Drop for GOrdProbeGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            let _ = unsafe { probe_close_impl(self.0) };
+            let _ = unsafe { probe_close_impl(self.0.cast()) };
             self.0 = ptr::null_mut();
         }
     }

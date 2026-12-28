@@ -22,13 +22,11 @@ use crate::group::abi::CSiftAggGroup;
 use crate::group::compact_emit::group_compact_bytes;
 use crate::group::dist::{group_dist_dict_load, group_dist_key_hash};
 use crate::group::fast::CSiftInlineKey16;
-use crate::host::group_group_hash;
 use crate::host::{
-    sift_agg_genkeys_bytes, sift_agg_group_free, sift_agg_group_new_within,
+    group_group_hash, sift_agg_genkeys_bytes, sift_agg_group_free, sift_agg_group_new_within,
     sift_agg_group_scan_sink, sift_agg_group_update, sift_mem_allocset_exact_create,
+    sift_mem_release_os, sift_mem_used, sift_rs_par_ht_growth, sift_rs_par_plain_set_hash,
 };
-use crate::host::{sift_mem_release_os, sift_mem_used};
-use crate::host::{sift_rs_par_ht_growth, sift_rs_par_plain_set_hash};
 use crate::par::dist::{
     check_record_size, sift_agg_par_dist_load, sift_agg_par_dist_out_new, sift_aggk_hash1,
 };
@@ -129,7 +127,7 @@ pub unsafe fn tail_build(
                     if (*buf).len >= PAR_TAIL_CHUNK
                         || c_try(|| {
                             agg_gen_state_stream(
-                                g_gen,
+                                g_gen.cast(),
                                 tc.j,
                                 (&raw const *aj).cast(),
                                 out.add(j).cast(),
@@ -147,7 +145,9 @@ pub unsafe fn tail_build(
                     }
                     *out.add(j) = *aj;
                     let g_gen = (*(*l).g).r#gen;
-                    c_try(|| agg_gen_state_put(g_gen, tc.j, (&raw const *aj).cast(), buf.cast()))?;
+                    c_try(|| {
+                        agg_gen_state_put(g_gen.cast(), tc.j, (&raw const *aj).cast(), buf.cast())
+                    })?;
                     if prev > 0 && (*buf).len > PAR_TAIL_CHUNK {
                         (*buf).len = prev;
                         *out.add(j) = CAggAcc::default();
@@ -187,7 +187,9 @@ pub unsafe fn combine_accs(
             let sj = src.add(j);
             if group_is_gen(&*a) {
                 let g_gen = (*g).r#gen;
-                tail = c_try(|| agg_gen_state_take(g_gen, j as i32, dj.cast(), sj.cast(), tail))?;
+                tail = c_try(|| {
+                    agg_gen_state_take(g_gen.cast(), j as i32, dj.cast(), sj.cast(), tail)
+                })?;
             } else if group_is_text_slot(&*a) {
                 let ts = &*sj.cast::<CSiftTextSlot>();
                 let inl = (ts.pad & SIFT_TSLOT_INLINE) != 0;
@@ -258,7 +260,7 @@ pub unsafe extern "C" fn park_dist_cb(
             let id = (si << 16) | slot;
             let set = (*(*l).g).set.add(si as usize);
             let h0 = sift_aggk_hash_bytes(bytes, len);
-            if sift_dist_cache_seen((*l).seen, h0, id, bytes, len) {
+            if sift_dist_cache_seen((*l).seen.cast(), h0, id, bytes.cast(), len) {
                 return Ok(());
             }
             let h = if (*set).nk == 0 {
@@ -414,13 +416,16 @@ unsafe extern "C" fn batch_to_local_cb(
 ) {
     unsafe { pwt_pg_entry(|| batch_to_local_inner(arg.cast(), bs, kv, av)) };
 }
-unsafe fn open_scan(e: *mut CParEnv, ch: u32) -> Result<*mut c_void, SiftError> {
+unsafe fn open_scan(
+    e: *mut CParEnv,
+    ch: u32,
+) -> Result<*mut sift_abi::handles::SiftAggScan, SiftError> {
     unsafe {
         let src = (*e).sources.add(ch as usize);
         let ops = sift_agg_src_par(src);
         let begin_fn = (*ops).begin.unwrap_or_else(|| unreachable!());
         let old = mcxt_switch((*e).scan_cx);
-        let res = (|| -> Result<*mut c_void, SiftError> {
+        let res = (|| -> Result<*mut sift_abi::handles::SiftAggScan, SiftError> {
             let sc = c_try(|| {
                 begin_fn(
                     (*src).spec,
@@ -431,7 +436,7 @@ unsafe fn open_scan(e: *mut CParEnv, ch: u32) -> Result<*mut c_void, SiftError> 
                     (*src).quals,
                     (*e).snap,
                     &raw mut (*e).stats,
-                    (*e).star,
+                    (*e).star.cast(),
                     ptr::null_mut(),
                     Some(batch_to_local_cb),
                     e.cast(),
@@ -464,7 +469,7 @@ pub unsafe fn scan_into_inner(l: *mut CParLocal) -> Result<(), SiftError> {
             } else {
                 let r = if (*(*l).g).ndist > 0 {
                     palloc0(SIFT_DIST_CACHE_SLOTS * SIFT_DIST_CACHE_ENTRY_BYTES)
-                        .map(|p| (*l).seen = p)
+                        .map(|p| (*l).seen = p.cast())
                 } else {
                     Ok(())
                 };
@@ -494,7 +499,7 @@ unsafe fn local_make(
         let lcx =
             c_try(|| sift_mem_allocset_exact_create((*e).cx, c"sift agg parallel state".as_ptr()))?;
         (*l).cx = lcx;
-        let g = c_try(|| sift_agg_group_new_within(sp, lcx, (*e).desc, bgt))?;
+        let g = c_try(|| sift_agg_group_new_within(sp, lcx, (*e).desc.cast(), bgt))?;
         (*l).g = g;
         (*g).mt.parent = &raw mut (*e).owner;
         mcxt_switch(lcx);
@@ -669,7 +674,7 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
         let g = &*l.g;
         let mut b = g.tx.cap
             + if !g.r#gen.is_null() {
-                agg_gen_bytes(g.r#gen)
+                agg_gen_bytes(g.r#gen.cast_const().cast())
             } else {
                 0
             }

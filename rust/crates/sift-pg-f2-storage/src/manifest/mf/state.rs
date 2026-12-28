@@ -23,7 +23,7 @@ use sift_pg_base::host_result;
 #[derive(Default, Debug)]
 pub(crate) struct MfCreated {
     pub blks: Vec<u32>,
-    pub staged: *mut c_void,
+    pub staged: *mut sift_abi::handles::SiftSpool,
     pub pending: u32,
 }
 impl MfCreated {

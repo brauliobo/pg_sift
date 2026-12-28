@@ -104,7 +104,7 @@ pub(crate) unsafe fn group_dist_note_group(
         group_dist_put_slot_prefix(g, set, dkey, s)?;
         let mut d = ptr::null_mut();
         crate::group::dist::group_dist_dist_of(g, set, &mut d)?;
-        crate::leaf::dist::dist_add_dkey(d, (*g).ndist as u32, dkey)
+        crate::leaf::dist::dist_add_dkey(d.cast(), (*g).ndist as u32, dkey)
     }
 }
 unsafe fn gflat_of(
@@ -277,7 +277,7 @@ pub unsafe fn sift_rs_group_dist_fold_value(
             g,
             slot,
             key,
-            str_in,
+            str_in: str_in.cast(),
             nulls,
             value,
             text,
@@ -297,7 +297,7 @@ pub(crate) unsafe fn group_dist_add(
     unsafe {
         let mut d = ptr::null_mut();
         crate::group::dist::group_dist_dist_of(g, set, &mut d)?;
-        crate::leaf::dist::dist_add_raw(d, slot, key.cast(), len)
+        crate::leaf::dist::dist_add_raw(d.cast(), slot, key.cast(), len)
     }
 }
 pub(crate) unsafe fn group_dist_add_dkey(
@@ -309,7 +309,7 @@ pub(crate) unsafe fn group_dist_add_dkey(
     unsafe {
         let mut d = ptr::null_mut();
         crate::group::dist::group_dist_dist_of(g, set, &mut d)?;
-        crate::leaf::dist::dist_add_dkey(d, slot, k)
+        crate::leaf::dist::dist_add_dkey(d.cast(), slot, k)
     }
 }
 unsafe fn dist_state_release(set: *mut CAggSet) {
@@ -321,13 +321,13 @@ unsafe fn dist_state_release(set: *mut CAggSet) {
             for k in 0..nd {
                 let seen = (*ds.dict.add(k)).seen;
                 if !seen.is_null() {
-                    sift_dictseen_free(seen);
+                    sift_dictseen_free(seen.cast());
                 }
             }
             sift_host_free(ds.dict);
         }
         if !ds.flat.is_null() {
-            free_ptr_table(ds.flat, nd, sift_du64_free);
+            free_ptr_table(ds.flat, nd, |p| sift_du64_free(p.cast()));
             if !ds.flat_moved.is_null() {
                 sift_host_free(ds.flat_moved);
             }
@@ -422,7 +422,7 @@ pub unsafe fn sum_ptr_table_bytes(
     bytes
 }
 unsafe fn dist_note_stats(g: &mut CSiftAggGroup, d: *const c_void) {
-    let st = unsafe { &*sift_distinct_stats(d) };
+    let st = unsafe { &*sift_distinct_stats(d.cast()) };
     g.dist_spill_puts += st.spilled_records;
     g.dist_spill_bytes += st.spilled_bytes;
     g.dist_spill_parts += u64::from(st.passes);
@@ -437,7 +437,7 @@ unsafe fn group_dist_free_set(set: *mut CAggSet) {
         let dist = (*set).dstate.dist;
         if !dist.is_null() {
             dist_note_stats(&mut *owner, dist);
-            sift_distinct_free(dist);
+            sift_distinct_free(dist.cast());
         }
         dist_state_release(set);
         ptr::write_bytes(&raw mut (*set).dstate, 0, 1);
@@ -453,7 +453,7 @@ pub unsafe fn group_dist_recycle(g: *mut CSiftAggGroup) {
             let dist = (*set).dstate.dist;
             if !dist.is_null() {
                 dist_note_stats(&mut *g, dist);
-                sift_distinct_reset(dist);
+                sift_distinct_reset(dist.cast());
             }
             dist_state_release(set);
             ptr::write_bytes(&raw mut (*set).dstate, 0, 1);
@@ -470,8 +470,8 @@ pub(crate) unsafe fn group_dist_count(
         if dist.is_null() {
             return Ok(0);
         }
-        crate::leaf::dist::dist_finish_d(dist)?;
-        Ok(sift_distinct_count(dist, k))
+        crate::leaf::dist::dist_finish_d(dist.cast())?;
+        Ok(sift_distinct_count(dist.cast_const().cast(), k))
     }
 }
 pub unsafe fn sift_rs_group_dist_finish(g: *mut CSiftAggGroup, err: &mut SiftErrBuf) -> SiftStatus {
@@ -527,7 +527,7 @@ pub unsafe fn sift_rs_group_dist_finish(g: *mut CSiftAggGroup, err: &mut SiftErr
             sift_pg_base::guard::free_opt(by_gid);
             let dist = (*set).dstate.dist;
             if !dist.is_null() {
-                sift_distinct_set_budget(dist, dist_set_budget(g, set));
+                sift_distinct_set_budget(dist.cast(), dist_set_budget(g, set));
                 crate::try_status!(sift_r3_dist_finish_d(dist, err));
             }
             if (*set).nk == 0 {
@@ -540,9 +540,9 @@ pub unsafe fn sift_rs_group_dist_finish(g: *mut CSiftAggGroup, err: &mut SiftErr
                     if !dict.is_null() && (*dict.add(k)).direct {
                         (*acc).v0 += (*dict.add(k)).direct_n;
                     } else if !flat.is_null() && !(*flat.add(k)).is_null() {
-                        (*acc).v0 += sift_du64_count(*flat.add(k));
+                        (*acc).v0 += sift_du64_count(*flat.add(k).cast_const().cast());
                     } else if !dist.is_null() {
-                        (*acc).v0 += sift_distinct_count(dist, k as u32);
+                        (*acc).v0 += sift_distinct_count(dist.cast_const().cast(), k as u32);
                     }
                 }
             }

@@ -4,6 +4,7 @@ use crate::f2::storage::part::prune::CF2KeySet;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_table::types::CSiftPartitionEntry;
 #[inline]
 pub unsafe fn sift_f2d_pred_sets_new(n: c_int) -> *mut c_void {
     unsafe {
@@ -18,16 +19,16 @@ pub unsafe fn sift_f2d_key_plan_try(
     preds: *const CColPred,
     npreds: c_int,
     keys: *mut CF2KeySet,
-    plan: *mut c_void,
+    plan: *mut sift_abi::handles::Plan,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::part::marks::sift_f2_key_plan(
-            f,
+            f.cast(),
             cols.cast(),
             preds,
             npreds,
             keys,
-            plan,
+            plan.cast(),
         );
     }
     Ok(())
@@ -44,9 +45,8 @@ pub unsafe fn sift_f2d_router_part_ngranules(router: *const c_void, pgen: u64) -
 pub unsafe fn sift_f2d_prune_leaves(tests: *const c_void, ntests: c_int, leaves: *mut bool) {
     unsafe { crate::host::sift_f2_prune_leaves(tests.cast(), ntests, leaves) };
 }
-pub use crate::f2::storage::part::pin_scan::{
-    sift_rs_f2_pin_daymask as sift_f2d_pin_daymask_try, sift_rs_f2_pin_exc as sift_f2d_pin_exc_try,
-};
+pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_daymask as sift_f2d_pin_daymask_try;
+pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc as sift_f2d_pin_exc_try;
 #[inline]
 pub unsafe fn sift_f2d_pin_zones_try(
     index: *mut HostRel,
@@ -58,7 +58,12 @@ pub unsafe fn sift_f2d_pin_zones_try(
     unsafe {
         let mut out_c = ptr::null();
         let st = crate::guard::run_ffi(err, || {
-            crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(index, pin, leaf, &mut out_c)
+            crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(
+                index,
+                pin.cast(),
+                leaf,
+                &mut out_c,
+            )
         });
         *out_ptr = out_c.cast_mut().cast();
         st
@@ -98,7 +103,7 @@ pub unsafe fn sift_f2d_skip_query_try(
                 col_def,
                 pred,
                 part_dict.cast(),
-                pset,
+                pset.cast(),
                 &mut q,
             )
         });
@@ -179,7 +184,7 @@ pub use crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try as
 pub unsafe fn sift_f2d_rowbuf_to_col_in(
     rb: *mut c_void,
     cols_buf: *mut u8,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     out_cols: &mut *const u8,
 ) {
     let r = unsafe {
@@ -362,7 +367,7 @@ impl Drop for TempCxGuard {
 pub unsafe fn sift_f2d_check_l0_try(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
-    entry: *const c_void,
+    entry: *const CSiftPartitionEntry,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

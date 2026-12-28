@@ -2,11 +2,10 @@ use crate::abi::misc::sift_enable_agg;
 use crate::abi::pg_leaves::{list_len, list_nth_i32, list_nth_ptr};
 use crate::abi::pg_sys::{cpu_operator_cost, cpu_tuple_cost};
 use crate::abi::spec::CSiftAggSpec;
-use crate::shared::pg::CTgvIo;
-use crate::shared::pg::TwoHostOp;
+use crate::shared::externs as pg;
 use crate::two::abi::{
     CTwoPlan, TWO_ARM_RAW, TWO_ARM_STORED, pg_bms_free, pg_bms_next_member, pg_lappend,
-    pg_lappend_int, pg_list_concat, pg_list_copy, pg_list_free, two_call, two_pg_ptr_call,
+    pg_lappend_int, pg_list_concat, pg_list_copy, pg_list_free, two_pg_ptr_call,
 };
 pub use crate::two::compile::two_phvs;
 use crate::two::compile::{arms_of, compile_aggs, compile_keys, compile_sets, refused};
@@ -26,7 +25,6 @@ use sift_agg_two::plan_cost::{TwoArmCostEntry, TwoArmCostSummary, TwoDimCostEntr
 use sift_pg_base::abi::consts::{AGG_REFUSE_GROUP_MEMORY, AGG_REFUSE_NONE};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::sys::pg_layout;
-use sift_pg_base::zero::FromZeros;
 unsafe fn spine_private(t: &CTwoPlan, eb: &mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
     if t.ndims == 0 {
         return Ok(ptr::null_mut());
@@ -42,25 +40,24 @@ unsafe fn spine_private(t: &CTwoPlan, eb: &mut SiftErrBuf) -> Result<*mut c_void
             }
             il = unsafe { pg_lappend_int(il, m, eb) }?;
         }
-        let mut io = CTgvIo::default()
-            .integers(&[29, i64::from(dm.kind)])
-            .ptrs((
-                il,
-                dm.cell_keys,
-                dm.spine_keys,
-                dm.ops,
-                dm.colls,
-                dm.null_safe,
+        let mut dim_dimension = il.cast();
+        unsafe {
+            super::abi::check(pg::sift_two_pg_dim(
+                i64::from(dm.kind),
+                &mut dim_dimension,
+                dm.cell_keys.cast(),
+                dm.spine_keys.cast(),
+                dm.ops.cast(),
+                dm.colls.cast(),
+                dm.null_safe.cast(),
+                dm.match_quals as usize as u64,
+                eb,
             ))
-            .unsigned(&[dm.match_quals as usize as u64]);
-        unsafe { two_call(TwoHostOp::Plan as u32, &mut io, eb) }?;
-        dims = unsafe {
-            let [dimension, ..] = io.p;
-            pg_lappend(dims, dimension, eb)
         }?;
+        dims = unsafe { pg_lappend(dims, dim_dimension.cast(), eb) }?;
     }
     let mut out = unsafe { pg_lappend(ptr::null_mut(), dims.cast(), eb) }?;
-    out = unsafe { pg_lappend(out, t.post_quals, eb) }?;
+    out = unsafe { pg_lappend(out, t.post_quals.cast(), eb) }?;
     Ok(out.cast())
 }
 unsafe fn build_two_path(
@@ -71,9 +68,9 @@ unsafe fn build_two_path(
     eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
-        super::labels::sift_two_plan_sort(t).map_err(|e| crate::guard::write_error(eb, &e))?;
+        { super::labels::sift_two_plan_sort(t).map_err(|e| crate::guard::write_error(eb, &e)) }?;
         let sorted = t.sorted && !t.sort.is_null();
-        let mut parallel_safe = two_outer_parallel_safe(t, output_rel.cast(), having, eb)?;
+        let mut parallel_safe = { two_outer_parallel_safe(t, output_rel.cast(), having, eb) }?;
         let mut memo = CTwoSummaryMemo {
             oid: [0; 32],
             share: [0.0; 32],
@@ -85,48 +82,70 @@ unsafe fn build_two_path(
         let mut arms: *mut PgList = ptr::null_mut();
         let mut stored_arms: *mut PgList = ptr::null_mut();
         for i in 0..t.narms {
-            let arm = &*t.arm.add(i as usize);
+            let arm = { &*t.arm.add(i as usize) };
             let mut group = ptr::null();
             let mut ispec = ptr::null_mut();
-            let read = two_arm_read_inner(arm.path, !arm.id.is_null(), &mut group, &mut ispec, eb)?;
+            let read = {
+                two_arm_read_inner(
+                    arm.path.cast(),
+                    !arm.id.is_null(),
+                    &mut group,
+                    &mut ispec,
+                    eb,
+                )
+            }?;
             let mut arm_fold = 0.0f64;
             let mut sum_oid = 0u32;
             let mut sum_read = 0.0f64;
-            let arm_cost = two_arm_cost(TwoArmCostArgs {
-                arm_path: arm.path,
-                read,
-                cp: group,
-                ispec,
-                fold_cells: &mut arm_fold,
-                memo: &mut memo,
-                summary_oid_out: Some(&mut sum_oid),
-                summary_read_out: Some(&mut sum_read),
-                eb,
-            })?;
+            let arm_cost = {
+                two_arm_cost(TwoArmCostArgs {
+                    arm_path: arm.path.cast(),
+                    read,
+                    cp: group,
+                    ispec,
+                    fold_cells: &mut arm_fold,
+                    memo: &mut memo,
+                    summary_oid_out: Some(&mut sum_oid),
+                    summary_read_out: Some(&mut sum_read),
+                    eb,
+                })
+            }?;
             let mut raw_arm_fold = arm_fold;
             let mut raw_arm_cost = arm_cost;
             if read == TWO_ARM_STORED {
-                raw_arm_cost = two_arm_cost(TwoArmCostArgs {
-                    arm_path: arm.path,
-                    read: TWO_ARM_RAW,
-                    cp: group,
-                    ispec,
-                    fold_cells: &mut raw_arm_fold,
-                    memo: ptr::null_mut(),
-                    summary_oid_out: None,
-                    summary_read_out: None,
-                    eb,
-                })?;
-                stored_arms = pg_lappend_int(stored_arms, i, eb)?;
+                raw_arm_cost = {
+                    two_arm_cost(TwoArmCostArgs {
+                        arm_path: arm.path.cast(),
+                        read: TWO_ARM_RAW,
+                        cp: group,
+                        ispec,
+                        fold_cells: &mut raw_arm_fold,
+                        memo: ptr::null_mut(),
+                        summary_oid_out: None,
+                        summary_read_out: None,
+                        eb,
+                    })
+                }?;
+                stored_arms = { pg_lappend_int(stored_arms, i, eb) }?;
             }
-            let mut pio =
-                CTgvIo::default()
-                    .integers(&[30])
-                    .ptrs((arm.path, arm.rel, group.cast_mut()));
-            two_call(TwoHostOp::Plan as u32, &mut pio, eb)?;
+            let mut arm_parallel_safe = false;
+            let mut has_grouping = false;
+            let mut rows_cost0 = 0.0;
+            let mut rows_cost1 = 0.0;
+            {
+                super::abi::check(pg::sift_two_pg_rows(
+                    &mut arm_parallel_safe,
+                    &mut has_grouping,
+                    &mut rows_cost0,
+                    &mut rows_cost1,
+                    arm.path.cast(),
+                    arm.rel.cast(),
+                    (group.cast_mut()).cast(),
+                ))
+            }?;
             arm_entries.push(TwoArmCostEntry {
-                path_rows: pio.f[0],
-                rel_rows: pio.f[1],
+                path_rows: rows_cost0,
+                rel_rows: rows_cost1,
                 arm_cost,
                 arm_fold,
                 raw_arm_cost,
@@ -135,7 +154,6 @@ unsafe fn build_two_path(
                 read,
                 sum_oid,
             });
-            let [arm_parallel_safe, has_grouping, ..] = pio.b;
             if (read == TWO_ARM_RAW || read == TWO_ARM_STORED)
                 && !ispec.is_null()
                 && !has_grouping
@@ -144,96 +162,119 @@ unsafe fn build_two_path(
                 stream_specs.push(ispec.cast_const());
             }
             parallel_safe &= arm_parallel_safe;
-            arms = pg_lappend(arms, arm.path, eb)?;
+            arms = { pg_lappend(arms, arm.path.cast(), eb) }?;
         }
         let mut sum = TwoArmCostSummary::default();
         sift_rs_two_accum_arm_costs(&arm_entries[..t.narms.max(0) as usize], &mut sum);
         if t.narms > 1 && !stored_arms.is_null() {
-            let worth_storing = super::stored_cost::sift_two_cohort_worth_stored(t, stored_arms)
-                .map_err(|e| crate::guard::write_error(eb, &e))?;
+            let worth_storing = {
+                super::stored_cost::sift_two_cohort_worth_stored(t, stored_arms)
+                    .map_err(|e| crate::guard::write_error(eb, &e))
+            }?;
             if !worth_storing {
-                pg_list_free(stored_arms);
+                {
+                    pg_list_free(stored_arms)
+                };
                 stored_arms = ptr::null_mut();
             }
         }
         let mut dim_entries = Vec::with_capacity(t.ndims.max(0) as usize);
-        for dm in sift_pg_base::guard::opt_slice(t.dim, t.ndims.max(0) as usize) {
-            let mut dio = CTgvIo::default().integers(&[31]).ptrs((dm.path,));
-            two_call(TwoHostOp::Plan as u32, &mut dio, eb)?;
+        for dm in { sift_pg_base::guard::opt_slice(t.dim, t.ndims.max(0) as usize) } {
+            let mut dimension_parallel_safe = false;
+            let mut costs_cost0 = 0.0;
+            let mut costs_cost1 = 0.0;
+            {
+                super::abi::check(pg::sift_two_pg_costs(
+                    &mut dimension_parallel_safe,
+                    &mut costs_cost0,
+                    &mut costs_cost1,
+                    dm.path.cast(),
+                ))
+            }?;
             dim_entries.push(TwoDimCostEntry {
-                total_cost: dio.f[0],
-                rows: dio.f[1],
+                total_cost: costs_cost0,
+                rows: costs_cost1,
                 npairs: list_len(dm.cell_keys.cast()),
                 _pad: 0,
             });
-            let [dimension_parallel_safe, ..] = dio.b;
             parallel_safe &= dimension_parallel_safe;
         }
-        let (savings, dimension_cost, input_rows) =
+        let (savings, dimension_cost, input_rows) = {
             super::ops::dimension_cost(arms, t.input.cast())
-                .map_err(|e| crate::guard::write_error(eb, &e))?;
+                .map_err(|e| crate::guard::write_error(eb, &e))
+        }?;
         let mut startup = 0.0f64;
         let mut cells = 0.0f64;
         let mut fold_cells = 0.0f64;
-        let can_stream = two_arms_stream(&stream_specs, t.narms, eb)?;
-        sift_rs_two_combine_arm_dim_costs(SiftRsTwoCombineArmDimCostsArgs {
-            rs_sum: &sum,
-            use_stored: !stored_arms.is_null(),
-            arms_stream: can_stream,
-            shared_savings: savings,
-            dim_cache_cost: dimension_cost,
-            dims: if dim_entries.is_empty() {
-                ptr::null()
-            } else {
-                dim_entries.as_ptr()
-            },
-            ndims: t.ndims,
-            input_rows: f64::from_bits(input_rows),
-            cpu_tuple_cost,
-            cpu_operator_cost,
-            startup_out: &mut startup,
-            cells_out: &mut cells,
-            fold_cells_out: &mut fold_cells,
-        });
-        for d in 0..t.ndims {
-            arms = pg_lappend(arms, (*t.dim.add(d as usize)).path, eb)?;
+        let can_stream = { two_arms_stream(&stream_specs, t.narms, eb) }?;
+        {
+            sift_rs_two_combine_arm_dim_costs(SiftRsTwoCombineArmDimCostsArgs {
+                rs_sum: &sum,
+                use_stored: !stored_arms.is_null(),
+                arms_stream: can_stream,
+                shared_savings: savings,
+                dim_cache_cost: dimension_cost,
+                dims: if dim_entries.is_empty() {
+                    ptr::null()
+                } else {
+                    dim_entries.as_ptr()
+                },
+                ndims: t.ndims,
+                input_rows: f64::from_bits(input_rows),
+                cpu_tuple_cost: cpu_tuple_cost,
+                cpu_operator_cost: cpu_operator_cost,
+                startup_out: &mut startup,
+                cells_out: &mut cells,
+                fold_cells_out: &mut fold_cells,
+            });
         }
-        let over_budget = super::ops::exceeds_budget(t, cells, groups)
-            .map_err(|e| crate::guard::write_error(eb, &e))?;
+        for d in 0..t.ndims {
+            arms = { pg_lappend(arms, ((*t.dim.add(d as usize)).path).cast(), eb) }?;
+        }
+        let over_budget = {
+            super::ops::exceeds_budget(t, cells, groups)
+                .map_err(|e| crate::guard::write_error(eb, &e))
+        }?;
         if over_budget {
-            let _ = refused(
-                t,
-                AGG_REFUSE_GROUP_MEMORY,
-                "the states of a generic aggregate for the groups pass the hash memory limit",
-                eb,
-            )?;
+            let _ = {
+                refused(
+                    t,
+                    AGG_REFUSE_GROUP_MEMORY,
+                    "the states of a generic aggregate for the groups pass the hash memory limit",
+                    eb,
+                )
+            }?;
             return Ok(ptr::null_mut());
         }
-        let mut jquals = pg_list_copy(t.post_quals.cast(), eb)?;
+        let mut jquals = { pg_list_copy(t.post_quals.cast(), eb) }?;
         for d in 0..t.ndims {
-            let mq = pg_list_copy((*t.dim.add(d as usize)).match_quals.cast(), eb)?;
-            jquals = pg_list_concat(jquals.cast(), mq.cast(), eb)?;
+            let mq = { pg_list_copy((*t.dim.add(d as usize)).match_quals.cast(), eb) }?;
+            jquals = { pg_list_concat(jquals.cast(), mq.cast(), eb) }?;
         }
-        let fold_extra = super::ops::fold_cost(t, jquals.cast(), having, fold_cells, groups)
-            .map_err(|e| crate::guard::write_error(eb, &e))?;
+        let fold_extra = {
+            super::ops::fold_cost(t, jquals.cast(), having, fold_cells, groups)
+                .map_err(|e| crate::guard::write_error(eb, &e))
+        }?;
         let mut total = 0.0f64;
-        sift_rs_two_finalize_path_cost(SiftRsTwoFinalizePathCostArgs {
-            startup_before_fold: startup,
-            cells,
-            fold_cells,
-            fold_extra_cost: fold_extra,
-            nkeys: (*t.spec).nkeys,
-            naggs: (*t.spec).naggs,
-            sorted,
-            groups,
-            cpu_operator_cost,
-            cpu_tuple_cost,
-            startup_out: &mut startup,
-            total_out: &mut total,
-            groups_est_out: &mut (*t.spec).groups_est,
-        });
+        {
+            sift_rs_two_finalize_path_cost(SiftRsTwoFinalizePathCostArgs {
+                startup_before_fold: startup,
+                cells,
+                fold_cells,
+                fold_extra_cost: fold_extra,
+                nkeys: (*t.spec).nkeys,
+                naggs: (*t.spec).naggs,
+                sorted,
+                groups,
+                cpu_operator_cost,
+                cpu_tuple_cost,
+                startup_out: &mut startup,
+                total_out: &mut total,
+                groups_est_out: &mut (*t.spec).groups_est,
+            });
+        }
         let mut arm_id_attnos = ptr::null_mut();
-        let disjoint = two_disjoint_arms(t, &mut arm_id_attnos, eb)?;
+        let disjoint = { two_disjoint_arms(t, &mut arm_id_attnos, eb) }?;
         let single_id = if t.narms == 1 {
             list_nth_i32(arm_id_attnos, 0)
         } else {
@@ -246,27 +287,31 @@ unsafe fn build_two_path(
             if a < 0 {
                 break;
             }
-            disjoint_arms = pg_lappend_int(disjoint_arms, a, eb)?;
+            disjoint_arms = { pg_lappend_int(disjoint_arms, a, eb) }?;
         }
-        pg_bms_free(disjoint);
-        let sp_priv = spine_private(t, eb)?;
-        let custom_path = super::ops::build_path(super::ops::BuildPathArgs {
-            t,
-            output_rel: output_rel.cast(),
-            having,
-            arms,
-            spine: sp_priv,
-            dims: disjoint_arms,
-            arm_ids: arm_id_attnos,
-            stored_arms,
-            startup,
-            total,
-            groups,
-            single_id,
-            sorted,
-            parallel_safe,
-        })
-        .map_err(|e| crate::guard::write_error(eb, &e))?;
+        {
+            pg_bms_free(disjoint)
+        };
+        let sp_priv = { spine_private(t, eb) }?;
+        let custom_path = {
+            super::ops::build_path(super::ops::BuildPathArgs {
+                t,
+                output_rel: output_rel.cast(),
+                having,
+                arms,
+                spine: sp_priv,
+                dims: disjoint_arms,
+                arm_ids: arm_id_attnos,
+                stored_arms,
+                startup,
+                total,
+                groups,
+                single_id,
+                sorted,
+                parallel_safe,
+            })
+            .map_err(|e| crate::guard::write_error(eb, &e))
+        }?;
         Ok(custom_path)
     }
 }
@@ -278,15 +323,16 @@ unsafe fn compile_two_path(
     eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
-        let mut spec: CSiftAggSpec = FromZeros::new_zeroed();
+        let mut spec: CSiftAggSpec = { core::mem::zeroed() };
         t.spec = &raw mut spec;
-        let (group_exprs, aggregate_exprs) =
-            (super::ops::group_expressions(t.root.cast(), output_rel.cast(), having)
-                .map_err(|e| crate::guard::write_error(eb, &e)))?;
+        let (group_exprs, aggregate_exprs) = {
+            super::ops::group_expressions(t.root.cast(), output_rel.cast(), having)
+                .map_err(|e| crate::guard::write_error(eb, &e))
+        }?;
         t.group_exprs = group_exprs;
-        if !compile_keys(t, eb)?
-            || !compile_sets(t, eb)?
-            || !compile_aggs(t, aggregate_exprs.cast(), eb)?
+        if !{ compile_keys(t, eb) }?
+            || !{ compile_sets(t, eb) }?
+            || !{ compile_aggs(t, aggregate_exprs.cast(), eb) }?
         {
             return Ok(ptr::null_mut());
         }
@@ -307,13 +353,17 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
     }
     unsafe {
         pg_global::call(|eb| {
-            let mut io = CTgvIo::default()
-                .integers(&[32])
-                .ptrs((root, input_rel, output_rel, extra));
-            if let Err(st) = two_call(TwoHostOp::Plan as u32, &mut io, eb) {
+            let mut eligible = false;
+            let mut having = core::ptr::null_mut();
+            if let Err(st) = super::abi::check(pg::sift_two_pg_eligible(
+                &mut eligible,
+                root.cast(),
+                input_rel.cast(),
+                extra.cast(),
+                &mut having,
+            )) {
                 return st;
             }
-            let [eligible, ..] = io.b;
             if !eligible {
                 return SiftStatus::Ok;
             }
@@ -329,8 +379,6 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
                     Ok(v) => v,
                     Err(st) => return st,
                 };
-            let [_, _, _, _, having_clause, ..] = io.p;
-            let having = having_clause;
             let normal = normal_cost;
             let groups = group_count;
             let nc = list_len(cands.cast());
@@ -345,7 +393,7 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
                     input: input_rel,
                     ..CTwoPlan::default()
                 };
-                match two_from(&mut t, cand, eb) {
+                match two_from(&mut t, cand.cast(), eb) {
                     Ok(true) => {}
                     Ok(false) => continue,
                     Err(st) => return st,
@@ -372,13 +420,14 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
                     }
                     continue;
                 }
-                let mut cio = CTgvIo::default().integers(&[9]).ptrs((cp,));
-                if let Err(st) = two_call(TwoHostOp::Plan as u32, &mut cio, eb) {
+                let mut cost_cost0 = 0.0;
+                if let Err(st) = super::abi::check(pg::sift_two_pg_cost(&mut cost_cost0, cp.cast()))
+                {
                     return st;
                 }
-                if best.is_null() || cio.f[0] < best_cost {
+                if best.is_null() || cost_cost0 < best_cost {
                     best = cp;
-                    best_cost = cio.f[0];
+                    best_cost = cost_cost0;
                 }
             }
             match super::ops::submit_path(
@@ -399,38 +448,60 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
 unsafe fn two_plan_path_inner(
     root: *mut HostPlannerInfo,
     best: *mut c_void,
-    tlist: *mut c_void,
+    tlist: *mut sift_abi::PgList,
     custom_plans: *mut PgList,
     eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut io = CTgvIo::default().integers(&[34]).ptrs((root, best));
-    unsafe { two_call(TwoHostOp::Plan as u32, &mut io, eb) }?;
-    let [_, _, private_data, ..] = io.p;
-    let priv_l = private_data;
-    let rest = list_nth_ptr(priv_l.cast(), 4);
-    let dims0 = list_nth_ptr(rest.cast(), 2);
-    let mut inputs = list_nth_ptr(priv_l.cast(), 3).cast::<PgList>();
-    let ncp = list_len(custom_plans);
-    let ndims = if dims0.is_null() {
-        0
-    } else {
-        list_len(list_nth_ptr(dims0.cast(), 0).cast())
-    };
-    let dims = unsafe { two_pack_dims(dims0, ncp - ndims, custom_plans, &mut inputs, eb) }?;
-    let mut mk = CTgvIo::default().integers(&[35]); // build CustomScan node
-    mk.p = [best, tlist, custom_plans.cast(), inputs.cast(), dims, rest];
-    unsafe { two_call(TwoHostOp::Plan as u32, &mut mk, eb) }?;
-    let [custom_scan, ..] = mk.p;
-    Ok(custom_scan)
+    unsafe {
+        let mut priv_l = core::ptr::null_mut();
+        {
+            super::abi::check(pg::sift_two_pg_private(
+                root.cast(),
+                best.cast(),
+                &mut priv_l,
+                eb,
+            ))
+        }?;
+        let rest = list_nth_ptr(priv_l.cast(), 4);
+        let dims0 = list_nth_ptr(rest.cast(), 2);
+        let mut inputs = list_nth_ptr(priv_l.cast(), 3).cast::<PgList>();
+        let ncp = list_len(custom_plans);
+        let ndims = if dims0.is_null() {
+            0
+        } else {
+            list_len(list_nth_ptr(dims0.cast(), 0).cast())
+        };
+        let dims = { two_pack_dims(dims0.cast(), ncp - ndims, custom_plans, &mut inputs, eb) }?;
+        let mut scan_custom_scan = best.cast();
+        {
+            super::abi::check(pg::sift_two_pg_scan(
+                &mut scan_custom_scan,
+                tlist.cast(),
+                custom_plans.cast(),
+                inputs.cast(),
+                dims.cast(),
+                rest.cast(),
+                eb,
+            ))
+        }?;
+        let custom_scan = scan_custom_scan;
+        Ok(custom_scan)
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_plan_path(
     root: *mut HostPlannerInfo,
-    _rel: *mut c_void,
-    best: *mut c_void,
-    tlist: *mut c_void,
-    _clauses: *mut c_void,
+    _rel: *mut sift_abi::HostRelOptInfo,
+    best: *mut sift_abi::handles::CustomPath,
+    tlist: *mut sift_abi::PgList,
+    _clauses: *mut sift_abi::PgList,
     custom_plans: *mut PgList,
-) -> *mut c_void {
-    unsafe { two_pg_ptr_call(|eb| two_plan_path_inner(root, best, tlist, custom_plans, eb)) }
+) -> *mut sift_abi::handles::Plan {
+    unsafe {
+        two_pg_ptr_call(|eb| {
+            two_plan_path_inner(root, best.cast(), tlist.cast(), custom_plans, &mut *eb)
+                .map(|p| p.cast())
+        })
+        .cast()
+    }
 }

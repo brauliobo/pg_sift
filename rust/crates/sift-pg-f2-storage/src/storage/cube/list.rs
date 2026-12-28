@@ -114,7 +114,7 @@ impl From<SiftScopeListCubeCell> for CListCubeCell {
         }
     }
 }
-struct RsListCubeBuilder {
+pub(crate) struct RsListCubeBuilder {
     inner: Option<ListCubeBuilder>,
 }
 pub fn sift_rs_slc_builder_new(groups: &[CListCubeGroup], ngroups: u16) -> *mut c_void {
@@ -129,7 +129,7 @@ pub fn sift_rs_slc_builder_new(groups: &[CListCubeGroup], ngroups: u16) -> *mut 
     Box::into_raw(Box::new(RsListCubeBuilder {
         inner: Some(ListCubeBuilder::new(&gs)),
     }))
-    .cast::<c_void>()
+    .cast()
 }
 pub unsafe fn sift_rs_slc_builder_drop(b: *mut c_void) {
     if !b.is_null() {

@@ -180,7 +180,7 @@ pub(crate) unsafe fn conn_changed_impl(
             loop {
                 let mut rec = ConnTombRecC::default();
                 let mut has = false;
-                sift_r3_conn_walk_next(walk, &mut rec, &mut has)?;
+                sift_r3_conn_walk_next(walk.cast(), &mut rec, &mut has)?;
                 if !has {
                     break;
                 }
@@ -235,7 +235,7 @@ pub(crate) unsafe fn conn_changed_impl(
             }
             Ok(())
         })();
-        let _ = sift_r3_conn_walk_end(walk, &mut eb);
+        let _ = sift_r3_conn_walk_end(walk.cast(), &mut eb);
         walk_res?;
         if overflow {
             return Ok(SIFT_CONN_OVERFLOW);
@@ -464,41 +464,41 @@ pub unsafe fn sift_rs_conn_changed(
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f1_conn: sift_pg_base::FnTable<37> = sift_pg_base::FnTable([
-    decl::sift_conn_integer_type as *const ::core::ffi::c_void,
-    decl::sift_conn_specs_free as *const ::core::ffi::c_void,
-    pg::cpg::sift_conn_connect as *const ::core::ffi::c_void,
-    pg::cpg::sift_conn_relation_oid as *const ::core::ffi::c_void,
-    pg::cpg::sift_conn_text as *const ::core::ffi::c_void,
-    pg::io::sift_conn_added_row as *const ::core::ffi::c_void,
-    pg::io::sift_conn_build_children as *const ::core::ffi::c_void,
-    pg::io::sift_conn_children as *const ::core::ffi::c_void,
-    pg::io::sift_conn_depend as *const ::core::ffi::c_void,
-    pg::io::sift_conn_ended_row as *const ::core::ffi::c_void,
-    pg::io::sift_conn_index_column as *const ::core::ffi::c_void,
-    pg::io::sift_conn_is_consumer_edge as *const ::core::ffi::c_void,
-    pg::io::sift_conn_journal_on as *const ::core::ffi::c_void,
-    pg::io::sift_conn_journal_tagatt as *const ::core::ffi::c_void,
-    pg::io::sift_conn_parent_key as *const ::core::ffi::c_void,
-    pg::io::sift_conn_record as *const ::core::ffi::c_void,
-    pg::io::sift_conn_specs as *const ::core::ffi::c_void,
-    pg::walk::sift_conn_auto as *const ::core::ffi::c_void,
-    pg::walk::sift_conn_changed_by as *const ::core::ffi::c_void,
-    pg::walk::sift_conn_enable as *const ::core::ffi::c_void,
-    pg::walk::sift_conn_horizon as *const ::core::ffi::c_void,
-    pg::walk::sift_conn_leaves as *const ::core::ffi::c_void,
-    pg::walk::sift_conn_resolve as *const ::core::ffi::c_void,
-    pg::walk::sift_conn_tags as *const ::core::ffi::c_void,
-    pg::walk::sift_conn_take as *const ::core::ffi::c_void,
-    pg::walk::sift_conn_vouches as *const ::core::ffi::c_void,
-    pg::walk::sift_f1_found_leaf as *const ::core::ffi::c_void,
-    pg::fill::sift_conn_fill_begin as *const ::core::ffi::c_void,
-    pg::fill::sift_conn_fill_end as *const ::core::ffi::c_void,
-    pg::fill::sift_conn_probe_begin_on as *const ::core::ffi::c_void,
-    pg::fill::sift_conn_probe_close as *const ::core::ffi::c_void,
-    pg::fill::sift_conn_probe_key as *const ::core::ffi::c_void,
-    pg::fill::sift_conn_probe_open as *const ::core::ffi::c_void,
-    pg::fill::sift_conn_probe_reads as *const ::core::ffi::c_void,
-    pg::fill::sift_conn_rows_of as *const ::core::ffi::c_void,
-    pg::fill::sift_conn_scan_pairs as *const ::core::ffi::c_void,
-    pg::fill::sift_conn_slot_word as *const ::core::ffi::c_void,
+    decl::sift_conn_integer_type as *const (),
+    decl::sift_conn_specs_free as *const (),
+    pg::cpg::sift_conn_connect as *const (),
+    pg::cpg::sift_conn_relation_oid as *const (),
+    pg::cpg::sift_conn_text as *const (),
+    pg::io::sift_conn_added_row as *const (),
+    pg::io::sift_conn_build_children as *const (),
+    pg::io::sift_conn_children as *const (),
+    pg::io::sift_conn_depend as *const (),
+    pg::io::sift_conn_ended_row as *const (),
+    pg::io::sift_conn_index_column as *const (),
+    pg::io::sift_conn_is_consumer_edge as *const (),
+    pg::io::sift_conn_journal_on as *const (),
+    pg::io::sift_conn_journal_tagatt as *const (),
+    pg::io::sift_conn_parent_key as *const (),
+    pg::io::sift_conn_record as *const (),
+    pg::io::sift_conn_specs as *const (),
+    pg::walk::sift_conn_auto as *const (),
+    pg::walk::sift_conn_changed_by as *const (),
+    pg::walk::sift_conn_enable as *const (),
+    pg::walk::sift_conn_horizon as *const (),
+    pg::walk::sift_conn_leaves as *const (),
+    pg::walk::sift_conn_resolve as *const (),
+    pg::walk::sift_conn_tags as *const (),
+    pg::walk::sift_conn_take as *const (),
+    pg::walk::sift_conn_vouches as *const (),
+    pg::walk::sift_f1_found_leaf as *const (),
+    pg::fill::sift_conn_fill_begin as *const (),
+    pg::fill::sift_conn_fill_end as *const (),
+    pg::fill::sift_conn_probe_begin_on as *const (),
+    pg::fill::sift_conn_probe_close as *const (),
+    pg::fill::sift_conn_probe_key as *const (),
+    pg::fill::sift_conn_probe_open as *const (),
+    pg::fill::sift_conn_probe_reads as *const (),
+    pg::fill::sift_conn_rows_of as *const (),
+    pg::fill::sift_conn_scan_pairs as *const (),
+    pg::fill::sift_conn_slot_word as *const (),
 ]);

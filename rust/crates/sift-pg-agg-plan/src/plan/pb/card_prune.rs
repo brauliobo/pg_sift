@@ -1,3 +1,4 @@
+use super::PB_TAG_BOOLEXPR as TAG_BOOLEXPR;
 use super::backend;
 use super::backend::query;
 use super::card::{
@@ -6,18 +7,14 @@ use super::card::{
 };
 use super::price::ordering_op_rs;
 use super::range::range_join_rows_rs;
-use super::{
-    PB_TAG_BOOLEXPR as TAG_BOOLEXPR, bms_membership, list_len, list_nth, node_tag, pg_lappend,
-    pg_list_free,
-};
+use super::{bms_membership, list_len, list_nth, node_tag, pg_lappend, pg_list_free};
 use crate::plan::consts::{
     AND_EXPR, BMS_SINGLETON, OR_EXPR, RELOPT_BASEREL, SIFT_AGG_CARD_TRUST, SIFT_CSTAT_HAS_RANGE,
+    TAG_OPEXPR, TAG_VAR,
 };
-use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
 use crate::plan::cost::model::{SiftCardEst, SiftCardStatsView};
 use crate::plan::host::pg;
 use crate::plan::pb::core::{card_estimate_rs, card_sample_kept_rs};
-use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_cost::{card_rel_should_apply, card_shape_prune_factor};
@@ -131,33 +128,33 @@ pub(super) fn card_rel_rs(
     applied
 }
 fn or_clause_kept(
-    or_expr: *const c_void,
+    or_expr: *const sift_abi::handles::BoolExpr,
     relid: u32,
     ix: *const sift_abi::HostIndexOptInfo,
     view: *const SiftCardStatsView,
     out_kept: &mut [bool],
 ) -> Result<bool, SiftError> {
-    let mi = query::node_fields::boolean_expr(or_expr.cast_mut());
+    let mi = query::node_fields::boolean_expr(or_expr.cast_mut().cast());
     let arms = mi.args;
     if arms.is_null() {
         return Ok(false);
     }
     out_kept.fill(false);
     let mut arm_kept = vec![false; out_kept.len()];
-    for i in 0..list_len(arms) {
-        let arm = list_nth(arms, i);
+    for i in 0..list_len(arms.cast()) {
+        let arm = list_nth(arms.cast(), i);
         let mut aq = CardQueryBuf::new(4);
-        if node_tag(arm) == TAG_BOOLEXPR {
+        if node_tag(arm.cast()) == TAG_BOOLEXPR {
             let bmi = query::node_fields::boolean_expr(arm);
             if bmi.kind == AND_EXPR {
                 for j in 0..list_len(bmi.args) {
-                    let _ = card_expr_pred(&mut aq, list_nth(bmi.args, j), relid, ix)?;
+                    let _ = card_expr_pred(&mut aq, list_nth(bmi.args, j).cast(), relid, ix)?;
                 }
             } else {
-                let _ = card_expr_pred(&mut aq, arm, relid, ix)?;
+                let _ = card_expr_pred(&mut aq, arm.cast(), relid, ix)?;
             }
         } else {
-            let _ = card_expr_pred(&mut aq, arm, relid, ix)?;
+            let _ = card_expr_pred(&mut aq, arm.cast(), relid, ix)?;
         }
         if aq.npreds == 0 {
             return Ok(false);
@@ -176,84 +173,82 @@ pub fn card_prune_rs(
     ix: *const sift_abi::HostIndexOptInfo,
     view: *const SiftCardStatsView,
     clauses: *mut sift_abi::PgList,
-) -> Result<(f64, *mut c_void), SiftError> {
-    unsafe {
-        let Some(sv) = view.as_ref() else {
-            return Ok((-1.0, clauses.cast()));
+) -> Result<(f64, *mut sift_abi::PgNode), SiftError> {
+    let Some(sv) = (unsafe { view.as_ref() }) else {
+        return Ok((-1.0, clauses.cast()));
+    };
+    if (sv.n_sample == 0 && sv.total_granules == 0) || may_leak(root, rel)? {
+        return Ok((-1.0, clauses.cast()));
+    }
+    let ri_info = query::rel_info(rel.cast());
+    let relid = ri_info.relid as u32;
+    let mut plain: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut ors: *mut sift_abi::PgNode = ptr::null_mut();
+    for i in 0..list_len(clauses.cast()) {
+        let ri = list_nth(clauses.cast(), i);
+        let rii = query::restrict_info(ri.cast());
+        let is_or = node_tag(rii.clause.cast()) == TAG_BOOLEXPR && {
+            let bmi = query::node_fields::boolean_expr(rii.clause.cast());
+            bmi.kind == OR_EXPR
         };
-        if (sv.n_sample == 0 && sv.total_granules == 0) || may_leak(root, rel)? {
-            return Ok((-1.0, clauses.cast()));
+        if is_or {
+            ors = pg_lappend(ors, ri)?;
+        } else {
+            plain = pg_lappend(plain, ri)?;
         }
-        let ri_info = query::rel_info(rel.cast());
-        let relid = ri_info.relid as u32;
-        let mut plain: *mut c_void = ptr::null_mut();
-        let mut ors: *mut c_void = ptr::null_mut();
-        for i in 0..list_len(clauses.cast()) {
-            let ri = list_nth(clauses.cast(), i);
-            let rii = query::restrict_info(ri);
-            let is_or = node_tag(rii.clause) == TAG_BOOLEXPR && {
-                let bmi = query::node_fields::boolean_expr(rii.clause);
-                bmi.kind == OR_EXPR
-            };
-            if is_or {
-                ors = pg_lappend(ors, ri)?;
+    }
+    if ors.is_null() {
+        let _ = pg_list_free(plain.cast());
+        let mut cq = build_card_query(clauses, relid, ix)?;
+        let q = cq.as_query();
+        let mut est = zero_card_est();
+        card_estimate_rs(view, &raw const q, &raw mut est)?;
+        return Ok((
+            if est.g_total > 0.0 {
+                est.g_eff / est.g_total
             } else {
-                plain = pg_lappend(plain, ri)?;
-            }
-        }
-        if ors.is_null() {
-            let _ = pg_list_free(plain.cast());
-            let mut cq = build_card_query(clauses, relid, ix)?;
-            let q = cq.as_query();
-            let mut est = zero_card_est();
-            card_estimate_rs(view, &raw const q, &raw mut est)?;
-            return Ok((
-                if est.g_total > 0.0 {
-                    est.g_eff / est.g_total
-                } else {
-                    -1.0
-                },
-                cq.rest,
-            ));
-        }
-        if sv.n_sample == 0 {
-            let _ = pg_list_free(plain.cast());
-            let _ = pg_list_free(ors.cast());
-            return Ok((-1.0, clauses.cast()));
-        }
-        let ns = sv.n_sample as usize;
-        let mut kept = vec![true; ns];
-        let mut or_kept = vec![false; ns];
-        let mut cq = build_card_query(plain.cast(), relid, ix)?;
-        if cq.npreds > 0 {
-            let q = cq.as_query();
-            card_sample_kept_rs(view, &q, kept.as_mut_ptr())?;
-        }
-        let mut rest = cq.rest;
-        for i in 0..list_len(ors) {
-            let ri = list_nth(ors, i);
-            let rii = query::restrict_info(ri);
-            if or_clause_kept(rii.clause, relid, ix, view, &mut or_kept)? {
-                for (k, &ok) in kept.iter_mut().zip(or_kept.iter()) {
-                    *k &= ok;
-                }
-            } else {
-                rest = pg_lappend(rest, ri)?;
-            }
-        }
-        let (mut wsurv, mut wall) = (0.0f64, 0.0f64);
-        let samples = slice::from_raw_parts(sv.sample, ns);
-        for (g, samp) in samples.iter().enumerate() {
-            let w = samp.weight as f64;
-            if kept[g] {
-                wsurv += w;
-            }
-            wall += w;
-        }
+                -1.0
+            },
+            cq.rest,
+        ));
+    }
+    if sv.n_sample == 0 {
         let _ = pg_list_free(plain.cast());
         let _ = pg_list_free(ors.cast());
-        Ok((if wall > 0.0 { wsurv / wall } else { -1.0 }, rest))
+        return Ok((-1.0, clauses.cast()));
     }
+    let ns = sv.n_sample as usize;
+    let mut kept = vec![true; ns];
+    let mut or_kept = vec![false; ns];
+    let mut cq = build_card_query(plain.cast(), relid, ix)?;
+    if cq.npreds > 0 {
+        let q = cq.as_query();
+        card_sample_kept_rs(view, &q, kept.as_mut_ptr())?;
+    }
+    let mut rest = cq.rest;
+    for i in 0..list_len(ors.cast()) {
+        let ri = list_nth(ors.cast(), i);
+        let rii = query::restrict_info(ri.cast());
+        if or_clause_kept(rii.clause.cast(), relid, ix, view, &mut or_kept)? {
+            for (k, &ok) in kept.iter_mut().zip(or_kept.iter()) {
+                *k &= ok;
+            }
+        } else {
+            rest = pg_lappend(rest, ri)?;
+        }
+    }
+    let (mut wsurv, mut wall) = (0.0f64, 0.0f64);
+    let samples = unsafe { slice::from_raw_parts(sv.sample, ns) };
+    for (g, samp) in samples.iter().enumerate() {
+        let w = samp.weight as f64;
+        if kept[g] {
+            wsurv += w;
+        }
+        wall += w;
+    }
+    let _ = pg_list_free(plain.cast());
+    let _ = pg_list_free(ors.cast());
+    Ok((if wall > 0.0 { wsurv / wall } else { -1.0 }, rest))
 }
 pub fn card_shape_prune_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -261,9 +256,9 @@ pub fn card_shape_prune_rs(
     ix: *const sift_abi::HostIndexOptInfo,
     view: *const SiftCardStatsView,
     clauses: *mut sift_abi::PgList,
-) -> Result<(f64, *mut c_void), SiftError> {
+) -> Result<(f64, *mut sift_abi::PgNode), SiftError> {
     let mut share = 1.0f64;
-    let mut others: *mut c_void = ptr::null_mut();
+    let mut others: *mut sift_abi::PgNode = ptr::null_mut();
     let leak = may_leak(root, rel)?;
     let rel_i = query::rel_info(rel.cast());
     let relid = rel_i.relid as u32;
@@ -272,20 +267,20 @@ pub fn card_shape_prune_rs(
         let mut matched_ov: Option<f64> = None;
         if !view.is_null() && !leak {
             let sv = unsafe { &*view };
-            let rii = query::restrict_info(ri);
+            let rii = query::restrict_info(ri.cast());
             let cl = rii.clause;
-            if node_tag(cl) == TAG_OPEXPR {
-                let oi = query::tail::op_func_info(cl);
+            if node_tag(cl.cast()) == TAG_OPEXPR {
+                let oi = query::tail::op_func_info(cl.cast());
                 if list_len(oi.args) == 2
                     && ordering_op_rs(oi.op_or_result_type as u32)?
                     && bms_membership(rii.clause_relids) == BMS_SINGLETON
                 {
-                    let a0 = int_order_kept(list_nth(oi.args, 0))?;
-                    let side = if node_tag(a0) == TAG_VAR { 0 } else { 1 };
+                    let a0 = int_order_kept(list_nth(oi.args, 0).cast())?;
+                    let side = if node_tag(a0.cast()) == TAG_VAR { 0 } else { 1 };
                     let vnode = if side == 0 {
                         a0
                     } else {
-                        int_order_kept(list_nth(oi.args, 1))?
+                        int_order_kept(list_nth(oi.args, 1).cast())?
                     };
                     let leaf = leaf_of(ix, relid, vnode)?;
                     if leaf >= 0
@@ -345,8 +340,8 @@ pub fn card_undecided_rs(
     let ex = backend::run::clause_vars(cq.rest.cast())?;
     let vars = ex.0;
     let actual = ex.1;
-    for i in 0..list_len(vars) {
-        let leaf = leaf_of(ix, relid, list_nth(vars, i))?;
+    for i in 0..list_len(vars.cast()) {
+        let leaf = leaf_of(ix, relid, list_nth(vars.cast(), i).cast())?;
         if leaf >= 0 && (leaf as usize) < ncols {
             keep[leaf as usize] = 1.0;
         }
@@ -374,11 +369,13 @@ fn card_apply_rel(
     let cat = query::catalog_oids();
     let col_am = cat.col_am as u32;
     let rli = query::rel_lists(rel.cast());
-    let (baserestrict, relid, tuples) = (rli.restrictions, ri.relid as u32, ri.tuples);
+    let baserestrict = rli.restrictions;
+    let relid = ri.relid as u32;
+    let tuples = ri.tuples;
     let ixlist = ri.indexes;
-    for i in 0..list_len(ixlist) {
-        let ix = list_nth(ixlist, i);
-        let ii = query::index_info(ix);
+    for i in 0..list_len(ixlist.cast()) {
+        let ix = list_nth(ixlist.cast(), i);
+        let ii = query::index_info(ix.cast());
         let hyp = (ii.flags & 1) != 0;
         let pred_ok = (ii.flags & 2) != 0;
         if (ii.am as u32) != col_am || hyp || (!ii.predicate.is_null() && !pred_ok) {
@@ -406,24 +403,24 @@ pub(super) fn rel_paths_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     rti: u32,
-    rte: *mut c_void,
+    rte: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let rti_info = query::rte_info(rte);
+    let rti_info = query::rte_info(rte.cast());
     if (rti_info.flags & 1) != 0 {
         return Ok(());
     }
     card_apply_rel(root, rel)?;
     range_join_rows_rs(root, rel)?;
-    backend::sift_range::index_paths::add_relation_paths(root.cast(), rel, rte, rti as u64)?;
+    backend::sift_range::index_paths::add_relation_paths(root.cast(), rel, rte.cast(), rti as u64)?;
     Ok(())
 }
-pub(super) fn export_const_array_len(e: *mut c_void) -> Result<u64, SiftError> {
+pub(super) fn export_const_array_len(e: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(const_array_len_rs(e)? as u64)
 }
 pub(super) fn export_card_query(
-    cl: *mut c_void,
+    cl: *mut sift_abi::PgNode,
     ix: *mut sift_abi::HostIndexOptInfo,
-    o: *mut c_void,
+    o: *mut sift_abi::PgNode,
     ri: u32,
 ) -> Result<(), SiftError> {
     let cq = build_card_query(cl.cast(), ri, ix)?;

@@ -84,7 +84,7 @@ unsafe fn sift_part_read_granule(
     g: u32,
     gd_out: *mut CGranuleDesc,
 ) -> *mut c_char {
-    unsafe { crate::host::sift_part_read_granule(rel.cast(), part.cast(), g, gd_out.cast()) }
+    unsafe { crate::host::sift_part_read_granule(rel, part.cast(), g, gd_out.cast()) }
 }
 use crate::f2::storage::compact::runner::hybrid::dict_api::sift_part_read_granule_into;
 use crate::f2::storage::compact::runner::hybrid::point_api::sift_part_read_granule_cols;
@@ -408,7 +408,7 @@ pub(crate) unsafe fn add_kll_section(
     unsafe {
         let sp = &*h.spec;
         let cur = sift_f2d_current_mcxt();
-        let kll = sift_f2_kll_begin(cur, sp.kll, part_gen);
+        let kll = sift_f2_kll_begin(cur, sp.kll.cast(), part_gen);
         let want = pg_alloc(ptr::null_mut(), sp.ncols.max(1) as usize, true).cast::<bool>();
         let scratch = sift_mem_allocset_create(cur, c"sift hybrid quantiles".as_ptr());
         let old = sift_f2d_mcxt_switch(scratch);

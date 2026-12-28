@@ -4,11 +4,13 @@ pub(crate) use crate::scope::store::pg::bridge::scan::{
 };
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::gate_scope_lookup;
+pub(crate) use crate::scope::store::pg::memory_context::SiftPgPartWriteScopeArgs;
 pub(crate) use crate::scope::store::pg::part_manifest::{
     SiftPgDerivedTailTakeExtentsArgs, SiftPgManifestCommitScopesArgs, SiftPgPartMoveTailGuardedArgs,
 };
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::sift_pg_scan_pair_fold;
+pub(crate) use crate::scope::store::pg::store_metadata::SiftPgReadinessEnvArgs;
 pub(crate) use crate::scope::store::pg::{
     gate_build_scan, gate_scope, gate_scope_deltas, gate_scope_handoff, gate_scope_handoff_end,
     gate_scope_next, sift_pg_base_readiness_eval, sift_pg_bridge_coverage, sift_pg_buffile_close,
@@ -278,7 +280,7 @@ pub(crate) use sift_scope_build_reports_granule as sift_pg_scan_build_reports;
 pub(crate) use sift_source_begin as sift_pg_source_begin;
 #[inline]
 pub(crate) unsafe fn sift_scope_am_owner(st: *const CSiftScopeStorage) -> *mut c_void {
-    unsafe { crate::f2::scope::common::sift_scope_am_owner(st.cast()) }
+    unsafe { crate::f2::scope::common::sift_scope_am_owner(st.cast()).cast() }
 }
 pub(crate) use crate::f2::preagg::derived_maint_api::tail::{
     sift_derived_part_hi_block, sift_derived_part_touches_tail,

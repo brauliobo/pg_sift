@@ -18,7 +18,6 @@ use crate::plan::host::fields;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::join::pg::u64_p;
 use core::cell::RefCell;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -95,7 +94,7 @@ impl PgAstHost for LeftHost<'_> {
                 let ok = run_series_nonempty_direct(&mut host, a as usize as *mut PgNode, in_u64)?
                     || (run_target_series_nonempty_direct(a, in_u64)?
                         && run_values_query_quiet_direct(a, in_u64)?)
-                    || (b == 0 && fd_get(a as usize as *mut c_void, FD_Q_HAS_SRFS) != 0);
+                    || (b == 0 && fd_get(a as usize as *mut sift_abi::PgNode, FD_Q_HAS_SRFS) != 0);
                 out[0] = u64::from(ok);
             }
             101 => {
@@ -115,7 +114,7 @@ impl PgAstHost for LeftHost<'_> {
                     let mut host = PgCteHost;
                     walk_expr(
                         crate::plan::host::client::fd_get(
-                            a as usize as *mut c_void,
+                            a as usize as *mut sift_abi::PgNode,
                             fields::FD_FUNCEXPR_ARGS,
                         ),
                         true,
@@ -123,13 +122,15 @@ impl PgAstHost for LeftHost<'_> {
                             if bad {
                                 return Ok(WalkCtrl::Stop);
                             }
-                            let (_, k, _) = node_tags(n as usize as *mut c_void);
+                            let (_, k, _) = node_tags(n as usize as *mut sift_abi::PgNode);
                             if k == NK_VAR {
-                                if read::var_levelsup(n as usize as *mut c_void) as i32 != c {
+                                if read::var_levelsup(n as usize as *mut sift_abi::PgNode) as i32
+                                    != c
+                                {
                                     bad = true;
                                     return Ok(WalkCtrl::Stop);
                                 }
-                                let vno = read::var_no(n as usize as *mut c_void) as u32;
+                                let vno = read::var_no(n as usize as *mut sift_abi::PgNode) as u32;
                                 if p_bms_member(
                                     cx.uncond_reach_rtis as usize as *mut PgNode,
                                     vno as i32,
@@ -151,7 +152,7 @@ impl PgAstHost for LeftHost<'_> {
                                         pg_ptr(cx.lat_q),
                                         pg_ptr(cx.stack_list),
                                         vno,
-                                        read::var_attno(n as usize as *mut c_void) as i16,
+                                        read::var_attno(n as usize as *mut sift_abi::PgNode) as i16,
                                         &params,
                                         0,
                                     )? {
@@ -167,8 +168,10 @@ impl PgAstHost for LeftHost<'_> {
                             Ok(WalkCtrl::Recurse)
                         },
                     )?;
-                    *cx.is_jsonb_srf.borrow_mut() =
-                        is_jsonb_srf_oid_rs(read::func_id(a as usize as *mut c_void) as u32)?;
+                    *cx.is_jsonb_srf.borrow_mut() = is_jsonb_srf_oid_rs(read::func_id(
+                        a as usize as *mut sift_abi::PgNode,
+                    )
+                        as u32)?;
                     out[0] = u64::from(!bad && has_uncond);
                 }
             }
@@ -178,7 +181,7 @@ impl PgAstHost for LeftHost<'_> {
     }
 }
 pub fn run_rte_subquery_rs(
-    q: *mut c_void,
+    q: *mut sift_abi::PgNode,
     stack: &[u64],
     rti: i32,
     inline_only: bool,
@@ -187,9 +190,9 @@ pub fn run_rte_subquery_rs(
     run_rte_subquery(&mut host, (q) as usize as u64, stack, rti, inline_only)
 }
 pub fn run_right_grouped_barrier_rs(
-    q: *mut c_void,
+    q: *mut sift_abi::PgNode,
     stack: &[u64],
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     if node.is_null() || node_tags(node).1 != NK_RTR {
         return Ok(false);
@@ -200,7 +203,7 @@ pub fn run_right_grouped_barrier_rs(
         return Ok(false);
     };
     let mut host = LeftHost { cx: None };
-    let so = fd_get(sub as usize as *mut c_void, FD_Q_SETOPS);
+    let so = fd_get(sub as usize as *mut sift_abi::PgNode, FD_Q_SETOPS);
     if so != 0 && !run_grouped_setop(&mut host, sub, &sub_stack, so, 0)? {
         return Ok(false);
     }
@@ -218,7 +221,7 @@ pub fn run_projection_source_rs(
 pub fn run_left_column_nonconstant_rs(
     q: u64,
     stack: &[u64],
-    var: *mut c_void,
+    var: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let leaf_rtr = checks::range_ref(read::var_no(var))?;
     let tracked = [read::var_attno(var) as i32];
@@ -226,9 +229,9 @@ pub fn run_left_column_nonconstant_rs(
     run_left_nonempty_walk(&mut host, q, stack, leaf_rtr, 2, &tracked)
 }
 pub fn run_quals_ec_safe_seen_rs(
-    quals: *mut c_void,
+    quals: *mut sift_abi::PgNode,
     flags: u8,
-    seen_in: *mut c_void,
+    seen_in: *mut sift_abi::PgNode,
 ) -> Result<(bool, u64), SiftError> {
     let mut host = LeftHost { cx: None };
     run_quals_ec_safe(&mut host, u64_p(quals), flags, u64_p(seen_in))
@@ -237,13 +240,13 @@ pub fn run_quals_ec_safe_seen_rs(
 pub struct RunLateralFnAfterBodyOkRsArgs {
     pub q: u64,
     pub rte: u64,
-    pub uncond_reach_rtis: *mut c_void,
-    pub stack_list: *mut c_void,
-    pub parents_top_first: *mut c_void,
-    pub owner: *mut c_void,
-    pub body: *mut c_void,
-    pub name_ptr: *mut c_void,
-    pub safe_queries: *mut c_void,
+    pub uncond_reach_rtis: *mut sift_abi::PgNode,
+    pub stack_list: *mut sift_abi::PgNode,
+    pub parents_top_first: *mut sift_abi::PgNode,
+    pub owner: *mut sift_abi::PgNode,
+    pub body: *mut sift_abi::PgNode,
+    pub name_ptr: *mut sift_abi::PgNode,
+    pub safe_queries: *mut sift_abi::PgNode,
     pub where_raises: bool,
 }
 pub fn run_lateral_fn_after_body_ok_rs(
@@ -286,13 +289,13 @@ pub struct RunLateralSubqAfterBodyOkRsArgs<'a0> {
     pub q: u64,
     pub lat_rti: u32,
     pub uncond_reach_rtis: u64,
-    pub folded_cache: *mut c_void,
+    pub folded_cache: *mut sift_abi::PgNode,
     pub stack_list: u64,
-    pub parents_top_first: *mut c_void,
-    pub owner: *mut c_void,
-    pub body: *mut c_void,
+    pub parents_top_first: *mut sift_abi::PgNode,
+    pub owner: *mut sift_abi::PgNode,
+    pub body: *mut sift_abi::PgNode,
     pub name_str: &'a0 str,
-    pub safe_queries: *mut c_void,
+    pub safe_queries: *mut sift_abi::PgNode,
     pub where_raises: bool,
 }
 pub fn run_lateral_subq_after_body_ok_rs(
@@ -314,7 +317,7 @@ pub fn run_lateral_subq_after_body_ok_rs(
         return Ok((false, false));
     }
     let mut host0 = LeftHost { cx: None };
-    let jt = fd_get(q as usize as *mut c_void, FD_Q_JOINTREE);
+    let jt = fd_get(q as usize as *mut sift_abi::PgNode, FD_Q_JOINTREE);
     if !sift_vec::cte_plan::left_engine::run_from_contains_rti(&mut host0, jt, lat_rti)?
         || !run_lat_join_after_uncond(&mut host0, jt, lat_rti, true)?
     {
@@ -338,7 +341,7 @@ pub fn run_lateral_subq_after_body_ok_rs(
         &mut host,
         q,
         lat_rti as i32,
-        !p_bms_empty(uncond_reach_rtis as usize as *mut c_void),
+        !p_bms_empty(uncond_reach_rtis as usize as *mut sift_abi::PgNode),
     )?;
     let is_j = *cx.is_jsonb_srf.borrow();
     Ok((ok, is_j))

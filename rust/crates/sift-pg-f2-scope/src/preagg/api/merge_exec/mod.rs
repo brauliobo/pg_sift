@@ -38,21 +38,16 @@ use crate::f2::preagg::common::{
 };
 use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
 use crate::f2::preagg::lookup::orch::sift_lookup_deps_note_written;
-use crate::f2::preagg::part::{
-    derived_list_link_flags as sift_derived_list_link_flags,
-    pg_memctx_switch as MemoryContextSwitchTo,
-};
+use crate::f2::preagg::part::derived_list_link_flags as sift_derived_list_link_flags;
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::pdl::derived_run::sift_derived_predicate_begin;
 use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
 pub(crate) use crate::host::sift_compact_lineage_dict_map;
 use crate::host::{
-    host_alloc_bytes, sift_deps_writer_close, sift_deps_writer_has_rdep,
-    sift_derived_list_matches_plan, sift_part_section,
-};
-use crate::host::{
-    sift_derived_list_abort, sift_derived_list_add, sift_derived_list_begin_on_view,
-    sift_derived_list_copy_granule_remap, sift_derived_list_finish, sift_derived_list_set_deps_out,
-    sift_derived_list_skip_granule,
+    host_alloc_bytes, sift_deps_writer_close, sift_deps_writer_has_rdep, sift_derived_list_abort,
+    sift_derived_list_add, sift_derived_list_begin_on_view, sift_derived_list_copy_granule_remap,
+    sift_derived_list_finish, sift_derived_list_matches_plan, sift_derived_list_set_deps_out,
+    sift_derived_list_skip_granule, sift_part_section,
 };
 use crate::preagg::derived::abi::{
     SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart,
@@ -116,7 +111,10 @@ pub(super) unsafe extern "C" fn merge_remap_code(arg: *const c_void, leaf: u16, 
         }
     }
 }
-unsafe fn has_dict_distinct(pp: *const CPreaggPart, dict_leaves: *const c_void) -> bool {
+unsafe fn has_dict_distinct(
+    pp: *const CPreaggPart,
+    dict_leaves: *const sift_abi::PgBitmapset,
+) -> bool {
     unsafe {
         for k in 0..((*pp).hdr.ncubes as usize) {
             let cd = &(*pp).cube[k];
@@ -137,9 +135,12 @@ fn corr_intern_thunk(call: &mut CorrInternCall) {
             let ncols = (*c.spec).plan.ncols as usize;
             c.new_dicts = host_alloc_bytes(ncols.max(1) * size_of::<*const SiftDictEnc>(), true)
                 .cast::<*const SiftDictEnc>();
-            c.images =
-                sift_preagg_images_begin((*c.spec).dict_leaves, (*c.spec).plan.ncols, c.new_dicts)
-                    .cast();
+            c.images = sift_preagg_images_begin(
+                (*c.spec).dict_leaves.cast(),
+                (*c.spec).plan.ncols,
+                c.new_dicts,
+            )
+            .cast();
         }
         if !bms_is_member(call.leaf, c.grown.cast()) {
             if sift_preagg_image_add_dict(
@@ -181,7 +182,7 @@ unsafe fn corr_intern_cb(
     }
 }
 pub(super) unsafe fn load_lineage_dict_for_leaf<F: FnMut(usize, *const u32)>(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     base_part: *const CPart,
     lin: &CSiftCompactLineageView,
     leaf: c_int,
@@ -227,7 +228,7 @@ unsafe fn union_dictionary(
         for p in 0..n {
             *parts.add(p) = (*inputs.add(p)).part.cast();
         }
-        if !sift_preagg_union_part_dicts(index, leaf, parts, n as i32, image, out, codes) {
+        if !sift_preagg_union_part_dicts(index, leaf, parts, n as c_int, image, out, codes) {
             return false;
         }
         if !(*out).is_null() {
@@ -290,7 +291,7 @@ unsafe fn extend_dicts_with_corrs(
         if ctx.images.is_null() {
             return true;
         }
-        if !sift_preagg_images_finish(ctx.images.cast(), ctx.grown, ctx.new_dicts) {
+        if !sift_preagg_images_finish(ctx.images.cast(), ctx.grown.cast(), ctx.new_dicts) {
             return false;
         }
         let mut g_leaf = -1;
@@ -477,7 +478,8 @@ pub(super) unsafe fn merge_opened_parts(
             return false;
         }
         sec[0].data =
-            sift_preagg_merge_parts(parts, n, mode as i32, &dictionaries, &mut sec[0].len);
+            (sift_preagg_merge_parts(parts, n, mode as c_int, &dictionaries, &mut sec[0].len))
+                .cast();
         if sec[0].data.is_null() {
             return false;
         }
@@ -487,7 +489,7 @@ pub(super) unsafe fn merge_opened_parts(
             if !sift_preagg_apply_corrections(SiftPreaggApplyCorrectionsArgs {
                 _index: index.cast(),
                 spec: spec.cast(),
-                pa_data: sec[0].data,
+                pa_data: sec[0].data.cast(),
                 pa_len: sec[0].len,
                 dicts: dictionaries.base,
                 ncols: (*spec).plan.ncols,
@@ -501,7 +503,7 @@ pub(super) unsafe fn merge_opened_parts(
             }) {
                 return false;
             }
-            sec[0].data = corr_pa;
+            sec[0].data = corr_pa.cast();
             sec[0].len = corr_len;
         }
         if !rollup_tags.is_null() {
@@ -564,7 +566,7 @@ pub(super) unsafe fn merge_opened_parts(
             let ridx = pin.nsections as usize;
             sec[ridx] = CSecInput {
                 tag: sift_f2_wire::tags::SiftSectionTag::SecPreaggRollup as u16,
-                data: rdata,
+                data: rdata.cast(),
                 len: rlen,
                 ..CSecInput::default()
             };
@@ -594,9 +596,9 @@ pub(super) unsafe fn merge_opened_parts(
         }
         if !runs.is_null() {
             let header = [pin.nrows, sec[0].len, sec[1].len];
-            sift_spool_write(runs, header.as_ptr().cast(), size_of::<[u64; 3]>());
+            sift_spool_write(runs.cast(), header.as_ptr().cast(), size_of::<[u64; 3]>());
             for i in 0..(pin.nsections as usize) {
-                sift_spool_write(runs, sec[i].data, sec[i].len as usize);
+                sift_spool_write(runs.cast(), sec[i].data.cast(), sec[i].len as usize);
             }
             return true;
         }

@@ -163,7 +163,7 @@ pub struct CDkArgs {
     pub pkey: CShmKeyedProbeKey,
     pub pval: CShmKeyedProbeVal,
 }
-pub unsafe fn keyed_local_drop(p: *mut c_void) {
+pub unsafe fn keyed_local_drop(p: *mut sift_abi::PgNode) {
     if !p.is_null() {
         drop(unsafe { Box::from_raw(p.cast::<KeyedLocalCache>()) });
     }

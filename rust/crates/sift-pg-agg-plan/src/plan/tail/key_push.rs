@@ -6,7 +6,7 @@ use crate::plan::abi::rewrite::{
     agg_vatt_is_json, agg_vatt_is_presence, agg_vatt_raises, zero_col,
 };
 use crate::plan::bridge::ast_helpers::{
-    collect_union_arms_impl, single_rel_query_impl, sort_clause_impl,
+    CollectUnionArmsImplArgs, collect_union_arms_impl, single_rel_query_impl, sort_clause_impl,
 };
 use crate::plan::bridge::pg::{
     bms_is_empty, bms_is_member, bms_make_singleton, copy_object, expr_type_mod_coll, lappend,
@@ -37,23 +37,28 @@ use crate::plan::tail::rows_out::placeholder_values_impl;
 use crate::plan::unnest::elements_quals::sift_agg_unnest_elem_qual;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_qual;
 use core::ffi::{c_int, c_void};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_cost::plan_tail::{prednorm::escape_like_infix, run_plan_tail_entry};
 use sift_host::SiftError;
 use sift_pg_base::guard;
-use sift_pg_base::zero::FromZeros;
 use sift_planner::plan_tail::{freg_commit_slot, is_xflag_vatt, plan_presence_qual};
-fn add_mark_group_key(g: *mut c_void, rti: u32, inner: *mut c_void) -> Result<u64, SiftError> {
+fn add_mark_group_key(
+    g: *mut sift_abi::PgNode,
+    rti: u32,
+    inner: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     let mut tl = read::query_target_list(g).cast::<c_void>();
-    let resno = (list_len(tl) + 1) as i16;
+    let resno = (list_len(tl.cast()) + 1) as i16;
     let nm = pstrdup_bytes(format!("mk{resno}").as_bytes())?;
-    let key = make_tlist_entry(copy_object(inner)?, resno, nm, false)? as usize as *mut c_void;
-    tl = lappend(tl, key as usize as u64)?;
-    set::target_list(g, tl);
+    let key =
+        make_tlist_entry(copy_object(inner)?, resno, nm, false)? as usize as *mut sift_abi::PgNode;
+    tl = (lappend(tl.cast(), key as usize as u64)?).cast();
+    set::target_list(g, tl.cast());
     let sgc = crate::plan::host::pg::make_or_copy(7, ptr::null_mut())?;
     let ops = catalog::sort_operators(u64::from(expr_type_mod_coll(inner)?.0), 1)?;
-    let sref = throwing::assign_group_ref(key, tl)? as u32;
+    let sref = throwing::assign_group_ref(key, tl.cast())? as u32;
     set::sort_operators(
         sgc,
         u64::from(sref),
@@ -65,13 +70,13 @@ fn add_mark_group_key(g: *mut c_void, rti: u32, inner: *mut c_void) -> Result<u6
     Ok(throwing::var_from_entry(u64::from(rti), key)?)
 }
 struct BuildGroupedSubArgs {
-    g: *mut c_void,
-    rte: *mut c_void,
+    g: *mut sift_abi::PgNode,
+    rte: *mut sift_abi::PgNode,
     rti: u32,
-    eqs: *mut c_void,
-    rest: *mut c_void,
-    extra_in: *mut c_void,
-    extra_out: *mut c_void,
+    eqs: *mut sift_abi::PgNode,
+    rest: *mut sift_abi::PgNode,
+    extra_in: *mut sift_abi::PgNode,
+    extra_out: *mut sift_abi::PgNode,
     extra_op: u32,
     extra_coll: u32,
 }
@@ -88,8 +93,11 @@ fn build_grouped_sub(
         extra_coll,
     }: BuildGroupedSubArgs,
 ) -> Result<(u64, u64), SiftError> {
-    let (mut names, mut on, mut mark_col) =
-        (ptr::null_mut::<c_void>(), ptr::null_mut::<c_void>(), 0u64);
+    let (mut names, mut on, mut mark_col) = (
+        ptr::null_mut::<sift_abi::PgNode>(),
+        ptr::null_mut::<sift_abi::PgNode>(),
+        0u64,
+    );
     set::query_quals(
         g,
         if rest.is_null() {
@@ -100,58 +108,61 @@ fn build_grouped_sub(
     );
     for eq in list_to_vec(eqs.cast())? {
         let (_, inv, _) = run_key_eq(eq)?;
-        let eo = nodes::operator(eq as usize as *mut c_void);
-        let a0 = list_nth(eo[3] as usize as *mut c_void, 0)?.cast::<c_void>();
-        let a1 = list_nth(eo[3] as usize as *mut c_void, 1)?.cast::<c_void>();
-        let inner_left = throwing::strip_relabel(a0)? == inv;
-        let outer = copy_object(if inner_left { a1 } else { a0 })?;
+        let eo = nodes::operator(eq as usize as *mut sift_abi::PgNode);
+        let a0 = list_nth(eo[3] as usize as *mut sift_abi::PgNode, 0)?.cast::<c_void>();
+        let a1 = list_nth(eo[3] as usize as *mut sift_abi::PgNode, 1)?.cast::<c_void>();
+        let inner_left = throwing::strip_relabel(a0.cast())? == inv;
+        let outer = copy_object(if inner_left { a1.cast() } else { a0.cast() })?;
         let _ = throwing::increment_levels(outer, (-1i64) as u64, 1)?;
-        let v = add_mark_group_key(g, rti, if inner_left { a0 } else { a1 })?;
+        let v = add_mark_group_key(g, rti, if inner_left { a0.cast() } else { a1.cast() })?;
         let (l, r) = if inner_left { (v, outer) } else { (outer, v) };
-        on = lappend(
-            on,
+        on = (lappend(
+            on.cast(),
             make_opclause(eo[0] as u32, BOOLOID, l, r, (eo[2] >> 32) as u32)?,
-        )?;
+        )?)
+        .cast();
         if mark_col == 0 {
-            mark_col = copy_object(v as usize as *mut c_void)?;
+            mark_col = copy_object(v as usize as *mut sift_abi::PgNode)?;
         }
     }
     if !extra_in.is_null() {
         let q0 = read::from_quals(read::query_jointree(g));
         let nq = make_and_qual(
-            q0,
-            make_null_test(copy_object(extra_in)?, true, -1)? as usize as *mut c_void,
+            q0.cast(),
+            make_null_test(copy_object(extra_in)?, true, -1)? as usize as *mut sift_abi::PgNode,
         )?;
         set::query_quals(g, nq);
         let v = add_mark_group_key(g, rti, extra_in)?;
         on = lappend(
-            on,
+            on.cast(),
             make_opclause(extra_op, BOOLOID, copy_object(extra_out)?, v, extra_coll)?,
-        )?;
-        mark_col = copy_object(v as usize as *mut c_void)?;
+        )?
+        .cast();
+        mark_col = copy_object(v as usize as *mut sift_abi::PgNode)?;
     }
     for te in list_to_vec(read::query_target_list(g))? {
         let t = nodes::target_entry(te);
         let nm = if t[3] != 0 {
-            t[3] as usize as *mut c_void
+            t[3] as usize as *mut sift_abi::PgNode
         } else {
             pstrdup_bytes(format!("c{}", t[1] as i64).as_bytes())?
         };
-        names = lappend(names, throwing::make_string(nm)?)?;
+        names = lappend(names.cast(), throwing::make_string(nm)?)?.cast();
     }
     set::rte_kind(rte, 2);
     set::subquery(rte, g);
     set::rte_flags(rte, 0, 1);
-    set::eref(rte, make_alias(b"sift_mark", names)?);
+    set::eref(rte, make_alias(b"sift_mark", names.cast())?);
     Ok(((on) as usize as u64, mark_col))
 }
 fn unnest_left_join_impl(
-    q: *mut c_void,
+    q: *mut sift_abi::PgNode,
     sl: u64,
     is_count: bool,
     in_u64: &[u64],
 ) -> Result<[u64; 4], SiftError> {
-    let g = copy_object(read::sublink_select(sl as usize as *mut c_void))? as usize as *mut c_void;
+    let g = copy_object((read::sublink_select(sl as usize as *mut sift_abi::PgNode)).cast())?
+        as usize as *mut sift_abi::PgNode;
     let rte = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
     let jrte = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
     let rref = crate::plan::host::pg::make_or_copy(3, ptr::null_mut())?;
@@ -177,10 +188,10 @@ fn unnest_left_join_impl(
     let jrti = list_len(rt);
     set::range_index(rref, u64::from(rti));
     let fl = read::from_list(read::query_jointree(q)).cast::<c_void>();
-    let larg = if list_len(fl) == 1 {
-        list_nth(fl, 0)?.cast::<c_void>()
+    let larg = if list_len(fl.cast()) == 1 {
+        list_nth(fl.cast(), 0)?.cast::<c_void>()
     } else {
-        crate::plan::bridge::pg::make_from_expr(fl, 0)?
+        crate::plan::bridge::pg::make_from_expr(fl.cast(), 0)?.cast()
     };
     set::join_identity(j, 1, jrti as u64);
     set::join_args(j, larg as usize as u64, rref as usize as u64);
@@ -188,21 +199,21 @@ fn unnest_left_join_impl(
         g,
         rte,
         rti,
-        eqs: in_u64[0] as usize as *mut c_void,
-        rest: in_u64[1] as usize as *mut c_void,
-        extra_in: in_u64[2] as usize as *mut c_void,
-        extra_out: in_u64[3] as usize as *mut c_void,
+        eqs: in_u64[0] as usize as *mut sift_abi::PgNode,
+        rest: in_u64[1] as usize as *mut sift_abi::PgNode,
+        extra_in: in_u64[2] as usize as *mut sift_abi::PgNode,
+        extra_out: in_u64[3] as usize as *mut sift_abi::PgNode,
         extra_op: in_u64[4] as u32,
         extra_coll: in_u64[5] as u32,
     })?;
-    set::join_quals(j, make_ands_explicit(on as usize as *mut c_void)?);
+    set::join_quals(j, make_ands_explicit(on as usize as *mut sift_abi::PgNode)?);
     set::from_list(q, list_make1(j)?);
     if is_count {
         let gtl = read::query_target_list(g).cast::<c_void>();
         if gtl.is_null() {
             return Ok([sl, 0, 0, 0]);
         }
-        let cnt = throwing::var_from_entry(u64::from(rti), list_nth(gtl, 0)?.cast())?;
+        let cnt = throwing::var_from_entry(u64::from(rti), list_nth(gtl.cast(), 0)?.cast())?;
         set::var_nulling(cnt, bms_make_singleton(jrti)?);
         let ce = crate::plan::host::pg::make_or_copy(13, ptr::null_mut())?;
         set::coalesce_type(ce, u64::from(INT8OID), 0);
@@ -212,7 +223,10 @@ fn unnest_left_join_impl(
     set::var_nulling(mark, bms_make_singleton(jrti)?);
     Ok([make_null_test(mark, true, -1)?, 1, 0, 0])
 }
-fn presence_qual(p: *mut CAggPlan, c: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn presence_qual(
+    p: *mut CAggPlan,
+    c: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let ap = unsafe { &*p };
     let is_bt = tag_of(c) == TAG_BOOL_TEST;
     let bt_type = if is_bt {
@@ -224,18 +238,23 @@ fn presence_qual(p: *mut CAggPlan, c: *mut c_void) -> Result<*mut c_void, SiftEr
     let Some(has) = plan_presence_qual(!ap.xseed.is_null(), uk, is_bt, bt_type) else {
         return Ok(ptr::null_mut());
     };
-    let arg = if is_bt { read::boolean_arg(c) } else { c };
-    let attno =
-        if tag_of(arg) == TAG_VAR && agg_vatt_is_presence(read::var_attno(arg) as i64 as i32) {
-            read::var_attno(arg) as i64 as i32
-        } else {
-            let rel = plan_rel_impl(p)?;
-            invoke::int_ptr_ptr(
-                sift_agg_json_presence as *mut c_void,
-                (&raw const rel).cast_mut().cast(),
-                arg,
-            )? as i64 as i32
-        };
+    let arg = if is_bt {
+        read::boolean_arg(c)
+    } else {
+        c.cast()
+    };
+    let attno = if tag_of(arg.cast()) == TAG_VAR
+        && agg_vatt_is_presence(read::var_attno(arg) as i64 as i32)
+    {
+        read::var_attno(arg) as i64 as i32
+    } else {
+        let rel = plan_rel_impl(p)?;
+        invoke::int_ptr_ptr(
+            sift_agg_json_presence as *mut sift_abi::PgNode,
+            (&raw const rel).cast_mut().cast(),
+            arg.cast(),
+        )? as i64 as i32
+    };
     if attno == 0 {
         return Ok(ptr::null_mut());
     }
@@ -249,7 +268,10 @@ fn presence_qual(p: *mut CAggPlan, c: *mut c_void) -> Result<*mut c_void, SiftEr
     )?;
     index_qual_impl(p, op)
 }
-fn filter_qual(p: *mut CAggPlan, c: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn filter_qual(
+    p: *mut CAggPlan,
+    c: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let ap = unsafe { &*p };
     let on_elem = if !ap.elem_rel.is_null() {
         let erelid = (nodes::relation(ap.elem_rel.cast())[0] & 0xFFFF) as i32;
@@ -260,7 +282,7 @@ fn filter_qual(p: *mut CAggPlan, c: *mut c_void) -> Result<*mut c_void, SiftErro
     };
     if on_elem {
         return Ok(invoke::ptr_ptr_ptr(
-            sift_agg_unnest_elem_qual as *mut c_void,
+            sift_agg_unnest_elem_qual as *mut sift_abi::PgNode,
             p.cast(),
             c,
         )?);
@@ -272,7 +294,10 @@ fn filter_qual(p: *mut CAggPlan, c: *mut c_void) -> Result<*mut c_void, SiftErro
     let jt = cols_api::plan_json_vars_or_test_rs(p.cast(), (c) as usize as u64, true, true)?;
     index_qual_impl(p, jt)
 }
-fn derived_qual(p: *mut CAggPlan, e: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn derived_qual(
+    p: *mut CAggPlan,
+    e: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if expr_type_mod_coll(e)?.0 != BOOLOID {
         return Ok(ptr::null_mut());
     }
@@ -289,37 +314,43 @@ fn derived_qual(p: *mut CAggPlan, e: *mut c_void) -> Result<*mut c_void, SiftErr
     set::boolean_test(bt, 0);
     Ok(bt)
 }
-fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<*mut c_void, SiftError> {
-    let snap_cell = core::cell::RefCell::new(<CSiftAggCompileSnap as FromZeros>::new_zeroed());
+fn run_filter_pt(
+    entry: u32,
+    p: *mut CAggPlan,
+    clause: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let snap_cell = core::cell::RefCell::new(unsafe {
+        MaybeUninit::<CSiftAggCompileSnap>::zeroed().assume_init()
+    });
     let _ext = PtRestHost::bind(|_op, a, b, _c, d, _u, _i| {
         let mut out = [0u64; 4];
         match d {
-            2 => out[0] = (filter_qual(p, a as usize as *mut c_void)?) as usize as u64,
+            2 => out[0] = (filter_qual(p, a as usize as *mut sift_abi::PgNode)?) as usize as u64,
             3 => out[0] = cols_api::plan_json_vars_or_test_rs(p.cast(), a, true, false)?,
             4 => {
                 out[0] = (invoke::ptr_ptr_ptr(
-                    sift_agg_unnest_test_qual as *mut c_void,
+                    sift_agg_unnest_test_qual as *mut sift_abi::PgNode,
                     p.cast(),
-                    a as usize as *mut c_void,
+                    a as usize as *mut sift_abi::PgNode,
                 )?) as usize as u64
             }
             5 => {
                 let rel = plan_rel_impl(p)?;
-                let mut rest = ptr::null_mut::<c_void>();
+                let mut rest = ptr::null_mut::<sift_abi::PgNode>();
                 let quals = invoke::ptr_ptr_ptr_ptr(
-                    sift_agg_tests_contains_quals as *mut c_void,
+                    sift_agg_tests_contains_quals as *mut sift_abi::PgNode,
                     p.cast(),
-                    a as usize as *mut c_void,
+                    a as usize as *mut sift_abi::PgNode,
                     (&raw mut rest).cast(),
                 )?;
                 let tests = if !quals.is_null() && !rest.is_null() {
                     invoke::ptr_ptr_ptr(
-                        sift_agg_contains_quals as *mut c_void,
+                        sift_agg_contains_quals as *mut sift_abi::PgNode,
                         (&raw const rel).cast_mut().cast(),
-                        rest,
+                        rest.cast(),
                     )?
                 } else {
-                    ptr::null_mut::<c_void>()
+                    ptr::null_mut::<sift_abi::PgNode>().cast()
                 };
                 out = [
                     (quals) as usize as u64,
@@ -328,7 +359,7 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<*mut c_voi
                     0,
                 ];
             }
-            6 => out[0] = derived_qual(p, a as usize as *mut c_void)? as usize as u64,
+            6 => out[0] = derived_qual(p, a as usize as *mut sift_abi::PgNode)? as usize as u64,
             7 => out[0] = (index_qual_impl(p, a)?) as usize as u64,
             8 => unsafe { (*p).in_filter = a != 0 },
             9 => {
@@ -359,9 +390,12 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<*mut c_voi
     let host = PtRestHost::new(&_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(entry, &host, &[clause], &mut out)?;
-    Ok(out[0] as usize as *mut c_void)
+    Ok(out[0] as usize as *mut sift_abi::PgNode)
 }
-pub fn tests_bool_qual_impl(p: *mut CAggPlan, clause: u64) -> Result<*mut c_void, SiftError> {
+pub fn tests_bool_qual_impl(
+    p: *mut CAggPlan,
+    clause: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     run_filter_pt(18, p, clause)
 }
 pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i32>, SiftError> {
@@ -371,7 +405,7 @@ pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i
             return Ok(None);
         }
         filter = nf;
-        let mut snap: CSiftAggCompileSnap = FromZeros::new_zeroed();
+        let mut snap: CSiftAggCompileSnap = MaybeUninit::zeroed().assume_init();
         let _ = invoke::compile_snapshot(p.cast(), (&raw mut snap).cast())?;
         let orig = filter;
         filter = cols_api::plan_json_vars_or_test_rs(p.cast(), orig, false, true)?;
@@ -387,11 +421,11 @@ pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i
                 (&raw const snap).cast_mut().cast(),
             )?;
             filter = cols_api::plan_json_vars_or_test_rs(p.cast(), orig, false, true)?;
-            let dq = derived_qual(p, filter as usize as *mut c_void)?;
+            let dq = derived_qual(p, filter as usize as *mut sift_abi::PgNode)?;
             quals = if !dq.is_null() {
                 list_make1(dq)?
             } else {
-                ptr::null_mut::<c_void>()
+                ptr::null_mut::<sift_abi::PgNode>().cast()
             };
             reg_res = if !quals.is_null() {
                 invoke::register_qual(p.cast(), quals)?
@@ -417,7 +451,7 @@ pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i
             return Ok(None);
         };
         if append_new {
-            ap.spec.filter = lappend(ap.spec.filter, (quals) as usize as u64)?;
+            ap.spec.filter = (lappend(ap.spec.filter.cast(), (quals) as usize as u64)?).cast();
             ap.spec.nfilters += 1;
         }
         Ok(Some(fclause))
@@ -430,7 +464,7 @@ fn build_or_saop_from_vals(
     arrtype: u32,
     vals: &[u64],
 ) -> Result<u64, SiftError> {
-    let first = nodes::constant(vals[0] as usize as *mut c_void);
+    let first = nodes::constant(vals[0] as usize as *mut sift_abi::PgNode);
     let ctype = first[0] as u32;
     let ctm = first[1] as i64 as i32;
     let ccoll = first[2] as u32;
@@ -442,7 +476,7 @@ fn build_or_saop_from_vals(
     let use_map = vals.len() > 16;
     let mut buckets: std::collections::HashMap<u32, Vec<usize>> = std::collections::HashMap::new();
     for &vp in vals {
-        let k = nodes::constant(vp as usize as *mut c_void);
+        let k = nodes::constant(vp as usize as *mut sift_abi::PgNode);
         if ((k[2] >> 32) & 1) != 0 {
             if !has_null {
                 has_null = true;
@@ -515,11 +549,11 @@ fn prednorm_ext(
     let mut out = [0u64; 4];
     match op {
         1 => {
-            let v0 = nodes::var(b as usize as *mut c_void);
-            let v1 = nodes::var_source(b as usize as *mut c_void);
+            let v0 = nodes::var(b as usize as *mut sift_abi::PgNode);
+            let v1 = nodes::var_source(b as usize as *mut sift_abi::PgNode);
             let att = v0[1] as i64 as i32;
             if (v0[2] as u32) == 0 && att > 0 {
-                let rel = nodes::simple_rel(a as usize as *mut c_void, v0[0]);
+                let rel = nodes::simple_rel(a as usize as *mut sift_abi::PgNode, v0[0]);
                 if !rel.is_null() {
                     out[0] = u64::from(
                         bms_is_empty(v1[1])
@@ -529,14 +563,14 @@ fn prednorm_ext(
             }
         }
         2 => {
-            let eo = nodes::operator(a as usize as *mut c_void);
-            let k = list_nth(eo[3] as usize as *mut c_void, 1)?.cast::<c_void>();
-            if tag_of(k) == TAG_CONST && ((nodes::constant(k)[2] >> 32) & 1) == 0 {
-                let k0 = nodes::constant(k);
+            let eo = nodes::operator(a as usize as *mut sift_abi::PgNode);
+            let k = list_nth(eo[3] as usize as *mut sift_abi::PgNode, 1)?.cast::<c_void>();
+            if tag_of(k.cast()) == TAG_CONST && ((nodes::constant(k.cast())[2] >> 32) & 1) == 0 {
+                let k0 = nodes::constant(k.cast());
                 let tx = catalog::packed_bytes(k0[3])?;
                 let mut run = vec![0u8; tx.1 as usize + 1];
                 let n = unsafe {
-                    sift_like_longest_run(u2p(tx.0), tx.1 as i32, run.as_mut_ptr().cast())
+                    sift_like_longest_run(u2p(tx.0), tx.1 as c_int, run.as_mut_ptr().cast())
                 };
                 if n >= SIFT_LIKE_INFIX_MIN {
                     let pat = escape_like_infix(&run[..n as usize]);
@@ -554,7 +588,7 @@ fn prednorm_ext(
                     out[0] = make_opclause(
                         eo[0] as u32,
                         BOOLOID,
-                        copy_object(list_nth(eo[3] as usize as *mut c_void, 0)?.cast())?,
+                        copy_object(list_nth(eo[3] as usize as *mut sift_abi::PgNode, 0)?.cast())?,
                         mc,
                         (eo[2] >> 32) as u32,
                     )?;
@@ -574,25 +608,26 @@ fn prednorm_ext(
     }
     Ok(out)
 }
-pub fn implied_qual_impl(root: *mut c_void, clause: u64) -> Result<u64, SiftError> {
+pub fn implied_qual_impl(root: *mut sift_abi::PgNode, clause: u64) -> Result<u64, SiftError> {
     let host = PtRestHost::new(&prednorm_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(11, &host, &[(root) as usize as u64, clause], &mut out)?;
     Ok(out[0])
 }
 fn build_key_filter_rs(
-    key_var: *mut c_void,
+    key_var: *mut sift_abi::PgNode,
     key_type: u32,
     eq_op: u32,
     key_coll: u32,
     array_type: u32,
     key_consts: &[u64],
 ) -> Result<u64, SiftError> {
-    let mut uniq = sift_host::StackVec::<*mut c_void, 32>::with_capacity(key_consts.len());
+    let mut uniq =
+        sift_host::StackVec::<*mut sift_abi::PgNode, 32>::with_capacity(key_consts.len());
     let use_map = key_consts.len() > 16;
     let mut buckets: std::collections::HashMap<u32, Vec<usize>> = std::collections::HashMap::new();
     for &cp in key_consts {
-        let k = nodes::constant(cp as usize as *mut c_void);
+        let k = nodes::constant(cp as usize as *mut sift_abi::PgNode);
         if ((k[2] >> 32) & 1) != 0 {
             continue;
         }
@@ -608,7 +643,7 @@ fn build_key_filter_rs(
                 }
             }
             if !dup {
-                uniq.push(cp as usize as *mut c_void);
+                uniq.push(cp as usize as *mut sift_abi::PgNode);
             }
         } else {
             let h = catalog::image_hash(k[3], u64::from(bv), len)? as u32;
@@ -622,7 +657,7 @@ fn build_key_filter_rs(
             }
             if !dup {
                 ent.push(uniq.len());
-                uniq.push(cp as usize as *mut c_void);
+                uniq.push(cp as usize as *mut sift_abi::PgNode);
             }
         }
     }
@@ -664,26 +699,26 @@ fn build_key_filter_rs(
     crate::plan::bridge::pg::make_saop_node(eq_op, key_coll, copy_object(key_var)?, arr_const)
 }
 fn build_values_and_join_rs(
-    q: *mut c_void,
-    set: *mut c_void,
+    q: *mut sift_abi::PgNode,
+    set: *mut sift_abi::PgNode,
     narms: i32,
     ncols: i32,
     meta: &[u64],
     col_is_const: &[i32],
 ) -> Result<[u64; 4], SiftError> {
     let (arm0, key_var, key_filter, common_quals, inner_aggs) = (
-        meta[0] as usize as *mut c_void,
-        meta[1] as usize as *mut c_void,
-        meta[2] as usize as *mut c_void,
-        meta[3] as usize as *mut c_void,
-        meta[4] as usize as *mut c_void,
+        meta[0] as usize as *mut sift_abi::PgNode,
+        meta[1] as usize as *mut sift_abi::PgNode,
+        meta[2] as usize as *mut sift_abi::PgNode,
+        meta[3] as usize as *mut sift_abi::PgNode,
+        meta[4] as usize as *mut sift_abi::PgNode,
     );
     let (key_type, eq_op) = ((meta[5] & 0xFFFF_FFFF) as u32, (meta[5] >> 32) as u32);
     let (key_coll, key_typmod) = ((meta[6] & 0xFFFF_FFFF) as u32, (meta[6] >> 32) as i32);
     let inner_quals = lcons(key_filter, copy_object(common_quals)?)?;
     let mut inner_tlist = ptr::null_mut::<sift_abi::PgList>();
-    let mut sub_names = list_make1(make_string_node(b"_key")? as usize as *mut c_void)?;
-    let mut val_names = list_make1(make_string_node(b"_key")? as usize as *mut c_void)?;
+    let mut sub_names = list_make1(make_string_node(b"_key")? as usize as *mut sift_abi::PgNode)?;
+    let mut val_names = list_make1(make_string_node(b"_key")? as usize as *mut sift_abi::PgNode)?;
     let kn = pstrdup_bytes(b"_key\0")?;
     let key_tle = tlist_add(&mut inner_tlist, copy_object(key_var)?, kn, false)?;
     for (idx, agg) in list_to_vec(inner_aggs.cast())?.into_iter().enumerate() {
@@ -691,15 +726,16 @@ fn build_values_and_join_rs(
         let nm = pstrdup_bytes(s.as_bytes())?;
         tlist_add(
             &mut inner_tlist,
-            copy_object(agg as usize as *mut c_void)?,
+            copy_object(agg as usize as *mut sift_abi::PgNode)?,
             nm,
             false,
         )?;
         sub_names = lappend(sub_names, make_string_node(s.as_bytes())?)?;
     }
     let inner = single_rel_query_impl(
-        copy_object(rt_fetch(1, read::query_rtable(arm0).cast())?.cast())? as usize as *mut c_void,
-        copy_object((read::query_rteperminfos(arm0)).cast())? as usize as *mut c_void,
+        copy_object(rt_fetch(1, read::query_rtable(arm0).cast())?.cast())? as usize
+            as *mut sift_abi::PgNode,
+        copy_object((read::query_rteperminfos(arm0)).cast())? as usize as *mut sift_abi::PgNode,
         make_ands_explicit(inner_quals)?,
         inner_tlist.cast(),
     )?;
@@ -728,13 +764,16 @@ fn build_values_and_join_rs(
             make_string_node(format!("_c{}", c + 1).as_bytes())?,
         )?;
         ct = lappend_oid(ct, list_nth_oid(s0[3], c)?)?;
-        ctm = lappend_int(ctm, list_nth_int(s1[0] as usize as *mut c_void, c)?)?;
+        ctm = lappend_int(
+            ctm,
+            list_nth_int(s1[0] as usize as *mut sift_abi::PgNode, c)?,
+        )?;
         cc = lappend_oid(cc, list_nth_oid(s1[1], c)?)?;
     }
     set::column_types(rte_val, ct, ctm);
     set::eref(rte_val, make_alias(b"_sift_ub", val_names)?);
-    let mut refs = ptr::null_mut::<c_void>();
-    let _ = collect_union_arms_impl(crate::plan::bridge::ast_helpers::CollectUnionArmsImplArgs {
+    let mut refs = ptr::null_mut::<sift_abi::PgNode>();
+    let _ = collect_union_arms_impl(CollectUnionArmsImplArgs {
         sq: q,
         node: read::query_set_operations(q).cast(),
         want_all: true,
@@ -742,32 +781,35 @@ fn build_values_and_join_rs(
         max_arms: narms,
         arm_ok_fn: ptr::null_mut(),
         arm_ok_arg: ptr::null_mut(),
-        refs: &mut refs,
+        refs: unsafe { &mut *(&raw mut refs).cast() },
     })?;
-    let mut vlists = ptr::null_mut::<c_void>();
+    let mut vlists = ptr::null_mut::<sift_abi::PgNode>();
     for (arm_i, rf) in list_to_vec(refs.cast())?.into_iter().enumerate() {
         let aq = nodes::rte_source(
             rt_fetch(
-                read::range_index(rf as usize as *mut c_void) as u32,
+                read::range_index(rf as usize as *mut sift_abi::PgNode) as u32,
                 read::query_rtable(q).cast(),
             )?
             .cast(),
-        )[0] as usize as *mut c_void;
+        )[0] as usize as *mut sift_abi::PgNode;
         let mut row = list_make1(
-            copy_object(meta[7 + arm_i] as usize as *mut c_void)? as usize as *mut c_void,
+            copy_object(meta[7 + arm_i] as usize as *mut sift_abi::PgNode)? as usize
+                as *mut sift_abi::PgNode,
         )?;
         let atl = read::query_target_list(aq).cast::<c_void>();
         for c in 0..ncols {
             if col_is_const[c as usize] != 0 {
                 row = lappend(
                     row,
-                    copy_object((read::tle_expr(list_nth(atl, c)?.cast::<c_void>())).cast())?,
+                    copy_object(
+                        (read::tle_expr(list_nth(atl.cast(), c)?.cast::<c_void>())).cast(),
+                    )?,
                 )?;
             }
         }
-        vlists = lappend(vlists, (row) as usize as u64)?;
+        vlists = (lappend(vlists.cast(), (row) as usize as u64)?).cast();
     }
-    set::column_values(rte_val, cc, vlists);
+    set::column_values(rte_val, cc, vlists.cast());
     let rte_sub = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
     set::rte_kind(rte_sub, 2);
     set::subquery(rte_sub, inner);
@@ -802,7 +844,7 @@ pub unsafe extern "C" fn sift_agg_mark_join_unnest(q: *mut c_void, apply: bool) 
         run_pg(false, || {
             let host = PtRestHost::new(&|op, a, b, c, _, in_u64, _| {
                 if op == 1 {
-                    unnest_left_join_impl(a as usize as *mut c_void, b, c != 0, in_u64)
+                    unnest_left_join_impl(a as usize as *mut sift_abi::PgNode, b, c != 0, in_u64)
                 } else {
                     Ok([0; 4])
                 }
@@ -820,16 +862,16 @@ pub unsafe extern "C" fn sift_agg_mark_join_unnest(q: *mut c_void, apply: bool) 
 }
 pub unsafe extern "C" fn sift_agg_distinct_tests(d: *const c_void) -> *mut c_void {
     unsafe {
-        run_pg(ptr::null_mut::<c_void>(), || {
+        run_pg(ptr::null_mut(), || {
             let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
             let mut out = [0u64; 2];
             run_plan_tail_entry(12, &host, &[(d.cast_mut()) as usize as u64], &mut out)?;
-            Ok(out[0] as usize as *mut c_void)
+            Ok((out[0] as usize as *mut sift_abi::PgNode).cast())
         })
     }
 }
 pub unsafe extern "C" fn sift_agg_normalize_or_membership(q: *mut c_void) {
-    if !unsafe { crate::plan::bridge::ast_helpers::sift_agg_query_has_or(q) } {
+    if !unsafe { crate::plan::bridge::ast_helpers::sift_agg_query_has_or(q.cast_const().cast()) } {
         return;
     }
     unsafe {
@@ -852,7 +894,7 @@ pub unsafe extern "C" fn sift_agg_union_buckets_rewrite(
                 if op == 1 {
                     Ok([
                         build_key_filter_rs(
-                            a as usize as *mut c_void,
+                            a as usize as *mut sift_abi::PgNode,
                             (b & 0xFFFF_FFFF) as u32,
                             (b >> 32) as u32,
                             (c & 0xFFFF_FFFF) as u32,
@@ -865,8 +907,8 @@ pub unsafe extern "C" fn sift_agg_union_buckets_rewrite(
                     ])
                 } else if op == 2 {
                     build_values_and_join_rs(
-                        a as usize as *mut c_void,
-                        b as usize as *mut c_void,
+                        a as usize as *mut sift_abi::PgNode,
+                        b as usize as *mut sift_abi::PgNode,
                         c as i32,
                         d,
                         in_u64,

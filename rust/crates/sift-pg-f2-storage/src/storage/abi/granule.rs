@@ -9,16 +9,12 @@ pub const SIFT_FSST_CHECKPOINT_MAGIC: u32 = 1_179_861_840;
 pub const SIFT_FSST_SLACK: u64 = 8;
 pub const COLUMN_PADDING_BYTES: usize = 64;
 pub use crate::f2::consts::{SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD};
-pub use crate::f2::storage::abi::consts::SIFT_DICT_KIND_FSST;
 pub use crate::f2::storage::abi::consts::{
     SIFT_CENC_ALL_NULL, SIFT_CENC_DICT_CODE, SIFT_CENC_FIXED16, SIFT_CENC_STR_BLOCK,
-    SIFT_CENC_STR_FSST, SIFT_CENC_STR_PROMO,
+    SIFT_CENC_STR_FSST, SIFT_CENC_STR_PROMO, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED,
+    SIFT_CHUNK_ELEMS, SIFT_CHUNK_GROUP_SHIFT, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW,
+    SIFT_DICT_KIND_FSST, SIFT_ENC_FRAMED, SIFT_ENC_MASK, SIFT_ENC_PART_DICT,
 };
-pub use crate::f2::storage::abi::consts::{
-    SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS, SIFT_CHUNK_GROUP_SHIFT,
-    SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW,
-};
-pub use crate::f2::storage::abi::consts::{SIFT_ENC_FRAMED, SIFT_ENC_MASK, SIFT_ENC_PART_DICT};
 pub const SIFT_CHUNK_GROUP_MAX: c_int = 1023;
 pub use crate::f2::storage::abi::consts::{SIFT_CHUNK_OWN_RAW, SIFT_CHUNK_WIDE_STR_MIN};
 pub const SIFT_EXC_MASKED: u16 = 1;
@@ -42,9 +38,8 @@ pub use crate::abi::sift_types::SiftChunkRef as CChunkRef;
 /// C-ABI mirror of `SiftGranuleDict` (40 bytes).
 pub use crate::abi::sift_types::SiftGranuleDict as CGranuleDict;
 pub use crate::f2::consts::SIFT_CFILT_DENSE_WORDS;
-pub use crate::f2::storage::abi::consts::SIFT_FSST_SIZE;
 pub use crate::f2::storage::abi::consts::{
-    SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED,
+    SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED, SIFT_FSST_SIZE,
 };
 /// C-ABI mirror of `SiftVariantExcEntry` (8 bytes).
 pub use crate::f2::storage::abi::granule_gp::CVariantExcEntry;
@@ -167,12 +162,16 @@ pub use crate::f2::storage::granule::dec::exports::{
 pub use crate::f2::storage::granule::enc_str::dict::sift_chunk_payload;
 pub use crate::host::sift_cc_close;
 #[inline]
-pub unsafe fn sift_fsst_read_table(t: *mut c_void, body: *const u8, avail: u32) -> u32 {
-    unsafe { crate::codec::sift_fsst_read_table(t.cast(), body, avail) }
+pub unsafe fn sift_fsst_read_table(
+    t: *mut crate::codec::SiftFsst,
+    body: *const u8,
+    avail: u32,
+) -> u32 {
+    unsafe { crate::codec::sift_fsst_read_table(t, body, avail) }
 }
 #[inline]
 pub unsafe fn sift_fsst_decode_strs(
-    t: *const c_void,
+    t: *const crate::codec::SiftFsst,
     coded: *const u8,
     off: *const u32,
     n: u32,
@@ -198,11 +197,9 @@ pub unsafe fn sift_prefix_typed(
 pub unsafe fn sift_prefix_format(px: *const CPromoPrefix, v: i64, out: *mut c_char) -> u32 {
     unsafe { crate::f2::storage::codec::granule_promo::sift_prefix_format(px.cast(), v, out) }
 }
-pub use crate::f2::storage::granule::dec::exports::{
-    sift_r3_chunk_dict as sift_f2d_gran_chunk_dict_try,
-    sift_r3_chunk_ints as sift_f2d_gran_chunk_ints_try,
-    sift_r3_chunk_open as sift_f2d_gran_chunk_open_try,
-};
+pub use crate::f2::storage::granule::dec::exports::sift_r3_chunk_dict as sift_f2d_gran_chunk_dict_try;
+pub use crate::f2::storage::granule::dec::exports::sift_r3_chunk_ints as sift_f2d_gran_chunk_ints_try;
+pub use crate::f2::storage::granule::dec::exports::sift_r3_chunk_open as sift_f2d_gran_chunk_open_try;
 #[inline]
 pub unsafe fn sift_f2d_gran_chunk_ints_sel_try(
     c: *const CChunk,
@@ -217,10 +214,8 @@ pub unsafe fn sift_f2d_gran_chunk_ints_sel_try(
         })
     }
 }
-pub use crate::f2::storage::granule::dec::exports::{
-    sift_r3_chunk_f8 as sift_f2d_gran_chunk_f8_try,
-    sift_r3_chunk_f8_sel as sift_f2d_gran_chunk_f8_sel_try,
-};
+pub use crate::f2::storage::granule::dec::exports::sift_r3_chunk_f8 as sift_f2d_gran_chunk_f8_try;
+pub use crate::f2::storage::granule::dec::exports::sift_r3_chunk_f8_sel as sift_f2d_gran_chunk_f8_sel_try;
 #[inline]
 pub unsafe fn sift_f2d_gran_chunk_strs_try(
     c: &CChunk,

@@ -10,9 +10,9 @@ use crate::manifest::mf::io::{
     read_image_inner, sift_mf_pg_bump_meta_locks, sift_mf_pg_col_meta_copy_inline_try,
     sift_mf_pg_col_meta_read_inline_try, sift_mf_pg_col_meta_recheck_ver_try, sift_mf_pg_holdoff,
     sift_mf_pg_match_cb_try, sift_mf_pg_part_lock_release, sift_mf_pg_part_lock_try,
-    sift_mf_pg_phase_visit, sift_mf_pg_plan_match_cb_try, sift_mf_pg_split_lock_try,
-    sift_mf_pg_split_unlock, sift_mf_pg_struct_epoch_enter, sift_mf_pg_struct_epoch_leave,
-    sift_mf_pg_visit_part_cb_try, sift_mf_pg_xlog_catch_release_buf, sift_route_stats,
+    sift_mf_pg_phase_visit, sift_mf_pg_split_lock_try, sift_mf_pg_split_unlock,
+    sift_mf_pg_struct_epoch_enter, sift_mf_pg_struct_epoch_leave, sift_mf_pg_visit_part_cb_try,
+    sift_mf_pg_xlog_catch_release_buf, sift_route_stats,
 };
 use crate::manifest::mf::rt_parts::read_scopes_inner;
 use crate::manifest::mf::rt_tail::part_tail_read_captured_inner;
@@ -692,23 +692,16 @@ pub(crate) fn walk_entries_inner(
     }
     Ok(false)
 }
-pub(crate) unsafe fn sift_manifest_walk_matching_partitions(
-    walk: &CSiftManifestWalk,
-    match_cb: *const c_void,
-    visit_cb: *const c_void,
-    arg: *mut sift_abi::HostF2Scan,
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_manifest_walk_partitions(
+    walk: *const CSiftManifestWalk,
+    visit_cb: sift_pg_table::types::ManifestPartVisit,
+    arg: *mut c_void,
 ) -> bool {
-    let w = walk;
+    let w = unsafe { &*walk };
     pg_call_res(w.rel, || {
         walk_entries_inner(w, |ent| {
             pg_check_interrupts()?;
-            if !match_cb.is_null() {
-                let mut ok = false;
-                unsafe { sift_mf_pg_plan_match_cb_try(ent, match_cb, arg, &mut ok) }?;
-                if !ok {
-                    return Ok(false);
-                }
-            }
             let mut tv = CSiftPartTailView::none(false);
             part_tail_read_captured_inner(w.rel, ent, w.version, &mut tv)?;
             let mut stop = false;
@@ -718,13 +711,6 @@ pub(crate) unsafe fn sift_manifest_walk_matching_partitions(
             Ok(stop)
         })
     })
-}
-pub unsafe extern "C" fn sift_manifest_walk_partitions(
-    walk: *const CSiftManifestWalk,
-    visit_cb: *const c_void,
-    arg: *mut sift_abi::HostF2Scan,
-) -> bool {
-    unsafe { sift_manifest_walk_matching_partitions(&*walk, ptr::null(), visit_cb, arg) }
 }
 pub unsafe extern "C" fn sift_manifest_walk_close(walk: *mut CSiftManifestWalk) {
     if !walk.is_null() {

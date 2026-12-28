@@ -15,7 +15,7 @@ use crate::query_match::{
     sift_rs_query_leaf_match, sift_rs_query_match_doc,
 };
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::fmt::Write as _;
 use core::ptr;
 use sift_abi::{SIFT_RS_ERR_HINT_CAP, SiftErrBuf, SiftStatus};
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn sift_query_analyze(
         let lim = read_bm25_limits();
         let mut q = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
-        sift_bm25_host_analyzer_ts_begin(a.cast::<c_void>());
+        sift_bm25_host_analyzer_ts_begin(a.cast());
         let st = crate::guard::run_ffi(&mut eb, || sift_rs_query_analyze(raw, a, &lim, &mut q));
         if st != SiftStatus::Ok {
             const PREFIX: &[u8] = b"sift query: unknown field ";
@@ -287,10 +287,10 @@ pub unsafe fn sift_doc_open(a: *mut RsAnalyzer, text: *const c_char, len: c_int)
         let lim = read_bm25_limits();
         let mut d = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
-        sift_bm25_host_analyzer_ts_begin(a.cast::<c_void>());
+        sift_bm25_host_analyzer_ts_begin(a.cast());
         let st = crate::guard::run_ffi(&mut eb, || sift_rs_doc_open(a, text, len, &lim, &mut d));
         check_bm25(st, &eb);
-        rs_register_drop(pg_mcxt_current(), d.cast::<c_void>(), sift_rs_doc_drop);
+        rs_register_drop(pg_mcxt_current(), d.cast(), sift_rs_doc_drop);
         d
     }
 }
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_query_match_doc(
         let lim = read_bm25_limits();
         let mut matched = false;
         let mut eb = SiftErrBuf::default();
-        sift_bm25_host_analyzer_ts_begin(a.cast::<c_void>());
+        sift_bm25_host_analyzer_ts_begin(a.cast());
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_query_match_doc(q, a, text, len, &lim, &mut matched)
         });

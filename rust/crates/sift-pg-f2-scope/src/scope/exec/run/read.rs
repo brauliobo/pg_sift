@@ -131,7 +131,7 @@ pub(crate) unsafe fn pg_scope_root_at_or_find(
 }
 pub(crate) struct PgScopeReadCubeCbArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub(crate) sc: *mut HostScope,
-    pub(crate) root: *const c_void,
+    pub(crate) root: *const sift_abi::HostPlannerInfo,
     pub(crate) key: i64,
     pub(crate) q: *const CSiftScopeQueryNeeds,
     pub(crate) w: &'a0 ScopeMonthWindowC,
@@ -176,10 +176,8 @@ pub(crate) unsafe fn pg_scope_read_cube_cb(
     }
 }
 pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: *const CScopeSpec, i: i32, j: i32) -> bool {
-    unsafe {
-        let msv = (*sp).map_slot_vals;
-        const_lists_equal(msv, i, j)
-    }
+    let msv = unsafe { (*sp).map_slot_vals };
+    unsafe { const_lists_equal(msv.cast(), i, j) }
 }
 pub(crate) unsafe fn pg_scope_ent_month_info(sc: *const HostScope, out: &mut EntMonthInfo) {
     unsafe {

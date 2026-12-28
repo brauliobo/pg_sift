@@ -2,6 +2,7 @@ use super::abi::{
     SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_SCOPE_MEMBERS_BATCH, SIFT_SMETA_DUAL_EXCL,
     SIFT_SMETA_NULL_FILTERED, TOPK_KEY_LIMIT,
 };
+pub use super::topk_fetch::TopkRunArgs;
 pub use super::topk_fetch::topk_run;
 use crate::f2::cube::abi::{
     SiftScopeEditC, SiftScopeL2RootC, SiftScopeNeedMaskC, SiftScopeNewestC,

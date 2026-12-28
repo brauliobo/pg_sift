@@ -197,7 +197,7 @@ fn emit_row(op: i64, fc: *mut c_void, v: &[usize], nulls: &[bool]) -> Result<usi
     let pointers = (fc, v.as_ptr().cast_mut(), nulls.as_ptr().cast_mut());
     if op == 1 {
         let mut put = pg::TuplestorePutvalues {
-            arg0: (pointers.0),
+            arg0: (pointers.0).cast(),
             arg1: (pointers.1).cast(),
             arg2: (pointers.2).cast(),
         };
@@ -205,7 +205,7 @@ fn emit_row(op: i64, fc: *mut c_void, v: &[usize], nulls: &[bool]) -> Result<usi
         Ok(0)
     } else {
         let mut row = pg::ResultRow {
-            arg0: (pointers.0),
+            arg0: (pointers.0).cast(),
             arg1: (pointers.1).cast(),
             arg2: (pointers.2).cast(),
             ..Default::default()
@@ -222,7 +222,7 @@ fn check_stats_row(
     relid: u32,
 ) -> Result<bool, SiftError> {
     let mut a = pg::ApiCheckDesc52 {
-        arg0: (fc),
+        arg0: (fc).cast(),
         arg1: (types.as_ptr().cast_mut()).cast(),
         arg2: (fn_name.as_ptr().cast_mut()).cast(),
         number1: types.len() as i64,
@@ -346,7 +346,7 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
             INT8OID,
         ];
         let mut ia = pg::ApiCheckDesc {
-            arg0: (fc),
+            arg0: (fc).cast(),
             arg1: (MAINT_STATUS_TYPES.as_ptr().cast_mut()).cast(),
             number1: 11,
             number2: 28,
@@ -433,7 +433,7 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
         let _ = maintenance_reads::pg_nargs(fc, args.as_mut_ptr().cast());
         let filter_rel = if args[1] != 0 { 0 } else { args[2] as u32 };
         let mut ia = pg::ApiCheckDesc {
-            arg0: (fc),
+            arg0: (fc).cast(),
             arg1: (HISTORY_TYPES.as_ptr().cast_mut()).cast(),
             number1: 19,
             number2: 19,

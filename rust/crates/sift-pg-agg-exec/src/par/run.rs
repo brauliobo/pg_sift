@@ -212,7 +212,14 @@ pub unsafe fn par_load(
         if memo.is_null() || l.active.is_null() {
             return par_arena_full(sc, err);
         }
-        if !sift_pin_slot_filter_a(sl, sc.cast(), err.cast(), memo, l.active, &mut l.nact) {
+        if !sift_pin_slot_filter_a(
+            sl.cast(),
+            sc.cast(),
+            err.cast(),
+            memo.cast(),
+            l.active,
+            &mut l.nact,
+        ) {
             return false;
         }
         if l.nact == 0 {

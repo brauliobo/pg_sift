@@ -4,8 +4,8 @@ use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::win::carry::CSiftAggBatch;
 use core::ffi::c_void;
 pub unsafe fn sift_rs_agg_vexpr_ts_bounds(
-    quals_raw: *const c_void,
-    in_raw: *const c_void,
+    quals_raw: *const CSiftAggVexpr,
+    in_raw: *const CSiftAggInput,
     b_raw: *const CSiftAggBatch,
     zone_out: *mut *mut c_void,
     lo_out: *mut i64,

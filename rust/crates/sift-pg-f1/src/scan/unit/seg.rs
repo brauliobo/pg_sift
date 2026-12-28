@@ -219,8 +219,8 @@ pub unsafe fn sift_rs_segments_pin(
         }
     }
 }
-pub unsafe fn sift_rs_col_hf_open(src: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { hf_open_pg_try(src, err) }
+pub unsafe fn sift_rs_col_hf_open(src: *mut u8, err: &mut SiftErrBuf) -> SiftStatus {
+    unsafe { hf_open_pg_try(src.cast(), err) }
 }
 pub(crate) unsafe fn sift_rs_col_hf_unit(
     src: *mut crate::abi::src::SiftColSourceC,

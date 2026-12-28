@@ -6,7 +6,7 @@ use crate::consts::{
     SAGG_AVG, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR,
     SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::slice;
 use sift_agg_group::filter::{
     find_covering_fold_set, find_smallest_parent_set, map_set_key_positions,
@@ -23,9 +23,9 @@ const fn fold_agg_ok(call: &CSiftAggCall) -> bool {
         _ => false,
     }
 }
-pub unsafe fn sift_agg_spec_fold_set(spec_raw: *const c_void) -> c_int {
+pub unsafe fn sift_agg_spec_fold_set(spec_raw: *const CSiftAggSpec) -> c_int {
     let (aggs, masks, nsets, topk) = unsafe {
-        let spec = &*spec_raw.cast::<CSiftAggSpec>();
+        let spec = &*spec_raw;
         let aggs = if spec.naggs <= 0 || spec.agg.is_null() {
             &[]
         } else {
@@ -43,10 +43,10 @@ pub unsafe fn sift_agg_spec_fold_set(spec_raw: *const c_void) -> c_int {
     }
     find_covering_fold_set(masks).map_or(-1, |s| s as i32)
 }
-pub unsafe fn sift_rs_group_sets_plan(g_raw: *const c_void, limit_out: &mut u64) -> bool {
+pub unsafe fn sift_rs_group_sets_plan(g_raw: *const CSiftAggGroup, limit_out: *mut u64) -> bool {
     unsafe {
         let (g, fine) = {
-            let g = &*g_raw.cast::<CSiftAggGroup>();
+            let g = &*g_raw;
             (g, &*g.set.add(g.fold as usize))
         };
         let (nsets, fine_ht) = (g.nsets as u64, &fine.ht);
@@ -69,12 +69,12 @@ pub unsafe fn sift_rs_group_sets_plan(g_raw: *const c_void, limit_out: &mut u64)
     }
 }
 pub unsafe fn sift_rs_group_sets_parent(
-    g_raw: *const c_void,
+    g_raw: *const CSiftAggGroup,
     t: c_int,
     done: *const bool,
 ) -> c_int {
     let (sets, done_s) = unsafe {
-        let g = &*g_raw.cast::<CSiftAggGroup>();
+        let g = &*g_raw;
         let nsets = g.nsets as usize;
         (
             slice::from_raw_parts(g.set, nsets),
@@ -102,13 +102,13 @@ pub unsafe fn sift_rs_group_sets_parent(
     best.map_or(-1, |idx| idx as i32)
 }
 pub unsafe fn sift_rs_group_sets_pos(
-    from_raw: *const c_void,
-    to_raw: *const c_void,
+    from_raw: *const CAggSet,
+    to_raw: *const CAggSet,
     pos_out: *mut c_int,
 ) {
     let (from, to, out) = unsafe {
-        let from = &*from_raw.cast::<CAggSet>();
-        let to = &*to_raw.cast::<CAggSet>();
+        let from = &*from_raw;
+        let to = &*to_raw;
         let out = slice::from_raw_parts_mut(pos_out, to.nk as usize);
         (from, to, out)
     };

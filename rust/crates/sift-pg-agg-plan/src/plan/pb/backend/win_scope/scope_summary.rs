@@ -10,7 +10,7 @@ use crate::plan::host::{inspect, invoke, operations, pg};
 use core::ffi::c_void;
 #[derive(Default)]
 pub(crate) struct CloseScope {
-    pub(crate) plan: *mut c_void,
+    pub(crate) plan: *mut sift_abi::PgNode,
 }
 impl CloseScope {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -28,7 +28,7 @@ impl CloseScope {
 #[derive(Default)]
 pub(crate) struct FinishSummary {
     pub(crate) count: i64,
-    pub(crate) plan: *mut c_void,
+    pub(crate) plan: *mut sift_abi::PgNode,
 }
 impl FinishSummary {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -46,7 +46,7 @@ impl FinishSummary {
 }
 #[derive(Default)]
 pub(crate) struct MarkerFlags {
-    pub(crate) clause: *mut c_void,
+    pub(crate) clause: *mut sift_abi::PgNode,
     pub(crate) marker: u64,
     pub(crate) inside: u64,
 }
@@ -55,7 +55,7 @@ impl MarkerFlags {
         let a = self;
         let mut st = SiftStatus::Ok;
         let mut eb = SiftErrBuf::default();
-        let hm = unsafe { holds_marker_walk(a.clause, ptr::null_mut(), &mut st, &mut eb) };
+        let hm = unsafe { holds_marker_walk(a.clause.cast(), ptr::null_mut(), &mut st, &mut eb) };
         let im = is_marker(a.clause)?;
         *a = Self {
             marker: u64::from(hm),
@@ -67,8 +67,8 @@ impl MarkerFlags {
 }
 #[derive(Default)]
 pub(crate) struct MarkerNote {
-    pub(crate) plan: *mut c_void,
-    pub(crate) reason: *mut c_void,
+    pub(crate) plan: *mut sift_abi::PgNode,
+    pub(crate) reason: *mut sift_abi::PgNode,
 }
 impl MarkerNote {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -88,8 +88,8 @@ impl MarkerNote {
 }
 #[derive(Default)]
 pub(crate) struct MarkerKeys {
-    pub(crate) plan: *mut c_void,
-    pub(crate) filter: *mut c_void,
+    pub(crate) plan: *mut sift_abi::PgNode,
+    pub(crate) filter: *mut sift_abi::PgNode,
     pub(crate) flags: u64,
     pub(crate) count: u64,
 }
@@ -103,13 +103,13 @@ impl MarkerKeys {
         let rl = fd_ptr(p, FD_AGGPLAN_REL);
         let rt = fd_ptr(p, FD_AGGPLAN_ROOT);
         let relid = fd_get(p, FD_AGGPLAN_RELID);
-        let rta = pg::planner_rte(rt, read::relopt_relid(rl))?;
+        let rta = pg::planner_rte(rt.cast(), read::relopt_relid(rl))?;
         let rs = !ix.is_null()
             && inf == 0
             && !ops.is_null()
             && !fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE).is_null()
             && fd_get(ops, FD_SIFTSTOREOPS_ZONE) != 0
-            && (fd_get(rta, FD_RANGETBLENTRY_RELKIND) as u8) == b'r';
+            && (fd_get(rta.cast_const().cast(), FD_RANGETBLENTRY_RELKIND) as u8) == b'r';
         let sp_addr = fd_addr(p, FD_AGGPLAN_SPEC);
         let mk = field_pointer(sp_addr, FD_SIFTAGGSPEC_MARKER);
         let err_msg = |msg: &'static core::ffi::CStr| Self {
@@ -141,7 +141,7 @@ impl MarkerKeys {
         let fargs = read::func_args(f).cast::<c_void>();
         let nth_s = |i| pg::ast_strip_relabel(list_node(fargs.cast(), i).cast());
         let (a0, a1, v, a3) = (nth_s(0), nth_s(1), nth_s(2), nth_s(3));
-        let is_c = |n: *mut c_void| {
+        let is_c = |n: *mut sift_abi::PgNode| {
             !n.is_null() && node_tags(n, false).1 == 7 && read::const_isnull(n) == 0
         };
         if !is_c(a0) || !is_c(a1) || !is_c(a3) {
@@ -186,7 +186,7 @@ impl MarkerKeys {
         if invoke::bool_ptr(field_pointer(sc_ops, FD_SIFTSCOPEOPS_READABLE), ir)? == 0 {
             ord = -2;
         } else {
-            let ss = invoke::ptr_ptr(sift_scope_specs as *mut c_void, ir)?;
+            let ss = invoke::ptr_ptr(sift_scope_specs as *mut sift_abi::PgNode, ir)?;
             let ta = pg::text_cstring(read::const_value(a1))?;
             let kn = unsafe { CStr::from_ptr(ta.cast()) }.to_bytes();
             let nsp = if ss.is_null() {
@@ -242,7 +242,7 @@ impl MarkerKeys {
 }
 #[derive(Default)]
 pub(crate) struct MarkerOrder {
-    pub(crate) marker: *mut c_void,
+    pub(crate) marker: *mut sift_abi::PgNode,
 }
 impl MarkerOrder {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -254,7 +254,7 @@ impl MarkerOrder {
         let left = fd_ptr(a.marker, FD_SIFTAGGMARKER_LEFT);
         let l0 = pg::int_list(ord as i64)?;
         let l0 = pg::append_int(l0, mc as i64)?;
-        let mk_s1 = |p: *mut c_void| -> Result<*mut c_void, SiftError> {
+        let mk_s1 = |p: *mut sift_abi::PgNode| -> Result<*mut sift_abi::PgNode, SiftError> {
             if p.is_null() {
                 return Ok(ptr::null_mut());
             }
@@ -275,7 +275,7 @@ impl NewMarker {
         let l = a.list;
         let m = pg::alloc_zero(64)?;
         let l0 = list_node(l, 0);
-        let s_of = |idx: i64| -> *mut c_void {
+        let s_of = |idx: i64| -> *mut sift_abi::PgNode {
             let sub = list_node(l, idx);
             if sub.is_null() {
                 return core::ptr::null_mut();
@@ -302,7 +302,7 @@ impl NewMarker {
 #[derive(Default)]
 pub(crate) struct BindMarker {
     pub(crate) flags: i64,
-    pub(crate) state: *mut c_void,
+    pub(crate) state: *mut sift_abi::PgNode,
     pub(crate) estate: *mut sift_abi::PgExecutorState,
 }
 impl BindMarker {
@@ -314,7 +314,7 @@ impl BindMarker {
 }
 #[derive(Default)]
 pub(crate) struct ExplainScopeMarker {
-    pub(crate) marker: *mut c_void,
+    pub(crate) marker: *mut sift_abi::PgNode,
     pub(crate) explain: *mut sift_abi::PgExplainState,
     pub(crate) index: u64,
 }
@@ -332,24 +332,25 @@ impl ExplainScopeMarker {
         let us = fd_get(m, FD_SIFTAGGMARKER_UNITS_SKIPPED);
         let why = fd_ptr(m, FD_SIFTAGGMARKER_WHY);
         let left = fd_ptr(m, FD_SIFTAGGMARKER_LEFT);
-        let exp_txt = |k: &'static core::ffi::CStr, v: *mut c_void| -> Result<(), SiftError> {
-            pg::explain_text(es, k.as_ptr().cast_mut().cast(), v)
-        };
+        let exp_txt =
+            |k: &'static core::ffi::CStr, v: *mut sift_abi::PgNode| -> Result<(), SiftError> {
+                pg::explain_text(es, k.as_ptr().cast_mut().cast(), v)
+            };
         let exp_int = |k: &'static core::ffi::CStr, v: i64| -> Result<(), SiftError> {
             pg::explain_integer(es, k.as_ptr().cast_mut().cast(), v)
         };
         if (ord as i64) >= 0 {
             let io_a = pg::index_open(a.index, 1)?;
             let ix = io_a;
-            let mut rn = SiftApArgs::default();
-            rn.u[0] = 6;
-            rn.i[0] = 5;
-            rn.u[2] = 27;
-            rn.p[0] = ix;
+            let mut rn = crate::plan::host::operations::ApScopeCatalog::default();
+            rn.action = 6;
+            rn.kind = 5;
+            rn.flags = 27;
+            rn.object = ix.cast();
             operations::scope_catalog(&mut rn)?;
-            let ss = invoke::ptr_ptr(sift_scope_specs as *mut c_void, ix)?;
+            let ss = invoke::ptr_ptr(sift_scope_specs as *mut sift_abi::PgNode, ix)?;
             let s_o = u2p(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, ord, false, 0));
-            let rns = unsafe { CStr::from_ptr(u2p(rn.u[0]).cast()) }
+            let rns = unsafe { CStr::from_ptr(u2p(rn.action).cast()) }
                 .to_str()
                 .unwrap_or("");
             let kns =
@@ -360,7 +361,8 @@ impl ExplainScopeMarker {
             let mp = copy_string(msg.as_ptr().cast_mut().cast())?;
             exp_txt(c"Scope Index", mp)?;
             pg::index_close(ix, 1)?;
-            let ck = invoke::int_ptr(sift_agg_scope_const_keys as *mut c_void, ks)? as i64;
+            let ck =
+                invoke::int_ptr(sift_agg_scope_const_keys as *mut sift_abi::PgNode, ks)? as i64;
             exp_int(c"Scope Key Count", ck)?;
             exp_txt(
                 c"Scope Row Matching",
@@ -384,8 +386,8 @@ impl ExplainScopeMarker {
 pub(crate) struct MemberColumn {
     pub(crate) column: i64,
     pub(crate) index: i64,
-    pub(crate) plan: *mut c_void,
-    pub(crate) expression: *mut c_void,
+    pub(crate) plan: *mut sift_abi::PgNode,
+    pub(crate) expression: *mut sift_abi::PgNode,
     pub(crate) found: u64,
 }
 impl MemberColumn {
@@ -395,12 +397,15 @@ impl MemberColumn {
         let br = pg::ast_strip_relabel(a.expression);
         let is_v = !br.is_null() && node_tags(br, false).1 == 6;
         let ic = if is_v {
-            invoke::int_ptr_ptr(sift_agg_scope_index_col as *mut c_void, sp, br)? as i64
+            invoke::int_ptr_ptr(sift_agg_scope_index_col as *mut sift_abi::PgNode, sp, br)? as i64
         } else {
             0
         };
-        let pc =
-            invoke::int_ptr_ptr(sift_agg_scope_period_col as *mut c_void, sp, a.expression)? as i64;
+        let pc = invoke::int_ptr_ptr(
+            sift_agg_scope_period_col as *mut sift_abi::PgNode,
+            sp,
+            a.expression,
+        )? as i64;
         *a = Self {
             found: u64::from(is_v),
             column: ic,
@@ -412,7 +417,7 @@ impl MemberColumn {
 }
 #[derive(Default)]
 pub(crate) struct MemberRollup {
-    pub(crate) plan: *mut c_void,
+    pub(crate) plan: *mut sift_abi::PgNode,
 }
 impl MemberRollup {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -425,7 +430,7 @@ impl MemberRollup {
 #[derive(Default)]
 pub(crate) struct IndexLegs {
     pub(crate) count: i64,
-    pub(crate) legs: *mut c_void,
+    pub(crate) legs: *mut sift_abi::PgNode,
     pub(crate) valid: u64,
     pub(crate) oid: u64,
 }
@@ -464,7 +469,7 @@ pub(crate) struct JoinEquivalence {
     pub(crate) first: i64,
     pub(crate) second: i64,
     pub(crate) count: i64,
-    pub(crate) root: *mut c_void,
+    pub(crate) root: *mut sift_abi::PgNode,
 }
 impl JoinEquivalence {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -494,10 +499,18 @@ impl JoinEquivalence {
                 }
             }
             if !ky.is_null() && !ot.is_null() {
-                let dk =
-                    invoke::ptr_ptr_ptr_bool(sift_agg_deparse_planning as *mut c_void, rt, ky, 1)?;
-                let do_ =
-                    invoke::ptr_ptr_ptr_bool(sift_agg_deparse_planning as *mut c_void, rt, ot, 1)?;
+                let dk = invoke::ptr_ptr_ptr_bool(
+                    sift_agg_deparse_planning as *mut sift_abi::PgNode,
+                    rt,
+                    ky,
+                    1,
+                )?;
+                let do_ = invoke::ptr_ptr_ptr_bool(
+                    sift_agg_deparse_planning as *mut sift_abi::PgNode,
+                    rt,
+                    ot,
+                    1,
+                )?;
                 let s1 = unsafe { CStr::from_ptr(dk.cast()) }.to_str().unwrap_or("");
                 let s2s = unsafe { CStr::from_ptr(do_.cast()) }.to_str().unwrap_or("");
                 let msg = format!("({s1} = {s2s})\0");
@@ -510,7 +523,7 @@ impl JoinEquivalence {
 }
 #[derive(Default)]
 pub(crate) struct JoinList {
-    pub(crate) root: *mut c_void,
+    pub(crate) root: *mut sift_abi::PgNode,
     pub(crate) aliases: *mut sift_abi::PgBitmapset,
 }
 impl JoinList {
@@ -546,7 +559,7 @@ impl JoinKind {
 pub(crate) struct JoinKeys {
     pub(crate) count: i64,
     pub(crate) index: i64,
-    pub(crate) root: *mut c_void,
+    pub(crate) root: *mut sift_abi::PgNode,
     pub(crate) flags: u64,
 }
 impl JoinKeys {

@@ -280,7 +280,7 @@ pub(crate) unsafe fn sift_rs_parts_exec(
             sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
             return est;
         }
-        let st = sift_sql_host_parts_run(&r, row, err);
+        let st = sift_sql_host_parts_run(&r, row.cast(), err);
         sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
         st
     }

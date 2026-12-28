@@ -8,7 +8,7 @@ use crate::f2::cube::dirty::{mm_set, mm_test, mm_zero};
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::wire::{put_pod, put_var, si_append, wire_zig};
 use crate::f2::cube::{palloc, set_err};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 const SIFT_L1_ROWBUF_FOLD: usize = 256 * 1024;
@@ -153,11 +153,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             }
         }
         if !tmp.is_empty() {
-            crate::try_status!(si_append(
-                ptr::from_mut(&mut kr.l1_rows).cast::<c_void>(),
-                &tmp,
-                err
-            ));
+            crate::try_status!(si_append(ptr::from_mut(&mut kr.l1_rows).cast(), &tmp, err));
         }
         let fold_at = if kr.nrefs + 1 < SIFT_SCOPE_L1_MIN {
             SIFT_L1_ROWBUF_FOLD_SMALL

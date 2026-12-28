@@ -6,7 +6,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 host_group! { sys: SysHost {
     #[cfg(feature = "host-pg")]
-    raw decode_zstd_block(dctx: *mut c_void, src: &[u8], dst: *mut u8, raw: usize) -> bool;
+    raw decode_zstd_block(dctx: *mut sift_abi::handles::ZstdDCtx, src: &[u8], dst: *mut u8, raw: usize) -> bool;
     #[cfg(feature = "host-pg")]
     raw sift_cache_kind_at(i: i32, evicted: *mut u64) -> *const crate::host::types::CCacheKind;
     #[cfg(feature = "host-pg")]
@@ -18,54 +18,15 @@ host_group! { sys: SysHost {
     #[cfg(feature = "host-pg")]
     raw_c sift_extension_unlock(rel: *mut sift_abi::HostRel);
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_marks_paid(index: *mut sift_abi::HostRel, meta: *const c_void, loggen: u64) -> u64;
+    raw_c sift_col_marks_paid(index: *mut sift_abi::HostRel, meta: *const sift_abi::handles::SiftMetaPageData, loggen: u64) -> u64;
     #[cfg(feature = "host-pg")]
-    raw_c sift_cwbuf_decoded(index: *mut sift_abi::HostRel, meta: *const c_void, gen_id: u64) -> u64;
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_srcfold_any_gated(st: *const c_void) -> bool;
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_srcfold_begin_batch(
-        bs: *mut crate::host::types::agg::CSiftBatchSel,
-        src_mask: *const u64,
-        n_raw: u16
-    ) -> u16;
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_srcfold_get_raise(st: *const c_void, col_out: *mut i32, tag_out: *mut u64) -> bool;
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_srcfold_load_vecs(
-        st: *const c_void,
-        dst_vecs: *mut crate::host::types::agg::CSiftVec,
-        src_vecs: *const crate::host::types::agg::CSiftVec,
-        ctx: *mut c_void,
-        cb: unsafe extern "C" fn(*mut c_void, u32, u64, u64, i64, *mut u64, *mut SiftErrBuf) -> SiftStatus) -> Result<(), sift_host::SiftError>;
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_srcfold_merge_gran(st: *mut c_void, stats: *mut u64, cur: *const u64);
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_srcfold_reset_seen(st: *mut c_void);
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_srcfold_set_flags(st: *mut c_void, count_only: bool, has_bq: bool);
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_srcfold_state_drop(ptr: *mut c_void);
-    #[cfg(feature = "host-pg")]
-    safe sift_rs_srcfold_state_new() -> *mut c_void;
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_srcfold_take_raises(
-        st: *mut c_void,
-        bs: *mut crate::host::types::agg::CSiftBatchSel,
-        raises: *const *const u64,
-        ncols: i32,
-        kind: i32,
-        rows: *const u64,
-        tags: *const u64,
-        gated_scratch: *mut u64,
-        ctx: *mut c_void,
-        cb: unsafe extern "C" fn(*mut c_void, u32, u64, u64, i64, *mut u64, *mut SiftErrBuf) -> SiftStatus) -> Result<(), sift_host::SiftError>;
+    raw_c sift_cwbuf_decoded(index: *mut sift_abi::HostRel, meta: *const sift_abi::handles::SiftMetaPageData, gen_id: u64) -> u64;
     #[cfg(feature = "host-pg")]
     raw sift_dsm_list(i: i32, name: *mut c_char, size: *mut u64) -> bool;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     safe sift_cdict_cache_bytes() -> usize;
     #[cfg(feature = "host-pg")]
-    raw_c sift_cseg_dict_peek(seg: *const c_void, col: i32) -> *mut c_void;
+    raw_c sift_cseg_dict_peek(seg: *const sift_abi::handles::SiftColSegment, col: i32) -> *mut sift_abi::handles::SiftCDict;
     #[cfg(feature = "host-pg")]
     raw sift_rs_cseg_dict_keep(
         seg: *const c_void,
@@ -123,7 +84,7 @@ host_group! { sys: SysHost {
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_shred_index_paths(
         index: *const c_void,
-        desc_out: *mut *const c_void,
+        desc_out: *mut *const sift_abi::PgTupleDesc,
         natts_out: *mut i32
     ) -> *const c_char;
     #[cfg(feature = "host-pg")]
@@ -176,7 +137,7 @@ host_group! { sys: SysHost {
     raw sift_names_renamed_options(
         index: *mut sift_abi::HostRel,
         c: *const crate::host::types::SiftNameChange
-    ) -> *mut c_void;
+    ) -> *mut sift_abi::PgList;
     #[cfg(feature = "host-pg")]
     raw sift_rs_names_rewrite_option_for_am(
         option: *const c_char,

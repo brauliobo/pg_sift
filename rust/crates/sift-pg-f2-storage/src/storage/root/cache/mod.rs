@@ -28,9 +28,9 @@ use crate::f2::storage::source_root::{
     sift_f2rs_should_keep_card_view,
 };
 use crate::guard::{opt_slice, run_ffi};
-use crate::host::sift_host_mcxt_register_cb;
 use crate::host::{
     sift_cache_cx_bytes, sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact,
+    sift_host_mcxt_register_cb,
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -142,14 +142,14 @@ fn sync_lifecycle(sr: &mut CSiftPlanSnapshot, st: &CPlanViewState) {
     sr.pins = st.pins as i32;
     sr.retired = st.retired;
     sr.card_cx = st.card_cx;
-    sr.card_old = st.first_retired_card;
+    sr.card_old = st.first_retired_card.cast();
 }
 fn run_plan_actions(acts: &[CPlanCtxAction]) {
     for a in acts {
         if a.kind == SIFT_PLAN_ACT_ADOPT_IN {
-            unsafe { leaf::f2r_cache_adopt_in(a.child, a.parent) };
+            unsafe { leaf::f2r_cache_adopt_in(a.child.cast(), a.parent) };
         } else if a.kind == SIFT_PLAN_ACT_DELETE_CX {
-            unsafe { leaf::f2r_cache_delete_context(a.child) };
+            unsafe { leaf::f2r_cache_delete_context(a.child.cast()) };
         }
     }
 }

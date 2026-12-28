@@ -137,7 +137,11 @@ pub(crate) unsafe fn sift_cpg_ch_grp_reason(
     out
 }
 
-pub(crate) unsafe fn sift_cpg_ch_help_row(rsi: *mut c_void, cells: *const *const c_char, n: c_int) {
+pub(crate) unsafe fn sift_cpg_ch_help_row(
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    cells: *const *const c_char,
+    n: c_int,
+) {
     let mut r =
         pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 3, p0: rsi, p1: cells.cast_mut(), i32s_2: n);
     // SAFETY: calls `tuplestore_putvalues` via `f1_pg_parallel_build.c` op 0, k=1, m=3.
@@ -197,7 +201,7 @@ unsafe fn say_same_layout(heap: *mut HostRel, index: *mut HostRel) -> Result<(),
                         .to_str()
                         .unwrap_or("");
                     if onm != nm {
-                        let req = pg::scan_equal(rom.p6, idx_pred)?;
+                        let req = pg::scan_equal(rom.p6.cast(), idx_pred.cast())?;
                         if req
                             && same_opt(opt_str(o.cast(), 2), opt_str(index, 2))
                             && same_opt(opt_str(o.cast(), 5), opt_str(index, 5))
@@ -280,7 +284,7 @@ crate::col::build_request!(Invalidate {
     arg0: *mut c_void, arg1: *mut c_void
 } |c| {
     let idx = c.arg0;
-    let _ = unsafe { pg::invalidate(idx) };
+    let _ = unsafe { pg::invalidate(idx.cast()) };
     let (ls, _, _, _) = leaf_cache_entry(idx.cast(), ptr::null())?;
     c.arg1 = ls.cast_mut().cast();
 });
@@ -432,13 +436,13 @@ crate::col::build_request!(HeapOptions {
     let rfk = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 5, u32s_0: hm.oid).try_run()? };
     let mut fk = rfk.p1;
     for i in 0..im.natts as usize {
-        let rdel = unsafe { pg::bms_del_member(fk, i32::from(*im.indkey.add(i))) }?;
-        fk = rdel;
+        let rdel = unsafe { pg::bms_del_member(fk.cast(), i32::from(*im.indkey.add(i))) }?;
+        fk = rdel.cast();
     }
     let mut nm = String::new();
     let mut an = -1;
     loop {
-        let rnx = unsafe { pg::bms_next_member(fk, an) };
+        let rnx = unsafe { pg::bms_next_member(fk.cast(), an) };
         an = rnx;
         if an < 0 {
             break;
@@ -610,7 +614,7 @@ crate::col::build_request!(OpenChoices {
     let im = unsafe { rel_meta_info(idx.cast())? };
     let heap = unsafe { table_open(im.indrelid, ACCESS_SHARE_LOCK)? };
     let qn = unsafe { ch_str_op(1, im.name.cast_mut().cast(), ptr::null_mut(), 0)? };
-    c.arg1 = idx;
+    c.arg1 = idx.cast();
     c.arg2 = heap.cast();
     c.arg3 = qn.cast_mut().cast();
 });
@@ -707,8 +711,8 @@ thread_local! {
 }
 
 #[cfg(feature = "testing")]
-unsafe fn peak_walk(cx: *mut c_void, top: &mut [(*const c_char, usize); 8]) {
-    let r = unsafe { pg::memory_context_mem_allocated(cx) };
+unsafe fn peak_walk(cx: *mut sift_abi::HostMemCtx, top: &mut [(*const c_char, usize); 8]) {
+    let r = unsafe { pg::memory_context_mem_allocated(cx.cast()) };
     let self_b = r.3 as usize;
     let nm: *const c_char = r.0.cast();
     for i in 0..8 {
@@ -722,7 +726,7 @@ unsafe fn peak_walk(cx: *mut c_void, top: &mut [(*const c_char, usize); 8]) {
     }
     let mut k = r.1;
     while !k.is_null() {
-        unsafe { peak_walk(k, top) };
+        unsafe { peak_walk(k.cast(), top) };
         let rk = unsafe { pg::memory_context_mem_allocated(k) };
         k = rk.2;
     }
@@ -778,7 +782,7 @@ pub unsafe fn sift_colb_peak_note() {
         {
             PEAK_LOGGED.with(|c| c.set(now));
             let mut top = [(ptr::null(), 0usize); 8];
-            unsafe { peak_walk(top_cx, &mut top) };
+            unsafe { peak_walk(top_cx.cast(), &mut top) };
             let mut buf = String::new();
             for (i, &(nm, sz)) in top.iter().enumerate() {
                 if nm.is_null() {

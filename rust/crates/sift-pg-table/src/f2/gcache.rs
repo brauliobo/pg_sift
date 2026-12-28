@@ -95,22 +95,30 @@ pub struct SiftF2FrameRs {
 sift_pg_base::pg_backend_local! {
     pub(super) static GC: RefCell<HostGCache> = RefCell::new(HostGCache::new());
 }
+pub(super) use crate::leaf::cache::gc_b_drop_unkept;
+pub(super) use crate::leaf::cache::gc_b_init as sift_r3_gc_b_init;
+pub(super) use crate::leaf::cache::gc_b_key as sift_r3_gc_b_key;
+pub(super) use crate::leaf::cache::gc_b_read_cached_try as sift_r3_gc_b_read_cached_try;
+pub(super) use crate::leaf::cache::gc_b_read_unkept_try as sift_r3_gc_b_read_unkept_try;
+pub(super) use crate::leaf::cache::gc_f_copy_keep_try as sift_r3_gc_f_copy_keep_try;
+pub(super) use crate::leaf::cache::gc_f_inflate_try as sift_r3_gc_f_inflate_try;
+pub(super) use crate::leaf::cache::gc_f_init as sift_r3_gc_f_init;
+pub(super) use crate::leaf::cache::gc_f_install_unkept_try as sift_r3_gc_f_install_unkept_try;
+pub(super) use crate::leaf::cache::gc_f_key as sift_r3_gc_f_key;
+pub(super) use crate::leaf::cache::gc_g_refcnt as sift_r3_gc_g_refcnt;
+pub(super) use crate::leaf::cache::gc_locate_checked_try as sift_r3_gc_locate_checked_try;
+pub(super) use crate::leaf::cache::{gc_f_drop_unkept, gc_f_free_bufs};
 pub(super) use crate::leaf::cache::{
-    gc_b_drop_unkept, gc_b_init as sift_r3_gc_b_init, gc_b_key as sift_r3_gc_b_key,
-    gc_b_read_cached_try as sift_r3_gc_b_read_cached_try,
-    gc_b_read_unkept_try as sift_r3_gc_b_read_unkept_try,
-    gc_f_copy_keep_try as sift_r3_gc_f_copy_keep_try, gc_f_drop_unkept, gc_f_free_bufs,
-    gc_f_inflate_try as sift_r3_gc_f_inflate_try, gc_f_init as sift_r3_gc_f_init,
-    gc_f_install_unkept_try as sift_r3_gc_f_install_unkept_try, gc_f_key as sift_r3_gc_f_key,
     gc_g_adopt_and_attach_try, gc_g_bytes, gc_g_drop_entry, gc_g_init, gc_g_key,
-    gc_g_load_lazy_try, gc_g_oldest_tick, gc_g_refcnt as sift_r3_gc_g_refcnt, gc_g_release_hold,
-    gc_g_set_idle_cb, gc_g_track_uncached_try, gc_g_victim,
-    gc_locate_checked_try as sift_r3_gc_locate_checked_try,
+    gc_g_load_lazy_try, gc_g_oldest_tick,
+};
+pub(super) use crate::leaf::cache::{
+    gc_g_release_hold, gc_g_set_idle_cb, gc_g_track_uncached_try, gc_g_victim,
 };
 #[inline]
 pub(super) fn drop_g_slot(slot: Option<HostGSlot>) {
     if let Some(s) = slot {
-        unsafe { gc_g_drop_entry(s.c_entry, s.gb) };
+        unsafe { gc_g_drop_entry(s.c_entry.cast(), s.gb.cast()) };
     }
 }
 #[inline]
@@ -158,9 +166,9 @@ pub unsafe fn sift_rs_gc_granule_idle(key_ptr: &GKey, idle: bool) {
         return;
     };
     let (now, lim) = unsafe {
-        let now = gc_g_bytes(gb);
+        let now = gc_g_bytes(gb.cast());
         if idle {
-            gc_g_release_hold(c_entry);
+            gc_g_release_hold(c_entry.cast());
         }
         let lim = retained_granule_bytes(sift_cache_limit_bytes());
         (now, lim)
@@ -258,7 +266,7 @@ pub unsafe fn sift_rs_f2_gcache_has(
         gc_g_key(
             rel,
             store,
-            pin,
+            pin.cast(),
             g,
             &mut uncached,
             &mut relhash,
@@ -294,7 +302,7 @@ pub unsafe fn sift_rs_f2_gcache_get(
             gc_g_key(
                 rel,
                 store,
-                pin,
+                pin.cast(),
                 g,
                 &mut uncached,
                 &mut relhash,
@@ -323,7 +331,7 @@ pub unsafe fn sift_rs_f2_gcache_get(
             }
         }
         g_evict_to(limit, 0, None);
-        let (gb, entry_bytes) = gc_g_load_lazy_try(rel, store.cast(), pin, g)?;
+        let (gb, entry_bytes) = gc_g_load_lazy_try(rel, store.cast(), pin.cast(), g)?;
         g_evict_to(limit, entry_bytes, None);
         let local_room = cache_limit != 0
             && !uncached
@@ -331,7 +339,7 @@ pub unsafe fn sift_rs_f2_gcache_get(
         let can_cache = local_room && sift_cache_room(entry_bytes);
         if !can_cache {
             gc_g_track_uncached_try(gb)?;
-            *gb_out = gb;
+            *gb_out = gb.cast();
             return Ok(());
         }
         let mut c_entry = ptr::null_mut();
@@ -341,10 +349,10 @@ pub unsafe fn sift_rs_f2_gcache_get(
                 key,
                 HostGSlot {
                     relhash,
-                    gb,
+                    gb: gb.cast(),
                     pin: pin.cast_const(),
                     bytes: entry_bytes,
-                    c_entry,
+                    c_entry: c_entry.cast(),
                 },
             )
         });
@@ -357,7 +365,7 @@ pub unsafe fn sift_rs_f2_gcache_get(
             drop_g_slot(removed);
             gc_g_track_uncached_try(gb)?;
         }
-        *gb_out = gb;
+        *gb_out = gb.cast();
         Ok(())
     }
 }

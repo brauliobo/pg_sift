@@ -2,7 +2,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 macro_rules! leaf {
     (@result $one:ty) => { $one };
     (@result $($ty:ty),*) => { ($($ty,)*) };
-    ($name:ident($($arg:ident: $ty:ty),* $(,)?) -> ($($out:ident: $ret:ty),*)) => {
+    ($name:ident($($arg:ident: $ty:ty),* $(,)?) -> ($($out:ident: $ret:ty),* $(,)?)) => {
         #[inline]
         pub(super) fn $name($($arg:$ty),*) -> Result<leaf!(@result $( $ret ),*), SiftError> {
             unsafe extern "C" {
@@ -86,47 +86,51 @@ pub(crate) fn ereport_err(
 }
 pub(crate) use sift_pg_base::guard::cstr_or_empty as cstr_to_str;
 #[inline]
-pub(crate) fn rel_oid(rel: *const c_void) -> u32 {
-    sift_pdl_rel_oid(rel)
+pub(crate) fn rel_oid(rel: *const sift_abi::HostRel) -> u32 {
+    sift_pdl_rel_oid(rel.cast())
 }
 #[inline]
-pub(crate) fn rel_am(rel: *const c_void) -> u32 {
-    sift_pdl_rel_am(rel)
+pub(crate) fn rel_am(rel: *const sift_abi::HostRel) -> u32 {
+    sift_pdl_rel_am(rel.cast())
 }
 #[inline]
-pub(crate) fn rel_kind(rel: *const c_void) -> u64 {
-    sift_pdl_rel_kind(rel)
+pub(crate) fn rel_kind(rel: *const sift_abi::HostRel) -> u64 {
+    sift_pdl_rel_kind(rel.cast())
 }
 #[inline]
-pub(crate) fn rel_name(rel: *const c_void) -> String {
-    unsafe { cstr_to_str(sift_pdl_rel_name(rel)).to_owned() }
+pub(crate) fn rel_name_ptr(rel: *const sift_abi::HostRel) -> *const c_char {
+    sift_pdl_rel_name(rel.cast())
 }
 #[inline]
-pub(crate) fn rel_options(rel: *const c_void) -> *const c_void {
-    sift_pdl_rel_options(rel)
+pub(crate) fn rel_name(rel: *const sift_abi::HostRel) -> String {
+    unsafe { cstr_to_str(rel_name_ptr(rel)).to_owned() }
 }
 #[inline]
-pub(crate) fn rel_indrelid(rel: *const c_void) -> u32 {
-    sift_pdl_indrelid(rel)
+pub(crate) fn rel_options(rel: *const sift_abi::HostRel) -> *const c_void {
+    sift_pdl_rel_options(rel.cast())
 }
 #[inline]
-pub(crate) fn rel_indflags(rel: *const c_void) -> u64 {
-    sift_pdl_index_flags(rel)
+pub(crate) fn rel_indrelid(rel: *const sift_abi::HostRel) -> u32 {
+    sift_pdl_indrelid(rel.cast())
 }
 #[inline]
-pub(crate) fn rel_natts(rel: *const c_void) -> i32 {
-    sift_pdl_natts(rel)
+pub(crate) fn rel_indflags(rel: *const sift_abi::HostRel) -> u64 {
+    sift_pdl_index_flags(rel.cast())
 }
 #[inline]
-pub(crate) fn rel_nblocks(rel: *const c_void) -> u32 {
-    sift_pdl_blocks(rel)
+pub(crate) fn rel_natts(rel: *const sift_abi::HostRel) -> i32 {
+    sift_pdl_natts(rel.cast())
 }
 #[inline]
-pub(crate) fn rel_loc(rel: *const c_void) -> [u32; 3] {
+pub(crate) fn rel_nblocks(rel: *const sift_abi::HostRel) -> u32 {
+    sift_pdl_blocks(rel.cast())
+}
+#[inline]
+pub(crate) fn rel_loc(rel: *const sift_abi::HostRel) -> [u32; 3] {
     [
-        sift_pdl_tablespace(rel),
-        sift_pdl_database(rel),
-        sift_pdl_rel_number(rel),
+        sift_pdl_tablespace(rel.cast()),
+        sift_pdl_database(rel.cast()),
+        sift_pdl_rel_number(rel.cast()),
     ]
 }
 pub(crate) fn depend_scan_each(
@@ -151,11 +155,11 @@ pub(crate) fn depend_scan_each(
     res
 }
 #[inline]
-pub(crate) fn raw_col_name_node(node: *const c_void) -> *const c_char {
-    if node.is_null() || sift_pdl_node_tag(node) != 14 {
+pub(crate) fn raw_col_name_node(node: *const sift_abi::PgNode) -> *const c_char {
+    if node.is_null() || sift_pdl_node_tag(node.cast()) != 14 {
         return ptr::null();
     }
-    let fields = sift_pdl_column_fields(node);
+    let fields = sift_pdl_column_fields(node.cast());
     if list_len(fields.cast()) != 1 {
         return ptr::null();
     }
@@ -167,7 +171,10 @@ pub(crate) fn raw_col_name_node(node: *const c_void) -> *const c_char {
     }
 }
 #[inline]
-pub(crate) fn extract_fid_args(node: *mut c_void, tag: u64) -> Option<(u32, *mut c_void)> {
+pub(crate) fn extract_fid_args(
+    node: *mut sift_abi::PgNode,
+    tag: u64,
+) -> Option<(u32, *mut c_void)> {
     let (pre_sub, q_sub, fid_i, arg_i) = match tag {
         11 => (-1i64, 8i64, 0usize, 1usize),
         12 => (0, 9, 1, 3),
@@ -175,20 +182,20 @@ pub(crate) fn extract_fid_args(node: *mut c_void, tag: u64) -> Option<(u32, *mut
         _ => return None,
     };
     if pre_sub == 0 {
-        let _ = sift_pdl_pg_set_opfuncid(node);
+        let _ = sift_pdl_pg_set_opfuncid(node.cast());
     } else if pre_sub == 1 {
-        let _ = sift_pdl_pg_set_sa_opfuncid(node);
+        let _ = sift_pdl_pg_set_sa_opfuncid(node.cast());
     }
     let mut o = [0u64; 4];
     match q_sub {
-        8 => sift_pdl_function(node, o.as_mut_ptr().cast()),
-        9 => sift_pdl_operator(node, o.as_mut_ptr().cast()),
-        _ => sift_pdl_scalar_array_expr(node, o.as_mut_ptr().cast()),
+        8 => sift_pdl_function(node.cast(), o.as_mut_ptr().cast()),
+        9 => sift_pdl_operator(node.cast(), o.as_mut_ptr().cast()),
+        _ => sift_pdl_scalar_array_expr(node.cast(), o.as_mut_ptr().cast()),
     };
-    Some((o[fid_i] as u32, o[arg_i] as *mut c_void))
+    Some((o[fid_i] as u32, (o[arg_i] as *mut u8).cast()))
 }
 #[inline]
-pub(crate) fn opt_str_at(base: *const c_void, off: c_int) -> *const c_char {
+pub(crate) fn opt_str_at(base: *const u8, off: c_int) -> *const c_char {
     if base.is_null() || off <= 0 {
         ptr::null()
     } else {
@@ -214,7 +221,7 @@ pub(crate) fn bms_next(bms: *const PgBitmapset, prev: i32) -> i32 {
 #[inline]
 pub(crate) fn palloc_pg(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
     let a = sift_pdl_pg_palloc0(bytes as u64, u64::from(zero))?;
-    Ok(a as *mut c_void)
+    Ok((a as *mut u8).cast())
 }
 #[inline]
 pub(crate) fn pfree_pg(p: *mut c_void) -> Result<(), SiftError> {
@@ -287,7 +294,7 @@ pub unsafe extern "C" fn sift_rs_pdl_subxact_cb(arg: *mut c_void) {
 }
 pub unsafe extern "C" fn sift_rs_pdl_expr_walk_node(
     kind: i32,
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     arg: *mut c_void,
 ) -> bool {
     match kind {
@@ -297,17 +304,17 @@ pub unsafe extern "C" fn sift_rs_pdl_expr_walk_node(
         3 => crate::preagg::pdl::lookup_probe::walk_qual_needs_sec(node, arg),
         4 => crate::preagg::pdl::lookup::walk_native_table_ref(node, arg),
         5 => crate::preagg::pdl::preagg_spec::walk_filter_columns(node, arg),
-        99 => crate::preagg::pdl::lookup::check_old_lookup_dep(node as usize as u32, arg),
+        99 => crate::preagg::pdl::lookup::check_old_lookup_dep(node as usize as u32, arg.cast()),
         _ => false,
     }
 }
 pub unsafe extern "C" fn sift_rs_pdl_expr_mut_node(
     kind: i32,
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     arg: *mut c_void,
-) -> *mut c_void {
+) -> *mut sift_abi::PgNode {
     if kind == 0 {
-        crate::preagg::pdl::lookup_ddl::mut_simplify_notnull_coalesce(node, arg)
+        crate::preagg::pdl::lookup_ddl::mut_simplify_notnull_coalesce(node, arg).cast()
     } else {
         node
     }
@@ -315,9 +322,9 @@ pub unsafe extern "C" fn sift_rs_pdl_expr_mut_node(
 pub unsafe extern "C" fn sift_rs_pdl_owner_cb(arg: *mut c_void) {
     let kind = unsafe { *(arg.cast::<i32>()) };
     if kind == 0 {
-        crate::preagg::pdl::lookup_probe::owner_scan_lookup_cb(arg);
+        crate::preagg::pdl::lookup_probe::owner_scan_lookup_cb(arg.cast());
     } else if kind == 1 {
-        crate::preagg::pdl::lookup_probe::owner_probe_scan_cb(arg);
+        crate::preagg::pdl::lookup_probe::owner_probe_scan_cb(arg.cast());
     }
 }
 fn run_subxact<T>(ctx: &mut T) -> Result<*mut sift_abi::PgErrorData, SiftError> {

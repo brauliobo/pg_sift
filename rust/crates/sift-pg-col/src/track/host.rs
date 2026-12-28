@@ -32,12 +32,12 @@ pub unsafe fn sift_r3_th_direct_parents(
     let st =
         unsafe { access::sift_cm_th_direct_parents(u64::from(relid), &mut c_p0, &mut c_i0, err) };
     if st == SiftStatus::Ok {
-        (*out_oids, *out_n) = (c_p0.cast(), c_i0 as i32);
+        (*out_oids, *out_n) = (c_p0.cast(), c_i0 as c_int);
     }
     st
 }
 unsafe fn th_list_to_ptr_array(
-    list: *const c_void,
+    list: *const sift_abi::PgList,
     out_ptrs: *mut *mut *mut c_void,
     out_n: &mut c_int,
     err: &mut SiftErrBuf,
@@ -45,16 +45,19 @@ unsafe fn th_list_to_ptr_array(
     unsafe {
         *out_ptrs = ptr::null_mut();
         *out_n = 0;
-        let (mut c_i0, mut c_p1) = (0i64, ptr::null_mut());
-        let st = access::sift_cm_th_list_to_ptr_array(list.cast_mut(), &mut c_p1, &mut c_i0, err);
-        if st == SiftStatus::Ok {
-            (*out_ptrs, *out_n) = (c_p1.cast(), c_i0 as i32);
-        }
-        st
     }
+    let mut c_i0: i64 = 0;
+    let mut c_p1 = ptr::null_mut();
+    let st = unsafe {
+        access::sift_cm_th_list_to_ptr_array(list.cast_mut().cast(), &mut c_p1, &mut c_i0, err)
+    };
+    if st == SiftStatus::Ok {
+        unsafe { (*out_ptrs, *out_n) = (c_p1.cast(), c_i0 as c_int) };
+    }
+    st
 }
 pub unsafe extern "C" fn sift_r3_th_list_to_trigs(
-    list: *const c_void,
+    list: *const sift_abi::PgList,
     out_ptrs: *mut *mut *mut CHearTrig,
     out_n: *mut c_int,
     err: *mut SiftErrBuf,
@@ -62,7 +65,7 @@ pub unsafe extern "C" fn sift_r3_th_list_to_trigs(
     unsafe { th_list_to_ptr_array(list, out_ptrs.cast(), &mut *(out_n), &mut *err) }
 }
 pub unsafe extern "C" fn sift_r3_th_list_to_wants(
-    list: *const c_void,
+    list: *const sift_abi::PgList,
     out_ptrs: *mut *mut *mut CHearWant,
     out_n: *mut c_int,
     err: *mut SiftErrBuf,
@@ -100,7 +103,7 @@ pub unsafe fn sift_r3_th_tracks_addresses(
     unsafe {
         *out = false;
         let ops = sift_pg_base::try_status!(value, cm_col_ops(index, err));
-        let format_flags = access::sift_cm_format_flags(ops as *mut c_void);
+        let format_flags = access::sift_cm_format_flags((ops as *mut u8).cast());
         *out = format_flags.tracks_addresses;
         SiftStatus::Ok
     }
@@ -112,7 +115,7 @@ pub unsafe fn sift_r3_th_track_ctid(
 ) -> SiftStatus {
     unsafe {
         let ops = sift_pg_base::try_status!(value, cm_col_ops(index, err));
-        let format_flags = access::sift_cm_format_flags(ops as *mut c_void);
+        let format_flags = access::sift_cm_format_flags((ops as *mut u8).cast());
         let (rk_p, _) = crate::am::relation_access::cm_opt_str_raw(index, 21);
         let rk = if rk_p.is_null() {
             c"auto".as_ptr()
@@ -304,22 +307,25 @@ pub unsafe fn sift_r3_th_lock_not_avail(
 ) -> SiftStatus {
     unsafe { sift_r3_raise_err_try(4, msg, detail, hint, err) }
 }
-pub unsafe extern "C" fn sift_col_hear_find(index: *mut HostRel, row: bool) -> *mut c_void {
+pub unsafe extern "C" fn sift_col_hear_find(
+    index: *mut HostRel,
+    row: bool,
+) -> *mut sift_abi::PgList {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            sift_rs_col_hear_find(index, row, out, eb)
+            sift_rs_col_hear_find(index, row, core::ptr::from_mut(out).cast(), eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_col_hear_read(
     heapoid: u32,
     index: *mut HostRel,
-    trigs: *const c_void,
+    trigs: *const sift_abi::PgList,
     h: *mut CHear,
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
-            sift_rs_col_hear_read(heapoid, index, trigs, h, eb)
+            sift_rs_col_hear_read(heapoid, index, trigs.cast(), h, eb)
         })
     };
 }
@@ -346,12 +352,13 @@ pub unsafe extern "C" fn sift_col_hear_drop_all(index: *mut HostRel) {
 pub unsafe extern "C" fn sift_col_hear_plan(
     heap: *mut HostRel,
     index: *mut HostRel,
-    trigs: *const c_void,
+    trigs: *const sift_abi::PgList,
 ) -> CHearPlan {
+    let _init = unsafe { core::mem::MaybeUninit::<CHearPlan>::zeroed().assume_init() };
     unsafe {
         let init = CHearPlan::default();
         pg_rs_call_out(index, init, |out, eb| {
-            sift_rs_col_hear_plan(heap, index, trigs, out, eb)
+            sift_rs_col_hear_plan(heap, index, trigs.cast(), out, eb)
         })
     }
 }
@@ -426,79 +433,45 @@ pub unsafe extern "C" fn sift_col_swap_origin(
 unsafe extern "C" {
     pub fn sift_r3_th_list_free_deep(list: *mut PgList);
     pub fn sift_r3_th_usleep(usec: i64);
-    pub fn sift_r3_th_drop_trigger(
-        index: *mut HostRel,
-        trig_oid: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_th_lock_to_arm_heap(
-        heap: *mut HostRel,
-        relid: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
-unsafe extern "C" {
-    pub fn sift_r3_th_oid_list_make(
-        oids: *const u32,
-        n: c_int,
-        out_list: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_th_list_append_ptr(
-        list: *mut PgList,
-        p: *mut c_void,
-        unique: bool,
-        out_list: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_th_find_trigs(
-        index: *mut HostRel,
-        row: bool,
-        out_list: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_th_create_trigger(
-        relid: u32,
-        index: *mut HostRel,
-        events: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_th_enable_trigger(
-        heap: *mut HostRel,
-        relid: u32,
-        name: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_status! {
+    pub fn sift_r3_th_drop_trigger(index: *mut HostRel, trig_oid: u32);
+    pub fn sift_r3_th_lock_to_arm_heap(heap: *mut HostRel, relid: u32);
+}
+sift_pg_base::pg_status! {
+    pub fn sift_r3_th_oid_list_make(oids: *const u32, n: c_int, out_list: *mut *mut sift_abi::PgList);
+    pub fn sift_r3_th_list_append_ptr(list: *mut PgList, p: *mut c_void, unique: bool, out_list: *mut *mut sift_abi::PgList);
+    pub fn sift_r3_th_find_trigs(index: *mut HostRel, row: bool, out_list: *mut *mut sift_abi::PgList);
+    pub fn sift_r3_th_create_trigger(relid: u32, index: *mut HostRel, events: c_int);
+    pub fn sift_r3_th_enable_trigger(heap: *mut HostRel, relid: u32, name: *const c_char);
     pub fn sift_r3_th_swap_pre_commit_one(
         origin: u32,
         copy: u32,
         triggers: *const u32,
         ntriggers: c_int,
         done_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_th_track_function(
-        missing_ok: bool,
-        out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_th_subscribed(relid: u32, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
+    );
+    pub fn sift_r3_th_track_function(missing_ok: bool, out: *mut u32);
+    pub fn sift_r3_th_subscribed(relid: u32, out: *mut bool);
+}
+unsafe extern "C" {
     pub fn sift_r3_th_is_binary_upgrade() -> bool;
+}
+sift_pg_base::pg_status! {
     pub fn sift_r3_th_open_copy_origin(
         heap: *mut HostRel,
         index: *mut HostRel,
         origin: u32,
-        orig_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+        orig_out: *mut *mut sift_abi::HostRel,
+    );
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_8_host: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
-    sift_col_hear_create as *const core::ffi::c_void,
-    sift_col_hear_drop_all as *const core::ffi::c_void,
-    sift_col_hear_plan as *const core::ffi::c_void,
-    sift_col_hear_apply as *const core::ffi::c_void,
-    sift_col_hear_may_make as *const core::ffi::c_void,
-    sift_col_hear_remove as *const core::ffi::c_void,
-    sift_col_swap_origin_evidence as *const core::ffi::c_void,
+    sift_col_hear_create as *const (),
+    sift_col_hear_drop_all as *const (),
+    sift_col_hear_plan as *const (),
+    sift_col_hear_apply as *const (),
+    sift_col_hear_may_make as *const (),
+    sift_col_hear_remove as *const (),
+    sift_col_swap_origin_evidence as *const (),
 ]);

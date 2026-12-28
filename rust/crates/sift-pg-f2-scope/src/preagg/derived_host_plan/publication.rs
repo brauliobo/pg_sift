@@ -11,7 +11,7 @@ pub(crate) unsafe fn sift_host_derived_plan_has_col_delta(
         *nparts_out = (*pl).npartitions;
         *cd_parts_out = ptr::null_mut();
         *ncd_out = 0;
-        if !sift_derived_track_col_delta(ops) {
+        if !sift_derived_track_col_delta(ops.cast()) {
             return false;
         }
         let mut cd_parts: *mut u32 = ptr::null_mut();
@@ -37,10 +37,10 @@ pub(crate) unsafe fn sift_host_derived_plan_has_col_delta(
 pub(crate) struct SiftHostDerivedL1PartsCurrentPgArgs {
     pub(crate) heap: *mut sift_abi::HostRel,
     pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base: *const c_void,
-    pub(crate) ops: *const c_void,
+    pub(crate) base: *const CDerivedBase,
+    pub(crate) ops: *const CDerivedOps,
     pub(crate) ledger: *const SiftDerivedLedger,
-    pub(crate) plan: *const c_void,
+    pub(crate) plan: *const CPlanSnapshot,
     pub(crate) sync_stamps: bool,
     pub(crate) unchanged: *const c_void,
     pub(crate) prev_gens: c_int,
@@ -59,11 +59,11 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
     }: SiftHostDerivedL1PartsCurrentPgArgs,
 ) -> bool {
     unsafe {
-        let o = &*ops.cast::<CDerivedOps>();
+        let o = &*ops;
         let mut spec: *const crate::preagg::api::abi::CPreaggIndexSpec = ptr::null();
         let mut bloom = 0u64;
         if o.col_delta_bloom.is_some() || (o.kind == SIFT_AM_PREAGG && sync_stamps) {
-            spec = sift_host_derived_ops_prepare(ops.cast(), heap, index, base);
+            spec = sift_host_derived_ops_prepare(ops.cast(), heap, index, base.cast());
             if spec.is_null() {
                 return false;
             }
@@ -71,10 +71,10 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
                 bloom = f(spec);
             }
         }
-        let base_rel = (*base.cast::<CDerivedBase>()).rel;
+        let base_rel = (*base).rel;
         let mut vis = [0u64; 73];
         bloom = open_cd_vis(base_rel.cast(), bloom, vis.as_mut_ptr().cast());
-        let pl = plan.cast::<CPlanSnapshot>();
+        let pl = plan;
         let mut count: c_int = 0;
         for i in 0..(*pl).npartitions {
             let list = &*(*pl).partlists.add(i as usize);
@@ -105,13 +105,13 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
                 );
                 if !sift_derived_source_current(SiftDerivedSourceCurrentArgs {
                     index,
-                    base,
-                    ops,
+                    base: base.cast(),
+                    ops: ops.cast(),
                     ledger,
                     source: &src,
                     old,
-                    cd_base: base,
-                    plan,
+                    cd_base: base.cast(),
+                    plan: plan.cast(),
                     spec,
                 }) {
                     return false;
@@ -122,14 +122,14 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
     }
 }
 pub(crate) unsafe fn sift_host_derived_plan_get(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     hydrate: bool,
     count_hydration: bool,
     manifest_ver_out: &mut u64,
     total_rows_out: &mut u64,
 ) -> *const c_void {
     unsafe {
-        let mut plan = sift_plan_cache_get(base_rel.cast(), sift_f2c_current_mem_ctx());
+        let mut plan = sift_plan_cache_get(base_rel, sift_f2c_current_mem_ctx());
         #[cfg(feature = "testing")]
         if count_hydration && (*plan).tails.is_null() {
             sift_test_derived_plan_hydrations += 1;
@@ -137,7 +137,7 @@ pub(crate) unsafe fn sift_host_derived_plan_get(
         #[cfg(not(feature = "testing"))]
         let _ = count_hydration;
         if hydrate {
-            sift_plan_ensure_hydrated(base_rel.cast(), &mut plan, sift_f2c_current_mem_ctx());
+            sift_plan_ensure_hydrated(base_rel, &mut plan, sift_f2c_current_mem_ctx());
         }
         *manifest_ver_out = (*plan).manifest_version;
         *total_rows_out = (*plan).total_rows;
@@ -146,11 +146,11 @@ pub(crate) unsafe fn sift_host_derived_plan_get(
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_plan_hydrate(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     plan_ptr: *mut *const c_void,
 ) {
     unsafe {
-        sift_plan_ensure_hydrated(base_rel.cast(), plan_ptr.cast(), sift_f2c_current_mem_ctx());
+        sift_plan_ensure_hydrated(base_rel, plan_ptr.cast(), sift_f2c_current_mem_ctx());
     }
 }
 #[inline]
@@ -164,10 +164,10 @@ pub(crate) unsafe fn sift_host_derived_scope_snapshot_end(build: *mut SiftDerive
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_scope_delta_only(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     prev: *const SiftDerivedLedger,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
 ) -> bool {
     unsafe { sift_scope_am_delta_only(base_rel, index, prev, plan) }
 }
@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_host_derived_scope_delta_only(
 pub(crate) unsafe fn sift_host_derived_scope_pre_publish(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const u8,
     build: *mut c_void,
     superseded_out: &mut SiftPartDesc,
 ) -> bool {
@@ -215,8 +215,11 @@ pub(crate) fn sift_host_derived_backpressure(index: *mut sift_abi::HostRel) -> b
     false
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_max_transform_seq(base_rel: *mut c_void, ver: u64) -> u64 {
-    unsafe { sift_transform_max_seq_at_version(base_rel.cast(), ver) }
+pub(crate) unsafe fn sift_host_derived_max_transform_seq(
+    base_rel: *mut sift_abi::HostRel,
+    ver: u64,
+) -> u64 {
+    unsafe { sift_transform_max_seq_at_version(base_rel, ver) }
 }
 #[inline]
 pub(crate) fn sift_host_derived_pub_can_write(cost: u64) -> bool {

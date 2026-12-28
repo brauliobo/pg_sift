@@ -7,9 +7,8 @@ use crate::f2::storage::tier::io::{
 };
 use crate::f2::storage::tier::obj::{SiftTierPartRefC, sift_tier_object_key_ver};
 use crate::f2::storage::tier::page::sift_tier_refs_find;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
 use sift_f2_tier::maint::{is_disposable_artifact, parse_orphan_marker};
@@ -305,7 +304,6 @@ pub unsafe fn sift_rs_tier_sweep_key(
         }
         t.deleted += 1;
         let rc_mark = del_key(key)?;
-        let _ = ptr::null::<c_void>();
         rc_out.write(rc_mark);
         Ok(())
     }

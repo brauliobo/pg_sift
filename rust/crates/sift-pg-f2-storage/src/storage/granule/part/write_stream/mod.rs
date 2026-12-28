@@ -17,7 +17,7 @@ use crate::f2::storage::granule::part::write::{
 };
 use crate::f2::storage::granule::part::write_abi::*;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -163,7 +163,11 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
                 agg_totals: ptr::null_mut(),
                 comp_bytes: 0,
             };
-            let rc = sift_r3_gpw_col_stats_begin_try(w.nc as u16, &mut w.sum.col_stats, &mut eb);
+            let rc = sift_r3_gpw_col_stats_begin_try(
+                w.nc as u16,
+                (&raw mut w.sum.col_stats).cast(),
+                &mut eb,
+            );
             sift_pg_base::pg::error::check_status(rc, &eb)?;
             let rc = sift_r3_gpw_key_marks_begin_try(
                 cols,

@@ -1,11 +1,8 @@
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_DERIVED_LIST_DEPS;
-use crate::f2::storage::abi::{
-    DerivedStrHdr, PgMcxtCallback, SEC_LOOKUP_DEPS,
-    mcxt_register_cb as MemoryContextRegisterResetCallback,
-};
-use crate::f2::storage::common::sift_f2c_current_mem_ctx;
-use crate::f2::storage::common::{host_alloc_bytes, host_free_ptr};
+use crate::f2::storage::abi::mcxt_register_cb as MemoryContextRegisterResetCallback;
+use crate::f2::storage::abi::{DerivedStrHdr, PgMcxtCallback, SEC_LOOKUP_DEPS};
+use crate::f2::storage::common::{host_alloc_bytes, host_free_ptr, sift_f2c_current_mem_ctx};
 use crate::f2::storage::derived::core::{
     SiftDepsRefIter, SiftDepsRefRec, sift_deps_ref_iter_init, sift_deps_ref_iter_next,
 };
@@ -20,10 +17,10 @@ use crate::host::sift_derived_cache_entity;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_refresh_stats;
 use crate::host::{
-    SiftDerivedGranDeps, SiftDerivedListPart, SiftGranDepsBuf, SiftLookupDepsSlot,
-    sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_gran_deps_finish, sift_map_key_hash,
+    SiftDerivedGranDeps, SiftDerivedListPart, SiftGranDepsBuf, SiftLookupDepsSlot, f2c_phase_visit,
+    sift_format_version, sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_gran_deps_finish,
+    sift_map_key_hash,
 };
-use crate::host::{f2c_phase_visit, sift_format_version};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -125,7 +122,7 @@ unsafe fn spool_write_vec(spool: *mut c_void, bytes: Vec<u8>) {
         }
         ptr::copy_nonoverlapping(bytes.as_ptr(), tmp, len);
         drop(bytes);
-        sift_spool_write(spool, tmp.cast(), len);
+        sift_spool_write(spool.cast(), tmp.cast(), len);
         host_free_ptr(tmp);
     }
 }
@@ -256,7 +253,7 @@ pub unsafe extern "C" fn sift_deps_writer_begin(
         let hr = &*h;
         let spec = make_lookup_spec(hr.lk_attr_attnum, hr.lk_key_attnum[0], hr.lk_key_attnum[1]);
         (*w).n_out = hr.n_out;
-        (*w).spool = sift_spool_budget(mem_cap as usize);
+        (*w).spool = (sift_spool_budget(mem_cap as usize)).cast();
         let pooled = sift_format_version >= c_int::from(SIFT_F2_FMT_2_4);
         let eng = Box::new(DepsWriterEngine::new(
             ng,
@@ -293,7 +290,7 @@ pub(crate) unsafe fn sift_deps_writer_used_bytes(w: *const SiftLookupDepsWriter)
         if spool.is_null() || rs.is_null() {
             return 0;
         }
-        let sp_len = sift_spool_len(spool);
+        let sp_len = sift_spool_len(spool.cast());
         (*rs).used_bytes(sp_len)
     }
 }
@@ -347,7 +344,7 @@ unsafe fn deps_writer_add_impl(
         if rs.is_null() {
             return;
         }
-        let sp_len = sift_spool_len(spool);
+        let sp_len = sift_spool_len(spool.cast());
         let bytes = {
             let (eng, gdc) = (&mut *rs, &*gd);
             let (fks_sl, maps_sl, refs_sl) = (
@@ -465,7 +462,7 @@ pub unsafe fn sift_deps_writer_copy_slot(
             if fk_ok && map_ok {
                 let src_pooled = !sr.deps_v2_hdr.is_null()
                     && ((*sr.deps_v2_hdr).flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
-                let sp_len = sift_spool_len(spool);
+                let sp_len = sift_spool_len(spool.cast());
                 let app = {
                     let (eng, data_sl) = (
                         &mut *rs,
@@ -509,7 +506,7 @@ pub unsafe fn sift_deps_writer_copy_slot(
             }
             let base = sr.ref_data.add(span.off as usize);
             if !recompute_routes {
-                let sp_len = sift_spool_len(spool);
+                let sp_len = sift_spool_len(spool.cast());
                 let app = {
                     let (eng, span_sl) = (&mut *rs, opt_slice(base, span.len as usize));
                     let app = eng.copy_v1_slot(dst_g, sp_len, span_sl, src_n_out, !rdep.is_null());
@@ -603,9 +600,9 @@ unsafe extern "C" fn deps_writer_fill(arg: *mut c_void, off: u64, n: u64, out: *
         };
         if rem > 0 {
             if sp_off != w.spool_pos {
-                sift_spool_seek(w.spool, sp_off);
+                sift_spool_seek(w.spool.cast(), sp_off);
             }
-            sift_spool_read(w.spool, out.add(written).cast(), rem);
+            sift_spool_read(w.spool.cast(), out.add(written).cast(), rem);
             w.spool_pos = sp_off + (rem as u64);
         }
     }
@@ -630,7 +627,7 @@ pub unsafe extern "C" fn sift_deps_writer_finish(
         if rs.is_null() {
             return;
         }
-        let sp_len = sift_spool_len(spool);
+        let sp_len = sift_spool_len(spool.cast());
         let (pool_wire, cands) = {
             let eng = &mut *rs;
             (eng.take_pool_wire(ng, sp_len), eng.candidate_granules(ng))
@@ -643,7 +640,7 @@ pub unsafe extern "C" fn sift_deps_writer_finish(
         drop(cands);
         spool_write_vec(spool, pool_wire);
         {
-            let data_bytes = sift_spool_len(spool);
+            let data_bytes = sift_spool_len(spool.cast());
             let mut rdep_len = 0u64;
             let rdep_buf = if !rdep.is_null() {
                 let p = sift_rdep_builder_finish(rdep, ng, &mut rdep_len);
@@ -661,12 +658,12 @@ pub unsafe extern "C" fn sift_deps_writer_finish(
             if !rdep_buf.is_null() {
                 use crate::f2::consts::ZEROS;
                 if plan.rdep_pad > 0 {
-                    sift_spool_write(spool, ZEROS.as_ptr().cast(), plan.rdep_pad);
+                    sift_spool_write(spool.cast(), ZEROS.as_ptr().cast(), plan.rdep_pad);
                 }
-                sift_spool_write(spool, rdep_buf, rdep_len as usize);
+                sift_spool_write(spool.cast(), rdep_buf.cast(), rdep_len as usize);
                 sift_host_free(rdep_buf);
             }
-            sift_spool_rewind(spool);
+            sift_spool_rewind(spool.cast());
             (*w).spool_pos = 0;
             if plan.total_len <= (4u64 << 20) {
                 let buf = host_alloc_bytes(plan.total_len as usize, false);
@@ -715,7 +712,7 @@ pub unsafe fn sift_deps_writer_close(w: *mut SiftLookupDepsWriter) {
         if !wr.spool.is_null() {
             let sp = wr.spool;
             wr.spool = ptr::null_mut();
-            sift_spool_close(sp);
+            sift_spool_close(sp.cast());
         }
     }
 }

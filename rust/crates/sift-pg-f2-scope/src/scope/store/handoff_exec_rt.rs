@@ -111,7 +111,7 @@ fn sift_pg_w4_maint_mem_budget() -> u64 {
 use crate::pg::externs::sift_f2_scope_note;
 #[inline]
 unsafe extern "C" fn sift_scpool_write_cb(arg: *mut c_void, bytes: *const c_void, len: u64) {
-    unsafe { crate::f2::cube::api_io::sift_scpool_write_cb(arg.cast(), bytes, len) }
+    unsafe { crate::f2::cube::api_io::sift_scpool_write_cb(arg.cast(), bytes.cast(), len) }
 }
 #[inline]
 unsafe extern "C" fn sift_scpool_borrow(
@@ -540,7 +540,7 @@ pub(crate) unsafe fn sift_f2s_lineage_try_handoff(
             let mut sw: CScopeWrite = FromZeros::new_zeroed();
             sw.append = Some(sift_scpool_write_cb);
             sw.arg = (&raw mut out.pool).cast();
-            sw.borrow = sift_scpool_borrow as *const c_void;
+            sw.borrow = (sift_scpool_borrow as *const u8).cast();
             sw.borrow_source = old.chunk_reader;
             sift_f2s_handoff_build_object(
                 old_ptr.cast(),

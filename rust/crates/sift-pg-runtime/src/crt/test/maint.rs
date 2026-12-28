@@ -2,10 +2,10 @@ use crate::abi::consts::{
     ERRCODE_INVALID_PARAMETER_VALUE, SIFT_MAINT_COALESCED_SHARDS, SIFT_MAINT_MAX_WORKERS,
     SIFT_MAINT_TIER_DEFAULT, SIFT_TIER_P0, SIFT_TIER_P1,
 };
-use crate::crt::test::TestMaintenance;
+use crate::crt::pg_rs_call;
 use crate::crt::test::{
-    CtResult, ct_err, ct_err_code, fc_arg, fc_bool, fc_i32, fc_i64, fc_oid, fc_text, res_row,
-    sift_core_test_guc_var, text_datum,
+    CtResult, TestMaintenance, ct_err, ct_err_code, fc_arg, fc_bool, fc_i32, fc_i64, fc_oid,
+    fc_text, res_row, sift_core_test_guc_var, text_datum,
 };
 use crate::f1::store::host::GetCurrentTimestamp;
 use core::cell::RefCell;
@@ -13,8 +13,8 @@ use core::ffi::{CStr, c_char, c_void};
 use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use sift_abi::handles::SiftMaintTestWatch;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const MODE_NAMES: [&str; 4] = ["FULL", "MODERATE", "THROTTLED", "DEFERRED"];
 const ENQ_NAMES: [&CStr; 6] = [
@@ -140,7 +140,10 @@ pub fn sift_maint_enq_name(res: u32) -> *const c_char {
         .as_ptr()
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_test_watch_attempt(w_ptr: *mut c_void, part_id: u64) {
+pub unsafe extern "C" fn sift_maint_test_watch_attempt(
+    w_ptr: *mut SiftMaintTestWatch,
+    part_id: u64,
+) {
     let w = unsafe { &mut *(w_ptr.cast::<CSiftMaintTestWatch>()) };
     w.attempts += 1;
     let (np, mut k) = (w.nparts as usize, 0usize);
@@ -164,7 +167,7 @@ pub unsafe extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {
         return;
     }
     unsafe {
-        pg_global::call(|eb| {
+        pg_rs_call(ptr::null_mut(), |eb| {
             let mut a = pg_leaf!(TestMaintenance; n0: 7);
             if kind == SIFT_MK_SLAB_FLUSH as i32 {
                 a.n1 = 0;
@@ -390,12 +393,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             if kind == SIFT_MK_N as i32 && job != "any" {
                 return Err(ct_err(&format!("unknown maintenance job \"{job}\""), err));
             }
-            let mut w = CSiftMaintTestWatch {
-                db,
-                rel,
-                kind,
-                ..Default::default()
-            };
+            let mut w = sift_pg_base::req!(CSiftMaintTestWatch; db, rel, kind);
             let mut wa =
                 pg_leaf!(TestMaintenance; n1: 8, n0: 8, b0: reset, p1: ptr::from_mut(&mut w));
             crate::crt::test::checked(unsafe { wa.call(err) })?;

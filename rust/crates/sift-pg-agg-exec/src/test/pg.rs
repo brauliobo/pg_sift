@@ -44,11 +44,7 @@ pub fn fc_arg(
     idx: i32,
     err: *mut SiftErrBuf,
 ) -> TestResult<(u64, bool, i32)> {
-    let mut a = SiftTestPgArgs {
-        p0: fcinfo.cast(),
-        n0: idx,
-        ..Default::default()
-    };
+    let mut a = sift_pg_base::req!(SiftTestPgArgs; p0: fcinfo.cast(), n0: idx);
     pg_op(1, &mut a, err)?;
     Ok((a.u0, a.b0, a.n1))
 }
@@ -88,11 +84,7 @@ pub fn fc_f64(
     Ok(f64::from_bits(fc_arg(fcinfo, idx, err)?.0))
 }
 pub fn datum_to_string(datum: u64, err: *mut SiftErrBuf) -> TestResult<String> {
-    let mut a = SiftTestPgArgs {
-        u0: datum,
-        n0: 0,
-        ..Default::default()
-    };
+    let mut a = sift_pg_base::req!(SiftTestPgArgs; u0: datum, n0: 0);
     pg_op(2, &mut a, err)?;
     if a.p0.is_null() {
         return Ok(String::new());
@@ -114,11 +106,7 @@ pub fn fc_string(
 }
 pub fn str_to_text_datum(s: &str, err: *mut SiftErrBuf) -> TestResult<u64> {
     let cs = CString::new(s).unwrap_or_else(|_| CString::new("").unwrap_or_default());
-    let mut a = SiftTestPgArgs {
-        p0: cs.as_ptr().cast_mut().cast(),
-        n0: 1,
-        ..Default::default()
-    };
+    let mut a = sift_pg_base::req!(SiftTestPgArgs; p0: cs.as_ptr().cast_mut().cast(), n0: 1);
     pg_op(2, &mut a, err)?;
     Ok(a.u0)
 }
@@ -127,11 +115,7 @@ pub fn deconstruct_arr(
     oid: u32,
     err: *mut SiftErrBuf,
 ) -> TestResult<(*const u64, *const bool, usize)> {
-    let mut a = SiftTestPgArgs {
-        u0: arr_datum,
-        n0: oid as i32,
-        ..Default::default()
-    };
+    let mut a = sift_pg_base::req!(SiftTestPgArgs; u0: arr_datum, n0: oid as i32);
     pg_op(3, &mut a, err)?;
     Ok((a.p0.cast(), a.p1.cast(), a.n1.max(0) as usize))
 }
@@ -214,25 +198,17 @@ pub fn init_srf(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> TestResult<*mut c_void> {
-    let mut a = SiftTestPgArgs {
-        p0: fcinfo.cast(),
-        ..Default::default()
-    };
+    let mut a = sift_pg_base::req!(SiftTestPgArgs; p0: fcinfo.cast());
     pg_op(4, &mut a, err)?;
     Ok(a.p1)
 }
 pub fn srf_put(
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     vals: &[u64],
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> TestResult<()> {
-    let mut a = SiftTestPgArgs {
-        p0: rsi,
-        p1: vals.as_ptr().cast_mut().cast(),
-        p2: nulls.as_ptr().cast_mut().cast(),
-        ..Default::default()
-    };
+    let mut a = sift_pg_base::req!(SiftTestPgArgs; p0: rsi.cast(), p1: vals.as_ptr().cast_mut().cast(), p2: nulls.as_ptr().cast_mut().cast());
     pg_op(5, &mut a, err)
 }
 pub fn form_tuple(
@@ -241,12 +217,7 @@ pub fn form_tuple(
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> TestResult<u64> {
-    let mut a = SiftTestPgArgs {
-        p0: fcinfo.cast(),
-        p1: vals.as_ptr().cast_mut().cast(),
-        p2: nulls.as_ptr().cast_mut().cast(),
-        ..Default::default()
-    };
+    let mut a = sift_pg_base::req!(SiftTestPgArgs; p0: fcinfo.cast(), p1: vals.as_ptr().cast_mut().cast(), p2: nulls.as_ptr().cast_mut().cast());
     pg_op(6, &mut a, err)?;
     Ok(a.u0)
 }
@@ -265,23 +236,12 @@ pub fn make_text_array(strs: &[Option<String>], err: *mut SiftErrBuf) -> TestRes
             }
         }
     }
-    let mut a = SiftTestPgArgs {
-        p0: datums.as_mut_ptr().cast(),
-        p1: nulls.as_mut_ptr().cast(),
-        n0: datums.len() as i32,
-        n1: TEXTOID as i32,
-        ..Default::default()
-    };
+    let mut a = sift_pg_base::req!(SiftTestPgArgs; p0: datums.as_mut_ptr().cast(), p1: nulls.as_mut_ptr().cast(), n0: datums.len() as i32, n1: TEXTOID as i32);
     pg_op(7, &mut a, err)?;
     Ok(a.u0)
 }
 pub fn make_i64_array(vals: &[u64], err: *mut SiftErrBuf) -> TestResult<u64> {
-    let mut a = SiftTestPgArgs {
-        p0: vals.as_ptr().cast_mut().cast(),
-        n0: vals.len() as i32,
-        n1: INT8OID as i32,
-        ..Default::default()
-    };
+    let mut a = sift_pg_base::req!(SiftTestPgArgs; p0: vals.as_ptr().cast_mut().cast(), n0: vals.len() as i32, n1: INT8OID as i32);
     pg_op(7, &mut a, err)?;
     Ok(a.u0)
 }
@@ -290,10 +250,7 @@ pub fn pg_raise(errcode: i32, msg: &str, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::test::leaves::sift_check_error(errcode, cs.as_ptr().cast_mut().cast(), err) }
 }
 pub fn pg_check_interrupts(err: *mut SiftErrBuf) -> TestResult<()> {
-    let mut a = SiftTestPgArgs {
-        n0: 0,
-        ..Default::default()
-    };
+    let mut a = sift_pg_base::req!(SiftTestPgArgs; n0: 0);
     pg_op(9, &mut a, err)
 }
 pub fn pg_palloc_aligned(
@@ -302,29 +259,18 @@ pub fn pg_palloc_aligned(
     zero: bool,
     err: *mut SiftErrBuf,
 ) -> TestResult<*mut c_void> {
-    let mut a = SiftTestPgArgs {
-        n0: 2,
-        u0: bytes as u64,
-        u1: align as u64,
-        b0: zero,
-        ..Default::default()
-    };
+    let mut a =
+        sift_pg_base::req!(SiftTestPgArgs; n0: 2, u0: bytes as u64, u1: align as u64, b0: zero);
     pg_op(9, &mut a, err)?;
     Ok(a.p0)
 }
 pub fn pg_work_mem_kb(err: *mut SiftErrBuf) -> TestResult<i64> {
-    let mut a = SiftTestPgArgs {
-        n0: 6,
-        ..Default::default()
-    };
+    let mut a = sift_pg_base::req!(SiftTestPgArgs; n0: 6);
     pg_op(9, &mut a, err)?;
     Ok(a.i0)
 }
 pub fn pg_cur_mcxt(err: *mut SiftErrBuf) -> TestResult<*mut sift_abi::HostMemCtx> {
-    let mut a = SiftTestPgArgs {
-        n0: 8,
-        ..Default::default()
-    };
+    let mut a = sift_pg_base::req!(SiftTestPgArgs; n0: 8);
     pg_op(9, &mut a, err)?;
     Ok(a.p0.cast())
 }
@@ -335,13 +281,7 @@ pub fn pg_datum_fmt(
     n1: i32,
     err: *mut SiftErrBuf,
 ) -> TestResult<String> {
-    let mut a = SiftTestPgArgs {
-        n0: sub,
-        n1,
-        u0: datum,
-        f0,
-        ..Default::default()
-    };
+    let mut a = sift_pg_base::req!(SiftTestPgArgs; n0: sub, n1, u0: datum, f0);
     pg_op(8, &mut a, err)?;
     if a.p0.is_null() {
         return Ok(String::new());
@@ -352,12 +292,8 @@ pub fn pg_datum_fmt(
 }
 pub fn pg_jsonb_exists(datum: u64, key: &str, err: &mut SiftErrBuf) -> TestResult<bool> {
     let cs = CString::new(key).unwrap_or_else(|_| CString::new("").unwrap_or_default());
-    let mut a = SiftTestPgArgs {
-        n0: 5,
-        u0: datum,
-        p1: cs.as_ptr().cast_mut().cast(),
-        ..Default::default()
-    };
+    let mut a =
+        sift_pg_base::req!(SiftTestPgArgs; n0: 5, u0: datum, p1: cs.as_ptr().cast_mut().cast());
     pg_op(8, &mut a, err)?;
     Ok(a.b0)
 }

@@ -166,7 +166,7 @@ pub(crate) unsafe fn rb_ctx_create_pair(
 }
 fn shared_codecs_deserialize_impl(
     f: &CF2Rel,
-    blob: *const c_void,
+    blob: *const u8,
     len: usize,
 ) -> Result<*mut CBuildSharedCodecs, SiftError> {
     unsafe {
@@ -259,7 +259,7 @@ fn shared_codecs_deserialize_impl(
                     let raw = scope_alloc(rl as usize, false)?.cast::<u8>();
                     let t = scope_alloc(SIFT_FSST_SIZE, false)?;
                     rd_bytes(&mut p, end, raw, rl as usize)?;
-                    if sift_fsst_read_table(t, raw, rl) != rl {
+                    if sift_fsst_read_table(t.cast(), raw, rl) != rl {
                         return Err(invalid_err("sift: shared fsst table corrupt"));
                     }
                     *pc.fsst.add(c) = t;
@@ -323,12 +323,12 @@ pub unsafe fn sift_r3_shared_codecs_serialize(
     Ok(())
 }
 pub unsafe fn sift_r3_shared_codecs_deserialize(
-    f: &CF2Rel,
-    blob: *const c_void,
+    f: *const CF2Rel,
+    blob: *const u8,
     len: usize,
     out: *mut *mut CBuildSharedCodecs,
 ) -> Result<(), sift_host::SiftError> {
-    let sc = shared_codecs_deserialize_impl(f, blob, len)?;
+    let sc = shared_codecs_deserialize_impl(unsafe { &*f }, blob, len)?;
     unsafe { *out = sc };
     Ok(())
 }

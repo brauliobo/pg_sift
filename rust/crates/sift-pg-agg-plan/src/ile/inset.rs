@@ -42,14 +42,14 @@ pub unsafe extern "C" fn sift_agg_array_elems(
         unsafe {
             *elems = u64_ptr(w[0]);
             *nulls = u64_ptr(w[1]);
-            *n = w[2] as i32;
+            *n = w[2] as c_int;
         }
         Ok(())
     })
 }
 fn array_datum_of(
-    e: *const c_void,
-    params: *mut c_void,
+    e: *const sift_abi::PgNode,
+    params: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<(i32, u64), SiftError> {
     match node_tag(e)? {
@@ -69,9 +69,9 @@ fn array_datum_of(
 #[derive(Debug)]
 pub struct ArrayIntsImplArgs {
     pub keep: *mut sift_abi::HostMemCtx,
-    pub arr: *const c_void,
+    pub arr: *const sift_abi::PgNode,
     pub vartype: u32,
-    pub params: *mut c_void,
+    pub params: *mut sift_abi::PgNode,
     pub estate: *mut sift_abi::PgExecutorState,
     pub allow_unbound: bool,
     pub vals: *mut *const i64,
@@ -125,10 +125,10 @@ pub fn array_ints_impl(
         pg_free(el.cast())?;
         pg_free(nl.cast())?;
         if detoasted_copy {
-            pg_free(a_ptr)?;
+            pg_free(a_ptr.cast())?;
         }
         *vals = v;
-        *n_out = sift_rs_agg_inset_sort_dedup(v, out as i32);
+        *n_out = sift_rs_agg_inset_sort_dedup(v, out as c_int);
         Ok(true)
     }
 }
@@ -145,9 +145,9 @@ pub unsafe extern "C" fn sift_agg_array_ints(
     ile_pg_entry!(false, {
         array_ints_impl(ArrayIntsImplArgs {
             keep,
-            arr,
+            arr: arr.cast(),
             vartype,
-            params,
+            params: params.cast(),
             estate,
             allow_unbound,
             vals,
@@ -165,26 +165,26 @@ pub unsafe extern "C" fn sift_agg_inset_of(
 ) -> bool {
     unsafe {
         ile_pg_entry!(false, {
-            let sa = if node_tag(clause)? == TAG_RESTRICTINFO {
+            let sa = if node_tag(clause.cast())? == TAG_RESTRICTINFO {
                 u64_ptr::<c_void>(native::restriction_raw(clause as *mut _)?[0]).cast_const()
             } else {
                 clause
             };
-            if node_tag(sa)? != TAG_SCALAR_ARRAY_OP {
+            if node_tag(sa.cast())? != TAG_SCALAR_ARRAY_OP {
                 return Ok(false);
             }
             let saw = native_ast::scalar_op(sa.cast());
             let opno = saw as u32;
             let use_or = (saw >> 32) != 0;
             let args = u64_ptr::<c_void>(native_ast::scalar_args(sa.cast()));
-            if !use_or || list_len(args)? != 2 {
+            if !use_or || list_len(args.cast_const().cast())? != 2 {
                 return Ok(false);
             }
             let opname = native::opname_ptr(u64::from(opno))?.cast::<c_char>();
             if cstr_ref(opname) != Some("=") {
                 return Ok(false);
             }
-            let var = list_nth(args, 0)?;
+            let var = list_nth(args.cast_const().cast(), 0)?;
             if node_tag(var)? != TAG_VAR {
                 return Ok(false);
             }
@@ -200,9 +200,9 @@ pub unsafe extern "C" fn sift_agg_inset_of(
             let mut n: c_int = 0;
             if !array_ints_impl(ArrayIntsImplArgs {
                 keep,
-                arr: list_nth(args, 1)?,
+                arr: list_nth(args.cast_const().cast(), 1)?,
                 vartype: vtype,
-                params,
+                params: params.cast(),
                 estate,
                 allow_unbound: true,
                 vals: &mut vals,
@@ -210,7 +210,7 @@ pub unsafe extern "C" fn sift_agg_inset_of(
             })? {
                 return Ok(false);
             }
-            let slot = leaf::add_var(inp.cast(), var)? as i64 as i32;
+            let slot = leaf::add_var(inp.cast(), var)? as i64 as c_int;
             if slot < 0 {
                 return Ok(false);
             }

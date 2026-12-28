@@ -19,10 +19,10 @@ use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 struct HybCdictCb {
-    cdict: *mut c_void,
+    cdict: *mut sift_abi::handles::ZstdCDict,
 }
 #[repr(C)]
-struct TransformRootPin {
+pub(crate) struct TransformRootPin {
     pin_id: u64,
 }
 unsafe extern "C" {
@@ -233,7 +233,7 @@ pub(crate) unsafe fn sift_f2c_col_delta_anchor_flags(
     unsafe { crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(rel, e.cast()).flags }
 }
 pub(crate) unsafe fn sift_f2c_edit_init_online(
-    edit: *mut c_void,
+    edit: *mut CSiftManifestEdit,
     part_id: u64,
     key_lo: *const u8,
     gens: *const u64,
@@ -241,18 +241,11 @@ pub(crate) unsafe fn sift_f2c_edit_init_online(
     key_sig: u32,
 ) {
     unsafe {
-        *edit.cast::<CSiftManifestEdit>() = CSiftManifestEdit {
-            part_id,
-            key_lo,
-            drop_gens: gens,
-            ndrop: ngens,
-            key_sig,
-            ..Default::default()
-        };
+        *edit = sift_pg_base::req!(CSiftManifestEdit; part_id, key_lo, drop_gens: gens, ndrop: ngens, key_sig);
     }
 }
 pub(crate) unsafe fn sift_f2c_edit_set_publish(
-    edit: *mut c_void,
+    edit: *mut CSiftManifestEdit,
     add_parts: *const CSiftPartDesc,
     nadd: c_int,
     release: *const CExtent,
@@ -260,7 +253,7 @@ pub(crate) unsafe fn sift_f2c_edit_set_publish(
     committed: &mut bool,
 ) {
     unsafe {
-        let ed = &mut *edit.cast::<CSiftManifestEdit>();
+        let ed = &mut *edit;
         ed.add_parts = add_parts.cast();
         ed.nadd = nadd;
         ed.release = release;
@@ -276,15 +269,7 @@ pub(crate) unsafe fn sift_f2c_manifest_commit_scope(
     nrel: c_int,
 ) -> bool {
     let mut applied = false;
-    let mut ed = CSiftManifestEdit {
-        update_scopes: new_ref.cast(),
-        nupdate_scopes: 1,
-        expect_scopes: old_ref.cast(),
-        scope_applied: &mut applied,
-        release: rel_ext,
-        nrelease: nrel,
-        ..Default::default()
-    };
+    let mut ed = sift_pg_base::req!(CSiftManifestEdit; update_scopes: new_ref.cast(), nupdate_scopes: 1, expect_scopes: old_ref.cast(), scope_applied: &mut applied, release: rel_ext, nrelease: nrel);
     unsafe {
         let _ = crate::f2::manifest::mf::rt_write::sift_manifest_commit_directory(rel, &mut ed);
     }
@@ -307,11 +292,11 @@ pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
         rows.ncols = ncols;
         rows.nrows = c_int::from(nrows);
         rows.cols = cols.cast::<CSiftColIn>();
-        rows.preagg_decl = preagg_decl;
+        rows.preagg_decl = preagg_decl.cast();
         let build = crate::f2::storage::lookup::build_read::sift_derived_list_begin(
             rel,
             ncols,
-            preagg_decl,
+            preagg_decl.cast(),
             derived.cast_mut().cast(),
             ptr::null(),
             (&raw const rows).cast(),
@@ -357,7 +342,10 @@ unsafe fn register_cleanup<T>(
         Some(p)
     }
 }
-pub(crate) unsafe fn sift_f2c_hyb_cdict_register(cx: *mut HostMemCtx, cdict: *mut c_void) {
+pub(crate) unsafe fn sift_f2c_hyb_cdict_register(
+    cx: *mut HostMemCtx,
+    cdict: *mut sift_abi::handles::ZstdCDict,
+) {
     unsafe { register_cleanup(cx, HybCdictCb { cdict }, hyb_cdict_free) };
 }
 pub unsafe extern "C" fn sift_transform_find_lineage_ref(
@@ -401,13 +389,13 @@ pub(crate) unsafe fn sift_xform_pg_meta_compat_has_lineage(
     }
 }
 pub(crate) unsafe fn sift_xform_pg_meta_dir_fields(
-    meta: *const c_void,
+    meta: *const SiftColMetaPageData,
     nscopes: &mut u32,
     dir_blk: &mut u32,
     dir_gen: &mut u64,
 ) {
     unsafe {
-        let m = &*meta.cast::<SiftColMetaPageData>();
+        let m = &*meta;
         *nscopes = m.nscopes;
         *dir_blk = m.scope_dir_blk;
         *dir_gen = m.scope_dir_gen;
@@ -421,12 +409,12 @@ pub(crate) unsafe fn sift_xform_pg_attach_pin(out: *mut CSiftTransformRootView, 
         }
     }
 }
-pub(crate) unsafe fn sift_xform_pg_take_pin_id(cache_pin: *mut c_void) -> u64 {
+pub(crate) unsafe fn sift_xform_pg_take_pin_id(cache_pin: *mut TransformRootPin) -> u64 {
     unsafe {
         if cache_pin.is_null() {
             return 0;
         }
-        let p = &mut *cache_pin.cast::<TransformRootPin>();
+        let p = &mut *cache_pin;
         let id = p.pin_id;
         p.pin_id = 0;
         id

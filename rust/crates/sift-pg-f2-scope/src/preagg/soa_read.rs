@@ -301,7 +301,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
                 return true;
             }
             if !cells_out.is_null() {
-                *cells_out = raw_ptr.cast::<c_void>();
+                *cells_out = raw_ptr.cast();
             } else if !raw_ptr.is_null() {
                 host_free_ptr(raw_ptr);
             }

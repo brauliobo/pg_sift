@@ -4,6 +4,7 @@ use crate::plan::hybrid::exec::{HybridChunkBuf, POINT_BATCH};
 use core::ffi::{c_char, c_int, c_void};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_par_derive::CColView;
+pub use sift_pg_agg_exec::abi::spec::{CSiftAggFoldCol, CSiftHybridScan};
 use sift_pg_bm25::eval_abi::CSiftPageMatch;
 use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValue};
 use std::collections::HashSet;
@@ -45,34 +46,7 @@ pub struct CSiftHybridStats {
 }
 pub use sift_pg_agg_abi::sys::hybrid_driver::CSiftHybridBatch;
 /// C-ABI mirror of `SiftHybridScan` (`src/core/store/ops.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftHybridScan {
-    pub heap: *mut sift_abi::HostRel,
-    pub index: *mut sift_abi::HostRel,
-    pub snap: *mut sift_abi::HostSnap,
-    pub keys: *mut c_void,
-    pub nkeys: c_int,
-    pub ext_preds: *const SiftColPred,
-    pub n_ext_preds: c_int,
-    pub leaves: *const c_int,
-    pub nleaves: c_int,
-    pub bridge: *const c_void,
-    pub granules_seen: *mut u64,
-    pub granules_skipped: *mut u64,
-    pub parts_skipped: *mut u64,
-    pub heap_decide: bool,
-    pub quals: *const c_void,
-}
 /// C-ABI mirror of `SiftAggFoldCol` (`src/agg/engine.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggFoldCol {
-    pub attno: c_int,
-    pub leaf: c_int,
-    pub cls: u32,
-    pub scale: c_int,
-}
 #[derive(Copy, Clone, Debug, Default)]
 pub struct HybridCol {
     pub kind: u8,
@@ -377,12 +351,14 @@ pub unsafe extern "C" fn hyb_state_drop(ptr: *mut c_void) {
         let _ = unsafe { Box::from_raw(ptr.cast::<RustHybState>()) };
     }
 }
-pub fn hyb_shell_ptrs(sh: *mut c_void) -> Result<(*mut RustHybState, [u64; 24]), SiftError> {
+pub fn hyb_shell_ptrs(
+    sh: *mut sift_abi::PgNode,
+) -> Result<(*mut RustHybState, [u64; 24]), SiftError> {
     let mut p = [0u64; 24];
     let rs = crate::plan::s1::hybrid::exec::shell_pointers(sh, p.as_mut_ptr().cast())?;
     Ok((rs.cast::<RustHybState>(), p))
 }
-pub fn hyb_state_ptr(sh: *mut c_void) -> Result<*mut RustHybState, SiftError> {
+pub fn hyb_state_ptr(sh: *mut sift_abi::PgNode) -> Result<*mut RustHybState, SiftError> {
     let (ptr, _) = hyb_shell_ptrs(sh)?;
     if ptr.is_null() {
         return Err(SiftError::invalid("sift: hybrid state not initialized"));
@@ -390,8 +366,8 @@ pub fn hyb_state_ptr(sh: *mut c_void) -> Result<*mut RustHybState, SiftError> {
     Ok(ptr)
 }
 pub fn hyb_state_attach(
-    sh: *mut c_void,
-    estate: *mut c_void,
+    sh: *mut sift_abi::PgNode,
+    estate: *mut sift_abi::PgNode,
 ) -> Result<(*mut RustHybState, [u64; 24]), SiftError> {
     let (_, p) = hyb_shell_ptrs(sh)?;
     let mut st = Box::new(RustHybState::default());
@@ -416,7 +392,7 @@ pub fn hyb_state_attach(
     )?;
     Ok((raw, p))
 }
-pub fn hyb_state_detach(sh: *mut c_void) -> Result<(), SiftError> {
+pub fn hyb_state_detach(sh: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let _ = crate::plan::s1::hybrid::exec::attach_state(
         sh,
         core::ptr::null_mut(),
@@ -434,7 +410,7 @@ pub fn hyb_pm_ptr(ptr: &RustHybState) -> *mut CSiftPageMatch {
     ptr.pm_ptr as usize as *mut CSiftPageMatch
 }
 pub fn hyb_run_stats(run: u64) -> Result<CSiftHybridStats, SiftError> {
-    let p = crate::plan::s1::hybrid::exec::hybrid_stats(run as usize as *mut c_void)?
+    let p = crate::plan::s1::hybrid::exec::hybrid_stats(run as usize as *mut sift_abi::PgNode)?
         .cast::<CSiftHybridStats>();
     Ok(unsafe { *p })
 }
@@ -445,7 +421,7 @@ pub fn hyb_plan_recheck_needed(plan: u64) -> bool {
     unsafe { hooks::sift_plan_recheck_needed(plan as usize as *const _) }
 }
 pub fn hyb_explain_text(
-    es: *mut c_void,
+    es: *mut sift_abi::PgNode,
     label: &core::ffi::CStr,
     val: *const c_char,
 ) -> Result<(), SiftError> {
@@ -457,24 +433,24 @@ pub fn hyb_explain_text(
     Ok(())
 }
 pub fn hyb_explain_int(
-    es: *mut c_void,
+    es: *mut sift_abi::PgNode,
     label: &core::ffi::CStr,
     unit: Option<&core::ffi::CStr>,
     val: i64,
 ) -> Result<(), SiftError> {
-    let up = unit.map_or(core::ptr::null_mut::<c_void>(), |u| {
+    let up = unit.map_or(core::ptr::null_mut::<sift_abi::PgNode>(), |u| {
         u.as_ptr().cast_mut().cast()
     });
     let _ = crate::plan::s1::hybrid::exec::join_exec(
         es,
         label.as_ptr().cast_mut().cast(),
         val as u64,
-        up,
+        up.cast(),
     )?;
     Ok(())
 }
 pub fn hyb_explain_bool(
-    es: *mut c_void,
+    es: *mut sift_abi::PgNode,
     label: &core::ffi::CStr,
     val: bool,
 ) -> Result<(), SiftError> {
@@ -486,7 +462,7 @@ pub fn hyb_explain_bool(
     Ok(())
 }
 #[inline]
-pub fn hyb_plan_docs(plan: *mut c_void) -> Result<f64, SiftError> {
+pub fn hyb_plan_docs(plan: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
     if plan.is_null() {
         return Ok(0.0);
     }
@@ -496,7 +472,7 @@ pub fn hyb_plan_docs(plan: *mut c_void) -> Result<f64, SiftError> {
 }
 #[inline]
 pub fn hyb_set_host_quals(
-    sh: *mut c_void,
+    sh: *mut sift_abi::PgNode,
     host: u32,
     is_table: bool,
     exact_quals: bool,
@@ -515,7 +491,7 @@ pub fn hyb_or_taken_max(work_mem_kb: i64) -> usize {
     (bytes / 16).clamp(1024, 1 << 24) as usize
 }
 pub fn hyb_start_or_tail(
-    sh: *mut c_void,
+    sh: *mut sift_abi::PgNode,
     ptr: *mut RustHybState,
     or_col_empty: bool,
     for_agg: bool,
@@ -535,7 +511,7 @@ pub fn hyb_start_or_tail(
                 (*ptr).agg_it = (it) as usize as u64;
                 (*ptr).agg_pm_word = sift_planner::hybrid_scan::SIFT_OFFMASK_WORDS as i32;
             } else {
-                (*hyb_matches_ptr(&*ptr)).it = it;
+                (*hyb_matches_ptr(&*ptr)).it = it.cast();
             }
         }
         Ok(())

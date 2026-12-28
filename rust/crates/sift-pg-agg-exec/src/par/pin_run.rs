@@ -21,15 +21,12 @@ use crate::group::rec::{
     CSiftAggAccIn, CSiftAggStrIn, sift_agg_group_bulk_begin, sift_agg_group_bulk_end,
 };
 use crate::host::{
-    par_arena_full, par_serial, sift_rs_par_cmp_commute, sift_rs_pin_arenas_fit,
-    sift_rs_pin_fit_threads,
-};
-use crate::host::{sift_agg_cmp_op_of, sift_par_pool_threads};
-use crate::host::{
-    sift_mem_allocset_create, sift_par_arenas_create, sift_par_run, sift_pin_win_end,
+    par_arena_full, par_serial, sift_agg_cmp_op_of, sift_mem_allocset_create,
+    sift_par_arenas_create, sift_par_pool_threads, sift_par_run, sift_pin_win_end,
     sift_pin_win_feed, sift_pin_win_items, sift_pin_win_new, sift_pin_win_refused,
     sift_pin_win_release, sift_pin_win_replay, sift_pin_win_rows, sift_pin_win_slot,
-    sift_text_qual_holds, sift_text_qual_of,
+    sift_rs_par_cmp_commute, sift_rs_pin_arenas_fit, sift_rs_pin_fit_threads, sift_text_qual_holds,
+    sift_text_qual_of,
 };
 use crate::par::derive::{CColView, CParLoad, CSiftStrRef};
 use crate::par::exec_bridges::{SiftRsParApplyIntQualArgs, sift_rs_par_apply_int_qual};
@@ -50,11 +47,11 @@ use crate::pg::externs::pfree;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::handles::SiftPinWin;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::zero::FromZeros;
 /* ---- 4. SiftAggPinRun ---- */
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -92,7 +89,14 @@ unsafe extern "C" fn pin_fill_cb(
     unsafe {
         let r = &mut *a.cast::<CSiftAggPinRun>();
         let fill_fn = r.d.fill.unwrap_or_else(|| unreachable!());
-        if !fill_fn(r.d.arg, w, sift_pin_win_slot(r.win, lo), sc, o, e) {
+        if !fill_fn(
+            r.d.arg,
+            w,
+            sift_pin_win_slot(r.win.cast(), lo).cast(),
+            sc,
+            o,
+            e,
+        ) {
             return false;
         }
         r.w[w as usize].rows += u64::from((*o).n);
@@ -102,13 +106,13 @@ unsafe extern "C" fn pin_fill_cb(
 unsafe extern "C" fn pop_feed(v: *mut c_void, it: u32) -> bool {
     unsafe {
         let r = &mut *v.cast::<CSiftAggPinRun>();
-        let f = sift_pin_win_feed(r.win, it, it);
+        let f = sift_pin_win_feed(r.win.cast(), it, it);
         r.fed += u32::from(f);
         f
     }
 }
 unsafe extern "C" fn pop_rel(v: *mut c_void, it: u32) {
-    unsafe { sift_pin_win_release((*v.cast::<CSiftAggPinRun>()).win, it) };
+    unsafe { sift_pin_win_release((*v.cast::<CSiftAggPinRun>()).win.cast(), it) };
 }
 unsafe extern "C" fn pop_fb(v: *mut c_void, it: u32) {
     unsafe {
@@ -188,12 +192,12 @@ unsafe extern "C" fn pop_ovf(v: *mut c_void, l: *const c_void, n: u32) {
     }
 }
 static PIN_OPS: CSiftParOps = CSiftParOps {
-    feed_slot: pop_feed as *const c_void,
-    release_slot: pop_rel as *const c_void,
+    feed_slot: (pop_feed as *const u8).cast(),
+    release_slot: (pop_rel as *const u8).cast(),
     may_feed: ptr::null(),
     release_emits: false,
     _pad: [0; 7],
-    fallback_item: pop_fb as *const c_void,
+    fallback_item: (pop_fb as *const u8).cast(),
     phase1: Some(pop_p1),
     prepare: Some(pop_prep),
     seal: Some(pop_seal),
@@ -220,7 +224,7 @@ pub unsafe fn pinrun_new_inner(
         (*r).spec = spec;
         (*r).stats = st;
         (*r).index = idx;
-        (*r).win = c_try(|| {
+        (*r).win = (c_try(|| {
             sift_pin_win_new(
                 idx,
                 snap,
@@ -230,16 +234,17 @@ pub unsafe fn pinrun_new_inner(
                 ok,
                 parg,
             )
-        })?;
+        })?)
+        .cast();
         Ok(r)
     }
 }
-pub unsafe extern "C" fn sift_agg_pinrun_window(r: *mut CSiftAggPinRun) -> *mut c_void {
-    unsafe { (*r).win }
+pub unsafe extern "C" fn sift_agg_pinrun_window(r: *mut CSiftAggPinRun) -> *mut SiftPinWin {
+    unsafe { (*r).win.cast() }
 }
 fn pin_replay_from(r: &mut CSiftAggPinRun, first: u32) -> Result<(), SiftError> {
     unsafe {
-        let items = sift_pin_win_items(r.win);
+        let items = sift_pin_win_items(r.win.cast());
         for i in first..items {
             let win = r.win;
             c_try(|| sift_pin_win_replay(win, i))?;
@@ -250,7 +255,7 @@ fn pin_replay_from(r: &mut CSiftAggPinRun, first: u32) -> Result<(), SiftError> 
 pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
     unsafe {
         pwt_pg_entry(|| {
-            let items = sift_pin_win_items((*r).win);
+            let items = sift_pin_win_items((*r).win.cast());
             let mt = sift_par_pool_threads().min((items.max(1)) as i32);
             let nt = sift_rs_pin_fit_threads((*r).d.scratch_bytes, mt);
             let (mut state, mut sink) = (0usize, 0usize);
@@ -262,7 +267,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                         &format!(
                             "sift agg {}: no granule handed over ({} refused)",
                             name,
-                            sift_pin_win_refused((*r).win)
+                            sift_pin_win_refused((*r).win.cast())
                         ),
                     )?;
                 } else if nt < 2
@@ -298,7 +303,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                     let setup_res = (|| -> Result<(*mut CSiftParArenas, bool), SiftError> {
                         let ar = c_try(|| {
                             sift_par_arenas_create(
-                                cx,
+                                cx.cast(),
                                 nt as u32,
                                 (*r).d.scratch_bytes,
                                 state,
@@ -320,7 +325,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                             overflow: None,
                             arg: r.cast(),
                         };
-                        let mut err: CSiftErr = FromZeros::new_zeroed();
+                        let mut err: CSiftErr = core::mem::zeroed();
                         (*r).grp = sift_par_group_create(
                             ar,
                             &raw const (*r).d.gs,
@@ -328,7 +333,8 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                             sift_pin_win_rows((*r).win),
                             &raw const hk,
                             &raw mut err,
-                        );
+                        )
+                        .cast();
                         if (*r).grp.is_null() {
                             return Ok((ar.cast(), false));
                         }
@@ -412,7 +418,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                 Ok(())
             })();
             let win = (*r).win;
-            let _ = c_try(|| sift_pin_win_end(win));
+            let _ = c_try(|| sift_pin_win_end(win.cast()));
             let _ = c_try(|| pfree(r.cast()));
             body_res
         });
@@ -430,7 +436,7 @@ pub unsafe fn sift_agg_pin_fold_row(
     unsafe {
         pwt_pg_entry(|| {
             let naggs = (*spec).naggs as usize;
-            let mut acc: [CSiftAggAccIn; SIFT_PAR_WORD_AGGS] = FromZeros::new_zeroed();
+            let mut acc: [CSiftAggAccIn; SIFT_PAR_WORD_AGGS] = core::mem::zeroed();
             let mut kinds = [0u32; SIFT_PAR_WORD_AGGS];
             for j in 0..naggs {
                 kinds[j] = (*(*spec).agg.add(j)).kind;
@@ -462,7 +468,7 @@ pub unsafe fn sift_agg_pin_fold_words(
 ) {
     unsafe {
         let mut key = [0i64; SIFT_AGG_MAX_KEYS];
-        let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] = FromZeros::new_zeroed();
+        let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] = core::mem::zeroed();
         let nl = sift_rs_par_pin_fold_word_keys(
             (*sh).nk,
             (*sh).gs.strs,
@@ -474,6 +480,7 @@ pub unsafe fn sift_agg_pin_fold_words(
         sift_agg_pin_fold_row(g, spec, row, key.as_ptr(), str_in.as_ptr(), nl, sh);
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_pin_begin(
     sp: *const CSiftAggSpec,
     g: *mut CSiftAggGroup,
@@ -483,7 +490,7 @@ pub unsafe extern "C" fn sift_agg_pin_begin(
     snap: *mut sift_abi::HostSnap,
     ok: *const c_void,
     parg: *mut c_void,
-    pipe: *const c_void,
+    pipe: *const sift_abi::handles::SiftAggPipe,
     cols: *const CSiftAggPinCol,
     nc: c_int,
 ) -> *mut CSiftAggPinRun {
@@ -498,9 +505,9 @@ pub unsafe extern "C" fn sift_agg_pin_begin(
                 stats: st,
                 idx,
                 snap,
-                ok,
-                parg,
-                pipe,
+                ok: ok.cast(),
+                parg: parg.cast(),
+                pipe: pipe.cast(),
                 cols,
                 nc,
             })
@@ -512,8 +519,8 @@ pub unsafe extern "C" fn sift_agg_pin_begin(
                 first,
                 idx,
                 snap,
-                ok,
-                parg,
+                ok: ok.cast(),
+                parg: parg.cast(),
             })
         }
     }
@@ -534,7 +541,7 @@ pub unsafe fn par_quals_of(
             if !(*sp).is_table || (*sp).vqual_prune_n != nq {
                 return Ok(false);
             }
-            let mut tmp: CParQual = FromZeros::new_zeroed();
+            let mut tmp: CParQual = core::mem::zeroed();
             for idx in 0..nq {
                 let cl = list_nth_ptr((*sp).vqual.cast(), idx);
                 let q = if !quals.is_null() {
@@ -545,13 +552,13 @@ pub unsafe fn par_quals_of(
                 let mut v_ptr: *const c_void = ptr::null();
                 if c_try(|| {
                     sift_text_qual_of(
-                        cl,
+                        cl.cast(),
                         SIFT_AGG_BQ_RELID,
                         (*q).text.as_mut_ptr().cast(),
                         (&raw mut v_ptr).cast(),
                     )
                 })? {
-                    let vf = node_fields(0, v_ptr)?;
+                    let vf = node_fields(0, v_ptr.cast())?;
                     let vatt = vf[1] as i64 as i16;
                     if vatt <= 0 || vatt >= SIFT_AGG_IXPR_VATT {
                         return Ok(false);

@@ -20,6 +20,7 @@ use crate::shared::CSiftVec;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::handles::{PlanState, SiftAggSpec, SiftTwoCoverage, TwoFold, TwoHash};
 use sift_abi::{HostMemCtx, PgExprContext, PgList, SiftErrBuf, SiftStatus};
 unsafe fn ts_finish_fact_cb(arg: *mut c_void) {
     unsafe { (*arg.cast::<StreamFoldState>()).finish_fact() };
@@ -237,16 +238,14 @@ unsafe fn ts_setup_par_cb(
                 return false;
             }
         }
-        let op_ptr = match f.outer_plan.as_ref() {
-            Some(op) => {
-                (op as *const crate::f2::scope::unnest::two_plan::StreamOuterPlan).cast::<c_void>()
-            }
+        let op_ptr: *const u8 = match f.outer_plan.as_ref() {
+            Some(op) => (op as *const crate::f2::scope::unnest::two_plan::StreamOuterPlan).cast(),
             None => ptr::null(),
         };
         let has_outer = !op_ptr.is_null();
         if allow_par {
             let st = sift_rs_two_stream_par_new(SiftRsTwoStreamParNewArgs {
-                plan: f.plan,
+                plan: f.plan.cast(),
                 codes: f.codes,
                 coded: f.coded,
                 serial_cb: ts_serial_cb,
@@ -256,7 +255,7 @@ unsafe fn ts_setup_par_cb(
                 arg,
                 rejected_ptr: &raw mut f.rejected,
                 fold: f.fold,
-                outer_plan: op_ptr,
+                outer_plan: op_ptr.cast(),
                 out_par: &mut f.par,
                 err: f.err,
             });
@@ -266,13 +265,13 @@ unsafe fn ts_setup_par_cb(
             }
         }
         if f.par.is_null() && has_outer {
-            let obytes = sift_two_stream_outer_size(op_ptr) as u64;
+            let obytes = sift_two_stream_outer_size(op_ptr.cast()) as u64;
             if f.cell_bytes + obytes <= f.budget {
-                f.outer = sift_two_stream_outer_new(op_ptr, 0);
+                f.outer = sift_two_stream_outer_new(op_ptr.cast(), 0);
                 f.cell_bytes += obytes;
                 let mut pinfo = CStreamParPlanInfo::default();
                 two_par_plan_info(f.plan.cast(), op_ptr.cast(), &mut pinfo);
-                let st = pg_two_par_fold_partials(f.fold, pinfo.outer_disjoint, f.err);
+                let st = pg_two_par_fold_partials(f.fold.cast(), pinfo.outer_disjoint, f.err);
                 if st != SiftStatus::Ok {
                     f.cb_status = st;
                     return false;
@@ -402,7 +401,7 @@ unsafe fn stream_scan_entry(
             err,
             cb_status: SiftStatus::Ok,
         });
-        let ctx_ptr = (&raw mut *state).cast::<c_void>();
+        let ctx_ptr = (&raw mut *state).cast();
         crate::try_status!(ts_scan_driver(TsScanDriverArgs {
             plan_raw: plan.cast(),
             fold,
@@ -431,47 +430,47 @@ unsafe fn stream_scan_entry(
 pub unsafe extern "C" fn sift_rs_two_stream_can_add(
     arms: *mut PgList,
     id_attnos: *mut PgList,
-    cand: *mut c_void,
+    cand: *mut PlanState,
     cand_id: i32,
     cx: *mut HostMemCtx,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { ts_can_add_inner(arms, id_attnos, cand, cand_id, cx, ok_out, &mut *err) }
+    unsafe { ts_can_add_inner(arms, id_attnos, cand.cast(), cand_id, cx, ok_out, &mut *err) }
 }
 pub unsafe extern "C" fn sift_rs_two_stream_cov(
-    spec: *const c_void,
-    inputs: *mut c_void,
+    spec: *const SiftAggSpec,
+    inputs: *mut sift_abi::PgList,
     arms: *mut PgList,
     id_attnos: *mut PgList,
-    dim: *mut c_void,
-    spine: *mut c_void,
+    dim: *mut sift_abi::PgList,
+    spine: *mut PlanState,
     fold_cx: *mut PgExprContext,
     hash_cx: *mut PgExprContext,
     cx: *mut HostMemCtx,
-    desc: *mut c_void,
-    shared_hash: *mut c_void,
-    existing_fold: *mut c_void,
-    cov: *const c_void,
+    desc: *mut sift_abi::PgTupleDesc,
+    shared_hash: *mut TwoHash,
+    existing_fold: *mut TwoFold,
+    cov: *const SiftTwoCoverage,
     streamed: *mut i32,
     fold_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         ts_cov_inner(TsCovInnerArgs {
-            spec,
-            inputs,
+            spec: spec.cast(),
+            inputs: inputs.cast(),
             arms,
             id_attnos,
-            dim,
-            spine,
+            dim: dim.cast(),
+            spine: spine.cast(),
             fold_cx,
             hash_cx,
             cx,
-            desc,
-            shared_hash,
-            existing_fold,
-            cov,
+            desc: desc.cast(),
+            shared_hash: shared_hash.cast(),
+            existing_fold: existing_fold.cast(),
+            cov: cov.cast(),
             streamed,
             scan_fn: stream_scan_entry,
             fold_out,

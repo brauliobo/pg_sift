@@ -38,7 +38,7 @@ unsafe fn push_sec(
     secs: *mut CCrcSecInput,
     nsec_inout: &mut c_int,
     tag: u16,
-    data: *const c_void,
+    data: *const u8,
     len: u64,
 ) {
     unsafe {
@@ -83,7 +83,7 @@ pub struct CSiftKeyMarks {
 pub struct CSiftHybridIn {
     pub d: CSiftPartDesc,
     pub part: *mut sift_pg_col::host::types::CSiftPart,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub dir: *mut CGranuleDesc,
     pub ngranules: u32,
     pub _pad0: u32,
@@ -619,13 +619,13 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
             let marks_len = wire.len() as u64;
             let checked = sift_key_marks_sound(marks_ptr.cast(), marks_len, km_spec.cast(), ng);
             if !checked.is_null() {
-                let aux_b = sift_key_marks_aux_bytes(checked, marks_len);
+                let aux_b = sift_key_marks_aux_bytes(checked.cast(), marks_len);
                 if sift_aux_marks(&mut aux, aux_b) {
                     push_sec(
                         secs,
                         &mut *(nsec_inout),
                         SiftSectionTag::SecKeyMarks as u16,
-                        checked,
+                        checked.cast(),
                         marks_len,
                     );
                     *ext_flags_inout |= 1 << 1;
@@ -656,7 +656,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
                     secs,
                     &mut *(nsec_inout),
                     SiftSectionTag::SecMergeableStats as u16,
-                    merged,
+                    merged.cast(),
                     mlen,
                 );
             }

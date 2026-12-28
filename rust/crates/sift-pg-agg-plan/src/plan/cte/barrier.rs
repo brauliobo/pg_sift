@@ -33,7 +33,7 @@ impl CteBarrierHost for PgCteHost {
     }
     fn op_info(&mut self, expr: PgPtr) -> Result<BarrierOpInfo, SiftError> {
         let p = expr.raw.cast::<c_void>();
-        let is_sa = node_tags(p).1 == NK_SAOP;
+        let is_sa = node_tags(p.cast()).1 == NK_SAOP;
         let opno = fd_get(
             p,
             if is_sa {
@@ -49,7 +49,7 @@ impl CteBarrierHost for PgCteHost {
             } else {
                 FD_OPER_ARGS
             },
-        ) as usize as *mut c_void;
+        ) as usize as *mut sift_abi::PgNode;
         if p_list_len(args) != 2 {
             return Ok(BarrierOpInfo::default());
         }
@@ -67,7 +67,7 @@ impl CteBarrierHost for PgCteHost {
         let (mut rhs_elem_valid, mut same_elem_type, mut rhs_array_nonempty) =
             (false, false, false);
         if u1_const && !u1_null && is_sa {
-            let ci = pg::constant_value(u1.cast::<c_void>(), 2)?;
+            let ci = pg::constant_value(u1.cast::<c_void>().cast(), 2)?;
             let et = ci.value as u32;
             if et != 0 {
                 rhs_elem_valid = true;
@@ -100,11 +100,13 @@ impl CteBarrierHost for PgCteHost {
     fn expr_flags(&mut self, expr: PgPtr) -> Result<u32, SiftError> {
         let p = expr.raw;
         let has_const = walk_expr((p) as usize as u64, false, &mut |n| {
-            Ok(if node_tags(n as usize as *mut c_void).1 == NK_CONST {
-                WalkCtrl::Stop
-            } else {
-                WalkCtrl::Recurse
-            })
+            Ok(
+                if node_tags(n as usize as *mut sift_abi::PgNode).1 == NK_CONST {
+                    WalkCtrl::Stop
+                } else {
+                    WalkCtrl::Recurse
+                },
+            )
         })?;
         let mut f = 0u32;
         if pg_contain_volatile(expr)? {
@@ -135,7 +137,7 @@ impl CteBarrierHost for PgCteHost {
     }
     fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = expressions::pull_vars(expr)?.raw.cast::<c_void>();
-        Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
+        Ok(p_list_vec(lp.cast()).into_iter().map(pg_ptr).collect())
     }
     fn quals_ec_safe_seen(
         &mut self,
@@ -144,17 +146,17 @@ impl CteBarrierHost for PgCteHost {
         seen: &mut Vec<PgPtr>,
     ) -> Result<bool, SiftError> {
         let in_l = pg_list_from(seen.iter().copied())?.raw.cast::<c_void>();
-        let (ok, new_l) = run_quals_ec_safe_seen_rs(clause.raw.cast(), flags, in_l)?;
-        *seen = p_list_vec(new_l as usize as *mut c_void)
+        let (ok, new_l) = run_quals_ec_safe_seen_rs(clause.raw.cast(), flags, in_l.cast())?;
+        *seen = p_list_vec(new_l as usize as *mut sift_abi::PgNode)
             .into_iter()
             .map(pg_ptr)
             .collect();
-        p_list_free(new_l as usize as *mut c_void);
+        p_list_free(new_l as usize as *mut sift_abi::PgNode);
         Ok(ok)
     }
     fn quals_ec_safe(&mut self, quals: PgPtr, flags: u8) -> Result<bool, SiftError> {
         let (ok, new_l) = run_quals_ec_safe_seen_rs(quals.raw.cast(), flags, ptr::null_mut())?;
-        p_list_free(new_l as usize as *mut c_void);
+        p_list_free(new_l as usize as *mut sift_abi::PgNode);
         Ok(ok)
     }
     fn nulltest_info(&self, nt: PgPtr) -> (bool, PgPtr) {

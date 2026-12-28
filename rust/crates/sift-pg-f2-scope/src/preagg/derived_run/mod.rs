@@ -12,7 +12,6 @@ use crate::host::{
     sift_f2_step_budget, sift_maint_page_write_cost, sift_maint_step_can_write_est,
     sift_maint_step_spent,
 };
-use sift_pg_base::zero::FromZeros;
 pub(crate) mod shims;
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::c::sift_host_free;
@@ -25,12 +24,10 @@ use crate::f2::preagg::part::{
     u64set_free as sift_u64set_free, u64set_init as sift_u64set_init,
 };
 use crate::host::{
-    host_alloc_bytes, sift_part_section, sift_uncommitted_guard_abort_quiet,
-    sift_uncommitted_guard_disarm, sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
-};
-use crate::host::{
-    sift_colz_cctx_release, sift_dv_granule, sift_horizon_read_unguard, sift_mem_budget_bytes,
-    sift_mem_trim_os, sift_mem_used, sift_worker_paced,
+    host_alloc_bytes, sift_colz_cctx_release, sift_dv_granule, sift_horizon_read_unguard,
+    sift_mem_budget_bytes, sift_mem_trim_os, sift_mem_used, sift_part_section,
+    sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_disarm,
+    sift_uncommitted_guard_finish, sift_uncommitted_guard_init, sift_worker_paced,
 };
 use crate::preagg::api::abi::{
     CColMetaPageData, CDerivedBase, CDerivedOps, CDerivedPredicate, CPart, CPreaggIndexSpec,
@@ -56,11 +53,11 @@ use crate::preagg::distinct::SiftDictEnc;
 use crate::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_list_open};
 use crate::shared::{CPreaggGran, SiftPartDesc};
 use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
+use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 const SKIP_HELD_SNAPSHOT: c_int = 12;
-const SKIP_OLTP_PRESSURE: c_int = sift_pg_base::abi::consts::SIFT_SKIP_PACER_OLTP as i32;
+const SKIP_OLTP_PRESSURE: c_int = sift_pg_base::abi::consts::SIFT_SKIP_PACER_OLTP as c_int;
 #[derive(Copy, Clone)]
 struct CDerivedTailPart {
     stream: *const SiftExtentC,
@@ -96,7 +93,6 @@ struct CPartEntry {
     part_id: u64,
     _rest: [u8; 184],
 }
-sift_pg_base::from_zeros!(CPartEntry);
 const _: () = assert!(size_of::<CPartEntry>() == 192);
 #[repr(C)]
 pub(crate) struct DvPredState {
@@ -126,7 +122,7 @@ use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
 use crate::f2::preagg::common::{MemoryContextDelete, bms_is_member, bms_next_member};
 #[inline]
 unsafe fn sift_manifest_read_parts(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     entry: *const CPartEntry,
     np: *mut c_int,
 ) -> *mut SiftPartDesc {
@@ -176,7 +172,7 @@ pub(crate) unsafe fn sift_host_derived_ops_prepare(
     ops: *const CDerivedOps,
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const u8,
 ) -> *mut crate::preagg::api::abi::CPreaggIndexSpec {
     unsafe {
         let f = (*ops).prepare.unwrap_unchecked();
@@ -212,7 +208,7 @@ pub(crate) unsafe fn sift_host_derived_ops_reuse_part(
 pub(crate) unsafe fn sift_host_derived_ops_check_source(
     ops: *const CDerivedOps,
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const u8,
     r: *const SiftDerivedRecord,
     v: *mut c_void,
 ) -> bool {
@@ -239,14 +235,14 @@ pub(crate) unsafe fn sift_host_derived_ops_reuse_check(
 #[inline]
 pub(crate) unsafe fn sift_host_derived_ops_refresh_needed(
     ops: *const CDerivedOps,
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     prev: *const SiftDerivedLedger,
     for_refresh: bool,
 ) -> bool {
     unsafe {
         match (*ops).refresh_needed {
-            Some(f) => f(base_rel, index.cast(), prev, for_refresh),
+            Some(f) => f(base_rel.cast(), index.cast(), prev, for_refresh),
             None => false,
         }
     }
@@ -255,11 +251,11 @@ pub(crate) struct SiftHostDerivedOpsCallBuildArgs {
     pub(crate) ops: *const CDerivedOps,
     pub(crate) heap: *mut sift_abi::HostRel,
     pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base: *const c_void,
+    pub(crate) base: *const u8,
     pub(crate) old: *const SiftDerivedLedger,
-    pub(crate) plan: *const c_void,
+    pub(crate) plan: *const sift_abi::handles::Plan,
     pub(crate) build: *mut c_void,
-    pub(crate) info: *const c_void,
+    pub(crate) info: *const sift_abi::PgIndexInfo,
     pub(crate) cap: u64,
 }
 #[inline]
@@ -278,14 +274,23 @@ pub(crate) unsafe fn sift_host_derived_ops_call_build(
 ) -> c_int {
     unsafe {
         let f = (*ops).build.unwrap_unchecked();
-        f(heap.cast(), index.cast(), base, old, plan, build, info, cap)
+        f(
+            heap.cast(),
+            index.cast(),
+            base.cast(),
+            old,
+            plan.cast(),
+            build,
+            info.cast(),
+            cap,
+        )
     }
 }
 pub(crate) struct SiftHostDerivedOpsMergeOrBuildArgs {
     pub(crate) ops: *const CDerivedOps,
     pub(crate) heap: *mut sift_abi::HostRel,
     pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base: *const c_void,
+    pub(crate) base: *const u8,
     pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     pub(crate) s: *const SiftDerivedSourcePart,
     pub(crate) previous: *const SiftDerivedLedger,
@@ -336,7 +341,7 @@ pub(crate) struct SiftHostDerivedOpsBuildOrMergeOneArgs {
     pub(crate) ops: *const CDerivedOps,
     pub(crate) heap: *mut sift_abi::HostRel,
     pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base: *const c_void,
+    pub(crate) base: *const u8,
     pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     pub(crate) s: *const SiftDerivedSourcePart,
     pub(crate) previous: *const SiftDerivedLedger,
@@ -442,7 +447,7 @@ pub(crate) unsafe fn sift_host_derived_build_guard_catch_finish(
 }
 /* ---- 2. Misc direct wrappers & U64Set helpers ---- */
 #[inline]
-pub(crate) unsafe fn sift_host_derived_mem_used(mem: *mut c_void) {
+pub(crate) unsafe fn sift_host_derived_mem_used(mem: *mut u8) {
     unsafe {
         let _ = sift_mem_used(mem.cast());
     }
@@ -474,25 +479,25 @@ pub(crate) unsafe fn sift_host_derived_base_rel(base: *const CDerivedBase) -> *m
     unsafe { (*base).rel.cast() }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_base_has_rel(base: *const c_void) -> bool {
+pub(crate) unsafe fn sift_host_derived_base_has_rel(base: *const u8) -> bool {
     unsafe { !sift_host_derived_base_rel(base.cast()).is_null() }
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_identity(
-    base: *const c_void,
+    base: *const u8,
     index: *mut sift_abi::HostRel,
     out: &mut SiftDerivedLinkHeader,
 ) {
-    unsafe { *out = sift_derived_identity(base, index) }
+    unsafe { *out = sift_derived_identity(base.cast(), index) }
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_bound(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     out_buf: *mut CDerivedBase,
 ) {
-    unsafe { *out_buf = sift_derived_bound(heap, index, base.cast()) }
+    unsafe { *out_buf = sift_derived_bound(heap, index, base) }
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_bind_open(
@@ -509,11 +514,11 @@ pub(crate) unsafe fn sift_host_derived_bind_open(
 #[inline]
 pub(crate) unsafe fn sift_host_derived_bind_cleanup(
     heap: *mut sift_abi::HostRel,
-    base_buf: *mut c_void,
+    base_buf: *mut CDerivedBase,
 ) {
     unsafe {
-        sift_derived_base_close(base_buf, heap);
-        let b = &*base_buf.cast::<CDerivedBase>();
+        sift_derived_base_close(base_buf.cast(), heap);
+        let b = &*base_buf;
         if !b.leaf.is_null() {
             sift_host_free(b.leaf);
         }
@@ -637,20 +642,20 @@ pub(crate) unsafe fn sift_host_derived_u64set_add_seen(
     }
 }
 pub(crate) unsafe fn sift_host_derived_u64set_new_retain(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     pending: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        let retain = host_alloc_bytes(1080, false).cast::<c_void>();
+        let retain = host_alloc_bytes(1080, false).cast::<u8>();
         sift_u64set_init(retain.cast(), 0);
-        sift_spool_rewind(pending);
-        let len = sift_spool_len(pending);
+        sift_spool_rewind(pending.cast());
+        let len = sift_spool_len(pending.cast());
         let mut d = 0u64;
         let step = size_of::<SiftDerivedSourcePart>() as u64;
         while d < len {
-            let mut source = <SiftDerivedSourcePart as FromZeros>::new_zeroed();
+            let mut source = MaybeUninit::<SiftDerivedSourcePart>::zeroed().assume_init();
             sift_spool_read(
-                pending,
+                pending.cast(),
                 (&raw mut source).cast(),
                 size_of::<SiftDerivedSourcePart>(),
             );
@@ -659,8 +664,8 @@ pub(crate) unsafe fn sift_host_derived_u64set_new_retain(
                 c"sift retain lineage".as_ptr(),
             );
             let old = MemoryContextSwitchTo(tmp.cast());
-            let part = sift_part_open_desc(base_rel.cast(), &source.part, source.part_id);
-            sift_compact_lineage_source_gens(base_rel.cast(), part, retain);
+            let part = sift_part_open_desc(base_rel, &source.part, source.part_id);
+            sift_compact_lineage_source_gens(base_rel, part, retain.cast());
             MemoryContextSwitchTo(old);
             MemoryContextDelete(tmp.cast());
             d += step;
@@ -670,7 +675,7 @@ pub(crate) unsafe fn sift_host_derived_u64set_new_retain(
             sift_host_free(retain);
             return ptr::null_mut();
         }
-        retain
+        retain.cast()
     }
 }
 pub(crate) unsafe fn sift_host_derived_u64set_build_from_parts(
@@ -678,13 +683,13 @@ pub(crate) unsafe fn sift_host_derived_u64set_build_from_parts(
     nparts: c_int,
 ) -> *mut c_void {
     unsafe {
-        let set = host_alloc_bytes(1080, false).cast::<c_void>();
+        let set = host_alloc_bytes(1080, false).cast::<u8>();
         sift_u64set_init(set.cast(), (nparts.max(1)) as u64);
         for i in 0..(nparts as usize) {
             let p = (*parts.add(i)).cast::<CPart>();
             let _ = sift_u64set_add(set.cast(), (*p).hdr.part_gen);
         }
-        set
+        set.cast()
     }
 }
 pub(crate) unsafe fn sift_host_derived_u64set_from_array(
@@ -692,12 +697,12 @@ pub(crate) unsafe fn sift_host_derived_u64set_from_array(
     nkept: u32,
 ) -> *mut c_void {
     unsafe {
-        let set = host_alloc_bytes(1080, false).cast::<c_void>();
+        let set = host_alloc_bytes(1080, false).cast::<u8>();
         sift_u64set_init(set.cast(), u64::from(nkept.max(1)));
         for i in 0..(nkept as usize) {
             let _ = sift_u64set_add(set.cast(), *kept.add(i));
         }
-        set
+        set.cast()
     }
 }
 #[inline]

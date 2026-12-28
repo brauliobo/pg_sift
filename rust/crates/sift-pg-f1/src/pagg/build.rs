@@ -14,7 +14,7 @@ use crate::pagg::types::{
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::si_append;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::{ptr, slice};
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_DATE};
 use sift_abi::hash::SIFT_FIB64;
@@ -108,7 +108,7 @@ pub unsafe fn sift_cpagg_spec_keep(
             sp.dim[nd] = dim;
             nd += 1;
         }
-        sp.ndims = nd as i32;
+        sp.ndims = nd as c_int;
         let mut nr = 0usize;
         for r in 0..(sp.nrollups as usize) {
             let mut ru = sp.rollup[r];
@@ -122,7 +122,7 @@ pub unsafe fn sift_cpagg_spec_keep(
                 nr += 1;
             }
         }
-        sp.nrollups = nr as i32;
+        sp.nrollups = nr as c_int;
     }
 }
 pub(crate) fn group_rows(
@@ -587,8 +587,8 @@ pub unsafe fn sift_cpagg_cube(
     cols: *const SiftCPaggColC,
     nrows: u32,
     unit_bytes: usize,
-    out: *mut c_void,
-    eout: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
+    eout: *mut sift_abi::handles::StringInfoData,
 ) {
     unsafe {
         if s.is_null() || spec.is_null() || cols.is_null() || out.is_null() {
@@ -599,10 +599,10 @@ pub unsafe fn sift_cpagg_cube(
         let cslice = slice::from_raw_parts(cols, ncols);
         let (cube, elem) = build_cube_vecs(sr, sp, cslice, nrows, unit_bytes, !eout.is_null());
         if !cube.is_empty() {
-            let _ = si_append(out, &cube);
+            let _ = si_append(out.cast(), &cube);
         }
         if !eout.is_null() && !elem.is_empty() {
-            let _ = si_append(eout, &elem);
+            let _ = si_append(eout.cast(), &elem);
         }
     }
 }
@@ -772,8 +772,8 @@ pub struct SiftCpaggExceptsArgs {
     pub clen: u32,
     pub ecube: *const u8,
     pub elen: u32,
-    pub xcube: *mut c_void,
-    pub xecube: *mut c_void,
+    pub xcube: *mut sift_abi::handles::StringInfoData,
+    pub xecube: *mut sift_abi::handles::StringInfoData,
 }
 pub unsafe fn sift_cpagg_excepts(
     SiftCpaggExceptsArgs {
@@ -816,8 +816,8 @@ pub unsafe fn sift_cpagg_excepts(
         }) else {
             return false;
         };
-        let _ = si_append(xcube, &xb);
-        let _ = si_append(xecube, &xe);
+        let _ = si_append(xcube.cast(), &xb);
+        let _ = si_append(xecube.cast(), &xe);
         true
     }
 }

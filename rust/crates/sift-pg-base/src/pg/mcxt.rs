@@ -103,7 +103,7 @@ unsafe extern "C" {
         cx: *mut HostMemCtx,
         ptr: *mut c_void,
         drop: unsafe extern "C" fn(*mut c_void),
-        out: *mut *mut c_void,
+        out: *mut *mut sift_abi::handles::SiftRsOwned,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
@@ -111,7 +111,7 @@ pub unsafe fn register_owned_wrap(
     cx: *mut HostMemCtx,
     wrap: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::handles::SiftRsOwned, SiftError> {
     unsafe {
         let mut owned = core::ptr::null_mut();
         let result = crate::host_result!(sift_leaf_own(cx, wrap, drop_fn, &mut owned));
@@ -126,7 +126,7 @@ pub unsafe fn register_owned_wrap(
 pub unsafe fn pg_own_box<T>(
     cx: *mut HostMemCtx,
     val: T,
-) -> Result<(*mut T, *mut c_void), SiftError> {
+) -> Result<(*mut T, *mut sift_abi::handles::SiftRsOwned), SiftError> {
     unsafe extern "C" fn drop_box<T>(ptr: *mut c_void) {
         drop(unsafe { Box::from_raw(ptr.cast::<T>()) });
     }

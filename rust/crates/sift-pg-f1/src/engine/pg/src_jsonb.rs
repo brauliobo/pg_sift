@@ -25,12 +25,12 @@ use crate::root::scan_sample_exports::sift_rs_eng_init_batch_mask;
 use crate::shred::sift_like_dict;
 use crate::store_run::member::sift_rs_f1_member_value_leaf;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_abi::handles::SiftFilter;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
-use sift_pg_base::zero::FromZeros;
 unsafe fn tid_keeps_cb(arg: *mut c_void, tag: u64) -> bool {
     unsafe {
         let s = &mut *arg.cast::<SiftF1SrcC>();
@@ -50,7 +50,7 @@ unsafe fn tid_keeps_cb(arg: *mut c_void, tag: u64) -> bool {
         key >= s.tid_lo && key < s.tid_hi
     }
 }
-pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC) -> *const c_void {
+pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC) -> *const SiftFilter {
     let mut out = ptr::null();
     unsafe {
         pg_global::result(|| {
@@ -69,7 +69,7 @@ pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC) -> *const c
             Ok(())
         });
     }
-    out
+    out.cast()
 }
 pub unsafe extern "C" fn sift_f1_src_tid_narrow(
     s_p: *mut SiftF1SrcC,
@@ -188,7 +188,7 @@ pub unsafe extern "C" fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_in
             let idx = i as usize;
             let nw = nwords(s.unit.nrow);
             let t = SiftF1TypeTestC {
-                leaf: s.jleaf[idx].offset_from((*s.lay).leaf) as i32,
+                leaf: s.jleaf[idx].offset_from((*s.lay).leaf) as c_int,
                 types: SIFT_SRC_JT_PRESENT,
                 key: true,
                 rootless: s.jrootless[idx],
@@ -218,21 +218,21 @@ pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC, scan_p: *c
             s.ntypes = scan.ntypes;
             for t in 0..nt {
                 if s.types[t].key {
-                    let mut st: SiftSrcStatsC = FromZeros::new_zeroed();
+                    let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
                     let _rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: s.rels.rel, p3: ptr::from_mut(&mut st), b0: s.r#in.is_table).try_run()?;
                     s.types[t].rootless = st.rootless[s.types[t].leaf as usize] > 0.0;
                 }
             }
             let (mut i, mut attno) = (0, 0i16);
             while (s.ntexts as usize) < SIFT_F1_MAX_TEXT_TESTS {
-                let q = sift_agg_bq_text(scan.texts, &mut i, &mut attno);
+                let q = sift_agg_bq_text(scan.texts.cast(), &mut i, &mut attno);
                 if q.is_null() {
                     break;
                 }
                 for c in 0..s.r#in.ncols as usize {
                     let l = s.col_leaf[c];
                     if s.r#in.col[c].attno == attno
-                        && s.r#in.col[c].r#type == SVEC_STRVIEW as i32
+                        && s.r#in.col[c].r#type == SVEC_STRVIEW as c_int
                         && s.r#in.col[c].path.is_null()
                         && !l.is_null()
                     {
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC, scan_p: *c
                             let ti = s.ntexts as usize;
                             s.texts[ti] = SiftF1TextTestC {
                                 leaf: lr.id,
-                                q: q,
+                                q,
                                 dict: ptr::null(),
                                 pass: ptr::null_mut(),
                             };
@@ -270,7 +270,7 @@ fn text_op(q: &SiftTextQualC) -> c_int {
         SIFT_COL_CMP_PREFIX
     } else {
         SIFT_COL_CMP_SUFFIX
-    }) as i32
+    }) as c_int
 }
 pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
     let mut out = true;
@@ -386,50 +386,50 @@ unsafe fn jsonb_key_leaf_impl(
     relid: u32,
     is_table: bool,
     att: c_int,
-    path: *const c_void,
+    path: *const sift_abi::PgList,
 ) -> Result<c_int, SiftError> {
-    unsafe {
-        if !is_table {
-            let rk = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 2, u32s_0: relid)
-                .try_run()?;
-            if rk.u32s_1 != RELKIND_INDEX {
-                return Ok(-1);
-            }
+    if !is_table {
+        let rk = unsafe {
+            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 2, u32s_0: relid).try_run()?
+        };
+        if rk.u32s_1 != RELKIND_INDEX {
+            return Ok(-1);
         }
-        let res = with_f1_rel(relid, is_table, |rel| -> Result<c_int, SiftError> {
-            let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_table);
-            rlay.try_call()?;
-            let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();
-            if list_len(path.cast_mut().cast()) != 1 {
-                return Ok(-1);
-            }
-            for (i, l) in (sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize))
-                .iter()
-                .enumerate()
+    }
+    let res = with_f1_rel(relid, is_table, |rel| -> Result<c_int, SiftError> {
+        let mut rlay =
+            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_table);
+        unsafe { rlay.try_call()? };
+        let lay = unsafe { &*rlay.p3.cast::<SiftSrcLayoutC>() };
+        if unsafe { list_len(path.cast_mut().cast()) } != 1 {
+            return Ok(-1);
+        }
+        for (i, l) in unsafe { sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) }
+            .iter()
+            .enumerate()
+        {
+            if l.attno == att
+                && l.parent < 0
+                && l.kind == SCL_SCALAR
+                && !l.lossy
+                && l.name[0] != b'#' as c_char
+                && typed_leaf(l.typid)
             {
-                if l.attno == att
-                    && l.parent < 0
-                    && l.kind == SCL_SCALAR
-                    && !l.lossy
-                    && l.name[0] != b'#' as c_char
-                    && typed_leaf(l.typid)
-                {
-                    let req = pg::scan_equal(l.path, path.cast_mut())?;
-                    if req {
-                        return Ok(i as i32);
-                    }
+                let req = unsafe { pg::scan_equal(l.path.cast(), path.cast_mut().cast()) }?;
+                if req {
+                    return Ok(i as c_int);
                 }
             }
-            Ok(-1)
-        });
-        res
-    }
+        }
+        Ok(-1)
+    });
+    res
 }
 pub unsafe extern "C" fn sift_rs_f1_jb_key_leaf(
     relid: u32,
     is_t: bool,
     att: c_int,
-    path: *const c_void,
+    path: *const sift_abi::PgList,
 ) -> c_int {
     let mut out = -1;
     unsafe {
@@ -443,7 +443,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_key_leaf(
 pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(
     relid: u32,
     att: c_int,
-    path: *const c_void,
+    path: *const sift_abi::PgList,
 ) -> c_int {
     let mut out = -1;
     unsafe {
@@ -457,7 +457,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(
             let leaf_res = with_f1_rel(relid, is_t, |rel| -> Result<c_int, SiftError> {
                 let rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_t).try_run()?;
                 let mut leaf = -1;
-                sift_rs_f1_member_value_leaf(rlay.p3.cast(), att, path, &mut leaf)?;
+                sift_rs_f1_member_value_leaf(rlay.p3.cast(), att, path.cast(), &mut leaf)?;
                 Ok(leaf)
             });
             let leaf = leaf_res?;
@@ -475,7 +475,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
     relid: u32,
     is_t: bool,
     att: c_int,
-    path: *const c_void,
+    path: *const sift_abi::PgList,
 ) -> bool {
     let mut out = false;
     unsafe {
@@ -506,7 +506,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
                             }
                         }
                     } else {
-                        let req = pg::scan_equal(l.path, path.cast_mut())?;
+                        let req = pg::scan_equal(l.path.cast(), path.cast_mut().cast())?;
                         if req {
                             return Ok(true);
                         }

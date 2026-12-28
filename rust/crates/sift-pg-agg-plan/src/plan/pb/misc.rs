@@ -1,20 +1,22 @@
+use super::PB_TAG_AGGREF as TAG_AGGREF;
 use super::backend;
 use super::backend::query;
 use super::{
-    PB_TAG_AGGREF as TAG_AGGREF, TAG_SUBSCR, bms_membership, list_len, list_nth, node_tag,
-    pg_copy_object, pg_equal, pg_expr_walk, pg_lappend, pg_palloc,
+    TAG_SUBSCR, bms_membership, list_len, list_nth, node_tag, pg_copy_object, pg_equal,
+    pg_expr_walk, pg_lappend, pg_palloc,
 };
 use crate::hooks::{sift_like_needle_borrow, sift_like_parse, sift_like_shape_holds};
 use crate::plan::consts::F_ARRAY_AGG_ANYNONARRAY_WORD as F_ARRAY_AGG_ANYNONARRAY;
+use crate::plan::consts::RTE_RELATION_WORD as RTE_RELATION;
 use crate::plan::consts::{
-    AGGKIND_NORMAL, BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL,
-    RTE_RELATION_WORD as RTE_RELATION,
+    AGGKIND_NORMAL, BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL, TAG_CONST,
+    TAG_OPEXPR, TAG_VAR,
 };
-use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
 use crate::plan::host::pg;
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_F2_FMT_2_1;
+use sift_abi::handles::Aggref;
 use sift_abi::pg::{INT4OID, TEXTOID, VARCHAROID};
 use sift_host::SiftError;
 use sift_pg_core::shred::SiftLikeShape;
@@ -25,7 +27,8 @@ const SIFT_CUT_NONE: u32 = 0;
 const SIFT_CUT_ROWS: u32 = 1;
 use sift_pg_base::abi::consts::SIFT_CUT_RANK;
 const SIFT_CUT_MAX: i32 = i32::MAX >> 3;
-use crate::plan::consts::{RELKIND_RELATION_WORD as RELKIND_RELATION, SIFT_LIKE_OTHER};
+use crate::plan::consts::RELKIND_RELATION_WORD as RELKIND_RELATION;
+use crate::plan::consts::SIFT_LIKE_OTHER;
 /// C-ABI mirror of `SiftCut` (`src/agg/order/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -33,24 +36,27 @@ pub struct CSiftCut {
     pub kind: u32,
     pub n: i32,
 }
-pub fn cut_of_rs(a: *const c_void) -> CSiftCut {
-    let ai = query::tail::aggref_info(a.cast_mut());
+pub fn cut_of_rs(a: *const sift_abi::PgNode) -> CSiftCut {
+    let ai = query::tail::aggref_info(a.cast_mut().cast());
     let (kind, n) = cut_decode(ai.location as i32);
     CSiftCut { kind, n }
 }
-pub fn cut_mark_rs(a: *mut c_void, cut: CSiftCut) {
+pub fn cut_mark_rs(a: *mut sift_abi::PgNode, cut: CSiftCut) {
     let _ai = query::tail::aggref_set_loc(a, cut_encode(cut.kind, cut.n) as i64);
 }
-pub extern "C" fn sift_agg_cut_of(a: *const c_void) -> CSiftCut {
-    cut_of_rs(a)
+pub extern "C" fn sift_agg_cut_of(a: *const sift_abi::handles::Aggref) -> CSiftCut {
+    cut_of_rs(a.cast())
 }
-pub extern "C" fn sift_agg_cut_mark(a: *mut c_void, cut: CSiftCut) {
-    cut_mark_rs(a, cut);
+pub extern "C" fn sift_agg_cut_mark(a: *mut Aggref, cut: CSiftCut) {
+    cut_mark_rs(a.cast(), cut);
 }
-fn cuttable(a: *const c_void) -> bool {
-    let ai = query::tail::aggref_info(a.cast_mut());
-    let (aggfnoid, aggkind, agglevelsup) = (ai.function, ai.kind, ai.levelsup);
-    let (aggorder, aggdistinct) = (ai.order, ai.distinct);
+fn cuttable(a: *const sift_abi::PgNode) -> bool {
+    let ai = query::tail::aggref_info(a.cast_mut().cast());
+    let aggfnoid = ai.function;
+    let aggkind = ai.kind;
+    let agglevelsup = ai.levelsup;
+    let aggorder = ai.order;
+    let aggdistinct = ai.distinct;
     let (ck, _) = cut_decode(ai.location as i32);
     aggfnoid == F_ARRAY_AGG_ANYNONARRAY
         && aggkind == AGGKIND_NORMAL
@@ -59,11 +65,11 @@ fn cuttable(a: *const c_void) -> bool {
         && aggdistinct.is_null()
         && ck == SIFT_CUT_NONE
 }
-fn bound_of(e: *const c_void) -> i32 {
-    if e.is_null() || node_tag(e) != TAG_CONST {
+fn bound_of(e: *const sift_abi::PgNode) -> i32 {
+    if e.is_null() || node_tag(e.cast()) != TAG_CONST {
         return 0;
     }
-    let ci = query::const_info(e.cast_mut());
+    let ci = query::const_info(e.cast_mut().cast());
     let consttype = ci.typid as u32;
     let isnull = ci.is_null != 0;
     if consttype == INT4OID && !isnull {
@@ -72,43 +78,51 @@ fn bound_of(e: *const c_void) -> i32 {
         0
     }
 }
-fn first_n(s: *const c_void) -> i32 {
-    let si = query::tail::subscr_info(s.cast_mut());
-    let (refassgnexpr, refupper, reflower) = (si.assignment, si.upper, si.lower);
-    if !refassgnexpr.is_null() || list_len(refupper) != 1 {
+fn first_n(s: *const sift_abi::handles::SubscriptingRef) -> i32 {
+    let si = query::tail::subscr_info(s.cast_mut().cast());
+    let refassgnexpr = si.assignment;
+    let refupper = si.upper;
+    let reflower = si.lower;
+    if !refassgnexpr.is_null() || list_len(refupper.cast()) != 1 {
         return 0;
     }
     if !reflower.is_null() {
-        if list_len(reflower) != 1 {
+        if list_len(reflower.cast()) != 1 {
             return 0;
         }
-        let lo = list_nth(reflower, 0);
-        if !lo.is_null() && bound_of(lo) != 1 {
+        let lo = list_nth(reflower.cast(), 0);
+        if !lo.is_null() && bound_of(lo.cast()) != 1 {
             return 0;
         }
     }
-    bound_of(list_nth(refupper, 0)).max(0)
+    bound_of(list_nth(refupper.cast(), 0).cast()).max(0)
 }
-fn uses_walk(node: *mut c_void, uses: &mut Vec<(*mut c_void, i32)>) -> Result<bool, SiftError> {
+fn uses_walk(
+    node: *mut sift_abi::PgNode,
+    uses: &mut Vec<(*mut sift_abi::PgNode, i32)>,
+) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
     }
-    let tag = node_tag(node);
+    let tag = node_tag(node.cast());
     if tag == TAG_SUBSCR {
-        let si = query::tail::subscr_info(node);
+        let si = query::tail::subscr_info(node.cast());
         let refexpr = si.expr;
-        if node_tag(refexpr) == TAG_AGGREF && cuttable(refexpr) {
-            uses.push((refexpr, first_n(node)));
+        if node_tag(refexpr.cast()) == TAG_AGGREF && cuttable(refexpr.cast()) {
+            uses.push((refexpr.cast(), first_n(node.cast())));
             return Ok(false);
         }
     }
     if tag == TAG_AGGREF {
-        uses.push((node, 0));
+        uses.push((node.cast(), 0));
         return Ok(false);
     }
-    pg_expr_walk(node, &mut |child| uses_walk(child, uses))
+    pg_expr_walk(node.cast(), &mut |child| uses_walk(child.cast(), uses))
 }
-fn cut_rows(uses: &[(*mut c_void, i32)], a: *const c_void) -> Result<i32, SiftError> {
+fn cut_rows(
+    uses: &[(*mut sift_abi::PgNode, i32)],
+    a: *const sift_abi::PgNode,
+) -> Result<i32, SiftError> {
     let mut n = 0i32;
     for &(ua, un) in uses {
         if pg_equal(ua, a)? {
@@ -120,9 +134,12 @@ fn cut_rows(uses: &[(*mut c_void, i32)], a: *const c_void) -> Result<i32, SiftEr
     }
     Ok(n)
 }
-pub fn cut_find_rs(cuts: *mut c_void, a: *mut c_void) -> Result<*mut c_void, SiftError> {
-    for i in 0..list_len(cuts) {
-        let c = list_nth(cuts, i);
+pub fn cut_find_rs(
+    cuts: *mut sift_abi::PgList,
+    a: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    for i in 0..list_len(cuts.cast_const().cast()) {
+        let c = list_nth(cuts.cast_const().cast(), i);
         if pg_equal(c, a)? {
             return Ok(c);
         }
@@ -131,18 +148,18 @@ pub fn cut_find_rs(cuts: *mut c_void, a: *mut c_void) -> Result<*mut c_void, Sif
 }
 pub fn slice_cuts_rs(
     exprs: *mut sift_abi::PgList,
-    having: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
-    let mut uses: Vec<(*mut c_void, i32)> = Vec::new();
+    having: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let mut uses: Vec<(*mut sift_abi::PgNode, i32)> = Vec::new();
     let _ = uses_walk(exprs.cast(), &mut uses)?;
-    let _ = uses_walk(having, &mut uses)?;
-    let mut cuts: *mut c_void = ptr::null_mut();
+    let _ = uses_walk(having.cast(), &mut uses)?;
+    let mut cuts: *mut sift_abi::PgNode = ptr::null_mut();
     for &(ua, _) in &uses {
         let n = cut_rows(&uses, ua)?;
-        if n == 0 || n > SIFT_CUT_MAX || cut_find_rs(cuts, ua)? != ua {
+        if n == 0 || n > SIFT_CUT_MAX || cut_find_rs(cuts.cast(), ua)? != ua {
             continue;
         }
-        let copy = pg_copy_object(ua)?;
+        let copy = pg_copy_object(ua.cast())?;
         cut_mark_rs(
             copy,
             CSiftCut {
@@ -154,7 +171,7 @@ pub fn slice_cuts_rs(
     }
     Ok(cuts)
 }
-pub fn cut_desc_rs(buf: *mut c_void, a: *const c_void) -> Result<(), SiftError> {
+pub fn cut_desc_rs(buf: *mut u8, a: *const sift_abi::PgNode) -> Result<(), SiftError> {
     let cut = cut_of_rs(a);
     let s = if cut.kind == SIFT_CUT_ROWS {
         format!("[1:{}]", cut.n)
@@ -168,21 +185,21 @@ pub fn cut_desc_rs(buf: *mut c_void, a: *const c_void) -> Result<(), SiftError> 
     } else {
         return Ok(());
     };
-    backend::run::append_bytes(buf, s.as_bytes())
+    backend::run::append_bytes(buf.cast(), s.as_bytes())
 }
 pub fn hybrid_par_shape_ok_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-    rte: *mut c_void,
+    rte: *mut sift_abi::PgNode,
     for_agg: bool,
 ) -> Result<bool, SiftError> {
     let gf = query::guc_flags();
     let enable_scan = (gf.flags & (1 << 2)) != 0;
     let fmt_ver = gf.format_version;
-    let rti = query::rte_info(rte);
+    let rti = query::rte_info(rte.cast());
     let ri = query::rel_info(rel.cast());
     let pi = query::planner_info(root);
-    let qi = query::query_info(pi.parse);
+    let qi = query::query_info(pi.parse.cast());
     let secured = backend::run::path_properties::secured(root.cast(), rel)?;
     let (rtekind, relkind, inh, tablesample, security_quals) = (
         rti.kind,
@@ -220,9 +237,9 @@ pub struct HybridParCanParallelRsArgs {
     pub disjunct: bool,
     pub ranked: bool,
     pub k: i64,
-    pub keyset: *mut c_void,
+    pub keyset: *mut sift_abi::PgNode,
     pub queries: *mut sift_abi::PgList,
-    pub quals: *mut c_void,
+    pub quals: *mut sift_abi::PgList,
     pub clauses: *mut sift_abi::PgList,
 }
 pub fn hybrid_par_can_parallel_rs(
@@ -260,15 +277,15 @@ pub fn hybrid_par_can_parallel_rs(
         return Ok(false);
     }
     Ok((pg::parallel_safe(root.cast(), queries.cast())? != 0)
-        && (pg::parallel_safe(root.cast(), quals)? != 0)
+        && (pg::parallel_safe(root.cast(), quals.cast())? != 0)
         && (pg::parallel_safe(root.cast(), clauses.cast())? != 0)
         && (pg::parallel_safe(root.cast(), reltarget_exprs.cast())? != 0))
 }
 pub fn hybrid_par_add_partial_rs(
     _root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-    text_ix: *mut c_void,
-    serial: *const c_void,
+    text_ix: *mut sift_abi::PgNode,
+    serial: *const sift_abi::PgNode,
     cost: f64,
     rows: f64,
 ) -> Result<(), SiftError> {
@@ -280,7 +297,7 @@ pub fn hybrid_par_add_partial_rs(
     if max_par <= 0 || !consider_par {
         return Ok(());
     }
-    let nworkers = backend::run::path_properties::parallel_workers(rel, text_ix, max_par)?;
+    let nworkers = backend::run::path_properties::parallel_workers(rel, text_ix.cast(), max_par)?;
     if nworkers <= 0 {
         return Ok(());
     }
@@ -294,8 +311,7 @@ pub fn hybrid_par_add_partial_rs(
         stotal,
     )
 }
-/// C-ABI mirror of `SiftTextQual` (`src/agg/ffi.h`) read via leaf query / direct fields.
-pub fn text_qual_holds_rs(q: *const c_void, p: *const u8, len: u32) -> bool {
+pub fn text_qual_holds_rs(q: *const sift_abi::PgNode, p: *const u8, len: u32) -> bool {
     unsafe {
         let tq = query::node_fields::text_qual_info(q.cast_mut());
         let like = (tq.flags & 1) != 0;
@@ -322,24 +338,28 @@ pub fn text_qual_holds_rs(q: *const c_void, p: *const u8, len: u32) -> bool {
         hit != negate
     }
 }
-pub unsafe fn sift_text_qual_holds(q: *const c_void, p: *const u8, len: u32) -> bool {
-    text_qual_holds_rs(q, p, len)
+pub unsafe fn sift_text_qual_holds(
+    q: *const sift_abi::handles::SiftTextQual,
+    p: *const u8,
+    len: u32,
+) -> bool {
+    text_qual_holds_rs(q.cast(), p, len)
 }
 pub fn text_qual_of_rs(
-    clause: *const c_void,
+    clause: *const sift_abi::PgNode,
     relid: u32,
-    q: *mut c_void,
-    col_out: *mut *const c_void,
+    q: *mut sift_abi::PgNode,
+    col_out: *mut *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    if node_tag(clause) != TAG_OPEXPR {
+    if node_tag(clause.cast()) != TAG_OPEXPR {
         return Ok(false);
     }
-    let oi = query::tail::op_func_info(clause.cast_mut());
+    let oi = query::tail::op_func_info(clause.cast_mut().cast());
     let opno = oi.op_or_result_type;
     let opfuncid = oi.function;
     let inputcollid = oi.collation;
     let args = oi.args;
-    if list_len(args) != 2 {
+    if list_len(args.cast()) != 2 {
         return Ok(false);
     }
     let chk = backend::sift_range::text_operator(opno, opfuncid, inputcollid)?;
@@ -353,17 +373,22 @@ pub fn text_qual_of_rs(
     if kind == 0 {
         return Ok(false);
     }
-    let strip = backend::sift_range::strip_operands(list_nth(args, 0), list_nth(args, 1))?;
+    let strip =
+        backend::sift_range::strip_operands(list_nth(args.cast(), 0), list_nth(args.cast(), 1))?;
     let l = strip.left;
     let r = strip.right;
-    if l.is_null() || r.is_null() || node_tag(l) != TAG_VAR || node_tag(r) != TAG_CONST {
+    if l.is_null()
+        || r.is_null()
+        || node_tag(l.cast()) != TAG_VAR
+        || node_tag(r.cast()) != TAG_CONST
+    {
         return Ok(false);
     }
-    let ci = query::const_info(r);
+    let ci = query::const_info(r.cast());
     if ci.is_null != 0 || (ci.typid as u32) != TEXTOID {
         return Ok(false);
     }
-    let vi = query::var_info(l);
+    let vi = query::var_info(l.cast());
     let varno = vi.varno as u32;
     let vartype = vi.typid as u32;
     let varlevelsup = vi.levelsup;
@@ -399,7 +424,9 @@ pub fn text_qual_of_rs(
     unsafe { sift_like_needle_borrow(tq.needle.cast(), pat, pat_len, false) };
     Ok(shape != SIFT_LIKE_OTHER)
 }
-fn oldest_memo_slot(ring_ptr: *const c_void) -> Result<(*mut c_void, usize), SiftError> {
+fn oldest_memo_slot(
+    ring_ptr: *const sift_abi::PgNode,
+) -> Result<(*mut sift_abi::PgNode, usize), SiftError> {
     unsafe {
         let (base, stride, n) = query::node_fields::memo_ring(ring_ptr.cast_mut());
         let base = base.cast::<u8>();
@@ -407,7 +434,7 @@ fn oldest_memo_slot(ring_ptr: *const c_void) -> Result<(*mut c_void, usize), Sif
         let mut xact = Vec::with_capacity(n);
         let mut ticks = Vec::with_capacity(n);
         for i in 0..n {
-            let slot = (base.add(i * stride)).cast::<c_void>();
+            let slot = (base.add(i * stride)).cast::<u8>();
             let (context, used) = query::node_fields::memo_slot(slot.cast());
             let is_pop = !context.is_null();
             pop.push(is_pop);
@@ -421,11 +448,14 @@ fn oldest_memo_slot(ring_ptr: *const c_void) -> Result<(*mut c_void, usize), Sif
         }
     }
 }
-pub fn scope_memo_publish_rs(slot: *mut c_void, cx: *mut c_void) -> Result<bool, SiftError> {
-    let matches = backend::run::path_properties::memo_matches(slot, cx)?;
+pub fn scope_memo_publish_rs(
+    slot: *mut sift_abi::HostSlot,
+    cx: *mut sift_abi::HostMemCtx,
+) -> Result<bool, SiftError> {
+    let matches = backend::run::path_properties::memo_matches(slot.cast(), cx.cast())?;
     Ok(matches)
 }
-pub fn scope_memo_oldest_rs(ctx: *mut c_void) -> Result<u64, SiftError> {
+pub fn scope_memo_oldest_rs(ctx: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let (slot, _) = oldest_memo_slot(ctx)?;
     if slot.is_null() {
         return Ok(u64::MAX);
@@ -433,16 +463,19 @@ pub fn scope_memo_oldest_rs(ctx: *mut c_void) -> Result<u64, SiftError> {
     let (_, used) = query::node_fields::memo_slot(slot.cast());
     Ok(used)
 }
-pub fn scope_memo_evict_oldest_rs(ctx: *mut c_void) -> Result<bool, SiftError> {
+pub fn scope_memo_evict_oldest_rs(ctx: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let (slot, stride) = oldest_memo_slot(ctx)?;
     if slot.is_null() {
         return Ok(false);
     }
     let (context, _) = query::node_fields::memo_slot(slot.cast());
-    backend::run::path_properties::clear_memo(context, slot, stride)?;
+    backend::run::path_properties::clear_memo(context.cast(), slot.cast(), stride)?;
     Ok(true)
 }
-pub fn scope_memo_register_rs(registered: *mut bool, kind: *const c_void) -> Result<(), SiftError> {
+pub fn scope_memo_register_rs(
+    registered: *mut bool,
+    kind: *const sift_abi::PgNode,
+) -> Result<(), SiftError> {
     if unsafe { *registered } {
         return Ok(());
     }

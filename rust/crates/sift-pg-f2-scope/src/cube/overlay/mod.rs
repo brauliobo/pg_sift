@@ -17,7 +17,6 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::dayblock::sift_rs_f2a_scube_merge_leaves;
 use crate::f2::cube::{palloc, pfree, set_err};
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostScopeEntity, SiftErrBuf, SiftStatus};

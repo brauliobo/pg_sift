@@ -34,7 +34,7 @@ fn describe_into(relid: u32, buf: &mut [c_char]) -> *const c_char {
     }
 }
 #[inline(never)]
-unsafe fn run_errctx_cb(arg: *mut c_void, _diag_marker: u8) {
+unsafe fn run_errctx_cb(arg: *mut CErrCtx, _diag_marker: u8) {
     unsafe {
         let _ = core::hint::black_box(_diag_marker);
         let ctx = &*arg.cast::<CErrCtx>();
@@ -50,11 +50,11 @@ unsafe fn run_errctx_cb(arg: *mut c_void, _diag_marker: u8) {
 }
 #[inline(never)]
 unsafe extern "C" fn errctx_callback(arg: *mut c_void) {
-    unsafe { run_errctx_cb(arg, 0) };
+    unsafe { run_errctx_cb(arg.cast(), 0) };
 }
 #[inline(never)]
 unsafe extern "C" fn errctx_diagnostic_callback(arg: *mut c_void) {
-    unsafe { run_errctx_cb(arg, 1) };
+    unsafe { run_errctx_cb(arg.cast(), 1) };
 }
 #[inline]
 fn is_our_cb(cb: &CErrorContextCallback) -> (bool, bool) {
@@ -90,7 +90,7 @@ pub unsafe extern "C" fn sift_errctx_push(ctx: *mut CErrCtx, relid: u32) {
         (*ctx).cb = CErrorContextCallback {
             previous: prev,
             callback: Some(errctx_callback),
-            arg: ctx.cast::<c_void>(),
+            arg: ctx.cast(),
         };
         (*ctx).relid = relid;
         (*ctx).segmented = false;
@@ -236,9 +236,9 @@ pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to_bas(
 ) -> SiftStatus {
     unsafe {
         st_try!(sift_r3_host_test_disk_full(nblocks, err));
-        let owner = (&raw const EXTEND_OWNER_MARKER).cast::<c_void>();
+        let owner = (&raw const EXTEND_OWNER_MARKER).cast();
         sift_errctx_freeze(owner);
-        let st = sift_r3_host_extend_zeroed_to_bas(rel, nblocks, bas, out_buf, err);
+        let st = sift_r3_host_extend_zeroed_to_bas(rel, nblocks, bas.cast(), out_buf, err);
         sift_errctx_thaw(owner);
         st
     }
@@ -251,7 +251,7 @@ pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to(
 ) -> SiftStatus {
     unsafe {
         let bas = sift_r3_host_maint_ring();
-        sift_rs_r3_extend_zeroed_to_bas(rel, nblocks, bas, out_buf, err)
+        sift_rs_r3_extend_zeroed_to_bas(rel, nblocks, bas.cast(), out_buf, err)
     }
 }
 pub(crate) unsafe fn sift_rs_r3_extend_zeroed_locked_to(
@@ -287,7 +287,7 @@ pub unsafe fn sift_rs_r3_check_step(
     unsafe {
         st_try!(sift_r3_host_check_interrupts(err));
         if ck.is_null() {
-            let st = sift_r3_host_check_run_direct(step, arg, &mut *err);
+            let st = sift_r3_host_check_run_direct(step, arg.cast(), &mut *err);
             if st == SiftStatus::Ok {
                 *out_ok = true;
             }
@@ -301,7 +301,7 @@ pub unsafe fn sift_rs_r3_check_step(
         let (mut edata, mut sqlerrcode) = (core::ptr::null_mut(), 0i32);
         st_try!(sift_r3_host_check_run_subxact(
             step,
-            arg,
+            arg.cast(),
             c.cx.cast(),
             &mut edata,
             &mut sqlerrcode,

@@ -20,15 +20,16 @@ use crate::scope::stale::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::handles::{SiftKeyMap, SiftScopeSpec, SiftScopeStale};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
-pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut c_void) -> u32 {
-    let info = unsafe { cm_rel_info(owner.cast()) };
+pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut sift_abi::HostRel) -> u32 {
+    let info = unsafe { cm_rel_info(owner) };
     if info.heap_oid != 0 {
         info.heap_oid
     } else {
-        unsafe { sift_cpg_rel_oid(owner.cast()) }
+        unsafe { sift_cpg_rel_oid(owner) }
     }
 }
 pub unsafe extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
@@ -62,7 +63,7 @@ pub unsafe extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
 pub unsafe extern "C" fn sift_scope_relation_index(
     heap: *mut HostRel,
     index: *mut HostRel,
-    s: *const c_void,
+    s: *const SiftScopeSpec,
     rel: *mut *mut HostRel,
     member: *mut i16,
     scope_key: *mut i16,
@@ -72,7 +73,7 @@ pub unsafe extern "C" fn sift_scope_relation_index(
             sift_rs_scope_path_index(SiftRsScopePathIndexArgs {
                 heap,
                 index,
-                spec: s,
+                spec: s.cast(),
                 path: 0,
                 rel_out: rel,
                 a_out: member,
@@ -82,10 +83,11 @@ pub unsafe extern "C" fn sift_scope_relation_index(
         })
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_scope_hop_index(
     heap: *mut HostRel,
     index: *mut HostRel,
-    s: *const c_void,
+    s: *const SiftScopeSpec,
     hop: c_int,
     rel: *mut *mut HostRel,
     a: *mut i16,
@@ -96,7 +98,7 @@ pub unsafe extern "C" fn sift_scope_hop_index(
             sift_rs_scope_path_index(SiftRsScopePathIndexArgs {
                 heap,
                 index,
-                spec: s,
+                spec: s.cast(),
                 path: hop,
                 rel_out: rel,
                 a_out: a,
@@ -166,6 +168,7 @@ pub unsafe extern "C" fn sift_scope_vouch(
         })
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_scope_changed(
     index: *mut HostRel,
     scope: c_int,
@@ -174,7 +177,7 @@ pub unsafe extern "C" fn sift_scope_changed(
     cap: u32,
     keys: *const i64,
     nkeys: u32,
-    km: *mut c_void,
+    km: *mut SiftKeyMap,
     out_keys: *mut SiftConnKeysC,
 ) -> c_int {
     unsafe {
@@ -187,7 +190,7 @@ pub unsafe extern "C" fn sift_scope_changed(
                 cap,
                 keys,
                 nkeys,
-                km,
+                km: km.cast(),
                 out: out_keys,
                 why_out: out,
             })
@@ -204,25 +207,29 @@ pub unsafe extern "C" fn sift_scope_start(
 pub unsafe extern "C" fn sift_scope_stale_begin(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
-) -> *mut c_void {
+) -> *mut SiftScopeStale {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |out| {
-            sift_rs_scope_stale_begin(index, mcxt, out)
+            sift_rs_scope_stale_begin(index, mcxt, core::ptr::from_mut(out).cast())
         })
     }
 }
-pub unsafe extern "C" fn sift_scope_floor_stale(st: *mut c_void) -> bool {
-    unsafe { pg_global::result_out(false, |out| sift_rs_scope_floor_stale(st, out)) }
+pub unsafe extern "C" fn sift_scope_floor_stale(st: *mut SiftScopeStale) -> bool {
+    unsafe {
+        pg_result_out(ptr::null_mut(), false, |out| {
+            sift_rs_scope_floor_stale(st.cast(), out)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_scope_stale(
-    st: *mut c_void,
+    st: *mut SiftScopeStale,
     seg: *const crate::host::types::SiftColSegmentC,
 ) -> bool {
     let flags = unsafe { (*seg).entry.flags };
     (flags & SIFT_SEG_SCOPE) != 0 && unsafe { sift_scope_floor_stale(st) }
 }
-pub unsafe extern "C" fn sift_scope_stale_end(st: *mut c_void) {
-    unsafe { pg_global::result(|| sift_rs_scope_stale_end(st)) };
+pub unsafe extern "C" fn sift_scope_stale_end(st: *mut SiftScopeStale) {
+    unsafe { pg_global::result(|| sift_rs_scope_stale_end(st.cast())) };
 }
 pub unsafe extern "C" fn sift_scope_journal_drop_unused() {
     unsafe { pg_global::result(|| sift_rs_scope_journal_drop_unused()) };
@@ -230,13 +237,20 @@ pub unsafe extern "C" fn sift_scope_journal_drop_unused() {
 pub unsafe extern "C" fn sift_scope_journals_validate() {
     unsafe { pg_global::result(|| sift_rs_scope_journals_validate()) };
 }
-pub unsafe extern "C" fn sift_scope_time_leaf(d: *const c_void, n: c_int) -> c_int {
-    unsafe { pg_global::result_out(-1, |o| crate::scope::decl::sift_rs_scope_time_leaf(d, n, o)) }
+pub unsafe extern "C" fn sift_scope_time_leaf(
+    d: *const sift_abi::ffi::CSiftColDef,
+    n: c_int,
+) -> c_int {
+    unsafe {
+        pg_result_out(ptr::null_mut(), -1, |o| {
+            crate::scope::decl::sift_rs_scope_time_leaf(d.cast(), n, o)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_scope_pairs_multiset(i: *mut c_void, s: *const c_void) -> bool {
     unsafe {
         pg_result_out(i.cast(), false, |o| {
-            crate::scope::decl::sift_rs_scope_pairs_multiset(i.cast(), s, o)
+            crate::scope::decl::sift_rs_scope_pairs_multiset(i.cast(), s.cast(), o)
         })
     }
 }
@@ -312,13 +326,13 @@ pub unsafe fn scope_users_vec(
     }
     Ok(users)
 }
-pub unsafe extern "C" fn sift_scope_users(index: u32) -> *mut c_void {
+pub unsafe extern "C" fn sift_scope_users(index: u32) -> *mut sift_abi::PgList {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
             let users = sift_pg_base::try_status!(value, scope_users_vec(index, eb));
             crate::track::host::sift_r3_th_oid_list_make(
                 users.as_ptr(),
-                users.len() as i32,
+                users.len() as c_int,
                 out,
                 eb,
             )

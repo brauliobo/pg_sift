@@ -7,7 +7,7 @@ pub use crate::host::{
     sift_fast_intent_release_all, sift_fast_intent_restore, sift_fast_intent_set,
 };
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 pub use sift_pg_base::abi::consts::SIFT_ESC_PART_ALL;
 use sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES;
@@ -75,7 +75,7 @@ pub struct EscSubRecord {
 }
 #[derive(Debug)]
 pub struct EscState {
-    pub shm: *mut c_void,
+    pub shm: *mut crate::leaf::lock::CSiftRowLockShmLayout,
     pub pglm: bool,
     pub locks: Vec<LocalLock>,
     pub lock_idx: HashMap<(RelFileLocator, u64), usize>,
@@ -187,7 +187,7 @@ pub const fn key_block_of(part_id: u64) -> u32 {
         SIFT_LOCK_PART_KEY_BASE + ((part_id % SIFT_LOCK_PART_ESC_SLOTS) as u32)
     }
 }
-pub fn attach_shm_impl(create: bool) -> *mut c_void {
+pub fn attach_shm_impl(create: bool) -> *mut crate::leaf::lock::CSiftRowLockShmLayout {
     let (shm, pglm) = ESC.with(|cell| {
         let st = cell.borrow();
         (st.shm, st.pglm)
@@ -206,10 +206,10 @@ pub fn attach_shm_impl(create: bool) -> *mut c_void {
         st.shm
     })
 }
-pub fn sift_lock_shm_attach() -> *mut c_void {
+pub fn sift_lock_shm_attach() -> *mut crate::leaf::lock::CSiftRowLockShmLayout {
     attach_shm_impl(true)
 }
-pub fn sift_lock_shm_find() -> *mut c_void {
+pub fn sift_lock_shm_find() -> *mut crate::leaf::lock::CSiftRowLockShmLayout {
     attach_shm_impl(false)
 }
 pub unsafe fn sift_esc_stripe_of(loc: *const RelFileLocator, part_id: u64) -> u32 {

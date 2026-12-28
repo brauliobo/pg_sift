@@ -39,34 +39,27 @@ pub struct CR3ShmNote {
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftIxScan {
     pub rel: *mut HostRel,
-    pub ix: *mut c_void,
+    pub ix: *mut sift_abi::HostRel,
     pub snap: *mut sift_abi::HostSnap,
     pub nkeys: c_int,
     pub natts: c_int,
     pub att: [i16; SIFT_IXSCAN_ATTS],
     pub pos: [c_int; SIFT_IXSCAN_ATTS],
     pub ios: bool,
-    pub scan: *mut c_void,
+    pub scan: *mut sift_abi::HostIndexScan,
     pub slot: *mut sift_abi::HostSlot,
-    pub islot: *mut c_void,
+    pub islot: *mut sift_abi::HostSlot,
     pub vmbuf: c_int,
 }
 const _: () = assert!(core::mem::size_of::<CSiftIxScan>() == 80);
-use crate::{
-    am::relation_access::sift_r3_cache_kind_next, am::relation_access::sift_r3_cache_stats_init,
-    am::relation_access::sift_r3_cache_stats_put, am::relation_access::sift_r3_ix_att_pos_pg,
-    am::relation_access::sift_r3_ix_rel_can_ios, am::relation_access::sift_r3_ixscan_end_pg,
-    am::relation_access::sift_r3_ixscan_fetch_heap, am::relation_access::sift_r3_ixscan_index_row,
-    am::relation_access::sift_r3_ixscan_next_non_ios, am::relation_access::sift_r3_ixscan_next_tid,
-    am::relation_access::sift_r3_ixscan_open_and_rescan,
-    am::relation_access::sift_r3_ixscan_slot_pair,
-    am::relation_access::sift_r3_ixscan_vm_all_visible,
-    am::relation_access::sift_r3_proj_filter_served_pg,
-    am::relation_access::sift_r3_proj_quote_ident,
-    am::relation_access::sift_r3_proj_source_qualname,
-    am::relation_access::sift_r3_proj_validate_stmt,
-    am::relation_access::sift_r3_require_stats_reader, am::relation_access::sift_r3_shm_notes_copy,
-    am::relation_access::sift_r3_shm_put_row,
+use crate::am::relation_access::{
+    sift_r3_cache_kind_next, sift_r3_cache_stats_init, sift_r3_cache_stats_put,
+    sift_r3_ix_att_pos_pg, sift_r3_ix_rel_can_ios, sift_r3_ixscan_end_pg,
+    sift_r3_ixscan_fetch_heap, sift_r3_ixscan_index_row, sift_r3_ixscan_next_non_ios,
+    sift_r3_ixscan_next_tid, sift_r3_ixscan_open_and_rescan, sift_r3_ixscan_slot_pair,
+    sift_r3_ixscan_vm_all_visible, sift_r3_proj_filter_served_pg, sift_r3_proj_quote_ident,
+    sift_r3_proj_source_qualname, sift_r3_proj_validate_stmt, sift_r3_require_stats_reader,
+    sift_r3_shm_notes_copy, sift_r3_shm_put_row,
 };
 pub unsafe fn sift_rs_cache_stats(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -321,7 +314,7 @@ pub unsafe fn sift_rs_col_projection_index_sql(
     }
 }
 pub unsafe fn sift_rs_ix_att_pos(
-    ix: *mut c_void,
+    ix: *mut sift_abi::HostRel,
     att: i16,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
@@ -345,7 +338,7 @@ pub unsafe fn sift_rs_ixscan_init(
     unsafe {
         *s = CSiftIxScan {
             rel,
-            ix,
+            ix: ix.cast(),
             snap,
             nkeys,
             natts,
@@ -361,7 +354,7 @@ pub unsafe fn sift_rs_ixscan_init(
             (*s).att[i] = a;
             let mut p = 0;
             if a > 0 {
-                host_result!(sift_r3_ix_att_pos_pg(ix, a, &mut p))?;
+                host_result!(sift_r3_ix_att_pos_pg(ix.cast(), a, &mut p))?;
             }
             (*s).pos[i] = p;
             (*s).ios &= p > 0;
@@ -373,7 +366,7 @@ pub unsafe fn sift_rs_ixscan_rescan(
     s: *mut CSiftIxScan,
     keys: *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_r3_ixscan_open_and_rescan(s, keys)) }
+    unsafe { host_result!(sift_r3_ixscan_open_and_rescan(s, keys.cast())) }
 }
 unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, SiftError> {
     unsafe {

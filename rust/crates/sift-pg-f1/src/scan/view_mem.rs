@@ -4,10 +4,12 @@ use crate::abi::ws::{
     SIFT_COL_CMP_LT,
 };
 use crate::common::host_out;
-use crate::common::{pg_alloc_aligned as pg_alloc, pg_free};
+use crate::common::pg_alloc_aligned as pg_alloc;
+use crate::common::pg_free;
 use crate::core::SiftColBatchC;
 use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
+use crate::guard::call_host;
 use crate::scan::source::scan_add_mem_impl;
 use crate::scan::unit::col_hf_deleted_impl;
 use crate::scan::{
@@ -27,12 +29,11 @@ use sift_abi::HostRel;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::INVALID_XID;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_col::settings::SIFT_COL_HF_BLOCK_HITS;
 const COLVIEW_DIR_OFF: usize = size_of::<ColViewHdrC>();
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct ColViewHdrC {
+pub(crate) struct ColViewHdrC {
     heap_sbs: u32,
     ends: bool,
 }
@@ -69,9 +70,9 @@ const fn hash_u32(mut x: u32) -> u32 {
     x ^ (x >> 16)
 }
 pub(crate) unsafe fn scan_view_load_impl(
-    src: *mut c_void,
+    src: *mut SiftColSourceC,
     heap: *mut HostRel,
-    view: *const c_void,
+    view: *const ColViewHdrC,
     keys: *const SiftKeyRangeC,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -79,7 +80,7 @@ pub(crate) unsafe fn scan_view_load_impl(
         if !view.is_null() {
             let (hdr, dir_src) = {
                 let vh = view as *const ColViewHdrC;
-                (*vh, vh.add(1).cast::<c_void>())
+                (*vh, vh.add(1).cast())
             };
             let dir_copy = dir_copy_try(dir_src)?;
             (*sp).dir = dir_copy.cast::<SiftDirSnapshotC>();
@@ -107,29 +108,32 @@ pub(crate) unsafe fn scan_view_load_impl(
     }
 }
 pub unsafe fn sift_rs_scan_view_load(
-    src: *mut c_void,
+    src: *mut u8,
     heap: *mut HostRel,
     view: *const c_void,
     keys: *const SiftKeyRangeC,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let ends = scan_view_load_impl(src, heap, view, keys)?;
-        *out = ends;
-        Ok(())
-    }
+    let ends = unsafe { scan_view_load_impl(src.cast(), heap, view.cast(), keys)? };
+    {
+        *out = ends
+    };
+    Ok(())
 }
 pub unsafe fn sift_col_view_size(src: *const crate::abi::src::SiftColSourceC) -> usize {
     unsafe {
-        let dir = (*(src as *const SiftColSourceC)).dir.cast::<c_void>();
-        COLVIEW_DIR_OFF + dir_bytes(dir)
+        let dir = (*(src as *const SiftColSourceC)).dir.cast::<u8>();
+        COLVIEW_DIR_OFF + dir_bytes(dir.cast())
     }
 }
-pub unsafe fn sift_col_view_export(src: *const crate::abi::src::SiftColSourceC, buf: *mut c_void) {
+pub(crate) unsafe fn sift_col_view_export(
+    src: *const crate::abi::src::SiftColSourceC,
+    buf: *mut ColViewHdrC,
+) {
     unsafe {
         let sp = &*(src as *const SiftColSourceC);
-        let dir = sp.dir.cast::<c_void>();
-        let bytes = dir_bytes(dir);
+        let dir = sp.dir.cast::<u8>();
+        let bytes = dir_bytes(dir.cast());
         let hdr = buf as *mut ColViewHdrC;
         *hdr = ColViewHdrC {
             heap_sbs: sp.heap_sbs,
@@ -456,7 +460,7 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
             (*sp).index,
             (*sp).hflog,
             (*sp).snap,
-            ptr::addr_of_mut!((*sp).hfmemo).cast::<c_void>(),
+            ptr::addr_of_mut!((*sp).hfmemo).cast(),
         );
         let ok = sift_pg_base::guard::result_out(false, |output| {
             tomb_deleted_offsets_try(TombDeletedOffsetsTryArgs {
@@ -481,6 +485,6 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
         Ok(ok)
     }
 }
-pub unsafe fn sift_rs_col_dv_open(src: *mut c_void) -> Result<(), SiftError> {
-    unsafe { host_result!(dvec_open_try(src)) }
+pub unsafe fn sift_rs_col_dv_open(src: *mut u8) -> Result<(), SiftError> {
+    call_host(|eb| unsafe { dvec_open_try(src.cast(), eb) })
 }

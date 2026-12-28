@@ -32,13 +32,18 @@ use crate::plan::scope::plan_path::{
     fact_ok, plan_pairs_groups_ok, plan_refuse_derived, plan_upper_precheck,
 };
 use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
 use core::ptr;
-use sift_pg_base::zero::FromZeros;
-use sift_scope_plan::plan_core::validate_summary_target;
+use sift_abi::handles::SiftScopeOps;
+use sift_scope_plan::plan_core::{ValidateSummaryTargetArgs, validate_summary_target};
 use sift_scope_plan::scope_drivers::{
     ScopeCandidateHost, ScopeCompileMode, ScopePlanHost, drive_compile_relation, drive_upper_paths,
 };
-pub unsafe fn sift_rs_scope_plan_add_col(p: *mut CScopePlan, e: *mut c_void, what: c_int) {
+pub unsafe fn sift_rs_scope_plan_add_col(
+    p: *mut CScopePlan,
+    e: *mut sift_abi::PgNode,
+    what: c_int,
+) {
     unsafe {
         let _: Result<(), sift_host::SiftError> = (|| {
             let Some(plan) = p.as_mut() else {
@@ -47,7 +52,7 @@ pub unsafe fn sift_rs_scope_plan_add_col(p: *mut CScopePlan, e: *mut c_void, wha
             let len = list_len((plan.scan_tlist) as usize as u64)?;
             for i in 0..len {
                 let te = list_nth((plan.scan_tlist) as usize as u64, i)?;
-                let te_expr = nodes::target_entry_fields(te)?.0 as usize as *mut c_void;
+                let te_expr = nodes::target_entry_fields(te)?.0 as usize as *mut sift_abi::PgNode;
                 if expr_eq(te_expr, e)? {
                     return Ok(());
                 }
@@ -82,11 +87,14 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
             let nt = list_len((target_exprs.cast_mut()) as usize as u64)?.max(0) as usize;
             let mut tmatches = vec![-1i32; nt];
             for (ti, tm) in tmatches.iter_mut().enumerate() {
-                let e = list_nth((target_exprs.cast_mut()) as usize as u64, ti as i32)? as usize
-                    as *mut c_void;
+                let e = list_nth((target_exprs.cast_mut()) as usize as u64, ti as c_int)? as usize
+                    as *mut sift_abi::PgNode;
                 for i in 0..ncols {
-                    let te = list_nth((plan.scan_tlist) as usize as u64, i as i32)?;
-                    if expr_eq(nodes::target_entry_fields(te)?.0 as usize as *mut c_void, e)? {
+                    let te = list_nth((plan.scan_tlist) as usize as u64, i as c_int)?;
+                    if expr_eq(
+                        nodes::target_entry_fields(te)?.0 as usize as *mut sift_abi::PgNode,
+                        e,
+                    )? {
                         *tm = i as i32;
                         break;
                     }
@@ -104,7 +112,10 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
             let mut sorted = 0u64;
             for (i, &pi) in perm.iter().enumerate().take(n) {
                 let te = list_nth((plan.scan_tlist) as usize as u64, pi)?;
-                let _ = nodes::set_targetentry_resno(te as usize as *mut c_void, (i + 1) as u64)?;
+                let _ = nodes::set_targetentry_resno(
+                    te as usize as *mut sift_abi::PgNode,
+                    (i + 1) as u64,
+                )?;
                 sorted = lappend(sorted, te)?;
             }
             opt_slice_mut(plan.spec.col, n).copy_from_slice(&cols_out[..n]);
@@ -117,13 +128,13 @@ pub unsafe fn reset_plan_spec(p: *mut CScopePlan, ord: c_int) {
     unsafe {
         let plan = &mut *p;
         let key_type = plan.spec.key_type;
-        let relid = tail::relation_info(plan.irel).map_or(0, |r| r[0] as u32);
+        let relid = tail::relation_info(plan.irel.cast()).map_or(0, |r| r[0] as u32);
         let summary_oid = if plan.summary.is_null() {
             0
         } else {
-            tail::relation_info(plan.summary).map_or(0, |r| r[0] as u32)
+            tail::relation_info(plan.summary.cast()).map_or(0, |r| r[0] as u32)
         };
-        let mut sp: CScopeSpec = FromZeros::new_zeroed();
+        let mut sp: CScopeSpec = MaybeUninit::zeroed().assume_init();
         sp.relid = relid;
         sp.summary_oid = summary_oid;
         sp.is_table = plan.index.is_null();
@@ -177,7 +188,7 @@ pub unsafe fn reset_plan_spec(p: *mut CScopePlan, ord: c_int) {
 }
 fn extract_agg_target_vecs(plan: &CScopePlan) -> (u8, Vec<u32>, Vec<i32>, Vec<i32>) {
     let grain = if plan.spec.by_month {
-        expr_grain(plan.month_expr).unwrap_or(0) as u8
+        expr_grain(plan.month_expr.cast_const().cast()).unwrap_or(0) as u8
     } else {
         0
     };
@@ -201,34 +212,32 @@ pub unsafe fn sift_rs_scope_plan_validate_target_plan(p: *mut CScopePlan) -> boo
             return Ok(());
         };
         let (grain, kinds, fclauses, attnos) = extract_agg_target_vecs(plan);
-        if let Some(new_dm) =
-            validate_summary_target(sift_scope_plan::plan_core::ValidateSummaryTargetArgs {
-                grouped_const: plan.spec.grouped_const,
-                key_given: plan.spec.key_given,
-                key_array: plan.spec.key_array,
-                by_key: plan.spec.by_key,
-                nkey_rel_groups: plan.spec.nkey_rel_groups,
-                by_month: plan.spec.by_month,
-                month_grain: grain,
-                nperiods: plan.spec.nperiods,
-                ndim_joins: plan.spec.ndim_joins,
-                by_member: plan.spec.by_member,
-                has_entity_month: plan.layout.has_entity_month,
-                has_dsets: plan.layout.has_dsets,
-                has_dim_usage: plan.spec.has_dim_usage,
-                member_rollup: plan.spec.member_rollup,
-                has_distinct_agg: plan.has_distinct_agg,
-                map_each: plan.spec.map_each,
-                nlookups: plan.spec.nlookups,
-                has_leaf: !plan.leaf.is_null(),
-                has_member_rel: plan.spec.has_member_rel,
-                has_cover_probe: plan.spec.has_cover_probe,
-                dim_mask_in: plan.spec.dim_mask,
-                agg_kinds: &kinds,
-                agg_fclauses: &fclauses,
-                agg_attnos: &attnos,
-            })
-        {
+        if let Some(new_dm) = validate_summary_target(ValidateSummaryTargetArgs {
+            grouped_const: plan.spec.grouped_const,
+            key_given: plan.spec.key_given,
+            key_array: plan.spec.key_array,
+            by_key: plan.spec.by_key,
+            nkey_rel_groups: plan.spec.nkey_rel_groups,
+            by_month: plan.spec.by_month,
+            month_grain: grain,
+            nperiods: plan.spec.nperiods,
+            ndim_joins: plan.spec.ndim_joins,
+            by_member: plan.spec.by_member,
+            has_entity_month: plan.layout.has_entity_month,
+            has_dsets: plan.layout.has_dsets,
+            has_dim_usage: plan.spec.has_dim_usage,
+            member_rollup: plan.spec.member_rollup,
+            has_distinct_agg: plan.has_distinct_agg,
+            map_each: plan.spec.map_each,
+            nlookups: plan.spec.nlookups,
+            has_leaf: !plan.leaf.is_null(),
+            has_member_rel: plan.spec.has_member_rel,
+            has_cover_probe: plan.spec.has_cover_probe,
+            dim_mask_in: plan.spec.dim_mask,
+            agg_kinds: &kinds,
+            agg_fclauses: &fclauses,
+            agg_attnos: &attnos,
+        }) {
             plan.spec.dim_mask = new_dm;
             ok = true;
         }
@@ -238,10 +247,10 @@ pub unsafe fn sift_rs_scope_plan_validate_target_plan(p: *mut CScopePlan) -> boo
 }
 struct DirectCandHost {
     p: *mut CScopePlan,
-    rel: *mut c_void,
+    rel: *mut sift_abi::PgNode,
     like: *const CScopePlan,
     extra: *mut sift_abi::PgGroupPathExtra,
-    out: *mut c_void,
+    out: *mut sift_abi::PgNode,
     base: *mut CScopePlan,
     best: *mut CScopePlan,
     cand: *mut CScopePlan,
@@ -252,7 +261,7 @@ impl DirectCandHost {
         p: *mut CScopePlan,
         like: *const CScopePlan,
         extra: *mut sift_abi::PgGroupPathExtra,
-        out: *mut c_void,
+        out: *mut sift_abi::PgNode,
     ) -> Self {
         let base = pg_alloc_typed::<CScopePlan>(1, false).unwrap_or(ptr::null_mut());
         let best = pg_alloc_typed::<CScopePlan>(1, true).unwrap_or(ptr::null_mut());
@@ -264,12 +273,12 @@ impl DirectCandHost {
         b.leaf_index = ptr::null_mut();
         b.table_opfamily = ptr::null();
         let rel = if b.leaf.is_null() { b.fact } else { b.leaf };
-        let n_idx = scope_pg::relation_size(rel)
+        let n_idx = scope_pg::relation_size(rel.cast())
             .and_then(|r| list_len(r[2]))
             .unwrap_or(0);
         Self {
             p,
-            rel,
+            rel: rel.cast(),
             like,
             extra,
             out,
@@ -304,7 +313,7 @@ impl ScopeCandidateHost for DirectCandHost {
                 Ok(crate::plan::host::scope::summary::scope_candidate(
                     self.cand.cast(),
                     self.rel,
-                    ix as usize as *mut c_void,
+                    ix as usize as *mut sift_abi::PgNode,
                 )? != 0)
             })
             .unwrap_or(false)
@@ -374,7 +383,7 @@ unsafe fn compile_relation_direct(
     p: *mut CScopePlan,
     like: *const CScopePlan,
     extra: *mut sift_abi::PgGroupPathExtra,
-    out: *mut c_void,
+    out: *mut sift_abi::PgNode,
     mode: ScopeCompileMode,
 ) -> bool {
     let mut host = unsafe { DirectCandHost::new(p, like, extra, out) };
@@ -383,15 +392,15 @@ unsafe fn compile_relation_direct(
 pub unsafe fn sift_agg_scope_compile_summary_rel(
     p: *mut CScopePlan,
     extra: *mut sift_abi::PgGroupPathExtra,
-    out: *mut c_void,
+    out: *mut sift_abi::PgNode,
 ) -> bool {
     unsafe { compile_relation_direct(p, ptr::null(), extra, out, ScopeCompileMode::Summary) }
 }
 struct DirectUpperHost {
-    scope: *const c_void,
+    scope: *const sift_abi::PgNode,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
-    out: *mut c_void,
+    out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
     semi: CSiftScopeSemi,
     plan: *mut CScopePlan,
@@ -463,29 +472,32 @@ impl ScopePlanHost for DirectUpperHost {
             unsafe { ptr::write_bytes(self.plan, 0, 1) };
             self.plan
         };
-        let fact = rel_at(self.root.cast(), fact_rti).unwrap_or(ptr::null_mut::<c_void>());
-        let pairs = rel_at(self.root.cast(), pairs_rti).unwrap_or(ptr::null_mut::<c_void>());
+        let fact = rel_at(self.root.cast(), fact_rti)
+            .unwrap_or(ptr::null_mut::<sift_abi::PgNode>().cast());
+        let pairs = rel_at(self.root.cast(), pairs_rti)
+            .unwrap_or(ptr::null_mut::<sift_abi::PgNode>().cast());
         unsafe {
             let pl = &mut *p;
-            pl.scope = self.scope;
+            pl.scope = self.scope.cast();
             pl.root = self.root;
-            pl.fact = fact;
-            pl.pairs = pairs;
+            pl.fact = fact.cast();
+            pl.pairs = pairs.cast();
             pl.outer = outer_join(self.root).unwrap_or(false);
             pl.folded = self.semi.folded;
             pl.folded_member_att = self.semi.folded_att;
         }
         let partitioned =
-            !fact.is_null() && unsafe { sift_agg_partitioned_rel_ok(self.root, fact) };
+            !fact.is_null() && unsafe { sift_agg_partitioned_rel_ok(self.root, fact.cast()) };
         let ok = !fact.is_null()
             && !pairs.is_null()
-            && (partitioned || fact_ok(self.root, fact).unwrap_or(false))
+            && (partitioned || fact_ok(self.root, fact.cast()).unwrap_or(false))
             && unsafe { sift_agg_scope_pairs_ok(p) }
             && unsafe { sift_agg_scope_pairs_joined(p) };
         (ok, partitioned)
     }
     fn compile_partitioned(&mut self, mode: ScopeCompileMode) -> bool {
-        let leaves = unsafe { sift_agg_live_leaves(self.root, (*self.plan).fact) };
+        let leaves =
+            unsafe { sift_agg_live_leaves(self.root, (*self.plan).fact.cast_const().cast()) };
         let nleaves = list_len((leaves) as usize as u64).unwrap_or(0);
         let mut parts = 0u64;
         let mut part_ptrs: Vec<*mut CScopePlan> = Vec::with_capacity(nleaves.max(0) as usize);
@@ -561,12 +573,13 @@ impl Drop for DirectUpperHost {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_upper_paths(
-    scope: *const c_void,
+    scope: *const SiftScopeOps,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) {
+    let scope: *const sift_abi::PgNode = scope.cast();
     unsafe {
         scope_pg_call((), || {
             let mut host = DirectUpperHost {

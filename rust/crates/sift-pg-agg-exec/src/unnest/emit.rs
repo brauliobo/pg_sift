@@ -1,6 +1,5 @@
 use crate::abi::vec::{CSiftBatchSel, CSiftStrView};
-use crate::common::make_strview;
-use crate::common::set_err;
+use crate::common::{make_strview, set_err};
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_int, c_void};
 use core::slice;
@@ -509,7 +508,7 @@ unsafe fn push_pair_buf_inner(
             } else if buf.types[c] == UNNEST_VEC_DATUM && !buf.typbyval[c] {
                 let orig = *src.data.cast::<u64>().add(ku);
                 let mut cp = 0u64;
-                crate::try_status!(copy_fn(cb_ctx, c as i32, orig, &mut cp, err));
+                crate::try_status!(copy_fn(cb_ctx, c as c_int, orig, &mut cp, err));
                 copied_datums[c] = cp.to_ne_bytes();
                 copied_mask |= 1u32 << c;
             } else {
@@ -532,7 +531,7 @@ unsafe fn push_pair_buf_inner(
     }
 }
 pub unsafe fn sift_rs_un_pair_buf_flush(
-    p: *mut c_void,
+    p: *mut UnnestPairBuf,
     cb_ctx: *mut c_void,
     flush_fn: PairFlushFn,
     err: &mut SiftErrBuf,
@@ -544,7 +543,7 @@ pub unsafe fn sift_rs_un_pair_buf_flush(
 }
 #[derive(Debug)]
 pub struct SiftRsUnPairBufPushArgs<'a0> {
-    pub p: *mut c_void,
+    pub p: *mut UnnestPairBuf,
     pub ev: *const CSiftVec,
     pub row: u32,
     pub k: u32,
@@ -580,7 +579,7 @@ pub unsafe fn sift_rs_un_pair_buf_push(
 }
 #[derive(Debug)]
 pub struct SiftRsUnEmitChunkBatchedArgs<'a0, 'a1> {
-    pub p: *mut c_void,
+    pub p: *mut UnnestPairBuf,
     pub ev: *const CSiftVec,
     pub keep: *const u64,
     pub nel: u32,

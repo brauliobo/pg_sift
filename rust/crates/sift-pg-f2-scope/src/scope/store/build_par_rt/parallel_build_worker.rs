@@ -30,8 +30,11 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_exit_cb() {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mut c_void) {
-    let mut w = CParWorker::default();
+pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
+    seg: *mut sift_abi::handles::DsmSegment,
+    toc: *mut c_void,
+) {
+    let mut w: CParWorker = unsafe { core::mem::zeroed() };
     let mut wc = ParWorkerCleanup {
         parent: ptr::null_mut(),
         cx: ptr::null_mut(),
@@ -42,7 +45,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mu
     unsafe {
         sift_pg_w6b_par_worker_begin((&raw mut w).cast(), toc);
         let sh = w.shared.cast::<ParShared>();
-        sift_pg_w6b_sfs_attach((*sh).fileset.as_mut_ptr().cast(), seg);
+        sift_pg_w6b_sfs_attach((*sh).fileset.as_mut_ptr().cast(), seg.cast());
         sift_pg_w6b_par_worker_reg_exit();
         PAR_WORKER_ACTIVE.with(|c| c.set(&raw mut wc));
         sift_pg_w6b_par_barrier_join(
@@ -158,7 +161,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mu
                 let mut job = SiftScopeMergeJobC::default();
                 job.spec = (&raw mut wspec).cast();
                 job.pm = &mut pm;
-                job.range_done = range_done_cb as *const c_void;
+                job.range_done = (range_done_cb as *const u8).cast();
                 job.src = mr.src;
                 job.nsrc = (*sh).nparticipants as u32;
                 sift_scope_par_merge_worker(
@@ -262,9 +265,9 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
         sift_pg_w6b_par_barrier_join(
             (*pool).phase.as_mut_ptr().cast(),
             (*sh).phase.as_mut_ptr().cast(),
-            (*ldr).pcxt,
+            (*ldr).pcxt.cast(),
         );
-        let label = if par.storage.base == par.storage.summaries {
+        let label = if par.storage.base == par.storage.summaries.cast() {
             c"sift_col scope".as_ptr()
         } else {
             c"sift_scope".as_ptr()
@@ -387,7 +390,7 @@ pub(crate) unsafe fn sift_f2s_par_maps(
                     size_of::<u64>() as u64,
                     (&raw mut count).cast(),
                 );
-                sift_f2s_maps_sort_put(sort, &raw const m, count);
+                sift_f2s_maps_sort_put(sort.cast(), &raw const m, count);
                 off += step;
             }
             sift_handoff_reader_close((&raw mut r).cast());
@@ -546,7 +549,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
             lspec.pool_budget = &mut pb;
             let mut flat_wr = SiftScopeWriteC::default();
             if lspec.output.is_null() && !out.is_null() {
-                flat_wr.append = sift_scope_write_flat as *const c_void;
+                flat_wr.append = (sift_scope_write_flat as *const u8).cast();
                 flat_wr.arg = out.cast();
                 flat_wr.len = (*out).len as u64;
                 lspec.output = &mut flat_wr;
@@ -569,7 +572,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
                     u64::from(sh.merge_plan.active_items),
                 );
                 RANGE_DONE_PGSTAT.with(|c| c.set(false));
-                job.range_done = range_done_cb as *const c_void;
+                job.range_done = (range_done_cb as *const u8).cast();
             }
             if sh.report_progress {
                 let mut is_part = false;
@@ -586,7 +589,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
             sift_pg_w6b_par_barrier_lead((*pool).phase.as_mut_ptr().cast(), ev);
             sift_pg_w6b_par_barrier_finish((*pool).phase.as_mut_ptr().cast());
             if sh.merge_active {
-                job.await_ranges = finish_ranges_cb as *const c_void;
+                job.await_ranges = (finish_ranges_cb as *const u8).cast();
                 job.range_arg = ldr.cast();
                 sift_scope_par_merge_finish(
                     &mut job,

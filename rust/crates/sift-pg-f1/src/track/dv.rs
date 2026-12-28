@@ -1,7 +1,6 @@
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, SiftMemTrackerC};
 use crate::bm25::SiftSegEntry;
-use crate::common::check_host_st;
-use crate::common::host_out;
+use crate::common::{check_host_st, host_out};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::maint::sift_rs_cseg_find_live;
@@ -195,7 +194,7 @@ impl SiftColDeadRs {
                 }
             }
         }
-        unsafe { sift_r3_dv_dir_free(snap, segs) };
+        unsafe { sift_r3_dv_dir_free(snap.cast(), segs) };
         let thresh = rows.saturating_mul(DV_ROW_INSTR) / DV_GAIN_INSTR;
         Ok((self.n as u64) >= thresh)
     }
@@ -260,8 +259,8 @@ impl SiftColDeadRs {
                             keys.as_ptr(),
                             keys.len() as u32,
                             addr_idx,
-                            found_unit_cb as *const c_void,
-                            (&mut found as *mut FoundState<'_>).cast::<c_void>(),
+                            (found_unit_cb as *const u8).cast(),
+                            (&mut found as *mut FoundState<'_>).cast(),
                             &mut eb_fl,
                         )
                     };
@@ -429,7 +428,7 @@ pub unsafe fn sift_rs_col_dead_note_row(
             if !partial {
                 st.cut_leaf = -1;
             }
-            sift_r3_dv_dir_free(snap, segs);
+            sift_r3_dv_dir_free(snap.cast(), segs);
         }
         Ok(())
     }

@@ -157,12 +157,12 @@ pub fn part_add_tstride_section_impl(
         let mut eb = SiftErrBuf::default();
         for (p, l) in [
             (
-                (&raw const th).cast::<c_void>(),
+                (&raw const th).cast::<u8>(),
                 core::mem::size_of::<CTStrideHeader>() as u64,
             ),
-            (tstride_off.cast::<c_void>(), (ng as u64 + 1) * 4),
+            (tstride_off.cast(), (ng as u64 + 1) * 4),
         ] {
-            let rc = sift_r3_gpw_buf_append_try(&mut ts, p, l, &mut eb);
+            let rc = sift_r3_gpw_buf_append_try(&mut ts, p.cast(), l, &mut eb);
             sift_pg_base::pg::error::check_status(rc, &eb)?;
         }
         let rc = sift_r3_gpw_buf_pad8_try(&mut ts, &mut eb);
@@ -194,7 +194,9 @@ pub(super) fn part_promos(
             true,
         )?
         .cast::<CColPromo>();
-        let (cols, decl, nrows) = (rows.cols, rows.preagg_decl, rows.nrows);
+        let cols = rows.cols;
+        let decl = rows.preagg_decl;
+        let nrows = rows.nrows;
         let mut eb = SiftErrBuf::default();
         for c in 0..nc as usize {
             let dict = if !dicts.is_null() {
@@ -219,7 +221,7 @@ pub(super) fn part_promos(
             let rc = sift_r3_gpw_promo_infer_try(
                 cols.add(c),
                 nrows,
-                dict,
+                dict.cast(),
                 pm.add(c),
                 &mut matched,
                 &mut eb,
@@ -335,18 +337,18 @@ pub(super) fn write_rows_impl(
         part_rows_writer_finish_impl(w)
     }
 }
-pub unsafe fn sift_part_compressible_bytes(rows: *const c_void, data_bytes: u64) -> u64 {
-    unsafe {
-        let input = &*rows.cast::<CRows>();
-        let (nc, nr, cols) = (input.ncols as usize, input.nrows as u64, input.cols);
-        let mut raw = 0u64;
-        for c in 0..nc {
-            if (*cols.add(c)).hint == SIFT_CHINT_UUID {
-                raw += 16 * nr;
-            }
+pub unsafe fn sift_part_compressible_bytes(rows: *const CRows, data_bytes: u64) -> u64 {
+    let input = unsafe { &*rows.cast::<CRows>() };
+    let nc = input.ncols as usize;
+    let nr = input.nrows as u64;
+    let cols = input.cols;
+    let mut raw = 0u64;
+    for c in 0..nc {
+        if unsafe { (*cols.add(c)).hint } == SIFT_CHINT_UUID {
+            raw += 16 * nr;
         }
-        data_bytes.saturating_sub(raw)
     }
+    data_bytes.saturating_sub(raw)
 }
 pub unsafe fn sift_granule_xid_bounds(xmin: &[u32], gi: &mut CGranuleIn) {
     unsafe {
@@ -401,7 +403,7 @@ pub unsafe fn sift_part_add_section(
     n: *mut c_int,
     tag: u16,
     flags: u16,
-    data: *const c_void,
+    data: *const u8,
     len: u64,
     inl: bool,
 ) {

@@ -50,4 +50,5 @@ pub unsafe extern "C" fn sift_rs_cpu_rebind(cpu: *const SiftRsCpu) {
         bm25::rebind_bm25_simd();
     }
 }
+#[cfg(feature = "host-pg")]
 mod host_callbacks;

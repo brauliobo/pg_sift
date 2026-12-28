@@ -159,9 +159,9 @@ pub(super) unsafe fn build_summary_parts(
         }
         let mut rbudget: CScopeRefreshBudget = FromZeros::new_zeroed();
         let mut output = SiftScopeWriteC::default();
-        output.append = sift_f2s_obj_append as *const c_void;
+        output.append = (sift_f2s_obj_append as *const u8).cast();
         output.arg = out.as_mut_ptr().cast();
-        output.borrow = copy_handoff as *const c_void;
+        output.borrow = (copy_handoff as *const u8).cast();
         {
             let cur = sift_host_current_mcxt();
             sift_f2s_refresh_budget_init(
@@ -341,8 +341,8 @@ pub(crate) struct SiftScopeStorageBuildArgs {
     pub(crate) summary: *mut SiftPartDesc,
 }
 pub(crate) unsafe fn sift_scope_storage_build(
-    storage_ptr: &CScopeStorageFull,
-    fact: *mut c_void,
+    storage_ptr: *const CScopeStorageFull,
+    fact: *mut sift_abi::HostRel,
     store: *mut CF2Store,
     base: &CScopeCfgFull,
     parts: &CManifestRead,
@@ -350,7 +350,7 @@ pub(crate) unsafe fn sift_scope_storage_build(
     SiftScopeStorageBuildArgs { snap, summary }: SiftScopeStorageBuildArgs,
 ) -> CSiftManifestScopeRef {
     unsafe {
-        let storage = storage_ptr;
+        let storage = &*storage_ptr;
         let (cx, old) = mcxt_create_switch(storage.summaries.cast(), c"sift scope summary", false);
         let mut mem = CMemTracker::default();
         let mut cfg: CScopeCfgFull = ptr::read(base);
@@ -757,10 +757,10 @@ pub unsafe extern "C" fn sift_f2_scope_move_tail(
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_scope_scope_store_build_rt_summary_build: sift_pg_base::FnTable<6> =
     sift_pg_base::FnTable([
-        sift_f2_scope_build as *const ::core::ffi::c_void,
-        sift_f2_scope_move as *const ::core::ffi::c_void,
-        sift_f2_scope_move_tail as *const ::core::ffi::c_void,
-        sift_f2_scope_pending as *const ::core::ffi::c_void,
-        sift_f2_scope_prebuild as *const ::core::ffi::c_void,
-        sift_f2_scope_validate as *const ::core::ffi::c_void,
+        sift_f2_scope_build as *const (),
+        sift_f2_scope_move as *const (),
+        sift_f2_scope_move_tail as *const (),
+        sift_f2_scope_pending as *const (),
+        sift_f2_scope_prebuild as *const (),
+        sift_f2_scope_validate as *const (),
     ]);

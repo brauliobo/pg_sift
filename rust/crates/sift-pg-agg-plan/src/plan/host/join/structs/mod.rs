@@ -4,11 +4,11 @@ use super::u2p;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::fd_ptr;
 use crate::plan::host::client::{
-    SiftApArgs, fd_addr, fd_batch, fd_get, list_length, list_ptr, node_tags, read,
+    fd_addr, fd_batch, fd_get, list_length, list_ptr, node_tags, read,
 };
 use crate::plan::host::fields::*;
 use crate::plan::host::pg;
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_host::SiftError;
 pub fn datum_i64_leaf(ty: u32, v: u64) -> i64 {
@@ -18,7 +18,7 @@ pub fn datum_i64_leaf(ty: u32, v: u64) -> i64 {
         _ => v as i64,
     }
 }
-pub fn path_whole_sub(p: *const c_void, mode: u64) -> Result<u64, SiftError> {
+pub fn path_whole_sub(p: *const sift_abi::PgNode, mode: u64) -> Result<u64, SiftError> {
     let ap = pg::unique_subpath(p.cast_mut())?;
     if !ap.is_null() {
         return Ok((ap) as usize as u64);
@@ -62,13 +62,13 @@ pub fn jpg_plan_tag_code(plan_tag: u8) -> u64 {
         _ => 0,
     }
 }
-pub fn expression_type(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn expression_type(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     let ap = crate::plan::host::pg::expression_info(p)?;
     Ok([ap.ty, ap.typmod as u64, ap.collation, 0])
 }
 #[inline]
-pub fn variable(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn variable(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     Ok([
         read::var_no(a) | ((read::var_attno(a) & 0xffff_ffff) << 32),
         read::var_type(a) | (read::var_levelsup(a) << 32),
@@ -77,7 +77,7 @@ pub fn variable(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     ])
 }
 #[inline]
-pub fn constant(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn constant(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let ty = read::const_type(a);
     let nl = read::const_isnull(a);
     let val = read::const_value(a);
@@ -93,20 +93,20 @@ pub fn constant(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     ])
 }
 #[inline]
-pub fn operator(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn operator(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let on = read::op_no(a);
     let ic = read::op_inputcollid(a);
-    let args = read::op_args(a).cast::<c_void>();
+    let args = read::op_args(a).cast::<sift_abi::PgNode>();
     let len = list_length(args.cast());
     let a0 = if len >= 1 {
-        list_ptr(args.cast(), 0).cast::<c_void>()
+        list_ptr(args.cast(), 0).cast::<sift_abi::PgNode>()
     } else {
-        ptr::null_mut::<c_void>()
+        ptr::null_mut::<sift_abi::PgNode>().cast()
     };
     let a1 = if len >= 2 {
-        list_ptr(args.cast(), 1).cast::<c_void>()
+        list_ptr(args.cast(), 1).cast::<sift_abi::PgNode>()
     } else {
-        ptr::null_mut::<c_void>()
+        ptr::null_mut::<sift_abi::PgNode>().cast()
     };
     Ok([
         on,
@@ -115,16 +115,16 @@ pub fn operator(a: *mut c_void) -> Result<[u64; 4], SiftError> {
         (a1) as usize as u64,
     ])
 }
-pub fn function(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn function(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     let fid = fd_get(p, FD_FUNCEXPR_FUNCID);
     let va = fd_get(p, FD_FUNCEXPR_FUNCVARIADIC);
     let args = fd_ptr(p, FD_FUNCEXPR_ARGS);
     let len = list_length(args.cast());
     let a0 = if !args.is_null() {
-        list_ptr(args.cast(), 0).cast::<c_void>()
+        list_ptr(args.cast(), 0).cast::<sift_abi::PgNode>()
     } else {
-        ptr::null_mut::<c_void>()
+        ptr::null_mut::<sift_abi::PgNode>().cast()
     };
     Ok([
         fid | (u64::from(va != 0) << 32),
@@ -133,7 +133,7 @@ pub fn function(a: *mut c_void) -> Result<[u64; 4], SiftError> {
         (a0) as usize as u64,
     ])
 }
-pub fn parameter(a: u64, b: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn parameter(a: u64, b: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
     let [pk, pid, pty, pco] = if a != 0 {
         fd_batch(
@@ -164,7 +164,7 @@ pub fn parameter(a: u64, b: *mut c_void) -> Result<[u64; 4], SiftError> {
         nir,
     ])
 }
-pub fn case_expr(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn case_expr(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     let args = fd_get(p, FD_CASEEXPR_ARGS);
     let arg = fd_get(p, FD_CASEEXPR_ARG);
@@ -173,7 +173,10 @@ pub fn case_expr(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     let cc = fd_get(p, FD_CASEEXPR_CASECOLLID);
     Ok([args, arg, def, ct | (cc << 32)])
 }
-pub fn case_when(a: *mut c_void, b: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn case_when(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+) -> Result<[u64; 4], SiftError> {
     let p = a;
     let [ce, cr] = if !a.is_null() {
         fd_batch(p, [FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT])
@@ -187,7 +190,10 @@ pub fn case_when(a: *mut c_void, b: *mut c_void) -> Result<[u64; 4], SiftError> 
     };
     Ok([ce, cr, rl, rr])
 }
-pub fn placeholder(a: *mut c_void, b: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn placeholder(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+) -> Result<[u64; 4], SiftError> {
     let p = a;
     let ex = fd_get(p, FD_PLACEHOLDERVAR_PHEXPR);
     let lvl = fd_get(p, FD_PLACEHOLDERVAR_PHLEVELSUP);
@@ -195,11 +201,11 @@ pub fn placeholder(a: *mut c_void, b: *mut c_void) -> Result<[u64; 4], SiftError
         let ap = pg::placeholder_eval(b, p)?;
         ap
     } else {
-        ptr::null_mut::<c_void>()
+        ptr::null_mut::<sift_abi::PgNode>().cast()
     };
     Ok([ex, lvl, (ev) as usize as u64, 0])
 }
-pub fn operator_info(a: u64, b: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn operator_info(a: u64, b: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let ap = pg::operator_info(a)?;
     let (oc, cm, st) = (ap.function, ap.commutator, ap.strict);
     let in_opf = if !b.is_null() {
@@ -211,7 +217,7 @@ pub fn operator_info(a: u64, b: *mut c_void) -> Result<[u64; 4], SiftError> {
     Ok([oc, cm, st, in_opf])
 }
 #[inline]
-pub fn target(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn target(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     use crate::plan::join::pg::u64_p;
     Ok([
         u64_p(read::tle_expr(a)),
@@ -220,14 +226,17 @@ pub fn target(a: *mut c_void) -> Result<[u64; 4], SiftError> {
         read::tle_sortgroupref(a),
     ])
 }
-pub fn sort_group(a: *mut c_void, b: u64) -> Result<[*mut c_void; 4], SiftError> {
+pub fn sort_group(
+    a: *mut sift_abi::PgNode,
+    b: u64,
+) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
     let p = a;
     let ap = pg::sort_expression(p, u2p(b))?;
     let ex = ap;
     let ap = pg::sort_tle(p, u2p(b))?;
     let tle = ap;
-    let so = fd_get(p, FD_SORTGROUPCLAUSE_SORTOP) as usize as *mut c_void;
-    let rf = fd_get(p, FD_SORTGROUPCLAUSE_TLESORTGROUPREF) as usize as *mut c_void;
+    let so = fd_get(p, FD_SORTGROUPCLAUSE_SORTOP) as usize as *mut sift_abi::PgNode;
+    let rf = fd_get(p, FD_SORTGROUPCLAUSE_TLESORTGROUPREF) as usize as *mut sift_abi::PgNode;
     Ok([ex, tle, so, rf])
 }
 #[inline]
@@ -280,18 +289,24 @@ pub fn query_limits(a: u64) -> Result<[u64; 4], SiftError> {
         u64_p(read::query_set_operations(p)),
     ])
 }
-pub fn query_tree(a: u64) -> Result<[*mut c_void; 4], SiftError> {
+pub fn query_tree(a: u64) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
     let p = u2p(a);
-    let ct = read::query_cte_list(p).cast::<c_void>();
+    let ct = read::query_cte_list(p).cast::<sift_abi::PgNode>();
     let jt = read::query_jointree(p);
     let (fl, ql) = if !jt.is_null() {
-        (read::from_list(jt).cast::<c_void>(), read::from_quals(jt))
+        (
+            read::from_list(jt).cast::<sift_abi::PgNode>(),
+            read::from_quals(jt).cast(),
+        )
     } else {
-        (ptr::null_mut::<c_void>(), ptr::null_mut::<c_void>())
+        (
+            ptr::null_mut::<sift_abi::PgNode>(),
+            ptr::null_mut::<sift_abi::PgNode>(),
+        )
     };
-    Ok([ct, fl, ql, ptr::null_mut::<c_void>()])
+    Ok([ct, fl, ql, ptr::null_mut::<sift_abi::PgNode>().cast()])
 }
-pub fn set_operation(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn set_operation(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     let sop = fd_get(p, FD_SETOPERATIONSTMT_OP);
     let all = fd_get(p, FD_SETOPERATIONSTMT_ALL);
@@ -299,7 +314,7 @@ pub fn set_operation(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     let r = fd_get(p, FD_SETOPERATIONSTMT_RARG);
     Ok([u64::from(sop == 1 && all != 0), l, r, 0])
 }
-pub fn cte(a: *mut c_void, b: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn cte(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     let cq = fd_get(p, FD_COMMONTABLEEXPR_CTEQUERY);
     let cn = fd_ptr(p, FD_COMMONTABLEEXPR_CTENAME);
@@ -311,7 +326,7 @@ pub fn cte(a: *mut c_void, b: *mut c_void) -> Result<[u64; 4], SiftError> {
     Ok([cq, u64::from(eq), 0, 0])
 }
 #[inline]
-pub fn restriction(a: *mut c_void, b: u64) -> Result<[u64; 4], SiftError> {
+pub fn restriction(a: *mut sift_abi::PgNode, b: u64) -> Result<[u64; 4], SiftError> {
     let p = a;
     let cl = fd_get(p, FD_RESTRICTINFO_CLAUSE);
     let cj = fd_get(p, FD_RESTRICTINFO_CAN_JOIN);
@@ -340,7 +355,7 @@ pub fn restriction(a: *mut c_void, b: u64) -> Result<[u64; 4], SiftError> {
         rr,
     ])
 }
-pub fn restriction_relids(a: *mut c_void, b: u64) -> Result<[u64; 4], SiftError> {
+pub fn restriction_relids(a: *mut sift_abi::PgNode, b: u64) -> Result<[u64; 4], SiftError> {
     let p = a;
     let or = fd_get(p, FD_RESTRICTINFO_OUTER_RELIDS);
     let lr = fd_get(p, FD_RESTRICTINFO_LEFT_RELIDS);
@@ -358,7 +373,7 @@ pub fn restriction_relids(a: *mut c_void, b: u64) -> Result<[u64; 4], SiftError>
     Ok([or, lr, rr, o3])
 }
 #[inline]
-pub fn equivalence(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn equivalence(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     let hc = fd_get(p, FD_EQUIVALENCECLASS_EC_HAS_CONST);
     let hv = fd_get(p, FD_EQUIVALENCECLASS_EC_HAS_VOLATILE);
@@ -375,14 +390,14 @@ pub fn equivalence(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     ])
 }
 #[inline]
-pub fn member(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn member(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     let ex = fd_get(p, FD_EQUIVALENCEMEMBER_EM_EXPR);
     let ic = fd_get(p, FD_EQUIVALENCEMEMBER_EM_IS_CHILD);
     Ok([ex, ic, 0, 0])
 }
 #[inline]
-pub fn planner(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn planner(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     use crate::plan::join::pg::u64_p;
     let p = a;
     let pr = u64_p(read::planner_parse(p));
@@ -402,7 +417,7 @@ pub fn planner(a: *mut c_void) -> Result<[u64; 4], SiftError> {
         u64::from(hl != 0) | (u64::from(hpc != 0) << 1) | (u64::from(qsl > 0) << 2),
     ])
 }
-pub fn planner_relids(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn planner_relids(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     Ok(fd_batch(
         p,
@@ -414,7 +429,7 @@ pub fn planner_relids(a: *mut c_void) -> Result<[u64; 4], SiftError> {
         ],
     ))
 }
-pub fn planner_costs(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn planner_costs(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     Ok(fd_batch(
         p,
@@ -426,33 +441,36 @@ pub fn planner_costs(a: *mut c_void) -> Result<[u64; 4], SiftError> {
         ],
     ))
 }
-pub fn planner_keys(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn planner_keys(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     Ok(fd_batch(p, PLANNER_KEYS_FIELDS))
 }
-pub fn planner_params(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn planner_params(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     Ok(fd_batch(p, PLANNER_PARAMS_FIELDS))
 }
 #[inline]
-pub fn planner_relation(a: *mut c_void, b: u64) -> Result<[*mut c_void; 4], SiftError> {
+pub fn planner_relation(
+    a: *mut sift_abi::PgNode,
+    b: u64,
+) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
     let p = a;
-    let mut out = [ptr::null_mut::<c_void>(); 4];
+    let mut out = [ptr::null_mut::<sift_abi::PgNode>(); 4];
     let sra = fd_ptr(p, FD_PLANNERINFO_SIMPLE_REL_ARRAY);
     let srte = fd_ptr(p, FD_PLANNERINFO_SIMPLE_RTE_ARRAY);
     let sz = fd_get(p, FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE);
     let bi = b as i32;
     if bi >= 0 && bi < sz as i32 {
-        out[0] = ap_host::arr_rw(sra, 8, b, false, 0) as usize as *mut c_void;
+        out[0] = (ap_host::arr_rw(sra, 8, b, false, 0) as usize as *mut sift_abi::PgNode).cast();
         out[1] = if !srte.is_null() {
-            ap_host::arr_rw(srte, 8, b, false, 0) as usize as *mut c_void
+            (ap_host::arr_rw(srte, 8, b, false, 0) as usize as *mut sift_abi::PgNode).cast()
         } else {
-            ptr::null_mut::<c_void>()
+            ptr::null_mut::<sift_abi::PgNode>()
         };
     };
     Ok(out)
 }
-pub fn relation(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn relation(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     use crate::plan::join::pg::u64_p;
     let rok = read::relopt_reloptkind(a);
     let ctp = read::relopt_cheapest_total_path(a);
@@ -476,7 +494,7 @@ pub fn relation(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     ])
 }
 #[inline]
-pub fn relation_size(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn relation_size(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     use crate::plan::join::pg::u64_p;
     let other = matches!(read::relopt_reloptkind(a), 2 | 3);
     Ok([
@@ -490,7 +508,7 @@ pub fn relation_size(a: *mut c_void) -> Result<[u64; 4], SiftError> {
         },
     ])
 }
-pub fn relation_paths(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn relation_paths(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     use crate::plan::join::pg::u64_p;
     Ok([
         u64_p(read::relopt_pathlist(a)),
@@ -499,11 +517,11 @@ pub fn relation_paths(a: *mut c_void) -> Result<[u64; 4], SiftError> {
         u64_p(read::relopt_joininfo(a)),
     ])
 }
-pub fn relation_subquery(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+pub fn relation_subquery(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     Ok(fd_batch(p, REL_SUBQUERY_FIELDS))
 }
-pub fn relation_partitions(a: *mut c_void, b: u64) -> Result<[u64; 4], SiftError> {
+pub fn relation_partitions(a: *mut sift_abi::PgNode, b: u64) -> Result<[u64; 4], SiftError> {
     let p = a;
     let pr = fd_ptr(p, FD_RELOPTINFO_PART_RELS);
     let tp = fd_get(p, FD_RELOPTINFO_ROOT_PARENT);

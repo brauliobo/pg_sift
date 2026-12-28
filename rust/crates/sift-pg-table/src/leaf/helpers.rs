@@ -89,21 +89,19 @@ pub fn register_mcxt_drop_box<T>(
     }
 }
 pub fn copy_bytes_in_cx(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     src: *const u8,
     len: usize,
-) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let mut eb = SiftErrBuf::default();
-        let dst = sift_host_alloc(cx.cast(), ptr::null_mut(), len.max(1), 8, false, &mut eb);
-        if dst.is_null() {
-            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-        }
-        if len > 0 {
-            ptr::copy_nonoverlapping(src, dst.cast(), len);
-        }
-        Ok(dst)
+) -> Result<*mut u8, SiftError> {
+    let mut eb = SiftErrBuf::default();
+    let dst = unsafe { sift_host_alloc(cx, ptr::null_mut(), len.max(1), 8, false, &mut eb) };
+    if dst.is_null() {
+        return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
     }
+    if len > 0 {
+        unsafe { ptr::copy_nonoverlapping(src, dst.cast(), len) };
+    }
+    Ok(dst)
 }
 pub fn vm_oldest_xid(rel: *mut HostRel) -> Result<u64, SiftError> {
     sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
@@ -177,32 +175,16 @@ pub fn set_slot_tid_for_rel(
     let rid = rel_id(rel);
     d_op(
         2,
-        &mut CSiftF2PgIo {
-            p1: slot.cast(),
-            u0: tid,
-            a: rid,
-            ..Default::default()
-        },
+        &mut sift_pg_base::req!(CSiftF2PgIo; p1: slot.cast(), u0: tid, a: rid),
     )
 }
 pub fn cd_visit_n(id: u32, n: u64) {
     for _ in 0..n {
-        let _ = cd_op(
-            2,
-            &mut CSiftF2PgIo {
-                a: 4,
-                b: id,
-                ..Default::default()
-            },
-        );
+        let _ = cd_op(2, &mut sift_pg_base::req!(CSiftF2PgIo; a: 4, b: id));
     }
 }
 pub fn cd_check_dsm_fail(pat: &CStr) -> Result<(), SiftError> {
-    let mut fio = CSiftF2PgIo {
-        a: 2,
-        cp0: pat.as_ptr().cast(),
-        ..Default::default()
-    };
+    let mut fio = sift_pg_base::req!(CSiftF2PgIo; a: 2, cp0: pat.as_ptr().cast());
     let _ = cd_op(2, &mut fio);
     if fio.b0 {
         cd_op(
@@ -225,11 +207,7 @@ pub fn cd_check_dsm_fail(pat: &CStr) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn cd_stage_get_cd(ts: *mut sift_abi::HostTransactionStage) -> Result<*mut c_void, SiftError> {
-    let mut io = CSiftF2PgIo {
-        a: 15,
-        p1: ts.cast(),
-        ..Default::default()
-    };
+    let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 15, p1: ts.cast());
     cd_op(7, &mut io)?;
     Ok(io.p2)
 }

@@ -2,13 +2,12 @@ use crate::abi::consts::ARRAY_SUBLINK;
 use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
-use crate::plan::host::client::{SiftApArgs, fd_get, fd_set, fd_set_batch};
+use crate::plan::host::client::{fd_get, fd_set, fd_set_batch};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, pg};
 use crate::plan::unnest::host::requests;
-use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError> {
@@ -104,7 +103,11 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
                 );
             }
             if r.i32s[4] == 1 {
-                fd_set_ptr(r.arg0, FD_VAR_VARNULLINGRELS, ptr::null_mut::<c_void>());
+                fd_set_ptr(
+                    r.arg0,
+                    FD_VAR_VARNULLINGRELS,
+                    ptr::null_mut::<sift_abi::PgNode>(),
+                );
             } else if r.i32s[4] == 2 {
                 let cur = field_pointer(r.arg0, FD_VAR_VARNULLINGRELS);
                 let nw = pg::bms_del_member(cur, i64::from(r.u32s[0] as i32))?;
@@ -712,9 +715,9 @@ impl requests::VariableStats {
 impl requests::CatalogCheck {
     pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
-        let mut a = SiftApArgs::default();
-        a.u[0] = 12;
-        a.u[1] = match op {
+        let mut a = crate::plan::host::operations::ApUnnestPlan::default();
+        a.action = 12;
+        a.expression = match op {
             34 => 58,
             35 => 59,
             _ => 60,
@@ -725,7 +728,7 @@ impl requests::CatalogCheck {
             u[2] = [u64::from(r.u32s[0])],
             p = [r.arg0, r.arg1]
         )?;
-        r.u64s[0] = a.u[0];
+        r.u64s[0] = a.action;
         Ok(r)
     }
 }

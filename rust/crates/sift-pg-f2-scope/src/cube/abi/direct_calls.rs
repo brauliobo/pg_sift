@@ -6,17 +6,17 @@ use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 #[inline]
 pub(crate) unsafe fn sift_f2a_em_close_parts_mode(a: *mut SiftEntityMonthAccC, unwind: bool) {
-    let close_fn: unsafe extern "C" fn(*mut *mut c_void) = if unwind {
+    let close_fn: unsafe extern "C" fn(*mut *mut sift_abi::HostBufFile) = if unwind {
         sift_f2a_buffile_close_unwind_slot
     } else {
         sift_f2a_buffile_close_slot
     };
-    unsafe { crate::f2::cube::ent_month_part::sift_em_close_parts(a, close_fn as *const c_void) }
+    unsafe { super::direct_orch::sift_f2a_em_close_parts(a, close_fn) }
 }
 pub(crate) use crate::f2::cube::ent_month_read::sift_rs_f2a_em_find_entity as sift_f2a_em_find_entity;
 #[inline]
 pub(crate) unsafe fn sift_f2a_em_flush_frame(
-    f: *mut c_void,
+    f: *mut sift_abi::HostBufFile,
     frame: &mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

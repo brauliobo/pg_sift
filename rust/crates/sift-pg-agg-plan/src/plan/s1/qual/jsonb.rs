@@ -11,13 +11,13 @@ use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, pg};
 use core::ffi::c_void;
 use core::slice;
-pub fn set_op(a0: *mut c_void, a1: u64) -> Result<(), SiftError> {
+pub fn set_op(a0: *mut sift_abi::PgNode, a1: u64) -> Result<(), SiftError> {
     fd_set(a0, FD_OPEXPR_OPNO, a1);
     fd_set(a0, FD_OPEXPR_OPFUNCID, 0);
     let _ = pg::ast_set_op(a0)?;
     Ok(())
 }
-pub fn set_opexpr_args(a0: u64, a1: *mut c_void) -> Result<u64, SiftError> {
+pub fn set_opexpr_args(a0: u64, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     fd_set_ptr(u2p(a0), FD_OPEXPR_ARGS, a1);
     Ok(a0)
 }
@@ -25,7 +25,7 @@ pub fn family_member() -> Result<u64, SiftError> {
     let ap = pg::family_member(1976, 20, 20, 3)?;
     Ok(ap)
 }
-pub fn json_datum(a0: *mut c_void) -> Result<u64, SiftError> {
+pub fn json_datum(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let ap = pg::json_datum(a0)?;
     Ok(ap)
 }
@@ -54,7 +54,7 @@ pub fn features(a0: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     };
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn json_literal(a0: *mut c_void) -> Result<(u64, u64, u64, u64), SiftError> {
+pub fn json_literal(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     let value: Result<u64, SiftError> = {
@@ -84,7 +84,7 @@ pub fn json_literal(a0: *mut c_void) -> Result<(u64, u64, u64, u64), SiftError> 
                 Ok(2)
             }
             b'n' => {
-                let na = pg::exact_integer(lit.num)?;
+                let na = pg::exact_integer(lit.num.cast())?;
                 out[1..3].copy_from_slice(&[na.exact, na.integer as u64]);
                 Ok(3)
             }
@@ -96,37 +96,40 @@ pub fn json_literal(a0: *mut c_void) -> Result<(u64, u64, u64, u64), SiftError> 
 }
 pub fn json_path_leaf(a0: u64, a1: u64, a2: u64, i1: i64) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
-    let mut ap = SiftApArgs::default();
+    let mut ap = crate::plan::host::operations::ApStarPlan::default();
     out[0] = {
         pack!(ap, p = [u2p(a0), u2p(a1)], u[1] = [a2], i = [i1]);
         let r = op_d(8, ap)?;
-        out[1..3].copy_from_slice(&[r.u[1], r.u[2]]);
-        r.u[0]
+        out[1..3].copy_from_slice(&[r.value, r.flags]);
+        r.action
     };
     Ok((out[0], out[1], out[2]))
 }
-pub fn json_iter(a0: *mut c_void, a1: *mut c_void) -> Result<u64, SiftError> {
+pub fn json_iter(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe {
         let it_a = pg::json_iter(a0)?;
         let nx = pg::json_next(it_a, core::ptr::null_mut(), 1)?;
         let cnt = (*a0.cast::<u32>()) & 0x0FFF_FFFF;
         if cnt != 0 && nx.token == 6 {
-            *a1.cast::<*mut c_void>() = nx.iterator;
+            *a1.cast::<*mut sift_abi::PgNode>() = nx.iterator;
             Ok(1)
         } else {
             Ok(0)
         }
     }
 }
-pub fn json_next(a0: *mut c_void, a1: *mut c_void) -> Result<(u64, u64, u64, u64), SiftError> {
+pub fn json_next(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+) -> Result<(u64, u64, u64, u64), SiftError> {
     unsafe {
         let mut out = [0u64; 4];
 
         out[0] = {
-            let it = *a0.cast::<*mut c_void>();
+            let it = *a0.cast::<*mut sift_abi::PgNode>();
             let ka = pg::json_next(it, core::ptr::null_mut(), 1)?;
             if ka.token != 1 {
-                *a0.cast::<*mut c_void>() = ka.iterator;
+                *a0.cast::<*mut sift_abi::PgNode>() = ka.iterator;
                 return {
                     out[0] = 0;
                     Ok((out[0], out[1], out[2], out[3]))
@@ -134,7 +137,7 @@ pub fn json_next(a0: *mut c_void, a1: *mut c_void) -> Result<(u64, u64, u64, u64
             }
             let (ks, klen) = (ka.data, ka.len);
             let va = pg::json_next(ka.iterator, a1, 1)?;
-            *a0.cast::<*mut c_void>() = va.iterator;
+            *a0.cast::<*mut sift_abi::PgNode>() = va.iterator;
             out[1..3].copy_from_slice(&[(ks) as usize as u64, klen as u32 as u64]);
             out[3] = if va.kind == 18 {
                 if (va.flags & 1) != 0 {
@@ -150,7 +153,7 @@ pub fn json_next(a0: *mut c_void, a1: *mut c_void) -> Result<(u64, u64, u64, u64
         Ok((out[0], out[1], out[2], out[3]))
     }
 }
-pub fn json_root(a0: *mut c_void) -> Result<(u64, u64, u64), SiftError> {
+pub fn json_root(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
@@ -160,7 +163,10 @@ pub fn json_root(a0: *mut c_void) -> Result<(u64, u64, u64), SiftError> {
     };
     Ok((out[0], out[1], out[2]))
 }
-pub fn jsonb_json_root(a0: *mut c_void, a1: *mut c_void) -> Result<u64, SiftError> {
+pub fn jsonb_json_root(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     let ap = pg::json_root(read::const_value(a0), a1)?;
     Ok(u64::from((ap.flags & 8) != 0))
 }
@@ -171,9 +177,9 @@ pub fn member(a0: u64, i1: i64) -> Result<u64, SiftError> {
     ))
 }
 pub fn path_vars(
-    a0: *mut c_void,
-    a1: *mut c_void,
-    a2: *mut c_void,
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
 ) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
@@ -203,7 +209,10 @@ pub fn path_vars(
     };
     Ok((out[0], out[1]))
 }
-pub fn path_next(a0: *mut c_void, a1: *mut c_void) -> Result<(u64, u64, u64), SiftError> {
+pub fn path_next(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+) -> Result<(u64, u64, u64), SiftError> {
     unsafe {
         let mut out = [0u64; 4];
 
@@ -234,7 +243,11 @@ pub fn path_next(a0: *mut c_void, a1: *mut c_void) -> Result<(u64, u64, u64), Si
         Ok((out[0], out[1], out[2]))
     }
 }
-pub fn path_arg(a0: *mut c_void, a1: *mut c_void, a2: *mut c_void) -> Result<u64, SiftError> {
+pub fn path_arg(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     unsafe {
         let mut out = [0u64; 4];
 
@@ -263,9 +276,9 @@ pub fn path_arg(a0: *mut c_void, a1: *mut c_void, a2: *mut c_void) -> Result<u64
                 s: ptr::null(),
                 len: 0,
             };
-            let try_side = |cur: *mut c_void,
+            let try_side = |cur: *mut sift_abi::PgNode,
                             cur_code: i64,
-                            val: *mut c_void,
+                            val: *mut sift_abi::PgNode,
                             lit: &mut ApLit|
              -> Result<bool, SiftError> {
                 if cur_code != 8 {
@@ -298,7 +311,7 @@ pub fn path_arg(a0: *mut c_void, a1: *mut c_void, a2: *mut c_void) -> Result<u64
             o[1] = u64::from(is_ne);
             o[2] = u64::from(lit.kind);
             if lit.kind == b'n' {
-                let na = pg::exact_integer(lit.num)?;
+                let na = pg::exact_integer(lit.num.cast())?;
                 o[3] = na.exact;
                 o[4] = na.integer as u64;
             } else {
@@ -321,25 +334,28 @@ pub fn path_arg(a0: *mut c_void, a1: *mut c_void, a2: *mut c_void) -> Result<u64
         Ok(out[0])
     }
 }
-pub fn is_not(a0: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn is_not(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     if pg::ast_is_not(a0) != 0 {
         Ok(pg::ast_not_arg(a0))
     } else {
         Ok(core::ptr::null_mut())
     }
 }
-pub fn lookup_operator(a0: *mut c_void, a1: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn lookup_operator(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let oa = pg::lookup_operator(3802, 25, 1, c"->".as_ptr().cast_mut().cast())?;
     Ok(pg::make_op(oa, 3802, 0, a0, a1, 0, 0, 0)?)
 }
-pub fn jsonb_u2p(a0: u64, a1: u64, a2: *mut c_void) -> Result<(u64, u64), SiftError> {
+pub fn jsonb_u2p(a0: u64, a1: u64, a2: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
         let mut ty: u32 = 0;
         let r = invoke::int_ptr_ptr_ptr(
             u2p(a0),
-            a1 as usize as *mut c_void,
+            a1 as usize as *mut sift_abi::PgNode,
             a2,
             (&raw mut ty).cast(),
         )?;
@@ -348,7 +364,7 @@ pub fn jsonb_u2p(a0: u64, a1: u64, a2: *mut c_void) -> Result<(u64, u64), SiftEr
     };
     Ok((out[0], out[1]))
 }
-pub fn jsonb_list_ptr(a0: *mut c_void) -> Result<u64, SiftError> {
+pub fn jsonb_list_ptr(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let tag = node_tags(a0, false).1;
     if tag == 33 {
         Ok(fd_get(a0, FD_COERCEVIAIO_ARG))
@@ -364,7 +380,9 @@ pub fn jsonb_list_ptr(a0: *mut c_void) -> Result<u64, SiftError> {
         Ok(0)
     }
 }
-pub fn placeholdervar_phnullingrels_fields(a0: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn placeholdervar_phnullingrels_fields(
+    a0: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if node_tags(a0, false).1 == 21 && field_pointer(a0, FD_PLACEHOLDERVAR_PHNULLINGRELS).is_null()
     {
         Ok(fd_ptr(a0, FD_PLACEHOLDERVAR_PHEXPR))
@@ -373,20 +391,20 @@ pub fn placeholdervar_phnullingrels_fields(a0: *mut c_void) -> Result<*mut c_voi
     }
 }
 pub fn string_value(
-    a0: *mut c_void,
-    a1: *mut c_void,
-) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let mut out = [core::ptr::null_mut::<c_void>(); 4];
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
+    let mut out = [core::ptr::null_mut(); 4];
 
     out[0] = {
         let ks = inspect::string_value(a1);
         let ap = pg::json_find(a0, ks)?;
         out[1] = ap.size;
-        ap.value
+        ap.value.cast()
     };
-    Ok((out[0], out[1]))
+    Ok((out[0].cast(), out[1].cast()))
 }
-pub fn jsonb_string_value(a0: *mut c_void) -> Result<u64, SiftError> {
+pub fn jsonb_string_value(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe {
         let mut out = [0u64; 4];
 
@@ -404,13 +422,13 @@ pub fn jsonb_string_value(a0: *mut c_void) -> Result<u64, SiftError> {
     }
 }
 pub fn append_json_scan_key(
-    a0: *mut c_void,
+    a0: *mut sift_abi::PgNode,
     a1: u64,
     a2: u64,
-    a3: *mut c_void,
-    a4: *mut c_void,
+    a3: *mut sift_abi::PgNode,
+    a4: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
+    let mut ap = crate::plan::host::operations::ApStarPlan::default();
     pack!(
         ap,
         p = [a0, a3, a4].map(|p| p.cast::<c_void>()),
@@ -425,10 +443,10 @@ pub fn subscriptingref_refcontainertype(a0: u64) -> Result<u64, SiftError> {
             && fd_get(u2p(a0), FD_SUBSCRIPTINGREF_REFCONTAINERTYPE) == 3802,
     ))?)
 }
-pub fn aggrel_relid_fields(a0: *mut c_void) -> Result<(u64, u64, u64, u64), SiftError> {
+pub fn aggrel_relid_fields(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
-    let value: Result<*mut c_void, SiftError> = {
+    let value: Result<*mut sift_abi::PgNode, SiftError> = {
         let tbl = fd_ptr(a0, FD_SIFTAGGREL_TABLE);
         let idx = fd_ptr(a0, FD_SIFTAGGREL_INDEX);
         let cr = fd_ptr(a0, FD_SIFTAGGREL_COLREL);
@@ -451,18 +469,21 @@ pub fn aggrel_relid_fields(a0: *mut c_void) -> Result<(u64, u64, u64, u64), Sift
     out[0] = value? as usize as u64;
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn text_with_len(a0: *mut c_void, a1: u64) -> Result<*mut c_void, SiftError> {
+pub fn text_with_len(
+    a0: *mut sift_abi::PgNode,
+    a1: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let ap = pg::text_with_len(a0, a1 as i64)?;
     Ok(ap)
 }
-pub fn duplicate_n(a0: *mut c_void, a1: u64) -> Result<*mut c_void, SiftError> {
+pub fn duplicate_n(a0: *mut sift_abi::PgNode, a1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let s = pg::duplicate_n(a0, a1)?;
     Ok(pg::make_string(s, 0)?)
 }
-pub fn make_integer(i1: i64) -> Result<*mut c_void, SiftError> {
+pub fn make_integer(i1: i64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::make_integer(i1)?)
 }
-pub fn text_cstring(a0: *mut c_void) -> Result<(u64, u64, u64), SiftError> {
+pub fn text_cstring(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64), SiftError> {
     unsafe {
         let mut out = [0u64; 4];
 
@@ -531,7 +552,9 @@ pub fn operator_info(a0: u64) -> Result<u64, SiftError> {
     let ap = pg::operator_info(a0)?;
     Ok(ap.function)
 }
-pub fn subscriptingref_refexpr_fields(a0: *mut c_void) -> Result<(u64, u64, u64, u64), SiftError> {
+pub fn subscriptingref_refexpr_fields(
+    a0: *mut sift_abi::PgNode,
+) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     let value: Result<u64, SiftError> = {
@@ -554,7 +577,7 @@ pub fn subscriptingref_refexpr_fields(a0: *mut c_void) -> Result<(u64, u64, u64,
     out[0] = value?;
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn const_value(a0: *mut c_void, i1: i64) -> Result<(u64, u64, u64), SiftError> {
+pub fn const_value(a0: *mut sift_abi::PgNode, i1: i64) -> Result<(u64, u64, u64), SiftError> {
     unsafe {
         let mut out = [0u64; 4];
 

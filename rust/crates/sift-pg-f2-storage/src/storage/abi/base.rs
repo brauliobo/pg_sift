@@ -1,23 +1,16 @@
 pub use crate::abi::consts::{SEC_GRANULES, SEC_TID_HASH, SEC_TID_INDEX};
 use crate::c::{sift_host_alloc, sift_host_free};
-pub use crate::f2::consts::SEC_COMPACT_SOURCE_GENS;
 pub use crate::f2::consts::{
-    SEC_AGG_TOTALS, SEC_GRANULE_SOURCE_GENS, SEC_LOOKUP_DEPS, SEC_MERGEABLE_STATS, SEC_TIME_DAYMASK,
-};
-pub use crate::f2::consts::{
-    SEC_DERIVED_LIST, SEC_DYN_JSONB, SEC_PREAGG, SEC_PREAGG_ROLLUP, SEC_RANGE_ZONES,
-    SEC_SKIP_INDEX, SEC_VARIANT_EXC, SEC_ZONES,
-};
-pub use crate::f2::consts::{SEC_GRANULE_STATE, SEC_PREAGG_CELL_COUNTS};
-pub use crate::f2::consts::{
-    SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC,
-    SIFT_SEC_FLAG_REQUIRED,
+    SEC_AGG_TOTALS, SEC_COMPACT_SOURCE_GENS, SEC_DERIVED_LIST, SEC_DYN_JSONB,
+    SEC_GRANULE_SOURCE_GENS, SEC_GRANULE_STATE, SEC_LOOKUP_DEPS, SEC_MERGEABLE_STATS, SEC_PREAGG,
+    SEC_PREAGG_CELL_COUNTS, SEC_PREAGG_ROLLUP, SEC_RANGE_ZONES, SEC_SKIP_INDEX, SEC_TIME_DAYMASK,
+    SEC_VARIANT_EXC, SEC_ZONES, SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED,
+    SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, SIFT_SEC_FLAG_REQUIRED,
 };
 pub use crate::f2::storage::abi::consts::{
     SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM64, SIFT_CHINT_NUM128,
-    SIFT_CHINT_UUID, SIFT_CHINT_VIEW,
+    SIFT_CHINT_UUID, SIFT_CHINT_VIEW, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT,
 };
-pub use crate::f2::storage::abi::consts::{SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -43,7 +36,7 @@ pub struct CCrcSecInput {
     pub tag: u16,
     pub flags: u16,
     pub pad: u32,
-    pub data: *const c_void,
+    pub data: *const u8,
     pub len: u64,
     pub crc32c: u32,
     pub pad2: u32,

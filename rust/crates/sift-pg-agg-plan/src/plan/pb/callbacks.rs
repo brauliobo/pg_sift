@@ -1,11 +1,12 @@
 use super::*;
+use sift_abi::PgNode;
 pub unsafe extern "C" fn sift_rs_ap_forget_cx(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            refuse::on_forget_cx(arg);
+            refuse::on_forget_cx(arg.cast());
             Ok(())
         })
     }
@@ -40,7 +41,7 @@ pub unsafe extern "C" fn sift_rs_ap_normal_reset(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            rules::on_normal_rels_reset(arg);
+            rules::on_normal_rels_reset(arg.cast());
             Ok(())
         })
     }
@@ -52,7 +53,11 @@ pub unsafe extern "C" fn sift_rs_ap_mark_cte(
     w: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || cte::mark_cte_cb(q, c, r, w)) }
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            cte::mark_cte_cb(q.cast(), c.cast(), r.cast(), w.cast())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_rs_ap_agg_explain_why(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -70,18 +75,16 @@ pub unsafe extern "C" fn sift_rs_ap_agg_price(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
-    spec: *const c_void,
-    out: *mut c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    out: *mut price_bytes::CSiftAggAggPrice,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let price = price_bytes::agg_price_rs(root, rel, ix.cast_mut(), spec.cast_mut())?;
-            *out.cast::<price_bytes::CSiftAggAggPrice>() = price;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
+    let _f = || {
+        let price = price_bytes::agg_price_rs(root, rel, ix.cast_mut(), spec.cast_mut().cast())?;
+        unsafe { *out = price };
+        Ok(())
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 pub unsafe extern "C" fn sift_rs_ap_may_union(
     a: *const c_void,
@@ -91,7 +94,7 @@ pub unsafe extern "C" fn sift_rs_ap_may_union(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let value = fuse::may_union_rs(a, b)?;
+            let value = fuse::may_union_rs(a.cast(), b.cast())?;
             *out = value;
             Ok(())
         };
@@ -102,19 +105,17 @@ pub unsafe extern "C" fn sift_rs_ap_star_fit(
     x: *const c_void,
     d: *const c_void,
     k: i32,
-    ps: *const c_void,
+    ps: *const sift_abi::handles::PlanState,
     result: *mut c_void,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let value = join_star::star_fit_push_rs(x, d, k, ps, result)?;
-            *out = value;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
+    let _f = || {
+        let value = join_star::star_fit_push_rs(x.cast(), d.cast(), k, ps.cast(), result.cast())?;
+        unsafe { *out = value };
+        Ok(())
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 pub unsafe extern "C" fn sift_rs_ap_plan_query(
     parse: *mut c_void,
@@ -127,10 +128,15 @@ pub unsafe extern "C" fn sift_rs_ap_plan_query(
     unsafe {
         let _f = || {
             let value = {
-                let pp = planner_params(parse, query_string, cursor_options, bound_params);
+                let pp = planner_params(
+                    parse.cast(),
+                    query_string,
+                    cursor_options,
+                    bound_params.cast(),
+                );
                 cte::cte_plan_query_rs(pp)
             }?;
-            *out = value;
+            *out = value.cast();
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
@@ -153,10 +159,15 @@ pub unsafe extern "C" fn sift_rs_ap_plan_plain_in(
     unsafe {
         let _f = || {
             let value = {
-                let pp = planner_params(parse, query_string, cursor_options, bound_params);
-                cte::cte_plan_plain_in_rs(pp, ca.cast(), pcx.cast(), w, pg, si, iso)
+                let pp = planner_params(
+                    parse.cast(),
+                    query_string,
+                    cursor_options,
+                    bound_params.cast(),
+                );
+                cte::cte_plan_plain_in_rs(pp, ca.cast(), pcx.cast(), w.cast(), pg.cast(), si, iso)
             }?;
-            *out = value;
+            *out = value.cast();
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
@@ -179,25 +190,49 @@ pub unsafe extern "C" fn sift_rs_ap_plan_cte_alternative(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
-            let value = {
-                let pp = planner_params(parse, query_string, cursor_options, bound_params);
+        plan_alt_entry(
+            parse,
+            query_string,
+            cursor_options,
+            bound_params,
+            out,
+            err,
+            |pp| {
                 cte_alt::plan_cte_alt_rs(cte_alt::PlanCteAltRsArgs {
                     pp,
-                    alt_orig: ao,
-                    w,
+                    alt_orig: ao.cast(),
+                    w: w.cast(),
                     caller: ca.cast(),
                     cx,
                     plain_out: po.cast(),
                     plain_cx: pcx.cast(),
                     best_cx: bcx.cast(),
-                    postgres: pg,
+                    postgres: pg.cast(),
                 })
-            }?;
-            *out = value;
+            },
+        )
+    }
+}
+unsafe fn plan_alt_entry(
+    parse: *mut c_void,
+    query_string: *const c_char,
+    cursor_options: i32,
+    bound_params: *mut c_void,
+    out: *mut *mut c_void,
+    err: *mut SiftErrBuf,
+    f: impl FnOnce(super::cte::PlannerParams) -> Result<*mut sift_abi::PgNode, SiftError>,
+) -> SiftStatus {
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            let pp = planner_params(
+                parse.cast(),
+                query_string,
+                cursor_options,
+                bound_params.cast(),
+            );
+            *out = f(pp)?.cast();
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe extern "C" fn sift_rs_ap_plan_dimension_alternative(
@@ -216,24 +251,26 @@ pub unsafe extern "C" fn sift_rs_ap_plan_dimension_alternative(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
-            let value = {
-                let pp = planner_params(parse, query_string, cursor_options, bound_params);
+        plan_alt_entry(
+            parse,
+            query_string,
+            cursor_options,
+            bound_params,
+            out,
+            err,
+            |pp| {
                 cte_alt::plan_dim_alt_rs(cte_alt::PlanDimAltRsArgs {
                     pp,
-                    orig_parse: op,
-                    w,
+                    orig_parse: op.cast(),
+                    w: w.cast(),
                     mark_dimensions: md,
                     cx,
-                    plain: pl,
+                    plain: pl.cast(),
                     plain_out: po.cast(),
                     plain_cx: pcx.cast(),
                 })
-            }?;
-            *out = value;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+            },
+        )
     }
 }
 pub unsafe extern "C" fn sift_rs_ap_plan_lateral_share_alternative(
@@ -247,32 +284,35 @@ pub unsafe extern "C" fn sift_rs_ap_plan_lateral_share_alternative(
     jo: *const c_void,
     ca: *mut c_void,
     bt: *mut c_void,
-    bcx: *mut c_void,
+    bcx: *mut sift_abi::HostMemCtx,
     pl: *const c_void,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let value = {
-                let pp = planner_params(parse, query_string, cursor_options, bound_params);
-                cte_alt::plan_lateral_share_alt_rs(cte_alt::PlanLateralShareAltRsArgs {
-                    pp,
-                    lat: lt,
-                    lcx,
-                    memo: mm,
-                    join_origins: jo,
-                    caller: ca.cast(),
-                    best: bt,
-                    best_cx: bcx.cast(),
-                    plain: pl,
-                })
-            }?;
-            *out = value;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
+    let _f = || {
+        let value = {
+            let pp = planner_params(
+                parse.cast(),
+                query_string,
+                cursor_options,
+                bound_params.cast(),
+            );
+            cte_alt::plan_lateral_share_alt_rs(cte_alt::PlanLateralShareAltRsArgs {
+                pp,
+                lat: lt.cast(),
+                lcx,
+                memo: mm.cast(),
+                join_origins: jo.cast(),
+                caller: ca.cast(),
+                best: bt.cast(),
+                best_cx: bcx.cast(),
+                plain: pl.cast(),
+            })
+        }?;
+        unsafe { *out = value.cast() };
+        Ok(())
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 pub unsafe extern "C" fn sift_rs_ap_plan_union_buckets_alternative(
     parse: *mut c_void,
@@ -286,20 +326,25 @@ pub unsafe extern "C" fn sift_rs_ap_plan_union_buckets_alternative(
     unsafe {
         let _f = || {
             let value = {
-                let pp = planner_params(parse, query_string, cursor_options, bound_params);
+                let pp = planner_params(
+                    parse.cast(),
+                    query_string,
+                    cursor_options,
+                    bound_params.cast(),
+                );
                 cte_alt::plan_union_buckets_alt_rs(pp, ca.cast())
             }?;
-            *out = value;
+            *out = value.cast();
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
 fn planner_params(
-    parse: *mut c_void,
+    parse: *mut PgNode,
     query_string: *const c_char,
     cursor_options: i32,
-    bound_params: *mut c_void,
+    bound_params: *mut PgNode,
 ) -> cte::PlannerParams {
     cte::PlannerParams {
         parse,
@@ -311,21 +356,21 @@ fn planner_params(
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_0_callbacks: sift_pg_base::FnTable<17> = sift_pg_base::FnTable([
-    sift_rs_ap_forget_cx as *const ::core::ffi::c_void,
-    sift_rs_ap_forget_arms as *const ::core::ffi::c_void,
-    sift_rs_ap_assign_notice as *const ::core::ffi::c_void,
-    sift_rs_ap_assign_count as *const ::core::ffi::c_void,
-    sift_rs_ap_normal_reset as *const ::core::ffi::c_void,
-    sift_rs_ap_mark_cte as *const ::core::ffi::c_void,
-    sift_rs_ap_agg_explain_why as *const ::core::ffi::c_void,
-    sift_rs_ap_agg_refusal_slugs as *const ::core::ffi::c_void,
-    sift_rs_ap_agg_price as *const ::core::ffi::c_void,
-    sift_rs_ap_may_union as *const ::core::ffi::c_void,
-    sift_rs_ap_star_fit as *const ::core::ffi::c_void,
-    sift_rs_ap_plan_query as *const ::core::ffi::c_void,
-    sift_rs_ap_plan_plain_in as *const ::core::ffi::c_void,
-    sift_rs_ap_plan_cte_alternative as *const ::core::ffi::c_void,
-    sift_rs_ap_plan_dimension_alternative as *const ::core::ffi::c_void,
-    sift_rs_ap_plan_lateral_share_alternative as *const ::core::ffi::c_void,
-    sift_rs_ap_plan_union_buckets_alternative as *const ::core::ffi::c_void,
+    sift_rs_ap_forget_cx as *const (),
+    sift_rs_ap_forget_arms as *const (),
+    sift_rs_ap_assign_notice as *const (),
+    sift_rs_ap_assign_count as *const (),
+    sift_rs_ap_normal_reset as *const (),
+    sift_rs_ap_mark_cte as *const (),
+    sift_rs_ap_agg_explain_why as *const (),
+    sift_rs_ap_agg_refusal_slugs as *const (),
+    sift_rs_ap_agg_price as *const (),
+    sift_rs_ap_may_union as *const (),
+    sift_rs_ap_star_fit as *const (),
+    sift_rs_ap_plan_query as *const (),
+    sift_rs_ap_plan_plain_in as *const (),
+    sift_rs_ap_plan_cte_alternative as *const (),
+    sift_rs_ap_plan_dimension_alternative as *const (),
+    sift_rs_ap_plan_lateral_share_alternative as *const (),
+    sift_rs_ap_plan_union_buckets_alternative as *const (),
 ]);

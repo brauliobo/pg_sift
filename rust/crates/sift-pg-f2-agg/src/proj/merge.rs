@@ -380,7 +380,7 @@ unsafe fn kept_copy(
     unsafe {
         proj_phase_visit(25);
         let cell = sift_f2e_pg_topk_mem_alloc(
-            t.mem_handle,
+            t.mem_handle.cast(),
             bytes,
             SiftErrBuf::uninit_header().as_mut_ptr(),
         )
@@ -483,14 +483,14 @@ pub(crate) unsafe fn sift_proj_topk_add(
         tr.over = true;
         return false;
     }
-    if unsafe { sift_f2e_pg_topk_mem_would_exceed(tr.mem_handle, extra) } {
+    if unsafe { sift_f2e_pg_topk_mem_would_exceed(tr.mem_handle.cast(), extra) } {
         tr.over = true;
         return false;
     }
     if grow {
         let next = unsafe {
             sift_f2e_pg_topk_mem_alloc(
-                tr.mem_handle,
+                tr.mem_handle.cast(),
                 cap * size_of::<Kept>(),
                 SiftErrBuf::uninit_header().as_mut_ptr(),
             )
@@ -514,7 +514,7 @@ pub(crate) unsafe fn sift_proj_topk_add(
         return false;
     };
     if replace {
-        unsafe { host_free_ptr((*tr.kept).cell.cast::<c_void>()) };
+        unsafe { host_free_ptr((*tr.kept).cell.cast::<u8>()) };
         unsafe { *tr.kept = copied };
         unsafe { kept_heap_sift_down(tr.kept, 0, tr.n as usize, tr) };
     } else {
@@ -522,7 +522,8 @@ pub(crate) unsafe fn sift_proj_topk_add(
         tr.n += 1;
         unsafe { kept_heap_push(tr.kept, idx, copied, tr) };
     }
-    tr.over = unsafe { sift_f2e_pg_topk_mem_pressure(tr.mem_handle, true) } == SIFT_MEM_HARD as u32;
+    tr.over = unsafe { sift_f2e_pg_topk_mem_pressure(tr.mem_handle.cast(), true) }
+        == SIFT_MEM_HARD as u32;
     !tr.over
 }
 pub unsafe fn sift_proj_topk_accepts(
@@ -612,7 +613,7 @@ pub unsafe fn sift_proj_topk_stream(t: *mut SiftProjTopK) -> CSiftProjStream {
         }
         CSiftProjStream {
             next: Some(topk_stream_next),
-            arg: t.cast::<c_void>(),
+            arg: t.cast(),
         }
     }
 }
@@ -623,7 +624,7 @@ pub unsafe fn sift_proj_topk_free(t: *mut SiftProjTopK) {
         }
         let mem_handle = (*t).mem_handle;
         if !mem_handle.is_null() {
-            sift_f2e_pg_topk_mem_end(mem_handle);
+            sift_f2e_pg_topk_mem_end(mem_handle.cast());
         }
         host_free_ptr(t);
     }

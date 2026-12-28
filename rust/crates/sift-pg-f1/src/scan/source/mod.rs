@@ -94,7 +94,12 @@ pub(crate) unsafe fn scan_add_mem_status(
                     err,
                 ))?;
             } else {
-                check_status(repalloc_try(*mem_ptr as *mut c_void, bytes, &mut np, err))?;
+                check_status(repalloc_try(
+                    (*mem_ptr as *mut u8).cast(),
+                    bytes,
+                    &mut np,
+                    err,
+                ))?;
             }
             *mem_ptr = np as *mut ColMemC;
             *src_field_mut::<c_int>(src, CS_OFF_CAPMEM) = new_cap;
@@ -150,14 +155,14 @@ unsafe fn test_drop(e: *mut ColTestC, err: &mut SiftErrBuf) {
             return;
         }
         for i in 0..(*e).pred.nvals as usize {
-            let _ = pfree_try((*(*e).vals.add(i)).v as *mut c_void, err);
+            let _ = pfree_try(((*(*e).vals.add(i)).v as *mut u8).cast(), err);
         }
-        let _ = pfree_try((*e).vals as *mut c_void, err);
+        let _ = pfree_try(((*e).vals as *mut u8).cast(), err);
         if !(*e).t.lut.is_null() {
-            let _ = pfree_try((*e).t.lut as *mut c_void, err);
+            let _ = pfree_try(((*e).t.lut as *mut u8).cast(), err);
         }
         if !(*e).t.set.is_null() {
-            let _ = pfree_try((*e).t.set as *mut c_void, err);
+            let _ = pfree_try(((*e).t.set as *mut u8).cast(), err);
         }
     }
 }
@@ -506,7 +511,7 @@ unsafe fn cursor_heap_top(
         if (*chead_p).is_null() {
             let mut p = ptr::null_mut();
             check_status(alloc_in_try(
-                chunk_mcxt(segs as *const c_void),
+                chunk_mcxt((segs as *const u8).cast()),
                 nseg.max(1) as usize * size_of::<u64>(),
                 &mut p,
                 err,

@@ -299,7 +299,7 @@ rust/crates/sift-pg-runtime/src/crt/host/leaf/queries.rs	1
 rust/crates/sift-pg-runtime/src/maint/sched.rs	1
 rust/crates/sift-pg-runtime/src/root/col/dictcache.rs	1
 rust/crates/sift-pg-runtime/src/shm/agg_join/ext/ro.rs	1
-rust/crates/sift-pg-table/src/f2/leaf_fast.rs	9
+rust/crates/sift-pg-table/src/f2/leaf_fast.rs	8
 rust/crates/sift-pg-table/src/f2/page_sample.rs	7
 rust/crates/sift-pg-table/src/leaf/am/ops.rs	1
 rust/crates/sift-pg-table/src/leaf/cd_fold/api.rs	1

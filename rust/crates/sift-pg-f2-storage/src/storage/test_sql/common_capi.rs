@@ -50,8 +50,8 @@ pub unsafe extern "C" fn f2t_open_index(
 pub unsafe extern "C" fn f2t_open_col_index(
     fcinfo: *mut sift_abi::HostCallInfo,
     lockmode: c_int,
-) -> *mut c_void {
-    unsafe { open_rel_capi(fcinfo, lockmode, REL_OPEN_COL_INDEX) }
+) -> *mut sift_abi::HostRel {
+    unsafe { open_rel_capi(fcinfo, lockmode, REL_OPEN_COL_INDEX).cast() }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2t_arg_bound(
@@ -185,10 +185,10 @@ pub unsafe extern "C" fn f2t_check_compact_locks(rel: *mut sift_abi::HostRel, pa
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_13_common_capi: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
-    f2t_spec as *const core::ffi::c_void,
-    f2t_key as *const core::ffi::c_void,
-    f2t_tid as *const core::ffi::c_void,
-    f2t_find_parts as *const core::ffi::c_void,
-    f2t_find_gen as *const core::ffi::c_void,
-    f2t_check_compact_locks as *const core::ffi::c_void,
+    f2t_spec as *const (),
+    f2t_key as *const (),
+    f2t_tid as *const (),
+    f2t_find_parts as *const (),
+    f2t_find_gen as *const (),
+    f2t_check_compact_locks as *const (),
 ]);

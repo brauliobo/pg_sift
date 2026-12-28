@@ -507,11 +507,11 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
                 sec,
                 dir_abs,
                 u64::from(nmonths) * (size_of::<SiftScopeMonthCellC>() as u64),
-                cells.as_mut_ptr().cast::<c_void>(),
+                cells.as_mut_ptr().cast(),
                 err,
             ));
         }
-        let mut cur_len = crate::c::sift_host_stringinfo_len(blk) as u32;
+        let mut cur_len = crate::c::sift_host_stringinfo_len(blk.cast()) as u32;
         let mut out_buf = Vec::new();
         for cell in &mut cells {
             if cell.cube_len == orig_all_len

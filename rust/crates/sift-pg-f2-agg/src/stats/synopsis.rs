@@ -9,6 +9,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
+use sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry;
 pub const SIFT_COL_SYNOPSIS_MAGIC: u32 = 0x4350_5359;
 pub const SIFT_COL_SYNOPSIS_VERSION: u16 = 1;
 pub use crate::consts::SIFT_CSYN_ALL_PARTS;
@@ -199,7 +200,7 @@ unsafe fn decode_with_meta(
             return false;
         }
         let crc_from = offset_of!(CSiftColPlanSynopsisHdr, manifest_version);
-        let crc = sift_crc32c(tail.byte_add(crc_from), tail_len - crc_from);
+        let crc = sift_crc32c(tail.byte_add(crc_from).cast(), tail_len - crc_from);
         if crc != hdr.crc32c {
             return false;
         }
@@ -218,7 +219,7 @@ unsafe fn decode_with_meta(
 struct MaterializeSynopsisViewArgs<'a0> {
     rel: *mut HostRel,
     syn: &'a0 CSiftColPlanSynopsis,
-    parts: *const c_void,
+    parts: *const CSiftPartitionEntry,
     npartitions: c_int,
     live: u64,
     ncols: u32,
@@ -251,7 +252,7 @@ unsafe fn materialize_synopsis_view(
         let v = sift_f2e_pg_syn_alloc_view(SiftF2ePgSynAllocViewArgs {
             rel,
             syn,
-            _parts: parts,
+            _parts: parts.cast(),
             npartitions,
             live,
             ncols,
@@ -355,15 +356,8 @@ unsafe fn load_inline_col_synopsis(
             err: SiftErrBuf::uninit_header().as_mut_ptr(),
         });
         let live = mi.total_rows.saturating_sub(mi.total_dead);
-        let decoded = tlen > 0
-            && decode_with_meta(
-                &mi,
-                raw.as_ptr().cast::<c_void>(),
-                tlen,
-                schema_hash,
-                ncols,
-                syn,
-            );
+        let decoded =
+            tlen > 0 && decode_with_meta(&mi, raw.as_ptr().cast(), tlen, schema_hash, ncols, syn);
         if nents <= 0
             || ents.is_null()
             || (require_zero_dead && mi.total_dead != 0)
@@ -446,7 +440,7 @@ pub(crate) unsafe fn synopsis_load_meta_view_impl(
             v = materialize_synopsis_view(MaterializeSynopsisViewArgs {
                 rel,
                 syn: &syn,
-                parts: ents,
+                parts: ents.cast(),
                 npartitions: nents,
                 live,
                 ncols,
@@ -462,7 +456,7 @@ pub(crate) unsafe fn synopsis_load_meta_view_impl(
 }
 unsafe fn load_synopsis_tail(
     rel: *mut HostRel,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     schema_hash: u32,
     ncols: u32,
 ) -> Option<(Box<CSiftColPlanSynopsis>, CSynMetaInfo, CSynPlanInfo, u64)> {
@@ -484,7 +478,7 @@ unsafe fn load_synopsis_tail(
         let decoded = tlen > 0
             && decode_with_meta(
                 &mi,
-                raw.as_ptr().cast::<c_void>(),
+                raw.as_ptr().cast(),
                 tlen,
                 schema_hash,
                 ncols,
@@ -495,7 +489,7 @@ unsafe fn load_synopsis_tail(
 }
 pub(crate) struct SynopsisLoadViewImplArgs {
     pub(crate) rel: *mut HostRel,
-    pub(crate) plan: *const c_void,
+    pub(crate) plan: *const sift_abi::handles::Plan,
     pub(crate) schema_hash: u32,
     pub(crate) ncols: u32,
     pub(crate) timed: bool,
@@ -532,7 +526,7 @@ pub(crate) unsafe fn synopsis_load_view_impl(
         materialize_synopsis_view(MaterializeSynopsisViewArgs {
             rel,
             syn: &syn,
-            parts: pi.partitions,
+            parts: pi.partitions.cast(),
             npartitions: pi.npartitions,
             live,
             ncols,
@@ -597,12 +591,12 @@ pub unsafe fn sift_col_plan_synopsis_has_preagg_meta(
 }
 pub unsafe fn sift_col_plan_synopsis_has_preagg(
     rel: *mut HostRel,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::SiftPlanSnapshot,
     known_out: *mut bool,
 ) -> bool {
     unsafe {
         *known_out = false;
-        let Some((syn, _mi, pi, live)) = load_synopsis_tail(rel, plan, 0, 0) else {
+        let Some((syn, _mi, pi, live)) = load_synopsis_tail(rel, plan.cast(), 0, 0) else {
             return false;
         };
         if syn.hdr.manifest_version > pi.manifest_version
@@ -682,7 +676,7 @@ unsafe fn build_col_synopsis(
             ok = true;
         }
         if !bv.scratch.is_null() {
-            sift_f2e_pg_syn_finish_build(bv.scratch, bv.old_cx);
+            sift_f2e_pg_syn_finish_build(bv.scratch.cast(), bv.old_cx);
         }
         ok
     }

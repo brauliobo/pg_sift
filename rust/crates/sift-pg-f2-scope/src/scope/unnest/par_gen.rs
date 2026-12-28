@@ -13,13 +13,12 @@ use crate::shared::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{
-    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM, SIFT_STR_NULL, SIFT_VEC_WORDS,
+    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM, SIFT_STR_NULL, SIFT_VEC_WORDS, SVEC_BOOL,
+    SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
 };
-use sift_abi::agg::{SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_f2_agg::two_scope::exec::fsum_of_double;
 use sift_pg_base::abi::consts_shared::{SSC_F64, SSC_STR};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
 #[inline]
@@ -104,7 +103,7 @@ pub(super) fn build_par_plan(
     let (sp, p, x) = unsafe { (&*u.spec, &*u.pipe, &*u.x) };
     let max_keys = unsafe {
         crate::c::sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64)
-    } as i32;
+    } as c_int;
     if sp.is_table
         || sp.nparts != 0
         || sp.rows
@@ -116,20 +115,20 @@ pub(super) fn build_par_plan(
         || sp.text_indexoid != 0
         || sp.naggs < 0
         || (sp.naggs == 0 && sp.nkeys == 0)
-        || sp.naggs > SIFT_PAR_WORD_AGGS as i32
+        || sp.naggs > SIFT_PAR_WORD_AGGS as c_int
         || sp.topk != 0
         || sp.nkeys > max_keys
         || x.series.lo > 0
         || x.elem.semi
         || !x.resid.is_null()
         || !x.jexpr.is_null()
-        || x.ndims > SIFT_STAR_MAX_DIMS as i32
+        || x.ndims > SIFT_STAR_MAX_DIMS as c_int
         || !p.rows.is_null()
         || u.ncols > 16
     {
         return None;
     }
-    *sh = FromZeros::new_zeroed();
+    *sh = unsafe { core::mem::zeroed() };
     sh.nk = sp.nkeys;
     let mut plan = UnParPlan {
         nk: sp.nkeys as usize,
@@ -180,7 +179,7 @@ pub(super) fn build_par_plan(
                 plan.dkey[d][k] = src;
             } else {
                 let (_aslot, _ak, ek) = dict_dim_2key(u, d)?;
-                if k as i32 != ek {
+                if k as c_int != ek {
                     return None;
                 }
                 plan.dkey[d][k] = CUnParSrc {
@@ -293,18 +292,16 @@ pub(super) fn build_par_plan(
     }
     Some(plan)
 }
-pub(crate) unsafe fn sift_f2_unnest_par_ok(u_ptr: *const c_void) -> bool {
-    unsafe {
-        if u_ptr.is_null() {
-            return false;
-        }
-        let u = &*u_ptr.cast::<CUnRun>();
-        let mut sh: CSiftParWordShape = FromZeros::new_zeroed();
-        if sift_par_unnest_shape(u.spec, &raw mut sh) {
-            return true;
-        }
-        build_par_plan(u_ptr.cast(), &mut sh).is_some()
+pub(crate) unsafe fn sift_f2_unnest_par_ok(u_ptr: *const CUnRun) -> bool {
+    if u_ptr.is_null() {
+        return false;
     }
+    let u = unsafe { &*u_ptr };
+    let mut sh: CSiftParWordShape = unsafe { core::mem::zeroed() };
+    if unsafe { sift_par_unnest_shape(u.spec, &raw mut sh) } {
+        return true;
+    }
+    build_par_plan(u_ptr.cast(), &mut sh).is_some()
 }
 fn dim_pay_read(dim: &CSiftStarDim, pay: usize, row: usize) -> (bool, i64, f64, CSiftStrRef) {
     let is_null = if dim.dense {
@@ -562,7 +559,7 @@ unsafe fn star_probe_check_multi(
     out_match: *mut u32,
 ) -> bool {
     unsafe {
-        let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
+        let mut pr: crate::shared::CSiftStarProbe = core::mem::zeroed();
         pr.n = n;
         pr.active = active;
         for k in 0..nkeys {

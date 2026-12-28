@@ -8,6 +8,7 @@ use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_GRANULE_ROWS;
+use sift_abi::handles::{SiftArena, SiftErr, SiftPinSlot, SiftStrMemo};
 use sift_abi::{HostRel, SiftErrBuf};
 pub unsafe fn sift_pin_win_tid(w: *mut c_void, jobno: u32, row: u32) -> u64 {
     unsafe {
@@ -43,10 +44,10 @@ pub unsafe fn sift_pin_win_replay(w: *mut PinWin, jobno: u32) {
             sift_f2s3_pin_win_replay_try(
                 wr.rel,
                 wr.snap,
-                wr.scan,
+                wr.scan.cast(),
                 wr.replay,
                 wr.replay_arg,
-                pt.c_part,
+                pt.c_part.cast(),
                 job.granule,
                 ptr::null(),
                 eb,
@@ -59,7 +60,7 @@ pub unsafe extern "C" fn sift_pin_win_json(
     snap: *mut sift_abi::HostSnap,
     leaves: *const c_int,
     nleaves: c_int,
-    defs: *const c_void,
+    defs: *const sift_abi::ffi::CSiftColDef,
     part_ok: *const c_void,
     part_arg: *mut c_void,
 ) -> *mut PinWin {
@@ -93,7 +94,7 @@ pub unsafe extern "C" fn sift_pin_win_drain(
                 sift_pg_base::pg::error::check_status(st, &ceb)?;
                 let old = sift_f2s3_chk_mcxt_switch(bcx);
                 let prev_caller = if !wr.scan.is_null() {
-                    sift_f2s3_pin_win_scan_cx_swap(wr.scan, old)
+                    sift_f2s3_pin_win_scan_cx_swap(wr.scan.cast(), old)
                 } else {
                     ptr::null_mut()
                 };
@@ -129,10 +130,10 @@ pub unsafe extern "C" fn sift_pin_win_drain(
                         let st = sift_f2s3_pin_win_drain_batch_try(
                             wr.rel,
                             wr.snap,
-                            wr.scan,
+                            wr.scan.cast(),
                             wr.replay,
                             wr.replay_arg,
-                            pt.c_part,
+                            pt.c_part.cast(),
                             gids.as_ptr(),
                             decs.as_ptr(),
                             n as i32,
@@ -145,7 +146,7 @@ pub unsafe extern "C" fn sift_pin_win_drain(
                     Ok(())
                 })();
                 if !wr.scan.is_null() {
-                    let _ = sift_f2s3_pin_win_scan_cx_swap(wr.scan, prev_caller);
+                    let _ = sift_f2s3_pin_win_scan_cx_swap(wr.scan.cast(), prev_caller);
                 }
                 sift_f2s3_chk_mcxt_switch(old);
                 dres
@@ -164,10 +165,10 @@ pub unsafe extern "C" fn sift_pin_win_end(w: *mut PinWin) {
 }
 /* ---- Thread-safe pure Rust slot filter & decode ---- */
 pub unsafe extern "C" fn sift_pin_slot_filter_a(
-    sl: *const c_void,
-    a: *mut c_void,
-    err: *mut c_void,
-    memo: *mut c_void,
+    sl: *const SiftPinSlot,
+    a: *mut SiftArena,
+    err: *mut SiftErr,
+    memo: *mut SiftStrMemo,
     active: *mut u64,
     nactive: *mut u32,
 ) -> bool {
@@ -274,14 +275,14 @@ pub unsafe fn sift_pin_slot_view_a(
             s.part.cast(),
             &s.view,
             u32::from(s.nrows),
-            a,
-            err,
-            memo,
+            a.cast(),
+            err.cast(),
+            memo.cast(),
             leaf,
             codes,
             rows,
             nrows,
-            out,
+            out.cast(),
         )
     }
 }

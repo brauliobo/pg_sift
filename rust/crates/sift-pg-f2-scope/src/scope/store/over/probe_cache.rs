@@ -20,7 +20,6 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::engine::SiftSnapVisKey;
-use sift_pg_base::zero::FromZeros;
 use std::cell::RefCell;
 use std::collections::HashMap;
 /* ---- 2. over_cache.c ---- */
@@ -71,7 +70,6 @@ struct GoneCacheSlot {
     need: CSiftScopeNeedMask,
     cubes: *mut HashMap<GoneKey, GoneEntry>,
 }
-sift_pg_base::from_zeros!(GoneCacheSlot);
 struct GoneProbeCacheState {
     registered: bool,
     counts: CacheCounts,
@@ -131,8 +129,8 @@ unsafe extern "C" fn gone_mcxt_drop_cubes(arg: *mut c_void) {
 }
 impl GoneProbeCacheState {
     fn new() -> Self {
-        let mut slots: Box<[GoneCacheSlot; GONE_SLOTS]> = Box::new(FromZeros::new_zeroed());
-        let mut pool: Box<SiftPinCache> = Box::new(FromZeros::new_zeroed());
+        let mut slots: Box<[GoneCacheSlot; GONE_SLOTS]> = unsafe { Box::new(core::mem::zeroed()) };
+        let mut pool: Box<SiftPinCache> = unsafe { Box::new(core::mem::zeroed()) };
         pool.slots = slots.as_mut_ptr().cast();
         pool.stride = size_of::<GoneCacheSlot>();
         pool.n = GONE_SLOTS as i32;
@@ -192,7 +190,7 @@ fn gone_ensure_registered() {
     let counts = with_gone(|st| {
         (!st.registered).then(|| {
             st.registered = true;
-            (&raw mut st.counts).cast::<c_void>()
+            (&raw mut st.counts).cast()
         })
     });
     crate::scope::store::caches::register_once(
@@ -254,7 +252,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
             crate::f2::cube::cube::sift_scube_bytes(cube.cast())
         };
         let mut cube_cx: *mut HostMemCtx = ptr::null_mut();
-        let mut cube_copy: *mut c_void = ptr::null_mut();
+        let mut cube_copy = core::ptr::null_mut();
         let mut eb = SiftErrBuf::default();
         gone_ensure_registered();
         if !sift_cache_room(need_bytes) {
@@ -302,7 +300,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
                 sift_cache_delete_context(cx);
                 return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
             }
-            mcxt_register_cb(cx, drop_cb, gone_mcxt_drop_cubes, cx.cast::<c_void>());
+            mcxt_register_cb(cx, drop_cb, gone_mcxt_drop_cubes, cx.cast());
             let vis = sift_snap_vis_copy(pk.snap, xids);
             sift_cache_adopt(cx);
             let claimed = with_gone(|st| {
@@ -565,7 +563,7 @@ pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
             return Ok(());
         }
         let mut env = CProbeEnv::default();
-        sift_f2b_hook_probe_env(rel, ix, snap, &mut env);
+        sift_f2b_hook_probe_env(rel, ix.cast(), snap, &mut env);
         if env.is_serializable {
             *hit_out = false;
             return Ok(());
@@ -614,7 +612,7 @@ pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
 }
 pub(crate) struct SiftF2sProbeCachePutArgs {
     pub(crate) rel: *mut HostRel,
-    pub(crate) ix: *mut c_void,
+    pub(crate) ix: *mut sift_abi::HostRel,
     pub(crate) a_att: i16,
     pub(crate) b_att: i16,
     pub(crate) key: i64,
@@ -636,7 +634,7 @@ pub(crate) unsafe fn sift_f2s_probe_cache_put(
 ) {
     unsafe {
         let mut env = CProbeEnv::default();
-        sift_f2b_hook_probe_env(rel, ix, snap, &mut env);
+        sift_f2b_hook_probe_env(rel, ix.cast(), snap, &mut env);
         let limit = sift_cache_limit_bytes();
         let membytes = (n as usize).max(1) * size_of::<i64>();
         let xidbytes = sift_snap_vis_bytes(snap);

@@ -114,16 +114,24 @@ unsafe fn sift_radix_sink_new(
     arg: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        crate::par::radix_io::sift_radix_sink_new(mqh, consume.unwrap_or(noop_radix_consume), arg)
+        crate::par::radix_io::sift_radix_sink_new(
+            mqh.cast(),
+            consume.unwrap_or(noop_radix_consume),
+            arg,
+        )
     }
     .cast()
 }
 #[inline]
-unsafe fn sift_radix_sink_put(s: *mut c_void, rec: *const c_void, len: u32) {
+unsafe fn sift_radix_sink_put(
+    s: *mut sift_abi::handles::SiftRadixSink,
+    rec: *const c_void,
+    len: u32,
+) {
     unsafe { crate::par::radix_io::sift_radix_sink_put(s.cast(), rec, len) }
 }
 #[inline]
-unsafe fn sift_radix_sink_finish(s: *mut c_void) {
+unsafe fn sift_radix_sink_finish(s: *mut sift_abi::handles::SiftRadixSink) {
     unsafe { crate::par::radix_io::sift_radix_sink_finish(s.cast()) }
 }
 #[inline]
@@ -134,7 +142,7 @@ unsafe fn sift_radix_scan_part(
     cb: unsafe extern "C" fn(*mut c_void, *const u8, u32),
     arg: *mut c_void,
 ) {
-    unsafe { crate::par::radix_io::sift_radix_scan_part(c.cast(), part, keep, cb, arg) }
+    unsafe { crate::par::radix_io::sift_radix_scan_part(c.cast(), part, keep, cb, arg.cast()) }
 }
 #[inline]
 unsafe fn sift_rec_merge(m: *mut CRecMerge, rec: *const u8) {
@@ -209,8 +217,8 @@ fn make_radix_shape(mode: u32) -> CSiftRadixShape {
     sh.ext_dist_off = SIFT_HT_NO_EXT;
     if mode != MODE_UNGROUPED {
         sh.ext_stride = size_of::<RadixExt>() as u32;
-        sh.init = (radix_shape_init as *const ()) as *const c_void;
-        sh.merge = (radix_shape_merge as *const ()) as *const c_void;
+        sh.init = ((radix_shape_init as *const ()) as *const u8).cast();
+        sh.merge = ((radix_shape_merge as *const ()) as *const u8).cast();
     }
     if mode == MODE_DISTINCT {
         sh.ext_dist_off = offset_of!(RadixExt, dist) as u32;
@@ -326,7 +334,7 @@ unsafe fn radix_merge_parts(
                     key_ok: false,
                 };
                 sift_radix_sink_put(
-                    sink,
+                    sink.cast(),
                     (&raw const o).cast(),
                     size_of::<CRadixOutRec>() as u32,
                 );
@@ -386,7 +394,7 @@ unsafe fn radix_merge_parts(
                         key_ok,
                     };
                     sift_radix_sink_put(
-                        sink,
+                        sink.cast(),
                         (&raw const o).cast(),
                         size_of::<CRadixOutRec>() as u32,
                     );
@@ -423,7 +431,7 @@ pub unsafe extern "C" fn sift_rs_radix_test_worker(
     }
     let c = a.p2;
     let p = unsafe { *a.p3.cast::<RadixParams>() };
-    let mqh = a.u0 as usize as *mut c_void;
+    let mqh = core::ptr::with_exposed_provenance_mut(a.u0 as usize);
     let sh = make_radix_shape(p.mode);
     unsafe {
         if sift_radix_join(c) == 0 {
@@ -432,7 +440,7 @@ pub unsafe extern "C" fn sift_rs_radix_test_worker(
         }
         let sink = sift_radix_sink_new(mqh, None, ptr::null_mut());
         radix_merge_parts(c, &sh, &p, sink);
-        sift_radix_sink_finish(sink);
+        sift_radix_sink_finish(sink.cast());
         sift_radix_leave(c);
     }
     let mut det = SiftTestPgArgs {
@@ -506,13 +514,13 @@ pub fn run_radix_par(
                 (&mut got as *mut Vec<CRadixOutRec>).cast(),
             );
             radix_merge_parts(c, &sh, &p, sink);
-            sift_radix_sink_finish(sink);
+            sift_radix_sink_finish(sink.cast());
             sift_radix_leave(c);
         }
         let scan_us = t0.elapsed().as_micros() as i64;
         let mut dr = SiftTestPgArgs {
             p0: queues,
-            p1: (collect_out_rec_cb as *const ()) as *mut c_void,
+            p1: ((collect_out_rec_cb as *const ()) as *mut u8).cast(),
             p2: (&mut got as *mut Vec<CRadixOutRec>).cast(),
             n0: 4,
             n1: launched,

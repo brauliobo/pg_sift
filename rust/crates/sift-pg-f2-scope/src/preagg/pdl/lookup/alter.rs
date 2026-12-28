@@ -41,8 +41,8 @@ pub unsafe extern "C" fn sift_list_lookup_journal_alter(
             if user.is_null() {
                 return Ok(());
             }
-            if !list_lookup_option_ptr(user).is_null() {
-                let uname = rel_name(user);
+            if !list_lookup_option_ptr(user.cast()).is_null() {
+                let uname = rel_name(user.cast());
                 let iname = rel_name(index.cast());
                 sift_pdl_pg_index_close(user, PDL_ACCESS_SHARE_LOCK)?;
                 ereport_err(

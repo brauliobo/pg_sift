@@ -118,7 +118,7 @@ pub unsafe fn host_claim_wait_try(
 struct Scratch256([u8; 256]);
 fn quarantine_run<T>(index: *mut c_void, kind: i64, state: &mut T) -> Result<(), SiftError> {
     pg::QuarantineRun {
-        arg0: index,
+        arg0: index.cast(),
         arg1: ptr::from_mut(state).cast(),
         number1: kind,
         ..Default::default()
@@ -128,7 +128,7 @@ fn quarantine_run<T>(index: *mut c_void, kind: i64, state: &mut T) -> Result<(),
 fn vac_alloc_switch_ctx() -> Result<(*mut c_void, *mut c_void), SiftError> {
     let mut ca = pg::MemAllocsetCreate {
         arg0: unsafe { mcxt::mcxt_current() }.cast(),
-        arg1: (ptr::null_mut::<c_void>()),
+        arg1: (ptr::null_mut::<c_void>()).cast(),
         arg2: (c"sift index vacuum".as_ptr().cast_mut()).cast(),
         ..Default::default()
     };
@@ -140,7 +140,7 @@ fn vac_alloc_switch_ctx() -> Result<(*mut c_void, *mut c_void), SiftError> {
         ..Default::default()
     };
     sw.execute()?;
-    Ok((cx, sw.arg1))
+    Ok((cx.cast(), sw.arg1.cast()))
 }
 pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
     unsafe {
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
             let mut ctx = Scratch256([0; 256]);
             let mut mi = pg::MemInitSub {
                 arg0: (&raw mut mt).cast(),
-                arg1: (cx),
+                arg1: (cx).cast(),
             };
             mi.execute()?;
             let _ = sift_maint_lock(index, true);
@@ -168,11 +168,11 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
             da.execute()?;
             let (snap, nsegs, segs) = (da.arg1, da.number1 as i32, da.arg2.cast::<CSiftSegEntry>());
             let mut order: Vec<c_int> = vec![0; (nsegs.max(1)) as usize];
-            let n = sift_dir_clear_order(snap, order.as_mut_ptr());
+            let n = sift_dir_clear_order(snap.cast_const().cast(), order.as_mut_ptr());
             let mut out = false;
             for &ord in order.iter().take(n.max(0) as usize) {
                 let mut ba = pg::IndexKnownOut {
-                    arg0: (arg),
+                    arg0: (arg).cast(),
                     arg1: (snap),
                     number1: i64::from(ord),
                     ..Default::default()
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
                 for i in 0..nsegs {
                     if (*segs.add(i as usize)).kind == 4 {
                         let mut ta = pg::BulkdeleteTomb {
-                            arg0: (arg),
+                            arg0: (arg).cast(),
                             arg1: (snap),
                             number1: i64::from(i),
                         };
@@ -207,9 +207,9 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
             }
             sift_errctx_pop((&raw mut ctx).cast());
             sift_maint_unlock(index);
-            sift_dir_free(snap);
+            sift_dir_free(snap.cast());
             let mut sw = pg::MemAllocsetCreate {
-                arg0: (old),
+                arg0: (old).cast(),
                 number1: 1,
                 ..Default::default()
             };
@@ -239,7 +239,7 @@ pub unsafe extern "C" fn sift_mops_bulkdelete(
             stats,
             callback,
             callback_state,
-            caller: unsafe { externs::CurrentResourceOwner },
+            caller: unsafe { externs::CurrentResourceOwner.cast() },
         };
         quarantine_run(unsafe { (*info).index.cast() }, 0, &mut bd)
     });
@@ -284,7 +284,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
             let mut ctx = Scratch256([0; 256]);
             let mut mi = pg::MemInitSub {
                 arg0: (&raw mut mt).cast(),
-                arg1: (st.cx),
+                arg1: (st.cx).cast(),
             };
             mi.execute()?;
             let (step_lock, worker_kind) = {
@@ -394,9 +394,9 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
                     (*vc.stats).num_index_tuples += (*segs.add(i)).ndocs as f64;
                 }
             }
-            sift_dir_free(snap);
+            sift_dir_free(snap.cast());
             let mut sw = pg::MemAllocsetCreate {
-                arg0: (st.old),
+                arg0: (st.old).cast(),
                 number1: 1,
                 ..Default::default()
             };

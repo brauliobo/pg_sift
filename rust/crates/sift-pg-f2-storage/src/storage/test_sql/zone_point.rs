@@ -15,9 +15,10 @@ use crate::f2::storage::test_sql::common::{
     splitmix_next,
 };
 use crate::f2::storage::test_sql::host::{
-    F2tCall, SqlRet, arg_array_copy, arg_bool, arg_f64, arg_i32, arg_i64, arg_string, check_st,
-    err_msg, err_param, host_call, pg_xact_ctx,
+    SqlRet, arg_array_copy, arg_bool, arg_f64, arg_i32, arg_i64, arg_string, check_st, err_msg,
+    err_param, pg_xact_ctx,
 };
+use crate::f2::storage::test_sql::requests;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
@@ -82,9 +83,9 @@ fn verdict_name(v: ZoneVerdict) -> &'static str {
     }
 }
 fn col_rel_schema(rel: *mut HostRel) -> Result<&'static CF2tColSchema, SiftError> {
-    let mut c = F2tCall::default().p(0, rel).with_i([0]);
-    host_call(110, &mut c)?;
-    let schema = c.p[2].cast::<CF2tColSchema>();
+    let mut c = sift_pg_base::req!(requests::Storage; relation: (rel).cast(), kind: 0);
+    c.call()?;
+    let schema = c.schema.cast::<CF2tColSchema>();
     if schema.is_null() {
         return Err(err_msg("missing SiftColSchema"));
     }

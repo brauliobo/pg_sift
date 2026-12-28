@@ -482,19 +482,19 @@ fn wbuf_reader_driver_decodes_packed_doc() {
     };
     let mut rec = vec![0u8; 64];
     let mut bloom = [0u64; 4];
-    let used = wbuf_pack_piece_into(WbufPackPieceIntoArgs {
-        dst: &mut rec,
-        tid_words: tid,
-        dl: 5,
-        fdl: &[],
-        cont: false,
-        terms: &[term],
-        term_bytes: 5,
-        store_pos: false,
-        pos_bytes: 0,
-        has_empty: false,
-        bloom: &mut bloom,
-    });
+    let used = wbuf_pack_piece_into(
+        &mut rec,
+        tid,
+        5,
+        &[],
+        false,
+        &[term],
+        5,
+        false,
+        0,
+        false,
+        &mut bloom,
+    );
     rec.truncate(used);
     let mut host = MockWbufPages(vec![(rec, 0)]);
     let mut drv = WbufReaderDriver::new(1);
@@ -506,18 +506,7 @@ fn wbuf_reader_driver_decodes_packed_doc() {
     assert_eq!(drv.ndocs, 1);
     assert_eq!(drv.sum_dl, 5);
     let mut out = Vec::new();
-    pack_sorted_doc_payload(PackSortedDocPayloadArgs {
-        key: 1,
-        seq: 0,
-        dl: 5,
-        hashes: &[1],
-        tfs: &[1],
-        lens: &[1],
-        terms_bytes: b"a",
-        poslens: None,
-        pos_bytes: &[],
-        dst: &mut out,
-    });
+    pack_sorted_doc_payload(1, 0, 5, &[1], &[1], &[1], b"a", None, &[], &mut out);
     assert!(!out.is_empty());
 }
 
@@ -760,34 +749,26 @@ fn planner_cost_fallback_jsonb_and_highlight_drivers() {
     let sel = generic_query_sel(true, 100_000, 10_000_000, 20_000_000, 2);
     assert!((0.005..=0.25).contains(&sel));
     assert!((generic_query_sel(false, 0, 0, 0, 1) - 0.1).abs() < 1e-9);
-    let (d, p, t) = scan_cost_docs_math(ScanCostDocsMathArgs {
-        docs_in: 500.0,
-        rel_rows: 100.0,
-        rel_tuples: 10_000.0,
-        rel_pages: 1000.0,
-        fetched_pages: 200.0,
-        random_cost: 4.0,
-        seq_cost: 1.0,
-        fetch_cost: 0.01,
-        qual_cost: 0.0025,
-    });
+    let (d, p, t) = scan_cost_docs_math(
+        500.0, 100.0, 10_000.0, 1000.0, 200.0, 4.0, 1.0, 0.01, 0.0025,
+    );
     assert!(d >= 500.0 && p > 1.0 && t > 0.01);
     assert!(bounds_tie(100.0, 50_000.0) > 0.5);
-    let nw = scan_workers_admit(ScanWorkersAdmitArgs {
-        rel_pages: 4096.0,
-        rel_tuples: 500_000.0,
-        rel_allvisfrac: 0.5,
-        rel_parallel_workers: -1,
-        computed_workers: 4,
-        idx_known: true,
-        idx_cost: 5000.0,
-        idx_dict_cost: 50.0,
-        docs: 50_000.0,
-        tuple_cost: 1.0,
-        parallel_setup_cost: 1000.0,
-        mode: MODE_RANKED,
-        k: 20,
-    });
+    let nw = scan_workers_admit(
+        4096.0,
+        500_000.0,
+        0.5,
+        -1,
+        4,
+        true,
+        5000.0,
+        50.0,
+        50_000.0,
+        1.0,
+        1000.0,
+        MODE_RANKED,
+        20,
+    );
     assert_eq!(nw, 4);
     let cin = ScanPathCostIn {
         mode: MODE_RANKED,
@@ -817,38 +798,12 @@ fn planner_cost_fallback_jsonb_and_highlight_drivers() {
     assert!(tot >= st && st > 0.0);
     let win = compute_push_window(&cin, 100_000.0, |docs| (docs, 2.0));
     assert!(win.is_some());
-    let kc = compute_keyed_path_costs(ComputeKeyedPathCostsArgs {
-        tuple_fraction: 0.1,
-        k: 10,
-        nkeys: 1,
-        rel_pages: 1000.0,
-        idx_cost: 50.0,
-        docs: 500.0,
-        tuple_cost: 1.5,
-        work_mem_kb: 4096.0,
-        cpu_operator_cost: 0.0025,
-        cpu_tuple_cost: 0.01,
-    });
+    let kc = compute_keyed_path_costs(0.1, 10, 1, 1000.0, 50.0, 500.0, 1.5, 4096.0, 0.0025, 0.01);
     assert!(kc.is_some());
-    let (cs, ct) = compute_count_path_costs(ComputeCountPathCostsArgs {
-        nworkers: 0,
-        divisor: 1.0,
-        idx_known: true,
-        idx_cost: 100.0,
-        idx_dict_cost: 5.0,
-        docs: 2000.0,
-        page_cost: 2.0,
-        input_pages: 500.0,
-        input_allvisfrac: 0.9,
-        is_sift_table: false,
-        table_vet_ops: 4.0,
-        has_attr: false,
-        attr_sel: 1.0,
-        ngroup_cols: 0,
-        groups: 1.0,
-        cpu_operator_cost: 0.0025,
-        cpu_tuple_cost: 0.01,
-    });
+    let (cs, ct) = compute_count_path_costs(
+        0, 1.0, true, 100.0, 5.0, 2000.0, 2.0, 500.0, 0.9, false, 4.0, false, 1.0, 0, 1.0, 0.0025,
+        0.01,
+    );
     assert!(ct > cs && cs > 0.0);
     assert_eq!(MODE_COUNT, 2);
 

@@ -392,15 +392,15 @@ impl<'a> EmPackCtx<'a> {
         let span_bytes = (self.spans.len() * size_of::<CScopeEmSpan>()) as u64;
         if span_bytes > 0 {
             unsafe {
-                crate::scope::store::write_scope_data(
+                crate::scope::store::common::write_scope_data(
                     self.out,
-                    self.spans.as_ptr().cast::<c_void>(),
+                    self.spans.as_ptr().cast(),
                     span_bytes,
                 )
             }?;
         }
         unsafe {
-            crate::scope::store::write_scope_data(self.out, (&raw const n).cast::<c_void>(), 4)
+            crate::scope::store::common::write_scope_data(self.out, (&raw const n).cast(), 4)
         }?;
         Ok(self.out_len() - self.packed_start)
     }

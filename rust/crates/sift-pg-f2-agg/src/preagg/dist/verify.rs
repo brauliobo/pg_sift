@@ -47,12 +47,12 @@ fn vq_preds_ok(
             return true;
         }
         let vqr = &*eb.vq;
-        for k in 0..vqr.nexcl.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as i32) as usize {
+        for k in 0..vqr.nexcl.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
             if !vq_pred_col_ok(o, pbind, eb.excl_dim[k], vqr.excl[k].col) {
                 return false;
             }
         }
-        for k in 0..vqr.ndpred.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as i32) as usize {
+        for k in 0..vqr.ndpred.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
             if !vq_pred_col_ok(o, pbind, eb.dpred_dim[k], vqr.dpred[k].leaf) {
                 return false;
             }
@@ -220,7 +220,7 @@ pub unsafe fn sift_agg_preagg_dim_keys_ok(
     if dim.is_null() || fslots.is_null() {
         return false;
     }
-    unsafe { crate::abi_readers::star_dim_int_keys_ok(dim, fslots, slot) }
+    unsafe { crate::abi_readers::star_dim_int_keys_ok(dim.cast(), fslots, slot) }
 }
 #[derive(Debug)]
 pub struct SiftAggPreaggDimFilterOkArgs {
@@ -279,7 +279,7 @@ pub unsafe fn sift_agg_preagg_elem_bind_fdims(
         let (or, ebr) = (&*o, &mut *eb);
         ebr.fdims = fdims;
         ebr.nfdims = nfdims;
-        for i in 0..nfdims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize {
+        for i in 0..nfdims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize {
             let raw_leaf = (*fdims.add(i)).raw_leaf;
             let phys = or.offer_leaf(raw_leaf);
             let fd = if phys >= 0 {
@@ -345,13 +345,15 @@ pub(crate) unsafe fn elem_cell_passes_inner(
                 return false;
             }
         }
-        for i in 0..ebr.nfdims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize {
+        for i in 0..ebr.nfdims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize {
             let fd = ebr.fdim_cube[i];
             if fd < 0 || ((gr.dim_null_mask >> (fd as u32)) & 1) != 0 {
                 return false;
             }
             let fdim = (*ebr.fdims.add(i)).dim;
-            if fdim.is_null() || !crate::abi_readers::star_dim_has(fdim, gr.keys[fd as usize]) {
+            if fdim.is_null()
+                || !crate::abi_readers::star_dim_has(fdim.cast(), gr.keys[fd as usize])
+            {
                 return false;
             }
         }
@@ -371,7 +373,7 @@ pub(crate) unsafe fn elem_cell_passes_inner(
         }
         if !ebr.vq.is_null() {
             let vqr = &*ebr.vq;
-            for k in 0..vqr.nexcl.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as i32) as usize {
+            for k in 0..vqr.nexcl.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
                 let d = ebr.excl_dim[k];
                 if d >= 0 {
                     let ps = if ebr.excl_psets.is_null() {
@@ -384,7 +386,7 @@ pub(crate) unsafe fn elem_cell_passes_inner(
                     }
                 }
             }
-            let ndpred = vqr.ndpred.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as i32) as usize;
+            let ndpred = vqr.ndpred.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize;
             if ndpred > 0 {
                 let mut_eb = &mut *eb.cast_mut();
                 if mut_eb.dpred_masks.is_null() {
@@ -576,7 +578,7 @@ pub unsafe fn sift_agg_preagg_dist_dvals_grow(
         let new_ptr = if old_ptr.is_null() {
             host_alloc_in(cx, bytes, 8, false)
         } else {
-            host_realloc_ptr(old_ptr.cast::<c_void>(), bytes)
+            host_realloc_ptr(old_ptr.cast(), bytes)
         }
         .cast::<i64>();
         if !new_ptr.is_null() {
@@ -587,7 +589,7 @@ pub unsafe fn sift_agg_preagg_dist_dvals_grow(
 }
 #[derive(Debug)]
 pub struct SiftAggPreaggMonthVecPutArgs {
-    pub data: *mut c_void,
+    pub data: *mut u8,
     pub valid: *mut u64,
     pub i32_lane: bool,
     pub cd: *const CSiftPreaggCubeDesc,

@@ -10,7 +10,7 @@ use crate::common::host_out;
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeedC};
 use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColDictC;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
@@ -25,7 +25,7 @@ pub(crate) const fn col_f8_from_key(key: i64) -> f64 {
 #[inline]
 fn src_dict_plain(d: &SiftColDictC, out: &mut SiftSrcDictC) {
     *out = SiftSrcDictC {
-        id: d.id as usize as *const c_void,
+        id: core::ptr::with_exposed_provenance(d.id as usize),
         n: d.n,
         off: d.off,
         bytes: d.bytes,

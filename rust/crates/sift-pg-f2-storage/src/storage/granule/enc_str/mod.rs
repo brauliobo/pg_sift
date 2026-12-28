@@ -65,7 +65,7 @@ fn cc_encode_strs_to_sb(
     bytes: *const c_char,
     n: u32,
     pol: &SiftCcPolicy,
-    cdict: *const c_void,
+    cdict: *const sift_abi::handles::ZstdCDict,
 ) -> Result<bool, SiftError> {
     unsafe {
         let (mut used_dict, mut ptr_out) = (false, ptr::null_mut());
@@ -508,7 +508,7 @@ pub(crate) fn put_fsst(
         }
         let t = scope_alloc(SIFT_FSST_SIZE, false)?;
         let mut permille = 0u32;
-        sift_fsst_train(t, p.as_ptr(), len.as_ptr(), nn, &mut permille);
+        sift_fsst_train(t.cast(), p.as_ptr(), len.as_ptr(), nn, &mut permille);
         if permille > SIFT_FSST_MAX_PERMILLE {
             scope_free(t);
             return Ok(false);
@@ -523,12 +523,12 @@ pub(crate) fn put_fsst(
         let mut coded = vec![0i64; nn as usize];
         let mut total = 0u32;
         for idx in 0..nn as usize {
-            let cl = sift_fsst_encode(t, p[idx], len[idx], enc.add(total as usize));
+            let cl = sift_fsst_encode(t.cast(), p[idx], len[idx], enc.add(total as usize));
             coded[idx] = cl as i64;
             total += cl;
         }
         let r = (|| {
-            host_result!(sift_r3_fsst_put_table_try(s, t))?;
+            host_result!(sift_r3_fsst_put_table_try(s, t.cast()))?;
             put_fsst_payload(s, [raw as u32, total], &coded, enc, nn, opt)
         })();
         scope_free(enc);
@@ -610,7 +610,7 @@ pub(crate) fn put_part_fsst(
         for i in 0..n as usize {
             if col.isnull.is_null() || !*col.isnull.add(i) {
                 let cl = sift_fsst_encode(
-                    opt.fsst,
+                    opt.fsst.cast(),
                     *col.s.add(i),
                     *col.slen.add(i),
                     enc.add(total as usize),

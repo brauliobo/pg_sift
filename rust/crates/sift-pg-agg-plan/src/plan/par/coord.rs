@@ -1,31 +1,26 @@
-use crate::plan::consts::{
-    SAGG_P_RADIX_GROUPED_INT as SAGG_P_RADIX_GROUPED,
-    SAGG_P_RADIX_UNGROUPED_DIST_INT as SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_ROWS_INT as SAGG_P_ROWS,
-    SAGG_P_TWO_STAGE_INT as SAGG_P_TWO_STAGE,
-};
-use core::ffi::{c_char, c_int, c_void};
+use crate::plan::consts::SAGG_P_RADIX_GROUPED_INT as SAGG_P_RADIX_GROUPED;
+use crate::plan::consts::SAGG_P_RADIX_UNGROUPED_DIST_INT as SAGG_P_RADIX_UNGROUPED_DIST;
+use crate::plan::consts::SAGG_P_ROWS_INT as SAGG_P_ROWS;
+use crate::plan::consts::SAGG_P_TWO_STAGE_INT as SAGG_P_TWO_STAGE;
+use core::ffi::{c_char, c_int};
 use sift_abi::agg::{
-    SAGG_AVG, SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN,
-    SAGG_SUM,
+    SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
+    SAGG_MAX, SAGG_MIN, SAGG_SUM, SAGG_SUM_DISTINCT,
 };
-use sift_abi::agg::{SAGG_AVG_DISTINCT, SAGG_SUM_DISTINCT};
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_ht::hash::hash1;
 use sift_pg_agg_exec::consts::{CALL_OFF_KIND, SIFT_AGG_CALL_SIZE, SPEC_OFF_AGG, SPEC_OFF_NAGGS};
 use sift_pg_base::abi::consts::SIFT_PAR_MIN_SHARE_BYTES;
 const SIFT_PAR_LOCAL_BYTES: u64 = 32 << 20;
-use crate::plan::consts::{
-    SIFT_RADIX_CHUNK_SIZE_COST as SIFT_RADIX_CHUNK_SIZE,
-    SIFT_RADIX_DSM_POOL_MAX_BYTES_COST as SIFT_RADIX_DSM_POOL_MAX_BYTES,
-};
+use crate::plan::consts::SIFT_RADIX_CHUNK_SIZE_COST as SIFT_RADIX_CHUNK_SIZE;
+use crate::plan::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_COST as SIFT_RADIX_DSM_POOL_MAX_BYTES;
 use sift_pg_base::abi::consts::SIFT_PAR_SCAN_BYTES;
 const SIFT_PAR_POOL_BIG_GROUPS: f64 = 400_000.0;
 const SIFT_PAR_POOL_BIG: f64 = 1.5;
 const SIFT_PAR_POOL_SAFETY: f64 = 1.25;
 const SIFT_PAR_DIST_FLAT_SHARE: f64 = 0.3;
-use crate::plan::consts::{
-    SIFT_HT_MIN_SLOTS_WORD as SIFT_HT_MIN_SLOTS, SIFT_MEM_EXACT_BLOCK_WORD as SIFT_MEM_EXACT_BLOCK,
-};
+use crate::plan::consts::SIFT_HT_MIN_SLOTS_WORD as SIFT_HT_MIN_SLOTS;
+use crate::plan::consts::SIFT_MEM_EXACT_BLOCK_WORD as SIFT_MEM_EXACT_BLOCK;
 use sift_pg_agg_exec::abi::vec::{SIFT_HT_MAX_LOAD_DEN, SIFT_HT_MAX_LOAD_NUM};
 pub fn sift_agg_par_strategy_name(strategy: c_int) -> *const c_char {
     match strategy {
@@ -36,7 +31,9 @@ pub fn sift_agg_par_strategy_name(strategy: c_int) -> *const c_char {
         _ => c"serial".as_ptr(),
     }
 }
-pub unsafe extern "C" fn sift_agg_par_count_distinct(spec: *const c_void) -> u32 {
+pub unsafe extern "C" fn sift_agg_par_count_distinct(
+    spec: *const sift_abi::handles::SiftAggSpec,
+) -> u32 {
     unsafe {
         let base = spec.cast::<u8>();
         let (naggs, agg_ptr) = (

@@ -93,7 +93,7 @@ struct ScanHostCtx {
     resident: *mut u8,
     g: *mut c_void,
     cx: *mut HostMemCtx,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
 }
 #[inline]
 pub unsafe fn pg_alloc_cx(
@@ -101,7 +101,7 @@ pub unsafe fn pg_alloc_cx(
     bytes: usize,
     zero: bool,
     eb: &mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut u8, SiftStatus> {
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 0, zero, eb) };
     if p.is_null() {
         Err(SiftStatus::ErrOom)
@@ -158,7 +158,7 @@ unsafe fn h_free_plan(a: *mut c_void) {
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
         if !(*h.run).plan.is_null() {
-            let _ = pg::sift_gpu_pg_free((*h.run).plan, ptr::null_mut());
+            let _ = pg::sift_gpu_pg_free((*h.run).plan.cast(), ptr::null_mut());
             (*h.run).plan = ptr::null_mut();
             h.plan = ptr::null_mut();
         }
@@ -556,8 +556,8 @@ unsafe fn h_fold_group(
             h.jobs[0].nkeys,
             h.em.cast(),
             h.cx.cast(),
-            h.desc,
-            &mut h.g,
+            h.desc.cast(),
+            (&raw mut h.g).cast(),
             chk,
             err,
         )
@@ -725,8 +725,8 @@ unsafe fn report_diag(run: &CSiftGpuRun, d: &CGpuDriveDiag, eb: &mut SiftErrBuf)
 unsafe fn init_scan_host(
     q: *const CSiftGpuQueryFull,
     cx: *mut HostMemCtx,
-    desc: *mut c_void,
-    runp: &mut *mut CSiftGpuRun,
+    desc: *mut sift_abi::PgTupleDesc,
+    runp: *mut *mut CSiftGpuRun,
     eb: &mut SiftErrBuf,
 ) -> Result<ScanHostCtx, SiftStatus> {
     unsafe {
@@ -777,7 +777,7 @@ where
 pub unsafe fn gpu_agg_run(
     q: *const CSiftGpuQueryFull,
     gcx: *mut HostMemCtx,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     runp: &mut *mut CSiftGpuRun,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
@@ -799,15 +799,15 @@ pub unsafe fn gpu_agg_run(
             })?;
             if !(*h.run).used {
                 if !h.g.is_null() {
-                    let _ = pg::sift_gpu_pg_group_free(h.g, ptr::null_mut());
+                    let _ = pg::sift_gpu_pg_group_free(h.g.cast(), ptr::null_mut());
                 }
                 h.g = ptr::null_mut();
             } else if h.g.is_null() {
                 let gs = pg::sift_gpu_pg_group_new(
                     (*q).spec.cast_mut().cast(),
                     gcx.cast(),
-                    desc,
-                    &mut h.g,
+                    desc.cast(),
+                    (&raw mut h.g).cast(),
                     eb,
                 );
                 gs.into_result()?;

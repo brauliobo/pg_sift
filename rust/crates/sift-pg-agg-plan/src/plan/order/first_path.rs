@@ -14,7 +14,7 @@ use sift_pg_core::sys::crt::host_cb as native_ast;
 const FIRST_ENTRY_OVERHEAD: f64 = 48.0;
 const UPPERREL_DISTINCT: u32 = 5;
 pub(crate) struct DistinctOn {
-    pub input: *const c_void,
+    pub input: *const sift_abi::PgNode,
     pub first: CSiftAggFirstKeys,
     unique: Option<ca::Ordering>,
 }
@@ -38,11 +38,11 @@ impl DistinctOn {
 }
 #[derive(Debug)]
 pub struct FirstExecState {
-    pub child: *mut c_void,
+    pub child: *mut sift_abi::PgNode,
     pub keys: CSiftAggFirstKeys,
     pub cx: *mut sift_abi::HostMemCtx,
-    pub first: *mut c_void,
-    pub sorted: *mut c_void,
+    pub first: *mut sift_abi::PgNode,
+    pub sorted: *mut sift_abi::PgNode,
     pub done: CSiftAggFirstStats,
     pub bound: i32,
     pub emitted: i32,
@@ -53,7 +53,11 @@ use std::collections::HashMap;
 sift_pg_base::pg_backend_local! {
     pub static FIRST_STATES: RefCell<HashMap<usize, Box<FirstExecState>>> = RefCell::new(HashMap::new());
 }
-fn target_att(pathtarget: *mut c_void, exprs: *mut PgList, sref: u32) -> Result<i16, SiftError> {
+fn target_att(
+    pathtarget: *mut sift_abi::PgNode,
+    exprs: *mut PgList,
+    sref: u32,
+) -> Result<i16, SiftError> {
     let n = pg_list_len(exprs)?;
     for i in 0..n {
         let a = ca::Sortref {
@@ -69,7 +73,7 @@ fn target_att(pathtarget: *mut c_void, exprs: *mut PgList, sref: u32) -> Result<
     }
     Ok(0)
 }
-pub fn sgc_meta(sgc: *mut c_void) -> Result<(u32, u32, u32, bool), SiftError> {
+pub fn sgc_meta(sgc: *mut sift_abi::PgNode) -> Result<(u32, u32, u32, bool), SiftError> {
     let a = ca::Sortref {
         oid0: 3,
         arg1: sgc,
@@ -79,9 +83,9 @@ pub fn sgc_meta(sgc: *mut c_void) -> Result<(u32, u32, u32, bool), SiftError> {
     Ok((a.oid2, a.oid3, a.oid4, a.flag0))
 }
 fn first_col(
-    pathtarget: *mut c_void,
+    pathtarget: *mut sift_abi::PgNode,
     exprs: *mut PgList,
-    sgc: *mut c_void,
+    sgc: *mut sift_abi::PgNode,
 ) -> Result<Option<(i16, u32)>, SiftError> {
     let (sref, _, _, _) = sgc_meta(sgc)?;
     let att = target_att(pathtarget, exprs, sref)?;
@@ -93,8 +97,8 @@ fn first_col(
     Ok(Some((att, coll)))
 }
 fn first_keys(
-    q: *mut c_void,
-    pathtarget: *mut c_void,
+    q: *mut sift_abi::PgNode,
+    pathtarget: *mut sift_abi::PgNode,
     exprs: *mut PgList,
 ) -> Result<Option<CSiftAggFirstKeys>, SiftError> {
     let dist = pg_fields::distinct(q as *const _).cast_const();
@@ -153,7 +157,7 @@ fn first_keys(
     }
     Ok(Some(k))
 }
-fn keys_pack(k: &CSiftAggFirstKeys) -> Result<*mut c_void, SiftError> {
+fn keys_pack(k: &CSiftAggFirstKeys) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut l = ptr::null_mut();
     l = pg_lappend_int(l, k.nkey)?.cast();
     l = pg_lappend_int(l, k.nord)?.cast();
@@ -179,7 +183,7 @@ fn keys_pack(k: &CSiftAggFirstKeys) -> Result<*mut c_void, SiftError> {
     }
     Ok(l.cast())
 }
-pub fn keys_unpack(l: *const c_void) -> Result<CSiftAggFirstKeys, SiftError> {
+pub fn keys_unpack(l: *const sift_abi::PgNode) -> Result<CSiftAggFirstKeys, SiftError> {
     let mut k = CSiftAggFirstKeys::default();
     k.nkey = pg_list_nth_int(l.cast(), 0)?;
     k.nord = pg_list_nth_int(l.cast(), 1)?;
@@ -210,7 +214,7 @@ pub fn keys_unpack(l: *const c_void) -> Result<CSiftAggFirstKeys, SiftError> {
     }
     Ok(k)
 }
-pub(crate) fn distinct_on_res(p: *const c_void) -> Result<Option<DistinctOn>, SiftError> {
+pub(crate) fn distinct_on_res(p: *const sift_abi::PgNode) -> Result<Option<DistinctOn>, SiftError> {
     let unique = snapshot::sort_keys(p.cast_mut(), false)?;
     if !unique.collations.is_null() {
         return Ok(Some(DistinctOn {
@@ -244,9 +248,9 @@ fn reads_owned_table(root: *mut sift_abi::HostPlannerInfo, nrels: i32) -> Result
     Ok(false)
 }
 fn worker_bound(
-    q: *mut c_void,
-    lim_cnt: *mut c_void,
-    lim_off: *mut c_void,
+    q: *mut sift_abi::PgNode,
+    lim_cnt: *mut sift_abi::PgNode,
+    lim_off: *mut sift_abi::PgNode,
 ) -> Result<i32, SiftError> {
     let fl = native_ast::query_flags(q as *const _);
     let sort = pg_fields::sort(q as *const _).cast::<c_void>();
@@ -271,13 +275,13 @@ fn worker_bound(
 }
 fn make_first_path(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    q: *mut c_void,
-    child: *mut c_void,
+    rel: *mut sift_abi::PgNode,
+    q: *mut sift_abi::PgNode,
+    child: *mut sift_abi::PgNode,
     bound: i32,
     partial: bool,
     add: bool,
-) -> Result<Option<(*mut c_void, f64, i32)>, SiftError> {
+) -> Result<Option<(*mut sift_abi::PgNode, f64, i32)>, SiftError> {
     let ca = ca::PathTarget {
         arg0: child,
         ..Default::default()

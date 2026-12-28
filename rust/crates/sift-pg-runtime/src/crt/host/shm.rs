@@ -5,9 +5,13 @@ use crate::crt::host::{
     pg, set_invariant, sift_r3_host_now_us, sift_r3_host_recovery_in_progress,
     sift_shm_host_backoff_no_cfi,
 };
-use crate::shm::combiner::{CCombArena, CCombHdr, CCombOps, CCombQueueView, sift_rs_comb_submit};
+use crate::shm::combiner::{
+    CCombArena, CCombHdr, CCombOps, CCombQueueView, SiftRsCombSubmitArgs, sift_rs_comb_submit,
+};
 use crate::shm::dhash::{CDHashCtrlView, CDHashLocal, CDHashShardView};
-use crate::shm::lease::{CLeaseSlotView, sift_rs_lease_grow_commit, sift_rs_lease_take_step};
+use crate::shm::lease::{
+    CLeaseSlotView, SiftRsLeaseTakeStepArgs, sift_rs_lease_grow_commit, sift_rs_lease_take_step,
+};
 use crate::shm::manifest_epoch::{
     CBackendReaderView, CStructEpochStats, sift_rs_struct_epoch_advance,
     sift_rs_struct_epoch_clear, sift_rs_struct_epoch_enter, sift_rs_struct_epoch_floor,
@@ -40,7 +44,7 @@ pub(crate) unsafe fn sift_shm_host_xact_track_file(loc: *const RelFileLocator) {
     unsafe { queries::shm_xact_track(loc.cast()) };
 }
 #[inline]
-pub unsafe fn sift_shm_host_lwlock_try(lock: *mut c_void) -> bool {
+pub unsafe fn sift_shm_host_lwlock_try(lock: *mut u8) -> bool {
     unsafe { queries::shm_lwlock_try(lock) != 0 }
 }
 #[inline]
@@ -84,7 +88,7 @@ pub(crate) fn sift_shm_host_usleep_10() {
     unsafe { pg_syms::pg_usleep(10) };
 }
 pub unsafe extern "C" fn sift_shm_registry() -> *mut c_void {
-    queries::shm_tid_reg()
+    queries::shm_tid_reg().cast()
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_shm_manifest_test_postwal_fault() {
@@ -92,7 +96,7 @@ pub unsafe extern "C" fn sift_shm_manifest_test_postwal_fault() {
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_epoch_reader_view(
-    epochs_raw: *mut c_void,
+    epochs_raw: *mut u8,
     idx: i32,
     out: *mut CBackendReaderView,
 ) {
@@ -128,7 +132,7 @@ fn mine_epoch_view(info: &CEpochInfo) -> CBackendReaderView {
         wide_epoch: ptr::null_mut(),
         slots: ptr::null_mut(),
     };
-    unsafe { sift_shm_host_epoch_reader_view(info.tbl, info.mine_idx, &mut v) };
+    unsafe { sift_shm_host_epoch_reader_view(info.tbl.cast(), info.mine_idx, &mut v) };
     v
 }
 pub(crate) fn sift_crt_struct_epoch_clear() {
@@ -197,11 +201,15 @@ pub unsafe extern "C" fn sift_struct_epoch_leave(rel: *mut HostRel) {
         sift_crt_struct_epoch_leave_loc(&loc);
     }
 }
-pub unsafe extern "C" fn sift_struct_epoch_hold(rel: *mut HostRel, owner: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_struct_epoch_hold(
+    rel: *mut HostRel,
+    owner: *mut sift_abi::HostMemCtx,
+) -> bool {
+    let owner: *mut u8 = owner.cast();
     unsafe {
         pg_rs_call_out(rel, false, |out, eb| {
             crate::crt::host::return_value(out, |result| {
-                pg::sift_crt_pg_epoch_hold(rel.cast(), owner, result, eb)
+                pg::sift_crt_pg_epoch_hold(rel.cast(), owner.cast(), result, eb)
             })
         })
     }
@@ -323,7 +331,7 @@ unsafe extern "C" fn tier_quota_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
         pg::sift_crt_pg_spin_init((&raw mut q.lock).cast());
     }
 }
-pub unsafe fn sift_fc_shm_host_get(out_raw: *mut c_void) -> bool {
+pub unsafe fn sift_fc_shm_host_get(out_raw: *mut u8) -> bool {
     unsafe {
         let mut host = FC_SHM_HOST.with(core::cell::Cell::get);
         if host.is_null() && !FC_SHM_FAILED.with(core::cell::Cell::get) {
@@ -361,10 +369,7 @@ pub unsafe fn sift_fc_shm_host_get(out_raw: *mut c_void) -> bool {
         true
     }
 }
-pub unsafe fn sift_tier_quota_dsm_get(
-    lock_out: *mut *mut c_void,
-    slots_out: *mut *mut c_void,
-) -> bool {
+pub unsafe fn sift_tier_quota_dsm_get(lock_out: *mut *mut u8, slots_out: *mut *mut u8) -> bool {
     unsafe {
         let mut qt = TIER_QUOTA_HOST.with(core::cell::Cell::get);
         if qt.is_null() {
@@ -385,48 +390,51 @@ pub unsafe fn sift_tier_quota_dsm_get(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_shm_host_dhash_ctrl_view(ctrl: *mut c_void, out: *mut CDHashCtrlView) {
+pub(crate) unsafe fn sift_shm_host_dhash_ctrl_view(ctrl: *mut u8, out: *mut CDHashCtrlView) {
     unsafe { queries::shm_dhash_ctrl_v(ctrl, out.cast()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_dhash_shard_view(
-    ctrl: *mut c_void,
+    ctrl: *mut u8,
     s: u32,
     out: *mut CDHashShardView,
 ) {
     unsafe { queries::shm_dhash_sh_v(ctrl, out.cast(), i64::from(s)) };
 }
 pub unsafe extern "C" fn sift_shm_dhash_ctrl_init(
-    ctrl: *mut c_void,
+    ctrl: *mut sift_abi::handles::SiftShmDHashCtrl,
     tranche: c_int,
     key_size: u32,
     val_size: u32,
 ) {
+    let ctrl: *mut u8 = ctrl.cast();
     let sizes = (u64::from(key_size) << 32) | u64::from(val_size);
     unsafe {
         queries::shm_dhash_ctrl_init(ctrl, (&raw const sizes).cast(), i64::from(tranche));
     }
 }
 pub unsafe extern "C" fn sift_shm_dhash_attach(
-    loc: *mut c_void,
-    ctrl: *mut c_void,
+    loc: *mut sift_abi::handles::SiftShmDHashLocal,
+    ctrl: *mut sift_abi::handles::SiftShmDHashCtrl,
     create: bool,
     ctx_name: *const c_char,
 ) -> bool {
+    let loc: *mut u8 = loc.cast();
+    let ctrl: *mut u8 = ctrl.cast();
     let pair = [ctrl, ctx_name.cast_mut().cast()];
     unsafe { queries::shm_dhash_attach(loc, pair.as_ptr().cast(), i64::from(create)) != 0 }
 }
 #[inline]
-pub(crate) unsafe fn sift_shm_host_comb_qview(q: *mut c_void, out: *mut CCombQueueView) {
+pub(crate) unsafe fn sift_shm_host_comb_qview(q: *mut u8, out: *mut CCombQueueView) {
     unsafe { queries::shm_comb_qview(q, out.cast()) };
 }
 #[inline]
-pub(crate) unsafe fn sift_shm_host_comb_gather(_a: *const CCombArena, q: *mut c_void) {
+pub(crate) unsafe fn sift_shm_host_comb_gather(_a: *const CCombArena, q: *mut u8) {
     unsafe { queries::shm_comb_gather(_a, q) };
 }
 pub(crate) unsafe fn sift_shm_host_comb_apply_try(
     apply: unsafe extern "C" fn(*mut c_void, *const *mut CCombHdr, u32),
-    ctx: *mut c_void,
+    ctx: *mut u8,
     batch: *const *mut CCombHdr,
     nb: u32,
     saved_err: *mut *mut PgErrorData,
@@ -435,8 +443,8 @@ pub(crate) unsafe fn sift_shm_host_comb_apply_try(
     match unsafe {
         crate::crt::host::outputs(|(result_ret,)| {
             crate::crt::host::pg::sift_crt_pg_apply_batch(
-                apply as *mut c_void,
-                ctx,
+                (apply as *mut u8).cast(),
+                ctx.cast(),
                 batch.cast_mut().cast(),
                 u64::from(nb),
                 saved_err,
@@ -449,7 +457,7 @@ pub(crate) unsafe fn sift_shm_host_comb_apply_try(
         Err(_) => false,
     }
 }
-pub unsafe fn sift_comb_queue_init(q: *mut c_void, tranche_id: c_int) {
+pub unsafe fn sift_comb_queue_init(q: *mut u8, tranche_id: c_int) {
     unsafe { queries::shm_comb_qinit(q, i64::from(tranche_id)) };
 }
 pub unsafe extern "C" fn sift_comb_submit(
@@ -465,7 +473,7 @@ pub unsafe extern "C" fn sift_comb_submit(
         let mut force_lead = false;
         loop {
             let mut err_ptr = ptr::null_mut();
-            let rc = sift_rs_comb_submit(crate::shm::combiner::SiftRsCombSubmitArgs {
+            let rc = sift_rs_comb_submit(SiftRsCombSubmitArgs {
                 a,
                 q,
                 ops: &*ops,
@@ -488,51 +496,51 @@ pub unsafe extern "C" fn sift_comb_submit(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_shm_host_retired_view(pools: *mut c_void, out: *mut CRetiredPoolsView) {
+pub(crate) unsafe fn sift_shm_host_retired_view(pools: *mut u8, out: *mut CRetiredPoolsView) {
     unsafe { queries::shm_ret_view(pools, out.cast()) };
 }
 pub(crate) unsafe fn sift_shm_host_retired_shard(
-    pools: *mut c_void,
+    pools: *mut u8,
     sh: u32,
-    lock: &mut *mut c_void,
+    lock: &mut *mut u8,
     seq: &mut *mut u32,
 ) {
     let mut ptrs = [ptr::null_mut::<c_void>(); 2];
     unsafe {
         queries::shm_ret_shard(pools, ptrs.as_mut_ptr().cast(), i64::from(sh));
-        *lock = ptrs[0];
+        *lock = ptrs[0].cast();
         *seq = ptrs[1].cast();
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_retired_ovf_attach(
-    pools: *mut c_void,
+    pools: *mut u8,
     create: bool,
 ) -> *mut CDHashLocal {
     unsafe { queries::shm_ret_ovf_attach(pools, i64::from(create)).cast() }
 }
 #[inline]
-pub(crate) fn sift_shm_host_lease_registry() -> *mut c_void {
+pub(crate) fn sift_shm_host_lease_registry() -> *mut u8 {
     queries::shm_lease_reg()
 }
 #[inline]
-pub(crate) unsafe fn sift_shm_host_lease_nslots(t: *mut c_void) -> u32 {
+pub(crate) unsafe fn sift_shm_host_lease_nslots(t: *mut u8) -> u32 {
     unsafe { queries::shm_lease_nslots(t) as u32 }
 }
 #[inline]
-pub(crate) unsafe fn sift_shm_host_lease_slot_at(t: *mut c_void, idx: u32) -> *mut c_void {
+pub(crate) unsafe fn sift_shm_host_lease_slot_at(t: *mut u8, idx: u32) -> *mut u8 {
     unsafe { queries::shm_lease_slot_at(t, i64::from(idx)) }
 }
 #[inline]
-pub(crate) unsafe fn sift_shm_host_lease_slot_view(slot: *mut c_void, out: *mut CLeaseSlotView) {
+pub(crate) unsafe fn sift_shm_host_lease_slot_view(slot: *mut u8, out: *mut CLeaseSlotView) {
     unsafe { queries::shm_lease_slot_v(slot, out.cast()) };
 }
 #[inline]
-pub(crate) unsafe fn sift_shm_host_lease_claim_lock(t: *mut c_void, sh: u32) -> *mut c_void {
+pub(crate) unsafe fn sift_shm_host_lease_claim_lock(t: *mut u8, sh: u32) -> *mut u8 {
     unsafe { queries::shm_lease_claim_lk(t, i64::from(sh)) }
 }
 #[inline]
-pub(crate) unsafe fn sift_shm_host_lease_retired_ptr(t: *mut c_void) -> *mut c_void {
+pub(crate) unsafe fn sift_shm_host_lease_retired_ptr(t: *mut u8) -> *mut u8 {
     unsafe { queries::shm_lease_ret_ptr(t) }
 }
 pub(crate) use crate::crt::host::leaf::queries::shm_lease_fill_exit as sift_shm_host_lease_ensure_fill_exit;
@@ -561,7 +569,7 @@ pub unsafe extern "C" fn sift_lease_take(
             let mut g = 0u64;
             let mut seq = 0u64;
             let mut slot = ptr::null_mut();
-            let rc = sift_rs_lease_take_step(crate::shm::lease::SiftRsLeaseTakeStepArgs {
+            let rc = sift_rs_lease_take_step(SiftRsLeaseTakeStepArgs {
                 kind,
                 loc,
                 n,
@@ -575,35 +583,38 @@ pub unsafe extern "C" fn sift_lease_take(
                 *got = g;
                 return first;
             }
-            if rc == 1 {
-                return run_lease_grow(grow as *mut c_void, arg, ptr::null_mut(), n, 0, got);
-            }
-            if rc == 3 {
+            let try_grow = |p2: *mut u8, want: u64, mode: i64, g: &mut u64| -> u64 {
                 let mut out_first = 0u64;
-                let want = chunk.max(n);
                 pg_global::call(|eb| {
                     match crate::crt::host::outputs(|(result_ret, result_u1)| {
-                        actions::shm_lease_grow_try(
-                            crate::crt::host::leaf::actions::ShmLeaseGrowTryArgs {
-                                a_p0: grow as *mut c_void,
-                                a_p1: arg,
-                                a_p2: slot,
-                                a_u0: want,
-                                a_i0: 1,
-                                out_ret: result_ret,
-                                out_u1: result_u1,
-                                err: eb,
-                            },
-                        )
+                        actions::shm_lease_grow_try(actions::ShmLeaseGrowTryArgs {
+                            a_p0: (grow as *mut u8).cast(),
+                            a_p1: arg.cast(),
+                            a_p2: p2,
+                            a_u0: want,
+                            a_i0: mode,
+                            out_ret: result_ret,
+                            out_u1: result_u1,
+                            err: eb,
+                        })
                     }) {
                         Ok((result_ret, result_u1)) => {
                             out_first = result_ret;
-                            g = result_u1;
+                            *g = result_u1;
                             SiftStatus::Ok
                         }
                         Err(st) => st,
                     }
                 });
+                out_first
+            };
+            if rc == 1 {
+                let out_first = try_grow(ptr::null_mut(), n, 0, &mut g);
+                *got = g;
+                return out_first;
+            }
+            if rc == 3 {
+                let out_first = try_grow(slot.cast(), chunk.max(n), 1, &mut g);
                 if sift_rs_lease_grow_commit(kind, slot, min, out_first, g) {
                     *got = g;
                     return out_first;
@@ -627,7 +638,7 @@ pub(crate) fn sift_shm_host_tid_dyn_ready() -> bool {
     queries::shm_tid_dyn_ready() != 0
 }
 #[inline]
-pub(crate) fn sift_shm_host_tid_dyn_area(create: bool) -> *mut c_void {
+pub(crate) fn sift_shm_host_tid_dyn_area(create: bool) -> *mut u8 {
     queries::shm_tid_dyn_area(i64::from(create))
 }
 #[inline]
@@ -635,43 +646,6 @@ pub(crate) unsafe fn sift_shm_host_tid_dyn_shard_view(sh: u32, out: *mut CTidDyn
     unsafe { queries::shm_tid_dyn_sh_v(out.cast(), i64::from(sh)) };
 }
 #[inline]
-pub(crate) unsafe fn sift_shm_host_tid_dyn_note_bytes(a: *mut c_void) {
+pub(crate) unsafe fn sift_shm_host_tid_dyn_note_bytes(a: *mut u8) {
     unsafe { queries::shm_tid_dyn_note(a) };
-}
-
-#[inline]
-unsafe fn run_lease_grow(
-    grow: *mut c_void,
-    arg: *mut c_void,
-    a_p2: *mut c_void,
-    n: u64,
-    a_i0: i64,
-    got: *mut u64,
-) -> u64 {
-    let (mut out_first, mut g) = (0u64, 0u64);
-    unsafe {
-        pg_global::call(|eb| {
-            match crate::crt::host::outputs(|(result_ret, result_u1)| {
-                actions::shm_lease_grow_try(crate::crt::host::leaf::actions::ShmLeaseGrowTryArgs {
-                    a_p0: grow,
-                    a_p1: arg,
-                    a_p2,
-                    a_u0: n,
-                    a_i0,
-                    out_ret: result_ret,
-                    out_u1: result_u1,
-                    err: eb,
-                })
-            }) {
-                Ok((result_ret, result_u1)) => {
-                    out_first = result_ret;
-                    g = result_u1;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            }
-        });
-        *got = g;
-    }
-    out_first
 }

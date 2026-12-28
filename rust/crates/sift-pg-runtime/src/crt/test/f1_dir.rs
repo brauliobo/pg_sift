@@ -74,7 +74,7 @@ pub(super) struct DirEditArg {
     pub(super) ord: *const i64,
 }
 #[repr(C)]
-pub(super) struct BuildState {
+pub(crate) struct BuildState {
     pub(super) vals: Vec<i32>,
 }
 #[repr(C)]
@@ -209,8 +209,8 @@ pub(super) unsafe fn repartition(
     }
 }
 pub(super) unsafe extern "C" fn edit_entries_cb(
-    meta: *mut c_void,
-    dir: *mut c_void,
+    meta: *mut sift_abi::handles::SiftMetaPageData,
+    dir: *mut sift_abi::handles::SiftDirectoryData,
     _extra: *mut c_void,
     arg: *mut c_void,
 ) {

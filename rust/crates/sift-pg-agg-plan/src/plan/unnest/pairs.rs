@@ -1,34 +1,29 @@
 use crate::hooks::{
-    SiftRsUnPairsGatherArgs, sift_rs_un_late_elem_mask, sift_rs_un_non_attr_slot,
-    sift_rs_un_pairs_gather,
+    SiftRsUnPairsGatherArgs, SiftRsUnSlotRaisingArgs, sift_gather_width, sift_rs_un_late_elem_mask,
+    sift_rs_un_non_attr_slot, sift_rs_un_pairs_gather, sift_rs_un_propagate_derive_on,
+    sift_rs_un_slot_holds, sift_rs_un_slot_raising, sift_un_derive_clear,
 };
-use crate::hooks::{
-    SiftRsUnSlotRaisingArgs, sift_rs_un_propagate_derive_on, sift_rs_un_slot_holds,
-    sift_rs_un_slot_raising,
-};
-use crate::hooks::{sift_gather_width, sift_un_derive_clear};
 use crate::plan::abi::unnest::{
     CSiftAggPgIn, CSiftAggPgItem, CSiftUnArith, CSiftUnLayout, PVC_RECURSE_PLACEHOLDERS,
     SAGG_SRC_DIM, SIFT_AGG_MAX_COLS, SIFT_DATEBIN_MONTH, SIFT_UN_BATCH, SIFT_UN_SLOTS,
-    SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVD_PG_EXPR, f6_op_req_zero, key_bin_idx, sift_vec_dense,
-    spec_fvec, spec_nvec, xdim_key_is_col,
+    SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVD_PG_EXPR, key_bin_idx, sift_vec_dense, spec_fvec, spec_nvec,
+    xdim_key_is_col,
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::MONTH_CACHE_LEN;
 use crate::plan::node::pipe::exports::{
     sift_agg_pipe_dim_slot, sift_agg_vec_col, sift_agg_vec_fclause,
 };
-use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     cstr_to_text_datum, list_concat, list_copy, list_len, list_make2, list_nth, mcxt_alloc,
-    mcxt_alloc_aligned, mcxt_current, mcxt_switch, node_inspect, pull_var_clause,
+    mcxt_alloc_aligned, mcxt_current, mcxt_switch, node_inspect, pull_var_clause, requests,
 };
 use crate::plan::unnest::host_plan::{pgexpr_item, throw_errdata, xdim_key_col};
-use crate::plan::unnest::pairs_api::sift_rs_un_pairs_op;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_WORDS, SVEC_F64, SVEC_I64};
+use sift_abi::handles::{SiftAggGroup, SiftAggStarRun};
 use sift_abi::pg::{DATEOID, FLOAT8OID};
 use sift_agg_exec::unnest::plan::{DATEBIN_DAY, DATEBIN_QUARTER, DATEBIN_WEEK, DATEBIN_YEAR};
 use sift_host::SiftError;
@@ -38,6 +33,7 @@ use sift_pg_agg_abi::exec_unnest_plan::{CSiftUnDeriveIns, CSiftUnEmit};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_planner::runtime_layout::{calendar_date_to_ts, calendar_trunc, unnest_month_hash_slot};
 use sift_vec::VEC_LEN;
 #[repr(C)]
 struct SiftUnMonthVec {
@@ -142,52 +138,49 @@ pub unsafe extern "C" fn sift_un_month_column(
         let v = SiftUnMonths::col_ptr(m, i as usize);
         let old = mcxt_switch(cx)?;
         let res = (|| -> Result<CSiftVec, SiftError> {
-            if (*v).typid != DATEOID {
-                let mut freq = f6_op_req_zero();
-                freq.i64[0] = (*v).stride;
-                freq.p[0] = src.cast();
-                freq.p[1] = mask.cast();
-                freq.pm[0] = (*v).data.cast();
-                freq.pm[1] = (*v).valid.cast();
-                freq.u32[0] = u32::from((*v).date_source);
-                freq.i32[0] = n;
-                let _ = sift_rs_un_pairs_op(2, &mut freq);
-            } else {
-                ptr::write_bytes((*v).valid, 0, SIFT_VEC_WORDS);
-                let nwords = ((n + 63) / 64).max(0) as usize;
-                for (w, &mw) in opt_slice(mask, nwords).iter().enumerate() {
-                    let vw = if (*src).all_valid {
-                        mw
-                    } else {
-                        mw & *(*src).valid.add(w)
-                    };
-                    *(*v).valid.add(w) = vw;
-                    let mut bits = vw;
-                    while bits != 0 {
-                        let r = (w * 64) + bits.trailing_zeros() as usize;
-                        bits &= bits - 1;
-                        let day = *(*src).data.cast::<i64>().add(r) as i32;
-                        let mut preq = f6_op_req_zero();
-                        preq.i64[0] = (*v).stride;
-                        preq.p[0] = (*m).value.as_ptr().cast();
-                        preq.pm[0] = (*m).key.as_mut_ptr().cast();
-                        preq.pm[1] = (&raw mut (*m).cache_stride).cast();
-                        preq.i32[0] = day;
-                        let val = if sift_rs_un_pairs_op(1, &mut preq) == 0 {
-                            let mut dr = requests::Datum::default();
-                            dr.i32s[0] = 9;
-                            dr.i32s[1] = day;
-                            dr.u64s[0] = (*v).unit;
-                            let d = dr.execute()?.i32s[0];
-                            let at = preq.out_u32[0] as usize;
-                            (*m).value[at] = d;
-                            (*m).key[at] = day;
-                            d
-                        } else {
-                            preq.out_i32[0]
-                        };
-                        *(*v).data.add(r) = i64::from(val);
+            ptr::write_bytes((*v).valid, 0, SIFT_VEC_WORDS);
+            let nwords = ((n + 63) / 64).max(0) as usize;
+            for (w, &mw) in sift_pg_base::guard::opt_slice(mask, nwords)
+                .iter()
+                .enumerate()
+            {
+                let vw = if (*src).all_valid {
+                    mw
+                } else {
+                    mw & *(*src).valid.add(w)
+                };
+                *(*v).valid.add(w) = vw;
+                let mut bits = vw;
+                while bits != 0 {
+                    let r = (w * 64) + bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    let mut value = *(*src).data.cast::<i64>().add(r);
+                    if (*v).typid != DATEOID {
+                        if (*v).date_source
+                            && let Some(ts) = calendar_date_to_ts(value)
+                        {
+                            value = ts;
+                        }
+                        *(*v).data.add(r) = calendar_trunc(value, (*v).stride).0;
+                        continue;
                     }
+                    let day = value as i32;
+                    let at = unnest_month_hash_slot(day);
+                    if (*m).cache_stride != (*v).stride {
+                        (*m).key = [0; MONTH_CACHE_LEN];
+                        (*m).key[0] = -1;
+                        (*m).cache_stride = (*v).stride;
+                    }
+                    if (*m).key[at] != day {
+                        let mut dr = requests::Datum::default();
+                        dr.i32s[0] = 9;
+                        dr.i32s[1] = day;
+                        dr.u64s[0] = (*v).unit;
+                        let d = dr.execute()?.i32s[0];
+                        (*m).value[at] = d;
+                        (*m).key[at] = day;
+                    }
+                    *(*v).data.add(r) = i64::from((*m).value[at]);
                 }
             }
             Ok(sift_vec_dense(
@@ -232,8 +225,8 @@ fn un_slot_of(
 pub unsafe extern "C" fn sift_un_setup(
     em_ptr: *mut CSiftUnEmit,
     layout_ptr: *const CSiftUnLayout,
-    group: *mut c_void,
-    star: *const c_void,
+    group: *mut SiftAggGroup,
+    star: *const SiftAggStarRun,
 ) {
     pg_call(|| unsafe {
         let em = &mut *em_ptr;
@@ -293,22 +286,22 @@ pub unsafe extern "C" fn sift_un_setup(
         pr.i32s[1] = nslots;
         pr.arg0 = cur_cx.cast();
         pr.arg1 = em.spec.cast_mut().cast();
-        pr.arg2 = group;
-        pr.arg3 = em.rows;
+        pr.arg2 = group.cast();
+        pr.arg3 = em.rows.cast();
         pr.arg4 = types.as_ptr().cast_mut().cast();
-        em.pipe = pr.execute()?.arg0;
+        em.pipe = pr.execute()?.arg0.cast();
         if em.row_slot >= 0 {
             let mut sr = requests::PipeExec::default();
             sr.i32s[0] = 1;
             sr.i32s[1] = em.row_slot;
-            sr.arg0 = em.pipe;
+            sr.arg0 = em.pipe.cast();
             sr.execute()?;
         }
         if !star.is_null() {
             let mut ar = requests::PipeExec::default();
             ar.i32s[0] = 2;
-            ar.arg0 = star.cast_mut();
-            ar.arg1 = em.pipe;
+            ar.arg0 = star.cast_mut().cast();
+            ar.arg1 = em.pipe.cast();
             ar.execute()?;
         }
         let pipe = &mut *em.pipe.cast::<CSiftAggPipe>();
@@ -317,7 +310,7 @@ pub unsafe extern "C" fn sift_un_setup(
                 em,
                 layout,
                 &*spec.key.add(i),
-                key_bin_idx(spec, i as i32).is_some(),
+                key_bin_idx(spec, i as c_int).is_some(),
             )?;
         }
         for i in 0..x.nrcol as usize {
@@ -343,10 +336,15 @@ pub unsafe extern "C" fn sift_un_setup(
         }
         if spec.nderive > 0 {
             let nd = spec.nderive as usize;
-            em.arith = mcxt_alloc(ptr::null_mut(), nd * size_of::<CSiftUnArith>(), true)?;
-            em.pg = mcxt_alloc(ptr::null_mut(), nd * size_of::<*mut c_void>(), true)?.cast();
+            em.arith = mcxt_alloc(ptr::null_mut(), nd * size_of::<CSiftUnArith>(), true)?.cast();
+            em.pg = mcxt_alloc(
+                ptr::null_mut(),
+                nd * size_of::<*mut sift_abi::PgNode>(),
+                true,
+            )?
+            .cast();
             em.pgslot = mcxt_alloc(ptr::null_mut(), nd * size_of::<*mut c_int>(), true)?.cast();
-            em.pgout = mcxt_alloc(ptr::null_mut(), nd * size_of::<CSiftVxOut>(), true)?;
+            em.pgout = mcxt_alloc(ptr::null_mut(), nd * size_of::<CSiftVxOut>(), true)?.cast();
             for k in 0..nd {
                 let d = &spec.derive[k];
                 if d.kind == SVD_PG_EXPR {
@@ -379,7 +377,7 @@ pub unsafe extern "C" fn sift_un_setup(
                     ofr.arg2 = (d as *const CSiftAggDerive).cast_mut().cast();
                     ofr.arg3 = (&raw const it).cast_mut().cast();
                     ofr.arg4 = pin.as_ptr().cast_mut().cast();
-                    *em.pg.add(k) = ofr.execute()?.arg0;
+                    *em.pg.add(k) = ofr.execute()?.arg0.cast();
                     crate::hooks::sift_vx_out_init(em.pgout.cast::<CSiftVxOut>().add(k), cur_cx);
                 } else {
                     let ar = &mut *em.arith.cast::<CSiftUnArith>().add(k);
@@ -414,7 +412,12 @@ pub unsafe extern "C" fn sift_un_setup(
         let ns = nslots as usize;
         em.out = mcxt_alloc(ptr::null_mut(), ns * size_of::<*mut CSiftVec>(), false)?.cast();
         em.out_valid = mcxt_alloc(ptr::null_mut(), ns * size_of::<*mut u64>(), false)?.cast();
-        em.out_data = mcxt_alloc(ptr::null_mut(), ns * size_of::<*mut c_void>(), false)?.cast();
+        em.out_data = mcxt_alloc(
+            ptr::null_mut(),
+            ns * size_of::<*mut sift_abi::PgNode>(),
+            false,
+        )?
+        .cast();
         em.outv = mcxt_alloc(ptr::null_mut(), ns * size_of::<CSiftVec>(), true)?.cast();
         for s in 0..ns {
             let w = sift_gather_width(types[s]);
@@ -423,7 +426,8 @@ pub unsafe extern "C" fn sift_un_setup(
                 VEC_LEN * w + SIFT_VEC_PAD,
                 SIFT_VEC_ALIGN,
                 0,
-            )?;
+            )?
+            .cast();
             *em.out_valid.add(s) =
                 mcxt_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
             *em.out.add(s) = em.outv.add(s);
@@ -437,7 +441,7 @@ pub unsafe extern "C" fn sift_un_pairs_new(
     ncols: c_int,
     nel: c_int,
     eused: u32,
-) -> *mut c_void {
+) -> *mut sift_abi::handles::SiftUnPairs {
     pg_call_ret(ptr::null_mut(), || unsafe {
         let p = mcxt_alloc_aligned(
             cx,
@@ -453,20 +457,25 @@ pub unsafe extern "C" fn sift_un_pairs_new(
         for s in 0..(ncols + nel) as usize {
             let w = sift_gather_width(*(*pipe).r#type.add(s));
             (*p).out_data[s] =
-                mcxt_alloc_aligned(cx, SIFT_UN_BATCH * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?;
+                mcxt_alloc_aligned(cx, SIFT_UN_BATCH * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?.cast();
             (*p).out_valid[s] = mcxt_alloc(cx, SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
             (*p).out[s] = (&raw mut (*p).outv[s]);
         }
         Ok(p.cast())
     })
 }
-pub unsafe fn un_pairs_pidx(p: *mut c_void) -> *mut u32 {
+pub unsafe fn un_pairs_pidx(p: *mut sift_abi::PgNode) -> *mut u32 {
     unsafe { (*p.cast::<SiftUnPairs>()).pidx.as_mut_ptr() }
 }
-pub unsafe fn un_pairs_eidx(p: *mut c_void) -> *mut u32 {
+pub unsafe fn un_pairs_eidx(p: *mut sift_abi::PgNode) -> *mut u32 {
     unsafe { (*p.cast::<SiftUnPairs>()).eidx.as_mut_ptr() }
 }
-pub unsafe fn un_pairs_emit(p: *mut c_void, fact: *const CSiftVec, elems: *const CSiftVec, m: u32) {
+pub unsafe fn un_pairs_emit(
+    p: *mut sift_abi::PgNode,
+    fact: *const CSiftVec,
+    elems: *const CSiftVec,
+    m: u32,
+) {
     unsafe {
         let up = &mut *p.cast::<SiftUnPairs>();
         sift_rs_un_pairs_gather(SiftRsUnPairsGatherArgs {
@@ -495,7 +504,11 @@ fn mark_slot(di: &CSiftUnDeriveIns, on: *mut bool, slot: c_int) {
     }
 }
 #[inline]
-unsafe fn slot_raising(di: &CSiftUnDeriveIns, slot: c_int, read: *const *mut c_void) -> c_int {
+unsafe fn slot_raising(
+    di: &CSiftUnDeriveIns,
+    slot: c_int,
+    read: *const *mut sift_abi::PgNode,
+) -> c_int {
     unsafe {
         sift_rs_un_slot_raising(SiftRsUnSlotRaisingArgs {
             ncols: di.ncols,
@@ -532,13 +545,13 @@ pub unsafe fn slot_holds(
 unsafe fn vars_raising(
     pipe: &CSiftAggPipe,
     di: &CSiftUnDeriveIns,
-    e: *const c_void,
-    read: *const *mut c_void,
+    e: *const sift_abi::PgNode,
+    read: *const *mut sift_abi::PgNode,
 ) -> Result<c_int, SiftError> {
-    let vars = pull_var_clause(e, PVC_RECURSE_PLACEHOLDERS)?;
-    let n = list_len(vars)?;
+    let vars = pull_var_clause(e.cast(), PVC_RECURSE_PLACEHOLDERS)?;
+    let n = list_len(vars.cast())?;
     for i in 0..n {
-        let vn = node_inspect(list_nth(vars, i)?)?;
+        let vn = node_inspect(list_nth(vars.cast(), i)?)?;
         let att = (vn.i32s[1] - 1) as usize;
         let col = unsafe { slot_raising(di, pipe.rslot[att], read) };
         if col >= 0 {
@@ -550,13 +563,13 @@ unsafe fn vars_raising(
 unsafe fn first_read(
     pipe: &CSiftAggPipe,
     di: &CSiftUnDeriveIns,
-    conds: *const c_void,
-    read: *const *mut c_void,
+    conds: *const sift_abi::PgList,
+    read: *const *mut sift_abi::PgNode,
     col_out: &mut c_int,
 ) -> Result<u32, SiftError> {
-    let n = list_len(conds)?;
+    let n = list_len(conds.cast())?;
     for i in 0..n {
-        let e = list_nth(conds, i)?;
+        let e = list_nth(conds.cast(), i)?;
         let c = unsafe { vars_raising(pipe, di, e, read)? };
         *col_out = c;
         if c >= 0 {
@@ -573,21 +586,21 @@ struct PairsRaiseCtx {
 unsafe extern "C" fn pairs_slot_raising_cb(arg: *mut c_void, slot: c_int) -> c_int {
     unsafe {
         let c = &*arg.cast::<PairsRaiseCtx>();
-        slot_raising(&*c.di, slot, c.read)
+        slot_raising(&*c.di, slot, c.read.cast())
     }
 }
 pub unsafe fn join_reads(
     pipe: &CSiftAggPipe,
     di: &CSiftUnDeriveIns,
-    read: *const *mut c_void,
+    read: *const *mut sift_abi::PgNode,
     g: &mut CSiftAggPipeGate,
 ) -> Result<(), SiftError> {
     unsafe {
         let x = &*(*pipe.spec).ext;
         if x.series.lo > 0 {
             let pair = list_make2(
-                list_nth(x.kexpr, x.series.lo - 1)?,
-                list_nth(x.kexpr, x.series.hi - 1)?,
+                list_nth(x.kexpr.cast(), x.series.lo - 1)?,
+                list_nth(x.kexpr.cast(), x.series.hi - 1)?,
             )?;
             let col = vars_raising(pipe, di, pair, read)?;
             if col >= 0 {
@@ -604,16 +617,20 @@ pub unsafe fn join_reads(
                 kc = if xdim_key_is_col(xd, k) {
                     slot_raising(di, pipe.fslot[d][k], read)
                 } else {
-                    vars_raising(pipe, di, list_nth(x.kexpr, xd.kx[k] - 1)?, read)?
+                    vars_raising(pipe, di, list_nth(x.kexpr.cast(), xd.kx[k] - 1)?, read)?
                 };
             }
             g.key_col[d] = kc + 1;
         }
         for d in -1..x.ndims {
-            let conds = if d < 0 { x.resid } else { x.on[d as usize] };
+            let conds = if d < 0 {
+                x.resid
+            } else {
+                (x.on[d as usize]).cast()
+            };
             let idx = (d + 1) as usize;
             let mut fc = g.first_col[idx];
-            g.first[idx] = first_read(pipe, di, conds, read, &mut fc)?;
+            g.first[idx] = first_read(pipe, di, conds.cast(), read, &mut fc)?;
             g.first_col[idx] = fc;
         }
         Ok(())
@@ -622,7 +639,7 @@ pub unsafe fn join_reads(
 pub unsafe fn late_row_gate_inner(
     pipe_ptr: *const CSiftAggPipe,
     di_ptr: *const CSiftUnDeriveIns,
-    read: *const *mut c_void,
+    read: *const *mut sift_abi::PgNode,
     lazy: *const bool,
     on: *mut bool,
     lazy_out: *mut bool,
@@ -635,22 +652,22 @@ pub unsafe fn late_row_gate_inner(
         raise_req.i32s[0] = 11;
         let raise_fn = raise_req.execute()?.arg0;
         let mut g = CSiftAggPipeGate::zero();
-        g.raise = raise_fn;
+        g.raise = raise_fn.cast_const().cast();
         g.raise_arg = read.cast();
         g.derive_on = on;
         ptr::write_bytes(on, 0, di.nderive.max(1) as usize);
-        let mut conds = list_concat(list_copy(x.kexpr)?, x.resid)?;
+        let mut conds = list_concat(list_copy(x.kexpr.cast())?, x.resid.cast())?;
         for d in 0..x.ndims as usize {
-            conds = list_concat(conds, x.on[d])?;
+            conds = list_concat(conds, x.on[d].cast_const().cast())?;
             for k in 0..x.dim[d].nkeys as usize {
                 if xdim_key_is_col(&x.dim[d], k) {
                     mark_slot(di, on, pipe.fslot[d][k]);
                 }
             }
         }
-        let cvars = pull_var_clause(conds, PVC_RECURSE_PLACEHOLDERS)?;
-        for i in 0..list_len(cvars)? {
-            let vn = node_inspect(list_nth(cvars, i)?)?;
+        let cvars = pull_var_clause(conds.cast(), PVC_RECURSE_PLACEHOLDERS)?;
+        for i in 0..list_len(cvars.cast())? {
+            let vn = node_inspect(list_nth(cvars.cast(), i)?)?;
             mark_slot(di, on, pipe.rslot[(vn.i32s[1] - 1) as usize]);
         }
         let fvec = spec_fvec(spec);
@@ -671,9 +688,9 @@ pub unsafe fn late_row_gate_inner(
         join_reads(pipe, di, read, &mut g)?;
         sift_un_derive_clear(di_ptr, read.cast(), on);
         let mut col = -1;
-        let jvars = pull_var_clause(x.jexpr, PVC_RECURSE_PLACEHOLDERS)?;
-        for i in 0..list_len(jvars)? {
-            let vn = node_inspect(list_nth(jvars, i)?)?;
+        let jvars = pull_var_clause(x.jexpr.cast(), PVC_RECURSE_PLACEHOLDERS)?;
+        for i in 0..list_len(jvars.cast())? {
+            let vn = node_inspect(list_nth(jvars.cast(), i)?)?;
             let slot = pipe.rslot[(vn.i32s[1] - 1) as usize];
             let rc = slot_raising(di, slot, read);
             if rc < 0 {
@@ -712,11 +729,14 @@ pub unsafe fn late_row_gate_inner(
         g.groups_col = col;
         g.raise_groups = col >= 0;
         if !g.raise_groups {
-            let mut ctx = PairsRaiseCtx { di: di_ptr, read };
+            let mut ctx = PairsRaiseCtx {
+                di: di_ptr,
+                read: read.cast(),
+            };
             let mut fr = requests::PipeExec::default();
             fr.i32s[0] = 6;
             fr.arg0 = pipe_ptr.cast_mut().cast();
-            fr.arg1 = pairs_slot_raising_cb as *mut c_void;
+            fr.arg1 = (pairs_slot_raising_cb as *mut u8).cast();
             fr.arg2 = (&raw mut ctx).cast();
             g.filter_col = fr.execute()?.arg0.cast();
         }
@@ -726,7 +746,7 @@ pub unsafe fn late_row_gate_inner(
 pub unsafe fn sift_un_late_row_gate(
     pipe: *const CSiftAggPipe,
     di: *const CSiftUnDeriveIns,
-    read: *const *mut c_void,
+    read: *const *mut sift_abi::PgNode,
     lazy: *const bool,
     on: *mut bool,
     lazy_out: *mut bool,

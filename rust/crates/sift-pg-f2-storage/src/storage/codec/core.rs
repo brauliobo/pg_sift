@@ -142,7 +142,7 @@ pub unsafe fn sift_rs_cc_open(
                 CcChunk::open(raw, verify, &CAbiHost)?
             };
             let handle = Box::into_raw(Box::new(RsCcHandle { chunk }));
-            *out_cc = handle.cast::<c_void>();
+            *out_cc = handle.cast();
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
@@ -154,64 +154,60 @@ pub unsafe fn sift_rs_cc_drop(ptr: *mut c_void) {
     }
 }
 #[inline]
-unsafe fn handle_ref<'a>(p: *const c_void) -> Result<&'a RsCcHandle, SiftError> {
+unsafe fn handle_ref<'a>(p: *const RsCcHandle) -> Result<&'a RsCcHandle, SiftError> {
     if p.is_null() {
         return Err(corrupt_data("null column chunk handle"));
     }
     Ok(unsafe { &*p.cast::<RsCcHandle>() })
 }
-pub unsafe fn sift_rs_cc_kind(p: *const c_void) -> i32 {
+pub unsafe fn sift_rs_cc_kind(p: *const RsCcHandle) -> i32 {
     unsafe { p.cast::<RsCcHandle>().as_ref() }.map_or(0, |h| h.chunk.kind() as i32)
 }
-pub unsafe fn sift_rs_cc_nrows(p: *const c_void) -> u32 {
+pub unsafe fn sift_rs_cc_nrows(p: *const RsCcHandle) -> u32 {
     unsafe { p.cast::<RsCcHandle>().as_ref() }.map_or(0, |h| h.chunk.nrows())
 }
-pub unsafe fn sift_rs_cc_min(p: *const c_void) -> i64 {
+pub unsafe fn sift_rs_cc_min(p: *const RsCcHandle) -> i64 {
     unsafe { p.cast::<RsCcHandle>().as_ref() }.map_or(0, |h| h.chunk.min())
 }
-pub unsafe fn sift_rs_cc_max(p: *const c_void) -> i64 {
+pub unsafe fn sift_rs_cc_max(p: *const RsCcHandle) -> i64 {
     unsafe { p.cast::<RsCcHandle>().as_ref() }.map_or(0, |h| h.chunk.max())
 }
-pub unsafe fn sift_rs_cc_tag(p: *const c_void) -> u8 {
+pub unsafe fn sift_rs_cc_tag(p: *const RsCcHandle) -> u8 {
     unsafe { p.cast::<RsCcHandle>().as_ref() }.map_or(0, |h| h.chunk.tag() as u8)
 }
-pub unsafe fn sift_rs_cc_order(p: *const c_void) -> i32 {
+pub unsafe fn sift_rs_cc_order(p: *const RsCcHandle) -> i32 {
     unsafe { p.cast::<RsCcHandle>().as_ref() }.map_or(0, |h| h.chunk.order().as_i32())
 }
 pub unsafe fn sift_rs_cc_decode(
     p: *const c_void,
     dst: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let h = handle_ref(p)?;
-        let n = h.chunk.nrows() as usize;
-        if n == 0 {
-            return Ok(());
-        }
-        h.chunk.decode(slice::from_raw_parts_mut(dst, n))
+    let h = unsafe { handle_ref(p.cast())? };
+    let n = h.chunk.nrows() as usize;
+    if n == 0 {
+        return Ok(());
     }
+    h.chunk.decode(unsafe { slice::from_raw_parts_mut(dst, n) })
 }
 pub unsafe fn sift_rs_cc_decode_head(
     p: *const c_void,
     w: u32,
     dst: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let h = handle_ref(p)?;
-        let count = w.min(h.chunk.nrows()) as usize;
-        if count == 0 {
-            return Ok(());
-        }
-        h.chunk
-            .decode_head(w, slice::from_raw_parts_mut(dst, count))
+    let h = unsafe { handle_ref(p.cast())? };
+    let count = w.min(h.chunk.nrows()) as usize;
+    if count == 0 {
+        return Ok(());
     }
+    h.chunk
+        .decode_head(w, unsafe { slice::from_raw_parts_mut(dst, count) })
 }
 pub unsafe fn sift_rs_cc_decode_u32(
     p: *const c_void,
     dst: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let h = handle_ref(p)?;
+        let h = handle_ref(p.cast())?;
         let n = h.chunk.nrows() as usize;
         if n == 0 {
             return Ok(());
@@ -224,7 +220,7 @@ pub unsafe fn sift_rs_cc_decode_f8(
     dst: *mut f64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let h = handle_ref(p)?;
+        let h = handle_ref(p.cast())?;
         let n = h.chunk.nrows() as usize;
         if n == 0 {
             return Ok(());
@@ -238,7 +234,7 @@ pub unsafe fn sift_rs_cc_decode_off32(
     fits_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let h = handle_ref(p)?;
+        let h = handle_ref(p.cast())?;
         let n = h.chunk.nrows() as usize;
         let fits = if n == 0 {
             h.chunk.is_off32()
@@ -256,19 +252,17 @@ pub unsafe fn sift_rs_cc_decode_range(
     n: u32,
     dst: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let h = handle_ref(p)?;
-        if n == 0 {
-            if start > h.chunk.nrows() {
-                return Err(corrupt_data(
-                    "invalid column chunk: range of rows out of bounds",
-                ));
-            }
-            return Ok(());
+    let h = unsafe { handle_ref(p.cast())? };
+    if n == 0 {
+        if start > h.chunk.nrows() {
+            return Err(corrupt_data(
+                "invalid column chunk: range of rows out of bounds",
+            ));
         }
-        h.chunk
-            .decode_range(start, slice::from_raw_parts_mut(dst, n as usize))
+        return Ok(());
     }
+    h.chunk
+        .decode_range(start, unsafe { slice::from_raw_parts_mut(dst, n as usize) })
 }
 pub unsafe fn sift_rs_cc_decode_sel(
     p: *const c_void,
@@ -277,7 +271,7 @@ pub unsafe fn sift_rs_cc_decode_sel(
     dst: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let h = handle_ref(p)?;
+        let h = handle_ref(p.cast())?;
         if m == 0 {
             return Ok(());
         }
@@ -294,15 +288,13 @@ pub unsafe fn sift_rs_cc_get(
     out_key: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let h = handle_ref(p)?;
-            let val = h.chunk.get(row)?;
-            sift_pg_base::guard::write_opt(out_key, val);
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
+    let _f = || {
+        let h = unsafe { handle_ref(p.cast())? };
+        let val = h.chunk.get(row)?;
+        unsafe { sift_pg_base::guard::write_opt(out_key, val) };
+        Ok(())
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 unsafe fn run_cc_filter_live(
     p: *const c_void,
@@ -311,7 +303,7 @@ unsafe fn run_cc_filter_live(
     f: impl FnOnce(&RsCcHandle, Option<&[u64]>, &mut [u64]) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let h = handle_ref(p)?;
+        let h = handle_ref(p.cast())?;
         let n = h.chunk.nrows();
         if n == 0 {
             return Ok(());
@@ -362,17 +354,15 @@ pub unsafe fn sift_rs_cc_sum(
     sum_out: &mut i64,
     count_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let h = handle_ref(p)?;
-        let n = h.chunk.nrows();
-        let bit_s = if bits.is_null() || n == 0 {
-            None
-        } else {
-            Some(slice::from_raw_parts(bits, bit_words(n)))
-        };
-        let (cnt, sum) = h.chunk.sum(bit_s)?;
-        *sum_out = sum;
-        *count_out = cnt;
-        Ok(())
-    }
+    let h = unsafe { handle_ref(p.cast())? };
+    let n = h.chunk.nrows();
+    let bit_s = if bits.is_null() || n == 0 {
+        None
+    } else {
+        Some(unsafe { slice::from_raw_parts(bits, bit_words(n)) })
+    };
+    let (cnt, sum) = h.chunk.sum(bit_s)?;
+    *sum_out = sum;
+    *count_out = cnt;
+    Ok(())
 }

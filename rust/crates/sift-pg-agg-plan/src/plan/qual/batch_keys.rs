@@ -1,7 +1,6 @@
 pub use self::qual_promote_op_ok as sift_rs_qual_promote_op_ok;
 pub use self::qual_promote_saop_ok as sift_rs_qual_promote_saop_ok;
 use crate::plan::pb::misc::sift_text_qual_holds;
-use core::ffi::c_void;
 use core::slice;
 use sift_abi::agg::SVEC_DICT32;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
@@ -49,7 +48,11 @@ pub unsafe fn apply_pgqual_bool_mask(
     };
     finish_batch_sel(sel, left);
 }
-pub unsafe fn apply_bq_text_qual(q: *const c_void, vec_r: &CSiftVec, sel: &mut CSiftBatchSel) {
+pub unsafe fn apply_bq_text_qual(
+    q: *const sift_abi::PgNode,
+    vec_r: &CSiftVec,
+    sel: &mut CSiftBatchSel,
+) {
     unsafe {
         let words = usize::from(sel.n_raw).div_ceil(64);
         let is_dict = vec_r.r#type == SVEC_DICT32;
@@ -69,12 +72,16 @@ pub unsafe fn apply_bq_text_qual(q: *const c_void, vec_r: &CSiftVec, sel: &mut C
                     let c = *vec_r.data.cast::<u32>().add(row) as usize;
                     let off0 = *d.off.add(c);
                     let off1 = *d.off.add(c + 1);
-                    sift_text_qual_holds(q, d.bytes.add(off0 as usize).cast::<u8>(), off1 - off0)
+                    sift_text_qual_holds(
+                        q.cast(),
+                        d.bytes.add(off0 as usize).cast::<u8>(),
+                        off1 - off0,
+                    )
                 } else {
                     {
                         let sv = &*vec_r.data.cast::<CSiftStrView>().add(row);
                         let bytes = sv.as_bytes();
-                        sift_text_qual_holds(q, bytes.as_ptr(), bytes.len() as u32)
+                        sift_text_qual_holds(q.cast(), bytes.as_ptr(), bytes.len() as u32)
                     }
                 };
                 if holds {

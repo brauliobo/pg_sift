@@ -30,9 +30,9 @@ pub struct CAggMember {
     pub key: c_int,
     pub name: *const c_char,
     pub len: u32,
-    pub key_datum: *mut c_void,
-    pub path: *mut c_void,
-    pub numeric_match: *const c_void,
+    pub key_datum: *mut sift_abi::handles::Varlena,
+    pub path: *mut sift_abi::PgNode,
+    pub numeric_match: *const sift_abi::handles::Const,
     pub doc_att: i16,
     pub length: bool,
 }
@@ -42,7 +42,7 @@ pub struct CAggDocCacheEntry {
     pub tid: u64,
     pub att: i16,
     pub isnull: bool,
-    pub jb: *mut c_void,
+    pub jb: *mut sift_abi::handles::Jsonb,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -76,7 +76,7 @@ pub struct CAggCol {
     pub cls: u32,
     pub nan_ok: bool,
     pub vec: CSiftVec,
-    pub buf: *mut c_void,
+    pub buf: *mut u8,
     pub valid: [u64; VEC_WORDS],
     pub nan: [u64; VEC_WORDS],
     pub key_only: bool,
@@ -171,8 +171,8 @@ pub struct CAggScan {
     pub into: *mut c_void,
     pub stats: *mut CSiftAggScanStats,
     pub vet: CSiftAggVet,
-    pub rows_rel: *mut c_void,
-    pub rows_snap: *mut c_void,
+    pub rows_rel: *mut sift_abi::HostRel,
+    pub rows_snap: *mut sift_abi::HostSnap,
     pub reread: CSiftAggVet,
     pub members: bool,
     pub preagg: *mut c_void,
@@ -187,7 +187,7 @@ pub struct CAggScan {
     pub nderived: c_int,
     pub derived: *mut CAggDerived,
     pub is_table: bool,
-    pub host: *mut c_void,
+    pub host: *mut sift_abi::HostRel,
     pub bq: *mut c_void,
     pub bq_uncast: *mut c_void,
     pub _pad3: [u8; 32],
@@ -212,12 +212,12 @@ pub struct CAggScan {
     pub router: *const c_void,
     pub all_visible: bool,
     pub plan_fenced: bool,
-    pub scan: *mut c_void,
+    pub scan: *mut sift_abi::HostIndexScan,
     pub store_scan: *mut c_void,
     pub unsatisfiable: bool,
     pub leaves: *mut c_int,
     pub nleaves: c_int,
-    pub recheck: *const c_void,
+    pub recheck: sift_pg_agg_exec::abi::spec::HybridRecheck,
     pub recheck_arg: *mut c_void,
     pub nstore: c_int,
     pub fold_cols: *const c_void,
@@ -330,9 +330,9 @@ pub(crate) unsafe fn ensure_col_buf(
                 err.status = SiftStatus::ErrOom as u32;
                 return ptr::null_mut();
             }
-            (*c).buf = p;
+            (*c).buf = p.cast();
         }
-        (*c).buf
+        (*c).buf.cast()
     }
 }
 #[inline]

@@ -2,7 +2,7 @@ use crate::col::api::SiftColSchema;
 use crate::col::runs::resolve_auto_leaf_list_c;
 use crate::col::setsum::sift_cset_leaf_ok;
 use crate::host_helpers::si_append;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::hash::fmix64;
 use sift_abi::varint::put_varint;
@@ -283,7 +283,7 @@ struct PointBuildArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     exact: bool,
     packed: bool,
     par: *mut SiftCPackParC,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
     nslots_out: &'a1 mut u32,
     nkeys_out: &'a2 mut u32,
     words_out: &'a3 mut u32,
@@ -341,7 +341,7 @@ unsafe fn point_build(
             && let Some((pk_par, pk_buf, ns, nkeys, words)) = pk_try(&e, nk, is_tid)
         {
             sift_pg_base::guard::write_opt(par, pk_par);
-            let _ = si_append(out, &pk_buf);
+            let _ = si_append(out.cast(), &pk_buf);
             *nslots_out = ns;
             *nkeys_out = nkeys;
             *words_out = words;
@@ -409,7 +409,7 @@ unsafe fn point_build(
         if !words.is_multiple_of(2) {
             out_bytes.extend_from_slice(&[0u8; 4]);
         }
-        let _ = si_append(out, &out_bytes);
+        let _ = si_append(out.cast(), &out_bytes);
         *nslots_out = nslots;
         *nkeys_out = nk;
         *words_out = words;
@@ -425,7 +425,7 @@ pub struct SiftCpointBuildArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub exact: bool,
     pub packed: bool,
     pub par: &'a0 mut SiftCPackParC,
-    pub out: *mut c_void,
+    pub out: *mut sift_abi::handles::StringInfoData,
     pub nslots: &'a1 mut u32,
     pub nkeys: &'a2 mut u32,
     pub words: &'a3 mut u32,
@@ -473,7 +473,7 @@ pub struct SiftCpointBuildTidsArgs {
     pub exact: bool,
     pub packed: bool,
     pub par: *mut SiftCPackParC,
-    pub out: *mut c_void,
+    pub out: *mut sift_abi::handles::StringInfoData,
     pub nslots: *mut u32,
     pub nkeys: *mut u32,
     pub words: *mut u32,

@@ -8,12 +8,9 @@ use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, CPreaggRead, CPreaggSpan, SIFT_PAG_WIRE_LEGACY_V2, SIFT_PAG_WIRE_SOA,
     align8, layout_wire_cell_size,
 };
-#[cfg(feature = "testing")]
-use crate::host::sift_preagg_read_stats;
 use crate::host::sift_preagg_soa_gran_unpack_projected;
 #[cfg(feature = "testing")]
-use crate::host::{record_decode_blocks, record_soa_decode_phase};
-use core::ffi::c_void;
+use crate::host::{record_decode_blocks, record_soa_decode_phase, sift_preagg_read_stats};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_f2_preagg::soa::pack::SIFT_SOA_SLICE_ROW;
@@ -99,11 +96,11 @@ fn cell_dest<'a>(
 fn unpack_soa_only(
     cd: &SiftPreaggCubeDesc,
     raw: &[u8],
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     out: &mut CPreaggGran,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let soa = pg_alloc_cur(SIZEOF_SOA_GRAN, true)?.cast::<c_void>();
+        let soa = pg_alloc_cur(SIZEOF_SOA_GRAN, true)?.cast::<u8>();
         let ok = sift_preagg_soa_gran_unpack_projected(
             cd,
             raw.as_ptr().cast(),
@@ -115,7 +112,7 @@ fn unpack_soa_only(
             &mut out.pruned_all,
         );
         if ok && out.ncells > 0 && out.cells.is_null() {
-            out.soa = soa;
+            out.soa = soa.cast();
         } else {
             sift_host_free(soa);
         }
@@ -211,7 +208,7 @@ pub(super) struct UnpackCellsIntoArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub(super) borrow: bool,
     pub(super) raw: &'a3 [u8],
     pub(super) mlen: usize,
-    pub(super) spec: *const c_void,
+    pub(super) spec: *const SiftPreaggReadSpec,
     pub(super) out: &'a4 mut CPreaggGran,
 }
 pub(super) fn unpack_cells_into(
@@ -228,49 +225,47 @@ pub(super) fn unpack_cells_into(
         out,
     }: UnpackCellsIntoArgs<'_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let read_cx = sift_r3_chunk_ctx(pp.read.cast());
-        if !byte_dir {
-            let dst = cell_dest(r, read_cx.cast(), borrow, mlen, &mut out.span)?;
-            out.cells = dst.as_mut_ptr().cast();
-            out.borrowed = borrow;
-            #[cfg(feature = "testing")]
-            count_cell_dest(borrow);
-            if layout == SIFT_PAG_WIRE_LEGACY_V2 {
-                unpack_v2_cells(cd, raw, dst, out.ncells);
-            } else {
-                dst.copy_from_slice(&raw[..mlen]);
-            }
-            return Ok(true);
-        }
-        let rspec = spec.cast::<SiftPreaggReadSpec>().as_ref();
-        let soa_only = layout == SIFT_PAG_WIRE_SOA
-            && rspec.is_some_and(|s| s.soa_only)
-            && raw.first() != Some(&SIFT_SOA_SLICE_ROW);
-        let ok = if soa_only {
-            unpack_soa_only(cd, raw, spec, out)?
-        } else {
-            unpack_byte_cells(UnpackByteCellsArgs {
-                cd,
-                layout,
-                raw,
-                spec: rspec,
-                r,
-                read_cx: read_cx.cast(),
-                borrow,
-                out,
-            })?
-        };
-        if !ok {
-            return Ok(false);
-        }
-        out.borrowed = borrow && out.soa.is_null();
+    let read_cx = unsafe { sift_r3_chunk_ctx(pp.read.cast()) };
+    if !byte_dir {
+        let dst = cell_dest(r, read_cx.cast(), borrow, mlen, &mut out.span)?;
+        out.cells = dst.as_mut_ptr().cast();
+        out.borrowed = borrow;
         #[cfg(feature = "testing")]
-        if !borrow || !out.cells.is_null() {
-            count_cell_dest(borrow);
+        count_cell_dest(borrow);
+        if layout == SIFT_PAG_WIRE_LEGACY_V2 {
+            unpack_v2_cells(cd, raw, dst, out.ncells);
+        } else {
+            dst.copy_from_slice(&raw[..mlen]);
         }
-        Ok(true)
+        return Ok(true);
     }
+    let rspec = unsafe { spec.as_ref() };
+    let soa_only = layout == SIFT_PAG_WIRE_SOA
+        && rspec.is_some_and(|s| s.soa_only)
+        && raw.first() != Some(&SIFT_SOA_SLICE_ROW);
+    let ok = if soa_only {
+        unpack_soa_only(cd, raw, spec.cast(), out)?
+    } else {
+        unpack_byte_cells(UnpackByteCellsArgs {
+            cd,
+            layout,
+            raw,
+            spec: rspec,
+            r,
+            read_cx: read_cx.cast(),
+            borrow,
+            out,
+        })?
+    };
+    if !ok {
+        return Ok(false);
+    }
+    out.borrowed = borrow && out.soa.is_null();
+    #[cfg(feature = "testing")]
+    if !borrow || !out.cells.is_null() {
+        count_cell_dest(borrow);
+    }
+    Ok(true)
 }
 #[cfg(feature = "testing")]
 fn count_cell_dest(borrow: bool) {

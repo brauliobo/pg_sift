@@ -220,12 +220,12 @@ pub(super) fn ensure_init() -> *mut HostMemCtx {
 pub(super) fn find_and_pin(key: &DictKey, mcxt: *mut HostMemCtx) -> Option<*mut c_void> {
     let found = state().lock().ok().and_then(|mut st| {
         st.pin_lookup(key, || sift_cache_tick())
-            .map(|(id, obj)| (id, obj as *mut c_void))
+            .map(|(id, obj)| (id, obj as *mut u8))
     });
     unsafe { sift_flip7_dc_note_hit(found.is_some()) };
     if let Some((id, obj)) = found {
         unsafe { sift_flip7_dc_pin_register(mcxt, id, on_unpin) };
-        Some(obj)
+        Some(obj.cast())
     } else {
         None
     }

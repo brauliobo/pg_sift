@@ -9,8 +9,7 @@ pub mod leaf;
 #[cfg(feature = "host-pg")]
 pub mod runtime;
 pub use crate::pg::p2u;
-use core::ffi::c_void;
 #[inline]
-pub fn u2p(v: u64) -> *mut c_void {
-    v as usize as *mut c_void
+pub fn u2p(v: u64) -> *mut sift_abi::PgNode {
+    core::ptr::with_exposed_provenance_mut(v as usize)
 }

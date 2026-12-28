@@ -208,7 +208,7 @@ pub struct CColKeys {
     pub defs: *const SiftColDef,
     pub ndefs: c_int,
     pub first: *const c_int,
-    pub idesc: *mut c_void,
+    pub idesc: *mut sift_abi::PgTupleDesc,
     pub bare_bytea: bool,
     pub whole_jsonb: bool,
     pub infix: bool,

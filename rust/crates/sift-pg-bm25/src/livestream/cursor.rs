@@ -389,7 +389,12 @@ pub unsafe fn sift_rs_r3_seg_cursor_posting(
         *dl = *sw.dl.add(ri);
         if (c.found.flags & SIFT_TERM_POS) != 0 {
             if c.pr.is_null() {
-                crate::try_status!(seg_post_pos_reader(c.pc, sw.tcxt, &raw mut c.pr, err));
+                crate::try_status!(seg_post_pos_reader(
+                    c.pc.cast(),
+                    sw.tcxt,
+                    &raw mut c.pr,
+                    err
+                ));
             }
             crate::try_status!(seg_post_pos_record(c.pr, *sw.plen.add(ri), len, rec, err));
         } else {

@@ -1,20 +1,18 @@
 use crate::abi::agg::CAggAcc;
 use crate::abi::pg_leaves::{c_try, check_interrupts};
 use crate::abi::spec::CSiftAggSpec;
-use crate::abi::vec::CSiftAggSlot64;
-use crate::abi::vec::allocate;
+use crate::abi::vec::{CSiftAggSlot64, allocate};
 use crate::c::sift_host_free;
-use crate::common::acc_count;
-use crate::common::{ht_next_occupied, status};
+use crate::common::{acc_count, ht_next_occupied, status};
 use crate::consts::{SAGG_COUNT, SAGG_COUNT_STAR};
 use crate::group::abi::{CAggSet, CSiftAggGroup};
-use crate::group::compact_emit::sift_rs_compact_next_slot;
-use crate::group::compact_emit::{group_compact_acc, group_compact_count};
-use crate::group::topk::wants_candidate;
+use crate::group::compact_emit::{
+    group_compact_acc, group_compact_count, sift_rs_compact_next_slot,
+};
 use crate::group::topk::{
     CSiftGTopK, sift_gtopk_count, sift_gtopk_end, sift_gtopk_worst, sift_rs_gtopk_finish,
     sift_rs_gtopk_new, sift_rs_gtopk_next, sift_rs_gtopk_put, sift_rs_gtopk_wants,
-    sift_rs_gtopk_wants_compare,
+    sift_rs_gtopk_wants_compare, wants_candidate,
 };
 use crate::leaf::grp_rec_out::agg_datum;
 use core::ffi::c_void;
@@ -29,7 +27,7 @@ const TOPK_RUN: usize = 32;
 #[derive(Debug)]
 pub struct CSiftAggTopKRun {
     spec: *const CSiftAggSpec,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     natts: i32,
     tmp: *mut HostMemCtx,
     heap: *mut CSiftGTopK,
@@ -141,16 +139,23 @@ fn count_loses_n(r: &CSiftAggTopKRun, bar: &CountBar, n: i64) -> bool {
 }
 struct GroupOffer {
     g: *mut CSiftAggGroup,
-    qual: *mut c_void,
+    qual: *mut sift_abi::PgList,
     ec: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     bar: CountBar,
 }
 impl GroupOffer {
     unsafe fn whole(&self, r: &mut CSiftAggTopKRun) -> Result<(), SiftError> {
         unsafe {
             if !self.qual.is_null()
-                && !sift_r3_topk_having(self.qual, self.ec, self.slot, r.natts, r.values, r.isnull)?
+                && !sift_r3_topk_having(
+                    self.qual,
+                    self.ec.cast(),
+                    self.slot.cast(),
+                    r.natts,
+                    r.values,
+                    r.isnull,
+                )?
             {
                 return Ok(());
             }
@@ -275,14 +280,14 @@ impl GroupOffer {
 pub unsafe fn sift_rs_topk_run_new(
     cx: *mut HostMemCtx,
     spec: *const CSiftAggSpec,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
 ) -> Result<*mut CSiftAggTopKRun, SiftError> {
     unsafe {
         let r_ptr = allocate(cx, size_of::<CSiftAggTopKRun>(), 8, true)?.cast::<CSiftAggTopKRun>();
         let r = &mut *r_ptr;
         let spec_ref = &*spec;
         r.spec = spec;
-        r.desc = desc;
+        r.desc = desc.cast();
         (r.natts, r.tmp) = sift_r3_topk_run_init_pg(cx, desc)?;
         r.count_agg = -1;
         let (ntopk, nkeys) = (spec_ref.ntopk, spec_ref.nkeys);
@@ -316,9 +321,9 @@ pub unsafe fn sift_rs_topk_run_new(
 pub unsafe fn sift_rs_topk_run_offer_groups(
     r_ptr: *mut CSiftAggTopKRun,
     g: *mut CSiftAggGroup,
-    qual: *mut c_void,
+    qual: *mut sift_abi::PgList,
     ec: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> Result<(), SiftError> {
     unsafe {
         let r = &mut *r_ptr;

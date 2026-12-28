@@ -1,25 +1,26 @@
 use crate::host_helpers::{
     cstr_bytes, host_alloc, host_limit, host_strdup_bytes, si_append, write_err,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::align::align8_u64;
 use sift_abi::bytes::u32_at;
-pub use sift_abi::col::SIFT_COLT_DATE;
+use sift_abi::col::SIFT_COLT_BYTEA;
 pub use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
-    SIFT_COLS_VAR,
+    SIFT_COLS_VAR, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8,
 };
-use sift_abi::col::{SIFT_COLT_BYTEA, SIFT_COLT_ENUM, SIFT_COLT_TIME};
-pub use sift_abi::col::{SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8};
-use sift_abi::col::{SIFT_COLT_INTERVAL, SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8, SIFT_COLT_MONEY};
-pub use sift_abi::col::{SIFT_COLT_NUMERIC, SIFT_COLT_TEXT};
-pub use sift_abi::col::{SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ};
+use sift_abi::col::{
+    SIFT_COLT_ENUM, SIFT_COLT_INTERVAL, SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8, SIFT_COLT_MONEY,
+    SIFT_COLT_TIME,
+};
+pub use sift_abi::col::{
+    SIFT_COLT_NUMERIC, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
+};
 use sift_abi::col::{SIFT_COLT_TIMETZ, SIFT_COLT_UUID, SIFT_COLT_VARLENA};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::varint::align4;
-use sift_col_api::format::SIFT_CONN_MAX_CONNECTIONS;
-use sift_col_api::format::{SIFT_COL_MAX_LANES, SIFT_COL_MAX_SCALE};
+use sift_col_api::format::{SIFT_COL_MAX_LANES, SIFT_COL_MAX_SCALE, SIFT_CONN_MAX_CONNECTIONS};
 use sift_col_api::ident::ident_take;
 use sift_col_api::schema::{
     SCHEMA_MAGIC, SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE, SIFT_COLD_CODED, SIFT_COLD_DERIVED,
@@ -433,21 +434,22 @@ pub unsafe fn cschema_serialize_vec(s: *const SiftColSchema) -> Vec<u8> {
         buf
     }
 }
-pub unsafe extern "C" fn sift_cschema_serialize(s: *const SiftColSchema, out: *mut c_void) {
-    unsafe {
-        if s.is_null() || out.is_null() {
-            return;
-        }
-        let buf = cschema_serialize_vec(s);
-        if buf.is_empty() {
-            return;
-        }
-        let _ = si_append(out, &buf);
+pub unsafe extern "C" fn sift_cschema_serialize(
+    s: *const SiftColSchema,
+    out: *mut sift_abi::ffi::CStringInfoData,
+) {
+    if s.is_null() || out.is_null() {
+        return;
     }
+    let buf = unsafe { cschema_serialize_vec(s) };
+    if buf.is_empty() {
+        return;
+    }
+    let _ = unsafe { si_append(out.cast(), &buf) };
 }
 pub unsafe extern "C" fn sift_cschema_parse(
     mcxt: *mut HostMemCtx,
-    data: *const c_void,
+    data: *const u8,
     len: usize,
 ) -> *mut SiftColSchema {
     unsafe {

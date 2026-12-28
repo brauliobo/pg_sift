@@ -45,7 +45,7 @@ pub(super) unsafe fn pack_day_table(
             let st = sift_rs_f2a_dayblock_pack_key(
                 key_ord,
                 dt,
-                ptr::from_mut(&mut kp_si).cast::<c_void>(),
+                ptr::from_mut(&mut kp_si).cast(),
                 &mut kp_entry,
                 &mut kp_ok,
                 err,
@@ -86,12 +86,8 @@ pub(super) unsafe fn pack_day_table(
                     + pm_buf.len() as u64;
                 let st = if kp_cost < pm_cost {
                     kp_entry.off = sift_f2a_write_len(out) - base;
-                    let mut wst = sift_f2a_scope_write(
-                        out,
-                        kp_si.data.cast::<c_void>(),
-                        kp_si.len as u64,
-                        err,
-                    );
+                    let mut wst =
+                        sift_f2a_scope_write(out, kp_si.data.cast(), kp_si.len as u64, err);
                     if wst.is_ok() {
                         wst = excl::dir_push(dir_mcxt, entries, ne, cap, 64, kp_entry, err);
                     }

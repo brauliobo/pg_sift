@@ -1,7 +1,6 @@
 use crate::tomb::tomb::CSiftTomb;
 use crate::tomb::tomb::{SIFT_TOMB_HOT, SIFT_TOMB_LOCK, SIFT_TOMB_UPDATE};
 use core::cell::RefCell;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID};
@@ -31,7 +30,7 @@ pub struct CSiftTblRowVer {
     pub _pad1: [u8; 2],
     pub token: u32,
     pub _pad2: u32,
-    pub tuple: *mut c_void,
+    pub tuple: *mut sift_abi::handles::HeapTupleData,
 }
 const _: () = assert!(size_of::<CSiftTblRowVer>() == 40);
 #[repr(C)]

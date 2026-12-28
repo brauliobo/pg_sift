@@ -4,7 +4,7 @@ use super::types::{
 };
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Store};
 use crate::f2::storage::col_delta::cd_anchor_of;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{Ordering, fence};
@@ -123,34 +123,34 @@ pub(crate) fn plan_unhydrated_tail_hash(
         Ok(Some((h, has_l0)))
     }
 }
-pub(crate) fn extract_bms(bms: *const c_void) -> Result<(Vec<i32>, bool), SiftError> {
-    unsafe {
-        let (c_count, c_overflow) = {
+pub(crate) fn extract_bms(
+    bms: *const sift_abi::PgBitmapset,
+) -> Result<(Vec<i32>, bool), SiftError> {
+    let (c_count, c_overflow) = unsafe {
+        let mut overflow = false;
+        let count = super::types::sift_store_bitmap(
+            bms.cast_mut().cast(),
+            core::ptr::null_mut(),
+            JPATH_MAX_LEAF as c_int,
+            &mut overflow,
+        );
+        (count, overflow)
+    };
+    let cnt = c_count.max(0) as usize;
+    let mut out = vec![0i32; cnt];
+    if cnt > 0 {
+        unsafe {
             let mut overflow = false;
             let count = super::types::sift_store_bitmap(
-                bms.cast_mut(),
-                core::ptr::null_mut(),
-                JPATH_MAX_LEAF as i32,
+                bms.cast_mut().cast(),
+                out.as_mut_ptr(),
+                JPATH_MAX_LEAF as c_int,
                 &mut overflow,
             );
             (count, overflow)
         };
-        let cnt = c_count.max(0) as usize;
-        let mut out = vec![0i32; cnt];
-        if cnt > 0 {
-            {
-                let mut overflow = false;
-                let count = super::types::sift_store_bitmap(
-                    bms.cast_mut(),
-                    out.as_mut_ptr(),
-                    JPATH_MAX_LEAF as i32,
-                    &mut overflow,
-                );
-                (count, overflow)
-            };
-        }
-        Ok((out, c_overflow))
     }
+    Ok((out, c_overflow))
 }
 pub(crate) struct JpathMakeKeyArgs<'a0, 'a1> {
     pub(crate) rel: *mut sift_abi::HostRel,

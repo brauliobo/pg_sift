@@ -2,17 +2,16 @@ use crate::c::{sift_host_buffile_close, sift_host_free};
 use crate::hooks::sift_ht_destroy;
 use crate::plan::spill::iter::{RsGroupSpillIter, SpillPartitionFrame};
 use crate::plan::spill::set::{RsGroupSpill, SIFT_SPILL_MAX_DEPTH};
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_agg_abi::vector::{CSiftRecBuf, CSiftSaltedHT, SIFT_HT_NO_EXT};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::st_try;
 pub unsafe fn gspill_iter_begin_inner(
-    sp: *mut c_void,
+    sp: *mut RsGroupSpill,
     budget: u64,
     consume: bool,
-    it_out: &mut *mut c_void,
+    it_out: &mut *mut sift_abi::PgNode,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -46,23 +45,26 @@ pub unsafe fn gspill_iter_begin_inner(
         SiftStatus::Ok
     }
 }
-pub unsafe fn gspill_iter_set_owned_inner(it: *mut c_void, slot: *mut c_void) {
-    unsafe { (*it.cast::<RsGroupSpillIter>()).owned_slot = slot };
+pub unsafe fn gspill_iter_set_owned_inner(
+    it: *mut RsGroupSpillIter,
+    slot: *mut sift_abi::HostSlot,
+) {
+    unsafe { (*it.cast::<RsGroupSpillIter>()).owned_slot = slot.cast() };
 }
-pub unsafe fn gspill_iter_cxt_inner(it: *const c_void) -> *mut HostMemCtx {
+pub unsafe fn gspill_iter_cxt_inner(it: *const RsGroupSpillIter) -> *mut HostMemCtx {
     unsafe { (*(*it.cast::<RsGroupSpillIter>()).sp).cxt }
 }
-pub unsafe fn gspill_iter_owned_inner(it: *const c_void) -> *mut c_void {
+pub unsafe fn gspill_iter_owned_inner(it: *const RsGroupSpillIter) -> *mut sift_abi::PgNode {
     unsafe { (*it.cast::<RsGroupSpillIter>()).owned_slot }
 }
-pub unsafe fn gspill_iter_drop_mem_inner(p: *mut c_void) {
+pub unsafe fn gspill_iter_drop_mem_inner(p: *mut RsGroupSpillIter) {
     if !p.is_null() {
         drop(unsafe { Box::from_raw(p.cast::<RsGroupSpillIter>()) });
     }
 }
 pub unsafe fn gspill_iter_next_inner(
-    it: *mut c_void,
-    ht_out: &mut *const CSiftSaltedHT,
+    it: *mut RsGroupSpillIter,
+    ht_out: *mut *const CSiftSaltedHT,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -154,7 +156,7 @@ pub unsafe fn gspill_iter_next_inner(
         SiftStatus::Ok
     }
 }
-pub unsafe fn gspill_iter_close_inner(it: *mut c_void) {
+pub unsafe fn gspill_iter_close_inner(it: *mut RsGroupSpillIter) {
     unsafe {
         let iter = &mut *it.cast::<RsGroupSpillIter>();
         if iter.live {

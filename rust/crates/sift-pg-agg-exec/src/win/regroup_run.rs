@@ -11,10 +11,9 @@ use crate::abi::vec::{
 };
 use crate::c::sift_host_limit_get;
 use crate::consts::{FLOAT8OID, INT8OID, TEXTOID};
-use crate::host::sift_genkey_bytes;
 use crate::host::{
-    sift_agg_input_add_var, sift_agg_native_datum, sift_agg_numeric_nan, sift_genkey_free,
-    sift_genkey_intern, sift_genkey_new, sift_mem_allocset_create,
+    sift_agg_input_add_var, sift_agg_native_datum, sift_agg_numeric_nan, sift_genkey_bytes,
+    sift_genkey_free, sift_genkey_intern, sift_genkey_new, sift_mem_allocset_create,
 };
 use crate::pg::externs::{MemoryContextReset, sift_rs_owned_drop};
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -151,7 +150,7 @@ pub unsafe fn sift_win_regroup_fits(
             let nv = list_len(vars);
             for i in 0..nv {
                 let v = list_nth_ptr(vars, i);
-                let _ = c_try(|| sift_agg_input_add_var(&raw mut inp, v))?;
+                let _ = c_try(|| sift_agg_input_add_var(&raw mut inp, v.cast()))?;
             }
             if (inp.ncols as usize) >= SIFT_AGG_MAX_COLS {
                 return Ok(false);
@@ -541,7 +540,7 @@ unsafe extern "C" fn rg_close_cb(s: *mut CSiftAggSource) {
             }
             free_genkeys(&mut *(g))?;
             c_try(|| {
-                sift_rs_owned_drop((*g).own);
+                sift_rs_owned_drop((*g).own.cast());
                 MemoryContextDelete((*g).spill_cx);
                 MemoryContextDelete((*g).tmp_cx);
                 MemoryContextDelete((*g).data_cx);

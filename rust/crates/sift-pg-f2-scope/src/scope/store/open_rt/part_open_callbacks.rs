@@ -265,7 +265,7 @@ pub(crate) unsafe fn sift_f2s_scope_open(
                 complete_maps,
                 live,
                 rel: storage.base.cast(),
-                owner: storage.summaries,
+                owner: storage.summaries.cast(),
                 heap: ptr::null_mut(),
                 store: store_raw.cast(),
                 cx: ptr::null_mut(),

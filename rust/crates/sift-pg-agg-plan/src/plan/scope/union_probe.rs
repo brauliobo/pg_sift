@@ -10,7 +10,6 @@ use crate::plan::scope::union::{
     union_try_match_ix,
 };
 use core::cell::RefCell;
-use core::ffi::c_void;
 use core::ptr;
 use sift_scope_plan::union_probe::{ScopeIndexOidCache, UnionProbeMemoCache, UnionProbeMemoEntry};
 sift_pg_base::pg_backend_local! {
@@ -37,7 +36,7 @@ unsafe fn write_union_match_outs(
     }
 }
 pub unsafe fn sift_agg_scope_match_union_probe(
-    subq: *const c_void,
+    subq: *const sift_abi::PgNode,
     scope_ix_out: &mut u32,
     scope_ord_out: &mut i32,
     key_out: &mut i64,
@@ -118,10 +117,10 @@ pub unsafe fn sift_agg_scope_match_union_probe(
 }
 fn close_probe_handles(p: &mut CSiftScopeUnionProbe) -> Result<(), sift_host::SiftError> {
     for idx in [p.via_idx, p.leg1_idx, p.leg0_idx] {
-        index_close(idx, PG_LOCK_ACCESS_SHARE)?;
+        index_close(idx.cast(), PG_LOCK_ACCESS_SHARE)?;
     }
     for rel in [p.via_rel, p.leg1_rel, p.leg0_rel] {
-        table_close(rel, PG_LOCK_ACCESS_SHARE)?;
+        table_close(rel.cast(), PG_LOCK_ACCESS_SHARE)?;
     }
     p.via_idx = ptr::null_mut();
     p.via_rel = ptr::null_mut();
@@ -169,7 +168,7 @@ pub unsafe fn sift_agg_scope_union_probe_open(
                 p.legs.as_mut_ptr().cast(),
             )
             .unwrap_or(0);
-            index_close(ix, PG_LOCK_ACCESS_SHARE)?;
+            index_close(ix.cast(), PG_LOCK_ACCESS_SHARE)?;
             if nlegs != 2 || p.legs[0].btree == 0 || p.legs[1].btree == 0 || p.legs[1].via_rel == 0
             {
                 return Ok(false);
@@ -179,15 +178,18 @@ pub unsafe fn sift_agg_scope_union_probe_open(
             p.leg1_rel = table_open(p.legs[1].rel, PG_LOCK_ACCESS_SHARE)?.cast();
             p.leg1_idx = index_open(p.legs[1].btree, PG_LOCK_ACCESS_SHARE)?.cast();
             p.via_rel = table_open(p.legs[1].via_rel, PG_LOCK_ACCESS_SHARE)?.cast();
-            let via_oid =
-                union_find_rev_idx(p.legs[1].via_rel, p.legs[1].via_member, p.legs[1].via_pred)?;
+            let via_oid = union_find_rev_idx(
+                p.legs[1].via_rel,
+                p.legs[1].via_member,
+                p.legs[1].via_pred.cast(),
+            )?;
             p.via_idx = if via_oid != 0 {
                 index_open(via_oid, PG_LOCK_ACCESS_SHARE)?.cast()
             } else {
                 ptr::null_mut()
             };
             p.via_pred_state = if !p.legs[1].via_pred.is_null() {
-                union_init_qual(p.legs[1].via_pred)?
+                union_init_qual(p.legs[1].via_pred.cast())?.cast()
             } else {
                 ptr::null_mut()
             };
@@ -220,7 +222,7 @@ pub unsafe fn sift_agg_scope_union_probe_has_via_key(
             if p.leg1_ok {
                 return union_probe_pair(UnionProbePairArgs {
                     heap: p.leg1_rel.cast(),
-                    idx: p.leg1_idx,
+                    idx: p.leg1_idx.cast(),
                     a1: p.legs[1].member,
                     v1: via_key,
                     t1: p.l1_vtype,
@@ -248,7 +250,7 @@ pub unsafe fn sift_agg_scope_union_probe_has_member(
             if p.leg0_ok
                 && union_probe_pair(UnionProbePairArgs {
                     heap: p.leg0_rel.cast(),
-                    idx: p.leg0_idx,
+                    idx: p.leg0_idx.cast(),
                     a1: p.legs[0].member,
                     v1: member,
                     t1: p.l0_mtype,

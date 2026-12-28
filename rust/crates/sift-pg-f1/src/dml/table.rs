@@ -105,7 +105,9 @@ pub(crate) fn sift_rs_f1_relcache_exit_begin() {
 fn write_opt_ptr(next: Option<usize>, out: &mut *mut c_void) -> bool {
     match next {
         Some(addr) => {
-            *out = addr as *mut c_void;
+            {
+                *out = (addr as *mut u8).cast()
+            };
             true
         }
         None => false,

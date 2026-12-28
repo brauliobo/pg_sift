@@ -8,7 +8,7 @@ pub(crate) use crate::crt::host::worker_par::{
     sift_r3_host_par_register_exit, sift_r3_host_par_wait_workers_finish,
 };
 use core::cell::RefCell;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::sync::atomic::Ordering;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub use sift_pg_base::abi::engine::CParMember;
@@ -34,13 +34,13 @@ pub extern "C" fn sift_par_divisor(nworkers: i32) -> f64 {
 }
 pub unsafe extern "C" fn sift_par_barrier_join(
     m: *mut CParMember,
-    b: *mut c_void,
-    pcxt: *mut c_void,
+    b: *mut sift_abi::handles::SiftParBarrier,
+    pcxt: *mut sift_abi::handles::ParallelContext,
 ) {
     unsafe {
         *m = CParMember {
-            b,
-            pcxt,
+            b: b.cast(),
+            pcxt: pcxt.cast(),
             joined: true,
             next: core::ptr::null_mut(),
         };
@@ -58,17 +58,17 @@ pub unsafe extern "C" fn sift_par_barrier_join(
             }
         }
         let (mut joined_ptr, mut aborted_ptr) = (core::ptr::null_mut(), core::ptr::null_mut());
-        sift_r3_host_par_barrier_attach(b);
-        sift_r3_host_par_barrier_ptrs(b, &mut joined_ptr, &mut aborted_ptr);
+        sift_r3_host_par_barrier_attach(b.cast());
+        sift_r3_host_par_barrier_ptrs(b.cast(), &mut joined_ptr, &mut aborted_ptr);
         (*joined_ptr).fetch_add(1, Ordering::AcqRel);
-        sift_r3_host_par_cv_broadcast(b);
+        sift_r3_host_par_cv_broadcast(b.cast());
     }
 }
 #[inline]
 fn is_aborted(m: &CParMember) -> bool {
     let (mut joined_ptr, mut aborted_ptr) = (core::ptr::null_mut(), core::ptr::null_mut());
     unsafe {
-        sift_r3_host_par_barrier_ptrs(m.b, &mut joined_ptr, &mut aborted_ptr);
+        sift_r3_host_par_barrier_ptrs(m.b.cast(), &mut joined_ptr, &mut aborted_ptr);
         (*aborted_ptr).load(Ordering::Acquire) != 0
     }
 }
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn sift_par_barrier_finish(m: *mut CParMember) {
             }
         });
         (*m).joined = false;
-        sift_r3_host_par_barrier_detach((*m).b);
+        sift_r3_host_par_barrier_detach((*m).b.cast());
     }
 }
 pub unsafe extern "C" fn sift_par_barrier_leave(m: *mut CParMember) {
@@ -96,9 +96,9 @@ pub unsafe extern "C" fn sift_par_barrier_leave(m: *mut CParMember) {
         }
         let (mut joined_ptr, mut aborted_ptr) = (core::ptr::null_mut(), core::ptr::null_mut());
         sift_r3_host_par_cv_cancel();
-        sift_r3_host_par_barrier_ptrs((*m).b, &mut joined_ptr, &mut aborted_ptr);
+        sift_r3_host_par_barrier_ptrs((*m).b.cast(), &mut joined_ptr, &mut aborted_ptr);
         (*aborted_ptr).swap(1, Ordering::AcqRel);
-        sift_r3_host_par_cv_broadcast((*m).b);
+        sift_r3_host_par_cv_broadcast((*m).b.cast());
         sift_par_barrier_finish(m);
     }
 }
@@ -115,7 +115,7 @@ unsafe fn raise_abort(m: *mut CParMember, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let pcxt = (*m).pcxt;
         sift_par_barrier_leave(m);
-        st_try!(sift_r3_host_par_wait_workers_finish(pcxt, err));
+        st_try!(sift_r3_host_par_wait_workers_finish(pcxt.cast(), err));
         set_err(
             err,
             SiftStatus::ErrInvalidParam,
@@ -134,14 +134,14 @@ pub(crate) unsafe fn sift_rs_r3_par_barrier_await(
     unsafe {
         let b = (*m).b;
         let (mut joined_ptr, mut aborted_ptr) = (core::ptr::null_mut(), core::ptr::null_mut());
-        sift_r3_host_par_barrier_ptrs(b, &mut joined_ptr, &mut aborted_ptr);
+        sift_r3_host_par_barrier_ptrs(b.cast(), &mut joined_ptr, &mut aborted_ptr);
         sift_progress_wait(wait_event);
-        sift_r3_host_par_cv_prepare(b);
+        sift_r3_host_par_cv_prepare(b.cast());
         let mut st = SiftStatus::Ok;
         while (*joined_ptr).load(Ordering::Acquire) < nparticipants as u32
             && (*aborted_ptr).load(Ordering::Acquire) == 0
         {
-            st = sift_r3_host_par_cv_sleep(b, wait_event, err);
+            st = sift_r3_host_par_cv_sleep(b.cast(), wait_event, err);
             if st != SiftStatus::Ok {
                 break;
             }
@@ -164,7 +164,7 @@ pub(crate) unsafe fn sift_rs_r3_par_barrier_arrive(
     unsafe {
         if !is_aborted(&*(m)) {
             sift_progress_wait(wait_event);
-            let st = sift_r3_host_par_barrier_arrive_wait((*m).b, wait_event, err);
+            let st = sift_r3_host_par_barrier_arrive_wait((*m).b.cast(), wait_event, err);
             sift_progress_wait(0);
             sift_pg_base::try_status!(st);
         }

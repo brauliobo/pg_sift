@@ -70,9 +70,9 @@ pub(crate) unsafe fn ts_can_add_inner(
             return SiftStatus::Ok;
         }
         let a0 = sift_r3_pg_list_nth(arms, 0);
-        let natts = t_pg_node_natts(a0, ptr::null_mut());
+        let natts = t_pg_node_natts(a0.cast(), ptr::null_mut());
         if natts > (SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS) as i32
-            || t_pg_node_natts(cand, ptr::null_mut()) != natts
+            || t_pg_node_natts(cand.cast(), ptr::null_mut()) != natts
         {
             return SiftStatus::Ok;
         }
@@ -89,7 +89,7 @@ pub(crate) unsafe fn ts_can_add_inner(
             let node = sift_r3_pg_list_nth(arms, a as i32);
             let id_att = u_pg_list_nth_int(id_attnos, a as i32);
             let mut aok = false;
-            st = two_stream_arm_inner(&mut plan.arms[a], node, id_att, natts, &mut aok, err);
+            st = two_stream_arm_inner(&mut plan.arms[a], node.cast(), id_att, natts, &mut aok, err);
             if st != SiftStatus::Ok || !aok {
                 ok = false;
                 break;
@@ -105,7 +105,7 @@ pub(crate) unsafe fn ts_can_add_inner(
             let mut cok = false;
             st = two_stream_arm_inner(
                 &mut plan.arms[n as usize],
-                cand,
+                cand.cast(),
                 cand_id,
                 natts,
                 &mut cok,
@@ -184,7 +184,7 @@ pub(crate) unsafe fn ts_cov_inner(
         }
         let a0 = sift_r3_pg_list_nth(arms, 0);
         let mut ad = ptr::null_mut();
-        let natts = t_pg_node_natts(a0, &mut ad);
+        let natts = t_pg_node_natts(a0.cast(), &mut ad);
         let mut spine_keys = ptr::null_mut();
         if natts > (SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS) as i32
             || (!dim.is_null() && !spine_supported(dim, natts, &mut spine_keys))
@@ -203,7 +203,7 @@ pub(crate) unsafe fn ts_cov_inner(
             let node = sift_r3_pg_list_nth(arms, a as i32);
             let id_att = u_pg_list_nth_int(id_attnos, a as i32);
             let mut aok = false;
-            st = two_stream_arm_inner(&mut plan.arms[a], node, id_att, natts, &mut aok, err);
+            st = two_stream_arm_inner(&mut plan.arms[a], node.cast(), id_att, natts, &mut aok, err);
             if st != SiftStatus::Ok {
                 break;
             }
@@ -272,7 +272,15 @@ pub(crate) unsafe fn ts_cov_inner(
                 if st == SiftStatus::Ok && bind_ok {
                     if hash.is_null() && !spine.is_null() {
                         let mut h_out = ptr::null_mut();
-                        st = sift_rs_two_hash_new(dim, spine, hash_cx, pcx, true, &mut h_out, err);
+                        st = sift_rs_two_hash_new(
+                            dim.cast(),
+                            spine.cast(),
+                            hash_cx,
+                            pcx,
+                            true,
+                            &mut h_out,
+                            err,
+                        );
                         hash = h_out.cast();
                     }
                     if st == SiftStatus::Ok && !hash.is_null() {
@@ -295,7 +303,7 @@ pub(crate) unsafe fn ts_cov_inner(
                                 inputs,
                                 fold_cx.cast(),
                                 pcx,
-                                desc,
+                                desc.cast(),
                                 &mut fold,
                                 err,
                             );
@@ -345,7 +353,7 @@ pub(crate) unsafe fn ts_cov_inner(
                                             d_inputs.cast(),
                                             ptr::null(),
                                             ptr::null(),
-                                            sp,
+                                            sp.cast(),
                                             err,
                                         );
                                         if st != SiftStatus::Ok {

@@ -348,7 +348,7 @@ pub(crate) unsafe fn f1lt_srun_cur_chunk_rs(
     unsafe { sift_rs_r3_srun_cur_chunk(c.cast(), n_out, out, err) }
 }
 pub(crate) unsafe fn f1lt_hotm_enter_rs(
-    hotm_slot: *mut *mut c_void,
+    hotm_slot: *mut *mut sift_abi::handles::HTAB,
     cxt: *mut sift_abi::HostMemCtx,
     succ: u64,
     pred: u64,
@@ -358,13 +358,13 @@ pub(crate) unsafe fn f1lt_hotm_enter_rs(
     unsafe { a.call(err) }
 }
 pub(crate) unsafe fn f1lt_hotm_spill_rs(
-    hotm_slot: *mut *mut c_void,
+    hotm_slot: *mut *mut sift_abi::handles::HTAB,
     hotspilled: *mut CTombSortRunSet,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a = pg_leaf!(StoreTomb; n0: 1);
-        a.p0 = *hotm_slot;
+        a.p0 = (*hotm_slot).cast();
         crate::try_status!(a.call(err));
         *hotm_slot = ptr::null_mut();
         let links = a.p1.cast::<CHotLink>();
@@ -657,7 +657,7 @@ pub(crate) fn jpages_store_rs(
                 return SiftStatus::ErrOom;
             }
             (*p.cast::<SiftJournalPages>()).dir_blk = INVALID_BLOCK_NUMBER;
-            l.journal_pages = p;
+            l.journal_pages = p.cast();
         }
         let jp = &mut *(l.journal_pages.cast::<SiftJournalPages>());
         let sl = &mut jp.page[(s.block as usize) % 512];

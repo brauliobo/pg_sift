@@ -57,7 +57,7 @@ pub(crate) unsafe fn sift_pg_map_list_free(list: *mut sift_abi::PgList) {
 pub(crate) unsafe fn map_notnull_col_rs(sr: &CSiftAggSpec) -> c_int {
     unsafe {
         let x = &*sr.ext;
-        let col = sift_pg_map_notnull_elem_var(x.elem_where);
+        let col = sift_pg_map_notnull_elem_var(x.elem_where.cast());
         if col < 0 || col >= x.elem.ncols || x.elem.col_leaf[col as usize] < 0 {
             return -1;
         }
@@ -166,7 +166,7 @@ unsafe fn dim_ok(
         if dim_p.is_null()
             || !p.found[d].is_null()
             || p.nparts[d] > 1
-            || !sift_pg_map_on_const_true((*u.x).on[d])
+            || !sift_pg_map_on_const_true((*u.x).on[d].cast())
         {
             return false;
         }
@@ -280,8 +280,15 @@ unsafe fn init_dim_vecs(
                 SIFT_VEC_ALIGN,
                 false,
             );
-            let mut v =
-                crate::common::make_sift_vec(data, valids[p], 0, false, true, vt, ptr::null());
+            let mut v = crate::common::make_sift_vec(
+                data.cast(),
+                valids[p],
+                0,
+                false,
+                true,
+                vt,
+                ptr::null(),
+            );
             if vt == SVEC_DATUM {
                 v.typid = x.dim[dim_idx as usize].ptype[p];
                 v.typlen = *(*u.pipe).typlen.add(ps);
@@ -431,7 +438,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                     mr.dim_ctx.month_date_slot = dslot;
                     let ds = dslot as usize;
                     **u.em.out.add(ds) = crate::common::make_sift_vec(
-                        *u.em.out_data.add(ds),
+                        *u.em.out_data.add(ds).cast(),
                         *u.em.out_valid.add(ds),
                         0,
                         false,
@@ -622,13 +629,13 @@ pub(crate) unsafe fn map_dim_close_rs(m: *mut CMapPreagg) {
         let dc = &mut (*m).dim_ctx;
         for j in 0..(dc.njexpr.clamp(0, SIFT_AGG_MAX_KEYS as i32) as usize) {
             if dc.jexpr[j].owned && !dc.jexpr[j].pg.is_null() {
-                sift_pg_map_close_owned_pgexpr(dc.jexpr[j].pg);
+                sift_pg_map_close_owned_pgexpr(dc.jexpr[j].pg.cast());
                 dc.jexpr[j].pg = ptr::null_mut();
             }
         }
         for j in 0..(dc.nresid.clamp(0, SIFT_AGG_MAX_KEYS as i32) as usize) {
             if dc.resid[j].owned && !dc.resid[j].pg.is_null() {
-                sift_pg_map_close_owned_pgexpr(dc.resid[j].pg);
+                sift_pg_map_close_owned_pgexpr(dc.resid[j].pg.cast());
                 dc.resid[j].pg = ptr::null_mut();
             }
         }

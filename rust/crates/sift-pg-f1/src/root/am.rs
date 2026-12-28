@@ -276,35 +276,35 @@ unsafe fn aminsert_impl(
     heap_tid: *mut c_void,
     heap: *mut sift_abi::HostRel,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let (seen, stmts, updates, blind, blind_copy) = {
-            let b = &*BATCH.0.get();
-            (b.seen, b.stmts, b.updates, b.blind, b.blind_copy)
-        };
-        {
-            let b = &mut *BATCH.0.get();
-            b.inserting = true;
-            b.blind_wrote |= b.blind;
-        }
-        let did = aminsert_exec_rs(AminsertExecRsArgs {
+    let (seen, stmts, updates, blind, blind_copy) = {
+        let b = unsafe { &*BATCH.0.get() };
+        (b.seen, b.stmts, b.updates, b.blind, b.blind_copy)
+    };
+    {
+        let b = unsafe { &mut *BATCH.0.get() };
+        b.inserting = true;
+        b.blind_wrote |= b.blind;
+    }
+    let did = unsafe {
+        aminsert_exec_rs(AminsertExecRsArgs {
             index,
             values,
             isnull,
-            heap_tid,
+            heap_tid: heap_tid.cast(),
             heap,
             batch_seen: seen,
             batch_stmts: stmts,
             batch_updates: updates,
             batch_blind: blind,
             batch_blind_copy: blind_copy,
-        })?;
-        let b = &mut *BATCH.0.get();
-        if did {
-            b.seen = true;
-        }
-        b.inserting = false;
-        Ok(())
+        })?
+    };
+    let b = unsafe { &mut *BATCH.0.get() };
+    if did {
+        b.seen = true;
     }
+    b.inserting = false;
+    Ok(())
 }
 pub unsafe extern "C" fn sift_col_f1_flush_held() {
     unsafe { pg_global::result(|| flush_held_impl()) };
@@ -323,15 +323,15 @@ pub unsafe extern "C" fn sift_col_stmt_loaded() {
         });
     }
 }
-pub unsafe extern "C" fn sift_col_stmt_start(qd: *mut c_void) {
-    unsafe { pg_global::result(|| stmt_note_pg_rs(qd, false)) };
+pub unsafe extern "C" fn sift_col_stmt_start(qd: *mut sift_abi::handles::QueryDesc) {
+    unsafe { pg_global::result(|| stmt_note_pg_rs(qd.cast(), false)) };
 }
-pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut c_void) {
+pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut sift_abi::handles::QueryDesc) {
     unsafe {
         pg_global::result(|| {
             let r_qd = pg_leaf!(RootQuery; i32s_0: 0, p0: qd).try_run()?;
             if r_qd.b0 && !stmt_is_open_impl(r_qd.p1.cast()) {
-                stmt_note_pg_rs(qd, true)?;
+                stmt_note_pg_rs(qd.cast(), true)?;
             }
             Ok(())
         });
@@ -380,7 +380,7 @@ pub unsafe extern "C" fn sift_col_aminsert(
     heap: *mut sift_abi::HostRel,
     _check_unique: c_int,
     _index_unchanged: bool,
-    _index_info: *mut c_void,
+    _index_info: *mut sift_abi::PgIndexInfo,
 ) -> bool {
     unsafe {
         pg_global::result(|| aminsert_impl(index, values, isnull, heap_tid, heap));

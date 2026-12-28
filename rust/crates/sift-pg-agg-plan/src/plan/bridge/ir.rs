@@ -109,9 +109,9 @@ impl PgAstRead for PlIrHost {
         if u.is_null() {
             return PgQueryInfo::default();
         }
-        let q0 = nodes::query(u);
-        let q1 = nodes::grouping(u);
-        let q3 = nodes::dependencies(u);
+        let q0 = nodes::query(u.cast());
+        let q1 = nodes::grouping(u.cast());
+        let q3 = nodes::dependencies(u.cast());
         let f = q0[0];
         let mut flags = 0u32;
         let bit = |b: u32| ((f >> b) & 1) != 0;
@@ -189,9 +189,9 @@ impl PgAstRead for PlIrHost {
         if u.is_null() {
             return PgRteInfo::default();
         }
-        let r0 = nodes::rte(u);
-        let r1 = nodes::rte_source(u);
-        let r2 = nodes::rte_join(u);
+        let r0 = nodes::rte(u.cast());
+        let r1 = nodes::rte_source(u.cast());
+        let r2 = nodes::rte_join(u.cast());
         let rk = (r0[0] & 0xFF) as u8;
         let kind = match rk {
             1 => PG_RTE_RELATION,
@@ -243,7 +243,7 @@ impl PgAstRead for PlIrHost {
     }
     fn join_info(&self, n: PgPtr) -> PgJoinInfo {
         let u = n.raw.cast::<c_void>();
-        let t = tag_of(u);
+        let t = tag_of(u.cast());
         if t == TAG_RTR {
             PgJoinInfo {
                 kind: PG_NODE_RANGE_TBL_REF,
@@ -254,7 +254,7 @@ impl PgAstRead for PlIrHost {
                 quals: PgPtr::default(),
             }
         } else if t == TAG_FROM_EXPR {
-            let f = nodes::from(u);
+            let f = nodes::from(u.cast());
             PgJoinInfo {
                 kind: PG_NODE_FROM_EXPR,
                 jtype: 0,
@@ -264,7 +264,7 @@ impl PgAstRead for PlIrHost {
                 quals: pg_ptr(f[1]),
             }
         } else if t == TAG_JOIN_EXPR {
-            let j = nodes::join(u);
+            let j = nodes::join(u.cast());
             PgJoinInfo {
                 kind: PG_NODE_JOIN_EXPR,
                 jtype: (j[0] & 0xFFFF_FFFF) as u8,
@@ -274,7 +274,7 @@ impl PgAstRead for PlIrHost {
                 quals: pg_ptr(j[3]),
             }
         } else if t == TAG_SETOP {
-            let s = nodes::set_operation(u);
+            let s = nodes::set_operation(u.cast());
             PgJoinInfo {
                 kind: PG_NODE_SETOP,
                 jtype: ((s[0] >> 8) & 1) as u8,
@@ -306,7 +306,7 @@ impl PgAstRead for PlIrHost {
         if u.is_null() {
             return PgVarInfo::default();
         }
-        let v0 = nodes::var(u);
+        let v0 = nodes::var(u.cast());
         PgVarInfo {
             varno: v0[0] as u32,
             varattno: v0[1] as i64 as i16,
@@ -350,7 +350,7 @@ impl PgAstRead for PlIrHost {
         let l = ast_helpers::collect_sublinks_impl(q.raw.cast(), 0)?;
         let mut out = Vec::new();
         for sl in list_to_vec(l.cast())? {
-            let sq = read::sublink_select(sl as usize as *mut c_void).cast::<PgNode>();
+            let sq = read::sublink_select(sl as usize as *mut sift_abi::PgNode).cast::<PgNode>();
             if !sq.is_null() && tag_of((sq).cast()) == TAG_QUERY {
                 out.push(PgPtr::new(sq));
             }

@@ -48,11 +48,11 @@ use sift_pg_base::pg::frame::pg_result;
 pub(crate) struct DerivedPlanFromSortedArgs<'a0> {
     pub(crate) heap: *mut sift_abi::HostRel,
     pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base: *const c_void,
+    pub(crate) base: *const u8,
     pub(crate) ops: *const c_void,
     pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     pub(crate) previous: *const SiftDerivedLedger,
-    pub(crate) plan: *const c_void,
+    pub(crate) plan: *const sift_abi::handles::Plan,
     pub(crate) lookup_view: *mut CDerivedListBuildView,
     pub(crate) verdict: *mut c_void,
     pub(crate) sorted: *mut c_void,
@@ -79,11 +79,12 @@ pub(crate) unsafe fn derived_plan_from_sorted(
 ) {
     unsafe {
         let mut raw: *mut SiftDerivedSourcePart = ptr::null_mut();
-        let (mut data, mut len) = (ptr::null(), 0u32);
+        let mut data = ptr::null();
+        let mut len: u32 = 0;
         let mut n: c_int = 0;
         let mut cap: c_int = 0;
-        let max_cap = (PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedSourcePart>()) as i32;
-        while sift_bsort_next_raw(sorted, &mut data, &mut len) {
+        let max_cap = (PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedSourcePart>()) as c_int;
+        while sift_bsort_next_raw(sorted.cast(), &mut data, &mut len) {
             if n == cap {
                 cap = (cap * 2).max(16).min(max_cap);
                 raw = sift_host_derived_repalloc_sources(raw, cap);
@@ -190,7 +191,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_free(plan: *mut CDerivedDirtyPlan) 
 pub(crate) struct DerivedParallelRefreshArgs<'a0, 'a1, 'a2> {
     pub(crate) heap: *mut sift_abi::HostRel,
     pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base: *const c_void,
+    pub(crate) base: *const u8,
     pub(crate) previous: *const SiftDerivedLedger,
     pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     pub(crate) dplan: &'a0 CDerivedDirtyPlan,
@@ -282,7 +283,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 if ok {
                     pg_result(base_rel.cast(), || {
                         sift_rs_derived_split_dirty_part(
-                            base_rel,
+                            base_rel.cast(),
                             pp.cast(),
                             i,
                             previous.cast(),
@@ -341,8 +342,9 @@ pub(crate) unsafe fn derived_parallel_refresh(
         if ran {
             let l = &raw mut (*build).ledger;
             let mut lineage_cursor = SiftDerivedResumeCursor::default();
-            let mut pending: *mut c_void = ptr::null_mut();
-            let (mut lineage_yielded, mut lineage_more) = (false, false);
+            let mut pending = core::ptr::null_mut();
+            let mut lineage_yielded = false;
+            let mut lineage_more = false;
             let mut lineage_deferred = false;
             let gran_links = (*l).header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
             (*build).rebuilt_batches += if can_range_split {
@@ -438,9 +440,9 @@ pub(crate) unsafe fn derived_parallel_refresh(
             }
             if !pending.is_null() {
                 if !sift_maint_step_lock_waiter() {
-                    derived_retain_superseded(base_rel, previous, build, pending);
+                    derived_retain_superseded(base_rel.cast(), previous, build, pending);
                 }
-                sift_spool_close(pending);
+                sift_spool_close(pending.cast());
             }
             sift_derived_order_ledger(&mut *l);
             if sift_maint_step_lock_waiter() {

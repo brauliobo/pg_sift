@@ -29,7 +29,7 @@ fn zone_push(z: &mut ZoneOff, from: i64, off: i64) {
 }
 unsafe fn offset_at_secs(tz: *const c_void, unix_secs: i64) -> i64 {
     let (mut before, mut boundary) = (0i64, 0i64);
-    let _r = unsafe { tz_next_dst(tz, unix_secs, &mut before, &mut boundary) };
+    let _r = unsafe { tz_next_dst(tz.cast(), unix_secs, &mut before, &mut boundary) };
     before
 }
 unsafe fn changes_after(tz: *const c_void, unix_secs: i64) -> bool {
@@ -58,7 +58,7 @@ pub unsafe extern "C" fn zone_open(cxt: *mut HostMemCtx, tz: *const c_void) -> *
     }
 }
 pub unsafe extern "C" fn zone_is_utc(tz: *const c_void) -> bool {
-    unsafe { tz_is_utc(tz) }
+    unsafe { tz_is_utc(tz.cast()) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zone_cover(z: *mut ZoneOff, lo: i64, hi: i64) {
@@ -77,7 +77,7 @@ pub unsafe extern "C" fn zone_cover(z: *mut ZoneOff, lo: i64, hi: i64) {
         loop {
             let at = floor_secs(t) + UNIX_TO_PG_SECS;
             let (mut before, mut boundary) = (0i64, 0i64);
-            let r = tz_next_dst(z.tz, at, &mut before, &mut boundary);
+            let r = tz_next_dst(z.tz.cast(), at, &mut before, &mut boundary);
             if r < 0 {
                 break;
             }
@@ -113,7 +113,7 @@ pub unsafe fn zone_local_offset(z: *const ZoneOff, local: i64) -> i64 {
             return 0;
         };
         if local.saturating_add(2 * USECS_PER_DAY) >= z.reach {
-            return tz_local_offset(z.tz, local);
+            return tz_local_offset(z.tz.cast(), local);
         }
         let n = z.n.max(0) as usize;
         let (from, off) = (opt_slice(z.from, n), opt_slice(z.off, n));

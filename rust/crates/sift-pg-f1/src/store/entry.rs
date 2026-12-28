@@ -19,10 +19,10 @@ use crate::store::store::{
 use crate::store::types::{CSiftDirChain, CSiftDirPart, CSiftSegEntry};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostMemCtx, HostRel};
-use sift_pg_base::pg::frame::pg_rs_call;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call_out};
+use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call, pg_rs_call_out};
 /* ---- F1 Store & Freelist entrypoints ---- */
 pub unsafe extern "C" fn alloc_blocks(
     index: *mut HostRel,
@@ -94,11 +94,12 @@ pub unsafe extern "C" fn sift_dirchain_parts(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dir_read_memo(index: *mut HostRel) -> *mut c_void {
+pub unsafe extern "C" fn sift_dir_read_memo(index: *mut HostRel) -> *mut SiftDirSnapshot {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |s| {
             sift_rs_f1_dir_read_memo(index, s)
         })
+        .cast()
     }
 }
 pub unsafe fn sift_dir_corpus_stats(
@@ -207,31 +208,32 @@ pub unsafe extern "C" fn sift_maint_space_rounds(
         })
     };
 }
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f1_verify_run(
-    ck: *mut c_void,
+    ck: *mut sift_abi::handles::SiftCheck,
     index: *mut HostRel,
     heapallindexed: bool,
-    ops: *const c_void,
+    ops: *const sift_abi::handles::SiftF1VerifyOps,
     ctx: *mut c_void,
-    snap_p: *mut *mut c_void,
+    snap_p: *mut *mut sift_abi::handles::SiftDirSnapshot,
     seg_p: *mut *const CSiftSegEntry,
-    cxt_out: *mut *mut c_void,
+    cxt_out: *mut *mut sift_abi::HostMemCtx,
     snap_out: *mut *mut sift_abi::HostSnap,
-    errctx: *mut c_void,
+    errctx: *mut sift_abi::handles::SiftErrCtx,
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
             sift_rs_f1_verify_run(SiftRsF1VerifyRunArgs {
-                ck,
+                ck: ck.cast(),
                 index,
                 heapallindexed,
-                ops,
+                ops: ops.cast(),
                 ctx,
-                snap_p,
+                snap_p: snap_p.cast(),
                 seg_p,
-                cxt_out,
+                cxt_out: cxt_out.cast(),
                 snap_out,
-                errctx,
+                errctx: errctx.cast(),
                 err: eb,
             })
         })

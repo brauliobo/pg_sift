@@ -17,8 +17,6 @@ pub mod f2;
 pub mod fields;
 #[cfg(feature = "host-pg")]
 pub mod ile_keys_src;
-#[cfg(feature = "host-pg")]
-pub mod pg;
 pub mod plan;
 pub mod sys;
 pub mod table_col_ktab;

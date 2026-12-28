@@ -466,7 +466,7 @@ pub unsafe fn sift_rs_cwbuf_bulkdelete(
     entry: *const SiftSegEntryC,
     cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
     cbstate: *mut c_void,
-    stats: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
     out: *mut i64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {

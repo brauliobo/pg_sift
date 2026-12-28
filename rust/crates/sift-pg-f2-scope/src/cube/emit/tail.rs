@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         if nkeydir > 0 {
             crate::try_status!(sift_f2a_scope_write(
                 out,
-                keydir.cast::<c_void>(),
+                keydir.cast(),
                 u64::from(nkeydir) * 8,
                 err
             ));
@@ -100,14 +100,14 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             crate::try_status!(crate::f2::cube::write_pod_st(out, &dmh, err));
             crate::try_status!(sift_f2a_scope_write(
                 out,
-                emr.dim_desc.cast::<c_void>(),
+                emr.dim_desc.cast(),
                 u64::from(dmh.ndims) * (size_of::<SiftScopeDimDescC>() as u64),
                 err,
             ));
             if dmh.nrollups > 0 {
                 crate::try_status!(sift_f2a_scope_write(
                     out,
-                    emr.rollup_def.cast::<c_void>(),
+                    emr.rollup_def.cast(),
                     u64::from(dmh.nrollups) * (size_of::<SiftScopeRollupDefC>() as u64),
                     err,
                 ));
@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                 }
                 hr.flags |= flag;
                 let st = emit_sec_with(out, dir, nsec, tag, err, || {
-                    sift_f2a_scope_write(out, buf.data.cast::<c_void>(), buf.len as u64, err)
+                    sift_f2a_scope_write(out, buf.data.cast(), buf.len as u64, err)
                 });
                 buf.len = 0;
                 st
@@ -191,7 +191,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         ));
         crate::try_status!(sift_f2a_scope_write(
             out,
-            hdr.cast::<c_void>(),
+            hdr.cast(),
             size_of::<SiftScopeMetaHeaderC>() as u64,
             err,
         ));
@@ -201,7 +201,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             } else if hr.nparts > 0 {
                 sift_f2a_scope_write(
                     out,
-                    emr.parts.cast::<c_void>(),
+                    emr.parts.cast(),
                     u64::from(hr.nparts) * (size_of::<SiftScopePartMapEntryC>() as u64),
                     err,
                 )
@@ -213,10 +213,10 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         if has_owners {
             crate::try_status!(sift_rs_f2a_v3_emit_part_dir(
                 out,
-                dir.cast::<c_void>(),
+                dir.cast(),
                 nsec,
-                em.cast::<c_void>(),
-                hdr.cast::<c_void>(),
+                em.cast(),
+                hdr.cast(),
                 err,
             ));
         }
@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             })
         } else if emr.route_len > 0 {
             emit_sec_with(out, dir, nsec, SEC_SCOPE_ENT_ROUTE, err, || {
-                sift_f2a_scope_write(out, emr.route.cast::<c_void>(), emr.route_len, err)
+                sift_f2a_scope_write(out, emr.route.cast(), emr.route_len, err)
             })
         } else {
             SiftStatus::Ok
@@ -329,7 +329,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             crate::try_status!(if has_owners {
                 sift_rs_f2a_v3_emit_part_cubes(
                     out,
-                    dir.cast::<c_void>(),
+                    dir.cast(),
                     nsec,
                     ptr::from_ref(&emr.part_contrib),
                     err,
@@ -381,7 +381,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                     crate::try_status!(sift_rs_f2a_opt_stream_emit(
                         stream_ptr,
                         out,
-                        dir.cast::<c_void>(),
+                        dir.cast(),
                         nsec,
                         tag,
                         err,
@@ -398,7 +398,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         };
         crate::try_status!(sift_f2a_scope_write(
             out,
-            dir.cast::<c_void>(),
+            dir.cast(),
             u64::from(nsc) * (size_of::<SiftScopeSecEntryC>() as u64),
             err,
         ));

@@ -35,7 +35,7 @@ leaf!(sift_pdl_pg_test_phase_wait(u0: u64) -> ());
 leaf!(sift_pdl_pg_get_current_timestamp(p0: *mut c_void) -> (out_i2: i64));
 leaf!(sift_pdl_pg_elog(p0: *mut c_void, u0: u64) -> ());
 leaf!(sift_pdl_pg_api_shrink_blocked_by(p0: *mut c_void, u0: u64, u2: u64, u3: u64) -> (out_p1: *mut c_void, out_u1: u64, out_u2: u64));
-leaf!(sift_pdl_pg_psprintf(p0: *mut sift_abi::PgErrorData, u0: u64, u1: u64) -> (out_p1: *mut c_void));
+leaf!(sift_pdl_pg_psprintf(p0: *mut c_void, u0: u64, u1: u64) -> (out_p1: *mut c_void));
 leaf!(
     sift_pdl_pg_buf_file_create_file_set(
         p0: *mut c_void,
@@ -87,7 +87,7 @@ leaf!(
     sift_pdl_pg_mem_init_sub(
         p0: *mut c_void,
         p1: *mut c_void,
-        p2: *mut sift_abi::HostMemCtx,
+        p2: *mut c_void,
         u0: u64,
         u1: u64,
     ) -> ()

@@ -21,7 +21,6 @@ use crate::table::col::api::{
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::{host_alloc, host_free, host_realloc, si_append, si_reset};
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -383,19 +382,19 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
                 mask |= 1u32 << ord;
             }
             let dlen = days.len as u64;
-            let p_ptr = core::ptr::from_mut(part).cast::<c_void>();
-            let _ = si_append(p_ptr, &dlen.to_ne_bytes());
+            let p_ptr = core::ptr::from_mut(part).cast::<u8>();
+            let _ = si_append(p_ptr.cast(), &dlen.to_ne_bytes());
             let _ = si_append(
-                p_ptr,
+                p_ptr.cast(),
                 core::slice::from_raw_parts(days.data.cast::<u8>(), days.len as usize),
             );
             let rem = (part.len as usize) % size_of::<u64>();
             if rem != 0 {
                 let zeros = [0u8; 8];
-                let _ = si_append(p_ptr, &zeros[..(size_of::<u64>() - rem)]);
+                let _ = si_append(p_ptr.cast(), &zeros[..(size_of::<u64>() - rem)]);
             }
             let _ = si_append(
-                p_ptr,
+                p_ptr.cast(),
                 core::slice::from_raw_parts(sets.data.cast::<u8>(), sets.len as usize),
             );
         }
@@ -491,7 +490,7 @@ fn kg_push(
             let append_si = |dst: &mut StringInfoDataC, src: &StringInfoDataC| {
                 if src.len > 0 {
                     let _ = si_append(
-                        core::ptr::from_mut(dst).cast::<c_void>(),
+                        core::ptr::from_mut(dst).cast(),
                         core::slice::from_raw_parts(src.data.cast::<u8>(), src.len as usize),
                     );
                 }

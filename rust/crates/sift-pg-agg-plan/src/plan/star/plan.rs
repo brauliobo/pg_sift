@@ -43,7 +43,7 @@ pub struct HoistCtx {
     ok: bool,
 }
 
-fn hoist_subplan(sp: *mut c_void, c: &mut HoistCtx) -> Result<u64, SiftError> {
+fn hoist_subplan(sp: *mut sift_abi::PgNode, c: &mut HoistCtx) -> Result<u64, SiftError> {
     if ast::ast_initplan_ok(c.root, sp)? == 0 {
         c.ok = false;
         return Ok(0);
@@ -55,7 +55,7 @@ fn hoist_subplan(sp: *mut c_void, c: &mut HoistCtx) -> Result<u64, SiftError> {
         c.subparams.push(ast::ast_list_int(sp, i)? as i32);
     }
     let out = tree::mutate_expr(sp, &mut |x| {
-        if x as usize as *mut c_void == sp {
+        if x as usize as *mut sift_abi::PgNode == sp {
             Ok(None)
         } else {
             hoist_node(x as usize as *mut PgNode, c)
@@ -76,7 +76,7 @@ fn hoist_node(n: *mut PgNode, c: &mut HoistCtx) -> Result<Option<u64>, SiftError
                 let sp = pg_fields::nth(sps.cast_const(), i).cast::<PgNode>();
                 if ast::ast_initplan_ok(c.root, sp.cast())? != 0 {
                     return Ok(Some(hoist_subplan(
-                        native_ast::copy(sp.cast_const())? as usize as *mut c_void,
+                        native_ast::copy(sp.cast_const())? as usize as *mut sift_abi::PgNode,
                         c,
                     )?));
                 }
@@ -94,7 +94,10 @@ fn hoist_node(n: *mut PgNode, c: &mut HoistCtx) -> Result<Option<u64>, SiftError
                 kind == 1,
                 c.subparams.contains(&pid),
                 kind == 1
-                    && ast::plan_init_is_simple(c.root as usize as *mut c_void, n.cast())? != 0,
+                    && ast::plan_init_is_simple(
+                        c.root as usize as *mut sift_abi::PgNode,
+                        n.cast(),
+                    )? != 0,
             );
             if ok {
                 Ok(Some(native_ast::copy(n.cast_const())?))
@@ -129,18 +132,21 @@ fn hoist_node(n: *mut PgNode, c: &mut HoistCtx) -> Result<Option<u64>, SiftError
     }
 }
 
-pub fn hoist_step(n: *mut c_void, c: &mut HoistCtx) -> Result<u64, SiftError> {
+pub fn hoist_step(n: *mut sift_abi::PgNode, c: &mut HoistCtx) -> Result<u64, SiftError> {
     if n.is_null() || !c.ok {
         return Ok(0);
     }
     tree::mutate_expr(n, &mut |x| hoist_node(x as usize as *mut PgNode, c))
 }
 
-pub fn dim_nulling_step(n: *mut c_void, dim_rel: *mut c_void) -> Result<u64, SiftError> {
+pub fn dim_nulling_step(
+    n: *mut sift_abi::PgNode,
+    dim_rel: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     tree::mutate_expr(n, &mut |x| {
         if pg_fields::tag(x as *const _) == TAG_VAR {
             return Ok(Some(
-                (star_plan::copy(x as usize as *mut c_void, dim_rel)?) as usize as u64,
+                (star_plan::copy(x as usize as *mut sift_abi::PgNode, dim_rel)?) as usize as u64,
             ));
         }
         Ok(None)
@@ -185,7 +191,7 @@ fn dim_expr_strict_on_nulls(n: *mut PgNode) -> Result<bool, SiftError> {
 }
 
 pub fn hoist_dim_expr(
-    p: *mut c_void,
+    p: *mut sift_abi::PgNode,
     e: *mut PgNode,
     key: bool,
     out: &mut CSiftAggCol,
@@ -212,8 +218,8 @@ pub fn hoist_dim_expr(
         has_subplan: false,
         ok: true,
     };
-    let resolved =
-        hoist_step(star_plan::placeholder_above_join(e.cast())?, &mut hc)? as usize as *mut c_void;
+    let resolved = hoist_step(star_plan::placeholder_above_join(e.cast())?, &mut hc)? as usize
+        as *mut sift_abi::PgNode;
     if !hc.ok
         || !hc.has_subplan
         || resolved.is_null()
@@ -297,7 +303,10 @@ pub fn hoist_dim_expr(
 
 pub use crate::plan::abi::rewrite::CSiftAggCompileSnap;
 
-pub fn star_compile_snap(p: *mut c_void, snap_u64: *mut c_void) -> Result<(), SiftError> {
+pub fn star_compile_snap(
+    p: *mut sift_abi::PgNode,
+    snap_u64: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
     let x_u64 = star_plan::tail::freg_count(p, snap_u64)?;
     if x_u64.is_null() {
         return Ok(());
@@ -331,7 +340,10 @@ pub fn star_compile_snap(p: *mut c_void, snap_u64: *mut c_void) -> Result<(), Si
     Ok(())
 }
 
-pub fn star_compile_restore(p: *mut c_void, snap_u64: *mut c_void) -> Result<(), SiftError> {
+pub fn star_compile_restore(
+    p: *mut sift_abi::PgNode,
+    snap_u64: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
     let x_u64 = star_plan::tail::truncate(p, snap_u64)?;
     if x_u64.is_null() {
         return Ok(());
@@ -343,20 +355,20 @@ pub fn star_compile_restore(p: *mut c_void, snap_u64: *mut c_void) -> Result<(),
             &*snap_u64.cast::<CSiftAggCompileSnap>(),
         )
     };
-    x.jexpr = ast::truncate(x.jexpr, i64::from(s.njexpr))?;
+    x.jexpr = ast::truncate(x.jexpr.cast(), i64::from(s.njexpr))?.cast();
     x.jexpr_row = s.jexpr_row;
     x.nrcol = s.nrcol;
     x.elem = s.elem;
-    x.elem_names = ast::truncate(x.elem_names, i64::from(s.elem_nnames))?;
+    x.elem_names = ast::truncate(x.elem_names.cast(), i64::from(s.elem_nnames))?.cast();
     x.nstreams = s.nstreams;
-    x.stream_names = ast::truncate(x.stream_names, i64::from(s.nstreams))?;
+    x.stream_names = ast::truncate(x.stream_names.cast(), i64::from(s.nstreams))?.cast();
     let sn_len = pg_fields::length(x.stream_names as *const _) as i32;
     for i in 0..s.nstreams.max(0) {
         x.streams[i as usize] = s.streams[i as usize];
         if i < sn_len {
             let cur = pg_fields::nth(x.stream_names as *const _, i64::from(i));
             let tr = ast::truncate(cur, i64::from(s.stream_nnames[i as usize]))?;
-            let _ = star_plan::tail::list_replace(x.stream_names, tr, i64::from(i))?;
+            let _ = star_plan::tail::list_replace(x.stream_names.cast(), tr, i64::from(i))?;
         }
     }
     for d in 0..x.ndims.max(0) {
@@ -416,10 +428,11 @@ pub unsafe extern "C" fn sift_agg_dim_project_pexprs(
     dim_rel: *mut c_void,
     child: *mut c_void,
 ) -> *mut c_void {
-    s1_enter(
+    (s1_enter(
         plan_core::dim_project_pexprs_entry,
         S1Io::handles([handle(p), handle(dim_rel), handle(child)]).ints([i64::from(d)]),
-    )[0] as usize as *mut c_void
+    )[0] as usize as *mut sift_abi::PgNode)
+        .cast()
 }
 
 pub unsafe extern "C" fn sift_agg_star_joined_col(

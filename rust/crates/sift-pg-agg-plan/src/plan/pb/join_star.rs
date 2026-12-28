@@ -19,7 +19,7 @@ use crate::plan::host::client::fd_ptr;
 use crate::plan::host::pg;
 use crate::plan::pb::core::plan_fact_ok_rs;
 use crate::plan::star::push::sift_star_push;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::{ptr, slice};
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
@@ -47,11 +47,11 @@ fn plain_int_type(t: u32) -> bool {
     matches!(t, INT2OID | INT4OID | INT8OID)
 }
 pub(super) fn star_fit_push_rs(
-    xd_p: *const c_void,
-    d_p: *const c_void,
+    xd_p: *const sift_abi::PgNode,
+    d_p: *const sift_abi::PgNode,
     k: i32,
-    raw_push: *const c_void,
-    out_p: *mut c_void,
+    raw_push: *const sift_abi::PgNode,
+    out_p: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     unsafe {
         let (xd, d) = (&*xd_p.cast::<CSiftAggXDim>(), &*d_p.cast::<CSiftStarDim>());
@@ -164,7 +164,7 @@ pub(super) fn star_fit_push_rs(
 fn series_bound_ok(
     root: *mut sift_abi::HostPlannerInfo,
     fact_relids: *const sift_abi::PgBitmapset,
-    e: *const c_void,
+    e: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let ex = backend::run::vars_within(root.cast(), e.cast_mut(), fact_relids.cast_mut())?;
     if !ex {
@@ -176,7 +176,7 @@ fn series_bound_ok(
         && !(pg::ast_subplans(e.cast_mut())? != 0),
     ) // !contain_subplans
 }
-fn series_step_of(fn_expr: *const c_void) -> Option<i64> {
+fn series_step_of(fn_expr: *const sift_abi::PgNode) -> Option<i64> {
     let fi = query::tail::op_func_info(fn_expr.cast_mut());
     if list_len(fi.args) != 3 {
         return Some(1);
@@ -196,7 +196,7 @@ pub(super) fn series_rte_rs(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *const sift_abi::HostRelOptInfo,
     rel: *const sift_abi::HostRelOptInfo,
-    fn_out: *mut *const c_void,
+    fn_out: *mut *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let fri = query::rel_info(fact.cast_mut().cast());
     let ri = query::rel_info(rel.cast_mut().cast());
@@ -243,7 +243,7 @@ pub(super) fn semi_paths_rs(
     outerrel: *mut sift_abi::HostRelOptInfo,
     innerrel: *mut sift_abi::HostRelOptInfo,
     jointype: u64,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     let (jui, juo) = (
         sift_pg_sys::pg_layout().join_unique_inner as u64,
@@ -326,7 +326,7 @@ pub(crate) fn join_dim_quals_raise_rs(
 }
 pub(super) fn join_path_always_read_first_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    p: *mut c_void,
+    p: *mut sift_abi::PgNode,
     dim_rels: *mut sift_abi::PgBitmapset,
     need_block: bool,
 ) -> Result<bool, SiftError> {
@@ -352,7 +352,7 @@ pub(super) fn join_path_always_read_first_rs(
 }
 pub(super) fn join_dim_always_read_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    out_rel: *mut c_void,
+    out_rel: *mut sift_abi::PgNode,
     dim_rels: *mut sift_abi::PgBitmapset,
 ) -> Result<bool, SiftError> {
     if bms_membership(dim_rels) != BMS_SINGLETON {
@@ -376,7 +376,10 @@ pub(super) fn join_dim_always_read_rs(
     }
     Ok(true)
 }
-fn truth_under(n: *const c_void, v: &mut [u8; 3]) -> Result<*const c_void, SiftError> {
+fn truth_under(
+    n: *const sift_abi::PgNode,
+    v: &mut [u8; 3],
+) -> Result<*const sift_abi::PgNode, SiftError> {
     let mut ta = backend::jstar_fuse::join_inputs::Coercion {
         node: n.cast_mut(),
         ..Default::default()
@@ -391,10 +394,10 @@ fn truth_under(n: *const c_void, v: &mut [u8; 3]) -> Result<*const c_void, SiftE
     Ok(c)
 }
 pub(super) fn tests_contains_quals_rs(
-    p: *mut c_void,
-    clause: *const c_void,
-    rest_out: *mut *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    p: *mut sift_abi::PgNode,
+    clause: *const sift_abi::PgNode,
+    rest_out: *mut *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut tv = [0u8; 3];
     let c = truth_under(clause, &mut tv)?;
     let passes = truth_passes_mask(tv);
@@ -407,9 +410,9 @@ pub(super) fn tests_contains_quals_rs(
     Ok(qa.plan)
 }
 pub(super) fn star_lazy_rewrite_ios_mut(
-    node: *mut c_void,
-    ctx: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    node: *mut sift_abi::PgNode,
+    ctx: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if node.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -427,12 +430,12 @@ pub(super) fn star_lazy_rewrite_ios_mut(
     pg_expr_mut(node, &mut |child| star_lazy_rewrite_ios_mut(child, ctx))
 }
 pub(super) fn star_lazy_match_const_col_rs(
-    ix: *mut c_void,
+    ix: *mut sift_abi::PgNode,
     col: i32,
-    ix_expr: *const c_void,
+    ix_expr: *const sift_abi::PgNode,
     scanrelid: u32,
-    static_quals: *mut c_void,
-    skey_out: *mut c_void,
+    static_quals: *mut sift_abi::PgNode,
+    skey_out: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let mut ii = backend::jstar_fuse::join_inputs::IndexColumn::default();
     ii.index = ix;
@@ -521,20 +524,20 @@ pub(super) fn star_lazy_match_const_col_rs(
     }
     Ok(false)
 }
-unsafe fn pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typid: u32) -> u32 {
+unsafe fn pb_lazy_resolve_eq_cb(ctx: *mut core::ffi::c_void, ic: c_int, key_typid: u32) -> u32 {
     use crate::plan::host::client::arr_rw;
     use crate::plan::host::fields::descriptors::{
         FD_RELATIONDATA_RD_OPCINTYPE, FD_RELATIONDATA_RD_OPFAMILY,
     };
     let opf = arr_rw(
-        fd_ptr(ctx, FD_RELATIONDATA_RD_OPFAMILY),
+        fd_ptr(ctx.cast(), FD_RELATIONDATA_RD_OPFAMILY),
         4,
         ic as u64,
         false,
         0,
     );
     let opc = arr_rw(
-        fd_ptr(ctx, FD_RELATIONDATA_RD_OPCINTYPE),
+        fd_ptr(ctx.cast(), FD_RELATIONDATA_RD_OPCINTYPE),
         4,
         ic as u64,
         false,
@@ -556,13 +559,13 @@ unsafe fn pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typid: u32) -> 
     pg::operator_info(eq).map_or(0, |operator| operator.function as u32)
 }
 pub(super) fn export_star_scan_keys(
-    r: *mut c_void,
-    ix: *mut c_void,
-    ks: *mut c_void,
-    n: *mut c_void,
+    r: *mut sift_abi::PgNode,
+    ix: *mut sift_abi::PgNode,
+    ks: *mut sift_abi::PgNode,
+    n: *mut sift_abi::PgNode,
     im: u32,
     nk: c_int,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut sk = backend::jstar_fuse::StarKeys {
         mode: u64::from(im),
         root: r,
@@ -575,9 +578,9 @@ pub(super) fn export_star_scan_keys(
     Ok(sk.root)
 }
 pub(super) fn export_series_seed(
-    p: *mut c_void,
-    l: *mut c_void,
-    fn_: *mut c_void,
+    p: *mut sift_abi::PgNode,
+    l: *mut sift_abi::PgNode,
+    fn_: *mut sift_abi::PgNode,
     lf: bool,
 ) -> Result<u64, SiftError> {
     let mut ss = backend::jstar_fuse::SeriesPlan {
@@ -591,9 +594,9 @@ pub(super) fn export_series_seed(
     Ok(ss.accepted)
 }
 pub(super) fn export_star_lazy_resolve_ios(
-    ps: *mut c_void,
-    v: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    ps: *mut sift_abi::PgNode,
+    v: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut ra = backend::jstar_fuse::join_inputs::PlannedVar {
         state: ps,
         variable: v,
@@ -602,12 +605,12 @@ pub(super) fn export_star_lazy_resolve_ios(
     Ok(ra.state)
 }
 pub(crate) struct ExportStarLazyMatchKeysArgs {
-    pub(crate) ix: *mut c_void,
-    pub(crate) ka: *mut c_void,
-    pub(crate) kt: *mut c_void,
-    pub(crate) kc: *mut c_void,
-    pub(crate) ic: *mut c_void,
-    pub(crate) ep: *mut c_void,
+    pub(crate) ix: *mut sift_abi::PgNode,
+    pub(crate) ka: *mut sift_abi::PgNode,
+    pub(crate) kt: *mut sift_abi::PgNode,
+    pub(crate) kc: *mut sift_abi::PgNode,
+    pub(crate) ic: *mut sift_abi::PgNode,
+    pub(crate) ep: *mut sift_abi::PgNode,
     pub(crate) of: c_int,
     pub(crate) nk: c_int,
 }
@@ -641,17 +644,17 @@ pub(super) fn export_star_lazy_match_keys(
             idx_col_out: ic.cast(),
             eq_proc_out: ep.cast(),
             resolve_eq_cb: Some(pb_lazy_resolve_eq_cb),
-            cb_ctx: ix,
+            cb_ctx: ix.cast(),
         })
     };
     Ok(u64::from(ok))
 }
 pub(super) fn export_star_lazy_set_index(
-    lz: *mut c_void,
-    ix: *mut c_void,
-    ic: *mut c_void,
-    ep: *mut c_void,
-    cs: *mut c_void,
+    lz: *mut sift_abi::PgNode,
+    ix: *mut sift_abi::PgNode,
+    ic: *mut sift_abi::PgNode,
+    ep: *mut sift_abi::PgNode,
+    cs: *mut sift_abi::PgNode,
     nc: c_int,
     dr: c_int,
 ) -> Result<(), SiftError> {

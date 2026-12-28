@@ -88,14 +88,14 @@ pub unsafe fn sift_rs_col_ops_for_build(
 }
 pub unsafe fn sift_rs_col_flush_held() -> Result<(), sift_host::SiftError> {
     for ops in [&raw const sift_col_f1_ops, &raw const sift_col_v2_ops] {
-        unsafe { host_result!(sift_r3_col_ops_flush_held_try(ops)) }?;
+        unsafe { host_result!(sift_r3_col_ops_flush_held_try(ops.cast())) }?;
     }
     Ok(())
 }
 pub unsafe fn sift_rs_col_route_ambuild(
     heap: *mut HostRel,
     index: *mut HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
     out_res: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -106,11 +106,11 @@ pub unsafe fn sift_rs_col_route_ambuild(
         let _guard = FormatPushGuard::push(format1);
         let major = sift_new_relation_format_major();
         let ops = ops_ptr_for_major(major)?;
-        host_result!(sift_r3_col_ops_check_build_try(ops, heap, index))?;
+        host_result!(sift_r3_col_ops_check_build_try(ops.cast(), heap, index))?;
         let res = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_col_ambuild_run_try(ops, heap, index, info, output, eb)
+            sift_r3_col_ambuild_run_try(ops.cast(), heap, index, info, output, eb)
         })?;
-        *out_res = res;
+        *out_res = res.cast();
         Ok(())
     }
 }
@@ -124,8 +124,12 @@ pub unsafe fn sift_rs_col_route_ambuildempty(
         let _guard = FormatPushGuard::push(format1);
         let major = sift_new_relation_format_major();
         let ops = ops_ptr_for_major(major)?;
-        host_result!(sift_r3_col_ops_check_build_try(ops, ptr::null_mut(), index))?;
-        host_result!(sift_r3_col_ambuildempty_run_try(ops, index))?;
+        host_result!(sift_r3_col_ops_check_build_try(
+            ops.cast(),
+            ptr::null_mut(),
+            index
+        ))?;
+        host_result!(sift_r3_col_ambuildempty_run_try(ops.cast(), index))?;
         Ok(())
     }
 }
@@ -161,13 +165,13 @@ pub unsafe fn sift_rs_col_route_aminsert(
         if !skip {
             host_result!(sift_r3_col_aminsert_run_try(
                 index,
-                values,
+                values.cast(),
                 isnull,
-                heap_tid,
+                heap_tid.cast(),
                 heap,
                 check_unique,
                 index_unchanged,
-                index_info,
+                index_info.cast(),
                 &mut inserted
             ))?;
         }
@@ -177,7 +181,7 @@ pub unsafe fn sift_rs_col_route_aminsert(
 }
 unsafe fn route_vacuum_common(
     index: *mut HostRel,
-    stats: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
     out: *mut *mut c_void,
     run_fn: impl FnOnce(*mut *mut c_void, &mut SiftErrBuf) -> SiftStatus,
 ) -> Result<(), sift_host::SiftError> {
@@ -186,7 +190,7 @@ unsafe fn route_vacuum_common(
         sift_r3_col_quarantine_skips_try(index, SIFT_SKIP_VACUUM, &mut skip);
         let mut res = ptr::null_mut();
         if skip {
-            host_result!(sift_r3_col_vacuum_stats_try(stats, &mut res))?;
+            host_result!(sift_r3_col_vacuum_stats_try(stats.cast(), &mut res))?;
         } else {
             host_result!((run_fn)(&mut res))?;
         }
@@ -196,34 +200,41 @@ unsafe fn route_vacuum_common(
 }
 pub unsafe fn sift_rs_col_route_ambulkdelete(
     index: *mut HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
     stats: *mut c_void,
     cb: *mut c_void,
     cb_state: *mut c_void,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        route_vacuum_common(index, stats, out, |res, eb| {
-            sift_r3_col_ambulkdelete_run_try(info, stats, cb, cb_state, res, eb)
+        route_vacuum_common(index, stats.cast(), out, |res, eb| {
+            sift_r3_col_ambulkdelete_run_try(
+                info.cast(),
+                stats.cast(),
+                cb,
+                cb_state,
+                res.cast(),
+                eb,
+            )
         })
     }
 }
 pub unsafe fn sift_rs_col_route_amvacuumcleanup(
     index: *mut HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
     stats: *mut c_void,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        route_vacuum_common(index, stats, out, |res, eb| {
-            sift_r3_col_amvacuumcleanup_run_try(info, stats, res, eb)
+        route_vacuum_common(index, stats.cast(), out, |res, eb| {
+            sift_r3_col_amvacuumcleanup_run_try(info.cast(), stats.cast(), res.cast(), eb)
         })
     }
 }
 #[derive(Debug)]
 pub struct SiftRsColRouteAmcostestimateArgs {
     pub root: *mut sift_abi::HostPlannerInfo,
-    pub path: *mut c_void,
+    pub path: *mut sift_abi::PgNode,
     pub loop_count: f64,
     pub startup: *mut f64,
     pub total: *mut f64,
@@ -269,7 +280,7 @@ pub unsafe fn sift_rs_col_route_ambuildphasename(
         for ops in [&raw const sift_col_v2_ops, &raw const sift_col_f1_ops] {
             if phase >= sift_r3_col_ops_first_build_phase(ops) {
                 let name = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_r3_col_ops_buildphasename_try(ops, phase, output, eb)
+                    sift_r3_col_ops_buildphasename_try(ops.cast(), phase, output, eb)
                 })?;
                 *out = name;
                 return Ok(());
@@ -296,7 +307,7 @@ pub unsafe fn sift_rs_col_route_ambeginscan(
                 eb,
             )
         })?;
-        *out = scan;
+        *out = scan.cast();
         Ok(())
     }
 }
@@ -314,7 +325,7 @@ pub unsafe fn sift_rs_col_route_amcanreturn(
     }
 }
 pub extern "C" fn sift_rs_col_translatestrategy(strategy: u16) -> c_int {
-    translate_strategy(strategy) as i32
+    translate_strategy(strategy) as c_int
 }
 pub extern "C" fn sift_rs_col_translatecmptype(cmptype: c_int) -> u16 {
     let ct = match cmptype {

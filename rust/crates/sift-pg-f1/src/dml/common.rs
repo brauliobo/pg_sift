@@ -1,7 +1,6 @@
 use crate::c::sift_host_alloc;
 #[cfg(feature = "host-pg")]
-use core::ffi::c_int;
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 #[cfg(feature = "host-pg")]
 use sift_abi::HostRel;
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -39,7 +38,7 @@ pub(crate) fn active_unlock(rel: *mut HostRel) -> Result<(), sift_host::SiftErro
     Ok(())
 }
 #[inline]
-pub unsafe fn host_alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut c_void {
+pub unsafe fn host_alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     let req = bytes.max(1);
     unsafe { sift_host_alloc(cx, core::ptr::null_mut(), req, 8, zero, &mut eb) }

@@ -21,8 +21,8 @@ unsafe fn sift_part_open_desc(
 #[inline]
 unsafe fn sift_manifest_read_range(
     rel: *mut sift_abi::HostRel,
-    lo: *const c_void,
-    hi: *const c_void,
+    lo: *const u8,
+    hi: *const u8,
 ) -> CSiftManifestRead {
     unsafe {
         crate::f2::storage::compact::runner::drop_api::sift_manifest_read_range(
@@ -87,11 +87,14 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
                 F2eField::xid(gd.min_xid as u32),
                 F2eField::xid(gd.max_xid as u32),
             ];
-            let _ = emit_fields(ptr::null_mut(), arg, &fs);
+            let _ = emit_fields(ptr::null_mut(), arg.cast(), &fs);
         }
     }
 }
-pub(crate) unsafe fn sift_f2_granules_walk_manifest(rel: *mut sift_abi::HostRel, rsi: *mut c_void) {
+pub(crate) unsafe fn sift_f2_granules_walk_manifest(
+    rel: *mut sift_abi::HostRel,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
+) {
     unsafe {
         let mr = sift_manifest_read_range(rel, ptr::null(), ptr::null());
         for i in 0..mr.n.max(0) as usize {
@@ -99,7 +102,7 @@ pub(crate) unsafe fn sift_f2_granules_walk_manifest(rel: *mut sift_abi::HostRel,
             let mut np: c_int = 0;
             let pd = sift_manifest_read_parts(rel, entry, &mut np);
             for p in 0..np.max(0) as usize {
-                sift_f2_granules_emit_part(rel, (*entry).part_id, pd.add(p), rsi);
+                sift_f2_granules_emit_part(rel, (*entry).part_id, pd.add(p), rsi.cast());
             }
         }
     }

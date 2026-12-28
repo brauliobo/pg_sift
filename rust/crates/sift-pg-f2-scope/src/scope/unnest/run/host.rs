@@ -48,7 +48,7 @@ unsafe extern "C" {
         acc: *const CSiftAggAccIn,
     );
     pub fn MemoryContextResetOnly(cx: *mut HostMemCtx);
-    pub fn sift_agg_vet_end(v: *mut c_void);
+    pub fn sift_agg_vet_end(v: *mut sift_abi::handles::SiftAggVet);
 }
 pub use crate::abi::externs::MemoryContextDelete;
 pub use crate::pg::externs::{FreeErrorData, MemoryContextReset};
@@ -58,11 +58,14 @@ pub unsafe fn sift_agg_gsink_emit(sink: *mut c_void, w: c_int, r: *const c_void)
 }
 pub use crate::host::sift_shred_held_int;
 #[inline]
-pub unsafe fn sift_agg_star_joins_none(star: *const c_void) -> bool {
+pub unsafe fn sift_agg_star_joins_none(star: *const sift_abi::handles::SiftAggStarRun) -> bool {
     unsafe { crate::host::sift_agg_star_joins_none(star.cast()) }
 }
 #[inline]
-pub unsafe fn sift_agg_star_scan_end(star: *mut c_void, pipe: *mut CSiftAggPipe) {
+pub unsafe fn sift_agg_star_scan_end(
+    star: *mut sift_abi::handles::SiftAggStarRun,
+    pipe: *mut CSiftAggPipe,
+) {
     unsafe { crate::host::sift_agg_star_scan_end(star.cast(), pipe.cast()) }
 }
 #[inline]
@@ -82,7 +85,7 @@ pub unsafe fn sift_un_pair_buf_free(hb: *mut c_void) {
 }
 #[inline]
 pub unsafe fn sift_agg_scope_router(spec: *const CSiftAggSpec) -> *const c_void {
-    unsafe { crate::host::sift_agg_scope_router(spec.cast()) }
+    unsafe { crate::host::sift_agg_scope_router(spec.cast()) }.cast()
 }
 pub use crate::host::sift_agg_unnest_path_bounds;
 #[inline]
@@ -107,13 +110,15 @@ pub unsafe fn sift_agg_pgexpr_vec_type(spec: *const CSiftAggSpec, d: *const CSif
 }
 #[inline]
 pub unsafe fn sift_par_unnest_batch(
-    un: *mut c_void,
+    un: *mut sift_abi::handles::SiftParUnnest,
     worker: c_int,
-    sl: *const c_void,
-    err: *mut c_void,
-    out: *mut c_void,
+    sl: *const sift_abi::handles::SiftUnSlot,
+    err: *mut sift_abi::handles::SiftErr,
+    out: *mut sift_abi::handles::SiftParGroupBatch,
 ) -> bool {
-    unsafe { crate::host::sift_par_unnest_batch(un.cast(), worker, sl, err.cast(), out.cast()) }
+    unsafe {
+        crate::host::sift_par_unnest_batch(un.cast(), worker, sl.cast(), err.cast(), out.cast())
+    }
 }
 #[inline]
 pub unsafe fn sift_agg_pin_fold_words(
@@ -133,7 +138,9 @@ pub unsafe fn sift_un_late_row_gate(
     gon: *mut bool,
     lje: *mut bool,
 ) -> CSiftAggPipeGate {
-    unsafe { crate::host::sift_un_late_row_gate(pipe.cast_const(), di, read, lazy, gon, lje) }
+    unsafe {
+        crate::host::sift_un_late_row_gate(pipe.cast_const(), di, read.cast(), lazy, gon, lje)
+    }
 }
 #[inline]
 pub unsafe fn sift_f2agg_mcxt_create(
@@ -146,7 +153,7 @@ pub unsafe fn sift_f2agg_mcxt_create(
 pub use crate::host::sift_r3_pg_list_append_in;
 #[inline]
 pub unsafe fn sift_agg_group_fold_rec(
-    g: *mut c_void,
+    g: *mut sift_abi::handles::SiftAggGroup,
     key: *const i64,
     str_in: *const CSiftAggStrIn,
     nulls: u64,

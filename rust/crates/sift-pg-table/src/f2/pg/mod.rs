@@ -20,7 +20,7 @@ macro_rules! pg_call {
         #[inline]
         pub fn $name($($arg:$ty),*) -> Result<$ret,SiftError> {
             let mut value = $ret::default();
-            unsafe { sift_pg_base::host_result!($ffi($($arg,)* $(&mut value.$field),+)) }?;
+            unsafe { sift_pg_base::host_result!($ffi($($arg,)* $((&raw mut value.$field).cast()),+)) }?;
             Ok(value)
         }
     };

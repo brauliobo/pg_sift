@@ -22,7 +22,6 @@ use crate::plan::group::node::{
     host_held_any_overflow, host_new_group, host_new_tail, host_raise_overflow,
     host_set_init_alloc, host_tables_next_step,
 };
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -37,7 +36,7 @@ use sift_pg_base::host_result;
 pub unsafe fn group_new_run(
     spec: *const CSiftAggSpec,
     cx: *mut HostMemCtx,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgNode,
     mut budget: u64,
     use_default_budget: bool,
 ) -> Result<*mut CSiftAggGroup, SiftError> {
@@ -50,7 +49,7 @@ pub unsafe fn group_new_run(
         let mut na = CGrpArgs {
             ptr_a: spec.cast_mut().cast(),
             ptr_b: cx.cast(),
-            ptr_c: desc,
+            ptr_c: desc.cast(),
             u64_a: budget,
             ..CGrpArgs::default()
         };

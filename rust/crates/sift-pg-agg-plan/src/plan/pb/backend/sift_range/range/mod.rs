@@ -9,9 +9,9 @@ use crate::plan::host::{invoke, pg};
 use core::ffi::c_void;
 #[derive(Default)]
 pub(crate) struct RangeDimension {
-    pub(crate) root: *mut c_void,
-    pub(crate) dimension: *mut c_void,
-    pub(crate) variable: *mut c_void,
+    pub(crate) root: *mut sift_abi::PgNode,
+    pub(crate) dimension: *mut sift_abi::PgNode,
+    pub(crate) variable: *mut sift_abi::PgNode,
     pub(crate) found: u64,
 }
 impl RangeDimension {
@@ -25,14 +25,14 @@ impl RangeDimension {
         let rn_att = fd_get(rn, FD_VAR_VARATTNO);
         if rk == 1 && !sr.is_null() {
             let q = read::planner_parse(sr).cast::<c_void>();
-            let ha = fd_get(q, FD_QUERY_HASAGGS);
-            let hwf = fd_get(q, FD_QUERY_HASWINDOWFUNCS);
-            let hts = fd_get(q, FD_QUERY_HASTARGETSRFS);
-            let so = fd_ptr(q, FD_QUERY_SETOPERATIONS);
-            let lc = fd_get(q, FD_QUERY_LIMITCOUNT);
-            let jt = fd_ptr(q, FD_QUERY_JOINTREE);
-            let tl = fd_ptr(q, FD_QUERY_TARGETLIST);
-            let rt = fd_ptr(q, FD_QUERY_RTABLE);
+            let ha = fd_get(q.cast_const().cast(), FD_QUERY_HASAGGS);
+            let hwf = fd_get(q.cast_const().cast(), FD_QUERY_HASWINDOWFUNCS);
+            let hts = fd_get(q.cast_const().cast(), FD_QUERY_HASTARGETSRFS);
+            let so = fd_ptr(q.cast_const().cast(), FD_QUERY_SETOPERATIONS);
+            let lc = fd_get(q.cast_const().cast(), FD_QUERY_LIMITCOUNT);
+            let jt = fd_ptr(q.cast_const().cast(), FD_QUERY_JOINTREE);
+            let tl = fd_ptr(q.cast_const().cast(), FD_QUERY_TARGETLIST);
+            let rt = fd_ptr(q.cast_const().cast(), FD_QUERY_RTABLE);
             if ha == 0
                 && hwf == 0
                 && hts == 0
@@ -52,14 +52,17 @@ impl RangeDimension {
                     }
                 }
                 if !te.is_null() {
-                    let (_, tg, _, _, v) = node_tags(read::tle_expr(te).cast::<c_void>(), true);
+                    let (_, tg, _, _, v) = node_tags(
+                        read::tle_expr(te).cast::<c_void>().cast_const().cast(),
+                        true,
+                    );
                     if tg == 6 && read::var_levelsup(v) == 0 {
                         let vn = fd_get(v, FD_VAR_VARNO);
                         let va = fd_get(v, FD_VAR_VARATTNO);
                         let rte = list_node(rt.cast(), vn as i64 - 1);
-                        let mut ls = ptr::null_mut::<c_void>();
+                        let mut ls = ptr::null_mut::<sift_abi::PgNode>();
                         if invoke::bool_ptr_ptr_int_bool_ptr(
-                            sift_agg_range_join_list_vals as *mut c_void,
+                            sift_agg_range_join_list_vals as *mut sift_abi::PgNode,
                             sr,
                             rte.cast(),
                             va,
@@ -68,7 +71,7 @@ impl RangeDimension {
                         )? != 0
                         {
                             *a = Self {
-                                root: ls,
+                                root: ls.cast(),
                                 found: 1,
                                 ..Default::default()
                             };
@@ -147,17 +150,17 @@ impl RangeDimension {
                                 ti.byval as i64,
                                 ti.align as i64,
                             )?;
-                            let mut ls = ptr::null_mut::<c_void>();
+                            let mut ls = ptr::null_mut::<sift_abi::PgNode>();
                             for j in 0..da.count as usize {
                                 if unsafe { *da.nulls.cast::<bool>().add(j) } {
                                     continue;
                                 }
                                 let val = unsafe { *da.values.cast::<u64>().add(j) };
                                 let c = pg::make_const(et, -1, 0, ti.len, val, 0, ti.byval)?;
-                                ls = pg::append(ls, c)?;
+                                ls = pg::append(ls.cast(), c)?.cast();
                             }
                             *a = Self {
-                                root: ls,
+                                root: ls.cast(),
                                 found: 1,
                                 ..Default::default()
                             };
@@ -173,8 +176,8 @@ impl RangeDimension {
 }
 #[derive(Default)]
 pub(crate) struct RangeVar {
-    pub(crate) root: *mut c_void,
-    pub(crate) variable: *mut c_void,
+    pub(crate) root: *mut sift_abi::PgNode,
+    pub(crate) variable: *mut sift_abi::PgNode,
     pub(crate) matches: u64,
 }
 impl RangeVar {
@@ -221,7 +224,7 @@ impl RangeVar {
         Ok(())
     }
 }
-fn constant_list(value: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn constant_list(value: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     if read::const_isnull(value) != 0 {
         Ok(ptr::null_mut())
     } else {

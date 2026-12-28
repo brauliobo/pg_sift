@@ -1,26 +1,30 @@
 use crate::hooks::{
-    SiftRsUnCellsClassifyKeyArgs, sift_rs_un_cells_classify_key, sift_rs_un_ext_elem_slots,
+    SiftRsUnCellsClassifyKeyArgs, sift_agg_cells_agg_ok, sift_agg_cells_filter_dims,
+    sift_agg_cells_range_dim, sift_rs_un_cells_classify_key, sift_rs_un_cells_spec_header_ok,
+    sift_rs_un_cells_vqual_oid_ok, sift_rs_un_ext_elem_slots,
 };
-use crate::hooks::{sift_agg_cells_agg_ok, sift_agg_cells_filter_dims, sift_agg_cells_range_dim};
-use crate::hooks::{sift_rs_un_cells_spec_header_ok, sift_rs_un_cells_vqual_oid_ok};
 use crate::plan::abi::unnest::{
     AND_EXPR, CSiftAggPgItem, NOT_EXPR, OR_EXPR, PARAM_EXEC, SAGG_SRC_ELEM, SIFT_AGG_BQ_RELID,
     SIFT_AGG_JPRES_VATT, SIFT_AGG_MAX_COLS, SIFT_DATEBIN_MONTH_DAY_MAX, SIFT_DATEBIN_MONTH_DAY_MIN,
     SVD_PG_EXPR, key_bin_idx, vatt_is_presence,
 };
 use crate::plan::common::pg_call_ret;
-use crate::plan::unnest::cells::cells_pgexpr_ok_inner;
 use crate::plan::unnest::cells::{
-    attr_key_ok, col_dims, derive_dims, derive_f2_ok, filter_cols, filter_dims_f2, rcol_expr_f2_ok,
+    attr_key_ok, cells_pgexpr_ok_inner, col_dims, derive_dims, derive_f2_ok, filter_cols,
+    filter_dims_f2, rcol_expr_f2_ok,
 };
 use crate::plan::unnest::elements::elem_null_cast_raises_inner;
+use crate::plan::unnest::host::UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR;
+use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
+use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
+use crate::plan::unnest::host::UNNEST_TAG_PARAM as TAG_PARAM;
+use crate::plan::unnest::host::UNNEST_TAG_SAOP as TAG_SAOP;
+use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
 use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST,
-    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP,
-    UNNEST_TAG_VAR as TAG_VAR, agg_key_generic, agg_type_native, contain_subplans,
-    contain_volatile, expr_type, get_base_type, get_commutator, get_element_type, get_negator,
-    list_len, list_nth, node_inspect, strip_relabel_const,
+    agg_key_generic, agg_type_native, contain_subplans, contain_volatile, expr_type, get_base_type,
+    get_commutator, get_element_type, get_negator, list_len, list_nth, node_inspect,
+    strip_relabel_const,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, elem_where_may_raise, pgexpr_item};
 use crate::plan::unnest::month_shift::{
@@ -28,8 +32,9 @@ use crate::plan::unnest::month_shift::{
     month_invariant_derive_inner,
 };
 use crate::plan::unnest::test_eval::elem_eval_cols_inner;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
+use sift_abi::handles::SiftAggElemEval;
 use sift_abi::pg::{
     BOOLOID, BTEQUAL_STRATEGY_NUMBER, BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, DATEOID,
     TIMESTAMPOID, TIMESTAMPTZOID,
@@ -39,25 +44,25 @@ use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 fn vqual_atom_ok(
-    atom: *const c_void,
+    atom: *const sift_abi::PgNode,
     attno: &mut i32,
     vartype: &mut u32,
 ) -> Result<bool, SiftError> {
-    let an = node_inspect(atom)?;
-    if an.tag != TAG_OPEXPR || list_len(an.ptrs[0])? != 2 {
+    let an = node_inspect(atom.cast())?;
+    if an.tag != TAG_OPEXPR || list_len(an.ptrs[0].cast())? != 2 {
         return Ok(false);
     }
-    let lhs = list_nth(an.ptrs[0], 0)?;
-    let rhs = list_nth(an.ptrs[0], 1)?;
+    let lhs = list_nth(an.ptrs[0].cast(), 0)?;
+    let rhs = list_nth(an.ptrs[0].cast(), 1)?;
     let mut opno = an.u32s[0];
-    let mut vn_ptr = strip_relabel_const(lhs)?;
+    let mut vn_ptr = strip_relabel_const(lhs.cast())?;
     let mut kn_ptr = rhs;
-    if node_inspect(vn_ptr)?.tag != TAG_VAR {
-        vn_ptr = strip_relabel_const(rhs)?;
+    if node_inspect(vn_ptr.cast())?.tag != TAG_VAR {
+        vn_ptr = strip_relabel_const(rhs.cast())?;
         kn_ptr = lhs;
         opno = get_commutator(opno)?;
     }
-    let v = node_inspect(vn_ptr)?;
+    let v = node_inspect(vn_ptr.cast())?;
     let c = node_inspect(kn_ptr)?;
     if v.tag != TAG_VAR
         || opno == 0
@@ -101,12 +106,12 @@ fn vqual_atom_ok(
     let strat = sr.execute()?.u64s[0] as i32;
     Ok((BTLESS_STRATEGY_NUMBER..=BTGREATER_STRATEGY_NUMBER).contains(&strat))
 }
-pub fn vqual_absent_leaf_inner(clause: *const c_void) -> Result<c_int, SiftError> {
-    let cn = node_inspect(clause)?;
-    if cn.tag != TAG_BOOLEXPR || cn.i32s[0] != NOT_EXPR || list_len(cn.ptrs[0])? == 0 {
+pub fn vqual_absent_leaf_inner(clause: *const sift_abi::PgNode) -> Result<c_int, SiftError> {
+    let cn = node_inspect(clause.cast())?;
+    if cn.tag != TAG_BOOLEXPR || cn.i32s[0] != NOT_EXPR || list_len(cn.ptrs[0].cast())? == 0 {
         return Ok(-1);
     }
-    let vn = node_inspect(list_nth(cn.ptrs[0], 0)?)?;
+    let vn = node_inspect(list_nth(cn.ptrs[0].cast(), 0)?)?;
     if vn.tag == TAG_VAR
         && vn.i32s[0] == SIFT_AGG_BQ_RELID
         && vn.i32s[2] == 0
@@ -117,7 +122,9 @@ pub fn vqual_absent_leaf_inner(clause: *const c_void) -> Result<c_int, SiftError
         Ok(-1)
     }
 }
-pub unsafe extern "C" fn sift_agg_cells_vqual_absent_leaf(clause: *const c_void) -> c_int {
+pub unsafe extern "C" fn sift_agg_cells_vqual_absent_leaf(
+    clause: *const sift_abi::PgNode,
+) -> c_int {
     pg_call_ret(-1, || vqual_absent_leaf_inner(clause))
 }
 fn vqual_array_var_ok(
@@ -145,31 +152,31 @@ fn vqual_array_var_ok(
     sr.u32s[1] = family;
     Ok(sr.execute()?.u64s[0] as i32 == BTEQUAL_STRATEGY_NUMBER)
 }
-fn vqual_param_array_ok(clause: *const c_void) -> Result<bool, SiftError> {
-    let cn = node_inspect(clause)?;
+fn vqual_param_array_ok(clause: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+    let cn = node_inspect(clause.cast())?;
     if cn.tag != TAG_SAOP
         || cn.i32s[0] == 0
-        || list_len(cn.ptrs[0])? != 2
-        || contain_volatile(clause)?
-        || contain_subplans(clause)?
-        || agg_node_may_raise(clause)?
+        || list_len(cn.ptrs[0].cast())? != 2
+        || contain_volatile(clause.cast())?
+        || contain_subplans(clause.cast())?
+        || agg_node_may_raise(clause.cast())?
     {
         return Ok(false);
     }
-    let lhs = node_inspect(strip_relabel_const(list_nth(cn.ptrs[0], 0)?)?)?;
-    let rhs = node_inspect(strip_relabel_const(list_nth(cn.ptrs[0], 1)?)?)?;
+    let lhs = node_inspect(strip_relabel_const(list_nth(cn.ptrs[0].cast(), 0)?.cast())?.cast())?;
+    let rhs = node_inspect(strip_relabel_const(list_nth(cn.ptrs[0].cast(), 1)?.cast())?.cast())?;
     if lhs.tag != TAG_VAR || rhs.tag != TAG_PARAM || rhs.i32s[0] != PARAM_EXEC {
         return Ok(false);
     }
     vqual_array_var_ok(&lhs, rhs.u32s[0], cn.u32s[0])
 }
-fn vqual_excl_ok(clause: *const c_void) -> Result<bool, SiftError> {
-    let cn = node_inspect(clause)?;
-    if cn.tag != TAG_SAOP || cn.i32s[0] != 0 || list_len(cn.ptrs[0])? != 2 {
+fn vqual_excl_ok(clause: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+    let cn = node_inspect(clause.cast())?;
+    if cn.tag != TAG_SAOP || cn.i32s[0] != 0 || list_len(cn.ptrs[0].cast())? != 2 {
         return Ok(false);
     }
-    let lhs = node_inspect(strip_relabel_const(list_nth(cn.ptrs[0], 0)?)?)?;
-    let c = node_inspect(list_nth(cn.ptrs[0], 1)?)?;
+    let lhs = node_inspect(strip_relabel_const(list_nth(cn.ptrs[0].cast(), 0)?.cast())?.cast())?;
+    let c = node_inspect(list_nth(cn.ptrs[0].cast(), 1)?)?;
     if lhs.tag != TAG_VAR || c.tag != TAG_CONST || c.i32s[2] != 0 {
         return Ok(false);
     }
@@ -185,7 +192,7 @@ fn vqual_excl_ok(clause: *const c_void) -> Result<bool, SiftError> {
 }
 pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<bool, SiftError> {
     unsafe {
-        let vlen = list_len(spec.vqual)?;
+        let vlen = list_len(spec.vqual.cast())?;
         if spec.vqual_prune_n != vlen {
             return Ok(false);
         }
@@ -194,17 +201,17 @@ pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<b
         }
         let (mut attno, mut vartype, mut ok) = (0i32, 0u32, true);
         for i in 0..vlen {
-            let clause = list_nth(spec.vqual, i)?;
-            if spec.naggs == 0 && vqual_absent_leaf_inner(clause)? >= 0 {
+            let clause = list_nth(spec.vqual.cast(), i)?;
+            if spec.naggs == 0 && vqual_absent_leaf_inner(clause.cast())? >= 0 {
                 continue;
             }
-            if !spec.is_table && vqual_param_array_ok(clause)? {
+            if !spec.is_table && vqual_param_array_ok(clause.cast())? {
                 continue;
             }
             if !contain_volatile(clause)?
-                && !contain_subplans(clause)?
-                && !agg_node_may_raise(clause)?
-                && vqual_excl_ok(clause)?
+                && !contain_subplans(clause.cast())?
+                && !agg_node_may_raise(clause.cast())?
+                && vqual_excl_ok(clause.cast())?
             {
                 continue;
             }
@@ -216,29 +223,32 @@ pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<b
             }
             let cn = node_inspect(clause)?;
             ok = !contain_volatile(clause)?
-                && !contain_subplans(clause)?
-                && !agg_node_may_raise(clause)?
+                && !contain_subplans(clause.cast())?
+                && !agg_node_may_raise(clause.cast())?
                 && cn.tag == TAG_BOOLEXPR
                 && cn.i32s[0] == OR_EXPR
                 && !cn.ptrs[0].is_null();
             if ok {
-                for ai in 0..list_len(cn.ptrs[0])? {
+                for ai in 0..list_len(cn.ptrs[0].cast())? {
                     if !ok {
                         break;
                     }
-                    let arm = list_nth(cn.ptrs[0], ai)?;
+                    let arm = list_nth(cn.ptrs[0].cast(), ai)?;
                     let an = node_inspect(arm)?;
                     if an.tag == TAG_BOOLEXPR && an.i32s[0] == AND_EXPR {
                         ok = !an.ptrs[0].is_null();
-                        for ci in 0..list_len(an.ptrs[0])? {
+                        for ci in 0..list_len(an.ptrs[0].cast())? {
                             if !ok {
                                 break;
                             }
-                            ok =
-                                vqual_atom_ok(list_nth(an.ptrs[0], ci)?, &mut attno, &mut vartype)?;
+                            ok = vqual_atom_ok(
+                                list_nth(an.ptrs[0].cast(), ci)?.cast(),
+                                &mut attno,
+                                &mut vartype,
+                            )?;
                         }
                     } else {
-                        ok = vqual_atom_ok(arm, &mut attno, &mut vartype)?;
+                        ok = vqual_atom_ok(arm.cast(), &mut attno, &mut vartype)?;
                     }
                 }
             }
@@ -280,8 +290,8 @@ unsafe fn spec_ok(
             allow_vqual,
             allow_month,
             *kdim_out,
-            list_len((*x).jexpr)?,
-            list_len((*x).resid)?,
+            list_len((*x).jexpr.cast())?,
+            list_len((*x).resid.cast())?,
             elem_null_cast_raises_inner(&(*x).elem, 1)?,
         ) {
             return Ok(false);
@@ -306,7 +316,7 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
         } else {
             -1
         };
-        if !spec.ext.is_null() && elem_where_may_raise((*spec.ext).elem_where)? {
+        if !spec.ext.is_null() && elem_where_may_raise((*spec.ext).elem_where.cast())? {
             return Ok(true);
         }
         for k in 0..spec.nderive {
@@ -332,13 +342,13 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
                 col: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS],
             };
             pgexpr_item(spec_ptr, &spec.derive[k as usize], &mut it)?;
-            if !cells_pgexpr_ok_inner(it.expr)? {
+            if !cells_pgexpr_ok_inner(it.expr.cast())? {
                 return Ok(true);
             }
         }
         if !spec.ext.is_null() {
             let jexpr = (*spec.ext).jexpr;
-            for i in 0..list_len(jexpr)? {
+            for i in 0..list_len(jexpr.cast())? {
                 if month_expr_jexpr_inner(MonthExprJexprInnerArgs {
                     spec_ptr,
                     jexpr_idx: i,
@@ -351,13 +361,13 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
                 })? {
                     continue;
                 }
-                if !cells_pgexpr_ok_inner(list_nth(jexpr, i)?)? {
+                if !cells_pgexpr_ok_inner(list_nth(jexpr.cast(), i)?)? {
                     return Ok(true);
                 }
             }
             let resid = (*spec.ext).resid;
-            for i in 0..list_len(resid)? {
-                if !cells_pgexpr_ok_inner(list_nth(resid, i)?)? {
+            for i in 0..list_len(resid.cast())? {
+                if !cells_pgexpr_ok_inner(list_nth(resid.cast(), i)?)? {
                     return Ok(true);
                 }
             }
@@ -368,10 +378,13 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
 pub unsafe fn sift_agg_cells_may_raise(spec: *const CSiftAggSpec) -> bool {
     pg_call_ret(true, || unsafe { cells_may_raise_inner(spec) })
 }
-pub unsafe fn sift_agg_elem_filter_only(spec_ptr: *const CSiftAggSpec, ee: *const c_void) -> u64 {
+pub unsafe fn sift_agg_elem_filter_only(
+    spec_ptr: *const CSiftAggSpec,
+    ee: *const sift_abi::handles::SiftAggElemEval,
+) -> u64 {
     pg_call_ret(0, || unsafe {
         let spec = &*spec_ptr;
-        let mut other = elem_eval_cols_inner(ee)?;
+        let mut other = elem_eval_cols_inner(ee.cast())?;
         let mut only = 0u64;
         for i in 0..spec.nkeys as usize {
             let _ = col_dims(spec, &*spec.key.add(i), &mut other)?;
@@ -396,7 +409,7 @@ pub unsafe fn sift_agg_elem_filter_only(spec_ptr: *const CSiftAggSpec, ee: *cons
 }
 pub unsafe fn elem_cells_ok_f2_inner(
     spec_ptr: *const CSiftAggSpec,
-    ee: *const c_void,
+    ee: *const sift_abi::PgNode,
     dims: &mut u64,
     allow_vqual: bool,
     allow_month: bool,
@@ -406,7 +419,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
         let (mut ldim, mut kdim, mut has_month, mut ok) = (-1, -1, false, true);
         let mut jexpr_ok = [false; SIFT_AGG_MAX_KEYS];
         let mut derive_ok = [false; SIFT_AGG_MAX_DERIVE];
-        *dims = elem_eval_cols_inner(ee)?;
+        *dims = elem_eval_cols_inner(ee.cast())?;
         if !spec_ok(spec_ptr, allow_vqual, allow_month, &mut ldim, &mut kdim)?
             || cells_may_raise_inner(spec_ptr)?
         {
@@ -440,7 +453,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
                 continue;
             }
             if act == 1 {
-                let jlen = list_len((*spec.ext).jexpr)?;
+                let jlen = list_len((*spec.ext).jexpr.cast())?;
                 if k.slot < 0 || k.slot >= jlen {
                     ok = false;
                 } else if month_expr_jexpr_inner(MonthExprJexprInnerArgs {
@@ -458,7 +471,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
                     jexpr_ok[k.slot as usize] = true;
                 } else if rcol_expr_f2_ok(
                     spec_ptr,
-                    list_nth((*spec.ext).jexpr, k.slot)?,
+                    list_nth((*spec.ext).jexpr.cast(), k.slot)?,
                     ldim,
                     kdim,
                     dims,
@@ -506,7 +519,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
             }
         }
         if ok && !spec.ext.is_null() {
-            for j in 0..list_len((*spec.ext).jexpr)? as usize {
+            for j in 0..list_len((*spec.ext).jexpr.cast())? as usize {
                 if !jexpr_ok[j] {
                     ok = false;
                     break;
@@ -515,8 +528,8 @@ pub unsafe fn elem_cells_ok_f2_inner(
         }
         if ok && allow_month && !spec.ext.is_null() {
             let resid = (*spec.ext).resid;
-            for i in 0..list_len(resid)? {
-                let re = list_nth(resid, i)?;
+            for i in 0..list_len(resid.cast())? {
+                let re = list_nth(resid.cast(), i)?;
                 if get_base_type(expr_type(re)?)? != BOOLOID
                     || !rcol_expr_f2_ok(spec_ptr, re, ldim, kdim, dims, true)?
                 {
@@ -548,21 +561,21 @@ pub unsafe fn elem_cells_ok_f2_inner(
 }
 pub unsafe extern "C" fn sift_agg_elem_cells_ok_f2(
     spec: *const CSiftAggSpec,
-    ee: *const c_void,
+    ee: *const SiftAggElemEval,
     dims: *mut u64,
     allow_vqual: bool,
     allow_month: bool,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        elem_cells_ok_f2_inner(spec, ee, &mut *dims, allow_vqual, allow_month)
+        elem_cells_ok_f2_inner(spec, ee.cast(), &mut *dims, allow_vqual, allow_month)
     })
 }
 pub unsafe extern "C" fn sift_agg_elem_cells_ok(
     spec: *const CSiftAggSpec,
-    ee: *const c_void,
+    ee: *const SiftAggElemEval,
     dims: *mut u64,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        elem_cells_ok_f2_inner(spec, ee, &mut *dims, false, false)
+        elem_cells_ok_f2_inner(spec, ee.cast(), &mut *dims, false, false)
     })
 }

@@ -379,7 +379,7 @@ pub unsafe fn cseg_gorder_fill_try(
     slot: c_int,
     p: u32,
     w: u32,
-    buf: *mut c_void,
+    buf: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

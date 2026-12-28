@@ -62,14 +62,18 @@ use sift_pg_agg_abi::externs::sift_host_mcxt_register_cb;
 pub use sift_pg_agg_exec::consts::{SIFT_AGG_MAX_KEYS, SSO_SCAN};
 use std::ffi::CString;
 pub(crate) mod ca;
-pub fn reset_expr(ctx: *mut c_void) -> Result<(), SiftError> {
-    unsafe { pwt_pg_leaves::c_try(|| pg_sys::sift_plan_reset(ctx)) }
+pub fn reset_expr(ctx: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    unsafe { pwt_pg_leaves::c_try(|| pg_sys::sift_plan_reset(ctx.cast())) }
 }
 pub fn clear_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     unsafe { pwt_pg_leaves::c_try(|| sift_pg_agg_abi::externs::sift_tgv_clear_slot(slot)) }
 }
 #[inline]
-pub fn hbytes_put(buf: *mut c_void, src: *const c_void, len: u32) -> Result<(), SiftError> {
+pub fn hbytes_put(
+    buf: *mut sift_abi::PgNode,
+    src: *const sift_abi::PgNode,
+    len: u32,
+) -> Result<(), SiftError> {
     let mut a = ca::GroupUpdate::default();
     a.oid0 = 15;
     a.index0 = 2;
@@ -79,7 +83,7 @@ pub fn hbytes_put(buf: *mut c_void, src: *const c_void, len: u32) -> Result<(), 
     a.execute()
 }
 #[inline]
-pub fn nlp_param(nlp: *mut c_void) -> Result<(i32, *mut c_void), SiftError> {
+pub fn nlp_param(nlp: *mut sift_abi::PgNode) -> Result<(i32, *mut sift_abi::PgNode), SiftError> {
     let mut pa = ca::Append::default();
     pa.oid0 = 5;
     pa.flag1 = true;
@@ -89,11 +93,18 @@ pub fn nlp_param(nlp: *mut c_void) -> Result<(i32, *mut c_void), SiftError> {
 }
 #[inline]
 pub fn exec_slot_meta(
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
     scan_slot: *mut sift_abi::HostSlot,
-    ec: *mut c_void,
-) -> Result<(*mut c_void, *mut c_void, *mut c_void), SiftError> {
+    ec: *mut sift_abi::PgNode,
+) -> Result<
+    (
+        *mut sift_abi::PgNode,
+        *mut sift_abi::PgNode,
+        *mut sift_abi::PgNode,
+    ),
+    SiftError,
+> {
     let mut meta = ca::Slot::default();
     meta.arg0 = node;
     meta.arg1 = estate.cast();
@@ -123,26 +134,29 @@ pub fn pg_alloc_cx(
     bytes: usize,
     align: usize,
     zero: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut eb = SiftErrBuf::default();
     let sz = bytes.max(1);
     let ptr = unsafe { sift_host_alloc(cx, ptr::null_mut(), sz, align, zero, &mut eb) };
     if ptr.is_null() {
         return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
     }
-    Ok(ptr)
+    Ok(ptr.cast())
 }
 #[inline]
-pub fn pg_realloc(ptr: *mut c_void, new_bytes: usize) -> Result<*mut c_void, SiftError> {
+pub fn pg_realloc(
+    ptr: *mut sift_abi::PgNode,
+    new_bytes: usize,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut eb = SiftErrBuf::default();
-    let out = unsafe { sift_host_realloc(ptr, ptr::null_mut(), new_bytes.max(1), &mut eb) };
+    let out = unsafe { sift_host_realloc(ptr.cast(), ptr::null_mut(), new_bytes.max(1), &mut eb) };
     if out.is_null() {
         return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
     }
-    Ok(out)
+    Ok(out.cast())
 }
 #[inline]
-pub fn pg_free(ptr: *mut c_void) {
+pub fn pg_free(ptr: *mut sift_abi::PgNode) {
     if !ptr.is_null() {
         unsafe { sift_host_free(ptr) };
     }
@@ -162,9 +176,9 @@ pub fn pg_strdup_cx(cx: *mut sift_abi::HostMemCtx, s: &str) -> Result<*mut c_cha
 pub fn pg_mcxt_register(
     cx: *mut sift_abi::HostMemCtx,
     cb: unsafe extern "C" fn(*mut c_void),
-    arg: *mut c_void,
+    arg: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_host_mcxt_register_cb(cx, cb, arg)) }
+    unsafe { host_result!(sift_host_mcxt_register_cb(cx, cb, arg.cast())) }
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -187,15 +201,18 @@ unsafe extern "C" fn owned_slot_cb(arg: *mut c_void) {
 }
 pub fn own_in_cx(
     cx: *mut sift_abi::HostMemCtx,
-    ptr: *mut c_void,
+    ptr: *mut sift_abi::PgNode,
     drop_fn: unsafe extern "C" fn(*mut c_void),
 ) -> Result<*mut OwnedSlot, SiftError> {
     unsafe {
         let slot = pg_alloc_cx(cx, size_of::<OwnedSlot>(), align_of::<OwnedSlot>(), false)?
             .cast::<OwnedSlot>();
-        *slot = OwnedSlot { ptr, drop_fn };
+        *slot = OwnedSlot {
+            ptr: ptr.cast(),
+            drop_fn,
+        };
         if let Err(e) = pg_mcxt_register(cx, owned_slot_cb, slot.cast()) {
-            drop_fn(ptr);
+            drop_fn(ptr.cast());
             return Err(e);
         }
         Ok(slot)
@@ -253,7 +270,7 @@ pub fn pg_list_len(list: *const PgList) -> Result<usize, SiftError> {
     Ok(pg_fields::length(list as *const _) as usize)
 }
 #[inline]
-pub fn pg_list_nth(list: *const PgList, idx: usize) -> Result<*mut c_void, SiftError> {
+pub fn pg_list_nth(list: *const PgList, idx: usize) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg_fields::nth(list as *const _, idx as i64))
 }
 #[inline]
@@ -274,7 +291,10 @@ pub fn pg_list_nth_oid(list: *const PgList, idx: usize) -> Result<u32, SiftError
     Ok(a.value0 as u32)
 }
 #[inline]
-pub fn pg_lappend(list: *mut PgList, elem: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn pg_lappend(
+    list: *mut PgList,
+    elem: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut a = ca::List::default();
     a.arg0 = list.cast();
     a.arg2 = elem;
@@ -282,7 +302,7 @@ pub fn pg_lappend(list: *mut PgList, elem: *mut c_void) -> Result<*mut c_void, S
     Ok(a.arg1)
 }
 #[inline]
-pub fn pg_lappend_int(list: *mut PgList, v: i32) -> Result<*mut c_void, SiftError> {
+pub fn pg_lappend_int(list: *mut PgList, v: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut a = ca::List::default();
     a.arg0 = list.cast();
     a.index0 = v;
@@ -291,7 +311,7 @@ pub fn pg_lappend_int(list: *mut PgList, v: i32) -> Result<*mut c_void, SiftErro
     Ok(a.arg1)
 }
 #[inline]
-pub fn pg_lappend_oid(list: *mut PgList, oid: u32) -> Result<*mut c_void, SiftError> {
+pub fn pg_lappend_oid(list: *mut PgList, oid: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut a = ca::List::default();
     a.arg0 = list.cast();
     a.oid1 = oid;
@@ -300,7 +320,10 @@ pub fn pg_lappend_oid(list: *mut PgList, oid: u32) -> Result<*mut c_void, SiftEr
     Ok(a.arg1)
 }
 #[inline]
-pub fn pg_list_make2(x: *mut c_void, y: *mut c_void) -> Result<*mut PgList, SiftError> {
+pub fn pg_list_make2(
+    x: *mut sift_abi::PgNode,
+    y: *mut sift_abi::PgNode,
+) -> Result<*mut PgList, SiftError> {
     let mut a = ca::List::default();
     a.index1 = 1;
     a.arg0 = x;
@@ -336,7 +359,10 @@ pub fn pg_list_free(list: *mut PgList) -> Result<(), SiftError> {
     Ok(())
 }
 #[inline]
-pub fn pg_bms_add(bms: *mut sift_abi::PgBitmapset, x: i32) -> Result<*mut c_void, SiftError> {
+pub fn pg_bms_add(
+    bms: *mut sift_abi::PgBitmapset,
+    x: i32,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut a = ca::List::default();
     a.arg0 = bms.cast();
     a.index0 = x;
@@ -367,7 +393,7 @@ pub fn pg_bms_next(bms: *const sift_abi::PgBitmapset, prev: i32) -> Result<i32, 
 }
 #[inline]
 pub fn pg_bms_subset(
-    sub: *const c_void,
+    sub: *const sift_abi::PgNode,
     sup: *const sift_abi::PgBitmapset,
 ) -> Result<bool, SiftError> {
     let mut a = ca::Members::default();
@@ -383,23 +409,25 @@ pub fn cstring_lossy(s: &str) -> CString {
         CString::new(s.replace('\0', " ")).unwrap_or_else(|_| CString::default())
     })
 }
-pub fn arm_state(state: *mut c_void) -> Result<(*mut c_void, *mut c_void), SiftError> {
+pub fn arm_state(
+    state: *mut sift_abi::PgNode,
+) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let s = snapshot::plan_state(state, false)?;
     Ok((s.outer, s.plan))
 }
-pub fn arm_scan(state: *mut c_void) -> Result<(u32, *mut c_void), SiftError> {
+pub fn arm_scan(state: *mut sift_abi::PgNode) -> Result<(u32, *mut sift_abi::PgNode), SiftError> {
     let s = snapshot::scan_state(state, ptr::null_mut())?;
     Ok((s.kind, s.child_or_index))
 }
-pub fn arm_tree(plan: *mut c_void) -> Result<(bool, *mut c_void), SiftError> {
+pub fn arm_tree(plan: *mut sift_abi::PgNode) -> Result<(bool, *mut sift_abi::PgNode), SiftError> {
     let s = snapshot::plan_tree(plan, ptr::null_mut())?;
     Ok((s.sort_or_gather, s.quals))
 }
-pub fn arm_details(plan: *mut c_void) -> Result<(u32, u32, bool), SiftError> {
+pub fn arm_details(plan: *mut sift_abi::PgNode) -> Result<(u32, u32, bool), SiftError> {
     let s = snapshot::plan_details(plan)?;
     Ok((s.kind, s.subtype, s.aggregate))
 }
-pub fn group_sort_ref(clause: *mut c_void) -> Result<u32, SiftError> {
+pub fn group_sort_ref(clause: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
     Ok(ca::Sortref {
         oid0: 3,
         arg1: clause,
@@ -408,27 +436,31 @@ pub fn group_sort_ref(clause: *mut c_void) -> Result<u32, SiftError> {
     .run()?
     .oid2)
 }
-pub fn scan_plan_qual(state: *mut c_void) -> Result<(*mut c_void, *mut c_void), SiftError> {
+pub fn scan_plan_qual(
+    state: *mut sift_abi::PgNode,
+) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let s = snapshot::scan_node(state)?;
     Ok((s.plan, s.arg6))
 }
 pub fn dimension_path(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    rel: *mut sift_abi::HostRel,
+) -> Result<*mut sift_abi::handles::Path, SiftError> {
+    let rel: *mut sift_abi::PgNode = rel.cast();
     Ok(ca::Paths {
         arg0: root.cast(),
         arg4: rel,
         ..Default::default()
     }
     .run()?
-    .arg2)
+    .arg2
+    .cast())
 }
 pub fn projection_context(
     expr_context: *mut sift_abi::PgExprContext,
-    slot: *mut c_void,
-    projection: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    slot: *mut sift_abi::PgNode,
+    projection: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(ca::Slot {
         arg1: expr_context.cast(),
         arg2: slot,

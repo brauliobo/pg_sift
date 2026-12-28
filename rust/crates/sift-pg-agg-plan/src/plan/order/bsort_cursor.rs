@@ -254,7 +254,7 @@ pub unsafe extern "C" fn sift_bsort_restore(s: *mut CSiftBlockSort) {
     sr.rpos = sr.rmark;
 }
 pub unsafe extern "C" fn sift_bsort_begin_raw(
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
     budget: u64,
     bound: i64,
     random_access: bool,
@@ -266,13 +266,13 @@ pub unsafe extern "C" fn sift_bsort_begin_raw(
     unsafe {
         pg_global::call(|eb| {
             super::bsort::sift_rs_bsort_begin_raw(super::bsort::SiftRsBsortBeginRawArgs {
-                parent,
+                parent: parent.cast(),
                 budget,
                 bound,
                 random_access,
                 parallel_safe,
                 cmp,
-                cmp_arg,
+                cmp_arg: cmp_arg.cast(),
                 out: &mut out,
                 err: eb,
             })
@@ -280,9 +280,10 @@ pub unsafe extern "C" fn sift_bsort_begin_raw(
     }
     out
 }
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_bsort_begin_tuple(
-    parent: *mut c_void,
-    desc: *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
+    desc: *mut sift_abi::PgTupleDesc,
     nkeys: c_int,
     attnos: *const i16,
     sortops: *const u32,
@@ -296,8 +297,8 @@ pub unsafe extern "C" fn sift_bsort_begin_tuple(
     unsafe {
         pg_global::call(|eb| {
             super::bsort::sift_rs_bsort_begin_tuple(super::bsort::SiftRsBsortBeginTupleArgs {
-                parent,
-                desc,
+                parent: parent.cast(),
+                desc: desc.cast(),
                 nkeys,
                 attnos,
                 sortops,
@@ -316,7 +317,7 @@ pub unsafe extern "C" fn sift_bsort_begin_tuple(
 pub unsafe extern "C" fn sift_bsort_put_raw(
     s: *mut CSiftBlockSort,
     k0: u64,
-    data: *const c_void,
+    data: *const u8,
     len: u32,
 ) {
     unsafe {

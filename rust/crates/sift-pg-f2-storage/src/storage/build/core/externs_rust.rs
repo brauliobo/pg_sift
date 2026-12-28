@@ -31,7 +31,7 @@ pub(crate) struct SiftR3BsStageBeginTryArgs<'a0, 'a1> {
     pub(crate) fileset: *mut c_void,
     pub(crate) slots: *mut c_void,
     pub(crate) shared_pool_used: *mut c_void,
-    pub(crate) stats: *mut c_void,
+    pub(crate) stats: *mut sift_abi::handles::SiftAggScanStats,
     pub(crate) out: &'a0 mut *mut c_void,
     pub(crate) err: &'a1 mut SiftErrBuf,
 }
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_r3_bs_col_stats_finish_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = crate::f2::storage::part::marks::sift_f2_col_stats_finish(
-            cs,
+            cs.cast(),
             nc,
             ptr::null(),
             ng,
@@ -356,7 +356,7 @@ pub(crate) unsafe fn sift_r3_bs_daymask_add_section_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_key_marks_begin_try(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -391,7 +391,7 @@ pub(crate) unsafe fn sift_r3_bs_key_marks_finish_try(
 pub(crate) unsafe fn sift_r3_bs_key_marks_sound_try(
     marks: *mut c_void,
     len: u64,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     ng: u32,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {

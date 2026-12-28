@@ -30,14 +30,14 @@ use crate::f2::storage::compact::xform::root_cache::{
 use crate::f2::storage::part::base::format_abi::CPartMove as CSiftPartMove;
 use crate::f2::storage::root::pg_prims::VacReadGuard;
 use crate::guard::opt_slice;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
+use core::mem::zeroed;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_compact::xform::{RootDirData, compute_prune_plan};
 use sift_f2_compact::xform_wire::OutIdxEntry;
 use sift_f2_wire::transform_log::SiftTransformDirEntry;
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 const _: () = assert!(core::mem::size_of::<CSiftPartMove>() == 40);
 #[inline]
 unsafe fn sift_part_move_tail(
@@ -80,7 +80,7 @@ fn free_raw_opt(p: *mut u8) {
     }
 }
 unsafe fn parse_raw_or_free(
-    raw: *mut c_void,
+    raw: *mut u8,
     len: u64,
     rv: *mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
@@ -114,7 +114,7 @@ unsafe fn read_part_root_view_try(
         if raw.is_null() {
             return Ok(false);
         }
-        parse_raw_or_free(raw, len, rv)
+        parse_raw_or_free(raw.cast(), len, rv)
     }
 }
 fn part_blocks_vec(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError> {
@@ -134,11 +134,11 @@ fn part_blocks_inner(
     keep: *const CSiftPart,
 ) -> Result<Option<Vec<CExtent>>, SiftError> {
     unsafe {
-        let mut rv: CSiftTransformRootView = FromZeros::new_zeroed();
+        let mut rv: CSiftTransformRootView = zeroed();
         if !(read_part_root_view_try(rel, part, &mut rv)?) {
             return Ok(None);
         }
-        let mut krv: CSiftTransformRootView = FromZeros::new_zeroed();
+        let mut krv: CSiftTransformRootView = zeroed();
         if let Err(e) = read_part_root_view_try(rel, keep, &mut krv) {
             sift_transform_root_free(&mut rv);
             return Err(e);
@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_rs_xform_part_blocks_full(
             pg_dup_slice(&all_ext)?
         };
         *out_ext = ext_ptr;
-        *out_n = all_ext.len() as i32;
+        *out_n = all_ext.len() as c_int;
         *ok_out = true;
         Ok(())
     }
@@ -207,8 +207,8 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
     if raw.is_null() {
         return Ok(());
     }
-    let mut rv: CSiftTransformRootView = FromZeros::new_zeroed();
-    if !unsafe { parse_raw_or_free(raw, len, &mut rv)? } {
+    let mut rv: CSiftTransformRootView = unsafe { zeroed() };
+    if !unsafe { parse_raw_or_free(raw.cast(), len, &mut rv)? } {
         return Ok(());
     }
     let dir = unsafe { opt_slice(rv.dir, rv.dir_hdr.ndir as usize) };
@@ -217,7 +217,7 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
             let mut ieb = SiftErrBuf::default();
             let st = unsafe { sift_host_check_interrupts(&mut ieb) };
             sift_pg_base::pg::error::check_status(st, &ieb)?;
-            let mut ev: CSiftTransformEventView = FromZeros::new_zeroed();
+            let mut ev: CSiftTransformEventView = unsafe { zeroed() };
             let mut ok = false;
             let st =
                 unsafe { sift_rs_xform_read_event_full(rel, de, true, &mut ev, &mut ok, &mut ieb) };
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
     unsafe {
         let mut meta_buf = [0u8; 512];
         let _ = read_meta_dir_try(rel, &mut meta_buf)?;
-        let mut rv: CSiftTransformRootView = FromZeros::new_zeroed();
+        let mut rv: CSiftTransformRootView = zeroed();
         if !(read_root_try(rel, &mut rv)?) || rv.dir_hdr.ndir == 0 {
             sift_transform_root_free(&mut rv);
             return Ok(());
@@ -333,7 +333,7 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
                     } else {
                         rel_ext.as_mut_ptr()
                     };
-                    let nrel = rel_ext.len() as i32;
+                    let nrel = rel_ext.len() as c_int;
                     pg_try_void(move || {
                         sift_f2s_commit_lineage_cas(rel, nr_p, or_p, re_p, nrel);
                     })
@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         *applied_out = false;
         let (mut moved, mut old_ref) = (false, CSiftManifestScopeRef::default());
         let mut new_ref = CSiftManifestScopeRef::default();
-        let mut mv: CSiftPartMove = FromZeros::new_zeroed();
+        let mut mv: CSiftPartMove = zeroed();
         let mut old_root_ext: Vec<CExtent> = Vec::new();
         let mut new_root_ext: Vec<CExtent> = Vec::new();
         let mut new_raw: *mut u8 = ptr::null_mut();
@@ -391,7 +391,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
             if let Some(oref) = find_lineage_ref_try(rel, meta_buf.as_ptr())? {
                 old_ref = oref;
                 let rp = open_part_try(rel, old_ref.header_blk, old_ref.meta_gen)?;
-                let mut rv: CSiftTransformRootView = FromZeros::new_zeroed();
+                let mut rv: CSiftTransformRootView = zeroed();
                 if read_part_root_view_try(rel, rp, &mut rv)? {
                     let move_res = (|| -> Result<(), SiftError> {
                         if slot < rv.dir_hdr.ndir {
@@ -470,7 +470,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         };
         let nr_p = &raw const new_ref;
         let or_p = &raw const old_ref;
-        let nrel_i = n_rel as i32;
+        let nrel_i = n_rel as c_int;
         let commit_res =
             pg_try(move || sift_f2c_manifest_commit_scope(rel, nr_p, or_p, rel_ext, nrel_i));
         if !rel_ext.is_null() {
@@ -495,8 +495,11 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
             if !new_root_ext.is_empty() {
                 let _ = sift_f2d_fsm_release_try(
                     rel,
-                    opt_slice(new_root_ext.as_ptr(), (new_root_ext.len() as i32) as usize),
-                    new_root_ext.len() as i32,
+                    opt_slice(
+                        new_root_ext.as_ptr(),
+                        (new_root_ext.len() as c_int) as usize,
+                    ),
+                    new_root_ext.len() as c_int,
                     &mut eb,
                 );
             }

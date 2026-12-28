@@ -20,7 +20,7 @@ use crate::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{size_of, zeroed};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -29,7 +29,6 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "testing")]
 static XFORM_ROOT_READS: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
@@ -51,7 +50,7 @@ use crate::storage::compact::runner::vac::pg_leaves::sift_f2v_meta_read;
 #[inline]
 unsafe fn sift_transform_find_lineage_ref(
     rel: *mut HostRel,
-    meta: *const c_void,
+    meta: *const sift_abi::handles::SiftColMetaPageData,
     out: *mut CSiftManifestScopeRef,
 ) -> bool {
     unsafe {
@@ -153,7 +152,7 @@ pub(crate) fn find_lineage_ref_try(
     meta_buf: *const u8,
 ) -> Result<Option<CSiftManifestScopeRef>, SiftError> {
     unsafe {
-        let mut sref: CSiftManifestScopeRef = FromZeros::new_zeroed();
+        let mut sref: CSiftManifestScopeRef = zeroed();
         let sp = &raw mut sref;
         let found = pg_try(move || sift_transform_find_lineage_ref(rel, meta_buf.cast(), sp))?;
         Ok(found.then_some(sref))
@@ -320,14 +319,14 @@ unsafe fn rcache_lookup_ref_inner(
     Ok(hit)
 }
 pub(crate) unsafe fn parse_root_bytes_try(
-    raw: *mut c_void,
+    raw: *mut u8,
     len: u64,
     out: *mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
     let (mut rc, mut ver) = (0, 0u16);
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
-        *out = FromZeros::new_zeroed();
+        *out = zeroed();
         sift_rs_xform_parse_root(raw.cast(), len, out, &mut rc, &mut ver, &mut eb)
     };
     sift_pg_base::pg::error::check_status(st, &eb)?;
@@ -444,7 +443,7 @@ pub(crate) struct RcacheInstallTryArgs {
     pub(crate) scope_dir_gen: u64,
     pub(crate) scope_dir_blk: u32,
     pub(crate) sref: *const CSiftManifestScopeRef,
-    pub(crate) raw: *const c_void,
+    pub(crate) raw: *const u8,
     pub(crate) raw_len: u64,
     pub(crate) root_ext: *const CExtent,
     pub(crate) nroot_ext: c_int,
@@ -511,7 +510,7 @@ pub(crate) unsafe fn read_root_try(
     out: *mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
     unsafe {
-        *out = FromZeros::new_zeroed();
+        *out = zeroed();
         let mut meta_buf = [0u8; 512];
         let (_, nscopes, dir_blk, dir_gen) = read_meta_dir_try(rel, &mut meta_buf)?;
         let (mut sref, mut found_ref) = (CSiftManifestScopeRef::default(), false);
@@ -543,7 +542,7 @@ pub(crate) unsafe fn read_root_try(
                 scope_dir_gen: dir_gen,
                 scope_dir_blk: dir_blk,
                 sref: &sref,
-                raw,
+                raw: raw.cast(),
                 raw_len: len,
                 root_ext: ext,
                 nroot_ext: next,
@@ -554,7 +553,7 @@ pub(crate) unsafe fn read_root_try(
 }
 pub unsafe fn sift_transform_root_pin_release(cache_pin: *mut c_void) {
     unsafe {
-        let id = sift_xform_pg_take_pin_id(cache_pin);
+        let id = sift_xform_pg_take_pin_id(cache_pin.cast());
         if id == 0 {
             return;
         }
@@ -594,6 +593,6 @@ pub unsafe extern "C" fn sift_transform_root_free(v: *mut CSiftTransformRootView
         if !(*v).backing.is_null() {
             pg_free((*v).backing);
         }
-        *v = FromZeros::new_zeroed();
+        *v = zeroed();
     }
 }

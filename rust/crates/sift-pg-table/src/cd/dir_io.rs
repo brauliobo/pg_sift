@@ -9,8 +9,7 @@ use crate::cd::dir_cov_pg::{
     sift_r3_cdd_page_payload_cap, sift_r3_cdd_read_page_try, sift_rs_decode_cd_page_prev_xids,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
-use crate::common::pg_alloc_in;
-use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_CDPG_LEAVES};
+use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_CDPG_LEAVES, pg_alloc_in};
 use crate::leaf::cd_disk::{cdio_append_in_place_try, cdio_dir_newest_data_try};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -62,7 +61,7 @@ pub unsafe fn sift_rs_col_delta_disk_append_in_place(
         }
         let data_head = if indexed {
             let mut blk = INVALID_BLOCK_NUMBER;
-            cdio_dir_newest_data_try(d, a.delta_head_blkno, &mut blk)?;
+            cdio_dir_newest_data_try(d.cast(), a.delta_head_blkno, &mut blk)?;
             blk
         } else {
             a.delta_head_blkno
@@ -73,7 +72,7 @@ pub unsafe fn sift_rs_col_delta_disk_append_in_place(
             INVALID_BLOCK_NUMBER
         };
         let mut ok = false;
-        cdio_append_in_place_try(d, data_head, dir_head, b_ptr, next, true, &mut ok)?;
+        cdio_append_in_place_try(d.cast(), data_head, dir_head, b_ptr, next, true, &mut ok)?;
         *out_ok = ok;
         Ok(())
     }

@@ -30,6 +30,7 @@ use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::handles::SiftUncommittedGuard;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::compact_exec::{
     AdoptDelRec, collect_set_bit_rows, keep_meanwhile_entry, keep_unsettled_entry,
@@ -75,15 +76,8 @@ struct AdoptionSlot {
     ngranules: u32,
 }
 use crate::storage::compact::runner::rust_deps::sift_part_open_desc;
-unsafe extern "C" {
-    fn sift_dv_write_streams(
-        rel: *mut HostRel,
-        part_id: u32,
-        streams: *const CSiftDvStream,
-        descs: *mut *mut CSiftPartDesc,
-        n: c_int,
-        guard: *mut c_void,
-    );
+sift_pg_base::pg_extern! {
+    fn sift_dv_write_streams(rel: *mut HostRel, part_id: u32, streams: *const CSiftDvStream, descs: *mut *mut CSiftPartDesc, n: c_int, guard: *mut SiftUncommittedGuard);
 }
 #[cfg(feature = "testing")]
 use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts;
@@ -93,7 +87,7 @@ pub unsafe fn sift_part_granule_dir(
     rel: *mut HostRel,
     part: *const CSiftPart,
 ) -> *mut CGranuleDesc {
-    (unsafe { crate::host::sift_part_granule_dir(rel.cast(), part) }).cast()
+    (unsafe { crate::host::sift_part_granule_dir(rel, part) }).cast()
 }
 #[inline]
 unsafe fn sift_part_read_tids(
@@ -102,7 +96,7 @@ unsafe fn sift_part_read_tids(
     dir: *const CGranuleDesc,
     g: u32,
 ) -> *mut u64 {
-    unsafe { crate::host::sift_part_read_tids(rel.cast(), part.cast(), dir.cast(), g) }
+    unsafe { crate::host::sift_part_read_tids(rel, part.cast(), dir.cast(), g) }
 }
 use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_adopt_limit;
 #[cfg(feature = "testing")]

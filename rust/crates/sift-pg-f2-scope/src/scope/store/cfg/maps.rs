@@ -20,7 +20,10 @@ pub(crate) unsafe fn sift_f2s_ring_kind(d: *const c_void) -> i32 {
 pub(crate) unsafe fn sift_f2s_measure_leaf(d: *const c_void) -> bool {
     unsafe { sift_f2b_hook_cfg_measure_leaf(d.cast()) }
 }
-pub(crate) unsafe fn sift_f2s_key_order_leaf(store: *const c_void, leaf: i32) -> bool {
+pub(crate) unsafe fn sift_f2s_key_order_leaf(
+    store: *const sift_abi::handles::SiftF2Store,
+    leaf: i32,
+) -> bool {
     unsafe { sift_f2b_hook_cfg_key_order_leaf(store.cast(), leaf) }
 }
 pub(crate) use crate::scope::store::cfg::rt::{
@@ -54,7 +57,11 @@ pub(crate) use crate::scope::store::mm_rt::{
     sift_f2b_hook_mm_possible as sift_f2s_maps_possible,
     sift_f2b_hook_mm_reads as sift_f2s_map_reads,
 };
-pub(crate) unsafe fn sift_f2s_maps_bind_from(cfg: *mut c_void, store: *const c_void, from: i32) {
+pub(crate) unsafe fn sift_f2s_maps_bind_from(
+    cfg: *mut c_void,
+    store: *const sift_abi::handles::SiftF2Store,
+    from: i32,
+) {
     unsafe { sift_f2b_hook_mm_bind_from(cfg.cast(), store.cast(), from) };
 }
 pub(crate) use crate::scope::store::mm_rt::sift_f2b_hook_mm_bind as sift_f2s_bind_maps;

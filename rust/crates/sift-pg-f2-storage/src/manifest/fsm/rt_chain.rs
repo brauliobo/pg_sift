@@ -19,7 +19,7 @@ use crate::f2::manifest::pg_io::{
     GENERIC_XLOG_FULL_IMAGE, PgBuf, SIFT_FSM_BLKNO, XLOG_PAGE_LIMIT, rel_nblocks,
     sift_f2_pg_buf_blkno, sift_f2_pg_xlog_register_try,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -48,7 +48,7 @@ fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
 unsafe fn repalloc_cur(ptr_in: *mut u8, bytes: usize) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     let sz = bytes.max(1);
-    let p = unsafe { sift_host_realloc(ptr_in.cast::<c_void>(), ptr::null_mut(), sz, &mut eb) };
+    let p = unsafe { sift_host_realloc(ptr_in.cast(), ptr::null_mut(), sz, &mut eb) };
     if p.is_null() {
         return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
     }

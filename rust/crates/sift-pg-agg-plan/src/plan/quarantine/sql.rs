@@ -129,7 +129,7 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
     live_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_quar_publish(sift_quar_table());
+        sift_quar_publish(sift_quar_table().cast());
         let q = sift_quar_table();
         let mut foreign = vec![CQuarEntry::default(); QUAR_ENTRIES];
         let mut spill = [CQuarKey::default(); QUAR_SPILL];
@@ -139,7 +139,7 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
          -> (usize, usize, usize) {
             let (mut nf, mut ns) = (0i32, 0i32);
             let n = if !q.is_null() {
-                with_shm_lock(q, false, |v| {
+                with_shm_lock(q.cast(), false, |v| {
                     sift_rs_quar_collect_rows(SiftRsQuarCollectRowsArgs {
                         v,
                         local: ptr::null(),
@@ -209,7 +209,7 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
             let mut reaped = false;
             let has_xid = quar_host_has_top_xid();
             if !gone.is_empty() && !has_xid {
-                sift_quar_reap(q, gone.as_ptr(), gone.len() as i32);
+                sift_quar_reap(q.cast(), gone.as_ptr(), gone.len() as i32);
                 reaped = true;
             }
             Ok((live, reaped))
@@ -218,14 +218,14 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
         let (mut live, reaped) = reap_once(copy_out, n, nf, &foreign, ns, &spill)?;
         let overflowed = if !q.is_null() {
             let mut v = shm_view_zero();
-            quar_host_view(q, &mut v);
+            quar_host_view(q.cast(), &mut v);
             (*v.overflowed.cast::<AtomicU32>()).load(Ordering::Relaxed)
         } else {
             0
         };
         let has_xid = quar_host_has_top_xid();
         if should_retry_rows_after_reap(!q.is_null(), reaped, has_xid, overflowed) {
-            sift_quar_publish(q);
+            sift_quar_publish(q.cast());
             let (n2, nf2, ns2) = collect_once(copy_out, &mut foreign, &mut spill);
             let (live2, _) = reap_once(copy_out, n2, nf2, &foreign, ns2, &spill)?;
             live = live2;

@@ -1,5 +1,4 @@
-use crate::abi::vec::CSiftGranuleDict;
-use crate::abi::vec::{CSiftBatchSel, SVEC_F64, SVEC_I32, SVEC_I64};
+use crate::abi::vec::{CSiftBatchSel, CSiftGranuleDict, SVEC_F64, SVEC_I32, SVEC_I64};
 use crate::common::aggk;
 use crate::consts::{FLOAT4OID, INT2OID};
 use crate::leaf::sift_r3_rows_text_worst_bytes;
@@ -91,7 +90,7 @@ pub unsafe fn simd_filter_key0(
             }
             if lo <= hi {
                 ((*sift_colk).range[SIFT_COLW_32])(
-                    k0.data,
+                    k0.data.cast(),
                     u32::from(bs.n_raw),
                     u64::from(lo),
                     u64::from(hi - lo),

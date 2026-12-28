@@ -19,7 +19,9 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     sift_rs_du64_drop: crate::agg::plan::group::distinct_u64::sift_rs_du64_drop,
     sift_rs_du64_iter_next: crate::agg::plan::group::distinct_u64::sift_rs_du64_iter_next,
     #[cfg(feature = "host-pg")]
-    group_group_hash: crate::agg::plan::group::driver::group_group_hash,
+    group_group_hash: |a0, a1, a2, a3| unsafe {
+        crate::agg::plan::group::driver::group_group_hash(a0, a1.cast(), a2, a3)
+    },
     #[cfg(feature = "host-pg")]
     nan_mask: crate::agg::plan::group::driver::nan_mask,
     #[cfg(feature = "host-pg")]
@@ -41,7 +43,9 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     sift_rs_du64g_pairs_prepare: crate::agg::plan::group::du64_grouped::sift_rs_du64g_pairs_prepare,
     sift_rs_du64g_set_budget: crate::agg::plan::group::du64_grouped::sift_rs_du64g_set_budget,
     #[cfg(feature = "host-pg")]
-    sift_genkey_bytes: crate::agg::plan::group::generic_keys::sift_genkey_bytes,
+    sift_genkey_bytes: |a0| unsafe {
+        crate::agg::plan::group::generic_keys::sift_genkey_bytes(a0.cast())
+    },
     #[cfg(feature = "host-pg")]
     sift_agg_genkeys_bytes: |a0| unsafe {
         crate::agg::plan::group::genkeys::sift_agg_genkeys_bytes(a0.cast())
@@ -97,7 +101,9 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_group_next: crate::agg::plan::group::node::sift_agg_group_next,
     #[cfg(feature = "host-pg")]
-    sift_agg_group_scan_sink: crate::agg::plan::group::node::sift_agg_group_scan_sink,
+    sift_agg_group_scan_sink: |a0, a1, a2| unsafe {
+        crate::agg::plan::group::node::sift_agg_group_scan_sink(a0, a1, a2.cast())
+    },
     #[cfg(feature = "host-pg")]
     sift_agg_group_update: crate::agg::plan::group::node::sift_agg_group_update,
     #[cfg(feature = "host-pg")]

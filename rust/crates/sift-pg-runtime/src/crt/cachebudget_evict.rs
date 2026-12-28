@@ -84,8 +84,8 @@ pub unsafe extern "C" fn sift_cache_register(kind: *const CCacheKind) {
     CACHE.with(|c| {
         let mut s = c.borrow_mut();
         let idx = s.nkinds;
-        if idx < SIFT_CACHE_MAX_KINDS {
-            s.kinds[idx] = kind;
+        if let Some(slot) = s.kinds.get_mut(idx) {
+            *slot = kind;
             s.nkinds += 1;
         }
     });

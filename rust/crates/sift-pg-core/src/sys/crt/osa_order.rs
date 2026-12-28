@@ -1,9 +1,8 @@
 use super::host_cb::{PgHost, PgOpCb};
 use core::ffi::{c_int, c_void};
-use sift_col_am::osa::{
-    ModeHost, ModeTable, OsaShipState, mode_canonical_f8, mode_type_countable,
-    osa_lerp as osa_lerp_impl, osa_prop as osa_prop_impl,
-};
+use sift_col_am::osa::osa_lerp as osa_lerp_impl;
+use sift_col_am::osa::osa_prop as osa_prop_impl;
+use sift_col_am::osa::{ModeHost, ModeTable, OsaShipState, mode_canonical_f8, mode_type_countable};
 use sift_host::SiftError;
 /* ---- 1. agg/osa/mode.c ---- */
 pub const OSA_MODE_HASH: u32 = 1;
@@ -58,15 +57,15 @@ pub fn osa_mode_canonical_f8(bits: u64) -> u64 {
     mode_canonical_f8(bits)
 }
 pub fn osa_mode_new_inner(mem_kb: c_int) -> *mut c_void {
-    Box::into_raw(Box::new(ModeTable::new(mem_kb))).cast::<c_void>()
+    Box::into_raw(Box::new(ModeTable::new(mem_kb))).cast()
 }
-pub unsafe fn osa_mode_drop_inner(ptr: *mut c_void) {
+pub unsafe fn osa_mode_drop_inner(ptr: *mut ModeTable) {
     if !ptr.is_null() {
-        let _ = unsafe { Box::from_raw(ptr.cast::<ModeTable>()) };
+        let _ = unsafe { Box::from_raw(ptr) };
     }
 }
 pub unsafe fn osa_mode_count_run(
-    tbl: *mut c_void,
+    tbl: *mut ModeTable,
     ctx: *mut c_void,
     cb: PgOpCb,
     sid: u32,
@@ -86,7 +85,7 @@ pub unsafe fn osa_mode_count_run(
     }
 }
 pub unsafe fn osa_mode_spill_run(
-    tbl: *mut c_void,
+    tbl: *mut ModeTable,
     ctx: *mut c_void,
     cb: PgOpCb,
 ) -> Result<(), SiftError> {
@@ -96,7 +95,7 @@ pub unsafe fn osa_mode_spill_run(
     t.spill(&mut host)
 }
 pub unsafe fn osa_mode_finish_run(
-    tbl: *mut c_void,
+    tbl: *mut ModeTable,
     ctx: *mut c_void,
     cb: PgOpCb,
     nsid: u32,
@@ -107,60 +106,56 @@ pub unsafe fn osa_mode_finish_run(
     t.finish(&mut host, nsid)
 }
 /* ---- 2. agg/osa/ship.c ---- */
-pub unsafe fn osa_ship_note_pair_inner(st: *mut c_void, sid: u32, need_tell_out: *mut bool) {
-    unsafe {
-        if let Some(s) = st.cast::<OsaShipState>().as_mut() {
-            let need = s.note_pair_start(sid);
-            if let Some(p) = need_tell_out.as_mut() {
-                *p = need;
-            }
+pub unsafe fn osa_ship_note_pair_inner(st: *mut OsaShipState, sid: u32, need_tell_out: *mut bool) {
+    if let Some(s) = unsafe { st.as_mut() } {
+        let need = s.note_pair_start(sid);
+        if let Some(p) = unsafe { need_tell_out.as_mut() } {
+            *p = need;
         }
     }
 }
 pub unsafe fn osa_ship_pos_get_inner(
-    st: *const c_void,
+    st: *const OsaShipState,
     sid: u32,
     file_out: *mut c_int,
     off_out: *mut i64,
     left_out: *mut u64,
 ) -> bool {
+    let Some(s) = (unsafe { st.as_ref() }) else {
+        return false;
+    };
+    let (file, off, left) = s.get_pos(sid);
     unsafe {
-        let Some(s) = st.cast::<OsaShipState>().as_ref() else {
-            return false;
-        };
-        let (file, off, left) = s.get_pos(sid);
-        {
-            if let Some(p) = file_out.as_mut() {
-                *p = file;
-            }
-            if let Some(p) = off_out.as_mut() {
-                *p = off;
-            }
-            if let Some(p) = left_out.as_mut() {
-                *p = left;
-            }
+        if let Some(p) = file_out.as_mut() {
+            *p = file;
         }
-        left > 0
+        if let Some(p) = off_out.as_mut() {
+            *p = off;
+        }
+        if let Some(p) = left_out.as_mut() {
+            *p = left;
+        }
     }
+    left > 0
 }
 pub unsafe fn osa_ship_pos_set_inner(
-    st: *mut c_void,
+    st: *mut OsaShipState,
     sid: u32,
     file: c_int,
     off: i64,
     left: u64,
     update_left: bool,
 ) {
-    if let Some(s) = unsafe { st.cast::<OsaShipState>().as_mut() } {
+    if let Some(s) = unsafe { st.as_mut() } {
         s.set_pos(sid, file, off, update_left.then_some(left));
     }
 }
 pub fn osa_ship_new_inner(nsid: u32) -> *mut c_void {
-    Box::into_raw(Box::new(OsaShipState::new(nsid))).cast::<c_void>()
+    Box::into_raw(Box::new(OsaShipState::new(nsid))).cast()
 }
-pub unsafe fn osa_ship_drop_inner(ptr: *mut c_void) {
+pub unsafe fn osa_ship_drop_inner(ptr: *mut OsaShipState) {
     if !ptr.is_null() {
-        let _ = unsafe { Box::from_raw(ptr.cast::<OsaShipState>()) };
+        let _ = unsafe { Box::from_raw(ptr) };
     }
 }
 pub unsafe fn osa_ship_take_hdr_inner(

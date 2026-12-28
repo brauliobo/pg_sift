@@ -31,8 +31,12 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                     a.b1 = !dict.is_null();
                     a.u0 = 0;
                     if !dict.is_null() && !a.b0 {
-                        let dc =
-                            sift_dict_pred_prepare(a.p1, (*dict).n, (*dict).off, (*dict).bytes);
+                        let dc = sift_dict_pred_prepare(
+                            a.p1.cast(),
+                            (*dict).n,
+                            (*dict).off,
+                            (*dict).bytes,
+                        );
                         cf.part = dc.cast();
                         let dcr = &*dc.cast::<CSiftDictPredCache>();
                         a.u0 = u64::from(dcr.n_matches) + u64::from(dcr.n_maybe);
@@ -82,7 +86,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                         col_def.cast(),
                         a.p2.cast(),
                         cf.part.cast(),
-                        pset,
+                        pset.cast(),
                     )
                     .cast();
                 }
@@ -122,9 +126,11 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                             a.k,
                         )
                         .cast_mut()
+                        .cast()
                     } else if a.k == -1 {
                         crate::f2::storage::l0::gbuf::gbuf::sift_f2_pin_tidx(a.rel, a.pin.cast())
                             .cast_mut()
+                            .cast()
                     } else {
                         crate::f2::storage::l0::gbuf::dv::sift_f2_pin_dv_granule(
                             a.rel,
@@ -258,9 +264,9 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                     a.n = crate::f2::storage::part::prune::sift_f2_granule_spans(
                         a.rel,
                         (*a.pin).part,
-                        a.f,
+                        a.f.cast(),
                         info.keys_ptr.cast(),
-                        info.keyplan_ptr,
+                        info.keyplan_ptr.cast(),
                         a.p0.cast(),
                         cur_cx,
                     );
@@ -294,7 +300,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                         a.desc.cast(),
                         (*a.e).part_id as u32,
                     );
-                    a.pin = sift_f2_pin_hold(pin).cast();
+                    a.pin = sift_f2_pin_hold(pin.cast()).cast();
                 }
                 28 => {
                     let f = &*a.f.cast::<CSiftF2Rel>();
@@ -368,14 +374,10 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                 }
                 35 => {
                     let info = CScanPgInfo::load(a.s);
-                    let mut mop = CScanOp {
-                        s: a.s,
-                        p0: a.p0,
-                        ..Default::default()
-                    };
+                    let mut mop = sift_pg_base::req!(CScanOp; s: a.s, p0: a.p0);
                     sift_scan_pg_misc_cb_c(4, &mut mop);
                     a.b0 = crate::f2::storage::l0::uniq::api::sift_f2_unique_lookup(
-                        a.p0,
+                        a.p0.cast(),
                         info.cx,
                         a.p1.cast(),
                     );
@@ -389,13 +391,14 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                 }
                 37 => {
                     let info = CScanPgInfo::load(a.s);
-                    a.p0 = crate::f2::manifest::mf::rt_tail::sift_plan_hydrated_get_matching(
+                    a.p0 = (crate::f2::manifest::mf::rt_tail::sift_plan_hydrated_get_matching(
                         a.rel,
                         info.cx,
-                        scan_part_match_cb as *const c_void,
+                        Some(scan_part_match_cb),
                         a.s,
                     )
-                    .cast_mut();
+                    .cast_mut())
+                    .cast();
                 }
                 40 => {
                     let views = a.p0.cast::<crate::f2::storage::abi::structs::CColView>();
@@ -628,8 +631,8 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                     );
                 }
                 57 => {
-                    let cb: *const c_void = if a.b0 {
-                        super::sparse_run::sift_rs_scan_group_load_leaves as *const c_void
+                    let cb = if a.b0 {
+                        super::sparse_run::sift_rs_scan_group_load_leaves as *const u8
                     } else {
                         ptr::null()
                     };
@@ -643,7 +646,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                         a.p2.cast(),
                         a.n,
                         a.cx,
-                        cb,
+                        cb.cast(),
                         a.p3,
                     );
                 }

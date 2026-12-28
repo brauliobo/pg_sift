@@ -62,7 +62,7 @@ pub struct CParWorker {
     pub parts: *mut c_void,
     pub heap: *mut HostRel,
     pub index: *mut HostRel,
-    pub info: *mut c_void,
+    pub info: *mut sift_abi::PgIndexInfo,
     pub snapshot: *mut HostSnap,
     pub _f56: u64,
     pub restored: bool,
@@ -148,7 +148,7 @@ unsafe fn range_out_of(sh: *mut CF2BuildShared) -> *mut CBuildRangeOut {
 }
 #[inline]
 pub unsafe fn sift_r3_par_barrier_join(member: &mut CParMember, bar: *mut u8, pcxt: *mut c_void) {
-    unsafe { crate::host::sift_par_barrier_join(member, bar.cast(), pcxt) };
+    unsafe { crate::host::sift_par_barrier_join(member, bar.cast(), pcxt.cast()) };
 }
 #[inline]
 pub unsafe fn sift_r3_par_barrier_finish(member: &mut CParMember) {
@@ -226,7 +226,7 @@ unsafe fn leader_publish_codecs(
     leader: *mut HostF2Build,
     slots: *mut CStageWorkerSlot,
     dsa: *mut PgDsaArea,
-    pcxt: *mut c_void,
+    pcxt: *mut sift_abi::handles::ParallelContext,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let npart = sift_r3_par_pcxt_nworkers(pcxt) + 1;
@@ -290,7 +290,7 @@ unsafe fn leader_publish_codecs(
                     fz,
                     sift_r3_bs_dsa_get_address(dsa, fdp),
                     sh.fileset.as_mut_ptr(),
-                    pcxt,
+                    pcxt.cast(),
                     &mut eb,
                 ),
                 &eb,
@@ -315,7 +315,7 @@ unsafe fn worker_take_codecs(
         let mut sc = ptr::null_mut();
         sift_r3_shared_codecs_deserialize(
             &*sift_r3_f2_build_rel(bs).cast::<CF2Rel>(),
-            sift_r3_bs_dsa_get_address(dsa, sh.shared_codecs_dp),
+            sift_r3_bs_dsa_get_address(dsa, sh.shared_codecs_dp).cast(),
             sh.shared_codecs_len,
             &mut sc,
         )?;

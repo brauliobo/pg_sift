@@ -189,8 +189,8 @@ impl HeapVisibilityProbe {
             oldest,
             vm_heap_blocks,
             vm_nheap_blocks,
-            vm_ptr,
-            ordered,
+            vm_ptr: vm_ptr.cast(),
+            ordered: ordered.cast(),
             packed: Vec::new(),
             max_packed,
             entries: Vec::new(),
@@ -212,7 +212,7 @@ impl HeapVisibilityProbe {
     pub unsafe fn add(&mut self, tid: u64, part_slot: u16) -> Result<(), SiftError> {
         let packed = (tid << 16) | u64::from(part_slot);
         self.tids_offered += 1;
-        if !unsafe { sift_f2s3_hp_vm_contains(self.vm_ptr, (tid >> 16) as u32) } {
+        if !unsafe { sift_f2s3_hp_vm_contains(self.vm_ptr.cast(), (tid >> 16) as u32) } {
             self.tids_vm_skipped += 1;
             return Ok(());
         }
@@ -220,7 +220,7 @@ impl HeapVisibilityProbe {
         if !self.ordered.is_null() {
             let mut eb = SiftErrBuf::default();
             let val = (packed ^ (1u64 << 63)) as i64;
-            let st = unsafe { sift_f2s3_hp_tuplesort_put_try(self.ordered, val, &mut eb) };
+            let st = unsafe { sift_f2s3_hp_tuplesort_put_try(self.ordered.cast(), val, &mut eb) };
             sift_pg_base::pg::error::check_status(st, &eb)?;
         } else {
             if self.packed.capacity() < self.max_packed && self.packed.is_empty() {
@@ -305,10 +305,10 @@ impl HeapVisibilityProbe {
         struct HpStreamDrop(*mut c_void, *mut c_void);
         impl Drop for HpStreamDrop {
             fn drop(&mut self) {
-                unsafe { f2e_probe_close(self.0, self.1) };
+                unsafe { f2e_probe_close(self.0.cast(), self.1.cast()) };
             }
         }
-        let _sd = HpStreamDrop(rs_ptr, strategy);
+        let _sd = HpStreamDrop(rs_ptr.cast(), strategy.cast());
         let mut recs: Vec<(u32, u32, PendDelRecC)> = Vec::new();
         loop {
             recs.clear();
@@ -321,8 +321,8 @@ impl HeapVisibilityProbe {
                 f2e_probe_next(
                     self.heap,
                     &mut st_buf,
-                    rs_ptr,
-                    strategy,
+                    rs_ptr.cast(),
+                    strategy.cast(),
                     (&raw mut recs).cast(),
                     hp_push_rec_cb,
                     cur_bnd,
@@ -386,7 +386,7 @@ impl HeapVisibilityProbe {
         self.entries.clear();
         let mut eb = SiftErrBuf::default();
         if !self.ordered.is_null() {
-            let st = unsafe { sift_f2s3_hp_tuplesort_sort_try(self.ordered, &mut eb) };
+            let st = unsafe { sift_f2s3_hp_tuplesort_sort_try(self.ordered.cast(), &mut eb) };
             sift_pg_base::pg::error::check_status(st, &eb)?;
         } else {
             self.packed.sort_unstable();
@@ -402,7 +402,12 @@ impl HeapVisibilityProbe {
                     let mut has = false;
                     let mut val = 0i64;
                     let st = unsafe {
-                        sift_f2s3_hp_tuplesort_next_try(self.ordered, &mut has, &mut val, &mut eb)
+                        sift_f2s3_hp_tuplesort_next_try(
+                            self.ordered.cast(),
+                            &mut has,
+                            &mut val,
+                            &mut eb,
+                        )
                     };
                     sift_pg_base::pg::error::check_status(st, &eb)?;
                     if !has {
@@ -466,7 +471,7 @@ impl HeapVisibilityProbe {
             unsafe { sift_f2s3_hp_release_buf(vm_buf) };
         }
         if !self.ordered.is_null() {
-            let _ = unsafe { sift_f2s3_hp_tuplesort_reset_try(self.ordered, &mut eb) };
+            let _ = unsafe { sift_f2s3_hp_tuplesort_reset_try(self.ordered.cast(), &mut eb) };
         }
         self.packed.clear();
         self.ordered_pending = false;
@@ -480,8 +485,8 @@ impl HeapVisibilityProbe {
         let mut vm_pages = 0u64;
         unsafe {
             sift_f2s3_hp_end(
-                self.vm_ptr,
-                self.ordered,
+                self.vm_ptr.cast(),
+                self.ordered.cast(),
                 self.vm_pages_start,
                 self.heap_pages,
                 self.batches,
@@ -534,14 +539,8 @@ unsafe extern "C" {
         found: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn f2e_probe_close(stream: *mut c_void, strategy: *mut c_void);
-    fn f2e_probe_open(
-        heap: *mut sift_abi::HostRel,
-        state: *mut HpStreamStateC,
-        boundary: i32,
-        stream: *mut *mut c_void,
-        strategy: *mut *mut c_void,
-        carried: *mut i32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+}
+sift_pg_base::pg_extern! {
+    fn f2e_probe_close(stream: *mut sift_abi::HostReadStream, strategy: *mut sift_abi::handles::BufferAccessStrategyData);
+    fn f2e_probe_open(heap: *mut sift_abi::HostRel, state: *mut HpStreamStateC, boundary: i32, stream: *mut *mut sift_abi::HostReadStream, strategy: *mut *mut sift_abi::handles::BufferAccessStrategyData, carried: *mut i32, err: *mut SiftErrBuf) -> SiftStatus;
 }

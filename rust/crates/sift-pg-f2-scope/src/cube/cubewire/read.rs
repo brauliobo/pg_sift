@@ -297,8 +297,10 @@ pub(crate) unsafe fn scube_read_header_inner(
             return Ok(false);
         }
         let mut flags = 0u16;
-        let st = sift_f2a_bytes_read(s, off, 2, ptr::from_mut(&mut flags).cast::<c_void>(), err);
-        st.into_result()?;
+        let st = sift_f2a_bytes_read(s, off, 2, ptr::from_mut(&mut flags).cast(), err);
+        if !st.is_ok() {
+            return Err(st);
+        }
         if (flags & SIFT_SCUBE_COMPACT) != 0 {
             if (flags & !SIFT_SCUBE_KNOWN) != 0 || (flags & SIFT_SCUBE_LZ4) != 0 {
                 return Ok(false);
@@ -309,7 +311,7 @@ pub(crate) unsafe fn scube_read_header_inner(
                 s,
                 off,
                 take as u64,
-                hbuf.as_mut_ptr().cast::<c_void>(),
+                hbuf.as_mut_ptr().cast(),
                 err,
             ))?;
             let mut c = WireCurC::from_raw(hbuf.as_ptr().add(2).cast::<c_char>(), take - 2);
@@ -357,7 +359,7 @@ pub(crate) unsafe fn scube_read_header_inner(
                 s,
                 off,
                 u64::from(hsz),
-                ptr::from_mut(h).cast::<c_void>(),
+                ptr::from_mut(h).cast(),
                 err,
             ))?;
             *hdr_len = hsz;

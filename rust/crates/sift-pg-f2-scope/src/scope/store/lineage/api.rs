@@ -118,7 +118,7 @@ pub(crate) unsafe fn sift_f2s_dims_finalize(
     raw: *mut CSiftDimCand,
     nraw: u32,
     cfg: *mut c_void,
-    spec: *mut c_void,
+    spec: *mut sift_abi::handles::SiftAggSpec,
     plan: *mut CSiftScopeDimPlan,
 ) -> bool {
     let mut ret_val = false;
@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_f2s_dims_from_p1(
     codecs: *const c_void,
     cfg: *mut c_void,
     excl_leaf: i32,
-    spec: *mut c_void,
+    spec: *mut sift_abi::handles::SiftAggSpec,
     plan: *mut CSiftScopeDimPlan,
 ) -> bool {
     let mut ret_val = false;
@@ -141,10 +141,10 @@ pub(crate) unsafe fn sift_f2s_dims_from_p1(
             sift_rs_f2b_dims_from_p1(
                 crate::scope::store::dims::lin_rt::SiftF2bHookDimsFromP1RunArgs {
                     st_ptr: store,
-                    cd_ptr: codecs,
-                    cfg_ptr: cfg,
+                    cd_ptr: codecs.cast(),
+                    cfg_ptr: cfg.cast(),
                     excl_leaf,
-                    spec_ptr: spec,
+                    spec_ptr: spec.cast(),
                     plan,
                     ok_out: &mut ret_val,
                     err: eb,
@@ -157,32 +157,32 @@ pub(crate) unsafe fn sift_f2s_dims_from_p1(
 pub(crate) unsafe fn sift_f2s_dims_hold(
     p: *mut c_void,
     cfg: *const c_void,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
 ) -> bool {
     let mut ret_val = false;
     unsafe {
         let rel = crate::scope::store::parts_rel(p.cast());
         crate::pg_status(rel.cast(), |eb| {
-            sift_rs_f2b_dims_hold(p, cfg.cast(), spec.cast(), &mut ret_val, eb)
+            sift_rs_f2b_dims_hold(p.cast(), cfg.cast(), spec.cast(), &mut ret_val, eb)
         });
     }
     ret_val
 }
 pub(crate) unsafe fn sift_f2s_dims_layout(
-    store: *const c_void,
+    store: *const sift_abi::handles::SiftF2Store,
     meta: *const c_void,
     out: *mut c_void,
 ) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_dims_layout(store.cast(), meta, out.cast(), eb)
+            sift_rs_f2b_dims_layout(store.cast(), meta.cast(), out.cast(), eb)
         });
     }
 }
 pub(crate) unsafe fn sift_f2s_handoff_rewrite_ent_route(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     old_sec: *const CSiftScopeSection,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
 ) {
     unsafe {
         pg_global::result(|| sift_rs_f2b_handoff_rewrite_ent_route(out, old_sec, plan));
@@ -191,17 +191,17 @@ pub(crate) unsafe fn sift_f2s_handoff_rewrite_ent_route(
 pub(crate) unsafe fn sift_f2s_handoff_rewrite_mpost(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     old: *const c_void,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
 ) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_handoff_rewrite_mpost(out, old, plan, eb)
+            sift_rs_f2b_handoff_rewrite_mpost(out, old.cast(), plan.cast(), eb)
         });
     }
 }
 pub(crate) unsafe fn sift_f2s_handoff_build_object(
     old: *const c_void,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     summary: *const c_void,
     sw: *mut crate::cube::abi::SiftScopeWriteC,
     new_hdr_out: *mut c_void,
@@ -210,11 +210,11 @@ pub(crate) unsafe fn sift_f2s_handoff_build_object(
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_handoff_build_object(
-                old,
-                plan,
-                summary,
+                old.cast(),
+                plan.cast(),
+                summary.cast(),
                 sw,
-                new_hdr_out,
+                new_hdr_out.cast(),
                 need_rewrite_out,
                 eb,
             )
@@ -230,7 +230,7 @@ pub(crate) unsafe fn sift_f2s_validate_one(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
-    base: *const c_void,
+    base: *const u8,
     mr: *const c_void,
     snap: *mut sift_abi::HostSnap,
 ) -> CSiftManifestScopeRef {
@@ -242,7 +242,7 @@ pub(crate) unsafe fn sift_f2s_validate_one(
                     heap,
                     rel,
                     store,
-                    base_ptr: base,
+                    base_ptr: base.cast(),
                     mr,
                     snap,
                     ref_out: &raw mut ret_val,
@@ -348,7 +348,7 @@ pub unsafe fn sift_f2s_lineage_attach_run(
                     ad: aborted_dropped,
                     fd: folded_deltas,
                     fb: fold_buf,
-                    pr: prep,
+                    pr: prep.cast(),
                     ed: edit,
                     re: rel_ext,
                     nr: nrel,
@@ -389,14 +389,14 @@ pub(crate) unsafe fn sift_f2s_lineage_retired_lossless(
     }
     ret_val
 }
-pub unsafe fn sift_f2s_scope_dependents(rel: *mut sift_abi::HostRel) -> *mut c_void {
+pub unsafe fn sift_f2s_scope_dependents(rel: *mut sift_abi::HostRel) -> *mut sift_abi::PgList {
     let mut ret_val = ptr::null_mut();
     unsafe {
         crate::pg_status(rel, |eb| {
             sift_rs_f2b_scope_dependents(rel, &mut ret_val, eb)
         });
     }
-    ret_val
+    ret_val.cast()
 }
 pub(crate) unsafe fn sift_f2s_foreach_summary(
     rel: *mut sift_abi::HostRel,
@@ -443,7 +443,7 @@ pub(crate) unsafe fn sift_f2s_lazy_slot_load(
 }
 pub(crate) struct SiftF2sCheckpointDiffArgs {
     pub(crate) heap: *mut sift_abi::HostRel,
-    pub(crate) owner: *mut c_void,
+    pub(crate) owner: *mut sift_abi::HostRel,
     pub(crate) cfg: *const c_void,
     pub(crate) snap: *mut sift_abi::HostSnap,
     pub(crate) old: *const c_void,
@@ -469,13 +469,13 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff(
             sift_rs_f2b_checkpoint_diff(
                 crate::scope::store::ckpt_diff_rt::SiftF2bHookCheckpointDiffRunArgs {
                     h: heap.cast(),
-                    ow: owner,
-                    cfg_ptr: cfg,
+                    ow: owner.cast(),
+                    cfg_ptr: cfg.cast(),
                     sn: snap,
-                    old_ptr: old,
+                    old_ptr: old.cast(),
                     wr: write,
                     lim: limit,
-                    out_ptr: out,
+                    out_ptr: out.cast(),
                     ok_out: &mut ret_val,
                     err: eb,
                 },
@@ -525,9 +525,9 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff_pairs(
                     st_ptr: storage.cast(),
                     h: heap.cast(),
                     store,
-                    cfg_ptr: cfg,
+                    cfg_ptr: cfg.cast(),
                     sn: snap,
-                    old_ptr: old,
+                    old_ptr: old.cast(),
                     rb_ptr: rb.cast(),
                     lr: live_rows,
                     rs_steps: rebuild_steps,

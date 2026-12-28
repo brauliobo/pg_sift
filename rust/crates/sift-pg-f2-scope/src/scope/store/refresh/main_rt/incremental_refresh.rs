@@ -224,7 +224,7 @@ pub(crate) unsafe fn refresh_incremental(
             if can_restamp
                 && refresh_restamp_only(RefreshRestampOnlyArgs {
                     storage,
-                    owner,
+                    owner: owner.cast(),
                     ord,
                     old: &*old,
                     fresh_stamps: &fresh_stamps,
@@ -500,7 +500,7 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
             held,
         );
         if res == SIFT_SCOPE_REFRESH_REBUILD {
-            sift_pg_w6b_log_refresh_fallback(storage.summaries, fallback_reason);
+            sift_pg_w6b_log_refresh_fallback(storage.summaries.cast(), fallback_reason);
         }
         res
     }

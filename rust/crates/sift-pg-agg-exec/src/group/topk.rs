@@ -1,7 +1,6 @@
 use crate::abi::pg_leaves::{c_try, check_interrupts};
 use crate::abi::spec::SIFT_AGG_MAX_TOPK_ITEMS;
-use crate::abi::vec::PG_MAX_ALLOC_SIZE;
-use crate::abi::vec::{allocate, resize};
+use crate::abi::vec::{PG_MAX_ALLOC_SIZE, allocate, resize};
 use crate::c::sift_host_free;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -28,10 +27,10 @@ pub struct CSiftGTopK {
     natts: i32,
     items: [CSiftAggTopKItem; SIFT_AGG_MAX_TOPK_ITEMS],
     ssup: *mut c_void,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     rows: *mut TopRow,
     vbytes: usize,
-    sort: *mut c_void,
+    sort: *mut sift_abi::handles::Tuplesortstate,
     ties: bool,
     tie: *mut TopRow,
     ntie: u32,
@@ -92,7 +91,7 @@ fn rows_cmp(t: &CSiftGTopK, a: &TopRow, b: &TopRow) -> Result<i32, SiftError> {
         let c = t.items[i as usize].pos as usize;
         let r = unsafe {
             sift_r3_gtopk_cmp_item(
-                t.ssup,
+                t.ssup.cast(),
                 i,
                 *a.values.add(c),
                 *a.isnull.add(c),
@@ -277,11 +276,12 @@ unsafe fn ties_put(
 }
 fn spill(t: &mut CSiftGTopK) -> Result<(), SiftError> {
     unsafe {
-        (t.sort, t.in_slot, t.out_slot) =
-            sift_r3_gtopk_sort_begin(t.cx, t.desc, t.nitems, t.items.as_ptr(), t.k, t.ties)?;
+        let (s, ins, outs) =
+            sift_r3_gtopk_sort_begin(t.cx, t.desc.cast(), t.nitems, t.items.as_ptr(), t.k, t.ties)?;
+        (t.sort, t.in_slot, t.out_slot) = (s, ins.cast(), outs.cast());
         let put_to_sort = |t: &mut CSiftGTopK, r: TopRow| -> Result<(), SiftError> {
             check_interrupts()?;
-            sift_r3_gtopk_sort_put(t.sort, t.in_slot, t.natts, r.values, r.isnull)?;
+            sift_r3_gtopk_sort_put(t.sort, t.in_slot.cast(), t.natts, r.values, r.isnull)?;
             t.sorted += 1;
             Ok(())
         };
@@ -310,7 +310,7 @@ fn spill(t: &mut CSiftGTopK) -> Result<(), SiftError> {
 pub unsafe fn sift_rs_gtopk_new(
     cx: *mut HostMemCtx,
     k: u32,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     nitems: i32,
     items: *const CSiftAggTopKItem,
     ties: bool,
@@ -326,10 +326,11 @@ pub unsafe fn sift_rs_gtopk_new(
         t.cx = cx;
         t.k = k;
         t.ties = ties;
-        t.desc = desc;
+        t.desc = desc.cast();
         t.nitems = nitems;
         ptr::copy_nonoverlapping(items, t.items.as_mut_ptr(), nitems as usize);
-        (t.natts, t.ssup) = sift_r3_gtopk_init_pg(cx, desc, nitems, items)?;
+        let (na, ss) = sift_r3_gtopk_init_pg(cx, desc, nitems, items)?;
+        (t.natts, t.ssup) = (na, ss.cast());
         let init_cap = (k.min(1024) as usize) * size_of::<TopRow>();
         let rows = allocate(cx, init_cap, 8, false)?;
         t.rows = rows.cast();
@@ -348,7 +349,7 @@ pub(crate) fn wants_candidate(
         let (v, null) = value(pos)?;
         let cmp = unsafe {
             sift_r3_gtopk_cmp_item(
-                t.ssup,
+                t.ssup.cast(),
                 i,
                 v,
                 null,
@@ -377,8 +378,14 @@ unsafe fn gtopk_wants_with(
             let c = t.items[i as usize].pos as usize;
             let mut cmp = 0i32;
             crate::try_status!({
-                let ord = sift_r3_gtopk_ssup_at(t.ssup, i);
-                cmp_col(i, *worst.values.add(c), *worst.isnull.add(c), ord, &mut cmp)
+                let ord = sift_r3_gtopk_ssup_at(t.ssup.cast(), i);
+                cmp_col(
+                    i,
+                    *worst.values.add(c),
+                    *worst.isnull.add(c),
+                    ord.cast(),
+                    &mut cmp,
+                )
             });
             if cmp != 0 {
                 *wants_out = cmp < 0;
@@ -397,15 +404,17 @@ pub unsafe fn sift_rs_gtopk_wants_compare(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        gtopk_wants_with(t_ptr, wants_out, |i, val, isnull, ord, cmp| {
+        let ctx = ctx.cast();
+        gtopk_wants_with(t_ptr, wants_out, |i, worst, worst_null, ord, cmp_out| {
+            let order = ord.cast();
             sift_r3_gtopk_call_compare(SiftR3GtopkCallCompareArgs {
                 compare,
                 ctx,
                 i,
-                worst: val,
-                worst_null: isnull,
-                order: ord,
-                cmp_out: cmp,
+                worst,
+                worst_null,
+                order,
+                cmp_out,
                 err,
             })
         })
@@ -419,15 +428,15 @@ pub unsafe fn sift_rs_gtopk_wants(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        gtopk_wants_with(t_ptr, wants_out, |i, val, isnull, ord, cmp| {
+        gtopk_wants_with(t_ptr, wants_out, |i, worst, worst_null, ord, cmp_out| {
             sift_r3_gtopk_call_value_cmp(SiftR3GtopkCallValueCmpArgs {
                 value,
-                ctx,
+                ctx: ctx.cast(),
                 i,
-                worst: val,
-                worst_null: isnull,
-                order: ord,
-                cmp_out: cmp,
+                worst,
+                worst_null,
+                order: ord.cast(),
+                cmp_out,
                 err,
             })
         })
@@ -461,7 +470,7 @@ pub unsafe fn sift_rs_gtopk_put(
             spill(t)?;
         }
         if !t.sort.is_null() {
-            let st = sift_r3_gtopk_sort_put(t.sort, t.in_slot, t.natts, values, isnull);
+            let st = sift_r3_gtopk_sort_put(t.sort, t.in_slot.cast(), t.natts, values, isnull);
             if st.is_ok() {
                 t.sorted += 1;
             }
@@ -492,7 +501,7 @@ pub unsafe fn sift_rs_gtopk_put(
 pub unsafe fn sift_rs_gtopk_finish(t: &mut CSiftGTopK) -> Result<(), SiftError> {
     unsafe {
         if !t.sort.is_null() {
-            return c_try(|| crate::shared::externs::tuplesort_performsort(t.sort));
+            return c_try(|| crate::shared::externs::tuplesort_performsort(t.sort.cast()));
         }
         let mut n = t.n as usize;
         while n > 1 {
@@ -550,7 +559,7 @@ pub unsafe fn sift_rs_gtopk_next(
             };
             return Ok(Some((r.values, r.isnull)));
         }
-        let (vals, nulls) = sift_r3_gtopk_sort_next(t.sort, t.out_slot)?;
+        let (vals, nulls) = sift_r3_gtopk_sort_next(t.sort, t.out_slot.cast())?;
         if t.ties && t.at == t.k {
             let total = sift_r3_gtopk_row_bytes(t.desc, vals, nulls)?;
             let mut bar = t.bar;
@@ -577,7 +586,7 @@ pub unsafe fn sift_gtopk_end(t: &mut CSiftGTopK) {
         if t.sort.is_null() {
             return;
         }
-        sift_r3_gtopk_sort_end(t.sort, t.in_slot, t.out_slot);
+        sift_r3_gtopk_sort_end(t.sort, t.in_slot.cast(), t.out_slot.cast());
         t.sort = ptr::null_mut();
     }
 }

@@ -1,9 +1,7 @@
 use core::ffi::{c_int, c_void};
+pub use sift_pg_agg_exec::abi::spec::{CSiftAggScanArm as ScanArm, CSiftHybridScan as HybridScan};
 pub use sift_pg_agg_exec::consts::SIFT_AGG_XFLAG_VATT;
-use sift_pg_agg_exec::{
-    abi::spec::{CSiftAggScanStats, CSiftAggSpec},
-    expr_str::CSiftAggCol,
-};
+use sift_pg_agg_exec::expr_str::CSiftAggCol;
 pub const ELEM_UNNEST: u32 = 0;
 pub const ELEM_PATH: u32 = 2;
 pub const ELEM_INT_ARRAY: u32 = 5;
@@ -16,34 +14,6 @@ pub const UNNEST_GROUPS: u32 = 2;
 pub const NO_GATHER: u32 = u32::MAX;
 pub const INNER_VARNO: u32 = u32::MAX;
 pub const DEFAULT_COLLATION: u32 = 100;
-#[repr(C)]
-#[derive(Debug)]
-pub struct HybridScan {
-    pub heap: *mut sift_abi::HostRel,
-    pub index: *mut sift_abi::HostRel,
-    pub snap: *mut sift_abi::HostSnap,
-    pub keys: *mut c_void,
-    pub nkeys: c_int,
-    pub ext_preds: *const c_void,
-    pub n_ext_preds: c_int,
-    pub leaves: *const c_int,
-    pub nleaves: c_int,
-    pub bridge: *const c_void,
-    pub granules_seen: *mut u64,
-    pub granules_skipped: *mut u64,
-    pub parts_skipped: *mut u64,
-    pub heap_decide: bool,
-    pub quals: *const c_void,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct ScanArm {
-    pub spec: *const CSiftAggSpec,
-    pub group: *mut c_void,
-    pub stats: *mut CSiftAggScanStats,
-    pub gate: *const c_void,
-    pub star: *mut c_void,
-}
 #[repr(C)]
 #[derive(Debug)]
 pub struct PathBound {

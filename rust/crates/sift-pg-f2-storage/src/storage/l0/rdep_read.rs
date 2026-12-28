@@ -168,7 +168,7 @@ unsafe fn decode_posting_raw(
         }
     }
 }
-pub unsafe fn sift_rdep_validate_header(data: *const c_void, len: u64) -> *const c_char {
+pub unsafe fn sift_rdep_validate_header(data: *const u8, len: u64) -> *const c_char {
     if data.is_null() {
         return c"the reverse dependency directory header is truncated".as_ptr();
     }
@@ -178,52 +178,50 @@ pub unsafe fn sift_rdep_validate_header(data: *const c_void, len: u64) -> *const
         Err(msg) => msg,
     }
 }
-pub unsafe fn sift_rdep_validate(data: *const c_void, len: u64) -> *const c_char {
-    unsafe {
-        if data.is_null() {
-            return c"the reverse dependency directory header is truncated".as_ptr();
-        }
-        let bytes = slice::from_raw_parts(data.cast::<u8>(), len as usize);
-        let h = match validate_header_slice(bytes) {
-            Ok(hdr) => hdr,
-            Err(msg) => return msg,
-        };
-        let key_base = &bytes[h.key_data_off as usize..h.post_data_off as usize];
-        let post_base = &bytes[h.post_data_off as usize..h.total_bytes as usize];
-        let entries_off = h.entries_off as usize;
-        let mut prev: Option<RdepEntry> = None;
-        for i in 0..h.nentries as usize {
-            let e = entry_at(bytes, entries_off, i);
-            if e.enc > SIFT_RDEP_ENC_BITMAP {
-                return c"a reverse dependency entry has an unknown encoding".as_ptr();
-            }
-            if e.key_len > 0
-                && !range_within(
-                    u64::from(e.key_off),
-                    u64::from(e.key_len),
-                    key_base.len() as u64,
-                )
-            {
-                return c"a reverse dependency canonical key lies outside the directory".as_ptr();
-            }
-            if !(decode_posting_raw(&e, post_base, None, ptr::null_mut())) {
-                return c"a reverse dependency posting is malformed".as_ptr();
-            }
-            if let Some(p) = prev {
-                let pk = &key_base[p.key_off as usize..p.key_off as usize + usize::from(p.key_len)];
-                let ek = &key_base[e.key_off as usize..e.key_off as usize + usize::from(e.key_len)];
-                let ord = cmp_rdep_tuple(
-                    (p.domain, p.binding_id, p.key_hash, p.key_len, pk),
-                    (e.domain, e.binding_id, e.key_hash, e.key_len, ek),
-                );
-                if ord != Ordering::Less {
-                    return c"the reverse dependency directory is not strictly sorted".as_ptr();
-                }
-            }
-            prev = Some(e);
-        }
-        ptr::null()
+pub unsafe fn sift_rdep_validate(data: *const u8, len: u64) -> *const c_char {
+    if data.is_null() {
+        return c"the reverse dependency directory header is truncated".as_ptr();
     }
+    let bytes = unsafe { slice::from_raw_parts(data.cast::<u8>(), len as usize) };
+    let h = match validate_header_slice(bytes) {
+        Ok(hdr) => hdr,
+        Err(msg) => return msg,
+    };
+    let key_base = &bytes[h.key_data_off as usize..h.post_data_off as usize];
+    let post_base = &bytes[h.post_data_off as usize..h.total_bytes as usize];
+    let entries_off = h.entries_off as usize;
+    let mut prev: Option<RdepEntry> = None;
+    for i in 0..h.nentries as usize {
+        let e = entry_at(bytes, entries_off, i);
+        if e.enc > SIFT_RDEP_ENC_BITMAP {
+            return c"a reverse dependency entry has an unknown encoding".as_ptr();
+        }
+        if e.key_len > 0
+            && !range_within(
+                u64::from(e.key_off),
+                u64::from(e.key_len),
+                key_base.len() as u64,
+            )
+        {
+            return c"a reverse dependency canonical key lies outside the directory".as_ptr();
+        }
+        if !unsafe { decode_posting_raw(&e, post_base, None, ptr::null_mut()) } {
+            return c"a reverse dependency posting is malformed".as_ptr();
+        }
+        if let Some(p) = prev {
+            let pk = &key_base[p.key_off as usize..p.key_off as usize + usize::from(p.key_len)];
+            let ek = &key_base[e.key_off as usize..e.key_off as usize + usize::from(e.key_len)];
+            let ord = cmp_rdep_tuple(
+                (p.domain, p.binding_id, p.key_hash, p.key_len, pk),
+                (e.domain, e.binding_id, e.key_hash, e.key_len, ek),
+            );
+            if ord != Ordering::Less {
+                return c"the reverse dependency directory is not strictly sorted".as_ptr();
+            }
+        }
+        prev = Some(e);
+    }
+    ptr::null()
 }
 pub unsafe fn sift_rdep_mark_bm(arg: *mut c_void, slice_id: u32) {
     unsafe {
@@ -243,7 +241,7 @@ pub unsafe fn sift_rdep_mark_bm(arg: *mut c_void, slice_id: u32) {
 }
 #[derive(Debug)]
 pub struct SiftRdepLookupHashArgs {
-    pub data: *const c_void,
+    pub data: *const u8,
     pub len: u64,
     pub domain: u8,
     pub binding_id: u64,
@@ -266,73 +264,69 @@ pub unsafe fn sift_rdep_lookup_hash(
         arg,
     }: SiftRdepLookupHashArgs,
 ) -> bool {
-    unsafe {
-        if data.is_null() {
-            return false;
-        }
-        let bytes = slice::from_raw_parts(data.cast::<u8>(), len as usize);
-        let Ok(h) = validate_header_slice(bytes) else {
-            return false;
-        };
-        let entries_off = h.entries_off as usize;
-        let key_base = &bytes[h.key_data_off as usize..h.post_data_off as usize];
-        let post_base = &bytes[h.post_data_off as usize..h.total_bytes as usize];
-        let canon_slice = if canon.is_null() {
-            None
+    if data.is_null() {
+        return false;
+    }
+    let bytes = unsafe { slice::from_raw_parts(data.cast::<u8>(), len as usize) };
+    let Ok(h) = validate_header_slice(bytes) else {
+        return false;
+    };
+    let entries_off = h.entries_off as usize;
+    let key_base = &bytes[h.key_data_off as usize..h.post_data_off as usize];
+    let post_base = &bytes[h.post_data_off as usize..h.total_bytes as usize];
+    let canon_slice = if canon.is_null() {
+        None
+    } else {
+        Some(unsafe { slice::from_raw_parts(canon.cast::<u8>(), canon_len as usize) })
+    };
+    let mut lo = 0usize;
+    let mut hi = h.nentries as usize;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let e = entry_at(bytes, entries_off, mid);
+        if (e.domain, e.binding_id, e.key_hash) < (domain, binding_id, key_hash) {
+            lo = mid + 1;
         } else {
-            Some(slice::from_raw_parts(
-                canon.cast::<u8>(),
-                canon_len as usize,
-            ))
-        };
-        let (mut lo, mut hi) = (0usize, h.nentries as usize);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let e = entry_at(bytes, entries_off, mid);
-            if (e.domain, e.binding_id, e.key_hash) < (domain, binding_id, key_hash) {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
+            hi = mid;
         }
-        let mut hit = false;
-        for i in lo..h.nentries as usize {
-            let e = entry_at(bytes, entries_off, i);
-            if (e.domain, e.binding_id, e.key_hash) != (domain, binding_id, key_hash) {
-                break;
-            }
-            if e.enc > SIFT_RDEP_ENC_BITMAP {
+    }
+    let mut hit = false;
+    for i in lo..h.nentries as usize {
+        let e = entry_at(bytes, entries_off, i);
+        if (e.domain, e.binding_id, e.key_hash) != (domain, binding_id, key_hash) {
+            break;
+        }
+        if e.enc > SIFT_RDEP_ENC_BITMAP {
+            continue;
+        }
+        if e.key_len > 0
+            && !range_within(
+                u64::from(e.key_off),
+                u64::from(e.key_len),
+                key_base.len() as u64,
+            )
+        {
+            continue;
+        }
+        if let Some(want) = canon_slice {
+            if usize::from(e.key_len) != want.len() {
                 continue;
             }
-            if e.key_len > 0
-                && !range_within(
-                    u64::from(e.key_off),
-                    u64::from(e.key_len),
-                    key_base.len() as u64,
-                )
+            if !want.is_empty()
+                && &key_base[e.key_off as usize..e.key_off as usize + want.len()] != want
             {
                 continue;
             }
-            if let Some(want) = canon_slice {
-                if usize::from(e.key_len) != want.len() {
-                    continue;
-                }
-                if !want.is_empty()
-                    && &key_base[e.key_off as usize..e.key_off as usize + want.len()] != want
-                {
-                    continue;
-                }
-            }
-            note_dep_posting_decoded();
-            if decode_posting_raw(&e, post_base, cb, arg) {
-                hit = true;
-            }
         }
-        hit
+        note_dep_posting_decoded();
+        if unsafe { decode_posting_raw(&e, post_base, cb, arg) } {
+            hit = true;
+        }
     }
+    hit
 }
 pub unsafe fn sift_rdep_lookup_i64(
-    data: *const c_void,
+    data: *const u8,
     len: u64,
     domain: u8,
     binding_id: u64,

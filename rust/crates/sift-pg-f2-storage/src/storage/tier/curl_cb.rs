@@ -49,16 +49,11 @@ unsafe extern "C" {
         fn_ptr: unsafe extern "C" fn(*mut c_void),
         arg: *mut c_void,
     ) -> *mut c_void;
+}
+sift_pg_base::pg_extern! {
     fn sift_curl_c_grow_buf(slot: *mut *mut c_char, cap: u64) -> *mut c_void;
-    fn sift_curl_c_setopt(
-        c: *mut CSiftCurl,
-        easy: *mut c_void,
-        kind: c_int,
-        opt: c_int,
-        ival: i64,
-        pval: *const c_void,
-    ) -> c_int;
-    fn sift_curl_c_ctl(op: c_int, p: *mut c_void) -> c_int;
+    fn sift_curl_c_setopt(c: *mut CSiftCurl, easy: *mut c_void, kind: c_int, opt: c_int, ival: i64, pval: *const c_void) -> c_int;
+    fn sift_curl_c_ctl(op: c_int, p: *mut sift_abi::PgErrorData) -> c_int;
 }
 #[inline]
 pub(crate) fn sift_curl_c_interrupt_pending() -> bool {
@@ -68,14 +63,14 @@ pub(crate) fn sift_curl_c_interrupt_pending() -> bool {
 pub(crate) unsafe fn sift_curl_c_free_err(held: *mut c_void) {
     if !held.is_null() {
         unsafe {
-            let _ = sift_curl_c_ctl(2, held);
+            let _ = sift_curl_c_ctl(2, held.cast());
         }
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_curl_c_rethrow(held: *mut c_void) -> ! {
     unsafe {
-        let _ = sift_curl_c_ctl(3, held);
+        let _ = sift_curl_c_ctl(3, held.cast());
     }
     unreachable!()
 }
@@ -227,11 +222,14 @@ pub(crate) unsafe fn curl_set_options(
             (SC_URL, req.url.cast()),
             (SC_USERAGENT, c"pg_sift-tier".as_ptr().cast()),
             (SC_HTTPHEADER, hdrs),
-            (SC_WRITEFUNCTION, sift_tier_curl_write_cb as *const c_void),
+            (
+                SC_WRITEFUNCTION,
+                (sift_tier_curl_write_cb as *const u8).cast(),
+            ),
             (SC_WRITEDATA, x.cast()),
-            (SC_HEADERFUNCTION, curl_header_cb as *const c_void),
+            (SC_HEADERFUNCTION, (curl_header_cb as *const u8).cast()),
             (SC_HEADERDATA, x.cast()),
-            (SC_XFERINFOFUNCTION, curl_progress_cb as *const c_void),
+            (SC_XFERINFOFUNCTION, (curl_progress_cb as *const u8).cast()),
             (SC_XFERINFODATA, x.cast()),
         ];
         for (opt, val) in lopts {
@@ -267,7 +265,7 @@ pub(crate) unsafe fn curl_set_options(
                     1,
                     SC_READFUNCTION,
                     0,
-                    curl_read_cb as *const c_void,
+                    (curl_read_cb as *const u8).cast(),
                 );
             }
             if rc == SC_OK {

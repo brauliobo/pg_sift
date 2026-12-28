@@ -15,7 +15,7 @@ use crate::preagg::soa::sift_agg_preagg_apply_pred_bound;
 pub(crate) use crate::preagg::soa::{SiftAggPreaggTightenBoundArgs, sift_agg_preagg_tighten_bound};
 use crate::two::star_read::CSiftPreaggReadSpec;
 pub use budget::*;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 pub(crate) use part::*;
 use sift_abi::col::SIFT_COL_CMP_IN;
@@ -200,7 +200,7 @@ pub(crate) unsafe fn map_dim_eval_jexpr_rs(
                             mj.pg,
                             ins.as_ptr(),
                             bs,
-                            ptr::addr_of_mut!(mj.out_vec).cast::<c_void>(),
+                            ptr::addr_of_mut!(mj.out_vec).cast::<u8>(),
                             err,
                         );
                         return_on_error!(err, Ok(()));

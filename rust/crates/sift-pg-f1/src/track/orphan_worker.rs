@@ -279,7 +279,7 @@ pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: *mut sift_abi::HostCallInf
                 oc = value;
                 status
             });
-            let index = oc as usize as *mut c_void;
+            let index = oc as usize as *mut u8;
             #[cfg(feature = "testing")]
             crate::try_status!(pg::raw::open_gate(eb).0);
             let heapoid = sift_cpg_rel_indrelid(index.cast());

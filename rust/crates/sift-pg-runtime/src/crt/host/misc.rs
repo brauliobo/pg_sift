@@ -491,7 +491,7 @@ pub unsafe extern "C" fn sift_depend_scan_begin(
     unsafe {
         pg_global::call(|eb| {
             pg::sift_crt_pg_depend_begin(
-                s,
+                s.cast(),
                 u64::from(classid),
                 u64::from(objid),
                 u64::from(dep),
@@ -504,18 +504,18 @@ pub unsafe extern "C" fn sift_depend_scan_next(s: *mut c_void, e: *mut c_void) -
     unsafe {
         pg_global::call_out(false, |out, eb| {
             crate::crt::host::return_value(out, |result| {
-                pg::sift_crt_pg_depend_next(s, e, result, eb)
+                pg::sift_crt_pg_depend_next(s.cast(), e.cast(), result, eb)
             })
         })
     }
 }
 pub unsafe extern "C" fn sift_depend_scan_end(s: *mut c_void) {
-    unsafe { pg_global::call(|eb| pg::sift_crt_pg_depend_end(s, eb)) };
+    unsafe { pg_global::call(|eb| pg::sift_crt_pg_depend_end(s.cast(), eb)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_owner_sql(rel: u32, q: *const c_void) {
     unsafe {
-        pg_global::call(|eb| pg::sift_crt_pg_owner_sql(q.cast_mut(), u64::from(rel), eb));
+        pg_global::call(|eb| pg::sift_crt_pg_owner_sql(q.cast_mut().cast(), u64::from(rel), eb));
     }
 }
 pub(crate) unsafe fn sift_crt_scope_refresh_as_owner(
@@ -555,7 +555,7 @@ pub unsafe fn sift_parallel_check_build() {
     }
 }
 pub unsafe extern "C" fn sift_bgw_stamp_build(bw: *mut c_void) {
-    unsafe { pg::sift_crt_pg_stamp_worker(bw, pg_syms::sift_library_build()) };
+    unsafe { pg::sift_crt_pg_stamp_worker(bw.cast(), pg_syms::sift_library_build()) };
 }
 pub unsafe extern "C" fn sift_bgw_check_build() {
     unsafe {

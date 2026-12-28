@@ -28,7 +28,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             };
             crate::try_status!(sift_f2a_scope_write(
                 out,
-                ptr::from_ref(&hdr).cast::<c_void>(),
+                ptr::from_ref(&hdr).cast(),
                 hsz,
                 err
             ));
@@ -37,7 +37,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
         let mut pool = [0u64; 184];
         let mcxt = sift_host_current_mcxt();
         crate::try_status!(sift_f2a_scpool_init(
-            pool.as_mut_ptr().cast::<c_void>(),
+            pool.as_mut_ptr().cast(),
             mcxt,
             SIFT_SCOPE_POOL_INLINE,
             err,
@@ -81,7 +81,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 if blk.data_len > 0 {
                     status = sift_f2a_scpool_append_section(
                         pool.as_mut_ptr().cast(),
-                        ptr::from_ref(&p.sec).cast::<c_void>(),
+                        ptr::from_ref(&p.sec).cast(),
                         p.h.data_off + blk.data_off,
                         u64::from(blk.data_len),
                         err,
@@ -96,7 +96,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 if nblocks == bcap {
                     bcap = if bcap == 0 { 16 } else { bcap * 2 };
                     blocks = repalloc_or_alloc(
-                        blocks.cast::<c_void>(),
+                        blocks.cast(),
                         (bcap as usize) * size_of::<SiftPairBlockV2C>(),
                     )
                     .cast::<SiftPairBlockV2C>();
@@ -199,7 +199,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
     }
 }
 pub unsafe fn sift_rs_f2a_cow_materialize(
-    arg: *mut c_void,
+    arg: *mut CowOverlayState,
     out: *mut *mut SiftScopePairMapC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -208,7 +208,7 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
         if !p.has_mat {
             let oldcx = sift_f2a_mcxt_switch(p.mcxt);
             let st = sift_f2a_scpool_init(
-                p.mat_pool.as_mut_ptr().cast::<c_void>(),
+                p.mat_pool.as_mut_ptr().cast(),
                 p.mcxt,
                 SIFT_SCOPE_POOL_INLINE,
                 err,
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
             mat_sec: crate::f2::cube::empty_section(),
             has_mat: false,
         });
-        let raw = Box::into_raw(state).cast::<c_void>();
+        let raw = Box::into_raw(state).cast();
         let st = sift_f2a_cow_init_probe(raw, h.nmembers as u32, nkeys, h.npairs, repeat, out, err);
         if !st.is_ok() {
             drop(Box::from_raw(raw.cast::<CowOverlayState>()));
@@ -333,7 +333,7 @@ unsafe fn collect_cow_touched_keys(
         status: SiftStatus::Ok,
         err: SiftErrBuf::default(),
     };
-    let ts_ptr = ptr::from_mut(&mut ts).cast::<c_void>();
+    let ts_ptr = ptr::from_mut(&mut ts).cast();
     let st = unsafe {
         let w = sift_f2a_cow_walk_touched(pm, src, lo, hi, ts_ptr, &mut *err);
         crate::f2::cube::finish_cb_status(w, ts.status, &ts.err, err)
@@ -402,8 +402,7 @@ pub unsafe extern "C" fn sift_f2a_cow_node_ent_cb(ctx: *mut c_void, member: i64,
         }
         if *c.n == *c.cap {
             let new_cap = if *c.cap == 0 { 64 } else { *c.cap * 2 };
-            *c.ents =
-                repalloc_or_alloc((*c.ents).cast::<c_void>(), (new_cap as usize) * 8).cast::<i64>();
+            *c.ents = repalloc_or_alloc((*c.ents).cast(), (new_cap as usize) * 8).cast::<i64>();
             *c.cap = new_cap;
         }
         *(*c.ents).add(*c.n as usize) = member;
@@ -437,7 +436,7 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
             pm,
             ndr.member_lo,
             ndr.member_hi,
-            ptr::from_mut(&mut c).cast::<c_void>(),
+            ptr::from_mut(&mut c).cast(),
             &mut used_lazy,
             &mut *err,
         ));
@@ -451,7 +450,7 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
             return SiftStatus::Ok;
         }
         for_each_member_span_in_range(pmr, ndr.member_lo, ndr.member_hi, err, |sp| {
-            sift_f2a_cow_node_ent_cb(ptr::from_mut(&mut c).cast::<c_void>(), sp.id, 0);
+            sift_f2a_cow_node_ent_cb(ptr::from_mut(&mut c).cast(), sp.id, 0);
             crate::f2::cube::finish_cb_status(SiftStatus::Ok, c.status, &c.err, err)
         })
     }

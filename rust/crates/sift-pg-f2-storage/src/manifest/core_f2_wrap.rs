@@ -481,7 +481,7 @@ pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_enter_try(
     let mut a = pg_leaf!(Cf2Allocset; p0: c"sift orphan sweep".as_ptr().cast_mut());
     let st = unsafe { a.call(err) };
     *out_old = if st == SiftStatus::Ok {
-        a.p1
+        a.p1.cast()
     } else {
         ptr::null_mut()
     };
@@ -586,7 +586,7 @@ pub(crate) unsafe fn sift_f2_pg_run_cb_try(
     let mut a = Cf2FsmCallback {
         p2: arg,
         p1: c.cast(),
-        p0: (fn_ptr as usize) as *mut c_void,
+        callback: Some(fn_ptr),
     };
     unsafe { a.try_call() }
 }

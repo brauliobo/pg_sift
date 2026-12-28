@@ -134,7 +134,7 @@ impl RowFileHost for PgRowFileHost {
     }
     fn file_rewind(&mut self) -> Result<(), SiftError> {
         let rc = host_out(0, |output, err| unsafe {
-            sift_cpg_buffile_seek(self.file, 0, 0, SEEK_SET, output, err)
+            sift_cpg_buffile_seek(self.file.cast(), 0, 0, SEEK_SET, output, err)
         })?;
         if rc != 0 {
             return Err(SiftError::invariant(
@@ -146,7 +146,7 @@ impl RowFileHost for PgRowFileHost {
     fn file_read_hdr(&mut self, hdr: &mut [u8; 8]) -> Result<bool, SiftError> {
         let got = host_out(0usize, |output, err| unsafe {
             sift_cpg_buffile_read_maybe_eof(
-                self.file,
+                self.file.cast(),
                 hdr.as_mut_ptr().cast(),
                 8,
                 true,
@@ -159,7 +159,7 @@ impl RowFileHost for PgRowFileHost {
     fn file_read_exact(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
         unsafe {
             sift_pg_base::host_result!(sift_cpg_buffile_read_exact(
-                self.file,
+                self.file.cast(),
                 dst.as_mut_ptr().cast(),
                 dst.len()
             ))
@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_rs_rowfile_create(
         );
         let raw = Box::into_raw(Box::new(SiftRowFileRs {
             sc,
-            file,
+            file: file.cast(),
             scratch,
             drop_slot: ptr::null_mut(),
             driver,
@@ -214,7 +214,7 @@ pub(crate) unsafe fn sift_rs_rowfile_create(
     }
 }
 pub(crate) unsafe fn sift_rs_rowfile_put(
-    rf: *mut c_void,
+    rf: *mut SiftRowFileRs,
     row: *const SiftColRowC,
     xmin: u32,
     cmin: u32,
@@ -236,13 +236,13 @@ pub(crate) unsafe fn sift_rs_rowfile_put(
 pub(crate) unsafe fn sift_rs_rowfile_bytes(rf: *const c_void) -> u64 {
     unsafe { (*rf.cast::<SiftRowFileRs>()).driver.bytes }
 }
-pub(crate) unsafe fn sift_rs_rowfile_seal(rf: *mut c_void) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_rowfile_seal(rf: *mut SiftRowFileRs) -> Result<(), SiftError> {
     let f = unsafe { &mut *rf.cast::<SiftRowFileRs>() };
     let mut host = PgRowFileHost { file: f.file };
     f.driver.seal(&mut host)
 }
 pub(crate) unsafe fn sift_rs_rowfile_get(
-    rf: *mut c_void,
+    rf: *mut SiftRowFileRs,
     row: *mut SiftColRowC,
     xmin: *mut u32,
     cmin: *mut u32,
@@ -268,18 +268,18 @@ pub(crate) unsafe fn sift_rs_rowfile_get(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_rowfile_close(rf: *mut c_void) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_rowfile_close(rf: *mut SiftRowFileRs) -> Result<(), SiftError> {
     unsafe {
         if rf.is_null() {
             return Ok(());
         }
         let mut boxed = Box::from_raw(rf.cast::<SiftRowFileRs>());
-        sift_cpg_mcxt_disarm_drop(boxed.drop_slot);
+        sift_cpg_mcxt_disarm_drop(boxed.drop_slot.cast());
         let file = boxed.file;
         boxed.file = ptr::null_mut();
         drop(boxed);
         if !file.is_null() {
-            sift_pg_base::host_result!(sift_cpg_buffile_close(file))?;
+            sift_pg_base::host_result!(sift_cpg_buffile_close(file.cast()))?;
         }
         Ok(())
     }
@@ -307,7 +307,7 @@ pub(crate) unsafe fn order_rowfile_seal(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let st = crate::guard::run_ffi(err, || sift_rs_rowfile_seal(rf));
+        let st = crate::guard::run_ffi(err, || sift_rs_rowfile_seal(rf.cast()));
         if st == SiftStatus::Ok {
             #[cfg(feature = "testing")]
             {
@@ -332,7 +332,9 @@ pub(crate) unsafe fn order_rowfile_get(
 ) -> SiftStatus {
     unsafe {
         let old = sift_cpg_mcxt_switch(rcx);
-        let st = crate::guard::run_ffi(err, || sift_rs_rowfile_get(rf, row, xmin, cmin, got_out));
+        let st = crate::guard::run_ffi(err, || {
+            sift_rs_rowfile_get(rf.cast(), row, xmin, cmin, got_out)
+        });
         let _ = sift_cpg_mcxt_switch(old);
         st
     }

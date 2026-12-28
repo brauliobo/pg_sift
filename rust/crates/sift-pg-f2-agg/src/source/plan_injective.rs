@@ -1,9 +1,10 @@
 use crate::common::{err_failed, err_status, finish_out};
 use crate::leaf::pg::{
-    sift_f2as_pg_agg_scan_plan_op, sift_f2as_pg_inj_elem_eval_batch,
-    sift_f2as_pg_inj_pgexpr_inputs, sift_f2as_pg_inj_run_derive, sift_f2as_pg_mcxt_delete,
-    sift_f2as_pg_phase, sift_r3_pg_mcxt_create, sift_r3_pg_mcxt_switch,
+    sift_f2as_pg_inj_elem_eval_batch, sift_f2as_pg_inj_pgexpr_inputs, sift_f2as_pg_inj_run_derive,
+    sift_f2as_pg_mcxt_delete, sift_f2as_pg_phase, sift_r3_pg_mcxt_create, sift_r3_pg_mcxt_switch,
 };
+use crate::leaf::pg_req::{f2_palloc_in, scan};
+use crate::leaf::scan_planning::begin_index_morsel;
 use crate::map::abi::{CMapAggPipe, CMapUnEmit};
 use crate::preagg::ord::{
     SiftR3PgPreaggCoverPartsArgs, SiftR3PgTwoPreaggCtxInitArgs, sift_r3_pg_preagg_cover_parts,
@@ -15,6 +16,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::{InjKeyCell, InjKeySet, common_grouping_key_mask};
+use sift_pg_agg_exec::abi::par::CSiftParPlan;
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 use sift_pg_agg_exec::{
     CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32,
@@ -23,12 +25,13 @@ use sift_pg_agg_exec::{
 use sift_pg_agg_exec::{abi::spec::CSiftAggSpec, shared::exec_vexpr_expr_str::CSiftAggCol};
 use sift_pg_agg_plan::plan::consts::{SAGG_SRC_ELEM, SVD_PG_EXPR};
 use sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_cols;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
+use sift_pg_f2_storage::storage::root::scan::par::sift_f2_scan_morsel_set_cdview;
+use sift_pg_f2_storage::storage::store::scan::sift_f2_store_morsel_set_cdview;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 unsafe fn sift_agg_col_only_elem_slot0(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     col: *const c_void,
     allow_dim: bool,
 ) -> bool {
@@ -77,114 +80,123 @@ fn distinct_f64_bits(v: f64) -> u64 {
 }
 unsafe fn prepare_index_plan(s: *mut CAggScan, router: *const c_void) {
     unsafe {
-        crate::scan::fill::scan::run::set_router_visibility(s, router);
-        sift_f2_scan_set_scope_router((*s).scan, router);
+        crate::scan::fill::scan::run::set_router_visibility(s, router.cast());
+        sift_f2_scan_set_scope_router((*s).scan.cast(), router.cast());
     }
 }
 pub(crate) unsafe fn sift_r3_rs_agg_scan_plan_stream(
-    s: *mut c_void,
+    s: *mut CAggScan,
     router: *const c_void,
     bytes: usize,
     emit: *const c_void,
     arg: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let agg_scan = s.cast::<CAggScan>();
     unsafe {
         sift_f2as_pg_phase(0);
-        let scan: *mut c_void = (*agg_scan).scan;
-        if !scan.is_null() {
-            prepare_index_plan(s.cast(), router);
-            sift_f2as_pg_agg_scan_plan_op(1, s, ptr::null(), bytes, emit, arg, err);
-        } else if !(*agg_scan).unsatisfiable {
-            let store_scan: *mut c_void = (*agg_scan).store_scan;
-            sift_f2as_pg_agg_scan_plan_op(2, store_scan, ptr::null(), bytes, emit, arg, err);
+        if !(*s).scan.is_null() {
+            prepare_index_plan(s, router);
+            let _ = scan::sift_pg_f2scan_f2_par_plan_stream(
+                (*s).scan.cast(),
+                emit.cast_mut().cast(),
+                arg.cast(),
+                bytes as u64,
+                err,
+            );
+        } else if !(*s).unsatisfiable {
+            let _ = crate::proj::host_store::sift_r3_rs_f2_store_par_stream(
+                (*s).store_scan,
+                bytes,
+                emit,
+                arg,
+                ptr::null_mut(),
+                err,
+            );
         }
     }
     err_status(err)
 }
 pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_stream(
-    s: *mut c_void,
+    s: *mut CAggScan,
     lookup: *const c_void,
     arg: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let agg_scan = s.cast::<CAggScan>();
     unsafe {
         sift_f2as_pg_phase(1);
-        let scan: *mut c_void = (*agg_scan).scan;
-        if !scan.is_null() {
-            sift_f2as_pg_agg_scan_plan_op(3, s, ptr::null(), 0, lookup, arg, err);
+        if !(*s).scan.is_null() {
+            begin_index_morsel(s, ptr::null(), 0, lookup, arg, err);
         } else {
-            let store_scan: *mut c_void = (*agg_scan).store_scan;
-            sift_f2as_pg_agg_scan_plan_op(4, store_scan, ptr::null(), 0, lookup, arg, err);
+            let _ = scan::sift_pg_f2scan_f2_store_morsel_stream(
+                (*s).store_scan.cast(),
+                lookup.cast_mut().cast(),
+                arg.cast(),
+                err,
+            );
         }
     }
     err_status(err)
 }
 pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_set_cdview(
-    s: *mut c_void,
+    s: *mut CAggScan,
     read_fn: *const c_void,
     arg: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2as_pg_phase(2);
-        let is_index = !(*s.cast::<CAggScan>()).scan.is_null();
-        sift_f2as_pg_agg_scan_plan_op(5, s, ptr::null(), usize::from(is_index), read_fn, arg, err);
+        let is_index = !(*s).scan.is_null();
+        if is_index {
+            sift_f2_scan_morsel_set_cdview((*s).scan, read_fn, arg);
+        } else {
+            sift_f2_store_morsel_set_cdview((*s).store_scan.cast(), read_fn.cast_mut(), arg);
+        }
     }
     err_status(err)
 }
 pub(crate) unsafe fn sift_r3_rs_agg_scan_plan(
-    s: *mut c_void,
+    s: *mut CAggScan,
     router: *const c_void,
-    out: *mut c_void,
+    out: *mut CSiftParPlan,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let agg_scan = s.cast::<CAggScan>();
     unsafe {
         sift_f2as_pg_phase(3);
-        let scan: *mut c_void = (*agg_scan).scan;
-        if !scan.is_null() {
-            prepare_index_plan(s.cast(), router);
-            sift_f2as_pg_agg_scan_plan_op(6, s, ptr::null(), 0, ptr::null(), out, err);
-        } else if (*agg_scan).unsatisfiable {
-            sift_f2as_pg_agg_scan_plan_op(6, s, ptr::null(), 1, ptr::null(), out, err);
+        if !(*s).scan.is_null() {
+            prepare_index_plan(s, router);
+            let _ = scan::sift_pg_f2scan_f2_par_plan_build((*s).scan.cast(), out.cast(), err);
+        } else if (*s).unsatisfiable {
+            let ref_bytes = size_of::<crate::scan::fill::scan::CSiftParPartRef>();
+            let refs = f2_palloc_in(ptr::null_mut(), ref_bytes, false, err);
+            if !err_failed(err) {
+                ptr::write_bytes(out, 0, 1);
+                (*out).refs = refs.cast();
+                (*out).ref_bytes = ref_bytes;
+            }
         } else {
-            sift_f2as_pg_agg_scan_plan_op(6, s, ptr::null(), 2, ptr::null(), out, err);
+            let _ = crate::proj::host_store::sift_r3_rs_f2_store_par_plan(
+                (*s).store_scan,
+                out.cast(),
+                err,
+            );
         }
     }
     err_status(err)
 }
 pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_begin(
-    s: *mut c_void,
+    s: *mut CAggScan,
     staged_dead: *const u64,
     nstaged: u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let agg_scan = s.cast::<CAggScan>();
     unsafe {
         sift_f2as_pg_phase(4);
-        let scan: *mut c_void = (*agg_scan).scan;
-        if !scan.is_null() {
-            sift_f2as_pg_agg_scan_plan_op(
-                3,
-                s,
-                staged_dead.cast(),
-                nstaged as usize,
-                ptr::null(),
-                ptr::null_mut(),
-                err,
-            );
+        if !(*s).scan.is_null() {
+            begin_index_morsel(s, staged_dead, nstaged, ptr::null(), ptr::null_mut(), err);
         } else {
-            let store_scan: *mut c_void = (*agg_scan).store_scan;
-            sift_f2as_pg_agg_scan_plan_op(
-                7,
-                store_scan,
-                staged_dead.cast(),
-                0,
-                ptr::null(),
-                ptr::null_mut(),
+            let _ = scan::sift_pg_f2scan_f2_store_scan_morsel_begin(
+                (*s).store_scan.cast(),
+                staged_dead.cast_mut().cast(),
                 err,
             );
         }
@@ -192,7 +204,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_begin(
     err_status(err)
 }
 unsafe fn mark_slot0_derives(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     col: *const c_void,
     need: &mut [bool; SIFT_AGG_MAX_DERIVE],
     err: *mut SiftErrBuf,
@@ -219,7 +231,7 @@ unsafe fn mark_slot0_derives(
             let src = (&raw const (*drv).src).cast();
             mark_slot0_derives(spec, src, need, err);
         } else {
-            let mut buf: [CSiftAggCol; 32] = FromZeros::new_zeroed();
+            let mut buf: [CSiftAggCol; 32] = core::mem::zeroed();
             let mut nin = 0;
             sift_f2as_pg_inj_pgexpr_inputs(
                 spec,
@@ -230,7 +242,7 @@ unsafe fn mark_slot0_derives(
             );
             return_on_error!(err);
             for i in 0..nin {
-                let cptr = buf.as_ptr().add(i as usize).cast::<c_void>();
+                let cptr = buf.as_ptr().add(i as usize).cast();
                 mark_slot0_derives(spec, cptr, need, err);
                 return_on_error!(err);
             }
@@ -238,7 +250,7 @@ unsafe fn mark_slot0_derives(
     }
 }
 pub(crate) struct SiftR3RsAggPreaggMapInjectiveArgs<'a0, 'a1> {
-    pub(crate) spec: *const c_void,
+    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
     pub(crate) em: *mut c_void,
     pub(crate) eev: *mut c_void,
     pub(crate) pipe: *const c_void,
@@ -302,7 +314,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
         if dict_n <= 1 {
             return finish_out(out, err, true);
         }
-        let filter_dict = !eev.is_null() && (sift_agg_elem_eval_cols(eev) & !1u64) == 0;
+        let filter_dict = !eev.is_null() && (sift_agg_elem_eval_cols(eev.cast()) & !1u64) == 0;
         if nk == 0 && !filter_dict {
             return finish_out(out, err, false);
         }
@@ -350,7 +362,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
             ptr::write(outv_arr.add(slot0), v0);
             ptr::write_bytes(keep, 0, VEC_WORDS + 1);
             if filter_dict {
-                sift_f2as_pg_inj_elem_eval_batch(eev, &v0, cnt, keep, err);
+                sift_f2as_pg_inj_elem_eval_batch(eev.cast(), &v0, cnt, keep, err);
                 if err_failed(err) {
                     break;
                 }
@@ -385,7 +397,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
             }
             for (k, &need) in need_drv.iter().enumerate().take(nderive as usize) {
                 if need {
-                    sift_f2as_pg_inj_run_derive(spec, em, k as i32, cnt, err);
+                    sift_f2as_pg_inj_run_derive(spec, em, k as c_int, cnt, err);
                     if err_failed(err) {
                         break;
                     }
@@ -491,7 +503,7 @@ pub unsafe fn sift_r3_rs_preagg_cover_parts(
             } else {
                 sift_r3_pg_preagg_cover_parts(SiftR3PgPreaggCoverPartsArgs {
                     heap,
-                    base,
+                    base: base.cast(),
                     snap,
                     router,
                     stored: stored.cast(),
@@ -519,7 +531,7 @@ pub struct SiftR3RsTwoPreaggCtxInitArgs<'a0> {
     pub u: *mut c_void,
     pub outer_spec: *const c_void,
     pub outer_group: *mut c_void,
-    pub plan: *const c_void,
+    pub plan: *const sift_abi::handles::Plan,
     pub ext: *const c_void,
     pub inner_spec: *const c_void,
     pub inner_group: *mut c_void,
@@ -529,7 +541,7 @@ pub struct SiftR3RsTwoPreaggCtxInitArgs<'a0> {
     pub nkeys: c_int,
     pub snap: *mut HostSnap,
     pub router: *const c_void,
-    pub stats: *mut c_void,
+    pub stats: *mut sift_abi::handles::SiftAggScanStats,
     pub star: *mut c_void,
     pub shared_stored: *mut c_void,
     pub shared: *mut c_void,

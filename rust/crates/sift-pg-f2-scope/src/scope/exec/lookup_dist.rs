@@ -440,7 +440,7 @@ pub(crate) fn accumulate_cube_slot(
     }
 }
 pub(crate) struct AccumulateDimMemberDistArgs<'a0, 'a1, 'a2> {
-    pub(crate) sp: *const c_void,
+    pub(crate) sp: *const sift_abi::handles::SiftAggSpec,
     pub(crate) aggs_desc: &'a0 [ScopeAggDesc],
     pub(crate) sc: *const HostScope,
     pub(crate) dx: *const c_void,
@@ -505,33 +505,19 @@ pub(crate) fn accumulate_dim_member_dist(
         }
     }
 }
-pub(crate) struct CountDistinctArgs<'a0, 'a1> {
-    pub(crate) sp: *const c_void,
-    pub(crate) info: &'a0 ScopeSpecInfo,
-    pub(crate) sc: *mut HostScope,
-    pub(crate) dx: *const c_void,
-    pub(crate) ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    pub(crate) cube: *const SiftScopeCubeAccC,
-    pub(crate) bucket: i32,
-    pub(crate) grain: u32,
-    pub(crate) inexact: &'a1 mut bool,
-    pub(crate) err: *mut SiftErrBuf,
-}
 impl LookupAccum {
     pub(crate) fn count_distinct(
         &mut self,
-        CountDistinctArgs {
-            sp,
-            info,
-            sc,
-            dx,
-            ext,
-            cube,
-            bucket,
-            grain,
-            inexact,
-            err,
-        }: CountDistinctArgs<'_, '_>,
+        sp: *const sift_abi::handles::SiftAggSpec,
+        info: &ScopeSpecInfo,
+        sc: *mut HostScope,
+        dx: *const c_void,
+        ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
+        cube: *const SiftScopeCubeAccC,
+        bucket: i32,
+        grain: u32,
+        inexact: &mut bool,
+        err: *mut SiftErrBuf,
     ) -> Result<bool, SiftStatus> {
         unsafe {
             let ls = &*pg_scope_ext_lookup_ptr(ext).cast::<LookupState>();

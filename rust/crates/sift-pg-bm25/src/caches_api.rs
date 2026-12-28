@@ -28,13 +28,12 @@ use sift_pg_base::guard::opt_slice;
 const SIFT_MERGE_DEAD_PCT: c_int = 25;
 use crate::consts::SIFT_BLK_PAGES;
 pub(super) use crate::dispatch::eval::eval_mtab_count;
+use crate::dispatch::io::pg_cache_register;
+pub(super) use crate::dispatch::io::{pg_cache_limit_bytes, pg_cache_lock};
 pub(super) use crate::dispatch::io::{
-    pg_cache_limit_bytes, pg_cache_lock, pg_cache_stress, pg_cache_tick, pg_cache_unlock,
-    pg_rel_locator, seg_sr_release,
+    pg_cache_stress, pg_cache_tick, pg_cache_unlock, pg_rel_locator, seg_sr_release,
 };
-use crate::dispatch::io::{
-    pg_cache_register, pg_call_mostly_dead_try, pg_dir_segs, pg_merge_phase,
-};
+use crate::dispatch::io::{pg_call_mostly_dead_try, pg_dir_segs, pg_merge_phase};
 #[cfg(all(feature = "testing", feature = "host-pg"))]
 use crate::dispatch::stats::update_merge_work;
 /* =========================================================================
@@ -128,12 +127,12 @@ unsafe fn merge_immutables(
 }
 pub unsafe fn sift_merge_replace(
     q: *mut SiftMergeQueue,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     n: c_int,
     out: *const SiftSegEntry,
 ) {
     let mut nsegs: c_int = 0;
-    let mut comps = 0i64;
+    let mut comps: i64 = 0;
     unsafe {
         let segs = pg_dir_segs(snap.cast(), &mut nsegs).cast_mut();
         pg_merge_phase(1);

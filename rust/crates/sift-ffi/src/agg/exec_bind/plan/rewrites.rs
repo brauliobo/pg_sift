@@ -14,11 +14,21 @@ pub const PLAN_REWRITES: PlanRewritesHooks = PlanRewritesHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_plan_scan: crate::agg::plan::rewrites::path_build::sift_agg_plan_scan,
     #[cfg(feature = "host-pg")]
-    sift_agg_postgres_serial_path:
-        crate::agg::plan::rewrites::path_build::sift_agg_postgres_serial_path,
+    sift_agg_postgres_serial_path: |a0, a1, a2, a3, a4, a5| unsafe {
+        crate::agg::plan::rewrites::path_build::sift_agg_postgres_serial_path(
+            a0,
+            a1,
+            a2.cast(),
+            a3.cast(),
+            a4.cast(),
+            a5,
+        )
+        .cast()
+    },
     #[cfg(feature = "host-pg")]
-    sift_agg_price_distinct_sorts:
-        crate::agg::plan::rewrites::path_build::sift_agg_price_distinct_sorts,
+    sift_agg_price_distinct_sorts: |a0, a1| unsafe {
+        crate::agg::plan::rewrites::path_build::sift_agg_price_distinct_sorts(a0, a1.cast())
+    },
     #[cfg(feature = "host-pg")]
     sift_agg_scan_tlist: crate::agg::plan::rewrites::path_build::sift_agg_scan_tlist,
     #[cfg(feature = "host-pg")]

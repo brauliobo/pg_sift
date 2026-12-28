@@ -1,4 +1,3 @@
-use sift_pg_base::zero::FromZeros;
 pub mod abi;
 pub mod cols;
 pub mod host;
@@ -24,10 +23,11 @@ use crate::f2::scope::unnest::run::rows::{
     star_filter, star_parent_left, vet_rows, xtest_open_inner,
 };
 use crate::f2::scope::unnest::two::outer::sift_f2_unnest_apply_two_cov_mask;
+use crate::host::sift_rs_map_preagg_cover as sift_rs_mc_cover;
 use crate::host::{
     sift_agg_pipe_semi_reset, sift_granule_dict_materialize_range, sift_r3_granule_dict_views,
-    sift_r3_rs_pull_begin, sift_r3_rs_pull_end, sift_r3_rs_pull_next,
-    sift_rs_map_preagg_cover as sift_rs_mc_cover, sift_unnest_done, sift_unnest_expand,
+    sift_r3_rs_pull_begin, sift_r3_rs_pull_end, sift_r3_rs_pull_next, sift_unnest_done,
+    sift_unnest_expand,
 };
 use crate::shared::{CSiftAggSpec, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftUnnestIn, CSiftVec};
 use core::ffi::{c_int, c_void};
@@ -40,7 +40,10 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::parallel_streams::active_elem_span;
 use sift_vec::VEC_WORDS;
 unsafe extern "C" {
-    fn sift_agg_map_preagg_try_granule(arg: *mut c_void, o: *const c_void) -> bool;
+    fn sift_agg_map_preagg_try_granule(
+        arg: *mut c_void,
+        o: *const sift_abi::handles::SiftF2GranOffer,
+    ) -> bool;
     pub(super) fn sift_f2_unnest_scope_sink(
         arg: *mut c_void,
         bs: *const crate::shared::CSiftBatchSel,
@@ -81,7 +84,7 @@ pub(crate) unsafe fn elem_vecs(
                     u.elem_kdict[s][c].gen_id = 0;
                     let mut v = CSiftVec::default();
                     v.r#type = SVEC_DICT32;
-                    v.data = es.child_data[pc].cast_mut();
+                    v.data = es.child_data[pc].cast_mut().cast();
                     v.valid = es.child_valid[pc].cast_mut();
                     v.len = es.n_elems.min(u32::from(u16::MAX)) as u16;
                     v.dict = (&raw const u.elem_kdict[s][c].d).cast();
@@ -90,9 +93,9 @@ pub(crate) unsafe fn elem_vecs(
             } else {
                 crate::try_status!(u_pg_elem_col_vec(UPgElemColVecArgs {
                     el: st.el,
-                    c: c as i32,
+                    c: c as c_int,
                     et: st.etype[c],
-                    data: es.child_data[pc],
+                    data: es.child_data[pc].cast(),
                     valid: es.child_valid[pc],
                     n: es.n_elems,
                     cx: u.bcx,
@@ -437,7 +440,7 @@ pub(crate) unsafe fn unnest_batch_inner(
                 {
                     *u.fv.add(i) = *b.col.add(i);
                 } else {
-                    *u.fv.add(i) = FromZeros::new_zeroed();
+                    *u.fv.add(i) = core::mem::zeroed();
                 }
             }
             crate::try_status!(decide_tests(u, b, err));
@@ -474,7 +477,7 @@ pub(crate) unsafe fn unnest_batch_inner(
                 let mut mv = CSiftVec::default();
                 crate::try_status!(u_pg_un_month_col(UPgUnMonthColArgs {
                     em: &mut u.em,
-                    i: i as i32,
+                    i: i as c_int,
                     src: b.col.add(i),
                     n,
                     mask: u.bs.mask.as_ptr(),
@@ -501,7 +504,7 @@ pub(crate) unsafe fn unnest_batch_inner(
         }
         (*u.stats).rows += u64::from(u.bs.n_active);
         crate::try_status!(star_parent_left(u, b, err));
-        let mut ev: [CSiftVec; UN_XELEM_COLS] = FromZeros::new_zeroed();
+        let mut ev: [CSiftVec; UN_XELEM_COLS] = core::mem::zeroed();
         crate::try_status!(elem_vecs(u, 0, es0, &mut ev, err));
         crate::try_status!(dict_begin_batch(u, b, &mut ev, err));
         let mut fallback = [0u64; VEC_WORDS];
@@ -555,7 +558,7 @@ pub(crate) unsafe fn unnest_batch_inner(
                                     UnnestMaterializeDictInnerArgs {
                                         u,
                                         s: 0,
-                                        c: c as i32,
+                                        c: c as c_int,
                                         es: es0,
                                         lo,
                                         hi,
@@ -612,19 +615,17 @@ pub(crate) unsafe fn unnest_batch_inner(
         for w in 0..words {
             hm[w] = fallback[w] & u.bs.mask[w];
         }
-        crate::try_status!({
-            let u_fv = u.fv;
-            fold_heap_fallback(FoldHeapFallbackArgs {
-                u,
-                b,
-                cols: u_fv,
-                heap_mask: &hm,
-                words,
-                check_pulled: false,
-                allow_tests: true,
-                err,
-            })
-        });
+        let cols = u.fv;
+        crate::try_status!(fold_heap_fallback(FoldHeapFallbackArgs {
+            u,
+            b,
+            cols,
+            heap_mask: &hm,
+            words,
+            check_pulled: false,
+            allow_tests: true,
+            err
+        }));
         if u.stream_rejected.is_null() || !*u.stream_rejected {
             crate::try_status!(heap_flush_inner(u, u.fv, err));
         }
@@ -667,58 +668,58 @@ pub(crate) unsafe fn unnest_pull_end_inner(u: &mut CUnRun, err: *mut SiftErrBuf)
 }
 /* ---- Public `#[unsafe(no_mangle)]` entrypoints ---- */
 pub unsafe extern "C" fn sift_rs_unnest_batch(
-    u: *mut c_void,
-    b: *const c_void,
+    u: *mut sift_abi::handles::UnRun,
+    b: *const sift_abi::handles::SiftF2ExtBatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { unnest_batch_inner(&mut *u.cast::<CUnRun>(), &*b.cast::<CSiftF2ExtBatch>(), err) }
 }
 pub unsafe extern "C" fn sift_rs_unnest_open_run(
-    u: *mut c_void,
-    spec: *const c_void,
-    g: *mut c_void,
-    rows: *mut c_void,
+    u: *mut sift_abi::handles::UnRun,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    g: *mut sift_abi::handles::SiftAggGroup,
+    rows: *mut sift_abi::handles::SiftAggRows,
     heap: *mut HostRel,
     index: *mut HostRel,
-    keys: *mut c_void,
+    keys: *mut sift_abi::handles::ScanKeyData,
     nkeys: i32,
     snap: *mut sift_abi::HostSnap,
-    stats: *mut c_void,
-    star: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    star: *mut sift_abi::handles::SiftAggStarRun,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         unnest_open_run_inner(UnnestOpenRunInnerArgs {
             u: &mut *u.cast::<CUnRun>(),
             spec_p: spec.cast(),
-            g,
-            rows,
+            g: g.cast(),
+            rows: rows.cast(),
             heap,
             index,
             keys,
             nkeys,
             snap,
             stats: stats.cast(),
-            star,
+            star: star.cast(),
             err,
         })
     }
 }
-pub unsafe fn sift_rs_unnest_pull_end(u: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_unnest_pull_end(u: *mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { unnest_pull_end_inner(&mut *u.cast::<CUnRun>(), err) }
 }
 struct OpenRunWithRouterArgs<'a0, 'a1> {
     u: &'a0 mut CUnRun,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     g: *mut c_void,
     rows: *mut c_void,
     heap: *mut HostRel,
     index: *mut HostRel,
-    keys: *mut c_void,
+    keys: *mut sift_abi::handles::ScanKeyData,
     nkeys: i32,
     snap: *mut sift_abi::HostSnap,
     router: *const c_void,
-    stats: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
     star: *mut c_void,
     err: &'a1 mut SiftErrBuf,
 }
@@ -754,7 +755,7 @@ unsafe fn open_run_with_router(
             star,
             err,
         }))?;
-        if u.where_empty || (!star.is_null() && sift_agg_star_joins_none(star)) {
+        if u.where_empty || (!star.is_null() && sift_agg_star_joins_none(star.cast())) {
             return Ok(false);
         }
         u.ps.router = router;
@@ -764,18 +765,18 @@ unsafe fn open_run_with_router(
 }
 #[derive(Debug)]
 pub struct SiftRsAggUnnestScanRowsArgs<'a0> {
-    pub u_ptr: *mut c_void,
-    pub spec: *const c_void,
+    pub u_ptr: *mut CUnRun,
+    pub spec: *const sift_abi::handles::SiftAggSpec,
     pub rows: *mut c_void,
     pub totals: *mut c_void,
     pub star: *mut c_void,
     pub heap: *mut HostRel,
     pub index: *mut HostRel,
-    pub keys: *mut c_void,
+    pub keys: *mut sift_abi::handles::ScanKeyData,
     pub nkeys: i32,
     pub snap: *mut sift_abi::HostSnap,
     pub router: *const c_void,
-    pub stats: *mut c_void,
+    pub stats: *mut sift_abi::handles::SiftAggScanStats,
     pub err: &'a0 mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_agg_unnest_scan_rows(
@@ -795,9 +796,9 @@ pub unsafe fn sift_rs_agg_unnest_scan_rows(
         err,
     }: SiftRsAggUnnestScanRowsArgs<'_>,
 ) -> SiftStatus {
-    unsafe {
-        let u = &mut *u_ptr.cast::<CUnRun>();
-        let active = match open_run_with_router(OpenRunWithRouterArgs {
+    let u = unsafe { &mut *u_ptr };
+    let active = match unsafe {
+        open_run_with_router(OpenRunWithRouterArgs {
             u,
             spec,
             g: totals,
@@ -811,62 +812,62 @@ pub unsafe fn sift_rs_agg_unnest_scan_rows(
             stats,
             star,
             err,
-        }) {
-            Ok(a) => a,
-            Err(st) => return st,
-        };
-        let mut st = SiftStatus::Ok;
-        if active {
-            st = sift_r3_rs_pull_begin(u.host.cast(), snap, &u.ps, &mut u.pull, err);
-            while st == SiftStatus::Ok {
-                let mut b = ptr::null();
-                st = sift_r3_rs_pull_next(u.pull, &mut b, err);
-                if st != SiftStatus::Ok || b.is_null() {
-                    break;
-                }
-                if let Err(ist) = check_interrupts(err) {
-                    st = ist;
-                    break;
-                }
-                st = unnest_batch_inner(u, &*b, err);
+        })
+    } {
+        Ok(a) => a,
+        Err(st) => return st,
+    };
+    let mut st = SiftStatus::Ok;
+    if active {
+        st = unsafe { sift_r3_rs_pull_begin(u.host.cast(), snap, &u.ps, &mut u.pull, err) };
+        while st == SiftStatus::Ok {
+            let mut b = ptr::null();
+            st = unsafe { sift_r3_rs_pull_next(u.pull, &mut b, err) };
+            if st != SiftStatus::Ok || b.is_null() {
+                break;
             }
-            if st == SiftStatus::Ok {
-                st = unnest_pull_end_inner(u, err);
+            if let Err(ist) = check_interrupts(err) {
+                st = ist;
+                break;
             }
+            st = unsafe { unnest_batch_inner(u, &*b, err) };
         }
-        sift_f2_unnest_close(u_ptr);
-        st
+        if st == SiftStatus::Ok {
+            st = unsafe { unnest_pull_end_inner(u, err) };
+        }
     }
+    unsafe { sift_f2_unnest_close(u_ptr.cast()) };
+    st
 }
 pub unsafe extern "C" fn sift_rs_agg_unnest_run(
-    u_ptr: *mut c_void,
-    spec_p: *const c_void,
-    g: *mut c_void,
+    u_ptr: *mut sift_abi::handles::UnRun,
+    spec_p: *const sift_abi::handles::SiftAggSpec,
+    g: *mut sift_abi::handles::SiftAggGroup,
     heap: *mut HostRel,
     index: *mut HostRel,
-    keys: *mut c_void,
+    keys: *mut sift_abi::handles::ScanKeyData,
     nkeys: i32,
     snap: *mut sift_abi::HostSnap,
-    router: *const c_void,
-    stats: *mut c_void,
-    star: *mut c_void,
+    router: *const sift_abi::handles::SiftScopeRouter,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    star: *mut sift_abi::handles::SiftAggStarRun,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let u = &mut *u_ptr.cast::<CUnRun>();
         let active = match open_run_with_router(OpenRunWithRouterArgs {
             u,
-            spec: spec_p,
-            g,
+            spec: spec_p.cast(),
+            g: g.cast(),
             rows: ptr::null_mut(),
             heap,
             index,
             keys,
             nkeys,
             snap,
-            router,
+            router: router.cast(),
             stats,
-            star,
+            star: star.cast(),
             err: &mut *err,
         }) {
             Ok(a) => a,
@@ -880,7 +881,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
                 st = unnest_pull_begin_inner(u, map, snap, err);
             }
             if st == SiftStatus::Ok && map.is_null() && !star.is_null() {
-                st = u_pg_star_attach(star, u.pipe, true, &mut *err);
+                st = u_pg_star_attach(star.cast(), u.pipe.cast(), true, &mut *err);
             }
             if st == SiftStatus::Ok {
                 let (x, spec) = (&*u.x, &*u.spec);
@@ -897,7 +898,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
                     || !u.bq.is_null()
                     || u.row_slot >= 0
                     || !spec.scope_weights.is_null()
-                    || (!u.eev.is_null() && sift_agg_elem_eval_pg(u.eev)));
+                    || (!u.eev.is_null() && sift_agg_elem_eval_pg(u.eev.cast())));
                 for i in 0..(u.ncols as usize) {
                     if !pp {
                         break;
@@ -908,14 +909,21 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
                     }
                 }
                 let mut ran_par = false;
-                if map.is_null() && pp && sift_f2_unnest_par_ok(u_ptr) {
+                if map.is_null() && pp && sift_f2_unnest_par_ok(u_ptr.cast()) {
                     let mut eused = 0u32;
                     for c in 0..(u.nel as usize) {
                         eused |= u32::from(u.eused[c]) << c;
                     }
                     st = u_pg_un_pairs_new(u.pipe, u.ncols, u.nel, eused, &mut u.pairs, &mut *err);
                     if st == SiftStatus::Ok {
-                        st = agg_unnest_par_inner(u, spec_p.cast(), g, eused, &mut ran_par, err);
+                        st = agg_unnest_par_inner(
+                            u,
+                            spec_p.cast(),
+                            g.cast(),
+                            eused,
+                            &mut ran_par,
+                            err,
+                        );
                     }
                 }
                 if st == SiftStatus::Ok && !ran_par {
@@ -926,7 +934,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
                             break;
                         }
                         if !star.is_null() {
-                            st = u_pg_star_attach(star, u.pipe, true, &mut *err);
+                            st = u_pg_star_attach(star.cast(), u.pipe.cast(), true, &mut *err);
                             if st != SiftStatus::Ok {
                                 break;
                             }
@@ -949,7 +957,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
                 st = u_pg_map_end(map, err);
             }
         }
-        sift_f2_unnest_close(u_ptr);
+        sift_f2_unnest_close(u_ptr.cast());
         st
     }
 }

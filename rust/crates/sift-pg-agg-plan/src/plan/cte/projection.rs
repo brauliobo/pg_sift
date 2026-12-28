@@ -48,7 +48,7 @@ impl CteProjectionHost for PgCteHost {
     fn tle_expr_by_resno(&self, tlist: PgPtr, resno: i16) -> (bool, PgPtr) {
         let te = expressions::target_by_resno(tlist, resno as i64 as u64)
             .map(|p: PgPtr| p.raw.cast::<c_void>())
-            .unwrap_or(ptr::null_mut::<c_void>());
+            .unwrap_or(ptr::null_mut());
         if te.is_null() {
             (false, PgPtr::default())
         } else {
@@ -90,7 +90,7 @@ impl CteProjectionHost for PgCteHost {
     }
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = expressions::implicit_ands(quals)?.raw.cast::<c_void>();
-        Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
+        Ok(p_list_vec(lp.cast()).into_iter().map(pg_ptr).collect())
     }
     fn join_eq_info(&mut self, clause: PgPtr) -> Result<ProjJoinEqInfo, SiftError> {
         let ns = expressions::is_not(clause)? != 0;
@@ -99,20 +99,20 @@ impl CteProjectionHost for PgCteHost {
         } else {
             clause.raw.cast::<c_void>()
         };
-        let (_, k, _) = node_tags(inner);
+        let (_, k, _) = node_tags(inner.cast());
         let is_eq = if ns { k == NK_DISTINCT } else { k == NK_OP };
         if !is_eq {
             return Ok(ProjJoinEqInfo::default());
         }
         let args = read::op_args(inner).cast::<c_void>();
-        if p_list_len(args) != 2 {
+        if p_list_len(args.cast()) != 2 {
             return Ok(ProjJoinEqInfo {
                 is_eq_op: true,
                 ..ProjJoinEqInfo::default()
             });
         }
-        let a0 = p_list_nth(args, 0);
-        let a1 = p_list_nth(args, 1);
+        let a0 = p_list_nth(args.cast(), 0);
+        let a1 = p_list_nth(args.cast(), 1);
         let opno = read::op_no(inner) as u32;
         let mut hbv = false;
         if opno < PL_FIRST_NORMAL_OID
@@ -166,7 +166,7 @@ impl CteProjectionHost for PgCteHost {
         let mut coalesce_pairs = Vec::new();
         let mut subqueries = Vec::new();
         walk_expr((expr.raw) as usize as u64, true, &mut |n| {
-            let (_, k, _) = node_tags(n as usize as *mut c_void);
+            let (_, k, _) = node_tags(n as usize as *mut sift_abi::PgNode);
             match k {
                 NK_QUERY => {
                     subqueries.push(pg_ptr(n));
@@ -177,7 +177,7 @@ impl CteProjectionHost for PgCteHost {
                     Ok(WalkCtrl::Skip)
                 }
                 NK_COALESCE if want_coalesce => {
-                    let args = fd_ptr(n as usize as *mut c_void, FD_COALESCE_ARGS);
+                    let args = fd_ptr(n as usize as *mut sift_abi::PgNode, FD_COALESCE_ARGS);
                     if p_list_len(args) == 2 {
                         let a0 = p_list_nth(args, 0);
                         let a1 = p_list_nth(args, 1);
@@ -252,14 +252,17 @@ impl CteProjectionHost for PgCteHost {
             joins: &mut Vec<PgPtr>,
         ) -> Result<(), SiftError> {
             walk_expr(n, true, &mut |x| {
-                let (_, k, _) = node_tags(x as usize as *mut c_void);
+                let (_, k, _) = node_tags(x as usize as *mut sift_abi::PgNode);
                 if k == NK_SUBLINK {
-                    let is_any = fd_get(x as usize as *mut c_void, FD_SL_TYPE) == PG_SL_ANY;
+                    let is_any =
+                        fd_get(x as usize as *mut sift_abi::PgNode, FD_SL_TYPE) == PG_SL_ANY;
                     let sub = PgPtr::new(
-                        fd_ptr(x as usize as *mut c_void, FD_SL_SUBSELECT).cast::<PgNode>(),
+                        fd_ptr(x as usize as *mut sift_abi::PgNode, FD_SL_SUBSELECT)
+                            .cast::<PgNode>(),
                     );
                     let test = PgPtr::new(
-                        fd_ptr(x as usize as *mut c_void, FD_SL_TESTEXPR).cast::<PgNode>(),
+                        fd_ptr(x as usize as *mut sift_abi::PgNode, FD_SL_TESTEXPR)
+                            .cast::<PgNode>(),
                     );
                     sublinks.push((is_any, sub, test));
                     visit_node((test.raw) as usize as u64, sublinks, joins)?;
@@ -276,7 +279,7 @@ impl CteProjectionHost for PgCteHost {
             Ok(())
         }
         walk_query(
-            q.raw.cast::<c_void>(),
+            q.raw.cast::<c_void>().cast(),
             QTW_IGNORE_JOINALIASES | QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES,
             true,
             &mut |x| {

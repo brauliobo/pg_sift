@@ -312,7 +312,7 @@ pub unsafe fn sift_rs_preagg_stream_new(
                 nn,
             )
         };
-        let boxed = Box::into_raw(Box::new(state)).cast::<c_void>();
+        let boxed = Box::into_raw(Box::new(state)).cast();
         *out_handle = boxed;
         Ok(())
     }
@@ -525,7 +525,7 @@ pub unsafe fn sift_rs_preagg_images_new(
             ncols.max(0) as usize,
             &leaves,
         )))
-        .cast::<c_void>();
+        .cast();
         *out_handle = boxed;
         Ok(())
     }

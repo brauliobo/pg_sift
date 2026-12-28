@@ -129,7 +129,7 @@ unsafe fn pcw_sorted_at(
             ptr::from_ref(sorted),
             u64::from(i) * esz,
             esz,
-            ptr::from_mut(&mut e).cast::<c_void>(),
+            (ptr::from_mut(&mut e).cast::<c_void>()).cast(),
             err,
         )
     })?;
@@ -274,7 +274,12 @@ unsafe fn pcw_merge_group(
             sift_f2a_mcxt_reset(merge_cx);
             return st;
         }
-        let st = sift_f2a_scpool_append(dst, buf.data.cast::<c_void>(), buf.len as u64, err);
+        let st = sift_f2a_scpool_append(
+            dst,
+            buf.data.cast::<c_void>().cast_const().cast(),
+            buf.len as u64,
+            err,
+        );
         sift_f2a_mcxt_switch(old_cx);
         sift_f2a_mcxt_reset(merge_cx);
         crate::try_status!(st);
@@ -376,7 +381,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
                 }
                 crate::try_status!(sift_f2a_scpool_append(
                     old_dir.cast(),
-                    ptr::from_ref(&e).cast::<c_void>(),
+                    ptr::from_ref(&e).cast::<c_void>().cast(),
                     size_of::<SiftScopePartContribEntryC>() as u64,
                     err,
                 ));
@@ -408,7 +413,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
                 if st.is_ok() {
                     st = sift_f2a_scpool_append(
                         dst_blob.cast(),
-                        ptr::from_ref(&hdr).cast::<c_void>(),
+                        ptr::from_ref(&hdr).cast::<c_void>().cast(),
                         size_of::<SiftScopePartContribHdrC>() as u64,
                         err,
                     );

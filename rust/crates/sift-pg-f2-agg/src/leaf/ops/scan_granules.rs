@@ -14,14 +14,13 @@ use core::ptr;
 use sift_abi::{HostF2Scan, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
 use sift_pg_base::abi::SIFT_CDCOL_IS_NULL;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
 use sift_pg_f2_storage::manifest::col_delta_types::CSiftColDeltaPatch;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_CDCOL_HAS_TAG;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{
-    F2AggLeafArgs, call_b, pg_bms_is_member, pg_chunk_cx, pg_mcxt_alloc,
+    pg_bms_is_member, pg_chunk_cx, pg_mcxt_alloc, pg_mcxt_alloc_huge,
 };
 #[inline]
 pub(crate) unsafe fn sift_f2e_pg_bms_is_member(
@@ -31,22 +30,32 @@ pub(crate) unsafe fn sift_f2e_pg_bms_is_member(
     unsafe { pg_bms_is_member(x, bms) }
 }
 #[inline]
+#[allow(dead_code)]
+pub(crate) unsafe fn sift_f2e_pg_alloc_huge_in_cx(
+    cx: *mut HostMemCtx,
+    bytes: usize,
+    err: *mut SiftErrBuf,
+) -> *mut c_void {
+    unsafe { pg_mcxt_alloc_huge(cx, bytes, err) }
+}
+#[inline]
 pub(crate) unsafe fn sift_f2e_pg_totals_merge_cells(
     group: *mut c_void,
     accs: *const CAggAcc,
-    stats: *mut c_void,
+    stats: *mut CSiftAggScanStats,
     nrows: u32,
     do_merge: bool,
     err: *mut SiftErrBuf,
 ) {
     if do_merge {
-        let mut a = leaf::preaggregate::AggGroupMergeCells::new(group, accs.cast_mut().cast());
+        let mut a =
+            leaf::preaggregate::AggGroupMergeCells::new(group.cast(), accs.cast_mut().cast());
         if unsafe { a.call(err) } != SiftStatus::Ok {
             return;
         }
     }
     if !stats.is_null() {
-        unsafe { (*stats.cast::<CSiftAggScanStats>()).rows += u64::from(nrows) };
+        unsafe { (*stats).rows += u64::from(nrows) };
     }
 }
 pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
@@ -59,18 +68,13 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
     unsafe { oa.call(err) };
     let rel = oa.arg0;
     let part = oa.arg1;
-    let mut sa = leaf::preaggregate::PartSection::new(SEC_ZONES as u32, part);
+    let mut sa = leaf::preaggregate::PartSection::new(SEC_ZONES as u32, part.cast());
     if unsafe { sa.call(err) } != SiftStatus::Ok || sa.arg0.is_null() {
         return ptr::null();
     }
     let zs = sa.arg0;
     let zs_len = unsafe { *(zs.byte_add(16).cast::<u64>()) };
-    let mut za = leaf::preaggregate::Unconstify {
-        oid0: 4,
-        index1: phys,
-        arg0: o.cast_mut().cast(),
-        ..Default::default()
-    };
+    let mut za = sift_pg_base::req!(leaf::preaggregate::Unconstify; oid0: 4, index1: phys, arg0: o.cast_mut().cast());
     unsafe { za.call(err) };
     let ncols = za.oid0;
     let ng = za.oid1;
@@ -97,13 +101,7 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
         if arr.is_null() {
             return ptr::null();
         }
-        let mut set = leaf::preaggregate::Unconstify {
-            oid0: 4,
-            flag0: true,
-            arg0: o.cast_mut().cast(),
-            arg1: arr,
-            ..Default::default()
-        };
+        let mut set = sift_pg_base::req!(leaf::preaggregate::Unconstify; oid0: 4, flag0: true, arg0: o.cast_mut().cast(), arg1: arr);
         unsafe { set.call(err) };
     }
     let bytes = (ng as usize) * size_of::<SiftZone>();
@@ -112,9 +110,9 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
         return ptr::null();
     }
     let mut rd = leaf::preaggregate::PartReadSectionBytes::new(
-        rel,
+        rel.cast(),
         part,
-        zs,
+        zs.cast(),
         z,
         (phys as u64) * u64::from(ng) * (size_of::<SiftZone>() as u64),
         bytes as u64,
@@ -122,19 +120,12 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
     if unsafe { rd.call(err) } != SiftStatus::Ok {
         return ptr::null();
     }
-    let mut set = leaf::preaggregate::Unconstify {
-        oid0: 4,
-        index1: phys,
-        flag1: true,
-        arg0: o.cast_mut().cast(),
-        arg1: z,
-        ..Default::default()
-    };
+    let mut set = sift_pg_base::req!(leaf::preaggregate::Unconstify; oid0: 4, index1: phys, flag1: true, arg0: o.cast_mut().cast(), arg1: z);
     unsafe { set.call(err) };
     z.cast()
 }
 pub(crate) unsafe fn sift_f2e_pg_star_push_exact_exceeds_point(dim: *const c_void) -> bool {
-    let a = unsafe { leaf::preaggregate::StarPush::new(dim.cast_mut()).query() };
+    let a = unsafe { leaf::preaggregate::StarPush::new(dim.cast_mut().cast()).query() };
     a.flag0
 }
 pub(crate) unsafe fn sift_f2e_pg_f2scan_bridge_view(
@@ -159,7 +150,7 @@ pub(crate) unsafe fn sift_f2e_pg_f2scan_bridge_view(
         tid_range: a.flag0,
         tid_lo: a.value0,
         tid_hi: a.value1,
-        preloaded: p3,
+        preloaded: p3.cast(),
         cx: p4.cast(),
         preds: p5.cast(),
         ext_preds: p6.cast(),
@@ -213,7 +204,7 @@ pub(crate) unsafe fn sift_f2e_pg_f2scan_note_bridge_probe(
     };
 }
 pub(crate) unsafe fn sift_f2e_pg_scan_set_ext_preds(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     preds: *const SiftColPred,
     npreds: c_int,
     parts_skipped: *mut u64,
@@ -222,35 +213,37 @@ pub(crate) unsafe fn sift_f2e_pg_scan_set_ext_preds(
         leaf::preaggregate::Opaque10503::new(
             true,
             npreds,
-            scan,
+            scan.cast(),
             preds.cast_mut().cast(),
             parts_skipped.cast(),
         )
         .query()
     };
 }
-pub(crate) unsafe fn sift_f2e_pg_scan_set_ext_recheck(scan: *mut c_void) {
-    let _a = unsafe { leaf::preaggregate::Opaque10504::new(true, scan).query() };
+pub(crate) unsafe fn sift_f2e_pg_scan_set_ext_recheck(scan: *mut sift_abi::HostIndexScan) {
+    let _a = unsafe { leaf::preaggregate::Opaque10504::new(true, scan.cast()).query() };
 }
-pub(crate) unsafe fn sift_f2e_pg_scan_set_heap_decide(scan: *mut c_void) {
-    let _a = unsafe { leaf::preaggregate::Opaque10505::new(true, scan).query() };
+pub(crate) unsafe fn sift_f2e_pg_scan_set_heap_decide(scan: *mut sift_abi::HostIndexScan) {
+    let _a = unsafe { leaf::preaggregate::Opaque10505::new(true, scan.cast()).query() };
 }
 pub(crate) unsafe fn sift_f2e_pg_scan_set_zones(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     zones: *const CSiftColPrune,
     nzones: c_int,
 ) {
     let _a = unsafe {
-        leaf::preaggregate::Opaque10506::new(true, nzones, scan, zones.cast_mut().cast()).query()
+        leaf::preaggregate::Opaque10506::new(true, nzones, scan.cast(), zones.cast_mut().cast())
+            .query()
     };
 }
 pub(crate) unsafe fn sift_f2e_pg_scan_set_dyn_preds(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     preds: *const c_void,
     npreds: c_int,
 ) {
     let _a = unsafe {
-        leaf::preaggregate::Opaque10507::new(true, npreds, scan, preds.cast_mut()).query()
+        leaf::preaggregate::Opaque10507::new(true, npreds, scan.cast(), preds.cast_mut().cast())
+            .query()
     };
 }
 pub(crate) unsafe fn sift_f2e_pg_f2scan_zones(
@@ -263,7 +256,7 @@ pub(crate) unsafe fn sift_f2e_pg_f2scan_zones(
     *nzones_out = a.index1;
 }
 pub(crate) unsafe fn sift_f2e_pg_lg_nrows(lg: *const c_void) -> c_int {
-    let a = unsafe { leaf::preaggregate::SiftLazyGranule::new(lg.cast_mut()).query() };
+    let a = unsafe { leaf::preaggregate::SiftLazyGranule::new(lg.cast_mut().cast()).query() };
     a.index1
 }
 pub(crate) struct SiftF2ePgBridgeLoadTidsArgs<'a0, 'a1, 'a2> {
@@ -302,24 +295,12 @@ pub(crate) unsafe fn sift_f2e_pg_bridge_load_tids(
     *any_dead_out = false;
     let n = unsafe { sift_f2e_pg_lg_nrows(lg) };
     *n_out = n;
-    let mut ld = F2AggLeafArgs::ws(13, 0).ptrs((rel, lg));
-    ld.s[0] = 0; // SIFT_COL_TID_IDX
-    ld.s[1] = 1;
-    if unsafe { call_b(102, &mut ld, err) } != SiftStatus::Ok {
+    let mut ld = sift_pg_base::req!(leaf::preaggregate::LazyGranuleLoad; index0: 0, arg0: (rel).cast(), arg1: (lg).cast(), index1: 1);
+    if unsafe { ld.call(err) } != SiftStatus::Ok {
         return;
     }
-    *bytes_out = ld.u[0];
-    let mut td = leaf::preaggregate::GranuleTids {
-        oid1: g,
-        index0: n,
-        arg0: v.cast_mut(),
-        arg1: tids.cast(),
-        arg2: cd_map.cast_mut(),
-        arg3: dg.cast_mut(),
-        arg4: snap.cast(),
-        arg5: dead.cast(),
-        ..Default::default()
-    };
+    *bytes_out = ld.value0;
+    let mut td = sift_pg_base::req!(leaf::preaggregate::GranuleTids; oid1: g, index0: n, arg0: v.cast_mut().cast(), arg1: tids.cast(), arg2: cd_map.cast_mut().cast(), arg3: dg.cast_mut().cast(), arg4: snap.cast(), arg5: dead.cast());
     if unsafe { td.call(err) } == SiftStatus::Ok {
         *any_dead_out = td.flag0;
     }
@@ -342,11 +323,11 @@ pub(crate) unsafe fn sift_f2e_pg_tz_date_trunc_eq(
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
 pub(crate) unsafe fn sift_f2e_pg_time_bound_of(
-    clause: *const c_void,
+    clause: *const sift_abi::PgNode,
     out: &mut CTimeBoundOut,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = leaf::preaggregate::AggTimeBoundOf::new(4, clause.cast_mut());
+    let mut a = leaf::preaggregate::AggTimeBoundOf::new(4, clause.cast_mut().cast());
     if unsafe { a.call(err) } != SiftStatus::Ok || !a.flag0 {
         return false;
     }
@@ -376,7 +357,7 @@ pub(crate) unsafe fn sift_f2e_pg_partbind_quals_exc(
     let a = unsafe { leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), pb.cast_mut()).query() };
     *quals_out = a.arg6.cast();
     *nquals_out = a.index0;
-    *exc_out = a.arg9;
+    *exc_out = a.arg9.cast();
     *nexc_out = a.index1;
 }
 pub(crate) unsafe fn sift_f2e_pg_two_star_read_view(ctx: *mut c_void, out: &mut CTwoStarReadView) {
@@ -407,22 +388,22 @@ pub(crate) unsafe fn sift_f2e_pg_two_star_in_values(
         if arr.is_null() {
             return ptr::null();
         }
-        let mut s = leaf::preaggregate::StarIn1063::new(ctx, arr);
+        let mut s = leaf::preaggregate::StarIn1063::new(ctx.cast(), arr.cast());
         unsafe { s.call(err) };
     }
-    let mut cur = leaf::preaggregate::StarIn10632::new(3, 2, k, ctx);
+    let mut cur = leaf::preaggregate::StarIn10632::new(3, 2, k, ctx.cast());
     unsafe { cur.call(err) };
     if cur.arg0 == src.cast_mut().cast() && cur.index0 == nsrc {
         *n_out = cur.oid0 as u16;
         return cur.arg1.cast();
     }
     let bytes = (nsrc as usize) * size_of::<i64>();
-    let mut we = leaf::primitives::MemWouldExceed::new(vmem, bytes as u64);
+    let mut we = leaf::primitives::MemWouldExceed::new(vmem.cast(), bytes as u64);
     unsafe { we.call(err) };
     if we.flag0 {
         return ptr::null();
     }
-    let mut al = leaf::primitives::MemAlloc::new(vmem, bytes as u64);
+    let mut al = leaf::primitives::MemAlloc::new(vmem.cast(), bytes as u64);
     if unsafe { al.call(err) } != SiftStatus::Ok || al.arg0.is_null() {
         return ptr::null();
     }
@@ -437,7 +418,7 @@ pub(crate) unsafe fn sift_f2e_pg_two_star_in_values(
         u32::from(uniq_n),
         k,
         nsrc,
-        ctx,
+        ctx.cast(),
         src.cast_mut().cast(),
         v.cast(),
     );
@@ -467,7 +448,7 @@ pub(crate) struct SiftF2ePgPullImageFinishArgs {
     pub(crate) blocks: *mut u32,
     pub(crate) lengths: *mut u32,
     pub(crate) offsets: *mut u32,
-    pub(crate) data: *mut c_void,
+    pub(crate) data: *mut u8,
     pub(crate) valid: *mut u64,
     pub(crate) child_type: u32,
 }
@@ -492,12 +473,12 @@ pub(crate) unsafe fn sift_f2e_pg_pull_image_finish(
             oid2: total,
             oid3: child_type,
             index1: g,
-            arg0: p,
+            arg0: p.cast(),
             arg1: doc_valid.cast(),
             arg2: blocks.cast(),
             arg3: lengths.cast(),
             arg4: offsets.cast(),
-            arg5: data,
+            arg5: data.cast(),
             arg6: valid.cast(),
         }
         .query()
@@ -510,11 +491,7 @@ pub(crate) unsafe fn sift_f2e_pg_pull_read_and_patch_images(
     tag: *mut u8,
     err: *mut SiftErrBuf,
 ) {
-    let mut iv = leaf::preaggregate::Poison {
-        oid0: 2,
-        arg0: p,
-        ..Default::default()
-    };
+    let mut iv = sift_pg_base::req!(leaf::preaggregate::Poison; oid0: 2, arg0: p);
     unsafe { iv.call(err) };
     let gv = iv.arg1;
     let gm = iv.arg2;
@@ -522,7 +499,7 @@ pub(crate) unsafe fn sift_f2e_pg_pull_read_and_patch_images(
     if unsafe { rd.call(err) } != SiftStatus::Ok || gm.is_null() {
         return;
     }
-    let mut it: CSiftColDeltaPatchIter = FromZeros::new_zeroed();
+    let mut it: CSiftColDeltaPatchIter = unsafe { core::mem::zeroed() };
     let mut init = leaf::preaggregate::ColDeltaPatchesOf::new(leaf + 1, (&raw mut it).cast(), gm);
     unsafe { init.call(err) };
     loop {

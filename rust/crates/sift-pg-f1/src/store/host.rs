@@ -3,6 +3,7 @@ pub use STORE_NOTICE_LEVEL as PG_ELEVEL_NOTICE;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
+use sift_abi::handles::{SiftPageEdit, SiftSegEntry, SiftSortRunSet};
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg_leaf;
@@ -58,22 +59,22 @@ sift_pg_base::pg_leaf!(
     sift_store_pg_interrupts,
     call(err: *mut SiftErrBuf) -> SiftStatus,
 );
-sift_pg_base::pg_leaf!(StoreBlocks, sift_store_pg_blocks, call(err: *mut SiftErrBuf) -> SiftStatus, out n0: u32, in p0: *mut c_void);
-sift_pg_base::pg_leaf!(StoreBuffer, sift_store_pg_buffer, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void, in n0: u32, in i1: i64, out i0: i64, in n1: u32, out b0: bool, out p1: *mut c_void, out n2: u32);
-sift_pg_base::pg_leaf!(StoreWal, sift_store_pg_wal, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out p1: *mut c_void, in p0: *mut c_void, out p2: *mut c_void, out i0: i64, in i1: i64, out b0: bool, in u0: u64, in n1: u32, in b1: bool, in i2: i64, in n2: u32, in u1: u64);
+sift_pg_base::pg_leaf!(StoreBlocks, sift_store_pg_blocks, call(err: *mut SiftErrBuf) -> SiftStatus, out n0: u32, in p0: *mut sift_abi::HostRel);
+sift_pg_base::pg_leaf!(StoreBuffer, sift_store_pg_buffer, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel, in n0: u32, in i1: i64, out i0: i64, in n1: u32, out b0: bool, out p1: *mut core::ffi::c_char, out n2: u32);
+sift_pg_base::pg_leaf!(StoreWal, sift_store_pg_wal, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out p1: *mut c_void, in p0: *mut sift_abi::HostRel, out p2: *mut c_void, out i0: i64, in i1: i64, out b0: bool, in u0: u64, in n1: u32, in b1: bool, in i2: i64, in n2: u32, in u1: u64);
 sift_pg_base::pg_leaf!(StoreLock, sift_store_pg_lock, call(err: *mut SiftErrBuf) -> SiftStatus, out n0: u32, in p0: *mut c_void, out n1: u32, in b0: bool, out b1: bool, in i0: i64, in n2: u32, in n3: u32, out u0: u64, out p1: *mut c_void);
 sift_pg_base::pg_leaf!(StoreTomb, sift_store_pg_tomb, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out p0: *mut c_void, out p1: *mut c_void, out u0: u64, in u1: u64, out n1: u32);
 sift_pg_base::pg_leaf!(StoreTransaction, sift_store_pg_transaction, call(err: *mut SiftErrBuf) -> SiftStatus, in n1: u32, in n0: u32, out b0: bool, out b1: bool, in p0: *mut sift_abi::HostSnap);
 sift_pg_base::pg_leaf!(StoreCallback, sift_store_pg_callback, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out b0: bool, in p0: *mut c_void, in p1: *mut c_void, in p2: *mut c_void, in n1: u32, out i0: i64, in p3: *mut c_void, in p4: *mut c_void, in u0: u64);
-sift_pg_base::pg_leaf!(StoreReport, sift_store_pg_report, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void, out p1: *mut c_void, in p2: *mut c_void, in p3: *mut c_void, in n0: u32, in u0: u64, in i0: i64, in n1: u32);
+sift_pg_base::pg_leaf!(StoreReport, sift_store_pg_report, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel, out p1: *mut core::ffi::c_char, in p2: *mut core::ffi::c_char, in p3: *mut core::ffi::c_char, in n0: u32, in u0: u64, in i0: i64, in n1: u32);
 sift_pg_base::pg_leaf!(StoreGate, sift_store_pg_gate, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, in b0: bool, in n1: u32, in i0: i64, in u0: u64);
-sift_pg_base::pg_leaf!(StoreBitmap, sift_store_pg_bitmap, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out b0: bool, in p0: *mut c_void, out p2: *mut c_void, in p1: *mut c_void, out i0: i64, out p3: *mut c_void, in u0: u64);
+sift_pg_base::pg_leaf!(StoreBitmap, sift_store_pg_bitmap, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out b0: bool, in p0: *mut c_void, out p2: *mut c_void, in p1: *mut c_void, out i0: i64, out p3: *mut sift_abi::HostMemCtx, in u0: u64);
 sift_pg_base::pg_leaf!(StoreCatalog, sift_store_pg_catalog, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out n1: u32, out b0: bool, out i0: i64, out i1: i64, out p2: *mut c_void, in p0: *mut c_void, out p1: *mut c_void, out p3: *mut c_void, out u0: u64, out u1: u64, in b1: bool, out n2: u32);
 sift_pg_base::pg_leaf!(StoreColumn, sift_store_pg_column, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out u0: u64, in p0: *mut c_void, in i0: i64, in i1: i64, in i2: i64, out p2: *mut c_void, out n2: u32, out b0: bool, in p1: *mut c_void, in b2: bool, out b1: bool, out n3: u32, in p3: *mut c_void, in n1: u32, in u1: u64, in u2: u64);
-sift_pg_base::pg_leaf!(InspectRelation, sift_inspect_pg_relation, read() -> (), in p0: *mut c_void, in p1: *mut c_void, in u0: u64, out n0: u32, out n1: u32, out n2: u32, out n3: u32, out b0: bool, out b1: bool, out b2: bool, out b3: bool, out i0: i64, out i1: i64);
-sift_pg_base::pg_leaf!(InspectPage, sift_inspect_pg_page, read() -> (), in i0: i64, out p0: *mut c_void, out n0: u32, out n1: u32, out b0: bool, out b1: bool);
+sift_pg_base::pg_leaf!(InspectRelation, sift_inspect_pg_relation, read() -> (), in p0: *mut sift_abi::HostRel, in p1: *mut core::ffi::c_char, in u0: u64, out n0: u32, out n1: u32, out n2: u32, out n3: u32, out b0: bool, out b1: bool, out b2: bool, out b3: bool, out i0: i64, out i1: i64);
+sift_pg_base::pg_leaf!(InspectPage, sift_inspect_pg_page, read() -> (), in i0: i64, out p0: *mut core::ffi::c_char, out n0: u32, out n1: u32, out b0: bool, out b1: bool);
 sift_pg_base::pg_leaf!(InspectLimits, sift_inspect_pg_limits, read() -> (), out u0: u64, out i0: i64, out i1: i64, out i2: i64, out i3: i64, out n0: u32, out n1: u32, out n2: u32, out b0: bool, out b1: bool, out b2: bool, out b3: bool);
-sift_pg_base::pg_leaf!(InspectPageInit, sift_inspect_pg_page_init, read() -> (), in b0: bool, in p0: *mut c_void, in n0: u32, in u0: u64);
+sift_pg_base::pg_leaf!(InspectPageInit, sift_inspect_pg_page_init, read() -> (), in b0: bool, in p0: *mut core::ffi::c_char, in n0: u32, in u0: u64);
 sift_pg_base::pg_leaf!(InspectCache, sift_inspect_pg_cache, read() -> (), in n0: u32);
 sift_pg_base::pg_leaf!(InspectSnapshot, sift_inspect_pg_snapshot, read() -> (), in p0: *mut sift_abi::HostSnap, in b0: bool, out n0: u32, out i0: i64);
 sift_pg_base::pg_leaf!(InspectRuntime, sift_inspect_pg_runtime, read() -> (), in n0: u32, out p0: *mut c_void, out p1: *mut c_void, out i0: i64, out b0: bool, out n1: u32, out u0: u64, out u1: u64, out i1: i64, out b1: bool, out b2: bool, out p2: *mut c_void, out n2: u32, out n3: u32);
@@ -89,12 +90,12 @@ unsafe extern "C" {
     /* Direct non-throwing PostgreSQL server symbols */
     pub fn MarkBufferDirty(buffer: i32);
     /* Direct non-throwing sift C helpers in other shards */
-    pub fn sift_page_edit_begin(e: *mut c_void, buf: i32, headlen: usize);
-    pub(crate) fn sift_page_edit_extra(e: *mut c_void, off: usize, len: usize);
+    pub fn sift_page_edit_begin(e: *mut SiftPageEdit, buf: i32, headlen: usize);
+    pub(crate) fn sift_page_edit_extra(e: *mut SiftPageEdit, off: usize, len: usize);
 }
 pub(crate) use crate::host::{sift_cache_limit_bytes, sift_mem_maint_kb};
 pub(crate) use sift_pg_core::sys::runtime::spool::{sift_spool_close, sift_spool_len};
-pub unsafe fn sift_srun_active(s: *const c_void) -> bool {
+pub unsafe fn sift_srun_active(s: *const SiftSortRunSet) -> bool {
     let mut a = pg_leaf!(InspectRuntime; n0: 25, p0: s.cast_mut());
     unsafe { a.read() };
     a.b0
@@ -103,7 +104,7 @@ pub unsafe fn sift_stat_add(id: u32, delta: i64) {
     let mut a = pg_leaf!(InspectRuntime; n0: 26, n1: id, i0: delta);
     unsafe { a.read() };
 }
-pub unsafe fn sift_tbl_seg_unfrozen(e: *const c_void) -> bool {
+pub unsafe fn sift_tbl_seg_unfrozen(e: *const SiftSegEntry) -> bool {
     let mut a = pg_leaf!(InspectRuntime; n0: 27, p0: e.cast_mut());
     unsafe { a.read() };
     a.b0

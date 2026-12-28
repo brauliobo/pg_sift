@@ -27,7 +27,7 @@ pub unsafe fn sift_rs_tid_hash_find(
             se,
             hdr_sz + bkt * 4,
             8,
-            span.as_mut_ptr().cast::<c_void>(),
+            span.as_mut_ptr().cast(),
         )?;
         let max_item = slot_bytes.max(core::mem::size_of::<CTidHashHit>() as u64);
         if span[0] > span[1]
@@ -57,11 +57,11 @@ pub unsafe fn sift_rs_tid_hash_find(
                 se,
                 entries_at + u64::from(span[0]) * slot_bytes,
                 (cnt as u64) * slot_bytes,
-                raw.as_mut_ptr().cast::<c_void>(),
+                raw.as_mut_ptr().cast(),
                 &mut reb,
             );
             if rst != SiftStatus::Ok {
-                pg_free(hits.cast::<c_void>());
+                pg_free(hits.cast::<u8>());
                 return Err(err_from_buf(rst, &reb));
             }
         }
@@ -94,7 +94,7 @@ pub unsafe fn sift_rs_tid_hash_find(
         for i in 0..k {
             let h = *hits.add(i);
             if h.granule_id >= ngranules || u64::from(h.row_idx) >= nrows {
-                pg_free(hits.cast::<c_void>());
+                pg_free(hits.cast::<u8>());
                 return Err(corrupt_data_err(
                     "sift: an address hash directory names a row that its part does not have",
                 ));
@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_tid_hash_probe(
                 let gd = &*dir.add(g as usize);
                 if pr.tids.is_null() || pr.granule != g {
                     if !pr.tids.is_null() {
-                        pg_free(pr.tids.cast::<c_void>());
+                        pg_free(pr.tids.cast::<u8>());
                         pr.tids = ptr::null_mut();
                     }
                     let mut teb = SiftErrBuf::default();
@@ -173,13 +173,13 @@ pub unsafe fn sift_rs_tid_hash_probe(
             }
             Ok(())
         })();
-        pg_free(hits.cast::<c_void>());
+        pg_free(hits.cast::<u8>());
         res
     }
 }
 pub unsafe fn sift_rs_f2_tid_dir_granules(
     rel: *mut sift_abi::HostRel,
-    pin: *mut c_void,
+    pin: *mut CSiftF2PartPin,
     tid: u64,
     make: bool,
     gids_out: &mut *mut u32,
@@ -225,8 +225,13 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                     for g in 0..ng {
                         let old = sift_f2d_mcxt_switch(scratch);
                         let mut teb = SiftErrBuf::default();
-                        let st =
-                            sift_f2d_pin_granule_tids_try(rel, pin, g, tids.as_mut_ptr(), &mut teb);
+                        let st = sift_f2d_pin_granule_tids_try(
+                            rel,
+                            pin.cast(),
+                            g,
+                            tids.as_mut_ptr(),
+                            &mut teb,
+                        );
                         sift_f2d_mcxt_switch(old);
                         sift_pg_base::pg::error::check_status(st, &teb)?;
                         let gnrows = usize::from((*gdir.add(g as usize)).nrows);
@@ -254,7 +259,7 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                     d = ptr::null_mut();
                 }
             }
-            (*pin_p).tdir = d.cast::<c_void>();
+            (*pin_p).tdir = d.cast();
             (*pin_p).tdir_denied = d.is_null();
         }
         if d.is_null() {

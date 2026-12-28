@@ -1,3 +1,4 @@
+use sift_abi::handles::SiftHrefIo;
 mod dir;
 use crate::c::{
     sift_host_buf_read, sift_host_buf_release, sift_host_check_interrupts, sift_host_limit_get,
@@ -235,8 +236,8 @@ pub unsafe fn sift_l0_href_seal(pg: *mut c_char) {
         sift_r3_pf_page_seal(pg);
     }
 }
-pub unsafe extern "C" fn sift_href_io_init(h: *mut c_void, rel: *mut HostRel, part_id: u32) {
-    unsafe { sift_r3_l0h_href_io_init(h, rel, part_id) };
+pub unsafe extern "C" fn sift_href_io_init(h: *mut SiftHrefIo, rel: *mut HostRel, part_id: u32) {
+    unsafe { sift_r3_l0h_href_io_init(h.cast(), rel, part_id) };
 }
 pub unsafe fn sift_r3_l0_href_first(
     io: &CL0PageIO,

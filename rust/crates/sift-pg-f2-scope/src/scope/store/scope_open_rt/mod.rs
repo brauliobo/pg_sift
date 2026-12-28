@@ -1,3 +1,4 @@
+#![allow(private_interfaces)]
 use super::absorb_rt::sift_pg_f2_store_open;
 use super::caches::CSiftScopeSpan;
 use super::scan_storage::CSiftScopeStorage;
@@ -20,22 +21,19 @@ use crate::scope::store::cfg::structs::{
 };
 use crate::scope::store::list::meas_exec::CSiftScopeListMeasures;
 use crate::scope::store::over::core::CSiftMeasMask;
-use crate::scope::store::pg::sift_pg_w4_pair_types;
 use crate::scope::store::pg::{
-    SiftPgW4ScopeOpenRawArgs, sift_pg_w4_readiness, sift_pg_w4_scope_am_options,
-    sift_pg_w4_scope_open_raw, sift_pg_w4_scope_ready_check, sift_pg_w4_table_close_nolock,
-    sift_pg_w4_table_open_fact, sift_pg_w4_xs_fallback,
+    SiftPgW4ScopeOpenRawArgs, sift_pg_w4_pair_types, sift_pg_w4_readiness,
+    sift_pg_w4_scope_am_options, sift_pg_w4_scope_open_raw, sift_pg_w4_scope_ready_check,
+    sift_pg_w4_table_close_nolock, sift_pg_w4_table_open_fact, sift_pg_w4_xs_fallback,
 };
 use crate::scope::store::rt::scope_root_at as sift_scope_root_at;
 use crate::scope::store::types::sift_pg_rel_locator_copy;
-use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLT_BOOL, SIFT_COLT_DATE};
 use sift_abi::pg::USECS_PER_DAY;
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::pg::frame::pg_rs_call;
-use sift_pg_base::zero::FromZeros;
 pub mod scope_handle;
 pub use self::scope_handle::*;
 pub(super) use crate::f2::consts::{SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH};
@@ -58,17 +56,15 @@ const _: () = {
 };
 use super::pack_open::sift_f2_scope_ref as sift_pg_w4_scope_ref;
 use super::pg_leaf::sift_pg_bms_add_member as sift_pg_w4_bms_add_member;
-use crate::scope::store::types::{
-    sift_pg_horizon_vac_begin as sift_pg_w4_horizon_begin,
-    sift_pg_horizon_vac_end as sift_pg_w4_horizon_end,
-    sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get,
-};
+use crate::scope::store::types::sift_pg_horizon_vac_begin as sift_pg_w4_horizon_begin;
+use crate::scope::store::types::sift_pg_horizon_vac_end as sift_pg_w4_horizon_end;
+use crate::scope::store::types::sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
 #[inline]
 pub(super) unsafe fn sift_pg_w4_store_attr_leaves(store: *const CF2Store, col: i32) -> i32 {
     unsafe { crate::host::sift_f2_store_attr_leaves(store.cast(), col) }
 }
 pub(crate) struct SiftPlanScopeMapGetArgs {
-    pub(crate) plan: *const c_void,
+    pub(crate) plan: *const sift_abi::handles::SiftPlanSnapshot,
     pub(crate) ord: i32,
     pub(crate) meta_gen: u64,
     pub(crate) hash_out: *mut u32,
@@ -188,7 +184,7 @@ pub unsafe fn sift_f2_scope_reads_any(rel: *mut HostRel, leaves: *const i16, n: 
                 return true;
             }
             let mut sc = CScopeCfgFull::default();
-            let mut l: CScopeLayoutFull = FromZeros::new_zeroed();
+            let mut l: CScopeLayoutFull = core::mem::zeroed();
             sift_f2s_cfg(rel, store.cast(), ord, (&raw mut sc).cast());
             let layout = if !sift_pg_w4_scope_ref(plan, ord).is_null()
                 && sift_f2_scope_layout(rel, ord, &mut l)
@@ -349,17 +345,17 @@ pub unsafe extern "C" fn sift_f2s_storage_cfg(
     ord: i32,
     cfg_ptr: *mut CScopeCfgFull,
 ) {
-    unsafe {
-        let storage = &*storage_ptr;
-        if storage.summaries == storage.base {
-            sift_f2s_cfg(storage.base.cast(), store.cast(), ord, cfg_ptr.cast());
-        } else {
-            let mut opts = CScopeOptions::default();
+    let storage = unsafe { &*storage_ptr };
+    if storage.summaries == storage.base.cast() {
+        unsafe { sift_f2s_cfg(storage.base.cast(), store.cast(), ord, cfg_ptr.cast()) };
+    } else {
+        let mut opts: CScopeOptions = unsafe { core::mem::zeroed() };
+        unsafe {
             pg_rs_call(storage.summaries.cast(), |eb| {
                 sift_pg_w4_scope_am_options(storage.summaries.cast(), &mut opts, eb)
             });
             sift_f2s_cfg_options(
-                storage.base,
+                storage.base.cast(),
                 store.cast(),
                 ord,
                 (&raw const opts).cast(),
@@ -367,7 +363,7 @@ pub unsafe extern "C" fn sift_f2s_storage_cfg(
                 false,
             );
             sift_pg_rel_locator_copy(storage.summaries.cast(), &mut (*cfg_ptr).summary);
-            (*cfg_ptr).owner = storage.summaries;
+            (*cfg_ptr).owner = storage.summaries.cast();
         }
     }
 }
@@ -378,13 +374,7 @@ pub(crate) unsafe fn sift_f2_scope_open(
     snap: *mut sift_abi::HostSnap,
     excl_col: i32,
 ) -> *mut CScopeHandle {
-    let st = CSiftScopeStorage {
-        base: rel.cast(),
-        summaries: rel.cast(),
-        summary_gen: 0,
-        build: core::ptr::null_mut(),
-        publication_cost: 0,
-    };
+    let st = CSiftScopeStorage::new(rel.cast(), rel.cast());
     let span = CSiftScopeSpan {
         lo: 0,
         hi: 0,
@@ -428,7 +418,7 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     measures: CSiftMeasMask,
     dim_mask: u32,
-    maps: *const c_void,
+    maps: *const sift_abi::PgList,
     span: CSiftScopeSpan,
     distinct: bool,
     complete_maps: bool,
@@ -442,7 +432,9 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
         pg_rs_call(rel.cast(), |eb| {
             sift_pg_w4_readiness(rel.cast(), snap, &mut readiness, eb)
         });
-        if readiness != 0 || (summary == rel && !sift_f2s_supported(rel, store.cast(), ord)) {
+        if readiness != 0
+            || (summary == rel.cast() && !sift_f2s_supported(rel.cast(), store.cast(), ord))
+        {
             let reason = match readiness {
                 0 => c"scope layout is unsupported",
                 1 => c"scope index is stale",
@@ -455,7 +447,7 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
             return ptr::null_mut();
         }
         let mut sc = ptr::null_mut();
-        if summary != rel {
+        if summary != rel.cast() {
             pg_rs_call(rel.cast(), |eb| {
                 crate::try_status!(sift_pg_w4_horizon_begin(rel.cast(), eb));
                 let s2 = sift_pg_w4_horizon_begin(summary.cast(), eb);
@@ -474,7 +466,7 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
                     km,
                     measures,
                     dim_mask,
-                    maps,
+                    maps: maps.cast(),
                     span,
                     distinct,
                     complete_maps,
@@ -493,7 +485,7 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
                 sift_pg_w4_horizon_end(summary.cast());
                 sift_pg_w4_horizon_end(rel.cast());
             } else {
-                (*sc).summary = summary;
+                (*sc).summary = summary.cast();
             }
             return sc;
         }
@@ -509,7 +501,7 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
                 km,
                 measures,
                 dim_mask,
-                maps,
+                maps: maps.cast(),
                 span,
                 distinct,
                 complete_maps,

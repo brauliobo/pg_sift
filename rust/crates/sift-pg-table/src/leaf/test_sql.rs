@@ -11,31 +11,30 @@ use crate::f2::vm::{CVmOrphanSeen, SiftTblVmVacuumOptsArgs, sift_tbl_vm_vacuum_o
 use crate::host::{
     collect_range_inner, pg_mcxt_delete, pg_mcxt_reset, sift_f2_gbuf_unref,
     sift_f2_locate_published_if, sift_f2_par_plan_stream, sift_f2_scan_morsel,
-    sift_f2_scan_morsel_begin, sift_f2_store_morsel_stream, sift_f2_store_scan_close,
-    sift_f2_store_scan_morsel, sift_f2_store_scan_open, sift_f2s3_chk_mcxt_create_try,
-    sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_rs_shm_tid_lease_floor, sift_stage_find_delete,
-    store_open_impl,
+    sift_f2_scan_morsel_begin, sift_f2_step_budget, sift_f2_store_morsel_stream,
+    sift_f2_store_par_stream, sift_f2_store_scan_close, sift_f2_store_scan_morsel,
+    sift_f2_store_scan_open, sift_f2s3_chk_mcxt_create_try, sift_r3_mcxt_current,
+    sift_r3_mcxt_switch, sift_rs_shm_tid_lease_floor, sift_stage_find_delete, store_open_impl,
 };
-use crate::host::{sift_f2_step_budget, sift_f2_store_par_stream};
 use crate::leaf::SIFT_TBL_OFFMASK_WORDS;
 use crate::leaf::dml::sift_tbl_f2_tid_reset;
 use crate::leaf::lock::xid_fxid_at;
 use crate::leaf::scan::sift_rs_test_last_scan_work;
-use crate::leaf::{CSiftF2PgIo, SiftF2PgVmOpTryArgs, c_op, d2_op, sift_f2_pg_vm_op_try};
+use crate::leaf::{CSiftF2PgIo, c_op, d2_op};
 use crate::types::{CSiftF2Loc, CSiftPartitionEntry};
 use core::ffi::{c_char, c_int, c_void};
+use core::mem::zeroed;
 use core::ptr;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::externs::{sift_r3_host_mcxt_allocated, sift_r3_host_read_next_fxid};
-use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 static LAST_PLAN_PEAK: AtomicUsize = AtomicUsize::new(0);
 static LAST_PAR_BYTES: AtomicUsize = AtomicUsize::new(0);
 pub unsafe extern "C" fn sift_rs_test_plan_index_run(
     index_rel: *mut HostRel,
-    scan: *mut c_void,
+    scan: *mut sift_abi::handles::SiftAggScan,
     probe_scan: *mut c_void,
     bytes: usize,
     ref_size: usize,
@@ -68,17 +67,17 @@ pub unsafe extern "C" fn sift_rs_test_plan_index_run(
     };
     unsafe {
         sift_f2_scan_morsel_begin(
-            probe_scan,
-            sift_rs_test_plan_count_batch as *const c_void,
+            probe_scan.cast(),
+            (sift_rs_test_plan_count_batch as *const u8).cast(),
             p_ptr,
             &leaf,
             1,
             ptr::from_ref(&pdel).cast(),
         );
         let pk = sift_f2_par_plan_stream(
-            scan,
+            scan.cast(),
             bytes,
-            sift_rs_test_plan_probe_page as *const c_void,
+            (sift_rs_test_plan_probe_page as *const u8).cast(),
             p_ptr,
         );
         LAST_PLAN_PEAK.store(pk, Ordering::Relaxed);
@@ -104,88 +103,67 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_seed(
 ) -> u64 {
     unsafe {
         let cap = sift_f2_step_budget();
-        let mut old_x = 0u64;
-        let mut eb = SiftErrBuf::default();
-        let _ = sift_f2_pg_vm_op_try(
-            rel,
-            14,
-            0,
-            0,
-            0,
-            0,
-            SiftF2PgVmOpTryArgs {
-                p0: ptr::null_mut(),
-                p1: ptr::null_mut(),
-                cp0: ptr::null(),
-                cp1: ptr::null(),
-                out_u64: &mut old_x,
-                out_b: ptr::null_mut(),
-                err: &mut eb,
-            },
-        );
-        *oldest_out = xid_fxid_at(sift_r3_host_read_next_fxid(), old_x as u32);
+        *oldest_out = super::lock::vm_oldest_xmin_fxid(rel);
         cap.saturating_sub(cap.min(budget.max(0) as u64))
     }
 }
 pub unsafe extern "C" fn sift_rs_test_plan_table_run(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     bytes: usize,
     ref_size: usize,
     out_buf: *mut c_char,
     cap: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        {
-            let _f = || {
-                let store = store_open_impl(rel)?;
-                let leaf: c_int = 0;
-                let mut opts: crate::types::CSiftStoreScanOpts = FromZeros::new_zeroed();
-                opts.rel = rel;
-                opts.store = store;
-                opts.snap = snap.cast();
-                opts.leaves = &leaf;
-                opts.nleaves = 1;
-                let mut probe = CTestPlanProbe {
-                    rel,
-                    index: ptr::null_mut(),
-                    table: ptr::null_mut(),
-                    ref_size,
-                    last: 0,
-                    rows: 0,
-                    refs: 0,
-                    granules: 0,
-                    staged: 0,
-                };
-                let scan = sift_f2_store_scan_open(ptr::from_ref(&opts));
-                let tbl = sift_f2_store_scan_open(ptr::from_ref(&opts));
-                probe.table = tbl;
-                {
-                    sift_f2_store_morsel_stream(
-                        tbl,
-                        sift_rs_test_plan_staged_dead as *mut c_void,
-                        ptr::from_mut(&mut probe).cast(),
-                    );
-                    let pk = sift_f2_store_par_stream(
-                        scan,
-                        bytes,
-                        sift_rs_test_plan_probe_page as *const c_void,
-                        ptr::from_mut(&mut probe).cast(),
-                    );
-                    LAST_PLAN_PEAK.store(pk, Ordering::Relaxed);
-                    sift_f2_store_scan_close(tbl);
-                    sift_f2_store_scan_close(scan);
-                }
-                let s = format!(
-                    "{} refs {} granules {} staged {} rows",
-                    probe.refs, probe.granules, probe.staged, probe.rows
-                );
-                write_c_str(out_buf, cap, &s);
-                Ok(())
+    {
+        let _f = || {
+            let store = store_open_impl(rel)?;
+            let leaf: c_int = 0;
+            let mut opts: crate::types::CSiftStoreScanOpts = unsafe { zeroed() };
+            opts.rel = rel;
+            opts.store = store;
+            opts.snap = snap.cast();
+            opts.leaves = &leaf;
+            opts.nleaves = 1;
+            let mut probe = CTestPlanProbe {
+                rel,
+                index: ptr::null_mut(),
+                table: ptr::null_mut(),
+                ref_size,
+                last: 0,
+                rows: 0,
+                refs: 0,
+                granules: 0,
+                staged: 0,
             };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+            let scan = unsafe { sift_f2_store_scan_open(ptr::from_ref(&opts)) };
+            let tbl = unsafe { sift_f2_store_scan_open(ptr::from_ref(&opts)) };
+            probe.table = tbl.cast();
+            unsafe {
+                sift_f2_store_morsel_stream(
+                    tbl,
+                    (sift_rs_test_plan_staged_dead as *mut u8).cast(),
+                    ptr::from_mut(&mut probe).cast(),
+                );
+                let pk = sift_f2_store_par_stream(
+                    scan.cast(),
+                    bytes,
+                    (sift_rs_test_plan_probe_page as *const u8).cast(),
+                    ptr::from_mut(&mut probe).cast(),
+                );
+                LAST_PLAN_PEAK.store(pk, Ordering::Relaxed);
+                sift_f2_store_scan_close(tbl);
+                sift_f2_store_scan_close(scan);
+            }
+            let s = format!(
+                "{} refs {} granules {} staged {} rows",
+                probe.refs, probe.granules, probe.staged, probe.rows
+            );
+            write_c_str(out_buf, cap, &s);
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
 pub unsafe extern "C" fn sift_rs_test_vm_lease_floor(
@@ -220,7 +198,7 @@ pub unsafe extern "C" fn sift_rs_test_vm_lease_floor(
 pub struct CTestPlanProbe {
     pub rel: *mut HostRel,
     pub index: *mut HostRel,
-    pub table: *mut c_void,
+    pub table: *mut sift_abi::HostRel,
     pub ref_size: usize,
     pub last: u64,
     pub rows: u64,
@@ -320,7 +298,7 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
                     ..Default::default()
                 };
                 d2_op(13, &mut oio)?;
-                let nindexes = oio.a as i32;
+                let nindexes = oio.a as c_int;
                 let indexes = oio.p1.cast::<*mut c_void>();
                 let stats = oio.p2.cast::<*mut c_void>();
                 let fx = CFullTransactionId { value: oldest };
@@ -329,9 +307,9 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
                     rel,
                     oldest: fx,
                     freeze: fx,
-                    indexes,
+                    indexes: indexes.cast(),
                     nindexes,
-                    stats,
+                    stats: stats.cast(),
                     bstrategy: ptr::null_mut(),
                     already_swept: false,
                     seen,
@@ -369,9 +347,12 @@ pub unsafe extern "C" fn sift_rs_test_plan_staged_dead(arg: *mut c_void, id: u64
         sift_stage_find_delete(p.rel, id, &mut xm, &mut cm, &mut u, &mut s)
     }
 }
-pub unsafe extern "C" fn sift_rs_test_plan_count_batch(arg: *mut c_void, batch_p: *const c_void) {
+pub unsafe extern "C" fn sift_rs_test_plan_count_batch(
+    arg: *mut CTestPlanProbe,
+    batch_p: *const c_void,
+) {
     unsafe {
-        let p = &mut *arg.cast::<CTestPlanProbe>();
+        let p = &mut *arg;
         let b = &*batch_p.cast::<CF2BatchPrefix>();
         for r in 0..b.n.max(0) as usize {
             if b.live.is_null() || ((*b.live.add(r / 64) >> (r % 64)) & 1) != 0 {
@@ -380,37 +361,40 @@ pub unsafe extern "C" fn sift_rs_test_plan_count_batch(arg: *mut c_void, batch_p
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_test_plan_probe_page(arg: *mut c_void, page_p: *const c_void) {
-    unsafe {
-        let p = &mut *arg.cast::<CTestPlanProbe>();
-        let page = &*page_p.cast::<CParPlanPrefix>();
+pub unsafe extern "C" fn sift_rs_test_plan_probe_page(
+    arg: *mut CTestPlanProbe,
+    page_p: *const c_void,
+) {
+    let p = unsafe { &mut *arg };
+    let page = unsafe { &*page_p.cast::<CParPlanPrefix>() };
+    assert!(
+        page.ref_bytes == p.ref_size,
+        "unexpected scan reference size"
+    );
+    for &id in unsafe { sift_pg_base::guard::opt_slice(page.staged_dead, page.nstaged as usize) } {
         assert!(
-            page.ref_bytes == p.ref_size,
-            "unexpected scan reference size"
+            p.refs == 0 && id > p.last && unsafe { sift_rs_test_plan_staged_dead(arg.cast(), id) },
+            "invalid order or visibility of staged deletes"
         );
-        for &id in sift_pg_base::guard::opt_slice(page.staged_dead, page.nstaged as usize) {
-            assert!(
-                p.refs == 0 && id > p.last && sift_rs_test_plan_staged_dead(arg, id),
-                "invalid order or visibility of staged deletes"
-            );
-            p.last = id;
-            p.staged += 1;
-        }
-        for i in 0..page.nrefs as usize {
-            let rp = page.refs.cast::<u8>().add(i * page.ref_bytes);
-            let ng = *rp.cast::<u32>();
-            p.refs += 1;
-            p.granules += ng;
-            if !p.index.is_null() {
-                sift_f2_scan_morsel(p.index.cast(), rp.cast(), 0, ng);
-            } else {
+        p.last = id;
+        p.staged += 1;
+    }
+    for i in 0..page.nrefs as usize {
+        let rp = unsafe { page.refs.cast::<u8>().add(i * page.ref_bytes) };
+        let ng = unsafe { *rp.cast::<u32>() };
+        p.refs += 1;
+        p.granules += ng;
+        if !p.index.is_null() {
+            unsafe { sift_f2_scan_morsel(p.index.cast(), rp.cast(), 0, ng) };
+        } else {
+            unsafe {
                 sift_f2_store_scan_morsel(
-                    p.table,
+                    p.table.cast(),
                     rp.cast(),
                     0,
                     ng,
-                    sift_rs_test_plan_count_batch as *mut c_void,
-                    arg,
+                    (sift_rs_test_plan_count_batch as *mut u8).cast(),
+                    arg.cast(),
                 );
             }
         }
@@ -427,7 +411,7 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
             let rel = test_open_rel(oid, 1, true)?;
             let res = (|| -> Result<bool, sift_host::SiftError> {
                 let store = store_open_impl(rel)?;
-                let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
+                let mut loc: CSiftF2Loc = zeroed();
                 let f = sift_f2_locate_published_if(
                     rel,
                     store,
@@ -629,15 +613,15 @@ pub unsafe extern "C" fn sift_rs_test_scan_work_fmt(buf: *mut c_char, cap: usize
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_1_test_sql: sift_pg_base::FnTable<11> = sift_pg_base::FnTable([
-    sift_rs_test_plan_index_run as *const core::ffi::c_void,
-    sift_rs_test_maint_budgeted_vm_seed as *const core::ffi::c_void,
-    sift_rs_test_plan_table_run as *const core::ffi::c_void,
-    sift_rs_test_vm_lease_floor as *const core::ffi::c_void,
-    sift_rs_test_filter_pages_run as *const core::ffi::c_void,
-    sift_rs_test_maint_budgeted_vm_body as *const core::ffi::c_void,
-    sift_rs_test_locate_ref as *const core::ffi::c_void,
-    sift_rs_test_set_next_vblock as *const core::ffi::c_void,
-    sift_rs_test_delta_maintenance as *const core::ffi::c_void,
-    sift_rs_test_tbl_par_scan_run as *const core::ffi::c_void,
-    sift_rs_test_scan_work_fmt as *const core::ffi::c_void,
+    sift_rs_test_plan_index_run as *const (),
+    sift_rs_test_maint_budgeted_vm_seed as *const (),
+    sift_rs_test_plan_table_run as *const (),
+    sift_rs_test_vm_lease_floor as *const (),
+    sift_rs_test_filter_pages_run as *const (),
+    sift_rs_test_maint_budgeted_vm_body as *const (),
+    sift_rs_test_locate_ref as *const (),
+    sift_rs_test_set_next_vblock as *const (),
+    sift_rs_test_delta_maintenance as *const (),
+    sift_rs_test_tbl_par_scan_run as *const (),
+    sift_rs_test_scan_work_fmt as *const (),
 ]);

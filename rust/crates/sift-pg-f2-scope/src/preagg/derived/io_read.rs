@@ -349,7 +349,7 @@ pub(crate) unsafe fn sift_rs_derived_lower_io(
             )
         };
         let mut r = CRecReader {
-            ctx: ledger.cast::<c_void>(),
+            ctx: ledger.cast(),
             get_fn,
         };
         let pos = lower_bound_io(&mut r, n, hv, hp, hg, target_gen)?;
@@ -374,7 +374,7 @@ pub(crate) unsafe fn sift_rs_derived_granule_pos_io(
 ) -> Result<(), sift_host::SiftError> {
     let n = unsafe { (*ledger).n.max(0) as usize };
     let mut r = CRecReader {
-        ctx: ledger.cast_mut().cast::<c_void>(),
+        ctx: ledger.cast_mut().cast(),
         get_fn,
     };
     let pos = granule_record_pos_io(&mut r, n, src_gen, granule)?;
@@ -390,11 +390,11 @@ pub(crate) unsafe fn sift_rs_derived_ledgers_equal_io(
 ) -> Result<(), sift_host::SiftError> {
     let n = unsafe { (*a).n.max(0) as usize };
     let mut ra = CRecReader {
-        ctx: a.cast_mut().cast::<c_void>(),
+        ctx: a.cast_mut().cast(),
         get_fn,
     };
     let mut rb = CRecReader {
-        ctx: b.cast_mut().cast::<c_void>(),
+        ctx: b.cast_mut().cast(),
         get_fn,
     };
     let same = if payloads_only {
@@ -452,11 +452,11 @@ pub(crate) unsafe fn sift_rs_derived_retirement_diff_io(
         )
     };
     let mut cur_r = CRecReader {
-        ctx: ledger.cast_mut().cast::<c_void>(),
+        ctx: ledger.cast_mut().cast(),
         get_fn,
     };
     let mut prev_r = CRecReader {
-        ctx: previous.cast_mut().cast::<c_void>(),
+        ctx: previous.cast_mut().cast(),
         get_fn,
     };
     let mut sink = CRetireSink {
@@ -560,7 +560,7 @@ pub(crate) unsafe fn sift_rs_derived_unsettled_carry_ok(
 ) -> Result<(), sift_host::SiftError> {
     let n = unsafe { (*previous).n.max(0) as usize };
     let mut r = CRecReader {
-        ctx: previous.cast_mut().cast::<c_void>(),
+        ctx: previous.cast_mut().cast(),
         get_fn,
     };
     let ok = records_unsettled_carry_ok(&mut r, n, start_pos.max(0) as usize, src_gen, by_granule)?;

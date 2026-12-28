@@ -8,12 +8,11 @@ use crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_release;
 use crate::f2::storage::root::scan::par_host::CSiftParPartRef;
 use crate::host::sift_par_cdview_attach;
 use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
-use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
 struct MorselCxRs {
     part_cx: *mut sift_abi::HostMemCtx,
     pin: *mut CSiftF2PartPin,
@@ -57,7 +56,7 @@ unsafe extern "C" fn morsel_drop_cb(arg: *mut c_void) {
     }
 }
 pub(super) unsafe fn par_morsel_begin_rs(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     sink: *const c_void,
     arg: *mut c_void,
     leaves: *const c_int,
@@ -69,7 +68,7 @@ pub(super) unsafe fn par_morsel_begin_rs(
             part_cx: ptr::null_mut(),
             pin: ptr::null_mut(),
             pin_slot: [0; 4],
-            desc: FromZeros::new_zeroed(),
+            desc: zeroed(),
             part_gen: 0,
             part_id: 0,
             px_part_id: 0,
@@ -83,20 +82,24 @@ pub(super) unsafe fn par_morsel_begin_rs(
             cdview_arg: ptr::null_mut(),
         });
         let raw = Box::into_raw(m);
-        let (mut recheck_out, mut part_cx_out, mut part_out) =
-            (false, ptr::null_mut(), ptr::null_mut());
-        if let Err(e) = host_result!(f2e_morsel_init(
-            scan,
-            sink.cast_mut(),
-            arg,
-            leaves,
-            nleaves,
-            raw.cast(),
-            morsel_drop_cb,
-            &mut recheck_out,
-            &mut part_cx_out,
-            &mut part_out
-        )) {
+        let mut recheck_out = false;
+        let mut part_cx_out = ptr::null_mut();
+        let mut part_out = ptr::null_mut();
+        if let Err(e) = crate::guard::call_host(|eb| {
+            f2e_morsel_init(
+                scan.cast(),
+                sink.cast_mut(),
+                arg,
+                leaves,
+                nleaves,
+                raw.cast(),
+                morsel_drop_cb,
+                &mut recheck_out,
+                &mut part_cx_out,
+                &mut part_out,
+                eb,
+            )
+        }) {
             drop(Box::from_raw(raw));
             return Err(e);
         }
@@ -115,12 +118,12 @@ pub(super) unsafe fn par_morsel_begin_rs(
         Ok(())
     }
 }
-unsafe fn get_morsel(scan: *mut c_void) -> *mut MorselCxRs {
+unsafe fn get_morsel(scan: *mut sift_abi::HostIndexScan) -> *mut MorselCxRs {
     let mut morsel = ptr::null_mut();
-    unsafe { f2e_morsel_get(scan, &mut morsel) };
+    unsafe { f2e_morsel_get(scan.cast(), &mut morsel) };
     morsel.cast()
 }
-pub(super) unsafe fn par_morsel_set_view_rs(scan: *mut c_void, view: *const u64) {
+pub(super) unsafe fn par_morsel_set_view_rs(scan: *mut sift_abi::HostIndexScan, view: *const u64) {
     unsafe {
         let m = get_morsel(scan);
         if !m.is_null() {
@@ -129,7 +132,7 @@ pub(super) unsafe fn par_morsel_set_view_rs(scan: *mut c_void, view: *const u64)
     }
 }
 pub(super) unsafe fn par_morsel_set_cdview_rs(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     read_fn: *const c_void,
     arg: *mut c_void,
 ) {
@@ -142,15 +145,15 @@ pub(super) unsafe fn par_morsel_set_cdview_rs(
     }
 }
 pub(super) unsafe fn par_morsel_run_rs(
-    scan: *mut c_void,
-    r_raw: *const c_void,
+    scan: *mut sift_abi::HostIndexScan,
+    r_raw: *const CSiftParPartRef,
     first: u32,
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let r = &*r_raw.cast::<CSiftParPartRef>();
+        let r = &*r_raw;
         let m = &mut *get_morsel(scan);
-        let mut e: SiftPartitionEntry = FromZeros::new_zeroed();
+        let mut e: SiftPartitionEntry = zeroed();
         e.part_id = r.part_id;
         e.l0_slab_blk = r.l0_slab_blk;
         e.pend_del_blk = r.pend_del_blk;
@@ -161,13 +164,16 @@ pub(super) unsafe fn par_morsel_run_rs(
         if !m.have_px || m.px_part_id != r.part_id {
             sift_pdel_idx_release(m.px.cast(), m.staged_px.cast());
             m.px = ptr::null_mut();
-            host_result!(f2e_morsel_pending(
-                scan,
-                r.part_id,
-                r.pd_head,
-                m.staged_px.cast_mut(),
-                &mut m.px
-            ))?;
+            crate::guard::call_host(|eb| {
+                f2e_morsel_pending(
+                    scan,
+                    r.part_id,
+                    r.pd_head,
+                    m.staged_px.cast_mut(),
+                    &mut m.px,
+                    eb,
+                )
+            })?;
             m.px_part_id = r.part_id;
             m.have_px = true;
         }
@@ -212,7 +218,7 @@ pub(super) unsafe fn par_morsel_run_rs(
                     ptr::null()
                 };
                 let off = if !m.view.is_null() { r.cd_view_off } else { 0 };
-                sift_par_cdview_attach(base, off, (&raw mut tv).cast());
+                sift_par_cdview_attach(base.cast(), off, (&raw mut tv).cast());
             }
             m.desc = r.desc;
             m.part_gen = r.desc.part_gen;
@@ -235,66 +241,22 @@ pub(super) unsafe fn par_morsel_run_rs(
             })?;
             m.open = opened_out;
         }
-        host_result!(f2e_morsel_span(
-            scan,
-            m.pin.cast(),
-            m.cx_buf.cast(),
-            m.px,
-            r.g_base + first,
-            n,
-            m.open
-        ))
+        crate::guard::call_host(|eb| {
+            f2e_morsel_span(
+                scan,
+                m.pin.cast(),
+                m.cx_buf.cast(),
+                m.px,
+                r.g_base + first,
+                n,
+                m.open,
+                eb,
+            )
+        })
     }
 }
 unsafe extern "C" {
-    fn f2e_morsel_span(
-        scan: *mut c_void,
-        pin: *mut c_void,
-        part: *mut sift_pg_col::host::types::CSiftPart,
-        pending: *mut c_void,
-        first: u32,
-        count: u32,
-        opened: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_morsel_open(
-        scan: *mut c_void,
-        desc: *mut c_void,
-        slot: *mut c_void,
-        cx: *mut sift_abi::HostMemCtx,
-        entry: *mut c_void,
-        tail: *mut c_void,
-        part: *mut sift_pg_col::host::types::CSiftPart,
-        part_id: u32,
-        version: u64,
-        held: *mut c_void,
-        opened: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_morsel_delta(
-        read: *mut c_void,
-        arg: *mut c_void,
-        cx: *mut sift_abi::HostMemCtx,
-        offset: u32,
-        data: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_morsel_slab(
-        scan: *mut c_void,
-        entry: *mut c_void,
-        pending: *mut c_void,
-        head: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_morsel_pending(
-        scan: *mut c_void,
-        part_id: u64,
-        head: u32,
-        staged: *mut c_void,
-        pending: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_morsel_get(scan: *mut c_void, morsel: *mut *mut c_void);
+    fn f2e_morsel_get(scan: *mut sift_abi::HostIndexScan, morsel: *mut *mut c_void);
     fn f2e_morsel_init(
         scan: *mut c_void,
         sink: *mut c_void,
@@ -308,5 +270,15 @@ unsafe extern "C" {
         part: *mut *mut sift_pg_col::host::types::CSiftPart,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn f2e_morsel_detach(pin: *mut c_void, slot: *mut c_void);
+    fn f2e_morsel_detach(
+        pin: *mut sift_abi::handles::SiftF2PartPin,
+        slot: *mut sift_abi::handles::SiftF2PinSlot,
+    );
+}
+sift_pg_base::pg_status! {
+    fn f2e_morsel_span(scan: *mut sift_abi::HostIndexScan, pin: *mut c_void, part: *mut sift_pg_col::host::types::CSiftPart, pending: *mut c_void, first: u32, count: u32, opened: bool);
+    fn f2e_morsel_open(scan: *mut sift_abi::HostIndexScan, desc: *mut sift_abi::PgTupleDesc, slot: *mut sift_abi::HostSlot, cx: *mut sift_abi::HostMemCtx, entry: *mut c_void, tail: *mut c_void, part: *mut sift_pg_col::host::types::CSiftPart, part_id: u32, version: u64, held: *mut c_void, opened: *mut bool);
+    fn f2e_morsel_delta(read: *mut c_void, arg: *mut c_void, cx: *mut sift_abi::HostMemCtx, offset: u32, data: *mut *mut c_void);
+    fn f2e_morsel_slab(scan: *mut sift_abi::HostIndexScan, entry: *mut c_void, pending: *mut c_void, head: u32);
+    fn f2e_morsel_pending(scan: *mut sift_abi::HostIndexScan, part_id: u64, head: u32, staged: *mut c_void, pending: *mut *mut c_void);
 }

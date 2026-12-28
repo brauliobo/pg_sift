@@ -17,7 +17,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_F64, SVEC_I64};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 struct FactCbArg<'a> {
     u: *mut CUnRun,
@@ -43,7 +42,7 @@ pub(crate) struct UnnestOpenRunInnerArgs<'a0> {
     pub(crate) rows: *mut c_void,
     pub(crate) heap: *mut HostRel,
     pub(crate) index: *mut HostRel,
-    pub(crate) keys: *mut c_void,
+    pub(crate) keys: *mut sift_abi::handles::ScanKeyData,
     pub(crate) nkeys: i32,
     pub(crate) snap: *mut sift_abi::HostSnap,
     pub(crate) stats: *mut CSiftAggScanStats,
@@ -77,14 +76,14 @@ pub(crate) unsafe fn unnest_open_run_inner(
         u.snap = snap;
         u.star = star;
         u.rows = rows;
-        u.budget = sift_agg_group_exec_budget(g).cast();
+        u.budget = sift_agg_group_exec_budget(g.cast()).cast();
         u.cov_date_col = -1;
         let mut r = CUnLeaves {
             schema: ptr::null(),
             first: ptr::null(),
             key_leaf: ptr::null(),
         };
-        crate::try_status!(u_pg_host_leaves(u.host, u.table, &mut r, err));
+        crate::try_status!(u_pg_host_leaves(u.host.cast(), u.table, &mut r, err));
         u.spec = spec_p;
         let spec = &*spec_p;
         let x = &*spec.ext;
@@ -100,7 +99,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
             st.nchild = 0;
             let ord = elem_ord_slot(el);
             for c in 0..(el.ncols as usize) {
-                let rt = sift_agg_elem_read_type(el, c as i32);
+                let rt = sift_agg_elem_read_type(el, c as c_int);
                 let d32 = s == 0
                     && ((c == 0
                         && (el.r#fn == UN_E_EACH
@@ -110,8 +109,8 @@ pub(crate) unsafe fn unnest_open_run_inner(
                             && el.col_leaf[c] >= 0
                             && el.col_valid_type[c] == 0
                             && crate::host::agg_class_of_oid(rt) == UN_CLS_TEXT
-                            && !elem_col_in_distinct(spec, c as i32)));
-                st.etype[c] = if c as i32 == ord {
+                            && !elem_col_in_distinct(spec, c as c_int)));
+                st.etype[c] = if c as c_int == ord {
                     SVEC_I64
                 } else if el.col_type[c] == UN_OID_NUMERIC {
                     SVEC_DATUM
@@ -122,7 +121,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                     continue;
                 }
                 let nc = st.nchild as usize;
-                st.child_slot[nc] = c as i32;
+                st.child_slot[nc] = c as c_int;
                 st.ctype[nc] = if d32 {
                     SVEC_DICT32
                 } else {
@@ -131,7 +130,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 st.nchild += 1;
             }
             st.heap_att = if s == 0 {
-                u_pg_heap_attno(u.host, u.table, x.elem.attno)
+                u_pg_heap_attno(u.host.cast(), u.table, x.elem.attno)
             } else {
                 0
             };
@@ -145,9 +144,9 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 ));
             } else if el.r#fn != UN_E_PATH {
                 let names = if s == 0 {
-                    x.elem_names
+                    x.elem_names.cast()
                 } else if !x.stream_names.is_null() {
-                    sift_r3_pg_list_nth(x.stream_names.cast(), (s - 1) as i32)
+                    sift_r3_pg_list_nth(x.stream_names.cast(), (s - 1) as c_int)
                 } else {
                     ptr::null_mut()
                 };
@@ -177,7 +176,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
             0, // SIFT_BUDGET_WORK_MEM
             1,
             1,
-            err,
+            err
         ));
         let rmt_root = un_rmt_root_cx(u);
         u.ccx = sift_f2agg_mcxt_create(rmt_root, c"sift agg unnest heap chunk".as_ptr(), err);
@@ -198,7 +197,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                         ptr::null_mut()
                     }
                 } else if !x.stream_arrays.is_null() {
-                    sift_r3_pg_list_nth(x.stream_arrays.cast(), (s - 1) as i32)
+                    sift_r3_pg_list_nth(x.stream_arrays.cast(), (s - 1) as c_int)
                 } else {
                     ptr::null_mut()
                 };
@@ -209,7 +208,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                         arr_expr,
                         ptr::null_mut(),
                         ptr::null_mut(),
-                        &mut u.st[s].arr,
+                        core::ptr::from_mut(&mut u.st[s].arr).cast(),
                         err,
                     ));
                 }
@@ -219,8 +218,8 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 crate::try_status!(u_pg_prep_in_estate(
                     u.estate.cast(),
                     2,
-                    x.late_probe,
-                    x.late_where,
+                    x.late_probe.cast(),
+                    x.late_where.cast(),
                     u.st[0].rec,
                     &mut u.probe,
                     err,
@@ -266,7 +265,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                     -1
                 };
                 *u.wcol.add(i) = wc;
-                u.where_flags |= fl && sift_clause_reads(&u.r#where, i as i32);
+                u.where_flags |= fl && sift_clause_reads(&u.r#where, i as c_int);
                 if fl {
                     let fk = (fc.attno - UN_VATT_XFLAG) as usize;
                     u.flag_used[fk] = true;
@@ -275,17 +274,17 @@ pub(crate) unsafe fn unnest_open_run_inner(
             }
         }
         if !x.elem_where.is_null() {
-            crate::try_status!(u_pg_elem_eval_open(x.elem_where, &mut u.eev, err));
+            crate::try_status!(u_pg_elem_eval_open(x.elem_where.cast(), &mut u.eev, err));
         }
         if u.ntests > 0 {
-            u.path_bounds = sift_agg_unnest_path_bounds(x);
+            u.path_bounds = sift_agg_unnest_path_bounds(x).cast();
             let tq_len = sift_r3_pg_list_len(x.test_quals.cast()).min(u.ntests);
             for k in 0..(tq_len as usize) {
                 for c in 0..(x.test[k].ncmps.max(0) as usize) {
                     u.outer_att[k * UN_XCMPS + c] =
-                        u_pg_heap_attno(u.host, u.table, x.test[k].cmp[c].outer);
+                        u_pg_heap_attno(u.host.cast(), u.table, x.test[k].cmp[c].outer);
                 }
-                let tq = sift_r3_pg_list_nth(x.test_quals.cast(), k as i32);
+                let tq = sift_r3_pg_list_nth(x.test_quals.cast(), k as c_int);
                 let second = sift_r3_pg_list_nth(tq.cast(), 1);
                 if !second.is_null() && sift_r3_pg_list_len(second.cast()) > 0 {
                     let expr = sift_r3_pg_list_nth(second.cast(), 0);
@@ -352,7 +351,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 arg: (&raw mut fcb).cast(),
             };
             {
-                u.em = FromZeros::new_zeroed();
+                u.em = core::mem::zeroed();
                 u.em.spec = spec_p;
                 u.em.rows = rows;
                 u.em.obs = &raw mut u.obs;
@@ -374,7 +373,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
             u.row_slot = u.em.row_slot;
             if !spec.scope_weights.is_null() {
                 {
-                    (*u.pipe).sink = sift_f2_unnest_scope_sink as *const c_void;
+                    (*u.pipe).sink = (sift_f2_unnest_scope_sink as *const u8).cast();
                     (*u.pipe).sink_arg = core::ptr::from_mut(u).cast();
                 }
             }
@@ -405,7 +404,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
         u.jvalid = jvalid.cast();
         u.pcol = pcol.cast();
         for i in 0..(u.ncols as usize) {
-            *u.pcol.add(i) = i as i32;
+            *u.pcol.add(i) = i as c_int;
             let c = *u.cols.add(i);
             if c.json || c.mask > 0 {
                 let jd = u_pg_alloc(
@@ -442,7 +441,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
         ));
         sift_agg_vis_open(u.vis.as_mut_ptr().cast(), (&raw mut u.vet).cast(), index);
         {
-            let mut ps: CSiftF2PullSpec = FromZeros::new_zeroed();
+            let mut ps: CSiftF2PullSpec = core::mem::zeroed();
             ps.ncols = u.ncols;
             ps.nmasks = u.nmasks;
             ps.ngroups = u.nst;
@@ -505,7 +504,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
             for s in 0..(u.nst as usize) {
                 let st = &u.st[s];
                 let el = &*st.el;
-                let mut grp: CSiftF2PullGroup = FromZeros::new_zeroed();
+                let mut grp: CSiftF2PullGroup = core::mem::zeroed();
                 grp.leaf = el.group_leaf;
                 grp.image = el.image;
                 grp.absent_empty = el.r#fn != UN_E_PATH;
@@ -517,17 +516,17 @@ pub(crate) unsafe fn unnest_open_run_inner(
                         vec_type: st.ctype[pc],
                         scale: 0,
                         kind: el.col_kind[c],
-                        null_raises: sift_agg_elem_null_cast_raises(st.el, c as i32),
+                        null_raises: sift_agg_elem_null_cast_raises(st.el, c as c_int),
                         jtype: false,
                         jbase: 0,
-                        int_bits: sift_agg_elem_int_bits(st.el, c as i32) as u8,
+                        int_bits: sift_agg_elem_int_bits(st.el, c as c_int) as u8,
                         nan: false,
                     };
                 }
                 *ps.group.add(s) = grp;
             }
             for &mp in sift_pg_base::guard::opt_slice(u.map, u.nmaps as usize) {
-                let mut grp: CSiftF2PullGroup = FromZeros::new_zeroed();
+                let mut grp: CSiftF2PullGroup = core::mem::zeroed();
                 grp.leaf = mp.group;
                 grp.nchild = 2;
                 grp.child[0].leaf = mp.key;
@@ -544,7 +543,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
         crate::try_status!(where_preds_inner(
             u,
             &r,
-            keys,
+            keys.cast(),
             nkeys,
             &mut ps_copy,
             &mut qs,
@@ -556,7 +555,13 @@ pub(crate) unsafe fn unnest_open_run_inner(
         if !u.where_empty {
             let (mut nz, mut z) = (0i32, ptr::null());
             crate::try_status!(u_pg_zone_tests(
-                spec_p, u.host, u.star, &mut nz, u.stats, &mut z, err
+                spec_p,
+                u.host.cast(),
+                u.star,
+                &mut nz,
+                u.stats,
+                &mut z,
+                err
             ));
             if nz > 0 {
                 u.ps.zones = z;

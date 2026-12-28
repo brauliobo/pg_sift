@@ -1,6 +1,7 @@
 use super::*;
 pub(super) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 pub(super) use crate::f2::preagg::pdl::derived_bind::sift_derived_identity;
+use sift_abi::handles::*;
 #[inline]
 pub(super) unsafe fn sift_host_preagg_kll_open(
     heap: *mut sift_abi::HostRel,
@@ -45,7 +46,7 @@ pub(super) unsafe fn sift_col_meta_read_tail(
 pub(super) unsafe fn sift_plan_cache_get(
     rel: *mut sift_abi::HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
-) -> *const c_void {
+) -> *const SiftPlanSnapshot {
     unsafe { (crate::host::sift_plan_cache_get(rel, mcxt)).cast() }
 }
 pub(super) use crate::host::sift_plan_ensure_hydrated;
@@ -53,9 +54,9 @@ pub(super) use crate::host::sift_plan_has_l0;
 #[inline]
 pub(super) unsafe fn sift_agg_preagg_visible_parts(
     heap: *mut sift_abi::HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
-    plan_p: *mut *const c_void,
+    plan_p: *mut *const SiftPlanSnapshot,
     att_bloom: u64,
 ) -> CPreaggVisibleParts {
     unsafe {

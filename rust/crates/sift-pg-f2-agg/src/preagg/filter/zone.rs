@@ -8,7 +8,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{
     sift_f2_zone_verdict,
 };
 pub unsafe fn sift_agg_filter_pred_zone_leaf(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     first: *const c_int,
     defs: *const SiftColDef,
     ndefs: c_int,
@@ -20,13 +20,13 @@ pub unsafe fn sift_agg_filter_pred_zone_leaf(
         let mut nfilters: c_int = 0;
         let mut ndims: c_int = 0;
         let mut pi = CFilterPredInfo::default();
-        crate::abi_readers::fcol_spec_counts(spec, &mut nfcols, &mut nfilters, &mut ndims);
+        crate::abi_readers::fcol_spec_counts(spec.cast(), &mut nfcols, &mut nfilters, &mut ndims);
         sift_f2e_pg_pred_info(pred, &mut pi);
         if pi.vec < 0 || pi.vec >= nfcols {
             return false;
         }
         let mut fc = CFcolInfo::default();
-        crate::abi_readers::fcol_at(spec, pi.vec, &mut fc);
+        crate::abi_readers::fcol_at(spec.cast(), pi.vec, &mut fc);
         if fc.src != SAGG_SRC_ATTR || fc.jleaf != 0 || fc.derive != 0 || fc.attno <= 0 {
             return false;
         }
@@ -157,7 +157,7 @@ pub unsafe fn sift_agg_filter_pred_zone_match(
     }
 }
 unsafe fn clause_any_group_empty(
-    clauses: *const c_void,
+    clauses: *const sift_abi::PgList,
     fidx: c_int,
     npred: c_int,
     pred_empty: impl Fn(*const c_void) -> bool,
@@ -165,7 +165,9 @@ unsafe fn clause_any_group_empty(
     let mut checked_groups = 0u32;
     let pred_at = |idx: c_int| -> (*const c_void, c_int) {
         let (mut ptr_p, mut grp, mut _vec) = (ptr::null(), 0, 0);
-        unsafe { sift_f2e_pg_clause_pred_at(clauses, fidx, idx, &mut ptr_p, &mut grp, &mut _vec) };
+        unsafe {
+            sift_f2e_pg_clause_pred_at(clauses.cast(), fidx, idx, &mut ptr_p, &mut grp, &mut _vec)
+        };
         (ptr_p, grp)
     };
     for p in 0..npred {
@@ -197,7 +199,7 @@ unsafe fn clause_any_group_empty(
 pub unsafe fn sift_agg_preagg_clause_zone_provable(
     f: *const SiftPreaggFcols,
     first: *const c_int,
-    schema: *const c_void,
+    schema: *const sift_abi::handles::SiftColSchema,
     fclause: c_int,
 ) -> bool {
     unsafe {
@@ -206,7 +208,7 @@ pub unsafe fn sift_agg_preagg_clause_zone_provable(
         };
         let mut defs = ptr::null();
         let mut ndefs: c_int = 0;
-        sift_f2e_pg_schema_defs(schema, &mut defs, &mut ndefs);
+        sift_f2e_pg_schema_defs(schema.cast(), &mut defs, &mut ndefs);
         let npred = sift_f2e_pg_clause_npred(fr.clauses, fidx);
         let mut fleaf: c_int = 0;
         for p in 0..npred {
@@ -215,8 +217,14 @@ pub unsafe fn sift_agg_preagg_clause_zone_provable(
             let mut _vec: c_int = 0;
             sift_f2e_pg_clause_pred_at(fr.clauses, fidx, p, &mut pred_ptr, &mut grp, &mut _vec);
             if grp == 0 {
-                if sift_agg_filter_pred_zone_leaf(fr.spec, first, defs, ndefs, pred_ptr, &mut fleaf)
-                {
+                if sift_agg_filter_pred_zone_leaf(
+                    fr.spec.cast(),
+                    first,
+                    defs,
+                    ndefs,
+                    pred_ptr,
+                    &mut fleaf,
+                ) {
                     return true;
                 }
             }
@@ -237,7 +245,12 @@ pub unsafe fn sift_agg_preagg_clause_zone_provable(
                 sift_f2e_pg_clause_pred_at(fr.clauses, fidx, q, &mut qpred, &mut qgrp, &mut _qvec);
                 if qgrp == grp {
                     if !sift_agg_filter_pred_zone_leaf(
-                        fr.spec, first, defs, ndefs, qpred, &mut fleaf,
+                        fr.spec.cast(),
+                        first,
+                        defs,
+                        ndefs,
+                        qpred,
+                        &mut fleaf,
                     ) {
                         all_ok = false;
                         break;
@@ -252,7 +265,7 @@ pub unsafe fn sift_agg_preagg_clause_zone_provable(
     }
 }
 unsafe fn pred_zone_empty_offer(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     first: *const c_int,
     o: &CSiftF2GranOffer,
     pred: *const c_void,
@@ -260,9 +273,9 @@ unsafe fn pred_zone_empty_offer(
     unsafe {
         let mut defs = ptr::null();
         let mut ndefs: c_int = 0;
-        sift_f2e_pg_schema_defs(o.schema.cast::<c_void>(), &mut defs, &mut ndefs);
+        sift_f2e_pg_schema_defs(o.schema.cast(), &mut defs, &mut ndefs);
         let mut fleaf: c_int = 0;
-        if !sift_agg_filter_pred_zone_leaf(spec, first, defs, ndefs, pred, &mut fleaf) {
+        if !sift_agg_filter_pred_zone_leaf(spec.cast(), first, defs, ndefs, pred, &mut fleaf) {
             return false;
         }
         let phys_leaf = offer_leaf(o, fleaf);
@@ -306,8 +319,8 @@ unsafe fn clause_zone_empty_offer(
             return false;
         }
         let npred = sift_f2e_pg_clause_npred(f.clauses, fidx);
-        clause_any_group_empty(f.clauses, fidx, npred, |pred_ptr| {
-            pred_zone_empty_offer(f.spec, first, o, pred_ptr)
+        clause_any_group_empty(f.clauses.cast(), fidx, npred, |pred_ptr| {
+            pred_zone_empty_offer(f.spec.cast(), first, o, pred_ptr)
         })
     }
 }
@@ -342,11 +355,18 @@ unsafe fn clause_zone_empty_sample_cb(
         }
         let mut defs = ptr::null();
         let mut ndefs: c_int = 0;
-        sift_f2e_pg_schema_defs(schema, &mut defs, &mut ndefs);
+        sift_f2e_pg_schema_defs(schema.cast(), &mut defs, &mut ndefs);
         let npred = sift_f2e_pg_clause_npred(fr.clauses, fidx);
         let pred_empty = |pred_ptr: *const c_void| -> bool {
             let mut fleaf: c_int = 0;
-            if !sift_agg_filter_pred_zone_leaf(fr.spec, first, defs, ndefs, pred_ptr, &mut fleaf) {
+            if !sift_agg_filter_pred_zone_leaf(
+                fr.spec.cast(),
+                first,
+                defs,
+                ndefs,
+                pred_ptr,
+                &mut fleaf,
+            ) {
                 return false;
             }
             let mut z = SiftZone {
@@ -355,7 +375,7 @@ unsafe fn clause_zone_empty_sample_cb(
                 nnull: 0,
                 flags: 0,
             };
-            if !crate::abi_readers::read_zone_at(rel, part, zs, fleaf, g, &mut z) {
+            if !crate::abi_readers::read_zone_at(rel, part.cast(), zs, fleaf, g, &mut z) {
                 return false;
             }
             sift_agg_filter_pred_zone_match(
@@ -367,7 +387,7 @@ unsafe fn clause_zone_empty_sample_cb(
                 false,
             )
         };
-        clause_any_group_empty(fr.clauses, fidx, npred, pred_empty)
+        clause_any_group_empty(fr.clauses.cast(), fidx, npred, pred_empty)
     }
 }
 pub(crate) unsafe fn sift_agg_preagg_residual_empty(
@@ -414,7 +434,7 @@ pub(crate) unsafe fn sift_agg_preagg_residual_empty(
 pub(crate) unsafe fn sift_agg_preagg_residual_frac(
     pa: *const c_void,
     heap: *mut HostRel,
-    base: *mut c_void,
+    base: *mut u8,
     store: *const sift_pg_table::types::CSiftF2Store,
     residual_fclause_mask: u64,
 ) -> f64 {

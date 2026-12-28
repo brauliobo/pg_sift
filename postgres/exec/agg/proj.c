@@ -476,8 +476,6 @@ SiftStatus sift_pg_f2exec_exec_copy_slot(void *p_0, void *p_1, bool b_0, SiftErr
 		(ExecCopySlot(p_0, p_1),
 					b_0 ? (void) (((TupleTableSlot *) p_0)->tts_tid = ((TupleTableSlot *) p_1)->tts_tid) : (void) 0);
 	); }
-SiftStatus sift_pg_f2exec_tts_ops_eq(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = ((TupleTableSlot *) p_0)->tts_ops == ((TupleTableSlot *) p_1)->tts_ops)); }
-SiftStatus sift_pg_f2exec_exec_qual(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = ExecQual((ExprState *) p_0, (ExprContext *) p_1))); }
 SiftStatus sift_pg_f2exec_reset_expr_context(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(ResetExprContext((ExprContext *) p_0)); }
 SiftStatus sift_pg_f2exec_ecxt_scantuple(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (((ExprContext *) p_0)->ecxt_scantuple = (TupleTableSlot *) p_1)); }
 SiftStatus sift_pg_f2exec_exec_store_virtual_tuple(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = ExecStoreVirtualTuple((TupleTableSlot *) (*p_0)))); }
@@ -489,9 +487,6 @@ SiftStatus sift_pg_f2exec_explain_property_bool(void *p_0, void *p_1, bool b_0, 
 SiftStatus sift_pg_f2exec_explain_property_integer(void *p_0, void *p_1, int64 i_0, SiftErrBuf *err) { SIFT_LEAF_TRY(ExplainPropertyInteger((const char *) p_1, NULL, i_0, (ExplainState *) p_0)); }
 SiftStatus sift_pg_f2exec_explain_property_uinteger(void *p_0, void *p_1, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(ExplainPropertyUInteger((const char *) p_1, NULL, u_0, (ExplainState *) p_0)); }
 SiftStatus sift_pg_f2exec_analyze(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = ((ExplainState *) p_0)->analyze)); }
-SiftStatus sift_pg_f2exec_custom_private_200_11(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, SiftErrBuf *err) {
-	return sift_pg_f2exec_custom_private(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, err);
-}
 SiftStatus sift_pg_f2exec_spec(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, void **p_9, uint64 *u_0, uint64 *u_1, int32 *s_0, int32 *s_1, bool *b_0, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(({
 		void *result_p0 = &((ScopeState *) (*p_0))->spec;

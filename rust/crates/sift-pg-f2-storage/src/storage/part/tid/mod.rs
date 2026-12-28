@@ -104,7 +104,7 @@ pub unsafe fn sift_tid_hash_alloc(
     }
 }
 pub unsafe extern "C" fn sift_tid_hash_build(
-    rows: *const c_void,
+    rows: *const sift_abi::handles::SiftRows,
     level: u16,
     gstart: *const c_int,
     ng: c_int,
@@ -280,8 +280,8 @@ pub unsafe extern "C" fn sift_tid_hash_build_end(
                 push_tid_slot(is_v3, start, slots_base, bk, p as u32, g as u32, fp);
             }
         }
-        pg_free(br.bkt.cast::<c_void>());
-        pg_free(br.fp.cast::<c_void>());
+        pg_free(br.bkt.cast::<u8>());
+        pg_free(br.fp.cast::<u8>());
         restore_offsets(start, nb);
         br.hdr.cast::<c_char>()
     }
@@ -292,42 +292,42 @@ unsafe fn read_hdr_impl(
     se: *const CSecDirEntry,
     nrows: u64,
 ) -> Result<TidHashHdr, sift_host::SiftError> {
+    if se.is_null() {
+        return Err(corrupt_err("sift: a part lacks its address hash directory"));
+    }
+    let mut hdr = TidHashHdr::default();
     unsafe {
-        if se.is_null() {
-            return Err(corrupt_err("sift: a part lacks its address hash directory"));
-        }
-        let mut hdr = TidHashHdr::default();
-        (crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+        crate::f2::storage::part::base::read::part_read_section_bytes_impl(
             rel,
             part,
             se,
             0,
             core::mem::size_of::<TidHashHdr>() as u64,
-            (&raw mut hdr).cast::<c_void>(),
-        ))?;
-        if hdr.magic == SIFT_TID_HASH_MAGIC && hdr.version == 1 {
-            return Err(unsupported_err(
-                "sift: TID hash v1 is retired",
-                "REINDEX the index to rebuild it in Format 2.3.",
-            ));
-        }
-        let slot_bytes = sift_tid_hash_slot_bytes(hdr.version);
-        let expect_len = (core::mem::size_of::<TidHashHdr>() as u64)
-            + ((1u64 << hdr.log2_buckets.min(31)) + 1) * 4
-            + nrows * slot_bytes;
-        if hdr.magic != SIFT_TID_HASH_MAGIC
-            || (hdr.version != SIFT_TID_HASH_VER_V2 && hdr.version != SIFT_TID_HASH_VER_V3)
-            || u64::from(hdr.nrows) != nrows
-            || hdr.log2_buckets == 0
-            || hdr.log2_buckets > 30
-            || { (*se).len } != expect_len
-        {
-            return Err(corrupt_err(
-                "sift: an address hash directory is not the size of its part",
-            ));
-        }
-        Ok(hdr)
+            (&raw mut hdr).cast(),
+        )
+    }?;
+    if hdr.magic == SIFT_TID_HASH_MAGIC && hdr.version == 1 {
+        return Err(unsupported_err(
+            "sift: TID hash v1 is retired",
+            "REINDEX the index to rebuild it in Format 2.3.",
+        ));
     }
+    let slot_bytes = sift_tid_hash_slot_bytes(hdr.version);
+    let expect_len = (core::mem::size_of::<TidHashHdr>() as u64)
+        + ((1u64 << hdr.log2_buckets.min(31)) + 1) * 4
+        + nrows * slot_bytes;
+    if hdr.magic != SIFT_TID_HASH_MAGIC
+        || (hdr.version != SIFT_TID_HASH_VER_V2 && hdr.version != SIFT_TID_HASH_VER_V3)
+        || u64::from(hdr.nrows) != nrows
+        || hdr.log2_buckets == 0
+        || hdr.log2_buckets > 30
+        || unsafe { (*se).len } != expect_len
+    {
+        return Err(corrupt_err(
+            "sift: an address hash directory is not the size of its part",
+        ));
+    }
+    Ok(hdr)
 }
 pub unsafe fn sift_rs_tid_hash_read_header(
     rel: *mut HostRel,
@@ -356,7 +356,8 @@ pub unsafe fn sift_rs_tid_hash_check(
         let entries_at = hdr_sz + (nb + 1) * 4;
         let ngranules = (*part).hdr.ngranules;
         let mut starts = [0u32; CHECK_CHUNK];
-        let (mut prev, mut at) = (0u32, 0u64);
+        let mut prev = 0u32;
+        let mut at = 0u64;
         while at < nb + 1 {
             let n = (CHECK_CHUNK as u64).min(nb + 1 - at);
             crate::f2::storage::part::base::read::part_read_section_bytes_impl(
@@ -365,7 +366,7 @@ pub unsafe fn sift_rs_tid_hash_check(
                 se,
                 hdr_sz + at * 4,
                 n * 4,
-                starts.as_mut_ptr().cast::<c_void>(),
+                starts.as_mut_ptr().cast(),
             )?;
             for (i, &cur) in starts.iter().enumerate().take(n as usize) {
                 if cur < prev || u64::from(cur) > nrows || (at + (i as u64) == 0 && cur != 0) {
@@ -395,7 +396,7 @@ pub unsafe fn sift_rs_tid_hash_check(
                 se,
                 entries_at + at * slot_bytes,
                 n * slot_bytes,
-                raw_buf.as_mut_ptr().cast::<c_void>(),
+                raw_buf.as_mut_ptr().cast(),
             )?;
             for i in 0..(n as usize) {
                 if hdr.version == SIFT_TID_HASH_VER_V3 {

@@ -141,7 +141,7 @@ leaf!(
         u3: u64,
     ) -> ()
 );
-leaf!(sift_pdl_pg_hash_create(i2: i64, p0: *mut c_void, p1: *mut sift_abi::HostMemCtx, u0: u64, u1: u64) -> (out_p2: *mut c_void));
+leaf!(sift_pdl_pg_hash_create(i2: i64, p0: *mut c_void, p1: *mut c_void, u0: u64, u1: u64) -> (out_p2: *mut c_void));
 leaf!(sift_pdl_pg_hash_search(i2: i64, p0: *mut c_void, p1: *mut c_void) -> (out_p2: *mut c_void, out_u0: u64));
 leaf!(sift_pdl_pg_create_executor_state() -> (out: *mut c_void));
 leaf!(sift_pdl_pg_exec_init_qual(p0: *mut c_void) -> (out: *mut c_void));
@@ -163,7 +163,7 @@ leaf!(
         u1: u64,
     ) -> ()
 );
-leaf!(sift_pdl_pg_mem_generation_create(p0: *mut sift_abi::HostMemCtx, p1: *mut c_void) -> (out: *mut c_void));
+leaf!(sift_pdl_pg_mem_generation_create(p0: *mut c_void, p1: *mut c_void) -> (out: *mut c_void));
 leaf!(sift_pdl_pg_commit_memory(p0: *mut c_void, u0: u64) -> ());
 leaf!(sift_pdl_pg_pag_sample_distinct(i2: i64, i3: i64, p0: *mut c_void) -> (out_u0: u64));
 leaf!(sift_pdl_pg_parse_select(p0: *mut c_void) -> (out_p1: *mut c_void));

@@ -11,7 +11,6 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 pub use sift_pg_agg_exec::scan::stats::CSiftAggParSummary;
-use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CExecArgs {
@@ -115,7 +114,7 @@ pub unsafe fn exec_fusable_spec(
 }
 pub unsafe fn exec_project_row_out(
     spec: *const CSiftAggSpec,
-    rows: *const c_void,
+    rows: *const sift_abi::PgNode,
     totals: *const u64,
     totals_null: *const bool,
     values: *mut u64,
@@ -144,12 +143,12 @@ pub unsafe fn exec_project_row_out(
     }
 }
 pub fn exec_begin_run(
-    st: *mut c_void,
+    st: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
     eflags: c_int,
 ) -> Result<(), SiftError> {
     let mut a = CExecArgs {
-        st,
+        st: st.cast(),
         ptr_a: estate.cast(),
         i32_a: eflags,
         ..CExecArgs::default()
@@ -158,7 +157,7 @@ pub fn exec_begin_run(
     let sp = unsafe { &*a.ptr_b.cast::<CSiftAggSpec>() };
     let nsources = exec_source_count(sp.parts_none, sp.nparts);
     let mut s = CExecArgs {
-        st,
+        st: st.cast(),
         ptr_a: estate.cast(),
         i32_a: eflags,
         i32_b: nsources,
@@ -166,7 +165,7 @@ pub fn exec_begin_run(
     };
     exec_begin_sources(&mut s)?;
     let mut af = CExecArgs {
-        st,
+        st: st.cast(),
         ptr_a: estate.cast(),
         i32_a: eflags,
         ..CExecArgs::default()
@@ -176,7 +175,7 @@ pub fn exec_begin_run(
         return Ok(());
     }
     let mut tail = CExecArgs {
-        st,
+        st: st.cast(),
         ptr_a: estate.cast(),
         i32_a: eflags,
         flag_a: af.flag_b,
@@ -185,13 +184,13 @@ pub fn exec_begin_run(
     exec_begin_star_and_tail(&mut tail)?;
     if tail.flag_a {
         let mut cf = CExecArgs {
-            st,
+            st: st.cast(),
             ..CExecArgs::default()
         };
         exec_check_fusable(&mut cf)?;
         if cf.flag_a {
             let mut ra = CExecArgs {
-                st,
+                st: st.cast(),
                 ptr_a: estate.cast(),
                 i32_a: eflags,
                 u32_a: cf.u32_a,
@@ -201,7 +200,7 @@ pub fn exec_begin_run(
         }
     }
     let mut fin = CExecArgs {
-        st,
+        st: st.cast(),
         ptr_a: estate.cast(),
         i32_a: eflags,
         flag_b: true,
@@ -209,21 +208,21 @@ pub fn exec_begin_run(
     };
     exec_begin_star_and_tail(&mut fin)
 }
-pub fn exec_bind_params_run(st: *mut c_void) -> Result<(), SiftError> {
+pub fn exec_bind_params_run(st: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let mut a = CExecArgs {
-        st,
+        st: st.cast(),
         ..CExecArgs::default()
     };
     exec_bind_params(&mut a)
 }
 fn run_fused_inner(
-    st: *mut c_void,
-    cohort: *mut c_void,
+    st: *mut sift_abi::PgNode,
+    cohort: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<(), SiftError> {
     let mut info = CExecArgs {
-        st,
-        ptr_a: cohort,
+        st: st.cast(),
+        ptr_a: cohort.cast(),
         ..CExecArgs::default()
     };
     exec_fused_info(&mut info)?;
@@ -234,9 +233,9 @@ fn run_fused_inner(
     let mut detached = vec![false; narms];
     for i in 0..narms {
         let mut q = CExecArgs {
-            st,
-            ptr_a: cohort,
-            i32_a: i as i32,
+            st: st.cast(),
+            ptr_a: cohort.cast(),
+            i32_a: i as c_int,
             flag_a: true,
             ..CExecArgs::default()
         };
@@ -246,23 +245,23 @@ fn run_fused_inner(
     }
     let order = rank_star_arms(&ranks);
     let mut kept_raw = vec![false; narms];
-    let mut lead_kept: *mut c_void = ptr::null_mut();
+    let mut lead_kept: *mut sift_abi::PgNode = ptr::null_mut();
     for &i in &order {
         if detached[i] {
             continue;
         }
         let mut ta = CExecArgs {
-            st,
-            ptr_a: cohort,
+            st: st.cast(),
+            ptr_a: cohort.cast(),
             ptr_b: estate.cast(),
-            ptr_c: lead_kept,
-            i32_a: i as i32,
+            ptr_c: lead_kept.cast(),
+            i32_a: i as c_int,
             ..CExecArgs::default()
         };
         exec_fused_try_arm(&mut ta)?;
         if ta.flag_a {
             if lead_kept.is_null() {
-                lead_kept = ta.ptr_c;
+                lead_kept = ta.ptr_c.cast();
             }
             kept_raw[i] = true;
         }
@@ -270,21 +269,21 @@ fn run_fused_inner(
     let (final_kept, alone, _multi) = partition_fused_arms(&kept_raw, &detached);
     let alone = alone
         .into_iter()
-        .map(|i| cohort_owner(st, cohort, i as i32))
+        .map(|i| cohort_owner(st, cohort, i as c_int))
         .collect::<Result<Vec<_>, _>>()?;
     let mut ka = CExecArgs {
-        st,
-        ptr_a: cohort,
+        st: st.cast(),
+        ptr_a: cohort.cast(),
         ptr_b: final_kept.as_ptr().cast_mut().cast(),
-        i32_a: narms as i32,
+        i32_a: narms as c_int,
         ..CExecArgs::default()
     };
     exec_fused_apply_keep(&mut ka)?;
     let fused = ka.flag_a;
     for owner in alone {
         let mut al = CExecArgs {
-            st,
-            ptr_a: owner,
+            st: st.cast(),
+            ptr_a: owner.cast(),
             ptr_b: estate.cast(),
             ..CExecArgs::default()
         };
@@ -294,15 +293,15 @@ fn run_fused_inner(
         return Ok(());
     }
     let mut post = CExecArgs {
-        st,
-        ptr_a: cohort,
+        st: st.cast(),
+        ptr_a: cohort.cast(),
         ..CExecArgs::default()
     };
     exec_fused_info(&mut post)?;
     let share = arm_budget_share(total_budget, post.i32_a);
     let mut run_a = CExecArgs {
-        st,
-        ptr_a: cohort,
+        st: st.cast(),
+        ptr_a: cohort.cast(),
         ptr_b: estate.cast(),
         u64_a: total_budget,
         u64_b: share,
@@ -315,11 +314,11 @@ fn run_fused_inner(
     }
 }
 fn run_rows_inner(
-    st: *mut c_void,
+    st: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<(), SiftError> {
     let mut rp = CExecArgs {
-        st,
+        st: st.cast(),
         ptr_a: estate.cast(),
         ..CExecArgs::default()
     };
@@ -328,7 +327,7 @@ fn run_rows_inner(
     let skip_rows = rows_skip_for_spec(rp.i32_a, skip);
     let nsources = rp.i32_b;
     let mut init2 = CExecArgs {
-        st,
+        st: st.cast(),
         ptr_a: estate.cast(),
         u64_a: skip_rows,
         flag_a: true,
@@ -337,7 +336,7 @@ fn run_rows_inner(
     exec_run_rows_init(&mut init2)?;
     for k in 0..nsources {
         let mut src = CExecArgs {
-            st,
+            st: st.cast(),
             ptr_a: estate.cast(),
             i32_a: k,
             ..CExecArgs::default()
@@ -345,7 +344,7 @@ fn run_rows_inner(
         exec_run_rows_source(&mut src)?;
     }
     let mut fin = CExecArgs {
-        st,
+        st: st.cast(),
         ptr_a: estate.cast(),
         i64_a: skip,
         ..CExecArgs::default()
@@ -353,14 +352,14 @@ fn run_rows_inner(
     exec_run_rows_finish(&mut fin)
 }
 pub fn exec_run_run(
-    st: *mut c_void,
+    st: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<(), SiftError> {
     let mut p0 = CExecArgs::default();
     exec_pacer_begin(&mut p0)?;
     let (sampled, t0) = (p0.flag_a, p0.i64_a);
     let mut prep = CExecArgs {
-        st,
+        st: st.cast(),
         ptr_a: estate.cast(),
         ..CExecArgs::default()
     };
@@ -371,10 +370,10 @@ pub fn exec_run_run(
         run_rows_inner(st, estate)
     } else {
         let r = if !prep.ptr_c.is_null() {
-            run_fused_inner(st, prep.ptr_c, estate)
+            run_fused_inner(st, prep.ptr_c.cast(), estate)
         } else {
             let mut sg = CExecArgs {
-                st,
+                st: st.cast(),
                 ptr_a: estate.cast(),
                 flag_a: false,
                 ..CExecArgs::default()
@@ -383,7 +382,7 @@ pub fn exec_run_run(
         };
         r.and_then(|()| {
             let mut tk = CExecArgs {
-                st,
+                st: st.cast(),
                 ptr_a: estate.cast(),
                 flag_a: true,
                 ..CExecArgs::default()
@@ -403,13 +402,13 @@ pub fn exec_run_run(
     Ok(())
 }
 pub unsafe fn exec_end_run(
-    st: *mut c_void,
+    st: *mut sift_abi::PgNode,
     stats: *const CSiftAggScanStats,
     ran: bool,
 ) -> Result<(), SiftError> {
-    let mut ps: CSiftAggParSummary = FromZeros::new_zeroed();
+    let mut ps: CSiftAggParSummary = unsafe { core::mem::zeroed() };
     let mut cs = CExecArgs {
-        st,
+        st: st.cast(),
         ptr_a: (&raw mut ps).cast(),
         flag_a: false,
         ..CExecArgs::default()
@@ -458,30 +457,33 @@ pub unsafe fn exec_end_run(
             d.lookup_misses,
         ];
         let mut ap = CExecArgs {
-            st,
+            st: st.cast(),
             ptr_a: vals.as_ptr().cast_mut().cast(),
             ..CExecArgs::default()
         };
         exec_end_apply_stats(&mut ap)?;
     }
     let mut td = CExecArgs {
-        st,
+        st: st.cast(),
         flag_a: true,
         ..CExecArgs::default()
     };
     exec_end_stats_and_teardown(&mut td)
 }
-pub fn exec_rescan_run(st: *mut c_void) -> Result<(), SiftError> {
+pub fn exec_rescan_run(st: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let mut a = CExecArgs {
-        st,
+        st: st.cast(),
         ..CExecArgs::default()
     };
     exec_rescan(&mut a)
 }
-pub fn exec_par_estimate_run(st: *mut c_void, pcxt: *mut c_void) -> Result<usize, SiftError> {
+pub fn exec_par_estimate_run(
+    st: *mut sift_abi::PgNode,
+    pcxt: *mut sift_abi::PgNode,
+) -> Result<usize, SiftError> {
     let mut a = CExecArgs {
-        st,
-        ptr_a: pcxt,
+        st: st.cast(),
+        ptr_a: pcxt.cast(),
         ..CExecArgs::default()
     };
     exec_par_estimate(&mut a)?;

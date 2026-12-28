@@ -104,7 +104,7 @@ impl UnParState {
                 continue;
             }
             let v = CSiftVec {
-                data: es.child_data[c].cast_mut(),
+                data: es.child_data[c].cast_mut().cast(),
                 valid: es.child_valid[c].cast_mut(),
                 sel: ptr::null_mut(),
                 len: 0,
@@ -264,7 +264,7 @@ impl UnParState {
                     (n as usize) * w,
                 );
                 sl.base.col[i] = CSiftVec {
-                    data: sl.base.data[i],
+                    data: sl.base.data[i].cast(),
                     valid: sl.base.valid[i],
                     sel: ptr::null_mut(),
                     len: n as u16,
@@ -301,7 +301,7 @@ impl UnParState {
                 fill_slot_elem_vec(FillSlotElemVecArgs {
                     sl,
                     c,
-                    src: es.child_data[c],
+                    src: es.child_data[c].cast(),
                     first: first as usize,
                     nelems: nelems as usize,
                     width: self.widths[self.ncols + c],
@@ -405,7 +405,7 @@ unsafe extern "C" fn grp_fill_cb(
             par_gen_fill(plan, r.left, w, sl, out, err.cast())
         } else {
             sift_par_unnest_batch(
-                r.un,
+                r.un.cast(),
                 worker,
                 (&raw const sl.base).cast(),
                 err.cast(),
@@ -682,13 +682,14 @@ pub(crate) unsafe fn agg_unnest_par_inner(
         let mut perr: CShmErr = FromZeros::new_zeroed();
         let old_cx = u_pg_mcxt_ctx(pg_cx, 2);
         state.grp = sift_par_group_create(
-            ar_ptr,
+            ar_ptr.cast(),
             &state.sh.gs,
             false,
             u64::MAX,
             &hooks,
             (&raw mut perr).cast(),
-        );
+        )
+        .cast();
         u_pg_mcxt_ctx(old_cx, 2);
         if state.grp.is_null() {
             MemoryContextDelete(pg_cx);

@@ -22,13 +22,13 @@ use crate::f2::storage::part::base::api::sift_part_read_section_bytes;
 use crate::host::sift_colz_zstd_create_cdict;
 use crate::storage::compact::runner::pg_try::{pg_try, pg_try_void, run_pg_call_out};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{size_of, zeroed};
 use core::ptr;
+use sift_abi::handles::SiftGranuleView;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
-use sift_pg_base::zero::FromZeros;
 /// C-ABI mirror of `SiftDictsEntry` (`src/col/granule/part/int.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -55,7 +55,7 @@ pub(crate) struct CSiftPartCodecs {
     pub ncols: c_int,
     pub nentries: c_int,
     pub fsst: *mut *mut c_void,
-    pub cdict: *mut *mut c_void,
+    pub cdict: *mut *mut sift_abi::handles::ZstdCDict,
     pub raw: *mut *mut u8,
     pub rawlen: *mut u32,
 }
@@ -78,7 +78,6 @@ pub(crate) struct CSiftChunk {
     pub nnonnull: u32,
     pub _pad5: u32,
 }
-sift_pg_base::from_zeros!(CSiftChunk);
 const _: () = assert!(size_of::<CSiftDictsEntry>() == 24);
 const _: () = assert!(size_of::<CSiftPartDicts>() == 24);
 const _: () = assert!(size_of::<CSiftPartCodecs>() == 48);
@@ -99,13 +98,11 @@ pub unsafe fn sift_part_read_granule_into(
     gd: *const CGranuleDesc,
     dst: *mut c_char,
 ) {
-    unsafe {
-        crate::host::sift_part_read_granule_into(rel.cast(), part.cast(), g, want, gd.cast(), dst)
-    };
+    unsafe { crate::host::sift_part_read_granule_into(rel, part.cast(), g, want, gd.cast(), dst) };
 }
 use crate::f2::storage::compact::sink::sift_granule_open_part;
 #[inline]
-unsafe fn sift_chunk_open(v: *const c_void, col_idx: c_int, ch: *mut CSiftChunk) {
+unsafe fn sift_chunk_open(v: *const SiftGranuleView, col_idx: c_int, ch: *mut CSiftChunk) {
     unsafe { crate::host::sift_chunk_open(v, col_idx, ch.cast()) };
 }
 #[inline]
@@ -199,7 +196,7 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
     }
 }
 pub(crate) struct HybRemapChunkTryArgs {
-    pub(crate) hx_p: *const c_void,
+    pub(crate) hx_p: *const CSiftHybridCtx,
     pub(crate) p: c_int,
     pub(crate) g: u32,
     pub(crate) want: *const bool,
@@ -222,7 +219,7 @@ pub(crate) unsafe fn hyb_remap_chunk_try(
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try_void(move || {
-            let hx = &*hx_p.cast::<CSiftHybridCtx>();
+            let hx = &*hx_p;
             let inp = &*hx.in_parts.add(p as usize);
             let gd = &*inp.dir.add(g as usize);
             let mut eb = sift_abi::SiftErrBuf::default();
@@ -241,7 +238,7 @@ pub(crate) unsafe fn hyb_remap_chunk_try(
     }
 }
 pub(crate) struct HybRemapEncodeColTryArgs {
-    pub(crate) hx_p: *const c_void,
+    pub(crate) hx_p: *const CSiftHybridCtx,
     pub(crate) raw_rec: *const c_char,
     pub(crate) gd: *const CGranuleDesc,
     pub(crate) p: c_int,
@@ -268,10 +265,10 @@ pub(crate) unsafe fn hyb_remap_encode_col_try(
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try_void(move || {
-            let hx = &*hx_p.cast::<CSiftHybridCtx>();
+            let hx = &*hx_p;
             let inp = &*hx.in_parts.add(p as usize);
             let v = sift_granule_open_part(hx.rel, inp.part, raw_rec, (*gd).data_len, gd);
-            let mut ch: CSiftChunk = FromZeros::new_zeroed();
+            let mut ch: CSiftChunk = zeroed();
             sift_chunk_open((&raw const v).cast(), k, &mut ch);
             let nn = ch.nnonnull;
             let codes = pg_alloc(
@@ -280,7 +277,7 @@ pub(crate) unsafe fn hyb_remap_encode_col_try(
                 false,
             )
             .cast::<i64>();
-            sift_cc_blob_ints(ch.body, ch.body_len, nn, 0, nn as i32, codes);
+            sift_cc_blob_ints(ch.body, ch.body_len, nn, 0, nn as c_int, codes);
             for r in 0..nn as usize {
                 let c = *codes.add(r) as u64;
                 *codes.add(r) = i64::from(sift_hybrid_union_code(&*hx, p, k - 1, c));
@@ -289,7 +286,7 @@ pub(crate) unsafe fn hyb_remap_encode_col_try(
             *head_len_out = (ch.body as usize - ch.raw as usize) as u64;
             let mut clen = 0u64;
             let cdata =
-                sift_f2c_hyb_put_cc_ints(codes, nn as i32, (*hx.spec).compress_alg, &mut clen);
+                sift_f2c_hyb_put_cc_ints(codes, nn as c_int, (*hx.spec).compress_alg, &mut clen);
             pg_free(codes);
             *codes_out = cdata;
             *codes_len_out = clen;
@@ -344,7 +341,7 @@ pub unsafe fn sift_hybrid_build_dict_plan(
         let (mut der_cubes, mut der_sketches, mut der_ncubes) = (ptr::null(), ptr::null(), 0);
         if !h.derived_cubes.is_null() {
             sift_f2c_derived_cubes_fields(
-                h.derived_cubes,
+                h.derived_cubes.cast(),
                 &mut der_cubes,
                 &mut der_sketches,
                 &mut der_ncubes,

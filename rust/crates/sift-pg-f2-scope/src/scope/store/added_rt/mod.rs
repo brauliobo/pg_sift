@@ -611,7 +611,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_info(
         let p = &*p_ptr;
         let sc = &*p.sc;
         let (mut nkey, mut col0) = (0i32, -1i32);
-        sift_pg_f2_rel_key_info(f, &mut nkey, &mut col0);
+        sift_pg_f2_rel_key_info(f.cast(), &mut nkey, &mut col0);
         *nk = nkey;
         *kc0 = col0;
         *tl = sc.time_leaf;
@@ -643,13 +643,13 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_time(
         let rel = (*p_ptr).rel;
         sift_pg_f2_key_set_bounds(SiftPgF2KeySetBoundsArgs {
             rel,
-            f,
+            f: f.cast(),
             col: tl,
             hlo,
             lo,
             hhi,
             hi,
-            ks,
+            ks: ks.cast(),
             ok_out: ok,
             err,
         })
@@ -722,11 +722,11 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_apply(
         unsafe {
             sift_pg_f2_key_set_in(SiftPgF2KeySetInArgs {
                 rel,
-                f,
+                f: f.cast(),
                 col: ml,
                 vals: cv.as_ptr(),
                 nvals,
-                ks,
+                ks: ks.cast(),
                 ok_out: any,
                 err,
             })
@@ -735,13 +735,13 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_apply(
         unsafe {
             sift_pg_f2_key_set_bounds(SiftPgF2KeySetBoundsArgs {
                 rel,
-                f,
+                f: f.cast(),
                 col: ml,
                 hlo: true,
                 lo,
                 hhi: true,
                 hi,
-                ks,
+                ks: ks.cast(),
                 ok_out: any,
                 err,
             })

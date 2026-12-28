@@ -17,7 +17,7 @@ use crate::wbuf::{
     tuplesort_get_try, tuplesort_put_try, tuplesort_rescan_try, tuplesort_sort_try, wbuf_xst_of,
     xid_follows,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -33,7 +33,7 @@ const REC_HEAD: usize = REC_XMIN + size_of::<u32>();
 pub struct SiftCWbufStreamC {
     cx: *mut HostMemCtx,
     r: *mut SiftCWbufReaderC,
-    ts: *mut c_void,
+    ts: *mut sift_abi::handles::Tuplesortstate,
     xwait: SiftXWaitC,
     xbad: bool,
     seq: u32,

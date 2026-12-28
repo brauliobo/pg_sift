@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_pg_v3_range_resume_start(
         *ok_out = false;
         host_try_copy(err, || {
             *ok_out = crate::scope::store::cur_rt::sift_f2s_range_resume_start(
-                ow,
+                ow.cast(),
                 ord,
                 old.cast(),
                 sn,
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_pg_v3_checkpoint_changes(
         *ok_out = false;
         host_try_copy(err, || {
             *ok_out = crate::scope::store::cur_rt::sift_f2s_checkpoint_changes(
-                ow,
+                ow.cast(),
                 h.cast(),
                 cfg.cast(),
                 old.cast(),

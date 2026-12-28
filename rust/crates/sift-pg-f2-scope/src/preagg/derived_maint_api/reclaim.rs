@@ -23,6 +23,7 @@ use crate::f2::preagg::derived_ledger_api::sift_derived_get;
 use crate::host::host_alloc_bytes;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::handles::SiftMaintClaim;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -155,7 +156,7 @@ unsafe fn derived_tail_pinned(
             sift_host_free(cidx);
         }
         if !previous.input.is_null() {
-            sift_spool_close(previous.input);
+            sift_spool_close(previous.input.cast());
         }
         pinned
     }
@@ -239,7 +240,7 @@ pub(crate) unsafe fn derived_reclaim_after(
 }
 pub unsafe extern "C" fn sift_derived_reclaim(
     index: *mut sift_abi::HostRel,
-    claim: *const c_void,
+    claim: *const SiftMaintClaim,
 ) -> c_int {
-    unsafe { derived_reclaim_after(index, claim, 0) }
+    unsafe { derived_reclaim_after(index, claim.cast(), 0) }
 }

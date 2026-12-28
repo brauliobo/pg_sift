@@ -266,7 +266,7 @@ pub(crate) unsafe fn scope_slice_at(
         )
     }
 }
-unsafe fn bytes_dup(src: *const c_void, len: usize) -> *mut u8 {
+unsafe fn bytes_dup(src: *const u8, len: usize) -> *mut u8 {
     unsafe {
         sift_f2a_phase_visit_refresh(0);
         let dst = palloc(len.max(1), false);
@@ -277,7 +277,7 @@ unsafe fn bytes_dup(src: *const c_void, len: usize) -> *mut u8 {
     }
 }
 unsafe fn dup_typed<T>(src: *const T, n: usize) -> *mut T {
-    unsafe { bytes_dup(src.cast::<c_void>(), n * size_of::<T>()).cast::<T>() }
+    unsafe { bytes_dup(src.cast(), n * size_of::<T>()).cast::<T>() }
 }
 fn repair_outputs_keep(p: &mut SiftCubeKeyPlanC) {
     unsafe {
@@ -412,11 +412,9 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
             let need = pr.ndrop + u32::from(nd.nrefs);
             if need > cap {
                 cap = (cap * 2).max(need);
-                pr.drop =
-                    repalloc_or_alloc(pr.drop.cast::<c_void>(), (cap as usize) * 4).cast::<u32>();
+                pr.drop = repalloc_or_alloc(pr.drop.cast(), (cap as usize) * 4).cast::<u32>();
                 pr.dead_slices =
-                    repalloc_or_alloc(pr.dead_slices.cast::<c_void>(), (cap as usize) * 4)
-                        .cast::<u32>();
+                    repalloc_or_alloc(pr.dead_slices.cast(), (cap as usize) * 4).cast::<u32>();
             }
             for (q, r) in refs.iter().enumerate().take(usize::from(nd.nrefs)) {
                 if !is_dirty && (mask & (1u64 << q)) == 0 {
@@ -486,7 +484,7 @@ impl SecCursor {
         }
         sr.off = 0;
         sr.read = cb;
-        sr.arg = ptr::from_mut(self).cast::<c_void>();
+        sr.arg = ptr::from_mut(self).cast();
         self.wrapped = true;
     }
 }
@@ -494,7 +492,7 @@ pub(crate) unsafe fn sift_rs_f2a_sec_cursor_read(
     arg: *mut SecCursor,
     mut off: u64,
     mut len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -524,7 +522,7 @@ pub(crate) unsafe fn sift_rs_f2a_sec_cursor_read(
                         ptr::from_ref(&c.base),
                         off,
                         u64::from(take),
-                        c.buf[victim].as_mut_ptr().cast::<c_void>(),
+                        c.buf[victim].as_mut_ptr().cast(),
                         err,
                     ));
                     c.buf_off[victim] = off;

@@ -3,14 +3,16 @@ use crate::f2::storage::preagg::soa::{sift_preagg_cube_dims_subset, sift_preagg_
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 use crate::f2::storage::preagg::v2_wire::CPreaggPart;
 use crate::host::SiftPreaggPlan;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
+use sift_f2_part::lookup::cube_has_lookup_out_dim as safe_cube_has_lookup_out_dim;
 use sift_f2_part::lookup::{
     DerivedHdrErr, DerivedListHdrCheck, RawCubeShape, RouteViewFields, SIFT_DERIVED_LEAF_BASE,
     SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG, SIFT_PGRP_HDR_BYTES, SIFT_PGRP_KEYS_OFF,
     SIFT_PGRP_MASK_OFF, build_raw_cube_dims,
-    cube_has_lookup_out_dim as safe_cube_has_lookup_out_dim, raw_cube_same_payload,
-    sort_preagg_group_cells, validate_derived_list_hdr,
+};
+use sift_f2_part::lookup::{
+    raw_cube_same_payload, sort_preagg_group_cells, validate_derived_list_hdr,
 };
 use sift_f2_preagg::wire::{SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS};
 const _: () = assert!(offset_of!(SiftPreaggGroupHdr, dim_null_mask) == SIFT_PGRP_MASK_OFF);
@@ -134,7 +136,7 @@ pub(crate) fn cube_has_lookup_out_dim(
 }
 pub(crate) unsafe fn match_raw_cube(
     out_cd: &SiftPreaggCubeDesc,
-    h: *const c_void,
+    h: *const CDerivedListHdr,
     base_ncols: c_int,
     rpa: &CPreaggPart,
     m_out: &mut CRawCubeMap,
@@ -215,7 +217,7 @@ pub(crate) fn sort_cells_vec(cells: &mut [u8], nc: usize, csize: usize) {
 }
 /* ---- Direct Pure Exports ---- */
 pub unsafe fn sift_derived_list_matches_plan(
-    src: *const c_void,
+    src: *const u8,
     plan: *const SiftPreaggPlan,
     base_ncols: c_int,
 ) -> bool {
@@ -304,15 +306,15 @@ pub(crate) unsafe fn sift_raw_cube_source_view(
     }
 }
 pub(crate) unsafe fn sift_raw_cube_map_build(
-    out_cd: &SiftPreaggCubeDesc,
-    h: *const c_void,
+    out_cd: *const SiftPreaggCubeDesc,
+    h: *const CDerivedListHdr,
     base_ncols: c_int,
     raw_cd: *mut SiftPreaggCubeDesc,
     m: *mut CRawCubeMap,
 ) -> bool {
     unsafe {
         map_build_typed(
-            out_cd,
+            &*out_cd,
             &*h.cast::<CDerivedListHdr>(),
             base_ncols,
             &mut *raw_cd,

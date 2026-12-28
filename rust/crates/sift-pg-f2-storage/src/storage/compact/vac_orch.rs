@@ -1,6 +1,5 @@
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
-use crate::f2::storage::common::compact_visit;
-use crate::f2::storage::common::invalid_err;
+use crate::f2::storage::common::{compact_visit, invalid_err};
 use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -150,23 +149,12 @@ impl PgMaintHost {
         let r = call_maint(
             self.ctx,
             1,
-            CW14VacOp {
-                b0: whole,
-                cp0: key_lo.cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; b0: whole, cp0: key_lo.cast()),
         )?;
         let slice = unsafe { opt_slice(r.p0.cast::<CSiftPartitionEntry>(), r.i0.max(0) as usize) };
         self.last_raw = slice.to_vec();
         let infos = self.last_raw.iter().map(entry_to_info).collect();
-        let _ = call_maint(
-            self.ctx,
-            2,
-            CW14VacOp {
-                p0: r.p0,
-                ..Default::default()
-            },
-        )?;
+        let _ = call_maint(self.ctx, 2, sift_pg_base::req!(CW14VacOp; p0: r.p0))?;
         Ok(infos)
     }
     fn check_part(&mut self, e: &VacPartInfo, kind: c_int) -> Result<CW14VacOp, SiftError> {
@@ -174,11 +162,7 @@ impl PgMaintHost {
         call_maint(
             self.ctx,
             4,
-            CW14VacOp {
-                i0: kind,
-                cp0: ptr::addr_of!(raw).cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; i0: kind, cp0: ptr::addr_of!(raw).cast()),
         )
     }
 }
@@ -202,12 +186,7 @@ impl CompactWalkHost for PgMaintHost {
         let r = call_maint(
             self.ctx,
             3,
-            CW14VacOp {
-                u0: part_id,
-                cp0: key_lo.as_ptr().cast(),
-                p0: ptr::addr_of_mut!(fresh).cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; u0: part_id, cp0: key_lo.as_ptr().cast(), p0: ptr::addr_of_mut!(fresh).cast()),
         )?;
         if r.b0 {
             self.fresh_raw = fresh;
@@ -229,59 +208,27 @@ impl CompactWalkHost for PgMaintHost {
         Ok(self.check_part(e, 3)?.b0)
     }
     fn l0_crowded(&mut self) -> Result<bool, SiftError> {
-        Ok(call_maint(
-            self.ctx,
-            4,
-            CW14VacOp {
-                i0: 4,
-                ..Default::default()
-            },
-        )?
-        .b0)
+        Ok(call_maint(self.ctx, 4, sift_pg_base::req!(CW14VacOp; i0: 4))?.b0)
     }
     fn pacer_defer_p2(&mut self) -> Result<bool, SiftError> {
-        Ok(call_maint(
-            self.ctx,
-            4,
-            CW14VacOp {
-                i0: 5,
-                ..Default::default()
-            },
-        )?
-        .b0)
+        Ok(call_maint(self.ctx, 4, sift_pg_base::req!(CW14VacOp; i0: 5))?.b0)
     }
     fn maint_stage_scan(&mut self, idx: i32, total: i32) {
         let _ = call_maint(
             self.ctx,
             5,
-            CW14VacOp {
-                i0: 1,
-                i1: idx,
-                u32_0: total as u32,
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; i0: 1, i1: idx, u32_0: total as u32),
         );
     }
     fn maint_skip(&mut self, reason: i32) {
-        let _ = call_maint(
-            self.ctx,
-            6,
-            CW14VacOp {
-                i0: reason,
-                ..Default::default()
-            },
-        );
+        let _ = call_maint(self.ctx, 6, sift_pg_base::req!(CW14VacOp; i0: reason));
     }
     fn fold_high_cd(&mut self, e: &VacPartInfo) -> Result<(i32, u64, bool), SiftError> {
         let raw = self.raw_for(e);
         let r = call_maint(
             self.ctx,
             7,
-            CW14VacOp {
-                b0: true,
-                cp0: ptr::addr_of!(raw).cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; b0: true, cp0: ptr::addr_of!(raw).cast()),
         )?;
         Ok((r.i0, r.u1, r.b1))
     }
@@ -295,13 +242,7 @@ impl CompactWalkHost for PgMaintHost {
         let r = call_maint(
             self.ctx,
             7,
-            CW14VacOp {
-                b0: false,
-                u8_0: compact_flags,
-                u0: *written,
-                cp0: ptr::addr_of!(raw).cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; b0: false, u8_0: compact_flags, u0: *written, cp0: ptr::addr_of!(raw).cast()),
         )?;
         *written = r.u0;
         Ok((r.i0, r.b1))
@@ -311,12 +252,7 @@ impl CompactWalkHost for PgMaintHost {
         Ok(call_maint(
             self.ctx,
             8,
-            CW14VacOp {
-                i0: kind,
-                i1: tier,
-                cp0: ptr::addr_of!(raw).cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; i0: kind, i1: tier, cp0: ptr::addr_of!(raw).cast()),
         )?
         .b0)
     }
@@ -334,11 +270,7 @@ impl MaintStepHost for PgMaintHost {
         Ok(call_maint(
             self.ctx,
             9,
-            CW14VacOp {
-                u32_0: head,
-                cp0: ptr::addr_of!(raw).cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; u32_0: head, cp0: ptr::addr_of!(raw).cast()),
         )?
         .b0)
     }
@@ -347,11 +279,7 @@ impl MaintStepHost for PgMaintHost {
         Ok(call_maint(
             self.ctx,
             10,
-            CW14VacOp {
-                b0: is_p0,
-                cp0: ptr::addr_of!(raw).cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; b0: is_p0, cp0: ptr::addr_of!(raw).cast()),
         )?
         .b0)
     }
@@ -360,47 +288,21 @@ impl MaintStepHost for PgMaintHost {
         call_maint(
             self.ctx,
             11,
-            CW14VacOp {
-                cp0: ptr::addr_of!(raw).cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; cp0: ptr::addr_of!(raw).cast()),
         )?;
         Ok(())
     }
     fn step_spent(&mut self, budget: u64) -> Result<bool, SiftError> {
-        Ok(call_maint(
-            self.ctx,
-            12,
-            CW14VacOp {
-                u0: budget,
-                ..Default::default()
-            },
-        )?
-        .b0)
+        Ok(call_maint(self.ctx, 12, sift_pg_base::req!(CW14VacOp; u0: budget))?.b0)
     }
     fn step_bytes(&mut self) -> Result<u64, SiftError> {
         Ok(call_maint(self.ctx, 13, CW14VacOp::default())?.u0)
     }
     fn step_active_budget_exceeded(&mut self, budget: u64) -> Result<bool, SiftError> {
-        Ok(call_maint(
-            self.ctx,
-            14,
-            CW14VacOp {
-                u0: budget,
-                ..Default::default()
-            },
-        )?
-        .b0)
+        Ok(call_maint(self.ctx, 14, sift_pg_base::req!(CW14VacOp; u0: budget))?.b0)
     }
     fn vacuum_delay_and_pace(&mut self) -> Result<(), SiftError> {
-        call_maint(
-            self.ctx,
-            15,
-            CW14VacOp {
-                b0: true,
-                ..Default::default()
-            },
-        )?;
+        call_maint(self.ctx, 15, sift_pg_base::req!(CW14VacOp; b0: true))?;
         Ok(())
     }
     fn pace_pay(&mut self) -> Result<(), SiftError> {
@@ -447,10 +349,7 @@ impl MaintStepHost for PgMaintHost {
         let r = call_maint(
             self.ctx,
             25,
-            CW14VacOp {
-                p0: ptr::addr_of_mut!(cc).cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; p0: ptr::addr_of_mut!(cc).cast()),
         )?;
         *cursor = cur_from_c(&cc);
         Ok((r.b0, r.b1, r.b2))
@@ -464,10 +363,7 @@ impl MaintStepHost for PgMaintHost {
         call_maint(
             self.ctx,
             27,
-            CW14VacOp {
-                cp0: ptr::addr_of!(cc).cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; cp0: ptr::addr_of!(cc).cast()),
         )?;
         Ok(())
     }
@@ -475,11 +371,7 @@ impl MaintStepHost for PgMaintHost {
         Ok(call_maint(
             self.ctx,
             28,
-            CW14VacOp {
-                b0: is_probe,
-                i64_0: enqueued_at,
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; b0: is_probe, i64_0: enqueued_at),
         )?
         .i0)
     }
@@ -487,24 +379,14 @@ impl MaintStepHost for PgMaintHost {
         let _ = call_maint(
             self.ctx,
             5,
-            CW14VacOp {
-                i0: phase,
-                i1: done,
-                u32_0: total as u32,
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; i0: phase, i1: done, u32_0: total as u32),
         );
     }
     fn maint_skip_until(&mut self, reason: i32, xid: u64) {
         let _ = call_maint(
             self.ctx,
             6,
-            CW14VacOp {
-                i0: reason,
-                u0: xid,
-                b0: true,
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; i0: reason, u0: xid, b0: true),
         );
     }
     fn post_compact_target(
@@ -516,11 +398,7 @@ impl MaintStepHost for PgMaintHost {
         Ok(call_maint(
             self.ctx,
             29,
-            CW14VacOp {
-                b0: backpressure,
-                cp0: ptr::addr_of!(raw).cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; b0: backpressure, cp0: ptr::addr_of!(raw).cast()),
         )?
         .b0)
     }
@@ -532,11 +410,7 @@ impl MaintStepHost for PgMaintHost {
         call_maint(
             self.ctx,
             30,
-            CW14VacOp {
-                b0: merge_due,
-                b1: backpressure,
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; b0: merge_due, b1: backpressure),
         )?;
         Ok(())
     }
@@ -547,23 +421,9 @@ impl MaintStepHost for PgMaintHost {
     where
         F: FnOnce(&mut Self) -> Result<T, SiftError>,
     {
-        call_maint(
-            self.ctx,
-            32,
-            CW14VacOp {
-                b0: true,
-                ..Default::default()
-            },
-        )?;
+        call_maint(self.ctx, 32, sift_pg_base::req!(CW14VacOp; b0: true))?;
         let res = f(self);
-        let _ = call_maint(
-            self.ctx,
-            32,
-            CW14VacOp {
-                b0: false,
-                ..Default::default()
-            },
-        );
+        let _ = call_maint(self.ctx, 32, sift_pg_base::req!(CW14VacOp; b0: false));
         res
     }
 }

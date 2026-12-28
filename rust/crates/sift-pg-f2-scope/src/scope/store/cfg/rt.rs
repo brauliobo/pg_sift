@@ -186,7 +186,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_kept(
     }
     let st = unsafe { &*st_ptr.cast::<CF2Store>() };
     let name = unsafe { (*(*st.schema).cols.add(lf as usize)).name };
-    unsafe { sift_pg_list_has_str(sp.cols, name) }
+    unsafe { sift_pg_list_has_str(sp.cols.cast(), name) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_fact_leaf(
@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_fact_leaf(
         }
         return -1;
     }
-    let idx = unsafe { sift_pg_rel_indkey_find(base, st.natts, att) };
+    let idx = unsafe { sift_pg_rel_indkey_find(base.cast(), st.natts, att) };
     if idx >= 0 {
         unsafe { *st.att_first.add((idx + 1) as usize) }
     } else {
@@ -592,7 +592,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
         } else {
             SIFT_SCOPE_TOPK_CAP as i32
         };
-        sc.predicate = opt.predicate;
+        sc.predicate = opt.predicate.cast();
         sc.store_l0 = true;
         sc.explicit_dims = !is_auto_opt(opt.dims);
         sc.explicit_measures = !is_auto_opt(opt.measures);
@@ -763,7 +763,14 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_attrs_run(
     let add_leaf_att = |bms_ref: &mut *mut c_void, leaf: i32| -> SiftStatus {
         let m = i32::from(unsafe { sift_pg_f2_delta_attnum(st_ptr, leaf) })
             - FIRST_LOW_INVALID_HEAP_ATT;
-        unsafe { sift_pg_bms_add_member(*bms_ref, m, bms_ref, &mut *err) }
+        unsafe {
+            sift_pg_bms_add_member(
+                (*bms_ref).cast(),
+                m,
+                (bms_ref as *mut *mut c_void).cast(),
+                &mut *err,
+            )
+        }
     };
     if !c.predicate.is_null() {
         let mut atts = ptr::null_mut();
@@ -810,7 +817,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_attrs_run(
                 } else {
                     unsafe { sift_f2s_dim_reads(st_ptr.cast(), c_ptr.cast(), l) }
                 }
-                || unsafe { sift_f2b_hook_mm_reads(st_ptr, c_ptr, l) }
+                || unsafe { sift_f2b_hook_mm_reads(st_ptr, c_ptr.cast(), l) }
                 || unsafe { sift_f2s_list_reads(st_ptr.cast(), c_ptr.cast(), l) };
             if !rd {
                 for m in 0..bm.max(0) as usize {

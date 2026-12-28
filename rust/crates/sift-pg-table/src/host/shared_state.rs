@@ -12,18 +12,8 @@ rs_unsafe fn sift_rs_shm_tid_lease_floor(
     floor: *mut u64,
     interrupted_out: *mut bool,
 ) -> bool;
-c_unsafe fn sift_shm_dhash_attach(
-    loc: *mut c_void,
-    ctrl: *mut c_void,
-    create: bool,
-    ctx_name: *const c_char,
-) -> bool;
-c_unsafe fn sift_shm_dhash_ctrl_init(
-    ctrl: *mut c_void,
-    tranche: c_int,
-    key_size: u32,
-    val_size: u32,
-);
+c_unsafe fn sift_shm_dhash_attach(loc: *mut sift_abi::handles::SiftShmDHashLocal, ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, create: bool, ctx_name: *const c_char) -> bool;
+c_unsafe fn sift_shm_dhash_ctrl_init(ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, tranche: c_int, key_size: u32, val_size: u32);
 rs_unsafe fn sift_shm_dhash_delete(loc: *mut CDHashLocal, key: *const c_void, hash: u64) -> bool;
 rs_unsafe fn sift_shm_dhash_delete_if(
     loc: *mut CDHashLocal,
@@ -83,7 +73,7 @@ rs_unsafe fn sift_shm_tid_vm_changes(
     record: bool,
 ) -> u64;
 c_unsafe fn sift_standby_safe_horizon(index: *mut sift_abi::HostRel, urgent_freeze: bool) -> u64;
-c_unsafe fn sift_struct_epoch_hold(rel: *mut sift_abi::HostRel, owner: *mut c_void) -> bool;
+c_unsafe fn sift_struct_epoch_hold(rel: *mut sift_abi::HostRel, owner: *mut sift_abi::HostMemCtx) -> bool;
 c_safe fn sift_subxact_callback(fn_ptr: CSubXactCb, arg: *mut c_void);
 c_safe fn sift_tbl_pop_new_format();
 c_safe fn sift_tbl_push_new_format(major: u16);

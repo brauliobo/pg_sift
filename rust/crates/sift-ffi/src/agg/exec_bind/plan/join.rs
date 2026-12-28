@@ -12,7 +12,7 @@ pub const PLAN_JOIN: PlanJoinHooks = PlanJoinHooks {
     sift_agg_resid_free: |a0| crate::agg::plan::join::lookup_found::sift_agg_resid_free(a0.cast()),
     #[cfg(feature = "host-pg")]
     sift_agg_resid_new: |a0, a1| {
-        crate::agg::plan::join::lookup_found::sift_agg_resid_new(a0, a1).cast()
+        crate::agg::plan::join::lookup_found::sift_agg_resid_new(a0.cast(), a1).cast()
     },
     #[cfg(feature = "host-pg")]
     sift_series_expand: crate::agg::plan::join::series::sift_series_expand,

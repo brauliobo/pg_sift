@@ -235,7 +235,7 @@ unsafe fn time_window_impl(
     let ctx = c.cast::<CF2AggCtx>();
 
     unsafe {
-        let plan = { (*ctx).plan.cast::<c_void>() };
+        let plan = { (*ctx).plan.cast::<u8>() };
         let tv = sift_f2as_pg_cd_view_tail(plan.cast(), e);
         if tv.is_null() {
             let index = (*ctx).index;
@@ -518,16 +518,20 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_begin(
                 (*agg_ctx).plan = plan.cast();
                 (*agg_ctx).snap = snap;
                 (*agg_ctx).staged_px = staged_px;
-                sift_f2as_pg_xid_cache_init((&raw mut (*agg_ctx).xc).cast::<c_void>(), snap);
+                sift_f2as_pg_xid_cache_init((&raw mut (*agg_ctx).xc).cast(), snap);
                 sift_f2as_pg_vet_begin(
-                    (&raw mut (*agg_ctx).vet).cast::<c_void>(),
+                    (&raw mut (*agg_ctx).vet).cast(),
                     heap,
                     snap,
-                    (&raw mut (*agg_ctx).stats).cast::<c_void>(),
-                    c,
+                    (&raw mut (*agg_ctx).stats).cast(),
+                    c.cast(),
                     &mut *err,
                 );
-                if err_failed(err) { ptr::null_mut() } else { c }
+                if err_failed(err) {
+                    ptr::null_mut()
+                } else {
+                    c.cast()
+                }
             })();
             sift_r3_pg_mcxt_switch(old);
             res_ptr
@@ -539,7 +543,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_end(c: *mut c_void, err: &mut SiftErrBuf) 
     let ctx = c.cast::<CF2AggCtx>();
     unsafe {
         let (dirty, idx, heap) = ((*ctx).dirty_rows, (*ctx).index, (*ctx).heap);
-        sift_f2as_pg_vet_end((&raw mut (*ctx).vet).cast::<c_void>(), err);
+        sift_f2as_pg_vet_end((&raw mut (*ctx).vet).cast(), err);
         if !err_failed(err) {
             sift_f2as_pg_rel_close_pair(idx, heap, dirty, err);
         }
@@ -630,7 +634,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
             (*agg_part).e = e;
             (*agg_part).d = d;
             (*agg_part).px = px;
-            sift_f2as_pg_f2agg_pin_attach(pin, p, cx, &mut *err);
+            sift_f2as_pg_f2agg_pin_attach(pin, p.cast(), cx, &mut *err);
             if err_failed(err) {
                 sift_r3_pg_mcxt_switch(old);
                 return ptr::null_mut();
@@ -639,7 +643,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
             let ngranules = (*part).hdr.ngranules;
             let tv = sift_f2as_pg_cd_view_tail(plan.cast(), e);
             let mver = (*plan).manifest_version;
-            let xc = (&raw mut (*ctx).xc).cast::<c_void>();
+            let xc = (&raw mut (*ctx).xc).cast();
             let cd = sift_f2as_pg_cdi_snapshot_map(index, e, tv, mver, part, xc, err);
             sift_r3_pg_mcxt_switch(old);
             return_on_error!(err, ptr::null_mut());
@@ -649,7 +653,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
             (*agg_part).cd = cd;
             (*agg_part).ngranules = ngranules;
             (*ctx).vm_untrusted = untrusted;
-            p
+            p.cast()
         })();
         finish_out(out, err, res)
     }

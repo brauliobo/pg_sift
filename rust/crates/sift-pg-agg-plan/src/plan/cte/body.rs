@@ -207,7 +207,7 @@ impl CteBodyHost for PgCteHost {
     fn tle_by_resno(&self, tlist: PgPtr, resno: i16) -> (bool, bool, PgPtr) {
         let te = expressions::target_by_resno(tlist, resno as i64 as u64)
             .map(|p: PgPtr| p.raw.cast::<c_void>())
-            .unwrap_or(ptr::null_mut::<c_void>());
+            .unwrap_or(ptr::null_mut());
         if te.is_null() {
             (false, false, PgPtr::default())
         } else {
@@ -225,7 +225,7 @@ impl CteBodyHost for PgCteHost {
 
     fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = expressions::pull_vars(expr)?.raw.cast::<c_void>();
-        Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
+        Ok(p_list_vec(lp.cast()).into_iter().map(pg_ptr).collect())
     }
 
     fn pull_varnos(&mut self, expr: PgPtr) -> Result<BTreeSet<u32>, SiftError> {
@@ -235,7 +235,7 @@ impl CteBodyHost for PgCteHost {
 
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = expressions::implicit_ands(quals)?.raw.cast::<c_void>();
-        Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
+        Ok(p_list_vec(lp.cast()).into_iter().map(pg_ptr).collect())
     }
 
     fn exists_same_srf(
@@ -360,7 +360,7 @@ impl CteBodyHost for PgCteHost {
 
     fn eval_col_step(&self, n: PgPtr, need_agg: bool, rti: u32, col: i16) -> EvalColStep {
         let p = n.raw.cast::<c_void>();
-        let (_, k, _) = node_tags(p);
+        let (_, k, _) = node_tags(p.cast());
         let step = |action: u8, next: *mut PgNode| EvalColStep {
             action,
             next: PgPtr::new(next),
@@ -405,7 +405,7 @@ impl CteBodyHost for PgCteHost {
                     if !args.is_null() {
                         fd_ptr(p_list_nth(args, 0), FD_CASEW_EXPR)
                     } else {
-                        ptr::null_mut::<c_void>()
+                        ptr::null_mut::<sift_abi::PgNode>().cast()
                     }
                 };
                 if !nxt.is_null() {
@@ -426,10 +426,10 @@ impl CteBodyHost for PgCteHost {
 
     fn cal_endpoint_step(&mut self, n: PgPtr) -> Result<CalEndpointStep, SiftError> {
         let p = n.raw.cast::<c_void>();
-        let (_, k, _) = node_tags(p);
+        let (_, k, _) = node_tags(p.cast());
         let mut out = CalEndpointStep::default();
         if k == NK_CONST {
-            let ci = pg::constant_value(p, 0)?;
+            let ci = pg::constant_value(p.cast(), 0)?;
             if ci.is_null == 0 && ci.finite != 0 {
                 let ty = ci.ty as u32;
                 if ty == DATEOID {
@@ -444,16 +444,16 @@ impl CteBodyHost for PgCteHost {
             let opno = read::op_no(p);
             let args = read::op_args(p).cast::<c_void>();
             if expressions::operator_function(opno)? as u32 == F_DATE_PL_INTERVAL
-                && p_list_len(args) == 2
+                && p_list_len(args.cast()) == 2
             {
-                let a1 = p_list_nth(args, 1).cast::<c_void>();
-                if node_tags(a1).1 == NK_CONST && read::const_isnull(a1) == 0 {
-                    let b = pg::interval_bounds(a1)?;
+                let a1 = p_list_nth(args.cast(), 1).cast::<c_void>();
+                if node_tags(a1.cast()).1 == NK_CONST && read::const_isnull(a1) == 0 {
+                    let b = pg::interval_bounds(a1.cast())?;
                     if b.ok != 0 {
                         out.kind = 3;
                         out.val = b.lo;
                         out.val2 = b.hi;
-                        out.child = PgPtr::new(p_list_nth(args, 0));
+                        out.child = PgPtr::new(p_list_nth(args.cast(), 0));
                     }
                 }
             }
@@ -461,7 +461,7 @@ impl CteBodyHost for PgCteHost {
             let fid = read::func_id(p) as u32;
             let args = read::func_args(p).cast::<c_void>();
             if (fid == F_DATE_TRUNC_TEXT_TIMESTAMP || fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ)
-                && trunc_unit_year_or_finer_rs(p_list_nth(args, 0).cast())?
+                && trunc_unit_year_or_finer_rs(p_list_nth(args.cast(), 0).cast())?
             {
                 out.kind = 4;
                 out.val = if fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ {
@@ -469,7 +469,7 @@ impl CteBodyHost for PgCteHost {
                 } else {
                     0
                 };
-                out.child = PgPtr::new(p_list_nth(args, 1));
+                out.child = PgPtr::new(p_list_nth(args.cast(), 1));
             } else if matches!(
                 fid,
                 F_DATE_TIMESTAMP | F_TIMESTAMP_DATE | F_DATE_TIMESTAMPTZ | F_TIMESTAMPTZ_DATE
@@ -480,7 +480,7 @@ impl CteBodyHost for PgCteHost {
                 } else {
                     0
                 };
-                out.child = PgPtr::new(p_list_nth(args, 0));
+                out.child = PgPtr::new(p_list_nth(args.cast(), 0));
             }
         }
         Ok(out)
@@ -488,9 +488,9 @@ impl CteBodyHost for PgCteHost {
 
     fn sub_qual_clause_info(&self, clause: PgPtr) -> (bool, bool, PgPtr) {
         let p = clause.raw.cast::<c_void>();
-        let (_, k, _) = node_tags(p);
+        let (_, k, _) = node_tags(p.cast());
         if k == NK_CONST {
-            let is_true = cte::is_true(p);
+            let is_true = cte::is_true(p.cast());
             return (is_true, false, PgPtr::default());
         }
         if k == NK_NULLTEST
@@ -510,10 +510,11 @@ impl CteBodyHost for PgCteHost {
     ) -> Result<(bool, Vec<PgPtr>), SiftError> {
         let mut lists = Vec::new();
         if pg_is_18_plus() {
-            for &rte in
-                crate::plan::cte::leaf::p_list_slice(read::query_rtable(chk.raw).cast::<c_void>())
-            {
-                let ge = fd_ptr(rte as usize as *mut c_void, FD_RTE_GROUPEXPRS).cast::<PgNode>();
+            for &rte in crate::plan::cte::leaf::p_list_slice(
+                read::query_rtable(chk.raw).cast::<c_void>().cast(),
+            ) {
+                let ge = fd_ptr(rte as usize as *mut sift_abi::PgNode, FD_RTE_GROUPEXPRS)
+                    .cast::<PgNode>();
                 if !ge.is_null() && checks::query_expr_raises(no_quals, PgPtr::new(ge))? != 0 {
                     lists.push(PgPtr::new(ge));
                 }
@@ -563,22 +564,24 @@ impl CteBodyHost for PgCteHost {
         if pg_is_18_plus() {
             return Ok(());
         }
-        let gvec = crate::plan::cte::leaf::p_list_slice(groups.raw.cast::<c_void>());
-        let strip = |node: *mut c_void| -> Result<u64, SiftError> {
+        let gvec = crate::plan::cte::leaf::p_list_slice(groups.raw.cast::<c_void>().cast());
+        let strip = |node: *mut sift_abi::PgNode| -> Result<u64, SiftError> {
             mutate_expr(node, &mut |n| {
                 for &g in gvec {
                     if pg_equal(pg_ptr(n), pg_ptr(g))? {
                         return Ok(Some(
-                            (checks::quiet_param(n as usize as *mut c_void)?) as usize as u64,
+                            (checks::quiet_param(n as usize as *mut sift_abi::PgNode)?) as usize
+                                as u64,
                         ));
                     }
                 }
                 Ok(None)
             })
         };
-        let tl = strip(read::query_target_list(chk.raw).cast::<c_void>())?;
+        let tl = strip(read::query_target_list(chk.raw).cast::<c_void>().cast())?;
         client::fd_set(chk.raw.cast(), FD_Q_TLIST, tl);
-        let hv = strip(client::fd_ptr(chk.raw.cast(), FD_Q_HAVING))? as usize as *mut c_void;
+        let hv =
+            strip(client::fd_ptr(chk.raw.cast(), FD_Q_HAVING))? as usize as *mut sift_abi::PgNode;
         client::fd_set_ptr(chk.raw.cast(), FD_Q_HAVING, hv);
         Ok(())
     }

@@ -1,14 +1,19 @@
+use super::*;
 pub(super) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
-use crate::preagg::derived_run::*;
+use core::ffi::c_void;
+use sift_abi::handles::SiftDerivedBase;
 #[inline]
 pub(super) unsafe fn sift_derived_identity(
-    base: *const c_void,
+    base: *const SiftDerivedBase,
     index: *mut sift_abi::HostRel,
 ) -> SiftDerivedLinkHeader {
     unsafe { crate::f2::preagg::pdl::derived_bind::sift_derived_identity(base.cast(), index) }
 }
 #[inline]
-pub(super) unsafe fn sift_derived_base_close(base: *mut c_void, heap: *mut sift_abi::HostRel) {
+pub(super) unsafe fn sift_derived_base_close(
+    base: *mut SiftDerivedBase,
+    heap: *mut sift_abi::HostRel,
+) {
     unsafe { crate::f2::preagg::pdl::derived_bind::sift_derived_base_close(base.cast(), heap) }
 }
 #[inline]
@@ -34,8 +39,16 @@ pub(super) unsafe fn sift_bsort_begin_raw(
     arg: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        (crate::host::sift_bsort_begin_raw(cx, budget as _, limit, dedup, in_mem, Some(cmp), arg))
-            .cast()
+        (crate::host::sift_bsort_begin_raw(
+            cx.cast(),
+            budget as _,
+            limit,
+            dedup,
+            in_mem,
+            Some(cmp),
+            arg,
+        ))
+        .cast()
     }
 }
 #[inline]
@@ -127,7 +140,7 @@ pub(super) unsafe fn sift_fsm_tail_shrink(
 #[inline]
 pub(super) unsafe fn sift_f2_check_part(
     index: *mut sift_abi::HostRel,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     entry: *const CPartEntry,
     desc: *const SiftPartDesc,
     granules: *mut u64,
@@ -150,5 +163,5 @@ pub(super) unsafe fn sift_manifest_any_partition(
     cb: unsafe extern "C" fn(*mut c_void, *const CPartEntry, *mut c_void) -> bool,
     arg: *mut c_void,
 ) -> bool {
-    unsafe { crate::host::sift_manifest_any_partition(base.cast(), cb as *const c_void, arg) }
+    unsafe { crate::host::sift_manifest_any_partition(base.cast(), (cb as *const u8).cast(), arg) }
 }

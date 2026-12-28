@@ -11,14 +11,13 @@ use crate::entry::misc_api::sift_am_column_query;
 use crate::eval::sift_state_close;
 use crate::eval_api::sift_state_query;
 use crate::host::rs_register_drop;
-use crate::index_access::guarded_call;
 use crate::index_access::guarded_status;
-use crate::index_access::host::build::bm25a_leaf_build;
-use crate::index_access::host::doc::{bm25a_leaf_doc, bm25a_leaf_uniq};
 use crate::index_access::host::system::{
-    Bm25aCall, Bm25aIndexInfo, bm25a_ereport_try, bm25a_index_info, bm25a_rel_name,
+    Bm25aIndexInfo, bm25a_ereport_try, bm25a_index_info, bm25a_rel_name,
 };
 use crate::index_access::ranges_exec::check_st;
+use crate::index_access::requests::Request;
+use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ACL_SELECT, BYTEA_LESS_OP, BYTEAOID, BufFileReadExact, BufFileSeek,
     EXCLUSIVE_LOCK, ExecDropSingleTupleTableSlot, FileSetDeleteAll, FileSetInit, FreeExecutorState,
@@ -80,10 +79,10 @@ pub(crate) unsafe fn scan_compile_query_rs(
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
-            let q = pg_detoast_datum_packed(datum as usize as *mut c_void);
+            let q = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(datum as usize));
             let mut ptr = ptr::null();
             let mut len: c_int = 0;
-            pos_text_slice(q, &mut ptr, &mut len);
+            pos_text_slice(q.cast(), &mut ptr, &mut len);
             *out = if is_col {
                 sift_am_column_query(state.cast(), attno, ptr, len).cast()
             } else {
@@ -101,15 +100,24 @@ pub(crate) unsafe fn doc_deconstruct_array_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut a = Bm25aCall::new(()).uints([datum]);
-            let mut eb = SiftErrBuf::default();
-            check_st(bm25a_leaf_doc(6, &mut a, &mut eb), &eb);
-            let arr = a.p[0];
-            let et = a.u[1] as u32;
-            let (mut l, mut bv, mut al) = (0i16, false, 0 as _);
+            let mut a = sift_pg_base::req!(requests::ArrayInfo; datum);
+            let mut eb = SiftErrBuf::zero();
+            check_st(a.call(&mut eb), &eb);
+            let arr = a.array;
+            let et = a.element as u32;
+            let (mut l, mut bv, mut al) = (0i16, false, 0);
             get_typlenbyvalalign(et, &mut l, &mut bv, &mut al);
             let (mut es, mut ns, mut n) = (ptr::null_mut(), ptr::null_mut(), 0i32);
-            deconstruct_array(arr, et, c_int::from(l), bv, al, &mut es, &mut ns, &mut n);
+            deconstruct_array(
+                arr.cast(),
+                et,
+                c_int::from(l),
+                bv,
+                al,
+                &mut es,
+                &mut ns,
+                &mut n,
+            );
             *elemtype_out = et;
             *elems_out = es.cast();
             *nulls_out = ns;
@@ -138,7 +146,7 @@ pub(crate) unsafe fn doctext_snap_swap_rs(pop_first: bool, err: &mut SiftErrBuf)
     }
 }
 pub(crate) unsafe fn extract_buffile_read_at_rs(
-    bf: *mut c_void,
+    bf: *mut sift_abi::HostBufFile,
     off: i64,
     dst: *mut u8,
     len: c_int,
@@ -169,7 +177,7 @@ pub(crate) unsafe fn extract_buffile_read_at_rs(
 pub(crate) unsafe fn extract_tsort_begin_rs(
     kb: c_int,
     random_access: bool,
-    out_sort: *mut *mut c_void,
+    out_sort: *mut *mut sift_abi::handles::Tuplesortstate,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -242,9 +250,11 @@ pub(crate) fn build_progress_phase_rs(phase: c_int, is_worker: bool) -> Result<(
             pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, i64::from(phase));
             #[cfg(feature = "testing")]
             {
-                let mut a = Bm25aCall::new(()).ints([i64::from(phase)]);
+                let mut a = requests::BuildProgress {
+                    phase: i64::from(phase),
+                };
                 let mut eb = SiftErrBuf::default();
-                check_st(bm25a_leaf_build(5, &mut a, &mut eb), &eb);
+                check_st(a.call(&mut eb), &eb);
             }
         })
     }
@@ -295,10 +305,12 @@ pub(crate) unsafe fn build_progress_merge_rs(
             pgstat_progress_update_multi_param(3, ps.as_ptr(), vs.as_ptr());
             #[cfg(feature = "testing")]
             if (done == PROGRESS_DOCS && done < total) || done == total {
-                let mut a = Bm25aCall::default();
-                a.i[0] = if done == total { 102 } else { 101 };
-                let mut eb = SiftErrBuf::default();
-                check_st(bm25a_leaf_build(5, &mut a, &mut eb), &eb);
+                let mut a = requests::BuildProgress {
+                    ..Default::default()
+                };
+                a.phase = if done == total { 102 } else { 101 };
+                let mut eb = SiftErrBuf::zero();
+                check_st(a.call(&mut eb), &eb);
             }
         })
     }
@@ -355,9 +367,9 @@ pub(crate) unsafe fn build_progress_write_rs(
             pgstat_progress_update_multi_param(5, ps.as_ptr(), vs.as_ptr());
             #[cfg(feature = "testing")]
             if !is_init && step_docs == PROGRESS_DOCS {
-                let mut a = Bm25aCall::new(()).ints([103]);
+                let mut a = requests::BuildProgress { phase: 103 };
                 let mut eb = SiftErrBuf::default();
-                check_st(bm25a_leaf_build(5, &mut a, &mut eb), &eb);
+                check_st(a.call(&mut eb), &eb);
             }
         })
     }
@@ -394,11 +406,17 @@ pub(crate) unsafe fn build_progress_end_rs(
                     SIFT_FORMAT_MINOR,
                 ))
                 .unwrap_or_default();
-                let mut a = Bm25aCall::new((msg.as_ptr().cast_mut(),));
-                let _ = bm25a_leaf_build(10, &mut a, ptr::null_mut());
+                let mut a = requests::BuildNotice {
+                    message: (msg.as_ptr().cast_mut()).cast(),
+                };
+                let _ = a.call(ptr::null_mut());
             }
         })
     };
+}
+unsafe extern "C" fn drop_fileset(arg: *mut c_void) {
+    // SAFETY: build_home_init_rs registers this callback for the initialized file set.
+    unsafe { FileSetDeleteAll(arg.cast()) }
 }
 pub(crate) unsafe fn build_home_init_rs(
     cxt: *mut sift_abi::HostMemCtx,
@@ -410,17 +428,15 @@ pub(crate) unsafe fn build_home_init_rs(
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
-            let mut a = Bm25aCall::new((cxt, shared))
-                .ints([i64::from(worker)])
-                .uints([resident_budget as u64]);
+            let mut a = sift_pg_base::req!(requests::RunHome; budget: resident_budget as u64, worker: i64::from(worker), context: cxt.cast(), fileset: shared.cast());
             let mut eb = SiftErrBuf::default();
-            check_st(bm25a_leaf_build(28, &mut a, &mut eb), &eb);
+            check_st(a.call(&mut eb), &eb);
             if shared.is_null() {
-                let fs = a.p[3];
-                FileSetInit(fs);
-                rs_register_drop(cxt, fs, FileSetDeleteAll);
+                let fs = a.shared;
+                FileSetInit(fs.cast());
+                rs_register_drop(cxt, fs.cast(), drop_fileset);
             }
-            *out_home = a.p[2];
+            *out_home = a.home;
         })
     }
 }
@@ -432,8 +448,8 @@ pub(crate) unsafe fn build_par_wait_end_rs(
             sift_par_wait(ldr);
             #[cfg(feature = "testing")]
             {
-                let mut a = Bm25aCall::new((ldr,));
-                let _ = bm25a_leaf_build(43, &mut a, ptr::null_mut());
+                let mut a = requests::FinishParallel { leader: ldr.cast() };
+                let _ = a.call(ptr::null_mut());
             }
             sift_par_end(ldr);
         })
@@ -443,8 +459,9 @@ pub(crate) unsafe fn build_worker_signal_scanned_rs(shared: *mut c_void) {
     let _ = unsafe {
         guarded_call(|| {
             sift_progress_checkpoint();
-            let mut a = Bm25aCall::new((shared,));
-            let _ = bm25a_leaf_build(45, &mut a, ptr::null_mut());
+            let mut a =
+                sift_pg_base::req!(requests::AddCounts; shared: shared.cast(), count_worker: true);
+            let _ = a.call(ptr::null_mut());
         })
     };
 }
@@ -457,8 +474,10 @@ pub(crate) unsafe fn unique_end_rs(
     let _ = unsafe {
         guarded_call(|| {
             if !fetch.is_null() {
-                let mut a = Bm25aCall::new((fetch,));
-                let _ = bm25a_leaf_uniq(1, &mut a, ptr::null_mut());
+                let mut a = requests::ProbeEnd {
+                    fetch: fetch.cast(),
+                };
+                let _ = a.call(ptr::null_mut());
             }
             ExecDropSingleTupleTableSlot(slot);
             FreeExecutorState(estate);
@@ -508,23 +527,27 @@ pub(crate) unsafe fn unique_raise_dup_rs(
     is_build: bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let mut hinfo = Bm25aIndexInfo::default();
+    let mut iinfo = Bm25aIndexInfo::default();
     unsafe {
-        let (mut hinfo, mut iinfo) = (Bm25aIndexInfo::default(), Bm25aIndexInfo::default());
         bm25a_index_info(heap, &mut hinfo);
         bm25a_index_info(index, &mut iinfo);
-        let mut detail_opt: Option<std::ffi::CString> = None;
-        crate::try_status!(guarded_status(err, || {
+    }
+    let mut detail_opt: Option<std::ffi::CString> = None;
+    crate::try_status!(unsafe {
+        guarded_status(err, || {
             let show = check_enable_rls(hinfo.relid, 0, true) != pg_layout().rls_enabled
                 && pg_class_aclcheck(hinfo.relid, GetUserId(), ACL_SELECT) == 0;
             if !show {
                 return;
             }
-            let (mut cols, mut vals) = (String::new(), String::new());
+            let mut cols = String::new();
+            let mut vals = String::new();
             for k in 0..iinfo.nkeyatts {
-                let mut a = Bm25aCall::new((index,)).ints([i64::from(k)]);
-                let _ = bm25a_leaf_uniq(19, &mut a, ptr::null_mut());
-                let name = CStr::from_ptr(a.p[1].cast()).to_string_lossy();
-                let typid = a.u[0] as u32;
+                let mut a = sift_pg_base::req!(requests::ColumnInfo; index: index.cast(), column: i64::from(k));
+                let _ = a.call(ptr::null_mut());
+                let name = CStr::from_ptr(a.name.cast()).to_string_lossy();
+                let typid = a.type_id as u32;
                 if k > 0 {
                     cols.push_str(", ");
                     vals.push_str(", ");
@@ -547,13 +570,13 @@ pub(crate) unsafe fn unique_raise_dup_rs(
                 d.push_str("...");
             }
             detail_opt = std::ffi::CString::new(d).ok();
-        }));
-        let mut a = Bm25aCall::new((heap, index));
-        a.p[2] = detail_opt
-            .as_ref()
-            .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-        a.b[0] = is_build;
-        bm25a_leaf_uniq(7, &mut a, err)
-    }
+        })
+    });
+    let mut a = sift_pg_base::req!(requests::UniqueError; heap: heap.cast(), index: index.cast());
+    a.detail = detail_opt
+        .as_ref()
+        .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+    a.building = is_build;
+    unsafe { a.call(err) }
 }
 pub(crate) use crate::index_access::index_support::*;

@@ -102,7 +102,7 @@ sift_pg_base::pg_backend_local! {
 unsafe fn qview(q: *mut c_void) -> CCombQueueView {
     let mut v = CCombQueueView::default();
     unsafe {
-        sift_shm_host_comb_qview(q, &raw mut v);
+        sift_shm_host_comb_qview(q.cast(), &raw mut v);
         v
     }
 }
@@ -267,14 +267,14 @@ fn end_apply(a: &CCombArena, ld: &mut CombLead) {
     }
     unsafe {
         let qv = qview(q);
-        sift_shm_host_lwlock_acq(qv.lock, true);
+        sift_shm_host_lwlock_acq(qv.lock.cast(), true);
         ld.applying = ptr::null_mut();
         *qv.appliers -= 1;
         if *qv.appliers == 0 {
             detach(a, &qv, ld);
             requeue(a, &qv, ld);
         }
-        sift_shm_host_lwlock_rel(qv.lock);
+        sift_shm_host_lwlock_rel(qv.lock.cast());
         resolve(a, ld, SIFT_COMB_NONE);
     }
 }
@@ -352,7 +352,7 @@ unsafe fn run_leader(
             ld.own = key_idx;
             ld.locked = true;
         });
-        sift_shm_host_comb_gather(a, q);
+        sift_shm_host_comb_gather(a, q.cast());
         let (mut nb, mut holds_key) = (0usize, false);
         LEAD_STATE.with(|cell| {
             let mut ld = cell.borrow_mut();
@@ -405,7 +405,7 @@ unsafe fn run_leader(
             }
             requeue(a, &qv, &mut ld);
             if ops.apply_unlocked {
-                sift_shm_host_lwlock_rel(qv.lock);
+                sift_shm_host_lwlock_rel(qv.lock.cast());
                 ld.locked = false;
                 if ld.handoff >= 0 {
                     sift_shm_host_wake(ld.handoff);
@@ -414,7 +414,13 @@ unsafe fn run_leader(
             }
         });
         if holds_key {
-            ok = sift_shm_host_comb_apply_try(ops.apply, ctx, batch.as_ptr(), nb as u32, saved_err);
+            ok = sift_shm_host_comb_apply_try(
+                ops.apply,
+                ctx.cast(),
+                batch.as_ptr(),
+                nb as u32,
+                saved_err,
+            );
             if ok {
                 LEAD_STATE.with(|cell| {
                     let mut ld = cell.borrow_mut();
@@ -429,7 +435,7 @@ unsafe fn run_leader(
         LEAD_STATE.with(|cell| {
             let mut ld = cell.borrow_mut();
             if ld.locked {
-                sift_shm_host_lwlock_rel(qv.lock);
+                sift_shm_host_lwlock_rel(qv.lock.cast());
                 ld.locked = false;
             }
             resolve(a, &mut ld, key_idx);
@@ -466,7 +472,7 @@ unsafe fn leader_parked(
 ) -> bool {
     unsafe {
         let qv = qview(q);
-        sift_shm_host_lwlock_acq(qv.lock, true);
+        sift_shm_host_lwlock_acq(qv.lock.cast(), true);
         let st = (*slot).state.load(Ordering::Relaxed);
         if st == SIFT_COMB_WAITING && *qv.appliers == 0 {
             if !run_leader(a, q, ops, ctx, slot, idx, saved_err) {
@@ -475,7 +481,7 @@ unsafe fn leader_parked(
         } else if st == SIFT_COMB_CANCELLED && *qv.appliers == 0 {
             cancel_detach_resolve(a, &qv, idx);
         } else {
-            sift_shm_host_lwlock_rel(qv.lock);
+            sift_shm_host_lwlock_rel(qv.lock.cast());
         }
         wait_slot(&mut *(slot), true);
         true
@@ -494,7 +500,7 @@ fn cancel_detach_resolve(a: &CCombArena, qv: &CCombQueueView, idx: u32) {
                 }
             }
             requeue(a, qv, &mut ld);
-            sift_shm_host_lwlock_rel(qv.lock);
+            sift_shm_host_lwlock_rel(qv.lock.cast());
             resolve(a, &mut ld, idx);
         }
     });
@@ -502,7 +508,7 @@ fn cancel_detach_resolve(a: &CCombArena, qv: &CCombQueueView, idx: u32) {
 unsafe fn cancel_lead(a: &CCombArena, q: *mut c_void, slot: *mut CCombHdr, idx: u32) {
     unsafe {
         let qv = qview(q);
-        sift_shm_host_lwlock_acq(qv.lock, true);
+        sift_shm_host_lwlock_acq(qv.lock.cast(), true);
         if (*slot).state.load(Ordering::Relaxed) == SIFT_COMB_WAITING && *qv.appliers == 0 {
             cancel_detach_resolve(a, &qv, idx);
         } else {
@@ -512,7 +518,7 @@ unsafe fn cancel_lead(a: &CCombArena, q: *mut c_void, slot: *mut CCombHdr, idx: 
                 Ordering::AcqRel,
                 Ordering::Relaxed,
             );
-            sift_shm_host_lwlock_rel(qv.lock);
+            sift_shm_host_lwlock_rel(qv.lock.cast());
             wait_slot(&mut *(slot), false);
         }
     }
@@ -581,13 +587,13 @@ unsafe fn park(
 }
 fn lead_now(qv: &CCombQueueView) -> bool {
     unsafe {
-        if !sift_shm_host_lwlock_try(qv.lock) {
+        if !sift_shm_host_lwlock_try(qv.lock.cast()) {
             return false;
         }
         if *qv.appliers == 0 {
             return true;
         }
-        sift_shm_host_lwlock_rel(qv.lock);
+        sift_shm_host_lwlock_rel(qv.lock.cast());
         false
     }
 }
@@ -595,11 +601,11 @@ fn lock_for_lead(qv: &CCombQueueView) -> bool {
     let mut spins = 0u32;
     unsafe {
         loop {
-            sift_shm_host_lwlock_acq(qv.lock, true);
+            sift_shm_host_lwlock_acq(qv.lock.cast(), true);
             if *qv.appliers == 0 {
                 return true;
             }
-            sift_shm_host_lwlock_rel(qv.lock);
+            sift_shm_host_lwlock_rel(qv.lock.cast());
             if sift_shm_host_interrupts_pending() {
                 return false;
             }

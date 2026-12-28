@@ -1,4 +1,6 @@
-use crate::f2::manifest::col_delta_types::{CSiftCell, CSiftColDeltaBatch};
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
+use crate::f2::manifest::col_delta_types::CSiftCell;
+use crate::f2::manifest::col_delta_types::CSiftColDeltaBatch;
 use crate::f2::manifest::common::ACCESS_EXCLUSIVE_LOCK;
 use crate::f2::manifest::core_f2::*;
 use crate::f2::manifest::core_f2_wrap::{sift_f2_pg_col_meta_read_try, sift_f2_pg_rel_locator};
@@ -20,9 +22,8 @@ use crate::manifest::core_ext_vis::{
     CSiftVisF2Guard, SiftRsExtlistDecodePageArgs, sift_rs_extlist_decode_page,
     sift_rs_extlist_fill_page, sift_rs_vis_f2_part,
 };
-use crate::manifest::core_f2::Cf2Alloc;
 use crate::manifest::core_f2::{
-    Cf2CacheContext, Cf2Collector, Cf2DeltaApply, Cf2DeltaRead, Cf2DeltaWrite, Cf2Gate,
+    Cf2Alloc, Cf2CacheContext, Cf2Collector, Cf2DeltaApply, Cf2DeltaRead, Cf2DeltaWrite, Cf2Gate,
     Cf2Generation, Cf2GroupCell, Cf2InvalidateBlocks, Cf2LoadLeaves, Cf2Observe, Cf2RegisterUnref,
     Cf2Resize, Cf2StoreContext, Cf2StreamLength, Cf2StreamUntailed, Cf2TryRelation, Cf2Visible,
     Cf2WaitTail, Cf2XidTest, PeekPhase, PeekRuntime,
@@ -50,7 +51,7 @@ pub(crate) unsafe fn sift_r3_palloc_try(
     zero: bool,
     huge: bool,
     err: &mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut u8 {
     let mut a = pg_leaf!(Cf2Alloc; p0: cx, u0: bytes as u64, b1: huge, b0: zero);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
@@ -61,11 +62,11 @@ pub(crate) unsafe fn sift_r3_palloc_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_repalloc_try(
-    ptr_val: *mut c_void,
+    ptr_val: *mut u8,
     bytes: usize,
     huge: bool,
     err: &mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut u8 {
     let mut a = pg_leaf!(Cf2Resize; p0: ptr_val, u0: bytes as u64, b0: huge);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
@@ -265,9 +266,9 @@ pub(crate) unsafe fn sift_r3_cd_ops_judge_try(
     }: SiftR3CdOpsJudgeTryArgs<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = Cf2DeltaApply::default();
-    a.p0 = ops.cast_mut();
+    a.p0 = ops.cast_mut().cast();
     a.p1 = last.cast_mut().cast();
-    a.p2 = loc.cast_mut();
+    a.p2 = loc.cast_mut().cast();
     a.u0 = tid;
     a.n0 = cid;
     let st = unsafe { a.try_call() };
@@ -333,7 +334,7 @@ pub(crate) unsafe fn sift_r3_cd_observer_notify_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = Cf2Observe {
-        p0: observer.cast_mut(),
+        p0: observer.cast_mut().cast(),
         i0: i64::from(npages),
     };
     unsafe { a.call(err) }
@@ -366,11 +367,11 @@ pub unsafe fn sift_r3_cache_delete_context(cx: *mut HostMemCtx) {
 pub use crate::f2::storage::codec::p1::sift_r3_p1_mem_release_os as sift_r3_mem_release_os;
 #[inline]
 pub unsafe fn sift_r3_lru_hold(owner: *mut c_void) {
-    unsafe { sift_lru_hold(owner) };
+    unsafe { sift_lru_hold(owner.cast()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_lru_release(owner: *mut c_void) {
-    unsafe { sift_lru_release(owner) };
+    unsafe { sift_lru_release(owner.cast()) };
 }
 #[inline]
 pub(crate) fn sift_r3_phase_visit_pm_unref() {
@@ -434,7 +435,7 @@ pub(crate) unsafe fn sift_r3_cdi_group_cb_try(
     let mut a = Cf2GroupCell {
         p2: ctx,
         p1: cell.cast_mut().cast(),
-        p0: (fn_ptr as usize) as *mut c_void,
+        p0: ((fn_ptr as usize) as *mut u8).cast(),
         n3: elem_count,
         n2: elem_idx,
         n1: kind,
@@ -601,8 +602,8 @@ pub(crate) unsafe fn sift_r3_extlist_chain_read_try(
 }
 pub(crate) struct SiftR3VisF2PartTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
     pub(crate) index: *mut HostRel,
-    pub(crate) e: *const c_void,
-    pub(crate) d: *const c_void,
+    pub(crate) e: *const SiftPartitionEntry,
+    pub(crate) d: *const SiftPartDesc,
     pub(crate) out_part_id: &'a0 mut u64,
     pub(crate) out_key_lo: *mut u8,
     pub(crate) out_part_gen: &'a1 mut u64,
@@ -628,8 +629,8 @@ pub(crate) unsafe fn sift_r3_vis_f2_part_try(
     }: SiftR3VisF2PartTryArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let er = &*e.cast::<SiftPartitionEntry>();
-        let dr = &*d.cast::<SiftPartDesc>();
+        let er = &*e;
+        let dr = &*d;
         *out_part_id = er.part_id;
         ptr::copy_nonoverlapping(er.key_lo.as_ptr(), out_key_lo, SIFT_BOUND_BYTES);
         *out_part_gen = dr.part_gen;
@@ -668,17 +669,17 @@ pub(crate) unsafe fn sift_r3_vis_f2_manifest_now_try(
 pub(crate) unsafe fn sift_r3_vis_f2_desc_try(
     index: *mut HostRel,
     scan_ver: u64,
-    d: *const c_void,
+    d: *const SiftPartDesc,
     g: *mut CSiftVisF2Guard,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let dr = &*d.cast::<SiftPartDesc>();
+        let dr = &*d;
         let (_ver, e) = match find_key_ver_inner(index, Some(&dr.key_lo), false) {
             Ok(v) => v,
             Err(er) => return write_err_buf(err, &er),
         };
-        if let Err(er) = sift_rs_vis_f2_part(g, (&raw const e).cast(), d) {
+        if let Err(er) = sift_rs_vis_f2_part(g, (&raw const e).cast(), d.cast()) {
             return write_err_buf(err, &er);
         }
         let gr = &mut *g;
@@ -781,7 +782,7 @@ pub(crate) unsafe fn sift_r3_fsm_release_part_quiet(
             if a.call(&mut eb) == SiftStatus::Ok {
                 ok = true;
                 let blocks = a.p3.cast::<CSiftExtent>();
-                let mut nb = a.i0 as i32;
+                let mut nb = a.i0 as c_int;
                 if nb > 0 && !blocks.is_null() {
                     sift_fsm_release_unpublished_quiet(rel, blocks, &mut nb);
                 }

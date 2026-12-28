@@ -122,21 +122,39 @@ unsafe extern "C" fn merge_sliced_tr(arg: *mut c_void, rf: SiftScopeGranRefC) ->
 unsafe extern "C" fn merge_sec_win_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::merge::sift_rs_f2a_merge_sec_win_read(arg.cast(), off, len, dst, eb)
+            crate::f2::cube::merge::sift_rs_f2a_merge_sec_win_read(
+                arg.cast(),
+                off,
+                len,
+                dst.cast(),
+                eb,
+            )
         });
     }
 }
 unsafe extern "C" fn merge_win_l1_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::merge::sift_rs_f2a_merge_win_l1_read(arg.cast(), off, len, dst, eb)
+            crate::f2::cube::merge::sift_rs_f2a_merge_win_l1_read(
+                arg.cast(),
+                off,
+                len,
+                dst.cast(),
+                eb,
+            )
         });
     }
 }
 unsafe extern "C" fn merge_win_excl_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::merge::sift_rs_f2a_merge_win_excl_read(arg.cast(), off, len, dst, eb)
+            crate::f2::cube::merge::sift_rs_f2a_merge_win_excl_read(
+                arg.cast(),
+                off,
+                len,
+                dst.cast(),
+                eb,
+            )
         });
     }
 }
@@ -165,14 +183,20 @@ unsafe extern "C" fn par_stitch_shards_tr(
 unsafe extern "C" fn par_stitch_members_tr(out: *mut SiftScopeWriteC, arg: *mut c_void) {
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::merge_par::finish::sift_rs_f2a_par_stitch_members(out, arg, eb)
+            crate::f2::cube::merge_par::finish::sift_rs_f2a_par_stitch_members(out, arg.cast(), eb)
         });
     }
 }
 unsafe extern "C" fn sec_cursor_read_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::assemble::sift_rs_f2a_sec_cursor_read(arg.cast(), off, len, dst, eb)
+            crate::f2::cube::assemble::sift_rs_f2a_sec_cursor_read(
+                arg.cast(),
+                off,
+                len,
+                dst.cast(),
+                eb,
+            )
         });
     }
 }
@@ -186,7 +210,7 @@ unsafe extern "C" fn topk_read_blocks_tr(arg: *mut c_void, off: u64, len: u64, d
                 arg.cast(),
                 off,
                 len,
-                dst,
+                dst.cast(),
                 eb,
             )
         });
@@ -194,63 +218,63 @@ unsafe extern "C" fn topk_read_blocks_tr(arg: *mut c_void, off: u64, len: u64, d
 }
 #[inline]
 pub(crate) fn sift_f2a_merge_entries_cb() -> *const c_void {
-    merge_entries_tr as *const c_void
+    (merge_entries_tr as *const u8).cast()
 }
 #[inline]
 pub(crate) fn sift_f2a_merge_sliced_ref_cb() -> *const c_void {
-    merge_sliced_tr as *const c_void
+    (merge_sliced_tr as *const u8).cast()
 }
 #[inline]
 pub(crate) fn sift_f2a_merge_sec_win_cb() -> *const c_void {
-    merge_sec_win_tr as *const c_void
+    (merge_sec_win_tr as *const u8).cast()
 }
 #[inline]
 pub(crate) fn sift_f2a_merge_win_l1_cb() -> *const c_void {
-    merge_win_l1_tr as *const c_void
+    (merge_win_l1_tr as *const u8).cast()
 }
 #[inline]
 pub(crate) fn sift_f2a_merge_win_excl_cb() -> *const c_void {
-    merge_win_excl_tr as *const c_void
+    (merge_win_excl_tr as *const u8).cast()
 }
 #[inline]
 pub(crate) fn sift_f2a_par_stitch_shards_cb() -> *const c_void {
-    par_stitch_shards_tr as *const c_void
+    (par_stitch_shards_tr as *const u8).cast()
 }
 #[inline]
 pub(crate) fn sift_f2a_par_stitch_members_cb() -> *const c_void {
-    par_stitch_members_tr as *const c_void
+    (par_stitch_members_tr as *const u8).cast()
 }
 #[inline]
 pub(crate) fn sift_f2a_scpool_write_cb_fn() -> *const c_void {
-    crate::f2::cube::api_io::sift_scpool_write_cb as *const c_void
+    (crate::f2::cube::api_io::sift_scpool_write_cb as *const u8).cast()
 }
 #[inline]
 pub(crate) fn sift_f2a_scpool_borrow_fn() -> *const c_void {
-    crate::f2::cube::api_build::sift_scpool_borrow as *const c_void
+    (crate::f2::cube::api_build::sift_scpool_borrow as *const u8).cast()
 }
 #[inline]
 pub(crate) fn sift_f2a_scpool_read_fn() -> *const c_void {
-    crate::f2::cube::api_build::sift_scpool_read as *const c_void
+    (crate::f2::cube::api_build::sift_scpool_read as *const u8).cast()
 }
 #[inline]
 pub(crate) fn sift_f2a_scope_write_flat_fn() -> *const c_void {
-    crate::f2::cube::api_build::sift_scope_write_flat as *const c_void
+    (crate::f2::cube::api_build::sift_scope_write_flat as *const u8).cast()
 }
 #[inline]
 pub(crate) fn sift_f2a_topk_read_blocks_fn() -> *const c_void {
-    topk_read_blocks_tr as *const c_void
+    (topk_read_blocks_tr as *const u8).cast()
 }
 #[inline]
 pub(crate) fn sift_f2a_sec_cursor_cb() -> *const c_void {
-    sec_cursor_read_tr as *const c_void
+    (sec_cursor_read_tr as *const u8).cast()
 }
 #[inline]
 pub(crate) fn sift_f2a_ranked_ref_cb() -> *const c_void {
-    ranked_ref_tr as *const c_void
+    (ranked_ref_tr as *const u8).cast()
 }
 #[inline]
 pub(crate) fn sift_f2a_refresh_mpost_hit_cb() -> *const c_void {
-    crate::f2::cube::refresh::sift_rs_f2a_refresh_mpost_hit as *const c_void
+    (crate::f2::cube::refresh::sift_rs_f2a_refresh_mpost_hit as *const u8).cast()
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_opt_info(
@@ -501,8 +525,8 @@ unsafe fn iter_box_alloc(
         }
         let b = p.cast::<F2aIterBox>();
         {
-            (*b).base.next = next_fn as *const c_void;
-            (*b).base.close = close_fn as *const c_void;
+            (*b).base.next = (next_fn as *const u8).cast();
+            (*b).base.close = (close_fn as *const u8).cast();
             (*b).base.arg = b.cast();
             (*b).rs_state = state;
             *out = ptr::addr_of_mut!((*b).base);

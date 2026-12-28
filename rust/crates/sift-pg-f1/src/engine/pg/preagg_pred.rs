@@ -22,7 +22,7 @@ use crate::root::pg_callbacks::{list_len, list_nth_ptr, palloc_cur, rel_meta_inf
 use crate::root::scan_sample_exports::sift_rs_eng_pred_cmp_op_name;
 use crate::store_run::{sift_f1_att_leaf, sift_f1_reader_of};
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::ffi::CSiftI128;
 use sift_abi::pg::{
@@ -33,7 +33,6 @@ use sift_pg_agg_exec::cube_approx::{sift_agg_linear_fits, sift_agg_linear_sum};
 use sift_pg_agg_exec::group::rec::fsum_of_double;
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
 use sift_pg_base::pg_leaf;
-use sift_pg_base::zero::FromZeros;
 #[inline]
 fn pred_int_like(t: u32) -> bool {
     t == INT2OID || t == INT4OID || t == INT8OID
@@ -58,7 +57,7 @@ pub(crate) unsafe fn heap_att_leaf_impl(
         let im = rel_meta_info(index)?;
         for i in 0..im.natts as usize {
             if i32::from(*im.indkey.add(i)) == att {
-                return Ok(sift_f1_att_leaf(lay, (i + 1) as i32));
+                return Ok(sift_f1_att_leaf(lay, (i + 1) as c_int));
             }
         }
         Ok(ptr::null())
@@ -123,17 +122,17 @@ fn pred_str_test(
 unsafe fn leaf_pred_of(
     host: *mut c_void,
     lay: *const SiftSrcLayoutC,
-    clause: *mut c_void,
+    clause: *mut sift_abi::PgNode,
     p: &mut SiftF1PredC,
 ) -> Result<bool, SiftError> {
-    *p = FromZeros::new_zeroed();
-    let ni = unsafe { pg::inspect_node(clause) }.unwrap_or_default();
+    *p = unsafe { MaybeUninit::zeroed().assume_init() };
+    let ni = unsafe { pg::inspect_node(clause.cast()) }.unwrap_or_default();
     let tag = ni.0;
     if tag == TAG_NULL_TEST {
         if ni.4 {
             return Ok(false);
         }
-        let vi = unsafe { pg::inspect_node(ni.3) }.unwrap_or_default();
+        let vi = unsafe { pg::inspect_node(ni.3.cast()) }.unwrap_or_default();
         if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 {
             return Ok(false);
         }
@@ -163,7 +162,7 @@ unsafe fn leaf_pred_of(
                 unsafe { palloc_cur(size_of::<*const c_void>(), false)? }.cast::<*const c_void>();
             let rt = unsafe { pg::scan_datum_get_text_pp(ki.6) }?;
             let rc = unsafe { pg::f4_datum(0, false, 0.0, true, rt.0, rt.1, false, 0) }?;
-            unsafe { *sp = rc as usize as *const c_void };
+            unsafe { *sp = (rc as usize as *const u8).cast() };
             p.str_arr = sp;
             p.n = 1;
             return Ok(true);
@@ -202,12 +201,12 @@ unsafe fn leaf_pred_of(
                 if !unsafe { *nl.add(i) } {
                     let rt = unsafe { pg::scan_datum_get_text_pp(*el.add(i)) }?;
                     let rc = unsafe { pg::f4_datum(0, false, 0.0, true, rt.0, rt.1, false, 0) }?;
-                    unsafe { *sp.add(m) = rc as usize as *const c_void };
+                    unsafe { *sp.add(m) = (rc as usize as *const u8).cast() };
                     m += 1;
                 }
             }
             p.str_arr = sp;
-            p.n = m as i32;
+            p.n = m as c_int;
             return Ok(true);
         }
         if !leaf_int(l) || !pred_comparable(vi.1, elem) {
@@ -227,7 +226,7 @@ unsafe fn leaf_pred_of(
             }
         }
         p.set = sp;
-        p.n = m as i32;
+        p.n = m as c_int;
         return Ok(true);
     }
     Ok(false)
@@ -235,7 +234,7 @@ unsafe fn leaf_pred_of(
 unsafe fn cal_pred_of(
     host: *mut c_void,
     lay: *const SiftSrcLayoutC,
-    clause: *mut c_void,
+    clause: *mut sift_abi::PgNode,
     p: &mut SiftF1PredC,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -245,7 +244,7 @@ unsafe fn cal_pred_of(
         }
         let vars = rv.p1;
         let v0 = list_nth_ptr(vars.cast(), 0);
-        let vi = pg::inspect_node(v0).unwrap_or_default();
+        let vi = pg::inspect_node(v0.cast()).unwrap_or_default();
         if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 {
             return Ok(false);
         }
@@ -253,8 +252,8 @@ unsafe fn cal_pred_of(
         if l.is_null() || !leaf_int(l) {
             return Ok(false);
         }
-        let ret = pg::expr_type(clause)?;
-        let rvol = pg::contain_volatile_functions(clause)?;
+        let ret = pg::expr_type(clause.cast())?;
+        let rvol = pg::contain_volatile_functions(clause.cast())?;
         let rpw =
             pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 1, p0: clause).try_run()?;
         if ret != BOOLOID || rvol || rpw.b0 {
@@ -280,7 +279,7 @@ unsafe fn cal_pred_of(
                 cells,
             };
         }
-        *p = FromZeros::new_zeroed();
+        *p = MaybeUninit::zeroed().assume_init();
         p.kind = F1P_CAL;
         p.leaf = (*l).id;
         p.cal = ct.cast();
@@ -290,36 +289,36 @@ unsafe fn cal_pred_of(
 unsafe fn pred_and_of(
     host: *mut c_void,
     lay: *const SiftSrcLayoutC,
-    clause: *mut c_void,
+    clause: *mut sift_abi::PgNode,
     p: &mut SiftF1PredC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let ni = pg::inspect_node(clause).unwrap_or_default();
+        let ni = pg::inspect_node(clause.cast()).unwrap_or_default();
         if !(ni.0 == TAG_BOOL_EXPR && ni.4) {
             return leaf_pred_of(host, lay, clause, p);
         }
         compound_pred(ni.3.cast(), p, F1P_AND, |arg, k| {
-            leaf_pred_of(host, lay, arg, k)
+            leaf_pred_of(host, lay, arg.cast(), k)
         })
     }
 }
 pub(crate) unsafe fn pred_of_impl(
     host: *mut c_void,
     lay: *const SiftSrcLayoutC,
-    mut clause: *mut c_void,
+    mut clause: *mut sift_abi::PgNode,
     p: &mut SiftF1PredC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut ni = pg::inspect_node(clause).unwrap_or_default();
+        let mut ni = pg::inspect_node(clause.cast()).unwrap_or_default();
         if ni.0 == TAG_RESTRICT_INFO {
-            clause = ni.3;
-            ni = pg::inspect_node(clause).unwrap_or_default();
+            clause = ni.3.cast();
+            ni = pg::inspect_node(clause.cast()).unwrap_or_default();
         }
         if !(ni.0 == TAG_BOOL_EXPR && ni.5) {
             return Ok(leaf_pred_of(host, lay, clause, p)? || cal_pred_of(host, lay, clause, p)?);
         }
         compound_pred(ni.3.cast(), p, F1P_OR, |arg, k| {
-            pred_and_of(host, lay, arg, k)
+            pred_and_of(host, lay, arg.cast(), k)
         })
     }
 }
@@ -333,7 +332,7 @@ pub(crate) unsafe fn sift_f1_line_acc(
 ) -> bool {
     unsafe {
         let o = &mut *out;
-        *o = FromZeros::new_zeroed();
+        *o = MaybeUninit::zeroed().assume_init();
         o.n = n;
         if n == 0 {
             return true;
@@ -435,7 +434,7 @@ pub(crate) unsafe fn zone_tests_impl(
         for i in 0..nq {
             let (q, p) = (list_nth_ptr(quals, i as i32), &mut *preds.add(i));
             (*t).n += 1;
-            if !pred_of_impl(host, lay, q, p)? {
+            if !pred_of_impl(host, lay, q.cast(), p)? {
                 return Ok(ptr::null_mut());
             }
         }
@@ -444,8 +443,8 @@ pub(crate) unsafe fn zone_tests_impl(
 }
 pub(crate) unsafe fn binary_args(args: *mut sift_abi::PgList) -> (pg::NodeInfo, pg::NodeInfo) {
     let (a0, a1) = unsafe { (list_nth_ptr(args, 0), list_nth_ptr(args, 1)) };
-    let vi = unsafe { pg::inspect_node(a0) }.unwrap_or_default();
-    let ki = unsafe { pg::inspect_node(a1) }.unwrap_or_default();
+    let vi = unsafe { pg::inspect_node(a0.cast()) }.unwrap_or_default();
+    let ki = unsafe { pg::inspect_node(a1.cast()) }.unwrap_or_default();
     (vi, ki)
 }
 unsafe fn comparison_args(args: *mut sift_abi::PgList) -> Option<(pg::NodeInfo, pg::NodeInfo)> {
@@ -464,7 +463,7 @@ unsafe fn compound_pred(
     unsafe {
         let n = list_len(args) as usize;
         let kids = (palloc_cur(n.max(1) * size_of::<SiftF1PredC>(), true)?).cast::<SiftF1PredC>();
-        *p = FromZeros::new_zeroed();
+        *p = MaybeUninit::zeroed().assume_init();
         p.kind = kind;
         p.kid = kids;
         for i in 0..n {

@@ -1,8 +1,7 @@
 use crate::abi::SIFT_BUDGET_WORK_MEM;
 use crate::abi::consts::SIFT_F2_KLL_DIRTY_PPM;
 use crate::c::sift_host_free;
-use crate::f2::consts::SIFT_FORMAT2_MAJOR;
-use crate::f2::consts::{RELKIND_INDEX, SIFT_AM_PREAGG};
+use crate::f2::consts::{RELKIND_INDEX, SIFT_AM_PREAGG, SIFT_FORMAT2_MAJOR};
 use crate::f2::manifest::mf::rt_parts::read_parts_vec;
 use crate::f2::manifest::mf::rt_read::{
     StructReadGuard, open_walk_from_read, sift_manifest_walk_close, walk_entries_inner,
@@ -11,7 +10,8 @@ use crate::f2::manifest::mf::rt_tail::part_tail_read_captured_inner;
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
-use crate::f2::storage::build::du::{res_to_status, reset_mcxt, unit_to_status};
+use crate::f2::storage::build::du::{UniqueIndex, res_to_status, reset_mcxt, unit_to_status};
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::l0::del::pend::stamp::sift_pend_del_read;
 use crate::f2::storage::l0::ops::slab::sift_l0_slab_read;
 use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
@@ -21,15 +21,17 @@ use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::f2::storage::part::vis::sift_vis_part_inserts_settled;
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::{
-    SiftF2StorReq, sql_err, st_fast, st_op, st_op_res, stor_mcxt_create, stor_mcxt_delete,
-    stor_rel_att, stor_rel_info,
+    ColumnProjection, StorageAccess, StorageMetadata, StoreLayout, sql_err, stor_mcxt_create,
+    stor_mcxt_delete, stor_rel_att, stor_rel_info,
 };
-use crate::host::sift_rs_col_sketch_validate;
-use crate::host::{CR3KllTarget, sift_rs_approx_quantile};
-use crate::host::{CSiftF2KllSec, sift_f2_kll_load, sift_f2_kll_merge_col, sift_f2_kll_type_ok};
-use crate::host::{CXidCache, sift_xid_cache_init};
-use crate::host::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
-use crate::kll::{SiftKll, SiftKllSpecCol as CSiftKllSpecCol, sift_kll_dirty_ok};
+use crate::host::{
+    CR3KllTarget, CSiftF2KllSec, CXidCache, sift_f2_kll_load, sift_f2_kll_merge_col,
+    sift_f2_kll_type_ok, sift_mem_end, sift_mem_used, sift_rs_approx_quantile,
+    sift_rs_col_sketch_validate, sift_rs_r3_mem_init, sift_xid_cache_init,
+};
+use crate::kll::SiftKll;
+use crate::kll::SiftKllSpecCol as CSiftKllSpecCol;
+use crate::kll::sift_kll_dirty_ok;
 use crate::kll_wire::{sift_kll_spec_col_is, sift_kll_spec_parse};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -37,8 +39,6 @@ use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_OID, NUMERICOID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 /* ---- SQL entrypoint replacing `approx_quantile` ---- */
 pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -50,13 +50,16 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
         "sift.approx_quantiles"
     };
     unsafe {
-        pg_global::call_out(0usize, |ret, eb| {
+        pg_rs_call_out(ptr::null_mut(), 0usize, |ret, eb| {
             let res = (|| -> Result<usize, SiftError> {
-                let mut fr = SiftF2StorReq::default().with_i32s([10, 0]);
-                fr.i32s[3] = i32::from(scalar);
-                fr.p[0] = fcinfo.cast();
-                st_op_res(1, &mut fr)?;
-                let nmask = fr.i32s[2];
+                let mut fr = StorageAccess {
+                    kind: 10,
+                    ..Default::default()
+                };
+                fr.count = i32::from(scalar);
+                fr.relation = fcinfo.cast();
+                fr.access_result()?;
+                let nmask = fr.result_code;
                 for (bit, arg_name) in
                     [(0, "rel"), (1, "col"), (2, if scalar { "p" } else { "ps" })]
                 {
@@ -69,19 +72,19 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
                         ));
                     }
                 }
-                let relid = fr.u32s[0];
-                let col_cstr = fr.p[1].cast::<c_char>();
-                let where_cstr = fr.p[2].cast::<c_char>();
-                let ps_datum = fr.u64s[0] as usize;
+                let relid = fr.oid;
+                let col_cstr = fr.context.cast::<c_char>();
+                let where_cstr = fr.result.cast::<c_char>();
+                let ps_datum = fr.value as usize;
                 let ps_vec: Vec<f64> = if scalar {
-                    vec![fr.f64s[0]]
+                    vec![fr.rows_estimate]
                 } else {
-                    let mut ar = SiftF2StorReq::default()
-                        .with_i32s([10, 1])
-                        .p(0, fcinfo)
-                        .with_u64s([fr.u64s[0]]);
-                    st_op_res(1, &mut ar)?;
-                    if ar.i32s[2] != 0 {
+                    let mut ar = StorageAccess {
+                        value: fr.value,
+                        ..StorageAccess::new(10, 1, fcinfo.cast())
+                    };
+                    ar.access_result()?;
+                    if ar.result_code != 0 {
                         return Err(sql_err(
                             b"22004",
                             format!("{fn_name}: ps must be a one-dimensional array without NULL"),
@@ -89,8 +92,8 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
                             "",
                         ));
                     }
-                    let n = ar.i32s[3].max(0) as usize;
-                    let elems = ar.p[1].cast::<u64>();
+                    let n = ar.count.max(0) as usize;
+                    let elems = ar.context.cast::<u64>();
                     let mut v = Vec::with_capacity(n);
                     for i in 0..n {
                         v.push(f64::from_bits(*elems.add(i)));
@@ -99,7 +102,7 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
                 };
                 let np = ps_vec.len() as u32;
                 let mut out_vals = vec![0.0f64; ps_vec.len().max(1)];
-                let mut exact = 0usize;
+                let mut exact: usize = 0;
                 let mut mode: c_int = 0;
                 sift_rs_approx_quantile(sift_pg_col::f2::kll_sql::SiftRsApproxQuantileArgs {
                     relid,
@@ -114,8 +117,8 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
                     mode_out: &mut mode,
                 })?;
                 if mode == 0 {
-                    let mut nr = SiftF2StorReq::default().with_i32s([10, 3]).p(0, fcinfo);
-                    st_op_res(1, &mut nr)?;
+                    let mut nr = StorageAccess::new(10, 3, fcinfo.cast());
+                    nr.access_result()?;
                     return Ok(0);
                 }
                 if mode == 2 {
@@ -124,11 +127,13 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
                 if scalar {
                     return Ok(out_vals[0].to_bits() as usize);
                 }
-                let mut cr = SiftF2StorReq::default()
-                    .with_i32s([10, 2, np as i32])
-                    .ptrs((fcinfo, out_vals.as_ptr().cast_mut()));
-                st_op_res(1, &mut cr)?;
-                Ok(cr.u64s[0] as usize)
+                let mut cr = StorageAccess {
+                    result_code: np as i32,
+                    context: (out_vals.as_ptr().cast_mut()).cast(),
+                    ..StorageAccess::new(10, 2, fcinfo.cast())
+                };
+                cr.access_result()?;
+                Ok(cr.value as usize)
             })();
             let (v, st) = res_to_status(res, eb);
             if let Some(d) = v {
@@ -147,8 +152,8 @@ pub unsafe fn sift_r3_kll_parse_sketch_cols(
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
-            let mut n = 0u32;
-            let perr = sift_kll_spec_parse(sketches, cols, 2 * 64, &mut n);
+            let mut n: u32 = 0;
+            let perr = { sift_kll_spec_parse(sketches, cols, 2 * 64, &mut n) };
             if !perr.is_null() {
                 let s = CStr::from_ptr(sketches).to_string_lossy();
                 let msg = CStr::from_ptr(perr).to_string_lossy();
@@ -158,15 +163,17 @@ pub unsafe fn sift_r3_kll_parse_sketch_cols(
             }
             let mut flags = [false; 128];
             let mut ks = [0u16; 128];
-            for (i, c) in (sift_pg_base::guard::opt_slice(cols, n as usize))
+            for (i, c) in { sift_pg_base::guard::opt_slice(cols, n as usize) }
                 .iter()
                 .enumerate()
             {
                 flags[i] = c.kll;
                 ks[i] = c.k;
             }
-            sift_rs_col_sketch_validate(n, flags.as_ptr(), ks.as_ptr())?;
-            *n_out = n;
+            { sift_rs_col_sketch_validate(n, flags.as_ptr(), ks.as_ptr()) }?;
+            {
+                *n_out = n
+            };
             Ok(())
         })();
         unit_to_status(res, err)
@@ -181,17 +188,22 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *typid_out = INVALID_OID;
-        *leaf_out = -1;
+        {
+            *typid_out = INVALID_OID;
+            *leaf_out = -1;
+        }
         let res = (|| -> Result<(), SiftError> {
-            let natts = stor_rel_att(index, -1).i32s[1];
-            let mut att = -1i32;
+            let natts = { stor_rel_att(index, -1).mode };
+            let mut att: i32 = -1;
             for i in 0..natts {
-                let ai = stor_rel_att(index, i);
-                if ai.i32s[4] != 0 || (r_ptr.is_null() && ai.i32s[6] == 0) {
+                let ai = { stor_rel_att(index, i) };
+                if ai.detail != 0 {
                     continue;
                 }
-                if sift_kll_spec_col_is(c, ai.p[1].cast()) {
+                if r_ptr.is_null() && ai.width == 0 {
+                    continue;
+                }
+                if sift_kll_spec_col_is(c, ai.name.cast()) {
                     att = i;
                     break;
                 }
@@ -205,7 +217,7 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
                 .into_owned()
             };
             if att < 0 {
-                let rname = CStr::from_ptr(stor_rel_info(index, ptr::null_mut()).p[1].cast())
+                let rname = { CStr::from_ptr(stor_rel_info(index, ptr::null_mut()).name.cast()) }
                     .to_string_lossy();
                 return Err(sql_err(
                     b"42703",
@@ -216,8 +228,8 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
                     "",
                 ));
             }
-            let ai = stor_rel_att(index, att);
-            let typid = ai.u32s[0];
+            let ai = { stor_rel_att(index, att) };
+            let typid = ai.oid;
             if !sift_f2_kll_type_ok(typid) {
                 return Err(sql_err(
                     b"42804",
@@ -227,9 +239,11 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
                 ));
             }
             if typid == NUMERICOID {
-                let mut nr = SiftF2StorReq::default().with_i32s([0]).p(0, ai.p[2]);
-                st_op_res(7, &mut nr)?;
-                if nr.i32s[1] == 0 {
+                let mut nr = ColumnProjection::new(0, 0, ai.descriptor.cast());
+                {
+                    nr.project_result()?
+                };
+                if nr.mode == 0 {
                     return Err(sql_err(
                         b"42804",
                         format!(
@@ -240,14 +254,24 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
                     ));
                 }
             }
-            *typid_out = typid;
+            {
+                *typid_out = typid
+            };
             if !r_ptr.is_null() {
-                let mut lr = SiftF2StorReq::default().with_i32s([5, 7]);
-                lr.i32s[3] = att + 1;
-                lr.p[0] = index.cast();
-                lr.p[1] = r_ptr.cast_mut();
-                st_op_res(7, &mut lr)?;
-                *leaf_out = lr.i32s[2];
+                let mut lr = ColumnProjection {
+                    kind: 5,
+                    mode: 7,
+                    ..Default::default()
+                };
+                lr.count = att + 1;
+                lr.relation = index.cast();
+                lr.index = r_ptr.cast_mut().cast();
+                {
+                    lr.project_result()?
+                };
+                {
+                    *leaf_out = lr.result_code
+                };
             }
             Ok(())
         })();
@@ -259,62 +283,80 @@ pub unsafe fn sift_r3_kll_damage_data(
     part_gen: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let rname =
-            CStr::from_ptr(stor_rel_info(rel, ptr::null_mut()).p[1].cast()).to_string_lossy();
-        let e = SiftError::corrupt_index(format!(
-            "index \"{rname}\": the quantile sketches of part {part_gen} are damaged"
-        ))
-        .with_detail("REINDEX the index.");
-        unit_to_status(Err(e), err)
-    }
+    let rname = unsafe { CStr::from_ptr(stor_rel_info(rel, ptr::null_mut()).name.cast()) }
+        .to_string_lossy();
+    let e = SiftError::corrupt_index(format!(
+        "index \"{rname}\": the quantile sketches of part {part_gen} are damaged"
+    ))
+    .with_detail("REINDEX the index.");
+    unsafe { unit_to_status(Err(e), err) }
 }
 /* ---- `kll_sql.rs` hooks ---- */
 unsafe fn kll_index_column(idx: *mut HostRel, heap_att: i16) -> Result<c_int, SiftError> {
     unsafe {
-        let ri = stor_rel_info(idx, ptr::null_mut());
-        let indnatts = ri.i32s[3] as usize;
-        let indkey = ri.p[2].cast::<i16>();
+        let ri = { stor_rel_info(idx, ptr::null_mut()) };
+        let indnatts = ri.count as usize;
+        let indkey = ri.descriptor.cast::<i16>();
         for i in 0..indnatts {
-            if *indkey.add(i) == heap_att {
-                let mut lr = SiftF2StorReq::default().with_i32s([5, 6]);
-                lr.i32s[3] = (i as i32) + 1;
-                lr.p[0] = idx.cast();
-                st_op_res(7, &mut lr)?;
-                return Ok(lr.i32s[2]);
+            if { *indkey.add(i) } == heap_att {
+                let mut lr = ColumnProjection {
+                    kind: 5,
+                    mode: 6,
+                    ..Default::default()
+                };
+                lr.count = (i as i32) + 1;
+                lr.relation = idx.cast();
+                {
+                    lr.project_result()?
+                };
+                return Ok(lr.result_code);
             }
         }
         Ok(-1)
     }
 }
-fn kll_rel_close_op(rel: *mut HostRel, sub: i32) {
-    let mut cr = SiftF2StorReq::default().with_i32s([2, sub]).p(0, rel);
-    let _ = st_op_res(7, &mut cr);
+unsafe fn kll_rel_close_op(rel: *mut HostRel, sub: i32) {
+    let mut cr = ColumnProjection::new(2, sub, rel.cast());
+    let _ = unsafe { cr.project_result() };
 }
 fn kll_f2_index_with_col(indexoid: u32, t: &mut CR3KllTarget) -> Result<bool, SiftError> {
-    let mut or = crate::f2::storage::root::stor::st_req(2, 5, ptr::null_mut(), ptr::null_mut());
-    or.u32s[0] = indexoid;
-    st_op_res(7, &mut or)?;
-    let idx = or.p[1];
-    let mut ci = crate::f2::storage::root::stor::st_req(5, 5, idx, ptr::null_mut());
-    st_fast(1, &mut ci);
-    let mut ok = false;
-    let step = (|| -> Result<(), SiftError> {
-        if ci.i32s[1] != 0 {
-            let mut wi = SiftF2StorReq::default().with_i32s([9]).p(0, idx);
-            st_fast(1, &mut wi);
-            let leaf = unsafe { kll_index_column(idx.cast(), t.heap_att)? };
-            t.leaf = leaf;
-            ok = wi.i32s[1] != 0 && wi.i32s[2] == SIFT_FORMAT2_MAJOR && leaf >= 0;
-            if ok {
-                t.index = indexoid;
+    unsafe {
+        let mut or = ColumnProjection {
+            kind: 2,
+            mode: 5,
+            ..Default::default()
+        };
+        or.oid = indexoid;
+        {
+            or.project_result()?
+        };
+        let idx = or.index;
+        let mut ci = StorageMetadata::new(5, 5, idx);
+        {
+            ci.inspect()
+        };
+        let mut ok = false;
+        let step = (|| -> Result<(), SiftError> {
+            if ci.mode != 0 {
+                let mut wi = StorageMetadata::new(9, 0, idx.cast());
+                {
+                    wi.inspect()
+                };
+                let leaf = { kll_index_column(idx.cast(), t.heap_att)? };
+                t.leaf = leaf;
+                ok = wi.mode != 0 && wi.result_code == SIFT_FORMAT2_MAJOR && leaf >= 0;
+                if ok {
+                    t.index = indexoid;
+                }
             }
-        }
-        Ok(())
-    })();
-    kll_rel_close_op(idx.cast(), 6);
-    step?;
-    Ok(ok)
+            Ok(())
+        })();
+        {
+            kll_rel_close_op(idx.cast(), 6)
+        };
+        step?;
+        Ok(ok)
+    }
 }
 pub unsafe fn sift_r3_kll_sql_out_of_range(p: f64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
@@ -354,48 +396,62 @@ pub unsafe fn sift_r3_kll_sql_resolve_target(
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
-            let mut r = SiftF2StorReq::default()
-                .with_i32s([1])
-                .with_u32s([relid])
-                .p(0, col.cast_mut());
-            st_op_res(7, &mut r)?;
-            let t = &mut *t_ptr;
-            t.heap = r.u32s[0];
-            t.typid = r.u32s[1];
-            let kind = r.i32s[1];
-            t.heap_att = r.i32s[2] as i16;
+            let mut r = ColumnProjection {
+                oid: relid,
+                ..ColumnProjection::new(1, 0, col.cast_mut().cast())
+            };
+            {
+                r.project_result()?
+            };
+            let t = { &mut *t_ptr };
+            t.heap = r.oid;
+            t.typid = r.block;
+            let kind = r.mode;
+            t.heap_att = r.result_code as i16;
             if sift_f2_kll_type_ok(t.typid) {
-                let mut or = SiftF2StorReq::default()
-                    .with_i32s([2, 0])
-                    .with_u32s([relid]);
-                st_op_res(7, &mut or)?;
-                let rel = or.p[1];
+                let mut or = ColumnProjection {
+                    kind: 2,
+                    oid: relid,
+                    ..Default::default()
+                };
+                {
+                    or.project_result()?
+                };
+                let rel = or.index;
                 let inner = (|| -> Result<(), SiftError> {
                     if kind == RELKIND_INDEX {
-                        let mut wi = SiftF2StorReq::default().with_i32s([9]).p(0, rel);
-                        st_fast(1, &mut wi);
-                        if wi.i32s[3] == SIFT_AM_PREAGG {
+                        let mut wi = StorageMetadata::new(9, 0, rel.cast());
+                        {
+                            wi.inspect()
+                        };
+                        if wi.count == SIFT_AM_PREAGG {
                             t.index = relid;
                         } else {
-                            let _ = kll_f2_index_with_col(relid, t)?;
+                            let _ = { kll_f2_index_with_col(relid, t)? };
                         }
                     } else {
-                        let mut lr = SiftF2StorReq::default().with_i32s([2, 7]).p(0, rel);
-                        st_op_res(7, &mut lr)?;
-                        let oids = lr.p[1].cast::<u32>();
-                        let n = lr.i32s[2] as usize;
+                        let mut lr = ColumnProjection::new(2, 7, rel.cast());
+                        {
+                            lr.project_result()?
+                        };
+                        let oids = lr.index.cast::<u32>();
+                        let n = lr.result_code as usize;
                         for i in 0..n {
                             if kll_f2_index_with_col(*oids.add(i), t)? {
                                 break;
                             }
                         }
                         if !oids.is_null() {
-                            sift_host_free(oids);
+                            {
+                                sift_host_free(oids)
+                            };
                         }
                     }
                     Ok(())
                 })();
-                kll_rel_close_op(rel.cast(), 2);
+                {
+                    kll_rel_close_op(rel.cast(), 2)
+                };
                 inner?;
             }
             Ok(())
@@ -409,11 +465,20 @@ pub unsafe fn sift_r3_kll_sql_can_sketch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *out = false;
-        let mut r = SiftF2StorReq::default().with_i32s([2, 8]).with_u32s([heap]);
-        let st = st_op(7, &mut r, err);
+        {
+            *out = false
+        };
+        let mut r = ColumnProjection {
+            kind: 2,
+            mode: 8,
+            oid: heap,
+            ..Default::default()
+        };
+        let st = { r.project(err) };
         if st == SiftStatus::Ok {
-            *out = r.i32s[2] != 0;
+            {
+                *out = r.result_code != 0
+            };
         }
         st
     }
@@ -424,88 +489,102 @@ unsafe fn kll_parts_sketch(
     leaf: c_int,
     out: *mut SiftKll,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        if sift_stage_has_pending(idx) {
-            return Ok(false);
-        }
-        let mut sr = crate::f2::storage::build::du::SiftF2DuReq::default();
-        sr.i32s[0] = 3;
-        crate::f2::storage::build::du::du_op_res(10, &mut sr)?;
-        let snap = sr.p[1];
-        let mut hr = SiftF2StorReq::default()
-            .with_i32s([5, 4])
-            .ptrs((idx, heap, snap));
-        st_op_res(7, &mut hr)?;
-        let heard_xmin = if hr.i32s[2] != 0 {
-            crate::f2::storage::part::vis::sift_vis_snap_xmin(snap.cast())
-        } else {
-            0u64
+    if unsafe { sift_stage_has_pending(idx) } {
+        return Ok(false);
+    }
+    let mut sr = UniqueIndex::default();
+    sr.kind = 3;
+    unsafe { sr.probe_result()? };
+    let snap = sr.heap;
+    let mut hr = ColumnProjection {
+        index: heap.cast(),
+        predicate: snap.cast(),
+        ..ColumnProjection::new(5, 4, idx.cast())
+    };
+    unsafe { hr.project_result()? };
+    let heard_xmin = if hr.result_code != 0 {
+        unsafe { crate::f2::storage::part::vis::sift_vis_snap_xmin(snap.cast()) }
+    } else {
+        0u64
+    };
+    let old = unsafe { sift_r3_mcxt_current() };
+    let mut mem = sift_pg_base::guard::host_out(
+        unsafe { core::mem::zeroed::<CMemTracker>() },
+        |output, eb| unsafe {
+            sift_rs_r3_mem_init(
+                output,
+                c"kll sketch".as_ptr(),
+                old,
+                false,
+                SIFT_BUDGET_WORK_MEM,
+                1,
+                1,
+                eb,
+            )
+        },
+    )?;
+    let read_cx = unsafe { stor_mcxt_create(old, c"sift kll read".as_ptr(), 0)? };
+    unsafe { sift_r3_mcxt_switch(read_cx) };
+    let run = (|| -> Result<bool, SiftError> {
+        let partition_cx = unsafe { stor_mcxt_create(read_cx, c"sift kll partition".as_ptr(), 0)? };
+        let part_cx = unsafe { stor_mcxt_create(read_cx, c"sift kll part".as_ptr(), 0)? };
+        let mut vis = [0u8; 152];
+        let mut vr = ColumnProjection {
+            index: read_cx.cast(),
+            ..ColumnProjection::new(5, 0, (vis.as_mut_ptr()).cast())
         };
-        let old = sift_r3_mcxt_current();
-        let mut mem = sift_pg_base::guard::host_out(
-            <CMemTracker as FromZeros>::new_zeroed(),
-            |output, eb| {
-                sift_rs_r3_mem_init(
-                    output,
-                    c"kll sketch".as_ptr(),
-                    old,
-                    false,
-                    SIFT_BUDGET_WORK_MEM,
-                    1,
-                    1,
-                    eb,
-                )
-            },
-        )?;
-        let read_cx = stor_mcxt_create(old, c"sift kll read".as_ptr(), 0)?;
-        sift_r3_mcxt_switch(read_cx);
-        let run = (|| -> Result<bool, SiftError> {
-            let partition_cx = stor_mcxt_create(read_cx, c"sift kll partition".as_ptr(), 0)?;
-            let part_cx = stor_mcxt_create(read_cx, c"sift kll part".as_ptr(), 0)?;
-            let mut vis = [0u8; 152];
-            let mut vr = SiftF2StorReq::default()
-                .with_i32s([5, 0])
-                .ptrs((vis.as_mut_ptr(), read_cx));
-            st_op_res(7, &mut vr)?;
-            struct VisFree(*mut u8);
-            impl Drop for VisFree {
-                fn drop(&mut self) {
-                    let mut fr = SiftF2StorReq::default().with_i32s([8, 9]).p(0, self.0);
-                    st_fast(2, &mut fr);
-                }
+        unsafe { vr.project_result()? };
+        struct VisFree(*mut u8);
+        impl Drop for VisFree {
+            fn drop(&mut self) {
+                let mut fr = StoreLayout {
+                    kind: 8,
+                    mode: 9,
+                    store: self.0.cast(),
+                    ..Default::default()
+                };
+                unsafe { fr.inspect() };
             }
-            let _vf = VisFree(vis.as_mut_ptr());
-            let mut xc = <CXidCache as FromZeros>::new_zeroed();
-            sift_xid_cache_init(&mut xc, snap.cast());
-            let read = StructReadGuard::begin(idx)?;
-            let mut walk = open_walk_from_read(idx, read.as_ref())?;
-            let ver = walk.version;
-            let mut gr = SiftF2StorReq::default().with_i32s([5, 5]);
-            st_op_res(7, &mut gr)?;
-            let mut fnr = SiftF2StorReq::default()
-                .with_i32s([5, 1])
-                .ptrs((idx, vis.as_mut_ptr(), snap))
-                .with_u64s([ver]);
-            st_op_res(7, &mut fnr)?;
-            let mut rows_total = 0u64;
-            let mut dirty_total = 0u64;
-            let mut partitions = Vec::new();
-            let result = walk_entries_inner(&walk, |e| {
-                let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
-                part_tail_read_captured_inner(idx, e, ver, &mut tv)?;
-                let mut chain = 0u64;
-                sift_r3_mcxt_switch(partition_cx);
-                if tv.l0_head != INVALID_BLOCK_NUMBER {
-                    let f = sift_f2_rel(idx);
-                    let spec_ptr = f.cast::<u8>().add(136);
-                    let rb = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                        sift_r3_rowbuf_new_named(
-                            spec_ptr.cast(),
-                            c"sift f2 rowbuf".as_ptr(),
-                            output,
-                            eb,
-                        )
-                    })?;
+        }
+        let _vf = VisFree(vis.as_mut_ptr());
+        let mut xc = unsafe { core::mem::zeroed::<CXidCache>() };
+        unsafe { sift_xid_cache_init(&mut xc, snap.cast()) };
+        let read = StructReadGuard::begin(idx)?;
+        let mut walk = open_walk_from_read(idx, read.as_ref())?;
+        let ver = walk.version;
+        let mut gr = ColumnProjection {
+            kind: 5,
+            mode: 5,
+            ..Default::default()
+        };
+        unsafe { gr.project_result()? };
+        let mut fnr = ColumnProjection {
+            index: (vis.as_mut_ptr()).cast(),
+            predicate: snap.cast(),
+            value: ver,
+            ..ColumnProjection::new(5, 1, idx.cast())
+        };
+        unsafe { fnr.project_result()? };
+        let mut rows_total = 0u64;
+        let mut dirty_total = 0u64;
+        let mut partitions = Vec::new();
+        let result = walk_entries_inner(&walk, |e| {
+            let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
+            part_tail_read_captured_inner(idx, e, ver, &mut tv)?;
+            let mut chain = 0u64;
+            unsafe { sift_r3_mcxt_switch(partition_cx) };
+            if tv.l0_head != INVALID_BLOCK_NUMBER {
+                let f = unsafe { sift_f2_rel(idx) };
+                let spec_ptr = unsafe { f.cast::<u8>().add(136) };
+                let rb = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    sift_r3_rowbuf_new_named(
+                        spec_ptr.cast(),
+                        c"sift f2 rowbuf".as_ptr(),
+                        output,
+                        eb,
+                    )
+                })?;
+                unsafe {
                     sift_l0_slab_read(
                         idx,
                         e.part_id,
@@ -518,143 +597,160 @@ unsafe fn kll_parts_sketch(
                     );
                     chain += (*rb).n as u64;
                 }
-                if tv.pd_head != INVALID_BLOCK_NUMBER {
-                    let mut ndel: c_int = 0;
-                    let _ = sift_pend_del_read(
+            }
+            if tv.pd_head != INVALID_BLOCK_NUMBER {
+                let mut ndel: c_int = 0;
+                let _ = unsafe {
+                    sift_pend_del_read(
                         idx,
                         e.part_id,
                         tv.pd_head,
                         &mut ndel,
                         ptr::null_mut(),
                         ptr::null_mut(),
-                    );
-                    chain += ndel.max(0) as u64;
-                }
-                rows_total += e.total_rows + chain;
-                dirty_total += e.total_dead + chain;
-                sift_mem_used((&raw mut mem));
+                    )
+                };
+                chain += ndel.max(0) as u64;
+            }
+            rows_total += e.total_rows + chain;
+            dirty_total += e.total_dead + chain;
+            unsafe {
+                sift_mem_used(&raw mut mem);
                 sift_r3_mcxt_switch(read_cx);
                 reset_mcxt(partition_cx);
-                partitions.push((*e, tv));
-                Ok(false)
-            });
-            sift_manifest_walk_close(&mut walk);
-            result?;
-            if !sift_kll_dirty_ok(rows_total, dirty_total, SIFT_F2_KLL_DIRTY_PPM) {
-                return Ok(false);
             }
-            let mut too_dirty = false;
-            for (e, tv) in &partitions {
+            partitions.push((*e, tv));
+            Ok(false)
+        });
+        unsafe { sift_manifest_walk_close(&mut walk) };
+        result?;
+        if !sift_kll_dirty_ok(rows_total, dirty_total, SIFT_F2_KLL_DIRTY_PPM) {
+            return Ok(false);
+        }
+        let mut too_dirty = false;
+        for (e, tv) in &partitions {
+            if too_dirty {
+                break;
+            }
+            unsafe { sift_r3_mcxt_switch(partition_cx) };
+            let Some(parts) = read_parts_vec(idx, e, None, None, None, None)? else {
+                unsafe {
+                    sift_r3_mcxt_switch(read_cx);
+                    reset_mcxt(partition_cx);
+                }
+                continue;
+            };
+            unsafe { sift_r3_mcxt_switch(part_cx) };
+            for p in &parts {
                 if too_dirty {
                     break;
                 }
-                sift_r3_mcxt_switch(partition_cx);
-                let Some(parts) = read_parts_vec(idx, e, None, None, None, None)? else {
-                    sift_r3_mcxt_switch(read_cx);
-                    reset_mcxt(partition_cx);
-                    continue;
+                let d = unsafe { &*(p as *const _ as *const CSiftPartDesc) };
+                let mut pr = ColumnProjection {
+                    kind: 5,
+                    mode: 1,
+                    relation: idx.cast(),
+                    index: (unsafe { vis.as_mut_ptr().add(48) }).cast(),
+                    predicate: (e as *const _ as *mut u8).cast(),
+                    context: (d as *const _ as *mut u8).cast(),
+                    ..Default::default()
                 };
-                sift_r3_mcxt_switch(part_cx);
-                for p in &parts {
-                    if too_dirty {
-                        break;
-                    }
-                    let d = &*(p as *const _ as *const CSiftPartDesc);
-                    let mut pr = SiftF2StorReq::default().with_i32s([5, 1]).ptrs((
-                        idx,
-                        vis.as_mut_ptr().add(48),
-                        e as *const _ as *mut c_void,
-                        d as *const _ as *mut c_void,
-                    ));
-                    st_op_res(6, &mut pr)?;
-                    *vis.as_mut_ptr().add(48 + 97) = u8::from(tv.has_col_delta);
-                    let mut seen = false;
-                    if !tv.has_col_delta {
-                        let mut vr2 = SiftF2StorReq::default()
-                            .with_i32s([5, 2])
-                            .ptrs((heap, vis.as_mut_ptr(), d as *const _ as *mut c_void))
-                            .with_u64s([d.tid_min, d.tid_max]);
-                        st_op_res(7, &mut vr2)?;
-                        seen = vr2.i32s[2] != 0;
-                    }
-                    if !seen && heard_xmin != 0 {
-                        if sift_vis_part_inserts_settled(core::ptr::from_ref(d).cast(), heard_xmin)
-                        {
-                            seen = true;
-                        } else if d.min_xid == d.max_xid {
-                            let xid = d.max_xid as u32;
-                            if !sift_r3_uniq_xid_is_current(xid) {
-                                let mut ir = SiftF2StorReq::default()
-                                    .with_i32s([5, 8])
-                                    .with_u32s([xid])
-                                    .p(0, snap);
-                                st_op_res(7, &mut ir)?;
-                                seen = ir.i32s[2] != 0;
-                            }
+                unsafe { pr.buffer_result()? };
+                unsafe { *vis.as_mut_ptr().add(48 + 97) = u8::from(tv.has_col_delta) };
+                let mut seen = false;
+                if !tv.has_col_delta {
+                    let mut vr2 = ColumnProjection {
+                        index: (vis.as_mut_ptr()).cast(),
+                        predicate: (d as *const _ as *mut u8).cast(),
+                        value: d.tid_min,
+                        size: d.tid_max,
+                        ..ColumnProjection::new(5, 2, heap.cast())
+                    };
+                    unsafe { vr2.project_result()? };
+                    seen = vr2.result_code != 0;
+                }
+                if !seen && heard_xmin != 0 {
+                    if unsafe {
+                        sift_vis_part_inserts_settled(core::ptr::from_ref(d).cast(), heard_xmin)
+                    } {
+                        seen = true;
+                    } else if d.min_xid == d.max_xid {
+                        let xid = d.max_xid as u32;
+                        if !unsafe { sift_r3_uniq_xid_is_current(xid) } {
+                            let mut ir = ColumnProjection {
+                                oid: xid,
+                                ..ColumnProjection::new(5, 8, snap.cast())
+                            };
+                            unsafe { ir.project_result()? };
+                            seen = ir.result_code != 0;
                         }
                     }
-                    let mut merged_ok = false;
-                    if d.col_delta_blk == INVALID_BLOCK_NUMBER && seen {
-                        let part_p =
-                            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                                sift_r3_part_open_desc(
-                                    idx,
-                                    d as *const _ as *const CPartDesc,
-                                    e.part_id as u32,
-                                    output,
-                                    eb,
-                                )
-                            })?;
-                        let mut mr = SiftF2StorReq::default()
-                            .with_i32s([5, 3])
-                            .ptrs((
+                }
+                let mut merged_ok = false;
+                if d.col_delta_blk == INVALID_BLOCK_NUMBER && seen {
+                    let part_p =
+                        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                            sift_r3_part_open_desc(
                                 idx,
-                                e as *const _ as *mut c_void,
-                                tv as *const _ as *mut c_void,
-                                part_p,
-                                &raw mut xc,
-                            ))
-                            .with_u64s([ver]);
-                        st_op_res(7, &mut mr)?;
-                        let map = mr.p[5].cast::<u8>();
-                        let mut patched = false;
-                        if !map.is_null() {
-                            let npatches = (*map.add(64).cast::<u32>()) as usize;
-                            let pool = { *map.add(56).cast::<*const u8>() };
-                            for pi in 0..npatches {
-                                let attnum = *pool.add(pi * 16 + 2).cast::<i16>();
-                                if i32::from(attnum) == leaf + 1 {
-                                    patched = true;
-                                    break;
-                                }
+                                d as *const _ as *const CPartDesc,
+                                e.part_id as u32,
+                                output,
+                                eb,
+                            )
+                        })?;
+                    let mut mr = ColumnProjection {
+                        index: (e as *const _ as *mut u8).cast(),
+                        predicate: (tv as *const _ as *mut u8).cast(),
+                        context: part_p.cast(),
+                        values: (&raw mut xc).cast(),
+                        value: ver,
+                        ..ColumnProjection::new(5, 3, idx.cast())
+                    };
+                    unsafe { mr.project_result()? };
+                    let map = mr.columns.cast::<u8>();
+                    let mut patched = false;
+                    if !map.is_null() {
+                        let npatches = unsafe { *map.add(64).cast::<u32>() } as usize;
+                        let pool = unsafe { *map.add(56).cast::<*const u8>() };
+                        for pi in 0..npatches {
+                            let attnum = unsafe { *pool.add(pi * 16 + 2).cast::<i16>() };
+                            if i32::from(attnum) == leaf + 1 {
+                                patched = true;
+                                break;
                             }
                         }
-                        let mut sec = <CSiftF2KllSec as FromZeros>::new_zeroed();
-                        if !patched
-                            && sift_f2_kll_load(idx, part_p.cast(), &mut sec)
-                            && sift_f2_kll_merge_col(&sec, leaf as u16, out)
-                        {
-                            merged_ok = true;
-                        }
                     }
-                    if !merged_ok {
-                        dirty_total += d.nrows;
+                    let mut sec = unsafe { core::mem::zeroed::<CSiftF2KllSec>() };
+                    if !patched
+                        && unsafe { sift_f2_kll_load(idx, part_p.cast(), &mut sec) }
+                        && unsafe { sift_f2_kll_merge_col(&sec, leaf as u16, out) }
+                    {
+                        merged_ok = true;
                     }
-                    too_dirty = !sift_kll_dirty_ok(rows_total, dirty_total, SIFT_F2_KLL_DIRTY_PPM);
-                    sift_mem_used((&raw mut mem));
+                }
+                if !merged_ok {
+                    dirty_total += d.nrows;
+                }
+                too_dirty = !sift_kll_dirty_ok(rows_total, dirty_total, SIFT_F2_KLL_DIRTY_PPM);
+                unsafe {
+                    sift_mem_used(&raw mut mem);
                     reset_mcxt(part_cx);
                 }
-                sift_mem_used((&raw mut mem));
+            }
+            unsafe {
+                sift_mem_used(&raw mut mem);
                 sift_r3_mcxt_switch(read_cx);
                 reset_mcxt(partition_cx);
             }
-            Ok(!too_dirty)
-        })();
+        }
+        Ok(!too_dirty)
+    })();
+    unsafe {
         sift_r3_mcxt_switch(old);
         sift_mem_end(&mut mem);
         stor_mcxt_delete(read_cx);
-        run
     }
+    run
 }
 pub unsafe fn sift_r3_kll_sql_index_sketch(
     t_ptr: *const CR3KllTarget,
@@ -663,20 +759,30 @@ pub unsafe fn sift_r3_kll_sql_index_sketch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *ok_out = false;
+        {
+            *ok_out = false
+        };
         let res = (|| -> Result<bool, SiftError> {
-            let t = &*t_ptr;
-            let mut hr = SiftF2StorReq::default()
-                .with_i32s([2, 3])
-                .with_u32s([t.heap]);
-            st_op_res(7, &mut hr)?;
-            let heap = hr.p[1];
-            let mut ir = SiftF2StorReq::default()
-                .with_i32s([2, 1])
-                .with_u32s([t.index]);
-            let idx_res = st_op_res(7, &mut ir);
+            let t = { &*t_ptr };
+            let mut hr = ColumnProjection {
+                kind: 2,
+                mode: 3,
+                oid: t.heap,
+                ..Default::default()
+            };
+            {
+                hr.project_result()?
+            };
+            let heap = hr.index;
+            let mut ir = ColumnProjection {
+                kind: 2,
+                mode: 1,
+                oid: t.index,
+                ..Default::default()
+            };
+            let idx_res = { ir.project_result() };
             let idx = if idx_res.is_ok() {
-                ir.p[1]
+                ir.index
             } else {
                 ptr::null_mut()
             };
@@ -684,45 +790,59 @@ pub unsafe fn sift_r3_kll_sql_index_sketch(
             let body = (|| -> Result<(), SiftError> {
                 idx_res?;
                 if !idx.is_null() {
-                    let ri = stor_rel_info(idx.cast(), ptr::null_mut());
-                    let ours = ri.i32s[2] == RELKIND_INDEX && ri.u32s[4] == t.heap;
-                    let mut wi = SiftF2StorReq::default().with_i32s([9]).p(0, idx);
-                    st_fast(1, &mut wi);
-                    if ours && wi.i32s[3] == SIFT_AM_PREAGG {
-                        let mut cr = SiftF2StorReq::default().with_i32s([2, 2]).p(0, idx);
-                        st_op_res(7, &mut cr)?;
-                        let mut pr = SiftF2StorReq::default().with_i32s([4]);
-                        pr.i32s[2] = i32::from(t.heap_att);
-                        pr.u32s[0] = t.index;
-                        pr.p[0] = heap;
-                        pr.p[1] = sk.cast();
-                        st_op_res(7, &mut pr)?;
-                        ok = pr.i32s[1] != 0;
+                    let ri = { stor_rel_info(idx.cast(), ptr::null_mut()) };
+                    let ours = ri.result_code == RELKIND_INDEX && ri.flags == t.heap;
+                    let mut wi = StorageMetadata::new(9, 0, idx.cast());
+                    {
+                        wi.inspect()
+                    };
+                    if ours && wi.count == SIFT_AM_PREAGG {
+                        let mut cr = ColumnProjection::new(2, 2, idx.cast());
+                        {
+                            cr.project_result()?
+                        };
+                        let mut pr = ColumnProjection {
+                            kind: 4,
+                            ..Default::default()
+                        };
+                        pr.result_code = i32::from(t.heap_att);
+                        pr.oid = t.index;
+                        pr.relation = heap;
+                        pr.index = sk.cast();
+                        {
+                            pr.project_result()?
+                        };
+                        ok = pr.mode != 0;
                         return Ok(());
                     }
-                    let mut ci = SiftF2StorReq::default().with_i32s([5, 5]).p(0, idx);
-                    st_fast(1, &mut ci);
-                    if ours
-                        && ci.i32s[1] != 0
-                        && wi.i32s[2] == SIFT_FORMAT2_MAJOR
-                        && wi.i32s[1] != 0
+                    let mut ci = StorageMetadata::new(5, 5, idx.cast());
                     {
-                        let leaf = kll_index_column(idx.cast(), t.heap_att)?;
+                        ci.inspect()
+                    };
+                    if ours && ci.mode != 0 && wi.result_code == SIFT_FORMAT2_MAJOR && wi.mode != 0
+                    {
+                        let leaf = { kll_index_column(idx.cast(), t.heap_att)? };
                         if leaf >= 0 {
                             ok = kll_parts_sketch(idx.cast(), heap.cast(), leaf, sk)?;
                         }
                     }
-                    kll_rel_close_op(idx.cast(), 2);
+                    {
+                        kll_rel_close_op(idx.cast(), 2)
+                    };
                 }
                 Ok(())
             })();
-            kll_rel_close_op(heap.cast(), 4);
+            {
+                kll_rel_close_op(heap.cast(), 4)
+            };
             body?;
             Ok(ok)
         })();
-        let (v, st) = res_to_status(res, err);
+        let (v, st) = { res_to_status(res, err) };
         if let Some(ok) = v {
-            *ok_out = ok;
+            {
+                *ok_out = ok
+            };
         }
         st
     }
@@ -733,13 +853,15 @@ pub unsafe fn sift_r3_kll_sql_quote_ident(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *out = ptr::null();
-        let mut r = SiftF2StorReq::default()
-            .with_i32s([2, 9])
-            .p(0, ident.cast_mut());
-        let st = st_op(7, &mut r, err);
+        {
+            *out = ptr::null()
+        };
+        let mut r = ColumnProjection::new(2, 9, ident.cast_mut().cast());
+        let st = { r.project(err) };
         if st == SiftStatus::Ok {
-            *out = r.p[1].cast();
+            {
+                *out = r.index.cast()
+            };
         }
         st
     }
@@ -750,13 +872,20 @@ pub unsafe fn sift_r3_kll_sql_heap_qualname(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *out = ptr::null_mut();
-        let mut r = SiftF2StorReq::default()
-            .with_i32s([2, 10])
-            .with_u32s([heap]);
-        let st = st_op(7, &mut r, err);
+        {
+            *out = ptr::null_mut()
+        };
+        let mut r = ColumnProjection {
+            kind: 2,
+            mode: 10,
+            oid: heap,
+            ..Default::default()
+        };
+        let st = { r.project(err) };
         if st == SiftStatus::Ok {
-            *out = r.p[1].cast();
+            {
+                *out = r.index.cast()
+            };
         }
         st
     }
@@ -770,16 +899,20 @@ pub unsafe fn sift_r3_kll_sql_exec_exact(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *found_out = false;
-        let mut r = SiftF2StorReq::default()
-            .with_i32s([3, i32::from(scalar)])
-            .p(0, sql.cast_mut())
-            .with_u64s([ps_datum as u64]);
-        let st = st_op(7, &mut r, err);
+        {
+            *found_out = false
+        };
+        let mut r = ColumnProjection {
+            value: ps_datum as u64,
+            ..ColumnProjection::new(3, i32::from(scalar), sql.cast_mut().cast())
+        };
+        let st = { r.project(err) };
         if st == SiftStatus::Ok {
-            *found_out = r.i32s[2] != 0;
-            if *found_out {
-                *out_datum = r.u64s[1] as usize;
+            {
+                *found_out = r.result_code != 0;
+                if *found_out {
+                    *out_datum = r.size as usize;
+                }
             }
         }
         st

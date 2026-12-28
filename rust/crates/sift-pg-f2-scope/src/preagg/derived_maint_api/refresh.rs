@@ -4,7 +4,6 @@ pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_inte
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) unsafe fn sift_derived_ops(index: *mut sift_abi::HostRel) -> *const c_void {
     unsafe { (crate::f2::preagg::pdl::derived_am::sift_derived_ops(index)).cast() }
@@ -13,8 +12,8 @@ pub(crate) unsafe fn sift_derived_ops(index: *mut sift_abi::HostRel) -> *const c
 pub(crate) unsafe fn sift_derived_schedule(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
-    info: *const c_void,
+    base: *const u8,
+    info: *const sift_abi::PgIndexInfo,
     build: *mut c_void,
 ) -> bool {
     unsafe {
@@ -31,8 +30,8 @@ pub(crate) unsafe fn sift_derived_schedule(
 pub(crate) unsafe fn sift_derived_parallel_build(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
-    info: *const c_void,
+    base: *const u8,
+    info: *const sift_abi::PgIndexInfo,
     parts: *const SiftDerivedSourcePart,
     n: c_int,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
@@ -79,9 +78,9 @@ pub(super) use crate::f2::preagg::common::{
     SIFT_AM_PREAGG, SIFT_AM_PROJ, SIFT_AM_SCOPE, SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER,
     SIFT_DERIVED_BUILDING, SIFT_DERIVED_DETACHED, SIFT_DERIVED_DIAG_HAS_DIRTY,
     SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_READY, SIFT_DPART_LINEAGE,
-    SIFT_DPART_REBUILD, SIFT_DREBUILD_LINEAGE, SIFT_MSTEP_DEFERRED,
+    SIFT_DPART_REBUILD, SIFT_DREBUILD_LINEAGE, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE,
+    SIFT_MSTEP_MORE,
 };
-pub(super) use crate::f2::preagg::common::{SIFT_MSTEP_DONE, SIFT_MSTEP_MORE};
 pub(super) use crate::f2::preagg::derived_host_plan::{
     SiftHostDerivedL1PartsCurrentPgArgs, sift_host_derived_capture_epochs_pg,
     sift_host_derived_collect_sorted_sources, sift_host_derived_l1_parts_current_pg,
@@ -96,6 +95,8 @@ pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_ops_finish, sift_host_derived_ops_has_finish, sift_host_derived_ops_kind,
     sift_host_derived_ops_parallel_ok, sift_host_derived_ops_prepare,
     sift_host_derived_progress_part_done, sift_host_derived_progress_subphase,
+};
+pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_spec_is_global, sift_host_derived_step_budget_spent,
     sift_host_derived_trim_part_scratch, sift_host_derived_u64set_from_array,
     sift_host_derived_vac_pace_pay,
@@ -121,7 +122,7 @@ use crate::preagg::derived::refresh::{
 };
 use crate::shared::CDerivedListBuildView;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use core::sync::atomic::AtomicBool;
 use sift_f2_derived::orchestrate::SiftDerivedRun;
@@ -175,7 +176,7 @@ pub(super) struct BuildPartsCbArgs {
     pub(super) index: *mut sift_abi::HostRel,
     pub(super) base: *const c_void,
     pub(super) previous: *const SiftDerivedLedger,
-    pub(super) plan: *const c_void,
+    pub(super) plan: *const sift_abi::handles::Plan,
     pub(super) build: *mut SiftDerivedBuildPrefix,
     pub(super) info: *const c_void,
     pub(super) cap: u64,
@@ -197,13 +198,13 @@ pub(super) unsafe fn build_parts_cb(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_BUILD_PARTS);
     unsafe {
         let ops = sift_derived_ops(index);
-        let spec = sift_host_derived_ops_prepare(ops.cast(), heap, index, base);
+        let spec = sift_host_derived_ops_prepare(ops.cast(), heap, index, base.cast());
         if spec.is_null() {
             (*build).ledger.header.derived_state = SIFT_DERIVED_DETACHED;
             return SIFT_MSTEP_DONE;
         }
         (*build).previous = previous;
-        (*build).plan = plan;
+        (*build).plan = plan.cast();
         let mut lstatus: c_int = 0;
         if sift_host_derived_spec_prepare_lookup(
             ops.cast(),
@@ -238,36 +239,36 @@ pub(super) unsafe fn build_parts_cb(
         } else {
             SiftDerivedResumeCursor::default()
         };
-        let mut dplan = <CDerivedDirtyPlan as FromZeros>::new_zeroed();
+        let mut dplan = MaybeUninit::<CDerivedDirtyPlan>::zeroed().assume_init();
         derived_plan_from_sorted(DerivedPlanFromSortedArgs {
-            heap,
-            index,
-            base,
-            ops,
-            spec,
-            previous,
-            plan,
+            heap: heap,
+            index: index,
+            base: base.cast(),
+            ops: ops,
+            spec: spec,
+            previous: previous,
+            plan: plan,
             lookup_view: (*build).lookup_view.cast(),
             verdict: if !previous.is_null() {
                 (*previous).verdict
             } else {
                 ptr::null_mut()
             },
-            sorted,
-            cursor,
+            sorted: sorted,
+            cursor: cursor,
             scan_cap: if !info.is_null() { 0 } else { cap },
             out: &mut dplan,
         });
         let n = dplan.nparts;
         cursor = dplan.cursor;
         (*build).trigger =
-            sift_derived_refresh_trigger((*build).trigger as i32, dplan.rebuild_reasons) as u32;
+            sift_derived_refresh_trigger((*build).trigger as c_int, dplan.rebuild_reasons) as u32;
         (*build).scan_cap = cap;
         (*build).scanned_bytes = 0;
         (*build).report_progress = info.is_null();
         sift_host_derived_progress_build_parts_begin(
             index,
-            info,
+            info.cast(),
             dplan.total_rows,
             n,
             dplan.candidate_rows,
@@ -327,8 +328,8 @@ pub(super) unsafe fn build_parts_cb(
             sift_derived_parallel_build(
                 heap,
                 index,
-                base,
-                info,
+                base.cast(),
+                info.cast(),
                 parts,
                 parallel_n,
                 spec,
@@ -364,7 +365,7 @@ pub(super) unsafe fn build_parts_cb(
             && derived_parallel_refresh(DerivedParallelRefreshArgs {
                 heap,
                 index,
-                base,
+                base: base.cast(),
                 previous,
                 spec,
                 dplan: &dplan,
@@ -389,7 +390,7 @@ pub(super) unsafe fn build_parts_cb(
                 sift_maint_stage(phase, 0, dplan.dirty_parts);
             }
             let out = host_alloc_bytes(size_of::<CDerivedOutput>(), true).cast::<CDerivedOutput>();
-            (*out).records = sift_spool_budget(((*build).budget / 8) as usize);
+            (*out).records = (sift_spool_budget(((*build).budget / 8) as usize)).cast();
             (*build).ledger.output = out.cast();
             (*build).checked_missing_prev = true;
             (*build).settled =
@@ -399,8 +400,9 @@ pub(super) unsafe fn build_parts_cb(
                 sift_f2c_current_mem_ctx(),
                 c"sift derived base part".as_ptr(),
             );
-            let mut pending: *mut c_void = ptr::null_mut();
-            let (mut yielded, mut dirty_done) = (false, 0u64);
+            let mut pending = core::ptr::null_mut();
+            let mut yielded = false;
+            let mut dirty_done = 0u64;
             for i in 0..n {
                 let pp = dplan.parts.add(i as usize);
                 let s = &raw const (*pp).source;
@@ -486,7 +488,7 @@ pub(super) unsafe fn build_parts_cb(
                             ops: ops.cast(),
                             heap,
                             index,
-                            base,
+                            base: base.cast(),
                             spec,
                             s,
                             previous,
@@ -557,13 +559,13 @@ pub(super) unsafe fn build_parts_cb(
             if !pending.is_null() {
                 if !busy {
                     derived_retain_superseded(
-                        sift_host_derived_base_rel(base.cast()),
+                        sift_host_derived_base_rel(base.cast()).cast(),
                         previous,
                         build,
                         pending,
                     );
                 }
-                sift_spool_close(pending);
+                sift_spool_close(pending.cast());
             }
         }
         sift_derived_run_resume(SiftDerivedRunResumeArgs {
@@ -584,7 +586,7 @@ pub(super) unsafe fn build_parts_cb(
         sift_pg_base::guard::free_opt(parts);
         let out_p = (*build).ledger.output.cast::<CDerivedOutput>();
         if !out_p.is_null() {
-            sift_spool_rewind((*out_p).records);
+            sift_spool_rewind((*out_p).records.cast());
         }
         if busy {
             sift_derived_list_view_end((*build).lookup_view.cast());
@@ -594,7 +596,7 @@ pub(super) unsafe fn build_parts_cb(
         if info.is_null() {
             sift_maint_set_phase(SIFT_PHASE_FINISH);
         }
-        sift_host_derived_progress_phase_finish(index.cast(), info);
+        sift_host_derived_progress_phase_finish(index.cast(), info.cast());
         if (*build).checked_missing_prev {
             derived_note_prev_tail(previous, pos, last_prev_gen, build);
         }
@@ -646,9 +648,9 @@ pub(super) unsafe fn build_parts_cb(
 }
 pub(super) unsafe fn checked_epochs_cb(
     index: *mut sift_abi::HostRel,
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     ops: *const c_void,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     previous: *const SiftDerivedLedger,
     nlinks: u32,
     check: *mut SiftDerivedLedger,
@@ -685,7 +687,7 @@ pub(super) unsafe fn checked_epochs_cb(
 pub(super) unsafe fn unchanged_sources_cb(
     index: *mut sift_abi::HostRel,
     ops: *const c_void,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     previous: *const SiftDerivedLedger,
     fresh: *const SiftDerivedLedger,
 ) -> *mut c_void {
@@ -737,7 +739,7 @@ pub(super) struct L1PartsCurrentCbArgs {
     pub(super) base: *const c_void,
     pub(super) ops: *const c_void,
     pub(super) ledger: *const SiftDerivedLedger,
-    pub(super) plan: *const c_void,
+    pub(super) plan: *const sift_abi::handles::Plan,
     pub(super) sync_stamps: bool,
     pub(super) unchanged: *const c_void,
 }
@@ -761,10 +763,10 @@ pub(super) unsafe fn l1_parts_current_cb(
         sift_host_derived_l1_parts_current_pg(SiftHostDerivedL1PartsCurrentPgArgs {
             heap,
             index,
-            base,
-            ops,
+            base: base.cast(),
+            ops: ops.cast(),
             ledger,
-            plan,
+            plan: plan.cast(),
             sync_stamps,
             unchanged,
             prev_gens,

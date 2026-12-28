@@ -42,12 +42,12 @@ pub struct SiftMeasMaskC {
 #[cfg(feature = "host-pg")]
 impl SiftMeasMaskC {
     #[inline]
-    pub fn to_wire(self) -> SiftMeasMask {
-        SiftMeasMask::new(self.w[0], self.w[1])
+    pub const fn to_wire(self) -> SiftMeasMask {
+        SiftMeasMask { w: self.w }
     }
 
     #[inline]
-    pub fn from_wire(m: SiftMeasMask) -> Self {
+    pub const fn from_wire(m: SiftMeasMask) -> Self {
         Self { w: m.w }
     }
 }
@@ -309,6 +309,11 @@ pub struct SiftScopeRowsC {
     pub span: *const c_void,
     pub dset_filter_meas_p1: u8,
     pub dset_ovf_mask: u8,
+    pub first_owned_row: u32,
+    pub has_first_owners: bool,
+    pub first_owners_pm: *const u8,
+    pub first_owners_pos: u64,
+    pub first_owners_end: u64,
 }
 sift_pg_base::from_zeros!(SiftScopeRowsC);
 

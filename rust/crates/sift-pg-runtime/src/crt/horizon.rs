@@ -63,10 +63,7 @@ impl HorizonState {
             return None;
         }
         let idx = free_slot?;
-        self.holds[idx] = VacuumReadHold {
-            lock_rel: lr,
-            ..Default::default()
-        };
+        self.holds[idx] = sift_pg_base::req!(VacuumReadHold; lock_rel: lr);
         Some(idx)
     }
 }

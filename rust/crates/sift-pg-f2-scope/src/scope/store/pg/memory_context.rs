@@ -146,7 +146,7 @@ pub(crate) unsafe fn sift_pg_w5a_batch_alloc(
     if !bm.is_null() {
         let mut ma_u1: u64 = 0;
         crate::try_status!(unsafe {
-            access::sift_f2s_pg_mem_used_fuse_par_merge_worker(bm, &raw mut ma_u1, err)
+            access::sift_f2s_pg_mem_used_fuse_par_merge_worker(bm.cast(), &raw mut ma_u1, err)
         });
         let used = ma_u1 as usize;
         let hard = unsafe { *(bm.byte_add(40).cast::<usize>()) };
@@ -155,7 +155,8 @@ pub(crate) unsafe fn sift_pg_w5a_batch_alloc(
         }
     }
     let mut a_p2 = core::ptr::null_mut();
-    let st = unsafe { access::sift_f2s_pg_mem_alloc(bm, cx, size as u64, &raw mut a_p2, err) };
+    let st =
+        unsafe { access::sift_f2s_pg_mem_alloc(bm.cast(), cx, size as u64, &raw mut a_p2, err) };
     *out = a_p2.cast();
     st
 }
@@ -165,10 +166,12 @@ pub(crate) unsafe fn sift_pg_w5b_mem_init(
     denom: i32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { access::sift_f2s_pg_mem_init(i64::from(denom), mem, name.cast_mut().cast(), err) }
+    unsafe {
+        access::sift_f2s_pg_mem_init(i64::from(denom), mem.cast(), name.cast_mut().cast(), err)
+    }
 }
 pub(crate) unsafe fn sift_pg_stringinfo_init(si: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { access::sift_f2s_pg_init_string_info(si, err) }
+    unsafe { access::sift_f2s_pg_init_string_info(si.cast(), err) }
 }
 pub(crate) unsafe fn sift_pg_stringinfo_init_set(
     si: *mut c_void,
@@ -177,7 +180,7 @@ pub(crate) unsafe fn sift_pg_stringinfo_init_set(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::try_status!(unsafe { sift_pg_stringinfo_init(si, err) });
-    unsafe { sift_host_stringinfo_append(si, data, len as usize, err) }
+    unsafe { sift_host_stringinfo_append(si.cast(), data, len as usize, err) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_pg_w6a_si_append(
@@ -194,7 +197,9 @@ pub(crate) unsafe fn sift_pg_xs_prop_u64(
     val: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { access::sift_f2s_pg_explain_property_uinteger(es, name.cast_mut().cast(), val, err) }
+    unsafe {
+        access::sift_f2s_pg_explain_property_uinteger(es.cast(), name.cast_mut().cast(), val, err)
+    }
 }
 pub(crate) unsafe fn sift_pg_xs_prop_text(
     es: *mut c_void,
@@ -204,7 +209,7 @@ pub(crate) unsafe fn sift_pg_xs_prop_text(
 ) -> SiftStatus {
     unsafe {
         access::sift_f2s_pg_explain_property_text(
-            es,
+            es.cast(),
             name.cast_mut().cast(),
             val.cast_mut().cast(),
             err,
@@ -219,9 +224,9 @@ pub(crate) unsafe fn sift_pg_xs_group(
 ) -> SiftStatus {
     unsafe {
         if open {
-            access::sift_f2s_pg_explain_open_group(es, name.cast_mut().cast(), err)
+            access::sift_f2s_pg_explain_open_group(es.cast(), name.cast_mut().cast(), err)
         } else {
-            access::sift_f2s_pg_explain_close_group(es, name.cast_mut().cast(), err)
+            access::sift_f2s_pg_explain_close_group(es.cast(), name.cast_mut().cast(), err)
         }
     }
 }
@@ -233,7 +238,8 @@ pub(crate) unsafe fn sift_pg_spool_new_file(
 ) -> SiftStatus {
     let rcx = unsafe { (*(mem.cast::<crate::scope::store::pg_leaf::MemTrackerPrefix>())).root_cx };
     let mut a_p3 = core::ptr::null_mut();
-    let st = unsafe { access::sift_f2s_pg_spool_new_file(rcx.cast(), mem, &raw mut a_p3, err) };
+    let st =
+        unsafe { access::sift_f2s_pg_spool_new_file(rcx.cast(), mem.cast(), &raw mut a_p3, err) };
     unsafe { *file_out = a_p3 };
     st
 }
@@ -399,7 +405,7 @@ pub(crate) unsafe fn spill_init(
     mcxt: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { access::sift_f2s_pg_scope_spill_init(w, f.cast(), mcxt, err) }
+    unsafe { access::sift_f2s_pg_scope_spill_init(w.cast(), f.cast(), mcxt, err) }
 }
 pub(crate) unsafe fn spill_append(
     w: *mut c_void,
@@ -407,13 +413,15 @@ pub(crate) unsafe fn spill_append(
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { access::sift_f2s_pg_scope_spill_append(w, in_bytes.cast_mut(), len, err) }
+    unsafe {
+        access::sift_f2s_pg_scope_spill_append(w.cast(), in_bytes.cast_mut().cast(), len, err)
+    }
 }
 pub(crate) unsafe fn spill_seal(w: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { access::sift_f2s_pg_scope_spill_seal(w, err) }
+    unsafe { access::sift_f2s_pg_scope_spill_seal(w.cast(), err) }
 }
 pub(crate) unsafe fn spill_seek(w: *mut c_void, off: u64, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { access::sift_f2s_pg_scope_spill_seek(w, off, err) }
+    unsafe { access::sift_f2s_pg_scope_spill_seek(w.cast(), off, err) }
 }
 pub(crate) unsafe fn spill_position(
     w: *mut c_void,
@@ -421,7 +429,7 @@ pub(crate) unsafe fn spill_position(
     off: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { access::sift_f2s_pg_scope_spill_position(w, f.cast(), off, err) }
+    unsafe { access::sift_f2s_pg_scope_spill_position(w.cast(), f.cast(), off, err) }
 }
 pub(crate) unsafe fn spill_read(
     w: *mut c_void,
@@ -430,10 +438,10 @@ pub(crate) unsafe fn spill_read(
     len: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { access::sift_f2s_pg_scope_spill_read(w, out_bytes, off, len, err) }
+    unsafe { access::sift_f2s_pg_scope_spill_read(w.cast(), out_bytes.cast(), off, len, err) }
 }
 pub(crate) unsafe fn spill_free(w: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { access::sift_f2s_pg_scope_spill_free(w, err) }
+    unsafe { access::sift_f2s_pg_scope_spill_free(w.cast(), err) }
 }
 
 pub(crate) unsafe fn sift_pg_colz_require(
@@ -490,7 +498,7 @@ pub(crate) unsafe fn sift_pg_spool_write_row<R>(
 ) -> SiftStatus {
     unsafe {
         access::sift_f2s_pg_spool_write(
-            spool,
+            spool.cast(),
             row.cast_mut().cast(),
             core::mem::size_of::<R>() as u64,
             err,
@@ -498,7 +506,7 @@ pub(crate) unsafe fn sift_pg_spool_write_row<R>(
     }
 }
 pub(crate) unsafe fn sift_pg_spool_rewind(spool: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { access::sift_f2s_pg_spool_rewind(spool, err) }
+    unsafe { access::sift_f2s_pg_spool_rewind(spool.cast(), err) }
 }
 pub(crate) unsafe fn sift_pg_spool_read_row<R>(
     spool: *mut c_void,
@@ -506,7 +514,12 @@ pub(crate) unsafe fn sift_pg_spool_read_row<R>(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        access::sift_f2s_pg_spool_read(spool, row.cast(), core::mem::size_of::<R>() as u64, err)
+        access::sift_f2s_pg_spool_read(
+            spool.cast(),
+            row.cast(),
+            core::mem::size_of::<R>() as u64,
+            err,
+        )
     }
 }
 pub(crate) struct SiftPgPartWriteOneArgs<'a0> {
@@ -539,10 +552,10 @@ pub(crate) unsafe fn sift_pg_part_write_one(
         access::sift_f2s_pg_xid_to_fxid(
             -1,
             rel.cast(),
-            data.cast_mut(),
-            fill.map_or(ptr::null_mut(), |g| g as usize as *mut c_void),
+            data.cast_mut().cast(),
+            fill.map_or(ptr::null_mut(), |g| (g as usize as *mut c_void).cast()),
             fill_arg,
-            desc_out,
+            desc_out.cast(),
             part_gen,
             u64::from(tag),
             u64::from(flags),
@@ -620,7 +633,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_set_read_page(
         )
     };
     if install_new {
-        *saved_rp = a_p1;
+        *saved_rp = a_p1.cast();
         *saved_mask = a_u2 as u8;
     }
     st

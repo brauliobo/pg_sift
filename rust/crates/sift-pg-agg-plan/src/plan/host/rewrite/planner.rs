@@ -6,7 +6,7 @@ use crate::plan::host::fields;
 use core::ffi::c_void;
 use core::ptr;
 
-pub(crate) fn query(a: *mut c_void) -> [u64; 4] {
+pub(crate) fn query(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let p = a.cast_const();
     let [cmd, ha, hsl, hw, hs, hdo, hmc, hrs] = [
         read::query_command_type(a),
@@ -31,11 +31,11 @@ pub(crate) fn query(a: *mut c_void) -> [u64; 4] {
     let [ct, rm, lopt, gd, cst, pm, hgr, rt] = [
         (read::query_cte_list(a)).cast::<c_void>(),
         (read::query_row_marks(a)).cast::<c_void>(),
-        read::query_limit_option(a) as usize as *mut c_void,
-        read::query_group_distinct(a) as usize as *mut c_void,
-        read::query_can_set_tag(a) as usize as *mut c_void,
+        (read::query_limit_option(a) as usize as *mut sift_abi::PgNode).cast(),
+        (read::query_group_distinct(a) as usize as *mut sift_abi::PgNode).cast(),
+        (read::query_can_set_tag(a) as usize as *mut sift_abi::PgNode).cast(),
         (read::query_rteperminfos(a)).cast::<c_void>(),
-        fd_get(p, FD_QUERY_HASGROUPRTE) as usize as *mut c_void,
+        (fd_get(p, FD_QUERY_HASGROUPRTE) as usize as *mut sift_abi::PgNode).cast(),
         (read::query_rtable(a)).cast::<c_void>(),
     ];
     let [jt, tl] = [
@@ -74,7 +74,7 @@ pub(crate) fn query(a: *mut c_void) -> [u64; 4] {
     ]
 }
 
-pub(crate) fn grouping(a: *mut c_void) -> [u64; 4] {
+pub(crate) fn grouping(a: *mut sift_abi::PgNode) -> [u64; 4] {
     [
         crate::plan::host::client::fd_get(a, fields::FD_QUERY_GROUPCLAUSE),
         crate::plan::host::client::fd_get(a, fields::FD_QUERY_GROUPINGSETS),
@@ -83,7 +83,7 @@ pub(crate) fn grouping(a: *mut c_void) -> [u64; 4] {
     ]
 }
 
-pub(crate) fn ordering(a: *mut c_void) -> [u64; 4] {
+pub(crate) fn ordering(a: *mut sift_abi::PgNode) -> [u64; 4] {
     [
         crate::plan::host::client::fd_get(a, fields::FD_QUERY_DISTINCTCLAUSE),
         crate::plan::host::client::fd_get(a, fields::FD_QUERY_SORTCLAUSE),
@@ -92,7 +92,7 @@ pub(crate) fn ordering(a: *mut c_void) -> [u64; 4] {
     ]
 }
 
-pub(crate) fn dependencies(a: *mut c_void) -> [u64; 4] {
+pub(crate) fn dependencies(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let p = a.cast_const();
     [
         crate::plan::host::client::fd_get(a, fields::FD_QUERY_CTELIST),
@@ -102,7 +102,7 @@ pub(crate) fn dependencies(a: *mut c_void) -> [u64; 4] {
     ]
 }
 
-pub(crate) fn statement(a: *mut c_void) -> [u64; 4] {
+pub(crate) fn statement(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let [qs, loc, len] = [
         read::query_query_source(a),
         read::query_stmt_location(a),
@@ -111,7 +111,7 @@ pub(crate) fn statement(a: *mut c_void) -> [u64; 4] {
     [qs, loc, len, 0]
 }
 
-pub(crate) fn rte(a: *mut c_void) -> [u64; 4] {
+pub(crate) fn rte(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let [rk_raw, rkd, inh, lat, sb, sr, ts, sq] = [
         read::rte_kind(a),
         read::rte_relkind(a),
@@ -155,7 +155,7 @@ pub(crate) fn rte(a: *mut c_void) -> [u64; 4] {
     [flags, rid, clvl, pi]
 }
 
-pub(crate) fn rte_source(a: *mut c_void) -> [u64; 4] {
+pub(crate) fn rte_source(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let [sq, cn, al, vl] = [
         read::rte_subquery(a).cast::<c_void>(),
         read::rte_ctename(a),
@@ -163,7 +163,7 @@ pub(crate) fn rte_source(a: *mut c_void) -> [u64; 4] {
         read::rte_values_lists(a).cast::<c_void>(),
     ];
     let an = if !al.is_null() {
-        fd_get(al, FD_ALIAS_ALIASNAME)
+        fd_get(al.cast_const().cast(), FD_ALIAS_ALIASNAME)
     } else {
         0
     };
@@ -175,7 +175,7 @@ pub(crate) fn rte_source(a: *mut c_void) -> [u64; 4] {
     ]
 }
 
-pub(crate) fn rte_join(a: *mut c_void) -> [u64; 4] {
+pub(crate) fn rte_join(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let p = a.cast_const();
     let [jav, fns, ge, jt] = [
         crate::plan::host::client::fd_get(a, fields::FD_RANGETBLENTRY_JOINALIASVARS),
@@ -186,21 +186,21 @@ pub(crate) fn rte_join(a: *mut c_void) -> [u64; 4] {
     [jav, fns, ge, pl_jc(jt)]
 }
 
-pub(crate) fn rte_columns(a: *mut c_void) -> [*mut c_void; 4] {
+pub(crate) fn rte_columns(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
     [
-        read::rte_coltypes(a).cast::<c_void>(),
-        read::rte_coltypmods(a).cast::<c_void>(),
-        read::rte_colcollations(a).cast::<c_void>(),
-        read::rte_eref(a),
+        read::rte_coltypes(a).cast::<c_void>().cast(),
+        read::rte_coltypmods(a).cast::<c_void>().cast(),
+        read::rte_colcollations(a).cast::<c_void>().cast(),
+        read::rte_eref(a).cast(),
     ]
 }
 
-pub(crate) fn rte_alias(a: *mut c_void) -> [u64; 4] {
+pub(crate) fn rte_alias(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let [jmc, al, jlc, er] = [
-        read::rte_joinmergedcols(a) as usize as *mut c_void,
-        read::rte_alias(a),
-        read::rte_joinleftcols(a).cast::<c_void>(),
-        read::rte_eref(a),
+        read::rte_joinmergedcols(a) as usize as *mut sift_abi::PgNode,
+        read::rte_alias(a).cast(),
+        read::rte_joinleftcols(a).cast::<c_void>().cast(),
+        read::rte_eref(a).cast(),
     ];
     let ecn = if !er.is_null() {
         fd_get(er, FD_ALIAS_COLNAMES)
@@ -331,16 +331,16 @@ pub(crate) fn relation(node: *const sift_pg_sys::RelOptInfo) -> [u64; 4] {
     ]
 }
 
-pub(crate) fn relation_paths(a: *mut c_void) -> [*mut c_void; 4] {
+pub(crate) fn relation_paths(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
     [
-        (read::relopt_indexlist(a)).cast::<c_void>(),
-        (read::relopt_joininfo(a)).cast::<c_void>(),
-        (read::relopt_pathlist(a)).cast::<c_void>(),
-        read::relopt_cheapest_total_path(a),
+        (read::relopt_indexlist(a)).cast::<c_void>().cast(),
+        (read::relopt_joininfo(a)).cast::<c_void>().cast(),
+        (read::relopt_pathlist(a)).cast::<c_void>().cast(),
+        read::relopt_cheapest_total_path(a).cast(),
     ]
 }
 
-pub(crate) fn relation_target(a: *mut c_void) -> [u64; 4] {
+pub(crate) fn relation_target(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let [rt, ts, pg] = [
         crate::plan::host::client::fd_get(a, fields::FD_RELOPTINFO_RELTARGET),
         read::relopt_reltablespace(a),
@@ -354,7 +354,7 @@ pub(crate) fn relation_target(a: *mut c_void) -> [u64; 4] {
     [rt, ex, (w & 0xFFFF_FFFF) | (ts << 32), pg]
 }
 
-pub(crate) fn relation_cost(a: *mut c_void) -> [u64; 4] {
+pub(crate) fn relation_cost(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let [rw, tp, rt] = [
         read::relopt_rows(a),
         read::relopt_tuples(a),
@@ -384,17 +384,17 @@ pub(crate) fn partitions(node: *const sift_pg_sys::RelOptInfo) -> [u64; 4] {
     )
 }
 
-pub(crate) fn lateral_relations(a: *mut c_void) -> [*mut c_void; 4] {
+pub(crate) fn lateral_relations(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
     let p = a.cast_const();
     let [lr, tpr] = [
         read::relopt_lateral_relids(a),
         read::relopt_top_parent_relids(a),
     ];
     [
-        lr,
-        tpr,
+        lr.cast(),
+        tpr.cast(),
         inspect::part_count(p.cast_mut()),
-        ptr::null_mut::<c_void>(),
+        ptr::null_mut::<sift_abi::PgNode>().cast(),
     ]
 }
 
@@ -487,32 +487,32 @@ pub(crate) fn path_target(node: *const sift_pg_sys::PathTarget) -> [u64; 4] {
     [ex, w & 0xFFFF_FFFF, 0, 0]
 }
 
-pub(crate) fn simple_rel(root: *mut c_void, index: u64) -> *mut c_void {
+pub(crate) fn simple_rel(root: *mut sift_abi::PgNode, index: u64) -> *mut sift_abi::PgNode {
     inspect::simple_rel(root, index as i64)
 }
 
-pub(crate) fn append_rel(root: *mut c_void, index: u64) -> *mut c_void {
+pub(crate) fn append_rel(root: *mut sift_abi::PgNode, index: u64) -> *mut sift_abi::PgNode {
     inspect::append_rel(root, index)
 }
 
-pub(crate) fn upper_target(root: *mut c_void, index: u64) -> u64 {
+pub(crate) fn upper_target(root: *mut sift_abi::PgNode, index: u64) -> u64 {
     inspect::upper_target(root, index)
 }
 
-pub(crate) fn partition_rel(root: *mut c_void, index: u64) -> *mut c_void {
+pub(crate) fn partition_rel(root: *mut sift_abi::PgNode, index: u64) -> *mut sift_abi::PgNode {
     inspect::partition_rel(root, index)
 }
 
-pub(crate) fn source_at(root: *mut c_void, index: u64) -> *mut c_void {
+pub(crate) fn source_at(root: *mut sift_abi::PgNode, index: u64) -> *mut sift_abi::PgNode {
     inspect::source(root, index as i64)
 }
 
-pub(crate) fn partition_key(root: *mut c_void, index: u64) -> [u64; 4] {
+pub(crate) fn partition_key(root: *mut sift_abi::PgNode, index: u64) -> [u64; 4] {
     let key = inspect::part_key(root, index as i64);
     [key.exprs, key.family, key.collation, 0]
 }
 
-pub(crate) fn attribute(root: *mut c_void, index: u64) -> u64 {
+pub(crate) fn attribute(root: *mut sift_abi::PgNode, index: u64) -> u64 {
     let attr = inspect::relation_attr(root, index as i64);
     attr.ty | ((attr.typmod & 0xFFFF_FFFF) << 32)
 }

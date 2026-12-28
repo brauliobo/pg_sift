@@ -46,11 +46,11 @@ impl Drop for BulkDelGuard {
     }
 }
 pub(super) unsafe fn wr_ambulkdelete_rs(
-    info: *mut c_void,
-    stats_in: *mut c_void,
+    info: *mut sift_abi::handles::IndexVacuumInfo,
+    stats_in: *mut sift_abi::handles::IndexBulkDeleteResult,
     callback: *const c_void,
     callback_state: *mut c_void,
-    res_out: *mut *mut c_void,
+    res_out: *mut *mut sift_abi::handles::IndexBulkDeleteResult,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut irel = ptr::null_mut();
@@ -81,7 +81,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 .cast()
         };
         let mut guard = BulkDelGuard {
-            irel,
+            irel: irel.cast(),
             heaprel: heaprel.cast(),
             ctx_buf,
             tr_buf,
@@ -134,7 +134,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
         wr_probe_index_parts_rs(
             irel.cast(),
             heaprel.cast(),
-            stats,
+            stats.cast(),
             if custom { ptr::null() } else { callback },
             callback_state,
             report_progress,
@@ -173,7 +173,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                     );
                 }
                 if origin != 0 && own_trig != 0 {
-                    sift_pg_col::track::swap::sift_rs_col_hear_defer_swap(origin, irel)?;
+                    sift_pg_col::track::swap::sift_rs_col_hear_defer_swap(origin, irel.cast())?;
                 }
                 let jrnl_on =
                     crate::f2::storage::root::journal::identity::peek_bound_att(irel.cast())? != 0;
@@ -217,43 +217,10 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
         Ok(())
     }
 }
-unsafe extern "C" {
-    fn f2e_bulk_end(
-        rel: *mut sift_abi::HostRel,
-        heap: *mut sift_abi::HostRel,
-        ctx: *mut c_void,
-        trace: *mut c_void,
-        replaced: bool,
-        custom: bool,
-        progress: bool,
-        success: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_bulk_release(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> SiftStatus;
-    fn f2e_bulk_validate(
-        rel: *mut sift_abi::HostRel,
-        replaced: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_bulk_witness(
-        rel: *mut sift_abi::HostRel,
-        heap: *mut sift_abi::HostRel,
-        hearing: *mut bool,
-        valid: *mut bool,
-        trigger: *mut u32,
-        witness: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_bulk_begin(
-        info: *mut c_void,
-        irel: *mut *mut c_void,
-        heaprel: *mut *mut c_void,
-        ctx: *mut *mut c_void,
-        trace: *mut *mut c_void,
-        report_progress: *mut bool,
-        custom: *mut bool,
-        track_on: *mut bool,
-        origin: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_status! {
+    fn f2e_bulk_end(rel: *mut sift_abi::HostRel, heap: *mut sift_abi::HostRel, ctx: *mut c_void, trace: *mut c_void, replaced: bool, custom: bool, progress: bool, success: bool);
+    fn f2e_bulk_release(rel: *mut sift_abi::HostRel);
+    fn f2e_bulk_validate(rel: *mut sift_abi::HostRel, replaced: *mut bool);
+    fn f2e_bulk_witness(rel: *mut sift_abi::HostRel, heap: *mut sift_abi::HostRel, hearing: *mut bool, valid: *mut bool, trigger: *mut u32, witness: *mut u32);
+    fn f2e_bulk_begin(info: *mut sift_abi::handles::IndexVacuumInfo, irel: *mut *mut sift_abi::HostRel, heaprel: *mut *mut sift_abi::HostRel, ctx: *mut *mut c_void, trace: *mut *mut c_void, report_progress: *mut bool, custom: *mut bool, track_on: *mut bool, origin: *mut u32);
 }

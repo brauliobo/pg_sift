@@ -95,12 +95,12 @@ use crate::store_run::zone::{
 #[derive(Debug)]
 pub struct SiftStoreParOpsC {
     pub begin: unsafe extern "C" fn(
-        *const c_void,
+        *const sift_abi::handles::SiftAggSpec,
         *mut HostRel,
         *mut HostRel,
         *const c_void,
         c_int,
-        *const c_void,
+        *const sift_abi::PgList,
         *mut sift_abi::HostSnap,
         *mut c_void,
         *mut c_void,
@@ -108,13 +108,25 @@ pub struct SiftStoreParOpsC {
         *const c_void,
         *mut c_void,
     ) -> *mut c_void,
-    pub plan: unsafe extern "C" fn(*mut c_void, *const c_void, *mut SiftParPlanC),
-    pub morsel_begin: unsafe extern "C" fn(*mut c_void, *const u64, u32),
-    pub morsel: unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void, u32, u32),
-    pub unmatched: unsafe extern "C" fn(*mut c_void),
-    pub end: unsafe extern "C" fn(*mut c_void),
+    pub plan:
+        unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan, *const c_void, *mut SiftParPlanC),
+    pub morsel_begin: unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan, *const u64, u32),
+    pub morsel: unsafe extern "C" fn(
+        *mut sift_abi::handles::SiftAggScan,
+        *mut c_void,
+        *const c_void,
+        u32,
+        u32,
+    ),
+    pub unmatched: unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan),
+    pub end: unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan),
     pub zones: Option<
-        unsafe extern "C" fn(*mut c_void, *const SiftParPlanC, i16, *mut SiftUnitZoneC) -> bool,
+        unsafe extern "C" fn(
+            *mut sift_abi::handles::SiftAggScan,
+            *const SiftParPlanC,
+            i16,
+            *mut SiftUnitZoneC,
+        ) -> bool,
     >,
     pub source_plan: Option<unsafe extern "C" fn(*mut c_void, *const c_void, *mut SiftParPlanC)>,
     pub plan_window: Option<unsafe extern "C" fn() -> usize>,
@@ -156,12 +168,16 @@ pub struct SiftZoneOpsC {
         *mut HostMemCtx,
     ) -> *mut c_void,
     pub bind_quals: unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut sift_abi::PgExprContext),
-    pub quals_keys: unsafe extern "C" fn(*const c_void, *mut *mut c_void, *mut c_int) -> bool,
-    pub scan_table: unsafe extern "C" fn(
+    pub quals_keys: unsafe extern "C" fn(
         *const c_void,
+        *mut *mut sift_abi::handles::ScanKeyData,
+        *mut c_int,
+    ) -> bool,
+    pub scan_table: unsafe extern "C" fn(
+        *const sift_abi::handles::SiftAggSpec,
         *mut c_void,
         *mut HostRel,
-        *const c_void,
+        *const sift_abi::PgList,
         *mut sift_abi::HostSnap,
         *const u64,
         c_int,
@@ -171,7 +187,7 @@ pub struct SiftZoneOpsC {
         *mut c_void,
     ),
     pub scan_run: unsafe extern "C" fn(
-        *const c_void,
+        *const sift_abi::handles::SiftAggSpec,
         *mut c_void,
         *mut HostRel,
         *mut HostRel,

@@ -14,8 +14,9 @@ use crate::f2::storage::lookup::deps_writer::{
 };
 use crate::f2::storage::lookup::raw_remap::CDerivedLookupKey;
 use crate::guard::opt_slice;
-use crate::host::{SiftColIn, SiftDictEnc};
-use crate::host::{sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_map_key_hash};
+use crate::host::{
+    SiftColIn, SiftDictEnc, sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_map_key_hash,
+};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
@@ -96,8 +97,8 @@ pub(super) unsafe fn remember_ref(
         let ded = &mut *(*refs).deduper;
         let added = ded.record(
             fk,
-            opt_c(key.p[1], key.len[1]),
-            opt_c(key.p[2], key.len[2]),
+            opt_c(key.keys[0], key.lengths[0]),
+            opt_c(key.keys[1], key.lengths[1]),
             opt_s(o0),
             opt_s(o1),
             used,
@@ -115,15 +116,15 @@ pub(super) unsafe fn remember_ref(
             fk,
             g,
         );
-        if !key.p[0].is_null() {
+        if !key.attribute.is_null() {
             let mh = sift_map_key_hash(
                 (*b).spec_sig,
-                key.p[0],
-                key.len[0],
-                key.p[1],
-                key.len[1],
-                key.p[2],
-                key.len[2],
+                key.attribute,
+                key.attribute_len,
+                key.keys[0],
+                key.lengths[0],
+                key.keys[1],
+                key.lengths[1],
             );
             sift_gran_deps_add_map(&raw mut (*refs).deps, mh as i64);
             sift_rdep_add_composite(SiftRdepAddCompositeArgs {
@@ -131,12 +132,12 @@ pub(super) unsafe fn remember_ref(
                 domain: SIFT_RDEP_DOMAIN_LOOKUP_MAP,
                 binding_id: (*b).spec64,
                 key_hash: mh,
-                p0: key.p[0],
-                len0: key.len[0],
-                p1: key.p[1],
-                len1: key.len[1],
-                p2: key.p[2],
-                len2: key.len[2],
+                p0: key.attribute,
+                len0: key.attribute_len,
+                p1: key.keys[0],
+                len1: key.lengths[0],
+                p2: key.keys[1],
+                len2: key.lengths[1],
                 slice_id: g,
             });
         }
@@ -226,14 +227,10 @@ pub(super) unsafe fn derive_granule(
                 return false;
             }
             for e in (row_lo - base)..(row_hi - base) {
-                let mut key = CDerivedLookupKey {
-                    p: [ptr::null(); 3],
-                    len: [0; 3],
-                    _pad: 0,
-                };
+                let mut key = CDerivedLookupKey::default();
                 if !attr.is_null() {
-                    key.p[0] = attr.add(1).cast::<c_char>();
-                    key.len[0] = (*attr).len;
+                    key.attribute = attr.add(1).cast::<c_char>();
+                    key.attribute_len = (*attr).len;
                 }
                 for i in 0..2 {
                     if meta.raw[i] < 0 {
@@ -249,27 +246,19 @@ pub(super) unsafe fn derive_granule(
                         &*cols.add(rl),
                         rdict,
                         e,
-                        &mut key.p[i + 1],
-                        &mut key.len[i + 1],
+                        &mut key.keys[i],
+                        &mut key.lengths[i],
                     );
                 }
                 let mut scratch = CDerivedLookupEntry::default();
                 let mut entry: *mut CDerivedLookupEntry = ptr::null_mut();
-                if !key.p[0].is_null()
-                    && !key.p[1].is_null()
-                    && (!meta.has_key1 || !key.p[2].is_null())
-                {
-                    entry = sift_derived_cache_probe(c, &key, &raw mut scratch);
+                if !key.attribute.is_null() && key.has_keys(meta.has_key1) {
+                    entry = sift_derived_cache_probe(c, &key, &mut scratch);
                 }
                 if !entry.is_null() && (*entry).invalid {
                     return false;
                 }
-                if (*refs).complete
-                    && !bypass
-                    && !fk_null
-                    && !key.p[1].is_null()
-                    && (!meta.has_key1 || !key.p[2].is_null())
-                {
+                if (*refs).complete && !bypass && !fk_null && key.has_keys(meta.has_key1) {
                     remember_ref(b, g, refs, *(*fk).i.add(row), &key, entry);
                 }
                 if !bypass && !entry.is_null() && entry != (&raw mut scratch) {
@@ -297,7 +286,7 @@ pub(super) unsafe fn derive_granule(
                 }
                 for i in 0..n_out {
                     let (p, len) = if bypass {
-                        (key.p[i + 1], key.len[i + 1])
+                        (key.keys[i], key.lengths[i])
                     } else if !entry.is_null() && !(*entry).out[i].is_null() {
                         let o = (*entry).out[i];
                         (o.add(1).cast::<c_char>(), (*o).len)

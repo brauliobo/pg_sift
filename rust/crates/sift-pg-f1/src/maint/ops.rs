@@ -357,7 +357,7 @@ pub unsafe fn sift_rs_maint_net_refresh(index: *mut HostRel) -> Result<(), SiftE
             sift_cpg_mnt_net_write_cb,
         );
         let _ = host_mcxt_delete(scx);
-        crate::col::pg_prim::sift_cpg_dir_free(snap);
+        crate::col::pg_prim::sift_cpg_dir_free(snap.cast());
         res
     }
 }

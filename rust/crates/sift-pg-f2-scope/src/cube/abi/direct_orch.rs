@@ -2,11 +2,11 @@ use super::{
     SIFT_MPOST_PART_COARSE, SiftBuildViewC, SiftEntityMonthAccC, SiftMpostWriterC,
     SiftRefreshJobSnapC, SiftScopeCubeAccC, SiftScopeGranHeadC, SiftScopeGranMaskC,
     SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC, SiftScopePartMapEntryC, SiftScopePoolC,
-    SiftScopeSectionC, SiftScopeWriteC, StringInfoDataC, sift_f2a_bld_view,
-    sift_f2a_buffile_close_slot, sift_f2a_buffile_close_unwind_slot, sift_f2a_bytes_view,
+    SiftScopeSectionC, SiftScopeWriteC, StringInfoDataC, sift_f2a_bld_view, sift_f2a_bytes_view,
     sift_f2a_pcw_pools_fields, sift_f2a_rjob_get, sift_f2a_scpool_read_fn,
     sift_f2a_scpool_write_cb_fn,
 };
+use crate::f2::cube::abi::pg::{cube, cube_reads};
 use crate::f2::cube::wire::WireCurC;
 use crate::f2::cube::{palloc, pfree, set_err};
 use core::ffi::{c_char, c_void};
@@ -32,11 +32,11 @@ pub(crate) struct F2aCompactRsrcHolderC {
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_bld_source_active_part_id(
-    b: &crate::cube::abi::RustScopeBuild,
+    b: *const crate::cube::abi::RustScopeBuild,
     has_write_owners_out: &mut bool,
 ) -> u64 {
     unsafe {
-        let src = b.spec.source;
+        let src = (*b).spec.source;
         let has_wo = !src.is_null() && !(*src).write_owners.is_null();
         *has_write_owners_out = has_wo;
         if has_wo { (*src).active_part_id } else { 0 }
@@ -46,7 +46,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild_spec_init(
     job_v: *mut crate::cube::abi::RustRefreshJob,
     slice_base: u32,
     scratch_out: &mut SiftScopeWriteC,
-    bs_buf: *mut c_void,
+    bs_buf: *mut super::SiftScopeBuildSpecC,
     _bs_buf_len: usize,
     use_scratch_out: &mut bool,
     out_write_ptr: &mut *mut SiftScopeWriteC,
@@ -54,7 +54,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild_spec_init(
     unsafe {
         let j = &*job_v;
         let old = &*j.old;
-        let bs = &mut *bs_buf.cast::<super::SiftScopeBuildSpecC>();
+        let bs = &mut *bs_buf;
         *bs = j.spec;
         bs.slice_base = slice_base;
         bs.flags |= old.hdr.flags & super::SIFT_SMETA_L1_MEAS_ONLY;
@@ -86,11 +86,12 @@ pub(crate) unsafe fn sift_f2a_rjob_add_sub_granules(stats: *mut HostScopeBuildSt
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_compact_check_defer(
-    sp: &crate::cube::abi::SiftScopeBuildSpecC,
+    spec_v: *const crate::cube::abi::SiftScopeBuildSpecC,
     stats: *mut HostScopeBuildStats,
     reason: *const c_char,
 ) -> bool {
     unsafe {
+        let sp = &*spec_v;
         if sp.defer_rebuild.is_null() {
             return false;
         }
@@ -99,25 +100,24 @@ pub(crate) unsafe fn sift_f2a_compact_check_defer(
             *sp.defer_rebuild_reason = reason;
         }
         if !stats.is_null() {
-            let mut a = super::SiftF2aPgArgs::new(&[12], &[stats.cast(), reason.cast_mut().cast()]);
-            super::f2a_q(6, &mut a);
+            cube_reads::sift_pg_cube_read_rebuild_reason(stats.cast(), reason.cast_mut().cast());
         }
         true
     }
 }
-pub(crate) struct SiftF2aCompactSetupSpecArgs<'a0, 'a1, 'a2> {
+pub(crate) struct SiftF2aCompactSetupSpecArgs {
     pub(crate) old: *const SiftScopeMetaC,
-    pub(crate) spec_v: &'a0 crate::cube::abi::SiftScopeBuildSpecC,
+    pub(crate) spec_v: *const crate::cube::abi::SiftScopeBuildSpecC,
     pub(crate) pm: *mut SiftScopePairMapC,
     pub(crate) src_v: *const crate::cube::abi::SiftScopeGranSourceC,
     pub(crate) runs: *const F2aRemapRunC,
     pub(crate) nruns: u32,
-    pub(crate) bs_buf: *mut c_void,
+    pub(crate) bs_buf: *mut super::SiftScopeBuildSpecC,
     pub(crate) _bs_buf_len: usize,
     pub(crate) rsrc_buf: *mut F2aCompactRsrcHolderC,
     pub(crate) _rsrc_buf_len: usize,
-    pub(crate) mat_out: &'a1 mut *mut SiftScopePairMapC,
-    pub(crate) err: &'a2 mut SiftErrBuf,
+    pub(crate) mat_out: *mut *mut SiftScopePairMapC,
+    pub(crate) err: *mut SiftErrBuf,
 }
 pub(crate) unsafe fn sift_f2a_compact_setup_spec(
     SiftF2aCompactSetupSpecArgs {
@@ -133,11 +133,12 @@ pub(crate) unsafe fn sift_f2a_compact_setup_spec(
         _rsrc_buf_len,
         mat_out,
         err,
-    }: SiftF2aCompactSetupSpecArgs<'_, '_, '_>,
+    }: SiftF2aCompactSetupSpecArgs,
 ) -> SiftStatus {
     unsafe {
-        let (sp, src) = (spec_v, &*src_v);
-        let bs = &mut *bs_buf.cast::<super::SiftScopeBuildSpecC>();
+        let sp = &*spec_v;
+        let src = &*src_v;
+        let bs = &mut *bs_buf;
         let h = &mut *rsrc_buf;
         *bs = *sp;
         bs.flags |= (*old).hdr.flags
@@ -184,10 +185,10 @@ pub(crate) unsafe fn sift_f2a_compact_setup_spec(
             },
         };
         *mat_out = ptr::null_mut();
-        let mut a = super::SiftF2aPgArgs::new(&[8], &[(*pm).probe]);
-        let st = super::f2a_op(7, &mut a, err);
+        let mut a_ptr1: *mut u8 = core::ptr::null_mut();
+        let st = cube::sift_pg_cube_materialize((*pm).probe.cast(), (&raw mut a_ptr1).cast(), err);
         if st == SiftStatus::Ok {
-            *mat_out = a.p[1].cast();
+            *mat_out = a_ptr1.cast();
         }
         st
     }
@@ -197,13 +198,14 @@ pub(crate) unsafe fn sift_f2a_compact_note_rebuild(
     stats: *mut HostScopeBuildStats,
     reason: *const c_char,
 ) {
-    let mut a = super::SiftF2aPgArgs::new(&[9], &[stats.cast(), reason.cast_mut().cast()]);
-    super::f2a_q(6, &mut a);
+    unsafe {
+        cube_reads::sift_pg_cube_read_internal_rebuild(stats.cast(), reason.cast_mut().cast())
+    };
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_rdep_begin(
     max_bytes: u64,
-    handle_out: &mut *mut c_void,
+    handle_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -219,14 +221,14 @@ pub(crate) unsafe fn sift_f2a_rdep_begin(
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_rdep_add(
-    handle: *mut c_void,
+    handle: *mut crate::shared::SiftRdepBuilder,
     member: i64,
     part_idx: u32,
     overflow_out: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let rb = handle.cast::<crate::shared::SiftRdepBuilder>();
+        let rb = handle;
         crate::host::sift_rdep_add_i64(
             rb,
             sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER,
@@ -240,14 +242,14 @@ pub(crate) unsafe fn sift_f2a_rdep_add(
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_rdep_finish(
-    handle: *mut c_void,
+    handle: *mut crate::shared::SiftRdepBuilder,
     nparts: u32,
-    out_buf: &mut *mut c_void,
-    out_len: &mut u64,
+    out_buf: *mut *mut c_void,
+    out_len: *mut u64,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let rb = handle.cast::<crate::shared::SiftRdepBuilder>();
+        let rb = handle;
         let mut len = 0u64;
         let mut out = if nparts > 0 {
             crate::host::sift_rdep_builder_finish(rb, nparts, &mut len)
@@ -261,7 +263,7 @@ pub(crate) unsafe fn sift_f2a_rdep_finish(
             len = 0;
             out = ptr::null_mut();
         }
-        *out_buf = out;
+        *out_buf = out.cast();
         *out_len = len;
     }
     SiftStatus::Ok
@@ -269,18 +271,10 @@ pub(crate) unsafe fn sift_f2a_rdep_finish(
 #[inline]
 pub(crate) unsafe fn sift_f2a_em_close_parts(
     a: *mut SiftEntityMonthAccC,
-    close_file_fn: *const c_void,
+    close_slot: unsafe extern "C" fn(*mut *mut sift_abi::HostBufFile),
 ) {
     unsafe {
-        let unwind = close_file_fn == sift_f2a_buffile_close_unwind_slot as *const c_void;
-        let close_slot = |fp: *mut *mut c_void| {
-            if unwind {
-                sift_f2a_buffile_close_unwind_slot(fp);
-            } else {
-                sift_f2a_buffile_close_slot(fp);
-            }
-        };
-        let ar = &mut *a;
+        let ar = { &mut *a };
         if ar.parted {
             let np = (ar.nparts as usize).min(ar.parts.len());
             for p in 0..np {
@@ -290,7 +284,7 @@ pub(crate) unsafe fn sift_f2a_em_close_parts(
         }
         if !ar.pend.is_null() {
             for i in 0..ar.npend as usize {
-                close_slot(ptr::addr_of_mut!((*ar.pend.add(i)).f));
+                close_slot({ ptr::addr_of_mut!((*ar.pend.add(i)).f) });
             }
         }
         ar.npend = 0;
@@ -299,32 +293,36 @@ pub(crate) unsafe fn sift_f2a_em_close_parts(
 #[inline]
 pub(crate) unsafe fn sift_f2a_merge_job_em_metas(
     job: *const SiftScopeMergeJobC,
-    nsrc: &mut u32,
-    metas_out: &mut *const *const SiftScopeMetaC,
-    err: &mut SiftErrBuf,
+    nsrc: *mut u32,
+    metas_out: *mut *const *const SiftScopeMetaC,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let jr = &*job;
+        let jr = { &*job };
         let n = jr.nsrc as usize;
         let bytes = n.max(1) * core::mem::size_of::<*const SiftScopeMetaC>();
-        let arr = palloc(bytes, false).cast::<*const SiftScopeMetaC>();
+        let arr = { palloc(bytes, false) }.cast::<*const SiftScopeMetaC>();
         if arr.is_null() {
             return set_err(err, SiftStatus::ErrOom, "palloc failed");
         }
         for i in 0..n {
-            *arr.add(i) = (*jr.src.add(i)).meta;
+            {
+                *arr.add(i) = (*jr.src.add(i)).meta
+            };
         }
-        *nsrc = jr.nsrc;
-        *metas_out = arr.cast_const();
+        {
+            *nsrc = jr.nsrc;
+            *metas_out = arr.cast_const();
+        }
         SiftStatus::Ok
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_pcw_pools_close(p: *mut c_void, _err: &mut SiftErrBuf) -> SiftStatus {
-    let mut blob_pool: *mut c_void = ptr::null_mut();
-    let mut dir_pool: *mut c_void = ptr::null_mut();
-    let mut entry_sort: *mut c_void = ptr::null_mut();
-    let mut sort_budget: *mut c_void = ptr::null_mut();
+pub(crate) unsafe fn sift_f2a_pcw_pools_close(p: *mut c_void, _err: *mut SiftErrBuf) -> SiftStatus {
+    let mut blob_pool = core::ptr::null_mut();
+    let mut dir_pool = core::ptr::null_mut();
+    let mut entry_sort = core::ptr::null_mut();
+    let mut sort_budget = core::ptr::null_mut();
     unsafe {
         sift_f2a_pcw_pools_fields(
             p.cast(),
@@ -339,15 +337,16 @@ pub(crate) unsafe fn sift_f2a_pcw_pools_close(p: *mut c_void, _err: &mut SiftErr
     SiftStatus::Ok
 }
 #[inline]
-pub(crate) fn get_bld_view(b: &mut crate::cube::abi::RustScopeBuild) -> SiftBuildViewC {
+pub(crate) unsafe fn get_bld_view(b: *mut crate::cube::abi::RustScopeBuild) -> SiftBuildViewC {
     let mut v = SiftBuildViewC::default();
-
-    sift_f2a_bld_view(&mut *b, &mut v);
-    v
+    unsafe {
+        sift_f2a_bld_view(b, &raw mut v);
+        v
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_sbld_preagg_prepare_part(
-    b: &mut crate::cube::abi::RustScopeBuild,
+    b: *mut crate::cube::abi::RustScopeBuild,
     caller_cx: *mut HostMemCtx,
     base_gidx: u32,
 ) {
@@ -357,7 +356,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_prepare_part(
         *v.in_granule = true;
         let cur_pid = if *v.has_part_ids {
             let mut has_wo = false;
-            let active_pid = sift_f2a_bld_source_active_part_id(&*b, &mut has_wo);
+            let active_pid = sift_f2a_bld_source_active_part_id(b, &mut has_wo);
             if has_wo {
                 active_pid
             } else {
@@ -385,7 +384,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_em_add(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let v = get_bld_view(&mut *b);
+        let v = get_bld_view(b);
         crate::f2::cube::ent_month::finish::sift_rs_f2a_em_add_cube(
             *v.em_ptr, member, month_id, 0, cube, err,
         )
@@ -393,7 +392,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_em_add(
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_sbld_preagg_mpost_note(
-    b: &mut crate::cube::abi::RustScopeBuild,
+    b: *mut crate::cube::abi::RustScopeBuild,
     gidx: u32,
     head: *const SiftScopeGranHeadC,
     err: *mut SiftErrBuf,
@@ -441,7 +440,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_finish_part(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let v = get_bld_view(&mut *b);
+        let v = get_bld_view(b);
         if commit_stats {
             *v.stats_core += u64::from(ngranules);
             *v.stats_core.add(4) += 1;
@@ -571,15 +570,15 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         SiftStatus::Ok
     }
 }
-pub(crate) struct SiftF2aRefreshCompactRebuildArgs<'a1> {
+pub(crate) struct SiftF2aRefreshCompactRebuildArgs {
     pub(crate) nparts: u32,
     pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
     pub(crate) out: *mut StringInfoDataC,
     pub(crate) stats: *mut HostScopeBuildStats,
     pub(crate) reason: *const c_char,
-    pub(crate) err: &'a1 mut SiftErrBuf,
+    pub(crate) err: *mut SiftErrBuf,
 }
-impl<'a1> SiftF2aRefreshCompactRebuildArgs<'a1> {
+impl SiftF2aRefreshCompactRebuildArgs {
     #[inline(always)]
     pub(crate) fn new(
         nparts: u32,
@@ -587,7 +586,7 @@ impl<'a1> SiftF2aRefreshCompactRebuildArgs<'a1> {
         out: *mut StringInfoDataC,
         stats: *mut HostScopeBuildStats,
         reason: *const c_char,
-        err: &'a1 mut SiftErrBuf,
+        err: *mut SiftErrBuf,
     ) -> Self {
         Self {
             nparts,
@@ -599,10 +598,9 @@ impl<'a1> SiftF2aRefreshCompactRebuildArgs<'a1> {
         }
     }
 }
-
 pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
     old: *const SiftScopeMetaC,
-    spec: &crate::cube::abi::SiftScopeBuildSpecC,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,
@@ -614,7 +612,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
         stats,
         reason,
         err,
-    }: SiftF2aRefreshCompactRebuildArgs<'_>,
+    }: SiftF2aRefreshCompactRebuildArgs,
 ) -> SiftStatus {
     unsafe {
         if sift_f2a_compact_check_defer(spec, stats, reason) {
@@ -622,7 +620,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
         }
         let mut runs = Vec::with_capacity(nparts as usize);
         let mut cur = 0u32;
-        for &pe in sift_pg_base::guard::opt_slice(parts, nparts as usize) {
+        for &pe in { sift_pg_base::guard::opt_slice(parts, nparts as usize) } {
             if pe.part_gen == 0 {
                 continue;
             }
@@ -636,32 +634,36 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
         let mut bs_buf = [0u64; 512];
         let mut rsrc_buf = [0u64; 32];
         let mut mat = ptr::null_mut();
-        crate::try_status!(sift_f2a_compact_setup_spec(SiftF2aCompactSetupSpecArgs {
-            old,
-            spec_v: spec,
-            pm,
-            src_v: src,
-            runs: runs.as_ptr(),
-            nruns: runs.len() as u32,
-            bs_buf: bs_buf.as_mut_ptr().cast(),
-            _bs_buf_len: core::mem::size_of_val(&bs_buf),
-            rsrc_buf: rsrc_buf.as_mut_ptr().cast(),
-            _rsrc_buf_len: core::mem::size_of_val(&rsrc_buf),
-            mat_out: &mut mat,
-            err
-        }));
+        crate::try_status!({
+            sift_f2a_compact_setup_spec(SiftF2aCompactSetupSpecArgs {
+                old,
+                spec_v: spec,
+                pm,
+                src_v: src,
+                runs: runs.as_ptr(),
+                nruns: runs.len() as u32,
+                bs_buf: bs_buf.as_mut_ptr().cast(),
+                _bs_buf_len: core::mem::size_of_val(&bs_buf),
+                rsrc_buf: rsrc_buf.as_mut_ptr().cast(),
+                _rsrc_buf_len: core::mem::size_of_val(&rsrc_buf),
+                mat_out: &mut mat,
+                err,
+            })
+        });
         let use_pm = if mat.is_null() { pm } else { mat };
         let mut b = ptr::null_mut();
-        crate::try_status!(crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
-            bs_buf.as_ptr().cast(),
-            use_pm,
-            &mut b,
-            err,
-        ));
-        crate::try_status!(crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(
-            &mut *b, old, err
-        ));
-        for (i, &pe) in sift_pg_base::guard::opt_slice(parts, nparts as usize)
+        crate::try_status!({
+            crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
+                bs_buf.as_ptr().cast(),
+                use_pm,
+                &mut b,
+                err,
+            )
+        });
+        crate::try_status!({
+            crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(&mut *b, old, err)
+        });
+        for (i, &pe) in { sift_pg_base::guard::opt_slice(parts, nparts as usize) }
             .iter()
             .enumerate()
         {
@@ -669,35 +671,37 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
                 continue;
             }
             let mut pb = 0u32;
-            crate::try_status!(add_part_owned_at(
-                &mut *b,
-                pe.part_gen,
-                pe.ngranules,
-                part_ids,
-                i,
-                &mut pb,
-                err
-            ));
+            crate::try_status!({
+                add_part_owned_at(b, pe.part_gen, pe.ngranules, part_ids, i, &mut pb, err)
+            });
             if !part_phys_first.is_null() {
-                crate::f2::cube::build::sift_rs_f2a_scope_build_set_last_phys_first(
-                    &mut *b,
-                    *part_phys_first.add(i),
-                );
+                {
+                    crate::f2::cube::build::sift_rs_f2a_scope_build_set_last_phys_first(
+                        &mut *b,
+                        *part_phys_first.add(i),
+                    );
+                }
             }
         }
-        crate::try_status!(crate::f2::cube::build::pass::sift_rs_f2a_scope_build_pass2(
-            b,
-            rsrc_buf.as_ptr().cast(),
-            err,
-        ));
-        let st = crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(
-            b, out, stats, err,
-        );
+        crate::try_status!({
+            crate::f2::cube::build::pass::sift_rs_f2a_scope_build_pass2(
+                b,
+                rsrc_buf.as_ptr().cast(),
+                &mut *err,
+            )
+        });
+        let st = {
+            crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(
+                b, out, stats, err,
+            )
+        };
         if !mat.is_null() {
-            let _ = crate::f2::cube::pairmap::sift_rs_f2a_spm_free(mat, err);
+            let _ = { crate::f2::cube::pairmap::sift_rs_f2a_spm_free(mat, &mut *err) };
         }
         if st == SiftStatus::Ok {
-            sift_f2a_compact_note_rebuild(stats, reason);
+            {
+                sift_f2a_compact_note_rebuild(stats, reason)
+            };
         }
         st
     }
@@ -726,26 +730,28 @@ fn wire_get_var(cur: &mut WireCurC) -> u64 {
 pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
     w: *mut SiftMpostWriterC,
     dsec: *const SiftScopeSectionC,
-    out_buf: &mut *mut c_void,
-    out_len: &mut u64,
+    out_buf: *mut *mut c_void,
+    out_len: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *out_buf = ptr::null_mut();
-        *out_len = 0;
-        let (wr, dlen) = (&*w, (*dsec).len);
+        {
+            *out_buf = ptr::null_mut();
+            *out_len = 0;
+        }
+        let (wr, dlen) = { (&*w, (*dsec).len) };
         let max_bytes = (dlen
             .saturating_mul(4)
             .saturating_add(u64::from(wr.nparts) * 1024))
         .clamp(256u64 << 10, 32u64 << 20);
         let mut rdep_h = ptr::null_mut();
-        crate::try_status!(sift_f2a_rdep_begin(max_bytes, &mut rdep_h, err));
+        crate::try_status!({ sift_f2a_rdep_begin(max_bytes, &mut rdep_h, err) });
         let mut overflow = false;
         for pi in 0..wr.nparts {
             if overflow {
                 break;
             }
-            let p = &*wr.parts.add(pi as usize);
+            let p = { &*wr.parts.add(pi as usize) };
             if (p.flags & SIFT_MPOST_PART_COARSE) != 0 || p.block_count == 0 {
                 continue;
             }
@@ -753,25 +759,30 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
                 if overflow {
                     break;
                 }
-                let blk = &*wr.blocks.add((p.block_first + b) as usize);
-                let (mut owned, mut raw) = (ptr::null_mut(), ptr::null());
-                let st_v = sift_f2a_bytes_view(
-                    dsec,
-                    blk.data_off,
-                    u64::from(blk.data_len),
-                    &mut owned,
-                    &mut raw,
-                    err,
-                );
+                let blk = { &*wr.blocks.add((p.block_first + b) as usize) };
+                let mut owned = ptr::null_mut();
+                let mut raw = ptr::null();
+                let st_v = {
+                    sift_f2a_bytes_view(
+                        dsec,
+                        blk.data_off,
+                        u64::from(blk.data_len),
+                        &mut owned,
+                        &mut raw,
+                        err,
+                    )
+                };
                 if st_v != SiftStatus::Ok {
-                    let (mut tmp_p, mut tmp_l) = (ptr::null_mut(), 0u64);
+                    let mut tmp_p = ptr::null_mut();
+                    let mut tmp_l = 0u64;
                     let mut ig = SiftErrBuf::default();
-                    let _ = sift_f2a_rdep_finish(rdep_h, 0, &mut tmp_p, &mut tmp_l, &mut ig);
+                    let _ =
+                        { sift_f2a_rdep_finish(rdep_h.cast(), 0, &mut tmp_p, &mut tmp_l, &mut ig) };
                     return st_v;
                 }
                 let mut cur = WireCurC {
                     p: raw,
-                    end: raw.add(blk.data_len as usize),
+                    end: { raw.add(blk.data_len as usize) },
                     bad: false,
                 };
                 let mut cur_mem = blk.first_member;
@@ -780,14 +791,20 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
                         break;
                     }
                     if i > 0 {
-                        cur_mem = (cur_mem as u64).wrapping_add(wire_get_var(&mut cur)) as i64;
+                        cur_mem = (cur_mem as u64).wrapping_add({ wire_get_var(&mut cur) }) as i64;
                     }
-                    let st_a = sift_f2a_rdep_add(rdep_h, cur_mem, pi, &mut overflow, err);
+                    let st_a =
+                        { sift_f2a_rdep_add(rdep_h.cast(), cur_mem, pi, &mut overflow, err) };
                     if st_a != SiftStatus::Ok {
-                        pfree(owned);
-                        let (mut tmp_p, mut tmp_l) = (ptr::null_mut(), 0u64);
+                        {
+                            pfree(owned)
+                        };
+                        let mut tmp_p = ptr::null_mut();
+                        let mut tmp_l = 0u64;
                         let mut ig = SiftErrBuf::default();
-                        let _ = sift_f2a_rdep_finish(rdep_h, 0, &mut tmp_p, &mut tmp_l, &mut ig);
+                        let _ = {
+                            sift_f2a_rdep_finish(rdep_h.cast(), 0, &mut tmp_p, &mut tmp_l, &mut ig)
+                        };
                         return st_a;
                     }
                     if !crate::f2::cube::mpost::serialize::sift_f2a_mpost_skip_gran_list(
@@ -796,14 +813,16 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
                         break;
                     }
                 }
-                pfree(owned);
+                {
+                    pfree(owned)
+                };
             }
         }
-        sift_f2a_rdep_finish(rdep_h, wr.nparts, out_buf, out_len, err)
+        sift_f2a_rdep_finish(rdep_h.cast(), wr.nparts, out_buf, out_len, err)
     }
 }
 unsafe fn add_part_owned_at(
-    b: &mut crate::cube::abi::RustScopeBuild,
+    b: *mut crate::cube::abi::RustScopeBuild,
     part_gen: u64,
     ngranules: u32,
     part_ids: *const u64,
@@ -811,14 +830,14 @@ unsafe fn add_part_owned_at(
     base_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let pid = if part_ids.is_null() {
+        0
+    } else {
+        unsafe { *part_ids.add(idx) }
+    };
     unsafe {
-        let pid = if part_ids.is_null() {
-            0
-        } else {
-            *part_ids.add(idx)
-        };
         crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(
-            b, part_gen, ngranules, pid, base_out, err,
+            &mut *b, part_gen, ngranules, pid, base_out, err,
         )
     }
 }

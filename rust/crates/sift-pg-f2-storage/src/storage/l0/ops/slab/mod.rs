@@ -457,7 +457,13 @@ unsafe extern "C" fn tb_batch_cb(ctx: *mut c_void, b: *const c_void) {
         }
         let mut eb = SiftErrBuf::default();
         let rc = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_l0_batch_tid_bounds(st.rel, b.cast::<u8>(), st.spec, &mut st.tmin, &mut st.tmax)
+            sift_rs_l0_batch_tid_bounds(
+                st.rel,
+                b.cast::<u8>(),
+                st.spec.cast(),
+                &mut st.tmin,
+                &mut st.tmax,
+            )
         });
         if rc != SiftStatus::Ok {
             st.err = Some(err_from_buf(rc, &eb));
@@ -483,7 +489,7 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
     rel: *mut HostRel,
     part_id: u64,
     head: u32,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     stamp: *mut CChainStamp,
     tid_min: &mut u64,
     tid_max: &mut u64,
@@ -492,7 +498,7 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
         let first = BufGuard::read_share(rel, head)?;
         let mut tb = TidBoundsCtx {
             rel,
-            spec,
+            spec: spec.cast(),
             stamp: CChainStamp::default(),
             tmin: u64::MAX,
             tmax: 0,

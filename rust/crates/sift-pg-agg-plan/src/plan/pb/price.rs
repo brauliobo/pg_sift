@@ -1,20 +1,19 @@
+use super::PB_TAG_BOOLEXPR as TAG_BOOLEXPR;
+use super::PB_TAG_SAOP as TAG_SAOP;
 use super::backend;
 use super::backend::query;
 use super::card_prune::{card_prune_rs, card_shape_prune_rs};
 use super::cost::card_group_estimate_rs;
 use super::rules::tid_bounds_rs;
-use super::{
-    PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_SAOP as TAG_SAOP, bms_next_member, list_len, list_nth,
-    node_tag, pg_lappend, pg_list_free,
+use super::{bms_next_member, list_len, list_nth, node_tag, pg_lappend, pg_list_free};
+use crate::plan::consts::{
+    AND_EXPR, F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, OR_EXPR, SELF_ITEM_POINTER_ATTNO, TAG_CONST,
+    TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR,
 };
-use crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
-use crate::plan::consts::{AND_EXPR, F_EQSEL, OR_EXPR, SELF_ITEM_POINTER_ATTNO};
-use crate::plan::consts::{TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR};
 use crate::plan::cost::model::SiftCardStatsView;
 use crate::plan::cost::pricing::{sift_rs_f6_key_skew, sift_rs_f6_key_top_excess};
 use crate::plan::host::pg;
 use core::cell::RefCell;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::{BPCHAROID, TEXTOID, VARCHAROID};
 use sift_cost::{
@@ -41,12 +40,12 @@ pub fn index_view(
 }
 fn var_correlation(
     root: *mut sift_abi::HostPlannerInfo,
-    var: *mut c_void,
+    var: *mut sift_abi::PgNode,
     lead_att: i16,
     strict_lead: bool,
 ) -> Result<f64, SiftError> {
-    if lead_att > 0 && node_tag(var) == TAG_VAR {
-        let vi = query::var_info(var);
+    if lead_att > 0 && node_tag(var.cast()) == TAG_VAR {
+        let vi = query::var_info(var.cast());
         if vi.attno as i16 == lead_att {
             return Ok(1.0);
         }
@@ -54,7 +53,7 @@ fn var_correlation(
     if lead_att < 0 || (strict_lead && lead_att > 0) {
         return Ok(0.0);
     }
-    Ok(pg::variable_stats(root.cast(), var, 2, 0.0)?.value)
+    Ok(pg::variable_stats(root.cast(), var.cast(), 2, 0.0)?.value)
 }
 pub fn ordering_op_rs(opno: u32) -> Result<bool, SiftError> {
     let rest = pg::operator_info(opno as u64)?.restriction; // get_oprrest
@@ -63,15 +62,15 @@ pub fn ordering_op_rs(opno: u32) -> Result<bool, SiftError> {
         F_EQSEL | F_SCALARLTSEL | F_SCALARLESEL | F_SCALARGTSEL | F_SCALARGESEL
     ))
 }
-fn zone_answers(clause: *const c_void) -> Result<bool, SiftError> {
-    match node_tag(clause) {
+fn zone_answers(clause: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+    match node_tag(clause.cast()) {
         TAG_BOOLEXPR => {
-            let mi = query::node_fields::boolean_expr(clause.cast_mut());
+            let mi = query::node_fields::boolean_expr(clause.cast_mut().cast());
             if mi.kind != OR_EXPR && mi.kind != AND_EXPR {
                 return Ok(false);
             }
             for i in 0..list_len(mi.args) {
-                if !zone_answers(list_nth(mi.args, i))? {
+                if !zone_answers(list_nth(mi.args, i).cast())? {
                     return Ok(false);
                 }
             }
@@ -79,7 +78,7 @@ fn zone_answers(clause: *const c_void) -> Result<bool, SiftError> {
         }
         TAG_NULLTEST => Ok(true),
         TAG_OPEXPR | TAG_SAOP => {
-            let oi = query::tail::op_func_info(clause.cast_mut());
+            let oi = query::tail::op_func_info(clause.cast_mut().cast());
             ordering_op_rs(oi.op_or_result_type as u32)
         }
         _ => Ok(false),
@@ -88,23 +87,23 @@ fn zone_answers(clause: *const c_void) -> Result<bool, SiftError> {
 fn clause_share(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRelOptInfo,
-    ri: *mut c_void,
+    ri: *mut sift_abi::PgNode,
     lead_att: i16,
     strict_lead: bool,
 ) -> Result<f64, SiftError> {
-    let rii = query::restrict_info(ri);
+    let rii = query::restrict_info(ri.cast());
     let cl = rii.clause;
-    if !zone_answers(cl)? {
+    if !zone_answers(cl.cast())? {
         return Ok(1.0);
     }
-    let mut only_var: *mut c_void = ptr::null_mut();
-    if node_tag(cl) == TAG_OPEXPR {
-        let oi = query::tail::op_func_info(cl);
+    let mut only_var: *mut sift_abi::PgNode = ptr::null_mut();
+    if node_tag(cl.cast()) == TAG_OPEXPR {
+        let oi = query::tail::op_func_info(cl.cast());
         if list_len(oi.args) == 2 {
             let a0 = list_nth(oi.args, 0);
             let a1 = list_nth(oi.args, 1);
-            let t0 = node_tag(a0);
-            let t1 = node_tag(a1);
+            let t0 = node_tag(a0.cast());
+            let t1 = node_tag(a1.cast());
             if t0 == TAG_VAR && (t1 == TAG_CONST || t1 == TAG_PARAM) {
                 only_var = a0;
             } else if t1 == TAG_VAR && (t0 == TAG_CONST || t0 == TAG_PARAM) {
@@ -113,11 +112,11 @@ fn clause_share(
         }
     }
     let c = if !only_var.is_null() {
-        var_correlation(root, only_var, lead_att, strict_lead)?
+        var_correlation(root, only_var.cast(), lead_att, strict_lead)?
     } else {
-        let ex = backend::run::unique_vars(cl)?;
-        if list_len(ex) == 1 {
-            var_correlation(root, list_nth(ex, 0), lead_att, strict_lead)?
+        let ex = backend::run::unique_vars(cl.cast())?;
+        if list_len(ex.cast()) == 1 {
+            var_correlation(root, list_nth(ex.cast(), 0).cast(), lead_att, strict_lead)?
         } else {
             0.0
         }
@@ -179,7 +178,7 @@ pub(crate) fn key_skew_or_excess(
     }
 }
 pub fn sets_groups_rs(
-    p: *const c_void,
+    p: *const sift_abi::PgNode,
     group_exprs: *mut sift_abi::PgList,
     rows: f64,
     use_card: bool,
@@ -188,7 +187,7 @@ pub fn sets_groups_rs(
     let root = api.root;
     let rel = api.rel;
     let spec = api.spec;
-    let ix_a = backend::sift_range::index_paths::plan_index(p.cast_mut())?;
+    let ix_a = backend::sift_range::index_paths::plan_index(p.cast_mut().cast())?;
     let ix = ix_a.index;
     let lock_k = ix_a.lock_key;
     let sp = query::node_fields::spec_info(spec);
@@ -199,7 +198,7 @@ pub fn sets_groups_rs(
         if use_card {
             card_group_estimate_rs(root.cast(), rel, ix, exprs, rows)
         } else {
-            let eg = pg::estimate_groups(root, exprs.cast(), rows)?;
+            let eg = pg::estimate_groups(root.cast(), exprs.cast(), rows)?;
             Ok(eg)
         }
     };
@@ -217,7 +216,7 @@ pub fn sets_groups_rs(
                 total += 1.0;
                 continue;
             }
-            let mut set_exprs: *mut c_void = ptr::null_mut();
+            let mut set_exprs: *mut sift_abi::PgNode = ptr::null_mut();
             for j in 0..nge {
                 if (mask & (1u32 << j)) != 0 {
                     set_exprs = pg_lappend(set_exprs, list_nth(group_exprs.cast(), j))?;
@@ -239,13 +238,13 @@ pub fn sets_groups_rs(
     })
 }
 pub(super) fn reported_groups_rs(
-    p: *const c_void,
+    p: *const sift_abi::PgNode,
     group_exprs: *mut sift_abi::PgList,
     groups: f64,
 ) -> Result<f64, SiftError> {
     let api = query::node_fields::aggplan_info(p.cast_mut());
     let sp = query::node_fields::spec_info(api.spec);
-    let ix_a = backend::sift_range::index_paths::plan_index(p.cast_mut())?;
+    let ix_a = backend::sift_range::index_paths::plan_index(p.cast_mut().cast())?;
     let lift_rows = ix_a.lift_rows;
     if lift_rows <= 0.0 || sp.keys == 0 {
         return Ok(groups);
@@ -347,7 +346,7 @@ pub(super) fn table_prune_rs(
         }
     }
     let rta = query::planner_rt(root, relid as u64);
-    let rti = query::rte_info(rta);
+    let rti = query::rte_info(rta.cast());
     let reloid = rti.relid as u32;
     let pi = query::planner_info(root);
     let rel = if relid > 0 && (relid as i64) < pi.array_size {
@@ -398,10 +397,10 @@ fn clause_indexed(
     relid: u32,
     ix: *const sift_abi::HostIndexOptInfo,
     tid_ok: bool,
-    ri: *const c_void,
+    ri: *const sift_abi::handles::RestrictInfo,
 ) -> Result<bool, SiftError> {
-    let rii = query::restrict_info(ri.cast_mut());
-    let ex = pg::ast_varattnos(rii.clause, relid as u64)?;
+    let rii = query::restrict_info(ri.cast_mut().cast());
+    let ex = pg::ast_varattnos(rii.clause.cast(), relid as u64)?;
     let attrs = ex;
     let mut a = -1;
     loop {
@@ -420,12 +419,12 @@ fn clause_indexed(
     }
     Ok(true)
 }
-fn param_zone_clause(ri: *const c_void) -> Result<bool, SiftError> {
-    let rii = query::restrict_info(ri.cast_mut());
+fn param_zone_clause(ri: *const sift_abi::handles::RestrictInfo) -> Result<bool, SiftError> {
+    let rii = query::restrict_info(ri.cast_mut().cast());
     let cl = rii.clause;
-    let ex = backend::run::expression_vars(cl)?;
-    let t = if list_len(ex) == 1 {
-        let et = pg::expression_info(list_nth(ex, 0))?.ty;
+    let ex = backend::run::expression_vars(cl.cast())?;
+    let t = if list_len(ex.cast()) == 1 {
+        let et = pg::expression_info(list_nth(ex.cast(), 0))?.ty;
         et as u32
     } else {
         0
@@ -433,7 +432,7 @@ fn param_zone_clause(ri: *const c_void) -> Result<bool, SiftError> {
     if t == 0 || t == TEXTOID || t == VARCHAROID || t == BPCHAROID {
         return Ok(false);
     }
-    let ca = backend::sift_range::index_paths::has_param(cl)?;
+    let ca = backend::sift_range::index_paths::has_param(cl.cast())?;
     Ok(ca != 0)
 }
 pub fn f_prune(
@@ -447,10 +446,10 @@ pub fn f_prune(
 ) -> Result<f64, SiftError> {
     let ri_info = query::rel_info(rel.cast());
     let relid = ri_info.relid as u32;
-    let mut ixc: *mut c_void = ptr::null_mut();
+    let mut ixc: *mut sift_abi::PgNode = ptr::null_mut();
     for i in 0..list_len(clauses.cast()) {
         let ri = list_nth(clauses.cast(), i);
-        if clause_indexed(relid, ix, !view.is_null(), ri)? {
+        if clause_indexed(relid, ix, !view.is_null(), ri.cast())? {
             ixc = pg_lappend(ixc, ri)?;
         }
     }
@@ -467,9 +466,9 @@ pub fn f_prune(
     let (shape_sh, rest2) = card_shape_prune_rs(root, rel, ix, view, rest.cast())?;
     let mut share =
         shape_sh * (if zones < 0.0 { 1.0 } else { zones }) * (if tids < 0.0 { 1.0 } else { tids });
-    for i in 0..list_len(rest2) {
-        let ri = list_nth(rest2, i);
-        let eff_lead = if lead > 0 || (!view.is_null() && param_zone_clause(ri)?) {
+    for i in 0..list_len(rest2.cast()) {
+        let ri = list_nth(rest2.cast(), i);
+        let eff_lead = if lead > 0 || (!view.is_null() && param_zone_clause(ri.cast())?) {
             lead
         } else {
             -1
@@ -523,10 +522,10 @@ pub(super) fn parts_open_cost_rs(
     ))
 }
 pub(super) fn export_var_clustered(
-    r: *mut c_void,
-    v: *mut c_void,
+    r: *mut sift_abi::PgNode,
+    v: *mut sift_abi::PgNode,
     ld: i16,
 ) -> Result<f64, SiftError> {
-    let c = var_correlation(r.cast(), v, ld, true)?;
+    let c = var_correlation(r.cast(), v.cast(), ld, true)?;
     Ok(var_clustered(c, false))
 }

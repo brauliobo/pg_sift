@@ -29,7 +29,9 @@ pub struct CSiftF2PullSpec {
     pub nelem_pred: c_int,
     pub _pad84: [u8; 4],
     pub elem_pred: *const CColPred,
-    pub gran_sink: Option<unsafe extern "C" fn(*mut c_void, *const c_void) -> bool>,
+    pub gran_sink: Option<
+        unsafe extern "C" fn(*mut c_void, *const sift_abi::handles::SiftF2GranOffer) -> bool,
+    >,
     pub gran_flush: Option<unsafe extern "C" fn(*mut c_void)>,
     pub gran_arg: *mut c_void,
     pub gran_bail: *const bool,

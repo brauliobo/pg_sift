@@ -51,7 +51,7 @@ sift_pg_base::pg_backend_local! {
     static OWNED: RefCell<Vec<Owned>> = const { RefCell::new(Vec::new()) };
 }
 #[inline]
-fn base_of(raw: *mut c_void) -> *mut UniqShm {
+fn base_of(raw: *mut u8) -> *mut UniqShm {
     let addr = raw as usize;
     ((addr + 63) & !63) as *mut UniqShm
 }
@@ -62,7 +62,7 @@ fn bucket_of(hash: u32) -> usize {
     (stripe * BUCKETS_PER_STRIPE) | sub
 }
 unsafe extern "C" fn uniq_init(raw: *mut c_void) {
-    let u = base_of(raw);
+    let u = base_of(raw.cast());
     let zero_len = core::mem::offset_of!(UniqShm, slot);
     unsafe {
         ptr::write_bytes(u.cast::<u8>(), 0, zero_len);
@@ -99,7 +99,7 @@ fn registry() -> Result<*mut UniqShm, SiftError> {
                     "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).",
                 ));
             }
-            p = base_of(raw);
+            p = base_of(raw.cast());
             sift_r3_uniq_tranche_reg((*p).tranche, c"SiftUniqReg".as_ptr());
             SHM_PTR.store(p, Ordering::Relaxed);
         }

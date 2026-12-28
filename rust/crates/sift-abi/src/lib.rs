@@ -78,6 +78,8 @@ macro_rules! opaque_handle {
     };
 }
 
+pub mod handles;
+
 opaque_handle!(
     HostRel,
     HostCallInfo,

@@ -18,6 +18,7 @@ use crate::cd::scan::{
 use crate::common::{INVALID_BLOCK_NUMBER, rs_void};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::handles::{SiftColDeltaPartMap, SiftPartTailView, SiftTblVis};
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_core::sys::common::CFullTransactionId;
 #[repr(C)]
@@ -35,12 +36,12 @@ use crate::leaf::cd_fold::cd_phase_visit as sift_pg_cd_phase_visit;
  * ========================================================================= */
 pub unsafe extern "C" fn sift_col_delta_data_head(
     d: *mut CSiftColDeltaDiskReader,
-    tv: *const c_void,
+    tv: *const SiftPartTailView,
 ) -> u32 {
     unsafe {
         let dr = &*d;
         crate::common::tbl_pg_out(dr.rel, INVALID_BLOCK_NUMBER, |o| {
-            sift_rs_col_delta_data_head(dr.rel, dr.part_id, dr.snap_manifest_ver, tv, o)
+            sift_rs_col_delta_data_head(dr.rel, dr.part_id, dr.snap_manifest_ver, tv.cast(), o)
         })
     }
 }
@@ -95,25 +96,25 @@ pub unsafe fn sift_col_delta_scan_attach(
 }
 pub unsafe extern "C" fn sift_col_delta_head_mask(
     d: *mut CSiftColDeltaDiskReader,
-    tv: *const c_void,
+    tv: *const SiftPartTailView,
 ) -> u32 {
     unsafe {
         crate::common::tbl_pg_out((*d).rel, u32::MAX, |m| {
-            sift_rs_col_delta_head_mask(d.cast(), tv, m)
+            sift_rs_col_delta_head_mask(d.cast(), tv.cast(), m)
         })
     }
 }
 pub unsafe extern "C" fn sift_col_delta_read_captured_chain(
-    r: *mut c_void,
-    e: *const c_void,
-    tv: *const c_void,
+    r: *mut sift_abi::HostRel,
+    e: *const sift_abi::handles::SiftPartitionEntry,
+    tv: *const SiftPartTailView,
     smv: u64,
     p: *const CSiftColDeltaPrune,
     c: *mut CSiftColDeltaChain,
 ) -> bool {
     unsafe {
         crate::common::tbl_pg_out(r.cast(), false, |o| {
-            sift_rs_col_delta_read_captured_chain(r.cast(), e, tv, smv, p, c, o)
+            sift_rs_col_delta_read_captured_chain(r, e.cast(), tv.cast(), smv, p, c, o)
         })
     }
 }
@@ -130,40 +131,40 @@ pub unsafe fn sift_col_delta_load_chain(
     }
 }
 pub unsafe extern "C" fn sift_col_delta_load_map_pruned(
-    r: *mut c_void,
-    e: *const c_void,
-    tv: *const c_void,
+    r: *mut sift_abi::HostRel,
+    e: *const sift_abi::handles::SiftPartitionEntry,
+    tv: *const SiftPartTailView,
     p: *const CSiftColDeltaPrune,
     ng: u32,
-    v: *mut c_void,
+    v: *mut SiftTblVis,
     smv: u64,
     set: *mut bool,
-) -> *mut c_void {
+) -> *mut SiftColDeltaPartMap {
     unsafe {
         crate::common::tbl_pg_out(r.cast(), ptr::null_mut(), |m| {
             sift_rs_col_delta_load_map_pruned(SiftRsColDeltaLoadMapPrunedArgs {
-                rel: r.cast(),
-                entry: e,
-                tv,
+                rel: r,
+                entry: e.cast(),
+                tv: tv.cast(),
                 prune: p,
                 ngranules: ng,
-                vis: v,
+                vis: v.cast(),
                 smv,
                 settled: set,
-                map_out: m,
+                map_out: core::ptr::from_mut(m).cast(),
             })
         })
     }
 }
 pub unsafe extern "C" fn sift_col_delta_load_part_map_view(
-    r: *mut c_void,
-    e: *const c_void,
-    tv: *const c_void,
+    r: *mut sift_abi::HostRel,
+    e: *const sift_abi::handles::SiftPartitionEntry,
+    tv: *const SiftPartTailView,
     pg: u64,
     ng: u32,
-    v: *mut c_void,
+    v: *mut SiftTblVis,
     smv: u64,
-) -> *mut c_void {
+) -> *mut SiftColDeltaPartMap {
     let p = CSiftColDeltaPrune {
         part_gen: pg,
         granule_lo: 0,
@@ -174,22 +175,22 @@ pub unsafe extern "C" fn sift_col_delta_load_part_map_view(
     unsafe { sift_col_delta_load_map_pruned(r, e, tv, &p, ng, v, smv, ptr::null_mut()) }
 }
 pub unsafe extern "C" fn sift_col_delta_part_att_bloom(
-    r: *mut c_void,
-    e: *const c_void,
-    tv: *const c_void,
-    p: *const c_void,
-    v: *mut c_void,
+    r: *mut sift_abi::HostRel,
+    e: *const sift_abi::handles::SiftPartitionEntry,
+    tv: *const SiftPartTailView,
+    p: *const sift_pg_base::abi::CSiftPartDesc,
+    v: *mut SiftTblVis,
     ver: u64,
     inp: u64,
 ) -> u64 {
     unsafe {
         crate::common::tbl_pg_out(r.cast(), 0, |b| {
             sift_rs_col_delta_part_att_bloom(SiftRsColDeltaPartAttBloomArgs {
-                rel: r.cast(),
-                entry: e,
-                tv,
-                part: p,
-                vis: v,
+                rel: r,
+                entry: e.cast(),
+                tv: tv.cast(),
+                part: p.cast(),
+                vis: v.cast(),
                 ver,
                 inputs: inp,
                 bloom_out: b,
@@ -204,7 +205,7 @@ pub unsafe fn sift_tbl_cd_fresh_entry_into(
     out: *mut c_void,
 ) {
     unsafe {
-        cd_entry_zero(out);
+        cd_entry_zero(out.cast());
         crate::common::tbl_pg_void(r.cast(), || {
             sift_rs_col_delta_fresh_entry(r.cast(), pid, klo, out)
         });

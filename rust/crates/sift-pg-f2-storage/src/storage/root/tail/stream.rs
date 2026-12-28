@@ -62,7 +62,7 @@ impl Drop for RelistGuard {
         if self.active {
             self.active = false;
             if !self.batch.is_null() {
-                unsafe { sift_manifest_batch_end(self.batch) };
+                unsafe { sift_manifest_batch_end(self.batch.cast()) };
             }
             unsafe { sift_tail_relist_end(self.rel, self.epoch) };
         }
@@ -173,12 +173,12 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
             while source_next_inner(rel, &now, &mut sguard.cur, &mut page)? {
                 for i in 0..(page.n as usize) {
                     let part = &page.parts[i];
-                    sift_rs_mf_batch_put(guard.batch, part)?;
+                    sift_rs_mf_batch_put(guard.batch.cast(), part)?;
                 }
             }
             drop(sguard);
             let mut comm = false;
-            let _ = batch_publish_inner(guard.batch, &mut comm)?;
+            let _ = batch_publish_inner(guard.batch.cast(), &mut comm)?;
             *committed_out = comm;
         }
         drop(guard);
@@ -237,12 +237,7 @@ pub unsafe fn tail_dv_copy_rs(
         })
     }
 }
-unsafe extern "C" {
-    fn sift_tail_relist_begin(
-        rel: *mut sift_abi::HostRel,
-        epoch: *mut bool,
-        key_sig: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_extern! {
+    fn sift_tail_relist_begin(rel: *mut sift_abi::HostRel, epoch: *mut bool, key_sig: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_tail_relist_end(rel: *mut sift_abi::HostRel, epoch: bool);
 }

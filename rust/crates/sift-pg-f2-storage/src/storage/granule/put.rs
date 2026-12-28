@@ -13,7 +13,7 @@ use crate::f2::storage::abi::granule::{
     sift_f2d_scope_free,
 };
 use crate::f2::storage::common::{invalid_err, limit_err};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
@@ -203,7 +203,7 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
                     tmp.len as u64,
                     &mut aeb,
                 );
-                sift_f2d_scope_free(tmp.data.cast::<c_void>());
+                sift_f2d_scope_free(tmp.data.cast());
                 sift_pg_base::pg::error::check_status(ast, &aeb)?;
                 Ok(())
             };
@@ -302,7 +302,7 @@ pub unsafe fn sift_rs_granule_encode_buf(
                 });
                 for b in &bodies {
                     if !b.data.is_null() {
-                        sift_f2d_scope_free(b.data.cast::<c_void>());
+                        sift_f2d_scope_free(b.data.cast());
                     }
                 }
                 res
@@ -384,7 +384,7 @@ pub unsafe fn sift_rs_granule_encode(
                 });
                 for b in &bodies {
                     if !b.data.is_null() {
-                        sift_f2d_scope_free(b.data.cast::<c_void>());
+                        sift_f2d_scope_free(b.data.cast());
                     }
                 }
                 res
@@ -395,8 +395,11 @@ pub unsafe fn sift_rs_granule_encode(
 }
 /* ---- Range Zones (replaces src/col/granule/part/range_zone.c) ---- */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_range_zone_types(rel: *mut HostRel, rows: *const c_void) -> *mut u32 {
-    unsafe { sift_f2d_gran_range_zone_types(rel, rows) }
+pub unsafe extern "C" fn sift_range_zone_types(
+    rel: *mut HostRel,
+    rows: *const sift_abi::handles::SiftRows,
+) -> *mut u32 {
+    unsafe { sift_f2d_gran_range_zone_types(rel, rows.cast()) }
 }
 fn zone_of_range(z: &mut CRangeZone, col: &CColIn, nrows: usize) -> bool {
     unsafe {

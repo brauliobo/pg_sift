@@ -36,8 +36,9 @@ pub const SIFT_SCOPE_DIM_JOIN_MAX_KEYS: usize = 4096;
 pub const SIFT_SCOPE_KEY_REL_MAX_KEYS: usize = 65536;
 pub const SIFT_SCOPE_DIM_EXT_MAX_KEYS: usize = 4096;
 pub use crate::f2::consts::SIFT_SCOPE_TOPK_RINGS_CAP;
-pub use crate::f2::scope::common::DIST_FALLBACK_MAX_MEMBERS;
-pub use crate::f2::scope::common::{SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
+pub use crate::f2::scope::common::{
+    DIST_FALLBACK_MAX_MEMBERS, SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL,
+};
 /// C-ABI mirror of `SiftScopeJoinKeys` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -83,8 +84,8 @@ pub struct CSiftScopeDimGroupExec {
     pub coll: Oid,
     pub typlen: i16,
     pub typbyval: bool,
-    pub eq: *mut c_void,
-    pub hash: *mut c_void,
+    pub eq: *mut sift_abi::handles::FmgrInfo,
+    pub hash: *mut sift_abi::handles::FmgrInfo,
     pub null_val: Datum,
     pub null_isnull: bool,
 }
@@ -101,9 +102,9 @@ pub struct CSiftScopeDerivedInput {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeDerivedDim {
-    pub state: *mut c_void,
-    pub slot: *mut c_void,
-    pub ectx: *mut c_void,
+    pub state: *mut sift_abi::handles::ExprState,
+    pub slot: *mut sift_abi::HostSlot,
+    pub ectx: *mut sift_abi::PgExprContext,
     pub ninputs: c_int,
     pub inputs: *mut CSiftScopeDerivedInput,
 }
@@ -131,7 +132,7 @@ pub struct CScopeStateTail {
     pub scopes: *mut c_void,
     pub merge: *mut c_void,
     pub rel: *mut sift_abi::HostRel,
-    pub key: *mut c_void,
+    pub key: *mut u8,
     pub key_type: Oid,
     pub km: *mut c_void,
     pub lo: *mut *mut c_void,
@@ -282,17 +283,17 @@ pub use sift_pg_f2_storage::host::{CScopeMemberArrays, CSiftScopeStorage};
 pub struct CSiftF2ScopeCfg {
     pub ord: c_int,
     pub summary: sift_abi::ffi::CRelFileLocator,
-    pub owner: *mut c_void,
+    pub owner: *mut sift_abi::HostRel,
     pub spec: *const c_void,
     pub mem: *mut c_void,
     pub member_leaf: c_int,
     pub time_leaf: c_int,
     pub time_unit: i64,
     pub topk: c_int,
-    pub dims: *mut c_void,
+    pub dims: *mut sift_abi::PgList,
     pub measure_options: *mut sift_abi::PgList,
     pub buckets: *const c_void,
-    pub predicate: *mut c_void,
+    pub predicate: *mut sift_abi::PgList,
     pub explicit_dims: bool,
     pub explicit_measures: bool,
     pub explicit_rings: bool,
@@ -315,7 +316,7 @@ pub struct CSiftF2ScopeCfg {
 }
 sift_pg_base::from_zeros!(CSiftF2ScopeCfg);
 pub unsafe fn read_spec_info(
-    sp_p: *const c_void,
+    sp_p: *const CScopeSpec,
     sc_p: *const sift_abi::HostScope,
     out: &mut ScopeSpecInfo,
 ) {
@@ -323,7 +324,7 @@ pub unsafe fn read_spec_info(
     if sp_p.is_null() {
         return;
     }
-    let sp = unsafe { &*sp_p.cast::<CScopeSpec>() };
+    let sp = unsafe { &*sp_p };
     out.ncols = sp.ncols;
     out.naggs = sp.naggs;
     out.ngroup_dims = sp.ngroup_dims;
@@ -499,8 +500,10 @@ pub unsafe fn spec_is_scalar(sp_p: *const CScopeSpec) -> bool {
         && sp.nbin_bands == 0
 }
 #[inline]
-pub unsafe fn flat_need(q_p: *const c_void) -> bool {
-    let q = unsafe { &*q_p.cast::<crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds>() };
+pub unsafe fn flat_need(
+    q_p: *const crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds,
+) -> bool {
+    let q = unsafe { &*q_p };
     q.has_need && q.need.dim_mask == 0 && !q.distinct
 }
 #[inline]
@@ -530,8 +533,9 @@ pub unsafe fn scope_input_layout(
         }
         let njfr = unsafe { crate::scope::exec::run::pg::list_len(sp.join_filter_refs.cast()) };
         for r in 0..njfr {
-            let (jk, _) =
-                unsafe { crate::scope::exec::run::pg::list_int_pair(sp.join_filter_refs, r) };
+            let (jk, _) = unsafe {
+                crate::scope::exec::run::pg::list_int_pair(sp.join_filter_refs.cast(), r)
+            };
             let dj = unsafe { &*sp.dim_joins.add(jk as usize) };
             if dj.left && dj.nfilters > 0 {
                 n_dfn += 1;

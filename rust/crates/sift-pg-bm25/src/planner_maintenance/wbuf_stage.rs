@@ -433,6 +433,6 @@ pub(crate) fn aminsert(
             write_buffer::promote(index)?;
         }
     }
-    write_buffer::set_deferred(index_info, u64::from(defer))?;
+    write_buffer::set_deferred(index_info.cast(), u64::from(defer))?;
     Ok(unique_ret)
 }

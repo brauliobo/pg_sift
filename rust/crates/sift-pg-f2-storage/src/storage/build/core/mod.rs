@@ -355,10 +355,14 @@ pub unsafe fn shared_codecs_fsst(shared: *const CBuildSharedCodecs) -> *const *c
     }
 }
 #[inline]
-pub unsafe fn shared_codecs_cdict(shared: *const CBuildSharedCodecs) -> *const *const c_void {
+pub unsafe fn shared_codecs_cdict(
+    shared: *const CBuildSharedCodecs,
+) -> *const *const sift_abi::handles::ZstdCDict {
     unsafe {
         let codecs = *shared.byte_add(48).cast::<*const u8>();
-        *codecs.add(24).cast::<*const *const c_void>()
+        *codecs
+            .add(24)
+            .cast::<*const *const sift_abi::handles::ZstdCDict>()
     }
 }
 #[inline]
@@ -371,7 +375,7 @@ pub unsafe fn shared_has_preagg_plan(shared: *const CBuildSharedCodecs) -> bool 
 }
 #[inline]
 pub unsafe fn shared_preagg_plan(shared: *const CBuildSharedCodecs) -> *const c_void {
-    unsafe { shared.byte_add(72).cast::<c_void>() }
+    unsafe { shared.byte_add(72).cast() }
 }
 #[inline]
 pub unsafe fn shared_dictsec(shared: *const CBuildSharedCodecs) -> (bool, CPartBuf) {

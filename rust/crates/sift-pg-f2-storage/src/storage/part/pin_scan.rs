@@ -24,8 +24,9 @@ const EXC_CLS_WIDE_BLOB: u8 = 1 << 1;
 const EXC_CLS_SHORT_STR: u8 = 1 << 2;
 use crate::f2::storage::abi::consts::SIFT_EXC_CLS_VALID;
 const SIFT_EXC_CLS_TAG_MASK: u16 = 1023;
-use crate::f2::storage::abi::consts::SIFT_SHRED_DEFAULT_TEXT;
-use crate::f2::storage::abi::consts::{SIFT_EXC_CLS_SHORT_STR, SIFT_EXC_CLS_WIDE_BLOB};
+use crate::f2::storage::abi::consts::{
+    SIFT_EXC_CLS_SHORT_STR, SIFT_EXC_CLS_WIDE_BLOB, SIFT_SHRED_DEFAULT_TEXT,
+};
 const ZONE_SIZE: u64 = 24;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -97,8 +98,8 @@ unsafe fn class_blocks_pred(
             | SIFT_COL_CMP_GE | SIFT_COL_CMP_IN => {}
             _ => return true,
         }
-        let col_type = sift_f2d_col_def_type(def.cast::<c_void>());
-        let store = sift_f2d_col_def_store(def.cast::<c_void>());
+        let col_type = sift_f2d_col_def_type(def.cast());
+        let store = sift_f2d_col_def_store(def.cast());
         if col_type == (SIFT_COLT_BOOL as i32) {
             return (cls.tag_mask
                 & ((1u16 << SIFT_COLTAG_BOOLEAN) | (1u16 << SIFT_COLTAG_UNKNOWN)))
@@ -138,7 +139,7 @@ unsafe fn pin_keep(pin: &mut CSiftF2PartPin, read_ptr: *mut c_void, len: u64) ->
             ptr::copy_nonoverlapping(read_ptr.cast::<u8>(), kept, len as usize);
         }
         pg_free(read_ptr);
-        kept.cast::<c_void>()
+        kept.cast()
     }
 }
 pub unsafe extern "C" fn sift_f2_exc_has(
@@ -169,7 +170,7 @@ pub unsafe fn sift_rs_f2_scan_pin(
 #[derive(Debug)]
 pub struct SiftF2ExcBlocksPredArgs {
     pub rel: *mut HostRel,
-    pub pin: *mut c_void,
+    pub pin: *mut sift_abi::handles::SiftF2PartPin,
     pub part: *const sift_pg_col::host::types::CSiftPart,
     pub def: *const CColDef,
     pub pred: *const CColPred,
@@ -195,7 +196,7 @@ pub unsafe fn sift_f2_exc_blocks_pred(
         pg_result_out(rel, false, |b| {
             sift_rs_f2_exc_blocks_pred(SiftRsF2ExcBlocksPredArgs {
                 rel,
-                pin,
+                pin: pin.cast(),
                 part,
                 def,
                 pred,
@@ -211,7 +212,7 @@ pub unsafe fn sift_f2_exc_blocks_pred(
 #[derive(Debug)]
 pub struct SiftRsF2ExcBlocksPredArgs {
     pub rel: *mut HostRel,
-    pub pin: *mut c_void,
+    pub pin: *mut CSiftF2PartPin,
     pub part: *const sift_pg_col::host::types::CSiftPart,
     pub def: *const CColDef,
     pub pred: *const CColPred,
@@ -264,13 +265,13 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
             let pr = &mut *pin_p;
             let pin_exc = pr.exc.cast_const();
             let pin_nexc = pr.nexc;
-            if ptr::eq(ex, pin_exc) && (idx as i32) < pin_nexc {
+            if ptr::eq(ex, pin_exc) && (idx as c_int) < pin_nexc {
                 let mut cache = pr.exc_class.cast::<ExcClassEntry>();
                 if cache.is_null() {
                     let bytes = (pin_nexc.max(1) as usize) * core::mem::size_of::<ExcClassEntry>();
                     cache = pg_alloc(pr.cx, bytes, true).cast::<ExcClassEntry>();
-                    pr.exc_class = cache.cast::<c_void>();
-                    sift_f2d_pin_sync_growth(pin);
+                    pr.exc_class = cache.cast();
+                    sift_f2d_pin_sync_growth(pin.cast());
                 }
                 let ent = &mut *cache.add(idx);
                 if (ent.flags & EXC_CLS_LOADED) == 0 {
@@ -319,7 +320,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
             err: &mut eb,
         });
         if !owned_gdir.is_null() {
-            pg_free(owned_gdir.cast::<c_void>());
+            pg_free(owned_gdir.cast::<u8>());
         }
         sift_pg_base::pg::error::check_status(st, &eb)?;
         let cls = ExcClassEntry {
@@ -392,7 +393,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
             }
         }
         if !gdir.is_null() {
-            pg_free(gdir.cast::<c_void>());
+            pg_free(gdir.cast::<u8>());
         }
         if let Some(e) = res_err {
             return Err(e);
@@ -488,7 +489,7 @@ pub unsafe fn sift_rs_f2_exc_has_wide_blob(
                 break;
             }
         }
-        pg_free(gdir.cast::<c_void>());
+        pg_free(gdir.cast::<u8>());
         pg_free(raw);
         if let Some(e) = res_err {
             return Err(e);
@@ -499,7 +500,7 @@ pub unsafe fn sift_rs_f2_exc_has_wide_blob(
 }
 pub unsafe fn sift_rs_f2_pin_exc(
     rel: *mut HostRel,
-    pin: *mut c_void,
+    pin: *mut CSiftF2PartPin,
     nexc_out: *mut c_int,
     out_ptr: *mut *const CVariantExcSummary,
 ) -> Result<(), sift_host::SiftError> {
@@ -513,7 +514,7 @@ pub unsafe fn sift_rs_f2_pin_exc(
                 let n = if k.is_null() {
                     0
                 } else {
-                    (len as usize / core::mem::size_of::<CVariantExcSummary>()) as i32
+                    (len as usize / core::mem::size_of::<CVariantExcSummary>()) as c_int
                 };
                 (k, n)
             } else {
@@ -522,7 +523,7 @@ pub unsafe fn sift_rs_f2_pin_exc(
             (*pin_p).exc = kept;
             (*pin_p).nexc = nexc;
             (*pin_p).exc_read = true;
-            sift_f2d_pin_sync_growth(pin);
+            sift_f2d_pin_sync_growth(pin.cast());
         }
         *nexc_out = (*pin_p).nexc;
         *out_ptr = (*pin_p).exc.cast_const();
@@ -535,12 +536,12 @@ pub(crate) unsafe fn pin_zones(
     col: c_int,
 ) -> Result<*const c_void, sift_host::SiftError> {
     let mut zones = core::ptr::null();
-    unsafe { sift_rs_f2_pin_zones(rel, pin, col, &mut zones) }?;
+    unsafe { sift_rs_f2_pin_zones(rel, pin.cast(), col, &mut zones) }?;
     Ok(zones)
 }
 pub unsafe fn sift_rs_f2_pin_zones(
     rel: *mut HostRel,
-    pin: *mut c_void,
+    pin: *mut CSiftF2PartPin,
     leaf: c_int,
     out_ptr: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -590,26 +591,26 @@ pub unsafe fn sift_rs_f2_pin_zones(
             (*pin_p).zones = zones;
         }
         *zones.add(leaf as usize) = z;
-        sift_f2d_pin_sync_growth(pin);
+        sift_f2d_pin_sync_growth(pin.cast());
         *out_ptr = z;
         Ok(())
     }
 }
 pub unsafe fn sift_rs_f2_pin_point(
     rel: *mut HostRel,
-    pin: *mut c_void,
+    pin: *mut CSiftF2PartPin,
     out_ptr: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pin_p = pin.cast::<CSiftF2PartPin>();
         if !(*pin_p).point_read {
-            let (part, cx) = ((*pin_p).part.cast::<c_void>(), (*pin_p).cx);
+            let (part, cx) = ((*pin_p).part.cast::<u8>(), (*pin_p).cx);
             let p = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 sift_f2d_point_dir_open_try(rel, part.cast(), cx, output, eb)
             })?;
             (*pin_p).point = p;
             (*pin_p).point_read = true;
-            sift_f2d_pin_sync_growth(pin);
+            sift_f2d_pin_sync_growth(pin.cast());
         }
         *out_ptr = (*pin_p).point;
         Ok(())
@@ -617,7 +618,7 @@ pub unsafe fn sift_rs_f2_pin_point(
 }
 pub unsafe fn sift_rs_f2_pin_range_zone(
     rel: *mut HostRel,
-    pin: *mut c_void,
+    pin: *mut CSiftF2PartPin,
     g: u32,
     col: c_int,
     type_oid: u32,
@@ -626,7 +627,7 @@ pub unsafe fn sift_rs_f2_pin_range_zone(
     unsafe {
         let pin_p = pin.cast::<CSiftF2PartPin>();
         if !(*pin_p).range_zones_read {
-            let part = (*pin_p).part.cast::<c_void>();
+            let part = (*pin_p).part.cast();
             let mut n: c_int = 0;
             let mut raw = ptr::null_mut();
             sift_f2d_range_zone_read_try(rel, part, &mut n, &mut raw)?;
@@ -639,7 +640,7 @@ pub unsafe fn sift_rs_f2_pin_range_zone(
             (*pin_p).range_zones = kept.cast_const();
             (*pin_p).nrange_zones = n;
             (*pin_p).range_zones_read = true;
-            sift_f2d_pin_sync_growth(pin);
+            sift_f2d_pin_sync_growth(pin.cast());
         }
         let (rz_ptr, n) = ((*pin_p).range_zones, (*pin_p).nrange_zones);
         if rz_ptr.is_null() || n <= 0 {
@@ -658,7 +659,7 @@ pub unsafe fn sift_rs_f2_pin_range_zone(
 }
 pub unsafe fn sift_rs_f2_pin_dyn(
     rel: *mut HostRel,
-    pin: *mut c_void,
+    pin: *mut CSiftF2PartPin,
     out_ptr: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -668,11 +669,11 @@ pub unsafe fn sift_rs_f2_pin_dyn(
             if let Some((_part, buf, len)) = dyn_sec {
                 let cx = (*pin_p).cx;
                 let mut dp = ptr::null_mut();
-                let res = sift_f2d_dyn_deserialize_in_try(cx, buf, len, &mut dp);
+                let res = sift_f2d_dyn_deserialize_in_try(cx, buf.cast(), len, &mut dp);
                 pg_free(buf);
                 res?;
                 (*pin_p).r#dyn = dp;
-                sift_f2d_pin_sync_growth(pin);
+                sift_f2d_pin_sync_growth(pin.cast());
             }
             (*pin_p).dyn_read = true;
         }
@@ -682,7 +683,7 @@ pub unsafe fn sift_rs_f2_pin_dyn(
 }
 pub unsafe fn sift_rs_f2_pin_daymask(
     rel: *mut HostRel,
-    pin: *mut c_void,
+    pin: *mut CSiftF2PartPin,
     out_ptr: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -697,7 +698,7 @@ pub unsafe fn sift_rs_f2_pin_daymask(
                 if !dm_ptr.is_null() {
                     (*pin_p).daymask = dm_ptr;
                 }
-                sift_f2d_pin_sync_growth(pin);
+                sift_f2d_pin_sync_growth(pin.cast());
             }
             (*pin_p).daymask_read = true;
         }

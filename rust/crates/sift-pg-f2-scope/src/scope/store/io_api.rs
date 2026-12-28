@@ -22,11 +22,11 @@ use crate::scope::store::unnamed::{
     CSiftScopeExecStats, sift_rs_f2b_unnamed_written, sift_rs_f2b_xs_explain,
 };
 use core::ffi::c_void;
+use core::mem::MaybeUninit;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
-use sift_pg_base::zero::FromZeros;
 /// Prefix of `SiftPartDesc` for reading `part_gen` (first `u64` field).
 #[repr(C)]
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -48,7 +48,7 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_build(
     ok
 }
 pub(crate) unsafe fn sift_scope_plan_synopsis_apply(
-    page: *mut c_void,
+    page: *mut u8,
     syn: *const CScopePlanSynopsis,
     has_syn: bool,
 ) {
@@ -61,18 +61,23 @@ pub unsafe fn sift_scope_plan_synopsis_read_meta(
     syn_out: *mut CScopePlanSynopsis,
     has_syn_out: *mut bool,
 ) -> SiftColMetaPageData {
-    let mut meta: SiftColMetaPageData = FromZeros::new_zeroed();
+    let mut meta = MaybeUninit::<SiftColMetaPageData>::zeroed();
     unsafe {
         crate::pg_result(index, || {
-            sift_rs_f2b_plan_synopsis_read_meta(index, syn_out, has_syn_out, (&raw mut meta).cast())
+            sift_rs_f2b_plan_synopsis_read_meta(
+                index,
+                syn_out,
+                has_syn_out,
+                meta.as_mut_ptr().cast(),
+            )
         });
-        meta
+        meta.assume_init()
     }
 }
 pub(crate) struct SiftScopePlanSynopsisFillLayoutArgs<'a0, 'a1, 'a2, 'a3> {
     pub(crate) rel: *mut sift_abi::HostRel,
     pub(crate) owner: *mut c_void,
-    pub(crate) store: *const c_void,
+    pub(crate) store: *const sift_abi::handles::SiftF2Store,
     pub(crate) time_leaf: i32,
     pub(crate) dims_layout: *mut c_void,
     pub(crate) has_base_bins: &'a0 mut bool,
@@ -281,10 +286,10 @@ pub(crate) unsafe fn sift_f2s_bridge_mark_unnamed(
 }
 pub(crate) unsafe fn sift_scope_am_plan_impact(
     heap: *mut sift_abi::HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     ledger: *const c_void,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     out: *mut CSiftScopeImpactPlan,
 ) -> bool {
     let mut ok = false;
@@ -307,7 +312,7 @@ pub(crate) unsafe fn sift_f2s_member_add(
 pub unsafe extern "C" fn sift_f2s_key_members(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    summary: *mut c_void,
+    summary: *mut sift_abi::HostRel,
     ord: i32,
     snap: *mut sift_abi::HostSnap,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
@@ -322,7 +327,7 @@ pub unsafe extern "C" fn sift_f2s_key_members(
             sift_rs_f2b_key_members(SiftRsF2bKeyMembersArgs {
                 heap,
                 index,
-                summary,
+                summary: summary.cast(),
                 ord,
                 snap,
                 km,

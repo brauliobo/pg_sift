@@ -143,7 +143,7 @@ pub(crate) unsafe fn sift_preagg_soa_cube_pack(
         let n = first_s[g + 1].saturating_sub(first_s[g]);
         if n > 0 && !cells_ref.data.is_null() {
             let ptr = unsafe { cells_ref.data.add(start * csize) };
-            unsafe { sift_preagg_soa_gran_pack(cd, ptr.cast::<c_void>(), n, packed) };
+            unsafe { sift_preagg_soa_gran_pack(cd, ptr.cast(), n, packed) };
         }
     }
     wdir_s[ng_u] = packed_ref.len as u32;
@@ -382,7 +382,7 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
         pad8_vec(&mut out);
         unsafe {
             part_buf_free(&mut packed_s[k]);
-            host_free_ptr(wdir_s[k].cast::<c_void>());
+            host_free_ptr(wdir_s[k].cast::<u8>());
         }
     }
     debug_assert_eq!(out.len(), at);
@@ -394,7 +394,7 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
     if !len.is_null() {
         unsafe { *len = out.len() as u64 };
     }
-    dst.cast::<c_void>()
+    dst.cast()
 }
 pub unsafe extern "C" fn sift_preagg_v2_assemble(
     ncubes: c_int,

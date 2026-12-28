@@ -587,7 +587,7 @@ unsafe fn object_pairs_in_rdr(
                         if len_copy > 0 {
                             ptr::copy_nonoverlapping(src, dst.cast(), len_copy);
                         }
-                        Ok(dst)
+                        Ok(dst.cast())
                     };
                     let c_raw = sift_host_alloc(
                         cx,

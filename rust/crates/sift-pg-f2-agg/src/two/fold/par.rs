@@ -212,21 +212,21 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
                     acc.n = (*meas_ptr(desc.meas)).count_nonnull as i64;
                 }
                 STWO_AGG_FACT_AVG => {
-                    let oa = (*ctx.outer_spec).agg.add(j).cast::<c_void>();
-                    if !sift_agg_preagg_try_meas_acc(oa, meas_ptr(desc.meas), acc) {
+                    let oa = (*ctx.outer_spec).agg.add(j).cast::<u8>();
+                    if !sift_agg_preagg_try_meas_acc(oa.cast(), meas_ptr(desc.meas), acc) {
                         return false;
                     }
                 }
                 STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_MINMAX => {
-                    let oa = (*ctx.outer_spec).agg.add(j).cast::<c_void>();
-                    if !sift_agg_preagg_try_meas_acc(oa, pag_measure(grp, desc.meas), acc) {
+                    let oa = (*ctx.outer_spec).agg.add(j).cast::<u8>();
+                    if !sift_agg_preagg_try_meas_acc(oa.cast(), pag_measure(grp, desc.meas), acc) {
                         return false;
                     }
                 }
                 STWO_AGG_ELEM_SUM_AVG => {
                     let fnn = (*meas_ptr(desc.meas)).count_nonnull;
-                    let oa = (*ctx.outer_spec).agg.add(j).cast::<c_void>();
-                    if !sift_agg_preagg_try_meas_acc(oa, pag_measure(grp, desc.meas), acc) {
+                    let oa = (*ctx.outer_spec).agg.add(j).cast::<u8>();
+                    if !sift_agg_preagg_try_meas_acc(oa.cast(), pag_measure(grp, desc.meas), acc) {
                         return false;
                     }
                     if desc.arg_cls == SAGG_C_F64 && !exact_float {
@@ -471,8 +471,8 @@ fn project_native(
             if kind == TWO_KEY_DIM {
                 let kp = key.unwrap();
                 let mut ok = 0u64;
-                let mut tmp = CSiftVec::default();
-                tmp.data = dst.cast::<c_void>();
+                let mut tmp: CSiftVec = core::mem::zeroed();
+                tmp.data = dst.cast();
                 tmp.valid = &raw mut ok;
                 tmp.r#type = v.r#type;
                 let du = kp.dim as usize;

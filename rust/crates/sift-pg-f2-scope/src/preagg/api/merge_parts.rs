@@ -122,7 +122,7 @@ pub unsafe fn sift_preagg_cell_merge(
 }
 pub(crate) unsafe fn sift_preagg_section_open(
     opener: *const CPreaggSectionOpener,
-    data: *const c_void,
+    data: *const u8,
     len: u64,
     rows: u64,
     ngranules: u32,
@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
         if n <= 0 || (ng + 1) * 4 > SIFT_PAG_AGG_CAP {
             return ptr::null_mut();
         }
-        let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
+        let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let cx = sift_mem_allocset_create(outer.cast(), c"sift merge preagg parts".as_ptr());
         let input_cx = sift_mem_allocset_create(cx.cast(), c"sift merge preagg input".as_ptr());
         MemoryContextSwitchTo(cx.cast());
@@ -500,7 +500,7 @@ pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
         }
         let mut sec = [CSecInput::default(); 2];
         sec[0].tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
-        sec[0].data = sub;
+        sec[0].data = sub.cast();
         sec[0].len = sub_len;
         let mut pin = CPartIn::default();
         pin.part_id = SIFT_DERIVED_PART_ID;
@@ -521,7 +521,7 @@ pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
             );
             if !ddata.is_null() && dlen > 0 {
                 sec[1].tag = sift_f2_wire::tags::SiftSectionTag::SecDicts as u16;
-                sec[1].data = ddata;
+                sec[1].data = ddata.cast();
                 sec[1].len = dlen;
                 pin.nsections = 2;
             }

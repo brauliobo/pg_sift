@@ -13,7 +13,6 @@ use crate::f2::cube::route::{
 use crate::f2::cube::{set_err, set_err_hint};
 use crate::host::sift_host_current_mcxt;
 use core::cmp::Ordering;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -141,7 +140,7 @@ impl RoutePartCur {
                     self.v.s,
                     self.v.ids + u64::from(idx) * 8,
                     u64::from(self.id_buf_n) * 8,
-                    self.id_buf.as_mut_ptr().cast::<c_void>(),
+                    self.id_buf.as_mut_ptr().cast(),
                     err,
                 )
             })?;
@@ -159,7 +158,7 @@ impl RoutePartCur {
                         self.raw,
                         self.raw_pos,
                         rsz,
-                        ptr::from_mut(&mut self.cur).cast::<c_void>(),
+                        ptr::from_mut(&mut self.cur).cast(),
                         err,
                     ));
                     self.raw_pos += rsz;
@@ -180,7 +179,7 @@ impl RoutePartCur {
                             self.v.s,
                             self.tr_off + u64::from(self.tr_buf_lo) * tsz,
                             u64::from(self.tr_buf_n) * tsz,
-                            self.tr_buf.as_mut_ptr().cast::<c_void>(),
+                            self.tr_buf.as_mut_ptr().cast(),
                             err,
                         ));
                     }
@@ -275,7 +274,7 @@ impl RoutePartCur {
                     sec,
                     tail_off,
                     ph_sz,
-                    ptr::from_mut(&mut ph).cast::<c_void>(),
+                    ptr::from_mut(&mut ph).cast(),
                     err,
                 ));
                 self.tr_total = ph.nentries;
@@ -287,7 +286,7 @@ impl RoutePartCur {
                         sec,
                         tail_off + ph_sz,
                         u64::from(ph.nparts) * 8,
-                        self.pgens.as_mut_ptr().cast::<c_void>(),
+                        self.pgens.as_mut_ptr().cast(),
                         err,
                     ));
                 }
@@ -296,7 +295,7 @@ impl RoutePartCur {
                         sec,
                         self.v.keys,
                         u64::from(self.v.h.nhome_keys) * 8,
-                        self.keys.as_mut_ptr().cast::<c_void>(),
+                        self.keys.as_mut_ptr().cast(),
                         err,
                     ));
                 }

@@ -39,7 +39,7 @@ use crate::dml::leaf::Q_F1_SCAN_FIELDS;
 use crate::dml::scan::io::scan_host_op_impl;
 use crate::table::f2::leaf::tbl_q_ptr;
 #[inline]
-fn scan_rel_rs(scan: *mut c_void) -> (*mut c_void, *mut c_void) {
+fn scan_rel_rs(scan: *mut sift_abi::HostIndexScan) -> (*mut c_void, *mut c_void) {
     (
         tbl_q_ptr(Q_F1_SCAN_FIELDS, scan.cast(), ptr::null(), 7),
         tbl_q_ptr(Q_F1_SCAN_FIELDS, scan.cast(), ptr::null(), 4),
@@ -49,39 +49,41 @@ use self::scan_host_op_impl as scan_host_op;
 /* ---- SiftTblGroupScan navigation ---- */
 pub(crate) unsafe fn sift_tbl_gscan_seek_end(g: *mut GscanState) {
     unsafe {
-        let (rel, nav) = gscan_rel_nav_rs(&*g);
+        let (rel, nav) = gscan_rel_nav_rs(&mut *g);
         let _ = rs_out(rel, false, |out, eb| {
-            crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav, g, 0, ptr::null_mut(), out))
+            crate::guard::run_ffi(eb, || {
+                sift_rs_f1_gnav_step(nav.cast(), g, 0, ptr::null_mut(), out)
+            })
         });
     }
 }
 pub(crate) unsafe fn sift_tbl_gscan_next(g: *mut GscanState, rv: *mut c_void) -> bool {
     unsafe {
-        let (rel, nav) = gscan_rel_nav_rs(&*g);
+        let (rel, nav) = gscan_rel_nav_rs(&mut *g);
         rs_out(rel, false, |out, eb| {
-            crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav, g, 1, rv, out))
+            crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav.cast(), g, 1, rv, out))
         })
     }
 }
 pub(crate) unsafe fn sift_tbl_gscan_prev(g: *mut GscanState, rv: *mut c_void) -> bool {
     unsafe {
-        let (rel, nav) = gscan_rel_nav_rs(&*g);
+        let (rel, nav) = gscan_rel_nav_rs(&mut *g);
         rs_out(rel, false, |out, eb| {
-            crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav, g, 2, rv, out))
+            crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav.cast(), g, 2, rv, out))
         })
     }
 }
 /* ---- F1 TableScanDesc entrypoints ---- */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_set_tidrange(
-    scan: *mut c_void,
+    scan: *mut sift_abi::handles::SiftAggScan,
     mintid: *const CItemPointerData,
     maxtid: *const CItemPointerData,
 ) {
     unsafe {
-        let (_rel, rs) = scan_rel_rs(scan);
+        let (_rel, rs) = scan_rel_rs(scan.cast());
         sift_rs_f1_scan_set_tidrange(
-            rs,
+            rs.cast(),
             item_ptr_bound_pack(*mintid),
             item_ptr_bound_pack(*maxtid),
         );
@@ -89,21 +91,27 @@ pub unsafe extern "C" fn sift_tbl_scan_set_tidrange(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_getnextslot(
-    scan: *mut c_void,
+    scan: *mut sift_abi::handles::SiftAggScan,
     direction: c_int,
     slot: *mut sift_abi::HostSlot,
 ) -> bool {
     unsafe {
-        let (rel, rs) = scan_rel_rs(scan);
+        let (rel, rs) = scan_rel_rs(scan.cast());
         tbl_pg_val(rel.cast(), || {
             let mut io = CF1ScanHostOp {
-                p0: scan,
+                p0: scan.cast(),
                 p1: slot.cast(),
                 ..Default::default()
             };
             scan_host_op(1, &mut io)?;
             let mut found = false;
-            let res = sift_rs_f1_scan_getnextslot(rs, scan, slot, direction > 0, &mut found);
+            let res = sift_rs_f1_scan_getnextslot(
+                rs.cast(),
+                scan.cast(),
+                slot,
+                direction > 0,
+                &mut found,
+            );
             let mut pop = CF1ScanHostOp {
                 p0: io.p2,
                 ..Default::default()
@@ -115,7 +123,7 @@ pub unsafe extern "C" fn sift_tbl_scan_getnextslot(
     }
 }
 unsafe fn run_with_scan_ctx(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     enter_op: c_int,
     leave_op: c_int,
     restore_cxt: bool,
@@ -125,7 +133,7 @@ unsafe fn run_with_scan_ctx(
         let (rel, rs) = scan_rel_rs(scan);
         tbl_pg_val(rel.cast(), || {
             let mut io = CF1ScanHostOp {
-                p0: scan,
+                p0: scan.cast(),
                 ..Default::default()
             };
             scan_host_op(enter_op, &mut io)?;
@@ -144,56 +152,56 @@ unsafe fn run_with_scan_ctx(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_sample_next_block(
-    scan: *mut c_void,
-    scanstate: *mut c_void,
+    scan: *mut sift_abi::handles::SiftAggScan,
+    scanstate: *mut sift_abi::handles::SampleScanState,
 ) -> bool {
     unsafe {
-        run_with_scan_ctx(scan, 3, 4, true, |rs, found, eb| {
+        run_with_scan_ctx(scan.cast(), 3, 4, true, |rs, found, eb| {
             crate::guard::run_ffi(eb, || {
-                sift_rs_f1_scan_sample_blk(rs, scan, scanstate, found)
+                sift_rs_f1_scan_sample_blk(rs.cast(), scan.cast(), scanstate.cast(), found)
             })
         })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_sample_next_tuple(
-    scan: *mut c_void,
-    scanstate: *mut c_void,
+    scan: *mut sift_abi::handles::SiftAggScan,
+    scanstate: *mut sift_abi::handles::SampleScanState,
     slot: *mut sift_abi::HostSlot,
 ) -> bool {
     unsafe {
-        let (rel, rs) = scan_rel_rs(scan);
+        let (rel, rs) = scan_rel_rs(scan.cast());
         rs_out(rel.cast(), false, |out, eb| {
             crate::guard::run_ffi(eb, || {
-                sift_rs_f1_scan_sample_tup(rs, scan, scanstate, slot, out)
+                sift_rs_f1_scan_sample_tup(rs.cast(), scan.cast(), scanstate.cast(), slot, out)
             })
         })
     }
 }
 pub unsafe extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
-    scan: *mut c_void,
+    scan: *mut sift_abi::handles::SiftAggScan,
     liverows: *mut f64,
     deadrows: *mut f64,
     slot: *mut sift_abi::HostSlot,
 ) -> bool {
     unsafe {
-        run_with_scan_ctx(scan, 5, 2, false, |rs, found, eb| {
+        run_with_scan_ctx(scan.cast(), 5, 2, false, |rs, found, eb| {
             crate::guard::run_ffi(eb, || {
-                sift_rs_f1_scan_analyze_tup(rs, scan, slot, liverows, deadrows, found)
+                sift_rs_f1_scan_analyze_tup(rs.cast(), scan.cast(), slot, liverows, deadrows, found)
             })
         })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_tuple_get_latest_tid(
-    scan: *mut c_void,
+    scan: *mut sift_abi::handles::SiftAggScan,
     tid: *mut CItemPointerData,
 ) {
     unsafe {
-        let (rel, _rs) = scan_rel_rs(scan);
+        let (rel, _rs) = scan_rel_rs(scan.cast());
         tbl_pg_void(rel.cast(), || {
             let mut io = CF1ScanHostOp {
-                p0: scan,
+                p0: scan.cast(),
                 u64_0: item_ptr_bound_pack(*tid),
                 ..Default::default()
             };

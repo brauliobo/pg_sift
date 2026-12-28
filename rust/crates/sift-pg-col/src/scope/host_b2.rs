@@ -54,13 +54,13 @@ pub(super) unsafe fn specs_info(
         crate::try_status!(unsafe {
             ffi::sift_sc_spec(idx.cast(), i as i32, &mut count, &mut spec_ptr, eb)
         });
-        let sv = unsafe { read_spec(spec_ptr, 0) };
+        let sv = unsafe { read_spec(spec_ptr.cast(), 0) };
         if sv.has_joined {
             *out_joined = true;
         }
         if i == sc_i {
             *out_paths = if sv.has_joined { 3 } else { 1 };
-            *out_fact = unsafe { sift_scope_fact_oid(idx) } as u64;
+            *out_fact = unsafe { sift_scope_fact_oid(idx.cast()) } as u64;
         }
     }
     SiftStatus::Ok
@@ -96,14 +96,14 @@ pub(super) unsafe fn resolve_hop(
     crate::try_status!(unsafe {
         ffi::sift_sc_spec(idx.cast(), arg_scope as i32, &mut count, &mut spec_ptr, eb)
     });
-    let j = arg_hop as i32;
+    let j = arg_hop as c_int;
     let (mut rel, mut a, mut b, mut bt) = (ptr::null_mut(), 0i16, 0i16, 0u32);
     crate::try_status!(unsafe {
         crate::guard::run_ffi(eb, || {
             sift_rs_scope_path_index(SiftRsScopePathIndexArgs {
                 heap: heap.cast(),
                 index: idx.cast(),
-                spec: spec_ptr,
+                spec: spec_ptr.cast(),
                 path: j,
                 rel_out: &mut rel,
                 a_out: &mut a,
@@ -139,21 +139,28 @@ pub(super) unsafe fn tags_make(
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     if arg_hop == 2 {
-        unsafe { ffi::sift_sc_lazy_tags(arg_att as i16, arg_keys, out_tags, eb) }
+        unsafe {
+            ffi::sift_sc_lazy_tags(
+                arg_att as i16,
+                arg_keys,
+                core::ptr::from_mut(out_tags).cast(),
+                eb,
+            )
+        }
     } else {
         unsafe {
             ffi::sift_sc_tags(
                 arg_att as i16,
-                arg_keys,
+                arg_keys.cast(),
                 arg_count as u32,
-                arg_km,
-                out_tags,
+                arg_km.cast(),
+                core::ptr::from_mut(out_tags).cast(),
                 eb,
             )
         }
     }
 }
-pub(super) unsafe fn tags_via_added(arg_tags: *mut c_void, out_added: &mut bool) {
+pub(super) unsafe fn tags_via_added(arg_tags: *mut SiftConnTagsC, out_added: &mut bool) {
     let vt = arg_tags.cast::<SiftConnTagsC>();
     *out_added =
         !vt.is_null() && unsafe { (*vt).fill.is_none() && !(*vt).all && !(*vt).saw_untagged };
@@ -194,7 +201,7 @@ pub(super) unsafe fn stale_open(
     *out_heap = heap.cast();
     SiftStatus::Ok
 }
-pub(super) unsafe fn stale_close(arg_heap: *mut c_void, arg_snap: *mut c_void) {
+pub(super) unsafe fn stale_close(arg_heap: *mut sift_abi::HostRel, arg_snap: *mut c_void) {
     unsafe {
         sift_cpg_table_close(arg_heap.cast(), NO_LOCK);
         ffi::sift_sc_release_snapshot(arg_snap.cast());
@@ -250,7 +257,7 @@ pub(super) unsafe fn dir_summary(
         for i in 0..nsc {
             if ((mask >> i) & 1) != 0 {
                 let mut part_paid = 0;
-                run_st = ffi::sift_sc_paid(idx.cast(), meta, i, &mut part_paid, eb);
+                run_st = ffi::sift_sc_paid(idx.cast(), meta.cast(), i, &mut part_paid, eb);
                 if run_st != SiftStatus::Ok {
                     break;
                 }
@@ -269,7 +276,7 @@ pub(super) unsafe fn dir_summary(
                 }
             }
         }
-        sift_cpg_dir_free(snap);
+        sift_cpg_dir_free(snap.cast());
         if run_st == SiftStatus::Ok {
             *out_paid = paid;
             *out_rows = rows;
@@ -281,7 +288,7 @@ pub(super) unsafe fn dir_summary(
     }
 }
 pub(super) unsafe fn scope_floor_get(
-    arg_index: *mut c_void,
+    arg_index: *mut sift_abi::HostRel,
     arg_stamp: *mut c_void,
     arg_scope: i64,
     eb: &mut SiftErrBuf,
@@ -300,15 +307,15 @@ pub(super) unsafe fn scope_floor_get(
         )
     });
     unsafe {
-        ffi::sift_sc_floor(meta, arg_scope as i32, arg_stamp);
-        sift_cpg_dir_free(snap)
+        ffi::sift_sc_floor(meta.cast(), arg_scope as i32, arg_stamp.cast());
+        sift_cpg_dir_free(snap.cast())
     };
     SiftStatus::Ok
 }
 pub(super) unsafe fn tagatt(
     arg_owner: u64,
-    arg_heap: *mut c_void,
-    arg_index: *mut c_void,
+    arg_heap: *mut sift_abi::HostRel,
+    arg_index: *mut sift_abi::HostRel,
     out_att: &mut i64,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -373,7 +380,7 @@ pub(super) unsafe fn journal_make_lock_check(
     let mut owner = false;
     crate::try_status!(unsafe { ffi::sift_sc_owner(relid, &mut owner, eb) });
     if !owner {
-        let sv = unsafe { read_spec(arg_spec, 0) };
+        let sv = unsafe { read_spec(arg_spec.cast(), 0) };
         let js = match unsafe { jstmt_str(rel.cast(), m, k, false, eb) } {
             Ok(v) => v,
             Err(s) => return s,
@@ -427,7 +434,7 @@ pub(super) unsafe fn journal_make_build_and_finish(
     crate::try_status!(unsafe {
         ffi::sift_sc_journal_name(rel.cast(), m, k, &mut journal_name, eb)
     });
-    let sv = unsafe { read_spec(arg_spec, 0) };
+    let sv = unsafe { read_spec(arg_spec.cast(), 0) };
     let (kn, rname, name, ms) = unsafe {
         (
             cstr_lossy(sv.key_name),
@@ -595,14 +602,20 @@ pub(super) unsafe fn journal_cand_check(
     *out_loaded = arg_have_pred;
     if ok {
         if !arg_have_pred {
-            let st = unsafe { ffi::sift_sc_predicate(arg_btree as u32, out_predicate, eb) };
+            let st = unsafe {
+                ffi::sift_sc_predicate(
+                    arg_btree as u32,
+                    core::ptr::from_mut(out_predicate).cast(),
+                    eb,
+                )
+            };
             if st != SiftStatus::Ok {
                 unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
                 return st;
             }
             *out_loaded = true;
         }
-        let st = unsafe { ffi::sift_sc_implied(idx, *out_predicate, &mut ok, eb) };
+        let st = unsafe { ffi::sift_sc_implied(idx, (*out_predicate).cast(), &mut ok, eb) };
         if st != SiftStatus::Ok {
             unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
             return st;
@@ -636,11 +649,11 @@ pub(super) unsafe fn journal_cand_rank(
     }
     st
 }
-pub(super) unsafe fn journal_close(arg_index: *mut c_void) {
+pub(super) unsafe fn journal_close(arg_index: *mut sift_abi::HostRel) {
     unsafe { sift_cpg_index_close(arg_index.cast(), ACCESS_SHARE_LOCK) };
 }
 pub(super) unsafe fn journal_alter_check(
-    arg_index: *mut c_void,
+    arg_index: *mut sift_abi::HostRel,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

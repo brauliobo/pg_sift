@@ -71,7 +71,7 @@ unsafe fn pull_new(
         if err_failed(err) || cx.is_null() {
             return ptr::null_mut();
         }
-        let p = host_alloc_in(cx, SIFT_F2_PULL_SIZE, 8, true);
+        let p = host_alloc_in(cx, SIFT_F2_PULL_SIZE, 8, true).cast::<u8>();
         if p.is_null() {
             return ptr::null_mut();
         }
@@ -84,37 +84,37 @@ unsafe fn pull_new(
             + (sp_in.ncols.max(0) as usize)
             + (sp_in.nmasks.max(0) as usize)
             + (sp_in.ngroups.max(0) as usize) * SIFT_F2_PULL_MAX_CHILD;
-        *pull_field_mut::<*mut c_void>(p, OFF_INDEX) = rel.cast();
-        *pull_field_mut::<*mut sift_abi::HostSnap>(p, OFF_SNAP) = snap;
-        sift_f2as_pg_xid_cache_init(p.byte_add(48), snap);
-        let sp = &mut *pull_spec_mut_ptr(p);
+        *pull_field_mut::<*mut c_void>(p.cast(), OFF_INDEX) = rel.cast();
+        *pull_field_mut::<*mut sift_abi::HostSnap>(p.cast(), OFF_SNAP) = snap;
+        sift_f2as_pg_xid_cache_init(p.byte_add(48).cast(), snap);
+        let sp = &mut *pull_spec_mut_ptr(p.cast());
         *sp = sp_in;
         sp.col = dup_host_array(cx, sp_in.col, sp_in.ncols, 8);
         sp.mask = dup_host_array(cx, sp_in.mask, sp_in.nmasks, 4);
         sp.group = dup_host_array(cx, sp_in.group, sp_in.ngroups, 8);
-        alloc_pull_field::<CPullGroup>(p, OFF_GRP, cx, ng, 8, true);
-        *pull_field_mut::<*mut c_void>(p, OFF_CUR) =
+        alloc_pull_field::<CPullGroup>(p.cast(), OFF_GRP, cx, ng, 8, true);
+        *pull_field_mut::<*mut u8>(p.cast(), OFF_CUR) =
             host_alloc_in(cx, nc * SIFT_GRAN_VEC_CURSOR_SIZE, 8, true);
-        alloc_pull_field::<bool>(p, OFF_CUR_ON, cx, nc, 1, true);
-        *pull_field_mut::<*mut c_void>(p, OFF_CHILD_CUR) = host_alloc_in(
+        alloc_pull_field::<bool>(p.cast(), OFF_CUR_ON, cx, nc, 1, true);
+        *pull_field_mut::<*mut u8>(p.cast(), OFF_CHILD_CUR) = host_alloc_in(
             cx,
             ng * SIFT_F2_PULL_MAX_CHILD * SIFT_GRAN_VEC_CURSOR_SIZE,
             8,
             true,
         );
-        alloc_pull_field::<CSiftVec>(p, OFF_VEC, cx, nc, 8, true);
-        alloc_pull_field::<*mut u64>(p, OFF_VALID, cx, nc, 8, true);
-        alloc_pull_field::<*mut u64>(p, OFF_NAN, cx, nc, 8, true);
-        alloc_pull_field::<*mut i64>(p, OFF_BOOLS, cx, nc, 8, true);
-        alloc_pull_field::<CSiftVexprMaskIn>(p, OFF_MASKS, cx, nm, 8, true);
-        alloc_pull_field::<*mut u64>(p, OFF_MBITS, cx, nm, 8, true);
-        *pull_field_mut::<*mut c_void>(p, OFF_MCUR) =
+        alloc_pull_field::<CSiftVec>(p.cast(), OFF_VEC, cx, nc, 8, true);
+        alloc_pull_field::<*mut u64>(p.cast(), OFF_VALID, cx, nc, 8, true);
+        alloc_pull_field::<*mut u64>(p.cast(), OFF_NAN, cx, nc, 8, true);
+        alloc_pull_field::<*mut i64>(p.cast(), OFF_BOOLS, cx, nc, 8, true);
+        alloc_pull_field::<CSiftVexprMaskIn>(p.cast(), OFF_MASKS, cx, nm, 8, true);
+        alloc_pull_field::<*mut u64>(p.cast(), OFF_MBITS, cx, nm, 8, true);
+        *pull_field_mut::<*mut u8>(p.cast(), OFF_MCUR) =
             host_alloc_in(cx, nm * SIFT_GRAN_VEC_CURSOR_SIZE, 8, true);
-        alloc_pull_field::<bool>(p, OFF_MCUR_ON, cx, nm, 1, true);
-        alloc_pull_field::<CSiftF2ElemStream>(p, OFF_ES, cx, ng, 8, true);
-        alloc_pull_field::<*mut u8>(p, OFF_XTAG, cx, nc, 8, true);
-        alloc_pull_field::<c_int>(p, OFF_CHUNKS, cx, nchunks, 4, false);
-        *pull_field_mut::<*mut HostMemCtx>(p, OFF_CX) = cx;
+        alloc_pull_field::<bool>(p.cast(), OFF_MCUR_ON, cx, nm, 1, true);
+        alloc_pull_field::<CSiftF2ElemStream>(p.cast(), OFF_ES, cx, ng, 8, true);
+        alloc_pull_field::<*mut u8>(p.cast(), OFF_XTAG, cx, nc, 8, true);
+        alloc_pull_field::<c_int>(p.cast(), OFF_CHUNKS, cx, nchunks, 4, false);
+        *pull_field_mut::<*mut HostMemCtx>(p.cast(), OFF_CX) = cx;
         for (off, name) in [
             (OFF_ECX, c"sift f2 pull partition"),
             (OFF_PCX, c"sift f2 pull part"),
@@ -122,9 +122,9 @@ unsafe fn pull_new(
         ] {
             let child = sift_f2agg_mcxt_create(cx, name.as_ptr(), err);
             return_on_error!(err, ptr::null_mut());
-            *pull_field_mut::<*mut HostMemCtx>(p, off) = child;
+            *pull_field_mut::<*mut HostMemCtx>(p.cast(), off) = child;
         }
-        p
+        p.cast()
     }
 }
 unsafe fn pull_vectors(p: *mut c_void) {
@@ -150,7 +150,7 @@ unsafe fn pull_vectors(p: *mut c_void) {
             let val = host_alloc_in(cx, VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
             *valid_arr.add(i) = val;
             *vec_arr.add(i) = CSiftVec {
-                data,
+                data: data.cast(),
                 valid: val,
                 nan: ptr::null(),
                 len: 0,

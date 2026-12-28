@@ -15,8 +15,6 @@ pub(crate) mod granule;
 #[cfg(feature = "host-pg")]
 pub(crate) mod l0;
 #[cfg(feature = "host-pg")]
-pub(crate) mod leaf;
-#[cfg(feature = "host-pg")]
 pub(crate) mod lookup;
 #[cfg(feature = "host-pg")]
 pub(crate) mod part;

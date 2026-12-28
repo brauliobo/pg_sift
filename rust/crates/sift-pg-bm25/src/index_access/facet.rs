@@ -221,38 +221,38 @@ fn build_view_for(
     sb_idx: usize,
     check_budget: bool,
 ) -> Result<(Option<LiveView>, bool, usize), SiftError> {
-    unsafe {
-        let wm = bm25a_work_mem_kb().max(0) as usize;
-        let mut probed = false;
-        let res = fc.build_live_view(
-            sb_idx,
-            wm,
-            check_budget,
-            |sb| {
-                let mut rc = -1i32;
-                (facet_fseg_probe_sb_rs(fsegs, seg as i32, sb, &mut rc))?;
-                probed = rc > 0;
-                Ok(match rc {
-                    x if x < 0 => None,
-                    0 => Some(false),
-                    _ => Some(true),
-                })
-            },
-            |page| {
-                let mut live = [0u64; 8];
-                (facet_fseg_page_live_rs(fsegs, seg as i32, page, live.as_mut_ptr()))?;
-                Ok(live)
-            },
-        );
-        if probed {
-            facet_fseg_probe_end_rs(fsegs, seg as i32);
-        }
-        let (lv, is_q, need) = res?;
-        if !check_budget && lv.is_some() {
-            facet_budget_check(fc.mem_bytes())?;
-        }
-        Ok((lv, is_q, need))
+    let wm = bm25a_work_mem_kb().max(0) as usize;
+    let mut probed = false;
+    let res = fc.build_live_view(
+        sb_idx,
+        wm,
+        check_budget,
+        |sb| {
+            let mut rc = -1i32;
+            unsafe { facet_fseg_probe_sb_rs(fsegs.cast(), seg as c_int, sb, &mut rc) }?;
+            probed = rc > 0;
+            Ok(match rc {
+                x if x < 0 => None,
+                0 => Some(false),
+                _ => Some(true),
+            })
+        },
+        |page| {
+            let mut live = [0u64; 8];
+            unsafe {
+                facet_fseg_page_live_rs(fsegs.cast(), seg as c_int, page, live.as_mut_ptr())
+            }?;
+            Ok(live)
+        },
+    );
+    if probed {
+        unsafe { facet_fseg_probe_end_rs(fsegs.cast(), seg as c_int) };
     }
+    let (lv, is_q, need) = res?;
+    if !check_budget && lv.is_some() {
+        facet_budget_check(fc.mem_bytes())?;
+    }
+    Ok((lv, is_q, need))
 }
 impl FacetSession {
     fn sample(&self) {
@@ -285,11 +285,11 @@ impl FacetSession {
         unsafe {
             facet_fseg_open_all_rs(
                 self.findex,
-                fst,
+                fst.cast(),
                 self.chunkcx,
                 &mut self.fsegs,
                 dirty_flags.as_mut_ptr(),
-                cap as i32,
+                cap as c_int,
                 &mut nseg,
             )
         }?;
@@ -327,7 +327,7 @@ impl FacetSession {
                 unsafe {
                     facet_fwd_visit_rs(
                         fwd,
-                        fst,
+                        fst.cast(),
                         self.tmpcx,
                         blk,
                         off,
@@ -355,12 +355,13 @@ impl FacetSession {
         if self.nseg < dir_nsegs {
             let mut hits: Vec<Vec<u8>> = Vec::new();
             let fc_ref = &self.fc;
-            self.buffer.count(fst, cutoff, self.sort_kb, |key, term| {
-                if fc_ref.query_has_key(key) {
-                    hits.push(term.to_vec());
-                }
-                Ok(())
-            })?;
+            self.buffer
+                .count(fst.cast(), cutoff, self.sort_kb, |key, term| {
+                    if fc_ref.query_has_key(key) {
+                        hits.push(term.to_vec());
+                    }
+                    Ok(())
+                })?;
             for t in hits {
                 self.ensure_reduce(true, 0)?;
                 self.emit_term(&t, 1)?;
@@ -368,7 +369,7 @@ impl FacetSession {
         }
         self.ensure_reduce(false, 0)?;
         bm25a_phase_visit(VISIT_OPEN_STREAMS);
-        unsafe { facet_fseg_dict_begin_rs(self.fsegs, self.nseg, self.chunkcx) }?;
+        unsafe { facet_fseg_dict_begin_rs(self.fsegs.cast(), self.nseg, self.chunkcx) }?;
         let ns = self.nseg.max(0) as usize;
         let fsegs = self.fsegs;
         let tmpcx = self.tmpcx;
@@ -379,7 +380,9 @@ impl FacetSession {
             ns,
             |seg| {
                 let (mut tp, mut tl, mut more) = (ptr::null(), 0, false);
-                unsafe { facet_fseg_dict_next_rs(fsegs, seg as i32, &mut tp, &mut tl, &mut more) }?;
+                unsafe {
+                    facet_fseg_dict_next_rs(fsegs.cast(), seg as c_int, &mut tp, &mut tl, &mut more)
+                }?;
                 if more {
                     bm25a_facet_stat_inc(STAT_TERMS, 1);
                     Ok(Some(
@@ -394,8 +397,8 @@ impl FacetSession {
                 let (mut is_inline, mut keys_ptr, mut df) = (false, ptr::null(), 0u32);
                 unsafe {
                     facet_fseg_term_info_rs(
-                        fsegs,
-                        seg as i32,
+                        fsegs.cast(),
+                        seg as c_int,
                         &mut is_inline,
                         &mut keys_ptr,
                         &mut df,
@@ -409,14 +412,14 @@ impl FacetSession {
                     });
                 }
                 let mut cur = ptr::null_mut();
-                unsafe { facet_fseg_post_open_rs(fsegs, seg as i32, tmpcx, &mut cur) }?;
+                unsafe { facet_fseg_post_open_rs(fsegs.cast(), seg as c_int, tmpcx, &mut cur) }?;
                 let res = (|| {
                     let mut count = 0i64;
                     let mut i = 0usize;
                     while i < fc.qsb.len() {
                         check_interrupts()?;
                         let sb = fc.qsb[i].sb;
-                        let g = unsafe { bm25a_facet_fseg_post_seek_try(cur, sb) }?;
+                        let g = unsafe { bm25a_facet_fseg_post_seek_try(cur.cast(), sb) }?;
                         if g.is_null() {
                             break;
                         }
@@ -436,7 +439,7 @@ impl FacetSession {
                     }
                     Ok(count)
                 })();
-                unsafe { facet_fseg_post_close_rs(fsegs, seg as i32, tmpcx) };
+                unsafe { facet_fseg_post_close_rs(fsegs.cast(), seg as c_int, tmpcx) };
                 res
             },
             |term, total| {
@@ -466,12 +469,12 @@ impl FacetSession {
             self.total,
         );
         let mut dterms = 0u64;
-        unsafe { facet_dict_terms_rs(self.findex, fst, thresh, &mut dterms) }?;
+        unsafe { facet_dict_terms_rs(self.findex, fst.cast(), thresh, &mut dterms) }?;
         Ok(thresh < dterms)
     }
     fn collect_matches(
         &mut self,
-        plan: *mut c_void,
+        plan: *mut sift_abi::handles::Plan,
         snapshot: *mut sift_abi::HostSnap,
         lo_sb: u32,
     ) -> Result<(), SiftError> {
@@ -528,11 +531,11 @@ impl FacetSession {
                 facet_eval_chunk_rs(FacetEvalChunkRsArgs {
                     heap: self.heap,
                     index: self.index,
-                    plan,
+                    plan: plan.cast(),
                     collectcx,
                     lo_sb,
                     page_cb: page_trampoline,
-                    page_arg: (&raw mut pctx).cast::<c_void>(),
+                    page_arg: (&raw mut pctx).cast(),
                     total_out: total,
                     err: eb,
                 })
@@ -563,7 +566,7 @@ impl FacetSession {
                     heap: self.heap,
                     mcxt: self.mcxt,
                     query: query.as_ptr(),
-                    qlen: query.len() as i32,
+                    qlen: query.len() as c_int,
                     st_out: &mut st,
                     plan_out: &mut plan,
                     snap_out: &mut snap,
@@ -572,13 +575,13 @@ impl FacetSession {
             bm25a_facet_stat_inc(STAT_BINDS, 1);
             let wm = bm25a_work_mem_kb();
             self.sort_kb = facet_sort_kb_rs(256.min(wm / 4));
-            let mut fst: *mut c_void = ptr::null_mut();
+            let mut fst: *mut c_void = core::ptr::null_mut();
             let mut dir_nsegs = 0;
             let mut grand_total = 0i64;
             let mut lo_sb = 0u32;
             let loop_res = (|| {
                 loop {
-                    self.collect_matches(plan, snap, lo_sb)?;
+                    self.collect_matches(plan.cast(), snap, lo_sb)?;
                     if self.total == 0 {
                         break;
                     }
@@ -615,7 +618,7 @@ impl FacetSession {
                     };
                     self.sample();
                     if !self.fsegs.is_null() {
-                        unsafe { facet_fseg_close_all_rs(self.fsegs, self.nseg) };
+                        unsafe { facet_fseg_close_all_rs(self.fsegs.cast(), self.nseg) };
                         self.fsegs = ptr::null_mut();
                     }
                     count_res?;

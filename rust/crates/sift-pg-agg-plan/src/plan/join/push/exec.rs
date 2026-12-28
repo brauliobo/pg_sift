@@ -20,27 +20,26 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCol;
 use sift_pg_agg_abi::agg::{CSiftAggExplainStats, CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_base::abi::engine::CMemTracker;
-use sift_pg_base::zero::FromZeros;
 pub fn push_plan_path(
-    root: *mut c_void,
-    _rel: *mut c_void,
-    best: *mut c_void,
-    tlist: *mut c_void,
-    _clauses: *mut c_void,
-    custom_plans: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    root: *mut sift_abi::PgNode,
+    _rel: *mut sift_abi::PgNode,
+    best: *mut sift_abi::PgNode,
+    tlist: *mut sift_abi::PgNode,
+    _clauses: *mut sift_abi::PgNode,
+    custom_plans: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let bp = join_host::ext::tail::custom_path(best)?;
-        let cpriv = bp[2] as usize as *mut c_void;
+        let cpriv = bp[2] as usize as *mut sift_abi::PgNode;
         let flags = bp[3];
         let spec_pack = list_nth(cpriv.cast(), 0)?.cast::<c_void>();
         let scan_tlist = list_nth(cpriv.cast(), 1)?.cast::<c_void>();
         let having = list_nth(cpriv.cast(), 2)?.cast::<c_void>();
         let join = list_nth(cpriv.cast(), 3)?.cast::<c_void>();
-        let spec_ptr = join_host::ext::spec_unpack(spec_pack, ptr::null_mut())?;
+        let spec_ptr = join_host::ext::spec_unpack(spec_pack.cast(), ptr::null_mut())?;
         let dim_var = list_nth(join.cast(), 1)?.cast::<c_void>();
         let child_plan = list_nth(custom_plans.cast(), 0)?.cast::<c_void>();
-        let child_tl = join_host::structs::tail::plan(child_plan)?[1];
+        let child_tl = join_host::structs::tail::plan(child_plan.cast())?[1];
         let resno = child_resno(child_tl, dim_var as usize as u64)?;
         if resno == 0 {
             return Err(SiftError::invariant(
@@ -48,8 +47,8 @@ pub fn push_plan_path(
             ));
         }
         let rw_tl = join_host::ext::vn_rewrite_tlist(tlist)?;
-        let rw_qual = join_host::ext::vn_rewrite_aggs(having)?;
-        let dv = pg_var_info(dim_var)?;
+        let rw_qual = join_host::ext::vn_rewrite_aggs(having.cast())?;
+        let dv = pg_var_info(dim_var.cast())?;
         let join_meta = list_make_ptrs(&[
             list_nth(join.cast(), 0)? as usize as u64,
             join_host::make_integer(resno as i64 as u64)?,
@@ -68,7 +67,7 @@ pub fn push_plan_path(
             rw_qual,
             flags,
             custom_plans,
-            scan_tlist,
+            scan_tlist.cast(),
             cs_priv,
             custom_exprs,
         )?[0];
@@ -84,40 +83,44 @@ pub fn push_plan_path(
     }
 }
 struct PushState {
-    own_slot: *mut c_void,
-    spec: *mut c_void,
-    key: *mut c_void,
+    own_slot: *mut sift_abi::PgNode,
+    spec: *mut sift_abi::PgNode,
+    key: *mut sift_abi::PgNode,
     resno: i32,
     elemtype: u32,
-    scope_key: *mut c_void,
-    ops: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
-    gcx: *mut c_void,
-    group: *mut c_void,
-    order: *mut c_void,
+    scope_key: *mut sift_abi::PgNode,
+    ops: *mut sift_abi::PgNode,
+    heap: *mut sift_abi::PgNode,
+    index: *mut sift_abi::PgNode,
+    gcx: *mut sift_abi::PgNode,
+    group: *mut sift_abi::PgNode,
+    order: *mut sift_abi::PgNode,
     stats: CSiftAggScanStats,
     nvalues: i32,
     ran: bool,
     semi: bool,
 }
-fn push_state_ptr(node: *mut c_void) -> Result<*mut PushState, SiftError> {
+fn push_state_ptr(node: *mut sift_abi::PgNode) -> Result<*mut PushState, SiftError> {
     let raw = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?[2];
     if raw.is_null() {
         return Err(SiftError::invariant("sift: missing PushState"));
     }
     Ok(raw.cast())
 }
-fn push_begin(node: *mut c_void, estate: *mut c_void, eflags: c_int) -> Result<(), SiftError> {
+fn push_begin(
+    node: *mut sift_abi::PgNode,
+    estate: *mut sift_abi::PgNode,
+    eflags: c_int,
+) -> Result<(), SiftError> {
     unsafe {
-        let cs = join_host::structs::tail::plan_state(node)?[1] as usize as *mut c_void;
+        let cs = join_host::structs::tail::plan_state(node)?[1] as usize as *mut sift_abi::PgNode;
         let cs80 = join_host::structs::tail::scan(cs)?;
-        let custom_plans = cs80[2] as usize as *mut c_void;
-        let cpriv = cs80[3] as usize as *mut c_void;
+        let custom_plans = cs80[2] as usize as *mut sift_abi::PgNode;
+        let cpriv = cs80[3] as usize as *mut sift_abi::PgNode;
         let e86 = join_host::structs::tail::executor(estate, 0)?;
         let qcx = e86[0] as usize as *mut sift_abi::HostMemCtx;
         let snap = e86[1];
-        let param_info = e86[2] as usize as *mut c_void;
+        let param_info = e86[2] as usize as *mut sift_abi::PgNode;
         let spec = join_host::ext::spec_unpack(list_nth(cpriv.cast(), 0)?.cast(), param_info)?;
         join_host::ext::tail::exec_begin(spec, node)?;
         let join = list_nth(cpriv.cast(), 1)?.cast::<c_void>();
@@ -130,31 +133,31 @@ fn push_begin(node: *mut c_void, estate: *mut c_void, eflags: c_int) -> Result<(
             let rk = if !sp.route.is_null() {
                 (*sp.route.cast::<CSiftAggScopeRoute>()).keys
             } else {
-                ptr::null_mut::<c_void>()
+                ptr::null_mut::<sift_abi::PgNode>().cast()
             };
             (sp.relid, sp.is_table, rk)
         };
         let scope_key = if !route_keys.is_null() {
-            join_host::init_expr(route_keys, node)?
+            join_host::init_expr(route_keys.cast(), node)?
         } else {
-            ptr::null_mut::<c_void>()
+            ptr::null_mut::<sift_abi::PgNode>().cast()
         };
         let ops =
             join_host::complex::tail::store_ops_require(u64::from(relid), u64::from(is_table))?;
         let index = if is_table {
-            ptr::null_mut::<c_void>()
+            ptr::null_mut::<sift_abi::PgNode>()
         } else {
-            join_host::open_index(u64::from(relid))?
+            join_host::open_index(u64::from(relid))?.cast()
         };
         let heap_oid = if is_table {
             u64::from(relid)
         } else {
-            join_host::structs::tail::relation_info(index)?[2]
+            join_host::structs::tail::relation_info(index.cast())?[2]
         };
         let heap = join_host::open_table(heap_oid)?;
         if (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
             join_host::ext::tail::source_enter(
-                if is_table { heap } else { index },
+                if is_table { heap } else { index.cast() },
                 u64::from(is_table),
                 snap,
             )?;
@@ -163,23 +166,23 @@ fn push_begin(node: *mut c_void, estate: *mut c_void, eflags: c_int) -> Result<(
         let ncp = list_len(custom_plans.cast())?;
         for i in 0..ncp {
             let child = list_nth(custom_plans.cast(), i)?.cast::<c_void>();
-            let ps = join_host::init_node(child, estate, eflags as i64 as u64)?;
+            let ps = join_host::init_node(child.cast(), estate, eflags as i64 as u64)?;
             cps = list_append(cps, u64_p(ps))?;
         }
-        join_host::structs::tail::update_state(node, cps as usize as *mut c_void, 1)?[0];
-        let stats: CSiftAggScanStats = FromZeros::new_zeroed();
+        join_host::structs::tail::update_state(node, cps as usize as *mut sift_abi::PgNode, 1)?[0];
+        let stats: CSiftAggScanStats = core::mem::zeroed();
         let (raw, own_slot) = pg_own_box(
             qcx,
             PushState {
                 own_slot: ptr::null_mut(),
                 spec,
-                key,
+                key: key.cast(),
                 resno,
                 elemtype,
                 scope_key,
                 ops,
                 heap,
-                index,
+                index: index.cast(),
                 gcx: ptr::null_mut(),
                 group: ptr::null_mut(),
                 order: ptr::null_mut(),
@@ -189,13 +192,13 @@ fn push_begin(node: *mut c_void, estate: *mut c_void, eflags: c_int) -> Result<(
                 semi,
             },
         )?;
-        (*raw).own_slot = own_slot;
+        (*raw).own_slot = own_slot.cast();
         join_host::structs::tail::update_state(node, raw.cast(), 2)?[0];
         Ok(())
     }
 }
 fn small_side(
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     st: &PushState,
     mt: &mut CMemTracker,
     budget: u64,
@@ -205,7 +208,7 @@ fn small_side(
     let mut coll = PushKeyCollector::new(budget);
     join_host::ext::tail::check_interrupts()?;
     loop {
-        let s = join_host::complex::tail::exec_proc_node(child)?;
+        let s = join_host::complex::tail::exec_proc_node(child.cast())?;
         join_host::ext::tail::count(0)?[0];
         if !s.1.is_null() {
             break;
@@ -233,26 +236,26 @@ fn small_side(
         unsafe { ptr::copy_nonoverlapping(vals.as_ptr(), dst.cast::<i64>(), n as usize) };
         dst
     } else {
-        ptr::null_mut::<c_void>()
+        ptr::null_mut::<sift_abi::PgNode>().cast()
     };
     Ok((u64_p(v), n, used))
 }
 fn push_scan(
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     st: &mut PushState,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgNode,
     mt: &mut CMemTracker,
-    v: *mut c_void,
+    v: *mut sift_abi::PgNode,
     n: i32,
     array: bool,
 ) -> Result<(), SiftError> {
     let fvar = join_host::boolean_argument(st.key)?;
     let fv = pg_var_info(fvar)?;
-    let mut weights: CSiftScopeWeights = FromZeros::new_zeroed();
+    let mut weights: CSiftScopeWeights = unsafe { core::mem::zeroed() };
     weights.col = CSiftAggCol {
         attno: i32::from(fv.1),
         typid: fv.2,
-        ..FromZeros::new_zeroed()
+        ..unsafe { core::mem::zeroed() }
     };
     weights.sorted = v.cast();
     weights.nsorted = n.max(0) as u32;
@@ -280,15 +283,16 @@ fn push_scan(
         )?;
         let arr_ty = join_host::complex::array_type(u64::from(st.elemtype))?;
         let cnode = join_host::make_const(arr_ty, (-1i32) as i64 as u64, u64_p(ids), 0)?[0];
-        join_host::update_expression(q as usize as *mut c_void, cnode, 1)?[0];
-        let iql = list_append(list_copy(spec.indexqual)?, q)? as usize as *mut c_void;
-        spec.indexqual = iql;
+        join_host::update_expression(q as usize as *mut sift_abi::PgNode, cnode, 1)?[0];
+        let iql =
+            list_append(list_copy(spec.indexqual.cast())?, q)? as usize as *mut sift_abi::PgNode;
+        spec.indexqual = iql.cast();
     } else {
         spec.scope_weights = (&raw const weights).cast();
     }
     join_host::ext::tail::mem_assert_within(ptr::from_mut(mt).cast())?;
-    let ecxt = join_host::structs::tail::plan_state(node)?[3] as usize as *mut c_void;
-    let snap = join_host::structs::tail::executor(estate, 0)?[1] as usize as *mut c_void;
+    let ecxt = join_host::structs::tail::plan_state(node)?[3] as usize as *mut sift_abi::PgNode;
+    let snap = join_host::structs::tail::executor(estate, 0)?[1] as usize as *mut sift_abi::PgNode;
     if spec.is_table {
         join_host::complex::tail::dimension_cache_insert(
             st.ops,
@@ -314,11 +318,15 @@ fn push_scan(
     }
     Ok(())
 }
-fn push_run(node: *mut c_void, st: &mut PushState, estate: *mut c_void) -> Result<(), SiftError> {
+fn push_run(
+    node: *mut sift_abi::PgNode,
+    st: &mut PushState,
+    estate: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
     unsafe {
         let e86 = join_host::structs::tail::executor(estate, 0)?;
-        let qcx = e86[0] as usize as *mut c_void;
-        let snap = e86[1] as usize as *mut c_void;
+        let qcx = e86[0] as usize as *mut sift_abi::PgNode;
+        let snap = e86[1] as usize as *mut sift_abi::PgNode;
         let old = join_host::switch_context(qcx)?[0];
         let slot = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?[0];
         let desc = join_host::complex::tail::slot_values(slot, 0)?.2;
@@ -341,9 +349,10 @@ fn push_run(node: *mut c_void, st: &mut PushState, estate: *mut c_void) -> Resul
                 (!r.keys.is_null(), r.summary_oid, r.ord)
             };
             if has_keys {
-                let ecxt = join_host::structs::tail::plan_state(node)?[3] as usize as *mut c_void;
+                let ecxt = join_host::structs::tail::plan_state(node)?[3] as usize
+                    as *mut sift_abi::PgNode;
                 let router = join_host::ext::tail::scope_route_build(
-                    crate::plan::host::join::ext::tail::ScopeRouteBuildArgs {
+                    join_host::ext::tail::ScopeRouteBuildArgs {
                         a: st.ops,
                         b: st.index,
                         value0: u64::from(summary_oid),
@@ -354,14 +363,17 @@ fn push_run(node: *mut c_void, st: &mut PushState, estate: *mut c_void) -> Resul
                         value5: st.gcx,
                     },
                 )?;
-                (*route_ptr).router = router;
+                (*route_ptr).router = router.cast_const().cast();
                 if !router.is_null() {
                     let (kept_p, total_p) = (
                         (&raw mut (*route_ptr).kept).cast::<c_void>(),
                         (&raw mut (*route_ptr).total).cast::<c_void>(),
                     );
                     join_host::complex::tail::dimension_cache_scope(
-                        st.ops, router, kept_p, total_p,
+                        st.ops,
+                        router,
+                        kept_p.cast(),
+                        total_p.cast(),
                     )?;
                 }
             }
@@ -395,7 +407,7 @@ fn push_run(node: *mut c_void, st: &mut PushState, estate: *mut c_void) -> Resul
                     st,
                     estate,
                     &mut mt,
-                    v as usize as *mut c_void,
+                    v as usize as *mut sift_abi::PgNode,
                     n,
                     false,
                 )?;
@@ -411,7 +423,7 @@ fn push_run(node: *mut c_void, st: &mut PushState, estate: *mut c_void) -> Resul
                         st,
                         estate,
                         &mut mt,
-                        slice_ptr as usize as *mut c_void,
+                        slice_ptr as usize as *mut sift_abi::PgNode,
                         take,
                         true,
                     )?;
@@ -429,18 +441,21 @@ fn push_run(node: *mut c_void, st: &mut PushState, estate: *mut c_void) -> Resul
         res
     }
 }
-pub fn cb_push_group_next(ctx: *mut c_void, slot: *mut c_void) -> Result<u64, SiftError> {
+pub fn cb_push_group_next(
+    ctx: *mut sift_abi::PgNode,
+    slot: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     let st = unsafe { &*ctx.cast::<PushState>() };
     let s3 = join_host::complex::tail::slot_values(slot, 0)?;
     join_host::ext::group_next(st.group, s3.0, s3.1).map(|v| v[0])
 }
-fn push_next(node: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn push_next(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let st_ptr = push_state_ptr(node)?;
         let st = &mut *st_ptr;
         let slot = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?[0];
         let ps82 = join_host::structs::tail::plan_state(node)?;
-        let estate = ps82[2] as usize as *mut c_void;
+        let estate = ps82[2] as usize as *mut sift_abi::PgNode;
         let ecxt = ps82[3];
         if !st.ran {
             push_run(node, st, estate)?;
@@ -489,7 +504,7 @@ fn push_release(st: &mut PushState) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn push_end(node: *mut c_void) -> Result<(), SiftError> {
+fn push_end(node: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let raw = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?[2];
     if raw.is_null() {
         return Ok(());
@@ -515,7 +530,7 @@ fn push_end(node: *mut c_void) -> Result<(), SiftError> {
     join_host::structs::tail::update_state(node, ptr::null_mut(), 2)?[0];
     pg_drop_owned_slot(own_slot.cast())
 }
-fn push_rescan(node: *mut c_void) -> Result<(), SiftError> {
+fn push_rescan(node: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe {
         let st_ptr = push_state_ptr(node)?;
         let st = &mut *st_ptr;
@@ -523,12 +538,12 @@ fn push_rescan(node: *mut c_void) -> Result<(), SiftError> {
         join_host::ext::tail::exec_reset(st.spec)?;
         st.ran = false;
         st.nvalues = 0;
-        st.stats = FromZeros::new_zeroed();
+        st.stats = core::mem::zeroed();
         join_host::ext::tail::cscan_rescan(node)?;
         Ok(())
     }
 }
-fn explain_text(es: *mut c_void, k: &CStr, v: &CStr) -> Result<(), SiftError> {
+fn explain_text(es: *mut sift_abi::PgNode, k: &CStr, v: &CStr) -> Result<(), SiftError> {
     join_host::explain(
         es,
         k.as_ptr().cast_mut().cast(),
@@ -537,11 +552,11 @@ fn explain_text(es: *mut c_void, k: &CStr, v: &CStr) -> Result<(), SiftError> {
     )?[0];
     Ok(())
 }
-fn explain_int(es: *mut c_void, k: &CStr, val: i64) -> Result<(), SiftError> {
+fn explain_int(es: *mut sift_abi::PgNode, k: &CStr, val: i64) -> Result<(), SiftError> {
     join_host::explain(es, k.as_ptr().cast_mut().cast(), 2, &[0, val as u64])?[0];
     Ok(())
 }
-fn push_explain(node: *mut c_void, es: *mut c_void) -> Result<(), SiftError> {
+fn push_explain(node: *mut sift_abi::PgNode, es: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe {
         let st_ptr = push_state_ptr(node)?;
         let st = &*st_ptr;
@@ -566,9 +581,9 @@ fn push_explain(node: *mut c_void, es: *mut c_void) -> Result<(), SiftError> {
         }
         join_host::ext::tail::explain_groups(st.spec, st.order, es)?;
         explain_lookup_reads(cps, es.cast())?;
-        join_host::ext::tail::scope_route_explain(route_ptr, u64::from(relid), es)?;
+        join_host::ext::tail::scope_route_explain(route_ptr.cast(), u64::from(relid), es)?;
         if join_host::explainstate_analyze(es)? != 0 && st.ran {
-            let mut ex: CSiftAggExplainStats = FromZeros::new_zeroed();
+            let mut ex: CSiftAggExplainStats = core::mem::zeroed();
             sift_agg_explain_scan_stats(&raw const st.stats, &raw mut ex);
             join_host::ext::tail::explain_filter(es, (&raw const ex).cast_mut().cast())?;
         }
@@ -577,11 +592,11 @@ fn push_explain(node: *mut c_void, es: *mut c_void) -> Result<(), SiftError> {
 }
 pub fn push_cscan_exec(
     op: JoinScanStep,
-    node: *mut c_void,
-    a: *mut c_void,
-    b: *mut c_void,
+    node: *mut sift_abi::PgNode,
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
     flags: c_int,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     match op {
         JoinScanStep::Begin => {
             push_begin(node, a, flags)?;

@@ -8,7 +8,7 @@ use crate::plan::host::inlines;
 use crate::plan::host::{inspect, invoke, pg};
 use core::ffi::c_void;
 pub(crate) fn sort_support(
-    lz: *mut c_void,
+    lz: *mut sift_abi::PgNode,
     index: u64,
     operator: u64,
     collation: u64,
@@ -22,41 +22,49 @@ pub(crate) fn sort_support(
         .cast::<c_void>();
         ptr::write_bytes(ssup.cast::<u8>(), 0, ssz);
         let cx = fd_ptr(lz, FD_SIFTSTARLAZY_CX);
-        fd_set_ptr(ssup, FD_SORTSUPPORTDATA_SSUP_CXT, cx);
-        fd_set(ssup, FD_SORTSUPPORTDATA_SSUP_COLLATION, collation);
+        fd_set_ptr(ssup.cast(), FD_SORTSUPPORTDATA_SSUP_CXT, cx);
+        fd_set(ssup.cast(), FD_SORTSUPPORTDATA_SSUP_COLLATION, collation);
         fd_set(
-            ssup,
+            ssup.cast(),
             FD_SORTSUPPORTDATA_SSUP_NULLS_FIRST,
             u64::from(nulls_first != 0),
         );
         invoke::void_u32_ptr(
-            PrepareSortSupportFromOrderingOp as *mut c_void,
+            PrepareSortSupportFromOrderingOp as *mut sift_abi::PgNode,
             operator,
-            ssup,
+            ssup.cast(),
         )?;
         Ok(())
     }
 }
 pub(crate) fn initialize(
-    lz: *mut c_void,
-    state: *mut c_void,
+    lz: *mut sift_abi::PgNode,
+    state: *mut sift_abi::PgNode,
     detach: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let hp = fd_ptr(lz, FD_SIFTSTARLAZY_HEAP);
     let ntb = fd_get(lz, FD_SIFTSTARLAZY_SPEC_NTB);
     let ql = fd_ptr(lz, FD_SIFTSTARLAZY_QUAL);
-    let sl = invoke::ptr_ptr_ptr(table_slot_create as *mut c_void, hp, core::ptr::null_mut())?;
+    let sl = invoke::ptr_ptr_ptr(
+        table_slot_create as *mut sift_abi::PgNode,
+        hp,
+        core::ptr::null_mut(),
+    )?;
     let bsl = if (ntb as i64) > 0 {
-        invoke::ptr_ptr_ptr(table_slot_create as *mut c_void, hp, core::ptr::null_mut())?
+        invoke::ptr_ptr_ptr(
+            table_slot_create as *mut sift_abi::PgNode,
+            hp,
+            core::ptr::null_mut(),
+        )?
     } else {
-        core::ptr::null_mut::<c_void>()
+        core::ptr::null_mut::<sift_abi::PgNode>().cast()
     };
     fd_set_ptr(lz, FD_SIFTSTARLAZY_SLOT, sl);
     fd_set_ptr(lz, FD_SIFTSTARLAZY_BEST_SLOT, bsl);
     fd_set(lz, FD_SIFTSTARLAZY_MEMO_CAP, 64);
     fd_set(lz, FD_SIFTSTARLAZY_MEMO_ARENA_CAP, 1024);
     if !ql.is_null() {
-        let ec = invoke::ptr(CreateStandaloneExprContext as *mut c_void)?;
+        let ec = invoke::ptr(CreateStandaloneExprContext as *mut sift_abi::PgNode)?;
         let es = fd_ptr(state, FD_PLANSTATE_STATE);
         let pli = fd_ptr(es, FD_ESTATE_ES_PARAM_LIST_INFO);
         fd_set_ptr(ec, FD_EXPRCONTEXT_ECXT_SCANTUPLE, sl);
@@ -68,11 +76,14 @@ pub(crate) fn initialize(
     fd_set_ptr(lz, FD_SIFTSTARLAZY_MEMO, memo);
     fd_set_ptr(lz, FD_SIFTSTARLAZY_MEMO_ARENA, arena);
     if detach != 0 {
-        invoke::void_ptr(sift_agg_exec_detach_bypassed as *mut c_void, state)?;
+        invoke::void_ptr(
+            sift_agg_exec_detach_bypassed as *mut sift_abi::PgNode,
+            state,
+        )?;
     }
     Ok(fd_addr(lz, FD_SIFTSTARLAZY_RD_SHAPE))
 }
-pub(crate) fn close(lz: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn close(lz: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let isc = fd_ptr(lz, FD_SIFTSTARLAZY_ISCAN);
     let risc = fd_ptr(lz, FD_SIFTSTARLAZY_RANGE_ISCAN);
     let sl = fd_ptr(lz, FD_SIFTSTARLAZY_SLOT);
@@ -82,29 +93,29 @@ pub(crate) fn close(lz: *mut c_void) -> Result<(), SiftError> {
     let ix = fd_ptr(lz, FD_SIFTSTARLAZY_INDEX);
     let cx = fd_ptr(lz, FD_SIFTSTARLAZY_CX);
     if !isc.is_null() {
-        invoke::void_ptr(index_endscan as *mut c_void, isc)?;
+        invoke::void_ptr(index_endscan as *mut sift_abi::PgNode, isc)?;
     }
     if !risc.is_null() {
-        invoke::void_ptr(index_endscan as *mut c_void, risc)?;
+        invoke::void_ptr(index_endscan as *mut sift_abi::PgNode, risc)?;
     }
     if !sl.is_null() {
-        invoke::void_ptr(ExecDropSingleTupleTableSlot as *mut c_void, sl)?;
+        invoke::void_ptr(ExecDropSingleTupleTableSlot as *mut sift_abi::PgNode, sl)?;
     }
     if !bsl.is_null() {
-        invoke::void_ptr(ExecDropSingleTupleTableSlot as *mut c_void, bsl)?;
+        invoke::void_ptr(ExecDropSingleTupleTableSlot as *mut sift_abi::PgNode, bsl)?;
     }
     if !ec.is_null() {
-        invoke::void_ptr_bool(FreeExprContext as *mut c_void, ec, 1)?;
+        invoke::void_ptr_bool(FreeExprContext as *mut sift_abi::PgNode, ec, 1)?;
     }
     if ci != 0 && !ix.is_null() {
-        invoke::void_ptr_u32(index_close as *mut c_void, ix, 1)?;
+        invoke::void_ptr_u32(index_close as *mut sift_abi::PgNode, ix, 1)?;
     }
-    invoke::void_ptr(MemoryContextDelete as *mut c_void, cx)?;
+    invoke::void_ptr(MemoryContextDelete as *mut sift_abi::PgNode, cx)?;
     Ok(())
 }
 pub(crate) fn rescan(
-    lz: *mut c_void,
-    keys: *mut c_void,
+    lz: *mut sift_abi::PgNode,
+    keys: *mut sift_abi::PgNode,
     count: u64,
     range: i64,
 ) -> Result<(), SiftError> {
@@ -121,14 +132,14 @@ pub(crate) fn rescan(
         FD_SIFTSTARLAZY_ISCAN
     };
     let old = pg::switch(cx);
-    let mut sc = fd_get(lz, fd_sp) as usize as *mut c_void;
+    let mut sc = fd_get(lz, fd_sp) as usize as *mut sift_abi::PgNode;
     if sc.is_null() {
         sc = inlines::sift_index_beginscan(hp, ix, snap.cast(), count as i64)?;
         fd_set(lz, fd_sp, (sc) as usize as u64);
         inlines::sift_index_scan_set_instrument(sc, iss)?;
     }
     invoke::void_ptr_ptr_int_ptr_int(
-        index_rescan as *mut c_void,
+        index_rescan as *mut sift_abi::PgNode,
         sc,
         keys,
         count,
@@ -150,14 +161,18 @@ pub(crate) fn rescan(
     }
     Ok(())
 }
-pub(crate) fn next_slot(lz: *mut c_void, range: u64, direction: u64) -> Result<u64, SiftError> {
+pub(crate) fn next_slot(
+    lz: *mut sift_abi::PgNode,
+    range: u64,
+    direction: u64,
+) -> Result<u64, SiftError> {
     let cx = fd_ptr(lz, FD_SIFTSTARLAZY_CX);
     let isc = fd_ptr(lz, FD_SIFTSTARLAZY_ISCAN);
     let risc = fd_ptr(lz, FD_SIFTSTARLAZY_RANGE_ISCAN);
     let sl = fd_ptr(lz, FD_SIFTSTARLAZY_SLOT);
     let old = pg::switch(cx);
     let ok = invoke::bool_ptr_int_ptr(
-        index_getnext_slot as *mut c_void,
+        index_getnext_slot as *mut sift_abi::PgNode,
         if range != 0 { risc } else { isc },
         direction,
         sl,
@@ -166,8 +181,8 @@ pub(crate) fn next_slot(lz: *mut c_void, range: u64, direction: u64) -> Result<u
     Ok(ok)
 }
 pub(crate) fn scan_key(
-    key: *mut c_void,
-    text: *mut c_void,
+    key: *mut sift_abi::PgNode,
+    text: *mut sift_abi::PgNode,
     attribute: u64,
     strategy: u64,
     type_id: u64,
@@ -181,7 +196,7 @@ pub(crate) fn scan_key(
         25 | 1043 | 1042 => {
             let sv = unsafe { &*text.cast::<ApStrView2>() };
             (invoke::ptr_ptr_int(
-                cstring_to_text_with_len as *mut c_void,
+                cstring_to_text_with_len as *mut sift_abi::PgNode,
                 strview_bytes(sv).cast_mut(),
                 u64::from(sv.len),
             )?) as usize as u64
@@ -189,7 +204,7 @@ pub(crate) fn scan_key(
         _ => value,
     };
     invoke::void_ptr_i16_u16_u32_u64(
-        ScanKeyInit as *mut c_void,
+        ScanKeyInit as *mut sift_abi::PgNode,
         key,
         attribute,
         strategy & 0xFFFF,
@@ -200,9 +215,9 @@ pub(crate) fn scan_key(
     Ok(())
 }
 pub(crate) fn write_payload(
-    lz: *mut c_void,
-    slot: *mut c_void,
-    row: *mut c_void,
+    lz: *mut sift_abi::PgNode,
+    slot: *mut sift_abi::PgNode,
+    row: *mut sift_abi::PgNode,
     attribute: u64,
     index: u64,
 ) -> Result<(), SiftError> {
@@ -215,25 +230,28 @@ pub(crate) fn write_payload(
     let pl = p2u(fd_addr(sr, FD_SIFTSTARROW_PAY_LEN)) + (k as u64) * 4;
     let pn = p2u(fd_addr(sr, FD_SIFTSTARROW_PAY_NULL)) + (k as u64);
     invoke::void_ptr_u64_bool_bool_bool_ptr_ptr_ptr_ptr(
-        sift_star_put_cell as *mut c_void,
-        c as usize as *mut c_void,
+        sift_star_put_cell as *mut sift_abi::PgNode,
+        c as usize as *mut sift_abi::PgNode,
         sa.value,
         sa.is_null,
         0,
         0,
-        pi as usize as *mut c_void,
-        pp as usize as *mut c_void,
-        pl as usize as *mut c_void,
-        pn as usize as *mut c_void,
+        pi as usize as *mut sift_abi::PgNode,
+        pp as usize as *mut sift_abi::PgNode,
+        pl as usize as *mut sift_abi::PgNode,
+        pn as usize as *mut sift_abi::PgNode,
     )?;
     Ok(())
 }
-pub(crate) fn copy_tid(slot: *mut c_void, dest: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn copy_tid(
+    slot: *mut sift_abi::PgNode,
+    dest: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
     let src = fd_addr(slot, FD_TUPLETABLESLOT_TTS_TID);
     unsafe { ptr::copy_nonoverlapping(src.cast::<u8>(), dest.cast::<u8>(), 6) };
     Ok(())
 }
-pub(crate) fn save_tid(lz: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn save_tid(lz: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let sl = fd_ptr(lz, FD_SIFTSTARLAZY_SLOT);
     let bsl = fd_ptr(lz, FD_SIFTSTARLAZY_BEST_SLOT);
     unsafe {
@@ -245,7 +263,7 @@ pub(crate) fn save_tid(lz: *mut c_void) -> Result<(), SiftError> {
     };
     Ok(())
 }
-pub(crate) fn cell_flags(lz: *mut c_void, index: u64) -> Result<u64, SiftError> {
+pub(crate) fn cell_flags(lz: *mut sift_abi::PgNode, index: u64) -> Result<u64, SiftError> {
     let ssz = struct_size(SZ_STARCELL);
     let kc = fd_addr(lz, FD_SIFTSTARLAZY_RD_KEY).wrapping_byte_add((index * ssz) as usize);
     let pc = fd_addr(lz, FD_SIFTSTARLAZY_RD_PAY).wrapping_byte_add((index * ssz) as usize);
@@ -254,13 +272,13 @@ pub(crate) fn cell_flags(lz: *mut c_void, index: u64) -> Result<u64, SiftError> 
     let pcls = fd_get(pc, FD_STARCELL_CLS);
     Ok((kcls & 0xFFFF_FFFF) | (knat << 8) | ((pcls & 0xFFFF_FFFF) << 16))
 }
-pub(crate) fn allocate(context: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn allocate(context: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::context_zero(context, struct_size(SZ_SIFTSTARLAZY))?)
 }
 pub(crate) fn first_row(
-    first: *mut c_void,
-    quals: *mut c_void,
-) -> Result<[*mut c_void; 4], SiftError> {
+    first: *mut sift_abi::PgNode,
+    quals: *mut sift_abi::PgNode,
+) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
     let ps = fd_ptr(first, FD_SIFTAGGFIRSTROW_PS);
     let hp = fd_ptr(first, FD_SIFTAGGFIRSTROW_HEAP);
     let ql = fd_ptr(first, FD_SIFTAGGFIRSTROW_QUAL);
@@ -269,20 +287,24 @@ pub(crate) fn first_row(
     let snap = fd_ptr(es, FD_ESTATE_ES_SNAPSHOT);
     let old = pg::switch(qcx);
     if ql.is_null() {
-        let nq = invoke::ptr_ptr_ptr(ExecInitQual as *mut c_void, quals, ps)?;
+        let nq = invoke::ptr_ptr_ptr(ExecInitQual as *mut sift_abi::PgNode, quals, ps)?;
         fd_set_ptr(first, FD_SIFTAGGFIRSTROW_QUAL, nq);
     }
-    let ec = invoke::ptr_ptr(CreateExprContext as *mut c_void, es)?;
-    let s1 = invoke::ptr_ptr_ptr(table_slot_create as *mut c_void, hp, core::ptr::null_mut())?;
+    let ec = invoke::ptr_ptr(CreateExprContext as *mut sift_abi::PgNode, es)?;
+    let s1 = invoke::ptr_ptr_ptr(
+        table_slot_create as *mut sift_abi::PgNode,
+        hp,
+        core::ptr::null_mut(),
+    )?;
     let s2a = pg::single_slot(inspect::relation_desc(hp), 0)?;
     let sc = inlines::sift_table_beginscan(hp, snap.cast(), 0, ptr::null_mut())?;
     let _ = pg::switch(old);
     Ok([ec, s1, s2a, sc])
 }
 pub(crate) fn bind_pipe(
-    pipe: *mut c_void,
-    dimension: *mut c_void,
-    found: *mut c_void,
+    pipe: *mut sift_abi::PgNode,
+    dimension: *mut sift_abi::PgNode,
+    found: *mut sift_abi::PgNode,
     index: u64,
     parts: u64,
     part: u64,
@@ -305,7 +327,11 @@ pub(crate) fn bind_pipe(
     arr_rw(fd_addr(pipe, FD_SIFTAGGPIPE_PART), 4, index, true, part);
     Ok(())
 }
-pub(crate) fn strategy(relation: *mut c_void, operator: u64, index: u64) -> Result<u64, SiftError> {
+pub(crate) fn strategy(
+    relation: *mut sift_abi::PgNode,
+    operator: u64,
+    index: u64,
+) -> Result<u64, SiftError> {
     let opf = arr_rw(
         field_pointer(relation, FD_RELATIONDATA_RD_OPFAMILY),
         4,

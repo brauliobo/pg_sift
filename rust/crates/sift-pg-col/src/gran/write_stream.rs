@@ -1,3 +1,4 @@
+use crate::host::types::SiftRowsHeadC;
 use crate::leaves::granules;
 use crate::{host::types::CAuxBudget, host::types::CSecInput, host::types::CTidHashBuild};
 use crate::{host::types::CColIn, host::types::CGranuleDesc, host::types::CPartBuf};
@@ -205,8 +206,8 @@ pub unsafe fn sift_r3_gpw_row_pack_build_try(
 }
 pub unsafe fn sift_r3_gpw_uniq_filter_sec_try(
     rel: *mut HostRel,
-    rows: *const c_void,
-    cx: *mut c_void,
+    rows: *const SiftRowsHeadC,
+    cx: *mut sift_abi::HostMemCtx,
     secs: *mut CSecInput,
     nsec: &mut c_int,
     err: &mut SiftErrBuf,
@@ -237,7 +238,13 @@ pub unsafe fn sift_r3_gpw_uniq_filter_sec_try(
         let uf_sec = crate::host::f2_store::sift_uniq_filter_finish(uf, &mut uf_len);
         if !uf_sec.is_null() && uf_len > 0 {
             crate::host::f2_part::sift_part_add_section(
-                secs, nsec, 0x0217, 0, uf_sec, uf_len, false,
+                secs,
+                nsec,
+                0x0217,
+                0,
+                uf_sec.cast(),
+                uf_len,
+                false,
             );
         }
         SiftStatus::Ok
@@ -250,53 +257,19 @@ pub unsafe fn sift_r3_gpw_encode_schema_init_try(
 ) -> SiftStatus {
     unsafe { crate::pg_prim::sift_cpg_strinfo_init(sb.cast(), err) }
 }
-unsafe extern "C" {
-    pub fn sift_r3_gpw_mstats_begin_try(
-        nc: u16,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gpw_mstats_granule_try(
-        ms: *mut c_void,
-        gcols: *const CColIn,
-        nc: c_int,
-        cnt: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gpw_agg_totals_begin_try(
-        nc: c_int,
-        cols: *const CColIn,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gpw_agg_totals_add_try(
-        at: *mut c_void,
-        g: u32,
-        cnt: c_int,
-        nc: c_int,
-        gcols: *const CColIn,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gpw_agg_totals_finish_try(
-        at: *mut c_void,
-        ng: u32,
-        len_out: *mut u64,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gpw_range_zone_types_try(
-        rel: *mut sift_abi::HostRel,
-        rows: *const c_void,
-        out: *mut *const u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_status! {
+    pub fn sift_r3_gpw_mstats_begin_try(nc: u16, out: *mut *mut c_void);
+    pub fn sift_r3_gpw_mstats_granule_try(ms: *mut c_void, gcols: *const CColIn, nc: c_int, cnt: c_int);
+    pub fn sift_r3_gpw_agg_totals_begin_try(nc: c_int, cols: *const CColIn, out: *mut *mut c_void);
+    pub fn sift_r3_gpw_agg_totals_add_try(at: *mut c_void, g: u32, cnt: c_int, nc: c_int, gcols: *const CColIn);
+    pub fn sift_r3_gpw_agg_totals_finish_try(at: *mut c_void, ng: u32, len_out: *mut u64, out: *mut *mut c_void);
+    pub fn sift_r3_gpw_range_zone_types_try(rel: *mut sift_abi::HostRel, rows: *const c_void, out: *mut *const u32);
     pub fn sift_r3_gpw_derived_begin_try(
         rel: *mut sift_abi::HostRel,
         nc: c_int,
         rows: *const c_void,
         out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    );
     pub fn sift_r3_gpw_derived_add_try(
         dl: *mut c_void,
         g: c_int,
@@ -304,21 +277,9 @@ unsafe extern "C" {
         cnt: c_int,
         dicts: *const *const c_void,
         gran_len: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gpw_derived_finish_try(
-        dl: *mut c_void,
-        ng: c_int,
-        len_out: *mut u64,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gpw_preagg_finish_try(
-        pa: *mut c_void,
-        len_out: *mut u64,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    );
+    pub fn sift_r3_gpw_derived_finish_try(dl: *mut c_void, ng: c_int, len_out: *mut u64, out: *mut *mut c_void);
+    pub fn sift_r3_gpw_preagg_finish_try(pa: *mut c_void, len_out: *mut u64, out: *mut *mut c_void);
     pub fn sift_r3_gpw_key_marks_begin_try(
         cols: *const CColIn,
         sc: *const u16,
@@ -328,34 +289,17 @@ unsafe extern "C" {
         in_mem: bool,
         tcol0: c_int,
         out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gpw_key_marks_add_try(
-        m: *mut c_void,
-        gcols: *const CColIn,
-        cnt: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    );
+    pub fn sift_r3_gpw_key_marks_add_try(m: *mut c_void, gcols: *const CColIn, cnt: c_int);
     pub fn sift_r3_gpw_key_marks_finish_try(
         m: *mut c_void,
         cap_bytes: u64,
         ng: c_int,
         len_out: *mut u64,
         out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gpw_daymask_add_try(
-        dm: *mut c_void,
-        col: *const CColIn,
-        cnt: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gpw_vers_maybe_compact_try(
-        allow: bool,
-        vers: *mut CPartBuf,
-        fmt21_flags: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    );
+    pub fn sift_r3_gpw_daymask_add_try(dm: *mut c_void, col: *const CColIn, cnt: c_int);
+    pub fn sift_r3_gpw_vers_maybe_compact_try(allow: bool, vers: *mut CPartBuf, fmt21_flags: *mut u32);
     pub fn sift_r3_gpw_skip_join_try(
         rel: *mut sift_abi::HostRel,
         src: *const *mut c_void,
@@ -363,8 +307,7 @@ unsafe extern "C" {
         aux: *mut CAuxBudget,
         out_buf: *mut CPartBuf,
         ok: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    );
     pub fn sift_r3_gpw_tid_hash_build_try(
         rows: *const c_void,
         level: u16,
@@ -373,52 +316,18 @@ unsafe extern "C" {
         has_rpack: bool,
         len_out: *mut u64,
         out: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gpw_tid_hash_begin_try(
-        b: *mut CTidHashBuild,
-        nrows: u64,
-        ng: u32,
-        len_out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gpw_tid_hash_add_try(
-        b: *mut CTidHashBuild,
-        tids: *const u64,
-        nrows: u16,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    );
+    pub fn sift_r3_gpw_tid_hash_begin_try(b: *mut CTidHashBuild, nrows: u64, ng: u32, len_out: *mut u64);
+    pub fn sift_r3_gpw_tid_hash_add_try(b: *mut CTidHashBuild, tids: *const u64, nrows: u16);
     pub fn sift_r3_gpw_tid_hash_end_try(
         b: *mut CTidHashBuild,
         dir: *const CGranuleDesc,
         ng: u32,
         out: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    );
 }
-unsafe extern "C" {
-    pub fn sift_r3_gpw_preagg_begin_for_rows_try(
-        rel: *mut sift_abi::HostRel,
-        rows: *const c_void,
-        dicts: *const *const c_void,
-        gstart: *const c_int,
-        ng: c_int,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gpw_daymask_begin_try(
-        rel: *mut sift_abi::HostRel,
-        tcol0: c_int,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gpw_kll_build_sec_try(
-        cx: *mut c_void,
-        rows: *const c_void,
-        seed: u64,
-        aux: *mut CAuxBudget,
-        secs: *mut CSecInput,
-        nsec: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_status! {
+    pub fn sift_r3_gpw_preagg_begin_for_rows_try(rel: *mut sift_abi::HostRel, rows: *const c_void, dicts: *const *const c_void, gstart: *const c_int, ng: c_int, out: *mut *mut c_void);
+    pub fn sift_r3_gpw_daymask_begin_try(rel: *mut sift_abi::HostRel, tcol0: c_int, out: *mut *mut c_void);
+    pub fn sift_r3_gpw_kll_build_sec_try(cx: *mut sift_abi::HostMemCtx, rows: *const c_void, seed: u64, aux: *mut CAuxBudget, secs: *mut CSecInput, nsec: *mut c_int);
 }

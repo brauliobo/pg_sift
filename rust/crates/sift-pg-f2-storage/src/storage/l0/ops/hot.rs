@@ -97,14 +97,14 @@ fn hot_entry(
     unsafe {
         let shm = find_held(t, rel, part_id)?;
         let dir = if !shm.is_null() {
-            sift_r3_l0_shm_dir_blk(shm)
+            sift_r3_l0_shm_dir_blk(shm.cast_const().cast())
         } else {
             INVALID_BLOCK_NUMBER
         };
         fence(Ordering::Acquire);
         let miss = if dir == INVALID_BLOCK_NUMBER {
             SIFT_L0_NOT_HOT
-        } else if (sift_r3_l0_shm_heapref(shm) != 0) != href {
+        } else if (sift_r3_l0_shm_heapref(shm.cast_const().cast()) != 0) != href {
             SIFT_L0_OTHER_KIND
         } else {
             let mut entry = [0u64; 24];
@@ -219,7 +219,7 @@ pub(crate) fn hot_flush_impl(
                 &mut part,
                 &mut eb,
             );
-            sift_r3_l0_hot_flush_body_try(t, shm, rel, part_id, key_lo, spec, __a)
+            sift_r3_l0_hot_flush_body_try(t, shm.cast(), rel, part_id, key_lo, spec, __a)
         };
         if !shm.is_null() {
             unhold(shm);
@@ -332,7 +332,7 @@ pub unsafe fn sift_r3_l0_settle(
             let mut tv = [0u64; 36];
             sift_r3_l0_hot_peek_head_try(SiftR3L0HotPeekHeadTryArgs {
                 rel,
-                entry: e,
+                entry: e.cast(),
                 part_id,
                 href,
                 is_dir_out: &mut is_dir,
@@ -357,8 +357,8 @@ pub unsafe fn sift_r3_l0_settle(
                 sift_r3_l0_hot_settle_body_try(SiftR3L0HotSettleBodyTryArgs {
                     rel,
                     t,
-                    shm,
-                    entry: e,
+                    shm: shm.cast(),
+                    entry: e.cast(),
                     part_id,
                     key_lo,
                     href,
@@ -388,7 +388,7 @@ pub unsafe fn sift_l0_hot_active(rel: *mut HostRel, part_id: u64) -> bool {
         if shm.is_null() {
             return false;
         }
-        let active = sift_r3_l0_shm_dir_blk(shm) != INVALID_BLOCK_NUMBER;
+        let active = sift_r3_l0_shm_dir_blk(shm.cast_const().cast()) != INVALID_BLOCK_NUMBER;
         unhold(shm);
         active
     }
@@ -663,7 +663,7 @@ pub unsafe fn sift_l0_hot_test_holders(rel: *mut HostRel, part_id: u64) -> u32 {
         if shm.is_null() {
             return 0;
         }
-        let n = sift_r3_l0_shm_active(shm).saturating_sub(1);
+        let n = sift_r3_l0_shm_active(shm.cast_const().cast()).saturating_sub(1);
         unhold(shm);
         n
     }

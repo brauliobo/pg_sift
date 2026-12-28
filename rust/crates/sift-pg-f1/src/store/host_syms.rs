@@ -1,17 +1,22 @@
 pub(crate) use crate::bm25::pg_b::exports_plan::sift_maintenance_busy;
 pub(crate) use crate::host::{sift_maint_standby_info, sift_maint_unlock, sift_wt_abort};
+pub(crate) use crate::pg::externs::sift_pg_lock_buffer as LockBuffer;
 pub(crate) use crate::pg::externs::{
     GetCurrentCommandId, GetTopFullTransactionIdIfAny, GetTopTransactionIdIfAny, IsInParallelMode,
     MemoryContextDelete, MemoryContextReset, TransactionIdIsCurrentTransactionId, UnlockPage,
-    sift_pg_lock_buffer as LockBuffer,
 };
 pub use crate::pg::externs::{
     GetCurrentTimestamp, RecoveryInProgress, ReleaseBuffer, UnlockReleaseBuffer, bms_free,
     hash_destroy,
 };
 use core::ffi::c_void;
+use sift_abi::handles::SiftColSegment;
 #[inline]
-pub unsafe fn sift_cseg_close(seg: *mut c_void) {
+pub unsafe fn xid_in_mvcc_snapshot(xid: u32, snapshot: *const sift_abi::HostSnap) -> bool {
+    unsafe { crate::pg::externs::XidInMVCCSnapshot(xid, snapshot.cast_mut()) }
+}
+#[inline]
+pub unsafe fn sift_cseg_close(seg: *mut SiftColSegment) {
     unsafe { crate::leaf::segment_exports::sift_cseg_close(seg.cast()) };
 }
 #[inline]

@@ -47,7 +47,7 @@ const _: () = assert!(size_of::<VariantExcEntry>() == 8);
 /* ---- Indkey / List / Pull-Var / Map-Measure Matching ---- */
 pub(crate) unsafe fn sift_pg_rel_indkey_find(base: *mut c_void, natts: i32, att: i16) -> i32 {
     let mut a_p1 = ptr::null_mut();
-    let _ = unsafe { reads::sift_f2s_pg_rel_indkey_find(base, &raw mut a_p1) };
+    let _ = unsafe { reads::sift_f2s_pg_rel_indkey_find(base.cast(), &raw mut a_p1) };
     let vals = a_p1.cast::<i16>();
     for i in 0..natts.max(0) as usize {
         if unsafe { *vals.add(i) } == att {
@@ -78,7 +78,7 @@ pub(crate) unsafe fn sift_pg_pull_var_attnos(
 
     let mut a_p1 = core::ptr::null_mut();
     crate::try_status!(unsafe {
-        storage::sift_f2s_pg_pull_var_clause(pred.cast_mut(), &raw mut a_p1, err)
+        storage::sift_f2s_pg_pull_var_clause(pred.cast_mut().cast(), &raw mut a_p1, err)
     });
     let vars = a_p1;
     let n = p_list_len(vars.cast());
@@ -89,7 +89,7 @@ pub(crate) unsafe fn sift_pg_pull_var_attnos(
         }
         for i in 0..n {
             let v = p_list_nth(vars.cast(), i) as usize as *mut c_void;
-            unsafe { *arr.add(i) = reads::sift_f2s_pg_pull_var_attnos(v) as i32 };
+            unsafe { *arr.add(i) = reads::sift_f2s_pg_pull_var_attnos(v.cast()) as i32 };
         }
 
         *atts_out = arr;
@@ -110,7 +110,7 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
     for i in 0..n {
         let b = p_list_nth(ms.cast_mut().cast(), i);
         let p0 = p_list_nth(b.cast(), 0) as usize as *mut c_void;
-        let sl = unsafe { reads::sift_f2s_pg_int_val(p0) as i32 };
+        let sl = unsafe { reads::sift_f2s_pg_int_val(p0.cast()) as i32 };
         if sl < base_meas
             || sl >= cfg.shape.nmeas as i32
             || cfg.map_meas.is_null()
@@ -122,10 +122,11 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
         let m = unsafe { &(*cfg.map_meas).entry[(sl - base_meas) as usize] };
         let p1 = p_list_nth(b.cast(), 1) as usize as *mut c_void;
         let p2 = p_list_nth(b.cast(), 2) as usize as *mut c_void;
-        let val_leaf_1 = unsafe { reads::sift_f2s_pg_int_val(p1) as i32 };
+        let val_leaf_1 = unsafe { reads::sift_f2s_pg_int_val(p1.cast()) as i32 };
         let mut q2_p1 = ptr::null_mut();
-        let key_str =
-            unsafe { reads::sift_f2s_pg_str_val(p2, &raw mut q2_p1) as usize as *const c_char };
+        let key_str = unsafe {
+            reads::sift_f2s_pg_str_val(p2.cast(), &raw mut q2_p1) as usize as *const c_char
+        };
         if m.key[0] == 0
             || i32::from(m.val_leaf) + 1 != val_leaf_1
             || unsafe {
@@ -169,7 +170,7 @@ unsafe fn pred_lf(
                 .add(lf as usize))
             .name;
             return access::sift_f2s_pg_error_pred_lf(
-                (c"column".as_ptr().cast() as *const c_void).cast_mut(),
+                ((c"column".as_ptr().cast() as *const c_void).cast_mut()).cast(),
                 name.cast_mut().cast(),
                 err,
             );
@@ -198,8 +199,8 @@ unsafe fn pred_null_match(
     if res < 0 {
         return unsafe {
             access::sift_f2s_pg_error_pred_lf(
-                (c"value in column".as_ptr().cast() as *const c_void).cast_mut(),
-                (d.name.cast() as *const c_void).cast_mut(),
+                ((c"value in column".as_ptr().cast() as *const c_void).cast_mut()).cast(),
+                ((d.name.cast() as *const c_void).cast_mut()).cast(),
                 err,
             )
         };
@@ -233,8 +234,8 @@ unsafe fn pred_match(
         let pr = &*(*p).predicate.cast::<ScopePredicate>();
         let mut ba_p2 = ptr::null_mut();
         crate::try_status!(storage::sift_f2s_pg_exec_clear_tuple(
-            pr.slot,
-            pr.ctx,
+            pr.slot.cast(),
+            pr.ctx.cast(),
             &raw mut ba_p2,
             err
         ));
@@ -278,7 +279,7 @@ unsafe fn pred_match(
                     i64::from(ph),
                     i64::from(row),
                     p.cast(),
-                    pr.slot,
+                    pr.slot.cast(),
                     v.cast_mut().cast(),
                     cv_ptr.cast_mut().cast(),
                     err,
@@ -296,9 +297,9 @@ unsafe fn pred_match(
         }
         let mut qa_u1: u64 = 0;
         let st_q = storage::sift_f2s_pg_exec_store_virtual_tuple(
-            pr.slot,
-            pr.qual,
-            pr.ctx,
+            pr.slot.cast(),
+            pr.qual.cast(),
+            pr.ctx.cast(),
             old_cx,
             &raw mut qa_u1,
             err,
@@ -360,7 +361,7 @@ pub(crate) unsafe fn sift_pg_pred_init(
         let mut nt_u1: u64 = 0;
         let mut nt_u2: u64 = 0;
         crate::try_status!(storage::sift_f2s_pg_null_test(
-            sc.predicate.cast_mut(),
+            sc.predicate.cast_mut().cast(),
             &raw mut nt_i0,
             &raw mut nt_u1,
             &raw mut nt_u2,
@@ -386,8 +387,8 @@ pub(crate) unsafe fn sift_pg_pred_init(
             let mut ei_p4 = ptr::null_mut();
             let mut ei_p5 = ptr::null_mut();
             crate::try_status!(storage::sift_f2s_pg_create_executor_state(
-                sc.predicate.cast_mut(),
-                ds,
+                sc.predicate.cast_mut().cast(),
+                ds.cast(),
                 &raw mut ei_p2,
                 &raw mut ei_p3,
                 &raw mut ei_p4,
@@ -395,10 +396,10 @@ pub(crate) unsafe fn sift_pg_pred_init(
                 err,
             ));
             (*pr).null_leaf = -1;
-            (*pr).es = ei_p2;
-            (*pr).qual = ei_p3;
-            (*pr).ctx = ei_p4;
-            (*pr).slot = ei_p5;
+            (*pr).es = ei_p2.cast();
+            (*pr).qual = ei_p3.cast();
+            (*pr).ctx = ei_p4.cast();
+            (*pr).slot = ei_p5.cast();
         }
         *out = pr.cast();
         SiftStatus::Ok
@@ -596,8 +597,8 @@ pub(crate) unsafe fn sift_pg_pred_filter(
             );
             if fres < 0 {
                 return access::sift_f2s_pg_error_pred_lf(
-                    (c"value in column".as_ptr().cast() as *const c_void).cast_mut(),
-                    (d.name.cast() as *const c_void).cast_mut(),
+                    ((c"value in column".as_ptr().cast() as *const c_void).cast_mut()).cast(),
+                    ((d.name.cast() as *const c_void).cast_mut()).cast(),
                     err,
                 );
             }
@@ -681,7 +682,7 @@ pub(crate) unsafe fn sift_pg_mm_sort_begin(
     unsafe {
         *out = ptr::null_mut();
         let st = storage::sift_f2s_pg_tuplesort_begin_datum(i64::from(work_kb), &raw mut a_p0, err);
-        *out = a_p0;
+        *out = a_p0.cast();
         st
     }
 }
@@ -691,7 +692,9 @@ pub(crate) unsafe fn sift_pg_mm_sort_put_rec(
     cnt: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { storage::sift_f2s_pg_scope_note_map_sort_put(sort, m.cast_mut().cast(), cnt, err) }
+    unsafe {
+        storage::sift_f2s_pg_scope_note_map_sort_put(sort.cast(), m.cast_mut().cast(), cnt, err)
+    }
 }
 pub(crate) unsafe fn sift_pg_mm_sort_finish_all(
     sort: *mut c_void,
@@ -705,7 +708,7 @@ pub(crate) unsafe fn sift_pg_mm_sort_finish_all(
     *n_out = 0;
 
     crate::try_status!(unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_tuplesort_performsort(sort, err)
+        crate::scope::store::pg::storage::sift_f2s_pg_tuplesort_performsort(sort.cast(), err)
     });
     let mut im = Vec::<CSiftScopeMapMeasure>::with_capacity(64);
     let mut ic = Vec::<u64>::with_capacity(64);
@@ -715,7 +718,7 @@ pub(crate) unsafe fn sift_pg_mm_sort_finish_all(
         let mut ga_u2: u64 = 0;
         crate::try_status!(unsafe {
             storage::sift_f2s_pg_tuplesort_getdatum(
-                sort,
+                sort.cast(),
                 (&raw mut rec).cast(),
                 &raw mut ga_u1,
                 &raw mut ga_u2,
@@ -728,6 +731,6 @@ pub(crate) unsafe fn sift_pg_mm_sort_finish_all(
         im.push(rec);
         ic.push(ga_u2);
     }
-    crate::try_status!(unsafe { storage::sift_f2s_pg_tuplesort_end(sort, err) });
+    crate::try_status!(unsafe { storage::sift_f2s_pg_tuplesort_end(sort.cast(), err) });
     unsafe { crate::scope::store::pg::pg_alloc_pair_copy(&im, &ic, im_out, ic_out, n_out, err) }
 }

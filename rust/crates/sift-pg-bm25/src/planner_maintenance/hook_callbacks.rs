@@ -23,12 +23,12 @@ unsafe extern "C" {
     fn bm25_run_with_agg_force(cb: unsafe extern "C" fn(*mut c_void), ctx: *mut c_void);
 }
 fn append_score_target_entries(
-    query: *mut c_void,
-    src: *mut c_void,
+    query: *mut sift_abi::handles::Query,
+    src: *mut u8,
     mut tl: *mut sift_abi::PgList,
     named: bool,
 ) -> Result<(), SiftError> {
-    let found = host::find_scores(src)?;
+    let found = host::find_scores(src.cast())?;
     let nf = list_len(found);
     let mut tlen = list_len(tl) as i16;
     for i in 0..nf {
@@ -51,12 +51,12 @@ fn append_score_target_entries(
             };
             lappend(
                 tl,
-                makeTargetEntry(copyObjectImpl(e), tlen, ps, true).cast(),
+                makeTargetEntry(copyObjectImpl(e).cast(), tlen, ps, true).cast(),
             )
         })?;
     }
     if nf > 0 {
-        host::set_targets(query, tl);
+        host::set_targets(query.cast(), tl);
     }
     Ok(())
 }
@@ -87,7 +87,7 @@ pub unsafe extern "C" fn sift_maint_worker_failed(
     kind: *const c_char,
     oid: u32,
     name: *const c_char,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) {
     crate::index_access::pg_call(ptr::null_mut(), || {
         let err = pg_try(|| unsafe {
@@ -120,7 +120,7 @@ pub unsafe extern "C" fn bm25_v_step_store_rs(bv_raw: *mut c_void) {
     });
 }
 pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
-    _index: *mut c_void,
+    _index: *mut sift_abi::HostRel,
     tid: *mut c_void,
     values: *mut usize,
     isnull: *mut bool,
@@ -138,7 +138,7 @@ pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
             let rs_ctx = *fields.add(2);
             crate::dispatch::pg_mcxt_reset(rowcx.cast());
             let t = crate::index_access::doc::sift_bm25_keys_doc(
-                keys,
+                keys.cast(),
                 values.cast(),
                 isnull,
                 rowcx.cast(),
@@ -148,7 +148,7 @@ pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
                 let mut len: c_int = 0;
                 crate::dispatch::pos_text_slice(t, &mut ptr, &mut len);
                 let _ = crate::planner_maintenance::seg_verify::bm25_heap_check_doc_cb(
-                    rs_ctx,
+                    rs_ctx.cast(),
                     tid.cast(),
                     ptr,
                     len,
@@ -158,10 +158,10 @@ pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
     });
 }
 pub unsafe extern "C" fn bm25_returning_lookup_rs(
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     seen_slot: *mut *mut sift_abi::PgList,
     tlist: *mut sift_abi::PgList,
-) -> *mut c_void {
+) -> *mut sift_abi::PgNode {
     unsafe {
         let mut seen = *seen_slot;
         let nseen = list_len(seen);
@@ -175,7 +175,7 @@ pub unsafe extern "C" fn bm25_returning_lookup_rs(
         let idx = match idx {
             Some(i) => i,
             None => {
-                seen = lappend(seen, node);
+                seen = lappend(seen, node.cast());
                 *seen_slot = seen;
                 nseen
             }
@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_rs_bm25_stage_xact(kind: c_int, speculating: *mut 
     }
 }
 pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
-    parse: *mut sift_abi::PgNode,
+    parse: *mut sift_abi::handles::Query,
     enable_scan: bool,
     has_am: bool,
 ) {
@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
                 host::materialize_score(cte)?;
             }
             if cmd == i64::from(pg_layout().cmd_merge) {
-                append_score_target_entries(parse.cast(), q.actions, q.targets, false)?;
+                append_score_target_entries(parse.cast(), q.actions.cast(), q.targets, false)?;
             }
         }
         let add_ret = |qp: *mut c_void| -> Result<(), SiftError> {
@@ -259,7 +259,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
             {
                 return Ok(());
             }
-            append_score_target_entries(qp, qi.returning, qi.targets, true)
+            append_score_target_entries(qp.cast(), qi.returning.cast(), qi.targets, true)
         };
         add_ret(parse.cast())?;
         let ncte = list_len(q.ctes);
@@ -274,10 +274,10 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
     });
 }
 pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
-    r: *mut c_void,
+    r: *mut sift_abi::HostPlannerInfo,
     st: c_int,
-    in_rel: *mut c_void,
-    out_rel: *mut c_void,
+    in_rel: *mut sift_abi::HostRelOptInfo,
+    out_rel: *mut sift_abi::HostRelOptInfo,
     ex: *mut c_void,
     qlevel: c_int,
     is_base_rel: bool,
@@ -291,33 +291,39 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
         ex: *mut c_void,
     }
     unsafe extern "C" fn arms_cb(p: *mut c_void) {
+        let ctx = unsafe { &*p.cast::<UpperCtx>() };
         unsafe {
-            let ctx = &*p.cast::<UpperCtx>();
-            run_upper_arms_rs(ctx.r, ctx.st, ctx.in_rel, ctx.out_rel, ctx.ex);
-        }
+            run_upper_arms_rs(
+                ctx.r.cast(),
+                ctx.st,
+                ctx.in_rel.cast(),
+                ctx.out_rel.cast(),
+                ctx.ex,
+            )
+        };
     }
     crate::index_access::pg_call(ptr::null_mut(), || {
         let done = pg_try(|| unsafe {
             let prev_level = sift_agg_refuse_enter_level(qlevel);
-            let abranch = sift_agg_adaptive_branch(r);
+            let abranch = sift_agg_adaptive_branch(r.cast());
             if abranch == SIFT_ADAPTIVE_SMALL as u32 {
                 sift_agg_refuse_leave_level(prev_level);
                 return true;
             }
             if abranch == SIFT_ADAPTIVE_LARGE as u32 {
                 let mut ctx = UpperCtx {
-                    r,
+                    r: r.cast(),
                     st,
-                    in_rel,
-                    out_rel,
+                    in_rel: in_rel.cast(),
+                    out_rel: out_rel.cast(),
                     ex,
                 };
                 bm25_run_with_agg_force(arms_cb, (&raw mut ctx).cast());
                 sift_agg_refuse_leave_level(prev_level);
                 return true;
             }
-            if sift_query_touches_sift(r.cast()) {
-                run_upper_arms_rs(r, st, in_rel, out_rel, ex);
+            if sift_query_touches_sift(r) {
+                run_upper_arms_rs(r.cast(), st, in_rel.cast(), out_rel.cast(), ex);
             } else {
                 if st == pg_layout().upperrel_group_agg && is_base_rel {
                     sift_agg_refuse(
@@ -329,7 +335,7 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
                     );
                 }
                 if st == pg_layout().upperrel_group_agg {
-                    sift_agg_live_outer_paths(r.cast(), st, in_rel.cast(), out_rel.cast(), ex);
+                    sift_agg_live_outer_paths(r, st, in_rel, out_rel, ex);
                 }
             }
             sift_agg_refuse_leave_level(prev_level);

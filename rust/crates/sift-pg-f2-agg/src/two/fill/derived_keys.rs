@@ -4,8 +4,7 @@ use crate::two::core::abi::{
     CSiftTwoExtPlan, CTwoPsStep, CTwoUnRun, TWO_SAGG_SRC_DIM, TWO_SAGG_SRC_ELEM, TWO_STAR_MAX_KEYS,
     dlh_fk_leaf, dlh_raw_key_leaf, offer_leaf,
 };
-use crate::two::core::pg::sift_f2pg_two_ps_inspect;
-use core::ffi::c_void;
+use crate::two::core::pg::{sift_f2pg_two_list_nth_ptr, sift_f2pg_two_ps_inspect};
 use sift_abi::SiftErrBuf;
 use sift_f2_agg::two_preagg::derived_keys::{
     ConstEqPred, DerivedKeySlotInput, PlanEntityKeyMatchArgs, const_entity_pred_matches,
@@ -14,7 +13,7 @@ use sift_f2_agg::two_preagg::derived_keys::{
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr;
 unsafe fn entity_scan_pk_eq(
-    mut ps: *mut c_void,
+    mut ps: *mut sift_abi::handles::PlanState,
     mut pslot: i16,
     h: *const SiftDerivedListHdr,
     paramno: i32,
@@ -28,7 +27,7 @@ unsafe fn entity_scan_pk_eq(
             return_on_error!(err, false);
             match step.kind {
                 2 => {
-                    ps = step.child;
+                    ps = step.child.cast();
                     pslot = step.next_p;
                 }
                 4 => {
@@ -53,7 +52,7 @@ unsafe fn entity_scan_pk_eq(
     }
 }
 unsafe fn base_pair_matches(
-    ps: *mut c_void,
+    ps: *mut sift_abi::handles::PlanState,
     kslot: i16,
     pslot: i16,
     h: *const SiftDerivedListHdr,
@@ -69,16 +68,23 @@ unsafe fn base_pair_matches(
                     return false;
                 }
                 for &child in sift_pg_base::guard::opt_slice(step.plans, step.nplans as usize) {
-                    if !base_pair_matches(child, kslot, pslot, h, err) || err_failed(err) {
+                    if !base_pair_matches(child.cast(), kslot, pslot, h, err) || err_failed(err) {
                         return false;
                     }
                 }
                 true
             }
-            2 => base_pair_matches(step.child, step.next_k, step.next_p, h, err),
+            2 => base_pair_matches(step.child.cast(), step.next_k, step.next_p, h, err),
             3 => {
                 for i in 0..(step.nparams.clamp(0, 16) as usize) {
-                    if entity_scan_pk_eq(step.child, step.next_p, h, step.paramnos[i], None, err) {
+                    if entity_scan_pk_eq(
+                        step.child.cast(),
+                        step.next_p,
+                        h,
+                        step.paramnos[i],
+                        None,
+                        err,
+                    ) {
                         return true;
                     }
                     return_on_error!(err, false);
@@ -134,14 +140,11 @@ unsafe fn entity_key_matches(
         let Some(dr) = dim else {
             return false;
         };
-        let ps = sift_pg_f2_storage::storage::leaf::pg_list_nth(
-            ext.dead_lookup.dim_states.cast(),
-            key.dim,
-        );
+        let ps = sift_f2pg_two_list_nth_ptr(ext.dead_lookup.dim_states.cast(), key.dim);
         if plan == 1 {
             let mut pk_val = 0i64;
             if !entity_scan_pk_eq(
-                ps,
+                ps.cast(),
                 dr.pcol[key.slot as usize],
                 h,
                 -1,
@@ -174,7 +177,7 @@ unsafe fn entity_key_matches(
         }
         for k in 0..(dr.nkeys.max(0) as usize) {
             if dr.kres[k] == 0
-                && base_pair_matches(ps, dr.kcol[k], dr.pcol[key.slot as usize], h, err)
+                && base_pair_matches(ps.cast(), dr.kcol[k], dr.pcol[key.slot as usize], h, err)
             {
                 return true;
             }
@@ -188,7 +191,7 @@ pub(crate) unsafe fn two_preagg_derived_keys_match(
     ext: &CSiftTwoExtPlan,
     o: &CSiftF2GranOffer,
     h: &SiftDerivedListHdr,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let dl = &ext.dead_lookup;

@@ -16,7 +16,6 @@ use crate::seg_abi::{
     seg_sw_write, seg_sw_write_spool,
 };
 use crate::status::status_ok;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -206,16 +205,16 @@ unsafe fn write_trailer(
             };
         for (c, slot) in astart.iter_mut().enumerate().take(nc as usize) {
             *slot = seg_sw_tell(w.sw);
-            status_ok(seg_sw_write_spool(w.sw, w.arecs[c], err))?;
+            status_ok(seg_sw_write_spool(w.sw, w.arecs[c].cast(), err))?;
             w.arecs[c] = ptr::null_mut();
         }
         if w.nf > 0 {
             fstart = seg_sw_tell(w.sw);
-            status_ok(seg_sw_write_spool(w.sw, w.frecs, err))?;
+            status_ok(seg_sw_write_spool(w.sw, w.frecs.cast(), err))?;
             w.frecs = ptr::null_mut();
             sw_pad4(w.sw, err)?;
         }
-        status_ok(seg_sw_write_spool(w.sw, w.sbdir, err))?;
+        status_ok(seg_sw_write_spool(w.sw, w.sbdir.cast(), err))?;
         if nc > 0 {
             status_ok(pg_spool_rewind(w.adir, err))?;
             for _ in 0..w.nsb {
@@ -266,11 +265,11 @@ unsafe fn write_trailer(
             ))?;
         }
         for (p, sz) in [
-            ((&raw const recs_end).cast::<c_void>(), size_of::<u64>()),
-            ((&raw const colflags).cast::<c_void>(), size_of::<u32>()),
-            ((&raw const w.nsb).cast::<c_void>(), size_of::<u32>()),
+            ((&raw const recs_end).cast::<u8>(), size_of::<u64>()),
+            ((&raw const colflags).cast::<u8>(), size_of::<u32>()),
+            ((&raw const w.nsb).cast::<u8>(), size_of::<u32>()),
         ] {
-            status_ok(seg_sw_write(w.sw, p, sz, err))?;
+            status_ok(seg_sw_write(w.sw, p.cast(), sz, err))?;
         }
     }
     Ok(())
@@ -305,7 +304,7 @@ pub(super) unsafe fn finish_docs_rs(
             if w.fmt >= SIFT_SEGFMT_ATTR {
                 write_trailer(w, err)?;
             } else {
-                status_ok(seg_sw_write_spool(w.sw, w.sbdir, err))?;
+                status_ok(seg_sw_write_spool(w.sw, w.sbdir.cast(), err))?;
                 status_ok(seg_sw_write(
                     w.sw,
                     (&raw const w.nsb).cast(),

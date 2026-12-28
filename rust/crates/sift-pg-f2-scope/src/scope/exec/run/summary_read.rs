@@ -18,7 +18,6 @@ use crate::scope::exec::run::pg::{
     scube_free, scube_none, state_tail,
 };
 use crate::shared::{SCOPE_LAYOUT_LC_STR, SiftScopeCubeAccC};
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
@@ -86,7 +85,7 @@ unsafe fn lc_emit_group(
             .enumerate()
         {
             if c == SCOPE_COL_KEY {
-                match scope_key_datum(sp.key_type, st.km, gk.scope_key, err) {
+                match scope_key_datum(sp.key_type, st.km.cast(), gk.scope_key, err) {
                     Ok(d) => v[i] = d,
                     Err(s) => {
                         res = Err(s);
@@ -241,7 +240,7 @@ pub unsafe fn list_cube_run(
             for f in 0..usize::from(sp.lc_nfilters) {
                 let lf = sp.lc_filters[f];
                 let tid = if lf.op == SLC_FLT_EQ || lf.op == SLC_FLT_NE {
-                    let (s_p, s_len) = list_str(sp.lc_filter_vals, i32::from(lf.val_idx));
+                    let (s_p, s_len) = list_str(sp.lc_filter_vals.cast(), i32::from(lf.val_idx));
                     let s_sl = crate::guard::opt_slice(s_p.cast::<u8>(), s_len as usize);
                     if dict_offs.is_empty() {
                         -2
@@ -549,7 +548,7 @@ pub unsafe fn read_summary(
         if sp.by_member || spec_has_member_lookup(sp) {
             if sp.nlookups > 0 {
                 let kd = if st.emit_key && !keys.is_empty() {
-                    scope_key_datum(sp.key_type, st.km, keys[0], err)?
+                    scope_key_datum(sp.key_type, st.km.cast(), keys[0], err)?
                 } else {
                     0
                 };
@@ -734,7 +733,7 @@ pub unsafe fn read_summary(
                         crate::check_status(
                             crate::f2::scope::exec::merge::sift_rs_scope_merge_emit_counted(
                                 km_ptr.cast(),
-                                1usize as *const c_void,
+                                (1usize as *const u8).cast(),
                                 st_ptr,
                                 &mut st.merged_keys,
                                 err,

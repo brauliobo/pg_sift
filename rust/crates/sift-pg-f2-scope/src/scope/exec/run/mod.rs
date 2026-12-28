@@ -1,4 +1,3 @@
-use sift_pg_base::zero::FromZeros;
 pub mod abi;
 pub mod core;
 pub mod cube;
@@ -25,27 +24,27 @@ use crate::f2::scope::exec::merge::{
     sift_scope_merge_free,
 };
 use crate::scope::exec::run::core::{
-    apply_period_shift, month_window, scope_key_datum, scope_key_list, switch_cx,
-    verify_member_cover,
+    MonthWindowArgs, ScopeKeyListArgs, VerifyMemberCoverArgs, apply_period_shift, month_window,
+    scope_key_datum, scope_key_list, switch_cx, verify_member_cover,
 };
 use crate::scope::exec::run::exec::{add_row, emit_row, list_cube_run, read_summary};
 use crate::scope::exec::run::pg::{
-    css_meta, fallback_reason, list_len, list_nth, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset,
-    plan_keymap, rel_close, rel_info, rel_open, release_relation, repeatable_read_state,
-    scope_close, scope_open_summary, scope_view, scube_free, scube_none, start_memory_tracking,
-    state_tail, tz_is_utc,
+    ScopeOpenSummaryArgs, css_meta, fallback_reason, list_len, list_nth, pg_mcxt_create,
+    pg_mcxt_delete, pg_mcxt_reset, plan_keymap, rel_close, rel_info, rel_open, release_relation,
+    repeatable_read_state, scope_close, scope_open_summary, scope_view, scube_free, scube_none,
+    start_memory_tracking, state_tail, tz_is_utc,
 };
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
 use ::core::ffi::c_void;
 use ::core::mem::size_of;
 use ::core::ptr;
 use abi::{spec_has_agg_kind, spec_is_scalar};
-use dim_fetch::{collect_active_fks, dim_ext_needed, dim_prepare_common};
+use dim_fetch::{DimPrepareCommonArgs, collect_active_fks, dim_ext_needed, dim_prepare_common};
 use sift_abi::{HostMemCtx, HostRel, PgCustomScanState, PgExecutorState, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::GRAIN_MONTH;
 use sift_f2_agg::scope::exec_ext::{ScopeSpanC, union_window_spans};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
-use topk::topk_run;
+use topk::{TopkRunArgs, topk_run};
 #[derive(Copy, Clone)]
 struct SavedSource {
     spec: *mut CScopeSpec,
@@ -103,7 +102,7 @@ unsafe fn open_nth_source(
                     &mut new_km,
                     err,
                 ))?;
-                st.km = new_km;
+                st.km = new_km.cast();
             }
         } else {
             st.rel = saved.rel;
@@ -114,11 +113,11 @@ unsafe fn open_nth_source(
         os.km = st.km;
         st.kr_vals = ptr::null_mut();
         st.kr_nulls = ptr::null_mut();
-        let mut ctx: sift_pg_base::abi::engine::CErrCtx = FromZeros::new_zeroed();
+        let mut ctx: sift_pg_base::abi::engine::CErrCtx = ::core::mem::zeroed();
         let rid = rel_info(st.rel).1;
         crate::host::sift_errctx_push(&mut ctx, rid);
         let res = (|| -> Result<bool, SiftStatus> {
-            let mut es_ptr = estate.cast::<c_void>();
+            let mut es_ptr = estate.cast();
             let mut rr_dml = 0i64;
             crate::check_status(repeatable_read_state(&mut es_ptr, &mut rr_dml, err))?;
             if rr_dml != 0 {
@@ -132,8 +131,8 @@ unsafe fn open_nth_source(
             } else {
                 ptr::null_mut()
             };
-            let Some(kl) = scope_key_list(crate::scope::exec::run::window::ScopeKeyListArgs {
-                key_es: st.key,
+            let Some(kl) = scope_key_list(ScopeKeyListArgs {
+                key_es: st.key.cast(),
                 key_type: st.key_type,
                 array: spec.key_array,
                 rel_ps,
@@ -158,10 +157,10 @@ unsafe fn open_nth_source(
             } else {
                 os.keys.as_ptr()
             };
-            let sc = scope_open_summary(crate::scope::exec::run::pg_ops::ScopeOpenSummaryArgs {
+            let sc = scope_open_summary(ScopeOpenSummaryArgs {
                 rel: st.rel,
                 sp: spec_p.cast(),
-                km: st.km,
+                km: st.km.cast(),
                 snap: cm.snap,
                 span,
                 keys: keys_ptr,
@@ -173,14 +172,14 @@ unsafe fn open_nth_source(
             }
             os.sc = sc;
             if (spec.has_member_cover || spec.has_member_rel || spec.has_cover_probe)
-                && !verify_member_cover(crate::scope::exec::run::core::VerifyMemberCoverArgs {
+                && !verify_member_cover(VerifyMemberCoverArgs {
                     css: st_ptr,
                     sp: spec,
                     base: st.rel.cast(),
                     sc,
-                    km: st.km,
+                    km: st.km.cast(),
                     snap: cm.snap,
-                    member_cover: st.member_cover,
+                    member_cover: st.member_cover.cast(),
                     member_cover_type: st.member_cover_type,
                     keys: &os.keys,
                     fallback: &mut st.fallback,
@@ -207,7 +206,7 @@ unsafe fn read_one_source(
         let st = state_tail(st_ptr);
         let sc = os.sc;
         let saved_keys = st.keys_read;
-        let mut ctx: sift_pg_base::abi::engine::CErrCtx = FromZeros::new_zeroed();
+        let mut ctx: sift_pg_base::abi::engine::CErrCtx = ::core::mem::zeroed();
         let rid = rel_info(os.rel).1;
         crate::host::sift_errctx_push(&mut ctx, rid);
         let res = (|| -> Result<bool, SiftStatus> {
@@ -232,19 +231,17 @@ unsafe fn read_one_source(
             let mut overflow = false;
             if sp.has_dim_usage || sp.nlookups > 0 {
                 let use_ext = dim_ext_needed(sp) || st.time_grain != GRAIN_MONTH;
-                let rc = dim_prepare_common(
-                    crate::scope::exec::run::dim_fetch::args::DimPrepareCommonArgs {
-                        css: st_ptr,
-                        sp,
-                        sc,
-                        dx: &mut st.dx,
-                        ext: if use_ext { Some(&mut st.dim_ext) } else { None },
-                        retry_active: false,
-                        query_cx: st.query_cx.cast(),
-                        derived_cache: &mut st.derived,
-                        err,
-                    },
-                )?;
+                let rc = dim_prepare_common(DimPrepareCommonArgs {
+                    css: st_ptr,
+                    sp: sp,
+                    sc: sc,
+                    dx: &mut st.dx,
+                    ext: if use_ext { Some(&mut st.dim_ext) } else { None },
+                    retry_active: false,
+                    query_cx: st.query_cx.cast(),
+                    derived_cache: &mut st.derived,
+                    err: err,
+                })?;
                 if rc == 0 {
                     st.fallback = c"dimension values cannot be resolved".as_ptr();
                     st.keys_read = saved_keys;
@@ -254,7 +251,7 @@ unsafe fn read_one_source(
             }
             st.sc = sc;
             st.member_key_datum = if st.emit_key && sp.by_member && !os.keys.is_empty() {
-                scope_key_datum(sp.key_type, st.km, os.keys[0], err)?
+                scope_key_datum(sp.key_type, st.km.cast(), os.keys[0], err)?
             } else {
                 0
             };
@@ -284,19 +281,17 @@ unsafe fn read_one_source(
                 if ok_ovf {
                     let pending = crate::guard::opt_slice(st.pcubes, st.npending.max(0) as usize);
                     ok_ovf = collect_active_fks(sp, pending, &mut st.dim_ext, err)?
-                        && dim_prepare_common(
-                            crate::scope::exec::run::dim_fetch::args::DimPrepareCommonArgs {
-                                css: st_ptr,
-                                sp,
-                                sc,
-                                dx: &mut st.dx,
-                                ext: Some(&mut st.dim_ext),
-                                retry_active: true,
-                                query_cx: st.query_cx.cast(),
-                                derived_cache: &mut st.derived,
-                                err,
-                            },
-                        )? == 1;
+                        && dim_prepare_common(DimPrepareCommonArgs {
+                            css: st_ptr,
+                            sp,
+                            sc,
+                            dx: &mut st.dx,
+                            ext: Some(&mut st.dim_ext),
+                            retry_active: true,
+                            query_cx: st.query_cx.cast(),
+                            derived_cache: &mut st.derived,
+                            err,
+                        })? == 1;
                 }
                 let np = st.npending.max(0) as usize;
                 let mut emit_err = SiftStatus::Ok;
@@ -316,7 +311,7 @@ unsafe fn read_one_source(
                 list_cube_run(st_ptr, sc, w, &os.keys, err)?
             } else if sp.topk {
                 let scan_sp = &*st.scan_spec;
-                topk_run(crate::scope::exec::run::topk_fetch::TopkRunArgs {
+                topk_run(TopkRunArgs {
                     css: st_ptr,
                     sp_in: sp,
                     scan_spec: scan_sp,
@@ -353,7 +348,7 @@ unsafe fn read_one_source(
 }
 unsafe fn read_open_sources(
     st_ptr: *mut PgCustomScanState,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     opened: &mut [OpenSource],
     w: &ScopeMonthWindowC,
     err: &mut SiftErrBuf,
@@ -575,7 +570,7 @@ pub unsafe extern "C" fn sift_rs_scope_run(
                 st.hi.add(p * spec.nhi as usize),
                 st.hi_type.add(p * spec.nhi as usize),
             );
-            match month_window(crate::scope::exec::run::window::MonthWindowArgs {
+            match month_window(MonthWindowArgs {
                 ec: cm.ec,
                 spec,
                 lo: lo_p,
@@ -652,7 +647,7 @@ pub unsafe extern "C" fn sift_rs_scope_run(
                         break;
                     }
                     st.period = p as i32;
-                    apply_period_shift(st.scopes, st.spec, p as i32);
+                    apply_period_shift(st.scopes.cast(), st.spec, p as i32);
                     match read_open_sources(
                         st_ptr,
                         spec_p.cast(),

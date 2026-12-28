@@ -3,7 +3,7 @@ use crate::pagg::types::put_zz;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
 use crate::table::host_helpers::{host_alloc, si_append};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
@@ -127,7 +127,7 @@ fn count_top_child(cols: &[SiftColDef]) -> (usize, usize, usize) {
     (ntop, nchild, (ntop + 2 * nchild).div_ceil(8))
 }
 pub unsafe fn sift_colrow_pack(
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
     sc: *const SiftColSchema,
     row: *const SiftColRowC,
 ) {
@@ -178,7 +178,7 @@ pub unsafe fn sift_colrow_pack(
             }
             child += 1;
         }
-        let _ = si_append(out, &buf);
+        let _ = si_append(out.cast(), &buf);
     }
 }
 pub unsafe fn sift_colrow_unpack(

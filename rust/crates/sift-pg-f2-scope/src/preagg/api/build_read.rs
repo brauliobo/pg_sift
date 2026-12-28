@@ -11,13 +11,15 @@ use super::engine_v2::{
     sift_preagg_v2_skip_granule,
 };
 use crate::f2::consts::{SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_DEAD_PCT};
-use crate::f2::preagg::common::{FIRST_LOW_INVALID_HEAP_ATTNUM, SIFT_DICT_KIND_STR};
 use crate::f2::preagg::common::{
-    MemoryContextReset, bms_add_member, bms_is_member, bms_next_member,
+    FIRST_LOW_INVALID_HEAP_ATTNUM, MemoryContextReset, SIFT_DICT_KIND_STR, bms_add_member,
+    bms_is_member, bms_next_member,
 };
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::host::{host_alloc_bytes, sift_derived_list_add, sift_derived_list_skip_granule};
-use crate::host::{sift_dv_granule, sift_f2_store_attr_leaves};
+use crate::host::{
+    host_alloc_bytes, sift_derived_list_add, sift_derived_list_skip_granule, sift_dv_granule,
+    sift_f2_store_attr_leaves,
+};
 use crate::shared::CPreaggBuild;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -35,11 +37,14 @@ pub(crate) unsafe fn sift_part_dict_load(
     leaf: c_int,
     kind: c_int,
 ) -> *const SiftPartDictC {
-    unsafe { crate::f2::preagg::common::sift_part_dict_load(rel.cast(), part, leaf, kind) }.cast()
+    unsafe { crate::f2::preagg::common::sift_part_dict_load(rel, part, leaf, kind) }.cast()
 }
-pub(crate) unsafe fn sift_preagg_want_predicate(input: *const c_void, want: *mut bool) {
+pub(crate) unsafe fn sift_preagg_want_predicate(
+    input: *const super::abi::CPreaggPartInput,
+    want: *mut bool,
+) {
     unsafe {
-        let inp = &*input.cast::<super::abi::CPreaggPartInput>();
+        let inp = &*input;
         let store = (*(*inp).base).store;
         let mut bit = -1;
         loop {
@@ -99,7 +104,7 @@ pub(super) unsafe fn compute_pred_masks(
 ) {
     unsafe {
         let pw = host_alloc_bytes(ncols.max(1), true).cast::<bool>();
-        sift_preagg_want_predicate(input, pw);
+        sift_preagg_want_predicate(input.cast(), pw);
         let mut any_non_pred = false;
         for c in 0..ncols {
             if *want.add(c) && !*pw.add(c) {
@@ -145,9 +150,9 @@ pub(crate) unsafe fn sift_preagg_dv_granule_newly_dead(
                 prior_rows: opt_slice(p_rows, p_ndead.max(0) as usize),
                 cur_rows: opt_slice(c_rows, c_ndead.max(0) as usize),
                 nrows,
-                dead_max: SIFT_PREAGG_DEAD_MAX as i32,
+                dead_max: SIFT_PREAGG_DEAD_MAX as c_int,
                 dead_pct: SIFT_PREAGG_DEAD_PCT as u32,
-                diff_buf: opt_slice_mut(diff_buf, (SIFT_PREAGG_DEAD_MAX as i32).max(0) as usize),
+                diff_buf: opt_slice_mut(diff_buf, (SIFT_PREAGG_DEAD_MAX as c_int).max(0) as usize),
                 ndiff_out,
                 out_ok: &mut ok,
             })
@@ -156,7 +161,7 @@ pub(crate) unsafe fn sift_preagg_dv_granule_newly_dead(
     }
 }
 pub(crate) struct SiftPreaggDvDiffExcludedArgs {
-    pub(crate) input: *const c_void,
+    pub(crate) input: *const super::abi::CPreaggPartInput,
     pub(crate) gd: *const CSiftGranuleDesc,
     pub(crate) g: u32,
     pub(crate) prior_dv: *const c_void,
@@ -180,7 +185,7 @@ pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
     }: SiftPreaggDvDiffExcludedArgs,
 ) -> bool {
     unsafe {
-        let inp = &*input.cast::<super::abi::CPreaggPartInput>();
+        let inp = &*input;
         if inp.predicate.is_null() || (*inp.predicate).qual.is_null() {
             return false;
         }
@@ -252,7 +257,7 @@ unsafe fn rem_want_cb(
 }
 pub(crate) struct SiftPreaggReadGranuleArgs<'a0> {
     pub(crate) input: *const c_void,
-    pub(crate) spec: *const c_void,
+    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
     pub(crate) g: u32,
     pub(crate) gd: *const CSiftGranuleDesc,
     pub(crate) want: *const bool,
@@ -331,13 +336,13 @@ pub(crate) unsafe fn sift_preagg_index_dictionary(
 pub(crate) unsafe fn sift_preagg_part_dicts(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
-    remap: *const c_void,
+    remap: *const super::abi::CColRemap,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     dicts: *mut *const SiftDictEnc,
-) -> *mut c_void {
+) -> *mut sift_abi::PgBitmapset {
     unsafe {
         let cspec = spec;
-        let cremap = remap.cast::<super::abi::CColRemap>();
+        let cremap = remap;
         let mut local = bms_copy((*cspec).image_leaves.cast());
         let mut leaf = -1;
         loop {
@@ -368,8 +373,8 @@ pub(crate) struct SiftPreaggAddGranuleArgs {
     pub(crate) g: u32,
     pub(crate) slot: u32,
     pub(crate) gd: *const CSiftGranuleDesc,
-    pub(crate) input: *const c_void,
-    pub(crate) spec: *const c_void,
+    pub(crate) input: *const super::abi::CPreaggPartInput,
+    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
     pub(crate) want: *const bool,
     pub(crate) phys_want: *const bool,
     pub(crate) pred_want: *const bool,
@@ -396,9 +401,7 @@ pub(crate) unsafe fn sift_preagg_add_granule(
     }: SiftPreaggAddGranuleArgs,
 ) -> bool {
     unsafe {
-        let store_ncols = (*(*(*input.cast::<super::abi::CPreaggPartInput>()).base).store)
-            .spec
-            .ncols;
+        let store_ncols = (*(*(*input).base).store).spec.ncols;
         let cols = host_alloc_bytes(
             (store_ncols.max(1) as usize) * size_of::<SiftColIn>(),
             false,
@@ -407,7 +410,7 @@ pub(crate) unsafe fn sift_preagg_add_granule(
         let mut selected = ptr::null();
         let mut nrows = c_int::from((*gd).nrows);
         if sift_preagg_read_granule(SiftPreaggReadGranuleArgs {
-            input,
+            input: input.cast(),
             spec,
             g,
             gd,

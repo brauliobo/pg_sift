@@ -32,7 +32,6 @@ use sift_agg_vexpr::stream::{
     stream_key_width,
 };
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const PRIV_INTS: usize = 0;
 pub const PRIV_TLIST: usize = 1;
@@ -59,7 +58,6 @@ pub struct CSiftAggStreamSpec {
     pub naggs: c_int,
     pub agg: *mut CStreamAggSpec,
 }
-sift_pg_base::from_zeros!(CSiftAggStreamSpec);
 /// C-ABI mirror of `SiftAggFifo` (`src/agg/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -105,9 +103,9 @@ struct StreamStateRs {
     started: bool,
     done: bool,
 }
-fn get_stream_rs(node: *mut c_void) -> Result<*mut StreamStateRs, SiftError> {
+fn get_stream_rs(node: *mut u8) -> Result<*mut StreamStateRs, SiftError> {
     let mut a = SiftCoreBArgs {
-        p0: node,
+        p0: node.cast(),
         u0: 0,
         ..SiftCoreBArgs::default()
     };
@@ -168,7 +166,7 @@ pub unsafe extern "C" fn sift_stream_feed_next_rs(
                 stream_raise_date_bin(&mut ra)?;
             }
             *fd.binvec.add(k) = *src_v;
-            (*fd.binvec.add(k)).data = (*fd.binout.add(k)).cast::<c_void>();
+            (*fd.binvec.add(k)).data = (*fd.binout.add(k)).cast();
             *fd.keyvec.add(key_i) = fd.binvec.add(k);
         }
         let nfilters = sp.nfilters.max(0) as usize;
@@ -385,10 +383,11 @@ pub unsafe extern "C" fn sift_stream_emit_rs(arg: *mut c_void, g: *const CSiftSt
     });
 }
 pub unsafe extern "C" fn sift_stream_begin_rs(
-    node: *mut c_void,
+    node: *mut sift_abi::PgCustomScanState,
     estate: *mut sift_abi::PgExecutorState,
     _eflags: c_int,
 ) {
+    let node = node.cast::<c_void>();
     pg_run_void(|| unsafe {
         let mut info = SiftCoreBArgs {
             p0: node,
@@ -399,7 +398,7 @@ pub unsafe extern "C" fn sift_stream_begin_rs(
         stream_private_list(&mut info)?;
         let qcx = info.p0;
         let priv_list = info.p1;
-        let st = pg_alloc_in::<StreamStateRs>(qcx, 1, 0, true)?;
+        let st = pg_alloc_in::<StreamStateRs>(qcx.cast(), 1, 0, true)?;
         let sr = &mut *st;
         sr.node = node;
         sr.priv_list = priv_list;
@@ -409,7 +408,7 @@ pub unsafe extern "C" fn sift_stream_begin_rs(
         let keys = ast.list_nth(priv_u, PRIV_KEYS)?;
         let aggs = ast.list_nth(priv_u, PRIV_AGGS)?;
         let nt = ast.list_len(tlist)?;
-        sr.n_tlist = nt as i32;
+        sr.n_tlist = nt as c_int;
         sr.entry = pg_alloc_in::<c_int>(ptr::null_mut(), nt, 0, true)?;
         sr.vals = pg_alloc_in::<u64>(ptr::null_mut(), nt, 0, false)?;
         sr.nulls = pg_alloc_in::<bool>(ptr::null_mut(), nt, 0, false)?;
@@ -427,7 +426,7 @@ pub unsafe extern "C" fn sift_stream_begin_rs(
         for i in 0..nt {
             let te = ast.list_nth(tlist, i)?;
             let mut te_a = SiftCoreBArgs {
-                p0: te as usize as *mut c_void,
+                p0: (te as usize as *mut u8).cast(),
                 u0: 5,
                 ..SiftCoreBArgs::default()
             };
@@ -438,7 +437,11 @@ pub unsafe extern "C" fn sift_stream_begin_rs(
             for j in 0..len {
                 let item = ast.list_nth(list, j)?;
                 if ast.equal_nodes(item, expr)? {
-                    *sr.entry.add(i) = if is_agg { -1 - (j as i32) } else { j as i32 };
+                    *sr.entry.add(i) = if is_agg {
+                        -1 - (j as c_int)
+                    } else {
+                        j as c_int
+                    };
                     break;
                 }
             }
@@ -452,8 +455,8 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
     let ints = ast.list_nth(priv_u, PRIV_INTS)?;
     let oid = ast.list_nth_int(ints, 0)? as u32;
     let is_tbl = ast.list_nth_int(ints, 2)? != 0;
-    let where_list = ast.list_nth(priv_u, PRIV_QUALS)? as usize as *mut c_void;
-    let mut in_data: CSiftAggInput = FromZeros::new_zeroed();
+    let where_list = ast.list_nth(priv_u, PRIV_QUALS)? as usize as *mut u8;
+    let mut in_data: CSiftAggInput = unsafe { core::mem::zeroed() };
     let mut op_a = SiftCoreBArgs {
         p0: st.node,
         p1: (&raw mut in_data).cast::<c_void>(),
@@ -492,7 +495,7 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
         p1: estate,
         p2: (&raw mut st.spec).cast::<c_void>(),
         p3: (&raw mut in_data).cast::<c_void>(),
-        p4: where_list,
+        p4: where_list.cast(),
         u0: 4,
         u1: old_mcxt as usize as u64,
         ..SiftCoreBArgs::default()
@@ -501,8 +504,13 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
     st.src = fin.p0;
     let filters = fin.p1;
     unsafe {
-        let r = pg_alloc_in::<StreamRunRs>(st.cx, 1, core::mem::align_of::<StreamRunRs>(), true)?;
-        let fd = pg_alloc_in::<FeedRs>(st.cx, 1, core::mem::align_of::<FeedRs>(), true)?;
+        let r = pg_alloc_in::<StreamRunRs>(
+            st.cx.cast(),
+            1,
+            core::mem::align_of::<StreamRunRs>(),
+            true,
+        )?;
+        let fd = pg_alloc_in::<FeedRs>(st.cx.cast(), 1, core::mem::align_of::<FeedRs>(), true)?;
         let f = &mut *fd;
         f.src = st.src;
         f.spec = &raw const st.spec;
@@ -512,13 +520,13 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
         let nk = st.spec.nkeys.max(0) as usize;
         let nf = st.spec.nfilters.max(0) as usize;
         let nv = st.spec.nvals.max(0) as usize;
-        f.bin = pg_alloc_in::<CSiftDateBin>(st.cx, nb, 0, false)?;
-        f.binvec = pg_alloc_in::<CSiftVec>(st.cx, nb, 0, false)?;
-        f.binout = pg_alloc_in::<*mut i64>(st.cx, nb, 0, false)?;
-        f.keyvec = pg_alloc_in::<*const CSiftVec>(st.cx, nk, 0, false)?;
-        f.fbits = pg_alloc_in::<[u64; VEC_WORDS]>(st.cx, nf, 0, false)?;
-        f.valvec = pg_alloc_in::<*const CSiftVec>(st.cx, nv, 0, false)?;
-        f.valfilter = pg_alloc_in::<*const u64>(st.cx, nv, 0, false)?;
+        f.bin = pg_alloc_in::<CSiftDateBin>(st.cx.cast(), nb, 0, false)?;
+        f.binvec = pg_alloc_in::<CSiftVec>(st.cx.cast(), nb, 0, false)?;
+        f.binout = pg_alloc_in::<*mut i64>(st.cx.cast(), nb, 0, false)?;
+        f.keyvec = pg_alloc_in::<*const CSiftVec>(st.cx.cast(), nk, 0, false)?;
+        f.fbits = pg_alloc_in::<[u64; VEC_WORDS]>(st.cx.cast(), nf, 0, false)?;
+        f.valvec = pg_alloc_in::<*const CSiftVec>(st.cx.cast(), nv, 0, false)?;
+        f.valfilter = pg_alloc_in::<*const u64>(st.cx.cast(), nv, 0, false)?;
         for (k, b) in sift_pg_base::guard::opt_slice(st.spec.bin, nb)
             .iter()
             .enumerate()
@@ -530,13 +538,14 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
                 out_date: false,
                 stride_status: 0,
             };
-            *f.binout.add(k) = pg_alloc_in::<i64>(st.cx, VEC_LEN + VEC_PAD / 8, VEC_ALIGN, false)?;
+            *f.binout.add(k) =
+                pg_alloc_in::<i64>(st.cx.cast(), VEC_LEN + VEC_PAD / 8, VEC_ALIGN, false)?;
         }
         (*r).fd = fd;
         let mut init_se = SiftCoreBArgs {
             p0: (&raw mut (*r).se).cast::<c_void>(),
-            p1: sift_stream_emit_rs as *const () as *mut c_void,
-            p2: sift_stream_feed_next_rs as *const () as *mut c_void,
+            p1: (sift_stream_emit_rs as *const () as *mut u8).cast(),
+            p2: (sift_stream_feed_next_rs as *const () as *mut u8).cast(),
             p3: core::ptr::from_mut(st).cast::<c_void>(),
             p4: fd.cast::<c_void>(),
             i0: i64::from(st.spec.nkeys),
@@ -552,10 +561,13 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_stream_next_rs(ss: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_stream_next_rs(
+    ss: *mut sift_abi::handles::ScanState,
+) -> *mut sift_abi::HostSlot {
+    let ss = ss.cast::<c_void>();
     let mut out = ptr::null_mut();
     pg_run_void(|| unsafe {
-        let st = &mut *get_stream_rs(ss)?;
+        let st = &mut *get_stream_rs(ss.cast())?;
         if !st.started {
             stream_start_rs(st)?;
         }
@@ -581,10 +593,10 @@ pub unsafe extern "C" fn sift_stream_next_rs(ss: *mut c_void) -> *mut c_void {
             st.done = !sa.b0;
         }
     });
-    out
+    out.cast()
 }
 unsafe fn stream_release_rs(
-    node: *mut c_void,
+    node: *mut u8,
     finish: fn(&mut SiftCoreBArgs) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     let st_ptr = get_stream_rs(node)?;
@@ -615,25 +627,28 @@ unsafe fn stream_release_rs(
     st.started = false;
     st.done = false;
     let mut a2 = SiftCoreBArgs {
-        p0: node,
+        p0: node.cast(),
         p1: (&raw mut st.fifo).cast::<c_void>(),
         ..SiftCoreBArgs::default()
     };
     finish(&mut a2)
 }
-pub unsafe extern "C" fn sift_stream_end_rs(node: *mut c_void) {
-    pg_run_void(|| unsafe { stream_release_rs(node, |a| stream_end_fifo(a)) });
+pub unsafe extern "C" fn sift_stream_end_rs(node: *mut sift_abi::PgCustomScanState) {
+    let node = node.cast::<c_void>();
+    pg_run_void(|| unsafe { stream_release_rs(node.cast(), |a| stream_end_fifo(a)) });
 }
-pub unsafe extern "C" fn sift_stream_rescan_rs(node: *mut c_void) {
-    pg_run_void(|| unsafe { stream_release_rs(node, |a| stream_rescan_fifo(a)) });
+pub unsafe extern "C" fn sift_stream_rescan_rs(node: *mut sift_abi::PgCustomScanState) {
+    let node = node.cast::<c_void>();
+    pg_run_void(|| unsafe { stream_release_rs(node.cast(), |a| stream_rescan_fifo(a)) });
 }
 pub unsafe extern "C" fn sift_stream_explain_rs(
-    node: *mut c_void,
-    _ancestors: *mut c_void,
+    node: *mut sift_abi::PgCustomScanState,
+    _ancestors: *mut sift_abi::PgList,
     es: *mut sift_abi::PgExplainState,
 ) {
+    let node = node.cast::<c_void>();
     pg_run_void(|| unsafe {
-        let st = &*get_stream_rs(node)?;
+        let st = &*get_stream_rs(node.cast())?;
         let mut a = SiftCoreBArgs {
             p0: st.priv_list,
             p1: es.cast(),
@@ -645,3 +660,5 @@ pub unsafe extern "C" fn sift_stream_explain_rs(
         stream_explain(&mut a)
     });
 }
+
+sift_pg_base::from_zeros!(CSiftAggStreamSpec);

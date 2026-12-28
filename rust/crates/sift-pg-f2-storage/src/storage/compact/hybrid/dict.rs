@@ -353,7 +353,13 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                 || preagg_cubes_need_col(der_cubes, der_sketches, der_nc, c as u16);
             let mut dom_d = ptr::null();
             let st = unsafe {
-                sift_f2d_part_dict_load_str_try(rel, cins[dom].part, c as i32, &mut dom_d, &mut eb)
+                sift_f2d_part_dict_load_str_try(
+                    rel,
+                    cins[dom].part,
+                    c as c_int,
+                    &mut dom_d,
+                    &mut eb,
+                )
             };
             sift_pg_base::pg::error::check_status(st, &eb)?;
             if dom_d.is_null() && any_part_has_pass {
@@ -372,7 +378,7 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                 }
                 let mut pd = ptr::null();
                 let st = unsafe {
-                    sift_f2d_part_dict_load_str_try(rel, cins[p].part, c as i32, &mut pd, &mut eb)
+                    sift_f2d_part_dict_load_str_try(rel, cins[p].part, c as c_int, &mut pd, &mut eb)
                 };
                 sift_pg_base::pg::error::check_status(st, &eb)?;
                 if !pd.is_null() {
@@ -383,7 +389,7 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                 rel,
                 cins,
                 dp,
-                c: c as i32,
+                c: c as c_int,
                 eitems,
                 est_nn: total_rows,
                 need_pass_dict: need_pass,
@@ -406,7 +412,7 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
         }
         let dom_rows = cins[dom].d.nrows;
         if dom_rows.saturating_mul(4) >= total_rows || dom_rows >= 500_000 || any_part_has_pass {
-            unsafe { hyb_adopt_codecs_try(rel, cins[dom].part, dp, nc as i32)? };
+            unsafe { hyb_adopt_codecs_try(rel, cins[dom].part, dp, nc as c_int)? };
         }
         unsafe { *ok_out = true };
         Ok(())
@@ -424,7 +430,7 @@ pub(crate) struct SiftRsHybRebuildPointDirFullArgs<'a0> {
     pub(crate) nrows: u64,
     pub(crate) part_bytes: u64,
     pub(crate) rew_dicts: *mut c_void,
-    pub(crate) pcx: *mut c_void,
+    pub(crate) pcx: *mut sift_abi::HostMemCtx,
     pub(crate) body: *mut c_void,
     pub(crate) body_data: *const *const u8,
     pub(crate) body_len: &'a0 c_int,
@@ -515,7 +521,7 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
             }
             let mut nseen = 0u32;
             hyb_point_col_collect_try(HybPointColCollectTryArgs {
-                hx_p: hx_opaque,
+                hx_p: hx_opaque.cast(),
                 grans,
                 ng,
                 rew_dicts_p: rew_dicts,

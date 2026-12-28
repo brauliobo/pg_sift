@@ -22,12 +22,11 @@ use crate::group::abi::CSiftAggGroup;
 use crate::group::fast::CSiftInlineKey16;
 use crate::group::rec::CSiftAggStrIn;
 use crate::hash::table::sift_ht_clear;
-use crate::host::sift_mem_init_slice;
 use crate::host::{
     sift_agg_group_finish, sift_agg_group_may_overflow, sift_agg_group_next,
-    sift_mem_allocset_exact_create,
+    sift_mem_allocset_exact_create, sift_mem_init_slice, sift_rs_par_local_cap,
+    sift_rs_par_plain_set_hash,
 };
-use crate::host::{sift_rs_par_local_cap, sift_rs_par_plain_set_hash};
 use crate::par::dist::{
     check_record_size, sift_agg_par_dist_add, sift_agg_par_dist_count, sift_agg_par_dist_export,
     sift_agg_par_dist_flush, sift_agg_par_dist_lean, sift_agg_par_dist_new,
@@ -88,7 +87,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
             }
             if !(*g).r#gen.is_null() {
                 let g_gen = (*g).r#gen;
-                c_try(|| agg_gen_hold(g_gen))?;
+                c_try(|| agg_gen_hold(g_gen.cast()))?;
             }
             let mut out_vec = if (*e).has_tail {
                 vec![CAggAcc::default(); naggs.max(1)]
@@ -281,8 +280,8 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
             let old = mcxt_switch((*l).cx);
             let reset_res = (|| -> Result<(), SiftError> {
                 if !(*l).rec.is_null() {
-                    let rp = (*l).rec.cast::<c_void>();
-                    c_try(|| pfree(rp))?;
+                    let rp: *mut u8 = (*l).rec.cast();
+                    c_try(|| pfree(rp.cast()))?;
                 }
                 (*l).rec = ptr::null_mut();
                 (*l).rec_cap = 0;
@@ -656,7 +655,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
     sp: *const CSiftAggSpec,
     cx: *mut HostMemCtx,
     tcx: *mut HostMemCtx,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     hdr: *mut CSiftAggParDsmHdr,
     srcs: *const CSiftAggScanSrc,
     star: *mut c_void,
@@ -672,7 +671,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
             (*e).scan_cx =
                 c_try(|| sift_mem_allocset_exact_create(cx, c"sift agg parallel scan".as_ptr()))?
                     .cast();
-            (*e).desc = desc;
+            (*e).desc = desc.cast();
             (*e).tuple_cx = tcx;
             (*e).hdr = hdr;
             (*e).sources = srcs;
@@ -758,9 +757,9 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
         });
     }
 }
-pub unsafe fn sift_agg_par_local_cap(env: *const c_void, bgt: u64) -> u64 {
+pub unsafe fn sift_agg_par_local_cap(env: *const CParEnv, bgt: u64) -> u64 {
     unsafe {
-        let e = &*env.cast::<CParEnv>();
+        let e = &*env;
         let h = &*e.hdr;
         sift_rs_par_local_cap(
             h.mem_budget.slot_bytes,
@@ -771,10 +770,10 @@ pub unsafe fn sift_agg_par_local_cap(env: *const c_void, bgt: u64) -> u64 {
         )
     }
 }
-pub unsafe extern "C" fn sift_agg_par_local_group(loc: *mut c_void) -> *mut CSiftAggGroup {
+pub unsafe extern "C" fn sift_agg_par_local_group(loc: *mut CParLocal) -> *mut CSiftAggGroup {
     unsafe {
         pwt_pg_entry(|| {
-            let l = loc.cast::<CParLocal>();
+            let l = loc;
             scan_into_inner(l)?;
             Ok((*l).g)
         })

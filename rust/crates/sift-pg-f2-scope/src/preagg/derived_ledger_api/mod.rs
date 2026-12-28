@@ -162,8 +162,11 @@ pub unsafe extern "C" fn sift_derived_get(
         if sp.is_null() {
             r.write(*(*ledger).records.add(i as usize));
         } else {
-            sift_spool_seek(sp, (i as u64) * (size_of::<SiftDerivedRecord>() as u64));
-            sift_spool_read(sp, r.cast(), size_of::<SiftDerivedRecord>());
+            sift_spool_seek(
+                sp.cast(),
+                (i as u64) * (size_of::<SiftDerivedRecord>() as u64),
+            );
+            sift_spool_read(sp.cast(), r.cast(), size_of::<SiftDerivedRecord>());
         }
         r
     }
@@ -299,7 +302,7 @@ pub(super) unsafe fn append_record(
         let l = &mut (*build).ledger;
         let max_records = (PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>()) as i32;
         if !(*build).mem.is_null() {
-            sift_host_derived_mem_used((*build).mem);
+            sift_host_derived_mem_used((*build).mem.cast());
         }
         if l.n == max_records {
             sift_host_derived_too_many_parts();
@@ -369,7 +372,7 @@ pub(crate) unsafe fn derived_same_records(
         }
         let out_p = (*a).output.cast::<CDerivedOutput>();
         if !out_p.is_null() && !(*out_p).records.is_null() {
-            sift_spool_rewind((*out_p).records);
+            sift_spool_rewind((*out_p).records.cast());
         }
         let mut same = false;
         let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;

@@ -1,4 +1,4 @@
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::slice;
 use sift_agg_vexpr::cal::{
     VxField, VxUnit, ZoneOff, ZonePiece, vcal_date_to_ts, vcal_date_trunc, vcal_extract_date,
@@ -82,7 +82,7 @@ pub unsafe fn sift_rs_vcal_date_to_ts(
         );
         let mask = load_mask(chk, count as u16);
         let zone = build_zone(zone_from, zone_off, zone_n);
-        vcal_date_to_ts(src, count as u16, zone.as_ref(), &mask, dst).map_or(-1, |r| r as i32)
+        vcal_date_to_ts(src, count as u16, zone.as_ref(), &mask, dst).map_or(-1, |r| r as c_int)
     }
 }
 #[derive(Debug)]
@@ -126,13 +126,13 @@ pub unsafe fn sift_rs_vcal_date_trunc(
             &mask,
             dst,
         )
-        .map_or(-1, |r| r as i32)
+        .map_or(-1, |r| r as c_int)
     }
 }
 #[derive(Debug)]
 pub struct SiftRsVcalExtractArgs {
-    pub out: *mut c_void,
-    pub a: *const c_void,
+    pub out: *mut sift_abi::PgNode,
+    pub a: *const sift_abi::PgNode,
     pub is_date: bool,
     pub n: u16,
     pub field: c_int,

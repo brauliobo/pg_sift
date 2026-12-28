@@ -71,7 +71,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
             let new_rows = if old_rows.is_null() {
                 host_alloc_in(pcx, bytes, 8, false)
             } else {
-                host_realloc_ptr(old_rows, bytes)
+                host_realloc_ptr(old_rows.cast(), bytes)
             };
             (*cursor).rows = new_rows.cast();
             (*cursor).cap = nlive;
@@ -582,7 +582,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 (*cursor).ngran = ngran;
                 if ngran == 0 {
                     sift_f2as_pg_pin_slot_detach(
-                        (&raw mut (*cursor).pin_slot).cast::<c_void>(),
+                        ((&raw mut (*cursor).pin_slot).cast::<c_void>()).cast(),
                         (*cursor).pin.cast::<c_void>(),
                     );
                     (*ordered).ncur = ncur;
@@ -606,9 +606,9 @@ pub(crate) unsafe fn ord_begin_init_impl(
         let os = host_alloc_in(scx, size_of::<OrderedScan>(), 8, true);
         let ordered = os.cast::<OrderedScan>();
         let old = sift_r3_pg_mcxt_switch(scx);
-        sift_f2as_pg_scan_count(scan, err);
+        sift_f2as_pg_scan_count(scan.cast(), err);
         if !err_failed(err) && !(*state).prepared {
-            sift_f2as_pg_scan_prepare_run(scan, s, err);
+            sift_f2as_pg_scan_prepare_run(scan.cast(), s, err);
         }
         if err_failed(err) {
             sift_r3_pg_mcxt_switch(old);
@@ -758,7 +758,7 @@ pub(crate) unsafe fn ord_begin_init_impl(
             (*ordered).part = if fwd { plo - 1 } else { phi + 1 };
         }
         sift_r3_pg_mcxt_switch(old);
-        os
+        os.cast()
     }
 }
 pub(crate) use crate::scan::ord_emit::{

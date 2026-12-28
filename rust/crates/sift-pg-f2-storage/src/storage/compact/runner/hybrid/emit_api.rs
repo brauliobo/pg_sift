@@ -172,7 +172,7 @@ unsafe fn emit_subpart(
             &mut nsec,
             SEC_SCHEMA,
             SIFT_SEC_FLAG_REQUIRED,
-            schema,
+            schema.cast(),
             len,
             false,
         );
@@ -183,7 +183,7 @@ unsafe fn emit_subpart(
                 &mut nsec,
                 SEC_SCHEMA_DEFAULTS,
                 0,
-                defaults,
+                defaults.cast(),
                 len,
                 false,
             );
@@ -253,30 +253,26 @@ unsafe fn emit_subpart(
                 false,
             );
         }
-        sift_part_add_section(
-            secs.as_mut_ptr().cast(),
-            &mut nsec,
-            SEC_TID_INDEX,
-            0,
-            tix,
-            u64::from(ng) * 24,
-            false,
-        );
-        sift_part_add_section(
-            secs.as_mut_ptr().cast(),
-            &mut nsec,
-            SEC_TID_OFFSETS,
-            0,
-            tid_end.cast(),
-            u64::from(ng) * 4,
-            false,
-        );
+        for (tag, ptr, bytes) in [
+            (SEC_TID_INDEX, tix.cast(), u64::from(ng) * 24),
+            (SEC_TID_OFFSETS, tid_end.cast(), u64::from(ng) * 4),
+        ] {
+            sift_part_add_section(
+                secs.as_mut_ptr().cast(),
+                &mut nsec,
+                tag,
+                0,
+                ptr,
+                bytes,
+                false,
+            );
+        }
         sift_part_add_section(
             secs.as_mut_ptr().cast(),
             &mut nsec,
             SEC_ZONES,
             0,
-            zones,
+            zones.cast(),
             (nc as u64) * u64::from(ng) * 24,
             false,
         );
@@ -290,7 +286,7 @@ unsafe fn emit_subpart(
                     &mut nsec,
                     SEC_PREAGG,
                     0,
-                    pa,
+                    pa.cast(),
                     pa_len,
                     false,
                 );
@@ -306,7 +302,7 @@ unsafe fn emit_subpart(
                     &mut nsec,
                     SEC_DERIVED_LIST,
                     0,
-                    der,
+                    der.cast(),
                     dlen,
                     false,
                 );
@@ -445,7 +441,7 @@ unsafe fn emit_subpart(
                     &mut nsec,
                     SEC_TRANSFORM_EVENT,
                     0,
-                    ev,
+                    ev.cast(),
                     ev_len,
                     false,
                 );
@@ -477,7 +473,7 @@ unsafe fn emit_subpart(
                     &mut nsec,
                     SEC_COMPACT_LINEAGE,
                     0,
-                    lin,
+                    lin.cast(),
                     lin_len,
                     false,
                 );
@@ -488,7 +484,7 @@ unsafe fn emit_subpart(
                     &mut nsec,
                     SEC_GRANULE_STATE,
                     0,
-                    gs,
+                    gs.cast(),
                     gs_len,
                     false,
                 );

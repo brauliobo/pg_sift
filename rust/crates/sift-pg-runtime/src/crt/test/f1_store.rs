@@ -74,7 +74,7 @@ pub(crate) struct TestSegRs {
     pub align: u32,
     pub extents: Vec<CSiftExtent>,
 }
-pub(super) struct AheadPieces {
+pub(crate) struct AheadPieces {
     pub(super) next: usize,
     pub(super) off: [u64; AHEAD_PIECES],
     pub(super) len: [u32; AHEAD_PIECES],
@@ -358,17 +358,17 @@ pub(super) fn mismatch_err(
     );
     raise_damage_index(index, &msg, None, None, err)
 }
-pub(crate) fn ahead_next_cb(arg: *mut c_void, off: *mut u64, len: *mut u64) -> bool {
+pub(crate) fn ahead_next_cb(arg: *mut AheadPieces, off: *mut u64, len: *mut u64) -> bool {
+    let p = unsafe { &mut *(arg) };
+    if p.next == AHEAD_PIECES {
+        return false;
+    }
     unsafe {
-        let p = &mut *(arg.cast::<AheadPieces>());
-        if p.next == AHEAD_PIECES {
-            return false;
-        }
         *off = p.off[p.next];
         *len = u64::from(p.len[p.next]);
-        p.next += 1;
-        true
     }
+    p.next += 1;
+    true
 }
 pub(crate) fn read_segment_rs(
     index: *mut sift_abi::HostRel,
@@ -377,7 +377,7 @@ pub(crate) fn read_segment_rs(
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
     let mut sr_buf = [0u8; 256];
-    let sr = sr_buf.as_mut_ptr().cast::<c_void>();
+    let sr = sr_buf.as_mut_ptr().cast::<u8>();
     let mut ia = pg_leaf!(TestRelation; n0: 12, p2: seg.extents.as_ptr().cast_mut(), p1: index, p0: sr, i0: seg.extents.len() as i64, u0: seg.generation);
     crate::crt::test::checked(unsafe { ia.call(err) })?;
     let sr_get =

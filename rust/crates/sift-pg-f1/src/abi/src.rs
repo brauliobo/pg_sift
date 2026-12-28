@@ -85,7 +85,7 @@ pub struct SiftDeltaReaderC {
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1TextTestC {
     pub leaf: c_int,
-    pub q: *const c_void,
+    pub q: *const sift_abi::handles::SiftTextQual,
     pub dict: *const c_void,
     pub pass: *mut bool,
 }
@@ -93,7 +93,7 @@ pub struct SiftF1TextTestC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftVecC {
-    pub data: *mut c_void,
+    pub data: *mut u8,
     pub valid: *mut u64,
     pub sel: *mut u16,
     pub len: u16,
@@ -120,7 +120,7 @@ pub struct SiftF1SrcC {
     pub snap: *mut sift_abi::HostSnap,
     pub delta: SiftDeltaReaderC,
     pub rd: *const c_void,
-    pub src: *mut c_void,
+    pub src: *mut u8,
     pub units_read: u64,
     pub units_search: u64,
     pub rows_bridge: u64,
@@ -158,7 +158,7 @@ pub struct SiftF1SrcC {
     pub vet_from: c_int,
     pub bits: *mut u64,
     pub pos: c_int,
-    pub quals: *mut c_void,
+    pub quals: *mut sift_pg_agg_exec::abi::agg::CSiftAggVexpr,
     pub prune: *const SiftSrcPruneC,
     pub nprune: c_int,
     pub view: *const c_void,
@@ -176,10 +176,10 @@ pub struct SiftF1SrcC {
     pub kept: [u64; SIFT_VEC_WORDS],
     pub score: [f32; SIFT_VEC_LEN],
     pub vctx: *mut c_void,
-    pub fslot: *mut c_void,
-    pub doc_estate: *mut c_void,
-    pub doc_expr: *mut *mut c_void,
-    pub index_fetch: *mut c_void,
+    pub fslot: *mut sift_abi::HostSlot,
+    pub doc_estate: *mut sift_abi::PgExecutorState,
+    pub doc_expr: *mut *mut sift_abi::handles::ExprState,
+    pub index_fetch: *mut sift_abi::handles::IndexFetchTableData,
     pub vec: [SiftVecC; SIFT_AGG_MAX_COLS],
     pub data: [*mut c_void; SIFT_AGG_MAX_COLS],
     pub valid: [*mut u64; SIFT_AGG_MAX_COLS],
@@ -200,7 +200,7 @@ pub struct SiftF1SrcC {
 #[derive(Copy, Clone, Debug)]
 pub struct SiftAggSpecC {
     pub _head: [u64; 861],
-    pub vqual: *mut c_void,
+    pub vqual: *mut sift_abi::PgList,
     pub vqual_prune_n: c_int,
     pub _mid_pad: u32,
     pub _mid: [u64; 2449],

@@ -4,6 +4,7 @@ use crate::crt::test::f1_dir::{
     BuildState, PublishArg, SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_SHARED,
 };
 use crate::f1::store::host::StoreLock;
+use core::ffi::c_void;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 pub(super) fn legacy_dirty_bit_rs(
@@ -195,12 +196,12 @@ pub(super) fn run_live_repair(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
         close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)
     }
 }
-pub(crate) fn build_cb_push(arg: *mut c_void, val: i32) {
-    unsafe { (*(arg.cast::<BuildState>())).vals.push(val) };
+pub(crate) fn build_cb_push(arg: *mut BuildState, val: i32) {
+    unsafe { (*(arg)).vals.push(val) };
 }
 pub(super) unsafe extern "C" fn publish_all_cb(
-    meta: *mut c_void,
-    dir: *mut c_void,
+    meta: *mut sift_abi::handles::SiftMetaPageData,
+    dir: *mut sift_abi::handles::SiftDirectoryData,
     _extra: *mut c_void,
     arg: *mut c_void,
 ) {
@@ -245,7 +246,7 @@ where
 pub(crate) fn run_test_ambuild(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
     err: *mut SiftErrBuf,
 ) -> CtResult<*mut c_void> {
     let mut bs = BuildState { vals: Vec::new() };

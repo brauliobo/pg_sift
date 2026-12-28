@@ -6,17 +6,18 @@ use crate::f2::storage::l0::uniq::unique::{
 use crate::f2::storage::l0::uniq::{CItemPointerData, CUniqKey, CUniqLookup};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::handles::SiftF2Rel;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 pub unsafe fn sift_uniq_shm_reserve(k: &CUniqKey, xid: u32, tid: &CItemPointerData) -> bool {
     unsafe { pg_global::result_out(false, |ok| sift_r3_uniq_shm_reserve(k, xid, tid, ok)) }
 }
 pub unsafe extern "C" fn sift_f2_unique_order_matches(
     index: *mut sift_abi::HostRel,
-    f: *const c_void,
+    f: *const SiftF2Rel,
 ) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, false, |ok| {
-            sift_r3_f2_unique_order_matches(index, f, ok)
+            sift_r3_f2_unique_order_matches(index, f.cast(), ok)
         })
     }
 }
@@ -44,7 +45,7 @@ pub unsafe extern "C" fn sift_f2_unique_insert(
     isnull: *mut bool,
     heap_tid: *mut CItemPointerData,
     check: c_int,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
 ) -> bool {
     unsafe {
         pg_result_out(index, false, |ok| {
@@ -55,21 +56,21 @@ pub unsafe extern "C" fn sift_f2_unique_insert(
                 isnull,
                 heap_tid,
                 check,
-                info,
+                info: info.cast(),
                 out: ok,
             })
         })
     }
 }
 pub unsafe fn sift_f2_unique_lookup(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     cx: *mut sift_abi::HostMemCtx,
     out: *mut CUniqLookup,
 ) -> bool {
     unsafe {
         let index = *scan.cast::<*mut c_void>().add(1);
         pg_result_out(index.cast(), false, |ok| {
-            sift_r3_f2_unique_lookup(scan, cx, out, ok)
+            sift_r3_f2_unique_lookup(scan.cast(), cx, out, ok)
         })
     }
 }

@@ -15,8 +15,7 @@ use crate::preagg::live::{CLiveDistRef, CLiveGran};
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::HostMemCtx;
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
 use sift_f2_agg::map_preagg::fold_cover::{MapGroupDistAggsArgs, map_group_dist_aggs};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -42,7 +41,11 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                     0
                 };
         pl.reserved = 0;
-        if !budget_try_reserve((*mr.u).budget, SPILL_MEMORY_CLASS as usize, base_bytes) {
+        if !budget_try_reserve(
+            (*mr.u).budget.cast(),
+            SPILL_MEMORY_CLASS as usize,
+            base_bytes,
+        ) {
             return false;
         }
         pl.reserved = base_bytes;
@@ -117,7 +120,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                 if mlen + cmatch > mcap {
                     let ncap = (mcap * 2).max(mlen + cmatch).max(64);
                     if !budget_try_reserve(
-                        (*mr.u).budget,
+                        (*mr.u).budget.cast(),
                         SPILL_MEMORY_CLASS as usize,
                         u64::from(ncap - mcap) * 4,
                     ) {

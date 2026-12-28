@@ -9,7 +9,7 @@ use core::{ptr, slice};
 pub use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn sift_f2_scope_ref(
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     ord: i32,
 ) -> *const CSiftManifestScopeRef {
     unsafe {
@@ -59,7 +59,7 @@ pub(crate) unsafe fn sift_rs_f2b_scope_open_part(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_f2b_hook_scope_open_part_run(rel, part, m, flags, output, eb)
+        sift_f2b_hook_scope_open_part_run(rel, part, m.cast(), flags, output, eb)
     })?;
     *ok_out = ok;
     Ok(())
@@ -73,14 +73,12 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_open(
     ok_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_f2b_hook_ctree_open_run(rel, part, m, flags, output, eb)
-            })?;
-            *ok_out = ok;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
+    let _f = || {
+        let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_f2b_hook_ctree_open_run(rel, part, m.cast(), flags, output, eb)
+        })?;
+        *ok_out = ok;
+        Ok(())
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

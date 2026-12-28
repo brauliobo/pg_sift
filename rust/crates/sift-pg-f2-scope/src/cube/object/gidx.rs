@@ -267,7 +267,7 @@ unsafe fn sorted_list_has(
                 ptr::from_ref(s),
                 off + u64::from(mid) * 8,
                 8,
-                ptr::from_mut(&mut v).cast::<c_void>(),
+                ptr::from_mut(&mut v).cast(),
                 err,
             )
         })?;
@@ -321,7 +321,7 @@ pub unsafe fn sift_rs_f2a_scope_node_has_member(
                 ptr::from_ref(&mr.l1),
                 boff + blk_idx * 32,
                 32,
-                bits.as_mut_ptr().cast::<c_void>(),
+                bits.as_mut_ptr().cast(),
                 err,
             ));
             *has_out = bloom_block_has(&bits, h);
@@ -406,7 +406,7 @@ unsafe fn month_cell(
                 ptr::from_ref(s),
                 off + u64::from(mid) * (size_of::<SiftScopeMonthCellC>() as u64),
                 size_of::<SiftScopeMonthCellC>() as u64,
-                ptr::from_mut(cell).cast::<c_void>(),
+                ptr::from_mut(cell).cast(),
                 err,
             )
         })?;

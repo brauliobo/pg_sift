@@ -195,7 +195,7 @@ unsafe extern "C" fn stage_range_cb(
                 sift_host_par_spill_range(
                     (*sh).files.as_mut_ptr().cast(),
                     stage.at,
-                    data,
+                    data.cast(),
                     range.len as usize,
                 );
             }
@@ -529,7 +529,7 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
 }
 pub unsafe fn sift_rs_derived_par_worker_exec(
     sh: *mut DerivedParallelC,
-    parts: *mut c_void,
+    parts: *mut SiftDerivedSourcePart,
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     base: &CDerivedBase,

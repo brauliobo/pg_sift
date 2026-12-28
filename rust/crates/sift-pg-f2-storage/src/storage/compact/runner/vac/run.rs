@@ -10,8 +10,7 @@ use crate::f2::storage::compact::vac_req_seal::{
 };
 use crate::f2::storage::compact::vac_run::{CSiftVacRelocInputs, CSiftVacSweepInputs};
 use crate::f2::storage::l0::ops::stage::api::sift_stage_flush;
-use crate::host::sift_horizon_vacuum_read_end;
-use crate::host::{sift_mem_release_os, sift_mem_trim_os};
+use crate::host::{sift_horizon_vacuum_read_end, sift_mem_release_os, sift_mem_trim_os};
 use crate::storage::compact::runner::pg_try::pg_try_void;
 use crate::storage::compact::runner::vac::maint_api::{
     sift_f2_maint_queue_rewrites, sift_f2_vac_has_high_cd, sift_f2_vac_request_compact,
@@ -236,7 +235,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                 *vr.vac_read = true;
                 sift_stage_flush(vr.rel);
                 let trimmed = sift_f2_journal_trim(vr.rel);
-                sift_f2_trace_phase(vr.tr, c"settle".as_ptr());
+                sift_f2_trace_phase(vr.tr.cast(), c"settle".as_ptr());
                 if mr.b0 {
                     let _ = sift_f2_settled_manifest(vr.rel, vr.spec);
                 } else {
@@ -250,7 +249,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                 let mut sver = 0u64;
                 sift_horizon_vacuum_read_begin(vr.rel);
                 *vr.vac_read = true;
-                sift_f2_trace_phase(vr.tr, c"seal".as_ptr());
+                sift_f2_trace_phase(vr.tr.cast(), c"seal".as_ptr());
                 sift_f2_vac_seal_parts(vr.rel, vr.horizon, ptr::null(), &mut sver);
                 if sift_f2v_rel_indisvalid(vr.rel) && sift_col_track_on(vr.rel) {
                     let _ = sift_f2_track_seal_step(vr.rel, false, !sift_f2v_is_autovac(), 0);
@@ -393,7 +392,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                 mr.b1 = mr.b0 && sift_f2_scoped(vr.rel);
             }
             54 => {
-                sift_f2_trace_phase(vr.tr, c"scope".as_ptr());
+                sift_f2_trace_phase(vr.tr.cast(), c"scope".as_ptr());
                 mr.i0 = if mr.b0 {
                     sift_f2_scope_refresh_merged(vr.rel)
                 } else {
@@ -436,7 +435,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
             63 => sift_fsm_meta_pool_drain(vr.rel),
             70 => mr.b0 = sift_vacuum_owes(vr.info, owed_tail, ptr::null()),
             71 => {
-                sift_f2_trace_phase(vr.tr, c"shrink".as_ptr());
+                sift_f2_trace_phase(vr.tr.cast(), c"shrink".as_ptr());
                 let shrink = sift_fsm_tail_shrink(vr.rel, false);
                 mr.b0 = shrink.lock_skipped;
                 mr.b1 = shrink.standby_skipped;

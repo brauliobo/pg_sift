@@ -5,7 +5,7 @@ use sift_abi::SiftErrBuf;
 use sift_abi::col::{SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
 use sift_pg_f2_storage::consts::SIFT_GVIS_SETTLED;
 pub(crate) unsafe fn sift_agg_preagg_count(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     group: *mut c_void,
     o: *const CSiftF2GranOffer,
 ) -> bool {
@@ -24,7 +24,7 @@ pub(crate) unsafe fn sift_agg_preagg_count(
             return false;
         }
         let mut constant_groups = false;
-        if !crate::abi_readers::spec_count_star_simple(spec, &mut constant_groups) {
+        if !crate::abi_readers::spec_count_star_simple(spec.cast(), &mut constant_groups) {
             return false;
         }
         let total = crate::abi_readers::gd_nrows(or.gd.cast());

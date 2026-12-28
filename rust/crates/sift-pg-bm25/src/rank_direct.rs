@@ -105,17 +105,17 @@ pub(crate) unsafe fn rank_post_clone(
     SiftStatus::Ok
 }
 #[inline]
-pub(crate) unsafe fn rank_cur_set_or_kids(orc: *mut c_void, kids: *const *mut c_void, k: c_int) {
+pub(crate) unsafe fn rank_cur_set_or_kids(orc: *mut SiftCur, kids: *const *mut c_void, k: c_int) {
     unsafe {
-        let c = orc.cast::<SiftCur>();
+        let c = orc;
         ptr::copy_nonoverlapping(kids.cast::<*mut SiftCur>(), (*c).u.op.kid, k as usize);
         (*c).u.op.k = k;
     }
 }
 #[inline]
-pub(crate) unsafe fn rank_cur_is_at_gid(pc: *mut c_void, gid: u32) -> bool {
+pub(crate) unsafe fn rank_cur_is_at_gid(pc: *mut CSiftPostingCursor, gid: u32) -> bool {
     unsafe {
-        let c = sift_post_cursor(pc.cast::<CSiftPostingCursor>());
+        let c = sift_post_cursor(pc);
         (*c).state == 1 && (*c).g.gid == gid
     }
 }
@@ -139,14 +139,14 @@ unsafe fn cur_pages_match(c: *mut SiftCur, gid: u32, mask: *const u64) -> bool {
 }
 #[inline]
 pub(crate) unsafe fn rank_seek_eq_cand(
-    c: *mut c_void,
+    c: *mut SiftCur,
     gid: u32,
     cmask: *const u64,
     out: *mut *const SiftGrp,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let cur = c.cast::<SiftCur>();
+        let cur = c;
         let mut ok = true;
         if !cmask.is_null() {
             if (*cur).cur_kind == 1 && !cur_pages_match(cur, gid, cmask) {
@@ -299,13 +299,13 @@ pub(crate) unsafe fn rank_doc_pass_score(
     out: *mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = doc_pass(plan, doc, score) };
+    unsafe { *out = doc_pass(plan, doc.cast(), score) };
     SiftStatus::Ok
 }
 /* ---- Direct Rust parallel coordination calls ---- */
 #[inline]
-pub(crate) unsafe fn rank_par_nplanned(par: *const c_void) -> c_int {
-    unsafe { crate::dispatch::par::par_nplanned((*par.cast::<CSiftPar>()).sh) }
+pub(crate) unsafe fn rank_par_nplanned(par: *const CSiftPar) -> c_int {
+    unsafe { crate::dispatch::par::par_nplanned((*par).sh.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn rank_par_units_grow(

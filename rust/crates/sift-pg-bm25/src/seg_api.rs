@@ -1,5 +1,4 @@
-use crate::query_api::check_r3;
-use crate::query_api::checked_call;
+use crate::query_api::{check_r3, checked_call};
 use crate::seg_abi::{
     CDocMap, CSiftAttrBlock, CSiftAttrSrc, CSiftDocChunk, CSiftScoreRef, CSiftSegment,
 };
@@ -19,6 +18,7 @@ use crate::writer::{
 use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::SiftPostingWriter;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 /* ---- Segment Writer C-ABI entrypoints ---- */
 pub unsafe extern "C" fn sift_segw_begin(
@@ -95,12 +95,12 @@ pub unsafe extern "C" fn sift_segw_begin_term(
     w: *mut CSiftSegmentWriter,
     term: *const c_char,
     len: c_int,
-) -> *mut c_void {
+) -> *mut SiftPostingWriter {
     let mut pw = ptr::null_mut();
     unsafe {
         checked_call(|eb| sift_rs_r3_segw_begin_term(w, term.cast::<u8>(), len, &mut pw, eb))
     };
-    pw
+    pw.cast()
 }
 pub unsafe extern "C" fn sift_segw_end_term(w: *mut CSiftSegmentWriter) {
     unsafe { checked_call(|eb| sift_rs_r3_segw_end_term(w, eb)) };
@@ -170,8 +170,12 @@ pub unsafe fn sift_segw_receive_term(
         })
     };
 }
-pub unsafe fn sift_segw_adopt_fst(w: *mut CSiftSegmentWriter, sp: *mut c_void, estimate: u64) {
-    unsafe { checked_call(|eb| sift_rs_r3_segw_adopt_fst(&*w, sp, estimate, eb)) };
+pub unsafe fn sift_segw_adopt_fst(
+    w: *mut CSiftSegmentWriter,
+    sp: *mut sift_abi::handles::SiftAggSpec,
+    estimate: u64,
+) {
+    unsafe { checked_call(|eb| sift_rs_r3_segw_adopt_fst(w, sp, estimate, eb)) };
 }
 pub unsafe fn sift_segw_range_entry(
     ent: *mut c_void,

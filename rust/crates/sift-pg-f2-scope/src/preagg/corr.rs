@@ -4,6 +4,7 @@ use super::meta::SiftPreaggFamilyMeta;
 use super::ops::SiftPartDictC;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::host_alloc_bytes;
+use crate::preagg::api::abi::CPreaggIndexSpec;
 use crate::preagg::derived::abi::SiftDerivedLinkHeader;
 use crate::shared::{CSiftTransformPreaggCorrs, SiftPreaggCubeDesc};
 use core::ffi::{c_int, c_void};
@@ -99,7 +100,6 @@ pub struct SiftPreaggCostSynopsisHdrC {
     pub fm_ncond_preds: u16,
     pub fm_flags: u32,
 }
-sift_pg_base::from_zeros!(SiftPreaggCostSynopsisHdrC);
 const _: () = assert!(size_of::<SiftPreaggCostSynopsisHdrC>() == 104);
 use crate::f2::consts::{SIFT_PSYN_HAS_FAMILY_META, SIFT_PSYN_IS_GLOBAL};
 /// C-ABI mirror of `SiftPreaggCostSynopsisCube` in `src/col/f2/journal.h` (64 bytes).
@@ -127,7 +127,6 @@ pub struct SiftPreaggCostSynopsisC {
     pub hdr: SiftPreaggCostSynopsisHdrC,
     pub cube: [SiftPreaggCostSynopsisCubeC; SIFT_PREAGG_MAX_CUBES],
 }
-sift_pg_base::from_zeros!(SiftPreaggCostSynopsisC);
 unsafe fn extract_dict_enc_tables<'a>(
     dicts: *const *const SiftDictEnc,
     ncols: usize,
@@ -202,12 +201,12 @@ fn copy_vec_to_host(bytes: &[u8]) -> *mut c_void {
         if !p.is_null() {
             sift_pg_base::guard::write_slice(p, bytes.as_ref());
         }
-        p.cast::<c_void>()
+        p.cast()
     }
 }
 pub(crate) struct SiftPreaggApplyCorrectionsArgs<'a0, 'a1> {
-    pub(crate) _index: *mut c_void,
-    pub(crate) spec: *const c_void,
+    pub(crate) _index: *mut sift_abi::HostRel,
+    pub(crate) spec: *const CPreaggIndexSpec,
     pub(crate) pa_data: *const c_void,
     pub(crate) pa_len: u64,
     pub(crate) dicts: *const *const SiftDictEnc,
@@ -507,3 +506,5 @@ pub fn sift_rs_preagg_synopsis_from_family_meta(
     }
     Ok(())
 }
+
+sift_pg_base::from_zeros!(SiftPreaggCostSynopsisC);

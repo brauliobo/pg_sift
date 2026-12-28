@@ -105,7 +105,7 @@ unsafe fn prepare_one_dim_join(
         let mut out_byval = vec![false; n_out];
         if is_ext {
             let natts = crate::scope::exec::run::pg::output_attrs(
-                dps,
+                dps.cast(),
                 1,
                 &mut out_len,
                 &mut out_byval,
@@ -289,8 +289,8 @@ pub unsafe fn dim_prepare_common(
                 g.coll = dg.coll;
                 g.typlen = len;
                 g.typbyval = byval;
-                g.eq = eq;
-                g.hash = hash;
+                g.eq = eq.cast();
+                g.hash = hash.cast();
             }
         }
         let sv = scope_view(sc);
@@ -299,7 +299,7 @@ pub unsafe fn dim_prepare_common(
             .enumerate()
         {
             if flt.op == SDFLT_EQ_STR {
-                let (s_p, s_len) = list_str(sp.dim_strs, flt.str_idx);
+                let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), flt.str_idx);
                 let code = scope_dict_find(sv.meta, s_p, s_len, err)?;
                 let fe = &mut *dx.filters.add(f);
                 fe.str_code = if code >= 0 { code } else { -1 };
@@ -317,7 +317,7 @@ pub unsafe fn dim_prepare_common(
                 let g = &mut *ex.groups.add(s);
                 let ne = list_nth(cm.expr_list.cast(), expr_at);
                 expr_at += 1;
-                let (val, isnull, _) = init_and_eval_expr(cm.ps, ne, cm.ec, err)?;
+                let (val, isnull, _) = init_and_eval_expr(cm.ps.cast(), ne.cast(), cm.ec, err)?;
                 g.null_isnull = isnull;
                 g.null_val = if isnull {
                     0
@@ -342,12 +342,12 @@ pub unsafe fn dim_prepare_common(
                 let tag = fc & SCOPE_FCLAUSE_DIM_TAG_MASK;
                 let idx = (fc >> 16) & 0x7FFF;
                 if tag == SCOPE_FCLAUSE_DIM_EQ_STR {
-                    let (s_p, s_len) = list_str(sp.dim_strs, idx);
+                    let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), idx);
                     let code = scope_dict_find(sv.meta, s_p, s_len, err)?;
                     *ex.fclause_code.add(j) = if code >= 0 { code } else { -1 };
                     *ex.fclause_missing.add(j) = code < 0;
                 } else if tag == SCOPE_FCLAUSE_DIM_EQ_INT {
-                    let (s_p, s_len) = list_str(sp.dim_strs, idx);
+                    let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), idx);
                     let bytes = crate::guard::opt_slice(s_p.cast::<u8>(), s_len as usize);
                     let v = core::str::from_utf8(bytes)
                         .ok()
@@ -359,12 +359,12 @@ pub unsafe fn dim_prepare_common(
             let mut flt_at = layout.expr_dim_flt_nulls.0;
             let njfr = list_len(sp.join_filter_refs.cast());
             for r in 0..njfr {
-                let (jk, sl) = list_int_pair(sp.join_filter_refs, r);
+                let (jk, sl) = list_int_pair(sp.join_filter_refs.cast_const().cast(), r);
                 let nulls = (*ex.joins.add(jk as usize)).filter_nulls;
                 if !nulls.is_null() {
                     let ne = list_nth(cm.expr_list.cast(), flt_at);
                     flt_at += 1;
-                    let (fd, fn_null, _) = init_and_eval_expr(cm.ps, ne, cm.ec, err)?;
+                    let (fd, fn_null, _) = init_and_eval_expr(cm.ps.cast(), ne.cast(), cm.ec, err)?;
                     *nulls.add(sl as usize) = !fn_null && fd != 0;
                 }
             }
@@ -404,7 +404,7 @@ pub unsafe fn dim_prepare_common(
                         }
                         let de = list_nth(sp.dim_strs.cast(), dg.attr);
                         let mut one_ok = false;
-                        let st = f2s_pg_derived_init(css, de, arr.add(s), &mut one_ok, err);
+                        let st = f2s_pg_derived_init(css, de.cast(), arr.add(s), &mut one_ok, err);
                         if st != SiftStatus::Ok {
                             crate::scope::exec::run::core::switch_cx(old.cast());
                             return Err(st);

@@ -1,6 +1,5 @@
 use crate::common::host_alloc_in;
-use crate::consts::PREAGG_QUAL_MAX_LEAVES;
-use crate::consts::{PQ_AND, PQ_PRED};
+use crate::consts::{PQ_AND, PQ_PRED, PREAGG_QUAL_MAX_LEAVES};
 pub(crate) use crate::leaf::ops::{sift_f2e_pg_partbind_quals_exc, sift_f2e_pg_time_bound_of};
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use core::ffi::{c_int, c_void};
@@ -74,7 +73,7 @@ unsafe fn init_bound_pred(
     qr.safe_hi = tb.safe_hi;
 }
 pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
-    clause: *const c_void,
+    clause: *const sift_abi::PgNode,
     q: *mut CSiftPreaggQual,
     nleaves: *mut c_int,
 ) -> bool {
@@ -154,7 +153,7 @@ unsafe fn qual_pred_safe(
         let col = if qr.attno <= 0 {
             -1
         } else {
-            sift_agg_preagg_qual_col(pb, o, q)
+            sift_agg_preagg_qual_col(pb.cast(), o, q)
         };
         if col < 0 {
             return false;

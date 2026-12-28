@@ -13,7 +13,7 @@ pub struct DropIndex {
     pub eligible: u64,
     pub concurrent: u64,
 }
-pub fn drop_index(node: *mut c_void) -> Result<DropIndex, SiftError> {
+pub fn drop_index(node: *mut sift_abi::PgNode) -> Result<DropIndex, SiftError> {
     unsafe {
         let mut output: DropIndex = Default::default();
         let n = node;
@@ -35,18 +35,18 @@ pub fn drop_index(node: *mut c_void) -> Result<DropIndex, SiftError> {
         Ok(output)
     }
 }
-pub fn alter_commands(node: *mut c_void) -> Result<u64, SiftError> {
+pub fn alter_commands(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe { Ok(rd_at::<usize>(node, pg_layout().alter_cmds) as u64) }
 }
 #[derive(Debug, Default)]
 pub struct AlterCommand {
     pub definition: *mut sift_abi::PgList,
-    pub name: *mut c_void,
+    pub name: *mut core::ffi::c_char,
     pub partition: *mut c_void,
     pub kind: u64,
     pub is_sift: u64,
 }
-pub fn alter_command(node: *mut c_void) -> Result<AlterCommand, SiftError> {
+pub fn alter_command(node: *mut sift_abi::PgNode) -> Result<AlterCommand, SiftError> {
     unsafe {
         let mut output: AlterCommand = Default::default();
         let n = node;
@@ -87,13 +87,13 @@ pub fn alter_command(node: *mut c_void) -> Result<AlterCommand, SiftError> {
 }
 #[derive(Debug, Default)]
 pub struct IndexStmt {
-    pub relation: *mut c_void,
-    pub name: *mut c_void,
+    pub relation: *mut sift_abi::HostRel,
+    pub name: *mut core::ffi::c_char,
     pub brin: u64,
     pub oid: u64,
     pub inherit: u64,
 }
-pub fn index_stmt(node: *mut c_void) -> Result<IndexStmt, SiftError> {
+pub fn index_stmt(node: *mut sift_abi::PgNode) -> Result<IndexStmt, SiftError> {
     unsafe {
         let mut output: IndexStmt = Default::default();
         let n = node;
@@ -118,13 +118,13 @@ pub fn index_stmt(node: *mut c_void) -> Result<IndexStmt, SiftError> {
 #[derive(Debug, Default)]
 pub struct AlterStmt {
     pub lock: i64,
-    pub relation: *mut c_void,
-    pub name: *mut c_void,
+    pub relation: *mut sift_abi::HostRel,
+    pub name: *mut core::ffi::c_char,
     pub commands: *mut sift_abi::PgList,
     pub is_table: u64,
     pub inherit: u64,
 }
-pub fn alter_stmt(node: *mut c_void) -> Result<AlterStmt, SiftError> {
+pub fn alter_stmt(node: *mut sift_abi::PgNode) -> Result<AlterStmt, SiftError> {
     unsafe {
         let mut output: AlterStmt = Default::default();
         let n = node;
@@ -132,7 +132,7 @@ pub fn alter_stmt(node: *mut c_void) -> Result<AlterStmt, SiftError> {
         let cmds: *mut sift_abi::PgList = rd_at(n, pg_layout().alter_cmds);
         let is_tbl = rd_at::<c_int>(n, pg_layout().alter_type) == pg_layout().object_table;
         let lock = if is_tbl {
-            match crate::f2::pg::alter_lock(n) {
+            match crate::f2::pg::alter_lock(n.cast()) {
                 Ok(r) => i64::from(r),
                 Err(e) => return Err(e),
             }
@@ -150,11 +150,11 @@ pub fn alter_stmt(node: *mut c_void) -> Result<AlterStmt, SiftError> {
 }
 #[derive(Debug, Default)]
 pub struct SchemaStmt {
-    pub relation: *mut c_void,
+    pub relation: *mut sift_abi::HostRel,
     pub is_table: u64,
     pub inherit: u64,
 }
-pub fn schema_stmt(node: *mut c_void) -> Result<SchemaStmt, SiftError> {
+pub fn schema_stmt(node: *mut sift_abi::PgNode) -> Result<SchemaStmt, SiftError> {
     unsafe {
         let mut output: SchemaStmt = Default::default();
         let n = node;
@@ -171,7 +171,7 @@ pub struct ReindexStmt {
     pub params: *mut sift_abi::PgList,
     pub other: u64,
 }
-pub fn reindex_stmt(node: *mut c_void) -> Result<ReindexStmt, SiftError> {
+pub fn reindex_stmt(node: *mut sift_abi::PgNode) -> Result<ReindexStmt, SiftError> {
     unsafe {
         let mut output: ReindexStmt = Default::default();
         let n = node;
@@ -187,7 +187,7 @@ pub struct DropStmt {
     pub is_index: u64,
     pub immediate: u64,
 }
-pub fn drop_stmt(node: *mut c_void) -> Result<DropStmt, SiftError> {
+pub fn drop_stmt(node: *mut sift_abi::PgNode) -> Result<DropStmt, SiftError> {
     unsafe {
         let mut output: DropStmt = Default::default();
         let n = node;
@@ -198,17 +198,17 @@ pub fn drop_stmt(node: *mut c_void) -> Result<DropStmt, SiftError> {
         Ok(output)
     }
 }
-pub fn vacuum_options(node: *mut c_void) -> Result<u64, SiftError> {
+pub fn vacuum_options(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe { Ok(rd_at::<usize>(node, pg_layout().vacuum_options) as u64) }
 }
-pub fn discard_all(node: *mut c_void) -> Result<u64, SiftError> {
+pub fn discard_all(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe {
         Ok(u64::from(
             rd_at::<c_int>(node, pg_layout().discard_target) == pg_layout().discard_all,
         ))
     }
 }
-pub fn create_partition(node: *mut c_void) -> Result<u64, SiftError> {
+pub fn create_partition(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe {
         let pb: *mut c_void = rd_at(node, pg_layout().create_bound);
         Ok(if pb.is_null() {
@@ -218,13 +218,13 @@ pub fn create_partition(node: *mut c_void) -> Result<u64, SiftError> {
         })
     }
 }
-pub fn def_name(node: *mut c_void) -> Result<u64, SiftError> {
+pub fn def_name(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe { Ok(rd_at::<usize>(node, pg_layout().def_name) as u64) }
 }
-pub fn alter_relation(node: *mut c_void) -> Result<u64, SiftError> {
+pub fn alter_relation(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe { Ok(rd_at::<usize>(node, pg_layout().alter_relation) as u64) }
 }
-pub fn rename_index(node: *mut c_void) -> Result<u64, SiftError> {
+pub fn rename_index(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe {
         let mut output: u64 = Default::default();
         {
@@ -248,7 +248,7 @@ pub struct IndexFlags {
     pub flags: u64,
     pub am: u64,
 }
-pub fn index_flags(node: *mut c_void) -> Result<IndexFlags, SiftError> {
+pub fn index_flags(node: *mut sift_abi::PgNode) -> Result<IndexFlags, SiftError> {
     unsafe {
         let mut output: IndexFlags = Default::default();
         {
@@ -257,7 +257,7 @@ pub fn index_flags(node: *mut c_void) -> Result<IndexFlags, SiftError> {
             let am: *mut c_void = rd_at(n, pg_layout().index_method);
             let conc = rd_at::<bool>(n, pg_layout().index_stmt_concurrent);
             let inh = rd_at::<bool>(rel, pg_layout().range_inh);
-            crate::f2::pg::index_am_oid(am)
+            crate::f2::pg::index_am_oid(am.cast())
                 .map(|value| value as u64)
                 .map(|oid| {
                     output.am = oid;

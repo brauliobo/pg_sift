@@ -199,7 +199,7 @@ use crate::pg::externs::sift_r3_host_mcxt_allocated;
 pub unsafe fn sift_r3_p1_zstd_train_dict(
     dict: *mut u8,
     cap: usize,
-    samples: *const c_void,
+    samples: *const u8,
     sizes: *const usize,
     ns: u32,
 ) -> usize {
@@ -207,13 +207,21 @@ pub unsafe fn sift_r3_p1_zstd_train_dict(
 }
 #[inline]
 pub unsafe fn sift_r3_p1_zstd_compress_zdict(
-    cdict: *const c_void,
-    src: *const c_void,
+    cdict: *const sift_abi::handles::ZstdCDict,
+    src: *const u8,
     src_len: usize,
-    dst: *mut c_void,
+    dst: *mut u8,
     dst_cap: usize,
 ) -> usize {
-    unsafe { crate::host::sift_colz_compress_zdict(cdict.cast_mut(), src, src_len, dst, dst_cap) }
+    unsafe {
+        crate::host::sift_colz_compress_zdict(
+            cdict.cast_mut(),
+            src.cast(),
+            src_len,
+            dst.cast(),
+            dst_cap,
+        )
+    }
 }
 #[inline]
 pub unsafe fn sift_r3_p1_ctx_mem_allocated(cx: *mut HostMemCtx) -> usize {

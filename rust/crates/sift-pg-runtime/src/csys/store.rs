@@ -90,7 +90,7 @@ pub struct CScopeOps {
     pub excl_ok: *const c_void,
     pub ring_col: *const c_void,
     pub key_codes: *const c_void,
-    pub exec: *const c_void,
+    pub exec: *const sift_abi::handles::CustomScanMethods,
     pub key_members: *const c_void,
     pub upper_paths: *const c_void,
     pub topk_paths: *const c_void,
@@ -109,23 +109,7 @@ pub struct CScopeOps {
     pub router_intersect: *const c_void,
     pub probe_members: *const c_void,
 }
-/// Exact C-ABI mirror of `SiftHybridOps` in `src/core/store/ops.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CHybridOps {
-    pub numeric_keys: bool,
-    pub facet_docvalues: bool,
-    pub scan: *const c_void,
-    pub survey: *const c_void,
-    pub table_has_preds: *const c_void,
-    pub fold_begin: *const c_void,
-    pub fold_cols: *const c_void,
-    pub fold_batch_scored: *const c_void,
-    pub fold_end: *const c_void,
-    pub can_hybrid: *const c_void,
-    pub open_hybrid: *const c_void,
-    pub batch_scores: *const c_void,
-}
+pub use sift_pg_agg_exec::abi::spec::CSiftHybridOps as CHybridOps;
 /// Exact C-ABI mirror of `SiftStoreOps` in `src/core/store/ops.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -332,7 +316,7 @@ fn both_ptr<T>(a: *const T, b: *const T) -> *const T {
     if !b.is_null() { a } else { ptr::null() }
 }
 unsafe fn alloc_copy<T: Copy>(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     val: T,
     err: &mut SiftErrBuf,
 ) -> Result<*mut T, SiftStatus> {
@@ -347,7 +331,7 @@ unsafe fn alloc_copy<T: Copy>(
 unsafe fn order_intersect(
     a: *const COrderOps,
     b: *const COrderOps,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     err: &mut SiftErrBuf,
 ) -> Result<*const COrderOps, SiftStatus> {
     if a == b || a.is_null() || b.is_null() {
@@ -367,7 +351,7 @@ unsafe fn order_intersect(
 unsafe fn zone_intersect(
     a: *const CZoneOps,
     b: *const CZoneOps,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     err: &mut SiftErrBuf,
 ) -> Result<*const CZoneOps, SiftStatus> {
     if a == b || a.is_null() || b.is_null() {
@@ -394,7 +378,7 @@ unsafe fn zone_intersect(
 unsafe fn jsonb_intersect(
     a: *const CJsonbOps,
     b: *const CJsonbOps,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     err: &mut SiftErrBuf,
 ) -> Result<*const CJsonbOps, SiftStatus> {
     if a == b || a.is_null() || b.is_null() {
@@ -434,7 +418,7 @@ unsafe fn jsonb_intersect(
 unsafe fn scope_intersect(
     a: *const CScopeOps,
     b: *const CScopeOps,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     err: &mut SiftErrBuf,
 ) -> Result<*const CScopeOps, SiftStatus> {
     if a == b || a.is_null() || b.is_null() {
@@ -467,7 +451,7 @@ unsafe fn scope_intersect(
 unsafe fn hybrid_intersect(
     a: *const CHybridOps,
     b: *const CHybridOps,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     err: &mut SiftErrBuf,
 ) -> Result<*const CHybridOps, SiftStatus> {
     if a == b || a.is_null() || b.is_null() {
@@ -476,22 +460,22 @@ unsafe fn hybrid_intersect(
     let (ar, br) = unsafe { (&*a, &*b) };
     let mut o = *ar;
     o.numeric_keys = ar.numeric_keys && br.numeric_keys;
-    o.scan = both_ptr(ar.scan, br.scan);
-    o.survey = both_ptr(ar.survey, br.survey);
-    o.table_has_preds = both_ptr(ar.table_has_preds, br.table_has_preds);
-    o.fold_begin = both_ptr(ar.fold_begin, br.fold_begin);
-    o.fold_cols = both_ptr(ar.fold_cols, br.fold_cols);
-    o.fold_batch_scored = both_ptr(ar.fold_batch_scored, br.fold_batch_scored);
-    o.fold_end = both_ptr(ar.fold_end, br.fold_end);
-    o.can_hybrid = both_ptr(ar.can_hybrid, br.can_hybrid);
-    o.open_hybrid = both_ptr(ar.open_hybrid, br.open_hybrid);
-    o.batch_scores = both_ptr(ar.batch_scores, br.batch_scores);
+    o.scan = br.scan.and(ar.scan);
+    o.survey = br.survey.and(ar.survey);
+    o.table_has_preds = br.table_has_preds.and(ar.table_has_preds);
+    o.fold_begin = br.fold_begin.and(ar.fold_begin);
+    o.fold_cols = br.fold_cols.and(ar.fold_cols);
+    o.fold_batch_scored = br.fold_batch_scored.and(ar.fold_batch_scored);
+    o.fold_end = br.fold_end.and(ar.fold_end);
+    o.can_hybrid = br.can_hybrid.and(ar.can_hybrid);
+    o.open_hybrid = br.open_hybrid.and(ar.open_hybrid);
+    o.batch_scores = br.batch_scores.and(ar.batch_scores);
     unsafe { alloc_copy(cx, o, err) }.map(|p| p as *const CHybridOps)
 }
 pub(crate) unsafe fn sift_rs_store_caps_intersect(
     a: *const CStoreOps,
     b: *const CStoreOps,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out_ops: *mut *const CStoreOps,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {

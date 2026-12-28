@@ -263,7 +263,7 @@ pub(crate) unsafe fn map_dense_rejects_rs(
         if (*ce).counts.is_null() {
             let st = &*pb.stored.cast::<CMapPreaggStored>();
             let old = sift_r3_pg_mcxt_switch((*ce).cx.cast());
-            let cnts = sift_pg_map_cell_counts_read(st.index, pp.part, err);
+            let cnts = sift_pg_map_cell_counts_read(st.index, pp.part.cast(), err);
             sift_r3_pg_mcxt_switch(old);
             return_on_error!(err, false);
             (*ce).counts = cnts;

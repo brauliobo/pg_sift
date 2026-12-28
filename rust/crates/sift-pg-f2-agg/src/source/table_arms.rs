@@ -31,7 +31,6 @@ use sift_pg_agg_exec::abi::win_topn::CSiftScopeWeights;
 use sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_bound;
 use sift_pg_agg_plan::plan::consts::SIFT_AGG_SCORE_ATTNO;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::scope::unnest::run::abi::CScanKeyData;
 use sift_pg_f2_storage::storage::abi::base::{CColPred, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
@@ -64,12 +63,15 @@ pub(crate) unsafe fn sift_f2_agg_has_key(keys: *const c_void, nkeys: c_int, attn
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_fold_cols(s: *const c_void, n: *mut c_int) -> *const c_void {
+pub unsafe extern "C" fn sift_agg_fold_cols(
+    s: *const sift_abi::handles::SiftAggScan,
+    n: *mut c_int,
+) -> *const sift_pg_agg_exec::abi::spec::CSiftAggFoldCol {
     let scan = s.cast::<CAggScan>();
 
     unsafe {
         *n = (*scan).nstore;
-        (*scan).fold_cols
+        (*scan).fold_cols.cast()
     }
 }
 unsafe fn alloc_table_nan_leaves(s: *const c_void, nleaves: c_int) -> *mut bool {
@@ -105,7 +107,7 @@ unsafe fn alloc_table_dict_leaves(
     }
 }
 unsafe fn table_merge_ext(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     rel: *mut HostRel,
     store: &CSiftF2Store,
     o: &mut CSiftStoreScanOpts,
@@ -216,20 +218,20 @@ unsafe fn scope_table_unit_quals(
         }
         let pred = &mut *preds.add(qn);
         pred.col = leaf;
-        pred.op = SIFT_COL_CMP_IN as i32;
-        pred.nvals = n as i32;
+        pred.op = SIFT_COL_CMP_IN as c_int;
+        pred.nvals = n as c_int;
         pred.vals = vals;
         quals_out.preds = preds.cast();
-        quals_out.npreds = (qn + 1) as i32;
+        quals_out.npreds = (qn + 1) as c_int;
         true
     }
 }
 unsafe fn scan_prune_inputs(
     o: &mut CSiftStoreScanOpts,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     rel: *mut HostRel,
     star: *mut c_void,
-    stats: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
@@ -453,7 +455,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
             let (rows, group, scope_member) = (
                 (*agg_scan).rows,
                 (*agg_scan).group,
-                (*agg_scan).scope_member.cast_mut().cast::<c_void>(),
+                (*agg_scan).scope_member.cast_mut().cast::<u8>(),
             );
             o.tids_unneeded = rows.is_null() && !((*agg_scan).members) && !tid_range;
             o.deferred_leaves = true;
@@ -516,7 +518,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
                 }
             }
             if !err_failed(err) {
-                sift_f2_agg_flush_grans(s);
+                sift_f2_agg_flush_grans(s.cast());
                 sift_f2as_pg_agg_scan_end(s, star, &mut *err);
             }
         })();
@@ -527,14 +529,14 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
     }
 }
 pub(crate) struct SiftR3RsAggScanTableArgs<'a0> {
-    pub(crate) spec: *const c_void,
+    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
     pub(crate) g: *mut c_void,
     pub(crate) rel: *mut HostRel,
     pub(crate) quals: *const CSiftStoreQuals,
     pub(crate) snap: *mut sift_abi::HostSnap,
     pub(crate) skip: *const u64,
     pub(crate) nskip: c_int,
-    pub(crate) stats: *mut c_void,
+    pub(crate) stats: *mut sift_abi::handles::SiftAggScanStats,
     pub(crate) star: *mut c_void,
     pub(crate) next_chunk: *const c_void,
     pub(crate) chunk_arg: *mut c_void,
@@ -559,15 +561,15 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table(
     unsafe {
         let router = sift_f2as_pg_agg_scope_router(spec, err);
         sift_pg_base::try_status!(err_status(err));
-        let mut s_buf = Box::new(<crate::scan::fill::CAggScan as FromZeros>::new_zeroed());
-        let s = ptr::from_mut(s_buf.as_mut()).cast::<c_void>();
+        let mut s_buf = Box::new(core::mem::zeroed::<crate::scan::fill::CAggScan>());
+        let s = ptr::from_mut(s_buf.as_mut()).cast::<u8>();
         let agg_scan = s.cast::<CAggScan>();
         (*agg_scan).spec = spec.cast();
         (*agg_scan).group = g;
         (*agg_scan).stats = stats.cast();
         (*agg_scan).router = router;
         sift_r3_rs_agg_scan_table_run(SiftR3RsAggScanTableRunArgs {
-            s,
+            s: s.cast(),
             rel,
             quals,
             snap,
@@ -581,13 +583,13 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table(
     }
 }
 pub(crate) struct SiftR3RsAggFoldBeginArgs<'a0> {
-    pub(crate) spec: *const c_void,
+    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
     pub(crate) g: *mut c_void,
     pub(crate) heap: *mut HostRel,
     pub(crate) index: *mut HostRel,
     pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) stats: *mut c_void,
-    pub(crate) recheck: *const c_void,
+    pub(crate) stats: *mut sift_abi::handles::SiftAggScanStats,
+    pub(crate) recheck: sift_pg_agg_exec::abi::spec::HybridRecheck,
     pub(crate) recheck_arg: *mut c_void,
     pub(crate) out: &'a0 mut *mut c_void,
     pub(crate) err: *mut SiftErrBuf,
@@ -639,7 +641,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_begin(
                 }
                 ((*(*st).schema).cols, (*st).att_first.cast_const())
             };
-            sift_f2as_pg_agg_scan_setup(s, cols, first, ptr::null_mut(), &mut *err);
+            sift_f2as_pg_agg_scan_setup(s.cast(), cols, first, ptr::null_mut(), &mut *err);
             return_on_error!(err, ptr::null_mut());
             sift_f2as_pg_vet_begin(
                 (&raw mut (*agg_scan).vet).cast(),
@@ -663,14 +665,14 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_begin(
                 pub_arr.add(nstore as usize).write(CFoldCol {
                     attno: col.attno,
                     leaf: col.leaf,
-                    cls: col.cls as i32,
+                    cls: col.cls as c_int,
                     scale: col.scale,
                 });
                 nstore += 1;
             }
             (*agg_scan).fold_cols = pub_arr.cast();
             (*agg_scan).nstore = nstore;
-            s
+            s.cast()
         })();
         finish_out(out, err, res)
     }
@@ -683,7 +685,7 @@ pub(crate) struct SiftR3RsAggFoldBatchScoredArgs {
     pub(crate) views: *const c_void,
     pub(crate) score: *const f32,
     pub(crate) total: c_int,
-    pub(crate) vm_trusted: *const c_void,
+    pub(crate) vm_trusted: sift_pg_agg_exec::abi::spec::HybridTrusted,
     pub(crate) vm_arg: *mut c_void,
     pub(crate) err: *mut SiftErrBuf,
 }
@@ -716,7 +718,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_batch_scored(
             let bs_mask = (&raw mut (*bs).mask).cast::<u64>();
             let mut off = 0i32;
             while off < total {
-                let n = (VEC_LEN as i32).min(total - off);
+                let n = (VEC_LEN as c_int).min(total - off);
                 (*stats).batches += 1;
                 sift_f2as_pg_agg_vet_slice(SiftF2asPgAggVetSliceArgs {
                     s,
@@ -766,7 +768,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_batch_scored(
                     });
                     return_on_error!(err);
                 }
-                off += VEC_LEN as i32;
+                off += VEC_LEN as c_int;
             }
         })();
         err_status(err)

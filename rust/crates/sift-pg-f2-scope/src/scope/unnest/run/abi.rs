@@ -1,11 +1,12 @@
 pub use crate::f2::scope::unnest::run::host::*;
 pub(crate) use crate::shared::CSiftAggPgItem;
+pub use crate::shared::CSiftColPrune;
 use crate::shared::{
     CPreaggKeyDict, CSiftAggExt, CSiftAggPipe, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem,
     CSiftBatchSel, CSiftClause, CSiftColSchema, CSiftF2PullSpec, CSiftStrView, CSiftTwoGranCov,
     CSiftUnEmit, CSiftVec,
 };
-pub use crate::shared::{CSiftAggCol, CSiftAggDerive, CSiftColPrune};
+pub use crate::shared::{CSiftAggCol, CSiftAggDerive};
 use core::ffi::{c_char, c_int, c_void};
 use core::fmt;
 use core::mem::{offset_of, size_of};
@@ -180,11 +181,11 @@ pub struct CUnCol {
     pub _pad2: [u8; 3],
     pub map: c_int,
     pub _pad3: [u8; 4],
-    pub path: *mut c_void,
+    pub path: *mut sift_abi::PgList,
     pub length: bool,
     pub ileaf: bool,
     pub _pad4: [u8; 6],
-    pub numeric_match: *const c_void,
+    pub numeric_match: *const sift_abi::handles::Const,
     pub mask: c_int,
     pub nan_refused: bool,
     pub _pad5: [u8; 3],
@@ -212,7 +213,7 @@ pub struct CUnStream {
     pub etype: [u32; UN_XELEM_COLS],
     pub heap_att: i16,
     pub _pad0: [u8; 2],
-    pub arr: *mut c_void,
+    pub arr: *mut sift_abi::handles::ExprState,
     pub typlen: i16,
     pub typbyval: bool,
     pub typalign: c_char,
@@ -241,10 +242,10 @@ pub struct CUnElemMat {
 /// Exact verified C-ABI mirror of `UnRun` (`src/col/f2/agg/unnest/int.h`, 49280 bytes, align 64).
 #[repr(C, align(64))]
 pub struct CUnRun {
-    pub path_bounds: *mut c_void,
+    pub path_bounds: *mut sift_abi::PgList,
     pub spec: *const CSiftAggSpec,
     pub x: *const CSiftAggExt,
-    pub host: *mut c_void,
+    pub host: *mut sift_abi::HostRel,
     pub table: bool,
     pub _pad0: [u8; 7],
     pub stats: *mut CSiftAggScanStats,
@@ -277,7 +278,7 @@ pub struct CUnRun {
     pub estate: *mut sift_abi::PgExecutorState,
     pub econtext: *mut sift_abi::PgExprContext,
     pub hrow: *mut sift_abi::HostSlot,
-    pub hqual: *mut c_void,
+    pub hqual: *mut sift_abi::handles::ExprState,
     pub probe: *mut c_void,
     pub r#where: CSiftClause,
     pub has_where: bool,
@@ -285,14 +286,14 @@ pub struct CUnRun {
     pub where_preds: bool,
     pub where_empty: bool,
     pub _pad2: [u8; 4],
-    pub vqual_exact: *mut c_void,
+    pub vqual_exact: *mut sift_abi::PgList,
     pub pre_vet: CSiftClause,
     pub pv_col: [c_int; UN_CLAUSE_MAX_PREDS],
     pub npv_cols: c_int,
     pub _pad3: [u8; 4],
     pub wvecs: *mut *mut CSiftVec,
     pub wcol: *mut c_int,
-    pub eev: *mut c_void,
+    pub eev: *mut sift_abi::handles::SiftAggElemEval,
     pub bq: *mut c_void,
     pub nbq: c_int,
     pub bqcol: [c_int; UN_MAX_COLS],

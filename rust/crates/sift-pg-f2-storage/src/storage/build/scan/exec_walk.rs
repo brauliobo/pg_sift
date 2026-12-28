@@ -35,12 +35,11 @@ use crate::f2::storage::part::prune::{
 use crate::f2::storage::root::entry::sift_f2_staged_index;
 use crate::host::{sift_f2_row_verdict, sift_f2_scan_used_cols};
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, HostSnap, SiftErrBuf};
 use sift_f2_l0::scan_algo::{build_keyp_from_rowbuf, filter_slab_live_rows};
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 struct ScanPinnedArgs {
     rel: *mut HostRel,
     s: *mut HostF2Scan,
@@ -83,7 +82,7 @@ unsafe fn scan_pinned(
         if dop.b0 {
             return Ok(());
         }
-        let mut spans: CSiftF2Spans = FromZeros::new_zeroed();
+        let mut spans: CSiftF2Spans = zeroed();
         let mut gop = CScanOp {
             rel,
             s,
@@ -126,7 +125,7 @@ unsafe fn scan_pinned(
             u32::MAX
         };
         if nspans > 0 {
-            let mut cx: CPartCx = FromZeros::new_zeroed();
+            let mut cx: CPartCx = zeroed();
             if part_open_slot_impl(PartOpenSlotImplArgs {
                 rel,
                 s,
@@ -404,7 +403,7 @@ pub(crate) unsafe fn scan_slab_impl(
         &mut live_rows,
     );
     for &r in &live_rows[..nlive] {
-        let verdict = unsafe { sift_f2_row_verdict(schema.cast(), s, views, decided, r) } as i32;
+        let verdict = unsafe { sift_f2_row_verdict(schema.cast(), s, views, decided, r) } as c_int;
         if has_sink {
             let mut sop = CScanOp {
                 s,
@@ -428,7 +427,7 @@ pub(crate) unsafe fn scan_slab_impl(
             scores: info.bscores,
             maybe,
             part: ptr::null(),
-            n: rbn as i32,
+            n: rbn as c_int,
             _pad0: 0,
             _tail: [0; 4],
         };
@@ -543,7 +542,7 @@ pub(crate) unsafe fn walk_units_impl(
                 break;
             }
             let mut win = CF2TimeWin::default();
-            if !sift_f2_select_entry(e, tv, info.keys_ptr, info.time_ptr.cast(), &mut win) {
+            if !sift_f2_select_entry(e, tv, info.keys_ptr.cast(), info.time_ptr.cast(), &mut win) {
                 continue;
             }
             let in_window = sift_f2_entry_meets_time(e.cast(), &win as *const CF2TimeWin);
@@ -725,11 +724,14 @@ unsafe extern "C" fn collect_unit_cb(
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut c_void, s: *mut HostF2Scan) {
+pub unsafe extern "C" fn sift_f2_scan_collect(
+    scan: *mut sift_abi::HostIndexScan,
+    s: *mut HostF2Scan,
+) {
     unsafe {
         let mut meta = CScanOp {
             s,
-            p0: scan,
+            p0: scan.cast(),
             ..Default::default()
         };
         sift_scan_pg_misc_cb(4, &mut meta);
@@ -773,10 +775,10 @@ pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut c_void, s: *mut HostF2S
             };
             let _mg = McxtRestoreGuard::switch_to(info.cx);
             if info.pinned_plan.is_null() && !meta.b0 {
-                let mut lu: CSiftUniqLookup = FromZeros::new_zeroed();
+                let mut lu: CSiftUniqLookup = zeroed();
                 let mut sop = CScanOp {
                     s,
-                    p0: scan,
+                    p0: scan.cast(),
                     p1: (&raw mut lu).cast(),
                     ..Default::default()
                 };
@@ -833,7 +835,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut c_void, s: *mut HostF2S
                 staged,
                 nstaged,
                 want_px: true,
-                fn_cb: collect_unit_cb as *const c_void,
+                fn_cb: (collect_unit_cb as *const u8).cast(),
                 arg: (&raw mut ctx).cast(),
             })?;
             let mut fin_op = CScanOp {

@@ -18,7 +18,7 @@ pub struct SiftPreaggSketch {
 pub use sift_pg_f2_storage::host::SiftPreaggSketchRef;
 const _: () = assert!(size_of::<SiftPreaggSketchRef>() == 8);
 #[inline]
-unsafe fn alloc_in_cx(cx: *mut HostMemCtx, bytes: usize) -> *mut c_void {
+unsafe fn alloc_in_cx(cx: *mut HostMemCtx, bytes: usize) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes, 0, false, &mut eb) }
 }
@@ -45,7 +45,7 @@ pub unsafe extern "C" fn sift_preagg_sketch_merge(
                     return false;
                 }
                 sift_hll_init(p, cx);
-                acc.state = p.cast::<c_void>();
+                acc.state = p.cast();
             }
             sift_hll_merge_blob(acc.state.cast::<SiftHll>(), blob);
             return true;
@@ -73,7 +73,7 @@ pub unsafe extern "C" fn sift_preagg_sketch_merge(
                 return false;
             }
             *p = incoming;
-            acc.state = p.cast::<c_void>();
+            acc.state = p.cast();
         }
         true
     }

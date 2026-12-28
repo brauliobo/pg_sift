@@ -69,7 +69,7 @@ unsafe fn retired_slot_at(slots: *mut CRetiredPool, h: u32, p: usize) -> *mut CR
 unsafe fn pools_view(pools: *mut c_void) -> CRetiredPoolsView {
     let mut v = CRetiredPoolsView::default();
     unsafe {
-        sift_shm_host_retired_view(pools, &raw mut v);
+        sift_shm_host_retired_view(pools.cast(), &raw mut v);
         v
     }
 }
@@ -120,12 +120,12 @@ pub(crate) unsafe fn sift_retired_pool_put(
         let sh = retired_shard_of(h) as u32;
         let mut sh_lock = ptr::null_mut();
         let mut sh_seq = ptr::null_mut::<u32>();
-        sift_shm_host_retired_shard(pools, sh, &mut sh_lock, &mut sh_seq);
+        sift_shm_host_retired_shard(pools.cast(), sh, &mut sh_lock, &mut sh_seq);
         let mut same: *mut CRetiredPool = ptr::null_mut();
         let mut empty: *mut CRetiredPool = ptr::null_mut();
         let mut zero: *mut CRetiredPool = ptr::null_mut();
         let (mut has_discarded, mut need_overflow) = (false, false);
-        sift_shm_host_lwlock_acq(sh_lock, true);
+        sift_shm_host_lwlock_acq(sh_lock.cast(), true);
         for p in 0..SIFT_RETIRED_PROBES {
             let s = retired_slot_at(v.slots, h, p);
             if (*s).n < 0 {
@@ -182,9 +182,9 @@ pub(crate) unsafe fn sift_retired_pool_put(
         } else {
             need_overflow = true;
         }
-        sift_shm_host_lwlock_rel(sh_lock);
+        sift_shm_host_lwlock_rel(sh_lock.cast());
         if need_overflow {
-            let ovf_loc = sift_shm_host_retired_ovf_attach(pools, true);
+            let ovf_loc = sift_shm_host_retired_ovf_attach(pools.cast(), true);
             if !ovf_loc.is_null() {
                 let mut ctx = CRetiredOvfPutCtx {
                     overflow_count: v.overflow_count,
@@ -194,7 +194,7 @@ pub(crate) unsafe fn sift_retired_pool_put(
                 };
                 if sift_shm_dhash_mutate(
                     ovf_loc,
-                    loc.cast::<c_void>(),
+                    loc.cast::<c_void>().cast(),
                     retired_hash64(&l),
                     true,
                     Some(retired_ovf_put_cb),
@@ -229,14 +229,14 @@ pub(crate) unsafe fn sift_retired_pool_take(
         if (*v.overflow_count).load(Ordering::Relaxed) == 0 {
             return -1;
         }
-        let ovf_loc = sift_shm_host_retired_ovf_attach(pools, false);
+        let ovf_loc = sift_shm_host_retired_ovf_attach(pools.cast(), false);
         if ovf_loc.is_null() {
             return -1;
         }
         let mut ovf: CRetiredOverflowVal = FromZeros::new_zeroed();
         if !sift_shm_dhash_take(
             ovf_loc,
-            loc.cast::<c_void>(),
+            loc.cast::<c_void>().cast(),
             retired_hash64(&l),
             (&raw mut ovf).cast::<c_void>(),
         ) {
@@ -265,8 +265,8 @@ unsafe fn take_inline_retired(
         let sh = retired_shard_of(h) as u32;
         let mut sh_lock = ptr::null_mut();
         let mut sh_seq = ptr::null_mut::<u32>();
-        sift_shm_host_retired_shard(pools, sh, &mut sh_lock, &mut sh_seq);
-        sift_shm_host_lwlock_acq(sh_lock, true);
+        sift_shm_host_retired_shard(pools.cast(), sh, &mut sh_lock, &mut sh_seq);
+        sift_shm_host_lwlock_acq(sh_lock.cast(), true);
         let mut n = -1i32;
         for p in 0..SIFT_RETIRED_PROBES {
             let s = retired_slot_at(v.slots, h, p);
@@ -282,7 +282,7 @@ unsafe fn take_inline_retired(
                 break;
             }
         }
-        sift_shm_host_lwlock_rel(sh_lock);
+        sift_shm_host_lwlock_rel(sh_lock.cast());
         n
     }
 }
@@ -292,9 +292,9 @@ pub(crate) unsafe fn sift_retired_pool_forget(pools: *mut c_void, loc: *const Re
         let l = *loc;
         let _ = take_inline_retired(pools, &v, loc, l, None);
         if (*v.overflow_count).load(Ordering::Relaxed) > 0 {
-            let ovf_loc = sift_shm_host_retired_ovf_attach(pools, false);
+            let ovf_loc = sift_shm_host_retired_ovf_attach(pools.cast(), false);
             if !ovf_loc.is_null()
-                && sift_shm_dhash_delete(ovf_loc, loc.cast::<c_void>(), retired_hash64(&l))
+                && sift_shm_dhash_delete(ovf_loc, loc.cast::<c_void>().cast(), retired_hash64(&l))
             {
                 (*v.overflow_count).fetch_sub(1, Ordering::Relaxed);
             }
@@ -308,8 +308,8 @@ pub(crate) unsafe fn sift_retired_pool_forget_db(pools: *mut c_void, db: u32) {
             for sh in 0..SIFT_RETIRED_SHARDS {
                 let mut sh_lock = ptr::null_mut();
                 let mut sh_seq = ptr::null_mut::<u32>();
-                sift_shm_host_retired_shard(pools, sh as u32, &mut sh_lock, &mut sh_seq);
-                sift_shm_host_lwlock_acq(sh_lock, true);
+                sift_shm_host_retired_shard(pools.cast(), sh as u32, &mut sh_lock, &mut sh_seq);
+                sift_shm_host_lwlock_acq(sh_lock.cast(), true);
                 let base = sh * SIFT_RETIRED_PER_SHARD;
                 for i in base..(base + SIFT_RETIRED_PER_SHARD) {
                     let s = v.slots.add(i);
@@ -318,11 +318,11 @@ pub(crate) unsafe fn sift_retired_pool_forget_db(pools: *mut c_void, db: u32) {
                         (*v.count).fetch_sub(1, Ordering::Relaxed);
                     }
                 }
-                sift_shm_host_lwlock_rel(sh_lock);
+                sift_shm_host_lwlock_rel(sh_lock.cast());
             }
         }
         if (*v.overflow_count).load(Ordering::Relaxed) > 0 {
-            let ovf_loc = sift_shm_host_retired_ovf_attach(pools, false);
+            let ovf_loc = sift_shm_host_retired_ovf_attach(pools.cast(), false);
             if !ovf_loc.is_null() {
                 let mut db_copy = db;
                 let removed = sift_shm_dhash_delete_if(

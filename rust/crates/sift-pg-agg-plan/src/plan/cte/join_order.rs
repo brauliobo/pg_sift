@@ -43,11 +43,11 @@ fn jo_jtype(jt: u64) -> u8 {
         _ => 6,
     }
 }
-fn quiet_plan_rs(p: *mut c_void) -> Result<bool, SiftError> {
+fn quiet_plan_rs(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(checks::node_quiet(fd_ptr(p, FD_PLAN_QUAL))? != 0
         && checks::node_quiet(fd_ptr(p, FD_PLAN_TLIST))? != 0)
 }
-fn quiet_sort_rs(plan: *mut c_void) -> Result<bool, SiftError> {
+fn quiet_sort_rs(plan: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let (_, _, pk) = node_tags(plan);
     let sort = if pk == 6 {
         fd_addr(plan, FD_ISORT_SORT)
@@ -66,7 +66,7 @@ fn quiet_sort_rs(plan: *mut c_void) -> Result<bool, SiftError> {
         let col = arr_get(idxs, 2, i as u64, true) as i16;
         let te = expressions::target_by_resno(PgPtr::new(tlist), col as i64 as u64)?
             .raw
-            .cast::<c_void>();
+            .cast::<sift_abi::PgNode>();
         let ty = expressions::expression_info(PgPtr::new(read::tle_expr(te)))?[0];
         if checks::user_compared(ty)? != 0 {
             return Ok(false);
@@ -74,7 +74,10 @@ fn quiet_sort_rs(plan: *mut c_void) -> Result<bool, SiftError> {
     }
     quiet_plan_rs(sort)
 }
-fn expr_nonnull_rs(n: *mut c_void, input: *mut c_void) -> Result<bool, SiftError> {
+fn expr_nonnull_rs(
+    n: *mut sift_abi::PgNode,
+    input: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
@@ -88,7 +91,7 @@ fn expr_nonnull_rs(n: *mut c_void, input: *mut c_void) -> Result<bool, SiftError
     }
     if k == NK_COALESCE {
         for &arg in p_list_slice(fd_ptr(n, FD_COALESCE_ARGS)) {
-            if expr_nonnull_rs(arg as usize as *mut c_void, input)? {
+            if expr_nonnull_rs(arg as usize as *mut sift_abi::PgNode, input)? {
                 return Ok(true);
             }
         }
@@ -102,9 +105,9 @@ fn expr_nonnull_rs(n: *mut c_void, input: *mut c_void) -> Result<bool, SiftError
                 att as i64 as u64,
             )?
             .raw
-            .cast::<c_void>()
+            .cast::<sift_abi::PgNode>()
         } else {
-            ptr::null_mut::<c_void>()
+            ptr::null_mut::<c_void>().cast()
         };
         if !te.is_null() {
             let (_, _, ipk) = node_tags(input);
@@ -113,23 +116,26 @@ fn expr_nonnull_rs(n: *mut c_void, input: *mut c_void) -> Result<bool, SiftError
             } else if ipk == 7 && fd_get(input, FD_PLAN_QUAL) == 0 && quiet_plan_rs(input)? {
                 fd_ptr(input, FD_SUBQ_SUBPLAN)
             } else {
-                ptr::null_mut::<c_void>()
+                ptr::null_mut::<c_void>().cast()
             };
             return expr_nonnull_rs(read::tle_expr(te).cast(), child);
         }
     }
     Ok(false)
 }
-fn collect_subplans_rs(expr: *mut c_void, ids: &mut BTreeSet<i32>) -> Result<(), SiftError> {
+fn collect_subplans_rs(
+    expr: *mut sift_abi::PgNode,
+    ids: &mut BTreeSet<i32>,
+) -> Result<(), SiftError> {
     walk_expr((expr) as usize as u64, true, &mut |n| {
-        let (_, k, _) = node_tags(n as usize as *mut c_void);
+        let (_, k, _) = node_tags(n as usize as *mut sift_abi::PgNode);
         if k == NK_SUBPLAN {
-            ids.insert(fd_get(n as usize as *mut c_void, FD_SP_PLAN_ID) as i32);
+            ids.insert(fd_get(n as usize as *mut sift_abi::PgNode, FD_SP_PLAN_ID) as i32);
             return Ok(WalkCtrl::Skip);
         }
         if k == NK_ALTSUBPLAN {
-            for &sp in p_list_slice(fd_ptr(n as usize as *mut c_void, FD_ALTSP_PLANS)) {
-                ids.insert(fd_get(sp as usize as *mut c_void, FD_SP_PLAN_ID) as i32);
+            for &sp in p_list_slice(fd_ptr(n as usize as *mut sift_abi::PgNode, FD_ALTSP_PLANS)) {
+                ids.insert(fd_get(sp as usize as *mut sift_abi::PgNode, FD_SP_PLAN_ID) as i32);
             }
             return Ok(WalkCtrl::Skip);
         }
@@ -258,7 +264,7 @@ impl CteJoinOrderHost for PgCteHost {
         quiet_sort_rs(plan.raw.cast())
     }
     fn agg_sorted_drains_ok(&mut self, plan: PgPtr) -> Result<bool, SiftError> {
-        let p = plan.raw.cast::<c_void>();
+        let p = plan.raw.cast::<sift_abi::PgNode>();
         let tlist = fd_ptr(p, FD_PLAN_TLIST).cast::<PgNode>();
         let ok = fd_get(p, FD_PAGG_STRAT) == PG_AGG_SORTED
             && fd_get(p, FD_PAGG_GSETS) == 0
@@ -269,7 +275,7 @@ impl CteJoinOrderHost for PgCteHost {
             return Ok(false);
         }
         for &te in p_list_slice(tlist.cast()) {
-            let ex = read::tle_expr(te as usize as *mut c_void);
+            let ex = read::tle_expr(te as usize as *mut sift_abi::PgNode);
             if expressions::has_agg(PgPtr::new(ex))? == 0 && checks::node_quiet(ex.cast())? == 0 {
                 return Ok(false);
             }
@@ -295,8 +301,11 @@ impl CteJoinOrderHost for PgCteHost {
     }
     fn merge_outer_keys_nonnull(&mut self, merge: PgPtr, outer: PgPtr) -> Result<bool, SiftError> {
         for &cl in p_list_slice(client::fd_ptr(merge.raw.cast(), FD_MJ_CLAUSES)) {
-            let lhs =
-                p_list_nth(read::op_args(cl as usize as *mut c_void).cast(), 0).cast::<c_void>();
+            let lhs = p_list_nth(
+                read::op_args(cl as usize as *mut sift_abi::PgNode).cast(),
+                0,
+            )
+            .cast::<sift_abi::PgNode>();
             if !expr_nonnull_rs(lhs, outer.raw.cast())? {
                 return Ok(false);
             }
@@ -308,7 +317,7 @@ impl CteJoinOrderHost for PgCteHost {
         plan: PgPtr,
         check_joinqual: bool,
     ) -> Result<bool, SiftError> {
-        let p = plan.raw.cast::<c_void>();
+        let p = plan.raw.cast::<sift_abi::PgNode>();
         let q = fd_ptr(p, FD_PLAN_QUAL).cast::<PgNode>();
         let tl = fd_ptr(p, FD_PLAN_TLIST).cast::<PgNode>();
         let mut ok = !pg_contain_volatile(PgPtr::new(q))?
@@ -327,13 +336,13 @@ impl CteJoinOrderHost for PgCteHost {
         plan: PgPtr,
         include_initplan: bool,
     ) -> Result<Vec<i32>, SiftError> {
-        let p = plan.raw.cast::<c_void>();
+        let p = plan.raw.cast::<sift_abi::PgNode>();
         let mut ids = BTreeSet::new();
         collect_subplans_rs(fd_ptr(p, FD_PLAN_QUAL), &mut ids)?;
         collect_subplans_rs(fd_ptr(p, FD_PLAN_TLIST), &mut ids)?;
         if include_initplan {
             for &sp in p_list_slice(fd_ptr(p, FD_PLAN_INIT)) {
-                ids.insert(fd_get(sp as usize as *mut c_void, FD_SP_PLAN_ID) as i32);
+                ids.insert(fd_get(sp as usize as *mut sift_abi::PgNode, FD_SP_PLAN_ID) as i32);
             }
         }
         let (_, _, pk) = node_tags(p);
@@ -347,7 +356,7 @@ impl CteJoinOrderHost for PgCteHost {
     fn initplan_ids(&self, init_plan: PgPtr) -> Vec<i32> {
         client::ptr_list_vec(init_plan.raw.cast())
             .into_iter()
-            .map(|sp| fd_get(sp as usize as *mut c_void, FD_SP_PLAN_ID) as i32)
+            .map(|sp| fd_get(sp as usize as *mut sift_abi::PgNode, FD_SP_PLAN_ID) as i32)
             .collect()
     }
     fn lookup_rel_ok(
@@ -377,7 +386,8 @@ impl CteJoinOrderHost for PgCteHost {
         Ok(checks::quiet_subplan(stmt.raw.cast(), subplan.raw.cast())? != 0)
     }
     fn scan_origin_id(&self, rtable: PgPtr, rti: u32) -> i32 {
-        let rte = p_list_nth(rtable.raw.cast(), (rti as usize).saturating_sub(1)).cast::<c_void>();
+        let rte = p_list_nth(rtable.raw.cast(), (rti as usize).saturating_sub(1))
+            .cast::<sift_abi::PgNode>();
         scan_origin_id_rs(rte)
     }
     fn origin_info(&self, origins: PgPtr, scan_id: i32) -> JoOriginInfo {

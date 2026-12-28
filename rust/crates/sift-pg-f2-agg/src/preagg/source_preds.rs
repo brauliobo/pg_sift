@@ -113,8 +113,8 @@ pub unsafe fn sift_preagg_cube_covers_preds(
                             } else {
                                 *or.exceptions.add(k)
                             };
-                            let pset = if !psets.is_null() {
-                                psets.add(k).cast::<c_void>()
+                            let pset: *mut u8 = if !psets.is_null() {
+                                psets.add(k).cast()
                             } else {
                                 offer_pred_set(or, k).cast()
                             };

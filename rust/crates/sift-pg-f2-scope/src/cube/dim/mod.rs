@@ -12,7 +12,7 @@ use crate::f2::cube::extrema::{
 };
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err, set_err_hint};
 use core::cmp::Ordering;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -151,7 +151,7 @@ fn dim_grow(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, need: u32) {
     let doubled = if d.cap == 0 { 1 } else { d.cap * 2 };
     d.cap = need.max(doubled);
     let bytes = (d.cap as usize) * rec_size(s, u32::from(d.nk));
-    d.groups = unsafe { repalloc_or_alloc(d.groups.cast::<c_void>(), bytes) }.cast::<c_char>();
+    d.groups = unsafe { repalloc_or_alloc(d.groups.cast(), bytes) }.cast::<c_char>();
 }
 pub unsafe fn sift_sdim_overflow(d: *mut SiftScopeDimC) {
     unsafe {

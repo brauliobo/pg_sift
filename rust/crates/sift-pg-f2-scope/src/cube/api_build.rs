@@ -23,7 +23,7 @@ pub(crate) unsafe fn sift_scope_merge(job: *const SiftScopeMergeJobC, out: *mut 
             crate::f2::cube::merge::sift_rs_f2a_scope_merge_with(
                 job,
                 out,
-                merge_keys_serial_tr as *const c_void,
+                (merge_keys_serial_tr as *const u8).cast(),
                 ptr::null(),
                 ptr::null_mut(),
                 eb,
@@ -156,14 +156,19 @@ pub(crate) unsafe fn sift_scope_member_iter_open(m: &SiftScopeMetaC) -> *mut Sif
 pub(crate) unsafe fn sift_scope_par_merge_finish(
     job: *const SiftScopeMergeJobC,
     plan: *mut SiftScopeParMergePlanC,
-    fs: *mut c_void,
+    fs: *mut sift_abi::PgSharedFileSet,
     prefix: *const c_char,
     shm: *mut c_char,
 ) {
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::merge_par::finish::sift_rs_f2a_scope_par_merge_finish(
-                job, plan, fs, prefix, shm, eb,
+                job,
+                plan,
+                fs.cast(),
+                prefix,
+                shm,
+                eb,
             )
         })
     };
@@ -352,8 +357,10 @@ pub unsafe extern "C" fn sift_scope_stream_range(
     };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_write_flat(arg: *mut c_void, bytes: *const c_void, n: u64) {
-    unsafe { rs_void(|eb| crate::f2::cube::emit::sift_rs_f2a_scope_write_flat(arg, bytes, n, eb)) };
+pub unsafe extern "C" fn sift_scope_write_flat(arg: *mut c_void, bytes: *const u8, n: u64) {
+    unsafe {
+        rs_void(|eb| crate::f2::cube::emit::sift_rs_f2a_scope_write_flat(arg, bytes.cast(), n, eb))
+    };
 }
 pub(crate) unsafe extern "C" fn sift_scpool_borrow(
     arg: *mut c_void,
@@ -363,7 +370,7 @@ pub(crate) unsafe extern "C" fn sift_scpool_borrow(
 ) -> bool {
     unsafe {
         rs_out(false, |o, eb| {
-            crate::f2::cube::pool::sift_rs_f2a_scpool_borrow(arg, &*s, off, len, o, eb)
+            crate::f2::cube::pool::sift_rs_f2a_scpool_borrow(arg.cast(), &*s, off, len, o, eb)
         })
     }
 }
@@ -386,10 +393,16 @@ pub unsafe extern "C" fn sift_scpool_init(
 ) {
     unsafe { rs_void(|eb| crate::f2::cube::pool::sift_rs_f2a_scpool_init(p, mcxt, limit, eb)) };
 }
-pub unsafe extern "C" fn sift_scpool_read(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
+pub unsafe extern "C" fn sift_scpool_read(arg: *mut c_void, off: u64, len: u64, dst: *mut u8) {
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::pool::sort::sift_rs_f2a_scpool_read(arg.cast(), off, len, dst, eb)
+            crate::f2::cube::pool::sort::sift_rs_f2a_scpool_read(
+                arg.cast(),
+                off,
+                len,
+                dst.cast(),
+                eb,
+            )
         })
     };
 }

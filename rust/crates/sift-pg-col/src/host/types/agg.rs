@@ -20,7 +20,7 @@ sift_pg_base::from_zeros!(CSiftBatchSel);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftVec {
-    pub data: *mut c_void,
+    pub data: *mut u8,
     pub valid: *mut u64,
     pub sel: *mut u16,
     pub len: u16,

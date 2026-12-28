@@ -160,80 +160,80 @@ fn prepare_retire(
     ch: &mut MfChange,
     created: &mut MfCreated,
 ) -> Result<(), SiftError> {
-    unsafe {
-        sift_mf_pg_phase_visit(6);
-        let struct_blks = core::mem::take(&mut ch.struct_release);
-        for blk in &struct_blks {
-            retire_one(
-                rel,
-                ch,
-                created,
-                CSiftExtent {
-                    start: *blk,
-                    nblocks: 1,
-                },
-                true,
-            )?;
-        }
-        ch.struct_release = struct_blks;
-        let old_blks = core::mem::take(&mut ch.old);
-        for blk in &old_blks {
-            retire_one(
-                rel,
-                ch,
-                created,
-                CSiftExtent {
-                    start: *blk,
-                    nblocks: 1,
-                },
-                false,
-            )?;
-        }
-        ch.old = old_blks;
-        let rel_exts = core::mem::take(&mut ch.release);
-        for ext in &rel_exts {
-            retire_one(rel, ch, created, *ext, false)?;
-        }
-        ch.release = rel_exts;
-        if !ch.batch.is_null() {
-            let mut left = sift_manifest_batch_rewind(ch.batch);
-            let r = ch.retire.as_deref_mut().expect("retire initialized");
-            let cap = release_capacity(&r.payload);
-            while left > 0 {
-                if r.payload.used == cap {
-                    stage_batch(rel, &mut r.payload, created)?;
-                }
-                let n = sift_manifest_batch_next(
+    sift_mf_pg_phase_visit(6);
+    let struct_blks = core::mem::take(&mut ch.struct_release);
+    for blk in &struct_blks {
+        retire_one(
+            rel,
+            ch,
+            created,
+            CSiftExtent {
+                start: *blk,
+                nblocks: 1,
+            },
+            true,
+        )?;
+    }
+    ch.struct_release = struct_blks;
+    let old_blks = core::mem::take(&mut ch.old);
+    for blk in &old_blks {
+        retire_one(
+            rel,
+            ch,
+            created,
+            CSiftExtent {
+                start: *blk,
+                nblocks: 1,
+            },
+            false,
+        )?;
+    }
+    ch.old = old_blks;
+    let rel_exts = core::mem::take(&mut ch.release);
+    for ext in &rel_exts {
+        retire_one(rel, ch, created, *ext, false)?;
+    }
+    ch.release = rel_exts;
+    if !ch.batch.is_null() {
+        let mut left = unsafe { sift_manifest_batch_rewind(ch.batch.cast()) };
+        let r = ch.retire.as_deref_mut().expect("retire initialized");
+        let cap = release_capacity(&r.payload);
+        while left > 0 {
+            if r.payload.used == cap {
+                stage_batch(rel, &mut r.payload, created)?;
+            }
+            let n = unsafe {
+                sift_manifest_batch_next(
                     ch.batch,
                     r.payload.ext.add(r.payload.used as usize),
                     cap - r.payload.used,
-                );
-                if n <= 0 || (n as u64) > left {
-                    return Err(SiftError::invariant(
-                        "manifest batch retirement stream length mismatch",
-                    ));
-                }
-                for i in 0..n as usize {
-                    let nb = (*r.payload.ext.add(r.payload.used as usize + i)).nblocks;
-                    r.payload.blocks += u64::from(nb);
-                }
-                r.payload.used += n;
-                r.payload.count += n;
-                left -= n as u64;
+                )
+            };
+            if n <= 0 || (n as u64) > left {
+                return Err(SiftError::invariant(
+                    "manifest batch retirement stream length mismatch",
+                ));
             }
+            for i in 0..n as usize {
+                let nb = unsafe { (*r.payload.ext.add(r.payload.used as usize + i)).nblocks };
+                r.payload.blocks += u64::from(nb);
+            }
+            r.payload.used += n;
+            r.payload.count += n;
+            left -= n as u64;
         }
-        let r = ch.retire.as_deref_mut().expect("retire initialized");
-        if r.structural.count > 0 {
-            prepare_struct_release_inner(rel, r.structural.count)?;
-        }
-        if r.structural.head != INVALID_BLOCK_NUMBER {
-            stage_batch(rel, &mut r.structural, created)?;
-        }
-        if r.payload.used > 0 && r.payload.head != INVALID_BLOCK_NUMBER {
-            stage_batch(rel, &mut r.payload, created)?;
-        }
-        Ok(())
     }
+    let r = ch.retire.as_deref_mut().expect("retire initialized");
+    if r.structural.count > 0 {
+        prepare_struct_release_inner(rel, r.structural.count)?;
+    }
+    if r.structural.head != INVALID_BLOCK_NUMBER {
+        stage_batch(rel, &mut r.structural, created)?;
+    }
+    if r.payload.used > 0 && r.payload.head != INVALID_BLOCK_NUMBER {
+        stage_batch(rel, &mut r.payload, created)?;
+    }
+    Ok(())
 }
 /* ---- Core publish & retry loop ---- */
 fn lock_release_room(
@@ -266,12 +266,15 @@ pub(crate) fn mf_publish_inner(
     publish: &mut PublishGuard,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let (new_version, mut locked_start) = (t.meta.manifest_version + 1, 0u64);
+        let new_version = t.meta.manifest_version + 1;
+        let mut locked_start = 0u64;
         sift_mf_pg_phase_visit(3);
         if !ch.batch.is_null() {
             sift_mf_pg_phase_visit(20);
-            let mut left = sift_manifest_batch_packed_rewind(ch.batch);
-            let (mut blk, mut slot, mut gen_v) = (0u32, 0u16, 0u64);
+            let mut left = sift_manifest_batch_packed_rewind(ch.batch.cast());
+            let mut blk = 0u32;
+            let mut slot = 0u16;
+            let mut gen_v = 0u64;
             while sift_manifest_batch_packed_next(ch.batch, &mut blk, &mut slot, &mut gen_v) {
                 sift_mf_pg_phase_visit(19);
                 ch.ensure_owners().push(blk, slot, false, gen_v);

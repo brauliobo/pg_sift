@@ -84,12 +84,10 @@ pub(crate) unsafe fn eset_seal(s: &mut SiftEntSetC, map: *const i64) {
     }
 }
 pub(crate) fn segw_put8(w: &ColSegWriter, data: &[u8]) -> Result<u64, SiftError> {
-    unsafe {
-        segw_sw_pad8(w.sw)?;
-        let off = sift_sw_tell(w.sw);
-        sift_r3_sw_write(w.sw, data.as_ptr().cast(), data.len())?;
-        Ok(off)
-    }
+    unsafe { segw_sw_pad8(w.sw) }?;
+    let off = unsafe { sift_sw_tell(w.sw.cast()) };
+    unsafe { sift_r3_sw_write(w.sw, data.as_ptr().cast(), data.len()) }?;
+    Ok(off)
 }
 pub(crate) fn segw_rooted_ok(w: &ColSegWriter) -> bool {
     #[cfg(feature = "testing")]
@@ -563,7 +561,7 @@ pub(crate) fn segw_write_points(
             return Ok(());
         }
         let ncols = (*w.schema).ncols as usize;
-        let block = sift_sw_tell(w.sw) - sec.off;
+        let block = sift_sw_tell(w.sw.cast()) - sec.off;
         let ver = if w.anyord {
             SIFT_CPOINT_VERSION_ORD
         } else if w.anytids {
@@ -667,7 +665,7 @@ pub(crate) fn segw_write_points(
         for k in 0..(2 * ncols) {
             let o = &(*w.pt.add(k % ncols)).ob[k / ncols];
             if o.nch > 0 {
-                let off = sift_sw_tell(w.sw);
+                let off = sift_sw_tell(w.sw.cast());
                 let head_hdr = core::slice::from_raw_parts(
                     o.tab.head.data.cast::<u8>(),
                     SIFT_CGORD_HDR as usize,

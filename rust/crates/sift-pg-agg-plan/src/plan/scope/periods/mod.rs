@@ -1,4 +1,4 @@
-use sift_pg_base::zero::FromZeros;
+use sift_abi::PgNode;
 #[cfg(feature = "host-pg")]
 pub mod cover;
 #[cfg(feature = "host-pg")]
@@ -38,6 +38,7 @@ use crate::plan::scope::plan_path::{fact_ok, index_col, opfamily};
 use crate::plan::scope::route_plan::route_keys_eval;
 use crate::plan::scope::union_probe::sift_agg_scope_match_union_probe;
 use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_host::SiftError;
 use sift_scope_plan::window::{
@@ -100,13 +101,13 @@ pub fn is_int_eq_op(op: u64) -> Result<bool, SiftError> {
     Ok(is_int_type(lt) && is_int_type(rt) && nodes::operator_strategy(o.1, 1976)? == 3)
 }
 pub fn eval_const_node(expr: u64, like: u64) -> Result<u64, SiftError> {
-    Ok(cat::eval_const(expr as usize as *mut c_void, like)?)
+    Ok(cat::eval_const(expr as usize as *mut PgNode, like)?)
 }
 /* ---- Periods engine (`agg_plan_scope_a.c`) ---- */
 fn periods_ext(
     tc: Option<&TryAuxCtx>,
     op: u32,
-    a: *mut c_void,
+    a: *mut PgNode,
     b: u64,
     c: i32,
     in_u64: &[u64],
@@ -130,7 +131,7 @@ fn periods_ext(
                 let pr_id = if p.period_rel.is_null() {
                     0
                 } else {
-                    scope_pg::relation_base(p.period_rel)?.0
+                    scope_pg::relation_base(p.period_rel.cast())?.0
                 };
                 let psv_att = if p.period_shift_var.is_null() {
                     0
@@ -165,7 +166,7 @@ fn periods_ext(
                 out[0] = match c {
                     0 => (p.lo_exprs) as usize as u64,
                     1 => (p.period_exprs) as usize as u64,
-                    _ => scope_pg::relation_base(p.fact)?.1,
+                    _ => scope_pg::relation_base(p.fact.cast())?.1,
                 };
                 if c == 0 {
                     out[1] = (p.hi_exprs) as usize as u64;
@@ -197,8 +198,8 @@ fn periods_ext(
                 (*a.cast::<CScopePlan>()).period_or = u2p(b);
             }
             107 => {
-                let relid = scope_pg::relation_base(b as usize as *mut c_void)?.0 as u32;
-                let rte = rte_fetch(a, relid)?.cast::<sift_abi::PgNode>();
+                let relid = scope_pg::relation_base(b as usize as *mut PgNode)?.0 as u32;
+                let rte = rte_fetch(a, relid)?.cast::<PgNode>();
                 let r0 = scope_pg::range_entry(rte.cast())?;
                 let k = r0.0 & 0xF;
                 let body = if k == 3 {
@@ -216,8 +217,8 @@ fn periods_ext(
             }
             108 => {
                 let p = &*a.cast::<CScopePlan>();
-                let pr_id = scope_pg::relation_base(p.period_rel)?.0;
-                let f_ji = scope_pg::relation_shape(p.fact)?.2;
+                let pr_id = scope_pg::relation_base(p.period_rel.cast())?.0;
+                let f_ji = scope_pg::relation_shape(p.fact.cast())?.2;
                 let nji = list_len(f_ji)?;
                 let (mut quals, mut ok) = (0u64, true);
                 for i in 0..nji {
@@ -326,7 +327,7 @@ fn periods_ext(
                 let pr_id = if p.period_rel.is_null() {
                     0
                 } else {
-                    scope_pg::relation_base(p.period_rel)?.0
+                    scope_pg::relation_base(p.period_rel.cast())?.0
                 };
                 let copied = copy_obj(b)?;
                 let mr = cat::cat_ap_var_mut_cb(
@@ -340,7 +341,7 @@ fn periods_ext(
                     in_u64.as_ptr().wrapping_add(c as usize).cast_mut().cast(),
                     c as u64,
                 )?;
-                let subst = mr.0 as usize as *mut c_void;
+                let subst = mr.0 as usize as *mut PgNode;
                 if mr.1 != 0
                     && !subst.is_null()
                     && nodes::volatile(subst)? == 0
@@ -360,21 +361,21 @@ fn periods_ext(
                 if let Some(tc) = tc {
                     let mut p =
                         init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer_join(tc.root)?)?;
-                    p.period_rel = a;
+                    p.period_rel = a.cast();
                     let pairs_ji = if p.pairs.is_null() {
                         0
                     } else {
-                        scope_pg::relation_shape(p.pairs)?.2
+                        scope_pg::relation_shape(p.pairs.cast())?.2
                     };
                     let fact_ji = if p.fact.is_null() {
                         0
                     } else {
-                        scope_pg::relation_shape(p.fact)?.2
+                        scope_pg::relation_shape(p.fact.cast())?.2
                     };
                     if !p.fact.is_null()
                         && !p.pairs.is_null()
                         && pairs_ji == 0
-                        && fact_ok(tc.root, p.fact)?
+                        && fact_ok(tc.root, p.fact.cast())?
                         && sift_agg_scope_pairs_ok(&mut p)
                         && sift_agg_scope_pairs_joined(&mut p)
                         && !p.outer
@@ -421,43 +422,43 @@ fn periods_ext(
         Ok(out)
     }
 }
-pub fn period_col(p: *mut CScopePlan, n: *const c_void) -> Result<i32, SiftError> {
+pub fn period_col(p: *mut CScopePlan, n: *const PgNode) -> Result<i32, SiftError> {
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| {
-        periods_ext(None, op, a as usize as *mut c_void, b, c, iu, ii, ib)
+        periods_ext(None, op, a as usize as *mut PgNode, b, c, iu, ii, ib)
     });
     run_period_col(&h, p2u(p), p2u(n))
 }
 pub fn periods_begin(p: *mut CScopePlan) -> Result<(), SiftError> {
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| {
-        periods_ext(None, op, a as usize as *mut c_void, b, c, iu, ii, ib)
+        periods_ext(None, op, a as usize as *mut PgNode, b, c, iu, ii, ib)
     });
     run_periods_begin(&h, p2u(p))
 }
 pub fn period_rel_rows(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *const c_void,
+    rel: *const PgNode,
 ) -> Result<u64, SiftError> {
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| {
-        periods_ext(None, op, a as usize as *mut c_void, b, c, iu, ii, ib)
+        periods_ext(None, op, a as usize as *mut PgNode, b, c, iu, ii, ib)
     });
     run_period_rel_rows(&h, (root) as usize as u64, (rel.cast_mut()) as usize as u64)
 }
 pub fn compile_periods(p: *mut CScopePlan) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| {
-        periods_ext(None, op, a as usize as *mut c_void, b, c, iu, ii, ib)
+        periods_ext(None, op, a as usize as *mut PgNode, b, c, iu, ii, ib)
     });
     run_compile_periods(&h, p2u(p))
 }
 pub fn try_periods(tc: &TryAuxCtx) -> Result<bool, SiftError> {
     let (rels, folded) = unsafe { (((*tc.semi).rels) as usize as u64, (*tc.semi).folded) };
     let _ext = PgScopeHost::bind(|op, a, b, c, iu, ii, ib| {
-        periods_ext(Some(tc), op, a as usize as *mut c_void, b, c, iu, ii, ib)
+        periods_ext(Some(tc), op, a as usize as *mut PgNode, b, c, iu, ii, ib)
     });
     let h = PgScopeHost::new(&_ext);
     run_try_periods(&h, p2u(tc.root), rels, folded)
 }
 pub unsafe extern "C" fn sift_agg_scope_period_col(p: *mut CScopePlan, n: *const c_void) -> c_int {
-    unsafe { scope_pg_call(0, || period_col(p, n)) }
+    unsafe { scope_pg_call(0, || period_col(p, n.cast())) }
 }
 /* ---- Key-rels engine (`agg_plan_scope_a.c`) ---- */
 fn key_side_out_walk(root: u64, rels: u64, grp_exprs: u64, n: u64) -> Result<bool, SiftError> {
@@ -466,7 +467,7 @@ fn key_side_out_walk(root: u64, rels: u64, grp_exprs: u64, n: u64) -> Result<boo
     }
     let t = tag(n)?;
     if t == 21 {
-        let ar = nodes::aggref_args_fields(n as usize as *mut c_void)?;
+        let ar = nodes::aggref_args_fields(n as usize as *mut PgNode)?;
         let a_args = nodes::varnos(ptr::null_mut(), ar.0)?;
         let bad = bms_overlap(rels, a_args)?
             || (ar.1 != 0 && bms_overlap(rels, nodes::varnos(ptr::null_mut(), ar.1)?)?);
@@ -484,7 +485,7 @@ fn key_side_out_walk(root: u64, rels: u64, grp_exprs: u64, n: u64) -> Result<boo
         }
         return Ok(false);
     }
-    let vnos = nodes::varnos(root as usize as *mut c_void, n)?;
+    let vnos = nodes::varnos(root as usize as *mut PgNode, n)?;
     let ov = bms_overlap(vnos, rels)?;
     let sub = ov && bms_is_subset(vnos, rels)?;
     bms_free(vnos)?;
@@ -504,10 +505,10 @@ fn key_side_out_walk(root: u64, rels: u64, grp_exprs: u64, n: u64) -> Result<boo
     Ok(false)
 }
 pub fn try_key_rels(
-    scope: *const c_void,
+    scope: *const PgNode,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
-    out_rel: *mut c_void,
+    out_rel: *mut PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<bool, SiftError> {
     let all_base = scope_pg::planner_query(root.cast())?.1;
@@ -518,16 +519,16 @@ pub fn try_key_rels(
         let mut res = [0u64; 4];
         match op {
             200 => {
-                let rel = rel_at(a as usize as *mut c_void, c)?;
+                let rel = rel_at(a as usize as *mut PgNode, c)?;
                 let mut ok = !rel.is_null()
-                    && plain_relation(u2p(a), rel)?
+                    && plain_relation(u2p(a), rel.cast())?
                     && scope_pg::relation_shape(rel)?.3 != 0
-                    && nodes::rel_security_ok(a as usize as *mut c_void, rel)? != 0;
+                    && nodes::rel_security_ok(a as usize as *mut PgNode, rel)? != 0;
                 if ok {
                     let br = scope_pg::relation_base(rel)?.1;
                     for i in 0..list_len(br)? {
                         let cl = nodes::restrict_info_fields(list_nth(br, i)?)?.0 as usize
-                            as *mut c_void;
+                            as *mut PgNode;
                         if nodes::volatile(cl)? != 0 || nodes::subplans(cl)? != 0 {
                             ok = false;
                             break;
@@ -540,13 +541,13 @@ pub fn try_key_rels(
                 res[0] = u64::from(if c == 0 {
                     scope_ec_equality(a, b as u32)?
                 } else {
-                    let r = rel_at(a as usize as *mut c_void, in_i32[0])?;
+                    let r = rel_at(a as usize as *mut PgNode, in_i32[0])?;
                     !r.is_null() && scope_unique_col(r, in_i32[1] as i16, b)?
                 });
             }
             202 => {
                 let grps = in_u64[2];
-                let out_tgt = scope_pg::relation_paths(in_u64[0] as usize as *mut c_void)?.0;
+                let out_tgt = scope_pg::relation_paths(in_u64[0] as usize as *mut PgNode)?.0;
                 let out_exprs = nodes::pathtarget_exprs(out_tgt)?;
                 let mut bad = key_side_out_walk(a, b, grps, out_exprs)?;
                 if !bad && in_u64[1] != 0 {
@@ -567,30 +568,30 @@ pub fn try_key_rels(
                 if b == 0 {
                     res[0] = u64::from(
                         !fact.is_null()
-                            && fact_ok(root, fact)?
+                            && fact_ok(root, fact.cast())?
                             && scope_pg::relation_shape(fact)?.2 == 0,
                     );
                 } else if b == 1 {
-                    let mut p: CScopePlan = FromZeros::new_zeroed();
-                    p.scope = scope;
+                    let mut p: CScopePlan = unsafe { MaybeUninit::zeroed().assume_init() };
+                    p.scope = scope.cast();
                     p.root = root;
-                    p.fact = fact;
-                    p.pairs = rel_at(root.cast(), in_i32[0])?;
+                    p.fact = fact.cast();
+                    p.pairs = rel_at(root.cast(), in_i32[0])?.cast();
                     res[0] = u64::from(
                         !p.pairs.is_null()
-                            && scope_pg::relation_shape(p.pairs)?.2 == 0
+                            && scope_pg::relation_shape(p.pairs.cast())?.2 == 0
                             && unsafe { sift_agg_scope_pairs_ok(&mut p) }
                             && unsafe { sift_agg_scope_pairs_joined(&mut p) },
                     );
                 } else {
-                    let krels = in_u64[0] as usize as *mut c_void;
-                    let pcol = in_u64[1] as usize as *mut c_void;
+                    let krels = in_u64[0] as usize as *mut PgNode;
+                    let pcol = in_u64[1] as usize as *mut PgNode;
                     let rvar = in_u64[2];
-                    let mut p: CScopePlan = FromZeros::new_zeroed();
-                    p.scope = scope;
+                    let mut p: CScopePlan = unsafe { MaybeUninit::zeroed().assume_init() };
+                    p.scope = scope.cast();
                     p.root = root;
-                    p.fact = fact;
-                    p.pairs = rel_at(root.cast(), in_i32[0])?;
+                    p.fact = fact.cast();
+                    p.pairs = rel_at(root.cast(), in_i32[0])?.cast();
                     p.key_rel_group_exprs = u2p(in_u64[3]);
                     let rv0 = scope_pg::variable(rvar, 0)?;
                     let rv1 = scope_pg::variable(rvar, 1)?;
@@ -610,12 +611,12 @@ pub fn try_key_rels(
                         for i in 0..list_len((p.key_rel_group_exprs) as usize as u64)? {
                             let ge =
                                 copy_obj(list_nth((p.key_rel_group_exprs) as usize as u64, i)?)?
-                                    as usize as *mut c_void;
+                                    as usize as *mut PgNode;
                             let _ = cat::add_column(pt, ge)?;
                         }
                         let _ = cat::cost_target(root.cast(), pt)?;
                         let kcheapest = scope_pg::relation_shape(krel)?.3;
-                        p.key_path = cat::project_path(root.cast(), krel, kcheapest, pt)?;
+                        p.key_path = cat::project_path(root.cast(), krel, kcheapest, pt)?.cast();
                         if unsafe { sift_agg_scope_compile_summary_rel(&mut p, extra, out_rel) } {
                             let keys_listed = p.spec.key_given && p.spec.key_array;
                             p.spec.key_rel = true;
@@ -650,9 +651,9 @@ pub fn try_key_rels(
                 }
             }
             204 => {
-                let p_parse = scope_pg::planner_query(a as usize as *mut c_void)?.0;
+                let p_parse = scope_pg::planner_query(a as usize as *mut PgNode)?.0;
                 let tlist = scope_pg::query_shape(p_parse)?[3];
-                let gc = (scope_pg::planner_query(a as usize as *mut c_void)?.2) as usize as u64;
+                let gc = (scope_pg::planner_query(a as usize as *mut PgNode)?.2) as usize as u64;
                 let mut l = 0u64;
                 for i in 0..list_len(gc)? {
                     let sgc = list_nth(gc, i)?;

@@ -1,4 +1,5 @@
 use super::*;
+use core::ffi::c_void;
 fn host() -> &'static CrtHost {
     &super::host().crt
 }
@@ -67,26 +68,21 @@ c_unsafe fn sift_part_cd_append_counter(
 rs_unsafe fn sift_part_cd_appends(loc: *const sift_abi::ffi::CRelFileLocator, part_id: u32) -> u64;
 c_unsafe fn sift_part_lock_acquire(rel: *mut sift_abi::HostRel, part_id: u32, kind: c_int, mode: c_int, nowait: bool) -> bool;
 c_unsafe fn sift_index_ident(index: *mut sift_abi::HostRel) -> *const c_char;
-c_unsafe fn sift_mem_allocset_create(parent: *mut sift_abi::HostMemCtx, name: *const c_char) -> *mut c_void;
+c_unsafe fn sift_mem_allocset_create(parent: *mut sift_abi::HostMemCtx, name: *const c_char) -> *mut sift_abi::HostMemCtx;
 c_unsafe fn sift_mem_allocset_exact_create(parent: *mut sift_abi::HostMemCtx, name: *const c_char) -> *mut sift_abi::HostMemCtx;
 rs_unsafe fn sift_r3_host_maint_ring() -> *mut c_void;
 c_safe fn sift_shm_is_exiting() -> bool;
 rs_unsafe fn sift_comb_queue_init(q: *mut c_void, tranche_id: c_int);
 rs_unsafe fn sift_fc_shm_host_get(out_raw: *mut c_void) -> bool;
-c_unsafe fn sift_shm_dhash_attach(
-    loc: *mut c_void,
-    ctrl: *mut c_void,
-    create: bool,
-    ctx_name: *const c_char,
-) -> bool;
-c_unsafe fn sift_shm_dhash_ctrl_init(ctrl: *mut c_void, tranche: c_int, key_size: u32, val_size: u32);
+c_unsafe fn sift_shm_dhash_attach(loc: *mut sift_abi::handles::SiftShmDHashLocal, ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, create: bool, ctx_name: *const c_char) -> bool;
+c_unsafe fn sift_shm_dhash_ctrl_init(ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, tranche: c_int, key_size: u32, val_size: u32);
 rs_unsafe fn sift_struct_epoch_advance(persisted: u64) -> u64;
 rs_unsafe fn sift_struct_epoch_attach() -> bool;
 c_unsafe fn sift_struct_epoch_enter(rel: *mut sift_abi::HostRel) -> bool;
 c_unsafe fn sift_struct_epoch_floor(rel: *mut sift_abi::HostRel) -> u64;
 c_unsafe fn sift_struct_epoch_leave(rel: *mut sift_abi::HostRel);
 rs_unsafe fn sift_tier_quota_dsm_get(lock_out: *mut *mut c_void, slots_out: *mut *mut c_void) -> bool;
-c_unsafe fn sift_try_index_open_nowait(relid: u32, lock: c_int, busy: *mut bool) -> *mut c_void;
+c_unsafe fn sift_try_index_open_nowait(relid: u32, lock: c_int, busy: *mut bool) -> *mut sift_abi::HostRel;
 c_unsafe fn sift_par_end(ldr: *mut sift_abi::HostParallelLeader);
 c_unsafe fn sift_par_enter(concurrent: bool) -> *mut sift_abi::HostParallelLeader;
 c_unsafe fn sift_par_launch(
@@ -108,7 +104,7 @@ c_unsafe fn sift_par_setup(
 rs_unsafe fn sift_par_stop(ldr: *mut sift_abi::HostParallelLeader);
 rs_unsafe fn sift_par_terminate(ldr: *mut sift_abi::HostParallelLeader);
 c_unsafe fn sift_par_wait(ldr: *mut sift_abi::HostParallelLeader);
-c_unsafe fn sift_par_worker_end(w: *mut c_void);
+c_unsafe fn sift_par_worker_end(w: *mut sift_abi::handles::SiftParWorker);
 rs_safe fn sift_maint_set_slice_kb(kb: i32) -> i32;
 c_safe fn sift_mem_budget_bytes(cls: i32, nparticipants: i32, noperators: i32) -> usize;
 c_unsafe fn sift_mem_delete_release(cx: *mut sift_abi::HostMemCtx);
@@ -144,7 +140,7 @@ rs_unsafe fn sift_rs_r3_meta_resolve_minor(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 c_unsafe fn sift_par_barrier_finish(m: *mut sift_pg_base::abi::engine::CParMember);
-c_unsafe fn sift_par_barrier_join(m: *mut sift_pg_base::abi::engine::CParMember, b: *mut c_void, pcxt: *mut c_void);
+c_unsafe fn sift_par_barrier_join(m: *mut sift_pg_base::abi::engine::CParMember, b: *mut sift_abi::handles::SiftParBarrier, pcxt: *mut sift_abi::handles::ParallelContext);
 c_unsafe fn sift_par_barrier_leave(m: *mut sift_pg_base::abi::engine::CParMember);
 c_unsafe fn sift_part_lock_mode_held(rel: *mut sift_abi::HostRel, part_id: u32, kind: i32, mode: i32) -> bool;
 c_unsafe fn sift_part_lock_release(rel: *mut sift_abi::HostRel, part_id: u32, kind: i32, mode: i32);
@@ -167,7 +163,7 @@ c_safe fn sift_progress_build_unit();
 c_safe fn sift_progress_end(began: bool);
 c_safe fn sift_progress_page();
 c_unsafe fn sift_progress_phase(index: *mut sift_abi::HostRel, phase: *const c_char);
-rs_unsafe fn sift_progress_phase_total(_index: *mut c_void, phase: *const c_char, total: u64);
+rs_unsafe fn sift_progress_phase_total(_index: *mut sift_abi::HostRel, phase: *const c_char, total: u64);
 c_safe fn sift_progress_requests(count: u64);
 rs_safe fn sift_progress_spill(spilling: bool);
 rs_safe fn sift_progress_step(done: i64, bytes: u64);

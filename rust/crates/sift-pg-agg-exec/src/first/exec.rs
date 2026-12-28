@@ -5,7 +5,6 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_pg_base::zero::FromZeros;
 const FIRST_PARTS: usize = 16;
 const FIRST_MAX_LEVEL: i32 = 4;
 const FIRST_MIN_CAP: u32 = 64;
@@ -32,10 +31,9 @@ pub struct CSiftAggFirstKeys {
     pub sort_coll: [u32; SIFT_AGG_FIRST_MAX_COLS],
     pub sort_nulls_first: [bool; SIFT_AGG_FIRST_MAX_COLS],
 }
-sift_pg_base::from_zeros!(CSiftAggFirstKeys);
 impl Default for CSiftAggFirstKeys {
     fn default() -> Self {
-        FromZeros::new_zeroed()
+        unsafe { core::mem::zeroed() }
     }
 }
 /// C-ABI mirror of `SiftAggFirstStats` (size 32).
@@ -51,7 +49,7 @@ pub struct CSiftAggFirstStats {
 #[derive(Copy, Clone)]
 struct FirstEntry {
     hash: u32,
-    tup: *mut c_void,
+    tup: *mut sift_abi::handles::MinimalTupleData,
 }
 #[repr(C)]
 struct FirstPass {
@@ -65,19 +63,19 @@ struct FirstPass {
     part: [*mut c_void; FIRST_PARTS],
     sort: *mut c_void,
     seq: i64,
-    last: *mut c_void,
+    last: *mut sift_abi::handles::MinimalTupleData,
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct FirstSpill {
-    rows: *mut c_void,
+    rows: *mut sift_abi::handles::Tuplestorestate,
     level: i32,
 }
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggFirst {
     cx: *mut HostMemCtx,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     k: CSiftAggFirstKeys,
     budget: u64,
     pg_state: *mut c_void,
@@ -111,12 +109,12 @@ unsafe fn pass_new(
         p.level = level;
         let st = sift_r3_first_pass_new_pg(SiftR3FirstPassNewPgArgs {
             parent_cx: f.cx,
-            pg_state: f.pg_state,
+            pg_state: f.pg_state.cast(),
             keys: &f.k,
             budget: f.budget,
             make_sort: level == FIRST_MAX_LEVEL,
             cx_out: &mut p.cx,
-            sort_out: &mut p.sort,
+            sort_out: &mut *(&raw mut p.sort).cast(),
             err,
         });
         if !st.is_ok() {
@@ -130,7 +128,7 @@ unsafe fn pass_new(
 }
 unsafe fn pass_free(p: *mut FirstPass) {
     unsafe {
-        sift_r3_first_pass_free_pg((*p).cx, (*p).sort);
+        sift_r3_first_pass_free_pg((*p).cx, (*p).sort.cast());
         sift_host_free(p);
     }
 }
@@ -175,13 +173,18 @@ unsafe fn tab_grow(p: &mut FirstPass, err: &mut SiftErrBuf) -> SiftStatus {
 unsafe fn hash_offer(
     f: &mut CSiftAggFirst,
     p: &mut FirstPass,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut hash = 0u32;
         crate::try_status!(sift_r3_first_row_hash(
-            f.pg_state, &f.k, slot, p.level, &mut hash, err
+            f.pg_state.cast(),
+            &f.k,
+            slot,
+            p.level,
+            &mut hash,
+            err
         ));
         let mut found_idx: Option<usize> = None;
         if p.cap > 0 {
@@ -195,7 +198,12 @@ unsafe fn hash_offer(
                 if e.hash == hash {
                     let mut same = false;
                     crate::try_status!(sift_r3_first_same_group_held(
-                        f.pg_state, &f.k, slot, e.tup, &mut same, err
+                        f.pg_state.cast(),
+                        &f.k,
+                        slot,
+                        e.tup,
+                        &mut same,
+                        err
                     ));
                     if same {
                         found_idx = Some(i as usize);
@@ -207,7 +215,8 @@ unsafe fn hash_offer(
         }
         if let Some(idx) = found_idx {
             let mut before = false;
-            let st = sift_r3_first_sorts_before_held(f.pg_state, &f.k, slot, &mut before, err);
+            let st =
+                sift_r3_first_sorts_before_held(f.pg_state.cast(), &f.k, slot, &mut before, err);
             if !st.is_ok() || !before {
                 return st;
             }
@@ -227,7 +236,8 @@ unsafe fn hash_offer(
         if p.full {
             let part = ((hash >> 24) as usize) % FIRST_PARTS;
             let kb = (f.budget / (1024 * FIRST_PARTS as u64)).clamp(1, FIRST_PART_KB) as i32;
-            let st = sift_r3_first_spill_put(f.cx, &mut p.part[part], slot, kb, err);
+            let st =
+                sift_r3_first_spill_put(f.cx, &mut *(&raw mut p.part[part]).cast(), slot, kb, err);
             if st.is_ok() {
                 f.st.spilled_rows += 1;
             }
@@ -246,18 +256,18 @@ unsafe fn hash_offer(
 unsafe fn pass_offer(
     f: &mut CSiftAggFirst,
     p: &mut FirstPass,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = if !p.sort.is_null() {
             let seq = p.seq;
             p.seq += 1;
-            sift_r3_first_sort_offer(f.pg_state, p.sort, slot, seq, err)
+            sift_r3_first_sort_offer(f.pg_state.cast(), p.sort.cast(), slot, seq, err)
         } else {
             hash_offer(f, p, slot, err)
         };
-        sift_r3_first_row_cx_reset(f.pg_state);
+        sift_r3_first_row_cx_reset(f.pg_state.cast());
         st
     }
 }
@@ -285,7 +295,7 @@ unsafe fn pass_park_partitions(
                 f.pending_cap = ncap;
             }
             *f.pending.add(f.npending) = FirstSpill {
-                rows: p.part[i],
+                rows: p.part[i].cast(),
                 level: p.level + 1,
             };
             f.npending += 1;
@@ -317,7 +327,7 @@ pub unsafe fn sift_rs_agg_first_new(
             cx,
             tupdesc.cast(),
             keys,
-            &mut f.pg_state,
+            (&raw mut f.pg_state).cast(),
             err
         ));
         *out = f_ptr;
@@ -326,7 +336,7 @@ pub unsafe fn sift_rs_agg_first_new(
 }
 pub unsafe fn sift_rs_agg_first_offer(
     f_ptr: *mut CSiftAggFirst,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -343,7 +353,7 @@ pub unsafe fn sift_rs_agg_first_offer(
 }
 pub unsafe fn sift_rs_agg_first_next(
     f_ptr: *mut CSiftAggFirst,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     got_out: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -366,10 +376,10 @@ pub unsafe fn sift_rs_agg_first_next(
                 p.emit_at = p.emit_at.wrapping_add(1);
                 let mut got = false;
                 let st = sift_r3_first_sort_next(SiftR3FirstSortNextArgs {
-                    pg_state: f.pg_state,
+                    pg_state: f.pg_state.cast(),
                     keys: &f.k,
                     pass_cx: p.cx,
-                    sort: p.sort,
+                    sort: p.sort.cast(),
                     first_call,
                     last_io: &mut p.last,
                     slot,
@@ -408,8 +418,13 @@ pub unsafe fn sift_rs_agg_first_next(
                 }
                 loop {
                     let (mut sp_slot, mut got) = (ptr::null_mut(), false);
-                    let st =
-                        sift_r3_first_tstore_get(f.pg_state, sp.rows, &mut sp_slot, &mut got, err);
+                    let st = sift_r3_first_tstore_get(
+                        f.pg_state.cast(),
+                        sp.rows,
+                        &mut sp_slot,
+                        &mut got,
+                        err,
+                    );
                     if !st.is_ok() {
                         sift_r3_first_tstore_end(sp.rows);
                         pass_free(next_p);
@@ -454,7 +469,7 @@ pub unsafe fn sift_agg_first_free(f_ptr: *mut CSiftAggFirst) {
             let p = &mut *f.cur;
             for i in 0..FIRST_PARTS {
                 if !p.part[i].is_null() {
-                    sift_r3_first_tstore_end(p.part[i]);
+                    sift_r3_first_tstore_end(p.part[i].cast());
                 }
             }
             pass_free(f.cur);
@@ -465,7 +480,7 @@ pub unsafe fn sift_agg_first_free(f_ptr: *mut CSiftAggFirst) {
         if !f.pending.is_null() {
             sift_host_free(f.pending);
         }
-        sift_r3_first_free_pg(f.pg_state);
+        sift_r3_first_free_pg(f.pg_state.cast());
         sift_host_free(f_ptr);
     }
 }

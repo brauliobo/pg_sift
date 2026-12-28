@@ -27,23 +27,32 @@ pub struct CSiftF2PartZone {
     pub max: i64,
 }
 #[inline]
-unsafe fn scan_opaque(scan: *const c_void) -> *mut ScanState {
+unsafe fn scan_opaque(scan: *const sift_abi::HostIndexScan) -> *mut ScanState {
     let index_scan = scan.cast::<IndexScanPrefix>();
     unsafe { (*index_scan).opaque.cast() }
 }
 use crate::scan::bridge::sift_cdi_map_remaps;
 /* ---- 15 zero-hook direct F2Scan setter exports (`fetch.c`) ---- */
-pub(crate) unsafe fn sift_f2_scan_set_part_sink(scan: *mut c_void, part_sink: *const c_void) {
+pub(crate) unsafe fn sift_f2_scan_set_part_sink(
+    scan: *mut sift_abi::HostIndexScan,
+    part_sink: *const c_void,
+) {
     unsafe { (*scan_opaque(scan)).part_sink = part_sink };
 }
-pub(crate) unsafe fn sift_f2_scan_set_part_dict_sink(scan: *mut c_void, sink: *const c_void) {
+pub(crate) unsafe fn sift_f2_scan_set_part_dict_sink(
+    scan: *mut sift_abi::HostIndexScan,
+    sink: *const c_void,
+) {
     unsafe { (*scan_opaque(scan)).part_dict_sink = sink };
 }
-pub(crate) unsafe fn sift_f2_scan_set_zone_sink(scan: *mut c_void, zone_sink: *const c_void) {
+pub(crate) unsafe fn sift_f2_scan_set_zone_sink(
+    scan: *mut sift_abi::HostIndexScan,
+    zone_sink: *const c_void,
+) {
     unsafe { (*scan_opaque(scan)).zone_sink = zone_sink };
 }
 pub(crate) unsafe fn sift_f2_scan_set_bound(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     sink_leaf: c_int,
     bound: *const CSiftF2Bound,
 ) {
@@ -54,7 +63,7 @@ pub(crate) unsafe fn sift_f2_scan_set_bound(
     }
 }
 pub(crate) unsafe fn sift_f2_scan_set_gran_sink(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     gran_sink: *const c_void,
     gran_arg: *mut c_void,
 ) {
@@ -64,16 +73,25 @@ pub(crate) unsafe fn sift_f2_scan_set_gran_sink(
         (*s).gran_arg = gran_arg;
     }
 }
-pub(crate) unsafe fn sift_f2_scan_count_granules(scan: *mut c_void, counts: *mut c_void) {
+pub(crate) unsafe fn sift_f2_scan_count_granules(
+    scan: *mut sift_abi::HostIndexScan,
+    counts: *mut c_void,
+) {
     unsafe { (*scan_opaque(scan)).grans = counts.cast() };
 }
-pub(crate) unsafe fn sift_f2_scan_set_pin_win(scan: *mut c_void, win: *mut c_void) {
+pub(crate) unsafe fn sift_f2_scan_set_pin_win(
+    scan: *mut sift_abi::HostIndexScan,
+    win: *mut c_void,
+) {
     unsafe { (*scan_opaque(scan)).pinwin = win };
 }
-pub(crate) unsafe fn sift_f2_scan_set_dict_leaves(scan: *mut c_void, dict_leaf: *const bool) {
+pub(crate) unsafe fn sift_f2_scan_set_dict_leaves(
+    scan: *mut sift_abi::HostIndexScan,
+    dict_leaf: *const bool,
+) {
     unsafe { (*scan_opaque(scan)).sink_dict = dict_leaf };
 }
-pub(crate) unsafe fn sift_f2_scan_set_deferred(scan: *mut c_void, deferred: bool) {
+pub(crate) unsafe fn sift_f2_scan_set_deferred(scan: *mut sift_abi::HostIndexScan, deferred: bool) {
     unsafe { (*scan_opaque(scan)).sink_deferred = deferred };
 }
 pub unsafe fn sift_f2_scan_set_bridge(
@@ -83,13 +101,17 @@ pub unsafe fn sift_f2_scan_set_bridge(
     skipped: *mut u64,
 ) {
     unsafe {
-        let s = scan_opaque(scan);
+        let s = scan_opaque(scan.cast());
         (*s).bridge = bridge;
         (*s).bridge_seen = seen;
         (*s).bridge_skipped = skipped;
     }
 }
-pub(crate) unsafe fn sift_f2_scan_set_tid_range(scan: *mut c_void, lo: u64, hi: u64) {
+pub(crate) unsafe fn sift_f2_scan_set_tid_range(
+    scan: *mut sift_abi::HostIndexScan,
+    lo: u64,
+    hi: u64,
+) {
     unsafe {
         let s = scan_opaque(scan);
         (*s).tid_range = true;
@@ -98,20 +120,23 @@ pub(crate) unsafe fn sift_f2_scan_set_tid_range(scan: *mut c_void, lo: u64, hi: 
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_set_scope_router(scan: *mut c_void, router: *const c_void) {
-    unsafe { (*scan_opaque(scan)).router = router };
+    unsafe { (*scan_opaque(scan.cast())).router = router };
 }
-pub(crate) unsafe fn sift_f2_scan_set_row_mask(scan: *mut c_void, mask: *const c_void) {
+pub(crate) unsafe fn sift_f2_scan_set_row_mask(
+    scan: *mut sift_abi::HostIndexScan,
+    mask: *const c_void,
+) {
     unsafe { (*scan_opaque(scan)).row_mask = mask };
 }
 pub unsafe fn sift_f2_scan_skip_parts(scan: *mut c_void, gens: *const u64, ngens: c_int) {
     unsafe {
-        let s = scan_opaque(scan);
+        let s = scan_opaque(scan.cast());
         (*s).skip_gens = gens;
         (*s).nskip_gens = ngens;
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_set_plan(scan: *mut c_void, plan: *const c_void) {
-    unsafe { (*scan_opaque(scan)).pinned_plan = plan };
+    unsafe { (*scan_opaque(scan.cast())).pinned_plan = plan };
 }
 /* ---- Direct exports from `part_answer.c` ---- */
 pub unsafe fn sift_f2_pending_granule(
@@ -210,7 +235,7 @@ pub(crate) unsafe fn sift_r3_rs_ambeginscan(
     }
 }
 pub(crate) unsafe fn sift_r3_rs_amrescan(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     scankey: *mut c_void,
     nscankeys: c_int,
     orderbys: *mut c_void,
@@ -243,7 +268,10 @@ pub(crate) unsafe fn sift_r3_rs_amgetbitmap(
         finish_out(out, err, _res)
     }
 }
-pub(crate) unsafe fn sift_r3_rs_amendscan(scan: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_rs_amendscan(
+    scan: *mut sift_abi::HostIndexScan,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
     unsafe { scan_amendscan_impl(scan, err) };
     err_status(err)
 }

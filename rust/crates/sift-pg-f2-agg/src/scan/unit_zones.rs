@@ -1,5 +1,4 @@
 pub(crate) use crate::leaf::ops::sift_f2e_pg_unit_zones_run;
-use core::ffi::c_void;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
@@ -67,17 +66,17 @@ pub(crate) unsafe fn sift_rs_unit_zone_apply_patch(u: *mut CSiftUnitZone, flags:
     ur.nnull = ur.nnull.min(ur.rows.saturating_sub(ur.loose));
 }
 pub unsafe extern "C" fn sift_agg_scan_zones(
-    s: *mut c_void,
+    s: *mut sift_abi::handles::SiftAggScan,
     plan: *const sift_pg_agg_exec::abi::par::CSiftParPlan,
     attno: i16,
-    out: *mut c_void,
+    out: *mut sift_pg_agg_exec::shared::f2::scan_unit_zones::CSiftUnitZone,
 ) -> bool {
     if s.is_null() || plan.is_null() || out.is_null() {
         return false;
     }
     unsafe {
         sift_f2e_pg_unit_zones_run(
-            s,
+            s.cast(),
             plan.cast(),
             attno,
             out.cast(),

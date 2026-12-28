@@ -22,13 +22,13 @@ use sift_plan_ir::pg_ast::{
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPgQueryPtrs {
     pub rtable: *mut PgList,
-    pub jointree: *mut c_void,
-    pub setops: *mut c_void,
+    pub jointree: *mut sift_abi::PgNode,
+    pub setops: *mut sift_abi::PgNode,
     pub tlist: *mut PgList,
-    pub ctes: *mut c_void,
-    pub gclause: *mut c_void,
-    pub wclause: *mut c_void,
-    pub having: *mut c_void,
+    pub ctes: *mut sift_abi::PgNode,
+    pub gclause: *mut sift_abi::PgNode,
+    pub wclause: *mut sift_abi::PgNode,
+    pub having: *mut sift_abi::PgNode,
 }
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPgRteInfo {
@@ -37,8 +37,8 @@ pub struct SiftPgRteInfo {
     pub flags: u32,
     pub relid: u32,
     pub ctelevelsup: u32,
-    pub subquery: *mut c_void,
-    pub aux: *mut c_void,
+    pub subquery: *mut sift_abi::PgNode,
+    pub aux: *mut sift_abi::PgNode,
     pub ctename: *const c_char,
 }
 #[derive(Copy, Clone, Debug, Default)]
@@ -46,8 +46,8 @@ pub struct SiftPgJoinInfo {
     pub kind: u8,
     pub jtype: u8,
     pub rti: i32,
-    pub a: *mut c_void,
-    pub b: *mut c_void,
+    pub a: *mut sift_abi::PgNode,
+    pub b: *mut sift_abi::PgNode,
     pub quals: *mut PgList,
 }
 #[derive(Copy, Clone, Debug, Default)]
@@ -55,7 +55,7 @@ pub struct SiftPgCteInfo {
     pub mat: u8,
     pub recursive: bool,
     pub refcount: i32,
-    pub ctequery: *mut c_void,
+    pub ctequery: *mut sift_abi::PgNode,
     pub name: *const c_char,
 }
 #[derive(Copy, Clone, Debug, Default)]
@@ -67,11 +67,11 @@ pub struct SiftPgVarInfo {
     pub varattno: i16,
 }
 #[inline]
-pub fn to_ptr(p: PgPtr) -> *mut c_void {
+pub fn to_ptr(p: PgPtr) -> *mut sift_abi::PgNode {
     p.raw.cast()
 }
 #[inline]
-pub fn from_ptr(p: *const c_void) -> PgPtr {
+pub fn from_ptr(p: *const sift_abi::PgNode) -> PgPtr {
     PgPtr {
         raw: p.cast_mut().cast(),
     }
@@ -174,7 +174,7 @@ pub fn query_ptrs(q: PgPtr) -> SiftPgQueryPtrs {
     let p = q.raw.cast::<c_void>();
     SiftPgQueryPtrs {
         rtable: read::query_rtable(p),
-        jointree: read::query_jointree(p),
+        jointree: read::query_jointree(p).cast(),
         setops: read::query_set_operations(p).cast(),
         tlist: read::query_target_list(p),
         ctes: read::query_cte_list(p).cast(),
@@ -195,14 +195,14 @@ pub fn join_fields(node: PgPtr) -> SiftPgJoinInfo {
     match k {
         NK_RTR => out.rti = read::range_index(p) as i32,
         NK_FROM => {
-            out.a = read::from_list(p).cast::<c_void>();
+            out.a = read::from_list(p).cast::<c_void>().cast();
             out.quals = read::from_quals(p).cast::<sift_abi::PgList>();
         }
         NK_JOIN => {
             out.jtype = enc_jtype_u8(read::join_type(p));
             out.rti = read::join_index(p) as i32;
-            out.a = read::join_left(p);
-            out.b = read::join_right(p);
+            out.a = read::join_left(p).cast();
+            out.b = read::join_right(p).cast();
             out.quals = read::join_quals(p).cast::<PgList>();
         }
         NK_SETOP => {
@@ -245,7 +245,7 @@ pub fn rte_fields(rte: PgPtr) -> SiftPgRteInfo {
         relid: read::rte_relid(p) as u32,
         ctelevelsup: read::rte_ctelevelsup(p) as u32,
         subquery: read::rte_subquery(p).cast(),
-        aux: aux,
+        aux: aux.cast(),
         ctename: read::rte_ctename(p).cast(),
     }
 }
@@ -307,17 +307,17 @@ pub fn collect_sublink_queries(q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         return Ok(out);
     }
     walk_query(
-        q.raw.cast::<c_void>(),
+        q.raw.cast::<c_void>().cast(),
         QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES,
         true,
         &mut |n| {
-            let (_, kind, _) = node_tags(n as usize as *mut c_void);
+            let (_, kind, _) = node_tags(n as usize as *mut sift_abi::PgNode);
             if kind == NK_QUERY {
                 return Ok(WalkCtrl::Skip);
             }
             if kind == NK_SUBLINK {
-                let sub =
-                    fd_ptr(n as usize as *mut c_void, FD_SL_SUBSELECT).cast::<sift_abi::PgNode>();
+                let sub = fd_ptr(n as usize as *mut sift_abi::PgNode, FD_SL_SUBSELECT)
+                    .cast::<sift_abi::PgNode>();
                 if !sub.is_null() && node_tags(sub.cast()).1 == NK_QUERY {
                     out.push(PgPtr::new(sub));
                 }

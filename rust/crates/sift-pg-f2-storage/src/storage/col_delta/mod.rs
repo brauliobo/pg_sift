@@ -148,21 +148,9 @@ pub struct CSiftF2GranuleBufPrefix {
     pub gdesc: [u8; 64],
     pub tids: *mut u64,
 }
-/// C-ABI prefix mirror of `SiftColMetaPageData` (`SiftMetaCommon`, 32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMetaCommon {
-    pub magic: u32,
-    pub format_major: u16,
-    pub format_minor: u16,
-    pub am_kind: u16,
-    pub struct_size: u16,
-    pub crc32c: u32,
-    pub compat_flags: u64,
-    pub ro_compat_flags: u64,
-}
 /// C-ABI mirror of `SiftXidCache` (opaque 536-byte buffer in `core/xid_cache.h`).
 pub use crate::host::CXidCache;
+pub use sift_pg_table::leaf::CMetaCommon;
 pub use sift_pg_table::types::CF2KeyRange;
 pub(crate) type RowAcceptFn =
     unsafe fn(*const c_void, *const CSiftPartitionEntry, c_int, *mut c_void) -> bool;
@@ -248,14 +236,14 @@ pub(crate) fn cd_serial_err(rel: *mut HostRel, recycled: bool, part_id: u64) -> 
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_storage_storage_col_delta: sift_pg_base::FnTable<10> =
     sift_pg_base::FnTable([
-        srv_scan::sift_cdi_map_granule as *const ::core::ffi::c_void,
-        srv_scan::sift_cdi_map_patch as *const ::core::ffi::c_void,
-        srv_scan::sift_cdi_map_remap_tids as *const ::core::ffi::c_void,
-        srv_scan::sift_cdi_read_tids as *const ::core::ffi::c_void,
-        srv_scan::sift_cdi_remap_load as *const ::core::ffi::c_void,
-        srv_stage::sift_cdi_flush_remapped_delete as *const ::core::ffi::c_void,
-        srv_stage::sift_cdi_stage_update as *const ::core::ffi::c_void,
-        validate::sift_cdi_validation_begin as *const ::core::ffi::c_void,
-        validate::sift_cdi_validation_end as *const ::core::ffi::c_void,
-        validate::sift_cdi_validation_holds as *const ::core::ffi::c_void,
+        srv_scan::sift_cdi_map_granule as *const (),
+        srv_scan::sift_cdi_map_patch as *const (),
+        srv_scan::sift_cdi_map_remap_tids as *const (),
+        srv_scan::sift_cdi_read_tids as *const (),
+        srv_scan::sift_cdi_remap_load as *const (),
+        srv_stage::sift_cdi_flush_remapped_delete as *const (),
+        srv_stage::sift_cdi_stage_update as *const (),
+        validate::sift_cdi_validation_begin as *const (),
+        validate::sift_cdi_validation_end as *const (),
+        validate::sift_cdi_validation_holds as *const (),
     ]);

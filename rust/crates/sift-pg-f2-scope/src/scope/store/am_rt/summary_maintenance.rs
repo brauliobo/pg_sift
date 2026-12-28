@@ -35,7 +35,7 @@ pub(super) unsafe fn track_scope_record(
 }
 pub(super) unsafe fn link_covered_rows(
     index: *mut sift_abi::HostRel,
-    base: *mut c_void,
+    base: *mut u8,
     root: &CDerivedRecord,
     build: &mut CDerivedBuild,
 ) {
@@ -68,7 +68,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
     previous: *const CDerivedLedger,
     plan: *const CPlanSnapshot,
     build_ptr: *mut CDerivedBuild,
-    info: *const c_void,
+    info: *const sift_abi::PgIndexInfo,
     cap: u64,
 ) -> i32 {
     STEP_NOTED_FULL_BUILD.with(|f| f.set(false));

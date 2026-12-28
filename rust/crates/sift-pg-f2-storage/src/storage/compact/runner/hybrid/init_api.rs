@@ -33,6 +33,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_UNKEYED};
+use sift_abi::handles::{SiftPreaggPart, SiftRangeZone};
 use sift_host::SiftError;
 const _: () = assert!(size_of::<CHybEpochItem>() == 24);
 #[inline]
@@ -48,11 +49,11 @@ pub(crate) unsafe fn sift_part_read_vers(
     part: *const CSiftPart,
     dir: *const CGranuleDesc,
     g: u32,
-) -> *mut c_void {
-    unsafe { crate::host::sift_part_read_vers(rel.cast(), part.cast(), dir.cast(), g) }
+) -> *mut sift_abi::ffi::CSiftRowVer {
+    unsafe { crate::host::sift_part_read_vers(rel, part.cast(), dir.cast(), g) }
 }
 #[inline]
-unsafe fn sift_preagg_part_open(rel: *mut HostRel, part: *const CSiftPart) -> *mut c_void {
+unsafe fn sift_preagg_part_open(rel: *mut HostRel, part: *const CSiftPart) -> *mut SiftPreaggPart {
     (unsafe { crate::host::sift_preagg_part_open(rel, part) }).cast()
 }
 #[inline]
@@ -60,7 +61,7 @@ unsafe fn sift_range_zone_read(
     rel: *mut HostRel,
     part: *const CSiftPart,
     n_out: *mut c_int,
-) -> *mut c_void {
+) -> *mut SiftRangeZone {
     (unsafe { crate::host::sift_range_zone_read(rel, part.cast(), n_out) }).cast_mut()
 }
 #[inline]
@@ -159,7 +160,7 @@ unsafe fn granule_epoch_of(h: &CSiftHybridCtx, p: c_int, g: u32, ok: *mut bool) 
     }
 }
 pub(crate) struct HybClassHelperTryArgs {
-    pub(crate) hx_p: *const c_void,
+    pub(crate) hx_p: *const CSiftHybridCtx,
     pub(crate) op: c_int,
     pub(crate) p: c_int,
     pub(crate) g: u32,
@@ -186,8 +187,9 @@ pub(crate) unsafe fn hyb_class_helper_try(
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try_void(move || {
-            let hx = &*hx_p.cast::<CSiftHybridCtx>();
-            let (pu, dom) = (p as usize, hx.dp.dominant as usize);
+            let hx = &*hx_p;
+            let pu = p as usize;
+            let dom = hx.dp.dominant as usize;
             let dom_part = (*hx.in_parts.add(dom)).part;
             let inp = &*hx.in_parts.add(pu);
             let inp_part = inp.part;
@@ -220,12 +222,12 @@ pub(crate) unsafe fn hyb_class_helper_try(
                 }
                 1 => {
                     let pa_ok = !hx.has_preagg
-                        || sift_hybrid_same_cubes((*hx.in_parts.add(dom)).pp, inp.pp);
+                        || sift_hybrid_same_cubes((*hx.in_parts.add(dom)).pp.cast(), inp.pp.cast());
                     let der_ok = hx.derived.is_null()
                         || (!inp.derived.is_null()
                             && sift_hybrid_same_cubes(
-                                hx.derived_cubes,
-                                sift_f2c_hyb_derived_preagg(inp.derived),
+                                hx.derived_cubes.cast(),
+                                sift_f2c_hyb_derived_preagg(inp.derived.cast()).cast(),
                             ));
                     *bool_out = pa_ok && der_ok;
                 }
@@ -329,7 +331,8 @@ pub(crate) unsafe fn init_inputs(
     unsafe {
         let h = &mut *hx;
         let sp = &*h.spec;
-        let (rel, nc) = (h.rel, sp.ncols);
+        let rel = h.rel;
+        let nc = sp.ncols;
         let nsort_k = (sp.nsort as usize).min(SIFT_KEY_COLS_MAX);
         let mut kinds = [0i32; SIFT_KEY_COLS_MAX];
         let mut hints = [0u8; SIFT_KEY_COLS_MAX];
@@ -346,7 +349,7 @@ pub(crate) unsafe fn init_inputs(
             kinds.as_ptr(),
             hints.as_ptr(),
             sp.sort_flags.as_ptr(),
-            nsort_k as i32,
+            nsort_k as c_int,
             (&raw mut h.km_spec_ncols).cast(),
         ) {
             return Ok(false);
@@ -423,7 +426,7 @@ pub(crate) unsafe fn init_inputs(
             (*inp).km_len = km_len;
             (*inp).km_ok = !km_blob.is_null()
                 && sift_key_marks_open(
-                    km_blob,
+                    km_blob.cast(),
                     km_len,
                     (&raw const h.km_spec_ncols).cast(),
                     ng,
@@ -438,7 +441,7 @@ pub(crate) unsafe fn init_inputs(
                 input_section_try(rel, part, SEC_TID_OFFSETS, u64::from(ng) * 4)?.cast();
             pg_try_void(move || {
                 sift_hybrid_lookup_open(hx, inp);
-                (*inp).pp = sift_preagg_part_open(rel, part);
+                (*inp).pp = sift_preagg_part_open(rel, part).cast();
                 if !(*inp).pp.is_null() {
                     (*inp).pa_blob =
                         sift_part_read_section(rel, part, SEC_PREAGG, &mut (*inp).pa_len);
@@ -463,7 +466,7 @@ pub(crate) unsafe fn init_inputs(
             }
             (*inp).excs = excs.cast();
             (*inp).nexcs = if !excs.is_null() {
-                (ex_len as usize / size_of::<CVariantExcSummary>()) as i32
+                (ex_len as usize / size_of::<CVariantExcSummary>()) as c_int
             } else {
                 0
             };
@@ -489,11 +492,11 @@ pub(crate) unsafe fn init_inputs(
             {
                 if (*ati).level >= SIFT_MAX_PART_LEVEL as u8 && (*ati).nrows > best_l2 {
                     best_l2 = (*ati).nrows;
-                    dom = i as i32;
+                    dom = i as c_int;
                 }
                 if (*ati).nrows > best_any && best_l2 == 0 {
                     best_any = (*ati).nrows;
-                    dom = i as i32;
+                    dom = i as c_int;
                 }
             }
         }
@@ -502,9 +505,9 @@ pub(crate) unsafe fn init_inputs(
         }
         let dom_u = dom.max(0) as usize;
         if !h.derived.is_null() {
-            h.derived_cubes = sift_f2c_hyb_derived_preagg((*h.in_parts.add(dom_u)).derived);
+            h.derived_cubes = sift_f2c_hyb_derived_preagg((*h.in_parts.add(dom_u)).derived.cast());
         }
-        h.dp.dominant = dom_u as i32;
+        h.dp.dominant = dom_u as c_int;
         h.dp.nparts = h.ngens;
         h.dp.ncols = nc;
         if (*h.in_parts.add(dom_u)).force_rewrite {
@@ -532,8 +535,8 @@ pub(crate) unsafe fn init_inputs(
             let extrema = pg_try(move || sift_col_meta_preagg_extrema(rel))?;
             sift_f2c_hyb_copy_preagg_plan(
                 (&raw mut h.pa_plan).cast(),
-                pp0,
-                sp.preagg_decl,
+                pp0.cast(),
+                sp.preagg_decl.cast(),
                 nc,
                 extrema,
             );

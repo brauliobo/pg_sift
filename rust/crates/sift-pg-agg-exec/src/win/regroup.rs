@@ -266,7 +266,7 @@ pub unsafe fn sift_rs_win_rg_spill_peers(
 }
 #[derive(Debug)]
 pub struct SiftRsWinRgSealVecArgs {
-    pub data: *mut c_void,
+    pub data: *mut u8,
     pub ostate: *const u8,
     pub m: u32,
     pub vtype: u32,

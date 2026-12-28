@@ -94,7 +94,7 @@ fn aux_part_c(p: &CSiftAuxPart) -> F2RsAuxPartC {
     }
 }
 unsafe extern "C" fn hook_vers_v2(sec: *const u8, len: u64, rows: u64) -> *const c_char {
-    unsafe { sift_vers_v2_validate(sec.cast::<c_void>(), len, rows) }
+    unsafe { sift_vers_v2_validate(sec.cast(), len, rows) }
 }
 unsafe extern "C" fn hook_dist_packed(ref_bytes: *const u8, set: *const u8, _len: u32) -> bool {
     unsafe {
@@ -287,7 +287,7 @@ pub unsafe extern "C" fn sift_aux_schema(
         (*s).sort_cols = out.sort_cols;
         (*s).sort_flags = out.sort_flags;
         (*s).ids = if out.has_ids {
-            sec.add(out.ids_off as usize).cast::<c_void>()
+            sec.add(out.ids_off as usize).cast()
         } else {
             ptr::null()
         };
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_aux_check(
                 sift_f2rs_aux_check_builtin(&pc, tag, bytes, len, &AUX_HOOKS)
             }
             SEC_PREAGG_CELL_COUNTS => {
-                let ok = sift_preagg_cell_counts_validate(sec, len, ptr::null_mut(), 0);
+                let ok = sift_preagg_cell_counts_validate(sec.cast(), len, ptr::null_mut(), 0);
                 if ok {
                     ptr::null()
                 } else {
@@ -390,7 +390,7 @@ pub unsafe extern "C" fn sift_aux_check(
                 }
                 sift_key_marks_verify(sec, len, part.km_spec.cast(), part.ngranules)
             }
-            SEC_TIME_DAYMASK => sift_daymask_verify(sec, len, part.ngranules),
+            SEC_TIME_DAYMASK => sift_daymask_verify(sec.cast(), len, part.ngranules),
             SEC_COL_STATS => {
                 let mut cs = SiftColStatsC::default();
                 sift_col_stats_open(sec, len, part.ncols, part.ngranules, &raw mut cs)

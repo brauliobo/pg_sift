@@ -67,7 +67,7 @@ impl CSiftRelocMap {
         ))
     }
 }
-pub unsafe fn sift_store_relocated_block(blk: u32, m: *const c_void) -> u32 {
+pub unsafe fn sift_store_relocated_block(blk: u32, m: *const CSiftRelocMap) -> u32 {
     let map = unsafe { &*m.cast::<CSiftRelocMap>() };
     map.remap(blk).unwrap_or(INVALID_BLOCK_NUMBER)
 }

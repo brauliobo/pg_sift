@@ -573,8 +573,9 @@ pub(crate) fn help_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
     );
     unsafe {
         sift_rs_ch_help_run(
-            rsi,
-            opt_slice(rows_ptr, nrows.max(0) as usize),
+            rsi.cast(),
+            rows_ptr,
+            nrows,
             all,
             slug,
             sift_agg_refusal_row,

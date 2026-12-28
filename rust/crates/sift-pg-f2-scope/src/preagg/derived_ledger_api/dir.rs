@@ -3,31 +3,31 @@ pub(crate) use crate::f2::preagg::pdl::derived_run::{
     sift_derived_read_root_branches_raw, sift_host_derived_corrupt, sift_host_derived_corrupt_blk,
 };
 #[cfg(feature = "testing")]
-pub(crate) use crate::f2::preagg::pdl::test_sql::sift_host_derived_test_add_pages_records;
-#[cfg(feature = "testing")]
-pub(crate) use crate::f2::preagg::pdl::test_sql::sift_host_derived_test_track_retired;
+pub(crate) use crate::f2::preagg::pdl::test_sql::{
+    sift_host_derived_test_add_pages_records, sift_host_derived_test_track_retired,
+};
 pub(crate) use crate::host::sift_maint_page_write_cost;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_bsort_put_raw(
-    sort: *mut c_void,
+    sort: *mut sift_abi::handles::SiftBlockSort,
     key: u64,
-    data: *const c_void,
+    data: *const u8,
     len: u32,
 ) {
     unsafe { crate::host::sift_bsort_put_raw(sort.cast(), key, data, len) }
 }
 #[inline]
 pub(crate) unsafe fn sift_bsort_next_raw(
-    sort: *mut c_void,
+    sort: *mut sift_abi::handles::SiftBlockSort,
     data: *mut *const u8,
     len: *mut u32,
 ) -> bool {
     unsafe { crate::host::sift_bsort_next_raw(sort.cast(), data, len) }
 }
 #[inline]
-pub(crate) unsafe fn sift_bsort_finish(sort: *mut c_void) {
+pub(crate) unsafe fn sift_bsort_finish(sort: *mut sift_abi::handles::SiftBlockSort) {
     unsafe { crate::host::sift_bsort_finish(sort.cast()) }
 }
 #[inline]
@@ -71,9 +71,10 @@ use crate::preagg::derived::ops::{
     SiftExtentC, sift_rs_derived_fence_compare, sift_rs_derived_tree_shape_levels,
     sift_rs_derived_v3_branch_bsearch,
 };
-use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
+use core::ffi::c_int;
+use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
+use sift_abi::handles::SiftColMetaPageData;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 pub(super) const LEAF_CAP: usize = 21;
 pub(super) const V4_LEAF_LZ4_CAP: usize = 576;
@@ -89,9 +90,9 @@ pub(super) use crate::f2::preagg::common::{
     SIFT_F21_PREAGG_GRANULE_RANGES, SIFT_F23_DERIVED_DIR_V3, SIFT_F24_DERIVED_PAYLOAD_SLICES,
 };
 pub(super) const SIFT_F24_SCOPE_ABSORBED: u64 = 18_014_398_509_481_984;
-pub(super) use crate::f2::preagg::common::SiftDerivedPgIoCtxC;
 pub(super) use crate::f2::preagg::common::{
     SIFT_F25_DERIVED_EPOCH_TREE, SIFT_FSM_QUEUE_CAP, SIFT_ROCOMPAT_SCOPE_BASE_ROWS,
+    SiftDerivedPgIoCtxC,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -141,7 +142,7 @@ const _: () = assert!(offset_of!(CSiftDerivedCursor, branch) == 120);
 const _: () = assert!(offset_of!(CSiftDerivedCursor, fence) == 24384);
 const _: () = assert!(offset_of!(CSiftDerivedCursor, result) == 26960);
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone)]
 pub(super) struct PendingPart {
     pgen: u64,
     block: u32,
@@ -170,7 +171,7 @@ unsafe extern "C" {
     pub(crate) fn sift_derived_io_host_make(
         ctx: *mut SiftDerivedPgIoCtxC,
         index: *mut sift_abi::HostRel,
-        guard: *mut c_void,
+        guard: *mut sift_abi::handles::SiftUncommittedGuard,
     ) -> SiftDerivedIoHostC;
 }
 pub(super) use super::chain_io::{
@@ -340,8 +341,8 @@ unsafe fn read_cursor_node(
         crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PROBE_LEAF);
     }
     unsafe {
-        let mut io = SiftDerivedPgIoCtxC::default();
-        let host = sift_derived_io_host_make(&raw mut io, index, ptr::null_mut());
+        let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
+        let host = sift_derived_io_host_make(io.as_mut_ptr(), index, ptr::null_mut());
         let mut out = SiftCursorNodeOutC::default();
         let slot_lvl = if level > 0 { (level - 1) as usize } else { 0 };
         #[cfg(feature = "testing")]
@@ -410,9 +411,10 @@ unsafe fn read_cursor_node(
         }
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_cursor_open(
     index: *mut sift_abi::HostRel,
-    meta: *const c_void,
+    meta: *const SiftColMetaPageData,
     ledger: *mut SiftDerivedLedger,
 ) -> *mut CSiftDerivedCursor {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_CURSOR_OPEN);
@@ -466,7 +468,7 @@ unsafe fn seek_node(
         let fan = (*cursor).shape.fan;
         seek_node(cursor, ledger, level + 1, at / fan);
         let blk = (*cursor).branch.v2[level as usize][(at % fan) as usize];
-        let mut page = SiftDerivedLedger::default();
+        let mut page = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
         page.header = ledger.header;
         read_cursor_node(ReadCursorNodeArgs {
             index: (*cursor).index,
@@ -528,7 +530,7 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
                 at = at * (*cursor).shape.fan + lo;
                 if (*cursor).ordinal[(level - 1) as usize] != at {
                     let child_blk = (*entries.add(lo as usize)).child_blk;
-                    let mut page = SiftDerivedLedger::default();
+                    let mut page = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
                     page.header = lr.header;
                     read_cursor_node(ReadCursorNodeArgs {
                         index: (*cursor).index,
@@ -580,9 +582,10 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
         cursor_leaf_bsearch(cursor, lr, pgen, granule, result)
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_dir_read(
     index: *mut sift_abi::HostRel,
-    meta: *const c_void,
+    meta: *const SiftColMetaPageData,
     ledger: *mut SiftDerivedLedger,
     header_only: bool,
     first: *mut SiftDerivedRecord,
@@ -614,8 +617,8 @@ pub unsafe extern "C" fn sift_derived_dir_read(
         let slices = (mi.compat_flags & SIFT_F24_DERIVED_PAYLOAD_SLICES) != 0;
         let v4 = (mi.compat_flags & SIFT_F25_DERIVED_EPOCH_TREE) != 0;
         let v3 = v4 || (mi.compat_flags & SIFT_F23_DERIVED_DIR_V3) != 0;
-        let mut io = SiftDerivedPgIoCtxC::default();
-        let host = sift_derived_io_host_make(&raw mut io, index, ptr::null_mut());
+        let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
+        let host = sift_derived_io_host_make(io.as_mut_ptr(), index, ptr::null_mut());
         let (mut pg_read, mut ep_read) = (0u64, 0u64);
         let sink_put: Option<SiftRecPutTryFn> = if (*ledger).input.is_null() {
             None
@@ -650,7 +653,7 @@ pub unsafe extern "C" fn sift_derived_dir_read(
             sift_test_epoch_pages_read += ep_read;
         }
         if !header_only && !(*ledger).input.is_null() {
-            sift_spool_rewind((*ledger).input);
+            sift_spool_rewind((*ledger).input.cast());
         }
     }
 }
@@ -666,17 +669,21 @@ pub(crate) unsafe fn derived_output_put(out: *mut CDerivedOutput, r: *const Sift
                 block: (*r).part.header_blk,
             };
             sift_spool_write(
-                (*out).pending,
+                (*out).pending.cast(),
                 (&raw const part).cast(),
                 size_of::<PendingPart>(),
             );
             (*out).written += 1;
         }
         if !(*out).records.is_null() {
-            sift_spool_write((*out).records, r.cast(), size_of::<SiftDerivedRecord>());
+            sift_spool_write(
+                (*out).records.cast(),
+                r.cast(),
+                size_of::<SiftDerivedRecord>(),
+            );
         } else {
             sift_bsort_put_raw(
-                (*out).sort,
+                (*out).sort.cast(),
                 (*r).link.src_gen,
                 r.cast(),
                 size_of::<SiftDerivedRecord>() as u32,
@@ -697,15 +704,15 @@ pub(crate) unsafe fn sift_derived_output_end(build: *mut SiftDerivedBuildPrefix)
                 c"sift unpublished granule".as_ptr(),
             );
             let old = MemoryContextSwitchTo(cleanup.cast());
-            sift_spool_rewind(out.pending);
+            sift_spool_rewind(out.pending.cast());
             for _ in 0..out.written {
-                let mut part = PendingPart::default();
+                let mut part = MaybeUninit::<PendingPart>::zeroed();
                 sift_spool_read(
-                    out.pending,
-                    (&raw mut part).cast(),
+                    out.pending.cast(),
+                    part.as_mut_ptr().cast(),
                     size_of::<PendingPart>(),
                 );
-                let p = part;
+                let p = part.assume_init();
                 sift_fsm_release_part_quiet(guard_rel, p.block, p.pgen, 1);
                 MemoryContextReset(cleanup.cast());
             }
@@ -713,10 +720,10 @@ pub(crate) unsafe fn sift_derived_output_end(build: *mut SiftDerivedBuildPrefix)
             MemoryContextDelete(cleanup.cast());
         }
         if !out.pending.is_null() {
-            sift_spool_close(out.pending);
+            sift_spool_close(out.pending.cast());
         }
         if !out.records.is_null() {
-            sift_spool_close(out.records);
+            sift_spool_close(out.records.cast());
         }
         if !out.sort.is_null() {
             sift_bsort_end(out.sort.cast());

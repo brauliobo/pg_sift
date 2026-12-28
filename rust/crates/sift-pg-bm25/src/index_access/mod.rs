@@ -14,6 +14,7 @@ pub mod host;
 pub(crate) mod index_support;
 pub(crate) mod keyed_scan;
 pub(crate) mod parallel_build;
+pub(crate) mod requests;
 pub use crate::index_access::host::system as host_a;
 pub(crate) mod ranges_exec;
 pub(crate) mod scan_exec;
@@ -149,7 +150,7 @@ pub(crate) unsafe fn register_box_drop<T>(
         let mut slot = core::ptr::null_mut();
         let res = sift_pg_base::host_result!(crate::index_access::host::system::bm25a_rs_own_try(
             mcxt,
-            raw.cast::<c_void>(),
+            raw.cast(),
             drop_boxed::<T>,
             &mut slot
         ));

@@ -59,7 +59,6 @@ use sift_host::{Host, SiftError};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
 /* ---- PackOwners host adapters ---- */
 struct RsOwnerRewriteHost<'a> {
     rel: *mut HostRel,
@@ -267,7 +266,7 @@ fn walk_owners_root(
     seek: u64,
     cut: u32,
     visit_all: bool,
-    visit_cb: *const c_void,
+    visit_cb: Option<crate::manifest::core_f2::OwnerVisit>,
     arg: *mut c_void,
 ) -> Result<(bool, u32, i32), SiftError> {
     sift_mf_pg_phase_visit(13);
@@ -300,7 +299,7 @@ fn walk_owners_root(
         pg_check_interrupts,
         |blk| visited_blks.push(blk),
     )?;
-    if !visit_cb.is_null() {
+    if let Some(visit_cb) = visit_cb {
         for blk in visited_blks {
             unsafe { sift_mf_pg_owner_visit_cb_try(visit_cb, arg, blk) }?;
         }
@@ -312,7 +311,7 @@ fn walk_owners_root(
 }
 pub(crate) fn walk_owners_inner(
     rel: *mut HostRel,
-    visit_cb: *const c_void,
+    visit_cb: Option<crate::manifest::core_f2::OwnerVisit>,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
     let _ = walk_owners_root(rel, 0, 0, true, visit_cb, arg)?;
@@ -328,7 +327,7 @@ pub(crate) fn rehome_owners_inner(
         let seek = *cursor;
         let (found, leaf_prefix, moved_nodes) = {
             let _guard = StructReadGuard::lock(rel)?;
-            walk_owners_root(rel, seek, cut, false, ptr::null(), ptr::null_mut())?
+            walk_owners_root(rel, seek, cut, false, None, ptr::null_mut())?
         };
         *moved = moved_nodes;
         if found {
@@ -452,7 +451,7 @@ unsafe extern "C" fn publish_batch_cb(
                             head: d.release_blk,
                             part_gen: 0,
                             part_id: d.part_id as u32,
-                            n: d.nrelease as i32,
+                            n: d.nrelease as c_int,
                             pages: ptr::null_mut(),
                             npages: ptr::null_mut(),
                             out_ext: &mut ext,
@@ -565,7 +564,7 @@ pub(crate) fn commit_combined_inner(
                 };
             }
         }
-        let mut guard = Box::new(<CSiftUncommittedGuard as FromZeros>::new_zeroed());
+        let mut guard = Box::new(core::mem::zeroed::<CSiftUncommittedGuard>());
         sift_uncommitted_guard_init(&mut *guard, rel);
         struct GuardAbort(*mut CSiftUncommittedGuard);
         impl Drop for GuardAbort {
@@ -589,7 +588,7 @@ pub(crate) fn commit_combined_inner(
                 0,
                 part_id as u32,
                 ext.as_ptr(),
-                ext.len() as i32,
+                ext.len() as c_int,
                 (&raw mut *guard).cast(),
                 &mut rel_blk,
             ))?;
@@ -625,21 +624,19 @@ pub(crate) fn batch_begin_inner(
     version: u64,
     key_sig: u32,
 ) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let b = &*before;
-        let anchor = if !is_tail_backed(b) {
-            read_col_delta_inner(rel, b)?
-        } else {
-            SiftColDeltaAnchor::none()
-        };
-        sift_mf_pg_phase_visit(8);
-        let gen_v = new_gen_inner(rel, 1)?;
-        let rs = sift_rs_mf_batch_new(rel, before, version, key_sig, gen_v, &anchor);
-        let mut owned = ptr::null_mut();
-        (sift_mf_pg_rs_own_try(rs, sift_rs_mf_batch_free, &mut owned))?;
-        sift_rs_mf_batch_set_owner(rs, owned);
-        Ok(rs)
-    }
+    let b = unsafe { &*before };
+    let anchor = if !is_tail_backed(b) {
+        read_col_delta_inner(rel, b)?
+    } else {
+        SiftColDeltaAnchor::none()
+    };
+    sift_mf_pg_phase_visit(8);
+    let gen_v = new_gen_inner(rel, 1)?;
+    let rs = unsafe { sift_rs_mf_batch_new(rel, before, version, key_sig, gen_v, &anchor) };
+    let mut owned = ptr::null_mut();
+    unsafe { sift_mf_pg_rs_own_try(rs, sift_rs_mf_batch_free, &mut owned) }?;
+    unsafe { sift_rs_mf_batch_set_owner(rs.cast(), owned) };
+    Ok(rs)
 }
 pub unsafe extern "C" fn sift_manifest_batch_begin(
     rel: *mut HostRel,
@@ -653,7 +650,7 @@ fn batch_rel(b: *mut c_void) -> *mut c_void {
     let mut rel = ptr::null_mut();
     unsafe {
         let _ = sift_rs_mf_batch_state(
-            b,
+            b.cast(),
             &mut rel,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -663,9 +660,12 @@ fn batch_rel(b: *mut c_void) -> *mut c_void {
     }
     rel.cast()
 }
-pub unsafe extern "C" fn sift_manifest_batch_put(b: *mut c_void, part: *const SiftPartDesc) {
-    pg_call_res(batch_rel(b).cast(), || unsafe {
-        sift_rs_mf_batch_put(b, part)
+pub unsafe extern "C" fn sift_manifest_batch_put(
+    b: *mut sift_abi::handles::SiftManifestBatch,
+    part: *const SiftPartDesc,
+) {
+    pg_call_res(batch_rel(b.cast()).cast(), || unsafe {
+        sift_rs_mf_batch_put(b.cast(), part)
     });
 }
 pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Result<bool, SiftError> {
@@ -674,7 +674,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
         let mut before = SiftPartitionEntry::default();
         let mut nvectors = 0usize;
         sift_rs_mf_batch_meta(SiftRsMfBatchMetaArgs {
-            ptr: b,
+            ptr: b.cast(),
             out_before: &mut before,
             out_after: ptr::null_mut(),
             out_key_sig: ptr::null_mut(),
@@ -685,7 +685,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
             out_nvectors: &mut nvectors,
         });
         let mut flushed = false;
-        sift_rs_mf_batch_flush_final(b, committed, &mut flushed)?;
+        sift_rs_mf_batch_flush_final(b.cast(), committed, &mut flushed)?;
         if !flushed && (before.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
             return Ok(false);
         }
@@ -715,7 +715,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
                 start: blk.as_u32(),
                 nblocks: 1,
             };
-            sift_manifest_batch_retire(b, &e, 1);
+            sift_manifest_batch_retire(b.cast(), &e, 1);
         }
         sift_mf_pg_gate_try(0)?;
         let _ = run_change_inner(
@@ -735,7 +735,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
                 let mut comm_ptr = ptr::null_mut();
                 {
                     let _ = sift_rs_mf_batch_state(
-                        b,
+                        b.cast(),
                         ptr::null_mut(),
                         ptr::null_mut(),
                         &mut comm_ptr,
@@ -743,7 +743,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
                         ptr::null_mut(),
                     );
                     sift_rs_mf_batch_meta(SiftRsMfBatchMetaArgs {
-                        ptr: b,
+                        ptr: b.cast(),
                         out_before: &mut b_before,
                         out_after: &mut b_after,
                         out_key_sig: &mut key_sig,
@@ -763,14 +763,18 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
                 ) as usize;
                 sift_mf_pg_phase_visit(9);
                 if idx >= ch.ents.len()
-                    || !sift_rs_mf_batch_entry_current(b, &ch.ents[idx], t.meta.manifest_version)
+                    || !sift_rs_mf_batch_entry_current(
+                        b.cast(),
+                        &ch.ents[idx],
+                        t.meta.manifest_version,
+                    )
                 {
                     ch.conflict = true;
                     return Ok(());
                 }
                 for k in 0..nvecs {
                     let (mut vblk, mut vlen) = (0u32, 0u32);
-                    if sift_rs_mf_batch_vector_at(b, k, &mut vblk, &mut vlen) {
+                    if sift_rs_mf_batch_vector_at(b.cast(), k, &mut vblk, &mut vlen) {
                         let mut cur_len = 0u32;
                         sift_mf_pg_dv_stream_len_try(rel.cast(), vblk, &mut cur_len)?;
                         if cur_len != vlen {
@@ -801,7 +805,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
         let mut ncreated = 0usize;
         {
             let _ = sift_rs_mf_batch_state(
-                b,
+                b.cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -822,24 +826,31 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
         Ok(comm)
     }
 }
-pub unsafe extern "C" fn sift_manifest_batch_publish(b: *mut c_void, committed: *mut bool) -> bool {
-    let rel = batch_rel(b);
-    pg_call_res(rel.cast(), || batch_publish_inner(b, committed))
+pub unsafe extern "C" fn sift_manifest_batch_publish(
+    b: *mut sift_abi::handles::SiftManifestBatch,
+    committed: *mut bool,
+) -> bool {
+    let rel = batch_rel(b.cast());
+    pg_call_res(rel.cast(), || batch_publish_inner(b.cast(), committed))
 }
-pub unsafe extern "C" fn sift_manifest_batch_end(b: *mut c_void) {
-    unsafe {
-        sift_mf_pg_phase_visit(11);
-        let (mut rel, mut owned, mut pending) =
-            (ptr::null_mut(), ptr::null_mut(), INVALID_BLOCK_NUMBER);
-        let (mut committed, mut n) = (ptr::null_mut(), 0usize);
-        let created = sift_rs_mf_batch_state(
-            b,
+pub unsafe extern "C" fn sift_manifest_batch_end(b: *mut sift_abi::handles::SiftManifestBatch) {
+    sift_mf_pg_phase_visit(11);
+    let mut rel = ptr::null_mut();
+    let mut owned = ptr::null_mut();
+    let mut pending = INVALID_BLOCK_NUMBER;
+    let mut committed = ptr::null_mut();
+    let mut n = 0usize;
+    let created = unsafe {
+        sift_rs_mf_batch_state(
+            b.cast(),
             &mut rel,
             &mut pending,
             &mut committed,
             &mut owned,
             &mut n,
-        );
+        )
+    };
+    unsafe {
         if committed.is_null() || !ptr::read_volatile(committed) {
             if pending != INVALID_BLOCK_NUMBER {
                 let mut one = 1i32;
@@ -850,10 +861,10 @@ pub unsafe extern "C" fn sift_manifest_batch_end(b: *mut c_void) {
                 sift_fsm_release_unpublished_blocks_quiet(rel, &blk, &mut one);
             }
         }
-        if !owned.is_null() {
-            sift_mf_pg_rs_owned_drop(owned);
-        } else {
-            sift_rs_mf_batch_free(b);
-        }
+    }
+    if !owned.is_null() {
+        unsafe { sift_mf_pg_rs_owned_drop(owned) };
+    } else {
+        unsafe { sift_rs_mf_batch_free(b.cast()) };
     }
 }

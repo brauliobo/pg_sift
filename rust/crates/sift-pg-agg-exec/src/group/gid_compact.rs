@@ -16,9 +16,9 @@ use core::ptr;
 use sift_agg_vexpr::group::{Acc, agg_nan_op_index, fsum_add};
 use sift_vec::{SEL_SLACK, VEC_LEN};
 #[derive(Debug)]
-pub struct SiftRsGroupCompactGidFoldArgs<'a0> {
-    pub c_raw: &'a0 CSiftCompact,
-    pub g_raw: *mut c_void,
+pub struct SiftRsGroupCompactGidFoldArgs {
+    pub c_raw: *mut CSiftCompact,
+    pub g_raw: *mut CSiftAggGroup,
     pub cslots: *const *mut u64,
     pub n: u16,
     pub argvec: *const *mut CSiftVec,
@@ -38,7 +38,7 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
         uniq_out,
         fb_out,
         fb_cap,
-    }: SiftRsGroupCompactGidFoldArgs<'_>,
+    }: SiftRsGroupCompactGidFoldArgs,
 ) -> usize {
     unsafe {
         let (c, g, spec) = {
@@ -77,7 +77,7 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
         let sel_v_ptr = sel_v_buf.as_mut_ptr().cast::<[u16; VEC_LEN + SEL_SLACK]>();
         let exact_float = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
         for j in 0..naggs {
-            let wo = (*c.word.add(j)) as i32;
+            let wo = (*(*c).word.add(j)) as i32;
             if wo < 0 {
                 continue;
             }
@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
                         imn: imn_buf.as_mut_ptr().cast(),
                         imx: imx_buf.as_mut_ptr().cast(),
                         gid_by_row,
-                        v_data: v.data,
+                        v_data: v.data.cast(),
                         sel_use,
                         nv,
                     });

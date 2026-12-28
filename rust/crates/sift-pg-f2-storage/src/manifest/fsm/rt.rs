@@ -27,7 +27,7 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_buf_unlock_release, sift_f2_pg_note_block0_x, sift_f2_pg_page_expect_try,
     sift_f2_pg_phase_visit, sift_f2_pg_point_try, sift_f2_pg_xlog_register_try,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
@@ -316,24 +316,22 @@ pub(crate) unsafe fn sift_fsm_ctx_exclusive(c: *mut CFsmCtx) {
     }
 }
 /* ---- Direct Rust hooks for `fsm_alloc_ffi.rs` (zero C ping-pong!) ---- */
-pub(crate) unsafe fn fsm_h_ctx_info_rs(ctx: *const c_void) -> (*mut HostRel, u32) {
-    unsafe {
-        let c = &*ctx.cast::<CFsmCtx>();
-        let p0 = sift_f2_pg_buf_page(c.buf0);
-        let shrink_blocked =
-            (*p0.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>()).shrink_blocked;
-        let mask = u32::from(c.shared)
-            | (u32::from(c.in_reclaim) << 1)
-            | (u32::from(c.keep_empty) << 2)
-            | (u32::from(c.recycled_empty) << 3)
-            | (u32::from(sift_fsm_meta_move_active(c.rel)) << 4)
-            | (u32::from(c.reclaimed_batch) << 5)
-            | (u32::from(shrink_blocked != 0) << 6);
-        (c.rel, mask)
-    }
+pub(crate) unsafe fn fsm_h_ctx_info_rs(ctx: *const CFsmCtx) -> (*mut HostRel, u32) {
+    let c = unsafe { &*ctx };
+    let p0 = unsafe { sift_f2_pg_buf_page(c.buf0) };
+    let shrink_blocked =
+        unsafe { (*p0.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>()).shrink_blocked };
+    let mask = u32::from(c.shared)
+        | (u32::from(c.in_reclaim) << 1)
+        | (u32::from(c.keep_empty) << 2)
+        | (u32::from(c.recycled_empty) << 3)
+        | (u32::from(unsafe { sift_fsm_meta_move_active(c.rel) }) << 4)
+        | (u32::from(c.reclaimed_batch) << 5)
+        | (u32::from(shrink_blocked != 0) << 6);
+    (c.rel, mask)
 }
-pub(crate) unsafe fn fsm_h_set_flag_rs(ctx: *mut c_void, which: i32, val: bool) {
-    let c = unsafe { &mut *ctx.cast::<CFsmCtx>() };
+pub(crate) unsafe fn fsm_h_set_flag_rs(ctx: *mut CFsmCtx, which: i32, val: bool) {
+    let c = unsafe { &mut *ctx };
     if which == 0 {
         c.recycled_empty = val;
     } else if which == 1 {
@@ -341,50 +339,48 @@ pub(crate) unsafe fn fsm_h_set_flag_rs(ctx: *mut c_void, which: i32, val: bool) 
     }
 }
 pub(crate) unsafe fn fsm_h_op_rs(
-    ctx: *mut c_void,
+    ctx: *mut CFsmCtx,
     op: i32,
     a0: u64,
     a1: u64,
 ) -> Result<(u64, u64), SiftError> {
-    unsafe {
-        let c = &mut *ctx.cast::<CFsmCtx>();
-        let (mut o0, mut o1) = (0u64, 0u64);
-        match op {
-            1 => ctx_exclusive_inner(c)?,
-            2 => reclaim_batch_inner(c)?,
-            3 => {
-                let _ = reclaim_locked_inner(c, ptr::null_mut())?;
-            }
-            4 => o0 = u64::from(sift_fsm_recycle_empty_slabs(c, a0 as u32)),
-            5 => o0 = u64::from(coalesce_lists_inner(c, a0 as i32)?),
-            6 => {
-                let mut e = SiftFsmExtent {
-                    start: 0,
-                    nblocks: 0,
-                    fence: 0,
-                };
-                o0 = u64::from(pop_class_inner(c, a0 as i32, &mut e)?);
-                o1 = u64::from(e.start);
-            }
-            7 => o0 = u64::from(push_free_run_step_inner(c, a0 as u32, a1 as u32)?),
-            8 => {
-                ctx_exclusive_inner(c)?;
-                let start = sift_fsm_high_water(c);
-                high_water_check_inner(start, a0 as u32)?;
-                let mut x = PgXlog::start(c.rel, c.buf0)?;
-                set_high_water_inner(c, &mut x.raw, start + a0 as u32)?;
-                x.finish()?;
-                o0 = u64::from(start);
-            }
-            9 => grow_meta_inner(c)?,
-            10 => o0 = reclaim_struct_batch_inner(c, a0 as u32)?,
-            13 => slab_drain_pool_inner(c)?,
-            14 => o0 = u64::from(slab_meta_take_inner(c)?),
-            15 => claim_slab_inner(c)?,
-            _ => {}
+    let c = unsafe { &mut *ctx };
+    let (mut o0, mut o1) = (0u64, 0u64);
+    match op {
+        1 => ctx_exclusive_inner(c)?,
+        2 => reclaim_batch_inner(c)?,
+        3 => {
+            let _ = reclaim_locked_inner(c, ptr::null_mut())?;
         }
-        Ok((o0, o1))
+        4 => o0 = u64::from(unsafe { sift_fsm_recycle_empty_slabs(c, a0 as u32) }),
+        5 => o0 = u64::from(coalesce_lists_inner(c, a0 as c_int)?),
+        6 => {
+            let mut e = SiftFsmExtent {
+                start: 0,
+                nblocks: 0,
+                fence: 0,
+            };
+            o0 = u64::from(pop_class_inner(c, a0 as c_int, &mut e)?);
+            o1 = u64::from(e.start);
+        }
+        7 => o0 = u64::from(push_free_run_step_inner(c, a0 as u32, a1 as u32)?),
+        8 => {
+            ctx_exclusive_inner(c)?;
+            let start = unsafe { sift_fsm_high_water(c) };
+            high_water_check_inner(start, a0 as u32)?;
+            let mut x = PgXlog::start(c.rel, c.buf0)?;
+            set_high_water_inner(c, &mut x.raw, start + a0 as u32)?;
+            x.finish()?;
+            o0 = u64::from(start);
+        }
+        9 => grow_meta_inner(c)?,
+        10 => o0 = reclaim_struct_batch_inner(c, a0 as u32)?,
+        13 => slab_drain_pool_inner(c)?,
+        14 => o0 = u64::from(slab_meta_take_inner(c)?),
+        15 => claim_slab_inner(c)?,
+        _ => {}
     }
+    Ok((o0, o1))
 }
 pub(crate) fn push_free_run_inner(c: *mut CFsmCtx, start: u32, n: u32) -> Result<(), SiftError> {
     unsafe { sift_rs_fsm_push_free_run(c.cast(), start, n) }
@@ -517,9 +513,9 @@ pub unsafe extern "C" fn sift_fsm_alloc_stream(
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_20_fsm_rt_core: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    sift_fsm_share_root as *const core::ffi::c_void,
-    sift_fsm_ctx_open as *const core::ffi::c_void,
-    sift_fsm_ctx_close as *const core::ffi::c_void,
-    sift_fsm_alloc_below as *const core::ffi::c_void,
-    sift_fsm_alloc_stream as *const core::ffi::c_void,
+    sift_fsm_share_root as *const (),
+    sift_fsm_ctx_open as *const (),
+    sift_fsm_ctx_close as *const (),
+    sift_fsm_alloc_below as *const (),
+    sift_fsm_alloc_stream as *const (),
 ]);

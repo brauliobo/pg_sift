@@ -78,8 +78,7 @@ pub struct CXlL0Append {
 }
 /// C-ABI mirror of `SiftL0Totals` (16 bytes).
 pub use crate::f2::storage::l0::gc_retire::CL0Totals;
-pub use sift_pg_table::types::CL0Bounds;
-pub use sift_pg_table::types::{CStageBy, CStageDel};
+pub use sift_pg_table::types::{CL0Bounds, CStageBy, CStageDel};
 /// C-ABI mirror of `SiftStagePart` (264 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -91,7 +90,7 @@ pub struct CStagePart {
     pub _pad0: [u8; 16],
     pub tid_min: u64,
     pub tid_max: u64,
-    pub dropped: *mut c_void,
+    pub dropped: *mut sift_abi::PgBitmapset,
     pub ndropped: c_int,
     pub sub_disordered: bool,
     pub _pad1: [u8; 3],
@@ -433,28 +432,16 @@ pub(crate) unsafe fn sift_r3_l0_hot_test_draining_try(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_l0_shm_dir_blk(shm: *const c_void) -> u32 {
-    unsafe {
-        (*shm.cast::<shard_dir::CL0ShardShm>())
-            .dir_blk
-            .load(core::sync::atomic::Ordering::Relaxed)
-    }
+pub(crate) unsafe fn sift_r3_l0_shm_dir_blk(shm: *const shard_dir::CL0ShardShm) -> u32 {
+    unsafe { (*shm).dir_blk.load(core::sync::atomic::Ordering::Relaxed) }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_l0_shm_heapref(shm: *const c_void) -> u32 {
-    unsafe {
-        (*shm.cast::<shard_dir::CL0ShardShm>())
-            .heapref
-            .load(core::sync::atomic::Ordering::Relaxed)
-    }
+pub(crate) unsafe fn sift_r3_l0_shm_heapref(shm: *const shard_dir::CL0ShardShm) -> u32 {
+    unsafe { (*shm).heapref.load(core::sync::atomic::Ordering::Relaxed) }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_l0_shm_active(shm: *const c_void) -> u32 {
-    unsafe {
-        (*shm.cast::<shard_dir::CL0ShardShm>())
-            .active
-            .load(core::sync::atomic::Ordering::Relaxed)
-    }
+pub(crate) unsafe fn sift_r3_l0_shm_active(shm: *const shard_dir::CL0ShardShm) -> u32 {
+    unsafe { (*shm).active.load(core::sync::atomic::Ordering::Relaxed) }
 }
 sift_pg_base::ptr_field_accessors! {
     pub fn st_routing_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_void = @200;
@@ -478,14 +465,14 @@ sift_pg_base::ptr_field_accessors! { val;
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_storage_storage_l0_ops: sift_pg_base::FnTable<10> =
     sift_pg_base::FnTable([
-        l0_api::sift_l0_scan as *const ::core::ffi::c_void,
-        l0_api::sift_l0_slab_flush as *const ::core::ffi::c_void,
-        l0_api::sift_l0_xlog_desc as *const ::core::ffi::c_void,
-        l0_api::sift_l0_xlog_redo as *const ::core::ffi::c_void,
-        stage::api::sift_stage_dead as *const ::core::ffi::c_void,
-        stage::api::sift_stage_delete as *const ::core::ffi::c_void,
-        stage::api::sift_stage_flush as *const ::core::ffi::c_void,
-        stage::api::sift_stage_get as *const ::core::ffi::c_void,
-        stage::flush::sift_r3_sf_layout_on_subxact as *const ::core::ffi::c_void,
-        stage::flush::sift_r3_sf_layout_on_xact_end as *const ::core::ffi::c_void,
+        l0_api::sift_l0_scan as *const (),
+        l0_api::sift_l0_slab_flush as *const (),
+        l0_api::sift_l0_xlog_desc as *const (),
+        l0_api::sift_l0_xlog_redo as *const (),
+        stage::api::sift_stage_dead as *const (),
+        stage::api::sift_stage_delete as *const (),
+        stage::api::sift_stage_flush as *const (),
+        stage::api::sift_stage_get as *const (),
+        stage::flush::sift_r3_sf_layout_on_subxact as *const (),
+        stage::flush::sift_r3_sf_layout_on_xact_end as *const (),
     ]);

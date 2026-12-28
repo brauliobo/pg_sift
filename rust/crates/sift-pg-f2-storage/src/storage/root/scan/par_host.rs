@@ -266,7 +266,7 @@ where
                         staged_dead: ptr::null_mut(),
                         nstaged: 0,
                         _pad1: 0,
-                        cdview: cdata,
+                        cdview: cdata.cast(),
                         cdview_bytes: clen,
                     };
                     let er = par_emit_rs(&mut stream, &page);
@@ -423,7 +423,7 @@ struct ParPlanAcc {
 impl PreparedScan {
     unsafe fn prepare(scan: *mut c_void) -> Result<Self, SiftError> {
         sift_pg_base::guard::host_out(Self::default(), |out, eb| unsafe {
-            f2e_parallel_prepare(scan, out, eb)
+            f2e_parallel_prepare(scan.cast(), out, eb)
         })
     }
     fn accumulator(&self, shared_si: *mut c_void, capacity: usize) -> ParPlanAcc {
@@ -552,7 +552,7 @@ impl ParPlanAcc {
             let mut items_out = ptr::null_mut();
             host_result!(f2e_parallel_spans(
                 rel,
-                self.scan_s,
+                self.scan_s.cast(),
                 self.f.cast_mut(),
                 ptr::from_ref(desc).cast_mut().cast(),
                 e.part_id as u32,
@@ -602,8 +602,8 @@ unsafe extern "C" fn collect_unit_cb(
     }
 }
 pub(super) unsafe fn par_plan_build_rs(
-    scan: *mut c_void,
-    out_raw: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
+    out_raw: *mut CSiftParPlan,
 ) -> Result<(), SiftError> {
     unsafe {
         let out = &mut *out_raw.cast::<CSiftParPlan>();
@@ -618,7 +618,7 @@ pub(super) unsafe fn par_plan_build_rs(
             cdview: ptr::null_mut(),
             cdview_bytes: 0,
         };
-        let prepared = PreparedScan::prepare(scan)?;
+        let prepared = PreparedScan::prepare(scan.cast())?;
         let PreparedScan {
             irel,
             snap,
@@ -640,7 +640,7 @@ pub(super) unsafe fn par_plan_build_rs(
         let mut shared_si = ptr::null_mut();
         let wr = host_result!(f2e_parallel_units(
             irel.cast(),
-            scan_s,
+            scan_s.cast(),
             snap,
             staged,
             ns,
@@ -675,14 +675,14 @@ pub(super) unsafe fn par_plan_build_rs(
     }
 }
 pub(super) unsafe fn par_plan_stream_rs(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     bytes: usize,
     emit: *const c_void,
     arg: *mut c_void,
     peak_out: *mut usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        let prepared = PreparedScan::prepare(scan)?;
+        let prepared = PreparedScan::prepare(scan.cast())?;
         let PreparedScan {
             irel,
             snap,
@@ -735,7 +735,7 @@ pub(super) unsafe fn par_plan_stream_rs(
                 let wanted = sift_pg_base::guard::host_out(false, |output, eb| {
                     f2e_parallel_wanted(
                         irel.cast(),
-                        scan_s,
+                        scan_s.cast(),
                         ptr::from_ref(e).cast_mut().cast(),
                         ptr::from_ref(tv).cast_mut().cast(),
                         d.map_or(ptr::null_mut(), |desc| {

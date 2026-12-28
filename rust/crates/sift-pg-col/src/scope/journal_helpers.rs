@@ -8,7 +8,7 @@ use crate::pg_prim::{sift_cpg_get_attname, sift_host_pg_mcxt_delete};
 pub(super) use crate::scope::declaration::NOTICE_ELEVEL;
 use crate::scope::declaration::read_spec;
 pub(super) use crate::track::hear::{ACCESS_EXCLUSIVE_LOCK, SHARE_ROW_EXCLUSIVE_LOCK};
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use std::format;
@@ -101,18 +101,18 @@ unsafe fn journal_tagatt(
         let iinfo = cm_rel_info(index);
         let ik0 = *(iinfo.keys);
         for &s_ptr in sift_pg_base::guard::opt_slice(specs, n) {
-            let sv0 = read_spec(s_ptr, 0);
+            let sv0 = read_spec(s_ptr.cast(), 0);
             let nj = if sv0.has_joined { 3 } else { 1 };
             for j in 0..nj {
-                let sv = read_spec(s_ptr, j);
+                let sv = read_spec(s_ptr.cast(), j);
                 if sv.schema.is_null() && fact == 0 {
                     continue;
                 }
                 let mut rc2_res = 0u64;
                 if access::sift_cm_relation_oid(
                     fact as u64,
-                    sv.schema as *mut c_void,
-                    sv.name as *mut c_void,
+                    (sv.schema as *mut u8).cast(),
+                    (sv.name as *mut u8).cast(),
                     NO_LOCK as i64,
                     true,
                     &mut rc2_res,

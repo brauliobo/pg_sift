@@ -117,7 +117,7 @@ pub unsafe fn sift_analyzer_config_with_fields(
     cfg: *mut SiftAnalyzerConfig,
 ) {
     unsafe {
-        let s = OptionsSnapshot::load(opts);
+        let s = OptionsSnapshot::load(opts.cast());
         sift_analyzer_config_set(cfg, s.case_fold, s.accent_fold, u32::from(SIFT_STEM_NONE));
         sift_analyzer_config_set_stemmer(cfg, s.stemmer);
         if (*cfg).stemmer == SIFT_STEM_TS && !s.accent_fold_set {
@@ -145,12 +145,12 @@ pub unsafe fn sift_analyzer_config_with_fields(
     }
 }
 pub unsafe extern "C" fn sift_analyzer_config_from_options(
-    opts: *const c_void,
+    opts: *const sift_abi::handles::SiftOptions,
     cfg: *mut SiftAnalyzerConfig,
 ) {
     unsafe {
-        let s = OptionsSnapshot::load(opts);
-        sift_analyzer_config_with_fields(opts, s.fields, cfg);
+        let s = OptionsSnapshot::load(opts.cast());
+        sift_analyzer_config_with_fields(opts.cast(), s.fields, cfg);
     }
 }
 pub unsafe extern "C" fn sift_analyzer_create(
@@ -170,7 +170,7 @@ pub unsafe extern "C" fn sift_analyzer_create(
         };
         check_r3(ts_st, &eb);
         let a = sift_rs_analyzer_create(cfg, utf8, ts);
-        rs_register_drop(mcxt, a.cast::<c_void>(), sift_rs_analyzer_drop);
+        rs_register_drop(mcxt, a.cast(), sift_rs_analyzer_drop);
         a
     }
 }

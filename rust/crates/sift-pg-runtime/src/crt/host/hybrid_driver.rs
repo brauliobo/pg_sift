@@ -1,5 +1,4 @@
-use super::pg;
-use super::{set_invariant, sift_par_host_pfree};
+use super::{pg, set_invariant, sift_par_host_pfree};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -140,7 +139,7 @@ unsafe extern "C" fn hybrid_build_sink(arg: *mut c_void, b_ptr: *const CSiftHybr
 struct EmitArg {
     run: *mut CSiftHybridRun,
     sink: SiftHybridSink,
-    sink_arg: *mut c_void,
+    sink_arg: *mut u8,
 }
 fn account_granule_sel(stats: &mut CSiftHybridStats, sel: &CSiftGranuleSel) {
     match sel.kind {
@@ -160,8 +159,8 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
             let b = &*b_ptr;
             let n = b.n.max(0) as usize;
             let nw = n.div_ceil(64).max(1);
-            let mut live_p: *mut c_void = ptr::null_mut();
-            let mut score_p: *mut c_void = ptr::null_mut();
+            let mut live_p = core::ptr::null_mut();
+            let mut score_p: *mut u8 = core::ptr::null_mut();
             st_try!(super::return_value(&mut live_p, |result| {
                 crate::crt::host::leaf::op::palloc((nw * 8) as u64, result, eb)
             }));
@@ -187,10 +186,10 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
                     if !b.exact_vis {
                         if let Some(bc) = r.batch_check {
                             st_try!(pg::sift_crt_pg_hybrid_batch(
-                                bc as *mut c_void,
-                                r.check_arg,
+                                (bc as *mut u8).cast(),
+                                r.check_arg.cast(),
                                 b_ptr.cast_mut().cast(),
-                                live_p,
+                                live_p.cast(),
                                 eb
                             ));
                         } else if let Some(hc) = r.heap_check {
@@ -200,8 +199,8 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
                                     let mut vis = false;
                                     st_try!(super::return_value(&mut vis, |result| {
                                         pg::sift_crt_pg_hybrid_heap(
-                                            hc as *mut c_void,
-                                            r.check_arg,
+                                            (hc as *mut u8).cast(),
+                                            r.check_arg.cast(),
                                             *b.tid.add(i),
                                             0,
                                             result,
@@ -246,8 +245,8 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
                         out.sel = &gsel;
                         r.stats.rows_emitted += u64::from(gsel.nselected);
                         st_try!(pg::sift_crt_pg_hybrid_sink(
-                            ea.sink as *mut c_void,
-                            ea.sink_arg,
+                            (ea.sink as *mut u8).cast(),
+                            ea.sink_arg.cast(),
                             (&raw const out).cast_mut().cast(),
                             eb
                         ));
@@ -258,7 +257,7 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
                 SiftStatus::Ok
             })();
             sift_par_host_pfree(live_p);
-            sift_par_host_pfree(score_p);
+            sift_par_host_pfree(score_p.cast());
             st
         });
     }
@@ -283,7 +282,7 @@ pub unsafe extern "C" fn sift_hybrid_begin(
                     eb,
                 )
             }));
-            let mut r_raw: *mut c_void = ptr::null_mut();
+            let mut r_raw: *mut u8 = core::ptr::null_mut();
             st_try!(super::return_value(&mut r_raw, |result| {
                 pg::sift_crt_pg_alloc_zero(
                     cx,
@@ -356,9 +355,9 @@ pub unsafe extern "C" fn sift_hybrid_a_bridge(
             };
             if let Some(scan_fn) = st_ref.scan_quals {
                 st_try!(pg::sift_crt_pg_hybrid_scan(
-                    scan_fn as *mut c_void,
-                    st_ref.arg,
-                    hybrid_build_sink as *mut c_void,
+                    (scan_fn as *mut u8).cast(),
+                    st_ref.arg.cast(),
+                    (hybrid_build_sink as *mut u8).cast(),
                     (&raw mut ba).cast(),
                     eb
                 ));
@@ -407,8 +406,8 @@ pub unsafe extern "C" fn sift_hybrid_a_accept(run: *mut CSiftHybridRun, key: u64
             if let Some(hc) = r.heap_check {
                 return super::return_value(out, |result| {
                     pg::sift_crt_pg_hybrid_heap(
-                        hc as *mut c_void,
-                        r.check_arg,
+                        (hc as *mut u8).cast(),
+                        r.check_arg.cast(),
                         key,
                         u64::from(need_quals),
                         result,
@@ -488,8 +487,8 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk(
                 let (mut key, mut score, mut got) = (0u64, 0.0f32, false);
                 st_try!(super::return_value(&mut got, |result| {
                     pg::sift_crt_pg_hybrid_hit(
-                        next as *mut c_void,
-                        arg,
+                        (next as *mut u8).cast(),
+                        arg.cast(),
                         (&raw mut key).cast(),
                         (&raw mut score).cast(),
                         result,
@@ -543,8 +542,8 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk_pages(
                 let mut got = false;
                 st_try!(super::return_value(&mut got, |result| {
                     pg::sift_crt_pg_hybrid_page(
-                        next as *mut c_void,
-                        arg,
+                        (next as *mut u8).cast(),
+                        arg.cast(),
                         (&raw mut blk).cast(),
                         offmask.as_mut_ptr().cast(),
                         result,
@@ -580,14 +579,14 @@ pub unsafe extern "C" fn sift_hybrid_b_emit(
             let mut ea = EmitArg {
                 run,
                 sink,
-                sink_arg,
+                sink_arg: sink_arg.cast(),
             };
             if let Some(scan_fn) = st_ref.scan_bridge {
                 return pg::sift_crt_pg_hybrid_bridge(
-                    scan_fn as *mut c_void,
-                    st_ref.arg,
+                    (scan_fn as *mut u8).cast(),
+                    st_ref.arg.cast(),
                     r.br.cast(),
-                    hybrid_emit_sink as *mut c_void,
+                    (hybrid_emit_sink as *mut u8).cast(),
                     (&raw mut ea).cast(),
                     (&raw mut r.stats).cast(),
                     eb,

@@ -63,14 +63,14 @@ pub const fn esize(t: u32) -> usize {
 #[inline]
 pub unsafe fn source_of(
     scratch: *mut u8,
-    src: *const c_void,
-    dst: *const c_void,
+    src: *const u8,
+    dst: *const u8,
     n: u16,
     from_sz: usize,
     to_sz: usize,
 ) -> *const c_void {
     if !ptr::eq(src, dst) || to_sz <= from_sz {
-        return src;
+        return src.cast();
     }
     unsafe { ptr::copy_nonoverlapping(src.cast::<u8>(), scratch, usize::from(n) * from_sz) };
     scratch.cast()
@@ -173,8 +173,8 @@ fn eval_cmp_typed<T: Copy>(
     }
 }
 unsafe fn cast_lanes<S: Copy, D: Copy>(
-    src: *const c_void,
-    dst: *mut c_void,
+    src: *const u8,
+    dst: *mut u8,
     n: usize,
     mut f: impl FnMut(S) -> D,
 ) {
@@ -252,8 +252,8 @@ pub unsafe fn exec_cmp_vec(
 pub struct ExecCastValuesArgs<'a0> {
     pub ty: u32,
     pub ty_to: u32,
-    pub src: *const c_void,
-    pub dst: *mut c_void,
+    pub src: *const u8,
+    pub dst: *mut u8,
     pub a: &'a0 CSiftVec,
     pub scale_from: i32,
     pub n_usize: usize,
@@ -276,11 +276,17 @@ pub unsafe fn exec_cast_values(
     unsafe {
         match (ty, ty_to) {
             (SVEC_I32, SVEC_I64 | SVEC_NUM64) => {
-                cast_lanes::<i32, i64>(src, dst, n_usize, i64::from)
+                cast_lanes::<i32, i64>(src.cast(), dst.cast(), n_usize, i64::from)
             }
-            (SVEC_I32, SVEC_F64) => cast_lanes::<i32, f64>(src, dst, n_usize, f64::from),
-            (SVEC_I64, SVEC_F64) => cast_lanes::<i64, f64>(src, dst, n_usize, |x| x as f64),
-            (SVEC_I32, SVEC_NUM128) => cast_lanes::<i32, i128>(src, dst, n_usize, i128::from),
+            (SVEC_I32, SVEC_F64) => {
+                cast_lanes::<i32, f64>(src.cast(), dst.cast(), n_usize, f64::from)
+            }
+            (SVEC_I64, SVEC_F64) => {
+                cast_lanes::<i64, f64>(src.cast(), dst.cast(), n_usize, |x| x as f64)
+            }
+            (SVEC_I32, SVEC_NUM128) => {
+                cast_lanes::<i32, i128>(src.cast(), dst.cast(), n_usize, i128::from)
+            }
             (SVEC_I64 | SVEC_NUM64, SVEC_NUM128) => {
                 let xs = opt_slice(src.cast::<i64>(), n_usize);
                 let ds = opt_slice_mut(dst.cast::<i128>(), n_usize);
@@ -317,7 +323,7 @@ pub unsafe fn exec_cast_values(
 }
 pub unsafe fn exec_arith_i128(
     op_code: u8,
-    dst: *mut c_void,
+    dst: *mut u8,
     a: *const c_void,
     b: *const c_void,
     bc: i128,
@@ -348,7 +354,7 @@ pub unsafe fn exec_arith_i128(
 #[derive(Debug)]
 pub struct ExecArithI32Args<'a0> {
     pub op: u8,
-    pub dst: *mut c_void,
+    pub dst: *mut u8,
     pub a: *const c_void,
     pub b: *const c_void,
     pub c: i32,
@@ -391,7 +397,7 @@ pub struct ExecArithI64Args<'a0> {
 }
 pub unsafe fn exec_arith_i64(
     op: u8,
-    dst: *mut c_void,
+    dst: *mut u8,
     a: *const c_void,
     b: *const c_void,
     c: i64,
@@ -414,7 +420,7 @@ pub unsafe fn exec_arith_i64(
 #[derive(Debug)]
 pub struct ExecArithF64Args<'a0> {
     pub op: u8,
-    pub dst: *mut c_void,
+    pub dst: *mut u8,
     pub a: *const c_void,
     pub b: *const c_void,
     pub c: f64,

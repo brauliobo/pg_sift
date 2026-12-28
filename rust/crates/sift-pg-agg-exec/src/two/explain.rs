@@ -10,10 +10,8 @@ use sift_host::SiftError;
 pub(super) unsafe fn arm_state<'a>(
     arm: *mut c_void,
 ) -> Result<Option<&'a crate::abi::state::CSiftAggStateTail>, SiftError> {
-    unsafe {
-        let state = find_arm_agg_st(arm)?;
-        Ok((!state.is_null()).then(|| &*agg_state_tail(state)))
-    }
+    let state = unsafe { find_arm_agg_st(arm.cast())? };
+    Ok((!state.is_null()).then(|| unsafe { &*agg_state_tail(state.cast()) }))
 }
 pub(super) unsafe fn explain_aggregate(
     explain: *mut sift_abi::PgExplainState,

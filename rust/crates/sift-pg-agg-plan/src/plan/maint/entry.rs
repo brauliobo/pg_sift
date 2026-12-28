@@ -19,10 +19,10 @@ use sift_pg_base::zero::FromZeros;
 #[repr(C, align(8))]
 struct MaintenanceErrorContext([u8; 256]);
 /* ---- Maintenance orchestration entrypoints ---- */
-pub unsafe fn sift_mops_of(index: *mut sift_abi::HostRel) -> *const c_void {
+pub unsafe fn sift_mops_of(index: *mut sift_abi::HostRel) -> *const core::ffi::c_void {
     let mut ops = ptr::null();
     unsafe { pg_result(index, || sift_rs_mops_of(index, &mut ops)) };
-    ops
+    ops.cast()
 }
 pub unsafe extern "C" fn sift_maint_inputs(
     index: *mut sift_abi::HostRel,

@@ -10,8 +10,9 @@ use crate::csys::store_qual::{
     CTableColInfo, sift_rs_store_table_operand_exact, sift_rs_store_table_qual,
 };
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_abi::handles::{ArrayType, SiftStoreSchema};
 use sift_abi::{HostMemCtx, PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
@@ -25,7 +26,7 @@ pub(crate) fn sift_store_host_relid_relam(relid: u32) -> u32 {
 pub(crate) unsafe fn sift_store_host_mcxt_alloc(
     cx: *mut HostMemCtx,
     bytes: usize,
-    out: &mut *mut c_void,
+    out: &mut *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -48,7 +49,7 @@ pub(crate) unsafe fn sift_store_host_raise_no_owner(
     unsafe {
         let lbl = cstr_or_empty(
             (crate::crt::host::leaf::q_rt::rel_kind_and_name(i64::from(relid) | (2i64 << 32))
-                as usize as *mut c_void)
+                as usize as *mut u8)
                 .cast(),
         );
         let msg = format!("relation {lbl} is no longer stored by a format of pg_sift");
@@ -73,7 +74,7 @@ pub(crate) unsafe fn sift_store_host_call_owns_rel(
     unsafe {
         crate::crt::host::return_value(out, |result| {
             pg::sift_crt_pg_index_predicate(
-                f as *mut c_void,
+                (f as *mut u8).cast(),
                 u64::from(relid),
                 u64::from(is_table),
                 result,
@@ -84,11 +85,11 @@ pub(crate) unsafe fn sift_store_host_call_owns_rel(
 }
 #[inline]
 pub(crate) unsafe fn sift_qual_host_col_info(
-    schema: *const c_void,
+    schema: *const sift_abi::handles::SiftColSchema,
     attno: i16,
     out: *mut CTableColInfo,
 ) {
-    unsafe { q_sql::qual_col_info(schema, out.cast(), i64::from(attno)) };
+    unsafe { q_sql::qual_col_info(schema.cast(), out.cast(), i64::from(attno)) };
 }
 pub(crate) unsafe fn sift_qual_host_node_expr_type(
     node: *const PgNode,
@@ -204,7 +205,7 @@ pub(crate) unsafe fn sift_qual_host_copy_opexpr(
             *out_l = result_p1;
             *out_r = result_p2;
             *out_opno = result_u0 as u32;
-            *out_nargs = result_i0 as i32;
+            *out_nargs = result_i0 as c_int;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -230,7 +231,7 @@ pub(crate) unsafe fn sift_qual_host_opexpr_opno(q: *const PgNode) -> u32 {
 #[inline]
 pub(crate) fn sift_qual_host_op_strategy(opno: u32, opfamily: u32) -> c_int {
     let packed = (i64::from(opno) << 32) | i64::from(opfamily);
-    q_sql::qual_op_strat(packed) as i32
+    q_sql::qual_op_strat(packed) as c_int
 }
 #[inline]
 pub(crate) unsafe fn sift_qual_host_opexpr_strip_lhs(q: *mut PgNode, l: *mut PgNode) {
@@ -299,7 +300,7 @@ pub(crate) unsafe fn sift_qual_host_deconstruct_datum_array(
         Ok((result_p0, result_p1, result_i0)) => {
             *out_el = result_p0.cast();
             *out_nl = result_p1.cast();
-            *out_n = result_i0 as i32;
+            *out_n = result_i0 as c_int;
 
             SiftStatus::Ok
         }
@@ -321,7 +322,7 @@ pub(crate) unsafe fn sift_qual_host_nulltest_inspect(
     argisrow_out: &mut bool,
     arg_out: &mut *mut PgNode,
 ) {
-    let mut arg: *mut c_void = ptr::null_mut();
+    let mut arg: *mut u8 = core::ptr::null_mut();
     let isrow = unsafe { pg::sift_crt_pg_null_test(nt, (&raw mut arg).cast()) != 0 };
     *argisrow_out = isrow;
     *arg_out = arg.cast();
@@ -459,7 +460,7 @@ pub unsafe extern "C" fn sift_store_order_ops(relid: u32, is_table: bool) -> *co
 pub unsafe extern "C" fn sift_store_caps_intersect(
     a: *const CStoreOps,
     b: *const CStoreOps,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> *const CStoreOps {
     unsafe {
         pg_global::call_out(ptr::null(), |out, eb| {
@@ -491,7 +492,7 @@ pub unsafe extern "C" fn sift_store_commute_opexpr(
     }
 }
 pub unsafe extern "C" fn sift_store_deconstruct_array(
-    arr: *mut c_void,
+    arr: *mut ArrayType,
     elemtype: u32,
     el: *mut *mut usize,
     nl: *mut *mut bool,
@@ -502,7 +503,7 @@ pub unsafe extern "C" fn sift_store_deconstruct_array(
             match crate::crt::host::outputs(|(result_p0, result_p1, result_i0)| {
                 crate::crt::host::leaf::op_sql::qual_deconstruct_arr(
                     crate::crt::host::leaf::op_sql::QualDeconstructArrArgs {
-                        a_p0: arr,
+                        a_p0: arr.cast(),
                         a_u0: 0,
                         a_u1: u64::from(elemtype),
                         a_i0: 1,
@@ -516,7 +517,7 @@ pub unsafe extern "C" fn sift_store_deconstruct_array(
                 Ok((result_p0, result_p1, result_i0)) => {
                     *el = result_p0.cast();
                     *nl = result_p1.cast();
-                    *n = result_i0 as i32;
+                    *n = result_i0 as c_int;
                     SiftStatus::Ok
                 }
                 Err(st) => st,
@@ -532,12 +533,12 @@ pub unsafe extern "C" fn sift_store_bool_qual(clause: *mut PgNode) -> *mut PgNod
     }
 }
 pub unsafe extern "C" fn sift_store_table_qual(
-    t: *const c_void,
+    t: *const SiftStoreSchema,
     clause: *mut PgNode,
 ) -> *mut PgNode {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
-            sift_rs_store_table_qual(t, clause, out, eb)
+            sift_rs_store_table_qual(t.cast(), clause, out, eb)
         })
     }
 }

@@ -13,6 +13,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::fmt::Write as _;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
+use sift_abi::handles::{SiftSpool, SiftSpoolArena};
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 use sift_col_am::spool::{
     SPOOL_BLOCK_BYTES, SeekAction, cpu_parse_level, plan_local_write, plan_shared_write_step,
@@ -42,22 +43,22 @@ pub struct CSiftSpool {
     resident_blocks: usize,
     pos: u64,
     sref: CSiftSpoolRef,
-    arena: *mut c_void,
+    arena: *mut SiftSpoolArena,
     pool: *mut CSiftSpoolPool,
-    fs: *mut c_void,
+    fs: *mut sift_abi::handles::FileSet,
     owned: bool,
     name: *mut c_char,
     block: usize,
 }
 #[inline]
-unsafe fn arena_tail<'a>(arena: *mut c_void) -> &'a mut SpoolArenaTail {
+unsafe fn arena_tail<'a>(arena: *mut SiftSpoolArena) -> &'a mut SpoolArenaTail {
     unsafe {
         let off = sift_util_spool_arena_next_off();
         &mut *arena.byte_add(off).cast::<SpoolArenaTail>()
     }
 }
 #[inline]
-unsafe fn arena_block_next_ptr(arena: *mut c_void, block: usize) -> *mut usize {
+unsafe fn arena_block_next_ptr(arena: *mut SiftSpoolArena, block: usize) -> *mut usize {
     unsafe {
         let data_off = sift_util_spool_arena_data_off();
         let byte_off = data_off + (block - 1) * SPOOL_BLOCK_BYTES;
@@ -65,10 +66,10 @@ unsafe fn arena_block_next_ptr(arena: *mut c_void, block: usize) -> *mut usize {
     }
 }
 #[inline]
-unsafe fn arena_block_data_ptr(arena: *mut c_void, block: usize) -> *mut u8 {
+unsafe fn arena_block_data_ptr(arena: *mut SiftSpoolArena, block: usize) -> *mut u8 {
     unsafe { arena_block_next_ptr(arena, block).add(1).cast::<u8>() }
 }
-unsafe fn arena_release(arena: *mut c_void, first: usize) {
+unsafe fn arena_release(arena: *mut SiftSpoolArena, first: usize) {
     let (mut last, mut n) = (first, 1u64);
     unsafe {
         loop {
@@ -90,7 +91,7 @@ unsafe fn arena_release(arena: *mut c_void, first: usize) {
         sift_util_spool_spin_release(arena);
     }
 }
-unsafe fn arena_take(arena: *mut c_void) -> usize {
+unsafe fn arena_take(arena: *mut SiftSpoolArena) -> usize {
     unsafe {
         sift_util_spool_spin_acquire(arena);
         let tail = arena_tail(arena);
@@ -154,22 +155,20 @@ fn raise_on_err(f: impl FnOnce(&mut SiftErrBuf) -> Result<(), SiftStatus>) {
         raise_pair(st, &eb);
     }
 }
-pub unsafe fn spool_rewind_try(sp: *mut c_void, eb: &mut SiftErrBuf) -> Result<(), SiftStatus> {
-    unsafe {
-        let sp = &mut *sp.cast::<CSiftSpool>();
-        sp.pos = 0;
-        sp.block = sp.sref.first;
-        if !sp.file.is_null() {
-            let st = sift_host_buffile_seek(sp.file, 0, 0, SEEK_SET, eb);
-            if !st.is_ok() {
-                return Err(fail_invariant(eb, "sift: could not rewind a spool"));
-            }
+pub unsafe fn spool_rewind_try(sp: *mut CSiftSpool, eb: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+    let sp = unsafe { &mut *sp.cast::<CSiftSpool>() };
+    sp.pos = 0;
+    sp.block = sp.sref.first;
+    if !sp.file.is_null() {
+        let st = unsafe { sift_host_buffile_seek(sp.file, 0, 0, SEEK_SET, eb) };
+        if !st.is_ok() {
+            return Err(fail_invariant(eb, "sift: could not rewind a spool"));
         }
-        Ok(())
     }
+    Ok(())
 }
 pub unsafe fn spool_read_try(
-    sp: *mut c_void,
+    sp: *mut CSiftSpool,
     dst: *mut u8,
     len: usize,
     eb: &mut SiftErrBuf,
@@ -228,43 +227,48 @@ pub unsafe fn spool_read_try(
 pub extern "C" fn sift_spool_arena_size(budget: usize) -> usize {
     spool_arena_size(unsafe { sift_util_spool_arena_data_off() }, budget)
 }
-pub unsafe extern "C" fn sift_spool_arena_init(arena: *mut c_void, budget: usize) {
+pub unsafe extern "C" fn sift_spool_arena_init(arena: *mut SiftSpoolArena, budget: usize) {
     unsafe {
-        sift_util_spool_spin_init(arena);
-        let tail = arena_tail(arena);
+        sift_util_spool_spin_init(arena.cast());
+        let tail = arena_tail(arena.cast());
         tail.next = 0;
         tail.free = 0;
         tail.live.store(0, Ordering::Relaxed);
         tail.nblocks = budget / SPOOL_BLOCK_BYTES;
     }
 }
-pub unsafe extern "C" fn sift_spool_arena_used(arena: *mut c_void) -> usize {
-    unsafe { arena_tail(arena).live.load(Ordering::Acquire) as usize }
+pub unsafe extern "C" fn sift_spool_arena_used(arena: *mut SiftSpoolArena) -> usize {
+    unsafe { arena_tail(arena.cast()).live.load(Ordering::Acquire) as usize }
 }
-pub unsafe fn sift_spool_arena_free(arena: *mut c_void) -> usize {
-    unsafe { spool_arena_free(arena_tail(arena).nblocks, sift_spool_arena_used(arena)) }
+pub unsafe fn sift_spool_arena_free(arena: *mut SiftSpoolArena) -> usize {
+    unsafe {
+        spool_arena_free(
+            arena_tail(arena).nblocks,
+            sift_spool_arena_used(arena.cast()),
+        )
+    }
 }
 pub fn sift_spool_resident(sref: CSiftSpoolRef) -> usize {
     spool_resident_bytes(sref.mem)
 }
-pub unsafe fn sift_spool_limit_resident(sp: *mut c_void, bytes: usize) {
+pub unsafe fn sift_spool_limit_resident(sp: *mut CSiftSpool, bytes: usize) {
     unsafe { (*sp.cast::<CSiftSpool>()).resident_blocks = spool_limit_resident_blocks(bytes) };
 }
-pub unsafe extern "C" fn sift_spool_len(sp: *const c_void) -> u64 {
+pub unsafe extern "C" fn sift_spool_len(sp: *const SiftSpool) -> u64 {
     unsafe { (*sp.cast::<CSiftSpool>()).sref.len }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_spool_temp_bytes(sp: *const c_void) -> u64 {
+pub unsafe extern "C" fn sift_spool_temp_bytes(sp: *const SiftSpool) -> u64 {
     unsafe {
         let s = &*sp.cast::<CSiftSpool>();
         s.sref.len - s.sref.mem
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_spool_spilled(sp: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_spool_spilled(sp: *const SiftSpool) -> bool {
     unsafe { !(*sp.cast::<CSiftSpool>()).file.is_null() }
 }
-pub unsafe extern "C" fn sift_spool_budget(budget: usize) -> *mut c_void {
+pub unsafe extern "C" fn sift_spool_budget(budget: usize) -> *mut SiftSpool {
     unsafe {
         let mut eb = SiftErrBuf::default();
         let raw = sift_host_alloc(
@@ -283,13 +287,15 @@ pub unsafe extern "C" fn sift_spool_budget(budget: usize) -> *mut c_void {
         let sp = raw.cast::<CSiftSpool>();
         (*sp).mcxt = sift_util_current_mcxt();
         (*sp).max = budget.min(MAX_ALLOC_SIZE);
-        raw
+        raw.cast()
     }
 }
 pub unsafe extern "C" fn sift_spool_begin() -> *mut c_void {
-    unsafe { sift_spool_budget(sift_host_mem_budget_bytes(BUDGET_MAINT_MEM, 1, 1) / SPOOL_SHARES) }
+    unsafe {
+        sift_spool_budget(sift_host_mem_budget_bytes(BUDGET_MAINT_MEM, 1, 1) / SPOOL_SHARES).cast()
+    }
 }
-pub unsafe extern "C" fn sift_spool_pool(pool: *mut CSiftSpoolPool) -> *mut c_void {
+pub unsafe extern "C" fn sift_spool_pool(pool: *mut CSiftSpoolPool) -> *mut SiftSpool {
     unsafe {
         let raw = sift_spool_budget((*pool).budget);
         (*raw.cast::<CSiftSpool>()).pool = pool;
@@ -297,14 +303,14 @@ pub unsafe extern "C" fn sift_spool_pool(pool: *mut CSiftSpoolPool) -> *mut c_vo
     }
 }
 pub unsafe extern "C" fn sift_spool_shared(
-    arena: *mut c_void,
-    fs: *mut c_void,
+    arena: *mut SiftSpoolArena,
+    fs: *mut sift_abi::handles::FileSet,
     name: *const c_char,
-) -> *mut c_void {
+) -> *mut SiftSpool {
     unsafe {
         let raw = sift_spool_budget(0);
         let sp = raw.cast::<CSiftSpool>();
-        (*sp).arena = arena;
+        (*sp).arena = arena.cast();
         (*sp).resident_blocks = usize::MAX;
         (*sp).fs = fs;
         (*sp).owned = true;
@@ -330,15 +336,15 @@ pub unsafe extern "C" fn sift_spool_shared(
     }
 }
 pub unsafe extern "C" fn sift_spool_open(
-    arena: *mut c_void,
-    fs: *mut c_void,
+    arena: *mut SiftSpoolArena,
+    fs: *mut sift_abi::handles::FileSet,
     name: *const c_char,
     sref: CSiftSpoolRef,
-) -> *mut c_void {
+) -> *mut SiftSpool {
     unsafe {
         let raw = sift_spool_budget(0);
         let sp = raw.cast::<CSiftSpool>();
-        (*sp).arena = arena;
+        (*sp).arena = arena.cast();
         (*sp).sref = sref;
         (*sp).block = sref.first;
         if sref.mem < sref.len {
@@ -353,7 +359,7 @@ pub unsafe extern "C" fn sift_spool_open(
         raw
     }
 }
-pub unsafe fn sift_spool_export(sp: *mut c_void) -> CSiftSpoolRef {
+pub unsafe fn sift_spool_export(sp: *mut sift_abi::handles::SiftAggSpec) -> CSiftSpoolRef {
     let sp_t = sp.cast::<CSiftSpool>();
     unsafe {
         let sref = (*sp_t).sref;
@@ -365,13 +371,13 @@ pub unsafe fn sift_spool_export(sp: *mut c_void) -> CSiftSpoolRef {
             }
         }
         (*sp_t).owned = false;
-        sift_spool_close(sp);
+        sift_spool_close(sp.cast());
         sref
     }
 }
 pub unsafe extern "C" fn sift_spool_delete(
-    arena: *mut c_void,
-    fs: *mut c_void,
+    arena: *mut SiftSpoolArena,
+    fs: *mut sift_abi::handles::FileSet,
     name: *const c_char,
     sref: CSiftSpoolRef,
 ) {
@@ -384,11 +390,11 @@ pub unsafe extern "C" fn sift_spool_delete(
             }
         }
         if sref.first != 0 {
-            arena_release(arena, sref.first);
+            arena_release(arena.cast(), sref.first);
         }
     }
 }
-pub unsafe extern "C" fn sift_spool_write(sp: *mut c_void, data: *const c_void, len: usize) {
+pub unsafe extern "C" fn sift_spool_write(sp: *mut SiftSpool, data: *const u8, len: usize) {
     unsafe {
         if len == 0 {
             return;
@@ -457,13 +463,13 @@ pub unsafe extern "C" fn sift_spool_write(sp: *mut c_void, data: *const c_void, 
         sp.sref.len += len as u64;
     }
 }
-pub unsafe extern "C" fn sift_spool_rewind(sp: *mut c_void) {
-    unsafe { raise_on_err(|eb| spool_rewind_try(sp, eb)) };
+pub unsafe extern "C" fn sift_spool_rewind(sp: *mut SiftSpool) {
+    unsafe { raise_on_err(|eb| spool_rewind_try(sp.cast(), eb)) };
 }
-pub unsafe extern "C" fn sift_spool_read(sp: *mut c_void, dst: *mut c_void, len: usize) {
-    unsafe { raise_on_err(|eb| spool_read_try(sp, dst.cast::<u8>(), len, eb)) };
+pub unsafe extern "C" fn sift_spool_read(sp: *mut SiftSpool, dst: *mut u8, len: usize) {
+    unsafe { raise_on_err(|eb| spool_read_try(sp.cast(), dst.cast::<u8>(), len, eb)) };
 }
-pub unsafe fn sift_spool_seek(sp: *mut c_void, pos: u64) {
+pub unsafe fn sift_spool_seek(sp: *mut CSiftSpool, pos: u64) {
     unsafe {
         let s = &mut *sp.cast::<CSiftSpool>();
         match plan_spool_seek(pos, s.pos, s.sref.len, s.sref.mem, !s.file.is_null()) {
@@ -494,7 +500,7 @@ pub unsafe fn sift_spool_seek(sp: *mut c_void, pos: u64) {
         }
     }
 }
-pub unsafe extern "C" fn sift_spool_close(sp: *mut c_void) {
+pub unsafe extern "C" fn sift_spool_close(sp: *mut SiftSpool) {
     let sp_t = sp.cast::<CSiftSpool>();
     unsafe {
         if (*sp_t).owned && (*sp_t).sref.first != 0 {

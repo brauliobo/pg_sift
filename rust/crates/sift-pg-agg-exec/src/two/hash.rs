@@ -4,13 +4,14 @@ pub use crate::spill::set::sift_spill_nparts;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::handles::SiftSpillSet;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub const TWO_HASH_MAX_LEVEL: u32 = 4;
 pub use crate::consts::SIFT_SPILL_MIN_PARTS;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct HashRow {
-    pub tuple: *mut c_void,
+    pub tuple: *mut sift_abi::handles::MinimalTupleData,
     pub hash: u64,
     pub matched: bool,
     pub next: i64,
@@ -33,7 +34,7 @@ pub struct CTwoHash {
     pub allow_spill: bool,
     pub unique_keys: bool,
     pub has_match: bool,
-    pub slot: *mut c_void,
+    pub slot: *mut sift_abi::HostSlot,
     pub row: *mut HashRow,
     pub nrows: i64,
     pub bytes: usize,
@@ -69,19 +70,19 @@ pub use crate::leaf::{
     sift_r3_th_spill_row, sift_r3_th_store_slot,
 };
 #[inline]
-pub unsafe fn sift_spill_nparts_of(sp: *const c_void) -> u32 {
+pub unsafe fn sift_spill_nparts_of(sp: *const sift_abi::handles::SiftAggSpec) -> u32 {
     unsafe { crate::abi::handles::sift_spill_nparts_of(sp.cast()) }
 }
 #[inline]
-pub unsafe fn sift_spill_part_records(sp: *const c_void, p: u32) -> u64 {
+pub unsafe fn sift_spill_part_records(sp: *const sift_abi::handles::SiftAggSpec, p: u32) -> u64 {
     unsafe { crate::abi::handles::sift_spill_part_records(sp.cast(), p) }
 }
 #[inline]
-pub unsafe fn sift_spill_part_bytes(sp: *const c_void, p: u32) -> u64 {
+pub unsafe fn sift_spill_part_bytes(sp: *const sift_abi::handles::SiftAggSpec, p: u32) -> u64 {
     unsafe { crate::abi::handles::sift_spill_part_bytes(sp.cast(), p) }
 }
 #[inline]
-pub unsafe fn sift_spill_free(sp: *mut c_void) {
+pub unsafe fn sift_spill_free(sp: *mut SiftSpillSet) {
     unsafe { crate::abi::handles::sift_spill_free(sp.cast()) };
 }
 #[inline]
@@ -123,7 +124,7 @@ pub unsafe fn build_buckets(h: &mut CTwoHash, err: &mut SiftErrBuf) -> SiftStatu
 unsafe fn spill_begin(
     h: &mut CTwoHash,
     budget: u64,
-    ps: *const c_void,
+    ps: *const sift_abi::handles::PlanState,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -136,7 +137,12 @@ unsafe fn spill_begin(
         let expect = ((h.bytes as u64) * 2)
             .max((plan_rows * (row_bytes as f64)).min((u64::MAX / 2) as f64) as u64);
         h.nparts = two_spill_nparts(expect, budget);
-        crate::try_status!(sift_r3_th_spill_create(h.cx, h.nparts, &mut h.spill, err));
+        crate::try_status!(sift_r3_th_spill_create(
+            h.cx,
+            h.nparts,
+            &mut *(&raw mut h.spill).cast(),
+            err
+        ));
         for i in 0..h.nrows {
             crate::try_status!(sift_r3_th_spill_row(h, h.row.add(i as usize), err));
         }
@@ -148,8 +154,8 @@ unsafe fn spill_begin(
     SiftStatus::Ok
 }
 pub unsafe fn sift_rs_two_hash_new(
-    dim: *mut c_void,
-    ps: *mut c_void,
+    dim: *mut sift_abi::PgList,
+    ps: *mut sift_abi::handles::PlanState,
     econtext: *mut sift_abi::PgExprContext,
     cx: *mut HostMemCtx,
     allow_spill: bool,
@@ -164,7 +170,14 @@ pub unsafe fn sift_rs_two_hash_new(
         let h = &mut *h_ptr;
         h.allow_spill = allow_spill;
         h.cx = cx;
-        crate::try_status!(sift_r3_th_init_pg(dim, ps, econtext, cx, h_ptr, err));
+        crate::try_status!(sift_r3_th_init_pg(
+            dim.cast(),
+            ps.cast(),
+            econtext,
+            cx,
+            h_ptr,
+            err
+        ));
         let mut cap = 64i64;
         let rows = alloc_pg_bytes(
             h.rows_cx,
@@ -180,7 +193,7 @@ pub unsafe fn sift_rs_two_hash_new(
         let budget = h.budget;
         loop {
             let mut slot = ptr::null_mut();
-            crate::try_status!(sift_r3_th_exec_proc_node(ps, &mut slot, err));
+            crate::try_status!(sift_r3_th_exec_proc_node(ps.cast(), &mut slot, err));
             if slot.is_null() {
                 break;
             }
@@ -217,7 +230,7 @@ pub unsafe fn sift_rs_two_hash_new(
                 && h.spill.is_null()
                 && (h.bytes as u64) + (row_bytes as u64) + (grow as u64) > budget
             {
-                let st = spill_begin(h, budget, ps, err);
+                let st = spill_begin(h, budget, ps.cast(), err);
                 if !st.is_ok() {
                     sift_r3_th_finish_eval(h_ptr);
                     return st;
@@ -225,7 +238,7 @@ pub unsafe fn sift_rs_two_hash_new(
             }
             if !h.spill.is_null() {
                 let tmp_row = HashRow {
-                    tuple: tmp_tup,
+                    tuple: tmp_tup.cast(),
                     hash,
                     matched: false,
                     next: -1,
@@ -270,13 +283,18 @@ pub unsafe fn sift_rs_two_hash_new(
 }
 pub unsafe fn sift_rs_two_hash_probe(
     h_ptr: *mut CTwoHash,
-    cell: *mut c_void,
+    cell: *mut sift_abi::HostSlot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let h = &mut *h_ptr;
         let mut can_match = false;
-        crate::try_status!(sift_r3_th_probe_eval(h_ptr, cell, &mut can_match, err));
+        crate::try_status!(sift_r3_th_probe_eval(
+            h_ptr,
+            cell.cast(),
+            &mut can_match,
+            err
+        ));
         h.at = if h.nrows == 0 || !can_match {
             -1
         } else {
@@ -287,7 +305,7 @@ pub unsafe fn sift_rs_two_hash_probe(
 }
 pub unsafe fn sift_rs_two_hash_next(
     h_ptr: *mut CTwoHash,
-    slot_out: *mut *mut c_void,
+    slot_out: *mut *mut sift_abi::HostSlot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -302,12 +320,17 @@ pub unsafe fn sift_rs_two_hash_next(
                 continue;
             }
             let mut matched = false;
-            crate::try_status!(sift_r3_th_eval_match(h_ptr, (*r).tuple, &mut matched, err));
+            crate::try_status!(sift_r3_th_eval_match(
+                h_ptr,
+                (*r).tuple.cast(),
+                &mut matched,
+                err
+            ));
             if !matched {
                 continue;
             }
             (*r).matched = true;
-            *slot_out = h.slot;
+            *slot_out = h.slot.cast();
             return SiftStatus::Ok;
         }
         *slot_out = ptr::null_mut();
@@ -337,7 +360,12 @@ pub unsafe fn sift_rs_two_hash_collect(
             }
             if h.has_match {
                 let mut matched = false;
-                crate::try_status!(sift_r3_th_eval_match(h_ptr, (*r).tuple, &mut matched, err));
+                crate::try_status!(sift_r3_th_eval_match(
+                    h_ptr,
+                    (*r).tuple.cast(),
+                    &mut matched,
+                    err
+                ));
                 if !matched {
                     continue;
                 }
@@ -395,21 +423,21 @@ pub unsafe fn sift_two_hash_collid(h: *const CTwoHash, k: i32) -> u32 {
 pub unsafe fn sift_two_hash_mark_matched(h: *mut CTwoHash, idx: i64) {
     unsafe { (*(*h).row.add(idx as usize)).matched = true };
 }
-pub unsafe fn sift_two_hash_slot_at(h: *mut CTwoHash, row: i64) -> *mut c_void {
+pub unsafe fn sift_two_hash_slot_at(h: *mut CTwoHash, row: i64) -> *mut sift_abi::HostSlot {
     unsafe {
         let r = (*h).row.add(row as usize);
         (*r).matched = true;
-        sift_r3_th_store_slot(h, (*r).tuple)
+        sift_r3_th_store_slot(h, (*r).tuple.cast()).cast()
     }
 }
-pub unsafe fn sift_two_hash_unmatched(h_ptr: *mut CTwoHash) -> *mut c_void {
+pub unsafe fn sift_two_hash_unmatched(h_ptr: *mut CTwoHash) -> *mut sift_abi::HostSlot {
     unsafe {
         let h = &mut *h_ptr;
         h.at += 1;
         while h.at < h.nrows {
             let r = h.row.add(h.at as usize);
             if !(*r).matched {
-                return sift_r3_th_store_slot(h_ptr, (*r).tuple);
+                return sift_r3_th_store_slot(h_ptr, (*r).tuple.cast()).cast();
             }
             h.at += 1;
         }
@@ -419,27 +447,28 @@ pub unsafe fn sift_two_hash_unmatched(h_ptr: *mut CTwoHash) -> *mut c_void {
 pub unsafe fn sift_two_hash_row_at(
     h: *mut CTwoHash,
     idx: i64,
-    keys_out: &mut *const u64,
-    nulls_out: &mut *const bool,
-) -> *mut c_void {
+    keys_out: *mut *const u64,
+    nulls_out: *mut *const bool,
+) -> *mut sift_abi::HostSlot {
     unsafe {
         let r = &*(*h).row.add(idx as usize);
-
-        *keys_out = r.key;
-
-        *nulls_out = r.isnull;
-
-        sift_r3_th_store_slot(h, r.tuple)
+        if !keys_out.is_null() {
+            *keys_out = r.key;
+        }
+        if !nulls_out.is_null() {
+            *nulls_out = r.isnull;
+        }
+        sift_r3_th_store_slot(h, r.tuple.cast()).cast()
     }
 }
 pub unsafe fn sift_two_hash_close(h_ptr: *mut CTwoHash) {
     unsafe {
         let h = &mut *h_ptr;
         if !h.spill.is_null() {
-            sift_spill_free(h.spill);
+            sift_spill_free(h.spill.cast());
         }
         if !h.cell_spill.is_null() {
-            sift_spill_free(h.cell_spill);
+            sift_spill_free(h.cell_spill.cast());
         }
         if !h.buf.is_null() {
             sift_host_free(h.buf);

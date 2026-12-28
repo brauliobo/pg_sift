@@ -75,10 +75,10 @@ pg_function!(opfamily(datatype: u64, am: u64) -> u64 =>
 pg_function!(op_strategy(oid: u64, family: u64) -> i64 =>
     i64::from(get_op_opfamily_strategy(oid as u32, family as u32)));
 pg_function!(selectivity(root: *mut sift_abi::HostPlannerInfo, clauses: *mut sift_abi::PgList, relid: u64) -> f64 =>
-    clauselist_selectivity(root, clauses, relid as i32, pg_layout().join_inner, ptr::null_mut()));
+    clauselist_selectivity(root, clauses, relid as c_int, pg_layout().join_inner, ptr::null_mut()));
 pg_function!(array_length(root: *mut sift_abi::HostPlannerInfo, expr: *mut sift_abi::PgNode) -> f64 => estimate_array_length(root, expr));
 pg_function!(promotable(clause: *mut sift_abi::PgNode, rel: *mut sift_abi::HostRelOptInfo) -> bool =>
-    restriction_is_securely_promotable(clause, rel));
+    restriction_is_securely_promotable(clause.cast(), rel));
 pg_function!(safe serves(index: u64, oid: u64) -> bool =>
     crate::index_access::funcs::sift_index_serves(index as u32, oid as u32));
 pg_function!(has_vars(node: *mut sift_abi::PgNode) -> bool => contain_var_clause(node) || contain_volatile_functions(node));
@@ -123,23 +123,32 @@ pub(super) fn estimate_src(
         let is_arr = pg_try(|| unsafe { get_element_type(exprType(arg)) != 0 })?;
         if is_arr {
             let cnt = pg_try(|| unsafe {
-                let arr = pg_detoast_datum_packed(val as *mut c_void);
+                let arr = pg_detoast_datum_packed((val as *mut u8).cast());
                 let mut el = ptr::null_mut();
                 let mut nl = ptr::null_mut();
                 let mut n: c_int = 0;
-                deconstruct_array(arr, 25, -1, false, b'i' as c_char, &mut el, &mut nl, &mut n);
+                deconstruct_array(
+                    arr.cast(),
+                    25,
+                    -1,
+                    false,
+                    b'i' as c_char,
+                    &mut el,
+                    &mut nl,
+                    &mut n,
+                );
                 let texts =
                     palloc0((n.max(1) as usize) * size_of::<*mut c_void>()).cast::<*mut c_void>();
                 let mut nt: c_int = 0;
                 for j in 0..(n.max(0) as usize) {
                     if !*nl.add(j) {
                         *texts.add(nt as usize) =
-                            pg_detoast_datum_packed((*el.add(j)) as *mut c_void);
+                            pg_detoast_datum_packed(((*el.add(j)) as *mut u8).cast());
                         nt += 1;
                     }
                 }
                 *srcs.add(i) = CSiftQuerySrc {
-                    texts,
+                    texts: texts.cast(),
                     ntexts: nt,
                     any: true,
                 };
@@ -152,9 +161,9 @@ pub(super) fn estimate_src(
         } else {
             pg_try(|| unsafe {
                 let texts = palloc0(size_of::<*mut c_void>()).cast::<*mut c_void>();
-                *texts = pg_detoast_datum_packed(val as *mut c_void);
+                *texts = pg_detoast_datum_packed((val as *mut u8).cast());
                 *srcs.add(i) = CSiftQuerySrc {
-                    texts,
+                    texts: texts.cast(),
                     ntexts: 1,
                     any: false,
                 };
@@ -167,7 +176,7 @@ pub(super) fn estimate_src(
             let mut est = CSiftEstimate::default();
             let (mut rc, mut sc) = (0.0f64, 0.0f64);
             let idx = index_open(idx_oid, ACCESS_SHARE_LOCK);
-            sift_estimate_cached_src(idx, srcs, nq as i32, &mut est);
+            sift_estimate_cached_src(idx, srcs, nq as c_int, &mut est);
             index_close(idx, ACCESS_SHARE_LOCK);
             get_tablespace_page_costs(spc_oid, &mut rc, &mut sc);
             result.seq_cost = (sc * 1e6) as u64;
@@ -215,7 +224,7 @@ pub(super) fn corpus_stats(oid: u64) -> Result<CorpusStats, SiftError> {
     })
 }
 pub(super) fn divisor(workers: i64) -> Result<f64, SiftError> {
-    pg_try(|| crate::bm25::sift_par_divisor(workers as i32))
+    pg_try(|| crate::bm25::sift_par_divisor(workers as c_int))
 }
 pub(super) fn add_plan(
     rel: *mut sift_abi::HostRelOptInfo,
@@ -224,7 +233,7 @@ pub(super) fn add_plan(
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         if partial {
-            add_partial_path(rel, path);
+            add_partial_path(rel, path.cast());
         } else {
             add_path(rel.cast(), path.cast());
         }
@@ -232,7 +241,7 @@ pub(super) fn add_plan(
 }
 pg_function!(groups(root: *mut sift_abi::HostPlannerInfo, exprs: *mut sift_abi::PgList, rows: f64) -> f64 =>
     clamp_row_est(estimate_num_groups(root.cast(), exprs.cast(), rows, ptr::null_mut(), ptr::null_mut())));
-pg_function!(actual_clauses(clauses: *mut sift_abi::PgList) -> *mut sift_abi::PgNode => extract_actual_clauses(clauses, false));
+pg_function!(actual_clauses(clauses: *mut sift_abi::PgList) -> *mut sift_abi::PgList => extract_actual_clauses(clauses, false));
 pg_function!(safe sift_table(oid: u64) -> bool => sift_relid_is_sift_table(oid as u32));
 pub(super) fn append_target(
     targets: *mut sift_abi::PgList,
@@ -240,10 +249,10 @@ pub(super) fn append_target(
 ) -> Result<*mut sift_abi::PgList, SiftError> {
     pg_try(|| unsafe {
         let len = list_len(targets);
-        if tlist_member(expr, targets).is_null() {
+        if tlist_member(expr.cast(), targets).is_null() {
             lappend(
                 list_copy(targets),
-                makeTargetEntry(expr, (len + 1) as i16, ptr::null_mut(), true).cast(),
+                makeTargetEntry(expr.cast(), (len + 1) as i16, ptr::null_mut(), true).cast(),
             )
         } else {
             targets

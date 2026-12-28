@@ -564,7 +564,7 @@ pub unsafe fn sift_r3_granule_decode_vec(
 /// `dict`, `cx`, `out`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_r3_granule_dict_views(
     dict: *const CGranuleDict,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out: *mut *mut SiftStrView,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

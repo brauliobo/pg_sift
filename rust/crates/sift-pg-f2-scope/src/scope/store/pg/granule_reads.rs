@@ -20,7 +20,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_ranges<R>(
     unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_part_read_ranges(
             i64::from(n),
-            rel.cast(),
+            rel,
             part,
             ranges.cast_mut().cast(),
             buf.cast(),
@@ -54,10 +54,10 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_nonnull_rows(
     let status = unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_part_read_nonnull_rows(
             i64::from(phys),
-            rel.cast(),
+            rel,
             part,
             gd.cast_mut().cast(),
-            out.cast(),
+            out,
             u64::from(cap),
             &mut count,
             err,
@@ -76,18 +76,46 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_vers<V>(
     out: &mut *mut V,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p3 = core::ptr::null_mut();
+    unsafe {
+        part_read_gran_ptr(
+            crate::scope::store::pg::storage::sift_f2s_pg_part_read_vers,
+            rel,
+            part,
+            dir.cast(),
+            g,
+            out,
+            err,
+        )
+    }
+}
+unsafe fn part_read_gran_ptr<V, P, O>(
+    f: unsafe extern "C" fn(
+        *mut HostRel,
+        *mut sift_pg_col::host::types::CSiftPart,
+        *mut P,
+        u64,
+        *mut *mut O,
+        *mut SiftErrBuf,
+    ) -> SiftStatus,
+    rel: *mut HostRel,
+    part: *mut sift_pg_col::host::types::CSiftPart,
+    dir: *const c_void,
+    g: u32,
+    out: &mut *mut V,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    let mut ptr_out: *mut O = core::ptr::null_mut();
     let st = unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_part_read_vers(
-            rel.cast(),
+        f(
+            rel,
             part,
             dir.cast_mut().cast(),
             u64::from(g),
-            &raw mut a_p3,
+            &raw mut ptr_out,
             err,
         )
     };
-    *out = a_p3.cast();
+    *out = ptr_out.cast();
     st
 }
 pub(crate) unsafe fn sift_pg_w5a_part_read_tstride(
@@ -102,7 +130,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_tstride(
     let mut a_p2 = core::ptr::null_mut();
     let st = unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_part_read_tstride(
-            rel.cast(),
+            rel,
             part,
             u64::from(g),
             &raw mut a_i0,
@@ -124,19 +152,17 @@ pub(crate) unsafe fn sift_pg_w6a_part_read_tids(
     out: &mut *mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p3 = core::ptr::null_mut();
-    let st = unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_part_read_tids(
-            rel.cast(),
+    unsafe {
+        part_read_gran_ptr(
+            crate::scope::store::pg::storage::sift_f2s_pg_part_read_tids,
+            rel,
             part,
-            dir.cast_mut(),
-            u64::from(g),
-            &raw mut a_p3,
+            dir,
+            g,
+            out,
             err,
         )
-    };
-    *out = a_p3.cast();
-    st
+    }
 }
 pub(crate) unsafe fn sift_pg_part_dict_load(
     rel: *mut HostRel,
@@ -150,7 +176,7 @@ pub(crate) unsafe fn sift_pg_part_dict_load(
         *out = ptr::null();
         let st = crate::scope::store::pg::storage::sift_f2s_pg_part_dict_load(
             i64::from(leaf),
-            rel.cast(),
+            rel,
             part,
             &raw mut a_p2,
             err,
@@ -168,7 +194,7 @@ pub(crate) unsafe fn sift_pg_w5a_tier_host_prime(
     unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_tier_host_prime(
             i64::from(n),
-            rel.cast(),
+            rel,
             parts.cast_mut().cast(),
             err,
         )
@@ -206,8 +232,8 @@ pub(crate) unsafe fn sift_pg_granule_ints(
         crate::scope::store::pg::storage::sift_f2s_pg_granule_ints(
             i64::from(col),
             v.cast_mut().cast(),
-            vals.cast(),
-            nulls.cast(),
+            vals,
+            nulls,
             err,
         )
     }
@@ -223,8 +249,8 @@ pub(crate) unsafe fn sift_pg_granule_f8(
         crate::scope::store::pg::storage::sift_f2s_pg_granule_f8(
             i64::from(col),
             v.cast_mut().cast(),
-            vals.cast(),
-            nulls.cast(),
+            vals,
+            nulls,
             err,
         )
     }
@@ -259,8 +285,8 @@ pub(crate) unsafe fn sift_pg_granule_str_codes(
         let st = crate::scope::store::pg::storage::sift_f2s_pg_granule_str_codes(
             i64::from(col),
             v.cast_mut().cast(),
-            codes.cast(),
-            nulls.cast(),
+            codes,
+            nulls,
             gd_out.cast(),
             &raw mut a_u1,
             err,
@@ -283,7 +309,7 @@ pub(crate) unsafe fn sift_pg_mem_read_strs(
     unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_granule_point_strs(
             i64::from(leaf),
-            v.cast_mut(),
+            v.cast_mut().cast(),
             at.cast_mut().cast(),
             cells.cast(),
             u64::from(n),
@@ -320,8 +346,8 @@ unsafe fn granule_point_call(
                     i64::from(leaf),
                     v.cast_mut().cast(),
                     at.cast_mut().cast(),
-                    o,
-                    nl.cast(),
+                    o.cast(),
+                    nl,
                     u64::from(n),
                     err,
                 ),
@@ -329,8 +355,8 @@ unsafe fn granule_point_call(
                     i64::from(leaf),
                     v.cast_mut().cast(),
                     at.cast_mut().cast(),
-                    o,
-                    nl.cast(),
+                    o.cast(),
+                    nl,
                     u64::from(n),
                     err,
                 ),
@@ -396,7 +422,7 @@ pub(crate) unsafe fn sift_pg_w4_granule_tags(
         crate::scope::store::pg::storage::sift_f2s_pg_granule_tags(
             i64::from(phys),
             v.cast_mut().cast(),
-            tags.cast(),
+            tags,
             err,
         )
     }
@@ -412,13 +438,13 @@ pub(crate) unsafe fn sift_pg_w5a_build_col_map(
     let st = unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_build_col_map(
             store.cast_mut().cast(),
-            rel.cast(),
+            rel,
             part,
             &raw mut a_p3,
             err,
         )
     };
-    *out = a_p3;
+    *out = a_p3.cast();
     st
 }
 pub(crate) unsafe fn sift_pg_w4_decode_keyp(
@@ -436,7 +462,7 @@ pub(crate) unsafe fn sift_pg_w4_decode_keyp(
 }
 pub(crate) unsafe fn sift_pg_w4_path_granule_exact<E>(
     rel: *mut HostRel,
-    part: *mut c_void,
+    part: *mut sift_abi::handles::SiftPart,
     gdir: *const c_void,
     exc: *const E,
     ok_out: &mut bool,
@@ -481,7 +507,7 @@ pub(crate) unsafe fn sift_pg_preagg_part_open(
 pub(crate) unsafe fn sift_pg_w4_preagg_open<S>(
     st_p: *mut S,
     heap: *mut HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     oid: u32,
     pred: *const c_void,
     map_group_leaf: i32,
@@ -495,7 +521,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_open<S>(
                 heap,
                 base,
                 oid,
-                pred,
+                pred.cast(),
                 map_group_leaf,
             )
         })
@@ -657,7 +683,7 @@ pub(crate) unsafe fn sift_pg_w5a_dv_stamp(
     }
 }
 pub(crate) unsafe fn sift_pg_dv_refresh_dirty(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     pd: *mut CSiftPartDesc,
     ng: u32,
     dg_out: &mut u32,
@@ -666,10 +692,10 @@ pub(crate) unsafe fn sift_pg_dv_refresh_dirty(
     unsafe {
         *dg_out = 0;
         host_try_copy(err, || {
-            let _ = crate::host::sift_dv_refresh_desc(base.cast(), pd.cast());
+            let _ = crate::host::sift_dv_refresh_desc(base, pd.cast());
             if (*pd).dv_blk != crate::scope::store::INVALID_BLOCK_NUMBER {
                 *dg_out = crate::host::sift_dv_dirty_granules(
-                    base.cast(),
+                    base,
                     pd.cast(),
                     ptr::null_mut(),
                     ng,

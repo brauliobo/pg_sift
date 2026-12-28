@@ -108,7 +108,7 @@ impl AuxExternalHooks for CHooks {
     ) -> Option<u32> {
         let f = self.c.unpack_byte_dir_gran?;
         let mut gc = 0u32;
-        let ctx = (out as *mut Vec<u8>).cast::<c_void>();
+        let ctx = (out as *mut Vec<u8>).cast();
         let ok = unsafe {
             f(
                 is_soa,

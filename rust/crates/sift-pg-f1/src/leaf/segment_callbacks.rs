@@ -103,7 +103,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(
                 });
             }
             _ => {
-                pg_global::result(|| crate::seg::probe::sift_rs_probe_close(a));
+                pg_global::result(|| crate::seg::probe::sift_rs_probe_close(a.cast()));
             }
         }
     }
@@ -123,7 +123,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                 crate::leaf::segment_callbacks::seg_result(a.cast(), || {
                     crate::seg::dict_exports::sift_rs_dict_load(
                         a.cast_mut().cast(),
-                        i0 as i32,
+                        i0 as c_int,
                         b.cast_mut().cast(),
                         &mut o,
                     )
@@ -146,30 +146,22 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             2 | 3 => {
                 let rel = (*(*a.cast::<DictLookC>()).seg).index;
                 let mut o = 0u32;
+                let match_fn = if id == 2 {
+                    crate::seg::dict_search_exports::sift_rs_look_match
+                } else {
+                    crate::seg::dict_search_exports::sift_rs_look_match_blocks
+                };
                 pg_rs_call(rel, |eb| {
-                    if id == 2 {
-                        crate::guard::run_ffi(eb, || {
-                            crate::seg::dict_search_exports::sift_rs_look_match(
-                                a.cast(),
-                                i0 as i32,
-                                b.cast(),
-                                u0 as i32,
-                                c.cast(),
-                                &mut o,
-                            )
-                        })
-                    } else {
-                        crate::guard::run_ffi(eb, || {
-                            crate::seg::dict_search_exports::sift_rs_look_match_blocks(
-                                a.cast(),
-                                i0 as i32,
-                                b.cast(),
-                                u0 as i32,
-                                c.cast(),
-                                &mut o,
-                            )
-                        })
-                    }
+                    crate::guard::run_ffi(eb, || {
+                        match_fn(
+                            a.cast(),
+                            i0 as c_int,
+                            b.cast(),
+                            u0 as c_int,
+                            c.cast(),
+                            &mut o,
+                        )
+                    })
                 });
                 u64::from(o)
             }
@@ -189,7 +181,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                     } else {
                         crate::guard::run_ffi(eb, || {
                             crate::seg::dict_exports::sift_rs_lazy_get(
-                                a,
+                                a.cast(),
                                 u0 as u32,
                                 c.cast(),
                                 b.cast_mut().cast(),
@@ -209,7 +201,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                             crate::seg::probe::sift_rs_probe_ok(
                                 a.cast_mut().cast(),
                                 b.cast_mut().cast(),
-                                i0 as i32,
+                                i0 as c_int,
                                 &mut b_out,
                             )
                         });
@@ -221,7 +213,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                             crate::seg::probe::sift_rs_probe_open(
                                 a.cast_mut().cast(),
                                 b.cast_mut().cast(),
-                                i0 as i32,
+                                i0 as c_int,
                                 &mut p_out,
                             )
                         });
@@ -262,7 +254,7 @@ pub(crate) unsafe fn sift_r3_own(
     drop_fn: unsafe extern "C" fn(*mut c_void),
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::raw::rs_own(cx.cast(), ptr_v, drop_fn as *mut c_void, err) }.0
+    unsafe { pg::raw::rs_own(cx.cast(), ptr_v, (drop_fn as *mut u8).cast(), err) }.0
 }
 pub(crate) unsafe fn sift_r3_si_init(
     cx: *mut HostMemCtx,
@@ -314,18 +306,20 @@ pub(crate) unsafe fn sift_r3_sw_begin(
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let call = unsafe { pg::raw::sw_begin(wt.cast(), seg_gen, err) };
     unsafe {
-        let call = pg::raw::sw_begin(wt, seg_gen, err);
-        cpg_out(call, out, |c| c as usize as *mut c_void)
+        cpg_out(call, out, |c| {
+            core::ptr::with_exposed_provenance_mut(c as usize)
+        })
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_sw_write(
     sw: *mut c_void,
-    data: *const c_void,
+    data: *const u8,
     len: usize,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_rs_r3_sw_write(sw.cast(), data, len)) }
+    unsafe { sift_pg_base::host_result!(sift_rs_r3_sw_write(sw.cast(), data.cast(), len)) }
 }
 pub(crate) unsafe fn sift_r3_sw_write_file(
     sw: *mut c_void,
@@ -333,7 +327,7 @@ pub(crate) unsafe fn sift_r3_sw_write_file(
     len: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::raw::sw_write_file(sw, file.cast(), len, err) }.0
+    unsafe { pg::raw::sw_write_file(sw.cast(), file.cast(), len, err) }.0
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_sw_finish(
@@ -353,7 +347,8 @@ pub(crate) unsafe fn sift_r3_live_write(
     npages_out: &mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe { pg::raw::live_write(wt, seg_gen, u64::from(nsb_span), rows, err) };
+    let (st, c) =
+        unsafe { pg::raw::live_write(wt.cast(), seg_gen, u64::from(nsb_span), rows, err) };
     if st == SiftStatus::Ok {
         *first_out = c.0 as u32;
         *npages_out = c.1 as u32;
@@ -384,7 +379,7 @@ pub(crate) unsafe fn sift_r3_wt_write_seghdr(
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::wt_write_seghdr(
-            wt,
+            wt.cast(),
             hdr.cast_mut().cast(),
             ext.cast_mut().cast(),
             u64::from(n),
@@ -407,7 +402,7 @@ pub(crate) unsafe fn sift_r3_fill_scope_journals(
     scope: c_int,
 ) -> Result<c_int, sift_host::SiftError> {
     let c = unsafe { pg::scope_journals(fill.cast_mut().cast(), i64::from(scope)) }?;
-    Ok(c as i64 as i32)
+    Ok(c as i64 as c_int)
 }
 pub(crate) unsafe fn sift_r3_fill_scope_stamp(
     fill: *const SiftColFillC,
@@ -434,7 +429,7 @@ pub(crate) unsafe fn sift_r3_first_unit_cb(
     let Some(f) = fn_ptr else {
         return SiftStatus::Ok;
     };
-    unsafe { pg::raw::first_unit_cb(f as *mut c_void, arg, batch.cast_mut().cast(), err) }.0
+    unsafe { pg::raw::first_unit_cb((f as *mut u8).cast(), arg, batch.cast_mut().cast(), err) }.0
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_ord_add_scoped_rows(
@@ -498,7 +493,7 @@ pub(crate) unsafe fn sift_r3_ord_index_cut(
     cut_out: *mut c_int,
 ) -> Result<c_int, sift_host::SiftError> {
     let c = unsafe { pg::col_rel(index.cast(), cut_out.cast()) }?;
-    Ok(c as i32)
+    Ok(c as c_int)
 }
 pub(crate) use crate::leaf::segment_hooks::*;
 pub(crate) use crate::leaf::sort_hooks::*;

@@ -18,6 +18,7 @@ use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLTAG_ARRAY, SIFT_COLTAG_OBJECT};
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_GRANULE_ROWS, SIFT_KEY_ORDER_MAX};
+use sift_abi::handles::{HeapTupleData, SiftColRel, SiftColSchema, SiftColValue, SiftL0Bounds};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::rel_view::{
@@ -108,11 +109,11 @@ pub unsafe fn sift_f2_def_hint(d: *const c_void) -> u8 {
 }
 pub unsafe extern "C" fn sift_f2_scope_key_order(
     index: *mut HostRel,
-    r: *const c_void,
+    r: *const SiftColRel,
 ) -> *const c_char {
     unsafe {
         pg_rs_call_out(index, ptr::null(), |out, eb| {
-            sift_f2s3_rel_scope_key_order_try(index, r, out, eb)
+            sift_f2s3_rel_scope_key_order_try(index, r.cast(), out, eb)
         })
     }
 }
@@ -138,20 +139,20 @@ fn def_map_key_info(info: &CColDefInfo) -> bool {
     def_map_key(info.parent, p_bytes)
 }
 pub unsafe extern "C" fn sift_f2_def_top_key(
-    d: *const c_void,
+    d: *const sift_abi::ffi::CSiftColDef,
     key: *mut *const c_char,
     len: *mut c_int,
 ) -> bool {
-    unsafe {
-        let mut info = CColDefInfo::default();
-        sift_f2s3_rel_def_info(d, &mut info);
-        if let Some((off, klen)) = def_top_key_info(&info) {
+    let mut info = CColDefInfo::default();
+    unsafe { sift_f2s3_rel_def_info(d.cast(), &mut info) };
+    if let Some((off, klen)) = def_top_key_info(&info) {
+        unsafe {
             *key = info.path.add(off);
-            *len = klen as i32;
-            true
-        } else {
-            false
+            *len = klen as c_int;
         }
+        true
+    } else {
+        false
     }
 }
 pub unsafe fn sift_f2_def_map_key(d: *const c_void) -> bool {
@@ -236,7 +237,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                 let nk = usize::try_from(ctx.ko_n)
                     .unwrap_or(0)
                     .min(SIFT_KEY_ORDER_MAX);
-                fr.nkey = nk as i32;
+                fr.nkey = nk as c_int;
                 for k in 0..nk {
                     let nm_p = ctx.ko_names[k];
                     let nm = CStr::from_ptr(nm_p).to_bytes();
@@ -389,17 +390,15 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
 }
 unsafe fn copy_opt(
     cx: *mut sift_abi::HostMemCtx,
-    src: *const c_void,
+    src: *const u8,
     len: usize,
 ) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        if src.is_null() || len == 0 {
-            return Ok(ptr::null_mut());
-        }
-        let dst = alloc_in(cx, len, false)?;
-        ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), len);
-        Ok(dst)
+    if src.is_null() || len == 0 {
+        return Ok(ptr::null_mut());
     }
+    let dst = unsafe { alloc_in(cx, len, false)? };
+    unsafe { ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), len) };
+    Ok(dst)
 }
 pub unsafe extern "C" fn sift_part_spec_clone_options(
     src: *const CSiftPartSpec,
@@ -409,17 +408,19 @@ pub unsafe extern "C" fn sift_part_spec_clone_options(
         pg_global::call_out(*src, |out, eb| {
             run_ffi(eb, || {
                 let s = &*src;
-                let (mut preagg_sz, mut kll_sz, mut colid_sz) = (0usize, 0usize, 0usize);
+                let mut preagg_sz = 0usize;
+                let mut kll_sz = 0usize;
+                let mut colid_sz = 0usize;
                 sift_f2s3_rel_spec_sizes(&mut preagg_sz, &mut kll_sz, &mut colid_sz);
                 let nc = usize::try_from(s.ncols).unwrap_or(0);
                 let nci = usize::try_from(s.ncol_ids).unwrap_or(0);
                 let mut spec = *s;
-                spec.preagg_decl = copy_opt(cx, s.preagg_decl, preagg_sz)?;
+                spec.preagg_decl = copy_opt(cx, s.preagg_decl.cast(), preagg_sz)?;
                 spec.map_key = copy_opt(cx, s.map_key.cast(), nc)?.cast();
-                spec.kll = copy_opt(cx, s.kll, kll_sz)?;
+                spec.kll = copy_opt(cx, s.kll.cast(), kll_sz)?;
                 spec.skip_decl = copy_opt(cx, s.skip_decl.cast(), nc)?.cast();
-                spec.col_ids = copy_opt(cx, s.col_ids, nci * colid_sz)?;
-                spec.defaults = copy_opt(cx, s.defaults, s.defaults_len as usize)?;
+                spec.col_ids = copy_opt(cx, s.col_ids.cast(), nci * colid_sz)?;
+                spec.defaults = copy_opt(cx, s.defaults.cast(), s.defaults_len as usize)?;
                 *out = spec;
                 Ok(())
             })
@@ -443,35 +444,36 @@ pub unsafe extern "C" fn sift_f2_key_leaf(
                 && usize::from(*fr.key_len.add(c)) == klen
                 && opt_slice((*fr.key.add(c)).cast::<u8>(), klen) == want
             {
-                return c as i32;
+                return c as c_int;
             }
         }
         -1
     }
 }
-pub unsafe extern "C" fn sift_f2_value_cell(kind: i32, v: *const c_void) -> CSiftCell {
+pub unsafe extern "C" fn sift_f2_value_cell(kind: i32, v: *const SiftColValue) -> CSiftCell {
     let mut cell = CSiftCell::default();
-    unsafe { sift_f2s3_rel_val_info(v, kind, &mut cell) };
+    unsafe { sift_f2s3_rel_val_info(v.cast(), kind, &mut cell) };
     let _ = (SIFT_CELL_INT, SIFT_CELL_F8, cell_tag);
     cell
 }
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_key_of(
-    r: *const c_void,
+    r: *const SiftColRel,
     f: *const CSiftF2Rel,
     cells: *mut CSiftCell,
-    tid: *const c_void,
-    values: *const c_void,
+    tid: *const sift_abi::ffi::CItemPointerData,
+    values: *const u64,
     isnull: *const bool,
     key: *mut u8,
 ) {
     unsafe {
         pg_global::call(|eb| {
             sift_f2s3_rel_key_of_try(SiftF2s3RelKeyOfTryArgs {
-                r,
+                r: r.cast(),
                 f,
                 cells,
-                tid,
-                values,
+                tid: tid.cast(),
+                values: values.cast(),
                 isnull,
                 key,
                 err: eb,
@@ -480,44 +482,43 @@ pub unsafe extern "C" fn sift_f2_key_of(
     }
 }
 pub unsafe extern "C" fn sift_f2_overflow_large_groups(
-    schema: *const c_void,
+    schema: *const SiftColSchema,
     ncols: c_int,
     cells: *mut CSiftCell,
 ) {
-    unsafe {
-        let nc = usize::try_from(ncols).unwrap_or(0);
-        for g in 0..nc {
-            let cell = &mut *cells.add(g);
-            if cell.isnull || cell.i <= SIFT_GRANULE_ROWS as i64 {
-                continue;
-            }
-            let mut info = CColDefInfo::default();
-            sift_f2s3_rel_schema_col_info(schema, g as i32, &mut info);
-            if info.kind != SIFT_COLK_GROUP {
-                continue;
-            }
-            cell.isnull = true;
-            cell.i = 0;
-            cell.tag = SIFT_COLTAG_ARRAY;
-            cell.xp = ptr::null();
-            cell.xplen = 0;
-            for c in (g + 1)..nc {
-                let mut cinfo = CColDefInfo::default();
-                sift_f2s3_rel_schema_col_info(schema, c as i32, &mut cinfo);
-                if cinfo.parent == g as i16 && def_map_key_info(&cinfo) {
-                    cell.tag = SIFT_COLTAG_OBJECT;
-                    break;
-                }
+    let nc = usize::try_from(ncols).unwrap_or(0);
+    for g in 0..nc {
+        let cell = unsafe { &mut *cells.add(g) };
+        if cell.isnull || cell.i <= SIFT_GRANULE_ROWS as i64 {
+            continue;
+        }
+        let mut info = CColDefInfo::default();
+        unsafe { sift_f2s3_rel_schema_col_info(schema.cast(), g as c_int, &mut info) };
+        if info.kind != SIFT_COLK_GROUP {
+            continue;
+        }
+        cell.isnull = true;
+        cell.i = 0;
+        cell.tag = SIFT_COLTAG_ARRAY;
+        cell.xp = ptr::null();
+        cell.xplen = 0;
+        for c in (g + 1)..nc {
+            let mut cinfo = CColDefInfo::default();
+            unsafe { sift_f2s3_rel_schema_col_info(schema.cast(), c as c_int, &mut cinfo) };
+            if cinfo.parent == g as i16 && def_map_key_info(&cinfo) {
+                cell.tag = SIFT_COLTAG_OBJECT;
+                break;
             }
         }
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_row(
     index: *mut HostRel,
     f: *mut CSiftF2Rel,
     rowcxt: *mut sift_abi::HostMemCtx,
-    tid: *const c_void,
-    values: *const c_void,
+    tid: *const sift_abi::ffi::CItemPointerData,
+    values: *const u64,
     isnull: *const bool,
     cells: *mut CSiftCell,
     elem: *mut *mut CSiftCell,
@@ -529,8 +530,8 @@ pub unsafe extern "C" fn sift_f2_row(
                 index,
                 f,
                 rowcxt,
-                tid,
-                values,
+                tid: tid.cast(),
+                values: values.cast(),
                 isnull,
                 cells,
                 elem,
@@ -541,12 +542,13 @@ pub unsafe extern "C" fn sift_f2_row(
         });
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_write_row(
     index: *mut HostRel,
     f: *mut CSiftF2Rel,
     rowcxt: *mut sift_abi::HostMemCtx,
-    tid: *const c_void,
-    values: *const c_void,
+    tid: *const sift_abi::ffi::CItemPointerData,
+    values: *const u64,
     isnull: *const bool,
     cells: *mut CSiftCell,
     elem: *mut *mut CSiftCell,
@@ -558,8 +560,8 @@ pub unsafe extern "C" fn sift_f2_write_row(
                 index,
                 f,
                 rowcxt,
-                tid,
-                values,
+                tid: tid.cast(),
+                values: values.cast(),
                 isnull,
                 cells,
                 elem,
@@ -572,10 +574,10 @@ pub unsafe extern "C" fn sift_f2_write_row(
 }
 pub unsafe extern "C" fn sift_f2_href_row_bounds(
     index: *mut HostRel,
-    values: *const c_void,
+    values: *const u64,
     isnull: *const bool,
     key: *const u8,
-    row_b: *mut c_void,
+    row_b: *mut SiftL0Bounds,
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
@@ -583,10 +585,10 @@ pub unsafe extern "C" fn sift_f2_href_row_bounds(
                 index,
                 heap: ptr::null_mut(),
                 tup: ptr::null_mut(),
-                values,
+                values: values.cast(),
                 isnull,
                 key,
-                row_b,
+                row_b: row_b.cast(),
                 from_tuple: false,
                 err: eb,
             })
@@ -596,20 +598,20 @@ pub unsafe extern "C" fn sift_f2_href_row_bounds(
 pub unsafe extern "C" fn sift_f2_href_tuple_bounds(
     index: *mut HostRel,
     heap: *mut HostRel,
-    tup: *mut c_void,
+    tup: *mut HeapTupleData,
     key: *const u8,
-    row_b: *mut c_void,
+    row_b: *mut SiftL0Bounds,
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
             sift_f2s3_rel_href_bounds_try(SiftF2s3RelHrefBoundsTryArgs {
                 index,
                 heap,
-                tup,
+                tup: tup.cast(),
                 values: ptr::null(),
                 isnull: ptr::null(),
                 key,
-                row_b,
+                row_b: row_b.cast(),
                 from_tuple: true,
                 err: eb,
             })
@@ -618,18 +620,19 @@ pub unsafe extern "C" fn sift_f2_href_tuple_bounds(
 }
 pub unsafe extern "C" fn sift_f2_stage_row(
     index: *mut HostRel,
-    values: *const c_void,
+    values: *const u64,
     isnull: *const bool,
-    heap_tid: *const c_void,
+    heap_tid: *const sift_abi::ffi::CItemPointerData,
     mut by: CStageBy,
 ) {
+    let f = unsafe { sift_f2_rel(index) };
     unsafe {
-        let f = sift_f2_rel(index);
         pg_rs_call(index, |eb| {
             run_ffi(eb, || {
                 let mut ceb = SiftErrBuf::default();
-                let (mut col_rel, mut rowcxt, mut stage) =
-                    (ptr::null(), ptr::null_mut(), ptr::null_mut());
+                let mut col_rel = ptr::null();
+                let mut rowcxt = ptr::null_mut();
+                let mut stage = ptr::null_mut();
                 let mut row_source: c_int = 0;
                 let mut tid = 0u64;
                 let st = sift_f2s3_rel_stage_prep_try(SiftF2s3RelStagePrepTryArgs {
@@ -639,7 +642,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                     rowcxt_out: &mut rowcxt,
                     stage_out: &mut stage,
                     row_source_out: &mut row_source,
-                    tid_in: heap_tid,
+                    tid_in: heap_tid.cast(),
                     tid_out: &mut tid,
                     err: &mut ceb,
                 });
@@ -673,8 +676,8 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                             r: col_rel,
                             f,
                             cells: cells.as_mut_ptr(),
-                            tid: heap_tid,
-                            values,
+                            tid: heap_tid.cast(),
+                            values: values.cast(),
                             isnull,
                             key: key.as_mut_ptr(),
                             err: &mut ceb,
@@ -684,7 +687,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                                 index,
                                 heap: ptr::null_mut(),
                                 tup: ptr::null_mut(),
-                                values,
+                                values: values.cast(),
                                 isnull,
                                 key: key.as_ptr(),
                                 row_b: row_b.as_mut_ptr().cast(),
@@ -724,8 +727,8 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                         index,
                         f,
                         rowcxt,
-                        tid: heap_tid,
-                        values,
+                        tid: heap_tid.cast(),
+                        values: values.cast(),
                         isnull,
                         cells: cells.as_mut_ptr(),
                         elem: elems.as_mut_ptr(),

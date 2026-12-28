@@ -6,8 +6,8 @@ use crate::abi::ws::{
     inval_counter, list_append_ptr_try, list_append_str_try, sift_col_plan_memo,
     sift_r3_mcxt_switch, sift_scope_time_leaf, tupdesc_attname,
 };
-use crate::common::host_out;
-use crate::common::{invariant_err, pg_alloc_aligned as pg_alloc};
+use crate::common::pg_alloc_aligned as pg_alloc;
+use crate::common::{host_out, invariant_err};
 use crate::core::f1_limit;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::seg::SiftColLeafStatsC;
@@ -143,7 +143,7 @@ fn pg_strdup_bytes(bytes: &[u8]) -> Result<*const c_char, SiftError> {
 pub(crate) unsafe fn src_def_leaf_impl(
     cols: *const SiftColDef,
     i: c_int,
-    desc: *const c_void,
+    desc: *const sift_abi::PgTupleDesc,
     l: &mut SiftSrcLeafC,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -191,7 +191,7 @@ pub(crate) unsafe fn src_def_leaf_impl(
                 SCL_ARRAY
             };
             l.vtype = SCV_I32;
-            l.path = path_below(def.path, att_ptr)?;
+            l.path = path_below(def.path, att_ptr)?.cast();
         } else {
             l.kind = SCL_SCALAR;
             let shape_lane = def.lane > 0
@@ -204,7 +204,7 @@ pub(crate) unsafe fn src_def_leaf_impl(
             };
             l.lossy |= def.store == SIFT_COLS_VAR;
             if def.parent < 0 && (def.flags & SIFT_COLD_DERIVED) == 0 {
-                l.path = path_below(def.path, att_ptr)?;
+                l.path = path_below(def.path, att_ptr)?.cast();
             } else if (def.flags & SIFT_COLD_SCOPE) != 0 {
                 let list = list_append_str_try(
                     ptr::null_mut(),
@@ -239,7 +239,7 @@ pub(crate) unsafe fn src_def_leaf_impl(
 pub(crate) unsafe fn sift_rs_src_def_leaf(
     cols: *const SiftColDef,
     i: c_int,
-    desc: *const c_void,
+    desc: *const sift_abi::PgTupleDesc,
     l: *mut SiftSrcLeafC,
 ) -> Result<(), SiftError> {
     unsafe { src_def_leaf_impl(cols, i, desc, &mut *l) }
@@ -270,7 +270,7 @@ unsafe fn idx_layout_build(
             let expr = col_att_expr_try(index, a)?;
             attexprs = list_append_ptr_try(attexprs.cast(), expr)?.cast();
         }
-        (*lay).attexprs = attexprs;
+        (*lay).attexprs = attexprs.cast();
         (*lay).nleaves = ncols;
         let leaf_arr = pg_alloc(
             ptr::null_mut(),
@@ -343,7 +343,7 @@ fn max_layout_leaves() -> usize {
 pub unsafe fn sift_src_leaf_stats(
     cols: *const SiftColDef,
     ncols: c_int,
-    ls_base: *const c_void,
+    ls_base: *const SiftColLeafStatsC,
     wovf: *const bool,
     wjnull: *const bool,
     st: *mut SiftSrcStatsC,
@@ -525,7 +525,14 @@ pub(crate) unsafe fn f1_idx_stats_impl(
             wovf[i] = (stats.wbuf_ovf & bit) != 0;
             wjnull[i] = (stats.wbuf_jnull & bit) != 0;
         }
-        sift_src_leaf_stats(cols, ncols, memo.leaves, wovf.as_ptr(), wjnull.as_ptr(), st);
+        sift_src_leaf_stats(
+            cols,
+            ncols,
+            memo.leaves.cast(),
+            wovf.as_ptr(),
+            wjnull.as_ptr(),
+            st,
+        );
         for (i, wv) in wovf.iter().enumerate().take(n) {
             if *wv && st_ref.ovf[i] {
                 st_ref.unheld_rows[i] += stats.wbuf_ovf_rows as f64;
@@ -561,7 +568,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_scope_stats(
         sift_src_leaf_stats(
             cols,
             ncols,
-            memo.scope_leaves,
+            memo.scope_leaves.cast(),
             wovf.as_ptr(),
             wjnull.as_ptr(),
             st,

@@ -14,7 +14,7 @@ pub(crate) use crate::crt::host::cache_prog::{
     sift_r3_host_prog_phase_total_for, sift_r3_host_prog_rel_name_am,
     sift_r3_host_prog_resource_bound, sift_r3_host_prog_resource_phase,
 };
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 pub use sift_pg_f2_scope::preagg::derived_plan_api::CRefreshTelemetry;
 pub fn sift_progress_resume() {
     PROG.with(|c| resume_active(&mut c.borrow_mut()));
@@ -177,7 +177,11 @@ pub unsafe extern "C" fn sift_progress_phase(index: *mut sift_abi::HostRel, phas
     });
     sift_r3_host_prog_gate_check_maint(seq);
 }
-pub unsafe fn sift_progress_phase_total(_index: *mut c_void, phase: *const c_char, total: u64) {
+pub unsafe fn sift_progress_phase_total(
+    _index: *mut sift_abi::HostRel,
+    phase: *const c_char,
+    total: u64,
+) {
     let ok = PROG.with(|c| {
         let st = c.borrow();
         st.active_idx()
@@ -620,7 +624,7 @@ pub fn sift_progress_detach() {
 pub unsafe extern "C" fn sift_progress_enter(
     rel: *mut sift_abi::HostRel,
     phase: i32,
-    inputs: *const c_void,
+    inputs: *const sift_abi::handles::SiftPhaseInputs,
 ) {
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressEnter as i32);
@@ -640,7 +644,7 @@ pub unsafe extern "C" fn sift_progress_enter(
                 break;
             }
             ids[ncells] = i;
-            bounds[ncells] = sift_r3_host_prog_resource_bound(i, inputs);
+            bounds[ncells] = sift_r3_host_prog_resource_bound(i, inputs.cast());
             ncells += 1;
         }
         PROG.with(|cell| {
@@ -702,7 +706,7 @@ pub extern "C" fn sift_progress_value(id: i32, value: u64) {
 pub fn sift_progress_reservation(id: i32, current: u64, reserved: u64) {
     record_value(id, current, CBoundValue::known(reserved));
 }
-pub unsafe fn sift_progress_finish(cx: *mut c_void) -> *mut CProgressRow {
+pub unsafe fn sift_progress_finish(cx: *mut sift_abi::HostMemCtx) -> *mut CProgressRow {
     sift_r3_host_phase_visit(PhaseVisit::ProgressFinish as i32);
     let idx_opt = PROG.with(|c| c.borrow().active_idx());
     release_frame(true);
@@ -713,7 +717,7 @@ pub unsafe fn sift_progress_finish(cx: *mut c_void) -> *mut CProgressRow {
         return core::ptr::null_mut();
     }
     let row = PROG.with(|c| c.borrow().frames[idx].row);
-    unsafe { sift_r3_host_prog_copy_row(cx, &row) }
+    unsafe { sift_r3_host_prog_copy_row(cx.cast(), &row) }
 }
 #[cfg(feature = "testing")]
 pub unsafe fn sift_progress_test_state(

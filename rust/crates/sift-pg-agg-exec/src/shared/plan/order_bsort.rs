@@ -97,8 +97,8 @@ pub struct BsFirstKey {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftBlockSort {
-    pub cx: *mut c_void,
-    pub tuple_ctx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub tuple_ctx: *mut sift_abi::handles::BsTupleCtx,
     pub budget: u64,
     pub run_rows: u32,
     pub stats: CSiftBsStats,

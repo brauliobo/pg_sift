@@ -1,4 +1,5 @@
 use super::*;
+use sift_abi::handles::SiftCc;
 pub(super) fn nulltest_rows(cp: &CCfiltPred, c: &CChunk, out_mask: *mut u64) -> c_int {
     unsafe {
         let want_null = (*cp.pred).op == (SIFT_COL_CMP_ISNULL as i32);
@@ -300,14 +301,12 @@ pub unsafe fn sift_r3_fsst_pred_prepare(
     out: *mut *mut CFsstPredCache,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let fc = fsst_pred_prepare_impl(fsst, &*p)?;
-            *out = fc;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
+    let _f = || {
+        let fc = fsst_pred_prepare_impl(fsst.cast(), unsafe { &*p })?;
+        unsafe { *out = fc };
+        Ok(())
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 pub(crate) struct SiftR3GranuleFilterExArgs<'a0, 'a1> {
     pub(crate) memo: *mut CStrMemo,
@@ -403,7 +402,7 @@ pub unsafe fn sift_r3_granule_filter_compressed_live_ex(
 pub unsafe extern "C" fn sift_cf_cc_filter_a(
     a: *mut CArena,
     err: *mut CArenaErr,
-    cc: *const c_void,
+    cc: *const SiftCc,
     t: *const CCfTest,
     dense: *mut u64,
     handled: *mut bool,
@@ -413,7 +412,7 @@ pub unsafe extern "C" fn sift_cf_cc_filter_a(
         let ok = run_in_arena(a, err, false, |eb| {
             crate::guard::run_ffi(eb, || {
                 sift_rs_cf_cc_filter_live(
-                    sift_cc_rs_handle(cc),
+                    sift_cc_rs_handle(cc.cast()).cast(),
                     t.cast(),
                     ptr::null(),
                     dense,

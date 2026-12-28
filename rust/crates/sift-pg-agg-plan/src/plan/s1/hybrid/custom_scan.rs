@@ -13,37 +13,46 @@ use crate::plan::host::inlines::scalar_array;
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, pg};
 use core::ffi::c_void;
-pub fn is_score_expr(a0: *mut c_void, a1: u64) -> Result<u64, SiftError> {
+pub fn is_score_expr(a0: *mut sift_abi::PgNode, a1: u64) -> Result<u64, SiftError> {
     let mut im = false;
     let ok = invoke::bool_ptr_u32_ptr(
-        sift_is_score_expr as *mut c_void,
+        sift_is_score_expr as *mut sift_abi::PgNode,
         a0,
         a1,
         (&raw mut im).cast(),
     )?;
     Ok(ok | (u64::from(im) << 1))
 }
-pub fn restrictinfo_clause(a0: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn restrictinfo_clause(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(fd_ptr(a0, FD_RESTRICTINFO_CLAUSE))
 }
-pub fn append_unique(a0: *mut c_void, a1: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn append_unique(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::append_unique(a0, a1)?)
 }
-pub fn target_member(a0: *mut c_void, a1: *mut c_void) -> Result<u64, SiftError> {
+pub fn target_member(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     let ap = pg::target_member(a1, a0)?;
     Ok(u64::from(!ap.is_null()))
 }
-pub fn copy(a0: *mut c_void, a1: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn copy(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut l = a0;
     let cp = pg::ast_copy(a1)?;
     let _ = crate::plan::host::inlines::sift_agg_tlist_add(&mut l, cp, ptr::null_mut(), false)?;
     Ok(l)
 }
 pub fn planner_settings(
-    a0: *mut c_void,
-    a1: *mut c_void,
-    a2: *mut c_void,
-    a3: *mut c_void,
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+    a3: *mut sift_abi::PgNode,
     a4: u64,
     a5: u64,
     f: &mut [f64; 4],
@@ -53,10 +62,10 @@ pub fn planner_settings(
     out[0] = {
         let g0 = snapshot::planner_settings();
         let g6 = snapshot::path_settings();
-        let ra = pg::planner_rte(a0, read::relopt_relid(a1))?;
+        let ra = pg::planner_rte(a0.cast(), read::relopt_relid(a1))?;
         let rte = ra;
-        let sq = fd_ptr(rte, FD_RANGETBLENTRY_SECURITYQUALS);
-        let sb = fd_get(rte, FD_RANGETBLENTRY_SECURITY_BARRIER);
+        let sq = fd_ptr(rte.cast_const().cast(), FD_RANGETBLENTRY_SECURITYQUALS);
+        let sb = fd_get(rte.cast_const().cast(), FD_RANGETBLENTRY_SECURITY_BARRIER);
         let parse = fd_ptr(a0, FD_PLANNERINFO_PARSE);
         let glob = fd_ptr(a0, FD_PLANNERINFO_GLOB);
         let pmok = fd_get(glob, FD_PLANNERGLOBAL_PARALLELMODEOK) != 0;
@@ -72,7 +81,7 @@ pub fn planner_settings(
             FD_PATHTARGET_EXPRS,
         );
         let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
-        let cd = invoke::u32_ptr(sift_agg_par_count_distinct as *mut c_void, sp)?;
+        let cd = invoke::u32_ptr(sift_agg_par_count_distinct as *mut sift_abi::PgNode, sp)?;
         let nk = fd_get(sp, FD_SIFTAGGSPEC_NKEYS);
         let ns = fd_get(sp, FD_SIFTAGGSPEC_NSETS);
         let lk = fd_get(sp, FD_SIFTAGGSPEC_LOCK_K);
@@ -80,9 +89,11 @@ pub fn planner_settings(
         let ex_fl = (g0.flags & (1 << 3)) != 0;
         let par_sp = (lk as i64) <= 0
             && ext.is_null()
-            && invoke::ptr_ptr_ptr(sift_agg_spec_serial_why as *mut c_void, a0, sp)?.is_null()
-            && !(ex_fl && invoke::bool_ptr(sift_agg_has_float_sum_avg as *mut c_void, sp)? != 0)
-            && invoke::ptr_ptr(sift_agg_par_distinct_why as *mut c_void, sp)?.is_null();
+            && invoke::ptr_ptr_ptr(sift_agg_spec_serial_why as *mut sift_abi::PgNode, a0, sp)?
+                .is_null()
+            && !(ex_fl
+                && invoke::bool_ptr(sift_agg_has_float_sum_avg as *mut sift_abi::PgNode, sp)? != 0)
+            && invoke::ptr_ptr(sift_agg_par_distinct_why as *mut sift_abi::PgNode, sp)?.is_null();
         let ok = g0.max_workers > 0
             && spar
             && cpar
@@ -109,7 +120,7 @@ pub fn planner_settings(
     Ok((out[0], out[1], out[2]))
 }
 pub fn hyb_plan_hyb_scratch_ptrs(
-    a3: *mut c_void,
+    a3: *mut sift_abi::PgNode,
     a4: u64,
     f: &mut [f64; 4],
 ) -> Result<(u64, u64), SiftError> {
@@ -117,9 +128,9 @@ pub fn hyb_plan_hyb_scratch_ptrs(
 
     out[0] = {
         let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
-        let cd = invoke::u32_ptr(sift_agg_par_count_distinct as *mut c_void, sp)? != 0;
+        let cd = invoke::u32_ptr(sift_agg_par_count_distinct as *mut sift_abi::PgNode, sp)? != 0;
         let nw = invoke::int_int_bool_bool(
-            sift_agg_par_fit_workers as *mut c_void,
+            sift_agg_par_fit_workers as *mut sift_abi::PgNode,
             a4,
             0,
             u64::from(cd),
@@ -133,7 +144,7 @@ pub fn hyb_plan_hyb_scratch_ptrs(
         };
         f[0] = if nw > 0 {
             f64::from_bits(invoke::f64_int(
-                sift_agg_par_participants as *mut c_void,
+                sift_agg_par_participants as *mut sift_abi::PgNode,
                 nw as u64,
             )?)
         } else {
@@ -144,10 +155,10 @@ pub fn hyb_plan_hyb_scratch_ptrs(
     Ok((out[0], out[1]))
 }
 pub fn add_parallel_path(
-    a0: *mut c_void,
-    a2: *mut c_void,
-    a3: *mut c_void,
-    a4: *mut c_void,
+    a0: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+    a3: *mut sift_abi::PgNode,
+    a4: *mut sift_abi::PgNode,
     a5: u64,
     f: &mut [f64; 4],
 ) -> Result<(), SiftError> {
@@ -176,7 +187,7 @@ pub fn add_parallel_path(
     let meth = unsafe { sift_ap_s1_cb(1) };
     let mut gr = f[1];
     let cp = invoke::ptr_ptr_ptr_f64_f64_f64_int_ptr_ptr_ptr(
-        sift_agg_make_parallel_path as *mut c_void,
+        sift_agg_make_parallel_path as *mut sift_abi::PgNode,
         a2,
         meth,
         f[0].to_bits(),
@@ -189,7 +200,7 @@ pub fn add_parallel_path(
     )?;
     let tgt = fd_ptr(a2, FD_RELOPTINFO_RELTARGET);
     let g = invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr(
-        create_gather_path as *mut c_void,
+        create_gather_path as *mut sift_abi::PgNode,
         a0,
         a2,
         cp,
@@ -202,7 +213,7 @@ pub fn add_parallel_path(
     pg::add_path(a2, g)?;
     Ok(())
 }
-pub fn query_has_extern_param(a0: *mut c_void) -> Result<(u64, u64), SiftError> {
+pub fn query_has_extern_param(a0: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
@@ -218,7 +229,7 @@ pub fn query_has_extern_param(a0: *mut c_void) -> Result<(u64, u64), SiftError> 
 pub fn hyb_acl_push_max(a0: u64, a1: u64) -> Result<u64, SiftError> {
     Ok(crate::plan::host::inlines::sift_hyb_acl_push_max(a0 as i64, a1 as i64) as u64)
 }
-pub fn hyb_plan_list_ptr(a0: *mut c_void) -> Result<(u64, u64), SiftError> {
+pub fn hyb_plan_list_ptr(a0: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     let value: Result<u64, SiftError> = {
@@ -253,7 +264,7 @@ pub fn path_settings() -> Result<(u64, u64, u64), SiftError> {
     };
     Ok((out[0], out[1], out[2]))
 }
-pub fn booleantest_location_fields(a0: *mut c_void) -> Result<(u64, u64), SiftError> {
+pub fn booleantest_location_fields(a0: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
@@ -264,11 +275,11 @@ pub fn booleantest_location_fields(a0: *mut c_void) -> Result<(u64, u64), SiftEr
     };
     Ok((out[0], out[1]))
 }
-pub fn relation_open(a0: u64) -> Result<*mut c_void, SiftError> {
+pub fn relation_open(a0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let ap = pg::relation_open(a0, 1, 0)?;
     Ok(ap)
 }
-pub fn relation_close(a0: *mut c_void) -> Result<(), SiftError> {
+pub fn relation_close(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     pg::relation_close(a0, 1)?;
     Ok(())
 }
@@ -276,13 +287,13 @@ pub fn att_not_null(a0: u64, a1: u64) -> Result<u64, SiftError> {
     Ok(unique_key::att_not_null_impl(a0 as u32, a1 as i32).map(u64::from)?)
 }
 pub fn hyb_plan_copy(
-    a0: *mut c_void,
-    a1: *mut c_void,
-    a2: *mut c_void,
-    a3: *mut c_void,
-    a4: *mut c_void,
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+    a3: *mut sift_abi::PgNode,
+    a4: *mut sift_abi::PgNode,
     a5: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let s = pg::ast_copy(a0)?;
     let opno = fd_get(a1, FD_OPEXPR_OPNO);
     let coll = fd_get(a1, FD_OPEXPR_INPUTCOLLID);
@@ -302,7 +313,10 @@ pub fn hyb_plan_copy(
     fd_set_ptr(field_pointer(s, FD_QUERY_JOINTREE), FD_FROMEXPR_QUALS, mq);
     Ok(sa)
 }
-pub fn ands_explicit(a0: *mut c_void, a1: *mut c_void) -> Result<(), SiftError> {
+pub fn ands_explicit(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
     let mq = pg::ast_ands_explicit(a1)?;
     fd_set_ptr(field_pointer(a0, FD_QUERY_JOINTREE), FD_FROMEXPR_QUALS, mq);
     Ok(())
@@ -335,30 +349,32 @@ pub fn s1_cb(a0: u64, f: &mut [f64; 4]) -> Result<(u64, u64, u64), SiftError> {
     };
     Ok((out[0], out[1], out[2]))
 }
-pub fn custompath_custom_private(a0: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn custompath_custom_private(
+    a0: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(fd_ptr(a0, FD_CUSTOMPATH_CUSTOM_PRIVATE))
 }
-pub fn list_member(a0: *mut c_void, a1: *mut c_void) -> Result<u64, SiftError> {
+pub fn list_member(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(pg::list_member(a0, a1)?)
 }
 pub fn score_outputs(
-    a0: *mut c_void,
-    a1: *mut c_void,
-    a2: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(invoke::ptr_ptr_ptr_ptr(
-        crate::hooks::score_outputs as *mut c_void,
+        crate::hooks::score_outputs as *mut sift_abi::PgNode,
         a0,
         a1,
         a2,
     )?)
 }
 pub fn make_or_copy(
-    a0: *mut c_void,
-    a1: *mut c_void,
-    a2: *mut c_void,
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
     a3: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let ls = a2;
     let ints = list_node(ls.cast(), 0);
     let cs = pg::make_or_copy(22, core::ptr::null_mut())?;
@@ -386,10 +402,10 @@ pub fn make_or_copy(
     Ok(cs)
 }
 pub fn hyb_plan_make_or_copy(
-    a0: *mut c_void,
-    a1: *mut c_void,
-    a2: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let ls = a2;
     let ints = list_node(ls.cast(), 0);
     let cs = pg::make_or_copy(22, core::ptr::null_mut())?;
@@ -419,15 +435,15 @@ pub fn hyb_plan_make_or_copy(
     Ok(cs)
 }
 pub fn add_aggregate_path(
-    rel: *mut c_void,
-    scratch: *mut c_void,
-    parts: *mut c_void,
+    rel: *mut sift_abi::PgNode,
+    scratch: *mut sift_abi::PgNode,
+    parts: *mut sift_abi::PgNode,
     serial: bool,
     total_cost: f64,
     groups: f64,
 ) -> Result<i64, SiftError> {
     let [_, spec, _, targets, _] = hyb_scratch_ptrs(scratch)?;
-    let ngroup = list_length(unsafe { *targets.cast::<*mut c_void>() }.cast()) as i64;
+    let ngroup = list_length(unsafe { *targets.cast::<*mut sift_abi::PgNode>() }.cast()) as i64;
     if serial {
         let part = |index| list_node(parts.cast(), index).cast();
         let shape = pg::list2(part(3), pg::make_integer(ngroup)?)?;
@@ -437,7 +453,7 @@ pub fn add_aggregate_path(
             private = pg::append(private, item)?;
         }
         invoke::void_ptr_ptr_f64_f64_f64_ptr_ptr_ptr(
-            sift_agg_add_path as *mut c_void,
+            sift_agg_add_path as *mut sift_abi::PgNode,
             rel,
             unsafe { sift_ap_s1_cb(1) },
             total_cost.to_bits(),

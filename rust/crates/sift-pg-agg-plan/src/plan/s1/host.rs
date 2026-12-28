@@ -6,7 +6,6 @@ use crate::plan::qual::batch;
 use crate::plan::qual::jsonb::eval;
 use crate::plan::s1::ast;
 use crate::plan::star::plan_core;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -25,8 +24,10 @@ pub unsafe fn s1_pg_call<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>
     out
 }
 #[inline]
-pub unsafe fn s1_pg_ptr(f: impl FnOnce() -> Result<*mut c_void, SiftError>) -> *mut c_void {
-    unsafe { s1_pg_call(ptr::null_mut::<c_void>(), f) }
+pub unsafe fn s1_pg_ptr(
+    f: impl FnOnce() -> Result<*mut sift_abi::PgNode, SiftError>,
+) -> *mut sift_abi::PgNode {
+    unsafe { s1_pg_call(ptr::null_mut::<sift_abi::PgNode>().cast(), f) }
 }
 #[inline]
 pub fn s1_special_vars() -> Result<(u32, u32, u32), SiftError> {
@@ -71,7 +72,7 @@ pub fn pg_make_const(
         u64::from(ty),
         val,
         u64::from(isnull),
-        u64::from(byval) as usize as *mut c_void,
+        u64::from(byval) as usize as *mut sift_abi::PgNode,
         u64::from(collid),
         u64::from(num_from_i64),
         i64::from(typmod),
@@ -134,7 +135,7 @@ pub fn pg_make_zero_const(ty: u32) -> Result<u64, SiftError> {
 pub struct PgMakeOpArgs {
     pub opno: u32,
     pub restype: u32,
-    pub l: *mut c_void,
+    pub l: *mut sift_abi::PgNode,
     pub r: u64,
     pub collid: u32,
     pub name: Option<&'static core::ffi::CStr>,
@@ -153,14 +154,16 @@ pub fn pg_make_op(
         rt,
     }: PgMakeOpArgs,
 ) -> Result<u64, SiftError> {
-    let nptr = name.map_or(ptr::null_mut::<c_void>(), |s| s.as_ptr().cast_mut().cast());
+    let nptr = name.map_or(ptr::null_mut::<sift_abi::PgNode>(), |s| {
+        s.as_ptr().cast_mut().cast()
+    });
     Ok(ast::make_operator(
         u64::from(opno),
         u64::from(restype),
         l,
-        r as usize as *mut c_void,
+        r as usize as *mut sift_abi::PgNode,
         u64::from(collid),
-        nptr,
+        nptr.cast(),
         i64::from(lt),
         i64::from(rt),
     )?)

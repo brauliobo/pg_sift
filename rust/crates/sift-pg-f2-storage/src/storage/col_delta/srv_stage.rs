@@ -334,7 +334,7 @@ pub(crate) unsafe fn locate_published_impl(
     loc: *mut CSiftF2Loc,
     tail: *mut CSiftPartTailView,
     range: *const CF2KeyRange,
-    pins: *mut c_void,
+    pins: *mut sift_abi::HostMemCtx,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut in_recovery = false;
@@ -430,7 +430,7 @@ unsafe fn stage_update_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let (mut index, mut range) = (ptr::null_mut(), ptr::null());
-        let f_ptr = sift_cd_pg_diff_env_info(env, &mut index, &mut range);
+        let f_ptr = sift_cd_pg_diff_env_info(env.cast(), &mut index, &mut range);
         let (mut new_tid, mut xid, mut cmax, mut is_sub, mut skip) =
             (0u64, 0u32, 0u32, false, false);
         let (mut res, mut store, mut peb): (CSiftF2DiffResult, *mut CSiftF2Store, SiftErrBuf) = (
@@ -714,10 +714,10 @@ unsafe fn stage_update_impl(
 }
 pub unsafe extern "C" fn sift_cdi_stage_update(
     queued: bool,
-    env: *const c_void,
+    env: *const sift_abi::handles::SiftF2DiffEnv,
     st: *mut HostTransactionStage,
-    oldt: *mut c_void,
-    newt: *mut c_void,
+    oldt: *mut sift_abi::handles::HeapTupleData,
+    newt: *mut sift_abi::handles::HeapTupleData,
     old_tid: u64,
     index_unchanged: bool,
 ) -> bool {
@@ -725,7 +725,15 @@ pub unsafe extern "C" fn sift_cdi_stage_update(
         let (mut index, mut range) = (ptr::null_mut(), ptr::null());
         sift_cd_pg_diff_env_info(env, &mut index, &mut range);
         run_pg_out(index.cast(), false, || {
-            stage_update_impl(queued, env, st, oldt, newt, old_tid, index_unchanged)
+            stage_update_impl(
+                queued,
+                env.cast(),
+                st,
+                oldt.cast(),
+                newt.cast(),
+                old_tid,
+                index_unchanged,
+            )
         })
     }
 }

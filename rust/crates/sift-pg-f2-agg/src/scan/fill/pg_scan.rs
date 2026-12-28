@@ -1,8 +1,9 @@
+pub(crate) use crate::leaf::ops::zone_and_topn::SiftPgZonesOrAndRangesArgs;
 pub(crate) use crate::leaf::ops::{
-    SiftPgCardOpArgs, SiftPgMemJbOpArgs, SiftPgScanExecOpArgs, SiftPgScanPreaggParOpenArgs,
-    SiftPgScanPrefetchOpenArgs, SiftPgScanSetupOpArgs, SiftPgSfJsonOpArgs, SiftPgSfltPipeOpArgs,
-    SiftPgSrcStoreOpArgs, SiftPgZonesEvalOpArgs, sift_pg_card_op, sift_pg_mem_fetch_jsonb,
-    sift_pg_mem_init_info, sift_pg_mem_jb_op, sift_pg_scan_exec_op, sift_pg_scan_preagg_par_open,
+    SiftPgCardOpArgs, SiftPgMemJbOpArgs, SiftPgScanExecOpArgs, SiftPgScanPrefetchOpenArgs,
+    SiftPgScanSetupOpArgs, SiftPgSfJsonOpArgs, SiftPgSfltPipeOpArgs, SiftPgSrcStoreOpArgs,
+    SiftPgZonesEvalOpArgs, sift_pg_card_op, sift_pg_mem_fetch_jsonb, sift_pg_mem_init_info,
+    sift_pg_mem_jb_op, sift_pg_scan_exec_op, sift_pg_scan_preagg_par_open,
     sift_pg_scan_prefetch_open, sift_pg_scan_rel_meta, sift_pg_scan_setup_op, sift_pg_sf_batch_op,
     sift_pg_sf_bind_gates, sift_pg_sf_json_op, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
     sift_pg_sflt_pipe_op, sift_pg_src_store_op, sift_pg_topn_op, sift_pg_topn_phase_and_cap,
@@ -10,6 +11,7 @@ pub(crate) use crate::leaf::ops::{
 };
 use crate::stats::colstat::CRelFileLocator;
 use core::ffi::{c_char, c_int, c_void};
+use sift_abi::handles::SiftF2Rel;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgList, SiftErrBuf, SiftStatus};
 use sift_pg_table::col::api::SiftColSchema;
 /// C-ABI mirror of `F2ScanRelMeta` (`src/host_pg/f2_agg_pg_scan.c`).
@@ -20,7 +22,7 @@ pub(crate) struct CF2ScanRelMeta {
     pub first: *const c_int,
     pub store: *mut sift_pg_table::types::CSiftF2Store,
     pub f2rel: *const c_void,
-    pub desc: *mut c_void,
+    pub desc: *mut sift_abi::PgTupleDesc,
     pub relid: u32,
     pub indrelid: u32,
     pub locator: CRelFileLocator,
@@ -57,14 +59,13 @@ pub(crate) use crate::leaf::scan_api::sift_f2e_pg_part_read_sec;
 pub(crate) use crate::proj::ctx_key::{
     sift_f2e_pg_collate_is_c, sift_f2e_pg_collation_deterministic,
 };
-pub(crate) use sift_pg_base::pg::externs::sift_r3_host_check_interrupts;
 pub(crate) use sift_pg_base::pg::externs::{
-    sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_varlena_bytes,
+    sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_varlena_bytes, sift_r3_host_check_interrupts,
 };
 pub(crate) use sift_pg_col::am::host_b::sift_r3_pred_key_value_try;
 #[inline]
 pub(crate) unsafe fn sift_f2_key_leaf(
-    f: *const c_void,
+    f: *const SiftF2Rel,
     attno: c_int,
     key: *const c_char,
     len: c_int,
@@ -78,28 +79,31 @@ pub(crate) fn set_inv_err(err: *mut SiftErrBuf, msg: &str) {
     sift_pg_agg_exec::compat::agg1_exec_ffi::set_err(err, SiftStatus::ErrInvariant, msg);
 }
 pub(crate) use crate::preagg::core::host::pg_mcxt_create_exact;
-pub(crate) use leaf::{
-    pg_mcxt_current as mcxt_cur, pg_mcxt_mem_allocated as mcxt_allocated,
-    pg_mcxt_switch as mcxt_switch,
-};
+use core::ptr;
+pub(crate) use leaf::pg_mcxt_current as mcxt_cur;
+pub(crate) use leaf::pg_mcxt_mem_allocated as mcxt_allocated;
+pub(crate) use leaf::pg_mcxt_switch as mcxt_switch;
 pub(crate) use sift_pg_base::pg::externs::{
     sift_f2agg_mcxt_create, sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete,
     sift_host_pg_mcxt_reset,
 };
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::{A_REL_OPEN_CLOSE, A_TYPE_OP, F2AggLeafArgs};
 pub(crate) unsafe fn get_typlenbyval_pg(
     typid: u32,
     typlen: *mut i16,
     typbyval: *mut bool,
     err: *mut SiftErrBuf,
 ) {
-    unsafe {
-        let args = F2AggLeafArgs::default().ws_arr([3, typid]);
-        let (status, result) = args.run_a(A_TYPE_OP, err);
-        if status.is_ok() {
-            *typlen = result.s[0] as i16;
-            *typbyval = result.b[0];
+    let mut length = 0;
+    let mut by_value = false;
+    if unsafe {
+        leaf::primitives::get_typlenbyval(&mut { typid }, &mut length, &mut 0, &mut by_value, err)
+    }
+    .is_ok()
+    {
+        unsafe {
+            *typlen = length as i16;
+            *typbyval = by_value;
         }
     }
 }
@@ -117,14 +121,34 @@ pub(crate) enum ScanRelation {
 }
 impl ScanRelation {
     pub(crate) unsafe fn open(self, relid: u32, err: *mut SiftErrBuf) -> *mut c_void {
-        let args = F2AggLeafArgs::default()
-            .ws_arr([self as u32, relid])
-            .ss_arr([1]);
-        unsafe { args.ptr_a(A_REL_OPEN_CLOSE, err) }
+        let mut result = ptr::null_mut();
+        let status = unsafe {
+            match self {
+                Self::Table => leaf::primitives::table_open(&mut result, relid, 1, err),
+                Self::Index => leaf::primitives::index_open(&mut result, relid, 1, err),
+                Self::Relation => leaf::primitives::relation_open(&mut result, relid, 1, err),
+            }
+        };
+        if status.is_ok() {
+            result
+        } else {
+            ptr::null_mut()
+        }
     }
     pub(crate) unsafe fn close(self, rel: *mut HostRel, release_lock: bool, err: *mut SiftErrBuf) {
-        let args = F2AggLeafArgs::ws(6 + self as u32, i32::from(release_lock)).ptrs((rel,));
-        unsafe { args.run_a(A_REL_OPEN_CLOSE, err) };
+        unsafe {
+            match self {
+                Self::Table => {
+                    leaf::primitives::table_close(rel.cast(), i32::from(release_lock), err)
+                }
+                Self::Index => {
+                    leaf::primitives::index_close(rel.cast(), i32::from(release_lock), err)
+                }
+                Self::Relation => {
+                    leaf::primitives::relation_close(rel.cast(), i32::from(release_lock), err)
+                }
+            }
+        };
     }
 }
 #[inline]

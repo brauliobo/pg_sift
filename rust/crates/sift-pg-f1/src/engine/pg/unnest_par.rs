@@ -2,8 +2,8 @@ use crate::abi::pg_req::{ParallelJson, RootMemory};
 use crate::abi::ws::SiftF1RangeC;
 use crate::engine::pg::unnest::{UnRun, new_unrun_zeroed};
 use crate::engine::unnest_exec::{
-    SiftRsF1UnnestRunArgs, sift_rs_f1_unnest_arms, sift_rs_f1_unnest_run, unnest_open_impl,
-    unnest_read_impl,
+    SiftRsF1UnnestRunArgs, UnnestOpenImplArgs, sift_rs_f1_unnest_arms, sift_rs_f1_unnest_run,
+    unnest_open_impl, unnest_read_impl,
 };
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use crate::root::pg_callbacks::{cur_mcxt, mcxt_delete, mcxt_reset, mcxt_switch};
@@ -22,60 +22,64 @@ struct F1UnPar {
     cx: *mut HostMemCtx,
     morsel_cx: *mut HostMemCtx,
 }
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f1_unnest_run(
-    spec: *const c_void,
-    g: *mut c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    g: *mut sift_abi::handles::SiftAggGroup,
     heap: *mut HostRel,
     index: *mut HostRel,
-    keys: *mut c_void,
+    keys: *mut sift_abi::handles::ScanKeyData,
     nkeys: c_int,
     snap: *mut HostSnap,
-    _router: *const c_void,
-    stats: *mut c_void,
-    star: *mut c_void,
+    _router: *const sift_abi::handles::SiftScopeRouter,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    star: *mut sift_abi::handles::SiftAggStarRun,
 ) {
     unsafe {
         pg_global::result(|| {
             sift_rs_f1_unnest_run(SiftRsF1UnnestRunArgs {
-                spec,
-                g,
+                spec: spec.cast(),
+                g: g.cast(),
                 heap,
                 index,
-                keys,
+                keys: keys.cast(),
                 nkeys,
                 snap,
-                stats,
-                star,
+                stats: stats.cast(),
+                star: star.cast(),
             })
         });
     }
 }
 pub unsafe extern "C" fn sift_f1_unnest_run_arms(
-    cohort: *mut c_void,
-    arms: *const c_void,
+    cohort: *mut sift_abi::handles::SiftAggFuseCohort,
+    arms: *const sift_abi::handles::SiftAggScanArm,
     heap: *mut HostRel,
     index: *mut HostRel,
     snap: *mut HostSnap,
     alone: *mut bool,
 ) {
     unsafe {
-        pg_global::result(|| sift_rs_f1_unnest_arms(cohort, arms, heap, index, snap, alone));
+        pg_global::result(|| {
+            sift_rs_f1_unnest_arms(cohort.cast(), arms.cast(), heap, index, snap, alone)
+        });
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
-    spec: *const c_void,
+    spec: *const sift_pg_agg_exec::abi::spec::CSiftAggSpec,
     heap: *mut HostRel,
     index: *mut HostRel,
-    _keys: *mut c_void,
+    _keys: *mut sift_abi::handles::ScanKeyData,
     _nkeys: c_int,
-    _quals: *const c_void,
+    _quals: *const sift_abi::handles::SiftStoreQuals,
     snap: *mut HostSnap,
-    stats: *mut c_void,
-    star: *mut c_void,
-    _rows: *mut c_void,
-    _em: *const c_void,
+    stats: *mut sift_pg_agg_exec::abi::spec::CSiftAggScanStats,
+    star: *mut sift_abi::handles::SiftAggStarRun,
+    _rows: *mut sift_abi::handles::SiftAggRows,
+    _em: Option<sift_pg_agg_exec::abi::win_topn::ScanEmit>,
     _ea: *mut c_void,
-) -> *mut c_void {
+) -> *mut sift_abi::handles::SiftAggScan {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
@@ -98,14 +102,14 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
                     cx,
                     morsel_cx: rmc.p2.cast(),
                 });
-                unnest_open_impl(crate::engine::unnest_exec::UnnestOpenImplArgs {
+                unnest_open_impl(UnnestOpenImplArgs {
                     u: &mut p.u,
-                    spec,
+                    spec: spec.cast(),
                     g: ptr::null_mut(),
                     heap,
                     index,
-                    stats,
-                    star,
+                    stats: stats.cast(),
+                    star: star.cast(),
                     with_count: false,
                 })?;
                 p.u.star = ptr::null_mut();
@@ -119,14 +123,14 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
     out
 }
 pub unsafe extern "C" fn sift_rs_f1_unpar_plan(
-    scan: *mut c_void,
-    _router: *const c_void,
-    out: *mut c_void,
+    scan: *mut sift_abi::handles::SiftAggScan,
+    _router: *const sift_abi::handles::SiftScopeRouter,
+    out: *mut sift_pg_agg_exec::abi::par::CSiftParPlan,
 ) {
-    unsafe { pg_global::result(|| (&*scan.cast::<F1UnPar>()).plan(out)) };
+    unsafe { pg_global::result(|| (&*scan.cast::<F1UnPar>()).plan(out.cast())) };
 }
 pub unsafe extern "C" fn sift_rs_f1_unpar_morsel_begin(
-    scan: *mut c_void,
+    scan: *mut sift_abi::handles::SiftAggScan,
     view: *const u64,
     nview: u32,
 ) {
@@ -135,9 +139,9 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel_begin(
     }
 }
 pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
-    scan: *mut c_void,
-    into: *mut c_void,
-    _ref_p: *const c_void,
+    scan: *mut sift_abi::handles::SiftAggScan,
+    into: *mut sift_pg_agg_exec::group::abi::CSiftAggGroup,
+    _ref_p: *const sift_pg_agg_exec::abi::par::CSiftParPartHdr,
     first: u32,
     n: u32,
 ) {
@@ -150,7 +154,7 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
                 sb_hi: first + n,
             };
             let old = mcxt_switch(p.morsel_cx);
-            (*p.u.pipe.cast::<CSiftAggPipe>()).group = into;
+            (*p.u.pipe.cast::<CSiftAggPipe>()).group = into.cast();
             let result = unnest_read_impl(
                 &mut p.u,
                 p.heap,
@@ -166,7 +170,8 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_unpar_end(scan: *mut c_void) {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_f1_unpar_end(scan: *mut sift_abi::handles::SiftAggScan) {
     unsafe {
         pg_global::result(|| {
             let mut p = Box::from_raw(scan.cast::<F1UnPar>());

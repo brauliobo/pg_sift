@@ -227,8 +227,8 @@ impl ParBatch {
     }
     fn bind_ptrs(&mut self, nkeys: usize, naggs: usize, averages: u32) {
         let make_vec = |data: *mut c_void, valid: *mut u64, ty: u32| {
-            let mut v = CSiftVec::default();
-            v.data = data;
+            let mut v: CSiftVec = unsafe { core::mem::zeroed() };
+            v.data = data.cast();
             v.valid = valid;
             v.dense = true;
             v.r#type = ty;
@@ -236,7 +236,7 @@ impl ParBatch {
         };
         for k in 0..nkeys {
             self.keyvec[k] = make_vec(
-                self.key_data[k].as_mut_ptr().cast::<c_void>(),
+                self.key_data[k].as_mut_ptr().cast(),
                 self.key_valid[k].as_mut_ptr(),
                 SVEC_I64,
             );
@@ -244,7 +244,7 @@ impl ParBatch {
         }
         for j in 0..naggs {
             let data = if ((averages >> j) & 1) != 0 {
-                self.arg_data[j].as_mut_ptr().cast::<c_void>()
+                self.arg_data[j].as_mut_ptr().cast()
             } else {
                 ptr::null_mut()
             };

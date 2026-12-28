@@ -65,19 +65,19 @@ use crate::f2::storage::root::rel::ops::{
 unsafe extern "C" fn sift_f2_ambuild(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    info: *mut c_void,
-) -> *mut c_void {
+    info: *mut sift_abi::PgIndexInfo,
+) -> *mut sift_abi::handles::IndexBuildResult {
     unsafe {
-        crate::f2::storage::build::core::build::exports::sift_f2_ambuild(heap, index, info).cast()
+        crate::f2::storage::build::core::build::exports::sift_f2_ambuild(heap, index, info.cast())
+            .cast()
     }
 }
 unsafe extern "C" fn sift_f2_ambuildempty(index: *mut sift_abi::HostRel) {
     unsafe { crate::f2::storage::build::core::build::exports::sift_f2_ambuildempty(index) };
 }
-use crate::host::sift_f2_amcanreturn;
 use crate::host::{
-    sift_f2_ambeginscan, sift_f2_amendscan, sift_f2_amgetbitmap, sift_f2_amrescan,
-    sift_f2_ord_gettuple, sift_f2_ord_markpos, sift_f2_ord_restrpos,
+    sift_f2_ambeginscan, sift_f2_amcanreturn, sift_f2_amendscan, sift_f2_amgetbitmap,
+    sift_f2_amrescan, sift_f2_ord_gettuple, sift_f2_ord_markpos, sift_f2_ord_restrpos,
 };
 unsafe extern "C" {
     fn sift_f2_index_choices(fcinfo: *mut sift_abi::HostCallInfo) -> usize;
@@ -108,34 +108,34 @@ pub static sift_col_v2_ops: CSiftColFormatOps = CSiftColFormatOps {
     infer_paths: true,
     _pad1: [0; 7],
     derived_leaves: ptr::null(),
-    init_rel: sift_f2_init_rel as *const c_void,
-    stored_layout: sift_f2_stored_layout as *const c_void,
-    rekey_layout: sift_f2_rekey_layout as *const c_void,
-    take_leaves: sift_f2_take_leaves as *const c_void,
-    alter_check: sift_f2_alter_check as *const c_void,
+    init_rel: sift_f2_init_rel as *const _,
+    stored_layout: sift_f2_stored_layout as *const _,
+    rekey_layout: sift_f2_rekey_layout as *const _,
+    take_leaves: sift_f2_take_leaves as *const _,
+    alter_check: sift_f2_alter_check as *const _,
     check_build_features: ptr::null(),
-    ambuild: sift_f2_ambuild as *const c_void,
-    ambuildempty: sift_f2_ambuildempty as *const c_void,
-    ambuildphasename: sift_f2_ambuildphasename as *const c_void,
-    aminsert: sift_f2_aminsert as *const c_void,
-    ambulkdelete: sift_f2_ambulkdelete as *const c_void,
-    amvacuumcleanup: sift_f2_amvacuumcleanup as *const c_void,
-    amcostestimate: sift_f2_amcostestimate as *const c_void,
-    ambeginscan: sift_f2_ambeginscan as *const c_void,
-    amrescan: sift_f2_amrescan as *const c_void,
-    amgetbitmap: sift_f2_amgetbitmap as *const c_void,
-    amgettuple: sift_f2_ord_gettuple as *const c_void,
-    amendscan: sift_f2_amendscan as *const c_void,
-    amcanreturn: sift_f2_amcanreturn as *const c_void,
-    ammarkpos: sift_f2_ord_markpos as *const c_void,
-    amrestrpos: sift_f2_ord_restrpos as *const c_void,
+    ambuild: sift_f2_ambuild as *const _,
+    ambuildempty: sift_f2_ambuildempty as *const _,
+    ambuildphasename: sift_f2_ambuildphasename as *const _,
+    aminsert: sift_f2_aminsert as *const _,
+    ambulkdelete: sift_f2_ambulkdelete as *const _,
+    amvacuumcleanup: sift_f2_amvacuumcleanup as *const _,
+    amcostestimate: sift_f2_amcostestimate as *const _,
+    ambeginscan: sift_f2_ambeginscan as *const _,
+    amrescan: sift_f2_amrescan as *const _,
+    amgetbitmap: sift_f2_amgetbitmap as *const _,
+    amgettuple: sift_f2_ord_gettuple as *const _,
+    amendscan: sift_f2_amendscan as *const _,
+    amcanreturn: sift_f2_amcanreturn as *const _,
+    ammarkpos: sift_f2_ord_markpos as *const _,
+    amrestrpos: sift_f2_ord_restrpos as *const _,
     flush_held: f2_flush_held,
-    track_trigger: sift_f2_track_trigger as *const c_void,
-    track_reconcile: sift_f2_track_reconcile as *const c_void,
+    track_trigger: sift_f2_track_trigger as *const _,
+    track_reconcile: sift_f2_track_reconcile as *const _,
     tracks_addresses: true,
     _pad2: [0; 7],
-    deletes_heard: sift_f2_deletes_heard as *const c_void,
+    deletes_heard: sift_f2_deletes_heard as *const _,
     sql: f2_sql,
     journal: &raw const sift_f2_journal_ops,
-    check: sift_f2_check as *const c_void,
+    check: sift_f2_check as *const _,
 };

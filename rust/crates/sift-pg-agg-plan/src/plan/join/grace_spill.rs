@@ -1,11 +1,24 @@
 use super::grace::PutRecArgs;
+#[derive(Debug)]
+pub struct CursorStartArgs<'a0> {
+    pub tab: *mut GjTab,
+    pub hash: u64,
+    pub key: *const u8,
+    pub klen: u32,
+    pub probe: *const u8,
+    pub plen: u32,
+    pub bits: *mut c_void,
+    pub ord: u64,
+    pub err: &'a0 mut SiftErrBuf,
+}
 use crate::c::sift_host_free;
 use crate::hooks::sift_host_alloc_huge;
-use crate::plan::bridge::shells::{
-    gj_bits_get as sift_agg2_gj_bits_get, gj_bits_open as sift_agg2_gj_bits_open,
-    spill_create as sift_agg2_spill_create, spill_drop as sift_agg2_spill_drop,
-    spill_free as sift_agg2_spill_free, spill_rewind as sift_agg2_spill_rewind,
-};
+use crate::plan::bridge::shells::gj_bits_get as sift_agg2_gj_bits_get;
+use crate::plan::bridge::shells::gj_bits_open as sift_agg2_gj_bits_open;
+use crate::plan::bridge::shells::spill_create as sift_agg2_spill_create;
+use crate::plan::bridge::shells::spill_drop as sift_agg2_spill_drop;
+use crate::plan::bridge::shells::spill_free as sift_agg2_spill_free;
+use crate::plan::bridge::shells::spill_rewind as sift_agg2_spill_rewind;
 use crate::plan::join::grace::{
     CSiftGraceStats, CSiftJoinPair, GJ_ACT_EMIT, GJ_ACT_ERR, GJ_ACT_NONE, GJ_NO_PART, GjCursor,
     GjFrame, GjRow, GjScan, GjStep, GjTab, GraceJoin, GraceJoinHandle, SGJ_INNER, SGJ_RIGHT,
@@ -21,18 +34,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
-#[derive(Debug)]
-pub struct CursorStartArgs<'a0> {
-    pub tab: *mut GjTab,
-    pub hash: u64,
-    pub key: *const u8,
-    pub klen: u32,
-    pub probe: *const u8,
-    pub plen: u32,
-    pub bits: *mut c_void,
-    pub ord: u64,
-    pub err: &'a0 mut SiftErrBuf,
-}
 impl GraceJoin {
     pub unsafe fn evict(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
         unsafe {
@@ -60,7 +61,7 @@ impl GraceJoin {
                 self.resident = GJ_NO_PART;
             }
             let mut keep = self.resident;
-            let nparts = sift_spill_nparts_of(self.bset);
+            let nparts = sift_spill_nparts_of(self.bset.cast());
             self.st.max_level = self.st.max_level.max(1);
             self.tab.init(self.budget);
             if keep != GJ_NO_PART {
@@ -148,7 +149,12 @@ impl GraceJoin {
                 if hcap != 0 {
                     let mut skip_semi = false;
                     if self.jtype == SGJ_SEMI && !bits.is_null() {
-                        crate::try_status!(sift_agg2_gj_bits_get(bits, ord, &mut skip_semi, err));
+                        crate::try_status!(sift_agg2_gj_bits_get(
+                            bits.cast(),
+                            ord,
+                            &mut skip_semi,
+                            err
+                        ));
                     }
                     if !skip_semi {
                         next = *(*tab).head.add(((hash as u32) & (hcap - 1)) as usize);
@@ -162,7 +168,7 @@ impl GraceJoin {
                 hash,
                 next,
                 unmatched: bits.is_null() && gj_preserves_probe(self.jtype),
-                bits,
+                bits: bits.cast(),
                 ord,
                 pair: CSiftJoinPair {
                     probe,
@@ -176,13 +182,13 @@ impl GraceJoin {
             SiftStatus::Ok
         }
     }
-    unsafe fn est_bytes(s: *const c_void, part: u32) -> u64 {
-        let n = unsafe { sift_spill_part_records(s, part) };
-        let b = unsafe { sift_spill_part_bytes(s, part) };
+    unsafe fn est_bytes(s: *const sift_abi::PgNode, part: u32) -> u64 {
+        let n = unsafe { sift_spill_part_records(s.cast(), part) };
+        let b = unsafe { sift_spill_part_bytes(s.cast(), part) };
         b + n * (size_of::<GjRow>() as u64) + next_pow2_u64(n.max(64)) * 4
     }
-    fn push_frame(&mut self, level: u32, bset: *mut c_void, pset: *mut c_void) {
-        let nparts = unsafe { sift_spill_nparts_of(bset) };
+    fn push_frame(&mut self, level: u32, bset: *mut sift_abi::PgNode, pset: *mut sift_abi::PgNode) {
+        let nparts = unsafe { sift_spill_nparts_of(bset.cast()) };
         self.frames.push(GjFrame {
             level,
             bset,
@@ -225,22 +231,22 @@ impl GraceJoin {
     }
     unsafe fn resplit_stream(
         &mut self,
-        src: *mut c_void,
+        src: *mut u8,
         part: u32,
-        dst: *mut c_void,
+        dst: *mut u8,
         nsub: u32,
         next_level: u32,
         sc: &mut GjScan,
         err: &mut SiftErrBuf,
     ) -> SiftStatus {
         unsafe {
-            crate::try_status!(sift_agg2_spill_rewind(src, part, err));
+            crate::try_status!(sift_agg2_spill_rewind(src.cast(), part, err));
             loop {
-                match Self::next_rec(src, part, sc, err) {
+                match Self::next_rec(src.cast(), part, sc, err) {
                     Ok(Some((_, h, key, pay))) => {
                         let nh = gj_hash(next_level, opt_slice(key, h.klen as usize));
                         crate::try_status!(self.put_rec(
-                            dst,
+                            dst.cast(),
                             spill_part_of(nh, nsub),
                             nh,
                             key,
@@ -254,7 +260,7 @@ impl GraceJoin {
                 }
             }
             sc.free();
-            sift_agg2_spill_drop(src, part);
+            sift_agg2_spill_drop(src.cast(), part);
             SiftStatus::Ok
         }
     }
@@ -277,23 +283,30 @@ impl GraceJoin {
                 return st;
             }
             self.st.max_level = self.st.max_level.max(level + 2);
-            let mut bsc = core::mem::take(&mut self.frames[f_idx].bsc);
-            let st = self.resplit_stream(bset, part, bsub, nsub, level + 1, &mut bsc, err);
-            if st != SiftStatus::Ok {
-                bsc.free();
-                sift_agg2_spill_free(bsub);
-                sift_agg2_spill_free(psub);
-                return st;
+            for (is_build, set, sub) in [(true, bset, bsub), (false, pset, psub)] {
+                let mut sc = core::mem::take(if is_build {
+                    &mut self.frames[f_idx].bsc
+                } else {
+                    &mut self.frames[f_idx].psc
+                });
+                let st = self.resplit_stream(
+                    set.cast(),
+                    part,
+                    sub.cast(),
+                    nsub,
+                    level + 1,
+                    &mut sc,
+                    err,
+                );
+                if st != SiftStatus::Ok {
+                    sc.free();
+                    sift_agg2_spill_free(bsub);
+                    sift_agg2_spill_free(psub);
+                    return st;
+                }
             }
-            let mut psc = core::mem::take(&mut self.frames[f_idx].psc);
-            let st = self.resplit_stream(pset, part, psub, nsub, level + 1, &mut psc, err);
-            if st != SiftStatus::Ok {
-                psc.free();
-                sift_agg2_spill_free(bsub);
-                sift_agg2_spill_free(psub);
-                return st;
-            }
-            self.st.spilled_bytes += sift_spill_total_bytes(bsub) + sift_spill_total_bytes(psub);
+            self.st.spilled_bytes +=
+                sift_spill_total_bytes(bsub.cast()) + sift_spill_total_bytes(psub.cast());
             self.push_frame(level + 1, bsub, psub);
             SiftStatus::Ok
         }
@@ -306,7 +319,7 @@ impl GraceJoin {
                 self.frames[f_idx].pset,
                 self.frames[f_idx].part,
             );
-            let n = sift_spill_part_records(bset, part) as u32;
+            let n = sift_spill_part_records(bset.cast(), part) as u32;
             let f = &mut self.frames[f_idx];
             f.t.init(self.budget);
             let rcap = n.max(1);
@@ -417,9 +430,9 @@ impl GraceJoin {
                 self.frames[f_idx].pset,
                 self.frames[f_idx].level,
             );
-            let prec = sift_spill_part_records(pset, part);
+            let prec = sift_spill_part_records(pset.cast(), part);
             if prec == 0 {
-                let brec = sift_spill_part_records(bset, part);
+                let brec = sift_spill_part_records(bset.cast(), part);
                 if gj_preserves_build(self.jtype) && brec > 0 {
                     crate::try_status!(sift_agg2_spill_rewind(bset, part, err));
                     self.frames[f_idx].step = GjStep::BuildOnly;
@@ -440,8 +453,9 @@ impl GraceJoin {
     unsafe fn start_spilled_frames(&mut self) {
         unsafe { self.tab.free_all() };
         if !self.bset.is_null() {
-            self.st.spilled_bytes =
-                unsafe { sift_spill_total_bytes(self.bset) + sift_spill_total_bytes(self.pset) };
+            self.st.spilled_bytes = unsafe {
+                sift_spill_total_bytes(self.bset.cast()) + sift_spill_total_bytes(self.pset.cast())
+            };
             self.push_frame(0, self.bset, self.pset);
         }
     }
@@ -517,7 +531,7 @@ pub unsafe fn sift_rs_gjoin_next_step(
                                 klen: hdr.klen,
                                 probe: pay,
                                 plen: hdr.plen,
-                                bits,
+                                bits: bits.cast(),
                                 ord,
                                 err,
                             }) != SiftStatus::Ok
@@ -671,6 +685,7 @@ fn emit_build_only(pair_out: &mut CSiftJoinPair, pay: *const u8, blen: u32) -> c
     }
     GJ_ACT_EMIT
 }
+#[allow(clippy::type_complexity)]
 unsafe fn next_frame_probe(
     frame: &mut GjFrame,
     err: &mut SiftErrBuf,
@@ -680,7 +695,7 @@ unsafe fn next_frame_probe(
         crate::plan::join::grace::GjRecHdr,
         *const u8,
         *const u8,
-        *mut c_void,
+        *mut sift_abi::PgNode,
         u64,
     )>,
     SiftStatus,

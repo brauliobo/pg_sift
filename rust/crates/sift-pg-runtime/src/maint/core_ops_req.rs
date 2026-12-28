@@ -89,7 +89,7 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
             }
             if !sw.neu.is_null() {
                 let mut a = pg::DirPartReplace {
-                    arg0: (arg),
+                    arg0: (arg).cast(),
                     arg1: (d as *mut CDirectoryHead).cast(),
                     number1: i64::from(at),
                     number2: i64::from(k),
@@ -161,7 +161,7 @@ fn replace_n(
             sift_rs_maint_add_written(bytes);
             sift_progress_step(nold as i64, bytes);
             let mut change = pg::Switching {
-                arg0: (ops.cast_mut()),
+                arg0: (ops.cast_mut()).cast(),
                 arg1: (index).cast(),
                 arg2: (old.cast_mut()).cast(),
                 number1: i64::from(nold),
@@ -177,7 +177,7 @@ fn replace_n(
             };
             change.execute()?;
             let mut change = pg::Switched {
-                arg0: (ops.cast_mut()),
+                arg0: (ops.cast_mut()).cast(),
                 arg1: (index).cast(),
             };
             change.execute()?;
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_maint_f1_has_sealed(index: *mut sift_abi::HostRel)
         has = unsafe {
             sift_rs_maint_count_sealed(opt_slice(a.arg2.cast(), (a.number1 as i32).max(0) as usize))
         } > 0;
-        unsafe { sift_dir_free(a.arg1) };
+        unsafe { sift_dir_free(a.arg1.cast()) };
         Ok(())
     });
     has
@@ -441,7 +441,7 @@ pub unsafe extern "C" fn sift_maint_register_worker(
     let mut ok = false;
     pg_call(|| {
         let mut a = pg::WorkerRegister {
-            arg0: (ptr::null_mut::<c_void>()),
+            arg0: (ptr::null_mut::<c_void>()).cast(),
             arg1: (index).cast(),
             number1: i64::from(kind),
             value0: u64::from(rel_id(index.cast())),
@@ -543,7 +543,7 @@ pub(super) fn request_worker_impl(
             value2: u64::from(flags),
         };
         let io_res = oa.execute();
-        sift_dir_free(snap);
+        sift_dir_free(snap.cast());
         io_res?;
         let mut retry_at = 0i64;
         let nap = maintenance_reads::maintenance_naptime() as i64;
@@ -573,7 +573,7 @@ pub(super) fn request_worker_impl(
         };
         change.execute()?;
         let mut ra = pg::WorkerRegister {
-            arg0: (ptr::null_mut::<c_void>()),
+            arg0: (ptr::null_mut::<c_void>()).cast(),
             arg1: (index).cast(),
             number1: i64::from(kind),
             value0: u64::from(rel_id(index.cast())),
@@ -598,7 +598,7 @@ pub fn sift_maint_busy(max_active: c_int) -> bool {
 }
 pub unsafe extern "C" fn sift_maint_worker_connect(main_arg: usize, errctx: *mut c_void) -> u32 {
     let oid = main_arg as u32;
-    unsafe { sift_maint_context(errctx, oid) };
+    unsafe { sift_maint_context(errctx.cast(), oid) };
     oid
 }
 pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step: *const c_void) {
@@ -609,7 +609,7 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
         let mut r = 0u32;
         let call_step = |final_pass: bool| -> Result<u32, SiftError> {
             let mut a = pg::SiftWorkerStep {
-                arg0: (step.cast_mut()),
+                arg0: (step.cast_mut()).cast(),
                 number1: start,
                 value1: 0,
                 value2: u64::from(indexoid),

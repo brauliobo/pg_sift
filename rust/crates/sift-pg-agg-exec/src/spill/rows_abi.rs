@@ -27,7 +27,7 @@ pub use crate::consts::{AGG_RESET_RECYCLE, SIFT_GPU_OFF};
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
 pub struct SiftHugeBytes {
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub buf: *mut u8,
     pub len: usize,
     pub cap: usize,
@@ -78,7 +78,7 @@ impl Default for RowInput {
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct RowFile {
-    pub file: *mut c_void,
+    pub file: *mut sift_abi::HostBufFile,
     pub level: u32,
     pub rows: u64,
     pub sort: bool,
@@ -97,12 +97,12 @@ impl Default for RowFile {
 #[derive(Debug, Copy, Clone, Default)]
 pub struct SiftAggFifo {
     pub row_cx: *mut sift_abi::HostMemCtx,
-    pub store: *mut c_void,
+    pub store: *mut sift_abi::handles::Tuplestorestate,
 }
 #[repr(C)]
 #[derive(Debug)]
 pub struct AggRows {
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub level: u32,
     pub input_rows: u64,
     pub out: [RowFile; ROW_PARTS],
@@ -130,7 +130,7 @@ pub struct AggRows {
     pub in_buf: SiftHugeBytes,
     pub hold: i8,
     pub held: SiftAggFifo,
-    pub held_slot: *mut c_void,
+    pub held_slot: *mut sift_abi::HostSlot,
 }
 pub use crate::host::genkeys_sift_agg_genkeys_is as sift_agg_genkeys_is;
 pub use crate::spill::group_abi::sift_r3_sp_agg_class;

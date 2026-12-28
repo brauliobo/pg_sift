@@ -15,6 +15,7 @@ use crate::pg_prim::{sift_cpg_check_interrupts, sift_cpg_dir_free, sift_cpg_unlo
 use crate::pg_rs_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::{KsNeed, SiftCDict, SiftCcPolicy, SiftDirSnapshot};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_core::sys::root::extent::SiftExtent as CSiftExtent;
 pub(super) const SIFT_KEYSTORE_MERGE_LOCK_BLKNO: u32 = 6;
@@ -32,122 +33,11 @@ unsafe extern "C" {
     pub fn sift_ks_cache_register();
     pub fn sift_ks_cache_resync_commit(mcxt: *mut HostMemCtx) -> bool;
     pub fn sift_ks_visit(which: i32);
-    pub fn sift_ks_open_rel_try(
-        store: u32,
-        lock: i32,
-        rel_out: *mut *mut HostRel,
-        view_cx_out: *mut *mut HostMemCtx,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_close_rel_try(
-        rel: *mut HostRel,
-        view_cx: *mut HostMemCtx,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_rel_uninitialized_try(
-        rel: *mut HostRel,
-        uninitialized: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_empty_dir(
-        snap: *mut *mut c_void,
-        segs: *mut *mut crate::host::types::agg::SiftSegEntry,
-        nsegs: *mut i32,
-        version: *mut u64,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_seg_extents_try(
-        rel: *mut HostRel,
-        e: *const CSiftSegEntry,
-        ext_out: *mut CSiftExtent,
-        n_out: *mut i32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_cdict_info(dict: *const c_void, out: *mut CDictInfo);
-    pub fn sift_ks_read_run_try(
-        rel: *mut HostRel,
-        e: *const CSiftSegEntry,
-        view_cx: *mut HostMemCtx,
-        head: *mut [u8; VRUN_HEAD_SIZE],
-        header: *mut [u32; CDICT_HEADER_U32S],
-        dict: *mut *mut c_void,
-        info: *mut CDictInfo,
-        admitted: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_cdict_create_try(
-        name: *const c_char,
-        cx: *mut *mut HostMemCtx,
-        dict: *mut *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_cdict_intern_try(
-        dict: *mut c_void,
-        s: *const c_char,
-        len: u32,
-        code: *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_write_segment(
-        wt: *mut c_void,
-        dict: *mut c_void,
-        pol: *const c_void,
-        head: *const u8,
-        out: *mut c_void,
-        bulk: bool,
-        generation: u64,
-        n: u32,
-        flags: u32,
-        blk: *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_publish_segment(
-        rel: *mut HostRel,
-        release: *mut CSiftExtent,
-        nrelease: i32,
-        old: *const u64,
-        nold: i32,
-        generation: u64,
-        blk: u32,
-        format: u8,
-        n: u32,
-        lo: u32,
-        bytes: u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_abort_segment(wt: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_lock_extend_try(rel: *mut HostRel, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_try_merge_lock_try(
-        rel: *mut HostRel,
-        got: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_test_intern_gate_try(eb: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_ks_cdict_info(dict: *const SiftCDict, out: *mut CDictInfo);
     pub fn sift_ks_member_hash_bits() -> i32;
-    pub fn sift_ks_repalloc_try(
-        ptr_v: *mut c_void,
-        bytes: usize,
-        out: *mut *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_ks_limit_dict_entry(def: i64) -> i64;
     pub fn sift_ks_limit_codes(def: i64) -> i64;
     pub fn sift_ks_drop_page_events() -> i32;
-    pub fn sift_ks_drop_file_open_try(fd: *mut i32, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_drop_file_write_try(
-        fd: i32,
-        data: *const u64,
-        n: usize,
-        offset_elems: u64,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_drop_file_read_try(
-        fd: i32,
-        data: *mut u64,
-        n: usize,
-        offset_elems: u64,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_ks_drop_file_close(fd: i32);
     #[link_name = "TransactionIdIsCurrentTransactionId"]
     pub fn sift_ks_is_subxact_xid_current(xid: u32) -> bool;
@@ -160,80 +50,46 @@ unsafe extern "C" {
     pub fn sift_ks_xact_is_end(event: i32) -> bool;
     pub fn sift_ks_xact_is_pre_end(event: i32) -> bool;
     pub fn sift_ks_register_callbacks();
-    pub fn sift_ks_note_drop_xid_try(xid: *mut u32, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_finish_drops_begin_try(eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_finish_drops_end_try(eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_scan_dependencies(
-        cid: u32,
-        oid: u32,
-        rev: bool,
-        deptype: u8,
-        zsub: bool,
-        zrsub: bool,
-        arr: *mut *mut u32,
-        n: *mut i32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_drop_relation(oid: u32, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_depend(oid: u32, parent: u32, kind: u8, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_undepend(oid: u32, parent: u32, kind: u8, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_change_owner(oid: u32, owner: u32, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_lock_catalog(oid: u32, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_advance_command(eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_comment(oid: u32, text: *const c_char, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_rel_finish_layout_try(
-        rel: *mut HostRel,
-        meta_flag: u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_append_need(
-        needs: *mut c_void,
-        need: *mut c_void,
-        out: *mut *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_needs(
-        needs: *mut c_void,
-        out: *mut *mut CKeystoreNeed,
-        len: *mut i32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_candidate(
-        heap: *mut HostRel,
-        col: *const c_char,
-        pass: i32,
-        nsp: u32,
-        name: *mut *mut c_char,
-        oid: *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_rename(
-        store: u32,
-        was: u32,
-        nsp: u32,
-        name: *const c_char,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_create(
-        heap: *mut HostRel,
-        col: *const c_char,
-        index: *mut HostRel,
-        out: *mut u32,
-        pending: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_ks_drop_candidates(
-        stores: *mut *mut u32,
-        n: *mut i32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
     #[cfg(feature = "testing")]
     pub fn sift_ks_wait_lock(eb: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_ks_relation(
-        oid: u32,
-        out: *mut KsRelation,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
+}
+sift_pg_base::pg_status! {
+    pub fn sift_ks_open_rel_try(store: u32, lock: i32, rel_out: *mut *mut HostRel, view_cx_out: *mut *mut HostMemCtx);
+    pub fn sift_ks_close_rel_try(rel: *mut HostRel, view_cx: *mut HostMemCtx);
+    pub fn sift_ks_rel_uninitialized_try(rel: *mut HostRel, uninitialized: *mut bool);
+    pub fn sift_ks_empty_dir(snap: *mut *mut SiftDirSnapshot, segs: *mut *mut crate::host::types::agg::SiftSegEntry, nsegs: *mut i32, version: *mut u64);
+    pub fn sift_ks_seg_extents_try(rel: *mut HostRel, e: *const CSiftSegEntry, ext_out: *mut CSiftExtent, n_out: *mut i32);
+    pub fn sift_ks_cdict_create_try(name: *const c_char, cx: *mut *mut HostMemCtx, dict: *mut *mut SiftCDict);
+    pub fn sift_ks_cdict_intern_try(dict: *mut SiftCDict, s: *const c_char, len: u32, code: *mut u32);
+    pub fn sift_ks_write_segment(wt: *mut sift_abi::HostWriteTarget, dict: *mut SiftCDict, pol: *const SiftCcPolicy, head: *const u8, out: *mut sift_abi::ffi::CStringInfoData, bulk: bool, generation: u64, n: u32, flags: u32, blk: *mut u32);
+    pub fn sift_ks_publish_segment(rel: *mut HostRel, release: *mut CSiftExtent, nrelease: i32, old: *const u64, nold: i32, generation: u64, blk: u32, format: u8, n: u32, lo: u32, bytes: u32);
+    pub fn sift_ks_abort_segment(wt: *mut sift_abi::HostWriteTarget);
+    pub fn sift_ks_lock_extend_try(rel: *mut HostRel);
+    pub fn sift_ks_try_merge_lock_try(rel: *mut HostRel, got: *mut bool);
+    pub fn sift_ks_test_intern_gate_try();
+    pub fn sift_ks_repalloc_try(ptr_v: *mut c_void, bytes: usize, out: *mut *mut c_void);
+    pub fn sift_ks_drop_file_open_try(fd: *mut i32);
+    pub fn sift_ks_drop_file_write_try(fd: i32, data: *const u64, n: usize, offset_elems: u64);
+    pub fn sift_ks_drop_file_read_try(fd: i32, data: *mut u64, n: usize, offset_elems: u64);
+    pub fn sift_ks_note_drop_xid_try(xid: *mut u32);
+    pub fn sift_ks_finish_drops_begin_try();
+    pub fn sift_ks_finish_drops_end_try();
+    pub fn sift_ks_scan_dependencies(cid: u32, oid: u32, rev: bool, deptype: u8, zsub: bool, zrsub: bool, arr: *mut *mut u32, n: *mut i32);
+    pub fn sift_ks_drop_relation(oid: u32);
+    pub fn sift_ks_depend(oid: u32, parent: u32, kind: u8);
+    pub fn sift_ks_undepend(oid: u32, parent: u32, kind: u8);
+    pub fn sift_ks_change_owner(oid: u32, owner: u32);
+    pub fn sift_ks_lock_catalog(oid: u32);
+    pub fn sift_ks_advance_command();
+    pub fn sift_ks_comment(oid: u32, text: *const c_char);
+    pub fn sift_ks_rel_finish_layout_try(rel: *mut HostRel, meta_flag: u32);
+    pub fn sift_ks_append_need(needs: *mut sift_abi::PgList, need: *mut KsNeed, out: *mut *mut sift_abi::PgList);
+    pub fn sift_ks_needs(needs: *mut sift_abi::PgList, out: *mut *mut CKeystoreNeed, len: *mut i32);
+    pub fn sift_ks_candidate(heap: *mut HostRel, col: *const c_char, pass: i32, nsp: u32, name: *mut *mut c_char, oid: *mut u32);
+    pub fn sift_ks_rename(store: u32, was: u32, nsp: u32, name: *const c_char);
+    pub fn sift_ks_create(heap: *mut HostRel, col: *const c_char, index: *mut HostRel, out: *mut u32, pending: *mut bool);
+    pub fn sift_ks_drop_candidates(stores: *mut *mut u32, n: *mut i32);
+    pub(crate) fn sift_ks_relation(oid: u32, out: *mut KsRelation);
 }
 pub(super) unsafe extern "C" fn vs_noop_6(
     _a: *mut c_void,
@@ -355,30 +211,36 @@ pub unsafe fn sift_ks_dir_read_try(
     out: &mut CDirSnapView,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
-            (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
-        let st = if empty {
-            sift_ks_empty_dir(&mut snap, &mut segs, &mut nsegs, &mut ver, err)
-        } else {
+    let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
+        (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
+    let st = if empty {
+        unsafe { sift_ks_empty_dir(&mut snap, &mut segs, &mut nsegs, &mut ver, err) }
+    } else {
+        unsafe {
             crate::pg_prim::sift_cpg_dir_read(
-                rel, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, err,
+                rel,
+                (&raw mut snap).cast(),
+                &mut segs,
+                &mut nsegs,
+                &mut ver,
+                &mut meta,
+                err,
             )
-        };
-        if st == SiftStatus::Ok {
-            *out = CDirSnapView {
-                snap,
-                segs: segs.cast(),
-                nsegs,
-                version: ver as u32,
-            };
         }
-        st
+    };
+    if st == SiftStatus::Ok {
+        *out = CDirSnapView {
+            snap: snap.cast(),
+            segs: segs.cast(),
+            nsegs,
+            version: ver as u32,
+        };
     }
+    st
 }
-pub unsafe fn sift_ks_dir_free(snap: *mut c_void) {
+pub unsafe fn sift_ks_dir_free(snap: *mut sift_abi::HostSnap) {
     if !snap.is_null() {
-        unsafe { sift_cpg_dir_free(snap) };
+        unsafe { sift_cpg_dir_free(snap.cast()) };
     }
 }
 #[derive(Debug)]
@@ -430,9 +292,9 @@ pub unsafe fn sift_ks_write_run_try(
         }
         let mut header_blk = 0;
         let st = sift_ks_write_segment(
-            wt,
-            dict,
-            pol,
+            wt.cast(),
+            dict.cast(),
+            pol.cast(),
             vhead_bytes,
             (&raw mut out).cast(),
             bulk,
@@ -451,7 +313,8 @@ pub unsafe fn sift_ks_write_run_try(
             sift_cpg_pfree(out.data.cast());
             return st;
         }
-        let (mut rel_ext, mut nrel) = (ptr::null_mut(), 0i32);
+        let mut rel_ext = ptr::null_mut();
+        let mut nrel = 0i32;
         let mut old_gens = [0u64; 4];
         if nold > 0 {
             let sz = (nold as usize) * 33 * core::mem::size_of::<CSiftExtent>();
@@ -505,7 +368,7 @@ pub unsafe fn sift_ks_write_run_try(
                 old_gens.as_ptr(),
                 nold,
             );
-            sift_cpg_dir_free(snap);
+            sift_cpg_dir_free(snap.cast());
         }
         let st = if cur {
             sift_ks_publish_segment(
@@ -523,7 +386,7 @@ pub unsafe fn sift_ks_write_run_try(
                 err,
             )
         } else {
-            sift_ks_abort_segment(wt, err)
+            sift_ks_abort_segment(wt.cast(), err)
         };
         if nold > 0 {
             crate::host::sys::sift_extension_unlock(rel);
@@ -550,4 +413,7 @@ pub(super) unsafe fn vs_refuse_rel(rel: *mut HostRel) {
             sift_r3_raise_err_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb)
         });
     }
+}
+sift_pg_base::pg_extern! {
+    pub fn sift_ks_read_run_try(rel: *mut HostRel, e: *const CSiftSegEntry, view_cx: *mut HostMemCtx, head: *mut [u8; VRUN_HEAD_SIZE], header: *mut [u32; CDICT_HEADER_U32S], dict: *mut *mut SiftCDict, info: *mut CDictInfo, admitted: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
 }

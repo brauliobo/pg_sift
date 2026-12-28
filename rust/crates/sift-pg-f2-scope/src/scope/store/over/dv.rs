@@ -159,7 +159,7 @@ fn gone_open(
                     &mut n
                 ));
                 if let Err(e) = r_str {
-                    host_pfree(g_arr as *mut c_void);
+                    host_pfree(g_arr as *mut u8);
                     return Err(e);
                 }
                 if n == 0 {
@@ -177,7 +177,7 @@ fn gone_open(
                     rows,
                 });
             }
-            host_pfree(g_arr as *mut c_void);
+            host_pfree(g_arr as *mut u8);
         }
         let mut rowset = ptr::null_mut();
         let mut page = ptr::null_mut();
@@ -195,7 +195,7 @@ fn gone_open(
                     sift_f2b_hook_gone_materialize_gran(SiftF2bHookGoneMaterializeGranArgs {
                         p_ptr: p,
                         rowset,
-                        page,
+                        page: page.cast(),
                         slot_idx: gr.slot_idx,
                         g: gr.g,
                         rows: gr.rows.as_ptr(),
@@ -208,7 +208,7 @@ fn gone_open(
                     let _ = sift_f2b_hook_gone_materialize_end(
                         p,
                         ptr::null_mut(),
-                        page,
+                        page.cast(),
                         old_cx,
                         false,
                         0,
@@ -221,7 +221,7 @@ fn gone_open(
         sift_pg_base::host_result!(sift_f2b_hook_gone_materialize_end(
             p,
             rowset,
-            page,
+            page.cast(),
             old_cx,
             ok,
             grans.len() as u32
@@ -336,7 +336,7 @@ fn cache_has_key_span(
                 }
             }
         }
-        host_pfree(months as *mut c_void);
+        host_pfree(months as *mut u8);
         Ok(ok)
     }
 }
@@ -356,7 +356,7 @@ fn cache_covers_exclusions(
             sift_f2b_hook_gone_excl_keys(&*p, &mut nkeys, &mut keys, output, eb)
         })?;
         if !ok_list {
-            host_pfree(keys as *mut c_void);
+            host_pfree(keys as *mut u8);
             return Ok(false);
         }
         let mut all_ok = true;
@@ -369,12 +369,12 @@ fn cache_covers_exclusions(
                     break;
                 }
                 Err(e) => {
-                    host_pfree(keys as *mut c_void);
+                    host_pfree(keys as *mut u8);
                     return Err(e);
                 }
             }
         }
-        host_pfree(keys as *mut c_void);
+        host_pfree(keys as *mut u8);
         Ok(all_ok)
     }
 }
@@ -478,12 +478,15 @@ fn gone_one(
         };
         if cacheable {
             let put_ptr = if what == SIFT_GONE_ROWS {
-                out as *const c_void
+                out as *const u8
             } else {
                 ptr::null()
             };
             crate::scope::store::over::probe_cache::sift_rs_f2b_gone_cache_put(
-                p, scope_key, span, put_ptr,
+                p,
+                scope_key,
+                span,
+                put_ptr.cast(),
             )?;
         }
         Ok(what)

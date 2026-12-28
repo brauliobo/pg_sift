@@ -2,8 +2,7 @@ use crate::abi::spec::{
     CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem, SIFT_STAR_MAX_DIMS,
 };
 use crate::common::{agg_class_of_oid, opt_slice};
-use crate::consts::SIFT_AGG_MAX_DERIVE;
-use crate::consts::{SIFT_AGG_XFLAG_VATT, SIFT_AGG_XTESTS, SIFT_TOURN_MAX_K};
+use crate::consts::{SIFT_AGG_MAX_DERIVE, SIFT_AGG_XFLAG_VATT, SIFT_AGG_XTESTS, SIFT_TOURN_MAX_K};
 use crate::host::{sift_rs_un_bs_set_all, sift_rs_un_gather_dict_strview};
 use crate::par::wordsink::SAGG_SRC_ATTR;
 use crate::scan::gather::sift_vec_gather;
@@ -29,7 +28,7 @@ use sift_pg_base::abi::consts::{SAGG_SRC_ELEM, SIFT_STAR_MAX_PAY};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct CSiftAggPgExprHead {
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub result_cx: *mut sift_abi::HostMemCtx,
     pub restype: u32,
     pub res_of: u32,
@@ -40,7 +39,7 @@ struct CSiftAggPgExprHead {
     pub res_typbyval: bool,
     pub state: *mut c_void,
     pub econtext: *mut sift_abi::PgExprContext,
-    pub slot: *mut c_void,
+    pub slot: *mut sift_abi::HostSlot,
     pub nin: c_int,
 }
 /// Mirror of `SiftUnArith` (`src/agg/two/ffi.h`, `SIFT_AGG_MAX_CASE + 1 == 5`).

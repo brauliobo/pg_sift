@@ -494,8 +494,8 @@ fn cascade_set(
     dense: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let cc_min = sift_rs_cc_min(cc_rs);
-        let cc_max = sift_rs_cc_max(cc_rs);
+        let cc_min = sift_rs_cc_min(cc_rs.cast());
+        let cc_max = sift_rs_cc_max(cc_rs.cast());
         let mut lo = 0u32;
         let mut hi = t.nset;
         while lo < hi {
@@ -542,7 +542,7 @@ fn cascade_set(
         };
         let mut tag = 0u8;
         let mut handled = false;
-        eval_cf_cc_live_stats(cc_rs, &cft, live, dense, &mut tag, &mut handled)?;
+        eval_cf_cc_live_stats(cc_rs.cast(), &cft, live, dense, &mut tag, &mut handled)?;
         crate::f2::storage::abi::granule_gp::sift_r3_cf_cc_note(tag, handled);
         if handled {
             let nw = (nn as usize).div_ceil(64);
@@ -661,8 +661,8 @@ fn cascade_test(
 }
 #[inline]
 fn cascade_has_nan(cc_rs: *const c_void) -> bool {
-    let mn = unsafe { sift_rs_cc_min(cc_rs) };
-    let mx = unsafe { sift_rs_cc_max(cc_rs) };
+    let mn = unsafe { sift_rs_cc_min(cc_rs.cast()) };
+    let mx = unsafe { sift_rs_cc_max(cc_rs.cast()) };
     mn < col_f8_key(f64::NEG_INFINITY) || mx > col_f8_key(f64::INFINITY)
 }
 #[inline]

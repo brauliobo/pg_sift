@@ -17,7 +17,7 @@ pub(crate) unsafe fn rescan_one_body(
     let oa_i1: i64 = i64::from(ACCESS_SHARE_LOCK);
     unsafe {
         st_try!(pg::sift_crt_pg_try_relation(oa_u0, oa_i1, &mut oa_ret, err));
-        let rel = oa_ret as usize as *mut c_void;
+        let rel = core::ptr::with_exposed_provenance_mut::<c_void>(oa_ret as usize);
         if rel.is_null() {
             return SiftStatus::Ok;
         }
@@ -36,7 +36,7 @@ pub(crate) unsafe fn rescan_one_body(
             return SiftStatus::Ok;
         }
         if crate::crt::host::pg_syms::sift_am_oid_is_derived(
-            crate::crt::host::leaf::q_sql::sql_rel_am(rel) as u32,
+            crate::crt::host::leaf::q_sql::sql_rel_am(rel.cast_const().cast()) as u32,
         ) {
             sift_pg_base::guard::write_opt(is_derived, true);
             let mut restart = false;
@@ -48,11 +48,14 @@ pub(crate) unsafe fn rescan_one_body(
             return st;
         }
         let mut peek = crate::crt::meta_peek::CMetaPeek::default();
-        let st = match crate::crt::host::leaf::op::meta_peek_blk0(rel, (&raw mut peek).cast(), err)
-        {
+        let st = match crate::crt::host::leaf::op::meta_peek_blk0(
+            rel.cast(),
+            (&raw mut peek).cast(),
+            err,
+        ) {
             SiftStatus::Ok => {
                 if peek.major == crate::crt::meta_peek::SIFT_FORMAT2_MAJOR {
-                    pg::sift_crt_pg_rescan(rel, err)
+                    pg::sift_crt_pg_rescan(rel.cast(), err)
                 } else {
                     SiftStatus::Ok
                 }
@@ -94,14 +97,23 @@ pub(crate) unsafe fn scan_pg_class(
                 Err(st) => return st,
             };
         let mut ba_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_scan_begin(pg_class, &mut ba_ret, err));
-        let scan = ba_ret as usize as *mut c_void;
+        st_try!(pg::sift_crt_pg_scan_begin(
+            pg_class.cast(),
+            &mut ba_ret,
+            err
+        ));
+        let scan = core::ptr::with_exposed_provenance_mut::<c_void>(ba_ret as usize);
         let mut row_buf = [0u8; 144];
         loop {
             let mut na_ret: u64 = 0;
-            let st = pg::sift_crt_pg_scan_next(scan, row_buf.as_mut_ptr().cast(), &mut na_ret, err);
+            let st = pg::sift_crt_pg_scan_next(
+                scan.cast(),
+                row_buf.as_mut_ptr().cast(),
+                &mut na_ret,
+                err,
+            );
             if st != SiftStatus::Ok {
-                let _ = pg::sift_crt_pg_scan_end(scan, err);
+                let _ = pg::sift_crt_pg_scan_end(scan.cast(), err);
                 table_close(pg_class.cast(), ACCESS_SHARE_LOCK);
                 return st;
             }
@@ -109,12 +121,12 @@ pub(crate) unsafe fn scan_pg_class(
                 break;
             }
             if let Err(st2) = on_row(&row_buf) {
-                let _ = pg::sift_crt_pg_scan_end(scan, err);
+                let _ = pg::sift_crt_pg_scan_end(scan.cast(), err);
                 table_close(pg_class.cast(), ACCESS_SHARE_LOCK);
                 return st2;
             }
         }
-        st_try!(pg::sift_crt_pg_scan_end(scan, err));
+        st_try!(pg::sift_crt_pg_scan_end(scan.cast(), err));
         table_close(pg_class.cast(), ACCESS_SHARE_LOCK);
         SiftStatus::Ok
     }
@@ -123,13 +135,13 @@ pub(crate) unsafe fn open_index_lock(
     indexoid: u32,
     lock: c_int,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut u8, SiftStatus> {
     let mut oa_ret: u64 = 0;
     let oa_u0: u64 = u64::from(indexoid);
     let oa_i1: i64 = i64::from(lock);
     let st = unsafe { pg::sift_crt_pg_open_index(oa_u0, oa_i1, &mut oa_ret, err) };
     if st == SiftStatus::Ok {
-        Ok(oa_ret as usize as *mut c_void)
+        Ok(core::ptr::with_exposed_provenance_mut(oa_ret as usize))
     } else {
         Err(st)
     }
@@ -149,12 +161,12 @@ pub(crate) unsafe fn mcxt_create_slab(
     unsafe { pg::sift_crt_pg_create_slab(a_u0, out_u1, out_ret, err) }
 }
 pub(crate) unsafe fn prog_phase_inputs(
-    a_p0: *mut c_void,
-    a_p1: *mut c_void,
+    a_p0: *mut u8,
+    a_p1: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        st_try!(pg::sift_crt_pg_phase_inputs(a_p0, err));
+        st_try!(pg::sift_crt_pg_phase_inputs(a_p0.cast(), err));
         if !a_p1.is_null() {
             ptr::copy_nonoverlapping(a_p0.cast::<u8>(), a_p1.cast::<u8>(), 656);
         }
@@ -162,18 +174,18 @@ pub(crate) unsafe fn prog_phase_inputs(
     }
 }
 pub(crate) unsafe fn prog_res_bound(
-    a_p0: *mut c_void,
-    a_p1: *mut c_void,
+    a_p0: *mut u8,
+    a_p1: *mut u8,
     a_i0: i64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res_id = a_i0;
-        pg::sift_crt_pg_resource_bound(a_p0, a_p1, res_id, err)
+        pg::sift_crt_pg_resource_bound(a_p0.cast(), a_p1.cast(), res_id, err)
     }
 }
 pub(crate) unsafe fn explain_index_stats(
-    a_p0: *mut c_void,
+    a_p0: *mut u8,
     a_u0: u64,
     out_ret: &mut u64,
     err: &mut SiftErrBuf,
@@ -184,15 +196,15 @@ pub(crate) unsafe fn explain_index_stats(
             sift_pg_base::try_status!(value, open_index_lock(a_u0 as u32, ACCESS_SHARE_LOCK, err));
         let am = crate::crt::host::leaf::q_sql::sql_rel_am(idx) as u32;
         let cat = &*sift_catalog();
-        let sa_p0: *mut c_void = idx;
-        let sa_p1: *mut c_void = st_ptr;
+        let sa_p0 = idx;
+        let sa_p1 = st_ptr;
         let st = if am == cat.am {
-            pg::sift_crt_pg_bm25_stats(sa_p0, sa_p1, err)
+            pg::sift_crt_pg_bm25_stats(sa_p0.cast(), sa_p1.cast(), err)
         } else if am == cat.col_am {
             if crate::crt::host::io_meta::sift_meta_is_f2(idx.cast()) {
-                pg::sift_crt_pg_f2_stats(sa_p0, sa_p1, err)
+                pg::sift_crt_pg_f2_stats(sa_p0.cast(), sa_p1.cast(), err)
             } else {
-                pg::sift_crt_pg_col_stats(sa_p0, sa_p1, err)
+                pg::sift_crt_pg_col_stats(sa_p0.cast(), sa_p1.cast(), err)
             }
         } else {
             *out_ret = 0;
@@ -207,25 +219,31 @@ pub(crate) unsafe fn explain_index_stats(
     }
 }
 pub(crate) unsafe fn verify_hwm(
-    a_p0: *mut c_void,
+    a_p0: *mut u8,
     out_ret: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        pg::sift_crt_pg_walk_freelist(a_p0, ptr::null_mut(), core::ptr::null_mut(), out_ret, err)
+        pg::sift_crt_pg_walk_freelist(
+            a_p0.cast(),
+            ptr::null_mut(),
+            core::ptr::null_mut(),
+            out_ret,
+            err,
+        )
     }
 }
 pub(crate) unsafe fn verify_seg_ext(
-    a_p0: *mut c_void,
-    a_p1: *mut c_void,
-    out_p2: &mut *mut c_void,
+    a_p0: *mut u8,
+    a_p1: *mut crate::crt::verify::CSegEntry,
+    out_p2: &mut *mut u8,
     out_u0: &mut u64,
     out_u1: &mut u64,
     out_u2: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let seg = &*a_p1.cast::<crate::crt::verify::CSegEntry>();
+        let seg = &*a_p1;
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
         let used = sift_pg_base::try_status!(
             value,
@@ -265,13 +283,13 @@ pub(crate) unsafe fn verify_seg_ext(
     }
 }
 pub(crate) unsafe fn verify_wbuf_lanes(
-    a_p0: *mut c_void,
-    a_p1: *mut c_void,
-    a_p2: *mut c_void,
+    a_p0: *mut u8,
+    a_p1: *mut crate::crt::verify::CSegEntry,
+    a_p2: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let seg = &*a_p1.cast::<crate::crt::verify::CSegEntry>();
+        let seg = &*a_p1;
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
         let used = sift_pg_base::try_status!(
             value,
@@ -298,7 +316,7 @@ pub(crate) unsafe fn verify_wbuf_lanes(
     }
 }
 pub(crate) unsafe fn verify_wbuf_next(
-    a_p0: *mut c_void,
+    a_p0: *mut u8,
     a_u0: u64,
     a_u1: u64,
     out_ret: &mut u64,
@@ -320,20 +338,17 @@ pub(crate) unsafe fn verify_wbuf_next(
     }
 }
 pub(crate) unsafe fn meta_peek_blk0(
-    a_p0: *mut c_void,
-    a_p1: *mut c_void,
+    a_p0: *mut u8,
+    a_p1: *mut crate::crt::meta_peek::CMetaPeek,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rel = a_p0;
-        let out_peek = a_p1.cast::<crate::crt::meta_peek::CMetaPeek>();
+        let out_peek = a_p1;
         let mut nblks_a_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_nblocks(rel, &mut nblks_a_ret, err));
+        st_try!(pg::sift_crt_pg_nblocks(rel.cast(), &mut nblks_a_ret, err));
         if nblks_a_ret == 0 {
-            *out_peek = crate::crt::meta_peek::CMetaPeek {
-                status: crate::crt::meta_peek::SIFT_FMT_EMPTY,
-                ..Default::default()
-            };
+            *out_peek = sift_pg_base::req!(crate::crt::meta_peek::CMetaPeek; status: crate::crt::meta_peek::SIFT_FMT_EMPTY);
             return SiftStatus::Ok;
         }
         let held =
@@ -360,7 +375,7 @@ pub(crate) unsafe fn meta_peek_blk0(
         *out_peek = peek;
         if held == 0 {
             let mut o = [0u32; 5];
-            pg::sift_crt_pg_locator(rel, o.as_mut_ptr().cast());
+            pg::sift_crt_pg_locator(rel.cast(), o.as_mut_ptr().cast());
             let loc = sift_abi::ffi::CRelFileLocator {
                 spc_oid: o[1],
                 db_oid: o[2],
@@ -377,7 +392,7 @@ pub(crate) unsafe fn meta_peek_blk0(
     }
 }
 pub(crate) unsafe fn rescan_begin_scan(
-    out_p0: &mut *mut c_void,
+    out_p0: &mut *mut u8,
     out_u0: &mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {

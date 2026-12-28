@@ -710,7 +710,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
     spec: *const CSiftAggTopNSpec,
     in_p: *const CSiftAggInput,
     quals: *const F2ScanQuals,
-    _clauses: *mut c_void,
+    _clauses: *mut sift_abi::PgList,
     dst: *mut CSiftAggTopNSource,
 ) -> bool {
     let mut opened = false;

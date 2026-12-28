@@ -65,7 +65,7 @@ pub struct CSiftStarDim {
     pub dbase: i64,
     pub dcap: u32,
     pub dhas: *mut u64,
-    pub dpay: [*mut c_void; SIFT_STAR_MAX_PAY],
+    pub dpay: [*mut u8; SIFT_STAR_MAX_PAY],
     pub dnull: [*mut u64; SIFT_STAR_MAX_PAY],
     pub dlen: [*mut u32; SIFT_STAR_MAX_PAY],
     pub lazy: *mut c_void,

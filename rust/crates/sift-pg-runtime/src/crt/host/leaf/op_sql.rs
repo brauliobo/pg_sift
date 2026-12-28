@@ -9,34 +9,34 @@ use crate::crt::host::pg_syms::{
 use crate::crt::host::{ERRCODE_WRONG_OBJECT_TYPE, set_pg_err};
 use crate::csys::sql_api::CApiRel;
 use crate::csys::sql_status::{CStatusCandidate, CStatusResult};
-use core::ffi::{c_char, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn sql_inspect_space(
-    a_p0: *mut c_void,
-    a_p1: *mut c_void,
+    a_p0: *mut u8,
+    a_p1: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a_ret: u64 = 0;
-        pg::sift_crt_pg_space(a_p0, a_p1, &mut a_ret, err)
+        pg::sift_crt_pg_space(a_p0.cast(), a_p1.cast(), &mut a_ret, err)
     }
 }
 pub(crate) unsafe fn sql_inspect_maint(
-    a_p0: *mut c_void,
-    a_p1: *mut c_void,
+    a_p0: *mut u8,
+    a_p1: *mut u8,
     a_u0: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a_ret: u64 = 0;
-        pg::sift_crt_pg_maintain(a_p0, a_p1, a_u0, &mut a_ret, err)
+        pg::sift_crt_pg_maintain(a_p0.cast(), a_p1.cast(), a_u0, &mut a_ret, err)
     }
 }
 pub(crate) unsafe fn sql_inspect_status(
-    mut a_p0: *mut c_void,
-    mut a_p1: *mut c_void,
-    mut a_p2: *mut c_void,
+    mut a_p0: *mut u8,
+    mut a_p1: *mut u8,
+    mut a_p2: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -47,7 +47,7 @@ pub(crate) unsafe fn sql_inspect_status(
         a_p0 = r;
         a_p1 = row;
         a_p2 = sp;
-        pg::sift_crt_pg_status(a_p0, a_p1, a_p2, &mut a_ret, err)
+        pg::sift_crt_pg_status(a_p0.cast(), a_p1.cast(), a_p2.cast(), &mut a_ret, err)
     }
 }
 pub(crate) unsafe fn sql_fg_pace_enter(
@@ -58,7 +58,7 @@ pub(crate) unsafe fn sql_fg_pace_enter(
     unsafe { pg::sift_crt_pg_pace_enter(a_u0, 0, out_ret, err) }
 }
 pub(crate) unsafe fn sql_tbl_opts_unapp(
-    a_p0: *mut c_void,
+    a_p0: *mut u8,
     out_ret: &mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -73,11 +73,11 @@ pub(crate) unsafe fn sql_tbl_opts_unapp(
             return SiftStatus::Ok;
         }
         let a_u0 = u64::from(peek.major);
-        pg::sift_crt_pg_unapplied(a_p0, a_u0, out_ret, err)
+        pg::sift_crt_pg_unapplied(a_p0.cast(), a_u0, out_ret, err)
     }
 }
 pub(crate) unsafe fn sql_l0_backlog_due(
-    mut a_p0: *mut c_void,
+    mut a_p0: *mut u8,
     out_ret: &mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -88,9 +88,9 @@ pub(crate) unsafe fn sql_l0_backlog_due(
         let inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, is_tbl);
         let mut tmp = CApiRel::default();
         tmp.rel = rel.cast();
-        tmp.inspect = inspect;
+        tmp.inspect = inspect.cast();
         a_p0 = (&raw mut tmp).cast();
-        pg::sift_crt_pg_backlog(a_p0, out_ret, err)
+        pg::sift_crt_pg_backlog(a_p0.cast(), out_ret, err)
     }
 }
 unsafe fn inspectable_relation(relid: u32, err: &mut SiftErrBuf) -> Result<u32, SiftStatus> {
@@ -105,15 +105,15 @@ unsafe fn inspectable_relation(relid: u32, err: &mut SiftErrBuf) -> Result<u32, 
     }
 }
 pub(crate) unsafe fn sql_api_open(
-    a_p0: *mut c_void,
+    a_p0: *mut CApiRel,
     a_u0: u64,
     a_i0: i64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let out = &mut *a_p0.cast::<CApiRel>();
+        let out = &mut *a_p0;
         let relid = a_u0 as u32;
-        let lock = a_i0 as i32;
+        let lock = a_i0 as c_int;
         st_try!(crate::crt::host::sql_inspect::inspect_expect_inner(
             relid,
             ptr::null(),
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sql_api_open(
             return set_pg_err(err, ERRCODE_WRONG_OBJECT_TYPE, &msg, None, None);
         };
         let mut o = [0u32; 5];
-        pg::sift_crt_pg_locator(rel, o.as_mut_ptr().cast());
+        pg::sift_crt_pg_locator(rel.cast(), o.as_mut_ptr().cast());
         if (o[4] & 0xFF) as u8 == b'i' {
             let st = crate::crt::host::sql_inspect::inspect_require_ready_inner(rel.cast(), err);
             if st != SiftStatus::Ok {
@@ -184,7 +184,7 @@ pub(crate) unsafe fn sql_api_open(
             magic: peek.magic,
             used: peek.used,
         };
-        out.inspect = inspect;
+        out.inspect = inspect.cast();
         SiftStatus::Ok
     }
 }
@@ -202,7 +202,7 @@ pub(crate) unsafe fn sql_maint_f2_probe(
             &mut oa_ret,
             err
         ));
-        let rel = oa_ret as usize as *mut c_void;
+        let rel = core::ptr::with_exposed_provenance_mut::<c_void>(oa_ret as usize);
         if rel.is_null() {
             *out_ret = 0;
             return SiftStatus::Ok;
@@ -225,16 +225,16 @@ pub(crate) unsafe fn sql_relid_is_der(
     }
 }
 pub(crate) unsafe fn sql_status_peek_ops(
-    a_p0: *mut c_void,
-    out_p1: &mut *mut c_void,
-    out_p2: &mut *mut c_void,
+    a_p0: *mut CApiRel,
+    out_p1: &mut *mut u8,
+    out_p2: &mut *mut u8,
     out_u0: &mut u64,
     out_u1: &mut u64,
     out_u2: &mut u64,
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let r = &mut *a_p0.cast::<CApiRel>();
+        let r = &mut *a_p0;
         let mut o = [0u32; 5];
         pg::sift_crt_pg_locator(r.rel.cast(), o.as_mut_ptr().cast());
         let is_idx = (o[4] & 0xFF) as u8 == b'i';
@@ -247,7 +247,7 @@ pub(crate) unsafe fn sql_status_peek_ops(
             magic: peek.magic,
             used: peek.used,
         };
-        r.inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, r.am == 2);
+        r.inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, r.am == 2).cast();
         let compat = crate::crt::meta_peek::sift_meta_inspect_compatible(peek, r.am as i32);
         let quar_flag =
             is_idx && sift_pg_agg_plan::plan::maint::entry::sift_index_quarantined(r.rel);
@@ -280,7 +280,7 @@ pub(crate) unsafe fn sql_status_peek_ops(
 pub(crate) unsafe fn sql_collect_cands(
     a_u0: u64,
     a_u1: u64,
-    out_p0: &mut *mut c_void,
+    out_p0: &mut *mut u8,
     out_u0: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -361,7 +361,7 @@ pub(crate) unsafe fn sql_collect_cands(
     }
 }
 pub(crate) unsafe fn sql_active_idxs(
-    out_p0: &mut *mut c_void,
+    out_p0: &mut *mut u8,
     out_u0: &mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -392,15 +392,15 @@ pub(crate) unsafe fn sql_active_idxs(
         if !reindex.is_empty() {
             let mut locks = 0;
             st_try!(pg::sift_crt_pg_lock_status(&mut locks, err));
-            let ld = locks as usize as *mut c_void;
-            for idx in 0..pg::sift_crt_pg_lock_count(ld) {
+            let ld = core::ptr::with_exposed_provenance_mut::<c_void>(locks as usize);
+            for idx in 0..pg::sift_crt_pg_lock_count(ld.cast()) {
                 let mut pid = 0;
-                let oid = pg::sift_crt_pg_lock_entry(ld, idx, &mut pid);
+                let oid = pg::sift_crt_pg_lock_entry(ld.cast(), idx, &mut pid);
                 if oid != 0 && reindex.contains(&pid) {
                     oids.push(oid);
                 }
             }
-            pg::sift_crt_pg_lock_free(ld);
+            pg::sift_crt_pg_lock_free(ld.cast());
         }
         let n = oids.len();
         *out_p0 = match crate::crt::host::palloc_copy_bytes(oids.as_ptr().cast(), n * 4, err) {
@@ -412,8 +412,8 @@ pub(crate) unsafe fn sql_active_idxs(
     }
 }
 pub(crate) unsafe fn sql_status_guarded(
-    a_p0: *mut c_void,
-    a_p1: *mut c_void,
+    a_p0: *mut u8,
+    a_p1: *mut u8,
     a_p2: *mut sift_abi::HostMemCtx,
     out_ret: &mut u64,
     err: &mut SiftErrBuf,
@@ -427,7 +427,13 @@ pub(crate) unsafe fn sql_status_guarded(
         let rollback = (*row.cast::<CStatusResult>()).check_derived_lag
             || crate::csys::sql_api::api_am_is_derived((*cand.cast::<CStatusCandidate>()).am);
         st_try!(pg::sift_crt_pg_status_row(
-            cand, row, scratch, rollback, &mut sa_p3, &mut sa_u1, err
+            cand.cast(),
+            row.cast(),
+            scratch,
+            rollback,
+            &mut sa_p3,
+            &mut sa_u1,
+            err
         ));
         if !sa_p3.is_null() {
             let ed = &*sa_p3.cast::<CErrorDataHead>();
@@ -451,18 +457,18 @@ pub(crate) unsafe fn sql_status_guarded(
     }
 }
 pub(crate) unsafe fn sql_status_emit(
-    a_p0: *mut c_void,
-    a_p1: *mut c_void,
+    a_p0: *mut u8,
+    a_p1: *mut CStatusResult,
     a_u0: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rsi = a_p0;
-        let row = &mut *a_p1.cast::<CStatusResult>();
+        let row = &mut *a_p1;
         let with_health = a_u0 != 0;
         let ta_p1;
         let ta_p2;
-        let ta_p0: *mut c_void = rsi;
+        let ta_p0 = rsi;
         if with_health {
             const N: usize = crate::csys::sql_status::ST_NCOLS;
             let mut v = [0usize; N + 1];
@@ -482,15 +488,15 @@ pub(crate) unsafe fn sql_status_emit(
             }
             ta_p1 = v.as_mut_ptr().cast();
             ta_p2 = nulls.as_mut_ptr().cast();
-            pg::sift_crt_pg_put_values(ta_p0, ta_p1, ta_p2, err)
+            pg::sift_crt_pg_put_values(ta_p0.cast(), ta_p1, ta_p2, err)
         } else {
             ta_p1 = row.v.as_mut_ptr().cast();
             ta_p2 = row.nulls.as_mut_ptr().cast();
-            pg::sift_crt_pg_put_values(ta_p0, ta_p1, ta_p2, err)
+            pg::sift_crt_pg_put_values(ta_p0.cast(), ta_p1, ta_p2, err)
         }
     }
 }
-pub(crate) unsafe fn sql_maint_tbl_acl(a_p0: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sql_maint_tbl_acl(a_p0: *mut u8, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let rel = a_p0;
         let relid = crate::crt::host::sift_r3_host_rel_oid(rel.cast());
@@ -529,13 +535,13 @@ pub(crate) unsafe fn qual_copy_opexpr(
     }
 }
 pub(crate) struct QualDeconstructArrArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) a_p0: *mut c_void,
+    pub(crate) a_p0: *mut u8,
     pub(crate) a_u0: u64,
     pub(crate) a_u1: u64,
     pub(crate) a_i0: i64,
     pub(crate) out_i0: &'a0 mut i64,
-    pub(crate) out_p0: &'a1 mut *mut c_void,
-    pub(crate) out_p1: &'a2 mut *mut c_void,
+    pub(crate) out_p0: &'a1 mut *mut u8,
+    pub(crate) out_p1: &'a2 mut *mut u8,
     pub(crate) err: &'a3 mut SiftErrBuf,
 }
 pub(crate) unsafe fn qual_deconstruct_arr(
@@ -556,7 +562,14 @@ pub(crate) unsafe fn qual_deconstruct_arr(
         let mut a_i1: i64 = *out_i0;
         *out_i0 = 6;
         st_try!(pg::sift_crt_pg_deconstruct_array(
-            *out_p0, a_u0, a_u1, a_i1, out_p0, out_p1, &mut a_i1, err
+            (*out_p0).cast(),
+            a_u0,
+            a_u1,
+            a_i1,
+            core::ptr::from_mut(out_p0).cast(),
+            core::ptr::from_mut(out_p1).cast(),
+            &mut a_i1,
+            err
         ));
         *out_i0 = a_i1;
         SiftStatus::Ok

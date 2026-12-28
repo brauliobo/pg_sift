@@ -1,10 +1,10 @@
 use super::*;
 pub unsafe fn sift_rs_f2_pull_prune_open(
-    pr: *mut c_void,
+    pr: *mut CSiftF2PullPrune,
     index: *mut sift_abi::HostRel,
-    pin: *mut c_void,
+    pin: *mut CSiftF2PartPin,
     cd: *const c_void,
-    st_ptr: *mut c_void,
+    st_ptr: *mut CSiftF2PullStats,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (pinr, prr, stats) = (
@@ -15,9 +15,15 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         let part = pinr.part.cast_const();
         let gdir = pinr.gdir.cast_const();
         let phdr = &(*part).hdr;
-        let (part_ncols, ng, pgen) = (u32::from(phdr.ncols), phdr.ngranules, phdr.part_gen);
-        let (npred, pred, nelem, elem) = (prr.npred, prr.pred, prr.nelem, prr.elem);
-        let (nzt, zt) = (prr.nzone_tests, prr.zone_tests);
+        let part_ncols = u32::from(phdr.ncols);
+        let ng = phdr.ngranules;
+        let pgen = phdr.part_gen;
+        let npred = prr.npred;
+        let pred = prr.pred;
+        let nelem = prr.nelem;
+        let elem = prr.elem;
+        let nzt = prr.nzone_tests;
+        let zt = prr.zone_tests;
         let nleaf = npred + nelem;
         prr.part = part;
         prr.zs = if nzt > 0 {
@@ -41,7 +47,9 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             prr.daymask = dm_p;
             if !dm_p.is_null() {
                 let dm_col = c_int::from((*dm_p).col);
-                let (mut dm_use, mut dm_lo, mut dm_hi) = (false, 0i64, 0i64);
+                let mut dm_use = false;
+                let mut dm_lo = 0i64;
+                let mut dm_hi = 0i64;
                 if !sift_f2_time_window_leaf(
                     dm_col,
                     pred,
@@ -95,7 +103,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             }
         }
         if nzt > 0 {
-            sift_f2d_prune_leaves(zt.cast::<c_void>(), nzt, pruned_leaf.as_mut_ptr());
+            sift_f2d_prune_leaves(zt.cast(), nzt, pruned_leaf.as_mut_ptr());
         }
         let mut npatch: c_int = 0;
         let mut patch = ptr::null();
@@ -129,8 +137,10 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             };
             let mut zp = ptr::null_mut();
             let mut zeb = SiftErrBuf::default();
-            let zst = sift_f2d_pin_zones_try(index, pin, leaf, &mut zp, &mut zeb);
-            sift_pg_base::pg::error::check_status(zst, &zeb)?;
+            let zst = sift_f2d_pin_zones_try(index, pin.cast(), leaf, &mut zp, &mut zeb);
+            if zst != SiftStatus::Ok {
+                return Err(crate::storage::common::err_from_buf(zst, &zeb));
+            }
             *zones.add(k as usize) = zp;
             if !zbl.is_null()
                 && leaf >= 0
@@ -142,13 +152,16 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         }
         if !zbl.is_null() {
             let mut leaves = vec![false; part_ncols.max(1) as usize];
-            sift_f2d_prune_leaves(zt.cast::<c_void>(), nzt, leaves.as_mut_ptr());
+            sift_f2d_prune_leaves(zt.cast(), nzt, leaves.as_mut_ptr());
             for (leaf, &want) in leaves.iter().enumerate().take(part_ncols as usize) {
                 if want && (*zbl.add(leaf)).is_null() {
                     let mut zp = ptr::null_mut();
                     let mut zeb = SiftErrBuf::default();
-                    let zst = sift_f2d_pin_zones_try(index, pin, leaf as i32, &mut zp, &mut zeb);
-                    sift_pg_base::pg::error::check_status(zst, &zeb)?;
+                    let zst =
+                        sift_f2d_pin_zones_try(index, pin.cast(), leaf as c_int, &mut zp, &mut zeb);
+                    if zst != SiftStatus::Ok {
+                        return Err(crate::storage::common::err_from_buf(zst, &zeb));
+                    }
                     *zbl.add(leaf) = zp;
                 }
             }
@@ -170,7 +183,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         } else {
             let f = sift_f2d_f2_rel(index);
             let keys_ptr = ptr::from_ref(&prr.keys);
-            let plan_ptr = ptr::from_ref(&prr.plan).cast::<c_void>();
+            let plan_ptr = ptr::from_ref(&prr.plan).cast::<u8>();
             let spans_ptr = ptr::from_mut(&mut prr.spans);
             let mut seb = SiftErrBuf::default();
             let sst = sift_rs_f2_granule_spans(SiftRsF2GranuleSpansArgs {
@@ -178,7 +191,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 part,
                 f: f.cast(),
                 ks: keys_ptr,
-                plan: plan_ptr,
+                plan: plan_ptr.cast(),
                 out: spans_ptr,
                 cx: ptr::null_mut(),
                 n_out: &mut nspans,
@@ -187,7 +200,8 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             sift_pg_base::pg::error::check_status(sst, &seb)?;
         }
         prr.nspans = nspans;
-        let (items, mut kept) = (prr.spans.items, 0u32);
+        let items = prr.spans.items;
+        let mut kept = 0u32;
         for &sp in sift_pg_base::guard::opt_slice(items, nspans.max(0) as usize) {
             kept += sp[1] - sp[0];
         }
@@ -226,7 +240,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 preds: pred,
                 npreds: npred,
                 cf_ok,
-                part_cf: pcf.cast::<c_void>(),
+                part_cf: pcf.cast(),
                 ok_out: &mut cfilt_ok,
                 err: &mut eb,
             });
@@ -253,9 +267,9 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 let psets = prr.psets.cast::<u8>();
                 for k in 0..(npred as usize) {
                     let pk = pred.add(k);
-                    let cdef = cols.add((*pk).col as usize).cast::<c_void>();
+                    let cdef = cols.add((*pk).col as usize).cast();
                     let pdict = (*pcf.add(k)).part;
-                    let pset = psets.add(k * SIFT_PRED_SET_SIZE).cast::<c_void>();
+                    let pset = psets.add(k * SIFT_PRED_SET_SIZE).cast();
                     let mut sqk = ptr::null_mut();
                     let mut qeb = SiftErrBuf::default();
                     let qst = sift_f2d_skip_query_try(
@@ -275,20 +289,18 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         Ok(())
     }
 }
-pub unsafe fn sift_f2_pull_prune_range(pr: *mut c_void, lo: u32, hi: u32) {
-    unsafe {
-        let prr = &mut *pr.cast::<CSiftF2PullPrune>();
-        let nspans = prr.nspans.max(0) as usize;
-        let items = prr.spans.items;
-        let sp = if nspans == 0 || items.is_null() {
-            &[]
-        } else {
-            slice::from_raw_parts(items, nspans)
-        };
-        prr.span = sp.partition_point(|s| s[1] <= lo) as i32;
-        prr.next = lo;
-        prr.end = hi;
-    }
+pub unsafe fn sift_f2_pull_prune_range(pr: *mut CSiftF2PullPrune, lo: u32, hi: u32) {
+    let prr = unsafe { &mut *pr.cast::<CSiftF2PullPrune>() };
+    let nspans = prr.nspans.max(0) as usize;
+    let items = prr.spans.items;
+    let sp = if nspans == 0 || items.is_null() {
+        &[]
+    } else {
+        unsafe { slice::from_raw_parts(items, nspans) }
+    };
+    prr.span = sp.partition_point(|s| s[1] <= lo) as c_int;
+    prr.next = lo;
+    prr.end = hi;
 }
 pub(super) fn zones_rule_out(
     pr: &CSiftF2PullPrune,
@@ -321,10 +333,8 @@ pub(super) fn zones_rule_out(
                 pr_ref.col,
                 pr_ref.op == (SIFT_COL_CMP_KEY_EXISTS as i32),
             );
-            let cdef = cols.add(pr_ref.col as usize).cast::<c_void>();
-            let pset = psets
-                .add((k as usize) * SIFT_PRED_SET_SIZE)
-                .cast::<c_void>();
+            let cdef = cols.add(pr_ref.col as usize).cast();
+            let pset = psets.add((k as usize) * SIFT_PRED_SET_SIZE).cast();
             let mut verdict: c_int = 0;
             sift_f2d_zone_verdict_try(cdef, p, zk.add(g as usize), nrows, exc, pset, &mut verdict)?;
             if verdict == Z_NONE {
@@ -335,9 +345,9 @@ pub(super) fn zones_rule_out(
     }
 }
 pub unsafe fn sift_rs_f2_pull_prune_next(
-    pr: *mut c_void,
+    pr: *mut CSiftF2PullPrune,
     g_out: &mut u32,
-    st_ptr: *mut c_void,
+    st_ptr: *mut CSiftF2PullStats,
     has_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -419,7 +429,7 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                 let mut eb = SiftErrBuf::default();
                 let st = sift_f2d_prune_exclude_part_try(SiftF2dPruneExcludePartTryArgs {
                     index,
-                    tests: zt.cast::<c_void>(),
+                    tests: zt.cast(),
                     ntests: nzt,
                     schema,
                     part,

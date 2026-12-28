@@ -46,13 +46,7 @@ unsafe fn mpost_read_hdr(
         return Ok(false);
     }
     crate::check_status(unsafe {
-        sift_f2a_bytes_read(
-            ptr::from_ref(s),
-            0,
-            hsz,
-            ptr::from_mut(h).cast::<c_void>(),
-            err,
-        )
+        sift_f2a_bytes_read(ptr::from_ref(s), 0, hsz, ptr::from_mut(h).cast(), err)
     })?;
     let valid_ver = (h.magic == SIFT_MPOST_MAGIC && h.version == SIFT_MPOST_VER)
         || (h.magic == SIFT_MPOST_V2_MAGIC && h.version == SIFT_MPOST_V2_VER);

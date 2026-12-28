@@ -1,7 +1,7 @@
 use crate::col::api::{SiftColDef, SiftColSchema, def_has_path, def_needs_wide};
 use crate::col::setsum::bit_test;
 use crate::host_helpers::{cstr_bytes, host_strdup_bytes, si_append};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_DATE,
@@ -362,7 +362,7 @@ pub unsafe fn sift_crun_build(
     c: *const SiftCPaggColC,
     addr: *const u64,
     heads: bool,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
 ) -> bool {
     unsafe {
         if def.is_null() || c.is_null() || out.is_null() {
@@ -371,7 +371,7 @@ pub unsafe fn sift_crun_build(
         let Some(buf) = build_run_vec(&*def, &*c, addr, heads) else {
             return false;
         };
-        let _ = si_append(out, &buf);
+        let _ = si_append(out.cast(), &buf);
         true
     }
 }

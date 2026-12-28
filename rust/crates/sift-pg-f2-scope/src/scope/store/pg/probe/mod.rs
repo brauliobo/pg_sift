@@ -456,8 +456,8 @@ pub(crate) unsafe fn sift_pg_key_map_open_rel(
         crate::scope::store::pg::pg_open_keymap_rel(crate::scope::store::pg::PgOpenKeymapRelArgs {
             sub,
             heap,
-            ix,
-            spec,
+            ix: ix.cast(),
+            spec: spec.cast(),
             second_att: true,
             write,
             out,
@@ -485,10 +485,10 @@ pub(crate) unsafe fn sift_pg_build_pairs_leads(
     let mem_map = unsafe { mem_replace::sift_f2s_mem_map(sc.mem.cast()) };
     let tm = unsafe { rel_attr_meta(rel.cast(), m) }.typid;
     let mut ka_p1 = ptr::null_mut();
-    let _ = unsafe { reads::sift_f2s_pg_rel_indkey_find(bix, &raw mut ka_p1) };
+    let _ = unsafe { reads::sift_f2s_pg_rel_indkey_find(bix.cast(), &raw mut ka_p1) };
     let ind0 = unsafe { *ka_p1.cast::<i16>() };
     let mut rta_u2: u64 = 0;
-    let _ = unsafe { reads::sift_f2s_pg_build_pairs_leads(rel, &raw mut rta_u2) };
+    let _ = unsafe { reads::sift_f2s_pg_build_pairs_leads(rel.cast(), &raw mut rta_u2) };
     unsafe {
         *leads_out = spec_full.joined.is_null()
             && mem_map.is_null()
@@ -533,7 +533,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
             let mut a_u4: u64 = 0;
             let st = storage::sift_f2s_pg_transaction_id_precedes(
                 i64::from(key.attnum),
-                ix,
+                ix.cast(),
                 u64::from(key.collation),
                 u64::from(eq_oid),
                 &raw mut a_u4,
@@ -552,7 +552,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
             let mut a1_i1: i64 = 0;
             crate::check_status(storage::sift_f2s_pg_ix_att_pos(
                 i64::from(key.attnum),
-                ix,
+                ix.cast(),
                 &raw mut a1_i1,
                 err,
             ))?;
@@ -560,8 +560,12 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
                 return Ok(false);
             }
             let mut a2_i1: i64 = 0;
-            let st2 =
-                storage::sift_f2s_pg_ix_att_pos(i64::from(cover_att), ix, &raw mut a2_i1, err);
+            let st2 = storage::sift_f2s_pg_ix_att_pos(
+                i64::from(cover_att),
+                ix.cast(),
+                &raw mut a2_i1,
+                err,
+            );
             if st2 != SiftStatus::Ok {
                 Err(st2)
             } else {

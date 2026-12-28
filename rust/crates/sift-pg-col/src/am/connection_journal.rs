@@ -1,11 +1,10 @@
 use crate::am::index_maintenance::{cm_peek_format, sift_r3_lock_rel_name_try};
-use crate::am::relation_access::attribute_info;
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, SIFT_CONN_OK, SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR,
-    SIFT_META_QUARANTINED, cm_opt_str_raw, cm_pstrdup, cm_rel_info, sift_cpg_get_attnum,
-    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
-    sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_rel_kind, sift_cpg_rel_oid,
-    sift_cpg_table_close, sift_cpg_table_open,
+    SIFT_META_QUARANTINED, attribute_info, cm_opt_str_raw, cm_pstrdup, cm_rel_info,
+    sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_create,
+    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_rel_kind,
+    sift_cpg_rel_oid, sift_cpg_table_close, sift_cpg_table_open,
 };
 use crate::host::table::sift_rs_col_ops_of_major;
 use crate::host::types::{CJrnlCoversInfo, CServingCandInfo, CSiftConnSpec, CSiftConnSpecs};
@@ -80,7 +79,7 @@ pub unsafe fn sift_r3_conn_jrnl_covers_info_try(
             return SiftStatus::Ok;
         }
         let ops = sift_pg_base::try_status!(value, cm_col_ops(index, err));
-        let format_flags = access::sift_cm_format_flags(ops as *mut c_void);
+        let format_flags = access::sift_cm_format_flags((ops as *mut u8).cast());
         let major = format_flags.major as u16;
         let (rk_p, _) = cm_opt_str_raw(index, 21);
         let rk = if rk_p.is_null() {
@@ -169,7 +168,7 @@ pub unsafe fn sift_r3_conn_jrnl_changed_try(
         access::sift_cm_journal_changed(
             index.cast(),
             heap.cast(),
-            stamp as *mut c_void,
+            (stamp as *mut u8).cast(),
             snap.cast(),
             cap as u64,
             heap_rows,
@@ -179,7 +178,7 @@ pub unsafe fn sift_r3_conn_jrnl_changed_try(
         )
     };
     if st == SiftStatus::Ok {
-        *out_why = c_res as i32;
+        *out_why = c_res as c_int;
     }
     st
 }
@@ -197,7 +196,7 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
         crate::try_status!(access::sift_cm_unchanged(
             index.cast(),
             heap.cast(),
-            stamp as *mut c_void,
+            (stamp as *mut u8).cast(),
             snap.cast(),
             &mut c_b1,
             &mut c_b0,
@@ -260,7 +259,7 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
     }
 }
 pub unsafe fn sift_r3_conn_collect_serving_cands_try(
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostRel,
     key: i16,
     out_cands: &mut *mut CServingCandInfo,
     out_n: &mut c_int,
@@ -269,9 +268,9 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
     unsafe {
         let (oids, n) =
             sift_pg_base::try_status!(value, crate::common::rel_index_oids(parent.cast(), err));
-        let arr = if n > 0 {
+        let arr: *mut u8 = if n > 0 {
             match crate::common::palloc_array::<CServingCandInfo>(n, true, err) {
-                Ok(p) => p.cast::<c_void>(),
+                Ok(p) => p.cast(),
                 Err(st) => {
                     sift_cpg_pfree(oids.cast());
                     return st;
@@ -364,7 +363,7 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
                                 loop_st = sift_rs_col_ops_of_major(maj, &mut ops, err);
                                 if loop_st == SiftStatus::Ok {
                                     let format_flags =
-                                        access::sift_cm_format_flags(ops as *mut c_void);
+                                        access::sift_cm_format_flags((ops as *mut u8).cast());
                                     cand.accepts_auto_key = format_flags.auto_key;
                                     if maj == COL_FORMAT2_MAJOR {
                                         match crate::host::f2_store::resolve_identity(
@@ -396,16 +395,16 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
             sift_cpg_pfree(oids.cast());
         }
         *out_cands = cands;
-        *out_n = n as i32;
+        *out_n = n as c_int;
         SiftStatus::Ok
     }
 }
 pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
     heap: *mut HostRel,
     index: *mut HostRel,
-    spec: &CSiftConnSpec,
-    parent_out: *mut *mut c_void,
-    key_out: &mut i16,
+    spec: *const CSiftConnSpec,
+    parent_out: *mut *mut sift_abi::HostRel,
+    key_out: *mut i16,
     err_kind: &mut c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -413,8 +412,8 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
         let hoid = sift_cpg_rel_oid(heap);
         let poid = match crate::common::resolve_scope_rel(
             hoid,
-            spec.parent_schema,
-            spec.parent_table,
+            (*spec).parent_schema,
+            (*spec).parent_table,
             ACCESS_SHARE_LOCK,
             false,
             err,
@@ -422,7 +421,7 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let fk = sift_cpg_get_attnum(hoid, spec.fk);
+        let fk = sift_cpg_get_attnum(hoid, (*spec).fk);
         let mut fk_ok = false;
         if fk != 0 {
             let mut ic_res: i64 = fk as i64;
@@ -450,7 +449,7 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
             let plain = cm_rel_info(parent).plain_heap;
             let mut key_ok = false;
             if plain {
-                let k = sift_cpg_get_attnum(poid, spec.parent_key);
+                let k = sift_cpg_get_attnum(poid, (*spec).parent_key);
                 *key_out = k;
                 key_ok = k != 0;
             }
@@ -505,7 +504,7 @@ pub unsafe fn sift_r3_conn_format_major_try(
 ) -> SiftStatus {
     unsafe {
         let ops = sift_pg_base::try_status!(value, cm_col_ops(index, err));
-        let format_flags = access::sift_cm_format_flags(ops as *mut c_void);
+        let format_flags = access::sift_cm_format_flags((ops as *mut u8).cast());
         *out_major = format_flags.major as u16;
         SiftStatus::Ok
     }
@@ -587,45 +586,13 @@ pub unsafe fn sift_r3_conn_route_format1_precheck_try(
         SiftStatus::Ok
     }
 }
-unsafe extern "C" {
-    pub fn sift_r3_conn_jrnl_on_try(
-        index: *mut HostRel,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_conn_jrnl_inserted_rows_try(
-        heap: *mut HostRel,
-        index: *mut HostRel,
-        from: *const SiftConnStampC,
-        out_rows: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_conn_journal_alter_try(
-        heap: *mut HostRel,
-        index: *mut HostRel,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_status! {
+    pub fn sift_r3_conn_jrnl_on_try(index: *mut HostRel, out: *mut bool);
+    pub fn sift_r3_conn_jrnl_inserted_rows_try(heap: *mut HostRel, index: *mut HostRel, from: *const SiftConnStampC, out_rows: *mut u64);
+    pub fn sift_r3_conn_journal_alter_try(heap: *mut HostRel, index: *mut HostRel);
 }
-unsafe extern "C" {
-    pub fn sift_r3_conn_jrnl_take_try(
-        heap: *mut HostRel,
-        index: *mut HostRel,
-        snap: *mut HostSnap,
-        stamp: *mut SiftConnStampC,
-        out_why: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_conn_jrnl_vouches_try(
-        heap: *mut HostRel,
-        index: *mut HostRel,
-        stamp: *const SiftConnStampC,
-        snap: *mut HostSnap,
-        out_why: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_conn_specs_try(
-        index: *mut HostRel,
-        out_specs: *mut *mut CSiftConnSpecs,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_status! {
+    pub fn sift_r3_conn_jrnl_take_try(heap: *mut HostRel, index: *mut HostRel, snap: *mut HostSnap, stamp: *mut SiftConnStampC, out_why: *mut c_int);
+    pub fn sift_r3_conn_jrnl_vouches_try(heap: *mut HostRel, index: *mut HostRel, stamp: *const SiftConnStampC, snap: *mut HostSnap, out_why: *mut c_int);
+    pub fn sift_r3_conn_specs_try(index: *mut HostRel, out_specs: *mut *mut CSiftConnSpecs);
 }

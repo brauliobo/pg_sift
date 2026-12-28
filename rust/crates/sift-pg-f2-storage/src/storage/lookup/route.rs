@@ -5,14 +5,12 @@ use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::lookup::raw_map::{CDerivedListHdr, route_view_fields_of};
 use crate::f2::storage::part::base::read::sift_part_section;
 use crate::guard::opt_slice;
-use crate::host::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
-use crate::host::{SiftLookupDepsHdr, SiftLookupDepsSlot, SiftLookupDirtyView};
 use crate::host::{
-    format_24_ext_write_allowed, sift_deps_sec_validate_header, sift_lookup_route_validate_header,
-};
-use crate::host::{pg_memctx_switch, sift_lookup_deps_note_written};
-use crate::host::{
-    sift_derived_append, sift_derived_append_carried, sift_derived_get, sift_derived_lower,
+    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftLookupDepsHdr,
+    SiftLookupDepsSlot, SiftLookupDirtyView, format_24_ext_write_allowed, pg_memctx_switch,
+    sift_deps_sec_validate_header, sift_derived_append, sift_derived_append_carried,
+    sift_derived_get, sift_derived_lower, sift_lookup_deps_note_written,
+    sift_lookup_route_validate_header,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
@@ -42,7 +40,7 @@ pub struct CDerivedListBuildView {
     pub probe_bytes: usize,
     pub header: CDerivedListHdr,
     pub where_str: *mut c_char,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub cache: *mut c_void,
     pub owns_snapshot: bool,
     pub cache_failed: bool,
@@ -50,16 +48,13 @@ pub struct CDerivedListBuildView {
 }
 sift_pg_base::from_zeros!(CDerivedListBuildView);
 const _: () = assert!(size_of::<CDerivedListBuildView>() == 280);
-use crate::f2::storage::abi::{
-    PgMcxtCallback, SEC_LOOKUP_DEPS, mcxt_delete_raw as MemoryContextDelete,
-    mcxt_register_cb as MemoryContextRegisterResetCallback,
-};
+use crate::f2::storage::abi::mcxt_delete_raw as MemoryContextDelete;
+use crate::f2::storage::abi::mcxt_register_cb as MemoryContextRegisterResetCallback;
+use crate::f2::storage::abi::{PgMcxtCallback, SEC_LOOKUP_DEPS};
 use crate::f2::storage::common::{
     part_section_length, part_view_section, part_write, sift_f2c_current_mem_ctx,
 };
-/// C-ABI prefix of `SiftDerivedOutput` (`src/col/f2/preagg/ffi.h`).
-use crate::host::DerivedOutputPrefix;
-use crate::host::{sift_mem_allocset_create, sift_meta_resolve_minor};
+use crate::host::{DerivedOutputPrefix, sift_mem_allocset_create, sift_meta_resolve_minor};
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftLookupRouteView {
@@ -284,8 +279,8 @@ unsafe fn append_route_record(
         } else {
             (*out_p).records
         };
-        if !sp.is_null() && sift_spool_spilled(sp) {
-            sift_spool_seek(sp, sift_spool_len(sp));
+        if !sp.is_null() && sift_spool_spilled(sp.cast()) {
+            sift_spool_seek(sp.cast(), sift_spool_len(sp.cast()));
         }
         if carried {
             sift_derived_append_carried(build.cast(), rec);
@@ -293,7 +288,7 @@ unsafe fn append_route_record(
             sift_derived_append(build.cast(), rec);
         }
         if !sp.is_null() {
-            sift_spool_rewind(sp);
+            sift_spool_rewind(sp.cast());
         }
     }
 }
@@ -395,14 +390,14 @@ unsafe fn publish_leaves(
 }
 pub unsafe fn lookup_route_finish(
     index: *mut sift_abi::HostRel,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     previous: *const SiftDerivedLedger,
-    build_raw: *mut c_void,
+    build_raw: *mut SiftDerivedBuildPrefix,
 ) {
     if spec.is_null() || build_raw.is_null() {
         return;
     }
-    let build = build_raw.cast::<SiftDerivedBuildPrefix>();
+    let build = build_raw;
     unsafe {
         let current = &raw mut (*build).ledger;
         if (*current).n == 0
@@ -435,7 +430,7 @@ pub unsafe fn lookup_route_finish(
         );
         let saved = pg_memctx_switch(cx.cast());
         if !sp.is_null() {
-            sift_spool_rewind(sp);
+            sift_spool_rewind(sp.cast());
         }
         let pairs_pg = crate::f2::storage::common::host_alloc_bytes(
             (cur_n as usize) * size_of::<(u64, u32)>(),
@@ -453,7 +448,7 @@ pub unsafe fn lookup_route_finish(
             npairs += 1;
         }
         if !sp.is_null() {
-            sift_spool_rewind(sp);
+            sift_spool_rewind(sp.cast());
         }
         if npairs == 0 {
             pg_memctx_switch(saved);
@@ -523,7 +518,8 @@ pub unsafe fn lookup_route_finish(
                     }
                 }
             }
-            let (mut unowned_recs, mut unowned_ords) = (Vec::new(), Vec::new());
+            let mut unowned_recs = Vec::new();
+            let mut unowned_ords = Vec::new();
             for i in 0..plan.live_gens.len() {
                 if plan.owner[i] < 0 {
                     unowned_recs.push(plan.live_rec_idx[i]);
@@ -560,7 +556,7 @@ pub unsafe fn lookup_route_finish(
                 ));
             }
             if !sp.is_null() {
-                sift_spool_rewind(sp);
+                sift_spool_rewind(sp.cast());
             }
             let built_sec: Option<(*mut u8, u64)> = {
                 let id = hdr_identity(&vr.header, vr.where_str);
@@ -624,9 +620,7 @@ pub unsafe fn lookup_route_finish(
                 part_in.part_gen = new_gen;
                 fresh.link.derived_gen = new_gen;
                 fresh.part = sift_part_write(index, &part_in);
-                let guard_ptr = build
-                    .byte_add(size_of::<SiftDerivedBuildPrefix>())
-                    .cast::<c_void>();
+                let guard_ptr = build.byte_add(size_of::<SiftDerivedBuildPrefix>());
                 sift_uncommitted_guard_track_part(
                     guard_ptr.cast(),
                     &fresh.part,

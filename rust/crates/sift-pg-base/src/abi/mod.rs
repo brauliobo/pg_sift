@@ -9,3 +9,5 @@ pub mod sift_types;
 pub use consts::*;
 pub use pg_types::*;
 pub use sift_types::*;
+
+pub use sift_types::SiftKeyDict;

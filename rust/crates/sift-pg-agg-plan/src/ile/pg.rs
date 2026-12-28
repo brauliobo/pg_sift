@@ -11,20 +11,20 @@ use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 pub type IleMutCb = unsafe extern "C" fn(
-    node: *mut c_void,
-    ctx: *mut c_void,
-    res_out: *mut *mut c_void,
+    node: *mut sift_abi::PgNode,
+    ctx: *mut sift_abi::PgNode,
+    res_out: *mut *mut sift_abi::PgNode,
     recurse_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 unsafe extern "C" {
     fn sift_ile_tree_mutate(
-        node: *mut c_void,
+        node: *mut sift_abi::PgNode,
         is_query: bool,
         flags: c_int,
         cb: IleMutCb,
-        ctx: *mut c_void,
-        out: *mut *mut c_void,
+        ctx: *mut sift_abi::PgNode,
+        out: *mut *mut sift_abi::PgNode,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
@@ -35,27 +35,27 @@ pub fn u64_ptr<T>(v: u64) -> *mut T {
 }
 #[derive(Debug)]
 pub enum MutAction {
-    Replace(*mut c_void),
+    Replace(*mut sift_abi::PgNode),
     Recurse,
 }
 pub fn tree_mutate<F>(
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     is_query: bool,
     flags: c_int,
     mut f: F,
-) -> Result<*mut c_void, SiftError>
+) -> Result<*mut sift_abi::PgNode, SiftError>
 where
-    F: FnMut(*mut c_void) -> Result<MutAction, SiftError>,
+    F: FnMut(*mut sift_abi::PgNode) -> Result<MutAction, SiftError>,
 {
     unsafe extern "C" fn tramp<F>(
-        node: *mut c_void,
-        ctx: *mut c_void,
-        res_out: *mut *mut c_void,
+        node: *mut sift_abi::PgNode,
+        ctx: *mut sift_abi::PgNode,
+        res_out: *mut *mut sift_abi::PgNode,
         recurse_out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus
     where
-        F: FnMut(*mut c_void) -> Result<MutAction, SiftError>,
+        F: FnMut(*mut sift_abi::PgNode) -> Result<MutAction, SiftError>,
     {
         unsafe {
             run_ffi(err, || {
@@ -74,7 +74,7 @@ where
             })
         }
     }
-    let f_ptr = (&raw mut f).cast::<c_void>();
+    let f_ptr = (&raw mut f).cast::<sift_abi::PgNode>();
     let out = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
         sift_ile_tree_mutate(node, is_query, flags, tramp::<F>, f_ptr, out, eb)
     })?;
@@ -82,14 +82,14 @@ where
 }
 /* ---- Shared AST / List / Catalog convenience wrappers ---- */
 #[inline]
-pub fn list_len(l: *const c_void) -> Result<i32, SiftError> {
+pub fn list_len(l: *const sift_abi::PgNode) -> Result<i32, SiftError> {
     if l.is_null() {
         return Ok(0);
     }
     Ok(pg_fields::length(l.cast()) as i32)
 }
 #[inline]
-pub fn list_nth(l: *const c_void, idx: i32) -> Result<*mut c_void, SiftError> {
+pub fn list_nth(l: *const sift_abi::PgNode, idx: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(client::list_node(l.cast(), i64::from(idx)).cast())
 }
 #[inline]
@@ -101,7 +101,7 @@ pub fn list_nth_oid(l: *const PgList, idx: i32) -> Result<u32, SiftError> {
     Ok(client::list_oid(l, i64::from(idx)) as u32)
 }
 #[inline]
-pub fn list_append(l: *mut PgList, item: *mut c_void) -> Result<*mut PgList, SiftError> {
+pub fn list_append(l: *mut PgList, item: *mut sift_abi::PgNode) -> Result<*mut PgList, SiftError> {
     Ok(native::append_ptr(l as *mut _, item as *mut _)?.cast())
 }
 #[inline]
@@ -117,22 +117,25 @@ pub fn list_copy(l: *const PgList) -> Result<*mut PgList, SiftError> {
     Ok(native::copy_list_ptr(l as *mut _)?.cast())
 }
 #[inline]
-pub fn node_tag(n: *const c_void) -> Result<i32, SiftError> {
+pub fn node_tag(n: *const sift_abi::PgNode) -> Result<i32, SiftError> {
     if n.is_null() {
         return Ok(0);
     }
     Ok(pg_fields::tag(n.cast()) as i32)
 }
 #[inline]
-pub fn copy_object(n: *const c_void) -> Result<*mut c_void, SiftError> {
+pub fn copy_object(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(u64_ptr(native_ast::copy(n.cast())?))
 }
 #[inline]
-pub fn nodes_equal(a: *const c_void, b: *const c_void) -> Result<bool, SiftError> {
+pub fn nodes_equal(
+    a: *const sift_abi::PgNode,
+    b: *const sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     Ok(native_ast::equal(a.cast(), b.cast())? != 0)
 }
 #[inline]
-pub fn expr_type(n: *const c_void) -> Result<u32, SiftError> {
+pub fn expr_type(n: *const sift_abi::PgNode) -> Result<u32, SiftError> {
     if !n.is_null() {
         // SAFETY: `n` is a live PostgreSQL `Node` whose first field is `NodeTag`.
         let ast = unsafe { sift_pg_sys::pg_ap_tags(sift_pg_sys::pg_node_tag(n.cast()))[0] };
@@ -158,7 +161,7 @@ pub fn get_base_type(oid: u32) -> Result<u32, SiftError> {
 }
 #[inline]
 pub fn children_of(
-    n: *const c_void,
+    n: *const sift_abi::PgNode,
     kind: c_int,
     flags: c_int,
 ) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
@@ -188,11 +191,15 @@ pub fn cstr_ref<'a>(p: *const c_char) -> Option<&'a str> {
     }
 }
 #[inline]
-pub fn pg_alloc_in(cx: *mut HostMemCtx, sz: usize, zero: bool) -> Result<*mut c_void, SiftError> {
+pub fn pg_alloc_in(
+    cx: *mut HostMemCtx,
+    sz: usize,
+    zero: bool,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     native::alloc_ptr(cx as *mut _, sz.max(1) as u64, zero)
 }
 #[inline]
-pub fn pg_free(p: *mut c_void) -> Result<(), SiftError> {
+pub fn pg_free(p: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if !p.is_null() {
         leaf::free(p)?;
     }
@@ -240,12 +247,12 @@ pub struct PgGlobals {
 }
 #[inline]
 pub fn opexpr_binary(
-    n: *const c_void,
-) -> Result<Option<(*mut c_void, *mut c_void, u32, u32)>, SiftError> {
+    n: *const sift_abi::PgNode,
+) -> Result<Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, u32, u32)>, SiftError> {
     if n.is_null() || node_tag(n)? != TAG_OPEXPR {
         return Ok(None);
     }
-    let args = pg_fields::op_args(n.cast()).cast::<c_void>();
+    let args = pg_fields::op_args(n.cast()).cast::<sift_abi::PgNode>();
     if list_len(args)? != 2 {
         return Ok(None);
     }
@@ -266,31 +273,31 @@ pub unsafe fn write_opt_pair(val: Option<(i64, i64)>, lo_out: *mut i64, hi_out: 
 }
 #[inline]
 pub fn saop_or_binary(
-    n: *const c_void,
-) -> Result<Option<(*mut c_void, *mut c_void, u32, u32)>, SiftError> {
+    n: *const sift_abi::PgNode,
+) -> Result<Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, u32, u32)>, SiftError> {
     if n.is_null() || node_tag(n)? != TAG_SCALAR_ARRAY_OP {
         return Ok(None);
     }
     let s0 = native_ast::scalar_op(n.cast());
     let args = u64_ptr::<c_void>(native_ast::scalar_args(n.cast()));
-    if (s0 >> 32) == 0 || list_len(args)? != 2 {
+    if (s0 >> 32) == 0 || list_len(args.cast_const().cast())? != 2 {
         return Ok(None);
     }
     let coll = native_ast::scalar_collation(n.cast()) as u32;
     Ok(Some((
-        list_nth(args, 0)?,
-        list_nth(args, 1)?,
+        list_nth(args.cast_const().cast(), 0)?,
+        list_nth(args.cast_const().cast(), 1)?,
         s0 as u32,
         coll,
     )))
 }
 pub fn make_subquery_dim_rel(
     root: *mut sift_abi::HostPlannerInfo,
-    template: *const c_void,
+    template: *const sift_abi::PgNode,
     relid: u32,
-    target: *mut c_void,
-    sub: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    target: *mut sift_abi::PgNode,
+    sub: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     leaf::cost_target(root, target)?;
     native::make_ptr(
         8,
@@ -357,7 +364,7 @@ pub const TAG_WINFUNC: i32 = 13;
 use crate::plan::host::client::{fd_get, fd_set};
 use crate::plan::host::fields::*;
 pub(super) fn remap_var(
-    var: *mut c_void,
+    var: *mut sift_abi::PgNode,
     relation: Option<u64>,
     attribute: Option<u64>,
     level: Option<u64>,
@@ -375,7 +382,7 @@ pub(super) fn remap_var(
     }
     fd_set_ptr(var, FD_VAR_VARNULLINGRELS, core::ptr::null_mut::<c_void>());
 }
-pub(super) fn reset_subquery(rte: *mut c_void) {
+pub(super) fn reset_subquery(rte: *mut sift_abi::PgNode) {
     fd_set(
         rte,
         FD_RANGETBLENTRY_RTEKIND,
@@ -390,13 +397,13 @@ pub(super) fn reset_subquery(rte: *mut c_void) {
     );
     fd_set(rte, FD_RANGETBLENTRY_LATERAL, 0);
 }
-pub(super) fn raise_cte_level(rte: *mut c_void, by: u64) {
+pub(super) fn raise_cte_level(rte: *mut sift_abi::PgNode, by: u64) {
     fd_set(
         rte,
         FD_RANGETBLENTRY_CTELEVELSUP,
         fd_get(rte, FD_RANGETBLENTRY_CTELEVELSUP) + by,
     );
 }
-pub(super) fn set_join_quals(query: *mut c_void, quals: *mut c_void) {
+pub(super) fn set_join_quals(query: *mut sift_abi::PgNode, quals: *mut sift_abi::PgNode) {
     fd_set_ptr(fd_ptr(query, FD_QUERY_JOINTREE), FD_FROMEXPR_QUALS, quals);
 }

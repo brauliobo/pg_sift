@@ -190,7 +190,7 @@ pub(crate) fn par_gen_fold(
                 }
             }
         }
-        sift_agg_group_fold_rec(g, key.as_ptr(), str_in.as_ptr(), nulls, acc.as_ptr());
+        sift_agg_group_fold_rec(g.cast(), key.as_ptr(), str_in.as_ptr(), nulls, acc.as_ptr());
     }
 }
 pub use self::UNNEST_BATCH_ROWS as SIFT_UN_BATCH;

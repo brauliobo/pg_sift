@@ -51,10 +51,10 @@ use crate::leaf::cd_maint::{
 unsafe extern "C" fn mc_for_gen_cb(ctx: *mut c_void, pg: u64, gid: u32) -> *mut c_void {
     unsafe {
         let n = &mut *ctx.cast::<McNews>();
-        let mut col = sift_rs_mc_gens_find(n.gens, pg, gid);
+        let mut col = sift_rs_mc_gens_find(n.gens.cast(), pg, gid);
         if col.is_null() {
             col = cd_collector_new();
-            sift_rs_mc_gens_insert(n.gens, pg, col, gid);
+            sift_rs_mc_gens_insert(n.gens.cast(), pg, col, gid);
         }
         col
     }
@@ -96,7 +96,7 @@ unsafe extern "C" fn mc_collect_cb(
         ok
     }
 }
-unsafe fn collector_free_release(c: *mut c_void) {
+unsafe fn collector_free_release(c: *mut CSiftColDeltaCollector) {
     if c.is_null() {
         return;
     }
@@ -190,7 +190,7 @@ pub unsafe fn mc_build_slot_rs(
                 impl Drop for GensGuard {
                     fn drop(&mut self) {
                         if !self.0.is_null() {
-                            unsafe { sift_rs_mc_gens_free(self.0) };
+                            unsafe { sift_rs_mc_gens_free(self.0.cast()) };
                         }
                     }
                 }
@@ -246,7 +246,7 @@ pub unsafe fn mc_build_slot_rs(
                 cd_mc_watch_read_try(CdMcWatchReadTryArgs {
                     rel,
                     e,
-                    vt,
+                    vt: vt.cast(),
                     ver,
                     a,
                     w,
@@ -263,18 +263,18 @@ pub unsafe fn mc_build_slot_rs(
                 *ocut = false;
                 *ost = n.settled_through;
                 *oown = false;
-                let n_gens = sift_rs_mc_gens_len(mc_gens).max(0) as usize;
+                let n_gens = sift_rs_mc_gens_len(mc_gens.cast()).max(0) as usize;
                 let mut g_pgs = vec![0u64; n_gens];
-                let mut g_cols = vec![ptr::null_mut::<c_void>(); n_gens];
+                let mut g_cols = vec![ptr::null_mut(); n_gens];
                 let mut g_mgs = vec![0u32; n_gens];
                 if n_gens > 0 {
                     {
                         let _ = sift_rs_mc_gens_snapshot(
                             mc_gens,
-                            opt_slice_mut(g_pgs.as_mut_ptr(), (n_gens as i32).max(0) as usize),
+                            opt_slice_mut(g_pgs.as_mut_ptr(), (n_gens as c_int).max(0) as usize),
                             g_cols.as_mut_ptr(),
-                            opt_slice_mut(g_mgs.as_mut_ptr(), (n_gens as i32).max(0) as usize),
-                            n_gens as i32,
+                            opt_slice_mut(g_mgs.as_mut_ptr(), (n_gens as c_int).max(0) as usize),
+                            n_gens as c_int,
                         );
                     }
                 }
@@ -296,10 +296,11 @@ pub unsafe fn mc_build_slot_rs(
                     sift_col_delta_watch_release(&mut r);
                     if spg != 0 {
                         let mut m = ptr::null_mut();
-                        let st = cd_mc_map_with_try(bmap, !bmap.is_null(), n.c, spg, ng, &mut m);
+                        let st =
+                            cd_mc_map_with_try(bmap.cast(), !bmap.is_null(), n.c, spg, ng, &mut m);
                         match st {
                             Ok(()) => {
-                                collector_free_release(n.c);
+                                collector_free_release(n.c.cast());
                                 n.c = ptr::null_mut();
                                 let mut eb = SiftErrBuf::default();
                                 let arr = sift_host_alloc(
@@ -342,7 +343,7 @@ pub unsafe fn mc_build_slot_rs(
                         };
                         let bg_slice = opt_slice(bgens, nbgens.max(0) as usize);
                         *og = arr;
-                        *ong = n_gens as i32;
+                        *ong = n_gens as c_int;
                         for i in 0..n_gens {
                             let pg_i = g_pgs[i];
                             let mut ob = if pg_i == rpg { bmap } else { ptr::null_mut() };
@@ -358,14 +359,20 @@ pub unsafe fn mc_build_slot_rs(
                             }
                             let gng = ob_ng.max(g_mgs[i] + 1);
                             let mut m = ptr::null_mut();
-                            let st =
-                                cd_mc_map_with_try(ob, !ob.is_null(), g_cols[i], pg_i, gng, &mut m);
+                            let st = cd_mc_map_with_try(
+                                ob.cast(),
+                                !ob.is_null(),
+                                g_cols[i],
+                                pg_i,
+                                gng,
+                                &mut m,
+                            );
                             if let Err(err_v) = st {
                                 res = Err(err_v);
                                 break;
                             }
                             {
-                                collector_free_release(g_cols[i]);
+                                collector_free_release(g_cols[i].cast());
                                 g_cols[i] = ptr::null_mut();
                                 let mut m_ng = 0u32;
                                 let mut m_bytes = 0usize;
@@ -394,7 +401,7 @@ pub unsafe fn mc_build_slot_rs(
                             if !(*og).is_null() {
                                 let cnt = (*ong).max(0) as usize;
                                 for i in 0..cnt {
-                                    sift_col_delta_part_map_unref((*(*og).add(i)).map);
+                                    sift_col_delta_part_map_unref((*(*og).add(i)).map.cast());
                                 }
                                 sift_host_free(*og);
                                 *og = ptr::null_mut();
@@ -406,12 +413,17 @@ pub unsafe fn mc_build_slot_rs(
                                 if sift_col_delta_collected(n.tail.cast::<CSiftColDeltaCollector>())
                                     == 0
                                 {
-                                    sm = sift_r3_mc_map_ref(req_base);
+                                    sm = sift_r3_mc_map_ref(req_base.cast());
                                     SiftStatus::Ok
                                 } else {
                                     crate::guard::run_ffi(eb, || {
                                         cd_mc_map_with_try(
-                                            req_base, false, n.tail, rpg, ng, &mut sm,
+                                            req_base.cast(),
+                                            false,
+                                            n.tail,
+                                            rpg,
+                                            ng,
+                                            &mut sm,
                                         )
                                     })
                                 }
@@ -424,13 +436,13 @@ pub unsafe fn mc_build_slot_rs(
                     }
                 }
                 for col in g_cols {
-                    collector_free_release(col);
+                    collector_free_release(col.cast());
                 }
                 if !n.cut_pg.is_null() {
                     sift_host_free(n.cut_pg);
                 }
-                collector_free_release(n.c);
-                collector_free_release(n.tail);
+                collector_free_release(n.c.cast());
+                collector_free_release(n.tail.cast());
                 *oadv = adv;
                 res
             };

@@ -403,7 +403,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 ptr::addr_of_mut!(mr.list_bind).cast(),
                 o,
                 rel,
-                part,
+                part.cast(),
                 stored,
                 record,
                 err,
@@ -416,7 +416,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 pp = (*derived).preagg;
             }
         } else if record.is_null() || sift_pg_map_record_covers_offer(stored, record, o) {
-            pp = sift_pg_map_record_open(stored, rel, part, record, o, err);
+            pp = sift_pg_map_record_open(stored, rel, part.cast(), record, o, err);
             if err_failed(err) {
                 sift_r3_pg_mcxt_switch(old);
                 return false;
@@ -548,7 +548,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             );
         }
         if !mr.pb.usable && !derived.is_null() {
-            let mut dptr = derived.cast::<c_void>();
+            let mut dptr = derived.cast();
             sift_pg_map_derived_list_release(&mut dptr);
             derived = dptr.cast();
             pp = ptr::null();

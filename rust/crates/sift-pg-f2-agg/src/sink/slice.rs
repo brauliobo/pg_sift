@@ -312,7 +312,7 @@ pub unsafe fn sift_f2_pull_fill_jtype(
 pub(crate) unsafe fn pull_put_cell_impl(
     p: *mut c_void,
     vtype: u32,
-    data: *mut c_void,
+    data: *mut u8,
     j: u32,
     c: *const CSiftCell,
     bools: bool,
@@ -396,7 +396,7 @@ unsafe fn granule_nans(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut S
             let valid_bit = (*v.valid.add(ju >> 6) >> (ju & 63)) & 1;
             if valid_bit == 0 {
                 let tag = *tags.add(usize::from(off) + ju);
-                sift_f2_pull_put_nan(p, i, j, true, tag);
+                sift_f2_pull_put_nan(p.cast(), i, j, true, tag);
             }
         }
     }
@@ -440,7 +440,7 @@ unsafe fn fill_slab_col(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut 
             }
             pull_put_cell_impl(p, v.r#type, v.data, j, &cell, is_bools, err);
             return_on_error!(err);
-            sift_f2_pull_put_nan(p, i, j, cell.isnull, cell.tag);
+            sift_f2_pull_put_nan(p.cast(), i, j, cell.isnull, cell.tag);
         }
         v.valid = if nulls { p_valid } else { ptr::null_mut() };
         v.all_valid = !nulls;
@@ -489,9 +489,7 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
             let (col_spec, v) = (*spec.col.add(idx), &mut *vec_arr.add(idx));
             v.valid = *valid_arr.add(idx);
             let bool_buf = *bools_arr.add(idx);
-            let cur_ptr = cur_arr
-                .add(idx * SIFT_GRAN_VEC_CURSOR_SIZE)
-                .cast::<c_void>();
+            let cur_ptr = cur_arr.add(idx * SIFT_GRAN_VEC_CURSOR_SIZE).cast();
             if !*cur_on.add(idx) {
                 let ct = if col_spec.jtype {
                     sift_f2_pull_jtype_raw(p, col_spec.leaf)
@@ -534,7 +532,7 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
             } else {
                 let mut b = *v;
                 b.r#type = SVEC_I64;
-                b.data = bool_buf.cast::<c_void>();
+                b.data = bool_buf.cast();
                 if !decode_into(&mut b) {
                     return;
                 }
@@ -588,9 +586,7 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                     }
                 }
             } else {
-                let mcur_ptr = mcur_arr
-                    .add(midx * SIFT_GRAN_VEC_CURSOR_SIZE)
-                    .cast::<c_void>();
+                let mcur_ptr = mcur_arr.add(midx * SIFT_GRAN_VEC_CURSOR_SIZE).cast();
                 if !*mcur_on.add(midx) {
                     sift_f2as_pg_vec_cursor_open(gv, gcx, leaf, 0, mcur_ptr, true, err);
                     return_on_error!(err);

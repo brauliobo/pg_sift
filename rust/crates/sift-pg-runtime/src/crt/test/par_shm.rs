@@ -5,13 +5,13 @@ use crate::abi::consts::{
 use crate::c::sift_host_alloc;
 use crate::crt::sift_fmix64;
 use crate::crt::test::{
-    CtResult, ct_err, ct_err_code, deconstruct_i32_arr, deconstruct_i64_arr, fc_arg, fc_bool,
-    fc_i32, fc_i64, fc_oid, fc_text, make_sqlstate, pg_f1_check_int, sift_lease_block0_x_locks,
-    srf_init, srf_put, text_datum, tuple_row,
+    CtResult, TestMaintenance, TestParallel, ct_err, ct_err_code, deconstruct_i32_arr,
+    deconstruct_i64_arr, fc_arg, fc_bool, fc_i32, fc_i64, fc_oid, fc_text, make_sqlstate,
+    pg_f1_check_int, sift_lease_block0_x_locks, srf_init, srf_put, text_datum, tuple_row,
 };
-use crate::crt::test::{TestMaintenance, TestParallel};
-use crate::f1::store::host::InspectRuntime;
-use crate::f1::store::host::{GetCurrentTimestamp, PG_ELEVEL_NOTICE, raise_ereport};
+use crate::f1::store::host::{
+    GetCurrentTimestamp, InspectRuntime, PG_ELEVEL_NOTICE, raise_ereport,
+};
 use crate::pg::externs::kill;
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
@@ -62,7 +62,7 @@ struct TallySlot {
     groups: u64,
     rows: u64,
 }
-struct ParTestState {
+pub(crate) struct ParTestState {
     key: Vec<u64>,
     arg: Vec<u64>,
     cancel_at: u32,
@@ -81,7 +81,7 @@ struct BarrierShared {
     cv: [u8; 12],
 }
 #[repr(C)]
-struct LayoutProbe {
+pub(crate) struct LayoutProbe {
     stamp: i32,
     pad: i32,
     calls: i64,
@@ -112,7 +112,7 @@ unsafe fn visits_ptr(s: *mut MorselShared, v_off: usize) -> *mut AtomicU32 {
 }
 fn participant_run(s_ptr: *mut MorselShared, v_off: usize, err: *mut SiftErrBuf) -> CtResult<()> {
     let s = unsafe { &*s_ptr };
-    let q = unsafe { s_ptr.byte_add(queue_off(s.parts)).cast::<c_void>() };
+    let q = unsafe { s_ptr.byte_add(queue_off(s.parts)).cast::<u8>() };
     let sizes = unsafe { sizes_slice(s_ptr) };
     let visits = unsafe { visits_ptr(s_ptr, v_off) };
     loop {
@@ -225,39 +225,35 @@ fn morsel_run(
     Ok((launched, wrong))
 }
 pub(crate) fn par_fill_cb(
-    arg: *mut c_void,
+    arg: *mut ParTestState,
     _worker: i32,
     lo: u32,
     hi: u32,
     batch: *mut c_void,
 ) -> bool {
-    unsafe {
-        let t = &mut *(arg.cast::<ParTestState>());
-        if t.cancel_at > 0 && t.units.fetch_add(1, Ordering::Relaxed) + 1 == t.cancel_at {
-            kill(t.pid, 2); // SIGINT
-        }
-        {
-            let bp = batch.cast::<u8>();
-            ptr::write_unaligned(bp.cast::<u32>(), hi - lo);
-            ptr::write_unaligned(
-                bp.add(8).cast::<*const u64>(),
-                t.key.as_ptr().add(lo as usize),
-            );
-            ptr::write_unaligned(
-                bp.add(528).cast::<*const u64>(),
-                t.arg.as_ptr().add(lo as usize),
-            );
-        }
-        true
+    let t = unsafe { &mut *(arg) };
+    if t.cancel_at > 0 && t.units.fetch_add(1, Ordering::Relaxed) + 1 == t.cancel_at {
+        unsafe { kill(t.pid, 2) }; // SIGINT
     }
+    unsafe {
+        let bp = batch.cast::<u8>();
+        ptr::write_unaligned(bp.cast::<u32>(), hi - lo);
+        ptr::write_unaligned(
+            bp.add(8).cast::<*const u64>(),
+            t.key.as_ptr().add(lo as usize),
+        );
+        ptr::write_unaligned(
+            bp.add(528).cast::<*const u64>(),
+            t.arg.as_ptr().add(lo as usize),
+        );
+    }
+    true
 }
-pub(crate) fn par_emit_cb(arg: *mut c_void, worker: i32, row: *mut c_void) {
-    unsafe {
-        let t = &mut *(arg.cast::<ParTestState>());
-        let cnt = ptr::read_unaligned(row.byte_add(776).cast::<u64>());
-        t.tally[worker as usize].groups += 1;
-        t.tally[worker as usize].rows += cnt;
-    }
+pub(crate) fn par_emit_cb(arg: *mut ParTestState, worker: i32, row: *mut c_void) {
+    let t = unsafe { &mut *(arg) };
+    let cnt = unsafe { ptr::read_unaligned(row.byte_add(776).cast::<u64>()) };
+    t.tally[worker as usize].groups += 1;
+    t.tally[worker as usize].rows += cnt;
 }
 fn barrier_flag(t: &mut BarrierShared, f: &AtomicU32, err: &mut SiftErrBuf) -> CtResult<()> {
     f.store(1, Ordering::Release);
@@ -350,9 +346,9 @@ pub(crate) fn run_barrier_worker(toc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
         r
     }
 }
-pub(crate) fn layout_probe_init_cb(ptr: *mut c_void) {
+pub(crate) fn layout_probe_init_cb(ptr: *mut LayoutProbe) {
     unsafe {
-        let p = &mut *(ptr.cast::<LayoutProbe>());
+        let p = &mut *(ptr);
         p.stamp = LAYOUT_PROBE_STAMP.load(Ordering::Relaxed);
         p.pad = 0;
         p.calls = 0;

@@ -2,15 +2,12 @@ use crate::common::host_out;
 use crate::store_run::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
-pub(crate) unsafe fn sift_rs_f1_close(base: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        delta_close_try(base)?;
-        f1_close_pg_try(base)
-    }
+pub(crate) unsafe fn sift_rs_f1_close(base: *mut u8) -> Result<(), SiftError> {
+    unsafe { delta_close_try(base.cast()) }?;
+    unsafe { f1_close_pg_try(base.cast()) }
 }
 pub(crate) unsafe fn sift_rs_f1_open_reader(
-    s: *mut c_void,
+    s: *mut SiftF1SrcC,
     range: *const SiftF1RangeC,
     out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
@@ -22,7 +19,7 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
             (*sp).rels,
             (*sp).snap,
             (*sp).cx,
-            (*sp).quals as *const c_void,
+            (*sp).quals as *const u8,
         );
         let view = if range.is_null() {
             ptr::null()
@@ -44,19 +41,19 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
             })?;
             return Ok(());
         }
-        let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = FromZeros::new_zeroed();
+        let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = core::mem::zeroed();
         let mut nbound: c_int = 0;
         if !quals.is_null() && range.is_null() {
-            nbound = srcfold_bounds_try(quals, bounds.as_mut_ptr())?;
+            nbound = srcfold_bounds_try(quals.cast(), bounds.as_mut_ptr())?;
         }
-        let mut keys: SiftKeyRangeC = FromZeros::new_zeroed();
+        let mut keys: SiftKeyRangeC = core::mem::zeroed();
         let mut has_keys = false;
         if nbound > 0 {
             host_result!(open_reader_key_range_try(
                 rels.rel,
                 bounds.as_ptr(),
                 nbound,
-                s,
+                s.cast(),
                 &mut keys,
                 &mut has_keys
             ))?;
@@ -105,7 +102,7 @@ fn alloc_column(sp: &mut SiftF1SrcC, i: usize, width: usize) -> Result<(), SiftE
             true,
         )? as *mut u64;
         {
-            sp.data[i] = dp;
+            sp.data[i] = dp.cast();
             sp.valid[i] = vp;
             sp.nan[i] = np;
         }
@@ -177,7 +174,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                         "relation {indexoid} was asked for scores of a scan without a text bridge"
                     )));
                 }
-                (*sp).score_col = i as i32;
+                (*sp).score_col = i as c_int;
                 alloc_column(&mut *(sp), i, size_of::<f64>())?;
                 continue;
             }
@@ -191,7 +188,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                         attno - JSON_LEAF_ATTR_BASE,
                         path,
                         typid,
-                        num_match,
+                        num_match.cast(),
                         jsonb_cast,
                     )?;
                     for part in 0..3 {
@@ -232,7 +229,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                     (*sp).typlen[i] = tl;
                     (*sp).typbyval[i] = tbv;
                     let nd = (*sp).ndocs;
-                    (*sp).doc_col[nd as usize] = i as i32;
+                    (*sp).doc_col[nd as usize] = i as c_int;
                     (*sp).doc_att[nd as usize] = sift_f1_att_heap_column(lay, attno);
                     (*sp).ndocs = nd + 1;
                     alloc_column(&mut *(sp), i, size_of::<usize>())?;
@@ -257,7 +254,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 };
                 (*sp).jleaf[i] = jl;
                 if present {
-                    let mut st_src: SiftSrcStatsC = FromZeros::new_zeroed();
+                    let mut st_src: SiftSrcStatsC = core::mem::zeroed();
                     rd_stats_try(rd, rels.rel, &mut st_src)?;
                     let lid = (*jl).id as usize;
                     (*sp).jrootless[i] = st_src.rootless[lid] > 0.0;
@@ -353,7 +350,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 )));
             }
             {
-                let ml = input_leaf(&*(sp), c_int::from(mask_in.attno), SAGG_C_BOOL as i32)?;
+                let ml = input_leaf(&*(sp), c_int::from(mask_in.attno), SAGG_C_BOOL as c_int)?;
                 let slot = read_slot(&mut *(sp), &*ml);
                 let mb = pg_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), 8, true)?
                     as *mut u64;
@@ -402,12 +399,12 @@ unsafe fn bind_elems(
 pub(crate) unsafe fn f1_source_open_impl(
     parent: *mut HostMemCtx,
     snap: *mut sift_abi::HostSnap,
-    in_ptr: *const c_void,
-    quals: *const c_void,
+    in_ptr: *const SiftAggInputC,
+    quals: *const sift_pg_agg_exec::abi::agg::CSiftAggVexpr,
     scan_ptr: *const SiftF1ScanC,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let none: SiftF1ScanC = FromZeros::new_zeroed();
+        let none: SiftF1ScanC = core::mem::zeroed();
         let scan = if scan_ptr.is_null() {
             &none
         } else {
@@ -416,8 +413,8 @@ pub(crate) unsafe fn f1_source_open_impl(
         let cx = host_out(ptr::null_mut(), |output, err| {
             allocset_create(parent, c"sift f1 source".as_ptr(), output, err)
         })?;
-        let s = pg_alloc(cx, size_of::<SiftF1SrcC>(), 8, true)?;
-        let sp = s as *mut SiftF1SrcC;
+        let sp = pg_alloc(cx, size_of::<SiftF1SrcC>(), 8, true)?.cast::<SiftF1SrcC>();
+        let s = sp.cast();
         let old = sift_r3_mcxt_switch(cx);
         let res = (|| -> Result<(), SiftError> {
             let mut batch_cx = ptr::null_mut();
@@ -456,16 +453,16 @@ pub(crate) unsafe fn f1_source_open_impl(
             (*sp).rd = rd;
             let lay = rd_layout_try(rd, target_rel)?;
             (*sp).lay = lay;
-            crate::leaf::pg::f1_src_bridge_begin(s, scan.bridge.cast_mut())?;
+            crate::leaf::pg::f1_src_bridge_begin(s, scan.bridge.cast_mut().cast())?;
             bind_columns(sp)?;
             bind_elems(
                 sp,
                 opt_slice(scan.elem, scan.nelem.max(0) as usize),
                 scan.nelem,
             )?;
-            src_open_mid_try(s, quals)?;
+            src_open_mid_try(s.cast(), quals)?;
             (*sp).delta.snapshot = snap;
-            (*sp).delta.source = s;
+            (*sp).delta.source = s.cast();
             crate::leaf::pg::delta_open(s, scan.range.cast_mut().cast())?;
             let view = if scan.range.is_null() {
                 ptr::null()
@@ -475,48 +472,46 @@ pub(crate) unsafe fn f1_source_open_impl(
             (*sp).view = view;
             let src = (*sp).src;
             if !scan.cube.is_null() {
-                rd_super(rd, src, true);
+                rd_super(rd.cast(), src, true);
             }
-            src_open_post_try(s, scan)?;
+            src_open_post_try(s.cast(), scan)?;
             if !scan.keep.is_null() {
-                rd_select(rd, src, scan.keep);
+                rd_select(rd.cast(), src, scan.keep);
             }
             if !scan.elems.is_null() {
-                rd_elems(rd, src, scan.elems);
+                rd_elems(rd.cast(), src, scan.elems);
             }
-            f1_src_prune_begin_impl(s, scan)?;
+            f1_src_prune_begin_impl(s.cast(), scan)?;
             Ok(())
         })();
         sift_r3_mcxt_switch(old);
         res?;
-        f1_init_source_base(s);
-        Ok(s)
+        f1_init_source_base(s.cast());
+        Ok(s.cast())
     }
 }
 pub unsafe extern "C" fn sift_rs_f1_source_open(
     parent: *mut HostMemCtx,
     snap: *mut sift_abi::HostSnap,
-    in_ptr: *const c_void,
-    quals: *const c_void,
+    in_ptr: *const sift_abi::handles::SiftAggInput,
+    quals: *const sift_pg_agg_exec::abi::agg::CSiftAggVexpr,
     scan: *const SiftF1ScanC,
-    out: *mut *mut c_void,
+    out: *mut *mut sift_abi::handles::SiftAggSource,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let s = f1_source_open_impl(parent, snap, in_ptr, quals, scan)?;
-            *out = s;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
+    let _f = || {
+        let s = unsafe { f1_source_open_impl(parent, snap, in_ptr.cast(), quals, scan)? };
+        unsafe { *out = s.cast() };
+        Ok(())
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 pub unsafe extern "C" fn sift_rs_f1_open(
     estate: *const sift_abi::PgExecutorState,
-    in_ptr: *const c_void,
-    quals: *const c_void,
+    in_ptr: *const sift_abi::handles::SiftAggInput,
+    quals: *const sift_pg_agg_exec::abi::agg::CSiftAggVexpr,
     sorted: bool,
-    out: *mut *mut c_void,
+    out: *mut *mut sift_abi::handles::SiftAggSource,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -527,10 +522,11 @@ pub unsafe extern "C" fn sift_rs_f1_open(
                     "Format 1 sorts nothing: a sorted source of relation {indexoid} was asked for"
                 )));
             }
-            let (mut cx, mut snap) = (ptr::null_mut(), ptr::null_mut());
+            let mut cx = ptr::null_mut();
+            let mut snap = ptr::null_mut();
             f1_open_estate(estate, &mut cx, &mut snap);
-            let s = f1_source_open_impl(cx, snap, in_ptr, quals, ptr::null())?;
-            *out = s;
+            let s = f1_source_open_impl(cx, snap, in_ptr.cast(), quals, ptr::null())?;
+            *out = s.cast();
             Ok(())
         };
         crate::guard::run_ffi(err, _f)

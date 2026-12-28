@@ -19,6 +19,8 @@
   9. An extern C function must be exported, or C must be able to reach its address: a cast, a macro argument, a repr(C)
      field or a parameter. One that Rust only calls or binds in a Rust host table uses the Rust ABI.
 
+  8. Reject numbered host request slots.
+
   scripts/check/rust-hygiene.py                    the gate
   scripts/check/rust-hygiene.py --update-baseline  lower baseline rows (never raises)
   scripts/check/rust-hygiene.py --report FILE      write Markdown clone families report
@@ -102,6 +104,7 @@ class Source:
         }
         self.path, norm, self.lines, self.words, self.anchors = path, [], [], [], []
         self.nlines, self.cfg_test_lines, self.has_forbid_unsafe = len(text.splitlines()), [], False
+        self.indexed_slots = []
         self.abi_pub_consts, self.abi_pub_structs = set(), set()
         self.local_consts, self.local_repr_c_structs = [], []
         self.ffi_exports, self.extern_c_imports = set(), []
@@ -205,6 +208,8 @@ class Source:
                     self.pg_panic_count += 1
                 elif w in ("panic", "unreachable") and i + 2 < n and words[i + 1] == "!" and words[i + 2] in ("(", "[", "{"):
                     self.pg_panic_count += 1
+            if w == "." and self.norm.startswith(".i[n]", i) and words[i + 1] in {"p", "u", "i", "b", "w", "s"}:
+                self.indexed_slots.append(lines[i])
             if w == "extern" and i + 2 < n and words[i + 1] == '"C"' and words[i + 2] == "{":
                 depth += 1
                 extern_c_depth = depth
@@ -542,6 +547,9 @@ def check_hygiene(tree, paths, sources):
             print(f"{src.path}:{ln}: retired planner dispatch `{name}`. "
                   "Use a named typed operation for the field.", file=sys.stderr)
             ok = False
+        for ln in src.indexed_slots:
+            print(f"{src.path}:{ln}: indexed request slot: define a named, typed request field", file=sys.stderr)
+            ok = False
         for ln in src.cfg_test_lines:
             print(f"{src.path}:{ln}: inline #[cfg(test)] in src/; move tests to crate tests/", file=sys.stderr)
             ok = False
@@ -767,6 +775,9 @@ def selftest():
         ok, err = run()
         assert not ok and f"limit {LOC_LIMIT}" in err, f"selftest LOC limit: {err}"
         (tree / "rust/crates/demo-safe/src/big.rs").unlink()
+        w(b, short + "fn read(req: Request) { consume(req.p[1]); }\n")
+        ok, err = run()
+        assert not ok and "indexed request slot" in err, f"selftest indexed request: {err}"
         w(b, short + "#[cfg(test)]\nmod tests {}\n")
         ok, err = run()
         assert not ok and "#[cfg(test)]" in err, f"selftest cfg(test): {err}"

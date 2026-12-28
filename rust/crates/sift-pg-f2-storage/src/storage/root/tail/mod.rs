@@ -18,9 +18,8 @@ use self::prims::{
 use self::rehome::run_rehome_impl;
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
-use crate::f2::storage::root::pg_prims::sift_f2_pg_horizon_vac_begin_try;
 use crate::f2::storage::root::pg_prims::{
-    pace_pay, sift_f2_pg_check_interrupts_try, vac_delay_point,
+    pace_pay, sift_f2_pg_check_interrupts_try, sift_f2_pg_horizon_vac_begin_try, vac_delay_point,
 };
 use crate::guard::{opt_slice, run_ffi};
 use crate::host::{
@@ -32,10 +31,10 @@ use core::ptr;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::tail_pass::rehome::Stats;
-use sift_f2_wire::tail_pass::relocate::{
-    self, Cursor, Holders, Host, Item, PiecesMove, Policy, Rewrite,
-};
-use sift_f2_wire::tail_plan::{self, Part, Pick, Span};
+use sift_f2_wire::tail_pass::relocate;
+use sift_f2_wire::tail_pass::relocate::{Cursor, Holders, Host, Item, PiecesMove, Policy, Rewrite};
+use sift_f2_wire::tail_plan;
+use sift_f2_wire::tail_plan::{Part, Pick, Span};
 use sift_host::SiftError;
 struct RelocateHost {
     rel: *mut HostRel,
@@ -403,7 +402,7 @@ pub unsafe extern "C" fn sift_tail_slab_run_start(rel: *mut HostRel, high_water:
 }
 pub unsafe extern "C" fn sift_tail_collect(
     rel: *mut HostRel,
-    meta: *const c_void,
+    meta: *const sift_f2_manifest::SiftColMetaPageData,
     slab_lo: u32,
     key: *mut u8,
     resume: *mut CTailResume,
@@ -413,7 +412,7 @@ pub unsafe extern "C" fn sift_tail_collect(
             run_ffi(eb, || {
                 let mut k = [0u8; SIFT_BOUND_BYTES];
                 ptr::copy_nonoverlapping(key, k.as_mut_ptr(), SIFT_BOUND_BYTES);
-                let hw = sift_f2s3_tail_meta_hw(meta);
+                let hw = sift_f2s3_tail_meta_hw(meta.cast());
                 let mut snap = CTailRelSnap::default();
                 let mut ceb = SiftErrBuf::default();
                 let st = sift_f2s3_tail_rel_snap_try(rel, ptr::null(), false, &mut snap, &mut ceb);

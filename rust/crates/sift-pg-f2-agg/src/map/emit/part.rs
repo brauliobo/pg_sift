@@ -26,6 +26,7 @@ use crate::preagg::source_preds::sift_rs_preagg_layout_cube_preds_ok;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SVEC_STRVIEW;
+use sift_abi::handles::SiftDerivedListPart;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::map_preagg::contract_emit::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND};
 use sift_pg_base::zero::FromZeros;
@@ -38,7 +39,7 @@ pub(crate) use crate::common::sift_f2agg_mcxt_create;
 pub(crate) use crate::leaf::pg_context::bms_free;
 pub(crate) use sift_pg_base::pg::externs::{MemoryContextDelete, MemoryContextReset};
 #[inline]
-pub(crate) unsafe fn sift_derived_list_unlock(derived: *mut c_void) {
+pub(crate) unsafe fn sift_derived_list_unlock(derived: *mut SiftDerivedListPart) {
     unsafe {
         sift_pg_f2_scope::preagg::lookup::orch::sift_derived_list_unlock(
             derived.cast_const().cast(),
@@ -46,7 +47,7 @@ pub(crate) unsafe fn sift_derived_list_unlock(derived: *mut c_void) {
     };
 }
 #[inline]
-pub(crate) unsafe fn sift_derived_list_close(derived: *mut c_void) {
+pub(crate) unsafe fn sift_derived_list_close(derived: *mut SiftDerivedListPart) {
     unsafe { sift_pg_f2_scope::preagg::lookup::read_api::sift_derived_list_close(derived.cast()) };
 }
 #[inline]
@@ -63,8 +64,8 @@ pub(crate) unsafe fn sift_pg_map_derived_list_release(derived_ptr: &mut *mut c_v
     unsafe {
         let d = *derived_ptr;
         if !d.is_null() {
-            sift_derived_list_unlock(d);
-            sift_derived_list_close(d);
+            sift_derived_list_unlock(d.cast());
+            sift_derived_list_close(d.cast());
             *derived_ptr = ptr::null_mut();
         }
     }
@@ -145,7 +146,7 @@ pub(super) unsafe fn preopen_prep_rs(
             let part =
                 sift_pg_map_part_open_desc(stored.index, ptr::addr_of!((*rec).part).cast(), err);
             let counts = if !err_failed(err) {
-                sift_pg_map_cell_counts_read(stored.index, part, err)
+                sift_pg_map_cell_counts_read(stored.index, part.cast(), err)
             } else {
                 ptr::null_mut()
             };
@@ -343,7 +344,7 @@ pub(crate) unsafe fn map_part_cache_at_rs(
 pub(crate) unsafe fn map_sort_stored_rs(
     m: *mut CMapPreagg,
     heap: *mut HostRel,
-    base: *mut c_void,
+    base: *mut u8,
     err: *mut SiftErrBuf,
 ) {
     unsafe {
@@ -391,7 +392,7 @@ pub(crate) unsafe fn map_sort_stored_rs(
             _pad2: [0; 7],
         };
         sift_pg_map_stored_sort(
-            mr.stored,
+            mr.stored.cast(),
             map_preagg_preferred(mr.spec),
             heap,
             base,
@@ -469,7 +470,7 @@ pub(crate) unsafe fn map_note_miss_rs(
             && mr.stored.is_null()
             && mr.lazy_stored.is_null()
             && !(*mr.spec).derived_list_veto.is_null()
-            && sift_pg_map_veto_has_cost_exceeds((*mr.spec).derived_list_veto)
+            && sift_pg_map_veto_has_cost_exceeds((*mr.spec).derived_list_veto.cast())
         {
             why = SLUG_COST_EXCEEDS.as_ptr().cast::<c_char>();
         }

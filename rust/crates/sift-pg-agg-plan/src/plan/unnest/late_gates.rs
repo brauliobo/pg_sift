@@ -1,12 +1,12 @@
 use crate::guard::opt_slice;
 use crate::plan::common::write_opt;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::ast::PgPtr;
 use sift_agg_vexpr::late_gates::{GateKind, GateNode, LateGateHost, gates_late};
 use sift_host::SiftError;
 pub type CLateGateCb =
-    unsafe fn(*mut c_void, u32, u64, u64, c_int, *mut u64, *mut SiftErrBuf) -> SiftStatus;
+    unsafe fn(*mut sift_abi::PgNode, u32, u64, u64, c_int, *mut u64, *mut SiftErrBuf) -> SiftStatus;
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u32)]
 enum LateGatesOp {
@@ -25,7 +25,7 @@ const KINDS: [GateKind; 7] = [
 ];
 struct PgLateGates {
     cb: CLateGateCb,
-    ctx: *mut c_void,
+    ctx: *mut sift_abi::PgNode,
 }
 impl PgLateGates {
     fn call(&mut self, op: u32, n: PgPtr) -> Result<[u64; 3], SiftError> {
@@ -52,8 +52,8 @@ impl LateGateHost for PgLateGates {
     }
 }
 pub unsafe fn sift_rs_late_gates(
-    n: *const c_void,
-    ctx: *mut c_void,
+    n: *const sift_abi::PgNode,
+    ctx: *mut sift_abi::PgNode,
     cb: CLateGateCb,
     gates: &mut bool,
 ) -> Result<(), SiftError> {

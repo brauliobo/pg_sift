@@ -37,11 +37,11 @@ pub(crate) fn derived_kind_rs(am: u32) -> c_int {
     }
     0
 }
-pub(super) fn map_leaves(heap: *const c_void, base: &mut CDerivedBase) -> bool {
+pub(super) fn map_leaves(heap: *const sift_abi::HostRel, base: &mut CDerivedBase) -> bool {
     unsafe {
         let natts = rel_natts(heap);
         ptr::write_bytes(base.leaf, 0xFF, (natts + 1) as usize);
-        let store = base.store.cast::<c_void>();
+        let store = base.store.cast();
         let snatts = sift_pdl_store_natts(store);
         let att_first = sift_pdl_store_first(store);
         let indkey = if base.rel == heap.cast_mut().cast() {
@@ -81,34 +81,33 @@ pub(super) struct BaseReject {
     hint: Option<String>,
 }
 pub(super) fn required_columns(
-    heap: *const c_void,
+    heap: *const sift_abi::HostRel,
     required: *const sift_abi::PgBitmapset,
     leaf: *const i16,
 ) -> Result<String, SiftError> {
-    unsafe {
-        let (mut out, mut bit) = (String::new(), -1);
-        loop {
-            bit = bms_next(required, bit);
-            if bit < 0 {
-                break;
-            }
-            let att = bit + PDL_FIRST_LOW_ATTNO;
-            if !leaf.is_null() && att > 0 && *leaf.add(att as usize) >= 0 {
-                continue;
-            }
-            if !out.is_empty() {
-                out.push_str(", ");
-            }
-            if att > 0 {
-                let attname = sift_pdl_attname(heap, (att - 1) as usize) as *mut c_void;
-                let qa_a = sift_pdl_pg_quote_identifier(attname)?;
-                out.push_str(cstr_to_str(qa_a));
-            } else {
-                out.push_str("whole row or system column");
-            }
+    let mut out = String::new();
+    let mut bit = -1;
+    loop {
+        bit = bms_next(required, bit);
+        if bit < 0 {
+            break;
         }
-        Ok(out)
+        let att = bit + PDL_FIRST_LOW_ATTNO;
+        if !leaf.is_null() && att > 0 && unsafe { *leaf.add(att as usize) } >= 0 {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push_str(", ");
+        }
+        if att > 0 {
+            let attname = sift_pdl_attname(heap.cast(), (att - 1) as usize) as *mut u8;
+            let qa_a = sift_pdl_pg_quote_identifier(attname.cast())?;
+            out.push_str(unsafe { cstr_to_str(qa_a) });
+        } else {
+            out.push_str("whole row or system column");
+        }
     }
+    Ok(out)
 }
 pub(super) fn index_ident_str(rel: *mut sift_abi::HostRel) -> Result<String, SiftError> {
     let a = sift_pdl_pg_index_ident(rel.cast())?;
@@ -274,13 +273,13 @@ pub(super) fn covering(
         Ok(true)
     }
 }
-pub(super) fn order_prefix(index: *const c_void, base: &CDerivedBase) -> i32 {
-    let store = base.store.cast::<c_void>();
+pub(super) fn order_prefix(index: *const sift_abi::HostRel, base: &CDerivedBase) -> i32 {
+    let store = base.store.cast();
     let nkey = sift_pdl_store_nkey(store);
-    let ikeys = sift_pdl_index_nkeys(index) as i32;
+    let ikeys = sift_pdl_index_nkeys(index.cast()) as i32;
     let n = nkey.min(ikeys);
-    let indkey = sift_pdl_indkey(index);
-    let indopt = sift_pdl_indoption(index);
+    let indkey = sift_pdl_indkey(index.cast());
+    let indopt = sift_pdl_indoption(index.cast());
     let sflags = sift_pdl_store_sort(store);
     let kcols = sift_pdl_store_keys(store);
     unsafe { sift_derived_order_prefix(n, indkey, indopt, sflags, kcols, base.leaf) }
@@ -316,7 +315,7 @@ pub(crate) fn derived_base_of_rs(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut sift_abi::handles::SiftF2Store,
 ) -> Result<CDerivedBase, SiftError> {
     let natts = rel_natts(heap.cast());
     let mut base = CDerivedBase {
@@ -371,14 +370,14 @@ pub(crate) fn derived_bind_rs(
 pub(crate) fn derived_depend_rs(
     index: *mut sift_abi::HostRel,
     old: u32,
-    base: *mut c_void,
+    base: *mut u8,
 ) -> Result<(), SiftError> {
-    let target = rel_oid(base);
-    let kind = rel_kind(base);
+    let target = rel_oid(base.cast());
+    let kind = rel_kind(base.cast());
     if old == target || (kind != PDL_RELKIND_INDEX && kind != PDL_RELKIND_PART_INDEX) {
         return Ok(());
     }
-    sift_pdl_pg_lock_relation(base, PDL_ACCESS_SHARE_LOCK)?;
+    sift_pdl_pg_lock_relation(base.cast(), PDL_ACCESS_SHARE_LOCK)?;
     sift_pdl_pg_base_dependencies(
         u64::from(rel_oid(index.cast())),
         u64::from(old),
@@ -498,16 +497,16 @@ pub(crate) fn derived_base_close_rs(
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_scope_preagg_pdl_pg_derived_bind: sift_pg_base::FnTable<12> =
     sift_pg_base::FnTable([
-        sync::sift_derived_base_close as *const ::core::ffi::c_void,
-        sync::sift_derived_identity as *const ::core::ffi::c_void,
-        sync::sift_derived_localize_base as *const ::core::ffi::c_void,
-        sync::sift_derived_set_options as *const ::core::ffi::c_void,
-        sync::sift_derived_sync_index_partitions as *const ::core::ffi::c_void,
-        sync::sift_derived_sync_parent_depend as *const ::core::ffi::c_void,
-        choose::sift_am_oid_is_derived as *const ::core::ffi::c_void,
-        choose::sift_derived_base_of as *const ::core::ffi::c_void,
-        choose::sift_derived_base_oid as *const ::core::ffi::c_void,
-        choose::sift_derived_bind as *const ::core::ffi::c_void,
-        choose::sift_derived_bound as *const ::core::ffi::c_void,
-        choose::sift_derived_plan_base_oid as *const ::core::ffi::c_void,
+        sync::sift_derived_base_close as *const (),
+        sync::sift_derived_identity as *const (),
+        sync::sift_derived_localize_base as *const (),
+        sync::sift_derived_set_options as *const (),
+        sync::sift_derived_sync_index_partitions as *const (),
+        sync::sift_derived_sync_parent_depend as *const (),
+        choose::sift_am_oid_is_derived as *const (),
+        choose::sift_derived_base_of as *const (),
+        choose::sift_derived_base_oid as *const (),
+        choose::sift_derived_bind as *const (),
+        choose::sift_derived_bound as *const (),
+        choose::sift_derived_plan_base_oid as *const (),
     ]);

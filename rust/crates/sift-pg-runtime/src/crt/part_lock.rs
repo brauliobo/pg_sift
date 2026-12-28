@@ -84,12 +84,12 @@ unsafe fn resolve_stripe_pair(
             sift_part_lock_stripe(locator, part_a) as usize,
             sift_part_lock_stripe(locator, part_b) as usize,
         );
-        Ok((base, sa.min(sb), sa.max(sb)))
+        Ok((base.cast(), sa.min(sb), sa.max(sb)))
     }
 }
 #[inline]
-unsafe fn stripe_ptr(base: *mut c_void, idx: usize) -> *mut c_void {
-    unsafe { base.byte_add(idx * STRIPE_SIZE) }
+unsafe fn stripe_ptr(base: *mut u8, idx: usize) -> *mut c_void {
+    unsafe { base.byte_add(idx * STRIPE_SIZE).cast() }
 }
 pub(crate) unsafe fn sift_rs_r3_part_lock_pair(
     locator: *const CRelFileLocator,
@@ -98,23 +98,28 @@ pub(crate) unsafe fn sift_rs_r3_part_lock_pair(
     lw_exclusive: i32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let (_base, _lo, _hi) = match unsafe { resolve_stripe_pair(locator, part_a, part_b, err) } {
+        Ok(v) => v,
+        Err(st) => return st,
+    };
     unsafe {
         let (base, lo, hi) =
             sift_pg_base::try_status!(value, resolve_stripe_pair(locator, part_a, part_b, err));
         st_try!(sift_r3_host_lwlock_acquire(
-            stripe_ptr(base, lo),
+            stripe_ptr(base.cast(), lo).cast(),
             lw_exclusive,
             err
         ));
         if lo != hi {
-            let st2 = sift_r3_host_lwlock_acquire(stripe_ptr(base, hi), lw_exclusive, err);
+            let st2 =
+                sift_r3_host_lwlock_acquire(stripe_ptr(base.cast(), hi).cast(), lw_exclusive, err);
             if st2 != SiftStatus::Ok {
-                sift_r3_host_lwlock_release(stripe_ptr(base, lo));
+                sift_r3_host_lwlock_release(stripe_ptr(base.cast(), lo).cast());
                 return st2;
             }
         }
-        SiftStatus::Ok
     }
+    SiftStatus::Ok
 }
 pub(crate) unsafe fn sift_rs_r3_part_unlock_pair(
     locator: *const CRelFileLocator,
@@ -122,15 +127,19 @@ pub(crate) unsafe fn sift_rs_r3_part_unlock_pair(
     part_b: u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let (_base, _lo, _hi) = match unsafe { resolve_stripe_pair(locator, part_a, part_b, err) } {
+        Ok(v) => v,
+        Err(st) => return st,
+    };
     unsafe {
         let (base, lo, hi) =
             sift_pg_base::try_status!(value, resolve_stripe_pair(locator, part_a, part_b, err));
-        sift_r3_host_lwlock_release(stripe_ptr(base, lo));
+        sift_r3_host_lwlock_release(stripe_ptr(base.cast(), lo).cast());
         if lo != hi {
-            sift_r3_host_lwlock_release(stripe_ptr(base, hi));
+            sift_r3_host_lwlock_release(stripe_ptr(base.cast(), hi).cast());
         }
-        SiftStatus::Ok
     }
+    SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_part_lock_acquire(
     rel: *mut HostRel,

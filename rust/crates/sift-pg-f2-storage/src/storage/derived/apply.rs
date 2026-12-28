@@ -21,9 +21,8 @@ const OFF_OPS_MERGE_PART: usize = 104;
 const OFF_BUILD_BUDGET: usize = 336;
 const OFF_BUILD_REUSED_BATCHES: usize = 392;
 const OFF_BUILD_GLOBAL_INVALIDATED: usize = 512;
-use crate::host::host_try_unit;
 use crate::host::{
-    sift_derived_append_carried, sift_derived_carry_records, sift_derived_lower,
+    host_try_unit, sift_derived_append_carried, sift_derived_carry_records, sift_derived_lower,
     sift_derived_next_record,
 };
 use sift_pg_core::sys::runtime::spool::{sift_spool_budget, sift_spool_write};
@@ -94,9 +93,9 @@ unsafe fn sift_r3_derived_spool_write_try(
     unsafe {
         host_try_unit(err, || {
             if (*pending).is_null() {
-                *pending = sift_spool_budget(budget as usize);
+                *pending = (sift_spool_budget(budget as usize)).cast();
             }
-            sift_spool_write(*pending, s, len);
+            sift_spool_write((*pending).cast(), s.cast(), len);
         })
     }
 }
@@ -105,7 +104,7 @@ pub struct SiftRsDerivedApplyCarriedDispArgs<'a0> {
     pub disp: c_int,
     pub ops: *const c_void,
     pub previous: *const c_void,
-    pub s: *const c_void,
+    pub s: *const SiftPartDesc,
     pub old: *const u8,
     pub by_granule: bool,
     pub pos: *mut c_int,
@@ -203,7 +202,10 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
                 }
             }
             sift_pg_base::host_result!(sift_r3_derived_carry_records_try(
-                previous, s, pos_ptr, build
+                previous,
+                s.cast(),
+                pos_ptr,
+                build
             ))?;
             return Ok(());
         }
@@ -220,7 +222,7 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
                 sift_pg_base::host_result!(sift_r3_derived_spool_write_try(
                     pending,
                     budget / 16,
-                    s,
+                    s.cast(),
                     SIZEOF_SPART
                 ))?;
             }

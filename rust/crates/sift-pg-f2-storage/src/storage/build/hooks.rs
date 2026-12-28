@@ -244,13 +244,18 @@ pub unsafe fn sift_f2d_key_marks_add(
 }
 #[inline]
 pub unsafe fn sift_f2d_key_marks_sound(
-    blob: *mut c_void,
+    blob: *mut u8,
     len: u64,
     spec: *const crate::f2::storage::part::marks::CKeySpec,
     ng: c_int,
 ) -> *mut c_void {
     unsafe {
-        crate::f2::storage::meta::key_marks::sift_key_marks_sound(blob, len, spec.cast(), ng as u32)
+        crate::f2::storage::meta::key_marks::sift_key_marks_sound(
+            blob.cast(),
+            len,
+            spec.cast(),
+            ng as u32,
+        )
     }
 }
 #[inline]
@@ -260,7 +265,7 @@ pub unsafe fn sift_f2d_key_plan_build(
     nkp: c_int,
     in_vals: *const i64,
     n_in_vals: u32,
-    plan: *mut c_void,
+    plan: *mut sift_abi::handles::Plan,
 ) {
     unsafe {
         if n_in_vals > 0 {
@@ -283,7 +288,7 @@ pub unsafe fn sift_f2d_key_plan_build(
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_spec_int_keys(spec: *const c_void) -> c_int {
+pub unsafe fn sift_f2d_spec_int_keys(spec: *const sift_abi::handles::SiftAggSpec) -> c_int {
     unsafe { crate::f2::storage::l0::rowbuf::spec_int_keys(&*spec.cast()) }
 }
 #[inline]
@@ -308,7 +313,7 @@ pub unsafe fn sift_f2d_part_add_section(
     nsec: &mut c_int,
     tag: u16,
     flags: u16,
-    data: *const c_void,
+    data: *const u8,
     len: u64,
     inline: bool,
 ) {
@@ -318,7 +323,7 @@ pub unsafe fn sift_f2d_part_add_section(
             nsec,
             tag,
             flags,
-            data,
+            data.cast(),
             len,
             inline,
         );
@@ -467,12 +472,12 @@ pub unsafe fn sift_f2d_strinfo_append_try(
     len: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::c::sift_host_stringinfo_append(out, data, len.max(0) as usize, err) }
+    unsafe { crate::c::sift_host_stringinfo_append(out.cast(), data, len.max(0) as usize, err) }
 }
 pub use crate::f2::storage::common::sift_f2_str_cmp as sift_f2d_str_cmp;
 #[inline]
 pub unsafe fn sift_f2d_key_plan_overlaps(
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     first: *const u8,
     last: *const u8,
     len: u32,
@@ -490,7 +495,7 @@ pub use crate::f2::manifest::core::sift_manifest_overlaps as sift_f2d_manifest_o
 #[inline]
 pub unsafe fn sift_f2d_key_marks_spans(
     km: *const c_void,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     spans: *mut [u32; 2],
     is_list: bool,
 ) -> c_int {

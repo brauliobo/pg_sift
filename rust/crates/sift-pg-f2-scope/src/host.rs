@@ -1,5 +1,6 @@
 use crate::shared::*;
 use core::ffi::{c_char, c_int, c_void};
+use sift_abi::handles::AggVisMap;
 use sift_abi::{
     HostMaintTable, HostMemCtx, HostParallelLeader, HostRel, HostSnap, PgList, SiftErrBuf,
     SiftStatus,
@@ -169,8 +170,8 @@ pub use sift_pg_f2_storage::storage::l0::rowbuf::sift_r3_rb_granule_rows;
 pub use sift_pg_f2_storage::storage::l0::uniq::sift_r3_uniq_cache_limit_bytes;
 pub use sift_pg_f2_storage::storage::l0::zone_verdict::{set_meets_i64, sift_f2_zone_verdict};
 pub use sift_pg_f2_storage::storage::leaf::{
-    call_a, call_b, call_c, lc, pg_list_len, pg_list_nth, pg_list_nth_int, pg_mcxt_alloc,
-    pg_mcxt_current, pg_mcxt_parent, pg_mcxt_switch, pg_pfree, pg_repalloc0, pg_slot_getattr, qc,
+    pg_list_len, pg_list_nth, pg_list_nth_int, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_parent,
+    pg_mcxt_switch, pg_pfree, pg_repalloc0, pg_slot_getattr,
 };
 pub use sift_pg_f2_storage::storage::lookup::build_read::finish::{
     sift_derived_list_abort, sift_derived_list_add, sift_derived_list_finish,
@@ -224,9 +225,10 @@ pub use sift_pg_f2_storage::storage::part::base::format_exports::{
 };
 pub use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
 pub use sift_pg_f2_storage::storage::part::base::sift_part_open;
+pub use sift_pg_f2_storage::storage::part::granule_state::cd_att_bit as granule_cd_att_bit;
 pub use sift_pg_f2_storage::storage::part::granule_state::{
-    cd_att_bit as granule_cd_att_bit, sift_granule_state_digest_col_patch,
-    sift_granule_state_digest_finish, sift_granule_state_find, sift_granule_state_project_digest,
+    sift_granule_state_digest_col_patch, sift_granule_state_digest_finish, sift_granule_state_find,
+    sift_granule_state_project_digest,
 };
 pub use sift_pg_f2_storage::storage::part::marks::sift_f2_key_plan;
 pub use sift_pg_f2_storage::storage::part::prune::{
@@ -337,18 +339,18 @@ pub use sift_pg_agg_exec::scan::gather::{sift_gather_width, sift_vec_gather, sif
 pub use sift_pg_agg_exec::scan::vet::{
     SiftRsAggTidMaskArgs, SiftRsAggVetMaskArgs, sift_rs_agg_tid_mask, sift_rs_agg_vet_mask,
 };
-pub use sift_pg_agg_exec::two::fold::{
-    SiftRsTwoFoldMergeVecsArgs, sift_rs_two_fold_arm,
-    sift_rs_two_fold_direct_attno as sift_two_fold_direct_attno,
-    sift_rs_two_fold_direct_const as sift_two_fold_direct_const,
-    sift_rs_two_fold_direct_spine as sift_two_fold_direct_spine,
-    sift_rs_two_fold_direct_value as sift_two_fold_direct_value,
-    sift_rs_two_fold_empty as sift_two_fold_empty, sift_rs_two_fold_eval_spine,
-    sift_rs_two_fold_group as sift_two_fold_group, sift_rs_two_fold_merge_vecs,
-    sift_rs_two_fold_partials as sift_two_fold_partials,
-    sift_rs_two_fold_set_stream_parallel_batches as sift_two_fold_set_stream_parallel_batches,
-    sift_rs_two_fold_values,
-};
+pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_arm;
+pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_direct_attno as sift_two_fold_direct_attno;
+pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_direct_const as sift_two_fold_direct_const;
+pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_direct_spine as sift_two_fold_direct_spine;
+pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_direct_value as sift_two_fold_direct_value;
+pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_empty as sift_two_fold_empty;
+pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_eval_spine;
+pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_group as sift_two_fold_group;
+pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_partials as sift_two_fold_partials;
+pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_set_stream_parallel_batches as sift_two_fold_set_stream_parallel_batches;
+pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_values;
+pub use sift_pg_agg_exec::two::fold::{SiftRsTwoFoldMergeVecsArgs, sift_rs_two_fold_merge_vecs};
 pub use sift_pg_agg_exec::two::hash::{
     sift_rs_two_hash_new, sift_rs_two_hash_next, sift_rs_two_hash_probe, sift_two_hash_close,
     sift_two_hash_collid, sift_two_hash_has_match, sift_two_hash_left, sift_two_hash_mark_matched,
@@ -467,11 +469,11 @@ rs_safe fn sift_agg_preagg_fn_map(fn_id: u32) -> bool;
 rs_safe fn sift_agg_preagg_fn_ok(fn_id: u32) -> bool;
 rs_unsafe fn sift_agg_preagg_month_start_date(month_id: i32, ok: *mut bool) -> i32;
 rs_unsafe fn sift_agg_preagg_star_vec_type(dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim, pay: c_int) -> u32;
-c_unsafe fn sift_agg_preagg_visible_parts(heap: *mut HostRel, base: *mut c_void, snap: *mut HostSnap, plan_p: *mut *const CSiftPlanSnapshot, att_bloom: u64) -> CSiftPreaggVisibleParts;
-c_unsafe fn sift_agg_vis_free(m: *mut c_void);
-c_unsafe fn sift_agg_vis_open(m: *mut c_void, v: *mut c_void, index: *mut HostRel);
-c_unsafe fn sift_agg_vis_part(m: *mut c_void, d: *const c_void);
-c_unsafe fn sift_agg_vis_part_visible(m: *mut c_void, v: *const c_void, d: *const c_void) -> bool;
+c_unsafe fn sift_agg_preagg_visible_parts(heap: *mut HostRel, base: *mut sift_abi::HostRel, snap: *mut HostSnap, plan_p: *mut *const CSiftPlanSnapshot, att_bloom: u64) -> CSiftPreaggVisibleParts;
+c_unsafe fn sift_agg_vis_free(m: *mut AggVisMap);
+c_unsafe fn sift_agg_vis_open(m: *mut sift_abi::handles::AggVisMap, v: *mut sift_abi::handles::SiftAggVet, index: *mut sift_abi::HostRel);
+c_unsafe fn sift_agg_vis_part(m: *mut AggVisMap, d: *const sift_pg_base::abi::CSiftPartDesc);
+c_unsafe fn sift_agg_vis_part_visible(m: *mut AggVisMap, v: *const sift_abi::handles::SiftAggVet, d: *const sift_pg_base::abi::CSiftPartDesc) -> bool;
 rs_unsafe fn sift_cache_cx_bytes(cx: *mut HostMemCtx) -> usize;
 c_unsafe fn sift_cache_register(kind: *const CCacheKind);
 c_unsafe fn sift_cache_room(need: usize) -> bool;
@@ -520,7 +522,7 @@ c_safe fn sift_maint_step_spent(budget: u64) -> bool;
 rs_safe fn sift_maint_step_watch_rel(relid: u32);
 c_safe fn sift_maint_table() -> *mut HostMaintTable;
 c_unsafe fn sift_maint_worker_options(rel: *mut HostRel) -> bool;
-c_unsafe fn sift_mem_allocset_create(parent: *mut HostMemCtx, name: *const c_char) -> *mut c_void;
+c_unsafe fn sift_mem_allocset_create(parent: *mut HostMemCtx, name: *const c_char) -> *mut sift_abi::HostMemCtx;
 c_unsafe fn sift_mem_allocset_exact_create(parent: *mut HostMemCtx, name: *const c_char) -> *mut sift_abi::HostMemCtx;
 c_safe fn sift_mem_budget_bytes(cls: i32, nparticipants: i32, noperators: i32) -> usize;
 c_unsafe fn sift_mem_delete_release(cx: *mut HostMemCtx);
@@ -546,8 +548,8 @@ rs_safe fn sift_pacer_defer(tier: u32, rel: u32) -> bool;
 c_unsafe fn sift_par_barrier_arrive(m: *mut sift_pg_base::abi::engine::CParMember, ev: u32) -> bool;
 c_unsafe fn sift_par_barrier_await(m: *mut sift_pg_base::abi::engine::CParMember, np: c_int, ev: u32);
 c_unsafe fn sift_par_barrier_finish(m: *mut sift_pg_base::abi::engine::CParMember);
-c_unsafe fn sift_par_barrier_init(b: *mut c_void);
-c_unsafe fn sift_par_barrier_join(m: *mut sift_pg_base::abi::engine::CParMember, b: *mut c_void, pcxt: *mut c_void);
+c_unsafe fn sift_par_barrier_init(b: *mut sift_abi::handles::SiftParBarrier);
+c_unsafe fn sift_par_barrier_join(m: *mut sift_pg_base::abi::engine::CParMember, b: *mut sift_abi::handles::SiftParBarrier, pcxt: *mut sift_abi::handles::ParallelContext);
 c_unsafe fn sift_par_barrier_lead(m: *mut sift_pg_base::abi::engine::CParMember, ev: u32);
 c_unsafe fn sift_par_barrier_leave(m: *mut sift_pg_base::abi::engine::CParMember);
 c_unsafe fn sift_par_end(ldr: *mut HostParallelLeader);
@@ -555,8 +557,8 @@ c_safe fn sift_par_pool_drain();
 c_unsafe fn sift_par_pool_start(nthreads: c_int, fn_ptr: SiftParJobFn, stop_ptr: SiftParStopFn, ctx: *mut c_void);
 c_safe fn sift_par_pool_threads() -> c_int;
 c_unsafe fn sift_par_wait(ldr: *mut HostParallelLeader);
-c_unsafe fn sift_par_worker_begin(w: *mut c_void, toc: *mut c_void);
-c_unsafe fn sift_par_worker_end(w: *mut c_void);
+c_unsafe fn sift_par_worker_begin(w: *mut sift_abi::handles::SiftParWorker, toc: *mut c_void);
+c_unsafe fn sift_par_worker_end(w: *mut sift_abi::handles::SiftParWorker);
 rs_unsafe fn sift_pin_cache_bytes(ctx: *mut c_void) -> usize;
 rs_unsafe fn sift_pin_cache_claim(c: *mut SiftPinCache) -> *mut SiftCacheSlot;
 rs_unsafe fn sift_pin_cache_drop(c: *mut SiftPinCache, s: *mut SiftCacheSlot);
@@ -570,10 +572,10 @@ rs_unsafe fn sift_pin_cache_replace(c: *mut SiftPinCache, same: unsafe extern "C
 rs_unsafe fn sift_pin_cache_touch(c: *mut SiftPinCache, s: *mut SiftCacheSlot);
 rs_unsafe fn sift_pin_cache_unpin(pin: *mut SiftCachePin);
 rs_unsafe fn sift_pin_cache_victim(c: *mut SiftPinCache) -> *mut SiftCacheSlot;
-c_unsafe fn sift_preagg_stored_candidates(heap: *mut HostRel, preferred: u32, veto: *const c_void) -> *mut c_void;
+c_unsafe fn sift_preagg_stored_candidates(heap: *mut HostRel, preferred: u32, veto: *const sift_abi::PgList) -> *mut sift_abi::PgList;
 c_unsafe fn sift_preagg_stored_close(stored: *mut CSiftPreaggStored);
 rs_unsafe fn sift_preagg_stored_ensure_ledger(stored: *mut CSiftPreaggStored) -> bool;
-c_unsafe fn sift_preagg_stored_open(stored: *mut CSiftPreaggStored, heap: *mut HostRel, base: *mut c_void, indexoid: u32, fact_quals: *const c_void, group_leaf: c_int) -> bool;
+c_unsafe fn sift_preagg_stored_open(stored: *mut CSiftPreaggStored, heap: *mut HostRel, base: *mut sift_abi::HostRel, indexoid: u32, fact_quals: *const sift_abi::PgList, group_leaf: c_int) -> bool;
 c_unsafe fn sift_preagg_stored_part(stored: *mut CSiftPreaggStored, desc: *const SiftPartDesc) -> *const crate::f2::preagg::derived::abi::SiftDerivedRecord;
 c_unsafe fn sift_progress_begin(index: *mut HostRel, job: i32) -> bool;
 c_unsafe fn sift_progress_build(rel: *mut HostRel, index: *mut HostRel, phase: *const c_char);
@@ -598,7 +600,7 @@ rs_unsafe fn sift_r3_pg_list_append_in(cx: *mut HostMemCtx, list: *mut PgList, e
 rs_unsafe fn sift_r3_pg_list_len(list: *const PgList) -> c_int;
 rs_unsafe fn sift_r3_pg_list_nth(list: *const PgList, i: c_int) -> *mut c_void;
 rs_unsafe fn sift_r3_rs_f2_store_bind_quals(rel: *mut HostRel, store: *const sift_pg_table::types::CSiftF2Store, q: *mut CSiftStoreQuals, econtext: *mut sift_abi::PgExprContext, err: *mut SiftErrBuf) -> SiftStatus;
-rs_unsafe fn sift_r3_rs_f2_store_compile_quals(rel: *mut HostRel, store: *const sift_pg_table::types::CSiftF2Store, quals: *const c_void, jsonqual: *mut c_void, cx: *mut HostMemCtx, out: *mut CSiftStoreQuals, err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn sift_r3_rs_f2_store_compile_quals(rel: *mut HostRel, store: *const sift_pg_table::types::CSiftF2Store, quals: *const sift_abi::PgList, jsonqual: *mut c_void, cx: *mut HostMemCtx, out: *mut CSiftStoreQuals, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_r3_rs_pull_begin(rel: *mut HostRel, snap: *mut HostSnap, spec: *const CSiftF2PullSpec, out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_r3_rs_pull_begin_units(index: *mut HostRel, snap: *mut HostSnap, spec: *const CSiftF2PullSpec, staged: *const c_void, out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_r3_rs_pull_end(p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;

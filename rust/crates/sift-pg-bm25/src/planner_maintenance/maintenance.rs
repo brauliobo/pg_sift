@@ -24,8 +24,7 @@ use crate::index_access::doc::{
     sift_doctext_terms, sift_doctext_writers_busy,
 };
 use crate::index_access::host::build::BuildStorage;
-use crate::index_access::host::doc::CDocCursor;
-use crate::index_access::host::doc::bm25a_doctext_get_state;
+use crate::index_access::host::doc::{CDocCursor, bm25a_doctext_get_state};
 use crate::index_access::host::system::{Bm25aDocTextState, bm25a_ereport_try};
 use crate::index_access::ranges_exec::{build_storage, check_st};
 use crate::inv_api::{
@@ -53,13 +52,12 @@ use crate::segment::sift_seg_close;
 use crate::writer::sift_segw_score_ref;
 use crate::{SiftAnalyzerConfig, SiftTermFreq};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostMemTracker, HostRel, HostWriteTarget, PgErrorData, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_META_BM25_64BIT};
 use sift_pg_base::abi::engine::{CSiftDirSnapshot, CSiftMaintInputs};
-use sift_pg_base::zero::FromZeros;
 #[inline]
 unsafe fn mem_assert_within_opt(t: *mut HostMemTracker) {
     #[cfg(feature = "testing")]
@@ -90,7 +88,7 @@ unsafe fn runlist_add(h: &mut HealCtx, r: *mut CSiftRun) {
                     ptr_io,
                     (h.max as usize) * size_of::<*mut CSiftRun>(),
                     false,
-                    &mut ptr_io,
+                    (&raw mut ptr_io).cast(),
                     &mut eb,
                 ),
                 &eb,
@@ -221,7 +219,7 @@ pub(super) fn worker_ok(
     request: bool,
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
-        sift_worker_ok(index, job as i32, start);
+        sift_worker_ok(index, job as c_int, start);
         if request {
             let _ = sift_maint_request_worker(index, kind as u32);
         }
@@ -233,7 +231,7 @@ pub(super) fn finish_step(
     index: *mut HostRel,
     tracker: *mut HostMemTracker,
     previous: *mut c_void,
-    context: *mut c_void,
+    context: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         if !index.is_null() {
@@ -259,9 +257,9 @@ pub(super) fn worker_stay(oid: u64, start: i64, promote: bool) -> Result<(), Sif
             oid as u32,
             start,
             if promote {
-                bm25_promote_step_cb as *const c_void
+                (bm25_promote_step_cb as *const u8).cast()
             } else {
-                bm25_merge_step_cb as *const c_void
+                (bm25_merge_step_cb as *const u8).cast()
             },
         )
     })
@@ -294,9 +292,9 @@ pub(super) fn segment_cuts(
         let cuts = palloc0((MAX_RANGES - 1) * size_of::<CSiftTermCut>()).cast::<CSiftTermCut>();
         result.count = i64::from(sift_segs_cuts(
             segs,
-            count as i32,
+            count as c_int,
             bytes,
-            ranges as i32,
+            ranges as c_int,
             cuts,
         ));
         let _ = pg_mcxt_switch(old);
@@ -310,9 +308,9 @@ pub(super) struct RunRangesArgs {
     pub(super) writer: *mut HostWriteTarget,
     pub(super) shared: *mut c_void,
     pub(super) segments: *mut c_void,
-    pub(super) score: *mut c_void,
+    pub(super) score: *mut CSiftScoreRef,
     pub(super) output: *mut HostMemCtx,
-    pub(super) context: *mut c_void,
+    pub(super) context: *mut sift_abi::HostMemCtx,
     pub(super) generation: u64,
     pub(super) count: i64,
     pub(super) workers: i64,
@@ -341,14 +339,14 @@ pub(super) fn run_ranges(
         let segs = segments.cast::<*mut CSiftSegment>();
         let BuildStorage { ref_p, budget, .. } = build_storage(shared);
         if !fields {
-            let mut rf = *score.cast::<CSiftScoreRef>();
+            let mut rf = *score;
             rf.avgdl = avgdl as f32;
             *ref_p.cast::<CSiftScoreRef>() = rf;
-            ranges_publish_impl(shared, workers as i32, cuts as i32, false);
+            ranges_publish_impl(shared, workers as c_int, cuts as c_int, false);
         }
         let sw = sift_segs_write_docs(
             segs,
-            count as i32,
+            count as c_int,
             budget,
             writer,
             generation,
@@ -357,7 +355,7 @@ pub(super) fn run_ranges(
         );
         if fields {
             *ref_p.cast::<CSiftScoreRef>() = sift_segw_score_ref(&*sw);
-            ranges_publish_impl(shared, workers as i32, cuts as i32, false);
+            ranges_publish_impl(shared, workers as c_int, cuts as c_int, false);
         }
         for i in 0..(count.max(0) as usize) {
             sift_seg_close(*segs.add(i));
@@ -393,19 +391,19 @@ pub(super) fn finish_ranges(
         MemoryContextDelete(context);
     })
 }
-pg_function!(begin_sort() -> *mut c_void =>
+pg_function!(begin_sort() -> *mut sift_abi::handles::Tuplesortstate =>
     tuplesort_begin_datum(BYTEAOID, BYTEA_LESS_OP, 0, false, sift_mem_maint_kb() / 2, ptr::null_mut(), TUPLESORT_RANDOMACCESS));
-pg_function!(perform_sort(sort: *mut c_void) -> () => tuplesort_performsort(sort));
+pg_function!(perform_sort(sort: *mut sift_abi::handles::Tuplesortstate) -> () => tuplesort_performsort(sort));
 pg_function!(open_docs(index: *mut HostRel, positions: bool, heap: bool) -> *mut c_void =>
     sift_doctext_open(index, positions, heap));
 pub(super) struct FinishPromotionArgs {
     pub(super) index: *mut HostRel,
     pub(super) writer: *mut HostWriteTarget,
-    pub(super) sort: *mut c_void,
+    pub(super) sort: *mut sift_abi::handles::Tuplesortstate,
     pub(super) docs: *mut c_void,
     pub(super) tracker: *mut HostMemTracker,
     pub(super) pages: *mut c_void,
-    pub(super) sealed: *mut c_void,
+    pub(super) sealed: *mut SiftSegEntry,
     pub(super) count: i64,
     pub(super) start: i64,
     pub(super) positions: bool,
@@ -479,7 +477,7 @@ pub(super) fn finish_promotion(
             if let Err(ist) = check_interrupts(&mut eb) {
                 check_st(ist, &eb);
             }
-            let (mut terms, mut nt, mut dl) = (dc.terms, dc.nterms as i32, u32::from(dc.dl));
+            let (mut terms, mut nt, mut dl) = (dc.terms, dc.nterms as c_int, u32::from(dc.dl));
             let mut len: c_int = 0;
             let tid = CItemPointerData::new((dc.key >> 16) as u32, (dc.key & 0xFFFF) as u16);
             if positions {
@@ -549,7 +547,7 @@ pub(super) fn finish_promotion(
                 ptr::null()
             },
             pages.cast(),
-            count as i32,
+            count as c_int,
             c"promoted a sealed segment of".as_ptr(),
             start,
             sealed.ndocs as i64,
@@ -591,9 +589,9 @@ pub(super) fn no_merge() -> Result<(), SiftError> {
         )
     }
 }
-pub(super) fn reset_queue(queue: *mut c_void) -> Result<(), SiftError> {
+pub(super) fn reset_queue(queue: *mut SiftMergeQueue) -> Result<(), SiftError> {
     pg_try(|| unsafe {
-        let q = &mut *queue.cast::<SiftMergeQueue>();
+        let q = &mut *queue;
         if !q.order.is_null() {
             pfree(q.order.cast());
         }
@@ -631,9 +629,9 @@ pub(super) fn pick_merge(
     pg_try(|| unsafe {
         let pol = SiftMergePolicy {
             tier_base: base,
-            fanin: fanin as i32,
+            fanin: fanin as c_int,
             mostly_dead: None,
-            dead_pct: dead_pct as i32,
+            dead_pct: dead_pct as c_int,
             max_merge_bytes: max_bytes,
             subtier_ratio: ratio,
             queue: queue.cast(),
@@ -648,11 +646,11 @@ pub(super) fn pick_merge(
 pub(super) struct HealArgs {
     pub(super) index: *mut HostRel,
     pub(super) writer: *mut HostWriteTarget,
-    pub(super) entries: *mut c_void,
+    pub(super) entries: *mut SiftSegEntry,
     pub(super) docs: *mut c_void,
     pub(super) score: *mut HostMemCtx,
     pub(super) output: *mut c_void,
-    pub(super) context: *mut c_void,
+    pub(super) context: *mut sift_abi::HostMemCtx,
     pub(super) count: i64,
 }
 pub(super) fn heal(
@@ -669,8 +667,8 @@ pub(super) fn heal(
 ) -> Result<bool, SiftError> {
     let mut output_value: bool = Default::default();
     pg_try(|| unsafe {
-        let n = count as i32;
-        let inp = entries.cast::<SiftSegEntry>();
+        let n = count as c_int;
+        let inp = entries;
         let half = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 2;
         let mut h = HealCtx {
             dt: docs,
@@ -683,7 +681,7 @@ pub(super) fn heal(
             let en = inp.add(i);
             let seg = sift_seg_open_once(index, en, score);
             if ((*en).flags & SIFT_SEG_POSITIONS) == 0 {
-                let mut sink = <CSiftSegSink as FromZeros>::new_zeroed();
+                let mut sink = MaybeUninit::<CSiftSegSink>::zeroed().assume_init();
                 sink.docs = Some(heal_docs_cb);
                 sift_seg_stream(seg, half, &sink, (&raw mut h).cast());
                 if !sift_inv_empty(h.inv) {
@@ -717,7 +715,7 @@ pub(super) struct FinishMergeArgs {
     pub(super) index: *mut HostRel,
     pub(super) writer: *mut HostWriteTarget,
     pub(super) tracker: *mut HostMemTracker,
-    pub(super) inputs: *mut c_void,
+    pub(super) inputs: *mut CSiftMaintInputs,
     pub(super) output: *mut c_void,
     pub(super) bytes: u64,
     pub(super) count: i64,
@@ -736,7 +734,7 @@ pub(super) fn finish_merge(
     }: FinishMergeArgs,
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
-        let mi = &*inputs.cast::<CSiftMaintInputs>();
+        let mi = &*inputs;
         mem_assert_within_opt(tracker);
         sift_wt_finish(writer);
         let mut msg = [0u8; 48];
@@ -745,7 +743,7 @@ pub(super) fn finish_merge(
             index,
             writer,
             mi.gens,
-            count as i32,
+            count as c_int,
             output.cast(),
             mi.release,
             mi.nrelease,
@@ -756,15 +754,15 @@ pub(super) fn finish_merge(
     })
 }
 pub(super) fn exclude(
-    queue: *mut c_void,
+    queue: *mut SiftMergeQueue,
     snap: *mut CSiftDirSnapshot,
     generation: u64,
     pos: i64,
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
-        let q = queue.cast::<SiftMergeQueue>();
+        let q = queue;
         if !q.is_null() && !(*q).order.is_null() {
-            sift_merge_exclude(&mut *q, pos as i32);
+            sift_merge_exclude(&mut *q, pos as c_int);
         } else {
             let mut nsegs = 0;
             let segs = pg_dir_segs(snap, &mut nsegs).cast_mut();

@@ -25,10 +25,17 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             }
             3 => {
                 let st = &*io.cp0.cast::<CSiftF2Store>();
-                let host = &*st.host.cast::<CSiftF2HostOps>();
-                io.p2 =
-                    (host.build_col_remap)(io.cp0.cast(), io.p0.cast(), io.p1.cast(), io.p3.cast())
-                        .cast_mut();
+                let host = &*st.host;
+                io.p2 = host
+                    .build_col_remap
+                    .expect("table host supplies column remapping")(
+                    io.cp0.cast(),
+                    io.p0.cast(),
+                    io.p1.cast(),
+                    io.p3.cast(),
+                )
+                .cast_mut()
+                .cast();
                 Ok(())
             }
             4 if io.a == 1 && io.b > 0 => {
@@ -65,7 +72,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                     (io.c >> 8) as i32,
                     (io.c & 0xFF) as u8,
                     io.p2,
-                    io.p3,
+                    io.p3.cast(),
                     &mut out,
                 )?;
                 io.u0 = out as u64;

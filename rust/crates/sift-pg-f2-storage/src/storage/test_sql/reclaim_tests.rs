@@ -24,27 +24,27 @@ use crate::f2::storage::test_sql::common::{
     pend_del_read_chain_rs, plan_cache_get_rs, xmin_of_rs,
 };
 use crate::f2::storage::test_sql::host::{
-    F2tCall, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet,
-    TEST_ACCESS_EXCLUSIVE_LOCK, arg_i32, arg_i64, check_st, d_bool, d_i32, d_i64, datum_record,
-    datum_text, err_msg, host_call, pg_xact_ctx, rel_info, srf_begin, srf_put,
+    LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, TEST_ACCESS_EXCLUSIVE_LOCK,
+    arg_i32, arg_i64, check_st, d_bool, d_i32, d_i64, datum_record, datum_text, err_msg,
+    pg_xact_ctx, rel_info, srf_begin, srf_put,
 };
-use crate::host::sift_lease_test_evict;
+use crate::f2::storage::test_sql::requests;
 use crate::host::{
-    SiftCardEst, SiftCardPred, SiftCardQuery, SiftCardStatsView, sift_rs_card_estimate,
+    SiftCardEst, SiftCardPred, SiftCardQuery, SiftCardStatsView, sift_lease_test_evict,
+    sift_rs_card_estimate,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
+use core::mem::zeroed;
 use core::{ptr, slice};
 use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_cost::card_stats::{CSTAT_HAS_HIST, CSTAT_HAS_RANGE, CardPredKind};
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 const F2T_DV_ARRAY_MAX: u16 = 512;
 const F2T_COL_CMP_GE: i32 = 6;
 use super::alloc::*;
 use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
-use sift_pg_base::abi::agg_types::SIFT_PIN_ACTIVE_WORDS;
 pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
@@ -52,10 +52,12 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         let mut stage_ptr = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
         check_st(
-            sift_r3_stage_get(rel.raw(), (&raw const spec).cast(), &mut stage_ptr, &mut eb),
+            { sift_r3_stage_get(rel.raw(), (&raw const spec).cast(), &mut stage_ptr, &mut eb) },
             &eb,
         )?;
-        *stage_ptr.byte_add(600).cast::<c_int>() = 0;
+        {
+            *stage_ptr.byte_add(600).cast::<c_int>() = 0
+        };
         let sub_xid = pg_xact_ctx(0)?.sub_xid;
         let n = arg_i32(fcinfo, 1)?;
         let base = arg_i64(fcinfo, 2)?;
@@ -66,7 +68,7 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         while i >= 0 {
             let k = base + i64::from(i) * step;
             let (mv, _mn, dv, _dn, sv, _sn) = gen_row(0, k);
-            let mut cells: [CCell; 4] = FromZeros::new_zeroed();
+            let mut cells: [CCell; 4] = { zeroed() };
             cells[0].i = k;
             cells[1].s = sv.as_ptr().cast();
             cells[1].slen = sv.len() as u32;
@@ -79,16 +81,18 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
                 ..CStageBy::default()
             };
             check_st(
-                sift_r3_stage_add(SiftR3StageAddArgs {
-                    rel: rel.raw(),
-                    st: stage_ptr,
-                    key: key.as_ptr(),
-                    tid: make_tid(tid_base, i),
-                    by,
-                    cells: cells.as_ptr().cast(),
-                    elem: ptr::null(),
-                    err: &mut eb,
-                }),
+                {
+                    sift_r3_stage_add(SiftR3StageAddArgs {
+                        rel: rel.raw(),
+                        st: stage_ptr,
+                        key: key.as_ptr(),
+                        tid: make_tid(tid_base, i),
+                        by,
+                        cells: cells.as_ptr().cast(),
+                        elem: ptr::null(),
+                        err: &mut eb,
+                    })
+                },
                 &eb,
             )?;
             i -= 1;
@@ -110,10 +114,12 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let rel = open_idx_share_nolock(fcinfo)?;
         let part_id = arg_i64(fcinfo, 1)? as u64;
         let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
-        let mr = mf_read_range(rel.raw(), lo.as_ptr(), ptr::null())?;
+        let mr = { mf_read_range(rel.raw(), lo.as_ptr(), ptr::null()) }?;
         let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| *mr.entries);
         if !mr.entries.is_null() {
-            pg_free(mr.entries);
+            {
+                pg_free(mr.entries)
+            };
         }
         let Some(e) = entry.filter(|e| e.part_id == part_id) else {
             return SqlRet::text("none");
@@ -123,32 +129,34 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
             return SqlRet::text("none");
         }
         let spec = slab_spec(rel.raw())?;
-        let rb = sift_rowbuf_new((&raw const spec).cast());
+        let rb = { sift_rowbuf_new((&raw const spec).cast()) };
         let snap = pg_xact_ctx(8)?.snap;
         let mut pages = ptr::null_mut();
         let mut np: c_int = 0;
         let mut eb = SiftErrBuf::default();
         let mut found_slab = false;
         check_st(
-            sift_r3_l0_slab_read_full(
-                rel.raw(),
-                e.part_id,
-                l0_head,
-                rb.cast(),
-                (&raw const spec),
-                snap,
-                SiftR3L0SlabReadFullArgs {
-                    tid: 0,
-                    want_cols: ptr::null(),
-                    pages: &mut pages,
-                    npages: &mut np,
-                    out: &mut found_slab,
-                    err: &mut eb,
-                },
-            ),
+            {
+                sift_r3_l0_slab_read_full(
+                    rel.raw(),
+                    e.part_id,
+                    l0_head,
+                    rb.cast(),
+                    (&raw const spec),
+                    snap,
+                    SiftR3L0SlabReadFullArgs {
+                        tid: 0,
+                        want_cols: ptr::null(),
+                        pages: &mut pages,
+                        npages: &mut np,
+                        out: &mut found_slab,
+                        err: &mut eb,
+                    },
+                )
+            },
             &eb,
         )?;
-        let nrows = (*rb).n;
+        let nrows = { (*rb).n };
         SqlRet::text(&format!("pages={np} rows={nrows}"))
     }
 }
@@ -157,12 +165,12 @@ pub fn sql_f2_slab_flush(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     let part_id = arg_i64(fcinfo, 1)? as u64;
     let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
     let spec = slab_spec(rel.raw())?;
-    let mut c = F2tCall::default().p(0, rel.raw());
-    c.u[0] = part_id;
-    c.p[1] = lo.as_ptr().cast_mut().cast();
-    c.p[2] = (&raw const spec).cast_mut().cast();
-    host_call(96, &mut c)?;
-    Ok(SqlRet::bool(c.b[0]))
+    let mut c = sift_pg_base::req!(requests::FlushSlab; relation: (rel.raw()).cast());
+    c.generation = part_id;
+    c.key = lo.as_ptr().cast_mut().cast();
+    c.spec = (&raw const spec).cast_mut().cast();
+    c.call()?;
+    Ok(SqlRet::bool(c.flushed))
 }
 pub fn sql_f2_delete(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
@@ -201,10 +209,12 @@ pub fn sql_f2_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         let rel = open_idx_share_nolock(fcinfo)?;
         let part_id = arg_i64(fcinfo, 1)? as u64;
         let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
-        let mr = mf_read_range(rel.raw(), lo.as_ptr(), ptr::null())?;
+        let mr = { mf_read_range(rel.raw(), lo.as_ptr(), ptr::null()) }?;
         let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| *mr.entries);
         if !mr.entries.is_null() {
-            pg_free(mr.entries);
+            {
+                pg_free(mr.entries)
+            };
         }
         let mut nrecs: c_int = 0;
         let mut npages: c_int = 0;
@@ -228,7 +238,7 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let row = arg_i32(fcinfo, 5)? as u32;
         let part = part_open_desc_rs(rel.raw(), &d, entry.part_id as u32)?;
         let rows = dir_rows_vec(rel.raw(), part)?;
-        let ng = (*part).hdr.ngranules;
+        let ng = { (*part).hdr.ngranules };
         if d.dv_blk == INVALID_BLOCK_NUMBER
             || granule >= ng
             || row >= u32::from(rows[granule as usize])
@@ -237,15 +247,18 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 "a deletion vector and valid row ordinal are required",
             ));
         }
-        let (mut unaborted, mut image) = (false, ptr::null_mut());
+        let mut unaborted = false;
+        let mut image = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
-        sift_r3_dv_image_read(
-            rel.raw(),
-            (&raw const d).cast::<CPartDesc>(),
-            rows.as_ptr(),
-            &mut unaborted,
-            &mut image,
-        )?;
+        {
+            sift_r3_dv_image_read(
+                rel.raw(),
+                (&raw const d).cast::<CPartDesc>(),
+                rows.as_ptr(),
+                &mut unaborted,
+                &mut image,
+            )
+        }?;
         let mut append = ptr::null_mut();
         if !unaborted {
             let mark = CDvMark {
@@ -256,22 +269,26 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 cmax: 0,
             };
             let cx = pg_xact_ctx(0)?.cur_cx;
-            sift_r3_dv_prepare_delta(
-                (&raw const d).cast::<CPartDesc>(),
-                image.cast(),
-                &mark,
-                1,
-                cx,
-                &mut append,
-            )?;
+            {
+                sift_r3_dv_prepare_delta(
+                    (&raw const d).cast::<CPartDesc>(),
+                    image.cast(),
+                    &mark,
+                    1,
+                    cx,
+                    &mut append,
+                )
+            }?;
             if !append.is_null() {
                 check_st(
-                    sift_r3_dv_write_delta(
-                        rel.raw(),
-                        (&raw const d).cast::<CPartDesc>(),
-                        append,
-                        &mut eb,
-                    ),
+                    {
+                        sift_r3_dv_write_delta(
+                            rel.raw(),
+                            (&raw const d).cast::<CPartDesc>(),
+                            append,
+                            &mut eb,
+                        )
+                    },
                     &eb,
                 )?;
             }
@@ -310,7 +327,7 @@ pub fn sql_f2_dv(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErro
                     d_i32(g.ndead),
                     d_bool(unsettled),
                 ];
-                srf_put(rsi, &v, &[false; 4])?;
+                srf_put(rsi.cast(), &v, &[false; 4])?;
             }
         }
         Ok(SqlRet::Void)
@@ -354,9 +371,9 @@ pub fn sql_f2_visible(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
 }
 pub fn sql_f2_pack_tails(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let mut c = F2tCall::default().p(0, rel.raw());
-    host_call(118, &mut c)?;
-    Ok(SqlRet::i32(c.i[0] as i32))
+    let mut c = sift_pg_base::req!(requests::PackTails; relation: (rel.raw()).cast());
+    c.call()?;
+    Ok(SqlRet::i32(c.count as i32))
 }
 pub fn sql_f2_pack_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
@@ -373,7 +390,7 @@ pub fn sql_f2_pack_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             d_i32(if is_packed { i32::from(pack_slot) } else { -1 }),
             d_bool((flags & SIFT_PART_FLAG_INLINE_STREAM) != 0),
         ];
-        srf_put(rsi, &v, &[false; 5])?;
+        srf_put(rsi.cast(), &v, &[false; 5])?;
     }
     Ok(SqlRet::Void)
 }
@@ -388,11 +405,9 @@ fn pin_part(
     pd: *mut crate::abi::sift_types::CSiftPartDesc,
     pid: u64,
 ) -> Result<*mut CSiftF2PartPin, SiftError> {
-    let mut call = F2tCall::default()
-        .ptrs((rel.raw(), store, pd))
-        .with_u([pid]);
-    host_call(132, &mut call)?;
-    Ok(call.p[3].cast())
+    let mut call = sift_pg_base::req!(requests::HoldPin; relation: (rel.raw()).cast(), store: (store).cast(), part: (pd).cast(), generation: pid);
+    call.call()?;
+    Ok(call.pin.cast())
 }
 pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
@@ -400,15 +415,14 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let last_val = arg_i64(fcinfo, 1)?;
         let info = rel_info(rel.raw(), false)?;
         let xctx = pg_xact_ctx(8)?;
-        let mut sc = F2tCall::default().p(0, rel.raw()).with_i([2]);
-        host_call(110, &mut sc)?;
-        let store = sc.p[1].cast::<CSiftF2Store>();
-        let plan = &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>();
-        let mut cc = F2tCall::default()
-            .with_u([u64::from(info.relid)])
-            .with_b([false]);
-        host_call(122, &mut cc)?;
-        let card = cc.p[0].cast::<SiftCardStatsView>();
+        let mut sc = sift_pg_base::req!(requests::Storage; relation: (rel.raw()).cast(), kind: 2);
+        sc.call()?;
+        let store = sc.store.cast::<CSiftF2Store>();
+        let plan = { &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>() };
+        let mut cc =
+            sift_pg_base::req!(requests::CardView; oid: u64::from(info.relid), exact: false);
+        cc.call()?;
+        let card = cc.view.cast::<SiftCardStatsView>();
         let (card_ref, col0_flags) = {
             let cr = &*card;
             if let Some(ensure) = cr.ensure_col {
@@ -417,15 +431,17 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             (cr, (*cr.cols).flags)
         };
         let first_v = 0u64;
-        let mut cpred: SiftCardPred = FromZeros::new_zeroed();
-        cpred.kind = CardPredKind::Eq as i32;
+        let mut cpred: SiftCardPred = { zeroed() };
+        cpred.kind = CardPredKind::Eq as c_int;
         cpred.vals = &first_v;
         cpred.nvals = 1;
-        let mut cq: SiftCardQuery = FromZeros::new_zeroed();
+        let mut cq: SiftCardQuery = { zeroed() };
         cq.preds = &cpred;
         cq.npreds = 1;
-        let mut est: SiftCardEst = FromZeros::new_zeroed();
-        sift_rs_card_estimate(card, &cq, &mut est);
+        let mut est: SiftCardEst = { zeroed() };
+        {
+            sift_rs_card_estimate(card, &cq, &mut est)
+        };
         if est.exact_zero
             || (col0_flags & (CSTAT_HAS_RANGE | CSTAT_HAS_HIST))
                 != (CSTAT_HAS_RANGE | CSTAT_HAS_HIST)
@@ -434,62 +450,66 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 "the sampled range or histogram is missing or ruled out an unsampled value",
             ));
         }
-        let mut cpred2: SiftCardPred = FromZeros::new_zeroed();
-        cpred2.kind = CardPredKind::Range as i32;
+        let mut cpred2: SiftCardPred = { zeroed() };
+        cpred2.kind = CardPredKind::Range as c_int;
         cpred2.has_hi = true;
         cpred2.hi = last_val / 2;
         cq.preds = &cpred2;
-        sift_rs_card_estimate(card, &cq, &mut est);
+        {
+            sift_rs_card_estimate(card, &cq, &mut est)
+        };
         if est.selectivity < 0.35 || est.selectivity > 0.65 {
             return Err(err_msg(format!(
                 "the sampled range selectivity is {}",
                 est.selectivity
             )));
         }
-        let mut low: CColValue = FromZeros::new_zeroed();
+        let mut low: CColValue = { zeroed() };
         low.v_bits = i64::MIN as u64;
-        let mut last: CColValue = FromZeros::new_zeroed();
+        let mut last: CColValue = { zeroed() };
         last.v_bits = last_val as u64;
-        let mut preds: [CColPred; 33] = FromZeros::new_zeroed();
+        let mut preds: [CColPred; 33] = { zeroed() };
         for (k, p) in preds.iter_mut().enumerate() {
             p.op = F2T_COL_CMP_GE;
             p.nvals = 1;
             p.vals = if k == 32 { &last } else { &low };
         }
-        let store_schema = (*store).schema.cast::<c_void>();
-        let mut wc = F2tCall::default().ptrs((rel.raw(), xctx.snap));
-        wc.p[3] = store_schema;
-        wc.p[4] = preds.as_ptr().cast_mut().cast();
-        wc.i[0] = preds.len() as i64;
-        host_call(124, &mut wc)?;
-        let win = wc.p[2];
-        let mut ac = F2tCall::default().p(0, xctx.cur_cx).with_u([64 * 1024]);
-        host_call(130, &mut ac)?;
-        let arena = ac.p[1];
+        let store_schema = { (*store).schema.cast::<u8>() };
+        let mut wc = sift_pg_base::req!(requests::PinWindow; relation: (rel.raw()).cast(), snapshot: (xctx.snap).cast());
+        wc.schema = store_schema.cast();
+        wc.predicates = preds.as_ptr().cast_mut().cast();
+        wc.count = preds.len() as i64;
+        wc.call()?;
+        let win = wc.window;
+        let mut ac = sift_pg_base::req!(requests::CreateArena; context: (xctx.cur_cx).cast(), bytes: 64 * 1024);
+        ac.call()?;
+        let arena = ac.arena;
         let res = (|| -> Result<u32, SiftError> {
             let mut nparts = 0u32;
             let mut lazy = true;
             for i in 0..plan.npartitions as usize {
-                let (pid, plist) = ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i));
+                let (pid, plist) = { ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i)) };
                 for j in 0..plist.nparts as usize {
-                    let pd = plist.parts.add(j);
+                    let pd = { plist.parts.add(j) };
                     let pin = pin_part(&rel, store, pd, pid)?;
-                    let is_lazy = (*pin).tidx.is_null()
-                        && (*pin).dv_cx.is_null()
-                        && (*(*pin).part).dicts.is_null();
+                    let is_lazy = {
+                        (*pin).tidx.is_null()
+                            && (*pin).dv_cx.is_null()
+                            && (*(*pin).part).dicts.is_null()
+                    };
                     lazy &= is_lazy;
-                    let mut tc = F2tCall::default().ptrs((win, rel.raw(), store_schema, pin));
-                    let tres = host_call(126, &mut tc);
-                    let mut uc = F2tCall::default().p(0, pin);
-                    let _ = host_call(134, &mut uc);
+                    let mut tc = sift_pg_base::req!(requests::TakeTable; window: (win).cast(), relation: (rel.raw()).cast(), schema: (store_schema).cast(), pin: (pin).cast());
+                    let tres = tc.call();
+                    let mut uc = sift_pg_base::req!(requests::Unhold; handle: (pin).cast());
+                    let _ = uc.call();
                     tres?;
                     nparts += 1;
                 }
             }
-            let mut ic = F2tCall::default().p(0, win);
-            host_call(127, &mut ic)?;
-            let items = ic.u[0] as u32;
-            let refused = (ic.u[0] >> 32) as u32;
+            let mut ic = sift_pg_base::req!(requests::WindowStats; window: (win).cast());
+            ic.call()?;
+            let items = ic.stats as u32;
+            let refused = (ic.stats >> 32) as u32;
             if !lazy
                 || card_ref.total_granules != u64::from(nparts)
                 || items != nparts
@@ -501,20 +521,18 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             }
             let mut matches = 0u32;
             for j in 0..nparts {
-                let mut active = [0u64; SIFT_PIN_ACTIVE_WORDS];
-                let mut fc = F2tCall::default()
-                    .ptrs((win, arena, active.as_mut_ptr()))
-                    .with_u([u64::from(j)]);
-                host_call(128, &mut fc)?;
-                if !fc.b[0] {
+                let mut active = [0u64; sift_pg_base::abi::agg_types::SIFT_PIN_ACTIVE_WORDS];
+                let mut fc = sift_pg_base::req!(requests::FeedWindow; window: (win).cast(), arena: (arena).cast(), selection: (active.as_mut_ptr()).cast(), rows: u64::from(j));
+                fc.call()?;
+                if !fc.found {
                     return Err(err_msg(format!("could not filter window granule {j}")));
                 }
-                matches += fc.u[1] as u32;
+                matches += fc.count as u32;
             }
             Ok(matches)
         })();
-        let mut ec = F2tCall::default().p(0, win);
-        let _ = host_call(129, &mut ec);
+        let mut ec = sift_pg_base::req!(requests::EndWindow; window: (win).cast());
+        let _ = ec.call();
         Ok(SqlRet::i32(res? as i32))
     }
 }
@@ -522,32 +540,32 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
         let kind = arg_i32(fcinfo, 1)?;
-        let mut sc = F2tCall::default().p(0, rel.raw()).with_i([2]);
-        host_call(110, &mut sc)?;
-        let store = sc.p[1].cast::<CSiftF2Store>();
-        let plan = &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>();
+        let mut sc = sift_pg_base::req!(requests::Storage; relation: (rel.raw()).cast(), kind: 2);
+        sc.call()?;
+        let store = sc.store.cast::<CSiftF2Store>();
+        let plan = { &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>() };
         let mut tested = false;
         for i in 0..plan.npartitions as usize {
             if tested {
                 break;
             }
-            let (pid, plist) = ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i));
+            let (pid, plist) = { ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i)) };
             for j in 0..plist.nparts as usize {
                 if tested {
                     break;
                 }
-                let pd = plist.parts.add(j);
+                let pd = { plist.parts.add(j) };
                 let pin = pin_part(&rel, store, pd, pid)?;
                 let inner = (|| -> Result<bool, SiftError> {
-                    let mut gc = F2tCall::default().ptrs((rel.raw(), store, pin)).with_u([0]);
-                    host_call(135, &mut gc)?;
-                    let gb = gc.p[3];
+                    let mut gc = sift_pg_base::req!(requests::HoldBuffer; relation: (rel.raw()).cast(), store: (store).cast(), pin: (pin).cast(), index: 0);
+                    gc.call()?;
+                    let gb = gc.buffer;
                     let gb_res = (|| -> Result<bool, SiftError> {
                         let gptr = CGbufPtr(gb.cast::<u8>());
-                        let (view, gdesc) = (gptr.view(), *gptr.gdesc());
+                        let (view, gdesc) = { (gptr.view(), *gptr.gdesc()) };
                         let mut vals = vec![0i64; SIFT_GRANULE_ROWS];
                         let mut nulls = vec![false; SIFT_GRANULE_ROWS];
-                        sift_rs_granule_ints(view, 0, vals.as_mut_ptr(), nulls.as_mut_ptr())?;
+                        { sift_rs_granule_ints(view, 0, vals.as_mut_ptr(), nulls.as_mut_ptr()) }?;
                         let (part_ptr, has_loaded) = {
                             let pp = (*pin).part;
                             (pp, !(*pp).dicts.is_null() || !(*pin).tidx.is_null())
@@ -559,7 +577,7 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         }
                         let dicts = part_dicts_rs(rel.raw(), part_ptr)?;
                         if !dicts.is_null() {
-                            let ds = slice::from_raw_parts((*dicts).d, (*dicts).n as usize);
+                            let ds = { slice::from_raw_parts((*dicts).d, (*dicts).n as usize) };
                             for dc in ds {
                                 if c_int::from(dc.kind) == kind {
                                     let d = part_dict_load_rs(
@@ -568,25 +586,28 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                                         i32::from(dc.col),
                                         kind as u16,
                                     )?;
-                                    let tidx = sift_f2_pin_tidx(rel.raw(), pin.cast())
+                                    let tidx = { sift_f2_pin_tidx(rel.raw(), pin.cast()) }
                                         .cast::<CTidIndexEntry>();
                                     let loaded = ds.iter().filter(|x| x.n != 0).count();
-                                    let ok = (*d).n > 0
-                                        && loaded == 1
-                                        && (*tidx).tid_min == gdesc.tid_min
-                                        && (*tidx).tid_max == gdesc.tid_max;
+                                    let ok = {
+                                        (*d).n > 0
+                                            && loaded == 1
+                                            && (*tidx).tid_min == gdesc.tid_min
+                                            && (*tidx).tid_max == gdesc.tid_max
+                                    };
                                     return Ok(ok);
                                 }
                             }
                         }
                         Ok(false)
                     })();
-                    let mut ugc = F2tCall::default().p(0, gb).with_b([true]);
-                    let _ = host_call(134, &mut ugc);
+                    let mut ugc =
+                        sift_pg_base::req!(requests::Unhold; handle: (gb).cast(), buffer: true);
+                    let _ = ugc.call();
                     gb_res
                 })();
-                let mut upc = F2tCall::default().p(0, pin);
-                let _ = host_call(134, &mut upc);
+                let mut upc = sift_pg_base::req!(requests::Unhold; handle: (pin).cast());
+                let _ = upc.call();
                 tested = inner?;
             }
         }

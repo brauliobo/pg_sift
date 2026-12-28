@@ -76,8 +76,8 @@ pub unsafe fn sift_mheap_grow(h: *mut SiftMaxHeapC, cap: u32, size: *const usize
             return;
         }
         let bytes = (cap as usize) * size_of::<u32>();
-        hr.ord = repalloc_or_alloc(hr.ord.cast::<c_void>(), bytes).cast::<u32>();
-        hr.pos = repalloc_or_alloc(hr.pos.cast::<c_void>(), bytes).cast::<u32>();
+        hr.ord = repalloc_or_alloc(hr.ord.cast::<u8>(), bytes).cast::<u32>();
+        hr.pos = repalloc_or_alloc(hr.pos.cast::<u8>(), bytes).cast::<u32>();
         if !hr.pos.is_null() {
             let old = hr.cap as usize;
             let extra = (cap as usize - old) * size_of::<u32>();
@@ -169,8 +169,8 @@ pub unsafe fn sift_rs_f2a_topk_order_add(
         if or.nparts == or.cap {
             or.cap = (or.cap * 2).max(16);
             let bytes = (or.cap as usize) * size_of::<u32>();
-            or.base = regrow_in(cx, or.base.cast::<c_void>(), bytes).cast::<u32>();
-            or.rank = regrow_in(cx, or.rank.cast::<c_void>(), bytes).cast::<u32>();
+            or.base = regrow_in(cx, or.base.cast::<u8>(), bytes).cast::<u32>();
+            or.rank = regrow_in(cx, or.rank.cast::<u8>(), bytes).cast::<u32>();
         }
         let idx = or.nparts as usize;
         *or.base.add(idx) = base;
@@ -226,7 +226,7 @@ pub unsafe fn sift_topk_offer_excl(
             if idx as u32 == hr.cap {
                 hr.cap = (hr.cap * 4).max(4).min(depth);
                 let bytes = (hr.cap as usize) * size_of::<SiftScopeNewestC>();
-                hr.e = repalloc_or_alloc(hr.e.cast::<c_void>(), bytes).cast::<SiftScopeNewestC>();
+                hr.e = repalloc_or_alloc(hr.e.cast::<u8>(), bytes).cast::<SiftScopeNewestC>();
             }
             let entries = slice::from_raw_parts_mut(hr.e, hr.n as usize);
             topk_insert_sift_up(entries, &mut hr.excl_bits, ord, idx, cand, excl);
@@ -285,7 +285,7 @@ pub unsafe fn sift_rs_f2a_topk_write(
         }
         if !encoded.is_empty() {
             crate::try_status!(sift_host_stringinfo_append(
-                out,
+                out.cast(),
                 encoded.as_ptr(),
                 encoded.len(),
                 err

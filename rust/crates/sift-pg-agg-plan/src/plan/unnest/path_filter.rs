@@ -14,13 +14,14 @@ use crate::plan::consts::{
     INTEGER_BTREE_FAM_OID,
 };
 use crate::plan::unnest::elements::{array_test_call_inner, array_test_parts_inner};
-use crate::plan::unnest::host::requests;
+use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
+use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
+use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
 use crate::plan::unnest::host::{
-    MakeOpclauseArgs, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
-    UNNEST_TAG_VAR as TAG_VAR, check_stack_and_interrupts, deconstruct_array_datum, func_args,
-    get_negator, get_typlenbyvalalign, jb_iter_init, jb_iter_next, jb_lit, lappend, list_len,
-    list_make1, list_member, list_nth, make_bool_expr, make_const, make_opclause, make_var,
-    mcxt_alloc, node_children, node_inspect, strip_relabel,
+    MakeOpclauseArgs, check_stack_and_interrupts, deconstruct_array_datum, func_args, get_negator,
+    get_typlenbyvalalign, jb_iter_init, jb_iter_next, jb_lit, lappend, list_len, list_make1,
+    list_member, list_nth, make_bool_expr, make_const, make_opclause, make_var, mcxt_alloc,
+    node_children, node_inspect, requests, strip_relabel,
 };
 use crate::plan::unnest::jsonb::unnest_rte_col_inner;
 use crate::plan::unnest::jsonb_seed::unnest_member_type_inner;
@@ -28,7 +29,7 @@ use crate::plan::unnest::path::{
     PATH_AST_MAX_ATOMS, PATH_AST_MAX_NODES, PATH_CNF_CLAUSES, PATH_CNF_TERMS, call_func, call_path,
     contains_call, exists_call, jpi_size, numeric_int, path_head, pattern_array, pattern_scalars,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use core::slice;
@@ -64,7 +65,7 @@ pub fn unnest_cmp_pred_inner(
     typid: u32,
     op: i32,
     value: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     const STRAT: [i32; 6] = [
         BTEQUAL_STRATEGY_NUMBER,
         0,
@@ -127,9 +128,9 @@ pub fn unnest_cmp_pred_inner(
     })
 }
 struct PathCtx<'a> {
-    p: *mut c_void,
+    p: *mut sift_abi::PgNode,
     rte: &'a mut CSiftAggElemRte,
-    vars: *const c_void,
+    vars: *const sift_abi::PgNode,
     strict: bool,
     keyed: bool,
     ok: bool,
@@ -173,12 +174,12 @@ unsafe fn fill_atom_spec(
         if typ == FLOAT8OID {
             let mut fr = requests::Array::default();
             fr.i32s[0] = 3;
-            fr.arg0 = lit.num;
+            fr.arg0 = lit.num.cast();
             let fo = fr.execute()?;
             out.num_f8_val = fo.f64s[0];
             out.num_f8_ok = fo.u64s[0] != 0;
         } else if matches!(typ, INT2OID | INT4OID | INT8OID)
-            && let Some(iv) = numeric_int(lit.num)?
+            && let Some(iv) = numeric_int(lit.num.cast())?
         {
             out.num_int_val = iv;
             out.num_int_ok = true;
@@ -192,7 +193,7 @@ fn term_to_expr(
     t: &PathPredTerm,
     atoms: &[PathAtomSpec],
     lits: &[CLit],
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if t.is_kind {
         unnest_cmp_pred_inner(t.col, INT8OID, SCMP_EQ, t.arg as u64)
     } else {
@@ -218,7 +219,7 @@ unsafe fn atom_clause(
     op: i32,
     lit: &CLit,
     neg: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgList, SiftError> {
     unsafe {
         let mut spec = path_atom_spec_zero();
         let mut terms = [PathPredTerm {
@@ -245,7 +246,7 @@ unsafe fn atom_clause(
                 term_to_expr(t, slice::from_ref(&spec), slice::from_ref(lit))?,
             )?;
         }
-        Ok(out)
+        Ok(out.cast())
     }
 }
 fn parse_filter_ast(
@@ -336,15 +337,17 @@ fn parse_filter_ast(
             kr.arg0 = buf.as_mut_ptr().cast();
             Ok(kr.execute()?.arg0.cast())
         };
-        let get_lit =
-            |buf: &mut [u8], vars: *const c_void, out: &mut CLit| -> Result<bool, SiftError> {
-                let mut lreq = requests::JsonPath::default();
-                lreq.i32s[0] = 9;
-                lreq.arg0 = buf.as_mut_ptr().cast();
-                lreq.arg1 = vars.cast_mut();
-                lreq.arg2 = ptr::from_mut(out).cast();
-                Ok(lreq.execute()?.u64s[0] != 0)
-            };
+        let get_lit = |buf: &mut [u8],
+                       vars: *const sift_abi::PgNode,
+                       out: &mut CLit|
+         -> Result<bool, SiftError> {
+            let mut lreq = requests::JsonPath::default();
+            lreq.i32s[0] = 9;
+            lreq.arg0 = buf.as_mut_ptr().cast();
+            lreq.arg1 = vars.cast_mut();
+            lreq.arg2 = ptr::from_mut(out).cast();
+            Ok(lreq.execute()?.u64s[0] != 0)
+        };
         let lk = get_key(&mut l_buf)?;
         let key = if !lk.is_null() && get_lit(&mut r_buf, c.vars, &mut lit)? {
             lk
@@ -380,22 +383,25 @@ fn parse_filter_ast(
         Ok(idx)
     }
 }
-unsafe fn path_clauses(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c_void, SiftError> {
+unsafe fn path_clauses(
+    c: &mut PathCtx<'_>,
+    e: *const sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgList, SiftError> {
     unsafe {
-        let args = func_args(e)?;
+        let args = func_args(e.cast())?;
         let mut silent = true;
-        if call_func(e)? == F_JSONB_PATH_EXISTS {
-            if list_len(args)? != 4 {
+        if call_func(e.cast())? == F_JSONB_PATH_EXISTS {
+            if list_len(args.cast())? != 4 {
                 return Ok(ptr::null_mut());
             }
-            let arg = node_inspect(strip_relabel(list_nth(args, 3)?)?)?;
+            let arg = node_inspect(strip_relabel(list_nth(args.cast(), 3)?.cast())?.cast())?;
             if arg.tag != TAG_CONST || arg.i32s[2] != 0 {
                 return Ok(ptr::null_mut());
             }
             silent = arg.u64s[0] != 0;
             let mut vr = requests::JsonPath::default();
             vr.i32s[0] = 10;
-            vr.arg0 = list_nth(args, 2)?;
+            vr.arg0 = list_nth(args.cast(), 2)?;
             let vo = vr.execute()?;
             c.vars = vo.arg0;
             c.ok = vo.u64s[0] != 0;
@@ -435,7 +441,9 @@ unsafe fn path_clauses(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c_v
         ar.arg0 = filt_buf.as_mut_ptr().cast();
         ar.arg1 = expr_buf.as_mut_ptr().cast();
         let et = ar.execute()?.i32s[0];
-        let (mut nodes, mut atoms, mut lits) = (Vec::new(), Vec::new(), Vec::new());
+        let mut nodes = Vec::new();
+        let mut atoms = Vec::new();
+        let mut lits = Vec::new();
         let root = parse_filter_ast(c, &mut nodes, &mut atoms, &mut lits, &mut expr_buf, et)?;
         drop((any_buf, filt_buf, expr_buf));
         let mut offs = [0i32; PATH_CNF_CLAUSES + 1];
@@ -476,14 +484,14 @@ unsafe fn path_clauses(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c_v
             }
             out = lappend(out, cl)?;
         }
-        Ok(out)
+        Ok(out.cast())
     }
 }
 unsafe fn object_clauses(
     c: &mut PathCtx<'_>,
-    obj: *mut c_void,
+    obj: *mut sift_abi::PgNode,
     jbv_sz: usize,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut it = jb_iter_init(obj)?;
     let mut k_buf = vec![0u8; jbv_sz];
     let mut v_buf = vec![0u8; jbv_sz];
@@ -520,11 +528,14 @@ unsafe fn object_clauses(
         if !c.ok {
             return Ok(ptr::null_mut());
         }
-        out = lappend(out, clause)?;
+        out = lappend(out, clause.cast())?;
     }
     Ok(out)
 }
-unsafe fn contains_parts(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c_void, SiftError> {
+unsafe fn contains_parts(
+    c: &mut PathCtx<'_>,
+    e: *const sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgList, SiftError> {
     let Some((arr, sz)) = pattern_array(e)? else {
         return Ok(ptr::null_mut());
     };
@@ -555,29 +566,30 @@ unsafe fn contains_parts(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c
         }
         parts = lappend(parts, part)?;
     }
-    Ok(parts)
+    Ok(parts.cast())
 }
-fn part_quals(clauses: *const c_void) -> Result<*mut c_void, SiftError> {
+fn part_quals(clauses: *const sift_abi::PgList) -> Result<*mut sift_abi::PgList, SiftError> {
     let mut quals = ptr::null_mut();
-    for i in 0..list_len(clauses)? {
-        let clause = list_nth(clauses, i)?;
-        let q = if list_len(clause)? == 1 {
-            list_nth(clause, 0)?
+    for i in 0..list_len(clauses.cast())? {
+        let clause = list_nth(clauses.cast(), i)?;
+        let q = if list_len(clause.cast())? == 1 {
+            list_nth(clause.cast(), 0)?
         } else {
             make_bool_expr(OR_EXPR, clause, -1)?
         };
         quals = lappend(quals, q)?;
     }
-    Ok(quals)
+    Ok(quals.cast())
 }
-fn exists_keys(e: *const c_void) -> Result<*mut c_void, SiftError> {
-    let args = func_args(e)?;
-    let k = node_inspect(strip_relabel(list_nth(args, 1)?)?)?;
+fn exists_keys(e: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgList, SiftError> {
+    let args = func_args(e.cast())?;
+    let k = node_inspect(strip_relabel(list_nth(args.cast(), 1)?.cast())?.cast())?;
     if k.tag != TAG_CONST || k.i32s[2] != 0 {
         return Ok(ptr::null_mut());
     }
-    if call_func(e)? == F_JSONB_EXISTS {
-        return list_make1(k.u64s[0] as usize as *mut c_void);
+    if call_func(e.cast())? == F_JSONB_EXISTS {
+        return list_make1(core::ptr::with_exposed_provenance_mut(k.u64s[0] as usize))
+            .map(|p| p.cast());
     }
     let mut ar = requests::Array::default();
     ar.i32s[0] = 0;
@@ -593,50 +605,53 @@ fn exists_keys(e: *const c_void) -> Result<*mut c_void, SiftError> {
         if is_null {
             return Ok(ptr::null_mut());
         }
-        keys = lappend(keys, val as usize as *mut c_void)?;
+        keys = lappend(keys, core::ptr::with_exposed_provenance_mut(val as usize))?;
     }
-    Ok(keys)
+    Ok(keys.cast())
 }
 unsafe fn string_parts(
     c: &PathCtx<'_>,
-    strings: *const c_void,
+    strings: *const sift_abi::PgList,
     any: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgList, SiftError> {
     let mut astext = false;
     let mt = unsafe { unnest_member_type_inner(c.p, c.rte, ptr::null(), &mut astext)? };
-    let n = list_len(strings)?;
+    let n = list_len(strings.cast())?;
     if strings.is_null() || n as usize > SIFT_AGG_XPARTS || mt != TEXTOID || astext {
         return Ok(ptr::null_mut());
     }
     let mut preds = ptr::null_mut();
     for i in 0..n {
-        let s = list_nth(strings, i)?;
+        let s = list_nth(strings.cast(), i)?;
         preds = lappend(
             preds,
             unnest_cmp_pred_inner(0, TEXTOID, SCMP_EQ, (s) as usize as u64)?,
         )?;
     }
     if any {
-        return list_make1(list_make1(preds)?);
+        return list_make1(list_make1(preds)?).map(|p| p.cast());
     }
     let mut parts = ptr::null_mut();
-    for i in 0..list_len(preds)? {
-        parts = lappend(parts, list_make1(list_make1(list_nth(preds, i)?)?)?)?;
+    for i in 0..list_len(preds.cast())? {
+        parts = lappend(parts, list_make1(list_make1(list_nth(preds.cast(), i)?)?)?)?;
     }
-    Ok(parts)
+    Ok(parts.cast())
 }
-unsafe fn int_parts(c: &PathCtx<'_>, ints: *const c_void) -> Result<*mut c_void, SiftError> {
+unsafe fn int_parts(
+    c: &PathCtx<'_>,
+    ints: *const sift_abi::PgList,
+) -> Result<*mut sift_abi::PgList, SiftError> {
     unsafe {
         let mut astext = false;
         let typ = unnest_member_type_inner(c.p, c.rte, ptr::null(), &mut astext)?;
-        let n = list_len(ints)?;
+        let n = list_len(ints.cast())?;
         if n as usize > SIFT_AGG_XPARTS {
             return Ok(ptr::null_mut());
         }
         let mut raw = [0i64; SIFT_AGG_XPARTS];
         let mut valid = [0i64; SIFT_AGG_XPARTS];
         for i in 0..n as usize {
-            raw[i] = node_inspect(list_nth(ints, i as i32)?)?.u64s[0] as i64;
+            raw[i] = node_inspect(list_nth(ints.cast(), i as i32)?)?.u64s[0] as i64;
         }
         let nv = sift_rs_un_path_validate_ints(
             raw.as_ptr(),
@@ -654,14 +669,14 @@ unsafe fn int_parts(c: &PathCtx<'_>, ints: *const c_void) -> Result<*mut c_void,
             let pred = unnest_cmp_pred_inner(0, typ, SCMP_EQ, d)?;
             parts = lappend(parts, list_make1(list_make1(pred)?)?)?;
         }
-        Ok(parts)
+        Ok(parts.cast())
     }
 }
 pub unsafe fn unnest_path_quals_inner(
-    p: *mut c_void,
+    p: *mut sift_abi::PgNode,
     rte: &mut CSiftAggElemRte,
-    e: *const c_void,
-    parts: &mut *mut c_void,
+    e: *const sift_abi::PgNode,
+    parts: &mut *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     let mut c = PathCtx {
         p,
@@ -671,48 +686,52 @@ pub unsafe fn unnest_path_quals_inner(
         keyed: false,
         ok: true,
     };
-    let fid = call_func(e)?;
+    let fid = call_func(e.cast())?;
     let clauses = unsafe {
         if array_test_call_inner(e)? {
-            array_test_parts_inner(e)?
+            array_test_parts_inner(e.cast())?.cast::<sift_abi::PgList>()
         } else if exists_call(fid) {
-            string_parts(&c, exists_keys(e)?, fid == F_JSONB_EXISTS_ANY)?
+            string_parts(&c, exists_keys(e.cast())?.cast(), fid == F_JSONB_EXISTS_ANY)?
         } else {
-            let strings = pattern_scalars(e, JBV_STRING)?;
+            let strings = pattern_scalars(e.cast(), JBV_STRING)?;
             if !strings.is_null() {
-                string_parts(&c, strings, false)?
+                string_parts(&c, strings.cast(), false)?
             } else {
-                let ints = pattern_scalars(e, JBV_NUMERIC)?;
+                let ints = pattern_scalars(e.cast(), JBV_NUMERIC)?;
                 if !ints.is_null() {
-                    int_parts(&c, ints)?
+                    int_parts(&c, ints.cast())?
                 } else if contains_call(fid) {
-                    contains_parts(&mut c, e)?
+                    contains_parts(&mut c, e.cast())?
                 } else {
-                    list_make1(path_clauses(&mut c, e)?)?
+                    list_make1(path_clauses(&mut c, e.cast())?.cast())?.cast()
                 }
             }
         }
     };
-    if !c.ok || clauses.is_null() || list_member(clauses, ptr::null())? {
+    if !c.ok || clauses.is_null() || list_member(clauses.cast_const().cast(), ptr::null())? {
         return Ok(false);
     }
-    for i in 0..list_len(clauses)? {
-        *parts = lappend(*parts, part_quals(list_nth(clauses, i)?)?)?;
+    for i in 0..list_len(clauses.cast_const().cast())? {
+        *parts = lappend(
+            (*parts).cast(),
+            part_quals(list_nth(clauses.cast_const().cast(), i)?.cast())?.cast(),
+        )?
+        .cast();
     }
     Ok(true)
 }
 fn collect_path_bound(
-    expr: *const c_void,
+    expr: *const sift_abi::PgNode,
     stream: c_int,
-    bounds: &mut *mut c_void,
+    bounds: &mut *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     if expr.is_null() {
         return Ok(());
     }
-    let en = node_inspect(expr)?;
-    if en.tag == TAG_OPEXPR && list_len(en.ptrs[0])? == 2 {
-        let v = node_inspect(list_nth(en.ptrs[0], 0)?)?;
-        let c = node_inspect(list_nth(en.ptrs[0], 1)?)?;
+    let en = node_inspect(expr.cast())?;
+    if en.tag == TAG_OPEXPR && list_len(en.ptrs[0].cast())? == 2 {
+        let v = node_inspect(list_nth(en.ptrs[0].cast(), 0)?)?;
+        let c = node_inspect(list_nth(en.ptrs[0].cast(), 1)?)?;
         if v.tag == TAG_VAR
             && v.u32s[0] == FLOAT8OID
             && v.i32s[1] >= SIFT_AGG_ELEM_VATT
@@ -732,22 +751,29 @@ fn collect_path_bound(
             *bounds = lappend(*bounds, b.cast())?;
         }
     }
-    let kids = node_children(expr)?;
-    for i in 0..list_len(kids)? {
-        collect_path_bound(list_nth(kids, i)?, stream, bounds)?;
+    let kids = node_children(expr.cast())?;
+    for i in 0..list_len(kids.cast())? {
+        collect_path_bound(list_nth(kids.cast(), i)?.cast(), stream, bounds)?;
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_agg_unnest_path_bounds(x_ptr: *const CSiftAggExt) -> *mut c_void {
+pub unsafe extern "C" fn sift_agg_unnest_path_bounds(
+    x_ptr: *const CSiftAggExt,
+) -> *mut sift_abi::PgList {
     pg_call_ret(ptr::null_mut(), || unsafe {
-        let (x, mut bounds) = (&*x_ptr, ptr::null_mut());
-        for i in 0..list_len(x.test_quals)? {
-            let test = list_nth(x.test_quals, i)?;
-            if !list_nth(test, 1)?.is_null() {
-                collect_path_bound(list_nth(test, 0)?, x.test[i as usize].stream, &mut bounds)?;
+        let x = &*x_ptr;
+        let mut bounds = ptr::null_mut();
+        for i in 0..list_len(x.test_quals.cast())? {
+            let test = list_nth(x.test_quals.cast(), i)?;
+            if !list_nth(test.cast(), 1)?.is_null() {
+                collect_path_bound(
+                    list_nth(test.cast(), 0)?.cast(),
+                    x.test[i as usize].stream,
+                    &mut bounds,
+                )?;
             }
         }
-        Ok(bounds)
+        Ok(bounds.cast())
     })
 }
 pub unsafe fn sift_agg_unnest_path_recheck_rows(

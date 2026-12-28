@@ -3,8 +3,7 @@ use crate::plan::abi::scope::CScopePlan;
 use crate::plan::scope::periods::window::{expr_grain, window_extract_bound};
 use crate::plan::scope::pg_leaf::list_nth;
 use core::ffi::c_int;
-use core::ffi::c_void;
-use sift_scope_plan::window::{WindowBoundItem, windows_whole_units};
+use sift_scope_plan::window::{WindowBoundItem, WindowsWholeUnitsArgs, windows_whole_units};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SiftRsWindowBound {
     pub val: i64,
@@ -25,7 +24,7 @@ pub unsafe fn sift_agg_scope_windows_whole_units(p: *const CScopePlan) -> bool {
                 return Ok(());
             }
             let grain = if plan.spec.by_month {
-                expr_grain(plan.month_expr)? as u8
+                expr_grain(plan.month_expr.cast())? as u8
             } else {
                 0
             };
@@ -37,8 +36,8 @@ pub unsafe fn sift_agg_scope_windows_whole_units(p: *const CScopePlan) -> bool {
             let mut hi_vec = Vec::with_capacity(np * nhi);
             for pi in 0..np {
                 for (i, &st) in strats.iter().enumerate().take(nlo) {
-                    let e = list_nth((plan.lo_exprs) as usize as u64, (pi * nlo + i) as i32)?
-                        as usize as *mut c_void;
+                    let e = list_nth((plan.lo_exprs) as usize as u64, (pi * nlo + i) as c_int)?
+                        as usize as *mut sift_abi::PgNode;
                     let b = window_extract_bound(e, st)?;
                     lo_vec.push(WindowBoundItem {
                         is_const: b.is_const,
@@ -49,8 +48,8 @@ pub unsafe fn sift_agg_scope_windows_whole_units(p: *const CScopePlan) -> bool {
                     });
                 }
                 for i in 0..nhi {
-                    let e = list_nth((plan.hi_exprs) as usize as u64, (pi * nhi + i) as i32)?
-                        as usize as *mut c_void;
+                    let e = list_nth((plan.hi_exprs) as usize as u64, (pi * nhi + i) as c_int)?
+                        as usize as *mut sift_abi::PgNode;
                     let b = window_extract_bound(e, strats[nlo + i])?;
                     hi_vec.push(WindowBoundItem {
                         is_const: b.is_const,
@@ -61,7 +60,7 @@ pub unsafe fn sift_agg_scope_windows_whole_units(p: *const CScopePlan) -> bool {
                     });
                 }
             }
-            ok = windows_whole_units(sift_scope_plan::window::WindowsWholeUnitsArgs {
+            ok = windows_whole_units(WindowsWholeUnitsArgs {
                 ranged: plan.spec.ranged,
                 grain,
                 nperiods: np,

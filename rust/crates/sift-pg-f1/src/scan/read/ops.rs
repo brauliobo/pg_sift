@@ -322,7 +322,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
     unit: *const SiftColUnitC,
     col: c_int,
     lane: c_int,
-    dst: *mut c_void,
+    dst: *mut u8,
     isnull: *mut u8,
     info: &mut SiftColLaneInfoC,
     err: &mut SiftErrBuf,

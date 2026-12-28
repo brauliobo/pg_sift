@@ -1,8 +1,9 @@
-pub(crate) use crate::abi::pg_req::{
-    F1A_FIRST_LOW_INVALID_ATTNO as FIRST_LOW_INVALID_ATTNO, F1A_TAG_CONST as TAG_CONST,
-    F1A_TAG_OPER_EXPR as TAG_OPER_EXPR, F1A_TAG_PARAM as TAG_PARAM,
-    F1A_TAG_SAO_EXPR as TAG_SAO_EXPR, F1A_TAG_VAR as TAG_VAR,
-};
+pub(crate) use crate::abi::pg_req::F1A_FIRST_LOW_INVALID_ATTNO as FIRST_LOW_INVALID_ATTNO;
+pub(crate) use crate::abi::pg_req::F1A_TAG_CONST as TAG_CONST;
+pub(crate) use crate::abi::pg_req::F1A_TAG_OPER_EXPR as TAG_OPER_EXPR;
+pub(crate) use crate::abi::pg_req::F1A_TAG_PARAM as TAG_PARAM;
+pub(crate) use crate::abi::pg_req::F1A_TAG_SAO_EXPR as TAG_SAO_EXPR;
+pub(crate) use crate::abi::pg_req::F1A_TAG_VAR as TAG_VAR;
 use crate::abi::pg_req::{ParallelPlanner, RootDescriptor, RootPage};
 pub(crate) use crate::abi::ws::{COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE, SIFT_CRUN_HEAD_MAX};
 use crate::amscan::SiftOrdBoundC;
@@ -86,8 +87,8 @@ pub(crate) struct SiftF1GOrdKeepC {
     pub snapshot: *mut sift_abi::HostSnap,
 }
 #[repr(C)]
-pub(crate) struct SiftStoreQualsC {
-    pub clauses: *mut c_void,
+pub(super) struct SiftStoreQualsC {
+    pub clauses: *mut sift_abi::PgList,
     pub estate: *mut sift_abi::PgExecutorState,
 }
 #[derive(Copy, Clone, Debug)]
@@ -116,12 +117,12 @@ pub(crate) struct WalkHost {
     pub ucol_leaf: Vec<c_int>,
     pub ukeys: bool,
     pub uquals: bool,
-    pub quals: *mut c_void,
+    pub quals: *mut sift_abi::PgList,
     pub econtext: *mut sift_abi::PgExprContext,
     pub uslot: *mut c_void,
-    pub slot: *mut c_void,
+    pub slot: *mut sift_abi::HostSlot,
     pub xslot: *mut c_void,
-    pub fetch: *mut c_void,
+    pub fetch: *mut sift_abi::handles::IndexFetchTableData,
     pub nblocks: u32,
 }
 #[inline]
@@ -185,18 +186,18 @@ pub(crate) fn btree_strategy(opno: u32, typid: u32) -> Result<i32, SiftError> {
     Ok(rs as i32)
 }
 pub(crate) unsafe fn cmp_clause(
-    n: *mut c_void,
+    n: *mut sift_abi::PgNode,
     relid: u32,
     att: &mut i16,
     val: &mut i64,
 ) -> Result<i32, SiftError> {
-    let ni = unsafe { pg::inspect_node(n) }.unwrap_or_default();
+    let ni = unsafe { pg::inspect_node(n.cast()) }.unwrap_or_default();
     if ni.0 != TAG_OPER_EXPR || unsafe { list_len(ni.3.cast()) } != 2 {
         return Ok(0);
     }
     let (a0, a1) = unsafe { (list_nth_ptr(ni.3.cast(), 0), list_nth_ptr(ni.3.cast(), 1)) };
-    let i0 = unsafe { pg::inspect_node(a0) }.unwrap_or_default();
-    let i1 = unsafe { pg::inspect_node(a1) }.unwrap_or_default();
+    let i0 = unsafe { pg::inspect_node(a0.cast()) }.unwrap_or_default();
+    let i1 = unsafe { pg::inspect_node(a1.cast()) }.unwrap_or_default();
     let swap = i0.0 == TAG_CONST;
     let (vi, ci) = if swap { (&i1, &i0) } else { (&i0, &i1) };
     if vi.0 != TAG_VAR
@@ -225,13 +226,13 @@ pub(crate) unsafe fn pin_values(
     att: &mut i16,
     vals: &mut [i64; SIFT_GORD_PIN_MAX],
 ) -> Result<usize, SiftError> {
-    let ni = unsafe { pg::inspect_node(n) }.unwrap_or_default();
+    let ni = unsafe { pg::inspect_node(n.cast()) }.unwrap_or_default();
     if ni.0 != TAG_SAO_EXPR {
         return Ok(usize::from(strat == BT_EQUAL));
     }
     let (a0, a1) = unsafe { (list_nth_ptr(ni.3.cast(), 0), list_nth_ptr(ni.3.cast(), 1)) };
-    let vi = unsafe { pg::inspect_node(a0) }.unwrap_or_default();
-    let ci = unsafe { pg::inspect_node(a1) }.unwrap_or_default();
+    let vi = unsafe { pg::inspect_node(a0.cast()) }.unwrap_or_default();
+    let ci = unsafe { pg::inspect_node(a1.cast()) }.unwrap_or_default();
     if !ni.4
         || vi.0 != TAG_VAR
         || ci.0 != TAG_CONST
@@ -345,12 +346,13 @@ unsafe extern "C" fn gw_prepare_quals(
                     }
                 }
                 if !said {
-                    let ra = unsafe { pg::scan_lappend(rest, q) }?;
-                    rest = ra;
+                    let ra = unsafe { pg::scan_lappend(rest.cast(), q) }?;
+                    rest = ra.cast();
                 }
             }
             if !rest.is_null() {
-                let rpull = unsafe { pg::pull_varattnos(core::ptr::null_mut(), rest, sh.relid) }?;
+                let rpull =
+                    unsafe { pg::pull_varattnos(core::ptr::null_mut(), rest.cast(), sh.relid) }?;
                 let atts = rpull;
                 let mut a = -1;
                 loop {
@@ -368,7 +370,7 @@ unsafe extern "C" fn gw_prepare_quals(
                     pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: rest)
                         .try_run()?
                 };
-                p.quals = req.p1;
+                p.quals = req.p1.cast();
                 p.econtext = req.p2.cast();
             }
             unsafe {
@@ -437,7 +439,7 @@ unsafe extern "C" fn gw_fetch_exact(
         status_from_res(
             (|| -> Result<(), SiftError> {
                 let (p, t) = (&mut *hp.cast::<WalkHost>(), &*entry);
-                let found = p.fetch_entry(t, p.xslot)?;
+                let found = p.fetch_entry(t, p.xslot.cast())?;
                 *fetched = found;
                 if !found {
                     let im = rel_meta_info(p.index)?;
@@ -456,19 +458,17 @@ unsafe extern "C" fn gw_fetch_exact(
 }
 unsafe extern "C" fn gw_eval_qual(
     hp: *mut c_void,
-    sp: *mut c_void,
+    sp: *mut sift_abi::HostSlot,
     pass: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let p = &*hp.cast::<WalkHost>();
-        let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: p.quals, p1: p.econtext, p2: if !sp.is_null() { sp } else { p.slot });
-        let res = r.try_call();
-        if res.is_ok() {
-            *pass = r.b0;
-        }
-        status_from_res(res, eb)
+    let p = unsafe { &*hp.cast::<WalkHost>() };
+    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: p.quals, p1: p.econtext, p2: if !sp.is_null() { sp } else { p.slot });
+    let res = unsafe { r.try_call() };
+    if res.is_ok() {
+        unsafe { *pass = r.b0 };
     }
+    status_from_res(res, eb)
 }
 unsafe extern "C" fn gw_fill_unit(
     hp: *mut c_void,
@@ -528,20 +528,22 @@ unsafe extern "C" fn gw_fill_unit(
 }
 unsafe extern "C" fn gw_extract_keys(
     hp: *mut c_void,
-    sp: *mut c_void,
+    sp: *mut sift_abi::HostSlot,
     val: *mut usize,
     nul: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        status_from_res(
-            (|| -> Result<(), SiftError> {
-                let p = &*hp.cast::<WalkHost>();
-                let slot = if !sp.is_null() { sp } else { p.slot };
-                let nkeys = ((*p.sh).nkeys) as usize;
-                for j in 0..nkeys {
-                    let rg = pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(p.att[j]))
-                        .try_run()?;
+    status_from_res(
+        (|| -> Result<(), SiftError> {
+            let p = unsafe { &*hp.cast::<WalkHost>() };
+            let slot = if !sp.is_null() { sp } else { p.slot };
+            let nkeys = unsafe { (*p.sh).nkeys } as usize;
+            for j in 0..nkeys {
+                let rg = unsafe {
+                    pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(p.att[j]))
+                        .try_run()?
+                };
+                unsafe {
                     *nul.add(j) = rg.b0;
                     *val.add(j) = if rg.b0 {
                         0
@@ -559,11 +561,11 @@ unsafe extern "C" fn gw_extract_keys(
                         rc as usize
                     };
                 }
-                Ok(())
-            })(),
-            eb,
-        )
-    }
+            }
+            Ok(())
+        })(),
+        eb,
+    )
 }
 unsafe extern "C" fn gw_lead_datum(
     hp: *mut c_void,
@@ -607,7 +609,7 @@ impl WalkHost {
     unsafe fn fetch_entry(
         &self,
         t: &CItemPointerData,
-        slot: *mut c_void,
+        slot: *mut sift_abi::HostSlot,
     ) -> Result<bool, SiftError> {
         let blk = entry_block(t);
         if blk >= self.nblocks {

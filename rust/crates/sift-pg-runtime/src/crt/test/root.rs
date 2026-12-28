@@ -2,11 +2,11 @@ use crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE;
 use crate::crt::test::f1_store::close_rel;
 use crate::crt::test::gucs::{CRASH_POINT_NAMES, crash_point_armed};
 use crate::crt::test::{
-    CtResult, ct_err, ct_err_code, fc_arg, fc_array_raw, fc_bool, fc_fxid, fc_i32, fc_i64,
-    fc_jsonb, fc_oid, fc_text, make_bool_array, make_i64_array, res_row, sift_core_test_guc_var,
-    sift_ring_test_start, srf_init, srf_per_query_mcxt, srf_put, text_datum,
+    CtResult, TestRelation, TestRoot, ct_err, ct_err_code, fc_arg, fc_array_raw, fc_bool, fc_fxid,
+    fc_i32, fc_i64, fc_jsonb, fc_oid, fc_text, make_bool_array, make_i64_array, res_row,
+    sift_core_test_guc_var, sift_ring_test_start, srf_init, srf_per_query_mcxt, srf_put,
+    text_datum,
 };
-use crate::crt::test::{TestRelation, TestRoot};
 use crate::crt::test_harnesses::{
     sift_rs_ring_test_clear, sift_rs_ring_test_count, sift_rs_ring_test_get,
     sift_rs_ring_test_note, sift_rs_ring_test_walk,
@@ -240,7 +240,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 let tid = unsafe { *probes.cast::<CItemPointerData>().add(i) };
                 let key = tid.to_u64();
                 let h = unsafe { sift_filter_has(f.cast(), key) };
-                if h != filter_block_has(f, key) {
+                if h != filter_block_has(f.cast(), key) {
                     mismatches += 1;
                 }
                 has.push(h);

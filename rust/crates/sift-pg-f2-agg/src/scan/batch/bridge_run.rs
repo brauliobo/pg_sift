@@ -347,7 +347,7 @@ pub(super) unsafe fn fill_rows(
                 k0,
                 ty: ic.r#type,
                 numeric: ic.typid == NUMERICOID,
-                data: (*s).data[i],
+                data: (*s).data[i].cast(),
                 valid: (*s).valid[i],
                 nan: (*s).nan[i],
                 has_nan: ptr::addr_of_mut!((*s).has_nan[i]),
@@ -415,7 +415,7 @@ pub(super) unsafe fn batch_finish(
         for i in 0..((*s).in_r.ncols.max(0) as usize) {
             (*s).vec[i] = agg_in_vec(
                 &(*s).in_r.col[i],
-                (*s).data[i],
+                (*s).data[i].cast(),
                 (*s).valid[i],
                 if (*s).has_nan[i] {
                     (*s).nan[i]

@@ -18,12 +18,12 @@ use crate::f2::storage::root::scan::prims::{
 use crate::guard::run_ffi;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 #[cfg(feature = "testing")]
 use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
     static LAST_LOC_PART_GEN: Cell<u64> = const { Cell::new(0) };
 }
@@ -97,7 +97,7 @@ pub(super) unsafe fn loc_slab_check_rs(
             }
             let mut need_bounds = !*known_inout || *head_inout != lh;
             if !need_bounds && refresh {
-                let mut cur: CChainStamp = FromZeros::new_zeroed();
+                let mut cur: CChainStamp = zeroed();
                 crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_stamp(
                     rel, e.part_id, lh, &mut cur,
                 )?;
@@ -119,7 +119,7 @@ pub(super) unsafe fn loc_slab_check_rs(
                     rel,
                     e.part_id,
                     lh,
-                    spec,
+                    spec.cast(),
                     stamp_inout,
                     &mut tmin,
                     &mut tmax,
@@ -305,13 +305,13 @@ pub(super) unsafe fn loc_point_rs(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            *loc = FromZeros::new_zeroed();
+            *loc = zeroed();
             let mut guarded = false;
             let is_index = sift_pg_base::guard::host_out(false, |output, eb| {
                 f2e_loc_begin(rel, &mut guarded, output, eb)
             })?;
             let is_index = is_index;
-            let gcache_get_fn = crate::host::sift_f2_gcache_get as *const c_void;
+            let gcache_get_fn = crate::host::sift_f2_gcache_get as *const u8;
             #[cfg(feature = "testing")]
             let sleeps = sift_pg_base::pg::externs::SLEEP_COUNT.get();
             #[cfg(feature = "testing")]
@@ -336,16 +336,16 @@ pub(super) unsafe fn loc_point_rs(
             let visitor = GranuleVisitor::Point(&loc_arg);
             let mut outer = LocOuterGuard {
                 rel,
-                pins,
+                pins: pins.cast(),
                 loc,
                 guarded,
                 done: false,
             };
-            let mut rd: CSiftStructRead = FromZeros::new_zeroed();
+            let mut rd: CSiftStructRead = zeroed();
             struct_read_push_inner(rel, &mut rd, false)?;
             let sr = LocStructGuard(rd, true);
             let plan_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                f2e_loc_plan(rel, pins, false, output, eb)
+                f2e_loc_plan(rel, pins.cast(), false, output, eb)
             })?;
             let mut v: *const CSiftPlanSnapshot = plan_out.cast();
             let mut cv = (*v).manifest_version;
@@ -389,7 +389,7 @@ pub(super) unsafe fn loc_point_rs(
                         }
                         let plan_out =
                             sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                                f2e_loc_plan(rel, pins, true, output, eb)
+                                f2e_loc_plan(rel, pins.cast(), true, output, eb)
                             })?;
                         v = plan_out.cast();
                     }
@@ -463,7 +463,7 @@ pub(super) unsafe fn loc_point_rs(
                                                     lo: tid,
                                                     hi: tid,
                                                     one_block: true,
-                                                    load_fn: gcache_get_fn,
+                                                    load_fn: gcache_get_fn.cast(),
                                                     visitor,
                                                     stop_out: &mut stop,
                                                 },
@@ -485,7 +485,7 @@ pub(super) unsafe fn loc_point_rs(
                                                 gids.push(g);
                                             }
                                         }
-                                        let mut n = gids.len() as i32;
+                                        let mut n = gids.len() as c_int;
                                         if n > 4 && is_index {
                                             sift_f2s3_loc_filter_key_marks_try(
                                                 rel,
@@ -529,7 +529,7 @@ pub(super) unsafe fn loc_point_rs(
                             v,
                             ix: &mut *index,
                             tid,
-                            load_fn: gcache_get_fn,
+                            load_fn: gcache_get_fn.cast(),
                             visitor,
                             packed_fn: ptr::null(),
                             packed_arg: ptr::null_mut(),
@@ -648,29 +648,7 @@ unsafe extern "C" {
         sleeps: u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn f2e_loc_finish(
-        rel: *mut HostRel,
-        plan: *mut c_void,
-        read: *mut c_void,
-        loc: *mut c_void,
-        remap: *mut c_void,
-        check: *mut c_void,
-        arg: *mut c_void,
-        tid: u64,
-        attempt: i32,
-        found: bool,
-        published: bool,
-        result: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn f2e_loc_candidates();
-    fn f2e_loc_plan(
-        rel: *mut HostRel,
-        pins: *mut c_void,
-        retry: bool,
-        plan: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn f2e_loc_found(packed: *mut c_void, found: *mut bool);
     fn f2e_loc_packed(
         packed: *mut c_void,
@@ -678,28 +656,13 @@ unsafe extern "C" {
         hit: *mut *mut c_void,
         arg: *mut *mut c_void,
     );
-    fn f2e_loc_begin(
-        rel: *mut HostRel,
-        guarded: *mut bool,
-        is_index: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_loc_accept(
-        buffer: *mut c_void,
-        entry: *mut c_void,
-        row: i32,
-        arg: *mut c_void,
-        accept: *mut c_void,
-        accepted: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_loc_appends(
-        rel: *mut HostRel,
-        part_id: u32,
-        recovery: *mut bool,
-        appends: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+}
+sift_pg_base::pg_status! {
+    fn f2e_loc_finish(rel: *mut HostRel, plan: *mut sift_abi::handles::Plan, read: *mut c_void, loc: *mut c_void, remap: *mut c_void, check: *mut c_void, arg: *mut c_void, tid: u64, attempt: i32, found: bool, published: bool, result: *mut bool);
+    fn f2e_loc_plan(rel: *mut HostRel, pins: *mut sift_abi::HostMemCtx, retry: bool, plan: *mut *mut c_void);
+    fn f2e_loc_begin(rel: *mut HostRel, guarded: *mut bool, is_index: *mut bool);
+    fn f2e_loc_accept(buffer: *mut c_void, entry: *mut c_void, row: i32, arg: *mut c_void, accept: *mut c_void, accepted: *mut bool);
+    fn f2e_loc_appends(rel: *mut HostRel, part_id: u32, recovery: *mut bool, appends: *mut u64);
 }
 use crate::f2::storage::root::maint::sql_ffi::f2e_unguard;
 use crate::storage::root::scan::slab::f2e_slab_info;

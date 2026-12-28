@@ -62,7 +62,7 @@ pub unsafe fn sift_col_delta_batch_split(
     unsafe { pg_global::result(|| sift_rs_col_delta_batch_split(&mut *b, room, next, &mut *head)) };
 }
 pub unsafe extern "C" fn sift_col_delta_chain_append(
-    w: *const c_void,
+    w: *const sift_abi::handles::SiftColDeltaWriter,
     a: *mut SiftColDeltaAnchor,
     b: *mut CSiftColDeltaBatch,
     next: u64,
@@ -70,7 +70,9 @@ pub unsafe extern "C" fn sift_col_delta_chain_append(
 ) -> u32 {
     let mut rem = 0u32;
     unsafe {
-        pg_global::result(|| sift_rs_col_delta_chain_append(w, a, b, next, max_pages, &mut rem))
+        pg_global::result(|| {
+            sift_rs_col_delta_chain_append(w.cast(), a, b, next, max_pages, &mut rem)
+        })
     };
     rem
 }
@@ -90,10 +92,10 @@ pub unsafe fn sift_col_delta_chain_read_pruned(
 }
 pub unsafe extern "C" fn sift_col_delta_chain_read(
     anchor: *const SiftColDeltaAnchor,
-    reader: *const c_void,
+    reader: *const sift_abi::handles::SiftColDeltaPageReader,
     out: *mut CSiftColDeltaChain,
 ) -> *const c_char {
-    unsafe { sift_col_delta_chain_read_pruned(anchor, reader, ptr::null(), out) }
+    unsafe { sift_col_delta_chain_read_pruned(anchor, reader.cast(), ptr::null(), out) }
 }
 pub unsafe fn sift_col_delta_judge(
     loc: *const c_void,
@@ -171,14 +173,22 @@ pub unsafe extern "C" fn sift_col_delta_build_part_map(
     chain: *mut CSiftColDeltaChain,
     part_gen: u64,
     ngranules: u32,
-    ops: *const c_void,
+    ops: *const sift_abi::handles::SiftColDeltaOps,
     why: *mut *const c_char,
-    observer: *const c_void,
+    observer: *const sift_abi::handles::SiftColDeltaMapObserver,
 ) -> *mut CSiftColDeltaPartMap {
     let mut m = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            sift_rs_col_delta_build_part_map(chain, part_gen, ngranules, ops, why, observer, &mut m)
+            sift_rs_col_delta_build_part_map(
+                chain.cast(),
+                part_gen,
+                ngranules,
+                ops.cast(),
+                why,
+                observer.cast(),
+                &mut m,
+            )
         })
     };
     m
@@ -189,7 +199,7 @@ pub unsafe extern "C" fn sift_col_delta_build_gran_map_at_cut(
     ngranules: u32,
     granule: u32,
     max_cut: u64,
-    ops: *const c_void,
+    ops: *const sift_abi::handles::SiftColDeltaOps,
     why: *mut *const c_char,
 ) -> *mut CSiftColDeltaPartMap {
     let mut m = ptr::null_mut();
@@ -201,7 +211,7 @@ pub unsafe extern "C" fn sift_col_delta_build_gran_map_at_cut(
                 ngranules,
                 granule,
                 max_cut,
-                ops,
+                ops: ops.cast(),
                 why,
                 out: &mut m,
             })
@@ -247,7 +257,7 @@ pub unsafe extern "C" fn sift_cdi_remap_tids(
     unsafe { pg_global::result(|| sift_rs_cdi_remap_tids(gm, tids, n)) };
 }
 pub unsafe fn sift_cdi_resize_elem_arr(
-    src: *const c_void,
+    src: *const u8,
     esz: usize,
     off: u32,
     old_cnt: u32,

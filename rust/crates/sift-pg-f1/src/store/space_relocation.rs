@@ -117,8 +117,8 @@ pub(crate) use crate::abi::consts_shared::ST_NCOLS;
 unsafe extern "C" {
     static LockTimeout: c_int;
     pub(crate) fn sift_maint_switch_segments(
-        m: *mut c_void,
-        d: *mut c_void,
+        m: *mut sift_abi::handles::SiftMetaPageData,
+        d: *mut sift_abi::handles::SiftDirectoryData,
         x: *mut c_void,
         a: *mut c_void,
     );
@@ -229,7 +229,7 @@ pub use crate::dml::leaf::CSiftTblMaintain;
 const _: () = assert!(size_of::<CSiftTblMaintain>() == 32);
 #[repr(C)]
 pub(crate) struct SegmentPartRow {
-    pub(crate) rsi: *mut c_void,
+    pub(crate) rsi: *mut sift_abi::handles::ReturnSetInfo,
     pub(crate) v: [u64; PC_NCOLS],
     pub(crate) nulls: [bool; PC_NCOLS],
 }
@@ -325,19 +325,19 @@ pub(crate) unsafe fn f1s_remap_page_rs(
             let live_np = ptr::read_unaligned(h.add(48).cast::<u32>());
             if live_np > 0 {
                 let lf = ptr::read_unaligned(h.add(44).cast::<u32>());
-                let nlf = sift_store_relocated_block(lf, map);
+                let nlf = sift_store_relocated_block(lf, map.cast());
                 ptr::write_unaligned(h.add(44).cast::<u32>(), nlf);
             }
         } else if u32::from(ptype) == SIFT_PT_WBUFHEADER as u32 {
             let h = &mut *lane_hdr_ptr(raw_page);
             h.generation = generation;
             for k in 0..SIFT_LANES {
-                h.lanes[k].head = sift_store_relocated_block(h.lanes[k].head, map);
-                h.lanes[k].tail = sift_store_relocated_block(h.lanes[k].tail, map);
+                h.lanes[k].head = sift_store_relocated_block(h.lanes[k].head, map.cast());
+                h.lanes[k].tail = sift_store_relocated_block(h.lanes[k].tail, map.cast());
             }
         } else if u32::from(ptype) == SIFT_PT_WBUFDATA as u32 {
             let hd = &mut *lane_head_ptr(raw_page);
-            hd.next = sift_store_relocated_block(hd.next, map);
+            hd.next = sift_store_relocated_block(hd.next, map.cast());
             if (hd.flags & SIFT_WBUFPAGE_PJDIR) != 0 {
                 let mut qa = pg_leaf!(InspectRuntime; n0: 21, p0: raw_page);
                 qa.read();
@@ -351,8 +351,8 @@ pub(crate) unsafe fn f1s_remap_page_rs(
                 visit_phase(8);
                 for k in 0..hd.nrecs as usize {
                     let e = &mut *ents.add(k);
-                    e.block = sift_store_relocated_block(e.block, map);
-                    e.next = sift_store_relocated_block(e.next, map);
+                    e.block = sift_store_relocated_block(e.block, map.cast());
+                    e.next = sift_store_relocated_block(e.next, map.cast());
                 }
                 let mut sa = pg_leaf!(InspectRuntime; n0: 22, p0: raw_page);
                 sa.read();

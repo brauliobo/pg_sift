@@ -32,10 +32,15 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         let (ng, ns) = (desc.ngranules, (*lin).hdr.nsources as usize);
         let (ncols, base_rel) = ((*spec).plan.ncols as usize, (*base).rel);
         let dir = sift_part_granule_dir(base_rel, base_part.cast());
-        let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
+        let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let remap = match (*(*(*base).store).host).build_col_remap {
-            Some(f) => f((*base).store, base_rel.cast(), base_part, outer),
-            None => ptr::null_mut(),
+            Some(f) => f(
+                (*base).store.cast(),
+                base_rel.cast(),
+                base_part.cast(),
+                outer.cast(),
+            ),
+            None => ptr::null(),
         };
         if !(*spec).image_leaves.is_null() || !remap.is_null() {
             return false;
@@ -96,7 +101,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
             }
         }
         for p in 0..nsrcs {
-            let sp = (*srcs.parts.add(p)).cast::<c_void>();
+            let sp = (*srcs.parts.add(p)).cast::<u8>();
             let ssec = sift_part_section(
                 sp.cast(),
                 sift_f2_wire::tags::SiftSectionTag::SecDerivedList as u16,
@@ -137,7 +142,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         let (mut pred_want, mut pred_phys) = (ptr::null_mut(), ptr::null_mut());
         let mut gran_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         if any_dirty {
-            predicate = sift_derived_predicate_begin(heap, (*spec).predicate);
+            predicate = sift_derived_predicate_begin(heap, (*spec).predicate.cast());
             input.predicate = &predicate;
             want = host_alloc_bytes(ncols.max(1), true).cast::<bool>();
             let mut leaf = -1;
@@ -246,7 +251,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         sift_derived_list_set_deps_out(lookup, &mut sec[1], ptr::null_mut(), &mut deps_refs);
         sift_f2c_phase_visit(60);
         sift_f2c_phase_visit(61);
-        sec[0].data = sift_derived_list_finish(lookup, ng, ptr::null(), &mut sec[0].len);
+        sec[0].data = sift_derived_list_finish(lookup, ng, ptr::null(), &mut sec[0].len).cast();
         if sec[0].data.is_null() {
             if sec[1].tag == sift_f2_wire::tags::SiftSectionTag::SecLookupDeps as u16
                 && sec[1].fill.is_some()

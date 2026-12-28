@@ -1,13 +1,13 @@
 use crate::abi::consts::SIFT_KEY_BYTES_MAX;
-use crate::f2::consts::SIFT_KEY_SUBGRAN_ROWS;
-use crate::f2::consts::SIFT_KEYCOL_DESC;
+use crate::f2::consts::{SIFT_KEY_SUBGRAN_ROWS, SIFT_KEYCOL_DESC};
 use crate::f2::storage::abi::base::{
     CColDef, CColIn, CColPred, CCrcSecInput, CPartHeaderData, SIFT_CELL_F8, SIFT_CELL_INT,
     SIFT_CELL_STR, SIFT_CHINT_NUM64, SIFT_CHINT_UUID, pg_alloc, pg_free,
     sift_f2d_part_read_sec_try, sift_f2d_part_section, sift_f2d_undecided,
 };
-use crate::f2::storage::abi::consts::SIFT_KEY_COLS_MAX;
-use crate::f2::storage::abi::consts::{SIFT_CHINT_ASTEXT, SIFT_MSTATS_JOINT_MAX};
+use crate::f2::storage::abi::consts::{
+    SIFT_CHINT_ASTEXT, SIFT_KEY_COLS_MAX, SIFT_MSTATS_JOINT_MAX,
+};
 use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftF2Store, CSiftKeyPlan};
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::dict::CDictEnc;
@@ -19,8 +19,8 @@ use sift_abi::col::{
     SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
 };
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_PART_EXT_COL_STATS, SIFT_PART_EXT_KEY_MARKS};
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_pg_base::zero::FromZeros;
+use sift_abi::handles::SiftF2Rel;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 const SIFT_KEYCOL_NULLS_FIRST: u8 = 2;
 use crate::abi::consts::SIFT_KK_INT8;
 const SIFT_KK_FLOAT4: u8 = 5;
@@ -56,7 +56,6 @@ pub struct CKeyVal {
     pub len: u32,
     pub _pad1: u32,
 }
-sift_pg_base::from_zeros!(CKeyVal);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct CKeyPred {
@@ -157,16 +156,16 @@ pub unsafe fn sift_f2_part_key_spec(
                 0
             };
         }
-        sift_f2_key_spec(kinds.as_ptr(), hints.as_ptr(), sflags, lim as i32, spec)
+        sift_f2_key_spec(kinds.as_ptr(), hints.as_ptr(), sflags, lim as c_int, spec)
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_rel_key_spec(f: *const c_void, spec: *mut CKeySpec) -> bool {
+pub unsafe extern "C" fn sift_f2_rel_key_spec(f: *const SiftF2Rel, spec: *mut CKeySpec) -> bool {
     unsafe { sift_f2_part_key_spec(ptr::from_ref(&(*f.cast::<CSiftF2Rel>()).spec), spec) }
 }
 pub unsafe extern "C" fn sift_f2_store_rel(s: *const u8) -> CSiftF2Rel {
     unsafe {
-        let mut out: CSiftF2Rel = FromZeros::new_zeroed();
+        let mut out: CSiftF2Rel = core::mem::zeroed();
         sift_rs_f2_store_rel(s, (&raw mut out).cast());
         out
     }
@@ -188,7 +187,7 @@ pub unsafe fn sift_rs_f2_store_rel(s: *const u8, out: *mut u8) {
         or.spec = sr.spec;
     }
 }
-pub unsafe fn sift_f2_marks_cell_val(c: *const c_void, row: c_int) -> CKeyVal {
+pub unsafe fn sift_f2_marks_cell_val(c: *const CColIn, row: c_int) -> CKeyVal {
     unsafe {
         let (mut v, r) = (CKeyVal::default(), row as usize);
         let cr = &*c.cast::<CColIn>();
@@ -267,8 +266,8 @@ unsafe fn granule_sorted(
         for r in 0..nrows {
             let cur = r & 1;
             for k in 0..nc {
-                let col = cols.add(usize::from(sort_cols[k])).cast::<c_void>();
-                buf[cur][k] = sift_f2_marks_cell_val(col, r as i32);
+                let col = cols.add(usize::from(sort_cols[k])).cast::<u8>();
+                buf[cur][k] = sift_f2_marks_cell_val(col.cast(), r as c_int);
             }
             if r > 0
                 && sift_f2d_key_tuple_cmp(spec, buf[(r - 1) & 1].as_ptr(), buf[cur].as_ptr()) > 0
@@ -305,7 +304,7 @@ pub unsafe extern "C" fn sift_f2_key_marks_begin(
             kinds.as_ptr(),
             hints.as_ptr(),
             sort_flags,
-            lim as i32,
+            lim as c_int,
             &mut spec,
         ) {
             return ptr::null_mut();
@@ -369,9 +368,9 @@ pub unsafe fn sift_f2_marks_add_granule_sub(
             let mut tmax = i64::MIN;
             for k in 0..nc {
                 let c = usize::from(*key_cols.add(k));
-                let col = gcols_p.add(c).cast::<c_void>();
-                sfirst[k] = sift_f2_marks_cell_val(col, f0 as i32);
-                slast[k] = sift_f2_marks_cell_val(col, (f1 - 1) as i32);
+                let col = gcols_p.add(c).cast::<u8>();
+                sfirst[k] = sift_f2_marks_cell_val(col.cast(), f0 as c_int);
+                slast[k] = sift_f2_marks_cell_val(col.cast(), (f1 - 1) as c_int);
             }
             if time_col >= 0 {
                 let tc = &*gcols_p.add(time_col as usize);
@@ -433,9 +432,9 @@ pub unsafe extern "C" fn sift_f2_key_marks_add_granule(
         let mut first = [CKeyVal::default(); SIFT_KEY_COLS_MAX];
         let mut last = [CKeyVal::default(); SIFT_KEY_COLS_MAX];
         for k in 0..nc {
-            let col = gcols_p.add(usize::from(sr.sort_cols[k])).cast::<c_void>();
-            first[k] = sift_f2_marks_cell_val(col, 0);
-            last[k] = sift_f2_marks_cell_val(col, nrows - 1);
+            let col = gcols_p.add(usize::from(sr.sort_cols[k])).cast::<u8>();
+            first[k] = sift_f2_marks_cell_val(col.cast(), 0);
+            last[k] = sift_f2_marks_cell_val(col.cast(), nrows - 1);
         }
         if sr.have_prev && sift_f2d_key_tuple_cmp(&sr.spec, sr.prev.as_ptr(), first.as_ptr()) > 0 {
             sr.ok = false;
@@ -486,17 +485,17 @@ pub unsafe extern "C" fn sift_f2_key_marks_finish(
             *len = 0;
             return ptr::null_mut();
         }
-        sift_f2d_key_marks_sound(blob, *len, &sb.spec, ng)
+        sift_f2d_key_marks_sound(blob.cast(), *len, &sb.spec, ng)
     }
 }
 pub unsafe extern "C" fn sift_part_key_marks(
     p_0: *mut HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
-    p_2: *const c_void,
+    p_2: *const SiftF2Rel,
 ) -> *const c_void {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null(), |out| {
-            sift_rs_part_key_marks(p_0, p_1, p_2, out)
+            sift_rs_part_key_marks(p_0, p_1, p_2.cast(), out)
         })
     }
 }
@@ -508,7 +507,7 @@ pub unsafe fn sift_rs_part_key_marks(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut spec = CKeySpec::default();
-        if !sift_f2_rel_key_spec(f, &mut spec) {
+        if !sift_f2_rel_key_spec(f.cast(), &mut spec) {
             *km_out = ptr::null();
             return Ok(());
         }
@@ -534,12 +533,12 @@ const fn key_op(op: i32) -> u8 {
     }
 }
 pub unsafe extern "C" fn sift_f2_key_plan(
-    f: *const c_void,
+    f: *const SiftF2Rel,
     cols: *const u8,
     preds: *const CColPred,
     npreds: c_int,
     keys: *mut CF2KeySet,
-    plan: *mut c_void,
+    plan: *mut sift_pg_table::types::CSiftKeyPlan,
 ) {
     unsafe {
         let plan_p = plan.cast::<CSiftKeyPlan>();
@@ -550,7 +549,7 @@ pub unsafe extern "C" fn sift_f2_key_plan(
             return;
         }
         let (kr, fr) = (&mut *keys, &*f.cast::<CSiftF2Rel>());
-        let fspec = ptr::from_ref(&fr.spec).cast::<c_void>();
+        let fspec = ptr::from_ref(&fr.spec).cast();
         let scols = fr.spec.sort_cols;
         let hints = fr.hints.cast_const();
         let pslice = if npreds <= 0 || preds.is_null() {
@@ -586,8 +585,8 @@ pub unsafe extern "C" fn sift_f2_key_plan(
             if col_idx < 0 || (col_idx == 0 && kr.n_in_vals > 0) {
                 continue;
             }
-            let cdef = (cols.cast::<CColDef>().add(p.col as usize)).cast::<c_void>();
-            if sift_f2d_undecided(cdef, ptr::from_ref(p).cast::<c_void>()) {
+            let cdef = (cols.cast::<CColDef>().add(p.col as usize)).cast();
+            if sift_f2d_undecided(cdef, ptr::from_ref(p).cast()) {
                 continue;
             }
             let ckind = spec.cols[col_idx as usize].kind;
@@ -631,17 +630,17 @@ pub unsafe extern "C" fn sift_f2_key_plan(
         };
         sift_f2d_key_plan_build(
             &spec,
-            kp.as_ptr().cast::<c_void>(),
-            kp.len() as i32,
+            kp.as_ptr().cast(),
+            kp.len() as c_int,
             in_vals_ptr,
             kr.n_in_vals,
-            plan,
+            plan.cast(),
         );
         let nb = sift_f2d_spec_int_keys(fspec).min(SIFT_BOUND_COMPS as i32);
         kr.nbound_keys = nb as u8;
         let (pcols, rcol) = ((*plan_p).prefix_cols, (*plan_p).range_col);
         if kr.nbound_keys > 1 && (pcols > 1 || (pcols == 1 && rcol)) {
-            kr.bound_plan = plan;
+            kr.bound_plan = plan.cast();
             let nb_us = usize::from(kr.nbound_keys);
             kr.bound_flags[..nb_us].copy_from_slice(&fr.spec.sort_flags[..nb_us]);
         }
@@ -649,3 +648,5 @@ pub unsafe extern "C" fn sift_f2_key_plan(
 }
 pub mod column_stats;
 pub use column_stats::*;
+
+sift_pg_base::from_zeros!(CKeyVal);

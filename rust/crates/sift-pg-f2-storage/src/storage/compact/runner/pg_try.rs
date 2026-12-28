@@ -190,7 +190,7 @@ pub(crate) unsafe fn compact_filter_row_tramp(
     r: c_int,
     arg: *mut c_void,
 ) -> bool {
-    unsafe { crate::f2::storage::compact::walk::sift_compact_filter_row(rb.cast(), r, arg) }
+    unsafe { crate::f2::storage::compact::walk::sift_compact_filter_row(rb.cast(), r, arg.cast()) }
 }
 #[inline]
 pub(crate) fn rowbuf_row_cap() -> c_int {

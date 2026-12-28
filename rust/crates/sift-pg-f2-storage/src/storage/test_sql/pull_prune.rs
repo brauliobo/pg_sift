@@ -3,22 +3,21 @@ use crate::f2::storage::abi::granule_gp::CSiftVec;
 use crate::f2::storage::part::pull_prune::abi::CSiftF2PullSpec;
 use crate::f2::storage::test_sql::format_vis_zone::CF2tColSchema;
 use crate::f2::storage::test_sql::host::{
-    F2tCall, LOCK_ACCESS_SHARE, REL_CLOSE_INDEX, REL_OPEN_PG_INDEX, RelGuard, SqlRet,
-    arg_array_copy, arg_bool, arg_i32, arg_oid, arg_string, arg_text_array, d_i64, datum_record,
-    datum_text, err_msg, host_call, pg_xact_ctx,
+    LOCK_ACCESS_SHARE, REL_CLOSE_INDEX, REL_OPEN_PG_INDEX, RelGuard, SqlRet, arg_array_copy,
+    arg_bool, arg_i32, arg_oid, arg_string, arg_text_array, d_i64, datum_record, datum_text,
+    err_msg, pg_xact_ctx,
 };
-use crate::host::sift_f2_pull_stats;
-use crate::host::{CSiftF2ElemStream, CSiftF2PullGroup};
-use crate::host::{CSiftF2ExtBatch, CSiftF2PullCol};
+use crate::f2::storage::test_sql::requests;
 use crate::host::{
-    CSiftUnnestIn, sift_unnest_any, sift_unnest_count_codes, sift_unnest_done,
+    CSiftF2ElemStream, CSiftF2ExtBatch, CSiftF2PullCol, CSiftF2PullGroup, CSiftUnnestIn,
+    sift_f2_pull_stats, sift_unnest_any, sift_unnest_count_codes, sift_unnest_done,
     sift_unnest_elem_mask, sift_unnest_expand, sift_unnest_semi, sift_unnest_weights,
 };
 use core::ffi::c_int;
+use core::mem::zeroed;
 use core::{ptr, slice};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-use sift_pg_base::zero::FromZeros;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
 const TP_MAX: usize = 8;
 use sift_abi::agg::SIFT_VEC_LEN as VEC_LEN;
@@ -155,26 +154,16 @@ fn vec_type_of(d: &CColDef) -> u32 {
         SVEC_F64
     }
 }
-struct SetupArgs<'a0, 'a1, 'a2, 'a3> {
-    schema: &'a0 CF2tColSchema,
-    first: *const c_int,
-    nleaves: *const c_int,
-    preds: &'a1 [String],
-    group_att: i32,
-    children: &'a2 [i32],
-    epreds: &'a3 [String],
-    hint: bool,
-}
 impl PullTest {
     fn new() -> Self {
-        {
+        unsafe {
             Self {
-                spec: FromZeros::new_zeroed(),
-                col_buf: FromZeros::new_zeroed(),
-                grp_buf: FromZeros::new_zeroed(),
-                rpred: FromZeros::new_zeroed(),
-                epred: FromZeros::new_zeroed(),
-                vals: FromZeros::new_zeroed(),
+                spec: zeroed(),
+                col_buf: zeroed(),
+                grp_buf: zeroed(),
+                rpred: zeroed(),
+                epred: zeroed(),
+                vals: zeroed(),
                 rt: [TestPred::default(); TP_MAX],
                 et: [TestPred::default(); TP_MAX],
                 nrt: 0,
@@ -209,102 +198,98 @@ impl PullTest {
     }
     fn setup(
         &mut self,
-        SetupArgs {
-            schema,
-            first,
-            nleaves,
-            preds,
-            group_att,
-            children,
-            epreds,
-            hint,
-        }: SetupArgs<'_, '_, '_, '_>,
+        schema: &CF2tColSchema,
+        first: *const c_int,
+        nleaves: *const c_int,
+        preds: &[String],
+        group_att: i32,
+        children: &[i32],
+        epreds: &[String],
+        hint: bool,
     ) -> Result<(), SiftError> {
-        unsafe {
-            let cols = slice::from_raw_parts(schema.cols, schema.ncols as usize);
-            let mut nv = 0usize;
-            for txt in preds {
-                let (att, op, val) = parse_pred(txt)?;
-                let slot = self.add_col(cols, first, att);
-                let leaf = *first.add(att);
-                self.rt[self.nrt] = TestPred { slot, op, val };
-                self.vals[nv].v_bits = val as u64;
-                self.rpred[self.nrt].col = leaf;
-                self.rpred[self.nrt].op = op;
-                self.rpred[self.nrt].nvals = 1;
-                self.rpred[self.nrt].vals = (&raw const self.vals[nv]);
-                nv += 1;
-                self.nrt += 1;
-            }
-            if group_att > 0 {
-                let ga = group_att as usize;
-                let (f0, nl0) = (*first.add(ga) as usize, *nleaves.add(ga) as usize);
-                let group = (f0..f0 + nl0)
-                    .find(|&i| cols[i].kind == COLK_GROUP)
-                    .ok_or_else(|| {
-                        err_msg(format!("attribute {group_att} of the index is no array"))
-                    })?;
-                self.spec.ngroups = 1;
-                self.grp_buf[0].leaf = group as i32;
-                for (c, &ord) in children.iter().enumerate() {
-                    let mut k = 0i32;
-                    let mut found = None;
-                    for i in f0..f0 + nl0 {
-                        if i32::from(cols[i].parent) == group as i32
-                            && cols[i].kind == COLK_SCALAR
-                            && cols[i].lane == 0
-                        {
-                            if k == ord {
-                                found = Some(i);
-                                break;
-                            }
-                            k += 1;
-                        }
-                    }
-                    let leaf = found.ok_or_else(|| {
-                        err_msg(format!(
-                            "child {ord} of attribute {group_att} of the index does not exist"
-                        ))
-                    })?;
-                    let vt = vec_type_of(&cols[leaf]);
-                    let ci = self.grp_buf[0].nchild as usize;
-                    self.grp_buf[0].child[ci].leaf = leaf as i32;
-                    self.grp_buf[0].child[ci].vec_type = vt;
-                    self.grp_buf[0].nchild += 1;
-                    if self.first_int_child.is_none() && vt == SVEC_I64 {
-                        self.first_int_child = Some(c);
-                    }
-                    if vt == SVEC_DICT32 && self.ncodes < 2 {
-                        self.code_child[self.ncodes] = c;
-                        self.ncodes += 1;
-                    }
-                }
-                for txt in epreds {
-                    let (child, op, val) = parse_pred(txt)?;
-                    self.et[self.net] = TestPred {
-                        slot: child,
-                        op,
-                        val,
-                    };
-                    self.vals[nv].v_bits = val as u64;
-                    self.epred[self.net].col = self.grp_buf[0].child[child].leaf;
-                    self.epred[self.net].op = op;
-                    self.epred[self.net].nvals = 1;
-                    self.epred[self.net].vals = (&raw const self.vals[nv]);
-                    nv += 1;
-                    self.net += 1;
-                }
-            }
-            self.spec.col = self.col_buf.as_mut_ptr();
-            self.spec.group = self.grp_buf.as_mut_ptr();
-            if hint {
-                self.spec.npred = self.nrt as i32;
-                self.spec.pred = self.rpred.as_ptr();
-                self.spec.nelem_pred = self.net as i32;
-                self.spec.elem_pred = self.epred.as_ptr();
-            }
-            Ok(())
+        let cols = unsafe { slice::from_raw_parts(schema.cols, schema.ncols as usize) };
+        let mut nv = 0usize;
+        for txt in preds {
+            let (att, op, val) = parse_pred(txt)?;
+            let slot = self.add_col(cols, first, att);
+            let leaf = unsafe { *first.add(att) };
+            self.rt[self.nrt] = TestPred { slot, op, val };
+            self.vals[nv].v_bits = val as u64;
+            self.rpred[self.nrt].col = leaf;
+            self.rpred[self.nrt].op = op;
+            self.rpred[self.nrt].nvals = 1;
+            self.rpred[self.nrt].vals = (&raw const self.vals[nv]);
+            nv += 1;
+            self.nrt += 1;
         }
+        if group_att > 0 {
+            let ga = group_att as usize;
+            let (f0, nl0) = unsafe { (*first.add(ga) as usize, *nleaves.add(ga) as usize) };
+            let group = (f0..f0 + nl0)
+                .find(|&i| cols[i].kind == COLK_GROUP)
+                .ok_or_else(|| {
+                    err_msg(format!("attribute {group_att} of the index is no array"))
+                })?;
+            self.spec.ngroups = 1;
+            self.grp_buf[0].leaf = group as c_int;
+            for (c, &ord) in children.iter().enumerate() {
+                let mut k = 0i32;
+                let mut found = None;
+                for i in f0..f0 + nl0 {
+                    if i32::from(cols[i].parent) == group as i32
+                        && cols[i].kind == COLK_SCALAR
+                        && cols[i].lane == 0
+                    {
+                        if k == ord {
+                            found = Some(i);
+                            break;
+                        }
+                        k += 1;
+                    }
+                }
+                let leaf = found.ok_or_else(|| {
+                    err_msg(format!(
+                        "child {ord} of attribute {group_att} of the index does not exist"
+                    ))
+                })?;
+                let vt = vec_type_of(&cols[leaf]);
+                let ci = self.grp_buf[0].nchild as usize;
+                self.grp_buf[0].child[ci].leaf = leaf as c_int;
+                self.grp_buf[0].child[ci].vec_type = vt;
+                self.grp_buf[0].nchild += 1;
+                if self.first_int_child.is_none() && vt == SVEC_I64 {
+                    self.first_int_child = Some(c);
+                }
+                if vt == SVEC_DICT32 && self.ncodes < 2 {
+                    self.code_child[self.ncodes] = c;
+                    self.ncodes += 1;
+                }
+            }
+            for txt in epreds {
+                let (child, op, val) = parse_pred(txt)?;
+                self.et[self.net] = TestPred {
+                    slot: child,
+                    op,
+                    val,
+                };
+                self.vals[nv].v_bits = val as u64;
+                self.epred[self.net].col = self.grp_buf[0].child[child].leaf;
+                self.epred[self.net].op = op;
+                self.epred[self.net].nvals = 1;
+                self.epred[self.net].vals = (&raw const self.vals[nv]);
+                nv += 1;
+                self.net += 1;
+            }
+        }
+        self.spec.col = self.col_buf.as_mut_ptr();
+        self.spec.group = self.grp_buf.as_mut_ptr();
+        if hint {
+            self.spec.npred = self.nrt as c_int;
+            self.spec.pred = self.rpred.as_ptr();
+            self.spec.nelem_pred = self.net as c_int;
+            self.spec.elem_pred = self.epred.as_ptr();
+        }
+        Ok(())
     }
     fn grow(&mut self, n_elems: u32) {
         let words = (n_elems as usize) / 64 + 2;
@@ -424,54 +409,55 @@ impl PullTest {
         b: &CSiftF2ExtBatch,
         mask: &[u64; VEC_WORDS],
     ) -> Result<(), SiftError> {
-        unsafe {
-            let es = &*b.elem.cast::<CSiftF2ElemStream>();
-            let bn = u32::from(b.n);
-            let words = ((bn + 63) / 64) as usize;
-            let mut fallback = [0u64; VEC_WORDS];
-            for w in 0..words {
-                fallback[w] = if es.layout.n_parents < bn {
-                    mask[w]
-                } else {
-                    mask[w] & *es.poison.add(w)
-                };
-            }
-            self.fallback += count_bits(&fallback, bn);
-            if es.layout.n_parents < bn {
-                return Ok(());
-            }
-            let mut uin = CSiftUnnestIn {
-                lay: &raw const es.layout,
-                parent_mask: mask.as_ptr(),
-                elem_mask: ptr::null(),
-                poison: es.poison,
-                doc_valid: es.doc_valid,
-                left: false,
+        let es = unsafe { &*b.elem.cast::<CSiftF2ElemStream>() };
+        let bn = u32::from(b.n);
+        let words = ((bn + 63) / 64) as usize;
+        let mut fallback = [0u64; VEC_WORDS];
+        for w in 0..words {
+            fallback[w] = if es.layout.n_parents < bn {
+                mask[w]
+            } else {
+                mask[w] & unsafe { *es.poison.add(w) }
             };
-            if mode.starts_with("weights") {
-                uin.left = mode == "weights_left";
-                let mut weight = [0u32; VEC_LEN];
-                let mut answered = [0u64; VEC_WORDS];
-                self.out[0] +=
-                    sift_unnest_weights(&uin, weight.as_mut_ptr(), answered.as_mut_ptr()) as i64;
-                check_weights(&uin, &weight, bn)?;
-                check_fallback(&fallback, &answered, bn)?;
-                self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
-                for i in 0..bn {
-                    self.out[3] += i64::from(weight[i as usize]) * self.first_col(b, i);
-                }
-                return Ok(());
+        }
+        self.fallback += count_bits(&fallback, bn);
+        if es.layout.n_parents < bn {
+            return Ok(());
+        }
+        let mut uin = CSiftUnnestIn {
+            lay: &raw const es.layout,
+            parent_mask: mask.as_ptr(),
+            elem_mask: ptr::null(),
+            poison: es.poison,
+            doc_valid: es.doc_valid,
+            left: false,
+        };
+        if mode.starts_with("weights") {
+            uin.left = mode == "weights_left";
+            let mut weight = [0u32; VEC_LEN];
+            let mut answered = [0u64; VEC_WORDS];
+            self.out[0] +=
+                unsafe { sift_unnest_weights(&uin, weight.as_mut_ptr(), answered.as_mut_ptr()) }
+                    as i64;
+            check_weights(&uin, &weight, bn)?;
+            check_fallback(&fallback, &answered, bn)?;
+            self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
+            for i in 0..bn {
+                self.out[3] += i64::from(weight[i as usize]) * self.first_col(b, i);
             }
-            self.grow(es.n_elems);
-            let (off0, offn) = (*es.layout.offsets, *es.layout.offsets.add(bn as usize));
-            if mode == "semi" || mode == "any" {
-                if offn > off0 {
-                    self.element_hits(es, off0, offn);
-                }
-                uin.elem_mask = self.hits.as_ptr();
-                let mut hit = [0u64; VEC_WORDS];
-                if mode == "any" {
-                    let mut known = [0u64; VEC_WORDS];
+            return Ok(());
+        }
+        self.grow(es.n_elems);
+        let (off0, offn) = unsafe { (*es.layout.offsets, *es.layout.offsets.add(bn as usize)) };
+        if mode == "semi" || mode == "any" {
+            if offn > off0 {
+                self.element_hits(es, off0, offn);
+            }
+            uin.elem_mask = self.hits.as_ptr();
+            let mut hit = [0u64; VEC_WORDS];
+            if mode == "any" {
+                let mut known = [0u64; VEC_WORDS];
+                unsafe {
                     sift_unnest_any(
                         &raw const es.layout,
                         self.hits.as_ptr(),
@@ -480,54 +466,49 @@ impl PullTest {
                         hit.as_mut_ptr(),
                         known.as_mut_ptr(),
                     );
-                    for w in 0..words {
-                        hit[w] &= !fallback[w];
-                        known[w] &= !fallback[w];
-                    }
-                    self.out[0] += count_bits(&hit, bn);
-                    self.out[1] += count_bits(&known, bn);
-                    return Ok(());
                 }
-                let mut answered = [0u64; VEC_WORDS];
-                self.out[0] += i64::from(sift_unnest_semi(
-                    &uin,
-                    hit.as_mut_ptr(),
-                    answered.as_mut_ptr(),
-                ));
-                check_fallback(&fallback, &answered, bn)?;
-                self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
+                for w in 0..words {
+                    hit[w] &= !fallback[w];
+                    known[w] &= !fallback[w];
+                }
+                self.out[0] += count_bits(&hit, bn);
+                self.out[1] += count_bits(&known, bn);
                 return Ok(());
             }
-            let mut lo = off0;
-            let mut hi = offn;
-            if hi <= lo {
-                return Ok(());
-            }
-            self.element_hits(es, lo, hi);
-            uin.elem_mask = self.hits.as_ptr();
-            self.out[0] += i64::from(sift_unnest_elem_mask(
-                &uin,
-                self.emask.as_mut_ptr(),
-                &mut lo,
-                &mut hi,
-            ));
-            if mode == "codes" {
-                self.count_groups(es, lo, hi)?;
-            }
-            if mode == "elems"
-                && let Some(fic) = self.first_int_child
-            {
-                for e in lo..hi {
-                    if bit_at(self.emask.as_ptr(), e) {
-                        let (valid, v) = child_int(es, fic, e);
-                        if valid {
-                            self.out[1] += v;
-                        }
-                    }
-                }
-            }
-            Ok(())
+            let mut answered = [0u64; VEC_WORDS];
+            self.out[0] += i64::from(unsafe {
+                sift_unnest_semi(&uin, hit.as_mut_ptr(), answered.as_mut_ptr())
+            });
+            check_fallback(&fallback, &answered, bn)?;
+            self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
+            return Ok(());
         }
+        let mut lo = off0;
+        let mut hi = offn;
+        if hi <= lo {
+            return Ok(());
+        }
+        self.element_hits(es, lo, hi);
+        uin.elem_mask = self.hits.as_ptr();
+        self.out[0] += i64::from(unsafe {
+            sift_unnest_elem_mask(&uin, self.emask.as_mut_ptr(), &mut lo, &mut hi)
+        });
+        if mode == "codes" {
+            self.count_groups(es, lo, hi)?;
+        }
+        if mode == "elems"
+            && let Some(fic) = self.first_int_child
+        {
+            for e in lo..hi {
+                if bit_at(self.emask.as_ptr(), e) {
+                    let (valid, v) = child_int(es, fic, e);
+                    if valid {
+                        self.out[1] += v;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
     fn run_batch(&mut self, mode: &str, b: &CSiftF2ExtBatch) -> Result<(), SiftError> {
         let mask = self.parent_mask(b);
@@ -624,35 +605,35 @@ fn check_fallback(
     Ok(())
 }
 fn check_weights(uin: &CSiftUnnestIn, weight: &[u32; VEC_LEN], n: u32) -> Result<(), SiftError> {
-    unsafe {
-        let mut pidx = [0u32; VEC_LEN];
-        let mut eidx = [0u32; VEC_LEN];
-        let mut seen = [0u32; VEC_LEN];
-        let mut unused = [0u64; VEC_WORDS];
-        let mut cur = CSiftUnnestCursor::default();
-        while !sift_unnest_done(uin, &cur) {
-            let m = sift_unnest_expand(
+    let mut pidx = [0u32; VEC_LEN];
+    let mut eidx = [0u32; VEC_LEN];
+    let mut seen = [0u32; VEC_LEN];
+    let mut unused = [0u64; VEC_WORDS];
+    let mut cur = CSiftUnnestCursor::default();
+    while !unsafe { sift_unnest_done(uin, &cur) } {
+        let m = unsafe {
+            sift_unnest_expand(
                 uin,
                 &mut cur,
                 pidx.as_mut_ptr(),
                 eidx.as_mut_ptr(),
                 VEC_LEN as u32,
                 unused.as_mut_ptr(),
-            );
-            for &p in &pidx[..m as usize] {
-                seen[p as usize] += 1;
-            }
+            )
+        };
+        for &p in &pidx[..m as usize] {
+            seen[p as usize] += 1;
         }
-        for p in 0..n as usize {
-            if seen[p] != weight[p] {
-                return Err(err_msg(format!(
-                    "parent {p} has weight {} and gives {} pairs",
-                    weight[p], seen[p]
-                )));
-            }
-        }
-        Ok(())
     }
+    for p in 0..n as usize {
+        if seen[p] != weight[p] {
+            return Err(err_msg(format!(
+                "parent {p} has weight {} and gives {} pairs",
+                weight[p], seen[p]
+            )));
+        }
+    }
+    Ok(())
 }
 pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
@@ -669,22 +650,15 @@ pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let group_att = arg_i32(fcinfo, 4)?;
         let (children, _) = arg_array_copy::<i32>(fcinfo, 5)?;
         let epreds = arg_text_array(fcinfo, 6)?;
-        let mut rc = F2tCall::default().p(0, index.raw()).with_i([0]);
-        host_call(110, &mut rc)?;
-        let schema = &*rc.p[2].cast::<CF2tColSchema>();
-        let first = rc.p[3].cast::<c_int>();
-        let nleaves = rc.p[4].cast::<c_int>();
+        let mut rc = sift_pg_base::req!(requests::Storage; relation: (index.raw()).cast(), kind: 0);
+        rc.call()?;
+        let schema = { &*rc.schema.cast::<CF2tColSchema>() };
+        let first = rc.first.cast::<c_int>();
+        let nleaves = rc.leaves.cast::<c_int>();
         let mut t = Box::new(PullTest::new());
-        t.setup(SetupArgs {
-            schema,
-            first,
-            nleaves,
-            preds: &preds,
-            group_att,
-            children: &children,
-            epreds: &epreds,
-            hint,
-        })?;
+        t.setup(
+            schema, first, nleaves, &preds, group_att, &children, &epreds, hint,
+        )?;
         if mode.starts_with("weights") && t.grp_buf[0].nchild > 0 {
             return Err(err_msg("weights read no element column"));
         }
@@ -697,23 +671,23 @@ pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
             return Err(err_msg(format!("unknown mode \"{mode}\"")));
         }
         let snap = pg_xact_ctx(8)?.snap;
-        let mut bc = F2tCall::default().ptrs((index.raw(), snap, (&raw const t.spec).cast_mut()));
-        host_call(119, &mut bc)?;
-        let pull = bc.p[3];
+        let mut bc = sift_pg_base::req!(requests::BeginPull; relation: (index.raw()).cast(), snapshot: (snap).cast(), spec: ((&raw const t.spec).cast_mut()).cast());
+        bc.call()?;
+        let pull = bc.pull;
         let run_res = (|| -> Result<CF2tPullStats, SiftError> {
             loop {
-                let mut nc = F2tCall::default().p(0, pull);
-                host_call(120, &mut nc)?;
-                if nc.p[1].is_null() {
+                let mut nc = sift_pg_base::req!(requests::NextPull; pull: (pull).cast());
+                nc.call()?;
+                if nc.batch.is_null() {
                     break;
                 }
-                let batch = &*nc.p[1].cast::<CSiftF2ExtBatch>();
+                let batch = { &*nc.batch.cast::<CSiftF2ExtBatch>() };
                 t.run_batch(&mode, batch)?;
             }
-            Ok(*sift_f2_pull_stats(pull).cast::<CF2tPullStats>())
+            Ok({ *sift_f2_pull_stats(pull).cast::<CF2tPullStats>() })
         })();
-        let mut ec = F2tCall::default().p(0, pull);
-        let _ = host_call(121, &mut ec);
+        let mut ec = sift_pg_base::req!(requests::EndPull; pull: (pull).cast());
+        let _ = ec.call();
         let st = run_res?;
         let groups_str = t.groups_text();
         let v = [

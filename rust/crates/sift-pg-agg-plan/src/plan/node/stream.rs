@@ -1,5 +1,4 @@
 use crate::plan::common::write_opt;
-use core::ffi::c_void;
 use sift_agg_vexpr::stream::{
     RawAggInfo, RawKeyInfo, StreamHost, StreamSpecState, build_stream_spec, run_stream_upper_paths,
 };
@@ -9,12 +8,16 @@ pub use sift_pg_agg_exec::shared::plan::node_stream::{
 };
 type StreamStep = unsafe fn(&mut CStreamArgs) -> Result<(), SiftError>;
 #[inline]
-fn stream_op(ctx: *mut c_void, step: StreamStep, a: &mut CStreamArgs) -> Result<(), SiftError> {
-    a.ctx = ctx;
+fn stream_op(
+    ctx: *mut sift_abi::PgNode,
+    step: StreamStep,
+    a: &mut CStreamArgs,
+) -> Result<(), SiftError> {
+    a.ctx = ctx.cast();
     unsafe { step(a) }
 }
 struct StreamBridge {
-    ctx: *mut c_void,
+    ctx: *mut sift_abi::PgNode,
 }
 impl StreamHost for StreamBridge {
     type Err = SiftError;
@@ -99,7 +102,7 @@ impl StreamHost for StreamBridge {
     }
     fn spec_intern_filter(&mut self, filter_ptr: usize) -> Result<i32, Self::Err> {
         let mut a = CStreamArgs {
-            ptr_a: filter_ptr as *mut c_void,
+            ptr_a: (filter_ptr as *mut u8).cast(),
             ..CStreamArgs::default()
         };
         stream_op(self.ctx, crate::hooks::stream_spec_intern_filter, &mut a)?;
@@ -109,15 +112,15 @@ impl StreamHost for StreamBridge {
         let bins: Vec<CStreamBinSpec> = st.bins.iter().map(CStreamBinSpec::from).collect();
         let vals: Vec<CStreamValSpec> = st.vals.iter().map(CStreamValSpec::from).collect();
         let aggs: Vec<CStreamAggSpec> = st.aggs.iter().map(CStreamAggSpec::from).collect();
-        let mut commit_ptrs: [*const c_void; 5] = [
-            st.key_slots.as_ptr().cast::<c_void>(),
-            st.key_typids.as_ptr().cast::<c_void>(),
-            bins.as_ptr().cast::<c_void>(),
-            vals.as_ptr().cast::<c_void>(),
-            aggs.as_ptr().cast::<c_void>(),
+        let mut commit_ptrs: [*const sift_abi::PgNode; 5] = [
+            st.key_slots.as_ptr().cast(),
+            st.key_typids.as_ptr().cast(),
+            bins.as_ptr().cast(),
+            vals.as_ptr().cast(),
+            aggs.as_ptr().cast(),
         ];
         let mut a = CStreamArgs {
-            ptr_a: commit_ptrs.as_mut_ptr().cast::<c_void>(),
+            ptr_a: commit_ptrs.as_mut_ptr().cast(),
             i32_a: st.key_slots.len() as i32,
             i32_b: bins.len() as i32,
             i32_c: vals.len() as i32,
@@ -128,7 +131,7 @@ impl StreamHost for StreamBridge {
     }
 }
 pub unsafe fn sift_rs_stream_build_spec(
-    ctx: *mut c_void,
+    ctx: *mut sift_abi::PgNode,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
     let mut host = StreamBridge { ctx };
@@ -136,7 +139,7 @@ pub unsafe fn sift_rs_stream_build_spec(
     unsafe { write_opt(ok_out, ok) };
     Ok(())
 }
-pub unsafe fn sift_rs_stream_upper_paths(ctx: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_stream_upper_paths(ctx: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let mut host = StreamBridge { ctx };
     run_stream_upper_paths(&mut host)
 }

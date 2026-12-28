@@ -185,7 +185,7 @@ fn merge_from_local(
 fn merge_from_blob(
     mc: &mut [MergeColState],
     ncols: usize,
-    blob: *const c_void,
+    blob: *const u8,
     len: usize,
     total_rows: &mut u64,
     str_cap: usize,

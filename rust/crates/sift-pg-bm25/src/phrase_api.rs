@@ -143,7 +143,7 @@ unsafe fn phrase_match_rs(
     unsafe {
         crate::guard::run_ffi(err, || {
             sift_rs_phrase_match_eval(
-                c.cast::<c_void>(),
+                c.cast(),
                 ph.nterms,
                 ph.order,
                 ph.leaf,
@@ -247,7 +247,7 @@ unsafe fn phrase_group(pc: *mut PhraseCur, g: *const SiftGrp) -> bool {
                 g,
                 (*pc).c.buf,
                 Some(phrase_pred_rs),
-                (&raw mut pctx).cast::<c_void>(),
+                (&raw mut pctx).cast(),
                 &raw mut (*pc).c.g,
                 &mut matched,
             )
@@ -376,7 +376,11 @@ unsafe fn doc_score(p: *mut CSiftPlan, d: *mut RsDoc) -> f32 {
         score
     }
 }
-pub(crate) unsafe fn doc_pass(p: *mut CSiftPlan, doc: *mut c_void, score: *mut f32) -> bool {
+pub(crate) unsafe fn doc_pass(
+    p: *mut CSiftPlan,
+    doc: *mut sift_abi::handles::Varlena,
+    score: *mut f32,
+) -> bool {
     let mut ptr = ptr::null();
     let mut len: c_int = 0;
     unsafe {
@@ -393,7 +397,11 @@ pub(crate) unsafe fn doc_pass(p: *mut CSiftPlan, doc: *mut c_void, score: *mut f
     }
     true
 }
-pub unsafe fn sift_plan_eval_doc(p: *mut CSiftPlan, doc: *mut c_void, score: &mut f32) -> bool {
+pub unsafe fn sift_plan_eval_doc(
+    p: *mut CSiftPlan,
+    doc: *mut sift_abi::handles::Varlena,
+    score: &mut f32,
+) -> bool {
     let mut ptr = ptr::null();
     let mut len: c_int = 0;
     unsafe {
@@ -410,8 +418,11 @@ pub unsafe fn sift_plan_eval_doc(p: *mut CSiftPlan, doc: *mut c_void, score: &mu
     true
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_recheck(plan: *mut CSiftPlan, doc: *mut c_void) -> bool {
-    unsafe { doc_pass(plan, doc, ptr::null_mut()) }
+pub unsafe extern "C" fn sift_plan_recheck(
+    plan: *mut CSiftPlan,
+    doc: *mut sift_abi::handles::Varlena,
+) -> bool {
+    unsafe { doc_pass(plan, doc.cast(), ptr::null_mut()) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_recheck_needed(plan: *const CSiftPlan) -> bool {

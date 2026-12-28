@@ -1,21 +1,21 @@
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::delta::range::{RangeCubeImplArgs, range_cube_impl};
+use crate::scope::store::host_pfree;
 use crate::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::scope::store::over::core::{
     CSiftMeasMask, CSiftScopeNewest, CSiftScopeShape, sift_f2b_hook_scube_free,
 };
 use crate::scope::store::over::dv::sift_f2b_hook_scube_row_count;
+use crate::scope::store::status_to_err;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
-use crate::scope::store::{host_pfree, status_to_err};
 use core::ffi::c_void;
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{HostScope, SiftErrBuf};
 use sift_f2_cube::shape::{
     scope_day_end, scope_day_of, scope_day_start, scope_month_end, scope_month_first,
     scope_month_of,
 };
-use sift_pg_base::zero::FromZeros;
 const SIFT_SERVE_CLEAN_CUBE: i32 = 0;
 pub(crate) use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
 use crate::f2::scope::common::SIFT_SERVE_DELTA_CUBE;
@@ -48,10 +48,10 @@ impl Default for CubeBuf {
 }
 impl CubeBuf {
     pub(crate) fn as_ptr(&self) -> *const c_void {
-        self.bytes.as_ptr() as *const c_void
+        self.bytes.as_ptr().cast()
     }
     pub(crate) fn as_mut_ptr(&mut self) -> *mut c_void {
-        self.bytes.as_mut_ptr() as *mut c_void
+        self.bytes.as_mut_ptr().cast()
     }
 }
 const _: () = assert!(size_of::<CSiftScopeQueryNeeds>() == 72);
@@ -62,13 +62,13 @@ use crate::scope::store::delta::rt::{
     sift_f2b_hook_delta_key_cube_unchanged, sift_f2b_hook_delta_months_live,
     sift_f2b_hook_delta_slice_cube,
 };
-pub(crate) use crate::scope::store::query_rt::{
-    sift_f2b_hook_delta_added_cube_span, sift_f2b_hook_delta_take_out,
-    sift_f2b_hook_scube_flatten_leaves, sift_f2b_hook_scube_merge,
-};
+pub(crate) use crate::scope::store::query_rt::sift_f2b_hook_delta_added_cube_span;
 use crate::scope::store::query_rt::{
     sift_f2b_hook_delta_added_rank_info, sift_f2b_hook_delta_mode_dirty, sift_f2b_hook_delta_shape,
     sift_f2b_hook_scube_time_info,
+};
+pub(crate) use crate::scope::store::query_rt::{
+    sift_f2b_hook_delta_take_out, sift_f2b_hook_scube_flatten_leaves, sift_f2b_hook_scube_merge,
 };
 #[inline]
 fn flat_need(q: &CSiftScopeQueryNeeds) -> bool {
@@ -101,8 +101,9 @@ pub(crate) fn query_need_mask(q: &CSiftScopeQueryNeeds) -> CSiftScopeNeedMask {
 }
 fn rest_subtracts(sc: *const HostScope, q: &CSiftScopeQueryNeeds) -> bool {
     unsafe {
-        let mut shape: CSiftScopeShape = FromZeros::new_zeroed();
-        sift_f2b_hook_delta_shape(sc.cast(), &raw mut shape);
+        let mut shape = MaybeUninit::<CSiftScopeShape>::zeroed();
+        sift_f2b_hook_delta_shape(sc.cast(), shape.as_mut_ptr());
+        let shape = shape.assume_init();
         let meas = if q.has_need {
             CSiftMeasMask {
                 w: q.need.meas_mask,
@@ -121,7 +122,7 @@ fn rest_subtracts(sc: *const HostScope, q: &CSiftScopeQueryNeeds) -> bool {
     }
 }
 pub(crate) fn fold_into(
-    dst: *mut c_void,
+    dst: *mut u8,
     have: &mut bool,
     src: &mut CubeBuf,
 ) -> Result<(), sift_host::SiftError> {
@@ -133,7 +134,7 @@ pub(crate) fn fold_into(
             Ok(())
         } else {
             let mut eb = SiftErrBuf::default();
-            let st = sift_f2b_hook_scube_merge(dst, src.as_ptr(), &mut eb);
+            let st = sift_f2b_hook_scube_merge(dst, src.as_ptr().cast(), &mut eb);
             sift_f2b_hook_scube_free(src.as_mut_ptr());
             status_to_err(st, &eb)
         }
@@ -147,7 +148,7 @@ pub(crate) fn key_cube_impl(
     exact_out: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut shape: CSiftScopeShape = FromZeros::new_zeroed();
+        let mut shape = MaybeUninit::<CSiftScopeShape>::zeroed();
         let mut root_buf = [0u64; 16];
         let (unfiltered_excl, changed, nchanged, has_added_cb, has_root) =
             sift_pg_base::guard::host_out(
@@ -156,7 +157,7 @@ pub(crate) fn key_cube_impl(
                     sift_f2b_hook_delta_key_ctx(SiftF2bHookDeltaKeyCtxArgs {
                         sc_ptr: sc.cast(),
                         key,
-                        sh: &raw mut shape,
+                        sh: shape.as_mut_ptr(),
                         ue: unfiltered_excl,
                         ch: changed,
                         nch: nchanged,
@@ -200,7 +201,7 @@ pub(crate) fn key_cube_impl(
                 changed,
                 SiftF2bHookDeltaKeyCubeChangedArgs {
                     nch: nchanged,
-                    out_ptr: out,
+                    out_ptr: out.cast(),
                     ex: exact_out,
                     have: &mut have,
                     err: __err,
@@ -436,7 +437,7 @@ pub(crate) fn range_cube_dims(
                         if have {
                             sift_f2b_hook_scube_free(out);
                         }
-                        host_pfree(months as *mut c_void);
+                        host_pfree(months as *mut u8);
                         return Err(e);
                     }
                 };
@@ -447,7 +448,7 @@ pub(crate) fn range_cube_dims(
                     if have {
                         sift_f2b_hook_scube_free(out);
                     }
-                    host_pfree(months as *mut c_void);
+                    host_pfree(months as *mut u8);
                     *served = false;
                     return Ok(false);
                 }
@@ -459,7 +460,7 @@ pub(crate) fn range_cube_dims(
                         if have {
                             sift_f2b_hook_scube_free(out);
                         }
-                        host_pfree(months as *mut c_void);
+                        host_pfree(months as *mut u8);
                         return Err(e);
                     }
                 }
@@ -468,11 +469,14 @@ pub(crate) fn range_cube_dims(
                 continue;
             }
             if have {
-                let r_m = sift_pg_base::host_result!(sift_f2b_hook_scube_merge(out, c.as_ptr()));
+                let r_m = sift_pg_base::host_result!(sift_f2b_hook_scube_merge(
+                    out.cast(),
+                    c.as_ptr().cast()
+                ));
                 sift_f2b_hook_scube_free(c.as_mut_ptr());
                 if let Err(e) = r_m {
                     sift_f2b_hook_scube_free(out);
-                    host_pfree(months as *mut c_void);
+                    host_pfree(months as *mut u8);
                     return Err(e);
                 }
             } else {
@@ -480,7 +484,7 @@ pub(crate) fn range_cube_dims(
                 have = true;
             }
         }
-        host_pfree(months as *mut c_void);
+        host_pfree(months as *mut u8);
         *served = true;
         if have {
             if sift_f2b_hook_scube_row_count(out.cast()) > 0 {

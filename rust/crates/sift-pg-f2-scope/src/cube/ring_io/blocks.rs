@@ -29,7 +29,7 @@ unsafe fn topk_ensure_loaded(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result
         if !b.meta.is_null() {
             let MetaTopkGet { mut topk, .. } = meta_topk_get(b.meta);
             let read_fn = sift_f2a_topk_read_blocks_fn();
-            if topk.read == read_fn && topk.arg == ptr::from_mut(b).cast::<c_void>() {
+            if topk.read == read_fn && topk.arg == ptr::from_mut(b).cast() {
                 let raw_total = (*b.fences.add(b.count as usize)).raw_off;
                 topk.len = raw_total;
                 sift_f2a_meta_topk_set(b.meta, &topk, cx, b.disk.len, false);
@@ -42,7 +42,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
     arg: *mut TopKBlocks,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -184,7 +184,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
             len: stored,
             off: 0,
             read: read_fn,
-            arg: b_ptr.cast::<c_void>(),
+            arg: b_ptr.cast(),
         };
         sift_f2a_meta_topk_set(m, &new_sec, ptr::null_mut(), stored, topk_packed);
         if topk_packed {
@@ -277,7 +277,7 @@ unsafe fn topk_copy_all(
             if !out.is_null() {
                 return sift_f2a_scope_stream_range(out, sec, 0, sr.len, err);
             }
-            return sift_f2a_bytes_read(sec, 0, sr.len, dst.cast::<c_void>(), err);
+            return sift_f2a_bytes_read(sec, 0, sr.len, dst.cast(), err);
         }
         let b = &mut *(sr.arg.cast::<TopKBlocks>());
         if !b.loaded {
@@ -309,7 +309,7 @@ unsafe fn topk_copy_all(
                     sr.arg.cast(),
                     off,
                     len,
-                    dst.add(off as usize).cast::<c_void>(),
+                    (dst.add(off as usize).cast::<u8>()).cast::<u8>(),
                     err,
                 )
             });
@@ -375,7 +375,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
                     ptr::from_ref(&b.disk),
                     la.stored_off,
                     last_raw,
-                    raw.as_mut_ptr().cast::<c_void>(),
+                    raw.as_mut_ptr().cast(),
                     err,
                 ));
             } else {
@@ -436,7 +436,7 @@ pub(super) unsafe fn write_topk_fences_dir(
                     .collect();
                 let st = sift_f2a_scope_write(
                     out,
-                    small.as_ptr().cast::<c_void>(),
+                    small.as_ptr().cast(),
                     (small.len() * size_of::<SiftScopeTopKBlockC>()) as u64,
                     err,
                 );
@@ -444,7 +444,7 @@ pub(super) unsafe fn write_topk_fences_dir(
             } else {
                 let st = sift_f2a_scope_write(
                     out,
-                    fences.as_ptr().cast::<c_void>(),
+                    fences.as_ptr().cast(),
                     core::mem::size_of_val(fences) as u64,
                     err,
                 );

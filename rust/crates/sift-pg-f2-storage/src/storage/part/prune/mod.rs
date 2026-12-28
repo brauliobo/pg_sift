@@ -25,8 +25,7 @@ use sift_abi::pg::USECS_PER_DAY;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 const SIFT_HOT_WINDOW_DAYS: i64 = 30;
 use crate::abi::consts::SIFT_KEY_PLAN_RANGES;
-use crate::f2::consts::SEC_ZONES;
-use crate::f2::consts::{SIFT_EPOCH_NONE, SIFT_KEY_PLAN_EMPTY};
+use crate::f2::consts::{SEC_ZONES, SIFT_EPOCH_NONE, SIFT_KEY_PLAN_EMPTY};
 use crate::f2::storage::abi::consts::{
     SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY,
     SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1,
@@ -165,10 +164,10 @@ fn range_of(r: &LeadRange, flags: u32) -> CF2KeyRange {
         k
     }
 }
-unsafe fn key_ranges(f: *const c_void, preds: &[CColPred], ks: &mut CF2KeySet) -> bool {
+unsafe fn key_ranges(f: *const CSiftF2Rel, preds: &[CColPred], ks: &mut CF2KeySet) -> bool {
     unsafe {
         let fr = &*f.cast::<CSiftF2Rel>();
-        let spec = ptr::from_ref(&fr.spec).cast::<c_void>();
+        let spec = ptr::from_ref(&fr.spec).cast();
         let nkey = fr.nkey;
         let sort_cols = fr.spec.sort_cols;
         let lead_col = if nkey > 0 && !sort_cols.is_null() {
@@ -268,14 +267,14 @@ unsafe fn key_ranges(f: *const c_void, preds: &[CColPred], ks: &mut CF2KeySet) -
 }
 pub unsafe extern "C" fn sift_f2_key_set(
     p_0: *mut HostRel,
-    p_1: *const c_void,
+    p_1: *const sift_abi::handles::SiftF2Rel,
     p_2: *const CColPred,
     p_3: c_int,
     p_4: *mut CF2KeySet,
 ) -> bool {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
-            sift_rs_f2_key_set(p_0, p_1, p_2, p_3, p_4, out, eb)
+            sift_rs_f2_key_set(p_0, p_1.cast(), p_2, p_3, p_4, out, eb)
         })
     }
 }
@@ -291,7 +290,7 @@ pub unsafe fn sift_rs_f2_key_set(
     unsafe {
         let _f = || {
             ptr::write_bytes(ks, 0, 1);
-            let spec = (f.cast::<u8>().add(136)).cast::<c_void>();
+            let spec = (f.cast::<u8>().add(136)).cast::<u8>();
             let sig = sift_f2_spec_key_sig(spec.cast());
             let mut tgen = 0u64;
             sift_f2d_key_trusted_gen_try(rel, sig, &mut tgen)?;
@@ -302,7 +301,7 @@ pub unsafe fn sift_rs_f2_key_set(
             } else {
                 slice::from_raw_parts(preds, npreds as usize)
             };
-            let ok = key_ranges(f, pslice, ksr);
+            let ok = key_ranges(f.cast(), pslice, ksr);
             if ok && ksr.trusted_gen != 0 {
                 ksr.hull = CF2KeyRange {
                     ilo: i64::MIN,
@@ -317,7 +316,7 @@ pub unsafe fn sift_rs_f2_key_set(
     }
 }
 pub unsafe extern "C" fn sift_f2_key_set_union(
-    f: *const c_void,
+    f: *const sift_abi::handles::SiftF2Rel,
     ranges: *const CScanSpans,
     keys: *mut CF2KeySet,
     cx: *mut HostMemCtx,
@@ -369,7 +368,7 @@ fn key_range_at(ks: &CF2KeySet, i: usize) -> &CF2KeyRange {
     }
 }
 pub unsafe fn sift_rs_f2_row_key_range(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     cells: *const c_void,
     rr: &mut CF2KeyRange,
     ok_out: &mut bool,
@@ -472,7 +471,7 @@ fn key_bounds_overlap(lo: *const u8, hi: *const u8, ks: &CF2KeySet) -> bool {
             last.as_mut_ptr(),
         );
         sift_f2d_key_plan_overlaps(
-            ks.bound_plan,
+            ks.bound_plan.cast(),
             first.as_ptr(),
             last.as_ptr(),
             SIFT_KEY_BYTES_MAX as u32,
@@ -482,10 +481,10 @@ fn key_bounds_overlap(lo: *const u8, hi: *const u8, ks: &CF2KeySet) -> bool {
 pub unsafe fn sift_f2_key_range_plan(
     f: *const c_void,
     range: *const CF2KeyRange,
-    plan: *mut c_void,
+    plan: *mut sift_abi::handles::Plan,
 ) -> bool {
     unsafe {
-        let spec = (f.cast::<u8>().add(136)).cast::<c_void>();
+        let spec = (f.cast::<u8>().add(136)).cast();
         let nbound = sift_f2d_spec_int_keys(spec).min(SIFT_BOUND_COMPS as i32);
         if range.is_null() || nbound == 0 {
             return false;
@@ -530,7 +529,10 @@ pub unsafe fn sift_f2_entry_overlaps(e: *const c_void, ks: *const CF2KeySet) -> 
         overlaps && (ksr.trusted_gen != 0 || key_bounds_overlap(elo, ehi, ksr))
     }
 }
-pub unsafe extern "C" fn sift_f2_part_overlaps(d: *const c_void, ks: *const CF2KeySet) -> bool {
+pub unsafe extern "C" fn sift_f2_part_overlaps(
+    d: *const CSiftPartDesc,
+    ks: *const CF2KeySet,
+) -> bool {
     unsafe {
         let (ksr, dr) = (&*ks, &*d.cast::<CSiftPartDesc>());
         if dr.part_gen < ksr.trusted_gen {
@@ -539,11 +541,11 @@ pub unsafe extern "C" fn sift_f2_part_overlaps(d: *const c_void, ks: *const CF2K
         let dlo = dr.key_lo.as_ptr();
         let dhi = dr.key_hi.as_ptr();
         if ksr.n_in_vals > 0 {
-            return part_meets_list(d, ksr) && key_bounds_overlap(dlo, dhi, ksr);
+            return part_meets_list(d.cast(), ksr) && key_bounds_overlap(dlo, dhi, ksr);
         }
         for i in 0..(ksr.n.max(0) as usize) {
             let kr = key_range_at(ksr, i);
-            if sift_f2_key_range_meets(d, kr) {
+            if sift_f2_key_range_meets(d.cast(), kr) {
                 return key_bounds_overlap(dlo, dhi, ksr);
             }
         }

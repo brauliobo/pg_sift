@@ -468,7 +468,7 @@ pub unsafe fn sift_rs_col_gorder_head(
     col: c_int,
     p: u32,
     w: u32,
-    buf: *mut c_void,
+    buf: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -478,7 +478,7 @@ pub unsafe fn sift_rs_col_gorder_head(
         ptr::write(b.add(GORDBUF_OFF_STORED) as *mut bool, stored);
         if stored {
             let seg = (*src_field::<*mut ColCursorC>(src, CS_OFF_SEG).add(j as usize)).seg;
-            return cseg_gorder_fill_try(seg, gorder_slot(src, j, col), p, w, buf, err);
+            return cseg_gorder_fill_try(seg, gorder_slot(src, j, col), p, w, buf.cast(), err);
         }
         let g = gorder_mem(src, j, v);
         let at = (p / SIFT_CGORD_ROWS) * SIFT_CGORD_ROWS;

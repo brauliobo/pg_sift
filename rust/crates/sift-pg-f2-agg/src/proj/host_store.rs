@@ -58,13 +58,13 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_base(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     {
-        unsafe { sift_r3_pg_host_base_build(h, plan_p, sort_kind, out, err) };
+        unsafe { sift_r3_pg_host_base_build(h.cast(), plan_p, sort_kind, out, err) };
     };
     err_status(err)
 }
 pub(crate) struct SiftR3RsAggHostScanRestArgs<'a0> {
     pub(crate) h: *const c_void,
-    pub(crate) plan: *const c_void,
+    pub(crate) plan: *const sift_abi::handles::Plan,
     pub(crate) skip: *const u64,
     pub(crate) nskip: c_int,
     pub(crate) leaves: *const c_int,
@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_store_par_stream(
 pub unsafe fn sift_r3_rs_f2_store_compile_quals(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
-    quals: *const c_void,
+    quals: *const sift_abi::PgList,
     jsonqual: *mut c_void,
     cx: *mut sift_abi::HostMemCtx,
     out: *mut CSiftStoreQuals,

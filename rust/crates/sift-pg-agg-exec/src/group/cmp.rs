@@ -108,7 +108,9 @@ fn cmp_alloc_raw(c: &CSiftCompact, n: usize, align: usize, zero: bool) -> *mut c
         if !c.arena.is_null() {
             return (*c.arena).alloc(n, align, zero);
         }
-        host_alloc_huge(c.cx, n, align, zero, ptr::null_mut()).unwrap_or(ptr::null_mut())
+        host_alloc_huge(c.cx, n, align, zero, ptr::null_mut())
+            .unwrap_or(ptr::null_mut())
+            .cast()
     }
 }
 #[inline]
@@ -121,7 +123,9 @@ unsafe fn cmp_free_raw(c: &CSiftCompact, p: *mut c_void) {
 unsafe fn regrow(c: &CSiftCompact, old: *mut c_void, oldn: usize, newn: usize) -> *mut c_void {
     unsafe {
         if c.arena.is_null() && !old.is_null() {
-            return host_realloc_huge(old, newn, ptr::null_mut()).unwrap_or(ptr::null_mut());
+            return host_realloc_huge(old.cast(), newn, ptr::null_mut())
+                .unwrap_or(ptr::null_mut())
+                .cast();
         }
         let p = cmp_alloc_raw(c, newn, CMP_ARRAY_ALIGN, false);
         if !p.is_null() && !old.is_null() && oldn > 0 {

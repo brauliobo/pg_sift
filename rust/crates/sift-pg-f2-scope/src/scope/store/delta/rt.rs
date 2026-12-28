@@ -80,7 +80,7 @@ fn compute_delta_layout(
     l
 }
 fn delta_payload_bytes(l: &DeltaLayout, is_slab: bool) -> usize {
-    let meas_cnt = (l.meas_mask.w[0].count_ones() + l.meas_mask.w[1].count_ones()) as usize;
+    let meas_cnt = l.meas_mask.popcount() as usize;
     let mut per_row = 8 * (1 + l.dim_mask.count_ones() as usize)
         + 9 * (usize::from(l.time_array) + l.ring_mask.count_ones() as usize + meas_cnt);
     if is_slab {
@@ -194,7 +194,7 @@ unsafe fn alloc_cache_blob(
     if raw.is_null() {
         return Err(SiftStatus::ErrOom);
     }
-    Ok(Some((cx, raw)))
+    Ok(Some((cx, raw.cast())))
 }
 pub(crate) unsafe fn sift_f2b_hook_dv_delta_copy_in(
     val_ptr: *const CScopeDvDeltaEntry,
@@ -333,7 +333,7 @@ unsafe fn copy_cube_in_cx(
         if copy.is_null() {
             Err(SiftStatus::ErrOom)
         } else {
-            Ok(copy)
+            Ok(copy.cast())
         }
     }
 }
@@ -372,7 +372,7 @@ pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
 }
 pub(crate) struct SiftF2bHookTidResolveArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub(crate) p_ptr: *mut crate::scope::store::structs::CScopeParts,
-    pub(crate) s_ptr: *mut c_void,
+    pub(crate) s_ptr: *mut CScopeSlot,
     pub(crate) miss: *const u64,
     pub(crate) nmiss: u32,
     pub(crate) hits_tid_out: &'a0 mut *mut u64,
@@ -439,7 +439,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_parts_key(p_ptr: &CScopeParts, out: &mut
         o.gen_id = p.pair_gen;
         o.ord = sc.ord;
         o.leaf = p.excl_leaf;
-        o.path_meas = [p.path_meas.w[0], p.path_meas.w[1]];
+        o.path_meas = p.path_meas.w;
         ptr::copy_nonoverlapping(
             (&raw const p.need).cast::<u8>(),
             (&raw mut o.need).cast::<u8>(),

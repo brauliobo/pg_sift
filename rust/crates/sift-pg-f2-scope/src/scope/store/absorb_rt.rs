@@ -2,27 +2,18 @@
 //! orchestration (replaces 100% of `src/host_pg/f2_scope_pg_absorb.c`).
 
 use crate::scope::store::Phase;
-pub(crate) use crate::scope::store::pg::sift_pg_cd_gran_cells;
-pub(crate) use crate::scope::store::pg::sift_pg_cd_part_map_free;
-pub(crate) use crate::scope::store::pg::sift_pg_decode_rows_abs;
-pub(crate) use crate::scope::store::pg::sift_pg_dv_read_for_part;
-pub(crate) use crate::scope::store::pg::sift_pg_f2_store_open;
-pub(crate) use crate::scope::store::pg::sift_pg_f24_ext_write_allowed;
-pub(crate) use crate::scope::store::pg::sift_pg_gran_counted_check;
-pub(crate) use crate::scope::store::pg::sift_pg_horizon_u64;
-pub(crate) use crate::scope::store::pg::sift_pg_manifest_find_part_descs;
-pub(crate) use crate::scope::store::pg::sift_pg_manifest_read_parts;
-pub(crate) use crate::scope::store::pg::sift_pg_slot_dv_gran;
-pub(crate) use crate::scope::store::pg::sift_pg_snap_unregister;
-pub(crate) use crate::scope::store::pg::sift_pg_storage_cfg_build;
-pub(crate) use crate::scope::store::pg::sift_pg_xid_horizon_settled_batch;
-pub(crate) use crate::scope::store::pg::{SiftPgCdSettledPartMapArgs, sift_pg_cd_settled_part_map};
-pub(crate) use crate::scope::store::pg::{SiftPgDeltasUnreadPartArgs, sift_pg_deltas_unread_part};
+pub(crate) use crate::scope::store::pg::{
+    SiftPgCdSettledPartMapArgs, SiftPgDeltasUnreadPartArgs, sift_pg_cd_gran_cells,
+    sift_pg_cd_part_map_free, sift_pg_cd_settled_part_map, sift_pg_decode_rows_abs,
+    sift_pg_deltas_unread_part, sift_pg_dv_read_for_part, sift_pg_f2_store_open,
+    sift_pg_f24_ext_write_allowed, sift_pg_gran_counted_check, sift_pg_horizon_u64,
+    sift_pg_manifest_find_part_descs, sift_pg_manifest_read_parts, sift_pg_slot_dv_gran,
+    sift_pg_snap_unregister, sift_pg_storage_cfg_build, sift_pg_xid_horizon_settled_batch,
+};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_DV_SETTLED};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -50,8 +41,7 @@ use super::pg_leaf::sift_pg_mcxt_switch;
 use super::structs::{CScopeDv, CScopeDvGran, CScopeParts, CScopeSlot};
 use crate::scope::store::delta::rt::sift_pg_mcxt_of;
 use crate::scope::store::over::core::CSiftMeasMask;
-use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-use crate::scope::store::refresh::budget::sift_rs_f2b_diff_parts_with_mode;
+use crate::scope::store::refresh::budget::{CSiftF2PartDiff, sift_rs_f2b_diff_parts_with_mode};
 use crate::scope::store::types::sift_pg_scan_source;
 
 use crate::f2::consts::SIFT_SMETA_L2_ONLY;
@@ -75,7 +65,6 @@ pub(crate) struct GranSourceFnC {
     mask: Option<unsafe extern "C" fn(*mut c_void, *const i64, u32, u32, u32, *mut bool)>,
     pad: u64,
 }
-sift_pg_base::from_zeros!(GranSourceFnC);
 
 pub(crate) use crate::host::fxid_precedes as sift_pg_fxid_precedes;
 
@@ -96,7 +85,7 @@ pub(crate) unsafe fn sift_f2s_diff_parts(
         ptr::write_bytes(d, 0, 1);
         Phase::DiffParts.visit();
         crate::pg_status(rel, |eb| {
-            sift_rs_f2b_diff_parts_with_mode(rel, o, mr, true, d, eb)
+            sift_rs_f2b_diff_parts_with_mode(rel, o, mr.cast(), true, d, eb)
         });
     }
 }
@@ -247,7 +236,7 @@ pub(crate) unsafe fn sift_f2b_hook_exclude_absorbed_info(
 }
 
 fn in_view_src(va: &ViewArgC) -> GranSourceFnC {
-    let mut src: GranSourceFnC = FromZeros::new_zeroed();
+    let mut src: GranSourceFnC = unsafe { core::mem::zeroed() };
     unsafe {
         pg_rs_call((*va.p).rel, |eb| {
             sift_pg_scan_source(va.p, (&raw mut src).cast(), eb)
@@ -406,7 +395,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
         let row_sz = (a.nrows as usize).max(1) * size_of::<u16>();
         let dlt_sz = (ao.ndeltas as usize).max(1) * size_of::<SiftScopeAbsorbedDeltaC>();
         let cel_sz = (ao.ncells as usize).max(1) * size_of::<SiftScopeAbsorbedCellC>();
-        let alloc_arr = |n: usize| -> *mut c_void {
+        let alloc_arr = |n: usize| -> *mut u8 {
             // SAFETY: allocates `n` bytes in `CurrentMemoryContext`.
             unsafe { crate::f2::scope::store::common::host_alloc_cur(n, false, err) }
         };
@@ -507,7 +496,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
     }
     if sift_pg_f24_ext_write_allowed() {
         crate::try_status!(unsafe {
-            sift_rs_f2b_absorb_deltas(p_ptr, a_raw, hz, &mut *hits_ptr, &mut *err)
+            sift_rs_f2b_absorb_deltas(p_ptr, a_raw.cast(), hz, &mut *hits_ptr, &mut *err)
         });
     }
     if hits.n > 1 {
@@ -517,7 +506,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
         });
     }
     if a.nentries > 0 || a.seen != 0 {
-        unsafe { *out_ptr = a_raw };
+        unsafe { *out_ptr = a_raw.cast() };
     } else {
         unsafe {
             sift_host_free(a_raw);
@@ -587,7 +576,7 @@ pub(crate) unsafe fn sift_f2b_hook_moved_run(
             if mv.is_null() {
                 return SiftStatus::ErrOom;
             }
-            p.moved = mv;
+            p.moved = mv.cast();
         }
         unsafe { sift_scope_absorbed_add(p.moved.cast(), s.part_gen, g, at.as_ptr(), k as u32) };
     }
@@ -605,7 +594,7 @@ pub(crate) unsafe fn sift_f2b_hook_parts_meta_run(
         let pcx = sift_pg_mcxt_of(p_ptr);
         let old = sift_pg_mcxt_switch(pcx);
         let meta = &*meta_ptr;
-        let mut a_raw: *mut c_void = ptr::null_mut();
+        let mut a_raw: *mut u8 = ptr::null_mut();
         let mut rs = SiftStatus::Ok;
         if meta.absorbed.len > 0 {
             a_raw = crate::f2::scope::store::common::host_alloc_cur(
@@ -623,8 +612,8 @@ pub(crate) unsafe fn sift_f2b_hook_parts_meta_run(
         sift_pg_base::try_status!(rs);
         let p = &mut *p_ptr;
         p.meta = meta_ptr;
-        p.absorbed = a_raw;
-        p.absorbed_old = a_raw;
+        p.absorbed = a_raw.cast();
+        p.absorbed_old = a_raw.cast();
         SiftStatus::Ok
     }
 }

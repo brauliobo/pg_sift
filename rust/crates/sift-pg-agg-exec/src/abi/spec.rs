@@ -213,8 +213,8 @@ pub struct CSiftAggPipeGate {
     pub filter_col: *const c_int,
     pub first: [u32; 1 + SIFT_STAR_MAX_DIMS],
     pub first_col: [c_int; 1 + SIFT_STAR_MAX_DIMS],
-    pub late_row: *mut c_void,
-    pub exists_err: *mut c_void,
+    pub late_row: *mut sift_abi::PgErrorData,
+    pub exists_err: *mut sift_abi::PgErrorData,
     pub exists_stage: c_int,
     pub joined_off: *const bool,
     pub derive_on: *const bool,
@@ -251,16 +251,17 @@ pub struct CSiftAggPipe {
     pub held: u32,
     pub part: [u32; SIFT_STAR_MAX_DIMS],
     pub fslot: [[c_int; SIFT_STAR_MAX_KEYS]; SIFT_STAR_MAX_DIMS],
-    pub kexpr: [[*mut c_void; SIFT_STAR_MAX_KEYS]; SIFT_STAR_MAX_DIMS],
+    pub kexpr:
+        [[*mut crate::pipe::direct::CSiftAggKeyExpr; SIFT_STAR_MAX_KEYS]; SIFT_STAR_MAX_DIMS],
     pub pay_slot: [c_int; SIFT_AGG_SERIES_DIM + 1],
-    pub series_lo: *mut c_void,
-    pub series_hi: *mut c_void,
+    pub series_lo: *mut crate::pipe::direct::CSiftAggKeyExpr,
+    pub series_hi: *mut crate::pipe::direct::CSiftAggKeyExpr,
     pub series_row: *mut u32,
     pub series_b: *mut CSiftAggPipeBatch,
     pub njoined: c_int,
     pub row_jexpr: bool,
     pub joined_valid: *mut bool,
-    pub joined: *mut *mut c_void,
+    pub joined: *mut *mut crate::pipe::direct::CSiftAggKeyExpr,
     pub r#type: *mut u32,
     pub typlen: *mut i16,
     pub typbyval: *mut bool,
@@ -324,4 +325,135 @@ impl CSiftAggPipeGate {
             derive_on: core::ptr::null(),
         }
     }
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftAggScanArm {
+    pub spec: *const CSiftAggSpec,
+    pub group: *mut crate::group::abi::CSiftAggGroup,
+    pub stats: *mut CSiftAggScanStats,
+    pub gate: *const crate::filter::eval::CSiftClause,
+    pub star: *mut sift_abi::handles::SiftAggStarRun,
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftHybridScan {
+    pub heap: *mut sift_abi::HostRel,
+    pub index: *mut sift_abi::HostRel,
+    pub snap: *mut sift_abi::HostSnap,
+    pub keys: *mut sift_abi::handles::ScanKeyData,
+    pub nkeys: c_int,
+    pub ext_preds: *const sift_pg_core::sys::root::col::abi::SiftColPred,
+    pub n_ext_preds: c_int,
+    pub leaves: *const c_int,
+    pub nleaves: c_int,
+    pub bridge: *const sift_pg_base::abi::engine::SiftTidBridge,
+    pub granules_seen: *mut u64,
+    pub granules_skipped: *mut u64,
+    pub parts_skipped: *mut u64,
+    pub heap_decide: bool,
+    pub quals: *const sift_abi::handles::SiftStoreQuals,
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftAggFoldCol {
+    pub attno: c_int,
+    pub leaf: c_int,
+    pub cls: u32,
+    pub scale: c_int,
+}
+
+use sift_cost::SIFT_GSEL_SPARSE_MAX;
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftGranuleSelC {
+    pub kind: u32,
+    pub nrows: u32,
+    pub nselected: u32,
+    pub nexcluded: u32,
+    pub snapshot_exact: bool,
+    pub scope_covered: bool,
+    pub pred_covered: bool,
+    pub text_covered: bool,
+    pub derived_covered: bool,
+    pub offsets: [u16; SIFT_GSEL_SPARSE_MAX],
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftHybridBatch {
+    pub tid: *const u64,
+    pub live: *const u64,
+    pub score: *const f32,
+    pub maybe: *const u64,
+    pub n: c_int,
+    pub part_slot: u16,
+    pub local_g: u32,
+    pub exact_vis: bool,
+    pub vm_trusted: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
+    pub vm_arg: *mut c_void,
+    pub cols: *const c_void,
+    pub sel: *const SiftGranuleSelC,
+}
+pub type SiftHybridSink = unsafe extern "C" fn(*mut c_void, *const CSiftHybridBatch);
+
+pub type HybridRecheck = Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>;
+pub type HybridTrusted = Option<unsafe extern "C" fn(*mut c_void) -> bool>;
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftHybridOps {
+    pub numeric_keys: bool,
+    pub facet_docvalues: bool,
+    pub scan: Option<unsafe extern "C" fn(*const CSiftHybridScan, SiftHybridSink, *mut c_void)>,
+    pub survey: Option<unsafe extern "C" fn(*const CSiftHybridScan) -> u64>,
+    pub table_has_preds:
+        Option<unsafe extern "C" fn(*const sift_abi::handles::SiftStoreQuals) -> bool>,
+    pub fold_begin: Option<
+        unsafe extern "C" fn(
+            *const CSiftAggSpec,
+            *mut crate::group::abi::CSiftAggGroup,
+            *mut sift_abi::HostRel,
+            *mut sift_abi::HostRel,
+            *mut sift_abi::HostSnap,
+            *mut CSiftAggScanStats,
+            HybridRecheck,
+            *mut c_void,
+        ) -> *mut sift_abi::handles::SiftAggScan,
+    >,
+    pub fold_cols: Option<
+        unsafe extern "C" fn(
+            *const sift_abi::handles::SiftAggScan,
+            *mut c_int,
+        ) -> *const CSiftAggFoldCol,
+    >,
+    pub fold_batch_scored: Option<
+        unsafe extern "C" fn(
+            *mut sift_abi::handles::SiftAggScan,
+            *const u64,
+            *const u64,
+            *const u64,
+            *const c_void,
+            *const f32,
+            c_int,
+            HybridTrusted,
+            *mut c_void,
+        ),
+    >,
+    pub fold_end: Option<unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan)>,
+    pub can_hybrid: Option<unsafe extern "C" fn(u32, bool) -> bool>,
+    pub open_hybrid: Option<
+        unsafe extern "C" fn(
+            *mut sift_abi::handles::EState,
+            *const crate::shared::plan::expr_lower::CSiftAggInput,
+            *const crate::abi::agg::CSiftAggVexpr,
+            *const sift_abi::handles::SiftMatchSet,
+            bool,
+        ) -> *mut crate::win::partsort::CSiftAggSource,
+    >,
+    pub batch_scores: Option<
+        unsafe extern "C" fn(
+            *mut crate::win::partsort::CSiftAggSource,
+            *mut *const f32,
+            *mut u16,
+        ) -> bool,
+    >,
 }

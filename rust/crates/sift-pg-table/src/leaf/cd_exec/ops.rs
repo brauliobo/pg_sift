@@ -4,10 +4,10 @@ use sift_pg_base::zero::FromZeros;
 use sift_table_f2::col_delta::page::PointTailCacheHitArgs;
 pub unsafe fn cds_map_key_now_try(
     rel: *mut sift_abi::HostRel,
-    vis_p: *mut c_void,
-    e_p: *const c_void,
-    pin_p: *const c_void,
-    tv_p: *const c_void,
+    vis_p: *mut u8,
+    e_p: *const u8,
+    pin_p: *const u8,
+    tv_p: *const u8,
     k_p: *mut CScanMapKey,
     ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -128,9 +128,9 @@ pub unsafe fn cds_map_key_now_try(
 pub struct CdsLoadMapTryArgs<'a0, 'a1, 'a2, 'a3> {
     pub rel: *mut sift_abi::HostRel,
     pub cx: *mut sift_abi::HostMemCtx,
-    pub vis: *mut c_void,
-    pub e: *const c_void,
-    pub tv: *const c_void,
+    pub vis: *mut u8,
+    pub e: *const u8,
+    pub tv: *const u8,
     pub ver: u64,
     pub pg: u64,
     pub ng: u32,
@@ -138,7 +138,7 @@ pub struct CdsLoadMapTryArgs<'a0, 'a1, 'a2, 'a3> {
     pub whole: bool,
     pub point: bool,
     pub bloom: u64,
-    pub mo: &'a0 mut *mut c_void,
+    pub mo: &'a0 mut *mut u8,
     pub mb: &'a1 mut usize,
     pub set: &'a2 mut bool,
     pub fc: &'a3 mut bool,
@@ -168,14 +168,14 @@ pub unsafe fn cds_load_map_try(
         let mut settled = false;
         let hit = sift_col_delta_mapcache_get(SiftColDeltaMapcacheGetArgs {
             r: rel.cast(),
-            e,
-            vt: tv,
+            e: e.cast(),
+            vt: tv.cast(),
             ver,
             pg,
             ng,
             g: if whole { u32::MAX } else { g },
             sc: if point { g } else { u32::MAX },
-            v: vis,
+            v: vis.cast(),
             ab: bloom,
             m: &mut loaded,
             set: &mut settled,
@@ -192,8 +192,17 @@ pub unsafe fn cds_load_map_try(
             };
             let mcx = sift_col_delta_part_map_context(cx);
             let old = sift_r3_mcxt_switch(mcx);
-            loaded =
-                sift_col_delta_load_map_pruned(rel.cast(), e, tv, &pr, ng, vis, ver, &mut settled);
+            loaded = (sift_col_delta_load_map_pruned(
+                rel.cast(),
+                e.cast(),
+                tv.cast(),
+                &pr,
+                ng,
+                vis.cast(),
+                ver,
+                &mut settled,
+            ))
+            .cast();
             sift_r3_mcxt_switch(old);
             loaded = sift_col_delta_part_map_share(mcx, loaded.cast()).cast();
             *fc = false;
@@ -201,28 +210,28 @@ pub unsafe fn cds_load_map_try(
         let bytes = if !loaded.is_null() {
             let mut n_g = 0u32;
             let mut nb = 0usize;
-            crate::leaf::cd_maint::cd_pm_info(loaded, &mut n_g, &mut nb);
+            crate::leaf::cd_maint::cd_pm_info(loaded.cast_const().cast(), &mut n_g, &mut nb);
             nb
         } else {
             0
         };
-        *mo = loaded;
+        *mo = loaded.cast();
         *mb = bytes;
         *set = settled;
         Ok(())
     }
 }
-pub unsafe fn cds_gran_changes(m: *mut c_void, g: u32) -> *const c_void {
+pub unsafe fn cds_gran_changes(m: *mut u8, g: u32) -> *const u8 {
     let mut io = CSiftF2PgIo {
         a: 8,
-        p1: m,
+        p1: m.cast(),
         b: g,
         ..Default::default()
     };
     let _ = cd_op(3, &mut io);
-    io.cp1
+    io.cp1.cast()
 }
-pub unsafe fn cds_view_tail(v: *const c_void, e: *const c_void, ver: &mut u64) -> *const c_void {
+pub unsafe fn cds_view_tail(v: *const u8, e: *const u8, ver: &mut u64) -> *const u8 {
     unsafe {
         *ver = if !v.is_null() {
             (*v.cast::<CSiftPlanSnapshot>()).manifest_version
@@ -232,7 +241,7 @@ pub unsafe fn cds_view_tail(v: *const c_void, e: *const c_void, ver: &mut u64) -
         sift_col_delta_view_tail(v.cast(), e.cast()).cast()
     }
 }
-pub unsafe fn cds_gb_pin_gran(gb_p: *const c_void, pin: &mut *const c_void, g: &mut u32) {
+pub unsafe fn cds_gb_pin_gran(gb_p: *const u8, pin: &mut *const u8, g: &mut u32) {
     unsafe {
         let gb = &*gb_p.cast::<CSiftF2GranuleBuf>();
         *pin = gb.pin.cast();
@@ -266,7 +275,7 @@ unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
             }
         }
         let phu = phys as usize;
-        let gb_cx = *gb_p.byte_add(16).cast::<*mut c_void>();
+        let gb_cx = *gb_p.byte_add(16).cast::<*mut u8>();
         let mut cells = CSiftColDeltaCells {
             kind: *store.kinds.add(lfu),
             i: *gb.col_i.add(phu),
@@ -275,7 +284,7 @@ unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
             isnull: *gb.col_isnull.add(phu),
             tagp: gb.col_tag.add(phu),
             nrows: u32::from(gb.nrows),
-            cx: gb_cx,
+            cx: gb_cx.cast(),
         };
         sift_col_delta_apply_cells(
             ptr::from_mut(&mut cells).cast(),
@@ -285,29 +294,29 @@ unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
     }
 }
 pub unsafe fn cds_attach_gb_try(
-    gb_p: *mut c_void,
-    pm: *mut c_void,
-    gm: *const c_void,
+    gb_p: *mut u8,
+    pm: *mut u8,
+    gm: *const u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let gb = &mut *gb_p.cast::<CSiftF2GranuleBuf>();
         let gb_cx = *gb_p.byte_add(16).cast::<*mut HostMemCtx>();
         sift_col_delta_part_map_hold_in(gb_cx, pm.cast());
-        gb.patch_arg = gm.cast_mut();
-        gb.patch = patch_decoded_rs as *mut c_void;
+        gb.patch_arg = gm.cast_mut().cast();
+        gb.patch = (patch_decoded_rs as *mut u8).cast();
         Ok(())
     }
 }
 #[derive(Debug)]
 pub struct CdsPointReadTryArgs<'a0, 'a1> {
     pub rel: *mut sift_abi::HostRel,
-    pub vis_p: *mut c_void,
-    pub tail_p: *mut c_void,
-    pub entry_p: *const c_void,
-    pub gb_p: *const c_void,
+    pub vis_p: *mut u8,
+    pub tail_p: *mut u8,
+    pub entry_p: *const u8,
+    pub gb_p: *const u8,
     pub ver: u64,
-    pub ds: *mut c_void,
-    pub mo: &'a0 mut *const c_void,
+    pub ds: *mut u8,
+    pub mo: &'a0 mut *const u8,
     pub cur: &'a1 mut bool,
 }
 pub unsafe fn cds_point_read_try(
@@ -401,7 +410,7 @@ pub unsafe fn cds_point_read_try(
                 gb.granule_id,
                 ptr::from_ref(&tv).cast(),
                 0,
-                mo,
+                &mut *(&raw mut *mo).cast(),
             )?;
         }
         *cur = c;
@@ -502,7 +511,7 @@ use crate::host::sift_f2s_kept;
 pub unsafe fn sift_col_delta_protected_attrs(
     rel: *mut sift_abi::HostRel,
     store_p: *const crate::types::CSiftF2Store,
-) -> *mut c_void {
+) -> *mut u8 {
     unsafe {
         let s = &*store_p;
         let mut atts: Vec<i16> = Vec::new();
@@ -543,7 +552,7 @@ pub unsafe fn sift_col_delta_protected_attrs(
             ..Default::default()
         };
         let _ = cd_op(5, &mut io);
-        io.p1
+        io.p1.cast()
     }
 }
 struct ChainOutRs {
@@ -551,11 +560,11 @@ struct ChainOutRs {
     w: Option<CSiftColDeltaWriter>,
     anchor: *mut CSiftColDeltaAnchor,
     next: CFullTransactionId,
-    carry: *mut c_void,
+    carry: *mut u8,
 }
 pub unsafe fn cd_chain_out_alloc(
-    r: *mut c_void,
-    e: *const c_void,
+    r: *mut u8,
+    e: *const u8,
     a: *mut CSiftColDeltaAnchor,
     _em: unsafe extern "C" fn(*mut c_void, *mut CSiftColDeltaBatch),
     cs: &mut *mut *mut c_void,
@@ -573,11 +582,11 @@ pub unsafe fn cd_chain_out_alloc(
             ptr::from_mut(&mut (*raw).d).cast(),
         ));
         *a = cd_anchor_none();
-        *cs = ptr::from_mut(&mut (*raw).carry);
+        *cs = ptr::from_mut(&mut (*raw).carry).cast();
     }
     raw.cast()
 }
-pub unsafe fn cd_chain_out_append_page(o_p: *mut c_void, p: *mut CSiftColDeltaBatch) {
+pub unsafe fn cd_chain_out_append_page(o_p: *mut u8, p: *mut CSiftColDeltaBatch) {
     unsafe {
         let o = &mut *o_p.cast::<ChainOutRs>();
         let w = o.w.as_ref().unwrap();
@@ -590,11 +599,7 @@ pub unsafe fn cd_chain_out_append_page(o_p: *mut c_void, p: *mut CSiftColDeltaBa
         );
     }
 }
-pub unsafe fn cd_chain_out_prep_feed(
-    o_p: *mut c_void,
-    np: c_int,
-    next: CFullTransactionId,
-) -> *mut c_void {
+pub unsafe fn cd_chain_out_prep_feed(o_p: *mut u8, np: c_int, next: CFullTransactionId) -> *mut u8 {
     unsafe {
         let o = &mut *o_p.cast::<ChainOutRs>();
         if np > 0 {
@@ -605,30 +610,25 @@ pub unsafe fn cd_chain_out_prep_feed(
         o.carry
     }
 }
-pub unsafe fn cd_chain_out_take_carry(o_p: *mut c_void) -> *mut c_void {
+pub unsafe fn cd_chain_out_take_carry(o_p: *mut u8) -> *mut u8 {
     let o = unsafe { &mut *o_p.cast::<ChainOutRs>() };
     let c = o.carry;
     o.carry = ptr::null_mut();
     c
 }
-pub unsafe fn cd_chain_out_disk_ptr(o_p: *mut c_void) -> *mut c_void {
+pub unsafe fn cd_chain_out_disk_ptr(o_p: *mut u8) -> *mut u8 {
     let o = unsafe { &mut *o_p.cast::<ChainOutRs>() };
     ptr::from_mut(&mut o.d).cast()
 }
-pub unsafe fn cd_chain_out_drop(o_p: *mut c_void) {
+pub unsafe fn cd_chain_out_drop(o_p: *mut u8) {
     if !o_p.is_null() {
         unsafe { drop(Box::from_raw(o_p.cast::<ChainOutRs>())) };
     }
 }
-pub unsafe fn cd_entry_zero(out: *mut c_void) {
+pub unsafe fn cd_entry_zero(out: *mut u8) {
     unsafe { ptr::write_bytes(out.cast::<u8>(), 0, size_of::<CSiftPartitionEntry>()) };
 }
-pub unsafe fn cd_latest_of_into(
-    r: *mut c_void,
-    l: *const c_void,
-    t: u64,
-    out: &mut CSiftColDeltaLast,
-) {
+pub unsafe fn cd_latest_of_into(r: *mut u8, l: *const u8, t: u64, out: &mut CSiftColDeltaLast) {
     let mut o_uninit = core::mem::MaybeUninit::<CSiftColDeltaOps>::uninit();
     unsafe {
         sift_col_delta_ops_init(o_uninit.as_mut_ptr(), ptr::null_mut());
@@ -637,13 +637,13 @@ pub unsafe fn cd_latest_of_into(
     }
 }
 pub unsafe fn cd_modify_verdict_into(
-    r: *mut c_void,
-    _l: *const c_void,
+    r: *mut u8,
+    _l: *const u8,
     t: u64,
     c: u32,
-    s: *mut c_void,
+    s: *mut u8,
     last: *const CSiftColDeltaLast,
-    out_p: *mut c_void,
+    out_p: *mut u8,
 ) {
     unsafe {
         let out = &mut *out_p.cast::<CSiftColDeltaVerdict>();

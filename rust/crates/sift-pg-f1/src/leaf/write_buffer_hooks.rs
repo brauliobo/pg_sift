@@ -20,7 +20,6 @@ use core::ptr;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 pub(crate) use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
 pub(crate) const SIFT_COL_REC_HEAD_BYTES: usize = 12;
 pub(crate) const WBUF_SEG_ROOTS_NOW: u16 = 0x0004;
 #[repr(C)]
@@ -60,17 +59,15 @@ unsafe extern "C" {
     pub(crate) fn TimestampDifferenceExceeds(start: i64, stop: i64, msec: i32) -> bool;
     pub(crate) fn sift_col_maint_make_room(index: *mut HostRel) -> bool;
 }
-pub(crate) unsafe fn wbuf_or_ovf_cb_rs(dir: *mut c_void, arg: *mut c_void) {
-    unsafe {
-        let a = &*arg.cast::<OvfArgC>();
-        let mut nsegs = 0;
-        let segs = sift_r3_dir_segs_raw_ptr(dir, &mut nsegs);
-        for i in 0..(nsegs.max(0) as usize) {
-            let e = &mut *segs.add(i);
-            if e.seg_gen == a.seg_gen {
-                e.reserved |= a.mask;
-                e.sum_dl |= u64::from(a.jmask);
-            }
+pub(crate) unsafe fn wbuf_or_ovf_cb_rs(dir: *mut c_void, arg: *mut OvfArgC) {
+    let a = unsafe { &*arg };
+    let mut nsegs = 0;
+    let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
+    for i in 0..(nsegs.max(0) as usize) {
+        let e = unsafe { &mut *segs.add(i) };
+        if e.seg_gen == a.seg_gen {
+            e.reserved |= a.mask;
+            e.sum_dl |= u64::from(a.jmask);
         }
     }
 }
@@ -87,10 +84,10 @@ pub(crate) unsafe fn wbuf_set_ref_cb_rs(dir: *mut c_void, arg: *mut c_void) {
         }
     }
 }
-pub(crate) unsafe fn wbuf_arena_init_cb_rs(ptr_in: *mut c_void, slots_max: c_int) {
+pub(crate) unsafe fn wbuf_arena_init_cb_rs(ptr_in: *mut ArenaC, slots_max: c_int) {
     unsafe {
         ptr::write_bytes(ptr_in.cast::<u8>(), 0, size_of::<ArenaC>());
-        let a = &mut *ptr_in.cast::<ArenaC>();
+        let a = &mut *ptr_in;
         a.slots_max = slots_max;
         a.freehead = -1;
         for s in &mut a.slot {
@@ -99,30 +96,35 @@ pub(crate) unsafe fn wbuf_arena_init_cb_rs(ptr_in: *mut c_void, slots_max: c_int
     }
 }
 #[inline]
+#[allow(dead_code)]
+pub(crate) unsafe fn write_buffer_limit_kb(index: *mut sift_abi::HostRel) -> u64 {
+    unsafe { pg::write_buffer_limit(index.cast()) }
+}
+#[inline]
 pub(crate) unsafe fn wbuf_key_leaf_pg(index: *mut sift_abi::HostRel) -> c_int {
-    unsafe { pg::write_buffer_key(index.cast()) as i64 as i32 }
+    unsafe { pg::write_buffer_key(index.cast()) as i64 as c_int }
 }
 #[inline]
-pub(crate) unsafe fn rel_locator(index: *const c_void, loc: *mut CRelFileLocator) {
-    let _ = unsafe { pg::relation_locator(loc.cast(), index.cast_mut()) };
+pub(crate) unsafe fn rel_locator(index: *const sift_abi::HostRel, loc: *mut CRelFileLocator) {
+    let _ = unsafe { pg::relation_locator(loc.cast(), index.cast_mut().cast()) };
 }
 #[inline]
-pub(crate) unsafe fn rel_tablespace(index: *const c_void) -> u32 {
-    unsafe { pg::reltablespace(index.cast_mut()) as u32 }
+pub(crate) unsafe fn rel_tablespace(index: *const sift_abi::HostRel) -> u32 {
+    unsafe { pg::reltablespace(index.cast_mut().cast()) as u32 }
 }
 #[inline]
-pub(crate) unsafe fn rel_needs_wal(index: *const c_void) -> bool {
-    unsafe { pg::relation_needs_wal(index.cast_mut()) != 0 }
+pub(crate) unsafe fn rel_needs_wal(index: *const sift_abi::HostRel) -> bool {
+    unsafe { pg::relation_needs_wal(index.cast_mut().cast()) != 0 }
 }
 #[inline]
-pub(crate) unsafe fn rel_uses_local_bufs(index: *const c_void) -> bool {
-    unsafe { pg::relation_uses_local_buffers(index.cast_mut()) != 0 }
+pub(crate) unsafe fn rel_uses_local_bufs(index: *const sift_abi::HostRel) -> bool {
+    unsafe { pg::relation_uses_local_buffers(index.cast_mut().cast()) != 0 }
 }
 pub(crate) unsafe fn rel_schema_and_hint(
     index: *mut HostRel,
     schema_out: &mut *const SiftColSchema,
     hint_out: *mut SiftCWbufHintC,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::buffer_relation(index.cast(), hint_out.cast(), err) };
     if st == SiftStatus::Ok {
@@ -134,7 +136,7 @@ pub(crate) unsafe fn rel_schema_and_hint(
 pub(crate) unsafe fn rel_set_hint(index: *mut sift_abi::HostRel, hint: *const SiftCWbufHintC) {
     unsafe { pg::set_buffer_hint(index.cast(), hint.cast_mut().cast()) };
 }
-pub(crate) unsafe fn invalidate_plans_try(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn invalidate_plans_try(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::cache_invalidate_relcache_by_relid(u64::from(heapoid), err).0 }
 }
 pub(crate) unsafe fn flag_overflow_try(
@@ -144,71 +146,67 @@ pub(crate) unsafe fn flag_overflow_try(
     jmask: u32,
     ovf_known: &mut u32,
     jnull_known: &mut u32,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let CpgDirRead {
-            snap, segs, nsegs, ..
-        } = match cpg_dir_read(index, err) {
-            Ok(d) => d,
-            Err(st) => return st,
-        };
-        let mut res = SiftStatus::Ok;
-        for e in opt_slice(segs, nsegs.max(0) as usize) {
-            if e.seg_gen == seg_gen {
-                if (mask & !e.reserved) != 0 || (jmask & !(e.sum_dl as u32)) != 0 {
-                    let mut arg = OvfArgC {
-                        seg_gen,
-                        mask,
-                        jmask,
-                    };
-                    res = pg::raw::lane_update(index.cast(), (&raw mut arg).cast(), err).0;
-                    if res != SiftStatus::Ok {
-                        break;
-                    }
-                    let heapoid = sift_cpg_rel_indrelid(index);
-                    res = sift_rs_cwbuf_invalidate_plans(heapoid, err);
-                    if res != SiftStatus::Ok {
-                        break;
-                    }
-                    #[cfg(feature = "testing")]
-                    {
-                        let _ = pg::raw::test_inval(index.cast(), err).0;
-                    }
+    let CpgDirRead {
+        snap, segs, nsegs, ..
+    } = match unsafe { cpg_dir_read(index, err) } {
+        Ok(d) => d,
+        Err(st) => return st,
+    };
+    let mut res = SiftStatus::Ok;
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
+        if e.seg_gen == seg_gen {
+            if (mask & !e.reserved) != 0 || (jmask & !(e.sum_dl as u32)) != 0 {
+                let mut arg = OvfArgC {
+                    seg_gen,
+                    mask,
+                    jmask,
+                };
+                res = unsafe { pg::raw::lane_update(index.cast(), (&raw mut arg).cast(), err).0 };
+                if res != SiftStatus::Ok {
+                    break;
                 }
-                *ovf_known = e.reserved | mask;
-                *jnull_known = (e.sum_dl as u32) | jmask;
+                let heapoid = unsafe { sift_cpg_rel_indrelid(index) };
+                res = unsafe { sift_rs_cwbuf_invalidate_plans(heapoid, &mut *err) };
+                if res != SiftStatus::Ok {
+                    break;
+                }
+                #[cfg(feature = "testing")]
+                {
+                    let _ = unsafe { pg::raw::test_inval(index.cast(), err).0 };
+                }
             }
+            *ovf_known = e.reserved | mask;
+            *jnull_known = (e.sum_dl as u32) | jmask;
         }
-        sift_cpg_dir_free(snap);
-        res
     }
+    unsafe { sift_cpg_dir_free(snap.cast()) };
+    res
 }
 pub(crate) unsafe fn flag_ref_try(
     index: *mut HostRel,
     seg_gen: u64,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let CpgDirRead {
-            snap, segs, nsegs, ..
-        } = match cpg_dir_read(index, err) {
-            Ok(d) => d,
-            Err(st) => return st,
-        };
-        let mut res = SiftStatus::Ok;
-        let mut g = seg_gen;
-        for e in opt_slice(segs, nsegs.max(0) as usize) {
-            if e.seg_gen == seg_gen && u16::from(e.format) < SIFT_COL_FORMAT_REFBUF {
-                res = pg::raw::lane_publish(index.cast(), (&raw mut g).cast(), err).0;
-                if res != SiftStatus::Ok {
-                    break;
-                }
+    let CpgDirRead {
+        snap, segs, nsegs, ..
+    } = match unsafe { cpg_dir_read(index, err) } {
+        Ok(d) => d,
+        Err(st) => return st,
+    };
+    let mut res = SiftStatus::Ok;
+    let mut g = seg_gen;
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
+        if e.seg_gen == seg_gen && u16::from(e.format) < SIFT_COL_FORMAT_REFBUF {
+            res = unsafe { pg::raw::lane_publish(index.cast(), (&raw mut g).cast(), err).0 };
+            if res != SiftStatus::Ok {
+                break;
             }
         }
-        sift_cpg_dir_free(snap);
-        res
     }
+    unsafe { sift_cpg_dir_free(snap.cast()) };
+    res
 }
 pub(crate) unsafe fn lane_refresh_try(
     index: *mut HostRel,
@@ -216,27 +214,27 @@ pub(crate) unsafe fn lane_refresh_try(
     hs: usize,
     format: u16,
     h: *mut SiftCWbufHintC,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let hr = &mut *h;
         sift_rs_f1_lane_refresh(SiftRsF1LaneRefreshArgs {
-            index,
+            index: index,
             hash: schema_hash,
             what: c"column definitions".as_ptr(),
             hdrsize: hs,
-            format,
+            format: format,
             flags: if crate::leaf::scan_visibility::test_no_roots() {
                 0
             } else {
                 WBUF_SEG_ROOTS_NOW
             },
-            make_room: sift_col_maint_make_room as *const c_void,
+            make_room: (sift_col_maint_make_room as *const u8).cast(),
             gen_out: &mut hr.seg_gen,
             hdr_blk_out: &mut hr.hdr,
             seg_format_out: &mut hr.format,
             tail_out: hr.tail.as_mut_ptr(),
-            err,
+            err: &mut *err,
         })
     }
 }
@@ -244,20 +242,20 @@ pub(crate) unsafe fn lane_lock_tail_try(
     index: *mut HostRel,
     seg_gen: u64,
     tails: *const u32,
-    lane_out: &mut c_int,
-    buf_out: &mut c_int,
-    err: &mut SiftErrBuf,
+    lane_out: *mut c_int,
+    buf_out: *mut c_int,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::lane_lock_tail(index.cast(), seg_gen, tails.cast_mut().cast(), err);
         if st == SiftStatus::Ok {
-            *lane_out = c.1 as i32;
-            *buf_out = c.0 as i64 as i32;
+            *lane_out = c.1 as c_int;
+            *buf_out = c.0 as i64 as c_int;
         }
         st
     }
 }
-pub(crate) struct WriteRowTryArgs<'a0, 'a1> {
+pub(crate) struct WriteRowTryArgs {
     pub(crate) index: *mut HostRel,
     pub(crate) h: *const SiftCWbufHintC,
     pub(crate) lane: c_int,
@@ -268,9 +266,9 @@ pub(crate) struct WriteRowTryArgs<'a0, 'a1> {
     pub(crate) len: usize,
     pub(crate) key: *const WbufKeyC,
     pub(crate) limit: u32,
-    pub(crate) tail_out: &'a0 mut u32,
+    pub(crate) tail_out: *mut u32,
     pub(crate) crossed_out: *mut bool,
-    pub(crate) err: &'a1 mut SiftErrBuf,
+    pub(crate) err: *mut SiftErrBuf,
 }
 pub(crate) unsafe fn write_row_try(
     WriteRowTryArgs {
@@ -287,7 +285,7 @@ pub(crate) unsafe fn write_row_try(
         tail_out,
         crossed_out,
         err,
-    }: WriteRowTryArgs<'_, '_>,
+    }: WriteRowTryArgs,
 ) -> SiftStatus {
     unsafe {
         let hr = &*h;
@@ -355,7 +353,7 @@ pub(crate) unsafe fn write_row_try(
                 (&raw mut pa).cast(),
                 err,
             ));
-            cur_buf = c.0 as i64 as i32;
+            cur_buf = c.0 as i64 as c_int;
             crossed |= c.1;
             if place {
                 first = false;
@@ -412,15 +410,15 @@ pub(crate) unsafe fn pend_write_batch_try(
     Ok(c as u32)
 }
 #[inline]
-pub(crate) unsafe fn def_has_kinds(def: &SiftColDef) -> bool {
+pub(crate) unsafe fn def_has_kinds(def: *const SiftColDef) -> bool {
     unsafe {
-        let d = def;
+        let d = &*def;
         d.store != 5 && !d.path.is_null() && *d.path != 0 && d.lane == 0 && (d.flags & 0x0060) == 0
     }
 }
 #[inline]
-pub(crate) fn col_tag_valid(v: &SiftColValueC) -> bool {
-    let vr = v;
+pub(crate) unsafe fn col_tag_valid(v: *const SiftColValueC) -> bool {
+    let vr = unsafe { &*v };
     vr.tag == 8
         || vr.tag == 0
         || if vr.overflow {
@@ -435,7 +433,7 @@ pub(crate) unsafe fn ref_fetch_try(
     r: *mut SiftCWbufReaderC,
     ord: *const *mut RefRowC,
     n: c_int,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rr = &mut *r;
@@ -466,7 +464,7 @@ pub(crate) unsafe fn ref_fetch_try(
             if res != SiftStatus::Ok {
                 break;
             }
-            let what = fc as i64 as i32;
+            let what = fc as i64 as c_int;
             if what != 0 {
                 x.gone = what == 1;
                 if x.gone {
@@ -521,7 +519,7 @@ pub(crate) unsafe fn ref_fetch_try(
         if res != SiftStatus::Ok { res } else { cst }
     }
 }
-pub(crate) unsafe fn ref_rebuild_gate_try(err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn ref_rebuild_gate_try(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::test_gate(err).0 }
 }
 pub(crate) use crate::leaf::arena_sort::*;

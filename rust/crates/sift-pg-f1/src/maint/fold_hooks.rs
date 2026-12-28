@@ -341,7 +341,7 @@ pub(crate) unsafe fn sift_r3_fold_spill(
         let f = &mut *st_p.cast::<Fold>();
         if f.spill.is_null() {
             let old = sift_cpg_mcxt_switch(f.cxt);
-            let st = sift_cpg_buffile_create(false, &mut f.spill, eb);
+            let st = sift_cpg_buffile_create(false, (&raw mut f.spill).cast(), eb);
             sift_cpg_mcxt_switch(old);
             sift_pg_base::try_status!(st);
         }
@@ -357,9 +357,9 @@ pub(crate) unsafe fn sift_r3_fold_unspill(
         let f = &mut *st_p.cast::<Fold>();
         if n == 0 {
             let mut rc = 0;
-            return sift_cpg_buffile_seek(f.spill, 0, 0, 0, &mut rc, eb);
+            return sift_cpg_buffile_seek(f.spill.cast(), 0, 0, 0, &mut rc, eb);
         }
-        sift_cpg_buffile_read_exact(f.spill, f.keys.cast(), (n as usize) * 8, eb)
+        sift_cpg_buffile_read_exact(f.spill.cast(), f.keys.cast(), (n as usize) * 8, eb)
     }
 }
 pub(crate) unsafe fn sift_r3_fold_walked(
@@ -522,7 +522,7 @@ pub(crate) unsafe fn sift_r3_fold_end(
         }
         if !f.spill.is_null() {
             let mut eb2 = SiftErrBuf::default();
-            let _ = sift_cpg_buffile_close(f.spill, &mut eb2);
+            let _ = sift_cpg_buffile_close(f.spill.cast(), &mut eb2);
         }
         let mut eb2 = SiftErrBuf::default();
         let _ = sift_host_pg_mcxt_delete(f.cxt, &mut eb2);
@@ -580,7 +580,7 @@ pub(crate) unsafe fn sift_r3_fold_due_probe(
             eb
         ));
         let mut nsegs = 0;
-        let segs = sift_r3_dir_segs(snap, &mut nsegs);
+        let segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
         let mut rsum = 0u64;
         for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
             if e.kind == SIFT_SEG_IMMUTABLE {
@@ -588,7 +588,7 @@ pub(crate) unsafe fn sift_r3_fold_due_probe(
             }
         }
         let (st, pc) = pg::raw::col_marks_paid(index.cast(), snap.cast(), q.2, eb);
-        sift_cpg_dir_free(snap);
+        sift_cpg_dir_free(snap.cast());
         if st == SiftStatus::Ok {
             *rows = rsum;
             *paid = pc;

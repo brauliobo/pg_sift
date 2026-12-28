@@ -11,7 +11,6 @@ pub struct SiftGranuleDict {
     pub part: bool,
     pub gcx_gen: u64,
 }
-crate::from_zeros!(SiftGranuleDict);
 impl SiftGranuleDict {
     /// # Safety
     /// The code must index two adjacent offsets into the live dictionary bytes.
@@ -82,7 +81,6 @@ pub struct CSiftPartDesc {
     pub member_max: i64,
     pub member_bloom: [u64; 4],
 }
-crate::from_zeros!(CSiftPartDesc);
 /// Full C-ABI mirror of `SiftPartSpec` (`src/col/f2/preagg/v2.h`, 176 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -117,7 +115,6 @@ pub struct CSiftPartSpec {
     pub _pad4: u32,
     pub r#gen: u64,
 }
-crate::from_zeros!(CSiftPartSpec);
 /// C-ABI mirror of `SiftColDeltaPatch` (`src/core/f2/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -129,7 +126,6 @@ pub struct CSiftColDeltaPatch {
     pub vlen: u16,
     pub val_bits: u64,
 }
-crate::from_zeros!(CSiftColDeltaPatch);
 /// C-ABI mirror of `SiftCatalog` (`src/core/runtime.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -177,7 +173,7 @@ pub struct SiftColDef {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggKey {
-    pub expr: *const c_void,
+    pub expr: *const sift_abi::PgNode,
     pub opno: u32,
     pub collid: u32,
     pub null_safe: bool,
@@ -223,7 +219,6 @@ pub struct CAggAcc {
     pub v1: i64,
     pub aux: i64,
 }
-crate::from_zeros!(CAggAcc);
 /// C-ABI mirror of PostgreSQL `dlist_node` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -246,7 +241,6 @@ pub struct CSiftStrCell {
     pub len: u32,
     pub isnull: bool,
 }
-crate::from_zeros!(CSiftStrCell);
 impl Default for CSiftStrCell {
     fn default() -> Self {
         Self {
@@ -269,7 +263,6 @@ pub struct CSiftCell {
     pub xp: *const c_char,
     pub xplen: u32,
 }
-crate::from_zeros!(CSiftCell);
 impl Default for CSiftCell {
     fn default() -> Self {
         Self {
@@ -291,7 +284,6 @@ pub struct CSiftF2Spans {
     pub items: *mut [u32; 2],
     pub local: [[u32; 2]; 16],
 }
-crate::from_zeros!(CSiftF2Spans);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CWorkerSlotsLocal {
@@ -308,43 +300,6 @@ pub struct CAdmitLedger {
 /// (and layout-identical to `SiftPbLeafArgs`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct SiftApArgs {
-    pub p: [*mut c_void; 8],
-    pub u: [u64; 8],
-    pub i: [i64; 4],
-    pub d: [f64; 6],
-}
-impl SiftApArgs {
-    crate::frame_pointers!();
-    #[inline]
-    pub fn with_u(mut self, v: &[u64]) -> Self {
-        self.u[..v.len()].copy_from_slice(v);
-        self
-    }
-    #[inline]
-    pub fn with_i(mut self, v: &[i64]) -> Self {
-        self.i[..v.len()].copy_from_slice(v);
-        self
-    }
-    #[inline]
-    pub fn with_d(mut self, v: &[f64]) -> Self {
-        self.d[..v.len()].copy_from_slice(v);
-        self
-    }
-}
-impl Default for SiftApArgs {
-    #[inline]
-    fn default() -> Self {
-        Self {
-            p: [core::ptr::null_mut(); 8],
-            u: [0; 8],
-            i: [0; 4],
-            d: [0.0; 6],
-        }
-    }
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
 pub struct SiftParPlanC {
     pub refs: *mut core::ffi::c_void,
     pub ref_bytes: usize,
@@ -353,4 +308,22 @@ pub struct SiftParPlanC {
     pub nstaged: u32,
     pub pad_36: [u8; 20],
 }
-crate::from_zeros!(SiftParPlanC);
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftKeyDict {
+    pub d: SiftGranuleDict,
+    pub r#gen: u64,
+}
+
+crate::from_zeros!(
+    SiftGranuleDict,
+    CSiftPartDesc,
+    CSiftPartSpec,
+    CSiftColDeltaPatch,
+    CAggAcc,
+    CSiftStrCell,
+    CSiftCell,
+    CSiftF2Spans,
+    SiftParPlanC,
+);

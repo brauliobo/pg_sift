@@ -13,6 +13,7 @@ use core::cell::UnsafeCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_abi::handles::Tuplestorestate;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
@@ -460,8 +461,8 @@ pub unsafe extern "C" fn sift_col_row_key_attno(
 pub unsafe extern "C" fn sift_col_track_old_keys(
     index: *mut sift_abi::HostRel,
     heap: *mut sift_abi::HostRel,
-    old_rel: *mut c_void,
-    old_rows: *mut c_void,
+    old_rel: *mut sift_abi::HostRel,
+    old_rows: *mut Tuplestorestate,
     tombstone: bool,
 ) {
     unsafe {
@@ -469,8 +470,8 @@ pub unsafe extern "C" fn sift_col_track_old_keys(
             let mut dk = DeadKeysReq {
                 index,
                 heap,
-                old_rel,
-                old_rows,
+                old_rel: old_rel.cast(),
+                old_rows: old_rows.cast(),
                 cid: stmt_cid_impl()?,
                 sub: xid_op(2)?,
                 tombstone,

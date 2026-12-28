@@ -32,7 +32,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
         let want_itup = (*index_scan).want_itup;
         if !want_itup {
             sift_f2as_pg_ord_form_tuple(SiftF2asPgOrdFormTupleArgs {
-                scan,
+                scan: scan.cast(),
                 os,
                 c,
                 vals_in: ptr::null(),
@@ -52,7 +52,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
         let slab_sort = (*cursor).slab_sort;
         if !slab_sort.is_null() {
             sift_f2as_pg_ord_form_tuple(SiftF2asPgOrdFormTupleArgs {
-                scan,
+                scan: scan.cast(),
                 os,
                 c,
                 vals_in: vals.as_mut_ptr(),
@@ -89,7 +89,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
             let (byref, mat_lg, mat_v) = (
                 (&raw mut (*ordered).byref_leaves).cast::<c_int>(),
                 (&raw mut (*ordered).mat_lg),
-                (&raw mut (*ordered).mat_v).cast::<c_void>(),
+                (&raw mut (*ordered).mat_v).cast(),
             );
             if !mat_valid || mat_pgen != pgen || mat_g != g {
                 let mcx = (*ordered).mat_cx;
@@ -114,7 +114,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
                         rel.cast(),
                         mat_lg,
                         chunks.as_ptr(),
-                        nbyref as i32,
+                        nbyref as c_int,
                         err,
                     );
                 }
@@ -170,10 +170,10 @@ pub(crate) unsafe fn ord_emit_row_impl(
                 let ok = sift_f2as_pg_view_datum_idx(
                     schema.cols.add(lf).cast(),
                     views.add(lf),
-                    o.row_idx as i32,
+                    o.row_idx as c_int,
                     &mut vals[att],
                     itupdesc.cast(),
-                    att as i32,
+                    att as c_int,
                     &mut *err,
                 );
                 nulls[att] = !ok;
@@ -182,7 +182,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
             return_on_error!(err);
         }
         sift_f2as_pg_ord_form_tuple(SiftF2asPgOrdFormTupleArgs {
-            scan,
+            scan: scan.cast(),
             os,
             c,
             vals_in: vals.as_ptr(),
@@ -212,7 +212,7 @@ pub(crate) unsafe fn scan_sort_end_impl(s: *mut c_void, err: *mut SiftErrBuf) {
 }
 pub(crate) unsafe fn scan_sort_put_impl(
     s: *mut c_void,
-    schema: *const c_void,
+    schema: *const sift_abi::handles::SiftColSchema,
     tid: u64,
     maybe: bool,
     views: *const c_void,
@@ -226,7 +226,7 @@ pub(crate) unsafe fn scan_sort_put_impl(
         let nret = (*state).nret;
         if sort_ptr.is_null()
             && nret == 0
-            && sift_pg_agg_exec::f2_bridge_stream::sift_f2_stream_put(s, key)
+            && sift_pg_agg_exec::f2_bridge_stream::sift_f2_stream_put(s.cast(), key)
         {
             return;
         }
@@ -256,6 +256,6 @@ pub(crate) unsafe fn ord_sorted_gettuple_impl(
     {
         return false;
     }
-    unsafe { sift_f2as_pg_scan_emit_tid(scan, s, t, err) };
+    unsafe { sift_f2as_pg_scan_emit_tid(scan.cast(), s, t, err) };
     !err_failed(err)
 }

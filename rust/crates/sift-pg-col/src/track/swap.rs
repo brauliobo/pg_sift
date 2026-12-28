@@ -37,9 +37,9 @@ pub unsafe fn sift_rs_col_hear_apply(
         {
             let _f = || {
                 let p = &*plan;
-                let makes = extract_wants(p.make)?;
-                let enables = extract_trigs(p.enable)?;
-                let drops = extract_trigs(p.drop)?;
+                let makes = extract_wants(p.make.cast())?;
+                let enables = extract_trigs(p.enable.cast())?;
+                let drops = extract_trigs(p.drop.cast())?;
                 for &wp in &makes {
                     if !lock_to_arm(heap, (*wp).relid)? {
                         *out = false;
@@ -99,7 +99,7 @@ pub unsafe fn sift_rs_col_hear_may_make(
 pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
         let tlist = find_trigs_list(index, false)?;
-        let trigs = extract_trigs(tlist)?;
+        let trigs = extract_trigs(tlist.cast())?;
         let mut eb = SiftErrBuf::default();
         for &tp in &trigs {
             let relid = (*tp).relid;
@@ -138,7 +138,7 @@ pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel) -> Result<(), SiftErr
 pub unsafe fn sift_rs_col_hear_defer_swap(origin: u32, copy: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let tlist = find_trigs_list(copy.cast(), false)?;
-        let trigs = extract_trigs(tlist)?;
+        let trigs = extract_trigs(tlist.cast())?;
         let oids: Vec<u32> = trigs.iter().map(|&tp| (*tp).oid).collect();
         sift_r3_th_list_free_deep(tlist.cast());
         if oids.is_empty() {
@@ -351,7 +351,7 @@ pub unsafe fn sift_rs_col_swap_origin_evidence(
                 o.tracks_addresses = tracks_addresses(orig.cast())?;
                 o.ctid = track_ctid(orig.cast())?;
                 let tlist = find_trigs_list(orig.cast(), row)?;
-                let trigs = extract_trigs(tlist)?;
+                let trigs = extract_trigs(tlist.cast())?;
                 let body = (|| -> Result<(), SiftError> {
                     if let Some(&first) = trigs.first() {
                         o.first_trigger = (*first).oid;
@@ -368,7 +368,7 @@ pub unsafe fn sift_rs_col_swap_origin_evidence(
                         hear_read_impl(heap_oid, orig.cast(), &trigs)?
                     } else {
                         let own_list = find_trigs_list(orig.cast(), o.ctid)?;
-                        let own_trigs = extract_trigs(own_list)?;
+                        let own_trigs = extract_trigs(own_list.cast())?;
                         let own_res = hear_read_impl(heap_oid, orig.cast(), &own_trigs);
                         sift_r3_th_list_free_deep(own_list.cast());
                         own_res?
@@ -409,7 +409,7 @@ pub unsafe fn sift_rs_col_swap_origin(
                     return Ok(());
                 }
                 let ok = if triggered {
-                    heard_whole(heap, orig)
+                    heard_whole(heap, orig.cast())
                 } else {
                     Ok(true)
                 };

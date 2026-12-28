@@ -39,7 +39,7 @@ struct SiftR3PreaggV2CubeGranuleTryArgs<'a0> {
     nrows: c_int,
     dicts: *const *const SiftDictEnc,
     selected: *const bool,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     budget: *mut CPreaggBudget,
     cells: *mut SiftPartBuf,
     dist: *mut SiftPartBuf,

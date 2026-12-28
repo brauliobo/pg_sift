@@ -59,7 +59,7 @@ pub unsafe fn sift_r3_l0_xlog_redo(r: *mut c_void) -> Result<(), sift_host::Sift
     Ok(())
 }
 pub unsafe fn sift_r3_l0_xlog_desc(
-    buf: *mut c_void,
+    buf: *mut u8,
     r: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_r3_l0_xlog_desc_try(buf, r) }?;

@@ -6,7 +6,7 @@ use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, gran_wire_range, preagg_read_bytes,
 };
 use crate::host::SiftPreaggGranNulls;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_preagg::wire::{SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PDIST_PATCHED};
@@ -42,14 +42,14 @@ pub unsafe fn sift_rs_preagg_gran_read(
     cube: c_int,
     g: u32,
     borrow: bool,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     out: *mut CPreaggGran,
 ) -> Result<(), sift_host::SiftError> {
     let (p, o) = unsafe { (pp, &mut *out) };
     if cube > 0 && (p.cube[cube as usize].flags & SIFT_PCUBE_ROLLUP_ELIDED) != 0 {
-        gran_read_filled(rel, p, cube, g, borrow, spec, o)
+        gran_read_filled(rel, p, cube, g, borrow, spec.cast(), o)
     } else {
-        gran_read_stored(rel, p, cube, g, borrow, spec, o)
+        gran_read_stored(rel, p, cube, g, borrow, spec.cast(), o)
     }
 }
 pub unsafe fn sift_rs_preagg_gran_wire_len(

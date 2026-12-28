@@ -277,7 +277,7 @@ pub(crate) unsafe fn sift_vac_sparse_granule_hits(
     }
 }
 pub unsafe extern "C" fn sift_vac_sparse_collect(
-    vm: *const c_void,
+    vm: *const sift_abi::handles::SiftVmDirtySet,
     callback: *const c_void,
     callback_state: *mut c_void,
     out_tids: *mut *mut u64,
@@ -285,7 +285,7 @@ pub unsafe extern "C" fn sift_vac_sparse_collect(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |ok| {
-            sift_rs_vac_sparse_collect(vm, callback, callback_state, out_tids, out_ntids, ok)
+            sift_rs_vac_sparse_collect(vm.cast(), callback, callback_state, out_tids, out_ntids, ok)
         })
     }
 }
@@ -397,14 +397,14 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
 }
 pub unsafe extern "C" fn sift_vac_sparse_remaps(
     rel: *mut HostRel,
-    e: *const c_void,
+    e: *const sift_abi::handles::SiftPartitionEntry,
     d: *const c_void,
     rm: *const CSiftCdRemapMap,
     sparse_tids: *const u64,
     sparse_ntids: c_int,
     part_p: *mut *mut sift_pg_col::host::types::CSiftPart,
     dir_p: *mut *mut CSiftGranuleDesc,
-    masks_p: *mut *const c_void,
+    masks_p: *mut *const sift_abi::handles::SiftDvMask,
     record: *const c_void,
     arg: *mut c_void,
 ) {
@@ -412,14 +412,14 @@ pub unsafe extern "C" fn sift_vac_sparse_remaps(
         pg_result(rel, || {
             sift_rs_vac_sparse_remaps(SiftRsVacSparseRemapsArgs {
                 rel,
-                e,
+                e: e.cast(),
                 d,
                 rm,
                 sparse_tids,
                 sparse_ntids,
                 part_p,
                 dir_p,
-                masks_p,
+                masks_p: masks_p.cast(),
                 record,
                 arg,
             })
@@ -513,7 +513,7 @@ pub unsafe extern "C" fn sift_vac_sparse_probe_hash(
     part: *const sift_pg_col::host::types::CSiftPart,
     d: *const c_void,
     dir: *const CSiftGranuleDesc,
-    masks: *const c_void,
+    masks: *const sift_abi::handles::SiftDvMask,
     rm: *const CSiftCdRemapMap,
     tids: *const u64,
     ntids: c_int,
@@ -528,7 +528,7 @@ pub unsafe extern "C" fn sift_vac_sparse_probe_hash(
                 part,
                 d,
                 dir,
-                masks,
+                masks: masks.cast(),
                 rm,
                 tids,
                 ntids,

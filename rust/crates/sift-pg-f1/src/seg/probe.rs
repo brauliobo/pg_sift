@@ -118,7 +118,8 @@ pub(crate) unsafe fn probe_open_impl(
         let dead = if (s.entry.flags & SIFT_SEG_DIRTY) != 0 {
             if gr.pdead.is_null() {
                 let count = if seg_keyed(s) { 1 } else { s.nsb as usize };
-                gr.pdead = host_alloc(s.mcxt, count.max(1) * size_of::<ProbeDead>(), 8, true);
+                gr.pdead =
+                    host_alloc(s.mcxt, count.max(1) * size_of::<ProbeDead>(), 8, true).cast();
             }
             gr.pdead.cast::<ProbeDead>()
         } else {
@@ -140,17 +141,15 @@ pub(crate) unsafe fn probe_open_impl(
         Ok(Box::into_raw(pr).cast())
     }
 }
-pub unsafe fn probe_close_impl(h: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        if h.is_null() {
-            return Ok(());
-        }
-        let pr = Box::from_raw(h.cast::<SegmentHeapProbe>());
-        sift_r3_probe_close_rel(pr.rel)
+pub unsafe fn probe_close_impl(h: *mut SegmentHeapProbe) -> Result<(), SiftError> {
+    if h.is_null() {
+        return Ok(());
     }
+    let pr = unsafe { Box::from_raw(h.cast::<SegmentHeapProbe>()) };
+    unsafe { sift_r3_probe_close_rel(pr.rel) }
 }
 pub(crate) unsafe fn probe_key_impl(
-    h: *mut c_void,
+    h: *mut SegmentHeapProbe,
     addr: u64,
     key: *mut i64,
 ) -> Result<bool, SiftError> {
@@ -215,7 +214,7 @@ pub unsafe fn sift_rs_probe_key(
     key: *mut i64,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let ok = unsafe { probe_key_impl(h, addr, key)? };
+    let ok = unsafe { probe_key_impl(h.cast(), addr, key)? };
     *out = ok;
     Ok(())
 }

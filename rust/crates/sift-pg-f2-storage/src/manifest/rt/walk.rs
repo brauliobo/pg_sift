@@ -36,7 +36,6 @@ use sift_f2_manifest::wire::{
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
 const SIFT_BLK_META: u32 = 0;
 const SIFT_BLK_DIR: u32 = 1;
 const SIFT_BLK_LIST: u32 = 2;
@@ -103,7 +102,7 @@ impl CSiftF2BlockWalk {
             keep_slabs: false,
             why: ptr::null(),
             root: [0u8; BLCKSZ],
-            slabs: FromZeros::new_zeroed(),
+            slabs: unsafe { core::mem::zeroed() },
             pool_lo: 0,
             pool_mask: 0,
             pool_seen: 0,
@@ -253,7 +252,7 @@ fn walk_chain(
 ) -> Result<bool, SiftError> {
     let nb = rel_nblocks(w.rel)?;
     let (mut ok, mut why) = (false, ptr::null());
-    let w_ptr = core::ptr::from_mut(w).cast::<c_void>();
+    let w_ptr = core::ptr::from_mut(w).cast();
     unsafe {
         sift_rs_bw_walk_chain(SiftRsBwWalkChainArgs {
             rel: w.rel,
@@ -388,7 +387,7 @@ fn walk_slab(
                 c"a page reference lies past the end of the file".as_ptr(),
             );
         }
-        let w_ptr = core::ptr::from_mut(w).cast::<c_void>();
+        let w_ptr = core::ptr::from_mut(w).cast();
         let (is_dir, bad, wext, wn) = sift_pg_base::guard::host_out(
             (false, false, ptr::null_mut(), 0i32),
             |(is_dir, bad, wext, wn), eb| {
@@ -435,7 +434,7 @@ fn walk_partition(run: &mut WalkRun<'_>, e: &SiftPartitionEntry) -> Result<bool,
     unsafe {
         let nb = rel_nblocks(run.w.rel)?;
         let (mut ok, mut why) = (false, ptr::null());
-        let w_ptr = (run.w as *mut CSiftF2BlockWalk).cast::<c_void>();
+        let w_ptr = (run.w as *mut CSiftF2BlockWalk).cast();
         (sift_rs_bw_walk_partlist(SiftRsBwWalkPartlistArgs {
             rel: run.w.rel,
             emit_ctx: w_ptr,
@@ -507,7 +506,7 @@ fn walk_allocator(w: &mut CSiftF2BlockWalk) -> Result<(), SiftError> {
             *w.slabs.own = true;
         }
         let nb = rel_nblocks(w.rel)?;
-        let w_ptr = core::ptr::from_mut(w).cast::<c_void>();
+        let w_ptr = core::ptr::from_mut(w).cast();
         sift_rs_bw_walk_allocator(SiftRsBwWalkAllocatorArgs {
             rel: w.rel,
             emit_ctx: w_ptr,
@@ -536,7 +535,7 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
         if (run.w.meta.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 {
             walk_owners_inner(
                 run.w.rel,
-                on_owner_cb as *const c_void,
+                Some(on_owner_cb),
                 (run.w as *mut CSiftF2BlockWalk).cast(),
             )?;
         }
@@ -554,7 +553,7 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
             run.w.meta.partdir_root_blk,
             run.w.meta.partdir_level,
         );
-        let w_ptr = (run.w as *mut CSiftF2BlockWalk).cast::<c_void>();
+        let w_ptr = (run.w as *mut CSiftF2BlockWalk).cast();
         sift_rs_bw_walk_partdir(SiftRsBwWalkPartdirArgs {
             rel,
             emit_ctx: w_ptr,
@@ -584,7 +583,7 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
         }
         if ok {
             if sift_f2r_pg_am_is_derived(run.w.meta.common.am_kind) {
-                let run_ptr = (run as *mut WalkRun<'_>).cast::<c_void>();
+                let run_ptr = (run as *mut WalkRun<'_>).cast();
                 host_result!(sift_f2r_pg_walk_derived_try(
                     run.w.rel,
                     &run.w.meta,
@@ -633,7 +632,7 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
                 }
                 let (mut jok, mut jwhy) = (false, ptr::null());
                 let nb2 = rel_nblocks(run.w.rel)?;
-                let w_ptr2 = (run.w as *mut CSiftF2BlockWalk).cast::<c_void>();
+                let w_ptr2 = (run.w as *mut CSiftF2BlockWalk).cast();
                 sift_rs_bw_walk_journal(
                     run.w.rel,
                     w_ptr2,

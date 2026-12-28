@@ -1,3 +1,4 @@
+pub(crate) use super::live::{PgSegcacheGetSrArgs, SegLive2WriteArgs, SegcacheGetArgs};
 use crate::dispatch::{host_try_out, host_try_void};
 use crate::runs::CSiftSpoolRef;
 use crate::seg_abi::CSiftSpoolPool;
@@ -19,78 +20,89 @@ pub(crate) unsafe fn pg_spool_budget(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { host_try_out(out, err, || sift_spool_budget(bytes)) }
+    unsafe { host_try_out(out, err, || sift_spool_budget(bytes).cast()) }
 }
 #[inline]
 pub(crate) unsafe fn pg_spool_write(
     s: *mut c_void,
-    src: *const c_void,
+    src: *const u8,
     bytes: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { host_try_void(err, || sift_spool_write(s, src, bytes)) }
+    unsafe { host_try_void(err, || sift_spool_write(s.cast(), src.cast(), bytes)) }
 }
 #[inline]
 pub(crate) unsafe fn pg_spool_read(
     s: *mut c_void,
-    dst: *mut c_void,
+    dst: *mut u8,
     bytes: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { host_try_void(err, || sift_spool_read(s, dst, bytes)) }
+    unsafe { host_try_void(err, || sift_spool_read(s.cast(), dst.cast(), bytes)) }
 }
 #[inline]
 pub(crate) unsafe fn pg_spool_seek(s: *mut c_void, off: u64, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { host_try_void(err, || sift_spool_seek(s, off)) }
+    unsafe { host_try_void(err, || sift_spool_seek(s.cast(), off)) }
 }
 #[inline]
 pub(crate) unsafe fn pg_spool_rewind(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { host_try_void(err, || sift_spool_rewind(s)) }
+    unsafe { host_try_void(err, || sift_spool_rewind(s.cast())) }
 }
 #[inline]
 pub(crate) unsafe fn pg_spool_close(s: *mut c_void) {
     if !s.is_null() {
         let mut eb = SiftErrBuf::default();
-        let _ = unsafe { host_try_void(&raw mut eb, || sift_spool_close(s)) };
+        let _ = unsafe { host_try_void(&raw mut eb, || sift_spool_close(s.cast())) };
     }
 }
 #[inline]
 pub(crate) unsafe fn pg_spool_shared_named(
     arena: *mut c_void,
-    fileset: *mut c_void,
+    fileset: *mut sift_abi::handles::FileSet,
     name: *const c_char,
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { host_try_out(out, err, || sift_spool_shared(arena, fileset, name)) }
+    unsafe {
+        host_try_out(out, err, || {
+            sift_spool_shared(arena.cast(), fileset.cast(), name).cast()
+        })
+    }
 }
 #[inline]
-pub(crate) unsafe fn pg_spool_limit_resident(sp: *mut c_void, limit: usize) {
+pub(crate) unsafe fn pg_spool_limit_resident(
+    sp: *mut sift_abi::handles::SiftAggSpec,
+    limit: usize,
+) {
     let mut eb = SiftErrBuf::default();
-    let _ = unsafe { host_try_void(&raw mut eb, || sift_spool_limit_resident(sp, limit)) };
+    let _ = unsafe { host_try_void(&raw mut eb, || sift_spool_limit_resident(sp.cast(), limit)) };
 }
 #[inline]
 pub(crate) unsafe fn pg_spool_open(
     arena: *mut c_void,
-    fileset: *mut c_void,
+    fileset: *mut sift_abi::handles::FileSet,
     name: *const c_char,
     storage: CSiftSpoolRef,
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { host_try_out(out, err, || sift_spool_open(arena, fileset, name, storage)) }
+    unsafe {
+        host_try_out(out, err, || {
+            sift_spool_open(arena.cast(), fileset.cast(), name, storage).cast()
+        })
+    }
 }
 #[inline]
 pub(crate) unsafe fn pg_spool_delete(
     arena: *mut c_void,
-    fileset: *mut c_void,
+    fileset: *mut sift_abi::handles::FileSet,
     name: *const c_char,
     storage: CSiftSpoolRef,
 ) {
     let mut eb = SiftErrBuf::default();
     let _ = unsafe {
         host_try_void(&raw mut eb, || {
-            sift_spool_delete(arena, fileset, name, storage)
+            sift_spool_delete(arena.cast(), fileset.cast(), name, storage)
         })
     };
 }
@@ -100,7 +112,7 @@ pub(crate) unsafe fn seg_spool_pool(
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { host_try_out(out, err, || sift_spool_pool(pool)) }
+    unsafe { host_try_out(out, err, || sift_spool_pool(pool).cast()) }
 }
 #[inline]
 pub(crate) unsafe fn seg_spool_shared(
@@ -112,11 +124,11 @@ pub(crate) unsafe fn seg_spool_shared(
 }
 #[inline]
 pub(crate) unsafe fn runs_spool_export(
-    sp: *mut c_void,
+    sp: *mut sift_abi::handles::SiftAggSpec,
     out: *mut CSiftSpoolRef,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { host_try_out(out, err, || sift_spool_export(sp)) }
+    unsafe { host_try_out(out, err, || sift_spool_export(sp.cast())) }
 }
 #[inline]
 pub(crate) fn pg_lz4_supported() -> bool {

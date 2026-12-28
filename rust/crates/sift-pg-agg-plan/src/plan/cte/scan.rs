@@ -35,7 +35,7 @@ use sift_plan_ir::cte::scan_driver::{
     compute_tuplestore_cost, eval_repeated_lateral_work,
 };
 use sift_plan_ir::pg_ast::PgPtr;
-pub fn enter_proof_cx_rs(w: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn enter_proof_cx_rs(w: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let old_cx = expressions::current_context()?;
     let pcx = fd_ptr(w, FD_CW_PROOF_CX);
     if pcx.is_null() {
@@ -43,15 +43,15 @@ pub fn enter_proof_cx_rs(w: *mut c_void) -> Result<*mut c_void, SiftError> {
         fd_set_ptr(w, FD_CW_PROOF_CX, new_cx)?;
         expressions::switch_context(new_cx)?;
         let fc = folded_cache_new()?;
-        fd_set_ptr(w, FD_CW_FOLDED_CACHE, fc.raw.cast::<c_void>())?;
+        fd_set_ptr(w, FD_CW_FOLDED_CACHE, fc.raw.cast::<sift_abi::PgNode>())?;
     } else {
         expressions::switch_context(pcx)?;
     }
     Ok(old_cx)
 }
 pub fn plan_has_repeated_lateral_work_rs(
-    stmt: *mut c_void,
-    memo: *mut c_void,
+    stmt: *mut sift_abi::PgNode,
+    memo: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     if stmt.is_null() {
         return Ok(false);
@@ -60,8 +60,8 @@ pub fn plan_has_repeated_lateral_work_rs(
     let rlen = p_list_len(rtable);
     let mut events = Vec::new();
     stmt_walk(stmt, &mut |p, in_nl_inner| {
-        let (_, _, pk) = node_tags(p as usize as *mut c_void);
-        if pk == 20 && (expressions::scan_flags(p as usize as *mut c_void)? & 1) != 0 {
+        let (_, _, pk) = node_tags(p as usize as *mut sift_abi::PgNode);
+        if pk == 20 && (expressions::scan_flags(p as usize as *mut sift_abi::PgNode)? & 1) != 0 {
             return Ok(PlanWalkAct::Skip);
         }
         if pk == 28 || pk == 29 {
@@ -69,9 +69,9 @@ pub fn plan_has_repeated_lateral_work_rs(
         } else if in_nl_inner && pk == 30 {
             events.push(LateralWorkEvent { kind: 2, relid: 0 });
         } else if matches!(pk, 17 | 18 | 19 | 25) {
-            let rti = fd_get(p as usize as *mut c_void, FD_SCAN_RELID) as usize;
+            let rti = fd_get(p as usize as *mut sift_abi::PgNode, FD_SCAN_RELID) as usize;
             if rti >= 1 && rti <= rlen {
-                let rte = p_list_nth(rtable, rti - 1).cast::<c_void>();
+                let rte = p_list_nth(rtable, rti - 1).cast::<sift_abi::PgNode>();
                 if read::rte_kind(rte) == PG_RTE_RELATION {
                     let relid = read::rte_relid(rte) as u32;
                     if !cte::plan(&[5, (memo) as usize as u64, u64::from(relid), 0, 0, 0, 0, 0])?[0]
@@ -86,7 +86,10 @@ pub fn plan_has_repeated_lateral_work_rs(
     })?;
     Ok(eval_repeated_lateral_work(&events))
 }
-pub fn tuplestore_cost_rs(stmt: *mut c_void, shared_names: *mut c_void) -> Result<f64, SiftError> {
+pub fn tuplestore_cost_rs(
+    stmt: *mut sift_abi::PgNode,
+    shared_names: *mut sift_abi::PgNode,
+) -> Result<f64, SiftError> {
     let subplans = fd_ptr(stmt, FD_PSTMT_SUBPLANS);
     let nsub = p_list_len(subplans);
     if nsub == 0 || shared_names.is_null() {
@@ -101,12 +104,12 @@ pub fn tuplestore_cost_rs(stmt: *mut c_void, shared_names: *mut c_void) -> Resul
     let rlen = p_list_len(rtable);
     let mut readers = vec![0i32; nsub];
     stmt_walk(stmt, &mut |p, _| {
-        let (_, _, pk) = node_tags(p as usize as *mut c_void);
+        let (_, _, pk) = node_tags(p as usize as *mut sift_abi::PgNode);
         if pk == 9 {
-            let pid = fd_get(p as usize as *mut c_void, FD_CTESCAN_ID) as i32;
-            let srid = fd_get(p as usize as *mut c_void, FD_SCAN_RELID) as usize;
+            let pid = fd_get(p as usize as *mut sift_abi::PgNode, FD_CTESCAN_ID) as i32;
+            let srid = fd_get(p as usize as *mut sift_abi::PgNode, FD_SCAN_RELID) as usize;
             if pid >= 1 && (pid as usize) <= nsub && srid >= 1 && srid <= rlen {
-                let rte = p_list_nth(rtable, srid - 1).cast::<c_void>();
+                let rte = p_list_nth(rtable, srid - 1).cast::<sift_abi::PgNode>();
                 let cn_ptr = fd_ptr(rte, FD_RTE_CTENAME);
                 if !cn_ptr.is_null() {
                     let cn = cstr_u64((cn_ptr) as usize as u64);
@@ -122,7 +125,7 @@ pub fn tuplestore_cost_rs(stmt: *mut c_void, shared_names: *mut c_void) -> Resul
     })?;
     let mut subs = Vec::with_capacity(nsub);
     for (i, &rc) in readers.iter().enumerate() {
-        let sp = p_list_nth(subplans, i).cast::<c_void>();
+        let sp = p_list_nth(subplans, i).cast::<sift_abi::PgNode>();
         subs.push(TuplestoreSubplanCostInput {
             plan_rows: f64::from_bits(fd_get(sp, FD_PLAN_ROWS)),
             plan_width: fd_get(sp, FD_PLAN_WIDTH) as i32,
@@ -160,7 +163,7 @@ impl CteScanHost for PgCteHost {
         )?;
         client::fd_set(memo.raw.cast(), FD_MEMO_WITHQ, wq);
         for &cte in p_list_slice(client::fd_ptr(q.raw.cast(), FD_Q_CTES)) {
-            let nm = fd_get(cte as usize as *mut c_void, FD_CTE_NAME);
+            let nm = fd_get(cte as usize as *mut sift_abi::PgNode, FD_CTE_NAME);
             cte::plan(&[
                 6,
                 (memo.raw) as usize as u64,
@@ -249,8 +252,8 @@ impl CteScanHost for PgCteHost {
     }
     fn add_body_copies(&mut self, body_read: PgPtr, src_read: PgPtr) -> Result<(), SiftError> {
         for &entry in p_list_slice(client::fd_ptr(src_read.raw.cast(), FD_CR_BODY_COPIES)) {
-            let tg = fd_get(entry as usize as *mut c_void, FD_CC_READ);
-            let cp = fd_get(entry as usize as *mut c_void, FD_CC_COPIES);
+            let tg = fd_get(entry as usize as *mut sift_abi::PgNode, FD_CC_READ);
+            let cp = fd_get(entry as usize as *mut sift_abi::PgNode, FD_CC_COPIES);
             cte::plan(&[7, (body_read.raw) as usize as u64, tg, cp, 0, 0, 0, 0])?;
         }
         Ok(())
@@ -260,10 +263,10 @@ impl CteScanHost for PgCteHost {
         let quals = fd_ptr(fd_ptr(body, FD_Q_JOINTREE), FD_FROM_QUALS).cast::<PgNode>();
         let lp = expressions::implicit_ands(PgPtr::new(quals))?
             .raw
-            .cast::<c_void>();
+            .cast::<sift_abi::PgNode>();
         let mut out = Vec::new();
         for &q in p_list_slice(lp) {
-            if node_tags(q as usize as *mut c_void).1 == NK_SUBLINK
+            if node_tags(q as usize as *mut sift_abi::PgNode).1 == NK_SUBLINK
                 && run_sublink_hoistable(self, pg_ptr(q), false, owner, cte)?
             {
                 out.push(pg_ptr(q));
@@ -284,7 +287,9 @@ impl CteScanHost for PgCteHost {
         raises_below: bool,
         deps: &[PgPtr],
     ) -> Result<(), SiftError> {
-        let deps_list = pg_list_from(deps.iter().copied())?.raw.cast::<c_void>();
+        let deps_list = pg_list_from(deps.iter().copied())?
+            .raw
+            .cast::<sift_abi::PgNode>();
         client::fd_set(read.raw.cast(), FD_CR_SCANNABLE, u64::from(scannable));
         client::fd_set(read.raw.cast(), FD_CR_MAT_AGG, u64::from(mat_agg_producer));
         client::fd_set(read.raw.cast(), FD_CR_COPIES, copies as i64 as u64);
@@ -294,14 +299,14 @@ impl CteScanHost for PgCteHost {
         let old_cx = if !rw.is_null() {
             enter_proof_cx_rs(rw)?
         } else {
-            core::ptr::null_mut::<c_void>()
+            core::ptr::null_mut::<c_void>().cast()
         };
         let cteq = client::fd_ptr(cte.raw.cast(), FD_CTE_QUERY);
         let raises = if node_tags(cteq).1 == NK_QUERY {
             let parents = pg_list_from(outer.iter().rev().copied())?
                 .raw
-                .cast::<c_void>();
-            let chk = resolve_values_rtes_rs(cteq, parents)?.cast::<c_void>();
+                .cast::<sift_abi::PgNode>();
+            let chk = resolve_values_rtes_rs(cteq, parents)?.cast::<sift_abi::PgNode>();
             let r = body_may_raise(chk.cast())?;
             p_list_free(parents);
             r
@@ -386,7 +391,9 @@ impl CteScanHost for PgCteHost {
         Ok(())
     }
     fn set_query_ctes(&mut self, q: PgPtr, kept: &[PgPtr]) -> Result<(), SiftError> {
-        let nl = pg_list_from(kept.iter().copied())?.raw.cast::<c_void>();
+        let nl = pg_list_from(kept.iter().copied())?
+            .raw
+            .cast::<sift_abi::PgNode>();
         p_list_free(client::fd_ptr(q.raw.cast(), FD_Q_CTES));
         client::fd_set_ptr(q.raw.cast(), FD_Q_CTES, nl);
         Ok(())
@@ -403,7 +410,7 @@ impl CteScanHost for PgCteHost {
             PgPtr::new(nq),
             PgPtr::new(read::query_target_list(nq).cast()),
         )? != 0;
-        pg::free(nq.cast::<c_void>())?;
+        pg::free(nq.cast::<sift_abi::PgNode>())?;
         Ok(r)
     }
     fn cte_read_max_steps(&self) -> u64 {

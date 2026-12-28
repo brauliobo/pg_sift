@@ -1,6 +1,7 @@
 use crate::abi::bm::SiftMemTrackerC;
-use crate::abi::pg_req::ERRCODE_PROGRAM_LIMIT_EXCEEDED;
-use crate::abi::pg_req::{ParallelWorker, RootDescriptor, RootFormat, RootPage};
+use crate::abi::pg_req::{
+    ERRCODE_PROGRAM_LIMIT_EXCEEDED, ParallelWorker, RootDescriptor, RootFormat, RootPage,
+};
 use crate::abi::src::INDEX_MAX_KEYS;
 use crate::build::BtCostsC;
 #[cfg(feature = "testing")]
@@ -75,12 +76,12 @@ pub(crate) struct BtRange {
     pub unit_base: u32,
     pub unit_limit: u32,
 }
-struct ProbeFeed {
+pub(crate) struct ProbeFeed {
     blk: *const u32,
     n: usize,
     next: usize,
 }
-pub(crate) unsafe fn btree_probe_next_cb(data: *mut c_void, _pb: *mut c_void) -> u32 {
+pub(super) unsafe fn btree_probe_next_cb(data: *mut ProbeFeed, _pb: *mut c_void) -> u32 {
     let f = unsafe { &mut *data.cast::<ProbeFeed>() };
     if f.next < f.n {
         let b = unsafe { *f.blk.add(f.next) };
@@ -512,12 +513,12 @@ pub(crate) unsafe fn colb_btree_candidates(
     Ok(found)
 }
 #[repr(C)]
-struct BtRunHdr {
+pub(crate) struct BtRunHdr {
     n: u16,
     off: [u16; 1],
 }
-struct BtFeed {
-    scan: *mut c_void,
+pub(crate) struct BtFeed {
+    scan: *mut sift_abi::HostIndexScan,
     entries: i32,
     have: bool,
     done: bool,
@@ -543,9 +544,9 @@ fn feed_peek(f: &mut BtFeed) -> Result<bool, SiftError> {
     f.have = true;
     Ok(true)
 }
-pub(crate) unsafe fn btree_feed_next_cb(
-    arg: *mut c_void,
-    pb: *mut c_void,
+pub(super) unsafe fn btree_feed_next_cb(
+    arg: *mut BtFeed,
+    pb: *mut BtRunHdr,
 ) -> Result<u32, SiftError> {
     let f = unsafe { &mut *arg.cast::<BtFeed>() };
     if !feed_peek(f)? {
@@ -582,7 +583,7 @@ pub(crate) unsafe fn colb_btree_scan(
             let kdef = (*b.r.schema).cols.add(kleaf as usize);
             let rsl = pg_leaf!(RootPage; i32s_0: 8, p0: heap, b1: true).try_run()?;
             let slot = rsl.p1;
-            let res_st = pg::create_executor_state(slot)?;
+            let res_st = pg::create_executor_state(slot.cast())?;
             let (estate, ec) = (res_st.0, res_st.1);
             let rsc = pg::scan_scan_key_entry_initialize(
                 bt.cast(),
@@ -595,7 +596,7 @@ pub(crate) unsafe fn colb_btree_scan(
                 snap,
             )?;
             let mut feed = BtFeed {
-                scan: rsc,
+                scan: rsc.cast(),
                 entries: 0,
                 have: false,
                 done: false,
@@ -653,7 +654,7 @@ pub(crate) unsafe fn colb_btree_scan(
                             u32::from(off),
                             heap,
                             snap,
-                            slot,
+                            slot.cast(),
                             info,
                             estate.cast(),
                             vals.as_mut_ptr().cast(),
@@ -709,7 +710,7 @@ pub(crate) unsafe fn colb_btree_scan(
                     }
                     {
                         {
-                            let _ = pg::exec_clear_tuple(slot);
+                            let _ = pg::exec_clear_tuple(slot.cast());
                         };
                         {
                             let _ = pg::read_stream_end(
@@ -796,9 +797,14 @@ pub unsafe extern "C" fn sift_col_build_define_gucs() {
         }
     };
 }
-pub unsafe extern "C" fn sift_rs_f1a2_col_btree_worker(seg: *mut c_void, toc: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_f1a2_col_btree_worker(
+    seg: *mut sift_abi::handles::DsmSegment,
+    toc: *mut c_void,
+) {
     unsafe {
-        pg_global::result(|| crate::build::pg::par_build::sift_r3_bld_btree_worker_exec(seg, toc));
+        pg_global::result(|| {
+            crate::build::pg::par_build::sift_r3_bld_btree_worker_exec(seg.cast(), toc)
+        });
     }
 }
 pub(crate) use crate::build::btree_reuse::btree_old_pgclass_cb;

@@ -23,6 +23,7 @@ use core::mem;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::PgList;
+use sift_abi::handles::{Path, SiftAggSource, SiftAggVexpr, SiftCardStatsView};
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_misc::sift_agg_force;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
@@ -32,14 +33,14 @@ use sift_pg_core::sys::crt::host_cb as native_ast;
 const CSTRINGOID: u32 = 2275;
 #[repr(C)]
 struct CSiftGjBits {
-    own: *mut c_void,
-    rs: *mut c_void,
+    own: *mut sift_abi::PgNode,
+    rs: *mut sift_abi::PgNode,
 }
-pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     unsafe {
         ile_pg_entry!(ptr::null_mut(), {
             let old = mcxt_switch(cx.cast())?;
-            let res = (|| -> Result<*mut c_void, SiftError> {
+            let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
                 let b = pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftGjBits>(), true)?
                     .cast::<CSiftGjBits>();
                 let mut rs = ptr::null_mut();
@@ -50,7 +51,7 @@ pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut c_void) -> *mut c_void {
                     (sift_rs_gj_bits_drop_mem as *const ()).cast_mut().cast(),
                     0,
                 )?;
-                (*b).rs = rs;
+                (*b).rs = rs.cast();
                 (*b).own = own;
                 Ok(b.cast())
             })();
@@ -59,23 +60,25 @@ pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut c_void) -> *mut c_void {
         })
     }
 }
-pub unsafe extern "C" fn sift_gj_bits_get(b: *mut c_void, ord: u64) -> bool {
+pub unsafe extern "C" fn sift_gj_bits_get(b: *mut sift_abi::PgNode, ord: u64) -> bool {
     unsafe {
         ile_pg_entry!(false, {
             let rs = (*b.cast::<CSiftGjBits>()).rs;
-            guard::host_out(false, |output, eb| sift_rs_gj_bits_get(rs, ord, output, eb))
+            guard::host_out(false, |output, eb| {
+                sift_rs_gj_bits_get(rs.cast(), ord, output, eb)
+            })
         })
     }
 }
-pub unsafe extern "C" fn sift_gj_bits_set(b: *mut c_void, ord: u64) {
+pub unsafe extern "C" fn sift_gj_bits_set(b: *mut sift_abi::PgNode, ord: u64) {
     unsafe {
         ile_pg_entry!((), {
             let rs = (*b.cast::<CSiftGjBits>()).rs;
-            host_result!(sift_rs_gj_bits_set(rs, ord))
+            host_result!(sift_rs_gj_bits_set(rs.cast(), ord))
         })
     }
 }
-pub unsafe extern "C" fn sift_gj_bits_close(b: *mut c_void) {
+pub unsafe extern "C" fn sift_gj_bits_close(b: *mut sift_abi::PgNode) {
     unsafe {
         ile_pg_entry!((), {
             let (own, rs) = {
@@ -85,13 +88,13 @@ pub unsafe extern "C" fn sift_gj_bits_close(b: *mut c_void) {
             if !own.is_null() {
                 leaf::disown(own)?;
             }
-            sift_rs_gj_bits_close(rs);
+            sift_rs_gj_bits_close(rs.cast());
             pg_free(b)
         })
     }
 }
 /* ---- Settings, pricing (PG 17 disable_cost preserved), & live hooks ---- */
-pub(crate) fn force_price_impl(p: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn force_price_impl(p: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let w = native::path_cost_raw(p as *mut _)?;
     let sc = f64::from_bits(w[0]);
     let tc = f64::from_bits(w[1]);
@@ -109,15 +112,15 @@ pub(crate) fn force_price_impl(p: *mut c_void) -> Result<(), SiftError> {
     leaf::path_cost(p, ns, nt)?;
     Ok(())
 }
-pub unsafe extern "C" fn sift_agg_force_price(p: *mut c_void) {
-    ile_pg_entry!((), { force_price_impl(p) })
+pub unsafe extern "C" fn sift_agg_force_price(p: *mut Path) {
+    ile_pg_entry!((), { force_price_impl(p.cast()) })
 }
 pub unsafe fn sift_agg_live_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,
     stage: c_int,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgNode,
 ) {
     ile_pg_entry!((), {
         if !native::store_bool(0, 0, 0)? {
@@ -139,7 +142,7 @@ pub unsafe fn sift_agg_live_outer_paths(
     stage: c_int,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgNode,
 ) {
     ile_pg_entry!((), {
         let has_ops = native::store_bool(0, 0, 0)?;
@@ -170,11 +173,11 @@ pub unsafe fn sift_agg_live_outer_paths(
 }
 /* ---- Store dispatch ---- */
 #[inline]
-pub fn store_ops_for_oid(relid: u32, is_table: bool) -> Result<*mut c_void, SiftError> {
+pub fn store_ops_for_oid(relid: u32, is_table: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
     native::store_ptr(2, u64::from(relid), u64::from(is_table))
 }
 #[inline]
-pub fn store_order_ops(relid: u32, is_table: bool) -> Result<*mut c_void, SiftError> {
+pub fn store_order_ops(relid: u32, is_table: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
     native::store_ptr(3, u64::from(relid), u64::from(is_table))
 }
 pub(crate) fn rel_owned_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
@@ -229,7 +232,7 @@ pub(crate) fn rel_sorted_by_impl(
         ord,
         u64::from(relid),
         u64::from(is_table),
-        atts.cast_mut().cast::<c_void>(),
+        atts.cast_mut().cast::<sift_abi::PgNode>(),
         n as i64 as u64,
         0,
     )
@@ -243,7 +246,10 @@ pub unsafe extern "C" fn sift_agg_rel_sorted_by(
     ile_pg_entry!(false, { rel_sorted_by_impl(relid, is_table, atts, n) })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rel_card_view(reloid: u32, is_table: bool) -> *const c_void {
+pub unsafe extern "C" fn sift_agg_rel_card_view(
+    reloid: u32,
+    is_table: bool,
+) -> *const SiftCardStatsView {
     ile_pg_entry!(ptr::null(), {
         let ops = store_ops_for_oid(reloid, is_table)?;
         if ops.is_null() {
@@ -251,7 +257,8 @@ pub unsafe extern "C" fn sift_agg_rel_card_view(reloid: u32, is_table: bool) -> 
         }
         Ok(
             native::store_stats_ptr(2, ops, u64::from(reloid), u64::from(is_table), 0, 0, 0)?
-                .cast_const(),
+                .cast_const()
+                .cast(),
         )
     })
 }
@@ -286,20 +293,21 @@ pub unsafe extern "C" fn sift_agg_index_addr_frac(indexoid: u32) -> f64 {
 pub unsafe extern "C" fn sift_agg_rel_open(
     estate: *mut sift_abi::PgExecutorState,
     inp: *const SiftAggInputC,
-    quals: *const c_void,
+    quals: *const SiftAggVexpr,
     sorted: bool,
-) -> *mut c_void {
+) -> *mut SiftAggSource {
     ile_pg_entry!(ptr::null_mut(), {
         let i = unsafe { &*inp };
-        native::store_stats_ptr(
+        Ok(native::store_stats_ptr(
             5,
             u64::from(i.indexoid),
             u64::from(i.is_table),
             estate,
-            inp.cast_mut().cast::<c_void>(),
+            inp.cast_mut().cast::<sift_abi::PgNode>(),
             quals.cast_mut(),
             u64::from(sorted),
-        )
+        )?
+        .cast())
     })
 }
 pub fn rel_par_ok_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
@@ -312,7 +320,7 @@ pub fn rel_par_ok_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
 pub fn rel_par_plan_impl(
     estate: *mut sift_abi::PgExecutorState,
     inp: *const SiftAggInputC,
-    out: *mut c_void,
+    out: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     let i = unsafe { &*inp };
     let ops = store_ops_for_oid(i.indexoid, i.is_table)?;
@@ -322,11 +330,19 @@ pub fn rel_par_plan_impl(
             i.indexoid
         )));
     }
-    native::store_stats(7, ops, estate, inp.cast_mut().cast::<c_void>(), out, 0, 0)?;
+    native::store_stats(
+        7,
+        ops,
+        estate,
+        inp.cast_mut().cast::<sift_abi::PgNode>(),
+        out,
+        0,
+        0,
+    )?;
     Ok(())
 }
 /* ---- node_hash & list_hash ---- */
-pub fn node_hash_impl(n: *const c_void) -> Result<u64, SiftError> {
+pub fn node_hash_impl(n: *const sift_abi::PgNode) -> Result<u64, SiftError> {
     if n.is_null() {
         return Ok(0);
     }
@@ -364,7 +380,7 @@ pub fn node_hash_impl(n: *const c_void) -> Result<u64, SiftError> {
             let (head, args) = match tag {
                 TAG_OPEXPR => (
                     pg_fields::operator(n as *const _),
-                    pg_fields::op_args(n as *const _).cast::<c_void>(),
+                    pg_fields::op_args(n as *const _).cast::<sift_abi::PgNode>(),
                 ),
                 TAG_FUNCEXPR => (
                     pg_fields::function(n as *const _),
@@ -372,7 +388,7 @@ pub fn node_hash_impl(n: *const c_void) -> Result<u64, SiftError> {
                 ),
                 _ => (
                     native_ast::bool_kind(n as *const _),
-                    native_ast::bool_args(n as *const _) as usize as *mut c_void,
+                    native_ast::bool_args(n as *const _) as usize as *mut sift_abi::PgNode,
                 ),
             };
             let head = head & 0xffff_ffff;
@@ -396,34 +412,37 @@ pub fn list_hash_impl(l: *const PgList) -> Result<u64, SiftError> {
     Ok(h)
 }
 /* ---- jsonb/jsonpath literal leaves ---- */
-pub unsafe extern "C" fn jsonb_lit(v: *const c_void, lit: *mut c_void) -> bool {
+pub unsafe extern "C" fn jsonb_lit(v: *const sift_abi::PgNode, lit: *mut sift_abi::PgNode) -> bool {
     ile_pg_entry!(false, {
         native::json_literal_bool(v as *mut _, lit as *mut _)
     })
 }
 pub unsafe extern "C" fn jsonpath_lit(
-    v: *mut c_void,
-    vars: *const c_void,
-    lit: *mut c_void,
+    v: *mut sift_abi::PgNode,
+    vars: *const sift_abi::PgNode,
+    lit: *mut sift_abi::PgNode,
 ) -> bool {
     ile_pg_entry!(false, {
         native::json_value_bool(v as *mut _, vars.cast_mut(), lit as *mut _)
     })
 }
-pub unsafe extern "C" fn jsonpath_key(v: *mut c_void) -> *mut c_char {
+pub unsafe extern "C" fn jsonpath_key(v: *mut sift_abi::PgNode) -> *mut c_char {
     ile_pg_entry!(ptr::null_mut(), {
         Ok(native::json_key_ptr(v as *mut _)?.cast::<c_char>())
     })
 }
-pub unsafe extern "C" fn jsonpath_vars(vars: *mut c_void, ok: *mut bool) -> *const c_void {
+pub unsafe extern "C" fn jsonpath_vars(
+    vars: *mut sift_abi::PgNode,
+    ok: *mut bool,
+) -> *const sift_abi::PgNode {
     ile_pg_entry!(ptr::null(), {
         let w = native::json_vars_raw(vars as *mut _)?;
         unsafe { *ok = w[0] != 0 };
-        Ok(u64_ptr::<c_void>(w[1]).cast_const())
+        Ok(u64_ptr::<c_void>(w[1]).cast_const().cast())
     })
 }
 /* ---- session_dependent & packed_has_volatile ---- */
-fn session_value_walk(n: *const c_void) -> Result<bool, SiftError> {
+fn session_value_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
@@ -461,7 +480,10 @@ fn session_value_walk(n: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub(crate) fn packed_expr_matches(n: *mut c_void, volatile_only: bool) -> Result<bool, SiftError> {
+pub(crate) fn packed_expr_matches(
+    n: *mut sift_abi::PgNode,
+    volatile_only: bool,
+) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
@@ -509,9 +531,9 @@ pub(crate) fn packed_expr_matches(n: *mut c_void, volatile_only: bool) -> Result
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_session_dependent(n: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_session_dependent(n: *mut sift_abi::PgNode) -> bool {
     ile_pg_entry!(false, { packed_expr_matches(n, false) })
 }
-pub unsafe extern "C" fn sift_agg_packed_has_volatile(n: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_packed_has_volatile(n: *mut sift_abi::PgNode) -> bool {
     ile_pg_entry!(false, { packed_expr_matches(n, true) })
 }

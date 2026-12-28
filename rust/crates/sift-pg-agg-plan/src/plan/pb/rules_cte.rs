@@ -43,7 +43,7 @@ struct QueryFeatState {
     scalar: bool,
 }
 fn query_features(
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     tag: u64,
     st: &mut QueryFeatState,
 ) -> Result<WalkCtrl, SiftError> {
@@ -147,7 +147,7 @@ fn pass_extra_eligible(pass_id: u8, st: QueryFeatState) -> bool {
     }
 }
 pub fn cte_rewrite_rs(
-    q: *mut c_void,
+    q: *mut sift_abi::PgNode,
     inlined: i32,
     scope_keys: i32,
     union_collapsed: bool,
@@ -215,10 +215,13 @@ pub fn cte_rewrite_rs(
     priced |= scoped | keyed;
     Ok((rows, priced, keyed, scoped, left_partials))
 }
-fn const_key_grouping(ref_id: u32, c: *const c_void) -> Result<*mut c_void, SiftError> {
+fn const_key_grouping(
+    ref_id: u32,
+    c: *const sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     backend::run::grouping_func(c.cast_mut(), ref_id)
 }
-fn const_of(mut e: *const c_void) -> *const c_void {
+fn const_of(mut e: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     while node_tag(e) == TAG_PHV {
         let mi = query::node_fields::placeholder_expr(e.cast_mut());
         e = mi;
@@ -243,9 +246,9 @@ fn ref_in_all_sets(sets: *const PgList, ref_id: u32) -> bool {
 fn output_grouping(
     sets: *const PgList,
     ref_id: u32,
-    key: *const c_void,
+    key: *const sift_abi::PgNode,
     scan_tlist: *mut PgList,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if ref_id == 0 || key.is_null() || ref_in_all_sets(sets, ref_id) {
         return Ok(ptr::null_mut());
     }
@@ -253,7 +256,7 @@ fn output_grouping(
     let tm = pg::target_member(gf, scan_tlist.cast())?;
     Ok(if tm.is_null() { ptr::null_mut() } else { gf })
 }
-pub fn const_keys_as_written_rs(p: *const c_void) -> Result<bool, SiftError> {
+pub fn const_keys_as_written_rs(p: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let api = query::node_fields::aggplan_info(p.cast_mut());
     let root = api.root;
     let spec = api.spec;
@@ -282,7 +285,7 @@ pub fn const_keys_as_written_rs(p: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-fn key_bit_of(p: *const c_void, ref_id: u32) -> i32 {
+fn key_bit_of(p: *const sift_abi::PgNode, ref_id: u32) -> i32 {
     let api = query::node_fields::aggplan_info(p.cast_mut());
     let pi = query::planner_info(api.root.cast());
     let proc_gc = pi.group_clause;
@@ -295,7 +298,10 @@ fn key_bit_of(p: *const c_void, ref_id: u32) -> i32 {
     }
     -1
 }
-pub(crate) fn const_grouping_ok_rs(p: *const c_void, gf: *const c_void) -> Result<bool, SiftError> {
+pub(crate) fn const_grouping_ok_rs(
+    p: *const sift_abi::PgNode,
+    gf: *const sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     let api = query::node_fields::aggplan_info(p.cast_mut());
     let tm = pg::target_member(gf.cast_mut(), api.scan_targets)?;
     if tm.is_null() {
@@ -330,7 +336,7 @@ pub(crate) fn const_grouping_ok_rs(p: *const c_void, gf: *const c_void) -> Resul
     Ok(true)
 }
 pub extern "C" fn sift_agg_const_keys_number(p: *mut c_void, nexprs: c_int) -> c_int {
-    let api = query::node_fields::aggplan_info(p);
+    let api = query::node_fields::aggplan_info(p.cast());
     let sp = query::node_fields::spec_info(api.spec);
     let nkeys = sp.keys as i32;
     let key_bit = api.key_bit.cast::<i32>();
@@ -345,8 +351,8 @@ pub extern "C" fn sift_agg_const_keys_number(p: *mut c_void, nexprs: c_int) -> c
     nconst
 }
 pub(super) fn const_key_groupings_rs(
-    p: *mut c_void,
-    out: *mut *mut c_void,
+    p: *mut sift_abi::PgNode,
+    out: *mut *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     unsafe {
         let api = query::node_fields::aggplan_info(p);
@@ -404,7 +410,10 @@ pub(super) fn const_key_groupings_rs(
         Ok(true)
     }
 }
-fn phv_mut(node: *mut c_void, phvs: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn phv_mut(
+    node: *mut sift_abi::PgNode,
+    phvs: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if !node.is_null() && node_tag(node) == TAG_PHV {
         let nid = query::node_fields::placeholder_id(node);
         for i in 0..list_len(phvs) {
@@ -420,15 +429,15 @@ pub(super) fn const_keys_output_rs(
     root: *mut sift_abi::HostPlannerInfo,
     tlist: *mut PgList,
     scan_tlist: *mut PgList,
-    qual: *mut *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    qual: *mut *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let pi = query::planner_info(root);
     let ql = query::query_lists(pi.parse);
     let gsets = ql.grouping_sets;
     if gsets.is_null() {
         return Ok(tlist.cast());
     }
-    let mut phvs: *mut c_void = ptr::null_mut();
+    let mut phvs: *mut sift_abi::PgNode = ptr::null_mut();
     for i in 0..list_len(tlist.cast()) {
         let te = list_nth(tlist.cast(), i);
         let ti = query::tail::tle_info(te);
@@ -452,7 +461,7 @@ pub(super) fn const_keys_output_rs(
     unsafe { *qual = q_out };
     phv_mut(tlist.cast(), phvs)
 }
-fn rel_att_notnull(rte: *const c_void, att: i16) -> Result<bool, SiftError> {
+fn rel_att_notnull(rte: *const sift_abi::PgNode, att: i16) -> Result<bool, SiftError> {
     if att < 0 {
         return Ok(true);
     }
@@ -498,7 +507,7 @@ pub fn all_rewrite_ext(
     _: &[i32],
 ) -> Result<[u64; 4], SiftError> {
     Ok([
-        u64::from(rel_att_notnull(a as *const c_void, b as i16)?),
+        u64::from(rel_att_notnull(a as *const sift_abi::PgNode, b as i16)?),
         0,
         0,
         0,
@@ -559,22 +568,34 @@ pub(super) fn export_normal_cost(
 ) -> Result<f64, SiftError> {
     Ok(normal_cost_rs(l, k))
 }
-pub(super) fn export_tid_qual(p: *mut c_void, ri: *mut c_void) -> Result<u64, SiftError> {
+pub(super) fn export_tid_qual(
+    p: *mut sift_abi::PgNode,
+    ri: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     tid_qual_rs(p, ri).map(u64::from)
 }
-pub(super) fn export_float_factor_sum(a: *mut c_void) -> Result<u64, SiftError> {
+pub(super) fn export_float_factor_sum(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     float_factor_sum_rs(a).map(u64::from)
 }
-pub(super) fn export_agg_kind(a: *mut c_void, k: *mut c_void) -> Result<u64, SiftError> {
+pub(super) fn export_agg_kind(
+    a: *mut sift_abi::PgNode,
+    k: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     agg_kind_rs(a, k.cast()).map(u64::from)
 }
-pub(super) fn export_agg_kind_const(a: *mut c_void, g: *mut c_void) -> Result<u64, SiftError> {
+pub(super) fn export_agg_kind_const(
+    a: *mut sift_abi::PgNode,
+    g: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     agg_kind_with_const_rs(a, g).map(u64::from)
 }
 pub(super) fn export_agg_kind_takes(k: u32, t: u32) -> Result<u64, SiftError> {
     agg_kind_takes_rs(k, t).map(u64::from)
 }
-pub(super) fn export_agg_kind_takes_col(a: *mut c_void, c: bool) -> Result<u64, SiftError> {
+pub(super) fn export_agg_kind_takes_col(
+    a: *mut sift_abi::PgNode,
+    c: bool,
+) -> Result<u64, SiftError> {
     agg_kind_takes_col_rs(a, c).map(u64::from)
 }
 pub(super) use backend::sift_range::flatten_join_vars as export_shared_flatten_vars;

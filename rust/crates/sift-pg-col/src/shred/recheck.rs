@@ -1,26 +1,18 @@
 #[cfg(feature = "testing")]
 use crate::c::sift_host_alloc;
 use crate::c::sift_host_free;
+use crate::common::{SRC_JSONCAST, SRC_TEXTIO};
 use crate::host::types::CSiftShredSpec;
-use crate::{common::SRC_JSONCAST, common::SRC_TEXTIO};
-use crate::{
-    shred::abi::CSiftShred, shred::abi::SIFT_SHRED_BOOL, shred::abi::SIFT_SHRED_FLOAT4,
-    shred::abi::SIFT_SHRED_FLOAT8, shred::abi::SIFT_SHRED_INT2, shred::abi::SIFT_SHRED_INT4,
-    shred::abi::SIFT_SHRED_INT8, shred::abi::SIFT_SHRED_T_ELEM, shred::abi::SIFT_SHRED_T_LEAF,
-    shred::abi::SIFT_SHRED_T_LIST, shred::abi::SIFT_SHRED_T_OBJECT, shred::abi::is_textual,
+use crate::shred::abi::{
+    CSiftShred, SIFT_SHRED_BOOL, SIFT_SHRED_FLOAT4, SIFT_SHRED_FLOAT8, SIFT_SHRED_INT2,
+    SIFT_SHRED_INT4, SIFT_SHRED_INT8, SIFT_SHRED_T_ELEM, SIFT_SHRED_T_LEAF, SIFT_SHRED_T_LIST,
+    SIFT_SHRED_T_OBJECT, is_textual,
 };
-use crate::{
-    shred::core::shred_bool_impl, shred::core::shred_null_impl, shred::core::shred_string_impl,
-    shred::core::shred_value_f64_impl, shred::core::shred_value_i64_impl,
+use crate::shred::core::{
+    shred_bool_impl, shred_null_impl, shred_string_impl, shred_value_f64_impl, shred_value_i64_impl,
 };
-use crate::{
-    shred::exports::sift_shred_at_root, shred::exports::sift_shred_poison,
-    shred::exports::sift_shred_target,
-};
-use crate::{
-    shred::pg::CR3JsonbVal, shred::pg::JBV_BINARY, shred::pg::JBV_BOOL, shred::pg::JBV_NULL,
-    shred::pg::JBV_NUMERIC, shred::pg::JBV_STRING,
-};
+use crate::shred::exports::{sift_shred_at_root, sift_shred_poison, sift_shred_target};
+use crate::shred::pg::{CR3JsonbVal, JBV_BINARY, JBV_BOOL, JBV_NULL, JBV_NUMERIC, JBV_STRING};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -39,19 +31,18 @@ pub struct CSiftShredRecheck {
     pub col: *mut u8,
     pub grp: *mut u8,
     pub in_fns: *mut c_void,
-    pub err: *mut c_void,
+    pub err: *mut sift_abi::PgErrorData,
     pub poison_grp: c_int,
     pub err_cx: *mut HostMemCtx,
 }
 const _: () = assert!(core::mem::size_of::<CSiftShredRecheck>() == 56);
 #[cfg(feature = "testing")]
 use crate::shred::host::sift_r3_recheck_init_fmgr;
-use crate::{
-    shred::host::sift_r3_jb_container_is_array, shred::host::sift_r3_memctx_reset,
-    shred::host::sift_r3_numeric_out, shred::host::sift_r3_recheck_format_type,
-    shred::host::sift_r3_recheck_input_call_safe,
-    shred::host::sift_r3_recheck_json_null_cast_raises, shred::host::sift_r3_recheck_numeric_int8,
-    shred::host::sift_r3_recheck_save_error, shred::host::sift_r3_recheck_value_text,
+use crate::shred::host::{
+    sift_r3_jb_container_is_array, sift_r3_memctx_reset, sift_r3_numeric_out,
+    sift_r3_recheck_format_type, sift_r3_recheck_input_call_safe,
+    sift_r3_recheck_json_null_cast_raises, sift_r3_recheck_numeric_int8,
+    sift_r3_recheck_save_error, sift_r3_recheck_value_text,
 };
 fn leaf_type(t: c_int) -> u32 {
     match t {
@@ -152,7 +143,7 @@ unsafe fn cast_number(
     unsafe {
         if to == FLOAT4OID || to == FLOAT8OID {
             let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_numeric_out(num, output, eb)
+                sift_r3_numeric_out(num.cast(), output, eb)
             })?;
             return convert(sh, rc, col, text);
         }

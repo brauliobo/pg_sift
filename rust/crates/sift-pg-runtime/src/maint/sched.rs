@@ -56,7 +56,7 @@ pub(crate) unsafe fn host_view(m: *mut sift_abi::HostMaintTable, out: *mut CMain
     }
     unsafe {
         *out = CMaintFullView {
-            raw: p[0],
+            raw: p[0].cast(),
             incompatible: p[1].cast(),
             seq: p[2].cast(),
             active_workers: p[3].cast(),
@@ -254,16 +254,16 @@ pub unsafe extern "C" fn sift_maint_run(
                 && sift_rs_maint_claim_next(m, host, db, true, true, &mut c)
             {
                 let mut sa = pg::SiftMaintStepFn {
-                    arg0: (step.cast_mut()),
+                    arg0: (step.cast_mut()).cast(),
                     arg1: (&raw mut c).cast(),
-                    arg2: (arg),
+                    arg2: (arg).cast(),
                     ..Default::default()
                 };
                 sa.execute()?;
                 let _ = sift_maint_complete(m, host, &c, sa.value1 as u32);
                 if let Some(pace_fn) = h.pace {
                     let mut pa = pg::SiftPacerTier {
-                        arg0: ((pace_fn as usize) as *mut c_void),
+                        arg0: ((pace_fn as usize) as *mut c_void).cast(),
                         number1: i64::from(c.tier),
                     };
                     pa.execute()?;

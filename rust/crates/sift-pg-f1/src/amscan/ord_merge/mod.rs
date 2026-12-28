@@ -103,7 +103,7 @@ pub unsafe extern "C" fn sift_rs_ordm_release(arg: *mut c_void) {
         for i in 0..(*g).ncur as usize {
             let cur = *(*g).cur.add(i);
             if !(*cur).buf.is_null() {
-                ordm_buf_put((*cur).buf);
+                ordm_buf_put((*cur).buf.cast());
             }
         }
     }
@@ -129,9 +129,9 @@ pub(crate) unsafe fn ordm_cur_fill_impl(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let b = (*c).buf;
-        let at: u32 = gbuf_read(b, GBUF_OFF_AT);
-        let rows: u32 = gbuf_read(b, GBUF_OFF_ROWS);
-        let an: u32 = gbuf_read(b, GBUF_OFF_AN);
+        let at: u32 = gbuf_read(b.cast_const().cast(), GBUF_OFF_AT);
+        let rows: u32 = gbuf_read(b.cast_const().cast(), GBUF_OFF_ROWS);
+        let an: u32 = gbuf_read(b.cast_const().cast(), GBUF_OFF_AN);
         let w = if (*c).gm {
             u32::MAX
         } else if p.wrapping_sub(at) < rows {
@@ -160,18 +160,18 @@ pub(crate) unsafe fn cur_at_impl(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let b = (*c).buf;
-        let at: u32 = gbuf_read(b, GBUF_OFF_AT);
-        let kfrom: u32 = gbuf_read(b, GBUF_OFF_KFROM);
-        let kn: u32 = gbuf_read(b, GBUF_OFF_KN);
+        let at: u32 = gbuf_read(b.cast_const().cast(), GBUF_OFF_AT);
+        let kfrom: u32 = gbuf_read(b.cast_const().cast(), GBUF_OFF_KFROM);
+        let kn: u32 = gbuf_read(b.cast_const().cast(), GBUF_OFF_KN);
         let need_fill = if (*c).gm {
-            !cur_addr_ok(b, p)
+            !cur_addr_ok(b.cast_const().cast(), p)
         } else {
-            p.wrapping_sub(at).wrapping_sub(kfrom) >= kn || !cur_addr_ok(b, p)
+            p.wrapping_sub(at).wrapping_sub(kfrom) >= kn || !cur_addr_ok(b.cast_const().cast(), p)
         };
         if need_fill {
             ordm_cur_fill_impl(g, c, p, err)?;
         }
-        let at2: u32 = gbuf_read(b, GBUF_OFF_AT);
+        let at2: u32 = gbuf_read(b.cast_const().cast(), GBUF_OFF_AT);
         let idx = (p - at2) as usize;
         *key = *((b as *const u8).add(GBUF_OFF_KEY) as *const i64).add(idx);
         *addr = *((b as *const u8).add(GBUF_OFF_ADDR) as *const u64).add(idx);
@@ -382,7 +382,7 @@ unsafe fn cur_window(
                 ve: (*c).rve,
                 key: (*b).lo,
                 after: false,
-                keep,
+                keep: keep.cast(),
                 out: &mut out,
                 err,
             }))?;
@@ -401,7 +401,7 @@ unsafe fn cur_window(
                 ve: (*c).rve,
                 key: (*b).hi,
                 after: true,
-                keep,
+                keep: keep.cast(),
                 out: &mut out,
                 err,
             }))?;
@@ -553,8 +553,8 @@ pub(crate) unsafe fn ordm_open_from_impl(
             if !has || (*c).entries == 0 {
                 continue;
             }
-            (*c).buf = ordm_buf_get_impl(&mut *err)?;
-            gbuf_write((*c).buf, GBUF_OFF_DESC, desc);
+            (*c).buf = (ordm_buf_get_impl(&mut *err)?).cast();
+            gbuf_write((*c).buf.cast(), GBUF_OFF_DESC, desc);
             (*c).slot = (*g).ncur;
             *(*g).cur.add((*g).ncur as usize) = c;
             (*g).ncur += 1;
@@ -618,7 +618,7 @@ pub(crate) unsafe fn ordm_open_from_impl(
                     (*b).slo,
                     (*b).slolen,
                     (*b).slo_excl,
-                    if desc { ptr::null_mut() } else { cbuf },
+                    if desc { ptr::null_mut() } else { cbuf.cast() },
                     rvs,
                 )?;
                 (*c).ve = seek_rank(
@@ -626,7 +626,7 @@ pub(crate) unsafe fn ordm_open_from_impl(
                     (*b).shi,
                     (*b).shilen,
                     !(*b).shi_excl,
-                    if desc { cbuf } else { ptr::null_mut() },
+                    if desc { cbuf.cast() } else { ptr::null_mut() },
                     rve,
                 )?;
             } else if (*g).in_arr.is_null() {
@@ -640,26 +640,26 @@ pub(crate) unsafe fn ordm_open_from_impl(
                 (*g).short_ |= !bad_range
                     && (cur_cut(&*(g), &*c, false) || (!(*g).bounded && cur_cut(&*(g), &*c, true)));
                 (*g).ncur -= 1;
-                ordm_buf_put((*c).buf);
+                ordm_buf_put((*c).buf.cast());
                 continue;
             }
             if !prev.is_null() {
                 for j in 0..(*prev).ncur as usize {
                     let pc = *(*prev).cur.add(j);
                     if (*pc).src == i && !(*pc).buf.is_null() {
-                        ordm_buf_put((*c).buf);
+                        ordm_buf_put((*c).buf.cast());
                         (*c).buf = (*pc).buf;
                         (*pc).buf = ptr::null_mut();
-                        gbuf_write((*c).buf, GBUF_OFF_DESC, desc);
-                        if !gbuf_read::<bool>((*c).buf, GBUF_OFF_STORED) {
-                            gbuf_write((*c).buf, GBUF_OFF_AT, u32::MAX);
-                            gbuf_write((*c).buf, GBUF_OFF_CM, 0u32);
-                            gbuf_write((*c).buf, GBUF_OFF_ROWS, 0u32);
-                            gbuf_write((*c).buf, GBUF_OFF_KFROM, 0u32);
-                            gbuf_write((*c).buf, GBUF_OFF_KN, 0u32);
-                            gbuf_write((*c).buf, GBUF_OFF_AFROM, 0u32);
-                            gbuf_write((*c).buf, GBUF_OFF_AN, 0u32);
-                            gbuf_write((*c).buf, GBUF_OFF_COMPACT, false);
+                        gbuf_write((*c).buf.cast(), GBUF_OFF_DESC, desc);
+                        if !gbuf_read::<bool>((*c).buf.cast_const().cast(), GBUF_OFF_STORED) {
+                            gbuf_write((*c).buf.cast(), GBUF_OFF_AT, u32::MAX);
+                            gbuf_write((*c).buf.cast(), GBUF_OFF_CM, 0u32);
+                            gbuf_write((*c).buf.cast(), GBUF_OFF_ROWS, 0u32);
+                            gbuf_write((*c).buf.cast(), GBUF_OFF_KFROM, 0u32);
+                            gbuf_write((*c).buf.cast(), GBUF_OFF_KN, 0u32);
+                            gbuf_write((*c).buf.cast(), GBUF_OFF_AFROM, 0u32);
+                            gbuf_write((*c).buf.cast(), GBUF_OFF_AN, 0u32);
+                            gbuf_write((*c).buf.cast(), GBUF_OFF_COMPACT, false);
                         }
                         break;
                     }

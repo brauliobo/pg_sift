@@ -178,8 +178,8 @@ fn fold_mstats_col(
                 has_ndv = true;
             }
             let pm_ptr = pm_buf[nh].as_mut_ptr();
-            let nm = sift_mstats_col_mcvs(&s.ms, col, pm_ptr, SIFT_MSTATS_MCV_MAX as i32);
-            let nm_usize = nm.clamp(0, SIFT_MSTATS_MCV_MAX as i32) as usize;
+            let nm = sift_mstats_col_mcvs(&s.ms, col, pm_ptr, SIFT_MSTATS_MCV_MAX as c_int);
+            let nm_usize = nm.clamp(0, SIFT_MSTATS_MCV_MAX as c_int) as usize;
             for item in &pm_buf[nh][..nm_usize] {
                 let (wcnt, mut found) = ((item.count as f64) * s.weight, false);
                 for acc in &mut mvs[..n_mv] {
@@ -261,8 +261,8 @@ fn fold_mstats_col(
         let mut rest = false;
         if nh > 0 {
             let ok = sift_mstats_merge_hists(
-                opt_slice(hs.as_ptr(), (nh as i32) as usize),
-                nh as i32,
+                opt_slice(hs.as_ptr(), (nh as c_int) as usize),
+                nh as c_int,
                 kept.as_ptr(),
                 c_int::from(cs.n_mcv),
                 cs.hist_bounds.as_mut_ptr(),
@@ -429,8 +429,8 @@ pub(crate) unsafe fn card_fold_mstats_joints_impl(
 }
 pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
     view: *const c_void,
-    ix: *const c_void,
-    spec: *const c_void,
+    ix: *const sift_abi::HostIndexOptInfo,
+    spec: *const sift_abi::handles::SiftAggSpec,
     g_rows: f64,
 ) -> f64 {
     unsafe {
@@ -439,9 +439,9 @@ pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
         let mut ndvs = [0.0f64; SIFT_CARD_MAX_PREDS];
         let (mut nk, mut joints, mut njoints) = (0i32, core::ptr::null(), 0u32);
         sift_f2e_pg_granule_cell_inputs(SiftF2ePgGranuleCellInputsArgs {
-            view_p: view,
-            ix_p: ix,
-            spec_p: spec,
+            view_p: view.cast(),
+            ix_p: ix.cast(),
+            spec_p: spec.cast(),
             total_live_out: &mut total_live,
             nkeys_out: &mut spec_nkeys,
             leaves_out: leaves.as_mut_ptr(),
@@ -474,8 +474,8 @@ pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
             }
         }
         let multi = sift_card_ndv_multi(
-            opt_slice(d.as_ptr(), (nk_usize as i32) as usize),
-            nk_usize as i32,
+            opt_slice(d.as_ptr(), (nk_usize as c_int) as usize),
+            nk_usize as c_int,
             g_rows,
             0.0,
         );

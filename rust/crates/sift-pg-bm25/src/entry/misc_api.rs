@@ -11,18 +11,19 @@ use crate::entry::helpers::{
 use crate::eval_abi::{CSiftIndexState, eval_max_expansions};
 use crate::eval_api::{CSiftEstimate, CSiftQuerySrc};
 use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree};
-use crate::query_api::checked_call;
-use crate::query_api::{check_r3, copy_c_field, sift_query_analyze, sift_query_parse};
+use crate::index_access::requests::Request;
+use crate::query_api::{
+    check_r3, checked_call, copy_c_field, sift_query_analyze, sift_query_parse,
+};
 use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::SIFT_FIELDS_BYTES;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 const ESTIMATE_MEMO_MAX_KEY: usize = 8192;
 use sift_pg_base::abi::consts::SQ_AND;
 use sift_pg_base::abi::consts::SQ_FUZZY;
@@ -68,18 +69,20 @@ unsafe fn pg_index_key_info(
     attnames_out: *mut *const c_char,
     attnames_cap: c_int,
 ) -> c_int {
-    let mut a = crate::index_access::host::system::Bm25aCall::default();
-    let mut eb = SiftErrBuf::default();
-    a.i[0] = 4;
-    a.i[1] = i64::from(attnames_cap);
-    a.p[0] = index.cast();
-    a.p[1] = attnames_out.cast();
-    let st = unsafe { crate::index_access::host::system::bm25a_leaf_sys(70, &mut a, &mut eb) };
-    check_r3(st, &eb);
-    *opts_out = a.p[2];
-    *explicit_fields_out = a.p[3].cast();
-    *relname_out = a.p[4].cast();
-    a.i[2] as i32
+    let mut a = crate::index_access::requests::CacheAction::default();
+    let mut eb = SiftErrBuf::zero();
+    a.action = 4;
+    a.kind = i64::from(attnames_cap);
+    a.context = index.cast();
+    a.name = attnames_out.cast();
+    let st = unsafe { a.call(&mut eb) };
+    {
+        check_r3(st, &eb)
+    };
+    *opts_out = a.callback.cast();
+    *explicit_fields_out = a.release.cast();
+    *relname_out = a.reset.cast();
+    a.count as c_int
 }
 /* =========================================================================
  * 1. Estimate LRU Cache (`bm25/estimate.c`)
@@ -142,7 +145,7 @@ fn build_estimate_key(
 }
 pub unsafe fn sift_estimate_cached(
     index: *mut HostRel,
-    queries: *mut *mut c_void,
+    queries: *mut *mut sift_abi::handles::Varlena,
     nqueries: c_int,
     est: &mut CSiftEstimate,
 ) {
@@ -157,30 +160,36 @@ pub unsafe fn sift_estimate_cached(
             for (i, slot) in srcs.iter_mut().take(n).enumerate() {
                 slot.texts = queries.add(i);
             }
-            sift_estimate_cached_src(index, srcs.as_ptr(), nqueries, est);
+            {
+                sift_estimate_cached_src(index, srcs.as_ptr(), nqueries, est)
+            };
             return;
         }
         let mut raw = ptr::null_mut();
-        checked_call(|eb| {
-            pg_alloc(
-                pg_mcxt_current(),
-                n * size_of::<CSiftQuerySrc>(),
-                false,
-                false,
-                &mut raw,
-                eb,
-            )
-        });
+        {
+            checked_call(|eb| {
+                pg_alloc(
+                    pg_mcxt_current(),
+                    n * size_of::<CSiftQuerySrc>(),
+                    false,
+                    false,
+                    &mut raw,
+                    eb,
+                )
+            })
+        };
         let ptr_s = raw.cast::<CSiftQuerySrc>();
-        for i in 0..n {
-            *ptr_s.add(i) = CSiftQuerySrc {
-                texts: queries.add(i),
-                ntexts: 1,
-                any: false,
-            };
+        {
+            for i in 0..n {
+                *ptr_s.add(i) = CSiftQuerySrc {
+                    texts: queries.add(i),
+                    ntexts: 1,
+                    any: false,
+                };
+            }
+            sift_estimate_cached_src(index, ptr_s, nqueries, est);
+            pg_pfree(raw);
         }
-        sift_estimate_cached_src(index, ptr_s, nqueries, est);
-        pg_pfree(raw);
     }
 }
 pub unsafe fn sift_estimate_cached_src(
@@ -204,44 +213,49 @@ pub unsafe fn sift_estimate_cached_src(
         if let Some(k) = key_opt {
             let mut raw = ptr::null_mut();
             let mut eb = SiftErrBuf::default();
-            let st = pg_alloc(
-                pg_mcxt_current(),
-                key_len.max(1),
-                false,
-                false,
-                &mut raw,
-                &mut eb,
-            );
+            let st = {
+                pg_alloc(
+                    pg_mcxt_current(),
+                    key_len.max(1),
+                    false,
+                    false,
+                    &mut raw,
+                    &mut eb,
+                )
+            };
             if st == SiftStatus::Ok {
                 key_copy = raw.cast::<u8>();
-                ptr::copy_nonoverlapping(k.as_ptr(), key_copy, key_len);
+                {
+                    ptr::copy_nonoverlapping(k.as_ptr(), key_copy, key_len)
+                };
             }
             drop(k);
         }
-        pg_eval_estimate_with_errctx(index, srcs, nqueries, est);
-        if !key_copy.is_null() {
-            let limit = pg_cache_limit_bytes();
-            if limit > 0 && crate::bm25::sift_cache_room(key_len + 2048) {
-                if !EST_REG.load(Ordering::Relaxed) {
-                    pg_cache_register_extra(
-                        0,
-                        c"bm25_estimate".as_ptr(),
-                        sift_rs_est_cache_oldest,
-                        sift_rs_est_cache_evict_one,
-                        Some(sift_rs_est_cache_evict_all),
-                        Some(sift_rs_est_cache_bytes),
+        {
+            pg_eval_estimate_with_errctx(index, srcs, nqueries, est);
+            if !key_copy.is_null() {
+                let limit = pg_cache_limit_bytes();
+                if limit > 0 && crate::bm25::sift_cache_room(key_len + 2048) {
+                    if !EST_REG.load(Ordering::Relaxed) {
+                        pg_cache_register_extra(
+                            0,
+                            c"bm25_estimate".as_ptr(),
+                            sift_rs_est_cache_oldest,
+                            sift_rs_est_cache_evict_one,
+                            Some(sift_rs_est_cache_evict_all),
+                            Some(sift_rs_est_cache_bytes),
+                        );
+                        EST_REG.store(true, Ordering::Relaxed);
+                    }
+                    sift_rs_est_cache_store(
+                        opt_slice(key_copy, key_len),
+                        est.cast(),
+                        limit,
+                        pg_cache_tick(),
+                        pg_cache_stress(),
                     );
-                    EST_REG.store(true, Ordering::Relaxed);
                 }
-                sift_rs_est_cache_store(
-                    opt_slice(key_copy, key_len),
-                    est.cast(),
-                    limit,
-                    pg_cache_tick(),
-                    pg_cache_stress(),
-                );
             }
-            pg_pfree(key_copy);
         }
     }
 }
@@ -267,10 +281,10 @@ pub unsafe extern "C" fn sift_analyzer_config_from_index(
             &mut explicit_fields,
             &mut relname,
             attnames.as_mut_ptr(),
-            attnames.len() as i32,
+            attnames.len() as c_int,
         );
         if nkey <= 1 {
-            sift_analyzer_config_with_fields(opts, explicit_fields, cfg);
+            sift_analyzer_config_with_fields(opts.cast(), explicit_fields, cfg);
             return;
         }
         let nnamed = sift_rs_bm25_count_fields(explicit_fields);
@@ -294,7 +308,7 @@ pub unsafe extern "C" fn sift_analyzer_config_from_index(
                 drop(msg);
                 check_r3(SiftStatus::ErrHostPropagate, &eb);
             }
-            sift_analyzer_config_with_fields(opts, explicit_fields, cfg);
+            sift_analyzer_config_with_fields(opts.cast(), explicit_fields, cfg);
             return;
         }
         let mut names = [0; SIFT_FIELDS_BYTES];
@@ -305,7 +319,7 @@ pub unsafe extern "C" fn sift_analyzer_config_from_index(
             names.len(),
         );
         sift_analyze_validate_fields(names.as_ptr());
-        sift_analyzer_config_with_fields(opts, names.as_ptr(), cfg);
+        sift_analyzer_config_with_fields(opts.cast(), names.as_ptr(), cfg);
     }
 }
 /* =========================================================================
@@ -338,7 +352,7 @@ pub(crate) unsafe fn sift_am_column_query(
     len: c_int,
 ) -> *mut SiftQuery {
     unsafe {
-        let mut cfg = <SiftAnalyzerConfig as FromZeros>::new_zeroed();
+        let mut cfg = MaybeUninit::<SiftAnalyzerConfig>::zeroed().assume_init();
         sift_analyzer_config_from_index((*st).index, &mut cfg);
         sift_analyzer_config_set_synthetic(&mut cfg, c_int::from(cfg.prefix_len), c"".as_ptr());
         let parsed = sift_query_parse(q, len);

@@ -39,15 +39,13 @@ use crate::two::shared::cache::{
     two_preagg_shared_read_gran, two_preagg_shared_sel_get,
 };
 use crate::two::star_read::{CSiftPreaggReadSpec, two_preagg_star_read_spec};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::format::SIFT_PART_EXT_PREAGG;
-use sift_abi::format::SIFT_PCUBE_PER_FACT;
+use sift_abi::format::{SIFT_PART_EXT_PREAGG, SIFT_PCUBE_PER_FACT};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::comp_exec::STWO_AGG_BIN_COUNT;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_dead_rows;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
@@ -141,8 +139,8 @@ unsafe fn two_preagg_try_cube(
             return false;
         }
         if !sift_agg_preagg_rows_known(
-            (&raw mut (*ctx.u).vet_heap).cast::<c_void>(),
-            (&raw mut (*ctx.u).vis).cast::<c_void>(),
+            (&raw mut (*ctx.u).vet_heap).cast(),
+            (&raw mut (*ctx.u).vis).cast(),
             o,
         ) {
             return false;
@@ -151,12 +149,12 @@ unsafe fn two_preagg_try_cube(
         if (ctx.pb.stored.is_null()
             || ((*ctx.pb.stored).granularity != TWO_PREAGG_GRANULE
                 && !dead_baked(ctx.pb.stored, ctx.pb.record, offer)))
-            && sift_preagg_dead_rows(o.cast::<c_void>(), dead.as_mut_ptr()) != 0
+            && sift_preagg_dead_rows(o.cast(), dead.as_mut_ptr()) != 0
         {
             return false;
         }
-        let rdim = if ctx.range_dim >= 0 {
-            (*(*ctx.u).pipe).dim[ctx.range_dim as usize].cast::<c_void>()
+        let rdim: *const u8 = if ctx.range_dim >= 0 {
+            (*(*ctx.u).pipe).dim[ctx.range_dim as usize].cast()
         } else {
             ptr::null()
         };
@@ -232,13 +230,13 @@ unsafe fn two_preagg_try_cube(
                 || (!ctx.pb.record.is_null()
                     && ((*ctx.pb.record).link.src_ndead > 0
                         || ((*ctx.pb.record).link.flags & TWO_DERIVED_BATCH_CD) != 0)));
-        let mut spec: CSiftPreaggReadSpec = FromZeros::new_zeroed();
+        let mut spec: CSiftPreaggReadSpec = core::mem::zeroed();
         let mut spec_key = 0u64;
         let star = if subtract || (*ctx.pb.pp).wire_layout != TWO_PAG_WIRE_SOA {
             ptr::null()
         } else {
             two_preagg_star_read_spec(
-                core::ptr::from_mut(ctx).cast::<c_void>(),
+                core::ptr::from_mut(ctx).cast(),
                 o,
                 cd,
                 &mut spec,
@@ -246,7 +244,7 @@ unsafe fn two_preagg_try_cube(
             )
         };
         if ctx.pb.nn_check_cube >= 0 {
-            let mut gn = FromZeros::new_zeroed();
+            let mut gn = core::mem::zeroed();
             let got = sift_f2pg_two_gran_nulls_read(
                 read_rel,
                 ctx.pb.pp,
@@ -270,7 +268,7 @@ unsafe fn two_preagg_try_cube(
                 return false;
             }
             if !(*ctx.ext).pair_rollup_ok {
-                let mut gn = FromZeros::new_zeroed();
+                let mut gn = core::mem::zeroed();
                 let got = sift_f2pg_two_gran_nulls_read(
                     read_rel,
                     ctx.pb.pp,
@@ -300,7 +298,7 @@ unsafe fn two_preagg_try_cube(
         let mut queued = false;
         if !ctx.shared.is_null() {
             two_preagg_shared_read_gran(TwoPreaggSharedReadGranArgs {
-                shared_p: ctx.shared,
+                shared_p: ctx.shared.cast(),
                 rel: read_rel.cast(),
                 part_gen: read_gen,
                 pp: ctx.pb.pp,
@@ -340,7 +338,7 @@ unsafe fn two_preagg_try_cube(
                 gran.ncells = 0;
                 done = true;
             } else if gran.ncells > 0 && subtract {
-                let na = (*ctx.plan).naggs.clamp(0, TWO_MAX_AGGS as i32) as usize;
+                let na = (*ctx.plan).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
                 let mut has_bin = false;
                 for j in 0..na {
                     if ((*ctx.plan).agg[j].src as u8) == STWO_AGG_BIN_COUNT {
@@ -397,7 +395,7 @@ unsafe fn two_preagg_try_cube(
                             o,
                             cd,
                             gran: &gran,
-                            read_rel,
+                            read_rel: read_rel.cast(),
                             read_gen,
                             read_slot,
                             _err: &mut *err,
@@ -624,7 +622,7 @@ pub(crate) unsafe fn two_preagg_try_granule_rs(
     }
 }
 pub unsafe extern "C" fn sift_rs_two_preagg_try_granule(
-    arg: *mut c_void,
+    arg: *mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
     out: *mut bool,
     err: *mut SiftErrBuf,

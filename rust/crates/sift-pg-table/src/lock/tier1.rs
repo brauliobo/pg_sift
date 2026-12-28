@@ -27,7 +27,7 @@ use crate::lock::tier1_settle::{
     updater_of,
 };
 use crate::lock::tier1_xact::sweep_all;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_pg_base::c::sift_host_limit_get;
 use sift_shm::RelFileLocator;
@@ -499,7 +499,7 @@ pub unsafe fn sift_tbl_rowlock_find_locked(
         e
     }
 }
-pub fn sift_tbl_rowlock_map() -> *mut c_void {
+pub fn sift_tbl_rowlock_map() -> *mut crate::leaf::lock::CSiftRowLockTable {
     tier1_ready()
 }
 pub fn sift_tbl_rowlock_unlock(si: c_int) {

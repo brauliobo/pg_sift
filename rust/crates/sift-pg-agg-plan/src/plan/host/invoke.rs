@@ -1,7 +1,6 @@
-use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-type Ptr = *mut c_void;
+type Ptr = *mut sift_abi::PgNode;
 macro_rules! invoke {
     (@arg $arg:ident, u64) => { $arg };
     (@arg $arg:ident, Ptr) => { $arg };

@@ -504,7 +504,7 @@ pub(crate) unsafe fn sift_rs_f1_dv_next(
                 "sift: a deletion record of the tombstone log is cut short",
             ));
         }
-        sift_dv_decode(slots.as_ptr(), have as u32, r);
+        sift_dv_decode(slots.as_ptr(), have as u32, r.cast());
         if let Some(o) = out.as_mut() {
             *o = true;
         }

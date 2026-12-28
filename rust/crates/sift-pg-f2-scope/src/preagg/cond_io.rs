@@ -423,7 +423,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_finish(
             ptr::copy_nonoverlapping(b.entries.cast::<u8>(), buf.add(off), ebytes);
         }
         *len_out = total as u64;
-        buf.cast::<c_void>()
+        buf.cast()
     }
 }
 pub unsafe extern "C" fn sift_preagg_cond_find_stream(

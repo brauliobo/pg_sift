@@ -145,7 +145,10 @@ pub extern "C" fn sift_col_type_of_oid(typid: u32) -> u8 {
     }
     unsafe { sift_flip7_types_classify_extra(typid) }
 }
-pub unsafe extern "C" fn sift_col_def_typid(desc: *const c_void, def: *const SiftColDef) -> u32 {
+pub unsafe extern "C" fn sift_col_def_typid(
+    desc: *const sift_abi::PgTupleDesc,
+    def: *const SiftColDef,
+) -> u32 {
     unsafe {
         let Some(d) = def.as_ref() else {
             return 0;
@@ -164,7 +167,7 @@ pub unsafe extern "C" fn sift_col_def_typid(desc: *const c_void, def: *const Sif
     }
 }
 pub unsafe extern "C" fn sift_col_leaf_path(
-    desc: *const c_void,
+    desc: *const sift_abi::PgTupleDesc,
     def: *const SiftColDef,
 ) -> *mut c_char {
     unsafe {
@@ -184,7 +187,7 @@ pub unsafe extern "C" fn sift_col_leaf_path(
     }
 }
 pub unsafe extern "C" fn sift_col_leaf_type(
-    desc: *const c_void,
+    desc: *const sift_abi::PgTupleDesc,
     def: *const SiftColDef,
 ) -> *mut c_char {
     unsafe {

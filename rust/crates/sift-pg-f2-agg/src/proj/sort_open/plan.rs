@@ -27,6 +27,7 @@ use crate::source::store_schema::{
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_abi::handles::RangeTblEntry;
 use sift_abi::pg::{BYTEAOID, NUMERICOID};
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::scan::plan::{SortPlanPathCostsArgs, sort_plan_path_costs, sort_plan_store_att};
@@ -34,7 +35,6 @@ use sift_pg_agg_exec::f2_proj::{
     CSiftAggProjQuery, CSiftProjColumns, CSiftProjKey, CSiftProjPred, CSiftProjSpec, SIFT_CELL_INT,
 };
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::proj_build::sift_proj_columns_of_store;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_spec_uses;
 pub(super) const SIFT_PROJ_NAME_LEN: usize = 64;
@@ -57,8 +57,8 @@ pub struct CSortSpec {
     pub _pad1: u8,
     pub limit: c_int,
     pub _pad2: u32,
-    pub limit_expr: *mut c_void,
-    pub offset_expr: *mut c_void,
+    pub limit_expr: *mut sift_abi::PgNode,
+    pub offset_expr: *mut sift_abi::PgNode,
     pub norder: c_int,
     pub order_att: [c_int; SAGG_P_MAX],
     pub heap_att: [i16; SAGG_P_MAX],
@@ -68,13 +68,12 @@ pub struct CSortSpec {
     pub nulls_first: [bool; SAGG_P_MAX],
     pub notnull: [bool; SAGG_P_MAX],
     pub nkeys: c_int,
-    pub key: *mut c_void,
-    pub key_list: *mut c_void,
+    pub key: *mut u8,
+    pub key_list: *mut sift_abi::PgList,
     pub iosc: CSortIosCols,
     pub proj: [c_char; SIFT_PROJ_NAME_LEN],
     pub _pad3: [u8; 4],
 }
-sift_pg_base::from_zeros!(CSortSpec);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(super) struct CPgSortShape {
@@ -141,14 +140,14 @@ unsafe fn refuse_proj_cand(
         sift_pg_pp_plan_op(
             4,
             ptr::null_mut(),
-            1usize as *mut c_void,
+            core::ptr::without_provenance_mut(1usize),
             ptr::from_ref(cand).cast_mut().cast(),
-            why as usize as *mut c_void,
+            core::ptr::with_exposed_provenance_mut(why as usize),
             relname.cast_mut().cast(),
             SiftPgPpPlanOpArgs {
                 d0: if is_shape { 1.0 } else { 0.0 },
                 d1: 0.0,
-                err,
+                err: err,
             },
         );
     }
@@ -166,7 +165,7 @@ const fn new_refusal_cand(indexoid: u32, amoid: u32) -> CSiftRefusalCandidate {
 }
 pub(super) unsafe fn build_sort_keys(
     s: &mut CSortSpec,
-    keys: *const c_void,
+    keys: *const sift_abi::PgList,
     econtext: *mut sift_abi::PgExprContext,
     err: *mut SiftErrBuf,
 ) {
@@ -180,7 +179,7 @@ pub(super) unsafe fn build_sort_keys(
             sift_pg_ps_key_init(
                 k,
                 econtext,
-                s.key.byte_add((s.nkeys as usize) * SCAN_KEY_SIZE),
+                (s.key.byte_add((s.nkeys as usize) * SCAN_KEY_SIZE)).cast(),
                 &mut s.null_arg,
                 &mut *err,
             );
@@ -196,7 +195,7 @@ pub(super) unsafe fn build_sort_query(
 ) -> CSiftAggProjQuery {
     unsafe {
         let (_, att_first, _, _) = store_fields(store);
-        let mut q: CSiftAggProjQuery = FromZeros::new_zeroed();
+        let mut q: CSiftAggProjQuery = core::mem::zeroed();
         q.norder = s.norder;
         q.limit = i64::from(s.limit);
         for i in 0..(s.norder.max(0) as usize) {
@@ -226,7 +225,11 @@ pub(super) unsafe fn build_sort_query(
         q
     }
 }
-unsafe fn limit_ok(root: *mut c_void, sh: &CPgSortShape, err: *mut SiftErrBuf) -> bool {
+unsafe fn limit_ok(
+    root: *mut sift_abi::HostPlannerInfo,
+    sh: &CPgSortShape,
+    err: *mut SiftErrBuf,
+) -> bool {
     if !sh.has_limit || !sh.limit_opt_count {
         return false;
     }
@@ -254,9 +257,9 @@ unsafe fn limit_ok(root: *mut c_void, sh: &CPgSortShape, err: *mut SiftErrBuf) -
     }
 }
 unsafe fn shape_ok_inner(
-    root: *mut c_void,
-    rel: *mut c_void,
-    rte: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRel,
+    rte: *mut sift_abi::PgNode,
     sh: &mut CPgSortShape,
     err: *mut SiftErrBuf,
 ) -> bool {
@@ -276,20 +279,20 @@ unsafe fn shape_ok_inner(
     }
 }
 pub unsafe extern "C" fn sift_rs_projsort_shape_ok(
-    root: *mut c_void,
-    rel: *mut c_void,
-    rte: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+    rte: *mut RangeTblEntry,
 ) -> bool {
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |err| {
-            let mut sh = CPgSortShape::default();
-            shape_ok_inner(root, rel, rte, &mut sh, err)
+            let mut sh: CPgSortShape = core::mem::zeroed();
+            shape_ok_inner(root.cast(), rel.cast(), rte.cast(), &mut sh, err)
         })
     }
 }
 pub(super) struct SortPlanCtx {
     pub(super) root: *mut sift_abi::HostPlannerInfo,
-    pub(super) rel: *mut c_void,
+    pub(super) rel: *mut sift_abi::HostRel,
     pub(super) sh: CPgSortShape,
     pub(super) ix: *mut c_void,
     pub(super) ix_oid: u32,
@@ -433,12 +436,12 @@ impl SortPlanCtx {
                 return_on_error!(err, false);
                 zc
             };
-            self.spec = FromZeros::new_zeroed();
+            self.spec = core::mem::zeroed();
             self.spec.table = self.ix.is_null();
             self.spec.indexoid = if !self.ix.is_null() { self.ix_oid } else { 0 };
             self.spec.limit = lim;
-            self.spec.limit_expr = self.sh.limit_count;
-            self.spec.offset_expr = off_expr;
+            self.spec.limit_expr = self.sh.limit_count.cast();
+            self.spec.offset_expr = off_expr.cast();
             self.keys = ptr::null_mut();
             self.kept.clear();
             let mut picked = false;
@@ -483,7 +486,7 @@ impl SortPlanCtx {
             if !self.compile_quals(err) || has_err(err) || (ulim && self.keys.is_null()) {
                 return false;
             }
-            build_sort_keys(&mut self.spec, self.keys, ptr::null_mut(), err);
+            build_sort_keys(&mut self.spec, self.keys.cast(), ptr::null_mut(), err);
             return_on_error!(err, false);
             let owner_td = rel_descr(self.owner.cast(), &mut *err);
             return_on_error!(err, false);
@@ -491,8 +494,8 @@ impl SortPlanCtx {
             let mut pok = false;
             sift_r3_rs_proj_preds_of_keys(SiftR3RsProjPredsOfKeysArgs {
                 store: self.store,
-                td: owner_td.cast_mut(),
-                keys: self.spec.key,
+                td: owner_td.cast_mut().cast(),
+                keys: self.spec.key.cast(),
                 nkeys: self.spec.nkeys,
                 sk_stride: SCAN_KEY_SIZE,
                 out: &mut preds,
@@ -529,7 +532,7 @@ impl SortPlanCtx {
                 sift_pg_ps_plan_op(SiftPgPsPlanOpArgs {
                     op: 4,
                     a0: self.root.cast(),
-                    b0: self.rel,
+                    b0: self.rel.cast(),
                     c0: self.ix,
                     d0: ptr::null_mut(),
                     f0: &mut fetched,
@@ -576,7 +579,7 @@ impl SortPlanCtx {
             sift_pg_ps_plan_op(SiftPgPsPlanOpArgs {
                 op: 5,
                 a0: self.root.cast(),
-                b0: self.rel,
+                b0: self.rel.cast(),
                 c0: priv_list,
                 d0: costs.as_mut_ptr().cast(),
                 f0: ptr::null_mut(),
@@ -588,25 +591,25 @@ impl SortPlanCtx {
 }
 pub unsafe extern "C" fn sift_rs_projsort_pathlist(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    rte: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    rte: *mut RangeTblEntry,
     has_proj: bool,
 ) {
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
             let mut indexes = ptr::null_mut();
             if has_proj {
-                sift_r3_rs_proj_am_indexes(rel, &mut indexes, err);
+                sift_r3_rs_proj_am_indexes(rel.cast(), &mut indexes, err);
                 return_on_error!(err);
             }
-            let mut sh = CPgSortShape::default();
-            let s_ok = shape_ok_inner(root.cast(), rel, rte, &mut sh, err);
+            let mut sh: CPgSortShape = core::mem::zeroed();
+            let s_ok = shape_ok_inner(root.cast(), rel.cast(), rte.cast(), &mut sh, err);
             return_on_error!(err);
             let u_bnd = s_ok
                 && sift_pg_pp_call_c(
                     52,
                     root.cast(),
-                    rel,
+                    rel.cast(),
                     ptr::null_mut(),
                     ptr::null_mut(),
                     0,
@@ -649,7 +652,7 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                 }
                 let mut ctx = SortPlanCtx {
                     root,
-                    rel,
+                    rel: rel.cast(),
                     sh,
                     ix: ptr::null_mut(),
                     ix_oid: 0,
@@ -658,7 +661,7 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                     derived: ptr::null_mut(),
                     heap: heap.cast(),
                     binding: CSiftDerivedBase::default(),
-                    derived_spec: FromZeros::new_zeroed(),
+                    derived_spec: core::mem::zeroed(),
                     kept: Vec::new(),
                     owner: ptr::null_mut(),
                     store: ptr::null_mut(),
@@ -666,7 +669,7 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                         n: 0,
                         col: ptr::null(),
                     },
-                    spec: FromZeros::new_zeroed(),
+                    spec: core::mem::zeroed(),
                     keys: ptr::null_mut(),
                     read_rows: 0.0,
                     base_rows: 0.0,
@@ -705,7 +708,7 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                     ctx.ix_ncols = 0;
                     if !has_err(err) {
                         sift_r3_rs_proj_am_base_index(
-                            rel,
+                            rel.cast(),
                             heap.cast(),
                             ctx.owner,
                             &mut ctx.ix,
@@ -719,7 +722,7 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                             1,
                             ptr::null_mut(),
                             ptr::null_mut(),
-                            ctx.ix,
+                            ctx.ix.cast(),
                             u.as_mut_ptr().cast(),
                             extra.as_mut_ptr().cast(),
                             SiftPgPpPlanOpArgs {
@@ -730,7 +733,7 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                         );
                         ctx.ix_oid = u[0];
                         ctx.ix_keys = extra[0] as *const c_int;
-                        ctx.ix_ncols = extra[1] as i32;
+                        ctx.ix_ncols = extra[1] as c_int;
                     }
                     let dri = pg_rel_info(ctx.derived.cast(), false, err);
                     if !has_err(err) {
@@ -784,7 +787,7 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                     &mut ce,
                 );
             }
-            if !has_err(err) && !sift_agg_proj_sort_offered(rel) {
+            if !has_err(err) && !sift_agg_proj_sort_offered(rel.cast()) {
                 sift_r3_rs_proj_index_advice(root.cast(), rel.cast(), sh.rte_relid, err);
             }
         });

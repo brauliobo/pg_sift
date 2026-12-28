@@ -1,5 +1,4 @@
-use super::pg;
-use super::sift_shm_host_lwlock_rel;
+use super::{pg, sift_shm_host_lwlock_rel};
 use crate::crt::horizon::{
     sift_rs_r3_horizon, sift_rs_r3_horizon_read_guard, sift_rs_r3_horizon_removable,
     sift_rs_r3_horizon_vac_acquire,
@@ -48,7 +47,7 @@ pub(crate) fn sift_r3_host_xid_foreign_status(xid: u32) -> i32 {
 }
 pub(crate) unsafe fn sift_r3_host_mc_submit(
     arena: *const CCombArena,
-    queue: *mut c_void,
+    queue: *mut u8,
     adapter: *mut CMcAdapter,
     req: *mut CCombHdr,
     used: usize,
@@ -93,12 +92,12 @@ fn mc_layout() -> CMcLayout {
     unsafe { pg::sift_crt_pg_combiner_layout((&raw mut l).cast()) };
     l
 }
-pub unsafe fn sift_mc_init(mc: *mut c_void, tranche_id: c_int) {
+pub unsafe fn sift_mc_init(mc: *mut u8, tranche_id: c_int) {
     let l = mc_layout();
-    unsafe { sift_rs_r3_mc_init(mc, tranche_id, l.total, l.qoff, l.qstride) };
+    unsafe { sift_rs_r3_mc_init(mc.cast(), tranche_id, l.total, l.qoff, l.qstride) };
 }
 pub unsafe extern "C" fn sift_mc_commit(
-    mc: *mut c_void,
+    mc: *mut sift_abi::handles::SiftManifestCommitCombiner,
     rel: *const CRelFileLocator,
     delta: *const CManifestEntryDelta,
     publish: CMcPublishFn,
@@ -108,7 +107,7 @@ pub unsafe extern "C" fn sift_mc_commit(
     unsafe {
         pg_global::call_out(0u64, |out, eb| {
             sift_rs_r3_mc_commit(SiftRsR3McCommitArgs {
-                mc,
+                mc: mc.cast(),
                 queues_offset: l.qoff,
                 queue_stride: l.qstride,
                 slots_offset: l.soff,
@@ -123,7 +122,7 @@ pub unsafe extern "C" fn sift_mc_commit(
     }
 }
 pub(crate) unsafe fn sift_r3_host_part_stripes(
-    out: *mut *mut c_void,
+    out: *mut *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -143,19 +142,19 @@ pub(crate) unsafe fn sift_r3_host_part_append_slots(
     }
 }
 pub(crate) unsafe fn sift_r3_host_lwlock_acquire(
-    lock: *mut c_void,
+    lock: *mut u8,
     mode: i32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_lwlock_acquire(lock, i64::from(mode), err) }
+    unsafe { pg::sift_crt_pg_lwlock_acquire(lock.cast(), i64::from(mode), err) }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_host_lwlock_cond_acquire(lock: *mut c_void, mode: i32) -> bool {
+pub(crate) unsafe fn sift_r3_host_lwlock_cond_acquire(lock: *mut u8, mode: i32) -> bool {
     unsafe { crate::crt::host::leaf::q_rt::lwlock_cond(lock, i64::from(mode)) != 0 }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_host_lwlock_release(lock: *mut c_void) {
-    unsafe { sift_shm_host_lwlock_rel(lock) };
+pub(crate) unsafe fn sift_r3_host_lwlock_release(lock: *mut u8) {
+    unsafe { sift_shm_host_lwlock_rel(lock.cast()) };
 }
 pub(crate) unsafe fn sift_r3_host_part_lock_acquire(
     rel: *mut HostRel,
@@ -191,7 +190,7 @@ pub(crate) unsafe fn sift_r3_host_part_lock_release(
     unsafe {
         crate::crt::host::leaf::q_rt::part_lock_rel(
             rel.cast(),
-            part_id as usize as *const c_void,
+            core::ptr::with_exposed_provenance(part_id as usize),
             packed,
         );
     }
@@ -207,16 +206,17 @@ pub(crate) unsafe fn sift_r3_host_part_lock_mode_held(
     unsafe {
         crate::crt::host::leaf::q_rt::part_lock_mode_held(
             rel.cast(),
-            part_id as usize as *const c_void,
+            core::ptr::with_exposed_provenance(part_id as usize),
             packed,
         ) != 0
     }
 }
 pub unsafe extern "C" fn sift_part_stripes() -> *mut c_void {
     unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut::<u8>(), |out, eb| {
             sift_r3_host_part_stripes(out, eb)
         })
+        .cast()
     }
 }
 pub unsafe extern "C" fn sift_part_lock_conditional(
@@ -298,7 +298,7 @@ pub(crate) fn sift_r3_host_prng_range(lo: u64, hi: u64) -> u64 {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_host_meta_reads_get(meta: *const c_void, kind: i32) -> CMetaReads {
+pub(crate) unsafe fn sift_r3_host_meta_reads_get(meta: *const u8, kind: i32) -> CMetaReads {
     let mut out = CMetaReads { gen_id: 0, paid: 0 };
     unsafe {
         crate::crt::host::leaf::q_rt::meta_reads_get(meta, (&raw mut out).cast(), i64::from(kind))
@@ -313,7 +313,7 @@ pub(crate) unsafe fn sift_r3_host_call_met(
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_met, |result| {
-            pg::sift_crt_pg_reads_met(fn_ptr as *mut c_void, index.cast(), result, err)
+            pg::sift_crt_pg_reads_met((fn_ptr as *mut u8).cast(), index.cast(), result, err)
         })
     }
 }

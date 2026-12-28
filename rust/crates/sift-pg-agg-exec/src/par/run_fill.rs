@@ -9,8 +9,7 @@ use crate::par::derive::{
 };
 use crate::par::distinct::CSiftParDistinctBatch;
 use crate::par::group_dict::{DICT_FAST_MAX_N, DictBatchHint, set_dict_batch_hint};
-use crate::par::rows::CSiftParRowsBatch;
-use crate::par::rows::SIFT_PAR_ROWS_MAX_KEYS;
+use crate::par::rows::{CSiftParRowsBatch, SIFT_PAR_ROWS_MAX_KEYS};
 use crate::par::run::{CParShape, par_fill_count_arg, par_fill_sum_pair, par_load};
 use crate::par::tseries::{CSiftErr, CSiftParGroupBatch};
 use core::ffi::{c_char, c_void};
@@ -47,7 +46,7 @@ unsafe fn load_granule_knulls(
     }: LoadGranuleKnullsArgs<'_, '_>,
 ) -> Option<u32> {
     unsafe {
-        if !par_load(sh, sift_pin_win_slot(win, lo), sc, err, ld) {
+        if !par_load(sh, sift_pin_win_slot(win.cast(), lo).cast(), sc, err, ld) {
             return None;
         }
         if ld.nact == 0 {
@@ -480,10 +479,10 @@ pub unsafe fn sift_rs_par_rows_fill(
 ) -> bool {
     unsafe {
         let shape = &*sh;
-        let sl = sift_pin_win_slot(win, lo);
+        let sl = sift_pin_win_slot(win.cast(), lo);
         let nk = shape.rs.nkeys as usize;
-        let mut ld = CParLoad::default();
-        if !par_load(sh, sl, sc, err, &mut ld) {
+        let mut ld = core::mem::MaybeUninit::<CParLoad>::zeroed().assume_init();
+        if !par_load(sh, sl.cast(), sc, err, &mut ld) {
             return false;
         }
         if ld.nact == 0 {
@@ -516,7 +515,7 @@ pub unsafe fn sift_rs_par_rows_fill(
         pack_rows_tids(
             ld.n,
             act_s,
-            sift_pin_slot_job(sl),
+            sift_pin_slot_job(sl.cast()),
             slice::from_raw_parts_mut(tid, nact as usize),
         );
         for j in 0..nk {

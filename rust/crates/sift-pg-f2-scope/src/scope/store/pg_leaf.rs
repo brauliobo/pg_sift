@@ -6,6 +6,7 @@ use crate::scope::store::chunk::cow::{
 };
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 use crate::scope::store::cow::root::sift_rs_f2b_scope_extent_read;
+pub(crate) use crate::scope::store::pg::memory_context::SiftPgPartWriteOneArgs;
 pub(crate) use crate::scope::store::pg::part_manifest::SiftPgColMetaTailApplyArgs;
 pub(crate) use crate::scope::store::pg::phase_stats::SiftPgRelAndStoreMetaArgs;
 pub(crate) use crate::scope::store::pg::{
@@ -76,7 +77,7 @@ pub(crate) fn sift_pg_pack_budget() -> usize {
     cap.min(64 << 20)
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_mem_used(mem: *mut c_void) {
+pub(crate) unsafe fn sift_pg_mem_used(mem: *mut u8) {
     let _ = unsafe { crate::host::sift_mem_used(mem.cast()) };
 }
 pub(crate) use crate::host::sift_mem_sort_kb as sift_pg_mem_sort_kb;
@@ -163,7 +164,7 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_read(
     obj: *const CSiftScopeSection,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -175,7 +176,7 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_read(
             ptr::copy_nonoverlapping(s.p.add(off as usize), dst.cast::<u8>(), len as usize);
             return SiftStatus::Ok;
         }
-        sift_pg_call_sec_read(s.read, s.arg, s.off + off, len, dst, err)
+        sift_pg_call_sec_read(s.read, s.arg, s.off + off, len, dst.cast(), err)
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_bytes_view(
@@ -205,17 +206,17 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_view(
             s.arg,
             s.off + off,
             len,
-            buf,
+            buf.cast(),
             err
         ));
-        *owned_out = buf.cast::<u8>();
-        *view_out = buf.cast::<u8>();
+        *owned_out = buf;
+        *view_out = buf;
         SiftStatus::Ok
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_scope_write(
     out: *mut SiftScopeWriteC,
-    data: *const c_void,
+    data: *const u8,
     len: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -286,7 +287,7 @@ pub(crate) unsafe fn sift_f2b_hook_write_mark_reused(
 pub(crate) unsafe fn sift_f2b_hook_write_at_or_si(
     out: *mut SiftScopeWriteC,
     off: u64,
-    data: *const c_void,
+    data: *const u8,
     len: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -310,7 +311,7 @@ pub(crate) unsafe fn ctree_packed_read(
     reader: *mut c_void,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { host_result!(sift_f2b_hook_ctree_packed_read(reader, off, len, dst)) }
 }
@@ -318,7 +319,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_packed_read(
     r_ptr: *mut c_void,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

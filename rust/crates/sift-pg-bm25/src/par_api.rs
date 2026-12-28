@@ -1,6 +1,5 @@
 use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree, set_err};
-use crate::query_api::check_r3;
-use crate::query_api::checked_call;
+use crate::query_api::{check_r3, checked_call};
 use crate::rank_abi::CSiftParHit;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -18,7 +17,7 @@ const SIFT_PAR_STREAM_CHUNK: usize = 512;
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPar {
     pub sh: *mut c_void,
-    pub area: *mut c_void,
+    pub area: *mut sift_abi::PgDsaArea,
     pub slot: c_int,
 }
 /// C-ABI mirrors of `SiftFilterSB` and `SiftFilter` in `src/core/filter.h`.
@@ -57,28 +56,32 @@ pub extern "C" fn sift_par_estimate(nworkers: c_int) -> usize {
     par_slot_layout(&mut off, &mut sz);
     sift_rs_par_estimate(off, sz, nworkers)
 }
-pub unsafe extern "C" fn sift_par_init(sh: *mut c_void, nworkers: c_int, nsb: u32) {
+pub unsafe extern "C" fn sift_par_init(
+    sh: *mut sift_abi::handles::SiftParShared,
+    nworkers: c_int,
+    nsb: u32,
+) {
     let morsel = sift_rs_par_morsel_size(i64::from(nsb), nworkers + 1);
-    unsafe { par_init_raw(sh, nworkers, nsb, morsel) };
+    unsafe { par_init_raw(sh.cast(), nworkers, nsb, morsel) };
 }
 pub unsafe extern "C" fn sift_par_reinit(
-    sh: *mut c_void,
-    area: *mut c_void,
+    sh: *mut sift_abi::handles::SiftParShared,
+    area: *mut sift_abi::PgDsaArea,
     nworkers: c_int,
     nsb: u32,
 ) {
     unsafe {
-        par_reinit_free(sh, area);
+        par_reinit_free(sh.cast(), area.cast());
         sift_par_init(sh, nworkers, nsb);
     }
 }
 pub unsafe extern "C" fn sift_par_set_bind(
-    sh: *mut c_void,
-    area: *mut c_void,
-    data: *const c_void,
+    sh: *mut sift_abi::handles::SiftParShared,
+    area: *mut sift_abi::PgDsaArea,
+    data: *const u8,
     len: usize,
 ) {
-    unsafe { checked_call(|eb| par_set_bind_try(sh, area, data, len, eb)) };
+    unsafe { checked_call(|eb| par_set_bind_try(sh.cast(), area.cast(), data.cast(), len, eb)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_get_bind(par: *const CSiftPar, len: *mut usize) -> *const c_void {
@@ -87,7 +90,7 @@ pub unsafe extern "C" fn sift_par_get_bind(par: *const CSiftPar, len: *mut usize
 pub unsafe extern "C" fn sift_par_attach(par: *mut CSiftPar) {
     unsafe {
         let slot = par_attach_raw(par);
-        if slot >= par_nslots((*par).sh) {
+        if slot >= par_nslots((*par).sh.cast()) {
             let mut eb = SiftErrBuf::default();
             let st = set_err(
                 &mut eb,
@@ -103,7 +106,7 @@ pub unsafe extern "C" fn sift_par_next_range(arg: *mut c_void, lo: *mut u32, hi:
     let par = arg.cast::<CSiftPar>();
     let (mut next_ptr, mut morsel, mut nsb) = (ptr::null(), 0u32, 0u32);
     unsafe {
-        par_range_ptrs((*par).sh, &mut next_ptr, &mut morsel, &mut nsb);
+        par_range_ptrs((*par).sh.cast(), &mut next_ptr, &mut morsel, &mut nsb);
         sift_rs_par_next_range(next_ptr.cast(), morsel, nsb, lo, hi)
     }
 }
@@ -120,7 +123,7 @@ pub unsafe extern "C" fn sift_par_next_units(
         (*par).slot != LATE
             && sift_rs_par_next_units(
                 par_atomic_ptr((*par).sh, 0).cast(),
-                par_nplanned((*par).sh),
+                par_nplanned((*par).sh.cast()),
                 nunit,
                 lo,
                 hi,
@@ -137,7 +140,7 @@ pub unsafe fn sift_par_units_claimed(par: *const CSiftPar, nunit: i64) -> i64 {
     unsafe {
         sift_rs_par_units_claimed(
             par_atomic_ptr((*par).sh, 0).cast(),
-            par_nplanned((*par).sh),
+            par_nplanned((*par).sh.cast()),
             nunit,
         )
     }

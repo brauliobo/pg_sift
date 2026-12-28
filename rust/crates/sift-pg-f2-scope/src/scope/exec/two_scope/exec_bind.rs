@@ -12,15 +12,14 @@ use crate::f2::scope::exec::core::SiftScopeDimSetC;
 use crate::f2::scope::exec::run::abi::{CScopeMemberArrays, CSiftF2ScopeCfg};
 use crate::f2::scope::exec::run::core::int_key_of;
 use crate::f2::scope::exec::run::pg::{
-    bind_index_quals, clause_text_equality, deconstruct_array_raw, dimension_predicates_match,
-    excluded_column_supported, list_len, list_nth, scope_member_set,
+    BindIndexQualsArgs, bind_index_quals, clause_text_equality, deconstruct_array_raw,
+    dimension_predicates_match, excluded_column_supported, list_len, list_nth, scope_member_set,
     sift_f2e_pg_collation_deterministic, two_star_dim, tz_is_utc,
 };
 use crate::host::agg_class_of_oid;
 use crate::shared::{
     CSiftAggScopeRoute, CSiftAggSpec, CSiftF2Store, CSiftPreaggVqual, CSiftStarDim, SSC_INT,
 };
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX,
@@ -107,7 +106,7 @@ pub(super) unsafe fn check_inner_joins_common(
     inner_spec: &CSiftAggSpec,
     store: &CSiftF2Store,
     cfg: &CSiftF2ScopeCfg,
-    star: *mut c_void,
+    star: *mut u8,
     mut tp: Option<&mut TwoScopePlan>,
     err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -344,8 +343,10 @@ pub(super) unsafe fn bind_list_and_aggs(
         }
         let val_ecol = ext.elem_notnull_cols.trailing_zeros() as i32;
         let w0 = list_nth((*inner.ext).elem_where.cast(), 0);
-        if !crate::f2::scope::unnest::where_eval::sift_f2_unnest_nn_elem(w0, val_ecol)
-            || val_ecol >= el.ncols
+        if !crate::f2::scope::unnest::where_eval::sift_f2_unnest_nn_elem(
+            w0.cast_const().cast(),
+            val_ecol,
+        ) || val_ecol >= el.ncols
         {
             return Ok(false);
         }
@@ -483,7 +484,7 @@ pub(super) unsafe fn bind_list_and_aggs(
 pub(super) unsafe fn bind_quals_and_dims(
     tp: &mut TwoScopePlan,
     heap: *mut HostRel,
-    keys: *mut c_void,
+    keys: *mut u8,
     nkeys: i32,
     err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -492,16 +493,21 @@ pub(super) unsafe fn bind_quals_and_dims(
         lo: i64::MIN,
         hi: i64::MAX,
     });
-    let mut p_arr = [ptr::null_mut(), ptr::null_mut(), tp.cfg.predicate, keys];
+    let mut p_arr = [
+        ptr::null_mut(),
+        ptr::null_mut(),
+        tp.cfg.predicate,
+        keys.cast(),
+    ];
     let mut npred_i = 0i64;
     let mut ok_q = false;
     crate::check_status(unsafe {
-        bind_index_quals(crate::scope::leaf::entity_probe::BindIndexQualsArgs {
+        bind_index_quals(BindIndexQualsArgs {
             a0: tp.index.cast(),
             b0: heap.cast(),
             d0: tp.inner_spec.cast_mut().cast(),
             i0: nkeys,
-            p_out: p_arr.as_mut_ptr(),
+            p_out: p_arr.as_mut_ptr().cast(),
             i_out: &mut npred_i,
             b_out: &mut ok_q,
             err,
@@ -530,16 +536,14 @@ pub(super) unsafe fn bind_quals_and_dims(
             let mut ex_ok = false;
             crate::check_status(unsafe {
                 excluded_column_supported(
-                    crate::scope::leaf::entity_probe::ExcludedColumnSupportedArgs {
-                        a0: tp.index.cast(),
-                        b0: ptr::null_mut(),
-                        c0: ptr::null_mut(),
-                        d0: ptr::null_mut(),
-                        i0: tp.ord,
-                        i1: attno,
-                        b_out: &mut ex_ok,
-                        err,
-                    },
+                    tp.index.cast(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    tp.ord,
+                    attno,
+                    &mut ex_ok,
+                    err,
                 )
             })?;
             if ex_ok {
@@ -629,7 +633,7 @@ pub(super) unsafe fn bind_quals_and_dims(
 }
 pub(super) unsafe fn scope_members_match(
     dim: &CSiftStarDim,
-    sc: *const c_void,
+    sc: *const u8,
     key: i64,
     err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {

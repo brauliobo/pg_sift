@@ -23,7 +23,6 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 const F2B_FAN: usize = 128;
 const F2B_LVL: usize = 5;
 const F2B_PCC: usize = 8;
@@ -45,7 +44,6 @@ pub struct CPairRef {
     pub packed: bool,
     pub first_multi: i64,
 }
-sift_pg_base::from_zeros!(CPairRef);
 /// Exact C ABI mirror of `SiftScopePairProbe` (104 bytes; 120 under `testing`).
 #[repr(C)]
 pub(crate) struct CPairProbe {
@@ -137,7 +135,7 @@ pub unsafe fn sift_f2s_pair_attach(rf: *const CPairRef, pg: *const c_void) -> Si
     unsafe {
         let mut r = SiftScopePairMapC::default();
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_pair_attach(rf, pg, &raw mut r, eb)
+            sift_rs_f2b_pair_attach(rf, pg.cast(), &raw mut r, eb)
         });
         r
     }
@@ -147,9 +145,9 @@ pub(crate) unsafe fn sift_f2s_pair_share(
     pg: *mut c_void,
 ) -> CPairRef {
     unsafe {
-        let mut r: CPairRef = FromZeros::new_zeroed();
+        let mut r: CPairRef = core::mem::zeroed();
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_pair_share(pm.cast(), pg, (&raw mut r).cast(), eb)
+            sift_rs_f2b_pair_share(pm.cast(), pg.cast(), (&raw mut r).cast(), eb)
         });
         r
     }
@@ -231,14 +229,9 @@ unsafe fn prcb(
         }
     }
 }
-unsafe fn read_cached_elem<T: Copy + FromZeros>(
-    p: *mut PPages,
-    col: *mut PCol,
-    blk: u64,
-    idx: usize,
-) -> T {
+unsafe fn read_cached_elem<T: Copy>(p: *mut PPages, col: *mut PCol, blk: u64, idx: usize) -> T {
     unsafe {
-        let mut val: T = FromZeros::new_zeroed();
+        let mut val: T = core::mem::zeroed();
         pg_global::call(|eb| match prcb(p, col, blk, eb) {
             Ok(b) => {
                 val = *(*b).raw.as_ptr().cast::<T>().add(idx);
@@ -494,7 +487,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_fold_run(pm_ptr: *const SiftScopePairMap
 }
 pub(crate) unsafe fn sift_f2b_hook_pair_attach_run(
     ref_ptr: *const CPairRef,
-    page: *const c_void,
+    page: *const u8,
     out: *mut SiftScopePairMapC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -533,27 +526,27 @@ pub(crate) unsafe fn sift_f2b_hook_pair_attach_run(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_pair_share_run(
-    pm_ptr: *const c_void,
-    page: *mut c_void,
-    out: *mut c_void,
+    pm_ptr: *const SiftScopePairMapC,
+    page: *mut u8,
+    out: *mut CPairRef,
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        Phase::PairShare.visit();
-        let pm = &*pm_ptr.cast::<SiftScopePairMapC>();
-        let mut sref: CPairRef = if !pm.probe.is_null() {
-            let arg = (*pm.probe.cast::<CPairProbe>()).arg;
-            (*arg.cast::<PPages>()).sref
-        } else {
-            let ks = page.cast::<i64>();
-            let ms = ks.add(pm.nkeys as usize);
-            let of = ms.add(pm.nmembers as usize).cast::<u64>();
-            let or = of.add(pm.nmembers as usize + 1).cast::<u32>();
-            let mut r: CPairRef = FromZeros::new_zeroed();
-            r.nkeys = pm.nkeys;
-            r.nmembers = pm.nmembers;
-            r.npairs = pm.npairs;
-            r.packed = true;
+    Phase::PairShare.visit();
+    let pm = unsafe { &*pm_ptr };
+    let mut sref: CPairRef = if !pm.probe.is_null() {
+        let arg = unsafe { (*pm.probe.cast::<CPairProbe>()).arg };
+        unsafe { (*arg.cast::<PPages>()).sref }
+    } else {
+        let ks = page.cast::<i64>();
+        let ms = unsafe { ks.add(pm.nkeys as usize) };
+        let of = unsafe { ms.add(pm.nmembers as usize).cast::<u64>() };
+        let or = unsafe { of.add(pm.nmembers as usize + 1).cast::<u32>() };
+        let mut r: CPairRef = unsafe { core::mem::zeroed() };
+        r.nkeys = pm.nkeys;
+        r.nmembers = pm.nmembers;
+        r.npairs = pm.npairs;
+        r.packed = true;
+        unsafe {
             if pm.nkeys > 0 {
                 ptr::copy_nonoverlapping(pm.scope_keys, ks, pm.nkeys as usize);
             }
@@ -571,12 +564,12 @@ pub(crate) unsafe fn sift_f2b_hook_pair_share_run(
                 &mut r.repeat,
             );
             r.has_multi = sift_spm_first_multi(pm, &mut r.first_multi);
-            r
-        };
-        sref.from_btree = pm.from_btree;
-        ptr::write(out.cast::<CPairRef>(), sref);
-        SiftStatus::Ok
-    }
+        }
+        r
+    };
+    sref.from_btree = pm.from_btree;
+    unsafe { ptr::write(out, sref) };
+    SiftStatus::Ok
 }
 unsafe fn emit_member_span(
     p: &mut PPages,
@@ -752,68 +745,61 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
         p.mem.tag.fill(u64::MAX);
         p.ords.tag.fill(u64::MAX);
         *pm = pview(p);
-        *out = pm_raw;
+        *out = pm_raw.cast();
         SiftStatus::Ok
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_build_pairs_run(
     heap: *mut HostRel,
-    ix: *mut c_void,
+    ix: *mut sift_abi::HostRel,
     sc: *const c_void,
     snap: *mut sift_abi::HostSnap,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     out: &mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        #[cfg(feature = "testing")]
-        let io = || {
-            use sift_pg_f2_storage::storage::root::tail::prims::{
-                CTailIoSnap, sift_f2s3_tail_io_snap,
-            };
-            let mut snap = CTailIoSnap::default();
-            sift_f2s3_tail_io_snap(&mut snap);
-            snap
-        };
-        #[cfg(feature = "testing")]
-        let before = io();
-        let (mut leads, mut _rt) = (false, 0.0f64);
-        crate::try_status!(sift_pg_build_pairs_leads(
+    #[cfg(feature = "testing")]
+    let io = || {
+        use sift_pg_f2_storage::storage::root::tail::prims::{CTailIoSnap, sift_f2s3_tail_io_snap};
+        let mut snap = CTailIoSnap::default();
+        unsafe { sift_f2s3_tail_io_snap(&mut snap) };
+        snap
+    };
+    #[cfg(feature = "testing")]
+    let before = io();
+    let (mut leads, mut _rt) = (false, 0.0f64);
+    crate::try_status!(unsafe {
+        sift_pg_build_pairs_leads(heap, ix.cast(), sc.cast(), &mut leads, &mut _rt, err)
+    });
+    let mut pm = ptr::null_mut();
+    crate::try_status!(unsafe {
+        sift_pg_v3_load_pairs(SiftPgV3LoadPairsArgs {
             heap,
-            ix,
-            sc.cast(),
-            &mut leads,
-            &mut _rt,
-            err
-        ));
-        let mut pm = ptr::null_mut();
-        crate::try_status!(sift_pg_v3_load_pairs(SiftPgV3LoadPairsArgs {
-            heap,
-            rel: ix.cast(),
+            rel: ix,
             cfg: sc,
             snap,
             km,
             build_mode: true,
             out: &mut pm,
-            err
-        }));
-        {
-            (*pm).from_btree = leads;
-            #[cfg(feature = "testing")]
-            let after = io();
-            #[cfg(feature = "testing")]
-            super::pg_leaf::debug1_str(&format!(
-                "scope pair build: pid={} probe={} stats={_rt:.0} members={} keys={} rows={} btree={leads} temp_read={} temp_written={}",
-                { sift_pg_base::pg::externs::MyProcPid },
-                u8::from(!(*pm).probe.is_null()),
-                (*pm).nmembers,
-                (*pm).nkeys,
-                (*pm).npairs,
-                after.temp_read - before.temp_read,
-                after.temp_written - before.temp_written
-            ));
-            *out = pm.cast();
-        }
-        SiftStatus::Ok
+            err,
+        })
+    });
+    unsafe {
+        (*pm).from_btree = leads;
+        #[cfg(feature = "testing")]
+        let after = io();
+        #[cfg(feature = "testing")]
+        super::pg_leaf::debug1_str(&format!(
+            "scope pair build: pid={} probe={} stats={_rt:.0} members={} keys={} rows={} btree={leads} temp_read={} temp_written={}",
+            { sift_pg_base::pg::externs::MyProcPid },
+            u8::from(!(*pm).probe.is_null()),
+            (*pm).nmembers,
+            (*pm).nkeys,
+            (*pm).npairs,
+            after.temp_read - before.temp_read,
+            after.temp_written - before.temp_written
+        ));
+        *out = pm.cast();
     }
+    SiftStatus::Ok
 }

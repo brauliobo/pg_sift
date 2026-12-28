@@ -17,17 +17,17 @@ pub struct CSiftAggScanSrc {
     pub spec: *const CSiftAggSpec,
     pub heap: *mut HostRel,
     pub index: *mut HostRel,
-    pub router: *const c_void,
-    pub keys: *mut c_void,
+    pub router: *const sift_abi::handles::SiftScopeRouter,
+    pub keys: *mut sift_abi::handles::ScanKeyData,
     pub nkeys: c_int,
     _pad0: u32,
-    pub rtkeys: *mut c_void,
+    pub rtkeys: *mut sift_abi::handles::IndexRuntimeKeyInfo,
     pub nrt: c_int,
     _pad1: u32,
     pub ops: *const CSiftStoreOps,
-    pub quals: *mut c_void,
-    pub fetch: *mut c_void,
-    pub fetch_slot: *mut c_void,
+    pub quals: *mut sift_abi::handles::SiftStoreQuals,
+    pub fetch: *mut sift_abi::handles::IndexFetchTableData,
+    pub fetch_slot: *mut sift_abi::HostSlot,
     pub keep_cx: *mut HostMemCtx,
     pub keep_state: *mut c_void,
 }
@@ -118,7 +118,12 @@ pub struct CSiftZoneOps {
     pub scan_run: *const c_void,
     pub scan_arms: *const c_void,
 }
-/// C-ABI mirror of `SiftStoreParOps` (`src/core/store/ops.h`, size 96).
+pub type ScanEmit = unsafe extern "C" fn(
+    *mut c_void,
+    *const CSiftBatchSel,
+    *const *mut CSiftVec,
+    *const *mut CSiftVec,
+);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftStoreParOps {
@@ -127,39 +132,57 @@ pub struct CSiftStoreParOps {
             *const CSiftAggSpec,
             *mut HostRel,
             *mut HostRel,
-            *mut c_void,
+            *mut sift_abi::handles::ScanKeyData,
             c_int,
-            *const c_void,
+            *const sift_abi::handles::SiftStoreQuals,
             *mut sift_abi::HostSnap,
             *mut CSiftAggScanStats,
+            *mut sift_abi::handles::SiftAggStarRun,
+            *mut sift_abi::handles::SiftAggRows,
+            Option<ScanEmit>,
             *mut c_void,
-            *mut c_void,
-            Option<
-                unsafe extern "C" fn(
-                    *mut c_void,
-                    *const CSiftBatchSel,
-                    *const *mut CSiftVec,
-                    *const *mut CSiftVec,
-                ),
-            >,
-            *mut c_void,
-        ) -> *mut c_void,
+        ) -> *mut sift_abi::handles::SiftAggScan,
     >,
-    pub plan: Option<unsafe extern "C" fn(*mut c_void, *const c_void, *mut CSiftParPlan)>,
-    pub morsel_begin: Option<unsafe extern "C" fn(*mut c_void, *const u64, u32)>,
+    pub plan: Option<
+        unsafe extern "C" fn(
+            *mut sift_abi::handles::SiftAggScan,
+            *const sift_abi::handles::SiftScopeRouter,
+            *mut CSiftParPlan,
+        ),
+    >,
+    pub morsel_begin:
+        Option<unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan, *const u64, u32)>,
     pub morsel: Option<
-        unsafe extern "C" fn(*mut c_void, *mut CSiftAggGroup, *const CSiftParPartHdr, u32, u32),
+        unsafe extern "C" fn(
+            *mut sift_abi::handles::SiftAggScan,
+            *mut CSiftAggGroup,
+            *const CSiftParPartHdr,
+            u32,
+            u32,
+        ),
     >,
-    pub unmatched: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub end: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub zones:
-        Option<unsafe extern "C" fn(*mut c_void, *const CSiftParPlan, i16, *mut c_void) -> bool>,
-    pub source_plan: *const c_void,
+    pub unmatched: Option<unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan)>,
+    pub end: Option<unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan)>,
+    pub zones: Option<
+        unsafe extern "C" fn(
+            *mut sift_abi::handles::SiftAggScan,
+            *const CSiftParPlan,
+            i16,
+            *mut crate::shared::f2::scan_unit_zones::CSiftUnitZone,
+        ) -> bool,
+    >,
+    pub source_plan: Option<
+        unsafe extern "C" fn(
+            *mut sift_abi::PgExecutorState,
+            *const sift_abi::handles::SiftAggInput,
+            *mut sift_abi::handles::SiftParPlan,
+        ),
+    >,
     pub plan_window: Option<unsafe extern "C" fn() -> usize>,
     pub plan_stream: Option<
         unsafe extern "C" fn(
-            *mut c_void,
-            *const c_void,
+            *mut sift_abi::handles::SiftAggScan,
+            *const sift_abi::handles::SiftScopeRouter,
             usize,
             Option<unsafe extern "C" fn(*mut c_void, *const CSiftParPlan)>,
             *mut c_void,
@@ -167,19 +190,21 @@ pub struct CSiftStoreParOps {
     >,
     pub morsel_begin_stream: Option<
         unsafe extern "C" fn(
-            *mut c_void,
+            *mut sift_abi::handles::SiftAggScan,
             Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
             *mut c_void,
         ),
     >,
     pub morsel_set_cdview: Option<
         unsafe extern "C" fn(
-            *mut c_void,
+            *mut sift_abi::handles::SiftAggScan,
             Option<unsafe extern "C" fn(*mut c_void, u32, *mut HostMemCtx) -> *mut c_void>,
             *mut c_void,
         ),
     >,
 }
+const _: () =
+    assert!(core::mem::size_of::<CSiftStoreParOps>() == 12 * core::mem::size_of::<usize>());
 /// C-ABI mirror of `SiftJsonbOps` (`src/core/store/ops.h`, size 160).
 #[repr(C)]
 #[derive(Debug)]
@@ -370,14 +395,14 @@ pub struct CSiftAggTopNSpec {
     pub sortop: [u32; SIFT_TOURN_MAX_KEYS],
     pub collation: [u32; SIFT_TOURN_MAX_KEYS],
     pub keyexpr: [*mut c_void; SIFT_TOURN_MAX_KEYS],
-    pub limit: *mut c_void,
-    pub offset: *mut c_void,
+    pub limit: *mut sift_abi::PgNode,
+    pub offset: *mut sift_abi::PgNode,
     pub rows: u64,
     pub skip: u64,
     pub with_ties: bool,
     pub skips_offset: bool,
     _pad1: [u8; 6],
-    pub desc: *mut c_void,
+    pub desc: *mut sift_abi::PgList,
     pub serial_because: *const c_char,
 }
 sift_pg_base::from_zeros!(CSiftAggTopNSpec);
@@ -386,7 +411,7 @@ sift_pg_base::from_zeros!(CSiftAggTopNSpec);
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggTopNSource {
     pub ops: CSiftTournOps,
-    pub src: *mut c_void,
+    pub src: *mut u8,
     pub device: Option<unsafe extern "C" fn(*mut c_void, *const CSiftAggTopNDevice)>,
     pub seed: Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>,
     pub fetch: Option<
@@ -413,7 +438,7 @@ sift_pg_base::from_zeros!(CSiftAggTopNSource);
 #[derive(Debug)]
 pub struct CSiftTopNWinBatch {
     pub mcx: *mut HostMemCtx,
-    pub min_slot: *mut c_void,
+    pub min_slot: *mut sift_abi::HostSlot,
     pub tups: [*mut c_void; SIFT_WIN_BATCH_CAP],
     pub count: c_int,
     pub at: c_int,
@@ -429,7 +454,7 @@ pub struct CSiftAggSplitQuals {
     pub machine: [u8; 41616],
     pub has_machine: bool,
     _pad: [u8; 7],
-    pub text: *mut c_void,
+    pub text: *mut sift_abi::PgList,
 }
 sift_pg_base::from_zeros!(CSiftAggSplitQuals);
 /// C-ABI mirror of `SiftAggPinCol` (`src/agg/par/ffi.h`, size 8).
@@ -513,10 +538,10 @@ pub struct CSiftWinShape {
 #[derive(Clone, Copy, Debug)]
 pub struct CTwoArm {
     pub rel: *mut HostRel,
-    pub sub: *mut c_void,
+    pub sub: *mut sift_abi::HostPlannerInfo,
     pub cols: *mut PgList,
-    pub id: *mut c_void,
-    pub path: *mut c_void,
+    pub id: *mut sift_abi::PgList,
+    pub path: *mut sift_abi::handles::Path,
 }
 pub use crate::two::abi::{CTwoDim, CTwoPlan};
 /// C-ABI mirror of `SiftTextSlot` (`src/agg/gen/gen.h`, size 32).

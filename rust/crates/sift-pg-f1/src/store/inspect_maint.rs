@@ -263,8 +263,8 @@ pub(crate) unsafe fn insp_prog_rs(
     SiftStatus::Ok
 }
 pub(crate) unsafe extern "C" fn stamp_q_cb(
-    m: *mut c_void,
-    _d: *mut c_void,
+    m: *mut sift_abi::handles::SiftMetaPageData,
+    _d: *mut sift_abi::handles::SiftDirectoryData,
     _x: *mut c_void,
     _a: *mut c_void,
 ) {

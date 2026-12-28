@@ -343,11 +343,7 @@ unsafe fn gpart_build(
             let row = crate::common::alloc_in_typed::<u32>(cx, n + 1, err)?;
             let cv = crate::common::alloc_zero_in_typed::<u32>(cx, n + 2, err)?;
             let cn = crate::common::alloc_zero_in_typed::<u32>(cx, n + 2, err)?;
-            let (rowp, cvp, cnp) = (
-                row.cast::<c_void>(),
-                cv.cast::<c_void>(),
-                cn.cast::<c_void>(),
-            );
+            let (rowp, cvp, cnp) = (row.cast(), cv.cast(), cn.cast());
             let mut loc = CRelFileLocator::default();
             rel_locator_from_src(src, &mut loc);
             (*p).cx = cx;
@@ -546,7 +542,7 @@ unsafe fn gord_mem_part(
             nn = *(*p).ns.add(g + 1) - *(*p).ns.add(g);
         }
         let (pv, pn) = alloc_pair_scratch(nv as usize, nn as usize, err)?;
-        let pnp = pn.cast::<c_void>();
+        let pnp = pn.cast();
         if nv > 0 {
             ptr::copy_nonoverlapping((*p).pv.add(*(*p).vs.add(g) as usize), pv, nv as usize);
         }

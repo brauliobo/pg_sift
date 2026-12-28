@@ -276,11 +276,11 @@ unsafe fn check_heap_impl(index: *mut HostRel) -> Result<(), SiftError> {
         let _close = HeapCloseGuard {
             heap: heap.cast(),
             snap,
-            moves,
+            moves: moves.cast(),
         };
         let recheck_cap = (cap / 8 + 1).min(HEAP_RECHECK_BATCH).max(1) as usize;
         let mut tracker = HeapTidTracker::new(cap.max(1) as usize, recheck_cap);
-        let tr_ptr = (&raw mut tracker).cast::<c_void>();
+        let tr_ptr = (&raw mut tracker).cast();
         let st = sift_f2s3_chk_index_scan_try(heap.cast(), index, snap, tr_ptr, &mut eb);
         sift_pg_base::pg::error::check_status(st, &eb)?;
         sift_mem_trim_os();
@@ -298,9 +298,9 @@ pub unsafe extern "C" fn sift_f2_check_heap(index: *mut HostRel) {
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_22_heap: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    sift_f2s3_chk_run_units_rs as *const core::ffi::c_void,
-    sift_f2s3_chk_heap_mark_rs as *const core::ffi::c_void,
-    sift_f2s3_chk_heap_tid_step_rs as *const core::ffi::c_void,
-    sift_f2s3_chk_heap_recheck_slice_rs as *const core::ffi::c_void,
-    sift_f2s3_chk_heap_recheck_clear_rs as *const core::ffi::c_void,
+    sift_f2s3_chk_run_units_rs as *const (),
+    sift_f2s3_chk_heap_mark_rs as *const (),
+    sift_f2s3_chk_heap_tid_step_rs as *const (),
+    sift_f2s3_chk_heap_recheck_slice_rs as *const (),
+    sift_f2s3_chk_heap_recheck_clear_rs as *const (),
 ]);

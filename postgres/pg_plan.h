@@ -6,13 +6,6 @@ extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
 #ifndef SIFT_U64_PTR
 #define SIFT_U64_PTR(p) ((uint64) (uintptr_t) (p))
 #endif
-typedef struct SiftApArgs
-{
-	void	   *p[8];
-	uint64		u[8];
-	int64		i[4];
-	double		d[6];
-} SiftApArgs;
 static inline uint64
 ap_f64_u64(double v)
 {
@@ -27,13 +20,26 @@ ap_u64_f64(uint64 u)
 	memcpy(&v, &u, sizeof(v));
 	return v;
 }
+
 typedef struct S1Io
 {
-	uint64		a[6];
-	int64		i[4];
-	double		f[4];
+	uint64		subject;
+	uint64		input;
+	uint64		context;
+	uint64		target;
+	uint64		data;
+	uint64		callback;
+	int64		mode;
+	int64		detail;
+	int64		option;
+	int64		auxiliary;
+	double		estimate;
+	double		rows;
+	double		cost;
+	double		fraction;
 	uint64		out[4];
 } S1Io;
+#include "postgres/requests.h"
 #define sift_rs_s1_call ((SiftStatus (*)(uint32 entry, S1Io *io, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[399])
 typedef struct ApPlannerSettings
 {
@@ -905,17 +911,17 @@ extern SiftStatus sift_ap_node_string(void *node, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_format_type(uint64 oid, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_pushed_down(void *info, void *ids, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_is_aggregate(void *path, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_unnest_plan(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_cte_ext_piped(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_cte_index_relation(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_cte_runs_agg(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_cte_relation_stats(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_cte_column_scale(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_cte_columns(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_cte_host(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_scope_catalog(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_star_plan(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_plan_hooks(SiftApArgs *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_unnest_plan(ApUnnestPlan *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_cte_ext_piped(ApCtePredicate *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_cte_index_relation(ApCtePredicate *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_cte_runs_agg(ApCtePredicate *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_cte_relation_stats(ApCtePredicate *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_cte_column_scale(ApCtePredicate *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_cte_columns(ApCteColumns *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_cte_host(ApCteHost *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_scope_catalog(ApScopeCatalog *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_star_plan(ApStarPlan *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_plan_hooks(ApPlanHooks *a, SiftErrBuf *err);
 extern SiftStatus sift_ap_record_open(void *record, uint64 value, void *context, int64 ordinal, void *error, SiftErrBuf *err);
 extern SiftStatus sift_ap_record_check(void *record, uint64 value, void *context, void **out, SiftErrBuf *err);
 typedef struct ApRecordInput
@@ -925,11 +931,6 @@ typedef struct ApRecordInput
 	uint64 value;
 } ApRecordInput;
 extern SiftStatus sift_ap_record_input(void *record, void *text, int64 index, ApRecordInput *out, SiftErrBuf *err);
-typedef struct ApRecordValue
-{
-	uint64 valid;
-	uint64 value;
-} ApRecordValue;
 extern SiftStatus sift_ap_record_value(void *record, uint64 value, ApRecordValue *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_pipe_filter(void *pipe, void *callback, void *context, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_raise_error(void *error, SiftErrBuf *err);

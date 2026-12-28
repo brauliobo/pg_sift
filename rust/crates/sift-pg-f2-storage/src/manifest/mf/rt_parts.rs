@@ -26,7 +26,7 @@ use crate::manifest::pg_io::{
     BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, PgBuf, PgXlog, pg_call_res, rel_nblocks,
     sift_f2_pg_note_block0_x, sift_f2_pg_rel_locator,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_f2_manifest::meta::meta_seal_buf;
@@ -384,7 +384,7 @@ pub fn bump_counter_inner(
         Ok(first)
     }
 }
-unsafe extern "C" fn gen_chunk_cb(arg: *mut c_void, want: u64, got: *mut u64) -> u64 {
+unsafe extern "C" fn gen_chunk_cb(arg: *mut core::ffi::c_void, want: u64, got: *mut u64) -> u64 {
     unsafe { *got = want };
     pg_call_res(arg.cast(), || bump_counter_inner(arg.cast(), false, want))
 }

@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_rs_frames_put(
             sift_pg_base::pg::error::check_status(st4, &aeb)?;
             Ok(())
         })();
-        sift_f2d_scope_free(frames.data.cast::<c_void>());
+        sift_f2d_scope_free(frames.data.cast());
         res
     }
 }
@@ -222,7 +222,7 @@ pub(crate) unsafe fn sift_rs_frames_strs(
             at += u64::from(off[cnt as usize]);
         }
         if !bytes_out.is_null() {
-            *bytes_out = all.cast::<c_void>();
+            *bytes_out = all.cast();
         }
         Ok(())
     }
@@ -266,7 +266,7 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
                 }
                 Ok(())
             })();
-            sift_f2d_scope_free(off.cast::<c_void>());
+            sift_f2d_scope_free(off.cast());
             res?;
         }
         Ok(())
@@ -571,7 +571,7 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
                     live.add(w0)
                 };
                 let fres = fn_cb(cc, cntu, live_ptr, flive_nn, fdense.as_mut_ptr(), arg);
-                sift_cc_close(cc);
+                sift_cc_close(cc.cast());
                 if fres == SIFT_CFILT_UNSUPPORTED {
                     ok = false;
                     break;

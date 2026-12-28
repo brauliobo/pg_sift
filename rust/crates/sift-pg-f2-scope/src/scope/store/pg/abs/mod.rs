@@ -15,6 +15,7 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_f2_storage::host::SiftScopeMetaC;
 pub(crate) const MAX_POINT_ROWS: u32 = sift_pg_base::abi::consts_shared::SIFT_POINT_ROWS_MAX as u32;
 pub(crate) use crate::f2::consts::{COL_CMP_GE, COL_CMP_IN, COL_CMP_LE};
 #[repr(C)]
@@ -95,7 +96,7 @@ pub(crate) unsafe fn sift_pg_xid_horizon_settled_batch(
     }
 }
 pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     entry: *const CSiftPartitionEntry,
     arg: *mut c_void,
 ) -> bool {
@@ -123,7 +124,7 @@ pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
     }
 }
 pub(crate) unsafe fn sift_pg_manifest_find_part_descs(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     gens: *const u64,
     ngen: u32,
     descs_out: *mut CSiftPartDesc,
@@ -147,7 +148,7 @@ pub(crate) unsafe fn sift_pg_manifest_find_part_descs(
     }
 }
 pub(crate) unsafe fn sift_pg_dv_read_for_part(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     d: *const CSiftPartDesc,
     part_id: u32,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -354,7 +355,7 @@ pub(crate) unsafe fn sift_pg_cd_settled_part_map(
             &raw mut a_p2,
             err,
         );
-        *map_out = a_p2;
+        *map_out = a_p2.cast();
         st2
     }
 }
@@ -423,7 +424,7 @@ unsafe fn next_non_remap_patch(
 pub(crate) unsafe fn sift_pg_pair_edits_count(
     rel: *mut HostRel,
     ord: i32,
-    m: *const c_void,
+    m: *const SiftScopeMetaC,
     snap: *mut sift_abi::HostSnap,
     n_out: &mut u32,
     err: &mut SiftErrBuf,

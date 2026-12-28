@@ -372,7 +372,7 @@ unsafe fn term_seek_rs(
         if t.bb.is_null() {
             return Ok(());
         }
-        if rank_cur_is_at_gid(t.pc, gid) {
+        if rank_cur_is_at_gid(t.pc.cast(), gid) {
             t.gc = t.pc;
         } else {
             if t.sc.is_null() {
@@ -489,10 +489,14 @@ pub(super) unsafe fn rank_unit_stg(
                         kids_scratch
                             .push(crate::posting_api::sift_post_cursor(t0.pc.cast()).cast());
                     }
-                    rank_cur_set_or_kids(orc, kids_scratch.as_ptr(), kids_scratch.len() as i32);
+                    rank_cur_set_or_kids(
+                        orc.cast(),
+                        kids_scratch.as_ptr(),
+                        kids_scratch.len() as i32,
+                    );
                 }
             }
-            rank_cur_reset_ops(r.seg[s].cs.ops);
+            rank_cur_reset_ops(r.seg[s].cs.ops.cast());
             let mut g = ptr::null();
             let mut pages = [0u64; 4];
             let mut have = rank_seek_unit_pages_rs(RankSeekUnitPagesRsArgs {

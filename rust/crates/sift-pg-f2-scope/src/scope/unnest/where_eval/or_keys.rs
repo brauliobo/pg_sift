@@ -7,10 +7,9 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 pub(super) unsafe fn eval_rhs_node(
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
     rhs: *const c_void,
     typid: &mut u32,
     val: &mut usize,
@@ -38,7 +37,7 @@ pub(super) unsafe fn eval_rhs_node(
 pub(super) struct WhereKeyArgs<'a0, 'a1> {
     pub(super) host: *mut c_void,
     pub(super) store: *const sift_pg_table::types::CSiftF2Store,
-    pub(super) es: *mut c_void,
+    pub(super) es: *mut sift_abi::PgExplainState,
     pub(super) q: *const c_void,
     pub(super) bq: bool,
     pub(super) k: &'a0 mut CScanKeyData,
@@ -76,7 +75,7 @@ pub(super) unsafe fn where_key(
         if att == 0 {
             return SiftStatus::Ok;
         }
-        *k = FromZeros::new_zeroed();
+        *k = unsafe { core::mem::zeroed() };
         k.sk_attno = att;
         k.sk_flags = UN_SK_ISNULL
             | if qi.i1 == UN_NT_IS_NULL {
@@ -102,8 +101,8 @@ pub(super) unsafe fn where_key(
             sift_r3_pg_list_nth(qi.p1.cast(), 1),
         )
     };
-    let arg: *const c_void = a0;
-    let mut rhs: *const c_void = a1;
+    let arg = a0;
+    let mut rhs = a1;
     let mut att = {
         let mut t = CUNodeInfo::default();
         unsafe { u_pg_node_unpack(arg, true, &mut t) };
@@ -173,7 +172,7 @@ pub(super) unsafe fn where_key(
     if strat == 0 {
         return SiftStatus::Ok;
     }
-    *k = FromZeros::new_zeroed();
+    *k = unsafe { core::mem::zeroed() };
     k.sk_attno = att;
     k.sk_strategy = strat as i16;
     k.sk_subtype = rt;
@@ -242,20 +241,20 @@ struct OrAttr {
     active: bool,
     allow_null: bool,
 }
-pub(super) struct WhereOrKeysArgs<'a1, 'a2, 'a3, 'a4> {
-    pub(super) allow_null: Option<&'a1 mut [bool; INDEX_MAX_KEYS]>,
-    pub(super) empty_out: &'a2 mut bool,
-    pub(super) exact_out: Option<&'a3 mut bool>,
-    pub(super) nout_out: &'a4 mut usize,
+pub(super) struct WhereOrKeysArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(super) allow_null: Option<&'a0 mut [bool; INDEX_MAX_KEYS]>,
+    pub(super) empty_out: &'a1 mut bool,
+    pub(super) exact_out: Option<&'a2 mut bool>,
+    pub(super) nout_out: &'a3 mut usize,
     pub(super) err: *mut SiftErrBuf,
 }
-impl<'a1, 'a2, 'a3, 'a4> WhereOrKeysArgs<'a1, 'a2, 'a3, 'a4> {
+impl<'a0, 'a1, 'a2, 'a3> WhereOrKeysArgs<'a0, 'a1, 'a2, 'a3> {
     #[inline(always)]
     pub(super) fn new(
-        allow_null: Option<&'a1 mut [bool; INDEX_MAX_KEYS]>,
-        empty_out: &'a2 mut bool,
-        exact_out: Option<&'a3 mut bool>,
-        nout_out: &'a4 mut usize,
+        allow_null: Option<&'a0 mut [bool; INDEX_MAX_KEYS]>,
+        empty_out: &'a1 mut bool,
+        exact_out: Option<&'a2 mut bool>,
+        nout_out: &'a3 mut usize,
         err: *mut SiftErrBuf,
     ) -> Self {
         Self {
@@ -271,7 +270,7 @@ impl<'a1, 'a2, 'a3, 'a4> WhereOrKeysArgs<'a1, 'a2, 'a3, 'a4> {
 pub(super) unsafe fn where_or_keys(
     host: *mut c_void,
     store: *const sift_pg_table::types::CSiftF2Store,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
     or_expr: *const c_void,
     bq: bool,
     out: &mut [CScanKeyData; INDEX_MAX_KEYS],
@@ -347,7 +346,7 @@ pub(super) unsafe fn where_or_keys(
                         }
                         continue;
                     }
-                    let mut k: CScanKeyData = FromZeros::new_zeroed();
+                    let mut k: CScanKeyData = core::mem::zeroed();
                     let mut wk_ok = false;
                     crate::try_status!(where_key(WhereKeyArgs {
                         host,
@@ -505,7 +504,7 @@ pub(super) unsafe fn where_or_keys(
                 if let Some(an) = allow_null.as_deref_mut() {
                     an[nout] = false;
                 }
-                let mut k: CScanKeyData = FromZeros::new_zeroed();
+                let mut k: CScanKeyData = core::mem::zeroed();
                 k.sk_attno = (i + 1) as i16;
                 k.sk_flags = UN_SK_ISNULL | UN_SK_SEARCHNULL;
                 out[nout] = k;
@@ -519,7 +518,7 @@ pub(super) unsafe fn where_or_keys(
                 if let Some(an) = allow_null.as_deref_mut() {
                     an[nout] = c.allow_null;
                 }
-                let mut k: CScanKeyData = FromZeros::new_zeroed();
+                let mut k: CScanKeyData = core::mem::zeroed();
                 k.sk_attno = (i + 1) as i16;
                 k.sk_strategy = UN_BT_EQUAL_STRAT;
                 k.sk_subtype = c.elemtype;
@@ -536,7 +535,7 @@ pub(super) unsafe fn where_or_keys(
                     arr_in: 0,
                     elemtype: c.elemtype,
                     vals_in: c.vals.as_mut_ptr(),
-                    nvals_in: c.vals.len() as i32,
+                    nvals_in: c.vals.len() as c_int,
                     et_out: &mut et,
                     vals_out: &mut vp,
                     nulls_out: &mut np,
@@ -551,7 +550,7 @@ pub(super) unsafe fn where_or_keys(
                 if let Some(an) = allow_null.as_deref_mut() {
                     an[nout] = c.allow_null;
                 }
-                let mut k: CScanKeyData = FromZeros::new_zeroed();
+                let mut k: CScanKeyData = core::mem::zeroed();
                 k.sk_attno = (i + 1) as i16;
                 k.sk_strategy = UN_BT_EQUAL_STRAT;
                 k.sk_subtype = at;
@@ -586,9 +585,9 @@ pub(super) unsafe fn or_empty_zone(
                 Err(st) => return st,
             };
             unsafe {
-                (*p).col = i as i32;
+                (*p).col = i as c_int;
                 (*p).op = SIFT_COL_CMP_IN;
-                *out = FromZeros::new_zeroed();
+                *out = core::mem::zeroed();
                 (*out).preds = p.cast();
                 (*out).npreds = 1;
             }

@@ -1,6 +1,5 @@
 use crate::host::sift_part_appends;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 mod ops;
 mod stage;
 use crate::cd::api::sift_cddir_chain_entries_cov;
@@ -44,21 +43,22 @@ use crate::host::{
     sift_part_tail_read_chain_at, sift_r3_del_manifest_find_entry_try, sift_r3_mcxt_switch,
     sift_r3_stage_get, sift_standby_recycled, store_open_impl,
 };
+use crate::leaf::CSiftF2PgIo;
 use crate::leaf::cache::{
     sift_col_delta_log_hdr, sift_col_delta_log_newest, sift_col_delta_log_prev,
 };
 use crate::leaf::cd_disk::{
-    CSiftColDeltaWriter, DiskChainRs, SiftColDeltaLoadChainViewArgs, cd_anchor_has_chain,
-    cd_anchor_none, cd_anchor_stamp, cd_chain_mask, cd_corrupt_err, sift_col_delta_disk_writer,
-    sift_col_delta_load_chain_view, sift_col_delta_view_tail,
+    CSiftColDeltaWriter, DiskChainRs, cd_anchor_has_chain, cd_anchor_none, cd_anchor_stamp,
+    cd_chain_mask, cd_corrupt_err, sift_col_delta_disk_writer, sift_col_delta_load_chain_view,
+    sift_col_delta_view_tail,
 };
 pub use crate::leaf::cd_exec::ops::*;
 pub use crate::leaf::cd_exec::stage::*;
 use crate::leaf::cd_fold::sift_col_delta_foreign_writers;
 use crate::leaf::cd_maint::{cdf_flush_rs, cdf_stage_rs};
 use crate::leaf::{
-    CSiftF2PgIo, cd_op, d_op, sift_f2_pg_gate, sift_f2_pg_rel_info, sift_f2_pg_snap_info,
-    sift_f2_pg_xid_flags, tbl_extra,
+    cd_op, d_op, sift_f2_pg_gate, sift_f2_pg_rel_info, sift_f2_pg_snap_info, sift_f2_pg_xid_flags,
+    tbl_extra,
 };
 use crate::types::{
     CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView,
@@ -66,7 +66,7 @@ use crate::types::{
     StructReadGuard, sift_host_mcxt_register_cb,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{size_of, zeroed};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::ffi::CRelFileLocator;
@@ -155,7 +155,6 @@ pub struct CSiftColDeltaPlan {
     pub flags: u8,
     pub cols: [CSiftColDeltaCol; SIFT_COL_DELTA_MAX_COLS_PER_REC],
 }
-sift_pg_base::from_zeros!(CSiftColDeltaPlan);
 #[repr(C)]
 struct CSiftColDeltaCells {
     kind: c_int,
@@ -165,16 +164,18 @@ struct CSiftColDeltaCells {
     isnull: *mut bool,
     tagp: *mut *mut u8,
     nrows: u32,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 }
 #[repr(C)]
-struct CParViewHolder {
+#[allow(missing_debug_implementations)]
+pub struct CParViewHolder {
     view: CSiftPlanSnapshot,
     entry: CSiftPartitionEntry,
     tv: CSiftPartTailView,
 }
 #[repr(C)]
-struct CPointTailHolder {
+#[allow(missing_debug_implementations)]
+pub struct CPointTailHolder {
     ver: u64,
     gen_id: u64,
     part_id: u64,
@@ -293,7 +294,7 @@ unsafe fn cdp_vis_try_cb(
     unsafe {
         crate::leaf::cd_cb_bool_try(crate::leaf::CdCbBoolTryArgs {
             a: 1,
-            fn_ptr: ops.visible as *mut c_void,
+            fn_ptr: (ops.visible as *mut u8).cast(),
             ctx: ops.ctx,
             cp0: ptr::null(),
             b: x,
@@ -357,7 +358,7 @@ pub unsafe fn cdp_read_dir_head_try(
     rel: *mut HostRel,
     pid: u32,
     ver: u64,
-    tv_p: *const c_void,
+    tv_p: *const CSiftPartTailView,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -407,9 +408,9 @@ pub unsafe fn cdp_read_dir_head_try(
         Ok(())
     }
 }
-pub unsafe fn cdp_tv_info(tv_p: *const c_void, out: &mut CPointTailView) {
+pub unsafe fn cdp_tv_info(tv_p: *const CSiftPartTailView, out: &mut CPointTailView) {
+    let tv = unsafe { &*tv_p.cast::<CSiftPartTailView>() };
     unsafe {
-        let tv = &*tv_p.cast::<CSiftPartTailView>();
         *out = CPointTailView {
             anchor: core::ptr::read(ptr::from_ref(&tv.col_delta).cast()),
             cd_entries: tv.cd_entries.cast(),
@@ -496,26 +497,24 @@ pub fn cds_gate_scan_view() {
     unsafe { sift_f2_pg_gate(SIFT_F2_GATE_SCAN_VIEW) };
 }
 pub unsafe fn cds_set_par_tail(
-    h_p: *mut c_void,
-    e: *const c_void,
-    tv: *const c_void,
+    h_p: *mut CParViewHolder,
+    e: *const CSiftPartitionEntry,
+    tv: *const CSiftPartTailView,
     ver: u64,
 ) -> *const c_void {
-    unsafe {
-        let h = &mut *h_p.cast::<CParViewHolder>();
-        h.entry = *e.cast::<CSiftPartitionEntry>();
-        h.tv = *tv.cast::<CSiftPartTailView>();
-        h.view = FromZeros::new_zeroed();
-        h.view.manifest_version = ver;
-        h.view.npartitions = 1;
-        h.view.partitions = &mut h.entry;
-        h.view.tails = ptr::from_mut(&mut h.tv);
-        ptr::from_ref(&h.view).cast()
-    }
+    let h = unsafe { &mut *h_p.cast::<CParViewHolder>() };
+    h.entry = unsafe { *e.cast::<CSiftPartitionEntry>() };
+    h.tv = unsafe { *tv.cast::<CSiftPartTailView>() };
+    h.view = unsafe { zeroed() };
+    h.view.manifest_version = ver;
+    h.view.npartitions = 1;
+    h.view.partitions = &mut h.entry;
+    h.view.tails = ptr::from_mut(&mut h.tv);
+    ptr::from_ref(&h.view).cast()
 }
-pub unsafe fn cds_vis_info(vis_p: *mut c_void, st: &mut c_int, ser: &mut bool) {
+pub unsafe fn cds_vis_info(vis_p: *mut CSiftTblVis, st: &mut c_int, ser: &mut bool) {
+    let v = unsafe { &*vis_p.cast::<CSiftTblVis>() };
     unsafe {
-        let v = &*vis_p.cast::<CSiftTblVis>();
         sift_f2_pg_snap_info(
             v.snap.cast(),
             st,
@@ -529,9 +528,9 @@ pub unsafe fn cds_vis_info(vis_p: *mut c_void, st: &mut c_int, ser: &mut bool) {
 }
 #[derive(Debug)]
 pub struct CdsEntryPinInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub e_p: *const c_void,
-    pub pin_p: *const c_void,
-    pub tv_p: *const c_void,
+    pub e_p: *const CSiftPartitionEntry,
+    pub pin_p: *const CSiftF2PartPin,
+    pub tv_p: *const CSiftPartTailView,
     pub pid: &'a0 mut u64,
     pub ef: &'a1 mut u32,
     pub pg: &'a2 mut u64,

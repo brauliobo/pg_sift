@@ -45,11 +45,9 @@ pub(crate) unsafe fn sift_f2b_hook_owns_cell_info(
     let p = unsafe { &*sc.entity.arg };
     unsafe { *mem_out = (*p.sc).mem.cast() };
 }
-pub(crate) use crate::scope::store::pg::{
-    sift_pg_call_entity_owns as sift_f2b_hook_sc_entity_owns,
-    sift_pg_keystore_close as sift_f2b_hook_mem_release_close,
-    sift_pg_keystore_open_refresh as sift_f2b_hook_mem_hold_open,
-};
+pub(crate) use crate::scope::store::pg::sift_pg_call_entity_owns as sift_f2b_hook_sc_entity_owns;
+pub(crate) use crate::scope::store::pg::sift_pg_keystore_close as sift_f2b_hook_mem_release_close;
+pub(crate) use crate::scope::store::pg::sift_pg_keystore_open_refresh as sift_f2b_hook_mem_hold_open;
 pub(crate) unsafe fn sift_f2b_hook_mem_bytes_run(
     m_ptr: *mut CSiftF2Mem,
     code: i64,
@@ -58,7 +56,7 @@ pub(crate) unsafe fn sift_f2b_hook_mem_bytes_run(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let m = unsafe { &*m_ptr };
-    unsafe { sift_pg_mem_bytes_raw(m.map, m.store, code, len, ptr_out, err) }
+    unsafe { sift_pg_mem_bytes_raw(m.map, m.store.cast(), code, len, ptr_out, err) }
 }
 pub(crate) unsafe fn sift_f2b_hook_mem_code_lookup(
     m: &CSiftF2Mem,
@@ -68,13 +66,11 @@ pub(crate) unsafe fn sift_f2b_hook_mem_code_lookup(
     found: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_pg_mem_code_lookup_raw(m.map, m.store, s, len, code, found, err) }
+    unsafe { sift_pg_mem_code_lookup_raw(m.map, m.store.cast(), s, len, code, found, err) }
 }
-pub(crate) use crate::scope::store::pg::{
-    sift_pg_keymap_bytes as sift_f2b_hook_keymap_bytes,
-    sift_pg_keystore_word_codes as sift_f2b_hook_keystore_word_codes,
-    sift_pg_mem_read_strs as sift_f2b_hook_mem_read_strs,
-};
+pub(crate) use crate::scope::store::pg::sift_pg_keymap_bytes as sift_f2b_hook_keymap_bytes;
+pub(crate) use crate::scope::store::pg::sift_pg_keystore_word_codes as sift_f2b_hook_keystore_word_codes;
+pub(crate) use crate::scope::store::pg::sift_pg_mem_read_strs as sift_f2b_hook_mem_read_strs;
 pub(crate) fn sift_f2b_hook_mem_log_cache(_n: u32, _lookups: u32, _hits: u32) {
     #[cfg(feature = "testing")]
     debug2_str(&format!(
@@ -242,7 +238,8 @@ unsafe fn replace_rows_rust(
             for i in 0..n as usize {
                 let r = usize::from(*rows.add(i));
                 let rv = *vers.add(r);
-                ins_vec[i] = super::slot_abi::sift_pg_w5a_vis_inserted_cached(xc, rv[0], rv[1]);
+                ins_vec[i] =
+                    super::slot_abi::sift_pg_w5a_vis_inserted_cached(xc.cast(), rv[0], rv[1]);
             }
         }
         let ins_ptr = if vers.is_null() {
@@ -322,7 +319,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
             let patched_slot = super::slot_abi::parts_field::<*mut bool>(p_ptr, OFF_PARTS_PATCHED);
             if (*patched_slot).is_null() {
                 let ncols = (*p.store.cast::<CF2Store>()).ncols.max(1) as usize;
-                let mut pl: *mut c_void = ptr::null_mut();
+                let mut pl: *mut u8 = ptr::null_mut();
                 sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
                     pl = crate::c::sift_host_alloc(owner, ptr::null_mut(), ncols, 0, true, eb);
                     if pl.is_null() {
@@ -430,7 +427,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
                     let npatches = *(map.byte_add(64).cast::<u32>());
                     let alloc_n =
                         u64::from(npatches).min(rem).max(1) as usize * core::mem::size_of::<u64>();
-                    let mut rp: *mut c_void = ptr::null_mut();
+                    let mut rp: *mut u8 = ptr::null_mut();
                     sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
                         rp = crate::c::sift_host_alloc(
                             owner,

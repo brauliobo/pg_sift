@@ -266,7 +266,7 @@ fn pck2_load_block(c: &mut CSiftScopePck2Cursor, bidx: u64) -> Result<(), SiftEr
             c.s,
             c.h.blocks_off + bidx * (size_of::<CSiftPairBlockV2>() as u64),
             nread * (size_of::<CSiftPairBlockV2>() as u64),
-            pair.as_mut_ptr().cast::<c_void>(),
+            pair.as_mut_ptr().cast(),
         )?;
         c.blk = pair[0];
         c.has_next_first = nread == 2;
@@ -303,7 +303,7 @@ fn pck2_bsearch(
                 c.s,
                 c.h.blocks_off + mid * (size_of::<CSiftPairBlockV2>() as u64),
                 size_of::<CSiftPairBlockV2>() as u64,
-                (&raw mut b).cast::<c_void>(),
+                (&raw mut b).cast(),
             )
         }?;
         if b.first_member <= member {

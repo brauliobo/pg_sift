@@ -99,7 +99,7 @@ pub(crate) unsafe fn sift_agg_map_release_bound(m: *mut CMapPreagg, sp: *mut CMa
             }
             if spr.has_plan {
                 budget_release(
-                    (*(*m).u).budget,
+                    ((*(*m).u).budget).cast(),
                     SPILL_MEMORY_CLASS as usize,
                     spr.plan.reserved,
                 );
@@ -728,7 +728,7 @@ pub(crate) unsafe fn map_try_bound_rs(
                                 }
                                 if sp.is_null() || !done {
                                     budget_release(
-                                        (*mr.u).budget,
+                                        ((*mr.u).budget).cast(),
                                         SPILL_MEMORY_CLASS as usize,
                                         plan.reserved,
                                     );

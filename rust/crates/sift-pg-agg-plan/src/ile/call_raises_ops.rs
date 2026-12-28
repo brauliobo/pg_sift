@@ -29,7 +29,7 @@ const CALL_RAISES_OPS_TAG_FROM_EXPR: i32 = 59;
 const CALL_RAISES_OPS_TAG_JOIN_EXPR: i32 = 16;
 use super::call_raises::*;
 use crate::abi::consts::{ARRAY_SUBLINK, BTORDER_PROC};
-fn nonconst_walk(n: *const c_void) -> Result<bool, SiftError> {
+fn nonconst_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
@@ -43,7 +43,10 @@ fn nonconst_walk(n: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub(crate) fn unplanned_const_call_impl(fid: u32, args: *mut c_void) -> Result<bool, SiftError> {
+pub(crate) fn unplanned_const_call_impl(
+    fid: u32,
+    args: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     if nonconst_walk(args)? {
         return Ok(false);
     }
@@ -65,21 +68,21 @@ pub fn sublink_accumulates_arrays_impl(kind: u32, coltype: u32) -> Result<bool, 
     Ok(kind == ARRAY_SUBLINK && native::type_info_bool(5, u64::from(coltype))?)
 }
 pub fn hashed_test_raises_with(
-    testexpr: *mut c_void,
-    mut raises: impl FnMut(u32, *mut c_void, u32, u32) -> Result<bool, SiftError>,
+    testexpr: *mut sift_abi::PgNode,
+    mut raises: impl FnMut(u32, *mut sift_abi::PgNode, u32, u32) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     let list = if native::expression_bool(testexpr, 14, 0)? {
         u64_ptr::<c_void>(native_ast::bool_args(testexpr.cast()))
     } else {
-        native::expression_ptr(testexpr, 12, 0)?
+        (native::expression_ptr(testexpr, 12, 0)?).cast()
     };
     let mut r = false;
-    for i in 0..list_len(list)? {
-        let t = list_nth(list, i)?;
+    for i in 0..list_len(list.cast())? {
+        let t = list_nth(list.cast(), i)?;
         if node_tag(t)? != TAG_OPEXPR {
             continue;
         }
-        let args = pg_fields::op_args(t.cast()).cast::<c_void>();
+        let args = pg_fields::op_args(t.cast()).cast::<sift_abi::PgNode>();
         if list_len(args)? != 2 {
             continue;
         }
@@ -108,19 +111,19 @@ pub fn hashed_test_raises_with(
 }
 pub fn hashed_test_may_raise_impl(
     root: *mut sift_abi::HostPlannerInfo,
-    sp: *mut c_void,
+    sp: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let te = u64_ptr::<c_void>(fields::subplan((sp).cast())[4]);
-    hashed_test_raises_with(te, |fid, args, ty, ic| {
+    hashed_test_raises_with(te.cast(), |fid, args, ty, ic| {
         planned_support_call_may_raise_impl(root, fid, args, ty, ic)
     })
 }
 pub fn op_support_raises_with(
-    op: *const c_void,
-    mut raises: impl FnMut(u32, *mut c_void, u32, u32) -> Result<bool, SiftError>,
+    op: *const sift_abi::PgNode,
+    mut raises: impl FnMut(u32, *mut sift_abi::PgNode, u32, u32) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     let opno = pg_fields::operator(op.cast()) as u32;
-    let args = pg_fields::op_args(op.cast()).cast::<c_void>();
+    let args = pg_fields::op_args(op.cast()).cast::<sift_abi::PgNode>();
     if opno < FIRST_NORMAL_OID || list_len(args)? != 2 {
         return Ok(false);
     }
@@ -164,8 +167,8 @@ fn collect_merge_ops(n: *mut PgList, ops: &mut Vec<*mut PgList>) -> Result<(), S
         CALL_RAISES_OPS_TAG_FROM_EXPR => {
             let w = fields::from_expr((n).cast());
             let fl = u64_ptr::<c_void>(w[0]);
-            for i in 0..list_len(fl)? {
-                collect_merge_ops(list_nth(fl, i)?.cast(), ops)?;
+            for i in 0..list_len(fl.cast_const().cast())? {
+                collect_merge_ops(list_nth(fl.cast_const().cast(), i)?.cast(), ops)?;
             }
             collect_merge_ops(u64_ptr(w[1]), ops)?;
         }
@@ -182,12 +185,12 @@ fn collect_merge_ops(n: *mut PgList, ops: &mut Vec<*mut PgList>) -> Result<(), S
         }
         _ if native::expression_bool(n.cast(), 14, 0)? => {
             let args = u64_ptr::<c_void>(native_ast::bool_args(n.cast()));
-            for i in 0..list_len(args)? {
-                collect_merge_ops(list_nth(args, i)?.cast(), ops)?;
+            for i in 0..list_len(args.cast_const().cast())? {
+                collect_merge_ops(list_nth(args.cast_const().cast(), i)?.cast(), ops)?;
             }
         }
         TAG_OPEXPR => {
-            let args = pg_fields::op_args(n.cast()).cast::<c_void>();
+            let args = pg_fields::op_args(n.cast()).cast::<sift_abi::PgNode>();
             if list_len(args)? == 2 {
                 let opno = pg_fields::operator(n.cast()) as u32;
                 let lt = expr_type(list_nth(args, 0)?)?;
@@ -200,7 +203,7 @@ fn collect_merge_ops(n: *mut PgList, ops: &mut Vec<*mut PgList>) -> Result<(), S
     }
     Ok(())
 }
-pub fn query_derives_raising_impl(q: *const c_void) -> Result<bool, SiftError> {
+pub fn query_derives_raising_impl(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let jt = u64_ptr::<c_void>(fields::query((q.cast_mut()).cast())[3]);
     let mut ops = Vec::new();
     collect_merge_ops(jt.cast(), &mut ops)?;
@@ -210,7 +213,7 @@ pub fn query_derives_raising_impl(q: *const c_void) -> Result<bool, SiftError> {
     let mut user = 0usize;
     for op in ops {
         let opno = pg_fields::operator(op.cast()) as u32;
-        let args = pg_fields::op_args(op.cast()).cast::<c_void>();
+        let args = pg_fields::op_args(op.cast()).cast::<sift_abi::PgNode>();
         let lt = expr_type(list_nth(args, 0)?)?;
         let rt = expr_type(list_nth(args, 1)?)?;
         let fams = native::operators_ptr(3, u64::from(opno), 0, 0, 0)?;
@@ -225,7 +228,7 @@ pub fn query_derives_raising_impl(q: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(user >= 2)
 }
-pub unsafe fn agg_query_derives_raising(q: *const c_void) -> bool {
+pub unsafe fn agg_query_derives_raising(q: *const sift_abi::PgNode) -> bool {
     ile_pg_entry!(true, { query_derives_raising_impl(q) })
 }
 pub(crate) fn type_user_compared_impl(typid: u32) -> Result<bool, SiftError> {
@@ -236,7 +239,7 @@ pub unsafe extern "C" fn agg_type_user_compared(typid: u32) -> bool {
 }
 fn constant_pattern_match(
     name: &str,
-    args: *mut c_void,
+    args: *mut sift_abi::PgNode,
     inputcollid: u32,
 ) -> Result<bool, SiftError> {
     let Some(op_idx) = REGEX_OPS.iter().position(|&s| s == name) else {
@@ -268,10 +271,10 @@ pub(crate) fn type_user_range_impl(typid: u32) -> Result<bool, SiftError> {
 pub struct BuiltinCallRaisesQueriesImplArgs<'a0, 'a1> {
     pub name: &'a0 str,
     pub src: &'a1 str,
-    pub args: *mut c_void,
+    pub args: *mut sift_abi::PgNode,
     pub result: u32,
     pub inputcollid: u32,
-    pub quals: *mut c_void,
+    pub quals: *mut sift_abi::PgNode,
     pub rtable: *mut PgList,
     pub queries: *mut PgList,
     pub ignore_bc_trunc: bool,
@@ -302,10 +305,10 @@ pub fn builtin_call_raises_queries_impl(
 pub unsafe extern "C" fn agg_builtin_call_raises_queries(
     name: *const c_char,
     src: *const c_char,
-    args: *mut c_void,
+    args: *mut sift_abi::PgNode,
     result: u32,
     inputcollid: u32,
-    quals: *mut c_void,
+    quals: *mut sift_abi::PgNode,
     rtable: *mut PgList,
     queries: *mut PgList,
     ignore_bc_trunc: bool,
@@ -328,11 +331,11 @@ pub unsafe extern "C" fn agg_builtin_call_raises_queries(
 #[derive(Debug)]
 pub struct ExtCallRaisesImplArgs {
     pub fid: u32,
-    pub args: *mut c_void,
+    pub args: *mut sift_abi::PgNode,
     pub result: u32,
     pub inputcollid: u32,
     pub fixed_args: bool,
-    pub quals: *mut c_void,
+    pub quals: *mut sift_abi::PgNode,
     pub rtable: *mut PgList,
     pub queries: *mut PgList,
     pub ignore_bc_trunc: bool,
@@ -371,7 +374,7 @@ pub fn ext_call_raises_impl(
         },
     )?))
 }
-pub fn inner_quals_impl(n: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn inner_quals_impl(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -381,8 +384,8 @@ pub fn inner_quals_impl(n: *mut c_void) -> Result<*mut c_void, SiftError> {
             let w = fields::from_expr((n).cast());
             q = append_and_quals_impl(q, u64_ptr(w[1]))?.cast();
             let fl = u64_ptr::<c_void>(w[0]);
-            for i in 0..list_len(fl)? {
-                let iq = inner_quals_impl(list_nth(fl, i)?)?;
+            for i in 0..list_len(fl.cast_const().cast())? {
+                let iq = inner_quals_impl(list_nth(fl.cast_const().cast(), i)?)?;
                 q = append_and_quals_impl(q, iq)?.cast();
             }
         }
@@ -406,7 +409,7 @@ pub fn inner_quals_impl(n: *mut c_void) -> Result<*mut c_void, SiftError> {
         native::boolean_ptr(0, q as *mut _)
     }
 }
-pub unsafe extern "C" fn agg_inner_quals(n: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn agg_inner_quals(n: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     ile_pg_entry!(ptr::null_mut(), { inner_quals_impl(n) })
 }
 pub(crate) fn btree_pair_user_proc_impl(opf: u32, lt: u32, rt: u32) -> Result<bool, SiftError> {

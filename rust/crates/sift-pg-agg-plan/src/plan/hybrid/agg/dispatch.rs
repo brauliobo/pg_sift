@@ -6,9 +6,9 @@ use crate::plan::join::pg::u64_p;
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::hybrid::exec;
-use core::ffi::c_void;
 use core::mem;
-fn release_groups(group: u64, context: *mut c_void) -> Result<(), SiftError> {
+use sift_planner::hybrid_scan::HybridParChunkBudgetArgs;
+fn release_groups(group: u64, context: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if group != 0 {
         exec::group_free(group)?;
     }
@@ -21,7 +21,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         match entry {
             260 => {
-                let (sh, estate) = (r.a[0] as usize as *mut c_void, r.a[1]);
+                let (sh, estate) = (r.subject as usize as *mut sift_abi::PgNode, r.input);
                 let (_, p) = hyb_shell_ptrs(sh)?;
                 let cpriv = p[4] as usize as *mut sift_abi::PgList;
                 let ints = pg_fields::nth(cpriv.cast_const(), 0);
@@ -38,7 +38,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let ng_node = pg_fields::nth(cpriv.cast_const(), 4);
                 let sp = exec::integer_value(sh, spec_list.cast(), ng_node)?;
                 let spec = sp.0;
-                let group_desc = sp.1 as usize as *mut c_void;
+                let group_desc = sp.1 as usize as *mut sift_abi::PgNode;
                 let reads_score = (sp.2 & 1) != 0;
                 let ngroup = (sp.2 >> 32) as i32;
                 let par_workers = (sp.3 & 0xffff_ffff) as i32;
@@ -68,8 +68,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             261 => {
                 let (sh, slot) = (
-                    r.a[0] as usize as *mut c_void,
-                    r.a[1] as usize as *mut c_void,
+                    r.subject as usize as *mut sift_abi::PgNode,
+                    r.input as usize as *mut sift_abi::PgNode,
                 );
                 let (ptr, p) = hyb_shell_ptrs(sh)?;
                 let natts = p[17] as i32;
@@ -86,7 +86,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         (*ptr).ngroup,
                         (*ptr).spec,
                         (*ptr).group_desc,
-                        (*ptr).tuple_cx as usize as *mut c_void,
+                        (*ptr).tuple_cx as usize as *mut sift_abi::PgNode,
                     )
                 };
                 if par_attached {
@@ -120,7 +120,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
                 if !ran {
                     let st_snap = &*ptr;
-                    let es_query_cxt = st_snap.es_query_cxt as usize as *mut c_void;
+                    let es_query_cxt = st_snap.es_query_cxt as usize as *mut sift_abi::PgNode;
                     let ops = st_snap.ops;
                     let heap = st_snap.heap;
                     let store_index = st_snap.store_index;
@@ -136,13 +136,13 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     )?;
                     let _ = pg::switch(gcx);
                     let group = exec::group_new(
-                        spec as usize as *mut c_void,
+                        spec as usize as *mut sift_abi::PgNode,
                         gcx,
-                        group_desc as usize as *mut c_void,
+                        group_desc as usize as *mut sift_abi::PgNode,
                     )?;
                     let fio_out = agg_fold_begin(sh, ops, spec, group, heap, store_index)?;
                     let fold = fio_out[0];
-                    let cols_p = fio_out[1] as usize as *mut c_void;
+                    let cols_p = fio_out[1] as usize as *mut sift_abi::PgNode;
                     let ncols = fio_out[2] as usize;
                     let fcols = opt_slice(cols_p.cast::<CSiftAggFoldCol>(), ncols);
                     let leaves: Vec<c_int> = fcols.iter().map(|c| c.leaf).collect();
@@ -164,7 +164,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 check_interrupts()?;
                 let _ = pg::clear_tuple(slot)?;
                 let _ = pg::switch(tuple_cx);
-                let group = (*ptr).group as usize as *mut c_void;
+                let group = (*ptr).group as usize as *mut sift_abi::PgNode;
                 if exec::slot_info(group, slot)? != 0 {
                     for i in ngroup..natts {
                         let _ = executor::set_slot_value(slot, i as u64, 0, true)?;
@@ -175,12 +175,12 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
             }
             262 => {
-                let sh = r.a[0] as usize as *mut c_void;
+                let sh = r.subject as usize as *mut sift_abi::PgNode;
                 let ptr = hyb_state_ptr(sh)?;
                 agg_par_shutdown(sh, ptr, true)?;
                 hybrid_finish(sh)?;
-                let cxt = (*ptr).cxt as usize as *mut c_void;
-                release_groups((*ptr).group, (*ptr).gcx as usize as *mut c_void)?;
+                let cxt = (*ptr).cxt as usize as *mut sift_abi::PgNode;
+                release_groups((*ptr).group, (*ptr).gcx as usize as *mut sift_abi::PgNode)?;
                 let _ = pg::reset_context(cxt)?;
                 let _ = exec::add_scan_stats(sh, 1)?;
                 {
@@ -208,26 +208,26 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let _ = exec::custom_rescan(sh)?;
             }
             263 => {
-                let sh = r.a[0] as usize as *mut c_void;
+                let sh = r.subject as usize as *mut sift_abi::PgNode;
                 let ptr = hyb_state_ptr(sh)?;
                 agg_par_publish(sh, ptr)?;
                 agg_par_shutdown(sh, ptr, false)?;
                 hybrid_finish(sh)?;
-                let heap = (*ptr).heap as usize as *mut c_void;
-                release_groups((*ptr).group, (*ptr).gcx as usize as *mut c_void)?;
+                let heap = (*ptr).heap as usize as *mut sift_abi::PgNode;
+                release_groups((*ptr).group, (*ptr).gcx as usize as *mut sift_abi::PgNode)?;
                 hybrid_close(sh)?;
                 let _ = exec::table_close(heap)?;
             }
             264 => {
                 let (sh, ancestors, es) = (
-                    r.a[0] as usize as *mut c_void,
-                    r.a[1],
-                    r.a[2] as usize as *mut c_void,
+                    r.subject as usize as *mut sift_abi::PgNode,
+                    r.input,
+                    r.context as usize as *mut sift_abi::PgNode,
                 );
                 hybrid_explain_strategy(sh, ancestors, es)?;
                 let (ptr, p) = hyb_shell_ptrs(sh)?;
                 let wm_kb = p[19] as i64;
-                let store_index = (*ptr).store_index as usize as *mut c_void;
+                let store_index = (*ptr).store_index as usize as *mut sift_abi::PgNode;
                 if !store_index.is_null() {
                     let name = exec::scope_catalog(store_index)?;
                     hyb_explain_text(es, c"Index", name.cast())?;
@@ -269,7 +269,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         fs.1,
                         st.recheck_all,
                         st.point_rows,
-                        st.group as usize as *mut c_void,
+                        st.group as usize as *mut sift_abi::PgNode,
                         ps,
                     )
                 };
@@ -278,7 +278,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         let sname = if escalated {
                             c"radix".as_ptr()
                         } else {
-                            sift_agg_par_strategy_name(strategy as i32)
+                            sift_agg_par_strategy_name(strategy as c_int)
                         };
                         hyb_explain_text(es, c"Parallel Strategy", sname)?;
                         chunks = totals.chunks;
@@ -302,29 +302,29 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 hyb_explain_bool(es, c"Heap Recheck All Candidates", recheck_all)?;
                 hyb_explain_bool(es, c"Read Heap Rows Directly", point_rows)?;
                 if verbose && !group.is_null() {
-                    let mode = sift_agg_group_mode(group);
+                    let mode = sift_agg_group_mode(group.cast_const().cast());
                     hyb_explain_text(es, c"Grouping Method", mode)?;
                 }
             }
             265 => {
                 let (sh, pcxt, chunk) = (
-                    r.a[0] as usize as *mut c_void,
-                    r.a[1] as usize as *mut c_void,
-                    r.a[2] as usize as *mut c_void,
+                    r.subject as usize as *mut sift_abi::PgNode,
+                    r.input as usize as *mut sift_abi::PgNode,
+                    r.context as usize as *mut sift_abi::PgNode,
                 );
                 let ptr = hyb_state_ptr(sh)?;
                 if (*ptr).agg_par.is_none() {
                     return Ok(());
                 }
-                match r.i[0] {
+                match r.mode {
                     0 => {
                         let (spec, heap, text_index, mcx, mut dir_buf, mut dir_len) = {
                             let par = (*ptr).agg_par.as_ref().unwrap();
                             (
-                                (*ptr).spec as usize as *mut c_void,
-                                (*ptr).heap as usize as *mut c_void,
+                                (*ptr).spec as usize as *mut sift_abi::PgNode,
+                                (*ptr).heap as usize as *mut sift_abi::PgNode,
                                 (*ptr).text_index,
-                                par.mcx as usize as *mut c_void,
+                                par.mcx as usize as *mut sift_abi::PgNode,
                                 par.dir_buf,
                                 par.dir_len,
                             )
@@ -339,21 +339,19 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         }
                         let _ = pg::switch(old);
                         let nblocks = (io_out.0 & 0xffff_ffff) as u32;
-                        let nworkers = (io_out.0 >> 32) as i32;
+                        let nworkers = (io_out.0 >> 32) as c_int;
                         let (step, units) = hybrid_par_plan_units(nblocks, nworkers, SIFT_SB_PAGES);
-                        let budget = hybrid_par_chunk_budget(
-                            sift_planner::hybrid_scan::HybridParChunkBudgetArgs {
-                                groups_est: io_f[0],
-                                naggs: (io_out.1 & 0xffff_ffff) as i32,
-                                rec_hdr_sz: io_f[1] as usize,
-                                acc_sz: io_f[2] as usize,
-                                nparticipants: nworkers + 1,
-                                radix_nparts: (io_out.1 >> 32) as u32,
-                                radix_chunk_sz: io_f[3] as usize,
-                                hash_limit: io_out.2 as usize,
-                                pool_max: SIFT_RADIX_DSM_POOL_MAX_BYTES,
-                            },
-                        );
+                        let budget = hybrid_par_chunk_budget(HybridParChunkBudgetArgs {
+                            groups_est: io_f[0],
+                            naggs: (io_out.1 & 0xffff_ffff) as c_int,
+                            rec_hdr_sz: io_f[1] as usize,
+                            acc_sz: io_f[2] as usize,
+                            nparticipants: nworkers + 1,
+                            radix_nparts: (io_out.1 >> 32) as u32,
+                            radix_chunk_sz: io_f[3] as usize,
+                            hash_limit: io_out.2 as usize,
+                            pool_max: SIFT_RADIX_DSM_POOL_MAX_BYTES,
+                        });
                         {
                             if let Some(par) = (*ptr).agg_par.as_mut() {
                                 par.dir_buf = dir_buf;
@@ -365,18 +363,16 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         }
                         let old2 = pg::switch(mcx);
                         let mut fio_f: [f64; 4] = [budget, 0.0, 0.0, 0.0];
-                        let fio_out = exec::parallel_initialize(
-                            crate::plan::s1::hybrid::exec::parallel::ParallelInitializeArgs {
-                                a0: sh,
-                                a1: pcxt,
-                                a2: spec,
-                                a3: io_out.3,
-                                a4: dir_buf as usize as *mut c_void,
-                                a5: dir_len as u64,
-                                i2: mem::size_of::<CHybridParHdr>() as i64,
-                                f: &mut fio_f,
-                            },
-                        )?;
+                        let fio_out = exec::parallel_initialize(exec::ParallelInitializeArgs {
+                            a0: sh,
+                            a1: pcxt,
+                            a2: spec,
+                            a3: io_out.3,
+                            a4: dir_buf as usize as *mut sift_abi::PgNode,
+                            a5: dir_len as u64,
+                            i2: mem::size_of::<CHybridParHdr>() as i64,
+                            f: &mut fio_f,
+                        })?;
                         let _ = pg::switch(old2);
                         r.out[0] = fio_out;
                     }
@@ -396,7 +392,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         let sdir = if dir_dp != INVALID_DSA_POINTER {
                             exec::index_quals(sh, dir_dp)?
                         } else {
-                            core::ptr::null_mut::<c_void>()
+                            core::ptr::null_mut::<sift_abi::PgNode>().cast()
                         };
                         {
                             if let Some(par) = (*ptr).agg_par.as_mut() {
@@ -413,13 +409,13 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     }
                 }
             }
-            266 => match r.i[0] {
+            266 => match r.mode {
                 0 => {
                     let (sh, group, first, n) = (
-                        r.a[0] as usize as *mut c_void,
-                        r.a[1] as usize as *mut c_void,
-                        r.a[2] as u32,
-                        r.a[3] as u32,
+                        r.subject as usize as *mut sift_abi::PgNode,
+                        r.input as usize as *mut sift_abi::PgNode,
+                        r.context as u32,
+                        r.target as u32,
                     );
                     let (ptr, p) = hyb_shell_ptrs(sh)?;
                     let wm_kb = p[19] as i64;
@@ -440,8 +436,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         (
                             (*par.hdr).n_units,
                             (*par.hdr).blk_step,
-                            (*ptr).es_query_cxt as usize as *mut c_void,
-                            (*ptr).gcx as usize as *mut c_void,
+                            (*ptr).es_query_cxt as usize as *mut sift_abi::PgNode,
+                            (*ptr).gcx as usize as *mut sift_abi::PgNode,
                             (*ptr).par_bound,
                             (*ptr).par_empty,
                             (*ptr).spec,
@@ -530,7 +526,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         (*ptr).par_blk_lo = blk_lo;
                         (*ptr).par_blk_hi = blk_hi;
                         (*ptr).par_range_done = false;
-                        (*ptr).agg_pm_word = SIFT_OFFMASK_WORDS as i32;
+                        (*ptr).agg_pm_word = SIFT_OFFMASK_WORDS as c_int;
                         ((*ptr).plan, (*ptr).run, (*ptr).fold)
                     };
                     let it = exec::iter_begin(sh, plan, 2)?;
@@ -544,7 +540,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let _ = pg::switch(old_cx);
                 }
                 1 => {
-                    let ptr = hyb_state_ptr(r.a[0] as usize as *mut c_void)?;
+                    let ptr = hyb_state_ptr(r.subject as usize as *mut sift_abi::PgNode)?;
                     let res = if (*ptr).par_range_done {
                         None
                     } else {
@@ -558,30 +554,30 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         Some((lo, hi))
                     };
                     if let Some((lo, hi)) = res {
-                        *(r.a[1] as usize as *mut u32) = lo;
-                        *(r.a[2] as usize as *mut u32) = hi;
+                        *(r.input as usize as *mut u32) = lo;
+                        *(r.context as usize as *mut u32) = hi;
                         r.out[0] = 1;
                     }
                 }
                 2 => {
-                    let ptr = hyb_state_ptr(r.a[0] as usize as *mut c_void)?;
+                    let ptr = hyb_state_ptr(r.subject as usize as *mut sift_abi::PgNode)?;
                     let has = hyb_par_iter_hit_impl(
-                        r.a[0] as usize as *mut c_void,
+                        r.subject as usize as *mut sift_abi::PgNode,
                         ptr,
-                        r.a[1] as usize as *mut u64,
-                        r.a[2] as usize as *mut f32,
+                        r.input as usize as *mut u64,
+                        r.context as usize as *mut f32,
                     )?;
                     r.out[0] = u64::from(has);
                 }
                 _ => {
-                    let ptr = hyb_state_ptr(r.a[0] as usize as *mut c_void)?;
+                    let ptr = hyb_state_ptr(r.subject as usize as *mut sift_abi::PgNode)?;
                     let (it, pm_u) = ((*ptr).agg_it, (*ptr).pm_ptr);
                     if exec::iter_next(it, pm_u)? != 0 {
                         let pm_ref = &*hyb_pm_ptr(&*ptr);
-                        *(r.a[1] as usize as *mut u32) = pm_ref.blk;
+                        *(r.input as usize as *mut u32) = pm_ref.blk;
                         ptr::copy_nonoverlapping(
                             pm_ref.offmask.as_ptr(),
-                            r.a[2] as usize as *mut u64,
+                            r.context as usize as *mut u64,
                             SIFT_OFFMASK_WORDS,
                         );
                         r.out[0] = 1;
@@ -589,8 +585,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
             },
             267 => {
-                let ptr = hyb_state_ptr(r.a[0] as usize as *mut c_void)?;
-                hyb_fold_sink_impl(r.a[0], ptr, r.a[1], r.i[0] != 0)?;
+                let ptr = hyb_state_ptr(r.subject as usize as *mut sift_abi::PgNode)?;
+                hyb_fold_sink_impl(r.subject, ptr, r.input, r.mode != 0)?;
             }
             _ => {
                 return Err(SiftError::invalid(format!(

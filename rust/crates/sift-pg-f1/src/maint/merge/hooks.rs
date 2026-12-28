@@ -117,7 +117,7 @@ unsafe fn vo_scope_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let call = pg::raw::scope_stale(s, seg.cast(), eb);
+        let call = pg::raw::scope_stale(s.cast(), seg.cast(), eb);
         cpg_out(call, out, |c| c != 0)
     }
 }
@@ -196,7 +196,7 @@ pub(crate) unsafe fn view_open_rs(
                 key_cut: kc,
                 cut_leaf,
                 conn: conn.cast(),
-                scope,
+                scope: scope.cast(),
                 spans_cb: vo_spans_cb,
                 conn_stale_cb: vo_conn_cb,
                 scope_stale_cb: vo_scope_cb,
@@ -256,7 +256,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_same_leaves_cb(
             let (status, value) = pg::raw::cschema_same_leaves(
                 a.cast_mut().cast(),
                 b.cast_mut().cast(),
-                idx,
+                idx.cast(),
                 &mut eb,
             );
             c = value;
@@ -275,7 +275,7 @@ pub(crate) unsafe fn sift_cpg_mrg_wbuf_decoded_cb(
     if unsafe {
         ({
             let (status, value) =
-                pg::raw::cwbuf_decoded(idx.cast(), meta.cast_mut(), seg_gen, &mut eb);
+                pg::raw::cwbuf_decoded(idx.cast(), meta.cast_mut().cast(), seg_gen, &mut eb);
             c = value;
             status
         }) == SiftStatus::Ok
@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_cpg_mrg_same_tier_cb(
     e: *const SiftSegEntry,
     k: c_int,
 ) -> bool {
-    unsafe { pg::merge_same_tier(pol.cast_mut(), e.cast_mut().cast(), i64::from(k)) != 0 }
+    unsafe { pg::merge_same_tier(pol.cast_mut().cast(), e.cast_mut().cast(), i64::from(k)) != 0 }
 }
 pub(crate) unsafe fn sift_cpg_mrg_mostly_dead_cb(idx: *mut c_void, e: *const SiftSegEntry) -> bool {
     let mut o = false;
@@ -321,7 +321,7 @@ pub(crate) unsafe fn sift_cpg_mrg_rel_info(
         o.is_index = true;
         o.r = rc.1;
         o.schema = rc.2;
-        o.policy = rc.3;
+        o.policy = rc.3.cast_const().cast();
         o.pagg = rc.4.cast();
         o.key_cut = rc.10;
         o.ncut = rc.7 as i32;
@@ -359,7 +359,7 @@ crate::col::maintenance_request!(CloseScope { number0: i64, number1: i64, arg0: 
 crate::col::maintenance_request!(ReportScope { number0: i64, arg0: *mut c_void, arg1: *mut c_void, value0: u64, value1: u64, value2: u64, value3: u64 } |cr, eb| {
     unsafe {
         pg::raw::scope_report(
-            cr.arg0, cr.arg1, cr.number0, cr.value0, cr.value1, cr.value2, cr.value3, eb,
+            cr.arg0.cast(), cr.arg1.cast(), cr.number0, cr.value0, cr.value1, cr.value2, cr.value3, eb,
         )
     }
     .0
@@ -387,9 +387,9 @@ crate::col::maintenance_request!(UpdateScope { number0: i64, number1: i64, numbe
     };
     unsafe {
         pg::raw::directory_change(
-            cr.arg0,
+            cr.arg0.cast(),
             (&raw mut ma).cast(),
-            ic.2,
+            ic.2.cast(),
             ic.3,
             cr.number1,
             false,
@@ -398,7 +398,7 @@ crate::col::maintenance_request!(UpdateScope { number0: i64, number1: i64, numbe
     }
     .0
 });
-crate::col::maintenance_request!(PaceWorker { arg0: *mut c_void } |cr, eb| unsafe { pg::raw::wt_pace_worker(cr.arg0, eb) }.0);
+crate::col::maintenance_request!(PaceWorker { arg0: *mut c_void } |cr, eb| unsafe { pg::raw::wt_pace_worker(cr.arg0.cast(), eb) }.0);
 crate::col::maintenance_request!(BeginConnection { flag0: bool, number0: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, value0: u64 } |cr, eb| {
     let mut fill = ptr::null_mut();
     crate::try_status!(unsafe {
@@ -419,7 +419,7 @@ crate::col::maintenance_request!(EndConnection { arg0: *mut c_void } |cr, _err| 
     SiftStatus::Ok
 });
 #[cfg(feature = "testing")]
-crate::col::maintenance_request!(TestInvalidation { arg0: *mut c_void } |cr, eb| unsafe { pg::raw::test_inval(cr.arg0, eb) }.0);
+crate::col::maintenance_request!(TestInvalidation { arg0: *mut c_void } |cr, eb| unsafe { pg::raw::test_inval(cr.arg0.cast(), eb) }.0);
 #[cfg(feature = "testing")]
 crate::col::maintenance_request!(
     MergeGate {
@@ -450,7 +450,7 @@ crate::col::maintenance_request!(ReadInputs { number0: i64, arg0: *mut c_void, a
 });
 crate::col::maintenance_request!(ReadSegments { number0: i64, arg0: *mut c_void, arg1: *mut c_void } |cr, _err| {
     let mut nsegs = 0;
-    let segs = unsafe { sift_r3_dir_segs(cr.arg0, &mut nsegs) };
+    let segs = unsafe { sift_r3_dir_segs(cr.arg0.cast_const().cast(), &mut nsegs) };
     cr.arg1 = segs.cast();
     cr.number0 = i64::from(nsegs);
     SiftStatus::Ok
@@ -474,7 +474,7 @@ crate::col::maintenance_request!(AllocateTrackers { arg0: *mut c_void, arg1: *mu
             eb,
         )
     });
-    unsafe { pg::parent(m2, m1) };
+    unsafe { pg::parent(m2.cast(), m1.cast()) };
     crate::try_status!(unsafe {
         sift_r3_mem_init_sub(
             m3.cast(),

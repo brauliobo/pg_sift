@@ -1,7 +1,7 @@
-use crate::preagg::api::am::*;
-use sift_pg_base::zero::FromZeros;
+use super::*;
+use sift_abi::handles::SiftPart;
 pub(crate) struct SiftPreaggCondBuildFromSecArgs<'a0> {
-    pub(crate) spec: *const c_void,
+    pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     pub(crate) input: *const c_void,
     pub(crate) dicts: *const *const SiftDictEnc,
     pub(crate) dir: *const CSiftGranuleDesc,
@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         if spec.is_null() || pag_sec.is_null() || pag_len < size_of::<SiftPreaggSecHdr>() as u64 {
             return ptr::null_mut();
         }
-        let cspec = spec.cast::<crate::preagg::api::abi::CPreaggIndexSpec>();
+        let cspec = spec;
         if (*cspec).ncond_streams == 0 {
             return ptr::null_mut();
         }
@@ -51,8 +51,9 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             return ptr::null_mut();
         }
         let ncubes = hdr.ncubes as usize;
-        let layout = sift_preagg_wire_layout_buf(pag_sec, pag_len);
-        let mut cubes = <[SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES] as FromZeros>::new_zeroed();
+        let layout = sift_preagg_wire_layout_buf(pag_sec.cast(), pag_len);
+        let mut cubes =
+            MaybeUninit::<[SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES]>::zeroed().assume_init();
         for k in 0..ncubes {
             sift_preagg_cube_desc_unpack(
                 hdr.version,
@@ -80,7 +81,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         let phys_want = sift_preagg_physical_columns(input, want);
         let cols = host_alloc_bytes((ncols.max(1) as usize) * size_of::<SiftColIn>(), true)
             .cast::<SiftColIn>();
-        let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
+        let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let gran_cx = sift_mem_allocset_create(outer.cast(), c"sift preagg cond build".as_ptr());
         for slot in 0..ng {
             let g = first_gran + slot;
@@ -88,7 +89,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             if tgt_g >= hdr.ngranules {
                 continue;
             }
-            let mut gran_cells = [ptr::null::<c_void>(); SIFT_PREAGG_MAX_CUBES];
+            let mut gran_cells = [ptr::null(); SIFT_PREAGG_MAX_CUBES];
             let mut gran_ncells = [0u32; SIFT_PREAGG_MAX_CUBES];
             let mut selected = ptr::null();
             let mut nrows: c_int = 0;
@@ -105,7 +106,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
                     slen: pag_len,
                     layout,
                     cubes: cubes.as_ptr(),
-                    k: k as i32,
+                    k: k as c_int,
                     g: tgt_g,
                     cells: &mut kcells,
                     ncells_ref: &mut nc,
@@ -117,7 +118,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             }
             if sift_preagg_read_granule(SiftPreaggReadGranuleArgs {
                 input,
-                spec,
+                spec: spec.cast(),
                 g,
                 gd: dir.add(g as usize),
                 want,
@@ -135,7 +136,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
                     cb,
                     g: tgt_g,
                     cubes: cubes.as_ptr(),
-                    ncubes: ncubes as i32,
+                    ncubes: ncubes as c_int,
                     cols,
                     nrows,
                     dicts,
@@ -157,7 +158,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
 }
 pub(crate) struct SiftPreaggF24AppendSectionsArgs<'a0, 'a1> {
     pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) spec: *const c_void,
+    pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     pub(crate) input: *const c_void,
     pub(crate) dicts: *const *const SiftDictEnc,
     pub(crate) dir: *const CSiftGranuleDesc,
@@ -198,7 +199,7 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
         if sift_format_write_ceiling < c_int::from(SIFT_F2_FMT_2_4) {
             return;
         }
-        let cspec = spec.cast::<crate::preagg::api::abi::CPreaggIndexSpec>();
+        let cspec = spec;
         if sift_format_version < c_int::from(SIFT_F2_FMT_2_4)
             && (*cspec).plan.ncubes <= 1
             && (*cspec).ncond_streams == 0
@@ -217,7 +218,7 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
         let pred_hash = sift_preagg_family_predicate_hash((*cspec).predicate);
         let mut fm_len = 0u64;
         let fm_data = sift_preagg_family_meta_serialize(SiftPreaggFamilyMetaSerializeArgs {
-            pag_sec: pag_sec.data,
+            pag_sec: pag_sec.data.cast(),
             pag_len: pag_sec.len,
             grain: (*cspec).granularity as u8,
             dict_domains,
@@ -232,7 +233,7 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
             let idx = *nsections as usize;
             *sections.add(idx) = CSecInput {
                 tag: sift_f2_wire::tags::SiftSectionTag::SecPreaggFamilyMeta as u16,
-                data: fm_data,
+                data: fm_data.cast(),
                 len: fm_len,
                 ..CSecInput::default()
             };
@@ -249,7 +250,7 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
                 input,
                 dicts,
                 dir,
-                pag_sec: pag_sec.data,
+                pag_sec: pag_sec.data.cast(),
                 pag_len: pag_sec.len,
                 first_gran,
                 ng,
@@ -261,7 +262,7 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
                 let idx = *nsections as usize;
                 *sections.add(idx) = CSecInput {
                     tag: sift_f2_wire::tags::SiftSectionTag::SecPreaggCondStreams as u16,
-                    data: cs_data,
+                    data: cs_data.cast(),
                     len: cs_len,
                     ..CSecInput::default()
                 };
@@ -273,13 +274,13 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cond_open(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const SiftPart,
 ) -> *mut SiftPreaggCondPart {
     unsafe {
         let mut len = 0u64;
         let raw = read_optional_sec(
             rel,
-            part,
+            part.cast(),
             sift_f2_wire::tags::SiftSectionTag::SecPreaggCondStreams as u16,
             &mut len,
         );

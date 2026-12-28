@@ -43,7 +43,7 @@ unsafe fn lowered(
     s: usize,
 ) -> ([SiftConnStampC; SIFT_SCOPE_JOURNALS], bool) {
     let mut now = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-    unsafe { sift_r3_meta_floor_get(meta, s as i32, now.as_mut_ptr()) };
+    unsafe { sift_r3_meta_floor_get(meta, s as c_int, now.as_mut_ptr()) };
     let mut out = now;
     let nj = mine.nj[s] as usize;
     if !entities {
@@ -57,20 +57,20 @@ unsafe fn lowered(
     (out, changed)
 }
 pub unsafe extern "C" fn sift_scope_floor_get(
-    meta: *const c_void,
+    meta: *const sift_abi::handles::SiftMetaPageData,
     scope: c_int,
     out: *mut SiftConnStampC,
 ) {
-    unsafe { sift_r3_meta_floor_get(meta, scope, out) };
+    unsafe { sift_r3_meta_floor_get(meta.cast(), scope, out) };
 }
 pub unsafe extern "C" fn sift_rs_scope_floor_lower_cb(
-    meta: *mut c_void,
-    dir: *const c_void,
+    meta: *mut sift_abi::handles::SiftMetaPageData,
+    dir: *const sift_abi::handles::SiftDirectoryData,
     mine: *const SiftScopeStampsC,
 ) {
     unsafe {
         let mut nsegs: c_int = 0;
-        let segs_ptr = sift_r3_dir_segs_raw(dir, &mut nsegs);
+        let segs_ptr = sift_r3_dir_segs_raw(dir.cast(), &mut nsegs);
         let segs = if nsegs <= 0 {
             &[][..]
         } else {
@@ -79,13 +79,13 @@ pub unsafe extern "C" fn sift_rs_scope_floor_lower_cb(
         let entities = has_entities(segs);
         let mr = &*mine;
         for s in 0..(mr.n as usize) {
-            let (next, _) = lowered(meta, entities, mr, s);
-            sift_r3_meta_floor_put(meta, s as i32, next.as_ptr());
+            let (next, _) = lowered(meta.cast(), entities, mr, s);
+            sift_r3_meta_floor_put(meta.cast(), s as c_int, next.as_ptr());
         }
     }
 }
 pub unsafe extern "C" fn sift_rs_scope_floor_put_cb(
-    meta: *mut c_void,
+    meta: *mut sift_abi::handles::SiftMetaPageData,
     fs: *const SiftScopeStampsC,
 ) {
     unsafe {
@@ -94,7 +94,7 @@ pub unsafe extern "C" fn sift_rs_scope_floor_put_cb(
             let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
             let nj = fr.nj[s] as usize;
             next[..nj].copy_from_slice(&fr.stamp[s][..nj]);
-            sift_r3_meta_floor_put(meta, s as i32, next.as_ptr());
+            sift_r3_meta_floor_put(meta.cast(), s as c_int, next.as_ptr());
         }
     }
 }
@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_scope_floor_lower(
                 sift_r3_dir_read_full(index, &mut dir, output, &mut *err)
             })?;
             let mut nsegs: c_int = 0;
-            let segs_ptr = sift_r3_dir_segs(dir, &mut nsegs);
+            let segs_ptr = sift_r3_dir_segs(dir.cast(), &mut nsegs);
             let segs = if nsegs <= 0 {
                 &[][..]
             } else {
@@ -121,7 +121,7 @@ pub unsafe fn sift_rs_scope_floor_lower(
             for s in 0..(mr.n as usize) {
                 change |= lowered(meta, entities, mr, s).1;
             }
-            crate::execution_kernels::sift_dir_free(dir);
+            crate::execution_kernels::sift_dir_free(dir.cast());
             if change {
                 crate::leaf::pg::lower_directory(index.cast(), mine.cast_mut().cast())?;
             }
@@ -163,7 +163,7 @@ pub unsafe fn sift_scope_floor_raise(
             let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
             let nj = mr.nj[s] as usize;
             next[..nj].copy_from_slice(&mr.stamp[s][..nj]);
-            sift_r3_meta_floor_put(meta, s as i32, next.as_ptr());
+            sift_r3_meta_floor_put(meta, s as c_int, next.as_ptr());
         }
     }
 }
@@ -205,7 +205,7 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(),
                 fs.nj.as_mut_ptr()
             ))?;
             let mut nsegs: c_int = 0;
-            let segs_ptr = sift_r3_dir_segs(dir, &mut nsegs);
+            let segs_ptr = sift_r3_dir_segs(dir.cast(), &mut nsegs);
             let segs = if nsegs <= 0 {
                 &[][..]
             } else {
@@ -228,7 +228,7 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(),
                 let sr = &*seg;
                 for s in 0..(fs.n as usize) {
                     for j in 0..(fs.nj[s] as usize) {
-                        let st = if (s as i32) < sr.nscope && sr.scope_journals[s] == fs.nj[s] {
+                        let st = if (s as c_int) < sr.nscope && sr.scope_journals[s] == fs.nj[s] {
                             sr.scope[s][j]
                         } else {
                             SiftConnStampC::default()
@@ -307,7 +307,7 @@ pub unsafe fn sift_rs_scope_precheck(
                         let nrows = host_out(0u32, |output, err| {
                             sift_r3_scope_sample_run(SiftR3ScopeSampleRunArgs {
                                 fill,
-                                scope: s as i32,
+                                scope: s as c_int,
                                 heap,
                                 index,
                                 snap,
@@ -328,7 +328,7 @@ pub unsafe fn sift_rs_scope_precheck(
                         let ent = sift_pg_base::guard::result_out(0u32, |output| {
                             sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
                                 f: fill,
-                                scope: s as i32,
+                                scope: s as c_int,
                                 fk,
                                 nulls,
                                 nrows,
@@ -355,12 +355,12 @@ pub unsafe fn sift_rs_scope_precheck(
                     let se = (resid / (nf * (nf - 1.0))).sqrt() / (rows_sum / nf);
                     sift_r3_scope_sample_check_refuse(SiftR3ScopeSampleCheckRefuseArgs {
                         index,
-                        scope: s as i32,
+                        scope: s as c_int,
                         ratio,
                         se,
                         sigmas: SCOPE_SAMPLE_SIGMAS,
                         rows: rows_sum,
-                        n: n as i32,
+                        n: n as c_int,
                         run_blocks: SCOPE_SAMPLE_RUN_BLOCKS,
                         nblocks,
                     })?;

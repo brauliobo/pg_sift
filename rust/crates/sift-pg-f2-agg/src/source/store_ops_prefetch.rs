@@ -10,6 +10,7 @@ use crate::scan::unit_zones::sift_agg_scan_zones;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_INLINE_STREAM;
+use sift_abi::handles::{SiftAggInput, SiftParPlan};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::PrefetchSpans;
 pub use sift_pg_agg_exec::shared::f2::prefetch::CSiftGpuOps;
@@ -36,7 +37,11 @@ pub struct F2ZoneOps {
         *mut HostMemCtx,
     ) -> *mut c_void,
     pub bind_quals: unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut sift_abi::PgExprContext),
-    pub quals_keys: unsafe extern "C" fn(*const c_void, *mut *mut c_void, *mut c_int) -> bool,
+    pub quals_keys: unsafe extern "C" fn(
+        *const c_void,
+        *mut *mut sift_abi::handles::ScanKeyData,
+        *mut c_int,
+    ) -> bool,
     pub scan_table: unsafe extern "C" fn(
         *const c_void,
         *mut c_void,
@@ -51,18 +56,18 @@ pub struct F2ZoneOps {
         *mut c_void,
     ),
     pub scan_run: unsafe extern "C" fn(
-        *const c_void,
-        *mut c_void,
+        *const sift_abi::handles::SiftAggSpec,
+        *mut sift_abi::handles::SiftAggGroup,
         *mut HostRel,
         *mut HostRel,
-        *mut c_void,
+        *mut sift_abi::handles::ScanKeyData,
         c_int,
         *mut sift_abi::HostSnap,
         *const u64,
         c_int,
-        *const c_void,
-        *mut c_void,
-        *mut c_void,
+        *const sift_abi::handles::SiftScopeRouter,
+        *mut sift_abi::handles::SiftAggScanStats,
+        *mut sift_abi::handles::SiftAggStarRun,
         *const c_void,
         *mut c_void,
     ),
@@ -76,20 +81,15 @@ pub struct F2ZoneOps {
         *mut sift_abi::HostSnap,
     ),
 }
-use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::abi::{
     par::CSiftParPartHdr,
     spec::{CSiftAggScanStats, CSiftAggSpec},
-    vec::CSiftBatchSel,
-    win_topn::CSiftStoreParOps,
+    win_topn::{CSiftStoreParOps, ScanEmit},
 };
 use sift_pg_agg_exec::group::abi::CSiftAggGroup;
-#[repr(transparent)]
-struct F2ParallelOps(CSiftStoreParOps);
-unsafe impl Sync for F2ParallelOps {}
 unsafe extern "C" fn zone_quals_keys(
     q: *const c_void,
-    keys: *mut *mut c_void,
+    keys: *mut *mut sift_abi::handles::ScanKeyData,
     nkeys: *mut c_int,
 ) -> bool {
     unsafe {
@@ -132,57 +132,27 @@ use crate::leaf::trampolines::{
     sift_agg_scan_plan, sift_agg_scan_plan_stream, sift_agg_scan_run_arms, sift_agg_scan_table,
 };
 unsafe extern "C" {
-    fn sift_agg_scan_run_ext(
-        spec: *const c_void,
-        g: *mut c_void,
-        heap: *mut HostRel,
-        index: *mut HostRel,
-        keys: *mut c_void,
-        nkeys: c_int,
-        snap: *mut sift_abi::HostSnap,
-        skip: *const u64,
-        nskip: c_int,
-        router: *const c_void,
-        stats: *mut c_void,
-        star: *mut c_void,
-        next_chunk: *const c_void,
-        chunk_arg: *mut c_void,
-    );
     fn sift_agg_scan_begin(
         spec: *const CSiftAggSpec,
         heap: *mut HostRel,
         index: *mut HostRel,
-        keys: *mut c_void,
+        keys: *mut sift_abi::handles::ScanKeyData,
         nkeys: c_int,
-        quals: *const c_void,
+        quals: *const sift_abi::handles::SiftStoreQuals,
         snap: *mut sift_abi::HostSnap,
         stats: *mut CSiftAggScanStats,
-        star: *mut c_void,
-        rows: *mut c_void,
-        emit: Option<
-            unsafe extern "C" fn(
-                *mut c_void,
-                *const CSiftBatchSel,
-                *const *mut CSiftVec,
-                *const *mut CSiftVec,
-            ),
-        >,
+        star: *mut sift_abi::handles::SiftAggStarRun,
+        rows: *mut sift_abi::handles::SiftAggRows,
+        emit: Option<ScanEmit>,
         emit_arg: *mut c_void,
-    ) -> *mut c_void;
-    fn sift_agg_scan_morsel(
-        s: *mut c_void,
-        into: *mut CSiftAggGroup,
-        ref_p: *const CSiftParPartHdr,
-        first: u32,
-        n: u32,
-    );
-    fn sift_agg_scan_unmatched(s: *mut c_void);
-    fn sift_agg_scan_end(s: *mut c_void);
-    fn sift_f2_agg_source_par_plan(
-        estate: *mut sift_abi::PgExecutorState,
-        input: *const c_void,
-        out: *mut c_void,
-    );
+    ) -> *mut sift_abi::handles::SiftAggScan;
+}
+sift_pg_base::pg_extern! {
+    fn sift_agg_scan_run_ext(spec: *const sift_abi::handles::SiftAggSpec, g: *mut sift_abi::handles::SiftAggGroup, heap: *mut HostRel, index: *mut HostRel, keys: *mut sift_abi::handles::ScanKeyData, nkeys: c_int, snap: *mut sift_abi::HostSnap, skip: *const u64, nskip: c_int, router: *const sift_abi::handles::SiftScopeRouter, stats: *mut sift_abi::handles::SiftAggScanStats, star: *mut sift_abi::handles::SiftAggStarRun, next_chunk: *const c_void, chunk_arg: *mut c_void);
+    fn sift_agg_scan_morsel(s: *mut sift_abi::handles::SiftAggScan, into: *mut CSiftAggGroup, ref_p: *const CSiftParPartHdr, first: u32, n: u32);
+    fn sift_agg_scan_unmatched(s: *mut sift_abi::handles::SiftAggScan);
+    fn sift_agg_scan_end(s: *mut sift_abi::handles::SiftAggScan);
+    fn sift_f2_agg_source_par_plan(estate: *mut sift_abi::PgExecutorState, input: *const SiftAggInput, out: *mut SiftParPlan);
 }
 #[unsafe(no_mangle)]
 pub static sift_f2_gpu_ops: CSiftGpuOps = CSiftGpuOps {
@@ -212,7 +182,7 @@ pub static sift_f2_zone_ops: F2ZoneOps = F2ZoneOps {
     scan_arms: sift_agg_scan_run_arms,
 };
 #[unsafe(no_mangle)]
-static sift_f2_par_ops: F2ParallelOps = F2ParallelOps(CSiftStoreParOps {
+pub static sift_f2_par_ops: CSiftStoreParOps = CSiftStoreParOps {
     begin: Some(sift_agg_scan_begin),
     plan: Some(sift_agg_scan_plan),
     morsel_begin: Some(sift_agg_scan_morsel_begin),
@@ -220,12 +190,12 @@ static sift_f2_par_ops: F2ParallelOps = F2ParallelOps(CSiftStoreParOps {
     unmatched: Some(sift_agg_scan_unmatched),
     end: Some(sift_agg_scan_end),
     zones: Some(sift_agg_scan_zones),
-    source_plan: sift_f2_agg_source_par_plan as *const c_void,
+    source_plan: Some(sift_f2_agg_source_par_plan),
     plan_window: Some(sift_f2_plan_window),
     plan_stream: Some(sift_agg_scan_plan_stream),
     morsel_begin_stream: Some(sift_agg_scan_morsel_stream),
     morsel_set_cdview: Some(sift_agg_scan_morsel_set_cdview),
-});
+};
 pub unsafe fn sift_store_prefetch_was_offered(r: *mut c_void, g: u32, answered: *mut bool) -> bool {
     if r.is_null() || answered.is_null() {
         return false;
@@ -448,7 +418,7 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_close(
     }
     err_status(err)
 }
-pub unsafe fn sift_agg_proj_sort_offered(rel: *const c_void) -> bool {
+pub unsafe fn sift_agg_proj_sort_offered(rel: *const sift_abi::HostRel) -> bool {
     if rel.is_null() {
         return false;
     }

@@ -2,12 +2,10 @@ use crate::abi::agg::CAggAcc;
 use crate::abi::pg_leaves::c_try;
 use crate::abi::spec::{CSiftAggCall, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
-use crate::common::acc_count;
-use crate::common::{agg_is_ext, set_err};
-use crate::consts::AGG_KEYS_ALL;
+use crate::common::{acc_count, agg_is_ext, set_err};
 use crate::consts::{
-    SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING,
-    SAGG_MIN,
+    AGG_KEYS_ALL, SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
+    SAGG_GROUPING, SAGG_MIN,
 };
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::cells::sift_rs_group_table_only;
@@ -23,8 +21,6 @@ use crate::group::rec::{
 };
 use crate::group::summary::sift_rs_group_tlht_next_slot;
 use crate::host::sift_rs_group_merge_acc;
-use crate::leaf::LeafOp;
-use crate::leaf::SiftAggLeafArgs;
 use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group_ops::sift_rs_group_spill_if_over;
 use core::ffi::c_void;
@@ -113,6 +109,8 @@ pub(crate) unsafe fn agg_datum(
     acc: *const CAggAcc,
     mask: u32,
 ) -> Result<(u64, bool), SiftError> {
+    let mut group_datum_value2 = 0;
+    let mut null_flag = 0;
     unsafe {
         let kind = (*a).kind;
         let datum = match kind {
@@ -138,16 +136,17 @@ pub(crate) unsafe fn agg_datum(
                 }
             }
             _ => {
-                let args = SiftAggLeafArgs::new(
-                    &[
+                crate::guard::call_host(|eb| {
+                    super::leaves::sift_pg_group_datum(
                         g.cast_mut().cast(),
                         a.cast_mut().cast(),
                         acc.cast_mut().cast(),
-                    ],
-                    &[8, u64::from(mask)],
-                    &[],
-                );
-                let [_, _, value, null_flag, ..] = args.dispatch(LeafOp::GroupDatumOp as u32)?.u;
+                        &mut group_datum_value2,
+                        &mut null_flag,
+                        eb,
+                    )
+                })?;
+                let value = group_datum_value2;
                 return Ok((value, null_flag != 0));
             }
         };
@@ -388,15 +387,12 @@ pub unsafe fn sift_rs_group_fold_rec(
             let dst = state.add(*(*g).off.add(j) as usize);
             let ai = &*acc.add(j);
             if !ai.str_ptr.is_null() {
-                let st = crate::leaf::leaf_void(
-                    LeafOp::DistCallbackOp as u32,
-                    &[
-                        (&raw mut (*g).tx).cast(),
-                        dst.cast(),
-                        ai.str_ptr.cast_mut().cast(),
-                    ],
-                    &[1, u64::from((*a).kind == SAGG_MIN), u64::from(ai.len)],
-                    &[],
+                let st = super::leaves::sift_pg_dist_callback(
+                    (&raw mut (*g).tx).cast(),
+                    dst.cast(),
+                    ai.str_ptr.cast_mut().cast(),
+                    u64::from((*a).kind == SAGG_MIN),
+                    u64::from(ai.len),
                     err,
                 );
                 if !st.is_ok() {

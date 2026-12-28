@@ -20,8 +20,7 @@ use crate::col_am::preds_core::{
     oid_to_col_type, sift_like_parse, sift_r3_pred_coll_deterministic_try, strategy_op,
     xtime_bound_impl,
 };
-use crate::common::SK_SEARCHARRAY;
-use crate::common::{pg_alloc_in, pg_strdup_in};
+use crate::common::{SK_SEARCHARRAY, pg_alloc_in, pg_strdup_in};
 use crate::types::SiftColPred;
 use sift_abi::pg::SK_SEARCHNOTNULL;
 use sift_pg_base::abi::sift_types::SiftColDef;
@@ -71,7 +70,7 @@ pub unsafe fn sift_like_longest_run(pat: *const c_char, len: c_int, best: *mut c
             &mut n,
         );
     }
-    n as i32
+    n as c_int
 }
 pub unsafe extern "C" fn sift_col_preds_keep(preds: *mut SiftColPred, n: c_int) -> c_int {
     if preds.is_null() || n <= 0 {
@@ -85,7 +84,7 @@ pub unsafe extern "C" fn sift_col_preds_keep(preds: *mut SiftColPred, n: c_int) 
             kept += 1;
         }
     }
-    kept as i32
+    kept as c_int
 }
 pub unsafe fn sift_rs_col_xtime_bound(
     coltype: u32,
@@ -118,11 +117,11 @@ pub unsafe fn sift_rs_col_key_value(
     }
 }
 pub unsafe fn sift_rs_col_or_consts(
-    q: *const c_void,
+    q: *const sift_abi::PgNode,
     opno: *mut u32,
     vals: *mut *mut usize,
     nvals: *mut c_int,
-    out_var: *mut *const c_void,
+    out_var: *mut *const sift_abi::handles::Var,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -132,15 +131,15 @@ pub unsafe fn sift_rs_col_or_consts(
     }
 }
 pub unsafe fn sift_rs_col_handed_sel(
-    root: *mut c_void,
-    path: *const c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    path: *const sift_abi::PgNode,
     infix: bool,
     out_sel: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {
-            sift_r3_pred_handed_sel_try(root, path, infix, out_sel, eb)
+            sift_r3_pred_handed_sel_try(root, path.cast(), infix, out_sel, eb)
         })
     }
 }
@@ -214,7 +213,14 @@ pub unsafe fn sift_rs_col_eq_pred(
         let mut basetype = 0u32;
         let mut typmod = 0i32;
         let val = sift_pg_base::guard::host_out(0usize, |output, eb| {
-            sift_r3_pred_eq_info_try(eq, &mut collid, &mut basetype, &mut typmod, output, eb)
+            sift_r3_pred_eq_info_try(
+                eq.cast(),
+                &mut collid,
+                &mut basetype,
+                &mut typmod,
+                output,
+                eb,
+            )
         })?;
         if collid != 0 {
             let det = sift_pg_base::guard::host_out(false, |output, eb| {
@@ -239,7 +245,7 @@ pub unsafe fn sift_rs_col_eq_pred(
     }
 }
 pub unsafe fn sift_rs_col_key_preds(
-    keys: *const c_void,
+    keys: *const sift_abi::handles::ScanKeyData,
     nkeys: c_int,
     k_ptr: *mut CColKeys,
     preds_ptr: *mut SiftColPred,
@@ -260,7 +266,13 @@ pub unsafe fn sift_rs_col_key_preds(
                 let kv = sift_pg_base::guard::host_out(
                     crate::col_am::preds_core::CScanKeyView::default(),
                     |output, eb| {
-                        sift_r3_pred_extract_scankey_try(keys, i as i32, k.idesc, output, eb)
+                        sift_r3_pred_extract_scankey_try(
+                            keys.cast(),
+                            i as c_int,
+                            k.idesc.cast(),
+                            output,
+                            eb,
+                        )
                     },
                 )?;
                 let flags = kv.sk_flags as u32;
@@ -321,7 +333,7 @@ pub unsafe fn sift_rs_col_key_preds(
                         .cast::<SiftColValue>();
                     (*v).v.i = arg & 0xFFFF;
                     *p = SiftColPred {
-                        col: (arg >> 16) as i32,
+                        col: (arg >> 16) as c_int,
                         op: SIFT_COL_CMP_JSON_TYPE,
                         nvals: 1,
                         vals: v.cast_const(),
@@ -336,7 +348,7 @@ pub unsafe fn sift_rs_col_key_preds(
                         .cast::<SiftColValue>();
                     (*v).v.i = i64::from(arg as u32 as i32);
                     *p = SiftColPred {
-                        col: (arg >> 36) as i32,
+                        col: (arg >> 36) as c_int,
                         op: strategy_op(((arg >> 32) & 0xF) as u16),
                         nvals: 1,
                         vals: v.cast_const(),
@@ -499,7 +511,7 @@ pub unsafe fn sift_rs_col_key_preds(
                     } else {
                         p.op = SIFT_COL_CMP_IN;
                     }
-                    p.nvals = m as i32;
+                    p.nvals = m as c_int;
                     p.vals = vals.cast_const();
                 } else {
                     let v = pg_alloc_in(ptr::null_mut(), size_of::<SiftColValue>(), false)?

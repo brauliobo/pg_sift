@@ -172,7 +172,7 @@ unsafe fn open_packed_source(
             sift_preagg_refresh_stats.prior_payload_opens += 1;
         }
         let part = sift_part_open_desc(index, &(*old).part, SIFT_DERIVED_PART_ID).cast::<CPart>();
-        if !sift_preagg_dicts_match(index, old, part.cast(), spec, local, dicts) {
+        if !sift_preagg_dicts_match(index, old, part.cast(), spec, local.cast(), dicts) {
             return source;
         }
         if remap_local && !local.is_null() && ((*old).link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0
@@ -275,7 +275,9 @@ unsafe fn open_packed_source(
         if source.preagg.is_null() {
             return PackedPreaggSource::zero();
         }
-        source.cd = sift_preagg_cd_read(index, old, part.cast());
+        source.cd = (sift_preagg_cd_read(index, old, part.cast()))
+            .cast_const()
+            .cast();
         let sec = sift_part_section(part.cast(), (*source.preagg).sec_tag);
         source.section = sift_part_view_section(index, part.cast(), sec)
             .cast::<c_char>()

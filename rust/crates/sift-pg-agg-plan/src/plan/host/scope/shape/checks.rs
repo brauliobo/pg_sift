@@ -6,7 +6,6 @@ use crate::plan::bridge::pg;
 use crate::plan::node::datum;
 use crate::plan::qual::jsonb;
 use crate::plan::tail::rows_out;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_plan_ir::pg_ast::PgPtr;
@@ -28,21 +27,24 @@ pub(crate) fn sorts_raise(node: PgPtr) -> Result<u64, SiftError> {
     Ok(u64::from(safety::query_sorts_raise_impl(node.raw.cast())?))
 }
 
-pub(crate) fn derives_raising(node: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn derives_raising(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(
         crate::ile::call_raises::query_derives_raising_impl(node)?,
     ))
 }
 
-pub(crate) fn dropped_raises(node: *mut c_void, other: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn dropped_raises(
+    node: *mut sift_abi::PgNode,
+    other: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_ptr(
-        agg_query_dropped_may_raise as *mut c_void,
+        agg_query_dropped_may_raise as *mut sift_abi::PgNode,
         node,
         other,
     )?)
 }
 
-pub(crate) fn query_outer_refs(node: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn query_outer_refs(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(safety_pred::outer_refs_impl(
         ptr::null_mut(),
         0,
@@ -73,11 +75,14 @@ pub(crate) fn query_extern_param(node: PgPtr) -> Result<u64, SiftError> {
     )?))
 }
 
-pub(crate) fn query_raises(node: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn query_raises(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(safety_pred::cte_query_may_raise_impl(node)?))
 }
 
-pub(crate) fn query_raises_except(node: *mut c_void, other: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn query_raises_except(
+    node: *mut sift_abi::PgNode,
+    other: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     Ok(u64::from(safety_pred::cte_query_may_raise_except_impl(
         node,
         other.cast(),
@@ -102,14 +107,14 @@ pub(crate) fn body_raises(
 
 pub(crate) fn agg_raises(node: u64) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr(
-        agg_aggref_raises as *mut c_void,
-        node as usize as *mut c_void,
+        agg_aggref_raises as *mut sift_abi::PgNode,
+        node as usize as *mut sift_abi::PgNode,
     )?)
 }
 
-pub(crate) fn transition_raises(node: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn transition_raises(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr(
-        agg_aggref_trans_raises as *mut c_void,
+        agg_aggref_trans_raises as *mut sift_abi::PgNode,
         node,
     )?)
 }
@@ -124,8 +129,11 @@ pub(crate) fn rte_raises(node: PgPtr) -> Result<u64, SiftError> {
     )?))
 }
 
-pub(crate) fn node_quiet(node: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(agg_node_quiet as *mut c_void, node)?)
+pub(crate) fn node_quiet(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+    Ok(invoke::bool_ptr(
+        agg_node_quiet as *mut sift_abi::PgNode,
+        node,
+    )?)
 }
 
 pub(crate) fn has_param(node: PgPtr) -> Result<u64, SiftError> {
@@ -138,16 +146,16 @@ pub(crate) fn exec_param(node: PgPtr) -> Result<u64, SiftError> {
     )?))
 }
 
-pub(crate) fn unplanned_raises(node: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn unplanned_raises(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr(
-        agg_unplanned_node_may_raise as *mut c_void,
+        agg_unplanned_node_may_raise as *mut sift_abi::PgNode,
         node,
     )?)
 }
 
 pub(crate) fn user_compared(node: u64) -> Result<u64, SiftError> {
     Ok(invoke::bool_u32(
-        agg_type_user_compared as *mut c_void,
+        agg_type_user_compared as *mut sift_abi::PgNode,
         node,
     )?)
 }
@@ -174,79 +182,88 @@ pub(crate) fn virtual_opt(node: PgPtr, other: PgPtr) -> Result<u64, SiftError> {
     )?))
 }
 
-pub(crate) fn plain_var(node: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn plain_var(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok((ast_helpers::plain_var_impl(node)) as usize as u64)
 }
 
 pub(crate) fn ungroup_expr(
-    node: *mut c_void,
-    other: *mut c_void,
+    node: *mut sift_abi::PgNode,
+    other: *mut sift_abi::PgNode,
 ) -> Result<*mut PgNode, SiftError> {
     Ok(ast_helpers::ungroup_expr_impl(node, other)? as usize as *mut PgNode)
 }
 
-pub(crate) fn outer_vars(node: *mut c_void, other: u64) -> Result<u64, SiftError> {
+pub(crate) fn outer_vars(node: *mut sift_abi::PgNode, other: u64) -> Result<u64, SiftError> {
     Ok(u64::from(ast_helpers::has_outer_vars_impl(
         node,
         other as i32,
     )?))
 }
 
-pub(crate) fn jsonb_srf(node: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn jsonb_srf(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr(
-        sift_agg_has_jsonb_srf as *mut c_void,
+        sift_agg_has_jsonb_srf as *mut sift_abi::PgNode,
         node,
     )?)
 }
 
 pub(crate) fn exact_bounded(
-    node: *mut c_void,
-    other: *mut c_void,
-    third: *mut c_void,
+    node: *mut sift_abi::PgNode,
+    other: *mut sift_abi::PgNode,
+    third: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_ptr_ptr(
-        sift_agg_cte_body_exact_bounded as *mut c_void,
+        sift_agg_cte_body_exact_bounded as *mut sift_abi::PgNode,
         node,
         other,
         third,
     )?)
 }
 
-pub(crate) fn drop_restated(node: *mut c_void, other: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn drop_restated(
+    node: *mut sift_abi::PgNode,
+    other: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_ptr(
-        sift_agg_cte_drop_restated as *mut c_void,
+        sift_agg_cte_drop_restated as *mut sift_abi::PgNode,
         node,
         other,
     )?)
 }
 
-pub(crate) fn quiet_subplan(node: *mut c_void, other: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn quiet_subplan(
+    node: *mut sift_abi::PgNode,
+    other: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_ptr(
-        sift_agg_subplan_is_quiet as *mut c_void,
+        sift_agg_subplan_is_quiet as *mut sift_abi::PgNode,
         node,
         other,
     )?)
 }
 
-pub(crate) fn having_safe(node: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn having_safe(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr(
-        sift_gset_having_safe as *mut c_void,
+        sift_gset_having_safe as *mut sift_abi::PgNode,
         node,
     )?)
 }
 
 pub(crate) fn strip_arithmetic(
-    node: *mut c_void,
-    other: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    node: *mut sift_abi::PgNode,
+    other: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(invoke::ptr_ptr_ptr(
-        sift_gset_strip_bounded_arith as *mut c_void,
+        sift_gset_strip_bounded_arith as *mut sift_abi::PgNode,
         node,
         other,
     )?)
 }
 
-pub(crate) fn sublinks(node: *mut c_void, other: u64) -> Result<*mut c_void, SiftError> {
+pub(crate) fn sublinks(
+    node: *mut sift_abi::PgNode,
+    other: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(ast_helpers::collect_sublinks_impl(node, other as i32)?)
 }
 
@@ -271,31 +288,40 @@ pub(crate) fn type_class(node: u64) -> Result<u64, SiftError> {
 
 pub(crate) fn placeholder_above(node: u64) -> Result<*mut PgNode, SiftError> {
     Ok(invoke::ptr_ptr(
-        sift_agg_placeholder_above_join as *mut c_void,
-        node as usize as *mut c_void,
+        sift_agg_placeholder_above_join as *mut sift_abi::PgNode,
+        node as usize as *mut sift_abi::PgNode,
     )?
     .cast())
 }
 
-pub(crate) fn placeholder_below(node: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn placeholder_below(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(rows_out::ph_below_join(node)))
 }
 
-pub(crate) fn pgexpr_exec(node: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(sift_agg_pgexpr_exec as *mut c_void, node)?)
+pub(crate) fn pgexpr_exec(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+    Ok(invoke::bool_ptr(
+        sift_agg_pgexpr_exec as *mut sift_abi::PgNode,
+        node,
+    )?)
 }
 
-pub(crate) fn elem_reads(node: *mut c_void, other: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn elem_reads(
+    node: *mut sift_abi::PgNode,
+    other: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(invoke::ptr_ptr_ptr(
-        sift_agg_elem_reads_as_vars as *mut c_void,
+        sift_agg_elem_reads_as_vars as *mut sift_abi::PgNode,
         node,
         other,
     )?)
 }
 
-pub(crate) fn tests_split(node: *mut c_void, other: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn tests_split(
+    node: *mut sift_abi::PgNode,
+    other: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(invoke::ptr_ptr_ptr(
-        sift_agg_tests_split as *mut c_void,
+        sift_agg_tests_split as *mut sift_abi::PgNode,
         node,
         other,
     )?)
@@ -329,7 +355,11 @@ pub(crate) fn type_support(node: u64) -> Result<u64, SiftError> {
     })
 }
 
-pub(crate) fn external_param(node: u64, other: u64, third: u64) -> Result<*mut c_void, SiftError> {
+pub(crate) fn external_param(
+    node: u64,
+    other: u64,
+    third: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(extern_param(1, node, other, third)?)
 }
 
@@ -337,39 +367,50 @@ pub(crate) fn range_ref(node: u64) -> Result<u64, SiftError> {
     Ok(pg::make_rtr(node as u32)?)
 }
 
-pub(crate) fn case_when(node: u64, other: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(ast_helpers::case_when_impl(node, other)? as usize as *mut c_void)
+pub(crate) fn case_when(
+    node: u64,
+    other: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(ast_helpers::case_when_impl(node, other)? as usize as *mut sift_abi::PgNode)
 }
 
 pub(crate) fn single_rel_query(
-    node: *mut c_void,
-    other: *mut c_void,
+    node: *mut sift_abi::PgNode,
+    other: *mut sift_abi::PgNode,
     third: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(invoke::ptr_ptr_ptr_ptr_ptr(
-        sift_agg_single_rel_query as *mut c_void,
+        sift_agg_single_rel_query as *mut sift_abi::PgNode,
         node,
         ptr::null_mut(),
         other,
-        third as usize as *mut c_void,
+        third as usize as *mut sift_abi::PgNode,
     )?)
 }
 
-pub(crate) fn quiet_param(node: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(invoke::ptr_ptr(sift_agg_quiet_param as *mut c_void, node)?)
+pub(crate) fn quiet_param(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(invoke::ptr_ptr(
+        sift_agg_quiet_param as *mut sift_abi::PgNode,
+        node,
+    )?)
 }
 
-pub(crate) fn store_ops(node: u64, other: u64) -> Result<*mut c_void, SiftError> {
+pub(crate) fn store_ops(node: u64, other: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(invoke::ptr_u32_bool(
-        sift_store_ops_for_oid as *mut c_void,
+        sift_store_ops_for_oid as *mut sift_abi::PgNode,
         node,
         u64::from(other != 0),
     )?)
 }
 
 pub(crate) fn resolve_values(
-    node: *mut c_void,
-    other: *mut c_void,
+    node: *mut sift_abi::PgNode,
+    other: *mut sift_abi::PgNode,
 ) -> Result<*mut PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr(sift_cte_resolve_values_rtes as *mut c_void, node, other)?.cast())
+    Ok(invoke::ptr_ptr_ptr(
+        sift_cte_resolve_values_rtes as *mut sift_abi::PgNode,
+        node,
+        other,
+    )?
+    .cast())
 }

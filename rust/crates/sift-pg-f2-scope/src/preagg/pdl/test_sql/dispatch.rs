@@ -125,7 +125,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 PDL_SHARE_UPDATE_EXCL_LOCK,
                 u64::from(true),
             )?;
-            let am = rel_am(index);
+            let am = rel_am(index.cast_const().cast());
             if am != sift_pdl_proj_am() && am != sift_pdl_preagg_am() {
                 ereport_err(
                     PDL_ERR_WRONG_OBJ_TYPE,
@@ -181,7 +181,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 PDL_SHARE_UPDATE_EXCL_LOCK,
                 u64::from(true),
             )?;
-            if rel_am(index) != sift_pdl_scope_am() {
+            if rel_am(index.cast_const().cast()) != sift_pdl_scope_am() {
                 ereport_err(PDL_ERR_WRONG_OBJ_TYPE, "expected a scope", None, None)?;
             }
             let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
@@ -221,7 +221,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let rsi = f2t_srf_begin_rs(fcinfo)?;
             let mut ctx = ListVisitCtx {
                 mode: id - 10,
-                rsi,
+                rsi: rsi.cast(),
                 paired: id == 10 && nargs > 1 && args[1] != 0,
             };
             sift_pdl_pg_test_for_each_part(rel, ptr::null_mut(), (&raw mut ctx).cast())?;
@@ -311,7 +311,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                         a.cell_bytes as u64,
                         a.dist_bytes as u64,
                     ];
-                    f2t_srf_put_rs(rsi, &vals, &[false; 10])?;
+                    f2t_srf_put_rs(rsi.cast(), &vals, &[false; 10])?;
                 }
             } else {
                 let mut agg = [crate::f2::preagg::api::test_stats::CPreaggSoaInfoAgg::default(); 2];
@@ -328,7 +328,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                         agg[t].soa_bytes as u64,
                         agg[t].row_bytes as u64,
                     ];
-                    f2t_srf_put_rs(rsi, &vals, &[false; 6])?;
+                    f2t_srf_put_rs(rsi.cast(), &vals, &[false; 6])?;
                 }
             }
             sift_pdl_pg_relation_close(rel, PDL_ACCESS_SHARE_LOCK)?;
@@ -381,7 +381,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                     t.cells as u64,
                     t.mismatched as u32 as u64,
                 ];
-                f2t_srf_put_rs(rsi, &v, &[false; 7])?;
+                f2t_srf_put_rs(rsi.cast(), &v, &[false; 7])?;
             } else if id == 26 {
                 let mut arg = crate::f2::preagg::api::test_oracle::CPreaggIndexArg {
                     dim: args[1] as i32,
@@ -400,7 +400,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                     arg.tally.mismatched as u32 as u64,
                     arg.tally.dead as u64,
                 ];
-                f2t_srf_put_rs(rsi, &v, &[false; 7])?;
+                f2t_srf_put_rs(rsi.cast(), &v, &[false; 7])?;
             } else {
                 let mut arg = crate::f2::preagg::api::test_oracle::CPreaggExclArg {
                     dim: args[1] as i32,
@@ -422,7 +422,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                     arg.tally.not_null as u64,
                     arg.tally.overlap as u64,
                 ];
-                f2t_srf_put_rs(rsi, &v, &[false; 9])?;
+                f2t_srf_put_rs(rsi.cast(), &v, &[false; 9])?;
             }
             sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
             Ok(0)

@@ -54,12 +54,7 @@ const fn pack_ent(reg: u32, rank: u32) -> u32 {
     (reg << 6) | rank
 }
 #[inline]
-unsafe fn hll_alloc_in(
-    cxt: *mut HostMemCtx,
-    bytes: usize,
-    align: usize,
-    zero: bool,
-) -> *mut c_void {
+unsafe fn hll_alloc_in(cxt: *mut HostMemCtx, bytes: usize, align: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cxt, ptr::null_mut(), bytes, align, zero, &mut eb) }
 }
@@ -374,7 +369,10 @@ pub unsafe fn sift_hll_hash_bytes(p: *const c_void, len: c_int) -> u64 {
     let bytes = unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) };
     hash_bytes(&CAbiHost, bytes)
 }
-pub unsafe extern "C" fn sift_hll_leaf_ok(_s: *const c_void, d: *const SiftColDef) -> bool {
+pub unsafe extern "C" fn sift_hll_leaf_ok(
+    _s: *const sift_abi::handles::SiftColSchema,
+    d: *const SiftColDef,
+) -> bool {
     unsafe {
         if d.is_null() {
             return false;

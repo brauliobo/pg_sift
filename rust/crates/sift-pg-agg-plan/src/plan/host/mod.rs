@@ -8,7 +8,7 @@ pub mod inlines;
 pub(crate) mod inspect;
 pub(crate) mod invoke;
 pub mod join;
-pub(crate) mod operations;
+pub mod operations;
 #[cfg(feature = "host-pg")]
 pub(crate) mod pg;
 pub mod rewrite;

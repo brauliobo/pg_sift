@@ -20,10 +20,10 @@ use sift_pg_base::guard::opt_slice;
 pub struct SiftF1MemberC {
     leaf: [c_int; 3],
     slot: [c_int; 3],
-    path: *const c_void,
+    path: *const sift_abi::PgList,
     key: *const c_char,
     typid: u32,
-    numeric_match: *const c_void,
+    numeric_match: *const sift_abi::handles::Const,
     vec: [*const SiftSrcVecC; 3],
     dict_id: *const c_void,
     text: bool,
@@ -48,7 +48,7 @@ fn child_of(lay: &SiftSrcLayoutC, group: c_int, name: &[u8]) -> c_int {
             if l.parent == group {
                 let nm = CStr::from_ptr(l.name.as_ptr()).to_bytes();
                 if nm == name {
-                    return i as i32;
+                    return i as c_int;
                 }
             }
         }
@@ -142,7 +142,7 @@ pub unsafe fn sift_f1_put_f8_int(
 ) {
     unsafe {
         let mut d = 0usize;
-        let kind = crate::host::sift_agg_json_float_int(typid, f, (&raw mut d).cast()) as i32;
+        let kind = crate::host::sift_agg_json_float_int(typid, f, (&raw mut d).cast()) as c_int;
         let w = (n >> 6) as usize;
         let bit = 1u64 << (n & 63);
         match kind {
@@ -162,20 +162,21 @@ pub unsafe fn sift_f1_put_f8_int(
     }
 }
 pub unsafe fn sift_f1_num_match_payload(
-    wanted: *const c_void,
+    wanted: *const sift_abi::handles::Const,
     pay: *const c_char,
     len: u32,
 ) -> i64 {
     let mut num = 0i64;
-    let ok =
-        unsafe { sift_shred_held_int(pay, len, &mut num) && num == (const_val(wanted) as i64) };
+    let ok = unsafe {
+        sift_shred_held_int(pay, len, &mut num) && num == (const_val(wanted.cast()) as i64)
+    };
     i64::from(ok)
 }
 pub unsafe fn sift_rs_f1_member_value_leaf(
     lay: *const SiftSrcLayoutC,
     att: c_int,
-    path: *const c_void,
-    out: &mut c_int,
+    path: *const sift_abi::PgList,
+    out: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let lay_ref = &*lay;
@@ -191,7 +192,7 @@ pub unsafe fn sift_rs_f1_member_value_leaf(
             {
                 continue;
             }
-            let eq = list_path_prefix_eq_try(path, l.path)?;
+            let eq = list_path_prefix_eq_try(path, l.path.cast())?;
             if !eq {
                 continue;
             }
@@ -214,7 +215,7 @@ pub(crate) unsafe fn f1_member_new_impl(
     cx: *mut HostMemCtx,
     lay: &SiftSrcLayoutC,
     value_leaf: c_int,
-    path: *const c_void,
+    path: *const sift_abi::PgList,
     typid: u32,
     numeric_match: *const c_void,
     jsonb_cast: bool,
@@ -238,7 +239,7 @@ pub(crate) unsafe fn f1_member_new_impl(
         } else {
             FLOAT8OID
         };
-        mr.numeric_match = numeric_match;
+        mr.numeric_match = numeric_match.cast();
         mr.jsonb_cast = jsonb_cast;
         Ok(m)
     }
@@ -315,7 +316,7 @@ pub(crate) struct F1MemberPutImplArgs<'a0> {
     pub(crate) cx: *mut HostMemCtx,
     pub(crate) o: u32,
     pub(crate) n: u32,
-    pub(crate) data: *mut c_void,
+    pub(crate) data: *mut SiftStrViewC,
     pub(crate) valid: *mut u64,
     pub(crate) raises: *mut u64,
     pub(crate) has_raises: *mut bool,
@@ -345,7 +346,7 @@ pub(crate) unsafe fn f1_member_put_impl(
             if el >= 0 {
                 {
                     let fv = *(val.data as *const f64).add(el as usize);
-                    let wanted = const_val(m.numeric_match) as i64;
+                    let wanted = const_val(m.numeric_match.cast()) as i64;
                     if !sift_f1_num_match(fv, wanted, dst.add(n as usize)) {
                         m.poison[nw] |= bit;
                     }
@@ -404,7 +405,7 @@ pub(crate) unsafe fn f1_member_put_impl(
 }
 unsafe fn fetch_member_payload(
     doc: usize,
-    path: *const c_void,
+    path: *const sift_abi::PgList,
     cx: *mut HostMemCtx,
 ) -> Result<Option<(*const c_char, u32)>, SiftError> {
     let (mut pay, mut plen) = (ptr::null(), 0u32);
@@ -416,7 +417,7 @@ pub struct SiftRsF1MemberDocArgs<'a0> {
     pub m: *const SiftF1MemberC,
     pub doc: usize,
     pub cx: *mut HostMemCtx,
-    pub data: *mut c_void,
+    pub data: *mut SiftStrViewC,
     pub n: u32,
     pub raises: *mut u64,
     pub has_raises: *mut bool,
@@ -454,7 +455,7 @@ pub unsafe fn sift_rs_f1_member_doc(
             value: 0,
         };
         let x = agg_json_exc_read_try(mr.typid, mr.jsonb_cast, pay, plen, cx, &mut v)?;
-        if x == JSON_EXTRACT_RAISES as i32 {
+        if x == JSON_EXTRACT_RAISES as c_int {
             *raises.add((n >> 6) as usize) |= 1u64 << (n & 63);
             *has_raises = true;
         }

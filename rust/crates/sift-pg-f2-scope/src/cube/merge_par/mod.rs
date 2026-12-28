@@ -101,29 +101,18 @@ unsafe fn shard_copy_to_write(
     buf: &mut [u8],
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let cap = buf.len() as u64;
-        while len > 0 {
-            let take = cap.min(len);
-            crate::try_status!(sift_host_check_interrupts(err));
-            crate::try_status!(sift_f2a_handoff_read(
-                hr,
-                off,
-                take,
-                buf.as_mut_ptr().cast::<c_void>(),
-                err
-            ));
-            crate::try_status!(sift_f2a_scope_write(
-                dst,
-                buf.as_ptr().cast::<c_void>(),
-                take,
-                err
-            ));
-            off += take;
-            len -= take;
-        }
-        SiftStatus::Ok
+    let cap = buf.len() as u64;
+    while len > 0 {
+        let take = cap.min(len);
+        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
+        crate::try_status!(unsafe {
+            sift_f2a_handoff_read(hr, off, take, buf.as_mut_ptr().cast(), err)
+        });
+        crate::try_status!(unsafe { sift_f2a_scope_write(dst, buf.as_ptr().cast(), take, err) });
+        off += take;
+        len -= take;
     }
+    SiftStatus::Ok
 }
 unsafe fn key_weight(
     job: &SiftScopeMergeJobC,
@@ -203,7 +192,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         let target_items = max_items.min(12 * (np as u32));
         sift_f2a_par_plan_next_order_init(plan);
         crate::try_status!(sift_rs_f2a_em_split(
-            job.cast::<c_void>(),
+            job.cast(),
             pr.em_cuts.as_mut_ptr(),
             (np as u32).min(jr.nsrc),
             &mut pr.em_ranges,
@@ -400,7 +389,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
         let (jr, pr, m0) = (&*job, &mut *plan, &*(*(*job).src).meta);
         let has_time = m0.hdr.time_leaf >= 0;
         let has_excl = (m0.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
-        let (mut part_budget, mut shard_lim, mut spec_pb) = (0usize, 0u64, ptr::null_mut());
+        let mut part_budget = 0usize;
+        let mut shard_lim = 0u64;
+        let mut spec_pb = ptr::null_mut();
         sift_f2a_par_worker_budgets(job, &mut part_budget, &mut shard_lim, &mut spec_pb);
         let cur_cx = sift_host_current_mcxt();
         let mut wcx = ptr::null_mut();
@@ -456,7 +447,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 (ptr::null_mut(), 0)
             };
             let mut item_st = sift_f2a_handoff_writer_init(
-                hw.as_mut_ptr().cast::<c_void>(),
+                hw.as_mut_ptr().cast(),
                 slot_shm,
                 slot_cap,
                 fs,
@@ -465,8 +456,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 err,
             );
             if item_st.is_ok() {
-                let mut wr =
-                    crate::f2::cube::writer_with_append(hw_cb, hw.as_mut_ptr().cast::<c_void>(), 0);
+                let mut wr = crate::f2::cube::writer_with_append(hw_cb, hw.as_mut_ptr().cast(), 0);
                 if !is_key_item {
                     item_st = merge_members(jr, pr, idx - pr.nitems, &mut wr, shard_lim, pb, err);
                 } else {
@@ -510,8 +500,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 }
                 if item_st.is_ok() {
                     let mut hlen = SiftHandoffLenC::default();
-                    item_st =
-                        sift_f2a_handoff_finish(hw.as_mut_ptr().cast::<c_void>(), &mut hlen, err);
+                    item_st = sift_f2a_handoff_finish(hw.as_mut_ptr().cast(), &mut hlen, err);
                     if item_st.is_ok() {
                         if slot >= 0 && hlen.shm_len == 0 {
                             sift_f2a_par_plan_slot_release(plan, slot);
@@ -525,7 +514,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
             }
             if !item_st.is_ok() {
                 sift_emit_stream_abort(st_ptr);
-                sift_f2a_handoff_writer_abort(hw.as_mut_ptr().cast::<c_void>());
+                sift_f2a_handoff_writer_abort(hw.as_mut_ptr().cast());
                 if slot >= 0 {
                     sift_f2a_par_plan_slot_release(plan, slot);
                 }

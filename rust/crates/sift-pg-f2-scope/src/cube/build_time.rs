@@ -128,31 +128,21 @@ unsafe fn save_time(
                 let j = i - mn;
                 cell.day = (*(*days).e.add(j as usize)).day_id;
                 cell.month = scope_month_of(sift_scope_day_start(cell.day));
-                status = sift_rs_f2a_sday_write_cube(
-                    days,
-                    j,
-                    ptr::from_mut(&mut buf).cast::<c_void>(),
-                    err,
-                );
+                status = sift_rs_f2a_sday_write_cube(days, j, ptr::from_mut(&mut buf).cast(), err);
             } else {
                 let me = &*(*months).e.add(i as usize);
                 cell.month = me.month_id;
-                status = sift_rs_f2a_scube_write(
-                    ptr::from_mut(&mut buf).cast::<c_void>(),
-                    &me.cube,
-                    err,
-                );
+                status = sift_rs_f2a_scube_write(ptr::from_mut(&mut buf).cast(), &me.cube, err);
             }
             if !status.is_ok() {
                 break;
             }
             cell.len = buf.len as u32;
-            status =
-                sift_f2a_scpool_append(cubes, buf.data.cast::<c_void>(), u64::from(cell.len), err);
+            status = sift_f2a_scpool_append(cubes, buf.data.cast(), u64::from(cell.len), err);
             if !status.is_ok() {
                 break;
             }
-            status = sift_f2a_scsort_put(order, ptr::from_ref(&cell).cast::<c_void>(), err);
+            status = sift_f2a_scsort_put(order, ptr::from_ref(&cell).cast(), err);
             if !status.is_ok() {
                 break;
             }
@@ -238,13 +228,13 @@ unsafe fn write_cube(
 ) -> SiftStatus {
     unsafe {
         let mut buf = crate::f2::cube::stringinfo_new(1024);
-        let st = sift_rs_f2a_scube_write(ptr::from_mut(&mut buf).cast::<c_void>(), cube, err);
+        let st = sift_rs_f2a_scube_write(ptr::from_mut(&mut buf).cast(), cube, err);
         if !st.is_ok() {
             pfree(buf.data);
             return st;
         }
         let len = buf.len as u32;
-        let st = sift_f2a_scope_write(out, buf.data.cast::<c_void>(), u64::from(len), err);
+        let st = sift_f2a_scope_write(out, buf.data.cast(), u64::from(len), err);
         pfree(buf.data);
         crate::try_status!(st);
         *len_out = len;
@@ -287,7 +277,7 @@ unsafe fn end_year(out: &mut TimeOutput, excl: bool, err: *mut SiftErrBuf) -> Si
                 };
                 status = sift_f2a_scpool_append(
                     pool.cast(),
-                    ptr::from_ref(&cell).cast::<c_void>(),
+                    ptr::from_ref(&cell).cast(),
                     size_of::<SiftScopeYearCellC>() as u64,
                     err,
                 );
@@ -357,13 +347,13 @@ unsafe fn end_month(
                 };
                 crate::try_status!(sift_f2a_scpool_append(
                     out.st.excl_month_pool,
-                    ptr::from_ref(&cell).cast::<c_void>(),
+                    ptr::from_ref(&cell).cast(),
                     size_of::<SiftScopeExclMonthCellC>() as u64,
                     err,
                 ));
                 *out.st.nexcl_months += 1;
             } else {
-                let block_wr_ptr = out.block_wr.as_mut_ptr().cast::<c_void>();
+                let block_wr_ptr = out.block_wr.as_mut_ptr().cast::<u8>();
                 let cube_off = sift_f2a_write_len(block_wr_ptr.cast()) as u32;
                 let mut cube_len = 0u32;
                 crate::try_status!(write_cube(block_wr_ptr.cast(), cube, &mut cube_len, err));
@@ -374,7 +364,7 @@ unsafe fn end_month(
                 };
                 crate::try_status!(sift_f2a_scpool_append(
                     out.directory,
-                    ptr::from_ref(&cell).cast::<c_void>(),
+                    ptr::from_ref(&cell).cast(),
                     size_of::<SiftScopeMonthCellC>() as u64,
                     err,
                 ));
@@ -405,7 +395,7 @@ unsafe fn end_month(
             };
             crate::try_status!(sift_f2a_scpool_append(
                 pool.cast(),
-                ptr::from_ref(&entry).cast::<c_void>(),
+                ptr::from_ref(&entry).cast(),
                 size_of::<SiftScopeDayBlockEntryC>() as u64,
                 err,
             ));
@@ -517,7 +507,7 @@ unsafe fn merge_time(
                     ptr::from_ref(order),
                     pos,
                     csz,
-                    ptr::from_mut(&mut cell).cast::<c_void>(),
+                    ptr::from_mut(&mut cell).cast(),
                     err,
                 );
                 if !status.is_ok() || cell.month != month || cell.excl != excl {
@@ -587,7 +577,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
         sift_f2a_scpool_attach_budget(blk_pool, pool_budget);
         crate::try_status!(sift_f2a_scpool_seal(cubes_pool, err));
         let (kr, recr) = (&mut *k, &mut *rec);
-        let block_wr_ptr = out.block_wr.as_mut_ptr().cast::<c_void>();
+        let block_wr_ptr = out.block_wr.as_mut_ptr().cast::<u8>();
         crate::try_status!(write_cube(
             block_wr_ptr.cast(),
             &kr.l2_all,
@@ -620,7 +610,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
         if !recr.excl.is_null() {
             crate::try_status!(sift_f2a_scpool_append(
                 out.st.excl_key_pool,
-                ptr::from_ref(&out.excl).cast::<c_void>(),
+                ptr::from_ref(&out.excl).cast(),
                 size_of::<SiftScopeExclKeyC>() as u64,
                 err,
             ));

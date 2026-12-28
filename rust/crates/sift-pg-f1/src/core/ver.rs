@@ -1,16 +1,17 @@
 use crate::table::host_helpers::si_append;
-use core::ffi::c_void;
 use core::slice;
 use sift_f1_store::ver_xstamp::{cver_decode, cver_encode};
-pub unsafe extern "C" fn sift_cver_encode(v: *const u32, n: u32, out: *mut c_void) {
-    unsafe {
-        if v.is_null() || out.is_null() || n == 0 {
-            return;
-        }
-        let vals = slice::from_raw_parts(v, n as usize);
-        let buf = cver_encode(vals);
-        let _ = si_append(out, &buf);
+pub unsafe extern "C" fn sift_cver_encode(
+    v: *const u32,
+    n: u32,
+    out: *mut sift_abi::ffi::CStringInfoData,
+) {
+    if v.is_null() || out.is_null() || n == 0 {
+        return;
     }
+    let vals = unsafe { slice::from_raw_parts(v, n as usize) };
+    let buf = cver_encode(vals);
+    let _ = unsafe { si_append(out.cast(), &buf) };
 }
 pub unsafe extern "C" fn sift_cver_decode(p: *const u8, len: usize, n: u32, out: *mut u32) -> bool {
     if p.is_null() || out.is_null() || len < 5 || n == 0 {

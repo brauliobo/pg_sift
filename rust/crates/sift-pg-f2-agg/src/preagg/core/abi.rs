@@ -13,13 +13,11 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
 pub use sift_pg_agg_exec::shared::f2::preagg::CSiftAggPgItem;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::meta::SiftPreaggFamilyMeta;
-pub use sift_pg_f2_storage::consts::SIFT_COV_CORRECT;
-pub use sift_pg_f2_storage::consts::SIFT_PREAGG_GLOBAL;
 pub use sift_pg_f2_storage::consts::{
-    SIFT_DERIVED_GLOBAL_GEN, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_READY,
+    SIFT_COV_CORRECT, SIFT_DERIVED_GLOBAL_GEN, SIFT_DERIVED_GRANULE_LINKS,
+    SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_READY,
+    SIFT_PREAGG_GLOBAL, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
 };
-pub use sift_pg_f2_storage::consts::{SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_PART_PARTIALS};
-pub use sift_pg_f2_storage::consts::{SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART};
 pub use sift_pg_f2_storage::manifest::common::CSiftPartTailView;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 pub use sift_pg_f2_storage::storage::abi::consts::{
@@ -61,17 +59,18 @@ pub const SIFT_PREAGG_UNIT_NONE: u32 = 0;
 pub use sift_pg_f2_storage::consts::SIFT_PREAGG_UNIT_WHOLE_PART;
 pub const SIFT_PREAGG_UNIT_PER_GRANULE: u32 = 2;
 pub use sift_pg_base::abi::consts::SIFT_PART_ID_ANY;
-pub use sift_pg_f2_storage::consts::SEC_DELVEC;
-pub use sift_pg_f2_storage::consts::SIFT_PREAGG_UNIT_SINGLE_GRAN;
-pub use sift_pg_f2_storage::consts::SIFT_VIS_PART_SETTLED_DV;
-pub use sift_pg_f2_storage::consts::{SIFT_COV_DIRECT, SIFT_COV_REFOLD};
+pub use sift_pg_f2_storage::consts::{
+    SEC_DELVEC, SIFT_COV_DIRECT, SIFT_COV_REFOLD, SIFT_PREAGG_UNIT_SINGLE_GRAN,
+    SIFT_VIS_PART_SETTLED_DV,
+};
 pub use sift_pg_f2_storage::storage::abi::consts::{
     SEC_PREAGG, SEC_PREAGG_ROLLUP, SEC_VARIANT_EXC,
 };
 pub const SPV_LIVE_DV: u32 = 3;
-pub use crate::consts::SIFT_AGG_JOINED_DIM;
-pub use crate::consts::{SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT};
-pub use crate::consts::{SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH};
+pub use crate::consts::{
+    SIFT_AGG_JOINED_DIM, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT, SIFT_DATEBIN_DAY,
+    SIFT_DATEBIN_MONTH,
+};
 pub use sift_pg_agg_exec::abi::par::SIFT_AGG_BQ_RELID;
 pub use sift_pg_base::abi::consts::{
     SIFT_AGG_JB_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JMEMBER_VATT, SIFT_AGG_JTEXT_VATT,
@@ -197,7 +196,7 @@ pub struct CSiftAggPreagg {
     pub gcx: *mut sift_abi::HostMemCtx,
     pub pb: CPartBind,
     pub pb_alt: CPartBind,
-    pub base: *mut c_void,
+    pub base: *mut u8,
     pub stored: CSiftPreaggStored,
     pub month_stored: CSiftPreaggStored,
     pub month_stored_tried: bool,
@@ -248,7 +247,7 @@ pub struct CSiftPreaggIndexSpec {
     pub plan: CSiftPreaggPlan,
     pub group_leaf: c_int,
     pub _pad1: [u8; 20],
-    pub input_leaves: *mut c_void,
+    pub input_leaves: *mut sift_abi::PgBitmapset,
     pub _pad2: [u8; 8],
     pub att_bloom: u64,
     pub _pad3: [u8; 104],
@@ -339,7 +338,7 @@ pub struct CSiftPreaggCovReq {
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggProjHost {
-    pub derived: *mut c_void,
+    pub derived: *mut sift_abi::HostRel,
     pub preagg_inputs: u64,
     pub filter: *const c_void,
     pub live: bool,
@@ -348,7 +347,7 @@ pub struct CSiftAggProjHost {
     pub store: *mut sift_pg_table::types::CSiftF2Store,
     pub heap: *mut sift_abi::HostRel,
     pub snap: *mut sift_abi::HostSnap,
-    pub keys: *mut c_void,
+    pub keys: *mut sift_abi::handles::ScanKeyData,
     pub nkeys: c_int,
     pub _pad1: u32,
     pub preds: *const c_void,
@@ -425,7 +424,7 @@ pub struct CSiftPreaggGran {
     pub cells: *mut c_void,
     pub rel: *mut sift_abi::HostRel,
     pub pp: *const c_void,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub dist: [usize; 3],
     pub span: *mut c_void,
     pub borrowed: bool,
@@ -438,9 +437,9 @@ pub struct CSiftPreaggGran {
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftDerivedPredicate {
     pub _pad0: [u8; 8],
-    pub context: *mut c_void,
-    pub qual: *mut c_void,
-    pub slot: *mut c_void,
+    pub context: *mut sift_abi::PgExprContext,
+    pub qual: *mut sift_abi::handles::ExprState,
+    pub slot: *mut sift_abi::HostSlot,
     pub attrs: *mut sift_abi::PgBitmapset,
 }
 #[derive(Copy, Clone, Debug, Default)]

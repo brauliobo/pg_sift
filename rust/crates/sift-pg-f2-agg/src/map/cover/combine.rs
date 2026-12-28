@@ -45,14 +45,17 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{
 const MAP_RANGE_MD_TREE: usize = MAP_RANGE_MD_BOUNDARY * 2;
 use sift_pg_f2_storage::consts::SLUG_COST_EXCEEDS;
 #[inline]
-pub(super) unsafe fn sift_preagg_stored_scan(stored: *mut c_void) {
+pub(super) unsafe fn sift_preagg_stored_scan(stored: *mut sift_abi::handles::SiftPreaggStored) {
     unsafe { crate::preagg::core::source_live::sift_preagg_stored_scan(stored.cast()) };
 }
 #[inline]
 pub(crate) const fn zone_has_int_range(z: &SiftZone) -> bool {
     (z.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0
 }
-pub(super) unsafe fn stored_is_month_for_leaf_rs(stored: *const c_void, date_leaf: c_int) -> bool {
+pub(super) unsafe fn stored_is_month_for_leaf_rs(
+    stored: *const CMapPreaggStored,
+    date_leaf: c_int,
+) -> bool {
     if stored.is_null() {
         return false;
     }
@@ -62,7 +65,10 @@ pub(super) unsafe fn stored_is_month_for_leaf_rs(stored: *const c_void, date_lea
             && sift_agg_preagg_cube_is_month_for_leaf(&st.plan_layout.cube[0], date_leaf)
     }
 }
-pub(super) unsafe fn stored_is_day_for_leaf_rs(stored: *const c_void, date_leaf: c_int) -> bool {
+pub(super) unsafe fn stored_is_day_for_leaf_rs(
+    stored: *const CMapPreaggStored,
+    date_leaf: c_int,
+) -> bool {
     if stored.is_null() {
         return false;
     }
@@ -209,9 +215,9 @@ unsafe fn lazy_open_stored_rs(
         }
         let u = &*m.u;
         let opened = sift_pg_map_stored_open(
-            st,
+            st.cast(),
             u.vet_heap.cast(),
-            u.host,
+            u.host.cast(),
             cand.oid,
             (*m.spec).fact_quals,
             (*u.x).elem.group_leaf,
@@ -222,9 +228,9 @@ unsafe fn lazy_open_stored_rs(
             return ptr::null_mut();
         }
         *idx_out = sift_pg_map_list_len(m.stored.cast());
-        m.stored = sift_pg_map_list_append(m.stored.cast(), st, err).cast();
+        m.stored = sift_pg_map_list_append(m.stored.cast(), st.cast(), err).cast();
         return_on_error!(err, ptr::null_mut());
-        st
+        st.cast()
     }
 }
 pub(super) unsafe fn fold_raw_span_rs(
@@ -324,10 +330,10 @@ pub(super) unsafe fn open_month_day_recs_rs(
             if (*st.cast::<CMapPreaggStored>()).rejected {
                 continue;
             }
-            if ms.is_null() && stored_is_month_for_leaf_rs(st, date_leaf) {
+            if ms.is_null() && stored_is_month_for_leaf_rs(st.cast(), date_leaf) {
                 ms = st;
                 mi = cur;
-            } else if ds.is_null() && stored_is_day_for_leaf_rs(st, date_leaf) {
+            } else if ds.is_null() && stored_is_day_for_leaf_rs(st.cast(), date_leaf) {
                 ds = st;
                 di = cur;
             }
@@ -588,7 +594,7 @@ unsafe fn try_combine_range_month_day_rs(
         let _ = map_apply_bound_rs(m, o, &mut saved[0], err);
         return_on_error!(err, false);
         if !saved[0].pb.stored.is_null() {
-            sift_preagg_stored_scan(saved[0].pb.stored);
+            sift_preagg_stored_scan(saved[0].pb.stored.cast());
         }
         if raw_day {
             (*(*mr.u).pipe).dim[mr.range_dim as usize] = ptr::addr_of!(sub_day).cast();
@@ -599,7 +605,7 @@ unsafe fn try_combine_range_month_day_rs(
             let _ = map_apply_bound_rs(m, o, &mut saved[1], err);
             return_on_error!(err, false);
             if !saved[1].pb.stored.is_null() {
-                sift_preagg_stored_scan(saved[1].pb.stored);
+                sift_preagg_stored_scan(saved[1].pb.stored.cast());
             }
         }
         sift_pg_map_note_elem_hit(

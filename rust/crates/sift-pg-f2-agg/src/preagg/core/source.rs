@@ -7,10 +7,10 @@ use super::abi::{
     SIFT_PREAGG_UNIT_PER_GRANULE, SIFT_PREAGG_UNIT_SINGLE_GRAN, SIFT_PREAGG_UNIT_WHOLE_PART,
 };
 use super::host::{
-    SiftPgPpDerivedOpArgs, has_err, pg_alloc_cur, pg_env, pg_list_append_oid, pg_list_append_ptr,
-    pg_list_free, pg_list_len, pg_list_nth_oid, pg_pred_implied, pg_rel_info, rel_base_ok,
-    run_pg_ret, sift_derived_kind, sift_host_current_mcxt, sift_index_quarantined,
-    sift_pg_pp_derived_op, sift_pg_pp_rel_op, sift_preagg_stored_oid_allowed, store_open_inner,
+    has_err, pg_alloc_cur, pg_env, pg_list_append_oid, pg_list_append_ptr, pg_list_free,
+    pg_list_len, pg_list_nth_oid, pg_pred_implied, pg_rel_info, rel_base_ok, run_pg_ret,
+    sift_derived_kind, sift_host_current_mcxt, sift_index_quarantined, sift_pg_pp_derived_op,
+    sift_pg_pp_rel_op, sift_preagg_stored_oid_allowed, store_open_inner,
 };
 use crate::common::host_free_ptr;
 use crate::preagg::elem_month::CSiftF2GranOffer;
@@ -195,7 +195,7 @@ pub unsafe fn sift_preagg_bind_save_layout(
 }
 pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
     heap: *mut HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
     plan_p: *mut *const CSiftPlanSnapshot,
     att_bloom: u64,
@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
                 } else {
                     ptr::null_mut()
                 },
-                base.cast(),
+                base,
                 snap,
                 ptr::null_mut(),
                 att_bloom,
@@ -268,7 +268,7 @@ pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
             CSiftPreaggVisibleParts {
                 clean,
                 cd_bloom,
-                nclean: nkept as i32,
+                nclean: nkept as c_int,
                 nparts: parts.n,
             }
         })
@@ -297,7 +297,7 @@ pub(crate) unsafe fn stored_candidates_inner(
                 pg_list_free(indexes.cast());
                 return ptr::null_mut();
             }
-            let allowed = sift_preagg_stored_oid_allowed(oid, veto);
+            let allowed = sift_preagg_stored_oid_allowed(oid, veto.cast());
             if relam == am && allowed {
                 out = pg_list_append_oid(out, oid, &mut *err);
                 if has_err(err) {
@@ -313,17 +313,17 @@ pub(crate) unsafe fn stored_candidates_inner(
 pub unsafe extern "C" fn sift_preagg_stored_candidates(
     heap: *mut HostRel,
     preferred: u32,
-    veto: *const c_void,
-) -> *mut c_void {
+    veto: *const sift_abi::PgList,
+) -> *mut sift_abi::PgList {
     unsafe {
         run_pg_ret(ptr::null_mut(), ptr::null_mut(), |eb| {
-            stored_candidates_inner(heap, preferred, veto, eb)
+            stored_candidates_inner(heap, preferred, veto.cast(), eb).cast()
         })
     }
 }
 pub(crate) struct StoredCanOpenInnerArgs {
     pub(crate) heap: *mut HostRel,
-    pub(crate) base: *mut c_void,
+    pub(crate) base: *mut u8,
     pub(crate) derived: *mut c_void,
     pub(crate) fact_quals: *const c_void,
     pub(crate) group_leaf: c_int,
@@ -350,7 +350,7 @@ pub(crate) unsafe fn stored_can_open_inner(
         if !di.indisvalid
             || sift_derived_kind(di.am) != SIFT_AM_PREAGG as u32
             || quar
-            || !pg_pred_implied(di.indpred, fact_quals.cast_mut(), false, &mut *err)
+            || !pg_pred_implied(di.indpred, fact_quals.cast_mut().cast(), false, &mut *err)
             || has_err(err)
         {
             if quar && !has_err(err) {
@@ -359,17 +359,17 @@ pub(crate) unsafe fn stored_can_open_inner(
             return false;
         }
         let mut b = CSiftDerivedBase::default();
-        if rel_base_ok(heap, base, err) {
+        if rel_base_ok(heap, base.cast(), err) {
             let st = store_open_inner(base.cast(), &mut *err);
             return_on_error!(err, false);
             sift_pg_pp_derived_op(
                 0,
                 heap,
                 derived.cast(),
-                base,
+                base.cast(),
                 st,
                 &mut b,
-                SiftPgPpDerivedOpArgs {
+                crate::preagg::core::host::SiftPgPpDerivedOpArgs {
                     spec_out: ptr::null_mut(),
                     hdr_out: ptr::null_mut(),
                     oid_out: ptr::null_mut(),
@@ -388,7 +388,7 @@ pub(crate) unsafe fn stored_can_open_inner(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 &mut b,
-                SiftPgPpDerivedOpArgs {
+                crate::preagg::core::host::SiftPgPpDerivedOpArgs {
                     spec_out: &mut sp,
                     hdr_out: ptr::null_mut(),
                     oid_out: ptr::null_mut(),
@@ -409,9 +409,9 @@ pub(crate) unsafe fn stored_can_open_inner(
 }
 pub unsafe extern "C" fn sift_preagg_stored_can_open(
     heap: *mut HostRel,
-    base: *mut c_void,
-    derived: *mut c_void,
-    fact_quals: *const c_void,
+    base: *mut sift_abi::HostRel,
+    derived: *mut sift_abi::HostRel,
+    fact_quals: *const sift_abi::PgList,
     group_leaf: c_int,
     binding: *mut CSiftDerivedBase,
     spec: *mut *const CSiftPreaggIndexSpec,
@@ -420,9 +420,9 @@ pub unsafe extern "C" fn sift_preagg_stored_can_open(
         run_pg_ret(ptr::null_mut(), false, |eb| {
             stored_can_open_inner(StoredCanOpenInnerArgs {
                 heap,
-                base,
-                derived,
-                fact_quals,
+                base: base.cast(),
+                derived: derived.cast(),
+                fact_quals: fact_quals.cast(),
                 group_leaf,
                 binding_out: binding,
                 spec_out: spec,
@@ -434,7 +434,7 @@ pub unsafe extern "C" fn sift_preagg_stored_can_open(
 pub(crate) unsafe fn stored_open_inner(
     stored: *mut CSiftPreaggStored,
     heap: *mut HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     indexoid: u32,
     fact_quals: *const c_void,
     group_leaf: c_int,
@@ -456,7 +456,7 @@ pub(crate) unsafe fn stored_open_inner(
         let (mut binding, mut spec) = (CSiftDerivedBase::default(), ptr::null());
         if !stored_can_open_inner(StoredCanOpenInnerArgs {
             heap,
-            base,
+            base: base.cast(),
             derived,
             fact_quals,
             group_leaf,
@@ -485,7 +485,7 @@ pub(crate) unsafe fn stored_open_inner(
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            SiftPgPpDerivedOpArgs {
+            crate::preagg::core::host::SiftPgPpDerivedOpArgs {
                 spec_out: ptr::null_mut(),
                 hdr_out: ptr::null_mut(),
                 oid_out: ptr::null_mut(),
@@ -541,25 +541,33 @@ pub(crate) unsafe fn stored_open_inner(
 pub unsafe extern "C" fn sift_preagg_stored_open(
     stored: *mut CSiftPreaggStored,
     heap: *mut HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     indexoid: u32,
-    fact_quals: *const c_void,
+    fact_quals: *const sift_abi::PgList,
     group_leaf: c_int,
 ) -> bool {
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |eb| {
-            stored_open_inner(stored, heap, base, indexoid, fact_quals, group_leaf, eb)
+            stored_open_inner(
+                stored,
+                heap,
+                base,
+                indexoid,
+                fact_quals.cast(),
+                group_leaf,
+                eb,
+            )
         })
     }
 }
 pub unsafe extern "C" fn sift_preagg_stored_open_shared(
     heap: *mut HostRel,
-    base: *mut c_void,
-    fact_quals: *const c_void,
+    base: *mut sift_abi::HostRel,
+    fact_quals: *const sift_abi::PgList,
     group_leaf: c_int,
-    vetos: *const *const c_void,
+    vetos: *const *const sift_abi::PgList,
     nvetos: c_int,
-) -> *mut c_void {
+) -> *mut sift_abi::PgList {
     if group_leaf < 0 {
         return ptr::null_mut();
     }
@@ -576,16 +584,23 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
                     if allowed {
                         break;
                     }
-                    allowed = sift_preagg_stored_oid_allowed(oid, *vetos.add(i));
+                    allowed = sift_preagg_stored_oid_allowed(oid, (*vetos.add(i)).cast());
                 }
                 if allowed {
                     let stored = pg_alloc_cur(size_of::<CSiftPreaggStored>(), true)
                         .cast::<CSiftPreaggStored>();
-                    let ok =
-                        stored_open_inner(stored, heap, base, oid, fact_quals, group_leaf, err);
+                    let ok = stored_open_inner(
+                        stored,
+                        heap,
+                        base,
+                        oid,
+                        fact_quals.cast(),
+                        group_leaf,
+                        err,
+                    );
                     if has_err(err) {
                         let mut ce = SiftErrBuf::default();
-                        stored_close_list_inner(out, &mut ce);
+                        stored_close_list_inner(out.cast(), &mut ce);
                         return ptr::null_mut();
                     }
                     if ok {
@@ -593,7 +608,7 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
                         if has_err(err) {
                             let mut ce = SiftErrBuf::default();
                             stored_close_inner(stored, &mut ce);
-                            stored_close_list_inner(out, &mut ce);
+                            stored_close_list_inner(out.cast(), &mut ce);
                             return ptr::null_mut();
                         }
                     } else {
@@ -602,7 +617,7 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
                 }
             }
             pg_list_free(oids.cast());
-            out
+            out.cast()
         })
     }
 }

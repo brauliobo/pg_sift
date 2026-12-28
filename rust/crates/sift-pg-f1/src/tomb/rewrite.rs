@@ -2,13 +2,12 @@
 use crate::store::host::StoreGate;
 use crate::store::host::{InspectLimits, StoreCallback, StoreWal};
 use crate::tomb::ops::prelude::*;
-use crate::tomb::ops::read_tomb_head;
 use crate::tomb::ops::{
     CSiftTombAppend, SIFT_F2_FMT_2_4, SIFT_FORMAT_MINOR_PJDIR_CRC, SIFT_TOMB_DIR_LANE,
     SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE, SIFT_TOMB_JOURNAL_FIRST, SIFT_TOMB_MAGIC,
     SIFT_TOMB_PAGE_INIT, TombSwap, jdir_put_summary_rs, jdir_validate_buf_rs, jpages_store_rs,
-    pjdir_query, store_meta_minor_rs, store_meta_upgrade_minor_rs, tomb_corrupt_rs, tomb_ents_ptr,
-    tomb_hdr_ptr, tomb_jdir_init_page_rs, tomb_page_ptr,
+    pjdir_query, read_tomb_head, store_meta_minor_rs, store_meta_upgrade_minor_rs, tomb_corrupt_rs,
+    tomb_ents_ptr, tomb_hdr_ptr, tomb_jdir_init_page_rs, tomb_page_ptr,
 };
 use sift_pg_base::pg_leaf;
 fn read_jdir_locked(
@@ -170,7 +169,7 @@ pub(crate) fn tomb_lock_seg_rs(
             unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
             return st;
         }
-        let ep = sift_tomb_find_seg(*dir);
+        let ep = sift_tomb_find_seg((*dir).cast());
         if ep.is_null() {
             unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
             return tomb_corrupt_rs(rel, "There is no tombstone segment.", err);
@@ -391,7 +390,7 @@ pub(crate) unsafe fn f1tw_rewrite_keep_rs(
     out_keep: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(StoreCallback; n0: 8, n1: nrec, p0: keep as *mut c_void, p1: keep_dv.map_or(ptr::null_mut(), |f| f as *mut c_void), p2: ent, p3: arg);
+    let mut a = pg_leaf!(StoreCallback; n0: 8, n1: nrec, p0: keep as *mut u8, p1: keep_dv.map_or(ptr::null_mut(), |f| f as *mut u8), p2: ent, p3: arg);
     let st = unsafe { a.call(err) };
     if st.is_ok() {
         *out_keep = a.b0;
@@ -628,8 +627,8 @@ pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
     SiftStatus::Ok
 }
 pub(crate) unsafe extern "C" fn swap_tomb_cb(
-    _m: *mut c_void,
-    d: *mut c_void,
+    _m: *mut sift_abi::handles::SiftMetaPageData,
+    d: *mut sift_abi::handles::SiftDirectoryData,
     _x: *mut c_void,
     a: *mut c_void,
 ) {

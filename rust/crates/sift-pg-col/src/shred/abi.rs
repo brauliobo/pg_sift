@@ -233,7 +233,7 @@ pub const fn is_textual(ty: c_int) -> bool {
 }
 
 #[inline]
-pub fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
+pub fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     // SAFETY: `sift_host_alloc` catches host OOM/errors in `eb`.
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
@@ -247,7 +247,7 @@ pub fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut c_
 }
 
 #[inline]
-pub fn regrow(sh: &CSiftShred, p: *mut c_void, size: usize) -> Result<*mut c_void, SiftError> {
+pub fn regrow(sh: &CSiftShred, p: *mut u8, size: usize) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     // SAFETY: either reallocates `p` or allocates in `sh.mcxt` with host error capture.
     let q = unsafe {
@@ -563,12 +563,12 @@ fn pay_limit_err() -> SiftError {
 
 fn pay_grow(
     sh: &CSiftShred,
-    p: *mut c_void,
+    p: *mut u8,
     cap: &mut u32,
     min: usize,
     need: usize,
     width: usize,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut u8, SiftError> {
     let limit = PG_MAX_ALLOC_SIZE / width;
     if need > limit {
         return Err(pay_limit_err());

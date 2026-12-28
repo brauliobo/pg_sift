@@ -382,7 +382,7 @@ unsafe fn old_member_owned(
             let mut homes = [0i64; 4];
             let (mut nh, mut kind) = (0u32, 0u32);
             crate::check_status(sift_rs_f2a_scope_ent_route(
-                old.cast::<c_void>(),
+                old.cast(),
                 member,
                 homes.as_mut_ptr(),
                 4,

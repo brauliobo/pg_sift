@@ -8,14 +8,18 @@ use crate::f2::storage::l0::ops::xlog::{sift_r3_l0_xlog_desc, sift_r3_l0_xlog_re
 use crate::f2::storage::l0::ops::{CL0PageIO, CL0ScanVisitor};
 use crate::f2::storage::l0::uniq::CL0HeapRef;
 use core::ffi::{c_char, c_void};
+use sift_abi::handles::*;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
-pub unsafe extern "C" fn sift_l0_xlog_redo(r: *mut c_void) {
-    unsafe { pg_global::result(|| sift_r3_l0_xlog_redo(r)) };
+pub unsafe extern "C" fn sift_l0_xlog_redo(r: *mut XLogReaderState) {
+    unsafe { pg_global::result(|| sift_r3_l0_xlog_redo(r.cast())) };
 }
-pub unsafe extern "C" fn sift_l0_xlog_desc(buf: *mut c_void, r: *mut c_void) {
-    unsafe { pg_global::result(|| sift_r3_l0_xlog_desc(buf, r)) };
+pub unsafe extern "C" fn sift_l0_xlog_desc(
+    buf: *mut sift_abi::ffi::CStringInfoData,
+    r: *mut XLogReaderState,
+) {
+    unsafe { pg_global::result(|| sift_r3_l0_xlog_desc(buf.cast(), r.cast())) };
 }
 pub unsafe fn sift_l0_slab_flush_at(
     rel: *mut sift_abi::HostRel,

@@ -117,7 +117,7 @@ pub struct CEvalLeaf {
     pub terms: *mut *mut CLeafTerm,
     pub nuniq: c_int,
     pub uniq: *mut *mut CLeafTerm,
-    pub mtab: *mut c_void,
+    pub(crate) mtab: *mut crate::dispatch::eval::RsWbufMtab,
 }
 
 #[repr(C)]
@@ -306,8 +306,8 @@ pub struct CIterCurs {
 
 #[derive(Copy, Clone, Debug)]
 pub struct CSegCurs {
-    pub posting: *mut c_void,
-    pub ops: *mut c_void,
+    pub posting: *mut sift_abi::PgList,
+    pub ops: *mut sift_abi::PgList,
     pub leafpc: *mut *mut *mut c_void,
     pub leafor: *mut *mut c_void,
 }

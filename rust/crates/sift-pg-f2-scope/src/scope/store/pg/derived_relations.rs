@@ -11,9 +11,8 @@ use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
-use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_pg_derived_ledger_write_below<L>(
-    ix: *mut c_void,
+    ix: *mut sift_abi::HostRel,
     nx: *mut L,
     prev: *const L,
     guard: *mut sift_abi::HostBuildGuard,
@@ -33,9 +32,9 @@ pub(crate) unsafe fn sift_pg_derived_ledger_write_below<L>(
     }
 }
 pub(crate) unsafe fn sift_pg_w6a_derived_identity(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
-    summary: *mut c_void,
+    summary: *mut sift_abi::HostRel,
     out: *mut CDerivedLinkHeader,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -61,15 +60,15 @@ pub(crate) unsafe fn sift_pg_w6a_derived_scope_root(
     }
 }
 pub(crate) unsafe fn sift_pg_w6a_derived_note_unusable(
-    summary: *mut c_void,
-    base_rel: *mut c_void,
+    summary: *mut sift_abi::HostRel,
+    base_rel: *mut sift_abi::HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
     hdr: *const CDerivedLinkHeader,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            let mut base: crate::scope::store::abi::CDerivedBase = FromZeros::new_zeroed();
+            let mut base: crate::scope::store::abi::CDerivedBase = core::mem::zeroed();
             base.rel = base_rel.cast();
             base.store = store.cast();
             crate::f2::preagg::derived_maint_api::inspect::sift_derived_note_unusable(
@@ -82,7 +81,7 @@ pub(crate) unsafe fn sift_pg_w6a_derived_note_unusable(
     }
 }
 pub(crate) unsafe fn sift_pg_w6a_derived_ledger_read(
-    summary: *mut c_void,
+    summary: *mut sift_abi::HostRel,
     cm: *const SiftColMetaPageData,
     ledger: *mut CDerivedLedger,
     read_all: bool,
@@ -217,7 +216,7 @@ pub(crate) unsafe fn sift_pg_w6a_scope_take(
             i64::from(ord),
             rel.cast(),
             snap,
-            stamps,
+            stamps.cast(),
             &raw mut a_i1,
             err,
         )
@@ -365,10 +364,10 @@ pub(crate) unsafe fn sift_pg_w5b_rel_index(
         })
     }
 }
-pub(crate) struct SiftPgW5bHopIndexArgs<'a2, 'a3, 'a4> {
-    pub(crate) b_out: &'a2 mut i16,
-    pub(crate) btree_out: &'a3 mut u32,
-    pub(crate) err: &'a4 mut SiftErrBuf,
+pub(crate) struct SiftPgW5bHopIndexArgs<'a0, 'a1, 'a2> {
+    pub(crate) b_out: &'a0 mut i16,
+    pub(crate) btree_out: &'a1 mut u32,
+    pub(crate) err: &'a2 mut SiftErrBuf,
 }
 pub(crate) unsafe fn sift_pg_w5b_hop_index(
     heap: *mut HostRel,
@@ -407,10 +406,10 @@ pub(crate) unsafe fn sift_pg_list_append_int(
 }
 pub(crate) unsafe fn sift_pg_list_append_ptr(
     list: *mut *mut sift_abi::PgList,
-    ptr: *mut c_void,
+    ptr: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { storage::sift_f2s_pg_lappend(list.cast(), ptr, err) }
+    unsafe { storage::sift_f2s_pg_lappend(list.cast(), ptr.cast(), err) }
 }
 pub(crate) unsafe fn sift_pg_split_ident(
     val: *const c_char,
@@ -429,7 +428,7 @@ pub(crate) unsafe fn sift_pg_split_ident(
             &raw mut a_u1,
             err,
         );
-        *out = a_p1;
+        *out = a_p1.cast();
         *ok_out = a_u1 != 0;
         st
     }
@@ -521,7 +520,7 @@ pub(crate) unsafe fn sift_pg_w5b_plan_get(
     unsafe {
         host_try_copy(err, || {
             *out = if hydrated {
-                crate::host::sift_plan_hydrated_get(rel, cx)
+                crate::host::sift_plan_hydrated_get(rel, cx).cast()
             } else {
                 crate::host::sift_plan_cache_get(rel, cx).cast()
             };
@@ -529,7 +528,7 @@ pub(crate) unsafe fn sift_pg_w5b_plan_get(
     }
 }
 pub(crate) unsafe fn sift_pg_plan_ensure_inputs<T>(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     plan_io: *mut *const T,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -553,7 +552,7 @@ pub(crate) unsafe fn sift_pg_w6a_plan_ensure_hydrated(
     }
 }
 pub(crate) unsafe fn sift_pg_w6a_plan_has_l0(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     plan_io: *mut *const CPlanSnapshot,
     has_l0_out: &mut bool,
     err: &mut SiftErrBuf,
@@ -566,7 +565,7 @@ pub(crate) unsafe fn sift_pg_w6a_plan_has_l0(
     }
 }
 pub(crate) struct SiftPgW4PlanMapPutArgs<'a0> {
-    pub(crate) plan: *const c_void,
+    pub(crate) plan: *const sift_abi::handles::Plan,
     pub(crate) ord: i32,
     pub(crate) meta_gen: u64,
     pub(crate) hash: u32,
@@ -633,7 +632,7 @@ pub(crate) unsafe fn sift_pg_leaf_store_kind(
     }
 }
 pub(crate) unsafe fn sift_pg_base_readiness_eval(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
     st_out: &mut i32,
     err: &mut SiftErrBuf,

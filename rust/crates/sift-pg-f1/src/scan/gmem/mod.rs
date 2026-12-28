@@ -288,7 +288,7 @@ unsafe fn gord_mem_num(
     unsafe {
         let n = gord_mem_rows_impl(src) as usize;
         let (pv, pn) = alloc_pair_scratch(n, n, err)?;
-        let (pvp, pnp) = (pv.cast::<c_void>(), pn.cast::<c_void>());
+        let (pvp, pnp) = (pv.cast(), pn.cast());
         let (mut nv, mut nn) = (0u32, 0u32);
         if !gord_collect(GordCollectArgs {
             src,
@@ -431,7 +431,7 @@ pub(crate) unsafe fn gkept_use_impl(
         check_status(sift_host_mcxt_register_cb(
             gcx,
             gkept_cb_release,
-            k as *mut c_void,
+            (k as *mut u8).cast(),
             err,
         ))?;
         (*k).refs += 1;
@@ -597,14 +597,14 @@ unsafe fn gkept_extend_in(
         }
         check_status(gkept_fail_hook_try(err))?;
         let (_, ncb, ncn, _nwtok, ntok) = copy_wbuf_cov_and_tokens(src, ncx, err)?;
-        let _ = pfree_try((*g).key as *mut c_void, err);
-        let _ = pfree_try((*g).tid as *mut c_void, err);
-        let _ = pfree_try((*g).raw as *mut c_void, err);
-        let _ = pfree_try((*g).bstart as *mut c_void, err);
-        let _ = pfree_try((*g).bdone as *mut c_void, err);
-        let _ = pfree_try(k.cb as *mut c_void, err);
-        let _ = pfree_try(k.cn as *mut c_void, err);
-        let _ = pfree_try(k.tok as *mut c_void, err);
+        let _ = pfree_try(((*g).key as *mut u8).cast(), err);
+        let _ = pfree_try(((*g).tid as *mut u8).cast(), err);
+        let _ = pfree_try(((*g).raw as *mut u8).cast(), err);
+        let _ = pfree_try(((*g).bstart as *mut u8).cast(), err);
+        let _ = pfree_try(((*g).bdone as *mut u8).cast(), err);
+        let _ = pfree_try((k.cb as *mut u8).cast(), err);
+        let _ = pfree_try((k.cn as *mut u8).cast(), err);
+        let _ = pfree_try((k.tok as *mut u8).cast(), err);
         (*g).key = nkey;
         (*g).tid = ntid;
         (*g).raw = nraw;

@@ -263,9 +263,7 @@ pub(crate) unsafe fn slab_exact(
             };
         if !ok {
             let bit = CSiftMeasMask::bit(m as u32);
-            x.path = CSiftMeasMask {
-                w: [x.path.w[0] & !bit.w[0], x.path.w[1] & !bit.w[1]],
-            };
+            x.path = x.path.andnot(bit);
         }
     }
     x.dim = unsafe { sift_f2s_dims_slab_exact(&*p_ptr, rb_ptr, want.dim) };
@@ -275,19 +273,9 @@ pub(crate) unsafe fn slab_exact(
     x
 }
 #[inline]
-pub(crate) fn slab_exact_covers(have: CSlabExact, need: CSlabExact) -> bool {
-    let mp = CSiftMeasMask {
-        w: [
-            need.path.w[0] & !have.path.w[0],
-            need.path.w[1] & !have.path.w[1],
-        ],
-    };
-    let mm = CSiftMeasMask {
-        w: [
-            need.map.w[0] & !have.map.w[0],
-            need.map.w[1] & !have.map.w[1],
-        ],
-    };
+pub(super) fn slab_exact_covers(have: CSlabExact, need: CSlabExact) -> bool {
+    let mp = need.path.andnot(have.path);
+    let mm = need.map.andnot(have.map);
     !mp.any() && (need.dim & !have.dim) == 0 && !mm.any()
 }
 #[inline]
@@ -393,7 +381,7 @@ pub(crate) unsafe fn cache_slab_entry(
                 w: sc.shape.float_meas.w,
             };
             for r in 0..rb.n as usize {
-                if !sift_pg_w5a_vis_inserted_cached(xc, *rb_xmin.add(r), *rb_cmin.add(r))
+                if !sift_pg_w5a_vis_inserted_cached(xc.cast(), *rb_xmin.add(r), *rb_cmin.add(r))
                     || (!px.is_null() && sift_pg_w5a_pdel_idx_has(px, *rb_tid.add(r)))
                     || (p.excl_leaf >= 0 && !*(*rb.isnull.add(p.excl_leaf as usize)).add(r))
                 {

@@ -280,7 +280,7 @@ impl StreamParState {
         }
         self.stage_idx = next_idx;
         if !self.started {
-            let self_ptr = (&raw mut *self).cast::<c_void>();
+            let self_ptr = (&raw mut *self).cast();
             crate::try_status!(unsafe {
                 pg_two_par_pool_start(
                     self.threads as i32,

@@ -252,7 +252,7 @@ pub(crate) unsafe fn gmem_ranges_impl(
                 gmem_sort(&mut *(g), b, err)?;
             }
         }
-        let _ = pfree_try(pv as *mut c_void, err);
+        let _ = pfree_try((pv as *mut u8).cast(), err);
         Ok(())
     }
 }

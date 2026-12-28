@@ -1,6 +1,7 @@
 use crate::col::api::SiftColSchema;
 use crate::common::{SIFT_META_QUARANTINED, cstr_bytes};
-use crate::host::{quar_host_view as sift_quar_host_view, sift_quar_table};
+use crate::host::quar_host_view as sift_quar_host_view;
+use crate::host::sift_quar_table;
 use crate::types::sift_quar_local;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -16,7 +17,7 @@ use std::collections::HashMap;
 struct PlanRelEntry {
     inval: u64,
     cid: u32,
-    rel: *const c_void,
+    rel: *const sift_abi::HostRel,
 }
 const REL_CACHE_MAX: usize = 64;
 #[derive(Debug, Default)]
@@ -83,7 +84,7 @@ pub static am_leaf_plan: AtomicU64 = AtomicU64::new(0);
 pub unsafe extern "C" fn sift_cschema_same_leaves(
     old: *const SiftColSchema,
     cur: *const SiftColSchema,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
 ) -> bool {
     unsafe {
         if old.is_null() || cur.is_null() {
@@ -497,7 +498,7 @@ pub unsafe fn sift_rs_col_plan_rel(
                 .map(|e| e.rel)
         });
         if let Some(rel) = cached {
-            *out_rel = rel;
+            *out_rel = rel.cast();
             return Ok(());
         }
         let rel = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
@@ -511,7 +512,7 @@ pub unsafe fn sift_rs_col_plan_rel(
                     PlanRelEntry {
                         inval,
                         cid,
-                        rel: rel.cast_const(),
+                        rel: rel.cast_const().cast(),
                     },
                 );
             }
@@ -520,8 +521,7 @@ pub unsafe fn sift_rs_col_plan_rel(
         Ok(())
     }
 }
-use crate::types::{sift_cpg_mcxt_current as sift_r3_rel_current_mcxt, sift_cpg_rel_oid};
-use sift_pg_base::pg::externs::{
-    sift_host_pg_mcxt_delete as sift_r3_rel_delete_mcxt_try,
-    sift_host_pg_mcxt_reset as sift_r3_rel_reset_mcxt_try,
-};
+use crate::types::sift_cpg_mcxt_current as sift_r3_rel_current_mcxt;
+use crate::types::sift_cpg_rel_oid;
+use sift_pg_base::pg::externs::sift_host_pg_mcxt_delete as sift_r3_rel_delete_mcxt_try;
+use sift_pg_base::pg::externs::sift_host_pg_mcxt_reset as sift_r3_rel_reset_mcxt_try;

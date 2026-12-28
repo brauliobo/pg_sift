@@ -4,6 +4,7 @@ use crate::common::{INVALID_OID, pg_alloc_in, tbl_pg_ptr, tbl_pg_val, tbl_pg_voi
 use crate::f2::leaf::pfree;
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_abi::handles::{HeapTupleData, MinimalTupleData};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
 const REPLICA_IDENTITY_NOTHING: u64 = b'n' as u64;
@@ -71,34 +72,32 @@ pub unsafe extern "C" fn sift_tbl_read_rows(
     }
 }
 pub fn slot_values_rs(
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     slot: *mut sift_abi::HostSlot,
 ) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let a = crate::f2::pg::slot_attrs(slot.cast())?;
-        let base_vals = a.values.cast::<u64>();
-        let isnull = a.nulls.cast::<bool>();
-        let eff_desc = if desc.is_null() { a.desc } else { desc };
-        let (natts, mut vals) = (a.natts as usize, base_vals);
-        for i in 0..natts {
-            if *isnull.add(i) {
-                continue;
-            }
-            let d = *vals.add(i);
-            let ext = crate::f2::leaf_fast::external_attr(i as i64, eff_desc, d)? != 0;
-            if ext {
-                if vals == base_vals {
-                    vals =
-                        pg_alloc_in(ptr::null_mut(), natts * core::mem::size_of::<u64>(), false)?
-                            .cast();
-                    ptr::copy_nonoverlapping(base_vals, vals, natts);
-                }
-                let det = crate::f2::pg::detoast_external(d as usize)? as u64;
-                *vals.add(i) = det;
-            }
+    let a = crate::f2::pg::slot_attrs(slot.cast())?;
+    let base_vals = a.values.cast::<u64>();
+    let isnull = a.nulls.cast::<bool>();
+    let eff_desc = if desc.is_null() { a.desc } else { desc.cast() };
+    let natts = a.natts as usize;
+    let mut vals = base_vals;
+    for i in 0..natts {
+        if unsafe { *isnull.add(i) } {
+            continue;
         }
-        Ok(vals.cast())
+        let d = unsafe { *vals.add(i) };
+        let ext = crate::f2::leaf_fast::external_attr(i as i64, eff_desc.cast(), d)? != 0;
+        if ext {
+            if vals == base_vals {
+                vals = pg_alloc_in(ptr::null_mut(), natts * core::mem::size_of::<u64>(), false)?
+                    .cast();
+                unsafe { ptr::copy_nonoverlapping(base_vals, vals, natts) };
+            }
+            let det = crate::f2::pg::detoast_external(d as usize)? as u64;
+            unsafe { *vals.add(i) = det };
+        }
     }
+    Ok(vals.cast())
 }
 pub fn slot_values_free_rs(_desc: *mut c_void, slot: *mut sift_abi::HostSlot, values: *mut c_void) {
     unsafe {
@@ -112,7 +111,7 @@ pub fn slot_values_free_rs(_desc: *mut c_void, slot: *mut sift_abi::HostSlot, va
             for i in 0..natts {
                 let v = *vals.add(i);
                 if v != *base_vals.add(i) {
-                    pfree(v as usize as *mut c_void);
+                    pfree(core::ptr::with_exposed_provenance_mut(v as usize));
                 }
             }
             pfree(vals.cast());
@@ -120,17 +119,17 @@ pub fn slot_values_free_rs(_desc: *mut c_void, slot: *mut sift_abi::HostSlot, va
     }
 }
 pub unsafe extern "C" fn sift_rs_tbl_slot_values(
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     slot: *mut sift_abi::HostSlot,
-) -> *mut c_void {
-    unsafe { tbl_pg_ptr(ptr::null_mut(), || slot_values_rs(desc, slot)) }
+) -> *mut u64 {
+    unsafe { tbl_pg_ptr(ptr::null_mut(), || slot_values_rs(desc.cast(), slot)).cast() }
 }
 pub unsafe extern "C" fn sift_rs_tbl_slot_values_free(
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     slot: *mut sift_abi::HostSlot,
-    values: *mut c_void,
+    values: *mut u64,
 ) {
-    slot_values_free_rs(desc, slot, values);
+    slot_values_free_rs(desc.cast(), slot, values.cast());
 }
 fn identity_of_vals_rs(
     rel: *mut sift_abi::HostRel,
@@ -146,11 +145,11 @@ fn identity_of_vals_rs(
     }
     if repl == REPLICA_IDENTITY_FULL {
         let h = crate::f2::pg::form_tuple(
-            crate::f2::leaf_fast::relation_desc(rel.cast()),
+            crate::f2::leaf_fast::relation_desc(rel.cast()).cast(),
             values.cast(),
             isnull.cast(),
         )?;
-        return Ok(h);
+        return Ok(h.cast());
     }
     if bms.is_null() {
         return Ok(ptr::null_mut());
@@ -158,30 +157,30 @@ fn identity_of_vals_rs(
     let mut keyed = vec![true; natts];
     let mut any = false;
     for (i, slot_null) in keyed.iter_mut().enumerate() {
-        let member = crate::f2::leaf_fast::identity_member(i as i64, bms)? != 0;
+        let member = crate::f2::leaf_fast::identity_member(i as i64, bms.cast())? != 0;
         if member {
             any = true;
         }
         *slot_null = unsafe { *isnull.add(i) } || !member;
     }
-    let _ = crate::f2::leaf_fast::free_bitmap(bms);
+    let _ = crate::f2::leaf_fast::free_bitmap(bms.cast());
     if !any {
         return Ok(ptr::null_mut());
     }
     let h = crate::f2::pg::form_tuple(
-        crate::f2::leaf_fast::relation_desc(rel.cast()),
+        crate::f2::leaf_fast::relation_desc(rel.cast()).cast(),
         values.cast(),
         keyed.as_mut_ptr().cast(),
     )?;
-    Ok(h)
+    Ok(h.cast())
 }
 pub fn identity_tuple_rs(
     rel: *mut sift_abi::HostRel,
-    src: *mut c_void,
+    src: *mut u8,
     from_slot: bool,
 ) -> Result<(*mut c_void, bool), SiftError> {
     if from_slot {
-        let a = crate::f2::pg::slot_attrs(src)?;
+        let a = crate::f2::pg::slot_attrs(src.cast())?;
         let h = identity_of_vals_rs(rel, a.values.cast(), a.nulls.cast())?;
         return Ok((h, !h.is_null()));
     }
@@ -189,10 +188,10 @@ pub fn identity_tuple_rs(
     let repl = a.identity;
     let natts = a.natts as usize;
     if !a.attrs.is_null() {
-        let _ = crate::f2::leaf_fast::free_bitmap(a.attrs);
+        let _ = crate::f2::leaf_fast::free_bitmap(a.attrs.cast());
     }
     if repl == REPLICA_IDENTITY_FULL {
-        return Ok((src, false));
+        return Ok((src.cast(), false));
     }
     if repl == REPLICA_IDENTITY_NOTHING {
         return Ok((ptr::null_mut(), false));
@@ -200,8 +199,8 @@ pub fn identity_tuple_rs(
     let mut vals = vec![0u64; natts];
     let mut isnull = vec![false; natts];
     crate::f2::pg::deform_tuple(
-        crate::f2::leaf_fast::relation_desc(rel.cast()),
-        src,
+        crate::f2::leaf_fast::relation_desc(rel.cast()).cast(),
+        src.cast(),
         vals.as_mut_ptr().cast(),
         isnull.as_mut_ptr().cast(),
     )?;
@@ -210,9 +209,9 @@ pub fn identity_tuple_rs(
 }
 pub unsafe extern "C" fn sift_tbl_slot_old_key(
     rel: *mut sift_abi::HostRel,
-    old: *mut c_void,
-) -> *mut c_void {
-    unsafe { tbl_pg_ptr(rel, || Ok(identity_tuple_rs(rel, old, true)?.0)) }
+    old: *mut sift_abi::HostSlot,
+) -> *mut HeapTupleData {
+    unsafe { tbl_pg_ptr(rel, || Ok(identity_tuple_rs(rel, old.cast(), true)?.0)).cast() }
 }
 pub fn detoast_slot_tuple_rs(
     rel: *mut sift_abi::HostRel,
@@ -221,32 +220,36 @@ pub fn detoast_slot_tuple_rs(
     let base_a = crate::f2::pg::slot_attrs(slot.cast())?;
     let base_vals = base_a.values;
     let vals = slot_values_rs(ptr::null_mut(), slot)?;
-    let extra = if vals == base_vals {
+    let extra = if vals == base_vals.cast() {
         ptr::null_mut()
     } else {
         vals
     };
-    let res = crate::f2::pg::minimal_tuple(rel, slot.cast(), extra);
+    let res = crate::f2::pg::minimal_tuple(rel, slot.cast(), extra.cast());
     if !extra.is_null() {
         slot_values_free_rs(ptr::null_mut(), slot, vals);
     }
     let a = res?;
-    Ok((a.tuple, a.ok))
+    Ok((a.tuple.cast(), a.ok))
 }
 pub unsafe extern "C" fn sift_tbl_detoast_slot_tuple(
     rel: *mut sift_abi::HostRel,
     slot: *mut sift_abi::HostSlot,
     should_free: *mut bool,
-) -> *mut c_void {
+) -> *mut MinimalTupleData {
     unsafe {
         tbl_pg_ptr(rel, || {
             let (mtup, sf) = detoast_slot_tuple_rs(rel, slot)?;
             *should_free = sf;
             Ok(mtup)
         })
+        .cast()
     }
 }
-pub unsafe extern "C" fn sift_tbl_paths_trg_rs(fcinfo: *mut sift_abi::HostCallInfo) -> *mut c_void {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_tbl_paths_trg_rs(
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> *mut HeapTupleData {
     unsafe {
         let mut old_id: u32 = INVALID_OID;
         let mut new_id: u32 = INVALID_OID;
@@ -256,7 +259,7 @@ pub unsafe extern "C" fn sift_tbl_paths_trg_rs(fcinfo: *mut sift_abi::HostCallIn
             old_id = a.old_id;
             new_id = a.new_id;
             is_upd = a.updated;
-            Ok(a.tuple)
+            Ok(a.tuple.cast())
         });
         sift_tbl_paths_trg_notify(old_id, is_upd, new_id);
         ret
@@ -264,7 +267,7 @@ pub unsafe extern "C" fn sift_tbl_paths_trg_rs(fcinfo: *mut sift_abi::HostCallIn
 }
 pub unsafe extern "C" fn sift_tblref_in_rs(
     input: *const c_char,
-    context: *mut c_void,
+    context: *mut sift_abi::PgNode,
     is_null: *mut bool,
 ) -> u32 {
     unsafe {
@@ -281,7 +284,7 @@ pub unsafe extern "C" fn sift_tblref_in_rs(
 }
 pub unsafe extern "C" fn sift_table_option_values_trg_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
-) -> *mut c_void {
+) -> *mut sift_abi::handles::HeapTupleData {
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {
             let a = crate::f2::pg::read_trigger(fcinfo, true)?;
@@ -294,7 +297,7 @@ pub unsafe extern "C" fn sift_table_option_values_trg_rs(
                 return Ok(ptr::null_mut());
             }
             opt_invalidate_rs(cur_rel)?;
-            Ok(a.tuple)
+            Ok(a.tuple.cast())
         })
     }
 }
@@ -319,7 +322,7 @@ pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut sift_abi::HostCallIn
                     crate::f2::tuple::put_option(
                         fcinfo.cast(),
                         stored.cast(),
-                        def,
+                        def.cast(),
                         setting.cast_mut().cast(),
                         item.datum as u64,
                     )?;
@@ -333,10 +336,10 @@ pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut sift_abi::HostCallIn
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_12_am_leaf: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
-    sift_rs_tbl_slot_values as *const core::ffi::c_void,
-    sift_rs_tbl_slot_values_free as *const core::ffi::c_void,
-    sift_tbl_paths_trg_rs as *const core::ffi::c_void,
-    sift_tblref_in_rs as *const core::ffi::c_void,
-    sift_table_option_values_trg_rs as *const core::ffi::c_void,
-    sift_table_options_rs as *const core::ffi::c_void,
+    sift_rs_tbl_slot_values as *const (),
+    sift_rs_tbl_slot_values_free as *const (),
+    sift_tbl_paths_trg_rs as *const (),
+    sift_tblref_in_rs as *const (),
+    sift_table_option_values_trg_rs as *const (),
+    sift_table_options_rs as *const (),
 ]);

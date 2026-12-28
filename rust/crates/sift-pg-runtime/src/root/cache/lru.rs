@@ -63,7 +63,7 @@ unsafe fn node_of(c: &SiftCacheLru, entry: *mut c_void) -> *mut SiftCacheLruNode
 }
 #[inline]
 unsafe fn entry_of(c: &SiftCacheLru, n: *mut DListNode) -> *mut c_void {
-    unsafe { n.cast::<u8>().sub(c.node_off) }.cast::<c_void>()
+    unsafe { n.cast::<u8>().sub(c.node_off) }.cast()
 }
 fn lru_victim(c: &mut SiftCacheLru) -> *mut c_void {
     unsafe {
@@ -84,15 +84,13 @@ pub unsafe extern "C" fn sift_cache_lru_find(
     c: *mut SiftCacheLru,
     key: *const c_void,
 ) -> *mut c_void {
-    unsafe {
-        let Some(c) = c.as_mut() else {
-            return ptr::null_mut();
-        };
-        if c.htab.is_null() {
-            ptr::null_mut()
-        } else {
-            hash_search(c.htab, key, HASH_FIND, ptr::null_mut())
-        }
+    let Some(c) = (unsafe { c.as_mut() }) else {
+        return ptr::null_mut();
+    };
+    if c.htab.is_null() {
+        ptr::null_mut()
+    } else {
+        unsafe { hash_search(c.htab.cast(), key.cast(), HASH_FIND, ptr::null_mut()).cast() }
     }
 }
 pub unsafe extern "C" fn sift_cache_lru_touch(c: *mut SiftCacheLru, entry: *mut c_void) {
@@ -136,21 +134,21 @@ pub unsafe extern "C" fn sift_cache_lru_enter(
             } else {
                 c.htab_name
             };
-            c.htab = hash_create(hname, 16, c.keysize, c.entrysize, hcxt);
+            c.htab = hash_create(hname, 16, c.keysize, c.entrysize, hcxt).cast();
             if c.htab.is_null() {
                 return ptr::null_mut();
             }
         }
         let mut found = false;
-        let entry = hash_search(c.htab, key, HASH_ENTER, &mut found);
+        let entry = hash_search(c.htab.cast(), key.cast(), HASH_ENTER, &mut found);
         if entry.is_null() {
             return ptr::null_mut();
         }
         if found {
             if let Some(drop_fn) = c.drop_fn {
-                drop_fn(entry);
+                drop_fn(entry.cast());
             }
-            dlist_delete(ptr::addr_of_mut!((*node_of(c, entry)).lru));
+            dlist_delete(ptr::addr_of_mut!((*node_of(c, entry.cast())).lru));
         }
         if c.entrysize > c.keysize {
             ptr::write_bytes(
@@ -159,10 +157,10 @@ pub unsafe extern "C" fn sift_cache_lru_enter(
                 c.entrysize - c.keysize,
             );
         }
-        let n = node_of(c, entry);
+        let n = node_of(c, entry.cast());
         dlist_push_tail(&mut c.lru, ptr::addr_of_mut!((*n).lru));
         (*n).used = crate::crt::cachebudget_evict::sift_cache_tick();
-        entry
+        entry.cast()
     }
 }
 pub unsafe extern "C" fn sift_cache_lru_remove(c: *mut SiftCacheLru, entry: *mut c_void) {
@@ -177,9 +175,9 @@ pub unsafe extern "C" fn sift_cache_lru_remove(c: *mut SiftCacheLru, entry: *mut
             drop_fn(entry);
         }
         dlist_delete(ptr::addr_of_mut!((*node_of(c, entry)).lru));
-        hash_search(c.htab, entry, HASH_REMOVE, ptr::null_mut());
+        hash_search(c.htab.cast(), entry.cast(), HASH_REMOVE, ptr::null_mut());
         if dlist_is_empty(&c.lru) {
-            cache_destroy_hash(c.htab);
+            cache_destroy_hash(c.htab.cast());
             c.htab = ptr::null_mut();
         }
     }

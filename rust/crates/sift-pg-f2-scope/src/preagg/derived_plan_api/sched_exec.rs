@@ -5,10 +5,10 @@ use crate::f2::preagg::pdl::derived_par::{
 };
 #[cfg(feature = "testing")]
 use crate::host::sift_f2_build_add_derived_temp;
+use sift_abi::handles::SiftBlockSort;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 #[inline]
 unsafe fn sift_bsort_begin_raw(
     cx: *mut c_void,
@@ -20,14 +20,22 @@ unsafe fn sift_bsort_begin_raw(
     arg: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        (crate::host::sift_bsort_begin_raw(cx, budget as _, limit, dedup, in_mem, Some(cmp), arg))
-            .cast()
+        (crate::host::sift_bsort_begin_raw(
+            cx.cast(),
+            budget as _,
+            limit,
+            dedup,
+            in_mem,
+            Some(cmp),
+            arg,
+        ))
+        .cast()
     }
 }
 use crate::f2::preagg::derived_host_plan::shims::{sift_bsort_finish, sift_bsort_put_raw};
 #[inline]
 pub(crate) unsafe fn sift_bsort_next_raw(
-    bs: *mut c_void,
+    bs: *mut SiftBlockSort,
     data: *mut *const u8,
     len: *mut u32,
 ) -> bool {
@@ -39,13 +47,16 @@ unsafe fn sift_dv_refresh_desc(rel: *mut sift_abi::HostRel, desc: *mut SiftPartD
     unsafe { crate::host::sift_dv_refresh_desc(rel, desc.cast()) }
 }
 #[inline]
-unsafe fn sift_source_begin(cur: *mut CSourceCursor, entry: *const c_void) {
+unsafe fn sift_source_begin(
+    cur: *mut CSourceCursor,
+    entry: *const sift_abi::handles::SiftPartitionEntry,
+) {
     unsafe { crate::host::sift_source_begin(cur.cast(), entry.cast()) }
 }
 #[inline]
 unsafe fn sift_source_next(
     rel: *mut sift_abi::HostRel,
-    entry: *const c_void,
+    entry: *const sift_abi::handles::SiftPartitionEntry,
     cur: *mut CSourceCursor,
     page: *mut CSourcePage,
 ) -> bool {
@@ -54,22 +65,6 @@ unsafe fn sift_source_next(
 #[inline]
 unsafe fn sift_source_close(cur: *mut CSourceCursor) {
     unsafe { crate::host::sift_source_close(cur.cast()) }
-}
-#[inline]
-unsafe fn sift_manifest_walk_partitions(
-    walk: *const CManifestWalk,
-    cb: unsafe extern "C" fn(
-        *mut sift_abi::HostRel,
-        *const c_void,
-        *const c_void,
-        u64,
-        *mut c_void,
-    ) -> bool,
-    arg: *mut c_void,
-) -> bool {
-    unsafe {
-        crate::host::sift_manifest_walk_partitions(walk.cast(), cb as *const c_void, arg.cast())
-    }
 }
 use crate::c::sift_host_free;
 use crate::f2::preagg::api::abi::{CDerivedBase, CPart, CPreaggIndexSpec};
@@ -93,18 +88,15 @@ use crate::f2::preagg::derived_ledger_api::{
 };
 use crate::f2::preagg::derived_run::sift_host_derived_progress_part_done;
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::host::host_alloc_bytes;
-use crate::host::sift_bsort_end;
+use crate::host::{host_alloc_bytes, sift_bsort_end};
 #[cfg(feature = "testing")]
-use crate::host::sift_bsort_spilled;
-#[cfg(feature = "testing")]
-use crate::host::sift_bsort_spilled_bytes;
+use crate::host::{sift_bsort_spilled, sift_bsort_spilled_bytes};
 use crate::host::{
     sift_mem_used, sift_progress_build_count, sift_progress_build_phase, sift_progress_build_rows,
 };
 use crate::shared::SiftPartDesc;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{offset_of, size_of};
+use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
 const CLAIM_CAP: usize = 16;
 const LEDGER_BYTES: usize = 104 * 1024;
@@ -204,7 +196,6 @@ struct CSourceCursor {
     peak: u64,
     _tail: [u8; 2752],
 }
-sift_pg_base::from_zeros!(CSourceCursor);
 const _: () = assert!(size_of::<CSourceCursor>() == 2824);
 use crate::f2::scope::store::types::CSourcePage;
 const _: () = assert!(size_of::<CSourcePage>() == 5000);
@@ -216,7 +207,7 @@ use crate::pg::externs::qsort;
 unsafe fn sift_mem_allocset_exact_create(
     parent: *mut sift_abi::HostMemCtx,
     name: *const c_char,
-) -> *mut c_void {
+) -> *mut sift_abi::HostMemCtx {
     unsafe { crate::host::sift_mem_allocset_exact_create(parent, name).cast() }
 }
 use sift_pg_core::sys::runtime::spool::{
@@ -224,7 +215,7 @@ use sift_pg_core::sys::runtime::spool::{
     sift_spool_read, sift_spool_rewind, sift_spool_shared,
 };
 #[inline]
-unsafe fn sift_spool_export(sp: *mut c_void) -> CSpoolRef {
+unsafe fn sift_spool_export(sp: *mut sift_abi::handles::SiftAggSpec) -> CSpoolRef {
     unsafe {
         let rf = sift_pg_core::sys::runtime::spool::sift_spool_export(sp);
         crate::f2::preagg::common::pod_cast(rf)
@@ -310,7 +301,7 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
             }
             claim.rows = (*b).base_rows_rescanned;
             claim.reads = (*b).granules_read;
-            claim.records = sift_spool_export(out.records);
+            claim.records = sift_spool_export(out.records.cast());
             (*p).granules += u64::from(claim.end - claim.first);
             let _ = sift_mem_used((*p).mem.as_mut_ptr().cast());
             MemoryContextSwitchTo(old);
@@ -347,15 +338,19 @@ unsafe fn flush_claims(s: *mut CSchedule) {
             let records = sift_host_sched_claim_spool_open(
                 (*p).arena,
                 (*w).files.as_mut_ptr().cast(),
-                i as i32,
+                i as c_int,
                 c.records,
             );
             let mut off = 0u64;
             let rsz = size_of::<SiftDerivedRecord>() as u64;
             let mut next = c.first;
             while off < c.records.len {
-                let mut r = SiftDerivedRecord::default();
-                sift_spool_read(records, (&raw mut r).cast(), size_of::<SiftDerivedRecord>());
+                let mut r = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+                sift_spool_read(
+                    records.cast(),
+                    (&raw mut r).cast(),
+                    size_of::<SiftDerivedRecord>(),
+                );
                 next += record_granule_span(&r);
                 sift_derived_append((*s).build.cast(), &r);
                 off += rsz;
@@ -363,11 +358,11 @@ unsafe fn flush_claims(s: *mut CSchedule) {
             (*(*s).build).base_rows_rescanned += c.rows;
             (*(*s).build).granules_read += c.reads;
             let _ = next;
-            sift_spool_close(records);
+            sift_spool_close(records.cast());
             sift_host_sched_claim_spool_delete(
                 (*p).arena,
                 (*w).files.as_mut_ptr().cast(),
-                i as i32,
+                i as c_int,
                 c.records,
             );
             #[cfg(feature = "testing")]
@@ -439,7 +434,7 @@ unsafe fn assign_claim(
         }
         *(*s).tail.add(ou) = i;
         (*s).claimed += u64::from(end - first);
-        if (*w).n == CLAIM_CAP as i32 {
+        if (*w).n == CLAIM_CAP as c_int {
             flush_claims(s);
         }
     }
@@ -501,19 +496,19 @@ unsafe fn assign_split(s: *mut CSchedule, src: &SiftDerivedSourcePart) {
 }
 pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
     rel: *mut sift_abi::HostRel,
-    entry: *const c_void,
-    _tail: *const c_void,
+    entry: *const sift_f2_manifest::wire::SiftPartitionEntry,
+    _tail: *const sift_pg_table::types::CSiftPartTailView,
     _version: u64,
     arg: *mut c_void,
 ) -> bool {
     unsafe {
         sift_host_sched_phase_visit(4);
         let s = arg.cast::<CSchedule>();
-        let mut cursor = <CSourceCursor as FromZeros>::new_zeroed();
-        let mut page = <CSourcePage as FromZeros>::new_zeroed();
-        let part_id = entry.cast::<u64>().read() as u32;
-        sift_source_begin(&mut cursor, entry);
-        while sift_source_next(rel, entry, &mut cursor, &mut page) {
+        let mut cursor = MaybeUninit::<CSourceCursor>::zeroed().assume_init();
+        let mut page = MaybeUninit::<CSourcePage>::zeroed().assume_init();
+        let part_id = (*entry).part_id as u32;
+        sift_source_begin(&mut cursor, entry.cast());
+        while sift_source_next(rel, entry.cast(), &mut cursor, &mut page) {
             let pk = (cursor.peak as usize) + size_of::<CSourceCursor>() + size_of::<CSourcePage>();
             if pk > (*s).peak {
                 (*s).peak = pk;
@@ -582,7 +577,7 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
                         );
                     }
                     sift_bsort_put_raw(
-                        (*s).whole,
+                        (*s).whole.cast(),
                         sort_key,
                         (&raw const src).cast(),
                         size_of::<SiftDerivedSourcePart>() as u32,
@@ -605,7 +600,8 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
     unsafe {
         sift_host_sched_phase_visit(5);
         let p = &raw mut (*s).leader;
-        let (w, n) = ((*p).window, (*s).participants as usize);
+        let w = (*p).window;
+        let n = (*s).participants as usize;
         let out = host_alloc_bytes(size_of::<CDerivedOutput>(), true).cast::<CDerivedOutput>();
         let ledger = &raw mut (*(*s).build).ledger;
         let mw = walk;
@@ -615,7 +611,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
         )
         .cast::<SiftDerivedEpoch>();
         (*ledger).validated.part_gen = (*mw).version;
-        (*out).pending = sift_spool_budget(8192);
+        (*out).pending = sift_spool_budget(8192).cast();
         (*ledger).output = out.cast();
         (*s).loads = MemoryContextAllocZero((*s).scratch, n * size_of::<u64>()).cast();
         pg_global::result(|| {
@@ -639,13 +635,14 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
         } else {
             let arena = host_alloc_bytes(sift_spool_arena_size(LEDGER_BYTES), false).cast();
             sift_spool_arena_init(arena, LEDGER_BYTES);
-            (*out).records = sift_spool_shared(arena, ptr::null_mut(), ptr::null());
+            (*out).records = sift_spool_shared(arena, ptr::null_mut(), ptr::null()).cast();
         }
         if !(*s).whole.is_null() {
-            let (mut data, mut len) = (ptr::null(), 0u32);
-            sift_bsort_finish((*s).whole);
-            while sift_bsort_next_raw((*s).whole, &mut data, &mut len) {
-                let mut src = <SiftDerivedSourcePart as FromZeros>::new_zeroed();
+            let mut data = ptr::null();
+            let mut len = 0u32;
+            sift_bsort_finish((*s).whole.cast());
+            while sift_bsort_next_raw((*s).whole.cast(), &mut data, &mut len) {
+                let mut src = MaybeUninit::<SiftDerivedSourcePart>::zeroed().assume_init();
                 ptr::copy_nonoverlapping(
                     data,
                     (&raw mut src).cast::<u8>(),
@@ -668,7 +665,11 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
         (*s).vst.consumed = 0;
         if (*s).vst.split > 0 {
             let old = MemoryContextSwitchTo((*s).scratch);
-            let _ = sift_manifest_walk_partitions(mw, sift_rs_derived_sched_visit_parts, s.cast());
+            let _ = crate::host::sift_manifest_walk_partitions(
+                mw.cast(),
+                sift_rs_derived_sched_visit_parts,
+                s.cast(),
+            );
             MemoryContextSwitchTo(old);
         }
         if (*w).n > 0 {
@@ -681,9 +682,9 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
         }
         sift_progress_build_phase(c"summaries".as_ptr(), (*s).vst.nparts as u64);
         if !(*out).sort.is_null() {
-            sift_bsort_finish((*out).sort);
+            sift_bsort_finish((*out).sort.cast());
         } else {
-            sift_spool_rewind((*out).records);
+            sift_spool_rewind((*out).records.cast());
         }
         sift_progress_build_count((*s).completed, (*s).vst.nparts as u64);
         qsort(

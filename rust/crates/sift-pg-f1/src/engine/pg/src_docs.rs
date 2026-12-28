@@ -129,8 +129,8 @@ pub(crate) fn src_fetch_doc_impl(
     if s.doc_estate.is_null() {
         let old = unsafe { mcxt_switch(s.cx) };
         let res = (|| -> Result<(), SiftError> {
-            let re = unsafe { pg::create_executor_state(s.fslot) }?;
-            s.doc_estate = re.0;
+            let re = unsafe { pg::create_executor_state(s.fslot.cast()) }?;
+            s.doc_estate = re.0.cast();
             let na = unsafe { (*s.lay).natts } as usize;
             s.doc_expr = unsafe { palloc_cur(na * size_of::<*mut c_void>(), true)? }.cast();
             Ok(())
@@ -150,7 +150,7 @@ pub(crate) fn src_fetch_doc_impl(
         let r = unsafe { rpe.try_call() };
         unsafe { mcxt_switch(old) };
         r?;
-        unsafe { *s.doc_expr.add(idx) = rpe.p2 };
+        unsafe { *s.doc_expr.add(idx) = rpe.p2.cast() };
     }
     let res_es = unsafe {
         pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate).try_run()?
@@ -168,7 +168,7 @@ pub(crate) fn src_fetch_doc_impl(
     *isnull = rev.b0;
     Ok(true)
 }
-unsafe fn doc_type(doc: usize, path: *mut c_void) -> Result<u8, SiftError> {
+unsafe fn doc_type(doc: usize, path: *mut sift_abi::PgNode) -> Result<u8, SiftError> {
     let r = unsafe {
         pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 0, u64s_0: doc as u64, p0: path).try_run()?
     };
@@ -363,7 +363,7 @@ fn exception_member(s: &mut SiftF1SrcC, i: usize, tag: u64) -> Result<*const c_v
 }
 #[inline]
 fn exception_type(s: &SiftF1SrcC, i: usize) -> u32 {
-    if s.r#in.col[i].r#type == SVEC_STRVIEW as i32 {
+    if s.r#in.col[i].r#type == SVEC_STRVIEW as c_int {
         TEXTOID
     } else {
         s.r#in.col[i].typid
@@ -378,13 +378,13 @@ unsafe fn put_exception(
     s: &mut SiftF1SrcC,
     i: usize,
     r: usize,
-    m: *const c_void,
+    m: *const sift_abi::handles::Jsonb,
 ) -> Result<(), SiftError> {
     unsafe {
         let typid = exception_type(s, i);
-        let mlen = varlena_size(m);
+        let mlen = varlena_size(m.cast());
         let col = &s.r#in.col[i];
-        if col.r#type == SVEC_I64 as i32 && !col.jint && !col.jsonb_cast && typid == INT8OID {
+        if col.r#type == SVEC_I64 as c_int && !col.jint && !col.jsonb_cast && typid == INT8OID {
             let mut out_v = 0i64;
             if crate::col::shred::exports::sift_rs_shred_held_int(m.cast(), mlen, &mut out_v) > 0 {
                 *s.data[i].cast::<i64>().add(r) = out_v;
@@ -399,16 +399,16 @@ unsafe fn put_exception(
         };
         let rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: typid, u32s_1: mlen, p1: m.cast_mut(), p2: s.batch_cx, p3: ptr::from_mut(&mut v), b0: false, b1: col.jsonb_cast).try_run()?;
         let x = rr.i32s_3;
-        let raises = x == JSON_EXTRACT_RAISES as i32;
+        let raises = x == JSON_EXTRACT_RAISES as c_int;
         *s.raises[i].add(r >> 6) |= u64::from(raises) << (r & 63);
         s.has_raises |= raises;
         if x != JSON_EXTRACT_VALUE {
             return Ok(());
         }
         {
-            if col.r#type == SVEC_F64 as i32 {
+            if col.r#type == SVEC_F64 as c_int {
                 *s.data[i].cast::<f64>().add(r) = f64::from_bits(v.value as u64);
-            } else if col.r#type == SVEC_I64 as i32 {
+            } else if col.r#type == SVEC_I64 as c_int {
                 *s.data[i].cast::<i64>().add(r) = sift_f1_datum_int(typid, v.value);
             } else {
                 *s.data[i].cast::<SiftStrViewC>().add(r) =
@@ -425,22 +425,26 @@ pub unsafe extern "C" fn sift_f1_src_put_num_match(
     r: u32,
     n: c_int,
 ) {
+    let s = unsafe { &mut *s_p };
+    let idx = i as usize;
+    let nu = n as usize;
+    let ru = r as usize;
+    let v = &s.read_vec[s.col_read[idx] as usize];
+    let ovf = !v.ovf.is_null() && unsafe { src_bit(v.ovf, ru) };
+    if !ovf && !v.isnull.is_null() && unsafe { *v.isnull.add(ru) != 0 } {
+        return;
+    }
+    let ci = unsafe { pg::inspect_node(s.r#in.col[idx].numeric_match.cast_mut().cast()) }
+        .unwrap_or_default();
+    let wanted = ci.6 as i64;
+    let mut out_v = 0i64;
+    let f = unsafe { *v.data.cast::<f64>().add(ru) };
+    if ovf || !unsafe { sift_f1_num_match(f, wanted, &mut out_v) } {
+        unsafe { *s.unheld[idx].add(nu >> 6) |= 1u64 << (nu & 63) };
+        s.has_unheld[idx] = true;
+        return;
+    }
     unsafe {
-        let s = &mut *s_p;
-        let (idx, nu, ru) = (i as usize, n as usize, r as usize);
-        let v = &s.read_vec[s.col_read[idx] as usize];
-        let ovf = !v.ovf.is_null() && src_bit(v.ovf, ru);
-        if !ovf && !v.isnull.is_null() && *v.isnull.add(ru) != 0 {
-            return;
-        }
-        let ci = pg::inspect_node(s.r#in.col[idx].numeric_match.cast_mut()).unwrap_or_default();
-        let (wanted, mut out_v) = (ci.6 as i64, 0i64);
-        let f = *v.data.cast::<f64>().add(ru);
-        if ovf || !(sift_f1_num_match(f, wanted, &mut out_v)) {
-            *s.unheld[idx].add(nu >> 6) |= 1u64 << (nu & 63);
-            s.has_unheld[idx] = true;
-            return;
-        }
         *s.data[idx].cast::<i64>().add(nu) = out_v;
         *s.valid[idx].add(nu >> 6) |= 1u64 << (nu & 63);
     }
@@ -468,7 +472,11 @@ pub unsafe extern "C" fn sift_f1_src_put_f8_int(s_p: *mut SiftF1SrcC, i: c_int, 
         }
     }
 }
-pub unsafe extern "C" fn sift_f1_src_raise(base: *mut c_void, col: c_int, tag: u64) {
+pub unsafe extern "C" fn sift_f1_src_raise(
+    base: *mut sift_abi::handles::SiftAggSource,
+    col: c_int,
+    tag: u64,
+) {
     unsafe {
         pg_global::result(|| {
             let s = &mut *base.cast::<SiftF1SrcC>();
@@ -498,8 +506,8 @@ pub unsafe extern "C" fn sift_f1_src_fill_docs(s: *mut SiftF1SrcC, b: *const Sif
     unsafe { pg_global::result(|| fill_docs_impl(&mut *s, &*b)) };
 }
 pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
-    vs: *mut c_void,
-    vb: *mut c_void,
+    vs: *mut SiftF1SrcC,
+    vb: *mut SiftAggBatchC,
     docs: bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -535,7 +543,8 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                             *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
                         }
                     } else if s.jkind[i] != SIFT_F1_JSON_VALUE {
-                        let (mut d, mut isnull) = (0usize, false);
+                        let mut d = 0usize;
+                        let mut isnull = false;
                         let att = (*s.col_leaf[i]).attno as i16;
                         let found = src_fetch_via_base(s, s.tag[r], &att, 1, &mut d, &mut isnull)?;
                         if !found || isnull {
@@ -544,7 +553,7 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                                 s.tag[r], s.r#in.indexoid
                             )));
                         }
-                        if s.r#in.col[i].r#type == SVEC_F64 as i32 {
+                        if s.r#in.col[i].r#type == SVEC_F64 as c_int {
                             let fv = if (*s.col_leaf[i]).typid == FLOAT4OID {
                                 f4_datum_wide(d as u64)
                             } else {
@@ -557,7 +566,7 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                     } else {
                         let m = exception_member(s, i, s.tag[r])?;
                         if !m.is_null() {
-                            put_exception(s, i, r, m)?;
+                            put_exception(s, i, r, m.cast())?;
                         }
                     }
                 }
@@ -578,7 +587,8 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                     continue;
                 }
                 s.reread[r >> 6] |= 1u64 << (r & 63);
-                let (mut doc, mut isnull) = (0usize, false);
+                let mut doc = 0usize;
+                let mut isnull = false;
                 let tag = *b.tag.add(r);
                 if !src_fetch_doc_impl(s, tag, i32::from(s.mem_att[i]), &mut doc, &mut isnull)? {
                     return Err(SiftError::invariant(
@@ -591,7 +601,7 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                         m: s.col_mem[i],
                         doc,
                         cx: s.batch_cx,
-                        data: s.data[i],
+                        data: s.data[i].cast(),
                         n: r as u32,
                         raises: s.raises[i],
                         has_raises: &mut s.has_raises,

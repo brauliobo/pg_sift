@@ -538,7 +538,7 @@ pub unsafe fn sift_rs_seg_mirror_copy(
     seg: *const SiftColSegmentC,
     off: u64,
     len: usize,
-    dst: *mut c_void,
+    dst: *mut u8,
     out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {

@@ -252,9 +252,9 @@ impl JsonOrderHost for OrderBridge {
             filter_list: (s.filter) as usize as u64,
             pgexpr_list: (s.pgexpr) as usize as u64,
             base_rinfos: unsafe { sift_json_order_restrictions(p as *const _) },
-            ext_kexpr: (x.map_or(ptr::null_mut::<c_void>(), |e| e.kexpr)) as usize as u64,
-            ext_resid: (x.map_or(ptr::null_mut::<c_void>(), |e| e.resid)) as usize as u64,
-            ext_jexpr: (x.map_or(ptr::null_mut::<c_void>(), |e| e.jexpr)) as usize as u64,
+            ext_kexpr: (x.map_or(ptr::null_mut(), |e| e.kexpr)) as usize as u64,
+            ext_resid: (x.map_or(ptr::null_mut(), |e| e.resid)) as usize as u64,
+            ext_jexpr: (x.map_or(ptr::null_mut(), |e| e.jexpr)) as usize as u64,
         })
     }
     fn key_read_info(&mut self, p: PgPtr, i: usize) -> Result<(i32, u32), Self::Err> {
@@ -330,7 +330,7 @@ impl JsonOrderHost for OrderBridge {
         Ok(unsafe { u64_p((*(*sp).ext).on[d]) })
     }
     fn xseed_dim_mode(&mut self, p: PgPtr, d: usize) -> Result<i32, Self::Err> {
-        let xs = (unsafe { sift_json_order_seed(p as *const _) as usize as *mut c_void })
+        let xs = (unsafe { sift_json_order_seed(p as *const _) as usize as *mut sift_abi::PgNode })
             .cast::<CSiftAggExt>();
         Ok(unsafe { (*xs).dim[d].mode as i32 })
     }
@@ -425,7 +425,7 @@ impl JsonOrderHost for OrderBridge {
         }
         let mut out = sift_host::StackVec::new();
         if crate::plan::host::client::try_expr_children_fast(
-            n as usize as *mut c_void,
+            n as usize as *mut sift_abi::PgNode,
             false,
             &mut out,
         ) {

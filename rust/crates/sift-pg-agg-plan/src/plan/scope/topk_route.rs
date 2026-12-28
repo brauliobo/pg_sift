@@ -22,13 +22,13 @@ use core::ptr;
 use sift_scope_plan::plan_core::{is_int_oid, topk_refusal_why};
 use sift_scope_plan::scope_drivers::{ScopeTopkHost, drive_topk_paths};
 struct DirectTopkHost {
-    scope: *const c_void,
+    scope: *const sift_abi::PgNode,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
-    out: *mut c_void,
+    out: *mut sift_abi::PgNode,
     rtis: Vec<i32>,
-    brels: *mut c_void,
-    target: *mut c_void,
+    brels: *mut sift_abi::PgNode,
+    target: *mut sift_abi::PgNode,
     plan: *mut CScopePlan,
     why: *const c_char,
 }
@@ -64,16 +64,16 @@ impl ScopeTopkHost for DirectTopkHost {
         };
         unsafe {
             let pl = &mut *p;
-            pl.scope = self.scope;
+            pl.scope = self.scope.cast();
             pl.root = self.root;
-            pl.fact = fact;
-            pl.pairs = pairs;
+            pl.fact = fact.cast();
+            pl.pairs = pairs.cast();
         }
         plan_topk_pair_ok(p, self.brels, self.target, nr).unwrap_or(false)
     }
     fn n_fact_indexes(&self) -> i32 {
         let fact = unsafe { (*self.plan).fact };
-        scope_pg::relation_size(fact)
+        scope_pg::relation_size(fact.cast())
             .and_then(|r| list_len(r[2]))
             .unwrap_or(0)
     }
@@ -85,13 +85,13 @@ impl ScopeTopkHost for DirectTopkHost {
     }
     fn try_fact_index_cand(&mut self, idx: i32) -> bool {
         let fact = unsafe { (*self.plan).fact };
-        scope_pg::relation_size(fact)
+        scope_pg::relation_size(fact.cast())
             .and_then(|r| list_nth(r[2], idx))
             .and_then(|ix| {
                 Ok(crate::plan::host::scope::summary::scope_candidate(
                     self.plan.cast(),
-                    fact,
-                    ix as usize as *mut c_void,
+                    fact.cast(),
+                    ix as usize as *mut sift_abi::PgNode,
                 )? != 0)
             })
             .unwrap_or(false)
@@ -140,7 +140,7 @@ impl ScopeTopkHost for DirectTopkHost {
         }
     }
     fn emit_topk_path(&mut self) -> bool {
-        plan_topk_emit(self.plan, self.root, self.out, self.target).unwrap_or(false)
+        plan_topk_emit(self.plan, self.root, self.out, self.target.cast()).unwrap_or(false)
     }
     fn capture_why(&mut self) {
         if self.why.is_null() {
@@ -161,7 +161,7 @@ impl Drop for DirectTopkHost {
     }
 }
 pub unsafe fn sift_agg_scope_topk_paths(
-    scope: *const c_void,
+    scope: *const sift_abi::handles::SiftScopeOps,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
@@ -169,7 +169,7 @@ pub unsafe fn sift_agg_scope_topk_paths(
     unsafe {
         scope_pg_call((), || {
             let mut host = DirectTopkHost {
-                scope,
+                scope: scope.cast(),
                 root,
                 input_rel,
                 out: output_rel.cast(),
@@ -212,13 +212,13 @@ unsafe extern "C" fn key_route_match_cb(p: *mut CScopePlan, arg: *mut c_void) ->
                         && pairs_col(p, k.pairs_att)? == pl.leg.member
                         && key_filter(p)?
                         && pl.spec.key_given
-                        && plan_int_keys_expr(pl.key_expr)?;
+                        && plan_int_keys_expr(pl.key_expr.cast())?;
                     if direct {
                         *k.ord = o;
-                        *k.keys = (*p).key_expr;
+                        *k.keys = (*p).key_expr.cast();
                         ok = true;
                     } else if !pl.pairs_raw.is_null()
-                        && route_match_query(p, o, k.fact_att, k.pairs_att, k.keys)?
+                        && route_match_query(p, o, k.fact_att, k.pairs_att, k.keys.cast())?
                     {
                         *k.ord = o;
                         ok = true;
@@ -233,15 +233,15 @@ unsafe extern "C" fn key_route_match_cb(p: *mut CScopePlan, arg: *mut c_void) ->
 }
 #[derive(Debug)]
 pub struct SiftAggScopeRouteKeyArgs {
-    pub scope: *const c_void,
+    pub scope: *const sift_abi::handles::SiftScopeOps,
     pub root: *mut sift_abi::HostPlannerInfo,
-    pub fact: *mut c_void,
-    pub pairs: *mut c_void,
-    pub ix: *mut c_void,
+    pub fact: *mut sift_abi::HostRelOptInfo,
+    pub pairs: *mut sift_abi::HostRelOptInfo,
+    pub ix: *mut sift_abi::HostIndexOptInfo,
     pub fact_att: i16,
     pub pairs_att: i16,
     pub ord: *mut c_int,
-    pub keys: *mut *mut c_void,
+    pub keys: *mut *mut sift_abi::handles::Expr,
     pub summary: *mut u32,
 }
 pub unsafe fn sift_agg_scope_route_key(
@@ -260,16 +260,16 @@ pub unsafe fn sift_agg_scope_route_key(
 ) -> bool {
     unsafe {
         scope_pg_call(false, || {
-            if !plan_route_fact_ok(root, fact)? {
+            if !plan_route_fact_ok(root, fact.cast())? {
                 return Ok(false);
             }
             let p = pg_alloc_typed::<CScopePlan>(1, true)?;
             let _sz = size_of::<CScopePlan>();
             let pl = &mut *p;
-            pl.scope = scope;
+            pl.scope = scope.cast();
             pl.root = root;
-            pl.fact = fact;
-            pl.pairs = pairs;
+            pl.fact = fact.cast();
+            pl.pairs = pairs.cast();
             pl.index = ix.cast();
             pl.route = true;
             let ok = if sift_agg_scope_pairs_ok(p) {
@@ -277,11 +277,11 @@ pub unsafe fn sift_agg_scope_route_key(
                     fact_att,
                     pairs_att,
                     ord,
-                    keys,
+                    keys: keys.cast(),
                 };
                 route_find(
                     p,
-                    ix,
+                    ix.cast(),
                     fact_att,
                     summary,
                     key_route_match_cb,

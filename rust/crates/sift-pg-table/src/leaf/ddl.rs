@@ -2,8 +2,9 @@ use crate::am::router::sift_tbl_forget_catalogs;
 use crate::am::utility_pg::sift_tbl_rewrite_source;
 use crate::am::vac::fold_col_deltas_res;
 use crate::am::wal::check_publication_res;
-use crate::common::CSiftF2ColMap;
-use crate::common::{INVALID_BLOCK_NUMBER, TABLE_ERR_INVALID_PARAM, cstr_str, raise_pg_err};
+use crate::common::{
+    CSiftF2ColMap, INVALID_BLOCK_NUMBER, TABLE_ERR_INVALID_PARAM, cstr_str, raise_pg_err,
+};
 use crate::f2::ddl::sift_rs_tbl_f2_schema_identities;
 use crate::f2::defaults_paths::{
     sift_rs_tbl_f2_add_path_leaves, sift_rs_tbl_f2_check_ncols, sift_rs_tbl_f2_declared_paths,
@@ -60,11 +61,7 @@ pub struct CSiftPartColIdentity {
     pub path_hash16: u16,
 }
 const _: () = assert!(size_of::<CSiftPartColIdentity>() == 8);
-fn alloc_cx(
-    cx: *mut sift_abi::HostMemCtx,
-    bytes: usize,
-    zero: bool,
-) -> Result<*mut c_void, SiftError> {
+fn alloc_cx(cx: *mut sift_abi::HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
     if p.is_null() {
@@ -93,13 +90,13 @@ fn ids_hash(ids: *const CSiftPartColIdentity, n: usize) -> Result<u32, SiftError
 fn leaf_is_path(s: &CSiftF2Store, leaf: usize) -> bool {
     !s.path_def.is_null() && !unsafe { (*s.path_def.add(leaf)).path }.is_null()
 }
-fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<(), SiftError> {
+fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Result<(), SiftError> {
     unsafe {
         let st = &mut *st_p.cast::<CSiftF2Store>();
-        let cx = st.cx.cast::<c_void>();
+        let cx: *mut u8 = st.cx.cast();
         let natts = def_natts(rel);
         let x_ptr = alloc_cx(cx.cast(), size_of::<CSiftTblF2ExtraPrefix>(), true)?;
-        st.host_data = x_ptr;
+        st.host_data = x_ptr.cast();
         st.natts = natts;
         st.paths = ptr::null_mut();
         st.has_groups = false;
@@ -230,7 +227,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
                     42,
                     &mut CSiftF2PgIo {
                         p0: rel.cast(),
-                        p1: st_p,
+                        p1: st_p.cast(),
                         a: 0,
                         ..Default::default()
                     },
@@ -241,7 +238,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
             42,
             &mut CSiftF2PgIo {
                 p0: rel.cast(),
-                p1: st_p,
+                p1: st_p.cast(),
                 a: 1,
                 ..Default::default()
             },
@@ -289,7 +286,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
             42,
             &mut CSiftF2PgIo {
                 p0: rel.cast(),
-                p1: st_p,
+                p1: st_p.cast(),
                 a: 2,
                 ..Default::default()
             },
@@ -309,7 +306,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
         }
         st.spec.preagg = !off;
         st.spec.preagg_decl = if sift_preagg_decl_any(pd.cast()) {
-            pd
+            pd.cast()
         } else {
             ptr::null_mut()
         };
@@ -319,7 +316,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
             33,
             &mut CSiftF2PgIo {
                 p0: rel.cast(),
-                p1: st_p,
+                p1: st_p.cast(),
                 ..Default::default()
             },
         )?;
@@ -361,8 +358,8 @@ pub unsafe fn ddl_define_leaves_try(
 }
 pub unsafe fn ddl_adopt_layout_try(
     tr: *mut c_void,
-    to_p: *mut c_void,
-    fr_p: *const c_void,
+    to_p: *mut CSiftF2Store,
+    fr_p: *const CSiftF2Store,
 ) -> Result<(), sift_host::SiftError> {
     let to = unsafe { &mut *to_p.cast::<CSiftF2Store>() };
     let fr = unsafe { &*fr_p.cast::<CSiftF2Store>() };
@@ -389,7 +386,7 @@ pub unsafe fn ddl_adopt_layout_try(
     Ok(())
 }
 pub unsafe fn ddl_build_col_map_try(
-    s_p: *const c_void,
+    s_p: *const CSiftF2Store,
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     cx: *mut sift_abi::HostMemCtx,
@@ -476,7 +473,7 @@ pub unsafe fn ddl_build_col_map_try(
                     p0: rel.cast(),
                     p1: cx.cast(),
                     p2: m.missing_cell.add(c).cast(),
-                    cp0: s_p,
+                    cp0: s_p.cast(),
                     a: (*s.leaf_attno.add(c)) as u32,
                     b0: leaf_is_path(s, c),
                     ..Default::default()
@@ -488,7 +485,7 @@ pub unsafe fn ddl_build_col_map_try(
             }
         }
         sift_host_free(sc);
-        *out = m_raw;
+        *out = m_raw.cast();
         Ok(())
     }
 }

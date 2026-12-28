@@ -23,11 +23,11 @@ struct TierQuotaSlot {
 }
 use crate::host::sift_tier_quota_dsm_get;
 #[inline]
-unsafe fn sift_shm_host_spin_lock(lock: *mut c_void) {
+unsafe fn sift_shm_host_spin_lock(lock: *mut u8) {
     unsafe { crate::pg::externs::sift_shm_host_spin_lock(lock) };
 }
 #[inline]
-unsafe fn sift_shm_host_spin_unlock(lock: *mut c_void) {
+unsafe fn sift_shm_host_spin_unlock(lock: *mut u8) {
     unsafe { crate::pg::externs::sift_shm_host_spin_unlock(lock) };
 }
 #[repr(C)]
@@ -118,12 +118,12 @@ unsafe fn with_quota_slot<R>(
             return default;
         }
         if !lock.is_null() {
-            sift_shm_host_spin_lock(lock);
+            sift_shm_host_spin_lock(lock.cast());
         }
         let s = quota_slot_find(slots_raw.cast::<TierQuotaSlot>(), dir_hash, create);
         let out = if !s.is_null() { f(&mut *s) } else { default };
         if !lock.is_null() {
-            sift_shm_host_spin_unlock(lock);
+            sift_shm_host_spin_unlock(lock.cast());
         }
         out
     }
@@ -250,7 +250,7 @@ pub unsafe extern "C" fn sift_tier_cache_read_staged(
     ref_p: *const SiftTierPartRefC,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     stage: *mut CTierReadStage,
     err: *mut SiftTierErrC,
 ) -> c_int {

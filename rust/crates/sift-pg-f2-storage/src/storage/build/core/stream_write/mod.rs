@@ -1,4 +1,3 @@
-use sift_pg_base::zero::FromZeros;
 mod exports;
 pub use self::exports::{
     sift_r3_part_stream_begin, sift_r3_part_stream_free, sift_r3_part_stream_push_cursor_row,
@@ -7,18 +6,15 @@ pub use self::exports::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 pub(super) unsafe fn begin_preagg_with_plan(
     w: CStreamPtr,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let pa = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_bs_preagg_begin_try(*w.rel(), plan, *w.pa_cap(), output, eb)
-        })?;
-        *w.pa() = pa;
-        Ok(())
-    }
+    let pa = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_r3_bs_preagg_begin_try(*w.rel(), plan.cast(), *w.pa_cap(), output, eb)
+    })?;
+    unsafe { *w.pa() = pa };
+    Ok(())
 }
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CColIn, CPartBuf, CPendDelRec};
@@ -86,7 +82,7 @@ fn cursor_row_str_bytes(cur: &CStageSliceCursor, r: usize) -> u64 {
                 let g = parent as usize;
                 let e0 = *(*cur.cols.add(g)).estart.add(r) as usize;
                 let e1 = *(*cur.cols.add(g)).estart.add(r + 1) as usize;
-                if *spec.kinds.add(c) == SIFT_CELL_STR as i32 && !cv.all_null {
+                if *spec.kinds.add(c) == SIFT_CELL_STR as c_int && !cv.all_null {
                     for j in e0..e1 {
                         if cv.isnull.is_null() || !*cv.isnull.add(j) {
                             bytes += *cv.slen.add(j) as u64;
@@ -99,7 +95,7 @@ fn cursor_row_str_bytes(cur: &CStageSliceCursor, r: usize) -> u64 {
                     }
                 }
             } else {
-                if *spec.kinds.add(c) == SIFT_CELL_STR as i32
+                if *spec.kinds.add(c) == SIFT_CELL_STR as c_int
                     && !cv.all_null
                     && (cv.isnull.is_null() || !*cv.isnull.add(r))
                 {
@@ -187,7 +183,9 @@ fn dict_codes(w: CStreamPtr, c: usize, cnt: c_int) -> Result<*mut u32, SiftError
         let seen = *(*w.dict_seen()).add(c);
         let dcbuf = (*w.dcodes()).add(c);
         sift_f2d_gran_part_buf_reset(dcbuf);
-        host_result!(sift_r3_saux_part_buf_reserve(dcbuf, (nv.max(1) as u64) * 4))?;
+        crate::guard::call_host(|eb| {
+            sift_r3_saux_part_buf_reserve(dcbuf, (nv.max(1) as u64) * 4, eb)
+        })?;
         let dc = (*dcbuf).data.cast::<u32>();
         for i in 0..nv {
             let is_null = !col.isnull.is_null() && *col.isnull.add(i);
@@ -241,7 +239,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 ))?;
             }
             ensure_gran_arrays_impl(w, g)?;
-            let mut rows0: CRows = FromZeros::new_zeroed();
+            let mut rows0: CRows = core::mem::zeroed();
             sift_r3_bs_rowbuf_rows_try(rb, *w.gcols(), spec, &mut rows0)?;
             let sh = *w.shared();
             for c in 0..nc as usize {
@@ -358,12 +356,15 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 let gres = (|| -> Result<(), SiftError> {
                     let nchunks = nc + 1;
                     for c in 0..nchunks as usize {
-                        host_result!(sift_r3_bs_granule_chunk_put_buf_try(
-                            (*w.chunk_bodies()).add(c),
-                            (*w.chunk_refs()).add(c),
-                            &gi,
-                            c as i32
-                        ))?;
+                        crate::guard::call_host(|eb| {
+                            sift_r3_bs_granule_chunk_put_buf_try(
+                                (*w.chunk_bodies()).add(c),
+                                (*w.chunk_refs()).add(c),
+                                &gi,
+                                c as c_int,
+                                eb,
+                            )
+                        })?;
                     }
                     sift_f2d_gran_part_buf_reset(w.granule_enc());
                     check_host(
@@ -402,7 +403,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 }
                 let added = sift_pg_base::guard::host_out(false, |output, eb| {
                     sift_r3_bs_preagg_add_granule_try(SiftR3BsPreaggAddGranuleTryArgs {
-                        pa: *w.pa(),
+                        pa: (*w.pa()).cast(),
                         g,
                         gcols: *w.gcols(),
                         cnt,

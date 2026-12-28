@@ -61,7 +61,7 @@ unsafe fn excl_find_key(
                 excl_sec,
                 ft.keys_off + u64::from(mid) * ek_sz,
                 ek_sz,
-                ptr::from_mut(ek).cast::<c_void>(),
+                ptr::from_mut(ek).cast(),
                 err,
             ))?;
             match ek.key_ord.cmp(&key_ord) {
@@ -92,7 +92,7 @@ unsafe fn excl_find_cell<T: Copy>(
                 excl_sec,
                 base + u64::from(mid) * sz,
                 sz,
-                ptr::from_mut(cell).cast::<c_void>(),
+                ptr::from_mut(cell).cast(),
                 err,
             ))?;
             let mut kb = [0u8; 4];

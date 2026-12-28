@@ -557,7 +557,7 @@ pub unsafe extern "C" fn sift_skip_decl_take(pp: *mut *const c_char) -> u8 {
 }
 #[derive(Debug)]
 pub struct SiftRsSkipBuildArgs {
-    pub rows: *const c_void,
+    pub rows: *const CSiftRows,
     pub gstart: *const c_int,
     pub ng_in: c_int,
     pub dicts: *const *const CDictEnc,

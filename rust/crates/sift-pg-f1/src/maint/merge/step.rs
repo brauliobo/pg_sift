@@ -109,7 +109,7 @@ pub unsafe fn sift_rs_maint_merge_next(
                     merge::redecide(index, false)?;
                 }
             }
-            dir_free(snap);
+            dir_free(snap.cast());
             let mut again = false;
             let mut res = SIFT_STEP_IDLE;
             if !skip_busy {

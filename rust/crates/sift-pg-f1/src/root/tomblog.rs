@@ -10,13 +10,15 @@ use crate::root::pg_callbacks::{
 use crate::root::supersede::tombs_flush_impl;
 use crate::root::tombstone_vacuum::tl_vacuum_exec_rs;
 pub(crate) use crate::track::SiftTombChanC;
-use crate::track::{SIFT_TOMB_COMPLETE, SIFT_XID_ABORTED, SIFT_XID_COMMITTED};
-use crate::track::{SIFT_TOMB_LOCK, SiftTombC};
+use crate::track::{
+    SIFT_TOMB_COMPLETE, SIFT_TOMB_LOCK, SIFT_XID_ABORTED, SIFT_XID_COMMITTED, SiftTombC,
+};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
+use sift_abi::handles::SiftTombLog;
 use sift_abi::pg::FROZEN_XID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -255,23 +257,23 @@ unsafe fn refresh_dir_slot(
     cxt: *mut HostMemCtx,
     dir_slot: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let cur = *dir_slot;
-        let dv = dir_version(index)?;
-        if !cur.is_null() && snap_version(cur.cast()) == dv {
-            return Ok(());
-        }
-        if !cur.is_null() {
-            crate::execution_kernels::sift_dir_free(cur);
+    let cur = unsafe { *dir_slot };
+    let dv = unsafe { dir_version(index)? };
+    if !cur.is_null() && unsafe { snap_version(cur.cast()) } == dv {
+        return Ok(());
+    }
+    if !cur.is_null() {
+        unsafe {
+            crate::execution_kernels::sift_dir_free(cur.cast());
             *dir_slot = ptr::null_mut();
         }
-        let old = mcxt_switch(cxt);
-        let dr = dir_read_snap(index, 3, false, true);
-        mcxt_switch(old);
-        let (snap, _, _, _, _, _, _, _, _) = dr?;
-        *dir_slot = snap;
-        Ok(())
     }
+    let old = unsafe { mcxt_switch(cxt) };
+    let dr = unsafe { dir_read_snap(index, 3, false, true) };
+    unsafe { mcxt_switch(old) };
+    let (snap, _, _, _, _, _, _, _, _) = dr?;
+    unsafe { *dir_slot = snap };
+    Ok(())
 }
 fn log_ent_prepare(index: *mut HostRel) -> Result<u32, SiftError> {
     unsafe {
@@ -351,16 +353,16 @@ unsafe fn check_seg_fmt(
     dir_slot: *mut c_void,
     max_read: c_int,
 ) -> Result<Option<u64>, SiftError> {
-    unsafe {
-        let dir = *(dir_slot.cast::<*const c_void>());
-        let seg = crate::tomb::runtime::sift_tomb_find_seg(dir);
-        if seg.is_null() {
-            return Ok(None);
-        }
-        let (fmt, seg_gen) = ((*seg).format, (*seg).generation);
-        if c_int::from(fmt) > max_read {
-            let meta = rel_meta_info(index)?;
-            let nm = CStr::from_ptr(meta.name).to_str().unwrap_or("");
+    let dir = unsafe { *(dir_slot.cast::<*const c_void>()) };
+    let seg = unsafe { crate::tomb::runtime::sift_tomb_find_seg(dir.cast()) };
+    if seg.is_null() {
+        return Ok(None);
+    }
+    let (fmt, seg_gen) = unsafe { ((*seg).format, (*seg).generation) };
+    if c_int::from(fmt) > max_read {
+        let meta = unsafe { rel_meta_info(index)? };
+        let nm = unsafe { CStr::from_ptr(meta.name) }.to_str().unwrap_or("");
+        {
             pg_error(
                 ERRCODE_OBJ_NOT_IN_PREREQ,
                 &format!(
@@ -370,8 +372,8 @@ unsafe fn check_seg_fmt(
                 Some("Use a newer pg_sift, or REINDEX."),
             )?;
         }
-        Ok(Some(seg_gen))
     }
+    Ok(Some(seg_gen))
 }
 pub(crate) fn col_log_impl(index: *mut HostRel, entries: bool) -> Result<*mut c_void, SiftError> {
     unsafe {
@@ -518,7 +520,7 @@ pub(crate) unsafe fn maint_bulkdelete_tomb_impl(
     index: *mut HostRel,
     cb: *const c_void,
     cb_state: *mut c_void,
-    stats: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
 ) -> Result<(), SiftError> {
     let log = col_log_impl(index, true)?;
     if log.is_null() {
@@ -552,7 +554,7 @@ pub unsafe fn sift_rs_col_log_cache_stats(entries_out: *mut i64, bytes_out: *mut
     }
 }
 /* ---- Direct PostgreSQL C-ABI entrypoints ---- */
-pub unsafe extern "C" fn sift_col_log(index: *mut HostRel) -> *mut c_void {
+pub unsafe extern "C" fn sift_col_log(index: *mut HostRel) -> *mut SiftTombLog {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
@@ -560,9 +562,9 @@ pub unsafe extern "C" fn sift_col_log(index: *mut HostRel) -> *mut c_void {
             Ok(())
         });
     }
-    out
+    out.cast()
 }
-pub unsafe extern "C" fn sift_col_log_header(index: *mut HostRel) -> *mut c_void {
+pub unsafe extern "C" fn sift_col_log_header(index: *mut HostRel) -> *mut SiftTombLog {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
@@ -570,9 +572,9 @@ pub unsafe extern "C" fn sift_col_log_header(index: *mut HostRel) -> *mut c_void
             Ok(())
         });
     }
-    out
+    out.cast()
 }
-pub unsafe extern "C" fn sift_col_log_appender(index: *mut HostRel) -> *mut c_void {
+pub unsafe extern "C" fn sift_col_log_appender(index: *mut HostRel) -> *mut SiftTombLog {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
@@ -580,23 +582,23 @@ pub unsafe extern "C" fn sift_col_log_appender(index: *mut HostRel) -> *mut c_vo
             Ok(())
         });
     }
-    out
+    out.cast()
 }
 pub unsafe extern "C" fn sift_col_log_create(index: *mut HostRel) {
     unsafe { pg_global::result(|| col_log_create_impl(index)) };
 }
 pub unsafe extern "C" fn maint_bulkdelete_tomb(
     index: *mut HostRel,
-    _e: *const c_void,
+    _e: *const sift_abi::handles::SiftSegEntry,
     cb: *const c_void,
     cb_state: *mut c_void,
-    stats: *mut c_void,
+    stats: *mut sift_abi::handles::IndexBulkDeleteResult,
 ) {
     unsafe {
-        pg_global::result(|| maint_bulkdelete_tomb_impl(index, cb, cb_state, stats));
+        pg_global::result(|| maint_bulkdelete_tomb_impl(index, cb, cb_state, stats.cast()));
     }
 }
-pub unsafe extern "C" fn maint_vacuum_log(info: *mut c_void) {
+pub unsafe extern "C" fn maint_vacuum_log(info: *mut sift_abi::handles::IndexVacuumInfo) {
     unsafe {
         pg_global::result(|| {
             let r_v = pg_leaf!(RootCache; i32s_0: 4, p0: info).try_run()?;

@@ -181,7 +181,7 @@ pub struct CLivePartDict {
     pub off: *mut u32,
     pub bytes: *mut c_char,
     pub fsst: *mut c_void,
-    pub zstd_ddict: *const c_void,
+    pub zstd_ddict: *const sift_abi::handles::ZstdDDict,
 }
 impl CLivePartDict {
     const fn empty() -> Self {
@@ -224,7 +224,7 @@ impl CellDicts {
                     bytes: kd.d.bytes.cast_mut(),
                     ..CLivePartDict::empty()
                 };
-                self.ptrs[d] = ptr::addr_of!(self.dicts[d]).cast::<c_void>();
+                self.ptrs[d] = ptr::addr_of!(self.dicts[d]).cast();
                 reads.cell_dict = self.ptrs.as_ptr();
             }
         }

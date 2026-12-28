@@ -57,9 +57,10 @@ pub(crate) fn schema_of_rs(
                     let ncols: c_int = rd_at(seg_sc, col_off::SCHEMA_NCOLS);
                     let cols: *mut c_void = rd_at(seg_sc, col_off::SCHEMA_COLS);
                     let st_cxt: *mut sift_abi::HostMemCtx = rd_at(st, rel_off::CXT);
-                    sc = crate::table::f2::pg::schema_create(st_cxt.cast(), cols, ncols)?;
+                    sc = crate::table::f2::pg::schema_create(st_cxt.cast(), cols.cast(), ncols)?
+                        .cast();
                 }
-                sift_rs_f1_gcache_schema_put(st, gen_id, hash, sc);
+                sift_rs_f1_gcache_schema_put(st, gen_id, hash, sc.cast());
                 Ok(sc)
             })();
             let _ = crate::dml::stor_direct::cseg_close(seg);
@@ -140,7 +141,7 @@ fn fetch_scan_rs(
         let st_cxt: *mut sift_abi::HostMemCtx = rd_at(st, rel_off::CXT);
         let old_cx = MemoryContextSwitchTo(st_cxt);
         let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
-        let res = gscan_begin_rs(rel, desc, st, dir, ptr::null_mut(), sb);
+        let res = gscan_begin_rs(rel, desc.cast(), st, dir, ptr::null_mut(), sb);
         MemoryContextSwitchTo(old_cx);
         let g = res?;
         (*g).cached = true;
@@ -222,7 +223,7 @@ pub(crate) fn group_fetch_rs(
                 unit_load_rs(gs, k, sb)?;
                 let mut tc = CItemPointerData::new(0, 0);
                 sift_key_to_tid(rv.key, &mut tc);
-                rv.tuple = row_tuple_rs(gs, pos, tc)?;
+                rv.tuple = (row_tuple_rs(gs, pos, tc)?).cast();
             }
             Ok(true)
         })();

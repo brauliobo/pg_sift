@@ -88,7 +88,7 @@ unsafe fn elem_cd_check(
         let eff_inputs = if !rel_inputs.is_null() {
             rel_inputs
         } else {
-            sr.inputs
+            sr.inputs.cast()
         };
         let mut ok = true;
         if !cd_matches_offer_inner(
@@ -96,7 +96,7 @@ unsafe fn elem_cd_check(
             record,
             o,
             eff_bloom,
-            eff_inputs,
+            eff_inputs.cast(),
             has_applied_cd,
             err,
         ) {
@@ -389,7 +389,7 @@ pub unsafe extern "C" fn sift_preagg_elem_live_subtract(
     dicts: *const CSiftKeyDict,
     reads_in: *const CLiveReads,
     rel_att_bloom: u64,
-    rel_inputs: *const c_void,
+    rel_inputs: *const sift_abi::PgBitmapset,
     gran: *mut CLiveGran,
 ) -> bool {
     unsafe {
@@ -402,7 +402,7 @@ pub unsafe extern "C" fn sift_preagg_elem_live_subtract(
                 dicts,
                 reads_in,
                 rel_att_bloom,
-                rel_inputs,
+                rel_inputs: rel_inputs.cast(),
                 gran,
                 err,
             })

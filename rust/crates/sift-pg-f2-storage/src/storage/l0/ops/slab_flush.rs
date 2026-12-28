@@ -106,7 +106,7 @@ pub unsafe fn sift_r3_l0_slab_flush_available(
         let mut eb = SiftErrBuf::default();
         let rc = sift_r3_l0_part_tail_read_try(
             rel,
-            entry,
+            entry.cast(),
             &mut l0_head,
             &mut bounds,
             tv.as_mut_ptr().cast(),
@@ -160,7 +160,15 @@ pub(super) fn read_part_tail(
     bounds: &mut CL0Bounds,
     tv: *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_r3_l0_part_tail_read_try(rel, entry, head, bounds, tv)) }
+    unsafe {
+        host_result!(sift_r3_l0_part_tail_read_try(
+            rel,
+            entry.cast(),
+            head,
+            bounds,
+            tv.cast()
+        ))
+    }
 }
 pub unsafe fn sift_r3_l0_slab_flush_at(
     rel: *mut HostRel,

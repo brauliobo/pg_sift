@@ -191,7 +191,7 @@ pub struct CChunkOpts {
     pub alg: c_int,
     pub dict: *const CDictEnc,
     pub fsst: *const c_void,
-    pub cdict: *const c_void,
+    pub cdict: *const sift_abi::handles::ZstdCDict,
     pub framed: bool,
     pub framed_large: bool,
     pub _pad: [u8; 6],
@@ -275,7 +275,7 @@ pub struct CGranuleIn {
     pub _pad1: u32,
     pub dicts: *const *const CDictEnc,
     pub part_fsst: *const *const c_void,
-    pub part_cdict: *const *const c_void,
+    pub part_cdict: *const *const sift_abi::handles::ZstdCDict,
     pub framed: bool,
     pub framed_large: bool,
     pub _pad2: [u8; 6],
@@ -295,7 +295,7 @@ pub struct CGranulePartDict {
     pub off: *const u32,
     pub bytes: *const c_char,
     pub fsst: *const c_void,
-    pub _tail: *const c_void,
+    pub _tail: *const sift_abi::handles::ZstdDDict,
 }
 
 #[cfg(feature = "host-pg")]
@@ -309,7 +309,7 @@ pub struct CGranuleView {
     pub hdr: *const CGranuleHeader,
     pub chunks: *const *const c_char,
     pub dicts: *const CPartDicts,
-    pub dict_rel: *mut c_void,
+    pub dict_rel: *mut sift_abi::HostRel,
     pub dict_part: *const c_void,
     pub load_dict: CLoadDictFn,
 }
@@ -425,6 +425,16 @@ impl From<&DynZone> for CSiftDynZone {
 pub use sift_pg_base::pg::frame::CSiftFfiFrame;
 
 #[cfg(feature = "host-pg")]
+#[repr(C)]
+#[derive(Debug)]
+pub struct CSiftPartReadPage {
+    pub part: *const CSiftPart,
+    pub block: u32,
+    pub data: [u8; sift_abi::pg::BLCKSZ],
+}
+#[cfg(feature = "host-pg")]
+const _: () = assert!(size_of::<CSiftPartReadPage>() == 8208);
+#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPart` (`src/col/f2/meta.h`, 264 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -452,7 +462,7 @@ pub struct CSiftPart {
     pub read_uncached: bool,
     pub _pad3: [u8; 6],
     pub aux: *mut c_void,
-    pub read_page: *mut c_void,
+    pub read_page: *mut CSiftPartReadPage,
     pub read_page_mask: u8,
     pub _pad4: [u8; 7],
     pub decoded: *mut c_void,

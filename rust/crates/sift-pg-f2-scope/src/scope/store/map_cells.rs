@@ -2,6 +2,7 @@ use super::map_rows::sift_scope_dict_code;
 use crate::scope::store::over::core::{
     CSiftF2ScopeCell, CSiftMeasMask, CSiftScopeNewest, SIFT_SCOPE_MEAS_CAP,
 };
+use crate::scope::store::pg::abs::rowbuf::SiftPgPreaggGranStepArgs;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -26,22 +27,23 @@ pub struct CSiftMapProjection {
     pub values: *const i64,
     pub nulls: *const bool,
 }
-pub use crate::abi::sift_types::{CSiftStrCell, SiftGranuleDict as CSiftGranuleDict};
+pub use crate::abi::sift_types::CSiftStrCell;
+pub use crate::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 const _: () = assert!(size_of::<CMapDispatch>() == 4096);
 const _: () = assert!(size_of::<CSiftScopeMapMeasure>() == 88);
 const _: () = assert!(size_of::<CSiftMapProjection>() == 56);
 const _: () = assert!(size_of::<CSiftGranuleDict>() == 40);
 const _: () = assert!(size_of::<CSiftStrCell>() == 16);
 pub(crate) use super::query_rt::sift_f2b_hook_allocset_create;
+use super::query_rt::sift_pg_preagg_gran_step as sift_f2b_hook_preagg_gran_step;
+use super::query_rt::sift_pg_preagg_ngranules as sift_f2b_hook_preagg_ngranules;
 use super::query_rt::{
     SiftF2bHookGranuleDecodeColArgs, SiftF2bHookGranuleOpenForCellsArgs,
-    SiftF2bHookScopeCellsRunGroupArgs, SiftPgPreaggGranStepArgs, sift_f2b_hook_copy_cstr_in,
+    SiftF2bHookScopeCellsRunGroupArgs, sift_f2b_hook_copy_cstr_in,
     sift_f2b_hook_granule_decode_col, sift_f2b_hook_granule_open_for_cells,
     sift_f2b_hook_leaf_store_kind, sift_f2b_hook_map_part_code_get,
     sift_f2b_hook_map_part_dict_code, sift_f2b_hook_map_strings_get_or_init,
     sift_f2b_hook_scope_cells_run_group, sift_f2b_hook_string_bucket,
-    sift_pg_preagg_gran_step as sift_f2b_hook_preagg_gran_step,
-    sift_pg_preagg_ngranules as sift_f2b_hook_preagg_ngranules,
 };
 pub use crate::pg::externs::sift_host_pg_mcxt_delete;
 /* ---- 1. map_dispatch.c ---- */
@@ -89,7 +91,11 @@ pub unsafe fn sift_rs_f2b_map_part_code(
         sift_f2b_hook_map_part_code_get(s.cast(), slot, &mut known, &mut code);
         if !known {
             sift_pg_base::host_result!(sift_f2b_hook_map_part_dict_code(
-                p, s, m, key_leaf, &mut code
+                p,
+                s.cast(),
+                m,
+                key_leaf,
+                &mut code
             ))?;
         }
         *code_out = code;
@@ -186,7 +192,7 @@ pub unsafe fn sift_rs_f2b_granule_cells(
                 leaves,
                 nleaves,
                 nrows_out: gnrows,
-                v_buf: v_buf.as_mut_ptr() as *mut c_void,
+                v_buf: v_buf.as_mut_ptr().cast(),
                 err: eb,
             })
         })?;

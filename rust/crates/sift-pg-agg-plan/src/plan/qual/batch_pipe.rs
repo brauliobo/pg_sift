@@ -152,8 +152,9 @@ impl QualPipeHost for S1QualPipeHost {
     }
     fn bq_add_text(&self, clause: u64, clause_idx: i32) -> Result<bool, SiftError> {
         let bq = unsafe { &mut *self.bq };
-        let tq_ptr = crate::plan::s1::qual::context_zero(self.cx as usize as *mut c_void)?;
-        let sl = bq_text_slot(bq.in_ptr as usize as *mut c_void, clause, tq_ptr)?;
+        let tq_ptr =
+            crate::plan::s1::qual::context_zero(self.cx as usize as *mut sift_abi::PgNode)?;
+        let sl = bq_text_slot(bq.in_ptr as usize as *mut sift_abi::PgNode, clause, tq_ptr)?;
         if sl < 0 {
             let _ = crate::plan::host::pg::free(tq_ptr)?;
             return Ok(false);
@@ -172,14 +173,18 @@ impl QualPipeHost for S1QualPipeHost {
         let bq = unsafe { &mut *self.bq };
         let ql = ast::single_item_list(clause)?;
         let out = crate::plan::s1::qual::qual_context_zero(
-            self.cx as usize as *mut c_void,
-            clause as usize as *mut c_void,
-            bq.in_ptr as usize as *mut c_void,
+            self.cx as usize as *mut sift_abi::PgNode,
+            clause as usize as *mut sift_abi::PgNode,
+            bq.in_ptr as usize as *mut sift_abi::PgNode,
         )?;
         let step_ptr = out.0;
         let slot = out.1 as i64 as i32;
         let vx_ptr = if bq_machine_eligible(clause)? {
-            crate::plan::s1::qual::compile_machine(self.cx as usize as *mut c_void, ql, bq.in_ptr)?
+            crate::plan::s1::qual::compile_machine(
+                self.cx as usize as *mut sift_abi::PgNode,
+                ql,
+                bq.in_ptr,
+            )?
         } else {
             0
         };
@@ -188,7 +193,7 @@ impl QualPipeHost for S1QualPipeHost {
         } else {
             ptr::null_mut()
         };
-        let _ = ast::free_list(ql as usize as *mut c_void)?;
+        let _ = ast::free_list(ql as usize as *mut sift_abi::PgNode)?;
         if slot < 0 {
             return Err(SiftError::invalid(
                 "the scan decodes the column of a calendar step",
@@ -211,7 +216,7 @@ impl QualPipeHost for S1QualPipeHost {
     fn bq_machine_open_slice(&self, clauses: &[u64]) -> Result<bool, SiftError> {
         let bq = unsafe { &mut *self.bq };
         let trial = crate::plan::host::pg::small_context(
-            self.cx as usize as *mut c_void,
+            self.cx as usize as *mut sift_abi::PgNode,
             c"sift batch qual program".as_ptr().cast_mut().cast(),
         )?;
         let ql = pg_list(clauses)?;
@@ -221,18 +226,18 @@ impl QualPipeHost for S1QualPipeHost {
             bq.has_vx = true;
             Ok(true)
         } else {
-            let _ = crate::plan::host::pg::delete_context(trial as usize as *mut c_void)?;
+            let _ = crate::plan::host::pg::delete_context(trial as usize as *mut sift_abi::PgNode)?;
             Ok(false)
         }
     }
     fn bq_machine_probe_slice(&self, clauses: &[u64]) -> Result<bool, SiftError> {
         let in_ptr = unsafe { (*self.bq).in_ptr };
         let tr = crate::plan::host::pg::small_context(
-            self.cx as usize as *mut c_void,
+            self.cx as usize as *mut sift_abi::PgNode,
             c"sift batch qual probe".as_ptr().cast_mut().cast(),
         )?;
         let ok = crate::plan::s1::qual::machine_eligible(tr, pg_list(clauses)?, in_ptr, 0)? != 0;
-        let _ = crate::plan::host::pg::delete_context(tr as usize as *mut c_void)?;
+        let _ = crate::plan::host::pg::delete_context(tr as usize as *mut sift_abi::PgNode)?;
         Ok(ok)
     }
     fn bq_finish_open(&self, pg: &[u64], needs_exec: &[u64]) -> Result<(), SiftError> {
@@ -258,7 +263,8 @@ impl QualPipeHost for S1QualPipeHost {
         varattno: i16,
         opno: u32,
     ) -> Result<Option<(i16, u32, i32, bool)>, SiftError> {
-        let hdr = crate::plan::s1::qual::index_key_columns(self.index as usize as *mut c_void)?;
+        let hdr =
+            crate::plan::s1::qual::index_key_columns(self.index as usize as *mut sift_abi::PgNode)?;
         if hdr.0 == 0 {
             return Ok(None);
         }
@@ -268,7 +274,7 @@ impl QualPipeHost for S1QualPipeHost {
         for (i, &katt) in keys.iter().enumerate() {
             if katt == varattno {
                 let p = crate::plan::s1::qual::index_expression_operator(
-                    self.index as usize as *mut c_void,
+                    self.index as usize as *mut sift_abi::PgNode,
                     u64::from(opno),
                     i as i64,
                 )?;
@@ -306,18 +312,18 @@ impl QualPipeHost for S1QualPipeHost {
         rhs: u64,
     ) -> Result<u64, SiftError> {
         Ok((crate::plan::s1::qual::type_base(
-            op as usize as *mut c_void,
+            op as usize as *mut sift_abi::PgNode,
             u64::from(opno),
-            var as usize as *mut c_void,
-            rhs as usize as *mut c_void,
+            var as usize as *mut sift_abi::PgNode,
+            rhs as usize as *mut sift_abi::PgNode,
             i64::from(att),
         )?) as usize as u64)
     }
     fn build_promoted_saop(&self, sa: u64, var: u64, att: i16, rhs: u64) -> Result<u64, SiftError> {
         Ok((crate::plan::s1::qual::qual_type_base(
-            sa as usize as *mut c_void,
-            var as usize as *mut c_void,
-            rhs as usize as *mut c_void,
+            sa as usize as *mut sift_abi::PgNode,
+            var as usize as *mut sift_abi::PgNode,
+            rhs as usize as *mut sift_abi::PgNode,
             i64::from(att),
         )?) as usize as u64)
     }
@@ -347,25 +353,25 @@ impl QualPipeHost for S1QualPipeHost {
                     if fio.out[0] == 0 {
                         return Ok(false);
                     }
-                    let cp = ast::copy_list(ext.r#where)?;
-                    ext.r#where = ast::append(cp, iq as usize as *mut c_void)?;
+                    let cp = ast::copy_list(ext.r#where.cast())?;
+                    ext.r#where = (ast::append(cp, iq as usize as *mut sift_abi::PgNode)?).cast();
                     return Ok(true);
                 }
             }
-            let cp = ast::copy_list(spec.indexqual)?;
-            spec.indexqual = ast::append(cp, iq as usize as *mut c_void)?;
+            let cp = ast::copy_list(spec.indexqual.cast())?;
+            spec.indexqual = (ast::append(cp, iq as usize as *mut sift_abi::PgNode)?).cast();
             Ok(true)
         }
     }
     fn split_check_clause(&self, clause: u64) -> Result<i32, SiftError> {
         let is_txt = sq_text_clause(clause as usize as *mut sift_abi::PgNode, self.relid)?;
         if !is_txt {
-            let ql = ast::single_item_list(clause)? as usize as *mut c_void;
+            let ql = ast::single_item_list(clause)? as usize as *mut sift_abi::PgNode;
             if crate::plan::s1::qual::split_machine_clause(
-                self.cx as usize as *mut c_void,
+                self.cx as usize as *mut sift_abi::PgNode,
                 ql,
-                self.split_in as usize as *mut c_void,
-                self.params as usize as *mut c_void,
+                self.split_in as usize as *mut sift_abi::PgNode,
+                self.params as usize as *mut sift_abi::PgNode,
                 self.relid,
             )? != 0
             {
@@ -375,14 +381,14 @@ impl QualPipeHost for S1QualPipeHost {
         if is_txt {
             let batch = native_ast::copy(clause as *const _)?;
             let _ = crate::plan::s1::qual::change_vars(
-                batch as usize as *mut c_void,
+                batch as usize as *mut sift_abi::PgNode,
                 self.relid,
                 SIFT_AGG_BQ_RELID,
             )?;
             if self.root == 0 || bq_plan_ok(self.root, self.split_in, batch)? {
                 let _ = crate::plan::s1::qual::append(
-                    self.split_out as usize as *mut c_void,
-                    batch as usize as *mut c_void,
+                    self.split_out as usize as *mut sift_abi::PgNode,
+                    batch as usize as *mut sift_abi::PgNode,
                 )?;
                 return Ok(2);
             }
@@ -394,14 +400,14 @@ impl QualPipeHost for S1QualPipeHost {
         machine: &[u64],
         _texts: &[u64],
     ) -> Result<bool, SiftError> {
-        let ml = pg_list(machine)? as usize as *mut c_void;
+        let ml = pg_list(machine)? as usize as *mut sift_abi::PgNode;
         Ok(crate::plan::s1::qual::compile_split_quals(
-            self.cx as usize as *mut c_void,
+            self.cx as usize as *mut sift_abi::PgNode,
             ml,
-            self.split_in as usize as *mut c_void,
+            self.split_in as usize as *mut sift_abi::PgNode,
             self.params,
             self.relid,
-            self.split_out as usize as *mut c_void,
+            self.split_out as usize as *mut sift_abi::PgNode,
         )? != 0)
     }
 }
@@ -414,8 +420,8 @@ fn vexpr_filter_call(
     n_raw: u16,
 ) -> Result<u16, SiftError> {
     Ok(crate::plan::s1::qual::filter_batch(
-        ctx as usize as *mut c_void,
-        vx_ptr as usize as *mut c_void,
+        ctx as usize as *mut sift_abi::PgNode,
+        vx_ptr as usize as *mut sift_abi::PgNode,
         cols.as_ptr().cast_mut().cast(),
         in_mask.as_ptr().cast_mut().cast(),
         out_mask.as_mut_ptr().cast(),
@@ -423,11 +429,11 @@ fn vexpr_filter_call(
     )? as u16)
 }
 pub fn bq_open(
-    cx: *mut c_void,
+    cx: *mut sift_abi::PgNode,
     quals: u64,
-    in_ptr: *mut c_void,
-    col_fn: *mut c_void,
-    arg: *mut c_void,
+    in_ptr: *mut sift_abi::PgNode,
+    col_fn: *mut sift_abi::PgNode,
+    arg: *mut sift_abi::PgNode,
     prepared: *mut CSiftAggPgExpr,
     ordered: bool,
 ) -> Result<*mut RustBq, SiftError> {
@@ -521,7 +527,7 @@ pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), 
                         );
                         qual_narrow_i64_to_i32(src_s, dst_s);
                     }
-                    bq.col[i].data = bq.narrow[i].cast::<c_void>();
+                    bq.col[i].data = bq.narrow[i].cast::<c_void>().cast();
                 }
             }
             let left = vexpr_filter_call(
@@ -544,7 +550,7 @@ pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), 
             let mut head_of = [0u16; SIFT_VEC_LEN];
             let mut pass = [0u64; SIFT_VEC_WORDS];
             let _ = crate::plan::s1::exec::executor::step_runs(
-                st.step_ptr as usize as *mut c_void,
+                st.step_ptr as usize as *mut sift_abi::PgNode,
                 bq.src[st.slot as usize].cast_mut().cast(),
                 (bs as *const CSiftBatchSel).cast_mut().cast(),
                 (&raw mut heads.mask).cast(),
@@ -584,7 +590,7 @@ pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), 
                 break;
             }
             apply_bq_text_qual(
-                t.q_ptr as usize as *const c_void,
+                t.q_ptr as usize as *const sift_abi::PgNode,
                 &*bq.src[t.slot as usize],
                 bs,
             );

@@ -41,8 +41,8 @@ fn to_cache_loc(loc: RelFileLocator) -> CacheRelLocator {
         rel_number: loc.rel_number,
     }
 }
-type HostSlot = ChainSlot<*mut c_void, *mut c_void>;
-type HostCache = ChainCacheCore<*mut c_void, *mut c_void>;
+type HostSlot = ChainSlot<*mut u8, *mut u8>;
+type HostCache = ChainCacheCore<*mut u8, *mut u8>;
 sift_pg_base::pg_backend_local! {
     static CC: RefCell<HostCache> = RefCell::new(HostCache::new());
 }
@@ -59,7 +59,7 @@ fn delete_slot_cx(slot: Option<HostSlot>) {
         unsafe { sift_cache_delete_context(s.cx.cast()) };
     }
 }
-fn install_uncached(is_cd: bool, slot: HostSlot) -> *const c_void {
+fn install_uncached(is_cd: bool, slot: HostSlot) -> *const u8 {
     let prev = CC.with(|c| c.borrow_mut().take_uncached(is_cd));
     delete_slot_cx(prev);
     let log_ptr = slot.log;
@@ -99,7 +99,7 @@ struct CcRelInfo {
     tail_or_pd: u32,
     appends: u64,
 }
-unsafe fn read_cc_rel_info(rel: *mut HostRel, entry: *const c_void) -> CcRelInfo {
+unsafe fn read_cc_rel_info(rel: *mut HostRel, entry: *const u8) -> CcRelInfo {
     let mut raw_loc = RelFileLocator::default();
     let mut info = CcRelInfo {
         loc: CacheRelLocator::default(),
@@ -148,10 +148,10 @@ pub extern "C" fn sift_rs_cc_invalidate(hashvalue: u32) {
 }
 pub unsafe fn sift_rs_pend_del_log(
     rel: *mut HostRel,
-    entry: *const c_void,
+    entry: *const u8,
     captured_version: u64,
     epoch: u64,
-    out: &mut *const c_void,
+    out: &mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let info = read_cc_rel_info(rel, entry);
@@ -281,7 +281,7 @@ pub unsafe fn sift_rs_pend_del_log(
 }
 pub unsafe fn sift_rs_col_delta_log_fits(
     rel: *mut HostRel,
-    entry: *const c_void,
+    entry: *const u8,
     anchor: *const CSiftColDeltaAnchor,
     fits_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -362,10 +362,10 @@ pub unsafe fn sift_rs_col_delta_log_fits(
 }
 pub unsafe fn sift_rs_col_delta_log(
     rel: *mut HostRel,
-    entry: *const c_void,
-    tv: *const c_void,
+    entry: *const u8,
+    tv: *const u8,
     appends: u64,
-    out: &mut *const c_void,
+    out: &mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (info, tail_seq) = {
@@ -428,7 +428,7 @@ pub unsafe fn sift_rs_col_delta_log(
                 });
                 touch_key(&key);
                 let committed = sift_cache_limit_bytes() > 0 && sift_cache_commit();
-                let ret_ptr: *const c_void = if committed {
+                let ret_ptr: *const u8 = if committed {
                     found.log
                 } else if let Some(removed) = CC.with(|c| c.borrow_mut().remove_slot(&key)) {
                     install_uncached(true, removed)
@@ -471,7 +471,7 @@ pub unsafe fn sift_rs_col_delta_log(
         Ok(())
     }
 }
-fn cc_commit_or_uncached(is_cd: bool, mut s: HostSlot) -> *const c_void {
+fn cc_commit_or_uncached(is_cd: bool, mut s: HostSlot) -> *const u8 {
     unsafe {
         let fits_budget = {
             let limit = sift_cache_limit_bytes();

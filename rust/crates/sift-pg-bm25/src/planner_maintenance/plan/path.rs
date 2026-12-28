@@ -7,7 +7,6 @@ use crate::planner_maintenance::plan::ast::{
 use crate::planner_maintenance::plan::attr::{FilterEst, filter_estimate};
 use crate::planner_maintenance::plan_match::{KeyedOrder, is_partition, rel_secured, scan_limit};
 use crate::planner_maintenance::{hook_dispatch, host, planner, planner_costs};
-use core::ffi::c_void;
 use core::ptr;
 use sift_bm25::planner_cost::{
     ComputeCountPathCostsArgs, ComputeKeyedPathCostsArgs, ScanCostDocsMathArgs, ScanPathCostIn,
@@ -273,7 +272,7 @@ pub(crate) fn any_list_too_long(
 }
 struct MakePathArgs<'a0, 'a1> {
     heapoid: u32,
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostRelOptInfo,
     cand: &'a0 ScanCand,
     mode: i32,
     k: i64,
@@ -722,7 +721,7 @@ pub(crate) fn count_path(
     })?;
     let actual_res = planner::actual_clauses(cand.residual)?;
     let mut priv_l = node_inspect(cp).detail;
-    priv_l = list_append(priv_l.cast(), actual_res)?.cast();
+    priv_l = list_append(priv_l.cast(), actual_res.cast())?.cast();
     priv_l = list_append(priv_l.cast(), glist.cast())?.cast();
     let in_ri = host::rel_stats(input_rel);
     let out_ri = host::rel_stats(output_rel);

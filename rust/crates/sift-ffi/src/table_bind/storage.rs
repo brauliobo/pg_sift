@@ -63,7 +63,7 @@ pub(super) static TABLE: StorageHost = StorageHost {
             p_1,
             p_2,
             p_3,
-            p_4,
+            p_4.cast(),
             p_5.cast(),
             p_6,
         )
@@ -176,7 +176,7 @@ pub(super) static TABLE: StorageHost = StorageHost {
     #[cfg(feature = "host-pg")]
     sift_r3_f2_validation_capture: |scan, ctx, out, err| unsafe {
         crate::f2::storage::build::core::validate::sift_r3_f2_validation_capture(
-            scan,
+            scan.cast(),
             ctx,
             out.cast(),
             err,

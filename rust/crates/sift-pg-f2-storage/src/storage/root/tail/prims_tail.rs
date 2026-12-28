@@ -33,7 +33,9 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
         })?;
         if !raw.is_null() {
             if crate::f2::storage::compact::runner::xform_rcache_api::parse_root_bytes_try(
-                raw, len, rv_out,
+                raw.cast(),
+                len,
+                rv_out,
             )? {
                 *ok_out = true;
             } else {
@@ -58,12 +60,6 @@ pub(super) unsafe fn tail_fsm_u64(
     Ok(out)
 }
 unsafe extern "C" {
-    pub fn sift_f2s3_tail_scope_extent_open_try(
-        rel: *mut HostRel,
-        ce: *const CScopeChunkExtent,
-        out: *mut *mut CSiftPart,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_f2s3_tail_compact_pref_try(
         rel: *mut HostRel,
         store: *const sift_pg_table::types::CSiftF2Store,
@@ -79,12 +75,6 @@ unsafe extern "C" {
         rewritten_out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_f2s3_tail_compact_lock_try(
-        rel: *mut HostRel,
-        part_id: u64,
-        got_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_f2s3_tail_write_pref_cb_try(
         rel: *mut HostRel,
         ext: *const CExtent,
@@ -94,13 +84,13 @@ unsafe extern "C" {
         arg: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_tail_invalidate(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_tail_request_derived(
-        rel: *mut HostRel,
-        compressed: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_tail_refresh(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "testing")]
     pub fn sift_tail_gate(finishing: bool, err: *mut SiftErrBuf) -> SiftStatus;
+}
+sift_pg_base::pg_status! {
+    pub fn sift_f2s3_tail_scope_extent_open_try(rel: *mut HostRel, ce: *const CScopeChunkExtent, out: *mut *mut CSiftPart);
+    pub fn sift_f2s3_tail_compact_lock_try(rel: *mut HostRel, part_id: u64, got_out: *mut bool);
+    pub fn sift_tail_invalidate(rel: *mut HostRel);
+    pub fn sift_tail_request_derived(rel: *mut HostRel, compressed: bool);
+    pub fn sift_tail_refresh(rel: *mut HostRel);
 }

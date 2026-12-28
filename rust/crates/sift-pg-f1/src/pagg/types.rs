@@ -5,7 +5,7 @@ use crate::core::wide::SiftW128C;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::{si_append, si_reset};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::slice;
 use sift_abi::col::{
@@ -446,13 +446,13 @@ pub unsafe fn sift_cdsets_build(
     cal: c_int,
     leaf: *const c_int,
     nleaf: c_int,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
 ) {
     unsafe {
         if out.is_null() {
             return;
         }
-        si_reset(out);
+        si_reset(out.cast());
         if s.is_null() || cols.is_null() || leaf.is_null() || cal < 0 || nleaf <= 0 {
             return;
         }
@@ -534,7 +534,7 @@ pub unsafe fn sift_cdsets_build(
         }
         if built_leaves > 0 {
             buf[0..4].copy_from_slice(&built_leaves.to_le_bytes());
-            let _ = si_append(out, &buf);
+            let _ = si_append(out.cast(), &buf);
         }
     }
 }

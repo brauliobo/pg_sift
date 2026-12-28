@@ -1,3 +1,4 @@
+use sift_abi::handles::SiftSegHeaderData;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) mod prelude {
@@ -610,8 +611,8 @@ pub(crate) fn live2_write_run_rs(
     e.end(true, err)
 }
 pub(crate) unsafe extern "C" fn live_set_dirty_cb(
-    _m: *mut c_void,
-    d: *mut c_void,
+    _m: *mut sift_abi::handles::SiftMetaPageData,
+    d: *mut sift_abi::handles::SiftDirectoryData,
     _x: *mut c_void,
     arg: *mut c_void,
 ) {
@@ -631,8 +632,9 @@ pub unsafe fn sift_seg_read_header_used(
     index: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
     usedp: &mut u32,
-) -> *mut c_void {
-    let (mut used, mut copy) = (0u32, ptr::null_mut());
+) -> *mut SiftSegHeaderData {
+    let mut used = 0u32;
+    let mut copy = ptr::null_mut();
     unsafe {
         let e = *entry;
         pg_rs_call(index, |eb| {
@@ -646,7 +648,7 @@ pub unsafe fn sift_seg_read_header_used(
 pub unsafe extern "C" fn sift_seg_read_header(
     index: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
-) -> *mut c_void {
+) -> *mut SiftSegHeaderData {
     let mut used = 0u32;
     unsafe { sift_seg_read_header_used(index, entry, &mut used) }
 }

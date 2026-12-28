@@ -2,6 +2,7 @@ use crate::types::{CCacheKind, CEscModes, CPartEscEntry, SiftDsmInitFn};
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
+use sift_abi::handles::SiftColShredAdapter;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 host_table! {
 sys SysHost;
@@ -28,25 +29,25 @@ rs_unsafe fn sift_col_shred_leaf(
     def: *mut sift_pg_base::abi::sift_types::SiftColDef,
 );
 rs_unsafe fn sift_col_shred_nleaves(a: *const c_void, attno: c_int) -> c_int;
-rs_unsafe fn sift_col_shred_reset_keys(a: *mut c_void);
+rs_unsafe fn sift_col_shred_reset_keys(a: *mut SiftColShredAdapter);
 c_safe fn sift_dsm_why() -> *const c_char;
-rs_unsafe fn sift_esc_buckets(s: *const c_void) -> u32;
+rs_unsafe fn sift_esc_buckets(s: *const crate::leaf::lock::CSiftRowLockShmLayout) -> u32;
 rs_unsafe fn sift_esc_coarse_enter(
-    s: *mut c_void,
+    s: *mut crate::leaf::lock::CSiftRowLockShmLayout,
     loc: *const sift_shm::RelFileLocator,
     part_id: u64,
 );
 rs_unsafe fn sift_esc_coarse_leave(
-    s: *mut c_void,
+    s: *mut crate::leaf::lock::CSiftRowLockShmLayout,
     loc: *const sift_shm::RelFileLocator,
     part_id: u64,
 );
-rs_unsafe fn sift_esc_dir_cap(s: *const c_void) -> u32;
-rs_unsafe fn sift_esc_dir_drop(s: *mut c_void, loc: *const sift_shm::RelFileLocator, db: u32);
-rs_unsafe fn sift_esc_dir_reap(s: *mut c_void, si: u32);
-rs_unsafe fn sift_esc_entries(s: *mut c_void, si: u32) -> *mut CPartEscEntry;
+rs_unsafe fn sift_esc_dir_cap(s: *const crate::leaf::lock::CSiftRowLockShmLayout) -> u32;
+rs_unsafe fn sift_esc_dir_drop(s: *mut crate::leaf::lock::CSiftRowLockShmLayout, loc: *const sift_shm::RelFileLocator, db: u32);
+rs_unsafe fn sift_esc_dir_reap(s: *mut crate::leaf::lock::CSiftRowLockShmLayout, si: u32);
+rs_unsafe fn sift_esc_entries(s: *mut crate::leaf::lock::CSiftRowLockShmLayout, si: u32) -> *mut CPartEscEntry;
 rs_unsafe fn sift_esc_in_the_way(
-    s: *mut c_void,
+    s: *mut crate::leaf::lock::CSiftRowLockShmLayout,
     loc: *const sift_shm::RelFileLocator,
     part_id: u64,
     want: CEscModes,
@@ -56,16 +57,16 @@ rs_safe fn sift_f2_pace_reset();
 c_safe fn sift_f2_step_budget() -> u64;
 rs_safe fn sift_fast_intent_bytes() -> usize;
 rs_unsafe fn sift_fast_intent_conflict(
-    s: *mut c_void,
+    s: *mut crate::leaf::lock::CSiftRowLockShmLayout,
     loc: *const sift_shm::RelFileLocator,
     part_id: u64,
     want: CEscModes,
 ) -> u32;
-rs_unsafe fn sift_fast_intent_init(s: *mut c_void);
-rs_unsafe fn sift_fast_intent_release_all(s: *mut c_void);
-rs_unsafe fn sift_fast_intent_restore(s: *mut c_void, slot: i32, mode: i32);
+rs_unsafe fn sift_fast_intent_init(s: *mut crate::leaf::lock::CSiftRowLockShmLayout);
+rs_unsafe fn sift_fast_intent_release_all(s: *mut crate::leaf::lock::CSiftRowLockShmLayout);
+rs_unsafe fn sift_fast_intent_restore(s: *mut crate::leaf::lock::CSiftRowLockShmLayout, slot: i32, mode: i32);
 rs_unsafe fn sift_fast_intent_set(
-    s: *mut c_void,
+    s: *mut crate::leaf::lock::CSiftRowLockShmLayout,
     loc: *const sift_shm::RelFileLocator,
     part_id: u64,
     slot: i32,
@@ -94,12 +95,12 @@ c_safe fn sift_maint_step_end();
 c_safe fn sift_maint_step_spent(budget: u64) -> bool;
 c_safe fn sift_mem_budget_bytes(cls: i32, nparticipants: i32, noperators: i32) -> usize;
 c_unsafe fn sift_mem_delete_release(cx: *mut sift_abi::HostMemCtx);
-rs_unsafe fn sift_mem_end(t: *mut c_void);
+rs_unsafe fn sift_mem_end(t: *mut sift_abi::HostMemTracker);
 c_safe fn sift_mem_maint_kb() -> i32;
 c_safe fn sift_mem_release_os(freed_bytes: usize);
 c_safe fn sift_mem_trim_if_free(min_free_bytes: usize);
 c_safe fn sift_mem_trim_os();
-rs_unsafe fn sift_mem_used(t: *mut c_void) -> usize;
+rs_unsafe fn sift_mem_used(t: *mut sift_abi::HostMemTracker) -> usize;
 rs_unsafe fn sift_names_option_names_column(
     option: *const c_char,
     text: *const c_char,

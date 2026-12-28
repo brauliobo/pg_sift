@@ -57,20 +57,20 @@ use crate::leaf::page_smp::{
 fn page_clear_rows(pg: &mut SiftTblF2PageRs) {
     unsafe {
         for r in pg.rows.drain_all() {
-            sift_f2_gbuf_unhold(r.gb);
+            sift_f2_gbuf_unhold(r.gb.cast());
         }
         sift_r3_rb_ctx_reset(pg.patch_cx);
     }
 }
 pub unsafe fn sift_rs_pg_push_row(
-    pg_ptr: *mut c_void,
+    pg_ptr: *mut SiftTblF2PageRs,
     off: u16,
     row: u16,
     gb: *mut c_void,
     pm: *mut c_void,
     gm: *const c_void,
 ) {
-    let pg = unsafe { &mut *pg_ptr.cast::<SiftTblF2PageRs>() };
+    let pg = unsafe { &mut *pg_ptr };
     pg.rows.push(PageRowEntry {
         off,
         row,
@@ -119,17 +119,15 @@ pub unsafe fn sift_rs_tbl_f2_page_open(
     *out = Box::into_raw(pg).cast();
     Ok(())
 }
-pub unsafe fn sift_rs_tbl_f2_page_end(pg_ptr: *mut c_void) {
-    unsafe {
-        if pg_ptr.is_null() {
-            return;
-        }
-        let mut pg = Box::from_raw(pg_ptr.cast::<SiftTblF2PageRs>());
-        page_clear_rows(&mut pg);
-        let owner = pg.owner;
-        drop(pg);
-        sift_r3_rb_ctx_delete(owner.cast());
+pub unsafe fn sift_rs_tbl_f2_page_end(pg_ptr: *mut SiftTblF2PageRs) {
+    if pg_ptr.is_null() {
+        return;
     }
+    let mut pg = unsafe { Box::from_raw(pg_ptr) };
+    page_clear_rows(&mut pg);
+    let owner = pg.owner;
+    drop(pg);
+    unsafe { sift_r3_rb_ctx_delete(owner.cast()) };
 }
 fn page_load_impl(
     pg: &mut SiftTblF2PageRs,
@@ -144,7 +142,7 @@ fn page_load_impl(
             pg_load_visit_try(PgLoadVisitTryArgs {
                 pg: pg_ptr,
                 rel: pg.rel,
-                vis: pg.vis,
+                vis: pg.vis.cast(),
                 delta: pg.delta,
                 ts: pg.tid_scan,
                 ow: pg.owner,
@@ -207,7 +205,7 @@ pub unsafe fn sift_rs_tbl_f2_scan_page_view(
     let pg = get_scan_page_or_create(scan)?;
     unsafe {
         *owner_out = pg.owner;
-        *view_out = sift_f2_tid_scan_view(pg.tid_scan);
+        *view_out = sift_f2_tid_scan_view(pg.tid_scan.cast());
     }
     Ok(())
 }

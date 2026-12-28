@@ -70,7 +70,7 @@ pub unsafe fn sift_rs_gj_bits_open(out: &mut *mut c_void, err: &mut SiftErrBuf) 
             nflushed: 0,
             dirty: false,
         });
-        *out = Box::into_raw(b).cast::<c_void>();
+        *out = Box::into_raw(b).cast();
         SiftStatus::Ok
     }
 }
@@ -108,9 +108,9 @@ pub unsafe fn sift_rs_gj_bits_close(b: *mut c_void) {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_gj_bits_drop_mem(b: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_gj_bits_drop_mem(b: *mut RsGjBits) {
     if b.is_null() {
         return;
     }
-    let _ = unsafe { Box::from_raw(b.cast::<RsGjBits>()) };
+    let _ = unsafe { Box::from_raw(b) };
 }

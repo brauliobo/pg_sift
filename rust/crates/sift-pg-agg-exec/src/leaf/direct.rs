@@ -1,21 +1,11 @@
 use crate::pg::externs::CurrentMemoryContext;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
+use sift_abi::handles::SiftSpillSet;
 use sift_abi::{SiftErrBuf, SiftStatus};
-unsafe extern "C" {
-    pub(super) fn BufFileReadMaybeEOF(
-        file: *mut c_void,
-        ptr: *mut c_void,
-        size: usize,
-        eof_ok: bool,
-    ) -> usize;
-    pub(super) fn PrefetchBuffer(reln: *mut c_void, forknum: c_int, blocknum: u32);
-    pub(super) fn sift_spill_put(
-        s: *mut c_void,
-        part: u32,
-        tag: u64,
-        bytes: *const c_void,
-        len: u32,
-    );
+sift_pg_base::pg_extern! {
+    pub(super) fn BufFileReadMaybeEOF(file: *mut sift_abi::HostBufFile, ptr: *mut u8, size: usize, eof_ok: bool) -> usize;
+    pub(super) fn PrefetchBuffer(reln: *mut sift_abi::HostRel, forknum: c_int, blocknum: u32);
+    pub(super) fn sift_spill_put(s: *mut SiftSpillSet, part: u32, tag: u64, bytes: *const u8, len: u32);
 }
 pub(crate) fn try_pg<T>(call: impl FnOnce() -> T) -> Result<T, sift_host::SiftError> {
     unsafe {

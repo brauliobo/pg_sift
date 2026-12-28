@@ -490,7 +490,7 @@ pub unsafe fn sift_rs_two_scope_replicate_key_row0(vec: &mut CSiftVec, n: u32) {
     }
 }
 #[inline]
-unsafe fn splat_first<T: Copy>(data: *mut c_void, count: usize) {
+unsafe fn splat_first<T: Copy>(data: *mut u8, count: usize) {
     let sl = unsafe { slice::from_raw_parts_mut(data.cast::<T>(), count) };
     let v0 = sl[0];
     sl[1..].fill(v0);

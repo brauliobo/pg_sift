@@ -1,4 +1,3 @@
-use sift_pg_base::zero::FromZeros;
 pub mod derived;
 pub mod remap;
 use crate::c::sift_host_free;
@@ -239,7 +238,7 @@ pub(crate) struct SiftPgTransformPrepareGenericArgs<'a0> {
     pub(crate) in_p: *const u8,
     pub(crate) st_sz: usize,
     pub(crate) no: i32,
-    pub(crate) o: *const c_void,
+    pub(crate) o: *const u8,
     pub(crate) nn: i32,
     pub(crate) pgo: bool,
     pub(crate) dd: u64,
@@ -269,8 +268,24 @@ pub(crate) unsafe fn sift_pg_transform_prepare_generic(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            let mut d: shared::CSiftTransformDraft = FromZeros::new_zeroed();
-            crate::host::sift_transform_draft_capture_generic(sift_pg_f2_storage::storage::compact::runner::xform_lineage_api::SiftTransformDraftCaptureGenericArgs { d: &mut d, rel, part_id: pid, inputs: in_p.cast(), stride: st_sz, nold: no, outputs: o.cast(), nnew: nn, pure_granule_order: pgo, dead_dropped: dd, aborted_dropped: ad, folded_deltas: fd, fold_buf: fb });
+            let mut d: shared::CSiftTransformDraft = core::mem::zeroed();
+            crate::host::sift_transform_draft_capture_generic(
+                crate::host::SiftTransformDraftCaptureGenericArgs {
+                    d: &mut d,
+                    rel,
+                    part_id: pid,
+                    inputs: in_p.cast(),
+                    stride: st_sz,
+                    nold: no,
+                    outputs: o.cast(),
+                    nnew: nn,
+                    pure_granule_order: pgo,
+                    dead_dropped: dd,
+                    aborted_dropped: ad,
+                    folded_deltas: fd,
+                    fold_buf: fb,
+                },
+            );
             if d.populated {
                 let prep = pr;
                 (*prep).xform = crate::host::sift_transform_prepare_batch(rel, &d, 1);
@@ -283,7 +298,7 @@ pub(crate) unsafe fn sift_pg_transform_prepare_generic(
 pub(crate) struct SiftPgTransformAttachDraftArgs<'a0> {
     pub(crate) rel: *mut HostRel,
     pub(crate) pid: u64,
-    pub(crate) dr_raw: *mut c_void,
+    pub(crate) dr_raw: *mut u8,
     pub(crate) in_p: *const u8,
     pub(crate) st_sz: usize,
     pub(crate) no: i32,
@@ -360,7 +375,7 @@ pub(crate) unsafe fn sift_pg_transform_abort(
 }
 unsafe fn transform_root_present(rel: *mut HostRel) -> bool {
     unsafe {
-        let mut rv: shared::CSiftTransformRootView = FromZeros::new_zeroed();
+        let mut rv: shared::CSiftTransformRootView = core::mem::zeroed();
         if crate::host::sift_transform_read_root(rel, &mut rv) {
             crate::host::sift_transform_root_free(&mut rv);
             true
@@ -422,7 +437,7 @@ pub(crate) unsafe fn sift_pg_transform_read_part_ev(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (mut found, mut ev) = (false, <TransformEventView as FromZeros>::new_zeroed());
+        let (mut found, mut ev) = (false, core::mem::zeroed::<TransformEventView>());
         (*found_out, *srcs_out, *nsrc_out) = (false, ptr::null_mut(), 0);
         let st = host_try_copy(err, || {
             found = crate::host::sift_transform_read_part_event(rel, pt, (&raw mut ev).cast());
@@ -540,7 +555,7 @@ pub(crate) unsafe fn collect_derived_vec(
     let oids = la_p1;
     let n = p_list_len(oids.cast());
     let mut out = Vec::new();
-    let cleanup = |oids: *mut c_void, h: *mut c_void| {
+    let cleanup = |oids: *mut u8, h: *mut u8| {
         p_list_free(oids.cast());
         if h != rel.cast() {
             unsafe { crate::scope::store::pg::pg_close_share(h.cast()) };
@@ -551,7 +566,7 @@ pub(crate) unsafe fn collect_derived_vec(
         let (mut relam, mut base_oid) = (0, 0);
         let status = unsafe { storage::sift_f2s_pg_relid_relam(u64::from(o), &mut relam, err) };
         if status != SiftStatus::Ok {
-            cleanup(oids, h);
+            cleanup(oids.cast(), h.cast());
             return Err(status);
         }
         if relam as u32 == am {
@@ -559,7 +574,7 @@ pub(crate) unsafe fn collect_derived_vec(
                 storage::sift_f2s_pg_derived_base_oid(h, u64::from(o), &mut base_oid, err)
             };
             if status != SiftStatus::Ok {
-                cleanup(oids, h);
+                cleanup(oids.cast(), h.cast());
                 return Err(status);
             }
             if base_oid as u32 == base {
@@ -575,6 +590,3 @@ pub(crate) unsafe fn collect_derived_vec(
 }
 pub(crate) use crate::scope::store::pg::lin::derived::*;
 pub(crate) use crate::scope::store::pg::lin::remap::*;
-
-sift_pg_base::from_zeros!(MemberReadFull);
-sift_pg_base::from_zeros!(TransformEventView);

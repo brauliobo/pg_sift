@@ -19,8 +19,8 @@ pub const PLAN_EXPR: PlanExprHooks = PlanExprHooks {
     sift_rs_vcal_extract: |out, a, is_date, n, field, zone_from, zone_off, zone_n, chk, special| unsafe {
         crate::agg::plan::expr::calendar::sift_rs_vcal_extract(
             crate::agg::plan::expr::calendar::SiftRsVcalExtractArgs {
-                out,
-                a,
+                out: out.cast(),
+                a: a.cast(),
                 is_date,
                 n,
                 field,

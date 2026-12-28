@@ -6,7 +6,7 @@ use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::f2::preagg::CSiftAggPgItem;
 pub use crate::shared::plan::abi_unnest::CSiftAggInCol;
 use crate::vexpr::expr_str::CSiftAggDerive;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_agg_exec::open_scan::{
     BatchColSet, col_batch_attno, col_class, open_scan_agg_ok, open_scan_col_ok,
@@ -18,8 +18,8 @@ use sift_pg_base::zero::FromZeros;
 unsafe fn sift_agg_pgexpr_sourceless(s: *const CSiftAggSpec, d: *const CSiftAggDerive) -> bool {
     unsafe { crate::host::sift_agg_pgexpr_sourceless(s.cast(), d.cast()) }
 }
-unsafe extern "C" {
-    fn sift_pg_qual_var_count(indexqual: *mut c_void, vqual: *mut c_void) -> c_int;
+sift_pg_base::pg_extern! {
+    fn sift_pg_qual_var_count(indexqual: *mut sift_abi::PgList, vqual: *mut sift_abi::PgList) -> c_int;
 }
 fn push_batch_col(bc: &mut BatchColSet, s: &CSiftAggSpec, mut c: CSiftAggCol) {
     if c.src == SAGG_SRC_DIM {
@@ -98,7 +98,8 @@ pub unsafe fn sift_agg_spec_batch_fits(s: *const CSiftAggSpec, cap: c_int) -> bo
         for k in 0..(spec.nderive.max(0) as usize) {
             push_derive_cols(&mut bc, spec, &spec.derive[k]);
         }
-        let qcols = sift_pg_qual_var_count(spec.indexqual, spec.vqual).max(0) as usize;
+        let qcols =
+            sift_pg_qual_var_count(spec.indexqual.cast(), spec.vqual.cast()).max(0) as usize;
         bc.fits(qcols)
     }
 }

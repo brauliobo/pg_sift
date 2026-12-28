@@ -2,6 +2,7 @@ use crate::abi_readers::{part_hdr_dims, read_zone_at};
 use crate::preagg::elem_month;
 use core::ptr;
 use sift_abi::SiftErrBuf;
+use sift_abi::handles::SiftPart;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) const fn preagg_day_dim_for_col(col_type: u8) -> u32 {
@@ -88,7 +89,7 @@ pub(crate) unsafe fn map_cell_dims_rs(
                 .add(mr.pb.cube as usize);
             crate::preagg::dist::verify::sift_agg_preagg_month_vec_put(
                 crate::preagg::dist::verify::SiftAggPreaggMonthVecPutArgs {
-                    data: *(*mr.u).em.out_data.add(slot),
+                    data: *(*mr.u).em.out_data.add(slot).cast(),
                     valid: *(*mr.u).em.out_valid.add(slot),
                     i32_lane: false,
                     cd,
@@ -414,7 +415,7 @@ pub(crate) unsafe fn map_bind_save_layout(
 unsafe extern "C" {
     pub(crate) fn sift_f2e_pg_read_sec_in_cx(
         rel: *mut sift_abi::HostRel,
-        part: *const core::ffi::c_void,
+        part: *const SiftPart,
         tag: u16,
         cx: *mut sift_abi::HostMemCtx,
         len_out: *mut u64,

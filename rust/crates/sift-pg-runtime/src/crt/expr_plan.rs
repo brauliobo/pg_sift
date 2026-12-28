@@ -40,7 +40,7 @@ impl ExprPlanHost for PgExprPlanHost {
         }
         let mut out = sift_host::StackVec::new();
         if sift_pg_agg_plan::plan::host::client::try_expr_children_fast(
-            n as usize as *mut c_void,
+            n as usize as *mut sift_abi::PgNode,
             false,
             &mut out,
         ) {
@@ -106,47 +106,53 @@ impl ExprPlanHost for PgExprPlanHost {
     }
     fn relabel_info(&self, rl: u64) -> Result<(u64, u32), SiftError> {
         Ok((
-            ast::relabel_argument(rl as usize as *mut c_void)?,
-            ast::relabel_type(rl as usize as *mut c_void)? as u32,
+            ast::relabel_argument((rl as usize as *mut c_void).cast())?,
+            ast::relabel_type((rl as usize as *mut c_void).cast())? as u32,
         ))
     }
     fn is_zero_interval(&self, c: u64) -> Result<bool, SiftError> {
-        Ok(ast::interval_constant(c as usize as *mut c_void)? != 0)
+        Ok(ast::interval_constant((c as usize as *mut c_void).cast())? != 0)
     }
     fn volatile_or_srf(&self, n: u64) -> Result<bool, SiftError> {
-        Ok(ast::volatile(n as usize as *mut c_void)? != 0)
+        Ok(ast::volatile((n as usize as *mut c_void).cast())? != 0)
     }
     fn initplan_ok(&self, root: u64, p: u64) -> Result<bool, SiftError> {
-        Ok(ast::plan_init_is_simple(root as usize as *mut c_void, p as usize as *mut c_void)? != 0)
+        Ok(ast::plan_init_is_simple(
+            (root as usize as *mut c_void).cast(),
+            (p as usize as *mut c_void).cast(),
+        )? != 0)
     }
     fn lut_subplan_ok(&self, root: u64, sp: u64) -> Result<bool, SiftError> {
-        Ok(
-            ast::subplan_init_is_simple(root as usize as *mut c_void, sp as usize as *mut c_void)?
-                != 0,
-        )
+        Ok(ast::subplan_init_is_simple(
+            (root as usize as *mut c_void).cast(),
+            (sp as usize as *mut c_void).cast(),
+        )? != 0)
     }
     fn subplan_param_ids(&self, sp: u64) -> Result<Vec<i32>, SiftError> {
-        let n = ast::subplan_param_count(sp as usize as *mut c_void)? as usize;
+        let n = ast::subplan_param_count((sp as usize as *mut c_void).cast())? as usize;
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
-            out.push(ast::subplan_param(sp as usize as *mut c_void, i as i64)? as i32);
+            out.push(ast::subplan_param((sp as usize as *mut c_void).cast(), i as i64)? as i32);
         }
         Ok(out)
     }
     fn subplan_cache_ok(&self, ps: u64, sp: u64) -> Result<bool, SiftError> {
-        Ok(
-            ast::init_expression_state(ps as usize as *mut c_void, sp as usize as *mut c_void)?
-                != 0,
-        )
+        Ok(ast::init_expression_state(
+            (ps as usize as *mut c_void).cast(),
+            (sp as usize as *mut c_void).cast(),
+        )? != 0)
     }
     fn coal_const_val(&self, c: u64, detoast_text: bool) -> Result<u64, SiftError> {
         Ok(ast::constant_text(
-            c as usize as *mut c_void,
+            (c as usize as *mut c_void).cast(),
             u64::from(detoast_text),
         )?)
     }
     fn is_parallel_safe(&self, root: u64, n: u64) -> Result<bool, SiftError> {
-        Ok(ast::is_parallel_safe(root as usize as *mut c_void, n as usize as *mut c_void)? != 0)
+        Ok(ast::is_parallel_safe(
+            (root as usize as *mut c_void).cast(),
+            (n as usize as *mut c_void).cast(),
+        )? != 0)
     }
 }
 pub fn expr_executable(expr: u64) -> Result<bool, SiftError> {

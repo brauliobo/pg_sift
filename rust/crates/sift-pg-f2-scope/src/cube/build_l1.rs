@@ -16,7 +16,7 @@ use crate::f2::cube::dayblock::{
 };
 use crate::f2::cube::dirty::meas_only_shape;
 use crate::f2::cube::{palloc, pfree};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -384,7 +384,7 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
             return st;
         }
         n.block_off = sift_f2a_scpool_len(l1pool);
-        let st = sift_f2a_scpool_append(l1pool, blk.data.cast::<c_void>(), blk.len as u64, err);
+        let st = sift_f2a_scpool_append(l1pool, blk.data.cast(), blk.len as u64, err);
         pfree(blk.data);
         crate::try_status!(st);
         let _ = size_of::<NodeRecC>();

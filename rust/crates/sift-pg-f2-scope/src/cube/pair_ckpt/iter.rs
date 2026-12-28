@@ -108,7 +108,7 @@ impl Pck2IterState {
                     self.s,
                     self.h.data_off + self.blk.data_off,
                     dlen as u64,
-                    self.buf.as_mut_ptr().cast::<c_void>(),
+                    (self.buf.as_mut_ptr().cast::<c_void>()).cast(),
                     err,
                 ));
             }

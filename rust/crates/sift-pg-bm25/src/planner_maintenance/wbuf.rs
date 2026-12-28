@@ -79,7 +79,7 @@ pub(super) struct StageState {
 sift_pg_base::pg_backend_local! {
     pub(super) static STAGES: RefCell<StageState> = const { RefCell::new(StageState { slots: Vec::new() }) };
 }
-struct PieceFill {
+pub(crate) struct PieceFill {
     tid: [u16; 3],
     dl: u32,
     fdl: [u16; SIFT_MAX_FIELDS],
@@ -96,7 +96,8 @@ struct PieceFill {
     place: bool,
     wide: [u64; SIFT_WBUF_WIDE_WORDS],
 }
-pub(super) struct StageFill {
+#[allow(missing_debug_implementations)]
+pub struct StageFill {
     pub(super) recs: *const u8,
     pub(super) bytes: usize,
     pub(super) ndocs: u32,
@@ -361,9 +362,9 @@ pub(super) unsafe fn compute_wide_bloom(
     wbuf_build_wide_bloom(rslice, &hashes, wide);
 }
 pub(crate) fn fill_piece_cb(
-    page: *mut c_void,
-    data: *mut c_void,
-    arg: *mut c_void,
+    page: *mut u8,
+    data: *mut u8,
+    arg: *mut PieceFill,
     size: u64,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -374,7 +375,7 @@ pub(crate) fn fill_piece_cb(
         if a.place {
             let tslice = opt_slice(a.terms, a.n);
             page_put_piece(PagePutPieceArgs {
-                page_ptr: cp,
+                page_ptr: cp.cast(),
                 pdata,
                 used,
                 format: a.format,
@@ -440,8 +441,8 @@ pub(super) fn append_recs(
 }
 pub(crate) fn fill_stage_cb(
     next: *mut c_void,
-    data: *mut c_void,
-    arg: *mut c_void,
+    data: *mut u8,
+    arg: *mut StageFill,
     next_data: *mut c_void,
     size: u64,
 ) -> Result<(), SiftError> {

@@ -59,7 +59,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: &mut SiftErrBuf) -> Resul
             &raw mut root,
             err,
         ))?;
-        rs.root = root;
+        rs.root = root.cast();
         if root.is_null() {
             r.seg[s] = rs;
             return Ok(());

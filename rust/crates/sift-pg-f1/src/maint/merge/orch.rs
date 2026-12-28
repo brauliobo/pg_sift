@@ -900,7 +900,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                                 let mut e = 0u32;
                                 while e < nn {
                                     sift_rs_colsort_sample_put_scoped(
-                                        sorter,
+                                        sorter.cast(),
                                         b,
                                         fr + *row_buf.add(e as usize),
                                         sl,
@@ -912,7 +912,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                             } else {
                                 for e in 0..(nn as usize) {
                                     sift_rs_colsort_put_scoped(
-                                        sorter,
+                                        sorter.cast(),
                                         b,
                                         fr + *row_buf.add(e),
                                         sl,

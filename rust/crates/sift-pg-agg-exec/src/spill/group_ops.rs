@@ -42,7 +42,7 @@ pub unsafe fn group_presize_room(g: *const c_void, set: *const c_void, max_presi
     }
 }
 pub unsafe fn sift_rs_group_mem_begin(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_r3_sp_mem_begin(g, states_spill_impl(g.cast()), err) }
+    unsafe { sift_r3_sp_mem_begin(g.cast(), states_spill_impl(g.cast()), err) }
 }
 pub unsafe fn sift_rs_group_mem_check(
     g: *mut c_void,
@@ -59,7 +59,7 @@ pub(crate) unsafe fn native_group_mem_check(
         if (*g).dist_put.is_some() {
             return Ok(());
         }
-        crate::leaf::spill_stream::sift_r3_sp_mem_check((&raw mut (*g).mt).cast::<c_void>(), exact)
+        crate::leaf::spill_stream::sift_r3_sp_mem_check((&raw mut (*g).mt).cast(), exact)
     }
 }
 pub unsafe fn group_spill_own(g: *mut c_void) {
@@ -162,8 +162,9 @@ pub(crate) unsafe fn release_set_text(
         let spec = (*g).spec;
         let calls = calls(&*spec);
         let offsets = sift_pg_base::guard::opt_slice((*g).off, calls.len());
-        let (cap, slots) = ((*ht).capacity, (*ht).slots);
-        let tx = (&raw mut (*g).tx).cast::<c_void>();
+        let cap = (*ht).capacity;
+        let slots = (*ht).slots;
+        let tx = (&raw mut (*g).tx).cast();
         for (call, &offset) in calls.iter().zip(offsets) {
             if !is_text_slot(call) {
                 continue;
@@ -171,12 +172,12 @@ pub(crate) unsafe fn release_set_text(
             let jo = offset as usize;
             let mut i = ht_next_occupied(&*ht, 0);
             while i < cap {
-                let s = slots.add(i as usize).cast::<c_void>();
+                let s: *mut u8 = slots.add(i as usize).cast();
                 let ts = ptr::read(ht_ext(ht, s.cast()).add(jo).cast::<SiftTextSlot>());
                 if ts.n > 0 && (ts.pad & SIFT_TSLOT_INLINE as i64) == 0 {
                     crate::leaf::spill_stream::sift_r3_sp_tarena_resize(
                         tx,
-                        ts.v0 as usize as *mut c_void,
+                        core::ptr::with_exposed_provenance_mut(ts.v0 as usize),
                         (ts.pad >> 8) as usize,
                         0,
                     )?;
@@ -234,7 +235,7 @@ pub(crate) unsafe fn native_group_spill_set(
                 }
             }
             let spill = (*set).spill;
-            crate::leaf::spill_stream::sift_r3_sp_gspill_put_ht(spill, ht)?;
+            crate::leaf::spill_stream::sift_r3_sp_gspill_put_ht(spill.cast(), ht)?;
         }
         release_set_text(g, ht)?;
         crate::hash::table::sift_ht_clear(ht);
@@ -360,7 +361,7 @@ pub(crate) unsafe fn native_group_spill_if_over(
         }
         if nsets == 1 {
             let set0 = set_at_mut(g, 0);
-            let tlht: *const c_void = (*set0).tlht;
+            let tlht = (*set0).tlht;
             if !tlht.is_null() {
                 if sift_tlht_bytes(tlht.cast()) > spill_cache_budget(&*g) {
                     return group_spill_twolevel(g, set0);
@@ -442,12 +443,12 @@ pub unsafe fn sift_rs_group_spill_open(g: *mut c_void, err: &mut SiftErrBuf) -> 
                 if !spill.is_null() {
                     let mut it = ptr::null_mut();
                     crate::try_status!(sift_r3_sp_gspill_iter_begin(
-                        spill,
+                        spill.cast(),
                         iter_budget,
                         &mut it,
                         err
                     ));
-                    (*set).it = it;
+                    (*set).it = it.cast();
                 }
             }
         }
@@ -455,7 +456,7 @@ pub unsafe fn sift_rs_group_spill_open(g: *mut c_void, err: &mut SiftErrBuf) -> 
     }
 }
 unsafe fn vec_row_bytes(
-    v: *const c_void,
+    v: *const crate::spill::rows_abi::SiftVec,
     r: u16,
     out: &mut u64,
     err: &mut SiftErrBuf,
@@ -465,35 +466,34 @@ unsafe fn vec_row_bytes(
             *out = 0;
             return SiftStatus::Ok;
         }
-        let all_valid: bool = (*v.cast::<crate::spill::rows_abi::SiftVec>()).all_valid;
+        let all_valid: bool = (*v).all_valid;
         let valid = if all_valid {
             true
         } else {
-            let vp: *const u64 = (*v.cast::<crate::spill::rows_abi::SiftVec>()).valid;
+            let vp: *const u64 = (*v).valid;
             ((*vp.add((r >> 6) as usize) >> (r & 63)) & 1) != 0
         };
         if !valid {
             *out = 0;
             return SiftStatus::Ok;
         }
-        let vtype: i32 = (*v.cast::<crate::spill::rows_abi::SiftVec>()).vtype;
-        let data: *const u8 = (*v.cast::<crate::spill::rows_abi::SiftVec>()).data.cast();
+        let vtype: i32 = (*v).vtype;
+        let data: *const u8 = (*v).data.cast();
         if vtype == (SVEC_STRVIEW as i32) {
             let len: u32 = ptr::read(data.add((r as usize) * 16).cast::<u32>());
             *out = 4 + len as u64;
             return SiftStatus::Ok;
         }
         if vtype == (SVEC_DICT32 as i32) {
-            let dict: *const c_void = (*v.cast::<crate::spill::rows_abi::SiftVec>()).dict;
+            let dict = (*v).dict;
             let off: *const u32 = (*dict.cast::<crate::abi::vec::CSiftGranuleDict>()).off;
             let c: u32 = ptr::read(data.add((r as usize) * 4).cast::<u32>());
             *out = 4 + (*off.add(c as usize + 1) - *off.add(c as usize)) as u64;
             return SiftStatus::Ok;
         }
-        if vtype == (SVEC_DATUM as i32) && !(*v.cast::<crate::spill::rows_abi::SiftVec>()).typbyval
-        {
+        if vtype == (SVEC_DATUM as i32) && !(*v).typbyval {
             let d: usize = ptr::read(data.add((r as usize) * 8).cast::<usize>());
-            let typlen: i16 = (*v.cast::<crate::spill::rows_abi::SiftVec>()).typlen;
+            let typlen: i16 = (*v).typlen;
             return sift_r3_sp_datum_size(d, typlen, out, err);
         }
         *out = 8;
@@ -512,13 +512,14 @@ pub unsafe fn sift_rs_group_wide_row_bytes(
     let set = set.cast::<CAggSet>();
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        let mut bytes = 0u64;
+        let mut bytes: u64 = 0;
         if (*set).wide {
-            let (nk, kidx) = ((*set).nk, (*set).kidx.as_ptr());
+            let nk = (*set).nk;
+            let kidx = (*set).kidx.as_ptr();
             for i in 0..nk {
-                let mut b = 0u64;
+                let mut b: u64 = 0;
                 crate::try_status!(vec_row_bytes(
-                    *keyvec.add(*kidx.add(i as usize) as usize),
+                    (*keyvec.add(*kidx.add(i as usize) as usize)).cast(),
                     r,
                     &mut b,
                     err
@@ -530,8 +531,8 @@ pub unsafe fn sift_rs_group_wide_row_bytes(
             let spec = (*g).spec;
             for (j, call) in calls(&*spec).iter().enumerate() {
                 if is_text_slot(call) || is_gen_call(call) {
-                    let mut b = 0u64;
-                    crate::try_status!(vec_row_bytes(*argvec.add(j), r, &mut b, err));
+                    let mut b: u64 = 0;
+                    crate::try_status!(vec_row_bytes((*argvec.add(j)).cast(), r, &mut b, err));
                     bytes += b;
                 }
             }
@@ -556,7 +557,7 @@ pub(crate) unsafe fn spill_next(
         (*set).out = if it.is_null() {
             ptr::null()
         } else {
-            crate::abi::pg_leaves::c_try(|| crate::host::sift_gspill_iter_next(it))?
+            crate::abi::pg_leaves::c_try(|| crate::host::sift_gspill_iter_next(it.cast()))?
         };
         Ok((*set).out)
     }

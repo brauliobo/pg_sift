@@ -8,6 +8,7 @@ use crate::common::{tbl_pg_ptr, tbl_pg_val};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
+use sift_abi::handles::SiftVmOrphanPrep;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::common::CFullTransactionId;
@@ -161,7 +162,8 @@ impl Default for CVmIo {
         }
     }
 }
-use crate::leaf::vm::{vm_ctx_end, vm_io_try as sift_r3_vm_io_try};
+use crate::leaf::vm::vm_ctx_end;
+use crate::leaf::vm::vm_io_try as sift_r3_vm_io_try;
 unsafe extern "C" fn tid_emit_trampoline(ctx: *mut c_void, tid: u64) {
     let cb = unsafe { &mut *(ctx.cast::<&mut dyn FnMut(u64)>()) };
     cb(tid);
@@ -185,7 +187,7 @@ unsafe extern "C" fn reap_check_trampoline(
 }
 struct PgVmHost {
     rel: *mut sift_abi::HostRel,
-    ctx: *mut c_void,
+    ctx: *mut crate::leaf::vm::VmHostCtx,
     indexes: *mut *mut c_void,
     nindexes: c_int,
     stats: *mut *mut c_void,
@@ -211,7 +213,7 @@ impl PgVmHost {
             stats,
             bstrategy,
         };
-        h.ctx = h.io(1, CVmIo::default())?.p0;
+        h.ctx = h.io(1, CVmIo::default())?.p0.cast();
         Ok(h)
     }
     fn env_flags(&self) -> Result<(bool, bool, bool, bool, usize), SiftError> {
@@ -219,21 +221,14 @@ impl PgVmHost {
         Ok((r.b0, r.b1, r.b2, r.b3, r.sz))
     }
     fn misc_op(&self, sub: c_int, arg: u64) -> Result<(u64, bool), SiftError> {
-        let r = self.io(
-            5,
-            CVmIo {
-                i0: sub,
-                a: arg,
-                ..Default::default()
-            },
-        )?;
+        let r = self.io(5, sift_pg_base::req!(CVmIo; i0: sub, a: arg))?;
         Ok((r.b, r.b0))
     }
 }
 impl Drop for PgVmHost {
     fn drop(&mut self) {
         if !self.ctx.is_null() {
-            unsafe { vm_ctx_end(self.ctx) };
+            unsafe { vm_ctx_end(self.ctx.cast()) };
             self.ctx = ptr::null_mut();
         }
     }
@@ -281,13 +276,7 @@ impl VmSweepHost for PgVmHost {
     }
     fn read_meta_snap(&mut self) -> Result<VmMetaSnap, Self::Err> {
         let mut raw = CVmMetaSnap::default();
-        let _ = self.io(
-            4,
-            CVmIo {
-                p0: (&raw mut raw).cast(),
-                ..Default::default()
-            },
-        )?;
+        let _ = self.io(4, sift_pg_base::req!(CVmIo; p0: (&raw mut raw).cast()))?;
         Ok(VmMetaSnap {
             next_vblock: raw.next_vblock,
             ro_compat_flags: raw.ro_compat_flags,
@@ -333,11 +322,7 @@ impl VmSweepHost for PgVmHost {
         let mut raw = CVmPartSnap::default();
         let _ = self.io(
             9,
-            CVmIo {
-                i0: idx as i32,
-                p0: (&raw mut raw).cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CVmIo; i0: idx as c_int, p0: (&raw mut raw).cast()),
         )?;
         let (parts_s, l0_s, pd_s) = unsafe {
             (
@@ -365,12 +350,7 @@ impl VmSweepHost for PgVmHost {
     ) -> Result<(), Self::Err> {
         let _ = self.io(
             10,
-            CVmIo {
-                a: base,
-                p0: vi.as_mut_ptr().cast(),
-                p1: fr.as_mut_ptr().cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CVmIo; a: base, p0: vi.as_mut_ptr().cast(), p1: fr.as_mut_ptr().cast()),
         )?;
         Ok(())
     }
@@ -385,15 +365,7 @@ impl VmSweepHost for PgVmHost {
         let mut cb_ref: &mut dyn FnMut(u64) = cb;
         let _ = self.io(
             11,
-            CVmIo {
-                a: lo_vb,
-                b: hi_vb_excl,
-                u0: part_id,
-                cp0: part_handle as *const c_void,
-                p0: tid_emit_trampoline as *const () as *mut c_void,
-                p1: (&raw mut cb_ref).cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CVmIo; a: lo_vb, b: hi_vb_excl, u0: part_id, cp0: (part_handle as *const u8).cast(), p0: (tid_emit_trampoline as *const ()).cast_mut().cast(), p1: (&raw mut cb_ref).cast()),
         )?;
         Ok(())
     }
@@ -405,11 +377,7 @@ impl VmSweepHost for PgVmHost {
         Ok(self
             .io(
                 12,
-                CVmIo {
-                    u0: want_mask,
-                    cp0: changes.as_ptr().cast(),
-                    ..Default::default()
-                },
+                sift_pg_base::req!(CVmIo; u0: want_mask, cp0: changes.as_ptr().cast()),
             )?
             .u1)
     }
@@ -424,16 +392,7 @@ impl VmSweepHost for PgVmHost {
     ) -> Result<(), Self::Err> {
         let _ = self.io(
             13,
-            CVmIo {
-                a: base,
-                fl: flags,
-                u0: horizon,
-                u1: locked_mask,
-                i0: idx.len() as i32,
-                cp0: idx.as_ptr().cast(),
-                cp1: bits.as_ptr().cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CVmIo; a: base, fl: flags, u0: horizon, u1: locked_mask, i0: idx.len() as c_int, cp0: idx.as_ptr().cast(), cp1: bits.as_ptr().cast()),
         )?;
         Ok(())
     }
@@ -444,37 +403,16 @@ impl VmSweepHost for PgVmHost {
         Ok(self
             .io(
                 14,
-                CVmIo {
-                    a: limit,
-                    i0: self.nindexes,
-                    p0: self.indexes.cast(),
-                    p1: self.stats.cast(),
-                    p2: self.bstrategy,
-                    cp0: reap_check_trampoline as *const () as *const c_void,
-                    cp1: core::ptr::from_ref(sweep).cast(),
-                    ..Default::default()
-                },
+                sift_pg_base::req!(CVmIo; a: limit, i0: self.nindexes, p0: self.indexes.cast(), p1: self.stats.cast(), p2: self.bstrategy, cp0: (reap_check_trampoline as *const ()).cast(), cp1: core::ptr::from_ref(sweep).cast()),
             )?
             .b0)
     }
     fn warn_incomplete(&mut self) -> Result<(), Self::Err> {
-        let _ = self.io(
-            15,
-            CVmIo {
-                i0: 1,
-                ..Default::default()
-            },
-        )?;
+        let _ = self.io(15, sift_pg_base::req!(CVmIo; i0: 1))?;
         Ok(())
     }
     fn visibilitymap_count(&mut self) -> Result<(u32, u32), Self::Err> {
-        let r = self.io(
-            15,
-            CVmIo {
-                i0: 2,
-                ..Default::default()
-            },
-        )?;
+        let r = self.io(15, sift_pg_base::req!(CVmIo; i0: 2))?;
         Ok((r.u0, r.u1))
     }
     fn store_counts(
@@ -488,16 +426,7 @@ impl VmSweepHost for PgVmHost {
     ) -> Result<(), Self::Err> {
         let _ = self.io(
             15,
-            CVmIo {
-                i0: 3,
-                b0: counts,
-                u0: all_visible,
-                u1: all_frozen,
-                a: total,
-                u2: set_flags,
-                u3: clear_flags,
-                ..Default::default()
-            },
+            sift_pg_base::req!(CVmIo; i0: 3, b0: counts, u0: all_visible, u1: all_frozen, a: total, u2: set_flags, u3: clear_flags),
         )?;
         Ok(())
     }
@@ -513,13 +442,7 @@ impl VmSweepHost for PgVmHost {
             .collect();
         let _ = self.io(
             16,
-            CVmIo {
-                a: limit,
-                b: pop_gen_start,
-                i0: c_occ.len() as i32,
-                cp0: c_occ.as_ptr().cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CVmIo; a: limit, b: pop_gen_start, i0: c_occ.len() as c_int, cp0: c_occ.as_ptr().cast()),
         )?;
         Ok(())
     }
@@ -530,7 +453,7 @@ pub extern "C" fn sift_vm_horizon_xid(fx: CFullTransactionId, next: CFullTransac
 pub unsafe fn sift_tbl_vm_orphan_prep(
     rel: *mut sift_abi::HostRel,
     oldest: CFullTransactionId,
-    seen: *mut c_void,
+    seen: *mut CVmOrphanSeen,
 ) -> *mut c_void {
     unsafe {
         tbl_pg_ptr(rel, || {
@@ -538,44 +461,39 @@ pub unsafe fn sift_tbl_vm_orphan_prep(
                 PgVmHost::new(rel, ptr::null_mut(), 0, ptr::null_mut(), ptr::null_mut())?;
             let (seen_out, prep_opt) = vm_orphan_prep(&mut host, oldest.value)?;
             if !seen.is_null() {
-                *seen.cast::<CVmOrphanSeen>() = CVmOrphanSeen {
+                *seen = CVmOrphanSeen {
                     orphans: seen_out.orphans,
                     swept: seen_out.swept,
                     made: seen_out.made,
                 };
             }
             Ok(match prep_opt {
-                Some(prep) => Box::into_raw(Box::new(prep)).cast::<c_void>(),
+                Some(prep) => Box::into_raw(Box::new(prep)).cast(),
                 None => ptr::null_mut(),
             })
         })
     }
 }
 pub unsafe extern "C" fn sift_tbl_vm_orphan_prep_reaped(
-    itemptr: *mut c_void,
-    prep: *const c_void,
+    itemptr: *mut sift_abi::ffi::CItemPointerData,
+    prep: *const SiftVmOrphanPrep,
 ) -> bool {
     if itemptr.is_null() || prep.is_null() {
         return false;
     }
-    let (p, ip) = unsafe {
-        (
-            &*(prep.cast::<VmOrphanPrep>()),
-            &*(itemptr.cast::<CItemPointerData>()),
-        )
-    };
+    let (p, ip) = unsafe { (&*(prep.cast::<VmOrphanPrep>()), &*(itemptr)) };
     let blk = (u32::from(ip.bi_hi) << 16) | u32::from(ip.bi_lo);
     p.sweep.is_reaped(blk, ip.ip_posid)
 }
-pub unsafe fn sift_tbl_vm_orphan_prep_complete(prep: *const c_void) -> bool {
+pub unsafe fn sift_tbl_vm_orphan_prep_complete(prep: *const VmOrphanPrep) -> bool {
     if prep.is_null() {
         return false;
     }
-    unsafe { (*(prep.cast::<VmOrphanPrep>())).complete }
+    unsafe { (*(prep)).complete }
 }
-pub unsafe fn sift_tbl_vm_orphan_prep_free(prep: *mut c_void) {
+pub unsafe fn sift_tbl_vm_orphan_prep_free(prep: *mut VmOrphanPrep) {
     if !prep.is_null() {
-        let _ = unsafe { Box::from_raw(prep.cast::<VmOrphanPrep>()) };
+        let _ = unsafe { Box::from_raw(prep) };
     }
 }
 #[derive(Debug)]
@@ -583,10 +501,10 @@ pub struct SiftTblVmVacuumOptsArgs {
     pub rel: *mut sift_abi::HostRel,
     pub oldest: CFullTransactionId,
     pub freeze: CFullTransactionId,
-    pub indexes: *mut *mut c_void,
+    pub indexes: *mut *mut sift_abi::HostRel,
     pub nindexes: c_int,
-    pub stats: *mut *mut c_void,
-    pub bstrategy: *mut c_void,
+    pub stats: *mut *mut sift_abi::handles::IndexBulkDeleteResult,
+    pub bstrategy: *mut sift_abi::handles::BufferAccessStrategyData,
     pub already_swept: bool,
     pub seen: CVmOrphanSeen,
     pub skip_indexes: bool,
@@ -612,7 +530,13 @@ pub unsafe fn sift_tbl_vm_vacuum_opts(
                 swept: seen.swept,
                 made: seen.made,
             };
-            let mut host = PgVmHost::new(rel, indexes, nindexes, stats, bstrategy)?;
+            let mut host = PgVmHost::new(
+                rel,
+                indexes.cast(),
+                nindexes,
+                stats.cast(),
+                bstrategy.cast(),
+            )?;
             vm_vacuum_opts(
                 &mut host,
                 oldest.value,

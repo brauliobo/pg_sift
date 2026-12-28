@@ -123,7 +123,7 @@ pub(super) unsafe fn look_cache(lr: &mut DictLookC) {
                 if lr.bc.is_null() {
                     lr.bc = sift_cseg_bisect(lr.seg.cast(), lr.col).cast();
                 }
-                lr.slots = sift_cseg_bisect_slots(lr.seg.cast(), lr.col, lr.n);
+                lr.slots = sift_cseg_bisect_slots(lr.seg.cast(), lr.col, lr.n).cast();
             }
         }
     }

@@ -10,8 +10,8 @@ pub struct SiftAggInColC {
     pub r#type: c_int,
     pub scale: i16,
     pub prec: u8,
-    pub path: *const c_void,
-    pub numeric_match: *const c_void,
+    pub path: *const sift_abi::PgList,
+    pub numeric_match: *const sift_abi::handles::Const,
     pub jsonb_cast: bool,
     pub jint: bool,
 }

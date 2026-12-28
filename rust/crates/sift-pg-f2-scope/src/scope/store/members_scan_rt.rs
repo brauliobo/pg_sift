@@ -73,9 +73,9 @@ pub(crate) unsafe fn member_mask_probe_rust(
 ) -> SiftStatus {
     let p = p_ptr;
     let (sc, store) = unsafe { (&*p.sc.cast::<CScopeCfgFull>(), &*p.store.cast::<CF2Store>()) };
-    let def = unsafe { (*store.schema).cols.add(sc.member_leaf as usize) }.cast::<c_void>();
+    let def = unsafe { (*store.schema).cols.add(sc.member_leaf as usize) }.cast();
     let mem = sc.mem;
-    let cx = sift_host_current_mcxt().cast::<c_void>();
+    let cx = sift_host_current_mcxt().cast::<u8>();
     let mut batch = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_pg_mcxt_create(
@@ -179,7 +179,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
         let p = &*p_ptr;
         let (sc, store) = (&*p.sc.cast::<CScopeCfgFull>(), &*p.store.cast::<CF2Store>());
         let mem = sc.mem;
-        let out_cx = sift_host_current_mcxt().cast::<c_void>();
+        let out_cx = sift_host_current_mcxt().cast::<u8>();
         if !mem.is_null() {
             sift_f2s_mem_hold(mem.cast());
         }
@@ -252,10 +252,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
             })
         });
         if kp_ok {
-            let def = (*store.schema)
-                .cols
-                .add(sc.member_leaf as usize)
-                .cast::<c_void>();
+            let def = (*store.schema).cols.add(sc.member_leaf as usize).cast();
             for i in 0..p.n.max(0) as usize {
                 let s_ptr = p.s.add(i);
                 let s = &*s_ptr.cast::<CScopeSlotFull>();

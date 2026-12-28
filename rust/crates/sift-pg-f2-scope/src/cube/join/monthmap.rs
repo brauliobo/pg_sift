@@ -466,7 +466,7 @@ pub(super) unsafe fn join_rings(
                 nrings,
                 partial,
                 wide,
-                ptr::from_mut(&mut slot).cast::<c_void>(),
+                ptr::from_mut(&mut slot).cast(),
                 &mut rec.root,
                 err,
             );
@@ -628,13 +628,8 @@ pub(super) unsafe fn join_monthmap(
                 maxlen: 256,
                 cursor: 0,
             };
-            status = sift_rs_f2a_mmap_write(
-                acc,
-                total,
-                ptr::null(),
-                ptr::from_mut(&mut mm).cast::<c_void>(),
-                err,
-            );
+            status =
+                sift_rs_f2a_mmap_write(acc, total, ptr::null(), ptr::from_mut(&mut mm).cast(), err);
             if status.is_ok() {
                 rec.monthmap = mm.data;
                 rec.root.monthmap_len = mm.len as u32;

@@ -5,8 +5,9 @@ use crate::distinct::exact::{SIFT_DIST_CACHE_BYTES, SIFT_DIST_CACHE_SLOTS};
 use crate::group::cmp::CSiftArena;
 use crate::par::derive::CSiftStrRef;
 use crate::par::distinct_p2::{CSiftDuPair, sift_dist_phase2};
-use crate::par::group::SIFT_ARENA_ALIGN;
-use crate::par::group::{CSiftRadixOut, SIFT_RADIX_PARTS, radix_fits, radix_part, radix_reserve};
+use crate::par::group::{
+    CSiftRadixOut, SIFT_ARENA_ALIGN, SIFT_RADIX_PARTS, radix_fits, radix_part, radix_reserve,
+};
 use crate::par::keytab::{
     CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_key_hash, sift_keytab_init,
     sift_keytab_init_direct, sift_keytab_intern_hashed,
@@ -17,6 +18,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::agg::SIFT_STR_NULL;
+use sift_abi::handles::SiftParDistinct;
 use sift_ht::hash::{du64_mix, du64_pair_hash};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::{sift_err_fill, sift_radix_init, sift_radix_publish};
@@ -251,11 +253,11 @@ pub unsafe fn dist_mm_offer(
     }
 }
 pub unsafe extern "C" fn sift_par_distinct_create(
-    ar_raw: *mut c_void,
+    ar_raw: *mut sift_abi::handles::SiftParArenas,
     spec: *const CSiftParDistinctSpec,
     hooks: *const CSiftParDistinctHooks,
     err: *mut CSiftErr,
-) -> *mut c_void {
+) -> *mut SiftParDistinct {
     unsafe {
         let ar = ar_raw.cast::<CSiftParArenas>();
         let Some((d_ptr, w_ptr, nw, _)) =
@@ -678,7 +680,7 @@ unsafe extern "C" fn distinct_phase2(
     work: *mut CSiftArena,
     err: *mut CSiftErr,
 ) -> bool {
-    (unsafe { sift_dist_phase2(vd, t, part, work) })
+    (unsafe { sift_dist_phase2(vd.cast(), t, part, work) })
         || fail_mem(err, c"parallel distinct: the arena of a partition is full")
 }
 unsafe extern "C" fn distinct_overflow(vd: *mut c_void, left: *const c_void, nleft: u32) {

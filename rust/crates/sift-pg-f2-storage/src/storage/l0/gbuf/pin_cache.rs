@@ -50,7 +50,7 @@ fn slot_from_entry(entry: *mut c_void) -> Option<usize> {
 }
 #[inline]
 fn entry_from_slot(slot: usize) -> *mut c_void {
-    (slot + 1) as *mut c_void
+    ((slot + 1) as *mut u8).cast()
 }
 #[inline]
 unsafe fn pin_key_of(
@@ -172,7 +172,7 @@ pub unsafe fn sift_f2_pin_is_cached(
         PIN_CACHE.with(|c| c.borrow().contains_key(&key))
     }
 }
-pub unsafe extern "C" fn sift_f2_pin_uncache(pin_p: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_pin_uncache(pin_p: *mut sift_abi::handles::SiftF2PartPin) {
     unsafe {
         if pin_p.is_null() {
             return;
@@ -229,7 +229,7 @@ pub unsafe fn sift_f2_gbuf_forget(rel: *mut HostRel) {
         f2_locate_forget((&raw const loc).cast());
     }
 }
-pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut sift_abi::handles::SiftF2PartPin) {
     unsafe {
         let pin = CPinPtr(pin_p.cast());
         let rc = pin.refcnt().saturating_sub(1);
@@ -240,7 +240,7 @@ pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut c_void) {
         sift_cache_delete_cx_raw((*pin.dv_old()).cast());
         *pin.dv_old() = ptr::null_mut();
         if pin.uncached() {
-            sift_f2_pin_untrack_xact(pin_p);
+            sift_f2_pin_untrack_xact(pin_p.cast());
             sift_cache_delete_cx_raw(pin.cx().cast());
             return;
         }
@@ -347,7 +347,7 @@ pub unsafe fn sift_r3_pin_open(
             sift_r3_gb_stats_pin(hit.is_some());
             let (slot_id, pin_p, built) = if let Some((id, addr)) = hit {
                 PIN_CACHE.with(|c| c.borrow_mut().leave_idle(id));
-                (id, addr as *mut c_void, false)
+                (id, addr as *mut u8, false)
             } else {
                 let (pin_p, relid, relhash) = build_pin()?;
                 let id =
@@ -357,23 +357,23 @@ pub unsafe fn sift_r3_pin_open(
                     *pin.entry_mut() = entry_from_slot(id);
                     sift_cache_adopt_in_raw(pin.cx().cast(), pins_cx);
                 }
-                (id, pin_p, true)
+                (id, pin_p.cast(), true)
             };
             let pin = CPinPtr(pin_p.cast());
             *pin.stale_mut() = false;
             *pin.refcnt_mut() = pin.refcnt() + 1;
             *pin.lru_tick_mut() = sift_cache_tick();
-            sift_f2_pin_take_desc(pin_p, d);
+            sift_f2_pin_take_desc(pin_p.cast(), d);
             if built && !sift_cache_commit() {
                 let _ = PIN_CACHE.with(|c| c.borrow_mut().remove_slot(slot_id));
                 let res = {
                     *pin.entry_mut() = ptr::null_mut();
-                    make_pin_uncached(pin_p)
+                    make_pin_uncached(pin_p.cast())
                 };
                 write_opt(out, res);
                 return Ok(());
             }
-            write_opt(out, pin_p);
+            write_opt(out, pin_p.cast());
             Ok(())
         };
         crate::guard::run_ffi(err, _f)

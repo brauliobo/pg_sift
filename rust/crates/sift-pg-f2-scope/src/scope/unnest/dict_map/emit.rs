@@ -249,7 +249,7 @@ unsafe fn resolve_2key_matches(
             av.r#type,
             av.all_valid,
             av.valid,
-            av.data,
+            av.data.cast_const().cast(),
             u32::from(av.len),
             dd.pair_ht,
             &mut dd.pair_used,
@@ -467,7 +467,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
                 {
                     let ov = &mut *u.em.outv.add(slot);
                     *ov = FromZeros::new_zeroed();
-                    ov.data = odata;
+                    ov.data = odata.cast();
                     ov.valid = ovalid;
                     ov.len = m as u16;
                     ov.all_valid = av;

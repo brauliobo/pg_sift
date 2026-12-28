@@ -17,9 +17,6 @@ use crate::f2::storage::preagg::v2_add::{
     SiftRsPreaggV2AddSelectedArgs, sift_rs_preagg_v2_add_selected, sift_rs_preagg_v2_grow,
     sift_rs_preagg_v2_remap_images, sift_rs_preagg_v2_skip_granule,
 };
-use crate::f2::storage::preagg::v2_join::{
-    SiftRsPreaggV2CopyGranuleArgs, sift_rs_preagg_v2_copy_granule,
-};
 use crate::f2::storage::preagg::v2_stage::{
     CPreaggBudget, CPreaggBuild, sift_preagg_v2_rank_leaves, sift_rs_preagg_v2_finish_ng,
 };
@@ -586,25 +583,15 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
             (*rc).skip = true;
             return false;
         }
-        let mut ok = false;
         let pa = (*rc).pa;
         let rel = (*src).source;
         let sv = &raw const (*rc).source_view;
         let pa_sec = (*rcp).pa_sec;
-        pg_global::result(|| {
-            sift_rs_preagg_v2_copy_granule(SiftRsPreaggV2CopyGranuleArgs {
-                b: pa,
-                _rel: rel,
-                src: sv,
-                sec: pa_sec,
-                from: g,
-                to: slot,
-                gd,
-                map_key: Some(raw_copy_key),
-                arg: (&raw mut ctx).cast(),
-                out_complete: &mut ok,
-            })
-        });
+        let ok = crate::storage::lookup::build_read::copy_granule_with_key(
+            (pa, rel, sv, pa_sec),
+            (g, slot, gd),
+            (Some(raw_copy_key), (&raw mut ctx).cast()),
+        );
         if !ok {
             (*rc).skip = true;
             return false;

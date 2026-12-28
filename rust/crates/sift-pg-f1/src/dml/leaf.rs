@@ -220,7 +220,7 @@ pub(crate) fn t1_xid_mvcc_status(xid: u32, snap: *mut sift_abi::HostSnap, locked
     crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
         snap.cast(),
-        (usize::from(locked_ok)) as *const c_void,
+        ((usize::from(locked_ok)) as *const u8).cast(),
         (i64::from(xid) << 4) | 1,
     ) as i32
 }
@@ -229,7 +229,7 @@ pub(crate) fn t1_xid_mvcc_visible(status: i32, cmin: u32, snap: *mut sift_abi::H
     crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
         snap.cast(),
-        (status as usize) as *const c_void,
+        ((status as usize) as *const u8).cast(),
         (i64::from(cmin) << 4) | 2,
     ) != 0
 }
@@ -291,7 +291,7 @@ pub(crate) fn t1_xid_did_commit(xid: u32) -> bool {
 pub(crate) fn t1_xid_precedes(a: u32, b: u32) -> bool {
     crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
-        (a as usize) as *const c_void,
+        ((a as usize) as *const u8).cast(),
         core::ptr::null(),
         (i64::from(b) << 4) | 9,
     ) != 0
@@ -300,7 +300,7 @@ pub(crate) fn t1_xid_precedes(a: u32, b: u32) -> bool {
 pub(crate) fn t1_xid_follows(a: u32, b: u32) -> bool {
     crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
-        (a as usize) as *const c_void,
+        ((a as usize) as *const u8).cast(),
         core::ptr::null(),
         (i64::from(b) << 4) | 10,
     ) != 0
@@ -317,11 +317,16 @@ pub(crate) unsafe fn t1_snap_info(
     *curcid_out = (packed >> 32) as u32;
 }
 #[inline]
-pub(crate) fn t1_snap_set_dirty(snap: *mut c_void, xmin: u32, xmax: u32, spec_token: u32) {
+pub(crate) fn t1_snap_set_dirty(
+    snap: *mut sift_abi::HostSnap,
+    xmin: u32,
+    xmax: u32,
+    spec_token: u32,
+) {
     let _ = crate::table::f2::leaf::tbl_q(
         Q_F1_SNAP_OP,
-        snap,
-        (u64::from(xmin) | (u64::from(xmax) << 32)) as usize as *const c_void,
+        snap.cast(),
+        ((u64::from(xmin) | (u64::from(xmax) << 32)) as usize as *const u8).cast(),
         (i64::from(spec_token) << 4) | 1,
     );
 }

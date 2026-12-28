@@ -183,8 +183,7 @@ sift_r3_pg_explain_init(void (*per_plan)(void *), void (*per_node)(void *, void 
 }
 /* ---- Exit/GUC callbacks ---- */
 #ifdef SIFT_TESTING
-static bool
-crt_limits_check(char **nv, void **ex, GucSource src pg_attribute_unused()) {
+CRT_READ(bool sift_crt_pg_limits_check(char **nv, void **ex, GucSource src pg_attribute_unused()))
 	int64 *ov = guc_malloc(LOG, sizeof(int64) * SIFT_LIM_COUNT);
 	char em[256] = {0}, eh[256] = {0};
 	if (ov == NULL)
@@ -806,9 +805,7 @@ CRT_READ(uint64 sift_crt_pg_resume_interrupts(void))
 	return 0;
 }
 CRT_QUERY(uint64 sift_crt_pg_interrupts(void), return sift_shm_interrupts_pending();)
-#ifdef SIFT_TESTING
-CRT_QUERY(uint64 sift_crt_pg_limits_check(void), return (uint64) (uintptr_t) crt_limits_check;)
-#endif
+
 CRT_QUERY(uint64 sift_crt_pg_epoch_stats(void), return (uint64) (uintptr_t) &sift_struct_epoch_stats;)
 CRT_QUERY(uint64 sift_crt_pg_max_backends(void), return (uint64) (int64) MaxBackends;)
 CRT_READ(uint64 sift_crt_pg_dhash_fields(SiftShmDHashCtrl *p0, const void *p1))

@@ -325,8 +325,8 @@ pub unsafe extern "C" fn sift_cat_update(catalog: *mut c_void, tup: *mut c_void)
     unsafe {
         sift_catalog_write_guard(c"a catalog update".as_ptr());
         let mut r = EntryCatalogUpdate::default();
-        r.p0 = catalog;
-        r.p1 = tup;
+        r.p0 = catalog.cast();
+        r.p1 = tup.cast();
         pg_global::call(|err| r.call(err));
     }
 }
@@ -334,8 +334,8 @@ pub unsafe extern "C" fn sift_cat_insert(catalog: *mut c_void, tup: *mut c_void)
     unsafe {
         sift_catalog_write_guard(c"a catalog insert".as_ptr());
         let mut r = EntryCatalogInsert::default();
-        r.p0 = catalog;
-        r.p1 = tup;
+        r.p0 = catalog.cast();
+        r.p1 = tup.cast();
         pg_global::call(|err| r.call(err));
     }
 }
@@ -343,8 +343,8 @@ pub unsafe extern "C" fn sift_cat_delete(catalog: *mut c_void, tid: *mut c_void)
     unsafe {
         sift_catalog_write_guard(c"a catalog delete".as_ptr());
         let mut r = EntryCatalogDelete::default();
-        r.p0 = catalog;
-        r.p1 = tid;
+        r.p0 = catalog.cast();
+        r.p1 = tid.cast();
         pg_global::call(|err| r.call(err));
     }
 }
@@ -372,8 +372,8 @@ pub unsafe extern "C" fn sift_depend_expr(
         sift_catalog_write_guard(c"a dependency".as_ptr());
         let mut r = EntryExpressionDependency::default();
         r.p0 = dependent.cast_mut().cast();
-        r.p1 = expr;
-        r.p2 = rtable;
+        r.p1 = expr.cast();
+        r.p2 = rtable.cast();
         r.i32s_0 = dep_type;
         pg_global::call(|err| r.call(err));
     }
@@ -405,7 +405,7 @@ pub unsafe extern "C" fn sift_create_trigger(
     unsafe {
         sift_catalog_write_guard(c"a trigger".as_ptr());
         let mut r = EntryCreateTrigger::default();
-        r.p0 = stmt;
+        r.p0 = stmt.cast();
         r.p1 = (&raw mut out).cast();
         r.u32s_0 = relid;
         r.u32s_1 = funcoid;
@@ -432,7 +432,7 @@ pub unsafe extern "C" fn sift_create_index(relid: u32, stmt: *mut c_void) -> COb
         sift_catalog_write_guard(c"an index".as_ptr());
         let mut r = EntryDefineIndex::default();
         r.u32s_0 = relid;
-        r.p0 = stmt;
+        r.p0 = stmt.cast();
         r.p1 = (&raw mut out).cast();
         pg_global::call(|err| r.call(err));
     }
@@ -545,12 +545,12 @@ pub(crate) unsafe fn pg_snap_read(
     (*out).xip = r.p1.cast();
     (*out).subxip = r.p2.cast();
 }
-pub(crate) unsafe fn tz_is_utc(tz: *const c_void) -> bool {
+pub(crate) unsafe fn tz_is_utc(tz: *const u8) -> bool {
     let mut off: c_long = 0;
-    unsafe { pg_get_timezone_offset(tz, &mut off) && off == 0 }
+    unsafe { pg_get_timezone_offset(tz.cast(), &mut off) && off == 0 }
 }
 pub(crate) unsafe fn tz_next_dst(
-    tz: *const c_void,
+    tz: *const u8,
     unix_secs: i64,
     before_secs: &mut i64,
     boundary_secs: &mut i64,
@@ -566,14 +566,14 @@ pub(crate) unsafe fn tz_next_dst(
             &mut boundary,
             &mut after,
             &mut adst,
-            tz,
+            tz.cast(),
         )
     };
     *before_secs = before;
     *boundary_secs = boundary;
     r
 }
-pub(crate) unsafe fn tz_local_offset(tz: *const c_void, local: i64) -> i64 {
+pub(crate) unsafe fn tz_local_offset(tz: *const u8, local: i64) -> i64 {
     use crate::abi::consts::USECS_PER_MINUTE;
     use sift_abi::pg::USECS_PER_HOUR;
     use sift_abi::pg::{USECS_PER_DAY, USECS_PER_SEC};
@@ -600,7 +600,7 @@ pub(crate) unsafe fn tz_local_offset(tz: *const c_void, local: i64) -> i64 {
             &mut tm.tm_mon,
             &mut tm.tm_mday,
         );
-        -(DetermineTimeZoneOffset(&mut tm, tz.cast_mut()) as i64) * USECS_PER_SEC
+        -(DetermineTimeZoneOffset(&mut tm, tz.cast_mut().cast()) as i64) * USECS_PER_SEC
     }
 }
 pub unsafe fn cache_create_context(name: *const c_char) -> *mut HostMemCtx {
@@ -609,9 +609,9 @@ pub unsafe fn cache_create_context(name: *const c_char) -> *mut HostMemCtx {
     let _ = unsafe { sift_rs_r3_cache_create_context(name, &mut out, &mut eb) };
     out
 }
-pub(crate) unsafe fn cache_destroy_hash(htab: *mut c_void) {
+pub(crate) unsafe fn cache_destroy_hash(htab: *mut u8) {
     let mut eb = SiftErrBuf::default();
-    let _ = unsafe { sift_rs_r3_cache_destroy_hash(htab, &mut eb) };
+    let _ = unsafe { sift_rs_r3_cache_destroy_hash(htab.cast(), &mut eb) };
 }
 pub(crate) unsafe fn hash_create(
     name: *const c_char,
@@ -619,7 +619,7 @@ pub(crate) unsafe fn hash_create(
     keysize: usize,
     entrysize: usize,
     hcxt: *mut HostMemCtx,
-) -> *mut c_void {
+) -> *mut u8 {
     let mut r = EntryHash::default();
     let mut eb = SiftErrBuf::default();
     r.i32s_0 = 0;
@@ -629,33 +629,33 @@ pub(crate) unsafe fn hash_create(
     r.u64s_1 = keysize as u64;
     r.u64s_2 = entrysize as u64;
     let _ = unsafe { r.call(&mut eb) };
-    r.p2
+    r.p2.cast()
 }
 pub(crate) unsafe fn hash_search(
-    htab: *mut c_void,
-    key: *const c_void,
+    htab: *mut u8,
+    key: *const u8,
     action: c_int,
     found: *mut bool,
-) -> *mut c_void {
+) -> *mut u8 {
     let mut r = EntryHash::default();
     let mut eb = SiftErrBuf::default();
     r.i32s_0 = 1;
     r.i32s_1 = action;
-    r.p0 = htab;
-    r.p1 = key.cast_mut();
+    r.p0 = htab.cast();
+    r.p1 = key.cast_mut().cast();
     r.p3 = found.cast();
     let _ = unsafe { r.call(&mut eb) };
-    r.p2
+    r.p2.cast()
 }
 pub unsafe fn mcxt_register_cb(
     cx: *mut HostMemCtx,
     cb: *mut crate::root::cache::slot::PgMemCtxCallback,
     func: unsafe extern "C" fn(*mut c_void),
-    arg: *mut c_void,
+    arg: *mut u8,
 ) {
     unsafe {
         (*cb).func = Some(func);
-        (*cb).arg = arg;
+        (*cb).arg = arg.cast();
         (*cb).next = ptr::null_mut();
         let mut r = EntryHash::default();
         let mut eb = SiftErrBuf::default();
@@ -783,12 +783,7 @@ pub(super) fn define_reloptions() {
 }
 raw_enum!(CoreCallback { Initialize = 0, InitSharedDirectory = 2, InitQuarantineSet = 3, InitQuarantine = 4, ForgetFlag = 5, EndTransaction = 6, QuarantineRows = 10, MetaQuarantined = 11, QuarantineWorker = 12, TestRelationOptions = 13, TestQuarantineActive = 14 });
 /* ---- Unified C -> Rust callback multiplexer ---- */
-pub unsafe fn core_callback(
-    host: &'static crate::RuntimeHost,
-    id: u32,
-    a: *mut c_void,
-    b: u64,
-) -> u64 {
+pub unsafe fn core_callback(host: &'static crate::RuntimeHost, id: u32, a: *mut u8, b: u64) -> u64 {
     unsafe {
         match CoreCallback::from_raw(id) {
             Some(CoreCallback::Initialize) => {
@@ -801,15 +796,15 @@ pub unsafe fn core_callback(
                 0
             }
             Some(CoreCallback::InitQuarantineSet) => {
-                sift_pg_agg_plan::plan::quarantine::pg_entry::qset_init_rs(a);
+                sift_pg_agg_plan::plan::quarantine::pg_entry::qset_init_rs(a.cast());
                 0
             }
             Some(CoreCallback::InitQuarantine) => {
-                sift_pg_agg_plan::plan::quarantine::pg_entry::quar_init_rs(a);
+                sift_pg_agg_plan::plan::quarantine::pg_entry::quar_init_rs(a.cast());
                 0
             }
             Some(CoreCallback::ForgetFlag) => {
-                sift_pg_agg_plan::plan::quarantine::pg_entry::flag_forget_rs(a);
+                sift_pg_agg_plan::plan::quarantine::pg_entry::flag_forget_rs(a.cast());
                 0
             }
             Some(CoreCallback::EndTransaction) => {

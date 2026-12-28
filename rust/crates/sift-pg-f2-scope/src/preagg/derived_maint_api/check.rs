@@ -4,6 +4,7 @@ use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_check_run_steps, sift_host_derived_corrupt, sift_host_derived_corrupt_fmt,
     sift_host_derived_seg_corrupt,
 };
+use sift_abi::handles::SiftCheck;
 use sift_pg_base::guard::opt_slice;
 #[inline]
 unsafe fn sift_host_derived_check_bind_base(
@@ -50,8 +51,7 @@ use crate::f2::preagg::derived_run::{
 };
 use crate::f2::preagg::lookup::route::sift_lookup_route_validate;
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::host::host_alloc_bytes;
-use crate::host::sift_horizon_read_unguard;
+use crate::host::{host_alloc_bytes, sift_horizon_read_unguard};
 use crate::shared::SiftPartDesc;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -361,6 +361,8 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
         sift_horizon_read_unguard(index, guarded);
     }
 }
-pub unsafe extern "C" fn sift_derived_check(ck: *mut c_void, indexoid: u32) {
-    sift_host_derived_check_run_steps(ck, indexoid, check_storage_cb);
+pub unsafe extern "C" fn sift_derived_check(ck: *mut SiftCheck, indexoid: u32) {
+    {
+        sift_host_derived_check_run_steps(ck.cast(), indexoid, check_storage_cb)
+    };
 }

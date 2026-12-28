@@ -180,7 +180,7 @@ pub unsafe fn sift_r3_l0_slab_write_part(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
-    rb_ptr: *mut c_void,
+    rb_ptr: *mut CRowBuf,
     d: *mut CPartDesc,
     admission: *const CPartAdmission,
     out: &mut bool,

@@ -1,5 +1,4 @@
 use crate::leaf::cd_fold::*;
-use sift_pg_base::zero::FromZeros;
 pub unsafe fn cd_manifest_read_parts(
     rel: *mut sift_abi::HostRel,
     e: *const c_void,
@@ -43,13 +42,13 @@ pub fn cd_xlog_pages_written() -> u64 {
 pub unsafe fn cd_gc_commit_empty(
     rel: *mut sift_abi::HostRel,
     pid: u64,
-    e: *const c_void,
+    e: *const CSiftPartitionEntry,
     rl: *mut CSiftExtent,
     nr: c_int,
     db: *mut u32,
     ndir: c_int,
 ) {
-    let mut edit: crate::types::CSiftManifestEdit = FromZeros::new_zeroed();
+    let mut edit: crate::types::CSiftManifestEdit = unsafe { zeroed() };
     edit.part_id = pid;
     edit.key_lo = unsafe { (*e.cast::<CSiftPartitionEntry>()).key_lo.as_ptr() };
     edit.set_col_delta = true;
@@ -62,7 +61,7 @@ pub unsafe fn cd_gc_commit_empty(
 }
 pub unsafe fn cd_gc_replace_segment(
     rel: *mut sift_abi::HostRel,
-    e_p: *const c_void,
+    e_p: *const CSiftPartitionEntry,
     t_rs: *mut c_void,
     src: *const CSiftColDeltaPageSource,
     plan: &CSiftColDeltaCompactPlan,
@@ -78,7 +77,7 @@ pub unsafe fn cd_gc_replace_segment(
     );
     let e = unsafe { &*e_p.cast::<CSiftPartitionEntry>() };
     let mut out_a = cd_anchor_none();
-    let co = unsafe { sift_col_delta_chain_out_begin(rel.cast(), e_p, &mut out_a) };
+    let co = unsafe { sift_col_delta_chain_out_begin(rel.cast(), e_p.cast(), &mut out_a) };
     let cd_p = unsafe { sift_col_delta_chain_out_disk(co) };
     let pfx_a = *pfx;
     if cd_anchor_has_chain(&pfx_a) {
@@ -92,7 +91,7 @@ pub unsafe fn cd_gc_replace_segment(
     let (mut t_ndir, mut t_from) = (0i32, 0i32);
     unsafe {
         sift_rs_trail_info(SiftRsTrailInfoArgs {
-            ptr: t_rs,
+            ptr: t_rs.cast(),
             npages_out: ptr::null_mut(),
             ndir_out: &mut t_ndir,
             from_out: &mut t_from,
@@ -103,29 +102,29 @@ pub unsafe fn cd_gc_replace_segment(
         });
     }
     let mut nrel = 0i32;
-    let rl = unsafe { sift_rs_trail_extents(t_rs, t_from, (*src).npages, &mut nrel) };
+    let rl = unsafe { sift_rs_trail_extents(t_rs.cast(), t_from, (*src).npages, &mut nrel) };
     let mut sr_vec: Vec<u32> = Vec::new();
     if t_from == 0 {
         let mut n_sr = 0i32;
-        let ptr_sr = unsafe { sift_rs_trail_copy_dir_blks(t_rs, &mut n_sr) };
+        let ptr_sr = unsafe { sift_rs_trail_copy_dir_blks(t_rs.cast(), &mut n_sr) };
         if !ptr_sr.is_null() && n_sr > 0 {
             sr_vec.extend_from_slice(unsafe { core::slice::from_raw_parts(ptr_sr, n_sr as usize) });
             unsafe { sift_host_free(ptr_sr) };
         }
     } else if t_ndir > 0 {
-        sr_vec.push(unsafe { sift_rs_trail_dir_blk_at(t_rs, 0) });
+        sr_vec.push(unsafe { sift_rs_trail_dir_blk_at(t_rs.cast(), 0) });
     }
     let d = unsafe { &mut *cd_p.cast::<DiskChainRs>() };
     if !d.replace_blks.is_empty() {
         let blk1 = if t_ndir > 1 {
-            unsafe { sift_rs_trail_dir_blk_at(t_rs, 1) }
+            unsafe { sift_rs_trail_dir_blk_at(t_rs.cast(), 1) }
         } else {
             INVALID_BLOCK_NUMBER
         };
         let ok = sift_rs_replace_segment_release_valid(
-            (sr_vec.len() + d.replace_blks.len()) as i32,
+            (sr_vec.len() + d.replace_blks.len()) as c_int,
             t_ndir,
-            d.replace_blks.len() as i32,
+            d.replace_blks.len() as c_int,
             d.replace_blks[0],
             blk1,
         );
@@ -134,7 +133,7 @@ pub unsafe fn cd_gc_replace_segment(
         }
         sr_vec.extend_from_slice(&d.replace_blks);
     }
-    let mut edit: crate::types::CSiftManifestEdit = FromZeros::new_zeroed();
+    let mut edit: crate::types::CSiftManifestEdit = unsafe { zeroed() };
     edit.part_id = e.part_id;
     edit.key_lo = e.key_lo.as_ptr();
     edit.set_col_delta = true;
@@ -146,7 +145,7 @@ pub unsafe fn cd_gc_replace_segment(
     } else {
         sr_vec.as_mut_ptr()
     };
-    edit.nstruct_release = sr_vec.len() as i32;
+    edit.nstruct_release = sr_vec.len() as c_int;
     unsafe {
         sift_manifest_commit(rel, ptr::from_ref(&edit));
         d.replace_blks.clear();
@@ -167,7 +166,7 @@ pub unsafe fn cd_manifest_read_cd(
 pub unsafe fn cd_fold_due(
     rel: *mut sift_abi::HostRel,
     a: *const CSiftColDeltaAnchor,
-    e: *const c_void,
+    e: *const CSiftPartitionEntry,
 ) -> bool {
     unsafe {
         sift_f2_fold_due(
@@ -177,7 +176,11 @@ pub unsafe fn cd_fold_due(
         )
     }
 }
-pub unsafe fn cd_fill_density_in(parts_p: *const c_void, np: c_int, out: *mut CPartDensityIn) {
+pub unsafe fn cd_fill_density_in(
+    parts_p: *const CSiftPartDesc,
+    np: c_int,
+    out: *mut CPartDensityIn,
+) {
     let parts = parts_p.cast::<CSiftPartDesc>();
     for (i, p) in unsafe { sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) }
         .iter()
@@ -210,19 +213,17 @@ pub unsafe fn cd_hc_new_on_stack(
     };
     unsafe {
         sift_xid_horizon_init(hc.cast(), CFullTransactionId { value: hz_u64 });
-        *out_hc = hc;
+        *out_hc = hc.cast();
         *out_hz = CSiftColDeltaHorizon {
-            ctx: hc,
-            status: core::ptr::read(
-                ptr::from_ref(&(sift_col_delta_horizon_status as *const c_void)).cast(),
-            ),
+            ctx: hc.cast(),
+            status: sift_col_delta_horizon_status,
         };
     }
 }
 #[cfg(feature = "testing")]
 pub unsafe fn cd_test_classify_bytes(
     rel: *mut sift_abi::HostRel,
-    e: *const c_void,
+    e: *const SiftPartitionEntry,
     hz_u64: u64,
     _t_rs: *mut c_void,
     npages: c_int,
@@ -230,25 +231,16 @@ pub unsafe fn cd_test_classify_bytes(
     page_ctx: *mut c_void,
 ) -> i64 {
     unsafe {
-        let parts = read_parts_vec(
-            rel,
-            &*e.cast::<SiftPartitionEntry>(),
-            None,
-            None,
-            None,
-            None,
-        )
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-        let live = sift_col_delta_sorted_gens(parts.as_ptr().cast(), parts.len() as i32);
-        let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
+        let parts = read_parts_vec(rel, &*e, None, None, None, None)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let live = sift_col_delta_sorted_gens(parts.as_ptr().cast(), parts.len() as c_int);
+        let mut hc: CXidHorizonCache = zeroed();
         sift_xid_horizon_init(&mut hc, CFullTransactionId { value: hz_u64 });
         let hz = CSiftColDeltaHorizon {
-            ctx: ptr::from_mut(&mut hc).cast(),
-            status: core::ptr::read(
-                ptr::from_ref(&(sift_col_delta_horizon_status as *const c_void)).cast(),
-            ),
+            ctx: &mut hc,
+            status: sift_col_delta_horizon_status,
         };
         let mut cx = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
@@ -257,9 +249,9 @@ pub unsafe fn cd_test_classify_bytes(
         let outer = sift_r3_mcxt_switch(cx);
         let pass = sift_col_delta_pass_begin(
             live,
-            parts.len() as i32,
+            parts.len() as c_int,
             live,
-            parts.len() as i32,
+            parts.len() as c_int,
             &hz,
             u32::MAX,
         );
@@ -270,8 +262,8 @@ pub unsafe fn cd_test_classify_bytes(
                 usize::from(*pg.byte_add(12).cast::<u16>()).saturating_sub(SIFT_PAGE_HDR_SIZE);
             let first = pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 64);
             let end = pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + used);
-            let mut recs: CSiftColDeltaRecs = FromZeros::new_zeroed();
-            let mut h: CSiftColDeltaEntryHdr = FromZeros::new_zeroed();
+            let mut recs: CSiftColDeltaRecs = zeroed();
+            let mut h: CSiftColDeltaEntryHdr = zeroed();
             let mut rec = ptr::null();
             sift_col_delta_recs_init(&mut recs, first, end);
             while left > 0
@@ -369,7 +361,7 @@ pub unsafe fn cd_invariant_fail(msg: *const c_char) -> ! {
     unsafe { sift_pg_raise_status(ptr::null_mut(), st, &eb) }
 }
 pub unsafe fn cd_par_cdview_attach_set(
-    tv_p: *mut c_void,
+    tv_p: *mut CSiftPartTailView,
     e: *const CSiftColDeltaDirEntry,
     ne: c_int,
     c: *const CSiftCdCoverage,
@@ -391,7 +383,7 @@ pub unsafe fn cd_par_cdview_attach_set(
     );
 }
 pub unsafe fn cd_par_cdview_read(
-    tv_p: *const c_void,
+    tv_p: *const CSiftPartTailView,
     e: &mut *const CSiftColDeltaDirEntry,
     ne: &mut c_int,
     c: &mut *const CSiftCdCoverage,
@@ -494,7 +486,7 @@ pub unsafe fn sift_col_delta_patch_widened(
     slen: *mut u32,
 ) {
     let gb = unsafe { &*gb_p };
-    let mut it: CSiftColDeltaPatchIter = FromZeros::new_zeroed();
+    let mut it: CSiftColDeltaPatchIter = unsafe { zeroed() };
     let arg = if !gb.patch.is_null() {
         gb.patch_arg.cast()
     } else {
@@ -571,7 +563,7 @@ pub unsafe fn cd_snap_mvcc_cid(snap: *mut sift_abi::HostSnap, out_cid: &mut u32)
 }
 pub use crate::leaf::rel_locator as cd_rel_loc;
 pub unsafe fn cd_entry_watch_fields(
-    e_p: *const c_void,
+    e_p: *const CSiftPartitionEntry,
     pid: &mut u64,
     mblk: &mut u32,
     mgen: &mut u64,
@@ -624,7 +616,9 @@ pub unsafe fn cd_walk_rev_read_try(
 ) -> SiftStatus {
     let rd = unsafe { &*r };
     let f = if is_dir { rd.read_dir } else { rd.read };
-    unsafe { crate::leaf::cd_cb_read_try(f as *mut c_void, rd.ctx, blk, dst, why_out, &mut *err) }
+    unsafe {
+        crate::leaf::cd_cb_read_try((f as *mut u8).cast(), rd.ctx, blk, dst, why_out, &mut *err)
+    }
 }
 pub unsafe fn cd_walk_rev_visit_try(
     fn_p: *mut c_void,
@@ -758,10 +752,10 @@ pub fn cd_xid_precedes(a: u32, b: u32) -> bool {
     (a.wrapping_sub(b) as i32) < 0
 }
 pub unsafe fn cd_foreign_emit_one(
-    t: &CSiftColDeltaTarget,
-    ops: *const c_void,
-    w: *mut c_void,
-    h: &ForeignEntryHdr,
+    t: *const CSiftColDeltaTarget,
+    ops: *const CSiftColDeltaOps,
+    w: *mut CSiftColDeltaWriters,
+    h: *const ForeignEntryHdr,
 ) -> bool {
     let (hdr, tgt, wr, op) = unsafe {
         (
@@ -771,7 +765,7 @@ pub unsafe fn cd_foreign_emit_one(
             &*ops.cast::<CSiftColDeltaOps>(),
         )
     };
-    cd_rec_is_of_row(hdr, tgt) && unsafe { cd_writers_add(wr, hdr, op) }
+    unsafe { cd_rec_is_of_row(&*hdr, &*tgt) && cd_writers_add(wr, &*hdr, op) }
 }
 pub unsafe fn sift_col_delta_foreign_writers(
     rel: *mut sift_abi::HostRel,
@@ -815,18 +809,18 @@ unsafe extern "C" {
     static mut sift_compact_fold: *const c_void;
 }
 static COL_DELTA_FOLD: CSiftCompactFold = CSiftCompactFold {
-    open: crate::cd::fold_orch::sift_tbl_cd_fo_open as *const c_void,
-    folded_leaves: crate::cd::fold_orch::sift_tbl_cd_fo_leaves as *const c_void,
-    folded_watermark: crate::cd::fold_orch::sift_tbl_cd_fo_wm as *const c_void,
-    folded_part_digest: crate::cd::fold_orch::sift_tbl_cd_fo_part_dig as *const c_void,
-    folded_granule_state: crate::cd::fold_orch::sift_tbl_cd_fo_gran_state as *const c_void,
-    folds_part: crate::cd::fold_orch::sift_tbl_cd_fo_folds_part as *const c_void,
-    folds_granule: crate::cd::fold_orch::sift_tbl_cd_fo_folds_gran as *const c_void,
-    apply: crate::cd::fold_orch::sift_tbl_cd_fo_apply as *const c_void,
-    row_tids: crate::cd::fold_orch::sift_tbl_cd_fo_row_tids as *const c_void,
-    prepare: crate::cd::gc_orch::sift_tbl_cd_fo_prepare as *const c_void,
-    commit: crate::cd::gc_orch::sift_tbl_cd_fo_commit as *const c_void,
-    finish: crate::cd::fold_orch::sift_tbl_cd_fo_finish as *const c_void,
+    open: (crate::cd::fold_orch::sift_tbl_cd_fo_open as *const u8).cast(),
+    folded_leaves: (crate::cd::fold_orch::sift_tbl_cd_fo_leaves as *const u8).cast(),
+    folded_watermark: (crate::cd::fold_orch::sift_tbl_cd_fo_wm as *const u8).cast(),
+    folded_part_digest: (crate::cd::fold_orch::sift_tbl_cd_fo_part_dig as *const u8).cast(),
+    folded_granule_state: (crate::cd::fold_orch::sift_tbl_cd_fo_gran_state as *const u8).cast(),
+    folds_part: (crate::cd::fold_orch::sift_tbl_cd_fo_folds_part as *const u8).cast(),
+    folds_granule: (crate::cd::fold_orch::sift_tbl_cd_fo_folds_gran as *const u8).cast(),
+    apply: (crate::cd::fold_orch::sift_tbl_cd_fo_apply as *const u8).cast(),
+    row_tids: (crate::cd::fold_orch::sift_tbl_cd_fo_row_tids as *const u8).cast(),
+    prepare: (crate::cd::gc_orch::sift_tbl_cd_fo_prepare as *const u8).cast(),
+    commit: (crate::cd::gc_orch::sift_tbl_cd_fo_commit as *const u8).cast(),
+    finish: (crate::cd::fold_orch::sift_tbl_cd_fo_finish as *const u8).cast(),
 };
 pub unsafe fn sift_col_delta_fold_install() {
     unsafe { sift_compact_fold = ptr::from_ref(&COL_DELTA_FOLD).cast() };

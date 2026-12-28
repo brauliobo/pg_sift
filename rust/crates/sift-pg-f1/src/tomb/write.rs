@@ -125,7 +125,7 @@ fn rewrite_dv_inner(
         host_result!(sift_f1tw_lock_try(rel, false))?;
         let (dir_slot, cxt) = unsafe { ((*t).dir, (*t).cxt) };
         sift_rs_f1_dir_reload(rel, dir_slot, cxt)?;
-        let old_ptr = unsafe { sift_tomb_find_seg(*dir_slot) };
+        let old_ptr = unsafe { sift_tomb_find_seg((*dir_slot).cast()) };
         if old_ptr.is_null() {
             sift_f1tw_unlock(rel, false);
             sift_pg_base::host_result!(sift_f1tw_tomb_corrupt_try(
@@ -137,7 +137,7 @@ fn rewrite_dv_inner(
         let old = unsafe { *old_ptr };
         let old_gen = old.generation;
         unsafe { tomb_reset(t, ptr::null()) };
-        unsafe { sift_rs_f1_tomb_sync(rel, t, *dir_slot, true) }?;
+        unsafe { sift_rs_f1_tomb_sync(rel, t, (*dir_slot).cast(), true) }?;
         unsafe { sift_rs_f1_tomb_flatten(t) }?;
         let generation = host_out(0u64, |output, err| unsafe {
             sift_rs_f1_store_new_gen(rel, output, err)
@@ -259,7 +259,7 @@ fn rewrite_dv_inner(
         sift_f1tw_unlock(rel, false);
         host_result!(sift_f1tw_lock_try(rel, true))?;
         sift_rs_f1_dir_reload(rel, dir_slot, cxt)?;
-        let old2_ptr = unsafe { sift_tomb_find_seg(*dir_slot) };
+        let old2_ptr = unsafe { sift_tomb_find_seg((*dir_slot).cast()) };
         if old2_ptr.is_null() {
             sift_f1tw_unlock(rel, true);
             sift_pg_base::host_result!(sift_f1tw_tomb_corrupt_try(

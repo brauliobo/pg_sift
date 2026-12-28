@@ -460,8 +460,13 @@ unsafe fn sql_conn_list(
                         if cm_rel_info(parent.cast()).plain_heap {
                             let key = sift_cpg_get_attnum(poid, (*s).parent_key);
                             if key != 0 {
-                                run_st =
-                                    sift_rs_conn_serving_index(parent, key, maj, &mut pidx, err);
+                                run_st = sift_rs_conn_serving_index(
+                                    parent.cast(),
+                                    key,
+                                    maj,
+                                    &mut pidx,
+                                    err,
+                                );
                             }
                         }
                         sift_cpg_table_close(parent.cast(), NO_LOCK);
@@ -605,7 +610,8 @@ unsafe fn sql_track_old_rows(
             crate::try_status!(sift_rs_col_ops_of_major(maj, &mut ops, err));
         }
         let mut c_res = 0u64;
-        let st = access::sift_cm_track_trigger(ops as *mut c_void, fcinfo.cast(), &mut c_res, err);
+        let st =
+            access::sift_cm_track_trigger((ops as *mut u8).cast(), fcinfo.cast(), &mut c_res, err);
         if st == SiftStatus::Ok {
             *out = c_res as usize;
         }

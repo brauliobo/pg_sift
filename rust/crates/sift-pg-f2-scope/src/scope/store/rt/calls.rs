@@ -1,8 +1,10 @@
 use super::*;
 pub(crate) use crate::f2::scope::common::sift_scope_pairs_multiset;
 #[inline]
-pub(crate) unsafe fn sift_scope_am_owner(storage: *const CScopeStorageFull) -> *mut c_void {
-    unsafe { crate::f2::scope::common::sift_scope_am_owner(storage.cast()) }
+pub(crate) unsafe fn sift_scope_am_owner(
+    storage: *const CScopeStorageFull,
+) -> *mut sift_abi::HostRel {
+    unsafe { crate::f2::scope::common::sift_scope_am_owner(storage.cast()) }.cast()
 }
 pub(crate) use crate::f2::scope::store::types::{
     sift_maint_step_active, sift_maint_step_lock_waiter,
@@ -11,7 +13,7 @@ pub(crate) use crate::host::sift_maint_step_bytes;
 #[inline]
 pub(crate) unsafe fn sift_part_tail_read(
     rel: *mut sift_abi::HostRel,
-    e: *const c_void,
+    e: *const sift_abi::handles::SiftPartitionEntry,
     out: *mut crate::shared::CSiftPartTailView,
 ) {
     unsafe { crate::host::sift_part_tail_read(rel, e.cast(), out) }
@@ -36,15 +38,22 @@ pub(crate) use crate::host::sift_f2_progress_phase;
 pub(crate) use crate::host::sift_maint_aux_workers;
 pub(crate) use crate::host::sift_par_barrier_init;
 #[inline]
-pub(crate) unsafe fn sift_par_barrier_arrive(m: *mut c_void, event: u32) -> bool {
+pub(crate) unsafe fn sift_par_barrier_arrive(
+    m: *mut sift_abi::handles::SiftParMember,
+    event: u32,
+) -> bool {
     unsafe { crate::host::sift_par_barrier_arrive(m.cast(), event) }
 }
 #[inline]
-pub(crate) unsafe fn sift_par_barrier_lead(m: *mut c_void, event: u32) {
+pub(crate) unsafe fn sift_par_barrier_lead(m: *mut sift_abi::handles::SiftParMember, event: u32) {
     unsafe { crate::host::sift_par_barrier_lead(m.cast(), event) }
 }
 #[inline]
-pub(crate) unsafe fn sift_par_barrier_await(m: *mut c_void, n: i32, event: u32) {
+pub(crate) unsafe fn sift_par_barrier_await(
+    m: *mut sift_abi::handles::SiftParMember,
+    n: i32,
+    event: u32,
+) {
     unsafe { crate::host::sift_par_barrier_await(m.cast(), n, event) }
 }
 pub(crate) use crate::f2::cube::api::sift_scope_build_key_bytes;
@@ -61,7 +70,7 @@ pub(crate) unsafe fn sift_scope_build_begin(
 #[inline]
 pub(crate) unsafe fn sift_scope_build_end(
     b: *mut crate::cube::abi::RustScopeBuild,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     unsafe { crate::f2::cube::api::sift_scope_build_end(b, out.cast(), stats) }
@@ -80,7 +89,7 @@ pub(crate) use crate::f2::cube::api_build::sift_scope_inline_pool_cap;
 #[inline]
 pub(crate) unsafe fn sift_topk_order_add(
     order: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     base: u32,
     range: u32,
 ) {
@@ -125,23 +134,22 @@ pub(crate) unsafe fn sift_scope_par_merge_finish(
         crate::f2::cube::api_build::sift_scope_par_merge_finish(
             job.cast_const(),
             plan,
-            sfs,
+            sfs.cast(),
             prefix,
             shm.cast(),
         )
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_scope_merge(job: *mut SiftScopeMergeJobC, out: *mut c_void) {
+pub(crate) unsafe fn sift_scope_merge(
+    job: *mut SiftScopeMergeJobC,
+    out: *mut sift_abi::handles::StringInfoData,
+) {
     unsafe { crate::f2::cube::api_build::sift_scope_merge(job.cast_const(), out.cast()) }
 }
 pub(crate) use crate::f2::cube::api_build::sift_scope_write_flat;
 #[inline]
-pub(crate) unsafe extern "C" fn sift_scpool_write_cb(
-    arg: *mut c_void,
-    bytes: *const c_void,
-    len: u64,
-) {
+pub(crate) unsafe extern "C" fn sift_scpool_write_cb(arg: *mut c_void, bytes: *const u8, len: u64) {
     unsafe { crate::f2::cube::api_io::sift_scpool_write_cb(arg.cast(), bytes, len) }
 }
 #[inline]
@@ -197,7 +205,7 @@ pub(crate) unsafe fn sift_scope_refresh_combined(
     dirty: *const c_void,
     nd: u32,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     unsafe {
@@ -221,7 +229,7 @@ pub(crate) unsafe fn sift_scope_refresh_parts(
     pm: *mut SiftScopePairMapC,
     swap: &SiftScopePartSwapC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     unsafe {
@@ -244,7 +252,7 @@ pub(crate) unsafe fn sift_scope_refresh_dirty(
     dirty: *const c_void,
     nd: u32,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     unsafe {

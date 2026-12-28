@@ -86,7 +86,7 @@ unsafe fn read_vac_part_info(d: *const c_void) -> VacPartInfo {
     };
     unsafe {
         vac_part_info(VacPartInfoArgs {
-            d_p: d,
+            d_p: d.cast(),
             lv: &mut info.level,
             fl: &mut info.flags,
             ef: &mut info.ext_flags,

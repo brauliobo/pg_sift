@@ -8,6 +8,7 @@ use crate::f2::storage::tier::obj_parse::sift_tier_ranges_cover;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_abi::handles::SiftTierRemote;
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::prefetch::{
     PrefetchConfig, PrefetchPlan, RawRange, SIFT_TIER_PF_MAX_CONCURRENT,
@@ -297,8 +298,8 @@ impl RustTierPrefetch {
                 };
                 let mut req = ptr::null_mut();
                 let mut err = SiftTierErrC::default();
-                let ud = (slot_idx + 1) as *mut c_void;
-                let st = submit_fn(self.via.be, owner_ptr, &get, ud, &mut req, &mut err);
+                let ud = (slot_idx + 1) as *mut u8;
+                let st = submit_fn(self.via.be, owner_ptr, &get, ud.cast(), &mut req, &mut err);
                 if st != SIFT_TIER_OK {
                     slot.buf.clear();
                     slot.req = ptr::null_mut();
@@ -433,7 +434,7 @@ impl RustTierPrefetch {
 }
 pub unsafe extern "C" fn sift_tier_pf_open(
     via: *const CTierVia,
-    r: *mut c_void,
+    r: *mut SiftTierRemote,
 ) -> *mut RustTierPrefetch {
     unsafe {
         if via.is_null() || r.is_null() {
@@ -460,7 +461,7 @@ pub unsafe extern "C" fn sift_tier_pf_open(
         }
         let pf = Box::into_raw(Box::new(RustTierPrefetch {
             via: v,
-            remote: r,
+            remote: r.cast(),
             slots: core::array::from_fn(|_| PfSlot::default()),
             ninflight: 0,
             inflight_bytes: 0,
@@ -517,7 +518,7 @@ pub unsafe extern "C" fn sift_tier_pf_enqueue(
         if pf.is_null() || nraw <= 0 || raw.is_null() {
             return;
         }
-        let owner = pf.cast::<c_void>();
+        let owner = pf.cast();
         let state = &mut *pf;
         state.poll(owner, 0);
         let stream_len = remote_stream_len(state.remote);
@@ -582,7 +583,7 @@ pub unsafe extern "C" fn sift_tier_pf_advance(pf: *mut RustTierPrefetch, cursor_
     if pf.is_null() {
         return;
     }
-    let owner = pf.cast::<c_void>();
+    let owner = pf.cast();
     let state = unsafe { &mut *pf };
     if cursor_off > state.cursor_off {
         state.cursor_off = cursor_off;
@@ -594,7 +595,7 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
     pf: *mut RustTierPrefetch,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     handled: *mut bool,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
@@ -605,7 +606,7 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
         if pf.is_null() || len == 0 {
             return Ok(());
         }
-        let owner = pf.cast::<c_void>();
+        let owner = pf.cast();
         let state = &mut *pf;
         state.poll(owner, 0);
         let (mut at, end) = (off, off + len);

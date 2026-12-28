@@ -1,17 +1,14 @@
 use crate::gpu::slot::{
     SIFT_GPU_S_FREE, SIFT_GPU_S_PAGE, SIFT_GPU_S_REQ_PAGE, SIFT_GPU_S_RUNNING,
-    SIFT_GPU_S_SUBMITTED, SIFT_GPU_W_READY,
-};
-use crate::gpu::slot::{
-    sift_gpu_slot_abandon, sift_gpu_slot_finish, sift_gpu_slot_move, sift_gpu_slot_set,
-    sift_gpu_worker_alive, sift_gpu_worker_fresh, sift_r3_gpu_set_latch, sift_rs_gpu_slot_handoff,
-    sift_rs_gpu_slot_wait,
+    SIFT_GPU_S_SUBMITTED, SIFT_GPU_W_READY, sift_gpu_slot_abandon, sift_gpu_slot_finish,
+    sift_gpu_slot_move, sift_gpu_slot_set, sift_gpu_worker_alive, sift_gpu_worker_fresh,
+    sift_r3_gpu_set_latch, sift_rs_gpu_slot_handoff, sift_rs_gpu_slot_wait,
 };
 use crate::gpu::wire::{
     CSiftGpuShm, CSiftGpuSlot, CSiftGpuWireChunk, CSiftGpuWireGran, CSiftGpuWireJob, CSiftVkCaps,
     CSiftVkChunk, CSiftVkGranule, CSiftVkJob, CSiftVkResult, sift_gpu_wire_pack_slice,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{Ordering, fence};
@@ -87,16 +84,16 @@ pub unsafe fn sift_rs_gpu_wire_unpack(
         let (nchunks, ngran) = (w.nchunks as usize, w.ngran as usize);
         for k in 0..nchunks {
             let src = &*wc.add(k);
-            let bytes = if src.data_off == SIFT_GPU_NOT_THERE {
+            let bytes: *const u8 = if src.data_off == SIFT_GPU_NOT_THERE {
                 ptr::null()
             } else {
-                stage.add(src.data_off as usize).cast::<c_void>()
+                stage.add(src.data_off as usize).cast()
             };
             ptr::write(
                 chunks.add(k),
                 CSiftVkChunk {
                     key: src.key,
-                    bytes,
+                    bytes: bytes.cast(),
                     len: src.len,
                     enc: src.enc,
                     flags: src.flags,

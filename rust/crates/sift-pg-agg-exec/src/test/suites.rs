@@ -1,6 +1,5 @@
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
-use crate::abi::vec::CSiftSaltedHT;
-use crate::abi::vec::{CSiftBatchSel, CSiftStrView};
+use crate::abi::vec::{CSiftBatchSel, CSiftSaltedHT, CSiftStrView};
 use crate::hash::table::sift_ht_destroy;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::test::pg::{
@@ -19,11 +18,9 @@ use sift_ht::{
     CTRL_EMPTY, DistinctSet, HT_GROUP_WIDTH, HT_MAX_LOAD_DEN, HT_MAX_LOAD_NUM, HtConfig,
     InlineKey16, SaltedHt, UpsertOutcome, du64_pair_hash, hash_bytes, hash1,
 };
-use sift_pg_base::zero::FromZeros;
-use sift_pg_core::sys::crt::misc::CAdaptivePipeline;
 use sift_pg_core::sys::crt::misc::{
-    sift_apipe_add, sift_apipe_granule_done, sift_apipe_init, sift_apipe_order, sift_apipe_record,
-    sift_apipe_start,
+    CAdaptivePipeline, sift_apipe_add, sift_apipe_granule_done, sift_apipe_init, sift_apipe_order,
+    sift_apipe_record, sift_apipe_start,
 };
 use sift_simd::agg::ht_match16;
 use std::collections::{BTreeMap, HashSet};
@@ -61,16 +58,20 @@ unsafe fn sift_ht_upsert_str(
     unsafe { crate::vexpr::host::sift_ht_upsert_str(ht, v, found) }.cast()
 }
 #[inline]
-unsafe fn sift_agg_group_finish(g: *mut c_void) {
+unsafe fn sift_agg_group_finish(g: *mut sift_abi::handles::SiftAggGroup) {
     unsafe { crate::host::sift_agg_group_finish(g.cast()) }
 }
 #[inline]
-unsafe fn sift_agg_group_next(g: *mut c_void, values: *mut u64, isnull: *mut bool) -> bool {
+unsafe fn sift_agg_group_next(
+    g: *mut sift_abi::handles::SiftAggGroup,
+    values: *mut u64,
+    isnull: *mut bool,
+) -> bool {
     unsafe { crate::host::sift_agg_group_next(g.cast(), values.cast(), isnull) }
 }
 #[inline]
 unsafe fn sift_agg_group_update_dist_cells(
-    g: *mut c_void,
+    g: *mut sift_abi::handles::SiftAggGroup,
     agg: c_int,
     bs: *const CSiftBatchSel,
     keyvec: *const *mut CSiftVec,
@@ -459,7 +460,7 @@ pub fn run_stream_exec(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestR
 }
 pub fn run_apipe(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     unsafe {
-        let mut p: CAdaptivePipeline = FromZeros::new_zeroed();
+        let mut p: CAdaptivePipeline = core::mem::zeroed();
         sift_apipe_init(&mut p);
         sift_apipe_add(&mut p, 0, 0, 1, 0);
         sift_apipe_add(&mut p, 1, 1, 1, 0);
@@ -498,7 +499,7 @@ pub fn run_apipe_filter(
         let (bd, _) = read_i64_arr(fcinfo, 1, err)?;
         let barrier = fc_bool(fcinfo, 2, err)?;
         let na = ad.len();
-        let mut p: CAdaptivePipeline = FromZeros::new_zeroed();
+        let mut p: CAdaptivePipeline = core::mem::zeroed();
         sift_apipe_init(&mut p);
         sift_apipe_add(&mut p, 0, 0, 1, 0);
         sift_apipe_add(&mut p, 1, 1, 1, u8::from(barrier));
@@ -619,7 +620,7 @@ pub fn run_sip_filter(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
                 sip.probe_i64(v)
             };
         let row = [(i + 1) as u64, u64::from(pass)];
-        srf_put(rsi, &row, &[false, false], err)?;
+        srf_put(rsi.cast(), &row, &[false, false], err)?;
     }
     Ok((0, false))
 }
@@ -710,13 +711,13 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
         let batch = (fc_i32(fcinfo, 2, err)? as usize).min(SIFT_VEC_LEN).max(1);
         let fused = fc_bool(fcinfo, 3, err)?;
         let keyed = !k_isnull;
-        let mut spec: CSiftAggSpec = FromZeros::new_zeroed();
+        let mut spec: CSiftAggSpec = core::mem::zeroed();
         let mut key_col =
-            [<crate::shared::exec_vexpr_expr_str::CSiftAggCol as FromZeros>::new_zeroed(); 1];
+            [core::mem::zeroed::<crate::shared::exec_vexpr_expr_str::CSiftAggCol>(); 1];
         key_col[0].attno = 1;
         key_col[0].typid = INT4OID;
         let naggs = if fused { 2 } else { 1 };
-        let mut aggs: [CSiftAggCall; 2] = FromZeros::new_zeroed();
+        let mut aggs: [CSiftAggCall; 2] = core::mem::zeroed();
         for a in aggs.iter_mut().take(naggs) {
             a.kind = SAGG_COUNT_DISTINCT;
             a.arg.attno = 2;
@@ -740,7 +741,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
         let mut avalid = [0u64; SIFT_VEC_WORDS];
         let mut anan = [0u64; SIFT_VEC_WORDS];
         let mut kv = CSiftVec {
-            data: kdata,
+            data: kdata.cast(),
             valid: kvalid.as_mut_ptr(),
             sel: ptr::null_mut(),
             len: 0,
@@ -755,7 +756,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
             typbyval: true,
         };
         let mut av = CSiftVec {
-            data: adata,
+            data: adata.cast(),
             valid: avalid.as_mut_ptr(),
             sel: ptr::null_mut(),
             len: 0,
@@ -774,7 +775,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
         let mut at = 0usize;
         while at < vals.len() {
             let m = (vals.len() - at).min(batch);
-            let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
+            let mut bs: CSiftBatchSel = core::mem::zeroed();
             bs.n_raw = m as u16;
             bs.n_active = m as u16;
             bs.all_active = true;
@@ -794,8 +795,8 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
             (*argvec[0]).len = m as u16;
             for j in 0..naggs {
                 sift_agg_group_update_dist_cells(
-                    g,
-                    j as i32,
+                    g.cast(),
+                    j as c_int,
                     &bs,
                     keyvec.as_ptr(),
                     argvec.as_ptr(),
@@ -805,10 +806,10 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
             at += batch;
         }
         let rsi = init_srf(fcinfo, err)?;
-        sift_agg_group_finish(g);
+        sift_agg_group_finish(g.cast());
         let mut values = [0u64; 3];
         let mut nulls = [false; 3];
-        while sift_agg_group_next(g, values.as_mut_ptr(), nulls.as_mut_ptr()) {
+        while sift_agg_group_next(g.cast(), values.as_mut_ptr(), nulls.as_mut_ptr()) {
             let nk = usize::from(keyed);
             let out = [
                 if keyed { values[0] } else { 0 },
@@ -816,7 +817,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
                 if naggs > 1 { values[nk + 1] } else { 0 },
             ];
             let on = [!keyed || nulls[0], nulls[nk], naggs < 2];
-            srf_put(rsi, &out, &on, err)?;
+            srf_put(rsi.cast(), &out, &on, err)?;
         }
         Ok((0, true))
     }

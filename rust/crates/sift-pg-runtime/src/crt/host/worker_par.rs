@@ -170,58 +170,58 @@ pub(crate) fn sift_r3_host_par_leader_participation() -> bool {
 }
 pub(crate) use crate::crt::host::leaf::q_rt::par_reg_exit as sift_r3_host_par_register_exit;
 pub(crate) unsafe fn sift_r3_host_par_barrier_ptrs(
-    b: *mut c_void,
+    b: *mut u8,
     out_joined: &mut *mut AtomicU32,
     out_aborted: &mut *mut AtomicU32,
 ) {
     let mut ptrs = [ptr::null_mut::<c_void>(); 2];
     unsafe {
-        pg::sift_crt_pg_barrier(b, ptrs.as_mut_ptr().cast());
+        pg::sift_crt_pg_barrier(b.cast_const().cast(), ptrs.as_mut_ptr().cast());
         *out_joined = ptrs[0].cast();
         *out_aborted = ptrs[1].cast();
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_host_par_barrier_attach(b: *mut c_void) {
+pub(crate) unsafe fn sift_r3_host_par_barrier_attach(b: *mut u8) {
     unsafe { q_rt::par_bar_attach(b) };
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_host_par_barrier_detach(b: *mut c_void) {
+pub(crate) unsafe fn sift_r3_host_par_barrier_detach(b: *mut u8) {
     unsafe { q_rt::par_bar_detach(b) };
 }
 pub(crate) unsafe fn sift_r3_host_par_barrier_arrive_wait(
-    b: *mut c_void,
+    b: *mut u8,
     wait_event: u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_arrive_wait(b, u64::from(wait_event), err) }
+    unsafe { pg::sift_crt_pg_arrive_wait(b.cast(), u64::from(wait_event), err) }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_host_par_cv_broadcast(b: *mut c_void) {
+pub(crate) unsafe fn sift_r3_host_par_cv_broadcast(b: *mut u8) {
     unsafe { q_rt::par_cv_bcast(b) };
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_host_par_cv_prepare(b: *mut c_void) {
+pub(crate) unsafe fn sift_r3_host_par_cv_prepare(b: *mut u8) {
     unsafe { q_rt::par_cv_prep(b) };
 }
 pub(crate) unsafe fn sift_r3_host_par_cv_sleep(
-    b: *mut c_void,
+    b: *mut u8,
     wait_event: u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_sleep_joined(b, u64::from(wait_event), err) }
+    unsafe { pg::sift_crt_pg_sleep_joined(b.cast(), u64::from(wait_event), err) }
 }
 pub(crate) use crate::crt::host::leaf::q_rt::par_cv_cancel as sift_r3_host_par_cv_cancel;
 pub(crate) unsafe fn sift_r3_host_par_wait_workers_finish(
-    pcxt: *mut c_void,
+    pcxt: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_wait_workers(pcxt, err) }
+    unsafe { pg::sift_crt_pg_wait_workers(pcxt.cast(), err) }
 }
 pub(crate) unsafe fn sift_r3_host_par_launch_core(
     ldr: *mut HostParallelLeader,
     what: *const c_char,
-    index: *mut c_void,
+    index: *mut u8,
     _nworkers: i32,
     out_attached: &mut bool,
     err: &mut SiftErrBuf,
@@ -310,16 +310,22 @@ pub unsafe fn sift_par_stop(ldr: *mut HostParallelLeader) {
 pub unsafe extern "C" fn sift_par_end(ldr: *mut HostParallelLeader) {
     unsafe { pg_global::call(|eb| crate::crt::host::leaf::op_par::par_end(ldr, eb)) };
 }
-pub unsafe extern "C" fn sift_par_worker_begin(w: *mut c_void, toc: *mut c_void) {
+pub unsafe extern "C" fn sift_par_worker_begin(
+    w: *mut sift_abi::handles::SiftParWorker,
+    toc: *mut c_void,
+) {
+    let w: *mut u8 = w.cast();
     unsafe {
         crate::crt::host::misc::sift_parallel_check_build();
-        pg_global::call(|eb| crate::crt::host::leaf::op_par::par_wrk_begin(w, toc, eb));
+        pg_global::call(|eb| crate::crt::host::leaf::op_par::par_wrk_begin(w, toc.cast(), eb));
     }
 }
-pub unsafe extern "C" fn sift_par_worker_end(w: *mut c_void) {
+pub unsafe extern "C" fn sift_par_worker_end(w: *mut sift_abi::handles::SiftParWorker) {
+    let w: *mut u8 = w.cast();
     unsafe { pg_global::call(|eb| crate::crt::host::leaf::op_par::par_wrk_end(w, eb)) };
 }
-pub unsafe extern "C" fn sift_par_barrier_init(b: *mut c_void) {
+pub unsafe extern "C" fn sift_par_barrier_init(b: *mut sift_abi::handles::SiftParBarrier) {
+    let b: *mut u8 = b.cast();
     unsafe { q_rt::par_bar_init(b) };
 }
 pub unsafe extern "C" fn sift_par_barrier_await(m: *mut CParMember, np: c_int, ev: u32) {
@@ -402,6 +408,6 @@ pub unsafe extern "C" fn sift_check_maintain(relid: u32) {
         });
     }
 }
-pub unsafe fn sift_maint_context(cb: *mut c_void, indexoid: u32) {
+pub unsafe fn sift_maint_context(cb: *mut u8, indexoid: u32) {
     unsafe { q_rt::maint_ctx_push(cb, i64::from(indexoid)) };
 }

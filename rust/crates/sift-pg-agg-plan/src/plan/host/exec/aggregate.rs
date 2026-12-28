@@ -4,7 +4,7 @@ use crate::plan::host::client::fd_ptr;
 use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{
-    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, list_length, struct_size,
+    arr_rw, fd_addr, fd_batch, fd_get, fd_set, list_length, struct_size,
 };
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines;
@@ -12,6 +12,7 @@ use crate::plan::host::invoke;
 use crate::plan::host::{operations, pg};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::float4;
 #[repr(C)]
@@ -45,11 +46,11 @@ struct ApStrView {
     u: *mut c_void,
 }
 #[inline]
-fn strview_bytes(sv: &ApStrView) -> *const c_void {
+fn strview_bytes(sv: &ApStrView) -> *const PgNode {
     if sv.len <= 12 {
         sv.prefix.as_ptr().cast()
     } else {
-        sv.u.cast_const()
+        sv.u.cast_const().cast()
     }
 }
 use crate::hooks::{
@@ -115,15 +116,15 @@ fn hbytes_room(b: *mut ApHugeBytes, more: usize) -> Result<*mut u8, SiftError> {
         hb.cap = ncap;
         hb.buf = if hb.buf.is_null() {
             invoke::ptr_ptr_size_int(
-                MemoryContextAllocExtended as *mut c_void,
-                hb.cx,
+                MemoryContextAllocExtended as *mut PgNode,
+                hb.cx.cast(),
                 ncap as u64,
                 1,
             )?
             .cast()
         } else {
             invoke::ptr_ptr_size_int(
-                repalloc_extended as *mut c_void,
+                repalloc_extended as *mut PgNode,
                 hb.buf.cast(),
                 ncap as u64,
                 1,
@@ -146,7 +147,7 @@ fn hbytes_put(b: *mut ApHugeBytes, src: *const u8, n: usize) -> Result<(), SiftE
     Ok(())
 }
 #[inline]
-fn fc_set_arg(fc: *mut c_void, idx: usize, val: u64, isnull: bool) {
+fn fc_set_arg(fc: *mut PgNode, idx: usize, val: u64, isnull: bool) {
     let base = fd_addr(fc, FD_FUNCTIONCALLINFOBASEDATA_ARGS).cast::<NullableDatum>();
     unsafe {
         (*base.add(idx)).value = val;
@@ -155,39 +156,39 @@ fn fc_set_arg(fc: *mut c_void, idx: usize, val: u64, isnull: bool) {
 }
 fn gen_init_fn(
     fnid: u64,
-    expr: *mut c_void,
-    fi: *mut c_void,
+    expr: *mut PgNode,
+    fi: *mut PgNode,
     nargs: i64,
     coll: u64,
-    as_p: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
-    let mut ra = SiftApArgs::default();
-    ra.u[0] = 7;
-    ra.u[1] = fnid;
-    ra.u[2] = coll;
-    ra.i[0] = nargs;
-    ra.p[0] = expr;
-    ra.p[1] = fi;
-    ra.p[2] = as_p;
+    as_p: *mut PgNode,
+) -> Result<*mut PgNode, SiftError> {
+    let mut ra = crate::plan::host::operations::ApStarBuild::default();
+    ra.action = 7;
+    ra.final_fn = fnid;
+    ra.combine_fn = coll;
+    ra.kind = nargs;
+    ra.aggregate = expr.cast();
+    ra.context = fi.cast();
+    ra.input = as_p.cast();
     operations::pg_star_build(&mut ra)?;
-    Ok(ra.p[0])
+    Ok(ra.aggregate.cast())
 }
 fn gen_invoke(
-    gn: *mut c_void,
-    ga: *mut c_void,
-    fc: *mut c_void,
+    gn: *mut PgNode,
+    ga: *mut PgNode,
+    fc: *mut PgNode,
     is_final: bool,
     sw_tmp: bool,
 ) -> Result<(u64, bool), SiftError> {
-    let mut ra = SiftApArgs::default();
-    ra.u[0] = 8;
-    ra.p[0] = gn;
-    ra.p[1] = ga;
-    ra.p[2] = fc;
-    ra.u[1] = u64::from(is_final);
-    ra.u[2] = u64::from(sw_tmp);
+    let mut ra = crate::plan::host::operations::ApStarBuild::default();
+    ra.action = 8;
+    ra.aggregate = gn.cast();
+    ra.context = ga.cast();
+    ra.input = fc.cast();
+    ra.final_fn = u64::from(is_final);
+    ra.combine_fn = u64::from(sw_tmp);
     operations::pg_star_build(&mut ra)?;
-    Ok((ra.u[0], ra.u[1] != 0))
+    Ok((ra.action, ra.final_fn != 0))
 }
 #[inline]
 fn varsize_any(p: *const u8) -> usize {
@@ -200,24 +201,24 @@ fn varsize_any(p: *const u8) -> usize {
         }
     }
 }
-pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
-    let sub = a.u[0];
-    let (gn, ga) = (a.p[0], a.p[1]);
+pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool, SiftError> {
+    let sub = a.action;
+    let (gn, ga) = (a.aggregate, a.context);
     match sub {
         0 => {
-            let ref_p = a.p[1];
-            let j = a.u[1] as i64;
-            let ntrans = a.u[2] as i64;
-            let gcx = fd_ptr(gn, FD_AGGGEN_CX);
-            let gspec = fd_ptr(gn, FD_AGGGEN_SPEC);
-            let gas = fd_ptr(gn, FD_AGGGEN_AS);
-            let gagg = fd_ptr(gn, FD_AGGGEN_AGG);
-            let gsort = fd_get(gn, FD_AGGGEN_SORTED);
+            let ref_p = a.context;
+            let j = a.final_fn as i64;
+            let ntrans = a.combine_fn as i64;
+            let gcx = fd_ptr(gn.cast_const().cast(), FD_AGGGEN_CX);
+            let gspec = fd_ptr(gn.cast_const().cast(), FD_AGGGEN_SPEC);
+            let gas = fd_ptr(gn.cast_const().cast(), FD_AGGGEN_AS);
+            let gagg = fd_ptr(gn.cast_const().cast(), FD_AGGGEN_AGG);
+            let gsort = fd_get(gn.cast_const().cast(), FD_AGGGEN_SORTED);
             let old = pg::switch(gcx);
             let nga = pg::alloc_zero(struct_size(SZ_AGGGENAGG))?;
             let [fnoid, args, akind, adist, aord, aty, adir, avar, icoll] = {
                 let b1 = fd_batch(
-                    ref_p,
+                    ref_p.cast_const().cast(),
                     [
                         FD_AGGREF_AGGFNOID,
                         FD_AGGREF_ARGS,
@@ -238,37 +239,46 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     b1[5],
                     b1[6],
                     b1[7],
-                    fd_get(ref_p, FD_AGGREF_INPUTCOLLID),
+                    fd_get(ref_p.cast_const().cast(), FD_AGGREF_INPUTCOLLID),
                 ]
             };
-            let mut cat = SiftApArgs::default();
-            cat.u[0] = 0;
-            cat.u[1] = fnoid;
+            let mut cat = crate::plan::host::operations::ApStarBuild::default();
+            cat.action = 0;
+            cat.final_fn = fnoid;
             operations::pg_star_build(&mut cat)?;
-            let [tfn_id, ffn, cfn, sfn, dfn, ag_tty, fextra, owner] = cat.u;
-            let (init_txt, init_null) = (cat.i[0] as u64, cat.i[1] != 0);
-            let (aggregate, function) = (cat.i[2] as u64, cat.i[3] as u64);
-            let uid = invoke::u32(GetUserId as *mut c_void)?;
+            let [tfn_id, ffn, cfn, sfn, dfn, ag_tty, fextra, owner] = [
+                cat.action,
+                cat.final_fn,
+                cat.combine_fn,
+                cat.serialize_fn,
+                cat.deserialize_fn,
+                cat.transition_type,
+                cat.final_extra,
+                cat.owner,
+            ];
+            let (init_txt, init_null) = (cat.kind as u64, cat.index != 0);
+            let (aggregate, function) = (cat.object_aggregate as u64, cat.object_function as u64);
+            let uid = invoke::u32(GetUserId as *mut PgNode)?;
             let ar0 =
-                invoke::int_u32_u32_u32_u32(object_aclcheck as *mut c_void, 1255, fnoid, uid, 128)?
+                invoke::int_u32_u32_u32_u32(object_aclcheck as *mut PgNode, 1255, fnoid, uid, 128)?
                     as i64;
             if ar0 != 0 {
-                let nm = invoke::ptr_u32(get_func_name as *mut c_void, fnoid)?;
-                invoke::void_int_int_ptr(aclcheck_error as *mut c_void, ar0 as u64, aggregate, nm)?;
+                let nm = invoke::ptr_u32(get_func_name as *mut PgNode, fnoid)?;
+                invoke::void_int_int_ptr(aclcheck_error as *mut PgNode, ar0 as u64, aggregate, nm)?;
             }
             for f in [tfn_id, ffn] {
                 if f != 0 {
                     let ar = invoke::int_u32_u32_u32_u32(
-                        object_aclcheck as *mut c_void,
+                        object_aclcheck as *mut PgNode,
                         1255,
                         f,
                         owner,
                         128,
                     )? as i64;
                     if ar != 0 {
-                        let nm = invoke::ptr_u32(get_func_name as *mut c_void, f)?;
+                        let nm = invoke::ptr_u32(get_func_name as *mut PgNode, f)?;
                         invoke::void_int_int_ptr(
-                            aclcheck_error as *mut c_void,
+                            aclcheck_error as *mut PgNode,
                             ar as u64,
                             function,
                             nm,
@@ -278,8 +288,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }
             let mut in_t = [0u32; 100];
             let n_a = invoke::int_ptr_ptr(
-                get_aggregate_argtypes as *mut c_void,
-                ref_p,
+                get_aggregate_argtypes as *mut PgNode,
+                ref_p.cast(),
                 in_t.as_mut_ptr().cast(),
             )? as i64;
             let nargs = list_length(u2p(args).cast()) as i64;
@@ -292,7 +302,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let distinct = adist != 0;
             let sorted = ordered || distinct || aord != 0;
             let tty = invoke::u32_u32_u32_ptr_int(
-                resolve_aggregate_transtype as *mut c_void,
+                resolve_aggregate_transtype as *mut PgNode,
                 fnoid,
                 ag_tty,
                 in_t.as_ptr().cast_mut().cast(),
@@ -316,9 +326,9 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             fd_set(nga, FD_AGGGENAGG_RLEN, r_ti.len as u64);
             fd_set(nga, FD_AGGGENAGG_RBYVAL, r_ti.byval);
             fd_set(nga, FD_AGGGENAGG_NDIRECT, ndirect as u64);
-            let mut e: *mut c_void = ptr::null_mut();
+            let mut e: *mut PgNode = ptr::null_mut();
             invoke::void_ptr_int_int_bool_u32_u32_u32_u32_ptr_ptr(
-                build_aggregate_transfn_expr as *mut c_void,
+                build_aggregate_transfn_expr as *mut PgNode,
                 in_t.as_ptr().cast_mut().cast(),
                 n_a as u64,
                 ndirect as u64,
@@ -346,7 +356,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             if ffn != 0 {
                 let nfinal = if fextra != 0 { n_a + 1 } else { ndirect + 1 };
                 invoke::void_ptr_int_u32_u32_u32_u32_ptr(
-                    build_aggregate_finalfn_expr as *mut c_void,
+                    build_aggregate_finalfn_expr as *mut PgNode,
                     in_t.as_ptr().cast_mut().cast(),
                     nfinal as u64,
                     tty,
@@ -381,13 +391,13 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }
             if sfn != 0 {
                 invoke::void_u32_ptr(
-                    build_aggregate_serialfn_expr as *mut c_void,
+                    build_aggregate_serialfn_expr as *mut PgNode,
                     sfn,
                     (&raw mut e).cast(),
                 )?;
                 let sfc = gen_init_fn(sfn, e, fd_addr(nga, FD_AGGGENAGG_SERIALFN), 1, 0, gas)?;
                 invoke::void_u32_ptr(
-                    build_aggregate_deserialfn_expr as *mut c_void,
+                    build_aggregate_deserialfn_expr as *mut PgNode,
                     dfn,
                     (&raw mut e).cast(),
                 )?;
@@ -398,17 +408,17 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             if !init_null {
                 let (mut infn, mut iop) = (0u32, 0u32);
                 invoke::void_u32_ptr_ptr(
-                    getTypeInputInfo as *mut c_void,
+                    getTypeInputInfo as *mut PgNode,
                     tty,
                     (&raw mut infn).cast(),
                     (&raw mut iop).cast(),
                 )?;
                 let cs = invoke::ptr_ptr(
-                    text_to_cstring as *mut c_void,
-                    init_txt as usize as *mut c_void,
+                    text_to_cstring as *mut PgNode,
+                    init_txt as usize as *mut PgNode,
                 )?;
                 let iv = invoke::u64_u32_ptr_u32_i32(
-                    OidInputFunctionCall as *mut c_void,
+                    OidInputFunctionCall as *mut PgNode,
                     u64::from(infn),
                     cs,
                     u64::from(iop),
@@ -418,95 +428,105 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }
             let dir = pg::alloc_zero((ndirect.max(1) as u64) * 8)?;
             let dirnull = pg::alloc_zero(ndirect.max(1) as u64)?;
-            let ec = invoke::ptr(CreateStandaloneExprContext as *mut c_void)?;
+            let ec = invoke::ptr(CreateStandaloneExprContext as *mut PgNode)?;
             fd_set_ptr(nga, FD_AGGGENAGG_DIR, dir);
             fd_set_ptr(nga, FD_AGGGENAGG_DIRNULL, dirnull);
             fd_set_ptr(nga, FD_AGGGENAGG_CX, ec);
             fd_set_ptr(nga, FD_AGGGENAGG_PERAGG_AGGREF, ref_p);
             arr_rw(gagg, 8, j as u64, true, (nga) as usize as u64);
-            fd_set(gn, FD_AGGGEN_SORTED, u64::from(gsort != 0 || sorted));
+            fd_set(gn.cast(), FD_AGGGEN_SORTED, u64::from(gsort != 0 || sorted));
             let _ = pg::switch(old);
-            a.p[0] = nga;
+            a.aggregate = nga.cast();
             Ok(true)
         }
-        1 if a.i[0] != 0 => {
-            if a.i[0] == 1 {
+        1 if a.kind != 0 => {
+            if a.kind == 1 {
                 let tfc = field_pointer(ga, FD_AGGGENAGG_TFC);
-                fc_set_arg(tfc, a.u[1] as usize, a.u[2], a.u[3] != 0);
+                fc_set_arg(
+                    tfc.cast(),
+                    a.final_fn as usize,
+                    a.combine_fn,
+                    a.serialize_fn != 0,
+                );
                 return Ok(true);
             }
-            let acc = a.p[2];
+            let acc = a.input;
             let fc = field_pointer(
                 ga,
-                if a.i[0] == 2 {
+                if a.kind == 2 {
                     FD_AGGGENAGG_TFC
                 } else {
                     FD_AGGGENAGG_CFC
                 },
             );
-            let ov = fd_get(acc, FD_AGGACC_V0);
-            let f = a.i[1];
-            fc_set_arg(fc, 0, ov, (f & 2) != 0);
-            if a.i[0] == 3 {
-                fc_set_arg(fc, 1, a.u[1], a.u[2] != 0);
+            let ov = fd_get(acc.cast_const().cast(), FD_AGGACC_V0);
+            let f = a.index;
+            fc_set_arg(fc.cast(), 0, ov, (f & 2) != 0);
+            if a.kind == 3 {
+                fc_set_arg(fc.cast(), 1, a.final_fn, a.combine_fn != 0);
             }
-            let (mut nv, nl) = gen_invoke(gn, ga, fc, false, true)?;
-            let tbv = fd_get(ga, FD_AGGGENAGG_TBYVAL);
-            let tlen = fd_get(ga, FD_AGGGENAGG_TLEN);
-            let gacx = fd_ptr(ga, FD_AGGGENAGG_CX);
+            let (mut nv, nl) = gen_invoke(gn.cast(), ga.cast(), fc.cast(), false, true)?;
+            let tbv = fd_get(ga.cast_const().cast(), FD_AGGGENAGG_TBYVAL);
+            let tlen = fd_get(ga.cast_const().cast(), FD_AGGGENAGG_TLEN);
+            let gacx = fd_ptr(ga.cast_const().cast(), FD_AGGGENAGG_CX);
             if tbv == 0 && nv != ov {
                 let ptm = fd_ptr(gacx, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
                 if !nl {
                     let old = pg::switch(ptm);
-                    let mut ea = SiftApArgs::default();
-                    ea.u[0] = 9;
-                    ea.u[1] = nv;
-                    ea.i[0] = tlen as i64;
-                    ea.p[0] = ptm;
+                    let mut ea = crate::plan::host::operations::ApStarBuild::default();
+                    ea.action = 9;
+                    ea.final_fn = nv;
+                    ea.kind = tlen as i64;
+                    ea.aggregate = ptm.cast();
                     operations::pg_star_build(&mut ea)?;
-                    if ea.u[0] == 0 {
+                    if ea.action == 0 {
                         nv = pg::copy_datum(nv, 0, tlen as i64)?;
                     }
                     let _ = pg::switch(old);
                 }
                 if (f & 2) == 0 {
-                    let mut ea = SiftApArgs::default();
-                    ea.u[0] = 9;
-                    ea.u[1] = ov;
-                    ea.i[0] = tlen as i64;
+                    let mut ea = crate::plan::host::operations::ApStarBuild::default();
+                    ea.action = 9;
+                    ea.final_fn = ov;
+                    ea.kind = tlen as i64;
                     operations::pg_star_build(&mut ea)?;
-                    if ea.u[1] != 0 {
-                        invoke::void_u64(DeleteExpandedObject as *mut c_void, ov)?;
+                    if ea.final_fn != 0 {
+                        invoke::void_u64(DeleteExpandedObject as *mut PgNode, ov)?;
                     } else {
                         let _ = pg::free(u2p(ov))?;
                     }
                 }
             }
-            fd_set(acc, FD_AGGACC_V0, nv);
-            fd_set(acc, FD_AGGACC_N, ((f & !6) | if nl { 2 } else { 0 }) as u64);
-            fd_set(acc, FD_AGGACC_V0, nv);
-            if a.i[0] == 3 {
-                inlines::reset_expr_context(field_pointer(gn, FD_AGGGEN_TMP))?;
+            fd_set(acc.cast(), FD_AGGACC_V0, nv);
+            fd_set(
+                acc.cast(),
+                FD_AGGACC_N,
+                ((f & !6) | if nl { 2 } else { 0 }) as u64,
+            );
+            fd_set(acc.cast(), FD_AGGACC_V0, nv);
+            if a.kind == 3 {
+                inlines::reset_expr_context(field_pointer(gn.cast_const().cast(), FD_AGGGEN_TMP))?;
             }
             Ok(true)
         }
-        2 if a.i[0] == 1
-            || a.i[0] == 2
-            || (a.i[0] == 0 && fd_get(ga, FD_AGGGENAGG_HAS_FINAL) == 0) =>
+        2 if a.kind == 1
+            || a.kind == 2
+            || (a.kind == 0 && fd_get(ga.cast_const().cast(), FD_AGGGENAGG_HAS_FINAL) == 0) =>
         {
-            if a.i[0] == 0 {
-                let base = a.p[2];
-                let v0 = fd_get(base, FD_AGGACC_V0);
-                let n = fd_get(base, FD_AGGACC_N);
-                *a = SiftApArgs::default().with_u(&[v0, u64::from((n & 2) != 0)]);
+            if a.kind == 0 {
+                let base = a.input;
+                let v0 = fd_get(base.cast_const().cast(), FD_AGGACC_V0);
+                let n = fd_get(base.cast_const().cast(), FD_AGGACC_N);
+                *a = crate::plan::host::operations::ApStarBuild::default()
+                    .with_u(&[v0, u64::from((n & 2) != 0)]);
                 return Ok(true);
             }
-            if a.i[0] == 1 {
-                let ffc = fd_ptr(ga, FD_AGGGENAGG_FFC);
-                let ndir = fd_get(ga, FD_AGGGENAGG_NDIRECT);
-                let dir = fd_ptr(ga, FD_AGGGENAGG_DIR);
-                let dnl = fd_ptr(ga, FD_AGGGENAGG_DIRNULL);
-                let idx = a.u[1] as usize;
+            if a.kind == 1 {
+                let ffc = fd_ptr(ga.cast_const().cast(), FD_AGGGENAGG_FFC);
+                let ndir = fd_get(ga.cast_const().cast(), FD_AGGGENAGG_NDIRECT);
+                let dir = fd_ptr(ga.cast_const().cast(), FD_AGGGENAGG_DIR);
+                let dnl = fd_ptr(ga.cast_const().cast(), FD_AGGGENAGG_DIRNULL);
+                let idx = a.final_fn as usize;
                 let (v, nl) = if idx <= ndir as usize {
                     (
                         arr_rw(dir, 8, (idx - 1) as u64, false, 0),
@@ -517,40 +537,41 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 };
                 fc_set_arg(ffc, idx, v, nl);
             } else {
-                let ffc = fd_ptr(ga, FD_AGGGENAGG_FFC);
-                let rbv = fd_get(ga, FD_AGGGENAGG_RBYVAL);
-                let rlen = fd_get(ga, FD_AGGGENAGG_RLEN);
-                let (mut res, nl) = gen_invoke(gn, ga, ffc, true, a.u[1] != 0)?;
-                if a.u[1] == 0 && !nl && rbv == 0 {
+                let ffc = fd_ptr(ga.cast_const().cast(), FD_AGGGENAGG_FFC);
+                let rbv = fd_get(ga.cast_const().cast(), FD_AGGGENAGG_RBYVAL);
+                let rlen = fd_get(ga.cast_const().cast(), FD_AGGGENAGG_RLEN);
+                let (mut res, nl) = gen_invoke(gn.cast(), ga.cast(), ffc, true, a.final_fn != 0)?;
+                if a.final_fn == 0 && !nl && rbv == 0 {
                     res = pg::copy_datum(res, 0, rlen as i64)?;
                 }
-                *a = SiftApArgs::default().with_u(&[res, u64::from(nl)]);
+                *a = crate::plan::host::operations::ApStarBuild::default()
+                    .with_u(&[res, u64::from(nl)]);
             }
             Ok(true)
         }
         3 => {
-            let tmp = fd_ptr(gn, FD_AGGGEN_TMP);
+            let tmp = fd_ptr(gn.cast_const().cast(), FD_AGGGEN_TMP);
             let ptm = fd_ptr(tmp, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
             let old = pg::switch(ptm);
-            if a.i[0] == 0 {
-                let buf = a.p[2].cast::<ApHugeBytes>();
-                let sfc = fd_ptr(ga, FD_AGGGENAGG_SFC);
-                let tbv = fd_get(ga, FD_AGGGENAGG_TBYVAL);
-                let tlen = fd_get(ga, FD_AGGGENAGG_TLEN);
+            if a.kind == 0 {
+                let buf = a.input.cast::<ApHugeBytes>();
+                let sfc = fd_ptr(ga.cast_const().cast(), FD_AGGGENAGG_SFC);
+                let tbv = fd_get(ga.cast_const().cast(), FD_AGGGENAGG_TBYVAL);
+                let tlen = fd_get(ga.cast_const().cast(), FD_AGGGENAGG_TLEN);
                 if !sfc.is_null() {
-                    fc_set_arg(sfc, 0, a.u[1], false);
-                    let (raw, _) = gen_invoke(gn, ga, sfc, false, false)?;
+                    fc_set_arg(sfc, 0, a.final_fn, false);
+                    let (raw, _) = gen_invoke(gn.cast(), ga.cast(), sfc, false, false)?;
                     let r = invoke::ptr_ptr(
-                        pg_detoast_datum_packed as *mut c_void,
-                        raw as usize as *mut c_void,
+                        pg_detoast_datum_packed as *mut PgNode,
+                        raw as usize as *mut PgNode,
                     )?;
                     let len = varsize_any(r.cast()) as u32;
                     hbytes_put(buf, (&raw const len).cast(), 4)?;
                     hbytes_put(buf, r.cast(), len as usize)?;
                 } else {
                     let sz = invoke::size_u64_bool_bool_int(
-                        datumEstimateSpace as *mut c_void,
-                        a.u[1],
+                        datumEstimateSpace as *mut PgNode,
+                        a.final_fn,
                         0,
                         tbv,
                         tlen,
@@ -559,8 +580,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     hbytes_put(buf, (&raw const len).cast(), 4)?;
                     let mut at = hbytes_room(buf, sz)?;
                     invoke::void_u64_bool_bool_int_ptr(
-                        datumSerialize as *mut c_void,
-                        a.u[1],
+                        datumSerialize as *mut PgNode,
+                        a.final_fn,
                         0,
                         tbv,
                         tlen,
@@ -571,44 +592,44 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let _ = pg::switch(old);
                 inlines::reset_expr_context(tmp)?;
             } else {
-                let mut tail = a.p[2].cast::<u8>();
+                let mut tail = a.input.cast::<u8>();
                 let mut len = 0u32;
                 unsafe {
                     ptr::copy_nonoverlapping(tail, (&raw mut len).cast::<u8>(), 4);
                     tail = tail.add(4);
                 }
-                let dfc = fd_ptr(ga, FD_AGGGENAGG_DFC);
+                let dfc = fd_ptr(ga.cast_const().cast(), FD_AGGGENAGG_DFC);
                 let v = if !dfc.is_null() {
                     let cp = pg::alloc(u64::from(len))?;
                     unsafe { ptr::copy_nonoverlapping(tail, cp.cast::<u8>(), len as usize) };
                     fc_set_arg(dfc, 0, (cp) as usize as u64, false);
                     fc_set_arg(dfc, 1, 0, false);
-                    gen_invoke(gn, ga, dfc, false, false)?.0
+                    gen_invoke(gn.cast(), ga.cast(), dfc, false, false)?.0
                 } else {
                     let mut at = tail.cast_const();
                     let mut nl = false;
                     invoke::u64_ptr_ptr(
-                        datumRestore as *mut c_void,
+                        datumRestore as *mut PgNode,
                         (&raw mut at).cast(),
                         (&raw mut nl).cast(),
                     )?
                 };
                 let _ = pg::switch(old);
-                *a = SiftApArgs::default()
+                *a = crate::plan::host::operations::ApStarBuild::default()
                     .ptrs((unsafe { tail.add(len as usize) },))
                     .with_u(&[v]);
             }
             Ok(true)
         }
         4 => {
-            let col = unsafe { &*a.p[0].cast::<AggGenCol>() };
-            let v = a.p[1];
-            let r = a.u[1] as usize;
-            let vty = fd_get(v, FD_SIFTVEC_TYPE);
-            let vdata = fd_ptr(v, FD_SIFTVEC_DATA);
-            let av = fd_get(v, FD_SIFTVEC_ALL_VALID);
-            let vval = fd_ptr(v, FD_SIFTVEC_VALID);
-            let vnan = fd_ptr(v, FD_SIFTVEC_NAN);
+            let col = unsafe { &*a.aggregate.cast::<AggGenCol>() };
+            let v = a.context;
+            let r = a.final_fn as usize;
+            let vty = fd_get(v.cast_const().cast(), FD_SIFTVEC_TYPE);
+            let vdata = fd_ptr(v.cast_const().cast(), FD_SIFTVEC_DATA);
+            let av = fd_get(v.cast_const().cast(), FD_SIFTVEC_ALL_VALID);
+            let vval = fd_ptr(v.cast_const().cast(), FD_SIFTVEC_VALID);
+            let vnan = fd_ptr(v.cast_const().cast(), FD_SIFTVEC_NAN);
             let valid = av != 0
                 || (!vval.is_null()
                     && ((unsafe { *vval.cast::<u64>().add(r >> 6) } >> (r & 63)) & 1) != 0);
@@ -618,7 +639,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 if !is_nan {
                     (0u64, true)
                 } else {
-                    (invoke::u64(sift_col_nan_numeric as *mut c_void)?, false)
+                    (invoke::u64(sift_col_nan_numeric as *mut PgNode)?, false)
                 }
             } else {
                 let d_val = match vty {
@@ -633,7 +654,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     5 => {
                         let i128v = unsafe { &*vdata.cast::<ApI128>().add(r) };
                         invoke::u64_wide_int(
-                            sift_agg_scaled_numeric as *mut c_void,
+                            sift_agg_scaled_numeric as *mut PgNode,
                             i128v.lo,
                             i128v.hi as u64,
                             col.scale as u64,
@@ -642,12 +663,14 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     7 => {
                         let sv = unsafe { &*vdata.cast::<ApStrView>().add(r) };
                         (invoke::ptr_ptr_int(
-                            cstring_to_text_with_len as *mut c_void,
+                            cstring_to_text_with_len as *mut PgNode,
                             strview_bytes(sv).cast_mut(),
                             u64::from(sv.len),
                         )?) as usize as u64
                     }
-                    8 => invoke::u64_ptr_u16(sift_agg_dict_text as *mut c_void, v, r as u64)?,
+                    8 => {
+                        invoke::u64_ptr_u16(sift_agg_dict_text as *mut PgNode, v.cast(), r as u64)?
+                    }
                     10 => unsafe { *vdata.cast::<u64>().add(r) },
                     _ => {
                         let x: i64 = if vty == 1 {
@@ -659,14 +682,14 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         };
                         if col.typid == 1700 {
                             invoke::u64_wide_int(
-                                sift_agg_scaled_numeric as *mut c_void,
+                                sift_agg_scaled_numeric as *mut PgNode,
                                 x as u64,
                                 if x < 0 { u64::MAX } else { 0 },
                                 col.scale as u64,
                             )?
                         } else {
                             invoke::u64_u32_u64(
-                                group_int_datum as *mut c_void,
+                                group_int_datum as *mut PgNode,
                                 u64::from(col.typid),
                                 x as u64,
                             )?
@@ -675,18 +698,18 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 };
                 (d_val, false)
             };
-            *a = SiftApArgs::default().with_u(&[d, u64::from(nl)]);
+            *a = crate::plan::host::operations::ApStarBuild::default().with_u(&[d, u64::from(nl)]);
             Ok(true)
         }
-        6 if a.i[0] == 0 => {
-            let base = a.p[0];
-            let cs = fd_get(base, FD_AGGGENAGG_COMBINEFN_FN_STRICT);
-            let sfc = fd_ptr(base, FD_AGGGENAGG_SFC);
-            let dfc = fd_ptr(base, FD_AGGGENAGG_DFC);
-            let arg = fd_ptr(base, FD_AGGGENAGG_ARG);
+        6 if a.kind == 0 => {
+            let base = a.aggregate;
+            let cs = fd_get(base.cast_const().cast(), FD_AGGGENAGG_COMBINEFN_FN_STRICT);
+            let sfc = fd_ptr(base.cast_const().cast(), FD_AGGGENAGG_SFC);
+            let dfc = fd_ptr(base.cast_const().cast(), FD_AGGGENAGG_DFC);
+            let arg = fd_ptr(base.cast_const().cast(), FD_AGGGENAGG_ARG);
             let var = fd_get(arg, FD_AGGGENARG_VARIES);
             let ty = fd_get(arg, FD_AGGGENARG_TYPID);
-            *a = SiftApArgs::default().with_u(&[
+            *a = crate::plan::host::operations::ApStarBuild::default().with_u(&[
                 cs,
                 u64::from(!sfc.is_null() && !dfc.is_null()),
                 var,

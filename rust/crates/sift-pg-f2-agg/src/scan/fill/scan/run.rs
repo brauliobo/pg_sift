@@ -5,8 +5,7 @@ use crate::scan::fetch_part::{
 };
 use crate::scan::fill::CAggScan;
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, SiftPgScanExecOpArgs, SiftPgScanPreaggParOpenArgs, SiftPgScanPrefetchOpenArgs,
-    SiftPgScanSetupOpArgs, mcxt_cur, pg_exec_simple, sift_pg_scan_exec_op,
+    CF2ScanRelMeta, SiftPgScanPrefetchOpenArgs, mcxt_cur, pg_exec_simple, sift_pg_scan_exec_op,
     sift_pg_scan_preagg_par_open, sift_pg_scan_prefetch_open, sift_pg_scan_rel_meta,
     sift_pg_scan_setup_op, sift_r3_host_check_interrupts,
 };
@@ -40,22 +39,24 @@ use sift_pg_agg_plan::plan::group::driver::sift_agg_spec_count_only;
 use sift_pg_f2_storage::storage::cube::scope::SiftScopeRouter;
 unsafe fn par_pin_win(which: c_int, ptr_a: *mut c_void, err: &mut SiftErrBuf) -> *mut c_void {
     unsafe {
-        sift_pg_scan_preagg_par_open(SiftPgScanPreaggParOpenArgs {
-            which,
-            spec: ptr::null(),
-            g: ptr::null_mut(),
-            rows: ptr::null_mut(),
-            stats: ptr::null_mut(),
-            first: ptr::null(),
-            heap: ptr::null_mut(),
-            index: ptr::null_mut(),
-            snap: ptr::null_mut(),
-            a0: ptr_a,
-            b0: ptr::null_mut(),
-            c0: ptr::null_mut(),
-            n: 0,
-            err,
-        })
+        sift_pg_scan_preagg_par_open(
+            crate::leaf::ops::scan_execution::SiftPgScanPreaggParOpenArgs {
+                which,
+                spec: ptr::null(),
+                g: ptr::null_mut(),
+                rows: ptr::null_mut(),
+                stats: ptr::null_mut(),
+                first: ptr::null(),
+                heap: ptr::null_mut(),
+                index: ptr::null_mut(),
+                snap: ptr::null_mut(),
+                a0: ptr_a,
+                b0: ptr::null_mut(),
+                c0: ptr::null_mut(),
+                n: 0,
+                err,
+            },
+        )
     }
 }
 struct ScanPassArgs {
@@ -68,8 +69,8 @@ struct ScanPassArgs {
     skip: *const u64,
     nskip: c_int,
     bridge: *const c_void,
-    plan: *const c_void,
-    preopened: *mut c_void,
+    plan: *const sift_abi::handles::Plan,
+    preopened: *mut sift_abi::HostIndexScan,
     err: *mut SiftErrBuf,
 }
 unsafe fn scan_pass(
@@ -99,8 +100,9 @@ unsafe fn scan_pass(
                 snap.cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                SiftPgScanSetupOpArgs { n: nkeys, err },
+                crate::leaf::ops::scan_execution::SiftPgScanSetupOpArgs { n: nkeys, err },
             )
+            .cast()
         };
         if err_failed(err) || scan.is_null() {
             return;
@@ -126,29 +128,31 @@ unsafe fn scan_pass(
             && (*s).gate.is_null()
             && bridge.is_null()
         {
-            sift_pg_scan_preagg_par_open(SiftPgScanPreaggParOpenArgs {
-                which: 4,
-                spec: ptr::null(),
-                g: ptr::null_mut(),
-                rows: ptr::null_mut(),
-                stats: ptr::null_mut(),
-                first: ptr::null(),
-                heap: (*s).defs.cast_mut().cast(),
-                index,
-                snap,
-                a0: par_part_ok_cb as *mut c_void,
-                b0: s.cast(),
-                c0: leaves.cast(),
-                n: nleaves,
-                err: &mut *err,
-            })
+            sift_pg_scan_preagg_par_open(
+                crate::leaf::ops::scan_execution::SiftPgScanPreaggParOpenArgs {
+                    which: 4,
+                    spec: ptr::null(),
+                    g: ptr::null_mut(),
+                    rows: ptr::null_mut(),
+                    stats: ptr::null_mut(),
+                    first: ptr::null(),
+                    heap: (*s).defs.cast_mut().cast(),
+                    index,
+                    snap,
+                    a0: (par_part_ok_cb as *mut u8).cast(),
+                    b0: s.cast(),
+                    c0: leaves.cast(),
+                    n: nleaves,
+                    err: &mut *err,
+                },
+            )
         } else {
             ptr::null_mut()
         };
         return_on_error!(err);
-        sift_pg_scan_exec_op(SiftPgScanExecOpArgs {
+        sift_pg_scan_exec_op(crate::leaf::ops::scan_execution::SiftPgScanExecOpArgs {
             op: 13,
-            a0: scan,
+            a0: scan.cast(),
             b0: keys,
             c0: ptr::null_mut(),
             d0: ptr::null_mut(),
@@ -159,7 +163,7 @@ unsafe fn scan_pass(
         return_on_error!(err);
         let spec = &*(*s).spec;
         if !plan.is_null() {
-            sift_f2_scan_set_plan(scan, plan);
+            sift_f2_scan_set_plan(scan.cast(), plan.cast());
         } else if spec.derived_preagg != 0
             && bridge.is_null()
             && ((*s).star.is_null()
@@ -170,37 +174,39 @@ unsafe fn scan_pass(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     ptr::null_mut(),
-                    SiftPgScanSetupOpArgs { n: 0, err },
+                    crate::leaf::ops::scan_execution::SiftPgScanSetupOpArgs { n: 0, err },
                 )
                 .is_null())
             && (*s).scope_member.is_null()
             && spec.cpu_rows.is_null()
             && !spec.tid_range
         {
-            let cover = sift_pg_scan_preagg_par_open(SiftPgScanPreaggParOpenArgs {
-                which: 1,
-                spec: ptr::null(),
-                g: ptr::addr_of_mut!(skip).cast(),
-                rows: ptr::addr_of_mut!(nskip).cast(),
-                stats: ptr::null_mut(),
-                first: ptr::null(),
-                heap,
-                index,
-                snap,
-                a0: (*s).preagg,
-                b0: (*s).router.cast_mut(),
-                c0: keys,
-                n: nkeys,
-                err: &mut *err,
-            });
+            let cover = sift_pg_scan_preagg_par_open(
+                crate::leaf::ops::scan_execution::SiftPgScanPreaggParOpenArgs {
+                    which: 1,
+                    spec: ptr::null(),
+                    g: ptr::addr_of_mut!(skip).cast(),
+                    rows: ptr::addr_of_mut!(nskip).cast(),
+                    stats: ptr::null_mut(),
+                    first: ptr::null(),
+                    heap,
+                    index,
+                    snap,
+                    a0: (*s).preagg,
+                    b0: (*s).router.cast_mut(),
+                    c0: keys,
+                    n: nkeys,
+                    err: &mut *err,
+                },
+            );
             return_on_error!(err);
-            sift_f2_scan_set_plan(scan, cover);
+            sift_f2_scan_set_plan(scan.cast(), cover.cast());
         }
-        sift_f2_scan_skip_parts(scan, skip, nskip);
-        sift_f2_scan_set_row_mask(scan, spec.cpu_rows);
-        sift_f2_scan_set_bridge(scan, bridge, ptr::null_mut(), ptr::null_mut());
+        sift_f2_scan_skip_parts(scan.cast(), skip, nskip);
+        sift_f2_scan_set_row_mask(scan.cast(), spec.cpu_rows);
+        sift_f2_scan_set_bridge(scan.cast(), bridge, ptr::null_mut(), ptr::null_mut());
         if spec.tid_range {
-            sift_f2_scan_set_tid_range(scan, spec.tid_lo, spec.tid_hi);
+            sift_f2_scan_set_tid_range(scan.cast(), spec.tid_lo, spec.tid_hi);
         }
         let _ = sift_r3_rs_agg_scan_set_rows_bound(s.cast(), scan, &mut *err);
         return_on_error!(err);
@@ -212,7 +218,7 @@ unsafe fn scan_pass(
         } else {
             window
         };
-        sift_f2_scan_set_pin_win(scan, eff_win);
+        sift_f2_scan_set_pin_win(scan.cast(), eff_win);
         configure_scan_impl(ConfigureScanImplArgs {
             s,
             scan,
@@ -224,9 +230,9 @@ unsafe fn scan_pass(
             err: &mut *err,
         });
         return_on_error!(err);
-        sift_pg_scan_exec_op(SiftPgScanExecOpArgs {
+        sift_pg_scan_exec_op(crate::leaf::ops::scan_execution::SiftPgScanExecOpArgs {
             op: 15,
-            a0: scan,
+            a0: scan.cast(),
             b0: s.cast(),
             c0: leaves.cast(),
             d0: ptr::null_mut(),
@@ -236,7 +242,7 @@ unsafe fn scan_pass(
         });
         return_on_error!(err);
         if !window.is_null() {
-            sift_pg_scan_exec_op(SiftPgScanExecOpArgs {
+            sift_pg_scan_exec_op(crate::leaf::ops::scan_execution::SiftPgScanExecOpArgs {
                 op: 12,
                 a0: window,
                 b0: ptr::addr_of_mut!((*(*s).stats).window_granules).cast(),
@@ -259,7 +265,7 @@ unsafe fn scan_pass(
             (*s).pin = ptr::null_mut();
             return_on_error!(err);
         }
-        pg_exec_simple(14, scan, &mut *err);
+        pg_exec_simple(14, scan.cast(), &mut *err);
     }
 }
 pub(crate) struct ScanRunArgs {
@@ -297,7 +303,7 @@ pub(crate) unsafe fn scan_run(
         if !(*(*s).spec).scope_weights.is_null() {
             let sw = (*(*s).spec).scope_weights.cast::<CSiftScopeWeights>();
             if sift_f2_agg_unit_weights(sw.cast())
-                && sift_f2_agg_has_key(keys, nkeys, (*sw).col.attno as i16)
+                && sift_f2_agg_has_key(keys.cast(), nkeys, (*sw).col.attno as i16)
             {
                 unit_spec = *(*s).spec;
                 unit_spec.scope_weights = ptr::null();
@@ -330,7 +336,7 @@ pub(crate) unsafe fn scan_run(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                SiftPgScanSetupOpArgs { n: 0, err },
+                crate::leaf::ops::scan_execution::SiftPgScanSetupOpArgs { n: 0, err },
             )
             .is_null();
         (*s).shortcuts = agg_scan_shortcuts(
@@ -360,12 +366,12 @@ pub(crate) unsafe fn scan_run(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                SiftPgScanSetupOpArgs { n: 0, err },
+                crate::leaf::ops::scan_execution::SiftPgScanSetupOpArgs { n: 0, err },
             )
             .is_null();
         let mut prefetched_plan = ptr::null();
         let mut preopened = ptr::null_mut();
-        sift_pg_scan_exec_op(SiftPgScanExecOpArgs {
+        sift_pg_scan_exec_op(crate::leaf::ops::scan_execution::SiftPgScanExecOpArgs {
             op: 1,
             a0: ptr::addr_of_mut!((*s).vet).cast(),
             b0: heap.cast(),
@@ -401,7 +407,7 @@ pub(crate) unsafe fn scan_run(
             Some(sift_agg_vis_trusted),
             ptr::addr_of_mut!((*s).vis).cast(),
         );
-        set_router_visibility(s, (*s).router);
+        set_router_visibility(s, (*s).router.cast());
         if ((*s).shortcuts & SC_STAT) != 0 {
             (*s).stat = colstat_begin_impl(
                 (*s).spec.cast(),
@@ -413,25 +419,27 @@ pub(crate) unsafe fn scan_run(
             .cast();
         }
         if ((*s).shortcuts & SC_PREAGG) != 0 {
-            (*s).preagg = sift_pg_scan_preagg_par_open(SiftPgScanPreaggParOpenArgs {
-                which: 0,
-                spec: (*s).spec.cast(),
-                g: (*s).group,
-                rows: ptr::null_mut(),
-                stats: (*s).stats.cast(),
-                first: meta.first,
-                heap: ptr::null_mut(),
-                index: ptr::null_mut(),
-                snap: ptr::null_mut(),
-                a0: ptr::addr_of_mut!((*s).vet).cast(),
-                b0: ptr::addr_of_mut!((*s).vis).cast(),
-                c0: star,
-                n: 0,
-                err: &mut *err,
-            });
+            (*s).preagg = sift_pg_scan_preagg_par_open(
+                crate::leaf::ops::scan_execution::SiftPgScanPreaggParOpenArgs {
+                    which: 0,
+                    spec: (*s).spec.cast(),
+                    g: (*s).group,
+                    rows: ptr::null_mut(),
+                    stats: (*s).stats.cast(),
+                    first: meta.first,
+                    heap: ptr::null_mut(),
+                    index: ptr::null_mut(),
+                    snap: ptr::null_mut(),
+                    a0: ptr::addr_of_mut!((*s).vet).cast(),
+                    b0: ptr::addr_of_mut!((*s).vis).cast(),
+                    c0: star,
+                    n: 0,
+                    err: &mut *err,
+                },
+            );
             return_on_error!(err);
         }
-        sift_pg_scan_exec_op(SiftPgScanExecOpArgs {
+        sift_pg_scan_exec_op(crate::leaf::ops::scan_execution::SiftPgScanExecOpArgs {
             op: 8,
             a0: (*s).preagg,
             b0: heap.cast(),
@@ -444,22 +452,24 @@ pub(crate) unsafe fn scan_run(
         return_on_error!(err);
         if next_chunk.is_null() {
             if ((*s).shortcuts & SC_PAR) != 0 && spec.derived_preagg == 0 {
-                (*s).par = sift_pg_scan_preagg_par_open(SiftPgScanPreaggParOpenArgs {
-                    which: 2,
-                    spec: (*s).spec.cast(),
-                    g: (*s).group,
-                    rows: (*s).rows,
-                    stats: (*s).stats.cast(),
-                    first: meta.first,
-                    heap: ptr::null_mut(),
-                    index,
-                    snap,
-                    a0: par_part_ok_cb as *mut c_void,
-                    b0: s.cast(),
-                    c0: ptr::null_mut(),
-                    n: 0,
-                    err: &mut *err,
-                });
+                (*s).par = sift_pg_scan_preagg_par_open(
+                    crate::leaf::ops::scan_execution::SiftPgScanPreaggParOpenArgs {
+                        which: 2,
+                        spec: (*s).spec.cast(),
+                        g: (*s).group,
+                        rows: (*s).rows,
+                        stats: (*s).stats.cast(),
+                        first: meta.first,
+                        heap: ptr::null_mut(),
+                        index,
+                        snap,
+                        a0: (par_part_ok_cb as *mut u8).cast(),
+                        b0: s.cast(),
+                        c0: ptr::null_mut(),
+                        n: 0,
+                        err: &mut *err,
+                    },
+                );
                 return_on_error!(err);
             }
             if ((*s).shortcuts & SC_PIN) != 0 && (*s).par.is_null() {
@@ -477,8 +487,8 @@ pub(crate) unsafe fn scan_run(
                     skip,
                     nskip,
                     bridge: ptr::null(),
-                    plan: prefetched_plan,
-                    preopened,
+                    plan: prefetched_plan.cast(),
+                    preopened: preopened.cast(),
                     err,
                 });
                 return_on_error!(err);
@@ -497,7 +507,7 @@ pub(crate) unsafe fn scan_run(
                 ptr::addr_of_mut!(bridge).cast(),
                 ptr::addr_of_mut!(ntids).cast(),
                 ptr::null_mut(),
-                SiftPgScanSetupOpArgs { n: 0, err },
+                crate::leaf::ops::scan_execution::SiftPgScanSetupOpArgs { n: 0, err },
             )
             .is_null();
             if err_failed(err) || !got {
@@ -524,7 +534,7 @@ pub(crate) unsafe fn scan_run(
             return_on_error!(err);
         }
         if !(*s).pipe.is_null() {
-            sift_pg_scan_exec_op(SiftPgScanExecOpArgs {
+            sift_pg_scan_exec_op(crate::leaf::ops::scan_execution::SiftPgScanExecOpArgs {
                 op: 6,
                 a0: star,
                 b0: (*s).pipe,
@@ -548,8 +558,8 @@ pub(crate) unsafe fn scan_run(
             ptr::null(),
             (*s).preagg,
             index.cast(),
-            (((*(*s).stats).grans.saturating_sub((*s).grans0)) as usize) as *mut c_void,
-            SiftPgScanSetupOpArgs {
+            ((((*(*s).stats).grans.saturating_sub((*s).grans0)) as usize) as *mut u8).cast(),
+            crate::leaf::ops::scan_execution::SiftPgScanSetupOpArgs {
                 n: c_int::from(((*s).shortcuts & SC_CUBES) != 0),
                 err,
             },
@@ -558,11 +568,9 @@ pub(crate) unsafe fn scan_run(
         scan_end_impl(s, &mut *err);
     }
 }
-pub(crate) unsafe fn set_router_visibility(s: *mut CAggScan, router: *const c_void) {
-    unsafe {
-        if let Some(route) = router.cast::<SiftScopeRouter>().as_ref() {
-            let sparse = sift_f2_agg::scan::router_is_sparse(route.mask.kept as u32, route.mask.n);
-            sift_agg_vis_set_sparse(ptr::addr_of_mut!((*s).vis).cast(), sparse);
-        }
+pub(crate) unsafe fn set_router_visibility(s: *mut CAggScan, router: *const SiftScopeRouter) {
+    if let Some(route) = unsafe { router.as_ref() } {
+        let sparse = sift_f2_agg::scan::router_is_sparse(route.mask.kept as u32, route.mask.n);
+        unsafe { sift_agg_vis_set_sparse(ptr::addr_of_mut!((*s).vis).cast(), sparse) };
     }
 }

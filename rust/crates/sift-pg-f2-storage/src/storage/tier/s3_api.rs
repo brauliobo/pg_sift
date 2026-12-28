@@ -26,7 +26,7 @@ unsafe extern "C" fn s3_put_c(
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
     unsafe {
-        pg_global::result(|| sift_rs_s3_put(be, key, src, sha256_hex, info, err, &mut rc));
+        pg_global::result(|| sift_rs_s3_put(be, key, src.cast(), sha256_hex, info, err, &mut rc));
     }
     rc
 }
@@ -52,7 +52,7 @@ unsafe extern "C" fn s3_get_c(
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
     unsafe {
-        pg_global::result(|| sift_rs_s3_get(be, key, off, len, dst, err, &mut rc));
+        pg_global::result(|| sift_rs_s3_get(be, key, off, len, dst.cast(), err, &mut rc));
     }
     rc
 }
@@ -92,7 +92,7 @@ unsafe extern "C" fn s3_multipart_c(
             sift_rs_s3_multipart(SiftRsS3MultipartArgs {
                 be,
                 key,
-                src,
+                src: src.cast(),
                 crc_out: crc,
                 sha_out: sha,
                 info,

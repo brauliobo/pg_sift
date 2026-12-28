@@ -385,7 +385,7 @@ pub unsafe fn sift_rs_row_pack_build(
             section[o..o + 16].copy_from_slice(&block_entry_bytes(&e2.base));
             section[o + 16..o + 20].copy_from_slice(&e2.crc32c.to_le_bytes());
         }
-        let st = si_append(out, &section);
+        let st = si_append(out.cast(), &section);
         if st.is_ok() {
             *built_out = true;
         }

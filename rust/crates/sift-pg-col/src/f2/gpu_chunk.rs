@@ -13,25 +13,24 @@ use crate::abi::consts::SIFT_ENC_PART_DICT;
 use crate::abi::consts::SIFT_VIS_GRANULE_SETTLED;
 use crate::c::sift_host_alloc;
 pub use crate::common::SIFT_CHINT_NUM64;
+use crate::common::{SIFT_ENC_FRAMED, SIFT_ENC_MASK};
 use crate::f2::prefetch::CGranuleDesc;
 use crate::gran::chunk_api::sift_chunk_validity_len;
 use crate::host::agg::sift_gpu_blob_unwrap;
-use crate::host::types::CPartDesc;
-use crate::{common::SIFT_ENC_FRAMED, common::SIFT_ENC_MASK};
-use crate::{host::f2_part::sift_vis_granule_class, host::f2_part::sift_vis_part_class};
-use crate::{host::types::CGranuleHeader, host::types::CGranuleView, host::types::CZone};
-use core::ffi::{c_char, c_int, c_void};
+use crate::host::f2_part::{sift_vis_granule_class, sift_vis_part_class};
+use crate::host::types::{CGranuleHeader, CGranuleView, CPartDesc, CZone};
+use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 use sift_abi::SiftErrBuf;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PART_EXT_REMOTE, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE};
+use sift_gpu::sift_gpu_chunk_key as gpu_chunk_key_rs;
 use sift_gpu::{
     SIFT_VK_CF_ALL_NULL, SIFT_VK_CF_ALL_VALID, SIFT_VK_CF_LZ4, SIFT_VK_CF_NONNULL_SPARSE,
     SIFT_VK_CF_NULL_SPARSE, SIFT_VK_ENC_ALL_NULL, SIFT_VK_ENC_ALP, SIFT_VK_ENC_ALP_RD,
     SIFT_VK_ENC_BOOL_BITS, SIFT_VK_ENC_DICT_CODE, SIFT_VK_ENC_FLOAT_RAW, SIFT_VK_ENC_INT_CONST,
     SIFT_VK_ENC_INT_DELTA, SIFT_VK_ENC_INT_FOR, SIFT_VK_ENC_NUM64, SIFT_VK_ENC_RLE, SiftVkKey,
-    sift_gpu_chunk_key as gpu_chunk_key_rs,
 };
 use sift_pg_core::abi::SiftChunkRef as CChunkRef;
 /// C-ABI mirror of `SiftVkChunk` in `src/agg/vk/vk.h`.
@@ -39,7 +38,7 @@ use sift_pg_core::abi::SiftChunkRef as CChunkRef;
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftVkChunk {
     pub key: SiftVkKey,
-    pub bytes: *const c_void,
+    pub bytes: *const u8,
     pub len: u32,
     pub enc: u32,
     pub flags: u32,

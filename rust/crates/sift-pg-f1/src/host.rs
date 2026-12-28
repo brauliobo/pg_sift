@@ -1,4 +1,9 @@
 use core::ffi::{c_char, c_void};
+#[cfg(feature = "host-pg")]
+use sift_abi::handles::{
+    OpExpr, SegGOrdHead, SiftAggStarRun, SiftColPred, SiftColSegment, SiftColValue,
+    SiftMetaPageData,
+};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use std::sync::OnceLock;
 #[cfg(feature = "host-pg")]
@@ -76,7 +81,7 @@ c_unsafe fn sift_scope_key_datum(typid: u32, km: *mut CSiftKeyMap, code: i64) ->
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_agg_spec_cubeable(spec: *const CSiftAggSpec, sketches: bool, paths: bool, sets: bool) -> bool;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_agg_bq_text(bq: *const c_void, next: *mut i32, attno: *mut i16) -> *const c_void;
+rs_unsafe fn sift_agg_bq_text(bq: *const sift_abi::handles::SiftAggBq, next: *mut i32, attno: *mut i16) -> *const sift_abi::handles::SiftTextQual;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_unnest_count_bits(bits: *const u64, lo: u32, hi: u32) -> u32;
 #[cfg(feature = "host-pg")]
@@ -84,15 +89,15 @@ c_unsafe fn sift_un_month_column(em: *mut CSiftUnEmit, i: i32, src: *const CSift
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_agg_unnest_path_recheck_rows(held: *mut u64, nrows: u32, values: *const f64, valid: *const u64, offsets: *const u32, bound: f64);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_agg_elem_col_vec(e: *const CSiftAggXElem, c: i32, vtype: u32, data: *const c_void, valid: *const u64, n: u32, cx: *mut sift_abi::HostMemCtx) -> CSiftVec;
+c_unsafe fn sift_agg_elem_col_vec(e: *const CSiftAggXElem, c: i32, vtype: u32, data: *const u8, valid: *const u64, n: u32, cx: *mut sift_abi::HostMemCtx) -> CSiftVec;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_agg_elem_null_cast_raises(e: *const CSiftAggXElem, c: i32) -> bool;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_agg_elem_leaf_pred(el: *const CSiftAggXElem, eq: *const c_void, p: *mut c_void, v: *mut c_void) -> bool;
+c_unsafe fn sift_agg_elem_leaf_pred(el: *const CSiftAggXElem, eq: *const OpExpr, p: *mut SiftColPred, v: *mut SiftColValue) -> bool;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_agg_ext_required_elems(x: *const CSiftAggExt, s: i32, calls: *mut bool) -> *mut c_void;
+c_unsafe fn sift_agg_ext_required_elems(x: *const CSiftAggExt, s: i32, calls: *mut bool) -> *mut sift_abi::PgList;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_agg_star_joins_none(star: *const c_void) -> bool;
+rs_unsafe fn sift_agg_star_joins_none(star: *const SiftAggStarRun) -> bool;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_col_key_numeric(scale: i32, key: i64) -> usize;
 #[cfg(feature = "host-pg")]
@@ -111,14 +116,14 @@ rs_unsafe fn sift_mops_of(index: *mut HostRel) -> *const c_void;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_mops_rewrite_ex(ops: *const sift_abi::HostMaintOps, index: *mut HostRel, promoted: *mut i32) -> i32;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_agg_json_float_int(ty: u32, f: f64, o: *mut c_void) -> u32;
+c_unsafe fn sift_agg_json_float_int(ty: u32, f: f64, o: *mut u64) -> u32;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_index_known_out(index: *mut HostRel) -> bool;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_keymap_type(typid: u32) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_agg_scope_upper_paths(
-    scope: *const c_void,
+    scope: *const sift_abi::handles::SiftScopeOps,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
@@ -216,7 +221,7 @@ c_unsafe fn sift_log_maint(index: *mut HostRel, what: *const c_char, start: i64,
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_warn_due(index: *mut sift_abi::HostRel, kind: i32) -> bool;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_rs_r3_sr_get(sr_ptr: *mut CStreamReader, off: u64, len: usize, scratch: *mut c_void, out_ptr: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn sift_rs_r3_sr_get(sr_ptr: *mut CStreamReader, off: u64, len: usize, scratch: *mut sift_abi::HostMemCtx, out_ptr: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_rs_r3_sr_init(sr_ptr: *mut CStreamReader, index: *mut HostRel, extents: *const CSiftExtent, nextents: i32, gen_id: u64, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
@@ -236,7 +241,7 @@ c_unsafe fn sift_cwbuf_decoded_note(index: *mut HostRel, gen_id: u64, rows: u64)
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_reads_pending(index: u32) -> bool;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_scans_paid(index: *mut HostRel, meta: *const c_void) -> u64;
+c_unsafe fn sift_scans_paid(index: *mut HostRel, meta: *const SiftMetaPageData) -> u64;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_wait_event(w: u32) -> u32;
 #[cfg(feature = "host-pg")]
@@ -244,7 +249,7 @@ rs_unsafe fn sift_rs_r3_srun_add(s: *mut CSortRunSet, recs: *const c_void, n: u6
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_rs_r3_srun_cur_chunk(c: *mut CSortRunCur, out_n: *mut u32, out_rec: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_rs_r3_srun_cur_init(c: *mut CSortRunCur, run: *const CSortRun, recsz: u32, cxt: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn sift_rs_r3_srun_cur_init(c: *mut CSortRunCur, run: *const CSortRun, recsz: u32, cxt: *mut sift_abi::HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_rs_r3_srun_cur_peek(c: *mut CSortRunCur, out_rec: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
@@ -266,7 +271,7 @@ rs_unsafe fn sift_rs_r3_store_segment_blocks_since(index: *mut HostRel, snap: *c
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_rs_r3_sw_finish(sw_ptr: *mut CStreamWriter, out_nextents: *mut i32, out_ext: *mut *mut CSiftExtent, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_rs_r3_sw_write(sw_ptr: *mut CStreamWriter, data: *const c_void, len: usize, err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn sift_rs_r3_sw_write(sw_ptr: *mut CStreamWriter, data: *const u8, len: usize, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_dsm_unmap(name: *const c_char, size: usize);
 #[cfg(feature = "host-pg")]
@@ -296,62 +301,62 @@ c_safe fn sift_cdict_cache_budget() -> usize;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_cdict_parsed_bytes(nbytes: usize, n: u32) -> usize;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cdict_retire(index: *const c_void, snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot);
+c_unsafe fn sift_cdict_retire(index: *const sift_abi::HostRel, snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_bisect(seg: *const c_void, col: i32) -> *mut c_void;
+c_unsafe fn sift_cseg_bisect(seg: *const sift_abi::handles::SiftColSegment, col: core::ffi::c_int) -> *mut sift_abi::handles::SiftCBisect;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_bisect_find(seg: *const c_void, col: i32) -> *mut c_void;
+c_unsafe fn sift_cseg_bisect_find(seg: *const sift_abi::handles::SiftColSegment, col: core::ffi::c_int) -> *mut sift_abi::handles::SiftCBisect;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_bisect_slots(seg: *const c_void, col: i32, n: u32) -> *mut c_void;
+c_unsafe fn sift_cseg_bisect_slots(seg: *const sift_abi::handles::SiftColSegment, col: core::ffi::c_int, n: u32) -> *mut sift_abi::handles::SiftCBisectSlots;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_dict_asked(seg: *const c_void, col: i32) -> u32;
+c_unsafe fn sift_cseg_dict_asked(seg: *const SiftColSegment, col: i32) -> u32;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_dict_heavy(seg: *const c_void, col: i32, spent: u64);
+c_unsafe fn sift_cseg_dict_heavy(seg: *const SiftColSegment, col: i32, spent: u64);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_dict_nokeep(seg: *const c_void, col: i32) -> bool;
+c_unsafe fn sift_cseg_dict_nokeep(seg: *const SiftColSegment, col: i32) -> bool;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_dict_peek(seg: *const c_void, col: i32) -> *mut c_void;
+c_unsafe fn sift_cseg_dict_peek(seg: *const sift_abi::handles::SiftColSegment, col: i32) -> *mut sift_abi::handles::SiftCDict;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_dict_spent(seg: *const c_void, col: i32, add: u64) -> u64;
+c_unsafe fn sift_cseg_dict_spent(seg: *const SiftColSegment, col: i32, add: u64) -> u64;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_gordh_find(seg: *const c_void, col: i32) -> *mut c_void;
+c_unsafe fn sift_cseg_gordh_find(seg: *const SiftColSegment, col: i32) -> *mut SegGOrdHead;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_gordh_grew(seg: *const c_void, col: i32, bytes: usize);
+c_unsafe fn sift_cseg_gordh_grew(seg: *const SiftColSegment, col: i32, bytes: usize);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_gordh_keep(seg: *const c_void, col: i32, cx: *mut HostMemCtx, h: *mut c_void);
+c_unsafe fn sift_cseg_gordh_keep(seg: *const SiftColSegment, col: i32, cx: *mut HostMemCtx, h: *mut SegGOrdHead);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_head_find(index: *const c_void, entry: *const c_void, h: *const c_void, mcxt: *mut HostMemCtx) -> *const c_void;
+c_unsafe fn sift_cseg_head_find(index: *const sift_abi::HostRel, entry: *const sift_abi::handles::SiftSegEntry, h: *const sift_abi::handles::SiftSegHeaderData, mcxt: *mut sift_abi::HostMemCtx) -> *const sift_abi::handles::SegHead;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_head_keep(index: *const c_void, entry: *const c_void, cx: *mut HostMemCtx, hd: *mut c_void, mcxt: *mut HostMemCtx);
+c_unsafe fn sift_cseg_head_keep(index: *const sift_abi::HostRel, entry: *const sift_abi::handles::SiftSegEntry, cx: *mut sift_abi::HostMemCtx, hd: *mut sift_abi::handles::SegHead, mcxt: *mut sift_abi::HostMemCtx);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_cseg_lens_find(seg: *const sift_pg_col::host::types::SiftColSegmentC, unit: u32, col: i32, arena: *mut HostMemCtx) -> *const c_void;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_cseg_lens_keep(seg: *const sift_pg_col::host::types::SiftColSegmentC, unit: u32, col: i32, n: u32, counts: *const u32, nelems: u32);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_pts_find(seg: *const c_void) -> *mut c_void;
+c_unsafe fn sift_cseg_pts_find(seg: *const sift_abi::handles::SiftColSegment) -> *mut sift_abi::handles::SegPts;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_pts_keep(seg: *const c_void, cx: *mut HostMemCtx, p: *mut c_void);
+c_unsafe fn sift_cseg_pts_keep(seg: *const sift_abi::handles::SiftColSegment, cx: *mut sift_abi::HostMemCtx, p: *mut sift_abi::handles::SegPts);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_sets_find(seg: *const c_void, col: i32) -> *mut c_void;
+c_unsafe fn sift_cseg_sets_find(seg: *const SiftColSegment, col: i32) -> *mut c_void;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_sets_keep(seg: *const c_void, col: i32, cx: *mut HostMemCtx, sets: *mut c_void);
+c_unsafe fn sift_cseg_sets_keep(seg: *const SiftColSegment, col: i32, cx: *mut HostMemCtx, sets: *mut c_void);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_zones_find(seg: *const c_void, col: i32) -> *mut c_void;
+c_unsafe fn sift_cseg_zones_find(seg: *const sift_abi::handles::SiftColSegment, col: core::ffi::c_int) -> *mut sift_abi::handles::ZoneArrays;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cseg_zones_keep(seg: *const c_void, col: i32, cx: *mut HostMemCtx, z: *mut c_void);
+c_unsafe fn sift_cseg_zones_keep(seg: *const sift_abi::handles::SiftColSegment, col: core::ffi::c_int, cx: *mut sift_abi::HostMemCtx, z: *mut sift_abi::handles::ZoneArrays);
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
 rs_safe fn sift_stream_dict_count(delta: i32);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_col_shred_leaf(a: *const SiftColShredAdapter, attno: i32, i: i32, def: *mut SiftColDef);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_col_def_typid(desc: *const c_void, def: *const SiftColDef) -> u32;
+c_unsafe fn sift_col_def_typid(desc: *const sift_abi::PgTupleDesc, def: *const SiftColDef) -> u32;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_col_int_datum(typid: u32, d: usize, out: *mut i64) -> bool;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_col_leaf_store(typid: u32, store: *mut i32) -> bool;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_col_numeric_scale(att: *const c_void, scale: *mut u8) -> bool;
+c_unsafe fn sift_col_numeric_scale(att: *const core::ffi::c_void, scale: *mut u8) -> bool;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_col_type_of_oid(typid: u32) -> u8;
 }

@@ -426,7 +426,7 @@ pub unsafe fn sift_rs_eng_unnest_union_arm(
                     && a.scale == c.scale
                     && a.prec == c.prec
                     && a.jsonb_cast == c.jsonb_cast
-                    && path_eq(a.path, c.path)
+                    && path_eq(a.path.cast(), c.path.cast())
                 {
                     idx = j as i32;
                     break;

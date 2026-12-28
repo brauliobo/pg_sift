@@ -81,7 +81,7 @@ pub(crate) unsafe fn eval_state_query_any(
         let srcs = s_raw.cast::<*const c_char>();
         let lens = l_raw.cast::<c_int>();
         for i in 0..cnt {
-            pos_text_slice(*texts.add(i), srcs.add(i), lens.add(i));
+            pos_text_slice((*texts.add(i)).cast(), srcs.add(i), lens.add(i));
         }
         let parsed = sift_query_parse_any(srcs, lens, n);
         crate::host::pg_pfree(s_raw);
@@ -444,17 +444,17 @@ pub(crate) unsafe fn eval_posctx_create(
 pub(crate) unsafe fn eval_posctx_bind_leaf(
     pos: *mut c_void,
     leaf: c_int,
-    pc: *mut c_void,
+    pc: *mut CSiftPostingCursor,
     gid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let c = sift_post_cursor(pc.cast::<CSiftPostingCursor>());
+        let c = sift_post_cursor(pc);
         if (*c).state != 1 || (*c).g.gid != gid {
             let msg = format!("sift: a phrase term is not positioned at superblock {gid}");
             return set_err(err, SiftStatus::ErrInvariant, &msg);
         }
-        posctx_group(pos.cast(), leaf, pc, &raw const (*c).g);
+        posctx_group(pos.cast(), leaf, pc.cast(), &raw const (*c).g);
     }
     SiftStatus::Ok
 }
@@ -487,6 +487,6 @@ pub(crate) unsafe fn eval_doc_pass(
     out: *mut bool,
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = doc_pass(plan, doc, ptr::null_mut()) };
+    unsafe { *out = doc_pass(plan, doc.cast(), ptr::null_mut()) };
     SiftStatus::Ok
 }

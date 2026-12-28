@@ -6,9 +6,9 @@ use crate::f2::storage::root::cache::CSiftPlanSnapshot;
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::f2::storage::root::stor::stor_mcxt_alloc_zero;
 use crate::host::{
-    sift_cache_create_context, sift_host_mcxt_register_cb, sift_r3_gp_chunk_context,
+    sift_cache_create_context, sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact,
+    sift_host_mcxt_register_cb, sift_r3_gp_chunk_context,
 };
-use crate::host::{sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -174,11 +174,11 @@ pub unsafe fn f2_locate_invalidate(relid: u32) {
         }
     });
 }
-pub unsafe fn f2_locate_forget(locator: *const c_void) {
+pub unsafe fn f2_locate_forget(locator: *const CRelFileLocator) {
     if locator.is_null() {
         return;
     }
-    let key = LocateLocKey::of(unsafe { *locator.cast::<CRelFileLocator>() });
+    let key = LocateLocKey::of(unsafe { *locator });
     TIDS.with(|c| {
         let mut st = c.borrow_mut();
         if let Some(p) = st.by_loc.get(&key).copied() {
@@ -532,9 +532,9 @@ pub unsafe extern "C" fn sift_test_tid_index_new(ends: *const u64, n: u32) -> *m
 /// `ix` came from `sift_test_tid_index_new`.
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_test_tid_index_visit(ix: *const c_void, lo: u64, hi: u64) -> u32 {
+pub unsafe extern "C" fn sift_test_tid_index_visit(ix: *const TidIndex, lo: u64, hi: u64) -> u32 {
     let mut hits = 0;
-    unsafe { &*ix.cast::<TidIndex>() }.visit(lo, hi, |_| {
+    unsafe { &*ix }.visit(lo, hi, |_| {
         hits += 1;
         false
     });
@@ -544,6 +544,6 @@ pub unsafe extern "C" fn sift_test_tid_index_visit(ix: *const c_void, lo: u64, h
 /// `ix` came from `sift_test_tid_index_new` and is not used again.
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_test_tid_index_free(ix: *mut c_void) {
-    drop(unsafe { Box::from_raw(ix.cast::<TidIndex>()) });
+pub unsafe extern "C" fn sift_test_tid_index_free(ix: *mut TidIndex) {
+    drop(unsafe { Box::from_raw(ix) });
 }

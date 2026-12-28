@@ -1,17 +1,6 @@
-//! Rust implementations of Vac & Drop PG leaves and SQL entrypoint logic
-//! replacing ~450 LOC of `src/host_pg/f2_vac_pg.c`.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-#[cfg(feature = "testing")]
-use sift_pg_base::zero::FromZeros;
-
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_manifest::wire::SiftColMetaPageData;
-
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::storage::abi::base::CExtent;
+use crate::f2::storage::abi::consts::SIFT_FORMAT2_MAJOR;
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::col_delta::run_pg_out;
 use crate::f2::storage::compact::core::SiftDropResult;
@@ -24,30 +13,20 @@ use crate::f2::storage::tier::policy::{
     CSiftTierPolicy, CSiftTtlPolicy, ERRCODE_NOT_NULL, PG_ERROR, POLICY_INVALID_PARAMETER,
     POLICY_UNSUPPORTED, WRONG_OBJECT_SQLSTATE, pg_ereport,
 };
-
-use crate::f2::storage::abi::consts::SIFT_FORMAT2_MAJOR;
-
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CHostOpsReclaim {
-    _hdr: [u8; 24],
-    _build_col_map: *const c_void,
-    reclaim_dead_blobs: Option<
-        unsafe extern "C" fn(*mut c_void, *const c_void, *const c_void, *const u64, *mut c_void),
-    >,
-}
-
+use core::ffi::{CStr, c_char, c_int};
+use core::mem::size_of;
+#[cfg(feature = "testing")]
+use core::mem::zeroed;
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_pg_table::types::CSiftF2GranuleBuf;
 unsafe extern "C" {
 
     #[link_name = "sift_pg_check_interrupts"]
     pub fn sift_f2_pg_check_interrupts_try(err: *mut SiftErrBuf) -> sift_abi::SiftStatus;
-
 }
-
-use crate::f2::storage::compact::runner::f2cv_vac_op::sift_f2st_phase_visit;
-
-use crate::f2::storage::compact::runner::f2cv_vac_op::sift_col_meta_read;
-
+use crate::f2::storage::compact::runner::f2cv_vac_op::{sift_col_meta_read, sift_f2st_phase_visit};
 #[inline]
 unsafe fn sift_derived_request_for_base(rel: *mut HostRel) {
     unsafe { crate::host::sift_derived_request_for_base(rel.cast()) };
@@ -56,29 +35,21 @@ use crate::f2::storage::compact::runner::f2cv_op::{
     sift_vac_drop_clock_horizon, sift_vac_rel_close_nolock,
 };
 use crate::f2::storage::tier::policy::{CTierPgOp, sift_tier_pg_info, sift_tier_pg_op_try};
-
 pub(crate) fn sift_f2v_check_interrupts() {
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
 }
-
 pub(crate) fn sift_f2v_visit(tag: c_int) {
     sift_f2st_phase_visit(10 + tag);
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2v_drop_store_has_reclaim(store: *const CSiftF2Store) -> bool {
-    unsafe {
-        (*(*store).host.cast::<CHostOpsReclaim>())
-            .reclaim_dead_blobs
-            .is_some()
-    }
+    unsafe { (*(*store).host).reclaim_dead_blobs.is_some() }
 }
-
 pub(crate) unsafe fn sift_f2v_drop_reclaim_granule<T>(
     rel: *mut HostRel,
     store: *mut CSiftF2Store,
-    gb: *mut c_void,
+    gb: *mut CSiftF2GranuleBuf,
     v: *mut T,
 ) {
     unsafe {
@@ -89,20 +60,13 @@ pub(crate) unsafe fn sift_f2v_drop_reclaim_granule<T>(
             crate::f2::storage::common::pg_alloc_in(cur, nwords * size_of::<u64>(), false)
         {
             ptr::write_bytes(p, 0xFF, nwords * size_of::<u64>());
-            if let Some(f) = (*(*store).host.cast::<CHostOpsReclaim>()).reclaim_dead_blobs {
-                f(
-                    rel.cast(),
-                    store.cast(),
-                    (&raw const gbr.view).cast(),
-                    p.cast(),
-                    v.cast(),
-                );
+            if let Some(f) = (*(*store).host).reclaim_dead_blobs {
+                f(rel, store, (&raw const gbr.view).cast(), p.cast(), v.cast());
             }
             crate::c::sift_host_free(p);
         }
     }
 }
-
 pub(crate) unsafe fn sift_f2v_drop_read_anchor(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -153,11 +117,9 @@ pub(crate) unsafe fn sift_f2v_drop_commit_manifest(
         let _ = crate::f2::manifest::mf::rt_write::sift_manifest_commit(rel, &ed);
     }
 }
-
 pub(crate) unsafe fn sift_f2v_meta_version(rel: *mut HostRel) -> u64 {
     unsafe { sift_col_meta_read(rel).manifest_version }
 }
-
 pub(crate) unsafe fn sift_f2v_meta_read<T>(rel: *mut HostRel, out: *mut T) {
     unsafe {
         let m = sift_col_meta_read(rel);
@@ -168,11 +130,9 @@ pub(crate) unsafe fn sift_f2v_meta_read<T>(rel: *mut HostRel, out: *mut T) {
         );
     }
 }
-
 pub(crate) unsafe fn sift_f2v_meta_compat_flags(rel: *mut HostRel) -> u64 {
     unsafe { sift_col_meta_read(rel).common.compat_flags }
 }
-
 pub(crate) unsafe fn sift_f2v_read_col_delta_anchor(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -187,7 +147,6 @@ pub(crate) unsafe fn sift_f2v_read_col_delta_anchor(
         *head_out = a.delta_head_blkno;
     }
 }
-
 pub(crate) unsafe fn sift_f2v_has_tier_or_ttl(rel: *mut HostRel) -> bool {
     unsafe {
         let mut tier = CSiftTierPolicy::default();
@@ -196,14 +155,8 @@ pub(crate) unsafe fn sift_f2v_has_tier_or_ttl(rel: *mut HostRel) -> bool {
             || crate::f2::storage::tier::policy::sift_ttl_policy_of(rel, &mut ttl)
     }
 }
-
 #[cfg(feature = "testing")]
 pub(crate) use crate::f2::storage::root::cache::sift_plan_cache_directory as sift_f2v_plan_cache_dir;
-
-/// Rust implementation of `sift.drop_parts_before()` SQL entrypoint.
-///
-/// # Safety
-/// Called from the thin `PG_FUNCTION_INFO_V1` trampoline in `f2_tier_pg_compact.c`.
 pub unsafe extern "C" fn sift_rs_drop_parts_before(
     relid: u32,
     cutoff: i64,
@@ -409,7 +362,6 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
         Ok(())
     });
 }
-
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
     relid: u32,
@@ -426,7 +378,7 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
         if relid != 0 {
             let rel = crate::f2::storage::store::pg::pg_open_rel(relid)?;
             let mut rv: crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView =
-                FromZeros::new_zeroed();
+                unsafe { zeroed() };
             let rvp = &raw mut rv;
             let ok = unsafe {
                 pg_try(move || {
@@ -465,7 +417,6 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
         Ok(())
     });
 }
-
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_test_f2_policy(
     rel: *mut HostRel,
@@ -487,7 +438,6 @@ pub unsafe extern "C" fn sift_rs_test_f2_policy(
         })
     })
 }
-
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
     rel: *mut HostRel,
@@ -502,7 +452,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
         static sift_test_manifest_full_reads: u64;
     }
     run_pg_out(rel, (), || {
-        let mut claim: CSiftMaintClaim = FromZeros::new_zeroed();
+        let mut claim: CSiftMaintClaim = unsafe { zeroed() };
         claim.db = db;
         claim.rel = relid;
         claim.kind = kind;
@@ -528,7 +478,6 @@ pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
         Ok(())
     });
 }
-
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
     rel: *mut HostRel,
@@ -539,7 +488,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
 ) -> *const c_char {
     const STEP_NAMES: [&CStr; 6] = [c"done", c"more", c"busy", c"deferred", c"failed", c"gone"];
     run_pg_out(rel, c"failed".as_ptr(), || {
-        let mut claim: CSiftMaintClaim = FromZeros::new_zeroed();
+        let mut claim: CSiftMaintClaim = unsafe { zeroed() };
         claim.db = db;
         claim.rel = relid;
         claim.tier = tier;
@@ -566,7 +515,6 @@ pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
         Ok(STEP_NAMES[idx].as_ptr())
     })
 }
-
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
     rel: *mut HostRel,
@@ -589,7 +537,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
                 )?;
                 return Ok(ptr::null());
             }
-            let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
+            let mut e: CSiftPartitionEntry = zeroed();
             let ep = &raw mut e;
             let found = pg_try(move || {
                 crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(
@@ -621,7 +569,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
                 )?;
                 return Ok(ptr::null());
             }
-            let mut req: crate::host::CMaintReq = FromZeros::new_zeroed();
+            let mut req: crate::host::CMaintReq = zeroed();
             req.db = db;
             req.rel = relid;
             req.kind = kind as u32;

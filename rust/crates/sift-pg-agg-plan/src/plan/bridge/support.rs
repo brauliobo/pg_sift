@@ -11,10 +11,10 @@ pub use crate::plan::pb::exports::card::cte_runs_agg_scan;
 pub use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::granule_bounds;
 use core::ffi::c_void;
+use core::mem;
 use core::{ptr, slice};
 use sift_abi::HostMemCtx;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 #[inline]
 pub unsafe fn opt_slice<'a, T>(p: *const T, len: usize) -> Option<&'a [T]> {
     if p.is_null() {
@@ -45,12 +45,21 @@ pub unsafe fn bit_at(m: *const u64, i: u32) -> bool {
     ((w >> (i & 63)) & 1) != 0
 }
 #[inline]
-pub unsafe fn host_alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut c_void {
-    unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, ptr::null_mut()) }
+pub unsafe fn host_alloc_in(
+    cx: *mut HostMemCtx,
+    bytes: usize,
+    zero: bool,
+) -> *mut sift_abi::PgNode {
+    unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, ptr::null_mut()).cast() }
 }
 #[inline]
-pub unsafe fn host_realloc_ptr(p: *mut c_void, new_bytes: usize) -> *mut c_void {
-    unsafe { sift_host_realloc(p, ptr::null_mut(), new_bytes.max(1), ptr::null_mut()) }
+pub unsafe fn host_realloc_ptr(
+    p: *mut sift_abi::PgNode,
+    new_bytes: usize,
+) -> *mut sift_abi::PgNode {
+    unsafe {
+        sift_host_realloc(p.cast(), ptr::null_mut(), new_bytes.max(1), ptr::null_mut()).cast()
+    }
 }
 #[inline]
 pub unsafe fn host_free_ptr<T>(p: *mut T) {
@@ -86,12 +95,12 @@ pub use crate::plan::scope::route_plan::sift_agg_scope_planned;
 pub use crate::plan::star::run_exports::sift_agg_star_budget;
 #[inline]
 pub unsafe fn sift_agg_param_value(
-    params: *const c_void,
-    p: *const c_void,
+    params: *const sift_abi::PgNode,
+    p: *const sift_abi::PgNode,
     val: *mut usize,
     isnull: *mut bool,
 ) -> bool {
-    unsafe { granule_bounds::sift_agg_param_value(params.cast_mut(), p, val, isnull) }
+    unsafe { granule_bounds::sift_agg_param_value(params.cast_mut().cast(), p.cast(), val, isnull) }
 }
 #[inline]
 pub unsafe fn sift_agg_rel_card_view(relid: u32, is_table: bool) -> *const CCardStatsView {
@@ -99,7 +108,10 @@ pub unsafe fn sift_agg_rel_card_view(relid: u32, is_table: bool) -> *const CCard
 }
 pub use crate::hooks::sift_store_ops_for_oid;
 #[inline]
-pub unsafe fn sift_agg_scope_route_same(a: *const c_void, b: *const c_void) -> bool {
+pub unsafe fn sift_agg_scope_route_same(
+    a: *const sift_abi::PgNode,
+    b: *const sift_abi::PgNode,
+) -> bool {
     unsafe { crate::plan::scope::route_plan::sift_agg_scope_route_same(a.cast(), b.cast()) }
 }
 /// Minimal prefix of `SiftCardStatsView` (`src/agg/ext.h`).
@@ -112,7 +124,7 @@ pub struct CCardStatsView {
 /* ---- Pure Rust equivalents of C `static inline` helpers ---- */
 #[inline]
 pub fn sift_agg_class(typid: u32) -> c_int {
-    agg_class_for_oid(typid) as i32
+    agg_class_for_oid(typid) as c_int
 }
 pub use crate::hooks::sift_r3_dist_hash_budget as sift_hash_budget;
 #[inline]
@@ -120,7 +132,7 @@ pub fn sift_f4_datum_wide(d: usize) -> f64 {
     sift_pg_base::pg::float4::wide(f32::from_bits(d as u32))
 }
 #[inline]
-pub unsafe fn sift_f2_tid(tid: *const c_void) -> u64 {
+pub unsafe fn sift_f2_tid(tid: *const sift_abi::PgNode) -> u64 {
     unsafe {
         let p = tid.cast::<u16>();
         let blk = (u32::from(*p) << 16) | u32::from(*p.add(1));
@@ -129,13 +141,13 @@ pub unsafe fn sift_f2_tid(tid: *const c_void) -> u64 {
     }
 }
 #[inline]
-pub unsafe fn sift_bytes_free(b: *mut c_void) {
+pub unsafe fn sift_bytes_free(b: *mut sift_abi::PgNode) {
     let bp = b.cast::<CSiftBytes>();
     unsafe {
         if !(*bp).buf.is_null() {
             sift_host_free((*bp).buf);
         }
-        *bp = FromZeros::new_zeroed();
+        *bp = mem::zeroed();
     }
 }
 #[inline]
@@ -153,18 +165,18 @@ pub use self::strip_relabel_node as sift_strip_relabel_const;
 #[inline]
 pub fn sift_stat_add(stat: c_int, delta: i64) {
     let _ = add_statistic(
-        stat as usize as *const c_void,
-        delta as usize as *const c_void,
+        stat as usize as *const sift_abi::PgNode,
+        delta as usize as *const sift_abi::PgNode,
     );
 }
 #[inline]
-pub fn sift_plan_disabled_rs(plan: *const c_void) -> (i32, f64) {
+pub fn sift_plan_disabled_rs(plan: *const sift_abi::PgNode) -> (i32, f64) {
     let mut out = [0u64; 2];
     let _ = plan_disabled_cost(plan, out.as_mut_ptr().cast());
     (out[0] as i64 as i32, f64::from_bits(out[1]))
 }
 #[inline]
-pub fn sift_agg_key_bin(spec: *const c_void, key_idx: c_int) -> Option<(i32, i64, bool)> {
+pub fn sift_agg_key_bin(spec: *const sift_abi::PgNode, key_idx: c_int) -> Option<(i32, i64, bool)> {
     let mut out = [0u64; 4];
     if bin_fields(spec, out.as_mut_ptr().cast(), 10 + i64::from(key_idx)) == 0 {
         None
@@ -173,8 +185,8 @@ pub fn sift_agg_key_bin(spec: *const c_void, key_idx: c_int) -> Option<(i32, i64
     }
 }
 #[inline]
-pub fn sift_agg_spec_part_info(spec: *const c_void, k: c_int) -> (u32, bool) {
-    let v = unsafe { planner_reads::sift_pg_plan_read_spec_part_info(spec, k) };
+pub fn sift_agg_spec_part_info(spec: *const sift_abi::PgNode, k: c_int) -> (u32, bool) {
+    let v = unsafe { planner_reads::sift_pg_plan_read_spec_part_info(spec.cast(), k) };
     ((v >> 1) as u32, (v & 1) != 0)
 }
 #[inline]
@@ -204,23 +216,23 @@ pub fn cur_mcxt() -> *mut HostMemCtx {
     current_context() as usize as *mut HostMemCtx
 }
 #[inline]
-pub fn node_kind(n: *const c_void) -> u64 {
+pub fn node_kind(n: *const sift_abi::PgNode) -> u64 {
     if n.is_null() { 0 } else { expression_kind(n) }
 }
 #[inline]
-pub fn strip_relabel_node(mut n: *const c_void) -> *const c_void {
+pub fn strip_relabel_node(mut n: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     while !n.is_null() && node_kind(n) == 5 {
-        n = relabel_arg(n) as usize as *const c_void;
+        n = relabel_arg(n) as usize as *const sift_abi::PgNode;
     }
     n
 }
 #[inline]
-pub fn list_len(l: *const c_void) -> c_int {
-    leaf::p_list_len(l.cast_mut()) as i32
+pub fn list_len(l: *const sift_abi::PgNode) -> c_int {
+    leaf::p_list_len(l.cast_mut()) as c_int
 }
 #[inline]
-pub fn list_nth(l: *const c_void, idx: c_int) -> *mut c_void {
-    leaf::p_list_nth(l.cast_mut(), idx.max(0) as usize).cast::<c_void>()
+pub fn list_nth(l: *const sift_abi::PgNode, idx: c_int) -> *mut sift_abi::PgNode {
+    (leaf::p_list_nth(l.cast_mut(), idx.max(0) as usize).cast::<c_void>()).cast()
 }
 #[inline]
 pub fn list_nth_oid(l: *const sift_abi::PgList, idx: c_int) -> u32 {
@@ -264,7 +276,7 @@ pub fn err_sqlstate(code: &[u8; 5], msg: String, detail: &str, hint: &str) -> Si
     })
 }
 #[inline]
-pub fn text_const_datum(node: *const c_void) -> Option<u64> {
+pub fn text_const_datum(node: *const sift_abi::PgNode) -> Option<u64> {
     if node.is_null() || node_kind(node) != 2 {
         return None;
     }
@@ -276,7 +288,7 @@ pub fn text_const_datum(node: *const c_void) -> Option<u64> {
     Some(c[2])
 }
 #[inline]
-pub fn leaf_expr_type(node: *const c_void) -> Result<u32, SiftError> {
+pub fn leaf_expr_type(node: *const sift_abi::PgNode) -> Result<u32, SiftError> {
     let mut a = crate::plan::bridge::pg::planner::ExprType::default();
     a.arg0 = node.cast_mut();
     a.execute()?;
@@ -290,7 +302,11 @@ pub fn leaf_btree_opf(typid: u32) -> Result<u32, SiftError> {
     Ok(a.value0 as u32)
 }
 #[inline]
-pub fn walk_ast_sub(sub: i64, node: *mut c_void, ctx: *mut c_void) -> Result<bool, SiftError> {
+pub fn walk_ast_sub(
+    sub: i64,
+    node: *mut sift_abi::PgNode,
+    ctx: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     let mut a = crate::plan::bridge::pg::planner::TreeWalk::default();
     a.variant = sub;
     a.arg0 = node;
@@ -299,7 +315,7 @@ pub fn walk_ast_sub(sub: i64, node: *mut c_void, ctx: *mut c_void) -> Result<boo
     Ok(a.value0 != 0)
 }
 #[inline]
-pub fn var_info(expr: *const c_void) -> (u32, i16, u32, u32) {
+pub fn var_info(expr: *const sift_abi::PgNode) -> (u32, i16, u32, u32) {
     let mut vi = [0u64; 6];
     let _ = var_fields(expr, vi.as_mut_ptr().cast());
     (
@@ -313,10 +329,10 @@ pub fn var_info(expr: *const c_void) -> (u32, i16, u32, u32) {
 pub struct BinaryOperator {
     pub opno: u32,
     pub function: u32,
-    pub left: *const c_void,
-    pub right: *const c_void,
+    pub left: *const sift_abi::PgNode,
+    pub right: *const sift_abi::PgNode,
 }
-pub fn binary_operator(op: *const c_void) -> Option<BinaryOperator> {
+pub fn binary_operator(op: *const sift_abi::PgNode) -> Option<BinaryOperator> {
     let mut fields = [0u64; 4];
     let _ = planner_reads::op_expr_fields(op, fields.as_mut_ptr().cast());
     let args = crate::plan::join::pg::p_u64::<sift_abi::PgList>(fields[3]);

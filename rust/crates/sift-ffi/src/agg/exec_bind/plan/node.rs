@@ -1,26 +1,39 @@
 use sift_pg_agg_exec::host::PlanNodeHooks;
 pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
-    arm_state: crate::agg::plan::node::arm_state,
+    arm_state: |a0| crate::agg::plan::node::arm_state(a0.cast()).map(|(x, y)| (x.cast(), y.cast())),
     #[cfg(feature = "host-pg")]
-    arm_scan: crate::agg::plan::node::arm_scan,
+    arm_scan: |a0| crate::agg::plan::node::arm_scan(a0.cast()).map(|(x, y)| (x, y.cast())),
     #[cfg(feature = "host-pg")]
-    arm_tree: crate::agg::plan::node::arm_tree,
+    arm_tree: |a0| crate::agg::plan::node::arm_tree(a0.cast()).map(|(x, y)| (x, y.cast())),
     #[cfg(feature = "host-pg")]
-    arm_details: crate::agg::plan::node::arm_details,
+    arm_details: |a0| crate::agg::plan::node::arm_details(a0.cast()),
     #[cfg(feature = "host-pg")]
-    group_sort_ref: crate::agg::plan::node::group_sort_ref,
+    group_sort_ref: |a0| crate::agg::plan::node::group_sort_ref(a0.cast()),
     #[cfg(feature = "host-pg")]
-    scan_plan_qual: crate::agg::plan::node::scan_plan_qual,
+    scan_plan_qual: |a0| {
+        crate::agg::plan::node::scan_plan_qual(a0.cast()).map(|(x, y)| (x.cast(), y.cast()))
+    },
     #[cfg(feature = "host-pg")]
     dimension_path: crate::agg::plan::node::dimension_path,
     #[cfg(feature = "host-pg")]
-    projection_context: crate::agg::plan::node::projection_context,
+    projection_context: |a0, a1, a2| {
+        crate::agg::plan::node::projection_context(a0, a1.cast(), a2.cast()).map(|p| p.cast())
+    },
     #[cfg(feature = "host-pg")]
-    exec_agg_bind_params: crate::agg::plan::node::callbacks::exec_agg_bind_params,
+    exec_agg_bind_params: |a0| unsafe {
+        crate::agg::plan::node::callbacks::exec_agg_bind_params(a0.cast())
+    },
     #[cfg(feature = "host-pg")]
-    sift_rs_col_scan_opfamily_clause:
-        crate::agg::plan::node::col_scan::sift_rs_col_scan_opfamily_clause,
+    sift_rs_col_scan_opfamily_clause: |a0, a1, a2, a3, a4| unsafe {
+        crate::agg::plan::node::col_scan::sift_rs_col_scan_opfamily_clause(
+            a0,
+            a1,
+            a2.cast(),
+            a3,
+            a4,
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_agg_key_generic: crate::agg::plan::node::datum::sift_agg_key_generic,
     #[cfg(feature = "host-pg")]
@@ -49,7 +62,9 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_gpu_bin_base: crate::agg::plan::node::gpu::sift_rs_gpu_bin_base,
     #[cfg(feature = "host-pg")]
-    sift_rs_gpu_build_cpu_rows: crate::agg::plan::node::gpu::sift_rs_gpu_build_cpu_rows,
+    sift_rs_gpu_build_cpu_rows: |a0, a1, a2, a3| unsafe {
+        crate::agg::plan::node::gpu::sift_rs_gpu_build_cpu_rows(a0, a1, a2, a3).cast()
+    },
     #[cfg(feature = "host-pg")]
     sift_rs_gpu_cmp_op: crate::agg::plan::node::gpu::sift_rs_gpu_cmp_op,
     #[cfg(feature = "host-pg")]
@@ -120,15 +135,21 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
         crate::agg::plan::node::misc::sift_agg_fifo_close(a0.cast())
     },
     #[cfg(feature = "host-pg")]
-    pipe_is_pure: crate::agg::plan::node::pipe::exports::pipe_is_pure,
+    pipe_is_pure: |a0, a1| crate::agg::plan::node::pipe::exports::pipe_is_pure(a0, a1.cast()),
     #[cfg(feature = "host-pg")]
     sift_agg_vec_col: crate::agg::plan::node::pipe::exports::sift_agg_vec_col,
     #[cfg(feature = "host-pg")]
     sift_agg_vec_fclause: crate::agg::plan::node::pipe::exports::sift_agg_vec_fclause,
     #[cfg(feature = "host-pg")]
-    sift_rs_pipe_run_pure: crate::agg::plan::node::pipe::exports::sift_rs_pipe_run_pure,
+    sift_rs_pipe_run_pure: |a0, a1, a2| unsafe {
+        crate::agg::plan::node::pipe::exports::sift_rs_pipe_run_pure(a0, a1.cast(), a2.cast())
+    },
     #[cfg(feature = "host-pg")]
-    sift_rs_stream_build_spec: crate::agg::plan::node::stream::sift_rs_stream_build_spec,
+    sift_rs_stream_build_spec: |a0, a1| unsafe {
+        crate::agg::plan::node::stream::sift_rs_stream_build_spec(a0.cast(), a1)
+    },
     #[cfg(feature = "host-pg")]
-    sift_rs_stream_upper_paths: crate::agg::plan::node::stream::sift_rs_stream_upper_paths,
+    sift_rs_stream_upper_paths: |a0| unsafe {
+        crate::agg::plan::node::stream::sift_rs_stream_upper_paths(a0.cast())
+    },
 };

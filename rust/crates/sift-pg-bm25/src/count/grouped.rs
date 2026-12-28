@@ -61,17 +61,13 @@ unsafe fn group_counts_add(
             } else {
                 for (old_p, dst, sz) in [
                     (
-                        gc.keys.cast::<c_void>(),
+                        gc.keys.cast(),
                         &raw mut nkeys_p,
                         (new_cap as usize) * nk * size_of::<i64>(),
                     ),
+                    (gc.nulls.cast(), &raw mut nnull_p, new_cap as usize),
                     (
-                        gc.nulls.cast::<c_void>(),
-                        &raw mut nnull_p,
-                        new_cap as usize,
-                    ),
-                    (
-                        gc.counts.cast::<c_void>(),
+                        gc.counts.cast(),
                         &raw mut ncnt_p,
                         (new_cap as usize) * size_of::<i64>(),
                     ),
@@ -611,7 +607,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                             err,
                         });
                         let st = if st == SiftStatus::Ok && ok && doc_needed {
-                            eval_doc_pass(plan, doc, &raw mut ok, err)
+                            eval_doc_pass(plan, doc.cast(), &raw mut ok, err)
                         } else {
                             st
                         };

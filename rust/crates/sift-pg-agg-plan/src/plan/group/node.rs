@@ -95,7 +95,7 @@ pub fn host_gid_fold_slice(a: &mut CGrpArgs) -> Result<(), SiftError> {
         oid1: a.u32_a,
         arg0: g_ptr.cast(),
         arg1: set_ptr.cast(),
-        arg2: a.ptr_a,
+        arg2: a.ptr_a.cast(),
         ..Default::default()
     }
     .execute()?;
@@ -108,9 +108,9 @@ pub fn host_compact_batch(a: &mut CGrpArgs) -> Result<(), SiftError> {
     ca.index0 = 0;
     ca.arg0 = g_ptr.cast();
     ca.arg1 = set_ptr.cast();
-    ca.arg2 = a.ptr_a;
-    ca.arg3 = a.ptr_b;
-    ca.arg4 = a.ptr_c;
+    ca.arg2 = a.ptr_a.cast();
+    ca.arg3 = a.ptr_b.cast();
+    ca.arg4 = a.ptr_c.cast();
     ca.execute()?;
     a.flag_a = ca.flag0;
     Ok(())
@@ -177,8 +177,8 @@ pub fn host_hbytes_put_str(a: &mut CGrpArgs) -> Result<(), SiftError> {
         let g_ptr = a.g;
         let kbuf = (&raw mut (*g_ptr).kbuf).cast::<c_void>();
         let len_v = a.u32_a;
-        crate::plan::node::hbytes_put(kbuf, (&raw const len_v).cast(), 4)?;
-        crate::plan::node::hbytes_put(kbuf, a.ptr_a, len_v)
+        crate::plan::node::hbytes_put(kbuf.cast(), (&raw const len_v).cast(), 4)?;
+        crate::plan::node::hbytes_put(kbuf.cast(), a.ptr_a.cast_const().cast(), len_v)
     }
 }
 pub fn host_wide_overflow() -> Result<(), SiftError> {
@@ -220,7 +220,7 @@ pub fn host_code_upsert_slot(a: &mut CGrpArgs) -> Result<(), SiftError> {
         ca.oid1 = klen;
         ca.flag0 = null;
         ca.execute()?;
-        a.ptr_b = ca.arg3;
+        a.ptr_b = ca.arg3.cast();
         Ok(())
     }
 }
@@ -261,7 +261,7 @@ fn table_update(a: &CGrpArgs, step: c_int) -> ca::GroupUpdate {
         oid1: a.u32_a,
         arg0: a.g.cast(),
         arg1: a.set.cast(),
-        arg2: a.ptr_a,
+        arg2: a.ptr_a.cast(),
         ..Default::default()
     }
 }
@@ -339,7 +339,7 @@ pub fn host_new_group(a: &mut CGrpArgs) -> Result<(), SiftError> {
                 sift_agg_genkeys_spec_ref(gk)
             };
             g.cx = cx.cast::<HostMemCtx>();
-            g.desc = a.ptr_c;
+            g.desc = a.ptr_c.cast();
             g.budget = a.u64_a;
             let mut ba = ca::GroupUpdate::default();
             ba.oid0 = 15;
@@ -404,7 +404,7 @@ pub fn host_raise_overflow(a: &mut CGrpArgs) -> Result<(), SiftError> {
                 if sp.is_null() {
                     continue;
                 }
-                let it = gspill_iter_begin_res(sp, g.budget / 4 * 3, false)?;
+                let it = gspill_iter_begin_res(sp.cast(), g.budget / 4 * 3, false)?;
                 loop {
                     let ht = gspill_iter_next_res(it)?;
                     if ht.is_null() {
@@ -429,8 +429,8 @@ pub fn host_bulk_next(a: &mut CGrpArgs) -> Result<(), SiftError> {
     ca.oid0 = 9;
     ca.flag0 = true;
     ca.arg0 = g_ptr.cast();
-    ca.arg2 = a.ptr_a;
-    ca.arg3 = a.ptr_b;
+    ca.arg2 = a.ptr_a.cast();
+    ca.arg3 = a.ptr_b.cast();
     ca.execute()?;
     a.flag_b = ca.flag1;
     Ok(())
@@ -443,19 +443,19 @@ pub fn host_tables_next_step(a: &mut CGrpArgs) -> Result<(), SiftError> {
             ca.oid0 = 9;
             ca.arg0 = g_ptr.cast();
             ca.arg1 = set_ptr.cast();
-            ca.arg2 = a.ptr_a;
-            ca.arg3 = a.ptr_b;
+            ca.arg2 = a.ptr_a.cast();
+            ca.arg3 = a.ptr_b.cast();
             ca.execute()?;
-            a.ptr_c = ca.arg4;
+            a.ptr_c = ca.arg4.cast();
         } else if a.u32_a == 2 {
             let mut ca = ca::GroupUpdate::default();
             ca.oid0 = 10;
             ca.arg0 = g_ptr.cast();
             ca.arg1 = set_ptr.cast();
-            ca.arg2 = a.ptr_a;
-            ca.arg3 = a.ptr_b;
-            ca.arg4 = a.ptr_c;
-            ca.arg5 = a.ptr_d;
+            ca.arg2 = a.ptr_a.cast();
+            ca.arg3 = a.ptr_b.cast();
+            ca.arg4 = a.ptr_c.cast();
+            ca.arg5 = a.ptr_d.cast();
             ca.execute()?;
         } else {
             let (spec, mask) = (&*(*g_ptr).spec, (*set_ptr).mask);
@@ -497,9 +497,9 @@ pub fn host_free_host(a: &mut CGrpArgs) -> Result<(), SiftError> {
             let set = &mut *g.set.add(s);
             if !set.spill.is_null() {
                 if !set.it.is_null() {
-                    gspill_iter_end_res(set.it);
+                    gspill_iter_end_res(set.it.cast());
                 }
-                gspill_free_res(set.spill);
+                gspill_free_res(set.spill.cast());
             }
         }
         if !g.gkeys.is_null() {
@@ -513,7 +513,7 @@ pub fn host_free_host(a: &mut CGrpArgs) -> Result<(), SiftError> {
             ba.oid0 = 15;
             ba.index0 = 5;
             ba.arg0 = g.exec_budget.cast();
-            ba.arg1 = tracked;
+            ba.arg1 = tracked.cast();
             ba.oid1 = comp;
             ba.execute()?;
         }
@@ -540,7 +540,7 @@ pub fn host_new_tail(a: &mut CGrpArgs) -> Result<(), SiftError> {
             let mut ca = ca::GroupUpdate::default();
             ca.oid0 = 6;
             ca.arg0 = g_ptr.cast();
-            ca.arg2 = a.ptr_a;
+            ca.arg2 = a.ptr_a.cast();
             ca.execute()?;
         }
         let g = &*g_ptr;
@@ -573,9 +573,9 @@ pub fn host_gen_plain(a: &mut CGrpArgs) -> Result<(), SiftError> {
         } else {
             let mut ca = ca::Fold::default();
             ca.arg0 = g_ptr.cast();
-            ca.arg1 = a.ptr_a;
-            ca.arg2 = a.ptr_b;
-            ca.arg3 = a.ptr_c;
+            ca.arg1 = a.ptr_a.cast();
+            ca.arg2 = a.ptr_b.cast();
+            ca.arg3 = a.ptr_c.cast();
             ca.index0 = a.i32_a;
             ca.oid1 = a.u32_a;
             ca.execute()
@@ -593,8 +593,8 @@ pub fn host_gen_combine(a: &mut CGrpArgs) -> Result<(), SiftError> {
         let mut ca = ca::GroupUpdate::default();
         ca.oid0 = 3;
         ca.arg0 = g_ptr.cast();
-        ca.arg1 = a.ptr_b;
-        ca.arg2 = a.ptr_c;
+        ca.arg1 = a.ptr_b.cast();
+        ca.arg2 = a.ptr_c.cast();
         ca.index0 = idx;
         ca.execute()
     }
@@ -604,7 +604,7 @@ pub fn host_gen_reset_tmp(a: &mut CGrpArgs) -> Result<(), SiftError> {
         let g_ptr = a.g;
         let ga = ca::GenInfo {
             oid0: 8,
-            arg0: (*g_ptr).r#gen,
+            arg0: (*g_ptr).r#gen.cast(),
             flag1: true,
             ..Default::default()
         }
@@ -662,7 +662,7 @@ pub unsafe fn group_presize_set(g: *mut CSiftAggGroup, set: *mut CAggSet) {
 pub unsafe fn sift_agg_group_scan_sink(
     g: *mut CSiftAggGroup,
     put: SiftAggDistPutFn,
-    arg: *mut c_void,
+    arg: *mut sift_abi::PgNode,
 ) {
     rs_void(|| unsafe { group_scan_sink_run(g, put, arg) });
 }
@@ -670,16 +670,18 @@ pub unsafe fn sift_agg_group_scan_sink(
 pub unsafe extern "C" fn sift_agg_group_new(
     spec: *const CSiftAggSpec,
     cx: *mut HostMemCtx,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
 ) -> *mut CSiftAggGroup {
+    let desc: *mut sift_abi::PgNode = desc.cast();
     rs_out(|| unsafe { group_new_run(spec, cx, desc, 0, true) })
 }
 pub unsafe extern "C" fn sift_agg_group_new_within(
     spec: *const CSiftAggSpec,
     cx: *mut HostMemCtx,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     budget: u64,
 ) -> *mut CSiftAggGroup {
+    let desc: *mut sift_abi::PgNode = desc.cast();
     rs_out(|| unsafe { group_new_run(spec, cx, desc, budget, false) })
 }
 #[unsafe(no_mangle)]

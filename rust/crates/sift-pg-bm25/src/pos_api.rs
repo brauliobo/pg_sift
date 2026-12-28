@@ -18,6 +18,7 @@ use crate::posting_tf_api::{PosCursorViewArgs, pos_cursor_poslen, pos_cursor_vie
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::handles::SiftPostingCursor;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
@@ -52,9 +53,9 @@ struct KsCtx {
 }
 impl KsCtx {
     #[inline]
-    fn spool_only(sp: *mut c_void) -> Self {
+    fn spool_only(sp: *mut sift_abi::handles::SiftAggSpec) -> Self {
         Self {
-            sp,
+            sp: sp.cast(),
             sw: ptr::null_mut(),
             tf_restarts: ptr::null_mut(),
             out_restarts: ptr::null_mut(),
@@ -78,7 +79,7 @@ pub(super) fn raise_r3_if_err(st: SiftStatus, eb: &SiftErrBuf) {
         unsafe { pg_raise_err(st, eb) };
     }
 }
-unsafe fn read_cursor_view(c: *mut c_void) -> CursorView {
+unsafe fn read_cursor_view(c: *mut CSiftPostingCursor) -> CursorView {
     let mut post_off = 0u64;
     let mut poslen = 0u64;
     let mut df = 0u32;
@@ -121,16 +122,16 @@ unsafe fn read_cursor_view(c: *mut c_void) -> CursorView {
 }
 /* ---- 1. KeySpool bridge ---- */
 unsafe fn ks_sp_write(c: *mut c_void, d: *const u8, n: usize, e: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg_spool_write((*c.cast::<KsCtx>()).sp, d.cast::<c_void>(), n, e) }
+    unsafe { pg_spool_write((*c.cast::<KsCtx>()).sp, d, n, e) }
 }
 unsafe fn ks_sp_read(c: *mut c_void, d: *mut u8, n: usize, e: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg_spool_read((*c.cast::<KsCtx>()).sp, d.cast::<c_void>(), n, e) }
+    unsafe { pg_spool_read((*c.cast::<KsCtx>()).sp, d, n, e) }
 }
 unsafe extern "C" fn ks_sp_rewind(c: *mut c_void, e: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg_spool_rewind((*c.cast::<KsCtx>()).sp, e) }
 }
 unsafe extern "C" fn ks_sp_len(c: *mut c_void) -> u64 {
-    unsafe { sift_pg_core::sys::runtime::spool::sift_spool_len((*c.cast::<KsCtx>()).sp) }
+    unsafe { sift_pg_core::sys::runtime::spool::sift_spool_len((*c.cast::<KsCtx>()).sp.cast()) }
 }
 unsafe extern "C" fn ks_sw_write(
     c: *mut c_void,
@@ -144,10 +145,10 @@ unsafe extern "C" fn ks_tf_rewind(c: *mut c_void, e: *mut SiftErrBuf) -> SiftSta
     unsafe { pg_spool_rewind((*c.cast::<KsCtx>()).tf_restarts, e) }
 }
 unsafe fn ks_tf_read(c: *mut c_void, d: *mut u8, n: usize, e: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg_spool_read((*c.cast::<KsCtx>()).tf_restarts, d.cast::<c_void>(), n, e) }
+    unsafe { pg_spool_read((*c.cast::<KsCtx>()).tf_restarts, d, n, e) }
 }
 unsafe fn ks_out_write(c: *mut c_void, d: *const u8, n: usize, e: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg_spool_write((*c.cast::<KsCtx>()).out_restarts, d.cast::<c_void>(), n, e) }
+    unsafe { pg_spool_write((*c.cast::<KsCtx>()).out_restarts, d, n, e) }
 }
 static KS_OPS: SiftKeySpoolOps = SiftKeySpoolOps {
     spool_write: Some(ks_sp_write),
@@ -169,10 +170,10 @@ pub(crate) unsafe fn keyspool_add_status(
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe {
-        let mut ctx = KsCtx::spool_only((*ks).sp);
+        let mut ctx = KsCtx::spool_only((*ks).sp.cast());
         crate::guard::run_ffi(eb, || {
             sift_rs_ks_add(
-                (&raw mut ctx).cast::<c_void>(),
+                (&raw mut ctx).cast(),
                 &KS_OPS,
                 opt_slice(keys, n as usize),
                 &raw mut (*ks).last,
@@ -191,21 +192,16 @@ pub(crate) unsafe fn keyspool_read_status(
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe {
-        let mut ctx = KsCtx::spool_only((*ks).sp);
+        let mut ctx = KsCtx::spool_only((*ks).sp.cast());
         crate::guard::run_ffi(eb, || {
-            sift_rs_ks_read_open(
-                (&raw mut ctx).cast::<c_void>(),
-                &KS_OPS,
-                (*ks).n,
-                &raw mut (*r).rs,
-            )
+            sift_rs_ks_read_open((&raw mut ctx).cast(), &KS_OPS, (*ks).n, &raw mut (*r).rs)
         })
     };
     if st == SiftStatus::Ok {
         unsafe {
             (*r).sp = (*ks).sp;
             (*r).drop_handle =
-                rs_register_drop_handle(pg_mcxt_current(), (*r).rs.cast::<c_void>(), ks_drop_void);
+                rs_register_drop_handle(pg_mcxt_current(), (*r).rs.cast(), ks_drop_void);
         }
     }
     st
@@ -223,7 +219,7 @@ pub(crate) unsafe fn keyspool_group_status(
     }
     let mut k = 0u32;
     crate::try_status!(unsafe {
-        let mut ctx = KsCtx::spool_only((*r).sp);
+        let mut ctx = KsCtx::spool_only((*r).sp.cast());
         crate::guard::run_ffi(eb, || {
             sift_rs_ks_read_group(
                 &mut *rs,
@@ -260,7 +256,7 @@ pub(crate) unsafe fn keyspool_encode_list_status(
         };
         crate::guard::run_ffi(eb, || {
             sift_rs_ks_encode_list(SiftRsKsEncodeListArgs {
-                ctx: (&raw mut ctx).cast::<c_void>(),
+                ctx: (&raw mut ctx).cast(),
                 ops: &KS_OPS,
                 n: (*ks).n,
                 maxoff: (*ks).maxoff,
@@ -290,7 +286,7 @@ pub(crate) unsafe fn sift_pos_skip(
     }
     q
 }
-pub unsafe extern "C" fn sift_post_has_positions(c: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_post_has_positions(c: *const SiftPostingCursor) -> bool {
     unsafe { pos_cursor_poslen(&*c.cast::<CSiftPostingCursor>()) > 0 }
 }
 unsafe extern "C" fn pos_read_try(
@@ -300,7 +296,7 @@ unsafe extern "C" fn pos_read_try(
     len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let view = unsafe { read_cursor_view(ctx) };
+    let view = unsafe { read_cursor_view(ctx.cast()) };
     unsafe { pos_sr_read_try(view.sr, view.posoff.wrapping_add(off), dst, len, &mut *err) }
 }
 static POS_IO_OPS: SiftPosIoOps = SiftPosIoOps {
@@ -330,12 +326,12 @@ pub(super) unsafe fn post_positions_rs(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let view = read_cursor_view(c);
+        let view = read_cursor_view(c.cast());
         let cache = {
             if (*view.cache_slot).is_null() {
                 let nc = sift_rs_pos_cache_new();
                 *view.cache_slot = nc;
-                rs_register_drop(view.mcxt, nc.cast::<c_void>(), pos_cache_drop_void);
+                rs_register_drop(view.mcxt, nc.cast(), pos_cache_drop_void);
             }
             *view.cache_slot
         };
@@ -348,18 +344,22 @@ pub(super) unsafe fn post_positions_rs(
                 inline_pos: view.inline_pos,
                 rank,
                 reserve_cb: Some(posbuf_reserve_cb),
-                out_arg: out.cast::<c_void>(),
+                out_arg: out.cast(),
             })
         })
     }
 }
-pub unsafe extern "C" fn sift_post_positions(c: *mut c_void, rank: u32, out: *mut SiftPosBuf) {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { post_positions_rs(c, rank, out, &mut eb) };
+pub unsafe extern "C" fn sift_post_positions(
+    c: *mut SiftPostingCursor,
+    rank: u32,
+    out: *mut SiftPosBuf,
+) {
+    let mut eb = SiftErrBuf::zero();
+    let st = unsafe { post_positions_rs(c.cast(), rank, out, &mut eb) };
     raise_r3_if_err(st, &eb);
 }
 pub unsafe extern "C" fn sift_post_pos_reader(
-    c: *mut c_void,
+    c: *mut SiftPostingCursor,
     mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPosReader {
     unsafe {
@@ -375,11 +375,11 @@ pub unsafe extern "C" fn sift_post_pos_reader(
         );
         raise_r3_if_err(st, &eb);
         let r = raw.cast::<CSiftPosReader>();
-        let view = read_cursor_view(c);
-        (*r).c = c;
+        let view = read_cursor_view(c.cast());
+        (*r).c = c.cast();
         let rs = sift_rs_pr_open(&view.meta, view.inline_pos);
         (*r).rs = rs;
-        rs_register_drop(mcxt, rs.cast::<c_void>(), pr_drop_void);
+        rs_register_drop(mcxt, rs.cast(), pr_drop_void);
         r
     }
 }

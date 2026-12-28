@@ -1,6 +1,6 @@
-pub use crate::host::sift_cache_delete_context;
 pub use crate::host::{
-    sift_cache_adopt_in, sift_cache_commit, sift_cache_resync_context, sift_cache_room,
+    sift_cache_adopt_in, sift_cache_commit, sift_cache_delete_context, sift_cache_resync_context,
+    sift_cache_room,
 };
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -9,7 +9,7 @@ pub mod gbuf;
 pub mod pin_cache;
 pub mod slice;
 use crate::f2::storage::abi::granule::CStrCell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 pub use dv::*;
 pub use gbuf::*;
 pub use pin_cache::*;
@@ -33,11 +33,10 @@ pub struct CF2Cell {
 }
 const _: () = assert!(core::mem::size_of::<CByteRange>() == 16);
 const _: () = assert!(core::mem::size_of::<CF2Cell>() == 40);
-pub use self::{
-    sift_cache_commit as sift_r3_gb_cache_commit,
-    sift_cache_resync_context as sift_r3_gb_cache_resync_cx,
-    sift_cache_room as sift_r3_gb_cache_room, sift_f2_pin_uncache as sift_r3_gb_pin_uncache,
-};
+pub use self::sift_cache_commit as sift_r3_gb_cache_commit;
+pub use self::sift_cache_resync_context as sift_r3_gb_cache_resync_cx;
+pub use self::sift_cache_room as sift_r3_gb_cache_room;
+pub use self::sift_f2_pin_uncache as sift_r3_gb_pin_uncache;
 pub use sift_pg_table::types::{CGbufPtr, CPinPtr};
 #[inline]
 pub unsafe fn sift_cache_delete_cx_raw(cx: *mut sift_abi::HostMemCtx) {
@@ -50,10 +49,8 @@ pub unsafe fn sift_cache_adopt_in_raw(
 ) {
     unsafe { sift_cache_adopt_in(cx, parent) };
 }
-pub use self::{
-    sift_cache_adopt_in_raw as sift_r3_gb_cache_adopt_in,
-    sift_cache_delete_cx_raw as sift_r3_gb_cache_delete_cx,
-};
+pub use self::sift_cache_adopt_in_raw as sift_r3_gb_cache_adopt_in;
+pub use self::sift_cache_delete_cx_raw as sift_r3_gb_cache_delete_cx;
 #[inline]
 pub unsafe fn sift_r3_gb_cache_create_cx_in(
     parent: *mut sift_abi::HostMemCtx,
@@ -74,7 +71,7 @@ pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
     part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -98,7 +95,7 @@ pub unsafe fn sift_r3_gb_part_read_ranges_no_page_try(
     part: *const sift_pg_col::host::types::CSiftPart,
     ranges: *const CByteRange,
     nr: c_int,
-    dst: *mut c_void,
+    dst: *mut u8,
     mode: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -126,8 +123,8 @@ pub(crate) use crate::pg::externs::sift_r3_host_cache_create_child;
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_storage_storage_l0_gbuf: sift_pg_base::FnTable<4> =
     sift_pg_base::FnTable([
-        dv::sift_f2_pin_dv as *const ::core::ffi::c_void,
-        dv::sift_f2_pin_dv_granule as *const ::core::ffi::c_void,
-        pin_cache::sift_f2_pin_release as *const ::core::ffi::c_void,
-        pin_cache::sift_f2_pin_uncache as *const ::core::ffi::c_void,
+        dv::sift_f2_pin_dv as *const (),
+        dv::sift_f2_pin_dv_granule as *const (),
+        pin_cache::sift_f2_pin_release as *const (),
+        pin_cache::sift_f2_pin_uncache as *const (),
     ]);

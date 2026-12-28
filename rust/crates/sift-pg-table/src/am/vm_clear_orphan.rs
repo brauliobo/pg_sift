@@ -239,7 +239,7 @@ pub unsafe fn sift_tbl_vm_clear_ranges(
                 Some(vmc_clear_page_cb),
                 ctx,
             );
-            vmc_clear_ranges_end(ctx);
+            vmc_clear_ranges_end(ctx.cast());
             Ok(())
         });
     }

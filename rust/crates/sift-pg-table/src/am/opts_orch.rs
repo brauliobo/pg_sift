@@ -426,7 +426,7 @@ pub unsafe extern "C" fn sift_tbl_opt_stored_rs(
     relid: u32,
     name: *const c_char,
     effective: bool,
-) -> *mut c_void {
+) -> *mut sift_abi::handles::Varlena {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             let mut io = COptsOp {
@@ -449,5 +449,6 @@ pub unsafe extern "C" fn sift_tbl_opt_stored_rs(
             }
             Ok(io.p0)
         })
+        .cast()
     }
 }

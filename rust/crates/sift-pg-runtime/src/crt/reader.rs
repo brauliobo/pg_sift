@@ -14,6 +14,7 @@ pub(crate) use crate::crt::host::io_stream::{
 use crate::f1::scan::check_status;
 use core::ffi::c_void;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_abi::handles::BufferAccessStrategyData;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub const SIFT_PREFETCH_MAX_BLKS: usize = 512;
 const SR_SLOW_US: u64 = 25;
@@ -76,7 +77,7 @@ pub unsafe fn sift_rs_r3_sr_init(
         sr.nextents = nextents;
         sr.gen_id = gen_id;
         sr.buf = 0; // InvalidBuffer
-        sr.bas = bas;
+        sr.bas = bas.cast();
         sr.blkno = INVALID_BLOCK_NUMBER;
         sr.miss_page = -9;
         sr.pagestart = pagestart;
@@ -259,13 +260,13 @@ pub unsafe fn sift_rs_r3_sr_get(
     sr_ptr: *mut CStreamReader,
     off: u64,
     mut len: usize,
-    scratch: *mut c_void,
+    scratch: *mut sift_abi::HostMemCtx,
     out_ptr: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if len == 0 {
-            *out_ptr = scratch;
+            *out_ptr = scratch.cast();
             return SiftStatus::Ok;
         }
         sift_progress_requests(1);
@@ -284,7 +285,7 @@ pub unsafe fn sift_rs_r3_sr_get(
         if in_off + len <= SIFT_PAGE_PAYLOAD {
             match sr_bytes(sr, lpage, in_off, len, &mut *err) {
                 Ok(p) => {
-                    *out_ptr = p.cast::<c_void>();
+                    *out_ptr = p.cast();
                     return SiftStatus::Ok;
                 }
                 Err(st) => return st,
@@ -306,7 +307,7 @@ pub unsafe fn sift_rs_r3_sr_get(
             ));
             sr.miss_page = i64::from(last) - 1;
             sr.ra = 0;
-            *out_ptr = scratch;
+            *out_ptr = scratch.cast();
             return SiftStatus::Ok;
         }
         while len > 0 {
@@ -319,7 +320,7 @@ pub unsafe fn sift_rs_r3_sr_get(
             st_try!(sift_r3_host_check_interrupts(err));
             len -= n;
         }
-        *out_ptr = scratch;
+        *out_ptr = scratch.cast();
         SiftStatus::Ok
     }
 }
@@ -393,8 +394,11 @@ pub unsafe extern "C" fn sift_sr_release(sr_ptr: *mut CStreamReader) {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sr_set_strategy(sr: *mut CStreamReader, bas: *mut c_void) {
-    unsafe { (*sr).bas = bas };
+pub unsafe extern "C" fn sift_sr_set_strategy(
+    sr: *mut CStreamReader,
+    bas: *mut BufferAccessStrategyData,
+) {
+    unsafe { (*sr).bas = bas.cast() };
 }
 pub unsafe fn sift_rs_r3_sr_read_ranges(
     sr: *const CStreamReader,

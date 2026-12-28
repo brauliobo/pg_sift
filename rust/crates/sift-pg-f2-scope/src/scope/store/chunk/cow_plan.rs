@@ -366,13 +366,13 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write_from(
             sift_pg_base::guard::call_host(|__err| {
                 sift_f2b_hook_cow_flush_batch(
                     crate::scope::store::cow::rt::SiftF2bHookCowFlushBatchArgs {
-                        rel: rel,
-                        build: build,
-                        packed: packed,
-                        src_dir: src_dir,
+                        rel,
+                        build,
+                        packed,
+                        src_dir,
                         parts_cache: parts_cache.as_mut_ptr(),
-                        dir: dir,
-                        tag: tag,
+                        dir,
+                        tag,
                         idxs: idxs.as_ptr(),
                         nb: idxs.len() as u32,
                         len: blen,
@@ -393,7 +393,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write(
 }
 pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
     rel: *mut HostRel,
-    root: *const c_void,
+    root: *const sift_abi::HostPlannerInfo,
     need_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -414,7 +414,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
 }
 pub(crate) unsafe fn sift_rs_f2b_cow_dead_bytes(
     rel: *mut HostRel,
-    root: *const c_void,
+    root: *const sift_abi::HostPlannerInfo,
     dead_out: *mut u64,
     total_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -437,7 +437,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_dead_bytes(
 pub(crate) unsafe fn sift_rs_f2b_cow_repack(
     rel: *mut HostRel,
     build: *mut sift_abi::HostBuildGuard,
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     publication_cost: u64,
     started: u64,
     done_out: &mut bool,

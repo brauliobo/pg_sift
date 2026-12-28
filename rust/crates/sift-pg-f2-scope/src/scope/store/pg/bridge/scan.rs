@@ -205,7 +205,7 @@ pub(crate) unsafe fn sift_pg_scan_sibling_preagg_open(
         host_try_copy(err, || {
             *out = crate::scope::store::sibling_preagg_rt::sift_f2s_sibling_preagg_open(
                 heap,
-                rel.cast(),
+                rel,
                 store.cast(),
                 cfg.cast(),
                 excl_leaf,
@@ -268,7 +268,7 @@ pub(crate) unsafe fn sift_pg_w4_build_seed_strs(
     }
 }
 pub(crate) struct SiftPgBridgeCoverageArgs<'a0, 'a1, 'a2> {
-    pub(crate) base: *mut c_void,
+    pub(crate) base: *mut sift_abi::HostRel,
     pub(crate) ret: *const u64,
     pub(crate) nret: u32,
     pub(crate) live: *const CGenMap,
@@ -581,7 +581,7 @@ pub(crate) struct SiftPgV3BuildOneArgs<'a0> {
     pub(crate) heap: *mut HostRel,
     pub(crate) rel: *mut HostRel,
     pub(crate) store: *mut sift_pg_table::types::CSiftF2Store,
-    pub(crate) base: *const c_void,
+    pub(crate) base: *const u8,
     pub(crate) mr: *const c_void,
     pub(crate) snap: *mut sift_abi::HostSnap,
     pub(crate) out: *mut CSiftManifestScopeRef,
@@ -633,7 +633,7 @@ pub(crate) struct SiftPgV3SpecForFlipArgs<'a0> {
     pub(crate) old: *const c_void,
     pub(crate) snap: *mut sift_abi::HostSnap,
     pub(crate) gen_id: u64,
-    pub(crate) spec: *mut c_void,
+    pub(crate) spec: *mut sift_abi::handles::SiftAggSpec,
     pub(crate) err: &'a0 mut SiftErrBuf,
 }
 pub(crate) unsafe fn sift_pg_v3_spec_for_flip(

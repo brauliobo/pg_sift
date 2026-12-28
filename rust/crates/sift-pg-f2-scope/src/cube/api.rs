@@ -3,6 +3,7 @@ use crate::cube::route_api::{rs_out, rs_void};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::handles::SiftScopeMergeJob;
 pub unsafe extern "C" fn sift_dayblock_pack_month(
     key_ord: u32,
     month_id: i32,
@@ -126,9 +127,14 @@ pub unsafe extern "C" fn sift_l1_days_read(
         })
     }
 }
-pub unsafe extern "C" fn sift_l1_days_write(days: *const SiftScopeDayTableC, out: *mut c_void) {
+pub unsafe extern "C" fn sift_l1_days_write(
+    days: *const SiftScopeDayTableC,
+    out: *mut sift_abi::ffi::CStringInfoData,
+) {
     unsafe {
-        rs_void(|eb| crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_days_write(days, out, eb))
+        rs_void(|eb| {
+            crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_days_write(days, out.cast(), eb)
+        })
     };
 }
 pub unsafe extern "C" fn sift_l1_excl_read(
@@ -150,11 +156,17 @@ pub unsafe extern "C" fn sift_l1_excl_write(
     all: *const SiftScopeCubeAccC,
     months: *const SiftScopeMonthTableC,
     days: *const SiftScopeDayTableC,
-    out: *mut c_void,
+    out: *mut sift_abi::ffi::CStringInfoData,
 ) {
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_excl_write(all, months, days, out, eb)
+            crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_excl_write(
+                all,
+                months,
+                days,
+                out.cast(),
+                eb,
+            )
         })
     };
 }
@@ -242,14 +254,18 @@ pub unsafe extern "C" fn sift_mpost_lookup_parts(
     }
 }
 pub unsafe extern "C" fn sift_mpost_merge_sources(
-    job: *const c_void,
+    job: *const SiftScopeMergeJob,
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
 ) -> bool {
     unsafe {
         rs_out(false, |o, eb| {
             crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_merge_sources(
-                job, out_pool, out_sec, o, eb,
+                job.cast(),
+                out_pool,
+                out_sec,
+                o,
+                eb,
             )
         })
     }

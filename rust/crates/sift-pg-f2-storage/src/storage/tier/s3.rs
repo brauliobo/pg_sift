@@ -499,7 +499,7 @@ pub(crate) fn s3_get_impl(
     key: &str,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
     if len == 0 {
@@ -541,7 +541,7 @@ pub(crate) fn s3_get_impl(
 pub(crate) unsafe fn sift_rs_s3_put(
     be: *mut CTierBackend,
     key: *const c_char,
-    src: *const c_void,
+    src: *const u8,
     sha256_hex: *const c_char,
     info: *mut CTierObjInfo,
     tier_err: *mut SiftTierErrC,
@@ -559,7 +559,10 @@ pub(crate) unsafe fn sift_rs_s3_put(
             ));
             return Ok(());
         }
-        let (slen, max_put) = (sift_r3_tier_src_len(src), sift_r3_tier_single_put_max());
+        let (slen, max_put) = (
+            sift_r3_tier_src_len(src.cast()),
+            sift_r3_tier_single_put_max(),
+        );
         if slen > max_put {
             rc_out.write(write_tier_err(
                 tier_err,
@@ -569,7 +572,7 @@ pub(crate) unsafe fn sift_rs_s3_put(
             return Ok(());
         }
         let mut r = CCurlReq {
-            upload: src,
+            upload: src.cast(),
             ..CCurlReq::default()
         };
         let mut rc = s3_request(
@@ -658,7 +661,7 @@ pub(crate) unsafe fn sift_rs_s3_get(
     key: *const c_char,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {

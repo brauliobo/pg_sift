@@ -1,4 +1,4 @@
-pub unsafe fn sift_sip_insert_hash(sip: *mut core::ffi::c_void, hash: u64) {
+pub unsafe fn sift_sip_insert_hash(sip: *mut sift_abi::PgNode, hash: u64) {
     unsafe { sift_pg_agg_exec::sip::sift_sip_insert_hash(sip.cast(), hash) }
 }
 pub use sift_pg_agg_exec::sip_pg::{

@@ -193,7 +193,7 @@ pub struct CPdlListLookupResolved {
     pub group: c_int,
     pub raw: [c_int; 2],
     pub bypass: c_int,
-    pub qual: *mut c_void,
+    pub qual: *mut sift_abi::PgList,
     pub where_columns: *mut c_void,
     pub where_value_atts: *mut sift_abi::PgBitmapset,
     pub where_str: *const c_char,

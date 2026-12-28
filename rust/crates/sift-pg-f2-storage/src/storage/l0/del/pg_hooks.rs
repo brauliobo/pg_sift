@@ -15,8 +15,8 @@ use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::build::du::{
-    SiftF2DuReq, du_fast, du_op, du_op_res, mf_find_entry_inner, mf_part_tail_read_res,
-    part_change_lock_res, part_change_unlock, res_to_status, unit_to_status,
+    DeleteMetadata, WriteDeletes, mf_find_entry_inner, mf_part_tail_read_res, part_change_lock_res,
+    part_change_unlock, res_to_status, unit_to_status,
 };
 use crate::f2::storage::col_delta::srv_scan::cdi_remap_load_inner;
 use crate::f2::storage::common::{err_from_buf, scope_alloc};
@@ -24,9 +24,11 @@ use crate::f2::storage::compact::runner::vac::maint_api::{
     sift_maint_here_available, sift_maint_step_active,
 };
 use crate::f2::storage::l0::del::bulk_orch::api::CDelCommitEdit;
+use crate::f2::storage::l0::del::pend::CMetaNew;
 use crate::f2::storage::l0::del::pg::{
-    MAX_GENERIC_XLOG_PAGES, SIFT_BUDGET_MAINT_MEM, WALK_MAX, WriteChainPagesInnerArgs, pd_hdr,
-    pend_del_append_inner, write_chain_pages_inner,
+    MAX_GENERIC_XLOG_PAGES, SIFT_BUDGET_MAINT_MEM, WALK_MAX, WriteChainPagesInnerArgs,
+    WriteNewPagesInnerArgs, meta_new_inner, meta_new_release_inner, pd_hdr, pend_del_append_inner,
+    pend_del_can_place_inner, write_chain_pages_inner, write_new_pages_inner,
 };
 use crate::f2::storage::l0::del::{
     CPartTailViewBuf, CPartitionEntryBuf, CXlPdAppend, SIFT_PEND_DEL_CAP, SIFT_PEND_DEL_SETTLED,
@@ -36,18 +38,17 @@ use crate::host::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::handles::XLogReaderState;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 /* ---- Direct C-ABI export replacing `sift_pd_xlog_redo` ---- */
-pub unsafe extern "C" fn sift_pd_xlog_redo(r_ptr: *mut c_void) {
+pub unsafe extern "C" fn sift_pd_xlog_redo(r_ptr: *mut XLogReaderState) {
     unsafe {
-        pg_global::call(|eb| {
-            let res = pd_xlog_redo_inner(r_ptr);
+        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
+            let res = pd_xlog_redo_inner(r_ptr.cast());
             unit_to_status(res, eb)
         });
     }
@@ -56,35 +57,38 @@ fn pd_xlog_damage(msg: &str) -> Result<(), SiftError> {
     let mut cbuf = Vec::with_capacity(msg.len() + 1);
     cbuf.extend_from_slice(msg.as_bytes());
     cbuf.push(0);
-    let mut r = SiftF2DuReq::default()
-        .with_i32s([9])
-        .p(0, cbuf.as_ptr().cast_mut());
-    du_op_res(2, &mut r)
+    let mut r =
+        sift_pg_base::req!(WriteDeletes; kind: 9, relation: (cbuf.as_ptr().cast_mut()).cast());
+    unsafe { r.pending_result() }
 }
 unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
     unsafe {
-        let mut info = SiftF2DuReq::default().with_i32s([4]).p(0, r_ptr);
-        du_fast(8, &mut info);
-        let data = info.p[1].cast::<u8>();
-        let len = info.u32s[0] as usize;
+        let mut info = sift_pg_base::req!(DeleteMetadata; kind: 4, relation: r_ptr.cast());
+        {
+            info.inspect(8)
+        };
+        let data = info.state.cast::<u8>();
+        let len = info.oid as usize;
         if len < size_of::<CXlPdAppend>() {
             return pd_xlog_damage(&format!("sift pend_del append record of {len} bytes"));
         }
         let recs = data.cast::<CXlPdAppend>();
-        let first_is_new = (*recs).is_new;
+        let first_is_new = { (*recs).is_new };
         let npages = if first_is_new > 1 { first_is_new } else { 1 } as usize;
         if npages > MAX_GENERIC_XLOG_PAGES {
             return pd_xlog_damage(&format!("sift pend_del append batch of {npages} pages"));
         }
         let hdr_bytes = npages * size_of::<CXlPdAppend>();
         if len < hdr_bytes {
-            return pd_xlog_damage(&format!(
-                "sift pend_del append batch short ({len} < {hdr_bytes})"
-            ));
+            return {
+                pd_xlog_damage(&format!(
+                    "sift pend_del append batch short ({len} < {hdr_bytes})"
+                ))
+            };
         }
-        let mut total_held = 0usize;
+        let mut total_held: usize = 0;
         for i in 0..npages {
-            let held = (*recs.add(i)).held as usize;
+            let held = { (*recs.add(i)).held } as usize;
             if held > SIFT_PEND_DEL_CAP {
                 return pd_xlog_damage(&format!("sift pend_del append held {held} exceeds cap"));
             }
@@ -97,38 +101,72 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
             hdr_bytes
         };
         if len != expect_len {
-            return pd_xlog_damage(&format!(
-                "sift pend_del append record length {len} mismatches held {total_held}"
-            ));
+            return {
+                pd_xlog_damage(&format!(
+                    "sift pend_del append record length {len} mismatches held {total_held}"
+                ))
+            };
         }
-        let mut enc = data.add(hdr_bytes).cast::<CPendDelRec>();
+        let mut enc = { data.add(hdr_bytes).cast::<CPendDelRec>() };
         for i in 0..npages {
-            let rec = recs.add(i);
-            let mut br = SiftF2DuReq::default()
-                .with_i32s([8, i32::from(legacy)])
-                .with_u32s([i as u32])
-                .ptrs((r_ptr, rec, enc));
-            du_op_res(2, &mut br)?;
+            let rec = { recs.add(i) };
+            let mut br = sift_pg_base::req!(WriteDeletes; kind: 8, mode: i32::from(legacy), oid: i as u32, relation: r_ptr.cast(), snapshot: rec.cast(), page: enc.cast());
+            {
+                br.pending_result()?
+            };
             enc = enc.add((*rec).held as usize);
         }
         Ok(())
     }
 }
 /* ---- Hook replacements matching `del_ops_ffi/{mod,pend,bulk_orch,slab_flush}` ---- */
+pub unsafe fn sift_r3_del_write_new_pages_try(
+    rel: *mut HostRel,
+    part_id: u32,
+    head: *mut u32,
+    pages: *mut c_int,
+    count_pages: bool,
+    flags: u16,
+    recs: *const CPendDelRec,
+    n: c_int,
+    guard: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let mut h = { *head };
+        let res = {
+            write_new_pages_inner(WriteNewPagesInnerArgs {
+                rel,
+                part_id,
+                head: &mut h,
+                pages,
+                count_pages,
+                flags,
+                recs,
+                n,
+                guard,
+            })
+        };
+        {
+            *head = h
+        };
+        unit_to_status(res, err)
+    }
+}
 pub fn sift_r3_del_rel_index_invalid(rel: *mut HostRel) -> bool {
-    let mut r = SiftF2DuReq::default().with_i32s([0]).p(0, rel);
-    du_fast(1, &mut r);
-    r.i32s[1] != 0
+    let mut r = sift_pg_base::req!(DeleteMetadata; relation: rel.cast());
+    unsafe { r.inspect(1) };
+    r.mode != 0
 }
-pub fn sift_r3_del_xid_in_progress(xid: u32) -> bool {
-    let mut r = SiftF2DuReq::default().with_i32s([1]).with_u32s([xid]);
-    du_fast(1, &mut r);
-    r.i32s[1] != 0
+pub unsafe fn sift_r3_del_xid_in_progress(xid: u32) -> bool {
+    let mut r = sift_pg_base::req!(DeleteMetadata; kind: 1, oid: xid);
+    unsafe { r.inspect(1) };
+    r.mode != 0
 }
-pub fn sift_r3_del_global_vis_removable_fxid(fxid: u64) -> bool {
-    let mut r = SiftF2DuReq::default().with_i32s([2]).with_u64s([fxid]);
-    du_fast(1, &mut r);
-    r.i32s[1] != 0
+pub unsafe fn sift_r3_del_global_vis_removable_fxid(fxid: u64) -> bool {
+    let mut r = sift_pg_base::req!(DeleteMetadata; kind: 2, value: fxid);
+    unsafe { r.inspect(1) };
+    r.mode != 0
 }
 pub unsafe fn sift_r3_del_manifest_find_entry_try(
     rel: *mut HostRel,
@@ -151,17 +189,19 @@ pub unsafe fn sift_r3_del_manifest_find_key_try(
     rel: *mut HostRel,
     key_lo: *const u8,
     out: *mut CPartitionEntryBuf,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let key = if key_lo.is_null() {
             None
         } else {
-            Some(&*key_lo.cast::<[u8; 40]>())
+            Some({ &*key_lo.cast::<[u8; 40]>() })
         };
-        let (v, st) = res_to_status(find_key_ver_inner(rel, key, false), err);
+        let (v, st) = { res_to_status(find_key_ver_inner(rel, key, false), err) };
         if let Some((_ver, ent)) = v {
-            ptr::copy_nonoverlapping((&raw const ent).cast::<u8>(), (*out).0.as_mut_ptr(), 192);
+            {
+                ptr::copy_nonoverlapping((&raw const ent).cast::<u8>(), (*out).0.as_mut_ptr(), 192);
+            }
         }
         st
     }
@@ -170,7 +210,7 @@ pub unsafe fn sift_r3_del_part_tail_read_try(
     rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
     tv: *mut CPartTailViewBuf,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         unit_to_status(
@@ -184,13 +224,10 @@ pub unsafe fn sift_r3_del_pd_read_page_try(
     blk: u32,
     part_id: u32,
     out_page: *mut u8,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2DuReq::default()
-        .with_i32s([1])
-        .ptrs((rel, out_page))
-        .with_u32s([blk, part_id]);
-    unsafe { du_op(2, &mut r, err) }
+    let mut r = sift_pg_base::req!(WriteDeletes; kind: 1, relation: rel.cast(), snapshot: out_page.cast(), oid: blk, block: part_id);
+    unsafe { r.pending(err) }
 }
 pub fn sift_r3_del_maint_here_available() -> bool {
     sift_maint_here_available()
@@ -202,40 +239,36 @@ pub unsafe fn sift_r3_del_maint_request_fold_try(
     wake: bool,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut r = SiftF2DuReq::default().with_i32s([10]);
-    r.i32s[2] = i32::from(wake);
-    r.p[0] = rel.cast();
-    r.p[1] = key_lo.cast_mut().cast();
-    r.u64s[0] = part_id;
-    crate::storage::build::du::du_op_res(2, &mut r)?;
-    *out = r.i32s[1] != 0;
+    let mut r = sift_pg_base::req!(WriteDeletes; kind: 10);
+    r.result_code = i32::from(wake);
+    r.relation = rel.cast();
+    r.snapshot = key_lo.cast_mut().cast();
+    r.value = part_id;
+    unsafe { r.pending_result() }?;
+    *out = r.mode != 0;
     Ok(())
 }
 pub unsafe fn sift_r3_del_maint_note_parts_try(
     rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
 ) -> Result<(), SiftError> {
-    let mut r = SiftF2DuReq::default()
-        .with_i32s([11])
-        .ptrs((rel, e.cast_mut()));
-    crate::storage::build::du::du_op_res(2, &mut r)
+    let mut r = sift_pg_base::req!(WriteDeletes; kind: 11, relation: rel.cast(), snapshot: e.cast_mut().cast());
+    unsafe { r.pending_result() }
 }
 pub unsafe fn sift_r3_del_note_flushes_try(
     rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2DuReq::default()
-        .with_i32s([12])
-        .ptrs((rel, e.cast_mut()));
-    unsafe { du_op(2, &mut r, err) }
+    let mut r = sift_pg_base::req!(WriteDeletes; kind: 12, relation: rel.cast(), snapshot: e.cast_mut().cast());
+    unsafe { r.pending(err) }
 }
-pub fn sift_r3_del_grace_visit() {
-    let mut r = SiftF2DuReq::default().with_i32s([4]);
-    du_fast(2, &mut r);
+pub unsafe fn sift_r3_del_grace_visit() {
+    let mut r = sift_pg_base::req!(DeleteMetadata; kind: 4);
+    unsafe { r.inspect(2) };
 }
 #[derive(Debug)]
-pub struct SiftR3DelPdAppendTryArgs<'a0, 'a1> {
+pub struct SiftR3DelPdAppendTryArgs<'a0> {
     pub rel: *mut HostRel,
     pub part_id: u64,
     pub key_lo: *const u8,
@@ -243,7 +276,7 @@ pub struct SiftR3DelPdAppendTryArgs<'a0, 'a1> {
     pub n: c_int,
     pub waiting: u16,
     pub out_pages: &'a0 mut c_int,
-    pub err: &'a1 mut SiftErrBuf,
+    pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_r3_del_pd_append_try(
     SiftR3DelPdAppendTryArgs {
@@ -255,7 +288,7 @@ pub unsafe fn sift_r3_del_pd_append_try(
         waiting,
         out_pages,
         err,
-    }: SiftR3DelPdAppendTryArgs<'_, '_>,
+    }: SiftR3DelPdAppendTryArgs<'_>,
 ) -> SiftStatus {
     let (v, st) = unsafe {
         res_to_status(
@@ -268,37 +301,69 @@ pub unsafe fn sift_r3_del_pd_append_try(
     }
     st
 }
-pub fn sift_r3_del_gate_finish_try() -> Result<(), SiftError> {
-    let mut r = SiftF2DuReq::default().with_i32s([16, 2]);
-    crate::storage::build::du::du_op_res(1, &mut r)
+pub unsafe fn sift_r3_del_gate_finish_try() -> Result<(), SiftError> {
+    let mut r = sift_pg_base::req!(WriteDeletes; kind: 16, mode: 2);
+    unsafe { r.delete_result() }
 }
-pub fn sift_r3_pend_count_read() {
-    let mut r = SiftF2DuReq::default().with_i32s([1]);
-    du_fast(3, &mut r);
+pub unsafe fn sift_r3_pend_count_read() {
+    let mut r = sift_pg_base::req!(DeleteMetadata; kind: 1);
+    unsafe { r.inspect(3) };
 }
-pub fn sift_r3_pend_global_vis_removable_xid(xid: u32) -> bool {
-    let mut r = SiftF2DuReq::default().with_i32s([3]).with_u32s([xid]);
-    du_fast(1, &mut r);
-    r.i32s[1] != 0
+pub unsafe fn sift_r3_pend_global_vis_removable_xid(xid: u32) -> bool {
+    let mut r = sift_pg_base::req!(DeleteMetadata; kind: 3, oid: xid);
+    unsafe { r.inspect(1) };
+    r.mode != 0
 }
-pub fn sift_r3_pend_wal_conflict_try(rel: *mut HostRel, fxid: u64) -> Result<(), SiftError> {
-    let mut r = SiftF2DuReq::default()
-        .with_i32s([7])
-        .p(0, rel)
-        .with_u32s([INVALID_BLOCK_NUMBER])
-        .with_u64s([fxid]);
-    crate::storage::build::du::du_op_res(1, &mut r)
+pub unsafe fn sift_r3_pend_wal_conflict_try(rel: *mut HostRel, fxid: u64) -> Result<(), SiftError> {
+    let mut r = sift_pg_base::req!(WriteDeletes; kind: 7, relation: rel.cast(), oid: INVALID_BLOCK_NUMBER, value: fxid);
+    unsafe { r.delete_result() }
 }
-pub fn sift_r3_pend_clear_prev_try(
+pub unsafe fn sift_r3_pend_clear_prev_try(
     rel: *mut HostRel,
     part_id: u32,
     blk: u32,
 ) -> Result<(), SiftError> {
-    let mut r = SiftF2DuReq::default()
-        .with_i32s([3])
-        .p(0, rel)
-        .with_u32s([blk, part_id]);
-    crate::storage::build::du::du_op_res(2, &mut r)
+    let mut r =
+        sift_pg_base::req!(WriteDeletes; kind: 3, relation: rel.cast(), oid: blk, block: part_id);
+    unsafe { r.pending_result() }
+}
+pub unsafe fn sift_r3_pend_meta_new_try(
+    rel: *mut HostRel,
+    guard: *mut c_void,
+    out: *mut CMetaNew,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let (v, st) = res_to_status(meta_new_inner(rel, guard), err);
+        if let Some(m) = v {
+            *out = m;
+        }
+        st
+    }
+}
+pub unsafe fn sift_r3_pend_meta_release_try(
+    rel: *mut HostRel,
+    blk: u32,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { unit_to_status(meta_new_release_inner(rel, blk), err) }
+}
+pub unsafe fn sift_r3_pend_can_place_try(
+    rel: *mut HostRel,
+    e: *const CPartitionEntryBuf,
+    tv: *const CPartTailViewBuf,
+    recs: *const CPendDelRec,
+    n: c_int,
+    out: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let (v, st) = res_to_status(pend_del_can_place_inner(rel, e, tv, recs, n), err);
+        if let Some(ok) = v {
+            *out = ok;
+        }
+        st
+    }
 }
 pub unsafe fn sift_r3_pend_release_until_quiet(
     rel: *mut HostRel,
@@ -308,7 +373,8 @@ pub unsafe fn sift_r3_pend_release_until_quiet(
 ) {
     unsafe {
         let mut blks: Vec<u32> = Vec::new();
-        let (mut blk, mut steps) = (head, 0u32);
+        let mut blk = head;
+        let mut steps: u32 = 0;
         let mut page = [0u8; BLCKSZ];
         let mut eb = SiftErrBuf::default();
         let mut orphan = false;
@@ -318,25 +384,29 @@ pub unsafe fn sift_r3_pend_release_until_quiet(
                 orphan = true;
                 break;
             }
-            let st =
-                sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, page.as_mut_ptr(), &mut eb);
+            let st = {
+                sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, page.as_mut_ptr(), &mut eb)
+            };
             if st != SiftStatus::Ok {
                 orphan = true;
                 break;
             }
-            let next = pd_hdr(page.as_ptr()).next_or_prev_blk;
+            let next = { pd_hdr(page.as_ptr()).next_or_prev_blk };
             blks.push(blk);
             blk = next;
         }
         if !blks.is_empty() || orphan {
-            let mut r = SiftF2DuReq::default()
-                .with_i32s([
-                    5,
-                    if orphan { 0 } else { blks.len() as i32 },
-                    i32::from(orphan),
-                ])
-                .ptrs((rel, blks.as_ptr().cast_mut()));
-            du_fast(4, &mut r);
+            let mut r = DeleteMetadata {
+                kind: 5,
+                mode: if orphan { 0 } else { blks.len() as i32 },
+                result_code: i32::from(orphan),
+                relation: rel.cast(),
+                state: (blks.as_ptr().cast_mut()).cast(),
+                ..Default::default()
+            };
+            {
+                r.inspect(4)
+            };
         }
     }
 }
@@ -350,22 +420,26 @@ pub(crate) unsafe fn sift_r3_del_mem_begin_try(
     unsafe {
         let res = (|| -> Result<(*mut c_void, *mut sift_abi::HostMemCtx), SiftError> {
             let m = scope_alloc(size_of::<CMemTracker>(), true)?.cast::<CMemTracker>();
-            let st = host_result!(sift_rs_r3_mem_init(
-                m,
-                name,
-                sift_r3_mcxt_current(),
-                true,
-                SIFT_BUDGET_MAINT_MEM,
-                1,
-                1
-            ));
+            let st = {
+                host_result!(sift_rs_r3_mem_init(
+                    m,
+                    name,
+                    sift_r3_mcxt_current(),
+                    true,
+                    SIFT_BUDGET_MAINT_MEM,
+                    1,
+                    1
+                ))
+            };
             if let Err(e) = st {
-                sift_host_free(m);
+                {
+                    sift_host_free(m)
+                };
                 return Err(e);
             }
-            Ok((m.cast(), (*m).root_cx))
+            Ok((m.cast(), { (*m).root_cx }))
         })();
-        let (v, st) = res_to_status(res, err);
+        let (v, st) = { res_to_status(res, err) };
         if let Some((m, cx)) = v {
             *mem_out = m;
             *root_cx_out = cx;
@@ -373,12 +447,12 @@ pub(crate) unsafe fn sift_r3_del_mem_begin_try(
         st
     }
 }
-pub(crate) unsafe fn sift_r3_del_mem_used(mem: *mut c_void) {
+pub(crate) unsafe fn sift_r3_del_mem_used(mem: *mut u8) {
     unsafe {
         let _ = sift_mem_used(mem.cast());
     }
 }
-pub(crate) unsafe fn sift_r3_del_mem_end(mem: *mut c_void) {
+pub(crate) unsafe fn sift_r3_del_mem_end(mem: *mut u8) {
     unsafe {
         sift_mem_end(mem.cast());
         sift_host_free(mem);
@@ -467,7 +541,7 @@ pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
     unsafe {
         *ok_out = false;
         let res = (|| -> Result<(), SiftError> {
-            let mut read = <CSiftStructRead as FromZeros>::new_zeroed();
+            let mut read = core::mem::zeroed::<CSiftStructRead>();
             struct_read_push_inner(rel, &mut read, false)?;
             struct EndGuard(*mut CSiftStructRead);
             impl Drop for EndGuard {
@@ -517,30 +591,32 @@ pub(crate) unsafe fn sift_r3_del_cdi_remap_load_try(
 pub(crate) unsafe fn sift_r3_del_cdi_remap_free(rm: *mut CSiftCdRemapMap) {
     unsafe { sift_cd_remap_free(rm) };
 }
-pub(crate) fn sift_r3_del_rel_is_index_appends(
+pub(crate) unsafe fn sift_r3_del_rel_is_index_appends(
     rel: *mut HostRel,
     part_id: u64,
     is_idx_out: &mut bool,
     appends_out: &mut u64,
 ) {
-    let mut r = SiftF2DuReq::default().with_i32s([6]).p(0, rel);
-    du_fast(1, &mut r);
-    let is_idx = r.i32s[1] != 0;
+    let mut r = sift_pg_base::req!(DeleteMetadata; kind: 6, relation: rel.cast());
+    unsafe { r.inspect(1) };
+    let is_idx = r.mode != 0;
     *is_idx_out = is_idx;
     if is_idx {
-        let mut ar = SiftF2DuReq::default()
-            .with_i32s([4])
-            .p(0, rel)
-            .with_u64s([part_id]);
-        du_fast(4, &mut ar);
-        *appends_out = ar.u64s[0];
+        let mut ar =
+            sift_pg_base::req!(DeleteMetadata; kind: 4, relation: rel.cast(), value: part_id);
+        unsafe { ar.inspect(4) };
+        *appends_out = ar.value;
     } else {
         *appends_out = 0;
     }
 }
 pub(crate) fn sift_r3_del_gate_try(which: c_int, err: &mut SiftErrBuf) -> SiftStatus {
-    let mut r = SiftF2DuReq::default().with_i32s([16, if which == 0 { 0 } else { 1 }]);
-    unsafe { du_op(1, &mut r, err) }
+    let mut r = WriteDeletes {
+        kind: 16,
+        mode: if which == 0 { 0 } else { 1 },
+        ..Default::default()
+    };
+    unsafe { r.delete(err) }
 }
 pub(crate) unsafe fn sift_r3_del_derived_req_try(
     rel: *mut HostRel,
@@ -548,10 +624,8 @@ pub(crate) unsafe fn sift_r3_del_derived_req_try(
     marks: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2DuReq::default()
-        .with_i32s([15, i32::from(is_compressed), marks])
-        .p(0, rel);
-    unsafe { du_op(1, &mut r, err) }
+    let mut r = sift_pg_base::req!(WriteDeletes; kind: 15, mode: i32::from(is_compressed), result_code: marks, relation: rel.cast());
+    unsafe { r.delete(err) }
 }
 pub(crate) unsafe fn sift_r3_del_pend_settle_try(
     rel: *mut HostRel,
@@ -686,7 +760,9 @@ pub(crate) unsafe fn sift_r3_del_commit_edit_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (ed_r, mut committed, mut e) = (&*ed, false, CSiftManifestEdit::default());
+        let ed_r = { &*ed };
+        let mut committed = false;
+        let mut e = CSiftManifestEdit::default();
         e.part_id = ed_r.part_id;
         e.key_lo = ed_r.key_lo;
         e.update_parts = ed_r.update_parts.cast();

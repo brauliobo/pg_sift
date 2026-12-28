@@ -3,18 +3,15 @@ use crate::abi::inline::{sift_agg_spec_part_is_table, sift_agg_spec_part_oid};
 use crate::abi::pg_leaves::c_try;
 use crate::abi::spec::{CSiftAggExplainStats, CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::vec::CSiftBatchSel;
-use crate::common::pg_run;
-use crate::common::{pg_list_len, pg_list_nth, pg_run_void};
+use crate::common::{pg_list_len, pg_list_nth, pg_run, pg_run_void};
 use crate::group::summary::{
     sift_agg_group_budget, sift_agg_group_bytes, sift_agg_group_mode, sift_agg_group_spill_parts,
     sift_agg_group_spill_stats,
 };
 use crate::host::{
-    sift_agg_explain_index, sift_agg_explain_parallel_strategy, sift_rs_build_batch_sel_mask,
-};
-use crate::host::{
-    sift_agg_star_cache, sift_agg_star_found_stats, sift_agg_star_key_filters,
-    sift_agg_star_leaf_reads,
+    sift_agg_explain_index, sift_agg_explain_parallel_strategy, sift_agg_star_cache,
+    sift_agg_star_found_stats, sift_agg_star_key_filters, sift_agg_star_leaf_reads,
+    sift_rs_build_batch_sel_mask,
 };
 use crate::pipe::exec::{pipe_new_inner, pipe_run_inner};
 use crate::scan::direct::{
@@ -28,23 +25,15 @@ use crate::topn::rows::{sift_agg_rows_coded_out, sift_agg_rows_simd_pruned};
 use crate::topn::topk_run::sift_agg_topk_run_dropped;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::{Aggref, SiftAggState};
 use sift_abi::{HostRel, PgExplainState, SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{osa_accum_fused_cached, osa_round_cached};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
-unsafe extern "C" {
-    fn sift_osa_sample(
-        arr: bool,
-        frac: f64,
-        n: i32,
-        zeros: i32,
-        lo: f64,
-        hi: f64,
-        out: *mut f64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_osa_accum(out: *mut f64, err: *mut SiftErrBuf) -> SiftStatus;
+sift_pg_base::pg_status! {
+    fn sift_osa_sample(arr: bool, frac: f64, n: i32, zeros: i32, lo: f64, hi: f64, out: *mut f64);
+    fn sift_osa_accum(out: *mut f64);
 }
 pub fn osa_round_pair(array: bool) -> (bool, bool) {
     pg_run((false, false), || {
@@ -72,35 +61,43 @@ use crate::abi::pg_sys::{
 };
 use crate::pg::externs::get_rel_name;
 unsafe extern "C" {
-    fn sift_ordered_eligible(agg: *const c_void) -> bool;
-    fn sift_ordered_hypothetical(agg: *const c_void) -> bool;
+    fn sift_ordered_eligible(agg: *const Aggref) -> bool;
+    fn sift_ordered_hypothetical(agg: *const sift_abi::handles::AggGenAgg) -> bool;
     fn sift_active_simd() -> c_int;
     fn sift_explain_snapshot(
-        node: *mut c_void,
+        node: *mut SiftAggState,
         es: *mut PgExplainState,
         snap: *mut ExplainStateSnap,
     );
     fn sift_explain_member(
         sp: *const CSiftAggSpec,
-        desc: *mut c_void,
+        desc: *mut sift_abi::PgTupleDesc,
         index: c_int,
         name: *mut *const c_char,
-        path: *mut *mut c_void,
+        path: *mut *mut sift_abi::PgList,
         ty: *mut *const c_char,
     );
-    fn sift_explain_string(elem: *const c_void) -> *const c_char;
-    fn sift_explain_attribute(desc: *mut c_void, index: c_int) -> *const c_char;
-    fn sift_explain_sources(node: *mut c_void, es: *mut PgExplainState);
-    fn sift_explain_aggregates(node: *mut c_void, ancestors: *mut c_void, es: *mut PgExplainState);
-    fn sift_explain_group_stats(node: *mut c_void, es: *mut PgExplainState, spills: u64);
-    fn sift_explain_devices(node: *mut c_void, es: *mut PgExplainState, found: *const c_void);
+    fn sift_explain_string(elem: *const sift_abi::handles::String) -> *const c_char;
+    fn sift_explain_attribute(desc: *mut sift_abi::PgTupleDesc, index: c_int) -> *const c_char;
+    fn sift_explain_sources(node: *mut SiftAggState, es: *mut PgExplainState);
+    fn sift_explain_aggregates(
+        node: *mut SiftAggState,
+        ancestors: *mut sift_abi::PgList,
+        es: *mut PgExplainState,
+    );
+    fn sift_explain_group_stats(node: *mut SiftAggState, es: *mut PgExplainState, spills: u64);
+    fn sift_explain_devices(
+        node: *mut SiftAggState,
+        es: *mut PgExplainState,
+        found: *const sift_abi::handles::SiftAggFoundStats,
+    );
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ExplainStateSnap {
     pub spec: *const CSiftAggSpec,
     pub stats: *const CSiftAggScanStats,
-    pub fallback: *mut c_void,
+    pub fallback: *mut sift_abi::handles::PlanState,
     pub par: *mut c_void,
     pub rows: *mut c_void,
     pub topk: *mut c_void,
@@ -110,7 +107,7 @@ pub struct ExplainStateSnap {
     pub exec_budget_total: u64,
     pub exec_budget_peak: u64,
     pub exec_budget_comp_peak: *const u64,
-    pub src0_desc: *mut c_void,
+    pub src0_desc: *mut sift_abi::PgTupleDesc,
     pub src0_spec: *const CSiftAggSpec,
     pub nsources: c_int,
     pub eflags: c_int,
@@ -138,7 +135,7 @@ fn explain_uint(es: *mut PgExplainState, label: &CStr, val: u64) -> Result<(), S
 }
 unsafe fn explain_doc_reads_inner(
     spec: *const CSiftAggSpec,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     es: *mut PgExplainState,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -199,7 +196,8 @@ unsafe fn explain_doc_reads_inner(
                     let plen = pg_list_len(path.cast())?;
                     for pi in 0..plen {
                         let elem = pg_list_nth(path.cast(), pi)?;
-                        let ks = sift_pg_base::guard::cstr_or_empty(sift_explain_string(elem));
+                        let ks =
+                            sift_pg_base::guard::cstr_or_empty(sift_explain_string(elem.cast()));
                         buf.push_str("['");
                         buf.push_str(ks);
                         buf.push_str("']");
@@ -265,15 +263,15 @@ unsafe fn explain_preagg_inner(
     }
 }
 pub unsafe extern "C" fn exec_agg_explain(
-    node: *mut c_void,
-    ancestors: *mut c_void,
+    node: *mut sift_abi::PgCustomScanState,
+    ancestors: *mut sift_abi::PgList,
     es: *mut PgExplainState,
 ) {
     use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
     pg_run_void(|| unsafe {
-        let mut snap = ExplainStateSnap::default();
-        sift_explain_snapshot(node, es, &raw mut snap);
-        let s = snap;
+        let mut snap = core::mem::MaybeUninit::<ExplainStateSnap>::zeroed();
+        sift_explain_snapshot(node.cast(), es, snap.as_mut_ptr());
+        let s = snap.assume_init();
         if !s.fallback.is_null() && (s.analyze || (s.eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0) {
             return explain_text(es, c"Aggregate Source", c"PostgreSQL".as_ptr());
         }
@@ -288,7 +286,7 @@ pub unsafe extern "C" fn exec_agg_explain(
             )
         })?;
         explain_parts_inner(&*s.spec, es)?;
-        c_try(|| sift_explain_sources(node, es))?;
+        c_try(|| sift_explain_sources(node.cast(), es))?;
         if s.analyze && st.global_order_reads > 0 {
             explain_text(es, c"Read Order", c"Global index order".as_ptr())?;
             c_try(|| {
@@ -315,7 +313,7 @@ pub unsafe extern "C" fn exec_agg_explain(
             }
         }
         if !sp.rows {
-            c_try(|| sift_explain_aggregates(node, ancestors, es))?;
+            c_try(|| sift_explain_aggregates(node.cast(), ancestors.cast(), es))?;
             if s.analyze && (!s.topk.is_null() || (!s.par.is_null() && sp.topk > 0)) {
                 let dropped = if s.par_ran {
                     s.par_topk_dropped
@@ -338,16 +336,16 @@ pub unsafe extern "C" fn exec_agg_explain(
         }
         let mut ex: CSiftAggExplainStats = FromZeros::new_zeroed();
         if !s.group.is_null() {
-            ex.group_mode = sift_agg_group_mode(s.group);
-            ex.peak_mem_bytes = sift_agg_group_bytes(s.group);
-            ex.budget_mem_bytes = sift_agg_group_budget(s.group);
-            sift_agg_group_spill_stats(s.group, &mut ex.spill_count, &mut ex.spill_bytes);
-            ex.spill_partitions = sift_agg_group_spill_parts(s.group);
+            ex.group_mode = sift_agg_group_mode(s.group.cast());
+            ex.peak_mem_bytes = sift_agg_group_bytes(s.group.cast());
+            ex.budget_mem_bytes = sift_agg_group_budget(s.group.cast());
+            sift_agg_group_spill_stats(s.group.cast(), &mut ex.spill_count, &mut ex.spill_bytes);
+            ex.spill_partitions = sift_agg_group_spill_parts(s.group.cast());
         }
-        c_try(|| sift_explain_group_stats(node, es, ex.spill_count))?;
+        c_try(|| sift_explain_group_stats(node.cast(), es, ex.spill_count))?;
         explain_preagg_inner(&*s.spec, &*s.stats, es, s.analyze)?;
         if s.nsources > 0 {
-            explain_doc_reads_inner(s.src0_spec, s.src0_desc, es)?;
+            explain_doc_reads_inner(s.src0_spec, s.src0_desc.cast(), es)?;
         }
         if s.star_passes > 1 {
             explain_int(es, c"Lookup Passes", i64::from(s.star_passes))?;
@@ -369,12 +367,12 @@ pub unsafe extern "C" fn exec_agg_explain(
         }
         c_try(|| {
             sift_explain_devices(
-                node,
+                node.cast(),
                 es,
                 if s.star.is_null() {
                     ptr::null()
                 } else {
-                    sift_agg_star_found_stats(s.star)
+                    sift_agg_star_found_stats(s.star).cast()
                 },
             )
         })?;
@@ -477,10 +475,10 @@ pub unsafe fn open_scan_run_inner(
         let mut bq = ptr::null_mut();
         if !(*spec).vqual.is_null() {
             let mut bqa = SiftCoreBArgs {
-                p0: spec.cast_mut().cast::<c_void>(),
+                p0: spec.cast_mut().cast(),
                 p1: inp,
-                p2: open_scan_bq_col as *const () as *mut c_void,
-                p3: (&raw mut *os).cast::<c_void>(),
+                p2: (open_scan_bq_col as *const ()).cast_mut().cast(),
+                p3: (&raw mut *os).cast(),
                 ..SiftCoreBArgs::default()
             };
             open_scan_batch_quals(&mut bqa)?;
@@ -491,11 +489,11 @@ pub unsafe fn open_scan_run_inner(
         for (i, ft) in ftypes.iter_mut().enumerate().take(ncols) {
             *ft = (*cols_ptr.add(i)).r#type;
         }
-        let cur_cx = crate::abi::vec::sift_host_current_mcxt().cast::<c_void>();
+        let cur_cx: *mut u8 = crate::abi::vec::sift_host_current_mcxt().cast();
         let pipe = pipe_new_inner(
-            cur_cx,
+            cur_cx.cast(),
             spec,
-            group,
+            group.cast(),
             ptr::null_mut(),
             os.ncols,
             ftypes.as_ptr(),
@@ -529,7 +527,7 @@ pub unsafe fn open_scan_run_inner(
             loop {
                 let mut na = SiftCoreBArgs {
                     p0: src,
-                    p1: os.vec.as_mut_ptr().cast::<c_void>(),
+                    p1: os.vec.as_mut_ptr().cast(),
                     i0: i64::from(os.ncols),
                     ..SiftCoreBArgs::default()
                 };
@@ -550,7 +548,7 @@ pub unsafe fn open_scan_run_inner(
                 if !bq.is_null() {
                     let mut fa = SiftCoreBArgs {
                         p0: bq,
-                        p1: (&raw mut bs).cast::<c_void>(),
+                        p1: (&raw mut bs).cast(),
                         ..SiftCoreBArgs::default()
                     };
                     open_scan_filter(&mut fa)?;
@@ -570,9 +568,9 @@ pub unsafe fn open_scan_run_inner(
         close_res
     }
 }
-pub unsafe extern "C" fn sift_agg_osa_eligible(a: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_osa_eligible(a: *const Aggref) -> bool {
     unsafe { sift_ordered_eligible(a) }
 }
 pub unsafe extern "C" fn agg_osa_takes(ga: *const c_void, nulls: *const bool) -> bool {
-    unsafe { sift_ordered_hypothetical(ga) || !*nulls }
+    unsafe { sift_ordered_hypothetical(ga.cast()) || !*nulls }
 }

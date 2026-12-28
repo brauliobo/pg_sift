@@ -333,7 +333,7 @@ pub fn run_topn(
             if !has {
                 break;
             }
-            srf_put(rsi, &[i, w.tid + 1], &[false, false], err)?;
+            srf_put(rsi.cast(), &[i, w.tid + 1], &[false, false], err)?;
         }
     }
     if let Ok(mut guard) = LAST_TOPN_STATS.lock() {

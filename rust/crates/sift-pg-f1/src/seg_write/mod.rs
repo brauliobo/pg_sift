@@ -71,15 +71,13 @@ pub(crate) fn eset_add(s: &mut SiftEntSetC, key: i64, code: u64) {
     }
 }
 pub(crate) unsafe fn segw_sw_pad8(sw: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        let pos = sift_sw_tell(sw);
-        let pad = (align8_u64(pos) - pos) as usize;
-        if pad > 0 {
-            let zeros = [0u8; 8];
-            sift_r3_sw_write(sw, zeros.as_ptr().cast(), pad)?;
-        }
-        Ok(())
+    let pos = unsafe { sift_sw_tell(sw.cast()) };
+    let pad = (align8_u64(pos) - pos) as usize;
+    if pad > 0 {
+        let zeros = [0u8; 8];
+        unsafe { sift_r3_sw_write(sw, zeros.as_ptr().cast(), pad) }?;
     }
+    Ok(())
 }
 pub(crate) fn segw_set_rows(w: &ColSegWriter) -> u32 {
     let ncols = unsafe { (*w.schema).ncols }.max(1) as usize;
@@ -361,7 +359,7 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
         }
         segw_add_vers(w, b);
         segw_sw_pad8(w.sw)?;
-        let off = sift_sw_tell(w.sw);
+        let off = sift_sw_tell(w.sw.cast());
         sift_r3_sw_write(w.sw, w.buf.data.byte_add(start).cast(), unit_len)?;
         *w.sbdir.add(w.nsb as usize) = SiftColSBRefC {
             id: b.sb,

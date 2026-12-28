@@ -7,13 +7,12 @@ use crate::shared::CColPred;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::zero::FromZeros;
 pub(crate) struct SiftPgMcGranSpansArgs<'a0, 'a1, 'a2> {
     pub(crate) rel: *mut HostRel,
     pub(crate) part: *mut sift_pg_col::host::types::CSiftPart,
     pub(crate) f: *const c_void,
     pub(crate) keys: *const c_void,
-    pub(crate) plan: *const c_void,
+    pub(crate) plan: *const sift_abi::handles::Plan,
     pub(crate) sp_buf: *mut c_void,
     pub(crate) items_out: &'a0 mut *const [u32; 2],
     pub(crate) n_out: &'a1 mut i32,
@@ -38,9 +37,9 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
             *n_out = crate::host::sift_f2_granule_spans(
                 rel,
                 part,
-                f,
+                f.cast(),
                 keys.cast(),
-                plan,
+                plan.cast(),
                 sp_buf.cast(),
                 mcxt,
             );
@@ -104,19 +103,20 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
                     err,
                 )
             );
-            dc = da_p2;
+            dc = da_p2.cast();
             if !dc.is_null() && da_u1 == 0 {
                 *skip_all_out = true;
                 return SiftStatus::Ok;
             }
         }
         host_try_copy(err, || {
-            let mut ps: crate::shared::CSiftPredSet = FromZeros::new_zeroed();
+            let mut ps: crate::shared::CSiftPredSet = core::mem::zeroed();
             ps.cx = ps_cx;
             let sk = crate::host::sift_skip_open(rel, part);
             *sk_out = sk.cast();
             *q_out =
-                crate::host::sift_skip_query(sk, def, &pr, dc.cast(), (&raw mut ps).cast()).cast();
+                crate::host::sift_skip_query(sk, def.cast(), &pr, dc.cast(), (&raw mut ps).cast())
+                    .cast();
         })
     }
 }
@@ -167,7 +167,7 @@ pub(crate) unsafe fn sift_pg_mc_zone_verdict(
     pr.vals = vals.cast();
     unsafe {
         host_try_copy(err, || {
-            let mut ps: crate::shared::CSiftPredSet = FromZeros::new_zeroed();
+            let mut ps: crate::shared::CSiftPredSet = core::mem::zeroed();
             ps.cx = ps_cx;
             *none_out = matches!(
                 crate::host::sift_f2_zone_verdict(

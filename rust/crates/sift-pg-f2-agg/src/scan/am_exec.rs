@@ -27,7 +27,6 @@ use sift_pg_agg_exec::f2_prefetch::{sift_pf_survivor_spans, sift_pf_window_wante
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_plan::plan::qual::adaptive::sift_afilt_dense;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::consts::SEC_ZONES;
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
@@ -55,7 +54,7 @@ unsafe fn scan_whole_parts(s: *const HostF2Scan) -> bool {
     }
 }
 unsafe fn rescan_replay_impl(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     s: *mut c_void,
     scankey: *const c_void,
     nscankeys: c_int,
@@ -124,7 +123,7 @@ unsafe fn rescan_replay_impl(
             return false;
         }
         {
-            sift_f2_stream_rewind(s);
+            sift_f2_stream_rewind(s.cast());
             let rc = (*state).rescans;
             (*state).rescans = rc + 1;
             (*state).replayed = true;
@@ -133,7 +132,7 @@ unsafe fn rescan_replay_impl(
     }
 }
 pub(crate) unsafe fn scan_amrescan_impl(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     scankey: *const c_void,
     nscankeys: c_int,
     _orderbys: *mut c_void,
@@ -203,8 +202,8 @@ pub(crate) unsafe fn scan_sink_run_impl(
             (*state).sink_arg = arg;
             (*state).sink_leaves = leaves;
             (*state).nsink_leaves = nleaves;
-            sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), true);
-            sift_f2as_pg_scan_prepare_run(scan, s, err);
+            sift_f2as_pg_scan_errctx(scan.cast(), ctx.as_mut_ptr().cast(), true);
+            sift_f2as_pg_scan_prepare_run(scan.cast(), s, err);
         }
         if !err_failed(err) && (*state).recheck_all {
             {
@@ -220,9 +219,9 @@ pub(crate) unsafe fn scan_sink_run_impl(
             }
         }
         if !err_failed(err) {
-            sift_f2as_pg_scan_collect(scan, s, err);
+            sift_f2as_pg_scan_collect(scan.cast(), s, err);
         }
-        sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), false);
+        sift_f2as_pg_scan_errctx(scan.cast(), ctx.as_mut_ptr().cast(), false);
     }
 }
 unsafe fn scan_collected(
@@ -235,32 +234,32 @@ unsafe fn scan_collected(
         let s = (*index_scan).opaque;
         let state = s.cast::<ScanState>();
         let mut ctx = [0u64; 32];
-        sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), true);
+        sift_f2as_pg_scan_errctx(scan.cast(), ctx.as_mut_ptr().cast(), true);
         if (*state).replayed {
             (*state).replayed = false;
             if tbm.is_null() || (*state).ntids == 0 {
-                sift_f2as_pg_scan_count(scan, err);
-                sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), false);
+                sift_f2as_pg_scan_count(scan.cast(), err);
+                sift_f2as_pg_scan_errctx(scan.cast(), ctx.as_mut_ptr().cast(), false);
                 return s;
             }
             (*state).collected = false;
         }
         if !((*state).prepared) {
-            sift_f2as_pg_scan_prepare_run(scan, s, err);
+            sift_f2as_pg_scan_prepare_run(scan.cast(), s, err);
         }
         if !err_failed(err) && !((*state).collected) {
             if !tbm.is_null() {
                 let cx = (*state).cx;
                 let ts = host_alloc_in(cx, F2_TBM_SINK_SIZE, 8, true);
                 ts.cast::<*mut c_void>().write(tbm);
-                (*state).tbm = ts;
+                (*state).tbm = ts.cast();
             }
-            sift_f2as_pg_scan_count(scan, err);
+            sift_f2as_pg_scan_count(scan.cast(), err);
             if !err_failed(err) {
-                sift_f2as_pg_scan_collect(scan, s, err);
+                sift_f2as_pg_scan_collect(scan.cast(), s, err);
             }
         }
-        sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), false);
+        sift_f2as_pg_scan_errctx(scan.cast(), ctx.as_mut_ptr().cast(), false);
         s
     }
 }
@@ -286,7 +285,7 @@ pub(crate) unsafe fn scan_amgettuple_impl(
         return_on_error!(err, false);
         let mut t = 0u64;
         let got = if !(*state).stream.is_null() {
-            sift_f2_stream_next(s, dir, &mut t)
+            sift_f2_stream_next(s.cast(), dir, &mut t)
         } else {
             let sort_ptr = (*state).sort;
             if !sort_ptr.is_null() && dir != 0 {
@@ -299,17 +298,17 @@ pub(crate) unsafe fn scan_amgettuple_impl(
         if err_failed(err) || !got {
             return false;
         }
-        sift_f2as_pg_scan_emit_tid(scan, s, t, &mut *err);
+        sift_f2as_pg_scan_emit_tid(scan.cast(), s, t, &mut *err);
         !err_failed(err)
     }
 }
-pub(crate) unsafe fn scan_amendscan_impl(scan: *mut c_void, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn scan_amendscan_impl(scan: *mut sift_abi::HostIndexScan, err: *mut SiftErrBuf) {
     unsafe {
         let index_scan = scan.cast::<IndexScanPrefix>();
         let s = (*index_scan).opaque;
         let state = s.cast::<ScanState>();
         let dirty = (*state).dirty_rows;
-        let grans = (*state).grans.cast::<c_void>();
+        let grans = (*state).grans.cast::<u8>();
         if dirty > 0 && grans.is_null() {
             sift_f2as_pg_stat_add(5, dirty);
         }
@@ -422,7 +421,7 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
 }
 pub(crate) struct PaBatchLeafZoneImplArgs<'a0> {
     pub(crate) rel: *mut HostRel,
-    pub(crate) part: *const c_void,
+    pub(crate) part: *const sift_abi::handles::SiftPart,
     pub(crate) pp: *const c_void,
     pub(crate) g: u32,
     pub(crate) nrows: u32,
@@ -478,7 +477,7 @@ pub(crate) unsafe fn pa_batch_leaf_zone_impl(
             return false;
         }
         let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * zsz;
-        if !sift_f2e_pg_part_read_sec(rel, part, zs.cast(), off, zsz, zone_out.cast(), err)
+        if !sift_f2e_pg_part_read_sec(rel, part.cast(), zs.cast(), off, zsz, zone_out.cast(), err)
             || err_failed(err)
         {
             return false;
@@ -753,14 +752,14 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                 if nused > 0 || want_tids {
                     let part = (*f2_part_pin).part;
                     let pf = sift_f2as_pg_prefetch_cols(SiftF2asPgPrefetchColsArgs {
-                        rel,
-                        part,
+                        rel: rel,
+                        part: part,
                         dir: gdir,
                         spans: spans.as_ptr(),
-                        ns,
+                        ns: ns,
                         want: if all_used { ptr::null() } else { used.as_ptr() },
-                        want_tids,
-                        err,
+                        want_tids: want_tids,
+                        err: err,
                     });
                     if !err_failed(err) && pf > 0 {
                         sift_f2as_pg_stat_add(4, pf);
@@ -801,7 +800,7 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
         }
         let nsink = (*state).nsink_leaves.max(0) as usize;
         let leaves = (*state).sink_leaves;
-        let mut dicts: Vec<CSiftGranuleDict> = vec![FromZeros::new_zeroed(); nsink.max(1)];
+        let mut dicts: Vec<CSiftGranuleDict> = vec![core::mem::zeroed(); nsink.max(1)];
         for j in 0..nsink {
             if *sink_dict.add(j) {
                 let lf = *leaves.add(j);

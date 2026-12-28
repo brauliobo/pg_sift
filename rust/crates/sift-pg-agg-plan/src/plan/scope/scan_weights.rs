@@ -5,10 +5,10 @@ use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{guc_snapshot, scope_pg_call};
 use crate::plan::scope::scan::{scan_fold_scaled, scan_weigh_rows, weight_lookup_nonbyval};
 use core::ffi::c_void;
-use sift_pg_agg_abi::acc::CAggAcc;
-use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
+use core::mem::MaybeUninit;
+use sift_abi::handles::{SiftAggGroup, SiftVec};
+use sift_pg_agg_abi::acc::{CAggAcc, CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::vector::CSiftBatchSel;
-use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::scan::{
     build_extra_sel, decrement_weights, fmix64, fold_agg_plan, scan_spec_scalable,
     scan_weight_mode, sorted_member_contains,
@@ -133,10 +133,10 @@ pub unsafe fn sift_agg_scope_weight_i64(w: *const CSiftScopeWeights, key: i64) -
 }
 pub unsafe extern "C" fn sift_agg_scope_emit(
     w: *const CSiftScopeWeights,
-    member: *const c_void,
+    member: *const SiftVec,
     bs: *const CSiftBatchSel,
-    keys: *const *mut c_void,
-    args: *const *mut c_void,
+    keys: *const *mut SiftVec,
+    args: *const *mut SiftVec,
     emit: Option<SiftAggBatchFn>,
     arg: *mut c_void,
 ) {
@@ -146,7 +146,7 @@ pub unsafe extern "C" fn sift_agg_scope_emit(
                 return Ok(());
             };
             let mut weight = [0u32; VEC_LEN];
-            let mut active: CSiftBatchSel = FromZeros::new_zeroed();
+            let mut active: CSiftBatchSel = MaybeUninit::zeroed().assume_init();
             let _ = scan_weigh_rows(w, member.cast(), bs, weight.as_mut_ptr(), &mut active)?;
             let n_raw = active.n_raw;
             while active.n_active != 0 {
@@ -154,7 +154,7 @@ pub unsafe extern "C" fn sift_agg_scope_emit(
                 active.all_active = active.n_active == n_raw;
                 let _ = exec::host_operation(
                     exec::HostOperation::Group,
-                    emit_fn as *mut c_void,
+                    emit_fn as *mut sift_abi::PgNode,
                     13,
                     [
                         (arg) as usize as u64,
@@ -171,16 +171,16 @@ pub unsafe extern "C" fn sift_agg_scope_emit(
 }
 pub unsafe extern "C" fn sift_agg_scope_fold(
     w: *const CSiftScopeWeights,
-    member: *const c_void,
-    group: *mut c_void,
+    member: *const SiftVec,
+    group: *mut SiftAggGroup,
     bs: *const CSiftBatchSel,
-    keys: *const *mut c_void,
-    args: *const *mut c_void,
+    keys: *const *mut SiftVec,
+    args: *const *mut SiftVec,
 ) {
     unsafe {
         scope_pg_call((), || {
             let mut weight = [0u32; VEC_LEN];
-            let mut active: CSiftBatchSel = FromZeros::new_zeroed();
+            let mut active: CSiftBatchSel = MaybeUninit::zeroed().assume_init();
             let add_rows = |rows: &CSiftBatchSel| {
                 let inputs = [
                     core::ptr::from_ref(rows).cast::<c_void>(),
@@ -189,7 +189,7 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                 ];
                 exec::host_operation(
                     exec::HostOperation::Group,
-                    group,
+                    group.cast(),
                     5,
                     inputs.map(|input| input as usize as u64),
                 )
@@ -200,9 +200,9 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                 active.all_active = active.n_active == n_raw;
                 add_rows(&active)?;
                 if max_w > 1 {
-                    let gi = exec::host_operation(exec::HostOperation::Group, group, 4, [])?;
-                    let spec_ptr = (gi[0] as usize as *mut c_void).cast::<CSiftAggSpec>();
-                    let takes_cells = !(gi[1] as usize as *mut c_void).is_null();
+                    let gi = exec::host_operation(exec::HostOperation::Group, group.cast(), 4, [])?;
+                    let spec_ptr = (gi[0] as usize as *mut sift_abi::PgNode).cast::<CSiftAggSpec>();
+                    let takes_cells = !(gi[1] as usize as *mut sift_abi::PgNode).is_null();
                     if let Some(sp) = spec_ptr.as_ref() {
                         let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
                         let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
@@ -215,7 +215,8 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                             fold_agg_plan(&kinds, &is_f64, exact, takes_cells);
                         if need_extra {
                             if can_scale {
-                                let mut extra_bs: CSiftBatchSel = FromZeros::new_zeroed();
+                                let mut extra_bs: CSiftBatchSel =
+                                    MaybeUninit::zeroed().assume_init();
                                 extra_bs.n_raw = n_raw;
                                 let (na, last_row) = build_extra_sel(
                                     n_raw,
@@ -226,7 +227,7 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                                 extra_bs.n_active = na;
                                 extra_bs.all_active = na == n_raw;
                                 scan_fold_scaled(
-                                    group,
+                                    group.cast(),
                                     &extra_bs,
                                     last_row,
                                     weight.as_ptr(),
@@ -256,7 +257,7 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                     }
                 }
             }
-            let _ = exec::host_operation(exec::HostOperation::Group, group, 7, [])?;
+            let _ = exec::host_operation(exec::HostOperation::Group, group.cast(), 7, [])?;
             Ok(())
         });
     }

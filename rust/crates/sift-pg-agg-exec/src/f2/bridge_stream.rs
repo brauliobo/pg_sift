@@ -7,6 +7,7 @@ use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::HostMemCtx;
 use sift_abi::col::SIFT_COLTAG_UNSURE;
+use sift_abi::handles::F2Scan;
 use sift_pg_core::sys::root::tidbridge_probe::{
     sift_tidbridge_granule_may_match, sift_tidbridge_probe_vec,
 };
@@ -25,16 +26,17 @@ struct CSiftF2Stream {
 use sift_pg_base::abi::shared_types::CSiftTidBridge;
 /// C-ABI mirror of `F2Scan` (`src/col/f2/scan/int.h`, size 5544).
 #[repr(C)]
-struct CF2Scan {
+#[allow(missing_debug_implementations)]
+pub struct CF2Scan {
     _pad0: [u8; 128],
     cx: *mut HostMemCtx,
     _pad1: [u8; 2208],
     stream: *mut CSiftF2Stream,
     _pad2: [u8; 3192],
 }
-/// C-ABI mirror of `struct SiftF2Pull` (`src/col/f2/ffi.h`, size 6048).
 #[repr(C)]
-struct CSiftF2Pull {
+#[allow(missing_debug_implementations)]
+pub struct CSiftF2Pull {
     _pad0: [u8; 5880],
     vec: *mut CSiftVec,
     valid: *mut *mut u64,
@@ -139,7 +141,7 @@ pub unsafe fn sift_f2_bridge_slab_rows(
 /* -------------------------------------------------------------------------
  * 2. col/f2/scan/stream.h
  * ------------------------------------------------------------------------- */
-pub unsafe fn sift_f2_stream_put(s_raw: *mut c_void, key: u64) -> bool {
+pub unsafe fn sift_f2_stream_put(s_raw: *mut CF2Scan, key: u64) -> bool {
     unsafe {
         let scan = &mut *s_raw.cast::<CF2Scan>();
         let cx = scan.cx;
@@ -175,7 +177,7 @@ pub unsafe fn sift_f2_stream_put(s_raw: *mut c_void, key: u64) -> bool {
         true
     }
 }
-pub unsafe extern "C" fn sift_f2_stream_drain(s_raw: *mut c_void, put: SiftStreamPutFn) {
+pub unsafe extern "C" fn sift_f2_stream_drain(s_raw: *mut F2Scan, put: SiftStreamPutFn) {
     unsafe {
         let st_p = {
             let scan = &mut *s_raw.cast::<CF2Scan>();
@@ -200,45 +202,41 @@ pub unsafe extern "C" fn sift_f2_stream_drain(s_raw: *mut c_void, put: SiftStrea
             v
         };
         for k in keys {
-            put(s_raw, k);
+            put(s_raw.cast(), k);
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_stream_finish(s_raw: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_stream_finish(s_raw: *mut F2Scan) {
+    let st_p = unsafe { (*s_raw.cast::<CF2Scan>()).stream };
+    if st_p.is_null() {
+        return;
+    }
     unsafe {
-        let st_p = (*s_raw.cast::<CF2Scan>()).stream;
-        if st_p.is_null() {
-            return;
-        }
-        {
-            let st = &mut *st_p;
-            if st.n > 1 && !st.key.is_null() {
-                slice::from_raw_parts_mut(st.key, st.n as usize).sort_unstable();
-            }
+        let st = &mut *st_p;
+        if st.n > 1 && !st.key.is_null() {
+            slice::from_raw_parts_mut(st.key, st.n as usize).sort_unstable();
         }
     }
 }
-pub unsafe fn sift_f2_stream_next(s_raw: *mut c_void, dir: c_int, key_out: &mut u64) -> bool {
-    unsafe {
-        if dir == 0 {
-            return false;
-        }
-        let st = &mut *(*s_raw.cast::<CF2Scan>()).stream;
-        let fwd = dir > 0;
-        if !st.started {
-            st.pos = if fwd { 0 } else { (st.n as i64) - 1 };
-            st.started = true;
-        }
-        if st.pos < 0 || (st.pos as u64) >= st.n {
-            return false;
-        }
-        let idx = st.pos as usize;
-        st.pos += if fwd { 1 } else { -1 };
-        *key_out = *st.key.add(idx);
-        true
+pub unsafe fn sift_f2_stream_next(s_raw: *mut CF2Scan, dir: c_int, key_out: &mut u64) -> bool {
+    if dir == 0 {
+        return false;
     }
+    let st = unsafe { &mut *(*s_raw.cast::<CF2Scan>()).stream };
+    let fwd = dir > 0;
+    if !st.started {
+        st.pos = if fwd { 0 } else { (st.n as i64) - 1 };
+        st.started = true;
+    }
+    if st.pos < 0 || (st.pos as u64) >= st.n {
+        return false;
+    }
+    let idx = st.pos as usize;
+    st.pos += if fwd { 1 } else { -1 };
+    unsafe { *key_out = *st.key.add(idx) };
+    true
 }
-pub unsafe fn sift_f2_stream_rewind(s_raw: *mut c_void) {
+pub unsafe fn sift_f2_stream_rewind(s_raw: *mut CF2Scan) {
     unsafe {
         let st_p = (*s_raw.cast::<CF2Scan>()).stream;
         if !st_p.is_null() {
@@ -261,7 +259,13 @@ pub unsafe fn sift_f2_pull_nan_reset(p_raw: *mut c_void, i: c_int) {
         }
     }
 }
-pub unsafe fn sift_f2_pull_put_nan(p_raw: *mut c_void, i: c_int, j: u32, isnull: bool, tag: u8) {
+pub unsafe fn sift_f2_pull_put_nan(
+    p_raw: *mut CSiftF2Pull,
+    i: c_int,
+    j: u32,
+    isnull: bool,
+    tag: u8,
+) {
     let idx = i as usize;
     let word = (j >> 6) as usize;
     let bit = 1u64 << (j & 63);

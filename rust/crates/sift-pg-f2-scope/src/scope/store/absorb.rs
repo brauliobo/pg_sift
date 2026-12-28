@@ -49,10 +49,9 @@ use super::absorb_rt::{
 pub(crate) fn sift_f2s_absorbs(smeta_flags: u32) -> bool {
     (smeta_flags & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_CODED_MEM)) == 0
 }
-pub(crate) use super::absorb_rt::{
-    sift_f2b_hook_absorb_run as sift_rs_f2b_absorb, sift_f2b_hook_moved_run as sift_rs_f2b_moved,
-    sift_f2b_hook_parts_meta_run as sift_rs_f2b_parts_meta,
-};
+pub(crate) use super::absorb_rt::sift_f2b_hook_absorb_run as sift_rs_f2b_absorb;
+pub(crate) use super::absorb_rt::sift_f2b_hook_moved_run as sift_rs_f2b_moved;
+pub(crate) use super::absorb_rt::sift_f2b_hook_parts_meta_run as sift_rs_f2b_parts_meta;
 pub(crate) unsafe fn sift_f2s_view_counts_cells(p: *const c_void, s: *const c_void) -> bool {
     unsafe { sift_f2b_hook_view_counts_cells(p, s.cast()) }
 }
@@ -173,8 +172,17 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
     r: *mut c_void,
 ) {
     unsafe {
-        let (mut base_meas, mut nc, mut cells_ptr) = (0i32, 0u32, ptr::null());
-        sift_f2b_hook_patch_counted_info(p, s.cast(), g, &mut base_meas, &mut nc, &mut cells_ptr);
+        let mut base_meas = 0i32;
+        let mut nc = 0u32;
+        let mut cells_ptr = ptr::null();
+        sift_f2b_hook_patch_counted_info(
+            p.cast(),
+            s.cast(),
+            g,
+            &mut base_meas,
+            &mut nc,
+            &mut cells_ptr,
+        );
         if nc == 0 {
             return;
         }
@@ -183,7 +191,9 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
             if !meas_mask.test(m as u32) {
                 continue;
             }
-            let (mut att, mut meas_ptr, mut null_ptr) = (0i16, ptr::null_mut(), ptr::null_mut());
+            let mut att = 0i16;
+            let mut meas_ptr = ptr::null_mut();
+            let mut null_ptr = ptr::null_mut();
             sift_f2b_hook_patch_counted_meas_ptrs(
                 p.cast(),
                 r.cast(),
@@ -225,9 +235,7 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
         }
     }
 }
-pub(crate) use super::absorb_delta_rt::{
-    sift_f2b_hook_absorb_deltas_run as sift_rs_f2b_absorb_deltas,
-    sift_f2b_hook_diff_deltas_run as sift_rs_f2b_diff_deltas,
-    sift_f2b_hook_gran_counted_run as sift_rs_f2b_gran_counted,
-    sift_f2b_hook_plan_deltas_unread_run as sift_rs_f2b_plan_deltas_unread,
-};
+pub(crate) use super::absorb_delta_rt::sift_f2b_hook_absorb_deltas_run as sift_rs_f2b_absorb_deltas;
+pub(crate) use super::absorb_delta_rt::sift_f2b_hook_diff_deltas_run as sift_rs_f2b_diff_deltas;
+pub(crate) use super::absorb_delta_rt::sift_f2b_hook_gran_counted_run as sift_rs_f2b_gran_counted;
+pub(crate) use super::absorb_delta_rt::sift_f2b_hook_plan_deltas_unread_run as sift_rs_f2b_plan_deltas_unread;

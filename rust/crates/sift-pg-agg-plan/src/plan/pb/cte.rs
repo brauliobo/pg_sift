@@ -9,7 +9,6 @@ use super::{
 use crate::plan::consts::{JOIN_INNER, JOIN_LEFT, RTE_CTE, RTE_SUBQUERY_WORD as RTE_SUBQUERY};
 use crate::plan::host::invoke;
 use crate::plan::host::pg;
-use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 use sift_planner::{cte_alt_agg_ok, cte_alt_order_ok};
@@ -17,8 +16,8 @@ const JOIN_RIGHT: u64 = 3;
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CteTrial {
     pub cx: *mut sift_abi::HostMemCtx,
-    pub stmt: *mut c_void,
-    pub saved: *mut c_void,
+    pub stmt: *mut sift_abi::PgNode,
+    pub saved: *mut sift_abi::PgNode,
     pub has_agg: bool,
     pub has_family: bool,
     pub has_scope: bool,
@@ -26,14 +25,17 @@ pub struct CteTrial {
 }
 #[derive(Copy, Clone, Default, Debug)]
 pub struct PlannerParams {
-    pub parse: *mut c_void,
-    pub query_string: *const c_void,
+    pub parse: *mut sift_abi::PgNode,
+    pub query_string: *const sift_abi::PgNode,
     pub cursor_options: i32,
-    pub bound_params: *mut c_void,
-    pub explain_state: *mut c_void,
+    pub bound_params: *mut sift_abi::PgNode,
+    pub explain_state: *mut sift_abi::PgNode,
 }
 impl PlannerParams {
-    pub(super) fn hybrid_plan(self, query: *mut c_void) -> Result<*mut c_void, SiftError> {
+    pub(super) fn hybrid_plan(
+        self,
+        query: *mut sift_abi::PgNode,
+    ) -> Result<*mut sift_abi::PgNode, SiftError> {
         invoke::hybrid_plan(
             ptr::null_mut(),
             query,
@@ -44,7 +46,7 @@ impl PlannerParams {
         .map(backend::u2p)
     }
 }
-pub fn cte_runs_agg_scan_rs(stmt: *const c_void) -> Result<bool, SiftError> {
+pub fn cte_runs_agg_scan_rs(stmt: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut a = backend::cte_gsets::WalkStatement {
         statement: stmt.cast_mut(),
         ..Default::default()
@@ -52,7 +54,7 @@ pub fn cte_runs_agg_scan_rs(stmt: *const c_void) -> Result<bool, SiftError> {
     a.execute()?;
     Ok(a.found != 0)
 }
-pub fn trial_refresh(t: &mut CteTrial, stmt: *mut c_void) -> Result<(), SiftError> {
+pub fn trial_refresh(t: &mut CteTrial, stmt: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     t.stmt = stmt;
     if stmt.is_null() {
         t.has_agg = false;
@@ -72,7 +74,7 @@ pub fn trial_refresh(t: &mut CteTrial, stmt: *mut c_void) -> Result<(), SiftErro
     t.has_par_append = (a.flags & 8) != 0;
     Ok(())
 }
-pub fn stmt_total_cost(stmt: *const c_void) -> f64 {
+pub fn stmt_total_cost(stmt: *const sift_abi::PgNode) -> f64 {
     if stmt.is_null() {
         return 0.0;
     }
@@ -110,7 +112,7 @@ pub fn trial_discard(
     t.stmt = ptr::null_mut();
     Ok(())
 }
-pub fn cte_plan_query_rs(pp: PlannerParams) -> Result<*mut c_void, SiftError> {
+pub fn cte_plan_query_rs(pp: PlannerParams) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut a = backend::cte_gsets::CopyReader::default();
     a.query = pp.parse;
     a.query_string = pp.query_string.cast_mut();
@@ -120,7 +122,7 @@ pub fn cte_plan_query_rs(pp: PlannerParams) -> Result<*mut c_void, SiftError> {
     a.execute()?;
     Ok(a.query)
 }
-pub fn plan_postgres_rs(pp: PlannerParams) -> Result<*mut c_void, SiftError> {
+pub fn plan_postgres_rs(pp: PlannerParams) -> Result<*mut sift_abi::PgNode, SiftError> {
     backend::cte_gsets::MoveReaders { query: pp.parse }.execute()?;
     query::without_agg(true);
     let res = cte_plan_query_rs(pp);
@@ -132,7 +134,7 @@ pub fn plan_in_cx(
     caller: *mut sift_abi::HostMemCtx,
     name: &str,
     postgres_only: bool,
-) -> Result<(*mut c_void, *mut c_void), SiftError> {
+) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut ca = backend::cte_gsets::NamedContext::default();
     ca.parent = caller;
     ca.name = name.as_ptr().cast_mut().cast();
@@ -140,7 +142,7 @@ pub fn plan_in_cx(
     ca.execute()?;
     let cx = ca.parent;
     let _ = pg_mcxt_switch(cx)?;
-    let res = (|| -> Result<*mut c_void, SiftError> {
+    let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
         let q = pg_copy_object(pp.parse)?;
         let qpp = PlannerParams { parse: q, ..pp };
         if postgres_only {
@@ -154,7 +156,10 @@ pub fn plan_in_cx(
 }
 pub use super::cte_inline::cte_inline_ctes_impl as cte_inline_ctes_rs;
 pub use super::cte_inline::mark_cte_impl as mark_cte_cb;
-pub fn plan_scope_keys_inline(pp: PlannerParams, w: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn plan_scope_keys_inline(
+    pp: PlannerParams,
+    w: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut wi = backend::cte_gsets::cte_dependencies::WalkFlags {
         walk: w,
         ..Default::default()
@@ -178,9 +183,9 @@ pub fn plan_scope_keys_inline(pp: PlannerParams, w: *mut c_void) -> Result<*mut 
 #[derive(Debug)]
 pub struct PlanWithFencesArgs<'a0, 'a1> {
     pub pp: PlannerParams,
-    pub alt_orig: *mut c_void,
-    pub fences: *const c_void,
-    pub w: *mut c_void,
+    pub alt_orig: *mut sift_abi::PgNode,
+    pub fences: *const sift_abi::PgNode,
+    pub w: *mut sift_abi::PgNode,
     pub rewrites: &'a0 mut (bool, bool, bool, bool, bool),
     pub trial: &'a1 mut CteTrial,
     pub caller: *mut sift_abi::HostMemCtx,
@@ -205,7 +210,7 @@ pub fn plan_with_fences(
         trial.saved = arms_save_rs();
     }
     let _ = pg_mcxt_switch(trial.cx)?;
-    let res = (|| -> Result<*mut c_void, SiftError> {
+    let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
         let mut rewritten = backend::cte_gsets::cte_dependencies::plan_readers(pp, pp.parse, w)?;
         for pass in 0..2 {
             if fences.is_null() {
@@ -252,9 +257,9 @@ pub fn plan_with_fences(
     trial_refresh(trial, rewritten)
 }
 pub fn prepare_fences(
-    alt: *mut c_void,
-    w: *mut c_void,
-) -> Result<(*mut c_void, *mut c_void), SiftError> {
+    alt: *mut sift_abi::PgNode,
+    w: *mut sift_abi::PgNode,
+) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut a = backend::cte_gsets::cte_dependencies::DeferredFences {
         query: alt,
         walk: w,
@@ -263,8 +268,8 @@ pub fn prepare_fences(
     Ok((a.query, a.walk))
 }
 pub fn alternative_order_ok(
-    w: *mut c_void,
-    plain: *const c_void,
+    w: *mut sift_abi::PgNode,
+    plain: *const sift_abi::PgNode,
     trial: &CteTrial,
 ) -> Result<bool, SiftError> {
     let mut wi = backend::cte_gsets::cte_dependencies::WalkFlags {
@@ -298,7 +303,7 @@ pub fn alternative_order_ok(
     ))
 }
 pub fn alt_agg_ok(
-    w: *mut c_void,
+    w: *mut sift_abi::PgNode,
     left_partials: bool,
     plain: &CteTrial,
     trial: &CteTrial,
@@ -332,11 +337,11 @@ pub fn cte_plan_plain_in_rs(
     pp: PlannerParams,
     caller: *mut sift_abi::HostMemCtx,
     plain_cx: *mut *mut sift_abi::HostMemCtx,
-    w: *mut c_void,
-    postgres: *mut c_void,
+    w: *mut sift_abi::PgNode,
+    postgres: *mut sift_abi::PgNode,
     scope_inline: bool,
     isolate: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if isolate {
         let mut ca = backend::cte_gsets::NamedContext::default();
         ca.parent = caller;
@@ -347,7 +352,7 @@ pub fn cte_plan_plain_in_rs(
         unsafe { *plain_cx = ca.parent };
         let _ = pg_mcxt_switch(ca.parent)?;
     }
-    let res = (|| -> Result<*mut c_void, SiftError> {
+    let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
         if !postgres.is_null() {
             let pg_q = pg_copy_object(postgres)?;
             backend::cte_gsets::cte_dependencies::TagInputs {
@@ -378,14 +383,14 @@ pub fn cte_plan_plain_in_rs(
     res
 }
 pub fn cte_prepare_variant_rs(
-    parse: *const c_void,
+    parse: *const sift_abi::PgNode,
     caller: *mut sift_abi::HostMemCtx,
-    cx_name: *const c_void,
+    cx_name: *const sift_abi::PgNode,
     has_cte: bool,
     mark_dimensions: bool,
-    w: *mut c_void,
+    w: *mut sift_abi::PgNode,
     cx_out: *mut *mut sift_abi::HostMemCtx,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut ca = backend::cte_gsets::cte_dependencies::ReaderContext {
         parent: caller,
         name: cx_name.cast_mut(),
@@ -401,7 +406,10 @@ pub fn cte_prepare_variant_rs(
     }
     Ok(q)
 }
-fn collect_inner_join_quals(n: *const c_void, quals: &mut *mut c_void) -> Result<(), SiftError> {
+fn collect_inner_join_quals(
+    n: *const sift_abi::PgNode,
+    quals: &mut *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
     if n.is_null() {
         return Ok(());
     }
@@ -433,13 +441,13 @@ fn collect_inner_join_quals(n: *const c_void, quals: &mut *mut c_void) -> Result
     Ok(())
 }
 pub(super) fn resolve_values_rtes_rs(
-    q: *mut c_void,
-    outer_queries: *const c_void,
-) -> Result<*mut c_void, SiftError> {
+    q: *mut sift_abi::PgNode,
+    outer_queries: *const sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if q.is_null() {
         return Ok(q);
     }
-    let mut copy: *mut c_void = ptr::null_mut();
+    let mut copy: *mut sift_abi::PgNode = ptr::null_mut();
     let ql = query::query_lists(q);
     if !ql.jointree.is_null() {
         let fi = query::node_fields::from_expr(ql.jointree);

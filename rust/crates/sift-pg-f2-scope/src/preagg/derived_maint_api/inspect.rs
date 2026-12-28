@@ -1,7 +1,41 @@
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
+use core::mem::MaybeUninit;
+use sift_abi::handles::{SiftColMetaPageData, SiftDerivedBase};
+#[inline]
+unsafe fn sift_host_derived_status_run_pg(
+    row: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    base: *mut c_void,
+    index: *mut sift_abi::HostRel,
+    read_cb: unsafe extern "C" fn(
+        *mut sift_abi::HostRel,
+        *mut c_void,
+        *mut sift_abi::HostRel,
+        *const c_void,
+        bool,
+        *mut CDerivedStatusReadOut,
+    ),
+    due_cb: unsafe extern "C" fn(
+        u8,
+        bool,
+        bool,
+        i64,
+        i64,
+        i64,
+        i64,
+        *const SiftDerivedDirty,
+    ) -> *const c_char,
+) {
+    unsafe {
+        crate::f2::preagg::pdl::derived_run::sift_host_derived_status_run_pg(
+            row, heap, base, index, read_cb, due_cb,
+        )
+    }
+}
 use super::step::sift_derived_needs_refresh;
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_DERIVED_STALE;
-use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::{
     SIFT_AM_PREAGG, SIFT_AM_SCOPE, SIFT_DERIVED_BUILDING, SIFT_DERIVED_DETACHED,
     SIFT_DERIVED_DIAG_HAS_DIRTY, SIFT_DERIVED_READY,
@@ -32,8 +66,6 @@ use crate::f2::preagg::derived_run::{
     sift_host_derived_pstrdup,
 };
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
-use crate::f2::preagg::pdl::derived_run::sift_host_derived_status_run_pg;
 use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_check_interrupts, sift_host_derived_note_unusable_pg,
 };
@@ -76,13 +108,12 @@ pub struct CDerivedStatusReadOut {
     pub slack_bytes: i64,
     pub derived_lag: *const c_char,
 }
-sift_pg_base::from_zeros!(CDerivedStatusReadOut);
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 pub unsafe extern "C" fn sift_derived_inspect_parts(
     index: *mut sift_abi::HostRel,
-    meta: *const c_void,
+    meta: *const SiftColMetaPageData,
     visit: Option<DerivedPartFn>,
     arg: *mut c_void,
 ) -> c_int {
@@ -126,7 +157,7 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
 }
 unsafe fn compute_derived_state(
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const u8,
     header: *const SiftDerivedLinkHeader,
 ) -> u8 {
     unsafe {
@@ -169,12 +200,12 @@ pub(crate) unsafe fn derived_ledger_gens(ledger: *const SiftDerivedLedger) -> c_
 }
 pub unsafe extern "C" fn sift_derived_note_unusable(
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const SiftDerivedBase,
     header: *const SiftDerivedLinkHeader,
     arm: *const c_char,
 ) {
     unsafe {
-        let st = compute_derived_state(index, base, header);
+        let st = compute_derived_state(index, base.cast(), header);
         sift_host_derived_note_unusable_pg(index, st, arm);
     }
 }
@@ -192,8 +223,8 @@ unsafe fn derived_dirty_summary(
 ) -> SiftDerivedDirty {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_DIRTY_SUMMARY);
     unsafe {
-        let mut dirty = SiftDerivedDirty::default();
-        if !sift_host_derived_base_has_rel(binding) || state == SIFT_DERIVED_DETACHED {
+        let mut dirty = MaybeUninit::<SiftDerivedDirty>::zeroed().assume_init();
+        if !sift_host_derived_base_has_rel(binding.cast()) || state == SIFT_DERIVED_DETACHED {
             dirty.dirty_known = true;
             return dirty;
         }
@@ -236,7 +267,7 @@ unsafe fn derived_dirty_summary(
         let kind = sift_host_derived_inspect_check_dirty(SiftHostDerivedInspectCheckDirtyArgs {
             heap,
             index,
-            base: binding,
+            base: binding.cast(),
             ledger,
             scope_root,
             state,
@@ -274,8 +305,8 @@ unsafe fn derived_dirty_summary(
             }
             return dirty;
         }
-        let mut full = SiftDerivedLedger::default();
-        sift_derived_ledger_read(index, meta, &mut full, false);
+        let mut full = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+        sift_derived_ledger_read(index, meta.cast(), &mut full, false);
         sift_host_derived_inspect_dirty_exact(SiftHostDerivedInspectDirtyExactArgs {
             heap,
             index,
@@ -311,8 +342,8 @@ unsafe extern "C" fn status_read_cb(
         let mut ledger = SiftDerivedLedger::default();
         let mut scope_root = SiftDerivedRecord::default();
         let mut binding_buf = [0u64; 8];
-        sift_host_derived_bound(heap, index, base, binding_buf.as_mut_ptr().cast());
-        sift_derived_ledger_read(index, meta, &mut ledger, true);
+        sift_host_derived_bound(heap, index, base.cast(), binding_buf.as_mut_ptr().cast());
+        sift_derived_ledger_read(index, meta.cast(), &mut ledger, true);
         let mut mi = CInspectMetaInfo::default();
         sift_host_derived_inspect_meta_info(
             index,
@@ -379,8 +410,8 @@ unsafe extern "C" fn status_read_cb(
             && !ledger.v3
             && sift_derived_within_diag_budget(u64::from(mi.derived_links), 0, 0, 1, 0)
         {
-            let mut full = SiftDerivedLedger::default();
-            sift_derived_ledger_read(index, meta, &mut full, false);
+            let mut full = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+            sift_derived_ledger_read(index, meta.cast(), &mut full, false);
             (*out).has_slack = true;
             (*out).slack_bytes = sift_derived_slack_bytes(full.records, full.n) as i64;
             if !full.records.is_null() {
@@ -420,13 +451,20 @@ unsafe extern "C" fn status_due_cb(
     }
 }
 pub unsafe extern "C" fn sift_derived_status(
-    row: *mut c_void,
+    row: *mut sift_abi::handles::StatusRow,
     heap: *mut sift_abi::HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
 ) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_STATUS);
     unsafe {
-        sift_host_derived_status_run_pg(row, heap, base, index, status_read_cb, status_due_cb);
+        sift_host_derived_status_run_pg(
+            row.cast(),
+            heap,
+            base.cast(),
+            index,
+            status_read_cb,
+            status_due_cb,
+        );
     }
 }

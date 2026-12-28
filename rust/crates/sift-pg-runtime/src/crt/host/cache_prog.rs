@@ -88,11 +88,11 @@ pub(crate) unsafe fn sift_r3_host_mcxt_register_cb(
     unsafe { q::mcxt_reg_cb(cx, cb.cast()) };
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_host_pfree(ptr: *mut c_void) {
-    unsafe { sift_par_host_pfree(ptr) };
+pub(crate) unsafe fn sift_r3_host_pfree(ptr: *mut u8) {
+    unsafe { sift_par_host_pfree(ptr.cast()) };
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_host_hash_destroy(hash: *mut c_void) {
+pub(crate) unsafe fn sift_r3_host_hash_destroy(hash: *mut u8) {
     unsafe { q::pg_hash_destroy(hash) };
 }
 #[inline]
@@ -133,7 +133,7 @@ pub(crate) unsafe fn sift_r3_host_cache_create_slab(
 pub(crate) unsafe fn sift_r3_host_cache_slab_alloc(
     track_cx: *mut HostMemCtx,
     slot_size: usize,
-    out_ptr: &mut *mut c_void,
+    out_ptr: &mut *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -270,7 +270,7 @@ pub(crate) fn sift_r3_host_prog_resource_phase(res_id: i32) -> i32 {
 }
 pub(crate) unsafe fn sift_r3_host_prog_resource_bound(
     res_id: i32,
-    inputs: *const c_void,
+    inputs: *const u8,
 ) -> CBoundValue {
     let mut out = CBoundValue::unknown();
     unsafe {
@@ -286,14 +286,16 @@ pub(crate) unsafe fn sift_r3_host_prog_resource_bound(
     out
 }
 pub(crate) unsafe fn sift_r3_host_prog_copy_row(
-    cx: *mut c_void,
+    cx: *mut u8,
     row: &CProgressRow,
 ) -> *mut CProgressRow {
-    let mut dst: *mut c_void = ptr::null_mut();
+    let mut dst: *mut u8 = ptr::null_mut();
     let sz = mem::size_of::<CProgressRow>() as u64;
     unsafe {
         pg_global::call(|eb| {
-            super::return_value(&mut dst, |result| pg::sift_crt_pg_alloc(cx, sz, result, eb))
+            super::return_value(&mut dst, |result| {
+                pg::sift_crt_pg_alloc(cx.cast(), sz, result, eb)
+            })
         });
         ptr::copy_nonoverlapping(row, dst.cast::<CProgressRow>(), 1);
     }
@@ -382,7 +384,7 @@ pub unsafe extern "C" fn sift_cache_resync_context(cx: *mut HostMemCtx) {
     unsafe { pg_global::call(|eb| sift_rs_r3_cache_resync_context(cx, eb)) };
 }
 pub unsafe extern "C" fn sift_cache_free(ptr: *mut c_void) {
-    unsafe { pg_global::call(|eb| sift_rs_r3_cache_free(ptr, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_r3_cache_free(ptr.cast(), eb)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_total_bytes() -> usize {

@@ -44,7 +44,7 @@ pub use sift_pg_f2_storage::consts::{
 pub(crate) use sift_pg_f2_storage::storage::abi::consts::{
     SIFT_KEY_PLAN_EMPTY, SIFT_KEY_PLAN_FULL,
 };
-pub const SIFT_PART_READ_PAGE_SZ: usize = 8240;
+pub const SIFT_PART_READ_PAGE_SZ: usize = size_of::<sift_pg_col::host::types::CSiftPartReadPage>();
 pub use sift_pg_f2_storage::consts::{
     SIFT_PDIM_DATE_DAY, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART, SIFT_PREAGG_UNIT_SINGLE_GRAN,
     SIFT_PREAGG_UNIT_WHOLE_PART,

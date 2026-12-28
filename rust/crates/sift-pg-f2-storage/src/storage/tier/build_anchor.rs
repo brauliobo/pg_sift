@@ -63,7 +63,7 @@ fn loser_cmp_nodes(lt: &CLoserTree, a: &CLoserNode, b: &CLoserNode) -> c_int {
     }
 }
 unsafe fn cursor_epoch_id(
-    cut: *const c_void,
+    cut: *const CSiftCompactCut,
     spec: &CSiftPartSpec,
     cur: &CStageSliceCursor,
 ) -> i64 {
@@ -105,7 +105,7 @@ fn node_for_cursor(lt: &CLoserTree, idx: i32) -> CLoserNode {
         }
         let (key_hi, key_lo, spec) = ((*cur).key_hi, (*cur).key_lo, (*cur).spec);
         let epoch = if !lt.cut.is_null() {
-            cursor_epoch_id(lt.cut, &*(spec), &*(cur))
+            cursor_epoch_id(lt.cut.cast(), &*(spec), &*(cur))
         } else {
             0
         };
@@ -146,14 +146,14 @@ pub unsafe fn sift_loser_tree_create(
             pg_alloc(cx, kp2 * core::mem::size_of::<CLoserNode>(), false).cast::<CLoserNode>();
         let ltr = &mut *lt;
         ltr.k = k;
-        ltr.k_pow2 = kp2 as i32;
+        ltr.k_pow2 = kp2 as c_int;
         ltr.cursors = cursors.cast();
         ltr.keys_cover_order = keys_cover_order;
         ltr.cut = cut;
         ltr.tree = tree;
         let mut win = vec![CLoserNode::default(); 2 * kp2];
         for i in 0..kp2 {
-            win[kp2 + i] = node_for_cursor(ltr, if (i as i32) < k { i as i32 } else { -1 });
+            win[kp2 + i] = node_for_cursor(ltr, if (i as c_int) < k { i as i32 } else { -1 });
         }
         for p in (1..kp2).rev() {
             let l = win[2 * p];
@@ -220,8 +220,12 @@ pub unsafe fn sift_rs_f2_stage_check_unique(
     ran_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_f2d_stage_check_unique_try(st_ptr, bs, next, ran_out, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    let st = unsafe {
+        sift_f2d_stage_check_unique_try(st_ptr.cast(), bs, next.cast(), ran_out, &mut eb)
+    };
+    if st != sift_abi::SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
     Ok(())
 }
 /* ---- 3. tier/check.c + tier/host.c ---- */
@@ -244,7 +248,7 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_ho
         sift_f2d_tier_refs_try(rel, &mut nrefs, &mut refs)?;
         let mut msg: [c_char; 256] = [0; 256];
         for i in 0..(nents.max(0) as usize) {
-            let entry = (ents.cast::<u8>().add(i * PART_ENTRY_SIZE)).cast::<c_void>();
+            let entry = (ents.cast::<u8>().add(i * PART_ENTRY_SIZE)).cast();
             let mut np: c_int = 0;
             let mut parts = ptr::null_mut();
             let mut peb = SiftErrBuf::default();
@@ -302,16 +306,20 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_ho
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_host_open(
     p_0: *mut HostRel,
-    p_1: *const c_void,
+    p_1: *const CSiftPartDesc,
     p_2: *mut *mut c_char,
     p_3: *mut u32,
-    p_4: *mut *mut c_void,
+    p_4: *mut *mut sift_abi::handles::SiftTierRemote,
 ) {
-    unsafe { pg_result(p_0, || sift_rs_tier_host_open(p_0, p_1, p_2, p_3, p_4)) };
+    unsafe {
+        pg_result(p_0, || {
+            sift_rs_tier_host_open(p_0, p_1, p_2, p_3, p_4.cast())
+        })
+    };
 }
 pub unsafe fn sift_rs_tier_host_open(
     rel: *mut HostRel,
-    d: *const c_void,
+    d: *const CSiftPartDesc,
     image: *mut *mut c_char,
     image_len: *mut u32,
     remote: *mut *mut c_void,
@@ -324,10 +332,10 @@ pub unsafe fn sift_rs_tier_host_open(
 }
 pub unsafe extern "C" fn sift_tier_host_prime(
     p_0: *mut HostRel,
-    p_1: *const *const c_void,
+    p_1: *const *const CSiftPartDesc,
     p_2: c_int,
 ) {
-    unsafe { pg_result(p_0, || sift_rs_tier_host_prime(p_0, p_1, p_2)) };
+    unsafe { pg_result(p_0, || sift_rs_tier_host_prime(p_0, p_1.cast(), p_2)) };
 }
 pub unsafe fn sift_rs_tier_host_prime(
     rel: *mut HostRel,
@@ -339,11 +347,11 @@ pub unsafe fn sift_rs_tier_host_prime(
 }
 pub unsafe extern "C" fn sift_tier_host_pf_open(
     p_0: *mut HostRel,
-    p_1: *mut c_void,
+    p_1: *mut sift_abi::handles::SiftTierRemote,
 ) -> *mut c_void {
     unsafe {
         pg_result_out(p_0, core::ptr::null_mut(), |out| {
-            sift_rs_tier_host_pf_open(p_0, p_1, out)
+            sift_rs_tier_host_pf_open(p_0, p_1.cast(), out)
         })
     }
 }
@@ -364,13 +372,15 @@ pub unsafe fn sift_rs_tier_host_pf_open(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_host_read(
     p_0: *mut HostRel,
-    p_1: *mut c_void,
+    p_1: *mut sift_abi::handles::SiftTierRemote,
     p_2: u64,
     p_3: u64,
     p_4: *mut c_void,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(p_0, || sift_rs_tier_host_read(p_0, p_1, p_2, p_3, p_4))
+        sift_pg_base::pg::frame::pg_result(p_0, || {
+            sift_rs_tier_host_read(p_0, p_1.cast(), p_2, p_3, p_4.cast())
+        })
     };
 }
 pub(crate) unsafe fn sift_rs_tier_host_read(
@@ -378,7 +388,7 @@ pub(crate) unsafe fn sift_rs_tier_host_read(
     remote: *mut c_void,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2d_tier_host_read_try(rel, remote, off, len, dst, &mut eb) };
@@ -438,7 +448,7 @@ pub unsafe fn sift_tier_release_extents(
             sift_rs_tier_release_extents(SiftRsTierReleaseExtentsArgs {
                 rel: p_0,
                 part_id: p_1,
-                parts: p_2,
+                parts: p_2.cast(),
                 nparts: p_3,
                 gens: p_4,
                 ngens: p_5,
@@ -453,7 +463,7 @@ pub unsafe fn sift_tier_release_extents(
 pub struct SiftRsTierReleaseExtentsArgs<'a0> {
     pub rel: *mut HostRel,
     pub part_id: u64,
-    pub parts: *const c_void,
+    pub parts: *const CSiftPartDesc,
     pub nparts: c_int,
     pub gens: *const u64,
     pub ngens: c_int,
@@ -496,7 +506,7 @@ pub unsafe fn sift_rs_tier_release_extents(
             };
             let dp = parts_p.add(by_gen[pos].1);
             let (flags, eflags) = ((*dp).flags, (*dp).ext_flags);
-            let d = dp.cast::<c_void>();
+            let d = dp.cast::<u8>();
             if !dropped
                 && ((eflags & SIFT_PART_EXT_REMOTE) != 0
                     || (flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0)
@@ -506,7 +516,7 @@ pub unsafe fn sift_rs_tier_release_extents(
             sift_f2d_tier_release_one_try(
                 rel,
                 part_id as u32,
-                d,
+                d.cast(),
                 dropped,
                 &mut checked,
                 &mut v,
@@ -524,7 +534,7 @@ pub fn sift_mf_anchor_evict() -> bool {
 }
 pub unsafe fn sift_mf_anchor_get(
     loc: *const CRelFileLocator,
-    entry: *const c_void,
+    entry: *const CSiftPartitionEntry,
     out: *mut CColDeltaAnchor,
 ) -> bool {
     unsafe {
@@ -534,7 +544,7 @@ pub unsafe fn sift_mf_anchor_get(
 }
 pub unsafe fn sift_mf_anchor_put(
     loc: *const CRelFileLocator,
-    entry: *const c_void,
+    entry: *const CSiftPartitionEntry,
     a: CColDeltaAnchor,
 ) {
     unsafe {

@@ -80,7 +80,7 @@ pub(crate) unsafe fn sift_r3_del_part_read_sec_bytes_try(
     se: *const c_void,
     off: u64,
     len: u64,
-    dst: *mut c_void,
+    dst: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -90,7 +90,7 @@ pub(crate) unsafe fn sift_r3_del_part_read_sec_bytes_try(
             se.cast(),
             off,
             len,
-            dst,
+            dst.cast(),
             err,
         )
     }

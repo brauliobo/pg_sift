@@ -27,11 +27,7 @@ unsafe extern "C" fn disk_dir_data_head_cb(ctx: *mut c_void, dh: u32) -> u32 {
 fn flush_new_pages(d: &mut DiskChainRs) -> Result<(), SiftError> {
     cd_op(
         7,
-        &mut CSiftF2PgIo {
-            a: 11,
-            p1: d.new_pages.as_mut_ptr().cast(),
-            ..Default::default()
-        },
+        &mut sift_pg_base::req!(CSiftF2PgIo; a: 11, p1: d.new_pages.as_mut_ptr().cast()),
     )
 }
 unsafe extern "C" fn disk_dir_promote_cb(ctx: *mut c_void, dh: u32, np: c_int) -> u32 {
@@ -113,21 +109,10 @@ unsafe extern "C" fn disk_dir_add_cb(
     let mut head = dh;
     unsafe {
         crate::common::tbl_pg_val(rel, || {
-            let _ = cd_op(
-                2,
-                &mut CSiftF2PgIo {
-                    a: 4,
-                    b: 11,
-                    ..Default::default()
-                },
-            );
+            let _ = cd_op(2, &mut sift_pg_base::req!(CSiftF2PgIo; a: 4, b: 11));
             cd_op(
                 7,
-                &mut CSiftF2PgIo {
-                    a: 11,
-                    p1: d.new_pages.as_mut_ptr().cast(),
-                    ..Default::default()
-                },
+                &mut sift_pg_base::req!(CSiftF2PgIo; a: 11, p1: d.new_pages.as_mut_ptr().cast()),
             )?;
             d.tail_committed = false;
             sift_rs_disk_dir_add(SiftRsDiskDirAddArgs {
@@ -193,12 +178,8 @@ unsafe extern "C" fn disk_new_page_cb(
             if blk != INVALID_BLOCK_NUMBER {
                 d.alloc_blks.push(blk);
             }
-            let mut nio = CSiftF2PgIo {
-                a: 10,
-                p1: d.new_pages.as_mut_ptr().cast(),
-                b: blk,
-                ..Default::default()
-            };
+            let mut nio =
+                sift_pg_base::req!(CSiftF2PgIo; a: 10, p1: d.new_pages.as_mut_ptr().cast(), b: blk);
             cd_op(7, &mut nio)?;
             let page: *mut u8 = nio.p2.cast();
             sift_col_delta_page_init(page, gen_id, pid, prev, depth);
@@ -212,22 +193,15 @@ unsafe extern "C" fn disk_new_page_cb(
                 ));
             }
             d.chain_mask = *h_mask;
-            let mut lio = CSiftF2PgIo {
-                a: 2,
-                cp0: c"legacy_delta_header".as_ptr().cast(),
-                ..Default::default()
-            };
+            let mut lio =
+                sift_pg_base::req!(CSiftF2PgIo; a: 2, cp0: c"legacy_delta_header".as_ptr().cast());
             let _ = cd_op(2, &mut lio);
             if lio.b0 {
                 *h_flags &= !SIFT_CDPG_CHAIN_MASK;
                 *h_mask = 0;
                 let _ = cd_op(
                     7,
-                    &mut CSiftF2PgIo {
-                        a: 7,
-                        p1: page.cast(),
-                        ..Default::default()
-                    },
+                    &mut sift_pg_base::req!(CSiftF2PgIo; a: 7, p1: page.cast()),
                 );
             }
             Ok(blk)
@@ -249,13 +223,7 @@ unsafe extern "C" fn disk_commit_anchor_cb(ctx: *mut c_void, a: *const CSiftColD
                 d.committed = true;
                 d.alloc_blks.clear();
                 d.replace_blks.clear();
-                cd_op(
-                    2,
-                    &mut CSiftF2PgIo {
-                        a: 3,
-                        ..Default::default()
-                    },
-                )?;
+                cd_op(2, &mut sift_pg_base::req!(CSiftF2PgIo; a: 3))?;
                 return Ok(());
             }
             let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
@@ -303,7 +271,7 @@ unsafe extern "C" fn disk_commit_anchor_cb(ctx: *mut c_void, a: *const CSiftColD
     }
 }
 pub unsafe fn cdio_append_in_place_try(
-    d_p: *mut c_void,
+    d_p: *mut DiskChainRs,
     h: u32,
     dh: u32,
     b: *mut CSiftColDeltaBatch,
@@ -311,51 +279,42 @@ pub unsafe fn cdio_append_in_place_try(
     whole: bool,
     ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let d = unsafe { &mut *d_p.cast::<DiskChainRs>() };
+    let d = unsafe { &mut *d_p };
     let res = append_in_place_rs(d, h, dh, b, next, whole)?;
     *ok = res;
     Ok(())
 }
 pub unsafe fn cdio_dir_newest_data_try(
-    d_p: *mut c_void,
+    d_p: *mut DiskChainRs,
     dh: u32,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let d = &*d_p.cast::<DiskChainRs>();
-        let pid = (*d.entry).part_id as u32;
-        let blk = cddir_newest_data_rs(d.rel, pid, dh)?;
-        *out = blk;
-        Ok(())
-    }
+    let d = unsafe { &*d_p };
+    let pid = unsafe { (*d.entry).part_id as u32 };
+    let blk = cddir_newest_data_rs(d.rel, pid, dh)?;
+    *out = blk;
+    Ok(())
 }
-pub unsafe fn sift_col_delta_disk_writer(d_p: *mut c_void) -> CSiftColDeltaWriter {
-    unsafe {
-        let d = &mut *d_p.cast::<DiskChainRs>();
-        let _ = cd_op(
-            7,
-            &mut CSiftF2PgIo {
-                a: 12,
-                p0: d.rel.cast(),
-                p1: d.new_pages.as_mut_ptr().cast(),
-                ..Default::default()
-            },
-        );
-        d.tail_blk = if d.capture.is_null() {
-            partentry_disk_tail_blk(&*d.entry)
-        } else {
-            INVALID_BLOCK_NUMBER
-        };
-        d.tail_committed = false;
-        CSiftColDeltaWriter {
-            ctx: d_p,
-            append_head: disk_append_head_cb,
-            dir_data_head: disk_dir_data_head_cb,
-            dir_promote: disk_dir_promote_cb,
-            dir_add: disk_dir_add_cb,
-            reserve_gens: disk_reserve_gens_cb,
-            new_page: disk_new_page_cb,
-            commit_anchor: disk_commit_anchor_cb,
-        }
+pub unsafe fn sift_col_delta_disk_writer(d_p: *mut DiskChainRs) -> CSiftColDeltaWriter {
+    let d = unsafe { &mut *d_p };
+    let _ = cd_op(
+        7,
+        &mut sift_pg_base::req!(CSiftF2PgIo; a: 12, p0: d.rel.cast(), p1: d.new_pages.as_mut_ptr().cast()),
+    );
+    d.tail_blk = if d.capture.is_null() {
+        partentry_disk_tail_blk(unsafe { &*d.entry })
+    } else {
+        INVALID_BLOCK_NUMBER
+    };
+    d.tail_committed = false;
+    CSiftColDeltaWriter {
+        ctx: d_p.cast(),
+        append_head: disk_append_head_cb,
+        dir_data_head: disk_dir_data_head_cb,
+        dir_promote: disk_dir_promote_cb,
+        dir_add: disk_dir_add_cb,
+        reserve_gens: disk_reserve_gens_cb,
+        new_page: disk_new_page_cb,
+        commit_anchor: disk_commit_anchor_cb,
     }
 }

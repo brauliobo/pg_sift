@@ -29,7 +29,7 @@ pub type RouteZstdDecompFn = unsafe fn(
 ) -> SiftStatus;
 pub type RouteCrc32cFn = unsafe fn(data: *const u8, len: usize) -> u32;
 #[derive(Debug)]
-struct RouteReaderHandle {
+pub(crate) struct RouteReaderHandle {
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const c_void,
@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
             });
             *ok_out = true;
             *rawlen_out = rawlen;
-            *handle_out = handle.cast::<c_void>();
+            *handle_out = handle.cast();
         }
         None => {
             *ok_out = false;
@@ -112,12 +112,15 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2b_route_reader_bind(handle: *mut c_void, rel: *mut HostRel) {
+pub(crate) unsafe fn sift_rs_f2b_route_reader_bind(
+    handle: *mut RouteReaderHandle,
+    rel: *mut HostRel,
+) {
     if !handle.is_null() {
         unsafe { (*handle.cast::<RouteReaderHandle>()).rel = rel };
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_route_reader_free(handle: *mut c_void) {
+pub(crate) unsafe fn sift_rs_f2b_route_reader_free(handle: *mut RouteReaderHandle) {
     if !handle.is_null() {
         let removed = ROUTE_READERS
             .try_with(|reg| reg.borrow_mut().0.remove(&(handle as usize)))
@@ -128,7 +131,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_free(handle: *mut c_void) {
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_route_reader_read(
-    handle: *mut c_void,
+    handle: *mut RouteReaderHandle,
     off: u64,
     len: u64,
     out: &mut [u8],

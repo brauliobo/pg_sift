@@ -11,97 +11,6 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::server::GetMemoryChunkSpace;
 unsafe extern "C" {
-    pub(crate) fn sift_cd_pg_mcxt_op(
-        op: c_int,
-        cx: *mut sift_abi::HostMemCtx,
-    ) -> *mut sift_abi::HostMemCtx;
-    pub fn sift_cd_pg_rel_info(
-        rel: *mut HostRel,
-        loc: *mut CRelFileLocator,
-        is_index: *mut bool,
-        is_unique: *mut bool,
-        nkey_atts: *mut c_int,
-        natts: *mut c_int,
-        rel_hash: *mut u32,
-        in_recovery: *mut bool,
-    );
-    pub(crate) fn sift_cd_pg_xid_status(
-        xid: u32,
-        is_cur: *mut bool,
-        in_prog: *mut bool,
-        did_commit: *mut bool,
-        top_out: *mut u32,
-        open_max_out: *mut c_int,
-    );
-    pub(crate) fn sift_cd_pg_restore_open_try(
-        index: *mut HostRel,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_cd_pg_restore_step_try(
-        rc: *mut c_void,
-        st_arg: *mut sift_abi::HostTransactionStage,
-        new_tid: u64,
-        old_tid: u64,
-        has_old: bool,
-        by: CStageBy,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_cd_pg_restore_close_try(rc: *mut c_void, err: *mut SiftErrBuf)
-    -> SiftStatus;
-    pub(crate) fn sift_cd_pg_col_info(
-        rel: *mut HostRel,
-        r_in: *const c_void,
-        attno: c_int,
-        shred_out: *mut *mut c_void,
-        schema_out: *mut *const CSiftColSchema,
-        f_out: *mut *const CSiftF2Rel,
-        json_out: *mut bool,
-    );
-    pub(crate) fn sift_cd_pg_scan_info(s: *mut sift_abi::HostF2Scan, out: *mut CCdScanInfo);
-    pub(crate) fn sift_cd_pg_scan_set_cd(s: *mut sift_abi::HostF2Scan, cd: *mut c_void);
-    pub(crate) fn sift_cd_pg_stage_fields(
-        st: *mut sift_abi::HostTransactionStage,
-        set_cache: bool,
-        new_cache: *mut c_void,
-        cd_cache_out: *mut *mut c_void,
-        host_stage_out: *mut *const CSiftColDeltaStage,
-        routing_part_id_out: *mut u64,
-    );
-    pub(crate) fn sift_cd_pg_stage_peek_route(
-        rel: *mut HostRel,
-        st_arg: *mut sift_abi::HostTransactionStage,
-        key_lo: *const u8,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_cd_pg_upd_tuple_info(
-        env: *const c_void,
-        oldt: *mut c_void,
-        newt: *mut c_void,
-        index_out: *mut *mut c_void,
-        new_tid_out: *mut u64,
-        all_keys_out: *mut bool,
-        xid_out: *mut u32,
-        cmax_out: *mut u32,
-        is_sub_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_cd_pg_top_xid() -> u64;
-    pub(crate) fn sift_cd_pg_tmp_open(fd: *mut c_int, err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_cd_pg_tmp_close(fd: *mut c_int, err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_cd_pg_tmp_read(
-        fd: c_int,
-        buf: *mut c_void,
-        off: i64,
-        nread: *mut i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_cd_pg_tmp_write(
-        fd: c_int,
-        buf: *mut c_void,
-        off: i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(crate) fn sift_cd_pg_l0_scan_try(
         index: *mut HostRel,
         part_id: u32,
@@ -111,40 +20,49 @@ unsafe extern "C" {
         arg: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(crate) fn sift_cd_pg_validate_consts(
-        max_heap_tuples_out: *mut u64,
-        par_worker_out: *mut c_int,
-        tid_kb_out: *mut usize,
-    );
-    pub(crate) fn sift_cd_pg_diff_env_info(
-        env: *const c_void,
-        index_out: *mut *mut c_void,
-        range_out: *mut *const CF2KeyRange,
-    ) -> *const CSiftF2Rel;
+}
+sift_pg_base::pg_extern! {
+    pub(crate) fn sift_cd_pg_mcxt_op(op: c_int, cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx;
+    pub fn sift_cd_pg_rel_info(rel: *mut HostRel, loc: *mut CRelFileLocator, is_index: *mut bool, is_unique: *mut bool, nkey_atts: *mut c_int, natts: *mut c_int, rel_hash: *mut u32, in_recovery: *mut bool);
+    pub(crate) fn sift_cd_pg_xid_status(xid: u32, is_cur: *mut bool, in_prog: *mut bool, did_commit: *mut bool, top_out: *mut u32, open_max_out: *mut c_int);
+    pub(crate) fn sift_cd_pg_col_info(rel: *mut HostRel, r_in: *const sift_abi::handles::SiftColRel, attno: c_int, shred_out: *mut *mut c_void, schema_out: *mut *const CSiftColSchema, f_out: *mut *const CSiftF2Rel, json_out: *mut bool);
+    pub(crate) fn sift_cd_pg_scan_info(s: *mut sift_abi::HostF2Scan, out: *mut CCdScanInfo);
+    pub(crate) fn sift_cd_pg_scan_set_cd(s: *mut sift_abi::HostF2Scan, cd: *mut sift_abi::handles::SiftCdiScan);
+    pub(crate) fn sift_cd_pg_stage_fields(st: *mut sift_abi::HostTransactionStage, set_cache: bool, new_cache: *mut c_void, cd_cache_out: *mut *mut c_void, host_stage_out: *mut *const CSiftColDeltaStage, routing_part_id_out: *mut u64);
+    pub(crate) fn sift_cd_pg_top_xid() -> u64;
+    pub(crate) fn sift_cd_pg_validate_consts(max_heap_tuples_out: *mut u64, par_worker_out: *mut c_int, tid_kb_out: *mut usize);
+    pub(crate) fn sift_cd_pg_diff_env_info(env: *const sift_abi::handles::SiftF2DiffEnv, index_out: *mut *mut sift_abi::HostRel, range_out: *mut *const CF2KeyRange) -> *const CSiftF2Rel;
     pub(crate) fn sift_cd_pg_rel_name(rel: *mut HostRel) -> *const c_char;
-    pub(crate) fn sift_cd_pg_corrupt_try(
-        rel: *mut HostRel,
-        msg: *const c_char,
-        part_id: u64,
-        has_part: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(crate) fn sift_cd_pg_locate_gate();
     pub(crate) fn sift_cd_pg_moved_gate();
     fn sift_col_options_skip_index(rel: *mut HostRel) -> *const c_char;
     fn sift_col_options_time_slice(rel: *mut HostRel) -> *const c_char;
 }
+sift_pg_base::pg_status! {
+    pub(crate) fn sift_cd_pg_restore_open_try(index: *mut HostRel, out: *mut *mut c_void);
+    pub(crate) fn sift_cd_pg_restore_step_try(rc: *mut c_void, st_arg: *mut sift_abi::HostTransactionStage, new_tid: u64, old_tid: u64, has_old: bool, by: CStageBy);
+    pub(crate) fn sift_cd_pg_restore_close_try(rc: *mut c_void);
+    pub(crate) fn sift_cd_pg_stage_peek_route(rel: *mut HostRel, st_arg: *mut sift_abi::HostTransactionStage, key_lo: *const u8);
+    pub(crate) fn sift_cd_pg_upd_tuple_info(env: *const c_void, oldt: *mut sift_abi::handles::HeapTupleData, newt: *mut sift_abi::handles::HeapTupleData, index_out: *mut *mut sift_abi::HostRel, new_tid_out: *mut u64, all_keys_out: *mut bool, xid_out: *mut u32, cmax_out: *mut u32, is_sub_out: *mut bool);
+    pub(crate) fn sift_cd_pg_tmp_open(fd: *mut c_int);
+    pub(crate) fn sift_cd_pg_tmp_close(fd: *mut c_int);
+    pub(crate) fn sift_cd_pg_tmp_read(fd: c_int, buf: *mut u8, off: i64, nread: *mut i64);
+    pub(crate) fn sift_cd_pg_tmp_write(fd: c_int, buf: *mut u8, off: i64);
+    pub(crate) fn sift_cd_pg_corrupt_try(rel: *mut HostRel, msg: *const c_char, part_id: u64, has_part: bool);
+}
 use crate::pg::externs::sift_f2_invalidator_register;
 #[inline]
 unsafe fn sift_col_rel_private(rel: *mut HostRel, cx: *mut sift_abi::HostMemCtx) -> *const c_void {
-    (unsafe { crate::host::sift_col_rel_private(rel, cx) }).cast_const()
+    (unsafe { crate::host::sift_col_rel_private(rel, cx) })
+        .cast_const()
+        .cast()
 }
 pub(crate) use crate::host::sift_col_track_on;
-pub(crate) unsafe fn sift_cd_pg_chunk_space(ptr: *mut c_void) -> usize {
+pub(crate) unsafe fn sift_cd_pg_chunk_space(ptr: *mut u8) -> usize {
     if ptr.is_null() {
         0
     } else {
-        unsafe { GetMemoryChunkSpace(ptr) }
+        unsafe { GetMemoryChunkSpace(ptr.cast()) }
     }
 }
 pub(crate) unsafe fn sift_cd_pg_misc_hook(kind: c_int, tag: c_int, msg: *const c_char) {
@@ -265,35 +183,27 @@ pub(crate) unsafe fn sift_cd_pg_serial_err_try(
     part_id: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let rname = CStr::from_ptr(sift_cd_pg_rel_name(rel)).to_string_lossy();
-        let (msg, hint) = if recycled {
-            (
-                format!(
-                    "sift index \"{rname}\": a column delta page was recycled during the scan, retry"
-                ),
-                Some(
-                    "Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.",
-                ),
-            )
-        } else {
-            (
-                format!(
-                    "sift index \"{rname}\": column delta anchor of partition {part_id} moved during read, retry"
-                ),
-                None,
-            )
-        };
-        let code = crate::f2::storage::tier::policy::pg_errcode(b"40001");
-        let m = std::ffi::CString::new(msg).unwrap_or_default();
-        let h = hint.map(|s| std::ffi::CString::new(s).unwrap_or_default());
-        let mut top = crate::f2::storage::tier::policy::CTierPgOp {
-            n0: crate::f2::storage::tier::policy::PG_ERROR,
-            n1: code,
-            s0: m.as_ptr(),
-            s1: h.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
-            ..Default::default()
-        };
-        crate::f2::storage::tier::policy::sift_tier_pg_op_try(8, &mut top, err)
-    }
+    let rname = unsafe { CStr::from_ptr(sift_cd_pg_rel_name(rel)) }.to_string_lossy();
+    let (msg, hint) = if recycled {
+        (
+            format!(
+                "sift index \"{rname}\": a column delta page was recycled during the scan, retry"
+            ),
+            Some(
+                "Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.",
+            ),
+        )
+    } else {
+        (
+            format!(
+                "sift index \"{rname}\": column delta anchor of partition {part_id} moved during read, retry"
+            ),
+            None,
+        )
+    };
+    let code = crate::f2::storage::tier::policy::pg_errcode(b"40001");
+    let m = std::ffi::CString::new(msg).unwrap_or_default();
+    let h = hint.map(|s| std::ffi::CString::new(s).unwrap_or_default());
+    let mut top = sift_pg_base::req!(crate::f2::storage::tier::policy::CTierPgOp; n0: crate::f2::storage::tier::policy::PG_ERROR, n1: code, s0: m.as_ptr(), s1: h.as_ref().map_or(ptr::null(), |c| c.as_ptr()));
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_op_try(8, &mut top, err) }
 }

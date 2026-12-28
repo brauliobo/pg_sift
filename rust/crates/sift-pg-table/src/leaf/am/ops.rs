@@ -459,15 +459,15 @@ pub unsafe fn sift_vac_runs_add(runs_p: &mut CSiftVacRuns, page_p: *mut CSiftSou
             }
             let slot = ((runs.runs - 1) % 2) as usize;
             if runs.file[slot].is_null() {
-                runs.file[slot] = sift_spool_pool(runs.pool.cast());
+                runs.file[slot] = sift_spool_pool(runs.pool.cast()).cast();
             }
             sift_spool_write(
-                runs.file[slot],
+                runs.file[slot].cast(),
                 ptr::from_ref(d).cast(),
                 size_of::<CSiftPartDesc>(),
             );
-            sift_spool_write(runs.file[slot], ptr::from_ref(&xid).cast(), 8);
-            sift_spool_write(runs.file[slot], ptr::from_ref(&pgen).cast(), 8);
+            sift_spool_write(runs.file[slot].cast(), ptr::from_ref(&xid).cast(), 8);
+            sift_spool_write(runs.file[slot].cast(), ptr::from_ref(&pgen).cast(), 8);
             runs.last = key;
         }
     }
@@ -497,14 +497,14 @@ pub unsafe fn vac_spool_io_try(
 ) -> Result<(), sift_host::SiftError> {
     let io = &mut *io_p;
     match op {
-        1 => io.p0 = unsafe { sift_spool_pool(pool.cast()) },
-        2 => unsafe { sift_spool_close(io.p0) },
-        3 => unsafe { sift_spool_rewind(io.p0) },
-        4 => io.a = unsafe { sift_spool_len(io.p0) } / (size_of::<CSiftVacItem>() as u64),
-        5 => unsafe { sift_spool_seek(io.p0, io.a * (size_of::<CSiftVacItem>() as u64)) },
+        1 => io.p0 = unsafe { sift_spool_pool(pool.cast()).cast() },
+        2 => unsafe { sift_spool_close(io.p0.cast()) },
+        3 => unsafe { sift_spool_rewind(io.p0.cast()) },
+        4 => io.a = unsafe { sift_spool_len(io.p0.cast()) } / (size_of::<CSiftVacItem>() as u64),
+        5 => unsafe { sift_spool_seek(io.p0.cast(), io.a * (size_of::<CSiftVacItem>() as u64)) },
         6 => {
             let it = unsafe { &mut *io.p1.cast::<CSiftVacItem>() };
-            unsafe { sift_spool_read(io.p0, io.p1, size_of::<CSiftVacItem>()) };
+            unsafe { sift_spool_read(io.p0.cast(), io.p1.cast(), size_of::<CSiftVacItem>()) };
             io.meta = CVacItemMeta {
                 nbytes: it.part.nbytes,
                 xid: it.xid,
@@ -519,12 +519,12 @@ pub unsafe fn vac_spool_io_try(
             let it = unsafe { &*io.p1.cast::<CSiftVacItem>() };
             unsafe {
                 sift_spool_write(
-                    io.p0,
+                    io.p0.cast(),
                     ptr::from_ref(&it.part).cast(),
                     size_of::<CSiftPartDesc>(),
                 );
-                sift_spool_write(io.p0, ptr::from_ref(&io.a).cast(), 8);
-                sift_spool_write(io.p0, ptr::from_ref(&io.b).cast(), 8);
+                sift_spool_write(io.p0.cast(), ptr::from_ref(&io.a).cast(), 8);
+                sift_spool_write(io.p0.cast(), ptr::from_ref(&io.b).cast(), 8);
             }
         }
         8 => crate::leaf::check_interrupts()?,

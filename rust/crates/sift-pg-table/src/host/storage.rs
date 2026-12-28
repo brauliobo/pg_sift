@@ -5,6 +5,9 @@ use crate::types::{
     CSiftTtlPolicy, CVariantExcSummary,
 };
 use core::ffi::{c_char, c_int, c_void};
+use sift_abi::handles::{
+    SiftF2Rel, SiftF2Store, SiftKeyPlan, SiftParPartRef, SiftStoreScan, SiftTierPrefetch,
+};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 host_table! {
 storage StorageHost;
@@ -48,53 +51,25 @@ rs_unsafe fn sift_defaults_encode(
 c_unsafe fn sift_defaults_free(d: *mut CSchemaDefaults);
 rs_safe fn sift_defaults_new() -> *mut CSchemaDefaults;
 c_safe fn sift_defaults_status_text(st: c_int) -> *const c_char;
-rs_unsafe fn sift_f2_exc_blocks_pred(
-    rel: *mut HostRel,
-    pin: *mut c_void,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    def: *const CColDef,
-    pred: *const CColPred,
-    ex: *const CVariantExcSummary,
-    nex: c_int,
-    g: u32,
-    col: c_int,
-) -> bool;
+rs_unsafe fn sift_f2_exc_blocks_pred(rel: *mut HostRel, pin: *mut sift_abi::handles::SiftF2PartPin, part: *const sift_pg_col::host::types::CSiftPart, def: *const CColDef, pred: *const CColPred, ex: *const CVariantExcSummary, nex: c_int, g: u32, col: c_int) -> bool;
 rs_unsafe fn sift_f2_forget_file(p_0: *mut HostRel);
 rs_unsafe fn sift_f2_granule_spans(
     p_0: *mut HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
-    p_2: *const c_void,
+    p_2: *const SiftF2Rel,
     p_3: *const CF2KeySet,
-    p_4: *const c_void,
-    p_5: *mut c_void,
+    p_4: *const SiftKeyPlan,
+    p_5: *mut sift_pg_base::abi::CSiftF2Spans,
     p_6: *mut HostMemCtx,
 ) -> c_int;
-c_unsafe fn sift_f2_key_plan(
-    f: *const c_void,
-    cols: *const u8,
-    preds: *const CColPred,
-    npreds: c_int,
-    keys: *mut CF2KeySet,
-    plan: *mut c_void,
-);
-c_unsafe fn sift_f2_key_set(
-    p_0: *mut HostRel,
-    p_1: *const c_void,
-    p_2: *const CColPred,
-    p_3: c_int,
-    p_4: *mut CF2KeySet,
-) -> bool;
-c_unsafe fn sift_f2_l0_bounds_wanted(
-    tv: *const c_void,
-    keys: *const CF2KeySet,
-    win: *const CF2TimeWin,
-    key_sig: u32,
-) -> bool;
-c_unsafe fn sift_f2_part_overlaps(d: *const c_void, ks: *const CF2KeySet) -> bool;
+c_unsafe fn sift_f2_key_plan(f: *const SiftF2Rel, cols: *const u8, preds: *const CColPred, npreds: c_int, keys: *mut CF2KeySet, plan: *mut crate::types::CSiftKeyPlan);
+c_unsafe fn sift_f2_key_set(p_0: *mut HostRel, p_1: *const sift_abi::handles::SiftF2Rel, p_2: *const CColPred, p_3: c_int, p_4: *mut CF2KeySet) -> bool;
+c_unsafe fn sift_f2_l0_bounds_wanted(tv: *const sift_abi::handles::SiftPartTailView, keys: *const CF2KeySet, win: *const CF2TimeWin, key_sig: u32) -> bool;
+c_unsafe fn sift_f2_part_overlaps(d: *const sift_pg_base::abi::CSiftPartDesc, ks: *const CF2KeySet) -> bool;
 c_unsafe fn sift_f2_rel_invalidate(relid: u32);
 rs_unsafe fn sift_f2_store_cached(relid: u32) -> *mut CSiftF2Store;
-c_unsafe fn sift_f2_store_cut(s: *const c_void) -> CCompactCut;
-rs_unsafe fn sift_f2_store_morsel_stream(s: *mut c_void, lookup: *mut c_void, arg: *mut c_void);
+c_unsafe fn sift_f2_store_cut(s: *const SiftF2Store) -> CCompactCut;
+rs_unsafe fn sift_f2_store_morsel_stream(s: *mut SiftStoreScan, lookup: *mut c_void, arg: *mut c_void);
 rs_unsafe fn sift_f2_store_pack_row(
     rel: *mut HostRel,
     store: *mut CSiftF2Store,
@@ -108,16 +83,16 @@ rs_unsafe fn sift_f2_store_pack_row(
     key: *mut u8,
 );
 c_unsafe fn sift_f2_store_rel(s: *const u8) -> CSiftF2Rel;
-rs_unsafe fn sift_f2_store_scan_close(s: *mut c_void);
+rs_unsafe fn sift_f2_store_scan_close(s: *mut SiftStoreScan);
 rs_unsafe fn sift_f2_store_scan_morsel(
-    s: *mut c_void,
-    refp: *const c_void,
+    s: *mut SiftStoreScan,
+    refp: *const SiftParPartRef,
     first: u32,
     n: u32,
     sink: *mut c_void,
     arg: *mut c_void,
 );
-rs_unsafe fn sift_f2_store_scan_open(o: *const CSiftStoreScanOpts) -> *mut c_void;
+rs_unsafe fn sift_f2_store_scan_open(o: *const CSiftStoreScanOpts) -> *mut SiftStoreScan;
 rs_unsafe fn sift_f2_store_zones_exclude(
     rel: *mut HostRel,
     store: *const CSiftF2Store,
@@ -134,7 +109,7 @@ rs_unsafe fn sift_f2_tier_maintain(
     keep_dead: bool,
 );
 c_unsafe fn sift_f2_time_window(
-    f: *const c_void,
+    f: *const SiftF2Rel,
     preds: *const CColPred,
     npreds: c_int,
     w: *mut CF2TimeWin,
@@ -194,15 +169,7 @@ rs_try fn sift_r3_part_read_section(
     tag: u16,
     len_out: *mut u64,
     out: *mut *mut c_void);
-rs_unsafe fn sift_r3_part_read_section_bytes(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+rs_unsafe fn sift_r3_part_read_section_bytes(rel: *mut HostRel, part: *const sift_pg_col::host::types::CSiftPart, sec: *const CSecDirEntry, off: u64, len: u64, dst: *mut u8, err: *mut SiftErrBuf) -> SiftStatus;
 rs_safe fn exc_payload_one(
     v: &CGranuleView,
     col: c_int,
@@ -226,7 +193,7 @@ rs_unsafe fn sift_rs_granule_frame_str(
     off: *mut *mut u32,
     bytes: *mut *mut c_char,
     n_out: *mut c_int) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn sift_tier_pf_close(pf: *mut c_void);
+rs_unsafe fn sift_tier_pf_close(pf: *mut SiftTierPrefetch);
 rs_unsafe fn sift_tier_pf_table_step(
     rel: *mut HostRel,
     pin: *mut c_void,

@@ -198,7 +198,7 @@ fn scenario_ceilings(t: &mut TCheck) {
         super::sdict::sift_sdict_intern(&mut sd, c"beta".as_ptr(), 4);
         let mut sec_bytes: Vec<u8> = Vec::new();
         let mut w = empty_write();
-        w.append = vec_write as *const c_void;
+        w.append = (vec_write as *const u8).cast();
         w.arg = (&raw mut sec_bytes).cast();
         let mut wide = true;
         let st_ws = super::emit::sift_rs_f2a_sdict_write_stream(&mut w, &sd, &mut wide, &mut eb);
@@ -273,7 +273,7 @@ fn scenario_ceilings(t: &mut TCheck) {
             jumped: false,
             trigger: marker,
         };
-        out_w.append = jump_write as *const c_void;
+        out_w.append = (jump_write as *const u8).cast();
         out_w.arg = (&raw mut js).cast();
         let st_em = super::emit::object_out::sift_rs_f2a_emit_object(
             ptr::null_mut(),
@@ -299,7 +299,7 @@ fn scenario_ceilings(t: &mut TCheck) {
         m.hdr.flags = SIFT_SMETA_OFF64;
         m.monthmap = empty_section();
         m.monthmap.len = sp.tail_off + mm.len() as u64;
-        m.monthmap.read = sparse_read as *const c_void;
+        m.monthmap.read = (sparse_read as *const u8).cast();
         m.monthmap.arg = (&raw const sp).cast_mut().cast();
         let mut nm = 0u32;
         let _ = super::topk::monthmap::sift_rs_f2a_scope_monthmap_nmonths(

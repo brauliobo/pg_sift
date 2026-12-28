@@ -16,8 +16,10 @@ const SIFT_GSTATE_HASH_SEED1: u64 = 0xBF58_476D_1CE4_E5B9;
 const SIFT_TRANSFORM_VERSION_V2: u16 = 2;
 const SIFT_XFORM_F_COL_LINEAGE: u16 = 512;
 const SIFT_XFORM_STATE_GRAN_FOLD: u16 = 2;
-use crate::f2::consts::{SIFT_GSTATE_DV_SETTLED, SIFT_GSTATE_HAS_DELTA, SIFT_GSTATE_HAS_DV};
-use crate::f2::consts::{SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_NO_DV_SLICE};
+use crate::f2::consts::{
+    SIFT_GSTATE_DV_SETTLED, SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_HAS_DELTA, SIFT_GSTATE_HAS_DV,
+    SIFT_GSTATE_NO_DV_SLICE,
+};
 use crate::f2::storage::abi::consts::{COL_IN_SIZE, SIFT_GSTATE_HDR_FOLDED};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -246,14 +248,14 @@ pub unsafe fn sift_col_digest_rowbuf(
 ) -> *mut CTransformColDigest {
     unsafe {
         pg_result_out(p_0, core::ptr::null_mut(), |out| {
-            sift_rs_col_digest_rowbuf(p_0, p_1, p_2, out)
+            sift_rs_col_digest_rowbuf(p_0, p_1.cast(), p_2.cast(), out)
         })
     }
 }
 pub unsafe fn sift_rs_col_digest_rowbuf(
     rel: *mut HostRel,
-    rb: *mut c_void,
-    spec: *const c_void,
+    rb: *mut CSiftRowBuf,
+    spec: *const CSiftPartSpec,
     out_ptr: *mut *mut CTransformColDigest,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -270,13 +272,13 @@ pub unsafe fn sift_rs_col_digest_rowbuf(
         }
         let mut cols_buf = vec![0u8; (ncols as usize) * COL_IN_SIZE];
         let mut rcols = ptr::null();
-        sift_f2d_rowbuf_to_col_in(rb, cols_buf.as_mut_ptr(), spec, &mut rcols);
+        sift_f2d_rowbuf_to_col_in(rb.cast(), cols_buf.as_mut_ptr(), spec.cast(), &mut rcols);
         sift_rs_col_digest_cols(rel, rcols, ncols, n, out_ptr)?;
         Ok(())
     }
 }
 pub unsafe fn sift_hybrid_match_col_lineage(
-    hx: *const c_void,
+    hx: *const CSiftHybridCtx,
     items: *const u8,
     total: u32,
     epoch_id: i64,
@@ -382,7 +384,7 @@ pub unsafe fn sift_hybrid_match_col_lineage(
     }
 }
 pub unsafe fn sift_rs_xform_build_folded_gs(
-    ev: *const c_void,
+    ev: *const CSiftTransformEventView,
     nsrcs: u32,
     srcs: *const u8,
     out_ptr: &mut *mut c_void,
@@ -459,7 +461,7 @@ pub unsafe fn sift_rs_xform_build_folded_gs(
             return Ok(());
         }
         host_result!(sift_f2d_granule_state_serialize_cols_try(
-            entries.as_ptr().cast::<c_void>(),
+            entries.as_ptr().cast(),
             entries.len() as u32,
             cols_buf.as_ptr(),
             cols_buf.len() as u32,

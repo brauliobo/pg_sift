@@ -7,6 +7,7 @@ use crate::types::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CSiftExtent;
+use sift_abi::handles::{SiftBulkRun, SiftPartBulkWriter};
 use sift_abi::{HostMemCtx, HostRel};
 host_table! {
 manifest ManifestHost;
@@ -70,21 +71,21 @@ rs_safe fn read_parts_vec(
     out_pages: Option<&mut i32>,
     out_anchor: Option<&mut sift_f2_manifest::wire::SiftColDeltaAnchor>,
 ) -> Result<Option<Vec<sift_f2_manifest::wire::SiftPartDesc>>, sift_host::SiftError>;
-rs_unsafe fn sift_bulk_abort(w: *mut c_void, holdoff: u32);
-rs_unsafe fn sift_bulk_begin(w: *mut c_void, rel: *mut HostRel);
-rs_unsafe fn sift_bulk_end(w: *mut c_void) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn sift_bulk_abort(w: *mut SiftPartBulkWriter, holdoff: u32);
+rs_unsafe fn sift_bulk_begin(w: *mut SiftPartBulkWriter, rel: *mut HostRel);
+rs_unsafe fn sift_bulk_end(w: *mut SiftPartBulkWriter) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_bulk_extend(rel: *mut HostRel, ext: *const CSiftExtent, next: c_int) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn sift_bulk_page(w: *mut c_void, blk: u32) -> Result<*mut u8, sift_host::SiftError>;
-rs_unsafe fn sift_bulk_run_abort(run: *mut c_void);
+rs_unsafe fn sift_bulk_page(w: *mut SiftPartBulkWriter, blk: u32) -> Result<*mut u8, sift_host::SiftError>;
+rs_unsafe fn sift_bulk_run_abort(run: *mut SiftBulkRun);
 rs_unsafe fn sift_bulk_run_begin(
     rel: *mut HostRel,
     ext: *const CSiftExtent,
     next: c_int,
 ) -> Result<*mut c_void, sift_host::SiftError>;
-rs_unsafe fn sift_bulk_run_end(run: *mut c_void) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn sift_bulk_run_fresh(run: *const c_void, blk: u32) -> bool;
-rs_unsafe fn sift_bulk_run_page(run: *mut c_void) -> Result<*mut u8, sift_host::SiftError>;
-rs_unsafe fn sift_bulk_run_write(run: *mut c_void, blk: u32, page: *mut u8) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn sift_bulk_run_end(run: *mut SiftBulkRun) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn sift_bulk_run_fresh(run: *const SiftBulkRun, blk: u32) -> bool;
+rs_unsafe fn sift_bulk_run_page(run: *mut SiftBulkRun) -> Result<*mut u8, sift_host::SiftError>;
+rs_unsafe fn sift_bulk_run_write(run: *mut SiftBulkRun, blk: u32, page: *mut u8) -> Result<(), sift_host::SiftError>;
 c_unsafe fn sift_cdi_walk_group(
     p: *const sift_pg_base::abi::sift_types::CSiftColDeltaPatch,
     fn_ptr: SiftCdGroupCellFn,
@@ -104,21 +105,8 @@ rs_unsafe fn sift_col_delta_batch_split(
     next: u64,
     head: *mut CSiftColDeltaBatch,
 );
-c_unsafe fn sift_col_delta_build_part_map(
-    chain: *mut CSiftColDeltaChain,
-    part_gen: u64,
-    ngranules: u32,
-    ops: *const c_void,
-    why: *mut *const c_char,
-    observer: *const c_void,
-) -> *mut CSiftColDeltaPartMap;
-c_unsafe fn sift_col_delta_chain_append(
-    w: *const c_void,
-    a: *mut sift_f2_manifest::wire::SiftColDeltaAnchor,
-    b: *mut CSiftColDeltaBatch,
-    next: u64,
-    max_pages: u32,
-) -> u32;
+c_unsafe fn sift_col_delta_build_part_map(chain: *mut CSiftColDeltaChain, part_gen: u64, ngranules: u32, ops: *const sift_abi::handles::SiftColDeltaOps, why: *mut *const core::ffi::c_char, observer: *const sift_abi::handles::SiftColDeltaMapObserver) -> *mut CSiftColDeltaPartMap;
+c_unsafe fn sift_col_delta_chain_append(w: *const sift_abi::handles::SiftColDeltaWriter, a: *mut sift_f2_manifest::wire::SiftColDeltaAnchor, b: *mut CSiftColDeltaBatch, next: u64, max_pages: u32) -> u32;
 c_unsafe fn sift_col_delta_chain_free(c: *mut CSiftColDeltaChain);
 rs_unsafe fn sift_col_delta_chain_read_pruned(
     anchor: *const sift_f2_manifest::wire::SiftColDeltaAnchor,

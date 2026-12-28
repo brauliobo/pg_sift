@@ -13,7 +13,7 @@ use crate::c::{
 };
 use crate::hooks::check_status;
 use crate::plan::consts::SEEK_SET;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -21,7 +21,10 @@ use sift_planner::sort_layout::{
     BSORT_INIT_ARENA, BSORT_K0_NULL_FLAG, BSORT_LEN_MASK, bsort_merge_plan,
     bsort_should_prune_bound, maxalign,
 };
-unsafe fn tape_create(cx: *mut c_void, err: &mut SiftErrBuf) -> Result<BsTape, SiftStatus> {
+unsafe fn tape_create(
+    cx: *mut sift_abi::HostMemCtx,
+    err: &mut SiftErrBuf,
+) -> Result<BsTape, SiftStatus> {
     unsafe {
         let (mut data, mut headers) = (ptr::null_mut(), ptr::null_mut());
         check_status(sift_apc_bsort_buffile_create(cx, &mut data, err))?;
@@ -212,7 +215,7 @@ pub unsafe fn bsort_try_prune_bound(
             e.off = off;
             off += maxalign(u64::from(len));
         }
-        sift_apc_bsort_pfree(s.arena.cast::<c_void>());
+        sift_apc_bsort_pfree(s.arena.cast());
         s.arena = new_arena;
         s.arena_cap = new_cap;
         s.arena_used = off;
@@ -311,7 +314,7 @@ pub unsafe fn row_buffer(
         if len > *cap {
             let next = bsort_alloc_in_cx(s, len as usize, false, err)?;
             if !buf.is_null() {
-                sift_apc_bsort_pfree(buf.cast::<c_void>());
+                sift_apc_bsort_pfree(buf.cast());
             }
             *cap = len;
             return Ok(next);
@@ -496,11 +499,11 @@ pub unsafe fn bsort_heap_free_runs(s: &mut CSiftBlockSort) {
         for i in 0..s.nmruns {
             let cur = (*s.mruns.add(i as usize)).cur_row;
             if !cur.is_null() {
-                sift_apc_bsort_pfree(cur.cast::<c_void>());
+                sift_apc_bsort_pfree(cur.cast());
             }
         }
         if !s.mruns.is_null() {
-            sift_apc_bsort_pfree(s.mruns.cast::<c_void>());
+            sift_apc_bsort_pfree(s.mruns.cast());
         }
         s.mruns = ptr::null_mut();
         s.nmruns = 0;

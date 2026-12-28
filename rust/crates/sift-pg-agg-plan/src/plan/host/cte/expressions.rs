@@ -6,7 +6,6 @@ use crate::plan::host::fields;
 use crate::plan::host::snapshot;
 use crate::plan::pb::refuse;
 use crate::plan::tail::rows_out;
-use core::ffi::c_void;
 use sift_plan_ir::pg_ast::PgPtr;
 pub(crate) fn has_subplans(node: PgPtr) -> Result<u64, SiftError> {
     pg::ast_subplans(node.raw.cast())
@@ -77,11 +76,11 @@ pub(crate) fn arms_noted() -> Result<u64, SiftError> {
     Ok(u64::from(refuse::arms_noted()))
 }
 
-pub(crate) fn ext_piped(node: *mut c_void) -> Result<u64, SiftError> {
-    let mut ap = SiftApArgs::default();
-    ap.p[0] = node;
+pub(crate) fn ext_piped(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+    let mut ap = crate::plan::host::operations::ApCtePredicate::default();
+    ap.node = node.cast();
     operations::ext_piped(&mut ap)?;
-    Ok(ap.u[0])
+    Ok(ap.predicate)
 }
 
 pub(crate) fn planner_enabled() -> Result<u64, SiftError> {
@@ -89,7 +88,7 @@ pub(crate) fn planner_enabled() -> Result<u64, SiftError> {
     Ok((settings.flags >> 7) & 1)
 }
 
-pub(crate) fn scan_flags(node: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn scan_flags(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(inspect::scan_flags(node) & 3)
 }
 
@@ -101,24 +100,28 @@ pub(crate) fn copy_node(node: PgPtr) -> Result<PgPtr, SiftError> {
     Ok(from_ptr(pg::ast_copy(node.raw.cast())?))
 }
 
-pub(crate) fn alloc_zero(node: u64) -> Result<*mut c_void, SiftError> {
+pub(crate) fn alloc_zero(node: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::alloc_zero(node)?)
 }
 
-pub(crate) fn copy_string(node: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn copy_string(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(super::copy_string(node)?)
 }
 
-pub(crate) fn current_context() -> Result<*mut c_void, SiftError> {
+pub(crate) fn current_context() -> Result<*mut sift_abi::PgNode, SiftError> {
     let settings = snapshot::planner_settings();
-    Ok(settings.current_context)
+    Ok(settings.current_context.cast())
 }
 
-pub(crate) fn switch_context(node: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn switch_context(
+    node: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::switch(node))
 }
 
-pub(crate) fn proof_context(node: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn proof_context(
+    node: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::create_context(
         node,
         c"sift cte proof".as_ptr().cast_mut().cast(),
@@ -281,11 +284,13 @@ pub(crate) fn not_arg(node: PgPtr) -> Result<PgPtr, SiftError> {
     Ok(from_ptr(pg::ast_not_arg(node.raw.cast())))
 }
 
-pub(crate) fn strip_below_join(node: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(rows_out::below_join_strip_mut(node)? as usize as *mut c_void)
+pub(crate) fn strip_below_join(
+    node: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(rows_out::below_join_strip_mut(node)? as usize as *mut sift_abi::PgNode)
 }
 
-pub(crate) fn list_slot(node: PgPtr, other: u64) -> Result<*mut c_void, SiftError> {
+pub(crate) fn list_slot(node: PgPtr, other: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(crate::plan::host::client::list_slot(
         node.raw.cast(),
         other as i64,
@@ -395,47 +400,54 @@ pub(crate) fn grouping_set(node: u64, other: PgPtr) -> Result<PgPtr, SiftError> 
     )?))
 }
 
-pub(crate) fn table_open(node: u64, other: u64) -> Result<*mut c_void, SiftError> {
+pub(crate) fn table_open(node: u64, other: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let ap = pg::table_open(node, other as i64)?;
     Ok(ap)
 }
 
-pub(crate) fn relation_indexes(node: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn relation_indexes(
+    node: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let ap = pg::relation_indexes(node)?;
     Ok(ap)
 }
 
-pub(crate) fn index_open(node: u64) -> Result<*mut c_void, SiftError> {
+pub(crate) fn index_open(node: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let ap = pg::index_open(node, 1)?;
     Ok(ap)
 }
 
-pub(crate) fn attrmap(node: u64) -> Result<*mut c_void, SiftError> {
+pub(crate) fn attrmap(node: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::ast_attrmap(node as i64)?)
 }
 
-pub(crate) fn column_default(node: *mut c_void, other: u64) -> Result<*mut c_void, SiftError> {
+pub(crate) fn column_default(
+    node: *mut sift_abi::PgNode,
+    other: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let ap = pg::column_default(node, other as i64)?;
     Ok(ap)
 }
 
-pub(crate) fn index_relation(node: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut ap = SiftApArgs::default();
-    ap.p[0] = node;
+pub(crate) fn index_relation(
+    node: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let mut ap = crate::plan::host::operations::ApCtePredicate::default();
+    ap.node = node.cast();
     operations::index_relation(&mut ap)?;
-    Ok(ap.u[0] as usize as *mut c_void)
+    Ok(ap.predicate as usize as *mut sift_abi::PgNode)
 }
 
-pub(crate) fn relation_oid(node: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn relation_oid(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let relation_info = inspect::relation_info(node);
     Ok(relation_info.oid)
 }
 
 pub(crate) fn copy_bytes(
-    node: *mut c_void,
-    other: *mut c_void,
+    node: *mut sift_abi::PgNode,
+    other: *mut sift_abi::PgNode,
     third: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe { ptr::copy_nonoverlapping(other.cast::<u8>(), node.cast::<u8>(), third as usize) };
     Ok(node)
 }
@@ -450,32 +462,35 @@ pub(crate) fn store_sizes() -> Result<u64, SiftError> {
     Ok(settings.store_sizes)
 }
 
-pub(crate) fn runs_agg(node: *mut c_void, other: *mut c_void) -> Result<u64, SiftError> {
-    let mut ap = SiftApArgs::default();
-    ap.p[0] = node;
-    ap.p[1] = other;
+pub(crate) fn runs_agg(
+    node: *mut sift_abi::PgNode,
+    other: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
+    let mut ap = crate::plan::host::operations::ApCtePredicate::default();
+    ap.node = node.cast();
+    ap.context = other.cast();
     operations::runs_agg(&mut ap)?;
-    Ok(ap.u[0])
+    Ok(ap.predicate)
 }
 
 pub(crate) fn relation_stats(
-    node: *mut c_void,
-    other: *mut c_void,
-    third: *mut c_void,
+    node: *mut sift_abi::PgNode,
+    other: *mut sift_abi::PgNode,
+    third: *mut sift_abi::PgNode,
     fourth: u64,
-    fifth: *mut c_void,
+    fifth: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    let mut ap = SiftApArgs::default();
-    ap.p[0] = node;
-    ap.p[1] = other;
-    ap.p[2] = third;
-    ap.p[3] = fifth;
-    ap.i[0] = fourth as i64;
+    let mut ap = crate::plan::host::operations::ApCtePredicate::default();
+    ap.node = node.cast();
+    ap.context = other.cast();
+    ap.argument = third.cast();
+    ap.result = fifth.cast();
+    ap.attribute = fourth as i64;
     operations::relation_stats(&mut ap)?;
-    Ok(ap.u[0])
+    Ok(ap.predicate)
 }
 
-pub(crate) fn json_features(node: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn json_features(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let ops = ap_host::fd_ptr(node, fields::FD_AGGPLAN_OPS);
     let features = inspect::features(ops);
     let j = features.json;
@@ -487,10 +502,10 @@ pub(crate) fn json_features(node: *mut c_void) -> Result<u64, SiftError> {
         | (((j >> 9) & 1) << 5))
 }
 
-pub(crate) fn column_scale(node: *mut c_void, other: u64) -> Result<u64, SiftError> {
-    let mut ap = SiftApArgs::default();
-    ap.p[0] = node;
-    ap.i[0] = other as i64;
+pub(crate) fn column_scale(node: *mut sift_abi::PgNode, other: u64) -> Result<u64, SiftError> {
+    let mut ap = crate::plan::host::operations::ApCtePredicate::default();
+    ap.node = node.cast();
+    ap.attribute = other as i64;
     operations::column_scale(&mut ap)?;
-    Ok(ap.u[0])
+    Ok(ap.predicate)
 }

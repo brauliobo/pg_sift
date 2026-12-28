@@ -18,7 +18,7 @@ use crate::seg::pagg::{
     sift_rs_cseg_set_bytes,
 };
 use crate::seg::points_read::{sift_rs_cseg_gorder_bytes, sift_rs_cseg_point_bytes};
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -41,7 +41,7 @@ struct SegSums {
     headers: i64,
 }
 fn emit_row(
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     total: &mut i64,
     section: &'static [u8],
     leaf: *const c_char,
@@ -83,7 +83,7 @@ fn add_segment(
         }
         for (c, dict_c) in dicts.iter_mut().enumerate().take(ncols) {
             let mut stored = 0u64;
-            sift_rs_cseg_dict_stored(seg, c as i32, &mut stored)?;
+            sift_rs_cseg_dict_stored(seg, c as c_int, &mut stored)?;
             *dict_c += stored as i64;
             dict_total += stored as i64;
         }
@@ -128,7 +128,7 @@ fn add_segment(
 }
 unsafe fn col_f1_sections_impl(
     rel: *mut HostRel,
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     cur_mcxt: *mut HostMemCtx,
     only_gen: i64,
 ) -> Result<(), SiftError> {
@@ -162,7 +162,7 @@ unsafe fn col_f1_sections_impl(
                 let sc = &*schema_ptr;
                 let ncols = sc.ncols as usize;
                 for c in 0..ncols {
-                    let def_ptr = sc.cols.add(c).cast::<c_void>();
+                    let def_ptr = sc.cols.add(c).cast::<u8>();
                     let r_ln = pg_leaf!(RootFormat; i32s_0: 6, p0: rel, p2: def_ptr).try_run()?;
                     let lname: *const c_char = r_ln.p1.cast();
                     emit_row(rsi, &mut total, b"chunks\0", lname, chunks[c])?;
@@ -217,7 +217,7 @@ unsafe fn col_f1_sections_impl(
             Ok(())
         })();
         if !snap.is_null() {
-            crate::execution_kernels::sift_dir_free(snap);
+            crate::execution_kernels::sift_dir_free(snap.cast());
         }
         res
     }
@@ -263,7 +263,7 @@ unsafe fn run_sections_sql(
             let r_nb = pg_leaf!(RootFormat; i32s_0: 14, p0: rel).try_run()?;
             if r_nb.u32s_1 != 0 {
                 let cx = cur_mcxt();
-                col_f1_sections_impl(rel.cast(), rsi, cx, only_gen)?;
+                col_f1_sections_impl(rel.cast(), rsi.cast(), cx, only_gen)?;
             }
             Ok(())
         })();

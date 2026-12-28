@@ -46,7 +46,7 @@ unsafe fn explain_reading(
             st_try!(explain_text(es, c"Bound Source", phase.source, err));
         } else {
             let ver = pg::sift_crt_pg_bounds_version() as i64;
-            let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut c_void).cast::<c_char>();
+            let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut u8).cast::<c_char>();
             st_try!(explain_int(es, c"Schema Version", ptr::null(), ver, err));
             st_try!(explain_text(es, c"Schema Digest", dig, err));
             st_try!(explain_text(es, c"Operation ID", phase.operation, err));
@@ -319,7 +319,7 @@ fn emit_reading(
                 m.reason
             };
             st_try!(f.lbl(46, reason_p, err));
-            super::crt_put_srf_row(out.rsi, &f.v, &f.nulls, err)
+            super::crt_put_srf_row(out.rsi.cast(), &f.v, &f.nulls, err)
         })();
         pg::sift_crt_pg_switch_context(old.cast());
         q::mcxt_reset(out.scratch);
@@ -663,7 +663,7 @@ pub(crate) unsafe fn sift_crt_resource_usage(
                     let d = sift_pg_base::try_status!(value, datum_num(loss, err));
                     f.put(34, d);
                 }
-                super::crt_put_srf_row(out.rsi, &f.v, &f.nulls, err)
+                super::crt_put_srf_row(out.rsi.cast(), &f.v, &f.nulls, err)
             })();
         }
         if out.status == SiftStatus::Ok && !h.is_null() {
@@ -728,7 +728,7 @@ pub unsafe fn sift_progress_explain(
 }
 unsafe fn progress_legacy_inner(
     r: &CProgressRow,
-    rsi: *mut c_void,
+    rsi: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let phase_count = sift_r3_host_prog_phase_count();
@@ -807,7 +807,7 @@ unsafe fn progress_legacy_inner(
     }
     unsafe {
         pg::sift_crt_pg_put_values(
-            rsi,
+            rsi.cast(),
             v.as_ptr().cast_mut().cast(),
             nulls.as_ptr().cast_mut().cast(),
             err,
@@ -815,7 +815,7 @@ unsafe fn progress_legacy_inner(
     }
 }
 pub(super) struct LegacyCtx {
-    pub(super) rsi: *mut c_void,
+    pub(super) rsi: *mut u8,
     pub(super) err: *mut SiftErrBuf,
     pub(super) status: SiftStatus,
 }

@@ -99,14 +99,7 @@ const _: () = assert!(core::mem::size_of::<CSiftVacSweepInputs>() == 28);
 const _: () = assert!(core::mem::size_of::<CSiftVacRelocInputs>() == 40);
 use crate::f2::storage::compact::runner::vac::run_api::vac_run_op_try;
 fn call_run_idx(ctx: *mut c_void, op: c_int, idx: usize) -> Result<CW14VacOp, SiftError> {
-    call_run(
-        ctx,
-        op,
-        CW14VacOp {
-            i0: idx as i32,
-            ..Default::default()
-        },
-    )
+    call_run(ctx, op, sift_pg_base::req!(CW14VacOp; i0: idx as i32))
 }
 fn call_run(ctx: *mut c_void, op: c_int, mut m: CW14VacOp) -> Result<CW14VacOp, SiftError> {
     unsafe { vac_run_op_try(ctx, op, &mut m)? };
@@ -117,70 +110,34 @@ struct PgVcpHost {
 }
 impl VacCompactPartHost for PgVcpHost {
     fn quarantine_bp_for(&mut self, blocks: u64) -> Result<bool, SiftError> {
-        Ok(call_run(
-            self.ctx,
-            1,
-            CW14VacOp {
-                u0: blocks,
-                ..Default::default()
-            },
-        )?
-        .b0)
+        Ok(call_run(self.ctx, 1, sift_pg_base::req!(CW14VacOp; u0: blocks))?.b0)
     }
     fn pacer_should_yield(&mut self, tier: i32) -> Result<bool, SiftError> {
-        Ok(call_run(
-            self.ctx,
-            2,
-            CW14VacOp {
-                i0: tier,
-                ..Default::default()
-            },
-        )?
-        .b0)
+        Ok(call_run(self.ctx, 2, sift_pg_base::req!(CW14VacOp; i0: tier))?.b0)
     }
     fn can_rewrite(&mut self, output_bytes: u64, nparts: i32) -> Result<bool, SiftError> {
         Ok(call_run(
             self.ctx,
             3,
-            CW14VacOp {
-                u0: output_bytes,
-                i0: nparts,
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; u0: output_bytes, i0: nparts),
         )?
         .b0)
     }
     fn maint_skip(&mut self, reason: i32) {
-        let _ = call_run(
-            self.ctx,
-            4,
-            CW14VacOp {
-                i0: reason,
-                ..Default::default()
-            },
-        );
+        let _ = call_run(self.ctx, 4, sift_pg_base::req!(CW14VacOp; i0: reason));
     }
     fn maint_skip_until(&mut self, reason: i32, xid: u64) {
         let _ = call_run(
             self.ctx,
             4,
-            CW14VacOp {
-                i0: reason,
-                u0: xid,
-                b0: true,
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; i0: reason, u0: xid, b0: true),
         );
     }
     fn maint_stage_write(&mut self, idx: i32, total: i32) {
         let _ = call_run(
             self.ctx,
             5,
-            CW14VacOp {
-                i0: idx,
-                i1: total,
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; i0: idx, i1: total),
         );
     }
     fn compact_group(
@@ -193,26 +150,13 @@ impl VacCompactPartHost for PgVcpHost {
         let r = call_run(
             self.ctx,
             6,
-            CW14VacOp {
-                i0: group_idx as i32,
-                i1: action,
-                b0: keep_level,
-                b1: *progress,
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; i0: group_idx as i32, i1: action, b0: keep_level, b1: *progress),
         )?;
         *progress = r.b1;
         Ok((r.b0, r.u0, r.i0))
     }
     fn post_group_cleanup(&mut self, bytes_out: u64) {
-        let _ = call_run(
-            self.ctx,
-            7,
-            CW14VacOp {
-                u0: bytes_out,
-                ..Default::default()
-            },
-        );
+        let _ = call_run(self.ctx, 7, sift_pg_base::req!(CW14VacOp; u0: bytes_out));
     }
     fn check_post_more_and_l2(
         &mut self,
@@ -222,11 +166,7 @@ impl VacCompactPartHost for PgVcpHost {
         let r = call_run(
             self.ctx,
             8,
-            CW14VacOp {
-                b0: progress,
-                u0: written,
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; b0: progress, u0: written),
         )?;
         Ok((r.b0, r.b1))
     }
@@ -298,52 +238,38 @@ pub(crate) unsafe fn sift_rs_vac_fold_high_cd(
     progress_inout: *mut bool,
     step_out: &mut c_int,
 ) -> Result<(), SiftError> {
+    if written_inout.is_null() || progress_inout.is_null() {
+        return Err(invalid_err("null fold_high_cd arg"));
+    }
+    let (mut written, mut progress) = unsafe { (*written_inout, *progress_inout) };
+    let step = run_fold_high_cd(
+        ngens.max(0) as usize,
+        budget,
+        worker_paced,
+        &mut written,
+        &mut progress,
+        || Ok(call_run(host_ctx, 2, sift_pg_base::req!(CW14VacOp; i0: 1))?.b0),
+        |i, prog| {
+            let r = call_run(
+                host_ctx,
+                10,
+                sift_pg_base::req!(CW14VacOp; i0: i as i32, b1: *prog),
+            )?;
+            *prog = r.b1;
+            Ok((r.b0, r.u0))
+        },
+        || {
+            let r = call_run(host_ctx, 11, CW14VacOp::default())?;
+            Ok((r.u0, r.b0))
+        },
+        || Ok(call_run(host_ctx, 12, CW14VacOp::default())?.b0),
+    )?;
     unsafe {
-        if written_inout.is_null() || progress_inout.is_null() {
-            return Err(invalid_err("null fold_high_cd arg"));
-        }
-        let (mut written, mut progress) = (*written_inout, *progress_inout);
-        let step = run_fold_high_cd(
-            ngens.max(0) as usize,
-            budget,
-            worker_paced,
-            &mut written,
-            &mut progress,
-            || {
-                Ok(call_run(
-                    host_ctx,
-                    2,
-                    CW14VacOp {
-                        i0: 1,
-                        ..Default::default()
-                    },
-                )?
-                .b0)
-            },
-            |i, prog| {
-                let r = call_run(
-                    host_ctx,
-                    10,
-                    CW14VacOp {
-                        i0: i as i32,
-                        b1: *prog,
-                        ..Default::default()
-                    },
-                )?;
-                *prog = r.b1;
-                Ok((r.b0, r.u0))
-            },
-            || {
-                let r = call_run(host_ctx, 11, CW14VacOp::default())?;
-                Ok((r.u0, r.b0))
-            },
-            || Ok(call_run(host_ctx, 12, CW14VacOp::default())?.b0),
-        )?;
         *written_inout = written;
         *progress_inout = progress;
         *step_out = step;
-        Ok(())
     }
+    Ok(())
 }
 pub(crate) fn sift_rs_vac_hand_off(
     host_ctx: *mut c_void,
@@ -397,13 +323,7 @@ impl PgVacMainHost {
         Ok(self.run(op, CW14VacOp::default())?.b0)
     }
     fn flag(&self, op: c_int, b0: bool) -> Result<CW14VacOp, SiftError> {
-        self.run(
-            op,
-            CW14VacOp {
-                b0,
-                ..Default::default()
-            },
-        )
+        self.run(op, sift_pg_base::req!(CW14VacOp; b0))
     }
     fn at(&self, op: c_int, entry: usize) -> Result<CW14VacOp, SiftError> {
         call_run_idx(self.ctx, op, entry)
@@ -411,10 +331,7 @@ impl PgVacMainHost {
     fn fill<T>(&self, op: c_int, out: &mut T) -> Result<(), SiftError> {
         self.run(
             op,
-            CW14VacOp {
-                p0: core::ptr::from_mut(out).cast(),
-                ..Default::default()
-            },
+            sift_pg_base::req!(CW14VacOp; p0: core::ptr::from_mut(out).cast()),
         )?;
         Ok(())
     }
@@ -424,11 +341,7 @@ impl VacRunMainHost for PgVacMainHost {
         Ok(self.flag(30, changed)?.b0)
     }
     fn settle_phase(&mut self, full: bool, settle_bp: bool) -> Result<bool, SiftError> {
-        let m = CW14VacOp {
-            b0: full,
-            b1: settle_bp,
-            ..Default::default()
-        };
+        let m = sift_pg_base::req!(CW14VacOp; b0: full, b1: settle_bp);
         Ok(self.run(33, m)?.b0)
     }
     fn seal_tier_and_handoff(
@@ -436,11 +349,7 @@ impl VacRunMainHost for PgVacMainHost {
         full: bool,
         backpressure: bool,
     ) -> Result<(u64, i32, bool), SiftError> {
-        let m = CW14VacOp {
-            b0: full,
-            b1: backpressure,
-            ..Default::default()
-        };
+        let m = sift_pg_base::req!(CW14VacOp; b0: full, b1: backpressure);
         let r = self.run(34, m)?;
         Ok((r.u0, r.i0, r.b0))
     }
@@ -474,19 +383,11 @@ impl VacSweepHost for PgVacMainHost {
         backpressure: bool,
         mode: i32,
     ) -> Result<i32, SiftError> {
-        let m = CW14VacOp {
-            i0: entry as i32,
-            i1: mode,
-            b0: backpressure,
-            ..Default::default()
-        };
+        let m = sift_pg_base::req!(CW14VacOp; i0: entry as i32, i1: mode, b0: backpressure);
         Ok(self.run(42, m)?.i0)
     }
     fn trace_compactions(&mut self, planned: u64) -> Result<(), SiftError> {
-        let m = CW14VacOp {
-            u0: planned,
-            ..Default::default()
-        };
+        let m = sift_pg_base::req!(CW14VacOp; u0: planned);
         self.run(43, m)?;
         Ok(())
     }
@@ -495,11 +396,7 @@ impl VacSweepHost for PgVacMainHost {
         first: usize,
         backpressure: bool,
     ) -> Result<(bool, usize), SiftError> {
-        let m = CW14VacOp {
-            i0: first as i32,
-            b0: backpressure,
-            ..Default::default()
-        };
+        let m = sift_pg_base::req!(CW14VacOp; i0: first as i32, b0: backpressure);
         let r = self.run(44, m)?;
         Ok((r.b0, r.i0.max(1) as usize))
     }
@@ -515,14 +412,7 @@ impl VacSweepHost for PgVacMainHost {
         written: &mut u64,
         cd_written: &mut u64,
     ) -> Result<i32, SiftError> {
-        let m = CW14VacOp {
-            i0: entry as i32,
-            b0: backpressure,
-            b1: fold_high_cd,
-            u0: *written,
-            u1: *cd_written,
-            ..Default::default()
-        };
+        let m = sift_pg_base::req!(CW14VacOp; i0: entry as i32, b0: backpressure, b1: fold_high_cd, u0: *written, u1: *cd_written);
         let r = self.run(46, m)?;
         *written = r.u0;
         *cd_written = r.u1;
@@ -532,11 +422,8 @@ impl VacSweepHost for PgVacMainHost {
         Ok(self.at(47, entry)?.b0)
     }
     fn finish_sweep(&mut self, finished: &[u32]) -> Result<(), SiftError> {
-        let m = CW14VacOp {
-            i0: finished.len() as i32,
-            cp0: finished.as_ptr().cast(),
-            ..Default::default()
-        };
+        let m =
+            sift_pg_base::req!(CW14VacOp; i0: finished.len() as i32, cp0: finished.as_ptr().cast());
         self.run(48, m)?;
         Ok(())
     }
@@ -555,10 +442,7 @@ impl VacTailHost for PgVacMainHost {
         self.act(50)
     }
     fn say_deferred(&mut self, written: u64) -> Result<(), SiftError> {
-        let m = CW14VacOp {
-            u0: written,
-            ..Default::default()
-        };
+        let m = sift_pg_base::req!(CW14VacOp; u0: written);
         self.run(51, m)?;
         Ok(())
     }
@@ -592,11 +476,7 @@ impl VacTailHost for PgVacMainHost {
         })
     }
     fn relocate_tail(&mut self, merged: bool, skip_current: bool) -> Result<bool, SiftError> {
-        let m = CW14VacOp {
-            b0: merged,
-            b1: skip_current,
-            ..Default::default()
-        };
+        let m = sift_pg_base::req!(CW14VacOp; b0: merged, b1: skip_current);
         Ok(self.run(61, m)?.b0)
     }
     fn rehome_due(&mut self) -> Result<bool, SiftError> {
@@ -626,10 +506,7 @@ impl VacTailHost for PgVacMainHost {
         self.ask(75)
     }
     fn record_clean(&mut self, settled_version: u64) -> Result<(), SiftError> {
-        let m = CW14VacOp {
-            u0: settled_version,
-            ..Default::default()
-        };
+        let m = sift_pg_base::req!(CW14VacOp; u0: settled_version);
         self.run(76, m)?;
         Ok(())
     }

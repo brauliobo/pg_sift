@@ -166,13 +166,14 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
             sift_f2b_hook_lineage_plan_init(
                 old.cast(),
                 log.cast(),
-                absorbed_buf.as_mut_ptr() as *mut c_void,
+                absorbed_buf.as_mut_ptr().cast(),
                 &mut max_gen,
                 output,
                 eb,
             )
         })?;
-        let (absorbed_ptr, naff_u) = (absorbed_buf.as_ptr() as *const c_void, naff as usize);
+        let absorbed_ptr = absorbed_buf.as_ptr();
+        let naff_u = naff as usize;
         let mut ptruns: Vec<Vec<TrackRun>> = Vec::with_capacity(naff_u);
         let mut aff_orig_gens: HashSet<u64> = HashSet::new();
         for a in 0..naff {
@@ -213,7 +214,8 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         for e in 0..nevents {
             let mut ev_ptr = ptr::null();
             let (mut flags, mut nmap) = (0u32, 0u32);
-            let (mut part_id, mut gmap) = (0u64, ptr::null());
+            let mut part_id = 0u64;
+            let mut gmap = ptr::null();
             sift_f2b_hook_lineage_ev_info(
                 log.cast(),
                 e,
@@ -307,7 +309,8 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                     next_tr.push(tr);
                     continue;
                 }
-                let (mut cur, end) = (tr.physical_first, tr.physical_first + tr.granule_count);
+                let mut cur = tr.physical_first;
+                let end = tr.physical_first + tr.granule_count;
                 let mut m = find_first_gm(gms, tr.part_gen, cur);
                 while m < gms.len() && cur < end {
                     let gm = gms[m].gm;

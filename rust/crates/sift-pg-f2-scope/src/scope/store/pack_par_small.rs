@@ -16,7 +16,6 @@ use crate::scope::store::chunk::planes_io::{
 use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopeStreamChunkPlan, CScopeSubChunk,
 };
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -47,60 +46,54 @@ struct SmallPackWindow {
     level: i32,
     queue: PackQueue,
 }
-unsafe extern "C" fn small_pack_stop_cb(arg: *mut c_void) {
-    unsafe { (*(arg.cast::<SmallPackWindow>())).queue.stop() };
-}
-unsafe extern "C" fn small_pack_loop_cb(thread: i32, arg: *mut c_void) {
+fn small_pack_one(w: &SmallPackWindow, i: u32) {
     unsafe {
-        let w = &*(arg.cast::<SmallPackWindow>());
-        while let Some(i) = w.queue.next(w.njobs, thread) {
-            let jb = &mut *w.jobs.add(i as usize);
-            let zsrc = if !jb.l1_buf.is_null() {
-                jb.l1_buf.cast_const()
+        let jb = &mut *w.jobs.add(i as usize);
+        let zsrc = if !jb.l1_buf.is_null() {
+            jb.l1_buf.cast_const()
+        } else {
+            jb.raw
+        };
+        let transposed = w.nspans > 0 && {
+            sift_scope_chunk_planes(
+                jb.scratch,
+                zsrc,
+                jb.start,
+                jb.rlen,
+                opt_slice(w.spans, w.nspans as usize),
+                w.nspans,
+                true,
+            )
+        };
+        let eff_level = if jb.cold && transposed {
+            SIFT_SCOPE_PACK_LEVEL
+        } else {
+            w.level
+        };
+        let mut clen = 0usize;
+        let mut eb = SiftErrBuf::default();
+        let zst = sift_host_zstd_compress(
+            if transposed {
+                jb.scratch.cast_const()
             } else {
-                jb.raw
-            };
-            let transposed = w.nspans > 0 && {
-                sift_scope_chunk_planes(
-                    jb.scratch,
-                    zsrc,
-                    jb.start,
-                    jb.rlen,
-                    opt_slice(w.spans, w.nspans as usize),
-                    w.nspans,
-                    true,
-                )
-            };
-            let eff_level = if jb.cold && transposed {
-                SIFT_SCOPE_PACK_LEVEL
-            } else {
-                w.level
-            };
-            let mut clen = 0usize;
-            let mut eb = SiftErrBuf::default();
-            let zst = sift_host_zstd_compress(
-                if transposed {
-                    jb.scratch.cast_const()
-                } else {
-                    zsrc
-                },
-                jb.rlen as usize,
-                eff_level,
-                jb.slot,
-                w.cap,
-                &mut clen,
-                &mut eb,
-            );
-            if !jb.have_crc {
-                jb.crc = crc32c(slice::from_raw_parts(jb.raw, jb.rlen as usize));
-            }
-            jb.clen = if zst == SiftStatus::Ok && clen > 0 && clen < jb.rlen as usize {
-                clen as u32
-            } else {
-                0
-            };
-            jb.planes = transposed;
+                zsrc
+            },
+            jb.rlen as usize,
+            eff_level,
+            jb.slot,
+            w.cap,
+            &mut clen,
+            &mut eb,
+        );
+        if !jb.have_crc {
+            jb.crc = crc32c(slice::from_raw_parts(jb.raw, jb.rlen as usize));
         }
+        jb.clen = if zst == SiftStatus::Ok && clen > 0 && clen < jb.rlen as usize {
+            clen as u32
+        } else {
+            0
+        };
+        jb.planes = transposed;
     }
 }
 pub(crate) struct SiftRsF2bPackSmallRunArgs {
@@ -273,13 +266,8 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                     level,
                     queue: PackQueue::new(),
                 };
-                w.queue.run(
-                    w.njobs,
-                    nthreads,
-                    small_pack_loop_cb,
-                    small_pack_stop_cb,
-                    (&raw const w).cast_mut().cast(),
-                )?;
+                w.queue
+                    .run(w.njobs, nthreads, |_, i| small_pack_one(&w, i))?;
             }
             for c in c0..c1 {
                 let (mut chunk_off, _, _, _) = super::scope_write_meta(out);

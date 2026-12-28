@@ -97,7 +97,7 @@ fn sel_next(bits: *const u64, nw: u32, from: u32) -> u32 {
 }
 pub(crate) unsafe fn filter_tids_pg_try(
     cu: *mut ColUnitC,
-    filter_p: *const c_void,
+    filter_p: *const SiftFilter,
     sel: *mut SiftColSelC,
     out_b: *mut bool,
     err: *mut SiftErrBuf,

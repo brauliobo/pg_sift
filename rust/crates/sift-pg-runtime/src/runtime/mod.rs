@@ -7,9 +7,9 @@ pub use sift_pg_core::sys::runtime::{
 pub mod stream;
 #[unsafe(no_mangle)]
 pub static sift_vtbl_runtime_runtime: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    codec::sift_cc_decode_strs_dict as *const ::core::ffi::c_void,
-    codec::sift_cc_decode_strs_into as *const ::core::ffi::c_void,
-    codec::sift_cc_strs_bytes as *const ::core::ffi::c_void,
-    stream::sift_sw_align as *const ::core::ffi::c_void,
-    stream::sift_wt_write_seghdr as *const ::core::ffi::c_void,
+    codec::sift_cc_decode_strs_dict as *const (),
+    codec::sift_cc_decode_strs_into as *const (),
+    codec::sift_cc_strs_bytes as *const (),
+    stream::sift_sw_align as *const (),
+    stream::sift_wt_write_seghdr as *const (),
 ]);

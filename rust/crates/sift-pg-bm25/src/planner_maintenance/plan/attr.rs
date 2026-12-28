@@ -1,3 +1,4 @@
+use super::{hook_dispatch, host, planner, planner_costs};
 use crate::dispatch::pg_pfree;
 use crate::guard::opt_slice;
 use crate::planner_maintenance::plan::ast::{
@@ -12,13 +13,12 @@ use crate::planner_maintenance::plan::ast::{
     strip_relabel,
 };
 use crate::planner_maintenance::plan_match::rinfo_pushable;
-use crate::planner_maintenance::{hook_dispatch, host, planner, planner_costs};
-use core::ffi::c_void;
 use core::ptr;
+use sift_bm25::planner_math::saop_descents as rs_saop_descents;
+use sift_bm25::planner_math::saop_saving_cost as rs_saop_saving;
 use sift_bm25::planner_math::{
     FilterEstimateFinishArgs, PushdownSpan, attr_commute_op, attr_op_from_btree_strat,
-    btree_descent_cost, filter_estimate_finish, saop_descents as rs_saop_descents,
-    saop_saving_cost as rs_saop_saving, span_correlate, span_intersect, span_union,
+    btree_descent_cost, filter_estimate_finish, span_correlate, span_intersect, span_union,
 };
 use sift_bm25::planner_rules::{
     AttrSemiSjSafeArgs, attr_is_int_type, attr_saop_op, attr_semi_sj_safe, attr_semi_worthwhile,
@@ -361,7 +361,7 @@ fn add_semi(
 }
 fn semi_var_pair(
     a: *mut sift_abi::PgNode,
-    b: *mut c_void,
+    b: *mut sift_abi::PgNode,
     relid: u32,
     dim_relid: u32,
 ) -> Result<Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, bool)>, SiftError> {
@@ -372,7 +372,8 @@ fn semi_var_pair(
     if va.tag != NT_VAR || vb.tag != NT_VAR || !va.child.is_null() || !vb.child.is_null() {
         return Ok(None);
     }
-    let (ano, bno) = (va.kind as u32, vb.kind as u32);
+    let ano = va.kind as u32;
+    let bno = vb.kind as u32;
     if ano == relid && (dim_relid == 0 || bno == dim_relid) && bno != relid {
         return Ok(Some((a, b, false)));
     }

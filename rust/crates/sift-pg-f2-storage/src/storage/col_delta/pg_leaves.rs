@@ -12,23 +12,17 @@ use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartTailView,
     CSiftPartitionEntry,
 };
+use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 use crate::f2::storage::build::scan::types::CSiftLazyGranule;
 use crate::f2::storage::compact::runner::pg_try::pg_try_into_err;
 use crate::f2::storage::l0::ops::SIFT_PT_L0_SLAB;
 use crate::f2::storage::store::types::CSiftGranuleView;
 use crate::host::{CSiftColDeltaDiskReader, CSiftColDeltaPageReader};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, HostTransactionStage, SiftErrBuf, SiftStatus};
-use sift_pg_base::zero::FromZeros;
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CColHostVis {
-    vis: *mut c_void,
-    guard: *mut c_void,
-}
-use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
+pub use sift_pg_table::leaf::CColHostVis;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CDeltaWriterOps {
@@ -126,8 +120,8 @@ unsafe fn sift_col_delta_load_chain_view(
     unsafe {
         crate::host::sift_col_delta_load_chain_view(
             sift_pg_table::leaf::cd_disk::SiftColDeltaLoadChainViewArgs {
-                rel: rel,
-                e: e,
+                rel,
+                e,
                 tv_p: tv,
                 r: reader,
                 pr: prune.cast(),
@@ -145,7 +139,7 @@ unsafe fn sift_granule_open_part(
     part: *const sift_pg_col::host::types::CSiftPart,
     rec: *const c_char,
     len: u32,
-    desc: *const c_void,
+    desc: *const sift_abi::PgTupleDesc,
 ) -> CSiftGranuleView {
     unsafe { abi_granule_open_part(rel, part, rec, len, desc.cast()) }
 }
@@ -158,18 +152,20 @@ unsafe fn sift_lazy_granule_open_desc(
     part: *const sift_pg_col::host::types::CSiftPart,
     g: u32,
     gd: *const c_void,
-    lg: *mut c_void,
+    lg: *mut sift_abi::handles::SiftLazyGranule,
 ) {
-    unsafe { crate::host::sift_lazy_granule_open_desc(rel.cast(), part.cast(), g, gd.cast(), lg) };
+    unsafe {
+        crate::host::sift_lazy_granule_open_desc(rel.cast(), part.cast(), g, gd.cast(), lg.cast())
+    };
 }
 #[inline]
 unsafe fn sift_lazy_granule_load(
     rel: *mut HostRel,
-    lg: *mut c_void,
+    lg: *mut sift_abi::handles::SiftLazyGranule,
     chunks: *const c_int,
     n: c_int,
 ) -> u64 {
-    unsafe { crate::host::sift_lazy_granule_load(rel.cast(), lg, chunks, n) }
+    unsafe { crate::host::sift_lazy_granule_load(rel.cast(), lg.cast(), chunks, n) }
 }
 #[inline]
 unsafe fn sift_granule_ints(
@@ -194,8 +190,8 @@ pub(crate) unsafe fn sift_cd_pg_part_spec_clone_try(
     }
 }
 pub(crate) unsafe fn sift_cd_pg_vis_filter(
-    c: *const c_void,
-    tidx: *const c_void,
+    c: *const CColHostVis,
+    tidx: *const CTidIndexEntry,
     tids: *const u64,
     nrows: u16,
     sel_mask: *mut u64,
@@ -291,7 +287,6 @@ impl<'a0> SiftCdPgChainLoadTryArgs<'a0> {
         }
     }
 }
-
 pub(crate) unsafe fn sift_cd_pg_chain_load_try(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -314,7 +309,7 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
         *why_out = ptr::null();
         ptr::write_bytes(chain, 0, 1);
         if with_struct_read {
-            let mut read: crate::f2::manifest::mf::io::CSiftStructRead = FromZeros::new_zeroed();
+            let mut read: crate::f2::manifest::mf::io::CSiftStructRead = zeroed();
             let rp = &raw mut read;
             let st_beg = pg_try_into_err(err, move || {
                 crate::f2::manifest::mf::rt_read::sift_struct_read_begin(rel, rp);
@@ -330,7 +325,7 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
                     head_mask: ptr::null_mut(),
                 };
                 let reader = sift_col_delta_disk_reader(&mut disk);
-                let mut local_tv: CSiftPartTailView = FromZeros::new_zeroed();
+                let mut local_tv: CSiftPartTailView = zeroed();
                 if !crate::f2::manifest::mf::rt_tail::sift_part_tail_read_chain(
                     rel,
                     e.cast(),
@@ -398,7 +393,7 @@ pub(crate) unsafe fn sift_cd_pg_point_row_read_try(
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
-            let mut lg: CSiftLazyGranule = FromZeros::new_zeroed();
+            let mut lg: CSiftLazyGranule = zeroed();
             let chunk = leaf + 1;
             let gd = (*pin).gdir.add(g as usize);
             sift_lazy_granule_open_desc(rel, (*pin).part, g, gd.cast(), (&raw mut lg).cast());
@@ -424,7 +419,7 @@ pub(crate) struct SiftCdPgSnapshotMapTryArgs<'a0> {
     pub(crate) tv: *const CSiftPartTailView,
     pub(crate) ver: u64,
     pub(crate) part: *const CSiftPart,
-    pub(crate) xc: *mut c_void,
+    pub(crate) xc: *mut CXidCache,
     pub(crate) out: *mut *const c_void,
     pub(crate) err: &'a0 mut SiftErrBuf,
 }
@@ -448,7 +443,7 @@ pub(crate) unsafe fn sift_cd_pg_snapshot_map_try(
                 tail: tv,
                 version: ver,
                 part,
-                xc,
+                xc: xc.cast(),
                 observer: ptr::null(),
             };
             let mut reader = CDeltaReader {
@@ -489,7 +484,7 @@ pub(crate) unsafe fn sift_cd_pg_stage_action_try(
         }
         pg_try_into_err(err, move || {
             if action == 1 {
-                crate::host::sift_col_delta_stage_event(rel.cast(), st_arg, part_id as i32, 0, 0);
+                crate::host::sift_col_delta_stage_event(rel.cast(), st_arg, part_id as c_int, 0, 0);
             } else {
                 ((*sift_f2_delta_ops.writer).stage)(
                     st_arg,
@@ -512,7 +507,7 @@ pub(crate) struct SiftCdPgLocatePubIfTryArgs<'a0> {
     pub(crate) remap: LocateRemapFn,
     pub(crate) arg: *mut c_void,
     pub(crate) loc: *mut CSiftF2Loc,
-    pub(crate) pins: *mut c_void,
+    pub(crate) pins: *mut sift_abi::HostMemCtx,
     pub(crate) ok_out: *mut bool,
     pub(crate) err: &'a0 mut SiftErrBuf,
 }
@@ -535,14 +530,14 @@ pub(crate) unsafe fn sift_cd_pg_locate_pub_if_try(
         pg_try_into_err(err, move || {
             let args = crate::storage::root::scan::locate_ops::SiftF2LocatePublishedIfArgs {
                 rel: index,
-                store: store,
-                tid: tid,
+                store,
+                tid,
                 live_only: true,
                 range: range.cast(),
-                accept: accept as *const c_void,
-                remap: remap as *const c_void,
-                arg: arg,
-                loc: loc,
+                accept: (accept as *const u8).cast(),
+                remap: (remap as *const u8).cast(),
+                arg,
+                loc,
             };
             *ok_out = if pins.is_null() {
                 crate::f2::storage::root::scan::locate_ops::sift_f2_locate_published_if(args)
@@ -624,8 +619,8 @@ pub(crate) unsafe fn sift_cd_pg_stage_upd_prep_try(
         let mut all_keys = false;
         let st = sift_cd_pg_upd_tuple_info(
             env,
-            oldt,
-            newt,
+            oldt.cast(),
+            newt.cast(),
             &mut index,
             new_tid_out,
             &mut all_keys,
@@ -652,10 +647,15 @@ pub(crate) unsafe fn sift_cd_pg_stage_upd_prep_try(
                 }
             }
             if index_unchanged && all_keys {
-                *res_out = FromZeros::new_zeroed();
+                *res_out = zeroed();
                 (*res_out).pred = 3; // SIFT_PRED_BOTH
             } else {
-                crate::f2::manifest::col_delta_diff::sift_f2_diff_update(env, oldt, newt, res_out);
+                crate::f2::manifest::col_delta_diff::sift_f2_diff_update(
+                    env,
+                    oldt.cast(),
+                    newt.cast(),
+                    res_out,
+                );
             }
             if (*res_out).pred == 3
                 && !(*res_out).key_changed
@@ -705,7 +705,7 @@ pub(crate) unsafe fn sift_cd_pg_walk_reverse_try(
             *why_out = crate::host::sift_col_delta_walk_reverse(
                 anchor.cast(),
                 &reader,
-                cb as *mut c_void,
+                (cb as *mut u8).cast(),
                 arg,
             );
         })
@@ -736,12 +736,15 @@ pub(crate) unsafe fn sift_cd_pg_move_deleted_try(
     unsafe {
         pg_try_into_err(err, move || {
             let st = crate::f2::storage::store::sift_f2_store_open(index);
-            let pin = sift_f2_pin_hold(crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_open(
-                index,
-                st,
-                part.cast(),
-                part_id,
-            ));
+            let pin = sift_f2_pin_hold(
+                crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_open(
+                    index,
+                    st,
+                    part.cast(),
+                    part_id,
+                )
+                .cast(),
+            );
             let dg = crate::f2::storage::l0::gbuf::dv::sift_f2_pin_dv_granule(index, pin, g);
             *del_out = !dg.is_null()
                 && crate::f2::storage::l0::delvec::api::sift_dv_row_deleted(dg, row, xc.cast());
@@ -796,7 +799,11 @@ pub(crate) unsafe fn sift_cd_pg_slab_visit_try(
             if (sl.flags & SIFT_L0_SLAB_HEAPREF) != 0 {
                 let refs = data.add(size_of::<CL0SlabPageData>()).cast::<CL0HeapRef>();
                 for hr in sift_pg_base::guard::opt_slice(refs, usize::from(sl.page_rows)) {
-                    if crate::f2::storage::part::vis::sift_vis_inserted_cached(xc, hr.xmin, 0) {
+                    if crate::f2::storage::part::vis::sift_vis_inserted_cached(
+                        xc.cast(),
+                        hr.xmin,
+                        0,
+                    ) {
                         let bno = u64::from(hr.ctid.block());
                         on_tid(arg, (bno << 16) | u64::from(hr.ctid.ip_posid));
                     }
@@ -810,7 +817,11 @@ pub(crate) unsafe fn sift_cd_pg_slab_visit_try(
                     );
                     let b = &*bp.cast::<CL0BatchHeaderPrefix>();
                     off = off.wrapping_add(b.bytes);
-                    if crate::f2::storage::part::vis::sift_vis_inserted_cached(xc, b.xmin, b.cmin) {
+                    if crate::f2::storage::part::vis::sift_vis_inserted_cached(
+                        xc.cast(),
+                        b.xmin,
+                        b.cmin,
+                    ) {
                         let nrows = usize::from(b.nrows);
                         if nrows > SIFT_L0_MICRO_MIN {
                             *bad_p = true;
@@ -866,16 +877,16 @@ pub(crate) unsafe fn sift_cd_pg_validate_locate_try(
     unsafe {
         pg_try_into_err(err, move || {
             let store = crate::f2::storage::store::sift_f2_store_open(index);
-            let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
+            let mut loc: CSiftF2Loc = zeroed();
             let found = crate::f2::storage::root::scan::locate_ops::sift_f2_locate_read_in(
-                crate::storage::root::scan::locate_ops::SiftF2LocateReadInArgs {
-                    pins: visit,
+                crate::f2::storage::root::scan::locate_ops::SiftF2LocateReadInArgs {
+                    pins: visit.cast(),
                     rel: index,
-                    store: store,
-                    tid: tid,
+                    store,
+                    tid,
                     live: xc,
-                    remap: cb as *const c_void,
-                    arg: arg,
+                    remap: (cb as *const u8).cast(),
+                    arg,
                     loc: (&raw mut loc),
                 },
             );

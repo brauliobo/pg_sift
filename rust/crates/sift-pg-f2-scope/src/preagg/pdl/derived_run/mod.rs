@@ -10,6 +10,7 @@ use crate::preagg::pdl::*;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::handles::FormDataPgAttribute;
 use sift_abi::pg::BLCKSZ;
 use sift_f2_wire::epoch_wire::{DIR_HEADER, GranuleDirPageHdr};
 use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
@@ -25,7 +26,7 @@ pub(crate) struct StatusSubCtx {
     kind: i32,
     check_lag: bool,
     heap: *mut sift_abi::HostRel,
-    base: *mut c_void,
+    base: *mut u8,
     index: *mut sift_abi::HostRel,
     meta: *const c_void,
     read_cb: unsafe extern "C" fn(
@@ -39,10 +40,17 @@ pub(crate) struct StatusSubCtx {
     out: CDerivedStatusReadOut,
 }
 pub(crate) fn subxact_status_read(arg: *mut StatusSubCtx) {
+    let c = unsafe { &mut *arg };
     unsafe {
-        let c = &mut *arg;
-        (c.read_cb)(c.heap, c.base, c.index, c.meta, c.check_lag, &mut c.out);
-    }
+        (c.read_cb)(
+            c.heap,
+            c.base.cast(),
+            c.index,
+            c.meta,
+            c.check_lag,
+            &mut c.out,
+        )
+    };
 }
 /* ---- 1. Derived page raw reads, guard, and predicate C-ABI helpers ---- */
 pub(crate) unsafe fn sift_derived_read_root_branches_raw(
@@ -118,7 +126,7 @@ pub(crate) fn sift_derived_guard_run_subxact(
             arg,
             run_cx,
             core::ptr::null_mut(),
-            fn_cb as *mut c_void,
+            (fn_cb as *mut u8).cast(),
             0,
             1,
         )?;
@@ -156,32 +164,30 @@ pub(crate) unsafe fn sift_derived_guard_handle_err(
     }
 }
 pub unsafe extern "C" fn sift_derived_scalar_datum(
-    store: *const c_void,
-    att: *mut c_void,
+    store: *const sift_abi::handles::SiftF2Store,
+    att: *mut FormDataPgAttribute,
     leaf: c_int,
     cell: sift_pg_base::abi::sift_types::CSiftCell,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> u64 {
-    unsafe {
-        pg_call_val(|| {
-            let kinds = *(store.byte_add(208).cast::<*const c_int>());
-            let kind = *kinds.add(leaf as usize);
-            let val = sift_derived_cell_value((&raw const cell).cast(), kind);
-            let a = sift_pdl_pg_f2_slot_patch_datum(
-                i64::from(leaf),
-                store.cast_mut(),
-                att,
-                (&raw const val).cast_mut().cast(),
-                cx,
-                u64::from(cell.slen),
-            )?;
-            Ok(a)
-        })
-    }
+    pg_call_val(|| {
+        let kinds = unsafe { *(store.byte_add(208).cast::<*const c_int>()) };
+        let kind = unsafe { *kinds.add(leaf as usize) };
+        let val = unsafe { sift_derived_cell_value((&raw const cell).cast(), kind) };
+        let a = sift_pdl_pg_f2_slot_patch_datum(
+            i64::from(leaf),
+            store.cast_mut().cast(),
+            att.cast(),
+            (&raw const val).cast_mut().cast(),
+            cx.cast(),
+            u64::from(cell.slen),
+        )?;
+        Ok(a)
+    })
 }
 pub unsafe extern "C" fn sift_derived_predicate_begin(
     heap: *mut sift_abi::HostRel,
-    quals: *mut c_void,
+    quals: *mut sift_abi::PgList,
 ) -> CDerivedPredicate {
     let mut p = CDerivedPredicate {
         estate: ptr::null_mut(),
@@ -190,13 +196,13 @@ pub unsafe extern "C" fn sift_derived_predicate_begin(
         slot: ptr::null_mut(),
         attrs: ptr::null_mut(),
     };
-    pg_call(|| sift_pdl_pg_predicate_init(heap.cast(), quals, (&raw mut p).cast()));
+    pg_call(|| sift_pdl_pg_predicate_init(heap.cast(), quals.cast(), (&raw mut p).cast()));
     p
 }
 pub unsafe extern "C" fn sift_derived_predicate_pass(
     p: *const CDerivedPredicate,
     base: *const CDerivedBase,
-    rows: *const c_void,
+    rows: *const sift_abi::HostRowBuf,
     r: c_int,
     unknown: *mut bool,
 ) -> bool {
@@ -208,18 +214,18 @@ pub unsafe extern "C" fn sift_derived_predicate_pass(
             i64::from(r),
             p.cast_mut().cast(),
             base.cast_mut().cast(),
-            rows.cast_mut(),
+            rows.cast_mut().cast(),
             unknown.cast(),
         )?;
         Ok(a != 0)
     })
 }
 pub unsafe extern "C" fn sift_derived_predicate_ok(
-    predicate: *mut c_void,
+    predicate: *mut sift_abi::PgList,
     require_leakproof: bool,
 ) -> bool {
     pg_call_val(|| {
-        let a = sift_pdl_pg_pdl_bad_pred_walk(predicate, u64::from(require_leakproof))?;
+        let a = sift_pdl_pg_pdl_bad_pred_walk(predicate.cast(), u64::from(require_leakproof))?;
         Ok(a != 0)
     })
 }
@@ -397,7 +403,7 @@ pub(crate) fn sift_host_derived_check_run_steps(
             ck,
             heap,
             index,
-            storage_fn as *mut c_void,
+            (storage_fn as *mut u8).cast(),
             u64::from(indexoid),
         );
         let _ = sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK);

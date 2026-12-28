@@ -128,7 +128,7 @@ pub(crate) unsafe fn mcxt_parent(
         }
     }
 }
-pub(crate) unsafe fn mcxt_set_parent(p0: *const sift_abi::HostMemCtx, p1: *const c_void) -> u64 {
+pub(crate) unsafe fn mcxt_set_parent(p0: *const sift_abi::HostMemCtx, p1: *const u8) -> u64 {
     unsafe {
         MemoryContextSetParent(p0.cast_mut(), p1.cast_mut().cast());
         0
@@ -146,18 +146,18 @@ pub(crate) unsafe fn mcxt_reset(p0: *const sift_abi::HostMemCtx) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn mcxt_reg_cb(p0: *const sift_abi::HostMemCtx, p1: *const c_void) -> u64 {
+pub(crate) unsafe fn mcxt_reg_cb(p0: *const sift_abi::HostMemCtx, p1: *const u8) -> u64 {
     unsafe {
-        MemoryContextRegisterResetCallback(p0.cast_mut(), p1.cast_mut());
+        MemoryContextRegisterResetCallback(p0.cast_mut(), p1.cast_mut().cast());
         0
     }
 }
-pub(crate) unsafe fn mcxt_alloc_nooom(p0: *const c_void, i0: i64) -> *mut c_void {
-    unsafe { MemoryContextAllocExtended(p0.cast_mut().cast(), i0 as usize, 0x02) }
+pub(crate) unsafe fn mcxt_alloc_nooom(p0: *const u8, i0: i64) -> *mut u8 {
+    unsafe { (MemoryContextAllocExtended(p0.cast_mut().cast(), i0 as usize, 0x02)).cast() }
 }
-pub(crate) unsafe fn pg_hash_destroy(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn pg_hash_destroy(p0: *const u8) -> u64 {
     unsafe {
-        hash_destroy(p0.cast_mut());
+        hash_destroy(p0.cast_mut().cast());
         0
     }
 }
@@ -181,21 +181,22 @@ pub(crate) fn prog_test_off() -> u64 {
         0
     }
 }
-pub(crate) fn prog_phase_op(i0: i64) -> *mut c_void {
+pub(crate) fn prog_phase_op(i0: i64) -> *mut u8 {
     unsafe {
         let phases = pg::sift_crt_pg_phases() as usize as *const cache_prog::CSiftPhase;
         let n = pg::sift_crt_pg_phase_count() as i64;
         if i0 >= 0 && i0 < n && !phases.is_null() {
-            (*phases.add(i0 as usize))
+            ((*phases.add(i0 as usize))
                 .operation
                 .cast_mut()
-                .cast::<c_void>()
+                .cast::<c_void>())
+            .cast()
         } else {
-            core::ptr::null_mut::<c_void>()
+            core::ptr::null_mut::<c_void>().cast()
         }
     }
 }
-pub(crate) fn prog_am_op(i0: i64) -> *mut c_void {
+pub(crate) fn prog_am_op(i0: i64) -> *mut u8 {
     unsafe {
         let am = i0 as u32;
         let cat = sift_catalog();
@@ -208,7 +209,7 @@ pub(crate) fn prog_am_op(i0: i64) -> *mut c_void {
         } else {
             c"sift".as_ptr()
         };
-        s.cast_mut().cast::<c_void>()
+        s.cast_mut().cast::<c_void>().cast()
     }
 }
 pub(crate) fn prog_res_phase(i0: i64) -> u64 {
@@ -222,17 +223,18 @@ pub(crate) fn prog_res_phase(i0: i64) -> u64 {
         }
     }
 }
-pub(crate) fn prog_table_try() -> *mut c_void {
+pub(crate) fn prog_table_try() -> *mut u8 {
     unsafe {
         sift_dsm_try(
             c"sift_progress_3".as_ptr(),
             PROGRESS_TOTAL,
             progress_dsm_init,
         )
+        .cast()
     }
 }
-pub(crate) unsafe fn prog_table_find(p0: *const c_void) -> *mut c_void {
-    unsafe { sift_dsm_find(c"sift_progress_3".as_ptr(), p0.cast_mut().cast()) }
+pub(crate) unsafe fn prog_table_find(p0: *const u8) -> *mut u8 {
+    unsafe { sift_dsm_find(c"sift_progress_3".as_ptr(), p0.cast_mut().cast()).cast() }
 }
 pub(crate) fn prog_reg_hooks() -> u64 {
     unsafe {
@@ -245,10 +247,10 @@ pub(crate) fn prog_reg_hooks() -> u64 {
         0
     }
 }
-pub(crate) unsafe fn prog_rel_start(p0: *const c_void, p1: *const c_void) -> u64 {
+pub(crate) unsafe fn prog_rel_start(p0: *const u8, p1: *const u8) -> u64 {
     unsafe {
         let mut raw = [0u8; 16 + 64];
-        pg::sift_crt_pg_relation_info(p0, raw.as_mut_ptr().cast());
+        pg::sift_crt_pg_relation_info(p0.cast(), raw.as_mut_ptr().cast());
         let u = slice::from_raw_parts(raw.as_ptr().cast::<u32>(), 4);
         let out = &mut *p1.cast_mut().cast::<progress::CRelStartInfo>();
         out.db = MyDatabaseId;
@@ -265,10 +267,10 @@ pub(crate) unsafe fn prog_rel_start(p0: *const c_void, p1: *const c_void) -> u64
         0
     }
 }
-pub(crate) unsafe fn prog_rel_name_am(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
+pub(crate) unsafe fn prog_rel_name_am(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
     unsafe {
         let mut raw = [0u8; 16 + 64];
-        pg::sift_crt_pg_relation_info(p0, raw.as_mut_ptr().cast());
+        pg::sift_crt_pg_relation_info(p0.cast(), raw.as_mut_ptr().cast());
         let u = slice::from_raw_parts(raw.as_ptr().cast::<u32>(), 4);
         if !p1.is_null() {
             ptr::copy_nonoverlapping(raw.as_ptr().add(16), p1.cast_mut().cast(), 64);
@@ -295,7 +297,7 @@ pub(crate) fn prog_test_gate() -> u64 {
         0
     }
 }
-pub(crate) unsafe fn prog_close_rel(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn prog_close_rel(p0: *const u8) -> u64 {
     unsafe {
         relation_close(p0.cast_mut().cast(), ACCESS_SHARE_LOCK);
         0
@@ -309,19 +311,19 @@ pub(crate) fn may_read_stats() -> u64 {
         ))
     }
 }
-pub(crate) unsafe fn verify_dir_free(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn verify_dir_free(p0: *const u8) -> u64 {
     unsafe {
-        sift_dir_free(p0.cast_mut());
+        sift_dir_free(p0.cast_mut().cast());
         0
     }
 }
-pub(crate) unsafe fn verify_snap_info(p0: *const c_void, p1: *const c_void) -> u64 {
+pub(crate) unsafe fn verify_snap_info(p0: *const u8, p1: *const u8) -> u64 {
     unsafe {
         let mut o = [0u64; 5];
-        pg::sift_crt_pg_dir_info(p0, o.as_mut_ptr().cast());
+        pg::sift_crt_pg_dir_info(p0.cast(), o.as_mut_ptr().cast());
         #[repr(C)]
         struct CSnapOut {
-            segs: *const c_void,
+            segs: *const u8,
             nsegs: i32,
             nchain: i32,
             chain: *const u32,
@@ -330,7 +332,7 @@ pub(crate) unsafe fn verify_snap_info(p0: *const c_void, p1: *const c_void) -> u
             next_gen: u64,
         }
         let out = &mut *p1.cast_mut().cast::<CSnapOut>();
-        out.segs = o[0] as usize as *const c_void;
+        out.segs = (o[0] as usize as *const u8).cast();
         out.nsegs = (o[1] & 0xFFFF_FFFF) as i32;
         out.nchain = (o[1] >> 32) as i32;
         out.chain = o[2] as usize as *const u32;
@@ -340,28 +342,28 @@ pub(crate) unsafe fn verify_snap_info(p0: *const c_void, p1: *const c_void) -> u
         0
     }
 }
-pub(crate) unsafe fn resowner_leave(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn resowner_leave(p0: *const u8) -> u64 {
     unsafe {
-        CurrentResourceOwner = p0.cast_mut();
+        CurrentResourceOwner = p0.cast_mut().cast();
         0
     }
 }
-pub(crate) unsafe fn resowner_release(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn resowner_release(p0: *const u8) -> u64 {
     unsafe {
         if !p0.is_null() {
             let o = p0.cast_mut();
-            ResourceOwnerRelease(o, 1, false, true);
-            ResourceOwnerRelease(o, 2, false, true);
-            ResourceOwnerRelease(o, 3, false, true);
-            ResourceOwnerDelete(o);
+            ResourceOwnerRelease(o.cast(), 1, false, true);
+            ResourceOwnerRelease(o.cast(), 2, false, true);
+            ResourceOwnerRelease(o.cast(), 3, false, true);
+            ResourceOwnerDelete(o.cast());
         }
         0
     }
 }
-pub(crate) unsafe fn buffile_close_quiet(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn buffile_close_quiet(p0: *const u8) -> u64 {
     unsafe {
         if !p0.is_null() {
-            BufFileClose(p0.cast_mut());
+            BufFileClose(p0.cast_mut().cast());
         }
         0
     }
@@ -376,10 +378,10 @@ pub(crate) fn meta_test_f1() -> u64 {
         0
     }
 }
-pub(crate) unsafe fn meta_rel_info(p0: *const c_void, p1: *const c_void) -> u64 {
+pub(crate) unsafe fn meta_rel_info(p0: *const u8, p1: *const u8) -> u64 {
     unsafe {
         let mut o = [0u32; 5];
-        pg::sift_crt_pg_locator(p0, o.as_mut_ptr().cast());
+        pg::sift_crt_pg_locator(p0.cast(), o.as_mut_ptr().cast());
         let out = &mut *p1.cast_mut().cast::<CMetaRelInfoOut>();
         out.oid = o[0];
         out.loc = CRelFileLocator {
@@ -393,22 +395,22 @@ pub(crate) unsafe fn meta_rel_info(p0: *const c_void, p1: *const c_void) -> u64 
         0
     }
 }
-pub(crate) unsafe fn meta_ops_ptrs(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn meta_ops_ptrs(p0: *const u8) -> u64 {
     unsafe {
-        let ptrs = slice::from_raw_parts_mut(p0.cast_mut().cast::<*const c_void>(), 3);
+        let ptrs = slice::from_raw_parts_mut(p0.cast_mut().cast::<*const u8>(), 3);
         ptrs[0] = (&raw const sift_f2_inspect_ops).cast();
         ptrs[1] = (&raw const sift_f1_table_inspect_ops).cast();
         ptrs[2] = (&raw const sift_directory_inspect_ops).cast();
         0
     }
 }
-pub(crate) unsafe fn tbl_is_table(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn tbl_is_table(p0: *const u8) -> u64 {
     unsafe { u64::from(sift_tbl_is_table(p0.cast_mut().cast())) }
 }
-pub(crate) unsafe fn col_is_index(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn col_is_index(p0: *const u8) -> u64 {
     unsafe { u64::from(sift_col_is_index(p0.cast_mut().cast())) }
 }
-pub(crate) unsafe fn plan_cache_peek(p0: *const c_void, p1: *const c_void) -> u64 {
+pub(crate) unsafe fn plan_cache_peek(p0: *const u8, p1: *const u8) -> u64 {
     unsafe {
         u64::from(plan::sift_col_meta_plan_cache_peek(
             p0.cast(),
@@ -425,26 +427,30 @@ pub(crate) unsafe fn wt_is_bulk(p0: *const sift_abi::HostWriteTarget) -> u64 {
         u64::from(!wt.bulk.is_null())
     }
 }
-pub(crate) unsafe fn wt_expect(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn wt_expect(p0: *const u8) -> u64 {
     unsafe { (*p0.cast::<crate::crt::host::pg_syms::CSiftWriteTarget>()).expect }
 }
-pub(crate) unsafe fn wt_index(p0: *const sift_abi::HostWriteTarget) -> *mut c_void {
-    unsafe { ((*p0.cast::<crate::crt::host::pg_syms::CSiftWriteTarget>()).index).cast::<c_void>() }
-}
-pub(crate) unsafe fn page_init_data(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
+pub(crate) unsafe fn wt_index(p0: *const sift_abi::HostWriteTarget) -> *mut u8 {
     unsafe {
-        sift_page_init_data(p0.cast_mut(), i0 as u16, *p1.cast::<u64>());
+        ((*p0.cast::<crate::crt::host::pg_syms::CSiftWriteTarget>()).index)
+            .cast::<c_void>()
+            .cast()
+    }
+}
+pub(crate) unsafe fn page_init_data(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
+    unsafe {
+        sift_page_init_data(p0.cast_mut().cast(), i0 as u16, *p1.cast::<u64>());
         0
     }
 }
-pub(crate) unsafe fn page_set_used(p0: *const c_void, i0: i64) -> u64 {
+pub(crate) unsafe fn page_set_used(p0: *const u8, i0: i64) -> u64 {
     unsafe {
-        sift_page_set_used(p0.cast_mut(), i0 as u16);
+        sift_page_set_used(p0.cast_mut().cast(), i0 as u16);
         0
     }
 }
-pub(crate) unsafe fn page_data_ptr(p0: *const c_void) -> *mut c_void {
-    unsafe { p0.cast::<u8>().add(24).cast_mut().cast::<c_void>() }
+pub(crate) unsafe fn page_data_ptr(p0: *const u8) -> *mut u8 {
+    unsafe { p0.cast::<u8>().add(24).cast_mut().cast::<c_void>().cast() }
 }
 pub(crate) unsafe fn wt_bm25_f21(p0: *const sift_abi::HostWriteTarget) -> u64 {
     unsafe {
@@ -533,13 +539,13 @@ pub(crate) fn sr_prefetch_lim() -> u64 {
         (wm / 8192).clamp(16, 4096) as u64
     }
 }
-pub(crate) unsafe fn sr_stream_end(p0: *const c_void) -> u64 {
+pub(crate) unsafe fn sr_stream_end(p0: *const u8) -> u64 {
     unsafe {
         let sr = &mut *p0
             .cast_mut()
             .cast::<crate::crt::host::pg_syms::CSiftStreamReader>();
         if !sr.stream.is_null() {
-            read_stream_end(sr.stream);
+            read_stream_end(sr.stream.cast());
             sr.stream = ptr::null_mut();
         }
         0

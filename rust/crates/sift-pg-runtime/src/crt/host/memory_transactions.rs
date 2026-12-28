@@ -53,10 +53,7 @@ pub(crate) unsafe fn sift_r3_host_mcxt_reset(cx: *mut HostMemCtx) {
     unsafe { q::mcxt_reset(cx) };
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_host_mcxt_alloc_nooom(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-) -> *mut c_void {
+pub(crate) unsafe fn sift_r3_host_mcxt_alloc_nooom(cx: *mut HostMemCtx, bytes: usize) -> *mut u8 {
     unsafe { q::mcxt_alloc_nooom(cx.cast(), bytes as i64) }
 }
 #[inline]
@@ -90,7 +87,7 @@ pub(crate) fn sift_r3_host_have_mallinfo2() -> bool {
 pub unsafe extern "C" fn sift_mem_allocset_create(
     parent: *mut HostMemCtx,
     name: *const c_char,
-) -> *mut c_void {
+) -> *mut sift_abi::HostMemCtx {
     unsafe { super::create_context(parent, name, pg::sift_crt_pg_create_allocset).cast() }
 }
 #[unsafe(no_mangle)]
@@ -139,12 +136,13 @@ pub unsafe extern "C" fn sift_mem_commit(grant: *mut CMemGrant, cx: *mut HostMem
 }
 pub unsafe extern "C" fn sift_mem_alloc(
     t: *mut CMemTracker,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
 ) -> *mut c_void {
+    let cx: *mut u8 = cx.cast();
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
-            sift_rs_r3_mem_alloc(t, cx, bytes, out, eb)
+            sift_rs_r3_mem_alloc(t, cx.cast(), bytes, out, eb)
         })
     }
 }
@@ -170,7 +168,7 @@ pub(crate) unsafe fn sift_r3_host_errctx_report(
     unsafe { pg::sift_crt_pg_error_context(what, name, segmented, seg) }
 }
 pub unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf) -> *mut c_char {
-    let mut out: *mut c_void = ptr::null_mut();
+    let mut out: *mut u8 = ptr::null_mut();
     let st = unsafe {
         super::return_value(&mut out, |result| {
             pg::sift_crt_pg_strdup(s.cast_mut().cast(), result, err)
@@ -193,7 +191,7 @@ pub unsafe extern "C" fn sift_errctx_name(relid: u32) -> *mut c_char {
 pub unsafe extern "C" fn sift_index_ident(index: *mut HostRel) -> *const c_char {
     unsafe {
         pg_rs_call_out(index, ptr::null(), |out, eb| {
-            let mut p: *mut c_void = ptr::null_mut();
+            let mut p: *mut u8 = ptr::null_mut();
             let st = super::return_value(&mut p, |result| {
                 pg::sift_crt_pg_quote_ident(index.cast(), result, eb)
             });
@@ -235,19 +233,19 @@ pub(crate) fn sift_r3_host_dir_test_unlocked() {
     unsafe { pg::sift_crt_pg_dir_unlocked() };
 }
 #[inline]
-pub unsafe fn sift_r3_host_maint_ring() -> *mut c_void {
-    unsafe { super::pg_syms::sift_maint_ring }
+pub unsafe fn sift_r3_host_maint_ring() -> *mut u8 {
+    unsafe { super::pg_syms::sift_maint_ring.cast() }
 }
 pub(crate) unsafe fn sift_r3_host_extend_zeroed_to_bas(
     rel: *mut HostRel,
     nblocks: u32,
-    bas: *mut c_void,
+    bas: *mut u8,
     out_buf: *mut i32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_buf, |result| {
-            pg::sift_crt_pg_extend_zeroed(rel.cast(), bas, u64::from(nblocks), result, err)
+            pg::sift_crt_pg_extend_zeroed(rel.cast(), bas.cast(), u64::from(nblocks), result, err)
         })
     }
 }
@@ -304,20 +302,29 @@ pub(crate) fn sift_r3_host_check_is_problem(sqlerrcode: i32) -> bool {
 }
 pub(crate) unsafe fn sift_r3_host_check_run_direct(
     step: CCheckStepFn,
-    arg: *mut c_void,
+    arg: *mut u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_check_direct(step, arg, err) }
+    unsafe { pg::sift_crt_pg_check_direct(step, arg.cast(), err) }
 }
 pub(crate) unsafe fn sift_r3_host_check_run_subxact(
     step: CCheckStepFn,
-    arg: *mut c_void,
+    arg: *mut u8,
     err_cx: *mut HostMemCtx,
     out_edata: *mut *mut PgErrorData,
     out_sqlerrcode: *mut i32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_run_step(step, arg, err_cx.cast(), out_edata, out_sqlerrcode, err) }
+    unsafe {
+        pg::sift_crt_pg_run_step(
+            step,
+            arg.cast(),
+            err_cx.cast(),
+            out_edata,
+            out_sqlerrcode,
+            err,
+        )
+    }
 }
 pub(crate) unsafe fn sift_r3_host_check_put_problem_and_free(
     ck: *mut CCheck,

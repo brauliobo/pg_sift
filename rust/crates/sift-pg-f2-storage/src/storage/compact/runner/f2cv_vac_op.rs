@@ -7,6 +7,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
+use sift_abi::handles::{BufferAccessStrategyData, SiftPreaggDecl, SiftPreaggPart};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::externs::sift_dead_rewrite_pct;
 #[cfg(feature = "testing")]
@@ -19,30 +20,6 @@ unsafe extern "C" {
     static mut sift_test_compact_delete: c_int;
     #[cfg(feature = "testing")]
     static sift_test_compact_delete_xid: bool;
-    pub(crate) fn sift_f2c_hyb_copy_preagg_plan(
-        pa: *mut u8,
-        pp0: *const c_void,
-        decl: *const c_void,
-        nc: c_int,
-        extrema: bool,
-    );
-    pub(crate) fn sift_f2v_vm_bounds(heap: *mut HostRel, nb: *mut u32, nvm: *mut u32) -> bool;
-    pub(crate) fn sift_f2v_vm_read_page(heap: *mut HostRel, blk: u32, words: *mut u64);
-    pub(crate) fn sift_f2v_stat_add(stat: c_int, delta: i64);
-    pub(crate) fn sift_f2v_drop_dsm_wide_fail();
-    pub(crate) fn sift_f2v_req_check(rel: *mut HostRel, kind: c_int) -> c_int;
-    pub(crate) fn sift_f2v_index_delta_fold(mode: c_int) -> c_int;
-    pub(crate) fn sift_f2v_limits_cd_fold(mp: *mut u32, fb: *mut u64, lm: *mut u32);
-    pub(crate) fn sift_f2v_maint_ring_swap(open: bool, saved: *mut *mut c_void);
-    pub(crate) fn sift_vac_drop_clock_horizon(
-        rel: *mut HostRel,
-        store: *const CSiftF2Store,
-        slot: c_int,
-        cutoff: i64,
-        clock_out: *mut i64,
-        horizon_out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     #[cfg(feature = "testing")]
     pub(crate) fn sift_f2c_test_delete_aborted_subxact(
         rel: *mut HostRel,
@@ -54,6 +31,18 @@ unsafe extern "C" {
     );
     #[cfg(feature = "testing")]
     fn sift_f2v_wal_usage(wal: *mut u64, fpi: *mut i64);
+}
+sift_pg_base::pg_extern! {
+    pub(crate) fn sift_f2c_hyb_copy_preagg_plan(pa: *mut u8, pp0: *const SiftPreaggPart, decl: *const SiftPreaggDecl, nc: c_int, extrema: bool);
+    pub(crate) fn sift_f2v_vm_bounds(heap: *mut HostRel, nb: *mut u32, nvm: *mut u32) -> bool;
+    pub(crate) fn sift_f2v_vm_read_page(heap: *mut HostRel, blk: u32, words: *mut u64);
+    pub(crate) fn sift_f2v_stat_add(stat: c_int, delta: i64);
+    pub(crate) fn sift_f2v_drop_dsm_wide_fail();
+    pub(crate) fn sift_f2v_req_check(rel: *mut HostRel, kind: c_int) -> c_int;
+    pub(crate) fn sift_f2v_index_delta_fold(mode: c_int) -> c_int;
+    pub(crate) fn sift_f2v_limits_cd_fold(mp: *mut u32, fb: *mut u64, lm: *mut u32);
+    pub(crate) fn sift_f2v_maint_ring_swap(open: bool, saved: *mut *mut BufferAccessStrategyData);
+    pub(crate) fn sift_vac_drop_clock_horizon(rel: *mut HostRel, store: *const CSiftF2Store, slot: c_int, cutoff: i64, clock_out: *mut i64, horizon_out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn VacuumUpdateCosts();
 }
 #[cfg(feature = "testing")]
@@ -107,7 +96,7 @@ pub(crate) unsafe fn sift_f2c_hyb_put_cc_ints(
     struct CVacChunkOpts {
         tier: c_int,
         alg: c_int,
-        cdict: *const c_void,
+        cdict: *const sift_abi::handles::ZstdCDict,
     }
     let mut out = CStringInfo {
         data: ptr::null_mut(),
@@ -260,7 +249,7 @@ pub struct CSiftU64Set {
     pub used: *mut u64,
     pub mask: u64,
     pub n: u64,
-    pub cxt: *mut c_void,
+    pub cxt: *mut sift_abi::HostMemCtx,
     pub stack_key: [u64; 128],
     pub stack_used: [u64; 2],
 }
@@ -388,12 +377,7 @@ pub(crate) unsafe fn sift_f2v_maint_read_claim(
     }
 }
 pub(crate) unsafe fn sift_vac_rel_close_nolock(rel: *mut HostRel) {
-    let mut op = crate::f2::storage::tier::policy::CTierPgOp {
-        rel,
-        n0: 4,
-        n1: 0,
-        ..Default::default()
-    };
+    let mut op = sift_pg_base::req!(crate::f2::storage::tier::policy::CTierPgOp; rel, n0: 4, n1: 0);
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op) };
 }
 #[cfg(feature = "testing")]

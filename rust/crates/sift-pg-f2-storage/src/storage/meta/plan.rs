@@ -274,7 +274,7 @@ pub unsafe fn sift_col_meta_plan_get_inline(
                     let bytes = slot.n_inline * PART_ENTRY_SIZE;
                     let buf = pg_alloc(ptr::null_mut(), bytes, false);
                     ptr::copy_nonoverlapping(slot.inline_ents.as_ptr(), buf, bytes);
-                    *inline_entries = buf.cast::<c_void>();
+                    *inline_entries = buf.cast();
                 } else {
                     *inline_entries = ptr::null_mut();
                 }
@@ -374,7 +374,7 @@ pub unsafe fn sift_col_meta_plan_cache_put_peek(locator: *const CRelFileLocator,
 }
 pub unsafe extern "C" fn sift_col_meta_read_tail_inline(
     rel: *mut HostRel,
-    inline_entries: *mut *mut c_void,
+    inline_entries: *mut *mut sift_abi::handles::SiftPartitionEntry,
     n: *mut c_int,
     tail_buf: *mut u8,
     tail_cap: usize,
@@ -384,7 +384,7 @@ pub unsafe extern "C" fn sift_col_meta_read_tail_inline(
         sift_pg_base::pg::frame::pg_result_out(rel, SiftColMetaPageData::default(), |out| {
             sift_rs_col_meta_read_tail_inline(
                 rel,
-                inline_entries,
+                inline_entries.cast(),
                 n,
                 tail_buf,
                 tail_cap,
@@ -451,7 +451,7 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
                     let bytes = slot.n_inline * PART_ENTRY_SIZE;
                     let buf = pg_alloc(ptr::null_mut(), bytes, false);
                     ptr::copy_nonoverlapping(slot.inline_ents.as_ptr(), buf, bytes);
-                    *inline_entries = buf.cast::<c_void>();
+                    *inline_entries = buf.cast();
                 }
                 ptr::copy_nonoverlapping(slot.meta.as_ptr(), meta_out, META_SIZE);
                 true

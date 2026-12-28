@@ -1,5 +1,5 @@
 use crate::plan::common::write_opt;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use core::slice;
 pub use sift_pg_agg_exec::shared::plan::ir_shape_refuse::{
@@ -22,12 +22,16 @@ pub fn sift_rs_freg_create(max_filters: u32) -> *mut SiftRsFilterReg {
         inner: FilterReg::with_limit(max_filters as usize),
     }))
 }
-pub unsafe extern "C" fn sift_rs_freg_drop(r: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_freg_drop(r: *mut SiftRsFilterReg) {
     if !r.is_null() {
-        unsafe { drop(Box::from_raw(r.cast::<SiftRsFilterReg>())) };
+        unsafe { drop(Box::from_raw(r)) };
     }
 }
-pub unsafe fn sift_rs_freg_add(r: *mut SiftRsFilterReg, canon: *const c_void, len: u32) -> c_int {
+pub unsafe fn sift_rs_freg_add(
+    r: *mut SiftRsFilterReg,
+    canon: *const sift_abi::PgNode,
+    len: u32,
+) -> c_int {
     unsafe {
         let Some(reg) = r.as_mut() else {
             return -1;

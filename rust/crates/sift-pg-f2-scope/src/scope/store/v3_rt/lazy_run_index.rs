@@ -17,7 +17,6 @@ use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
     p_ptr: *mut CScopeParts,
     old: *const crate::cube::abi::SiftScopeMetaC,
@@ -106,7 +105,7 @@ pub(crate) unsafe fn sift_f2b_hook_refresh_parts_run(
             cfg,
             sn,
             pm,
-            mr_ptr,
+            mr_ptr: mr_ptr.cast(),
             old_ptr,
             diff_ptr,
             out_ptr,
@@ -121,7 +120,7 @@ pub(super) struct RefreshPartsInCxArgs<'a0, 'a1> {
     pub(super) cfg: *const c_void,
     pub(super) sn: *mut HostSnap,
     pub(super) pm: *mut c_void,
-    pub(super) mr_ptr: *const c_void,
+    pub(super) mr_ptr: *const CManifestRead,
     pub(super) old_ptr: *const crate::cube::abi::SiftScopeMetaC,
     pub(super) diff_ptr: *const CSiftF2PartDiff,
     pub(super) out_ptr: &'a0 mut *mut crate::scope::store::structs::CScopeParts,
@@ -173,7 +172,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
             mask: 0,
             _pad: 0,
         };
-        let mut v3i: CV3RunIndex = FromZeros::new_zeroed();
+        let mut v3i: CV3RunIndex = core::mem::zeroed();
         let mut md = ptr::null_mut();
         let (mut lr, mut lp, mut zp) = (0u64, mr.n as u32, 0u32);
         if iv3 {
@@ -192,7 +191,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
             let allow_lazy = diff_ptr.is_null() || !(*diff_ptr).partial && !(*diff_ptr).no_v3_skip;
             crate::try_status!(sift_f2b_hook_v3_runs_build_run(
                 SiftF2bHookV3RunsBuildRunArgs {
-                    old_ptr,
+                    old_ptr: old_ptr,
                     mr_ptr: mr_ptr.cast(),
                     fp: if fp.is_empty() {
                         ptr::null()
@@ -206,7 +205,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                     lro: &mut lr,
                     lpo: &mut lp,
                     zpo: &mut zp,
-                    err
+                    err: err
                 }
             ));
         } else {

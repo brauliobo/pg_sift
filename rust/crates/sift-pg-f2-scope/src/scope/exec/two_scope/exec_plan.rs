@@ -7,7 +7,7 @@ pub use super::exec_collect::{
     STWO_KEY_ATTR, STWO_KEY_CONST, STWO_KEY_MONTH, STWO_KEY_RDIM_PAY, STWO_KEY_SPINE, TwoScopePlan,
 };
 use super::exec_collect::{
-    SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM, SIFT_AGG_MAX_KEYS,
+    CollectPeriodArgs, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM, SIFT_AGG_MAX_KEYS,
     SIFT_PREAGG_VQUAL_MAX_SPANS, SIFT_SCOPE_READY, SIFT_SERVE_DELTA_CUBE, SIFT_STAR_MAX_KEYS,
     SIFT_TWO_CELLS_MAX_AGGS, SIFT_TWO_EXT_MAGIC, collect_period,
 };
@@ -16,11 +16,11 @@ use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMetaC};
 use crate::f2::scope::exec::run::abi::{CSiftF2ScopeCfg, CSiftScopeStorage, SIFT_SMETA_DUAL_EXCL};
 use crate::f2::scope::exec::run::core::{dim_set_init_preds, int_key_of, switch_cx};
 use crate::f2::scope::exec::run::pg::{
-    PV_TWO_LEVEL, element_leaf_supported, f2s_pg_phase_visit, init_and_eval_expr, list_len,
-    list_nth, load_scope_config, pair_layout_supported, pg_mcxt_create, pg_mcxt_delete,
-    plan_arm_att_typid, rel_close, rel_open, scope_close, scope_dict_find, scope_l2_find,
-    scope_need, scope_open_storage, scope_readiness, scope_view, storage_read_step,
-    two_base_type_ex, two_cfg_meta_op, two_const_unpack, two_store_of,
+    PV_TWO_LEVEL, ScopeOpenStorageArgs, element_leaf_supported, f2s_pg_phase_visit,
+    init_and_eval_expr, list_len, list_nth, load_scope_config, pair_layout_supported,
+    pg_mcxt_create, pg_mcxt_delete, plan_arm_att_typid, rel_close, rel_open, scope_close,
+    scope_dict_find, scope_l2_find, scope_need, scope_open_storage, scope_readiness, scope_view,
+    storage_read_step, two_base_type_ex, two_cfg_meta_op, two_const_unpack, two_store_of,
 };
 use crate::f2::scope::exec::run::time_member::key_months;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
@@ -37,7 +37,6 @@ use sift_f2_agg::two_scope::{
 use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
-use sift_pg_base::zero::FromZeros;
 unsafe fn eligible_impl(
     inner_spec: *const CSiftAggSpec,
     err: &mut SiftErrBuf,
@@ -54,7 +53,7 @@ unsafe fn eligible_impl(
         {
             return Ok(false);
         }
-        let (is_c, c_type, c_val, c_null) = two_const_unpack(route.keys, err)?;
+        let (is_c, c_type, c_val, c_null) = two_const_unpack(route.keys.cast_const().cast(), err)?;
         if is_c {
             let elem = two_base_type_ex(c_type, 1, err)?;
             let base = if elem != 0 { elem } else { c_type };
@@ -89,36 +88,35 @@ unsafe fn eligible_impl(
                 if store_p.is_null() {
                     return Ok(false);
                 }
-                let mut cfg: CSiftF2ScopeCfg = FromZeros::new_zeroed();
+                let mut cfg: CSiftF2ScopeCfg = core::mem::zeroed();
                 crate::check_status(load_scope_config(
-                    crate::scope::leaf::entity_probe::LoadScopeConfigArgs {
-                        a0: index.cast(),
-                        b0: summary.cast(),
-                        c0: store_p,
-                        d0: (&raw mut cfg).cast(),
-                        i0: route.ord,
-                        i1: 0,
-                        b_out: ptr::null_mut(),
-                        err,
-                    },
+                    index.cast(),
+                    summary.cast(),
+                    store_p,
+                    (&raw mut cfg).cast(),
+                    route.ord,
+                    0,
+                    ptr::null_mut(),
+                    err,
                 ))?;
                 let w0 = list_nth(ext.elem_where.cast(), 0);
                 let mut ew_ok = false;
                 for c in 0..(ext.elem.ncols.max(0) as usize) {
-                    if crate::f2::scope::unnest::where_eval::sift_f2_unnest_nn_elem(w0, c as i32) {
+                    if crate::f2::scope::unnest::where_eval::sift_f2_unnest_nn_elem(
+                        w0.cast_const().cast(),
+                        c as i32,
+                    ) {
                         let lf = ext.elem.col_leaf[c];
                         if lf >= 0 {
                             crate::check_status(element_leaf_supported(
-                                crate::scope::leaf::entity_probe::ElementLeafSupportedArgs {
-                                    a0: store_p,
-                                    b0: ptr::null_mut(),
-                                    c0: ptr::null_mut(),
-                                    d0: ptr::null_mut(),
-                                    i0: lf,
-                                    i1: 0,
-                                    b_out: &mut ew_ok,
-                                    err,
-                                },
+                                store_p,
+                                ptr::null_mut(),
+                                ptr::null_mut(),
+                                ptr::null_mut(),
+                                lf,
+                                0,
+                                &mut ew_ok,
+                                err,
                             ))?;
                         }
                         break;
@@ -126,16 +124,14 @@ unsafe fn eligible_impl(
                 }
                 let mut lp_ok = false;
                 crate::check_status(pair_layout_supported(
-                    crate::scope::leaf::entity_probe::PairLayoutSupportedArgs {
-                        a0: store_p,
-                        b0: (&raw mut cfg).cast(),
-                        c0: ptr::null_mut(),
-                        d0: ptr::null_mut(),
-                        i0: 0,
-                        i1: 0,
-                        b_out: &mut lp_ok,
-                        err,
-                    },
+                    store_p,
+                    (&raw mut cfg).cast(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    0,
+                    0,
+                    &mut lp_ok,
+                    err,
                 ))?;
                 Ok(lp_ok
                     && ew_ok
@@ -171,18 +167,18 @@ pub unsafe extern "C" fn sift_agg_two_scope_eligible(inner_spec: *const CSiftAgg
 }
 struct LevelImplArgs<'a0, 'a1> {
     outer_spec: *const CSiftAggSpec,
-    outer_group: *mut c_void,
+    outer_group: *mut u8,
     ext_p: *const CSiftTwoExtPlan,
     inner_spec: *const CSiftAggSpec,
-    inner_ps: *mut c_void,
+    inner_ps: *mut u8,
     heap: *mut HostRel,
     index: *mut HostRel,
-    keys: *mut c_void,
+    keys: *mut u8,
     nkeys: i32,
     snap: *mut sift_abi::HostSnap,
-    star: *mut c_void,
-    spine_hash: *mut c_void,
-    arm_desc: *mut c_void,
+    star: *mut u8,
+    spine_hash: *mut u8,
+    arm_desc: *mut u8,
     delta_mode_out: &'a0 mut bool,
     err: &'a1 mut SiftErrBuf,
 }
@@ -222,16 +218,16 @@ unsafe fn level_impl(
             return Ok(false);
         }
         let mut ready = 0i64;
-        let st = scope_readiness(crate::scope::leaf::entity_probe::ScopeReadinessArgs {
-            a0: index.cast(),
-            b0: snap.cast(),
-            c0: ptr::null_mut(),
-            d0: ptr::null_mut(),
-            i0: 0,
-            i1: 0,
-            i_out: &mut ready,
+        let st = scope_readiness(
+            index.cast(),
+            snap.cast(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            0,
+            0,
+            &mut ready,
             err,
-        });
+        );
         if st != SiftStatus::Ok || ready != SIFT_SCOPE_READY as i64 {
             return if st != SiftStatus::Ok {
                 Err(st)
@@ -271,8 +267,8 @@ unsafe fn level_impl(
                 build: ptr::null_mut(),
                 publication_cost: 0,
             };
-            let mut cfg: CSiftF2ScopeCfg = FromZeros::new_zeroed();
-            let mut list_copy: CSiftScopeListMeasures = FromZeros::new_zeroed();
+            let mut cfg: CSiftF2ScopeCfg = core::mem::zeroed();
+            let mut list_copy: CSiftScopeListMeasures = core::mem::zeroed();
             crate::check_status(storage_read_step(
                 summary.cast(),
                 ptr::null_mut(),
@@ -283,7 +279,7 @@ unsafe fn level_impl(
                 err,
             ))?;
             let open_meta_res = (|| -> Result<bool, SiftStatus> {
-                let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
+                let mut meta: SiftScopeMetaC = core::mem::zeroed();
                 let mut opened = false;
                 crate::check_status(storage_read_step(
                     (&raw mut storage).cast(),
@@ -299,16 +295,14 @@ unsafe fn level_impl(
                 }
                 let step = (|| -> Result<bool, SiftStatus> {
                     crate::check_status(load_scope_config(
-                        crate::scope::leaf::entity_probe::LoadScopeConfigArgs {
-                            a0: index.cast(),
-                            b0: summary.cast(),
-                            c0: store_p,
-                            d0: (&raw mut cfg).cast(),
-                            i0: ord,
-                            i1: 0,
-                            b_out: ptr::null_mut(),
-                            err,
-                        },
+                        index.cast(),
+                        summary.cast(),
+                        store_p,
+                        (&raw mut cfg).cast(),
+                        ord,
+                        0,
+                        ptr::null_mut(),
+                        err,
                     ))?;
                     if !crate::f2::scope::store::cfg::maps::sift_f2s_maps_of(
                         (&raw mut cfg).cast(),
@@ -413,7 +407,8 @@ unsafe fn level_impl(
                 tp.skbind[s] = kb;
             }
             let ec_ps = ptr::null_mut::<c_void>();
-            let (rk_d, rk_null, rk_typid) = init_and_eval_expr(inner_ps, route.keys, ec_ps, err)?;
+            let (rk_d, rk_null, rk_typid) =
+                init_and_eval_expr(inner_ps.cast(), route.keys.cast(), ec_ps, err)?;
             let elem = two_base_type_ex(rk_typid, 1, err)?;
             let base = if elem != 0 { elem } else { rk_typid };
             if base != INT2OID && base != INT4OID && base != INT8OID {
@@ -434,7 +429,7 @@ unsafe fn level_impl(
             if n_scope_keys == 0 {
                 return Ok(true);
             }
-            sc = scope_open_storage(crate::scope::exec::run::pg_ops::ScopeOpenStorageArgs {
+            sc = scope_open_storage(ScopeOpenStorageArgs {
                 storage: &storage,
                 ord: tp.ord,
                 snap,
@@ -533,34 +528,30 @@ unsafe fn level_impl(
                         };
                         if !isect.is_empty() {
                             let prow = *(*tp.rdim).rng_ord.add(r as usize);
-                            ok = collect_period(
-                                crate::scope::exec::two_scope::exec_collect::CollectPeriodArgs {
-                                    tp: &mut tp,
-                                    sc,
-                                    root,
-                                    key: scope_key,
-                                    q: &q,
-                                    spans: &isect,
-                                    period_row: prow,
-                                    err,
-                                },
-                            )?;
+                            ok = collect_period(CollectPeriodArgs {
+                                tp: &mut tp,
+                                sc,
+                                root,
+                                key: scope_key,
+                                q: &q,
+                                spans: &isect,
+                                period_row: prow,
+                                err,
+                            })?;
                         }
                     }
                 } else if !tp.base_spans.is_empty() {
                     let bsp = tp.base_spans.clone();
-                    ok = collect_period(
-                        crate::scope::exec::two_scope::exec_collect::CollectPeriodArgs {
-                            tp: &mut tp,
-                            sc,
-                            root,
-                            key: scope_key,
-                            q: &q,
-                            spans: &bsp,
-                            period_row: 0,
-                            err,
-                        },
-                    )?;
+                    ok = collect_period(CollectPeriodArgs {
+                        tp: &mut tp,
+                        sc,
+                        root,
+                        key: scope_key,
+                        q: &q,
+                        spans: &bsp,
+                        period_row: 0,
+                        err,
+                    })?;
                 }
                 Ok(ok)
             })();
@@ -568,7 +559,14 @@ unsafe fn level_impl(
             pg_mcxt_delete(tp.scratch);
             ok = col_res?;
             if ok && tp.stage.len() > 0 {
-                two_scope_emit_groups(&mut tp, sc, outer_group, spine_hash, arm_desc, err)?;
+                two_scope_emit_groups(
+                    &mut tp,
+                    sc,
+                    outer_group.cast(),
+                    spine_hash.cast(),
+                    arm_desc.cast(),
+                    err,
+                )?;
             }
             tp.stage.close();
             Ok(ok)
@@ -604,18 +602,18 @@ pub unsafe extern "C" fn sift_agg_two_scope_level(
         pg_rs_call(index, |eb| {
             match level_impl(LevelImplArgs {
                 outer_spec,
-                outer_group,
+                outer_group: outer_group.cast(),
                 ext_p: ext,
                 inner_spec,
-                inner_ps,
+                inner_ps: inner_ps.cast(),
                 heap,
                 index,
-                keys,
+                keys: keys.cast(),
                 nkeys,
                 snap,
-                star,
-                spine_hash,
-                arm_desc,
+                star: star.cast(),
+                spine_hash: spine_hash.cast(),
+                arm_desc: arm_desc.cast(),
                 delta_mode_out: &mut *(delta_mode_out),
                 err: eb,
             }) {

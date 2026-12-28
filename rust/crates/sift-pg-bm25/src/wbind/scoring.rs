@@ -11,9 +11,9 @@ use crate::tail::{
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 fn leaf_blended_df(ndocs: f64, ldf: &[f64]) -> f64 {
     if ldf.len() == 1 {
         return ldf[0];
@@ -68,7 +68,7 @@ unsafe fn weigh_leaf(
             for s in 0..(p.nsegs as usize) {
                 seg_n += *l.nterms.add(s) as usize;
             }
-            let wb_n = eval_mtab_count(l.mtab).max(0) as usize;
+            let wb_n = eval_mtab_count(l.mtab.cast()).max(0) as usize;
             let total = (seg_n + wb_n).max(1);
             let mut raw_a = ptr::null_mut();
             status_ok(pg_alloc(
@@ -218,8 +218,8 @@ pub(crate) fn score_wbuf_rs(p: &mut CSiftPlan) {
     }
 }
 /* ---- Direct infallible C-ABI exports ---- */
-pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const c_void {
-    unsafe { shared.byte_add(size_of::<CSharedBind>()) }
+pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const SiftDirSnapshot {
+    unsafe { shared.byte_add(size_of::<CSharedBind>()).cast() }
 }
 pub unsafe fn leaf_weighed(leaf: &CEvalLeaf, term: &[c_char]) -> *const CLeafTerm {
     unsafe {
@@ -261,7 +261,7 @@ pub unsafe fn sift_rs_r3_plan_export(
         let mut total =
             size_of::<CSharedBind>() + dir_len + (plan.nmhit as usize) * size_of::<CSharedHit>();
         for i in 0..(plan.nleaves as usize) {
-            let n = eval_mtab_count((*plan.leaves.add(i)).mtab).max(0) as usize;
+            let n = eval_mtab_count((*plan.leaves.add(i)).mtab.cast()).max(0) as usize;
             total += size_of::<i32>() + n * size_of::<CWbufTermEnt>();
         }
         let mut raw = ptr::null_mut();
@@ -289,12 +289,12 @@ pub unsafe fn sift_rs_r3_plan_export(
         }
         for i in 0..(plan.nleaves as usize) {
             let mtab = (*plan.leaves.add(i)).mtab;
-            let n = eval_mtab_count(mtab).max(0);
+            let n = eval_mtab_count(mtab.cast()).max(0);
             ptr::copy_nonoverlapping((&raw const n).cast(), at, size_of::<i32>());
             at = at.add(size_of::<i32>());
             if n > 0 {
-                let mut tmp = vec![<CWbufTermEnt as FromZeros>::new_zeroed(); n as usize];
-                let got = eval_mtab_dump(mtab, tmp.as_mut_ptr(), n) as usize;
+                let mut tmp = vec![core::mem::zeroed::<CWbufTermEnt>(); n as usize];
+                let got = eval_mtab_dump(mtab.cast(), tmp.as_mut_ptr(), n) as usize;
                 ptr::copy_nonoverlapping(
                     tmp.as_ptr().cast::<u8>(),
                     at,
@@ -316,7 +316,7 @@ pub unsafe fn sift_rs_r3_dir_export(
 ) -> SiftStatus {
     unsafe {
         let dir_len = eval_dir_bytes(dir);
-        let mut h = <CSharedBind as FromZeros>::new_zeroed();
+        let mut h = core::mem::zeroed::<CSharedBind>();
         h.dir_len = dir_len;
         let total = size_of::<CSharedBind>() + dir_len;
         let mut raw = ptr::null_mut();
@@ -363,6 +363,6 @@ pub unsafe fn sift_rs_r3_state_open_shared(
         } else {
             sift_shared_dir(shared)
         };
-        crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir, out, err)
+        crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir.cast(), out, err)
     }
 }

@@ -1,5 +1,4 @@
 use super::*;
-use sift_pg_base::zero::FromZeros;
 fn encode_member_grans(
     dst: &mut Vec<u8>,
     run_tmp: &mut Vec<u8>,
@@ -102,7 +101,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
             hdr.blocks_off + u64::from(wr.nblocks) * (size_of::<SiftMemberPostBlockC>() as u64);
         let st = sift_f2a_scpool_append(
             out_pool,
-            ptr::from_ref(&hdr).cast::<c_void>(),
+            ptr::from_ref(&hdr).cast(),
             size_of::<SiftMemberPostHdrC>() as u64,
             err,
         );
@@ -112,16 +111,16 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
         }
         for (ptr_v, bytes) in [
             (
-                wr.parts.cast::<c_void>(),
+                wr.parts.cast::<u8>(),
                 u64::from(wr.nparts) * (size_of::<SiftMemberPostPartC>() as u64),
             ),
             (
-                wr.blocks.cast::<c_void>(),
+                wr.blocks.cast(),
                 u64::from(wr.nblocks) * (size_of::<SiftMemberPostBlockC>() as u64),
             ),
         ] {
             if bytes > 0 {
-                let st = sift_f2a_scpool_append(out_pool, ptr_v, bytes, err);
+                let st = sift_f2a_scpool_append(out_pool, ptr_v.cast(), bytes, err);
                 if !st.is_ok() {
                     pfree(rdep_buf);
                     return st;
@@ -132,7 +131,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
         if dlen > 0 {
             let st = sift_f2a_scpool_append_section(
                 out_pool,
-                ptr::from_ref(&dsec).cast::<c_void>(),
+                ptr::from_ref(&dsec).cast(),
                 0,
                 dsec.len,
                 err,
@@ -145,19 +144,15 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
         let cur_len = sift_f2a_scpool_len(out_pool);
         if (cur_len & 7) != 0 {
             let zeros = [0u8; 8];
-            let st = sift_f2a_scpool_append(
-                out_pool,
-                zeros.as_ptr().cast::<c_void>(),
-                8 - (cur_len & 7),
-                err,
-            );
+            let st =
+                sift_f2a_scpool_append(out_pool, zeros.as_ptr().cast(), 8 - (cur_len & 7), err);
             if !st.is_ok() {
                 pfree(rdep_buf);
                 return st;
             }
         }
         if !rdep_buf.is_null() {
-            let st = sift_f2a_scpool_append(out_pool, rdep_buf, rdep_len, err);
+            let st = sift_f2a_scpool_append(out_pool, rdep_buf.cast(), rdep_len, err);
             pfree(rdep_buf);
             crate::try_status!(st);
         }
@@ -348,7 +343,6 @@ impl SiftRsF2aMpostFinishVerArgs {
         Self { out_sec, err }
     }
 }
-
 pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
     a: *mut SiftMpostAccC,
     parts: *const SiftScopePartMapEntryC,
@@ -373,7 +367,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         }
         let mut sorted = crate::f2::cube::empty_section();
         crate::try_status!(sift_f2a_scsort_finish(
-            ar.recs.as_mut_ptr().cast::<c_void>(),
+            ar.recs.as_mut_ptr().cast(),
             &mut sorted,
             err
         ));
@@ -387,12 +381,16 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         } else {
             out_shared
         };
-        let mut w: SiftMpostWriterC = FromZeros::new_zeroed();
+        let mut w = core::mem::MaybeUninit::<SiftMpostWriterC>::zeroed();
         let mcxt = sift_host_current_mcxt();
         crate::try_status!(sift_rs_f2a_mpost_mw_init(
-            &raw mut w, mcxt, out_limit, budget, err
+            w.as_mut_ptr(),
+            mcxt,
+            out_limit,
+            budget,
+            err
         ));
-        let w = &mut w;
+        let w = w.assume_init_mut();
         w.use_v2 = use_v2;
         let mut grans: Vec<u32> = Vec::with_capacity(64);
         let mut ri = 0u64;
@@ -515,7 +513,7 @@ pub unsafe fn sift_rs_f2a_mpost_finish(
 }
 pub(crate) struct SiftRsF2aMpostFinishSourceArgs {
     pub(crate) a: *mut SiftMpostAccC,
-    pub(crate) src: *const c_void,
+    pub(crate) src: *const u8,
     pub(crate) parts: *const SiftScopePartMapEntryC,
     pub(crate) part_ids: *const u64,
     pub(crate) nparts: u32,
@@ -539,7 +537,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
         let (mut sparts, mut sowners, mut snparts) = (ptr::null_mut(), ptr::null_mut(), 0u32);
         let mut has_src = false;
         crate::try_status!(sift_f2a_mpost_collect_source_parts(
-            src,
+            src.cast(),
             &mut sparts,
             &mut sowners,
             &mut snparts,

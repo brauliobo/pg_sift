@@ -29,11 +29,11 @@ struct CFcShmView {
 use crate::host::sift_fc_shm_host_get;
 use crate::pg::externs::sift_fc_host_my_pid;
 #[inline]
-unsafe fn sift_shm_host_lwlock_acq(lock: *mut c_void, exclusive: bool) {
+unsafe fn sift_shm_host_lwlock_acq(lock: *mut sift_abi::handles::LWLock, exclusive: bool) {
     unsafe { crate::pg::externs::sift_shm_host_lwlock_acq(lock, exclusive) };
 }
 #[inline]
-unsafe fn sift_shm_host_lwlock_rel(lock: *mut c_void) {
+unsafe fn sift_shm_host_lwlock_rel(lock: *mut sift_abi::handles::LWLock) {
     unsafe { crate::pg::externs::sift_shm_host_lwlock_rel(lock) };
 }
 fn get_shm_view() -> Option<CFcShmView> {
@@ -61,12 +61,12 @@ where
 {
     let mut delta = 0u64;
     unsafe {
-        sift_shm_host_lwlock_acq(v.shard_lock[si], true);
+        sift_shm_host_lwlock_acq(v.shard_lock[si].cast(), true);
         pg_global::result(|| f(v, si, &mut delta));
         if delta > 0 {
             (*v.cache_gen).fetch_add(delta, Ordering::SeqCst);
         }
-        sift_shm_host_lwlock_rel(v.shard_lock[si]);
+        sift_shm_host_lwlock_rel(v.shard_lock[si].cast());
     }
 }
 struct FcDirCallArgs {
@@ -87,7 +87,7 @@ unsafe fn fc_dir_call(
         return;
     };
     unsafe {
-        sift_shm_host_lwlock_acq(v.dir_lock, exclusive);
+        sift_shm_host_lwlock_acq(v.dir_lock.cast(), exclusive);
         let pid = sift_fc_host_my_pid();
         pg_global::result(|| {
             sift_rs_fc_dir_op(SiftRsFcDirOpArgs {
@@ -103,7 +103,7 @@ unsafe fn fc_dir_call(
                 u32_out: uout,
             })
         });
-        sift_shm_host_lwlock_rel(v.dir_lock);
+        sift_shm_host_lwlock_rel(v.dir_lock.cast());
     }
 }
 pub(crate) unsafe fn sift_fc_shm_register_dir(dir: *const c_char, dh: u64) -> bool {

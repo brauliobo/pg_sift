@@ -8,10 +8,9 @@ use crate::crt::memtrack_telemetry::{
     sift_rs_memt_mark_count, sift_rs_memt_mark_get, sift_rs_memt_note, sift_rs_memt_reset,
 };
 use crate::crt::test::{
-    CtResult, ct_err, fc_bool, fc_i32, fc_oid, fc_text, res_row, sift_core_test_guc_var, srf_init,
-    srf_per_query_mcxt, srf_put, text_datum,
+    CtResult, TestMaintenance, TestMemory, TestRelation, TestRoot, ct_err, fc_bool, fc_i32, fc_oid,
+    fc_text, res_row, sift_core_test_guc_var, srf_init, srf_per_query_mcxt, srf_put, text_datum,
 };
-use crate::crt::test::{TestMaintenance, TestMemory, TestRelation, TestRoot};
 use crate::f1::store::host::{PG_ELEVEL_ERROR, PG_ELEVEL_LOG, raise_ereport, switch_mcxt};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
@@ -55,7 +54,7 @@ fn mcxt_info(
             .to_string_lossy()
             .into_owned()
     };
-    Ok((a.p1, a.p2, name, a.b0, a.u0, a.p4))
+    Ok((a.p1, a.p2.cast(), name, a.b0, a.u0, a.p4.cast()))
 }
 fn report_contexts_rs(parent: *mut c_void, parent_name: &str, err: &mut SiftErrBuf) {
     let Ok((mut cx, _, _, _, _, _)) = mcxt_info(parent.cast(), false, err) else {
@@ -119,14 +118,18 @@ fn ensure_exit_hook(err: &mut SiftErrBuf) {
         let _ = crate::crt::test::checked(unsafe { a.call(err) });
     }
 }
-fn walk_kinds_rs(cx: *mut c_void, k: *mut c_void, err: &mut SiftErrBuf) {
+fn walk_kinds_rs(
+    cx: *mut sift_abi::HostMemCtx,
+    k: *mut sift_col_am::memtrack_telemetry::MemKinds,
+    err: &mut SiftErrBuf,
+) {
     let Ok((mut child, _, name, _, alloc_self, _)) = mcxt_info(cx.cast(), false, err) else {
         return;
     };
     let cname = std::ffi::CString::new(name).unwrap_or_default();
     unsafe { sift_rs_memt_kinds_add(k, cname.as_ptr(), alloc_self) };
     while !child.is_null() {
-        walk_kinds_rs(child, k, err);
+        walk_kinds_rs(child.cast(), k, err);
         let Ok((_, next, _, _, _, _)) = mcxt_info(child.cast(), false, err) else {
             break;
         };
@@ -226,8 +229,8 @@ pub unsafe fn sift_leak_test_init() {
     let mut a = pg_leaf!(TestMemory; n1: 0, n0: 0);
     let _ = crate::crt::test::checked(unsafe { a.call(&mut eb) });
 }
-pub unsafe fn sift_memtrack_begin(t_ptr: *mut c_void) {
-    let t = unsafe { &*(t_ptr.cast::<CMemTracker>()) };
+pub unsafe fn sift_memtrack_begin(t_ptr: *mut CMemTracker) {
+    let t = unsafe { &*(t_ptr) };
     unsafe {
         pg_global::call(|eb| {
             ensure_exit_hook(eb);

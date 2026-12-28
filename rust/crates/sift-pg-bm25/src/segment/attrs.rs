@@ -62,7 +62,7 @@ unsafe fn attr_dir_ref(
             err,
         }))?;
         if !hit {
-            seg_read_rs(seg, off, bytes, dir, err)?;
+            seg_read_rs(seg, off, bytes, dir.cast(), err)?;
             if !handle.is_null() {
                 segcache_ready(handle);
             }

@@ -662,6 +662,9 @@ dependencies = [
 [[package]]
 name = "sift-pg-sys"
 version = "6.0.0"
+dependencies = [
+ "sift-abi",
+]
 
 [[package]]
 name = "sift-pg-table"

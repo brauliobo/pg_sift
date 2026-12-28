@@ -18,14 +18,16 @@ use crate::f2::storage::test_sql::common::{
     part_write_rs, read_all_partitions, read_parts_vec,
 };
 use crate::f2::storage::test_sql::host::{
-    BUF_LOCK_EXCL, BufPin, F2tCall, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_i32, arg_i64,
-    check_st, err_msg, host_call, pg_xact_ctx, run_subxact,
+    BUF_LOCK_EXCL, BufPin, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_i32, arg_i64, check_st,
+    err_msg, pg_xact_ctx, run_subxact,
 };
-use crate::host::sift_rs_tbl_blob_read;
-use crate::host::{sift_colz_bound, sift_colz_compress};
-use crate::host::{sift_row_pack_cell, sift_rs_row_pack_row};
+use crate::f2::storage::test_sql::requests;
+use crate::host::{
+    sift_colz_bound, sift_colz_compress, sift_row_pack_cell, sift_rs_row_pack_row,
+    sift_rs_tbl_blob_read,
+};
 use core::ffi::{c_char, c_int};
-use core::mem::{offset_of, size_of};
+use core::mem::{offset_of, size_of, zeroed};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
@@ -35,7 +37,6 @@ use sift_f2_part::point_dir::{PointCol, PointHdr};
 use sift_f2_part::tid::{TidHashHdr, TidHashSlotV2};
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 use sift_table_f2::blob::SiftTblBlobRefHdr;
 use sift_table_f2::row::pack::{SiftRowPackBlockEntry, SiftRowPackCol, SiftRowPackHdr};
 const F2T_ROW_PACK_MAGIC: u32 = 0x5250_4B32;
@@ -91,7 +92,7 @@ fn write_part_desc(
     secs: &[CSecInput],
 ) -> Result<(CSiftPartDesc, *mut CSiftPart), SiftError> {
     let pgen = manifest_new_gen(rel, 1)?;
-    let mut pin: CPartIn = FromZeros::new_zeroed();
+    let mut pin: CPartIn = unsafe { zeroed() };
     pin.part_id = 1;
     pin.part_gen = pgen;
     pin.level = 1;
@@ -99,7 +100,7 @@ fn write_part_desc(
     pin.nrows = nrows;
     pin.ngranules = ngranules;
     pin.sections = secs.as_ptr();
-    pin.nsections = secs.len() as i32;
+    pin.nsections = secs.len() as c_int;
     let d = part_write_rs(rel, &pin)?;
     let part = part_open_rs(rel, d.header_blk, pgen, 1)?;
     Ok((d, part))
@@ -125,8 +126,8 @@ fn commit_add_part(rel: *mut HostRel, d: &CSiftPartDesc) -> Result<(), SiftError
     Ok(())
 }
 fn check_keys_call(rel: *mut HostRel) -> Result<(), SiftError> {
-    let mut c = F2tCall::default().p(0, rel);
-    host_call(117, &mut c)
+    let mut c = sift_pg_base::req!(requests::CheckKeys; relation: (rel).cast());
+    c.call()
 }
 /* ---- Subtransaction test cases ---- */
 fn row_pack_case(rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftError> {
@@ -204,7 +205,7 @@ fn row_pack_case(rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftEr
             let mut schema = [0u16; 8];
             schema[0] = 1;
             schema[1] = 1;
-            let sb = slice::from_raw_parts(schema.as_ptr().cast::<u8>(), 16);
+            let sb = { slice::from_raw_parts(schema.as_ptr().cast::<u8>(), 16) };
             let secs = [make_sec(SEC_SCHEMA, sb), make_sec(SEC_ROW_PACK, &s)];
             let (d, _) = write_part_desc(rel, 1, 0, 1, &secs)?;
             commit_add_part(rel, &d)?;
@@ -215,13 +216,13 @@ fn row_pack_case(rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftEr
             make_sec(SEC_ROW_PACK, &s),
         ];
         let (_, part) = write_part_desc(rel, 1, 1, 1, &secs)?;
-        let mut rc = F2tCall::default().ptrs((rel, part)).with_u([0]);
-        host_call(143, &mut rc)?;
-        let blk = rc.p[2];
+        let mut rc = sift_pg_base::req!(requests::ReadBlock; relation: (rel).cast(), part: (part).cast(), block: 0);
+        rc.call()?;
+        let blk = rc.data;
         let mut row_ptr = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
         check_st(
-            sift_rs_row_pack_row(blk.cast(), 0, &mut row_ptr, &mut eb),
+            { sift_rs_row_pack_row(blk.cast(), 0, &mut row_ptr, &mut eb) },
             &eb,
         )?;
         let mut cell = [0u64; 5];
@@ -232,7 +233,7 @@ fn row_pack_case(rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftEr
     }
 }
 fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
-    let stored_len = 16u32;
+    let stored_len: u32 = 16;
     let raw_len: u32 = match mode {
         1 => 65536,
         2 => (PG_MAX_ALLOC_SIZE as u32) + 1,
@@ -240,12 +241,12 @@ fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
         _ => 16,
     };
     let mut ext = [CExtent::default(); 4];
-    let mut ac = F2tCall::default().p(0, rel);
-    ac.u[0] = 1;
-    ac.p[1] = ext.as_mut_ptr().cast();
-    ac.i[0] = 4;
-    host_call(72, &mut ac)?;
-    let next = ac.i[1] as usize;
+    let mut ac = sift_pg_base::req!(requests::AllocateStream; relation: (rel).cast());
+    ac.blocks = 1;
+    ac.extents = ext.as_mut_ptr().cast();
+    ac.capacity = 4;
+    ac.call()?;
+    let next = ac.count as usize;
     let page_bytes = b"0123456789abcdef";
     let eff_stored = if mode == 3 { 0 } else { stored_len };
     let hdr = SiftTblBlobRefHdr {
@@ -264,12 +265,12 @@ fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     for ex in &ext[..next] {
         push_pod(&mut ref_bytes, ex);
     }
-    let mut bc = F2tCall::default().ptrs((rel, ext.as_ptr().cast_mut()));
-    bc.i[0] = next as i64;
-    bc.u[0] = hdr.generation;
-    bc.p[2] = page_bytes.as_ptr().cast_mut().cast();
-    bc.u[1] = u64::from(stored_len);
-    host_call(26, &mut bc)?;
+    let mut bc = sift_pg_base::req!(requests::BulkWrite; relation: (rel).cast(), extents: (ext.as_ptr().cast_mut()).cast());
+    bc.count = next as i64;
+    bc.generation = hdr.generation;
+    bc.data = page_bytes.as_ptr().cast_mut().cast();
+    bc.length = u64::from(stored_len);
+    bc.call()?;
     let mut unaligned = Vec::with_capacity(ref_bytes.len() + 1);
     unaligned.push(0u8);
     unaligned.extend_from_slice(&ref_bytes);
@@ -301,7 +302,7 @@ fn view_of(payload: &[u8], mut cref: CChunkRef, nrows: u16) -> (Vec<u8>, CGranul
     push_pod(&mut out, &cref);
     out.extend_from_slice(payload);
     out.extend(core::iter::repeat_n(b' ', 64));
-    let mut v: CGranuleView = FromZeros::new_zeroed();
+    let mut v: CGranuleView = unsafe { zeroed() };
     v.rec = out.as_ptr().cast();
     v.len = (out.len() - 64) as u32;
     v.hdr = out.as_ptr().cast();
@@ -311,21 +312,23 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
     unsafe {
         let mut payload = Vec::new();
         let mut eb = SiftErrBuf::default();
-        let mut ck: CChunk = FromZeros::new_zeroed();
+        let mut ck: CChunk = { zeroed() };
         match mode {
             0 => {
                 let raw = 100usize << 20;
                 let zeros = vec![0u8; raw];
-                let cap = sift_colz_bound(F2T_CC_ALG_LZ4 as i32, raw);
+                let cap = sift_colz_bound(F2T_CC_ALG_LZ4 as c_int, raw);
                 let mut z = vec![0u8; cap];
-                let zl = sift_colz_compress(
-                    F2T_CC_ALG_LZ4 as i32,
-                    0,
-                    zeros.as_ptr().cast(),
-                    raw,
-                    z.as_mut_ptr().cast(),
-                    cap,
-                );
+                let zl = {
+                    sift_colz_compress(
+                        F2T_CC_ALG_LZ4 as c_int,
+                        0,
+                        zeros.as_ptr().cast(),
+                        raw,
+                        z.as_mut_ptr().cast(),
+                        cap,
+                    )
+                };
                 let hdr = [F2T_CC_ALG_LZ4, raw as u32];
                 push_pod(&mut payload, &hdr);
                 payload.extend_from_slice(&z[..zl]);
@@ -337,8 +340,10 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                     nnonnull: 2,
                 };
                 let (_buf, v) = view_of(&payload, cref, 2);
-                (sift_r3_chunk_open(&v, 1, &mut ck))?;
-                sift_chunk_close(&mut ck);
+                { sift_r3_chunk_open(&v, 1, &mut ck) }?;
+                {
+                    sift_chunk_close(&mut ck)
+                };
                 Ok(())
             }
             1 => {
@@ -353,20 +358,24 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                     nnonnull: 2,
                 };
                 let (_buf, v) = view_of(&payload, cref, 2);
-                (sift_r3_chunk_open(&v, 1, &mut ck))?;
+                { sift_r3_chunk_open(&v, 1, &mut ck) }?;
                 let mut p: [*const c_char; 4] = [ptr::null(); 4];
                 let mut len = [0u32; 4];
-                let st = crate::guard::run_ffi(&mut eb, || {
-                    sift_r3_chunk_strs_own(
-                        &ck,
-                        0,
-                        2,
-                        p.as_mut_ptr(),
-                        len.as_mut_ptr(),
-                        ptr::null_mut(),
-                    )
-                });
-                sift_chunk_close(&mut ck);
+                let st = {
+                    sift_pg_base::guard::run_ffi(&mut eb, || {
+                        sift_r3_chunk_strs_own(
+                            &ck,
+                            0,
+                            2,
+                            p.as_mut_ptr(),
+                            len.as_mut_ptr(),
+                            ptr::null_mut(),
+                        )
+                    })
+                };
+                {
+                    sift_chunk_close(&mut ck)
+                };
                 check_st(st, &eb)
             }
             2 => {
@@ -379,8 +388,10 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                     nnonnull: 16,
                 };
                 let (_buf, v) = view_of(&payload, cref, 60000);
-                (sift_r3_chunk_open(&v, 1, &mut ck))?;
-                sift_chunk_close(&mut ck);
+                { sift_r3_chunk_open(&v, 1, &mut ck) }?;
+                {
+                    sift_chunk_close(&mut ck)
+                };
                 Ok(())
             }
             _ => Err(err_msg("no such case")),
@@ -440,7 +451,7 @@ fn tid_hash_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let mut nhits: c_int = 0;
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+        sift_pg_base::guard::run_ffi(&mut eb, || {
             sift_rs_tid_hash_find(rel, part, 1, tid, ptr::null_mut(), &mut hits, &mut nhits)
         })
     };
@@ -453,10 +464,9 @@ struct CPreaggCaseBytes {
     cube: CSiftPreaggCubeDesc,
     gran_dir: [u32; 2],
 }
-sift_pg_base::from_zeros!(CPreaggCaseBytes);
 fn preagg_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let ngranules = if mode == 1 { u32::MAX } else { 1 };
-    let mut bytes: CPreaggCaseBytes = FromZeros::new_zeroed();
+    let mut bytes: CPreaggCaseBytes = unsafe { zeroed() };
     bytes.hdr.magic = F2T_PREAGG_MAGIC;
     bytes.hdr.version = F2T_PREAGG_VERSION;
     bytes.hdr.ncubes = 1;
@@ -471,8 +481,9 @@ fn preagg_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
         make_sec(SEC_PREAGG, &raw),
     ];
     let (_, part) = write_part_desc(rel, 1, ngranules, 1, &secs)?;
-    let mut pc = F2tCall::default().ptrs((rel, part));
-    host_call(100, &mut pc)
+    let mut pc =
+        sift_pg_base::req!(requests::OpenPreagg; relation: (rel).cast(), part: (part).cast());
+    pc.call()
 }
 pub fn dispatch_subxact(
     kind: i32,
@@ -564,17 +575,14 @@ pub fn sql_dec_own(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
             let blks = part_blocks_rs(part)?;
             blks[0]
         };
-        let mut rc = F2tCall::default()
-            .ptrs((rel.raw(), (&raw const ext).cast_mut()))
-            .with_i([1])
-            .with_u([0]);
-        host_call(74, &mut rc)?;
+        let mut rc = sift_pg_base::req!(requests::Release; relation: (rel.raw()).cast(), extents: ((&raw const ext).cast_mut()).cast(), count: 1, xid: 0);
+        rc.call()?;
     } else {
         let mut ext = CExtent::default();
-        let mut ac = F2tCall::default().p(0, rel.raw());
-        ac.i[0] = 1;
-        ac.p[1] = (&raw mut ext).cast();
-        host_call(70, &mut ac)?;
+        let mut ac = sift_pg_base::req!(requests::Allocate; relation: (rel.raw()).cast());
+        ac.blocks = 1;
+        ac.extent = (&raw mut ext).cast();
+        ac.call()?;
     }
     Ok(SqlRet::Void)
 }
@@ -584,20 +592,20 @@ pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         let mode = arg_i32(fcinfo, 1)?;
         if mode == 0 {
             let (_, entries) = read_all_partitions(rel.raw())?;
-            let mut anchor: SiftColDeltaAnchor = FromZeros::new_zeroed();
-            let mut cc = F2tCall::default().ptrs((
-                rel.raw(),
-                (&raw const entries[0]).cast_mut(),
-                &raw mut anchor,
-            ));
-            host_call(54, &mut cc)?;
+            let mut anchor: SiftColDeltaAnchor = { zeroed() };
+            let mut cc = sift_pg_base::req!(requests::ReadDelta; relation: (rel.raw()).cast(), entry: ((&raw const entries[0]).cast_mut()).cast(), anchor: (&raw mut anchor).cast());
+            cc.call()?;
             let pin = BufPin::read(rel.raw(), 0, anchor.delta_head_blkno, BUF_LOCK_EXCL)?;
-            *pin.data.add(64) ^= 0x55;
+            {
+                *pin.data.add(64) ^= 0x55
+            };
             pin.finish(true, false, None, false)?;
         } else if mode == 1 {
             let (_, pd) = find_first_part(rel.raw(), true)?;
             let pin = BufPin::read(rel.raw(), 0, pd.dv_blk, BUF_LOCK_EXCL)?;
-            *pin.data.add(64) ^= 0x55;
+            {
+                *pin.data.add(64) ^= 0x55
+            };
             pin.finish(true, false, None, false)?;
         } else {
             let (_, entries) = read_all_partitions(rel.raw())?;
@@ -611,14 +619,16 @@ pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
             }
             let blk = slab_blk.ok_or_else(|| err_msg("no micro-slab"))?;
             let pin = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
-            let b = &mut *pin
-                .data
-                .add(size_of::<CL0SlabPageHead>())
-                .cast::<CL0BatchHdrHead>();
-            if mode == 2 {
-                b.nrows = b.nrows.wrapping_add(500);
-            } else {
-                b.bytes = F2T_L0_COMPACT_HDR + 8;
+            {
+                let b = &mut *pin
+                    .data
+                    .add(size_of::<CL0SlabPageHead>())
+                    .cast::<CL0BatchHdrHead>();
+                if mode == 2 {
+                    b.nrows = b.nrows.wrapping_add(500);
+                } else {
+                    b.bytes = F2T_L0_COMPACT_HDR + 8;
+                }
             }
             pin.finish(true, false, None, false)?;
         }

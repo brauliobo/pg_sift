@@ -1,8 +1,8 @@
-use crate::common::host_out;
-use crate::common::{invariant_err, pg_alloc_u8 as pg_alloc, pg_free};
+use crate::common::pg_alloc_u8 as pg_alloc;
+use crate::common::pg_free;
+use crate::common::{host_out, invariant_err};
 use crate::consts::SIFT_LANES;
-use crate::guard::opt_slice;
-use crate::guard::run_ffi;
+use crate::guard::{opt_slice, run_ffi};
 use crate::lane::lane::CSiftWbufHeaderData;
 use crate::store::shims::{
     sift_f1lt_check_interrupts_try, sift_f1lt_copy_data_page_try, sift_f1lt_jdir_read_page_try,
@@ -12,8 +12,7 @@ use crate::store::shims::{
 };
 use crate::store::types::CSiftSegEntry;
 use crate::tomb::runtime::{CSiftTombLog, CSiftTombPageRead, tomb_corrupt};
-use crate::tomb::tomb::CSiftTomb;
-use crate::tomb::tomb::as_tomb_slice;
+use crate::tomb::tomb::{CSiftTomb, as_tomb_slice};
 use crate::tomb::write::CPairJournalPageSummaryV1;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -130,7 +129,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
     log: *mut CSiftTombLog,
     xmin: u32,
     tag_bits: *const u64,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out: *mut *mut CSiftJournalWalk,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

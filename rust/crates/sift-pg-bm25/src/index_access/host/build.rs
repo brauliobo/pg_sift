@@ -1,8 +1,8 @@
 use crate::SiftSegEntry;
-use crate::index_access::guarded_call;
 pub(crate) use crate::index_access::host::ranges::*;
 pub(crate) use crate::index_access::host::scan::*;
-use crate::index_access::host::system::Bm25aCall;
+use crate::index_access::requests::Request;
+use crate::index_access::{guarded_call, requests};
 use crate::seg_abi::CSiftScoreRef;
 use crate::{SiftAnalyzerConfig, SiftTermFreq};
 use core::ffi::{c_char, c_int, c_void};
@@ -42,7 +42,7 @@ pub(crate) struct Bm25aSharedInfo {
 #[repr(C)]
 #[derive(Debug, Default)]
 pub(crate) struct BuildStorage {
-    pub fs: *mut c_void,
+    pub fs: *mut sift_abi::handles::FileSet,
     pub arena: *mut c_void,
     pub ref_p: *mut c_void,
     pub cut_ptr: *mut c_void,
@@ -141,22 +141,7 @@ pub(crate) struct Bm25aHybridBatch {
     pub col_slen: *const u32,
 }
 unsafe extern "C" {
-    pub(crate) fn bm25a_leaf_build(
-        op: c_int,
-        a: *mut Bm25aCall,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn bm25a_leaf_extract(
-        op: c_int,
-        a: *mut Bm25aCall,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(crate) fn bm25a_build_storage(shared: *const c_void, out: *mut BuildStorage);
-    pub(crate) fn bm25a_leaf_ranges(
-        op: c_int,
-        a: *mut Bm25aCall,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     #[cfg(feature = "testing")]
     static sift_test_blob_max: c_int;
     #[cfg(feature = "testing")]
@@ -164,7 +149,7 @@ unsafe extern "C" {
     pub(crate) fn bm25a_build_table_scan_try(
         heap: *mut HostRel,
         index: *mut HostRel,
-        info: *mut c_void,
+        info: *mut sift_abi::PgIndexInfo,
         shared: *mut c_void,
         progress: bool,
         cb: unsafe extern "C" fn(*mut c_void, u32, u16, *mut u64, *mut bool, bool),
@@ -238,20 +223,20 @@ pub(crate) unsafe fn bm25a_ranges_exec_write_try(
 }
 /* ---- Build leaves (bm25a_leaf_build) ---- */
 pub(crate) unsafe fn bm25a_build_check_heap_try(heap: *mut HostRel) -> Result<(), SiftError> {
-    unsafe { Bm25aCall::new((heap,)).invoke(bm25a_leaf_build, 0) }?;
+    unsafe { requests::CheckHeap { heap: heap.cast() }.invoke() }?;
     Ok(())
 }
 pub(crate) unsafe fn bm25a_build_heap_reltuples(heap: *mut HostRel) -> f64 {
-    let a = Bm25aCall::new((heap,));
-    unsafe { a.invoke_infallible(bm25a_leaf_build, 1).f[0] }
+    let a = sift_pg_base::req!(requests::HeapTuples; heap: heap.cast());
+    unsafe { a.invoke_infallible().tuples }
 }
-pub(crate) unsafe fn bm25a_build_index_info_par_workers(info: *mut c_void) -> c_int {
-    let a = Bm25aCall::new((info,));
-    unsafe { a.invoke_infallible(bm25a_leaf_build, 2).i[0] as i32 }
+pub(crate) unsafe fn bm25a_build_index_info_par_workers(info: *mut sift_abi::PgIndexInfo) -> c_int {
+    let a = sift_pg_base::req!(requests::BuildInfo; info: info.cast());
+    unsafe { a.invoke_infallible().workers as c_int }
 }
-pub(crate) unsafe fn bm25a_build_index_info_concurrent(info: *mut c_void) -> bool {
-    let a = Bm25aCall::new((info,));
-    unsafe { a.invoke_infallible(bm25a_leaf_build, 2).b[0] }
+pub(crate) unsafe fn bm25a_build_index_info_concurrent(info: *mut sift_abi::PgIndexInfo) -> bool {
+    let a = sift_pg_base::req!(requests::BuildInfo; info: info.cast());
+    unsafe { a.invoke_infallible().concurrent }
 }
 pub(crate) fn bm25a_build_progress_mem(scan_bytes: usize, budget: usize, spills: u64) {
     crate::bm25::sift_progress_build_mem(scan_bytes as u64, budget as u64, spills);
@@ -418,8 +403,8 @@ pub(crate) unsafe fn bm25a_build_analyzer_set_budget(an: *mut c_void, budget: us
     unsafe { crate::analyze::sift_analyzer_set_build_budget(an.cast(), budget) };
 }
 pub(crate) unsafe fn bm25a_build_key_space(index: *mut HostRel) -> usize {
-    let a = Bm25aCall::new((index,));
-    unsafe { a.invoke_infallible(bm25a_leaf_build, 22).u[0] as usize }
+    let a = sift_pg_base::req!(requests::KeySpace; index: index.cast());
+    unsafe { a.invoke_infallible().bytes as usize }
 }
 pub(crate) struct Bm25aBuildDocSizesTryArgs<'a0, 'a1> {
     pub(crate) index: *mut HostRel,
@@ -445,20 +430,10 @@ pub(crate) unsafe fn bm25a_build_doc_sizes_try(
         convert_out,
     }: Bm25aBuildDocSizesTryArgs<'_, '_>,
 ) -> Result<(), SiftError> {
-    let a = unsafe {
-        Bm25aCall::new((
-            index,
-            keys.cast_mut(),
-            values.cast_mut(),
-            isnull.cast_mut(),
-            raw_sizes,
-            toast_sizes,
-            ext_comp,
-        ))
-        .invoke(bm25a_leaf_build, 23)
-    }?;
-    *nvalid_out = a.i[0] as i32;
-    *convert_out = a.b[0];
+    let request = sift_pg_base::req!(requests::DocumentSizes; index: index.cast(), keys: keys.cast_mut().cast(), values: values.cast_mut().cast(), nulls: isnull.cast_mut().cast(), sizes: raw_sizes.cast(), columns: toast_sizes.cast(), output: ext_comp.cast());
+    let a = unsafe { request.invoke() }?;
+    *nvalid_out = a.count as c_int;
+    *convert_out = a.external;
     Ok(())
 }
 pub(crate) unsafe fn bm25a_build_wt_finish_try(wt: *mut HostWriteTarget) -> Result<(), SiftError> {
@@ -470,9 +445,12 @@ pub(crate) unsafe fn bm25a_build_publish_dir_try(
     nsegs: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        Bm25aCall::new((index, segs.cast_mut()))
-            .ints([i64::from(nsegs)])
-            .invoke(bm25a_leaf_build, 26)
+        requests::PublishDirectory {
+            count: i64::from(nsegs),
+            index: index.cast(),
+            segments: segs.cast_mut().cast(),
+        }
+        .invoke()
     }?;
     Ok(())
 }
@@ -480,12 +458,9 @@ pub(crate) fn bm25a_build_result_alloc_try(
     heap_tuples: f64,
     index_tuples: f64,
 ) -> Result<*mut c_void, SiftError> {
-    let a = unsafe {
-        Bm25aCall::new(())
-            .floats([heap_tuples, index_tuples])
-            .invoke(bm25a_leaf_build, 27)
-    }?;
-    Ok(a.p[0])
+    let request = sift_pg_base::req!(requests::BuildResult; heap_tuples, index_tuples);
+    let a = unsafe { request.invoke() }?;
+    Ok(a.result.cast())
 }
 pub(crate) fn bm25a_build_merge_limits(
     budget: usize,
@@ -551,12 +526,17 @@ pub(crate) unsafe fn bm25a_build_shared_info(
     ldr: *const sift_abi::HostParallelLeader,
     out: *mut Bm25aSharedInfo,
 ) {
-    let a = Bm25aCall::new((shared.cast_mut(), ldr.cast_mut(), out));
-    unsafe { a.invoke_infallible(bm25a_leaf_build, 40) };
+    let a = requests::SharedInfo {
+        shared: shared.cast_mut().cast(),
+        leader: ldr.cast_mut().cast(),
+        info: out.cast(),
+    };
+    unsafe { a.invoke_infallible() };
 }
 pub(crate) unsafe fn bm25a_build_par_add_counts(shared: *mut c_void, reltuples: f64, indexed: f64) {
-    let a = Bm25aCall::new((shared,)).floats([reltuples, indexed]);
-    unsafe { a.invoke_infallible(bm25a_leaf_build, 41) };
+    let a =
+        sift_pg_base::req!(requests::AddCounts; tuples: reltuples, indexed, shared: shared.cast());
+    unsafe { a.invoke_infallible() };
 }
 pub(crate) struct Bm25aBuildWorkerBeginTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
     pub(crate) seg: *mut c_void,
@@ -582,17 +562,17 @@ pub(crate) unsafe fn bm25a_build_worker_begin_try(
         worker_num_out,
     }: Bm25aBuildWorkerBeginTryArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
-    let a = unsafe { Bm25aCall::new((seg, toc)).invoke(bm25a_leaf_build, 44) }?;
-    *out_w = a.p[2];
-    *out_shared = a.p[3];
-    *out_part = a.p[4];
-    *out_heap = a.p[5].cast();
-    *out_index = a.p[6].cast();
-    *out_info = a.p[7];
-    *worker_num_out = a.i[0] as i32;
+    let request = sift_pg_base::req!(requests::BeginWorker; segment: seg.cast(), toc: toc.cast());
+    let a = unsafe { request.invoke() }?;
+    *out_w = a.worker.cast();
+    *out_shared = a.shared.cast();
+    *out_part = a.part.cast();
+    *out_heap = a.heap.cast();
+    *out_index = a.index.cast();
+    *out_info = a.info.cast();
+    *worker_num_out = a.worker_id as c_int;
     Ok(())
 }
 pub(crate) unsafe fn bm25a_build_worker_end_try(w: *mut c_void) -> Result<(), SiftError> {
-    guarded_call(|| unsafe { crate::bm25::sift_par_worker_end(w) })
+    guarded_call(|| unsafe { crate::bm25::sift_par_worker_end(w.cast()) })
 }
-/* ---- Extract & Ranges leaves (bm25a_leaf_extract, bm25a_leaf_ranges) ---- */

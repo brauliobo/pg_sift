@@ -52,7 +52,7 @@ pub fn pack_special_joins(
         };
         let r = tail::pack_scope_joins(
             (&raw mut c_pool).cast(),
-            join_info_list as usize as *mut c_void,
+            join_info_list as usize as *mut sift_abi::PgNode,
         )?;
         let nsjs = r.1 as usize;
         let raw_sjs = u2p::<CRsSpecialJoin>(r.0);
@@ -113,7 +113,7 @@ pub fn dim_fk_col(p: *const CScopePlan, k: i32) -> Result<i32, SiftError> {
     let (fact_id, fk_att) = unsafe {
         let pl = &*p;
         (
-            scope_pg::relation_base(pl.fact)?.0,
+            scope_pg::relation_base(pl.fact.cast())?.0,
             (*pl.dim_rels.add(k as usize)).fk_att,
         )
     };
@@ -154,7 +154,7 @@ fn const_int_or_bool(c_node: u64) -> Result<Option<i64>, SiftError> {
 }
 pub fn scalar_dim(
     p: *const CScopePlan,
-    n: *const c_void,
+    n: *const sift_abi::PgNode,
     kind_out: *mut u8,
 ) -> Result<i32, SiftError> {
     unsafe {
@@ -196,7 +196,7 @@ pub unsafe extern "C" fn sift_agg_scope_scalar_dim(
     n: *const c_void,
     kind_out: *mut u8,
 ) -> c_int {
-    unsafe { scope_pg_call(-1, || scalar_dim(p, n, kind_out)) }
+    unsafe { scope_pg_call(-1, || scalar_dim(p, n.cast(), kind_out)) }
 }
 fn match_arr_flag_call(p: *const CScopePlan, n: u64) -> Result<Option<(i32, i32)>, SiftError> {
     unsafe {
@@ -255,7 +255,12 @@ fn match_arr_flag_call(p: *const CScopePlan, n: u64) -> Result<Option<(i32, i32)
         let fld = guard::cstr_or_empty(u2p::<c_char>(jr.2));
         let lit = guard::cstr_or_empty(u2p::<c_char>(jr.3));
         let pl = &*p;
-        let o_fl = exec::host_operation(exec::HostOperation::Store, pl.ops.cast_mut(), 100, [])?[0];
+        let o_fl = exec::host_operation(
+            exec::HostOperation::Store,
+            pl.ops.cast_mut().cast(),
+            100,
+            [],
+        )?[0];
         if (o_fl & 1024) == 0 {
             return Ok(None);
         }
@@ -291,7 +296,7 @@ fn match_arr_flag_call(p: *const CScopePlan, n: u64) -> Result<Option<(i32, i32)
 }
 pub fn dim_match_arr_filter(
     p: *const CScopePlan,
-    filter: *const c_void,
+    filter: *const sift_abi::PgNode,
     dim_out: &mut i32,
     bit_out: &mut i32,
     neg_out: &mut bool,
@@ -319,7 +324,12 @@ fn match_key_exists_dim(p: *const CScopePlan, n: u64) -> Result<Option<i32>, Sif
         }
         let op = nodes::op_expr_fields(n)?;
         let pl = &*p;
-        let o_fl = exec::host_operation(exec::HostOperation::Store, pl.ops.cast_mut(), 100, [])?[0];
+        let o_fl = exec::host_operation(
+            exec::HostOperation::Store,
+            pl.ops.cast_mut().cast(),
+            100,
+            [],
+        )?[0];
         if nodes::operator_info(op.1)? as u32 != F_JSONB_EXISTS
             || list_len(op.0)? != 2
             || (o_fl & 4096) == 0
@@ -344,7 +354,7 @@ fn match_key_exists_dim(p: *const CScopePlan, n: u64) -> Result<Option<i32>, Sif
         let kl = list_make1(cat::make_string(cks.cast())?)?;
         let leaf = exec::host_operation(
             exec::HostOperation::Scope,
-            pl.ops.cast_mut(),
+            pl.ops.cast_mut().cast(),
             13,
             [
                 u64::from(pl.spec.relid),
@@ -392,7 +402,7 @@ fn bool_var_dim_pred(
 }
 pub fn dim_extract_pred(
     p: *const CScopePlan,
-    clause_raw: *const c_void,
+    clause_raw: *const sift_abi::PgNode,
     allow_arr: bool,
 ) -> Result<Option<DimPredOut>, SiftError> {
     let cl = if allow_arr {
@@ -536,7 +546,7 @@ pub fn dim_extract_pred(
     }
     Ok(None)
 }
-pub fn dim_build_join_path(p: *mut CScopePlan, k: i32) -> Result<*mut c_void, SiftError> {
+pub fn dim_build_join_path(p: *mut CScopePlan, k: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     let (root, dr, pk_att, pk_type, out_exprs, flt_exprs) = unsafe {
         let pl = &*p;
         let dr_s = &*pl.dim_rels.add(k as usize);
@@ -550,21 +560,21 @@ pub fn dim_build_join_path(p: *mut CScopePlan, k: i32) -> Result<*mut c_void, Si
             (dj.filter_exprs) as usize as u64,
         )
     };
-    let dr_id = scope_pg::relation_base(dr)?.0;
+    let dr_id = scope_pg::relation_base(dr.cast())?.0;
     let v = cat::make_var(dr_id, u64::from(pk_type), u64::MAX, 0, pk_att as u64)?;
     let pt = cat::empty_target()?;
     let _ = cat::add_column(pt, v)?;
     for i in 0..list_len(out_exprs)? {
-        let e = strip_nullingrels(list_nth(out_exprs, i)?)? as usize as *mut c_void;
+        let e = strip_nullingrels(list_nth(out_exprs, i)?)? as usize as *mut sift_abi::PgNode;
         let _ = cat::add_column(pt, e)?;
     }
     for i in 0..list_len(flt_exprs)? {
-        let e = strip_nullingrels(list_nth(flt_exprs, i)?)? as usize as *mut c_void;
+        let e = strip_nullingrels(list_nth(flt_exprs, i)?)? as usize as *mut sift_abi::PgNode;
         let _ = cat::add_column(pt, e)?;
     }
-    let _ = cat::cost_target(root, pt)?;
-    let ch = scope_pg::relation_shape(dr)?.3;
-    Ok(cat::project_path(root, dr, ch, pt)?)
+    let _ = cat::cost_target(root.cast(), pt)?;
+    let ch = scope_pg::relation_shape(dr.cast())?.3;
+    Ok(cat::project_path(root.cast(), dr.cast(), ch, pt)?)
 }
 pub fn scope_ec_equality(ec: u64, typid: u32) -> Result<bool, SiftError> {
     let opf = tail::type_operators(u64::from(typid), 0x200)?.0 as u32;
@@ -577,13 +587,13 @@ pub fn scope_ec_equality(ec: u64, typid: u32) -> Result<bool, SiftError> {
         && (coll == 0 || nodes::deterministic(u64::from(coll))? != 0))
 }
 fn find_unique_1col_index(
-    drel: *mut c_void,
+    drel: *mut sift_abi::PgNode,
     pk_att: i16,
     mut opf_ok: impl FnMut(u32) -> Result<bool, SiftError>,
 ) -> Result<u32, SiftError> {
     let ixs = scope_pg::relation_size(drel)?[2];
     for i in 0..list_len(ixs)? {
-        let ix = list_nth(ixs, i)? as usize as *mut c_void;
+        let ix = list_nth(ixs, i)? as usize as *mut sift_abi::PgNode;
         let info = nodes::indexoptinfo_indexoid_fields(ix)?;
         let fl = info.2;
         if (fl & 7) == 3 && info.3 == 0 && ((fl >> 8) & 0xFFFF) == 1 {
@@ -595,24 +605,36 @@ fn find_unique_1col_index(
     }
     Ok(0)
 }
-pub fn scope_unique_col_oid(drel: *mut c_void, pk_att: i16, ec: u64) -> Result<u32, SiftError> {
+pub fn scope_unique_col_oid(
+    drel: *mut sift_abi::PgNode,
+    pk_att: i16,
+    ec: u64,
+) -> Result<u32, SiftError> {
     let ec_opfs = scope_pg::equivalence(ec, 1)?[0];
     find_unique_1col_index(drel, pk_att, |opf| list_member_oid(ec_opfs, opf))
 }
-pub fn scope_unique_col(drel: *mut c_void, pk_att: i16, ec: u64) -> Result<bool, SiftError> {
+pub fn scope_unique_col(
+    drel: *mut sift_abi::PgNode,
+    pk_att: i16,
+    ec: u64,
+) -> Result<bool, SiftError> {
     Ok(scope_unique_col_oid(drel, pk_att, ec)? != 0)
 }
-pub fn scope_unique_op_index(drel: *mut c_void, pk_att: i16, opno: u32) -> Result<u32, SiftError> {
+pub fn scope_unique_op_index(
+    drel: *mut sift_abi::PgNode,
+    pk_att: i16,
+    opno: u32,
+) -> Result<u32, SiftError> {
     find_unique_1col_index(drel, pk_att, |opf| {
         Ok(nodes::operator_strategy(u64::from(opno), u64::from(opf))? == 3)
     })
 }
 pub fn add_dim_rel(
     p: *mut CScopePlan,
-    drel: *mut c_void,
-    out: *mut c_void,
+    drel: *mut sift_abi::PgNode,
+    out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
-    dim_relids: &mut *mut c_void,
+    dim_relids: &mut *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     unsafe {
         if drel.is_null() {
@@ -628,39 +650,37 @@ pub fn add_dim_rel(
             || d0.2 != 0
             || d3.3 == 0
             || !dim_rel_source_ok(root.cast(), dr, &mut is_union_all)?
-            || nodes::rel_security_ok(root, dr)? == 0
+            || nodes::rel_security_ok(root.cast(), dr)? == 0
             || !dim_rel_budget_ok(
                 f64::from_bits(scope_pg::relation_size(dr)?[0]),
-                f64::from_bits(scope_pg::relation_size(pl.pairs)?[0]),
-                f64::from_bits(scope_pg::relation_size(pl.fact)?[0]),
+                f64::from_bits(scope_pg::relation_size(pl.pairs.cast())?[0]),
+                f64::from_bits(scope_pg::relation_size(pl.fact.cast())?[0]),
             )
         {
             return Ok(false);
         }
         for i in 0..list_len(d0.1)? {
             let cl = nodes::restrict_info_fields(list_nth(d0.1, i)?)?.0;
-            if nodes::node_alone(cl)? == 0 || nodes::planned_dim_may_raise(root, cl)? != 0 {
+            if nodes::node_alone(cl)? == 0 || nodes::planned_dim_may_raise(root.cast(), cl)? != 0 {
                 return Ok(false);
             }
         }
         let (mut is_left, mut pk_att, mut fk_att, mut pk_type, mut pk_index) =
             (false, 0i16, 0i16, 0u32, 0u32);
         let mut used_out = false;
-        if !dim_join_edge(
-            crate::plan::scope::dim_compose::dimension_groups::DimJoinEdgeArgs {
-                root,
-                fact: pl.fact,
-                drel: dr,
-                is_left_out: &mut is_left,
-                pk_att: &mut pk_att,
-                fk_att: &mut fk_att,
-                pk_type: &mut pk_type,
-                pk_index_out: &mut pk_index,
-                check_unique: !is_union_all,
-                need_fk: false,
-            },
-        )? || !check_dim_output_usage(
-            root,
+        if !dim_join_edge(DimJoinEdgeArgs {
+            root: root.cast(),
+            fact: pl.fact.cast(),
+            drel: dr,
+            is_left_out: &mut is_left,
+            pk_att: &mut pk_att,
+            fk_att: &mut fk_att,
+            pk_type: &mut pk_type,
+            pk_index_out: &mut pk_index,
+            check_unique: !is_union_all,
+            need_fk: false,
+        })? || !check_dim_output_usage(
+            root.cast(),
             d0.0 as u32,
             out,
             extra.cast(),
@@ -672,7 +692,7 @@ pub fn add_dim_rel(
         {
             let slot = pl.ndim_rels as usize;
             *pl.dim_rels.add(slot) = CScopeDimRel {
-                rel: drel,
+                rel: drel.cast(),
                 pk_att,
                 fk_att,
                 pk_type,
@@ -688,7 +708,7 @@ pub fn add_dim_rel(
 }
 pub fn dim_compose_setup(
     root: *mut sift_abi::HostPlannerInfo,
-    in_rel: *mut c_void,
+    in_rel: *mut sift_abi::PgNode,
     rtis_out: &mut *mut c_int,
     nr_out: &mut c_int,
 ) -> Result<bool, SiftError> {
@@ -705,7 +725,7 @@ pub fn dim_compose_setup(
         unsafe {
             guard::opt_slice_mut(arr, v.len()).copy_from_slice(&v);
             *rtis_out = arr;
-            *nr_out = v.len() as i32;
+            *nr_out = v.len() as c_int;
         }
     }
     Ok(ok)

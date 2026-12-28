@@ -7,6 +7,7 @@ use crate::f2::storage::abi::granule::{CExcReader, CGranuleView};
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
 pub use crate::host::sift_meta_is_f2;
 use core::ffi::{c_char, c_int, c_void};
+use core::mem::zeroed;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLT_TIMETZ, SIFT_COLT_VARLENA,
@@ -16,7 +17,6 @@ use sift_abi::col::{
 use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_F2_FMT_2_3;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::zero::FromZeros;
 const SIFT_F23_GRANULE_STATE: u64 = 1u64 << 31;
 use crate::abi::consts::{SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE};
 use crate::f2::storage::abi::consts::SIFT_SHRED_DEFAULT_TEXT;
@@ -39,7 +39,8 @@ struct CPendDelIndexFull {
     parent: *const CPendDelIndexFull,
 }
 #[repr(C)]
-struct CXidHorizonPrefix {
+#[allow(missing_debug_implementations)]
+pub struct CXidHorizonPrefix {
     next: u64,
     horizon: u64,
 }
@@ -70,38 +71,34 @@ fn col_def_shape(d: &CColDef) -> c_int {
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_col_def_is_wide(d: *const c_void) -> bool {
+pub unsafe fn sift_f2d_col_def_is_wide(d: *const CColDef) -> bool {
     unsafe { (*d.cast::<CColDef>()).lanes > 1 }
 }
 #[inline]
-pub unsafe fn sift_f2d_col_def_net_lane(d: *const c_void) -> bool {
-    unsafe {
-        let p = d.cast::<CColDef>();
-        let dr = &*p;
-        dr.lane > 0
-            && (dr.flags & SIFT_COLD_SHAPE) != 0
-            && col_def_shape(&*p.sub(usize::from(dr.lane))) == SIFT_COL_SHAPE_INET
-    }
+pub unsafe fn sift_f2d_col_def_net_lane(d: *const CColDef) -> bool {
+    let p = d.cast::<CColDef>();
+    let dr = unsafe { &*p };
+    dr.lane > 0
+        && (dr.flags & SIFT_COLD_SHAPE) != 0
+        && unsafe { col_def_shape(&*p.sub(usize::from(dr.lane))) } == SIFT_COL_SHAPE_INET
 }
 #[inline]
-pub unsafe fn sift_f2d_col_def_is_net_or_usable(def: *const c_void) -> bool {
-    unsafe {
-        let dr = &*def.cast::<CColDef>();
-        (sift_f2d_col_def_net_lane(def))
-            || (dr.parent < 0
-                && dr.lane == 0
-                && dr.lanes <= 1
-                && (dr.flags & SIFT_COLD_LOSSY) == 0
-                && dr.r#type != SIFT_COLT_VARLENA
-                && dr.r#type != SIFT_COLT_TIMETZ)
-    }
+pub unsafe fn sift_f2d_col_def_is_net_or_usable(def: *const CColDef) -> bool {
+    let dr = unsafe { &*def.cast::<CColDef>() };
+    (unsafe { sift_f2d_col_def_net_lane(def) })
+        || (dr.parent < 0
+            && dr.lane == 0
+            && dr.lanes <= 1
+            && (dr.flags & SIFT_COLD_LOSSY) == 0
+            && dr.r#type != SIFT_COLT_VARLENA
+            && dr.r#type != SIFT_COLT_TIMETZ)
 }
 #[inline]
-pub unsafe fn sift_f2d_col_def_store(def: *const c_void) -> c_int {
+pub unsafe fn sift_f2d_col_def_store(def: *const CColDef) -> c_int {
     c_int::from(unsafe { (*def.cast::<CColDef>()).store })
 }
 #[inline]
-pub unsafe fn sift_f2d_col_def_type(def: *const c_void) -> c_int {
+pub unsafe fn sift_f2d_col_def_type(def: *const CColDef) -> c_int {
     c_int::from(unsafe { (*def.cast::<CColDef>()).r#type })
 }
 pub unsafe fn sift_f2d_ensure_gstate_compat_try(
@@ -192,8 +189,8 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
         if rec.is_null() {
             return SiftStatus::ErrOom;
         }
-        let mut v: CGranuleView = FromZeros::new_zeroed();
-        let mut er: CExcReader = FromZeros::new_zeroed();
+        let mut v: CGranuleView = zeroed();
+        let mut er: CExcReader = zeroed();
         let mut st = crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
                 rel,
@@ -284,16 +281,16 @@ pub unsafe fn sift_f2d_pin_open_scan_try(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_f2d_pin_sync_growth(pin: *mut c_void) {
+pub unsafe fn sift_f2d_pin_sync_growth(pin: *mut CSiftF2PartPin) {
     unsafe {
-        let p = &*pin.cast::<CSiftF2PartPin>();
+        let p = &*pin;
         if !p.uncached {
             let mut eb = SiftErrBuf::default();
             let _ = crate::host::sift_rs_r3_cache_resync_context(p.cx, &mut eb);
             let mut ok = false;
             let st = crate::host::sift_rs_r3_cache_commit(&mut ok, &mut eb);
             if st != SiftStatus::Ok || !ok {
-                crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_uncache(pin);
+                crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_uncache(pin.cast());
             }
         }
     }
@@ -323,9 +320,13 @@ pub unsafe fn sift_f2d_daymask_open_into(
 ) {
     unsafe {
         *out_ptr = ptr::null_mut();
-        let mut dm: crate::f2::storage::meta::daymask::SiftDaymaskC = FromZeros::new_zeroed();
-        let err_msg =
-            crate::f2::storage::meta::daymask::sift_daymask_open(kept, len, ngranules, &mut dm);
+        let mut dm: crate::f2::storage::meta::daymask::SiftDaymaskC = zeroed();
+        let err_msg = crate::f2::storage::meta::daymask::sift_daymask_open(
+            kept.cast(),
+            len,
+            ngranules,
+            &mut dm,
+        );
         if err_msg.is_null() {
             let copy = pg_alloc(
                 cx,
@@ -354,7 +355,7 @@ pub unsafe fn sift_f2d_xid_horizon_value(hc: *const c_void) -> u64 {
     unsafe { (*hc.cast::<CXidHorizonPrefix>()).horizon }
 }
 #[inline]
-pub unsafe fn sift_f2d_xid_horizon_next(hc: *const c_void) -> u64 {
+pub unsafe fn sift_f2d_xid_horizon_next(hc: *const CXidHorizonPrefix) -> u64 {
     unsafe { (*hc.cast::<CXidHorizonPrefix>()).next }
 }
 #[inline]
@@ -391,36 +392,35 @@ pub unsafe fn sift_f2d_pdel_idx_has(px: *const c_void, tid: u64) -> bool {
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_dv_cursor_init(dc: *mut c_void, dg: *const CDvGran) {
+pub unsafe fn sift_f2d_dv_cursor_init(dc: *mut CDvCursor, dg: *const CDvGran) {
     unsafe {
         *dc.cast::<CDvCursor>() = CDvCursor { gran: dg, pos: 0 };
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_dv_cursor_find(dc: *mut c_void, row: c_int) -> *const CDvXmaxEntry {
-    unsafe {
-        let c = &mut *dc.cast::<CDvCursor>();
-        if c.gran.is_null() {
-            return ptr::null();
-        }
-        let (g, r) = (&*c.gran, row as u16);
-        while c.pos < g.ndead && *g.rows.add(c.pos as usize) < r {
-            c.pos += 1;
-        }
-        if c.pos == g.ndead || { *g.rows.add(c.pos as usize) } != r {
-            return ptr::null();
-        }
-        g.xmax.add(c.pos as usize)
+pub unsafe fn sift_f2d_dv_cursor_find(dc: *mut CDvCursor, row: c_int) -> *const CDvXmaxEntry {
+    let c = unsafe { &mut *dc.cast::<CDvCursor>() };
+    if c.gran.is_null() {
+        return ptr::null();
     }
+    let g = unsafe { &*c.gran };
+    let r = row as u16;
+    while c.pos < g.ndead && unsafe { *g.rows.add(c.pos as usize) } < r {
+        c.pos += 1;
+    }
+    if c.pos == g.ndead || unsafe { *g.rows.add(c.pos as usize) } != r {
+        return ptr::null();
+    }
+    unsafe { g.xmax.add(c.pos as usize) }
 }
 /* ---- Point dir & prune Rust hooks (formerly in f2_storage_pg_prune.c) ---- */
 #[inline]
 pub unsafe fn sift_f2d_limit_point_comp() -> c_int {
-    unsafe { crate::c::sift_host_limit_get(c"point_comp".as_ptr(), 4) as i32 }
+    unsafe { crate::c::sift_host_limit_get(c"point_comp".as_ptr(), 4) as c_int }
 }
 #[inline]
 pub unsafe fn sift_f2d_limit_point_cols() -> c_int {
-    unsafe { crate::c::sift_host_limit_get(c"point_cols".as_ptr(), 16) as i32 }
+    unsafe { crate::c::sift_host_limit_get(c"point_cols".as_ptr(), 16) as c_int }
 }
 pub unsafe fn sift_f2d_strinfo_append_zeros_try(
     out: *mut c_void,
@@ -431,7 +431,8 @@ pub unsafe fn sift_f2d_strinfo_append_zeros_try(
     let mut rem = n.max(0) as usize;
     while rem > 0 {
         let take = rem.min(ZEROS.len());
-        let st = unsafe { crate::c::sift_host_stringinfo_append(out, ZEROS.as_ptr(), take, err) };
+        let st =
+            unsafe { crate::c::sift_host_stringinfo_append(out.cast(), ZEROS.as_ptr(), take, err) };
         sift_pg_base::try_status!(st);
         rem -= take;
     }
@@ -493,8 +494,8 @@ pub unsafe fn sift_f2d_pack_prefix(
             SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_prefix_next,
             sift_bound_push_key_i64, sift_bound_push_key_null,
         };
-        let mut b: SiftBound = FromZeros::new_zeroed();
-        let mut next: SiftBound = FromZeros::new_zeroed();
+        let mut b: SiftBound = zeroed();
+        let mut next: SiftBound = zeroed();
         sift_bound_clear(&mut b);
         if is_null {
             let _ = sift_bound_push_key_null(&mut b, flags);
@@ -510,7 +511,7 @@ pub unsafe fn sift_f2d_pack_prefix(
 }
 pub use crate::f2::storage::root::entry::sift_rs_f2_key_trusted_gen as sift_f2d_key_trusted_gen_try;
 pub unsafe fn sift_f2d_row_key_prefix_next(
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     cells: *const c_void,
     lo_out: *mut u8,
     hi_out: *mut u8,
@@ -534,8 +535,8 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
         );
         sift_pg_base::try_status!(st);
         if *lo_out != 0 {
-            let mut prefix: SiftBound = FromZeros::new_zeroed();
-            let mut next: SiftBound = FromZeros::new_zeroed();
+            let mut prefix: SiftBound = zeroed();
+            let mut next: SiftBound = zeroed();
             if !(sift_bound_unpack(lo_out, &mut prefix)) {
                 let msg = b"sift: invalid row key prefix\0";
                 (*err).status = SiftStatus::ErrCorruptIndex as u32;
@@ -570,7 +571,7 @@ pub unsafe fn sift_f2d_key_bound_image(
         use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_val};
         use sift_pg_base::abi::consts_shared::SIFT_KK_INT8;
         use sift_pg_core::sys::root::range::{SiftBound, sift_bound_comp, sift_bound_unpack};
-        let mut bound: SiftBound = FromZeros::new_zeroed();
+        let mut bound: SiftBound = zeroed();
         let mut len = 0usize;
         if sift_bound_unpack(image, &mut bound) {
             let nk = (bound.ncomp as usize).min(nbound_keys.max(0) as usize);
@@ -708,7 +709,7 @@ pub unsafe fn sift_f2d_zone_verdict_try(
             pset.cast(),
         )
     };
-    *out_v = v as i32;
+    *out_v = v as c_int;
     Ok(())
 }
 #[inline]
@@ -743,7 +744,7 @@ pub unsafe fn sift_f2d_mf_read_all_entries_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut mr: crate::f2::storage::abi::structs::CSiftManifestRead = FromZeros::new_zeroed();
+        let mut mr: crate::f2::storage::abi::structs::CSiftManifestRead = zeroed();
         let st = crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_range_try(
             rel,
             ptr::null(),

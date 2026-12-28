@@ -24,8 +24,9 @@ use crate::f2::storage::meta::lazy::{SiftConjunctInit, SiftLfOps};
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::f2::storage::part::prune::{sift_f2_entry_overlaps, sift_f2_l0_bounds_wanted};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
-use crate::host::{CSiftStoreTimeWindow, sift_store_time_may_hold};
-use crate::host::{sift_f2_cfilt_apply_res, sift_f2_undecided};
+use crate::host::{
+    CSiftStoreTimeWindow, sift_f2_cfilt_apply_res, sift_f2_undecided, sift_store_time_may_hold,
+};
 use crate::storage::store::pg::{
     pg_col_delta_granule, pg_dyn_subcol_zone, pg_gbuf_ensure_chunks, pg_part_dict_load, pg_pin_exc,
     pg_pin_zones,
@@ -394,7 +395,7 @@ impl PartFilter for StorePartHost {
             let r = &*(*self.p).r;
             let col = (*(*s.o).preds.add(pred)).col as usize;
             crate::storage::store::filter::skip_query(
-                r.skip,
+                r.skip.cast(),
                 (*(*s.store).schema).cols.add(col).cast(),
                 r.phys_preds.add(pred).cast(),
                 (*r.cf.add(pred)).part.cast(),
@@ -734,7 +735,7 @@ impl GranuleFacts for StorePruneHost {
             o.rel,
             unsafe { (*pin).part },
             r.skip,
-            unsafe { *r.sq.add(pred) },
+            unsafe { *r.sq.add(pred).cast() },
             u64::from(self.g),
             no_nulls,
         )?;

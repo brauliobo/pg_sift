@@ -21,7 +21,7 @@ use crate::f2::cube::extrema::{
 };
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err};
 use crate::host::sift_dset_filter_cube_row;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::calendar::DAYS_1970_TO_2000;
@@ -268,7 +268,7 @@ fn grow_leaves(a: &mut SiftScopeCubeAccC, need: SiftMeasMaskC) {
         let mut n = u32::from(a.shape.nmeas) - mm_popcount(a.null_leaves);
         let mut to = n + mm_popcount(add);
         let bytes = (to as usize) * size_of::<SiftScopeLeafAggC>();
-        a.leaf = repalloc_or_alloc(a.leaf.cast::<c_void>(), bytes).cast::<SiftScopeLeafAggC>();
+        a.leaf = repalloc_or_alloc(a.leaf.cast(), bytes).cast::<SiftScopeLeafAggC>();
         let mut m = i32::from(a.shape.nmeas) - 1;
         while m >= 0 && to > n {
             let mu = m as u32;

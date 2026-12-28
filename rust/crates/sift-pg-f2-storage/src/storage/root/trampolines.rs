@@ -31,6 +31,7 @@ use crate::f2::storage::part::vis::{sift_rs_part_inserts_visible, sift_rs_part_t
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
+use sift_abi::handles::*;
 use sift_f2_part::granule_state::{GranuleColDigest, GranuleState};
 use sift_f2_part::tid::TidHashHdr;
 use sift_pg_base::guard::opt_slice;
@@ -111,11 +112,11 @@ pub unsafe extern "C" fn sift_part_try_seal(
     rel: *mut HostRel,
     part_id: u32,
     d: *mut CPartDesc,
-    hc: *mut c_void,
+    hc: *mut SiftXidHorizonCache,
 ) -> bool {
     unsafe {
         pg_result_out(rel, false, |out| {
-            sift_rs_part_try_seal(rel, part_id, d, hc, out)
+            sift_rs_part_try_seal(rel, part_id, d, hc.cast(), out)
         })
     }
 }
@@ -123,10 +124,10 @@ pub unsafe extern "C" fn sift_f2_scan_pin(
     rel: *mut HostRel,
     d: *const CPartDesc,
     part_id: u32,
-) -> *mut c_void {
+) -> *mut SiftF2PartPin {
     unsafe {
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            sift_rs_f2_scan_pin(rel, d, part_id, out, eb)
+            sift_rs_f2_scan_pin(rel, d, part_id, core::ptr::from_mut(out).cast(), eb)
         })
     }
 }
@@ -166,49 +167,64 @@ pub unsafe fn sift_f2_exc_has_wide_blob(
 }
 pub unsafe extern "C" fn sift_f2_pin_exc(
     rel: *mut HostRel,
-    pin: *mut c_void,
+    pin: *mut SiftF2PartPin,
     nexc: *mut c_int,
 ) -> *const CVariantExcSummary {
     unsafe {
         pg_result_out(rel, ptr::null(), |out| {
-            sift_rs_f2_pin_exc(rel, pin, nexc, out)
+            sift_rs_f2_pin_exc(rel, pin.cast(), nexc, out)
         })
     }
 }
 pub unsafe extern "C" fn sift_f2_pin_zones(
     rel: *mut HostRel,
-    pin: *mut c_void,
+    pin: *mut SiftF2PartPin,
     leaf: c_int,
-) -> *const c_void {
+) -> *const SiftZone {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, ptr::null(), |out| {
-            sift_rs_f2_pin_zones(rel, pin, leaf, out)
+            sift_rs_f2_pin_zones(rel, pin.cast(), leaf, core::ptr::from_mut(out).cast())
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_pin_point(rel: *mut HostRel, pin: *mut c_void) -> *const c_void {
-    unsafe { pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_point(rel, pin, out)) }
+pub unsafe extern "C" fn sift_f2_pin_point(
+    rel: *mut HostRel,
+    pin: *mut SiftF2PartPin,
+) -> *const SiftPointDir {
+    unsafe {
+        pg_result_out(rel, ptr::null(), |out| {
+            sift_rs_f2_pin_point(rel, pin.cast(), core::ptr::from_mut(out).cast())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_f2_pin_range_zone(
     rel: *mut HostRel,
-    pin: *mut c_void,
+    pin: *mut SiftF2PartPin,
     g: u32,
     col: c_int,
     type_oid: u32,
 ) -> *const CRangeZone {
     unsafe {
         pg_result_out(rel, ptr::null(), |out| {
-            sift_rs_f2_pin_range_zone(rel, pin, g, col, type_oid, out)
+            sift_rs_f2_pin_range_zone(rel, pin.cast(), g, col, type_oid, out)
         })
     }
 }
 pub unsafe fn sift_f2_pin_dyn(rel: *mut HostRel, pin: *mut c_void) -> *const c_void {
-    unsafe { pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_dyn(rel, pin, out)) }
-}
-pub unsafe extern "C" fn sift_f2_pin_daymask(rel: *mut HostRel, pin: *mut c_void) -> *const c_void {
     unsafe {
         pg_result_out(rel, ptr::null(), |out| {
-            sift_rs_f2_pin_daymask(rel, pin, out)
+            sift_rs_f2_pin_dyn(rel, pin.cast(), out)
+        })
+    }
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_f2_pin_daymask(
+    rel: *mut HostRel,
+    pin: *mut SiftF2PartPin,
+) -> *const SiftDaymask {
+    unsafe {
+        pg_result_out(rel, ptr::null(), |out| {
+            sift_rs_f2_pin_daymask(rel, pin.cast(), core::ptr::from_mut(out).cast())
         })
     }
 }
@@ -276,23 +292,23 @@ pub unsafe fn sift_tid_hash_probe(
     }
 }
 pub unsafe extern "C" fn sift_skip_build(
-    rows: *const c_void,
+    rows: *const SiftRows,
     gstart: *const c_int,
     ng: c_int,
     dicts: *const *const CDictEnc,
     promos: *const CColPromo,
-    aux: *const c_void,
+    aux: *const SiftAuxBudget,
     out_buf: *mut CPartBuf,
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
             sift_rs_skip_build(SiftRsSkipBuildArgs {
-                rows,
+                rows: rows.cast(),
                 gstart,
                 ng_in: ng,
-                dicts,
-                promos,
-                aux,
+                dicts: dicts.cast(),
+                promos: promos.cast(),
+                aux: aux.cast(),
                 out: out_buf,
                 built_out: out,
             })
@@ -317,14 +333,14 @@ pub unsafe extern "C" fn sift_skip_check(
 }
 pub unsafe extern "C" fn sift_skip_query(
     r: *const CSkipReader,
-    def: *const c_void,
+    def: *const sift_abi::ffi::CSiftColDef,
     p: *const CColPred,
     dict: *const CDictPredCache,
-    ps: *mut c_void,
+    ps: *mut SiftPredSet,
 ) -> *mut CSkipQuery {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            sift_rs_skip_query(r, def, p, dict, ps, out)
+            sift_rs_skip_query(r.cast(), def.cast(), p, dict.cast(), ps.cast(), out)
         })
     }
 }

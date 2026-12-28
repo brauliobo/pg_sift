@@ -285,7 +285,7 @@ unsafe fn fold_leaf(
                 c_int::from(*pk.phys.add(leaf))
             };
             let zs = sift_part_section(part.cast(), SEC_ZONES);
-            let (ncols, _) = part_hdr_dims(part);
+            let (ncols, _) = part_hdr_dims(part.cast());
             if col < 0
                 || zs.is_null()
                 || sec_len(zs.cast()) != u64::from(ncols) * u64::from(pk.ng) * zsz
@@ -305,7 +305,7 @@ unsafe fn fold_leaf(
             let off = u64::from(col as u32) * u64::from(pk.ng) * zsz;
             if !sift_f2e_pg_part_read_sec(
                 index,
-                part,
+                part.cast(),
                 zs.cast(),
                 off,
                 u64::from(pk.ng) * zsz,

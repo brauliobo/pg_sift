@@ -313,11 +313,11 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
             let c = crate::pg_value!(pg::raw::col_suggest_spec(
                 heap,
                 i64::from(hatt),
-                q.4,
+                q.4.cast(),
                 SIFT_COL_AUTO_PATHS_SAMPLE,
                 (&raw mut ncols).cast(),
                 (&raw mut ngroups).cast(),
-                sample.cast_mut(),
+                sample.cast_mut().cast(),
                 err,
             ));
             let one_p = c as *const c_char;
@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_r3_kc_arrlen_has_array(
         let (indnkeyatts, mut has) = (q0.7 as i32, false);
         for i in 0..indnkeyatts {
             let (ty, q) = index_attribute(index, i64::from(i));
-            let c = crate::pg_value!(pg::raw::col_is_array_type(u64::from(ty), q.4, err));
+            let c = crate::pg_value!(pg::raw::col_is_array_type(u64::from(ty), q.4.cast(), err));
             if c.1 {
                 has = true;
                 break;

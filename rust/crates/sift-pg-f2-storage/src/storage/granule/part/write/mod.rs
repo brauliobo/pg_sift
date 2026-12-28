@@ -289,7 +289,13 @@ pub(crate) fn part_put_str_dict_impl(
         let mut from = 0u32;
         while from < dn {
             let cnt = SIFT_DICTS_CHUNK.min(dn - from);
-            host_result!(sift_r3_gpw_put_str_dict_chunk_try(sec, d, from, cnt, pol))?;
+            host_result!(sift_r3_gpw_put_str_dict_chunk_try(
+                sec,
+                d.cast(),
+                from,
+                cnt,
+                pol
+            ))?;
             from += SIFT_DICTS_CHUNK;
         }
         ent.len = (*sec).len - ent.off;
@@ -347,7 +353,7 @@ fn put_dicts(
                 let n = if is_zstd {
                     rawlen
                 } else {
-                    sift_r3_gpw_fsst_nsym(*(*pc).fsst.add(c))
+                    sift_r3_gpw_fsst_nsym(*(*pc).fsst.add(c).cast_const().cast())
                 };
                 *ent.add(k) = CDictsEntry {
                     col: c as u16,
@@ -505,13 +511,13 @@ pub(crate) fn granule_summarize_impl(
                     ptr::null()
                 };
                 let rc = sift_r3_gpw_col_stats_granule_try(
-                    st_ref.col_stats,
+                    st_ref.col_stats.cast(),
                     c as i32,
                     col,
                     nv,
                     z.nnull,
                     cref_ptr.cast(),
-                    d,
+                    d.cast(),
                     &mut eb,
                 );
                 sift_pg_base::pg::error::check_status(rc, &eb)?;

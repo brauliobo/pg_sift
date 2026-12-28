@@ -18,6 +18,7 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_TEXT};
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
+use sift_abi::handles::SiftStarDim;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_f2_agg::map_preagg::contract_emit::{SAGG_C_TEXT, agg_class_for_oid};
 use sift_f2_agg::preagg_pred::{
@@ -129,7 +130,7 @@ unsafe fn vq_find_leaf(
     }
 }
 unsafe fn vq_compile_span_clause(
-    clause: *const c_void,
+    clause: *const sift_abi::PgNode,
     vq: &mut CSiftPreaggVqual,
     span_clauses: &mut c_int,
     err: *mut SiftErrBuf,
@@ -281,7 +282,7 @@ pub unsafe fn vqual_compile_inner(
                 },
             ) {
                 return_on_error!(err, ptr::null_mut());
-                dp.node = clause;
+                dp.node = clause.cast();
                 let mut col = -1;
                 if (*vq).ndpred as usize >= SIFT_PREAGG_VQUAL_MAX_SPANS
                     || vq_find_leaf(o, c_int::from(dp.attno), Some(&mut col)) < 0
@@ -299,7 +300,9 @@ pub unsafe fn vqual_compile_inner(
                 (*vq).ndpred += 1;
                 continue;
             }
-            if has_err(err) || !vq_compile_span_clause(clause, &mut *vq, &mut span_clauses, err) {
+            if has_err(err)
+                || !vq_compile_span_clause(clause.cast(), &mut *vq, &mut span_clauses, err)
+            {
                 return ptr::null_mut();
             }
         }
@@ -327,7 +330,7 @@ pub unsafe fn sift_agg_preagg_vqual_compile(
 }
 pub(crate) unsafe fn sift_agg_preagg_vqual_implied(
     vq: *const CSiftPreaggVqual,
-    dim: *const c_void,
+    dim: *const CSiftStarDim,
     range_leaf: c_int,
 ) -> bool {
     if vq.is_null() {
@@ -341,7 +344,7 @@ pub(crate) unsafe fn sift_agg_preagg_vqual_implied(
         if vqr.key_absent || vqr.leaf != range_leaf || dim.is_null() {
             return false;
         }
-        let d = &*dim.cast::<CSiftStarDim>();
+        let d = &*dim;
         let nr = d.nrng as usize;
         let nsp = vqr.nspans.max(0) as usize;
         let rng_lo = sift_pg_base::guard::opt_slice(d.rng_lo, nr);
@@ -360,23 +363,30 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
     eb: *mut CSiftPreaggElemBind,
     spec: *const CSiftAggSpec,
     o: *const CSiftF2GranOffer,
-    rdim: *const c_void,
+    rdim: *const SiftStarDim,
     range_leaf: c_int,
     npred: c_int,
-    vqual_exact: *const c_void,
-    pcx: *mut c_void,
+    vqual_exact: *const sift_abi::PgList,
+    pcx: *mut sift_abi::HostMemCtx,
 ) -> bool {
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |err| {
             let sr = &*spec;
             if sr.vqual.is_null() {
-                return sift_agg_preagg_elem_bind_init(eb, spec.cast(), o, rdim, range_leaf, npred);
+                return sift_agg_preagg_elem_bind_init(
+                    eb,
+                    spec.cast(),
+                    o,
+                    rdim.cast(),
+                    range_leaf,
+                    npred,
+                );
             }
             let len = pg_list_len(sr.vqual.cast());
             if sr.vqual_prune_n != len {
                 return false;
             }
-            let mut absent: *mut c_void = ptr::null_mut();
+            let mut absent: *mut u8 = core::ptr::null_mut();
             let mut ranges: *mut c_void = ptr::null_mut();
             let mut skipped = false;
             for i in 0..len {
@@ -413,16 +423,24 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
                 }
             }
             if !skipped && absent.is_null() {
-                return sift_agg_preagg_elem_bind_init(eb, spec.cast(), o, rdim, range_leaf, npred);
+                return sift_agg_preagg_elem_bind_init(
+                    eb,
+                    spec.cast(),
+                    o,
+                    rdim.cast(),
+                    range_leaf,
+                    npred,
+                );
             }
             let rspec = pg_alloc_cur(size_of::<CSiftAggSpec>(), false).cast::<CSiftAggSpec>();
             *rspec = *sr;
             (*rspec).vqual = ranges;
             (*rspec).vqual_prune_n = pg_list_len(ranges.cast());
-            let ok = sift_agg_preagg_elem_bind_init(eb, rspec.cast(), o, rdim, range_leaf, npred);
+            let ok =
+                sift_agg_preagg_elem_bind_init(eb, rspec.cast(), o, rdim.cast(), range_leaf, npred);
             host_free_ptr(rspec);
             if ok && !absent.is_null() && !(*eb).vq.is_null() {
-                (*(*eb).vq).absent_zones = absent;
+                (*(*eb).vq).absent_zones = absent.cast();
             }
             ok
         })
@@ -519,12 +537,15 @@ pub(crate) unsafe fn sift_agg_preagg_vqual_zone(
         }))
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_vqual_month(vq: *const c_void, month_id: i32) -> ZoneVerdict {
+pub(crate) unsafe fn sift_agg_preagg_vqual_month(
+    vq: *const CSiftPreaggVqual,
+    month_id: i32,
+) -> ZoneVerdict {
     if vq.is_null() {
         return ZoneVerdict::ZMaybe;
     }
     unsafe {
-        let vqr = &*vq.cast::<CSiftPreaggVqual>();
+        let vqr = &*vq;
         if vqr.always_true {
             return ZoneVerdict::ZAll;
         }

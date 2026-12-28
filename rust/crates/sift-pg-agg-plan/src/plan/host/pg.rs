@@ -2,7 +2,7 @@ use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::mcxt;
-type Ptr = *mut c_void;
+type Ptr = *mut sift_abi::PgNode;
 macro_rules! pg_call {
     (pub $name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*), $ret:ty) => {
         pg_call!(@emit pub, $name, $ffi, ($($arg: $ty),*), $ret);
@@ -800,7 +800,8 @@ pub(crate) fn planner_rte(root: *mut c_void, index: u64) -> Result<*mut c_void, 
     if root.is_null() {
         return Ok(core::ptr::null_mut());
     }
-    let rtes = fd_ptr(root, FD_PLANNERINFO_SIMPLE_RTE_ARRAY).cast::<*mut c_void>();
+    let rtes =
+        fd_ptr(root.cast_const().cast(), FD_PLANNERINFO_SIMPLE_RTE_ARRAY).cast::<*mut c_void>();
     if !rtes.is_null() {
         // SAFETY: `index` is a valid 1-based range-table index in `root->simple_rte_array`.
         return Ok(unsafe { *rtes.add(index as usize) });

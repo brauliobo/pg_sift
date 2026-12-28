@@ -1,5 +1,5 @@
 use crate::plan::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD as SIFT_RADIX_DSM_POOL_MAX_BYTES;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -186,7 +186,7 @@ pub unsafe fn sift_rs_dist_fill_value(
         }
     }
 }
-pub unsafe fn sift_rs_par_dist_lean_aggs(spec: *const c_void) -> bool {
+pub unsafe fn sift_rs_par_dist_lean_aggs(spec: *const sift_abi::PgNode) -> bool {
     unsafe {
         use sift_abi::agg::SAGG_AVG_DISTINCT;
         use sift_abi::agg::SAGG_SUM_DISTINCT;

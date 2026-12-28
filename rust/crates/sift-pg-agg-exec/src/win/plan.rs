@@ -45,29 +45,29 @@ use sift_pg_base::zero::FromZeros;
 #[derive(Debug)]
 pub struct WinPlan {
     pub root: *mut HostPlannerInfo,
-    pub rel: *mut c_void,
-    pub out: *mut c_void,
+    pub rel: *mut u8,
+    pub out: *mut u8,
     pub src: *const CSiftAggRelSource,
-    pub part: *mut c_void,
-    pub ord: *mut c_void,
+    pub part: *mut u8,
+    pub ord: *mut u8,
     pub funcs: *mut PgList,
     pub scan_tlist: *mut PgList,
     pub quals: *mut PgList,
     pub bound: *mut PgList,
-    pub frames: *mut c_void,
+    pub frames: *mut u8,
     pub mode: i32,
     pub topk_func: i32,
     pub range: i32,
     pub has_frame: bool,
     pub frame: CSiftWinFrame,
     pub part_mode: i32,
-    pub ord_flags: *mut c_void,
+    pub ord_flags: *mut u8,
 }
 impl WinPlan {
     fn new(
         root: *mut HostPlannerInfo,
-        rel: *mut c_void,
-        out: *mut c_void,
+        rel: *mut u8,
+        out: *mut u8,
         src: *const CSiftAggRelSource,
         mode: i32,
         part_mode: i32,
@@ -109,14 +109,14 @@ fn run_condition(p: &mut WinPlan) -> Result<bool, SiftError> {
         for i in 0..nf {
             let wf = list_nth_ptr(p.funcs, i);
             let wff = node_fields(9, wf)?;
-            let rcs: *mut c_void = u64_p(wff[6]);
+            let rcs: *mut u8 = u64_p(wff[6]);
             let nr = list_len(rcs.cast());
             for j in 0..nr {
                 let rc = list_nth_ptr(rcs.cast(), j);
                 let rcf = node_fields(10, rc)?;
                 let opno = rcf[0] as u32;
                 let left = rcf[1] != 0;
-                let arg: *mut c_void = u64_p(rcf[2]);
+                let arg: *mut u8 = u64_p(rcf[2]);
                 let name_p = c_try(|| get_opname(opno))?;
                 let name = cstr_from_ptr(name_p);
                 let upper = !name_p.is_null() && name == if left { "<=" } else { ">=" };
@@ -124,7 +124,7 @@ fn run_condition(p: &mut WinPlan) -> Result<bool, SiftError> {
                 let mut k = 0i64;
                 if (p.topk_func >= 0 && p.topk_func != i)
                     || !(upper || strict)
-                    || !count_node(arg, &mut k)?
+                    || !count_node(arg.cast(), &mut k)?
                     || (node_tag(arg.cast()) == PWT_TAG_CONST && k < 1 + i64::from(strict))
                 {
                     return Ok(false);
@@ -148,7 +148,7 @@ fn run_condition(p: &mut WinPlan) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-fn private_of(p: &WinPlan) -> Result<*mut c_void, SiftError> {
+fn private_of(p: &WinPlan) -> Result<*mut u8, SiftError> {
     unsafe {
         let rf = node_fields(17, p.rel)?;
         let fbits = sift_agg_exec::unnest::leaf::win_encode_frame_bits(
@@ -158,7 +158,7 @@ fn private_of(p: &WinPlan) -> Result<*mut c_void, SiftError> {
             p.frame.end_kind,
             p.frame.exclude,
         );
-        let mut ints: *mut c_void = ptr::null_mut();
+        let mut ints: *mut u8 = ptr::null_mut();
         for v in [
             (*p.src).reloid as i32,
             rf[0] as i32,
@@ -212,20 +212,20 @@ fn private_of(p: &WinPlan) -> Result<*mut c_void, SiftError> {
             p.quals.cast(),
             p.frames,
         ] {
-            priv_ = c_try(|| lappend(priv_, item))?;
+            priv_ = c_try(|| lappend(priv_, item.cast()))?;
         }
         Ok(priv_.cast())
     }
 }
-unsafe fn vars_of_tlist(tlist: *const PgList) -> Result<*mut c_void, SiftError> {
+unsafe fn vars_of_tlist(tlist: *const PgList) -> Result<*mut u8, SiftError> {
     let mut vars: *mut PgList = ptr::null_mut();
     let n = list_len(tlist);
     unsafe {
         for i in 0..n {
             let te = list_nth_ptr(tlist, i);
-            let e: *mut c_void = u64_p(node_fields(8, te)?[0]);
+            let e: *mut u8 = u64_p(node_fields(8, te)?[0]);
             if node_tag(e.cast()) == PWT_TAG_VAR {
-                vars = c_try(|| lappend(vars, e))?;
+                vars = c_try(|| lappend(vars, e.cast()))?;
             }
         }
     }
@@ -242,16 +242,12 @@ fn planned_keep(p: &WinPlan, spec: &CSiftAggWindowSpec) -> u64 {
     }
     unsafe { window_keep(spec) }
 }
-unsafe fn window_finish(
-    p: &mut WinPlan,
-    pathkeys: *mut c_void,
-    rows: f64,
-) -> Result<bool, SiftError> {
+unsafe fn window_finish(p: &mut WinPlan, pathkeys: *mut u8, rows: f64) -> Result<bool, SiftError> {
     unsafe {
         let rf = node_fields(17, p.rel)?;
         let relid = rf[0] as u32;
         let rel_rows = f64::from_bits(rf[5]);
-        let bri: *mut c_void = u64_p(rf[7]);
+        let bri: *mut u8 = u64_p(rf[7]);
         let nbri = list_len(bri.cast());
         for i in 0..nbri {
             let ri = list_nth_ptr(bri.cast(), i);
@@ -304,7 +300,7 @@ unsafe fn window_finish(
                 relid,
                 ptr::null_mut(),
                 (&raw mut inp).cast(),
-                fbuf,
+                fbuf.cast(),
             ) {
                 return Ok(false);
             }
@@ -331,7 +327,7 @@ unsafe fn window_finish(
             let est_g = c_try(|| {
                 estimate_num_groups(
                     p.root.cast(),
-                    p.part,
+                    p.part.cast(),
                     rel_rows,
                     ptr::null_mut(),
                     ptr::null_mut(),
@@ -372,7 +368,14 @@ unsafe fn window_finish(
         }
         let (mut open, mut total) = (0.0f64, 0.0f64);
         c_try(|| {
-            sift_agg_source_scan_price(p.root, p.rel, p.src, 0, &raw mut open, &raw mut total)
+            sift_agg_source_scan_price(
+                p.root,
+                p.rel.cast(),
+                p.src,
+                0,
+                &raw mut open,
+                &raw mut total,
+            )
         })?;
         let whole_c = if whole {
             sift_agg_window_whole_cost((&raw const spec).cast(), rel_rows)
@@ -399,7 +402,7 @@ unsafe fn window_finish(
         c_try(|| {
             sift_agg_add_path(
                 p.out.cast(),
-                mth,
+                mth.cast(),
                 fo,
                 ft,
                 rows,
@@ -418,7 +421,7 @@ unsafe fn common_shape(root: *mut HostPlannerInfo) -> Result<bool, SiftError> {
     let en = agg_enabled();
     Ok(en && qf[0] == PG_CMD_SELECT && (fl & (1 | 16 | 32 | 4 | 128 | 256)) == 0)
 }
-fn find_wc(wcs: *const PgList, winref: u32) -> Result<*mut c_void, SiftError> {
+fn find_wc(wcs: *const PgList, winref: u32) -> Result<*mut u8, SiftError> {
     let n = list_len(wcs);
     for i in 0..n {
         let wc = list_nth_ptr(wcs, i);
@@ -438,7 +441,7 @@ unsafe fn collect_funcs(p: &mut WinPlan, wcs: *const PgList) -> Result<bool, Sif
         let nwcs = list_len(wcs);
         for i in 0..n {
             let te = list_nth_ptr(p.scan_tlist, i);
-            let expr: *mut c_void = u64_p(node_fields(8, te)?[0]);
+            let expr: *mut u8 = u64_p(node_fields(8, te)?[0]);
             if node_tag(expr.cast()) == PWT_TAG_WINDOWFUNC {
                 let wff = node_fields(9, expr)?;
                 let wc = find_wc(wcs, wff[2] as u32)?;
@@ -447,7 +450,7 @@ unsafe fn collect_funcs(p: &mut WinPlan, wcs: *const PgList) -> Result<bool, Sif
                 }
                 if nwcs > 1 {
                     let mut fr = CSiftWinFrameSpec::default();
-                    if !c_try(|| sift_agg_win_rolling_frame(wc, (&raw mut fr).cast()))? {
+                    if !c_try(|| sift_agg_win_rolling_frame(wc.cast(), (&raw mut fr).cast()))? {
                         return Ok(false);
                     }
                     p.frames = c_try(|| {
@@ -464,7 +467,7 @@ unsafe fn collect_funcs(p: &mut WinPlan, wcs: *const PgList) -> Result<bool, Sif
                     })?
                     .cast();
                 }
-                p.funcs = c_try(|| lappend(p.funcs, expr))?;
+                p.funcs = c_try(|| lappend(p.funcs, expr.cast()))?;
             } else if (node_fields(0, expr)?[1] as i64 as i16) <= 0 {
                 return Ok(false);
             }
@@ -475,8 +478,8 @@ unsafe fn collect_funcs(p: &mut WinPlan, wcs: *const PgList) -> Result<bool, Sif
 unsafe fn vars_any(
     p: &WinPlan,
     clauses: *const PgList,
-    vars: &mut *mut c_void,
-    mut flags: Option<&mut *mut c_void>,
+    vars: &mut *mut u8,
+    mut flags: Option<&mut *mut u8>,
     exact_coll: bool,
 ) -> Result<bool, SiftError> {
     let rf = node_fields(17, p.rel)?;
@@ -485,7 +488,7 @@ unsafe fn vars_any(
     unsafe {
         for i in 0..n {
             let sgc = list_nth_ptr(clauses, i);
-            let v = clause_var(p.root, sgc, relid)?;
+            let v = clause_var(p.root, sgc.cast(), relid)?;
             if v.is_null() {
                 return Ok(false);
             }
@@ -496,7 +499,7 @@ unsafe fn vars_any(
             if c_try(|| get_equality_op_for_ordering_op(sortop, &raw mut desc))? == 0 {
                 return Ok(false);
             }
-            let vf = node_fields(0, v)?;
+            let vf = node_fields(0, v.cast_const().cast())?;
             let vtype = vf[3] as u32;
             let vcoll = vf[5] as u32;
             if exact_coll {
@@ -544,7 +547,7 @@ unsafe fn window_try(
     output_rel: *mut HostRelOptInfo,
     src: *const CSiftAggRelSource,
     wcs: *const PgList,
-    wc: *const c_void,
+    wc: *const u8,
     mode: i32,
 ) -> Result<bool, SiftError> {
     let mut p = WinPlan::new(
@@ -556,13 +559,13 @@ unsafe fn window_try(
         mode,
     );
     let wcf = node_fields(11, wc)?;
-    let pclause: *const c_void = u64_p(wcf[1]);
-    let oclause: *const c_void = u64_p(wcf[2]);
+    let pclause: *const u8 = u64_p(wcf[1]);
+    let oclause: *const u8 = u64_p(wcf[2]);
     unsafe {
         if list_len(wcs) == 1
             && !c_try(|| {
                 sift_agg_win_frame(
-                    wc.cast_mut(),
+                    wc.cast_mut().cast(),
                     (&raw mut p.range).cast(),
                     (&raw mut p.has_frame).cast(),
                     (&raw mut p.frame).cast(),
@@ -580,8 +583,8 @@ unsafe fn window_try(
             {
                 return Ok(false);
             }
-            p.part = pv;
-            p.ord = ov;
+            p.part = pv.cast();
+            p.ord = ov.cast();
         } else {
             if pclause.is_null() && mode == WIN_REGROUP {
                 return Ok(false);
@@ -599,9 +602,9 @@ unsafe fn window_try(
         if !collect_funcs(&mut p, wcs)? || !run_condition(&mut p)? {
             return Ok(false);
         }
-        let pk = streamed_pathkeys(root, wc, mode)?;
+        let pk = streamed_pathkeys(root, wc.cast(), mode)?;
         let rows = f64::from_bits(node_fields(17, input_rel.cast())?[5]);
-        window_finish(&mut p, pk, rows)
+        window_finish(&mut p, pk.cast(), rows)
     }
 }
 unsafe fn cut_asked(output_rel: *const HostRelOptInfo) -> Result<bool, SiftError> {
@@ -651,13 +654,13 @@ unsafe fn window_path(
     if (qf[1] & 2) == 0 || (qf[1] & 64) != 0 || wcs.is_null() {
         return Ok(());
     }
-    let out_exprs: *const c_void = u64_p(node_fields(18, output_rel.cast())?[1]);
-    let mut best_wc: *const c_void = ptr::null();
+    let out_exprs: *const u8 = u64_p(node_fields(18, output_rel.cast())?[1]);
+    let mut best_wc: *const u8 = ptr::null();
     unsafe {
         if !c_try(|| {
             sift_agg_win_compatible_order(
                 wcs.cast_mut(),
-                out_exprs.cast_mut(),
+                out_exprs.cast_mut().cast(),
                 (&raw mut best_wc).cast(),
             )
         })? {
@@ -684,7 +687,7 @@ unsafe fn distinct_try(
     output_rel: *mut HostRelOptInfo,
     src: *const CSiftAggRelSource,
     keys: *const PgList,
-    rest: *const c_void,
+    rest: *const u8,
     mode: i32,
 ) -> Result<bool, SiftError> {
     let sorted = mode != WIN_REGROUP;
@@ -709,19 +712,19 @@ unsafe fn distinct_try(
                     return Ok(false);
                 }
             }
-            p.part = pv;
-            p.ord = ov;
+            p.part = pv.cast();
+            p.ord = ov.cast();
         } else {
             let (mut pv, mut ov, mut of) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
             let pok = if sorted {
                 vars_of(&p, keys, false, &mut pv)?
             } else {
-                vars_any(&p, keys, &mut pv, None, false)?
+                vars_any(&p, keys, &mut *(&raw mut pv).cast(), None, false)?
             };
             if !pok || !vars_any(&p, rest.cast(), &mut ov, Some(&mut of), false)? {
                 return Ok(false);
             }
-            p.part = pv;
+            p.part = pv.cast();
             p.ord = ov;
             p.ord_flags = of;
         }
@@ -732,7 +735,7 @@ unsafe fn distinct_try(
         let n = list_len(p.scan_tlist);
         for i in 0..n {
             let te = list_nth_ptr(p.scan_tlist, i);
-            let expr: *mut c_void = u64_p(node_fields(8, te)?[0]);
+            let expr: *mut u8 = u64_p(node_fields(8, te)?[0]);
             if (node_fields(0, expr)?[1] as i64 as i16) <= 0 {
                 return Ok(false);
             }
@@ -750,7 +753,7 @@ unsafe fn distinct_try(
         let rows = c_try(|| {
             estimate_num_groups(
                 root.cast(),
-                p.part,
+                p.part.cast(),
                 f64::from_bits(rf[5]),
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -766,8 +769,8 @@ unsafe fn distinct_path(
 ) -> Result<(), SiftError> {
     let rtf = node_fields(19, root.cast())?;
     let qf = node_fields(20, u64_p(rtf[0]))?;
-    let dc: *const c_void = u64_p(qf[4]);
-    let sc: *const c_void = u64_p(qf[3]);
+    let dc: *const u8 = u64_p(qf[4]);
+    let sc: *const u8 = u64_p(qf[3]);
     let nd = list_len(dc.cast());
     if (qf[1] & 8) == 0 || (qf[1] & 2) != 0 || (!sc.is_null() && list_len(sc.cast()) < nd) {
         return Ok(());
@@ -829,7 +832,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_plan_path(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let priv_: *const PgList = u64_p(node_fields(16, best)?[5]);
+            let priv_: *const PgList = u64_p(node_fields(16, best.cast_const().cast())?[5]);
             let quals = if list_len(priv_) > WIN_PRIV_QUALS {
                 list_nth_ptr(priv_, WIN_PRIV_QUALS)
             } else {
@@ -839,14 +842,14 @@ pub unsafe extern "C" fn sift_rs_pwt_win_plan_path(
             let exprs = c_try(|| {
                 lappend(
                     lappend(
-                        lappend(ptr::null_mut(), list_nth_ptr(priv_, PRIV_BOUND)),
-                        list_nth_ptr(priv_, PRIV_FUNCS),
+                        lappend(ptr::null_mut(), list_nth_ptr(priv_, PRIV_BOUND).cast()),
+                        list_nth_ptr(priv_, PRIV_FUNCS).cast(),
                     ),
-                    quals,
+                    quals.cast(),
                 )
             })?;
             let mth = window_plan_methods();
-            *out = c_try(|| sift_agg_plan_scan(root, best, tlist.cast(), mth, oid, exprs))?;
+            *out = c_try(|| sift_agg_plan_scan(root, best, tlist.cast(), mth.cast(), oid, exprs))?;
             Ok(())
         })
     }

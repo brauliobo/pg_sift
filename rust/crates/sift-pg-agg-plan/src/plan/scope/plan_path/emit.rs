@@ -6,16 +6,17 @@ use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::exec;
 use crate::plan::scope::pg::nodes;
+use crate::plan::scope::route_plan::plan::RouteShareSummaryArgs;
 use core::ffi::c_void;
 use sift_abi::PgList;
-use sift_pg_base::zero::FromZeros;
+use sift_vec::scope_plan::path_engine::OutPriceDeltaArgs;
 pub fn candidate_cost(p: *const CScopePlan) -> Result<f64, SiftError> {
     let pl = unsafe { &*p };
     let (_, price_tot) = read_price(pl)?;
     let src = if !pl.summary_index.is_null() {
         pl.summary_index.cast_mut()
     } else {
-        pl.index.cast::<c_void>()
+        pl.index.cast::<c_void>().cast()
     };
     let (mut rows, mut has_rows) = (0u64, false);
     if pl.spec.has_member_rel
@@ -54,11 +55,11 @@ pub fn candidate_cost(p: *const CScopePlan) -> Result<f64, SiftError> {
         }
     }
     let pages = if !src.is_null() {
-        (nodes::indexoptinfo_indexoid_fields(src)?.2 >> 40) as f64
+        (nodes::indexoptinfo_indexoid_fields(src.cast())?.2 >> 40) as f64
     } else if !pl.leaf.is_null() {
-        scope_pg::relation_size(pl.leaf)?[1] as f64
+        scope_pg::relation_size(pl.leaf.cast())?[1] as f64
     } else {
-        scope_pg::relation_size(pl.fact)?[1] as f64
+        scope_pg::relation_size(pl.fact.cast())?[1] as f64
     };
     Ok(candidate_cost_total(price_tot, pages, has_rows, rows))
 }
@@ -68,11 +69,11 @@ pub fn out_price_delta_for(p: &CScopePlan, rows: f64) -> Result<(f64, f64), Sift
         if !p.spec.topk {
             for k in 0..p.ndim_rels.max(0) as usize {
                 let dr = (*p.dim_rels.add(k)).rel;
-                let ch = scope_pg::relation_shape(dr)?.3;
+                let ch = scope_pg::relation_shape(dr.cast())?.3;
                 dim_sum += f64::from_bits(nodes::path_startup_cost_fields(ch)?.1);
             }
         }
-        let path_total_opt = |path: *const c_void| -> Result<f64, SiftError> {
+        let path_total_opt = |path: *const sift_abi::PgNode| -> Result<f64, SiftError> {
             Ok(if path.is_null() {
                 0.0
             } else {
@@ -86,42 +87,43 @@ pub fn out_price_delta_for(p: &CScopePlan, rows: f64) -> Result<(f64, f64), Sift
         } else {
             0.0
         };
-        let key_cost = path_total_opt(p.key_path)?;
-        let mc_cost = path_total_opt(p.member_cover_path)?;
+        let key_cost = path_total_opt(p.key_path.cast_const().cast())?;
+        let mc_cost = path_total_opt(p.member_cover_path.cast_const().cast())?;
         let pairs_rows = if !p.pairs.is_null() {
-            f64::from_bits(scope_pg::relation_size(p.pairs)?[0])
+            f64::from_bits(scope_pg::relation_size(p.pairs.cast())?[0])
                 .max(1.0)
                 .round()
         } else {
             10.0
         };
         let (cpu_op, cpu_tup, cpu_ix, seq_pg, _, _) = cost_snapshot()?;
-        Ok(out_price_delta(
-            sift_vec::scope_plan::path_engine::OutPriceDeltaArgs {
-                rows,
-                cpu_tuple_cost: cpu_tup,
-                dim_cost_sum: dim_sum,
-                lookup_cost,
-                key_path_cost: key_cost,
-                member_cover_cost: mc_cost,
-                has_cover_probe: p.member_cover_path.is_null() && p.spec.has_cover_probe,
-                probe_members: pairs_rows,
-                seq_page_cost: seq_pg,
-                cpu_index_tuple_cost: cpu_ix,
-                cpu_operator_cost: cpu_op,
-            },
-        ))
+        Ok(out_price_delta(OutPriceDeltaArgs {
+            rows,
+            cpu_tuple_cost: cpu_tup,
+            dim_cost_sum: dim_sum,
+            lookup_cost,
+            key_path_cost: key_cost,
+            member_cover_cost: mc_cost,
+            has_cover_probe: p.member_cover_path.is_null() && p.spec.has_cover_probe,
+            probe_members: pairs_rows,
+            seq_page_cost: seq_pg,
+            cpu_index_tuple_cost: cpu_ix,
+            cpu_operator_cost: cpu_op,
+        }))
     }
 }
-pub fn take_child(out: *mut c_void, limit: f64) -> Result<*mut c_void, SiftError> {
+pub fn take_child(
+    out: *mut sift_abi::PgNode,
+    limit: f64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let h = PgScopeHost::new(&path_ext);
     Ok(u2p(run_take_child(&h, (out) as usize as u64, limit)?))
 }
 pub extern "C" fn sift_agg_scope_restore_skip_preagg(prev_skip_out: *const c_void) {
     DETACHED_SKIP_PREAGG_OUT.with(|cell| cell.set((prev_skip_out.cast_mut()) as usize as u64));
 }
-pub(crate) fn out_has_summary_path_impl(out: *const c_void) -> Result<bool, SiftError> {
-    let cur = DETACHED_SKIP_PREAGG_OUT.with(Cell::get) as usize as *mut c_void;
+pub(crate) fn out_has_summary_path_impl(out: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+    let cur = DETACHED_SKIP_PREAGG_OUT.with(Cell::get) as usize as *mut sift_abi::PgNode;
     if cur != out.cast_mut() {
         let pl = scope_pg::relation_paths(out.cast_mut())?.1;
         let mut has_scope = false;
@@ -167,7 +169,7 @@ pub unsafe extern "C" fn sift_agg_scope_reattach_summary_paths(
 pub fn summary_groups(p: &CScopePlan) -> Result<f64, SiftError> {
     unsafe {
         let ak = if p.spec.by_key && p.spec.key_array {
-            summary::const_array_len(p.key_expr)? as u32
+            summary::const_array_len(p.key_expr.cast())? as u32
         } else {
             0
         };
@@ -179,9 +181,9 @@ pub fn summary_groups(p: &CScopePlan) -> Result<f64, SiftError> {
         let (mut dim, mut others) = (1.0f64, 0u64);
         let r6 = scope_pg::planner_query(p.root.cast())?;
         let tlist = scope_pg::query_shape(r6.0)?[3];
-        let frows = scope_pg::relation_size(p.fact)?[0];
+        let frows = scope_pg::relation_size(p.fact.cast())?[0];
         let prows = if !p.pairs.is_null() {
-            scope_pg::relation_size(p.pairs)?[0]
+            scope_pg::relation_size(p.pairs.cast())?[0]
         } else {
             1.0f64.to_bits()
         };
@@ -200,12 +202,12 @@ pub fn summary_groups(p: &CScopePlan) -> Result<f64, SiftError> {
             let mut is_dim = false;
             for j in 0..p.spec.ngroup_key_dims.max(0) as usize {
                 let de = (*p.spec.dim_groups.add(j)).expr;
-                if expr_eq(expr, de)? {
+                if expr_eq(expr, de.cast())? {
                     let est = f64::from_bits(summary::card_group_estimate(
                         p.root.cast(),
-                        p.fact,
+                        p.fact.cast(),
                         p.index.cast(),
-                        list_make1(expr as usize as u64)? as usize as *mut c_void,
+                        list_make1(expr as usize as u64)? as usize as *mut sift_abi::PgNode,
                         frows,
                     )?);
                     dim = (dim * est).min(4096.0);
@@ -228,9 +230,9 @@ pub fn summary_groups(p: &CScopePlan) -> Result<f64, SiftError> {
             } else {
                 f64::from_bits(summary::card_group_estimate(
                     p.root.cast(),
-                    p.fact,
+                    p.fact.cast(),
                     p.index.cast(),
-                    others as usize as *mut c_void as usize as *mut c_void,
+                    others as usize as *mut sift_abi::PgNode as usize as *mut sift_abi::PgNode,
                     frows,
                 )?)
             };
@@ -249,14 +251,15 @@ pub unsafe extern "C" fn sift_agg_scope_parts_kept(
 ) -> *mut c_void {
     unsafe {
         scope_pg_call(ptr::null_mut(), || {
-            let priv_l = nodes::plan_initplan_fields(cs.cast_mut())?.3;
+            let priv_l = nodes::plan_initplan_fields(cs.cast_mut().cast())?.3;
             let n = if priv_l != 0 {
                 list_len(list_nth(priv_l, 0)?)?
             } else {
                 0
             };
             if n > 1 {
-                let last = list_nth(priv_l, list_len(priv_l)? - 1)? as usize as *mut c_void;
+                let last =
+                    list_nth(priv_l, list_len(priv_l)? - 1)? as usize as *mut sift_abi::PgNode;
                 let pr = tail::plan_cost_op(
                     core::ptr::null_mut(),
                     3,
@@ -269,14 +272,14 @@ pub unsafe extern "C" fn sift_agg_scope_parts_kept(
                     return Ok(u2p(pr.1));
                 }
             }
-            Ok(bms_add_range(0, n - 1)?)
+            Ok(bms_add_range(0, n - 1)?.cast())
         })
     }
 }
 pub fn add_path_parts(
     parts: u64,
     input_rel: *mut sift_abi::HostRelOptInfo,
-    out_rel: *mut c_void,
+    out_rel: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -284,10 +287,10 @@ pub fn add_path_parts(
         let p = &*p_ptr;
         let root = p.root.cast::<c_void>();
         let nparts = list_len(parts)?;
-        let mut prune: CSiftAggSpec = FromZeros::new_zeroed();
+        let mut prune: CSiftAggSpec = MaybeUninit::zeroed().assume_init();
         prune.nparts = nparts;
         let gexprs = if p.spec.scan && p.scan_spec.nkeys > 0 {
-            summary::group_exprs_of(root)? as usize as u64
+            summary::group_exprs_of(root.cast())? as usize as u64
         } else {
             0
         };
@@ -296,7 +299,7 @@ pub fn add_path_parts(
             if gexprs == 0 {
                 1.0
             } else {
-                f64::from_bits(tail::estimate_groups(root, gexprs, in_rows)?)
+                f64::from_bits(tail::estimate_groups(root.cast(), gexprs, in_rows)?)
                     .max(1.0)
                     .round()
             }
@@ -307,7 +310,10 @@ pub fn add_path_parts(
         let hv_sel = if hv == 0 {
             1.0
         } else {
-            f64::from_bits(summary::quals_sel(root, hv as usize as *mut c_void)?)
+            f64::from_bits(summary::quals_sel(
+                root.cast(),
+                hv as usize as *mut sift_abi::PgNode,
+            )?)
         };
         let cp = cat::custom_path(
             out_rel,
@@ -322,21 +328,21 @@ pub fn add_path_parts(
         let fb_tlist = if p.spec.scan {
             p.fact_tlist
         } else {
-            p.scan_tlist.cast::<c_void>()
+            p.scan_tlist.cast::<c_void>().cast()
         };
-        let fb_pt = cat::target_from_list(fb_tlist)?;
+        let fb_pt = cat::target_from_list(fb_tlist.cast())?;
         let mut fb = (cat::postgres_path(
-            root,
+            root.cast(),
             input_rel.cast(),
             out_rel,
             fb_pt,
-            hv as usize as *mut c_void,
+            hv as usize as *mut sift_abi::PgNode,
             groups.to_bits(),
         )?) as usize as u64;
-        let mut cp_pks = core::ptr::null_mut::<c_void>();
+        let mut cp_pks = core::ptr::null_mut::<sift_abi::PgNode>();
         let keys_bound = p.spec.key_given || p.spec.key_rel;
         let keys_listed = p.spec.key_given && p.spec.key_array;
-        let gpks = scope_pg::upper_targets(root)?.2;
+        let gpks = scope_pg::upper_targets(root.cast())?.2;
         if !p.spec.scan
             && !p.spec.has_dim_usage
             && p.spec.nperiods == 0
@@ -355,9 +361,11 @@ pub fn add_path_parts(
                 && pk.1 == def_opf
                 && run_pathkey_is_month_asc(&pg_only_host(), p2u(p.month_expr), mems)?
             {
-                cp_pks = gpks;
-                if nodes::pathkeys_contained(cp_pks, nodes::path_pathtarget_fields(fb)?.1)? == 0 {
-                    fb = cat::sort_path(root, out_rel, fb, cp_pks)? as usize as u64;
+                cp_pks = gpks.cast();
+                if nodes::pathkeys_contained(cp_pks.cast(), nodes::path_pathtarget_fields(fb)?.1)?
+                    == 0
+                {
+                    fb = cat::sort_path(root.cast(), out_rel, fb, cp_pks.cast())? as usize as u64;
                 }
             }
         }
@@ -386,7 +394,7 @@ pub fn add_path_parts(
             let _ = tail::plan_cost_op(
                 (&raw mut prune).cast(),
                 0,
-                root,
+                root.cast(),
                 (p.fact) as usize as u64,
                 leaves,
                 0,
@@ -409,29 +417,27 @@ pub fn add_path_parts(
                 } else {
                     fact_attno(part, part.layout.member_col)?
                 };
-                let frows = f64::from_bits(scope_pg::relation_size(part.fact)?[0]).max(1.0);
+                let frows = f64::from_bits(scope_pg::relation_size(part.fact.cast())?[0]).max(1.0);
                 let js = (f64::from_bits(in_rows) / frows).min(1.0);
                 let lead = exec::host_operation(
                     exec::HostOperation::Scope,
-                    part.ops.cast_mut(),
+                    part.ops.cast_mut().cast(),
                     12,
                     [u64::from(part.spec.relid), u64::from(is_tab)],
                 )?[0] as i64 as i16;
                 let kept = if lead == memb {
                     js
                 } else {
-                    route_share_summary(
-                        crate::plan::scope::route_plan::plan::RouteShareSummaryArgs {
-                            ops: part.ops,
-                            relid: part.spec.relid,
-                            is_table: is_tab,
-                            summary_oid: part.spec.summary_oid,
-                            ord: part.spec.ord,
-                            keys: part.key_expr,
-                            member_col: part.layout.member_col,
-                            join_share: js,
-                        },
-                    )?
+                    route_share_summary(RouteShareSummaryArgs {
+                        ops: part.ops.cast(),
+                        relid: part.spec.relid,
+                        is_table: is_tab,
+                        summary_oid: part.spec.summary_oid,
+                        ord: part.spec.ord,
+                        keys: part.key_expr.cast_const().cast(),
+                        member_col: part.layout.member_col,
+                        join_share: js,
+                    })?
                 };
                 let (ps, pt, sp) = scan_price(
                     part_ptr,
@@ -456,21 +462,21 @@ pub fn add_path_parts(
             }
         }
         let share = f64::from_bits(
-            tail::plan_cost_op((&raw mut prune).cast(), 1, root, nparts as u64, 0, 0)?.0,
+            tail::plan_cost_op((&raw mut prune).cast(), 1, root.cast(), nparts as u64, 0, 0)?.0,
         );
         let sexprs = scope_exprs(p)?;
         let cp_exprs = nodes::pathtarget_exprs(
             nodes::path_pathtarget_fields((cp) as usize as u64)?.0 as usize as u64,
         )?;
-        let r8 = scope_pg::planner_limits(root)?;
-        let f3 = scope_pg::relation_shape(p.fact)?;
+        let r8 = scope_pg::planner_limits(root.cast())?;
+        let f3 = scope_pg::relation_shape(p.fact.cast())?;
         let scan_serial_ok = !p.spec.scan
             || tail::plan_scan_cost(core::ptr::from_ref(p).cast_mut().cast(), 0, 0)?.3 != 0;
         let mut psafe = ((r8.0 >> 32) & 1) != 0
             && (f3.0 & 8) != 0
-            && nodes::parallel_safe(root, cp_exprs)? != 0
-            && nodes::parallel_safe(root, hv)? != 0
-            && nodes::parallel_safe(root, sexprs)? != 0
+            && nodes::parallel_safe(root.cast(), cp_exprs)? != 0
+            && nodes::parallel_safe(root.cast(), hv)? != 0
+            && nodes::parallel_safe(root.cast(), sexprs)? != 0
             && nodes::exec_param(cp_exprs)? == 0
             && nodes::exec_param(hv)? == 0
             && nodes::exec_param(sexprs)? == 0
@@ -537,24 +543,26 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let bp4 = nodes::custompath_custom_paths_fields(best)?;
+            let bp4 = nodes::custompath_custom_paths_fields(best.cast())?;
             let bp2 = nodes::path_startup_cost_fields((best) as usize as u64)?;
             let scopes = list_nth(bp4.1, 0)?;
-            let sp_ptr = summary::scope_spec_unpack(list_nth(scopes, 0)? as usize as *mut c_void)?;
+            let sp_ptr =
+                summary::scope_spec_unpack(list_nth(scopes, 0)? as usize as *mut sift_abi::PgNode)?;
             let spec = &*sp_ptr.cast::<CScopeSpec>();
             let tl_out = if spec.scan {
                 summary::vn_rewrite_tlist_opts(tlist.cast())?
             } else {
-                tlist.cast::<c_void>()
+                tlist.cast::<c_void>().cast()
             };
             let cpriv = list_concat(
                 list_make1(scopes)?,
-                (list_copy_tail(bp4.1 as usize as *mut c_void, 4)?) as usize as u64,
+                (list_copy_tail(bp4.1 as usize as *mut sift_abi::PgNode, 4)?) as usize as u64,
             )?;
             let scan_tlist = list_nth(bp4.1, 1)?;
             let qual_raw = list_nth(bp4.1, 2)?;
             let qual = if spec.scan {
-                summary::vn_rewrite_aggs_opts(qual_raw as usize as *mut c_void)? as usize as u64
+                summary::vn_rewrite_aggs_opts(qual_raw as usize as *mut sift_abi::PgNode)? as usize
+                    as u64
             } else {
                 qual_raw
             };
@@ -571,8 +579,9 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
             } else {
                 let ops =
                     summary::store_ops_require(u64::from(spec.relid), u64::from(spec.is_table))?;
-                exec::host_operation(exec::HostOperation::Scope, ops, 5, [])?[0] as usize
-                    as *mut c_void
+                (exec::host_operation(exec::HostOperation::Scope, ops, 5, [])?[0] as usize
+                    as *mut sift_abi::PgNode)
+                    .cast()
             };
             let plan = cat::set_plan_targetlist_fields(
                 bp4.2,
@@ -583,7 +592,7 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
                 qual,
                 exprs,
                 0,
-                methods,
+                methods.cast(),
                 u64::from((bp2.3 & 1) != 0),
             )?;
             for i in 0..list_len(scopes)? {
@@ -611,7 +620,7 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
             if spec.has_cover_probe && spec.cover_scope_ix != 0 {
                 let _ = cat::append_oid(root.cast(), u64::from(spec.cover_scope_ix))?;
             }
-            *out_plan = plan;
+            *out_plan = plan.cast();
             Ok(())
         };
         guard::run_ffi(err, _f)

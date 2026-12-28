@@ -16,7 +16,7 @@ use core::ptr;
 use sift_pg_core::sys::common::CFullTransactionId;
 unsafe extern "C" fn chain_out_page_cb(ctx: *mut c_void, p: *mut CSiftColDeltaBatch) {
     unsafe {
-        cd_chain_out_append_page(ctx, p);
+        cd_chain_out_append_page(ctx.cast(), p);
         sift_col_delta_batch_free(p);
     }
 }
@@ -27,7 +27,7 @@ pub unsafe fn sift_col_delta_chain_out_begin(
 ) -> *mut c_void {
     let mut carry_slot = ptr::null_mut();
     unsafe {
-        let o = cd_chain_out_alloc(r, e, a, chain_out_page_cb, &mut carry_slot);
+        let o = cd_chain_out_alloc(r.cast(), e.cast(), a, chain_out_page_cb, &mut carry_slot);
         *carry_slot = sift_col_delta_carry_begin(chain_out_page_cb, o).cast();
         o
     }
@@ -40,13 +40,14 @@ pub unsafe fn sift_col_delta_chain_out_feed(
     rm: *const CSiftColDeltaRemap,
 ) {
     unsafe {
-        let carry = cd_chain_out_prep_feed(o, (*s).npages, next).cast::<SiftColDeltaCarryRs>();
+        let carry =
+            cd_chain_out_prep_feed(o.cast(), (*s).npages, next).cast::<SiftColDeltaCarryRs>();
         sift_col_delta_carry_feed(carry, p, &*s, next, rm);
     }
 }
 pub unsafe fn sift_col_delta_chain_out_seal(o: *mut c_void) {
     unsafe {
-        let carry = cd_chain_out_take_carry(o).cast::<SiftColDeltaCarryRs>();
+        let carry = cd_chain_out_take_carry(o.cast()).cast::<SiftColDeltaCarryRs>();
         if !carry.is_null() {
             sift_col_delta_carry_end(carry);
         }
@@ -54,24 +55,24 @@ pub unsafe fn sift_col_delta_chain_out_seal(o: *mut c_void) {
 }
 pub unsafe fn sift_col_delta_chain_out_free(o: *mut c_void) {
     unsafe {
-        let carry = cd_chain_out_take_carry(o).cast::<SiftColDeltaCarryRs>();
+        let carry = cd_chain_out_take_carry(o.cast()).cast::<SiftColDeltaCarryRs>();
         if !carry.is_null() {
             sift_col_delta_carry_free(carry);
         }
-        cd_chain_out_drop(o);
+        cd_chain_out_drop(o.cast());
     }
 }
 pub unsafe fn sift_col_delta_chain_out_disk(o: *mut c_void) -> *mut c_void {
-    unsafe { cd_chain_out_disk_ptr(o) }
+    unsafe { cd_chain_out_disk_ptr(o.cast()).cast() }
 }
 pub unsafe fn sift_col_delta_disk_abort(d: *mut c_void) {
     if !d.is_null() {
-        unsafe { cd_disk_release_and_free(d, true) };
+        unsafe { cd_disk_release_and_free(d.cast(), true) };
     }
 }
 pub unsafe fn sift_col_delta_disk_finish(d: *mut c_void) {
     if !d.is_null() {
-        unsafe { cd_disk_release_and_free(d, false) };
+        unsafe { cd_disk_release_and_free(d.cast(), false) };
     }
 }
 pub unsafe fn sift_col_delta_latest_of(
@@ -84,7 +85,7 @@ pub unsafe fn sift_col_delta_latest_of(
         xid: 0,
         cid: 0,
     };
-    unsafe { cd_latest_of_into(r, l, t, &mut last) };
+    unsafe { cd_latest_of_into(r.cast(), l.cast(), t, &mut last) };
     last
 }
 pub unsafe fn sift_tbl_cd_modify_verdict_into(
@@ -97,6 +98,6 @@ pub unsafe fn sift_tbl_cd_modify_verdict_into(
 ) {
     unsafe {
         let last = sift_col_delta_latest_of(r, l, t);
-        cd_modify_verdict_into(r, l, t, c, s, &last, out);
+        cd_modify_verdict_into(r.cast(), l.cast(), t, c, s.cast(), &last, out.cast());
     }
 }

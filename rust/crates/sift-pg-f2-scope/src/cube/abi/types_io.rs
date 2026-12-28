@@ -284,14 +284,14 @@ sift_pg_base::from_zeros!(EmOutC);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct EmSpillRunC {
-    pub f: *mut c_void,
+    pub f: *mut sift_abi::HostBufFile,
     pub n: u64,
 }
 /// C-ABI mirror of `EmPartFile`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct EmPartFileC {
-    pub f: *mut c_void,
+    pub f: *mut sift_abi::HostBufFile,
     pub n: u64,
     pub frame: StringInfoDataC,
     pub used: u32,
@@ -330,7 +330,7 @@ pub struct SiftScopePoolRefC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftScopeSpillC {
-    pub file: *mut c_void,
+    pub file: *mut sift_abi::HostBufFile,
     pub mcxt: *mut HostMemCtx,
     pub name: *const c_char,
     pub blk: u32,

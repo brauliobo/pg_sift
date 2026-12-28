@@ -73,7 +73,7 @@ unsafe fn init_list_slot(
             return Err(SiftStatus::ErrOom);
         }
         ptr::write_bytes(nl, 1, r.n as usize);
-        r.meas[usize::from(slot)] = vals;
+        r.meas[usize::from(slot)] = vals.cast();
         r.meas_null[usize::from(slot)] = nl;
         Ok(nl)
     }
@@ -529,8 +529,10 @@ pub(crate) unsafe fn sift_f2s_lists_slab_exact(
                     enum_tags: opt_slice(etags.as_ptr(), netags as usize),
                 });
             if !ok {
+                let [e0, e1] = exact.w;
+                let [m0, m1] = em.w;
                 exact = CSiftMeasMask {
-                    w: [exact.w[0] & !em.w[0], exact.w[1] & !em.w[1]],
+                    w: [e0 & !m0, e1 & !m1],
                 };
             }
         }

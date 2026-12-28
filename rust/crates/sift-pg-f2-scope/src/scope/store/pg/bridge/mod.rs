@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_pg_view_open_project(
 }
 pub(crate) unsafe fn sift_pg_dims_reset(
     cfg: *mut c_void,
-    spec: *mut c_void,
+    spec: *mut sift_abi::handles::SiftAggSpec,
     plan: *mut CSiftScopeDimPlan,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -246,7 +246,7 @@ pub(crate) unsafe fn sift_pg_dims_finalize(
     raw: *mut CSiftDimCand,
     nraw: u32,
     cfg: *mut c_void,
-    spec: *mut c_void,
+    spec: *mut sift_abi::handles::SiftAggSpec,
     plan: *mut CSiftScopeDimPlan,
     ok_out: &mut bool,
     err: &mut SiftErrBuf,

@@ -29,7 +29,6 @@ use crate::plan::join::pg::u64_p;
 use crate::plan::par::coord::sift_agg_par_strategy_name;
 use crate::plan::s1::host::S1Io;
 use core::ffi::c_int;
-use core::ffi::c_void;
 use core::mem;
 use core::ptr;
 use sift_host::SiftError;
@@ -40,10 +39,10 @@ use sift_planner::hybrid_scan::{
 const SIFT_HYB_PAR_MAGIC: u32 = 0x5348_5041;
 /* ---- Hybrid Aggregate ---- */
 fn agg_fold_begin(
-    sh: *mut c_void,
+    sh: *mut sift_abi::PgNode,
     ops: u64,
     spec: u64,
-    group: *mut c_void,
+    group: *mut sift_abi::PgNode,
     heap: u64,
     store_index: u64,
 ) -> Result<[u64; 4], SiftError> {
@@ -59,7 +58,7 @@ fn agg_fold_begin(
     )?;
     Ok(fio_out)
 }
-fn hyb_run_point_fold(sh: *mut c_void, ptr: *mut RustHybState) -> Result<(), SiftError> {
+fn hyb_run_point_fold(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<(), SiftError> {
     unsafe {
         let (has_rank, has_mit, p3) = (
             (*ptr).rank != 0,
@@ -76,9 +75,9 @@ fn hyb_run_point_fold(sh: *mut c_void, ptr: *mut RustHybState) -> Result<(), Sif
     }
 }
 fn fold_rows(
-    sh: *mut c_void,
+    sh: *mut sift_abi::PgNode,
     ptr: *mut RustHybState,
-    cols_p: *mut c_void,
+    cols_p: *mut sift_abi::PgNode,
     ncols: usize,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -131,7 +130,7 @@ fn fold_rows(
             hyb_point_fold_loop_impl(sh, ptr, true)?;
             let agg_it = {
                 (*ptr).point_rows = true;
-                let it = (*ptr).agg_it as usize as *mut c_void;
+                let it = (*ptr).agg_it as usize as *mut sift_abi::PgNode;
                 (*ptr).agg_it = 0;
                 it
             };
@@ -163,7 +162,8 @@ fn fold_rows(
             (*ptr).run = run;
             ((*ptr).dir, (*ptr).plan)
         };
-        let plan_docs = crate::plan::hybrid::state::hyb_plan_docs(plan2 as usize as *mut c_void)?;
+        let plan_docs =
+            crate::plan::hybrid::state::hyb_plan_docs(plan2 as usize as *mut sift_abi::PgNode)?;
         let pc_ok = setup_point_cols(sh, ptr, cols_p, ncols)?;
         if cur_dir == SIFT_HYB_COL_TO_BM25 {
             let a_run = crate::plan::s1::hybrid::exec::begin_hybrid(
@@ -174,8 +174,10 @@ fn fold_rows(
                 0,
                 0,
             )?;
-            let ar = crate::plan::s1::hybrid::exec::hybrid_a_bridge(a_run as usize as *mut c_void)?;
-            let cand = ar.0 as usize as *mut c_void;
+            let ar = crate::plan::s1::hybrid::exec::hybrid_a_bridge(
+                a_run as usize as *mut sift_abi::PgNode,
+            )?;
+            let cand = ar.0 as usize as *mut sift_abi::PgNode;
             let is_empty = (ar.1 & 1) != 0;
             let is_point = (ar.1 & 2) != 0;
             if !is_empty {
@@ -216,7 +218,7 @@ fn fold_rows(
         Ok(())
     }
 }
-fn agg_par_publish(sh: *mut c_void, ptr: *mut RustHybState) -> Result<(), SiftError> {
+fn agg_par_publish(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<(), SiftError> {
     let (hdr, run, stats, gs, gsk) = unsafe {
         let Some(par) = (*ptr).agg_par.as_mut() else {
             return Ok(());
@@ -252,7 +254,7 @@ fn agg_par_publish(sh: *mut c_void, ptr: *mut RustHybState) -> Result<(), SiftEr
     Ok(())
 }
 fn agg_par_shutdown(
-    sh: *mut c_void,
+    sh: *mut sift_abi::PgNode,
     ptr: *mut RustHybState,
     is_rescan: bool,
 ) -> Result<(), SiftError> {
@@ -264,11 +266,11 @@ fn agg_par_shutdown(
             (
                 true,
                 par.run,
-                par.agg_hdr as usize as *mut c_void,
+                par.agg_hdr as usize as *mut sift_abi::PgNode,
                 par.hdr,
                 par.have_total,
                 par.dir_dp,
-                par.dir_buf as usize as *mut c_void,
+                par.dir_buf as usize as *mut sift_abi::PgNode,
             )
         };
         if !has_par {
@@ -316,10 +318,10 @@ fn agg_par_shutdown(
     }
 }
 fn agg_par_init_or_reinit(
-    sh: *mut c_void,
+    sh: *mut sift_abi::PgNode,
     ptr: *mut RustHybState,
-    pcxt: *mut c_void,
-    chunk: *mut c_void,
+    pcxt: *mut sift_abi::PgNode,
+    chunk: *mut sift_abi::PgNode,
     reinit: bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -331,10 +333,10 @@ fn agg_par_init_or_reinit(
             (
                 (*ptr).heap,
                 (*ptr).text_index,
-                par.mcx as usize as *mut c_void,
+                par.mcx as usize as *mut sift_abi::PgNode,
                 par.run,
                 par.dir_dp,
-                par.dir_buf as usize as *mut c_void,
+                par.dir_buf as usize as *mut sift_abi::PgNode,
             )
         };
         if reinit {
@@ -392,12 +394,12 @@ fn agg_par_init_or_reinit(
         if dir_buf != 0 && dir_len > 0 {
             let da = crate::plan::s1::hybrid::exec::scan_quals(
                 sh,
-                dir_buf as usize as *mut c_void,
+                dir_buf as usize as *mut sift_abi::PgNode,
                 dir_len as u64,
             )?;
             if da.0 != INVALID_DSA_POINTER {
                 dp = da.0;
-                let _ = crate::plan::host::pg::free(dir_buf as usize as *mut c_void)?;
+                let _ = crate::plan::host::pg::free(dir_buf as usize as *mut sift_abi::PgNode)?;
                 {
                     if let Some(par) = (*ptr).agg_par.as_mut() {
                         par.dir_buf = 0;
@@ -415,7 +417,7 @@ fn agg_par_init_or_reinit(
             if reinit {
                 mcx
             } else {
-                core::ptr::null_mut::<c_void>()
+                core::ptr::null_mut::<sift_abi::PgNode>().cast()
             },
             mem::size_of::<CHybridParHdr>() as i64,
         )?;

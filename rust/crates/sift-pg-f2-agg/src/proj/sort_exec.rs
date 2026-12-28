@@ -97,7 +97,7 @@ pub struct SiftAggSortScan {
     pub(crate) first: CSiftProjKey,
     pub(crate) backward: bool,
     pub(crate) seek_cx: *mut HostMemCtx,
-    pub(crate) last_child: *mut c_void,
+    pub(crate) last_child: *mut sift_abi::HostMemCtx,
     pub(crate) child_bytes: usize,
     pub(crate) streams: *mut CPartStream,
     pub(crate) nstreams: c_int,
@@ -133,7 +133,7 @@ pub(crate) mod ext {
         sift_proj_cursor_window,
     };
     pub(crate) use sift_pg_f2_storage::storage::derived::core::sift_proj_link_of;
-    pub(crate) unsafe fn sift_proj_cursor_progressive(cur: *mut c_void) {
+    pub(crate) unsafe fn sift_proj_cursor_progressive(cur: *mut sift_abi::handles::SiftProjCursor) {
         unsafe {
             sift_pg_f2_storage::storage::build::proj::sift_proj_cursor_progressive(cur.cast())
         };
@@ -421,7 +421,7 @@ pub(crate) unsafe fn init_stream(
             sift_proj_cursor_reverse(cur.cast());
         }
         sift_proj_cursor_columns(cur.cast(), s.want);
-        sift_proj_cursor_progressive(cur);
+        sift_proj_cursor_progressive(cur.cast());
         let bounds = compute_first_key_bounds(first_kind, spec, preds, s.hv.npreds);
         if let Some((lo, hi)) = bounds {
             sift_proj_cursor_window(cur.cast(), lo, hi);
@@ -561,7 +561,7 @@ pub(crate) unsafe fn sift_agg_proj_sort_cells_current(s: *const SiftAggSortScan)
         }
         let scan = &*s;
         let src = sift_proj_merge_source(scan.merge);
-        if src == scan.rest.cast::<c_void>() {
+        if src == scan.rest.cast() {
             return !sift_proj_topk_stale(scan.rest);
         }
         let p = src.cast::<CPartStream>();

@@ -1,17 +1,13 @@
 use crate::SiftQuery;
 use crate::entry::highlight::SiftTokenC;
-use crate::index_access::guarded_call;
-use crate::index_access::host::system::{Bm25aCall, Bm25aFuncArgs, Bm25aSupportInfo};
+use crate::index_access::host::system::{Bm25aFuncArgs, Bm25aSupportInfo};
+use crate::index_access::requests::Request;
+use crate::index_access::{guarded_call, requests};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 unsafe extern "C" {
-    pub(crate) fn bm25a_leaf_funcs(
-        op: c_int,
-        a: *mut Bm25aCall,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(crate) fn bm25a_run_in_subxact_try(
         cb: unsafe extern "C" fn(*mut c_void),
         arg: *mut c_void,
@@ -23,15 +19,21 @@ pub(crate) unsafe fn bm25a_fcinfo_inspect(
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut Bm25aFuncArgs,
 ) {
-    let mut a = Bm25aCall::new((fcinfo, out));
-    let _ = unsafe { bm25a_leaf_funcs(0, &mut a, ptr::null_mut()) };
+    let mut a = requests::FunctionArgs {
+        call: fcinfo.cast(),
+        args: out.cast(),
+    };
+    let _ = unsafe { a.call(ptr::null_mut()) };
 }
 pub(crate) unsafe fn bm25a_fcinfo_set_extra(
     fcinfo: *mut sift_abi::HostCallInfo,
     extra: *mut c_void,
 ) {
-    let mut a = Bm25aCall::new((fcinfo, extra));
-    let _ = unsafe { bm25a_leaf_funcs(1, &mut a, ptr::null_mut()) };
+    let mut a = requests::FunctionExtra {
+        call: fcinfo.cast(),
+        extra: extra.cast(),
+    };
+    let _ = unsafe { a.call(ptr::null_mut()) };
 }
 pub(crate) unsafe fn bm25a_query_parse_analyze_try(
     text: *const u8,
@@ -99,60 +101,86 @@ pub(crate) unsafe fn bm25a_key_equal_try(
     out_eq: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.u = [u64::from(typid), u64::from(collation), va, vb, 0, 0];
-    let st = unsafe { bm25a_leaf_funcs(10, &mut a, err) };
+    let mut a = requests::KeyEqual {
+        ..Default::default()
+    };
+    a.type_id = typid.into();
+    a.collation = collation.into();
+    a.left = va;
+    a.right = vb;
+    let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
-        *out_eq = a.b[0];
+        *out_eq = a.equal;
     }
     st
 }
 pub(crate) struct MatchStats {
     pub rel: *mut HostRel,
-    pub expr: *mut c_void,
-    pub query: *mut c_void,
+    pub expr: *mut sift_abi::PgNode,
+    pub query: *mut sift_abi::handles::Varlena,
     pub vardata: *mut c_void,
 }
 pub(crate) unsafe fn bm25a_matchsel_extract_try(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     args: *mut c_void,
     var_relid: c_int,
 ) -> Result<Option<MatchStats>, SiftError> {
-    let a = unsafe {
-        Bm25aCall::new((root, args))
-            .ints([i64::from(var_relid)])
-            .invoke(bm25a_leaf_funcs, 13)
-    }?;
-    let [_, _, rel, expr, query, vardata, ..] = a.p;
-    Ok(a.b[0].then_some(MatchStats {
-        rel: rel.cast(),
+    let request = sift_pg_base::req!(requests::Restriction; relid: i64::from(var_relid), root: root.cast(), args: args.cast());
+    let a = unsafe { request.invoke() }?;
+    let requests::Restriction {
+        rel,
         expr,
         query,
+        vardata,
+        ..
+    } = a;
+    Ok(a.valid.then_some(MatchStats {
+        rel: rel.cast(),
+        expr: expr.cast(),
+        query: query.cast(),
         vardata,
     }))
 }
 pub(crate) unsafe fn bm25a_release_varstats(vardata: *mut c_void) {
-    let mut a = Bm25aCall::new((vardata,));
-    let _ = unsafe { bm25a_leaf_funcs(14, &mut a, ptr::null_mut()) };
+    let mut a = requests::ReleaseStats {
+        stats: vardata.cast(),
+    };
+    let _ = unsafe { a.call(ptr::null_mut()) };
 }
 pub(crate) unsafe fn bm25a_support_inspect_try(
     req: *mut c_void,
     out: *mut Bm25aSupportInfo,
 ) -> Result<(), SiftError> {
-    unsafe { Bm25aCall::new((req, out)).invoke(bm25a_leaf_funcs, 15) }?;
+    unsafe {
+        requests::InspectSupport {
+            request: req.cast(),
+            info: out.cast(),
+        }
+        .invoke()
+    }?;
     Ok(())
 }
 pub(crate) unsafe fn bm25a_support_sel_try(req: *mut c_void) -> Result<MatchStats, SiftError> {
-    let a = unsafe { Bm25aCall::new((req,)).invoke(bm25a_leaf_funcs, 19) }?;
-    let [_, rel, expr, query, vardata, ..] = a.p;
-    Ok(MatchStats {
-        rel: rel.cast(),
+    let request = sift_pg_base::req!(requests::SupportStats; request: req.cast());
+    let a = unsafe { request.invoke() }?;
+    let requests::SupportStats {
+        rel,
         expr,
         query,
+        vardata,
+        ..
+    } = a;
+    Ok(MatchStats {
+        rel: rel.cast(),
+        expr: expr.cast(),
+        query: query.cast(),
         vardata,
     })
 }
 pub(crate) unsafe fn bm25a_support_set_sel(req: *mut c_void, sel: f64) {
-    let mut a = Bm25aCall::new((req,)).floats([sel]);
-    let _ = unsafe { bm25a_leaf_funcs(20, &mut a, ptr::null_mut()) };
+    let mut a = requests::SetSelectivity {
+        selectivity: sel,
+        request: req.cast(),
+    };
+    let _ = unsafe { a.call(ptr::null_mut()) };
 }

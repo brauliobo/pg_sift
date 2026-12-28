@@ -33,7 +33,8 @@ struct TidCur {
     buf: [u8; TCUR_BUF + 16],
 }
 #[repr(C)]
-struct SiftPointStreamC {
+#[allow(missing_debug_implementations)]
+pub struct SiftPointStreamC {
     mcxt: *mut HostMemCtx,
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -349,7 +350,7 @@ pub unsafe fn sift_rs_cseg_dict_codes(
     }
 }
 pub unsafe fn sift_rs_cseg_point_stream_next(
-    stream: *mut c_void,
+    stream: *mut SiftPointStreamC,
     out_buf: *mut u64,
     max: u32,
     out_n: &mut u32,

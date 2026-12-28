@@ -1,10 +1,10 @@
 use super::abi::{ACCESS_SHARE_LOCK, CSiftAggPgItem, SIFT_AGG_JOINED_DIM};
 use super::cost::lookup_ready_inner;
 use super::host::{
-    SiftPgPpCallCArgs, SiftPgPpDerivedOpArgs, SiftPgPpRelSchemaArgs, copy_predicate, copy_relname,
-    has_err, pg_env, pg_list_free, pg_list_len, pg_list_nth, pg_mcxt_switch, pg_plan_rel_info,
-    pg_rel_info, sift_pg_pp_call_c, sift_pg_pp_collect_query_rels, sift_pg_pp_derived_op,
-    sift_pg_pp_node_view, sift_pg_pp_note_stat, sift_pg_pp_rel_op, sift_pg_pp_rel_schema,
+    copy_predicate, copy_relname, has_err, pg_env, pg_list_free, pg_list_len, pg_list_nth,
+    pg_mcxt_switch, pg_plan_rel_info, pg_rel_info, sift_pg_pp_call_c,
+    sift_pg_pp_collect_query_rels, sift_pg_pp_derived_op, sift_pg_pp_node_view,
+    sift_pg_pp_note_stat, sift_pg_pp_rel_op, sift_pg_pp_rel_schema,
 };
 use super::pred::{vatt_is_json, vatt_leaf};
 use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SVD_PG_EXPR};
@@ -13,6 +13,7 @@ use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLK_SCALAR};
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::plan_live::{LookupPlanState, lookup_elem_leaf_covered};
@@ -22,7 +23,6 @@ use sift_pg_agg_exec::expr_str::CSiftAggCol;
 pub(super) use sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute;
 pub use sift_pg_agg_plan::plan::pb::price_bytes::CSiftAggAggPrice;
 use sift_pg_base::abi::SAGG_SRC_ATTR;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::path::sift_preagg_find_group;
 use sift_pg_table::col::api::SiftColSchema;
 use sift_pg_table::col_am::rel::sift_rs_col_plan_memo;
@@ -70,7 +70,7 @@ impl Default for PreaggPlanCand {
             group_leaf: -1,
             lookup_raw_leaf: [-1, -1],
             lookup_ncols: 0,
-            lookup_cube: FromZeros::new_zeroed(),
+            lookup_cube: unsafe { core::mem::zeroed() },
             lookup_relid: [0, 0],
             indpred: 0,
             relname: 0,
@@ -121,7 +121,11 @@ unsafe extern "C" fn lookup_glob_gone(arg: *mut c_void) {
         }
     });
 }
-unsafe fn ensure_glob_slot(glob: usize, cx: *mut c_void, err: &mut SiftErrBuf) -> usize {
+unsafe fn ensure_glob_slot(
+    glob: usize,
+    cx: *mut sift_abi::HostMemCtx,
+    err: &mut SiftErrBuf,
+) -> usize {
     let existing = with_caches(|pc| {
         pc.slots
             .iter()
@@ -134,7 +138,7 @@ unsafe fn ensure_glob_slot(glob: usize, cx: *mut c_void, err: &mut SiftErrBuf) -
         sift_pg_agg_exec::compat::execution_kernels::sift_host_mcxt_register_cb(
             cx.cast(),
             lookup_glob_gone,
-            glob as *mut c_void,
+            (glob as *mut u8).cast(),
             err,
         )
     };
@@ -194,7 +198,7 @@ unsafe fn lookup_level_ensure(
     }
 }
 pub(super) unsafe fn lookup_rels_match(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     relid0: u32,
     relid1: u32,
     err: *mut SiftErrBuf,
@@ -213,8 +217,8 @@ pub(super) unsafe fn lookup_rels_match(
                 glob = ri.glob as usize;
                 glob_cx = ri.glob_cx;
             }
-            chain.push((cur, ri.parse, ri.rtable_len));
-            cur = ri.parent_root;
+            chain.push((cur.cast(), ri.parse, ri.rtable_len));
+            cur = ri.parent_root.cast();
         }
         let Some(&(top, top_parse, top_rtlen)) = chain.last() else {
             return false;
@@ -368,7 +372,7 @@ unsafe fn lookup_attr_leaf_of(schema: *const SiftColSchema, c: &CSiftAggCol) -> 
         {
             let has_path = !d.path.is_null() && *d.path != 0;
             if c_int::from(d.attno) == c.attno && !has_path {
-                return i as i32;
+                return i as c_int;
             }
         }
         -1
@@ -387,7 +391,7 @@ unsafe fn lookup_col_match(
         if c.derive > 0 {
             let d = &spec.derive[(c.derive - 1) as usize];
             if d.kind == SVD_PG_EXPR {
-                let mut it: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
+                let mut it: Box<CSiftAggPgItem> = Box::new(core::mem::zeroed());
                 sift_agg_pgexpr_item(
                     ptr::from_ref(spec),
                     ptr::from_ref(d),
@@ -433,7 +437,7 @@ struct LookupExprMatchArgs<'a0, 'a1> {
     spec: &'a0 CSiftAggSpec,
     pc: &'a1 PreaggPlanCand,
     schema: *const SiftColSchema,
-    expr: *const c_void,
+    expr: *const PgNode,
     leaf_fn: fn(&PreaggPlanCand, c_int) -> bool,
     want_all: bool,
     check_attr: bool,
@@ -458,12 +462,12 @@ unsafe fn lookup_expr_match(
         let mut vars: *mut c_void = ptr::null_mut();
         let ok = sift_pg_pp_call_c(
             26,
-            expr.cast_mut(),
+            expr.cast_mut().cast(),
             ptr::addr_of_mut!(vars).cast(),
             ptr::null_mut(),
             ptr::null_mut(),
             0,
-            SiftPgPpCallCArgs { u1: 0, err },
+            crate::leaf::ops::preagg_planning::SiftPgPpCallCArgs::new(0, err),
         );
         if !ok || has_err(err) {
             return want_all;
@@ -472,7 +476,7 @@ unsafe fn lookup_expr_match(
         let nv = pg_list_len(vars.cast());
         let mut res = want_all;
         for i in 0..nv {
-            let mut v = FromZeros::new_zeroed();
+            let mut v = core::mem::zeroed();
             sift_pg_pp_node_view(pg_list_nth(vars.cast(), i), false, &mut v);
             let ridx = v.subkind - 1;
             if ridx >= 0 && ridx < x.nrcol {
@@ -515,7 +519,7 @@ pub(super) unsafe fn spec_uses_no_lookup_elem_keys(
                 spec,
                 pc,
                 schema: ptr::null(),
-                expr: pg_list_nth(resid.cast(), i),
+                expr: (pg_list_nth(resid.cast(), i)).cast_const().cast(),
                 leaf_fn: cand_leaf_is_key,
                 want_all: false,
                 check_attr: false,
@@ -549,7 +553,7 @@ pub(super) unsafe fn lookup_dims_cover(
                         spec,
                         pc,
                         schema,
-                        expr: pg_list_nth(x.jexpr.cast(), k.slot),
+                        expr: (pg_list_nth(x.jexpr.cast(), k.slot)).cast_const().cast(),
                         leaf_fn: cand_leaf_covered,
                         want_all: true,
                         check_attr: true,
@@ -568,7 +572,7 @@ pub(super) unsafe fn lookup_dims_cover(
                 spec,
                 pc,
                 schema,
-                expr: pg_list_nth(x.resid.cast(), i),
+                expr: (pg_list_nth(x.resid.cast(), i)).cast_const().cast(),
                 leaf_fn: cand_leaf_covered,
                 want_all: true,
                 check_attr: true,
@@ -584,7 +588,7 @@ pub(super) unsafe fn lookup_dims_cover(
 pub(super) unsafe fn load_cand_lookup(
     entry: &mut PreaggPlanCand,
     heap: *mut HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) {
@@ -602,18 +606,7 @@ pub(super) unsafe fn load_cand_lookup(
         {
             let decl = &*(*def).lookup_decl;
             let mut schema = ptr::null();
-            sift_pg_pp_rel_schema(
-                heap,
-                base,
-                &mut schema,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                SiftPgPpRelSchemaArgs {
-                    stale_out: ptr::null_mut(),
-                    err,
-                },
-            );
+            rel_schema_simple(heap, base.cast(), &mut schema, err);
             return_on_error!(err);
             entry.lookup_ready = true;
             entry.group_leaf = (*def).group_leaf;
@@ -653,7 +646,7 @@ pub(super) unsafe fn load_cand_lookup(
 pub(super) unsafe fn plan_cand_get(
     root: *mut sift_abi::HostPlannerInfo,
     heap: *mut HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     ix_oid: u32,
     ix_has_pred: bool,
     elem_unnest: bool,
@@ -662,7 +655,7 @@ pub(super) unsafe fn plan_cand_get(
     unsafe {
         let env = pg_env();
         let heap_oid = pg_rel_info(heap, false, err).oid;
-        let base_oid = pg_rel_info(base.cast(), false, err).oid;
+        let base_oid = pg_rel_info(base, false, err).oid;
         let key = (heap_oid, base_oid, ix_oid);
         let (mut plan_epoch, mut memo_cx_h) = (0u64, ptr::null_mut());
         sift_rs_col_plan_memo(&mut plan_epoch, &mut memo_cx_h, err);
@@ -729,24 +722,21 @@ pub(super) unsafe fn plan_cand_get(
             entry.has_unnest = ri.has_unnest;
             if elem_unnest || (!entry.is_list_lookup && !entry.has_unnest) || env.arms_noted {
                 let mut rbase = ix_oid;
-                {
-                    let a = SiftPgPpDerivedOpArgs {
-                        oid_out: &mut rbase,
-                        err: &mut *err,
+                sift_pg_pp_derived_op(
+                    4,
+                    heap,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    crate::preagg::core::host::SiftPgPpDerivedOpArgs {
                         spec_out: ptr::null_mut(),
                         hdr_out: ptr::null_mut(),
+                        oid_out: &mut rbase,
                         gran_out: ptr::null_mut(),
-                    };
-                    sift_pg_pp_derived_op(
-                        4,
-                        heap,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        a,
-                    );
-                }
+                        err: &mut *err,
+                    },
+                );
                 if !has_err(err) {
                     entry.resolved_base_oid = rbase;
                     entry.base_resolved = true;
@@ -758,18 +748,7 @@ pub(super) unsafe fn plan_cand_get(
                         }
                         if !has_err(err) && entry.has_unnest {
                             let mut sc = ptr::null();
-                            sift_pg_pp_rel_schema(
-                                heap,
-                                base,
-                                &mut sc,
-                                ptr::null_mut(),
-                                ptr::null_mut(),
-                                ptr::null_mut(),
-                                SiftPgPpRelSchemaArgs {
-                                    stale_out: ptr::null_mut(),
-                                    err,
-                                },
-                            );
+                            rel_schema_simple(heap, base.cast(), &mut sc, err);
                             if !has_err(err) {
                                 entry.group_leaf = sift_preagg_find_group(sc, ri.unnest_opt);
                             }
@@ -809,4 +788,25 @@ pub(super) fn save_cand(
             s.cands.insert(key, entry.clone());
         }
     });
+}
+unsafe fn rel_schema_simple(
+    heap: *mut sift_abi::HostRel,
+    base: *mut u8,
+    schema_out: &mut *const SiftColSchema,
+    err: *mut SiftErrBuf,
+) {
+    unsafe {
+        sift_pg_pp_rel_schema(
+            heap,
+            base.cast(),
+            schema_out,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            crate::preagg::core::host::SiftPgPpRelSchemaArgs {
+                stale_out: ptr::null_mut(),
+                err,
+            },
+        );
+    }
 }

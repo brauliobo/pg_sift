@@ -109,7 +109,9 @@ impl F2FacetState {
         if self.nsbs == 0 || sb != self.last_sb {
             let mut br_bytes = 0usize;
             if self.nsbs > 0 {
-                unsafe { facet_f2_tidbridge_add_rs(self.br, 0, ptr::null(), &mut br_bytes) }?;
+                unsafe {
+                    facet_f2_tidbridge_add_rs(self.br.cast(), 0, ptr::null(), &mut br_bytes)
+                }?;
                 if self.nsbs == self.chunk_sbs || br_bytes >= self.bridge_bytes {
                     self.cutoff_sb = sb;
                     self.chunk_cut = true;
@@ -120,7 +122,7 @@ impl F2FacetState {
             self.nsbs += 1;
         }
         let mut _b = 0usize;
-        unsafe { facet_f2_tidbridge_add_rs(self.br, blk, offmask.as_ptr(), &mut _b) }?;
+        unsafe { facet_f2_tidbridge_add_rs(self.br.cast(), blk, offmask.as_ptr(), &mut _b) }?;
         Ok(true)
     }
     fn process_batch(&mut self, b: &Bm25aHybridBatch) -> Result<(), SiftError> {
@@ -135,7 +137,7 @@ impl F2FacetState {
         } else {
             probed.resize(nw.max(1), 0);
             let hits = unsafe {
-                facet_f2_tidbridge_probe_rs(self.br, b.tid, b.live, b.n, probed.as_mut_ptr())
+                facet_f2_tidbridge_probe_rs(self.br.cast(), b.tid, b.live, b.n, probed.as_mut_ptr())
             };
             if hits == 0 {
                 return Ok(());
@@ -165,7 +167,7 @@ impl F2FacetState {
                         unsafe { bm25a_text_slice(t, &mut sp, &mut sl) };
                         let add_res = self.add_value(unsafe { opt_slice(sp, sl.max(0) as usize) });
                         if must_free {
-                            unsafe { bm25a_pfree(t) };
+                            unsafe { bm25a_pfree(t.cast()) };
                         }
                         add_res?;
                     }

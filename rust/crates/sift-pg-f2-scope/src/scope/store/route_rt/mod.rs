@@ -1,7 +1,6 @@
 use super::SEC_SCOPE_HDR;
 use super::absorb_rt::sift_pg_f2_store_open;
-use super::caches::sift_cache_limit_bytes;
-use super::caches::{CSiftScopeSpan, sift_cache_cx_bytes};
+use super::caches::{CSiftScopeSpan, sift_cache_cx_bytes, sift_cache_limit_bytes};
 use super::cur_rt::{sift_f2s_readiness, sift_f2s_schema_matches};
 use super::ent_rt::sift_f2s_parts_new;
 use super::hot_cache::{
@@ -37,10 +36,9 @@ use crate::scope::store::cfg::maps::sift_f2s_supported;
 use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull, sift_pg_store_is_table};
 use crate::scope::store::cow::api::sift_f2_scope_open_part;
 use crate::scope::store::delta::rt::{sift_pg_cache_create_cx, sift_pg_cache_room};
-use crate::scope::store::pg::sift_pg_w4_table_close_nolock;
 use crate::scope::store::pg::{
-    sift_pg_w4_table_open_fact, sift_pg_w5b_colz_zstd_decomp, sift_pg_w5b_plan_get,
-    sift_pg_w5b_xs_mask,
+    sift_pg_w4_table_close_nolock, sift_pg_w4_table_open_fact, sift_pg_w5b_colz_zstd_decomp,
+    sift_pg_w5b_plan_get, sift_pg_w5b_xs_mask,
 };
 use crate::scope::store::types::sift_pg_rel_locator_copy;
 use crate::shared::{SiftCachePin, SiftCacheSlot, SiftPinCache};
@@ -91,7 +89,7 @@ use crate::scope::store::rt::{
     sift_pg_horizon_vac_end as sift_pg_w4_horizon_end, sift_pg_w5b_part_l0_head,
     sift_pg_w5b_part_open,
 };
-struct RouteRmaskBuildArgs {
+pub(crate) struct RouteRmaskBuildArgs {
     m: *const SiftScopeMetaC,
     keys: *const i64,
     nkeys: u32,
@@ -158,10 +156,10 @@ sift_pg_base::pg_backend_local! {
     static ROUTE_CACHE: RefCell<Option<RouteCacheState>> = const { RefCell::new(None) };
 }
 pub(super) unsafe extern "C" fn route_slot_release(s: *mut SiftCacheSlot) {
+    let slot = unsafe { &mut *s.cast::<RouteMetaSlot>() };
     unsafe {
-        let slot = &mut *s.cast::<RouteMetaSlot>();
         sift_scope_meta_close(&mut slot.meta);
-        sift_rs_f2b_route_reader_free(slot.reader);
+        sift_rs_f2b_route_reader_free(slot.reader.cast());
         if !slot.slot.cx.is_null() {
             sift_cache_delete_context(slot.slot.cx);
         }
@@ -192,9 +190,8 @@ pub(super) unsafe extern "C" fn route_inval_cb(hash: u32) {
         }
     });
 }
-pub(super) use crate::f2::scope::store::pairs_rt::{
-    pairs_evict_one_cb as route_evict_one_cb, pairs_oldest_cb as route_oldest_cb,
-};
+pub(super) use crate::f2::scope::store::pairs_rt::pairs_evict_one_cb as route_evict_one_cb;
+pub(super) use crate::f2::scope::store::pairs_rt::pairs_oldest_cb as route_oldest_cb;
 pub(super) unsafe extern "C" fn route_evict_all_cb(ctx: *mut c_void) {
     unsafe { sift_pin_cache_drop_all(ctx) };
 }
@@ -274,20 +271,23 @@ pub(super) unsafe extern "C" fn route_scope_read(
 ) {
     unsafe {
         pg_global::result(|| {
-            sift_rs_f2b_route_reader_read(arg, off, len, opt_slice_mut(out.cast(), len as usize))
+            sift_rs_f2b_route_reader_read(
+                arg.cast(),
+                off,
+                len,
+                opt_slice_mut(out.cast(), len as usize),
+            )
         })
     };
 }
 pub(super) unsafe fn route_bind(slot: &mut RouteMetaSlot, rel: *mut HostRel) {
-    unsafe {
-        if !slot.reader.is_null() {
-            sift_rs_f2b_route_reader_bind(slot.reader, rel);
-        }
-        if !slot.meta.chunk_rebind.is_null() && !slot.meta.chunk_reader.is_null() {
-            let f: unsafe extern "C" fn(*mut c_void, *mut c_void) =
-                *(&raw const slot.meta.chunk_rebind).cast();
-            f(slot.meta.chunk_reader, rel.cast());
-        }
+    if !slot.reader.is_null() {
+        unsafe { sift_rs_f2b_route_reader_bind(slot.reader.cast(), rel) };
+    }
+    if !slot.meta.chunk_rebind.is_null() && !slot.meta.chunk_reader.is_null() {
+        let f: unsafe extern "C" fn(*mut c_void, *mut c_void) =
+            unsafe { *(&raw const slot.meta.chunk_rebind).cast() };
+        unsafe { f(slot.meta.chunk_reader, rel.cast()) };
     }
 }
 pub(super) unsafe fn route_meta_acquire(
@@ -342,7 +342,7 @@ pub(super) unsafe fn route_meta_acquire(
     let mut ok = false;
     let sec = unsafe { sift_pg_w5a_part_section(part, SEC_SCOPE_HDR) };
     if !sec.is_null() {
-        let (mut ro_ok, mut rawlen, mut handle) = (false, 0u64, ptr::null_mut::<c_void>());
+        let (mut ro_ok, mut rawlen, mut handle) = (false, 0u64, ptr::null_mut());
         unsafe {
             crate::pg_result(rel, || {
                 sift_rs_f2b_route_reader_open(SiftRsF2bRouteReaderOpenArgs {
@@ -364,14 +364,14 @@ pub(super) unsafe fn route_meta_acquire(
                 p: ptr::null(),
                 len: rawlen,
                 off: 0,
-                read: route_scope_read as *const c_void,
+                read: (route_scope_read as *const u8).cast(),
                 arg: handle,
             };
             if unsafe { sift_scope_meta_open_range(&mut meta, &obj, SIFT_SMETA_OPEN_LAZY_TOPK) } {
                 reader = handle;
                 ok = true;
             } else {
-                unsafe { sift_rs_f2b_route_reader_free(handle) };
+                unsafe { sift_rs_f2b_route_reader_free(handle.cast()) };
             }
         }
     }
@@ -499,9 +499,9 @@ pub(crate) unsafe fn sift_f2s_read_mask(
         let src = CScopeGranSourceFull {
             arg: p.cast(),
             head: if (*span).all {
-                member_head as *const c_void
+                (member_head as *const u8).cast()
             } else {
-                timed_head as *const c_void
+                (timed_head as *const u8).cast()
             },
             cube: ptr::null(),
             tail_ring: ptr::null(),
@@ -579,11 +579,11 @@ pub(super) unsafe fn with_scope_meta(
     };
     let store = store_raw.cast::<CF2Store>();
     if unsafe { sift_f2s_readiness(rel.cast(), snap) } != 0
-        || (summary == rel && !unsafe { sift_f2s_supported(rel, store.cast(), ord) })
+        || (summary == rel.cast() && !unsafe { sift_f2s_supported(rel.cast(), store.cast(), ord) })
     {
         return;
     }
-    unsafe { crate::f2::scope::store::common::horizon_begin_pair(rel.cast(), summary) };
+    unsafe { crate::f2::scope::store::common::horizon_begin_pair(rel.cast(), summary.cast()) };
     let mut scratch = ptr::null_mut();
     unsafe {
         pg_rs_call(rel.cast(), |eb| {
@@ -599,7 +599,7 @@ pub(super) unsafe fn with_scope_meta(
         pg_rs_call(rel.cast(), |eb| {
             sift_pg_w5b_plan_get(rel.cast(), scratch, false, &mut plan_raw, eb)
         });
-        let sref = sift_scope_storage_ref(storage_ptr, plan_raw, ord);
+        let sref = sift_scope_storage_ref(storage_ptr, plan_raw.cast(), ord);
         if !sref.is_null() {
             slot = route_meta_acquire(summary.cast(), &*sref, &mut local_slot, &mut pin);
         }
@@ -607,7 +607,7 @@ pub(super) unsafe fn with_scope_meta(
             cb(storage_ptr, store, plan_raw.cast(), &(*slot).meta);
         }
         route_meta_release(slot, pin);
-        if summary != rel {
+        if summary != rel.cast() {
             sift_pg_w4_horizon_end(summary.cast());
             sift_pg_w4_horizon_end(rel.cast());
         }

@@ -60,7 +60,7 @@ unsafe fn em_fill_slots(
 }
 struct EmCursor {
     acc: *mut SiftEntityMonthAccC,
-    run_f: *mut *mut c_void,
+    run_f: *mut *mut sift_abi::HostBufFile,
     mem_pos: u32,
     rem: u64,
     k: EmKeyC,

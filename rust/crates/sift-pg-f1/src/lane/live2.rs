@@ -6,6 +6,7 @@ use crate::lane::live::{
     live2_copy_into_edit, live2_dirty_start, live2_write_run_rs, payload_page, payload_pages,
 };
 use crate::store::host::StoreLock;
+use sift_abi::handles::{SiftLive2BoundEntry, SiftSpool};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 #[unsafe(no_mangle)]
@@ -108,8 +109,8 @@ pub struct SiftLive2WriteArgs {
     pub generation: u64,
     pub nsb: u32,
     pub nslots: u32,
-    pub regions: *mut c_void,
-    pub rows: *mut c_void,
+    pub regions: *mut SiftSpool,
+    pub rows: *mut SiftSpool,
     pub fields: bool,
     pub first: *mut u32,
     pub npages: *mut u32,
@@ -132,11 +133,7 @@ pub unsafe fn sift_live2_write(
             let dirty_len = align8_u64(u64::from(nsb).div_ceil(8));
             let rowbytes = sift_spool_len(rows);
             let mut refs = sift_spool_len(regions) / size_of::<CSiftLive2RegionRef>() as u64;
-            let mut h = SiftLive2HeaderDataC {
-                nsb,
-                nslots,
-                ..Default::default()
-            };
+            let mut h = sift_pg_base::req!(SiftLive2HeaderDataC; nsb, nslots);
             h.reg_off = size_of::<SiftLive2HeaderDataC>() as u64
                 + dirty_len
                 + if fields {
@@ -209,7 +206,7 @@ pub unsafe fn sift_live2_write(
                 crate::try_status!(em.emit(ob, eb));
             }
             sift_spool_close(regions);
-            rwa.p0 = rows;
+            rwa.p0 = rows.cast();
             crate::try_status!(rwa.call(eb));
             let mut buf = vec![0u8; SIFT_PAGE_PAYLOAD];
             let mut left = rowbytes;
@@ -224,11 +221,7 @@ pub unsafe fn sift_live2_write(
             sift_spool_close(rows);
             crate::try_status!(em.emit_zeros(u64::from(nslots) * 4, eb));
             if bcap > 0 {
-                let bh = SiftLive2BoundsHdrC {
-                    magic: SIFT_LIVE2_BOUNDS_MAGIC,
-                    cap: bcap,
-                    ..Default::default()
-                };
+                let bh = sift_pg_base::req!(SiftLive2BoundsHdrC; magic: SIFT_LIVE2_BOUNDS_MAGIC, cap: bcap);
                 crate::try_status!(em.emit_zeros(bnd_off - base_bytes, eb));
                 let bhb = core::slice::from_raw_parts(
                     ptr::from_ref(&bh).cast::<u8>(),
@@ -488,7 +481,7 @@ pub unsafe fn sift_live2_bounds_header(
 pub unsafe fn sift_live2_bounds_read(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
-    out: *mut *mut c_void,
+    out: *mut *mut SiftLive2BoundEntry,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> u32 {
     unsafe {
@@ -537,7 +530,7 @@ pub unsafe fn sift_live2_bounds_read(
                     && bh1.checksum == bh2.checksum
                     && bh1.pad == bh2.pad;
                 if same && sift_live2_bounds_checksum(entries.cast(), n) == bh1.checksum {
-                    *out = entries;
+                    *out = entries.cast();
                     res_n = n;
                     return SiftStatus::Ok;
                 }
@@ -570,7 +563,7 @@ fn live2_write_bhdr(
 pub unsafe fn sift_live2_set_bounds(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
-    entries: *const c_void,
+    entries: *const SiftLive2BoundEntry,
     nentries: u32,
     ndead: u32,
 ) {

@@ -430,15 +430,7 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_part_add_section(
-        secs: *mut crate::host::types::CSecInput,
-        n: *mut i32,
-        tag: u16,
-        flags: u16,
-        data: *const c_void,
-        len: u64,
-        inl: bool
-    );
+    raw sift_part_add_section(secs: *mut crate::host::types::CSecInput, n: *mut i32, tag: u16, flags: u16, data: *const u8, len: u64, inl: bool);
     #[cfg(feature = "host-pg")]
     raw sift_r3_part_add_tstride_section(
         secs: *mut crate::host::types::CSecInput,

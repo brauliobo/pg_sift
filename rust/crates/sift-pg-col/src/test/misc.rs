@@ -112,7 +112,7 @@ pub(super) static WBUF_SCHEMA_CACHE: AtomicUsize = AtomicUsize::new(0);
 pub(super) fn wbuf_test_schema_ptr() -> Result<*mut c_void, SiftError> {
     let cur = WBUF_SCHEMA_CACHE.load(Ordering::Relaxed);
     if cur != 0 {
-        return Ok(cur as *mut c_void);
+        return Ok((cur as *mut u8).cast());
     }
     let leaves: [(&CStr, i16, u8, u8, u8); 10] = [
         (

@@ -201,7 +201,7 @@ pub struct CSiftWindowExec {
     pub fixed_bytes: u64,
     pub next: Option<WinNextFn>,
     pub skip: Option<WinSkipFn>,
-    pub src: *mut c_void,
+    pub src: *mut u8,
     pub emit: Option<WinEmitFn>,
     pub emit_arg: *mut c_void,
     pub has_cur: bool,

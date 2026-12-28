@@ -355,14 +355,12 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
 }
 pub(crate) unsafe fn sift_f2_diff_update(
     env: *const c_void,
-    oldt: *const c_void,
-    newt: *const c_void,
+    oldt: *const sift_abi::handles::HeapTupleData,
+    newt: *const sift_abi::handles::HeapTupleData,
     res: *mut CSiftF2DiffResult,
 ) {
-    unsafe {
-        let index = *env.cast::<*mut c_void>();
-        super::pg_io::pg_call_res(index.cast(), || {
-            sift_r3_diff_update_try(env, oldt, newt, res)
-        });
-    }
+    let index = unsafe { *env.cast::<*mut c_void>() };
+    super::pg_io::pg_call_res(index.cast(), || unsafe {
+        sift_r3_diff_update_try(env.cast(), oldt.cast(), newt.cast(), res)
+    });
 }

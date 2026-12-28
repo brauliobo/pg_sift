@@ -8,12 +8,12 @@ use crate::abi::ws::{
     sift_rs_col_read_lane, sift_rs_col_sel_all, sift_rs_col_sel_alloc, sift_rs_col_unit_allvisible,
     sift_rs_cwbuf_invalidate_plans,
 };
-use crate::common::host_out;
-use crate::common::{err_from_buf, pg_alloc_aligned as pg_alloc};
+use crate::common::pg_alloc_aligned as pg_alloc;
+use crate::common::{err_from_buf, host_out};
 use crate::common::{pg_free, unsupported_err};
 use crate::core::store_card::SiftSrcLeafC;
 use crate::table::col::dict::SiftColDictC;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::col::{SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING};
@@ -39,7 +39,7 @@ fn src_nan_leaf(l: &SiftSrcLeafC) -> bool {
 fn src_dict_from_col(d: &SiftColDictC) -> SiftSrcDictC {
     if d.off.is_null() {
         SiftSrcDictC {
-            id: d.id as usize as *const c_void,
+            id: core::ptr::with_exposed_provenance(d.id as usize),
             n: d.n,
             off: ptr::null(),
             bytes: ptr::null(),
@@ -51,7 +51,7 @@ fn src_dict_from_col(d: &SiftColDictC) -> SiftSrcDictC {
         }
     } else {
         SiftSrcDictC {
-            id: d.id as usize as *const c_void,
+            id: core::ptr::with_exposed_provenance(d.id as usize),
             n: d.n,
             off: d.off,
             bytes: d.bytes,
@@ -63,23 +63,25 @@ fn src_dict_from_col(d: &SiftColDictC) -> SiftSrcDictC {
         }
     }
 }
-unsafe fn nan_values(l: &SiftSrcLeafC, data: *mut c_void, isnull: *mut u8, vec: &SiftSrcVecC) {
-    unsafe {
-        if vec.ovf.is_null() || !src_nan_leaf(l) {
-            return;
-        }
-        let (n, i64_data, mut w) = (vec.n as usize, data as *mut i64, 0usize);
-        while w * 64 < n {
-            let mut b = *vec.ovf.add(w);
-            while b != 0 {
-                let tz = b.trailing_zeros() as usize;
-                let i = w * 64 + tz;
+unsafe fn nan_values(l: &SiftSrcLeafC, data: *mut u8, isnull: *mut u8, vec: &SiftSrcVecC) {
+    if vec.ovf.is_null() || !src_nan_leaf(l) {
+        return;
+    }
+    let n = vec.n as usize;
+    let i64_data = data as *mut i64;
+    let mut w = 0usize;
+    while w * 64 < n {
+        let mut b = unsafe { *vec.ovf.add(w) };
+        while b != 0 {
+            let tz = b.trailing_zeros() as usize;
+            let i = w * 64 + tz;
+            unsafe {
                 *i64_data.add(i) = i64::MAX;
                 *isnull.add(i) = 0;
-                b &= b - 1;
             }
-            w += 1;
+            b &= b - 1;
         }
+        w += 1;
     }
 }
 fn overflow_error(heapoid: u32) -> SiftError {
@@ -317,7 +319,7 @@ pub(crate) unsafe fn srcsel_leaf_buf_impl(
         pg_free(b.isnull);
         pg_free(b.ovf);
         b.cap = need.max(4096);
-        b.data = pg_alloc(cxt, b.cap * 8, 8, false)?;
+        b.data = pg_alloc(cxt, b.cap * 8, 8, false)?.cast();
         b.isnull = pg_alloc(cxt, b.cap, 8, false)?.cast();
         b.ovf = pg_alloc(cxt, col_nwords(b.cap) * size_of::<u64>(), 8, false)?.cast();
         Ok(())

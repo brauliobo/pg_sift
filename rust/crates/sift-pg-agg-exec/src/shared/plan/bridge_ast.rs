@@ -1,5 +1,5 @@
 use crate::host::root_pg_call;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use sift_agg_vexpr::ast::{OpOrFuncInfo, PgAstHost, PgPtr, RteInfo, VarInfo};
 use sift_agg_vexpr::jsonb_check::JsonbCheckHost;
 use sift_agg_vexpr::lateral_keys::{JoinDimSnap, LateralKeysHost, RelSnap};
@@ -435,7 +435,7 @@ impl LateralKeysHost for PgAstBridge {
         let args = [root, all, outer, rel];
         self.call1(
             AstBridgeOp::GenImpliedEqs as u32,
-            args.as_ptr().cast::<c_void>() as u64,
+            args.as_ptr() as u64,
             0,
             0,
         )
@@ -490,7 +490,7 @@ impl LateralKeysHost for PgAstBridge {
         ];
         Ok(self.call1(
             AstBridgeOp::FilterDimKeysUnique as u32,
-            args.as_ptr().cast::<c_void>() as u64,
+            args.as_ptr() as u64,
             0,
             0,
         )? != 0)
@@ -506,7 +506,7 @@ impl LateralKeysHost for PgAstBridge {
         let args = [root, rels, quals, cols, map.as_ptr() as u64];
         self.call1(
             AstBridgeOp::KeysQueryBuild as u32,
-            args.as_ptr().cast::<c_void>() as u64,
+            args.as_ptr() as u64,
             0,
             0,
         )
@@ -522,7 +522,7 @@ impl LateralKeysHost for PgAstBridge {
         let args = [q, cols, keys, probes, scan];
         let _ = self.call1(
             AstBridgeOp::KeysOrderApply as u32,
-            args.as_ptr().cast::<c_void>() as u64,
+            args.as_ptr() as u64,
             0,
             0,
         )?;

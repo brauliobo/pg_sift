@@ -37,11 +37,16 @@ pub unsafe extern "C" fn sift_agg_ext_new() -> *mut CSiftAggExt {
 pub(crate) fn ext_new_impl() -> Result<*mut CSiftAggExt, SiftError> {
     Ok(pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftAggExt>(), true)?.cast())
 }
-fn ints_to_list(buf: &[i32]) -> Result<*mut c_void, SiftError> {
-    native::int_list_ptr(buf.as_ptr().cast_mut().cast::<c_void>(), buf.len() as u64)
+fn ints_to_list(buf: &[i32]) -> Result<*mut sift_abi::PgNode, SiftError> {
+    native::int_list_ptr(
+        buf.as_ptr().cast_mut().cast::<c_void>().cast(),
+        buf.len() as u64,
+    )
 }
-fn list_nth(list: *const c_void, index: i32) -> *mut c_void {
-    list_ptr(list.cast(), i64::from(index)).cast::<c_void>()
+fn list_nth(list: *const sift_abi::PgNode, index: i32) -> *mut sift_abi::PgNode {
+    list_ptr(list.cast(), i64::from(index))
+        .cast::<c_void>()
+        .cast()
 }
 fn int_at(list: *const PgList, index: i32) -> i32 {
     list_int(list, i64::from(index)) as i32
@@ -72,14 +77,14 @@ fn list_to_ints(l: *const PgList) -> Vec<i32> {
         out
     }
 }
-fn list_make_ptrs(items: &[*mut c_void]) -> Result<*mut c_void, SiftError> {
+fn list_make_ptrs(items: &[*mut sift_abi::PgNode]) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut l: *mut PgList = ptr::null_mut();
     for &p in items {
         l = list_append(l, p)?;
     }
     Ok(l.cast())
 }
-fn ext_pack(x: *const CSiftAggExt) -> Result<*mut c_void, SiftError> {
+fn ext_pack(x: *const CSiftAggExt) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         if x.is_null() {
             return Ok(ptr::null_mut());
@@ -108,8 +113,8 @@ fn ext_pack(x: *const CSiftAggExt) -> Result<*mut c_void, SiftError> {
         let mut skeys: *mut PgList = ptr::null_mut();
         let nd = ex.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
         for d in 0..nd {
-            on = list_append(on, ex.on[d])?;
-            skeys = list_append(skeys, ex.dim[d].scope_keys)?;
+            on = list_append(on, ex.on[d].cast())?;
+            skeys = list_append(skeys, ex.dim[d].scope_keys.cast())?;
         }
         let buf = pack_ext_ints(
             opt_slice(ex.dim.as_ptr().cast::<SpecXDim>(), nd),
@@ -129,22 +134,22 @@ fn ext_pack(x: *const CSiftAggExt) -> Result<*mut c_void, SiftError> {
         let ints = ints_to_list(&buf)?;
         list_make_ptrs(&[
             ints,
-            ex.r#where,
-            ex.elem_where,
-            ex.elem_names,
-            ex.heap_where,
-            ex.resid,
-            ex.elem_array,
-            ex.kexpr,
-            ex.test_quals,
+            ex.r#where.cast(),
+            ex.elem_where.cast(),
+            ex.elem_names.cast(),
+            ex.heap_where.cast(),
+            ex.resid.cast(),
+            ex.elem_array.cast(),
+            ex.kexpr.cast(),
+            ex.test_quals.cast(),
             on.cast(),
-            ex.late_probe,
-            ex.stream_names,
-            ex.stream_arrays,
-            ex.jexpr,
-            ex.late_where,
-            ex.first_quals,
-            ex.test_inits,
+            ex.late_probe.cast(),
+            ex.stream_names.cast(),
+            ex.stream_arrays.cast(),
+            ex.jexpr.cast(),
+            ex.late_where.cast(),
+            ex.first_quals.cast(),
+            ex.test_inits.cast(),
             skeys.cast(),
         ])
     }
@@ -191,44 +196,44 @@ fn ext_unpack(l: *const PgList) -> Result<*mut CSiftAggExt, SiftError> {
         x.td_empty_any_row = tail[14] as u32;
         x.dim_empty_none = tail[15] as u32;
         x.dim_null_skips_fact = tail[16] as u32;
-        x.r#where = list_nth(l.cast(), 1);
-        x.elem_where = list_nth(l.cast(), 2);
-        x.elem_names = list_nth(l.cast(), 3);
-        x.heap_where = list_nth(l.cast(), 4);
-        x.resid = list_nth(l.cast(), 5);
-        x.elem_array = list_nth(l.cast(), 6);
-        x.kexpr = list_nth(l.cast(), 7);
-        x.test_quals = list_nth(l.cast(), 8);
+        x.r#where = list_nth(l.cast(), 1).cast();
+        x.elem_where = list_nth(l.cast(), 2).cast();
+        x.elem_names = list_nth(l.cast(), 3).cast();
+        x.heap_where = list_nth(l.cast(), 4).cast();
+        x.resid = list_nth(l.cast(), 5).cast();
+        x.elem_array = list_nth(l.cast(), 6).cast();
+        x.kexpr = list_nth(l.cast(), 7).cast();
+        x.test_quals = list_nth(l.cast(), 8).cast();
         let on_l = list_nth(l.cast(), 9);
-        x.late_probe = list_nth(l.cast(), 10);
-        x.stream_names = list_nth(l.cast(), 11);
-        x.stream_arrays = list_nth(l.cast(), 12);
-        x.jexpr = list_nth(l.cast(), 13);
-        x.late_where = list_nth(l.cast(), 14);
-        x.first_quals = list_nth(l.cast(), 15);
+        x.late_probe = list_nth(l.cast(), 10).cast();
+        x.stream_names = list_nth(l.cast(), 11).cast();
+        x.stream_arrays = list_nth(l.cast(), 12).cast();
+        x.jexpr = list_nth(l.cast(), 13).cast();
+        x.late_where = list_nth(l.cast(), 14).cast();
+        x.first_quals = list_nth(l.cast(), 15).cast();
         let nd = x.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
         for d in 0..nd {
-            x.on[d] = list_nth(on_l, d as i32);
+            x.on[d] = (list_nth(on_l, d as i32)).cast();
         }
         let ll = list_length(l) as i32;
         x.test_inits = if ll > 16 {
-            list_nth(l.cast(), 16)
+            list_nth(l.cast(), 16).cast()
         } else {
             ptr::null_mut()
         };
         if ll > 17 {
             let sk = list_nth(l.cast(), 17);
             for d in 0..nd {
-                x.dim[d].scope_keys = list_nth(sk, d as i32);
+                x.dim[d].scope_keys = (list_nth(sk, d as i32)).cast();
             }
         }
         Ok(xp)
     }
 }
-pub unsafe extern "C" fn sift_agg_spec_pack(s: *const CSiftAggSpec) -> *mut c_void {
-    ile_pg_entry!(ptr::null_mut(), { spec_pack_impl(s) })
+pub unsafe extern "C" fn sift_agg_spec_pack(s: *const CSiftAggSpec) -> *mut sift_abi::PgList {
+    ile_pg_entry!(ptr::null_mut(), { spec_pack_impl(s).map(|p| p.cast()) })
 }
-pub(crate) fn spec_pack_impl(s: *const CSiftAggSpec) -> Result<*mut c_void, SiftError> {
+pub(crate) fn spec_pack_impl(s: *const CSiftAggSpec) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let sp = &*s;
         let tail = [
@@ -298,8 +303,8 @@ pub(crate) fn spec_pack_impl(s: *const CSiftAggSpec) -> Result<*mut c_void, Sift
             ptr::null_mut()
         };
         let prune_l = native::unpack_ptr(2, s.cast_mut().cast(), ptr::null_mut(), 0)?;
-        let marker_l = native::unpack_ptr(4, sp.marker, ptr::null_mut(), 0)?;
-        let route_l = native::unpack_ptr(6, sp.route, ptr::null_mut(), 0)?;
+        let marker_l = native::unpack_ptr(4, sp.marker.cast(), ptr::null_mut(), 0)?;
+        let route_l = native::unpack_ptr(6, sp.route.cast(), ptr::null_mut(), 0)?;
         let ab =
             (sp.nparts.max(0) as usize) * (sp.part_ncols.max(0) as usize) * mem::size_of::<i16>();
         let map_const = if ab > 0 {
@@ -309,42 +314,43 @@ pub(crate) fn spec_pack_impl(s: *const CSiftAggSpec) -> Result<*mut c_void, Sift
         };
         list_make_ptrs(&[
             ints,
-            sp.indexqual,
-            sp.filter,
-            sp.jsonqual,
+            sp.indexqual.cast(),
+            sp.filter.cast(),
+            sp.jsonqual.cast(),
             ext_l,
-            sp.text_queries,
-            sp.vqual,
-            sp.pgexpr,
-            sp.genref,
-            sp.topn_desc,
-            sp.agg_desc,
-            sp.jmembers,
+            sp.text_queries.cast(),
+            sp.vqual.cast(),
+            sp.pgexpr.cast(),
+            sp.genref.cast(),
+            sp.topn_desc.cast(),
+            sp.agg_desc.cast(),
+            sp.jmembers.cast(),
             sb_l.cast(),
-            sp.topk_count,
+            sp.topk_count.cast(),
             prune_l,
-            sp.skip,
+            sp.skip.cast(),
             marker_l,
-            sp.ord_expr,
+            sp.ord_expr.cast(),
             delims.cast(),
             route_l,
             map_const,
-            sp.exact_numeric_paths,
-            sp.fact_quals,
-            sp.derived_list_veto,
+            sp.exact_numeric_paths.cast(),
+            sp.fact_quals.cast(),
+            sp.derived_list_veto.cast(),
         ])
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_spec_unpack(
-    l: *const PgList,
-    params: *mut c_void,
+    l: *const sift_abi::PgList,
+    params: *mut sift_abi::handles::ParamListInfoData,
 ) -> *mut CSiftAggSpec {
+    let params: *mut sift_abi::PgNode = params.cast();
     ile_pg_entry!(ptr::null_mut(), { spec_unpack_impl(l, params) })
 }
 pub(crate) fn spec_unpack_impl(
     l: *const PgList,
-    params: *mut c_void,
+    params: *mut sift_abi::PgNode,
 ) -> Result<*mut CSiftAggSpec, SiftError> {
     unsafe {
         let ints = list_nth(l.cast(), 0);
@@ -379,11 +385,12 @@ pub(crate) fn spec_unpack_impl(
             false,
         )?
         .cast();
-        s.func = pg_alloc_in(
+        s.func = (pg_alloc_in(
             ptr::null_mut(),
             (s.nfuncs.max(1) as usize) * mem::size_of::<SpecFunc>(),
             true,
-        )?;
+        )?)
+        .cast();
         s.part_index = pg_alloc_in(
             ptr::null_mut(),
             (s.nparts.max(1) as usize) * mem::size_of::<u32>(),
@@ -420,7 +427,7 @@ pub(crate) fn spec_unpack_impl(
             if a.kind == SAGG_STRING_AGG {
                 let sep_c = list_nth(delims, sep_at);
                 sep_at += 1;
-                a.sep = native::const_string_ptr(sep_c as *mut _)?.cast_const();
+                a.sep = (native::const_string_ptr(sep_c as *mut _)?.cast_const()).cast();
             }
         }
         s.part_ncols = tail[0];
@@ -526,29 +533,29 @@ pub(crate) fn spec_unpack_impl(
         } else {
             leaf::unpack_derive(sp.cast(), ints, at as u64)?;
         }
-        s.text_queries = list_nth(l.cast(), 5);
-        s.indexqual = list_nth(l.cast(), 1);
-        s.filter = list_nth(l.cast(), 2);
+        s.text_queries = list_nth(l.cast(), 5).cast();
+        s.indexqual = list_nth(l.cast(), 1).cast();
+        s.filter = list_nth(l.cast(), 2).cast();
         s.nfilters = list_length(s.filter.cast()) as i32;
-        s.jsonqual = list_nth(l.cast(), 3);
-        s.vqual = list_nth(l.cast(), 6);
-        s.pgexpr = list_nth(l.cast(), 7);
-        s.genref = list_nth(l.cast(), 8);
-        s.topn_desc = list_nth(l.cast(), 9);
-        s.agg_desc = list_nth(l.cast(), 10);
-        s.jmembers = list_nth(l.cast(), 11);
+        s.jsonqual = list_nth(l.cast(), 3).cast();
+        s.vqual = list_nth(l.cast(), 6).cast();
+        s.pgexpr = list_nth(l.cast(), 7).cast();
+        s.genref = list_nth(l.cast(), 8).cast();
+        s.topn_desc = list_nth(l.cast(), 9).cast();
+        s.agg_desc = list_nth(l.cast(), 10).cast();
+        s.jmembers = list_nth(l.cast(), 11).cast();
         let sb_l = list_nth(l.cast(), 12);
         s.serial_because = if !sb_l.is_null() {
             fd_ptr(list_nth(sb_l, 0), FD_STRING_SVAL).cast()
         } else {
             ptr::null()
         };
-        s.topk_count = list_nth(l.cast(), 13);
+        s.topk_count = list_nth(l.cast(), 13).cast();
         let pr_l = list_nth(l.cast(), 14);
         if !pr_l.is_null() {
             leaf::unpack_prune(pr_l, sp.cast())?;
         }
-        let unpack_sub = |idx: i32, sub_op: u64| -> Result<*mut c_void, SiftError> {
+        let unpack_sub = |idx: i32, sub_op: u64| -> Result<*mut sift_abi::PgNode, SiftError> {
             let sub = list_nth(l.cast(), idx);
             if sub.is_null() {
                 Ok(ptr::null_mut())
@@ -556,13 +563,13 @@ pub(crate) fn spec_unpack_impl(
                 native::unpack_ptr(sub_op, sub, ptr::null_mut(), 0)
             }
         };
-        s.skip = list_nth(l.cast(), 15);
-        s.marker = unpack_sub(16, 5)?;
-        s.ord_expr = list_nth(l.cast(), 17);
-        s.route = unpack_sub(19, 7)?;
-        s.exact_numeric_paths = list_nth(l.cast(), 21);
-        s.fact_quals = list_nth(l.cast(), 22);
-        s.derived_list_veto = list_nth(l.cast(), 23);
+        s.skip = list_nth(l.cast(), 15).cast();
+        s.marker = unpack_sub(16, 5)?.cast();
+        s.ord_expr = list_nth(l.cast(), 17).cast();
+        s.route = unpack_sub(19, 7)?.cast();
+        s.exact_numeric_paths = list_nth(l.cast(), 21).cast();
+        s.fact_quals = list_nth(l.cast(), 22).cast();
+        s.derived_list_veto = list_nth(l.cast(), 23).cast();
         let ex_l = list_nth(l.cast(), 4);
         if !ex_l.is_null() {
             s.ext = ext_unpack(ex_l.cast())?;
@@ -583,12 +590,12 @@ fn spec_source_attno(spec: &CSiftAggSpec, source: i32, attno: i16) -> i16 {
     }
 }
 fn mutate_src_vars(
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     spec: &CSiftAggSpec,
     source: i32,
     table: bool,
     index_var: u32,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if node.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -659,8 +666,9 @@ pub unsafe extern "C" fn sift_agg_spec_of_source(
                 .cast::<CSiftAggSpec>();
             *own_p = *sp;
             let own = &mut *own_p;
-            own.vqual = mutate_src_vars(sp.vqual, sp, source, table, index_var)?;
-            own.fact_quals = mutate_src_vars(sp.fact_quals, sp, source, table, index_var)?;
+            own.vqual = mutate_src_vars(sp.vqual.cast(), sp, source, table, index_var)?.cast();
+            own.fact_quals =
+                mutate_src_vars(sp.fact_quals.cast(), sp, source, table, index_var)?.cast();
             if table {
                 own.key = pg_dup_array(own.key, own.nkeys)?;
                 own.agg = pg_dup_array(own.agg, own.naggs)?;
@@ -670,11 +678,13 @@ pub unsafe extern "C" fn sift_agg_spec_of_source(
                     }
                     true
                 });
-                own.indexqual = mutate_src_vars(own.indexqual, sp, source, table, index_var)?;
-                own.filter = mutate_src_vars(own.filter, sp, source, table, index_var)?;
+                own.indexqual =
+                    mutate_src_vars(own.indexqual.cast(), sp, source, table, index_var)?.cast();
+                own.filter =
+                    mutate_src_vars(own.filter.cast(), sp, source, table, index_var)?.cast();
                 let mut pgx: *mut PgList = ptr::null_mut();
                 for i in 0..(list_length(own.pgexpr.cast()) as i32) {
-                    let item = list_nth(own.pgexpr, i);
+                    let item = list_nth(own.pgexpr.cast_const().cast(), i);
                     let ii = list_copy(list_nth(item, 1).cast())?;
                     let mut at = 1i32;
                     let ilen = list_length(ii) as i32;
@@ -742,7 +752,7 @@ pub unsafe extern "C" fn sift_agg_xdim_key_col(xd: *const CSiftAggXDim, k: c_int
     };
     ile_pg_entry!(z, { xdim_key_col_impl(unsafe { &*xd }, k as usize) })
 }
-fn col_pos(plan: *const c_void, varno: u32, attno: i16) -> Result<i16, SiftError> {
+fn col_pos(plan: *const sift_abi::PgNode, varno: u32, attno: i16) -> Result<i16, SiftError> {
     let tlist = read::plan_targetlist(plan.cast_mut());
     for i in 0..list_length(tlist) {
         let te = list_ptr(tlist, i as i64).cast::<c_void>();

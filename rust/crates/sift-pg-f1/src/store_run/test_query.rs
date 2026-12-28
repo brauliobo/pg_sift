@@ -37,7 +37,7 @@ fn qt_put_tid(rsi: *mut c_void, blk: u32, off: u16, sb: i32) -> Result<(), SiftE
     let td = host_out(0usize, |output, err| unsafe {
         sift_cpg_tid_datum(blk, off, output, err)
     })?;
-    put_row(rsi, [td, sb as u32 as usize], [false, false])
+    put_row(rsi.cast(), [td, sb as u32 as usize], [false, false])
 }
 fn parse_op_str(s: &str) -> Result<c_int, SiftError> {
     match s {
@@ -391,7 +391,7 @@ pub unsafe extern "C" fn sift_rs_test_col_zones(
                     sift_rs_col_unit_allvisible(&unit, output, &mut *err)
                 })?;
                 put_row(
-                    rsi,
+                    rsi.cast(),
                     [
                         unit.sb as usize,
                         usize::from(unit.in_wbuf),
@@ -473,7 +473,7 @@ pub unsafe fn sift_rs_test_col_types(
                 .map(|w| i64::from(w.count_ones()))
                 .sum();
             put_row(
-                rsi,
+                rsi.cast(),
                 [
                     unit.sb as usize,
                     usize::from(unit.in_wbuf),

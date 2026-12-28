@@ -235,7 +235,7 @@ unsafe fn contrib_tree_try_catch(arg: *mut c_void) {
 }
 pub(crate) unsafe fn sift_preagg_contrib_tree_build(
     index: *mut sift_abi::HostRel,
-    spec: *const c_void,
+    spec: *const super::super::abi::CPreaggIndexSpec,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
     leaves: *const SiftDerivedRecord,
@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_build(
         if nleaves <= 1 {
             return false;
         }
-        let cspec = spec.cast::<super::super::abi::CPreaggIndexSpec>();
+        let cspec = spec;
         let si = CContribSpecInfo {
             ncols: (*cspec).plan.ncols,
             ncubes: (*cspec).plan.ncubes,
@@ -257,8 +257,8 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_build(
             summary_flags: (*cspec).stream_caps.summary_flags,
             _pad1: 0,
             meas_flags: (*cspec).stream_caps.meas_flags.as_ptr(),
-            dict_leaves: (*cspec).dict_leaves,
-            image_leaves: (*cspec).image_leaves,
+            dict_leaves: (*cspec).dict_leaves.cast(),
+            image_leaves: (*cspec).image_leaves.cast(),
         };
         let mut ctx = TreeTryCtx {
             index,
@@ -334,14 +334,14 @@ pub(crate) unsafe fn sift_preagg_mark_global_members(
             }
         }
         if !updated.is_null() {
-            sift_spool_close((*out).records);
-            (*out).records = updated;
+            sift_spool_close((*out).records.cast());
+            (*out).records = updated.cast();
         }
     }
 }
 pub(crate) unsafe fn sift_preagg_contrib_tree_finish(
     index: *mut sift_abi::HostRel,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
@@ -366,7 +366,13 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_finish(
         if nleaves > 1 {
             let mut tree = CContribTreeOut::default();
             if sift_preagg_contrib_tree_build(
-                index, spec, previous, build, leaves, nleaves, &mut tree,
+                index,
+                spec.cast(),
+                previous,
+                build,
+                leaves,
+                nleaves,
+                &mut tree,
             ) {
                 sift_preagg_mark_global_members(build, true, true);
                 for i in 0..(tree.nnodes as usize) {
@@ -378,7 +384,7 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_finish(
                 }
                 let out = (*current).output.cast::<CDerivedOutput>();
                 if !out.is_null() {
-                    sift_spool_rewind((*out).records);
+                    sift_spool_rewind((*out).records.cast());
                 }
                 done = true;
             } else {

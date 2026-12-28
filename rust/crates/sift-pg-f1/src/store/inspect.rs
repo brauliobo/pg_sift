@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_rs_f1_verify_run(
                 ck,
                 index,
                 heapallindexed,
-                ops_ptr: ops,
+                ops_ptr: ops.cast(),
                 ctx,
                 snap_p,
                 seg_p,

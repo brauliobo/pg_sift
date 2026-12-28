@@ -1,4 +1,5 @@
-use crate::abi::consts::{ACCESS_SHARE_LOCK as ACCESS_SHARE_I, NO_LOCK};
+use crate::abi::consts::ACCESS_SHARE_LOCK as ACCESS_SHARE_I;
+use crate::abi::consts::NO_LOCK;
 use crate::host::f1::{
     sift_conn_keys_free, sift_conn_why_name, sift_cwbuf_last_set, sift_rs_col_fold_due,
     sift_rs_col_fold_marks, sift_rs_col_log, sift_rs_col_log_cache_stats, sift_rs_col_log_create,
@@ -61,7 +62,7 @@ fn cstr_ptr_datum(s: *const c_char) -> Result<usize, SiftError> {
     unsafe {
         let bytes = CStr::from_ptr(s).to_bytes();
         sift_pg_base::guard::host_out(0usize, |output, eb| {
-            sift_cpg_cstr_to_text(bytes.as_ptr().cast(), bytes.len() as i32, output, eb)
+            sift_cpg_cstr_to_text(bytes.as_ptr().cast(), bytes.len() as c_int, output, eb)
         })
     }
 }
@@ -73,7 +74,7 @@ fn read_stamps_arg(
         let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
         let xmin = sift_cpg_arg_xid(fcinfo, 3);
         for (j, slot) in st.iter_mut().enumerate() {
-            let arg = if j == 0 { 2 } else { more + (j as i32) - 1 };
+            let arg = if j == 0 { 2 } else { more + (j as c_int) - 1 };
             slot.lineage = sift_cpg_arg_i64(fcinfo, arg) as u64;
             slot.xmin = xmin;
         }
@@ -97,7 +98,7 @@ fn dir_read_all(
             sift_cpg_dir_read(rel, snap, segs, nsegs, ver, meta, eb)
         },
     )?;
-    Ok((snap, segs, nsegs, ver, meta))
+    Ok((snap.cast(), segs, nsegs, ver, meta.cast()))
 }
 fn result_row(
     fcinfo: *mut HostCallInfo,
@@ -286,7 +287,7 @@ pub(super) fn dispatch_scope_test(
                         out: (&raw mut keys),
                         why_out: &mut why,
                     })?;
-                    sift_rs_test_changed_emit(rsi, why, keys.keys, keys.n)
+                    sift_rs_test_changed_emit(rsi.cast(), why, keys.keys, keys.n)
                 })();
                 sift_conn_keys_free(&mut keys);
                 sift_cpg_index_close(idx.cast(), NO_LOCK);
@@ -325,7 +326,7 @@ pub(super) fn dispatch_scope_test(
                 let res = (|| -> Result<usize, SiftError> {
                     let (_, _, _, _, meta) = dir_read_all(idx.cast())?;
                     let p = crate::host::f1::sift_scope_paid(
-                        idx,
+                        idx.cast(),
                         meta.cast(),
                         sift_cpg_arg_i32(fcinfo, 1),
                     );
@@ -349,8 +350,8 @@ pub(super) fn dispatch_scope_test(
                         ))?;
                     }
                     let (mut paid, mut half) = (0u64, 0.0f64);
-                    let br = sift_rs_scope_refresh_balance(st, &mut paid, &mut half);
-                    let er = sift_rs_scope_stale_end(st);
+                    let br = sift_rs_scope_refresh_balance(st.cast(), &mut paid, &mut half);
+                    let er = sift_rs_scope_stale_end(st.cast());
                     br.and(er)?;
                     let mut out = 0usize;
                     sift_rs_test_take_or_gen_tuple(
@@ -371,7 +372,7 @@ pub(super) fn dispatch_scope_test(
             }
             19 => {
                 let idx = f1t_open_col(sift_cpg_arg_oid(fcinfo, 0), ACCESS_SHARE, 1)?;
-                crate::host::f1::sift_scope_paid_flush(idx);
+                crate::host::f1::sift_scope_paid_flush(idx.cast());
                 sift_cpg_index_close(idx.cast(), ACCESS_SHARE_I);
                 Ok(0)
             }
@@ -423,7 +424,7 @@ pub(super) fn dispatch_tomb_conn_test(
                     }
                     let seg_gen =
                         crate::leaves::testing::sift_cm_test_tomb_info(log.cast()).generation;
-                    Ok(sift_col_marks_paid(idx.cast(), meta, seg_gen) as usize)
+                    Ok(sift_col_marks_paid(idx.cast(), meta.cast(), seg_gen) as usize)
                 })();
                 sift_cpg_index_close(idx.cast(), ACCESS_SHARE_I);
                 r
@@ -581,12 +582,12 @@ pub(super) fn dispatch_tomb_conn_test(
                     if why != SIFT_CONN_OK || keys.n == 0 {
                         let v = [wd, 0];
                         let nl = [false, true];
-                        host_result!(sift_cpg_srf_put(rsi, v.as_ptr(), nl.as_ptr()))?;
+                        host_result!(sift_cpg_srf_put(rsi.cast(), v.as_ptr(), nl.as_ptr()))?;
                     }
                     for &k in sift_pg_base::guard::opt_slice(keys.keys, keys.n as usize) {
                         let v = [wd, k as usize];
                         let nl = [false, false];
-                        host_result!(sift_cpg_srf_put(rsi, v.as_ptr(), nl.as_ptr()))?;
+                        host_result!(sift_cpg_srf_put(rsi.cast(), v.as_ptr(), nl.as_ptr()))?;
                     }
                     Ok(())
                 })();
@@ -683,7 +684,7 @@ pub(super) fn dispatch_wbuf_misc_test(
                                 &mut nr,
                                 &mut np,
                             )?;
-                            v[0] = sift_cwbuf_decoded(idx.cast(), meta, e.seg_gen) as usize;
+                            v[0] = sift_cwbuf_decoded(idx.cast(), meta.cast(), e.seg_gen) as usize;
                             v[1] = nr as usize;
                         }
                     }

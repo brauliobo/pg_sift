@@ -63,7 +63,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
             let mut status = SiftStatus::Ok;
             if rr.root.all_cube_len > 0 {
                 status = sift_rs_f2a_opt_rebind_cube(
-                    ptr::from_mut(&mut blk).cast::<c_void>(),
+                    ptr::from_mut(&mut blk).cast(),
                     rr.from,
                     ptr::from_ref(&sm.l2),
                     all_abs,
@@ -80,7 +80,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                     ptr::from_ref(&sm.l2),
                     base + u64::from(rr.root.month_dir_off),
                     (nm * size_of::<SiftScopeMonthCellC>()) as u64,
-                    cells.as_mut_ptr().cast::<c_void>(),
+                    cells.as_mut_ptr().cast(),
                     err,
                 );
                 if status.is_ok() {
@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                             let cat = blk.len as u32;
                             if cell.cube_len > 0 {
                                 status = sift_rs_f2a_opt_rebind_cube(
-                                    ptr::from_mut(&mut blk).cast::<c_void>(),
+                                    ptr::from_mut(&mut blk).cast(),
                                     rr.from,
                                     ptr::from_ref(&sm.l2),
                                     cbase + u64::from(cell.cube_off),
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                         cells.as_ptr().cast::<u8>(),
                         nm * size_of::<SiftScopeMonthCellC>(),
                     );
-                    status = si_append(ptr::from_mut(&mut blk).cast::<c_void>(), cbytes, err);
+                    status = si_append(ptr::from_mut(&mut blk).cast(), cbytes, err);
                 }
             }
             if status.is_ok() {
@@ -148,12 +148,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                     status = if stream_orig {
                         sift_rs_f2a_scope_stream_range(out, &sm.l2, src_lo, u64::from(blk_len), err)
                     } else {
-                        sift_f2a_scope_write(
-                            out,
-                            blk.data.cast::<c_void>(),
-                            u64::from(blk_len),
-                            err,
-                        )
+                        sift_f2a_scope_write(out, blk.data.cast(), u64::from(blk_len), err)
                     };
                 }
             }
@@ -229,7 +224,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
     unsafe {
         let mut local = crate::f2::cube::empty_write();
         local.append = sift_f2a_scope_write_flat_fn();
-        local.arg = flat.cast::<c_void>();
+        local.arg = flat.cast();
         local.len = if !flat.is_null() {
             (*flat).len as u64
         } else {
@@ -307,7 +302,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
         if nnodes > 0 {
             crate::try_status!(sift_f2a_scope_write(
                 out,
-                descs.as_ptr().cast::<c_void>(),
+                descs.as_ptr().cast(),
                 u64::from(nnodes) * (size_of::<SiftScopeL1NodeC>() as u64),
                 err,
             ));
@@ -385,7 +380,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
                     } else {
                         sift_f2a_scope_write(
                             out,
-                            r.monthmap.cast::<c_void>(),
+                            r.monthmap.cast(),
                             u64::from(r.root.monthmap_len),
                             err,
                         )

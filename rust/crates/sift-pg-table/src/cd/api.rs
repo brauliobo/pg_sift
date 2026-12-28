@@ -32,6 +32,7 @@ use crate::leaf::cd_fold::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::{SiftPartTailView, SiftPartitionEntry};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::common::CFullTransactionId;
@@ -39,9 +40,9 @@ use sift_pg_core::sys::common::CFullTransactionId;
  * 1. Compact, Xlog, Dir-Cov, Dir-IO direct C-ABI exports
  * ========================================================================= */
 #[derive(Debug)]
-pub struct SiftColDeltaCompactStreamArgs<'a2> {
+pub struct SiftColDeltaCompactStreamArgs<'a0> {
     pub fold_limit: u32,
-    pub plan: &'a2 mut CSiftColDeltaCompactPlan,
+    pub plan: &'a0 mut CSiftColDeltaCompactPlan,
 }
 pub unsafe fn sift_col_delta_compact_stream(
     src: &CSiftColDeltaPageSource,
@@ -134,8 +135,10 @@ pub unsafe extern "C" fn sift_col_delta_xlog_append(
         })
     };
 }
-pub unsafe extern "C" fn sift_col_delta_append_redo(r: *mut c_void) {
-    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_col_delta_append_redo(r)) };
+pub unsafe extern "C" fn sift_col_delta_append_redo(r: *mut sift_abi::handles::XLogReaderState) {
+    unsafe {
+        crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_col_delta_append_redo(r.cast()))
+    };
 }
 #[derive(Debug)]
 pub struct SiftCddirXlogAppendArgs {
@@ -175,8 +178,10 @@ pub unsafe fn sift_cddir_xlog_append(
         })
     };
 }
-pub unsafe extern "C" fn sift_cddir_xlog_append_redo(r: *mut c_void) {
-    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_cddir_xlog_append_redo(r)) };
+pub unsafe extern "C" fn sift_cddir_xlog_append_redo(r: *mut sift_abi::handles::XLogReaderState) {
+    unsafe {
+        crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_cddir_xlog_append_redo(r.cast()))
+    };
 }
 pub unsafe fn sift_col_delta_sorted_gens(p: *const c_void, n: c_int) -> *mut u64 {
     unsafe {
@@ -185,10 +190,13 @@ pub unsafe fn sift_col_delta_sorted_gens(p: *const c_void, n: c_int) -> *mut u64
         })
     }
 }
-pub unsafe extern "C" fn sift_col_delta_check(r: *mut c_void, e: *const c_void) {
+pub unsafe extern "C" fn sift_col_delta_check(
+    r: *mut sift_abi::HostRel,
+    e: *const SiftPartitionEntry,
+) {
     unsafe {
         crate::common::tbl_pg_void(r.cast(), || {
-            crate::leaf::cd_disk::cdxl_check_try(r.cast(), e)
+            crate::leaf::cd_disk::cdxl_check_try(r, e.cast())
         })
     };
 }
@@ -415,21 +423,24 @@ pub unsafe fn sift_cddir_cov_page_widen_last(p: *mut c_char, b: *const CSiftColD
         cd_page_init_seal(p, 0, 0, true);
     }
 }
-pub unsafe extern "C" fn sift_par_cdview_append(s: *mut c_void, tv: *const c_void) -> u32 {
+pub unsafe extern "C" fn sift_par_cdview_append(
+    s: *mut sift_abi::ffi::CStringInfoData,
+    tv: *const SiftPartTailView,
+) -> u32 {
     if tv.is_null() {
         return 0;
     }
     let (mut e, mut ne, mut c, mut nc) = (ptr::null(), 0, ptr::null(), 0);
     let mut comp = false;
     unsafe {
-        cd_par_cdview_read(tv, &mut e, &mut ne, &mut c, &mut nc, &mut comp);
+        cd_par_cdview_read(tv.cast(), &mut e, &mut ne, &mut c, &mut nc, &mut comp);
         if ne <= 0 || e.is_null() {
             return 0;
         }
-        sift_rs_par_cdview_append(s, e, ne, c, nc, comp)
+        sift_rs_par_cdview_append(s.cast(), e, ne, c, nc, comp)
     }
 }
-pub unsafe fn sift_par_cdview_attach(base: *const c_void, off: u32, tv: *mut c_void) {
+pub unsafe fn sift_par_cdview_attach(base: *const u8, off: u32, tv: *mut c_void) {
     if base.is_null() {
         return;
     }
@@ -437,7 +448,7 @@ pub unsafe fn sift_par_cdview_attach(base: *const c_void, off: u32, tv: *mut c_v
     let (mut mg, mut comp) = (0, false);
     unsafe {
         if !sift_rs_par_cdview_decode(SiftRsParCdviewDecodeArgs {
-            base,
+            base: base.cast(),
             off,
             entries_out: &mut e,
             nentries_out: &mut ne,
@@ -448,7 +459,7 @@ pub unsafe fn sift_par_cdview_attach(base: *const c_void, off: u32, tv: *mut c_v
         }) {
             cd_invariant_fail(c"parallel CDDIR view has invalid magic".as_ptr());
         }
-        cd_par_cdview_attach_set(tv, e, ne, c, nc, comp);
+        cd_par_cdview_attach_set(tv.cast(), e, ne, c, nc, comp);
     }
 }
 #[derive(Debug)]

@@ -414,7 +414,7 @@ unsafe fn latest_ring_raw(
             if excl_cov {
                 crate::check_status(sift_rs_f2a_scope_ring_excl_mask(
                     m,
-                    ptr::from_ref(r).cast::<c_void>(),
+                    ptr::from_ref(r).cast(),
                     ring,
                     &mut excl_mask,
                     err,
@@ -697,15 +697,15 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
     }
 }
 pub(crate) unsafe fn sift_scope_rings_pick(
-    spec: *mut c_void,
-    cand: &[SiftScopeRingCandC],
+    spec: *mut sift_abi::handles::SiftAggSpec,
+    cand: *const SiftScopeRingCandC,
     ncand: u32,
 ) -> u32 {
     unsafe {
         let (mut member_leaf, mut time_leaf) = (0i16, 0i16);
         sift_f2a_spec_rings_info(spec.cast(), &mut member_leaf, &mut time_leaf);
         let mut ok: Vec<SiftScopeRingCandC> = Vec::with_capacity(ncand as usize);
-        for &c in cand {
+        for &c in sift_pg_base::guard::opt_slice(cand, ncand.max(0) as usize) {
             if c.leaf >= 0
                 && c.leaf != member_leaf
                 && c.leaf != time_leaf

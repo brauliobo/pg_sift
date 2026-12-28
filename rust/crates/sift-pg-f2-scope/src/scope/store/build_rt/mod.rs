@@ -101,7 +101,7 @@ pub(super) struct CScopeSecInput {
     tag: u16,
     flags: u16,
     _pad: u32,
-    data: *const c_void,
+    data: *const u8,
     len: u64,
     fill: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)>,
     fill_arg: *mut c_void,
@@ -130,8 +130,8 @@ pub(crate) unsafe fn use_l1_meas_only(
 #[inline]
 pub(crate) fn spec_copy_shape(spec: &mut CScopeBuildSpec, cfg: &CScopeCfgFull) {
     spec.shape = cfg.shape;
-    spec.shape.dim_bins = (cfg.shape.bin_meas.w[0] | cfg.shape.bin_meas.w[1]) != 0
-        && (cfg.shape.ndims > 0 || cfg.shape.nrollups > 0);
+    spec.shape.dim_bins =
+        cfg.shape.bin_meas.to_wire().any() && (cfg.shape.ndims > 0 || cfg.shape.nrollups > 0);
     spec.bin_cut = cfg.bin_cut;
 }
 pub(crate) unsafe fn sift_f2s_build_mem(cfg_ptr: *const CScopeCfgFull) -> u64 {
@@ -300,7 +300,7 @@ pub(super) fn pick_rings(
         }
         cfg.nrings = (sift_scope_rings_pick(
             core::ptr::from_mut(spec).cast(),
-            opt_slice(cand.as_ptr(), (cand.len() as u32).max(0) as usize),
+            cand.as_ptr(),
             cand.len() as u32,
         )) as i32;
         for q in 1..cfg.nrings.clamp(0, 4) as usize {
@@ -363,7 +363,8 @@ pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) {
                 8,
                 true,
                 &mut eb,
-            );
+            )
+            .cast();
         }
         let stats = scan.stats.cast::<CScopeLeafStats>();
         let cols = (*store.schema).cols;

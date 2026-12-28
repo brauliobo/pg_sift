@@ -17,6 +17,7 @@ use crate::f2::storage::root::dml::write::{
 };
 use crate::f2::storage::root::tail::prims::sift_f2s3_chk_mcxt_switch;
 pub(super) use crate::host::CIndexBulkDeleteResult;
+use crate::storage::compact::vacuum_vm::CVmDirtySet;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -26,7 +27,6 @@ use sift_f2_part::probe_write::{GranuleScanRunC, PendDelRecC, ProbeDeadHitC};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 struct WrApplyCtx {
     rel: *mut HostRel,
@@ -41,9 +41,9 @@ unsafe extern "C" fn wr_apply_probe_cb(arg: *mut c_void, hits: *const ProbeDeadH
         let st = sift_f2s3_write_apply_probe_hits_rs(SiftF2s3WriteApplyProbeHitsRsArgs {
             rel: ctx.rel,
             spec: ctx.spec,
-            stats: ctx.stats,
+            stats: ctx.stats.cast(),
             slots: ctx.slots.as_ptr(),
-            nslots: ctx.slots.len() as i32,
+            nslots: ctx.slots.len() as c_int,
             hits_in: hits,
             nhits,
             err: &mut eb,
@@ -87,7 +87,7 @@ impl WrDeadBuf {
             if self.recs.is_empty() {
                 return Ok(());
             }
-            let n = self.recs.len() as i32;
+            let n = self.recs.len() as c_int;
             let fold = !self.use_probe;
             if fold {
                 let mut out_n = 0;
@@ -188,7 +188,7 @@ impl Drop for ProbeEnvGuard {
             f2e_vac_release(
                 self.part_cx.cast(),
                 self.p_cx,
-                self.vm_ptr,
+                self.vm_ptr.cast(),
                 self.sparse_tids,
                 self.dead_max * size_of::<PendDelRecC>(),
             );
@@ -198,7 +198,7 @@ impl Drop for ProbeEnvGuard {
 pub(super) unsafe fn wr_probe_index_parts_rs(
     rel: *mut HostRel,
     heap: *mut HostRel,
-    stats_raw: *mut c_void,
+    stats_raw: *mut CIndexBulkDeleteResult,
     cb: *const c_void,
     cb_state: *mut c_void,
     validate: bool,
@@ -251,7 +251,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
         let mut apply_ctx = Box::new(WrApplyCtx {
             rel,
             spec,
-            stats: stats_raw,
+            stats: stats_raw.cast(),
             slots: Vec::new(),
         });
         if use_probe {
@@ -407,7 +407,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                     cb_state,
                     dead: &mut dead,
                     probe: env.probe.as_mut(),
-                    dirty_vm,
+                    dirty_vm: dirty_vm.cast(),
                     rm,
                     sparse_tids,
                     sparse_ntids,
@@ -463,7 +463,7 @@ struct WrOfferPartRsArgs<'a0, 'a1> {
     cb_state: *mut c_void,
     dead: &'a0 mut WrDeadBuf,
     probe: Option<&'a1 mut HeapVisibilityProbe>,
-    dirty_vm: *const c_void,
+    dirty_vm: *const CVmDirtySet,
     rm: *mut c_void,
     sparse_tids: *const u64,
     sparse_ntids: c_int,
@@ -504,7 +504,7 @@ unsafe fn wr_offer_part_rs(
             && !crate::f2::manifest::col_delta_idx::remap::sift_cd_remap_part_in_dirty(
                 rm.cast(),
                 (*d).part_gen,
-                dirty_vm,
+                dirty_vm.cast(),
             )
         {
             sift_f2s3_vac_stat_bump_rs(0, 1);
@@ -631,13 +631,13 @@ unsafe fn wr_offer_part_rs(
                     rm.cast(),
                     (*d).part_gen,
                     g as u32,
-                    dirty_vm,
+                    dirty_vm.cast(),
                 );
             let sparse_miss = use_sparse
                 && (*d).tid_max != 0
                 && !crate::f2::manifest::col_vac_sparse::sift_vac_sparse_granule_hits(
                     rm.cast(),
-                    dirty_vm,
+                    dirty_vm.cast(),
                     d.cast(),
                     tg,
                     g as u32,
@@ -689,7 +689,7 @@ unsafe fn wr_offer_part_rs(
                     let nd = if m.is_null() { 0 } else { (*m).ndead };
                     let fast = (m.is_null() || nd == 0) && o.rm.is_null();
                     let mut mv: crate::f2::manifest::col_delta_idx::CSiftCdRemapCursor =
-                        FromZeros::new_zeroed();
+                        core::mem::zeroed();
                     if !fast {
                         crate::f2::manifest::col_delta_idx::remap::sift_cd_remap_cursor_init(
                             &mut mv, o.rm, o.gen_v, g,
@@ -782,44 +782,16 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_vac_progress(scanned: u64);
-    fn f2e_vac_remap(
-        rel: *mut HostRel,
-        entry: *mut c_void,
-        version: u64,
-        remap: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn f2e_vac_prepare(
-        rel: *mut HostRel,
-        heap: *mut HostRel,
-        callback: *mut c_void,
-        arg: *mut c_void,
-        validate: bool,
-        probe: bool,
-        spec: *mut *mut sift_pg_base::abi::CSiftPartSpec,
-        part_cx: *mut *mut sift_abi::HostMemCtx,
-        p_cx: *mut *mut sift_abi::HostMemCtx,
-        vm_ptr: *mut *mut c_void,
-        dead_max: *mut usize,
-        batch_granules: *mut u32,
-        sparse: *mut bool,
-        tids: *mut *mut u64,
-        ntids: *mut i32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn f2e_vac_release(
-        part: *mut c_void,
+        part: *mut sift_abi::HostMemCtx,
         partition: *mut sift_abi::HostMemCtx,
-        vm: *mut c_void,
+        vm: *mut sift_abi::handles::SiftVmDirtySet,
         tids: *mut u64,
         bytes: usize,
     );
-    fn f2e_vac_dead(
-        callback: *mut c_void,
-        arg: *mut c_void,
-        tids: *const u64,
-        dead: *mut u8,
-        n: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+}
+sift_pg_base::pg_status! {
+    fn f2e_vac_remap(rel: *mut HostRel, entry: *mut c_void, version: u64, remap: *mut *mut c_void);
+    fn f2e_vac_prepare(rel: *mut HostRel, heap: *mut HostRel, callback: *mut c_void, arg: *mut c_void, validate: bool, probe: bool, spec: *mut *mut sift_pg_base::abi::CSiftPartSpec, part_cx: *mut *mut sift_abi::HostMemCtx, p_cx: *mut *mut sift_abi::HostMemCtx, vm_ptr: *mut *mut c_void, dead_max: *mut usize, batch_granules: *mut u32, sparse: *mut bool, tids: *mut *mut u64, ntids: *mut i32);
+    fn f2e_vac_dead(callback: *mut c_void, arg: *mut c_void, tids: *const u64, dead: *mut u8, n: usize);
 }

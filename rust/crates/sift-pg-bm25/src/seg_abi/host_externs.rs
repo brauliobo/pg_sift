@@ -175,7 +175,7 @@ pub unsafe fn seg_dictw_begin(
 #[inline]
 pub unsafe fn seg_dictw_adopt_fst(
     dw: *mut c_void,
-    sp: *mut c_void,
+    sp: *mut sift_abi::handles::SiftAggSpec,
     estimate: u64,
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -415,7 +415,7 @@ pub unsafe fn seg_post_pos_reader(
     out: *mut *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = crate::pos_api::sift_post_pos_reader(pc, mcxt).cast() };
+    unsafe { *out = crate::pos_api::sift_post_pos_reader(pc.cast(), mcxt).cast() };
     SiftStatus::Ok
 }
 #[inline]

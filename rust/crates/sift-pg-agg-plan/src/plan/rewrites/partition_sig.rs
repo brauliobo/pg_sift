@@ -8,7 +8,7 @@ use crate::plan::host::client::field_pointer;
 use crate::plan::host::fields::{FD_SIFTSCOPEOPS_NSCOPES, FD_SIFTSCOPEOPS_READABLE};
 use crate::plan::host::invoke;
 use crate::plan::host::rewrite as nodes;
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
 use core::slice;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types;
@@ -23,12 +23,12 @@ fn push_cstr(s: &mut Vec<u8>, p: *const c_char) {
     s.extend_from_slice(&(bytes.len() as i32).to_le_bytes());
     s.extend_from_slice(bytes);
 }
-pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut c_void) -> Result<Vec<u8>, SiftError> {
+pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<Vec<u8>, SiftError> {
     unsafe {
         if p.sch.leaves.is_null() {
             return Ok(Vec::new());
         }
-        let sch_info = nodes::schema(p.sch.leaves.cast_mut());
+        let sch_info = nodes::schema(p.sch.leaves.cast_mut().cast());
         let ncols = sch_info[0] as usize;
         let connected = sch_info[1] != 0;
         let d0 = nodes::table(rel);
@@ -38,9 +38,9 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut c_void) -> Result<Vec<u8>, Si
             return Ok(Vec::new());
         }
         let sc = if !p.ops.is_null() {
-            nodes::store_ops(p.ops.cast())[3] as usize as *mut c_void
+            nodes::store_ops(p.ops.cast())[3] as usize as *mut sift_abi::PgNode
         } else {
-            core::ptr::null_mut::<c_void>()
+            core::ptr::null_mut::<sift_abi::PgNode>().cast()
         };
         let mut s = Vec::with_capacity(512);
         s.extend_from_slice(&p2u(p.ops).to_le_bytes());
@@ -87,8 +87,8 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut c_void) -> Result<Vec<u8>, Si
         }
         s.extend_from_slice(&cschema_serialize_vec(p.sch.leaves.cast()));
         let sc_read = !sc.is_null() && {
-            let rfn = nodes::store_ops(p.ops.cast())[3] as usize as *mut c_void;
-            let readable_fn: *mut c_void = field_pointer(rfn, FD_SIFTSCOPEOPS_READABLE);
+            let rfn = nodes::store_ops(p.ops.cast())[3] as usize as *mut sift_abi::PgNode;
+            let readable_fn: *mut sift_abi::PgNode = field_pointer(rfn, FD_SIFTSCOPEOPS_READABLE);
             !readable_fn.is_null() && invoke::bool_ptr(readable_fn, rel)? != 0
         };
         let fl = [
@@ -116,7 +116,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut c_void) -> Result<Vec<u8>, Si
         }
         if fl[5] != 0 {
             let n = if !p.colrel.is_null() {
-                nodes::column_relation(p.colrel.cast_mut())[1] as i32
+                nodes::column_relation(p.colrel.cast_mut().cast())[1] as i32
             } else {
                 p.sch.natts
             };

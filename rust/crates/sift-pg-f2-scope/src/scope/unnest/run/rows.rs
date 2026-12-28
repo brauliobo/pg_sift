@@ -142,7 +142,7 @@ pub(crate) unsafe fn pre_vet_add(
         let mut hdrless = false;
         let mut natts = 0i32;
         crate::try_status!(u_pg_rel_meta(
-            u.host,
+            u.host.cast(),
             &mut store,
             false,
             &mut td,

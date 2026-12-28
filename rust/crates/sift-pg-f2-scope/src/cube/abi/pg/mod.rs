@@ -1,5 +1,5 @@
-mod cube;
-mod cube_reads;
+pub(crate) mod cube;
+pub(crate) mod cube_reads;
 use crate::cube::abi::{
     KeyAccC, NodeRecC, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_TOPK_RINGS_CAP,
     SiftBuildSpecSnapC, SiftBuildViewC, SiftCubeKeyPlanC, SiftEntityMonthAccC, SiftHomeSetC,
@@ -16,52 +16,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub use sift_pg_agg_abi::externs::BufFileTell;
 use sift_pg_base::abi::engine::CMemTracker;
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftF2aPgArgs {
-    pub p: [*mut c_void; 8],
-    pub u: [u64; 6],
-    pub i: [i64; 4],
-    pub n: [u32; 6],
-    pub b: [bool; 4],
-}
-impl SiftF2aPgArgs {
-    pub(crate) fn new(numbers: &[u32], pointers: &[*mut c_void]) -> Self {
-        Self {
-            n: crate::pg_args::slots(numbers),
-            p: crate::pg_args::slots(pointers),
-            ..Self::default()
-        }
-    }
-    pub(crate) fn granule_rows<S, T>(
-        source: *const S,
-        gidx: u32,
-        rows: *mut crate::cube::abi::SiftScopeRowsFullC,
-        extra: *mut T,
-        map: *mut *const crate::cube::abi::SiftScopeDictMapC,
-    ) -> Self {
-        Self::new(
-            &[2, gidx],
-            &[
-                source.cast_mut().cast(),
-                rows.cast(),
-                extra.cast(),
-                map.cast(),
-            ],
-        )
-    }
-    pub(crate) fn unsigned(mut self, values: &[u64]) -> Self {
-        self.u = crate::pg_args::slots(values);
-        self
-    }
-    pub(crate) fn signed(mut self, values: &[i64]) -> Self {
-        self.i = crate::pg_args::slots(values);
-        self
-    }
-    pub(crate) fn flags(mut self, values: &[bool]) -> Self {
-        self.b = crate::pg_args::slots(values);
-        self
-    }
-}
+#[allow(clashing_extern_declarations)]
 pub use sift_pg_base::pg::externs::sift_format_version;
 unsafe extern "C" {
     pub static temp_file_limit: core::ffi::c_int;
@@ -78,43 +33,8 @@ pub use crate::pg::externs::{
     sift_cf2_rt_spin_release,
 };
 #[inline]
-pub(crate) unsafe fn sift_buffile_close_unwind(fp: *mut *mut c_void) {
-    let mut a = SiftF2aPgArgs::new(&[], &[fp.cast()]);
-    f2a_q(12, &mut a);
-}
-pub(crate) use crate::cube::abi::pg::cube::invoke as f2a_op;
-#[inline]
-pub(crate) fn f2a_q(op: u32, a: &mut SiftF2aPgArgs) {
-    crate::cube::abi::pg::cube_reads::invoke(op, a)
-}
-#[inline]
-pub(crate) unsafe fn f2a_op_bool(
-    op: u32,
-    mut a: SiftF2aPgArgs,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let st = f2a_op(op, &mut a, err);
-        if st == SiftStatus::Ok {
-            *out = a.b[0];
-        }
-        st
-    }
-}
-#[inline]
-pub(crate) unsafe fn f2a_op_u32(
-    op: u32,
-    mut a: SiftF2aPgArgs,
-    idx: usize,
-    out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let st = f2a_op(op, &mut a, err);
-        *out = if st == SiftStatus::Ok { a.n[idx] } else { 0 };
-        st
-    }
+pub(crate) unsafe fn sift_buffile_close_unwind(fp: *mut *mut sift_abi::HostBufFile) {
+    unsafe { cube_reads::sift_pg_cube_read_buffile_close_unwind(fp.cast()) };
 }
 #[inline]
 pub(crate) unsafe fn f2a_fit_cube_if_ok(
@@ -171,7 +91,6 @@ pub struct SiftScopeGranSourceC {
     pub member_mask: *const c_void,
     pub part_preagg: *const c_void,
 }
-sift_pg_base::from_zeros!(SiftScopeGranSourceC);
 /// C-ABI mirror of `SiftPartGidxMap` (12 bytes, `col/f2/cube/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -261,7 +180,6 @@ pub struct SiftScopeBuildSpecC {
     pub held: *const c_void,
     pub source: *const SiftScopePartSourceC,
 }
-sift_pg_base::from_zeros!(SiftScopeBuildSpecC);
 const _: () = {
     assert!(size_of::<SiftScopePartSourceC>() == 64);
     assert!(size_of::<SiftScopeGranSourceC>() == 64);
@@ -334,50 +252,48 @@ impl KeyIdxTab {
         found_out: &mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        unsafe {
-            if self.cap == 0 || (self.len + 1) * 10 >= self.cap * 7 {
-                let new_cap = if self.cap == 0 { 128 } else { self.cap * 2 };
-                let old_slots = self.slots;
-                let old_cap = self.cap;
-                crate::try_status!(self.init(cx, new_cap, err));
-                let mask = self.cap - 1;
-                for &s in sift_pg_base::guard::opt_slice(old_slots, old_cap as usize) {
-                    if s.used {
-                        let mut p = Self::hash_u32(s.ord) & mask;
-                        loop {
-                            let dst = &mut *self.slots.add(p as usize);
-                            if !dst.used {
-                                *dst = s;
-                                self.len += 1;
-                                break;
-                            }
-                            p = (p + 1) & mask;
+        if self.cap == 0 || (self.len + 1) * 10 >= self.cap * 7 {
+            let new_cap = if self.cap == 0 { 128 } else { self.cap * 2 };
+            let old_slots = self.slots;
+            let old_cap = self.cap;
+            crate::try_status!(unsafe { self.init(cx, new_cap, err) });
+            let mask = self.cap - 1;
+            for &s in unsafe { sift_pg_base::guard::opt_slice(old_slots, old_cap as usize) } {
+                if s.used {
+                    let mut p = Self::hash_u32(s.ord) & mask;
+                    loop {
+                        let dst = unsafe { &mut *self.slots.add(p as usize) };
+                        if !dst.used {
+                            *dst = s;
+                            self.len += 1;
+                            break;
                         }
+                        p = (p + 1) & mask;
                     }
                 }
-                if !old_slots.is_null() {
-                    crate::f2::cube::pfree(old_slots);
-                }
             }
-            let mask = self.cap - 1;
-            let mut p = Self::hash_u32(ord) & mask;
-            loop {
-                let slot = &mut *self.slots.add(p as usize);
-                if !slot.used {
-                    slot.used = true;
-                    slot.ord = ord;
-                    slot.idx = *idx_io;
-                    self.len += 1;
-                    *found_out = false;
-                    return SiftStatus::Ok;
-                }
-                if slot.ord == ord {
-                    *idx_io = slot.idx;
-                    *found_out = true;
-                    return SiftStatus::Ok;
-                }
-                p = (p + 1) & mask;
+            if !old_slots.is_null() {
+                unsafe { crate::f2::cube::pfree(old_slots) };
             }
+        }
+        let mask = self.cap - 1;
+        let mut p = Self::hash_u32(ord) & mask;
+        loop {
+            let slot = unsafe { &mut *self.slots.add(p as usize) };
+            if !slot.used {
+                slot.used = true;
+                slot.ord = ord;
+                slot.idx = *idx_io;
+                self.len += 1;
+                *found_out = false;
+                return SiftStatus::Ok;
+            }
+            if slot.ord == ord {
+                *idx_io = slot.idx;
+                *found_out = true;
+                return SiftStatus::Ok;
+            }
+            p = (p + 1) & mask;
         }
     }
 }
@@ -522,87 +438,85 @@ pub(crate) fn part_ids_has_multi(part_ids: &[u64]) -> bool {
     ids.next().is_some_and(|first| ids.any(|id| id != first))
 }
 pub(crate) fn fill_spec_snap(sp: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSnapC) {
+    let (lm_n, lm_avg0) = if sp.list_meas.is_null() {
+        (0, 0)
+    } else {
+        let lm = unsafe { &*sp.list_meas };
+        (
+            u32::from(lm.n),
+            if lm.n > 0 {
+                u32::from(lm.entry0_avg_slot)
+            } else {
+                0
+            },
+        )
+    };
+    let (src_grans, src_wo, src_multi) = if sp.source.is_null() {
+        (0, false, false)
+    } else {
+        let s = unsafe { &*sp.source };
+        (s.granules, !s.write_owners.is_null(), s.multi_part_ids)
+    };
+    let mut stamps = [0u64; 9];
     unsafe {
-        let (lm_n, lm_avg0) = if sp.list_meas.is_null() {
-            (0, 0)
-        } else {
-            let lm = &*sp.list_meas;
-            (
-                u32::from(lm.n),
-                if lm.n > 0 {
-                    u32::from(lm.entry0_avg_slot)
-                } else {
-                    0
-                },
-            )
-        };
-        let (src_grans, src_wo, src_multi) = if sp.source.is_null() {
-            (0, false, false)
-        } else {
-            let s = &*sp.source;
-            (s.granules, !s.write_owners.is_null(), s.multi_part_ids)
-        };
-        let mut stamps = [0u64; 9];
-        {
-            ptr::copy_nonoverlapping(
-                sp.stamps_u32.as_ptr().cast::<u8>(),
-                stamps.as_mut_ptr().cast::<u8>(),
-                72,
-            );
-        }
-        *out = SiftBuildSpecSnapC {
-            shape: sp.shape,
-            bin_cut_ptr: sp.bin_cut.as_ptr(),
-            map_meas: sp.map_meas,
-            list_meas: sp.list_meas.cast(),
-            list_meas_n: lm_n,
-            list_meas_avg0: lm_avg0,
-            dset_filter_meas: sp.dset_filter_meas,
-            scope_ord: sp.scope_ord,
-            topk: sp.topk,
-            flags: sp.flags,
-            member_leaf: sp.member_leaf,
-            time_leaf: sp.time_leaf,
-            null_filter_leaf: sp.null_filter_leaf,
-            extra_leaf: sp.extra_leaf,
-            ntopk_rings: sp.ntopk_rings,
-            store_l0: sp.store_l0,
-            row_filter: sp.row_filter,
-            legacy_f2: sp.legacy_f2,
-            opt_stream_v2: sp.opt_stream_v2,
-            no_opt_streams: sp.no_opt_streams,
-            partial: sp.partial,
-            multi_part_ids: sp.multi_part_ids,
-            l1_full_shape: sp.l1_full_shape,
-            has_envelope: !sp.envelope.is_null(),
-            pad0: [0; 2],
-            schema_hash: sp.schema_hash,
-            meta_epoch: sp.meta_epoch,
-            mem_budget: sp.mem_budget,
-            pool_limit: sp.pool_limit,
-            nrows: sp.nrows,
-            slice_base: sp.slice_base,
-            key_shard_id: sp.key_shard_id,
-            key_shard_n: sp.key_shard_n,
-            append_dict_n: sp.append_dict_n,
-            pool_budget: sp.pool_budget,
-            stamps,
-            dim_desc: sp.dim_desc.as_ptr(),
-            rollup_def: sp.shape.rollup.as_ptr(),
-            append_dict: sp.append_dict,
-            append_dict_len: sp.append_dict_len,
-            output: sp.output,
-            em_hll: sp.em_hll,
-            em_dropped: sp.em_dropped,
-            end_peak_bytes: sp.end_peak_bytes,
-            absorbed: sp.absorbed,
-            source: sp.source.cast(),
-            source_granules: src_grans,
-            source_has_write_owners: src_wo,
-            source_multi_part_ids: src_multi,
-            pad1: [0; 2],
-        };
+        ptr::copy_nonoverlapping(
+            sp.stamps_u32.as_ptr().cast::<u8>(),
+            stamps.as_mut_ptr().cast::<u8>(),
+            72,
+        );
     }
+    *out = SiftBuildSpecSnapC {
+        shape: sp.shape,
+        bin_cut_ptr: sp.bin_cut.as_ptr(),
+        map_meas: sp.map_meas,
+        list_meas: sp.list_meas.cast(),
+        list_meas_n: lm_n,
+        list_meas_avg0: lm_avg0,
+        dset_filter_meas: sp.dset_filter_meas,
+        scope_ord: sp.scope_ord,
+        topk: sp.topk,
+        flags: sp.flags,
+        member_leaf: sp.member_leaf,
+        time_leaf: sp.time_leaf,
+        null_filter_leaf: sp.null_filter_leaf,
+        extra_leaf: sp.extra_leaf,
+        ntopk_rings: sp.ntopk_rings,
+        store_l0: sp.store_l0,
+        row_filter: sp.row_filter,
+        legacy_f2: sp.legacy_f2,
+        opt_stream_v2: sp.opt_stream_v2,
+        no_opt_streams: sp.no_opt_streams,
+        partial: sp.partial,
+        multi_part_ids: sp.multi_part_ids,
+        l1_full_shape: sp.l1_full_shape,
+        has_envelope: !sp.envelope.is_null(),
+        pad0: [0; 2],
+        schema_hash: sp.schema_hash,
+        meta_epoch: sp.meta_epoch,
+        mem_budget: sp.mem_budget,
+        pool_limit: sp.pool_limit,
+        nrows: sp.nrows,
+        slice_base: sp.slice_base,
+        key_shard_id: sp.key_shard_id,
+        key_shard_n: sp.key_shard_n,
+        append_dict_n: sp.append_dict_n,
+        pool_budget: sp.pool_budget,
+        stamps,
+        dim_desc: sp.dim_desc.as_ptr(),
+        rollup_def: sp.shape.rollup.as_ptr(),
+        append_dict: sp.append_dict,
+        append_dict_len: sp.append_dict_len,
+        output: sp.output,
+        em_hll: sp.em_hll,
+        em_dropped: sp.em_dropped,
+        end_peak_bytes: sp.end_peak_bytes,
+        absorbed: sp.absorbed,
+        source: sp.source.cast(),
+        source_granules: src_grans,
+        source_has_write_owners: src_wo,
+        source_multi_part_ids: src_multi,
+        pad1: [0; 2],
+    };
 }
 pub(crate) fn fill_refresh_spec_info(sp: &SiftScopeBuildSpecC, out: &mut SiftRefreshSpecInfoC) {
     let mut stamps = [0u64; 9];
@@ -754,3 +668,27 @@ pub(crate) fn fill_rjob_snap(j: &RustRefreshJob, out: &mut SiftRefreshJobSnapC) 
         sub_granules: j.sub_granules,
     };
 }
+pub(super) unsafe fn write_on_success<T: Default>(
+    out: *mut T,
+    call: impl FnOnce(*mut T) -> SiftStatus,
+) -> SiftStatus {
+    let mut value = T::default();
+    let status = call(&mut value);
+    if status == SiftStatus::Ok {
+        unsafe { *out = value }
+    }
+    status
+}
+pub(super) unsafe fn write_count(
+    out: *mut u32,
+    call: impl FnOnce(*mut u32) -> SiftStatus,
+) -> SiftStatus {
+    let mut count = 0;
+    let status = call(&mut count);
+    unsafe { *out = if status == SiftStatus::Ok { count } else { 0 } }
+    status
+}
+
+sift_pg_base::from_zeros!(SiftScopeBuildSpecC);
+
+sift_pg_base::from_zeros!(SiftScopeGranSourceC);

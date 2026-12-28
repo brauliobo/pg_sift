@@ -17,8 +17,7 @@ use crate::preagg::cost_hdr::CRelFileLocator;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::{
     MvccEntryVerdict, SlabPullColKey, eval_mvcc_cache_entry, find_slab_pull_col,
     find_slab_pull_mask, mvcc_from_xid, xid_precedes,
@@ -27,7 +26,6 @@ use sift_pg_agg_exec::CSiftVec;
 const PART_OPEN_COST: f64 = 1000.0;
 const SIFT_CACHED_OPEN_OPS: f64 = 7000.0;
 const TWO_MVCC_CACHE_MAX: usize = 64;
-/// C-ABI mirror of `SiftVexprMaskIn` (`src/agg/vexpr.h`).
 pub use sift_pg_agg_exec::vexpr_eval::CSiftVexprMaskIn;
 pub use sift_pg_f2_storage::host::{CSiftF2PullCol, CSiftF2PullMask};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_DERIVED_LIST_BYPASS_ONLY;
@@ -121,31 +119,29 @@ unsafe fn read_dlp_mvcc_info(dlp: *const c_void, snap: *const sift_abi::HostSnap
         }
     }
 }
-pub unsafe fn sift_agg_preagg_open_cost(rel: *const c_void, open_cost: f64) -> f64 {
-    unsafe {
-        let cpu_op = sift_f2as_pg_cpu_operator_cost();
-        let rows = if rel.is_null() {
-            0.0
-        } else {
-            sift_pg_sys::pg_relopt_rows(rel.cast())
-        };
-        let extra = if open_cost > SIFT_CACHED_OPEN_OPS * cpu_op && rows < 256.0 {
-            open_cost
-        } else {
-            0.0
-        };
-        PART_OPEN_COST * cpu_op + extra
-    }
+pub unsafe fn sift_agg_preagg_open_cost(rel: *const sift_abi::HostRel, open_cost: f64) -> f64 {
+    let cpu_op = unsafe { sift_f2as_pg_cpu_operator_cost() };
+    let rows = if rel.is_null() {
+        0.0
+    } else {
+        unsafe { sift_pg_sys::pg_relopt_rows(rel.cast()) }
+    };
+    let extra = if open_cost > SIFT_CACHED_OPEN_OPS * cpu_op && rows < 256.0 {
+        open_cost
+    } else {
+        0.0
+    };
+    PART_OPEN_COST * cpu_op + extra
 }
 pub(crate) struct SiftR3RsAggPricePreaggArgs<'a0, 'a1> {
     pub(crate) root: *mut sift_abi::HostPlannerInfo,
     pub(crate) rel: *mut sift_abi::HostRelOptInfo,
     pub(crate) base: u32,
-    pub(crate) spec: *mut c_void,
-    pub(crate) scan: *const c_void,
+    pub(crate) spec: *mut sift_abi::handles::SiftAggSpec,
+    pub(crate) scan: *const sift_abi::handles::SiftAggScan,
     pub(crate) groups: f64,
     pub(crate) input_rows: f64,
-    pub(crate) path: *mut c_void,
+    pub(crate) path: *mut sift_abi::handles::Path,
     pub(crate) scale_out: *mut f64,
     pub(crate) out: &'a0 mut f64,
     pub(crate) err: &'a1 mut SiftErrBuf,
@@ -173,10 +169,10 @@ pub(crate) unsafe fn sift_r3_rs_agg_price_preagg(
             root: root.cast(),
             rel: rel.cast(),
             base,
-            spec,
-            scan,
+            spec: spec.cast(),
+            scan: scan.cast(),
             groups,
-            path,
+            path: path.cast(),
             rows_out: &mut rows,
             scan_rows_out: &mut scan_rows,
             has_derived_out: &mut has_derived,
@@ -301,7 +297,7 @@ pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
                         col_keys.push(col.key());
                         pos
                     };
-                    *am.col_idx.add(j) = idx as i32;
+                    *am.col_idx.add(j) = idx as c_int;
                 }
             }
             if hdr.nmasks > 0 {
@@ -320,7 +316,7 @@ pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
                         mask_leaves.push(m.leaf);
                         pos
                     };
-                    *am.mask_idx.add(k) = idx as i32;
+                    *am.mask_idx.add(k) = idx as c_int;
                 }
             }
             *slab_shared.add(i as usize) = true;
@@ -489,7 +485,7 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
         let len = sift_r3_pg_list_len(list.cast()).max(0) as usize;
         let mut existing_ok: *mut CTwoMvccCacheEntry = ptr::null_mut();
         for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
-            let e_ptr = sift_r3_pg_list_nth(list.cast(), i as i32).cast::<CTwoMvccCacheEntry>();
+            let e_ptr = sift_r3_pg_list_nth(list.cast(), i as c_int).cast::<CTwoMvccCacheEntry>();
             if e_ptr.is_null() {
                 continue;
             }
@@ -565,8 +561,7 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
                     ok,
                 };
                 *cache =
-                    sift_r3_pg_list_append_in(cache_cx, list.cast(), ent_ptr.cast::<c_void>(), err)
-                        .cast();
+                    sift_r3_pg_list_append_in(cache_cx, list.cast(), ent_ptr.cast(), err).cast();
                 if !err_failed(err) && ok {
                     (*list_part).mvcc_cached = true;
                 }
@@ -576,7 +571,7 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
     }
 }
 pub(crate) unsafe fn sift_r3_rs_derived_list_close_mvcc_cache(
-    mvcc_cache: *mut c_void,
+    mvcc_cache: *mut sift_abi::PgList,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -586,7 +581,7 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_close_mvcc_cache(
         let len = sift_r3_pg_list_len(mvcc_cache.cast()).max(0) as usize;
         for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
             let e_ptr =
-                sift_r3_pg_list_nth(mvcc_cache.cast(), i as i32).cast::<CTwoMvccCacheEntry>();
+                sift_r3_pg_list_nth(mvcc_cache.cast(), i as c_int).cast::<CTwoMvccCacheEntry>();
             if e_ptr.is_null() {
                 continue;
             }
@@ -622,7 +617,7 @@ pub unsafe fn sift_r3_rs_preagg_probe_first_granule(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_r3_pg_preagg_probe_first_granule(heap, base, snap, probe_fn, arg, err) };
+    unsafe { sift_r3_pg_preagg_probe_first_granule(heap, base.cast(), snap, probe_fn, arg, err) };
     err_status(err)
 }
 

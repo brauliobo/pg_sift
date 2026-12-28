@@ -214,8 +214,8 @@ pub unsafe extern "C" fn sift_rs_f2b_xs_add(
     unsafe {
         let (dst, src) = (&mut *into, &*x);
         sift_f2b_hook_delta_stats_merge(
-            dst.delta.as_mut_ptr().cast::<c_void>(),
-            src.delta.as_ptr().cast::<c_void>(),
+            dst.delta.as_mut_ptr().cast::<u8>(),
+            src.delta.as_ptr().cast(),
         );
         dst.years += src.years;
         dst.months += src.months;
@@ -250,17 +250,29 @@ pub unsafe extern "C" fn sift_rs_f2b_xs_add(
         }
     }
 }
-fn emit_u64(es: *mut c_void, name: &CStr, val: u64) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_f2b_hook_xs_prop_u64(es, name.as_ptr(), val)) }
+fn emit_u64(
+    es: *mut sift_abi::PgExplainState,
+    name: &CStr,
+    val: u64,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { host_result!(sift_f2b_hook_xs_prop_u64(es.cast(), name.as_ptr(), val)) }
 }
-fn emit_text(es: *mut c_void, name: &CStr, val: *const c_char) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_f2b_hook_xs_prop_text(es, name.as_ptr(), val)) }
+fn emit_text(
+    es: *mut sift_abi::PgExplainState,
+    name: &CStr,
+    val: *const c_char,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { host_result!(sift_f2b_hook_xs_prop_text(es.cast(), name.as_ptr(), val)) }
 }
-fn emit_group(es: *mut c_void, name: &CStr, open: bool) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_f2b_hook_xs_group(es, name.as_ptr(), open)) }
+fn emit_group(
+    es: *mut sift_abi::PgExplainState,
+    name: &CStr,
+    open: bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { host_result!(sift_f2b_hook_xs_group(es.cast(), name.as_ptr(), open)) }
 }
 fn emit_cache_structured(
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
     name: &CStr,
     c: &CSiftXsCache,
 ) -> Result<(), sift_host::SiftError> {

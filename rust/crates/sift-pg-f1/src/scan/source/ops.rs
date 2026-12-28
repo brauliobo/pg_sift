@@ -1,4 +1,5 @@
 use super::*;
+use sift_abi::handles::SiftMetaPageData;
 pub unsafe fn sift_rs_col_check_access(
     heap: *mut sift_abi::HostRel,
     flags: u32,
@@ -204,10 +205,10 @@ pub unsafe fn sift_col_heap_sbs(src: *const crate::abi::src::SiftColSourceC) -> 
 }
 pub unsafe extern "C" fn sift_col_source_meta(
     src: *const crate::abi::src::SiftColSourceC,
-) -> *const c_void {
+) -> *const SiftMetaPageData {
     unsafe {
         let dir: *const u8 = src_field(src, CS_OFF_DIR);
-        dir.add(DIR_OFF_META) as *const c_void
+        dir.add(DIR_OFF_META) as *const _
     }
 }
 pub unsafe fn sift_col_counters(src: *const sift_abi::HostColSource) -> *const SiftColCountersC {
@@ -495,7 +496,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
             (*unit).in_wbuf = mem;
             (*unit).nsu = (*cu).nsu;
             (*unit).except = -1;
-            (*unit).priv_ptr = cu as *mut c_void;
+            (*unit).priv_ptr = (cu as *mut u8).cast();
             Ok(true)
         })();
         sift_r3_mcxt_switch(old);

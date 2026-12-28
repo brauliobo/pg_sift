@@ -65,7 +65,7 @@ impl SegCountState {
     {
         let ur = unsafe { &*unit };
         let seg = if ur.nsu == 0 {
-            unsafe { sift_cpg_f1rd_unit_seg(rd, src, unit) }
+            unsafe { sift_cpg_f1rd_unit_seg(rd, src.cast(), unit) }
         } else {
             ptr::null()
         };
@@ -74,7 +74,7 @@ impl SegCountState {
                 return Ok(false);
             }
             host_out(false, |output, err| unsafe {
-                sift_cpg_f1_sink_offer(self.next, rd, src, unit, output, err)
+                sift_cpg_f1_sink_offer(self.next, rd, src.cast(), unit, output, err)
             })
         };
         if seg.is_null()
@@ -174,7 +174,7 @@ impl RollupState {
         let ok = host_out(false, |output, err| unsafe {
             sift_cpg_f1rd_unit_rollup(SiftCpgF1rdUnitRollupArgs {
                 rd,
-                src,
+                src: src.cast(),
                 u: unit,
                 list: -1,
                 need: &self.need,
@@ -322,7 +322,7 @@ pub(super) fn hist_merge_dist(
     arg: *const c_void,
 ) -> Result<(), SiftError> {
     let mut v = zero_vec();
-    v.data = buf;
+    v.data = buf.cast();
     v.dense = true;
     v.all_valid = true;
     v.r#type = if text {
@@ -380,7 +380,7 @@ pub(super) fn presence_merge_dist(
     buf: *mut c_void,
 ) -> Result<(), SiftError> {
     let mut v = zero_vec();
-    v.data = buf;
+    v.data = buf.cast();
     v.dense = true;
     v.all_valid = true;
     v.r#type = SVEC_I64 as i32;
@@ -425,7 +425,7 @@ pub(super) unsafe fn cube_zone_verdict_cb(arg: *mut c_void, i: c_int) -> c_int {
         let mut ok = false;
         if let Err(e) = sift_pg_base::host_result!(sift_cpg_f1rd_unit_agg(
             x.rd,
-            x.src,
+            x.src.cast(),
             x.unit,
             (*pred).leaf,
             &mut z,
@@ -476,7 +476,7 @@ pub(crate) unsafe fn sift_rs_f1_ktab_begin(
         if cube.is_null() || !has_seg_hist {
             return Ok(());
         }
-        let leaf = sift_rs_f1_cube_seg_leaf(cube);
+        let leaf = sift_rs_f1_cube_seg_leaf(cube.cast_const().cast());
         if leaf < 0 {
             return Ok(());
         }
@@ -507,19 +507,19 @@ pub(crate) unsafe fn sift_rs_f1_ktab_offer(
     unsafe {
         let (k, ur) = (&mut *arg.cast::<KtabState>(), &*unit);
         let seg = if ur.nsu == 0 {
-            sift_cpg_f1rd_unit_seg(rd, src, unit)
+            sift_cpg_f1rd_unit_seg(rd, src.cast(), unit)
         } else {
             ptr::null()
         };
         if seg.is_null() || k.read.contains(&seg) {
-            let done = (&mut *k.cube).offer(rd, src, ur)?;
+            let done = (&mut *k.cube).offer(rd, src.cast(), ur)?;
             *out_done = done;
             return Ok(());
         }
         if !k.answered.contains(&seg) {
             let mut h = zero_hist();
             let sh_ok = host_out(false, |output, err| {
-                sift_cpg_f1rd_seg_hist(rd, src, unit, k.leaf, &mut h, output, err)
+                sift_cpg_f1rd_seg_hist(rd, src.cast(), unit, k.leaf, &mut h, output, err)
             })?;
             let ok = if sh_ok {
                 (&mut *k.cube).fold_seg_hist(&h)?
@@ -530,7 +530,7 @@ pub(crate) unsafe fn sift_rs_f1_ktab_offer(
                 k.answered.push(seg);
             } else {
                 k.read.push(seg);
-                let done = (&mut *k.cube).offer(rd, src, ur)?;
+                let done = (&mut *k.cube).offer(rd, src.cast(), ur)?;
                 *out_done = done;
                 return Ok(());
             }
@@ -558,7 +558,7 @@ pub(crate) unsafe fn sift_rs_f1_dict_count_begin(
         offer_tramp: dummy_offer,
     };
     let mut ok = false;
-    unsafe { sift_cpg_f1_dc_extract(a, scan, cx, &mut bi, &mut ok) }?;
+    unsafe { sift_cpg_f1_dc_extract(a.cast(), scan, cx, &mut bi, &mut ok) }?;
     if !ok || bi.op == SIFT_COL_CMP_CONTAINS as i32 {
         return Ok(());
     }
@@ -596,7 +596,7 @@ pub(crate) unsafe fn sift_rs_f1_dc_offer(
             let (rows, ok) = host_out((0u64, false), |(rows, ok), heb| {
                 sift_cpg_f1rd_seg_count(SiftCpgF1rdSegCountArgs {
                     rd,
-                    src,
+                    src: src.cast(),
                     u: unit,
                     leaf,
                     op,
@@ -665,7 +665,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_tests_keep_except(
         for p in preds {
             if p.kind == SF1P_NULL {
                 let k = host_out(false, |output, err| {
-                    sift_cpg_f1rd_unit_keeps_except(rd, src, unit, p.leaf, output, err)
+                    sift_cpg_f1rd_unit_keeps_except(rd, src.cast(), unit, p.leaf, output, err)
                 })?;
                 if k {
                     keep = true;

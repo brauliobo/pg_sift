@@ -605,7 +605,7 @@ pub(crate) unsafe fn sift_epoch_sink_preagg(
                 p.byte_add(SIFT_PREAGG_SHARE_SLACK_OFF).cast::<u64>(),
                 esr.slack,
             );
-            sr.preagg = p;
+            sr.preagg = p.cast();
         }
         sr.preagg
     }

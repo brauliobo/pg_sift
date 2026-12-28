@@ -15,6 +15,7 @@ use crate::manifest::pg_io::{
 use crate::manifest::{CSiftFsmStats, CSiftPartTailView};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::PartRow;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::inspect::{
     CSecDirEntry, ComputeSpaceF2BlocksArgs, compute_space_f2_blocks, extract_quarantine_info,
@@ -413,26 +414,25 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_f2_parts(row: *mut c_void, rel: *mut sift_abi::HostRel) {
-    unsafe {
-        pg_call_res(rel, || {
-            if sift_f2_pg_rel_is_derived(rel) {
-                let _hg = InspectHorizonGuard::enter(rel)?;
-                let meta = col_meta_read(rel)?;
-                (sift_f2i_pg_derived_parts_try(rel, &meta, row))?;
-            } else {
-                let _ = inspect_partitions_with(rel, true, |e, tail, parts| {
-                    for p in parts {
-                        sift_f2i_pg_emit_part_try(rel, e.part_id, p, row)?;
-                    }
-                    if tail.l0_head != INVALID_BLOCK_NUMBER {
-                        sift_f2i_pg_emit_buffer_try(e.part_id, row)?;
-                    }
-                    Ok(true)
-                })?;
-            }
-            Ok(())
-        });
-    }
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_f2_parts(row: *mut PartRow, rel: *mut sift_abi::HostRel) {
+    pg_call_res(rel, || {
+        if unsafe { sift_f2_pg_rel_is_derived(rel) } {
+            let _hg = InspectHorizonGuard::enter(rel)?;
+            let meta = col_meta_read(rel)?;
+            unsafe { sift_f2i_pg_derived_parts_try(rel, &meta, row.cast()) }?;
+        } else {
+            let _ = inspect_partitions_with(rel, true, |e, tail, parts| {
+                for p in parts {
+                    unsafe { sift_f2i_pg_emit_part_try(rel, e.part_id, p, row.cast()) }?;
+                }
+                if tail.l0_head != INVALID_BLOCK_NUMBER {
+                    unsafe { sift_f2i_pg_emit_buffer_try(e.part_id, row.cast()) }?;
+                }
+                Ok(true)
+            })?;
+        }
+        Ok(())
+    });
 }
 pub use CManifestMaintainResult as CMaintainResult;

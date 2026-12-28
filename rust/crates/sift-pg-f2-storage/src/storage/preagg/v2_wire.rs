@@ -1,10 +1,9 @@
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::abi::base::{SEC_PREAGG, SEC_PREAGG_ROLLUP, sift_f2d_part_section};
 use crate::f2::storage::abi::{OFF_PART_HDR_NGRANULES, SIFT_DERIVED_LEAF_BASE};
-use crate::f2::storage::common::{
-    part_read_section_bytes as sift_part_read_section_bytes,
-    part_section_length as sift_part_section_length, pg_alloc_cur,
-};
+use crate::f2::storage::common::part_read_section_bytes as sift_part_read_section_bytes;
+use crate::f2::storage::common::part_section_length as sift_part_section_length;
+use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::host::{SiftPreaggGranNulls, SiftPreaggSecHdr, SiftPreaggSketchSpec};
 use core::ffi::{c_int, c_void};
@@ -82,7 +81,7 @@ pub struct CPreaggGran {
     pub cells: *mut c_void,
     pub rel: *mut HostRel,
     pub pp: *const CPreaggPart,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub dist: SiftPartBuf,
     pub span: *mut CPreaggSpan,
     pub borrowed: bool,
@@ -131,7 +130,7 @@ pub(crate) unsafe fn sift_r3_part_read_sec_bytes_try(
     unsafe {
         host_try_unit(err, || {
             let sec = sift_part_section(part, tag);
-            sift_part_read_section_bytes(rel, part, sec, off, len, out);
+            sift_part_read_section_bytes(rel, part, sec, off, len, out.cast());
         })
     }
 }

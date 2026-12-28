@@ -490,10 +490,6 @@ SiftStatus sift_pg_f2store_part_section(void **p_0, uint32 w_1, SiftErrBuf *err)
 SiftStatus sift_pg_f2store_part_read_section_bytes(void *p_0, void *p_1, void *p_2, void *p_3, uint64 u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_part_read_section_bytes((Relation) p_0, (const SiftPart *) p_1,
 											   (const SiftSecDirEntry *) p_2, u_0, u_1, p_3));
 }
-SiftStatus sift_pg_f2store_part_read_section(void **p_0, void *p_1, void *p_2, uint64 *u_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		MemoryContext old = p_2 ? MemoryContextSwitchTo((MemoryContext) p_2) : CurrentMemoryContext;
-		(*p_0) = sift_part_read_section((Relation) (*p_0), (const SiftPart *) p_1, (uint16) w_1, u_0), p_2 ? (void) MemoryContextSwitchTo(old) : (void) 0;
-	); }
 SiftStatus sift_pg_f2store_part_granule_dir(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_part_granule_dir((Relation) (*p_0), (const SiftPart *) p_1))); }
 SiftStatus sift_pg_f2store_part_open_desc(void **p_0, void *p_1, uint32 w_1, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(void) ((*p_0) = (void *) sift_part_open_desc((Relation) (*p_0), (const SiftPartDesc *) p_1,
@@ -559,7 +555,6 @@ SiftStatus sift_pg_f2store_granule_tids(void *p_0, void *p_1, void *p_2, void *p
 SiftStatus sift_pg_f2store_granule_strs(void *p_0, void *p_1, void *p_2, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_granule_strs((const SiftGranuleView *) p_0, s_0, (SiftStrCell *) p_1),
 				  sift_granule_tags((const SiftGranuleView *) p_0, s_0, (uint8 *) p_2));
 }
-SiftStatus sift_pg_f2store_pdel_idx_has(void *p_0, uint64 u_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_pdel_idx_has((const SiftPendDelIndex *) p_0, u_0))); }
 SiftStatus sift_pg_f2store_f2_decode_keyp(void **p_0, int32 s_1, int32 s_2, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_f2_decode_keyp((const SiftGranuleView *) (*p_0), s_1, s_2))); }
 SiftStatus sift_pg_f2store_f2_decode_view(void *p_0, void *p_1, void *p_2, void **p_3, int32 s_1, int32 s_2, int32 s_3, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(void) (*(ColView *) (*p_3) = sift_f2_decode_view((const SiftColDef *) p_0, (const SiftGranuleView *) p_1,

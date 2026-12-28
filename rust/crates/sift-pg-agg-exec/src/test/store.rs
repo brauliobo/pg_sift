@@ -405,7 +405,7 @@ pub fn run_store_rows(
                     fetched_arr.unwrap_or(0),
                 ];
                 let out_nulls = [false, false, false, false, fetched_arr.is_none()];
-                srf_put(rsi, &out_vals, &out_nulls, err)?;
+                srf_put(rsi.cast(), &out_vals, &out_nulls, err)?;
             }
         }
         if let Some(cf) = (*src).close {
@@ -447,7 +447,7 @@ fn dispatch_bridge_hook(n0: i32, en: i32, a: &mut SiftTestPgArgs) {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bridge_upper_hook(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     stage: c_int,
     input_rel: *mut c_void,
     output_rel: *mut c_void,
@@ -456,7 +456,7 @@ pub unsafe extern "C" fn sift_rs_bridge_upper_hook(
     let en = BRIDGE_ENABLED.load(Ordering::Relaxed);
     if (en & 7) != 0 {
         let mut a = SiftTestPgArgs {
-            p0: root,
+            p0: root.cast(),
             p1: input_rel,
             p2: output_rel,
             p3: extra,
@@ -468,16 +468,16 @@ pub unsafe extern "C" fn sift_rs_bridge_upper_hook(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bridge_rel_hook(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRel,
     rti: u32,
     rte: *mut c_void,
 ) {
     let en = BRIDGE_ENABLED.load(Ordering::Relaxed);
     if (en & 24) != 0 {
         let mut a = SiftTestPgArgs {
-            p0: root,
-            p1: rel,
+            p0: root.cast(),
+            p1: rel.cast(),
             p2: rte,
             u0: u64::from(rti),
             ..Default::default()
@@ -649,13 +649,13 @@ pub fn run_agg_check(
 }
 fn heap_value(
     row: *mut c_void,
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     att: i32,
     err: *mut SiftErrBuf,
 ) -> TestResult<Option<u64>> {
     let mut a = SiftTestPgArgs {
         p0: row,
-        p1: desc,
+        p1: desc.cast(),
         n0: 8,
         n1: att,
         ..Default::default()
@@ -666,7 +666,7 @@ fn heap_value(
 fn filter_ids(
     input: &crate::shared::plan::expr_lower::CSiftAggInput,
     prog: *const c_void,
-    tcx: *mut c_void,
+    tcx: *mut sift_abi::HostMemCtx,
     table: &SiftTestPgArgs,
     id_att: i32,
     err: *mut SiftErrBuf,
@@ -683,7 +683,7 @@ fn filter_ids(
     let mut vecs = Vec::with_capacity(cols.len());
     for col in cols {
         let mut v = CSiftVec::empty_typed(col.r#type);
-        v.data = pg_palloc_aligned((VEC_LEN + VEC_PAD) * 8, VEC_ALIGN, true, err)?;
+        v.data = pg_palloc_aligned((VEC_LEN + VEC_PAD) * 8, VEC_ALIGN, true, err)?.cast();
         v.valid = pg_palloc_aligned(VEC_WORDS * 8, VEC_ALIGN, true, err)?.cast();
         v.scale = col.scale;
         if col.r#type == SVEC_DATUM {
@@ -698,8 +698,14 @@ fn filter_ids(
         unsafe { core::slice::from_raw_parts(table.p1.cast::<*mut c_void>(), table.u1 as usize) };
     let mut ids = Vec::new();
     for chunk in rows.chunks(VEC_LEN) {
-        let attr =
-            |row, key: i16| heap_value(row, table.p3, input.keys[key as usize - 1].into(), err);
+        let attr = |row, key: i16| {
+            heap_value(
+                row,
+                table.p3.cast(),
+                input.keys[key as usize - 1].into(),
+                err,
+            )
+        };
         for (v, col) in vecs.iter_mut().zip(cols) {
             v.len = chunk.len() as u16;
             let valid = unsafe { core::slice::from_raw_parts_mut(v.valid, VEC_WORDS) };
@@ -766,7 +772,7 @@ fn filter_ids(
         .map_err(fail)?;
         for (r, &row) in chunk.iter().enumerate() {
             if selected[r / 64] & (1 << (r % 64)) != 0 {
-                ids.extend(heap_value(row, table.p3, id_att, err)?);
+                ids.extend(heap_value(row, table.p3.cast(), id_att, err)?);
             }
         }
     }
@@ -819,7 +825,14 @@ pub fn run_agg_filter(
         ..Default::default()
     };
     pg_op(14, &mut la, err)?;
-    let ids = filter_ids(unsafe { &*in_buf.cast() }, prog_buf, tcx, &la, id_att, err)?;
+    let ids = filter_ids(
+        unsafe { &*in_buf.cast() },
+        prog_buf,
+        tcx.cast(),
+        &la,
+        id_att,
+        err,
+    )?;
     pg_op(
         9,
         &mut SiftTestPgArgs {

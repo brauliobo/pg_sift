@@ -43,7 +43,7 @@ unsafe fn morsel_of(c: *mut CSiftParCoord) -> *mut CSiftMorselQueue {
     unsafe { c.byte_add((*c).morsel_off).cast() }
 }
 #[inline]
-pub unsafe fn queue_at(c: *mut CSiftParCoord, w: i32) -> *mut c_void {
+pub unsafe fn queue_at(c: *mut CSiftParCoord, w: i32) -> *mut u8 {
     unsafe { c.byte_add((*c).mq_off + (w as usize) * (*c).mq_size).cast() }
 }
 pub fn cached_wait_event(slot: &AtomicU32, name: &CStr) -> Result<u32, SiftError> {
@@ -83,7 +83,7 @@ fn coord_reset_parts(c: &mut CSiftParCoord) -> Result<(), SiftError> {
         c.total_rows_scanned.store(0, Ordering::Relaxed);
         c.total_groups_out.store(0, Ordering::Relaxed);
         let bar = c.phase_barrier.as_mut_ptr().cast::<c_void>();
-        c_try(|| BarrierInit(bar, 0))?;
+        c_try(|| BarrierInit(bar.cast(), 0))?;
         let no_head = (u64::from(SIFT_RADIX_NO_CHUNK)) << 32;
         for p in 0..(c.n_parts as usize) {
             c.parts[p].head.store(no_head, Ordering::Relaxed);
@@ -98,8 +98,8 @@ fn coord_reset_parts(c: &mut CSiftParCoord) -> Result<(), SiftError> {
     Ok(())
 }
 unsafe fn coord_init(
-    raw: *mut c_void,
-    seg: *mut c_void,
+    raw: *mut u8,
+    seg: *mut u8,
     n_parts: u32,
     max_chunks: u32,
     n_workers: c_int,
@@ -135,7 +135,7 @@ unsafe fn coord_init(
         }
         coord_reset_parts(&mut *(aligned))?;
         let sfs = c.spill_files.as_mut_ptr().cast::<c_void>();
-        c_try(|| SharedFileSetInit(sfs, seg))?;
+        c_try(|| SharedFileSetInit(sfs.cast(), seg.cast()))?;
     }
     Ok(aligned)
 }
@@ -150,14 +150,22 @@ pub unsafe extern "C" fn sift_par_coord_init(
     unsafe {
         pwt_pg_entry(|| {
             let nparts = c_try(|| sift_radix_parts(nw + 1))?;
-            let c = coord_init(raw, seg, nparts, mc, nw, lcap, sift_rs_par_mq_size_for(nw))?;
+            let c = coord_init(
+                raw.cast(),
+                seg.cast(),
+                nparts,
+                mc,
+                nw,
+                lcap,
+                sift_rs_par_mq_size_for(nw),
+            )?;
             let mq = morsel_of(c);
             let np = (*c).n_participants;
             c_try(|| sift_morsel_init(mq.cast(), 1, &raw const tg, np))?;
             let mq_sz = (*c).mq_size;
             for w in 0..nw {
                 let q = queue_at(c, w);
-                c_try(|| shm_mq_set_receiver(shm_mq_create(q, mq_sz), MyProc))?;
+                c_try(|| shm_mq_set_receiver(shm_mq_create(q.cast(), mq_sz), MyProc))?;
             }
             Ok(c)
         })
@@ -179,7 +187,7 @@ pub unsafe extern "C" fn sift_par_coord_init_custom(
                     && (np & (np - 1)) == 0,
                 "invalid custom radix partition count",
             )?;
-            coord_init(raw, seg, np, mc, nw, lcap, 0)
+            coord_init(raw.cast(), seg.cast(), np, mc, nw, lcap, 0)
         })
     }
 }
@@ -188,7 +196,7 @@ pub unsafe extern "C" fn sift_par_coord_reset(c: *mut CSiftParCoord) {
         pwt_pg_entry(|| {
             let one = 1u32;
             let sfs = (*c).spill_files.as_mut_ptr().cast::<c_void>();
-            c_try(|| SharedFileSetDeleteAll(sfs))?;
+            c_try(|| SharedFileSetDeleteAll(sfs.cast()))?;
             (*c).rescan_gen = (*c).rescan_gen.wrapping_add(1);
             coord_reset_parts(&mut *(c))?;
             let mq = morsel_of(c);
@@ -216,7 +224,7 @@ pub unsafe extern "C" fn sift_par_worker_attach_custom(c: *mut CSiftParCoord, se
     unsafe {
         pwt_pg_entry(|| {
             let sfs = (*c).spill_files.as_mut_ptr().cast::<c_void>();
-            c_try(|| SharedFileSetAttach(sfs, seg))
+            c_try(|| SharedFileSetAttach(sfs.cast(), seg.cast()))
         });
     }
 }
@@ -233,10 +241,10 @@ pub unsafe extern "C" fn sift_par_worker_attach(
             )?;
             let mq = queue_at(c, wn);
             let sfs = (*c).spill_files.as_mut_ptr().cast::<c_void>();
-            c_try(|| SharedFileSetAttach(sfs, seg))?;
+            c_try(|| SharedFileSetAttach(sfs.cast(), seg.cast()))?;
             c_try(|| {
-                shm_mq_set_sender(mq, MyProc);
-                shm_mq_attach(mq, seg, ptr::null_mut())
+                shm_mq_set_sender(mq.cast(), MyProc);
+                shm_mq_attach(mq.cast(), seg.cast(), ptr::null_mut()).cast()
             })
         })
     }
@@ -247,19 +255,20 @@ pub unsafe extern "C" fn sift_par_leader_queues(
     pcxt: *mut c_void,
 ) -> *mut *mut c_void {
     unsafe {
-        pwt_pg_entry(|| {
+        (pwt_pg_entry(|| {
             let mut info = [0u64; 4];
             fast_workers(opaque(pcxt), opaque(info.as_mut_ptr()));
             let launched = info[1] as i32;
-            let h = palloc(size_of::<*mut c_void>() * (launched.max(1) as usize))?
-                .cast::<*mut c_void>();
+            let h = palloc(size_of::<*mut u8>() * (launched.max(1) as usize))?.cast::<*mut u8>();
             for w in 0..launched {
                 let q = queue_at(c, w);
-                let bgwh: *mut c_void = u64_p(fast_worker(opaque(pcxt), w as u64));
-                *h.add(w as usize) = c_try(|| shm_mq_attach(q, seg, bgwh))?;
+                let bgwh: *mut u8 = u64_p(fast_worker(opaque(pcxt), w as u64));
+                *h.add(w as usize) =
+                    c_try(|| shm_mq_attach(q.cast(), seg.cast(), bgwh.cast()).cast())?;
             }
             Ok(h)
-        })
+        }))
+        .cast()
     }
 }
 pub unsafe fn sift_par_next_morsel(c: *mut CSiftParCoord, first: *mut u32, n: *mut u32) -> bool {
@@ -278,7 +287,7 @@ pub unsafe fn sift_radix_join(c: *mut CSiftParCoord) -> c_int {
     unsafe {
         pwt_pg_entry(|| {
             let bar = (*c).phase_barrier.as_mut_ptr().cast::<c_void>();
-            c_try(|| BarrierAttach(bar))
+            c_try(|| BarrierAttach(bar.cast()))
         })
     }
 }
@@ -288,7 +297,7 @@ pub unsafe fn sift_radix_scan_done(c: *mut CSiftParCoord) {
             let ev = cached_wait_event(&RADIX_BARRIER_EV, c"SiftRadixBarrier")?;
             let bar = (*c).phase_barrier.as_mut_ptr().cast::<c_void>();
             c_try(|| {
-                let _ = BarrierArriveAndWait(bar, ev);
+                let _ = BarrierArriveAndWait(bar.cast(), ev);
             })
         });
     }
@@ -298,7 +307,7 @@ pub unsafe fn sift_radix_leave(c: *mut CSiftParCoord) {
         pwt_pg_entry(|| {
             let bar = (*c).phase_barrier.as_mut_ptr().cast::<c_void>();
             c_try(|| {
-                let _ = BarrierDetach(bar);
+                let _ = BarrierDetach(bar.cast());
             })
         });
     }

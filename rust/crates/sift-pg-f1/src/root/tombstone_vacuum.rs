@@ -16,8 +16,7 @@ use crate::track::{INVALID_OID, SIFT_TOMB_UPDATE, SiftTombC, tid_to_key};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
-use sift_maint::tomb::SIFT_TOMB_CAP;
-use sift_maint::tomb::{SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
+use sift_maint::tomb::{SIFT_TOMB_CAP, SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
 use sift_pg_base::pg_leaf;
 pub(super) struct VacDropCtx {
     pub frozen: u32,
@@ -25,26 +24,27 @@ pub(super) struct VacDropCtx {
     pub settle: *mut c_void,
     pub changed: u64,
 }
-pub(super) unsafe fn drop_keep_cb_rs(rs_ctx: *mut c_void, t: *mut c_void, removed: bool) -> bool {
-    unsafe {
-        let d = &mut *(rs_ctx.cast::<VacDropCtx>());
-        drop_keep_entry_impl(t.cast(), d.frozen, d.aged, removed, &mut d.changed)
-    }
+pub(super) unsafe fn drop_keep_cb_rs(
+    rs_ctx: *mut VacDropCtx,
+    t: *mut c_void,
+    removed: bool,
+) -> bool {
+    let d = unsafe { &mut *(rs_ctx.cast::<VacDropCtx>()) };
+    unsafe { drop_keep_entry_impl(t.cast(), d.frozen, d.aged, removed, &mut d.changed) }
 }
 pub(super) unsafe fn drop_dv_cb_rs(
-    rs_ctx: *mut c_void,
+    rs_ctx: *mut VacDropCtx,
     slots: *mut c_void,
     n: u32,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let d = &mut *(rs_ctx.cast::<VacDropCtx>());
-        let r = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 2, p0: d.settle, p1: slots, u32s_0: n)
-            .try_run()?;
-        if r.b0 {
-            d.changed += 1;
-        }
-        Ok(!r.b0)
+    let d = unsafe { &mut *(rs_ctx.cast::<VacDropCtx>()) };
+    let r = unsafe {
+        pg_leaf!(RootCache; i32s_0: 8, i32s_2: 2, p0: d.settle, p1: slots, u32s_0: n).try_run()?
+    };
+    if r.b0 {
+        d.changed += 1;
     }
+    Ok(!r.b0)
 }
 unsafe fn journal_horizon_rs(
     index: *mut sift_abi::HostRel,
@@ -60,7 +60,8 @@ unsafe fn journal_horizon_rs(
         }
         let meta = rel_meta_info(index)?;
         let r_uc = pg_leaf!(RootCache; i32s_0: 5, u32s_0: meta.oid).try_run()?;
-        let (users, children) = (r_uc.p1, r_uc.p2);
+        let users = r_uc.p1;
+        let children = r_uc.p2;
         if users.is_null() {
             list_free(children.cast());
             return Ok(fb);
@@ -79,7 +80,8 @@ unsafe fn journal_horizon_rs(
             list_free(users.cast());
             return Ok(fb);
         }
-        let (mut min_xmin, mut found) = (0u32, false);
+        let mut min_xmin = 0u32;
+        let mut found = false;
         let nu = list_len(users.cast());
         let mut ok_all = true;
         for i in 0..nu {
@@ -89,14 +91,16 @@ unsafe fn journal_horizon_rs(
                 list_free(users.cast());
                 return Err(e);
             }
-            let (u, mut ok) = (r_op.p0, true);
+            let u = r_op.p0;
+            let mut ok = true;
             let u_res = (|| -> Result<(), SiftError> {
                 let r_sp = pg_leaf!(RootCache; i32s_0: 6, p0: u, i32s_2: 0).try_run()?;
                 if !r_sp.b0 {
                     ok = false;
                     return Ok(());
                 }
-                let (nscopes, kind) = (r_sp.i32s_3, r_sp.i32s_5);
+                let nscopes = r_sp.i32s_3;
+                let kind = r_sp.i32s_5;
                 if kind == 0 || kind == 2 {
                     let count = if kind == 0 { 1 } else { nscopes };
                     for s in 0..count {
@@ -129,7 +133,7 @@ unsafe fn journal_horizon_rs(
                             &mut found,
                         );
                     }
-                    crate::execution_kernels::sift_dir_free(dir);
+                    crate::execution_kernels::sift_dir_free(dir.cast());
                 }
                 Ok(())
             })();
@@ -162,7 +166,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
     log: *mut c_void,
     cb: *const c_void,
     cb_state: *mut c_void,
-    stats: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
 ) -> Result<(), SiftError> {
     unsafe {
         let frozen = xid_op(4)?;
@@ -348,33 +352,30 @@ unsafe fn find_replaced_rs(
     fetch: *mut c_void,
     blk: u32,
     off: u16,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     new_blk: u32,
     new_off: u16,
     cur_xid: u32,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let mut r_ft = pg_leaf!(RootPage; i32s_0: 9, p0: fetch, p2: slot, u32s_0: blk, u32s_1: u32::from(off), b2: true);
-        loop {
-            r_ft.try_call()?;
-            if !r_ft.b0 {
-                return Ok(false);
-            }
-            let mut r_hd = pg_leaf!(RootPage; i32s_0: 11, p0: slot);
-            r_hd.try_call()?;
-            if r_hd.u32s_0 == new_blk && r_hd.u32s_1 == u32::from(new_off) && r_hd.u32s_2 == cur_xid
-            {
-                return Ok(true);
-            }
-            if !r_ft.b1 {
-                return Ok(false);
-            }
+    let mut r_ft = pg_leaf!(RootPage; i32s_0: 9, p0: fetch, p2: slot, u32s_0: blk, u32s_1: u32::from(off), b2: true);
+    loop {
+        unsafe { r_ft.try_call()? };
+        if !r_ft.b0 {
+            return Ok(false);
+        }
+        let mut r_hd = pg_leaf!(RootPage; i32s_0: 11, p0: slot);
+        unsafe { r_hd.try_call()? };
+        if r_hd.u32s_0 == new_blk && r_hd.u32s_1 == u32::from(new_off) && r_hd.u32s_2 == cur_xid {
+            return Ok(true);
+        }
+        if !r_ft.b1 {
+            return Ok(false);
         }
     }
 }
 struct TombReplacedRsArgs {
     index: *mut sift_abi::HostRel,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     hatt: i16,
     coll: u32,
     eq_finfo: *mut c_void,
@@ -396,29 +397,28 @@ unsafe fn tomb_replaced_rs(
         succ,
     }: TombReplacedRsArgs,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let r_ga = pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(hatt)).try_run()?;
-        if r_ga.b0 {
-            return Ok(false);
-        }
-        let r_eq =
-        pg_leaf!(RootPage; i32s_0: 1, p0: eq_finfo, u32s_0: coll, u64s_0: r_ga.u64s_0, u64s_1: key, b1: true).try_run()?
-    ;
-        if !r_eq.b0 {
-            return Ok(false);
-        }
-        let ent = SiftTombC {
-            key: tid_to_key(eblk, eoff),
-            xid: xid_op(1)?,
-            cid: stmt_cid_impl()?,
-            succ,
-            kind: SIFT_TOMB_UPDATE,
-            flags: 0,
-            seq: 0,
-        };
-        tomb_hold_impl(index, &ent)?;
-        Ok(true)
+    let r_ga =
+        unsafe { pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(hatt)).try_run()? };
+    if r_ga.b0 {
+        return Ok(false);
     }
+    let r_eq = unsafe {
+        pg_leaf!(RootPage; i32s_0: 1, p0: eq_finfo, u32s_0: coll, u64s_0: r_ga.u64s_0, u64s_1: key, b1: true).try_run()?
+    };
+    if !r_eq.b0 {
+        return Ok(false);
+    }
+    let ent = SiftTombC {
+        key: tid_to_key(eblk, eoff),
+        xid: xid_op(1)?,
+        cid: stmt_cid_impl()?,
+        succ,
+        kind: SIFT_TOMB_UPDATE,
+        flags: 0,
+        seq: 0,
+    };
+    tomb_hold_impl(index, &ent)?;
+    Ok(true)
 }
 pub(crate) struct SupProbeRsArgs {
     pub(crate) index: *mut sift_abi::HostRel,
@@ -449,17 +449,22 @@ pub(crate) unsafe fn sup_probe_rs(
     unsafe {
         let key = (*values.add((attno - 1) as usize)) as u64;
         let r_att = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: heap).try_run()?;
-        let (typid, coll) = (r_att.u32s_0, r_att.u32s_1);
+        let typid = r_att.u32s_0;
+        let coll = r_att.u32s_1;
         let r_tc = pg_leaf!(RootPage; i32s_0: 2, u32s_0: typid).try_run()?;
-        let (eq_finfo, eq_fn_oid) = (r_tc.p0, r_tc.u32s_1);
-        let (mut snap, mut reg_snap) = (ptr::null_mut(), false);
+        let eq_finfo = r_tc.p0;
+        let eq_fn_oid = r_tc.u32s_1;
+        let mut snap = ptr::null_mut();
+        let mut reg_snap = false;
         if !(uoid != INVALID_OID && is_heap_am) {
             let cid = stmt_cid_impl()?;
             let r_sn = pg_leaf!(RootPage; i32s_0: 3, u32s_0: cid, b0: true).try_run()?;
             snap = r_sn.p1;
             reg_snap = true;
         }
-        let (mut found, mut old_blk, mut old_off) = (false, 0u32, 0u16);
+        let mut found = false;
+        let mut old_blk = 0u32;
+        let mut old_off = 0u16;
         let res = (|| -> Result<(), SiftError> {
             if uoid != INVALID_OID {
                 let (uidx, _, coll0, eq) = super::rowkey_checks::open_unique_index(uoid)?;
@@ -481,7 +486,13 @@ pub(crate) unsafe fn sup_probe_rs(
                         }
                         let hit = if snap.is_null() {
                             find_replaced_rs(
-                                heapfetch, eblk, eoff, slot, new_blk, new_off, cur_xid,
+                                heapfetch,
+                                eblk,
+                                eoff,
+                                slot.cast(),
+                                new_blk,
+                                new_off,
+                                cur_xid,
                             )?
                         } else {
                             let mut r_fh =
@@ -492,7 +503,7 @@ pub(crate) unsafe fn sup_probe_rs(
                         if hit
                             && tomb_replaced_rs(TombReplacedRsArgs {
                                 index,
-                                slot,
+                                slot: slot.cast(),
                                 hatt,
                                 coll,
                                 eq_finfo,
@@ -559,7 +570,7 @@ pub(crate) unsafe fn sup_probe_rs(
                             if r_ft.b0
                                 && tomb_replaced_rs(TombReplacedRsArgs {
                                     index,
-                                    slot,
+                                    slot: slot.cast(),
                                     hatt,
                                     coll,
                                     eq_finfo,

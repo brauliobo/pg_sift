@@ -1,7 +1,6 @@
 #![cfg(feature = "host-pg")]
 use super::u2p;
 use crate::plan::host::{inspect, pg};
-use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 use std::ffi::CString;
@@ -61,7 +60,7 @@ pub fn check_stack() -> Result<(), SiftError> {
 }
 pub fn lookup_operator(
     value0: u64,
-    value1: *mut c_void,
+    value1: *mut sift_abi::PgNode,
     value2: u64,
     value3: u64,
 ) -> Result<u64, SiftError> {
@@ -80,7 +79,7 @@ pub fn operator_info(value0: u64) -> Result<[u64; 4], SiftError> {
     }
     Ok(out)
 }
-pub fn lookup_function(value0: *mut c_void, value1: u64) -> Result<u64, SiftError> {
+pub fn lookup_function(value0: *mut sift_abi::PgNode, value1: u64) -> Result<u64, SiftError> {
     Ok(pg::lookup_function(value1, value0)?)
 }
 pub fn call_unary(value1: u64, value2: u64, value3: u64) -> Result<u64, SiftError> {
@@ -193,7 +192,10 @@ pub fn packed_bytes(value0: u64) -> Result<(u64, u64), SiftError> {
     let a = pg::packed_bytes(value0)?;
     Ok(((a.data) as usize as u64, a.len))
 }
-pub fn implied(value0: *mut c_void, value1: *mut c_void) -> Result<u64, SiftError> {
+pub fn implied(
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     Ok(pg::ast_implied(value0, value1, 0)?)
 }
 pub fn relation_name(value0: u64) -> Result<(u64, u64), SiftError> {
@@ -214,82 +216,94 @@ pub fn pg_try_cat_operator_info(value0: u64) -> Result<(u64, u64), SiftError> {
     out[3] = 0;
     Ok((out[0], out[1]))
 }
-pub fn planner_rte(value0: u64, value1: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(pg::planner_rte(value1, value0)?)
+pub fn planner_rte(
+    value0: u64,
+    value1: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(pg::planner_rte(value1.cast(), value0)?.cast())
 }
 pub fn attribute_layout(value0: u64, value1: u64) -> Result<(u64, u64, u64), SiftError> {
     let a = pg::attribute_layout(value0, value1 as i64)?;
     Ok((a.ty, a.typmod as u64, a.collation))
 }
-pub fn actual_clauses(value0: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn actual_clauses(value0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::ast_actual_clauses(value0, 0)?)
 }
-pub fn nulls_equal(value0: *mut c_void) -> Result<u64, SiftError> {
+pub fn nulls_equal(value0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(pg::nulls_equal(value0)?)
 }
-pub fn base_rel(value0: *mut c_void, value1: u64) -> Result<*mut c_void, SiftError> {
+pub fn base_rel(
+    value0: *mut sift_abi::PgNode,
+    value1: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::base_rel(value0, value1 as i64)?)
 }
 pub fn clamp_rows(value0: u64) -> Result<u64, SiftError> {
     Ok(pg::clamp_rows(f64::from_bits(value0))?.to_bits())
 }
-pub fn compare_total(value0: *mut c_void, value1: *mut c_void) -> Result<u64, SiftError> {
+pub fn compare_total(
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
     Ok(pg::compare_total(value0, value1)? as u64)
 }
 pub fn sort_path(
-    value0: *mut c_void,
-    value1: *mut c_void,
-    value2: *mut c_void,
-    value3: *mut c_void,
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+    value2: *mut sift_abi::PgNode,
+    value3: *mut sift_abi::PgNode,
     value4: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let (root, rel, path, arg) = (value0, value1, value2, value3);
     Ok(pg::sort_path(root, rel, path, arg, f64::from_bits(value4))?)
 }
 pub fn grouping_path(
-    value0: *mut c_void,
-    value1: *mut c_void,
-    value2: *mut c_void,
-    value3: *mut c_void,
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+    value2: *mut sift_abi::PgNode,
+    value3: *mut sift_abi::PgNode,
     value4: u64,
-    value5: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    value5: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::grouping_path(
         value0, value1, value2, value3, value4, value5,
     )?)
 }
 pub fn project_path(
-    value0: *mut c_void,
+    value0: *mut sift_abi::PgNode,
     value1: u64,
-    value2: *mut c_void,
-    value3: *mut c_void,
+    value2: *mut sift_abi::PgNode,
+    value3: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
     let (root, rel, path, arg) = (value0, u2p(value1), value2, value3);
     Ok((pg::project_path(root, rel, path, arg)?) as usize as u64)
 }
-pub fn pathkeys_contained(value0: u64, value1: *mut c_void) -> Result<u64, SiftError> {
+pub fn pathkeys_contained(value0: u64, value1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(pg::pathkeys_contained(u2p(value0), value1)?)
 }
-pub fn group_hashable(value0: *mut c_void) -> Result<u64, SiftError> {
+pub fn group_hashable(value0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(pg::group_hashable(value0)?)
 }
-pub fn copy_target(value0: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn copy_target(value0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::copy_target(value0)?)
 }
-pub fn cost_target(value0: *mut c_void, value1: *mut c_void) -> Result<(), SiftError> {
+pub fn cost_target(
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
     pg::cost_target(value0, value1)?;
     Ok(())
 }
 pub fn aggregate_path(
-    value0: *mut c_void,
-    value1: *mut c_void,
-    value2: *mut c_void,
-    value3: *mut c_void,
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+    value2: *mut sift_abi::PgNode,
+    value3: *mut sift_abi::PgNode,
     value4: u64,
-    value5: *mut c_void,
-    value6: *mut c_void,
+    value5: *mut sift_abi::PgNode,
+    value6: *mut sift_abi::PgNode,
     value7: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::aggregate_path(
         value0,
         value1,
@@ -301,27 +315,30 @@ pub fn aggregate_path(
         f64::from_bits(value7),
     )?)
 }
-pub fn cheapest(value0: *mut c_void) -> Result<(), SiftError> {
+pub fn cheapest(value0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     pg::cheapest(value0)?;
     Ok(())
 }
 pub fn explain_text(
-    value1: *mut c_void,
-    value2: *mut c_void,
-    value3: *mut c_void,
+    value1: *mut sift_abi::PgNode,
+    value2: *mut sift_abi::PgNode,
+    value3: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     pg::explain_text(value3, value1, value2)?;
     Ok(())
 }
 pub fn explain_integer(
-    value1: *mut c_void,
+    value1: *mut sift_abi::PgNode,
     value2: u64,
-    value3: *mut c_void,
+    value3: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     pg::explain_integer(value3, value1, value2 as i64)?;
     Ok(())
 }
-pub fn add_path(value0: *mut c_void, value1: *mut c_void) -> Result<(), SiftError> {
+pub fn add_path(
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
     pg::add_path(value0, value1)?;
     Ok(())
 }
@@ -360,8 +377,8 @@ pub fn constraint_info(
     out[0..3].copy_from_slice(&[a.ok, a.family, a.collation]);
     Ok((out[0], out[1], out[2]))
 }
-pub fn hash_limit(value0: u64, value1: u64) -> Result<*mut c_void, SiftError> {
-    let mut out = ptr::null_mut::<c_void>();
+pub fn hash_limit(value0: u64, value1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let mut out = ptr::null_mut::<sift_abi::PgNode>();
     let a = pg::hash_limit()?;
     let lim_kb = a / 1024;
     let msg = format!(
@@ -370,26 +387,30 @@ pub fn hash_limit(value0: u64, value1: u64) -> Result<*mut c_void, SiftError> {
         f64::from_bits(value1)
     );
     if let Ok(cs) = CString::new(msg) {
-        out = pg::duplicate(cs.as_ptr().cast_mut().cast())?;
+        out = pg::duplicate(cs.as_ptr().cast_mut().cast())?.cast();
     }
-    Ok(out)
+    Ok(out.cast())
 }
 pub fn adjust_appendrel(
-    value0: *mut c_void,
-    value1: *mut c_void,
-    value2: *mut c_void,
-    value3: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+    value2: *mut sift_abi::PgNode,
+    value3: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::ast_adjust_appendrel(value1, value0, value2, value3)?)
 }
 pub fn range_empty(value1: u64) -> Result<u64, SiftError> {
     Ok(pg::range_empty(value1)?)
 }
-pub fn compare_range(value1: *mut c_void, value2: u64, value3: u64) -> Result<u64, SiftError> {
+pub fn compare_range(
+    value1: *mut sift_abi::PgNode,
+    value2: u64,
+    value3: u64,
+) -> Result<u64, SiftError> {
     Ok(pg::compare_range(value1, value2, value3)? as u64)
 }
 pub fn make_range(
-    value0: *mut c_void,
+    value0: *mut sift_abi::PgNode,
     value1: u64,
     value2: u64,
     value3: u64,
@@ -408,13 +429,13 @@ pub fn datum_hash(value0: u64, value1: u64, value2: u64) -> Result<u64, SiftErro
     )?)
 }
 pub fn construct_array(
-    value0: *mut c_void,
-    value1: *mut c_void,
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
     value2: u64,
     value3: u64,
     value4: u64,
     value5: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::construct_array(
         value0,
         value1,
@@ -424,7 +445,10 @@ pub fn construct_array(
         value4 as i64,
     )?)
 }
-pub fn text_with_len(value1: *mut c_void, value2: u64) -> Result<*mut c_void, SiftError> {
+pub fn text_with_len(
+    value1: *mut sift_abi::PgNode,
+    value2: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::text_with_len(value1, value2 as i64)?)
 }
 pub fn image_hash(value1: u64, value2: u64, value3: u64) -> Result<u64, SiftError> {
@@ -443,12 +467,12 @@ pub fn image_equal(value1: u64, value2: u64, value3: u64, value4: u64) -> Result
     )?)
 }
 pub fn pg_try_cat_construct_array(
-    value0: *mut c_void,
+    value0: *mut sift_abi::PgNode,
     value2: u64,
     value3: u64,
     value4: u64,
     value5: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::construct_array(
         value0,
         ptr::null_mut(),
@@ -459,37 +483,37 @@ pub fn pg_try_cat_construct_array(
     )?)
 }
 pub fn sort_pathkeys(
-    value0: *mut c_void,
-    value1: *mut c_void,
-    value2: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+    value2: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::sort_pathkeys(value0, value1, value2)?)
 }
-pub fn copy_custom(value0: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn copy_custom(value0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::copy_custom(value0)?)
 }
 pub fn disabled_sort_cost() -> Result<u64, SiftError> {
     Ok(pg::disabled_sort_cost()?.to_bits())
 }
-pub fn sort_operator(value0: *mut c_void, value1: u64) -> Result<u64, SiftError> {
+pub fn sort_operator(value0: *mut sift_abi::PgNode, value1: u64) -> Result<u64, SiftError> {
     Ok(pg::sort_operator(value0, value1)?)
 }
 pub fn adjust_disabled(
-    value0: *mut c_void,
-    value1: *mut c_void,
-    value2: *mut c_void,
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+    value2: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     pg::adjust_disabled(value0, value1, value2)?;
     Ok(())
 }
 pub fn subquery_path(
-    value0: *mut c_void,
-    value1: *mut c_void,
-    value2: *mut c_void,
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+    value2: *mut sift_abi::PgNode,
     value3: u64,
-    value4: *mut c_void,
-    value5: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    value4: *mut sift_abi::PgNode,
+    value5: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let (root, rel, path) = (value0, value1, value2);
     Ok(pg::subquery_path(
         root,
@@ -500,13 +524,18 @@ pub fn subquery_path(
         value5,
     )?)
 }
-pub fn upper_rel(value0: *mut c_void, value1: u64) -> Result<*mut c_void, SiftError> {
+pub fn upper_rel(
+    value0: *mut sift_abi::PgNode,
+    value1: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::upper_rel(value0, value1, ptr::null_mut())?)
 }
-pub fn format_string(value1: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn format_string(value1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::format_string(c"%s() OVER is not an aggregate: only aggregates over the whole set are computed with the top-N".as_ptr().cast_mut().cast(),value1)?)
 }
-pub fn pg_try_cat_format_string(value1: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn pg_try_cat_format_string(
+    value1: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let msg = {
         c"%s OVER () is not an aggregate the scan computes over its arguments and filter"
             .as_ptr()
@@ -515,34 +544,43 @@ pub fn pg_try_cat_format_string(value1: *mut c_void) -> Result<*mut c_void, Sift
     };
     Ok(pg::format_string(msg, value1)?)
 }
-pub fn outer_nulling(value0: *mut c_void, value1: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn outer_nulling(
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::outer_nulling(value0, value1)?)
 }
-pub fn placeholder_eval(value0: u64, value1: u64) -> Result<*mut c_void, SiftError> {
+pub fn placeholder_eval(value0: u64, value1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::placeholder_eval(u2p(value0), u2p(value1))?)
 }
 pub fn add_nulling(
-    value0: *mut c_void,
-    value1: *mut c_void,
-    value2: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+    value2: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::ast_add_nulling(value0, value1, value2)?)
 }
-pub fn equivalent_members(value0: *mut c_void, value1: u64) -> Result<*mut c_void, SiftError> {
+pub fn equivalent_members(
+    value0: *mut sift_abi::PgNode,
+    value1: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::equivalent_members(value0, value1 as i64)?)
 }
-pub fn pathkeys_prefix(value0: *mut c_void, value1: *mut c_void) -> Result<(u64, u64), SiftError> {
+pub fn pathkeys_prefix(
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+) -> Result<(u64, u64), SiftError> {
     let a = pg::pathkeys_prefix(value0, value1)?;
     Ok((a.contained, a.prefix as u64))
 }
 pub fn incremental_sort(
-    value0: *mut c_void,
-    value1: *mut c_void,
-    value2: *mut c_void,
-    value3: *mut c_void,
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+    value2: *mut sift_abi::PgNode,
+    value3: *mut sift_abi::PgNode,
     value4: u64,
     value5: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let (root, rel, path, arg) = (value0, value1, value2, value3);
     Ok(pg::incremental_sort(
         root,
@@ -554,7 +592,7 @@ pub fn incremental_sort(
     )?)
 }
 pub fn sort_cost(
-    value0: *mut c_void,
+    value0: *mut sift_abi::PgNode,
     value1: u64,
     value2: u64,
     value3: u64,
@@ -581,33 +619,39 @@ pub fn equality_operator(value0: u64) -> Result<(u64, u64), SiftError> {
     Ok((a.eq, a.reverse))
 }
 pub fn estimate_groups(
-    value0: *mut c_void,
-    value1: *mut c_void,
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
     value2: u64,
 ) -> Result<u64, SiftError> {
     Ok(pg::estimate_groups(value0, value1, f64::from_bits(value2))?.to_bits())
 }
-pub fn qual_cost(value0: *mut c_void, value1: *mut c_void) -> Result<(u64, u64), SiftError> {
+pub fn qual_cost(
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+) -> Result<(u64, u64), SiftError> {
     let a = pg::qual_cost(value0, value1, 0)?;
     Ok((a.startup.to_bits(), a.per_tuple.to_bits()))
 }
-pub fn disabled(value0: *mut c_void) -> Result<u64, SiftError> {
+pub fn disabled(value0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(inspect::disabled(value0))
 }
-pub fn index_open(value1: u64) -> Result<*mut c_void, SiftError> {
+pub fn index_open(value1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::index_open(value1, 1)?)
 }
-pub fn index_close(value1: *mut c_void) -> Result<(), SiftError> {
+pub fn index_close(value1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     pg::index_close(value1, 0)?;
     Ok(())
 }
-pub fn join_rel(value0: *mut c_void, value1: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn join_rel(
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::join_rel(value0, value1)?)
 }
 pub fn explain_list(
-    value1: *mut c_void,
-    value2: *mut c_void,
-    value3: *mut c_void,
+    value1: *mut sift_abi::PgNode,
+    value2: *mut sift_abi::PgNode,
+    value3: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     pg::explain_list(value3, value1, value2)?;
     Ok(())

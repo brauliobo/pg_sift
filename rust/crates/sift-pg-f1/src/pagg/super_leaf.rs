@@ -6,7 +6,6 @@ use crate::pagg::types::{
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::host_helpers::si_append;
-use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::varint::put_varint;
 pub unsafe fn sift_cpagg_super_leaf(
@@ -79,7 +78,7 @@ pub unsafe fn sift_cpagg_super_cube(
     blob: &[*const u8],
     len: &[u32],
     n: u32,
-    out: *mut c_void,
+    out: *mut sift_abi::handles::StringInfoData,
 ) -> bool {
     unsafe {
         if s.is_null() || blob.is_empty() || len.is_empty() || out.is_null() || n == 0 {
@@ -255,7 +254,7 @@ pub unsafe fn sift_cpagg_super_cube(
             for b in &kept_bodies {
                 encoded.extend_from_slice(b);
             }
-            let _ = si_append(out, &encoded);
+            let _ = si_append(out.cast(), &encoded);
         }
         true
     }

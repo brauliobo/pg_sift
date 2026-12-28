@@ -1,5 +1,4 @@
-use super::scan::F1ScanOp;
-use super::scan::{CF1IndexDelItem, CF1ScanIo, PgF1ScanHost, call_io};
+use super::scan::{CF1IndexDelItem, CF1ScanIo, F1ScanOp, PgF1ScanHost, call_io};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -8,20 +7,20 @@ use sift_table_f1::scan_engine::{
     run_index_delete_tuples,
 };
 pub(crate) unsafe fn sift_rs_f1_scan_analyze_blk(
-    rs: *mut c_void,
-    scan: *mut c_void,
+    rs: *mut F1ScanEngine,
+    scan: *mut sift_abi::HostIndexScan,
 ) -> Result<(), SiftError> {
     let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
     let mut host = PgF1ScanHost {
-        scan,
+        scan: scan.cast(),
         slot: ptr::null_mut(),
         extra: ptr::null_mut(),
     };
     eng.analyze_next_block(&mut host)
 }
 pub(crate) unsafe fn sift_rs_f1_scan_analyze_tup(
-    rs: *mut c_void,
-    scan: *mut c_void,
+    rs: *mut F1ScanEngine,
+    scan: *mut sift_abi::HostIndexScan,
     slot: *mut sift_abi::HostSlot,
     liverows: *mut f64,
     deadrows: *mut f64,
@@ -34,7 +33,7 @@ pub(crate) unsafe fn sift_rs_f1_scan_analyze_tup(
             &mut *deadrows,
         );
         let mut host = PgF1ScanHost {
-            scan,
+            scan: scan.cast(),
             slot,
             extra: ptr::null_mut(),
         };

@@ -725,7 +725,7 @@ pub(crate) unsafe fn sift_uniq_slab_forget(locator: *const CRelFileLocator) {
 pub struct SiftR3UniqSlabPruneArgs<'a0> {
     pub index: *mut HostRel,
     pub heap: *mut HostRel,
-    pub plan: *const c_void,
+    pub plan: *const sift_abi::handles::Plan,
     pub lo: *const u8,
     pub hi: *const u8,
     pub fp64: u64,
@@ -750,19 +750,22 @@ pub unsafe fn sift_r3_uniq_slab_prune(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        if plan_tails(plan).is_null() {
-            let rc = sift_r3_uniq_plan_hydrated_get_try(index, cx, &mut plan, &mut eb);
+        if plan_tails(plan.cast()).is_null() {
+            let mut plan_v = plan.cast();
+            let rc = sift_r3_uniq_plan_hydrated_get_try(index, cx, &mut plan_v, &mut eb);
             sift_pg_base::pg::error::check_status(rc, &eb)?;
+            plan = plan_v.cast();
         }
-        let npart = plan_npartitions(plan);
+        let npart = plan_npartitions(plan.cast());
         let first = sift_r3_uniq_first_reaching(plan, lo);
         let mut pruned: *mut c_void = ptr::null_mut();
         for i in first..npart {
-            let pe = plan_partitions(plan).add((i as usize) * SIZEOF_PARTITION_ENTRY);
+            let pe = plan_partitions(plan.cast()).add((i as usize) * SIZEOF_PARTITION_ENTRY);
             if !sift_r3_uniq_manifest_overlaps(pe_key_lo(pe), pe_key_hi(pe), ptr::null(), hi) {
                 break;
             }
-            let l0_head = tv_l0_head(plan_tails(plan).add((i as usize) * SIZEOF_PART_TAIL_VIEW));
+            let l0_head =
+                tv_l0_head(plan_tails(plan.cast()).add((i as usize) * SIZEOF_PART_TAIL_VIEW));
             if l0_head == INVALID_BLOCK_NUMBER {
                 continue;
             }
@@ -782,7 +785,7 @@ pub unsafe fn sift_r3_uniq_slab_prune(
                         SIZEOF_PLAN_SNAPSHOT,
                         false,
                     )?
-                    .cast::<c_void>(),
+                    .cast::<u8>(),
                     crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(
                         cx,
                         (npart.max(1) as usize) * SIZEOF_PARTITION_ENTRY,
@@ -796,18 +799,18 @@ pub unsafe fn sift_r3_uniq_slab_prune(
                 );
                 ptr::copy_nonoverlapping(plan.cast::<u8>(), p.cast::<u8>(), SIZEOF_PLAN_SNAPSHOT);
                 ptr::copy_nonoverlapping(
-                    plan_partitions(plan),
+                    plan_partitions(plan.cast()),
                     parts,
                     (npart as usize) * SIZEOF_PARTITION_ENTRY,
                 );
                 ptr::copy_nonoverlapping(
-                    plan_tails(plan),
+                    plan_tails(plan.cast()),
                     tails,
                     (npart as usize) * SIZEOF_PART_TAIL_VIEW,
                 );
-                *plan_partitions_mut(p) = parts;
-                *plan_tails_mut(p) = tails;
-                pruned = p;
+                *plan_partitions_mut(p.cast()) = parts;
+                *plan_tails_mut(p.cast()) = tails;
+                pruned = p.cast();
             }
             let pe_m = (*plan_partitions_mut(pruned)).add((i as usize) * SIZEOF_PARTITION_ENTRY);
             let tv_m = (*plan_tails_mut(pruned)).add((i as usize) * SIZEOF_PART_TAIL_VIEW);
@@ -817,7 +820,7 @@ pub unsafe fn sift_r3_uniq_slab_prune(
         *out = if !pruned.is_null() {
             pruned.cast_const()
         } else {
-            plan
+            plan.cast()
         };
         Ok(())
     }

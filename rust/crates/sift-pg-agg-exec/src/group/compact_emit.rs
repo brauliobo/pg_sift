@@ -1,5 +1,4 @@
-use crate::abi::agg::CAggAcc;
-use crate::abi::agg::{CAggSet, CSiftAggGroup};
+use crate::abi::agg::{CAggAcc, CAggSet, CSiftAggGroup};
 use crate::abi::vec::CSiftAggSlot64;
 use crate::c::sift_host_free;
 use crate::consts::{SAGG_AVG, SAGG_SUM};
@@ -37,8 +36,8 @@ pub unsafe fn sift_rs_compact_next_slot(c: &CSiftCompact, at: *mut u64) -> *cons
     }
 }
 pub unsafe fn group_compact_acc(
-    g_raw: *const c_void,
-    set_raw: *const c_void,
+    g_raw: *const CSiftAggGroup,
+    set_raw: *const CAggSet,
     slot: *const u64,
     acc: *mut CAggAcc,
 ) {
@@ -171,7 +170,7 @@ pub(crate) unsafe fn compact_upsert(
         crate::spill::group::insert_wide(ht, &*buf, nulls)
     }
 }
-pub unsafe fn group_compact_bytes(set_raw: *const c_void) -> u64 {
+pub unsafe fn group_compact_bytes(set_raw: *const CAggSet) -> u64 {
     unsafe {
         let c = (*set_raw.cast::<CAggSet>()).cmp;
         if c.is_null() { 0 } else { cmp_bytes(&*c) }

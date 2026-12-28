@@ -4,12 +4,14 @@ use crate::manifest::fsm::rt_release::alloc_meta_page_top_inner;
 use crate::manifest::mf::io::{sift_mf_pg_take_preferred_page_try, write_image_inner};
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::handles::SiftManifestBatch;
 use sift_f2_manifest::batch::ManifestBatchState;
 use sift_f2_manifest::wire::{
     SiftColDeltaAnchor, SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry,
 };
 use sift_host::{BlockNo, SiftError};
-struct ManifestBatchHandle {
+#[allow(missing_debug_implementations)]
+pub struct ManifestBatchHandle {
     state: ManifestBatchState,
     rel: *mut sift_abi::HostRel,
     pending: u32,
@@ -64,10 +66,10 @@ pub unsafe fn sift_rs_mf_batch_new(
             committed: ptr::null_mut(),
             owned: ptr::null_mut(),
         }))
-        .cast::<c_void>()
+        .cast()
     }
 }
-pub unsafe fn sift_rs_mf_batch_set_owner(ptr: *mut c_void, owned: *mut c_void) {
+pub unsafe fn sift_rs_mf_batch_set_owner(ptr: *mut ManifestBatchHandle, owned: *mut c_void) {
     if let Some(h) = unsafe { ptr.cast::<ManifestBatchHandle>().as_mut() } {
         h.owned = owned;
     }
@@ -78,7 +80,7 @@ pub unsafe extern "C" fn sift_rs_mf_batch_free(ptr: *mut c_void) {
     }
 }
 pub unsafe fn sift_rs_mf_batch_put(
-    ptr: *mut c_void,
+    ptr: *mut ManifestBatchHandle,
     part: *const SiftPartDesc,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -92,7 +94,7 @@ pub unsafe fn sift_rs_mf_batch_put(
     }
 }
 pub unsafe fn sift_rs_mf_batch_flush_final(
-    ptr: *mut c_void,
+    ptr: *mut ManifestBatchHandle,
     committed: *mut bool,
     out_flushed: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -116,7 +118,7 @@ pub unsafe fn sift_rs_mf_batch_flush_final(
     }
 }
 pub unsafe fn sift_rs_mf_batch_state(
-    ptr: *const c_void,
+    ptr: *const ManifestBatchHandle,
     out_rel: *mut *mut sift_abi::HostRel,
     out_pending: *mut u32,
     out_committed: *mut *mut bool,
@@ -146,7 +148,7 @@ pub unsafe fn sift_rs_mf_batch_state(
     }
 }
 pub unsafe extern "C" fn sift_manifest_batch_expect(
-    batch: *mut c_void,
+    batch: *mut SiftManifestBatch,
     input: *const SiftPartDesc,
     dv_len: u32,
 ) {
@@ -157,7 +159,7 @@ pub unsafe extern "C" fn sift_manifest_batch_expect(
         }
     }
 }
-pub(crate) unsafe fn sift_manifest_batch_packed_rewind(batch: *mut c_void) -> u64 {
+pub(crate) unsafe fn sift_manifest_batch_packed_rewind(batch: *mut ManifestBatchHandle) -> u64 {
     match unsafe { batch.cast::<ManifestBatchHandle>().as_mut() } {
         Some(h) => {
             h.state.packed_pos = 0;
@@ -192,7 +194,7 @@ pub(crate) unsafe fn sift_manifest_batch_packed_next(
     }
 }
 pub unsafe extern "C" fn sift_manifest_batch_retire(
-    batch: *mut c_void,
+    batch: *mut SiftManifestBatch,
     ext: *const CSiftExtent,
     n: i32,
 ) {
@@ -207,7 +209,7 @@ pub unsafe extern "C" fn sift_manifest_batch_retire(
         }
     }
 }
-pub(crate) unsafe fn sift_manifest_batch_rewind(batch: *mut c_void) -> u64 {
+pub(crate) unsafe fn sift_manifest_batch_rewind(batch: *mut ManifestBatchHandle) -> u64 {
     match unsafe { batch.cast::<ManifestBatchHandle>().as_mut() } {
         Some(h) => {
             h.state.retire_pos = 0;
@@ -242,7 +244,7 @@ pub(crate) unsafe fn sift_manifest_batch_next(
     take as i32
 }
 pub(crate) unsafe fn sift_manifest_batch_set_scope_ref(
-    batch: *mut c_void,
+    batch: *mut ManifestBatchHandle,
     ref_ptr: *const SiftManifestScopeRef,
 ) {
     unsafe {
@@ -256,7 +258,7 @@ pub(crate) unsafe fn sift_manifest_batch_set_scope_ref(
 }
 #[derive(Debug)]
 pub struct SiftRsMfBatchMetaArgs {
-    pub ptr: *const c_void,
+    pub ptr: *const ManifestBatchHandle,
     pub out_before: *mut SiftPartitionEntry,
     pub out_after: *mut SiftPartitionEntry,
     pub out_key_sig: *mut u32,
@@ -311,7 +313,7 @@ pub unsafe fn sift_rs_mf_batch_meta(
     }
 }
 pub unsafe fn sift_rs_mf_batch_entry_current(
-    ptr: *const c_void,
+    ptr: *const ManifestBatchHandle,
     now: *const SiftPartitionEntry,
     version: u64,
 ) -> bool {
@@ -321,7 +323,7 @@ pub unsafe fn sift_rs_mf_batch_entry_current(
     }
 }
 pub unsafe fn sift_rs_mf_batch_vector_at(
-    ptr: *const c_void,
+    ptr: *const ManifestBatchHandle,
     idx: usize,
     out_blk: *mut u32,
     out_len: *mut u32,

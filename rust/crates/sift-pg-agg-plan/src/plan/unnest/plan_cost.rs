@@ -25,24 +25,27 @@ use crate::plan::unnest::jsonb::{unnest_rte_inner, unnest_rte_joined_inner};
 use crate::plan::unnest::jsonb_seed::unnest_seed_inner;
 use crate::plan::unnest::plan::unnest_ready_inner;
 use crate::plan::unnest::plan::{SIFT_COL_ARRLEN_LANES, UNNEST_FLOOR_ROWS, join_kind};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::SAGG_OSA;
 use sift_abi::col::{SIFT_COLD_SHAPE, SIFT_COLT_VARLENA};
 use sift_host::SiftError;
-fn quals_of(quals: *const c_void, params: bool) -> Result<*mut c_void, SiftError> {
+fn quals_of(
+    quals: *const sift_abi::PgNode,
+    params: bool,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut out = ptr::null_mut();
     for i in 0..list_len(quals)? {
         let ri_ptr = list_nth(quals, i)?;
         let ri = node_inspect(ri_ptr)?;
-        if safety_flag(3, ri.ptrs[0], ptr::null(), 0)? == params {
+        if safety_flag(3, ri.ptrs[0].cast_const().cast(), ptr::null(), 0)? == params {
             out = lappend(out, ri_ptr)?;
         }
     }
     Ok(out)
 }
-unsafe fn lengths_leaf(p: *mut c_void) -> Result<c_int, SiftError> {
-    let pv = agg_plan_view(p)?;
+unsafe fn lengths_leaf(p: *mut sift_abi::PgNode) -> Result<c_int, SiftError> {
+    let pv = agg_plan_view(p.cast());
     unsafe {
         let e = &(*(*pv.xseed)).elem;
         if e.image != 0 {
@@ -59,8 +62,8 @@ unsafe fn lengths_leaf(p: *mut c_void) -> Result<c_int, SiftError> {
         }
     }
 }
-unsafe fn elems_per_row(p: *mut c_void) -> Result<f64, SiftError> {
-    let pv = agg_plan_view(p)?;
+unsafe fn elems_per_row(p: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
+    let pv = agg_plan_view(p.cast());
     unsafe {
         let v = rel_card_view(*pv.relid, *pv.is_table)?;
         let gl = lengths_leaf(p)?;
@@ -78,8 +81,11 @@ unsafe fn elems_per_row(p: *mut c_void) -> Result<f64, SiftError> {
         }
     }
 }
-pub unsafe fn unnest_rows_inner(p: *mut c_void, input_rows: f64) -> Result<f64, SiftError> {
-    let pv = agg_plan_view(p)?;
+pub unsafe fn unnest_rows_inner(
+    p: *mut sift_abi::PgNode,
+    input_rows: f64,
+) -> Result<f64, SiftError> {
+    let pv = agg_plan_view(p.cast());
     unsafe {
         let per_row = if !(*pv.elem_rel).is_null() && (*pv.series_rel).is_null() {
             elems_per_row(p)?
@@ -90,7 +96,7 @@ pub unsafe fn unnest_rows_inner(p: *mut c_void, input_rows: f64) -> Result<f64, 
             return Ok(input_rows);
         }
         let mut er = requests::RelationPaths::default();
-        er.arg0 = *pv.elem_rel;
+        er.arg0 = *pv.elem_rel.cast();
         let etuples = er.execute()?.f64s[1];
         if etuples <= 0.0 {
             return Ok(input_rows);
@@ -106,15 +112,18 @@ pub unsafe fn unnest_rows_inner(p: *mut c_void, input_rows: f64) -> Result<f64, 
         Ok(cr.execute()?.f64s[0])
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_rows(p: *const c_void, input_rows: f64) -> f64 {
+pub unsafe extern "C" fn sift_agg_unnest_rows(p: *const sift_abi::PgNode, input_rows: f64) -> f64 {
     pg_call_ret(input_rows, || unsafe {
         unnest_rows_inner(p.cast_mut(), input_rows)
     })
 }
-pub unsafe extern "C" fn sift_agg_unnest_floor_groups(p: *const c_void, input_rows: f64) -> f64 {
+pub unsafe extern "C" fn sift_agg_unnest_floor_groups(
+    p: *const sift_abi::PgNode,
+    input_rows: f64,
+) -> f64 {
     pg_call_ret(-1.0, || {
         let mp = p.cast_mut();
-        let pv = agg_plan_view(mp)?;
+        let pv = agg_plan_view(mp.cast());
         unsafe {
             let v = rel_card_view(*pv.relid, *pv.is_table)?;
             let per_row = if !(*pv.xseed).is_null() && !(*pv.elem_rel).is_null() {
@@ -167,8 +176,8 @@ pub unsafe extern "C" fn sift_agg_unnest_floor_groups(p: *const c_void, input_ro
         }
     })
 }
-unsafe fn unheld_rows(p: *mut c_void) -> Result<f64, SiftError> {
-    let pv = agg_plan_view(p)?;
+unsafe fn unheld_rows(p: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
+    let pv = agg_plan_view(p.cast());
     unsafe {
         let v = rel_card_view(*pv.relid, *pv.is_table)?;
         let e = &(*(*pv.xseed)).elem;
@@ -190,8 +199,11 @@ unsafe fn unheld_rows(p: *mut c_void) -> Result<f64, SiftError> {
         Ok(rows.min(rr.execute()?.f64s[0]))
     }
 }
-pub unsafe fn unnest_read_share_inner(p: *mut c_void, join_rows: f64) -> Result<f64, SiftError> {
-    let pv = agg_plan_view(p)?;
+pub unsafe fn unnest_read_share_inner(
+    p: *mut sift_abi::PgNode,
+    join_rows: f64,
+) -> Result<f64, SiftError> {
+    let pv = agg_plan_view(p.cast());
     unsafe {
         let mut rr = requests::RelationPaths::default();
         rr.arg0 = *pv.rel;
@@ -205,10 +217,10 @@ pub unsafe fn unnest_read_share_inner(p: *mut c_void, join_rows: f64) -> Result<
     }
 }
 pub unsafe fn unnest_pairs_cost_inner(
-    p: *mut c_void,
+    p: *mut sift_abi::PgNode,
     input_rel: *const sift_abi::HostRelOptInfo,
 ) -> Result<f64, SiftError> {
-    let pv = agg_plan_view(p)?;
+    let pv = agg_plan_view(p.cast());
     unsafe {
         let mut rr = requests::RelationPaths::default();
         rr.arg0 = *pv.rel;
@@ -227,12 +239,12 @@ pub unsafe fn unnest_pairs_cost_inner(
         let mut res_qual = 0.0f64;
         for i in 0..list_len(rel_i.arg3)? {
             let ri_ptr = list_nth(rel_i.arg3, i)?;
-            if !list_member_ptr(*pv.key_quals, ri_ptr)? {
+            if !list_member_ptr(*pv.key_quals.cast_const().cast(), ri_ptr)? {
                 let cl = node_inspect(ri_ptr)?.ptrs[0];
-                let cn = node_inspect(cl)?;
+                let cn = node_inspect(cl.cast_const().cast())?;
                 if cn.tag == TAG_SAOP && cn.i32s[0] == 0 {
                     let mut cr = requests::QualCost::default();
-                    cr.arg0 = cl;
+                    cr.arg0 = cl.cast();
                     cr.arg1 = *pv.root;
                     res_qual += cr.execute()?.f64s[1];
                 }
@@ -263,7 +275,7 @@ pub unsafe fn unnest_pairs_cost_inner(
         let has_elem = !(*pv.elem_rel).is_null();
         let (elem_tuples, elem_rows, fn_total) = if has_elem {
             let mut er = requests::RelationPaths::default();
-            er.arg0 = *pv.elem_rel;
+            er.arg0 = *pv.elem_rel.cast();
             let ei = er.execute()?;
             let mut pr = requests::PathRows::default();
             pr.arg0 = ei.arg6;
@@ -314,10 +326,13 @@ pub unsafe fn unnest_pairs_cost_inner(
         }))
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_native_wins(p: *const c_void, startup_cost: f64) -> bool {
+pub unsafe extern "C" fn sift_agg_unnest_native_wins(
+    p: *const sift_abi::PgNode,
+    startup_cost: f64,
+) -> bool {
     pg_call_ret(false, || {
         let mp = p.cast_mut();
-        let pv = agg_plan_view(mp)?;
+        let pv = agg_plan_view(mp.cast());
         unsafe {
             let map = !(*pv.xseed).is_null()
                 && ((*(*pv.xseed)).elem.r#fn == SAGG_E_EACH
@@ -359,7 +374,7 @@ pub unsafe extern "C" fn sift_agg_unnest_native_wins(p: *const c_void, startup_c
             nrr.arg1 = *pv.rel;
             let native_read = nrr.execute()?.f64s[0];
             let mut er = requests::RelationPaths::default();
-            er.arg0 = *pv.elem_rel;
+            er.arg0 = (*pv.elem_rel).cast();
             let ecp = er.execute()?.arg6;
             let mut epr = requests::PathRows::default();
             epr.arg0 = ecp;
@@ -392,20 +407,20 @@ unsafe fn try_fact(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
-    fact: *mut c_void,
-    elem_rel: *mut c_void,
-    extra: *mut c_void,
-    group_exprs: *mut c_void,
+    fact: *mut sift_abi::PgNode,
+    elem_rel: *mut sift_abi::PgNode,
+    extra: *mut sift_abi::PgNode,
+    group_exprs: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     unsafe {
         if !fact_ok(root, fact)? {
             return Ok(());
         }
         let mut rte = CSiftAggElemRte::default();
-        if !unnest_rte_inner(root, fact, elem_rel, &mut rte)? {
+        if !unnest_rte_inner(root, fact.cast(), elem_rel.cast(), &mut rte)? {
             return Ok(());
         }
-        let elem_id = rel_info(elem_rel)?.i32s[0];
+        let elem_id = rel_info(elem_rel.cast())?.i32s[0];
         let (jok, left) = join_kind(root, elem_id)?;
         if !jok {
             return Ok(());
@@ -420,7 +435,7 @@ unsafe fn try_fact(
             |_| Ok(true),
             |p, _s_i, _rel| {
                 if unnest_seed_inner(p, elem_rel, &rte, left)? {
-                    let pv = agg_plan_view(p)?;
+                    let pv = agg_plan_view(p.cast());
                     *pv.check_path_avg = pv.has_float8_paths_bounded();
                     unnest_tests_beside_inner(p, &rte, output_rel.cast(), extra, ptr::null())?;
                     let mut cr = requests::PlanAction::default();
@@ -440,11 +455,11 @@ unsafe fn try_fact(
 pub unsafe fn sift_agg_unnest_apply_rel(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-    rte_ptr: *mut c_void,
+    rte_ptr: *mut sift_abi::handles::RangeTblEntry,
 ) {
     unsafe {
         pg_call(|| {
-            let rte = node_inspect(rte_ptr)?;
+            let rte = node_inspect(rte_ptr.cast())?;
             let mut rr = requests::RelationPaths::default();
             rr.arg0 = rel.cast();
             let ri = rr.execute()?;
@@ -492,7 +507,7 @@ pub unsafe fn sift_agg_unnest_apply_rel(
                 return Ok(());
             }
             let mut erte = CSiftAggElemRte::default();
-            if !unnest_rte_joined_inner(root, fact, rel.cast(), &mut erte)?
+            if !unnest_rte_joined_inner(root, fact.cast(), rel.cast(), &mut erte)?
                 || (erte.r#fn != SAGG_E_EACH && erte.r#fn != SAGG_E_EACH_TEXT)
             {
                 return Ok(());
@@ -536,7 +551,7 @@ pub unsafe extern "C" fn sift_agg_unnest_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgNode,
 ) {
     pg_call(|| {
         let mut qr = requests::PlanAction::default();

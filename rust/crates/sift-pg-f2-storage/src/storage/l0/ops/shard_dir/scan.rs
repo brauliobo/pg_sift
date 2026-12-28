@@ -1,4 +1,5 @@
 use super::*;
+use sift_abi::handles::SiftL0HotTable;
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 pub(crate) fn l0_scan_impl(
     io: *const CL0PageIO,
@@ -88,20 +89,20 @@ pub unsafe fn sift_l0_shm_unload(shm: *mut CL0ShardShm) {
     fence(Ordering::SeqCst);
     unsafe { (*shm).dir_blk.store(INVALID_BLOCK_NUMBER, Ordering::SeqCst) };
 }
-pub unsafe extern "C" fn sift_l0_hot_init(t: *mut c_void, tranche: c_int) {
-    unsafe {
-        sift_r3_l0s_shm_lock_init(t, tranche);
-        let shms = t.cast::<u8>().add(128).cast::<CL0ShardShm>();
-        for e in sift_pg_base::guard::opt_slice(shms, SIFT_L0_HOT_SLOTS) {
-            e.write_epoch.store(0, Ordering::Relaxed);
-            e.dir_blk.store(INVALID_BLOCK_NUMBER, Ordering::Relaxed);
-            e.nshards.store(0, Ordering::Relaxed);
-            e.flush_wanted.store(SIFT_L0_FLUSH_NONE, Ordering::Relaxed);
-            e.claimed.store(0, Ordering::Relaxed);
-            for s in 0..8 {
-                e.tail[s].store(INVALID_BLOCK_NUMBER, Ordering::Relaxed);
-                e.pd_tail[s].store(INVALID_BLOCK_NUMBER, Ordering::Relaxed);
-            }
+pub unsafe extern "C" fn sift_l0_hot_init(t: *mut SiftL0HotTable, tranche: c_int) {
+    {
+        sift_r3_l0s_shm_lock_init(t.cast(), tranche)
+    };
+    let shms = unsafe { t.cast::<u8>().add(128).cast::<CL0ShardShm>() };
+    for e in unsafe { sift_pg_base::guard::opt_slice(shms, SIFT_L0_HOT_SLOTS) } {
+        e.write_epoch.store(0, Ordering::Relaxed);
+        e.dir_blk.store(INVALID_BLOCK_NUMBER, Ordering::Relaxed);
+        e.nshards.store(0, Ordering::Relaxed);
+        e.flush_wanted.store(SIFT_L0_FLUSH_NONE, Ordering::Relaxed);
+        e.claimed.store(0, Ordering::Relaxed);
+        for s in 0..8 {
+            e.tail[s].store(INVALID_BLOCK_NUMBER, Ordering::Relaxed);
+            e.pd_tail[s].store(INVALID_BLOCK_NUMBER, Ordering::Relaxed);
         }
     }
 }

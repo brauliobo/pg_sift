@@ -1,14 +1,14 @@
 use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
 use crate::host::{sift_granule_state_ensure_compat, sift_part_read_section};
+use sift_abi::handles::SiftDv;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) unsafe fn sift_dv_read(
     rel: *mut sift_abi::HostRel,
     desc: *const SiftPartDesc,
     part_id: u32,
     grows: *const u16,
-) -> *mut c_void {
+) -> *mut SiftDv {
     unsafe { (crate::host::sift_dv_read(rel, desc.cast(), part_id, grows)).cast() }
 }
 use super::super::derived_ledger_api::{
@@ -28,25 +28,20 @@ use super::cd_stamp::{
 };
 use super::delta_merge::{SiftPreaggDvSubtractSectionArgs, sift_preagg_dv_subtract_section};
 use super::{CPreaggDvGran, CPreaggDvPart, try_append_copied_sec};
-use crate::f2::consts::SIFT_PREAGG_DEAD_MAX;
-use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_PREAGG_GLOBAL};
-use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
+use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_GLOBAL};
 use crate::f2::preagg::common::{
-    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS,
-    SIFT_DERIVED_PART_ID, SIFT_DERIVED_UNSETTLED_DV,
+    MemoryContextDelete, MemoryContextReset, SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD,
+    SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC,
+    SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_UNSETTLED_DV,
 };
-use crate::f2::preagg::common::{
-    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_PART_PARTIALS,
-};
-use crate::f2::preagg::part::{
-    pg_memctx_switch as MemoryContextSwitchTo, preagg_part_delta_ok as sift_preagg_part_delta_ok,
-};
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::part::preagg_part_delta_ok as sift_preagg_part_delta_ok;
 use crate::host::{host_alloc_bytes, sift_col_delta_gran_map};
 use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedRecord};
 use crate::preagg::derived::budget::sift_derived_progress_carried;
 use crate::shared::{CPartIn, CSecInput, SiftPartDesc};
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
@@ -56,7 +51,7 @@ pub(crate) unsafe fn sift_part_granule_dir(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> *const CSiftGranuleDesc {
-    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel.cast(), part.cast_mut()) }.cast()
+    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel, part.cast_mut()) }.cast()
 }
 use crate::f2::preagg::common::bms_next_member;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
@@ -72,9 +67,9 @@ unsafe fn open_base_no_remap(
         let bpart = sift_part_open_desc(base_rel, part, part_id).cast::<super::abi::CPart>();
         let has_remap = match (*(*(*base).store).host).build_col_remap {
             Some(f) => !f(
-                (*base).store,
+                (*base).store.cast(),
                 base_rel.cast(),
-                bpart,
+                bpart.cast(),
                 sift_f2c_current_mem_ctx().cast(),
             )
             .is_null(),
@@ -87,7 +82,7 @@ unsafe fn open_base_no_remap(
     }
 }
 unsafe fn read_part_dv(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     part: *const SiftPartDesc,
     part_id: u32,
     dir: *const CSiftGranuleDesc,
@@ -98,7 +93,7 @@ unsafe fn read_part_dv(
         for g in 0..ng {
             *grows.add(g as usize) = (*dir.add(g as usize)).nrows;
         }
-        sift_dv_read(base_rel.cast(), part, part_id, grows)
+        sift_dv_read(base_rel, part, part_id, grows).cast()
     }
 }
 unsafe fn copy_u16_rows(src: *const u16, n: u16) -> *mut u16 {
@@ -111,15 +106,15 @@ unsafe fn copy_u16_rows(src: *const u16, n: u16) -> *mut u16 {
 pub unsafe fn sift_preagg_try_fold_cd_delta(
     _heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
-    spec: *const c_void,
+    base: *const super::abi::CDerivedBase,
+    spec: *const super::abi::CPreaggIndexSpec,
     part: *const SiftPartDesc,
     part_id: u32,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
     unsafe {
-        let cbase = base.cast::<super::abi::CDerivedBase>();
-        let cspec = spec.cast::<super::abi::CPreaggIndexSpec>();
+        let cbase = base;
+        let cspec = spec;
         let store_ncols = (*(*cbase).store).spec.ncols;
         let old = if !(*build).previous.is_null() {
             sift_derived_record((*build).previous, (*part).part_gen)
@@ -151,8 +146,8 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
         }
         let ng = (*bpart).hdr.ngranules;
         let cd_map = sift_preagg_cd_load_part(
-            base_rel,
-            (*build).plan,
+            base_rel.cast(),
+            (*build).plan.cast(),
             part_id,
             (*part).part_gen,
             ng,
@@ -161,14 +156,14 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
         if cd_map.is_null() {
             return false;
         }
-        let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
+        let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let work_cx = sift_mem_allocset_create(outer.cast(), c"sift preagg cd fold".as_ptr());
         let gran_cx = sift_mem_allocset_create(work_cx.cast(), c"sift preagg cd gran".as_ptr());
         MemoryContextSwitchTo(work_cx.cast());
         let ok = (|| {
             let dir = sift_part_granule_dir(base_rel.cast(), bpart.cast());
             let dv = if has_dv && ((*part).flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0 {
-                read_part_dv(base_rel, part, part_id, dir, ng)
+                read_part_dv(base_rel.cast(), part, part_id, dir, ng)
             } else {
                 ptr::null_mut()
             };
@@ -187,7 +182,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 sift_preagg_cd_granule_digest,
             );
             let cd_digests = sift_preagg_cd_begin(cd_map, ng);
-            let mut corr_buf = <super::abi::CCorrRowBuf as FromZeros>::new_zeroed();
+            let mut corr_buf = MaybeUninit::<super::abi::CCorrRowBuf>::zeroed().assume_init();
             let (mut fold_rows, mut scanned_bytes) = (0u64, 0u64);
             if !super::exec_read::cd_fold_collect_corrs_exec(
                 super::exec_read::CdFoldCollectCorrsExecArgs {
@@ -242,7 +237,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
             }
             let mut sections = [CSecInput::default(); 4];
             sections[0].tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
-            sections[0].data = out_data;
+            sections[0].data = out_data.cast();
             sections[0].len = out_len;
             let mut nsections: c_int = 1;
             let (mut rollup_out, mut rollup_out_len) = (ptr::null_mut(), 0u64);
@@ -276,7 +271,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 }
                 sections[nsections as usize] = CSecInput {
                     tag: sift_f2_wire::tags::SiftSectionTag::SecPreaggRollup as u16,
-                    data: rollup_out,
+                    data: rollup_out.cast(),
                     len: rollup_out_len,
                     ..CSecInput::default()
                 };
@@ -317,7 +312,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 sift_granule_state_ensure_compat(index);
                 sections[nsections as usize] = CSecInput {
                     tag: sift_f2_wire::tags::SiftSectionTag::SecGranuleState as u16,
-                    data: cd_data,
+                    data: cd_data.cast(),
                     len: cd_len,
                     ..CSecInput::default()
                 };
@@ -355,15 +350,15 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
 pub unsafe fn sift_preagg_try_fold_dv_delta(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
-    spec: *const c_void,
+    base: *const super::abi::CDerivedBase,
+    spec: *const super::abi::CPreaggIndexSpec,
     part: *const SiftPartDesc,
     part_id: u32,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
     unsafe {
-        let cbase = base.cast::<super::abi::CDerivedBase>();
-        let cspec = spec.cast::<super::abi::CPreaggIndexSpec>();
+        let cbase = base;
+        let cspec = spec;
         let store_ncols = (*(*cbase).store).spec.ncols;
         let has_predicate = !(*cspec).predicate.is_null();
         let dv_settled = ((*part).flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0
@@ -417,7 +412,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
         } else {
             ptr::null()
         };
-        let dv = read_part_dv(base_rel, part, part_id, dir, ng);
+        let dv = read_part_dv(base_rel.cast(), part, part_id, dir, ng);
         let cdv = dv.cast::<super::abi::CDv>();
         let cprev_dv = prev_dv.cast::<super::abi::CDv>();
         let dv_ndirty = if !cdv.is_null() { (*cdv).ndirty } else { 0 };
@@ -432,8 +427,8 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
         )
         .cast::<CPreaggDvGran>();
         let mut ngrans: c_int = 0;
-        let mut pred_buf = <super::abi::CDerivedPredicate as FromZeros>::new_zeroed();
-        let mut input_buf = <super::abi::CPreaggPartInput as FromZeros>::new_zeroed();
+        let mut pred_buf = MaybeUninit::<super::abi::CDerivedPredicate>::zeroed().assume_init();
+        let mut input_buf = MaybeUninit::<super::abi::CPreaggPartInput>::zeroed().assume_init();
         let (mut pred_want, mut pred_phys) = (ptr::null_mut(), ptr::null_mut());
         let mut gran_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         if has_predicate {
@@ -545,15 +540,15 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                     ngrans,
                     grans,
                 };
-                let max_deltas = (PG_MAX_ALLOC_SIZE / size_of::<CPreaggDvPart>()) as i32;
+                let max_deltas = (PG_MAX_ALLOC_SIZE / size_of::<CPreaggDvPart>()) as c_int;
                 let st = (*build).am_state.cast::<super::abi::CPreaggDvState>();
                 if !st.is_null() && (*st).ndeltas >= max_deltas {
                     return false;
                 }
                 if !sift_preagg_dv_subtract_section(SiftPreaggDvSubtractSectionArgs {
                     index,
-                    base_rel,
-                    spec,
+                    base_rel: base_rel.cast(),
+                    spec: spec.cast(),
                     target: old,
                     deltas: &delta,
                     ndeltas: 1,
@@ -608,7 +603,12 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
             if (record.link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0 && ngrans > 0 {
                 let saved = MemoryContextSwitchTo(super::abi::derived_build_guard_cx(build));
                 super::exec_read::dv_state_append_exec(
-                    build, base_rel, part, part_id, grans, ngrans,
+                    build,
+                    base_rel.cast(),
+                    part,
+                    part_id,
+                    grans,
+                    ngrans,
                 );
                 MemoryContextSwitchTo(saved);
             }

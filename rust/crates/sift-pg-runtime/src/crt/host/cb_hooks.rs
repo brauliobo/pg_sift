@@ -1,6 +1,4 @@
 use super::cb_sql::PREV_OA_HOOK;
-use super::io_meta;
-use super::pg;
 use super::pg_syms::{
     ACCESS_SHARE_LOCK, BTREE_AM_OID, CSiftAnalyzerConfig, CSiftMaintOptions,
     CommandCounterIncrement, DEPENDENCY_NORMAL, INDEX_RELATION_ID, IndexGetRelation,
@@ -16,6 +14,7 @@ use super::pg_syms::{
     sift_maint_table, smgrGetPendingDeletes, table_close,
 };
 use super::worker_par;
+use super::{io_meta, pg};
 use crate::abi::pg_types::{CDependEdge, CObjectAccessDrop};
 use crate::crt::dispatch::{sift_xact_keep_for_statement, sift_xact_touch};
 use crate::crt::host::misc;
@@ -29,7 +28,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::zero::FromZeros;
 fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bool {
     let mut eb = SiftErrBuf::default();
     unsafe {
@@ -40,9 +38,13 @@ fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bool {
             return false;
         }
         let mut la_ret = 0u64;
-        let mut la_p0: *mut c_void = h;
-        let n = if pg::sift_crt_pg_index_list(la_p0, &mut la_p0, &mut la_ret, &mut eb)
-            == SiftStatus::Ok
+        let mut la_p0 = h;
+        let n = if pg::sift_crt_pg_index_list(
+            la_p0.cast(),
+            (&raw mut la_p0).cast(),
+            &mut la_ret,
+            &mut eb,
+        ) == SiftStatus::Ok
         {
             la_ret as usize
         } else {
@@ -56,7 +58,7 @@ fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bool {
                     break;
                 }
             }
-            pfree(la_p0);
+            pfree(la_p0.cast());
         }
         relation_close(h.cast(), NO_LOCK);
         found
@@ -124,7 +126,7 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
                 overflow_heaps.push(o);
             }
         }
-        pfree(ia_p0);
+        pfree(ia_p0.cast());
         if nheaps == 0 {
             return;
         }
@@ -143,7 +145,7 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
         {
             let mut sa_ret: u64 = 0;
             let n = if pg::sift_crt_pg_scan_indexes(
-                idxs,
+                idxs.cast(),
                 buf.as_mut_ptr().cast(),
                 u64::from(h),
                 64,
@@ -365,14 +367,14 @@ pub(crate) unsafe extern "C" fn object_access(
         {
             return;
         }
-        let idx = oa_ret as usize as *mut c_void;
+        let idx = core::ptr::with_exposed_provenance_mut::<c_void>(oa_ret as usize);
         let mut ma_u0: u64 = 0;
         let mut ma_ret: u64 = 0;
         let mut ma_p1 = core::ptr::null_mut();
-        let mut ma_p2: *mut c_void = before;
+        let mut ma_p2: *mut u8 = before.cast();
         let enabled = pg::sift_crt_pg_index_options(
-            idx,
-            ma_p2,
+            idx.cast(),
+            ma_p2.cast(),
             &mut ma_p1,
             &mut ma_p2,
             &mut ma_u0,
@@ -384,8 +386,8 @@ pub(crate) unsafe extern "C" fn object_access(
         let rd_opts = ma_p2;
         let idx_am = ma_u0 as u32;
         let derived = sift_am_oid_is_derived(idx_am);
-        let ar = !derived || sift_derived_options_async_refresh(rd_opts);
-        let war = !derived || sift_derived_options_async_refresh(old);
+        let ar = !derived || sift_derived_options_async_refresh(rd_opts.cast());
+        let war = !derived || sift_derived_options_async_refresh(old.cast());
         let dis = !enabled
             || (derived && (!sift_derived_allows_async_refresh(idx.cast()) || (war && !ar)));
         let old_enabled = !old.is_null() && (*old.cast::<CSiftMaintOptions>()).enabled;
@@ -395,9 +397,9 @@ pub(crate) unsafe extern "C" fn object_access(
         } else if preagg {
             sift_list_lookup_reset(idx.cast(), before as u64);
         } else if idx_am == cat.am {
-            let mut cfg: CSiftAnalyzerConfig = FromZeros::new_zeroed();
-            let _ = pg::sift_crt_pg_analyzer_config(idx, (&raw mut cfg).cast(), &mut eb);
-            let cfg_hash = (*&raw const cfg).hash;
+            let mut cfg = core::mem::MaybeUninit::<CSiftAnalyzerConfig>::zeroed();
+            let _ = pg::sift_crt_pg_analyzer_config(idx.cast(), cfg.as_mut_ptr().cast(), &mut eb);
+            let cfg_hash = (*cfg.as_ptr()).hash;
             let mut h = 0u32;
             let mut fl = 0u32;
             if sift_store_meta_peek(idx.cast(), &mut h, &mut fl) && h != cfg_hash {

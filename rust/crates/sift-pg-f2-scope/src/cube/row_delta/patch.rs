@@ -147,7 +147,7 @@ unsafe fn finish_patch_plan(
             let slices_p = palloc(dl.slices.len() * size_of::<SiftSliceSwapC>(), false)
                 .cast::<SiftSliceSwapC>();
             ptr::copy_nonoverlapping(dl.slices.as_ptr(), slices_p, dl.slices.len());
-            pr.slices = slices_p.cast::<c_void>();
+            pr.slices = slices_p.cast();
             pr.nslices = dl.slices.len() as u32;
         } else {
             pr.slices = ptr::null_mut();
@@ -328,7 +328,7 @@ unsafe fn run_l1_patch_loop(
         }
         let gone = gone_fn.unwrap_or_else(|| SiftDsetGoneC {
             fn_ptr: delta_gone_cb,
-            arg: ptr::from_ref(dl).cast::<c_void>(),
+            arg: ptr::from_ref(dl).cast(),
         });
         if !step_err.is_ok() {
             let _ = finish_patch_plan(FinishPatchPlanArgs {
@@ -686,7 +686,7 @@ pub unsafe fn sift_scope_free_taken(p: *mut SiftCubeKeyPlanC) {
         let pr = &mut *p;
         let slices = pr.slices.cast::<SiftSliceSwapC>();
         for i in 0..(pr.nslices as usize) {
-            pfree((*slices.add(i)).bytes.cast::<c_void>());
+            pfree((*slices.add(i)).bytes.cast::<u8>());
         }
         pfree(pr.slices);
         pfree(pr.taken);

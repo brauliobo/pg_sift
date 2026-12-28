@@ -1,4 +1,5 @@
 use super::{MAX_ALLOC_SIZE, host_palloc};
+use crate::scope::store::pg::lin::derived::SiftPgKeyMembersRunArgs;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
@@ -26,7 +27,6 @@ pub struct CScopeKeyRangeChunk {
     pub cold_raw_len: u32,
     pub cold_crc: u32,
 }
-sift_pg_base::from_zeros!(CScopeKeyRangeChunk);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeDirty {
@@ -78,18 +78,17 @@ pub struct CSiftF2MemberRead {
     pub _pad177: [u8; 7],
     pub key: i64,
 }
-sift_pg_base::from_zeros!(CSiftF2MemberRead);
 const _: () = assert!(core::mem::size_of::<CSiftF2MemberRead>() == 192);
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 static MEMBER_PROBES: AtomicU64 = AtomicU64::new(0);
+use super::dj_rt::sift_pg_key_members_run as sift_f2b_hook_key_members_exec;
+use super::dj_rt::sift_pg_mem_would_exceed as sift_f2b_hook_mem_would_exceed;
+use super::dj_rt::sift_pg_scope_key_datum as sift_f2b_hook_scope_key_datum;
+use super::dj_rt::sift_pg_spool_read_row as sift_f2b_hook_spool_read_row;
+use super::dj_rt::sift_pg_spool_rewind as sift_f2b_hook_spool_rewind;
+use super::dj_rt::sift_pg_spool_write_row as sift_f2b_hook_spool_write_row;
 use super::dj_rt::{
-    SiftF2bHookImpactPlanRunArgs, SiftPgKeyMembersRunArgs, sift_f2b_hook_impact_plan_run,
-    sift_f2b_hook_ocr_key_chunks, sift_pg_key_members_run as sift_f2b_hook_key_members_exec,
-    sift_pg_mem_would_exceed as sift_f2b_hook_mem_would_exceed,
-    sift_pg_scope_key_datum as sift_f2b_hook_scope_key_datum,
-    sift_pg_spool_read_row as sift_f2b_hook_spool_read_row,
-    sift_pg_spool_rewind as sift_f2b_hook_spool_rewind,
-    sift_pg_spool_write_row as sift_f2b_hook_spool_write_row,
+    SiftF2bHookImpactPlanRunArgs, sift_f2b_hook_impact_plan_run, sift_f2b_hook_ocr_key_chunks,
 };
 use super::pg_leaf::sift_f2b_hook_log_dirty_chunks;
 pub(crate) fn sift_f2s_sorted_members(v: &mut [i64], n: u32) -> u32 {
@@ -224,20 +223,20 @@ pub(crate) unsafe fn sift_f2s_mark_dirty_chunks(
 }
 pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
     heap: *mut HostRel,
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     index: *mut HostRel,
     ledger: *const c_void,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
     out: *mut CSiftScopeImpactPlan,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
         sift_f2b_hook_impact_plan_run(SiftF2bHookImpactPlanRunArgs {
-            _heap: heap,
-            base,
-            index,
-            ledger_ptr: ledger,
-            plan,
+            _heap: heap.cast(),
+            base: base.cast(),
+            index: index.cast(),
+            ledger_ptr: ledger.cast(),
+            plan: plan.cast(),
             out,
             ok_out: output,
             err: eb,
@@ -437,3 +436,5 @@ pub(crate) unsafe fn sift_rs_f2b_key_members(
         })
     })
 }
+
+sift_pg_base::from_zeros!(CScopeKeyRangeChunk);

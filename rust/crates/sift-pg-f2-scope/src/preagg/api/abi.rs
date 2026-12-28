@@ -30,10 +30,10 @@ pub struct CPreaggIndexSpec {
     pub plan: SiftPreaggPlan,
     pub group_leaf: c_int,
     pub _pad1: u32,
-    pub dict_leaves: *mut c_void,
-    pub image_leaves: *mut c_void,
+    pub dict_leaves: *mut sift_abi::PgBitmapset,
+    pub image_leaves: *mut sift_abi::PgBitmapset,
     pub input_leaves: *mut sift_abi::PgBitmapset,
-    pub predicate: *mut c_void,
+    pub predicate: *mut sift_abi::PgList,
     pub att_bloom: u64,
     pub stream_caps: CPreaggStreamCaps,
     pub lookup: CListLookupSource,
@@ -63,7 +63,7 @@ pub struct CPreaggPartInput {
     pub predicate: *const CDerivedPredicate,
     pub dv: *const CDv,
     pub cd_map: *mut c_void,
-    pub local_dicts: *mut c_void,
+    pub local_dicts: *mut sift_abi::PgBitmapset,
 }
 sift_pg_base::from_zeros!(CPreaggPartInput);
 const _: () = assert!(size_of::<CPreaggPartInput>() == 56);
@@ -92,7 +92,7 @@ const _: () = assert!(size_of::<CPreaggRangeSink>() == 16);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggDvState {
-    pub base_rel: *mut c_void,
+    pub base_rel: *mut sift_abi::HostRel,
     pub ndeltas: c_int,
     pub cap: c_int,
     pub deltas: *mut CPreaggDvPart,
@@ -161,9 +161,9 @@ const _: () = assert!(size_of::<CMergeLookupSources>() == 48);
 /// C-ABI mirror of `SiftColRemap` (`src/col/f2/preagg/v2.h`, 40 bytes).
 pub use crate::shared::CSiftColRemap as CColRemap;
 const _: () = assert!(size_of::<CColRemap>() == 40);
-pub use sift_pg_f2_storage::host::CF2HostOps;
-const _: () = assert!(size_of::<CF2HostOps>() == 128);
-const _: () = assert!(offset_of!(CF2HostOps, build_col_remap) == 104);
+use sift_pg_table::leaf::CSiftF2HostOps;
+const _: () = assert!(size_of::<CSiftF2HostOps>() == 128);
+const _: () = assert!(offset_of!(CSiftF2HostOps, build_col_remap) == 104);
 /// C-ABI mirror of `SiftPartSpec` (`src/col/f2/meta.h`, 176 bytes).
 pub use crate::shared::CPartSpec;
 const _: () = assert!(size_of::<CPartSpec>() == 176);
@@ -562,7 +562,7 @@ pub(crate) unsafe fn apply_lookup_cert(
     entity_stamp: &mut crate::preagg::derived::abi::SiftConnStamp,
     lookup_stamp: &mut crate::preagg::derived::abi::SiftConnStamp,
 ) {
-    use crate::pg::externs::sift_pg_xid_precedes;
+    use sift_abi::xid::xid_precedes;
     #[inline]
     unsafe fn apply_one(
         cert: &crate::preagg::derived::abi::SiftConnStamp,
@@ -572,9 +572,7 @@ pub(crate) unsafe fn apply_lookup_cert(
         if cert.lineage == 0 || cert.xmin == 0 {
             return;
         }
-        if replace
-            || (cur.lineage == cert.lineage && unsafe { sift_pg_xid_precedes(cur.xmin, cert.xmin) })
-        {
+        if replace || (cur.lineage == cert.lineage && xid_precedes(cur.xmin, cert.xmin)) {
             *cur = *cert;
         }
     }

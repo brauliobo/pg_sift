@@ -62,9 +62,9 @@ unsafe extern "C" {
 pub(crate) unsafe fn b3_spin(lock_ptr: *mut c_void, acquire: bool) {
     unsafe {
         if acquire {
-            pg::spin_acquire(lock_ptr)
+            pg::spin_acquire(lock_ptr.cast())
         } else {
-            pg::spin_release(lock_ptr)
+            pg::spin_release(lock_ptr.cast())
         }
     };
 }
@@ -132,9 +132,9 @@ pub unsafe extern "C" fn sift_rs_b3_cb_void(
                 );
                 b3_spin(sh.cast(), false);
             }
-            6 => crate::leaf::write_buffer_hooks::wbuf_or_ovf_cb_rs(p0, p1),
+            6 => crate::leaf::write_buffer_hooks::wbuf_or_ovf_cb_rs(p0, p1.cast()),
             7 => crate::leaf::write_buffer_hooks::wbuf_set_ref_cb_rs(p0, p1),
-            9 => crate::leaf::write_buffer_hooks::wbuf_arena_init_cb_rs(p0, a as i32),
+            9 => crate::leaf::write_buffer_hooks::wbuf_arena_init_cb_rs(p0.cast(), a as i32),
             10 => {
                 ptr::write_bytes(p0.cast::<u8>(), 0, size_of::<RollupSharedC>());
             }
@@ -152,10 +152,11 @@ pub unsafe extern "C" fn sift_rs_b3_cb_u64(
 ) -> u64 {
     unsafe {
         match id {
-            2 => crate::leaf::scan_visibility::dv_unit_cb_rs(p0, p1, a as u32) as usize as u64,
+            2 => crate::leaf::scan_visibility::dv_unit_cb_rs(p0.cast(), p1.cast(), a as u32)
+                as usize as u64,
             3 => u64::from(crate::leaf::predicate_hooks::bound_keys_cb_rs(
                 a as i64 as i32,
-                p0,
+                p0.cast_const().cast(),
                 p1.cast(),
                 p2.cast(),
                 b as usize as *mut bool,
@@ -286,7 +287,7 @@ crate::col::maintenance_request!(BeginRefresh { flag0: bool, number0: i64, arg0:
         pg::raw::try_open_index(cr.value0, i64::from(ROW_EXCLUSIVE_LOCK), eb)
     });
     let index = oc;
-    cr.arg2 = index;
+    cr.arg2 = index.cast();
     let mut ok = false;
     if !index.is_null() {
         let q = unsafe { pg::index_state(index) };
@@ -301,7 +302,7 @@ crate::col::maintenance_request!(BeginRefresh { flag0: bool, number0: i64, arg0:
     if ok {
         cr.number0 = unsafe { sift_cpg_now_ts() };
         let q = unsafe { pg::index_state(index) };
-        let sc = crate::pg_value!(unsafe { pg::raw::memory_context_strdup(cr.arg1, q.3, eb) });
+        let sc = crate::pg_value!(unsafe { pg::raw::memory_context_strdup(cr.arg1.cast(), q.3, eb) });
         unsafe { *cr.arg0.cast::<*const c_char>() = sc as usize as *const c_char };
     }
     SiftStatus::Ok
@@ -310,7 +311,7 @@ crate::col::maintenance_request!(FinishRefresh { flag0: bool, number0: i64, arg0
     let index = cr.arg0;
     if cr.flag0 {
         crate::pg_value!(unsafe {
-            pg::raw::worker_ok(index, i64::from(SIFT_JOB_ROLLUP), cr.number0, eb)
+            pg::raw::worker_ok(index.cast(), i64::from(SIFT_JOB_ROLLUP), cr.number0, eb)
         });
     }
     if !index.is_null() {
@@ -339,9 +340,9 @@ crate::col::maintenance_request!(ReadSnapshot { flag0: bool, number0: i64, numbe
         Err(st) => return st,
     };
     if cr.refresh {
-        [cr.arg1, cr.arg2, cr.arg3, cr.arg4, cr.arg5] = [rc.2.cast(), rc.3, rc.4, snap, segs.cast()];
+        [cr.arg1, cr.arg2, cr.arg3, cr.arg4, cr.arg5] = [rc.2.cast(), rc.3.cast(), rc.4.cast(), snap.cast(), segs.cast()];
     } else {
-        [cr.arg1, cr.arg2, cr.arg3, cr.arg4] = [snap, segs.cast(), rc.2.cast(), rc.4];
+        [cr.arg1, cr.arg2, cr.arg3, cr.arg4] = [snap.cast(), segs.cast(), rc.2.cast(), rc.4.cast()];
     }
     cr.number0 = i64::from(nsegs);
     cr.number1 = i64::from(sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed));
@@ -373,18 +374,18 @@ crate::col::maintenance_request!(RefreshSegment { number0: i64, arg0: *mut c_voi
         Err(st) => return st,
     };
     let mut bn = 0;
-    let bsegs = unsafe { sift_r3_dir_segs(cr.arg5, &mut bn) };
+    let bsegs = unsafe { sift_r3_dir_segs(cr.arg5.cast_const().cast(), &mut bn) };
     cr.value0 = unsafe { sift_rs_col_rollup_new_gen(bsegs, bn, asegs, ansegs) };
     unsafe { sift_cpg_dir_free(after) };
     SiftStatus::Ok
 });
 crate::col::maintenance_request!(UnlockSnapshot { arg0: *mut c_void, arg1: *mut c_void } |cr, eb| {
     let st = unsafe { sift_cpg_maint_unlock(cr.arg0.cast(), eb) };
-    unsafe { sift_cpg_dir_free(cr.arg1) };
+    unsafe { sift_cpg_dir_free(cr.arg1.cast()) };
     st
 });
 crate::col::maintenance_request!(OpenIndex { flag0: bool, number0: i64, arg0: *mut c_void, arg1: *mut c_void, value0: u64, value1: u64, value2: u64, value3: u64 } |cr, eb| {
-    crate::pg_value!(unsafe { pg::raw::require_writable(cr.arg0, eb) });
+    crate::pg_value!(unsafe { pg::raw::require_writable(cr.arg0.cast(), eb) });
     if cr.flag0 && cr.number0 < 0 {
         return unsafe {
             pg::raw::report(
@@ -422,13 +423,13 @@ crate::col::maintenance_request!(OpenIndex { flag0: bool, number0: i64, arg0: *m
 });
 crate::col::maintenance_request!(CloseIndex { flag0: bool, arg0: *mut c_void } |cr, eb| {
     if cr.flag0 {
-        crate::pg_value!(unsafe { pg::raw::col_choices_say(cr.arg0, eb) });
+        crate::pg_value!(unsafe { pg::raw::col_choices_say(cr.arg0.cast(), eb) });
     }
     unsafe { sift_cpg_index_close(cr.arg0.cast(), ROW_EXCLUSIVE_LOCK) };
     SiftStatus::Ok
 });
 crate::col::maintenance_request!(FreeDirectory { arg0: *mut c_void } |cr, _err| {
-    unsafe { sift_cpg_dir_free(cr.arg0) };
+    unsafe { sift_cpg_dir_free(cr.arg0.cast()) };
     SiftStatus::Ok
 });
 crate::col::maintenance_request!(
@@ -436,7 +437,7 @@ crate::col::maintenance_request!(
     eb | unsafe { pg::raw::reader_check_for_interrupts(eb).0 }
 );
 crate::col::maintenance_request!(AggregateHash { arg0: *mut c_void, value0: u64 } |cr, eb| {
-    let (st, hc) = unsafe { pg::raw::col_pagg_hash(cr.arg0, eb) };
+    let (st, hc) = unsafe { pg::raw::col_pagg_hash(cr.arg0.cast(), eb) };
     if st == SiftStatus::Ok {
         cr.value0 = hc;
     }

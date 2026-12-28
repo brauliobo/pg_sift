@@ -31,6 +31,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::format::SIFT_F2_FMT_2_4;
+use sift_abi::handles::{SiftDictEnc, SiftPreaggBuild, SiftPreaggPlan};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::zero::FromZeros;
@@ -52,7 +53,7 @@ struct CSiftGranuleIn {
     _pad1: u32,
     dicts: *const *const c_void,
     part_fsst: *const *const c_void,
-    part_cdict: *const *mut c_void,
+    part_cdict: *const *mut sift_abi::handles::ZstdCDict,
     framed: bool,
     framed_large: bool,
     _pad2: [u8; 6],
@@ -99,20 +100,20 @@ unsafe fn sift_range_zone_build(
 }
 #[inline]
 unsafe fn sift_preagg_v2_begin(
-    plan: *const c_void,
+    plan: *const SiftPreaggPlan,
     ngranules: u32,
     budget: *const CSiftPreaggBudget,
-) -> *mut c_void {
+) -> *mut SiftPreaggBuild {
     (unsafe { crate::host::sift_preagg_v2_begin(plan.cast(), ngranules, budget.cast_mut().cast()) })
         .cast()
 }
 #[inline]
 unsafe fn sift_preagg_v2_add_granule(
-    pa: *mut c_void,
+    pa: *mut SiftPreaggBuild,
     g: u32,
     cols: *const CColIn,
     nrows: c_int,
-    dicts: *const *const c_void,
+    dicts: *const *const SiftDictEnc,
     data_len: u64,
 ) -> bool {
     unsafe {

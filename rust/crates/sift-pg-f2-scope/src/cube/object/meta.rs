@@ -128,7 +128,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             obj,
             tr.dir_off,
             u64::from(tr.nsec) * dir_esz,
-            dir_arr.as_mut_ptr().cast::<c_void>(),
+            dir_arr.as_mut_ptr().cast(),
             err,
         ) {
             return st;
@@ -144,7 +144,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             ptr::from_ref(&hdr_sec),
             0,
             hdr_sz,
-            ptr::from_mut(&mut mr.hdr).cast::<c_void>(),
+            ptr::from_mut(&mut mr.hdr).cast(),
             err,
         ));
         let is_v3 = is_native_v3(mr);
@@ -178,7 +178,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             }
             let mut ok = false;
             crate::try_status!(sift_f2a_map_meas_read(
-                mr.map_meas.as_mut_ptr().cast::<c_void>(),
+                mr.map_meas.as_mut_ptr().cast(),
                 &maps,
                 &mut ok,
                 err,
@@ -192,8 +192,8 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             if section_find(objr, tr.dir_off, dir, SEC_SCOPE_BASE_BINS, &mut base_bins) {
                 let mut ok = false;
                 crate::try_status!(sift_f2a_base_bins_read(
-                    mr.base_bins.as_mut_ptr().cast::<c_void>(),
-                    mr.map_meas.as_ptr().cast::<c_void>(),
+                    mr.base_bins.as_mut_ptr().cast(),
+                    mr.map_meas.as_ptr().cast(),
                     &base_bins,
                     &mut ok,
                     err,
@@ -356,7 +356,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             if mr.dims_meta.len < dmh_sz {
                 return SiftStatus::Ok;
             }
-            let dm_sec = ptr::from_ref(&mr.dims_meta).cast::<c_void>();
+            let dm_sec = ptr::from_ref(&mr.dims_meta).cast::<u8>();
             let dmh: SiftScopeDimsMetaHdrC = match crate::f2::cube::read_pod(dm_sec.cast(), 0, err)
             {
                 Ok(v) => v,
@@ -374,19 +374,16 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             mr.ndims_meta = dmh.ndims;
             mr.nrollups_meta = dmh.nrollups as u8;
             for (cnt, sz, dst) in [
-                (
-                    mr.ndims_meta,
-                    dd_sz,
-                    mr.dim_desc.as_mut_ptr().cast::<c_void>(),
-                ),
+                (mr.ndims_meta, dd_sz, mr.dim_desc.as_mut_ptr().cast::<u8>()),
                 (
                     u16::from(mr.nrollups_meta),
                     rd_sz,
-                    mr.rollup_def.as_mut_ptr().cast::<c_void>(),
+                    mr.rollup_def.as_mut_ptr().cast(),
                 ),
             ] {
                 if cnt > 0 {
-                    if let Err(st) = crate::f2::cube::read_bytes(dm_sec.cast(), doff, sz, dst, err)
+                    if let Err(st) =
+                        crate::f2::cube::read_bytes(dm_sec.cast(), doff, sz, dst.cast(), err)
                     {
                         return st;
                     }

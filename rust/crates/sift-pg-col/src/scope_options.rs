@@ -1,6 +1,7 @@
-use crate::host::types::agg::{CScopeRel, OwnedScopeSpec as CScopeSpec};
+use crate::host::types::agg::CScopeRel;
+use crate::host::types::agg::OwnedScopeSpec as CScopeSpec;
 pub use crate::host::types::agg::{SiftRsScopeParsed, SiftRsScopeRelView, SiftRsScopeSpecView};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -33,9 +34,9 @@ pub unsafe fn sift_rs_scope_parse(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_scope_parsed_drop(p: *mut c_void) {
+pub unsafe fn sift_rs_scope_parsed_drop(p: *mut SiftRsScopeParsed) {
     if !p.is_null() {
-        unsafe { drop(Box::from_raw(p.cast::<SiftRsScopeParsed>())) };
+        unsafe { drop(Box::from_raw(p)) };
     }
 }
 pub unsafe fn sift_rs_scope_parsed_len(p: *const SiftRsScopeParsed) -> c_int {

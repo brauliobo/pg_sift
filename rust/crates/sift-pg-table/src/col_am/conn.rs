@@ -240,7 +240,7 @@ fn serving_index_impl(
     unsafe {
         let mut raw = ptr::null_mut();
         let n: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-            sift_r3_conn_collect_serving_cands_try(parent, key, &mut raw, output, eb)
+            sift_r3_conn_collect_serving_cands_try(parent.cast(), key, &mut raw, output, eb)
         })?;
         let mut cands: Vec<ParentIndexCandidate> = Vec::new();
         if !raw.is_null() && n > 0 {
@@ -296,7 +296,7 @@ fn serving_index_impl(
     }
 }
 pub unsafe fn sift_rs_conn_serving_index(
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostRel,
     key: i16,
     want_major: u16,
     out_oid: *mut u32,
@@ -305,7 +305,7 @@ pub unsafe fn sift_rs_conn_serving_index(
     unsafe {
         {
             let _f = || {
-                let oid = serving_index_impl(parent, key, want_major)?;
+                let oid = serving_index_impl(parent.cast(), key, want_major)?;
                 *out_oid = oid;
                 Ok(())
             };
@@ -324,7 +324,13 @@ fn serving_parent_impl(
     unsafe {
         let err_kind: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
             sift_r3_conn_resolve_parent_rel_try(
-                heap, index, &*spec, parent_out, key_out, output, eb,
+                heap,
+                index,
+                &*spec,
+                parent_out.cast(),
+                key_out,
+                output,
+                eb,
             )
         })?;
         let s = &*spec;

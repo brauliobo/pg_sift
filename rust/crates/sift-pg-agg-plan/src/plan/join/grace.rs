@@ -139,8 +139,8 @@ pub enum GjStep {
 #[derive(Debug)]
 pub struct GjFrame {
     pub level: u32,
-    pub bset: *mut c_void,
-    pub pset: *mut c_void,
+    pub bset: *mut sift_abi::PgNode,
+    pub pset: *mut sift_abi::PgNode,
     pub nparts: u32,
     pub next_part: u32,
     pub part: u32,
@@ -148,7 +148,7 @@ pub struct GjFrame {
     pub t: GjTab,
     pub bsc: GjScan,
     pub psc: GjScan,
-    pub bits: *mut c_void,
+    pub bits: *mut sift_abi::PgNode,
     pub ord: u64,
     pub bord: u32,
     pub bhash: u64,
@@ -191,7 +191,7 @@ pub struct GjCursor {
     pub hash: u64,
     pub next: u32,
     pub unmatched: bool,
-    pub bits: *mut c_void,
+    pub bits: *mut sift_abi::PgNode,
     pub ord: u64,
     pub pair: CSiftJoinPair,
     pub pending_row: *mut GjRow,
@@ -226,9 +226,9 @@ pub struct GraceJoin {
     pub level: u32,
     pub cursor: GjCursor,
     pub tab: GjTab,
-    pub bset: *mut c_void,
-    pub pset: *mut c_void,
-    pub null_bset: *mut c_void,
+    pub bset: *mut sift_abi::PgNode,
+    pub pset: *mut sift_abi::PgNode,
+    pub null_bset: *mut sift_abi::PgNode,
     pub null_sc: GjScan,
     pub null_tail_started: bool,
     pub res_bord: u32,
@@ -490,7 +490,7 @@ impl GraceJoin {
     }
     pub unsafe fn put_rec(
         &mut self,
-        s: *mut c_void,
+        s: *mut sift_abi::PgNode,
         part: u32,
         hash: u64,
         key: *const u8,
@@ -515,7 +515,7 @@ impl GraceJoin {
         }
     }
     pub unsafe fn next_rec(
-        s: *mut c_void,
+        s: *mut sift_abi::PgNode,
         part: u32,
         sc: &mut GjScan,
         err: &mut SiftErrBuf,
@@ -726,7 +726,7 @@ pub unsafe fn sift_rs_gjoin_build(
         let hash = gj_hash(j.level, opt_slice(key, klen as usize));
         loop {
             if !j.bset.is_null() {
-                let part = spill_part_of(hash, sift_spill_nparts_of(j.bset));
+                let part = spill_part_of(hash, sift_spill_nparts_of(j.bset.cast()));
                 if part != j.resident {
                     {
                         let a = PutRecArgs::new(plen, err);
@@ -758,7 +758,7 @@ pub unsafe fn sift_rs_gjoin_build_done(
         let j = &mut *(*h).inner;
         j.probing = true;
         if !j.bset.is_null() {
-            let nparts = sift_spill_nparts_of(j.bset);
+            let nparts = sift_spill_nparts_of(j.bset.cast());
             return sift_agg2_spill_create(j.cx, nparts, &mut j.pset, err);
         }
         SiftStatus::Ok
@@ -800,7 +800,7 @@ pub unsafe fn sift_rs_gjoin_probe(
         crate::try_status!(gj_check_row(klen, plen, err));
         let hash = gj_hash(j.level, opt_slice(key, klen as usize));
         if !j.pset.is_null() {
-            let part = spill_part_of(hash, sift_spill_nparts_of(j.pset));
+            let part = spill_part_of(hash, sift_spill_nparts_of(j.pset.cast()));
             if part != j.resident {
                 {
                     let a = PutRecArgs::new(plen, err);
@@ -823,7 +823,7 @@ pub unsafe fn sift_rs_gjoin_probe(
     }
 }
 pub unsafe fn spill_get_next(
-    set: *mut c_void,
+    set: *mut sift_abi::PgNode,
     part: u32,
     buf: &mut *mut u8,
     cap: &mut u32,

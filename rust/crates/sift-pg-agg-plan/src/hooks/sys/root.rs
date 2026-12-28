@@ -10,7 +10,7 @@ crate::agg_plan_hooks! {
     [extern "C" ] safe fn sift_col_nan_numeric() -> usize;
     [unsafe ] unsafe fn sift_col_numeric_key_exact(scale: core::ffi::c_int, value: usize, key: *mut i64) -> bool;
     [extern "C" ] safe fn sift_col_numeric_key_fits(scale: core::ffi::c_int, value: usize) -> bool;
-    [unsafe extern "C" ] unsafe fn zone_cover(z: *mut core::ffi::c_void, lo: i64, hi: i64);
+    [unsafe extern "C" ] unsafe fn zone_cover(z: *mut sift_abi::handles::ZoneOff, lo: i64, hi: i64);
     [unsafe extern "C" ] unsafe fn zone_is_utc(tz: *const core::ffi::c_void) -> bool;
     [unsafe extern "C" ] unsafe fn zone_offset_at(z: *const core::ffi::c_void, t: i64) -> i64;
 }

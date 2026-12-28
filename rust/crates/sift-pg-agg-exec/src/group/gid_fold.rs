@@ -1,8 +1,8 @@
-use crate::abi::agg::CAggAcc;
-use crate::abi::agg::{CAggSet, CSiftAggGroup};
+use crate::abi::agg::{CAggAcc, CAggSet, CSiftAggGroup};
 use crate::abi::misc::sift_agg_exact_float;
-use crate::abi::vec::{CSiftAggSlot64, CSiftTwoLevelHT};
-use crate::abi::vec::{CSiftI128, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64};
+use crate::abi::vec::{
+    CSiftAggSlot64, CSiftI128, CSiftTwoLevelHT, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64,
+};
 use crate::common::{agg_col_class, agg_is_ext, agg_is_gen, agg_kind_distinct, f8_takes};
 use crate::consts::{
     SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT,
@@ -441,8 +441,8 @@ pub(crate) unsafe fn set_slot_ext(set: &CAggSet, slot: *const CSiftAggSlot64) ->
     }
 }
 pub unsafe fn sift_rs_group_gid_fold_slice(
-    g_raw: *mut c_void,
-    set_raw: *mut c_void,
+    g_raw: *mut CSiftAggGroup,
+    set_raw: *mut CAggSet,
     n: u16,
     argvec: *const *mut CSiftVec,
     fb_out: *mut CSliceFoldFallback,
@@ -453,8 +453,8 @@ pub unsafe fn sift_rs_group_gid_fold_slice(
             return 0;
         }
         let (g, set, spec) = {
-            let g = &*g_raw.cast::<CSiftAggGroup>();
-            (g, &mut *set_raw.cast::<CAggSet>(), &*g.spec)
+            let g = &*g_raw;
+            (g, &mut *set_raw, &*g.spec)
         };
         let (naggs, aggs, offs) = (spec.naggs as usize, spec.agg, g.off);
         let (gsel, gslots) = (g.sel.as_ptr(), g.slots.as_ptr());
@@ -471,7 +471,7 @@ pub unsafe fn sift_rs_group_gid_fold_slice(
             0
         };
         let mut gid_by_row = [0u32; VEC_LEN];
-        let mut uniq = [ptr::null_mut::<c_void>(); VEC_LEN];
+        let mut uniq = [ptr::null_mut(); VEC_LEN];
         let mut all_cnt = [0i64; VEC_LEN];
         let mut cnt = [0i64; VEC_LEN];
         let mut sel_v = [0u16; VEC_LEN + SEL_SLACK];
@@ -673,7 +673,7 @@ pub unsafe fn sift_rs_group_gid_fold_slice(
                             imn: imn.as_mut_ptr(),
                             imx: imx.as_mut_ptr(),
                             gid_by_row: gid_by_row.as_ptr(),
-                            v_data: v.data,
+                            v_data: v.data.cast(),
                             sel_use,
                             nv,
                         });

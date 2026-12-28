@@ -103,7 +103,14 @@ pub use sift_pg_base::abi::engine::CSiftDirSnapshot;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDirChange {
-    pub fn_cb: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void)>,
+    pub fn_cb: Option<
+        unsafe extern "C" fn(
+            *mut sift_abi::handles::SiftMetaPageData,
+            *mut sift_abi::handles::SiftDirectoryData,
+            *mut c_void,
+            *mut c_void,
+        ),
+    >,
     pub arg: *mut c_void,
     pub release: *const CSiftExtent,
     pub nrelease: c_int,
@@ -515,7 +522,7 @@ pub fn meta_update_rs(
                 SIFT_META_SIZE - SIFT_META_BASE_SIZE,
             );
         }
-        let mut a = pg_leaf!(StoreCallback; p2: arg, p1:  meta_ptr(mp) , p0: fn_cb as *mut c_void, n1: 0, n0: 10);
+        let mut a = pg_leaf!(StoreCallback; p2: arg, p1:  meta_ptr(mp) , p0: fn_cb as *mut u8, n1: 0, n0: 10);
         let st = a.call(err);
         if !st.is_ok() {
             let _ = xlog_abort(&mut xs, err);

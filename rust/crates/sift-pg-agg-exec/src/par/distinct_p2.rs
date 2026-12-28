@@ -370,13 +370,13 @@ fn keys_out(p: &P2) -> bool {
     }
 }
 pub unsafe fn sift_dist_phase2(
-    d_raw: *mut c_void,
+    d_raw: *mut CSiftParDistinct,
     t: c_int,
     part: u32,
     work: *mut CSiftArena,
 ) -> bool {
     unsafe {
-        let d_ptr = d_raw.cast::<CSiftParDistinct>();
+        let d_ptr = d_raw;
         let d = &*d_ptr;
         let zero_tab = CSiftKeyTab {
             a: ptr::null_mut(),

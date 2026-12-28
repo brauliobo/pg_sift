@@ -115,9 +115,9 @@ unsafe fn validate_rdep_tail(
         }
         let rdep_ptr = sec.byte_add(rdep_off as usize);
         if header_only {
-            sift_rdep_validate_header(rdep_ptr, len - rdep_off)
+            sift_rdep_validate_header(rdep_ptr.cast(), len - rdep_off)
         } else {
-            sift_rdep_validate(rdep_ptr, len - rdep_off)
+            sift_rdep_validate(rdep_ptr.cast(), len - rdep_off)
         }
     }
 }

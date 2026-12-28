@@ -37,6 +37,7 @@ pub(crate) unsafe fn sparse_read_and_put_day(
     }
 }
 use super::*;
+use core::ffi::c_void;
 unsafe fn sday_read_cube(
     t: &SiftScopeDayTableC,
     bytes: &[u8],

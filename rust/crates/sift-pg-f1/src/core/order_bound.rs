@@ -1,7 +1,7 @@
 use crate::core::{SiftColBatchC, bit_test};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::{ptr, slice};
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_abi::format::SIFT_BOUND_COMPS;
@@ -222,11 +222,11 @@ pub unsafe fn sift_colk_bound_cmp(
         }
     }
 }
-pub unsafe fn sift_colk_bound_order(a: *const c_void, b: *const c_void) -> c_int {
+pub unsafe fn sift_colk_bound_order(a: *const BoundKeyC, b: *const BoundKeyC) -> c_int {
     if a.is_null() || b.is_null() {
         return 0;
     }
-    let (x, y) = unsafe { (&*a.cast::<BoundKeyC>(), &*b.cast::<BoundKeyC>()) };
+    let (x, y) = unsafe { (&*a, &*b) };
     for t in 0..SIFT_BOUND_COMPS {
         if x.nul[t] != y.nul[t] {
             return if x.nul[t] { 1 } else { -1 };

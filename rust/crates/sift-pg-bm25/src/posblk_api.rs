@@ -13,7 +13,6 @@ use crate::posblk::{sift_rs_posblk_encode, sift_rs_posblk_record_vec, sift_rs_ve
 use crate::query_api::check_bm25;
 use crate::query_api::check_r3;
 use crate::{SIFT_POS_EVERY, SiftPosBlk, SiftPosBuf, SiftPosBytes};
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
@@ -144,7 +143,7 @@ pub(crate) unsafe fn sift_posblk_leb(
 }
 unsafe fn pos_bits_flush(
     w: *mut PosStreamBits,
-    dst: *mut c_void,
+    dst: *mut u8,
     pad: bool,
     flushed: &mut u64,
     eb: &mut SiftErrBuf,
@@ -153,7 +152,7 @@ unsafe fn pos_bits_flush(
     unsafe {
         sift_rs_posblk_bits_take(w, pad, &mut vec, &mut vlen, &mut vcap);
         let st = if vlen > 0 {
-            pg_spool_write(dst, vec.cast(), vlen, eb)
+            pg_spool_write(dst.cast(), vec.cast(), vlen, eb)
         } else {
             SiftStatus::Ok
         };
@@ -211,7 +210,7 @@ unsafe fn pos_stream_gaps(
     src: *mut HostBufFile,
     k: u32,
     w: *mut PosStreamBits,
-    dst: *mut c_void,
+    dst: *mut u8,
     kr: i32,
     upper: bool,
     PosStreamGapsArgs { flushed_out, eb }: PosStreamGapsArgs<'_, '_>,
@@ -242,7 +241,7 @@ unsafe fn pos_stream_gaps(
 }
 pub(crate) unsafe fn posblk_stream_status(
     src: *mut sift_pg_base::abi::engine::CStreamWriter,
-    dst: *mut c_void,
+    dst: *mut u8,
     len: usize,
     k: u32,
     written_out: *mut usize,
@@ -274,7 +273,7 @@ pub(crate) unsafe fn posblk_stream_status(
             pg_pfree(raw_ptr);
             sift_pg_base::try_status!(est);
             let wst = {
-                let wst = pg_spool_write(dst, vec.cast(), vlen, eb);
+                let wst = pg_spool_write(dst.cast(), vec.cast(), vlen, eb);
                 sift_rs_vec_u8_free(vec, vlen, vcap);
                 wst
             };
@@ -318,7 +317,12 @@ pub(crate) unsafe fn posblk_stream_status(
         if !pack {
             crate::try_status!(sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb));
             let raw_hdr = BLK_RAW;
-            crate::try_status!(pg_spool_write(dst, (&raw const raw_hdr).cast(), 1, eb));
+            crate::try_status!(pg_spool_write(
+                dst.cast(),
+                (&raw const raw_hdr).cast(),
+                1,
+                eb
+            ));
             let mut buf = [0u8; BLCKSZ];
             let mut left = len;
             while left > 0 {
@@ -331,7 +335,7 @@ pub(crate) unsafe fn posblk_stream_status(
                     if st1 != SiftStatus::Ok {
                         st1
                     } else {
-                        pg_spool_write(dst, buf.as_ptr().cast(), take, eb)
+                        pg_spool_write(dst.cast(), buf.as_ptr().cast(), take, eb)
                     }
                 });
                 left -= take;
@@ -339,7 +343,12 @@ pub(crate) unsafe fn posblk_stream_status(
             *written_out = len + 1;
             return SiftStatus::Ok;
         }
-        crate::try_status!(pg_spool_write(dst, (&raw const header).cast(), 1, eb));
+        crate::try_status!(pg_spool_write(
+            dst.cast(),
+            (&raw const header).cast(),
+            1,
+            eb
+        ));
         let w = sift_rs_posblk_bits_new();
         sift_rs_posblk_bits_preamble(
             w,

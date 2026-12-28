@@ -22,6 +22,7 @@ use crate::f2::storage::l0::gbuf::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::handles::SiftF2PartPin;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::gbuf_algo::{
     tid_ht_build, tid_ht_cap, tid_row_next_hashed, tid_row_next_sorted, tids_are_sorted,
@@ -238,10 +239,13 @@ pub unsafe fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_pin_tidx(p_0: *mut HostRel, p_1: *mut c_void) -> *const c_void {
+pub unsafe extern "C" fn sift_f2_pin_tidx(
+    p_0: *mut HostRel,
+    p_1: *mut SiftF2PartPin,
+) -> *const sift_abi::ffi::CSiftTidIndexEntry {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null(), |out| {
-            sift_r3_pin_tidx(p_0, p_1, out)
+            sift_r3_pin_tidx(p_0, p_1.cast(), core::ptr::from_mut(out).cast())
         })
     }
 }
@@ -281,7 +285,7 @@ pub unsafe fn sift_r3_pin_tidx(
             if !pin.uncached() {
                 sift_cache_resync_context(pin.cx().cast());
                 if !sift_cache_commit() {
-                    sift_f2_pin_uncache(pin_p);
+                    sift_f2_pin_uncache(pin_p.cast());
                 }
             }
         }

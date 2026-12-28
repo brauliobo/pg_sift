@@ -197,7 +197,7 @@ pub unsafe extern "C" fn sift_f2_rekey_layout(
                 let (mut before_hash, mut schema_hash) = (0u32, 0u32);
                 let mut ceb = SiftErrBuf::default();
                 let st = sift_f2s3_relops_rekey_hash_try(
-                    schema,
+                    schema.cast(),
                     attno,
                     from,
                     to,

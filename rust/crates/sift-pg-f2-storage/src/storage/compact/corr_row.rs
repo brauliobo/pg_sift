@@ -120,7 +120,7 @@ fn reserve_corr(buf: &mut CCorrRowBuf, extra_payload: u32) -> bool {
             let bytes = (ncap as usize) * core::mem::size_of::<CTransformCorrection>();
             let mut eb = SiftErrBuf::default();
             let next = if !buf.corrs.is_null() {
-                sift_host_realloc(buf.corrs.cast::<c_void>(), ptr::null_mut(), bytes, &mut eb)
+                sift_host_realloc(buf.corrs.cast(), ptr::null_mut(), bytes, &mut eb)
                     .cast::<CTransformCorrection>()
             } else {
                 pg_alloc(buf.cx, bytes, false).cast::<CTransformCorrection>()
@@ -144,13 +144,8 @@ fn reserve_corr(buf: &mut CCorrRowBuf, extra_payload: u32) -> bool {
             ncap = ncap.min(SIFT_TRANSFORM_CORR_CAP);
             let mut eb = SiftErrBuf::default();
             let next = if !buf.payload.is_null() {
-                sift_host_realloc(
-                    buf.payload.cast::<c_void>(),
-                    ptr::null_mut(),
-                    ncap as usize,
-                    &mut eb,
-                )
-                .cast::<u8>()
+                sift_host_realloc(buf.payload.cast(), ptr::null_mut(), ncap as usize, &mut eb)
+                    .cast::<u8>()
             } else {
                 pg_alloc(buf.cx, ncap as usize, false)
             };
@@ -232,7 +227,7 @@ struct RowBufPtrs {
     estart: *const *const u32,
 }
 impl RowBufPtrs {
-    unsafe fn from_raw(rb: *const c_void) -> Self {
+    unsafe fn from_raw(rb: *const CSiftRowBuf) -> Self {
         let r = unsafe { &*rb.cast::<CSiftRowBuf>() };
         Self {
             ncols: r.ncols as usize,
@@ -322,7 +317,7 @@ unsafe fn emit_row_from_rb(
             nl,
             parent,
             estart,
-        } = RowBufPtrs::from_raw(rb);
+        } = RowBufPtrs::from_raw(rb.cast());
         let mut hdr_flags = 0u16;
         let mut vals: Vec<CCorrVal> = Vec::with_capacity(ncols);
         let mut strs: Vec<u8> = Vec::new();
@@ -497,7 +492,7 @@ pub unsafe fn sift_rs_corr_row_init(
 }
 pub unsafe fn sift_corr_row_capture_dead(
     buf: *mut CCorrRowBuf,
-    one: *const c_void,
+    one: *const CSiftRowBuf,
     src_gen: u64,
     granule: u32,
     r0: u32,
@@ -516,7 +511,7 @@ pub unsafe fn sift_corr_row_capture_dead(
             if bits_dead(dead, granule, (r0 as usize + r) as u16) {
                 emit_row_from_rb(
                     br,
-                    one,
+                    one.cast(),
                     r,
                     src_gen,
                     granule,
@@ -529,7 +524,7 @@ pub unsafe fn sift_corr_row_capture_dead(
 }
 pub unsafe fn sift_corr_row_snapshot_before_fold(
     buf: *const CCorrRowBuf,
-    one: *const c_void,
+    one: *const CSiftRowBuf,
     src_gen: u64,
     granule: u32,
     fold: *mut c_void,
@@ -639,7 +634,7 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
 }
 unsafe fn val_changed(
     snap: &CorrSnap,
-    after: *const c_void,
+    after: *const CSiftRowBuf,
     c: usize,
     ia: usize,
     ib: usize,
@@ -678,7 +673,7 @@ unsafe fn val_changed(
         snap.i_cols[c][ia] != *ai.add(ib)
     }
 }
-unsafe fn row_changed(snap: &CorrSnap, after: *const c_void, r: usize) -> bool {
+unsafe fn row_changed(snap: &CorrSnap, after: *const CSiftRowBuf, r: usize) -> bool {
     unsafe {
         let ar = &*after.cast::<CSiftRowBuf>();
         let aest = ar.estart.cast::<*const u32>();
@@ -736,7 +731,7 @@ unsafe fn row_changed(snap: &CorrSnap, after: *const c_void, r: usize) -> bool {
 pub unsafe fn sift_corr_row_diff_after_fold(
     buf: *mut CCorrRowBuf,
     snap: *mut CorrSnap,
-    after: *const c_void,
+    after: *const CSiftRowBuf,
     src_gen: u64,
     granule: u32,
     r0: u32,
@@ -769,7 +764,7 @@ pub unsafe fn sift_corr_row_diff_after_fold(
                     );
                     emit_row_from_rb(
                         br,
-                        after,
+                        after.cast(),
                         r,
                         src_gen,
                         granule,
@@ -814,19 +809,14 @@ pub unsafe fn sift_corr_row_attach_draft(d: *mut u8, buf: *const CCorrRowBuf) {
         let mut eb = SiftErrBuf::default();
         let corrs_bytes = (new_nc as usize) * core::mem::size_of::<CTransformCorrection>();
         let new_corrs = if !old_corrs.is_null() {
-            sift_host_realloc(
-                old_corrs.cast::<c_void>(),
-                ptr::null_mut(),
-                corrs_bytes,
-                &mut eb,
-            )
-            .cast::<CTransformCorrection>()
+            sift_host_realloc(old_corrs.cast(), ptr::null_mut(), corrs_bytes, &mut eb)
+                .cast::<CTransformCorrection>()
         } else {
             pg_alloc(ptr::null_mut(), corrs_bytes, false).cast::<CTransformCorrection>()
         };
         let new_pay = if !old_pay.is_null() {
             sift_host_realloc(
-                old_pay.cast::<c_void>(),
+                old_pay.cast(),
                 ptr::null_mut(),
                 new_pb.max(1) as usize,
                 &mut eb,

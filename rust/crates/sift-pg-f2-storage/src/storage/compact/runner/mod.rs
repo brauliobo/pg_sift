@@ -121,7 +121,7 @@ pub unsafe fn sift_rs_compact_drop_cols_wide(
     rel_ext: *mut *mut CExtent,
     nrel: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_compact_drop_cols_wide_try(rel, v, remap, r0, r1, rel_ext, nrel) }?;
+    unsafe { sift_f2d_compact_drop_cols_wide_try(rel, v.cast(), remap, r0, r1, rel_ext, nrel) }?;
     Ok(())
 }
 /* ---- 2. compact/dead.c ---- */
@@ -134,13 +134,13 @@ pub unsafe fn sift_compact_bits_of(
 ) -> CCompactDead {
     unsafe {
         pg_result_out(rel, CCompactDead::default(), |dead| {
-            sift_rs_compact_bits_of(rel, d, ngranules, grows, hc, dead)
+            sift_rs_compact_bits_of(rel, d.cast(), ngranules, grows, hc, dead)
         })
     }
 }
 pub unsafe fn sift_rs_compact_bits_of(
     rel: *mut HostRel,
-    d: *const c_void,
+    d: *const CSiftPartDesc,
     ngranules: u32,
     grows: *const u16,
     hc: *mut c_void,
@@ -180,7 +180,7 @@ pub unsafe fn sift_rs_compact_bits_of(
         sift_pg_base::guard::call_host(|__err| {
             sift_f2d_compact_dv_walk_bits_try(SiftF2dCompactDvWalkBitsTryArgs {
                 rel,
-                d,
+                d: d.cast(),
                 _ngranules: ngranules,
                 grows,
                 hc,
@@ -232,7 +232,7 @@ pub unsafe fn sift_rs_compact_ranges_begin(
 }
 pub unsafe fn sift_compact_ranges_end(ranges: *mut c_void) {
     if !ranges.is_null() {
-        unsafe { sift_f2d_compact_ranges_end(ranges) };
+        unsafe { sift_f2d_compact_ranges_end(ranges.cast()) };
     }
 }
 pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
@@ -243,8 +243,19 @@ pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
     out_ov: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_f2d_compact_ranges_overlap_try(ranges, a, b, pruning, out_ov, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    let st = unsafe {
+        sift_f2d_compact_ranges_overlap_try(
+            ranges.cast(),
+            a.cast(),
+            b.cast(),
+            pruning,
+            out_ov,
+            &mut eb,
+        )
+    };
+    if st != SiftStatus::Ok {
+        return Err(crate::storage::common::err_from_buf(st, &eb));
+    }
     let _ = SIFT_PART_EXT_KEY_MARKS;
     Ok(())
 }
@@ -332,13 +343,13 @@ pub unsafe fn sift_rs_compact_read_inputs(
         }
         for i in 0..ng {
             let dst = ins.add(i * COMPACT_IN_SIZE);
-            let found: *const c_void = if !source.is_null() {
+            let found = if !source.is_null() {
                 sift_f2d_spool_read_desc_try(source, dst)?;
-                dst.cast::<c_void>()
+                dst.cast()
             } else {
                 let want = *gens.add(i);
                 match by_gen.binary_search_by_key(&want, |&(g, _)| g) {
-                    Ok(pos) => parts.add(by_gen[pos].1 * PART_DESC_SIZE).cast::<c_void>(),
+                    Ok(pos) => parts.add(by_gen[pos].1 * PART_DESC_SIZE).cast(),
                     Err(_) => {
                         return Err(sift_host::SiftError::new(
                             sift_host::SiftErrorKind::HostPropagate {
@@ -373,18 +384,18 @@ pub use crate::storage::compact::runner::part_io::*;
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_storage_storage_compact_exec_core: sift_pg_base::FnTable<14> =
     sift_pg_base::FnTable([
-        plan_api::sift_compact_candidates as *const ::core::ffi::c_void,
-        plan_api::sift_compact_plan_chained_cut as *const ::core::ffi::c_void,
-        vac::maint_api::sift_f2_compact_policy as *const ::core::ffi::c_void,
-        vac::maint_api::sift_f2_l0_crowded as *const ::core::ffi::c_void,
-        vac::maint_api::sift_f2_maint_note_flushes as *const ::core::ffi::c_void,
-        vac::maint_api::sift_f2_maint_note_parts as *const ::core::ffi::c_void,
-        vac::maint_api::sift_f2_maint_step as *const ::core::ffi::c_void,
-        vac::maint_api::sift_f2_request_tail_if_due as *const ::core::ffi::c_void,
-        vac::maint_api::sift_f2_rescan_rel as *const ::core::ffi::c_void,
-        vac::par_api::sift_vm_dirty_build as *const ::core::ffi::c_void,
-        vac::par_api::sift_vm_dirty_capture as *const ::core::ffi::c_void,
-        vac::run_api::sift_f2_fold_due as *const ::core::ffi::c_void,
-        vac::run_api::sift_f2_vacuum_run as *const ::core::ffi::c_void,
-        vac::run_api::sift_f2_vacuum_run_step as *const ::core::ffi::c_void,
+        plan_api::sift_compact_candidates as *const (),
+        plan_api::sift_compact_plan_chained_cut as *const (),
+        vac::maint_api::sift_f2_compact_policy as *const (),
+        vac::maint_api::sift_f2_l0_crowded as *const (),
+        vac::maint_api::sift_f2_maint_note_flushes as *const (),
+        vac::maint_api::sift_f2_maint_note_parts as *const (),
+        vac::maint_api::sift_f2_maint_step as *const (),
+        vac::maint_api::sift_f2_request_tail_if_due as *const (),
+        vac::maint_api::sift_f2_rescan_rel as *const (),
+        vac::par_api::sift_vm_dirty_build as *const (),
+        vac::par_api::sift_vm_dirty_capture as *const (),
+        vac::run_api::sift_f2_fold_due as *const (),
+        vac::run_api::sift_f2_vacuum_run as *const (),
+        vac::run_api::sift_f2_vacuum_run_step as *const (),
     ]);

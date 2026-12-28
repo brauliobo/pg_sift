@@ -211,13 +211,15 @@ impl ParRun {
     }
     fn ring_settle_item(&self, item: u32, replay: bool) -> bool {
         if replay && let Some(fb) = self.ops.fallback_item {
-            let st = unsafe { sift_par_host_call_fallback(fb, self.ctx, item, self.err_buf) };
+            let st =
+                unsafe { sift_par_host_call_fallback(fb, self.ctx.cast(), item, self.err_buf) };
             if self.record_leader_err(st) {
                 return false;
             }
         }
         if let Some(rel) = self.ops.release_slot {
-            let st = unsafe { sift_par_host_call_release(rel, self.ctx, item, self.err_buf) };
+            let st =
+                unsafe { sift_par_host_call_release(rel, self.ctx.cast(), item, self.err_buf) };
             if self.record_leader_err(st) {
                 return false;
             }
@@ -290,7 +292,8 @@ impl ParRun {
             return Some(true);
         };
         let mut out = false;
-        let st = unsafe { sift_par_host_call_may_feed(mf, self.ctx, &mut out, self.err_buf) };
+        let st =
+            unsafe { sift_par_host_call_may_feed(mf, self.ctx.cast(), &mut out, self.err_buf) };
         if self.record_leader_err(st) {
             return None;
         }
@@ -351,7 +354,13 @@ impl ParRun {
                 }
                 let mut made = false;
                 let st = unsafe {
-                    sift_par_host_call_feed(feed_fn, self.ctx, pub_n, &mut made, self.err_buf)
+                    sift_par_host_call_feed(
+                        feed_fn,
+                        self.ctx.cast(),
+                        pub_n,
+                        &mut made,
+                        self.err_buf,
+                    )
                 };
                 if self.record_leader_err(st) {
                     return;
@@ -393,7 +402,7 @@ impl ParRun {
             }
             let mut made = false;
             let st = unsafe {
-                sift_par_host_call_feed(feed_fn, self.ctx, item, &mut made, self.err_buf)
+                sift_par_host_call_feed(feed_fn, self.ctx.cast(), item, &mut made, self.err_buf)
             };
             if self.record_leader_err(st) || !made {
                 return;
@@ -558,9 +567,9 @@ fn run_phase_with_pool(
     leader_fn: fn(&ParRun),
 ) -> bool {
     unsafe {
-        let raw = (r as *const ParRun) as *mut c_void;
+        let raw = (r as *const ParRun) as *mut u8;
         if r.nthreads > 1 {
-            sift_par_pool_start(r.nthreads, helper_job, tramp_stop, raw);
+            sift_par_pool_start(r.nthreads, helper_job, tramp_stop, raw.cast());
         }
         leader_fn(r);
         if r.nthreads > 1 {
@@ -669,7 +678,7 @@ pub unsafe fn sift_rs_par_run(
             let mut sealed = false;
             let st = sift_par_host_call_seal(
                 seal_fn,
-                run.ctx,
+                run.ctx.cast(),
                 &mut run.nparts,
                 &mut serr,
                 &mut sealed,
@@ -700,7 +709,7 @@ pub unsafe fn sift_rs_par_run(
         }
         if run.leader_err() != SiftStatus::Ok {
             if !run.q.is_null() {
-                sift_par_host_pfree(run.q as *mut c_void);
+                sift_par_host_pfree(run.q.cast());
             }
             return run.leader_err();
         }
@@ -708,7 +717,7 @@ pub unsafe fn sift_rs_par_run(
         if sift_errlatch_get(&run.lt, &mut werr) {
             if werr.code != SIFT_ERR_WORK_MEM || run.ops.overflow_drain.is_none() {
                 if !run.q.is_null() {
-                    sift_par_host_pfree(run.q as *mut c_void);
+                    sift_par_host_pfree(run.q.cast());
                 }
                 *out_worker_err = werr;
                 *out_rethrow_worker = true;
@@ -718,7 +727,7 @@ pub unsafe fn sift_rs_par_run(
                 run.ring_close(true);
                 if run.leader_err() != SiftStatus::Ok {
                     if !run.q.is_null() {
-                        sift_par_host_pfree(run.q as *mut c_void);
+                        sift_par_host_pfree(run.q.cast());
                     }
                     return run.leader_err();
                 }
@@ -728,7 +737,7 @@ pub unsafe fn sift_rs_par_run(
             if let Some(drain_fn) = run.ops.overflow_drain {
                 let st = sift_par_host_call_overflow_drain(
                     drain_fn,
-                    run.ctx,
+                    run.ctx.cast(),
                     left.as_ptr(),
                     nleft,
                     run.err_buf,
@@ -740,7 +749,7 @@ pub unsafe fn sift_rs_par_run(
             return finish_morsel_q(run.q.cast(), &mut *(out_ok), false);
         }
         if let Some(finish_fn) = run.ops.finish {
-            let st = sift_par_host_call_finish(finish_fn, run.ctx, run.err_buf);
+            let st = sift_par_host_call_finish(finish_fn, run.ctx.cast(), run.err_buf);
             if st != SiftStatus::Ok {
                 return free_q_and_status(run.q.cast(), st);
             }
@@ -751,7 +760,7 @@ pub unsafe fn sift_rs_par_run(
 #[inline]
 fn free_q_and_status(q: *mut c_void, st: SiftStatus) -> SiftStatus {
     if !q.is_null() {
-        unsafe { sift_par_host_pfree(q) };
+        unsafe { sift_par_host_pfree(q.cast()) };
     }
     st
 }

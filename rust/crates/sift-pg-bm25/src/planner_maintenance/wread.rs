@@ -81,33 +81,34 @@ unsafe extern "C" fn drop_pg_wbuf_reader(p: *mut c_void) {
         drop(unsafe { Box::from_raw(p.cast::<RsPgWbufReader>()) });
     }
 }
-pub(crate) fn page_ruled_out_cb(reader: *mut c_void, data: *mut c_void) -> Result<bool, SiftError> {
-    unsafe {
-        let r = &(*reader.cast::<RsPgWbufReader>()).st;
-        let ph = &*data.cast::<WbufPageHeader>();
-        if r.force
-            || r.filter.is_none()
-            || (ph.flags & (SIFT_WBUFPAGE_SPANS | SIFT_WBUFPAGE_DELETED)) != 0
-        {
-            return Ok(false);
-        }
-        let Some(f) = r.filter else {
-            return Ok(false);
-        };
-        let (bloom_ptr, nwords) = if (ph.flags & SIFT_WBUFPAGE_WIDE) != 0 {
-            let fh = &*data.cast::<WbufFieldHeader>();
-            (fh.wide.as_ptr(), SIFT_WBUF_WIDE_WORDS as i32)
-        } else {
-            (ph.bloom.as_ptr(), 4)
-        };
-        let res = host::filter_page(
-            f as *mut c_void,
-            r.filter_arg,
-            bloom_ptr.cast_mut().cast(),
-            i64::from(nwords),
-        )?;
-        Ok(!res)
+pub(crate) fn page_ruled_out_cb(
+    reader: *mut RsPgWbufReader,
+    data: *mut u8,
+) -> Result<bool, SiftError> {
+    let r = unsafe { &(*reader).st };
+    let ph = unsafe { &*data.cast::<WbufPageHeader>() };
+    if r.force
+        || r.filter.is_none()
+        || (ph.flags & (SIFT_WBUFPAGE_SPANS | SIFT_WBUFPAGE_DELETED)) != 0
+    {
+        return Ok(false);
     }
+    let Some(f) = r.filter else {
+        return Ok(false);
+    };
+    let (bloom_ptr, nwords) = if (ph.flags & SIFT_WBUFPAGE_WIDE) != 0 {
+        let fh = unsafe { &*data.cast::<WbufFieldHeader>() };
+        (fh.wide.as_ptr(), SIFT_WBUF_WIDE_WORDS as c_int)
+    } else {
+        (ph.bloom.as_ptr(), 4)
+    };
+    let res = host::filter_page(
+        (f as *mut u8).cast(),
+        r.filter_arg,
+        bloom_ptr.cast_mut().cast(),
+        i64::from(nwords),
+    )?;
+    Ok(!res)
 }
 impl WbufPageHost for WbufPageState {
     fn next_page(&mut self, force: bool) -> Result<Option<(usize, u16, bool)>, SiftError> {
@@ -335,8 +336,8 @@ pub(crate) fn wbuf_has_docs(index: *mut HostRel, entry: &SiftSegEntry) -> Result
     }
 }
 pub(crate) fn collect_docs_cb(
-    reader: *mut c_void,
-    data: *mut c_void,
+    reader: *mut RsPgWbufReader,
+    data: *mut u8,
     offsets: *mut c_void,
     tids: *mut c_void,
     size: u64,
@@ -363,7 +364,7 @@ pub(crate) fn wbuf_bulkdelete(
     entry: &SiftSegEntry,
     cb: *mut c_void,
     cbstate: *mut c_void,
-    stats: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
 ) -> Result<i64, SiftError> {
     unsafe {
         let mcxt = pg_mcxt_current();
@@ -375,7 +376,7 @@ pub(crate) fn wbuf_bulkdelete(
             r.cast(),
             cb,
             cbstate,
-            stats,
+            stats.cast(),
             (*r).st.hs as u64,
         );
         wbuf_close(r);
@@ -383,8 +384,8 @@ pub(crate) fn wbuf_bulkdelete(
     }
 }
 pub(crate) fn verify_page_cb(
-    reader: *mut c_void,
-    data: *mut c_void,
+    reader: *mut RsPgWbufReader,
+    data: *mut u8,
     size: u64,
     block: u64,
 ) -> Result<u64, SiftError> {
@@ -469,18 +470,16 @@ pub(crate) unsafe fn wbuf_open_st(
     }
 }
 pub(crate) unsafe fn wbuf_next_st(
-    r: *mut c_void,
-    doc: &mut CSiftWbufDoc,
+    r: *mut RsPgWbufReader,
+    doc: *mut CSiftWbufDoc,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let got = wbuf_next(&mut *r.cast::<RsPgWbufReader>(), &mut *doc)?;
-        *out = got;
-        Ok(())
-    }
+    let got = wbuf_next(unsafe { &mut *r }, unsafe { &mut *doc })?;
+    unsafe { *out = got };
+    Ok(())
 }
 pub(crate) unsafe fn wbuf_finish_st(
-    r: *mut c_void,
+    r: *mut RsPgWbufReader,
     note_walked: bool,
     fields: bool,
     fdocs: *mut u64,
@@ -488,18 +487,18 @@ pub(crate) unsafe fn wbuf_finish_st(
     ndocs: *mut u64,
     sum_dl: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
+    let rr = unsafe { &mut *r };
+    if note_walked {
+        wbuf_note_walked(rr)?;
+    }
+    if fields {
+        unsafe { wbuf_skipped_fields(rr, fdocs, fsum) };
+    }
+    let (nd, dl) = wbuf_totals(rr);
     unsafe {
-        let rr = &mut *r.cast::<RsPgWbufReader>();
-        if note_walked {
-            wbuf_note_walked(rr)?;
-        }
-        if fields {
-            wbuf_skipped_fields(rr, fdocs, fsum);
-        }
-        let (nd, dl) = wbuf_totals(rr);
         sift_pg_base::guard::write_opt(ndocs, nd);
         sift_pg_base::guard::write_opt(sum_dl, dl);
         wbuf_close(r.cast());
-        Ok(())
     }
+    Ok(())
 }

@@ -9,6 +9,7 @@ use crate::guard::{opt_slice, run_ffi};
 use crate::host::sift_horizon_vacuum_read_end;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_BUILT;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -19,7 +20,6 @@ use sift_f2_part::probe_write::{
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 #[derive(Copy, Clone, Default, Debug)]
 struct VacStatsAccum {
     parts_clean_skipped: u64,
@@ -117,12 +117,12 @@ pub(crate) unsafe fn sift_f2s3_write_plan_gran_runs_rs(
         unsafe { *runs_out.add(i) = *r };
     }
     *skipped_out = skipped;
-    cnt as i32
+    cnt as c_int
 }
 pub(crate) struct SiftF2s3WriteApplyProbeHitsRsArgs<'a0> {
     pub(crate) rel: *mut HostRel,
     pub(crate) spec: *const sift_pg_base::abi::CSiftPartSpec,
-    pub(crate) stats: *mut c_void,
+    pub(crate) stats: *mut sift_abi::handles::SiftAggScanStats,
     pub(crate) slots: *const CSiftPartitionEntry,
     pub(crate) nslots: c_int,
     pub(crate) hits_in: *const ProbeDeadHitC,
@@ -171,10 +171,10 @@ pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
                 let st = sift_f2s3_wr_apply_del_bulk_try(
                     rel,
                     spec,
-                    stats,
+                    stats.cast(),
                     e,
                     recs.as_ptr().add(start),
-                    run.count as i32,
+                    run.count as c_int,
                     &mut ceb,
                 );
                 sift_pg_base::pg::error::check_status(st, &ceb)?;
@@ -213,13 +213,13 @@ pub unsafe extern "C" fn sift_f2_aminsert(
         pg_rs_call_out(index, false, |out, eb| {
             sift_f2s3_wr_aminsert_try(
                 index,
-                values,
+                values.cast(),
                 isnull,
-                heap_tid,
+                heap_tid.cast(),
                 heap,
                 check_unique,
                 index_unchanged,
-                index_info,
+                index_info.cast(),
                 out,
                 eb,
             )
@@ -232,7 +232,7 @@ unsafe fn try_settled_manifest_impl(
     budget: u64,
     out: &mut CSiftManifestRead,
 ) -> Result<bool, SiftError> {
-    let mut mr: CSiftManifestRead = FromZeros::new_zeroed();
+    let mut mr: CSiftManifestRead = unsafe { zeroed() };
     let mut eb = SiftErrBuf::default();
     let st =
         unsafe { sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr, &mut eb) };
@@ -345,7 +345,7 @@ pub unsafe fn sift_f2_settled_manifest(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> CSiftManifestRead {
-    let mut mr: CSiftManifestRead = FromZeros::new_zeroed();
+    let mut mr: CSiftManifestRead = unsafe { zeroed() };
     unsafe {
         let _ = sift_f2_try_settled_manifest(rel, spec, u64::MAX, &mut mr);
     }
@@ -379,11 +379,11 @@ pub(crate) unsafe fn track_probe_heap_try(
     }
 }
 pub unsafe extern "C" fn sift_f2_ambulkdelete(
-    info: *mut c_void,
-    stats: *mut c_void,
+    info: *mut sift_abi::handles::IndexVacuumInfo,
+    stats: *mut sift_abi::handles::IndexBulkDeleteResult,
     callback: *const c_void,
     callback_state: *mut c_void,
-) -> *mut c_void {
+) -> *mut sift_abi::handles::IndexBulkDeleteResult {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             sift_f2s3_wr_ambulkdelete_try(info, stats, callback, callback_state, out)
@@ -391,9 +391,9 @@ pub unsafe extern "C" fn sift_f2_ambulkdelete(
     }
 }
 pub unsafe extern "C" fn sift_f2_amvacuumcleanup(
-    info: *mut c_void,
-    stats: *mut c_void,
-) -> *mut c_void {
+    info: *mut sift_abi::handles::IndexVacuumInfo,
+    stats: *mut sift_abi::handles::IndexBulkDeleteResult,
+) -> *mut sift_abi::handles::IndexBulkDeleteResult {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_f2s3_wr_amvacuumcleanup_try(info, stats, out, eb)

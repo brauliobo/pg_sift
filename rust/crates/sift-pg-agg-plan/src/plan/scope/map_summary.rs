@@ -3,8 +3,8 @@ use crate::plan::abi::scope::{CScopePlan, SCOPE_LAYOUT_MEAS};
 use crate::plan::common::write_opt;
 use crate::plan::scope::dim_compose::dimension_groups::{expr_hashable_det, pext_append_map_meas};
 use crate::plan::scope::lookup_map::map_each::{
-    const_lists_equal, fn_rel_path, map_eval_slot_row, map_inspect_bin_node, map_key_safe,
-    map_prepare_cands, map_slot_passes_quals,
+    FnRelPathArgs, const_lists_equal, fn_rel_path, map_eval_slot_row, map_inspect_bin_node,
+    map_key_safe, map_prepare_cands, map_slot_passes_quals,
 };
 use crate::plan::scope::pg_leaf::{expr_eq, lappend, list_len, list_nth, scope_pg_call, u2p};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
@@ -27,7 +27,7 @@ pub struct SiftRsMapMeasCand {
 }
 pub unsafe fn sift_agg_scope_map_rel_fn(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *const c_void,
+    rel: *const sift_abi::PgNode,
     p: *const CScopePlan,
     allow_join: bool,
     col_out: *mut c_int,
@@ -36,11 +36,11 @@ pub unsafe fn sift_agg_scope_map_rel_fn(
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
         let (mut col, mut is_text) = (0i32, false);
-        ok = fn_rel_path(crate::plan::scope::lookup_map::map_each::FnRelPathArgs {
-            root,
-            rel,
-            p,
-            allow_join,
+        ok = fn_rel_path(FnRelPathArgs {
+            root: root,
+            rel: rel,
+            p: p,
+            allow_join: allow_join,
             want_recordset: false,
             col_out: if col_out.is_null() {
                 None
@@ -66,13 +66,13 @@ pub unsafe fn sift_agg_scope_map_rel_fn(
     ok
 }
 fn find_in_expr_list(
-    list: *const c_void,
-    target: *const c_void,
+    list: *const sift_abi::PgNode,
+    target: *const sift_abi::PgNode,
 ) -> Result<Option<c_int>, SiftError> {
     let len = list_len((list.cast_mut()) as usize as u64)?;
     for i in 0..len {
         if expr_eq(
-            list_nth((list.cast_mut()) as usize as u64, i)? as usize as *mut c_void,
+            list_nth((list.cast_mut()) as usize as u64, i)? as usize as *mut sift_abi::PgNode,
             target.cast_mut(),
         )? {
             return Ok(Some(i));
@@ -80,7 +80,7 @@ fn find_in_expr_list(
     }
     Ok(None)
 }
-pub unsafe fn sift_agg_scope_map_each_group(p: *mut CScopePlan, g: *mut c_void) -> bool {
+pub unsafe fn sift_agg_scope_map_each_group(p: *mut CScopePlan, g: *mut sift_abi::PgNode) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
@@ -89,7 +89,7 @@ pub unsafe fn sift_agg_scope_map_each_group(p: *mut CScopePlan, g: *mut c_void) 
         if !plan.spec.map_each || !expr_hashable_det(g)? || !map_key_safe(p, g, true)? {
             return Ok(());
         }
-        if find_in_expr_list(plan.map_out_exprs, g)?.is_none() {
+        if find_in_expr_list(plan.map_out_exprs.cast_const().cast(), g)?.is_none() {
             plan.map_out_exprs = u2p(lappend(
                 (plan.map_out_exprs) as usize as u64,
                 (g) as usize as u64,
@@ -101,7 +101,10 @@ pub unsafe fn sift_agg_scope_map_each_group(p: *mut CScopePlan, g: *mut c_void) 
     })();
     ok
 }
-pub unsafe fn sift_agg_scope_map_each_out_col(p: *mut CScopePlan, n: *mut c_void) -> c_int {
+pub unsafe fn sift_agg_scope_map_each_out_col(
+    p: *mut CScopePlan,
+    n: *mut sift_abi::PgNode,
+) -> c_int {
     let mut col = -1;
     let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
@@ -110,7 +113,7 @@ pub unsafe fn sift_agg_scope_map_each_out_col(p: *mut CScopePlan, n: *mut c_void
         if !plan.spec.map_each || n.is_null() {
             return Ok(());
         }
-        if let Some(idx) = find_in_expr_list(plan.map_out_exprs, n)? {
+        if let Some(idx) = find_in_expr_list(plan.map_out_exprs.cast_const().cast(), n)? {
             col = idx;
             return Ok(());
         }
@@ -165,11 +168,11 @@ pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
                     if !static_inj {
                         break;
                     }
-                    let ri = list_nth((plan.spec.map_slot_vals) as usize as u64, i as i32)? as usize
-                        as *mut c_void;
+                    let ri = list_nth((plan.spec.map_slot_vals) as usize as u64, i as c_int)?
+                        as usize as *mut sift_abi::PgNode;
                     for j in 0..i {
-                        let rj = list_nth((plan.spec.map_slot_vals) as usize as u64, j as i32)?
-                            as usize as *mut c_void;
+                        let rj = list_nth((plan.spec.map_slot_vals) as usize as u64, j as c_int)?
+                            as usize as *mut sift_abi::PgNode;
                         if const_lists_equal(ri, rj)? {
                             static_inj = false;
                             break 'outer;
@@ -221,7 +224,7 @@ pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
 }
 fn eval_map_bin_filter_rec(
     p: *const CScopePlan,
-    n: *const c_void,
+    n: *const sift_abi::PgNode,
 ) -> Result<Option<c_int>, SiftError> {
     let Some(plan) = (unsafe { p.as_ref() }) else {
         return Ok(None);
@@ -250,7 +253,8 @@ fn eval_map_bin_filter_rec(
             let mut acc = if is_and { 31 } else { 0 };
             let len = list_len((args.cast_mut()) as usize as u64)?;
             for i in 0..len {
-                let sub = list_nth((args.cast_mut()) as usize as u64, i)? as usize as *mut c_void;
+                let sub = list_nth((args.cast_mut()) as usize as u64, i)? as usize
+                    as *mut sift_abi::PgNode;
                 let Some(bm) = eval_map_bin_filter_rec(p, sub)? else {
                     return Ok(None);
                 };
@@ -268,7 +272,7 @@ pub unsafe extern "C" fn sift_agg_scope_map_bin_filter(
 ) -> bool {
     unsafe {
         scope_pg_call(false, || {
-            if let Some(m) = eval_map_bin_filter_rec(p, n)? {
+            if let Some(m) = eval_map_bin_filter_rec(p, n.cast())? {
                 write_opt(mask, m);
                 Ok(true)
             } else {

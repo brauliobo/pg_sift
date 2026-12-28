@@ -36,55 +36,14 @@ impl PgHost {
         Ok(self.call(op, a, b, c)? as i64)
     }
 }
-unsafe extern "C" {
-    fn sift_agg_node_list(
-        nodes: *const u64,
-        count: c_int,
-        conjunction: bool,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_agg_pg_children(
-        node: u64,
-        kind: c_int,
-        flags: c_int,
-        skip_const_list: bool,
-        out: *mut u64,
-        cap: c_int,
-        n_out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+sift_pg_base::pg_status! {
+    fn sift_agg_node_list(nodes: *const u64, count: c_int, conjunction: bool, out: *mut u64);
+    pub fn sift_agg_pg_children(node: u64, kind: c_int, flags: c_int, skip_const_list: bool, out: *mut u64, cap: c_int, n_out: *mut c_int);
 }
 unsafe extern "C" {
     fn sift_ast_length(node: *const PgList) -> u64;
     fn sift_ast_nth(node: *const PgList, index: c_int) -> u64;
-    fn sift_ast_equal(
-        node: *mut PgNode,
-        other: *mut PgNode,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ast_copy(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_ast_strip(node: *mut PgNode) -> u64;
-    fn sift_ast_type(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_typmod(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_collation(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_base_type(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_implicit(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_explicit(node: *mut PgList, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_conjunction(
-        node: *mut PgNode,
-        other: *mut PgNode,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ast_clauses(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_volatile(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_mutable(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_subplans(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_raises(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_quiet(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_extern_param(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_ast_tag(node: *mut PgNode) -> u64;
     fn sift_ast_var_info(node: *mut PgNode) -> u64;
     fn sift_ast_var_type(node: *mut PgNode) -> u64;
@@ -94,7 +53,6 @@ unsafe extern "C" {
     fn sift_ast_operator(node: *mut PgNode) -> u64;
     fn sift_ast_op_args(node: *mut PgNode) -> u64;
     fn sift_ast_op_collation(node: *mut PgNode) -> u64;
-    fn sift_ast_opcode(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_ast_function(node: *mut PgNode) -> u64;
     fn sift_ast_func_args(node: *mut PgNode) -> u64;
     fn sift_ast_func_collation(node: *mut PgNode) -> u64;
@@ -130,7 +88,6 @@ unsafe extern "C" {
     fn sift_ast_limit(node: *mut PgNode) -> u64;
     fn sift_ast_query_flags(node: *mut PgNode) -> u64;
     fn sift_ast_rte(node: *mut PgNode, other: u32) -> u64;
-    fn sift_ast_rte_flags(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_ast_relid(node: *mut PgNode) -> u64;
     fn sift_ast_subquery(node: *mut PgNode) -> u64;
     fn sift_ast_rtindex(node: *mut PgNode) -> u64;
@@ -140,38 +97,52 @@ unsafe extern "C" {
     fn sift_ast_partition(node: *mut PgNode) -> u64;
     fn sift_ast_order(node: *mut PgNode) -> u64;
     fn sift_ast_frame(node: *mut PgNode) -> u64;
-    fn sift_ast_sort_expr(
-        node: *mut PgNode,
-        other: *mut PgList,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn sift_ast_has_sortref(id: u32, other: *mut PgList) -> u64;
     fn sift_ast_sortref(node: *mut PgNode) -> u64;
     fn sift_ast_window(node: *mut PgNode) -> u64;
     fn sift_ast_window_args(node: *mut PgNode) -> u64;
-    fn sift_ast_builtin(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_aggregate_name(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_arithmetic(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_strict(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_mergeable(id: u32, other: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_typlen(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_array_type(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_type_flags(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_byte_equal(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_image_equal(id: u32, other: u32, out: *mut u64, err: *mut SiftErrBuf)
-    -> SiftStatus;
-    fn sift_ast_type_class(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_element_type(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_commutator(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_negator(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_strategy(id: u32, other: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_deterministic(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_ast_coalesce_args(node: *mut PgNode) -> u64;
     fn sift_ast_coalesce_type(node: *mut PgNode) -> u64;
     fn sift_ast_scalar_op(node: *mut PgNode) -> u64;
     fn sift_ast_scalar_args(node: *mut PgNode) -> u64;
     fn sift_ast_scalar_collation(node: *mut PgNode) -> u64;
+}
+sift_pg_base::pg_status! {
+    fn sift_ast_equal(node: *mut PgNode, other: *mut PgNode, out: *mut u64);
+    fn sift_ast_copy(node: *mut PgNode, out: *mut u64);
+    fn sift_ast_type(node: *mut PgNode, out: *mut u64);
+    fn sift_ast_typmod(node: *mut PgNode, out: *mut u64);
+    fn sift_ast_collation(node: *mut PgNode, out: *mut u64);
+    fn sift_ast_base_type(id: u32, out: *mut u64);
+    fn sift_ast_implicit(node: *mut PgNode, out: *mut u64);
+    fn sift_ast_explicit(node: *mut PgList, out: *mut u64);
+    fn sift_ast_conjunction(node: *mut PgNode, other: *mut PgNode, out: *mut u64);
+    fn sift_ast_clauses(node: *mut PgNode, out: *mut u64);
+    fn sift_ast_volatile(node: *mut PgNode, out: *mut u64);
+    fn sift_ast_mutable(node: *mut PgNode, out: *mut u64);
+    fn sift_ast_subplans(node: *mut PgNode, out: *mut u64);
+    fn sift_ast_raises(node: *mut PgNode, out: *mut u64);
+    fn sift_ast_quiet(node: *mut PgNode, out: *mut u64);
+    fn sift_ast_extern_param(node: *mut PgNode, out: *mut u64);
+    fn sift_ast_opcode(node: *mut PgNode, out: *mut u64);
+    fn sift_ast_rte_flags(node: *mut PgNode, out: *mut u64);
+    fn sift_ast_sort_expr(node: *mut PgNode, other: *mut PgList, out: *mut u64);
+    fn sift_ast_builtin(id: u32, out: *mut u64);
+    fn sift_ast_aggregate_name(id: u32, out: *mut u64);
+    fn sift_ast_arithmetic(id: u32, out: *mut u64);
+    fn sift_ast_strict(id: u32, out: *mut u64);
+    fn sift_ast_mergeable(id: u32, other: u32, out: *mut u64);
+    fn sift_ast_typlen(id: u32, out: *mut u64);
+    fn sift_ast_array_type(id: u32, out: *mut u64);
+    fn sift_ast_type_flags(id: u32, out: *mut u64);
+    fn sift_ast_byte_equal(id: u32, out: *mut u64);
+    fn sift_ast_image_equal(id: u32, other: u32, out: *mut u64);
+    fn sift_ast_type_class(id: u32, out: *mut u64);
+    fn sift_ast_element_type(id: u32, out: *mut u64);
+    fn sift_ast_commutator(id: u32, out: *mut u64);
+    fn sift_ast_negator(id: u32, out: *mut u64);
+    fn sift_ast_strategy(id: u32, other: u32, out: *mut u64);
+    fn sift_ast_deterministic(id: u32, out: *mut u64);
 }
 #[inline]
 fn ast_result(

@@ -1,0 +1,15 @@
+# Permanent per-crate *c_void ratchet baseline (only lower; never raise).
+sift-ffi	45
+sift-pg-agg-abi	31
+sift-pg-agg-exec	2325
+sift-pg-agg-plan	1920
+sift-pg-base	151
+sift-pg-bm25	1699
+sift-pg-col	624
+sift-pg-core	163
+sift-pg-f1	2865
+sift-pg-f2-agg	2113
+sift-pg-f2-scope	3992
+sift-pg-f2-storage	4378
+sift-pg-runtime	813
+sift-pg-table	1605

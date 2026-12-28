@@ -14,6 +14,7 @@ use crate::seg::core::{
 use crate::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::host_result;
 /* ---------- FFI entrypoints ---------- */
@@ -21,7 +22,7 @@ pub unsafe fn sift_rs_seg_read_stream(
     seg: *mut SiftColSegmentC,
     off: u64,
     len: usize,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { seg_read_stream_impl(seg, off, len, dst.cast()) }
 }
@@ -29,7 +30,7 @@ pub unsafe fn sift_rs_seg_read(
     seg: *mut SiftColSegmentC,
     off: u64,
     len: usize,
-    dst: *mut c_void,
+    dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { seg_read_impl(seg, off, len, dst.cast()) }
 }
@@ -139,7 +140,7 @@ pub(crate) unsafe fn sift_rs_cseg_unit_plan(
         }
         sift_host::sort::sort_unstable_by_key(&mut ranges[..], |r| r.off);
         let reads = host_out(0u64, |output, err| {
-            sift_r3_sr_read_ranges(seg, ranges.as_ptr(), ranges.len() as i32, output, err)
+            sift_r3_sr_read_ranges(seg, ranges.as_ptr(), ranges.len() as c_int, output, err)
         })?;
         *out = reads;
         Ok(())
@@ -163,34 +164,32 @@ pub unsafe extern "C" fn sift_rs_cseg_unit_view(
         }
     }
 }
-pub unsafe extern "C" fn sift_cseg_dir_units(dir: *const c_void) -> u64 {
-    unsafe {
-        let mut nsegs: c_int = 0;
-        let segs_ptr = sift_r3_dir_segs(dir, &mut nsegs);
-        let n = nsegs.max(0) as usize;
-        let mut imm: Vec<(u32, u32)> = Vec::with_capacity(n);
-        for e in sift_pg_base::guard::opt_slice(segs_ptr, n) {
-            if e.kind == SIFT_SEG_IMMUTABLE {
-                imm.push((e.sb_lo, e.sb_hi));
-            }
+pub unsafe extern "C" fn sift_cseg_dir_units(dir: *const SiftDirSnapshot) -> u64 {
+    let mut nsegs: c_int = 0;
+    let segs_ptr = unsafe { sift_r3_dir_segs(dir.cast(), &mut nsegs) };
+    let n = nsegs.max(0) as usize;
+    let mut imm: Vec<(u32, u32)> = Vec::with_capacity(n);
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs_ptr, n) } {
+        if e.kind == SIFT_SEG_IMMUTABLE {
+            imm.push((e.sb_lo, e.sb_hi));
         }
-        sift_host::sort::sort_unstable_by_key(&mut imm[..], |&(lo, _)| lo);
-        let (mut units, mut end) = (0u64, 0u64);
-        for (sb_lo, sb_hi) in imm {
-            let lo = u64::from(sb_lo).max(end);
-            let hi = u64::from(sb_hi) + 1;
-            if hi > lo {
-                units += hi - lo;
-                end = hi;
-            }
-        }
-        units
     }
+    sift_host::sort::sort_unstable_by_key(&mut imm[..], |&(lo, _)| lo);
+    let (mut units, mut end) = (0u64, 0u64);
+    for (sb_lo, sb_hi) in imm {
+        let lo = u64::from(sb_lo).max(end);
+        let hi = u64::from(sb_hi) + 1;
+        if hi > lo {
+            units += hi - lo;
+            end = hi;
+        }
+    }
+    units
 }
-pub unsafe fn sift_col_dir_family(snap: *mut c_void, scope: bool) {
+pub unsafe fn sift_col_dir_family(snap: *mut sift_abi::HostSnap, scope: bool) {
     unsafe {
         let mut nsegs: c_int = 0;
-        let segs_ptr = sift_r3_dir_segs(snap, &mut nsegs);
+        let segs_ptr = sift_r3_dir_segs(snap.cast(), &mut nsegs);
         let mut out = 0usize;
         for i in 0..(nsegs.max(0) as usize) {
             let e = *segs_ptr.add(i);
@@ -199,7 +198,7 @@ pub unsafe fn sift_col_dir_family(snap: *mut c_void, scope: bool) {
                 out += 1;
             }
         }
-        sift_r3_dir_set_nsegs(snap, out as i32);
+        sift_r3_dir_set_nsegs(snap.cast(), out as c_int);
     }
 }
 pub unsafe fn sift_rs_col_dir_read(
@@ -219,7 +218,7 @@ pub unsafe fn sift_rs_col_dir_read(
                 if kind != 2 {
                     sift_cdict_retire(index.cast(), snap.cast());
                 }
-                sift_col_dir_family(snap, scope);
+                sift_col_dir_family(snap.cast(), scope);
                 *out = snap;
                 Ok(())
             };
@@ -238,9 +237,9 @@ pub unsafe fn sift_rs_col_dir_read_families(
             sift_r3_dir_read(index, 1, ptr::null(), ent, eb)
         })?;
         sift_cdict_retire(index.cast(), ent.cast());
-        host_result!(sift_r3_dir_copy(ent, &mut scp))?;
-        sift_col_dir_family(ent, false);
-        sift_col_dir_family(scp, true);
+        host_result!(sift_r3_dir_copy(ent.cast(), &mut scp))?;
+        sift_col_dir_family(ent.cast(), false);
+        sift_col_dir_family(scp.cast(), true);
         *entity = ent;
         *scope = scp;
         Ok(())

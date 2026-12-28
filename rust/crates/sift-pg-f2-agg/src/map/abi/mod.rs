@@ -2,7 +2,6 @@ pub mod ext;
 pub use crate::consts::{SIFT_AGG_XELEM_COLS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_VQUAL_MAX_SPANS};
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::live::CLiveGran;
-use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 pub use ext::*;
 use sift_f2_agg::map_preagg::contract_emit::PlanCubeInfo;
@@ -194,11 +193,11 @@ pub(crate) fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
     sift_pg_f2_scope::shared::make_str_view(p, len)
 }
 #[inline]
-pub(crate) unsafe fn budget_try_reserve(b: *mut c_void, comp: usize, bytes: u64) -> bool {
+pub(crate) unsafe fn budget_try_reserve(b: *mut CSiftAggBudget, comp: usize, bytes: u64) -> bool {
     if b.is_null() || bytes == 0 {
         return true;
     }
-    let br = unsafe { &mut *b.cast::<CSiftAggBudget>() };
+    let br = unsafe { &mut *b };
     if br.total != u64::MAX && (bytes > br.total || br.reserved > br.total - bytes) {
         return false;
     }
@@ -213,11 +212,11 @@ pub(crate) unsafe fn budget_try_reserve(b: *mut c_void, comp: usize, bytes: u64)
     true
 }
 #[inline]
-pub(crate) unsafe fn budget_release(b: *mut c_void, comp: usize, bytes: u64) {
+pub(crate) unsafe fn budget_release(b: *mut CSiftAggBudget, comp: usize, bytes: u64) {
     if b.is_null() || bytes == 0 {
         return;
     }
-    let br = unsafe { &mut *b.cast::<CSiftAggBudget>() };
+    let br = unsafe { &mut *b };
     let drop = bytes.min(br.comp_cur[comp]);
     br.comp_cur[comp] -= drop;
     br.reserved = br.reserved.saturating_sub(drop);

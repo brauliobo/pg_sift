@@ -8,6 +8,7 @@ use crate::source::table_arms::sift_f2_agg_unit_weights;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::handles::SiftAggSpec;
 use sift_pg_agg_plan::plan::scope::scan::sift_agg_scope_weight_str;
 use sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_weight_i64;
 use sift_pg_f2_scope::preagg::path::sift_preagg_dimension_kind;
@@ -135,18 +136,16 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
 }
 pub unsafe extern "C" fn sift_agg_preagg_scope_scale_cell(
     sb: *const CSiftPreaggScopeBind,
-    spec: *const c_void,
-    acc: *mut c_void,
+    spec: *const SiftAggSpec,
+    acc: *mut sift_pg_base::abi::CAggAcc,
     mult: u32,
 ) -> bool {
-    unsafe {
-        if sb.is_null() {
-            return true;
-        }
-        let sbr = &*sb;
-        if sbr.mode != SIFT_PSCOPE_MULTIPLICITY || mult <= 1 {
-            return true;
-        }
-        crate::abi_readers::scope_scale_all(spec, acc, mult)
+    if sb.is_null() {
+        return true;
     }
+    let sbr = unsafe { &*sb };
+    if sbr.mode != SIFT_PSCOPE_MULTIPLICITY || mult <= 1 {
+        return true;
+    }
+    unsafe { crate::abi_readers::scope_scale_all(spec.cast(), acc, mult) }
 }

@@ -7,17 +7,12 @@ use sift_pg_base::c::{
     sift_host_stringinfo_append, sift_host_stringinfo_len, sift_host_stringinfo_reset,
 };
 #[inline]
-pub unsafe fn host_alloc(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    align: usize,
-    zero: bool,
-) -> *mut c_void {
+pub unsafe fn host_alloc(cx: *mut HostMemCtx, bytes: usize, align: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, &mut eb) }
 }
 #[inline]
-pub unsafe fn host_realloc(ptr_in: *mut c_void, new_bytes: usize) -> *mut c_void {
+pub unsafe fn host_realloc(ptr_in: *mut u8, new_bytes: usize) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     unsafe { sift_host_realloc(ptr_in, ptr::null_mut(), new_bytes.max(1), &mut eb) }
 }
@@ -38,33 +33,31 @@ pub unsafe fn host_strdup_bytes(cx: *mut HostMemCtx, bytes: &[u8]) -> *mut c_cha
     }
 }
 #[inline]
-pub unsafe fn si_append(si: *mut c_void, data: &[u8]) -> SiftStatus {
+pub unsafe fn si_append(si: *mut sift_abi::handles::StringInfoData, data: &[u8]) -> SiftStatus {
     if si.is_null() || data.is_empty() {
         return SiftStatus::Ok;
     }
     let mut eb = SiftErrBuf::default();
-    unsafe { sift_host_stringinfo_append(si, data.as_ptr(), data.len(), &mut eb) }
+    unsafe { sift_host_stringinfo_append(si.cast(), data.as_ptr(), data.len(), &mut eb) }
 }
 #[inline]
 pub unsafe fn si_pad(si: *mut c_void, start: i32, align: usize) {
-    unsafe {
-        let len = sift_host_stringinfo_len(si);
-        let used = (len - start).max(0) as usize;
-        let rem = used % align;
-        if rem != 0 {
-            let zeros = [0u8; 16];
-            let need = align - rem;
-            let _ = si_append(si, &zeros[..need]);
-        }
+    let len = unsafe { sift_host_stringinfo_len(si.cast()) };
+    let used = (len - start).max(0) as usize;
+    let rem = used % align;
+    if rem != 0 {
+        let zeros = [0u8; 16];
+        let need = align - rem;
+        let _ = unsafe { si_append(si.cast(), &zeros[..need]) };
     }
 }
 #[inline]
 pub unsafe fn si_reset(si: *mut c_void) {
-    unsafe { sift_host_stringinfo_reset(si) };
+    unsafe { sift_host_stringinfo_reset(si.cast()) };
 }
 #[inline]
 pub unsafe fn si_len(si: *const c_void) -> i32 {
-    unsafe { sift_host_stringinfo_len(si) }
+    unsafe { sift_host_stringinfo_len(si.cast()) }
 }
 #[inline]
 pub fn host_limit(name: &CStr, default_val: i64) -> i64 {

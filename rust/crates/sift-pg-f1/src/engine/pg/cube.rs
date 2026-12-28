@@ -5,8 +5,7 @@ use crate::abi::pg_req::{
 use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::abi::ws::{SiftF1ScanC, SiftSrcUnitC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
-use crate::engine::cube_abi::with_f1_rel;
-use crate::engine::cube_abi::{CubeBindInC, DcBindInC, SiftF1UnitSinkC};
+use crate::engine::cube_abi::{CubeBindInC, DcBindInC, SiftF1UnitSinkC, with_f1_rel};
 use crate::engine::cube_orch::{
     sift_rs_f1_cube_begin, sift_rs_f1_cube_offer, sift_rs_f1_cube_set_group,
 };
@@ -62,7 +61,11 @@ unsafe extern "C" fn cube_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    unsafe { pg_global::result_out(false, |out| sift_rs_f1_cube_offer(arg, rd, src, &*u, out)) }
+    unsafe {
+        pg_global::result_out(false, |out| {
+            sift_rs_f1_cube_offer(arg.cast(), rd, src.cast(), &*u, out)
+        })
+    }
 }
 unsafe extern "C" fn ktab_offer_tramp(
     arg: *mut c_void,
@@ -96,23 +99,23 @@ unsafe fn cube_extract_body(
     cx: *mut HostMemCtx,
     out: &mut CubeBindInC,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let spec = &*a.spec.cast::<CSiftAggSpec>();
-        if a.emit.is_some()
-            || !a.star.is_null()
-            || !a.gate.is_null()
-            || a.stats.is_null()
-            || spec.nkeys > 2
-            || !sift_agg_spec_cube_aggs(a.spec.cast(), true)
-        {
+    let spec = unsafe { &*a.spec.cast::<CSiftAggSpec>() };
+    if a.emit.is_some()
+        || !a.star.is_null()
+        || !a.gate.is_null()
+        || a.stats.is_null()
+        || spec.nkeys > 2
+        || !unsafe { sift_agg_spec_cube_aggs(a.spec.cast(), true) }
+    {
+        return Ok(false);
+    }
+    if !scan.is_null() {
+        let sc = unsafe { &*scan };
+        if !sc.keep.is_null() || !sc.bridge.is_null() || sc.ntypes > 0 || sc.tid_range {
             return Ok(false);
         }
-        if !scan.is_null() {
-            let sc = &*scan;
-            if !sc.keep.is_null() || !sc.bridge.is_null() || sc.ntypes > 0 || sc.tid_range {
-                return Ok(false);
-            }
-        }
+    }
+    unsafe {
         let rd = sift_f1_reader_of(a.is_table);
         let mut rlay =
             pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table);
@@ -212,7 +215,7 @@ unsafe fn cube_extract_body(
                         .cast::<SiftF1PredC>();
                     for qi in 0..nq {
                         let q = list_nth_ptr(quals.cast(), qi as i32);
-                        if !(pred_of_impl(a.host, lay, q, &mut *fp.add(qi))?) {
+                        if !(pred_of_impl(a.host.cast(), &*lay, q.cast(), &mut *fp.add(qi))?) {
                             return Ok(false);
                         }
                         dst.nf += 1;
@@ -279,7 +282,7 @@ unsafe fn cube_extract_body(
                 };
                 let p = &mut *preds.add(out.npred as usize);
                 out.npred += 1;
-                if !pred_of_impl(a.host, lay, q, p)?
+                if !pred_of_impl(a.host.cast(), &*lay, q.cast(), p)?
                     || (out.npred > out.nprune && p.kind != F1P_NULL && p.kind != F1P_NOTNULL)
                 {
                     return Ok(false);
@@ -296,7 +299,7 @@ unsafe fn cube_extract_body(
     }
 }
 pub(crate) unsafe fn sift_cpg_f1_cube_extract(
-    va: *const c_void,
+    va: *const SiftSrcFoldArgsC,
     vscan: *const c_void,
     cx: *mut HostMemCtx,
     out: &mut CubeBindInC,
@@ -308,9 +311,9 @@ pub(crate) unsafe fn sift_cpg_f1_cube_extract(
     Ok(())
 }
 unsafe fn dc_bind_one(
-    host: *mut c_void,
+    host: *mut sift_abi::HostRel,
     lay: *const SiftSrcLayoutC,
-    clause: *mut c_void,
+    clause: *mut sift_abi::PgNode,
     leaf_out: &mut c_int,
     op_out: &mut c_int,
     vp: &mut *const u8,
@@ -321,11 +324,11 @@ unsafe fn dc_bind_one(
         return Ok(false);
     }
     let (a0, a1) = unsafe { (list_nth_ptr(ni.3.cast(), 0), list_nth_ptr(ni.3.cast(), 1)) };
-    let mut vi = unsafe { pg::inspect_node(a0) }.unwrap_or_default();
+    let mut vi = unsafe { pg::inspect_node(a0.cast()) }.unwrap_or_default();
     if vi.0 == TAG_RELABEL && vi.1 == TEXTOID {
-        vi = unsafe { pg::inspect_node(vi.3) }.unwrap_or_default();
+        vi = unsafe { pg::inspect_node(vi.3.cast()) }.unwrap_or_default();
     }
-    let ki = unsafe { pg::inspect_node(a1) }.unwrap_or_default();
+    let ki = unsafe { pg::inspect_node(a1.cast()) }.unwrap_or_default();
     if vi.0 != TAG_VAR
         || vi.7 != 1
         || vi.9 != 0
@@ -377,7 +380,7 @@ unsafe fn dc_bind_one(
     Ok(true)
 }
 pub(crate) unsafe fn sift_cpg_f1_dc_extract(
-    va: *const c_void,
+    va: *const SiftSrcFoldArgsC,
     vscan: *const c_void,
     cx: *mut HostMemCtx,
     out: &mut DcBindInC,
@@ -423,7 +426,7 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
                     bound = dc_bind_one(
                         a.host,
                         lay,
-                        t,
+                        t.cast(),
                         &mut out.leaf,
                         &mut out.op,
                         &mut out.val_ptr,
@@ -431,15 +434,16 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
                     )?;
                 } else {
                     let (mut ol, mut oop, mut ovp, mut ovl) = (0, 0, ptr::null(), 0);
-                    bound = dc_bind_one(a.host, lay, t, &mut ol, &mut oop, &mut ovp, &mut ovl)?
-                        && sift_rs_eng_dc_implies(
-                            out.leaf,
-                            out.op,
-                            opt_slice(out.val_ptr, out.val_len as usize),
-                            ol,
-                            oop,
-                            opt_slice(ovp, ovl as usize),
-                        );
+                    bound =
+                        dc_bind_one(a.host, lay, t.cast(), &mut ol, &mut oop, &mut ovp, &mut ovl)?
+                            && sift_rs_eng_dc_implies(
+                                out.leaf,
+                                out.op,
+                                opt_slice(out.val_ptr, out.val_len as usize),
+                                ol,
+                                oop,
+                                opt_slice(ovp, ovl as usize),
+                            );
                 }
             }
             Ok(bound)
@@ -467,15 +471,18 @@ pub unsafe extern "C" fn sift_f1_cube_begin(
     }
     out.cast()
 }
-pub unsafe extern "C" fn sift_f1_cube_set_group(sink: *mut SiftF1UnitSinkC, g: *mut c_void) {
-    unsafe { sift_rs_f1_cube_set_group(sink.cast(), g) };
+pub unsafe extern "C" fn sift_f1_cube_set_group(
+    sink: *mut SiftF1UnitSinkC,
+    g: *mut sift_abi::handles::SiftAggGroup,
+) {
+    unsafe { sift_rs_f1_cube_set_group(sink.cast(), g.cast()) };
 }
 pub unsafe extern "C" fn sift_f1_ktab_begin(
     a: *const SiftSrcFoldArgsC,
     cx: *mut HostMemCtx,
     cube: *mut SiftF1UnitSinkC,
 ) -> *mut SiftF1UnitSinkC {
-    let mut out = cube.cast::<c_void>();
+    let mut out = cube.cast();
     unsafe {
         pg_global::call(|eb| {
             let ar = &*a;
@@ -485,7 +492,7 @@ pub unsafe extern "C" fn sift_f1_ktab_begin(
             let _ = rcaps.try_call();
             crate::guard::run_ffi(eb, || {
                 sift_rs_f1_ktab_begin(
-                    ar.stats,
+                    ar.stats.cast(),
                     cx,
                     cube.cast(),
                     rcaps.b1,
@@ -503,7 +510,7 @@ pub unsafe extern "C" fn sift_f1_dict_count_begin(
     cx: *mut HostMemCtx,
     next: *mut SiftF1UnitSinkC,
 ) -> *mut SiftF1UnitSinkC {
-    let mut out = next.cast::<c_void>();
+    let mut out = next.cast();
     unsafe {
         pg_global::result(|| {
             sift_rs_f1_dict_count_begin(a.cast(), scan.cast(), cx, next.cast(), &mut out)
@@ -517,7 +524,7 @@ pub unsafe extern "C" fn sift_f1_range_count_begin(
     cx: *mut HostMemCtx,
     next: *mut SiftF1UnitSinkC,
 ) -> *mut SiftF1UnitSinkC {
-    let mut out = next.cast::<c_void>();
+    let mut out = next.cast();
     unsafe {
         pg_global::result(|| {
             crate::engine::pg::pagg_rc::sift_r3_eng_range_count_begin(
@@ -545,7 +552,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_keeps_cubes(relid: u32, is_table: bool) -
 pub unsafe extern "C" fn sift_rs_f1_pa_answered(
     relid: u32,
     is_table: bool,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     quals: *mut sift_abi::PgList,
 ) -> f64 {
     if is_table {
@@ -557,7 +564,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
             let res = with_f1_rel(relid, is_table, |rel| -> Result<f64, SiftError> {
                 let mut stats: CSiftAggScanStats = FromZeros::new_zeroed();
                 let a = SiftSrcFoldArgsC {
-                    spec,
+                    spec: spec.cast(),
                     group: ptr::null_mut(),
                     stats: ptr::from_mut(&mut stats).cast(),
                     star: ptr::null_mut(),
@@ -580,7 +587,12 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                 let mut cov = 0.0f64;
                 if !sink.is_null() {
                     let pa = preagg_info(rel.rel, is_table)?;
-                    sift_rs_f1_rollup_coverage(sink, ptr::from_ref(&pa).cast(), rel.rel, &mut cov)?;
+                    sift_rs_f1_rollup_coverage(
+                        sink.cast(),
+                        ptr::from_ref(&pa).cast(),
+                        rel.rel,
+                        &mut cov,
+                    )?;
                 }
                 let mut st: SiftSrcStatsC = FromZeros::new_zeroed();
                 if cov > 0.0 {
@@ -594,10 +606,12 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
     }
     out
 }
-pub unsafe extern "C" fn sift_rs_f1_pa_stored_share(spec: *const CSiftAggSpec) -> f64 {
+pub unsafe extern "C" fn sift_rs_f1_pa_stored_share(
+    spec: *const sift_abi::handles::SiftAggSpec,
+) -> f64 {
     unsafe {
-        let s = &*spec;
-        sift_rs_f1_pa_answered(s.relid, s.is_table, spec.cast(), ptr::null_mut())
+        let s = &*spec.cast::<CSiftAggSpec>();
+        sift_rs_f1_pa_answered(s.relid, s.is_table, spec, ptr::null_mut())
     }
 }
 pub(crate) unsafe fn preagg_info(

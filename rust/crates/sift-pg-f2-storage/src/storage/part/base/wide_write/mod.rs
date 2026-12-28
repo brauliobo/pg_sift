@@ -386,8 +386,8 @@ fn insert_wide_sec(
     }
 }
 pub unsafe fn sift_wide_should_write(
-    _rel: *mut c_void,
-    pin_ptr: &CPartIn,
+    _rel: *mut sift_abi::HostRel,
+    pin_ptr: *const CPartIn,
     secs: *const CSecInput,
     nsec: c_int,
     hdr_ver: u16,
@@ -398,6 +398,7 @@ pub unsafe fn sift_wide_should_write(
     if hdr_ver < SIFT_PARTHDR_VERSION_2_1 || inline_stream || stream_bytes == 0 {
         return false;
     }
+    let pin = unsafe { &*pin };
     if (pin.flags & SIFT_PART_FLAG_SCOPE) != 0 || pin.ngranules == 0 || pin.ncols == 0 {
         return false;
     }

@@ -54,11 +54,11 @@ pub struct CSiftAggStateTail {
     pub dict_shared0: [i64; 2],
 }
 unsafe extern "C" {
-    pub fn sift_agg_state_tail(st: *mut c_void) -> *mut c_void;
+    pub fn sift_agg_state_tail(st: *mut sift_abi::handles::SiftAggState) -> *mut c_void;
 }
 #[inline]
 pub unsafe fn agg_state_tail<'a>(st: *mut c_void) -> &'a mut CSiftAggStateTail {
-    unsafe { &mut *sift_agg_state_tail(st).cast::<CSiftAggStateTail>() }
+    unsafe { &mut *sift_agg_state_tail(st.cast()).cast::<CSiftAggStateTail>() }
 }
 const _: () = {
     use core::mem::{offset_of, size_of};

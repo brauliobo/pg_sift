@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_r3_parts_joinable(
             SEC_RUNS,
             SEC_ROW_PACK,
         ];
-        let mut base = [ptr::null_mut::<c_void>(); 2];
+        let mut base = [ptr::null_mut(); 2];
         let mut blen = [0u64; 2];
         let mut ok = true;
         let s0 = *src;

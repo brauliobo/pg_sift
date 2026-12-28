@@ -317,7 +317,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
             ev.folded = folded;
         }
         if !valid || off != len {
-            host_pfree(events as *mut c_void);
+            host_pfree(events as *mut u8);
             return Ok(());
         }
         (*log).hdr = hdr;
@@ -333,8 +333,8 @@ pub unsafe fn sift_f2s_lineage_free(log: *mut CSiftLineageLog) {
         return;
     }
     unsafe {
-        host_pfree((*log).events as *mut c_void);
-        host_pfree((*log).raw as *mut c_void);
+        host_pfree((*log).events as *mut u8);
+        host_pfree((*log).raw as *mut u8);
         ptr::write_bytes(log, 0, 1);
     }
 }

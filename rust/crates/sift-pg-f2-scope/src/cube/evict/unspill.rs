@@ -82,9 +82,8 @@ unsafe fn spill_l2_months(
     for i in 0..(h.nmonths as usize) {
         let from = cubes.len as u32;
         let entry = unsafe { &*kr.l2_months.e.add(i) };
-        status = unsafe {
-            sift_rs_f2a_scube_write(ptr::from_mut(&mut cubes).cast::<c_void>(), &entry.cube, err)
-        };
+        status =
+            unsafe { sift_rs_f2a_scube_write(ptr::from_mut(&mut cubes).cast(), &entry.cube, err) };
         if !status.is_ok() {
             break;
         }
@@ -97,11 +96,7 @@ unsafe fn spill_l2_months(
             let idx = (h.nmonths as usize) + i;
             let entry = unsafe { &*(*kr.excl).months.e.add(i) };
             status = unsafe {
-                sift_rs_f2a_scube_write(
-                    ptr::from_mut(&mut cubes).cast::<c_void>(),
-                    &entry.cube,
-                    err,
-                )
+                sift_rs_f2a_scube_write(ptr::from_mut(&mut cubes).cast(), &entry.cube, err)
             };
             if !status.is_ok() {
                 break;
@@ -137,17 +132,12 @@ unsafe fn spill_l2_months(
     }
     if status.is_ok() && !dir.is_empty() {
         status = unsafe {
-            sift_rs_f2a_scpool_append(
-                v.spills,
-                dir.as_ptr().cast::<c_void>(),
-                (ntotal * 2 * 4) as u64,
-                err,
-            )
+            sift_rs_f2a_scpool_append(v.spills, dir.as_ptr().cast(), (ntotal * 2 * 4) as u64, err)
         };
     }
     if status.is_ok() && cubes.len > 0 {
         status = unsafe {
-            sift_rs_f2a_scpool_append(v.spills, cubes.data.cast::<c_void>(), cubes.len as u64, err)
+            sift_rs_f2a_scpool_append(v.spills, cubes.data.cast(), cubes.len as u64, err)
         };
     }
     if status.is_ok() {

@@ -10,7 +10,7 @@ const DLH_OFF_PREAGG_LEN: usize = 160;
 pub unsafe fn sift_rs_test_derived_list_report_part(
     rel: *mut sift_abi::HostRel,
     part: *const CPart,
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
     snap: *mut sift_abi::HostSnap,
     paired: bool,
 ) {
@@ -117,7 +117,7 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
 pub unsafe fn sift_rs_test_derived_list_report_cubes(
     rel: *mut sift_abi::HostRel,
     part: *const CPart,
-    rsi: *mut c_void,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
 ) {
     unsafe {
         let dl = sift_derived_list_open(rel, part.cast());

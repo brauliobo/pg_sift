@@ -51,11 +51,11 @@ struct PgFsmHost {
 }
 impl PgFsmHost {
     fn info(&self) -> (RelHandle, u32) {
-        let (rel, mask) = unsafe { fsm_h_ctx_info_rs(self.ctx) };
+        let (rel, mask) = unsafe { fsm_h_ctx_info_rs(self.ctx.cast()) };
         (RelHandle::from_raw(rel), mask)
     }
     fn op(&self, op: i32, a0: u64, a1: u64) -> Result<(u64, u64), SiftError> {
-        unsafe { fsm_h_op_rs(self.ctx, op, a0, a1) }
+        unsafe { fsm_h_op_rs(self.ctx.cast(), op, a0, a1) }
     }
 }
 impl FsmAllocHost for PgFsmHost {
@@ -78,7 +78,7 @@ impl FsmAllocHost for PgFsmHost {
         (self.info().1 & 8) != 0
     }
     fn set_recycled_empty(&self, v: bool) {
-        unsafe { fsm_h_set_flag_rs(self.ctx, 0, v) };
+        unsafe { fsm_h_set_flag_rs(self.ctx.cast(), 0, v) };
     }
     fn ctx_exclusive(&self) -> Result<(), SiftError> {
         self.op(FsmAllocOp::CtxExclusive as i32, 0, 0)?;
@@ -179,7 +179,7 @@ impl MetaGrowHost for PgFsmHost {
         (self.info().1 & 2) != 0
     }
     fn set_in_reclaim(&self, v: bool) {
-        unsafe { fsm_h_set_flag_rs(self.ctx, 1, v) };
+        unsafe { fsm_h_set_flag_rs(self.ctx.cast(), 1, v) };
     }
     fn keep_empty(&self) -> bool {
         (self.info().1 & 4) != 0

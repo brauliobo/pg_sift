@@ -24,7 +24,8 @@ struct StaleScopeEntry {
     vouches: bool,
     members: f64,
 }
-struct ScopeStaleState {
+#[allow(missing_debug_implementations)]
+pub struct ScopeStaleState {
     index: *mut HostRel,
     heap: *mut HostRel,
     snap: *mut HostSnap,
@@ -45,7 +46,7 @@ pub unsafe fn sift_rs_scope_stale_begin(
 ) -> Result<(), SiftError> {
     unsafe { *out_st = ptr::null_mut() };
     let mut oc_count: i64 = Default::default();
-    let mut oc_heap: *mut c_void = Default::default();
+    let mut oc_heap = core::ptr::null_mut();
     let oc_snapshot: *mut HostSnap =
         sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
             super::host_b2::stale_open(index.cast(), &mut oc_count, &mut oc_heap, output, eb)
@@ -134,7 +135,7 @@ fn compute_refresh_balance(st: &ScopeStaleState) -> Result<(u64, f64), SiftError
     Ok((paid, MAINT_HALF * pc_price))
 }
 pub unsafe fn sift_rs_scope_refresh_balance(
-    st_p: *mut c_void,
+    st_p: *mut ScopeStaleState,
     paid_out: &mut u64,
     half_out: &mut f64,
 ) -> Result<(), SiftError> {
@@ -145,7 +146,7 @@ pub unsafe fn sift_rs_scope_refresh_balance(
     Ok(())
 }
 pub unsafe fn sift_rs_scope_floor_stale(
-    st_p: *mut c_void,
+    st_p: *mut ScopeStaleState,
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -233,13 +234,13 @@ pub unsafe fn sift_rs_scope_floor_stale(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_scope_stale_end(st_p: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_scope_stale_end(st_p: *mut ScopeStaleState) -> Result<(), SiftError> {
     if st_p.is_null() {
         return Ok(());
     }
     let mut st = unsafe { Box::from_raw(st_p.cast::<ScopeStaleState>()) };
     unsafe {
-        sift_cpg_mcxt_disarm_drop(st.drop_slot);
+        sift_cpg_mcxt_disarm_drop(st.drop_slot.cast());
         super::host_b2::stale_close(st.heap.cast(), st.snap.cast());
     }
     for e in &mut st.entries {

@@ -321,7 +321,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
         }
         let mut handled = false;
         pg_rs_call(p.rel, |eb| {
-            let (mut s_raw, mut g0) = (ptr::null_mut::<c_void>(), 0u32);
+            let (mut s_raw, mut g0) = (ptr::null_mut(), 0u32);
             let rs = sift_pg_over_slot_of(p_ptr, base_gidx, &mut s_raw, &mut g0, eb);
             if rs != SiftStatus::Ok || s_raw.is_null() {
                 return rs;

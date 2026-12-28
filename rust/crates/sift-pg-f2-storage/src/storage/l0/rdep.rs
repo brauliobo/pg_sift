@@ -1,7 +1,7 @@
 use crate::c::sift_host_free;
 use crate::f2::storage::common::{host_alloc_raw, host_grow_copy};
 use core::cmp::Ordering;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::{ptr, slice};
 use sift_abi::HostMemCtx;
 use sift_f2_part::rdep::{
@@ -408,7 +408,7 @@ pub unsafe fn sift_rdep_builder_finish(
     b: *mut SiftRdepBuilder,
     max_slice: u32,
     len_out: &mut u64,
-) -> *mut c_void {
+) -> *mut u8 {
     unsafe {
         *len_out = 0;
         if b.is_null() {

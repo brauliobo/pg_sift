@@ -171,7 +171,7 @@ pub extern "C" fn sift_point_col_bytes(nnz: u32) -> u64 {
 }
 fn pad8_strinfo(out: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let len = sift_f2d_strinfo_len(out);
+        let len = sift_f2d_strinfo_len(out.cast());
         let rem = (8 - (len & 7)) & 7;
         if rem > 0 {
             let mut eb = SiftErrBuf::default();
@@ -223,11 +223,11 @@ pub unsafe fn sift_rs_point_col_put(
         let (start, out_ref, _b_h, unique) =
             sift_f2_part::point_dir::scatter_point_buckets(hslice, rslice, log2_buckets);
         pad8_strinfo(out)?;
-        let off_buckets = sift_f2d_strinfo_len(out) as u32;
+        let off_buckets = sift_f2d_strinfo_len(out.cast()) as u32;
         let sbytes = slice::from_raw_parts(start.as_ptr().cast::<u8>(), start.len() * 4);
         append_bytes_strinfo(out, sbytes)?;
         pad8_strinfo(out)?;
-        let off_entries = sift_f2d_strinfo_len(out) as u32;
+        let off_entries = sift_f2d_strinfo_len(out.cast()) as u32;
         let rbytes = slice::from_raw_parts(out_ref.as_ptr().cast::<u8>(), out_ref.len() * 4);
         append_bytes_strinfo(out, rbytes)?;
         let cr = &mut *col;
@@ -342,7 +342,7 @@ pub unsafe fn sift_rs_point_dir_build(
         let mut kept = Vec::with_capacity(SIFT_POINT_MAX_COLS);
         let mut nnz = Vec::with_capacity(SIFT_POINT_MAX_COLS);
         let mut spent = core::mem::size_of::<CPointHdr>() as u64;
-        let init_len = sift_f2d_strinfo_len(out);
+        let init_len = sift_f2d_strinfo_len(out.cast());
         for k in &keys {
             if kept.len() >= max_cols.min(SIFT_POINT_MAX_COLS) {
                 break;

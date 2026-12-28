@@ -16,7 +16,7 @@ use crate::f2::cube::opt_stream::opt_rebind_cube_vec;
 use crate::f2::cube::wire::SIFT_EXT_TOP2_MIN_ROWS;
 use crate::f2::cube::{palloc, pfree, set_err_hint};
 use crate::host::{sift_host_alloc_huge, sift_host_current_mcxt, sift_host_realloc_huge};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -41,7 +41,7 @@ unsafe fn dir_grow_huge<T>(
         let out = if p.is_null() {
             sift_host_alloc_huge(mcxt, bytes, 8, false, err)
         } else {
-            sift_host_realloc_huge(p.cast::<c_void>(), bytes, err)
+            sift_host_realloc_huge(p.cast(), bytes, err)
         };
         if out.is_null() {
             return Err(SiftStatus::ErrOom);
@@ -59,11 +59,10 @@ unsafe fn stream_cube(
     unsafe {
         let mut cb = Vec::new();
         let st = scube_write_ex_vec(&mut cb, cube, opt, ext_top2_key_min(cube.row_count), err);
-        st.into_result()?;
-        let len = cb.len() as u32;
-        let st = sift_f2a_scope_write(out, cb.as_ptr().cast::<c_void>(), u64::from(len), err);
-        st.into_result()?;
-        Ok(len)
+        if !st.is_ok() {
+            return Err(st);
+        }
+        write_scope_bytes(out, &cb, err)
     }
 }
 unsafe fn copy_or_rebind_cube(
@@ -80,8 +79,11 @@ unsafe fn copy_or_rebind_cube(
             return Ok(0);
         }
         let can_stream = if opt.is_null() {
-            let (mut ds, mut gs, mut od) = (ptr::null(), ptr::null(), ptr::null());
-            let (mut c0, mut c1) = (ptr::null_mut(), ptr::null_mut());
+            let mut ds = ptr::null();
+            let mut gs = ptr::null();
+            let mut od = ptr::null();
+            let mut c0 = ptr::null_mut();
+            let mut c1 = ptr::null_mut();
             sift_f2a_meta_opt_info(m, &mut ds, &mut gs, &mut od, &mut c0, &mut c1);
             (*ds).len == 0 && (*gs).len == 0
         } else {
@@ -117,8 +119,10 @@ unsafe fn copy_or_rebind_cube(
                 return Ok(out_len);
             }
         }
-        let st = sift_f2a_scope_write(out, cb.as_ptr().cast::<c_void>(), u64::from(out_len), err);
-        st.into_result()?;
+        let st = sift_f2a_scope_write(out, cb.as_ptr().cast(), u64::from(out_len), err);
+        if !st.is_ok() {
+            return Err(st);
+        }
         Ok(out_len)
     }
 }
@@ -130,29 +134,25 @@ unsafe fn read_sec_footer(
     recs_off: &mut u64,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    unsafe {
-        let slen = sift_f2a_section_len(s);
-        if slen < 16 {
-            return Ok(false);
-        }
-        let mut f = [0u32; 2];
-        crate::check_status(sift_f2a_bytes_read(
-            s,
-            slen - 16,
-            8,
-            f.as_mut_ptr().cast::<c_void>(),
-            err,
-        ))?;
-        let st = sift_f2a_bytes_read(s, slen - 8, 8, ptr::from_mut(pool).cast::<c_void>(), err);
-        st.into_result()?;
-        *count = f[0];
-        let dir_bytes = u64::from(f[0]).saturating_mul(rec_size);
-        if dir_bytes.saturating_add(16) > slen || *pool > slen {
-            return Ok(false);
-        }
-        *recs_off = slen - 16 - dir_bytes;
-        Ok(*recs_off >= *pool)
+    let slen = unsafe { sift_f2a_section_len(s) };
+    if slen < 16 {
+        return Ok(false);
     }
+    let mut f = [0u32; 2];
+    crate::check_status(unsafe {
+        sift_f2a_bytes_read(s, slen - 16, 8, f.as_mut_ptr().cast(), err)
+    })?;
+    let st = unsafe { sift_f2a_bytes_read(s, slen - 8, 8, ptr::from_mut(pool).cast(), err) };
+    if !st.is_ok() {
+        return Err(st);
+    }
+    *count = f[0];
+    let dir_bytes = u64::from(f[0]).saturating_mul(rec_size);
+    if dir_bytes.saturating_add(16) > slen || *pool > slen {
+        return Ok(false);
+    }
+    *recs_off = slen - 16 - dir_bytes;
+    Ok(*recs_off >= *pool)
 }
 unsafe fn first_of_key(
     s: *const crate::cube::abi::SiftScopeSectionC,
@@ -162,7 +162,8 @@ unsafe fn first_of_key(
     key_ord: u32,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    let (mut lo, mut hi) = (0u32, cnt);
+    let mut lo = 0u32;
+    let mut hi = cnt;
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
         let mut ko = 0u32;
@@ -171,7 +172,7 @@ unsafe fn first_of_key(
                 s,
                 off + u64::from(mid) * size,
                 4,
-                ptr::from_mut(&mut ko).cast::<c_void>(),
+                ptr::from_mut(&mut ko).cast(),
                 err,
             )
         })?;
@@ -399,18 +400,13 @@ unsafe fn write_dir_tail<T>(
         let pool = sift_f2a_write_len(out) - base;
         let mut st = SiftStatus::Ok;
         if n > 0 {
-            st = sift_f2a_scope_write(
-                out,
-                dir.cast::<c_void>(),
-                u64::from(n) * (size_of::<T>() as u64),
-                err,
-            );
+            st = sift_f2a_scope_write(out, dir.cast(), u64::from(n) * (size_of::<T>() as u64), err);
         }
         if st.is_ok() {
-            st = sift_f2a_scope_write(out, f.as_ptr().cast::<c_void>(), 8, err);
+            st = sift_f2a_scope_write(out, f.as_ptr().cast(), 8, err);
         }
         if st.is_ok() {
-            st = sift_f2a_scope_write(out, ptr::from_ref(&pool).cast::<c_void>(), 8, err);
+            st = sift_f2a_scope_write(out, ptr::from_ref(&pool).cast(), 8, err);
         }
         pfree(dir);
         st
@@ -464,3 +460,15 @@ pub(crate) mod excl;
 pub use days::*;
 use days::{PackDayTableArgs, pack_day_table};
 pub use excl::*;
+unsafe fn write_scope_bytes(
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    data: &[u8],
+    err: *mut SiftErrBuf,
+) -> Result<u32, SiftStatus> {
+    let len = data.len() as u32;
+    let st = unsafe { sift_f2a_scope_write(out, data.as_ptr().cast(), u64::from(len), err) };
+    if !st.is_ok() {
+        return Err(st);
+    }
+    Ok(len)
+}

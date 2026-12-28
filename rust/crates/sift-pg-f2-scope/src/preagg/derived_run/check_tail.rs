@@ -1,6 +1,6 @@
 use crate::preagg::derived_run::*;
+use core::ffi::c_void;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 /* ---- 3. Tail & check helpers ---- */
 pub(crate) unsafe fn sift_host_derived_part_blocks(
     index: *mut sift_abi::HostRel,
@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_host_derived_tail_coarse(
     coarse_out: &mut CTailCoarse,
 ) {
     unsafe {
-        let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
+        let mut meta = MaybeUninit::<CColMetaPageData>::zeroed().assume_init();
         let nblocks = if use_blocks_as_hw {
             blocks
         } else {
@@ -213,13 +213,13 @@ pub(crate) unsafe fn sift_host_derived_check_read_meta(
 }
 pub(crate) unsafe fn sift_host_derived_check_close_base(
     heap: *mut sift_abi::HostRel,
-    base_buf: *mut c_void,
+    base_buf: *mut CDerivedBase,
     base_guarded: bool,
 ) {
     unsafe {
-        let b = &*base_buf.cast::<CDerivedBase>();
+        let b = &*base_buf;
         sift_horizon_read_unguard(b.rel, base_guarded);
-        sift_derived_base_close(base_buf, heap);
+        sift_derived_base_close(base_buf.cast(), heap);
     }
 }
 pub(crate) unsafe fn sift_host_derived_check_part_open(
@@ -299,10 +299,17 @@ pub(crate) unsafe fn sift_host_derived_check_proj_part(
     desc: &SiftPartDesc,
 ) {
     unsafe {
-        let mut e = <CPartEntry as FromZeros>::new_zeroed();
+        let mut e = MaybeUninit::<CPartEntry>::zeroed().assume_init();
         e.part_id = u64::from(sift_derived_part_id(index));
         let (mut granules, mut part_rows) = (0u64, 0u64);
-        sift_f2_check_part(index, proj_layout, &e, desc, &mut granules, &mut part_rows);
+        sift_f2_check_part(
+            index,
+            proj_layout.cast(),
+            &e,
+            desc,
+            &mut granules,
+            &mut part_rows,
+        );
     }
 }
 pub(crate) unsafe fn sift_host_derived_check_scope_cow_part(
@@ -363,7 +370,7 @@ unsafe extern "C" fn collect_base_part_cb(
     unsafe {
         let c = &*arg.cast::<CollectBaseCtx>();
         let mut np = 0;
-        let parts = sift_manifest_read_parts(base, entry, &mut np);
+        let parts = sift_manifest_read_parts(base.cast(), entry, &mut np);
         for pd in opt_slice(parts, np as usize) {
             for i in 0..(c.ngens as usize) {
                 if !*c.found.add(i) && *c.gens.add(i) == pd.part_gen {
@@ -379,7 +386,7 @@ unsafe extern "C" fn collect_base_part_cb(
     }
 }
 pub(crate) unsafe fn sift_host_derived_check_collect_base_parts(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     gens: *const u64,
     ngens: c_int,
     found: *mut bool,
@@ -394,24 +401,30 @@ pub(crate) unsafe fn sift_host_derived_check_collect_base_parts(
             descs,
             pids,
         };
-        let _ = sift_manifest_any_partition(base_rel, collect_base_part_cb, (&raw mut ctx).cast());
+        let _ = sift_manifest_any_partition(
+            base_rel.cast(),
+            collect_base_part_cb,
+            (&raw mut ctx).cast(),
+        );
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_check_base_manifest_ver(base_rel: *mut c_void) -> u64 {
-    unsafe { sift_col_meta_read(base_rel.cast()).manifest_version }
+pub(crate) unsafe fn sift_host_derived_check_base_manifest_ver(
+    base_rel: *mut sift_abi::HostRel,
+) -> u64 {
+    unsafe { sift_col_meta_read(base_rel).manifest_version }
 }
 pub(crate) unsafe fn sift_host_derived_check_open_base_dir(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     desc: *const SiftPartDesc,
     part_id: u32,
     ng_out: &mut u32,
     dir_out: &mut *const c_void,
 ) {
     unsafe {
-        let bpart = sift_part_open_desc(base_rel.cast(), desc, part_id).cast::<CPart>();
+        let bpart = sift_part_open_desc(base_rel, desc, part_id).cast::<CPart>();
         *ng_out = (*bpart).hdr.ngranules;
-        *dir_out = sift_part_granule_dir(base_rel.cast(), bpart.cast()).cast();
+        *dir_out = sift_part_granule_dir(base_rel, bpart.cast()).cast();
     }
 }
 #[inline]
@@ -462,12 +475,12 @@ pub(crate) unsafe fn sift_host_derived_dv_diff_prep(
         let sp = spec;
         let remap = match (*(*(*b).store).host).build_col_remap {
             Some(f) => f(
-                (*b).store,
+                (*b).store.cast(),
                 (*b).rel.cast(),
-                bp,
+                bp.cast(),
                 sift_f2c_current_mem_ctx().cast(),
             ),
-            None => ptr::null_mut(),
+            None => ptr::null(),
         };
         let ncols = (*sp).plan.ncols.max(1) as usize;
         let dicts = host_alloc_bytes(ncols * size_of::<*const SiftDictEnc>(), true)
@@ -475,7 +488,7 @@ pub(crate) unsafe fn sift_host_derived_dv_diff_prep(
         let local = sift_preagg_part_dicts((*b).rel, bpart, remap.cast(), spec, dicts);
         *remap_out = remap.cast();
         *dicts_out = dicts.cast();
-        *local_out = local;
+        *local_out = local.cast();
         *has_pred_out = !(*sp).predicate.is_null();
         *bpart_ng_out = (*bp).hdr.ngranules;
         *bpart_nrows_out = (*bp).hdr.nrows;
@@ -511,7 +524,7 @@ pub(crate) unsafe fn sift_host_derived_dv_dicts_match(
     local: *const c_void,
     dicts: *const c_void,
 ) -> bool {
-    unsafe { sift_preagg_dicts_match(index, r, dpart, spec, local, dicts.cast()) }
+    unsafe { sift_preagg_dicts_match(index, r, dpart, spec, local.cast(), dicts.cast()) }
 }
 pub(crate) struct SiftHostDerivedDvOpenPackedArgs {
     pub(crate) index: *mut sift_abi::HostRel,
@@ -548,7 +561,7 @@ pub(crate) unsafe fn sift_host_derived_dv_open_packed(
         } else {
             bpart_nrows
         };
-        sift_preagg_packed_dv(index, r, dpart, ng, nr, dir.add(base_gran as usize))
+        (sift_preagg_packed_dv(index, r, dpart, ng, nr, dir.add(base_gran as usize))).cast()
     }
 }
 #[inline]
@@ -562,7 +575,7 @@ pub(crate) unsafe fn sift_host_derived_dv_open_cd_part(
 }
 pub(crate) struct SiftHostDerivedDvPredExcludedArgs<'a0> {
     pub(crate) heap: *mut sift_abi::HostRel,
-    pub(crate) base: *const c_void,
+    pub(crate) base: *const u8,
     pub(crate) bpart: *mut sift_pg_col::host::types::CSiftPart,
     pub(crate) remap: *const c_void,
     pub(crate) spec: *const CPreaggIndexSpec,
@@ -593,7 +606,7 @@ pub(crate) unsafe fn sift_host_derived_dv_pred_excluded(
         if st.is_null() {
             let sp = spec;
             st = host_alloc_bytes(size_of::<DvPredState>(), true).cast();
-            (*st).predicate = sift_derived_predicate_begin(heap, (*sp).predicate);
+            (*st).predicate = sift_derived_predicate_begin(heap, (*sp).predicate.cast());
             (*st).input = CPreaggPartInput {
                 base: base.cast(),
                 part: bpart.cast(),

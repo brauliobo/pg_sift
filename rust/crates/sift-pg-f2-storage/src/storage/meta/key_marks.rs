@@ -275,7 +275,7 @@ pub unsafe fn sift_key_marks_add(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_key_marks_aux_bytes(buf: *const c_void, len: u64) -> u64 {
+pub unsafe extern "C" fn sift_key_marks_aux_bytes(buf: *const u8, len: u64) -> u64 {
     if buf.is_null() || (len as usize) < SiftKeyMarksHdr::WIRE_SIZE {
         return len;
     }
@@ -385,7 +385,7 @@ pub unsafe extern "C" fn sift_key_marks_finish(
     }
 }
 pub unsafe fn sift_key_marks_open(
-    blob: *const c_void,
+    blob: *const u8,
     len: u64,
     spec: *const SiftKeySpec,
     ngranules: u32,
@@ -531,7 +531,7 @@ pub unsafe extern "C" fn sift_key_marks_verify(
 ) -> *const c_char {
     let mut km = core::mem::MaybeUninit::<SiftKeyMarksC>::uninit();
     unsafe {
-        let err = sift_key_marks_open(blob, len, spec, ngranules, km.as_mut_ptr());
+        let err = sift_key_marks_open(blob.cast(), len, spec, ngranules, km.as_mut_ptr());
         if !err.is_null() {
             return err;
         }

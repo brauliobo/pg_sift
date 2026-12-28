@@ -90,7 +90,7 @@ fn try_visit_rte_children(
     if examine_before && found(rte)? {
         return Ok(Some(true));
     }
-    let rp = rte as usize as *const c_void;
+    let rp = rte as usize as *const sift_abi::PgNode;
     let kid = match read::rte_kind(rp) as i32 {
         0 => u64_p(read::rte_tablesample(rp)),
         1 => {
@@ -124,7 +124,7 @@ fn try_visit_select_query_children(
 ) -> Result<Option<bool>, SiftError> {
     use crate::plan::host::client::{fd_get, ptr_list_slice, read};
     use crate::plan::host::fields::FD_QUERY_HASGROUPRTE;
-    let qp = query as usize as *const c_void;
+    let qp = query as usize as *const sift_abi::PgNode;
     if read::query_command_type(qp) != 1 || fd_get(qp, FD_QUERY_HASGROUPRTE) != 0 {
         return Ok(None);
     }
@@ -225,11 +225,11 @@ impl TreeHost for RlsSafetyHost {
     ) -> Result<bool, SiftError> {
         let rts = host::client::ptr_list_slice(pg_fields::rtable(query as *const _).cast_const());
         for &rte in rts {
-            let rp = rte as usize as *const c_void;
+            let rp = rte as usize as *const sift_abi::PgNode;
             let sub = if host::client::read::rte_kind(rp) == u64::from(RTE_SUBQUERY) {
-                host::client::read::rte_subquery(rp).cast::<c_void>()
+                host::client::read::rte_subquery(rp).cast::<sift_abi::PgNode>()
             } else {
-                ptr::null_mut::<c_void>()
+                ptr::null_mut::<c_void>().cast()
             };
             let secured = {
                 let mut guard = self.safe.borrow_mut();
@@ -270,7 +270,7 @@ impl TreeHost for IleSafetyHost {
     }
     fn children(&self, node: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
         use crate::plan::host::client::{ptr_list_slice, read};
-        let tag = read::node_tag(node as usize as *const c_void) as i32;
+        let tag = read::node_tag(node as usize as *const sift_abi::PgNode) as i32;
         let layout = sift_pg_sys::pg_layout();
         if tag == layout.t_var || tag == layout.t_const || tag == layout.t_param {
             return Ok(sift_host::StackVec::new());
@@ -287,7 +287,7 @@ impl TreeHost for IleSafetyHost {
         let mut out = sift_host::StackVec::new();
         if let Ok(Some(_)) = crate::plan::host::client::try_visit_expr_children::<
             core::convert::Infallible,
-        >(node as usize as *mut c_void, false, |val| {
+        >(node as usize as *mut sift_abi::PgNode, false, |val| {
             out.push(crate::ile::pg::ptr_u64(val));
             Ok(false)
         }) {
@@ -307,11 +307,11 @@ impl TreeHost for IleSafetyHost {
         if tag == layout.t_var || tag == layout.t_const || tag == layout.t_param {
             return Ok(false);
         }
-        if let Some(hit) =
-            host::client::try_visit_expr_children(node as usize as *mut c_void, false, |child| {
-                found(child as usize as u64)
-            })?
-        {
+        if let Some(hit) = host::client::try_visit_expr_children(
+            node as usize as *mut sift_abi::PgNode,
+            false,
+            |child| found(child as usize as u64),
+        )? {
             return Ok(hit);
         }
         sift_pg_core::sys::crt::host_cb::with_pg_children(node, 0, 0, true, |items| {
@@ -362,7 +362,7 @@ impl TreeHost for IleSafetyHost {
     }
     fn cte_ref(&self, rte: u64) -> Result<Option<CteRef>, SiftError> {
         use crate::plan::host::client::read;
-        let p = rte as usize as *const c_void;
+        let p = rte as usize as *const sift_abi::PgNode;
         Ok((read::rte_kind(p) == RTE_CTE).then_some(CteRef {
             levels_up: read::rte_ctelevelsup(p) as u32,
             self_reference: read::rte_self_reference(p) != 0,
@@ -370,26 +370,29 @@ impl TreeHost for IleSafetyHost {
     }
     fn parent_root(&self, root: u64) -> Result<u64, SiftError> {
         Ok(u64_p(host::client::read::planner_parent(
-            root as usize as *const c_void,
+            root as usize as *const sift_abi::PgNode,
         )))
     }
     fn root_parse(&self, root: u64) -> Result<u64, SiftError> {
         Ok(u64_p(host::client::read::planner_parse(
-            root as usize as *const c_void,
+            root as usize as *const sift_abi::PgNode,
         )))
     }
     fn has_row_security(&self, query: u64) -> Result<bool, SiftError> {
-        Ok(host::client::read::query_has_row_security(query as usize as *const c_void) != 0)
+        Ok(
+            host::client::read::query_has_row_security(query as usize as *const sift_abi::PgNode)
+                != 0,
+        )
     }
     fn rte_security(&self, query: u64) -> Result<Vec<RteSecurity>, SiftError> {
         let rts = host::client::ptr_list_slice(pg_fields::rtable(query as *const _).cast_const());
         let mut out = Vec::with_capacity(rts.len());
         for &rte in rts {
-            let rp = rte as usize as *const c_void;
+            let rp = rte as usize as *const sift_abi::PgNode;
             let sub = if host::client::read::rte_kind(rp) == u64::from(RTE_SUBQUERY) {
-                host::client::read::rte_subquery(rp).cast::<c_void>()
+                host::client::read::rte_subquery(rp).cast::<sift_abi::PgNode>()
             } else {
-                ptr::null_mut::<c_void>()
+                ptr::null_mut::<c_void>().cast()
             };
             out.push(RteSecurity {
                 secured: rte_has_rls_impl(u64_ptr(query), u64_ptr(rte), true)?,
@@ -405,11 +408,11 @@ impl TreeHost for IleSafetyHost {
     ) -> Result<bool, SiftError> {
         let rts = host::client::ptr_list_slice(pg_fields::rtable(query as *const _).cast_const());
         for &rte in rts {
-            let rp = rte as usize as *const c_void;
+            let rp = rte as usize as *const sift_abi::PgNode;
             let sub = if host::client::read::rte_kind(rp) == u64::from(RTE_SUBQUERY) {
-                host::client::read::rte_subquery(rp).cast::<c_void>()
+                host::client::read::rte_subquery(rp).cast::<sift_abi::PgNode>()
             } else {
-                ptr::null_mut::<c_void>()
+                ptr::null_mut::<c_void>().cast()
             };
             if found(RteSecurity {
                 secured: rte_has_rls_impl(u64_ptr(query), u64_ptr(rte), true)?,
@@ -421,11 +424,13 @@ impl TreeHost for IleSafetyHost {
         Ok(false)
     }
     fn cte_queries(&self, query: u64) -> Result<Vec<u64>, SiftError> {
-        let cl = host::client::read::query_cte_list(query as usize as *const c_void);
+        let cl = host::client::read::query_cte_list(query as usize as *const sift_abi::PgNode);
         let slice = host::client::ptr_list_slice(cl.cast_const());
         let mut out = Vec::with_capacity(slice.len());
         for &cte in slice {
-            out.push(host::client::read::cte_query(cte as usize as *const c_void));
+            out.push(host::client::read::cte_query(
+                cte as usize as *const sift_abi::PgNode,
+            ));
         }
         Ok(out)
     }
@@ -434,9 +439,11 @@ impl TreeHost for IleSafetyHost {
         query: u64,
         mut found: impl FnMut(u64) -> Result<bool, SiftError>,
     ) -> Result<bool, SiftError> {
-        let cl = host::client::read::query_cte_list(query as usize as *const c_void);
+        let cl = host::client::read::query_cte_list(query as usize as *const sift_abi::PgNode);
         for &cte in host::client::ptr_list_slice(cl.cast_const()) {
-            if found(host::client::read::cte_query(cte as usize as *const c_void))? {
+            if found(host::client::read::cte_query(
+                cte as usize as *const sift_abi::PgNode,
+            ))? {
                 return Ok(true);
             }
         }
@@ -453,7 +460,7 @@ struct InlineSubxactCtx<'a> {
     raises: bool,
 }
 
-unsafe extern "C" fn inline_run_tramp(arg: *mut c_void) {
+unsafe extern "C" fn inline_run_tramp(arg: *mut sift_abi::PgNode) {
     ile_pg_entry!((), {
         // SAFETY: `arg` points to `InlineSubxactCtx` on caller stack.
         let ctx = unsafe { &mut *arg.cast::<InlineSubxactCtx<'_>>() };
@@ -473,7 +480,7 @@ impl RaiseHost for IleSafetyHost {
         leaf::check_stack().map(drop)
     }
     fn query_refused(&self, query: u64, check_permissions: bool) -> Result<bool, SiftError> {
-        let qw = fields::query(query as usize as *const c_void);
+        let qw = fields::query((query as usize as *const sift_abi::PgNode).cast());
         let fl = qw[7];
         if (fl & 16) == 0 || (fl & 4) != 0 || (fl & 8) != 0 || (fl & 2) != 0 {
             return Ok(true);
@@ -488,7 +495,7 @@ impl RaiseHost for IleSafetyHost {
         Ok(query_sorts_raise_impl(u64_ptr(query))? || query_derives_raising_impl(u64_ptr(query))?)
     }
     fn query_parts(&self, query: u64) -> Result<QueryParts, SiftError> {
-        let qp = query as usize as *const c_void;
+        let qp = query as usize as *const sift_abi::PgNode;
         Ok(QueryParts {
             jointree: u64_p(host::client::read::query_jointree(qp)),
             set_operations: u64_p(host::client::read::query_set_operations(qp)),
@@ -508,7 +515,7 @@ impl RaiseHost for IleSafetyHost {
         native_ast::conjunction(left as *const _, right as *const _)
     }
     fn subplan(&self, node: u64) -> Result<SubPlanInfo, SiftError> {
-        let w = fields::subplan(node as usize as *const c_void);
+        let w = fields::subplan((node as usize as *const sift_abi::PgNode).cast());
         Ok(SubPlanInfo {
             plan_id: w[0] as u32,
             kind: w[1] as u32,
@@ -518,11 +525,15 @@ impl RaiseHost for IleSafetyHost {
         })
     }
     fn subroot(&self, glob: u64, plan_id: u32) -> Result<u64, SiftError> {
-        let srs = u64_ptr::<c_void>(fields::global(glob as usize as *const c_void)[0]);
-        Ok(u64_p(list_nth(srs, (plan_id as i32) - 1)?))
+        let srs =
+            u64_ptr::<c_void>(fields::global((glob as usize as *const sift_abi::PgNode).cast())[0]);
+        Ok(u64_p(list_nth(
+            srs.cast_const().cast(),
+            (plan_id as i32) - 1,
+        )?))
     }
     fn root_glob(&self, root: u64) -> Result<u64, SiftError> {
-        Ok(fields::planner(root as usize as *const c_void)[2])
+        Ok(fields::planner((root as usize as *const sift_abi::PgNode).cast())[2])
     }
     fn sublink(&self, node: u64) -> Result<SubLinkInfo, SiftError> {
         Ok(SubLinkInfo {
@@ -533,7 +544,7 @@ impl RaiseHost for IleSafetyHost {
     }
     fn first_column_type(&self, query: u64) -> Result<u32, SiftError> {
         let tl = pg_fields::targets(query as *const _);
-        let ex = pg_fields::target_expr((list_nth(tl, 0)?) as *const _).cast::<c_void>();
+        let ex = pg_fields::target_expr((list_nth(tl, 0)?) as *const _).cast::<sift_abi::PgNode>();
         expr_type(ex)
     }
     fn accumulates_arrays(&self, kind: u32, column_type: u32) -> Result<bool, SiftError> {
@@ -579,7 +590,7 @@ impl RaiseHost for IleSafetyHost {
         })
     }
     fn row_compare_calls(&self, node: u64) -> Result<Vec<Call>, SiftError> {
-        let w = fields::row_compare(node as usize as *const c_void);
+        let w = fields::row_compare((node as usize as *const sift_abi::PgNode).cast());
         let (opnos, opfs, colls, largs, rargs) = (
             u64_ptr::<c_void>(w[0]),
             u64_ptr::<c_void>(w[1]),
@@ -587,7 +598,7 @@ impl RaiseHost for IleSafetyHost {
             u64_ptr::<c_void>(w[3]),
             u64_ptr::<c_void>(w[4]),
         );
-        let n = list_len(opnos)?;
+        let n = list_len(opnos.cast_const().cast())?;
         let mut out = Vec::with_capacity(n.max(0) as usize);
         for i in 0..n {
             let opno = host::client::list_oid(opnos.cast(), i as i64);
@@ -595,7 +606,10 @@ impl RaiseHost for IleSafetyHost {
             let ic = host::client::list_oid(colls.cast(), i as i64) as u32;
             let tw = native::operators_raw(2, opno, 0, 0, 0)?;
             let fid = leaf::family_proc(opf, tw[0], tw[1], BTORDER_PROC)? as u32;
-            let pair = leaf::list_pair(list_nth(largs, i)?, list_nth(rargs, i)?)?;
+            let pair = leaf::list_pair(
+                list_nth(largs.cast_const().cast(), i)?,
+                list_nth(rargs.cast_const().cast(), i)?,
+            )?;
             out.push(Call {
                 fid,
                 args: pair,
@@ -607,7 +621,7 @@ impl RaiseHost for IleSafetyHost {
         Ok(out)
     }
     fn min_max_call(&self, node: u64) -> Result<Call, SiftError> {
-        let w = fields::min_max(node as usize as *const c_void);
+        let w = fields::min_max((node as usize as *const sift_abi::PgNode).cast());
         let cmp_proc = native::type_cache_raw(w[0])?[2] as u32;
         Ok(Call {
             fid: cmp_proc,
@@ -624,8 +638,9 @@ impl RaiseHost for IleSafetyHost {
                 let args = pg_fields::func_args(node as *const _);
                 let ic = pg_fields::func_collation(node as *const _) as u32;
                 let res = pg_fields::result_type(node as *const _) as u32;
-                let variadic = native::expression_bool(node as usize as *mut c_void, 17, 0)?;
-                let coll = leaf::function_collation(node as usize as *mut c_void)? as u32;
+                let variadic =
+                    native::expression_bool(node as usize as *mut sift_abi::PgNode, 17, 0)?;
+                let coll = leaf::function_collation(node as usize as *mut sift_abi::PgNode)? as u32;
                 Ok(Some(Call {
                     fid,
                     args: u64_p(args),
@@ -638,8 +653,8 @@ impl RaiseHost for IleSafetyHost {
             }
             TAG_OPEXPR | SAFETY_HOST_TAG_DISTINCTEXPR | TAG_NULLIFEXPR => {
                 let is_op = node_tag(u64_ptr(node))? == TAG_OPEXPR;
-                let w = native::expression_raw(node as usize as *mut c_void, 0, 0)?;
-                let args = pg_fields::op_args(node as *const _).cast::<c_void>();
+                let w = native::expression_raw(node as usize as *mut sift_abi::PgNode, 0, 0)?;
+                let args = pg_fields::op_args(node as *const _).cast::<sift_abi::PgNode>();
                 Ok(Some(Call {
                     fid: w[0] as u32,
                     args: u64_p(args),
@@ -651,7 +666,7 @@ impl RaiseHost for IleSafetyHost {
                 }))
             }
             TAG_SCALAR_ARRAY_OP => {
-                let w = native::expression_raw(node as usize as *mut c_void, 1, 0)?;
+                let w = native::expression_raw(node as usize as *mut sift_abi::PgNode, 1, 0)?;
                 Ok(Some(Call {
                     fid: w[0] as u32,
                     args: w[2],
@@ -687,7 +702,7 @@ impl RaiseHost for IleSafetyHost {
             && native::catalog_check(6, u64::from(fid))? != 2249)
     }
     fn quiet_text_search(&self, call: &Call, queries: &[u64]) -> Result<bool, SiftError> {
-        let cur = queries.last().copied().unwrap_or(0) as usize as *mut c_void;
+        let cur = queries.last().copied().unwrap_or(0) as usize as *mut sift_abi::PgNode;
         native::setting_bool(3, u64::from(call.fid), call.args as *mut _, cur)
     }
     fn extension_call_raises(
@@ -774,7 +789,7 @@ impl RaiseHost for IleSafetyHost {
         };
         let failed = native::subtransaction_bool(
             (inline_run_tramp as *const ()).cast_mut().cast(),
-            (&raw mut ctx).cast::<c_void>(),
+            (&raw mut ctx).cast::<sift_abi::PgNode>(),
         )?;
         if failed {
             *ctx.walk = saved;
@@ -786,8 +801,8 @@ impl RaiseHost for IleSafetyHost {
         let args = u64_ptr::<c_void>(call.args);
         let mut ps: *mut PgList = ptr::null_mut();
         let mut pid = 0i32;
-        for i in 0..list_len(args)? {
-            let a = list_nth(args, i)?;
+        for i in 0..list_len(args.cast_const().cast())? {
+            let a = list_nth(args.cast_const().cast(), i)?;
             let item = if node_tag(a)? == TAG_CONST {
                 copy_object(a)?
             } else {
@@ -823,21 +838,21 @@ impl RaiseHost for IleSafetyHost {
         if list_len(tl)? != 1 {
             return Ok(false);
         }
-        let ex = pg_fields::target_expr((list_nth(tl, 0)?) as *const _).cast::<c_void>();
+        let ex = pg_fields::target_expr((list_nth(tl, 0)?) as *const _).cast::<sift_abi::PgNode>();
         Ok(expr_type(ex)? == pg_fields::result_type(call_expr as *const _) as u32)
     }
     fn planned_rtes(&self, root: u64) -> Result<Option<Vec<PlannedRte>>, SiftError> {
-        let rw = fields::planner(root as usize as *const c_void);
+        let rw = fields::planner((root as usize as *const sift_abi::PgNode).cast());
         if rw[6] == 0 {
             return Ok(None);
         }
         let parse = rw[1];
-        let rtable = pg_fields::rtable(parse as *const _).cast::<c_void>();
+        let rtable = pg_fields::rtable(parse as *const _).cast::<sift_abi::PgNode>();
         let len = list_len(rtable)?;
-        let all_base = native::planner_raw(root as *mut _)?[0] as usize as *mut c_void;
-        let has_setop = fields::query(parse as usize as *const c_void)[4] != 0;
+        let all_base = native::planner_raw(root as *mut _)?[0] as usize as *mut sift_abi::PgNode;
+        let has_setop = fields::query((parse as usize as *const sift_abi::PgNode).cast())[4] != 0;
         let base_empty = native::expression_bool(all_base, 8, 0)?;
-        let arr = u64_ptr::<*mut c_void>(rw[6]);
+        let arr = u64_ptr::<*mut sift_abi::PgNode>(rw[6]);
         let arr_sz = rw[7] as i32;
         let mut rtes = Vec::with_capacity(len.max(0) as usize);
         for rti in 1..=len {
@@ -893,13 +908,13 @@ impl RaiseHost for IleSafetyHost {
         Ok(Some(rtes))
     }
     fn append_children(&self, root: u64, rti: u32) -> Result<Vec<AppendChild>, SiftError> {
-        let rw = fields::planner(root as usize as *const c_void);
+        let rw = fields::planner((root as usize as *const sift_abi::PgNode).cast());
         let apps = u64_ptr::<c_void>(rw[4]);
-        let arr = u64_ptr::<*mut c_void>(rw[6]);
+        let arr = u64_ptr::<*mut sift_abi::PgNode>(rw[6]);
         let arr_sz = rw[7] as u32;
         let mut out = Vec::new();
-        for i in 0..list_len(apps)? {
-            let aw = fields::append_rel((list_nth(apps, i)?).cast());
+        for i in 0..list_len(apps.cast_const().cast())? {
+            let aw = fields::append_rel((list_nth(apps.cast_const().cast(), i)?).cast());
             let (parent, child) = (aw[0] as u32, aw[1] as u32);
             if parent != rti || child >= arr_sz {
                 continue;
@@ -955,9 +970,9 @@ impl RaiseHost for IleSafetyHost {
         let want_p = u64_ptr::<c_void>(fields::rte(rte as usize as *const c_void)[6]);
         let cl = u64_ptr::<c_void>(fields::query(owner as usize as *const c_void)[0]);
         let mut body = 0u64;
-        for i in 0..list_len(cl)? {
-            let cw = fields::cte((list_nth(cl, i)?).cast());
-            if crate::plan::cte::leaf::cstr_eq_u64(u64_ptr(cw[0]), want_p) {
+        for i in 0..list_len(cl.cast_const().cast())? {
+            let cw = fields::cte((list_nth(cl.cast_const().cast(), i)?).cast());
+            if crate::plan::cte::leaf::cstr_eq_u64(u64_ptr(cw[0]), want_p.cast()) {
                 body = cw[2];
             }
         }

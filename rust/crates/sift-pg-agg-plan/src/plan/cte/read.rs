@@ -3,11 +3,9 @@
 
 #![cfg(feature = "host-pg")]
 
-pub use super::read_args::RunCteReadersRaiseAlikeRsArgs;
-use super::read_args::RunTryOneArgs;
-
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::cte::leaf::fd_ptr;
+pub use crate::plan::cte::read_args::RunCteReadersRaiseAlikeRsArgs;
 use crate::plan::host::client;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
@@ -72,7 +70,9 @@ use crate::plan::cte::tree::{WalkCtrl, child_cols_read, walk_expr, walk_query};
 use crate::plan::host::client::read;
 
 use crate::plan::cte::engines::run_values_query_quiet_direct;
-use crate::plan::cte::left::{LeftHost, run_lateral_subq_after_body_ok_rs};
+use crate::plan::cte::left::{
+    LeftHost, RunLateralSubqAfterBodyOkRsArgs, run_lateral_subq_after_body_ok_rs,
+};
 
 // =========================================================================
 // ReadEngine host & `run_cte_readers_raise_alike_rs` (replaces agg_plan_pl_cte_c.c)
@@ -105,13 +105,13 @@ struct ReadHost {
 }
 
 fn independent_agg_branch_rs(
-    q: *mut c_void,
+    q: *mut sift_abi::PgNode,
     stack: &[u64],
-    rte: *mut c_void,
-    cte: *mut c_void,
+    rte: *mut sift_abi::PgNode,
+    cte: *mut sift_abi::PgNode,
     rti: u32,
     flags: u8,
-    full_join_leaves: *mut c_void,
+    full_join_leaves: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let sub = if !cte.is_null() {
         fd_ptr(cte, FD_CTE_QUERY)
@@ -134,7 +134,7 @@ fn independent_agg_branch_rs(
         return Ok(false);
     }
     let j = p_list_nth(fl, 0).cast::<c_void>();
-    if node_tags(j).1 != NK_JOIN {
+    if node_tags(j.cast()).1 != NK_JOIN {
         return Ok(false);
     }
     let jtype = fd_get(j, FD_JOIN_TYPE);
@@ -169,7 +169,7 @@ fn independent_agg_branch_rs(
         return Ok(false);
     }
     let sj = p_list_nth(fd_ptr(sjt, FD_FROM_LIST), 0).cast::<c_void>();
-    if node_tags(sj).1 != NK_JOIN
+    if node_tags(sj.cast()).1 != NK_JOIN
         || fd_get(sj, FD_JOIN_TYPE) != PG_JOIN_LEFT
         || fd_get(sj, FD_JOIN_QUALS) == 0
     {
@@ -195,31 +195,33 @@ fn independent_agg_branch_rs(
 
 fn post_srf_whole_reader_rs(
     f: *mut PgNode,
-    rconds: *mut c_void,
+    rconds: *mut sift_abi::PgNode,
     rti: u32,
     body: *mut PgNode,
 ) -> Result<bool, SiftError> {
     let mut srf_rtis = ptr::null_mut::<PgNode>();
     for (idx, &brte) in
-        crate::plan::cte::leaf::p_list_slice(read::query_rtable(body).cast::<c_void>())
+        crate::plan::cte::leaf::p_list_slice(read::query_rtable(body).cast::<c_void>().cast())
             .iter()
             .enumerate()
     {
         let bi = (idx + 1) as i32;
-        if read::rte_kind(brte as usize as *mut c_void) == PG_RTE_FUNCTION
+        if read::rte_kind(brte as usize as *mut sift_abi::PgNode) == PG_RTE_FUNCTION
             && checks::query_expr_raises(
                 PgPtr::new(body),
-                PgPtr::new(fd_ptr(brte as usize as *mut c_void, FD_RTE_FUNCS).cast::<PgNode>()),
+                PgPtr::new(
+                    fd_ptr(brte as usize as *mut sift_abi::PgNode, FD_RTE_FUNCS).cast::<PgNode>(),
+                ),
             )? != 0
         {
             srf_rtis = p_bms_add(srf_rtis, bi)? as usize as *mut PgNode;
         } else {
             let l5 = p_list_make5(
-                fd_ptr(brte as usize as *mut c_void, FD_RTE_FUNCS),
-                fd_ptr(brte as usize as *mut c_void, FD_RTE_VALUES),
-                fd_get(brte as usize as *mut c_void, FD_RTE_SEC_QUALS),
-                fd_ptr(brte as usize as *mut c_void, FD_RTE_TABLESAMPLE),
-                fd_ptr(brte as usize as *mut c_void, FD_RTE_TABLEFUNC),
+                fd_ptr(brte as usize as *mut sift_abi::PgNode, FD_RTE_FUNCS),
+                fd_ptr(brte as usize as *mut sift_abi::PgNode, FD_RTE_VALUES),
+                fd_get(brte as usize as *mut sift_abi::PgNode, FD_RTE_SEC_QUALS),
+                fd_ptr(brte as usize as *mut sift_abi::PgNode, FD_RTE_TABLESAMPLE),
+                fd_ptr(brte as usize as *mut sift_abi::PgNode, FD_RTE_TABLEFUNC),
             )? as usize as *mut PgNode;
             let r = checks::query_expr_raises(PgPtr::new(body), PgPtr::new(l5))? != 0;
             p_list_free(l5.cast());
@@ -240,12 +242,15 @@ fn post_srf_whole_reader_rs(
         }
         let mut bvars = ptr::null_mut::<PgNode>();
         for &v in crate::plan::cte::leaf::p_list_slice(
-            expressions::pull_vars(pg_ptr(cond))?.raw.cast::<c_void>(),
+            expressions::pull_vars(pg_ptr(cond))?
+                .raw
+                .cast::<c_void>()
+                .cast(),
         ) {
-            if read::var_no(v as usize as *mut c_void) as u32 == rti
-                && read::var_levelsup(v as usize as *mut c_void) == 0
+            if read::var_no(v as usize as *mut sift_abi::PgNode) as u32 == rti
+                && read::var_levelsup(v as usize as *mut sift_abi::PgNode) == 0
             {
-                let att = read::var_attno(v as usize as *mut c_void) as i32;
+                let att = read::var_attno(v as usize as *mut sift_abi::PgNode) as i32;
                 if att > 0 {
                     let te = expressions::target_by_resno(PgPtr::new(btlist), att as u64)?
                         .raw
@@ -416,10 +421,10 @@ impl PgAstHost for ReadHost {
                 let all = in_u64.first().copied().unwrap_or(0) != 0;
                 let guar = in_u64.get(1).copied().unwrap_or(0) != 0;
                 let (bms, aout) = child_cols_read(
-                    a as usize as *mut c_void,
+                    a as usize as *mut sift_abi::PgNode,
                     c as u32,
                     all,
-                    b as usize as *mut c_void,
+                    b as usize as *mut sift_abi::PgNode,
                     self.folded_cache.cast(),
                     guar,
                 )?;
@@ -427,14 +432,14 @@ impl PgAstHost for ReadHost {
                 out[1] = u64::from(aout);
             }
             212 => {
-                let cte = in_u64.first().copied().unwrap_or(0) as usize as *mut c_void;
-                let fjl = in_u64.get(1).copied().unwrap_or(0) as usize as *mut c_void;
+                let cte = in_u64.first().copied().unwrap_or(0) as usize as *mut sift_abi::PgNode;
+                let fjl = in_u64.get(1).copied().unwrap_or(0) as usize as *mut sift_abi::PgNode;
                 let stk = if in_u64.len() > 2 { &in_u64[2..] } else { &[] };
                 let fl = in_i32.first().copied().unwrap_or(0) as u8;
                 out[0] = u64::from(independent_agg_branch_rs(
-                    a as usize as *mut c_void,
+                    a as usize as *mut sift_abi::PgNode,
                     stk,
-                    b as usize as *mut c_void,
+                    b as usize as *mut sift_abi::PgNode,
                     cte,
                     c as u32,
                     fl,
@@ -448,7 +453,7 @@ impl PgAstHost for ReadHost {
                 }
                 let rc = p_ptrs_to_list(in_u64)? as usize as *mut PgNode;
                 let cname = crate::plan::cte::leaf::small_cstr_u64(fd_get(
-                    b as usize as *mut c_void,
+                    b as usize as *mut sift_abi::PgNode,
                     FD_CTE_NAME,
                 ));
                 let ok =
@@ -460,8 +465,8 @@ impl PgAstHost for ReadHost {
             214 => out[0] = u64::from(run_from_covers_uncond(&h, pg_ptr(a), pg_ptr(b))),
             215 => {
                 let stk = p_ptrs_to_list(in_u64)?;
-                let (ok, ij) = run_lateral_subq_after_body_ok_rs(
-                    crate::plan::cte::left::RunLateralSubqAfterBodyOkRsArgs {
+                let (ok, ij) =
+                    run_lateral_subq_after_body_ok_rs(RunLateralSubqAfterBodyOkRsArgs {
                         q: a,
                         lat_rti: c as u32,
                         uncond_reach_rtis: b,
@@ -473,9 +478,8 @@ impl PgAstHost for ReadHost {
                         name_str: &self.name_str,
                         safe_queries: self.safe_queries.cast(),
                         where_raises: self.where_raises,
-                    },
-                )?;
-                p_list_free(stk as usize as *mut c_void);
+                    })?;
+                p_list_free(stk as usize as *mut sift_abi::PgNode);
                 out[0] = u64::from(ok);
                 out[1] = u64::from(ij);
             }
@@ -499,18 +503,22 @@ impl PgAstHost for ReadHost {
                 let mut pairs = 0u64;
                 fn sl_walk(n: u64, pairs: &mut u64) -> Result<(), SiftError> {
                     walk_expr(n, true, &mut |x| {
-                        if node_tags(x as usize as *mut c_void).1 == NK_SUBLINK {
+                        if node_tags(x as usize as *mut sift_abi::PgNode).1 == NK_SUBLINK {
                             *pairs = p_lappend(
                                 *pairs,
-                                fd_get(x as usize as *mut c_void, FD_SL_SUBSELECT),
+                                fd_get(x as usize as *mut sift_abi::PgNode, FD_SL_SUBSELECT),
                             )?;
                             *pairs = p_lappend(
                                 *pairs,
                                 u64::from(
-                                    fd_get(x as usize as *mut c_void, FD_SL_TYPE) != PG_SL_EXISTS,
+                                    fd_get(x as usize as *mut sift_abi::PgNode, FD_SL_TYPE)
+                                        != PG_SL_EXISTS,
                                 ),
                             )?;
-                            sl_walk(fd_get(x as usize as *mut c_void, FD_SL_TESTEXPR), pairs)?;
+                            sl_walk(
+                                fd_get(x as usize as *mut sift_abi::PgNode, FD_SL_TESTEXPR),
+                                pairs,
+                            )?;
                             return Ok(WalkCtrl::Skip);
                         }
                         Ok(WalkCtrl::Recurse)
@@ -518,7 +526,7 @@ impl PgAstHost for ReadHost {
                     Ok(())
                 }
                 walk_query(
-                    a as usize as *mut c_void,
+                    a as usize as *mut sift_abi::PgNode,
                     QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_JOINALIASES | QTW_IGNORE_CTE_SUBQUERIES,
                     true,
                     &mut |x| {
@@ -562,7 +570,7 @@ impl PgAstHost for ReadHost {
                     PgPtr::new(self.folded_cache),
                     PgPtr::new(ptr::from_ref(&ocx).cast_mut().cast()),
                 )?;
-                p_list_free(stk as usize as *mut c_void);
+                p_list_free(stk as usize as *mut sift_abi::PgNode);
                 out[0] = u64::from(res.raises);
                 out[1] = u64::from(res.pre_scan_raises);
             }
@@ -638,26 +646,26 @@ impl PgAstHost for ReadHost {
                 };
             }
             226 => {
-                let lhs = in_u64.first().copied().unwrap_or(0) as usize as *mut c_void;
+                let lhs = in_u64.first().copied().unwrap_or(0) as usize as *mut sift_abi::PgNode;
                 let fn_rte = in_u64.get(1).copied().unwrap_or(0) as usize as *mut PgNode;
                 let stk = p_ptrs_to_list(if in_u64.len() > 2 { &in_u64[2..] } else { &[] })?
                     as usize as *mut PgNode;
-                let rt = read::query_rtable(a as usize as *mut c_void).cast::<c_void>();
-                let rlen = p_list_len(rt);
+                let rt = read::query_rtable(a as usize as *mut sift_abi::PgNode).cast::<c_void>();
+                let rlen = p_list_len(rt.cast());
                 let found = walk_expr(b, true, &mut |n| {
-                    let (_, k, _) = node_tags(n as usize as *mut c_void);
+                    let (_, k, _) = node_tags(n as usize as *mut sift_abi::PgNode);
                     if k == NK_QUERY {
                         return Ok(WalkCtrl::Skip);
                     }
                     if k == NK_VAR {
-                        let vno = read::var_no(n as usize as *mut c_void) as u32;
-                        let att = read::var_attno(n as usize as *mut c_void) as i16;
-                        if read::var_levelsup(n as usize as *mut c_void) as i32 == c
+                        let vno = read::var_no(n as usize as *mut sift_abi::PgNode) as u32;
+                        let att = read::var_attno(n as usize as *mut sift_abi::PgNode) as i16;
+                        if read::var_levelsup(n as usize as *mut sift_abi::PgNode) as i32 == c
                             && p_bms_member(lhs.cast(), vno as i32)
                             && vno >= 1
                             && (vno as usize) <= rlen
                         {
-                            let lrte = p_list_nth(rt, (vno - 1) as usize).cast::<c_void>();
+                            let lrte = p_list_nth(rt.cast(), (vno - 1) as usize).cast::<c_void>();
                             if read::rte_kind(lrte) == PG_RTE_RELATION {
                                 return Ok(WalkCtrl::Stop);
                             }
@@ -696,10 +704,10 @@ impl PgAstHost for ReadHost {
             }
             227 => out[0] = u64::from(run_sub_quals_ok(&mut h, pg_ptr(a))?),
             228 => {
-                let body = in_u64.first().copied().unwrap_or(0) as usize as *mut c_void;
+                let body = in_u64.first().copied().unwrap_or(0) as usize as *mut sift_abi::PgNode;
                 out[0] = u64::from(post_srf_whole_reader_rs(
                     a as usize as *mut PgNode,
-                    b as usize as *mut c_void,
+                    b as usize as *mut sift_abi::PgNode,
                     c as u32,
                     body.cast::<PgNode>(),
                 )?);
@@ -750,13 +758,13 @@ impl PgAstHost for ReadHost {
             }
             232 => {
                 out[0] = u64::from(cstr_eq_str(
-                    fd_ptr(a as usize as *mut c_void, FD_RTE_CTENAME),
+                    fd_ptr(a as usize as *mut sift_abi::PgNode, FD_RTE_CTENAME),
                     &self.name_str,
                 ))
             }
             233 => {
                 out[0] = u64::from(cstr_eq_str(
-                    fd_ptr(a as usize as *mut c_void, FD_CTE_NAME),
+                    fd_ptr(a as usize as *mut sift_abi::PgNode, FD_CTE_NAME),
                     &self.name_str,
                 ))
             }
@@ -778,13 +786,13 @@ pub struct ReadersRaiseOut {
     pub deferred_fence_rtes: u64,
 }
 
-fn free_list_of_lists(lists: *mut c_void) {
+fn free_list_of_lists(lists: *mut sift_abi::PgNode) {
     for &l in crate::plan::cte::leaf::p_list_slice(lists) {
-        p_list_free(l as usize as *mut c_void);
+        p_list_free(l as usize as *mut sift_abi::PgNode);
     }
     p_list_free(lists);
 }
-fn keep_or_free(list: *mut c_void, keep: bool) -> *mut c_void {
+fn keep_or_free(list: *mut sift_abi::PgNode, keep: bool) -> *mut sift_abi::PgNode {
     if keep {
         return list;
     }
@@ -792,27 +800,26 @@ fn keep_or_free(list: *mut c_void, keep: bool) -> *mut c_void {
     ptr::null_mut()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_try_one(
-    RunTryOneArgs {
-        top,
-        cte,
-        owner,
-        body,
-        raising,
-        folded,
-        rest,
-        where_r,
-        folded_cache,
-        safe_queries,
-        parents_tf,
-        indim,
-        max_copies,
-        sflags,
-        has_fj_out,
-        want_mb,
-        want_fr,
-        want_dr,
-    }: RunTryOneArgs,
+    top: *mut sift_abi::PgNode,
+    cte: *mut sift_abi::PgNode,
+    owner: *mut sift_abi::PgNode,
+    body: *mut sift_abi::PgNode,
+    raising: *mut sift_abi::PgNode,
+    folded: *mut sift_abi::PgNode,
+    rest: bool,
+    where_r: bool,
+    folded_cache: *mut sift_abi::PgNode,
+    safe_queries: *mut sift_abi::PgNode,
+    parents_tf: *mut sift_abi::PgNode,
+    indim: bool,
+    max_copies: i32,
+    sflags: u32,
+    has_fj_out: bool,
+    want_mb: bool,
+    want_fr: bool,
+    want_dr: bool,
 ) -> Result<ReadersRaiseOut, SiftError> {
     let rc: Vec<i32> = p_bms_members(raising.cast())
         .into_iter()
@@ -862,14 +869,14 @@ fn run_try_one(
         st.mat_barriers.cast::<c_void>()
     } else {
         p_list_free(st.mat_barriers.cast());
-        ptr::null_mut::<c_void>()
+        ptr::null_mut()
     };
     let fence_rtes = keep_or_free(st.fence_rtes.cast(), ok && want_fr);
     let deferred_fence_rtes = keep_or_free(st.deferred_fence_rtes.cast(), ok && want_dr);
     p_list_free(st.uncond_reach_ctes.cast());
     p_list_free(st.mat_edge_ctes.cast());
-    free_list_of_lists(st.mat_edge_deps.cast::<c_void>());
-    free_list_of_lists(st.need_uncond_groups.cast::<c_void>());
+    free_list_of_lists(st.mat_edge_deps.cast::<c_void>().cast());
+    free_list_of_lists(st.need_uncond_groups.cast::<c_void>().cast());
     Ok(ReadersRaiseOut {
         ok,
         copies,
@@ -882,6 +889,7 @@ fn run_try_one(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn run_cte_readers_raise_alike_rs(
     RunCteReadersRaiseAlikeRsArgs {
         top,
@@ -924,13 +932,13 @@ pub fn run_cte_readers_raise_alike_rs(
         deferred_fence_rtes: 0,
     };
     if cb.ok {
-        let mut raising = ptr::null_mut::<c_void>();
+        let mut raising = ptr::null_mut::<sift_abi::PgNode>();
         for c in cb.raising {
-            raising = p_bms_add(raising.cast(), c)? as usize as *mut c_void;
+            raising = (p_bms_add(raising.cast(), c)? as usize as *mut sift_abi::PgNode).cast();
         }
-        let mut folded = ptr::null_mut::<c_void>();
+        let mut folded = ptr::null_mut::<sift_abi::PgNode>();
         for c in cb.folded {
-            folded = p_bms_add(folded.cast(), c)? as usize as *mut c_void;
+            folded = (p_bms_add(folded.cast(), c)? as usize as *mut sift_abi::PgNode).cast();
         }
         let qb = raising.is_null() && !cb.where_raises && !cb.rest;
         let indim = proof == 3;
@@ -942,26 +950,26 @@ pub fn run_cte_readers_raise_alike_rs(
             | (u32::from(qb) << 6)
             | (u32::from(cb.rest) << 7);
         let attempt = |flags: u32| {
-            run_try_one(RunTryOneArgs {
-                top: top.cast::<c_void>(),
-                cte: cte.cast::<c_void>(),
-                owner: owner.cast::<c_void>(),
-                body: body.cast::<c_void>(),
-                raising,
-                folded,
-                rest: cb.rest,
-                where_r: cb.where_raises,
-                folded_cache,
-                safe_queries: safe_queries.cast::<c_void>(),
-                parents_tf: parents_tf.cast::<c_void>(),
+            run_try_one(
+                top.cast::<c_void>().cast(),
+                cte.cast::<c_void>().cast(),
+                owner.cast::<c_void>().cast(),
+                body.cast::<c_void>().cast(),
+                raising.cast(),
+                folded.cast(),
+                cb.rest,
+                cb.where_raises,
+                folded_cache.cast(),
+                safe_queries.cast::<c_void>().cast(),
+                parents_tf.cast::<c_void>().cast(),
                 indim,
                 max_copies,
-                sflags: flags,
+                flags,
                 has_fj_out,
                 want_mb,
                 want_fr,
                 want_dr,
-            })
+            )
         };
         if qb || (!indim && !run_drops_rows(&mut h, PgPtr::new(owner), PgPtr::new(body))?) {
             res = attempt(sf)?;
@@ -969,8 +977,8 @@ pub fn run_cte_readers_raise_alike_rs(
         if !res.ok && (proof == 1 || proof == 2) {
             res = attempt(sf | 1)?;
         }
-        p_bms_free(raising);
-        p_bms_free(folded);
+        p_bms_free(raising.cast());
+        p_bms_free(folded.cast());
     }
     p_list_free(parents_tf.cast());
     Ok(res)

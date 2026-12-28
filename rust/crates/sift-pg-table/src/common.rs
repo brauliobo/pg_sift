@@ -1,5 +1,5 @@
-//! Shared helpers, constants, and Format 2 table/lock/col-delta C-ABI layout types for `crate::table`.
-
+#[cfg(feature = "host-pg")]
+pub use crate::cd::dir_cov_pg::{sift_col_delta_check_link, sift_col_delta_page_check};
 #[cfg(feature = "host-pg")]
 use core::ffi::{CStr, c_char, c_int, c_void};
 #[cfg(feature = "host-pg")]
@@ -7,23 +7,13 @@ use core::mem::{offset_of, size_of};
 #[cfg(feature = "host-pg")]
 use core::ptr;
 #[cfg(feature = "host-pg")]
-use sift_pg_base::zero::FromZeros;
+use sift_abi::handles::SiftColDeltaPartMap;
 #[cfg(feature = "host-pg")]
-use std::ffi::CString;
-
+pub use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_OID};
 #[cfg(feature = "host-pg")]
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 #[cfg(feature = "host-pg")]
 use sift_host::SiftError;
-#[cfg(feature = "host-pg")]
-use sift_shm::RelFileLocator;
-#[cfg(feature = "host-pg")]
-use sift_table_f2::lock::RowLockKey;
-
-#[cfg(feature = "host-pg")]
-pub use crate::cd::dir_cov_pg::{sift_col_delta_check_link, sift_col_delta_page_check};
-#[cfg(feature = "host-pg")]
-pub use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_OID};
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts::{
     SIFT_META_QUARANTINED, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT,
@@ -36,17 +26,17 @@ use sift_pg_base::c::sift_host_alloc;
 pub use sift_pg_base::guard::err_from_buf;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::guard::opt_slice;
-
+#[cfg(feature = "host-pg")]
+use sift_shm::RelFileLocator;
+#[cfg(feature = "host-pg")]
+use sift_table_f2::lock::RowLockKey;
+#[cfg(feature = "host-pg")]
+use std::ffi::CString;
 #[repr(C)]
 union AtomicFnPtrCast<F: Copy> {
     raw: *mut core::ffi::c_void,
     typed: Option<F>,
 }
-
-/// Atomically loads a nullable C-ABI function pointer stored in an `AtomicPtr<c_void>`.
-///
-/// # Safety
-/// Every non-null address stored in `slot` must be a valid function pointer of type `F`.
 #[inline]
 pub unsafe fn load_atomic_fn_ptr<F: Copy>(
     slot: &core::sync::atomic::AtomicPtr<core::ffi::c_void>,
@@ -63,28 +53,20 @@ pub unsafe fn load_atomic_fn_ptr<F: Copy>(
     // SAFETY: caller guarantees `slot` holds null or a valid `F`; Option<fn> has pointer layout.
     unsafe { AtomicFnPtrCast { raw }.typed }
 }
-
-/// Reinterprets a non-null C function pointer stored as `*const c_void` as typed `F`.
-///
-/// # Safety
-/// `raw` must be a valid non-null function pointer of type `F`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn cast_fn_ptr<F: Copy>(raw: *const c_void) -> Option<F> {
+pub unsafe fn cast_fn_ptr<F: Copy>(raw: *const u8) -> Option<F> {
     const {
         assert!(size_of::<*mut c_void>() == size_of::<Option<F>>());
         assert!(core::mem::align_of::<*mut c_void>() == core::mem::align_of::<Option<F>>());
     }
-    // SAFETY: caller guarantees `raw` is null or a valid `F`; `Option<fn>` has pointer layout.
     unsafe {
         AtomicFnPtrCast {
-            raw: raw.cast_mut(),
+            raw: raw.cast_mut().cast(),
         }
         .typed
     }
 }
-
-// ---- Shared Format 2 table / col-delta / PG constants ----
 #[cfg(feature = "host-pg")]
 pub const LOCK_TUPLE_EXCLUSIVE: c_int = 3;
 #[cfg(feature = "host-pg")]
@@ -161,7 +143,6 @@ pub use sift_pg_base::abi::consts_shared::SIFT_XSTAT_COMMITTED;
 pub const TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS: u8 = 1 << 0;
 #[cfg(feature = "host-pg")]
 pub const XACT_EVENT_PARALLEL_PRE_COMMIT: c_int = 6;
-
 #[cfg(feature = "host-pg")]
 pub const LOCK_WAIT_BLOCK: c_int = 0;
 #[cfg(feature = "host-pg")]
@@ -198,8 +179,6 @@ pub use sift_pg_base::abi::consts_shared::TM_OK;
 pub use sift_pg_base::abi::consts_shared::TM_SELF_MODIFIED;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts_shared::TM_UPDATED;
-
-/// Well-known SQLSTATE tags understood by `sift_r3_raise_err_try`.
 #[cfg(feature = "host-pg")]
 pub const TABLE_ERR_INTERNAL: c_int = 0;
 #[cfg(feature = "host-pg")]
@@ -234,7 +213,6 @@ pub const TABLE_ERR_DATATYPE_MISMATCH: c_int = 14;
 pub const TABLE_ERR_DATA_CORRUPTED: c_int = 15;
 #[cfg(feature = "host-pg")]
 pub const TABLE_ERR_UNDEFINED_TABLE: c_int = 16;
-
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub fn sift_r3_raise_err_try(
@@ -245,9 +223,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
-// ---- Shared C-ABI layout types ----
-
 /// C-ABI layout matching `SiftTouched` (`table/f2/lock/ffi.h`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -258,7 +233,6 @@ pub struct CSiftTouched {
     pub xid: u32,
     pub subxid: u32,
 }
-
 #[cfg(feature = "host-pg")]
 const _: () = assert!(size_of::<CSiftTouched>() == 40);
 #[cfg(feature = "host-pg")]
@@ -267,7 +241,6 @@ const _: () = assert!(offset_of!(CSiftTouched, part_id) == 24);
 const _: () = assert!(offset_of!(CSiftTouched, xid) == 32);
 #[cfg(feature = "host-pg")]
 const _: () = assert!(offset_of!(CSiftTouched, subxid) == 36);
-
 /// C-ABI layout matching `SiftRowLockPeek` (`table/f2/lock/ffi.h`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -277,10 +250,8 @@ pub struct CSiftRowLockPeek {
     pub delta_xid: u32,
     pub delta_cid: u32,
 }
-
 #[cfg(feature = "host-pg")]
 const _: () = assert!(size_of::<CSiftRowLockPeek>() == 12);
-
 /// C-ABI layout matching PG `MultiXactMember` (`access/multixact.h`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -289,10 +260,8 @@ pub struct CMultiXactMember {
     pub xid: u32,
     pub status: u32,
 }
-
 #[cfg(feature = "host-pg")]
 const _: () = assert!(size_of::<CMultiXactMember>() == 8);
-
 /// C-ABI layout matching `SiftMxMembers` (`table/f2/lock/ffi.h`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -304,14 +273,9 @@ pub struct CSiftMxMembers {
     pub n: i32,
 }
 #[cfg(feature = "host-pg")]
-sift_pg_base::from_zeros!(CSiftMxMembers);
-
-/// C-ABI layout matching `SiftXidAsk` (`table/f2/lock/ffi.h`).
-#[cfg(feature = "host-pg")]
 pub const SIFT_ASK_MAX: usize = 32;
 #[cfg(feature = "host-pg")]
 pub const SIFT_ASK_ROUNDS: i32 = 4;
-
 #[repr(C)]
 #[cfg(feature = "host-pg")]
 #[derive(Copy, Clone, Debug)]
@@ -327,7 +291,6 @@ pub struct CSiftXidAsk {
     pub gone_fxid: u64,
     pub gone: bool,
 }
-
 /// C-ABI layout matching `SiftHoldOutside` (`table/f2/lock/ffi.h`).
 #[repr(C)]
 #[cfg(feature = "host-pg")]
@@ -344,11 +307,8 @@ pub struct CSiftHoldOutside {
     pub base: u32,
     pub first: u32,
     pub first_mode: i32,
-    pub grow_lock: *mut c_void,
+    pub grow_lock: *mut sift_abi::handles::LWLock,
 }
-
-// ---- Shared helpers ----
-
 #[cfg(feature = "host-pg")]
 pub fn matching_keys<'a, K: Copy + 'a, V: 'a>(
     iter: impl Iterator<Item = (&'a K, &'a V)>,
@@ -356,7 +316,6 @@ pub fn matching_keys<'a, K: Copy + 'a, V: 'a>(
 ) -> Vec<K> {
     iter.filter(|(_, v)| pred(v)).map(|(k, _)| *k).collect()
 }
-
 #[cfg(feature = "host-pg")]
 pub fn unsupported_format_major_err(kind: &str, major: u16, ver: &str, hint: &str) -> SiftError {
     raise_pg_err(
@@ -366,16 +325,15 @@ pub fn unsupported_format_major_err(kind: &str, major: u16, ver: &str, hint: &st
         Some(hint),
     )
 }
-
 #[cfg(feature = "host-pg")]
 #[inline]
-pub fn router_ops_or_err(
+pub fn router_ops_or_err<T>(
     kind: &str,
     major: u16,
-    f1_ops: *const c_void,
-    f2_ops: *const c_void,
+    f1_ops: *const T,
+    f2_ops: *const T,
     hint: &str,
-) -> Result<*const c_void, SiftError> {
+) -> Result<*const T, SiftError> {
     match major {
         1 => Ok(f1_ops),
         2 => Ok(f2_ops),
@@ -386,14 +344,11 @@ pub fn router_ops_or_err(
         }
     }
 }
-
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn oom_err() -> SiftError {
     SiftError::oom("out of memory", String::new())
 }
-
-/// PostgreSQL-compatible `hash_combine(a, b)` (`src/include/common/hashfn.h`).
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn pg_hash_combine(a: u32, b: u32) -> u32 {
@@ -402,11 +357,6 @@ pub fn pg_hash_combine(a: u32, b: u32) -> u32 {
         .wrapping_add(a << 6)
         .wrapping_add(a >> 2)
 }
-
-/// Converts a nullable C string pointer to `&[u8]` (empty if null).
-///
-/// # Safety
-/// If non-null, `p` must point to a valid NUL-terminated C string.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn cstr_bytes<'a>(p: *const c_char) -> &'a [u8] {
@@ -417,25 +367,14 @@ pub unsafe fn cstr_bytes<'a>(p: *const c_char) -> &'a [u8] {
         unsafe { CStr::from_ptr(p) }.to_bytes()
     }
 }
-
-/// Converts a nullable C string pointer to UTF-8 `&str` (empty if null or non-UTF8).
-///
-/// # Safety
-/// If non-null, `p` must point to a valid NUL-terminated C string.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn cstr_str<'a>(p: *const c_char) -> &'a str {
     // SAFETY: caller guarantees `p` is null or a valid NUL-terminated C string.
     core::str::from_utf8(unsafe { cstr_bytes(p) }).unwrap_or("")
 }
-
-/// Allocates `bytes` in `cx` (null => `CurrentMemoryContext`) via `sift_host_alloc`.
 #[cfg(feature = "host-pg")]
-pub fn pg_alloc_in(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    zero: bool,
-) -> Result<*mut c_void, SiftError> {
+pub fn pg_alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     // SAFETY: `sift_host_alloc` runs under `SIFT_HOST_TRY` and populates `eb` on failure.
     let ptr = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
@@ -448,8 +387,6 @@ pub fn pg_alloc_in(
     }
     Ok(ptr)
 }
-
-/// Duplicates `bytes` as a NUL-terminated C string in `cx` (null => `CurrentMemoryContext`).
 #[cfg(feature = "host-pg")]
 pub fn pg_strdup_in(cx: *mut HostMemCtx, bytes: &[u8]) -> Result<*mut c_char, SiftError> {
     let raw = pg_alloc_in(cx, bytes.len() + 1, false)?.cast::<u8>();
@@ -457,10 +394,6 @@ pub fn pg_strdup_in(cx: *mut HostMemCtx, bytes: &[u8]) -> Result<*mut c_char, Si
     unsafe { sift_pg_base::guard::write_cstr(raw, bytes.as_ref()) };
     Ok(raw.cast::<c_char>())
 }
-
-/// Raises a PostgreSQL error with an exact SQLSTATE via `SIFT_HOST_TRY` so
-/// `sift_ffi_top->saved_err` preserves the exact PG `ErrorData` without
-/// `longjmp` ever crossing a Rust frame.
 #[cfg(feature = "host-pg")]
 pub fn raise_pg_err(
     code_tag: c_int,
@@ -485,22 +418,12 @@ pub fn raise_pg_err(
     };
     err_from_buf(st, &eb)
 }
-
-/// Invokes fallible Rust logic inside a `SiftFfiFrame` and raises any `SiftError` via PG.
-///
-/// # Safety
-/// Must be called from a PostgreSQL backend thread; `rel` is null or a valid `Relation`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn tbl_pg_void(rel: *mut sift_abi::HostRel, f: impl FnOnce() -> Result<(), SiftError>) {
     // SAFETY: `pg_rs_call` pushes/pops `SiftFfiFrame` and diverges only after `f` drops.
     unsafe { crate::types::pg_rs_call(rel, |eb| crate::guard::run_ffi(eb, f)) };
 }
-
-/// Invokes fallible Rust logic returning `T: Default` inside a `SiftFfiFrame`.
-///
-/// # Safety
-/// Must be called from a PostgreSQL backend thread; `rel` is null or a valid `Relation`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn tbl_pg_val<T: Default>(
@@ -519,11 +442,6 @@ pub unsafe fn tbl_pg_val<T: Default>(
     }
     out
 }
-
-/// Invokes fallible Rust logic returning `*mut T` inside a `SiftFfiFrame`.
-///
-/// # Safety
-/// Must be called from a PostgreSQL backend thread; `rel` is null or a valid `Relation`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn tbl_pg_ptr<T>(
@@ -542,11 +460,6 @@ pub unsafe fn tbl_pg_ptr<T>(
     }
     out
 }
-
-/// Invokes fallible Rust logic returning `*const T` inside a `SiftFfiFrame`.
-///
-/// # Safety
-/// Must be called from a PostgreSQL backend thread; `rel` is null or a valid `Relation`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn tbl_pg_cptr<T>(
@@ -565,22 +478,12 @@ pub unsafe fn tbl_pg_cptr<T>(
     }
     out
 }
-
-/// Invokes a `(*mut SiftErrBuf) -> SiftStatus` Rust FFI body inside a `SiftFfiFrame`.
-///
-/// # Safety
-/// Must be called from a PostgreSQL backend thread; `rel` is null or a valid `Relation`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn rs_void(rel: *mut sift_abi::HostRel, f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
     // SAFETY: delegates to `pg_rs_call`.
     unsafe { crate::types::pg_rs_call(rel, f) };
 }
-
-/// Invokes a `(*mut T, *mut SiftErrBuf) -> SiftStatus` Rust FFI body inside a `SiftFfiFrame`.
-///
-/// # Safety
-/// Must be called from a PostgreSQL backend thread; `rel` is null or a valid `Relation`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn rs_out<T: Copy>(
@@ -593,18 +496,11 @@ pub unsafe fn rs_out<T: Copy>(
     unsafe { crate::types::pg_rs_call(rel, |eb| f(&mut out, eb)) };
     out
 }
-
-/// Helper for comparing two `RelFileLocator`s by value.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub const fn loc_eq(a: RelFileLocator, b: RelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
 }
-
-/// Initializes a `CSiftColDeltaRecs` iterator over an 8192-byte column-delta page.
-///
-/// # Safety
-/// `pg` must point to a valid 8192-byte column-delta page.
 #[cfg(feature = "host-pg")]
 pub unsafe fn init_page_recs<'a>(
     pg: *const core::ffi::c_char,
@@ -618,7 +514,7 @@ pub unsafe fn init_page_recs<'a>(
         let page_bytes = opt_slice(pg.cast::<u8>(), sift_abi::SIFT_RS_BLCKSZ);
         let used = sift_table_f2::col_delta::watch_page_used(page_bytes) as usize;
         let base = pg.cast::<u8>();
-        let mut recs: CSiftColDeltaRecs = FromZeros::new_zeroed();
+        let mut recs: CSiftColDeltaRecs = core::mem::MaybeUninit::zeroed().assume_init();
         let first = base.add(DATA_OFF + 64);
         let end = base.add(DATA_OFF + used);
         if hdrs_only {
@@ -629,11 +525,6 @@ pub unsafe fn init_page_recs<'a>(
         (page_bytes, recs)
     }
 }
-
-/// Validates a column-delta data page if `why` is still null, returning `Some(&CStr)` on error.
-///
-/// # Safety
-/// `data` must point to an 8192-byte page; non-null `why` must be a static C string.
 #[cfg(feature = "host-pg")]
 pub unsafe fn finish_page_check(
     data: &[u8],
@@ -651,9 +542,6 @@ pub unsafe fn finish_page_check(
         }
     }
 }
-
-/// Converts a failed host callback's `(SiftStatus, SiftErrBuf)` into a `SiftError`
-/// so `ffi_guard` propagates the exact PG `ErrorData` back to `SIFT_RS_CALL`.
 #[cfg(feature = "host-pg")]
 pub fn host_call(
     f: impl FnOnce(&mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
@@ -663,8 +551,6 @@ pub fn host_call(
         f(&mut *eb)
     })
 }
-
-/// Converts a non-Ok `(SiftStatus, SiftErrBuf)` from a C host callback into `SiftError`.
 #[cfg(feature = "host-pg")]
 pub fn host_err(st: sift_abi::SiftStatus, eb: &sift_abi::SiftErrBuf) -> sift_host::SiftError {
     crate::pg::err_from_buf(st, eb)
@@ -682,7 +568,6 @@ pub struct CScopeDecl {
     pub member_leaf: c_int,
     pub time_leaf: c_int,
 }
-
 /// Mirror of `SiftF2ColMap` (`src/table/f2/ddl.h`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -701,11 +586,8 @@ pub struct CSiftF2ColMap {
     pub missing_null: *mut bool,
     pub missing_cell: *mut sift_pg_base::abi::sift_types::CSiftCell,
 }
-
-/// Mirror of `SiftF2Spans` (`src/table/f2/scan.h`).
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::sift_types::CSiftF2Spans;
-
 /// Mirror of `SiftTblF2Bulk` (`src/table/f2/dml.h`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -716,7 +598,6 @@ pub struct CSiftTblF2Bulk {
     pub stage: *mut sift_abi::HostTransactionStage,
     pub nrows: u64,
 }
-
 /// Mirror of `SiftVacItem` (`src/table/f2/vacuum.c`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -727,11 +608,8 @@ pub struct CSiftVacItem {
     pub gen_id: u64,
 }
 #[cfg(feature = "host-pg")]
-sift_pg_base::from_zeros!(CSiftVacItem);
-
-#[cfg(feature = "host-pg")]
 unsafe extern "C" {
-    pub fn sift_col_delta_part_map_unref(map: *mut c_void);
+    pub fn sift_col_delta_part_map_unref(map: *mut SiftColDeltaPartMap);
     pub fn sift_f2_pg_tranche(tr: c_int, name: *const c_char) -> c_int;
     pub fn sift_pg_xid_follows(a: u32, b: u32) -> bool;
     pub fn sift_r3_module_version() -> *const c_char;
@@ -755,3 +633,6 @@ pub(crate) unsafe fn tbl_pg_out<T>(
     unsafe { tbl_pg_void(rel, || f(&mut out)) };
     out
 }
+
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftMxMembers);

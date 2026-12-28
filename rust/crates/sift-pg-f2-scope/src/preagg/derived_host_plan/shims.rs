@@ -1,5 +1,6 @@
 use super::*;
 pub(super) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+use sift_abi::handles::{SiftBlockSort, SiftTblVis};
 #[inline]
 pub(super) unsafe fn sift_host_preagg_stamp_part(
     hdr: *const crate::shared::CDerivedListHdr,
@@ -39,18 +40,18 @@ pub(super) unsafe fn sift_plan_ensure_hydrated(
 pub(super) unsafe fn sift_plan_ensure_inputs(
     rel: *mut sift_abi::HostRel,
     plan: *mut *const CPlanSnapshot,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     flags: u64,
 ) {
-    unsafe { crate::host::sift_plan_ensure_inputs(rel, plan.cast(), cx.cast(), flags) }
+    unsafe { crate::host::sift_plan_ensure_inputs(rel, plan.cast(), cx, flags) }
 }
 #[inline]
 pub(super) unsafe fn sift_col_delta_part_att_bloom(
-    base: *mut c_void,
+    base: *mut sift_abi::HostRel,
     entry: *const CPartitionEntry,
     tv: *const CPartTailView,
     part: *const SiftPartDesc,
-    vis: *mut c_void,
+    vis: *mut SiftTblVis,
     ver: u64,
     att_bloom: u64,
 ) -> u64 {
@@ -78,7 +79,7 @@ pub(super) unsafe fn sift_scope_am_pairs_changed_nowait(
 #[inline]
 pub(super) unsafe fn sift_scope_am_plan_impact(
     heap: *mut sift_abi::HostRel,
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     full: *const SiftDerivedLedger,
     plan: *const CPlanSnapshot,
@@ -106,24 +107,37 @@ pub(super) unsafe fn sift_bsort_begin_raw(
     arg: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        (crate::host::sift_bsort_begin_raw(cx, budget as _, limit, dedup, in_mem, Some(cmp), arg))
-            .cast()
+        (crate::host::sift_bsort_begin_raw(
+            cx.cast(),
+            budget as _,
+            limit,
+            dedup,
+            in_mem,
+            Some(cmp),
+            arg,
+        ))
+        .cast()
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_bsort_put_raw(bs: *mut c_void, key: u64, data: *const c_void, len: u32) {
-    unsafe { crate::host::sift_bsort_put_raw(bs.cast(), key, data, len) }
+pub(crate) unsafe fn sift_bsort_put_raw(
+    bs: *mut SiftBlockSort,
+    key: u64,
+    data: *const u8,
+    len: u32,
+) {
+    unsafe { crate::host::sift_bsort_put_raw(bs.cast(), key, data.cast(), len) }
 }
 #[inline]
-pub(crate) unsafe fn sift_bsort_finish(bs: *mut c_void) {
+pub(crate) unsafe fn sift_bsort_finish(bs: *mut SiftBlockSort) {
     unsafe { crate::host::sift_bsort_finish(bs.cast()) }
 }
 #[inline]
 pub(super) unsafe fn sift_scope_am_delta_only(
-    base_rel: *mut c_void,
+    base_rel: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     prev: *const SiftDerivedLedger,
-    plan: *const c_void,
+    plan: *const sift_abi::handles::Plan,
 ) -> bool {
     unsafe {
         crate::f2::scope::store::am_rt::sift_scope_am_delta_only(
@@ -138,7 +152,7 @@ pub(super) unsafe fn sift_scope_am_delta_only(
 pub(super) unsafe fn sift_scope_am_replay_lineage(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    base: *const c_void,
+    base: *const u8,
     build: *mut c_void,
     superseded: *mut SiftPartDesc,
 ) -> bool {
@@ -177,7 +191,7 @@ pub(super) unsafe fn sift_f2_maint_request(
     index: *mut sift_abi::HostRel,
     kind: c_int,
     a: u64,
-    b: *const c_void,
+    b: *const u8,
 ) -> bool {
     unsafe { crate::host::sift_f2_maint_request(index, kind, a, b.cast()) }
 }

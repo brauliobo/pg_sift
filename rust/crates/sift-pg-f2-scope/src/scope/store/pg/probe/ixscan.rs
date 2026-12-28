@@ -31,7 +31,7 @@ pub(crate) unsafe fn ixscan_key_code(
     Ok(a_i0)
 }
 pub(crate) unsafe fn ixscan_next_checked(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     err: &mut SiftErrBuf,
 ) -> Result<Option<(u64, bool, u64, bool)>, SiftStatus> {
     let row = unsafe { ixscan_next_row(scan, err) }?;
@@ -41,7 +41,7 @@ pub(crate) unsafe fn ixscan_next_checked(
     Ok(row)
 }
 pub(crate) unsafe fn ixscan_next_row(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     err: &mut SiftErrBuf,
 ) -> Result<Option<(u64, bool, u64, bool)>, SiftStatus> {
     let mut a_u1: u64 = 0;
@@ -50,7 +50,7 @@ pub(crate) unsafe fn ixscan_next_row(
     let mut a_u4: u64 = 0;
     crate::check_status(unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_ixscan_next(
-            scan,
+            scan.cast(),
             &raw mut a_u1,
             &raw mut a_u2,
             &raw mut a_u3,
@@ -82,28 +82,16 @@ pub(crate) unsafe fn keymap_hold_opt(
         })
     }
 }
-pub(crate) struct InitArgs {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) ix: *mut c_void,
-    pub(crate) a_att: i16,
-    pub(crate) b_att: i16,
-    pub(crate) ma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(crate) mb: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(crate) snap: *mut HostSnap,
-    pub(crate) err: *mut SiftErrBuf,
-}
 impl ProberState {
     pub(crate) unsafe fn init(
-        InitArgs {
-            rel,
-            ix,
-            a_att,
-            b_att,
-            ma,
-            mb,
-            snap,
-            err,
-        }: InitArgs,
+        rel: *mut HostRel,
+        ix: *mut sift_abi::HostRel,
+        a_att: i16,
+        b_att: i16,
+        ma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+        mb: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+        snap: *mut HostSnap,
+        err: *mut SiftErrBuf,
     ) -> Result<Self, SiftStatus> {
         unsafe {
             let a = rel_attr_meta(rel, a_att);
@@ -136,7 +124,7 @@ impl ProberState {
             let mut pr = Self {
                 scan: [0u64; 10],
                 rel,
-                ix,
+                ix: ix.cast(),
                 snap,
                 a,
                 b,
@@ -210,7 +198,7 @@ impl ProberState {
                     got = crate::scope::store::cow::api::sift_f2s_probe_cache_get(
                         crate::scope::store::cow::api::SiftF2sProbeCacheGetArgs {
                             rel: self.rel,
-                            ix: self.ix,
+                            ix: self.ix.cast(),
                             a_att: self.a.attnum,
                             b_att: self.b.attnum,
                             key,
@@ -248,7 +236,7 @@ impl ProberState {
             );
             if st_r != SiftStatus::Ok {
                 if !self.b.byval && arg_d != 0 {
-                    sift_host_free(arg_d as usize as *mut c_void);
+                    sift_host_free(core::ptr::with_exposed_provenance_mut::<u8>(arg_d as usize));
                 }
                 return st_r;
             }
@@ -260,7 +248,9 @@ impl ProberState {
                     Ok(None) => break,
                     Err(st) => {
                         if !self.b.byval && arg_d != 0 {
-                            sift_host_free(arg_d as usize as *mut c_void);
+                            sift_host_free(core::ptr::with_exposed_provenance_mut::<u8>(
+                                arg_d as usize,
+                            ));
                         }
                         return st;
                     }
@@ -268,7 +258,9 @@ impl ProberState {
                 let st_i = sift_host_check_interrupts(err);
                 if st_i != SiftStatus::Ok {
                     if !self.b.byval && arg_d != 0 {
-                        sift_host_free(arg_d as usize as *mut c_void);
+                        sift_host_free(core::ptr::with_exposed_provenance_mut::<u8>(
+                            arg_d as usize,
+                        ));
                     }
                     return st_i;
                 }
@@ -281,7 +273,9 @@ impl ProberState {
                     Ok(v) => v,
                     Err(st) => {
                         if !self.b.byval && arg_d != 0 {
-                            sift_host_free(arg_d as usize as *mut c_void);
+                            sift_host_free(core::ptr::with_exposed_provenance_mut::<u8>(
+                                arg_d as usize,
+                            ));
                         }
                         return st;
                     }
@@ -293,7 +287,9 @@ impl ProberState {
                     Ok(v) => v,
                     Err(st) => {
                         if !self.b.byval && arg_d != 0 {
-                            sift_host_free(arg_d as usize as *mut c_void);
+                            sift_host_free(core::ptr::with_exposed_provenance_mut::<u8>(
+                                arg_d as usize,
+                            ));
                         }
                         return st;
                     }
@@ -301,7 +297,9 @@ impl ProberState {
                 let st_s = sink(key, code, &mut *err);
                 if st_s != SiftStatus::Ok {
                     if !self.b.byval && arg_d != 0 {
-                        sift_host_free(arg_d as usize as *mut c_void);
+                        sift_host_free(core::ptr::with_exposed_provenance_mut::<u8>(
+                            arg_d as usize,
+                        ));
                     }
                     return st_s;
                 }
@@ -317,7 +315,7 @@ impl ProberState {
                     crate::scope::store::over::probe_cache::sift_f2s_probe_cache_put(
                         crate::scope::store::over::probe_cache::SiftF2sProbeCachePutArgs {
                             rel: self.rel,
-                            ix: self.ix,
+                            ix: self.ix.cast(),
                             a_att: self.a.attnum,
                             b_att: self.b.attnum,
                             key,
@@ -329,13 +327,15 @@ impl ProberState {
                 });
                 if st_p != SiftStatus::Ok {
                     if !self.b.byval && arg_d != 0 {
-                        sift_host_free(arg_d as usize as *mut c_void);
+                        sift_host_free(core::ptr::with_exposed_provenance_mut::<u8>(
+                            arg_d as usize,
+                        ));
                     }
                     return st_p;
                 }
             }
             if !self.b.byval && arg_d != 0 {
-                sift_host_free(arg_d as usize as *mut c_void);
+                sift_host_free(core::ptr::with_exposed_provenance_mut::<u8>(arg_d as usize));
             }
             SiftStatus::Ok
         }
@@ -522,7 +522,7 @@ pub(crate) struct SiftPgW5bProbeKeysArgs<'a0, 'a1> {
     pub(crate) filter: *const i64,
     pub(crate) nfilter: u32,
     pub(crate) reverse: bool,
-    pub(crate) mem: *mut c_void,
+    pub(crate) mem: *mut u8,
     pub(crate) batch: bool,
     pub(crate) visits_out: &'a0 mut u64,
     pub(crate) err: &'a1 mut SiftErrBuf,
@@ -551,16 +551,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
     unsafe {
         let mut pr = sift_pg_base::try_status!(
             value,
-            ProberState::init(InitArgs {
-                rel,
-                ix,
-                a_att,
-                b_att,
-                ma,
-                mb,
-                snap,
-                err
-            })
+            ProberState::init(rel, ix.cast(), a_att, b_att, ma, mb, snap, err)
         );
         let mut st = SiftStatus::Ok;
         if batch && nkeys > 1 {
@@ -596,7 +587,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
                         &raw mut aa_p2,
                         err,
                     );
-                    arr = aa_p2;
+                    arr = aa_p2.cast();
                 }
                 if st == SiftStatus::Ok {
                     st = crate::scope::store::pg::storage::sift_f2s_pg_ixscan_rescan(
@@ -647,7 +638,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
                 if !pr.b.byval {
                     for &v in &vals[..built] {
                         if v != 0 {
-                            sift_host_free(v as *mut c_void);
+                            sift_host_free(v as *mut u8);
                         }
                     }
                 }
@@ -677,7 +668,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
         if st == SiftStatus::Ok && !mem.is_null() {
             let mut ma_u_u1: u64 = 0;
             let _ = crate::scope::store::pg::access::sift_f2s_pg_mem_used_fuse_par_merge_worker(
-                mem,
+                mem.cast(),
                 &raw mut ma_u_u1,
                 err,
             );

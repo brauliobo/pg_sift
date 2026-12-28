@@ -36,7 +36,7 @@ pub(crate) unsafe extern "C" fn sift_derived_bsort_next_try(
         *found = false;
         host_try_unit(&mut *err, || {
             let (mut raw, mut len) = (core::ptr::null(), 0u32);
-            if sift_bsort_next_raw(arg, &mut raw, &mut len) {
+            if sift_bsort_next_raw(arg.cast(), &mut raw, &mut len) {
                 core::ptr::copy_nonoverlapping(raw, out, len as usize);
                 *found = true;
             }
@@ -51,7 +51,7 @@ pub(crate) unsafe extern "C" fn sift_host_derived_dir_spool_put_try(
     unsafe {
         host_try_unit(&mut *err, || {
             sift_spool_write(
-                arg,
+                arg.cast(),
                 raw.cast(),
                 core::mem::size_of::<crate::preagg::derived::abi::SiftDerivedRecord>(),
             );
@@ -67,7 +67,7 @@ pub(crate) unsafe extern "C" fn sift_host_derived_retire_put_try(
 ) -> SiftStatus {
     unsafe {
         host_try_unit(&mut *err, || {
-            sift_bsort_put_raw(arg, key, data.cast(), len);
+            sift_bsort_put_raw(arg.cast(), key, data.cast(), len);
         })
     }
 }

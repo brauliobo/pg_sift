@@ -49,14 +49,14 @@ pub fn sift_rs_all_gens_present_sorted(pre_live: &[u64], live: &[u64]) -> bool {
 }
 pub use chain::stage_plan_record_flags as sift_rs_stage_plan_record_flags;
 pub fn sift_rs_mc_gens_new() -> *mut c_void {
-    Box::into_raw(Box::new(McGenTracker::<*mut c_void>::new())).cast::<c_void>()
+    Box::into_raw(Box::new(McGenTracker::<*mut c_void>::new())).cast()
 }
 pub unsafe fn sift_rs_mc_gens_find(
-    ptr: *mut c_void,
+    ptr: *mut McGenTracker<*mut c_void>,
     part_gen: u64,
     granule_id: u32,
 ) -> *mut c_void {
-    let Some(tr) = (unsafe { ptr.cast::<McGenTracker<*mut c_void>>().as_mut() }) else {
+    let Some(tr) = (unsafe { ptr.as_mut() }) else {
         return core::ptr::null_mut();
     };
     tr.find_and_bump(part_gen, granule_id)
@@ -64,12 +64,12 @@ pub unsafe fn sift_rs_mc_gens_find(
         .unwrap_or(core::ptr::null_mut())
 }
 pub unsafe fn sift_rs_mc_gens_insert(
-    ptr: *mut c_void,
+    ptr: *mut McGenTracker<*mut c_void>,
     part_gen: u64,
     collector: *mut c_void,
     granule_id: u32,
 ) {
-    if let Some(tr) = unsafe { ptr.cast::<McGenTracker<*mut c_void>>().as_mut() } {
+    if let Some(tr) = unsafe { ptr.as_mut() } {
         let _ = tr.get_or_insert(part_gen, granule_id, || collector);
     }
 }
@@ -98,13 +98,13 @@ pub unsafe fn sift_rs_mc_gens_snapshot(
         cols[i] = items[i].1;
         mgs[i] = items[i].2;
     }
-    n as i32
+    n as c_int
 }
-pub unsafe fn sift_rs_mc_gens_free(ptr: *mut c_void) {
+pub unsafe fn sift_rs_mc_gens_free(ptr: *mut McGenTracker<*mut c_void>) {
     if !ptr.is_null() {
-        let _ = unsafe { Box::from_raw(ptr.cast::<McGenTracker<*mut c_void>>()) };
+        let _ = unsafe { Box::from_raw(ptr) };
     }
 }
-pub unsafe fn sift_rs_mc_gens_len(ptr: *const c_void) -> c_int {
-    unsafe { ptr.cast::<McGenTracker<*mut c_void>>().as_ref() }.map_or(0, |t| t.len() as i32)
+pub unsafe fn sift_rs_mc_gens_len(ptr: *const McGenTracker<*mut c_void>) -> c_int {
+    unsafe { ptr.as_ref() }.map_or(0, |t| t.len() as c_int)
 }

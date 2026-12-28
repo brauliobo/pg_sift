@@ -10,7 +10,6 @@ use crate::plan::hybrid::store::{
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::hybrid::exec;
-use core::ffi::c_void;
 use core::mem;
 use core::{ptr, slice};
 use sift_abi::agg::SAGG_C_DATUM;
@@ -26,15 +25,15 @@ use sift_planner::hybrid_scan::{
 };
 pub const POINT_BATCH: usize = 256;
 pub fn setup_point_cols(
-    sh: *mut c_void,
+    sh: *mut sift_abi::PgNode,
     ptr: *mut RustHybState,
-    cols_p: *mut c_void,
+    cols_p: *mut sift_abi::PgNode,
     ncols: usize,
 ) -> Result<bool, SiftError> {
     unsafe {
         let (cols, store_index) = (
             opt_slice(cols_p.cast::<CSiftAggFoldCol>(), ncols),
-            (*ptr).store_index as usize as *mut c_void,
+            (*ptr).store_index as usize as *mut sift_abi::PgNode,
         );
         let indkey_p = if !store_index.is_null() {
             exec::index_key_columns(store_index)?.cast::<i16>()
@@ -281,14 +280,17 @@ pub fn hyb_fold_sink_impl(
             if is_maybe {
                 (*ptr).or_overflow = true;
             } else {
-                hybrid_or_remember(sh as usize as *mut c_void, t)?;
+                hybrid_or_remember(sh as usize as *mut sift_abi::PgNode, t)?;
             }
         }
         Ok(())
     }
 }
 pub use sift_pg_base::pg::check_interrupts;
-fn pull_point_row(sh: *mut c_void, ptr: &RustHybState) -> Result<Option<(u64, f32)>, SiftError> {
+fn pull_point_row(
+    sh: *mut sift_abi::PgNode,
+    ptr: &RustHybState,
+) -> Result<Option<(u64, f32)>, SiftError> {
     let has_mit = unsafe { !(*hyb_matches_ptr(ptr)).it.is_null() };
     loop {
         check_interrupts()?;
@@ -311,7 +313,10 @@ fn pull_point_row(sh: *mut c_void, ptr: &RustHybState) -> Result<Option<(u64, f3
         return Ok(Some((key, score)));
     }
 }
-fn pull_or_match_row(sh: *mut c_void, ptr: *mut RustHybState) -> Result<Option<u64>, SiftError> {
+fn pull_or_match_row(
+    sh: *mut sift_abi::PgNode,
+    ptr: *mut RustHybState,
+) -> Result<Option<u64>, SiftError> {
     unsafe {
         let (has_rank, it) = ((*ptr).rank != 0, (*ptr).agg_it);
         loop {
@@ -349,8 +354,8 @@ fn pull_or_match_row(sh: *mut c_void, ptr: *mut RustHybState) -> Result<Option<u
 fn fill_point_row(ptr: *mut RustHybState, r: usize) -> Result<(), SiftError> {
     unsafe {
         let (batch_cx, heapslot, ncols) = (
-            (*ptr).batch_cx as usize as *mut c_void,
-            (*ptr).heapslot as usize as *mut c_void,
+            (*ptr).batch_cx as usize as *mut sift_abi::PgNode,
+            (*ptr).heapslot as usize as *mut sift_abi::PgNode,
             (*ptr).point_cols.len(),
         );
         let old = crate::plan::host::pg::switch(batch_cx);
@@ -429,7 +434,7 @@ fn fill_point_row(ptr: *mut RustHybState, r: usize) -> Result<(), SiftError> {
     }
 }
 fn flush_point_batch(
-    sh: *mut c_void,
+    sh: *mut sift_abi::PgNode,
     ptr: &mut RustHybState,
     keys: &[u64; POINT_BATCH],
     scores: &[f32; POINT_BATCH],
@@ -440,7 +445,7 @@ fn flush_point_batch(
         (
             ptr.ops,
             ptr.fold,
-            ptr.batch_cx as usize as *mut c_void,
+            ptr.batch_cx as usize as *mut sift_abi::PgNode,
             ptr.point_views.as_ptr() as usize as i64,
         )
     };
@@ -459,7 +464,7 @@ fn flush_point_batch(
     Ok(())
 }
 pub fn hyb_point_fold_loop_impl(
-    sh: *mut c_void,
+    sh: *mut sift_abi::PgNode,
     ptr: *mut RustHybState,
     is_or_matches: bool,
 ) -> Result<(), SiftError> {
@@ -498,7 +503,7 @@ pub fn hyb_point_fold_loop_impl(
     }
 }
 pub unsafe fn hyb_par_iter_hit_impl(
-    sh: *mut c_void,
+    sh: *mut sift_abi::PgNode,
     ptr: *mut RustHybState,
     key_out: *mut u64,
     score_out: *mut f32,

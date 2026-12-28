@@ -96,7 +96,8 @@ unsafe fn derived_needs_refresh_impl(
         if identity_ok && !has_build_op {
             let base_guarded = sift_horizon_read_guard(base_rel.cast());
             let (mut mver, mut trows) = (0u64, 0u64);
-            let mut plan = sift_host_derived_plan_get(base_rel, false, true, &mut mver, &mut trows);
+            let mut plan =
+                sift_host_derived_plan_get(base_rel.cast(), false, true, &mut mver, &mut trows);
             guarded = sift_horizon_read_guard(index);
             sift_host_derived_read_meta_snap(index, meta_buf.as_mut_ptr().cast(), &mut meta_snap);
             sift_derived_ledger_read(index, meta_buf.as_ptr().cast(), &mut ledger, true);
@@ -105,14 +106,14 @@ unsafe fn derived_needs_refresh_impl(
                 derived_epochs_sufficient(index, ops, meta_buf.as_ptr().cast(), &ledger);
             if epochs_ok {
                 let mut check = SiftDerivedLedger::default();
-                if sift_derived_track_col_delta(ops) {
-                    sift_host_derived_plan_hydrate(base_rel, &mut plan);
+                if sift_derived_track_col_delta(ops.cast()) {
+                    sift_host_derived_plan_hydrate(base_rel.cast(), &mut plan);
                 }
                 same = checked_epochs_cb(
                     index,
-                    base_rel,
+                    base_rel.cast(),
                     ops,
-                    plan,
+                    plan.cast(),
                     &ledger,
                     meta_snap.derived_links,
                     &mut check,
@@ -129,13 +130,13 @@ unsafe fn derived_needs_refresh_impl(
                     base: base_buf.as_ptr().cast(),
                     ops,
                     ledger: &ledger,
-                    plan,
+                    plan: plan.cast(),
                     sync_stamps: false,
                     unchanged: ptr::null(),
                 });
             }
             if !ledger.input.is_null() {
-                sift_spool_close(ledger.input);
+                sift_spool_close(ledger.input.cast());
             }
             sift_horizon_read_unguard(index, guarded);
             sift_horizon_read_unguard(base_rel.cast(), base_guarded);
@@ -149,11 +150,18 @@ unsafe fn derived_needs_refresh_impl(
             sift_host_derived_read_meta_snap(index, meta_buf.as_mut_ptr().cast(), &mut meta_snap);
             sift_derived_ledger_read(index, meta_buf.as_ptr().cast(), &mut ledger, false);
             let (mut mver, mut trows) = (0u64, 0u64);
-            let plan = sift_host_derived_plan_get(base_rel, false, false, &mut mver, &mut trows);
-            same = (same || sift_host_derived_scope_delta_only(base_rel, index, &ledger, plan))
+            let plan =
+                sift_host_derived_plan_get(base_rel.cast(), false, false, &mut mver, &mut trows);
+            same = (same
+                || sift_host_derived_scope_delta_only(
+                    base_rel.cast(),
+                    index,
+                    &ledger,
+                    plan.cast(),
+                ))
                 && !sift_host_derived_ops_refresh_needed(
                     ops.cast(),
-                    base_rel,
+                    base_rel.cast(),
                     index,
                     &ledger,
                     false,

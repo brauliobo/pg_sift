@@ -12,14 +12,14 @@ use core::mem;
 #[derive(Debug)]
 pub struct FnRelPathArgs<'a0, 'a1, 'a2, 'a3> {
     pub root: *mut sift_abi::HostPlannerInfo,
-    pub rel: *const c_void,
+    pub rel: *const sift_abi::PgNode,
     pub p: *const CScopePlan,
     pub allow_join: bool,
     pub want_recordset: bool,
     pub col_out: Option<&'a0 mut i32>,
     pub is_text_out: Option<&'a1 mut bool>,
     pub path_out: Option<&'a2 mut u64>,
-    pub rtf_out: Option<&'a3 mut *mut c_void>,
+    pub rtf_out: Option<&'a3 mut *mut sift_abi::PgNode>,
 }
 pub fn fn_rel_path(
     FnRelPathArgs {
@@ -52,7 +52,7 @@ pub fn fn_rel_path(
     if (re0.0 & 0xF) != 4 || (re2.0 & 4) != 0 || (re0.0 & 32) != 0 || list_len(re2.1)? != 1 {
         return Ok(false);
     }
-    let rtf = list_nth(re2.1, 0)? as usize as *mut c_void;
+    let rtf = list_nth(re2.1, 0)? as usize as *mut sift_abi::PgNode;
     let ri = nodes::rangetblfunction_funcexpr_fields(rtf)?;
     if ri.0 == 0 || tag(ri.0)? != 4 {
         return Ok(false);
@@ -128,7 +128,7 @@ pub fn mentions_rel(n: u64, relid: u32) -> Result<bool, SiftError> {
 }
 pub fn fn_rel_isolated(
     root: *mut sift_abi::HostPlannerInfo,
-    map_rel: *const c_void,
+    map_rel: *const sift_abi::PgNode,
     all_rels: u64,
 ) -> Result<bool, SiftError> {
     let mid = scope_pg::relation_base(map_rel.cast_mut())?.0 as u32;
@@ -167,8 +167,8 @@ pub fn fn_rel_isolated(
 pub fn map_each_setup(
     root: *mut sift_abi::HostPlannerInfo,
     semi: *const CSiftScopeSemi,
-    map_rel_out: &mut *mut c_void,
-    period_rel_out: &mut *mut c_void,
+    map_rel_out: &mut *mut sift_abi::PgNode,
+    period_rel_out: &mut *mut sift_abi::PgNode,
     rtis_out: &mut Vec<i32>,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -176,7 +176,7 @@ pub fn map_each_setup(
         if bms_count(rels)? < 3 {
             return Ok(false);
         }
-        let (mut map_rel, mut period_rel): (*mut c_void, *mut c_void) =
+        let (mut map_rel, mut period_rel): (*mut sift_abi::PgNode, *mut sift_abi::PgNode) =
             (ptr::null_mut(), ptr::null_mut());
         let mut r = bms_next(rels, -1)?;
         while r >= 0 {
@@ -225,9 +225,9 @@ pub fn map_each_setup(
 }
 pub fn map_fact_ji_check(
     root: *mut sift_abi::HostPlannerInfo,
-    fact: *const c_void,
-    pairs: *const c_void,
-    period_rel: *const c_void,
+    fact: *const sift_abi::PgNode,
+    pairs: *const sift_abi::PgNode,
+    period_rel: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let all_base = scope_pg::planner_query(root.cast())?.1;
     let f_ji = scope_pg::relation_shape(fact.cast_mut())?.2;
@@ -285,7 +285,7 @@ pub fn map_key_walk(
             return Ok(bad);
         }
         16 => {
-            let coll = nodes::casetestexpr_collation(n as usize as *mut c_void)?;
+            let coll = nodes::casetestexpr_collation(n as usize as *mut sift_abi::PgNode)?;
             return Ok(*case_depth <= 0 || nodes::collation_deterministic(coll)? == 0);
         }
         10 | 44 => {
@@ -328,7 +328,7 @@ pub fn map_key_walk(
             }
         }
         39 => {
-            let mm = nodes::minmaxexpr_minmaxcollid_fields(n as usize as *mut c_void)?;
+            let mm = nodes::minmaxexpr_minmaxcollid_fields(n as usize as *mut sift_abi::PgNode)?;
             if nodes::collation_deterministic(mm as u32 as u64)? == 0
                 || nodes::collation_deterministic((mm >> 32) as u32 as u64)? == 0
             {
@@ -336,7 +336,7 @@ pub fn map_key_walk(
             }
         }
         40 => {
-            let colls = nodes::rowcompareexpr_inputcollids(n as usize as *mut c_void)?;
+            let colls = nodes::rowcompareexpr_inputcollids(n as usize as *mut sift_abi::PgNode)?;
             for i in 0..list_len(colls)? {
                 if nodes::collation_deterministic(u64::from(pg_leaf::list_nth_oid(colls, i)?))? == 0
                 {
@@ -370,7 +370,7 @@ pub fn map_key_walk(
 }
 pub fn map_key_safe(
     p: *const CScopePlan,
-    n: *mut c_void,
+    n: *mut sift_abi::PgNode,
     require_var: bool,
 ) -> Result<bool, SiftError> {
     let nd = n;
@@ -385,7 +385,7 @@ pub fn map_key_safe(
     {
         return Ok(false);
     }
-    let m_id = scope_pg::relation_base(pl.map_rel)?.0 as u32;
+    let m_id = scope_pg::relation_base(pl.map_rel.cast())?.0 as u32;
     let (mut depth, mut saw_var) = (0i32, false);
     let bad = map_key_walk((nd) as usize as u64, m_id, &mut depth, &mut saw_var)?;
     Ok(!bad && (!require_var || saw_var))
@@ -426,7 +426,7 @@ pub fn expected_path(
             let ci = cat::tail::schema_col(p.cast_mut().cast(), 0, c as u64)?;
             if (ci[1] as u16 as i16 as i32) == att {
                 let np = cat::tail::schema_col(p.cast_mut().cast(), 1, c as u64)?[0] as usize
-                    as *mut c_void;
+                    as *mut sift_abi::PgNode;
                 if !np.is_null() {
                     col_name = Some((guard::cstr_or_empty(np.cast::<c_char>())).to_owned());
                     break;
@@ -455,7 +455,7 @@ pub fn map_prepare_cands(
         let mut map_path = 0u64;
         if !fn_rel_path(FnRelPathArgs {
             root: pl.root,
-            rel: pl.map_rel,
+            rel: pl.map_rel.cast_const().cast(),
             p,
             allow_join: pl.nlookup_rels > 0,
             want_recordset: false,
@@ -469,7 +469,7 @@ pub fn map_prepare_cands(
         let Some(want_path) = expected_path(p, pl.map_col, map_path, ".*")? else {
             return Ok(false);
         };
-        let br = scope_pg::relation_base(pl.map_rel)?.1;
+        let br = scope_pg::relation_base(pl.map_rel.cast())?.1;
         for i in 0..list_len(br)? {
             let ri = nodes::restrict_info_fields(list_nth(br, i)?)?;
             if ri.1 != 0 || !map_key_safe(p, u2p(ri.0), false)? {
@@ -515,7 +515,7 @@ pub fn map_prepare_cands(
 }
 pub fn map_slot_passes_quals(p: *const CScopePlan, slot_m: i32) -> Result<bool, SiftError> {
     let pl = unsafe { &*p };
-    let m0 = scope_pg::relation_base(pl.map_rel)?;
+    let m0 = scope_pg::relation_base(pl.map_rel.cast())?;
     let key_ptr = pl.layout.meas_key[slot_m as usize].as_ptr();
     for i in 0..list_len(m0.1)? {
         let cl = nodes::restrict_info_fields(list_nth(m0.1, i)?)?.0;
@@ -527,9 +527,9 @@ pub fn map_slot_passes_quals(p: *const CScopePlan, slot_m: i32) -> Result<bool, 
     }
     Ok(true)
 }
-pub fn map_eval_slot_row(p: &CScopePlan, slot_m: i32) -> Result<*mut c_void, SiftError> {
+pub fn map_eval_slot_row(p: &CScopePlan, slot_m: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     let pl = p;
-    let m_id = scope_pg::relation_base(pl.map_rel)?.0 as u32;
+    let m_id = scope_pg::relation_base(pl.map_rel.cast())?.0 as u32;
     let key_ptr = pl.layout.meas_key[slot_m as usize].as_ptr();
     let mut row = 0u64;
     for i in 0..list_len((pl.map_out_exprs) as usize as u64)? {
@@ -547,7 +547,10 @@ pub fn is_empty_text_array(n: u64) -> Result<bool, SiftError> {
             return Ok(cat::tail::array_is_empty(kc[2])? != 0);
         }
     }
-    Ok(t == 30 && list_len(nodes::arrayexpr_elements(b as usize as *mut c_void)?)? == 0)
+    Ok(t == 30
+        && list_len(nodes::arrayexpr_elements(
+            b as usize as *mut sift_abi::PgNode,
+        )?)? == 0)
 }
 pub fn is_map_var(p: &CScopePlan, n: u64, attno: i16) -> Result<bool, SiftError> {
     let (t, b) = strip_relabel(n)?;
@@ -555,7 +558,7 @@ pub fn is_map_var(p: &CScopePlan, n: u64, attno: i16) -> Result<bool, SiftError>
         return Ok(false);
     }
     let v0 = scope_pg::variable(b, 0)?;
-    let m_id = scope_pg::relation_base(p.map_rel)?.0;
+    let m_id = scope_pg::relation_base(p.map_rel.cast())?.0;
     Ok(v0[0] == m_id && v0[1] as i16 == attno && v0[2] == 0)
 }
 pub fn map_leaf_cast_ok_pg(p: &CScopePlan, typid: u32) -> Result<bool, SiftError> {
@@ -573,7 +576,8 @@ pub fn map_leaf_cast_ok_pg(p: &CScopePlan, typid: u32) -> Result<bool, SiftError
         (path - 1) as u64,
     )?;
     let col_ty = (ci[1] >> 32) as u32;
-    let o_fl = exec::host_operation(exec::HostOperation::Store, p.ops.cast_mut(), 100, [])?[0];
+    let o_fl =
+        exec::host_operation(exec::HostOperation::Store, p.ops.cast_mut().cast(), 100, [])?[0];
     let int_casts = (o_fl & 1024) != 0 && (o_fl & 2048) != 0;
     Ok(map_leaf_cast_ok(col_ty, typid, int_casts))
 }
@@ -645,7 +649,7 @@ pub fn match_map_val_extract(p: &CScopePlan, n: u64) -> Result<Option<u32>, Sift
     }
     Ok(None)
 }
-pub fn const_double(c_node: *const c_void, out: &mut f64) -> Result<bool, SiftError> {
+pub fn const_double(c_node: *const sift_abi::PgNode, out: &mut f64) -> Result<bool, SiftError> {
     let kc = scope_pg::constant((c_node.cast_mut()) as usize as u64, 0)?;
     let is_null = kc[0] != 0;
     let typid = kc[1] as u32;
@@ -672,8 +676,8 @@ pub fn map_inspect_bin_node(
     val_out: &mut f64,
     strat_out: &mut i32,
     swapped_out: &mut bool,
-    bool_args_out: &mut *const c_void,
-    n_raw: *const c_void,
+    bool_args_out: &mut *const sift_abi::PgNode,
+    n_raw: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let pl = unsafe { &*p };
     let n = (n_raw.cast_mut()) as usize as u64;
@@ -720,13 +724,13 @@ pub fn map_inspect_bin_node(
 #[derive(Debug)]
 pub struct MapAggInspectArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
     pub p: &'a0 CScopePlan,
-    pub written_raw: *const c_void,
-    pub a_raw: *const c_void,
+    pub written_raw: *const sift_abi::PgNode,
+    pub a_raw: *const sift_abi::PgNode,
     pub is_star_out: &'a1 mut bool,
     pub restype_out: &'a2 mut u32,
-    pub filter_out: &'a3 mut *const c_void,
+    pub filter_out: &'a3 mut *const sift_abi::PgNode,
     pub kind_out: &'a4 mut u32,
-    pub arg_expr_out: &'a5 mut *const c_void,
+    pub arg_expr_out: &'a5 mut *const sift_abi::PgNode,
     pub arg_is_map_var_out: &'a6 mut bool,
     pub arg_typid_out: &'a7 mut u32,
     pub plain_valid_out: &'a8 mut bool,
@@ -776,7 +780,10 @@ pub fn map_agg_inspect(
     }
     Ok(())
 }
-pub fn const_lists_equal(a: *const c_void, b: *const c_void) -> Result<bool, SiftError> {
+pub fn const_lists_equal(
+    a: *const sift_abi::PgNode,
+    b: *const sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     let n =
         list_len((a.cast_mut()) as usize as u64)?.min(list_len((b.cast_mut()) as usize as u64)?);
     for i in 0..n {
@@ -821,5 +828,5 @@ pub unsafe extern "C" fn sift_agg_scope_const_lists_equal(
     a: *const c_void,
     b: *const c_void,
 ) -> bool {
-    unsafe { scope_pg_call(false, || const_lists_equal(a, b)) }
+    unsafe { scope_pg_call(false, || const_lists_equal(a.cast(), b.cast())) }
 }

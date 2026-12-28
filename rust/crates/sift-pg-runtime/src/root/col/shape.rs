@@ -56,7 +56,7 @@ unsafe fn sift_col_filter(
 }
 #[inline]
 unsafe fn sift_col_read(
-    unit: *const c_void,
+    unit: *const sift_abi::handles::SiftColUnit,
     col: c_int,
     sel: *const SiftColSel,
     vec: *mut SiftColVec,
@@ -333,7 +333,7 @@ fn parity_rows(unit: *const c_void, sh: &SiftColShape, rows: *mut SiftColSel) {
             nrows: 0,
         };
         let mut idx = vec![0u32; count + 16];
-        sift_col_read(unit, sh.parity, rows, &mut vec);
+        sift_col_read(unit.cast(), sh.parity, rows, &mut vec);
         sift_col_sel_idx(rows, idx.as_mut_ptr());
         let nw = (*rows).nwords as usize;
         let vals = opt_slice(vec.i, count);
@@ -343,7 +343,7 @@ fn parity_rows(unit: *const c_void, sh: &SiftColShape, rows: *mut SiftColSel) {
     }
 }
 pub unsafe extern "C" fn sift_col_shape_apply(
-    unit: *const c_void,
+    unit: *const sift_abi::handles::SiftColUnit,
     t: *const SiftColWTest,
     sel: *mut SiftColSel,
 ) -> bool {
@@ -359,18 +359,18 @@ pub unsafe extern "C" fn sift_col_shape_apply(
         }
         let (sh, col_shape) = (
             &*wt.shape.cast::<SiftColShape>(),
-            sift_flip7_col_unit_def_shape(unit, wt.pred.col),
+            sift_flip7_col_unit_def_shape(unit.cast(), wt.pred.col),
         );
         let col = wt.pred.col;
         if sh.nalt == 1 && !sh.decide_all && !sh.decide_rows && col_shape == SIFT_COL_SHAPE_INET {
-            if !sift_col_filter(unit, sh.pred[0].as_ptr(), sh.npred[0], sel) {
+            if !sift_col_filter(unit.cast(), sh.pred[0].as_ptr(), sh.npred[0], sel) {
                 opt_slice_mut((*sel).bits, (*sel).nwords as usize).fill(0);
             }
             return sift_col_sel_count(sel) > 0;
         }
         let (res, hard) = {
-            let res = sift_colw_sel_copy(unit, sel);
-            let hard = sift_colw_sel_copy(unit, sel);
+            let res = sift_colw_sel_copy(unit.cast(), sel);
+            let hard = sift_colw_sel_copy(unit.cast(), sel);
             opt_slice_mut((*res).bits, (*res).nwords as usize).fill(0);
             opt_slice_mut((*hard).bits, (*hard).nwords as usize).fill(0);
             (res, hard)
@@ -384,23 +384,23 @@ pub unsafe extern "C" fn sift_col_shape_apply(
                 collid: 0,
                 exc_pass: false,
             };
-            if sift_col_filter(unit, &nn, 1, sel) {
+            if sift_col_filter(unit.cast(), &nn, 1, sel) {
                 let nw = (*sel).nwords as usize;
                 opt_slice_mut((*hard).bits, nw).copy_from_slice(opt_slice((*sel).bits, nw));
             }
         } else {
             for a in 0..(sh.nalt as usize) {
-                let one = sift_colw_sel_copy(unit, sel);
-                if sift_col_filter(unit, sh.pred[a].as_ptr(), sh.npred[a], one) {
+                let one = sift_colw_sel_copy(unit.cast(), sel);
+                if sift_col_filter(unit.cast(), sh.pred[a].as_ptr(), sh.npred[a], one) {
                     sel_or_into(res, &*(one));
                 }
             }
             if col_shape == SIFT_COL_SHAPE_RANGE {
-                sift_colw_ovf_rows(unit, col + 1, sel, (*hard).bits);
+                sift_colw_ovf_rows(unit.cast(), col + 1, sel, (*hard).bits);
                 sel_andnot_into(res, &*(hard));
             }
             if sh.parity != 0 {
-                parity_rows(unit, sh, res);
+                parity_rows(unit.cast(), sh, res);
             }
             if sh.decide_rows {
                 sel_or_into(hard, &*(res));
@@ -409,7 +409,15 @@ pub unsafe extern "C" fn sift_col_shape_apply(
         }
         {
             sift_col_sel_count(hard);
-            sift_flip7_shape_decide(unit, col, sh.fn_info, sh.operand, sh.unary, sh.negate, hard);
+            sift_flip7_shape_decide(
+                unit.cast(),
+                col,
+                sh.fn_info,
+                sh.operand,
+                sh.unary,
+                sh.negate,
+                hard,
+            );
             sel_or_into(res, &*(hard));
             let nw = (*sel).nwords as usize;
             opt_slice_mut((*sel).bits, nw).copy_from_slice(opt_slice((*res).bits, nw));

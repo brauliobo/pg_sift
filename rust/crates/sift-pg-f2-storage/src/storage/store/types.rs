@@ -7,13 +7,18 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::AtomicU32;
 use sift_abi::ffi::CRelFileLocator;
+use sift_abi::handles::{
+    FormDataPgAttribute, ScanKeyData, SiftColSchema, SiftF2Store, SiftPartTailView,
+    SiftPartitionEntry,
+};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub(crate) const PG_RELKIND_INDEX: u64 = b'i' as u64;
 pub(crate) const PG_FLOAT4OID: u32 = 700;
 pub(crate) const PG_FLOAT8OID: u32 = 701;
 pub(crate) use crate::f2::consts::PG_INVALID_BLOCK;
-pub(crate) use sift_abi::pg::{JSONBOID as PG_JSONBOID, NUMERICOID as PG_NUMERICOID};
+pub(crate) use sift_abi::pg::JSONBOID as PG_JSONBOID;
+pub(crate) use sift_abi::pg::NUMERICOID as PG_NUMERICOID;
 pub(crate) const PG_USECS_PER_DAY: i64 = 86_400_000_000;
 pub use crate::f2::consts::SIFT_F2_HOST_TABLE;
 pub use crate::f2::storage::abi::consts::{
@@ -328,10 +333,10 @@ pub struct JpathShm {
     pub _pad: u32,
     pub slots: [JpathShmSlot; JPATH_CACHE_SLOTS],
 }
-unsafe extern "C" {
-    pub(crate) fn sift_store_open_rel(oid: u32) -> *mut c_void;
-    pub(crate) fn sift_store_try_rel(oid: u32) -> *mut c_void;
-    pub(crate) fn sift_store_try_index(oid: u32) -> *mut c_void;
+sift_pg_base::pg_extern! {
+    pub(crate) fn sift_store_open_rel(oid: u32) -> *mut sift_abi::HostRel;
+    pub(crate) fn sift_store_try_rel(oid: u32) -> *mut sift_abi::HostRel;
+    pub(crate) fn sift_store_try_index(oid: u32) -> *mut sift_abi::HostRel;
     pub(crate) fn sift_store_close_rel(rel: *mut HostRel, unlock: bool);
     pub(crate) fn sift_store_close_index(rel: *mut HostRel);
     pub(crate) fn sift_store_close_table(rel: *mut HostRel);
@@ -341,121 +346,42 @@ unsafe extern "C" {
     pub(crate) fn sift_store_local(rel: *mut HostRel) -> bool;
     pub(crate) fn sift_store_heap_oid(rel: *mut HostRel) -> u64;
     pub(crate) fn sift_store_blocks(rel: *mut HostRel) -> u64;
-    pub(crate) fn sift_store_schema(rel: *mut HostRel) -> *mut c_void;
+    pub(crate) fn sift_store_schema(rel: *mut HostRel) -> *mut SiftColSchema;
     pub(crate) fn sift_store_invalidations() -> i64;
     pub(crate) fn sift_store_command() -> i64;
     #[link_name = "RecoveryInProgress"]
     pub(crate) fn sift_store_recovery() -> bool;
     pub(crate) fn sift_store_snapshot() -> *mut sift_abi::HostSnap;
-    pub(crate) fn sift_store_locator(rel: *mut HostRel, loc: *mut c_void) -> u32;
-    pub(crate) fn sift_store_attributes(rel: *mut HostRel, fields: *mut c_void);
+    pub(crate) fn sift_store_locator(rel: *mut HostRel, loc: *mut sift_abi::ffi::CRelFileLocator) -> u32;
+    pub(crate) fn sift_store_attributes(rel: *mut HostRel, fields: *mut sift_abi::handles::CStoreAttField);
     pub(crate) fn sift_store_indexes(rel: *mut HostRel, count: *mut c_int) -> *mut u32;
     pub(crate) fn sift_store_index_keys(rel: *mut HostRel, pk: *mut u32, repl: *mut u32);
-    pub(crate) fn sift_store_build(rel: *mut HostRel) -> *mut c_void;
+    pub(crate) fn sift_store_build(rel: *mut HostRel) -> *mut SiftF2Store;
     pub(crate) fn sift_store_invalidate(oid: u32);
     pub(crate) fn sift_store_register();
-    pub(crate) fn sift_store_alloc_huge(cx: *mut c_void, bytes: usize) -> *mut c_void;
-    pub(crate) fn sift_store_pack(
-        kind: c_int,
-        scale: u8,
-        len: i16,
-        value: u64,
-        cx: *mut c_void,
-        spill: bool,
-        cell: *mut c_void,
-    );
-    pub(crate) fn sift_store_attr_pack(
-        rel: *mut HostRel,
-        input: *mut c_void,
-        pos: c_int,
-        pi: *mut c_void,
-    );
-    pub(crate) fn sift_store_row(
-        rel: *mut HostRel,
-        store: *mut sift_pg_table::types::CSiftF2Store,
-        cx: *mut c_void,
-        tid: *const c_void,
-        values: *const u64,
-        nulls: *const bool,
-        cells: *mut c_void,
-        elem: *mut c_void,
-        key: *mut u8,
-    );
-    pub(crate) fn sift_store_shred(
-        st: *mut c_void,
-        cx: *mut c_void,
-        values: *mut c_void,
-        nulls: *mut c_void,
-        cells: *mut c_void,
-        elem: *mut c_void,
-    );
-    pub(crate) fn sift_store_bitmap(
-        set: *mut c_void,
-        dst: *mut c_int,
-        limit: c_int,
-        overflow: *mut bool,
-    ) -> c_int;
-    pub(crate) fn sift_store_strings(list: *mut c_void, dst: *mut c_void, limit: c_int) -> c_int;
-    pub(crate) fn sift_store_snapshot_bounds(xmin: *mut u64, xmax: *mut u64, cid: *mut u64)
-    -> bool;
-    pub(crate) fn sift_store_att_bloom(
-        rel: *mut HostRel,
-        entry: *mut c_void,
-        tail: *mut c_void,
-        part: *mut sift_pg_col::host::types::CSiftPart,
-        version: u64,
-        bloom: u64,
-    ) -> u64;
+    pub(crate) fn sift_store_alloc_huge(cx: *mut sift_abi::HostMemCtx, bytes: usize) -> *mut c_void;
+    pub(crate) fn sift_store_pack(kind: c_int, scale: u8, len: i16, value: u64, cx: *mut sift_abi::HostMemCtx, spill: bool, cell: *mut sift_pg_base::abi::CSiftCell);
+    pub(crate) fn sift_store_attr_pack(rel: *mut HostRel, input: *mut FormDataPgAttribute, pos: c_int, pi: *mut sift_abi::handles::CStoreAttrPackInfo);
+    pub(crate) fn sift_store_row(rel: *mut HostRel, store: *mut sift_pg_table::types::CSiftF2Store, cx: *mut sift_abi::HostMemCtx, tid: *const sift_abi::ffi::CItemPointerData, values: *const u64, nulls: *const bool, cells: *mut sift_pg_base::abi::CSiftCell, elem: *mut sift_pg_base::abi::CSiftCell, key: *mut u8);
+    pub(crate) fn sift_store_shred(st: *mut SiftF2Store, cx: *mut sift_abi::HostMemCtx, values: *mut u64, nulls: *mut bool, cells: *mut sift_pg_base::abi::CSiftCell, elem: *mut sift_pg_base::abi::CSiftCell);
+    pub(crate) fn sift_store_bitmap(set: *mut sift_abi::PgBitmapset, dst: *mut c_int, limit: c_int, overflow: *mut bool) -> c_int;
+    pub(crate) fn sift_store_strings(list: *mut sift_abi::PgList, dst: *mut core::ffi::c_char, limit: c_int) -> c_int;
+    pub(crate) fn sift_store_snapshot_bounds(xmin: *mut u64, xmax: *mut u64, cid: *mut u64) -> bool;
+    pub(crate) fn sift_store_att_bloom(rel: *mut HostRel, entry: *mut SiftPartitionEntry, tail: *mut SiftPartTailView, part: *mut sift_pg_col::host::types::CSiftPart, version: u64, bloom: u64) -> u64;
     pub(crate) fn sift_store_mvcc(snap: *mut sift_abi::HostSnap) -> bool;
-    pub(crate) fn sift_store_quals(
-        quals: *mut c_void,
-        dst: *mut c_void,
-        cap: c_int,
-        count: *mut c_int,
-    ) -> bool;
+    pub(crate) fn sift_store_quals(quals: *mut sift_abi::PgList, dst: *mut sift_abi::handles::CQualInfo, cap: c_int, count: *mut c_int) -> bool;
     pub(crate) fn sift_store_index_att(rel: *mut HostRel, att: c_int) -> c_int;
     pub(crate) fn sift_store_visible(rel: *mut HostRel) -> f64;
     pub(crate) fn sift_store_scoped(rel: *mut HostRel) -> bool;
-    pub(crate) fn sift_store_windows(
-        rel: *mut HostRel,
-        s: *mut c_void,
-        quals: *mut c_void,
-        att: c_int,
-        nquals: c_int,
-        leaf: u64,
-        los: *mut i64,
-        his: *mut i64,
-        count: *mut u64,
-    ) -> bool;
-    pub(crate) fn sift_store_join_stats(
-        owner: *mut c_void,
-        ord: c_int,
-        pages: *mut f64,
-        rows: *mut f64,
-        via: *mut i64,
-    ) -> bool;
+    pub(crate) fn sift_store_windows(rel: *mut HostRel, s: *mut SiftF2Store, quals: *mut ScanKeyData, att: c_int, nquals: c_int, leaf: u64, los: *mut i64, his: *mut i64, count: *mut u64) -> bool;
+    pub(crate) fn sift_store_join_stats(owner: *mut sift_abi::HostRel, ord: c_int, pages: *mut f64, rows: *mut f64, via: *mut i64) -> bool;
     pub(crate) fn sift_store_count_scan(rel: *mut HostRel);
-    pub(crate) fn sift_store_append(
-        list: *mut sift_abi::PgList,
-        item: *mut sift_abi::HostPendingIndex,
-    ) -> *mut sift_abi::PgList;
+    pub(crate) fn sift_store_append(list: *mut sift_abi::PgList, item: *mut sift_abi::HostPendingIndex) -> *mut sift_abi::PgList;
     pub(crate) fn sift_store_sort(list: *mut sift_abi::PgList);
     pub(crate) fn sift_store_items(list: *mut sift_abi::PgList, dst: *mut *mut c_void) -> c_int;
-    pub(crate) fn sift_store_wide(
-        st: *mut c_void,
-        rel: *mut HostRel,
-        reference: *const c_char,
-        cx: *mut sift_abi::HostMemCtx,
-        attno: c_int,
-        len: u64,
-        size: *mut u64,
-    ) -> *mut c_void;
+    pub(crate) fn sift_store_wide(st: *mut SiftF2Store, rel: *mut HostRel, reference: *const c_char, cx: *mut sift_abi::HostMemCtx, attno: c_int, len: u64, size: *mut u64) -> *mut c_void;
     pub(crate) fn sift_store_numeric(value: i64, scale: c_int, size: *mut u64) -> *mut c_void;
-    pub(crate) fn sift_store_numeric_exception(
-        data: *const c_char,
-        len: u64,
-        cx: *mut sift_abi::HostMemCtx,
-    ) -> *mut c_void;
+    pub(crate) fn sift_store_numeric_exception(data: *const c_char, len: u64, cx: *mut sift_abi::HostMemCtx) -> *mut c_void;
 }
 pub use crate::pg::externs::sift_f2_rel_hash;
 pub(crate) fn run_store<T>(
@@ -550,16 +476,16 @@ impl Drop for StoreMcxtGuard {
 }
 use super::op_dispatch::context_or_current;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
-pub(crate) fn pg_alloc0(
+pub(crate) fn pg_alloc0(cx: *mut sift_abi::HostMemCtx, bytes: usize) -> Result<*mut u8, SiftError> {
+    crate::f2::storage::common::mcxt_alloc(context_or_current(cx), bytes.max(1), true)
+}
+pub fn pg_alloc(cx: *mut sift_abi::HostMemCtx, bytes: usize) -> Result<*mut u8, SiftError> {
+    crate::f2::storage::common::mcxt_alloc(context_or_current(cx), bytes.max(1), false)
+}
+pub(crate) fn pg_alloc_huge(
     cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
 ) -> Result<*mut c_void, SiftError> {
-    crate::f2::storage::common::mcxt_alloc(context_or_current(cx), bytes.max(1), true)
-}
-pub fn pg_alloc(cx: *mut sift_abi::HostMemCtx, bytes: usize) -> Result<*mut c_void, SiftError> {
-    crate::f2::storage::common::mcxt_alloc(context_or_current(cx), bytes.max(1), false)
-}
-pub(crate) fn pg_alloc_huge(cx: *mut c_void, bytes: usize) -> Result<*mut c_void, SiftError> {
     unsafe { pg_try(move || sift_store_alloc_huge(cx, bytes.max(1))) }
 }
 pub fn pg_free(p: *mut c_void) {

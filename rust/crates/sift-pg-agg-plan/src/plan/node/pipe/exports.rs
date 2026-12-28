@@ -113,14 +113,18 @@ pub unsafe extern "C" fn sift_agg_vec_fclause(spec: *const CSiftAggSpec, v: c_in
         0
     }
 }
-pub unsafe fn sift_rs_pipe_run_pure(pipe: *mut CSiftAggPipe, fact: *const c_void, bs: *mut c_void) {
+pub unsafe fn sift_rs_pipe_run_pure(
+    pipe: *mut CSiftAggPipe,
+    fact: *const sift_abi::PgNode,
+    bs: *mut sift_abi::PgNode,
+) {
     let mut host = PipeBridge::new(pipe, false);
     let _ = run_pipe(&mut host, fact as usize, bs as usize);
 }
 pub unsafe fn sift_rs_pipe_run_pg(
     pipe: *mut CSiftAggPipe,
-    fact: *const c_void,
-    bs: *mut c_void,
+    fact: *const sift_abi::PgNode,
+    bs: *mut sift_abi::PgNode,
 ) -> Result<(), sift_host::SiftError> {
     let mut host = PipeBridge::new(pipe, true);
     run_pipe(&mut host, fact as usize, bs as usize)
@@ -134,14 +138,14 @@ pub unsafe fn sift_rs_pipe_finish(pipe: *mut CSiftAggPipe, err: *mut SiftErrBuf)
     }
 }
 #[inline]
-pub fn pipe_is_pure(p: &CSiftAggPipe, no_gate_ptr: *const c_void) -> bool {
+pub fn pipe_is_pure(p: &CSiftAggPipe, no_gate_ptr: *const sift_abi::PgNode) -> bool {
     if p.sink.is_null()
         || !p.group.is_null()
         || !p.rows.is_null()
         || !p.resid.is_null()
         || p.njoined > 0
         || !p.series_lo.is_null()
-        || !ptr::eq(p.gate.cast::<c_void>(), no_gate_ptr)
+        || !ptr::eq(p.gate.cast(), no_gate_ptr)
     {
         return false;
     }
@@ -155,6 +159,9 @@ pub fn pipe_is_pure(p: &CSiftAggPipe, no_gate_ptr: *const c_void) -> bool {
     }
     true
 }
-pub unsafe fn sift_rs_pipe_is_pure(p: *const CSiftAggPipe, no_gate: *const c_void) -> bool {
+pub unsafe fn sift_rs_pipe_is_pure(
+    p: *const CSiftAggPipe,
+    no_gate: *const sift_abi::PgNode,
+) -> bool {
     unsafe { p.as_ref() }.is_some_and(|pr| pipe_is_pure(pr, no_gate))
 }

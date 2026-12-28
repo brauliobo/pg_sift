@@ -1,46 +1,41 @@
-use crate::host::f1::sift_rs_ks_intern;
+use crate::am::relation_access::{
+    ACCESS_SHARE_LOCK, NO_LOCK, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree,
+    sift_cpg_rel_name, sift_cpg_rel_oid, sift_cpg_table_close, sift_cpg_table_open,
+};
+use crate::host::f1::{
+    sift_rs_ks_close, sift_rs_ks_ensure_all, sift_rs_ks_find, sift_rs_ks_find_code,
+    sift_rs_ks_finish_drops, sift_rs_ks_finish_layout, sift_rs_ks_follow_names,
+    sift_rs_ks_follow_owner, sift_rs_ks_intern, sift_rs_ks_note_drop, sift_rs_ks_open_epoch,
+    sift_rs_ks_refresh, sift_rs_ks_string, sift_rs_ks_word_codes,
+};
+use crate::host::types::CKeystoreNeed;
 use crate::ks::{
     vs_false_2, vs_false_3, vs_false_5, vs_noop_3, vs_noop_6, vs_refuse_1, vs_refuse_4,
     vs_refuse_5, vs_refuse_6, vs_refuse_6i, vs_refuse_ibld,
 };
 use crate::leaves::access;
 use crate::pg_prim::sift_cpg_get_attname;
-use crate::{
-    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
-    am::relation_access::sift_cpg_mcxt_current, am::relation_access::sift_cpg_palloc,
-    am::relation_access::sift_cpg_pfree, am::relation_access::sift_cpg_rel_name,
-    am::relation_access::sift_cpg_rel_oid, am::relation_access::sift_cpg_table_close,
-    am::relation_access::sift_cpg_table_open,
-};
-use crate::{
-    host::f1::sift_rs_ks_close, host::f1::sift_rs_ks_find_code, host::f1::sift_rs_ks_open_epoch,
-    host::f1::sift_rs_ks_refresh, host::f1::sift_rs_ks_string, host::f1::sift_rs_ks_word_codes,
-};
-use crate::{
-    host::f1::sift_rs_ks_ensure_all, host::f1::sift_rs_ks_find, host::f1::sift_rs_ks_finish_drops,
-    host::f1::sift_rs_ks_finish_layout, host::f1::sift_rs_ks_follow_names,
-    host::f1::sift_rs_ks_follow_owner, host::f1::sift_rs_ks_note_drop, host::types::CKeystoreNeed,
-};
 use crate::{pg_rs_call, pg_rs_call_out};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::{SiftCDict, SiftCcPolicy, SiftKeyStore};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 const KS_TAM_FNS: [*const c_void; 14] = [
-    vs_noop_6 as *const c_void,
-    vs_noop_3 as *const c_void,
-    vs_false_2 as *const c_void,
-    vs_false_5 as *const c_void,
-    vs_false_2 as *const c_void,
-    vs_false_3 as *const c_void,
-    vs_false_2 as *const c_void,
-    vs_false_5 as *const c_void,
-    vs_refuse_5 as *const c_void,
-    vs_refuse_6 as *const c_void,
-    vs_refuse_4 as *const c_void,
-    vs_refuse_6i as *const c_void,
-    vs_refuse_1 as *const c_void,
-    vs_refuse_ibld as *const c_void,
+    (vs_noop_6 as *const u8).cast(),
+    (vs_noop_3 as *const u8).cast(),
+    (vs_false_2 as *const u8).cast(),
+    (vs_false_5 as *const u8).cast(),
+    (vs_false_2 as *const u8).cast(),
+    (vs_false_3 as *const u8).cast(),
+    (vs_false_2 as *const u8).cast(),
+    (vs_false_5 as *const u8).cast(),
+    (vs_refuse_5 as *const u8).cast(),
+    (vs_refuse_6 as *const u8).cast(),
+    (vs_refuse_4 as *const u8).cast(),
+    (vs_refuse_6i as *const u8).cast(),
+    (vs_refuse_1 as *const u8).cast(),
+    (vs_refuse_ibld as *const u8).cast(),
 ];
 pub unsafe extern "C" fn sift_rs_ks_tam_fns(fns: *mut *mut c_void) {
     unsafe { crate::common::write_fn_table(fns, &KS_TAM_FNS) };
@@ -456,35 +451,39 @@ pub unsafe extern "C" fn sift_keystore_is_store(relid: u32) -> bool {
     unsafe { pg_global::call(|eb| crate::ks::sift_ks_relation(relid, &mut c, eb)) };
     c.found && c.is_store
 }
-pub unsafe extern "C" fn sift_keystore_open(store: u32, lock: c_int) -> *mut c_void {
+pub unsafe extern "C" fn sift_keystore_open(store: u32, lock: c_int) -> *mut SiftKeyStore {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
-            sift_rs_ks_open_epoch(store, lock, 0, out, eb)
+            sift_rs_ks_open_epoch(store, lock, 0, core::ptr::from_mut(out).cast(), eb)
         })
     }
 }
-pub unsafe extern "C" fn sift_keystore_close(ks: *mut c_void) {
-    unsafe { pg_global::result(|| sift_rs_ks_close(ks)) };
+pub unsafe extern "C" fn sift_keystore_close(ks: *mut SiftKeyStore) {
+    unsafe { pg_global::result(|| sift_rs_ks_close(ks.cast())) };
 }
-pub unsafe extern "C" fn sift_keystore_refresh(ks: *mut c_void) {
-    unsafe { pg_global::result(|| sift_rs_ks_refresh(ks)) };
+pub unsafe extern "C" fn sift_keystore_refresh(ks: *mut SiftKeyStore) {
+    unsafe { pg_global::result(|| sift_rs_ks_refresh(ks.cast())) };
 }
 pub unsafe extern "C" fn sift_keystore_string(
-    ks: *mut c_void,
+    ks: *mut SiftKeyStore,
     code: u32,
     len: *mut u32,
 ) -> *const c_char {
-    unsafe { pg_global::result_out(ptr::null(), |out| sift_rs_ks_string(ks, code, len, out)) }
+    unsafe {
+        pg_global::result_out(ptr::null(), |out| {
+            sift_rs_ks_string(ks.cast(), code, len, out)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_keystore_find_code(
-    ks: *mut c_void,
+    ks: *mut SiftKeyStore,
     s: *const c_char,
     len: u32,
 ) -> i64 {
-    unsafe { pg_global::result_out(-1, |out| sift_rs_ks_find_code(ks, s, len, out)) }
+    unsafe { pg_global::result_out(-1, |out| sift_rs_ks_find_code(ks.cast(), s, len, out)) }
 }
 pub unsafe extern "C" fn sift_keystore_word_codes(
-    ks: *mut c_void,
+    ks: *mut SiftKeyStore,
     words: *const i64,
     nwords: u32,
     out_ptr: *mut *mut i64,
@@ -496,7 +495,7 @@ pub unsafe extern "C" fn sift_keystore_word_codes(
     unsafe {
         pg_global::call_out(false, |out, eb| {
             sift_rs_ks_word_codes(
-                ks,
+                ks.cast(),
                 words,
                 nwords,
                 out_ptr,
@@ -511,12 +510,16 @@ pub unsafe extern "C" fn sift_keystore_word_codes(
     }
 }
 pub unsafe extern "C" fn sift_keystore_intern(
-    ks: *mut c_void,
-    batch: *const c_void,
-    pol: *const c_void,
+    ks: *mut SiftKeyStore,
+    batch: *const SiftCDict,
+    pol: *const SiftCcPolicy,
     map: *mut u32,
 ) -> u32 {
-    unsafe { pg_global::result_out(0, |out| sift_rs_ks_intern(ks, batch, pol, map, out)) }
+    unsafe {
+        pg_global::result_out(0, |out| {
+            sift_rs_ks_intern(ks.cast(), batch.cast(), pol.cast(), map, out)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_keystore_find(heap: *mut HostRel, attno: i16) -> u32 {
     unsafe {
@@ -526,10 +529,10 @@ pub unsafe extern "C" fn sift_keystore_find(heap: *mut HostRel, attno: i16) -> u
     }
 }
 pub unsafe extern "C" fn sift_keystore_need(
-    needs: *mut c_void,
+    needs: *mut sift_abi::PgList,
     heap: *mut HostRel,
     attno: i16,
-) -> *mut c_void {
+) -> *mut sift_abi::PgList {
     unsafe {
         pg_rs_call_out(heap, ptr::null_mut(), |out, eb| {
             let mut p = ptr::null_mut();
@@ -546,11 +549,14 @@ pub unsafe extern "C" fn sift_keystore_need(
                 attno,
                 _pad: 0,
             };
-            crate::ks::sift_ks_append_need(needs, p, out, eb)
+            crate::ks::sift_ks_append_need(needs, p.cast(), out, eb)
         })
     }
 }
-pub unsafe extern "C" fn sift_keystore_ensure_all(needs: *mut c_void, index: *mut HostRel) {
+pub unsafe extern "C" fn sift_keystore_ensure_all(
+    needs: *mut sift_abi::PgList,
+    index: *mut HostRel,
+) {
     unsafe {
         pg_rs_call(index, |eb| {
             let mut arr = ptr::null_mut();

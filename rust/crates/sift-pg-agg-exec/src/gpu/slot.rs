@@ -248,7 +248,7 @@ unsafe fn stream_part_feed(
                     sp.spill.as_ptr().cast(),
                     1,
                     sp.rec_idx,
-                    arg,
+                    arg.cast(),
                     err,
                 ));
                 sp.rec_idx += 1;
@@ -264,7 +264,7 @@ unsafe fn stream_part_feed(
                 src.cast(),
                 nrec,
                 sp.rec_idx,
-                arg,
+                arg.cast(),
                 err
             ));
             sp.rec_idx += u64::from(nrec);
@@ -416,19 +416,25 @@ pub unsafe fn sift_rs_gpu_result_feed(
         } else {
             0
         };
-        let parts = [
-            (SIFT_GPU_PART_ACC, res.acc.cast::<c_void>(), acc_cnt),
-            (SIFT_GPU_PART_CAND, res.cand.cast::<c_void>(), res.ncand),
+        let parts: [(u32, *const u8, u32); 3] = [
+            (SIFT_GPU_PART_ACC, res.acc.cast(), acc_cnt),
+            (SIFT_GPU_PART_CAND, res.cand.cast(), res.ncand),
             (
                 SIFT_GPU_PART_RETRY,
-                res.retry.cast::<c_void>(),
+                res.retry.cast(),
                 res.retry_words / (SIFT_VK_RETRY_WORDS as u32),
             ),
         ];
         for (kind, ptr_part, cnt) in parts {
             if !ptr_part.is_null() && cnt > 0 {
                 crate::try_status!(sift_r3_gpu_call_sink(
-                    sink, kind, ptr_part, cnt, 0, arg, err
+                    sink,
+                    kind,
+                    ptr_part.cast(),
+                    cnt,
+                    0,
+                    arg.cast(),
+                    err
                 ));
             }
         }

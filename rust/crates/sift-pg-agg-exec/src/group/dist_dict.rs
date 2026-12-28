@@ -53,8 +53,8 @@ impl AggDictPairs {
 }
 #[derive(Debug)]
 pub struct SiftRsGroupDistDictFilterArgs<'a0> {
-    pub g_raw: *mut c_void,
-    pub set_raw: *mut c_void,
+    pub g_raw: *mut CSiftAggGroup,
+    pub set_raw: *mut CAggSet,
     pub j: c_int,
     pub argvec: *const *mut CSiftVec,
     pub n: u16,
@@ -78,8 +78,8 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
 ) -> SiftStatus {
     unsafe {
         let (g, set, spec) = {
-            let g = &*g_raw.cast::<CSiftAggGroup>();
-            (g, &mut *set_raw.cast::<CAggSet>(), &*g.spec)
+            let g = &*g_raw;
+            (g, &mut *set_raw, &*g.spec)
         };
         let fclause = (*spec.agg.add(j as usize)).fclause;
         let fbits = if fclause > 0 && g.filters_active {

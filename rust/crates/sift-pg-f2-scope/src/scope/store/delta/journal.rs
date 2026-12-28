@@ -40,7 +40,7 @@ fn read_dj_hdr_inner(
             part,
             0,
             size_of::<CScopeDeltaJournalHdr>() as u64,
-            core::ptr::from_mut(out).cast::<c_void>()
+            core::ptr::from_mut(out).cast()
         ))?;
         let valid = out.magic == SIFT_SCOPE_DELTA_MAGIC
             && out.version == SIFT_SCOPE_DELTA_VER
@@ -76,7 +76,7 @@ fn decode_dj_payload_palloc(
                 part,
                 hdr_sz,
                 u64::from(hdr.comp_len),
-                comp.as_mut_ptr().cast::<c_void>(),
+                comp.as_mut_ptr().cast(),
                 &mut eb,
             );
             if let Err(e) = status_to_err(st, &eb) {
@@ -123,7 +123,7 @@ fn decode_dj_payload_palloc(
                 part,
                 hdr_sz,
                 u64::from(hdr.raw_len),
-                raw_ptr.cast::<c_void>(),
+                raw_ptr.cast(),
                 &mut eb,
             );
             if let Err(e) = status_to_err(st, &eb) {
@@ -168,7 +168,7 @@ pub(crate) unsafe fn sift_rs_f2b_dj_open(
         return Ok(());
     }
     let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_f2b_hook_dj_open_attach(rel, &raw const hdr, raw, m, flags, output, eb)
+        sift_f2b_hook_dj_open_attach(rel, &raw const hdr, raw, m.cast(), flags, output, eb)
     })?;
     *ok_out = ok;
     Ok(())

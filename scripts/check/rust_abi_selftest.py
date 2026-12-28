@@ -21,6 +21,10 @@ def run_selftest(run_check, scratch_dir):
             "extern void demo_bad_ptr(const SiftDemoRec *r);\nextern bool demo_bad_ret(int32_t x);\n"
             "extern void demo_bad_struct_sz(SiftSmall v);\nextern void demo_bad_sign(uint32_t x);\n#endif\n", encoding="utf-8",
         )
+        (root / "src/demo.c").write_text(
+            "SIFT_PG_LEAF(demo_request, (uint64_t x, SiftErrBuf *err)) { } SIFT_PG_END\n"
+            "SIFT_PG_LEAF(demo_status, (int32_t x, SiftErrBuf *err)) { } SIFT_PG_END\n"
+            "SIFT_PG_LEAF(demo_direct, (uint64_t *x, SiftErrBuf *err)) { } SIFT_PG_END\n")
         rs = root / "rust/crates/demo/src/lib.rs"
         rs.write_text(
             "pub const SIFT_FLAG_A: u32 = 1 << 7;\npub const SIFT_FLAG_B: u32 = 1 << 3;\npub const SIFT_SCALE: f64 = 0.25;\n"
@@ -44,13 +48,17 @@ def run_selftest(run_check, scratch_dir):
             "pg_leaf_calls! { slots u: u64 = [u_0]; slots b: bool = [b_0]; fn invoke(op, a: Args, err) match op; 1 => demo_leaf(u_0, b_0), }\n"
             'unsafe extern "C" {\n    fn demo_bad_argc(a: i32) -> i32;\n    fn demo_bad_width(x: i32);\n'
             "    fn demo_bad_ptr(r: CSiftDemoRec);\n    fn demo_bad_ret(x: i32) -> i32;\n"
-            "    fn demo_bad_struct_sz(v: CSiftSmall);\n    #[link_name = \"demo_bad_sign\"] pub(super) safe fn read_sign(x: i32);\n}\n", encoding="utf-8",
+            "    fn demo_bad_struct_sz(v: CSiftSmall);\n    #[link_name = \"demo_bad_sign\"] pub(super) safe fn read_sign(x: i32);\n}\n"
+            "pg_request!(Read, demo_request, out value: u64);\n"
+            "sift_pg_base::pg_status! { fn demo_status(x: i64); }\n"
+            "sift_pg_base::pg_extern! { fn demo_direct(x: u64, err: *mut SiftErrBuf) -> SiftStatus; }\n", encoding="utf-8",
         )
         f, _, _ = run_check(root, use_cache=False, check_sigs=True)
         got = {(x["kind"], x["symbol"]) for x in f}
         for want in (("sig_arg", "demo_slot (callback)"), ("sig_arg", "demo_leaf (import)"), ("const", "SIFT_FLAG_A"), ("const", "SIFT_DEMO_TWO"), ("struct_size", "CSiftDemoRec (C: SiftDemoRec)"),
                      ("struct_align", "CSiftDemoRec (C: SiftDemoRec)"), ("struct_offset", "CSiftDemoRec.id (C: SiftDemoRec.id)"),
                      ("assert_size", "CSiftDemoRec (C: SiftDemoRec)"), ("sig_argc", "demo_bad_argc (import)"),
+                     ("sig_arg", "demo_request (import)"), ("sig_arg", "demo_status (import)"), ("sig_arg", "demo_direct (import)"),
                      ("sig_arg", "demo_bad_width (import)"), ("sig_arg", "demo_bad_ptr (import)"),
                      ("sig_ret", "demo_bad_ret (import)"), ("sig_arg", "demo_bad_struct_sz (import)"), ("sig_arg", "demo_bad_sign (import)")):
             assert want in got, f"missed {want}: {got}"

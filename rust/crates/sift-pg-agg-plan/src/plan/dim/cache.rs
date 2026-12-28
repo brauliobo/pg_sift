@@ -28,7 +28,7 @@ use sift_pg_agg_abi::plan_star;
 use sift_pg_agg_abi::sys_crt_cachebudget::CCacheKind;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 sift_pg_base::pg_backend_local! {
-    pub static CACHE_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
+    pub static CACHE_CX: Cell<*mut sift_abi::PgNode> = const { Cell::new(ptr::null_mut()) };
 }
 unsafe extern "C" fn dimcache_oldest_cb(_ctx: *mut c_void) -> u64 {
     dimcache_oldest_inner()
@@ -66,7 +66,7 @@ pub struct DimStamp {
     pub index_hash: u32,
     pub loc: CRelFileLocator,
     pub index_loc: CRelFileLocator,
-    pub desc: *mut c_void,
+    pub desc: *mut sift_abi::PgNode,
     pub stamp: CSiftConnStamp,
     pub stamped: bool,
 }
@@ -78,11 +78,11 @@ pub struct DimEnt {
     pub loc: CRelFileLocator,
     pub index: u32,
     pub index_loc: CRelFileLocator,
-    pub desc: *mut c_void,
+    pub desc: *mut sift_abi::PgNode,
     pub stamp: CSiftConnStamp,
     pub stamps: Vec<DimStamp>,
     pub dim: *mut plan_star::CSiftStarDim,
-    pub probes: *mut c_void,
+    pub probes: *mut sift_abi::PgNode,
     pub expr_epoch: u64,
     pub type_epoch: u64,
     pub cx: *mut HostMemCtx,
@@ -141,8 +141,8 @@ pub fn dimcache_expr_changed(e: &DimEnt, t: &SiftDimTry) -> bool {
 pub fn rel_meta(
     heap: *mut HostRel,
     loc_out: *mut CRelFileLocator,
-    desc_copy_out: *mut *mut c_void,
-) -> Result<(u32, u32, u32, *mut c_void, bool), SiftError> {
+    desc_copy_out: *mut *mut sift_abi::PgNode,
+) -> Result<(u32, u32, u32, *mut sift_abi::PgNode, bool), SiftError> {
     let mut a = ca::Relation::default();
     a.oid0 = 2;
     a.arg0 = heap.cast();
@@ -151,7 +151,7 @@ pub fn rel_meta(
     a.execute()?;
     Ok((a.oid1, a.oid2, a.oid3, a.arg3, a.flag0))
 }
-fn equal_tupdescs(d1: *mut c_void, d2: *mut c_void) -> Result<bool, SiftError> {
+fn equal_tupdescs(d1: *mut sift_abi::PgNode, d2: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let a = ca::DescEqual {
         arg0: d1,
         arg1: d2,
@@ -271,13 +271,13 @@ fn syscache_ids() -> Result<[i32; 5], SiftError> {
         Ok(ids)
     }
 }
-fn node_tag_code(n: *const c_void) -> Result<u32, SiftError> {
+fn node_tag_code(n: *const sift_abi::PgNode) -> Result<u32, SiftError> {
     if n.is_null() {
         return Ok(0);
     }
     Ok(pg_fields::tag(n as *const _) as u32)
 }
-fn has_unstable_node(node: *const c_void) -> Result<bool, SiftError> {
+fn has_unstable_node(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
     }
@@ -291,12 +291,12 @@ fn has_unstable_node(node: *const c_void) -> Result<bool, SiftError> {
             return Ok(true);
         }
         for ch in pg_children_iter(cur as usize as u64, 0, 0, false)? {
-            stack.push(ch as usize as *mut c_void);
+            stack.push(ch as usize as *mut sift_abi::PgNode);
         }
     }
     Ok(false)
 }
-pub fn dimcache_unstable(filters: *const c_void) -> Result<bool, SiftError> {
+pub fn dimcache_unstable(filters: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if filters.is_null() {
         return Ok(false);
     }
@@ -310,7 +310,7 @@ pub fn dimcache_unstable(filters: *const c_void) -> Result<bool, SiftError> {
     .run()?;
     Ok(a.flag0)
 }
-pub fn dimcache_type_sensitive(node: *const c_void) -> Result<bool, SiftError> {
+pub fn dimcache_type_sensitive(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
     }
@@ -435,11 +435,11 @@ pub fn dimcache_journal_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
 #[derive(Debug)]
 pub struct PlainScan {
     pub heap: *mut HostRel,
-    pub scan: *mut c_void,
+    pub scan: *mut sift_abi::PgNode,
     pub indexid: u32,
-    pub filters: *mut c_void,
+    pub filters: *mut sift_abi::PgNode,
 }
-pub fn plain_scan(mut ps: *mut c_void) -> Result<Option<PlainScan>, SiftError> {
+pub fn plain_scan(mut ps: *mut sift_abi::PgNode) -> Result<Option<PlainScan>, SiftError> {
     loop {
         let a = snapshot::plan_state(ps, true)?;
         if a.has_subplans {
@@ -461,13 +461,13 @@ pub fn plain_scan(mut ps: *mut c_void) -> Result<Option<PlainScan>, SiftError> {
         }));
     }
 }
-pub fn scan_expr(ps: *mut c_void, col: i16) -> Result<*mut c_void, SiftError> {
+pub fn scan_expr(ps: *mut sift_abi::PgNode, col: i16) -> Result<*mut sift_abi::PgNode, SiftError> {
     let a = snapshot::plan_state(ps, false)?;
     let (plan, outer) = (a.plan, a.outer);
     let p0 = snapshot::plan_tree(plan, ptr::null_mut())?;
     let tle = pg_list_nth(p0.targets.cast(), (col - 1) as usize)?;
     let expr = pg_fields::target_expr(tle as *const _).cast::<c_void>();
-    if node_tag_code(expr)? == 1 {
+    if node_tag_code(expr.cast_const().cast())? == 1 {
         let vpacked = pg_fields::var_info(expr as *const _);
         let varno = (vpacked & 0xffff) as i32;
         let varattno = ((vpacked >> 16) & 0xffff) as i16;
@@ -480,10 +480,10 @@ pub fn scan_expr(ps: *mut c_void, col: i16) -> Result<*mut c_void, SiftError> {
             return Ok(pg_fields::target_expr(itle as *const _).cast());
         }
     }
-    Ok(expr)
+    Ok(expr.cast())
 }
 pub fn node_to_string(
-    n: *mut c_void,
+    n: *mut sift_abi::PgNode,
     renumber_scanrelid: Option<u32>,
 ) -> Result<String, SiftError> {
     let mut a = ca::Rewrite::default();
@@ -508,13 +508,13 @@ pub unsafe extern "C" fn sift_dimcache_whole_table(
     att: *mut i16,
 ) -> *mut c_void {
     (rs_out(|| {
-        let Some(s) = plain_scan(ps)? else {
+        let Some(s) = plain_scan(ps.cast())? else {
             return Ok(ptr::null_mut());
         };
         if !s.filters.is_null() {
             return Ok(ptr::null_mut());
         }
-        let e = scan_expr(ps, col as i16)?;
+        let e = scan_expr(ps.cast(), col as i16)?;
         let mut attno = 0i16;
         if node_tag_code(e)? == 1 {
             let vpacked = pg_fields::var_info(e as *const _);

@@ -15,13 +15,20 @@ use sift_f2_part::prune::SiftVariantExcSummary;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 pub(crate) fn pg_open_rel(oid: u32) -> Result<*mut c_void, SiftError> {
-    unsafe { pg_try(move || crate::storage::store::types::sift_store_open_rel(oid)) }
+    unsafe {
+        pg_try(move || crate::storage::store::types::sift_store_open_rel(oid)).map(|ptr| ptr.cast())
+    }
 }
 pub(crate) fn pg_try_rel(oid: u32) -> Result<*mut c_void, SiftError> {
-    unsafe { pg_try(move || crate::storage::store::types::sift_store_try_rel(oid)) }
+    unsafe {
+        pg_try(move || crate::storage::store::types::sift_store_try_rel(oid)).map(|ptr| ptr.cast())
+    }
 }
 pub(crate) fn pg_try_index(oid: u32) -> Result<*mut c_void, SiftError> {
-    unsafe { pg_try(move || crate::storage::store::types::sift_store_try_index(oid)) }
+    unsafe {
+        pg_try(move || crate::storage::store::types::sift_store_try_index(oid))
+            .map(|ptr| ptr.cast())
+    }
 }
 pub(crate) fn pg_close_rel(rel: *mut sift_abi::HostRel, unlock: bool) {
     if !rel.is_null() {
@@ -283,11 +290,13 @@ pub(crate) fn pg_errctx_push(buf: &mut [u8], rel: *mut sift_abi::HostRel) -> Res
     let mut eb = sift_abi::SiftErrBuf::default();
     let (st, r) = unsafe { crate::host::f2_rel_fields(rel, false, &mut eb) };
     sift_pg_base::pg::error::check_status(st, &eb)?;
-    unsafe { crate::host::sift_errctx_push(buf.as_mut_ptr().cast(), r.u32s[0]) };
+    unsafe { crate::host::sift_errctx_push(buf.as_mut_ptr().cast(), r.oid) };
     Ok(())
 }
 pub(crate) fn pg_errctx_pop(buf: &mut [u8]) {
-    unsafe { crate::host::sift_errctx_pop(buf.as_mut_ptr().cast()) };
+    unsafe {
+        crate::host::sift_errctx_pop(buf.as_mut_ptr().cast());
+    }
 }
 pub(crate) fn pg_pin_zones_for_phys(
     rel: *mut sift_abi::HostRel,

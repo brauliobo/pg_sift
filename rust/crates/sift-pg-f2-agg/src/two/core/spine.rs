@@ -97,7 +97,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_alloc_key_vec(
                     let iu = i as usize;
                     let cr = &mut *ctx;
                     cr.kv_buf[iu] = CSiftVec {
-                        data,
+                        data: data.cast(),
                         valid,
                         len: 0,
                         r#type: vt,
@@ -441,7 +441,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                         let mut kept: *mut PgList = ptr::null_mut();
                         for k in 0..(n_ew.min(64) as usize) {
                             let q = ew_ptrs[k];
-                            if !sift_f2_unnest_nn_elem(q, nn) {
+                            if !sift_f2_unnest_nn_elem(q.cast_const().cast(), nn) {
                                 kept = sift_f2pg_two_list_lappend(
                                     ptr::null_mut(),
                                     kept,
@@ -467,7 +467,8 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                     let ext = &*cr.ext;
                     cr.sp.hash = ext.spine_hash;
                     if !cr.sp.hash.is_null() {
-                        cr.sp.probe_slot = sift_f2pg_two_make_slot(ext.arm_desc, &mut *err).cast();
+                        cr.sp.probe_slot =
+                            sift_f2pg_two_make_slot(ext.arm_desc.cast(), &mut *err).cast();
                         cr.sp.spine_cx = sift_f2pg_two_make_ecxt(&mut *err).cast();
                         cr.sp.batch_cx = sift_f2agg_mcxt_create(
                             ptr::null_mut(),

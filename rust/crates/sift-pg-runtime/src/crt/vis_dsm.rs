@@ -1,43 +1,26 @@
+use crate::abi::consts::PG_CACHE_LINE_SIZE;
+use crate::crt::entry::{
+    ACT_INSUFFICIENT_RESOURCES, ERRCODE_CONFIG_LIMIT_EXCEEDED, ERRCODE_DISK_FULL_CODE,
+    ERRCODE_OUT_OF_MEM, PG_ERROR, PG_LOG, core_clear_saved_err, core_ereport, core_limits,
+    sift_vis_page_cache,
+};
+use crate::csys::shm_dsmreg::SiftDsmInitFn;
+use crate::csys::vis::{CSiftVis, SiftTidTestFn, SiftVisNextFn};
+use crate::pg::externs::MyBackendType;
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-use sift_pg_agg_abi::sys::crt_entry::EntryAreaAttach;
-use sift_pg_agg_abi::sys::crt_entry::EntryAreaUnpin;
-use sift_pg_agg_abi::sys::crt_entry::EntryInitLock;
-use sift_pg_agg_abi::sys::crt_entry::EntryNamedSegment;
-use sift_pg_agg_abi::sys::crt_entry::EntryOwnerState;
-use sift_pg_agg_abi::sys::crt_entry::EntrySegmentOpen;
-use sift_pg_agg_abi::sys::crt_entry::EntrySegmentPin;
-use sift_pg_agg_abi::sys::crt_entry::EntrySharedStruct;
-use sift_pg_agg_abi::sys::crt_entry::EntrySubtransaction;
-#[cfg(feature = "testing")]
-use sift_pg_agg_abi::sys::crt_entry::EntryVisibilityGate;
+use sift_abi::handles::{DsmSegment, IndexFetchTableData};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_pg_agg_abi::sys::crt_entry::*;
+use sift_pg_agg_exec::abi::pg_sys::dsm_find_mapping;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
-
-use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
-use sift_pg_agg_exec::abi::pg_sys::dsm_find_mapping;
 use sift_shm::dsmreg::{
     DSM_DIR_ENTRIES, DSM_DIR_WARM_DSA, DSM_DYN_MAX, DSM_HANDLE_INVALID, DsmDir, DsmDirEnt,
     DsmDynBytes,
 };
-
-use crate::crt::entry::ACT_INSUFFICIENT_RESOURCES;
-use crate::crt::entry::ERRCODE_CONFIG_LIMIT_EXCEEDED;
-use crate::crt::entry::ERRCODE_DISK_FULL_CODE;
-use crate::crt::entry::ERRCODE_OUT_OF_MEM;
-use crate::crt::entry::PG_ERROR;
-use crate::crt::entry::PG_LOG;
-use crate::crt::entry::core_clear_saved_err;
-use crate::crt::entry::core_ereport;
-use crate::crt::entry::core_limits;
-use crate::crt::entry::sift_vis_page_cache;
-use crate::csys::shm_dsmreg::SiftDsmInitFn;
-use crate::csys::vis::{CSiftVis, SiftTidTestFn, SiftVisNextFn};
-use crate::pg::externs::MyBackendType;
-
-use crate::abi::consts::PG_CACHE_LINE_SIZE;
 
 #[repr(C)]
 #[cfg(feature = "testing")]
@@ -49,107 +32,32 @@ struct CSiftDsmDeferred {
 sift_pg_base::pg_backend_local! {
     static DIR_MADE: Cell<(bool, *mut AtomicU32)> = const { Cell::new((false, ptr::null_mut())) };
 }
-
 use crate::crt::host::shm::sift_shm_host_dsa_detach;
 use crate::pg::externs::{
     IsInParallelMode, IsTransactionState, ReleaseBuffer, read_stream_end, sift_library_build,
 };
-
 unsafe extern "C" {
     pub(crate) fn sift_vis_host_relid(heap: *mut HostRel) -> u32;
-    pub(crate) fn sift_vis_host_nblocks(
-        heap: *mut HostRel,
-        out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_vis_host_vm_nblocks(
-        heap: *mut HostRel,
-        out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_vis_host_read_vm_buf(
-        heap: *mut HostRel,
-        mapblk: u32,
-        out_buf: *mut i32,
-        out_contents: *mut *const u8,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     #[link_name = "BufferGetBlockNumber"]
     pub(crate) fn sift_vis_host_buf_block_num(buf: i32) -> u32;
     pub(crate) fn sift_vis_host_buf_contents(buf: i32) -> *const u8;
-    pub(crate) fn sift_vis_host_begin(
-        heap: *mut HostRel,
-        snapshot: *mut HostSnap,
-        out_use_vm: *mut bool,
-        out_mcxt: *mut *mut HostMemCtx,
-        out_fetch: *mut *mut c_void,
-        out_heap_nblocks: *mut u32,
-        out_vm_nblocks: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_vis_host_dir_check(
-        index: *mut HostRel,
-        dirbuf_inout: *mut i32,
-        dir_version: u32,
-        out_moved: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_vis_host_stream_begin(
-        v: *mut CSiftVis,
-        out_stream: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_vis_host_stream_next_buf(
-        stream: *mut c_void,
-        out_buf: *mut i32,
-        out_seq: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_vis_host_table_filter_page(
-        fetch: *mut c_void,
-        snapshot: *mut HostSnap,
-        blk: u32,
-        offmask: *mut u64,
-        out_left: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_vis_host_heap_filter_page(
-        v: *mut CSiftVis,
-        blk: u32,
-        buf_in: i32,
-        full_scan: bool,
-        out_vis_words: *mut u64,
-        offmask: *mut u64,
-        out_left: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_vis_host_tid_test(
-        blk: u32,
-        off: u16,
-        test: SiftTidTestFn,
-        arg: *mut c_void,
-        out_vis: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_vis_host_fetch_tuple(
-        fetch: *mut c_void,
-        tid: *mut c_void,
-        snapshot: *mut HostSnap,
-        slot: *mut sift_abi::HostSlot,
-        out_ok: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_vis_host_call_next(
-        next: SiftVisNextFn,
-        arg: *mut c_void,
-        out_blk: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_vis_host_fetch_reset(fetch: *mut c_void, err: *mut SiftErrBuf)
-    -> SiftStatus;
-    pub(crate) fn sift_vis_host_fetch_end(fetch: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 }
-
+sift_pg_base::pg_status! {
+    pub(crate) fn sift_vis_host_nblocks(heap: *mut HostRel, out: *mut u32);
+    pub(crate) fn sift_vis_host_vm_nblocks(heap: *mut HostRel, out: *mut u32);
+    pub(crate) fn sift_vis_host_read_vm_buf(heap: *mut HostRel, mapblk: u32, out_buf: *mut i32, out_contents: *mut *const u8);
+    pub(crate) fn sift_vis_host_begin(heap: *mut HostRel, snapshot: *mut HostSnap, out_use_vm: *mut bool, out_mcxt: *mut *mut HostMemCtx, out_fetch: *mut *mut IndexFetchTableData, out_heap_nblocks: *mut u32, out_vm_nblocks: *mut u32);
+    pub(crate) fn sift_vis_host_dir_check(index: *mut HostRel, dirbuf_inout: *mut i32, dir_version: u32, out_moved: *mut bool);
+    pub(crate) fn sift_vis_host_stream_begin(v: *mut CSiftVis, out_stream: *mut *mut sift_abi::HostReadStream);
+    pub(crate) fn sift_vis_host_stream_next_buf(stream: *mut sift_abi::HostReadStream, out_buf: *mut i32, out_seq: *mut u64);
+    pub(crate) fn sift_vis_host_table_filter_page(fetch: *mut c_void, snapshot: *mut HostSnap, blk: u32, offmask: *mut u64, out_left: *mut c_int);
+    pub(crate) fn sift_vis_host_heap_filter_page(v: *mut CSiftVis, blk: u32, buf_in: i32, full_scan: bool, out_vis_words: *mut u64, offmask: *mut u64, out_left: *mut c_int);
+    pub(crate) fn sift_vis_host_tid_test(blk: u32, off: u16, test: SiftTidTestFn, arg: *mut c_void, out_vis: *mut bool);
+    pub(crate) fn sift_vis_host_fetch_tuple(fetch: *mut IndexFetchTableData, tid: *mut sift_abi::ffi::CItemPointerData, snapshot: *mut HostSnap, slot: *mut sift_abi::HostSlot, out_ok: *mut bool);
+    pub(crate) fn sift_vis_host_call_next(next: SiftVisNextFn, arg: *mut c_void, out_blk: *mut u32);
+    pub(crate) fn sift_vis_host_fetch_reset(fetch: *mut IndexFetchTableData);
+    pub(crate) fn sift_vis_host_fetch_end(fetch: *mut IndexFetchTableData);
+}
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_dsm_fail: *const c_char;
@@ -157,30 +65,23 @@ unsafe extern "C" {
     static sift_dsm_test_build: [c_char; 16];
     #[cfg(feature = "testing")]
     static mut sift_dsm_deferred: [CSiftDsmDeferred; 8];
-
-    fn dsm_segment_address(seg: *mut c_void) -> *mut c_void;
-    fn dsm_segment_handle(seg: *mut c_void) -> u32;
-    fn dsm_detach(seg: *mut c_void);
+    fn dsm_segment_address(seg: *mut DsmSegment) -> *mut c_void;
+    fn dsm_segment_handle(seg: *mut DsmSegment) -> u32;
+    fn dsm_detach(seg: *mut DsmSegment);
     fn dsm_unpin_segment(handle: u32);
 }
-use crate::pg::externs::sift_shm_first;
-
 use crate::f1::root::am::sift_col_writing;
-
+use crate::pg::externs::sift_shm_first;
 /* ---- Visibility host helpers (replaces src/host_pg/core_vis_pg.c) ---- */
-
 pub(crate) fn vis_host_release_buf(buf: i32) {
     unsafe { ReleaseBuffer(buf) };
 }
-
 pub(crate) unsafe fn vis_host_fetch_reset(fetch: *mut c_void) {
-    unsafe { pg_global::call(|eb| sift_vis_host_fetch_reset(fetch, eb)) };
+    unsafe { pg_global::call(|eb| sift_vis_host_fetch_reset(fetch.cast(), eb)) };
 }
-
 pub(crate) unsafe fn vis_host_fetch_end(fetch: *mut c_void) {
-    unsafe { pg_global::call(|eb| sift_vis_host_fetch_end(fetch, eb)) };
+    unsafe { pg_global::call(|eb| sift_vis_host_fetch_end(fetch.cast(), eb)) };
 }
-
 pub(crate) unsafe fn vis_host_test_pause(err: *mut SiftErrBuf) -> SiftStatus {
     #[cfg(feature = "testing")]
     {
@@ -193,11 +94,9 @@ pub(crate) unsafe fn vis_host_test_pause(err: *mut SiftErrBuf) -> SiftStatus {
         SiftStatus::Ok
     }
 }
-
 pub(crate) fn vis_host_page_cache_enabled() -> bool {
     unsafe { sift_vis_page_cache }
 }
-
 pub(crate) unsafe fn vis_host_own_cache(
     mcxt: *mut HostMemCtx,
     ptr_val: *mut c_void,
@@ -209,13 +108,10 @@ pub(crate) unsafe fn vis_host_own_cache(
     };
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn vis_host_stream_end(stream: *mut c_void) {
-    unsafe { read_stream_end(stream) };
+    unsafe { read_stream_end(stream.cast()) };
 }
-
 /* ---- DSM registry host helpers (replaces src/host_pg/shm_dsmreg_pg.c) ---- */
-
 fn copy_c_msg(dst: *mut c_char, cap: usize, src: &[u8]) {
     if dst.is_null() || cap == 0 {
         return;
@@ -228,7 +124,6 @@ fn copy_c_msg(dst: *mut c_char, cap: usize, src: &[u8]) {
         *dst.add(n) = 0;
     }
 }
-
 fn shmem_try_locked(
     name: &'static CStr,
     size: usize,
@@ -251,7 +146,6 @@ fn shmem_try_locked(
     }
     Err(st)
 }
-
 unsafe fn create_seg_raw(
     name: *const c_char,
     size: usize,
@@ -259,7 +153,7 @@ unsafe fn create_seg_raw(
     why_cap: usize,
     shortage_out: &mut bool,
     err: &mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut DsmSegment, SiftStatus> {
     *shortage_out = false;
     let mut own = EntryOwnerState::default();
     own.i32s_0 = 0;
@@ -312,7 +206,6 @@ unsafe fn create_seg_raw(
     unsafe { sift_pg_base::guard::write_opt(err, eb) };
     Err(st)
 }
-
 pub(crate) unsafe fn dsm_host_dir_segment(
     out_dir: &mut *mut DsmDir,
     why_out: *mut c_char,
@@ -375,7 +268,6 @@ pub(crate) unsafe fn dsm_host_dir_segment(
         st
     }
 }
-
 pub unsafe fn dsm_host_code_id() -> *const c_char {
     #[cfg(feature = "testing")]
     unsafe {
@@ -385,11 +277,9 @@ pub unsafe fn dsm_host_code_id() -> *const c_char {
     }
     unsafe { sift_library_build() }
 }
-
 pub(crate) fn dsm_host_shared_tables_limit() -> usize {
     (unsafe { core_limits()[3] }).max(0) as usize
 }
-
 pub(crate) fn dsm_host_addin_lock(exclusive: bool) {
     let mut r = EntryInitLock::default();
     let mut eb = SiftErrBuf::default();
@@ -397,44 +287,37 @@ pub(crate) fn dsm_host_addin_lock(exclusive: bool) {
     r.b0 = exclusive;
     let _ = unsafe { r.call(&mut eb) };
 }
-
 pub(crate) fn dsm_host_addin_unlock() {
     let mut r = EntryInitLock::default();
     let mut eb = SiftErrBuf::default();
     r.i32s_0 = 1;
     let _ = unsafe { r.call(&mut eb) };
 }
-
-pub(crate) fn dsm_host_find_mapping(handle: u32) -> *mut c_void {
+pub(crate) fn dsm_host_find_mapping(handle: u32) -> *mut DsmSegment {
     unsafe { dsm_find_mapping(handle) }
 }
-
-pub(crate) unsafe fn dsm_host_seg_addr(seg: *mut c_void) -> *mut c_void {
+pub(crate) unsafe fn dsm_host_seg_addr(seg: *mut DsmSegment) -> *mut c_void {
     unsafe { dsm_segment_address(seg) }
 }
-
-pub(crate) unsafe fn dsm_host_seg_handle(seg: *mut c_void) -> u32 {
+pub(crate) unsafe fn dsm_host_seg_handle(seg: *mut DsmSegment) -> u32 {
     unsafe { dsm_segment_handle(seg) }
 }
-
-pub(crate) unsafe fn dsm_host_detach(seg: *mut c_void) {
+pub(crate) unsafe fn dsm_host_detach(seg: *mut DsmSegment) {
     unsafe { dsm_detach(seg) };
 }
-
 pub(crate) fn dsm_host_unpin_segment(handle: u32) {
     unsafe { dsm_unpin_segment(handle) };
 }
-
 pub(crate) unsafe fn dsm_host_map_entry(
     e: *mut DsmDirEnt,
-    out_seg: &mut *mut c_void,
+    out_seg: *mut *mut DsmSegment,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    *out_seg = ptr::null_mut();
+    unsafe { *out_seg = ptr::null_mut() };
     let handle = unsafe { (*e).handle };
     let existing = unsafe { dsm_find_mapping(handle) };
     if !existing.is_null() {
-        *out_seg = existing;
+        unsafe { *out_seg = existing };
         return SiftStatus::Ok;
     }
     let mut r = EntrySegmentOpen::default();
@@ -450,7 +333,8 @@ pub(crate) unsafe fn dsm_host_map_entry(
         }
         return st;
     }
-    let mut r = pg_leaf!(EntrySegmentPin; b0: true, p4: r.p4, p2: unsafe { (&raw mut (*e).users) });
+    let mut r =
+        pg_leaf!(EntrySegmentPin; b0: true, p4: r.p4, users: unsafe { &raw mut (*e).users });
     let st2 = unsafe { r.call(err) };
     if st2 != SiftStatus::Ok {
         let partial = unsafe { dsm_find_mapping(handle) };
@@ -459,20 +343,20 @@ pub(crate) unsafe fn dsm_host_map_entry(
         }
         return st2;
     }
-    *out_seg = r.p4;
+    unsafe { *out_seg = r.p4 };
     SiftStatus::Ok
 }
 
-pub(crate) struct DsmHostCreateEntryArgs<'a0, 'a1, 'a2> {
+pub(crate) struct DsmHostCreateEntryArgs<'a0, 'a1> {
     pub(crate) e: *mut DsmDirEnt,
     pub(crate) name: *const c_char,
     pub(crate) size: usize,
     pub(crate) init: SiftDsmInitFn,
-    pub(crate) out_seg: &'a0 mut *mut c_void,
+    pub(crate) out_seg: *mut *mut DsmSegment,
     pub(crate) why_out: *mut c_char,
     pub(crate) why_cap: usize,
-    pub(crate) shortage_out: &'a1 mut bool,
-    pub(crate) err: &'a2 mut SiftErrBuf,
+    pub(crate) shortage_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
 }
 pub(crate) unsafe fn dsm_host_create_entry(
     DsmHostCreateEntryArgs {
@@ -485,9 +369,9 @@ pub(crate) unsafe fn dsm_host_create_entry(
         why_cap,
         shortage_out,
         err,
-    }: DsmHostCreateEntryArgs<'_, '_, '_>,
+    }: DsmHostCreateEntryArgs<'_, '_>,
 ) -> SiftStatus {
-    *out_seg = ptr::null_mut();
+    unsafe { *out_seg = ptr::null_mut() };
     *shortage_out = false;
 
     let seg =
@@ -499,25 +383,24 @@ pub(crate) unsafe fn dsm_host_create_entry(
     let mut r = EntrySegmentPin::default();
     r.b0 = true;
     r.b1 = true;
-    r.p1 = (init as *const ()).cast_mut().cast();
-    r.p2 = unsafe { (&raw mut (*e).users).cast() };
+    r.init = Some(init);
+    r.users = unsafe { &raw mut (*e).users };
     r.p4 = seg;
     let st = unsafe { r.call(err) };
     if st != SiftStatus::Ok {
         unsafe { dsm_detach(seg) };
         return st;
     }
-    *out_seg = seg;
+    unsafe { *out_seg = seg };
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn dsm_host_reap_warm(
     d: *mut DsmDir,
     indices: *const usize,
     n: usize,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut areas = [ptr::null_mut::<c_void>(); DSM_DIR_ENTRIES];
+    let mut areas = [ptr::null_mut::<sift_abi::PgDsaArea>(); DSM_DIR_ENTRIES];
     let mut st = SiftStatus::Ok;
     for (i, &idx) in unsafe { sift_pg_base::guard::opt_slice(indices, n) }
         .iter()
@@ -555,13 +438,12 @@ pub(crate) unsafe fn dsm_host_reap_warm(
     }
     for area in &areas[..n] {
         if !area.is_null() {
-            unsafe { sift_shm_host_dsa_detach((*area).cast()) };
+            unsafe { sift_shm_host_dsa_detach(*area) };
         }
     }
     let _ = PG_CACHE_LINE_SIZE;
     st
 }
-
 pub(crate) fn dsm_host_dyn_table() -> *mut DsmDynBytes {
     dsm_host_addin_lock(true);
     let mut found = false;
@@ -579,15 +461,12 @@ pub(crate) fn dsm_host_dyn_table() -> *mut DsmDynBytes {
     dsm_host_addin_unlock();
     dyn_p
 }
-
 pub(crate) fn dsm_host_in_tx_non_parallel() -> bool {
     unsafe { IsTransactionState() && !IsInParallelMode() }
 }
-
 pub(crate) fn dsm_host_col_writing() -> bool {
     unsafe { sift_col_writing() }
 }
-
 pub(crate) unsafe fn dsm_host_deferred_note(name: *const c_char) {
     #[cfg(feature = "testing")]
     unsafe {
@@ -608,7 +487,6 @@ pub(crate) unsafe fn dsm_host_deferred_note(name: *const c_char) {
         let _ = name;
     }
 }
-
 pub(crate) unsafe fn dsm_host_log_shortage(
     name: *const c_char,
     what: *const c_char,
@@ -646,7 +524,6 @@ pub(crate) unsafe fn dsm_host_log_shortage(
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { crate::crt::entry::core_ereport_err(PG_LOG, 0, &m, Some(&h), None, &mut eb) };
 }
-
 struct AttachContext {
     name: *const c_char,
     size: usize,
@@ -655,7 +532,6 @@ struct AttachContext {
     test_fail: bool,
     result: *mut c_void,
 }
-
 unsafe extern "C" fn dsm_attach_subxact_cb(arg: *mut c_void) {
     let r = unsafe { &mut *arg.cast::<AttachContext>() };
     if r.test_fail {
@@ -679,7 +555,6 @@ unsafe extern "C" fn dsm_attach_subxact_cb(arg: *mut c_void) {
         unsafe { core_ereport(PG_ERROR, ERRCODE_CONFIG_LIMIT_EXCEEDED, &m, h, None) };
     }
 }
-
 pub(crate) struct DsmHostRunAttachSubxactArgs<'a0, 'a1, 'a2> {
     pub(crate) name: *const c_char,
     pub(crate) size: usize,
@@ -748,12 +623,10 @@ pub(crate) unsafe fn dsm_host_run_attach_subxact(
         st
     }
 }
-
 pub(crate) fn dsm_host_is_bgworker() -> bool {
     // PostgreSQL `B_BG_WORKER` (enum BackendType: B_BG_WORKER == 5 in PG 17/18/19).
     unsafe { MyBackendType == 5 }
 }
-
 pub(crate) fn dsm_host_test_fail_spec() -> *const c_char {
     #[cfg(feature = "testing")]
     unsafe {
@@ -764,7 +637,6 @@ pub(crate) fn dsm_host_test_fail_spec() -> *const c_char {
         ptr::null()
     }
 }
-
 pub(crate) unsafe fn dsm_host_raise_invariant(
     msg: *const c_char,
     name: *const c_char,
@@ -776,13 +648,10 @@ pub(crate) unsafe fn dsm_host_raise_invariant(
     r.p1 = name.cast_mut().cast();
     unsafe { r.call(err) }
 }
-
 /* ---- Direct C-ABI exports moved from shm_dsmreg_pg.c ---- */
-
 pub unsafe extern "C" fn sift_dsm_code_id() -> *const c_char {
     unsafe { dsm_host_code_id() }
 }
-
 pub unsafe fn core_tranche_new(name: *const c_char) -> c_int {
     let mut r = EntryInitLock::default();
     r.i32s_0 = 3;
@@ -790,7 +659,6 @@ pub unsafe fn core_tranche_new(name: *const c_char) -> c_int {
     unsafe { pg_global::call(|err| r.call(err)) };
     r.i32s_1
 }
-
 pub unsafe fn core_tranche_register(tranche: c_int, name: *const c_char) {
     let mut r = EntryInitLock::default();
     r.i32s_0 = 4;
@@ -798,7 +666,6 @@ pub unsafe fn core_tranche_register(tranche: c_int, name: *const c_char) {
     r.p0 = name.cast_mut().cast();
     unsafe { pg_global::call(|err| r.call(err)) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tranche_shared(name: *const c_char) -> c_int {
     let nbytes = unsafe { CStr::from_ptr(name).to_bytes() };

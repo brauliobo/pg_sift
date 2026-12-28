@@ -436,7 +436,10 @@ fn union_fit(f: &mut PartsFilter, rows: u64, keep: &[Covered]) -> Result<usize, 
     }
     Ok(keep.len())
 }
-fn build_rest_partlists(f: &mut PartsFilter, plan: *const c_void) -> Result<(), SiftError> {
+fn build_rest_partlists(
+    f: &mut PartsFilter,
+    plan: *const sift_abi::handles::Plan,
+) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
         if f.rest_cx.is_null() {
@@ -450,7 +453,7 @@ fn build_rest_partlists(f: &mut PartsFilter, plan: *const c_void) -> Result<(), 
         } else {
             sift_r3_rb_ctx_reset(f.rest_cx);
         }
-        let np = plan_npartitions(plan) as usize;
+        let np = plan_npartitions(plan.cast()) as usize;
         let rpl = sift_r3_rb_alloc(
             f.rest_cx,
             np.max(1) * core::mem::size_of::<CPlanPartList>(),
@@ -464,7 +467,7 @@ fn build_rest_partlists(f: &mut PartsFilter, plan: *const c_void) -> Result<(), 
         }
         f.rest_partlists = rpl;
         let mut all = true;
-        let src_pl = plan_partlists(plan);
+        let src_pl = plan_partlists(plan.cast());
         for (i, from) in sift_pg_base::guard::opt_slice(src_pl, np)
             .iter()
             .enumerate()
@@ -491,7 +494,7 @@ fn build_rest_partlists(f: &mut PartsFilter, plan: *const c_void) -> Result<(), 
             }
         }
         f.all_covered = all;
-        f.visibility_fp = plan_vis_fp(plan);
+        f.visibility_fp = plan_vis_fp(plan.cast());
         Ok(())
     }
 }

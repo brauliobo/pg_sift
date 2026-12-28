@@ -29,8 +29,8 @@ use crate::common::AlignedPage;
 unsafe extern "C" {
     fn sift_util_embed_stream_op(
         op: core::ffi::c_int,
-        target: *mut c_void,
-        buf: *const c_void,
+        target: *mut sift_abi::PgNode,
+        buf: *const u8,
         len: usize,
         u_io: *mut u64,
         err: *mut SiftErrBuf,
@@ -85,7 +85,7 @@ unsafe fn sw_tell(sw: *const sift_pg_base::abi::engine::CStreamWriter) -> u64 {
 #[inline]
 unsafe fn sw_write_try(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-    data: *const c_void,
+    data: *const u8,
     len: usize,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -117,7 +117,7 @@ unsafe fn wt_write_page_impl(
     // SAFETY: writes page via embedded `sift_wt_write_page` inside `UTIL_TRY`.
     unsafe {
         let mut blk64 = 0u64;
-        let st = sift_util_embed_stream_op(0, wt.cast(), page.cast::<c_void>(), 0, &mut blk64, eb);
+        let st = sift_util_embed_stream_op(0, wt.cast(), page.cast(), 0, &mut blk64, eb);
         *out_blk = blk64 as u32;
         st
     }
@@ -136,7 +136,7 @@ fn fail_invariant(msg: &str) -> (SiftStatus, SiftErrBuf) {
 /// `wt` and `h` must be valid; `ext` holds `n` extents when `n > 0`; `extra` holds `extralen` bytes when `extralen > 0`.
 pub unsafe extern "C" fn sift_wt_write_seghdr(
     wt: *mut sift_abi::HostWriteTarget,
-    h: *const c_void,
+    h: *const sift_abi::handles::SiftSegHeaderData,
     ext: *const c_void,
     n: u32,
     extra: *const c_void,
@@ -278,25 +278,25 @@ pub unsafe extern "C" fn sift_sw_write_file(
 
 unsafe fn sw_write_spool_inner(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-    sp: *mut c_void,
+    sp: *mut sift_abi::handles::SiftAggSpec,
 ) -> Result<(), (SiftStatus, SiftErrBuf)> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut len = sift_spool_len(sp);
+        let mut len = sift_spool_len(sp.cast());
         let mut eb = SiftErrBuf::default();
-        spool_rewind_try(sp, &mut eb).map_err(|st| (st, eb))?;
+        spool_rewind_try(sp.cast(), &mut eb).map_err(|st| (st, eb))?;
         let cap = (len.min(SPOOL_CHUNK as u64) as usize).max(1);
         let mut buf = vec![0u8; cap];
         while len > 0 {
             let n = len.min(SPOOL_CHUNK as u64) as usize;
-            spool_read_try(sp, buf.as_mut_ptr(), n, &mut eb).map_err(|st| (st, eb))?;
+            spool_read_try(sp.cast(), buf.as_mut_ptr(), n, &mut eb).map_err(|st| (st, eb))?;
             let st = sw_write_try(sw, buf.as_ptr().cast(), n, &mut eb);
             if !st.is_ok() {
                 return Err((st, eb));
             }
             len -= n as u64;
         }
-        sift_spool_close(sp);
+        sift_spool_close(sp.cast());
         Ok(())
     }
 }
@@ -308,10 +308,10 @@ unsafe fn sw_write_spool_inner(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sw_write_spool(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-    sp: *mut c_void,
+    sp: *mut sift_abi::handles::SiftSpool,
 ) {
     // SAFETY: `sw_write_spool_inner` drops its `Vec<u8>` buffer before returning `Err`.
-    if let Err((st, eb)) = unsafe { sw_write_spool_inner(sw, sp) } {
+    if let Err((st, eb)) = unsafe { sw_write_spool_inner(sw, sp.cast()) } {
         // SAFETY: zero live `Drop` locals.
         unsafe { sift_util_raise(ptr::null_mut(), st, &eb) };
     }
@@ -319,18 +319,18 @@ pub unsafe extern "C" fn sift_sw_write_spool(
 
 unsafe fn sw_write_spool32_inner(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-    sp: *mut c_void,
+    sp: *mut sift_abi::handles::SiftAggSpec,
 ) -> Result<(), (SiftStatus, SiftErrBuf)> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut wide = [0u64; 256];
         let mut narrow = [0u32; 256];
         let mut eb = SiftErrBuf::default();
-        spool_rewind_try(sp, &mut eb).map_err(|st| (st, eb))?;
-        let mut left = sift_spool_len(sp) / 8;
+        spool_rewind_try(sp.cast(), &mut eb).map_err(|st| (st, eb))?;
+        let mut left = sift_spool_len(sp.cast()) / 8;
         while left > 0 {
             let k = left.min(wide.len() as u64) as usize;
-            spool_read_try(sp, wide.as_mut_ptr().cast::<u8>(), k * 8, &mut eb)
+            spool_read_try(sp.cast(), wide.as_mut_ptr().cast::<u8>(), k * 8, &mut eb)
                 .map_err(|st| (st, eb))?;
             stream_narrow_u64_to_u32(&wide[..k], &mut narrow[..k]);
             let st = sw_write_try(sw, narrow.as_ptr().cast(), k * 4, &mut eb);
@@ -339,7 +339,7 @@ unsafe fn sw_write_spool32_inner(
             }
             left -= k as u64;
         }
-        sift_spool_close(sp);
+        sift_spool_close(sp.cast());
         Ok(())
     }
 }
@@ -351,10 +351,10 @@ unsafe fn sw_write_spool32_inner(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sw_write_spool32(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-    sp: *mut c_void,
+    sp: *mut sift_abi::handles::SiftSpool,
 ) {
     // SAFETY: `sw_write_spool32_inner` uses only stack arrays (zero `Drop` locals).
-    if let Err((st, eb)) = unsafe { sw_write_spool32_inner(sw, sp) } {
+    if let Err((st, eb)) = unsafe { sw_write_spool32_inner(sw, sp.cast()) } {
         // SAFETY: zero live `Drop` locals.
         unsafe { sift_util_raise(ptr::null_mut(), st, &eb) };
     }

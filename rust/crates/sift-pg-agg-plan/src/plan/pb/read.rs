@@ -17,7 +17,6 @@ use crate::plan::consts::{
 };
 use crate::plan::host::pg;
 use crate::plan::pb::core::snapshot_cost_params;
-use core::ffi::c_void;
 use core::ptr;
 use sift_cost::{
     DimSeqCostExactArgs, NativeBtreeReadCostExactArgs,
@@ -56,7 +55,7 @@ pub fn rel_read_cost_rs(rel: *const sift_abi::HostRelOptInfo) -> Result<f64, Sif
         &p,
     ))
 }
-fn index_qual_path(scan: *const c_void) -> *const c_void {
+fn index_qual_path(scan: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     if node_tag(scan) == TAG_BITMAP_HEAP_PATH {
         let pe = query::tail::path_extra(scan.cast_mut());
         pe.outer
@@ -64,7 +63,7 @@ fn index_qual_path(scan: *const c_void) -> *const c_void {
         scan
     }
 }
-fn scan_collate_ops(scan: *const c_void) -> Result<f64, SiftError> {
+fn scan_collate_ops(scan: *const sift_abi::PgNode) -> Result<f64, SiftError> {
     let q = index_qual_path(scan);
     let pi = query::tail::path_info(scan.cast_mut());
     let parent = pi.parent;
@@ -85,7 +84,11 @@ fn scan_collate_ops(scan: *const c_void) -> Result<f64, SiftError> {
     };
     Ok(collate_ops(non_c, tuples))
 }
-fn cached_index_cost(scan: *const c_void, rows: f64, descents: f64) -> Result<f64, SiftError> {
+fn cached_index_cost(
+    scan: *const sift_abi::PgNode,
+    rows: f64,
+    descents: f64,
+) -> Result<f64, SiftError> {
     let p = pg_cost_params();
     let pi = query::tail::path_info(scan.cast_mut());
     let (parent, scan_total) = (pi.parent, pi.total);
@@ -106,7 +109,7 @@ fn cached_index_cost(scan: *const c_void, rows: f64, descents: f64) -> Result<f6
         pages, rows, descents, scan_total, extra, per_tuple, &p,
     ))
 }
-fn under_wrappers(mut p: *const c_void) -> *const c_void {
+fn under_wrappers(mut p: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     for _ in 0..32 {
         match node_tag(p) {
             TAG_LIMIT_PATH | TAG_PROJ_PATH | TAG_SUBQUERY_PATH | TAG_SORT_PATH
@@ -119,7 +122,7 @@ fn under_wrappers(mut p: *const c_void) -> *const c_void {
     }
     p
 }
-fn btree_scan_of(p: *const c_void) -> *const c_void {
+fn btree_scan_of(p: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     let q = index_qual_path(p);
     if node_tag(q) != TAG_INDEX_PATH {
         return ptr::null();
@@ -191,7 +194,7 @@ pub fn native_read_cost_rs(
     }
     Ok(best)
 }
-fn param_keyed(scan: *const c_void) -> Result<bool, SiftError> {
+fn param_keyed(scan: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let q = index_qual_path(scan);
     let pi = query::tail::path_info(scan.cast_mut());
     if !pi.params.is_null() {
@@ -212,7 +215,7 @@ fn param_keyed(scan: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-fn in_list_keys(ip: *const c_void) -> Result<f64, SiftError> {
+fn in_list_keys(ip: *const sift_abi::PgNode) -> Result<f64, SiftError> {
     let mut keys = 1.0f64;
     let pe = query::tail::path_extra(ip.cast_mut());
     let indexclauses = pe.inner;
@@ -228,7 +231,7 @@ fn in_list_keys(ip: *const c_void) -> Result<f64, SiftError> {
     }
     Ok(keys)
 }
-pub fn probe_run_cost_rs(inner: *const c_void) -> Result<f64, SiftError> {
+pub fn probe_run_cost_rs(inner: *const sift_abi::PgNode) -> Result<f64, SiftError> {
     let scan = under_wrappers(inner);
     let ipi = query::tail::path_info(inner.cast_mut());
     if ipi.params.is_null() {
@@ -255,7 +258,7 @@ pub fn probe_run_cost_rs(inner: *const c_void) -> Result<f64, SiftError> {
             0.0
         })
 }
-fn passed_on(child: *const c_void) -> *const c_void {
+fn passed_on(child: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     match node_tag(child) {
         TAG_PROJ_PATH
         | TAG_SORT_PATH
@@ -270,7 +273,7 @@ fn passed_on(child: *const c_void) -> *const c_void {
         _ => ptr::null(),
     }
 }
-fn whole_index_only(ip: *const c_void) -> bool {
+fn whole_index_only(ip: *const sift_abi::PgNode) -> bool {
     let pi = query::tail::path_info(ip.cast_mut());
     if pi.tag != TAG_INDEX_ONLY_SCAN {
         return false;
@@ -313,7 +316,7 @@ fn rel_scannable(
 }
 pub fn dim_price(
     root: *const sift_abi::HostPlannerInfo,
-    child: *const c_void,
+    child: *const sift_abi::PgNode,
     keyed: bool,
     fact_relid: u32,
     fact: *const sift_abi::HostRelOptInfo,

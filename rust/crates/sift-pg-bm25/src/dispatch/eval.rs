@@ -22,7 +22,7 @@ struct EvalMultiRange {
     len: u64,
 }
 /* ---- Rust-native WbufTermEnt table (replaces PG HTAB in eval_mtab_*) ---- */
-struct RsWbufMtab {
+pub(crate) struct RsWbufMtab {
     map: HashMap<[u8; SIFT_MAX_TERM_BYTES + 1], Box<CWbufTermEnt>>,
 }
 unsafe extern "C" fn drop_wbuf_mtab(p: *mut c_void) {
@@ -30,14 +30,14 @@ unsafe extern "C" fn drop_wbuf_mtab(p: *mut c_void) {
         drop(unsafe { Box::from_raw(p.cast::<RsWbufMtab>()) });
     }
 }
-pub(crate) unsafe fn eval_mtab_count(mtab: *mut c_void) -> c_int {
+pub(crate) unsafe fn eval_mtab_count(mtab: *mut RsWbufMtab) -> c_int {
     if mtab.is_null() {
         return 0;
     }
-    unsafe { (*mtab.cast::<RsWbufMtab>()).map.len() as i32 }
+    unsafe { (*mtab).map.len() as c_int }
 }
 pub(crate) unsafe fn eval_mtab_inc(
-    mtab_slot: *mut *mut c_void,
+    mtab_slot: *mut *mut RsWbufMtab,
     mcxt: *mut HostMemCtx,
     key: *const u8,
     delta: u32,
@@ -50,11 +50,11 @@ pub(crate) unsafe fn eval_mtab_inc(
             let raw = Box::into_raw(Box::new(RsWbufMtab {
                 map: HashMap::with_capacity(64),
             }))
-            .cast::<c_void>();
+            .cast();
             rs_register_drop(mcxt, raw, drop_wbuf_mtab);
-            *mtab_slot = raw;
+            *mtab_slot = raw.cast();
         }
-        let tab = &mut *(*mtab_slot).cast::<RsWbufMtab>();
+        let tab = &mut **mtab_slot;
         let mut k = [0u8; SIFT_MAX_TERM_BYTES + 1];
         ptr::copy_nonoverlapping(key, k.as_mut_ptr(), SIFT_MAX_TERM_BYTES + 1);
         let ent = tab
@@ -73,7 +73,7 @@ pub(crate) unsafe fn eval_mtab_inc(
     SiftStatus::Ok
 }
 pub(crate) unsafe fn eval_mtab_dump(
-    mtab: *mut c_void,
+    mtab: *mut RsWbufMtab,
     out: *mut CWbufTermEnt,
     cap: c_int,
 ) -> c_int {
@@ -90,7 +90,7 @@ pub(crate) unsafe fn eval_mtab_dump(
             *out.add(n) = **ent;
             n += 1;
         }
-        n as i32
+        n as c_int
     }
 }
 /* ---- Eval knobs, dir, state open, prefetch, list, vis, callbacks ---- */
@@ -100,15 +100,15 @@ pub(crate) fn eval_prefix_budget() -> u64 {
 }
 #[inline]
 pub(crate) fn eval_max_expansions() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i1 as i32
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i1 as c_int
 }
 #[inline]
 pub(crate) fn eval_limit_query_leaves() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i2 as i32
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i2 as c_int
 }
 #[inline]
 pub(crate) fn eval_limit_plan_expansions() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i3 as i32
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i3 as c_int
 }
 #[inline]
 pub(crate) unsafe fn eval_count_gate(err: &mut SiftErrBuf) -> SiftStatus {
@@ -116,7 +116,7 @@ pub(crate) unsafe fn eval_count_gate(err: &mut SiftErrBuf) -> SiftStatus {
 }
 #[inline]
 pub(crate) unsafe fn eval_dir_nsegs(dir: *const c_void) -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.i1 as i32
+    unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.i1 as c_int
 }
 #[inline]
 pub(crate) unsafe fn eval_dir_seg(dir: *const c_void, i: c_int) -> *const SiftSegEntry {
@@ -134,7 +134,7 @@ unsafe extern "C" {
     #[link_name = "sift_dir_read"]
     fn embed_dir_read(index: *mut HostRel) -> *mut c_void;
     #[link_name = "sift_dir_copy"]
-    fn embed_dir_copy(snap: *const c_void) -> *mut c_void;
+    fn embed_dir_copy(snap: *const sift_abi::HostSnap) -> *mut c_void;
     #[link_name = "sift_dir_read_memo"]
     fn embed_dir_read_memo(index: *mut HostRel) -> *mut c_void;
     #[link_name = "sift_sr_prefetch_multi"]
@@ -214,7 +214,7 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
             }
             #[cfg(not(feature = "host-pg"))]
             if !dir.is_null() {
-                embed_dir_copy(dir)
+                embed_dir_copy(dir.cast())
             } else {
                 embed_dir_read_memo(index)
             }
@@ -223,7 +223,7 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
             pg_mcxt_switch(old);
             return st;
         }
-        (*s).dir = dir_ptr;
+        (*s).dir = dir_ptr.cast();
         let mut cfg = SiftAnalyzerConfig::default();
         let st = pg_analyzer_cfg_from_index(index, &raw mut cfg, err);
         if st != SiftStatus::Ok {
@@ -276,7 +276,7 @@ pub(crate) unsafe fn eval_sr_prefetch_multi(
         }
         let mut off = 0usize;
         while off < n {
-            let take = (n - off).min(i32::MAX as usize) as i32;
+            let take = (n - off).min(i32::MAX as usize) as c_int;
             let ptr = ranges.as_ptr().add(off);
             crate::try_status!(host_try_void(err, || {
                 #[cfg(feature = "host-pg")]
@@ -295,7 +295,7 @@ pub(crate) unsafe fn eval_sr_prefetch_multi(
 }
 #[inline]
 pub(crate) unsafe fn eval_cs_append(
-    list_ptr: *mut *mut c_void,
+    list_ptr: *mut *mut sift_abi::PgList,
     item: *mut c_void,
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
@@ -356,11 +356,16 @@ pub(crate) unsafe fn eval_vis_filter_page(
 }
 #[inline]
 pub(crate) unsafe fn eval_call_verify(
-    cb: unsafe extern "C" fn(*mut c_void, *mut CItemPointerData, bool, *mut *mut c_void) -> bool,
+    cb: unsafe extern "C" fn(
+        *mut c_void,
+        *mut CItemPointerData,
+        bool,
+        *mut *mut sift_abi::handles::Varlena,
+    ) -> bool,
     arg: *mut c_void,
     tid: *mut CItemPointerData,
     need_doc: bool,
-    doc: *mut *mut c_void,
+    doc: *mut *mut sift_abi::handles::Varlena,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -371,14 +376,14 @@ pub(crate) struct EvalCallGroupVerifyArgs<'a0> {
         *mut c_void,
         *mut CItemPointerData,
         bool,
-        *mut *mut c_void,
+        *mut *mut sift_abi::handles::Varlena,
         *mut i64,
         *mut u8,
     ) -> bool,
     pub(crate) arg: *mut c_void,
     pub(crate) tid: *mut CItemPointerData,
     pub(crate) need_doc: bool,
-    pub(crate) doc: *mut *mut c_void,
+    pub(crate) doc: *mut *mut sift_abi::handles::Varlena,
     pub(crate) keys: *mut i64,
     pub(crate) nullmask: *mut u8,
     pub(crate) out: *mut bool,
@@ -486,7 +491,7 @@ pub(crate) unsafe fn eval_wbuf_next(
         #[cfg(feature = "host-pg")]
         {
             crate::guard::run_ffi(err, || {
-                crate::planner_maintenance::wread::wbuf_next_st(r, &mut *doc, out)
+                crate::planner_maintenance::wread::wbuf_next_st(r.cast(), &mut *doc, out)
             })
         }
         #[cfg(not(feature = "host-pg"))]
@@ -525,7 +530,7 @@ pub(crate) unsafe fn eval_wbuf_finish(
         {
             crate::guard::run_ffi(err, || {
                 crate::planner_maintenance::wread::wbuf_finish_st(
-                    r,
+                    r.cast(),
                     note_walked,
                     fields,
                     fdocs,
@@ -547,19 +552,19 @@ pub(crate) unsafe fn eval_wbuf_finish(
 /* ---- Rank & Runs wrappers ---- */
 #[inline]
 pub(crate) fn rank_test_mode() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i4 as i32
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i4 as c_int
 }
 #[inline]
 pub(crate) fn rank_work_mem_kb() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i4 as i32
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i4 as c_int
 }
 #[inline]
 pub(crate) fn rank_limit_batch_leaves() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i5 as i32
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i5 as c_int
 }
 #[inline]
 pub(crate) fn rank_limit_batch_units() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i6 as i32
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i6 as c_int
 }
 #[inline]
 pub(crate) fn rank_visit_phase(kind: c_int) {
@@ -580,7 +585,7 @@ pub(crate) unsafe fn rank_budget_check(bytes: usize, err: *mut SiftErrBuf) -> Si
         })
     }
 }
-pub(crate) unsafe fn rank_cur_rewind_list(posting_list: *mut c_void) {
+pub(crate) unsafe fn rank_cur_rewind_list(posting_list: *mut sift_abi::PgList) {
     let c = unsafe { pg_leaf!(crate::dispatch::Bm25Query; i0: 2, p0: posting_list).run() };
     let n = c.i1.max(0) as usize;
     let elems = c.p1.cast::<*mut c_void>();
@@ -695,7 +700,7 @@ pub(crate) unsafe fn rank_hitspill_end(s: *mut c_void) {
 }
 #[inline]
 pub(crate) fn runs_test_fanin() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i5 as i32
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i5 as c_int
 }
 #[inline]
 pub(crate) fn runs_test_sample_bytes() -> u64 {

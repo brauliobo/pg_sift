@@ -38,7 +38,7 @@ unsafe fn sift_agg2_probe_numeric_wire(
     is_nan: bool,
     p_out: *mut *const c_char,
     len_out: *mut u32,
-    wire_out: *mut *mut c_void,
+    wire_out: *mut *mut sift_abi::PgNode,
 ) -> bool {
     // SAFETY: delegates to `SIFT_HOST_TRY`-guarded leaf op in `agg::plan`.
     unsafe { shells::probe_numeric_wire(v.cast(), r, is_nan, p_out, len_out, wire_out) }
@@ -224,7 +224,7 @@ pub struct ProbeCell {
     pub len: u32,
     pub isnull: bool,
     pub uuid: [u8; 16],
-    pub wire: *mut c_void,
+    pub wire: *mut sift_abi::PgNode,
 }
 
 impl Default for ProbeCell {
@@ -241,7 +241,7 @@ impl Default for ProbeCell {
 }
 
 #[inline]
-unsafe fn free_if_nonnull(p: *mut c_void) {
+unsafe fn free_if_nonnull(p: *mut sift_abi::PgNode) {
     if !p.is_null() {
         // SAFETY: `p` was allocated by `sift_distinct_numeric_wire`.
         unsafe { host_free_ptr(p) };

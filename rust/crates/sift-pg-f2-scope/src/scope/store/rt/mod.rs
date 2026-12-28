@@ -65,7 +65,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) unsafe fn sift_pg_w5b_part_l0_head(rel: *mut HostRel, e: *const c_void) -> u32 {
     unsafe {
         let mut tv: crate::shared::CSiftPartTailView = FromZeros::new_zeroed();
-        sift_part_tail_read(rel, e, &mut tv);
+        sift_part_tail_read(rel, e.cast(), &mut tv);
         tv.l0_head
     }
 }
@@ -234,11 +234,11 @@ pub(crate) unsafe fn scope_bytes_read(
     len: usize,
     dst: *mut c_void,
 ) {
-    unsafe { pg_global::call(|eb| sift_f2a_bytes_read(s, off, len as u64, dst, eb)) };
+    unsafe { pg_global::call(|eb| sift_f2a_bytes_read(s, off, len as u64, dst.cast(), eb)) };
 }
 #[inline]
 pub(crate) unsafe fn scope_write(sw: *mut SiftScopeWriteC, data: *const c_void, len: u64) {
-    unsafe { pg_global::call(|eb| sift_f2a_scope_write(sw, data, len, eb)) };
+    unsafe { pg_global::call(|eb| sift_f2a_scope_write(sw, data.cast(), len, eb)) };
 }
 #[inline]
 pub(crate) const fn scope_rebuild_cost(
@@ -346,7 +346,7 @@ pub(crate) unsafe fn sift_pg_w6b_par_barrier_join(
     b: *mut c_void,
     pcxt: *mut c_void,
 ) {
-    unsafe { sift_par_barrier_join(m.cast(), b, pcxt) };
+    unsafe { sift_par_barrier_join(m.cast(), b.cast(), pcxt.cast()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_par_barrier_finish(m: *mut c_void) {

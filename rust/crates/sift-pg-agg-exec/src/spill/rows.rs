@@ -278,7 +278,7 @@ unsafe fn put_row(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_rs_group_rows_stats(g: *const c_void, puts: *mut u64, bytes: *mut u64) {
+pub unsafe fn sift_rs_group_rows_stats(g: *const CSiftAggGroup, puts: *mut u64, bytes: *mut u64) {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
         let rs: *const AggRows = (*g).rows.cast();
@@ -299,7 +299,8 @@ unsafe fn rows_key_hash(
         for i in 0..nk {
             let k = *kidx.add(i as usize);
             let v = (*keyvec.add(k as usize)).cast::<SiftVec>();
-            let is_gkey_nan = !gkeys.is_null() && sift_agg_genkeys_is(gkeys, k) && vec_nan_at(v, r);
+            let is_gkey_nan =
+                !gkeys.is_null() && sift_agg_genkeys_is(gkeys.cast(), k) && vec_nan_at(v, r);
             if !vec_is_valid(v, r) && !is_gkey_nan {
                 nulls |= 1u64 << i;
             }
@@ -311,7 +312,7 @@ unsafe fn rows_key_hash(
                 continue;
             }
             let v = (*keyvec.add(k as usize)).cast::<SiftVec>();
-            let kh = if !gkeys.is_null() && sift_agg_genkeys_is(gkeys, k) {
+            let kh = if !gkeys.is_null() && sift_agg_genkeys_is(gkeys.cast(), k) {
                 u64::from(sift_agg_genkeys_vec_hash(gkeys, k, v.cast(), r))
             } else if (*v).vtype == (SVEC_STRVIEW as i32) || (*v).vtype == (SVEC_DICT32 as i32) {
                 let (p, len) = string_of(&*v, r);
@@ -354,11 +355,11 @@ pub unsafe fn sift_rs_group_rows_split(
         let rs: *mut AggRows = (*g).rows.cast();
         for k in 0..n as usize {
             if (*slots.add(k)).is_null() {
-                let prep: *mut c_void = (*g).row_prepare.cast_mut();
+                let prep = (*g).row_prepare.cast_mut();
                 if !prep.is_null() {
                     let arg = (*g).row_prepare_arg;
                     (*g).row_prepare = ptr::null_mut();
-                    crate::try_status!(sift_r3_rw_row_prepare(prep, arg, err));
+                    crate::try_status!(sift_r3_rw_row_prepare(prep.cast(), arg.cast(), err));
                 }
                 let row_idx = *sel.add(k);
                 let h = if !gkeys.is_null() || hash.is_null() {
@@ -386,7 +387,7 @@ pub unsafe fn sift_rs_group_rows_split(
         SiftStatus::Ok
     }
 }
-pub unsafe fn group_can_freeze(g: *const c_void) -> bool {
+pub unsafe fn group_can_freeze(g: *const CSiftAggGroup) -> bool {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
         let nsets = (*g).nsets;
@@ -398,7 +399,7 @@ pub unsafe fn group_can_freeze(g: *const c_void) -> bool {
         false
     }
 }
-pub unsafe fn group_rows_cheaper(g: *const c_void) -> bool {
+pub unsafe fn group_rows_cheaper(g: *const CSiftAggGroup) -> bool {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
         let set0 = set_at(g, 0);
@@ -464,7 +465,7 @@ pub unsafe fn rows_unlock(g: *mut CSiftAggGroup) {
     }
 }
 pub unsafe fn sift_rs_group_rows_spill_if_grown(
-    g: *mut c_void,
+    g: *mut CSiftAggGroup,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();

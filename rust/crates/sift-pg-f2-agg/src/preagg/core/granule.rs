@@ -4,8 +4,8 @@ use super::abi::{
     SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD, SIFT_PAG_WIRE_SOA, SIFT_PREAGG_GRANULE,
 };
 use super::host::{
-    SiftPgPpCallCArgs, cube_stat_at, has_err, offer_leaf_of, part_cube_bytes, pg_alloc_cur, pg_env,
-    pg_mcxt_switch, pg_snapshot_is_mvcc, run_pg_ret, sift_host_check_interrupts, sift_pg_pp_call_c,
+    cube_stat_at, has_err, offer_leaf_of, part_cube_bytes, pg_alloc_cur, pg_env, pg_mcxt_switch,
+    pg_snapshot_is_mvcc, run_pg_ret, sift_host_check_interrupts, sift_pg_pp_call_c,
     sift_preagg_physical_cost,
 };
 use super::pred::{
@@ -46,7 +46,6 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::delta::sift_rs_preagg_v2_subtract_cols;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_excl_rows;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
@@ -56,6 +55,7 @@ use sift_pg_f2_scope::preagg::meta::{
 };
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::part::base::read::sift_r3_part_read_section;
+#[allow(clippy::too_many_arguments)]
 pub(crate) struct PreaggMatchesInnerArgs {
     pub(crate) spec: *const CSiftAggSpec,
     pub(crate) heap: *mut HostRel,
@@ -118,7 +118,7 @@ pub(crate) unsafe fn preagg_matches_inner(
         offer.schema = stv.schema;
         offer.preds = preds;
         offer.npreds = npreds;
-        let mut pb: CPartBind = FromZeros::new_zeroed();
+        let mut pb: CPartBind = core::mem::zeroed();
         pb.agg = pg_alloc_cur((sr.naggs.max(1) as usize) * size_of::<CPaAggBind>(), true).cast();
         pb.agg_cell_mode = pg_alloc_cur(sr.naggs.max(1) as usize, false);
         pb.first = stv.att_first;
@@ -127,10 +127,10 @@ pub(crate) unsafe fn preagg_matches_inner(
         pb.quals = (*pa).quals;
         pb.nquals = (*pa).nquals;
         pb.nqual_leaves = (*pa).nqual_leaves;
-        pb.qual_dim = pg_alloc_cur(
+        pb.qual_dim = (pg_alloc_cur(
             ((*pa).nqual_leaves.max(1) as usize) * size_of::<c_int>(),
             false,
-        )
+        ))
         .cast();
         pb.cond_streams = if dr.ncond_streams > 0 {
             dr.cond_streams.as_ptr().cast()
@@ -192,7 +192,7 @@ pub(crate) unsafe fn preagg_matches_inner(
                 rfrac = sift_agg_preagg_residual_frac(
                     pa.cast(),
                     heap,
-                    base,
+                    base.cast(),
                     store,
                     pb.residual_fclause_mask,
                 );
@@ -203,7 +203,7 @@ pub(crate) unsafe fn preagg_matches_inner(
             if ok {
                 let res_rows = rfrac * gran_rows * 8.0;
                 let cost = if !family_meta.is_null()
-                    && (k as i32) < c_int::from((*family_meta).hdr.ncubes)
+                    && (k as c_int) < c_int::from((*family_meta).hdr.ncubes)
                 {
                     let rin = SiftPreaggRouteInput {
                         selectivity: 1.0,
@@ -229,7 +229,7 @@ pub(crate) unsafe fn preagg_matches_inner(
                     sift_preagg_physical_cost(&ci)
                 };
                 if cost < best_cost {
-                    best = k as i32;
+                    best = k as c_int;
                     best_cost = cost;
                     best_hybrid = cube_hybrid;
                     best_rfrac = rfrac;
@@ -265,7 +265,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
         return_on_error!(err, false);
         let old = pg_mcxt_switch(par.pcx);
         let pb = &mut par.pb;
-        *pb = FromZeros::new_zeroed();
+        *pb = core::mem::zeroed();
         pb.r#gen = (*or.desc).part_gen;
         pb.bound = true;
         pb.derived = !record.is_null();
@@ -316,11 +316,11 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                 pb.part.cast_mut(),
                 ptr::addr_of_mut!(pb.cd).cast(),
                 0,
-                SiftPgPpCallCArgs::new(0, err),
+                super::host::SiftPgPpCallCArgs::new(0, err),
             );
         }
         if !has_err(err) {
-            pb.pp = sift_preagg_record_open(&par.stored, pb.rel, pb.part, record, o).cast();
+            pb.pp = sift_preagg_record_open(&par.stored, pb.rel, pb.part.cast(), record, o).cast();
         }
         if !has_err(err) && !pb.pp.is_null() {
             let read_part = |op, out| {
@@ -331,7 +331,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                     out,
                     ptr::null_mut(),
                     0,
-                    SiftPgPpCallCArgs::new(0, err),
+                    super::host::SiftPgPpCallCArgs::new(0, err),
                 )
             };
             read_part(9, ptr::addr_of_mut!(pb.cond).cast());
@@ -387,7 +387,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                 if score >= 0 {
                     let has_res = (*pb_ptr).residual_fclause_mask != 0;
                     let fm = &(*pb_ptr).family_meta;
-                    let cost = if (k as i32) < c_int::from(fm.hdr.ncubes) {
+                    let cost = if (k as c_int) < c_int::from(fm.hdr.ncubes) {
                         let rin = SiftPreaggRouteInput {
                             selectivity: 1.0,
                             groups: 0.0,
@@ -402,7 +402,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                         f64::from(score)
                     };
                     if preagg_part_cube_better(best >= 0, best_has_res, best_cost, has_res, cost) {
-                        best = k as i32;
+                        best = k as c_int;
                         best_cost = cost;
                         best_has_res = has_res;
                     }
@@ -445,7 +445,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                 (*pb_ptr).exc = ptr::null();
             }
             (*pb_ptr).nexc = if !(*pb_ptr).exc.is_null() {
-                (len / 8) as i32 // sizeof(SiftVariantExcSummary) == 8
+                (len / 8) as c_int // sizeof(SiftVariantExcSummary) == 8
             } else {
                 0
             };
@@ -527,7 +527,7 @@ unsafe fn correct_cells(
             sift_rs_preagg_v2_subtract_cols(
                 ptr::from_ref(cd),
                 ptr::addr_of!(pbr.reads).cast(),
-                opt_slice_mut(want, (ncols as i32).max(0) as usize),
+                opt_slice_mut(want, (ncols as c_int).max(0) as usize),
             )
         });
         return_on_error!(err, false);
@@ -552,7 +552,7 @@ unsafe fn correct_cells(
             view.as_mut_ptr().cast(),
             ptr::null_mut(),
             0,
-            SiftPgPpCallCArgs::new(0, err),
+            super::host::SiftPgPpCallCArgs::new(0, err),
         );
         return_on_error!(err, false);
         let ok = sift_pg_pp_call_c(
@@ -562,7 +562,7 @@ unsafe fn correct_cells(
             view.as_mut_ptr().cast(),
             excl.cast_mut().cast(),
             nexcl as u64,
-            SiftPgPpCallCArgs::new(ptr::addr_of!(pbr.reads) as usize as u64, err),
+            super::host::SiftPgPpCallCArgs::new(ptr::addr_of!(pbr.reads) as usize as u64, err),
         );
         !has_err(err) && ok
     }
@@ -582,7 +582,7 @@ pub(crate) unsafe fn preagg_granule_visible_inner(
                 o.cast_mut().cast(),
                 ptr::null_mut(),
                 0,
-                SiftPgPpCallCArgs::new(0, err),
+                super::host::SiftPgPpCallCArgs::new(0, err),
             );
         }
         if or.vis == SIFT_GVIS_SETTLED {
@@ -601,7 +601,7 @@ pub(crate) unsafe fn preagg_granule_visible_inner(
             ptr::null_mut(),
             ptr::null_mut(),
             0,
-            SiftPgPpCallCArgs::new(0, err),
+            super::host::SiftPgPpCallCArgs::new(0, err),
         );
         !has_err(err) && !conflict
     }
@@ -638,28 +638,31 @@ unsafe fn read_and_fold_inner(
                     rspec.as_mut_ptr().cast(),
                     ptr::addr_of_mut!(gran).cast(),
                     0,
-                    SiftPgPpCallCArgs::new((((*pb_ptr).cube as u64) << 32) | u64::from(or.g), err),
+                    super::host::SiftPgPpCallCArgs::new(
+                        (((*pb_ptr).cube as u64) << 32) | u64::from(or.g),
+                        err,
+                    ),
                 );
             } else {
-                sift_pg_pp_call_c(
-                    44,
-                    or.rel.cast(),
-                    (*pb_ptr).pp.cast_mut().cast(),
-                    ptr::null_mut(),
-                    ptr::addr_of_mut!(gran).cast(),
+                call_pp_gran(
+                    or.rel,
+                    (*pb_ptr).pp,
+                    &mut gran,
                     1,
-                    SiftPgPpCallCArgs::new((((*pb_ptr).cube as u64) << 32) | u64::from(or.g), err),
+                    (*pb_ptr).cube,
+                    or.g,
+                    err,
                 );
             }
         } else {
-            sift_pg_pp_call_c(
-                44,
-                or.rel.cast(),
-                (*pb_ptr).pp.cast_mut().cast(),
-                ptr::null_mut(),
-                ptr::addr_of_mut!(gran).cast(),
+            call_pp_gran(
+                or.rel,
+                (*pb_ptr).pp,
+                &mut gran,
                 2,
-                SiftPgPpCallCArgs::new((((*pb_ptr).cube as u64) << 32) | u64::from(or.g), err),
+                (*pb_ptr).cube,
+                or.g,
+                err,
             );
         }
         let done = if has_err(err) {
@@ -891,5 +894,26 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(
             }
             done
         })
+    }
+}
+unsafe fn call_pp_gran<T>(
+    rel: *mut sift_abi::HostRel,
+    pp: *const T,
+    gran: *mut CSiftPreaggGran,
+    mode: u64,
+    cube: i32,
+    g: u32,
+    err: *mut SiftErrBuf,
+) {
+    unsafe {
+        sift_pg_pp_call_c(
+            44,
+            rel.cast(),
+            pp.cast_mut().cast(),
+            ptr::null_mut(),
+            gran.cast(),
+            mode,
+            super::host::SiftPgPpCallCArgs::new(((cube as u64) << 32) | u64::from(g), err),
+        );
     }
 }

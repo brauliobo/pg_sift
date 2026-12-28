@@ -33,7 +33,7 @@ pub(crate) unsafe fn allocset_create(
     unsafe { sift_cpg_mcxt_create(parent, name, false, out, err) }
 }
 #[inline]
-pub(crate) unsafe fn rel_tuples(rel: *const c_void) -> f64 {
+pub(crate) unsafe fn rel_tuples(rel: *const sift_abi::HostRel) -> f64 {
     unsafe { pg::reltuples(rel.cast_mut().cast()) }
 }
 #[inline]
@@ -83,7 +83,7 @@ pub(crate) unsafe fn ctest_make_try(
     unsafe {
         pg::raw::ctest_make(
             def.cast_mut().cast(),
-            dict,
+            dict.cast(),
             p.cast_mut().cast(),
             t.cast(),
             err,
@@ -110,12 +110,12 @@ pub(crate) unsafe fn colw_alts_try(
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::colw_alts(t.cast_mut().cast(), alt.cast(), npred.cast(), err);
-        cpg_out(call, out, |c| c as i64 as i32)
+        cpg_out(call, out, |c| c as i64 as c_int)
     }
 }
 pub(crate) fn num_class_try(d: usize) -> Result<c_int, sift_host::SiftError> {
     let c = unsafe { pg::datum_get_numeric(d as u64) }?;
-    Ok(c as i64 as i32)
+    Ok(c as i64 as c_int)
 }
 pub(crate) fn numeric_wide_key_try(
     scale: c_int,
@@ -132,7 +132,7 @@ pub(crate) fn numeric_wide_key_try(
             (&raw mut lo).cast(),
         )
     }?;
-    Ok((c as i64 as i32, hi, lo))
+    Ok((c as i64 as c_int, hi, lo))
 }
 pub(crate) unsafe fn datum_values_try(
     def: *const SiftColDef,
@@ -248,7 +248,7 @@ pub(crate) unsafe fn unit_net_rows_try(
     unit: *mut SiftColUnitC,
 ) -> Result<c_int, sift_host::SiftError> {
     let c = unsafe { pg::col_unit_net_rows(unit.cast()) }?;
-    Ok(c as i64 as i32)
+    Ok(c as i64 as c_int)
 }
 #[inline]
 pub(crate) unsafe fn crun_head_info(r: *const SiftCRunC, nlo: &mut u32, nhi: &mut u32) -> bool {
@@ -266,10 +266,10 @@ pub(crate) unsafe fn tupdesc_attname(desc: *const PgTupleDesc, attno: c_int) -> 
     unsafe { pg::reader_attname(desc.cast_mut().cast(), i64::from(attno)) as *const c_char }
 }
 pub(crate) unsafe fn def_typid_try(
-    desc: *const c_void,
+    desc: *const sift_abi::PgTupleDesc,
     def: *const SiftColDef,
 ) -> Result<u32, sift_host::SiftError> {
-    let c = unsafe { pg::col_def_typid(desc.cast_mut(), def.cast_mut().cast()) };
+    let c = unsafe { pg::col_def_typid(desc.cast_mut().cast(), def.cast_mut().cast()) };
     Ok(c as u32)
 }
 pub(crate) unsafe fn list_append_str_try(
@@ -284,7 +284,7 @@ pub(crate) unsafe fn list_append_ptr_try(
     list: *mut PgList,
     p: *mut c_void,
 ) -> Result<*mut PgList, sift_host::SiftError> {
-    let c = unsafe { pg::lappend(list, false, p, 0) }?;
+    let c = unsafe { pg::lappend(list, false, p.cast(), 0) }?;
     Ok(c.cast())
 }
 pub(crate) unsafe fn index_meta_copy_try(
@@ -300,8 +300,8 @@ pub(crate) unsafe fn index_meta_copy_try(
         let (st, c) = pg::raw::col_index_defs(index.cast(), err);
         if st == SiftStatus::Ok {
             *heapoid = c.0 as u32;
-            *natts = c.1 as i32;
-            *ncols = c.2 as i32;
+            *natts = c.1 as c_int;
+            *ncols = c.2 as c_int;
             *cols = c.3.cast();
             *tupdesc = c.4.cast();
         }
@@ -313,7 +313,7 @@ pub(crate) unsafe fn col_att_expr_try(
     attno: c_int,
 ) -> Result<*mut c_void, sift_host::SiftError> {
     let c = unsafe { pg::col_att_expr(index.cast(), i64::from(attno)) }?;
-    Ok(c)
+    Ok(c.cast())
 }
 #[inline]
 pub(crate) fn inval_counter() -> u64 {
@@ -330,7 +330,7 @@ pub(crate) unsafe fn col_index_meta_try(
     let (st, c) =
         unsafe { pg::raw::col_index_meta(index.cast(), memo.cast(), stats_out.cast(), err) };
     if st == SiftStatus::Ok {
-        *ncols_out = c.0 as i32;
+        *ncols_out = c.0 as c_int;
         *cols_out = c.1.cast();
     }
     st
@@ -348,11 +348,8 @@ pub(crate) unsafe fn col_scan_note_try(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn col_view_export_try(
-    cs: *const crate::abi::src::SiftColSourceC,
-    buf: *mut c_void,
-) {
-    unsafe { sift_col_view_export(cs, buf) };
+pub(crate) unsafe fn col_view_export_try(cs: *const crate::abi::src::SiftColSourceC, buf: *mut u8) {
+    unsafe { sift_col_view_export(cs, buf.cast()) };
 }
 pub(crate) fn col_maint_tick_try(
     indexoid: u32,
@@ -376,7 +373,7 @@ pub(crate) unsafe fn srczone_preds_try(
             preds.cast(),
         )
     }?;
-    Ok(c as i64 as i32)
+    Ok(c as i64 as c_int)
 }
 pub(crate) unsafe fn col_unit_split_try(
     cs: *mut crate::abi::src::SiftColSourceC,
@@ -390,23 +387,20 @@ pub(crate) unsafe fn col_unit_bridge_may_try(
     out: *mut bool,
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let call = (
-            sift_abi::SiftStatus::Ok,
-            pg::col_unit_bridge_may(unit.cast_mut().cast(), bridge.cast_mut()),
-        );
-        cpg_out(call, out, |c| c != 0)
-    }
+    let call = (sift_abi::SiftStatus::Ok, unsafe {
+        pg::col_unit_bridge_may(unit.cast_mut().cast(), bridge.cast_mut().cast())
+    });
+    unsafe { cpg_out(call, out, |c| c != 0) }
 }
 pub(crate) unsafe fn srcfold_bounds_try(
-    quals: *const c_void,
+    quals: *const sift_abi::PgList,
     bound: *mut SiftSrcBoundC,
 ) -> Result<c_int, sift_host::SiftError> {
-    let c = unsafe { pg::srcfold_range(false, quals.cast_mut(), 0, 0, bound.cast()) }?;
-    Ok(c as i64 as i32)
+    let c = unsafe { pg::srcfold_range(false, quals.cast_mut().cast(), 0, 0, bound.cast()) }?;
+    Ok(c as i64 as c_int)
 }
 pub(crate) unsafe fn srcfold_range_try(
-    quals: *const c_void,
+    quals: *const sift_abi::PgList,
     set: c_int,
     idx: c_int,
     bd: *mut SiftSrcBoundC,
@@ -414,18 +408,18 @@ pub(crate) unsafe fn srcfold_range_try(
     let c = unsafe {
         pg::srcfold_range(
             true,
-            quals.cast_mut(),
+            quals.cast_mut().cast(),
             i64::from(set),
             i64::from(idx),
             bd.cast(),
         )
     }?;
-    Ok(c as i64 as i32)
+    Ok(c as i64 as c_int)
 }
 pub(crate) unsafe fn rd_nsb_try(
     rd: *const c_void,
-    src: *mut c_void,
+    src: *mut u8,
 ) -> Result<u32, sift_host::SiftError> {
-    let c = unsafe { pg::reader_nsb(rd.cast_mut(), src) }?;
+    let c = unsafe { pg::reader_nsb(rd.cast_mut().cast(), src.cast()) }?;
     Ok(c as u32)
 }

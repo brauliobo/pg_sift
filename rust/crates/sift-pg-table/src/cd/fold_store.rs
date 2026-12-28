@@ -12,7 +12,8 @@ use sift_pg_base::c::{
 use sift_pg_base::guard::opt_slice_mut;
 use sift_table_f2::col_delta::chain::PlacedRow;
 use sift_table_f2::col_delta::fold_btree::{FOLD_PAGE_WIRE_BYTES, FoldBTree, FoldSpillBackend};
-struct PgFoldSpill {
+#[derive(Debug)]
+pub struct PgFoldSpill {
     file: *mut HostBufFile,
 }
 impl Drop for PgFoldSpill {
@@ -68,50 +69,52 @@ pub fn sift_rs_fold_store_new() -> *mut c_void {
             file: ptr::null_mut(),
         },
     )))
-    .cast::<c_void>()
+    .cast()
 }
-pub unsafe fn sift_rs_fold_store_visits(ptr: *const c_void, searches: &mut u64, splits: &mut u64) {
-    let store = unsafe { ptr.cast::<PgFoldStore>().as_ref() };
+pub unsafe fn sift_rs_fold_store_visits(
+    ptr: *const PgFoldStore,
+    searches: &mut u64,
+    splits: &mut u64,
+) {
+    let store = unsafe { ptr.as_ref() };
     let (found, split) = store.map_or((0, 0), |s| (s.searches, s.splits));
     (*searches, *splits) = (found, split);
 }
-pub unsafe fn sift_rs_fold_store_free(ptr: *mut c_void) {
+pub unsafe fn sift_rs_fold_store_free(ptr: *mut PgFoldStore) {
     if !ptr.is_null() {
-        let _ = unsafe { Box::from_raw(ptr.cast::<PgFoldStore>()) };
+        let _ = unsafe { Box::from_raw(ptr) };
     }
 }
 pub unsafe fn sift_rs_fold_store_want_add(
-    ptr: *mut c_void,
+    ptr: *mut PgFoldStore,
     tid: u64,
     added_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let Some(store) = ptr.cast::<PgFoldStore>().as_mut() else {
-                return Ok(());
-            };
-            let added = store.want_add(tid)?;
-            *added_out = added;
-            Ok(())
+    let _f = || {
+        let Some(store) = (unsafe { ptr.as_mut() }) else {
+            return Ok(());
         };
-        crate::guard::run_ffi(err, _f)
-    }
+        let added = store.want_add(tid)?;
+        *added_out = added;
+        Ok(())
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 pub unsafe fn sift_rs_fold_store_lookup(
-    ptr: *mut c_void,
+    ptr: *mut PgFoldStore,
     tid: u64,
     pg_out: *mut u64,
     g_out: *mut u32,
     r_out: *mut u16,
     found_out: &mut bool,
 ) -> Result<(), SiftError> {
+    let Some(store) = (unsafe { ptr.as_mut() }) else {
+        *found_out = false;
+        return Ok(());
+    };
+    let res = store.lookup_placed(tid)?;
     unsafe {
-        let Some(store) = ptr.cast::<PgFoldStore>().as_mut() else {
-            *found_out = false;
-            return Ok(());
-        };
-        let res = store.lookup_placed(tid)?;
         match res {
             Some((pg, g, r)) => {
                 *pg_out = pg;
@@ -121,23 +124,20 @@ pub unsafe fn sift_rs_fold_store_lookup(
             }
             None => *found_out = false,
         }
-        Ok(())
     }
+    Ok(())
 }
 pub unsafe fn sift_rs_fold_store_leaf_keys(
-    ptr: *mut c_void,
+    ptr: *mut PgFoldStore,
     leaf_id: u32,
     want_out: *mut u64,
     cap: c_int,
     n_out: &mut c_int,
     next_out: &mut u32,
 ) -> Result<(), SiftError> {
-    let (Some(store), dst) = (unsafe {
-        (
-            ptr.cast::<PgFoldStore>().as_mut(),
-            opt_slice_mut(want_out, cap.max(0) as usize),
-        )
-    }) else {
+    let (Some(store), dst) =
+        (unsafe { (ptr.as_mut(), opt_slice_mut(want_out, cap.max(0) as usize)) })
+    else {
         return Ok(());
     };
     let (keys, next) = store.leaf_keys(leaf_id)?;
@@ -156,7 +156,7 @@ fn placed_row(p: &CPlaced) -> PlacedRow {
     }
 }
 pub unsafe fn sift_rs_fold_store_leaf_apply(
-    ptr: *mut c_void,
+    ptr: *mut PgFoldStore,
     leaf_id: u32,
     placed: &[CPlaced],
 

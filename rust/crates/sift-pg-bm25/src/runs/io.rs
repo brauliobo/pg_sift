@@ -81,16 +81,14 @@ pub(super) unsafe fn io_read_rs(
     bytes: usize,
     err: &mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
-    unsafe {
-        let total = sift_pg_core::sys::runtime::spool::sift_spool_len(io.spool);
-        let rem = total.saturating_sub(io.phys_off) as usize;
-        let got = bytes.min(rem);
-        if got > 0 {
-            status_ok(pg_spool_read(io.spool, dst.cast(), got, err))?;
-            io.phys_off += got as u64;
-        }
-        Ok(got)
+    let total = unsafe { sift_pg_core::sys::runtime::spool::sift_spool_len(io.spool.cast()) };
+    let rem = total.saturating_sub(io.phys_off) as usize;
+    let got = bytes.min(rem);
+    if got > 0 {
+        status_ok(unsafe { pg_spool_read(io.spool, dst.cast(), got, err) })?;
+        io.phys_off += got as u64;
     }
+    Ok(got)
 }
 pub(super) unsafe fn io_read_exact_rs(
     io: &mut CRunIO,

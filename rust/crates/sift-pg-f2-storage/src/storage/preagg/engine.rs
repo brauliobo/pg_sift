@@ -14,12 +14,33 @@ const OFF_RSPEC_CELL_WORK: usize = 800;
 const OFF_RSPEC_SLICE_WLEN: usize = 816;
 const OFF_RSPEC_BUDGET_WORK: usize = 824;
 const OFF_RSPEC_BUDGET_ALL_BLOCKS: usize = 832;
+/// C-ABI mirror of `SiftPreaggSlot` in `src/col/f2/preagg/engine.c` (16 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CPreaggSlot {
+    pub hash: u64,
+    pub group: u64,
+}
+const _: () = assert!(size_of::<CPreaggSlot>() == 16);
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CPreaggEngine {
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub slots: *mut CPreaggSlot,
+    pub capacity: u64,
+    pub ngroups: u64,
+    pub last_hash: u64,
+    pub last_group: u64,
+}
+const _: () = assert!(size_of::<CPreaggEngine>() == 48);
+pub type KeyEqualFn = unsafe extern "C" fn(key: *const c_void, group: u64) -> bool;
+pub type GroupInitFn = unsafe extern "C" fn(key: *const c_void, group: u64);
 pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
     rel: *mut HostRel,
     pp: *const CPreaggPart,
     cube: core::ffi::c_int,
     g: u32,
-    spec: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
     out_exceeded: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
