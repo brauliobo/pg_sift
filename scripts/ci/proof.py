@@ -172,25 +172,23 @@ def run_proof(
         formats = [f for f in formats if f == fmt_filter]
         if not formats:
             return 0
-    per_fmt: Dict[str, Tuple[List[str], List[str]]] = {}
+    per_fmt: Dict[str, Dict[str, set[str]]] = {}
     for fmt in formats:
         fmt_rows = [
             r for r in sql_rows
             if str(r.get("variant", "f2:default")).split(":", 1)[0] == fmt
         ]
-        fmt_old = sorted({r["old_case"][4:] for r in fmt_rows})
-        fmt_new = sorted({
-            r["new_case"][4:]
-            for r in fmt_rows
-            if str(r.get("new_case", "")).startswith("sql:")
-        })
-        if not fmt_new:
+        successors = {r["old_case"][4:]: set() for r in fmt_rows}
+        for row in fmt_rows:
+            if str(row.get("new_case", "")).startswith("sql:"):
+                successors[row["old_case"][4:]].add(row["new_case"][4:])
+        if not any(successors.values()):
             print(
                 f"proof: dropped survivor: old SQL cases for {fmt} have no surviving successor",
                 file=sys.stderr,
             )
             return 1
-        per_fmt[fmt] = (fmt_old, fmt_new)
+        per_fmt[fmt] = successors
     # Measure both base and HEAD test suites against HEAD's production build so
     # coverage sets share the exact same .gcno inventory, line numbers, and CFG.
     prod_changed = (
@@ -254,8 +252,9 @@ def run_proof(
         _git(base_wt, "checkout", base, "--", "test")
         shared_cache = out_dir / "cache"
         failed_variants: List[subprocess.CalledProcessError] = []
-        for fmt in formats:
-            old_sql, new_sql = per_fmt[fmt]
+        for fmt, successors in per_fmt.items():
+            old_sql = sorted(successors)
+            new_sql = sorted(set().union(*successors.values()))
             old_dir = out_dir / f"old-{fmt}"
             new_dir = out_dir / f"new-{fmt}"
             _measure(base_wt, old_dir, out_dir / f"tmp-old-{fmt}", fmt, old_sql, prod_changed)
@@ -293,31 +292,23 @@ def run_proof(
                 ])
             extra_pairs: List[str] = []
             cmp_res = subprocess.run(cmp_base, capture_output=True, text=True, check=False)
-            # Only measure repeat passes on the culprit tests that actually
-            # produced a coverage gap, skipping extra runs when old - new is
-            # already empty.
-            if cmp_res.returncode != 0 and cmp_res.stdout.lstrip().startswith("{"):
-                report = json.loads(cmp_res.stdout)
-                res_obj = report.get("result", {})
-                culprits = res_obj.get("repeatable_missing_old_tests") or []
-                if not res_obj.get("comparability_errors") and culprits:
-                    old_rep = out_dir / f"old-{fmt}-b"
-                    _measure(base_wt, old_rep, out_dir / f"tmp-old-{fmt}-b", fmt, culprits, prod_changed)
-                    extra_pairs.extend(["--baseline-pair", str(old_dir), str(old_rep)])
-                    new_set = set(new_sql)
-                    new_culprits = [t for t in culprits if t in new_set]
-                    if not new_culprits and len(new_sql) <= 8:
-                        new_culprits = list(new_sql)
-                    if new_culprits:
-                        new_rep = out_dir / f"new-{fmt}-b"
-                        _measure(repo, new_rep, out_dir / f"tmp-new-{fmt}-b", fmt, new_culprits, False)
-                        extra_pairs.extend(["--baseline-pair", str(new_dir), str(new_rep)])
-                    cmp_res = subprocess.run(
-                        [*cmp_base, *extra_pairs],
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                    )
+            for sample in ("b", "c", "d"):
+                if cmp_res.returncode == 0 or not cmp_res.stdout.lstrip().startswith("{"):
+                    break
+                result = json.loads(cmp_res.stdout).get("result", {})
+                culprits = result.get("repeatable_missing_old_tests")
+                if result.get("comparability_errors") or not culprits:
+                    break
+                survivors = sorted({new for old in culprits for new in successors[old]})
+                for tree, original, cases, allow_diff in (
+                    (base_wt, old_dir, culprits, prod_changed),
+                    (repo, new_dir, survivors, False),
+                ):
+                    if cases:
+                        repeat = out_dir / f"{original.name}-{sample}"
+                        _measure(tree, repeat, out_dir / f"tmp-{repeat.name}", fmt, cases, allow_diff)
+                        extra_pairs.extend(["--baseline-pair", str(original), str(repeat)])
+                cmp_res = subprocess.run([*cmp_base, *extra_pairs], capture_output=True, text=True, check=False)
             if cmp_res.stdout:
                 sys.stdout.write(cmp_res.stdout)
             if cmp_res.stderr:
@@ -465,7 +456,7 @@ if argv[0] == "measure":
     )
     mode = MODE.read_text(encoding="utf-8").strip()
     name = out_dir.name
-    is_rep = name.endswith("-b")
+    is_rep = name.endswith(("-b", "-c", "-d"))
     for t in tests:
         if mode == "clean-pass":
             body = rec(1, 0)
@@ -476,7 +467,7 @@ if argv[0] == "measure":
             else:
                 body = rec(1, 0)
         elif mode == "flaky-on-recheck":
-            if name.startswith("old-") or (name.startswith("new-") and is_rep):
+            if name.startswith("old-") or (name.startswith("new-") and name.endswith("-d")):
                 body = rec(1, 0)
             else:
                 body = rec(0, 0)
@@ -555,7 +546,7 @@ sys.exit(res.returncode)
         pass_calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
         pass_b_measures = [
             c for c in pass_calls
-            if c[0] == "measure" and Path(c[c.index("--out-dir") + 1]).name.endswith("-b")
+            if c[0] == "measure" and Path(c[c.index("--out-dir") + 1]).name.endswith(("-b", "-c", "-d"))
         ]
         assert not pass_b_measures, f"clean PASS must skip old-*-b measures: {pass_b_measures}"
 
@@ -568,13 +559,12 @@ sys.exit(res.returncode)
         )
         assert r_single.returncode == 0, f"single-culprit unstable should exit 0: rc={r_single.returncode} stderr={r_single.stderr}"
         single_calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
-        f2_b_calls = [
-            c for c in single_calls
-            if c[0] == "measure" and Path(c[c.index("--out-dir") + 1]).name == "old-f2-b"
-        ]
-        assert len(f2_b_calls) == 1, f"expected 1 old-f2-b call, got {f2_b_calls}"
-        f2_b_tests = [a for a in f2_b_calls[0][f2_b_calls[0].index("--format") + 2:] if not a.startswith("--")]
-        assert f2_b_tests == ["agg/demo_old"], f"old-f2-b should only re-measure culprit test, got {f2_b_tests}"
+        repeats = {
+            Path(c[c.index("--out-dir") + 1]).name: [a for a in c[c.index("--format") + 2:] if not a.startswith("--")]
+            for c in single_calls if c[0] == "measure" and c[c.index("--format") + 1] == "f2"
+        }
+        assert repeats["old-f2-b"] == ["agg/demo_old"], repeats
+        assert repeats["new-f2-b"] == ["agg/demo_surv"], repeats
 
         # 5b. Stable loss even with baselines -> exits non-zero
         mode_path.write_text("stable-loss", encoding="utf-8")
@@ -615,7 +605,7 @@ sys.exit(res.returncode)
         )
 
         # 5d. Flaky edge that hits both old-a and old-b, misses new-a, then flips on
-        #     symmetric new-b repeat -> classified as unstable (exit 0 + ::warning::).
+        #     symmetric new-d repeat -> classified as unstable (exit 0 + ::warning::).
         log_path.unlink()
         mode_path.write_text("flaky-on-recheck", encoding="utf-8")
         r_flaky = subprocess.run(
@@ -628,13 +618,13 @@ sys.exit(res.returncode)
             f"missing ::warning naming unstable edge: {r_flaky.stderr!r}"
         )
         flaky_calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
-        new_b_measures = [
+        new_d_measures = [
             c for c in flaky_calls
             if c[0] == "measure"
             and Path(c[c.index("--out-dir") + 1]).name.startswith("new-")
-            and Path(c[c.index("--out-dir") + 1]).name.endswith("-b")
+            and Path(c[c.index("--out-dir") + 1]).name.endswith("-d")
         ]
-        assert new_b_measures, f"expected symmetric new-*-b repeat measure call: {flaky_calls}"
+        assert new_d_measures, f"expected symmetric new-*-d repeat measure call: {flaky_calls}"
 
         # 5e. --format f1|f2 shards run_proof to a single format while keeping
         #     the default (no --format) measuring all formats in the ledger.

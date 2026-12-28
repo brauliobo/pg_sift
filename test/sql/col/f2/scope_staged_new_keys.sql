@@ -4,6 +4,17 @@
 \pset tuples_only on
 CREATE EXTENSION pg_sift_test CASCADE;
 \ir test/common/sql/col/f2/derived.sql
+CREATE SCHEMA scope_incremental;
+SET search_path = scope_incremental, public;
+\set extra_keys 27
+\ir test/common/sql/col/f2/scope_staged.sql
+SELECT * FROM sift._test_f2_scope_refresh_stats(true) \g /dev/null
+SELECT 'incremental refresh settled',NOT more AND NOT busy FROM step('rollup',10,sift._test_f2_step_budget()::int-1048576);
+SELECT 'fits without rebuilding',full_builds=0 FROM sift._test_f2_scope_refresh_stats(false);
+SELECT 'widened map clean',count(*)=0 FROM sift.check('rollup',true);
+DROP SCHEMA scope_incremental CASCADE;
+
+\set extra_keys 123
 CREATE SCHEMA scope_staged_new_keys;
 SET search_path = scope_staged_new_keys, public;
 \ir test/common/sql/col/f2/scope_staged.sql

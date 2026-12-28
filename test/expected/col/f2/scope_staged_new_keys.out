@@ -1,5 +1,8 @@
 \set ECHO none
 NOTICE:  installing required extension "pg_sift"
+incremental refresh settled|t
+fits without rebuilding|t
+widened map clean|t
 settles within five steps|t
 idle after it settles|t
 one staged build started|t
