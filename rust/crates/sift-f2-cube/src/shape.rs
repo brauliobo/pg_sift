@@ -468,6 +468,116 @@ pub fn ext_merge2_raw(
     });
 }
 
+#[derive(Debug)]
+pub struct ExtAddOne2RawArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub is_float: bool,
+    pub first: bool,
+    pub v: i64,
+    pub dmin: &'a0 mut i64,
+    pub dmax: &'a1 mut i64,
+    pub dmin_c: &'a2 mut u32,
+    pub dmax_c: &'a3 mut u32,
+    pub dmin2_p: &'a4 mut u32,
+    pub dmax2_p: &'a5 mut u32,
+}
+
+#[inline]
+fn ext_add_one_float(v: i64, dmin: &mut i64, dmax: &mut i64, dmin_c: &mut u32, dmax_c: &mut u32) {
+    let vf = f64::from_bits(v as u64);
+    let mn = f64::from_bits(*dmin as u64);
+    let mx = f64::from_bits(*dmax as u64);
+    if vf > mn && vf < mx {
+        return;
+    }
+    match f8_cmp(vf, mn) {
+        Ordering::Less => {
+            *dmin = v;
+            *dmin_c = 1;
+        }
+        Ordering::Equal => *dmin_c = ext_cnt32_add(u64::from(*dmin_c), 1),
+        Ordering::Greater => {}
+    }
+    match f8_cmp(vf, mx) {
+        Ordering::Greater => {
+            *dmax = v;
+            *dmax_c = 1;
+        }
+        Ordering::Equal => *dmax_c = ext_cnt32_add(u64::from(*dmax_c), 1),
+        Ordering::Less => {}
+    }
+}
+
+#[inline]
+fn ext_add_one_int_side<const IS_MAX: bool>(
+    v: i64,
+    dst_single: bool,
+    d1: &mut i64,
+    dc1: &mut u32,
+    dp2: &mut u32,
+) {
+    let (dir, old) = (if IS_MAX { 1 } else { -1 }, *d1);
+    if if IS_MAX { v > old } else { v < old } {
+        let old_dc1 = *dc1;
+        *d1 = v;
+        *dc1 = 1;
+        *dp2 = ext_pack_from(dir, v, old, ext_cnt8_from(u64::from(old_dc1)));
+    } else if v == old {
+        *dc1 = ext_cnt32_add(u64::from(*dc1), 1);
+        if ext_pack_cnt(*dp2) == 0 {
+            *dp2 = 0;
+        }
+    } else {
+        let dc2 = ext_pack_cnt(*dp2);
+        if dc2 == 0 {
+            *dp2 = if dst_single {
+                ext_pack_from(dir, old, v, 1)
+            } else {
+                0
+            };
+        } else {
+            let delta = u64::from(ext_pack_delta(*dp2));
+            let d2v = if IS_MAX {
+                (old as u64).wrapping_sub(delta) as i64
+            } else {
+                (old as u64).wrapping_add(delta) as i64
+            };
+            if if IS_MAX { v > d2v } else { v < d2v } {
+                *dp2 = ext_pack_from(dir, old, v, 1);
+            } else if v == d2v {
+                *dp2 = ext_pack_make(ext_pack_delta(*dp2), ext_cnt8_add(dc2, 1));
+            }
+        }
+    }
+}
+
+#[inline]
+pub fn ext_add_one2_raw(
+    ExtAddOne2RawArgs {
+        is_float,
+        first,
+        v,
+        dmin,
+        dmax,
+        dmin_c,
+        dmax_c,
+        dmin2_p,
+        dmax2_p,
+    }: ExtAddOne2RawArgs<'_, '_, '_, '_, '_, '_>,
+) {
+    if first {
+        (*dmin, *dmax, *dmin_c, *dmax_c, *dmin2_p, *dmax2_p) = (v, v, 1, 1, 0, 0);
+        return;
+    }
+    if is_float {
+        (*dmin2_p, *dmax2_p) = (0, 0);
+        ext_add_one_float(v, dmin, dmax, dmin_c, dmax_c);
+        return;
+    }
+    let dst_single = *dmin == *dmax;
+    ext_add_one_int_side::<false>(v, dst_single, dmin, dmin_c, dmin2_p);
+    ext_add_one_int_side::<true>(v, dst_single, dmax, dmax_c, dmax2_p);
+}
+
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct TimeAcc {
     pub has: bool,

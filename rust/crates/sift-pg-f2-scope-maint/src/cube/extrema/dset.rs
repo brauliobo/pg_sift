@@ -11,6 +11,7 @@ pub(crate) struct ExtMerge2Args<'a0, 'a1, 'a2, 'a3> {
     pub(crate) smin2_p: u32,
     pub(crate) smax2_p: u32,
 }
+#[inline]
 pub(crate) fn ext_merge2(
     s: &SiftScopeShapeC,
     m: u32,
@@ -61,6 +62,7 @@ pub(crate) struct ExtAddOne2Args<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
     pub(crate) min2_p: &'a5 mut u32,
     pub(crate) max2_p: &'a6 mut u32,
 }
+#[inline]
 pub(crate) fn ext_add_one2(
     ExtAddOne2Args {
         s,
@@ -75,26 +77,17 @@ pub(crate) fn ext_add_one2(
         max2_p,
     }: ExtAddOne2Args<'_, '_, '_, '_, '_, '_, '_>,
 ) {
-    ext_merge2(
-        s,
-        m,
-        !first,
-        true,
-        minp,
-        maxp,
-        ExtMerge2Args {
-            dmin_c: min_c,
-            dmax_c: max_c,
-            dmin2_p: min2_p,
-            dmax2_p: max2_p,
-            smin: v,
-            smax: v,
-            smin_c: 1,
-            smax_c: 1,
-            smin2_p: 0,
-            smax2_p: 0,
-        },
-    );
+    sift_f2_cube::shape::ext_add_one2_raw(sift_f2_cube::shape::ExtAddOne2RawArgs {
+        is_float: mm_test(s.float_meas, m),
+        first,
+        v,
+        dmin: minp,
+        dmax: maxp,
+        dmin_c: min_c,
+        dmax_c: max_c,
+        dmin2_p: min2_p,
+        dmax2_p: max2_p,
+    });
 }
 struct ExtSubSide2Args<'a0, 'a1, 'a2, 'a3> {
     s: &'a0 SiftScopeShapeC,
