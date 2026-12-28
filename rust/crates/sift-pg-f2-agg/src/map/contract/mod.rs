@@ -116,9 +116,9 @@ unsafe fn map_plan_match_cubes_rs(
     }: MapPlanMatchCubesRsArgs<'_, '_, '_, '_>,
 ) -> bool {
     unsafe {
-        let nc = ncubes.max(0) as usize;
-        let _ne = nelem.max(0) as usize;
-        let (cs, eleaves) = (cubes, elem_leaves);
+        let nc = (ncubes.max(0) as usize).min(cubes.len());
+        let ne = (nelem.max(0) as usize).min(elem_leaves.len());
+        let (cs, eleaves) = (&cubes[..nc], &elem_leaves[..ne]);
         let is_map = want_kind == SIFT_PCUBE_ELEMENTS;
         let mut matched = vec![false; nc];
         let mut refuses = vec![AGG_REFUSE_DERIVED_SHAPE; nc];

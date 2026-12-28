@@ -774,12 +774,14 @@ pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
                     SIFT_PCUBE_KIND
                 };
                 let fonly = sift_pg_map_elem_filter_only(spec, eev);
+                let nc = (def.plan_ncubes.max(0) as usize).min(def.plan_cube.len());
+                let ne = (el.ncols.max(0) as usize).min(el.col_leaf.len());
                 ok = map_plan_match_cubes_rs(MapPlanMatchCubesRsArgs {
                     actx: &actx,
-                    cubes: &def.plan_cube,
+                    cubes: &def.plan_cube[..nc],
                     ncubes: def.plan_ncubes,
                     want_kind,
-                    elem_leaves: &el.col_leaf,
+                    elem_leaves: &el.col_leaf[..ne],
                     nelem: el.ncols,
                     dims,
                     fonly,
