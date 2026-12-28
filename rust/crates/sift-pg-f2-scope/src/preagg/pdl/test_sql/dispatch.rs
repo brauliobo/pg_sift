@@ -480,7 +480,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
         }
         29 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ROW_EXCL_LOCK)?;
-            let mut lo = [0u8; 32];
+            let mut lo = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
             let cg = sift_pdl_pg_f2t_compact_gens(fcinfo.cast(), rel)?;
             let gens = cg.1;
             let ng = cg.0;
@@ -551,7 +551,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
         30 => {
             let oc = sift_pdl_pg_f2t_open_col_index(fcinfo.cast(), PDL_ROW_EXCL_LOCK)?;
             let rel = oc as *mut c_void;
-            let mut lo = [0u8; 32];
+            let mut lo = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
             let cg = sift_pdl_pg_f2t_compact_gens(fcinfo.cast(), rel)?;
             let gens = cg.1;
             let ng = cg.0;
