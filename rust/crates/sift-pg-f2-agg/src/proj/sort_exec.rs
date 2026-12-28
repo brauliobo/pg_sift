@@ -486,9 +486,15 @@ pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
                 sift_r3_pg_mcxt_switch(old);
                 return s_ptr;
             }
-            sift_r3_rs_proj_sort_end(s_ptr, err);
+            let mut clean_err = SiftErrBuf::default();
+            let cleanup_err = if err_failed(err) {
+                &mut clean_err
+            } else {
+                &mut *err
+            };
+            sift_r3_rs_proj_sort_end(s_ptr, cleanup_err);
             sift_r3_pg_mcxt_switch(old);
-            sift_host_pg_mcxt_delete(scan_cx, err);
+            sift_host_pg_mcxt_delete(scan_cx, cleanup_err);
             ptr::null_mut()
         })();
         finish_out(out, err, _res)

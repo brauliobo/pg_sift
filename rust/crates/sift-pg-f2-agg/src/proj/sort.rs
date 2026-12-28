@@ -627,6 +627,11 @@ pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
             MemoryContextReset(seek_cx);
         }
         if crate::common::err_failed(err) {
+            if !cur.is_null() {
+                let mut clean_err = SiftErrBuf::default();
+                let mut cr = SiftF2AsPgReq::default().p(0, cur);
+                let _ = sift_f2as_cursor_close(&mut cr, &mut clean_err);
+            }
             ptr::null_mut()
         } else {
             cur

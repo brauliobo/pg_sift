@@ -194,7 +194,7 @@ impl ApField {
     /// A non-null base must have an initialized pointer-sized field at this offset.
     #[inline(always)]
     pub unsafe fn read_ptr(self, base: *const c_void) -> u64 {
-        if base.is_null() {
+        if base.is_null() || (self.size == 0 && self.offset == 0) {
             return 0;
         }
         // SAFETY: caller guarantees this field is an initialized 8-byte pointer/u64.
@@ -209,7 +209,7 @@ impl ApField {
     /// The field at a non-null base must contain an initialized pointer.
     #[inline(always)]
     pub unsafe fn read_pointer<T>(self, base: *const T) -> *mut T {
-        if base.is_null() {
+        if base.is_null() || (self.size == 0 && self.offset == 0) {
             return core::ptr::null_mut();
         }
         assert_eq!(usize::from(self.size), size_of::<*mut T>());
@@ -221,7 +221,7 @@ impl ApField {
     /// The field at a non-null base must be a writable pointer slot.
     #[inline(always)]
     pub unsafe fn write_pointer<T, U>(self, base: *mut T, value: *mut U) {
-        if base.is_null() {
+        if base.is_null() || (self.size == 0 && self.offset == 0) {
             return;
         }
         assert_eq!(usize::from(self.size), size_of::<*mut U>());

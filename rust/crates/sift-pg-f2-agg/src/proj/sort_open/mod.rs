@@ -256,9 +256,10 @@ unsafe fn drain_parts_topk(
                             err,
                         );
                         if err_failed(err) {
-                            stream_close(&mut ps, err);
+                            let mut clean_err = SiftErrBuf::default();
+                            stream_close(&mut ps, &mut clean_err);
                             sift_r3_pg_mcxt_switch(scan_cx);
-                            sift_host_pg_mcxt_delete(part_cx, err);
+                            sift_host_pg_mcxt_delete(part_cx, &mut clean_err);
                             return false;
                         }
                         if !got || !sift_proj_topk_accepts(s.rest, tid, row) {
@@ -311,7 +312,6 @@ unsafe fn open_part_streams(
             for &pr in streams {
                 sift_r3_pg_phase_open_stream();
                 let idx = s.nstreams as usize;
-                s.nstreams += 1;
                 let row = alloc_row_buf(s.hv.store_ncols);
                 if row.is_null() {
                     return false;
@@ -330,6 +330,7 @@ unsafe fn open_part_streams(
                     err,
                 );
                 return_on_error!(err, false);
+                s.nstreams += 1;
                 sift_proj_merge_add(
                     s.merge,
                     CSiftProjStream {
@@ -505,7 +506,7 @@ pub(crate) unsafe fn open_streams(
             sift_proj_merge_add(s.merge, sift_proj_topk_stream(s.rest));
             return !err_failed(err);
         }
-        s.streams = alloc_host_array(ptr::null_mut(), slots.max(1) as usize, 8, false);
+        s.streams = alloc_host_array(ptr::null_mut(), slots.max(1) as usize, 8, true);
         if s.streams.is_null() {
             return false;
         }

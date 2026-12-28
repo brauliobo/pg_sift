@@ -1,11 +1,16 @@
 use super::*;
+use core::cell::Cell;
 use sift_pg_base::guard::opt_slice;
+sift_pg_base::pg_backend_local! {
+    static STEP_NOTED_FULL_BUILD: Cell<bool> = const { Cell::new(false) };
+}
 #[inline]
 pub(super) unsafe fn note_scope_full_build(
     kind: *const c_char,
     rebuilt_parts: u64,
     count_full: bool,
 ) {
+    STEP_NOTED_FULL_BUILD.with(|f| f.set(true));
     unsafe { sift_pg_w6a_note_full_build(kind, rebuilt_parts) };
     if count_full {
         with_refreshes(|r| r.full += 1);
@@ -65,6 +70,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
     info: *const c_void,
     cap: u64,
 ) -> i32 {
+    STEP_NOTED_FULL_BUILD.with(|f| f.set(false));
     unsafe {
         let (base, build) = (&*base_ptr, &mut *build_ptr);
         let storage = CScopeStorageFull {
@@ -180,6 +186,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                 record.part = staging.part;
                 if staging.part.part_gen == (*prev_staging).part.part_gen {
                     record.link.derived_gen = staging.part.part_gen;
+                    build.publication_admitted = true;
                 }
                 note_scope_full_build(c"fallback".as_ptr(), parts.n.max(0) as u64, true);
             }
@@ -457,7 +464,9 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
             );
             build.am_state = saved_state;
             if (built_ref.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
-                note_scope_full_build(c"fallback".as_ptr(), parts.n.max(0) as u64, true);
+                if !STEP_NOTED_FULL_BUILD.with(|f| f.replace(true)) {
+                    note_scope_full_build(c"fallback".as_ptr(), parts.n.max(0) as u64, true);
+                }
                 res = SIFT_SCOPE_REFRESH_READY;
             } else {
                 res = SIFT_SCOPE_REFRESH_DEFERRED;
