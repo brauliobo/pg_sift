@@ -1,6 +1,9 @@
 use crate::c::CAbiHost;
 use crate::guard::opt_slice_mut;
-use crate::manifest::fsm::rt::{fsm_h_ctx_info_rs, fsm_h_op_rs, fsm_h_set_flag_rs};
+use crate::manifest::fsm::rt::{
+    fsm_h_ctx_info_rs, fsm_h_op_rs, fsm_h_set_flag_rs, read_root_inner,
+};
+use crate::manifest::pg_io::BUFFER_LOCK_SHARE;
 use crate::manifest::{CSiftExtent, opt_page_mut, page_mut, req_mut, require_rel};
 use core::ffi::c_void;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -12,7 +15,19 @@ use sift_f2_fsm::alloc::{
     read_queue_release_room_via, read_reuse_class_via, read_struct_release_room_via,
     slab_flip_and_update_dir_bits,
 };
+use sift_f2_wire::page::BLCKSZ;
 use sift_host::{BlockNo, Host, RelHandle, SiftError};
+fn with_shared_root<T>(
+    rel: *mut HostRel,
+    f: impl FnOnce(RelHandle, &[u8; BLCKSZ]) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    let rel_h = require_rel(rel, "with_shared_root")?;
+    // Hold Block 1 SHARE while reading head/tail list pages so concurrent
+    // shared-block-0 allocators cannot unlink or recycle a list page mid-read.
+    let root_buf = read_root_inner(rel, BUFFER_LOCK_SHARE)?;
+    let root_page = unsafe { &*root_buf.page.cast::<[u8; BLCKSZ]>() };
+    f(rel_h, root_page)
+}
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(i32)]
 enum FsmAllocOp {
@@ -71,7 +86,15 @@ impl FsmAllocHost for PgFsmHost {
     }
     fn lowest_class(&self, cls: i32) -> Result<BestClassInfo, SiftError> {
         let (rel, mask) = self.info();
-        read_lowest_class_via(&CAbiHost, rel, cls.max(0) as usize, (mask & 64) != 0)
+        with_shared_root(rel.as_raw(), |rel_h, root_buf| {
+            read_lowest_class_via(
+                &CAbiHost,
+                rel_h,
+                root_buf,
+                cls.max(0) as usize,
+                (mask & 64) != 0,
+            )
+        })
     }
     fn reuse_class(
         &self,
@@ -80,14 +103,17 @@ impl FsmAllocHost for PgFsmHost {
         cls: i32,
     ) -> Result<Option<(i32, i32)>, SiftError> {
         let (rel, mask) = self.info();
-        read_reuse_class_via(
-            &CAbiHost,
-            rel,
-            nblocks,
-            minimum,
-            cls.max(0) as usize,
-            (mask & 64) != 0,
-        )
+        with_shared_root(rel.as_raw(), |rel_h, root_buf| {
+            read_reuse_class_via(
+                &CAbiHost,
+                rel_h,
+                root_buf,
+                nblocks,
+                minimum,
+                cls.max(0) as usize,
+                (mask & 64) != 0,
+            )
+        })
     }
     fn find_below(
         &self,
@@ -97,7 +123,9 @@ impl FsmAllocHost for PgFsmHost {
         last: bool,
     ) -> Result<Option<(u32, i32)>, SiftError> {
         let (rel, _) = self.info();
-        read_find_below_via(&CAbiHost, rel, npages, max_blk, one_run, last)
+        with_shared_root(rel.as_raw(), |rel_h, root_buf| {
+            read_find_below_via(&CAbiHost, rel_h, root_buf, npages, max_blk, one_run, last)
+        })
     }
     fn reclaim_batch(&self) -> Result<(), SiftError> {
         self.op(FsmAllocOp::ReclaimBatch as i32, 0, 0)?;
@@ -352,13 +380,15 @@ pub unsafe fn sift_rs_fsm_release_room(
     n: i32,
     out_room: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let rel_h = require_rel(rel, "sift_rs_fsm_release_room")?;
     let Some(dst) = (unsafe { out_room.as_mut() }) else {
         return Err(SiftError::invalid(
             "sift_rs_fsm_release_room: null out_room",
         ));
     };
-    *dst = n >= 0 && read_queue_release_room_via(&CAbiHost, rel_h, n as usize)?;
+    *dst = n >= 0
+        && with_shared_root(rel, |rel_h, root_buf| {
+            read_queue_release_room_via(&CAbiHost, rel_h, root_buf, n as usize)
+        })?;
     Ok(())
 }
 pub unsafe fn sift_rs_fsm_struct_release_room(
@@ -367,13 +397,15 @@ pub unsafe fn sift_rs_fsm_struct_release_room(
     check_pressure: bool,
     out_room: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let rel_h = require_rel(rel, "sift_rs_fsm_struct_release_room")?;
     let Some(dst) = (unsafe { out_room.as_mut() }) else {
         return Err(SiftError::invalid(
             "sift_rs_fsm_struct_release_room: null out_room",
         ));
     };
-    *dst = n >= 0 && read_struct_release_room_via(&CAbiHost, rel_h, n as usize, check_pressure)?;
+    *dst = n >= 0
+        && with_shared_root(rel, |rel_h, root_buf| {
+            read_struct_release_room_via(&CAbiHost, rel_h, root_buf, n as usize, check_pressure)
+        })?;
     Ok(())
 }
 pub unsafe fn sift_rs_fsm_spill_root_slab(

@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, HashMap};
 use sift_host::SiftError;
 
 use crate::compact_exec::{
-    SIFT_COMPACT_FLOOR_BYTES, SIFT_COMPACT_FLUSH_SHARE, SIFT_COMPACT_FOLD_FLUSH_SHARE,
-    SIFT_EPOCH_JOIN_MAX, sink_flush_due_should_flush_share,
+    SIFT_COMPACT_FLOOR_BYTES, SIFT_COMPACT_FLUSH_SHARE, SIFT_EPOCH_JOIN_MAX,
+    sink_flush_due_should_flush,
 };
 use crate::tiered::SIFT_MAX_PART_LEVEL;
 use crate::xform_wire::compact_slice_rows;
@@ -203,16 +203,8 @@ impl<R: Copy> Sink<R> {
             && (self.p.folding || (!self.p.split && self.p.input_bytes <= self.p.budget as u64))
     }
 
-    const fn flush_share(&self) -> usize {
-        if self.p.folding {
-            SIFT_COMPACT_FOLD_FLUSH_SHARE
-        } else {
-            SIFT_COMPACT_FLUSH_SHARE
-        }
-    }
-
     const fn flush_bytes(&self) -> usize {
-        self.p.budget / self.flush_share()
+        self.p.budget / SIFT_COMPACT_FLUSH_SHARE
     }
 
     fn ensure(&mut self, epoch: i64) -> usize {
@@ -362,7 +354,7 @@ impl<R: Copy> Sink<R> {
             let Some((b, rows, n)) = self.largest(h) else {
                 return Ok(());
             };
-            if !sink_flush_due_should_flush_share(
+            if !sink_flush_due_should_flush(
                 self.held(h),
                 used,
                 self.p.budget,
@@ -371,7 +363,6 @@ impl<R: Copy> Sink<R> {
                 self.p.nsort,
                 n,
                 self.p.granule_rows,
-                self.flush_share(),
             ) {
                 return Ok(());
             }

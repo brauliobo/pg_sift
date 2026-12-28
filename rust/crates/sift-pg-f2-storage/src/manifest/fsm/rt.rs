@@ -272,6 +272,18 @@ pub(crate) fn ctx_open_exclusive_inner(rel: *mut sift_abi::HostRel) -> Result<CF
     ctx_lock_inner(&mut c)?;
     Ok(c)
 }
+pub(crate) unsafe fn ctx_open_shared_inner(
+    rel: *mut sift_abi::HostRel,
+) -> Result<CFsmCtx, SiftError> {
+    unsafe { sift_fsm_track_alloc(rel) };
+    let buf0 = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
+    Ok(CFsmCtx {
+        rel,
+        buf0: buf0.into_raw(),
+        shared: true,
+        ..CFsmCtx::default()
+    })
+}
 pub(crate) fn ctx_exclusive_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
     if !c.shared {
         return Ok(());
@@ -390,7 +402,7 @@ pub(crate) fn alloc_inner(
     nblocks: u32,
 ) -> Result<CSiftExtent, SiftError> {
     unsafe {
-        let mut cg = CtxGuard(ctx_open_exclusive_inner(rel)?);
+        let mut cg = CtxGuard(ctx_open_shared_inner(rel)?);
         let mut out = CSiftExtent {
             start: 0,
             nblocks: 0,
@@ -467,7 +479,7 @@ pub(crate) unsafe fn alloc_stream_into_inner(
                 "Write the stream in several parts.",
             ));
         }
-        let mut cg = CtxGuard(ctx_open_exclusive_inner(rel)?);
+        let mut cg = CtxGuard(ctx_open_shared_inner(rel)?);
         let mut idx = cur;
         let res = sift_rs_fsm_alloc_stream_locked(
             (&raw mut cg.0).cast(),

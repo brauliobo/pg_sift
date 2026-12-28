@@ -8,8 +8,8 @@ use crate::manifest::core_io::{
     sift_page_sum_ok, sift_rs_bulk_run_fresh, sift_rs_bulk_run_sort_extents,
 };
 use crate::manifest::fsm::rt::{
-    CtxGuard, alloc_inner, alloc_reused_locked_inner, ctx_exclusive_inner,
-    ctx_open_exclusive_inner, high_water_check_inner, set_high_water_inner, sift_fsm_high_water,
+    CtxGuard, alloc_inner, alloc_reused_locked_inner, ctx_exclusive_inner, ctx_open_shared_inner,
+    high_water_check_inner, set_high_water_inner, sift_fsm_high_water,
 };
 use crate::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::manifest::pg_io::{
@@ -259,7 +259,7 @@ fn alloc_bulk_extent_inner(
             return Ok(true);
         }
         sift_f2r_pg_ext_prepare_try(rel)?;
-        let mut cg = CtxGuard(ctx_open_exclusive_inner(rel)?);
+        let mut cg = CtxGuard(ctx_open_shared_inner(rel)?);
         let mut reused = CSiftExtent::default();
         if !empty_only
             && !run_out.is_null()

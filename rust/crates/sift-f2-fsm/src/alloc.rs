@@ -494,14 +494,16 @@ fn peek_all_lowest_via<H: Host>(
     Ok(starts)
 }
 
-/// Reads Block 1 + head list pages via `Host` to choose the best free class (`lowest_class`).
+/// Decodes an already-locked Block 1 page and reads head list pages via `Host`
+/// to choose the best free class (`lowest_class`). Caller holds Block 1 locked.
 pub fn read_lowest_class_via<H: Host>(
     host: &H,
     rel: RelHandle,
+    root_buf: &[u8; BLCKSZ],
     cls: usize,
     best_fit: bool,
 ) -> Result<BestClassInfo, SiftError> {
-    let root = read_root_via(host, rel)?;
+    let root = FsmRootPage::decode(root_buf)?;
     let starts = peek_all_lowest_via(host, rel, &root, cls)?;
     let id = choose_lowest_class(cls, best_fit, &starts) as i32;
     let queued = root.meta.quarantine_head != INVALID_BLK;
@@ -519,16 +521,18 @@ pub fn read_lowest_class_via<H: Host>(
     })
 }
 
-/// Reads Block 1 + head list pages via `Host` to choose a reuse class (`reuse_class`).
+/// Decodes an already-locked Block 1 page and reads head list pages via `Host`
+/// to choose a reuse class (`reuse_class`). Caller holds Block 1 locked.
 pub fn read_reuse_class_via<H: Host>(
     host: &H,
     rel: RelHandle,
+    root_buf: &[u8; BLCKSZ],
     nblocks: u64,
     minimum: u32,
     cls: usize,
     best_fit: bool,
 ) -> Result<Option<(i32, i32)>, SiftError> {
-    let root = read_root_via(host, rel)?;
+    let root = FsmRootPage::decode(root_buf)?;
     let starts = peek_all_lowest_via(host, rel, &root, 0)?;
     let res = choose_reuse_class(
         nblocks,
@@ -541,16 +545,18 @@ pub fn read_reuse_class_via<H: Host>(
     Ok(res.map(|(small, from)| (small as i32, from as i32)))
 }
 
-/// Reads Block 1 + head list pages via `Host` to choose a free run below `max_blk` (`find_below`).
+/// Decodes an already-locked Block 1 page and reads head list pages via `Host`
+/// to choose a free run below `max_blk` (`find_below`). Caller holds Block 1 locked.
 pub fn read_find_below_via<H: Host>(
     host: &H,
     rel: RelHandle,
+    root_buf: &[u8; BLCKSZ],
     npages: u64,
     max_blk: u32,
     one_run: bool,
     last: bool,
 ) -> Result<Option<(u32, i32)>, SiftError> {
-    let root = read_root_via(host, rel)?;
+    let root = FsmRootPage::decode(root_buf)?;
     let starts = peek_all_lowest_via(host, rel, &root, 0)?;
     Ok(choose_below_extent(npages, max_blk, one_run, last, &starts).map(|(t, f)| (t, f as i32)))
 }
@@ -569,14 +575,16 @@ pub fn read_meta_flags_via<H: Host>(
     Ok((has_spare, below_res, below_grow, has_queued))
 }
 
-/// Reads Block 1 + structural queue tail via `Host` (`struct_release_room` in `struct_queue.c`).
+/// Decodes an already-locked Block 1 page and reads the structural queue tail via `Host`
+/// (`struct_release_room` in `struct_queue.c`). Caller holds Block 1 locked.
 pub fn read_struct_release_room_via<H: Host>(
     host: &H,
     rel: RelHandle,
+    root_buf: &[u8; BLCKSZ],
     n: usize,
     check_pressure: bool,
 ) -> Result<bool, SiftError> {
-    let root = read_root_via(host, rel)?;
+    let root = FsmRootPage::decode(root_buf)?;
     if check_pressure
         && root.struct_queue.blocks.saturating_add(n as u64) > u64::from(SIFT_FSM_POOL_SPAN)
     {
@@ -592,13 +600,15 @@ pub fn read_struct_release_room_via<H: Host>(
     Ok(lp.entries.len() + n <= SIFT_FSM_PAGE_CAP)
 }
 
-/// Reads Block 1 + quarantine head via `Host` (`sift_fsm_release_room` in `reclaim.c`).
+/// Decodes an already-locked Block 1 page and reads the quarantine head via `Host`
+/// (`sift_fsm_release_room` in `reclaim.c`). Caller holds Block 1 locked.
 pub fn read_queue_release_room_via<H: Host>(
     host: &H,
     rel: RelHandle,
+    root_buf: &[u8; BLCKSZ],
     n: usize,
 ) -> Result<bool, SiftError> {
-    let root = read_root_via(host, rel)?;
+    let root = FsmRootPage::decode(root_buf)?;
     let head = root.meta.quarantine_head;
     if head == INVALID_BLK {
         if root.meta.quarantine_tail != INVALID_BLK {
