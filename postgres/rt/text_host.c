@@ -257,7 +257,7 @@ BM25_RUNTIME_LEAF(sift_host_context_delete, (MemoryContext cx, SiftErrBuf *err))
 BM25_RUNTIME_LEAF(sift_host_chunk_context, (void *ptr, MemoryContext *out, SiftErrBuf *err)) {
 	*out = GetMemoryChunkContext(ptr);
 } BM25_RUNTIME_END
-#ifdef SIFT_TESTING
+#if defined(SIFT_TESTING) || defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 BM25_RUNTIME_LEAF(sift_host_context_allocated, (MemoryContext cx, Size *out, SiftErrBuf *err)) {
 #if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
 	*out = MemoryContextMemAllocated(cx, true);
