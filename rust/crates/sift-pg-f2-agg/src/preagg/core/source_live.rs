@@ -216,10 +216,9 @@ unsafe fn packed_granule_current(
         if rr.link.src_ndead == 0 || (rr.link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0 {
             return dead == 0;
         }
-        let dg = gran_baseline_inner(stored, record, o, err).unwrap_or(ptr::null());
-        if has_err(err) {
+        let Some(dg) = gran_baseline_inner(stored, record, o, err) else {
             return false;
-        }
+        };
         if dg.is_null() {
             return dead == 0;
         }
