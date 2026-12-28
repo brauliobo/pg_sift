@@ -18,10 +18,12 @@ pub unsafe fn cc_cd_create_try(
         let t = &*tv.cast::<CSiftPartTailView>();
         let a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&t.col_delta).cast());
         let raw = Box::into_raw(Box::new(ColDeltaLogRs {
+            cx,
             watch: FromZeros::new_zeroed(),
             n: 0,
-            ix_rs: ptr::null_mut(),
-            headers: Vec::new(),
+            room: 0,
+            ix: PgRowIndex::empty(),
+            headers: ptr::null_mut(),
             err: None,
         }));
         let mut dr = CSiftColDeltaDiskReader {

@@ -2,6 +2,8 @@ use crate::common::SyncCacheKind;
 use crate::host::sift_part_appends;
 use sift_pg_base::zero::FromZeros;
 mod gcache;
+mod row_index;
+use self::row_index::{PgRowIndex, cx_resize_array};
 use crate::cd::api_io::CSiftColDeltaDiskReader;
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
 use crate::cd::watch::{
@@ -23,10 +25,9 @@ use crate::f2::gcache::{
     sift_rs_gc_invalidate_all,
 };
 use crate::f2::pend_probe::{
-    sift_rs_f2_rowix_free, sift_rs_f2_rowix_new, sift_rs_f2_rowix_newest, sift_rs_f2_rowix_prev,
-    sift_rs_f2_rowix_push, sift_rs_pend_probe_free, sift_rs_pend_probe_load,
-    sift_rs_pend_probe_new, sift_rs_pend_probe_page, sift_rs_pend_probe_seal,
-    sift_rs_pend_probe_start, sift_rs_pend_probe_step,
+    sift_rs_pend_probe_free, sift_rs_pend_probe_load, sift_rs_pend_probe_new,
+    sift_rs_pend_probe_page, sift_rs_pend_probe_seal, sift_rs_pend_probe_start,
+    sift_rs_pend_probe_step,
 };
 use crate::host::{
     locate_checked_packed_res, part_tail_read_captured_inner, part_tail_read_inner,
@@ -152,31 +153,17 @@ impl Drop for PendingProbe {
 struct PendDelLogRs {
     probe: Option<Box<PendingProbe>>,
     n: c_int,
-    ix_rs: *mut c_void,
-    deletes: Vec<CPendDelRec>,
-}
-impl Drop for PendDelLogRs {
-    fn drop(&mut self) {
-        if !self.ix_rs.is_null() {
-            unsafe { sift_rs_f2_rowix_free(self.ix_rs) };
-            self.ix_rs = ptr::null_mut();
-        }
-    }
+    ix: PgRowIndex,
+    deletes: *mut CPendDelRec,
 }
 struct ColDeltaLogRs {
+    cx: *mut HostMemCtx,
     watch: CSiftColDeltaWatch,
     n: c_int,
-    ix_rs: *mut c_void,
-    headers: Vec<CSiftColDeltaEntryHdr>,
+    room: c_int,
+    ix: PgRowIndex,
+    headers: *mut CSiftColDeltaEntryHdr,
     err: Option<SiftError>,
-}
-impl Drop for ColDeltaLogRs {
-    fn drop(&mut self) {
-        if !self.ix_rs.is_null() {
-            unsafe { sift_rs_f2_rowix_free(self.ix_rs) };
-            self.ix_rs = ptr::null_mut();
-        }
-    }
 }
 unsafe extern "C" fn drop_pd_log_cb(arg: *mut c_void) {
     if !arg.is_null() {
@@ -248,7 +235,7 @@ pub unsafe fn sift_pend_del_log_newest(l: *const c_void, tid: u64) -> c_int {
             sift_rs_pend_probe_start(p.rs.cast(), tid);
             return pd_next_impl(p);
         }
-        sift_rs_f2_rowix_newest(log.ix_rs, tid & SIFT_PD_TID_MASK)
+        log.ix.newest_pd(log.deletes, tid & SIFT_PD_TID_MASK)
     }
 }
 pub unsafe fn sift_pend_del_log_prev(l: *const c_void, i: c_int) -> c_int {
@@ -257,7 +244,7 @@ pub unsafe fn sift_pend_del_log_prev(l: *const c_void, i: c_int) -> c_int {
         if let Some(p) = log.probe.as_mut() {
             return pd_next_impl(p);
         }
-        sift_rs_f2_rowix_prev(log.ix_rs, i)
+        log.ix.prev_pd(log.deletes, i)
     }
 }
 pub unsafe fn sift_pend_del_log_count(l: *const c_void) -> c_int {
@@ -273,7 +260,7 @@ pub unsafe fn sift_pend_del_log_rec(l: *const c_void, i: c_int) -> *const CPendD
         if let Some(p) = log.probe.as_ref() {
             return p.pair.as_ptr().add(i as usize);
         }
-        log.deletes.as_ptr().add(i as usize)
+        log.deletes.add(i as usize)
     }
 }
 pub unsafe fn sift_col_delta_log_newest(l: *const c_void, tid: u64) -> c_int {
@@ -282,20 +269,20 @@ pub unsafe fn sift_col_delta_log_newest(l: *const c_void, tid: u64) -> c_int {
         if log.n == 0 {
             -1
         } else {
-            sift_rs_f2_rowix_newest(log.ix_rs, tid)
+            log.ix.newest_cd(log.headers, tid & SIFT_PD_TID_MASK)
         }
     }
 }
 pub unsafe fn sift_col_delta_log_prev(l: *const c_void, i: c_int) -> c_int {
     unsafe {
         let log = &*l.cast::<ColDeltaLogRs>();
-        sift_rs_f2_rowix_prev(log.ix_rs, i)
+        log.ix.prev_cd(log.headers, i)
     }
 }
 pub unsafe fn sift_col_delta_log_hdr(l: *const c_void, i: c_int) -> *const CSiftColDeltaEntryHdr {
     unsafe {
         let log = &*l.cast::<ColDeltaLogRs>();
-        log.headers.as_ptr().add(i as usize)
+        log.headers.add(i as usize)
     }
 }
 /* ---- Chain Cache host hooks ---- */
@@ -583,8 +570,8 @@ pub unsafe fn cc_pd_load_try(
             let mut log = Box::new(PendDelLogRs {
                 probe: None,
                 n: 0,
-                ix_rs: ptr::null_mut(),
-                deletes: Vec::new(),
+                ix: PgRowIndex::empty(),
+                deletes: ptr::null_mut(),
             });
             let mut stamp = crate::f2::chain_cache::CPageStamp::default();
             let stable;
@@ -654,6 +641,15 @@ pub unsafe fn cc_pd_load_try(
                 stable = true;
             } else {
                 let mut is_stable = false;
+                struct McxtGuard(*mut HostMemCtx);
+                impl Drop for McxtGuard {
+                    fn drop(&mut self) {
+                        unsafe {
+                            let _ = sift_r3_mcxt_switch(self.0);
+                        }
+                    }
+                }
+                let _mcxt_guard = McxtGuard(sift_r3_mcxt_switch(cx));
                 for tr in 1..=4 {
                     crate::leaf::check_interrupts()?;
                     let mut n: c_int = 0;
@@ -692,22 +688,22 @@ pub unsafe fn cc_pd_load_try(
                         == n as u64;
                     if is_stable || tr == 4 {
                         log.n = n;
-                        if n > 0 && !recs.is_null() {
-                            log.deletes = core::slice::from_raw_parts(recs, n as usize).to_vec();
-                        }
-                        if !recs.is_null() {
-                            crate::host::pg_free(recs.cast());
-                        }
+                        log.deletes = recs;
                         break;
                     }
                     if !recs.is_null() {
                         crate::host::pg_free(recs.cast());
                     }
                 }
-                log.ix_rs = sift_rs_f2_rowix_new();
-                for (i, rec) in log.deletes.iter().enumerate() {
-                    let sk = (rec.tid & SIFT_PD_TID_SUCC) != 0;
-                    sift_rs_f2_rowix_push(log.ix_rs, rec.tid & SIFT_PD_TID_MASK, i as i32, sk);
+                let count = log.n.max(0) as usize;
+                log.ix.reserve_pd(cx, count)?;
+                for i in 0..count {
+                    let rec = *log.deletes.add(i);
+                    if (rec.tid & SIFT_PD_TID_SUCC) != 0 {
+                        log.ix.set_skipped(i as i32);
+                    } else {
+                        log.ix.add(rec.tid & SIFT_PD_TID_MASK, i as i32);
+                    }
                 }
                 stable = is_stable;
             }
@@ -780,15 +776,28 @@ unsafe extern "C" fn cc_cd_idx_pg_cb(
         let mut rec_ptr = ptr::null();
         let mut h: CSiftColDeltaEntryHdr = FromZeros::new_zeroed();
         sift_col_delta_recs_init_hdrs(&mut recs, start, end);
-        if l.ix_rs.is_null() {
-            l.ix_rs = sift_rs_f2_rowix_new();
-        }
         while sift_col_delta_recs_next(&mut recs, &mut rec_ptr, ptr::from_mut(&mut h).cast()) {
+            if l.n == l.room {
+                let next_room = (l.room.max(0) as usize).saturating_mul(2).max(16);
+                let n_cur = l.n.max(0) as usize;
+                match cx_resize_array(l.cx, l.headers, n_cur, next_room) {
+                    Ok(p) => l.headers = p,
+                    Err(e) => {
+                        l.err = Some(e);
+                        return false;
+                    }
+                }
+                if let Err(e) = l.ix.reserve_cd(l.cx, l.headers, n_cur, next_room) {
+                    l.err = Some(e);
+                    return false;
+                }
+                l.room = next_room as i32;
+            }
             let tid = h.tid() & SIFT_PD_TID_MASK;
             let idx = l.n;
-            l.headers.push(h);
+            *l.headers.add(idx as usize) = h;
             l.n += 1;
-            sift_rs_f2_rowix_push(l.ix_rs, tid, idx, false);
+            l.ix.add(tid, idx);
         }
         CHAIN_CACHE_PAGES.fetch_add(1, Ordering::Relaxed);
         let mut eb = SiftErrBuf::default();

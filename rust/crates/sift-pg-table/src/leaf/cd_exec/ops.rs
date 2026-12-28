@@ -125,7 +125,7 @@ pub unsafe fn cds_map_key_now_try(
     }
 }
 #[derive(Debug)]
-pub struct CdsLoadMapTryArgs<'a0, 'a1, 'a2, 'a3> {
+pub struct CdsLoadMapTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub rel: *mut sift_abi::HostRel,
     pub cx: *mut sift_abi::HostMemCtx,
     pub vis: *mut c_void,
@@ -135,7 +135,7 @@ pub struct CdsLoadMapTryArgs<'a0, 'a1, 'a2, 'a3> {
     pub pg: u64,
     pub ng: u32,
     pub g: u32,
-    pub whole: bool,
+    pub whole: &'a4 mut bool,
     pub point: bool,
     pub bloom: u64,
     pub mo: &'a0 mut *mut c_void,
@@ -161,7 +161,7 @@ pub unsafe fn cds_load_map_try(
         mb,
         set,
         fc,
-    }: CdsLoadMapTryArgs<'_, '_, '_, '_>,
+    }: CdsLoadMapTryArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut loaded = ptr::null_mut();
@@ -173,7 +173,7 @@ pub unsafe fn cds_load_map_try(
             ver,
             pg,
             ng,
-            g: if whole { u32::MAX } else { g },
+            g: if *whole { u32::MAX } else { g },
             sc: if point { g } else { u32::MAX },
             v: vis,
             ab: bloom,
@@ -183,9 +183,25 @@ pub unsafe fn cds_load_map_try(
         if hit {
             *fc = true;
         } else {
+            if *whole && ng > 1 {
+                let a: CSiftColDeltaAnchor = if !tv.is_null() {
+                    core::ptr::read(
+                        ptr::from_ref(&(*tv.cast::<CSiftPartTailView>()).col_delta).cast(),
+                    )
+                } else {
+                    let raw = sift_manifest_read_col_delta(rel, e.cast());
+                    core::ptr::read(ptr::from_ref(&raw).cast())
+                };
+                if (a.flags & SIFT_CDLA_INDEXED_DIR) != 0
+                    && usize::from(a.npages) * ((sift_abi::pg::BLCKSZ / 3) * 32)
+                        > crate::host::sift_cache_limit_bytes() / 4
+                {
+                    *whole = false;
+                }
+            }
             let pr = CSiftColDeltaPrune {
                 part_gen: pg,
-                by_granule: !whole,
+                by_granule: !*whole,
                 granule_lo: g,
                 granule_hi: g,
                 attnum_bloom: bloom,

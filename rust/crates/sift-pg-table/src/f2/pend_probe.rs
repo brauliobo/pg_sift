@@ -2,8 +2,8 @@ use crate::common::cstr_str;
 use core::ffi::{c_char, c_int, c_void};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_am::cache_util_engine::{
-    F2OrphanBatch, F2RowIndex, classify_alter_index_opt, granule_holds_all_tids,
-    mark_dense_vblock_seen, vm_clear_ranges_page_batches, vm_clear_ranges_stripe_mask,
+    F2OrphanBatch, classify_alter_index_opt, granule_holds_all_tids, mark_dense_vblock_seen,
+    vm_clear_ranges_page_batches, vm_clear_ranges_stripe_mask,
 };
 use sift_table_am::vm_plan::{SIFT_TBL_OFFMASK_WORDS, SIFT_VM_WORDS_PER_PAGE};
 use sift_table_f2::pending_probe::{PageFault, PendDelRec, PendingProbe, Step};
@@ -77,37 +77,6 @@ pub unsafe fn sift_rs_pend_probe_load(
 ) {
     let (probe, recs) = unsafe { (&mut *probe, opt_slice(recs, held)) };
     probe.load(recs);
-}
-pub fn sift_rs_f2_rowix_new() -> *mut c_void {
-    Box::into_raw(Box::new(F2RowIndex::default())).cast::<c_void>()
-}
-pub unsafe fn sift_rs_f2_rowix_free(ix: *mut c_void) {
-    if !ix.is_null() {
-        let _ = unsafe { Box::from_raw(ix.cast::<F2RowIndex>()) };
-    }
-}
-pub unsafe fn sift_rs_f2_rowix_push(ix: *mut c_void, key: u64, idx: c_int, skip: bool) {
-    if ix.is_null() {
-        return;
-    }
-    let r = unsafe { &mut *ix.cast::<F2RowIndex>() };
-    if skip {
-        r.push_skipped(idx);
-    } else {
-        r.push(key, idx);
-    }
-}
-pub unsafe fn sift_rs_f2_rowix_newest(ix: *const c_void, key: u64) -> c_int {
-    if ix.is_null() {
-        return -1;
-    }
-    unsafe { &*ix.cast::<F2RowIndex>() }.newest(key)
-}
-pub unsafe fn sift_rs_f2_rowix_prev(ix: *const c_void, idx: c_int) -> c_int {
-    if ix.is_null() {
-        return -1;
-    }
-    unsafe { &*ix.cast::<F2RowIndex>() }.prev(idx)
 }
 pub unsafe fn sift_rs_f2_dense_vblock_mark(
     tid_min: u64,

@@ -330,6 +330,32 @@ pub unsafe fn sift_rs_col_delta_log_fits(
                 }
             }
         };
+        if !fits {
+            let has_any = CC.with(|c| {
+                let st = c.borrow();
+                !st.is_empty() || st.uncached_cd.is_some()
+            });
+            if has_any {
+                let info = read_cc_rel_info(rel, entry);
+                let key = ChainKey {
+                    part_id: info.part_id,
+                    loc: info.loc,
+                    head: CHAIN_INVALID_BLOCK,
+                };
+                let (d1, d2) = CC.with(|c| {
+                    let mut st = c.borrow_mut();
+                    let d1 = st.remove_slot(&key);
+                    let d2 = if st.uncached_cd.as_ref().is_some_and(|u| u.key == key) {
+                        st.take_uncached(true)
+                    } else {
+                        None
+                    };
+                    (d1, d2)
+                });
+                delete_slot_cx(d1);
+                delete_slot_cx(d2);
+            }
+        }
         *fits_out = fits;
         Ok(())
     }
