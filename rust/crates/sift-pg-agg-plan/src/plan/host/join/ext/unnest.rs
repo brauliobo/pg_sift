@@ -178,22 +178,10 @@ pub fn pg_derived_col(
     b: *mut c_void,
     value0: *mut c_void,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_bool_ptr(
-        sift_agg_pg_derived_col as *mut c_void,
-        a,
-        b,
-        0,
-        value0,
-    )?)
+    Ok(u64::from(cols_api::pg_derived_col_rs(a, b, false, value0)?))
 }
 pub fn read_of(a: *mut c_void, b: *mut c_void, value0: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_bool_ptr(
-        sift_agg_read_of as *mut c_void,
-        a,
-        b,
-        0,
-        value0,
-    )?)
+    Ok(u64::from(cols_api::read_of_rs(a, b, false, value0)?))
 }
 pub fn plan_read_column(
     a: *mut c_void,
@@ -201,31 +189,26 @@ pub fn plan_read_column(
     value0: u64,
     value1: *mut c_void,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_bool_ptr(
-        sift_agg_plan_read_column as *mut c_void,
+    Ok(u64::from(cols_api::plan_read_column_rs(
         a,
         b,
-        value0,
+        value0 != 0,
         value1,
-    )?)
+    )?))
 }
 pub fn plan_doc_column(
     a: *mut c_void,
     b: *mut c_void,
     value0: *mut c_void,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_ptr(
-        sift_agg_plan_doc_column as *mut c_void,
+    Ok(u64::from(cols_api::plan_doc_column_rs(
         a,
-        b,
+        crate::plan::join::pg::u64_p(b),
         value0,
-    )?)
+    )?))
 }
 pub fn plan_unnest_keys(a: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        sift_agg_plan_unnest_keys as *mut c_void,
-        a,
-    )?)
+    Ok(u64::from(crate::plan::cte::cols::plan_unnest_keys_rs(a)?))
 }
 pub fn plan_json_vars(a: *mut c_void, b: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(invoke::ptr_ptr_ptr_bool(

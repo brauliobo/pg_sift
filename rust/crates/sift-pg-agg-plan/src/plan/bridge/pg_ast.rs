@@ -94,9 +94,11 @@ pub fn check_stack_and_int() -> Result<(), SiftError> {
     crate::plan::host::pg::ast_check_stack()?;
     Ok(())
 }
+#[inline]
 pub fn list_len(list: PgPtr) -> usize {
     client::list_length(list.raw.cast()) as usize
 }
+#[inline]
 pub fn list_nth(list: PgPtr, idx: usize) -> PgPtr {
     from_ptr(
         unsafe { sift_pg_sys::pg_list_nth_ptr(list.raw.cast(), idx) }.expect("valid list index"),
@@ -108,6 +110,7 @@ pub fn list_nth_int(list: PgPtr, idx: usize) -> i32 {
 pub fn list_nth_oid(list: PgPtr, idx: usize) -> u32 {
     client::list_oid(list.raw.cast(), idx as i64) as u32
 }
+#[inline]
 pub fn node_kind(node: PgPtr) -> u8 {
     let k = client::node_tags(node.raw.cast(), false).1;
     if k <= 23 { k } else { 24 }
@@ -180,6 +183,7 @@ pub fn query_ptrs(q: PgPtr) -> SiftPgQueryPtrs {
         having: read::query_having_qual(p).cast(),
     }
 }
+#[inline]
 pub fn join_fields(node: PgPtr) -> SiftPgJoinInfo {
     let mut out = SiftPgJoinInfo::default();
     if node.is_null() {
@@ -213,6 +217,7 @@ pub fn join_fields(node: PgPtr) -> SiftPgJoinInfo {
     }
     out
 }
+#[inline]
 pub fn rte_fields(rte: PgPtr) -> SiftPgRteInfo {
     if rte.is_null() {
         return SiftPgRteInfo::default();
@@ -244,6 +249,7 @@ pub fn rte_fields(rte: PgPtr) -> SiftPgRteInfo {
         ctename: read::rte_ctename(p).cast(),
     }
 }
+#[inline]
 pub fn cte_fields(cte: PgPtr) -> SiftPgCteInfo {
     if cte.is_null() {
         return SiftPgCteInfo::default();

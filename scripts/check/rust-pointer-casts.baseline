@@ -155,7 +155,7 @@ rust/crates/sift-pg-agg-plan/src/plan/qual/jsonb/eval.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/qual/jsonb/mod.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/flat.rs	13
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/offset_sums.rs	27
-rust/crates/sift-pg-agg-plan/src/plan/rewrites/partition.rs	55
+rust/crates/sift-pg-agg-plan/src/plan/rewrites/partition.rs	52
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/partition_sig.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/path_build.rs	18
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/pk_strip.rs	3

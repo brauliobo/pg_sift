@@ -760,7 +760,8 @@ fn shadow_rel_for_rs(
         expressions::copy_bytes(sh, rel, rel_sz)?;
         fd_set_ptr(sh, FD_REL_IDXLIST, ptr::null_mut::<c_void>())?;
         let mut il = 0u64;
-        for idx in p_list_vec(fd_ptr(rel, FD_REL_IDXLIST)) {
+        let idxs = read::relopt_indexlist(rel);
+        for &idx in crate::plan::host::client::ptr_list_slice(idxs.cast_const()) {
             if fd_get(idx as usize as *mut c_void, FD_IDXOPT_UNIQUE) != 0
                 && fd_get(idx as usize as *mut c_void, FD_IDXOPT_NKEYCOLS) == 1
                 && fd_get(idx as usize as *mut c_void, FD_IDXOPT_INDPRED) == 0
@@ -866,7 +867,20 @@ pub fn probe_once_stats_hook_rs(
         Action::Done => return Ok(false),
         Action::Proceed(mcxt) => mcxt,
     };
-    let rel = rel_for_rte_rs(root as usize as *mut c_void, rte);
+    let vrel = fd_get(vardata as usize as *mut c_void, FD_VSD_REL);
+    let rel = if vrel != 0 && root != 0 {
+        let rti = read::relopt_relid(vrel as usize as *mut c_void) as usize;
+        let rtes = fd_ptr(root as usize as *mut c_void, FD_PINFO_RTES).cast::<*mut c_void>();
+        // SAFETY: `root` is a live `PlannerInfo`.
+        let sz = unsafe { sift_pg_sys::pg_planner_rel_count(root as usize as *const _) } as usize;
+        if !rtes.is_null() && rti > 0 && rti < sz && unsafe { *rtes.add(rti) } == rte {
+            vrel
+        } else {
+            rel_for_rte_rs(root as usize as *mut c_void, rte)
+        }
+    } else {
+        rel_for_rte_rs(root as usize as *mut c_void, rte)
+    };
     if rel == 0 {
         return Ok(false);
     }
@@ -902,7 +916,7 @@ pub fn probe_once_stats_hook_rs(
     if is_first {
         return Ok(false);
     }
-    if fd_get(vardata as usize as *mut c_void, FD_VSD_REL) == rel {
+    if vrel == rel {
         let sh = shadow_rel_for_rs(
             relid,
             root,

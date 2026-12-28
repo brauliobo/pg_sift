@@ -5,7 +5,6 @@ pub mod tail;
 use super::u2p;
 use crate::hooks::sift_cache_used_in_xact;
 use crate::plan::cost::model::SiftRsPbCostParams;
-use crate::plan::host::client::fd_batch;
 use crate::plan::host::client::fd_ptr;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, list_length, node_tags, read};
 use crate::plan::host::fields::*;
@@ -254,6 +253,7 @@ pub struct PlannerInfo {
     pub array_size: i64,
     pub query_level: i64,
 }
+#[inline]
 pub fn planner_info(root: *mut sift_abi::HostPlannerInfo) -> PlannerInfo {
     let parse = fd_ptr(root.cast(), FD_PLANNERINFO_PARSE);
     let br = fd_ptr(root.cast(), FD_PLANNERINFO_ALL_BASERELS);
@@ -280,6 +280,7 @@ pub fn planner_info(root: *mut sift_abi::HostPlannerInfo) -> PlannerInfo {
         query_level: ql as i64,
     }
 }
+#[inline]
 pub fn planner_rt(root: *mut sift_abi::HostPlannerInfo, u0: u64) -> *mut c_void {
     let rtes = fd_ptr(root.cast(), FD_PLANNERINFO_SIMPLE_RTE_ARRAY);
     if !rtes.is_null() {
@@ -288,6 +289,7 @@ pub fn planner_rt(root: *mut sift_abi::HostPlannerInfo, u0: u64) -> *mut c_void 
         ptr::null_mut::<c_void>()
     }
 }
+#[inline]
 pub fn planner_rel(root: *mut sift_abi::HostPlannerInfo, i0: i64) -> *mut sift_abi::HostRelOptInfo {
     let rels = fd_ptr(root.cast(), FD_PLANNERINFO_SIMPLE_REL_ARRAY);
     if !rels.is_null() {
@@ -305,20 +307,21 @@ pub struct QueryInfo {
     pub flags: u64,
     pub limit_option: u64,
 }
+#[inline]
 pub fn query_info(p0: *mut c_void) -> QueryInfo {
-    let rt = fd_ptr(p0, FD_QUERY_RTABLE);
-    let lc = fd_ptr(p0, FD_QUERY_LIMITCOUNT);
-    let ct = fd_get(p0, FD_QUERY_COMMANDTYPE);
-    let ha = fd_get(p0, FD_QUERY_HASAGGS);
-    let hwf = fd_get(p0, FD_QUERY_HASWINDOWFUNCS);
-    let hts = fd_get(p0, FD_QUERY_HASTARGETSRFS);
-    let hdo = fd_get(p0, FD_QUERY_HASDISTINCTON);
-    let hsl = fd_get(p0, FD_QUERY_HASSUBLINKS);
-    let hrs = fd_get(p0, FD_QUERY_HASROWSECURITY);
-    let lop = fd_get(p0, FD_QUERY_LIMITOPTION);
+    let rt = read::query_rtable(p0);
+    let lc = read::query_limit_count(p0).cast();
+    let ct = read::query_command_type(p0);
+    let ha = read::query_has_aggs(p0);
+    let hwf = read::query_has_window_funcs(p0);
+    let hts = read::query_has_target_srfs(p0);
+    let hdo = read::query_has_distinct_on(p0);
+    let hsl = read::query_has_sub_links(p0);
+    let hrs = read::query_has_row_security(p0);
+    let lop = read::query_limit_option(p0);
     let fl = ha | (hwf << 1) | (hts << 2) | (hdo << 3) | (hsl << 4) | (hrs << 5);
     QueryInfo {
-        rtable: rt.cast(),
+        rtable: rt,
         limit_count: lc,
         command: ct,
         flags: fl,
@@ -336,24 +339,17 @@ pub struct QueryLists {
     pub jointree: *mut c_void,
     pub set_operations: *mut c_void,
 }
+#[inline]
 pub fn query_lists(p0: *mut c_void) -> QueryLists {
-    let tl = fd_ptr(p0, FD_QUERY_TARGETLIST);
-    let gc = fd_ptr(p0, FD_QUERY_GROUPCLAUSE);
-    let gs = fd_ptr(p0, FD_QUERY_GROUPINGSETS);
-    let dc = fd_ptr(p0, FD_QUERY_DISTINCTCLAUSE);
-    let hq = fd_ptr(p0, FD_QUERY_HAVINGQUAL);
-    let cl = fd_ptr(p0, FD_QUERY_CTELIST);
-    let jt = fd_ptr(p0, FD_QUERY_JOINTREE);
-    let so = fd_ptr(p0, FD_QUERY_SETOPERATIONS);
     QueryLists {
-        targets: tl.cast(),
-        groups: gc,
-        grouping_sets: gs.cast(),
-        distinct: dc,
-        having: hq,
-        ctes: cl,
-        jointree: jt,
-        set_operations: so,
+        targets: read::query_target_list(p0),
+        groups: read::query_group_clause(p0).cast(),
+        grouping_sets: read::query_grouping_sets(p0),
+        distinct: read::query_distinct_clause(p0).cast(),
+        having: read::query_having_qual(p0).cast(),
+        ctes: read::query_cte_list(p0).cast(),
+        jointree: read::query_jointree(p0),
+        set_operations: read::query_set_operations(p0).cast(),
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -377,6 +373,7 @@ pub struct RelInfo {
     pub startup_cost: f64,
     pub tuple_cost: f64,
 }
+#[inline]
 pub fn rel_info(p0: *mut c_void) -> RelInfo {
     let a = p0;
     let rt = read::relopt_reltarget(a);
@@ -409,6 +406,7 @@ pub struct RelLists {
     pub subroot: *mut c_void,
     pub cheapest_startup: *mut c_void,
 }
+#[inline]
 pub fn rel_lists(p0: *mut c_void) -> RelLists {
     let bri = fd_ptr(p0, FD_RELOPTINFO_BASERESTRICTINFO);
     let ji = fd_ptr(p0, FD_RELOPTINFO_JOININFO);
@@ -437,27 +435,28 @@ pub struct RteInfo {
     pub relid: u64,
     pub levelsup: u64,
 }
+#[inline]
 pub fn rte_info(p0: *mut c_void) -> RteInfo {
-    let ts = fd_ptr(p0, FD_RANGETBLENTRY_TABLESAMPLE);
-    let sq = fd_ptr(p0, FD_RANGETBLENTRY_SECURITYQUALS);
-    let sub = fd_ptr(p0, FD_RANGETBLENTRY_SUBQUERY);
-    let fns = fd_ptr(p0, FD_RANGETBLENTRY_FUNCTIONS);
-    let vl = fd_ptr(p0, FD_RANGETBLENTRY_VALUES_LISTS);
-    let cn = fd_ptr(p0, FD_RANGETBLENTRY_CTENAME);
-    let rk = fd_get(p0, FD_RANGETBLENTRY_RTEKIND);
-    let rkd = fd_get(p0, FD_RANGETBLENTRY_RELKIND);
-    let inh = fd_get(p0, FD_RANGETBLENTRY_INH);
-    let lat = fd_get(p0, FD_RANGETBLENTRY_LATERAL);
-    let sr = fd_get(p0, FD_RANGETBLENTRY_SELF_REFERENCE);
-    let fo = fd_get(p0, FD_RANGETBLENTRY_FUNCORDINALITY);
-    let rid = fd_get(p0, FD_RANGETBLENTRY_RELID);
-    let cl = fd_get(p0, FD_RANGETBLENTRY_CTELEVELSUP);
+    let ts = read::rte_tablesample(p0);
+    let sq = read::rte_security_quals(p0).cast();
+    let sub = read::rte_subquery(p0).cast();
+    let fns = read::rte_functions(p0).cast();
+    let vl = read::rte_values_lists(p0);
+    let cn = read::rte_ctename(p0);
+    let rk = read::rte_kind(p0);
+    let rkd = read::rte_relkind(p0);
+    let inh = read::rte_inh(p0);
+    let lat = read::rte_lateral(p0);
+    let sr = read::rte_self_reference(p0);
+    let fo = read::rte_funcordinality(p0);
+    let rid = read::rte_relid(p0);
+    let cl = read::rte_ctelevelsup(p0);
     RteInfo {
         sample: ts,
         security_quals: sq,
         subquery: sub,
         functions: fns,
-        values: vl.cast(),
+        values: vl,
         cte_name: cn,
         kind: rk,
         relkind: rkd & 0xFF,
@@ -478,6 +477,7 @@ pub struct IndexInfo {
     pub columns: i64,
     pub keys: i64,
 }
+#[inline]
 pub fn index_info(p0: *mut c_void) -> IndexInfo {
     let ip = fd_ptr(p0, FD_INDEXOPTINFO_INDPRED);
     let ir = fd_ptr(p0, FD_INDEXOPTINFO_INDRESTRICTINFO);
@@ -515,6 +515,7 @@ pub struct RestrictInfo {
     pub flags: u64,
     pub selectivity: f64,
 }
+#[inline]
 pub fn restrict_info(p0: *mut c_void) -> RestrictInfo {
     let cl = fd_ptr(p0, FD_RESTRICTINFO_CLAUSE);
     let oc = fd_ptr(p0, FD_RESTRICTINFO_ORCLAUSE);
@@ -543,27 +544,16 @@ pub struct VarInfo {
     pub attno: i64,
     pub typmod: i64,
 }
+#[inline]
 pub fn var_info(p0: *mut c_void) -> VarInfo {
-    let [vn, va, vl, vt, vc, vm] = fd_batch(
-        p0,
-        [
-            FD_VAR_VARNO,
-            FD_VAR_VARATTNO,
-            FD_VAR_VARLEVELSUP,
-            FD_VAR_VARTYPE,
-            FD_VAR_VARCOLLID,
-            FD_VAR_VARTYPMOD,
-        ],
-    );
-    let nr = fd_ptr(p0, FD_VAR_VARNULLINGRELS);
     VarInfo {
-        nulling_rels: nr,
-        varno: vn,
-        typid: vt,
-        levelsup: vl,
-        collation: vc,
-        attno: va as i64,
-        typmod: vm as i64,
+        nulling_rels: read::var_nulling(p0),
+        varno: read::var_no(p0),
+        typid: read::var_type(p0),
+        levelsup: read::var_levelsup(p0),
+        collation: read::var_collid(p0),
+        attno: read::var_attno(p0) as i64,
+        typmod: read::var_typmod(p0) as i64,
     }
 }
 #[derive(Clone, Copy, Debug, Default)]

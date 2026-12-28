@@ -199,13 +199,28 @@ struct CteReadVisitor<'a> {
 impl crate::plan::cte::tree_walk::WalkVisitor for CteReadVisitor<'_> {
     #[inline(always)]
     fn visit(&mut self, x: u64) -> Result<WalkCtrl, SiftError> {
+        let p = crate::plan::join::pg::p_u64(x);
         cte_read_visit(
-            crate::plan::join::pg::p_u64(x),
+            p,
+            read::node_tag(p) as i32,
             self.name,
             self.scope,
             self.read,
             self.all,
         )
+    }
+
+    #[inline(always)]
+    fn visit_tagged(&mut self, x: u64, ast: u8) -> Result<WalkCtrl, SiftError> {
+        let p = crate::plan::join::pg::p_u64(x);
+        let layout = sift_pg_sys::pg_layout();
+        let t = match ast {
+            6 => layout.t_var,
+            1 => layout.t_query,
+            23 => layout.t_rangetblentry,
+            _ => read::node_tag(p) as i32,
+        };
+        cte_read_visit(p, t, self.name, self.scope, self.read, self.all)
     }
 }
 
@@ -234,6 +249,7 @@ fn cte_read_query(
 
 fn cte_read_visit(
     n: *mut c_void,
+    t: i32,
     name: *mut c_void,
     scope: &QueryLevel<'_>,
     read: &mut *mut c_void,
@@ -243,7 +259,6 @@ fn cte_read_visit(
         return Ok(WalkCtrl::Stop);
     }
     let layout = sift_pg_sys::pg_layout();
-    let t = read::node_tag(n) as i32;
     if t == layout.t_var {
         let varno = read::var_no(n) as u32;
         let vatt = read::var_attno(n) as i16;
@@ -251,17 +266,18 @@ fn cte_read_visit(
         let Some(level) = scope.ancestor(lvl) else {
             return Ok(WalkCtrl::Skip);
         };
-        let rt = level.rtable;
-        if varno < 1 || (varno as i32) > list_len(rt) {
+        let rts = crate::plan::host::client::ptr_list_ptrs(level.rtable.cast());
+        if varno < 1 || (varno as usize) > rts.len() {
             return Ok(WalkCtrl::Skip);
         }
-        let rte = rt_fetch(varno, rt)?.cast::<c_void>();
+        let rte = rts[(varno - 1) as usize];
         let rk = read::rte_kind(rte) as i32;
         if rk == layout.rte_join {
             *all |= vatt <= 0 || lvl > 0;
             if !*all {
-                let jvars = read::rte_joinaliasvars(rte).cast::<c_void>();
-                let target = list_nth(jvars, i32::from(vatt) - 1)?;
+                let jvars = crate::plan::host::client::ptr_list_ptrs(read::rte_joinaliasvars(rte));
+                let idx = (i32::from(vatt) - 1) as usize;
+                let target = jvars.get(idx).copied().unwrap_or(ptr::null_mut());
                 crate::plan::cte::tree_walk::deep_walk_with(
                     crate::plan::join::pg::u64_p(target),
                     None,

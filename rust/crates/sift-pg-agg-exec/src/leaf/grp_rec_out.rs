@@ -44,18 +44,50 @@ pub unsafe fn group_key_datums_rs(
     unsafe {
         let mut cols = [CGroupKeyCol::default(); SIFT_AGG_MAX_KEYS];
         let nc = sift_rs_group_decode_keys(g.cast(), set.cast(), ht, s, want, cols.as_mut_ptr());
-        for col in &cols[..nc] {
-            let k = col.kidx as usize;
-            *isnull.add(k) = col.is_null;
-            *values.add(k) = if col.is_null {
-                0
-            } else if col.is_text {
-                text_datum(col.sptr.cast(), col.slen)?
-            } else {
-                int_datum(col.typid, col.ival)?
-            };
+        let needs_pg = cols[..nc]
+            .iter()
+            .any(|c| !c.is_null && (c.is_text || c.typid == NUMERICOID));
+        if needs_pg {
+            c_try(|| {
+                for col in &cols[..nc] {
+                    let k = col.kidx as usize;
+                    *isnull.add(k) = col.is_null;
+                    *values.add(k) = if col.is_null {
+                        0
+                    } else if col.is_text {
+                        crate::abi::pg_sys::cstring_to_text_with_len(
+                            col.sptr.cast_mut().cast(),
+                            col.slen as i32,
+                        )
+                        .addr() as u64
+                    } else if col.typid == NUMERICOID {
+                        crate::abi::pg_sys::int64_to_numeric(col.ival).addr() as u64
+                    } else {
+                        int_datum_fast(col.typid, col.ival)
+                    };
+                }
+            })?;
+        } else {
+            for col in &cols[..nc] {
+                let k = col.kidx as usize;
+                *isnull.add(k) = col.is_null;
+                *values.add(k) = if col.is_null {
+                    0
+                } else {
+                    int_datum_fast(col.typid, col.ival)
+                };
+            }
         }
         crate::leaf::resolve_genkeys_if_any((*g).gkeys, values, isnull, want)
+    }
+}
+#[inline(always)]
+fn int_datum_fast(typid: u32, x: i64) -> u64 {
+    match typid {
+        INT2OID => x as u16 as u64,
+        INT4OID | DATEOID => x as u32 as u64,
+        BOOLOID => u64::from(x != 0),
+        _ => x as u64,
     }
 }
 pub(super) unsafe fn text_datum(bytes: *const u8, len: u32) -> Result<u64, SiftError> {

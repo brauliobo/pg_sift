@@ -365,7 +365,7 @@ pub unsafe extern "C" fn sift_agg_rel_sources_alloc(
         Ok(sources)
     })
 }
-pub(super) fn rel_sources(
+pub(crate) fn rel_sources(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<(*mut CSiftAggRelSource, usize), SiftError> {
@@ -451,14 +451,19 @@ pub unsafe extern "C" fn sift_agg_source_close(rel: *mut c_void, is_table: bool,
         Ok(())
     })
 }
+pub(crate) fn plan_bind_impl(
+    p: *mut c_void,
+    s: *const CSiftAggRelSource,
+    rel: *mut c_void,
+) -> Result<bool, SiftError> {
+    native::json_bool(9, p, s.cast_mut().cast::<c_void>(), rel, 0, 0, 0)
+}
 pub unsafe extern "C" fn sift_agg_plan_bind(
     p: *mut c_void,
     s: *const CSiftAggRelSource,
     rel: *mut c_void,
 ) -> bool {
-    ile_pg_entry!(false, {
-        native::json_bool(9, p, s.cast_mut().cast::<c_void>(), rel, 0, 0, 0)
-    })
+    ile_pg_entry!(false, { plan_bind_impl(p, s, rel) })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_source_enter(

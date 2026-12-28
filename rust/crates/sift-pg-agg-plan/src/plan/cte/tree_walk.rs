@@ -55,7 +55,6 @@ struct DeepWalkState<V> {
     skip_const_list: bool,
     tags_ptr: *const [u8; 3],
     tags_len: usize,
-    invalid_tag: u8,
     layout: &'static sift_pg_sys::SiftPgLayout,
     rewrite_codes: &'static [u8; 1024],
     err: Option<SiftError>,
@@ -73,7 +72,7 @@ impl<V> DeepWalkState<V> {
         } else {
             0
         };
-        (raw, if ast == 0 { self.invalid_tag } else { ast })
+        (raw, ast)
     }
 
     #[inline(always)]
@@ -425,7 +424,7 @@ pub(crate) fn deep_walk_with<V: WalkVisitor>(
         31 => 21, // PlaceHolderVar
         _ => 0,
     };
-    let (_, tags, invalid_tag) = sift_pg_sys::pg_ap_tables();
+    let (_, tags, _) = sift_pg_sys::pg_ap_tables();
     let mut cx = DeepWalkState {
         v: visitor,
         target,
@@ -433,7 +432,6 @@ pub(crate) fn deep_walk_with<V: WalkVisitor>(
         skip_const_list,
         tags_ptr: tags.as_ptr(),
         tags_len: tags.len(),
-        invalid_tag,
         layout: sift_pg_sys::pg_layout(),
         rewrite_codes: sift_pg_sys::pg_rewrite_codes(),
         err: None,

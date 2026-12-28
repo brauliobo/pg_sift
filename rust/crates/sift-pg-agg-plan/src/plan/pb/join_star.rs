@@ -304,7 +304,7 @@ pub fn join_eclasses_raise_rs(
     a.execute()?;
     Ok(a.found != 0)
 }
-pub(super) fn join_dim_quals_raise_rs(
+pub(crate) fn join_dim_quals_raise_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rels: *mut sift_abi::PgBitmapset,
 ) -> Result<bool, SiftError> {

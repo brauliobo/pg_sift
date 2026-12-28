@@ -241,11 +241,13 @@ pub fn tupdesc_attr(td: *mut c_void, idx: u64) -> Result<[u64; 4], SiftError> {
 }
 
 pub fn planned_qual_may_raise(a: *mut c_void, b: u64) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
-        agg_planned_qual_may_raise as *mut c_void,
-        a,
-        b as usize as *mut c_void,
-    )?)
+    Ok(u64::from(
+        crate::ile::safety_pred::planned_expr_may_raise_after_impl(
+            a.cast(),
+            b as usize as *mut c_void,
+            ptr::null_mut(),
+        )?,
+    ))
 }
 pub fn planned_support_call_may_raise(
     a: *mut c_void,
@@ -254,52 +256,43 @@ pub fn planned_support_call_may_raise(
     value1: u64,
     value2: u64,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_u32_ptr_u32_u32(
-        agg_planned_support_call_may_raise as *mut c_void,
-        a,
-        b,
-        value0,
-        value1,
-        value2,
-    )?)
+    Ok(u64::from(
+        crate::ile::safety_pred::planned_support_call_may_raise_impl(
+            a.cast(),
+            b as u32,
+            value0,
+            value1 as u32,
+            value2 as u32,
+        )?,
+    ))
 }
 pub fn planned_expr_may_raise(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
-        agg_planned_expr_may_raise as *mut c_void,
-        a,
-        b,
-    )?)
+    Ok(u64::from(
+        crate::ile::safety_pred::planned_expr_may_raise_impl(a.cast(), b)?,
+    ))
 }
 pub fn planned_expr_may_raise_after(
     a: *mut c_void,
     b: *mut c_void,
     value0: *mut c_void,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_ptr(
-        agg_planned_expr_may_raise_after as *mut c_void,
-        a,
-        b,
-        value0,
-    )?)
+    Ok(u64::from(
+        crate::ile::safety_pred::planned_expr_may_raise_after_impl(a.cast(), b, value0)?,
+    ))
 }
 pub fn planned_virtual_expr_may_raise_after(
     a: *mut c_void,
     b: *mut c_void,
     value0: *mut c_void,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_ptr(
-        agg_planned_virtual_expr_may_raise_after as *mut c_void,
-        a,
-        b,
-        value0,
-    )?)
+    Ok(u64::from(
+        crate::ile::safety_pred::planned_virtual_expr_may_raise_after_impl(a.cast(), b, value0)?,
+    ))
 }
 pub fn planned_rinfos_may_raise(a: u64, b: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
-        agg_planned_rinfos_may_raise as *mut c_void,
-        a as usize as *mut c_void,
-        b,
-    )?)
+    Ok(u64::from(
+        crate::ile::safety::planned_rinfos_may_raise_impl(a as usize as *mut _, b.cast())?,
+    ))
 }
 pub fn root_rte_has_rls(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::root_rte_has_rls_impl(
@@ -788,11 +781,9 @@ pub fn plan_fact_ok(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
     )?))
 }
 pub fn partitioned_rel_ok(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
-        sift_agg_partitioned_rel_ok as *mut c_void,
-        a,
-        b,
-    )?)
+    Ok(u64::from(
+        crate::plan::rewrites::partition::partitioned_rel_ok_impl(a, b)?,
+    ))
 }
 pub fn plan_query_ok(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::pb::core::plan_query_ok_rs(

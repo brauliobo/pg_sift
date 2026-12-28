@@ -1,19 +1,13 @@
 use super::*;
 use crate::plan::join::pg::u64_p;
 pub fn quals_sel(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::f64_ptr_ptr_int(
-        sift_agg_quals_sel as *mut c_void,
-        a,
-        b,
-        0,
-    )?)
+    Ok(crate::plan::pb::cost_scan::quals_sel_rs(a.cast(), b.cast(), 0)?.to_bits())
 }
 pub fn reads_other_score(a: *mut c_void, b: u64) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_u32(
-        sift_agg_reads_other_score as *mut c_void,
-        a,
-        b,
-    )?)
+    Ok(u64::from(crate::plan::pb::gsets::reads_other_score_rs(
+        a.cast(),
+        b as u32,
+    )?))
 }
 pub fn quals_in_order(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
     Ok(u64_p(invoke::ptr_ptr_ptr(
@@ -31,11 +25,9 @@ pub fn guarded_qual(a: *mut c_void, b: *mut c_void, value0: *mut c_void) -> Resu
     )?))
 }
 pub fn exists_main_unique(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
-        sift_agg_exists_main_unique as *mut c_void,
-        a,
-        b,
-    )?)
+    Ok(u64::from(
+        crate::ile::exists_split::exists_main_unique_impl(a.cast(), b.cast())?,
+    ))
 }
 pub fn exists_in_stmt(
     a: *mut c_void,

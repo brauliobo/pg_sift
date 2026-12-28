@@ -57,6 +57,148 @@ pub(crate) struct PgJoinHost {
 }
 impl JoinHost for PgJoinHost {
     type Error = SiftError;
+    #[inline]
+    fn bms_read(&self, bms_ptr: u64) -> Result<sift_col_api::agg_join::host::RelSet, Self::Error> {
+        if bms_ptr == 0 {
+            return Ok(sift_col_api::agg_join::host::RelSet::empty());
+        }
+        // SAFETY: `bms_ptr` is a live PostgreSQL `Bitmapset` passed by the planner.
+        let words = unsafe { sift_pg_sys::pg_bitmap_words(bms_ptr as usize as *const _) };
+        Ok(sift_col_api::agg_join::host::RelSet::from_words(words))
+    }
+    #[inline]
+    fn list_len(&self, list_ptr: u64) -> Result<usize, Self::Error> {
+        if list_ptr == 0 {
+            return Ok(0);
+        }
+        // SAFETY: `list_ptr` is a live PostgreSQL `List`.
+        Ok(unsafe { sift_pg_sys::pg_list_len(list_ptr as usize as *const _) })
+    }
+    #[inline]
+    fn list_ptrs(&self, list_ptr: u64) -> Result<Vec<u64>, Self::Error> {
+        if list_ptr == 0 {
+            return Ok(Vec::new());
+        }
+        // SAFETY: `list_ptr` is a live PostgreSQL pointer `List`.
+        let slice = unsafe {
+            let len = sift_pg_sys::pg_list_len(list_ptr as usize as *const _);
+            if len == 0 {
+                &[]
+            } else {
+                let elems = sift_pg_sys::pg_list_elements(list_ptr as usize as *const _);
+                core::slice::from_raw_parts(elems.cast::<u64>(), len)
+            }
+        };
+        Ok(slice.to_vec())
+    }
+    #[inline]
+    fn list_oids(&self, list_ptr: u64) -> Result<Vec<u32>, Self::Error> {
+        if list_ptr == 0 {
+            return Ok(Vec::new());
+        }
+        // SAFETY: `list_ptr` is a live PostgreSQL OID/int `List`.
+        let len = unsafe { sift_pg_sys::pg_list_len(list_ptr as usize as *const _) };
+        let mut out = Vec::with_capacity(len);
+        for i in 0..len {
+            let v = unsafe {
+                sift_pg_sys::pg_list_nth_cell(list_ptr as usize as *const _, i)
+                    .map_or(0, |cell| sift_pg_sys::pg_cell_int(cell) as u32)
+            };
+            out.push(v);
+        }
+        Ok(out)
+    }
+    #[inline]
+    fn pg_equal(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
+        if a == b {
+            return Ok(true);
+        }
+        if a == 0 || b == 0 {
+            return Ok(false);
+        }
+        Ok(sift_pg_agg_plan::plan::host::join::equal(
+            a as usize as *mut c_void,
+            b as usize as *mut c_void,
+        )? != 0)
+    }
+    #[inline]
+    fn node_tag(&self, node: u64) -> Result<u32, Self::Error> {
+        if node == 0 {
+            return Ok(0);
+        }
+        Ok(sift_pg_agg_plan::plan::host::join::node_kind(node as usize as *mut c_void)?[0] as u32)
+    }
+    #[inline]
+    fn path_rels(&self, path: u64) -> Result<sift_col_api::agg_join::host::RelSet, Self::Error> {
+        if path == 0 {
+            return Ok(sift_col_api::agg_join::host::RelSet::empty());
+        }
+        // SAFETY: `path` is a live PostgreSQL `Path`.
+        let par = unsafe { sift_pg_sys::pg_path_parent(path as usize as *const _) };
+        if par.is_null() {
+            return Ok(sift_col_api::agg_join::host::RelSet::empty());
+        }
+        // SAFETY: `par` is a live PostgreSQL `RelOptInfo`.
+        let bms = unsafe {
+            if matches!(sift_pg_sys::pg_relopt_reloptkind(par), 2 | 3) {
+                sift_pg_sys::pg_relopt_top_parent_relids(par)
+            } else {
+                sift_pg_sys::pg_relopt_relids(par)
+            }
+        };
+        if bms.is_null() {
+            return Ok(sift_col_api::agg_join::host::RelSet::empty());
+        }
+        // SAFETY: `bms` is a live PostgreSQL `Bitmapset`.
+        let words = unsafe { sift_pg_sys::pg_bitmap_words(bms.cast()) };
+        Ok(sift_col_api::agg_join::host::RelSet::from_words(words))
+    }
+    #[inline]
+    fn path_whole_input(&self, path: u64) -> Result<u64, Self::Error> {
+        if path == 0 {
+            return Ok(0);
+        }
+        Ok(sift_pg_agg_plan::plan::host::join::subpath(path as usize as *mut c_void, 0)?[0])
+    }
+    #[inline]
+    fn path_info(&self, path: u64) -> Result<sift_col_api::agg_join::host::PathInfo, Self::Error> {
+        if path == 0 {
+            return Ok(sift_col_api::agg_join::host::PathInfo::default());
+        }
+        let p = path as usize as *const c_void;
+        let (code, sub, scan) =
+            sift_pg_agg_plan::plan::host::join::complex::jpg_path_tag_and_sub(p);
+        // SAFETY: `p` is a live PostgreSQL `Path`.
+        let (pi, par, ps, pa, pk) = unsafe {
+            (
+                sift_pg_agg_plan::plan::join::pg::u64_p(sift_pg_sys::pg_path_param(p.cast())),
+                sift_pg_sys::pg_path_parent(p.cast()),
+                sift_pg_sys::pg_path_safe(p.cast()),
+                sift_pg_sys::pg_path_aware(p.cast()),
+                sift_pg_sys::pg_path_keys(p.cast()),
+            )
+        };
+        let rok = if par.is_null() {
+            99
+        } else {
+            // SAFETY: `par` is a live PostgreSQL `RelOptInfo`.
+            unsafe { sift_pg_sys::pg_relopt_reloptkind(par) }
+        };
+        Ok(sift_col_api::agg_join::host::PathInfo {
+            tag: (code & 0xff) as u32,
+            is_scan: scan,
+            has_param_info: pi != 0,
+            is_upper_rel: !par.is_null() && (rok == 4 || rok == 5),
+            parallel_safe: ps,
+            parallel_aware: pa,
+            has_pathkeys: !pk.is_null(),
+            parent_baserel: rok == 0,
+            parent_other_member: rok == 2,
+            subpath_or_list: sub,
+            parent: sift_pg_agg_plan::plan::join::pg::u64_p(par),
+            param_info: pi,
+        })
+    }
     fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
         crate::shm::agg_join::pg::handle_pg(op, a, b, c)
     }

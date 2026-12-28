@@ -37,7 +37,7 @@ use crate::plan::join::push::sift_agg_join_push_paths;
 use crate::plan::node::misc::sift_agg_numeric_paths;
 use crate::plan::pb::exports::card::{
     sift_agg_aggs_row_cost, sift_agg_open_cost, sift_agg_quals_sel, sift_agg_reported_groups,
-    sift_agg_sets_groups, sift_agg_source_group_path,
+    sift_agg_source_group_path,
 };
 use crate::plan::pb::exports::{
     sift_agg_arm_plan_note, sift_agg_arm_priced_spill, sift_agg_arm_refused_rows,
@@ -51,7 +51,6 @@ use crate::plan::scope::plan_path::emit::{
     sift_agg_scope_detach_summary_paths, sift_agg_scope_out_has_summary_path,
     sift_agg_scope_reattach_summary_paths, sift_agg_scope_restore_skip_preagg,
 };
-use crate::plan::scope::route_plan::plan::sift_agg_scope_route_attach;
 use crate::plan::tail::order_paths::order_paths_impl;
 use crate::plan::tail::topk_hooks::{limit_of_impl, topk_paths_impl};
 use crate::plan::tail::topn_rows::add_rows_paths_impl;
@@ -174,20 +173,14 @@ pub fn add_join_path_impl(
             p.cast(),
             pg_rows.to_bits(),
         )?);
-        let sg_est = f64::from_bits(invoke::f64_ptr_ptr_f64_bool(
-            sift_agg_sets_groups as *mut c_void,
+        let sg_est =
+            crate::plan::pb::price::sets_groups_rs(p.cast(), group_exprs.cast(), input_rows, true)?;
+        let sg_raw = crate::plan::pb::price::sets_groups_rs(
             p.cast(),
-            group_exprs,
-            input_rows.to_bits(),
-            1,
-        )?);
-        let sg_raw = f64::from_bits(invoke::f64_ptr_ptr_f64_bool(
-            sift_agg_sets_groups as *mut c_void,
-            p.cast(),
-            group_exprs,
-            input_rows.to_bits(),
-            0,
-        )?);
+            group_exprs.cast(),
+            input_rows,
+            false,
+        )?;
         let (g_ok, groups, held) =
             join_path_group_counts(sift_vec::cte_plan::plan::JoinPathGroupCountsArgs {
                 nkeys: ap.spec.nkeys,
@@ -292,7 +285,7 @@ pub fn add_join_path_impl(
             custom_private: ptr::null_mut(),
             custom_paths: cpaths,
         })?;
-        let _ = invoke::void_ptr(sift_agg_scope_route_attach as *mut c_void, p.cast())?;
+        crate::plan::scope::route_plan::plan::route_attach_impl(p.cast())?;
         let mut agg_rows = input_rows;
         let (mut cp_st, mut cp_tot) = (0.0f64, 0.0f64);
         let _ = invoke::void_ptr_f64_ptr_ptr(

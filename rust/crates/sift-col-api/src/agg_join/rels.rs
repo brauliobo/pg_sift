@@ -225,15 +225,20 @@ pub fn rels_have_index<H: JoinHost>(h: &H, root: u64, relids_bms: u64) -> Result
     }
     ensure_root(h, root)?;
     let relids = h.bms_read(relids_bms)?;
-    let need_scan = PLAN_RELS.with(|c| !relids.is_subset(&c.borrow().decided));
-    if need_scan {
-        for id in relids.members() {
-            let already = PLAN_RELS.with(|c| c.borrow().decided.contains(id));
-            if !already {
-                let r = h.pg(AggJoinOp::RootRel as u32, root, 0, id as i32)?[0];
-                if is_decidable(h, r)? {
-                    decide_rel(h, root, r)?;
-                }
+    if let Some(owned) = PLAN_RELS.with(|c| {
+        let st = c.borrow();
+        relids
+            .is_subset(&st.decided)
+            .then(|| relids.overlaps(&st.owned))
+    }) {
+        return Ok(owned);
+    }
+    for id in relids.members() {
+        let already = PLAN_RELS.with(|c| c.borrow().decided.contains(id));
+        if !already {
+            let r = h.pg(AggJoinOp::RootRel as u32, root, 0, id as i32)?[0];
+            if is_decidable(h, r)? {
+                decide_rel(h, root, r)?;
             }
         }
     }

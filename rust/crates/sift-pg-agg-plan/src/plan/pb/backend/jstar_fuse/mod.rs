@@ -11,7 +11,7 @@ use crate::hooks::{
     sift_agg_rels_have_index, sift_store_ops_for_oid, zone_is_utc,
 };
 use crate::ile::call_raises;
-use crate::ile::call_raises_ops::{agg_btree_pair_user_proc, agg_type_user_compared};
+use crate::ile::call_raises_ops::{btree_pair_user_proc_impl, type_user_compared_impl};
 use crate::ile::host_spec;
 use crate::ile::safety::{agg_planned_rinfos_may_raise, agg_rinfos_may_raise};
 use crate::ile::safety_pred;
@@ -474,9 +474,11 @@ impl Equivalences {
         let a = self;
         let [rt, rl] = [a.root, a.relation.cast()];
         let ecs = field_pointer(rt, FD_PLANNERINFO_EQ_CLASSES);
-        let (mut cl, mut rz) = (ptr::null_mut(), false);
-        for i in 0..list_length(ecs.cast()) as i64 {
-            let ec = list_node(ecs.cast(), i).cast();
+        let mut exprs: sift_host::StackVec<*mut c_void, 32> = sift_host::StackVec::new();
+        let mut rz = false;
+        let rl_bms = crate::plan::host::client::bitmap(rl.cast());
+        for &ec_u in crate::plan::host::client::ptr_list_slice(ecs.cast()) {
+            let ec = ec_u as usize as *mut c_void;
             let srcs = fd_ptr(ec, FD_EQUIVALENCECLASS_EC_SOURCES);
             let hc = fd_get(ec, FD_EQUIVALENCECLASS_EC_HAS_CONST);
             let opfs = fd_ptr(ec, FD_EQUIVALENCECLASS_EC_OPFAMILIES);
@@ -485,67 +487,85 @@ impl Equivalences {
             } else {
                 ptr::null_mut()
             };
-            let nm = list_length(ms.cast()) as i64;
+            let ms_slice = crate::plan::host::client::ptr_list_slice(ms.cast());
             let mut inn = 0i32;
-            for j in 0..nm {
-                let em = list_node(ms.cast(), j).cast();
+            for &em_u in ms_slice {
+                let em = em_u as usize as *mut c_void;
                 let er = fd_ptr(em, FD_EQUIVALENCEMEMBER_EM_RELIDS);
                 let ex = fd_ptr(em, FD_EQUIVALENCEMEMBER_EM_EXPR);
-                if !er.is_null()
-                    && crate::plan::host::client::bitmap(er.cast())
-                        .subset(crate::plan::host::client::bitmap(rl.cast()))
-                {
-                    cl = pg::append(cl, ex)?;
+                if !er.is_null() && crate::plan::host::client::bitmap(er.cast()).subset(rl_bms) {
+                    if !ex.is_null() {
+                        exprs.push(ex);
+                    }
                     inn += 1;
                 }
             }
-            for j in 0..list_length(srcs.cast()) as i64 {
-                let ri = list_node(srcs.cast(), j).cast();
+            for &ri_u in crate::plan::host::client::ptr_list_slice(srcs.cast()) {
+                let ri = ri_u as usize as *mut c_void;
                 let cr = fd_ptr(ri, FD_RESTRICTINFO_CLAUSE_RELIDS);
                 let pc = fd_get(ri, FD_RESTRICTINFO_PSEUDOCONSTANT);
                 let rr = fd_ptr(ri, FD_RESTRICTINFO_REQUIRED_RELIDS);
                 let r_cl = fd_ptr(ri, FD_RESTRICTINFO_CLAUSE);
-                if crate::plan::host::client::bitmap(cr.cast())
-                    .subset(crate::plan::host::client::bitmap(rl.cast()))
-                    && (pc == 0
-                        || crate::plan::host::client::bitmap(rr.cast())
-                            .subset(crate::plan::host::client::bitmap(rl.cast())))
+                if crate::plan::host::client::bitmap(cr.cast()).subset(rl_bms)
+                    && (pc == 0 || crate::plan::host::client::bitmap(rr.cast()).subset(rl_bms))
                 {
-                    cl = pg::append(cl, r_cl)?;
+                    if !r_cl.is_null() {
+                        exprs.push(r_cl);
+                    }
                 }
             }
             if inn >= 2 || (inn > 0 && hc != 0) {
                 for oi in 0..list_length(opfs.cast()) as i64 {
-                    let opf = crate::plan::host::client::list_oid(opfs.cast(), oi);
-                    for ja in 0..nm {
+                    if rz {
+                        break;
+                    }
+                    let opf = crate::plan::host::client::list_oid(opfs.cast(), oi) as u32;
+                    for &em_a in ms_slice {
+                        if rz {
+                            break;
+                        }
                         let da = fd_get(
-                            list_node(ms.cast(), ja).cast(),
+                            em_a as usize as *mut c_void,
                             FD_EQUIVALENCEMEMBER_EM_DATATYPE,
-                        );
-                        for jb in 0..nm {
+                        ) as u32;
+                        for &em_b in ms_slice {
                             let db = fd_get(
-                                list_node(ms.cast(), jb).cast(),
+                                em_b as usize as *mut c_void,
                                 FD_EQUIVALENCEMEMBER_EM_DATATYPE,
-                            );
-                            rz |= invoke::bool_u32_u32_u32(
-                                agg_btree_pair_user_proc as *mut c_void,
-                                opf,
-                                da,
-                                db,
-                            )? != 0;
+                            ) as u32;
+                            if btree_pair_user_proc_impl(opf, da, db)? {
+                                rz = true;
+                                break;
+                            }
                         }
                     }
                 }
-                for j in 0..nm {
-                    let dt = fd_get(
-                        list_node(ms.cast(), j).cast(),
-                        FD_EQUIVALENCEMEMBER_EM_DATATYPE,
-                    );
-                    rz |= invoke::bool_u32(agg_type_user_compared as *mut c_void, dt)? != 0;
+                if !rz {
+                    for &em_u in ms_slice {
+                        let dt = fd_get(
+                            em_u as usize as *mut c_void,
+                            FD_EQUIVALENCEMEMBER_EM_DATATYPE,
+                        ) as u32;
+                        if type_user_compared_impl(dt)? {
+                            rz = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if rz {
+                break;
+            }
+        }
+        if !rz {
+            for &ex in exprs.as_slice() {
+                if safety_pred::planned_dim_may_raise_impl(rt.cast(), ex)? {
+                    rz = true;
+                    break;
                 }
             }
         }
-        a.found = u64::from(rz || safety_pred::planned_dim_may_raise_impl(rt.cast(), cl)?);
+        a.found = u64::from(rz);
         Ok(())
     }
 }

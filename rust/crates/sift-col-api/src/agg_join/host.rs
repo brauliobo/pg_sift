@@ -455,20 +455,57 @@ impl RelSet {
         out
     }
 
-    pub fn overlaps(&self, other: &Self) -> bool {
-        for i in 0..4 {
-            if (self.low[i] & other.low[i]) != 0 {
-                return true;
+    #[inline]
+    pub fn from_words(words: &[usize]) -> Self {
+        let mut out = Self::empty();
+        let n = words.len().min(4);
+        let mut i = 0;
+        while i < n {
+            out.low[i] = words[i] as u64;
+            i += 1;
+        }
+        if words.len() > 4 {
+            for (wi, &word) in words[4..].iter().enumerate() {
+                let mut w = word as u64;
+                let base = ((wi + 4) as u32) * 64;
+                while w != 0 {
+                    let tz = w.trailing_zeros();
+                    out.high.insert(base + tz);
+                    w &= w - 1;
+                }
             }
+        }
+        out
+    }
+
+    #[inline]
+    pub fn overlaps(&self, other: &Self) -> bool {
+        if ((self.low[0] & other.low[0])
+            | (self.low[1] & other.low[1])
+            | (self.low[2] & other.low[2])
+            | (self.low[3] & other.low[3]))
+            != 0
+        {
+            return true;
+        }
+        if self.high.is_empty() || other.high.is_empty() {
+            return false;
         }
         self.high.iter().any(|id| other.high.contains(id))
     }
 
+    #[inline]
     pub fn is_subset(&self, other: &Self) -> bool {
-        for i in 0..4 {
-            if (self.low[i] & !other.low[i]) != 0 {
-                return false;
-            }
+        if ((self.low[0] & !other.low[0])
+            | (self.low[1] & !other.low[1])
+            | (self.low[2] & !other.low[2])
+            | (self.low[3] & !other.low[3]))
+            != 0
+        {
+            return false;
+        }
+        if self.high.is_empty() {
+            return true;
         }
         self.high.iter().all(|id| other.high.contains(id))
     }

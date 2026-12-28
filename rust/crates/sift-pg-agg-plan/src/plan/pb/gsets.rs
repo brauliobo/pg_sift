@@ -5,8 +5,8 @@ use super::rules_cte::const_keys_as_written_rs;
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_LIST as TAG_LIST, PB_TAG_NULLIF as TAG_NULLIF,
     PB_TAG_QUERY as TAG_QUERY, PB_TAG_RELABEL as TAG_RELABEL, PB_TAG_SUBPLAN as TAG_SUBPLAN,
-    list_len, list_nth, node_tag, pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make2,
-    pg_list_make3, pg_pstrdup,
+    list_len, list_nth, node_tag, pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make3,
+    pg_pstrdup,
 };
 use crate::plan::consts::EXPR_SUBLINK_WORD as EXPR_SUBLINK;
 use crate::plan::consts::{
@@ -607,8 +607,11 @@ pub fn reads_other_score_rs(
     relid: u32,
 ) -> Result<bool, SiftError> {
     let pi = query::node_fields::scores(root.cast());
-    let pair = pg_list_make2(pi.targets, pi.having)?;
-    other_score_walk(pair, relid, pi.score, pi.max_score)
+    if pi.score == 0 && pi.max_score == 0 {
+        return Ok(false);
+    }
+    Ok(other_score_walk(pi.targets, relid, pi.score, pi.max_score)?
+        || other_score_walk(pi.having, relid, pi.score, pi.max_score)?)
 }
 pub(super) fn source_group_path_rs(
     root: *mut sift_abi::HostPlannerInfo,

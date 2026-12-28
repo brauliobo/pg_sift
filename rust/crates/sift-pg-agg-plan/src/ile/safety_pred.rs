@@ -554,7 +554,7 @@ pub fn planned_expr_may_raise_after_impl(
         node: n,
     })
 }
-pub unsafe extern "C" fn agg_planned_expr_may_raise_after(
+pub unsafe fn agg_planned_expr_may_raise_after(
     root: *mut sift_abi::HostPlannerInfo,
     n: *mut c_void,
     q: *mut c_void,
@@ -576,31 +576,38 @@ pub unsafe extern "C" fn agg_planned_expr_may_raise(
 ) -> bool {
     ile_pg_entry!(true, { planned_expr_may_raise_impl(root, n) })
 }
-pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_after(
+pub(crate) fn planned_virtual_expr_may_raise_after_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    n: *mut c_void,
+    q: *mut c_void,
+) -> Result<bool, SiftError> {
+    let mut qbuf = [0u64; 1];
+    let (qs, glob): (&[u64], *mut c_void) = if root.is_null() {
+        (&[], ptr::null_mut())
+    } else {
+        let rw = fields::planner(root.cast());
+        qbuf[0] = rw[1];
+        (&qbuf, u64_ptr(rw[2]))
+    };
+    run_raises(RunRaisesArgs {
+        inits: root.cast(),
+        planned: root.cast(),
+        glob,
+        quals: q,
+        queries: qs,
+        quiet_ctes: &[],
+        base_queries: 1,
+        flags: RAISE_VIRTUAL_TOP,
+        node: n,
+    })
+}
+pub unsafe fn agg_planned_virtual_expr_may_raise_after(
     root: *mut sift_abi::HostPlannerInfo,
     n: *mut c_void,
     q: *mut c_void,
 ) -> bool {
     ile_pg_entry!(true, {
-        let mut qbuf = [0u64; 1];
-        let (qs, glob): (&[u64], *mut c_void) = if root.is_null() {
-            (&[], ptr::null_mut())
-        } else {
-            let rw = fields::planner(root.cast());
-            qbuf[0] = rw[1];
-            (&qbuf, u64_ptr(rw[2]))
-        };
-        run_raises(RunRaisesArgs {
-            inits: root.cast(),
-            planned: root.cast(),
-            glob,
-            quals: q,
-            queries: qs,
-            quiet_ctes: &[],
-            base_queries: 1,
-            flags: RAISE_VIRTUAL_TOP,
-            node: n,
-        })
+        planned_virtual_expr_may_raise_after_impl(root, n, q)
     })
 }
 pub(crate) fn planned_virtual_opt_impl(
@@ -807,7 +814,7 @@ pub fn planned_support_call_may_raise_impl(
         walk.support_raises(&IleSafetyHost, call)
     })
 }
-pub unsafe extern "C" fn agg_planned_support_call_may_raise(
+pub unsafe fn agg_planned_support_call_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
     fid: u32,
     args: *mut c_void,

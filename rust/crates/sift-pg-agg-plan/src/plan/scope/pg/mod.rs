@@ -466,14 +466,8 @@ pub fn range_entry(a: *mut c_void) -> Result<(u64, u64, u64), SiftError> {
             | (read::rte_self_reference(a) << 6)
             | (read::rte_security_barrier(a) << 8),
         match k {
-            1 => crate::plan::host::client::fd_get(
-                a,
-                crate::plan::host::fields::FD_RANGETBLENTRY_VALUES_LISTS,
-            ),
-            2 => crate::plan::host::client::fd_get(
-                a,
-                crate::plan::host::fields::FD_RANGETBLENTRY_SUBQUERY,
-            ),
+            1 => u64_p(read::rte_values_lists(a)),
+            2 => u64_p(read::rte_subquery(a)),
             _ => 0,
         },
         read::rte_ctelevelsup(a),
@@ -485,12 +479,9 @@ pub fn range_details(a: *mut c_void) -> Result<(u64, u64, u64, u64), SiftError> 
             | (u64::from(!read::rte_tablesample(a).is_null()) << 1)
             | (read::rte_funcordinality(a) << 2)
             | ((read::rte_jointype(a) & 0xFFFF_FFFF) << 8),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RANGETBLENTRY_FUNCTIONS),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RANGETBLENTRY_CTENAME),
-        crate::plan::host::client::fd_get(
-            a,
-            crate::plan::host::fields::FD_RANGETBLENTRY_JOINALIASVARS,
-        ),
+        u64_p(read::rte_functions(a)),
+        u64_p(read::rte_ctename(a)),
+        u64_p(read::rte_joinaliasvars(a)),
     ))
 }
 pub fn range_relation(a: *mut c_void) -> Result<(u64, u64), SiftError> {
@@ -548,10 +539,7 @@ pub fn relation_base(a: *mut c_void) -> Result<(u64, u64, u64, u64), SiftError> 
             a,
             crate::plan::host::fields::FD_RELOPTINFO_BASERESTRICTINFO,
         ),
-        crate::plan::host::client::fd_get(
-            a,
-            crate::plan::host::fields::FD_RELOPTINFO_LATERAL_RELIDS,
-        ),
+        u64_p(read::relopt_lateral_relids(a)),
         read::relopt_eclass(a),
     ))
 }

@@ -100,12 +100,7 @@ pub unsafe extern "C" fn sift_agg_key_skew(
 ) -> f64 {
     planner_entry(|| crate::plan::pb::price::key_skew_or_excess(r.cast(), l, at, None))
 }
-pub unsafe extern "C" fn sift_agg_sets_groups(
-    p: *mut c_void,
-    g: *mut c_void,
-    rw: f64,
-    uc: bool,
-) -> f64 {
+pub unsafe fn sift_agg_sets_groups(p: *mut c_void, g: *mut c_void, rw: f64, uc: bool) -> f64 {
     planner_entry(|| crate::plan::pb::price::sets_groups_rs(p, g.cast(), rw, uc))
 }
 pub unsafe extern "C" fn sift_agg_reported_groups(p: *mut c_void, g: *mut c_void, gp: f64) -> f64 {
@@ -391,22 +386,19 @@ pub unsafe fn sift_agg_semi_paths(
         crate::plan::pb::join_star::semi_paths_rs(r.cast(), j.cast(), o, i, u64::from(jt), ex)
     })
 }
-pub unsafe extern "C" fn sift_agg_join_rel_raises(
+pub unsafe fn sift_agg_join_rel_raises(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
     rl: *mut sift_abi::PgBitmapset,
 ) -> bool {
     planner_entry(|| crate::plan::pb::join_star::join_rel_raises_rs(r.cast(), l, rl))
 }
-pub unsafe extern "C" fn sift_agg_join_eclasses_raise(
-    r: *mut c_void,
-    rl: *mut sift_abi::PgBitmapset,
-) -> bool {
+pub unsafe fn sift_agg_join_eclasses_raise(r: *mut c_void, rl: *mut sift_abi::PgBitmapset) -> bool {
     (planner_entry(|| {
         crate::plan::pb::join_star::join_eclasses_raise_rs(r.cast(), rl).map(u64::from)
     })) != 0
 }
-pub unsafe extern "C" fn sift_agg_join_dim_quals_raise(
+pub unsafe fn sift_agg_join_dim_quals_raise(
     r: *mut c_void,
     rl: *mut sift_abi::PgBitmapset,
 ) -> bool {

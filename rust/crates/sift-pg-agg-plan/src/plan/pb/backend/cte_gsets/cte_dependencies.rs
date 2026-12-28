@@ -250,15 +250,11 @@ pub(crate) struct ValuesRows {
 impl ValuesRows {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let mut vl = ptr::null_mut::<c_void>();
-        a.resolved = invoke::bool_ptr_ptr_ptr_int_ptr(
-            sift_cte_resolve_rte_values_rows as *mut c_void,
-            a.root,
-            a.relation,
-            a.values,
-            0,
-            (&raw mut vl).cast(),
-        )?;
+        let outer = crate::plan::host::client::ptr_list_slice(a.values.cast());
+        let vl = crate::plan::cte::engines::run_resolve_rte_values_rows_rs(
+            a.root, a.relation, outer, 0,
+        )? as usize as *mut c_void;
+        a.resolved = u64::from(!vl.is_null());
         a.root = vl;
         Ok(())
     }
@@ -444,14 +440,14 @@ impl PrepareProof {
         let top = fd_ptr(wk, FD_CTEWALK_TOP);
         let sq = fd_ptr(wk, FD_CTEWALK_SAFE_QUERIES);
         let fc = fd_ptr(wk, FD_CTEWALK_FOLDED_CACHE);
-        let kd = invoke::u32_ptr_ptr_ptr_ptr_ptr(
-            sift_cte_quiet_dimension as *mut c_void,
-            cte,
-            top,
-            ow,
-            sq,
-            fc,
-        )?;
+        let kd = u64::from(sift_plan_ir::cte::scope_driver::run_cte_quiet_dimension(
+            &mut crate::plan::bridge::pg_ast::PgCteHost,
+            crate::plan::bridge::pg_ast::from_ptr(cte),
+            crate::plan::bridge::pg_ast::from_ptr(top),
+            crate::plan::bridge::pg_ast::from_ptr(ow),
+            crate::plan::bridge::pg_ast::from_ptr(sq),
+            crate::plan::bridge::pg_ast::from_ptr(fc),
+        )?);
         let _ = pg::switch(oc);
         if kd == 0 {
             a.valid = 0;
@@ -565,6 +561,9 @@ pub fn plan_readers(
             fd_ptr(walk, FD_CTEWALK_JOIN_ORIGINS),
         )?;
     }
-    invoke::void_ptr(sift_cte_move_readers as *mut c_void, query)?;
+    sift_plan_ir::cte::scan_driver::run_move_readers(
+        &mut crate::plan::bridge::pg_ast::PgCteHost,
+        crate::plan::bridge::pg_ast::from_ptr(query),
+    )?;
     params.hybrid_plan(query)
 }

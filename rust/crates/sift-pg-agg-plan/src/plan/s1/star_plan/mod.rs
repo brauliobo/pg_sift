@@ -31,8 +31,7 @@ use crate::plan::join::lookup_found::sift_agg_found_planned;
 use crate::plan::node::datum::type_generic;
 use crate::plan::pb::core::{sift_freg_count, sift_freg_truncate};
 use crate::plan::pb::exports::card::{
-    sift_agg_dim_cost, sift_agg_join_dim_quals_raise, sift_agg_lookups_guess,
-    sift_agg_series_column,
+    sift_agg_dim_cost, sift_agg_lookups_guess, sift_agg_series_column,
 };
 use crate::plan::pb::exports::{
     sift_agg_arm_refused_by, sift_agg_plan_base_relids, sift_agg_plan_query_ok,
@@ -41,9 +40,6 @@ use crate::plan::pb::refuse;
 use crate::plan::pb::rules::sift_agg_path_is_agg;
 use crate::plan::rewrites::partition::sift_agg_join_fact_ok;
 use crate::plan::s1::exports::sift_agg_pgexpr_plan_ok;
-use crate::plan::scope::route_plan::plan::{
-    sift_agg_scope_route_attach, sift_agg_scope_route_price,
-};
 use crate::plan::spill::ht::genkey_supported;
 use crate::plan::tail::rows_out::sift_agg_placeholder_above_join;
 use crate::plan::tail::topn_rows::sift_agg_rows_compile;
@@ -364,9 +360,9 @@ pub fn scope_route_price(
     let mut out = [0u64; 4];
     fd_set(a0, FD_AGGPLAN_LIFT_ROWS, a1);
     if a3 == 0 {
-        invoke::void_ptr_f64(sift_agg_scope_route_price as *mut c_void, a0, a2)?;
+        crate::plan::scope::route_plan::plan::route_price_impl(a0, f64::from_bits(a2))?;
     } else {
-        invoke::void_ptr(sift_agg_scope_route_attach as *mut c_void, a0)?;
+        crate::plan::scope::route_plan::plan::route_attach_impl(a0)?;
     }
     let xs = field_pointer(a0, FD_AGGPLAN_XSEED);
     let rt = fd_get(xs, FD_SIFTAGGEXT_ROW_TESTS);

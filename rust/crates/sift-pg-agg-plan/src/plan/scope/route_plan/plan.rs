@@ -387,449 +387,442 @@ pub fn append_route_node(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_agg_scope_route_attach(p: *mut c_void) {
-    unsafe {
-        scope_pg_call((), || {
-            let cands = core::cell::RefCell::new(Vec::<RouteCand>::with_capacity(
-                SIFT_AGG_SCOPE_ROUTES_MAX,
-            ));
-            let _ext = PgScopeHost::bind(|op, a, b, c, in_u64, in_i32, _| {
-                let mut out = [0u64; 4];
-                match op {
-                    200 => out[0] = u64::from(member_equality(a, b as u32)?),
-                    201 => {
-                        let guc = guc_snapshot()?.0;
-                        let ap0 = nodes::aggplan_spec_route_fields(a)?;
-                        let ap1 = nodes::aggplan_rel_fields(a)?;
-                        let ap2 = nodes::aggplan_spec_ext_fields(a)?;
+pub(crate) fn route_attach_impl(p: *mut c_void) -> Result<(), SiftError> {
+    let cands =
+        core::cell::RefCell::new(Vec::<RouteCand>::with_capacity(SIFT_AGG_SCOPE_ROUTES_MAX));
+    let _ext = PgScopeHost::bind(|op, a, b, c, in_u64, in_i32, _| {
+        let mut out = [0u64; 4];
+        match op {
+            200 => out[0] = u64::from(member_equality(a, b as u32)?),
+            201 => {
+                let guc = guc_snapshot()?.0;
+                let ap0 = nodes::aggplan_spec_route_fields(a)?;
+                let ap1 = nodes::aggplan_rel_fields(a)?;
+                let ap2 = nodes::aggplan_spec_ext_fields(a)?;
+                let is_tab = ((ap0.2 >> 32) & 1) != 0;
+                let nparts = (ap0.2 >> 33) as u32;
+                let fl = if ap0.1 != 0 {
+                    exec::host_operation(
+                        exec::HostOperation::Store,
+                        ap0.1 as usize as *mut c_void,
+                        100,
+                        [],
+                    )?[0]
+                } else {
+                    0
+                };
+                let (ndims, qf) = if ap2.0 != 0 {
+                    let d3 = nodes::plan_spec_fields(a, 0)?.3;
+                    (d3 as u32, (d3 >> 32) != 0)
+                } else {
+                    (0, false)
+                };
+                let ok = (guc & 1) != 0
+                    && ap0.0 == 0
+                    && ap2.0 != 0
+                    && !qf
+                    && (is_tab || ap1[1] != 0)
+                    && nparts == 0
+                    && (fl & 64) != 0;
+                out[0] = u64::from(ok);
+                out[1] = if ok { u64::from(ndims) } else { 0 };
+                out[2] = scope_pg::relation_base(ap1[0] as usize as *mut c_void)?.0;
+                out[3] = ap0.3;
+            }
+            202 => {
+                let ap0 = nodes::aggplan_spec_route_fields(a)?;
+                let ap1 = nodes::aggplan_rel_fields(a)?;
+                let ap2 = nodes::aggplan_spec_ext_fields(a)?;
+                let xd = nodes::plan_spec_fields(a, c as u64)?;
+                if b == 0 {
+                    let dim = list_nth(ap2.1, c)?;
+                    let d3 = scope_pg::relation_shape(dim as usize as *mut c_void)?;
+                    out[0] = xd.0 & 0xFFFF;
+                    out[1] = dim;
+                    out[2] = u64::from((d3.0 & 1) != 0);
+                    out[3] = d3.1;
+                } else {
+                    let k = in_i32[0] as u64;
+                    let xk = nodes::plan_spec_ext_fields(a, ((c as u64) << 16) | k)?;
+                    let mode = ((xd.0 >> 32) & 0xFF) as u32;
+                    let first_row = ((xd.0 >> 40) & 1) != 0;
+                    let probed = ((xd.0 >> 41) & 1) != 0;
+                    let fsrc = (xk.0 & 0xFFFF) as u32;
+                    let fatt = ((xk.0 >> 16) & 0xFFFF) as u16 as i16;
+                    let kcol = ((xk.0 >> 32) & 0xFFFF) as u16 as i16;
+                    let kx = xk.1 as u32 as i32;
+                    let kres = (xk.1 >> 32) as u32 as i32;
+                    let is_tab = ((ap0.2 >> 32) & 1) != 0;
+                    let ix_ncols = if ap1[1] != 0 {
+                        ((nodes::indexoptinfo_indexoid_fields(ap1[1] as usize as *mut c_void)?.2
+                            >> 24)
+                            & 0xFFFF) as i16
+                    } else {
+                        0
+                    };
+                    let ok = routing_key_ok(
+                        mode == 1 || mode == 3,
+                        fsrc == 0,
+                        kx,
+                        kres,
+                        first_row,
+                        probed,
+                    ) && (ap1[1] == 0 || fatt <= ix_ncols);
+                    out[0] = u64::from(ok);
+                    if ok {
+                        let fa = if is_tab {
+                            fatt
+                        } else {
+                            nodes::indexoptinfo_indexkeys_fields(
+                                ap1[1] as usize as *mut c_void,
+                                (fatt - 1) as u64,
+                            )?
+                            .0 as i16
+                        };
+                        out[1] = fa as u16 as u64;
+                        out[2] = kcol as u16 as u64;
+                    }
+                }
+            }
+            203 => {
+                let ap0 = nodes::aggplan_spec_route_fields(a)?;
+                let ap1 = nodes::aggplan_rel_fields(a)?;
+                let xd = nodes::plan_spec_fields(a, c as u64)?;
+                let k = in_i32[0] as u64;
+                let xk = nodes::plan_spec_ext_fields(a, ((c as u64) << 16) | k)?;
+                let fatt = ((xk.0 >> 16) & 0xFFFF) as u16 as i16;
+                let rk = exec::host_operation(
+                    exec::HostOperation::Store,
+                    ap0.1 as usize as *mut c_void,
+                    7,
+                    [
+                        ap0.3,
+                        ap1[0],
+                        in_u64[0],
+                        ap1[1],
+                        in_i32[1] as i16 as u64,
+                        in_i32[2] as i16 as u64,
+                    ],
+                )?;
+                let mut cv = cands.borrow_mut();
+                if rk[0] != 0 {
+                    let ord = rk[1] as i64 as i32;
+                    let keys = rk[2] as usize as *mut c_void;
+                    let summary = rk[3] as u32;
+                    let has_rp = rescan_param((keys) as usize as u64)?;
+                    let _ = cat::tail::set_aggplan_route_why(
+                        a,
+                        if has_rp {
+                            c"rescan_param".as_ptr().cast_mut().cast::<c_void>()
+                        } else {
+                            core::ptr::null_mut::<c_void>()
+                        },
+                    )?;
+                    if !has_rp {
+                        let relid = ap0.2 as u32;
                         let is_tab = ((ap0.2 >> 32) & 1) != 0;
-                        let nparts = (ap0.2 >> 33) as u32;
-                        let fl = if ap0.1 != 0 {
-                            exec::host_operation(
-                                exec::HostOperation::Store,
-                                ap0.1 as usize as *mut c_void,
-                                100,
-                                [],
-                            )?[0]
-                        } else {
-                            0
+                        let share = route_share_summary(RouteShareSummaryArgs {
+                            ops: u2p(ap0.1),
+                            relid,
+                            is_table: is_tab,
+                            summary_oid: summary,
+                            ord,
+                            keys,
+                            member_col: i32::from(fatt),
+                            join_share: -1.0,
+                        })?;
+                        let d0 = scope_pg::relation_base(b as usize as *mut c_void)?;
+                        let d3 = scope_pg::relation_shape(b as usize as *mut c_void)?;
+                        let joined = (d3.0 & 1) == 0
+                            || (scope_pg::range_entry(rte_fetch(
+                                ap0.3 as usize as *mut c_void,
+                                d0.0 as u32,
+                            )?)?
+                            .0 & 0xF)
+                                != 5;
+                        let mode = ((xd.0 >> 32) & 0xFF) as u32;
+                        let cand = RouteCand {
+                            route: CSiftAggScopeRoute {
+                                summary_oid: summary,
+                                ord,
+                                keys: keys,
+                                dim: c,
+                                joined,
+                                once: mode == 3,
+                                _pad0: [0; 2],
+                                member_col: i32::from(fatt),
+                                _pad1: 0,
+                                share,
+                                why: ROUTE_WHY.with(Cell::get) as *const c_char,
+                                router: ptr::null(),
+                                active_summary_oid: 0,
+                                active_ord: 0,
+                                kept: 0,
+                                total: 0,
+                                next: ptr::null_mut(),
+                            },
+                            needs_join_share: ROUTE_USED_JOIN_SHARE.with(Cell::get),
                         };
-                        let (ndims, qf) = if ap2.0 != 0 {
-                            let d3 = nodes::plan_spec_fields(a, 0)?.3;
-                            (d3 as u32, (d3 >> 32) != 0)
-                        } else {
-                            (0, false)
-                        };
-                        let ok = (guc & 1) != 0
-                            && ap0.0 == 0
-                            && ap2.0 != 0
-                            && !qf
-                            && (is_tab || ap1[1] != 0)
-                            && nparts == 0
-                            && (fl & 64) != 0;
-                        out[0] = u64::from(ok);
-                        out[1] = if ok { u64::from(ndims) } else { 0 };
-                        out[2] = scope_pg::relation_base(ap1[0] as usize as *mut c_void)?.0;
-                        out[3] = ap0.3;
-                    }
-                    202 => {
-                        let ap0 = nodes::aggplan_spec_route_fields(a)?;
-                        let ap1 = nodes::aggplan_rel_fields(a)?;
-                        let ap2 = nodes::aggplan_spec_ext_fields(a)?;
-                        let xd = nodes::plan_spec_fields(a, c as u64)?;
-                        if b == 0 {
-                            let dim = list_nth(ap2.1, c)?;
-                            let d3 = scope_pg::relation_shape(dim as usize as *mut c_void)?;
-                            out[0] = xd.0 & 0xFFFF;
-                            out[1] = dim;
-                            out[2] = u64::from((d3.0 & 1) != 0);
-                            out[3] = d3.1;
-                        } else {
-                            let k = in_i32[0] as u64;
-                            let xk = nodes::plan_spec_ext_fields(a, ((c as u64) << 16) | k)?;
-                            let mode = ((xd.0 >> 32) & 0xFF) as u32;
-                            let first_row = ((xd.0 >> 40) & 1) != 0;
-                            let probed = ((xd.0 >> 41) & 1) != 0;
-                            let fsrc = (xk.0 & 0xFFFF) as u32;
-                            let fatt = ((xk.0 >> 16) & 0xFFFF) as u16 as i16;
-                            let kcol = ((xk.0 >> 32) & 0xFFFF) as u16 as i16;
-                            let kx = xk.1 as u32 as i32;
-                            let kres = (xk.1 >> 32) as u32 as i32;
-                            let is_tab = ((ap0.2 >> 32) & 1) != 0;
-                            let ix_ncols = if ap1[1] != 0 {
-                                ((nodes::indexoptinfo_indexoid_fields(
-                                    ap1[1] as usize as *mut c_void,
-                                )?
-                                .2 >> 24)
-                                    & 0xFFFF) as i16
-                            } else {
-                                0
-                            };
-                            let ok = routing_key_ok(
-                                mode == 1 || mode == 3,
-                                fsrc == 0,
-                                kx,
-                                kres,
-                                first_row,
-                                probed,
-                            ) && (ap1[1] == 0 || fatt <= ix_ncols);
-                            out[0] = u64::from(ok);
-                            if ok {
-                                let fa = if is_tab {
-                                    fatt
-                                } else {
-                                    nodes::indexoptinfo_indexkeys_fields(
-                                        ap1[1] as usize as *mut c_void,
-                                        (fatt - 1) as u64,
-                                    )?
-                                    .0 as i16
-                                };
-                                out[1] = fa as u16 as u64;
-                                out[2] = kcol as u16 as u64;
-                            }
-                        }
-                    }
-                    203 => {
-                        let ap0 = nodes::aggplan_spec_route_fields(a)?;
-                        let ap1 = nodes::aggplan_rel_fields(a)?;
-                        let xd = nodes::plan_spec_fields(a, c as u64)?;
-                        let k = in_i32[0] as u64;
-                        let xk = nodes::plan_spec_ext_fields(a, ((c as u64) << 16) | k)?;
-                        let fatt = ((xk.0 >> 16) & 0xFFFF) as u16 as i16;
-                        let rk = exec::host_operation(
-                            exec::HostOperation::Store,
-                            ap0.1 as usize as *mut c_void,
-                            7,
-                            [
-                                ap0.3,
-                                ap1[0],
-                                in_u64[0],
-                                ap1[1],
-                                in_i32[1] as i16 as u64,
-                                in_i32[2] as i16 as u64,
-                            ],
-                        )?;
-                        let mut cv = cands.borrow_mut();
-                        if rk[0] != 0 {
-                            let ord = rk[1] as i64 as i32;
-                            let keys = rk[2] as usize as *mut c_void;
-                            let summary = rk[3] as u32;
-                            let has_rp = rescan_param((keys) as usize as u64)?;
-                            let _ = cat::tail::set_aggplan_route_why(
-                                a,
-                                if has_rp {
-                                    c"rescan_param".as_ptr().cast_mut().cast::<c_void>()
-                                } else {
-                                    core::ptr::null_mut::<c_void>()
-                                },
+                        let nkeys_xd = (xd.0 & 0xFFFF) as i32;
+                        let npay_xd = ((xd.0 >> 16) & 0xFFFF) as i32;
+                        if nkeys_xd == 1 && npay_xd == 0 && xd.1 == 0 && xd.2 == 0 {
+                            let _ = cat::tail::set_plan_spec_fields(
+                                a as usize as *mut c_void,
+                                c as u64,
+                                u64::from(summary),
+                                ord as u64,
+                                keys,
                             )?;
-                            if !has_rp {
-                                let relid = ap0.2 as u32;
-                                let is_tab = ((ap0.2 >> 32) & 1) != 0;
-                                let share = route_share_summary(RouteShareSummaryArgs {
-                                    ops: u2p(ap0.1),
-                                    relid,
-                                    is_table: is_tab,
-                                    summary_oid: summary,
-                                    ord,
-                                    keys,
-                                    member_col: i32::from(fatt),
-                                    join_share: -1.0,
-                                })?;
-                                let d0 = scope_pg::relation_base(b as usize as *mut c_void)?;
-                                let d3 = scope_pg::relation_shape(b as usize as *mut c_void)?;
-                                let joined = (d3.0 & 1) == 0
-                                    || (scope_pg::range_entry(rte_fetch(
-                                        ap0.3 as usize as *mut c_void,
-                                        d0.0 as u32,
-                                    )?)?
-                                    .0 & 0xF)
-                                        != 5;
-                                let mode = ((xd.0 >> 32) & 0xFF) as u32;
-                                let cand = RouteCand {
-                                    route: CSiftAggScopeRoute {
-                                        summary_oid: summary,
-                                        ord,
-                                        keys: keys,
-                                        dim: c,
-                                        joined,
-                                        once: mode == 3,
-                                        _pad0: [0; 2],
-                                        member_col: i32::from(fatt),
-                                        _pad1: 0,
-                                        share,
-                                        why: ROUTE_WHY.with(Cell::get) as *const c_char,
-                                        router: ptr::null(),
-                                        active_summary_oid: 0,
-                                        active_ord: 0,
-                                        kept: 0,
-                                        total: 0,
-                                        next: ptr::null_mut(),
-                                    },
-                                    needs_join_share: ROUTE_USED_JOIN_SHARE.with(Cell::get),
-                                };
-                                let nkeys_xd = (xd.0 & 0xFFFF) as i32;
-                                let npay_xd = ((xd.0 >> 16) & 0xFFFF) as i32;
-                                if nkeys_xd == 1 && npay_xd == 0 && xd.1 == 0 && xd.2 == 0 {
-                                    let _ = cat::tail::set_plan_spec_fields(
-                                        a as usize as *mut c_void,
-                                        c as u64,
-                                        u64::from(summary),
-                                        ord as u64,
-                                        keys,
-                                    )?;
-                                }
-                                let mut sh = [0.0f64; SIFT_AGG_SCOPE_ROUTES_MAX];
-                                let mut on = [false; SIFT_AGG_SCOPE_ROUTES_MAX];
-                                let mut dup_idx = -1i32;
-                                for (i, item) in cv.iter().enumerate() {
-                                    sh[i] = item.route.share;
-                                    on[i] = item.route.once;
-                                    if dup_idx < 0
-                                        && item.route.summary_oid == summary
-                                        && item.route.ord == ord
-                                        && expr_eq(item.route.keys, keys)?
-                                    {
-                                        dup_idx = i as i32;
-                                    }
-                                }
-                                let cur_len = cv.len();
-                                let (ins, slot, new_len) = route_cand_insert_slot(
-                                    &sh[..cur_len],
-                                    &on[..cur_len],
-                                    dup_idx,
-                                    cand.route.share,
-                                    cand.route.once,
-                                );
-                                if ins != 0 {
-                                    if slot < cur_len {
-                                        cv[slot] = cand;
-                                    } else {
-                                        cv.push(cand);
-                                    }
-                                    cv.truncate(new_len);
-                                }
-                            }
                         }
-                        out[0] = cv.len() as u64;
-                    }
-                    204 => {
-                        let cv = cands.borrow();
-                        let n = (c as usize).min(cv.len());
                         let mut sh = [0.0f64; SIFT_AGG_SCOPE_ROUTES_MAX];
                         let mut on = [false; SIFT_AGG_SCOPE_ROUTES_MAX];
-                        let mut nj = [false; SIFT_AGG_SCOPE_ROUTES_MAX];
-                        let mut order = [0i32; SIFT_AGG_SCOPE_ROUTES_MAX];
-                        for i in 0..n {
-                            sh[i] = cv[i].route.share;
-                            on[i] = cv[i].route.once;
-                            nj[i] = cv[i].needs_join_share;
-                        }
-                        let (comb, clear_why) =
-                            rank_and_combine_routes(&sh[..n], &on[..n], &nj[..n], &mut order[..n]);
-                        let _ = cat::tail::set_aggplan_route_why(a, core::ptr::null_mut())?;
-                        let mut head = ptr::null_mut();
-                        let mut tail: *mut *mut CSiftAggScopeRoute = &raw mut head;
-                        for &idx in &order[..n] {
-                            append_route_node(&mut tail, &cv[idx as usize].route)?;
-                        }
-                        if !head.is_null() {
-                            (*head).share = comb;
-                            (*head).why = if clear_why {
-                                ptr::null()
-                            } else {
-                                cv[order[0] as usize].route.why
-                            };
-                        }
-                        let _ = cat::tail::set_aggplan_spec_route(a, head.cast())?;
-                    }
-                    205 => {
-                        let ap0 = nodes::aggplan_spec_route_fields(a)?;
-                        let ap1 = nodes::aggplan_rel_fields(a)?;
-                        let ap2 = nodes::aggplan_spec_ext_fields(a)?;
-                        let fl = exec::host_operation(
-                            exec::HostOperation::Store,
-                            ap0.1 as usize as *mut c_void,
-                            100,
-                            [],
-                        )?[0];
-                        if (fl & (128 | 4)) == (128 | 4) {
-                            let is_tab = ((ap0.2 >> 32) & 1) != 0;
-                            let ix_ncols = if ap1[1] != 0 {
-                                ((nodes::indexoptinfo_indexoid_fields(
-                                    ap1[1] as usize as *mut c_void,
-                                )?
-                                .2 >> 24)
-                                    & 0xFFFF) as i16
-                            } else {
-                                0
-                            };
-                            for d in 0..c {
-                                let xd = nodes::plan_spec_fields(a, d as u64)?;
-                                if (xd.0 & 0xFFFF) == 0 {
-                                    continue;
-                                }
-                                let xk = nodes::plan_spec_ext_fields(a, (d as u64) << 16)?;
-                                let mode = ((xd.0 >> 32) & 0xFF) as u32;
-                                let first_row = ((xd.0 >> 40) & 1) != 0;
-                                let probed = ((xd.0 >> 41) & 1) != 0;
-                                let fsrc = (xk.0 & 0xFFFF) as u32;
-                                let fatt = ((xk.0 >> 16) & 0xFFFF) as u16 as i16;
-                                let kx = xk.1 as u32 as i32;
-                                let kres = (xk.1 >> 32) as u32 as i32;
-                                let ftype = xk.2 as u32;
-                                if !routing_key_ok(
-                                    mode == 1 || mode == 3,
-                                    fsrc == 0,
-                                    kx,
-                                    kres,
-                                    first_row,
-                                    probed,
-                                ) || (ap1[1] != 0 && fatt > ix_ncols)
-                                    || !is_int_type(ftype)
-                                {
-                                    continue;
-                                }
-                                let dim = list_nth(ap2.1, d)? as usize as *mut c_void;
-                                let fa = if is_tab {
-                                    fatt
-                                } else {
-                                    nodes::indexoptinfo_indexkeys_fields(
-                                        ap1[1] as usize as *mut c_void,
-                                        (fatt - 1) as u64,
-                                    )?
-                                    .0 as i16
-                                };
-                                let mut ords = [0i32; SIFT_AGG_SCOPE_ROUTES_MAX];
-                                let mut sums = [0u32; SIFT_AGG_SCOPE_ROUTES_MAX];
-                                let sc_ptr = exec::host_operation(
-                                    exec::HostOperation::Scope,
-                                    ap0.1 as usize as *mut c_void,
-                                    6,
-                                    [],
-                                )?[0] as usize
-                                    as *mut c_void;
-                                let nm = route_members(
-                                    crate::plan::scope::keys_cube::keys::RouteMembersArgs {
-                                        scope: sc_ptr,
-                                        root: u2p(ap0.3),
-                                        fact: u2p(ap1[0]),
-                                        dim,
-                                        ix: u2p(ap1[1]),
-                                        fact_att: fa,
-                                        ords: ords.as_mut_ptr(),
-                                        summaries: sums.as_mut_ptr(),
-                                        cap: SIFT_AGG_SCOPE_ROUTES_MAX as i32,
-                                    },
-                                )?;
-                                if nm > 0 {
-                                    let d0 = scope_pg::relation_base(dim)?;
-                                    let d3 = scope_pg::relation_shape(dim)?;
-                                    let joined = (d3.0 & 1) == 0
-                                        || (scope_pg::range_entry(rte_fetch(
-                                            ap0.3 as usize as *mut c_void,
-                                            d0.0 as u32,
-                                        )?)?
-                                        .0 & 0xF)
-                                            != 5;
-                                    let mut head = ptr::null_mut();
-                                    let mut tail: *mut *mut CSiftAggScopeRoute = &raw mut head;
-                                    for i in 0..nm as usize {
-                                        let tmp = CSiftAggScopeRoute {
-                                            summary_oid: sums[i],
-                                            ord: ords[i],
-                                            keys: ptr::null_mut(),
-                                            dim: d,
-                                            joined,
-                                            once: mode == 3,
-                                            _pad0: [0; 2],
-                                            member_col: i32::from(fatt),
-                                            _pad1: 0,
-                                            share: -1.0,
-                                            why: ptr::null(),
-                                            router: ptr::null(),
-                                            active_summary_oid: 0,
-                                            active_ord: 0,
-                                            kept: 0,
-                                            total: 0,
-                                            next: ptr::null_mut(),
-                                        };
-                                        append_route_node(&mut tail, &tmp)?;
-                                    }
-                                    let _ = cat::tail::set_aggplan_spec_route(a, head.cast())?;
-                                    out[0] = 1;
-                                    break;
-                                }
+                        let mut dup_idx = -1i32;
+                        for (i, item) in cv.iter().enumerate() {
+                            sh[i] = item.route.share;
+                            on[i] = item.route.once;
+                            if dup_idx < 0
+                                && item.route.summary_oid == summary
+                                && item.route.ord == ord
+                                && expr_eq(item.route.keys, keys)?
+                            {
+                                dup_idx = i as i32;
                             }
                         }
-                    }
-                    206 => {
-                        let _ = crate::plan::host::scope::summary::scope_index_advice(
-                            a as usize as *mut core::ffi::c_void,
-                            b as usize as *mut core::ffi::c_void,
-                            in_i32[0] as i16 as u64,
-                            in_i32[1] as i16 as u64,
-                        )?;
-                    }
-                    _ => {}
-                }
-                Ok(out)
-            });
-            let h = PgScopeHost::new(&_ext);
-            run_route_attach(&h, p2u(p))
-        })
-    }
-}
-pub unsafe extern "C" fn sift_agg_scope_route_price(p: *mut c_void, input_rows: f64) {
-    unsafe {
-        scope_pg_call((), || {
-            sift_agg_scope_route_attach(p);
-            let ap0 = nodes::aggplan_spec_route_fields((p) as usize as u64)?;
-            if ap0.0 == 0 {
-                return Ok(());
-            }
-            let ap1 = nodes::aggplan_rel_fields((p) as usize as u64)?;
-            let ap2 = nodes::aggplan_spec_ext_fields((p) as usize as u64)?;
-            let rel_rows =
-                f64::from_bits(scope_pg::relation_size(ap1[0] as usize as *mut c_void)?[0]);
-            let has_elem = ap1[3] != 0;
-            let elem_tups = has_elem
-                .then(|| {
-                    Ok::<f64, SiftError>(f64::from_bits(
-                        scope_pg::relation_paths(ap1[3] as usize as *mut c_void)?.3,
-                    ))
-                })
-                .transpose()?;
-            let js = route_price_join_share(input_rows, rel_rows, elem_tups);
-            let rshare = sift_agg_scope_plan_route_share(p, js);
-            let out_rel = ap1[2] as usize as *mut c_void;
-            let normal = if !out_rel.is_null() {
-                f64::from_bits(crate::plan::host::scope::summary::normal_cost(out_rel)?)
-            } else {
-                -1.0
-            };
-            let mut has_scope = false;
-            if !out_rel.is_null() {
-                let pl = scope_pg::relation_paths(out_rel)?.1;
-                for i in 0..list_len(pl)? {
-                    let p2 = nodes::path_startup_cost_fields(list_nth(pl, i)?)?;
-                    if (p2.3 & 4) != 0 && (normal < 0.0 || f64::from_bits(p2.1) < normal) {
-                        has_scope = true;
-                        break;
+                        let cur_len = cv.len();
+                        let (ins, slot, new_len) = route_cand_insert_slot(
+                            &sh[..cur_len],
+                            &on[..cur_len],
+                            dup_idx,
+                            cand.route.share,
+                            cand.route.once,
+                        );
+                        if ins != 0 {
+                            if slot < cur_len {
+                                cv[slot] = cand;
+                            } else {
+                                cv.push(cand);
+                            }
+                            cv.truncate(new_len);
+                        }
                     }
                 }
+                out[0] = cv.len() as u64;
             }
-            let key_share = f64::from_bits(ap2.2);
-            let key_runs = f64::from_bits(ap2.3);
-            if key_runs == 0.0 && !has_scope && rshare < key_share {
-                let _ = cat::tail::set_aggplan_spec_key_share_fields(
-                    p,
-                    rshare.to_bits(),
-                    1.0f64.to_bits(),
+            204 => {
+                let cv = cands.borrow();
+                let n = (c as usize).min(cv.len());
+                let mut sh = [0.0f64; SIFT_AGG_SCOPE_ROUTES_MAX];
+                let mut on = [false; SIFT_AGG_SCOPE_ROUTES_MAX];
+                let mut nj = [false; SIFT_AGG_SCOPE_ROUTES_MAX];
+                let mut order = [0i32; SIFT_AGG_SCOPE_ROUTES_MAX];
+                for i in 0..n {
+                    sh[i] = cv[i].route.share;
+                    on[i] = cv[i].route.once;
+                    nj[i] = cv[i].needs_join_share;
+                }
+                let (comb, clear_why) =
+                    rank_and_combine_routes(&sh[..n], &on[..n], &nj[..n], &mut order[..n]);
+                let _ = cat::tail::set_aggplan_route_why(a, core::ptr::null_mut())?;
+                let mut head = ptr::null_mut();
+                let mut tail: *mut *mut CSiftAggScopeRoute = &raw mut head;
+                for &idx in &order[..n] {
+                    append_route_node(&mut tail, &cv[idx as usize].route)?;
+                }
+                if !head.is_null() {
+                    unsafe {
+                        (*head).share = comb;
+                        (*head).why = if clear_why {
+                            ptr::null()
+                        } else {
+                            cv[order[0] as usize].route.why
+                        };
+                    }
+                }
+                let _ = cat::tail::set_aggplan_spec_route(a, head.cast())?;
+            }
+            205 => {
+                let ap0 = nodes::aggplan_spec_route_fields(a)?;
+                let ap1 = nodes::aggplan_rel_fields(a)?;
+                let ap2 = nodes::aggplan_spec_ext_fields(a)?;
+                let fl = exec::host_operation(
+                    exec::HostOperation::Store,
+                    ap0.1 as usize as *mut c_void,
+                    100,
+                    [],
+                )?[0];
+                if (fl & (128 | 4)) == (128 | 4) {
+                    let is_tab = ((ap0.2 >> 32) & 1) != 0;
+                    let ix_ncols = if ap1[1] != 0 {
+                        ((nodes::indexoptinfo_indexoid_fields(ap1[1] as usize as *mut c_void)?.2
+                            >> 24)
+                            & 0xFFFF) as i16
+                    } else {
+                        0
+                    };
+                    for d in 0..c {
+                        let xd = nodes::plan_spec_fields(a, d as u64)?;
+                        if (xd.0 & 0xFFFF) == 0 {
+                            continue;
+                        }
+                        let xk = nodes::plan_spec_ext_fields(a, (d as u64) << 16)?;
+                        let mode = ((xd.0 >> 32) & 0xFF) as u32;
+                        let first_row = ((xd.0 >> 40) & 1) != 0;
+                        let probed = ((xd.0 >> 41) & 1) != 0;
+                        let fsrc = (xk.0 & 0xFFFF) as u32;
+                        let fatt = ((xk.0 >> 16) & 0xFFFF) as u16 as i16;
+                        let kx = xk.1 as u32 as i32;
+                        let kres = (xk.1 >> 32) as u32 as i32;
+                        let ftype = xk.2 as u32;
+                        if !routing_key_ok(
+                            mode == 1 || mode == 3,
+                            fsrc == 0,
+                            kx,
+                            kres,
+                            first_row,
+                            probed,
+                        ) || (ap1[1] != 0 && fatt > ix_ncols)
+                            || !is_int_type(ftype)
+                        {
+                            continue;
+                        }
+                        let dim = list_nth(ap2.1, d)? as usize as *mut c_void;
+                        let fa = if is_tab {
+                            fatt
+                        } else {
+                            nodes::indexoptinfo_indexkeys_fields(
+                                ap1[1] as usize as *mut c_void,
+                                (fatt - 1) as u64,
+                            )?
+                            .0 as i16
+                        };
+                        let mut ords = [0i32; SIFT_AGG_SCOPE_ROUTES_MAX];
+                        let mut sums = [0u32; SIFT_AGG_SCOPE_ROUTES_MAX];
+                        let sc_ptr = exec::host_operation(
+                            exec::HostOperation::Scope,
+                            ap0.1 as usize as *mut c_void,
+                            6,
+                            [],
+                        )?[0] as usize as *mut c_void;
+                        let nm =
+                            route_members(crate::plan::scope::keys_cube::keys::RouteMembersArgs {
+                                scope: sc_ptr,
+                                root: u2p(ap0.3),
+                                fact: u2p(ap1[0]),
+                                dim,
+                                ix: u2p(ap1[1]),
+                                fact_att: fa,
+                                ords: ords.as_mut_ptr(),
+                                summaries: sums.as_mut_ptr(),
+                                cap: SIFT_AGG_SCOPE_ROUTES_MAX as i32,
+                            })?;
+                        if nm > 0 {
+                            let d0 = scope_pg::relation_base(dim)?;
+                            let d3 = scope_pg::relation_shape(dim)?;
+                            let joined = (d3.0 & 1) == 0
+                                || (scope_pg::range_entry(rte_fetch(
+                                    ap0.3 as usize as *mut c_void,
+                                    d0.0 as u32,
+                                )?)?
+                                .0 & 0xF)
+                                    != 5;
+                            let mut head = ptr::null_mut();
+                            let mut tail: *mut *mut CSiftAggScopeRoute = &raw mut head;
+                            for i in 0..nm as usize {
+                                let tmp = CSiftAggScopeRoute {
+                                    summary_oid: sums[i],
+                                    ord: ords[i],
+                                    keys: ptr::null_mut(),
+                                    dim: d,
+                                    joined,
+                                    once: mode == 3,
+                                    _pad0: [0; 2],
+                                    member_col: i32::from(fatt),
+                                    _pad1: 0,
+                                    share: -1.0,
+                                    why: ptr::null(),
+                                    router: ptr::null(),
+                                    active_summary_oid: 0,
+                                    active_ord: 0,
+                                    kept: 0,
+                                    total: 0,
+                                    next: ptr::null_mut(),
+                                };
+                                append_route_node(&mut tail, &tmp)?;
+                            }
+                            let _ = cat::tail::set_aggplan_spec_route(a, head.cast())?;
+                            out[0] = 1;
+                            break;
+                        }
+                    }
+                }
+            }
+            206 => {
+                let _ = crate::plan::host::scope::summary::scope_index_advice(
+                    a as usize as *mut core::ffi::c_void,
+                    b as usize as *mut core::ffi::c_void,
+                    in_i32[0] as i16 as u64,
+                    in_i32[1] as i16 as u64,
                 )?;
             }
-            Ok(())
+            _ => {}
+        }
+        Ok(out)
+    });
+    let h = PgScopeHost::new(&_ext);
+    run_route_attach(&h, p2u(p))
+}
+pub unsafe fn sift_agg_scope_route_attach(p: *mut c_void) {
+    unsafe {
+        scope_pg_call((), || route_attach_impl(p));
+    }
+}
+pub(crate) fn route_price_impl(p: *mut c_void, input_rows: f64) -> Result<(), SiftError> {
+    route_attach_impl(p)?;
+    let ap0 = nodes::aggplan_spec_route_fields((p) as usize as u64)?;
+    if ap0.0 == 0 {
+        return Ok(());
+    }
+    let ap1 = nodes::aggplan_rel_fields((p) as usize as u64)?;
+    let ap2 = nodes::aggplan_spec_ext_fields((p) as usize as u64)?;
+    let rel_rows = f64::from_bits(scope_pg::relation_size(ap1[0] as usize as *mut c_void)?[0]);
+    let has_elem = ap1[3] != 0;
+    let elem_tups = has_elem
+        .then(|| {
+            Ok::<f64, SiftError>(f64::from_bits(
+                scope_pg::relation_paths(ap1[3] as usize as *mut c_void)?.3,
+            ))
         })
+        .transpose()?;
+    let js = route_price_join_share(input_rows, rel_rows, elem_tups);
+    let rshare = unsafe { sift_agg_scope_plan_route_share(p, js) };
+    let out_rel = ap1[2] as usize as *mut c_void;
+    let normal = if !out_rel.is_null() {
+        f64::from_bits(crate::plan::host::scope::summary::normal_cost(out_rel)?)
+    } else {
+        -1.0
+    };
+    let mut has_scope = false;
+    if !out_rel.is_null() {
+        let pl = scope_pg::relation_paths(out_rel)?.1;
+        for i in 0..list_len(pl)? {
+            let p2 = nodes::path_startup_cost_fields(list_nth(pl, i)?)?;
+            if (p2.3 & 4) != 0 && (normal < 0.0 || f64::from_bits(p2.1) < normal) {
+                has_scope = true;
+                break;
+            }
+        }
+    }
+    let key_share = f64::from_bits(ap2.2);
+    let key_runs = f64::from_bits(ap2.3);
+    if key_runs == 0.0 && !has_scope && rshare < key_share {
+        let _ =
+            cat::tail::set_aggplan_spec_key_share_fields(p, rshare.to_bits(), 1.0f64.to_bits())?;
+    }
+    Ok(())
+}
+pub unsafe fn sift_agg_scope_route_price(p: *mut c_void, input_rows: f64) {
+    unsafe {
+        scope_pg_call((), || route_price_impl(p, input_rows));
     }
 }
 pub fn route_pack_inner(r: *const CSiftAggScopeRoute) -> Result<u64, SiftError> {

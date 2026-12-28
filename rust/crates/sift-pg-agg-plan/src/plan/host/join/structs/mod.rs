@@ -67,6 +67,7 @@ pub fn expression_type(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     let ap = crate::plan::host::pg::expression_info(p)?;
     Ok([ap.ty, ap.typmod as u64, ap.collation, 0])
 }
+#[inline]
 pub fn variable(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     Ok([
         read::var_no(a) | ((read::var_attno(a) & 0xffff_ffff) << 32),
@@ -75,6 +76,7 @@ pub fn variable(a: *mut c_void) -> Result<[u64; 4], SiftError> {
         u64::from(!read::var_nulling(a).is_null()),
     ])
 }
+#[inline]
 pub fn constant(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     let ty = read::const_type(a);
     let nl = read::const_isnull(a);
@@ -420,6 +422,7 @@ pub fn planner_params(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     let p = a;
     Ok(fd_batch(p, PLANNER_PARAMS_FIELDS))
 }
+#[inline]
 pub fn planner_relation(a: *mut c_void, b: u64) -> Result<[*mut c_void; 4], SiftError> {
     let p = a;
     let mut out = [ptr::null_mut::<c_void>(); 4];
@@ -460,6 +463,7 @@ pub fn relation(a: *mut c_void) -> Result<[u64; 4], SiftError> {
         u64_p(read::target_exprs(read::relopt_reltarget(a))),
     ])
 }
+#[inline]
 pub fn relation_size(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     use crate::plan::join::pg::u64_p;
     let other = matches!(read::relopt_reloptkind(a), 2 | 3);

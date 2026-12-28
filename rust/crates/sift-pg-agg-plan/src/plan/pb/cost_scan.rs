@@ -267,7 +267,7 @@ pub fn spec_cols_keys_derive_rs(
         derive_row,
     ))
 }
-pub(super) fn quals_sel_rs(
+pub(crate) fn quals_sel_rs(
     root: *mut sift_abi::HostPlannerInfo,
     quals: *mut sift_abi::PgList,
     var_relid: i32,

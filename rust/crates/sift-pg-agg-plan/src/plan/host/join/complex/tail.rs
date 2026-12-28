@@ -28,6 +28,7 @@ pub fn rte_info(a: *mut c_void) -> Result<(u64, u64, u64), SiftError> {
         read::rte_ctelevelsup(r),
     ))
 }
+#[inline]
 pub fn path_info(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     let p = a;
     let (code, sub, scan) = jpg_path_tag_and_sub(p);

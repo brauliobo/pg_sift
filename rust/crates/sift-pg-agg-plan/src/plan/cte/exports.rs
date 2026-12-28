@@ -62,7 +62,7 @@ unsafe fn store<T>(out: *mut T, value: T) {
 pub unsafe fn sift_agg_adaptive_branch(r: *mut c_void) -> u32 {
     planner_entry(|| Ok(adaptive_branch_rs(r)))
 }
-pub unsafe extern "C" fn sift_agg_pg_derived_col(
+pub unsafe fn sift_agg_pg_derived_col(
     p: *mut c_void,
     e: *mut c_void,
     k: bool,
@@ -70,11 +70,7 @@ pub unsafe extern "C" fn sift_agg_pg_derived_col(
 ) -> bool {
     planner_entry(|| pg_derived_col_rs(p, e, k, c))
 }
-pub unsafe extern "C" fn sift_agg_plan_doc_column(
-    p: *mut c_void,
-    e: *mut c_void,
-    o: *mut c_void,
-) -> bool {
+pub unsafe fn sift_agg_plan_doc_column(p: *mut c_void, e: *mut c_void, o: *mut c_void) -> bool {
     planner_entry(|| plan_doc_column_rs(p, (e) as usize as u64, o))
 }
 pub unsafe extern "C" fn sift_agg_plan_index(p: *mut c_void, r: *mut c_void) {
@@ -99,15 +95,10 @@ pub unsafe extern "C" fn sift_agg_plan_read_column(
 pub unsafe extern "C" fn sift_agg_plan_table(p: *mut c_void, r: u32) -> bool {
     planner_entry(|| plan_table_rs(p, r))
 }
-pub unsafe extern "C" fn sift_agg_plan_unnest_keys(p: *mut c_void) -> bool {
+pub unsafe fn sift_agg_plan_unnest_keys(p: *mut c_void) -> bool {
     planner_entry(|| plan_unnest_keys_rs(p))
 }
-pub unsafe extern "C" fn sift_agg_read_of(
-    p: *mut c_void,
-    e: *mut c_void,
-    n: bool,
-    o: *mut c_void,
-) -> bool {
+pub unsafe fn sift_agg_read_of(p: *mut c_void, e: *mut c_void, n: bool, o: *mut c_void) -> bool {
     planner_entry(|| read_of_rs(p, e, n, o))
 }
 pub unsafe extern "C" fn sift_agg_resolve_column(
@@ -240,7 +231,7 @@ pub unsafe extern "C" fn sift_cte_join_needs_deferred_fence(r: *mut c_void) -> b
 pub unsafe extern "C" fn sift_cte_mark_join_origins(q: *mut c_void) -> *mut c_void {
     planner_entry(|| run_mark_join_origins(&mut PgCteHost, from_ptr(q)).map(to_ptr))
 }
-pub unsafe extern "C" fn sift_cte_move_readers(q: *mut c_void) {
+pub unsafe fn sift_cte_move_readers(q: *mut c_void) {
     planner_entry(|| run_move_readers(&mut PgCteHost, from_ptr(q)))
 }
 pub unsafe extern "C" fn sift_cte_needs_materialization(
@@ -314,7 +305,7 @@ pub unsafe extern "C" fn sift_cte_quals_ec_safe(q: *mut c_void, fl: u8) -> bool 
         Ok(ok)
     })
 }
-pub unsafe extern "C" fn sift_cte_quiet_dimension(
+pub unsafe fn sift_cte_quiet_dimension(
     c: *mut c_void,
     t: *mut c_void,
     ow: *mut c_void,
@@ -383,7 +374,7 @@ pub unsafe extern "C" fn sift_cte_readers_raise_alike(
         Ok(res.ok)
     })
 }
-pub unsafe extern "C" fn sift_cte_resolve_rte_values_rows(
+pub unsafe fn sift_cte_resolve_rte_values_rows(
     q: *mut c_void,
     r: *mut c_void,
     oq: *mut c_void,

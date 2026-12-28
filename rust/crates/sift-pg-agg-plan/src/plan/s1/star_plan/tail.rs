@@ -226,7 +226,7 @@ pub fn join_dim_quals_raise(
 
     out[0] = {
         let rids = fd_ptr(a2, FD_RELOPTINFO_RELIDS);
-        if invoke::bool_ptr_ptr(sift_agg_join_dim_quals_raise as *mut c_void, a0, rids)? == 0 {
+        if !crate::plan::pb::join_star::join_dim_quals_raise_rs(a0.cast(), rids.cast())? {
             return {
                 out[0] = 1;
                 Ok((out[0], out[1], out[2]))

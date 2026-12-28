@@ -433,8 +433,7 @@ pub(crate) fn try_visit_expr_children<E>(
     if node.is_null() {
         return Ok(Some(false));
     }
-    let np = node.cast_const();
-    let ast = node_tags(np, false).1;
+    let ast = unsafe { pg::pg_ap_tags(pg::pg_node_tag(node.cast()))[0] };
     let l = pg::pg_layout();
     // SAFETY: `node` is non-null and `off` is a valid pointer field offset from `sift_pg_layout`.
     let ptr_at = |off: usize| unsafe { *node.cast::<u8>().add(off).cast::<*mut c_void>() };
@@ -567,6 +566,7 @@ pub(crate) fn try_expr_children_fast(
 pub(crate) fn bitmap(p: *const sift_abi::PgBitmapset) -> Bitmap {
     Bitmap(p)
 }
+#[derive(Copy, Clone)]
 pub(crate) struct Bitmap(*const sift_abi::PgBitmapset);
 impl Bitmap {
     #[inline(always)]

@@ -4,8 +4,6 @@ use crate::hooks::{
     sift_store_ops_for_oid,
 };
 use crate::ile::host_spec::sift_agg_spec_renames;
-use crate::ile::keys_src::{sift_agg_plan_bind, sift_agg_rel_sources_alloc};
-use crate::ile::safety::agg_rte_has_rls;
 use crate::plan::abi::rewrite::{
     CAggPlan, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, REWRITE_TAG_VAR as TAG_VAR,
     agg_kind_distinct,
@@ -25,8 +23,6 @@ use crate::plan::host::rewrite::set;
 use crate::plan::host::rewrite::throwing;
 use crate::plan::host::snapshot;
 use crate::plan::ir::emit_cost::sift_agg_partition_rows_cost;
-use crate::plan::pb::exports::card::sift_agg_reads_other_score;
-use crate::plan::pb::exports::sift_agg_plan_fact_ok;
 use crate::plan::rewrites::partition_sig::build_source_sig_rs;
 use crate::plan::rewrites::plan::{add_group_path_impl, compile_on_impl, index_usable_impl};
 use crate::plan::tail::topn_cost::rows_add_impl;
@@ -45,6 +41,7 @@ struct PartRunState {
     add_fn: *mut c_void,
     stmt: *mut c_void,
     use_part_stmt: bool,
+    use_join_cbs: bool,
     extra: *mut c_void,
     group_exprs: *mut c_void,
     topk: u32,
@@ -89,8 +86,18 @@ fn run_part_compile(pc: &mut PartRunState, p: *mut CAggPlan) -> Result<bool, Sif
         } else {
             compile_on_impl(p, pc.extra, pc.group_exprs)
         }
+    } else if pc.use_join_cbs {
+        Ok(crate::plan::join::plan::lookup::cb_join_compile(pc.stmt, p.cast())? != 0)
     } else {
         Ok(invoke::bool_ptr_ptr(pc.compile_fn, p.cast(), pc.stmt)? != 0)
+    }
+}
+fn run_part_add(pc: &mut PartRunState, p: *mut c_void) -> Result<(), SiftError> {
+    if pc.use_join_cbs {
+        crate::plan::join::plan::lookup::cb_join_add(pc.stmt, p)
+    } else {
+        let _ = invoke::void_ptr_ptr(pc.add_fn, p, pc.stmt)?;
+        Ok(())
     }
 }
 fn pt_ext_dispatch(
@@ -181,7 +188,7 @@ fn pt_ext_dispatch(
                             let rk = ((r0 >> 8) & 0xFF) as u8;
                             let inh = ((r0 >> 16) & 1) != 0;
                             let rls =
-                                invoke::bool_ptr_ptr(agg_rte_has_rls as *mut c_void, a, rte)? != 0;
+                                crate::ile::safety::root_rte_has_rls_impl(a.cast(), rte.cast())?;
                             out[0] = if rls || app_par != prel {
                                 3
                             } else if rk == RELKIND_PARTITIONED_TABLE && inh {
@@ -198,13 +205,8 @@ fn pt_ext_dispatch(
             }
             704 => match c {
                 0 => {
-                    let mut n: c_int = 0;
-                    out[1] = (invoke::ptr_ptr_ptr_ptr(
-                        sift_agg_rel_sources_alloc as *mut c_void,
-                        a,
-                        b,
-                        (&raw mut n).cast(),
-                    )?) as usize as u64;
+                    let (srcs, n) = crate::ile::keys_src::rel_sources(a.cast(), b.cast())?;
+                    out[1] = (srcs) as usize as u64;
                     out[0] = n as u64;
                 }
                 1 => {
@@ -275,12 +277,7 @@ fn pt_ext_dispatch(
                     blank.batch_ok = true;
                     *p = blank;
                     pc.last_sig.clear();
-                    let bound = invoke::bool_ptr_ptr_ptr(
-                        sift_agg_plan_bind as *mut c_void,
-                        p.cast(),
-                        a,
-                        rel,
-                    )? != 0;
+                    let bound = crate::ile::keys_src::plan_bind_impl(p.cast(), a.cast(), rel)?;
                     if bound {
                         pc.last_sig = build_source_sig_rs(&*p, rel)?;
                     }
@@ -459,8 +456,7 @@ fn pt_ext_dispatch(
                     && lat.is_null()
                     && !crate::ile::safety::query_has_rls_root_impl(a.cast())?
                     && crate::ile::safety::rel_security_ok_impl(a.cast(), b.cast())?
-                    && invoke::bool_ptr_u32(sift_agg_reads_other_score as *mut c_void, a, relid)?
-                        == 0;
+                    && !crate::plan::pb::gsets::reads_other_score_rs(a.cast(), relid as u32)?;
                 out[0] = u64::from(ok);
             }
             711 => {
@@ -471,15 +467,11 @@ fn pt_ext_dispatch(
                     out[0] = (pc.first.cast::<c_void>()) as usize as u64;
                 } else if c == 2 {
                     (*a.cast::<CAggPlan>()).part_leaves = b;
-                    let _ = invoke::void_ptr_ptr(pc.add_fn, a, pc.stmt)?;
+                    run_part_add(pc, a)?;
                 } else {
-                    let mut nsrc: c_int = 0;
-                    let srcs = invoke::ptr_ptr_ptr_ptr(
-                        sift_agg_rel_sources_alloc as *mut c_void,
-                        pc.root.cast(),
-                        pc.parent,
-                        (&raw mut nsrc).cast(),
-                    )?;
+                    let (srcs_typed, nsrc) =
+                        crate::ile::keys_src::rel_sources(pc.root, pc.parent.cast())?;
+                    let srcs = srcs_typed.cast::<c_void>();
                     for i in 0..nsrc {
                         let sp = nodes::source_at(srcs, i as u64);
                         let sf = nodes::relation_source(sp);
@@ -489,15 +481,13 @@ fn pt_ext_dispatch(
                         p.out = pc.out;
                         p.batch_ok = true;
                         let rel = invoke::source_open(sf[0], sf[1])? as usize as *mut c_void;
-                        if invoke::bool_ptr_ptr_ptr(
-                            sift_agg_plan_bind as *mut c_void,
+                        if crate::ile::keys_src::plan_bind_impl(
                             (&raw mut p).cast(),
-                            sp,
+                            sp.cast(),
                             rel,
-                        )? != 0
-                            && run_part_compile(pc, &raw mut p)?
+                        )? && run_part_compile(pc, &raw mut p)?
                         {
-                            let _ = invoke::void_ptr_ptr(pc.add_fn, (&raw mut p).cast(), pc.stmt)?;
+                            run_part_add(pc, (&raw mut p).cast())?;
                         }
                         let _ = invoke::source_close(rel, sf[1])?;
                     }
@@ -623,6 +613,7 @@ fn run_part_plan(
         add_fn: ptr::null_mut(),
         stmt: ptr::null_mut(),
         use_part_stmt: true,
+        use_join_cbs: false,
         extra,
         group_exprs,
         topk,
@@ -817,7 +808,7 @@ pub unsafe fn sift_agg_live_leaves(
         }) as usize as *mut c_void
     }
 }
-pub unsafe extern "C" fn sift_agg_partitioned_rel_ok(
+pub unsafe fn sift_agg_partitioned_rel_ok(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
 ) -> bool {
@@ -830,7 +821,7 @@ pub unsafe extern "C" fn sift_agg_join_fact_ok(
     unsafe {
         run_pg(false, || {
             Ok(
-                invoke::bool_ptr_ptr(sift_agg_plan_fact_ok as *mut c_void, root.cast(), fact)? != 0
+                crate::plan::pb::core::plan_fact_ok_rs(root.cast(), fact.cast())?
                     || partitioned_rel_ok_impl(root.cast(), fact)?,
             )
         })
@@ -855,6 +846,60 @@ pub unsafe extern "C" fn sift_agg_partition_paths(
         });
     }
 }
+fn fact_paths_run(
+    root: *mut sift_abi::HostPlannerInfo,
+    fact: *mut c_void,
+    out: *mut c_void,
+    compile_fn: *mut c_void,
+    add_fn: *mut c_void,
+    stmt: *mut c_void,
+    use_join_cbs: bool,
+) -> Result<(), SiftError> {
+    let mut first = CAggPlan::zero();
+    let mut pc = PartRunState {
+        root,
+        parent: fact,
+        out,
+        compile_fn,
+        add_fn,
+        stmt,
+        use_part_stmt: false,
+        use_join_cbs,
+        extra: ptr::null_mut(),
+        group_exprs: ptr::null_mut(),
+        topk: 0,
+        scratch: Box::new(CAggPlan::zero()),
+        first: &raw mut first,
+        last_sig: Vec::new(),
+        sig_cx: ptr::null_mut(),
+    };
+    let _ = run_part_rw(
+        23,
+        Some(&mut pc),
+        &[
+            crate::plan::join::pg::u64_p(root),
+            crate::plan::join::pg::u64_p(fact),
+            crate::plan::join::pg::u64_p(out),
+        ],
+    )?;
+    Ok(())
+}
+pub(crate) fn fact_paths_join_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    fact: *mut c_void,
+    out: *mut c_void,
+    stmt: *mut c_void,
+) -> Result<(), SiftError> {
+    fact_paths_run(
+        root,
+        fact,
+        out,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        stmt,
+        true,
+    )
+}
 pub unsafe extern "C" fn sift_agg_fact_paths(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
@@ -865,33 +910,7 @@ pub unsafe extern "C" fn sift_agg_fact_paths(
 ) {
     unsafe {
         run_pg((), || {
-            let mut first = CAggPlan::zero();
-            let mut pc = PartRunState {
-                root: root,
-                parent: fact,
-                out: out,
-                compile_fn: compile,
-                add_fn: add,
-                stmt: stmt.cast_mut(),
-                use_part_stmt: false,
-                extra: ptr::null_mut(),
-                group_exprs: ptr::null_mut(),
-                topk: 0,
-                scratch: Box::new(CAggPlan::zero()),
-                first: &raw mut first,
-                last_sig: Vec::new(),
-                sig_cx: ptr::null_mut(),
-            };
-            let _ = run_part_rw(
-                23,
-                Some(&mut pc),
-                &[
-                    (root) as usize as u64,
-                    (fact) as usize as u64,
-                    (out) as usize as u64,
-                ],
-            )?;
-            Ok(())
+            fact_paths_run(root, fact, out, compile, add, stmt.cast_mut(), false)
         });
     }
 }

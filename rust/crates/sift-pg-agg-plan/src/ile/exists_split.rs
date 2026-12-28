@@ -249,46 +249,58 @@ fn filter_dim_walk(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_agg_exists_collect_filter_dims(
+pub(crate) fn exists_collect_filter_dims_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    out: *const c_void,
+    extra: *const c_void,
+    sh: *mut CSiftAggJoinShape,
+) -> Result<(), SiftError> {
+    if unsafe { (*sh).semi } || out.is_null() {
+        return Ok(());
+    }
+    let exprs = u64_ptr::<c_void>(native::rel_paths_raw(out as *mut _)?[1]);
+    filter_dim_walk(root, sh, exprs)?;
+    if !extra.is_null() {
+        let hq = native::having_ptr(extra as *mut _)?;
+        if !hq.is_null() {
+            filter_dim_walk(root, sh, hq)?;
+        }
+    }
+    Ok(())
+}
+pub unsafe fn sift_agg_exists_collect_filter_dims(
     root: *mut sift_abi::HostPlannerInfo,
     out: *const c_void,
     extra: *const c_void,
     sh: *mut CSiftAggJoinShape,
 ) {
     ile_pg_entry!((), {
-        if unsafe { (*sh).semi } || out.is_null() {
-            return Ok(());
-        }
-        let exprs = u64_ptr::<c_void>(native::rel_paths_raw(out as *mut _)?[1]);
-        filter_dim_walk(root, sh, exprs)?;
-        if !extra.is_null() {
-            let hq = native::having_ptr(extra as *mut _)?;
-            if !hq.is_null() {
-                filter_dim_walk(root, sh, hq)?;
-            }
-        }
-        Ok(())
+        exists_collect_filter_dims_impl(root, out, extra, sh)
     })
 }
-pub unsafe extern "C" fn sift_agg_exists_main_unique(
+pub(crate) fn exists_main_unique_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    sh: *const CSiftAggJoinShape,
+) -> Result<bool, SiftError> {
+    let mut host = IleExHost {
+        root,
+        sub: ptr::null_mut(),
+        sh: sh.cast_mut(),
+        ri: ptr::null_mut(),
+        sp: ptr::null(),
+        mode: 0,
+        td: ptr::null_mut(),
+        map: Vec::new(),
+        outer_resid_len: 0,
+        ok: true,
+    };
+    ex_run_main_unique(&mut host)
+}
+pub unsafe fn sift_agg_exists_main_unique(
     root: *mut sift_abi::HostPlannerInfo,
     sh: *const CSiftAggJoinShape,
 ) -> bool {
-    ile_pg_entry!(true, {
-        let mut host = IleExHost {
-            root,
-            sub: ptr::null_mut(),
-            sh: sh.cast_mut(),
-            ri: ptr::null_mut(),
-            sp: ptr::null(),
-            mode: 0,
-            td: ptr::null_mut(),
-            map: Vec::new(),
-            outer_resid_len: 0,
-            ok: true,
-        };
-        ex_run_main_unique(&mut host)
-    })
+    ile_pg_entry!(true, { exists_main_unique_impl(root, sh) })
 }
 fn split_walk(
     root: *mut sift_abi::HostPlannerInfo,

@@ -365,20 +365,28 @@ pub unsafe extern "C" fn agg_planned_qual_may_raise(
         planned_expr_may_raise_after_impl(root, n, ptr::null_mut())
     })
 }
+pub(crate) fn planned_rinfos_may_raise_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    rinfos: *const PgList,
+) -> Result<bool, SiftError> {
+    let n = list_len(rinfos.cast())?;
+    if n == 0 {
+        return Ok(false);
+    }
+    let mut cl: *mut PgList = ptr::null_mut();
+    for i in 0..n {
+        let riw = native::restriction_raw(list_nth(rinfos.cast(), i)?)?;
+        if (riw[6] & 1) == 0 {
+            cl = list_append(cl, u64_ptr(riw[0]))?;
+        }
+    }
+    Ok(!cl.is_null() && planned_expr_may_raise_after_impl(root, cl.cast(), ptr::null_mut())?)
+}
 pub unsafe extern "C" fn agg_planned_rinfos_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
     rinfos: *const PgList,
 ) -> bool {
-    ile_pg_entry!(true, {
-        let mut cl: *mut PgList = ptr::null_mut();
-        for i in 0..list_len(rinfos.cast())? {
-            let riw = native::restriction_raw(list_nth(rinfos.cast(), i)?)?;
-            if (riw[6] & 1) == 0 {
-                cl = list_append(cl, u64_ptr(riw[0]))?;
-            }
-        }
-        Ok(!cl.is_null() && planned_expr_may_raise_after_impl(root, cl.cast(), ptr::null_mut())?)
-    })
+    ile_pg_entry!(true, { planned_rinfos_may_raise_impl(root, rinfos) })
 }
 pub fn initplan_of_impl(
     root: *mut sift_abi::HostPlannerInfo,

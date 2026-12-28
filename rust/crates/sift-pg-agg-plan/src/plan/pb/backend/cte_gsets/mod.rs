@@ -14,9 +14,8 @@ use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::exports::{
     sift_cte_collect_deferred_fences, sift_cte_dimension_candidate,
     sift_cte_fact_has_competing_index, sift_cte_hit_deferred_fences,
-    sift_cte_hoist_in_body_and_deps, sift_cte_inlined, sift_cte_move_readers,
-    sift_cte_needs_materialization, sift_cte_prepare_filters, sift_cte_prepare_safe_queries,
-    sift_cte_quiet_dimension, sift_cte_readers_raise_alike, sift_cte_resolve_rte_values_rows,
+    sift_cte_hoist_in_body_and_deps, sift_cte_inlined, sift_cte_needs_materialization,
+    sift_cte_prepare_filters, sift_cte_prepare_safe_queries, sift_cte_readers_raise_alike,
     sift_cte_restore_deferred_fences, sift_cte_same_join_order, sift_cte_scope_key,
     sift_cte_swapped_join_order, sift_cte_tag_deferred_fences, sift_cte_tag_join_inputs,
     sift_cte_tuplestore_cost, sift_cte_union_all, sift_cte_wrap_deferred_fences,
@@ -191,7 +190,10 @@ pub(crate) struct MoveReaders {
 impl MoveReaders {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        invoke::void_ptr(sift_cte_move_readers as *mut c_void, a.query)?;
+        sift_plan_ir::cte::scan_driver::run_move_readers(
+            &mut crate::plan::bridge::pg_ast::PgCteHost,
+            crate::plan::bridge::pg_ast::from_ptr(a.query),
+        )?;
         Ok(())
     }
 }

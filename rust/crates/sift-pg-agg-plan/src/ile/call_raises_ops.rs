@@ -444,6 +444,6 @@ pub(crate) fn btree_pair_user_proc_impl(opf: u32, lt: u32, rt: u32) -> Result<bo
         || rhash >= FIRST_NORMAL_OID
         || ord_proc >= FIRST_NORMAL_OID)
 }
-pub unsafe extern "C" fn agg_btree_pair_user_proc(opf: u32, lt: u32, rt: u32) -> bool {
+pub unsafe fn agg_btree_pair_user_proc(opf: u32, lt: u32, rt: u32) -> bool {
     ile_pg_entry!(true, { btree_pair_user_proc_impl(opf, lt, rt) })
 }

@@ -198,13 +198,7 @@ pub fn exists_collect_filter_dims(
     value0: *mut c_void,
     value1: *mut c_void,
 ) -> Result<u64, SiftError> {
-    invoke::void_ptr_ptr_ptr_ptr(
-        sift_agg_exists_collect_filter_dims as *mut c_void,
-        a,
-        b,
-        value0,
-        value1,
-    )?;
+    crate::ile::exists_split::exists_collect_filter_dims_impl(a.cast(), b, value0, value1.cast())?;
     Ok(0)
 }
 pub fn dim_keys_join(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
@@ -259,11 +253,11 @@ pub fn unnest_exists_seed(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftErr
     Ok(0)
 }
 pub fn scope_route_price(a: *mut c_void, b: u64) -> Result<u64, SiftError> {
-    invoke::void_ptr_f64(sift_agg_scope_route_price as *mut c_void, a, b)?;
+    crate::plan::scope::route_plan::plan::route_price_impl(a, f64::from_bits(b))?;
     Ok(0)
 }
 pub fn scope_route_attach(a: *mut c_void) -> Result<u64, SiftError> {
-    invoke::void_ptr(sift_agg_scope_route_attach as *mut c_void, a)?;
+    crate::plan::scope::route_plan::plan::route_attach_impl(a)?;
     Ok(0)
 }
 pub fn add_fact_paths(
@@ -272,17 +266,7 @@ pub fn add_fact_paths(
     value0: *mut c_void,
     value1: *mut c_void,
 ) -> Result<u64, SiftError> {
-    let fc = join_cb(0)?;
-    let fa = join_cb(1)?;
-    invoke::void_ptr_ptr_ptr_ptr_ptr_ptr(
-        sift_agg_fact_paths as *mut c_void,
-        a,
-        b,
-        value0,
-        fc,
-        fa,
-        value1,
-    )?;
+    crate::plan::rewrites::partition::fact_paths_join_impl(a.cast(), b, value0, value1)?;
     Ok(0)
 }
 pub fn star_upper_paths(
@@ -765,26 +749,23 @@ pub fn count(a: u64) -> Result<[u64; 4], SiftError> {
     Ok(out)
 }
 pub fn join_dim_quals_raise(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
-        sift_agg_join_dim_quals_raise as *mut c_void,
-        a,
-        b,
-    )?)
+    Ok(u64::from(
+        crate::plan::pb::join_star::join_dim_quals_raise_rs(a.cast(), b.cast())?,
+    ))
 }
 pub fn join_rel_raises(a: *mut c_void, b: *mut c_void, value0: u64) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_ptr(
-        sift_agg_join_rel_raises as *mut c_void,
-        a,
-        b,
-        value0 as usize as *mut c_void,
-    )?)
+    Ok(u64::from(
+        crate::plan::pb::join_safety::join_rel_raises_impl(
+            a.cast(),
+            b.cast(),
+            value0 as usize as *mut sift_abi::PgBitmapset,
+        )?,
+    ))
 }
 pub fn join_eclasses_raise(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
-        sift_agg_join_eclasses_raise as *mut c_void,
-        a,
-        b,
-    )?)
+    Ok(u64::from(
+        crate::plan::pb::join_star::join_eclasses_raise_rs(a.cast(), b.cast())?,
+    ))
 }
 pub fn join_dim_always_read(
     a: *mut c_void,
