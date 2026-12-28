@@ -1,3 +1,7 @@
+\if :{?extra_keys}
+\else
+\set extra_keys 123
+\endif
 CREATE FUNCTION step(regclass,int,int,OUT more bool,OUT step_bytes bigint,OUT wal_bytes bigint,OUT busy bool)
  LANGUAGE C STRICT AS 'pg_sift','sift_test_maint_budgeted_step';
 SET sift.test_limits='f2_granule_rows=128,rowbuf_rows=1024';
