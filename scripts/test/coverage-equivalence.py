@@ -146,6 +146,48 @@ def main() -> int:
         f'got {cmp_edge}',
     )
 
+    # 1b. Positive + negative: postgres/ and include/ paths are retained while system /usr/include/ is excluded
+    pg_jsonl = [
+        json.dumps({
+            'format_version': '2',
+            'current_working_directory': '/work/sift',
+            'data_file': '/tmp/build/postgres/agg/plan.gcda',
+            'files': [
+                {
+                    'file': 'postgres/agg/plan.c',
+                    'functions': [{'name': 'pg_plan', 'execution_count': 2}],
+                    'lines': [{'line_number': 10, 'count': 2, 'function_name': 'pg_plan', 'branches': [
+                        {'count': 2, 'source_block_id': 1, 'destination_block_id': 2},
+                    ]}],
+                },
+                {
+                    'file': '/work/sift/include/core/cache.h',
+                    'functions': [],
+                    'lines': [{'line_number': 20, 'count': 1, 'branches': [
+                        {'count': 1, 'source_block_id': 3, 'destination_block_id': 4},
+                    ]}],
+                },
+                {
+                    'file': '/usr/include/postgresql/18/server/c.h',
+                    'functions': [{'name': 'sys_fn', 'execution_count': 5}],
+                    'lines': [{'line_number': 99, 'count': 5, 'function_name': 'sys_fn', 'branches': [
+                        {'count': 5, 'source_block_id': 7, 'destination_block_id': 8},
+                    ]}],
+                },
+            ],
+        }, separators=(',', ':')),
+    ]
+    pg_cov = ce.parse_gcov_jsonl(pg_jsonl)
+    check(
+        'postgres_and_include_retained_sys_excluded',
+        ('postgres/agg/plan.c', 'pg_plan') in pg_cov['functions']
+        and ('include/core/cache.h', 20) in pg_cov['lines']
+        and all(e[0] == 'postgres/agg/plan.gcda' for e in pg_cov['edges'])
+        and not any('postgresql' in f[0] or f[1] == 'sys_fn' for f in pg_cov['functions'])
+        and not any('postgresql' in l[0] for l in pg_cov['lines']),
+        f'got {pg_cov}',
+    )
+
     # 2. Repeat-baseline instability -> PASS with unstable items reported
     rdelta = ce.compute_repeat_delta(old_cov, new_cov)
     cmp_instab = ce.compare_coverage_sets(old_cov, new_cov, repeat_delta=rdelta)
@@ -608,7 +650,7 @@ def main() -> int:
         for f in failures:
             print(f, file=sys.stderr)
         return 1
-    print('coverage-equivalence: golden selftest ok (29 checks)')
+    print('coverage-equivalence: golden selftest ok (30 checks)')
     return 0
 
 

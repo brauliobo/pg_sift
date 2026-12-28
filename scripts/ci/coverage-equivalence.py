@@ -404,23 +404,30 @@ def compare_tap_outputs(old_text: str, new_text: str) -> Dict[str, Any]:
     }
 
 
-def _normalize_src_path(raw: str) -> Optional[str]:
+def _normalize_src_path(raw: str, cwd: Optional[str] = None) -> Optional[str]:
     norm = raw.replace('\\', '/')
+    if cwd:
+        cwd_norm = cwd.replace('\\', '/').rstrip('/') + '/'
+        if norm.startswith(cwd_norm):
+            norm = norm[len(cwd_norm):]
     if norm.startswith('./'):
         norm = norm[2:]
-    if norm.startswith('src/'):
-        return norm
-    idx = norm.find('/src/')
-    if idx != -1:
-        return norm[idx + 1:]
+    for prefix in ('postgres/', 'src/', 'include/'):
+        if norm.startswith(prefix):
+            return norm
+    for prefix in ('postgres/', 'src/'):
+        marker = '/' + prefix
+        idx = norm.find(marker)
+        if idx != -1:
+            return norm[idx + 1:]
     return None
 
 
 def parse_gcov_jsonl(lines: Iterable[str]) -> Dict[str, Set[Tuple[Any, ...]]]:
     """Parse gcov JSON v2 JSONL stream into positive functions, lines, and taken edges.
 
-    Retains all positive hits under src/ (including headers, load and hot paths).
-    Does NOT strip compiler clone suffixes.
+    Retains all positive hits under postgres/, src/, and include/ (including headers,
+    load and hot paths). Does NOT strip compiler clone suffixes.
     """
     functions: Set[Tuple[str, str]] = set()
     hit_lines: Set[Tuple[str, int]] = set()
@@ -438,12 +445,13 @@ def parse_gcov_jsonl(lines: Iterable[str]) -> Dict[str, Set[Tuple[Any, ...]]]:
         if not isinstance(rec, dict):
             raise ValueError(f'gcov JSON record at line {lineno} is not an object')
         obj_count += 1
-        data_file = str(rec.get('data_file') or rec.get('current_working_directory') or f'tu#{obj_count}')
-        # Normalize object identity to src-relative path when present
-        obj_rel = _normalize_src_path(data_file) or os.path.basename(data_file)
+        cwd = str(rec.get('current_working_directory') or '')
+        data_file = str(rec.get('data_file') or cwd or f'tu#{obj_count}')
+        # Normalize object identity to source-root-relative path when present
+        obj_rel = _normalize_src_path(data_file, cwd) or os.path.basename(data_file)
 
         for fobj in rec.get('files', []):
-            src = _normalize_src_path(str(fobj.get('file', '')))
+            src = _normalize_src_path(str(fobj.get('file', '')), cwd)
             if src is None:
                 continue
             for fn in fobj.get('functions', []):

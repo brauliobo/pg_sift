@@ -66,6 +66,9 @@ jobs:
       - uses: ./.github/actions/apt-limits
       - name: Install PostgreSQL 18 and gcov dependencies
         run: scripts/build/pgdg-repo.sh && scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev ccache && echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      - uses: ./.github/actions/rust-lib
+        with:
+          cache: default
       - uses: actions/cache@v5
         with:
           path: ~/.cache/ccache

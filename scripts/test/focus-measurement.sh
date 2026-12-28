@@ -304,6 +304,62 @@ if command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; th
 		fail "timed-out --raw-profile published partial output"
 fi
 
+# 13. postgres/ C source layout: finds .gcno/.gcda under $SIFT_BUILD_DIR/postgres, retains postgres/ + include/, drops /usr/include/
+FAKE_PG=$T/repo-pg
+CACHE_PG=$T/cache-pg
+mkdir -p "$FAKE_PG/scripts/ci" "$FAKE_PG/scripts/build" "$FAKE_PG/test/sql" "$FAKE_PG/postgres"
+cp "$REPO/scripts/ci/focus-gen.sh" "$FAKE_PG/scripts/ci/focus-gen.sh"
+cp "$REPO/scripts/ci/focus-merge.py" "$FAKE_PG/scripts/ci/focus-merge.py"
+cp "$REPO/scripts/build/source-snapshot.sh" "$FAKE_PG/scripts/build/source-snapshot.sh"
+cp "$REPO/scripts/build/sha256.sh" "$FAKE_PG/scripts/build/sha256.sh"
+cp "$FAKE/scripts/build/sql-parts.sh" "$FAKE_PG/scripts/build/sql-parts.sh"
+printf 'SELECT 1;\n' >"$FAKE_PG/test/sql/t1.sql"
+printf 'SELECT 2;\n' >"$FAKE_PG/test/sql/t2.sql"
+printf 'int pg_fn(void) { return 0; }\n' >"$FAKE_PG/postgres/a.c"
+cat >"$FAKE_PG/scripts/pgtest.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+cmd=${1:-}; shift || true
+case "$cmd" in
+	install) mkdir -p "$SIFT_BUILD_DIR/postgres"; : >"$SIFT_BUILD_DIR/postgres/a.gcno" ;;
+	start|stop) ;;
+	regress)
+		t=${1:-}
+		gcda_dir=${GCOV_PREFIX:+$GCOV_PREFIX/postgres}
+		gcda_dir=${gcda_dir:-$SIFT_BUILD_DIR/postgres}
+		mkdir -p "$gcda_dir"
+		printf '%s\n' "$t" >"$gcda_dir/a.gcda"
+		;;
+	*) exit 1 ;;
+esac
+EOF
+chmod +x "$FAKE_PG/scripts/pgtest.sh"
+cat >"$BIN/gcov-pg" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ ${1:-} == --version ]] && { echo "gcov (stub) 16.0"; exit 0; }
+printf '{"current_working_directory":"/work/tree","data_file":"/build/postgres/a.gcda","files":[{"file":"postgres/a.c","functions":[{"name":"pg_fn","execution_count":1}],"lines":[{"line_number":1,"count":1,"branches":[{"count":1}]}]},{"file":"/work/tree/include/b.h","functions":[],"lines":[{"line_number":2,"count":1,"branches":[{"count":1}]}]},{"file":"/usr/include/sys.h","functions":[{"name":"sys_fn","execution_count":1}],"lines":[{"line_number":3,"count":1}]}]}\n'
+EOF
+chmod +x "$BIN/gcov-pg"
+(
+	cd "$FAKE_PG" || exit 1
+	git init -q
+	git config user.name test
+	git config user.email test@example.com
+	git add .
+	git commit -q -m init
+)
+BIN_PG=$T/bin-pg
+mkdir -p "$BIN_PG"
+cp "$BIN/pg_config" "$BIN_PG/pg_config"
+cp "$BIN/gcov-pg" "$BIN_PG/gcov"
+out=$(PATH="$BIN_PG:$PATH" SIFT_FOCUS_CACHE="$CACHE_PG" SIFT_TMP="$STMP" "$FAKE_PG/scripts/ci/focus-gen.sh" --raw-profile "$T/raw_pg_out" --jobs 2 t1 t2 2>&1); rc=$?
+(( rc == 0 )) || fail "postgres/ layout --raw-profile --jobs 2 failed (rc=$rc): $out"
+grep -q '"gcno_count": 1' "$T/raw_pg_out/meta.json" || fail "postgres/ layout meta.json wrong gcno_count: $(cat "$T/raw_pg_out/meta.json")"
+grep -q '"postgres/a.c"' "$T/raw_pg_out/profiles/t1.jsonl" || fail "postgres/ layout dropped postgres/a.c"
+grep -q '"/work/tree/include/b.h"' "$T/raw_pg_out/profiles/t1.jsonl" || fail "postgres/ layout dropped include/b.h"
+! grep -q '"/usr/include/sys.h"' "$T/raw_pg_out/profiles/t1.jsonl" || fail "postgres/ layout retained /usr/include/sys.h"
+
 if (( bad == 0 )); then
 	echo "focus-measurement: ok"
 fi

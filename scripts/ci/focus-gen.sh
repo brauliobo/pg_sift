@@ -107,7 +107,7 @@ copy_git_sources "$REPO" "$WORK/stage"
 DLSUFFIX=.so
 [[ $(uname) != Darwin ]] || DLSUFFIX=.dylib
 sql_targets=$(cd "$REPO" && scripts/build/sql-parts.sh targets)
-excludes=(--exclude=/.build-dir --exclude=/.sql-parts.stamp --exclude="/pg_sift$DLSUFFIX")
+excludes=(--exclude=/.build-dir --exclude=/.sql-parts.stamp --exclude="/pg_sift$DLSUFFIX" --exclude=/rust/target)
 for t in $sql_targets; do excludes+=(--exclude="/$t"); done
 rsync -rlp --checksum --delete ${excludes[@]+"${excludes[@]}"} "$WORK/stage/" "$CACHE/tree/"
 rm -rf "$WORK/stage"
@@ -125,10 +125,18 @@ unset SANITIZE SIFT_TESTING SIFT_HARDEN SIFT_LTO SIFT_UBSAN_SET SIFT_POINTER_OVE
 trap 'scripts/pgtest.sh stop >/dev/null 2>&1 || true; [[ -n ${KEEP:-} ]] || rm -rf "$WORK"' EXIT
 scripts/pgtest.sh install >"$WORK/build.log" 2>&1 || { tail -n 20 "$WORK/build.log" >&2; exit 1; }
 
-# the functions run since the counters were reset, as JSON on stdout: {"src/agg/topn/topn.c": ["sift_agg_topn_explain", ...]}
+if [[ -d $CACHE/tree/postgres && ! -d $CACHE/tree/src ]]; then
+	C_SUBDIR=postgres
+elif [[ -d $SIFT_BUILD_DIR/postgres && ! -d $SIFT_BUILD_DIR/src ]]; then
+	C_SUBDIR=postgres
+else
+	C_SUBDIR=src
+fi
+
+# the functions run since the counters were reset, as JSON on stdout: {"postgres/agg/topn/topn.c": ["sift_agg_topn_explain", ...]}
 executed() {
 	local f=()
-	mapfile -t f < <(find "$SIFT_BUILD_DIR/src" -name '*.gcda' | LC_ALL=C sort)
+	mapfile -t f < <(find "$SIFT_BUILD_DIR/$C_SUBDIR" -name '*.gcda' | LC_ALL=C sort)
 	if (( ${#f[@]} == 0 )); then
 		echo "focus-gen: no .gcda profiles produced" >&2
 		return 1
@@ -143,19 +151,25 @@ while True:
     if not isinstance(o, dict):
         raise SystemExit("focus-gen: gcov output is not a JSON object")
     objs += 1
+    cwd = str(o.get("current_working_directory") or "").replace("\\", "/").rstrip("/")
     for f in o.get("files", []):
-        if not f["file"].startswith("src/"): continue
+        norm = str(f.get("file", "")).replace("\\", "/")
+        if cwd and norm.startswith(cwd + "/"):
+            norm = norm[len(cwd) + 1:]
+        if norm.startswith("./"):
+            norm = norm[2:]
+        if not norm.startswith(("src/", "postgres/", "include/")): continue
         for fn in f.get("functions", []):
             if fn.get("execution_count", 0) > 0:
-                out.setdefault(f["file"], set()).add(re.sub(r"(\.(isra|constprop|part|cold|lto_priv)(\.[0-9]+)?)+$", "", fn["name"]))
+                out.setdefault(norm, set()).add(re.sub(r"(\.(isra|constprop|part|cold|lto_priv)(\.[0-9]+)?)+$", "", fn["name"]))
 if objs == 0:
     raise SystemExit("focus-gen: empty gcov JSON output")
 json.dump({k: sorted(v) for k, v in out.items()}, sys.stdout)'
 }
 # raw_executed: full validated gcov JSON v2 records (with branch counts/probabilities, no load/hot filtering or name stripping) as JSONL on stdout,
-# pruned to src/ files and positive function/line/branch entries so compare-profiles reads identical sets without tens of MB of zero-count noise per test.
+# pruned to repo C source/header files (postgres/, src/, include/) and positive function/line/branch entries so compare-profiles reads identical sets without tens of MB of zero-count noise per test.
 raw_executed() {
-	local gcda_root=${GCDA_ROOT:-$SIFT_BUILD_DIR/src}
+	local gcda_root=${GCDA_ROOT:-$SIFT_BUILD_DIR/$C_SUBDIR}
 	local f=()
 	mapfile -t f < <(find "$gcda_root" -name '*.gcda' | LC_ALL=C sort)
 	if (( ${#f[@]} == 0 )); then
@@ -165,11 +179,19 @@ raw_executed() {
 	gcov --json-format --stdout --branch-probabilities --branch-counts ${f[@]+"${f[@]}"} 2>/dev/null | python3 -I -c '
 import json, sys
 
-def is_src(raw):
+def is_src(raw, cwd=""):
     norm = raw.replace("\\", "/")
+    if cwd:
+        cwd_norm = cwd.replace("\\", "/").rstrip("/") + "/"
+        if norm.startswith(cwd_norm):
+            norm = norm[len(cwd_norm):]
     if norm.startswith("./"):
         norm = norm[2:]
-    return norm.startswith("src/") or "/src/" in norm
+    return (
+        norm.startswith(("postgres/", "src/", "include/"))
+        or "/postgres/" in norm
+        or "/src/" in norm
+    )
 
 dec = json.JSONDecoder()
 objs = 0
@@ -182,9 +204,10 @@ def emit(o):
         raise SystemExit("focus-gen: gcov output is not a JSON object")
     objs += 1
     last_obj = o
+    cwd = str(o.get("current_working_directory") or "")
     kept_files = []
     for fobj in o.get("files", []):
-        if not is_src(str(fobj.get("file", ""))):
+        if not is_src(str(fobj.get("file", "")), cwd):
             continue
         funcs = [fn for fn in fobj.get("functions", []) if int(fn.get("execution_count", 0)) > 0]
         lines = [
@@ -231,7 +254,7 @@ if emitted == 0:
     }
     sys.stdout.write(json.dumps(out, separators=(",", ":")) + "\n")'
 }
-reset() { find "${GCDA_ROOT:-$SIFT_BUILD_DIR/src}" -name '*.gcda' -delete; }
+reset() { find "${GCDA_ROOT:-$SIFT_BUILD_DIR/$C_SUBDIR}" -name '*.gcda' -delete; }
 
 diff_only_failure() {
 	local reg=$SIFT_TMP/regress diffs reports=()
@@ -316,11 +339,11 @@ if [[ -n $RAW_OUT ]]; then
 		for (( slot = 0; slot < workers; slot++ )); do
 			(
 				slot_dir=$WORK/s$slot
-				mkdir -p "$slot_dir/c" "$slot_dir/g/src"
-				link_gcno_tree "$SIFT_BUILD_DIR/src" "$slot_dir/g/src"
+				mkdir -p "$slot_dir/c" "$slot_dir/g/$C_SUBDIR"
+				link_gcno_tree "$SIFT_BUILD_DIR/$C_SUBDIR" "$slot_dir/g/$C_SUBDIR"
 				export SIFT_TMP=$slot_dir/c SIFT_PORT=$((base_port + slot)) SIFT_PORT_MAX=$((base_port + slot))
 				export GCOV_PREFIX=$slot_dir/g GCOV_PREFIX_STRIP=$strip_depth
-				GCDA_ROOT=$slot_dir/g/src
+				GCDA_ROOT=$slot_dir/g/$C_SUBDIR
 				trap 'scripts/pgtest.sh stop >/dev/null 2>&1 || true' EXIT
 				idx=0
 				while (( idx < ${#TESTS[@]} )); do
@@ -348,7 +371,7 @@ if [[ -n $RAW_OUT ]]; then
 		mkdir -p "$RAW_OUT/profiles/$(dirname "$t")"
 		mv "$WORK/raw/$t.jsonl" "$RAW_OUT/profiles/$t.jsonl"
 	done
-	gcno_count=$(find "$SIFT_BUILD_DIR/src" -name '*.gcno' | wc -l | tr -d ' ')
+	gcno_count=$(find "$SIFT_BUILD_DIR/$C_SUBDIR" -name '*.gcno' | wc -l | tr -d ' ')
 	pg_ver=$(pg_config --version 2>/dev/null || true)
 	gcov_ver=$(gcov --version 2>/dev/null | head -n 1 || true)
 	python3 -I -c '

@@ -202,6 +202,10 @@ def run_proof(
             "HEAD",
             "--",
             "src",
+            "postgres",
+            "include",
+            "rust",
+            "shaders",
             "sql",
             "Makefile",
             "pg_sift.control",
@@ -454,7 +458,7 @@ if argv[0] == "measure":
     fmt_idx = argv.index("--format")
     tests = [a for a in argv[fmt_idx + 2:] if not a.startswith("--")]
     out_dir.mkdir(parents=True, exist_ok=True)
-    src_marker = (meas_repo / "src/demo.c").read_text(encoding="utf-8").strip() if (meas_repo / "src/demo.c").is_file() else ""
+    src_marker = (meas_repo / "postgres/demo.c").read_text(encoding="utf-8").strip() if (meas_repo / "postgres/demo.c").is_file() else ""
     (out_dir / "meta.json").write_text(
         json.dumps({{"pg_version": "PostgreSQL 18.7", "gcov_version": "gcov 16.2.1", "gcno_count": 4, "src_marker": src_marker}}),
         encoding="utf-8",
@@ -581,11 +585,11 @@ sys.exit(res.returncode)
         )
         assert r_fail.returncode != 0, "stable loss proof run must exit non-zero"
 
-        # 5c. Production src/ change: base-wt keeps HEAD's src/ (with base's test/) and
+        # 5c. Production postgres/ change: base-wt keeps HEAD's postgres/ (with base's test/) and
         #     passes --allow-regress-diff only to old-* measure calls.
-        (fx / "src").mkdir(exist_ok=True)
-        (fx / "src/demo.c").write_text("v2\n", encoding="utf-8")
-        _git(fx, "add", "src/demo.c", env=git_env)
+        (fx / "postgres").mkdir(exist_ok=True)
+        (fx / "postgres/demo.c").write_text("v2\n", encoding="utf-8")
+        _git(fx, "add", "postgres/demo.c", env=git_env)
         _git(fx, "commit", "-q", "-m", "prod change", env=git_env)
         log_path.unlink()
         mode_path.write_text("unstable-only", encoding="utf-8")
