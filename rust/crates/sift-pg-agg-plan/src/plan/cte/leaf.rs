@@ -104,6 +104,17 @@ pub fn cstr_eq_str(a: *mut c_void, b: &str) -> bool {
     unsafe { CStr::from_ptr(a.cast::<c_char>()) }.to_bytes() == b.as_bytes()
 }
 
+/// Reads a nullable C string pointer into a stack-backed `SmallStr` (zero heap alloc for PG names).
+#[inline]
+pub fn small_cstr_u64(p: u64) -> sift_host::SmallStr {
+    if p == 0 {
+        return sift_host::SmallStr::new();
+    }
+    // SAFETY: `p` is a valid NUL-terminated PG string pointer.
+    let bytes = unsafe { CStr::from_ptr(p as usize as *const c_char) }.to_bytes();
+    sift_host::SmallStr::from_str_lossy_bytes(bytes)
+}
+
 /// Reads a nullable C string pointer into an owned Rust `String`.
 pub fn cstr_u64(p: u64) -> String {
     if p == 0 {

@@ -13,9 +13,11 @@ use sift_alloc::{ArenaFull, BudgetClass, MemPressure};
 
 pub mod page_guard;
 pub mod shadow;
+pub mod small_str;
 pub mod sort;
 pub mod stack_vec;
 
+pub use small_str::SmallStr;
 pub use stack_vec::StackVec;
 
 pub use page_guard::{

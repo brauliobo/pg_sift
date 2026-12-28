@@ -52,7 +52,7 @@ pub trait ExprPlanHost {
     fn list_nth(&self, l: u64, idx: usize) -> Result<u64, SiftError>;
     fn expr_type(&self, n: u64) -> Result<u32, SiftError>;
     fn base_type(&self, t: u32) -> Result<u32, SiftError>;
-    fn children(&self, n: u64) -> Result<Vec<u64>, SiftError>;
+    fn children(&self, n: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError>;
     fn var_info(&self, v: u64) -> Result<(u32, i16, u32), SiftError>;
     fn const_info(&self, c: u64) -> Result<(u32, bool, i64), SiftError>;
     fn param_info(&self, p: u64) -> Result<(u32, i32), SiftError>;

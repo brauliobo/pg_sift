@@ -13,7 +13,6 @@ use crate::ile::host_spec;
 use crate::ile::keys_src::sift_agg_table_lead;
 use crate::ile::safety::agg_rte_has_rls;
 use crate::ile::safety_pred;
-use crate::ile::sip_plan::sift_agg_sip_rel_paths;
 use crate::ile::unique_key::sift_agg_rel_unique_in_bound;
 use crate::ile::util::{sift_agg_index_addr_frac, sift_agg_rel_card_view};
 use crate::plan::bridge::pt;

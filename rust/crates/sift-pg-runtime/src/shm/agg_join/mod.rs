@@ -75,9 +75,9 @@ impl JoinHost for PgJoinHost {
         Ok(unsafe { sift_pg_sys::pg_list_len(list_ptr as usize as *const _) })
     }
     #[inline]
-    fn list_ptrs(&self, list_ptr: u64) -> Result<Vec<u64>, Self::Error> {
+    fn list_ptrs(&self, list_ptr: u64) -> Result<sift_host::StackVec<u64, 16>, Self::Error> {
         if list_ptr == 0 {
-            return Ok(Vec::new());
+            return Ok(sift_host::StackVec::new());
         }
         // SAFETY: `list_ptr` is a live PostgreSQL pointer `List`.
         let slice = unsafe {
@@ -89,7 +89,7 @@ impl JoinHost for PgJoinHost {
                 core::slice::from_raw_parts(elems.cast::<u64>(), len)
             }
         };
-        Ok(slice.to_vec())
+        Ok(sift_host::StackVec::from_slice(slice))
     }
     #[inline]
     fn list_oids(&self, list_ptr: u64) -> Result<Vec<u32>, Self::Error> {

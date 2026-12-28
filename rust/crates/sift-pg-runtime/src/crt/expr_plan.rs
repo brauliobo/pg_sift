@@ -1,5 +1,5 @@
 use super::expr_eval::{CSiftAggPgExpr, CSiftCoalesceArg};
-use super::host_cb::{pg_children, pg_node_list};
+use super::host_cb::{pg_node_list, with_pg_children};
 use core::ffi::c_void;
 use sift_col_am::expr_plan::{
     ExprPlanHost, run_cache_ok, run_case_count_pred, run_coal_plan_init, run_collect_vars,
@@ -28,8 +28,27 @@ impl ExprPlanHost for PgExprPlanHost {
     fn base_type(&self, t: u32) -> Result<u32, SiftError> {
         Ok(native_ast::base_type(u32::from(t))? as u32)
     }
-    fn children(&self, n: u64) -> Result<Vec<u64>, SiftError> {
-        pg_children(n, 0, 0, false)
+    fn children(&self, n: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
+        if n == 0 {
+            return Ok(sift_host::StackVec::new());
+        }
+        if matches!(
+            native_ast::tag(n as *const _),
+            1 | 2 | 3 | 15 | 35 | 36 | 37
+        ) {
+            return Ok(sift_host::StackVec::new());
+        }
+        let mut out = sift_host::StackVec::new();
+        if sift_pg_agg_plan::plan::host::client::try_expr_children_fast(
+            n as usize as *mut c_void,
+            false,
+            &mut out,
+        ) {
+            return Ok(out);
+        }
+        with_pg_children(n, 0, 0, false, |items| {
+            Ok(sift_host::StackVec::from_slice(items))
+        })
     }
     fn var_info(&self, v: u64) -> Result<(u32, i16, u32), SiftError> {
         let p = native_ast::var_info(v as *const _);

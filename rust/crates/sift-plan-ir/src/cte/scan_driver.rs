@@ -381,7 +381,7 @@ fn collect_readers_walk<H: CteScanHost>(
     h: &mut H,
     q: PgPtr,
     depth: u32,
-    readers: &mut HashMap<String, (PgPtr, i32)>,
+    readers: &mut HashMap<sift_host::SmallStr, (PgPtr, i32)>,
 ) -> Result<(), H::Error> {
     if q.is_none() || h.node_kind(q) != PG_NODE_QUERY {
         return Ok(());
@@ -391,7 +391,7 @@ fn collect_readers_walk<H: CteScanHost>(
     for rte in list_ptrs(h, qi.rtable) {
         let ri = h.rte_info(rte);
         if ri.kind == PG_RTE_CTE && ri.ctelevelsup == depth {
-            if let Some(entry) = readers.get_mut(&ri.ctename) {
+            if let Some(entry) = readers.get_mut(ri.ctename.as_str()) {
                 entry.0 = rte;
                 entry.1 += 1;
             }
@@ -416,7 +416,7 @@ fn collect_readers_sublink<H: CteScanHost>(
     h: &mut H,
     sl: PgPtr,
     depth: u32,
-    readers: &mut HashMap<String, (PgPtr, i32)>,
+    readers: &mut HashMap<sift_host::SmallStr, (PgPtr, i32)>,
 ) -> Result<(), H::Error> {
     let (sub, test) = h.sublink_parts(sl);
     for nested in h.collect_sublinks(test, false, false)? {
@@ -437,7 +437,7 @@ pub fn run_move_readers<H: CteScanHost>(h: &mut H, q: PgPtr) -> Result<(), H::Er
         return Ok(());
     }
     let ctes = list_ptrs(h, qi.ctes);
-    let mut readers: HashMap<String, (PgPtr, i32)> = HashMap::new();
+    let mut readers: HashMap<sift_host::SmallStr, (PgPtr, i32)> = HashMap::new();
     for &cte in &ctes {
         let ci = h.cte_info(cte);
         if ci.refcount == 1 && h.cte_inlined(cte)? {
@@ -450,7 +450,7 @@ pub fn run_move_readers<H: CteScanHost>(h: &mut H, q: PgPtr) -> Result<(), H::Er
     collect_readers_walk(h, q, 0, &mut readers)?;
     for &cte in ctes.iter().rev() {
         let ci = h.cte_info(cte);
-        if let Some(&(rte, refs)) = readers.get(&ci.name)
+        if let Some(&(rte, refs)) = readers.get(ci.name.as_str())
             && refs == 1
         {
             h.move_reader_inline_cte(rte, cte)?;
@@ -459,7 +459,9 @@ pub fn run_move_readers<H: CteScanHost>(h: &mut H, q: PgPtr) -> Result<(), H::Er
     let mut kept = Vec::new();
     for &cte in &ctes {
         let ci = h.cte_info(cte);
-        let moved = readers.get(&ci.name).is_some_and(|&(_, refs)| refs == 1);
+        let moved = readers
+            .get(ci.name.as_str())
+            .is_some_and(|&(_, refs)| refs == 1);
         if !moved {
             kept.push(cte);
         }

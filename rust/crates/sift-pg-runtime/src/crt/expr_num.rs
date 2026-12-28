@@ -35,7 +35,7 @@ impl CNumHost {
     fn new(rs: *mut c_void) -> Self {
         Self {
             rs,
-            cols: RefCell::new(Vec::with_capacity(SIFT_VN_MAX_FACTORS)),
+            cols: RefCell::new(Vec::new()),
         }
     }
     fn count_star_of(a: u64) -> Result<u64, SiftError> {

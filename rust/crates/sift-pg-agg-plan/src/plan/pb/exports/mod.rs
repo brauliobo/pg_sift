@@ -151,12 +151,6 @@ pub fn sift_agg_refuse_init() {
 pub unsafe extern "C" fn sift_agg_note_preagg_used(oid: u32) {
     planner_entry(|| refuse::export_note_preagg_used(oid))
 }
-pub unsafe extern "C" fn sift_agg_slice_cuts(e: *mut c_void, h: *mut c_void) -> *mut c_void {
-    planner_entry(|| misc_plan::export_slice_cuts(e, h))
-}
-pub unsafe extern "C" fn sift_agg_cut_find(c: *mut c_void, a: *mut c_void) -> *mut c_void {
-    planner_entry(|| crate::plan::pb::misc::cut_find_rs(c, a))
-}
 pub unsafe extern "C" fn sift_agg_cut_desc(b: *mut c_void, a: *mut c_void) {
     planner_entry(|| crate::plan::pb::misc::cut_desc_rs(b, a))
 }
@@ -250,9 +244,6 @@ pub unsafe extern "C" fn sift_agg_place_date_shift_key(
 ) -> bool {
     planner_entry(|| misc_plan::place_date_shift_key_rs(p, e, g.cast(), hv, av))
 }
-pub unsafe extern "C" fn sift_agg_note_normal(l: *mut sift_abi::HostRelOptInfo) {
-    planner_entry(|| crate::plan::pb::rules::note_normal_rs(l))
-}
 pub unsafe extern "C" fn sift_agg_normal_cost(l: *mut sift_abi::HostRelOptInfo, k: f64) -> f64 {
     planner_entry(|| rules_cte::export_normal_cost(l, k))
 }
@@ -279,9 +270,6 @@ pub unsafe extern "C" fn sift_agg_kind_takes_col(a: *mut c_void, c: bool) -> boo
 }
 pub unsafe extern "C" fn sift_agg_const_keys_as_written(p: *mut c_void) -> bool {
     planner_entry(|| rules_cte::const_keys_as_written_rs(p))
-}
-pub unsafe extern "C" fn sift_agg_const_grouping_ok(p: *mut c_void, g: *mut c_void) -> bool {
-    planner_entry(|| rules_cte::const_grouping_ok_rs(p, g))
 }
 pub unsafe extern "C" fn sift_agg_const_key_groupings(p: *mut c_void, o: *mut c_void) -> bool {
     planner_entry(|| rules_cte::const_key_groupings_rs(p, o.cast()))

@@ -19,14 +19,14 @@ impl CteWindowHost for PgCteHost {
     }
     fn pull_vars(&mut self, n: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = from_ptr(pg::window_vars(to_ptr(n))?);
-        Ok(list_ptrs(self, lp))
+        Ok(list_ptrs(self, lp).to_vec())
     }
     fn quals_ec_safe(&mut self, quals: PgPtr, flags: u8) -> Result<bool, SiftError> {
         pg::safe_quals(to_ptr(quals), flags)
     }
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = from_ptr(pg::and_clauses(to_ptr(quals))?);
-        Ok(list_ptrs(self, lp))
+        Ok(list_ptrs(self, lp).to_vec())
     }
     fn contain_window_func(&mut self, n: PgPtr) -> Result<bool, SiftError> {
         pg::contains_window(to_ptr(n))

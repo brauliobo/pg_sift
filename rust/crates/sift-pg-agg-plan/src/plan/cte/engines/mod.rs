@@ -11,19 +11,18 @@ use crate::plan::cte::leaf::{
     F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL,
     F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL, FD_CTE_NAME, FD_CTE_QUERY, FD_CTE_REC,
     FD_CTE_REFCOUNT, FD_CTEST_COLL, FD_CTEST_TYPID, FD_CTEST_TYPMOD, FD_FE_COLLID, FD_FE_RETSET,
-    FD_FE_RETTYPE, FD_FROM_LIST, FD_FROM_QUALS, FD_JOIN_ALIAS, FD_JOIN_LARG, FD_JOIN_QUALS,
-    FD_JOIN_RARG, FD_JOIN_RTI, FD_JOIN_TYPE, FD_JOIN_USING, FD_NTEST_ARG, FD_NTEST_ISROW,
-    FD_NTEST_TYPE, FD_OPER_RETSET, FD_Q_JOINTREE, FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_FUNCS,
-    FD_RTE_GROUPEXPRS, FD_RTE_LATERAL, FD_RTE_SEC_BARRIER, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF,
-    FD_RTE_SUBQUERY, FD_RTE_VALUES, FD_RTF_EXPR, FD_RTR_RTI, FD_SET_COMBINE_ALL,
-    FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG, FD_TE_SGREF, NK_CONST,
-    NK_DISTINCT, NK_FROM, NK_FUNC, NK_JOIN, NK_LIST, NK_NULLTEST, NK_OP, NK_QUERY, NK_RELABEL,
-    NK_RTE, NK_RTR, NK_SETOP, NK_SUBLINK, NK_VAR, PG_CMD_SELECT, PG_JOIN_FULL, PG_JOIN_INNER,
-    PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_LIMIT_COUNT, PG_NTEST_IS_NOT_NULL, PG_NTEST_IS_NULL,
-    PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES,
-    PG_SET_COMBINE_UNION, PL_FIRST_NORMAL_OID, fd_get, fd_set, node_tags, p_bms_add, p_bms_free,
-    p_bms_member, p_bms_members, p_lappend, p_list_free, p_list_len, p_list_nth, p_list_nth_oid,
-    p_ptrs_to_list, pg_is_18_plus,
+    FD_FE_RETTYPE, FD_JOIN_ALIAS, FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG, FD_JOIN_RTI,
+    FD_JOIN_TYPE, FD_JOIN_USING, FD_NTEST_ARG, FD_NTEST_ISROW, FD_NTEST_TYPE, FD_OPER_RETSET,
+    FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_FUNCS, FD_RTE_GROUPEXPRS, FD_RTE_LATERAL,
+    FD_RTE_SEC_BARRIER, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_RTE_VALUES,
+    FD_RTF_EXPR, FD_SET_COMBINE_ALL, FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG,
+    FD_TE_SGREF, NK_CONST, NK_DISTINCT, NK_FROM, NK_FUNC, NK_JOIN, NK_LIST, NK_NULLTEST, NK_OP,
+    NK_QUERY, NK_RELABEL, NK_RTE, NK_RTR, NK_SETOP, NK_SUBLINK, NK_VAR, PG_CMD_SELECT,
+    PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_LIMIT_COUNT, PG_NTEST_IS_NOT_NULL,
+    PG_NTEST_IS_NULL, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_RELATION, PG_RTE_SUBQUERY,
+    PG_RTE_VALUES, PG_SET_COMBINE_UNION, PL_FIRST_NORMAL_OID, fd_get, fd_set, node_tags, p_bms_add,
+    p_bms_free, p_bms_member, p_bms_members, p_lappend, p_list_free, p_list_len, p_list_nth,
+    p_list_nth_oid, p_ptrs_to_list, pg_is_18_plus,
 };
 use crate::plan::cte::tree::{
     WalkCtrl, fold_values_expr, make_int_const, mutate_expr, planner_replaces,
@@ -32,12 +31,6 @@ use crate::plan::cte::tree::{
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::fields;
-use crate::plan::host::fields::{
-    FD_QUERY_CTELIST, FD_QUERY_DISTINCTCLAUSE, FD_QUERY_GROUPCLAUSE, FD_QUERY_GROUPINGSETS,
-    FD_QUERY_HASAGGS, FD_QUERY_HASMODIFYINGCTE, FD_QUERY_HASROWSECURITY, FD_QUERY_HASSUBLINKS,
-    FD_QUERY_HASTARGETSRFS, FD_QUERY_HASWINDOWFUNCS, FD_QUERY_HAVINGQUAL, FD_QUERY_LIMITCOUNT,
-    FD_QUERY_LIMITOFFSET, FD_QUERY_ROWMARKS, FD_QUERY_SETOPERATIONS, FD_QUERY_SORTCLAUSE,
-};
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{cte, pg};
 use crate::plan::join::pg::u64_p;
@@ -88,49 +81,43 @@ fn pack_qflags_rs(q: *mut c_void) -> u64 {
     } else {
         ptr::null_mut::<c_void>()
     };
-    let clauses = crate::plan::host::client::fd_flags(
-        q,
-        [
-            FD_QUERY_SETOPERATIONS,
-            FD_QUERY_LIMITCOUNT,
-            FD_QUERY_LIMITOFFSET,
-            FD_QUERY_HAVINGQUAL,
-        ],
-    );
-    let features = crate::plan::host::client::fd_flags(
-        q,
-        [
-            FD_QUERY_HASAGGS,
-            FD_QUERY_GROUPCLAUSE,
-            FD_QUERY_GROUPINGSETS,
-            FD_QUERY_HASWINDOWFUNCS,
-            FD_QUERY_DISTINCTCLAUSE,
-            FD_QUERY_HASSUBLINKS,
-            FD_QUERY_ROWMARKS,
-            FD_QUERY_HASTARGETSRFS,
-            FD_QUERY_CTELIST,
-            FD_QUERY_SORTCLAUSE,
-            FD_QUERY_HASMODIFYINGCTE,
-            FD_QUERY_HASROWSECURITY,
-        ],
-    );
-    let bit = |cond: bool, sh: u32| if cond { 1u64 << sh } else { 0 };
-    bit(read::query_command_type(q) == PG_CMD_SELECT, 0)
-        | (u64::from(clauses) << 1)
-        | bit(!jt.is_null(), 5)
-        | bit(!jq.is_null(), 6)
-        | (u64::from(features) << 7)
-        | bit(!jt.is_null() && fl.is_null(), 19)
-        | bit(!f0.is_null(), 20)
-        | bit(rti0 != 0, 21)
-        | bit(!f0.is_null() && node_tags(f0).1 == NK_JOIN, 22)
-        | bit(f0_fn, 23)
-        | bit(rlen == 0, 24)
-        | bit(rlen == 1, 25)
-        | bit(rlen == 3, 26)
-        | bit(!jq.is_null() && node_tags(jq).1 == NK_CONST, 27)
-        | bit(read::query_limit_option(q) == PG_LIMIT_COUNT, 28)
-        | bit(rlen == 1 && rti0 == 1 && f0_fn, 29)
+    let flags_arr = [
+        read::query_command_type(q) == PG_CMD_SELECT,
+        !read::query_set_operations(q).is_null(),
+        !read::query_limit_count(q).is_null(),
+        !read::query_limit_offset(q).is_null(),
+        !read::query_having_qual(q).is_null(),
+        !jt.is_null(),
+        !jq.is_null(),
+        read::query_has_aggs(q) != 0,
+        !read::query_group_clause(q).is_null(),
+        !read::query_grouping_sets(q).is_null(),
+        read::query_has_window_funcs(q) != 0,
+        !read::query_distinct_clause(q).is_null(),
+        read::query_has_sub_links(q) != 0,
+        !read::query_row_marks(q).is_null(),
+        read::query_has_target_srfs(q) != 0,
+        !read::query_cte_list(q).is_null(),
+        !read::query_sort_clause(q).is_null(),
+        read::query_has_modifying_cte(q) != 0,
+        read::query_has_row_security(q) != 0,
+        !jt.is_null() && fl.is_null(),
+        !f0.is_null(),
+        rti0 != 0,
+        !f0.is_null() && node_tags(f0).1 == NK_JOIN,
+        f0_fn,
+        rlen == 0,
+        rlen == 1,
+        rlen == 3,
+        !jq.is_null() && node_tags(jq).1 == NK_CONST,
+        read::query_limit_option(q) == PG_LIMIT_COUNT,
+        rlen == 1 && rti0 == 1 && f0_fn,
+    ];
+    let mut packed = 0u64;
+    for (sh, cond) in flags_arr.into_iter().enumerate() {
+        packed |= u64::from(cond) << sh;
+    }
+    packed
 }
 pub(super) fn rewrite_tag(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0; 4];

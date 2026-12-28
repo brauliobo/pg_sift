@@ -91,25 +91,26 @@ pub unsafe extern "C" fn sift_gj_bits_close(b: *mut c_void) {
     }
 }
 /* ---- Settings, pricing (PG 17 disable_cost preserved), & live hooks ---- */
+pub(crate) fn force_price_impl(p: *mut c_void) -> Result<(), SiftError> {
+    let w = native::path_cost_raw(p as *mut _)?;
+    let sc = f64::from_bits(w[0]);
+    let tc = f64::from_bits(w[1]);
+    let rs = f64::from_bits(w[2]);
+    let rt = f64::from_bits(w[3]);
+    let pg17 = w[4] != 0;
+    let (ns, nt) = if pg17 && sift_agg_force.load(Ordering::Relaxed) {
+        (
+            (sc - rs) + sift_agg_forced(rs),
+            (tc - rt) + sift_agg_forced(rt),
+        )
+    } else {
+        (sift_agg_forced(sc), sift_agg_forced(tc))
+    };
+    leaf::path_cost(p, ns, nt)?;
+    Ok(())
+}
 pub unsafe extern "C" fn sift_agg_force_price(p: *mut c_void) {
-    ile_pg_entry!((), {
-        let w = native::path_cost_raw(p as *mut _)?;
-        let sc = f64::from_bits(w[0]);
-        let tc = f64::from_bits(w[1]);
-        let rs = f64::from_bits(w[2]);
-        let rt = f64::from_bits(w[3]);
-        let pg17 = w[4] != 0;
-        let (ns, nt) = if pg17 && sift_agg_force.load(Ordering::Relaxed) {
-            (
-                (sc - rs) + sift_agg_forced(rs),
-                (tc - rt) + sift_agg_forced(rt),
-            )
-        } else {
-            (sift_agg_forced(sc), sift_agg_forced(tc))
-        };
-        leaf::path_cost(p, ns, nt)?;
-        Ok(())
-    })
+    ile_pg_entry!((), { force_price_impl(p) })
 }
 pub unsafe fn sift_agg_live_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,

@@ -127,13 +127,6 @@ pub(crate) mod read {
         var_type => pg_var_type;
         var_typmod => pg_var_typmod;
         cte_query => pg_cte_query;
-        winfunc_args => pg_winfunc_args;
-        winfunc_aggfilter => pg_winfunc_aggfilter;
-        case_arg => pg_case_arg;
-        case_args => pg_case_args;
-        case_defresult => pg_case_defresult;
-        casewhen_expr => pg_casewhen_expr;
-        casewhen_result => pg_casewhen_result;
         rte_tablefunc => pg_rte_tablefunc;
     }
     pointers! { sift_abi::PgList;
@@ -459,7 +452,7 @@ pub(crate) fn extra_expr_children(node: *mut c_void, ast: u8) -> Option<([u64; 2
     })
 }
 
-pub(crate) fn try_visit_expr_children<E>(
+pub fn try_visit_expr_children<E>(
     node: *mut core::ffi::c_void,
     mutate: bool,
     mut visit: impl FnMut(*mut core::ffi::c_void) -> Result<bool, E>,
@@ -531,52 +524,24 @@ pub(crate) fn try_visit_expr_children<E>(
             emit_node(ptr_at(off), false, &mut visit)?
         }
         29 if !mutate => {
-            emit_list(
-                read::winfunc_args(node) as usize as *mut sift_abi::PgList,
-                false,
-                &mut visit,
-            )? || emit_node(
-                read::winfunc_aggfilter(node) as usize as *mut c_void,
-                false,
-                &mut visit,
-            )?
+            emit_list(ptr_at(l.winfunc_args).cast(), false, &mut visit)?
+                || emit_node(ptr_at(l.winfunc_aggfilter), false, &mut visit)?
         }
         30 => {
-            emit_node(
-                read::case_arg(node) as usize as *mut c_void,
-                mutate,
-                &mut visit,
-            )? || emit_list(
-                read::case_args(node) as usize as *mut sift_abi::PgList,
-                mutate,
-                &mut visit,
-            )? || emit_node(
-                read::case_defresult(node) as usize as *mut c_void,
-                mutate,
-                &mut visit,
-            )?
+            emit_node(ptr_at(l.case_arg), mutate, &mut visit)?
+                || emit_list(ptr_at(l.case_args).cast(), mutate, &mut visit)?
+                || emit_node(ptr_at(l.case_defresult), mutate, &mut visit)?
         }
         31 => {
-            emit_node(
-                read::casewhen_expr(node) as usize as *mut c_void,
-                mutate,
-                &mut visit,
-            )? || emit_node(
-                read::casewhen_result(node) as usize as *mut c_void,
-                mutate,
-                &mut visit,
-            )?
+            emit_node(ptr_at(l.casewhen_expr), mutate, &mut visit)?
+                || emit_node(ptr_at(l.casewhen_result), mutate, &mut visit)?
         }
         17 if !mutate => {
-            emit_list(read::agg_directargs(node), false, &mut visit)?
-                || emit_list(read::agg_args(node), false, &mut visit)?
-                || emit_list(read::agg_order(node), false, &mut visit)?
-                || emit_list(read::agg_distinct(node), false, &mut visit)?
-                || emit_node(
-                    read::agg_filter(node).cast::<core::ffi::c_void>(),
-                    false,
-                    &mut visit,
-                )?
+            emit_list(ptr_at(l.agg_directargs).cast(), false, &mut visit)?
+                || emit_list(ptr_at(l.agg_args).cast(), false, &mut visit)?
+                || emit_list(ptr_at(l.agg_order).cast(), false, &mut visit)?
+                || emit_list(ptr_at(l.agg_distinct).cast(), false, &mut visit)?
+                || emit_node(ptr_at(l.agg_filter), false, &mut visit)?
         }
         5 | 26 | 27 | 28 | 63 if !mutate => {
             let Some((lists, nodes)) = extra_expr_children(node, ast) else {
@@ -598,7 +563,7 @@ pub(crate) fn try_visit_expr_children<E>(
     Ok(Some(stopped))
 }
 #[inline]
-pub(crate) fn try_expr_children_fast(
+pub fn try_expr_children_fast(
     node: *mut core::ffi::c_void,
     mutate: bool,
     out: &mut sift_host::StackVec<u64, 16>,

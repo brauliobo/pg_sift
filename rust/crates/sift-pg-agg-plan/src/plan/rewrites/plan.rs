@@ -30,10 +30,9 @@ use crate::plan::host::invoke;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
 use crate::plan::host::snapshot;
-use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 use crate::plan::pb::exports::{
     sift_agg_arm_used, sift_agg_const_key_groupings, sift_agg_const_keys_as_written,
-    sift_agg_const_keys_output, sift_agg_slice_cuts,
+    sift_agg_const_keys_output,
 };
 use crate::plan::pb::rules_cte::sift_agg_const_keys_number;
 use crate::plan::qual::exports::sift_agg_json_type_clash;
@@ -250,7 +249,7 @@ pub fn compile_head_impl(
         ap.jexpr_order = 0;
         ap.jexpr_last_order = 0;
         ap.jexpr_unordered = false;
-        ap.cuts = invoke::ptr_ptr_ptr(sift_agg_slice_cuts as *mut c_void, exprs, having)?;
+        ap.cuts = crate::plan::pb::misc_plan::export_slice_cuts(exprs, having)?;
         let mut consts = ptr::null_mut::<c_void>();
         if !compile_keys(p, group_exprs)?
             || invoke::bool_ptr_ptr(
@@ -309,7 +308,7 @@ pub fn compile_on_impl(
         )? != 0
         {
             agg_refused_at(ap, AGG_REFUSE_JSONB, ptr::null_mut())
-        } else if invoke::bool_ptr(sift_agg_json_cast_order_ok as *mut c_void, p.cast())? == 0 {
+        } else if !crate::plan::order::jsonb::json_cast_order_ok_impl(p.cast())? {
             agg_refused_at(ap, AGG_REFUSE_JSON_ORDER, ptr::null_mut())
         } else {
             true

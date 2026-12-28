@@ -73,8 +73,8 @@ use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
 use crate::plan::pb::exports::card::sift_agg_score_col;
 use crate::plan::pb::exports::{
-    sift_agg_agg_kind, sift_agg_agg_kind_with_constant, sift_agg_const_grouping_ok,
-    sift_agg_cut_find, sift_agg_kind_takes, sift_agg_kind_takes_col,
+    sift_agg_agg_kind, sift_agg_agg_kind_with_constant, sift_agg_kind_takes,
+    sift_agg_kind_takes_col,
 };
 use crate::plan::qual::exports::sift_agg_json_group;
 use crate::plan::rewrites::offset_sums::{
@@ -708,12 +708,11 @@ pub fn compile_aggs(p: *mut CAggPlan, e: *mut c_void, order: i32) -> Result<bool
             }
             if t == TAG_AGGREF {
                 let cuts = (*p).cuts;
-                n = invoke::ptr_ptr_ptr(sift_agg_cut_find as *mut c_void, cuts, n)?;
+                n = crate::plan::pb::misc::cut_find_rs(cuts, n)?;
             }
             if scan_tlist_has(p, n)? {
                 if t == TAG_GROUPING_FUNC
-                    && invoke::bool_ptr_ptr(sift_agg_const_grouping_ok as *mut c_void, p.cast(), n)?
-                        == 0
+                    && !crate::plan::pb::rules_cte::const_grouping_ok_rs(p.cast(), n)?
                 {
                     return Ok(agg_refused_at(&mut *p, AGG_REFUSE_KEY, n));
                 }

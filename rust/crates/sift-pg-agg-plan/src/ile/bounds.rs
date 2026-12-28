@@ -401,9 +401,16 @@ impl BoundsHost for IleBoundsHost {
         Ok((max, op))
     }
     fn int_op_parse_name(&self, name: &str) -> (i64, i32) {
-        let mut buf = name.as_bytes().to_vec();
-        buf.push(0);
+        let bytes = name.as_bytes();
         let mut op = 0i32;
+        if bytes.len() < 64 {
+            let mut buf = [0u8; 64];
+            buf[..bytes.len()].copy_from_slice(bytes);
+            let max = unsafe { sift_rs_int_op_parse(buf.as_ptr().cast(), &mut op) };
+            return (max, op);
+        }
+        let mut buf = bytes.to_vec();
+        buf.push(0);
         let max = unsafe { sift_rs_int_op_parse(buf.as_ptr().cast(), &mut op) };
         (max, op)
     }

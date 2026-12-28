@@ -120,27 +120,23 @@ pub fn take_child(out: *mut c_void, limit: f64) -> Result<*mut c_void, SiftError
 pub extern "C" fn sift_agg_scope_restore_skip_preagg(prev_skip_out: *const c_void) {
     DETACHED_SKIP_PREAGG_OUT.with(|cell| cell.set((prev_skip_out.cast_mut()) as usize as u64));
 }
-pub unsafe extern "C" fn sift_agg_scope_out_has_summary_path(out: *const c_void) -> bool {
-    unsafe {
-        scope_pg_call(false, || {
-            let cur = DETACHED_SKIP_PREAGG_OUT.with(Cell::get) as usize as *mut c_void;
-            if cur != out.cast_mut() {
-                let pl = scope_pg::relation_paths(out.cast_mut())?.1;
-                let mut has_scope = false;
-                for i in 0..list_len(pl)? {
-                    if (nodes::path_startup_cost_fields(list_nth(pl, i)?)?.3 & 4) != 0 {
-                        has_scope = true;
-                        break;
-                    }
-                }
-                if !has_scope {
-                    return Ok(false);
-                }
+pub(crate) fn out_has_summary_path_impl(out: *const c_void) -> Result<bool, SiftError> {
+    let cur = DETACHED_SKIP_PREAGG_OUT.with(Cell::get) as usize as *mut c_void;
+    if cur != out.cast_mut() {
+        let pl = scope_pg::relation_paths(out.cast_mut())?.1;
+        let mut has_scope = false;
+        for i in 0..list_len(pl)? {
+            if (nodes::path_startup_cost_fields(list_nth(pl, i)?)?.3 & 4) != 0 {
+                has_scope = true;
+                break;
             }
-            let h = PgScopeHost::new(&path_ext);
-            run_out_has_summary_path(&h, p2u(out))
-        })
+        }
+        if !has_scope {
+            return Ok(false);
+        }
     }
+    let h = PgScopeHost::new(&path_ext);
+    run_out_has_summary_path(&h, p2u(out))
 }
 pub unsafe extern "C" fn sift_agg_scope_detach_summary_paths(
     out: *mut c_void,

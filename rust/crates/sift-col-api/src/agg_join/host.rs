@@ -510,8 +510,8 @@ impl RelSet {
         self.high.iter().all(|id| other.high.contains(id))
     }
 
-    pub fn members(&self) -> Vec<u32> {
-        let mut out = Vec::with_capacity(self.len());
+    pub fn members(&self) -> sift_host::StackVec<u32, 16> {
+        let mut out = sift_host::StackVec::with_capacity(self.len());
         for (i, &word) in self.low.iter().enumerate() {
             let mut w = word;
             while w != 0 {
@@ -520,7 +520,9 @@ impl RelSet {
                 w &= w - 1;
             }
         }
-        out.extend(self.high.iter().copied());
+        for &id in &self.high {
+            out.push(id);
+        }
         out
     }
 }
@@ -570,7 +572,10 @@ pub trait JoinHost {
         if set.is_empty() {
             return Ok(0);
         }
-        let mems: Vec<i32> = set.members().into_iter().map(|v| v as i32).collect();
+        let mut mems = sift_host::StackVec::<i32, 16>::with_capacity(set.len());
+        for v in set.members() {
+            mems.push(v as i32);
+        }
         let r = self.ext(AggJoinOp::BmsBuild as u32, 0, 0, 0, &[], &mems, &mut [])?;
         Ok(r[0])
     }
@@ -582,9 +587,9 @@ pub trait JoinHost {
         Ok(self.pg(AggJoinOp::ListLen as u32, list_ptr, 0, 0)?[0] as usize)
     }
 
-    fn list_ptrs(&self, list_ptr: u64) -> Result<Vec<u64>, Self::Error> {
+    fn list_ptrs(&self, list_ptr: u64) -> Result<sift_host::StackVec<u64, 16>, Self::Error> {
         let n = self.list_len(list_ptr)?;
-        let mut out = Vec::with_capacity(n);
+        let mut out = sift_host::StackVec::with_capacity(n);
         for i in 0..n {
             out.push(self.pg(AggJoinOp::ListNthPtr as u32, list_ptr, 0, i as i32)?[0]);
         }

@@ -288,6 +288,13 @@ impl<T: PartialEq, const N: usize> PartialEq<&[T]> for StackVec<T, N> {
     }
 }
 
+impl<T: PartialEq, const N: usize> PartialEq<Vec<T>> for StackVec<T, N> {
+    #[inline]
+    fn eq(&self, other: &Vec<T>) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
 impl<T: Copy + Default, const N: usize> FromIterator<T> for StackVec<T, N> {
     #[inline]
     fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {

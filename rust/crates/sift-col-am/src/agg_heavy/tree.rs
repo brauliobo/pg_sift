@@ -223,8 +223,12 @@ fn sublinks_have_rls(host: &impl TreeHost, node: u64) -> Result<bool, SiftError>
     if node == 0 {
         return Ok(false);
     }
-    if host.tag(node)? == TAG_QUERY {
-        return query_has_rls(host, node);
+    match host.tag(node)? {
+        TAG_QUERY => return query_has_rls(host, node),
+        TAG_VAR | 2 | 15 | 35 | 36 | 37 => {
+            return Ok(false);
+        }
+        _ => {}
     }
     host.any_child(node, |child| sublinks_have_rls(host, child))
 }

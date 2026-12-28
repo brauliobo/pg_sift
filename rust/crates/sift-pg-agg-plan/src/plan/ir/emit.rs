@@ -377,6 +377,7 @@ pub fn plan_statement_impl(
             disc_res?;
             return cte_plan_query_op(pctx, parse);
         }
+        let _rls_scope = crate::ile::safety::RlsPlanScope::enter();
         let mut w = CCteWalk::with_memo(&mut memo);
         let mut dw = CCteWalk::with_memo(&mut memo);
         let mut probe_once = false;

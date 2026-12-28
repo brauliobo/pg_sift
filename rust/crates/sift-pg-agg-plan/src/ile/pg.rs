@@ -1,5 +1,4 @@
 use crate::guard::run_ffi;
-use crate::hooks::pg_children;
 use crate::hooks::pg_fields;
 use crate::ile::{leaf, native};
 use crate::plan::host::client;
@@ -158,8 +157,27 @@ pub fn get_base_type(oid: u32) -> Result<u32, SiftError> {
     Ok(native_ast::base_type(u32::from(oid))? as u32)
 }
 #[inline]
-pub fn children_of(n: *const c_void, kind: c_int, flags: c_int) -> Result<Vec<u64>, SiftError> {
-    pg_children(u64_p(n.cast_mut()), kind, flags, false)
+pub fn children_of(
+    n: *const c_void,
+    kind: c_int,
+    flags: c_int,
+) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
+    if n.is_null() {
+        return Ok(sift_host::StackVec::new());
+    }
+    if kind == 0 {
+        let mut out = sift_host::StackVec::new();
+        if crate::plan::host::client::try_expr_children_fast(n.cast_mut(), false, &mut out) {
+            return Ok(out);
+        }
+    }
+    sift_pg_core::sys::crt::host_cb::with_pg_children(
+        u64_p(n.cast_mut()),
+        kind,
+        flags,
+        false,
+        |items| Ok(sift_host::StackVec::from_slice(items)),
+    )
 }
 #[inline]
 pub fn cstr_ref<'a>(p: *const c_char) -> Option<&'a str> {

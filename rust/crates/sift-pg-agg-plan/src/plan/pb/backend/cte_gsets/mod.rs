@@ -12,14 +12,12 @@ use crate::ile::periodic_text::sift_agg_text_match;
 use crate::ile::safety::agg_aggref_raises;
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::exports::{
-    sift_cte_collect_deferred_fences, sift_cte_dimension_candidate,
-    sift_cte_fact_has_competing_index, sift_cte_hit_deferred_fences,
-    sift_cte_hoist_in_body_and_deps, sift_cte_inlined, sift_cte_needs_materialization,
+    sift_cte_collect_deferred_fences, sift_cte_fact_has_competing_index,
+    sift_cte_hit_deferred_fences, sift_cte_hoist_in_body_and_deps, sift_cte_needs_materialization,
     sift_cte_prepare_filters, sift_cte_prepare_safe_queries, sift_cte_readers_raise_alike,
     sift_cte_restore_deferred_fences, sift_cte_same_join_order, sift_cte_scope_key,
     sift_cte_swapped_join_order, sift_cte_tag_deferred_fences, sift_cte_tag_join_inputs,
-    sift_cte_tuplestore_cost, sift_cte_union_all, sift_cte_wrap_deferred_fences,
-    sift_cte_wrap_rte_offset_zero,
+    sift_cte_tuplestore_cost, sift_cte_wrap_deferred_fences, sift_cte_wrap_rte_offset_zero,
 };
 use crate::plan::cte::scan;
 use crate::plan::host::client::fd_ptr;
@@ -370,8 +368,11 @@ impl InlineCte {
             let g0 = snapshot::planner_settings();
             let scope_on = (g0.flags & (1 << 2)) != 0;
             if !(scope_on
-                && invoke::u32_ptr_ptr(sift_cte_dimension_candidate as *mut c_void, cte, w_top)?
-                    != 0)
+                && sift_plan_ir::cte::scope_driver::run_cte_dimension_candidate(
+                    &mut crate::plan::bridge::pg_ast::PgCteHost,
+                    crate::plan::bridge::pg_ast::from_ptr(cte),
+                    crate::plan::bridge::pg_ast::from_ptr(w_top),
+                )? != 0)
                 && invoke::bool_ptr_ptr_ptr_ptr_bool_ptr_ptr_ptr(
                     sift_cte_prepare_safe_queries as *mut c_void,
                     w_top,
@@ -386,7 +387,10 @@ impl InlineCte {
             {
                 let ub = w_uc != 0
                     || (!b_so.is_null()
-                        && invoke::bool_ptr(sift_cte_union_all as *mut c_void, b_so)? != 0);
+                        && sift_plan_ir::cte::read_eval_driver::run_cte_union_all(
+                            &mut crate::plan::bridge::pg_ast::PgCteHost,
+                            crate::plan::bridge::pg_ast::from_ptr(b_so),
+                        )?);
                 let fc = fd_ptr(wk, FD_CTEWALK_FOLDED_CACHE);
                 let fj_ptr = if !w_jo.is_null() {
                     fd_addr(wk, FD_CTEWALK_FULL_JOIN_ORDER_NEEDED)
@@ -516,14 +520,20 @@ impl InlineCte {
             rf = er
                 && w_so == 0
                 && r_sc != 0
-                && invoke::bool_ptr(sift_cte_inlined as *mut c_void, cte)? == 0
+                && !sift_plan_ir::cte::read_eval_driver::run_cte_inlined(
+                    &mut crate::plan::bridge::pg_ast::PgCteHost,
+                    crate::plan::bridge::pg_ast::from_ptr(cte),
+                )?
                 && rcnt_i > 1
                 && b_ha == 0
                 && b_gc.is_null()
                 && b_gs.is_null()
                 && b_hq.is_null();
         }
-        let inl = invoke::bool_ptr(sift_cte_inlined as *mut c_void, cte)?;
+        let inl = u64::from(sift_plan_ir::cte::read_eval_driver::run_cte_inlined(
+            &mut crate::plan::bridge::pg_ast::PgCteHost,
+            crate::plan::bridge::pg_ast::from_ptr(cte),
+        )?);
         fd_set(rd, FD_CTEREAD_INLINED, inl);
         if sh && inl != 0 {
             fd_set(rd, FD_CTEREAD_EXPANDED_COPIES, copies as i64 as u64);

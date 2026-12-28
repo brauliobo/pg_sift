@@ -356,7 +356,7 @@ fn extract_query<H: GsetHost>(
                 rti,
                 has_security_quals: has_sec,
                 kind: GsetRteKind::Cte {
-                    name: rte.ctename,
+                    name: rte.ctename.into(),
                     levelsup: rte.ctelevelsup,
                     self_reference: (rte.flags & PG_RTE_SELF_REF) != 0,
                 },
@@ -387,7 +387,7 @@ fn extract_query<H: GsetHost>(
                 None
             };
         ctes.push(GsetCteIr {
-            name: cte.name,
+            name: cte.name.into(),
             recursive: cte.recursive,
             refcount: cte.refcount,
             body_query_id,

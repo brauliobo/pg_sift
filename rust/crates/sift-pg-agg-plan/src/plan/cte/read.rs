@@ -447,7 +447,10 @@ impl PgAstHost for ReadHost {
                     rr = p_bms_add(rr, x)? as usize as *mut PgNode;
                 }
                 let rc = p_ptrs_to_list(in_u64)? as usize as *mut PgNode;
-                let cname = cstr_u64(fd_get(b as usize as *mut c_void, FD_CTE_NAME));
+                let cname = crate::plan::cte::leaf::small_cstr_u64(fd_get(
+                    b as usize as *mut c_void,
+                    FD_CTE_NAME,
+                ));
                 let ok =
                     run_ref_in_reading(&mut h, pg_ptr(a), &cname, PgPtr::new(rr), PgPtr::new(rc))?;
                 p_bms_free(rr.cast());

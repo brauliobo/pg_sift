@@ -2,7 +2,6 @@ use crate::abi::consts::{
     SAGG_SRC_ELEM, SIFT_AGG_JMEMBER_VATT, SIFT_AGG_JPRES_VATT, SIFT_AGG_JVIRT_SPAN,
     SIFT_AGG_JVIRT_VATT,
 };
-use crate::hooks::pg_children;
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
@@ -417,8 +416,24 @@ impl JsonOrderHost for OrderBridge {
     fn jsonexpr_formatted(&mut self, n: PgPtr) -> Result<PgPtr, Self::Err> {
         Ok(unsafe { sift_json_order_formatted(n as *const _) })
     }
-    fn expr_direct_children(&mut self, n: PgPtr) -> Result<Vec<PgPtr>, Self::Err> {
-        pg_children(n, 0, 0, false)
+    fn expr_direct_children(
+        &mut self,
+        n: PgPtr,
+    ) -> Result<sift_host::StackVec<PgPtr, 16>, Self::Err> {
+        if n == 0 {
+            return Ok(sift_host::StackVec::new());
+        }
+        let mut out = sift_host::StackVec::new();
+        if crate::plan::host::client::try_expr_children_fast(
+            n as usize as *mut c_void,
+            false,
+            &mut out,
+        ) {
+            return Ok(out);
+        }
+        sift_pg_core::sys::crt::host_cb::with_pg_children(n, 0, 0, false, |items| {
+            Ok(sift_host::StackVec::from_slice(items))
+        })
     }
     fn contain_leaked_vars(&mut self, n: PgPtr) -> Result<bool, Self::Err> {
         read(|out, err| unsafe { sift_json_order_leaked(n as *mut _, out, err) })
@@ -455,11 +470,14 @@ impl JsonOrderHost for OrderBridge {
         read(|out, err| unsafe { sift_json_order_rows(p as *mut _, has_casts, out, err) })
     }
 }
+pub(crate) fn json_cast_order_ok_impl(p: *mut c_void) -> Result<bool, SiftError> {
+    let mut h = OrderBridge(PgAstBridge);
+    Ok(!h.plan_has_json_work(u64_p(p))? || json_cast_order_ok(&mut h, u64_p(p))?)
+}
 pub unsafe extern "C" fn sift_agg_json_cast_order_ok(p: *mut c_void) -> bool {
     unsafe {
         pg_global::result_out(false, |ok| {
-            let mut h = OrderBridge(PgAstBridge);
-            *ok = !h.plan_has_json_work(u64_p(p))? || json_cast_order_ok(&mut h, u64_p(p))?;
+            *ok = json_cast_order_ok_impl(p)?;
             Ok(())
         })
     }

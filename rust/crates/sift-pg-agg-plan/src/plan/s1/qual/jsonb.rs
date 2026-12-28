@@ -470,6 +470,32 @@ pub fn text_cstring(a0: *mut c_void) -> Result<(u64, u64, u64), SiftError> {
             let ct = fd_get(a0, FD_CONST_CONSTTYPE);
             let cv = fd_get(a0, FD_CONST_CONSTVALUE);
             if ct == 25 {
+                let raw = cv as usize as *const u8;
+                if !raw.is_null() {
+                    let b0 = *raw;
+                    if (b0 & 0x01) != 0 && b0 != 0x01 {
+                        let total = usize::from(b0 >> 1);
+                        if total >= 1 {
+                            out[1] = (total - 1) as u64;
+                            return Ok((
+                                crate::plan::join::pg::u64_p(raw.add(1).cast_mut()),
+                                out[1],
+                                out[2],
+                            ));
+                        }
+                    } else if (b0 & 0x03) == 0 {
+                        let hdr = raw.cast::<u32>().read_unaligned();
+                        let total = (hdr >> 2) as usize;
+                        if total >= 4 {
+                            out[1] = (total - 4) as u64;
+                            return Ok((
+                                crate::plan::join::pg::u64_p(raw.add(4).cast_mut()),
+                                out[1],
+                                out[2],
+                            ));
+                        }
+                    }
+                }
                 let ap = pg::text_cstring(cv)?;
                 let len = if ap.is_null() {
                     0

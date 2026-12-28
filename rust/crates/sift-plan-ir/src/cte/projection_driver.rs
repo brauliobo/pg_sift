@@ -688,7 +688,7 @@ pub fn run_projects_after_join<H: CteProjectionHost>(
         top,
         owner,
         cte,
-        cte_name: ci.name,
+        cte_name: ci.name.into(),
         cte_query: body,
         leaf_rti: 0,
         column,

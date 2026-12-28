@@ -238,7 +238,7 @@ impl PgAstRead for PlIrHost {
             } else {
                 r1[3]
             }),
-            ctename: cstr_str(r1[1]),
+            ctename: crate::plan::cte::leaf::small_cstr_u64(r1[1]),
         }
     }
     fn join_info(&self, n: PgPtr) -> PgJoinInfo {
@@ -298,7 +298,7 @@ impl PgAstRead for PlIrHost {
             recursive: ((ct[2] >> 8) & 1) != 0,
             refcount: ct[3] as i64 as i32,
             ctequery: pg_ptr(ct[1]),
-            name: cstr_str(ct[0]),
+            name: crate::plan::cte::leaf::small_cstr_u64(ct[0]),
         }
     }
     fn var_info(&self, v: PgPtr) -> PgVarInfo {

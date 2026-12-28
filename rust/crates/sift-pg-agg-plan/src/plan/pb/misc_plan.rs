@@ -310,7 +310,7 @@ pub(super) fn place_date_shift_key_rs(
     let host = PtRestHost::new(&_ext);
     date_shift::run_place_date_shift_key(&host, u64_p(out_e), u64_p(group_exprs.cast_mut()))
 }
-pub(super) fn export_slice_cuts(e: *mut c_void, h: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn export_slice_cuts(e: *mut c_void, h: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(slice_cuts_rs(e.cast(), h)?)
 }
 pub(super) fn export_hybrid_par_shape_ok(

@@ -295,7 +295,7 @@ fn key_bit_of(p: *const c_void, ref_id: u32) -> i32 {
     }
     -1
 }
-pub(super) fn const_grouping_ok_rs(p: *const c_void, gf: *const c_void) -> Result<bool, SiftError> {
+pub(crate) fn const_grouping_ok_rs(p: *const c_void, gf: *const c_void) -> Result<bool, SiftError> {
     let api = query::node_fields::aggplan_info(p.cast_mut());
     let tm = pg::target_member(gf.cast_mut(), api.scan_targets)?;
     if tm.is_null() {

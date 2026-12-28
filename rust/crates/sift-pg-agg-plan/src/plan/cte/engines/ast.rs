@@ -45,19 +45,21 @@ impl pg::CteRead for PgCteHost {
         Ok(())
     }
     fn query_head(&self, q: u64) -> Result<[u64; 4], Self::Error> {
+        let qp = q as usize as *mut c_void;
         Ok([
-            pack_qflags_rs(q as usize as *mut c_void),
-            client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_RTABLE),
-            client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_JOINTREE),
-            client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_TARGETLIST),
+            pack_qflags_rs(qp),
+            u64_p(read::query_rtable(qp)),
+            u64_p(read::query_jointree(qp)),
+            u64_p(read::query_target_list(qp)),
         ])
     }
     fn query_tail(&self, q: u64) -> Result<[u64; 4], Self::Error> {
+        let qp = q as usize as *const c_void;
         Ok([
-            client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_SETOPERATIONS),
-            client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_CTELIST),
-            client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_HAVINGQUAL),
-            client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_SORTCLAUSE),
+            u64_p(read::query_set_operations(qp)),
+            u64_p(read::query_cte_list(qp)),
+            u64_p(read::query_having_qual(qp)),
+            u64_p(read::query_sort_clause(qp)),
         ])
     }
     fn rte_fields(&self, rte: u64) -> Result<[u64; 4], Self::Error> {
@@ -85,9 +87,10 @@ impl pg::CteRead for PgCteHost {
         Ok(read::range_index(a as usize as *mut c_void) as i32)
     }
     fn from_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        let fp = a as usize as *const c_void;
         Ok([
-            client::fd_get(a as usize as *mut c_void, fields::FD_FROMEXPR_FROMLIST),
-            client::fd_get(a as usize as *mut c_void, fields::FD_FROMEXPR_QUALS),
+            u64_p(read::from_list(fp)),
+            u64_p(read::from_quals(fp)),
             0,
             0,
         ])

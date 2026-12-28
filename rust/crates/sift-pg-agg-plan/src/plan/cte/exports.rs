@@ -45,12 +45,12 @@ use sift_plan_ir::cte::projection_driver::{run_prepare_filters, run_prune_materi
 use sift_plan_ir::cte::props_driver::{
     SPINE_NONEMPTY, run_func_series_nonempty, run_series_nonempty_ex,
 };
-use sift_plan_ir::cte::read_eval_driver::{run_cte_inlined, run_cte_union_all, run_float_agg_ok};
+use sift_plan_ir::cte::read_eval_driver::{run_cte_inlined, run_float_agg_ok};
 use sift_plan_ir::cte::scan_driver::{
     run_discover_scans, run_move_readers, run_reads_scannable_walk,
 };
 use sift_plan_ir::cte::scope_driver::{
-    run_cte_dimension_candidate, run_cte_quiet_dimension, run_cte_scope_key,
+    run_cte_quiet_dimension, run_cte_scope_key,
 };
 use sift_plan_ir::gsets_driver::{run_plain_grouping_sets, run_prune_grouping_sets};
 use sift_plan_ir::pg_ast::PgPtr;
@@ -162,11 +162,6 @@ pub unsafe extern "C" fn sift_cte_cols_read(
             store(ao.cast(), read_all);
         }
         Ok(columns.cast::<c_void>())
-    })
-}
-pub unsafe extern "C" fn sift_cte_dimension_candidate(c: *mut c_void, t: *mut c_void) -> u32 {
-    planner_entry(|| {
-        run_cte_dimension_candidate(&mut PgCteHost, from_ptr(c), from_ptr(t)).map(u32::from)
     })
 }
 pub unsafe extern "C" fn sift_cte_fact_has_competing_index(s: *mut c_void, p: *mut c_void) -> bool {
@@ -457,9 +452,6 @@ pub unsafe extern "C" fn sift_cte_tag_join_inputs(q: *mut c_void, o: *mut c_void
 }
 pub unsafe extern "C" fn sift_cte_tuplestore_cost(s: *mut c_void, sn: *mut c_void) -> f64 {
     planner_entry(|| tuplestore_cost_rs(s, sn))
-}
-pub unsafe extern "C" fn sift_cte_union_all(n: *mut c_void) -> bool {
-    planner_entry(|| run_cte_union_all(&mut PgCteHost, from_ptr(n)))
 }
 pub unsafe extern "C" fn sift_cte_wrap_deferred_fences(f: *mut c_void, w: *mut c_void) {
     planner_entry(|| run_wrap_deferred_fences(&mut PgCteHost, from_ptr(f), from_ptr(w)))

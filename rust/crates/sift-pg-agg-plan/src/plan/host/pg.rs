@@ -58,7 +58,19 @@ pg_call!(delete_ptr, sift_ap_delete_ptr, (list: Ptr, item: Ptr), Ptr);
 pg_call!(delete_last, sift_ap_delete_last, (list: Ptr), Ptr);
 pg_call!(difference, sift_ap_difference, (list: Ptr, other: Ptr), Ptr);
 pg_call!(truncate, sift_ap_truncate, (list: Ptr, index: i64), Ptr);
-pg_call!(free_list, sift_ap_free_list, (list: Ptr), Ptr);
+macro_rules! pg_call_nonnull {
+    ($name:ident, $raw:ident, $c_fn:ident, ($arg:ident: Ptr)) => {
+        pg_call!($raw, $c_fn, ($arg: Ptr), Ptr);
+        #[inline]
+        pub(crate) fn $name($arg: Ptr) -> Result<Ptr, SiftError> {
+            if $arg.is_null() {
+                return Ok(core::ptr::null_mut());
+            }
+            $raw($arg)
+        }
+    };
+}
+pg_call_nonnull!(free_list, free_list_raw, sift_ap_free_list, (list: Ptr));
 pg_call!(free_deep, sift_ap_free_deep, (list: Ptr), Ptr);
 pg_call!(list_member, sift_ap_list_member, (list: Ptr, item: Ptr), u64);
 pg_call!(sort_paths, sift_ap_sort_paths, (list: Ptr), Ptr);
@@ -69,11 +81,23 @@ pg_call!(bms_del_member, sift_ap_bms_del_member, (set: Ptr, member: i64), Ptr);
 pg_call!(bms_add_range, sift_ap_bms_add_range, (set: Ptr, member: i64, last: i64), Ptr);
 pg_call!(bms_union, sift_ap_bms_union, (set: Ptr, other: Ptr), Ptr);
 pg_call!(bms_add_members, sift_ap_bms_add_members, (set: Ptr, other: Ptr), Ptr);
-pg_call!(bms_intersect, sift_ap_bms_intersect, (set: Ptr, other: Ptr), Ptr);
+pg_call!(bms_intersect_raw, sift_ap_bms_intersect, (set: Ptr, other: Ptr), Ptr);
+#[inline]
+pub(crate) fn bms_intersect(set: Ptr, other: Ptr) -> Result<Ptr, SiftError> {
+    if set.is_null() || other.is_null() {
+        return Ok(core::ptr::null_mut());
+    }
+    let wa = unsafe { sift_pg_sys::pg_bitmap_words(set.cast()) };
+    let wb = unsafe { sift_pg_sys::pg_bitmap_words(other.cast()) };
+    if wa.iter().zip(wb).all(|(a, b)| (a & b) == 0) {
+        return Ok(core::ptr::null_mut());
+    }
+    bms_intersect_raw(set, other)
+}
 pg_call!(bms_difference, sift_ap_bms_difference, (set: Ptr, other: Ptr), Ptr);
 pg_call!(bms_del_members, sift_ap_bms_del_members, (set: Ptr, other: Ptr), Ptr);
-pg_call!(bms_copy, sift_ap_bms_copy, (set: Ptr), Ptr);
-pg_call!(bms_free, sift_ap_bms_free, (set: Ptr), Ptr);
+pg_call_nonnull!(bms_copy, bms_copy_raw, sift_ap_bms_copy, (set: Ptr));
+pg_call_nonnull!(bms_free, bms_free_raw, sift_ap_bms_free, (set: Ptr));
 pg_call!(make_bitmap, sift_ap_make_bitmap, (values: Ptr, count: u64), Ptr);
 pg_call!(make_list, sift_ap_make_list, (values: Ptr, count: u64), Ptr);
 pg_call!(make_ints, sift_ap_make_ints, (values: Ptr, count: u64), Ptr);

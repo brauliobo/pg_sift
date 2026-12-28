@@ -464,7 +464,7 @@ fn collect_unnullable_refs<H: CteHoistHost>(
             && host.rel_unnullable_in_from(qi.jointree, rti)?
         {
             out.push(CteUnnullableRef {
-                name: rte.ctename,
+                name: rte.ctename.into(),
                 levelsup: rte.ctelevelsup,
             });
         }
@@ -534,7 +534,7 @@ pub fn run_prepare_safe_queries<H: CteHoistHost>(
             Vec::new()
         };
         graph.deps.push(SafeQueryDep {
-            name: ci.name,
+            name: ci.name.into(),
             owner_dist,
             already_safe,
             may_raise,

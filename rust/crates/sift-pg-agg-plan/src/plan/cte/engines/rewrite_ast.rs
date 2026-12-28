@@ -51,19 +51,21 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         if q == 0 {
             return Ok(QueryHead::default());
         }
+        let qp = q as usize as *mut c_void;
         Ok(QueryHead {
-            flags: pack_qflags_rs(q as usize as *mut c_void),
-            rtable: client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_RTABLE),
-            jointree: fd_get(q as usize as *mut c_void, FD_Q_JOINTREE),
-            tlist: client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_TARGETLIST),
+            flags: pack_qflags_rs(qp),
+            rtable: u64_p(read::query_rtable(qp)),
+            jointree: u64_p(read::query_jointree(qp)),
+            tlist: u64_p(read::query_target_list(qp)),
         })
     }
     fn query_tail(&self, q: u64) -> Result<QueryTail, Self::Error> {
+        let qp = q as usize as *const c_void;
         Ok(QueryTail {
-            setops: client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_SETOPERATIONS),
-            ctes: client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_CTELIST),
-            having: client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_HAVINGQUAL),
-            sort: client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_SORTCLAUSE),
+            setops: u64_p(read::query_set_operations(qp)),
+            ctes: u64_p(read::query_cte_list(qp)),
+            having: u64_p(read::query_having_qual(qp)),
+            sort: u64_p(read::query_sort_clause(qp)),
         })
     }
     fn rte_head(&self, rte: u64) -> Result<RteHead, Self::Error> {
@@ -76,13 +78,11 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         })
     }
     fn ref_rtindex(&self, node: u64) -> Result<u32, Self::Error> {
-        Ok(fd_get(node as usize as *mut c_void, FD_RTR_RTI) as u32)
+        Ok(read::range_index(node as usize as *const c_void) as u32)
     }
     fn jointree_from_fields(&self, node: u64) -> Result<(u64, u64), Self::Error> {
-        Ok((
-            fd_get(node as usize as *mut c_void, FD_FROM_LIST),
-            fd_get(node as usize as *mut c_void, FD_FROM_QUALS),
-        ))
+        let fp = node as usize as *const c_void;
+        Ok((u64_p(read::from_list(fp)), u64_p(read::from_quals(fp))))
     }
     fn join_head(&self, node: u64) -> Result<JoinHead, Self::Error> {
         let r = rewrite_join(node as usize as *mut c_void)?;

@@ -18,13 +18,7 @@ pub fn add_relation_paths(
     rte: *mut c_void,
     rti: u64,
 ) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr_u32_ptr(
-        sift_agg_sip_rel_paths as *mut c_void,
-        root,
-        rel.cast(),
-        rti,
-        rte,
-    )?;
+    crate::ile::sip_plan::sip_rel_paths_impl(root.cast(), rel.cast(), rte)?;
     invoke::void_ptr_ptr_u32_ptr(
         sift_agg_col_scan_rel_paths as *mut c_void,
         root,

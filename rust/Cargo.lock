@@ -699,6 +699,7 @@ version = "6.0.0"
 dependencies = [
  "sift-abi",
  "sift-f2-wire",
+ "sift-host",
 ]
 
 [[package]]

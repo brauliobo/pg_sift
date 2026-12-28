@@ -146,7 +146,7 @@ pub struct PgRteInfo {
     pub ctelevelsup: u32,
     pub subquery: PgPtr,
     pub aux: PgPtr,
-    pub ctename: String,
+    pub ctename: sift_host::SmallStr,
 }
 
 /// Snapshot of `RangeTblRef` / `FromExpr` / `JoinExpr` / `SetOperationStmt` fields.
@@ -167,7 +167,7 @@ pub struct PgCteInfo {
     pub recursive: bool,
     pub refcount: i32,
     pub ctequery: PgPtr,
-    pub name: String,
+    pub name: sift_host::SmallStr,
 }
 
 /// Snapshot of `Var` fields.
@@ -208,9 +208,15 @@ pub trait PgAstRead {
     fn collect_sublink_queries(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
 }
 
-/// Copies all pointer elements of a PG `List` into a `Vec<PgPtr>`.
-pub fn list_ptrs<H: PgAstRead + ?Sized>(h: &H, list: PgPtr) -> Vec<PgPtr> {
-    (0..h.list_len(list)).map(|i| h.list_nth(list, i)).collect()
+/// Copies all pointer elements of a PG `List` into a stack-backed `StackVec<PgPtr, 16>`.
+#[inline]
+pub fn list_ptrs<H: PgAstRead + ?Sized>(h: &H, list: PgPtr) -> sift_host::StackVec<PgPtr, 16> {
+    let n = h.list_len(list);
+    let mut out = sift_host::StackVec::with_capacity(n);
+    for i in 0..n {
+        out.push(h.list_nth(list, i));
+    }
+    out
 }
 
 /// Fetches 1-based `rti` from `q->rtable` when in range.

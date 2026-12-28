@@ -91,12 +91,11 @@ pub use crate::plan::pb::exports::join::{
 pub use crate::plan::pb::exports::{
     sift_agg_agg_kind, sift_agg_agg_kind_with_constant, sift_agg_arm_plan_note,
     sift_agg_arm_priced_spill, sift_agg_arm_refused_by, sift_agg_arm_refused_rows,
-    sift_agg_arm_used, sift_agg_const_grouping_ok, sift_agg_const_key_groupings,
-    sift_agg_const_keys_as_written, sift_agg_const_keys_output, sift_agg_cut_find,
-    sift_agg_group_exprs_of, sift_agg_group_spill_cost, sift_agg_kind_takes,
-    sift_agg_kind_takes_col, sift_agg_make_date_pli, sift_agg_normal_cost, sift_agg_note_normal,
-    sift_agg_plan_fact_ok, sift_agg_plan_shape, sift_agg_refuse, sift_agg_slice_cuts,
-    sift_agg_tid_qual, sift_agg_union_day_shifts, sift_shared_flatten_join_vars,
+    sift_agg_arm_used, sift_agg_const_key_groupings, sift_agg_const_keys_as_written,
+    sift_agg_const_keys_output, sift_agg_group_exprs_of, sift_agg_group_spill_cost,
+    sift_agg_kind_takes, sift_agg_kind_takes_col, sift_agg_make_date_pli, sift_agg_normal_cost,
+    sift_agg_plan_fact_ok, sift_agg_plan_shape, sift_agg_refuse, sift_agg_tid_qual,
+    sift_agg_union_day_shifts, sift_shared_flatten_join_vars,
 };
 pub use crate::plan::pb::misc_plan::sift_is_agg_scan_excl_join_filter;
 pub use crate::plan::pb::read::sift_agg_fetch_cost;
@@ -114,8 +113,8 @@ pub use crate::plan::s1::exports::{
     sift_vn_rewrite_target_opts, sift_vn_rewrite_tlist_opts,
 };
 pub use crate::plan::scope::plan_path::emit::{
-    sift_agg_scope_detach_summary_paths, sift_agg_scope_out_has_summary_path,
-    sift_agg_scope_reattach_summary_paths, sift_agg_scope_restore_skip_preagg,
+    sift_agg_scope_detach_summary_paths, sift_agg_scope_reattach_summary_paths,
+    sift_agg_scope_restore_skip_preagg,
 };
 pub use crate::plan::scope::route_plan::plan::sift_agg_scope_route_attach;
 pub use crate::plan::spill::ht::sift_genkey_supported;

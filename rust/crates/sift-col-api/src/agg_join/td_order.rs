@@ -420,7 +420,7 @@ fn td_paths<H: JoinHost>(h: &H, root: u64, upper: u64, out: u64) -> Result<Vec<u
             }
         }
         if !kept.is_empty() {
-            return Ok(kept);
+            return Ok(kept.to_vec());
         }
     }
     let gp_list = h.pg(AggJoinOp::GuardPaths as u32, root, out, 0)?[0];
@@ -430,7 +430,7 @@ fn td_paths<H: JoinHost>(h: &H, root: u64, upper: u64, out: u64) -> Result<Vec<u
             kept.push(p);
         }
     }
-    Ok(kept)
+    Ok(kept.to_vec())
 }
 
 fn build_shape_cache<H: JoinHost>(h: &H, root: u64, sh: u64) -> Result<TdShapeCache, H::Error> {

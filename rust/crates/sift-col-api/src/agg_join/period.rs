@@ -397,7 +397,7 @@ pub fn make_periods<H: JoinHost>(
         let has_on = d.on_list != 0 || b0_not_pushed || b1_not_pushed;
 
         let mut range = 0u64;
-        let mut on_items: Vec<u64> = Vec::new();
+        let mut on_items = sift_host::StackVec::<u64, 16>::new();
         if d.range_ri != 0 && has_on {
             range = d.range_ri;
             on_items = h.list_ptrs(d.on_list)?;

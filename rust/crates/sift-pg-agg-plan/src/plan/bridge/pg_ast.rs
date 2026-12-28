@@ -8,7 +8,7 @@ use crate::plan::cte::leaf::{
     PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_RELKIND_FOREIGN, PG_RELKIND_PARTITIONED,
     PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SUBQUERY,
     PG_RTE_VALUES, PG_SET_COMBINE_UNION, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_RT_SUBQUERIES,
-    cstr_u64, fd_get, node_tags,
+    fd_get, node_tags,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_query};
 use crate::plan::host::client::read;
@@ -403,7 +403,9 @@ impl PgAstRead for PgCteHost {
     }
     fn rte_info(&self, rte: PgPtr) -> PgRteInfo {
         let r = rte_fields(rte);
-        let ctename = cstr_u64((r.ctename.cast_mut().cast::<c_void>()) as usize as u64);
+        let ctename = crate::plan::cte::leaf::small_cstr_u64(
+            (r.ctename.cast_mut().cast::<c_void>()) as usize as u64,
+        );
         PgRteInfo {
             kind: r.kind,
             jtype: r.jtype,
@@ -428,7 +430,9 @@ impl PgAstRead for PgCteHost {
     }
     fn cte_info(&self, cte: PgPtr) -> PgCteInfo {
         let c = cte_fields(cte);
-        let name = cstr_u64((c.name.cast_mut().cast::<c_void>()) as usize as u64);
+        let name = crate::plan::cte::leaf::small_cstr_u64(
+            (c.name.cast_mut().cast::<c_void>()) as usize as u64,
+        );
         PgCteInfo {
             mat: c.mat,
             recursive: c.recursive,

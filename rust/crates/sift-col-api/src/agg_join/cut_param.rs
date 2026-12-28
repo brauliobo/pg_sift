@@ -91,7 +91,7 @@ fn param_scan_enforced_rinfos<H: JoinHost>(h: &H, p: u64) -> Result<Vec<u64>, H:
     match pi.tag {
         PTAG_INDEX => {
             let ic_list = h.ext(CP_EXT_INDEX_CLAUSES, p, 0, 0, &[], &[], &mut [])?[0];
-            h.list_ptrs(ic_list)
+            Ok(h.list_ptrs(ic_list)?.to_vec())
         }
         PTAG_BITMAP_HEAP => param_scan_enforced_rinfos(h, pi.subpath_or_list),
         PTAG_BITMAP_AND => {

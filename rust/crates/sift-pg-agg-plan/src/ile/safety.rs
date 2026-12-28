@@ -208,6 +208,86 @@ pub fn winfunc_raises_impl(w: *const c_void) -> Result<bool, SiftError> {
     Ok(agg_fn_raises(fid))
 }
 /* ---- 2. safety_rls ---- */
+struct RlsPlanCache {
+    depth: u32,
+    len: usize,
+    entries: [(u32, u32, u8); 64],
+}
+
+impl RlsPlanCache {
+    const fn new() -> Self {
+        Self {
+            depth: 0,
+            len: 0,
+            entries: [(0, 0, 0); 64],
+        }
+    }
+
+    #[inline]
+    fn get(&self, rid: u32, uid: u32) -> Option<bool> {
+        if self.depth == 0 {
+            return None;
+        }
+        for &(r, u, v) in &self.entries[..self.len] {
+            if r == rid && u == uid {
+                return Some(v == 2);
+            }
+        }
+        None
+    }
+
+    #[inline]
+    fn put(&mut self, rid: u32, uid: u32, enabled: bool) {
+        if self.depth == 0 || self.len >= self.entries.len() {
+            return;
+        }
+        self.entries[self.len] = (rid, uid, if enabled { 2 } else { 1 });
+        self.len += 1;
+    }
+}
+
+sift_pg_base::pg_backend_local! {
+    static RLS_PLAN_CACHE: core::cell::RefCell<RlsPlanCache> =
+        const { core::cell::RefCell::new(RlsPlanCache::new()) };
+}
+
+pub(crate) struct RlsPlanScope;
+
+impl RlsPlanScope {
+    #[inline]
+    pub(crate) fn enter() -> Self {
+        RLS_PLAN_CACHE.with_borrow_mut(|c| {
+            if c.depth == 0 {
+                c.len = 0;
+            }
+            c.depth += 1;
+        });
+        Self
+    }
+}
+
+impl Drop for RlsPlanScope {
+    #[inline]
+    fn drop(&mut self) {
+        RLS_PLAN_CACHE.with_borrow_mut(|c| {
+            c.depth = c.depth.saturating_sub(1);
+            if c.depth == 0 {
+                c.len = 0;
+            }
+        });
+    }
+}
+
+#[inline]
+fn row_security_enabled_cached(rid: u32, uid: u32) -> Result<bool, SiftError> {
+    if let Some(hit) = RLS_PLAN_CACHE.with_borrow(|c| c.get(rid, uid)) {
+        return Ok(hit);
+    }
+    let enabled = leaf::row_security(u64::from(rid), u64::from(uid))? == RLS_ENABLED as u64;
+    RLS_PLAN_CACHE.with_borrow_mut(|c| c.put(rid, uid, enabled));
+    Ok(enabled)
+}
+
 unsafe extern "C" fn rls_memo_cb(arg: *mut c_void) {
     sift_rs_rls_memo_evict(arg);
 }
@@ -242,7 +322,7 @@ pub(crate) fn rte_has_rls_cached(
         if safe_cache[..*safe_len].contains(&(rid, uid)) {
             return Ok(false);
         }
-        if leaf::row_security(u64::from(rid), u64::from(uid))? == RLS_ENABLED as u64 {
+        if row_security_enabled_cached(rid, uid)? {
             return Ok(true);
         }
         if *safe_len < safe_cache.len() {

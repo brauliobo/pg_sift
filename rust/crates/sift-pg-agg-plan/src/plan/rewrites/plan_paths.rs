@@ -10,7 +10,6 @@ use crate::hooks::{sift_store_ops_at, sift_store_ops_count};
 use crate::ile::host_spec;
 use crate::ile::keys_src::sift_agg_rel_sources_alloc;
 use crate::ile::periodic_text::sift_agg_search_key_first;
-use crate::ile::util::sift_agg_force_price;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_COST, AGG_REFUSE_FORMAT, CAggPlan, RELOPT_JOINREL,
     RELOPT_OTHER_MEMBER_REL, SIFT_AGG_ARM_SEARCH, SIFT_AGG_ARM_SINGLE, agg_ext_piped,
@@ -41,15 +40,14 @@ use crate::plan::pb::exports::card::{
 };
 use crate::plan::pb::exports::{
     sift_agg_arm_plan_note, sift_agg_arm_priced_spill, sift_agg_arm_refused_rows,
-    sift_agg_group_exprs_of, sift_agg_group_spill_cost, sift_agg_normal_cost, sift_agg_note_normal,
-    sift_agg_plan_shape, sift_agg_refuse,
+    sift_agg_group_spill_cost, sift_agg_normal_cost, sift_agg_plan_shape, sift_agg_refuse,
 };
 use crate::plan::pb::refuse;
 use crate::plan::rewrites::partition::partition_paths_impl;
 use crate::plan::rewrites::plan::outputs_as_written_impl;
 use crate::plan::scope::plan_path::emit::{
-    sift_agg_scope_detach_summary_paths, sift_agg_scope_out_has_summary_path,
-    sift_agg_scope_reattach_summary_paths, sift_agg_scope_restore_skip_preagg,
+    sift_agg_scope_detach_summary_paths, sift_agg_scope_reattach_summary_paths,
+    sift_agg_scope_restore_skip_preagg,
 };
 use crate::plan::tail::order_paths::order_paths_impl;
 use crate::plan::tail::topk_hooks::{limit_of_impl, topk_paths_impl};
@@ -303,9 +301,7 @@ pub fn add_join_path_impl(
         };
         let mut preagg_scale = 1.0f64;
         let arms_noted = refuse::arms_noted();
-        if invoke::bool_ptr(sift_agg_scope_out_has_summary_path as *mut c_void, out_rel)? == 0
-            || arms_noted
-        {
+        if !crate::plan::scope::plan_path::emit::out_has_summary_path_impl(out_rel)? || arms_noted {
             agg_rows = f64::from_bits(invoke::f64_ptr_ptr_u32_ptr_ptr_f64_f64_ptr_ptr(
                 sift_agg_price_preagg as *mut c_void,
                 root,
@@ -521,7 +517,7 @@ pub fn add_join_path_impl(
                 input_rows.to_bits(),
             )?;
         }
-        let _ = invoke::void_ptr(sift_agg_force_price as *mut c_void, cp)?;
+        crate::ile::util::force_price_impl(cp)?;
         let _ = catalog::add_path(out_rel, cp)?;
         Ok(())
     }
@@ -616,7 +612,7 @@ pub fn upper_paths_impl(
     if stage != ur.group_agg as u32 {
         return Ok(());
     }
-    let _ = invoke::void_ptr(sift_agg_note_normal as *mut c_void, output_rel)?;
+    crate::plan::pb::rules::note_normal_rs(output_rel.cast())?;
     let ir0 = nodes::relation(input_rel.cast());
     let is_dummy = ((ir0[0] >> 48) & 1) != 0;
     let kind = ((ir0[0] >> 16) & 0xFF) as u32;
@@ -637,7 +633,7 @@ pub fn upper_paths_impl(
             ir0[1] as usize as *mut c_void,
         )? != 0
         {
-            let group_exprs = invoke::ptr_ptr(sift_agg_group_exprs_of as *mut c_void, root)?;
+            let group_exprs = crate::plan::pb::core::group_exprs_of_rs(root.cast())?;
             for callback in scope_callbacks(FD_SIFTSCOPEOPS_UPPER_PATHS) {
                 invoke::void_ptr_ptr_ptr_ptr(callback, root, input_rel, output_rel, extra)?;
             }
@@ -694,7 +690,7 @@ pub fn upper_paths_impl(
     )? != 0
     {
         let mut group_exprs = ptr::null_mut::<c_void>();
-        let raw_ge = invoke::ptr_ptr(sift_agg_group_exprs_of as *mut c_void, root)?;
+        let raw_ge = crate::plan::pb::core::group_exprs_of_rs(root.cast())?;
         for e in list_to_vec(raw_ge.cast())? {
             let adj = if kind != RELOPT_OTHER_MEMBER_REL {
                 e

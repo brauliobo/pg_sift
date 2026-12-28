@@ -293,15 +293,20 @@ impl TreeHost for IleSafetyHost {
         }) {
             return Ok(out);
         }
-        Ok(sift_host::StackVec::from_slice(&pg_children(
-            node, 0, 0, true,
-        )?))
+        sift_pg_core::sys::crt::host_cb::with_pg_children(node, 0, 0, true, |items| {
+            Ok(sift_host::StackVec::from_slice(items))
+        })
     }
     fn any_child(
         &self,
         node: u64,
         mut found: impl FnMut(u64) -> Result<bool, SiftError>,
     ) -> Result<bool, SiftError> {
+        let tag = crate::plan::host::client::read::node_tag(node as usize as *const c_void) as i32;
+        let layout = sift_pg_sys::pg_layout();
+        if tag == layout.t_var || tag == layout.t_const || tag == layout.t_param {
+            return Ok(false);
+        }
         if let Some(hit) =
             host::client::try_visit_expr_children(node as usize as *mut c_void, false, |child| {
                 found(child as usize as u64)
@@ -560,7 +565,7 @@ impl RaiseHost for IleSafetyHost {
     }
     fn case_parts(&self, node: u64) -> Result<CaseParts, SiftError> {
         let wl = host::client::ptr_list_slice(native_ast::case_arms(node as *const _) as *const _);
-        let mut whens = Vec::with_capacity(wl.len());
+        let mut whens = sift_host::StackVec::with_capacity(wl.len());
         for &w in wl {
             whens.push((
                 native_ast::when_expr(w as *const _),
@@ -947,16 +952,17 @@ impl RaiseHost for IleSafetyHost {
         pg_children(rte, 2, 0, false)
     }
     fn find_cte(&self, owner: u64, rte: u64) -> Result<u64, SiftError> {
-        let want = cstr_ref(u64_ptr(fields::rte(rte as usize as *const c_void)[6]));
+        let want_p = u64_ptr::<c_void>(fields::rte(rte as usize as *const c_void)[6]);
         let cl = u64_ptr::<c_void>(fields::query(owner as usize as *const c_void)[0]);
         let mut body = 0u64;
         for i in 0..list_len(cl)? {
             let cw = fields::cte((list_nth(cl, i)?).cast());
-            if cstr_ref(u64_ptr(cw[0])) == want {
+            if crate::plan::cte::leaf::cstr_eq_u64(u64_ptr(cw[0]), want_p) {
                 body = cw[2];
             }
         }
         if body == 0 {
+            let want = cstr_ref(want_p.cast());
             return Err(SiftError::invariant(format!(
                 "the CTE \"{}\" a scan reads is one of its query",
                 want.unwrap_or("")

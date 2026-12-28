@@ -23,22 +23,35 @@ pub(crate) const SAGG_J_RIGHT_ANTI: u32 = 11;
 
 /// Sorted set of PostgreSQL `Index` relids (handles arbitrary relids > 64).
 #[derive(Clone, Eq, PartialEq, Debug, Default)]
-pub struct RelSet(Vec<u32>);
+pub struct RelSet(sift_host::StackVec<u32, 16>);
+
+fn sort_dedup(v: &mut sift_host::StackVec<u32, 16>) {
+    v.as_mut_slice().sort_unstable();
+    let mut w = 0usize;
+    for r in 0..v.len() {
+        if w == 0 || v[r] != v[w - 1] {
+            v[w] = v[r];
+            w += 1;
+        }
+    }
+    v.truncate(w);
+}
 
 impl RelSet {
     pub fn from_slice(items: &[u32]) -> Self {
-        let mut v = items.to_vec();
-        v.sort_unstable();
-        v.dedup();
+        let mut v = sift_host::StackVec::from_slice(items);
+        sort_dedup(&mut v);
         Self(v)
     }
 
     pub fn singleton(r: u32) -> Self {
-        Self(vec![r])
+        let mut v = sift_host::StackVec::new();
+        v.push(r);
+        Self(v)
     }
 
     pub fn as_slice(&self) -> &[u32] {
-        &self.0
+        self.0.as_slice()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -54,18 +67,22 @@ impl RelSet {
     }
 
     pub fn contains(&self, r: u32) -> bool {
-        self.0.binary_search(&r).is_ok()
+        self.0.as_slice().binary_search(&r).is_ok()
     }
 
     pub fn insert(&mut self, r: u32) {
-        if let Err(pos) = self.0.binary_search(&r) {
-            self.0.insert(pos, r);
+        if let Err(pos) = self.0.as_slice().binary_search(&r) {
+            let n = self.0.len();
+            self.0.push(r);
+            self.0.as_mut_slice()[pos..=n].rotate_right(1);
         }
     }
 
     pub fn remove(&mut self, r: u32) {
-        if let Ok(pos) = self.0.binary_search(&r) {
-            self.0.remove(pos);
+        if let Ok(pos) = self.0.as_slice().binary_search(&r) {
+            let n = self.0.len();
+            self.0.as_mut_slice()[pos..n].rotate_left(1);
+            self.0.truncate(n - 1);
         }
     }
 
@@ -98,8 +115,7 @@ impl RelSet {
     pub fn union(&self, other: &Self) -> Self {
         let mut out = self.0.clone();
         out.extend_from_slice(&other.0);
-        out.sort_unstable();
-        out.dedup();
+        sort_dedup(&mut out);
         Self(out)
     }
 
@@ -108,7 +124,7 @@ impl RelSet {
     }
 
     pub fn intersect(&self, other: &Self) -> Self {
-        let mut out = Vec::new();
+        let mut out = sift_host::StackVec::new();
         let (mut i, mut j) = (0usize, 0usize);
         while i < self.0.len() && j < other.0.len() {
             match self.0[i].cmp(&other.0[j]) {
@@ -125,7 +141,7 @@ impl RelSet {
     }
 
     pub fn difference(&self, other: &Self) -> Self {
-        let mut out = Vec::with_capacity(self.0.len());
+        let mut out = sift_host::StackVec::with_capacity(self.0.len());
         let (mut i, mut j) = (0usize, 0usize);
         while i < self.0.len() {
             while j < other.0.len() && other.0[j] < self.0[i] {

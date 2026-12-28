@@ -98,7 +98,10 @@ pub trait JsonOrderHost: PgAstHost {
     fn coalesce_first(&mut self, n: PgPtr) -> Result<PgPtr, Self::Err>;
     fn rowcompare_firsts(&mut self, n: PgPtr) -> Result<(PgPtr, PgPtr), Self::Err>;
     fn jsonexpr_formatted(&mut self, n: PgPtr) -> Result<PgPtr, Self::Err>;
-    fn expr_direct_children(&mut self, n: PgPtr) -> Result<Vec<PgPtr>, Self::Err>;
+    fn expr_direct_children(
+        &mut self,
+        n: PgPtr,
+    ) -> Result<sift_host::StackVec<PgPtr, 16>, Self::Err>;
 
     fn contain_leaked_vars(&mut self, n: PgPtr) -> Result<bool, Self::Err>;
     fn contain_subplans(&mut self, n: PgPtr) -> Result<bool, Self::Err>;

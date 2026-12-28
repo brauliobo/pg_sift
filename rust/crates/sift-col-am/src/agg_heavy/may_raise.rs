@@ -81,7 +81,7 @@ pub struct SubLinkInfo {
 #[derive(Clone, Debug, Default)]
 pub struct CaseParts {
     pub arg: u64,
-    pub whens: Vec<(u64, u64)>,
+    pub whens: sift_host::StackVec<(u64, u64), 8>,
     pub default: u64,
 }
 
