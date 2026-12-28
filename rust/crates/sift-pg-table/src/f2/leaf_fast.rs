@@ -504,14 +504,25 @@ pub fn locator(relation: *mut c_void) -> Result<Locator, SiftError> {
         Ok(output)
     }
 }
-pub fn delete_tid(index: i64, state: *mut c_void) -> Result<u64, SiftError> {
+#[derive(Debug, Default)]
+pub struct DeleteItemMeta {
+    pub tid: u64,
+    pub known: bool,
+    pub freespace: i32,
+}
+pub fn delete_item_meta(index: i64, state: *mut c_void) -> Result<DeleteItemMeta, SiftError> {
     unsafe {
         let deltids: *const u8 = rd_at(state, pg_layout().del_tids);
-        let tid = rd_at::<CItemPointerData>(
-            deltids.add((index as usize) * pg_layout().size_tm_indexdelete),
-            pg_layout().del_tid,
-        );
-        Ok(((u64::from(tid.block())) << 16) | u64::from(tid.ip_posid))
+        let d_p = deltids.add((index as usize) * pg_layout().size_tm_indexdelete);
+        let tid = rd_at::<CItemPointerData>(d_p, pg_layout().del_tid);
+        let id = rd_at::<u16>(d_p, pg_layout().del_id) as usize;
+        let status: *const u8 = rd_at(state, pg_layout().del_status);
+        let st_p = status.add(id * pg_layout().size_tm_indexstatus);
+        Ok(DeleteItemMeta {
+            tid: ((u64::from(tid.block())) << 16) | u64::from(tid.ip_posid),
+            known: rd_at::<bool>(st_p, pg_layout().status_known),
+            freespace: i32::from(rd_at::<u16>(st_p, pg_layout().status_space)),
+        })
     }
 }
 #[derive(Debug, Default)]

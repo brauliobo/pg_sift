@@ -21,7 +21,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::xid::xid_is_normal;
 use sift_host::SiftError;
 use sift_pg_base::c::{sift_host_free, sift_host_limit_get};
 use sift_pg_base::host_result;
@@ -506,38 +505,7 @@ pub unsafe extern "C" fn sift_tbl_f2_index_delete_tuples(
 ) -> u32 {
     unsafe {
         tbl_pg_val(rel, || {
-            let mut init_io = CRowOp {
-                p0: rel.cast(),
-                p1: delstate,
-                ..Default::default()
-            };
-            row_op(13, &mut init_io)?;
-            let (vistest, ndeltids) = (init_io.p2, init_io.i0);
-            let (mut horizon, mut final_n) = (0u32, 0i32);
-            for i in 0..ndeltids {
-                let mut step_io = CRowOp {
-                    p0: rel.cast(),
-                    p1: delstate,
-                    p2: vistest,
-                    u32_0: horizon,
-                    i0: i,
-                    ..Default::default()
-                };
-                row_op(14, &mut step_io)?;
-                if step_io.b0 && xid_is_normal(step_io.u32_1) && step_io.b1 {
-                    horizon = step_io.u32_1;
-                }
-                if step_io.b2 {
-                    final_n = i + 1;
-                }
-            }
-            let mut fin_io = CRowOp {
-                p0: delstate,
-                i0: final_n,
-                ..Default::default()
-            };
-            row_op(15, &mut fin_io)?;
-            Ok(horizon)
+            crate::row::leaf::index_delete_tuples_inner(rel, delstate)
         })
     }
 }

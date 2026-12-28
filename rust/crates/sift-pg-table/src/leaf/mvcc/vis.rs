@@ -376,6 +376,18 @@ pub unsafe fn locate_visible_res(
             err: None,
         };
         *waiting = false;
+        let stype = snap_type_of(vr.snap);
+        if stype != SNAPSHOT_ANY {
+            let (mut xm, mut cm, mut hs, mut sc) = (0u32, 0u32, false, 0u64);
+            if sift_stage_find_delete(rel, tid, &mut xm, &mut cm, &mut hs, &mut sc)
+                && chg_vis(vr, xm, cm, false)?
+            {
+                if stype == SNAPSHOT_DIRTY {
+                    sift_f2_pg_snap_set_dirty(vr.snap.cast(), 0, 0, 0);
+                }
+                return Ok(false);
+            }
+        }
         let store = store_open_impl(rel)?.cast::<c_void>();
         *store_slot = store;
         let mut found = locate_checked_packed_res(

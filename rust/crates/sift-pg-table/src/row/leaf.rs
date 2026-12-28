@@ -10,7 +10,6 @@ use crate::common::{pg_strdup_in, tbl_pg_ptr};
 use crate::f2::api_cache::{sift_tbl_f2_delta_visible, sift_tbl_f2_vis_begin};
 use crate::f2::chain_cache::sift_rs_pend_del_log;
 use crate::f2::leaf::{Q_ROW_TMFD_APPLY, TransactionIdDidAbort, tbl_q};
-#[cfg(feature = "testing")]
 use crate::host::sift_plan_cache_get;
 #[cfg(feature = "testing")]
 use crate::host::sift_r3_part_open;
@@ -52,7 +51,6 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::SEC_GRANULES;
 use sift_pg_base::abi::consts_shared::SEC_ROW_PACK;
 use sift_pg_base::abi::consts_shared::SIFT_PD_TID_UPDATED;
-#[cfg(feature = "testing")]
 use sift_pg_base::pg::externs::sift_host_pg_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
@@ -535,44 +533,139 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
         12 => {
             io.b0 = crate::f2::pg::removable(io.p0, io.u32_0)?;
         }
-        13 => {
-            let a = crate::f2::pg::index_delete_info(io.p0.cast(), io.p1)?;
-            io.p2 = a.visibility;
-            io.i0 = a.count;
-        }
-        14 => {
-            let step = crate::f2::leaf_fast::delete_tid(i64::from(io.i0), io.p1)?;
-            let tid = step;
-            let mut held = false;
+        _ => {}
+    }
+    Ok(())
+}
+pub(crate) unsafe fn index_delete_tuples_inner(
+    rel: *mut HostRel,
+    delstate: *mut c_void,
+) -> Result<u32, SiftError> {
+    let info = crate::f2::pg::index_delete_info(rel, delstate)?;
+    let ds = crate::f2::tuple::delete_state(delstate)?;
+    let ndeltids = info.count.max(0) as usize;
+    if ndeltids == 0 {
+        return Ok(0);
+    }
+    let vistest = info.visibility;
+    let bottomup = ds.bottomup != 0;
+    let space_goal = ds.space.max(0) as i32;
+
+    let mut tids = Vec::with_capacity(ndeltids);
+    let mut already = Vec::with_capacity(ndeltids);
+    let mut fspace = Vec::with_capacity(ndeltids);
+    let mut held_arr = Vec::with_capacity(ndeltids);
+    let mut found_xmax = vec![0u32; ndeltids];
+    let mut is_dead = vec![false; ndeltids];
+
+    for i in 0..ndeltids {
+        let item = crate::f2::leaf_fast::delete_item_meta(i as i64, delstate)?;
+        let mut held = false;
+        let mut eb = SiftErrBuf::default();
+        err_st(
+            unsafe {
+                crate::guard::run_ffi(&mut eb, || {
+                    sift_r3_stage_holds_in(rel, item.tid, item.tid, &mut held)
+                })
+            },
+            &eb,
+        )?;
+        tids.push(item.tid);
+        already.push(item.known);
+        fspace.push(item.freespace);
+        held_arr.push(held);
+    }
+
+    // Batch-probe partition pending-delete logs while holding the btree leaf
+    // BUFFER_LOCK_EXCLUSIVE instead of doing per-TID L0 slab scans.
+    let mut cx = ptr::null_mut();
+    let mut ceb = SiftErrBuf::default();
+    err_st(
+        unsafe {
+            crate::host::sift_f2s3_chk_mcxt_create_try(
+                c"sift f2 idxdel".as_ptr(),
+                &mut cx,
+                &mut ceb,
+            )
+        },
+        &ceb,
+    )?;
+    let guarded = unsafe { sift_horizon_read_guard(rel) };
+    let scan_res = (|| -> Result<(), SiftError> {
+        let v = unsafe { &*sift_plan_cache_get(rel, cx.cast()) };
+        let nparts = v.npartitions.max(0) as usize;
+        let mut freed: i32 = 0;
+        for p in 0..nparts {
+            if bottomup && freed >= space_goal {
+                break;
+            }
+            let entry = unsafe { v.partitions.add(p) };
+            let mut log = ptr::null();
             let mut eb = SiftErrBuf::default();
             err_st(
                 unsafe {
                     crate::guard::run_ffi(&mut eb, || {
-                        sift_r3_stage_holds_in(io.p0.cast(), tid, tid, &mut held)
+                        sift_rs_pend_del_log(rel, entry.cast(), v.manifest_version, 0, &mut log)
                     })
                 },
                 &eb,
             )?;
-            let mut xmax = 0u32;
-            let del = !held && unsafe { sift_row_dead_to_all(io.p0.cast(), io.p2, tid, &mut xmax) };
-            let fin = crate::f2::leaf_fast::mark_deleted(
-                i64::from(io.i0),
-                io.p1,
-                u64::from(del),
-                u64::from(xmax),
-                u64::from(io.u32_0),
-            )?;
-            io.b0 = del;
-            io.u32_1 = xmax;
-            io.b1 = fin.newer != 0;
-            io.b2 = fin.known != 0;
+            if log.is_null() {
+                continue;
+            }
+            for i in 0..ndeltids {
+                if bottomup && freed >= space_goal {
+                    break;
+                }
+                if held_arr[i] || is_dead[i] {
+                    continue;
+                }
+                let mut idx = unsafe { sift_pend_del_log_newest(log, tids[i]) };
+                while idx >= 0 {
+                    let r = unsafe { &*sift_pend_del_log_rec(log, idx) };
+                    let prev = unsafe { sift_pend_del_log_prev(log, idx) };
+                    if newer_deleter(r.xmax) {
+                        if crate::f2::pg::removable(vistest, r.xmax)? {
+                            found_xmax[i] = r.xmax;
+                            is_dead[i] = true;
+                            freed = freed.saturating_add(fspace[i]);
+                        }
+                        break;
+                    }
+                    idx = prev;
+                }
+            }
         }
-        15 => {
-            crate::f2::leaf_fast::set_delete_count(i64::from(io.i0), io.p0)?;
+        Ok(())
+    })();
+    unsafe { sift_horizon_read_unguard(rel, guarded) };
+    let mut deb = SiftErrBuf::default();
+    let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), &mut deb) };
+    scan_res?;
+
+    let (mut horizon, mut final_n) = (0u32, 0i32);
+    for i in 0..ndeltids {
+        let mut del = is_dead[i];
+        let mut xmax = found_xmax[i];
+        if !del && !bottomup && already[i] && !held_arr[i] {
+            del = unsafe { sift_row_dead_to_all(rel, vistest, tids[i], &mut xmax) };
         }
-        _ => {}
+        let fin = crate::f2::leaf_fast::mark_deleted(
+            i as i64,
+            delstate,
+            u64::from(del),
+            u64::from(xmax),
+            u64::from(horizon),
+        )?;
+        if del && sift_abi::xid::xid_is_normal(xmax) && fin.newer != 0 {
+            horizon = xmax;
+        }
+        if fin.known != 0 {
+            final_n = (i + 1) as i32;
+        }
     }
-    Ok(())
+    crate::f2::leaf_fast::set_delete_count(i64::from(final_n), delstate)?;
+    Ok(horizon)
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_char {
