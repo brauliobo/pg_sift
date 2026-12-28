@@ -651,15 +651,15 @@ pub unsafe extern "C" fn agg_volatile_call_quiet(src: *const c_char, args: *mut 
     })
 }
 pub fn rte_raises_itself_impl(rte: *const c_void) -> Result<bool, SiftError> {
-    let rw = fields::rte((rte.cast_mut()).cast());
-    if rw[0] != u64::from(RTE_RELATION) {
-        return Ok(rw[0] == RTE_TABLEFUNC);
+    use crate::plan::host::client::read;
+    let rk = read::rte_kind(rte);
+    if rk != u64::from(RTE_RELATION) {
+        return Ok(rk == RTE_TABLEFUNC);
     }
-    let fl = rw[2];
-    let has_ts = (fl & 16) != 0;
-    let inh = (fl & 4) != 0;
-    let relkind = (fl >> 8) & 0xff;
-    let relid = rw[1] as u32;
+    let has_ts = !read::rte_tablesample(rte).is_null();
+    let inh = read::rte_inh(rte) != 0;
+    let relkind = read::rte_relkind(rte) & 0xff;
+    let relid = read::rte_relid(rte) as u32;
     if has_ts || relkind == RELKIND_FOREIGN_TABLE {
         return Ok(true);
     }

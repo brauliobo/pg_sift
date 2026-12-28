@@ -31,14 +31,12 @@ pub fn rte_info(a: *mut c_void) -> Result<(u64, u64, u64), SiftError> {
 pub fn path_info(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     let p = a;
     let (code, sub, scan) = jpg_path_tag_and_sub(p);
-    let [pi, par, ps, pa, pk, ptype] = [
-        crate::plan::host::client::fd_get(a, fields::FD_PATH_PARAM_INFO),
-        crate::plan::host::client::fd_get(a, fields::FD_PATH_PARENT),
-        read::path_safe(a),
-        read::path_aware(a),
-        crate::plan::host::client::fd_get(a, fields::FD_PATH_PATHKEYS),
-        read::path_type(a),
-    ];
+    let pi = crate::plan::join::pg::u64_p(read::path_param(a));
+    let par = crate::plan::join::pg::u64_p(read::path_parent(a));
+    let ps = read::path_safe(a);
+    let pa = read::path_aware(a);
+    let pk = crate::plan::join::pg::u64_p(read::path_keys(a));
+    let ptype = read::path_type(a);
     let rok = if par != 0 {
         read::relopt_reloptkind(par as usize as *mut c_void)
     } else {

@@ -9,9 +9,8 @@ use crate::plan::cte::engines::{
 use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
     FD_ALIAS_COLNAMES, FD_ALIAS_NAME, FD_PSTMT_RTABLE, FD_Q_QUERY_ID, FD_Q_RTABLE, FD_RTE_ALIAS,
-    FD_RTE_EREF, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, PG_SL_ANY, ScanOriginRs, cstr_u64,
-    fd_get, fd_set, join_origins_new, join_origins_ref, p_list_free, p_list_vec, with_cstr,
-    with_join_origins_mut,
+    FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, PG_SL_ANY, ScanOriginRs, cstr_u64, fd_get, fd_set,
+    join_origins_new, join_origins_ref, p_list_free, p_list_vec, with_cstr, with_join_origins_mut,
 };
 use crate::plan::cte::tree::body_may_raise;
 use crate::plan::host::client;
@@ -220,8 +219,9 @@ impl CteJoinPinHost for PgCteHost {
         Ok(!raises)
     }
     fn rte_alias_info(&self, rte: PgPtr) -> PinRteAliasInfo {
-        let alias = client::fd_ptr(rte.raw.cast(), FD_RTE_ALIAS).cast::<PgNode>();
-        let eref = client::fd_ptr(rte.raw.cast(), FD_RTE_EREF);
+        let rp = rte.raw.cast::<c_void>();
+        let alias = client::read::rte_alias(rp).cast::<PgNode>();
+        let eref = client::read::rte_eref(rp);
         PinRteAliasInfo {
             alias_ptr: PgPtr::new(alias),
             alias_name: if !alias.is_null() {

@@ -8,22 +8,21 @@ use crate::plan::cte::leaf::{
     ADAPTIVE_ROUTING_ACTIVE, FD_ALIAS_NAME, FD_APP_PLANS, FD_CSCAN_PLANS, FD_CTE_MAT, FD_CTE_NAME,
     FD_CTE_QUERY, FD_CTE_REFCOUNT, FD_CTESCAN_ID, FD_IDXOPT_HYPO, FD_IDXOPT_INDPRED,
     FD_IDXOPT_KEYS, FD_IDXOPT_NKEYCOLS, FD_IDXOPT_SORTOPFAM, FD_IDXOPT_UNIQUE, FD_MAPP_PLANS,
-    FD_NL_PARAMS, FD_PINFO_LEVEL, FD_PINFO_NRELS, FD_PINFO_PARENT, FD_PINFO_PARSE, FD_PINFO_RELS,
-    FD_PINFO_RTES, FD_PLAN_COST, FD_PLAN_EXTPARAM, FD_PLAN_INIT, FD_PLAN_LEFT, FD_PLAN_RIGHT,
-    FD_PLAN_ROWS, FD_PSTMT_SUBPLANS, FD_PSTMT_TREE, FD_Q_CMD_TYPE, FD_Q_CTES, FD_Q_DCLAUSE,
-    FD_Q_HAS_DIST_ON, FD_Q_HAS_SUBLINKS, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF,
-    FD_Q_LIMIT_OPT, FD_Q_QUERY_ID, FD_Q_RTABLE, FD_Q_SCLAUSE, FD_Q_SETOPS, FD_Q_TLIST,
-    FD_REL_IDXLIST, FD_RTE_ALIAS, FD_RTE_COLCOLLS, FD_RTE_COLTYPES, FD_RTE_COLTYPMODS,
-    FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_EREF, FD_RTE_IN_FROM, FD_RTE_KIND, FD_RTE_SELF_REF,
-    FD_RTE_SUBQUERY, FD_SET_COMBINE_ALL, FD_SET_COMBINE_COLCOLLS, FD_SET_COMBINE_COLTYPES,
-    FD_SET_COMBINE_COLTYPMODS, FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG,
-    FD_SL_LOC, FD_SL_SUBSELECT, FD_SL_TYPE, FD_SP_NAME, FD_SP_PLAN_ID, FD_SP_SL_TYPE,
-    FD_SUBQ_SUBPLAN, FD_TE_RESNAME, FD_TE_SGREF, FD_VSD_REL, NK_QUERY, NK_RTE, PG_BOOL_NOT,
-    PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_LIMIT_COUNT, PG_RTE_CTE, PG_RTE_RELATION, PG_RTE_SUBQUERY,
-    PG_SET_COMBINE_UNION, PG_SL_CTE, PG_SL_EXISTS, PG_SL_EXPR, PROBE_ONCE, ProbedRelRs,
-    QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_JOINALIASES, arr_get, arr_set, cstr_u64, fd_get, fd_set,
-    is_adaptive_routing_active, node_tags, p_bms_empty, p_lappend, p_list_len, p_list_nth,
-    p_list_vec, with_cstr,
+    FD_NL_PARAMS, FD_PINFO_LEVEL, FD_PINFO_PARENT, FD_PINFO_PARSE, FD_PINFO_RTES, FD_PLAN_COST,
+    FD_PLAN_EXTPARAM, FD_PLAN_INIT, FD_PLAN_LEFT, FD_PLAN_RIGHT, FD_PLAN_ROWS, FD_PSTMT_SUBPLANS,
+    FD_PSTMT_TREE, FD_Q_CMD_TYPE, FD_Q_CTES, FD_Q_DCLAUSE, FD_Q_HAS_DIST_ON, FD_Q_HAS_SUBLINKS,
+    FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_LIMIT_OPT, FD_Q_QUERY_ID, FD_Q_RTABLE,
+    FD_Q_SCLAUSE, FD_Q_SETOPS, FD_Q_TLIST, FD_REL_IDXLIST, FD_RTE_ALIAS, FD_RTE_COLCOLLS,
+    FD_RTE_COLTYPES, FD_RTE_COLTYPMODS, FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_EREF,
+    FD_RTE_IN_FROM, FD_RTE_KIND, FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_SET_COMBINE_ALL,
+    FD_SET_COMBINE_COLCOLLS, FD_SET_COMBINE_COLTYPES, FD_SET_COMBINE_COLTYPMODS,
+    FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG, FD_SL_LOC, FD_SL_SUBSELECT,
+    FD_SL_TYPE, FD_SP_NAME, FD_SP_PLAN_ID, FD_SP_SL_TYPE, FD_SUBQ_SUBPLAN, FD_TE_RESNAME,
+    FD_TE_SGREF, FD_VSD_REL, NK_QUERY, NK_RTE, PG_BOOL_NOT, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS,
+    PG_LIMIT_COUNT, PG_RTE_CTE, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_SET_COMBINE_UNION, PG_SL_CTE,
+    PG_SL_EXISTS, PG_SL_EXPR, PROBE_ONCE, ProbedRelRs, QTW_EXAMINE_RTES_BEFORE,
+    QTW_IGNORE_JOINALIASES, arr_get, arr_set, cstr_u64, fd_get, fd_set, is_adaptive_routing_active,
+    node_tags, p_bms_empty, p_lappend, p_list_len, p_list_nth, p_list_vec, with_cstr,
 };
 use crate::plan::cte::tree::{make_int_const, make_tle, make_var, walk_children};
 use crate::plan::host::client::read;
@@ -702,15 +701,24 @@ fn rel_for_rte_rs(root: *mut c_void, rte: *mut c_void) -> u64 {
     if root.is_null() {
         return 0;
     }
-    let rtes = fd_ptr(root, FD_PINFO_RTES);
-    let rels = fd_ptr(root, FD_PINFO_RELS);
-    let sz = fd_get(root, FD_PINFO_NRELS) as usize;
-    if rtes.is_null() || rels.is_null() {
+    let rtes = fd_ptr(root, FD_PINFO_RTES).cast::<*mut c_void>();
+    // SAFETY: `root` is a live `PlannerInfo`.
+    let rels = unsafe { sift_pg_sys::pg_planner_rels(root.cast()) }.cast::<*mut c_void>();
+    // SAFETY: `root` is a live `PlannerInfo`.
+    let sz = unsafe { sift_pg_sys::pg_planner_rel_count(root.cast()) } as usize;
+    if rtes.is_null() || rels.is_null() || sz <= 1 {
         return 0;
     }
+    // SAFETY: `simple_rte_array` and `simple_rel_array` have `simple_rel_array_size` entries.
+    let (rte_slice, rel_slice) = unsafe {
+        (
+            core::slice::from_raw_parts(rtes, sz),
+            core::slice::from_raw_parts(rels, sz),
+        )
+    };
     for rti in 1..sz {
-        if arr_get(rtes, 8, rti as u64, false) as usize as *mut c_void == rte {
-            let r = arr_get(rels, 8, rti as u64, false);
+        if rte_slice[rti] == rte {
+            let r = crate::plan::join::pg::u64_p(rel_slice[rti]);
             if r != 0 {
                 return r;
             }
@@ -725,12 +733,16 @@ fn shadow_rel_for_rs(
     mcxt: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     let existing = PROBE_ONCE.with(|p| {
-        p.borrow().probed.get(&relid).and_then(|pr| {
-            pr.shadows
-                .iter()
-                .find(|&&(rt, rl, _)| rt == root && rl as usize as *mut c_void == rel)
-                .map(|&(_, _, sh)| sh)
-        })
+        p.borrow()
+            .probed
+            .iter()
+            .find(|(id, _)| *id == relid)
+            .and_then(|(_, pr)| {
+                pr.shadows
+                    .iter()
+                    .find(|&&(rt, rl, _)| rt == root && rl as usize as *mut c_void == rel)
+                    .map(|&(_, _, sh)| sh)
+            })
     });
     let sizes = expressions::plan_sizes()?;
     let rel_sz = sizes & 0xffff;
@@ -775,7 +787,12 @@ fn shadow_rel_for_rs(
     let _ = expressions::switch_context(old);
     let sh = res?;
     PROBE_ONCE.with(|p| {
-        if let Some(pr) = p.borrow_mut().probed.get_mut(&relid) {
+        if let Some((_, pr)) = p
+            .borrow_mut()
+            .probed
+            .iter_mut()
+            .find(|(id, _)| *id == relid)
+        {
             pr.shadows
                 .push((root, (rel) as usize as u64, (sh) as usize as u64));
         }
@@ -853,22 +870,31 @@ pub fn probe_once_stats_hook_rs(
     if rel == 0 {
         return Ok(false);
     }
-    let indexes = read::relopt_indexlist(rel as usize as *mut c_void).cast::<c_void>();
-    let has_ordered = (0..p_list_len(indexes)).any(|i| {
-        let idx = p_list_nth(indexes, i).cast::<c_void>();
-        fd_get(idx, FD_IDXOPT_SORTOPFAM) != 0 && fd_get(idx, FD_IDXOPT_INDPRED) == 0
-    });
+    let indexes = read::relopt_indexlist(rel as usize as *mut c_void);
+    let has_ordered = crate::plan::host::client::ptr_list_slice(indexes.cast_const())
+        .iter()
+        .any(|&idx| {
+            let idx = idx as usize as *mut c_void;
+            fd_get(idx, FD_IDXOPT_SORTOPFAM) != 0 && fd_get(idx, FD_IDXOPT_INDPRED) == 0
+        });
     if !has_ordered {
         return Ok(false);
     }
     let relid = read::rte_relid(rte) as u32;
     let is_first = PROBE_ONCE.with(|p| {
         let mut st = p.borrow_mut();
-        let en = st.probed.entry(relid).or_insert_with(|| ProbedRelRs {
-            first_rel: rel,
-            shadows: Vec::new(),
-        });
-        en.first_rel == rel
+        if let Some((_, en)) = st.probed.iter().find(|(id, _)| *id == relid) {
+            en.first_rel == rel
+        } else {
+            st.probed.push((
+                relid,
+                ProbedRelRs {
+                    first_rel: rel,
+                    shadows: Vec::new(),
+                },
+            ));
+            true
+        }
     });
     if is_first {
         return Ok(false);

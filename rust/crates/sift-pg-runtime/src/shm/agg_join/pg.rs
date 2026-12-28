@@ -107,8 +107,8 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             16 => out[0] = join_host::subplans(a)?,
             17 => return join_host::complex::tail::path_info(a as usize as *mut c_void),
             18 => {
-                let tag = (join_host::complex::tail::path_info(a as usize as *mut c_void)?[0]
-                    & 0xff) as u32;
+                let tag =
+                    join_host::complex::jpg_path_tag_and_sub(a as usize as *const c_void).0 as u32;
                 if matches!(tag, 2..=4) {
                     let jp = join_host::structs::tail::join_path(a as usize as *mut c_void)?;
                     out[0] = jp[2];
@@ -123,8 +123,18 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 out[1] = jp[1];
             }
             20 => {
-                let p = join_host::complex::tail::path_info(a as usize as *mut c_void)?;
-                out[0] = join_host::structs::relation_size(p[2] as usize as *mut c_void)?[3];
+                let par = if a == 0 {
+                    ptr::null_mut()
+                } else {
+                    sift_pg_sys::pg_path_parent(a as usize as *const _)
+                };
+                out[0] = if par.is_null() {
+                    0
+                } else if matches!(sift_pg_sys::pg_relopt_reloptkind(par), 2 | 3) {
+                    u64_p(sift_pg_sys::pg_relopt_top_parent_relids(par))
+                } else {
+                    u64_p(sift_pg_sys::pg_relopt_relids(par))
+                };
             }
             21 => out[0] = join_host::subpath(a as usize as *mut c_void, 0)?[0],
             22 => out[0] = u64::from(pairs::has_custom_path(&HOST, a, b != 0)?),
@@ -167,12 +177,12 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                     let elem_id = if sh.elem.is_null() {
                         0
                     } else {
-                        (join_host::structs::relation(sh.elem)?[0] >> 32) as u32
+                        sift_pg_sys::pg_relopt_relid(sh.elem.cast())
                     };
                     let fact_id = if sh.fact.is_null() {
                         0
                     } else {
-                        (join_host::structs::relation(sh.fact)?[0] >> 32) as u32
+                        sift_pg_sys::pg_relopt_relid(sh.fact.cast())
                     };
                     out[0] = u64::from(sh.semi)
                         | (u64::from(sh.elem_left) << 1)

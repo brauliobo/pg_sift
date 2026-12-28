@@ -110,9 +110,11 @@ pub fn cstr_u64(p: u64) -> String {
         return String::new();
     }
     // SAFETY: `p` is a valid NUL-terminated PG string pointer.
-    unsafe { CStr::from_ptr(p as usize as *const c_char) }
-        .to_string_lossy()
-        .into_owned()
+    let cstr = unsafe { CStr::from_ptr(p as usize as *const c_char) };
+    match cstr.to_str() {
+        Ok(s) => s.to_owned(),
+        Err(_) => cstr.to_string_lossy().into_owned(),
+    }
 }
 
 /// Runs a closure with a temporary NUL-terminated C string pointer.
@@ -120,6 +122,12 @@ pub fn with_cstr<T>(
     s: &str,
     f: impl FnOnce(*mut PgNode) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
+    let bytes = s.as_bytes();
+    if bytes.len() < 128 && !bytes.contains(&0) {
+        let mut buf = [0u8; 128];
+        buf[..bytes.len()].copy_from_slice(bytes);
+        return f(buf.as_ptr().cast_mut().cast::<PgNode>());
+    }
     let cs = CString::new(s).map_err(|_| SiftError::invalid("interior NUL in planner string"))?;
     f((cs.as_ptr().cast_mut().cast::<c_void>()).cast::<PgNode>())
 }
@@ -249,7 +257,7 @@ pub struct ProbeOnceState {
     pub mcxt: u64,
     pub subquery_vardata: u64,
     pub subquery_root: u64,
-    pub probed: HashMap<u32, ProbedRelRs>,
+    pub probed: Vec<(u32, ProbedRelRs)>,
 }
 
 sift_pg_base::pg_backend_local! {

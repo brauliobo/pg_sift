@@ -30,13 +30,18 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
         let mut out = [0u64; 8];
         match op {
             1 => out[0] = classify_expr_kind(u64_ptr(a))?,
-            2 => out[0] = native_ast::strip(a as *const _),
+            2 => out[0] = u64_p(client::node_tags(u64_ptr(a), true).4),
             3 => out[0] = native_ast::equal(a as *const _, b as *const _)?,
             4 => out[0] = native_ast::expr_type(a as *const _)?,
             5 => out[0] = native_ast::base_type((a) as u32)?,
             6 => out[0] = leaf::deterministic(a)?,
             10 => out[0] = pg_fields::length(a as *const _),
-            11 => out[0] = native_ast::nth(a as *const _, b as i64),
+            11 => {
+                out[0] = u64_p(
+                    sift_pg_sys::pg_list_nth_ptr(a as *const _, b as usize)
+                        .unwrap_or(ptr::null_mut()),
+                )
+            }
             12 => out[0] = client::list_int(u64_ptr(a), b as i64),
             13 => out[0] = client::list_oid(u64_ptr(a), b as i64),
             14 => out[0] = u64_p(pg::append(u64_ptr(a), u64_ptr(b))?),
@@ -50,13 +55,13 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 pg::free_list(u64_ptr(a))?;
             }
             30 => {
-                let vv = pg_fields::var_info(a as *const _);
-                out[0] = vv & 0xffff;
-                out[1] = i64::from(((vv >> 16) & 0xffff) as i16) as u64;
-                out[2] = (vv >> 32) & 0xffff;
-                out[3] = pg_fields::var_type(a as *const _);
-                out[4] = native_ast::typmod(a as *const _)?;
-                out[5] = pg_fields::var_collation(a as *const _);
+                let vp = u64_ptr::<c_void>(a);
+                out[0] = client::read::var_no(vp);
+                out[1] = i64::from(client::read::var_attno(vp) as i16) as u64;
+                out[2] = client::read::var_levelsup(vp);
+                out[3] = client::read::var_type(vp);
+                out[4] = i64::from(client::read::var_typmod(vp) as i32) as u64;
+                out[5] = client::read::var_collid(vp);
             }
             31 => match node_tag(u64_ptr(a))? {
                 TAG_OPEXPR => {
@@ -83,11 +88,11 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 _ => {}
             },
             32 => out[0] = leaf::not_arg(a)?,
-            33 => out[0] = native_ast::bool_args(a as *const _),
+            33 => out[0] = u64_p(client::read::bool_args(u64_ptr::<c_void>(a))),
             34 => {
-                let nt = native_ast::null_test(a as *const _);
-                out[0] = u64::from((nt & 0xff) == 0);
-                out[1] = (nt >> 8) & 1;
+                let np = u64_ptr::<c_void>(a);
+                out[0] = u64::from(client::read::null_test(np) == 0);
+                out[1] = u64::from(client::read::null_row(np) != 0);
                 out[2] = native_ast::null_arg(a as *const _);
             }
             35 => {

@@ -88,7 +88,12 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         d: i32,
         b: u64,
     ) -> Result<impl ExactSizeIterator<Item = u64>, Self::Error> {
-        let skip = d != 2 && b != 0 && a != 0 && throwing::is_const_list(a as usize as *mut c_void);
+        let ptr = a as usize as *mut c_void;
+        let skip = d != 2
+            && b != 0
+            && a != 0
+            && node_tags(ptr, false).1 == 46
+            && throwing::is_const_list(ptr);
 
         let flags = if b & 1 != 0 { 0x10 } else { 0 }
             | if b & 2 != 0 {
@@ -97,11 +102,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
                 0
             };
         tree::tree_children(
-            if skip {
-                ptr::null_mut::<c_void>()
-            } else {
-                a as usize as *mut c_void
-            },
+            if skip { ptr::null_mut::<c_void>() } else { ptr },
             d == 2,
             d == 1,
             flags as u64,
@@ -117,15 +118,16 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         if a == 0 {
             return Ok(false);
         }
-        if d != 2 && b != 0 && throwing::is_const_list(a as usize as *mut c_void) {
+        let ptr = a as usize as *mut c_void;
+        if d != 2 && b != 0 && node_tags(ptr, false).1 == 46 && throwing::is_const_list(ptr) {
             return Ok(false);
         }
         if d == 0 {
-            if let Some(hit) = crate::plan::host::client::try_visit_expr_children(
-                a as usize as *mut c_void,
-                false,
-                |c| f(c as usize as u64),
-            )? {
+            if let Some(hit) =
+                crate::plan::host::client::try_visit_expr_children(ptr, false, |c| {
+                    f(c as usize as u64)
+                })?
+            {
                 return Ok(hit);
             }
         }

@@ -208,16 +208,13 @@ pub fn operator_info(a: u64, b: *mut c_void) -> Result<[u64; 4], SiftError> {
     Ok([oc, cm, st, in_opf])
 }
 pub fn target(a: *mut c_void) -> Result<[u64; 4], SiftError> {
-    let p = a;
-    Ok(fd_batch(
-        p,
-        [
-            FD_TARGETENTRY_EXPR,
-            FD_TARGETENTRY_RESNO,
-            FD_TARGETENTRY_RESJUNK,
-            FD_TARGETENTRY_RESSORTGROUPREF,
-        ],
-    ))
+    use crate::plan::join::pg::u64_p;
+    Ok([
+        u64_p(read::tle_expr(a)),
+        read::tle_resno(a),
+        read::tle_resjunk(a),
+        read::tle_sortgroupref(a),
+    ])
 }
 pub fn sort_group(a: *mut c_void, b: u64) -> Result<[*mut c_void; 4], SiftError> {
     let p = a;
@@ -230,19 +227,20 @@ pub fn sort_group(a: *mut c_void, b: u64) -> Result<[*mut c_void; 4], SiftError>
     Ok([ex, tle, so, rf])
 }
 pub fn query_flags(a: u64) -> Result<[u64; 4], SiftError> {
+    use crate::plan::join::pg::u64_p;
     let p = u2p(a);
-    let cmd = fd_get(p, FD_QUERY_COMMANDTYPE);
-    let ha = fd_get(p, FD_QUERY_HASAGGS);
-    let hw = fd_get(p, FD_QUERY_HASWINDOWFUNCS);
-    let hs = fd_get(p, FD_QUERY_HASTARGETSRFS);
-    let hsl = fd_get(p, FD_QUERY_HASSUBLINKS);
-    let hm = fd_get(p, FD_QUERY_HASMODIFYINGCTE);
-    let hdo = fd_get(p, FD_QUERY_HASDISTINCTON);
-    let rm = fd_get(p, FD_QUERY_ROWMARKS);
-    let lopt = fd_get(p, FD_QUERY_LIMITOPTION);
-    let rt = fd_get(p, FD_QUERY_RTABLE);
-    let tl = fd_get(p, FD_QUERY_TARGETLIST);
-    let jt = fd_get(p, FD_QUERY_JOINTREE);
+    let cmd = read::query_command_type(p);
+    let ha = read::query_has_aggs(p);
+    let hw = read::query_has_window_funcs(p);
+    let hs = read::query_has_target_srfs(p);
+    let hsl = read::query_has_sub_links(p);
+    let hm = read::query_has_modifying_cte(p);
+    let hdo = read::query_has_distinct_on(p);
+    let rm = !read::query_row_marks(p).is_null();
+    let lopt = read::query_limit_option(p);
+    let rt = u64_p(read::query_rtable(p));
+    let tl = u64_p(read::query_target_list(p));
+    let jt = u64_p(read::query_jointree(p));
     Ok([
         cmd | (u64::from(ha != 0) << 8)
             | (u64::from(hw != 0) << 9)
@@ -250,7 +248,7 @@ pub fn query_flags(a: u64) -> Result<[u64; 4], SiftError> {
             | (u64::from(hsl != 0) << 11)
             | (u64::from(hm != 0) << 12)
             | (u64::from(hdo != 0) << 13)
-            | (u64::from(rm != 0) << 14)
+            | (u64::from(rm) << 14)
             | (lopt << 16),
         rt,
         tl,
@@ -258,44 +256,35 @@ pub fn query_flags(a: u64) -> Result<[u64; 4], SiftError> {
     ])
 }
 pub fn query_clauses(a: u64) -> Result<[u64; 4], SiftError> {
+    use crate::plan::join::pg::u64_p;
     let p = u2p(a);
-    Ok(fd_batch(
-        p,
-        [
-            FD_QUERY_SORTCLAUSE,
-            FD_QUERY_GROUPCLAUSE,
-            FD_QUERY_DISTINCTCLAUSE,
-            FD_QUERY_GROUPINGSETS,
-        ],
-    ))
+    Ok([
+        u64_p(read::query_sort_clause(p)),
+        u64_p(read::query_group_clause(p)),
+        u64_p(read::query_distinct_clause(p)),
+        u64_p(read::query_grouping_sets(p)),
+    ])
 }
 pub fn query_limits(a: u64) -> Result<[u64; 4], SiftError> {
+    use crate::plan::join::pg::u64_p;
     let p = u2p(a);
-    Ok(fd_batch(
-        p,
-        [
-            FD_QUERY_HAVINGQUAL,
-            FD_QUERY_LIMITCOUNT,
-            FD_QUERY_LIMITOFFSET,
-            FD_QUERY_SETOPERATIONS,
-        ],
-    ))
+    Ok([
+        u64_p(read::query_having_qual(p)),
+        u64_p(read::query_limit_count(p)),
+        u64_p(read::query_limit_offset(p)),
+        u64_p(read::query_set_operations(p)),
+    ])
 }
 pub fn query_tree(a: u64) -> Result<[*mut c_void; 4], SiftError> {
     let p = u2p(a);
-    let ct = fd_ptr(p, FD_QUERY_CTELIST);
-    let jt = fd_ptr(p, FD_QUERY_JOINTREE);
-    let [fl, ql] = if !jt.is_null() {
-        fd_batch(jt, [FD_FROMEXPR_FROMLIST, FD_FROMEXPR_QUALS])
+    let ct = read::query_cte_list(p).cast::<c_void>();
+    let jt = read::query_jointree(p);
+    let (fl, ql) = if !jt.is_null() {
+        (read::from_list(jt).cast::<c_void>(), read::from_quals(jt))
     } else {
-        [0; 2]
+        (ptr::null_mut::<c_void>(), ptr::null_mut::<c_void>())
     };
-    Ok([
-        ct,
-        fl as usize as *mut c_void,
-        ql as usize as *mut c_void,
-        ptr::null_mut::<c_void>(),
-    ])
+    Ok([ct, fl, ql, ptr::null_mut::<c_void>()])
 }
 pub fn set_operation(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     let p = a;
@@ -449,8 +438,15 @@ pub fn planner_relation(a: *mut c_void, b: u64) -> Result<[*mut c_void; 4], Sift
     Ok(out)
 }
 pub fn relation(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    use crate::plan::join::pg::u64_p;
     let rok = read::relopt_reloptkind(a);
     let ctp = read::relopt_cheapest_total_path(a);
+    let baserestrict = if a.is_null() {
+        0
+    } else {
+        // SAFETY: `a` is a live `RelOptInfo`.
+        u64_p(unsafe { sift_pg_sys::pg_relopt_baserestrictinfo(a.cast()) })
+    };
     Ok([
         rok | (read::relopt_rtekind(a) << 8)
             | (u64::from(!read::relopt_lateral_relids(a).is_null()) << 16)
@@ -459,39 +455,32 @@ pub fn relation(a: *mut c_void) -> Result<[u64; 4], SiftError> {
             | (read::relopt_parallel(a) << 19)
             | (u64::from(matches!(rok, 2 | 3)) << 20)
             | (read::relopt_relid(a) << 32),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RELOPTINFO_RELIDS),
-        crate::plan::host::client::fd_get(
-            a,
-            crate::plan::host::fields::FD_RELOPTINFO_BASERESTRICTINFO,
-        ),
-        crate::plan::host::client::fd_get(
-            read::relopt_reltarget(a),
-            crate::plan::host::fields::FD_PATHTARGET_EXPRS,
-        ),
+        u64_p(read::relopt_relids(a)),
+        baserestrict,
+        u64_p(read::target_exprs(read::relopt_reltarget(a))),
     ])
 }
 pub fn relation_size(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    use crate::plan::join::pg::u64_p;
     let other = matches!(read::relopt_reloptkind(a), 2 | 3);
     Ok([
         read::relopt_rows(a),
         read::relopt_tuples(a),
         read::target_width(read::relopt_reltarget(a)),
         if other {
-            (read::relopt_top_parent_relids(a)) as usize as u64
+            u64_p(read::relopt_top_parent_relids(a))
         } else {
-            crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RELOPTINFO_RELIDS)
+            u64_p(read::relopt_relids(a))
         },
     ])
 }
 pub fn relation_paths(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    use crate::plan::join::pg::u64_p;
     Ok([
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RELOPTINFO_PATHLIST),
-        crate::plan::join::pg::u64_p(crate::plan::host::client::read::relopt_partial_paths(a)),
-        crate::plan::host::client::fd_get(
-            a,
-            crate::plan::host::fields::FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
-        ),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RELOPTINFO_JOININFO),
+        u64_p(read::relopt_pathlist(a)),
+        u64_p(read::relopt_partial_paths(a)),
+        u64_p(read::relopt_cheapest_total_path(a)),
+        u64_p(read::relopt_joininfo(a)),
     ])
 }
 pub fn relation_subquery(a: *mut c_void) -> Result<[u64; 4], SiftError> {

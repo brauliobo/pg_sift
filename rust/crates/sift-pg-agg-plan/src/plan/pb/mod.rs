@@ -231,6 +231,9 @@ pub fn pg_expr_walk(
     node: *mut c_void,
     f: &mut dyn FnMut(*mut c_void) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
+    if let Some(hit) = crate::plan::host::client::try_visit_expr_children(node, false, |c| f(c))? {
+        return Ok(hit);
+    }
     let mut ctx = PlannerWalkContext { f };
     Ok(pg::walk_expr(
         node,

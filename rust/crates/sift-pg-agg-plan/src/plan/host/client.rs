@@ -290,11 +290,11 @@ pub fn arr_rw(base: *mut c_void, elem_sz: u64, idx: u64, wr: bool, val_or_sgn: u
         }
     }
 }
-#[inline]
+#[inline(always)]
 pub fn node_tags(mut n: *const c_void, strip_relabel: bool) -> (u32, u8, u8, u8, *mut c_void) {
     while !n.is_null() {
         unsafe {
-            let tag = pg::pg_node_tag(n.cast());
+            let tag = *n.cast::<i32>();
             if !strip_relabel || tag != pg::pg_layout().t_relabeltype {
                 let [ast, plan, path] = pg::pg_ap_tags(tag);
                 return (tag as u32, ast, plan, path, n.cast_mut());

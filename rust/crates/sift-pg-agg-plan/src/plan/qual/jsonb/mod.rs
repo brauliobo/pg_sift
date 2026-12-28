@@ -137,7 +137,8 @@ pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
     if root == 0 {
         return Ok(false);
     }
-    let mut stack = vec![root];
+    let mut stack = sift_host::StackVec::<u64, 32>::new();
+    stack.push(root);
     while let Some(n) = stack.pop() {
         let tag = pg_fields::tag(n as *const _);
         if tag == TAG_VAR {
@@ -146,20 +147,35 @@ pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
             if vt == JSONBOID || att > MAX_TUPLE_ATTR || att < 0 {
                 return Ok(true);
             }
+            continue;
         } else if tag == TAG_CONST {
             if (pg_fields::const_info(n as *const _) as u32) == JSONBOID {
                 return Ok(true);
             }
+            continue;
         } else if tag == TAG_PARAM {
             if ((native_ast::param(n as *const _) >> 32) as u32) == JSONBOID {
                 return Ok(true);
             }
+            continue;
         } else if tag == TAG_FUNCEXPR {
             if (pg_fields::result_type(n as *const _) as u32) == JSONBOID {
                 return Ok(true);
             }
-        } else if jsonb::subscriptingref_refcontainertype(n)? != 0 {
+        } else if tag == 54 && jsonb::subscriptingref_refcontainertype(n)? != 0 {
             return Ok(true);
+        }
+        if crate::plan::host::client::try_visit_expr_children::<core::convert::Infallible>(
+            n as usize as *mut c_void,
+            false,
+            |ch| {
+                stack.push(crate::plan::join::pg::u64_p(ch));
+                Ok(false)
+            },
+        )
+        .is_ok_and(|res| res.is_some())
+        {
+            continue;
         }
         for ch in pg_children_iter(n, 0, 0, false)? {
             stack.push(ch);

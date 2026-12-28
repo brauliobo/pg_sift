@@ -132,28 +132,33 @@ impl TreeHost for IleSafetyHost {
         Ok(leaf::levels_up(node)? as u32)
     }
     fn cte_ref(&self, rte: u64) -> Result<Option<CteRef>, SiftError> {
-        let w = fields::rte(rte as usize as *const c_void);
-        Ok((w[0] == RTE_CTE).then_some(CteRef {
-            levels_up: w[7] as u32,
-            self_reference: (w[2] & 2) != 0,
+        use crate::plan::host::client::read;
+        let p = rte as usize as *const c_void;
+        Ok((read::rte_kind(p) == RTE_CTE).then_some(CteRef {
+            levels_up: read::rte_ctelevelsup(p) as u32,
+            self_reference: read::rte_self_reference(p) != 0,
         }))
     }
     fn parent_root(&self, root: u64) -> Result<u64, SiftError> {
-        Ok(fields::planner(root as usize as *const c_void)[0])
+        Ok(u64_p(host::client::read::planner_parent(
+            root as usize as *const c_void,
+        )))
     }
     fn root_parse(&self, root: u64) -> Result<u64, SiftError> {
-        Ok(fields::planner(root as usize as *const c_void)[1])
+        Ok(u64_p(host::client::read::planner_parse(
+            root as usize as *const c_void,
+        )))
     }
     fn has_row_security(&self, query: u64) -> Result<bool, SiftError> {
-        Ok((fields::query(query as usize as *const c_void)[7] & 1) != 0)
+        Ok(host::client::read::query_has_row_security(query as usize as *const c_void) != 0)
     }
     fn rte_security(&self, query: u64) -> Result<Vec<RteSecurity>, SiftError> {
         let rts = host::client::ptr_list_slice(pg_fields::rtable(query as *const _).cast_const());
         let mut out = Vec::with_capacity(rts.len());
         for &rte in rts {
-            let rw = fields::rte(rte as usize as *const c_void);
-            let sub = if rw[0] == u64::from(RTE_SUBQUERY) {
-                pg_fields::subquery(rte as *const _)
+            let rp = rte as usize as *const c_void;
+            let sub = if host::client::read::rte_kind(rp) == u64::from(RTE_SUBQUERY) {
+                host::client::read::rte_subquery(rp).cast::<c_void>()
             } else {
                 ptr::null_mut::<c_void>()
             };
@@ -165,10 +170,11 @@ impl TreeHost for IleSafetyHost {
         Ok(out)
     }
     fn cte_queries(&self, query: u64) -> Result<Vec<u64>, SiftError> {
-        let cl = u64_ptr::<c_void>(fields::query(query as usize as *const c_void)[0]);
-        let mut out = Vec::new();
-        for i in 0..list_len(cl)? {
-            out.push(fields::cte((list_nth(cl, i)?).cast())[2]);
+        let cl = host::client::read::query_cte_list(query as usize as *const c_void);
+        let slice = host::client::ptr_list_slice(cl.cast_const());
+        let mut out = Vec::with_capacity(slice.len());
+        for &cte in slice {
+            out.push(host::client::read::cte_query(cte as usize as *const c_void));
         }
         Ok(out)
     }
@@ -218,10 +224,10 @@ impl RaiseHost for IleSafetyHost {
         Ok(query_sorts_raise_impl(u64_ptr(query))? || query_derives_raising_impl(u64_ptr(query))?)
     }
     fn query_parts(&self, query: u64) -> Result<QueryParts, SiftError> {
-        let qw = fields::query(query as usize as *const c_void);
+        let qp = query as usize as *const c_void;
         Ok(QueryParts {
-            jointree: qw[3],
-            set_operations: qw[4],
+            jointree: u64_p(host::client::read::query_jointree(qp)),
+            set_operations: u64_p(host::client::read::query_set_operations(qp)),
         })
     }
     fn output_children(&self, query: u64) -> Result<Vec<u64>, SiftError> {

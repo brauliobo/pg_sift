@@ -1,15 +1,14 @@
 use crate::guard;
 use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
-    FD_CTE_MAT, FD_CTE_NAME, FD_CTE_QUERY, FD_CTE_REC, FD_CTE_REFCOUNT, FD_FROM_LIST,
-    FD_FROM_QUALS, FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG, FD_JOIN_RTI, FD_JOIN_TYPE,
-    FD_Q_HAS_GROUP_RTE, FD_RTR_RTI, FD_SET_COMBINE_ALL, FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP,
-    FD_SET_COMBINE_RARG, FD_SGC_REF, FD_SL_SUBSELECT, FD_WC_PART, NK_FROM, NK_JOIN, NK_QUERY,
-    NK_RTR, NK_SETOP, NK_SUBLINK, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_ANTI,
-    PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_RELKIND_FOREIGN,
-    PG_RELKIND_PARTITIONED, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN,
-    PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SET_COMBINE_UNION,
-    QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_RT_SUBQUERIES, cstr_u64, fd_get, node_tags,
+    FD_CTE_MAT, FD_CTE_NAME, FD_CTE_QUERY, FD_CTE_REC, FD_CTE_REFCOUNT, FD_Q_HAS_GROUP_RTE,
+    FD_SET_COMBINE_ALL, FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG, FD_SGC_REF,
+    FD_SL_SUBSELECT, FD_WC_PART, NK_FROM, NK_JOIN, NK_QUERY, NK_RTR, NK_SETOP, NK_SUBLINK,
+    PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER,
+    PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_RELKIND_FOREIGN, PG_RELKIND_PARTITIONED,
+    PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SUBQUERY,
+    PG_RTE_VALUES, PG_SET_COMBINE_UNION, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_RT_SUBQUERIES,
+    cstr_u64, fd_get, node_tags,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_query};
 use crate::plan::host::client::read;
@@ -85,7 +84,11 @@ pub unsafe fn cstr_to_string(p: *const c_char) -> String {
     if p.is_null() {
         return String::new();
     }
-    unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    let cstr = unsafe { CStr::from_ptr(p) };
+    match cstr.to_str() {
+        Ok(s) => s.to_owned(),
+        Err(_) => cstr.to_string_lossy().into_owned(),
+    }
 }
 pub fn check_stack_and_int() -> Result<(), SiftError> {
     crate::plan::host::pg::ast_check_stack()?;
@@ -186,17 +189,17 @@ pub fn join_fields(node: PgPtr) -> SiftPgJoinInfo {
     out.kind = k;
     let p = node.raw.cast::<c_void>();
     match k {
-        NK_RTR => out.rti = fd_get(p, FD_RTR_RTI) as i32,
+        NK_RTR => out.rti = read::range_index(p) as i32,
         NK_FROM => {
-            out.a = fd_ptr(p, FD_FROM_LIST);
-            out.quals = fd_ptr(p, FD_FROM_QUALS).cast::<sift_abi::PgList>();
+            out.a = read::from_list(p).cast::<c_void>();
+            out.quals = read::from_quals(p).cast::<sift_abi::PgList>();
         }
         NK_JOIN => {
-            out.jtype = enc_jtype_u8(fd_get(p, FD_JOIN_TYPE));
-            out.rti = fd_get(p, FD_JOIN_RTI) as i32;
-            out.a = fd_ptr(p, FD_JOIN_LARG);
-            out.b = fd_ptr(p, FD_JOIN_RARG);
-            out.quals = fd_ptr(p, FD_JOIN_QUALS).cast::<PgList>();
+            out.jtype = enc_jtype_u8(read::join_type(p));
+            out.rti = read::join_index(p) as i32;
+            out.a = read::join_left(p);
+            out.b = read::join_right(p);
+            out.quals = read::join_quals(p).cast::<PgList>();
         }
         NK_SETOP => {
             out.jtype = u8::from(

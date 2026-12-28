@@ -45,4 +45,82 @@ crate::agg_plan_hooks! {
 use core::ffi::c_void;
 use sift_pg_agg_abi::sys::hybrid_driver;
 use sift_pg_base::abi::engine;
-pub use sift_pg_core::sys::crt::host_cb::{pg_children, pg_children_iter, pg_node_list};
+pub use sift_pg_core::sys::crt::host_cb::{pg_children, pg_node_list};
+
+#[derive(Debug)]
+pub struct FastChildrenIter {
+    fast: sift_host::StackVec<u64, 16>,
+    idx: usize,
+    slow: Option<sift_pg_core::sys::crt::host_cb::PgChildrenIter>,
+}
+
+impl Iterator for FastChildrenIter {
+    type Item = u64;
+
+    #[inline(always)]
+    fn next(&mut self) -> Option<u64> {
+        if let Some(slow) = self.slow.as_mut() {
+            return slow.next();
+        }
+        let item = self.fast.as_slice().get(self.idx).copied()?;
+        self.idx += 1;
+        Some(item)
+    }
+
+    #[inline(always)]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        if let Some(slow) = self.slow.as_ref() {
+            return slow.size_hint();
+        }
+        let rem = self.fast.len() - self.idx;
+        (rem, Some(rem))
+    }
+}
+
+impl ExactSizeIterator for FastChildrenIter {}
+
+pub fn pg_children_iter(
+    node: u64,
+    kind: i32,
+    flags: i32,
+    skip_const_list: bool,
+) -> Result<FastChildrenIter, sift_host::SiftError> {
+    if node == 0 {
+        return Ok(FastChildrenIter {
+            fast: sift_host::StackVec::new(),
+            idx: 0,
+            slow: None,
+        });
+    }
+    if kind == 0 {
+        let ptr = node as usize as *mut c_void;
+        if skip_const_list
+            && crate::plan::host::client::node_tags(ptr, false).1 == 46
+            && crate::plan::host::pg::ast_const_list(ptr) != 0
+        {
+            return Ok(FastChildrenIter {
+                fast: sift_host::StackVec::new(),
+                idx: 0,
+                slow: None,
+            });
+        }
+        let mut fast = sift_host::StackVec::new();
+        if crate::plan::host::client::try_expr_children_fast(ptr, false, &mut fast) {
+            return Ok(FastChildrenIter {
+                fast,
+                idx: 0,
+                slow: None,
+            });
+        }
+    }
+    Ok(FastChildrenIter {
+        fast: sift_host::StackVec::new(),
+        idx: 0,
+        slow: Some(sift_pg_core::sys::crt::host_cb::pg_children_iter(
+            node,
+            kind,
+            flags,
+            skip_const_list,
+        )?),
+    })
+}

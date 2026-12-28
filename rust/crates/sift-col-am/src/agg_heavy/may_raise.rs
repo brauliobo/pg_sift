@@ -219,7 +219,14 @@ impl RaiseWalk {
         }
         let tag = host.tag(node)?;
         match tag {
-            TAG_VAR | TAG_CONST | TAG_INT_LIST | TAG_OID_LIST | TAG_XID_LIST => return Ok(false),
+            // Leaves (Var, Const, RangeTblRef, Int/Oid/Xid lists) never raise and have no children.
+            TAG_VAR | TAG_CONST | 15 | TAG_INT_LIST | TAG_OID_LIST | TAG_XID_LIST => {
+                return Ok(false);
+            }
+            // Pure structural expression nodes never raise themselves and have no function call.
+            6 | 7 | 8 | 11 | 16 | 18 | 19 | 20 | 23 | 24 | 38 | 42 | 59 | 92 => {
+                return host.any_child(node, |child| self.raises(host, child));
+            }
             TAG_RTE => {
                 return Ok(host.rte_raises_itself(node)?
                     || match host.cte_ref(node)? {
@@ -257,9 +264,13 @@ impl RaiseWalk {
         if done {
             return Ok(true);
         }
-        let mut raises = match host.call_of(node)? {
-            Some(call) if call.fid != 0 => self.call_raises(host, &call)?,
-            _ => false,
+        let mut raises = if matches!(tag, TAG_OPEXPR | 5 | 9 | 28 | 29) {
+            match host.call_of(node)? {
+                Some(call) if call.fid != 0 => self.call_raises(host, &call)?,
+                _ => false,
+            }
+        } else {
+            false
         };
         raises = raises || (tag == TAG_OPEXPR && host.op_support_raises(node, self)?);
         if raises {

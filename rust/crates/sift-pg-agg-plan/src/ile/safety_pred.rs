@@ -9,9 +9,9 @@ use crate::hooks::pg_children_iter;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    MutAction, TAG_AGGREF, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR,
-    TAG_RESTRICTINFO, TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, TAG_WINFUNC, copy_object, list_len,
-    list_nth, node_tag, ptr_u64, tree_mutate, u64_ptr,
+    MutAction, TAG_AGGREF, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_SUBLINK,
+    TAG_SUBPLAN, TAG_VAR, TAG_WINFUNC, copy_object, list_len, list_nth, node_tag, ptr_u64,
+    tree_mutate, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::join::pg::u64_p;
@@ -325,23 +325,28 @@ const fn opfunc_trivially_safe(fid: u32) -> bool {
             | 1086..=1091 | 2052..=2057
     )
 }
-fn node_trivially_safe(n: *const c_void) -> Result<bool, SiftError> {
+fn node_trivially_safe(n: *const c_void) -> bool {
     use crate::plan::host::client::{node_tags, ptr_list_slice, read};
     if n.is_null() {
-        return Ok(true);
+        return true;
     }
     let u = n.cast_mut();
     match node_tags(n, false).1 {
-        6 | 7 => Ok(true),
-        8 => Ok(read::param_kind(u) as u32 == PARAM_EXTERN),
+        6 | 7 => true,
+        8 => read::param_kind(u) as u32 == PARAM_EXTERN,
+        16 => {
+            // SAFETY: `n` is a live `RelabelType`.
+            let arg = unsafe { sift_pg_sys::pg_relabel_arg(n.cast()).cast::<c_void>() };
+            node_trivially_safe(arg)
+        }
         19 => node_trivially_safe(read::tle_expr(u).cast::<c_void>()),
         12 => node_trivially_safe(read::bool_args(u).cast::<c_void>()),
         9 => {
             let opno = read::op_no(u) as u32;
             let opfid = read::op_funcid(u) as u32;
-            Ok(opno < FIRST_NORMAL_OID
+            opno < FIRST_NORMAL_OID
                 && opfunc_trivially_safe(opfid)
-                && node_trivially_safe(read::op_args(u).cast::<c_void>())?)
+                && node_trivially_safe(read::op_args(u).cast::<c_void>())
         }
         17 => {
             let fnoid = read::agg_fnoid(u) as u32;
@@ -351,28 +356,26 @@ fn node_trivially_safe(n: *const c_void) -> Result<bool, SiftError> {
                 || read::agg_kind(u) != u64::from(AGGKIND_NORMAL)
                 || read::agg_variadic(u) != 0
             {
-                return Ok(false);
+                return false;
             }
             if read::agg_star(u) != 0 || matches!(fnoid, 2147 | 2803 | 1841 | 1840) {
                 return node_trivially_safe(read::agg_args(u).cast::<c_void>());
             }
-            Ok(false)
+            false
         }
         20 => {
             for &item in ptr_list_slice(n.cast()) {
-                if !node_trivially_safe(u64_ptr(item))? {
-                    return Ok(false);
+                if !node_trivially_safe(u64_ptr(item)) {
+                    return false;
                 }
             }
-            Ok(true)
+            true
         }
-        _ => {
-            if node_tag(n)? == TAG_RESTRICTINFO {
-                let w = fields::restriction((u).cast());
-                return Ok(w[1] == 0 && node_trivially_safe(u64_ptr(w[2]))?);
-            }
-            Ok(false)
+        42 => {
+            let w = fields::restriction(u.cast());
+            w[1] == 0 && node_trivially_safe(u64_ptr(w[2]))
         }
+        _ => false,
     }
 }
 pub fn list_to_u64s(l: *const PgList) -> Result<Vec<u64>, SiftError> {
@@ -412,7 +415,7 @@ fn run_raises(
     flags: u32,
     node: *const c_void,
 ) -> Result<bool, SiftError> {
-    if node_trivially_safe(node)? {
+    if node_trivially_safe(node) {
         return Ok(false);
     }
     with_raise_walk(|walk| {
