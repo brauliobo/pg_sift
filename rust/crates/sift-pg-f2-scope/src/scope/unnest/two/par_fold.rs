@@ -151,7 +151,6 @@ pub(crate) struct ParBatch {
     pub(crate) cont_seq: u64,
     pub(crate) rejected: bool,
     pub(crate) has_overflow: bool,
-    pub(crate) helped: bool,
     pub(crate) result: Vec<CStreamParResult>,
     pub(crate) cont_result: Vec<CStreamParContResult>,
     pub(crate) cont_cap: usize,
@@ -209,7 +208,6 @@ impl ParBatch {
             cont_seq: 0,
             rejected: false,
             has_overflow: false,
-            helped: false,
             result: vec![
                 CStreamParResult {
                     agg: [CStreamParValue { count: 0 }; STREAM_MAX_AGGS],
@@ -264,7 +262,6 @@ impl ParBatch {
         self.cont_result.clear();
         self.rejected = false;
         self.has_overflow = false;
-        self.helped = false;
         for k in 0..nkeys {
             self.keyvec[k].r#type = SVEC_I64;
             self.keyvec[k].all_valid = false;

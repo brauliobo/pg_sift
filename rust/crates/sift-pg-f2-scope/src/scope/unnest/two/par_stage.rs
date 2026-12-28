@@ -31,7 +31,6 @@ pub(crate) unsafe extern "C" fn stream_work_cb(worker: i32, arg: *mut c_void) {
                 drop(q);
                 let b = &mut *b_ptr;
                 fold_batch(p, b, worker as usize);
-                b.helped = worker > 0;
                 q = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
                 q.slot_states[slot_idx] = SlotState::Done;
                 p.ready_cv.notify_one();
@@ -176,14 +175,13 @@ impl StreamParState {
                 return st;
             }
             let b_rej = self.pool[slot_idx].rejected;
-            let b_helped = self.pool[slot_idx].helped;
             let mut st = SiftStatus::Ok;
             if b_rej {
                 *self.rejected_ptr = true;
             } else {
                 let rejected = *self.rejected_ptr;
                 if !rejected {
-                    self.batches += u64::from(b_helped);
+                    self.batches += 1;
                     st = self.emit_batch(slot_idx, err);
                 }
             }
@@ -230,7 +228,6 @@ impl StreamParState {
                         drop(q);
                         let b = unsafe { &mut *b_ptr };
                         fold_batch(self, b, 0);
-                        b.helped = false;
                         q = self.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
                         q.slot_states[work_idx] = SlotState::Done;
                         self.ready_cv.notify_one();
@@ -280,7 +277,6 @@ impl StreamParState {
             let b = &mut self.pool[slot_idx];
             b.rejected = false;
             b.has_overflow = false;
-            b.helped = false;
         }
         self.stage_idx = next_idx;
         if !self.started {
