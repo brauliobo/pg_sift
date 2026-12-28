@@ -693,7 +693,9 @@ pub(super) fn collect_node_tag(
         fn visit_tagged(&mut self, node: u64, ast: u8) -> Result<WalkCtrl, SiftError> {
             let hit = match self.target {
                 TAG_QUERY => ast == 1,
+                TAG_VAR => ast == 6,
                 TAG_SUBLINK => ast == 15,
+                TAG_AGGREF => ast == 17,
                 _ => tag_of(node as usize as *mut c_void) == self.target,
             };
             if hit {
@@ -799,6 +801,9 @@ pub unsafe extern "C" fn sift_agg_collect_queries_walker(
 pub fn collect_sublinks_impl(n: *mut c_void, mode: i32) -> Result<*mut c_void, SiftError> {
     let mut out = core::ptr::null_mut::<c_void>();
     if mode == 1 {
+        if !n.is_null() && read::query_has_sub_links(n) == 0 {
+            return Ok(out);
+        }
         let flags = QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES;
         collect_node_tag(n, TAG_SUBLINK, Some(flags), &mut out)?;
     } else if mode == 2 {

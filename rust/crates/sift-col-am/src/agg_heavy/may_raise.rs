@@ -306,17 +306,14 @@ impl RaiseWalk {
         } else {
             0
         };
-        let queries = if self.flags.virtual_top && level == 1 {
-            Vec::new()
+        let queries: &[u64] = if self.flags.virtual_top && level == 1 {
+            &[]
         } else {
-            self.queries.clone()
+            &self.queries
         };
-        let scope = CallScope {
-            quals,
-            queries: &queries,
-        };
+        let scope = CallScope { quals, queries };
         if call.fid >= FIRST_NORMAL_OID {
-            if self.folds_to_const(host, call)? || host.quiet_text_search(call, &queries)? {
+            if self.folds_to_const(host, call)? || host.quiet_text_search(call, queries)? {
                 return Ok(false);
             }
             return match host.extension_call_raises(call, scope, self)? {

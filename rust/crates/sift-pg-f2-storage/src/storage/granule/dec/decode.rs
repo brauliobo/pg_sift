@@ -89,22 +89,30 @@ pub(crate) fn chunk_strs_own_impl(
                     (*own).a[1] = d.bytes.cast_mut().cast();
                 }
                 if k0 == 0 && k1 == nn {
-                    {
-                        let code = scope_alloc_t::<u32>(cc_cap32(nn as u32), false)?;
-                        let st = crate::guard::run_ffi(&mut eb, || {
-                            sift_rs_cc_blob_u32(codes, codes_len, nn as u32, d.n, code)
-                        });
-                        if st != SiftStatus::Ok {
+                    let cap = cc_cap32(nn as u32);
+                    let mut stack_buf = [0u32; 256];
+                    let (code, heap_code) = if cap <= stack_buf.len() {
+                        (stack_buf.as_mut_ptr(), false)
+                    } else {
+                        (scope_alloc_t::<u32>(cap, false)?, true)
+                    };
+                    let st = crate::guard::run_ffi(&mut eb, || {
+                        sift_rs_cc_blob_u32(codes, codes_len, nn as u32, d.n, code)
+                    });
+                    if st != SiftStatus::Ok {
+                        if heap_code {
                             scope_free(code);
-                            return Err(err_from_buf(st, &eb));
                         }
-                        for k in 0..nn as usize {
-                            let cd = *code.add(k) as usize;
-                            let o0 = *d.off.add(cd);
-                            let o1 = *d.off.add(cd + 1);
-                            *p.add(k) = d.bytes.add(o0 as usize);
-                            *len.add(k) = o1 - o0;
-                        }
+                        return Err(err_from_buf(st, &eb));
+                    }
+                    for k in 0..nn as usize {
+                        let cd = *code.add(k) as usize;
+                        let o0 = *d.off.add(cd);
+                        let o1 = *d.off.add(cd + 1);
+                        *p.add(k) = d.bytes.add(o0 as usize);
+                        *len.add(k) = o1 - o0;
+                    }
+                    if heap_code {
                         scope_free(code);
                     }
                 } else {

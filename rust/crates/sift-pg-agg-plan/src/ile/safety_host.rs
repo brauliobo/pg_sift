@@ -62,6 +62,218 @@ const TAG_NULLIFEXPR: i32 = 29;
 #[derive(Copy, Clone, Debug)]
 pub struct IleSafetyHost;
 
+/// Stack-allocated `TreeHost` wrapper for `query_has_rls` that memoizes verified
+/// non-RLS `(relid, owner)` pairs across RTEs, subqueries, and CTEs in a single walk.
+pub(super) struct RlsSafetyHost {
+    safe: core::cell::Cell<[(u32, u32); 16]>,
+    len: core::cell::Cell<usize>,
+}
+
+impl RlsSafetyHost {
+    #[inline]
+    pub(super) fn new() -> Self {
+        Self {
+            safe: core::cell::Cell::new([(0, 0); 16]),
+            len: core::cell::Cell::new(0),
+        }
+    }
+}
+
+fn try_visit_rte_children(
+    rte: u64,
+    examine_before: bool,
+    ignore_rt_subqueries: bool,
+    found: &mut impl FnMut(u64) -> Result<bool, SiftError>,
+) -> Result<Option<bool>, SiftError> {
+    use crate::plan::host::client::read;
+    if rte == 0 {
+        return Ok(Some(false));
+    }
+    if examine_before && found(rte)? {
+        return Ok(Some(true));
+    }
+    let rp = rte as usize as *const c_void;
+    let kid = match read::rte_kind(rp) as i32 {
+        0 => u64_p(read::rte_tablesample(rp)),
+        1 => {
+            if ignore_rt_subqueries {
+                0
+            } else {
+                u64_p(read::rte_subquery(rp))
+            }
+        }
+        2 => u64_p(read::rte_joinaliasvars(rp)),
+        3 => u64_p(read::rte_functions(rp)),
+        4 => read::rte_tablefunc(rp),
+        5 => u64_p(read::rte_values_lists(rp)),
+        6 | 7 | 8 => 0,
+        _ => return Ok(None),
+    };
+    if kid != 0 && found(kid)? {
+        return Ok(Some(true));
+    }
+    let sq = u64_p(read::rte_security_quals(rp));
+    if sq != 0 && found(sq)? {
+        return Ok(Some(true));
+    }
+    Ok(Some(false))
+}
+
+fn try_visit_select_query_children(
+    query: u64,
+    walk: QueryWalk,
+    found: &mut impl FnMut(u64) -> Result<bool, SiftError>,
+) -> Result<Option<bool>, SiftError> {
+    use crate::plan::host::client::{fd_get, ptr_list_slice, read};
+    use crate::plan::host::fields::FD_QUERY_HASGROUPRTE;
+    let qp = query as usize as *const c_void;
+    if read::query_command_type(qp) != 1 || fd_get(qp, FD_QUERY_HASGROUPRTE) != 0 {
+        return Ok(None);
+    }
+    let fields = [
+        u64_p(read::query_target_list(qp)),
+        u64_p(read::query_jointree(qp)),
+        u64_p(read::query_set_operations(qp)),
+        u64_p(read::query_having_qual(qp)),
+        u64_p(read::query_limit_offset(qp)),
+        u64_p(read::query_limit_count(qp)),
+        u64_p(read::query_window_clause(qp)),
+    ];
+    for child in fields {
+        if child != 0 && found(child)? {
+            return Ok(Some(true));
+        }
+    }
+    if !matches!(walk, QueryWalk::Expressions) {
+        let ctes = u64_p(read::query_cte_list(qp));
+        if ctes != 0 && found(ctes)? {
+            return Ok(Some(true));
+        }
+    }
+    let examine_before = matches!(walk, QueryWalk::RtesBefore);
+    let ignore_rt_subqueries = matches!(walk, QueryWalk::Expressions);
+    for &rte in ptr_list_slice(read::query_rtable(qp).cast_const()) {
+        match try_visit_rte_children(rte, examine_before, ignore_rt_subqueries, found)? {
+            Some(true) => return Ok(Some(true)),
+            Some(false) => {}
+            None => return Ok(None),
+        }
+    }
+    Ok(Some(false))
+}
+
+impl TreeHost for RlsSafetyHost {
+    #[inline]
+    fn tag(&self, node: u64) -> Result<u64, SiftError> {
+        IleSafetyHost.tag(node)
+    }
+    #[inline]
+    fn children(&self, node: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
+        IleSafetyHost.children(node)
+    }
+    #[inline]
+    fn any_child(
+        &self,
+        node: u64,
+        found: impl FnMut(u64) -> Result<bool, SiftError>,
+    ) -> Result<bool, SiftError> {
+        IleSafetyHost.any_child(node, found)
+    }
+    #[inline]
+    fn query_children(&self, query: u64, walk: QueryWalk) -> Result<Vec<u64>, SiftError> {
+        IleSafetyHost.query_children(query, walk)
+    }
+    #[inline]
+    fn any_query_child(
+        &self,
+        query: u64,
+        walk: QueryWalk,
+        found: impl FnMut(u64) -> Result<bool, SiftError>,
+    ) -> Result<bool, SiftError> {
+        IleSafetyHost.any_query_child(query, walk, found)
+    }
+    #[inline]
+    fn param_kind(&self, param: u64) -> Result<u32, SiftError> {
+        IleSafetyHost.param_kind(param)
+    }
+    #[inline]
+    fn levels_up(&self, node: u64) -> Result<u32, SiftError> {
+        IleSafetyHost.levels_up(node)
+    }
+    #[inline]
+    fn cte_ref(&self, rte: u64) -> Result<Option<CteRef>, SiftError> {
+        IleSafetyHost.cte_ref(rte)
+    }
+    #[inline]
+    fn parent_root(&self, root: u64) -> Result<u64, SiftError> {
+        IleSafetyHost.parent_root(root)
+    }
+    #[inline]
+    fn root_parse(&self, root: u64) -> Result<u64, SiftError> {
+        IleSafetyHost.root_parse(root)
+    }
+    #[inline]
+    fn has_row_security(&self, query: u64) -> Result<bool, SiftError> {
+        IleSafetyHost.has_row_security(query)
+    }
+    #[inline]
+    fn rte_security(&self, query: u64) -> Result<Vec<RteSecurity>, SiftError> {
+        IleSafetyHost.rte_security(query)
+    }
+    fn any_rte_security(
+        &self,
+        query: u64,
+        mut found: impl FnMut(RteSecurity) -> Result<bool, SiftError>,
+    ) -> Result<bool, SiftError> {
+        let rts = host::client::ptr_list_slice(pg_fields::rtable(query as *const _).cast_const());
+        let mut cache = self.safe.get();
+        let mut len = self.len.get();
+        let res = (|| -> Result<bool, SiftError> {
+            for &rte in rts {
+                let rp = rte as usize as *const c_void;
+                let sub = if host::client::read::rte_kind(rp) == u64::from(RTE_SUBQUERY) {
+                    host::client::read::rte_subquery(rp).cast::<c_void>()
+                } else {
+                    ptr::null_mut::<c_void>()
+                };
+                let secured = super::safety::rte_has_rls_cached(
+                    u64_ptr(query),
+                    u64_ptr(rte),
+                    true,
+                    &mut cache,
+                    &mut len,
+                )?;
+                if found(RteSecurity {
+                    secured,
+                    subquery: u64_p(sub),
+                })? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })();
+        self.safe.set(cache);
+        self.len.set(len);
+        res
+    }
+    #[inline]
+    fn cte_queries(&self, query: u64) -> Result<Vec<u64>, SiftError> {
+        IleSafetyHost.cte_queries(query)
+    }
+    #[inline]
+    fn any_cte_query(
+        &self,
+        query: u64,
+        found: impl FnMut(u64) -> Result<bool, SiftError>,
+    ) -> Result<bool, SiftError> {
+        IleSafetyHost.any_cte_query(query, found)
+    }
+    #[inline]
+    fn has_sublinks(&self, query: u64) -> Result<bool, SiftError> {
+        IleSafetyHost.has_sublinks(query)
+    }
+}
+
 impl TreeHost for IleSafetyHost {
     #[inline]
     fn tag(&self, node: u64) -> Result<u64, SiftError> {
@@ -125,6 +337,29 @@ impl TreeHost for IleSafetyHost {
         };
         pg_children(query, 1, fl, false)
     }
+    fn any_query_child(
+        &self,
+        query: u64,
+        walk: QueryWalk,
+        mut found: impl FnMut(u64) -> Result<bool, SiftError>,
+    ) -> Result<bool, SiftError> {
+        if let Some(hit) = try_visit_select_query_children(query, walk, &mut found)? {
+            return Ok(hit);
+        }
+        let fl = match walk {
+            QueryWalk::All => 0,
+            QueryWalk::RtesBefore => leaf::examine_rtes()? as i32,
+            QueryWalk::Expressions => leaf::skip_subqueries()? as i32,
+        };
+        sift_pg_core::sys::crt::host_cb::with_pg_children(query, 1, fl, false, |items| {
+            for &item in items {
+                if found(item)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+    }
     fn param_kind(&self, param: u64) -> Result<u32, SiftError> {
         Ok((native_ast::param(param as *const _) & 0xff) as u32)
     }
@@ -169,6 +404,28 @@ impl TreeHost for IleSafetyHost {
         }
         Ok(out)
     }
+    fn any_rte_security(
+        &self,
+        query: u64,
+        mut found: impl FnMut(RteSecurity) -> Result<bool, SiftError>,
+    ) -> Result<bool, SiftError> {
+        let rts = host::client::ptr_list_slice(pg_fields::rtable(query as *const _).cast_const());
+        for &rte in rts {
+            let rp = rte as usize as *const c_void;
+            let sub = if host::client::read::rte_kind(rp) == u64::from(RTE_SUBQUERY) {
+                host::client::read::rte_subquery(rp).cast::<c_void>()
+            } else {
+                ptr::null_mut::<c_void>()
+            };
+            if found(RteSecurity {
+                secured: rte_has_rls_impl(u64_ptr(query), u64_ptr(rte), true)?,
+                subquery: u64_p(sub),
+            })? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
     fn cte_queries(&self, query: u64) -> Result<Vec<u64>, SiftError> {
         let cl = host::client::read::query_cte_list(query as usize as *const c_void);
         let slice = host::client::ptr_list_slice(cl.cast_const());
@@ -177,6 +434,19 @@ impl TreeHost for IleSafetyHost {
             out.push(host::client::read::cte_query(cte as usize as *const c_void));
         }
         Ok(out)
+    }
+    fn any_cte_query(
+        &self,
+        query: u64,
+        mut found: impl FnMut(u64) -> Result<bool, SiftError>,
+    ) -> Result<bool, SiftError> {
+        let cl = host::client::read::query_cte_list(query as usize as *const c_void);
+        for &cte in host::client::ptr_list_slice(cl.cast_const()) {
+            if found(host::client::read::cte_query(cte as usize as *const c_void))? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
     fn has_sublinks(&self, query: u64) -> Result<bool, SiftError> {
         Ok(((native_ast::query_flags(query as *const _) >> 4) & 1) != 0)
@@ -659,10 +929,32 @@ impl RaiseHost for IleSafetyHost {
         Ok(out)
     }
     fn rtable_children(&self, query: u64) -> Result<Vec<u64>, SiftError> {
-        let fl = leaf::examine_rtes()? as i32;
-        pg_children(native_ast::rtable(query as *const _), 3, fl, false)
+        let rtable = native_ast::rtable(query as *const _);
+        let rts = host::client::ptr_list_slice(rtable as usize as *const PgList);
+        let mut out = Vec::with_capacity(rts.len() * 2);
+        for &rte in rts {
+            if try_visit_rte_children(rte, true, false, &mut |child| {
+                out.push(child);
+                Ok(false)
+            })?
+            .is_none()
+            {
+                let fl = leaf::examine_rtes()? as i32;
+                return pg_children(rtable, 3, fl, false);
+            }
+        }
+        Ok(out)
     }
     fn rte_children(&self, rte: u64) -> Result<Vec<u64>, SiftError> {
+        let mut out = Vec::with_capacity(4);
+        if try_visit_rte_children(rte, false, false, &mut |child| {
+            out.push(child);
+            Ok(false)
+        })?
+        .is_some()
+        {
+            return Ok(out);
+        }
         pg_children(rte, 2, 0, false)
     }
     fn find_cte(&self, owner: u64, rte: u64) -> Result<u64, SiftError> {

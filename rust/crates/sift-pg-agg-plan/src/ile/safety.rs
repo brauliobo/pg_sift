@@ -1,6 +1,5 @@
 use super::bounds::{int_const_in_impl, iso_date_cast_bounds_impl};
 use super::native;
-use super::safety_host::IleSafetyHost;
 use crate::abi::consts::RTE_RELATION;
 use crate::hooks::pg_fields;
 use crate::hooks::{
@@ -212,32 +211,59 @@ pub fn winfunc_raises_impl(w: *const c_void) -> Result<bool, SiftError> {
 unsafe extern "C" fn rls_memo_cb(arg: *mut c_void) {
     sift_rs_rls_memo_evict(arg);
 }
+pub(crate) fn rte_has_rls_cached(
+    q: *const c_void,
+    rte: *const c_void,
+    invoker_too: bool,
+    safe_cache: &mut [(u32, u32); 16],
+    safe_len: &mut usize,
+) -> Result<bool, SiftError> {
+    use crate::plan::host::client::{fd_get, list_length, list_node, read};
+    use crate::plan::host::fields::FD_RTEPERMISSIONINFO_CHECKASUSER;
+    if rte.is_null() {
+        return Ok(true);
+    }
+    if read::rte_security_barrier(rte) != 0 || !read::rte_security_quals(rte).is_null() {
+        return Ok(true);
+    }
+    if read::rte_kind(rte) != u64::from(RTE_RELATION) {
+        return Ok(false);
+    }
+    let relid = read::rte_relid(rte) as u32;
+    let perm_idx = read::rte_perminfoindex(rte) as i64;
+    let perms = read::query_rteperminfos(q);
+    let owner = if perm_idx > 0 && (perm_idx as u64) <= list_length(perms) {
+        let pi = list_node(perms, perm_idx - 1).cast::<c_void>();
+        fd_get(pi, FD_RTEPERMISSIONINFO_CHECKASUSER) as u32
+    } else {
+        0
+    };
+    let mut check_pair = |rid: u32, uid: u32| -> Result<bool, SiftError> {
+        if safe_cache[..*safe_len].contains(&(rid, uid)) {
+            return Ok(false);
+        }
+        if leaf::row_security(u64::from(rid), u64::from(uid))? == RLS_ENABLED as u64 {
+            return Ok(true);
+        }
+        if *safe_len < safe_cache.len() {
+            safe_cache[*safe_len] = (rid, uid);
+            *safe_len += 1;
+        }
+        Ok(false)
+    };
+    if check_pair(relid, owner)? {
+        return Ok(true);
+    }
+    Ok(invoker_too && owner != 0 && check_pair(relid, 0)?)
+}
 pub fn rte_has_rls_impl(
     q: *const c_void,
     rte: *const c_void,
     invoker_too: bool,
 ) -> Result<bool, SiftError> {
-    if rte.is_null() {
-        return Ok(true);
-    }
-    let rw = fields::rte((rte.cast_mut()).cast());
-    if (rw[2] & 1) != 0 || (rw[2] & 8) != 0 {
-        return Ok(true);
-    }
-    if rw[0] != u64::from(RTE_RELATION) {
-        return Ok(false);
-    }
-    let perm_idx = rw[3] as i32;
-    let perms = u64_ptr::<c_void>(fields::query((q.cast_mut()).cast())[2]);
-    let owner = if perm_idx > 0 && perm_idx <= list_len(perms)? {
-        leaf::check_user(perms, rte)?
-    } else {
-        0
-    };
-    if leaf::row_security(rw[1], owner)? == RLS_ENABLED as u64 {
-        return Ok(true);
-    }
-    Ok(invoker_too && owner != 0 && leaf::row_security(rw[1], 0)? == RLS_ENABLED as u64)
+    let mut cache = [(0u32, 0u32); 16];
+    let mut len = 0usize;
+    rte_has_rls_cached(q, rte, invoker_too, &mut cache, &mut len)
 }
 pub fn root_rte_has_rls_impl(
     root: *mut sift_abi::HostPlannerInfo,
@@ -294,7 +320,8 @@ pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<b
     if unsafe { sift_rs_rls_memo_get(root.cast(), parse, &mut has) } {
         return Ok(has);
     }
-    has = query_has_rls(&IleSafetyHost, parse as usize as u64)?;
+    let host = super::safety_host::RlsSafetyHost::new();
+    has = query_has_rls(&host, parse as usize as u64)?;
     leaf::memoize_rls(root, (rls_memo_cb as *const ()).cast_mut().cast())?;
     sift_rs_rls_memo_put(root.cast(), parse, has);
     Ok(has)
@@ -303,7 +330,8 @@ pub unsafe extern "C" fn agg_query_has_rls(root: *mut sift_abi::HostPlannerInfo)
     ile_pg_entry!(true, { query_has_rls_root_impl(root) })
 }
 pub(crate) fn query_reads_rls_impl(q: *const c_void) -> Result<bool, SiftError> {
-    query_has_rls(&IleSafetyHost, u64_p(q.cast_mut()))
+    let host = super::safety_host::RlsSafetyHost::new();
+    query_has_rls(&host, u64_p(q.cast_mut()))
 }
 pub fn agg_query_reads_rls(q: *const c_void) -> bool {
     ile_pg_entry!(true, { query_reads_rls_impl(q) })

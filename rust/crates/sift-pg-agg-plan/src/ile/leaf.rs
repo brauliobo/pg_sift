@@ -140,10 +140,6 @@ pub(super) fn volatility(function: u32) -> Result<u64, SiftError> {
     native::catalog_check(4, u64::from(function))
 }
 #[inline]
-pub(super) fn check_user(permissions: *const c_void, rte: *const c_void) -> Result<u64, SiftError> {
-    native::rls(1, permissions.cast_mut(), rte.cast_mut())
-}
-#[inline]
 pub(super) fn row_security(relation: u64, owner: u64) -> Result<u64, SiftError> {
     native::rls(0, relation, owner)
 }

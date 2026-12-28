@@ -51,6 +51,7 @@ struct DynVisitor<'a> {
 struct DeepWalkState<V> {
     v: V,
     target: u64,
+    target_ast: u8,
     skip_const_list: bool,
     tags_ptr: *const [u8; 3],
     tags_len: usize,
@@ -171,6 +172,8 @@ fn deep_walk_rs<V: WalkVisitor>(mut node: u64, mut depth: u32, cx: &mut DeepWalk
         }
         let should_visit = if cx.target == 0 || ast == NK_QUERY || ast == NK_RTE {
             true
+        } else if cx.target_ast != 0 {
+            ast == cx.target_ast
         } else {
             let idx = raw_tag as usize;
             let code = if idx < 1024 {
@@ -196,7 +199,9 @@ fn deep_walk_rs<V: WalkVisitor>(mut node: u64, mut depth: u32, cx: &mut DeepWalk
             let next = depth + 1;
             let l = cx.layout;
             node = match ast {
-                2 | 6 | 7 | 8 | 32 | 41 | 60 | 61 | 62 => return false,
+                2 | 6 | 7 | 8 | 32 | 41 | 43 | 52 | 53 | 54 | 55 | 56 | 57 | 60 | 61 | 62 | 64 => {
+                    return false;
+                }
                 20 => return walk_list_rs(node, next, cx),
                 9 | 38 | 39 => return walk_list_rs(cx.read_u64(node, l.op_args), next, cx),
                 10 => return walk_list_rs(cx.read_u64(node, l.func_args), next, cx),
@@ -411,10 +416,20 @@ pub(crate) fn deep_walk_with<V: WalkVisitor>(
     if node == 0 {
         return Ok(false);
     }
+    let target_ast = match target {
+        1 => 1,   // Query
+        10 => 6,  // Var
+        26 => 15, // SubLink
+        28 => 17, // Aggref
+        29 => 29, // WindowFunc
+        31 => 21, // PlaceHolderVar
+        _ => 0,
+    };
     let (_, tags, invalid_tag) = sift_pg_sys::pg_ap_tables();
     let mut cx = DeepWalkState {
         v: visitor,
         target,
+        target_ast,
         skip_const_list,
         tags_ptr: tags.as_ptr(),
         tags_len: tags.len(),

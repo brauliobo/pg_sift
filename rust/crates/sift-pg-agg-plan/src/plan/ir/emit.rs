@@ -2,29 +2,19 @@ use crate::hooks::pg_mcxt_delete;
 use crate::hooks::sift_json_build_object_calls;
 use crate::ile::keys_src::sift_agg_rel_scannable;
 use crate::ile::safety::agg_query_reads_rls;
-use crate::plan::abi::ir::{SiftRsCteDriver, SiftRsPathCost};
 use crate::plan::bridge::ast_helpers::sift_agg_query_has_or;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::support::{
-    aggref_fields, cur_mcxt, list_len, list_nth, node_kind, plan_fields, planned_statement_fields,
-    query_fields, range_table_fields, sift_pg_planner_config, sift_plan_disabled_rs,
+    aggref_fields, cur_mcxt, list_len, list_nth, node_kind, query_fields, range_table_fields,
     target_entry_fields,
 };
 pub use crate::plan::consts::{CMD_SELECT, CMD_UTILITY, RTE_RELATION_WORD as RTE_RELATION};
 use crate::plan::cte::exports::{
     sift_cte_plan_has_repeated_lateral_work, sift_cte_probe_once_begin, sift_cte_probe_once_end,
 };
-use crate::plan::cte::trial::{
-    SiftRsCteStep, SiftRsPlannedStmtSummary, sift_rs_cte_driver_begin, sift_rs_cte_driver_drop,
-    sift_rs_cte_driver_feed, sift_rs_cte_driver_new,
-};
-use crate::plan::ir::builder::{sift_rs_catalog_drop, sift_rs_query_ir_drop};
-use crate::plan::ir::extract::sift_pg_extract_query_ir;
 use crate::plan::join::pg::u64_p;
-use crate::plan::pb::exports::card::cte_runs_agg_scan;
 use crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe;
-use crate::plan::scope::route_plan::sift_agg_scope_planned;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
@@ -245,60 +235,6 @@ pub fn plan_kept_dimensions(
         Ok(best)
     }
 }
-pub fn notify_cte_driver_begin(parse: *const c_void) -> (*mut SiftRsCteDriver, SiftRsCteStep) {
-    unsafe {
-        let mut cat = ptr::null_mut();
-        let ir = sift_pg_extract_query_ir(
-            ptr::null(),
-            parse,
-            ptr::null(),
-            SIFT_HOOK_PLANNER_TOP,
-            0,
-            &mut cat,
-        );
-        let cfg = sift_pg_planner_config();
-        let drv = sift_rs_cte_driver_new(&cfg);
-        let mut step = SiftRsCteStep::default();
-        {
-            let _ = sift_rs_cte_driver_begin(drv, ir, cat, &mut step);
-            sift_rs_query_ir_drop(ir);
-            sift_rs_catalog_drop(cat);
-        }
-        (drv, step)
-    }
-}
-pub fn notify_cte_driver_feed(
-    drv: *mut SiftRsCteDriver,
-    stmt: *const c_void,
-    step: &mut SiftRsCteStep,
-) {
-    unsafe {
-        if drv.is_null() || step.done || stmt.is_null() {
-            return;
-        }
-        let mut si = [ptr::null_mut::<c_void>(); 3];
-        let _ = planned_statement_fields(stmt, si.as_mut_ptr().cast());
-        let plan_tree = si[0].cast_const();
-        if plan_tree.is_null() {
-            return;
-        }
-        let (dis, total) = sift_plan_disabled_rs(plan_tree);
-        let mut pi = [0u64; 10];
-        let _ = plan_fields(plan_tree, pi.as_mut_ptr().cast());
-        let summ = SiftRsPlannedStmtSummary {
-            cost: SiftRsPathCost {
-                disabled_nodes: dis,
-                startup: f64::from_bits(pi[2]),
-                total,
-            },
-            runs_agg_scan: cte_runs_agg_scan(stmt.cast_mut()),
-            has_scope: sift_agg_scope_planned(stmt),
-            union_scans_safe: true,
-            ..SiftRsPlannedStmtSummary::default()
-        };
-        let _ = sift_rs_cte_driver_feed(drv, &summ, step);
-    }
-}
 pub fn single_plain_rel_rte(rtable: *const PgList) -> Option<(u32, bool)> {
     let n = list_len(rtable.cast());
     let mut only: Option<(u32, bool)> = None;
@@ -439,8 +375,6 @@ pub fn plan_statement_impl(
             disc_res?;
             return cte_plan_query_op(pctx, parse);
         }
-        let mut rs_driver: *mut SiftRsCteDriver = ptr::null_mut();
-        let mut rs_step = SiftRsCteStep::default();
         let mut w = CCteWalk::with_memo(&mut memo);
         let mut dw = CCteWalk::with_memo(&mut memo);
         let mut probe_once = false;
@@ -454,9 +388,6 @@ pub fn plan_statement_impl(
             let has_cte = discovery.has_cte;
             let mut postgres: *mut c_void = ptr::null_mut();
             if has_cte && cmd == CMD_SELECT {
-                let (drv, st) = notify_cte_driver_begin(parse);
-                rs_driver = drv;
-                rs_step = st;
                 let mut joa = planner::CteMarkJoinOrigins::default();
                 joa.arg0 = parse;
                 joa.execute()?;
@@ -614,7 +545,6 @@ pub fn plan_statement_impl(
                 };
                 pa.execute()?;
                 plain = pa.value0 as usize as *mut c_void;
-                notify_cte_driver_feed(rs_driver, plain, &mut rs_step);
                 best = cte_plan_dim_alt(CtePlanDimAltArgs {
                     pctx,
                     q: dimensions,
@@ -626,7 +556,6 @@ pub fn plan_statement_impl(
                     plain_out: ptr::null_mut(),
                     plain_cx: ptr::null_mut(),
                 })?;
-                notify_cte_driver_feed(rs_driver, best, &mut rs_step);
                 if best != plain {
                     best_cx = dcx.cast();
                 } else {
@@ -676,7 +605,6 @@ pub fn plan_statement_impl(
                     };
                     ca.execute()?;
                     best = ca.value0 as usize as *mut c_void;
-                    notify_cte_driver_feed(rs_driver, best, &mut rs_step);
                 }
             }
             if !lat.is_null() {
@@ -705,7 +633,6 @@ pub fn plan_statement_impl(
             }
             Ok(())
         })();
-        sift_rs_cte_driver_drop(rs_driver);
         if probe_once {
             sift_cte_probe_once_end(false);
         }

@@ -439,7 +439,7 @@ pub(crate) fn try_visit_expr_children<E>(
     // SAFETY: `node` is non-null and `off` is a valid pointer field offset from `sift_pg_layout`.
     let ptr_at = |off: usize| unsafe { *node.cast::<u8>().add(off).cast::<*mut c_void>() };
     let stopped = match ast {
-        2 | 6 | 7 | 8 | 32 | 41 | 60 | 61 | 62 => false,
+        2 | 6 | 7 | 8 | 32 | 41 | 43 | 52 | 53 | 54 | 55 | 56 | 57 | 60 | 61 | 62 | 64 => false,
         20 => {
             let mut hit = false;
             for &item in ptr_list_ptrs(node.cast()) {

@@ -21,7 +21,7 @@ use sift_pg_base::abi::sift_types::CAggAcc;
 pub const STREAM_GROUPS: usize = 2048;
 pub const STREAM_VALUES: usize = 4096;
 const GROUP_AT_MASK: usize = 2 * STREAM_GROUPS - 1;
-const VALUE_AT_MASK: usize = 4 * STREAM_VALUES - 1;
+const VALUE_AT_MASK: usize = 2 * STREAM_VALUES - 1;
 
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
@@ -268,7 +268,7 @@ impl StreamOuterBatchState {
     #[inline(always)]
     fn save_distinct(&mut self, group: usize, agg: usize, value: Datum) -> bool {
         debug_assert!(group < self.groups.len() && agg < STREAM_OUTER_AGGS);
-        debug_assert_eq!(self.value_at.len(), 4 * STREAM_VALUES);
+        debug_assert_eq!(self.value_at.len(), 2 * STREAM_VALUES);
         // SAFETY: `group` was returned by `group_index` (`< self.groups.len()`) and
         // `agg < naggs <= STREAM_OUTER_AGGS`. `self.values` is pre-reserved to
         // `STREAM_VALUES` in `sift_two_stream_outer_new` and in every `StreamOuterSeg`.
@@ -588,7 +588,7 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
             values: active.values,
             outputs: OuterOutputs::for_plan(p.cast()),
             value_at: if has_dist {
-                vec![0u16; 4 * STREAM_VALUES]
+                vec![0u16; 2 * STREAM_VALUES]
             } else {
                 Vec::new()
             },

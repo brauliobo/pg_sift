@@ -46,6 +46,14 @@ pub trait TreeHost {
         any_of(self.children(node)?, found)
     }
     fn query_children(&self, query: u64, walk: QueryWalk) -> Result<Vec<u64>, SiftError>;
+    fn any_query_child(
+        &self,
+        query: u64,
+        walk: QueryWalk,
+        found: impl FnMut(u64) -> Result<bool, SiftError>,
+    ) -> Result<bool, SiftError> {
+        any_of(self.query_children(query, walk)?, found)
+    }
     fn param_kind(&self, param: u64) -> Result<u32, SiftError>;
     /// `varlevelsup`, `agglevelsup` or `phlevelsup` of the node.
     fn levels_up(&self, node: u64) -> Result<u32, SiftError>;
@@ -54,7 +62,26 @@ pub trait TreeHost {
     fn root_parse(&self, root: u64) -> Result<u64, SiftError>;
     fn has_row_security(&self, query: u64) -> Result<bool, SiftError>;
     fn rte_security(&self, query: u64) -> Result<Vec<RteSecurity>, SiftError>;
+    fn any_rte_security(
+        &self,
+        query: u64,
+        mut found: impl FnMut(RteSecurity) -> Result<bool, SiftError>,
+    ) -> Result<bool, SiftError> {
+        for rte in self.rte_security(query)? {
+            if found(rte)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
     fn cte_queries(&self, query: u64) -> Result<Vec<u64>, SiftError>;
+    fn any_cte_query(
+        &self,
+        query: u64,
+        found: impl FnMut(u64) -> Result<bool, SiftError>,
+    ) -> Result<bool, SiftError> {
+        any_of(self.cte_queries(query)?, found)
+    }
     fn has_sublinks(&self, query: u64) -> Result<bool, SiftError>;
 }
 
@@ -102,8 +129,7 @@ pub fn contains(host: &impl TreeHost, node: u64, seek: Seek) -> Result<bool, Sif
         Seek::ParamOfKind {
             into_queries: true, ..
         } if tag == TAG_QUERY => {
-            let children = host.query_children(node, QueryWalk::All)?;
-            return any_of(children, |child| contains(host, child, seek));
+            return host.any_query_child(node, QueryWalk::All, |child| contains(host, child, seek));
         }
         _ => {}
     }
@@ -140,8 +166,9 @@ impl OuterRefs {
     }
 
     pub fn in_query(&mut self, host: &impl TreeHost, query: u64) -> Result<bool, SiftError> {
-        let children = host.query_children(query, QueryWalk::RtesBefore)?;
-        any_of(children, |child| self.in_node(host, child))
+        host.any_query_child(query, QueryWalk::RtesBefore, |child| {
+            self.in_node(host, child)
+        })
     }
 
     fn in_cte_read(&self, host: &impl TreeHost, rte: u64) -> Result<bool, SiftError> {
@@ -176,19 +203,20 @@ pub fn query_has_rls(host: &impl TreeHost, query: u64) -> Result<bool, SiftError
     if host.has_row_security(query)? {
         return Ok(true);
     }
-    for rte in host.rte_security(query)? {
-        if rte.secured || (rte.subquery != 0 && query_has_rls(host, rte.subquery)?) {
-            return Ok(true);
-        }
+    if host.any_rte_security(query, |rte| {
+        Ok(rte.secured || (rte.subquery != 0 && query_has_rls(host, rte.subquery)?))
+    })? {
+        return Ok(true);
     }
-    if any_of(host.cte_queries(query)?, |cte| query_has_rls(host, cte))? {
+    if host.any_cte_query(query, |cte| query_has_rls(host, cte))? {
         return Ok(true);
     }
     if !host.has_sublinks(query)? {
         return Ok(false);
     }
-    let children = host.query_children(query, QueryWalk::Expressions)?;
-    any_of(children, |child| sublinks_have_rls(host, child))
+    host.any_query_child(query, QueryWalk::Expressions, |child| {
+        sublinks_have_rls(host, child)
+    })
 }
 
 fn sublinks_have_rls(host: &impl TreeHost, node: u64) -> Result<bool, SiftError> {
