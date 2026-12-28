@@ -389,22 +389,22 @@ pub(crate) fn maint_autovac() -> u64 {
     }
 }
 pub(crate) fn malloc_trim() -> u64 {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: glibc `malloc_trim(0)` is safe to call from any thread.
     unsafe {
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
         let _ = crate::crt::host::pg_syms::malloc_trim(0);
-        0
     }
+    0
 }
 pub(crate) fn heap_free_bytes() -> u64 {
-    unsafe {
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        {
-            crate::crt::host::pg_syms::mallinfo2().fordblks as u64
-        }
-        #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-        {
-            0
-        }
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        // SAFETY: glibc `mallinfo2()` takes no arguments and returns by value.
+        unsafe { crate::crt::host::pg_syms::mallinfo2().fordblks as u64 }
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    {
+        0
     }
 }
 pub(crate) fn have_mallinfo2() -> u64 {

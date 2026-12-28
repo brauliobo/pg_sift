@@ -23,7 +23,7 @@ fn read_cgroup_mem_limit(path: &str) -> u64 {
 pub(crate) fn sift_cache_host_ram_bytes() -> u64 {
     static CACHED_RAM: OnceLock<u64> = OnceLock::new();
     *CACHED_RAM.get_or_init(|| {
-        let mut ram = sysconf_ram_bytes();
+        let ram = sysconf_ram_bytes();
         #[cfg(target_os = "linux")]
         {
             let mut cg = read_cgroup_mem_limit("/sys/fs/cgroup/memory.max");
@@ -31,7 +31,7 @@ pub(crate) fn sift_cache_host_ram_bytes() -> u64 {
                 cg = read_cgroup_mem_limit("/sys/fs/cgroup/memory/memory.limit_in_bytes");
             }
             if cg > 0 && (ram == 0 || cg < ram) {
-                ram = cg;
+                return cg;
             }
         }
         ram

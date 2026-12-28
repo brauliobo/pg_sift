@@ -7,7 +7,7 @@ use crate::bm25_kern::{
 use core::ffi::c_int;
 use core::sync::atomic::{AtomicPtr, Ordering};
 use core::{ptr, slice};
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use sift_abi::SIFT_SIMD_NEON;
 use sift_abi::SIFT_SIMD_SCALAR;
 use sift_abi::{SIFT_CPU_BMI2_FAST, SIFT_SIMD_AVX2, SIFT_SIMD_AVX512};

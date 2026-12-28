@@ -19,10 +19,12 @@ use crate::hash::{dist, twolevel};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
+use sift_abi::SIFT_SIMD_SCALAR;
 use sift_abi::agg::SAGG_C_TEXT;
 use sift_abi::handles::SiftGroupSpill;
 use sift_abi::pg::BPCHAROID;
-use sift_abi::{SIFT_CPU_AVX2, SIFT_SIMD_AVX2, SIFT_SIMD_SCALAR};
+#[cfg(target_arch = "x86_64")]
+use sift_abi::{SIFT_CPU_AVX2, SIFT_SIMD_AVX2};
 use sift_host::SiftError;
 use sift_pg_base::guard::cstr_or_empty;
 use sift_pg_core::sys::runtime::cpu_api::{CSiftCpu, sift_cpu_register};

@@ -1,7 +1,9 @@
 pub use crate::abi::externs::{MemoryContextDelete, sift_host_alloc_huge, sift_host_current_mcxt};
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+use crate::abi::pg_types::CMallinfo2;
 use crate::abi::pg_types::{
-    CBufferUsageHead, CMallinfo2, CRelFileLocator, CRusage, CWalUsageHead, PgExitCb, PgSubXactCb,
-    PgSyscacheCb, PgXactCb,
+    CBufferUsageHead, CRelFileLocator, CRusage, CWalUsageHead, PgExitCb, PgSubXactCb, PgSyscacheCb,
+    PgXactCb,
 };
 pub use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write};
 use core::ffi::{c_char, c_int, c_long, c_void};

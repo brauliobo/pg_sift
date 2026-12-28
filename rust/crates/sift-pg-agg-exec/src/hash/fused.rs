@@ -181,6 +181,7 @@ fn grow_scratch(f: &mut CSiftFusedDistinct, cap: u64, is_final: bool) -> bool {
 }
 
 const FUSED_TILE: usize = 256;
+#[cfg(target_arch = "x86_64")]
 const FUSED_AHEAD: usize = 12;
 
 #[cold]

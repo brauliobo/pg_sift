@@ -1,7 +1,8 @@
 use crate::host_helpers::si_append;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_NEON};
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
+use sift_abi::SIFT_SIMD_AVX2;
 use sift_codec::kernels::bits_of;
 const SIFT_GQ_MB: usize = 32;
 const GQ_MAXW: usize = 32;
@@ -388,16 +389,16 @@ unsafe extern "C" fn gq_decode_avx2(
     }
 }
 pub extern "C" fn sift_gq_decode_for(level: c_int) -> SiftGqDecode {
-    let detected = sift_simd::cpu_state().snapshot().detected;
-    let eff = (level.max(0) as u32).min(detected);
     #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-    if eff >= SIFT_SIMD_AVX2 {
-        return gq_decode_avx2;
+    {
+        let detected = sift_simd::cpu_state().snapshot().detected;
+        let eff = (level.max(0) as u32).min(detected);
+        if eff >= SIFT_SIMD_AVX2 {
+            return gq_decode_avx2;
+        }
     }
-    #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
-    let _ = (eff, SIFT_SIMD_NEON);
-    #[cfg(not(all(not(feature = "simd-none"), target_arch = "aarch64")))]
-    let _ = (eff, SIFT_SIMD_AVX2, SIFT_SIMD_NEON);
+    #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
+    let _ = level;
     gq_decode_scalar
 }
 pub unsafe fn sift_gq_decode(
