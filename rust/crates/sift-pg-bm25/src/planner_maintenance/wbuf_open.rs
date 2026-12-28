@@ -24,6 +24,9 @@ pub(super) struct WbufSummaryData {
     ndocs: u64,
     sum_dl: u64,
 }
+const _: () = assert!(SIFT_WBUF_HEADER_SIZE == 104);
+const _: () = assert!(SIFT_WBUF_SUMMARY_OFF == 104);
+const _: () = assert!(core::mem::size_of::<WbufSummaryData>() == 24);
 #[repr(C)]
 struct WbufOpenSlot {
     tag: AtomicU64,

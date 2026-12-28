@@ -282,6 +282,11 @@ StaticAssertDecl(sizeof(SiftLaneData) == 12, "SiftLaneData must be 12 bytes");
 StaticAssertDecl(sizeof(SiftWbufHeaderData) == 104, "SiftWbufHeaderData must be 104 bytes");
 StaticAssertDecl(sizeof(SiftWbufPageHeaderData) == 48, "SiftWbufPageHeaderData must be 48 bytes");
 StaticAssertDecl(offsetof(SiftWbufPageHeaderData, bloom) == 16, "SiftWbufPageHeaderData.bloom at offset 16");
+StaticAssertDecl(sizeof(SiftWbufWideHeaderData) == 1072, "SiftWbufWideHeaderData must be 1072 bytes");
+StaticAssertDecl(offsetof(SiftWbufWideHeaderData, wide) == 48, "SiftWbufWideHeaderData.wide at offset 48");
+StaticAssertDecl(sizeof(SiftWbufFieldHeaderData) == 1136, "SiftWbufFieldHeaderData must be 1136 bytes");
+StaticAssertDecl(offsetof(SiftWbufFieldHeaderData, sum_fdl) == 1072, "SiftWbufFieldHeaderData.sum_fdl at offset 1072");
+StaticAssertDecl(offsetof(SiftWbufFieldHeaderData, nfdocs) == 1128, "SiftWbufFieldHeaderData.nfdocs at offset 1128");
 StaticAssertDecl(sizeof(SiftWbufDocData) == 16, "SiftWbufDocData must be 16 bytes");
 StaticAssertDecl(offsetof(SiftWbufDocData, flags) == 6, "SiftWbufDocData.flags at offset 6");
 typedef struct SiftFreeExtent

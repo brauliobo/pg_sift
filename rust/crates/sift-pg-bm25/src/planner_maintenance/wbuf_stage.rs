@@ -1,8 +1,8 @@
 use super::wbuf::{
     AppendRecsArgs, BLCKSZ, PagePutPieceArgs, SELF_PROMOTE_MIN_DOCS, SELF_PROMOTE_SEALED,
     SIFT_PAGE_PAYLOAD, SIFT_WBUF_FORMAT_WIDE, STAGE_BYTES, STAGE_HDR, STAGE_SLOTS, STAGES,
-    StageFill, StagePageBuf, WbufPageHdr, WbufStageSlot, append_recs, compute_wide_bloom, get_hint,
-    limit_pages, lock_open_tail, page_put_piece, wbuf_append, with_term_sizes,
+    StageFill, StagePageBuf, WbufPageHeader, WbufStageSlot, append_recs, compute_wide_bloom,
+    get_hint, limit_pages, lock_open_tail, page_put_piece, wbuf_append, with_term_sizes,
 };
 use super::wbuf_open::wbuf_open_add;
 use super::wread::hdr_size;
@@ -47,7 +47,7 @@ fn flush_stage_slot(
     let recs_ptr = unsafe { pdata.add(STAGE_HDR) };
     let rslice = unsafe { opt_slice(recs_ptr, total) };
     let (take_bytes, take_docs, take_dl) = wbuf_stage_take(rslice, broom);
-    let sh_bloom = unsafe { (*pdata.cast::<WbufPageHdr>()).bloom };
+    let sh_bloom = unsafe { (*pdata.cast::<WbufPageHeader>()).bloom };
     let loc = unsafe { *crate::dispatch::io::pg_rel_locator(index) };
     if take_bytes > 0 {
         let rem = total - take_bytes;
@@ -67,7 +67,7 @@ fn flush_stage_slot(
         if rem > 0 {
             unsafe {
                 ptr::copy(recs_ptr.add(take_bytes), recs_ptr, rem);
-                let sh = &mut *pdata.cast::<WbufPageHdr>();
+                let sh = &mut *pdata.cast::<WbufPageHeader>();
                 sh.ndocs -= take_docs as u16;
                 sh.sum_dl -= take_dl;
             }
@@ -79,7 +79,7 @@ fn flush_stage_slot(
     let (used2, pdata2) = stage_info(&mut s.page)?;
     let rem2 = used2.saturating_sub(STAGE_HDR);
     if rem2 > 0 {
-        let sh = unsafe { &*pdata2.cast::<WbufPageHdr>() };
+        let sh = unsafe { &*pdata2.cast::<WbufPageHeader>() };
         let mut f = StageFill {
             recs: unsafe { pdata2.add(STAGE_HDR) },
             bytes: rem2,

@@ -167,6 +167,10 @@ pub struct SiftColPageHeadC {
     pub kmin: i64,
     pub kmax: i64,
 }
+const _: () = assert!(size_of::<SiftColRecHeadC>() == 12);
+const _: () = assert!(size_of::<SiftLanePageHeadC>() == 8);
+const _: () = assert!(size_of::<SiftColPageHeadC>() == 24);
+const _: () = assert!(core::mem::offset_of!(SiftColPageHeadC, kmin) == 8);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct WbufKeyC {

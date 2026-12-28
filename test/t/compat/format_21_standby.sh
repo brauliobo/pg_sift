@@ -6,7 +6,7 @@
 # and bit-exact query parity between primary and standby.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
-plan 17
+plan 18
 
 p=f21_primary
 s=f21_standby
@@ -66,6 +66,10 @@ sql "$p" \
 	"INSERT INTO docs SELECT i, 'columnar search f21 doc' || (i % 20) FROM generate_series(201, 360) i" \
 	"SELECT sift.promote('docs_bm25')" \
 	"INSERT INTO docs SELECT i, 'columnar search wbuf phrase' || (i % 10) FROM generate_series(361, 390) i" \
+	"CREATE FUNCTION fdocs_text(title text, body text) RETURNS text LANGUAGE sql IMMUTABLE AS \$\$ SELECT coalesce(title, '') || chr(29) || coalesce(body, '') \$\$" \
+	"CREATE TABLE fdocs (id int PRIMARY KEY, title text NOT NULL, body text NOT NULL)" \
+	"CREATE INDEX fdocs_bm25 ON fdocs USING sift (fdocs_text(title, body)) WITH (fields = 'title,body')" \
+	"INSERT INTO fdocs SELECT i, 'field header title' || (i % 7), 'wbuf body doc' || (i % 11) FROM generate_series(1, 40) i" \
 	"RESET sift.format_version" \
 	"CREATE TABLE event_facts (id int, entity_id int, event_date timestamp, metric bigint) USING sift_table WITH (autovacuum_enabled = false)" \
 	"CREATE INDEX daily_metrics ON event_facts USING sift_preagg (entity_id, date_trunc('day', event_date)) WITH (granularity = 'part', measures = 'count(*), sum(metric)')" \
@@ -114,6 +118,7 @@ QS=(
 	"SET sift.enable_agg = off|SELECT dim_id, count(*), sum(metric) FROM items GROUP BY dim_id ORDER BY dim_id"
 	"SELECT count(*) FROM docs WHERE body @@> '\"columnar search\"'"
 	"SELECT id FROM docs WHERE body @@> 'columnar search' ORDER BY sift.score(ctid) DESC, id LIMIT 15"
+	"SELECT id FROM fdocs WHERE fdocs_text(title, body) @@> 'title:field' ORDER BY sift.score(ctid) DESC, id LIMIT 10"
 	"SET sift.enable_agg = on|SELECT date_trunc('day', event_date), entity_id, count(*), sum(metric) FROM event_facts GROUP BY 1, 2 ORDER BY 1, 2"
 	"SET sift.enable_agg = off|SELECT date_trunc('day', event_date), entity_id, count(*), sum(metric) FROM event_facts GROUP BY 1, 2 ORDER BY 1, 2"
 	"SET sift.enable_agg = on|SELECT date_trunc('month', event_date), entity_id, count(*), sum(metric) FROM event_facts GROUP BY 1, 2 ORDER BY 1, 2"
@@ -158,6 +163,7 @@ check "standby facts_dyn 0-row differential parity vs PG SeqScan (metrics->>'tag
 check "standby facts_dyn sift.check passes with 0 errors" test "$(sql "$s" "SELECT count(*) FROM sift.check('facts_dyn', true)")" == "0"
 check "standby primary-key/index checks pass on facts_col" test "$(sql "$s" "SELECT count(*) FROM sift.check('facts_col', true)")" == "0"
 check "standby BM25 verify passes on docs_bm25" test "$(sql "$s" "SELECT sift.verify('docs_bm25', true) IS NOT NULL")" == "t"
+check "standby multi-field BM25 wbuf verify passes on fdocs_bm25" test "$(sql "$s" "SELECT sift.verify('fdocs_bm25', true) IS NOT NULL")" == "t"
 check "no 'cannot make new WAL entries' in standby log" test "$(grep -c 'cannot make new WAL entries' "$(dir "$s")/postgres.log")" == 0
 check "no ERROR or PANIC in standby log" test "$(grep -cE 'ERROR:|PANIC:|TRAP:' "$(dir "$s")/postgres.log")" == 0
 

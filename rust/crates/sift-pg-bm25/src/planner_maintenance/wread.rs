@@ -1,8 +1,8 @@
 use super::host;
 use crate::SiftSegEntry;
 use crate::consts::{
-    SIFT_SEG_WBUF_OPEN, SIFT_WBUF_FORMAT_FIELDS, SIFT_WBUF_FORMAT_WIDE, SIFT_WBUFPAGE_DELETED,
-    SIFT_WBUFPAGE_SPANS, SIFT_WBUFPAGE_WIDE,
+    SIFT_SEG_WBUF_OPEN, SIFT_WBUF_FORMAT_FIELDS, SIFT_WBUF_FORMAT_POS, SIFT_WBUF_FORMAT_WIDE,
+    SIFT_WBUFPAGE_DELETED, SIFT_WBUFPAGE_SPANS, SIFT_WBUFPAGE_WIDE,
 };
 use crate::dispatch::{
     pg_alloc, pg_check_interrupts, pg_mcxt_current, pg_pfree, rs_drop_handle_now,
@@ -18,11 +18,47 @@ use sift_abi::HostRel;
 use sift_abi::pg::BLCKSZ;
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::wbuf_asm::{WbufPageHost, WbufReaderDriver};
-use sift_bm25::wbuf_read::{SIFT_WBUF_WIDE_WORDS, wbuf_collect_page_docs, wbuf_verify_page};
+use sift_bm25::wbuf_read::{
+    SIFT_WBUF_HDR_BASE, SIFT_WBUF_HDR_FIELD, SIFT_WBUF_HDR_WIDE, SIFT_WBUF_WIDE_WORDS,
+    wbuf_collect_page_docs, wbuf_verify_page,
+};
 use sift_host::SiftError;
-const HDR_BASE: usize = 48;
-const HDR_WIDE: usize = 48 + SIFT_WBUF_WIDE_WORDS * 8;
-pub(super) const HDR_FIELD: usize = HDR_WIDE + SIFT_MAX_FIELDS * 4 + 4;
+#[repr(C)]
+pub(super) struct WbufPageHeader {
+    pub(super) next: u32,
+    pub(super) ndocs: u16,
+    pub(super) flags: u16,
+    pub(super) sum_dl: u32,
+    pub(super) _pad: u32,
+    pub(super) bloom: [u64; 4],
+}
+#[repr(C)]
+pub(super) struct WbufWideHeader {
+    pub(super) base: WbufPageHeader,
+    pub(super) wide: [u64; SIFT_WBUF_WIDE_WORDS],
+}
+#[repr(C)]
+pub(super) struct WbufFieldHeader {
+    pub(super) wide: WbufWideHeader,
+    pub(super) sum_fdl: [u32; SIFT_MAX_FIELDS],
+    pub(super) nfdocs: u32,
+}
+pub(super) const HDR_BASE: usize = core::mem::size_of::<WbufPageHeader>();
+pub(super) const HDR_WIDE: usize = core::mem::size_of::<WbufWideHeader>();
+pub(super) const HDR_FIELD: usize = core::mem::size_of::<WbufFieldHeader>();
+const _: () = assert!(HDR_BASE == 48 && HDR_BASE == SIFT_WBUF_HDR_BASE);
+const _: () = assert!(core::mem::offset_of!(WbufPageHeader, bloom) == 16);
+const _: () = assert!(HDR_WIDE == 1072 && HDR_WIDE == SIFT_WBUF_HDR_WIDE);
+const _: () = assert!(core::mem::offset_of!(WbufWideHeader, wide) == 48);
+const _: () = assert!(HDR_FIELD == 1136 && HDR_FIELD == SIFT_WBUF_HDR_FIELD);
+const _: () = assert!(core::mem::offset_of!(WbufFieldHeader, sum_fdl) == 1072);
+const _: () = assert!(core::mem::offset_of!(WbufFieldHeader, nfdocs) == 1128);
+const _: () = assert!(
+    hdr_size(0) == 48
+        && hdr_size(SIFT_WBUF_FORMAT_WIDE) == 1072
+        && hdr_size(SIFT_WBUF_FORMAT_FIELDS) == 1136
+        && hdr_size(SIFT_WBUF_FORMAT_POS) == 1136
+);
 #[inline]
 pub(crate) const fn hdr_size(format: u16) -> usize {
     if format >= SIFT_WBUF_FORMAT_FIELDS {
@@ -34,22 +70,6 @@ pub(crate) const fn hdr_size(format: u16) -> usize {
     }
 }
 pub(crate) type SiftWbufPageFilter = unsafe extern "C" fn(*mut c_void, *const u64, c_int) -> bool;
-#[repr(C)]
-struct WbufPageHeader {
-    next: u32,
-    ndocs: u16,
-    flags: u16,
-    sum_dl: u32,
-    _pad: u32,
-    bloom: [u64; 4],
-}
-#[repr(C)]
-struct WbufFieldHeader {
-    base: WbufPageHeader,
-    wide: [u64; SIFT_WBUF_WIDE_WORDS],
-    sum_fdl: [u32; SIFT_MAX_FIELDS],
-    nfdocs: u32,
-}
 pub(crate) struct WbufPageState {
     pub index: *mut HostRel,
     pub entry: SiftSegEntry,
@@ -97,8 +117,8 @@ pub(crate) fn page_ruled_out_cb(
         return Ok(false);
     };
     let (bloom_ptr, nwords) = if (ph.flags & SIFT_WBUFPAGE_WIDE) != 0 {
-        let fh = unsafe { &*data.cast::<WbufFieldHeader>() };
-        (fh.wide.as_ptr(), SIFT_WBUF_WIDE_WORDS as c_int)
+        let wh = unsafe { &*data.cast::<WbufWideHeader>() };
+        (wh.wide.as_ptr(), SIFT_WBUF_WIDE_WORDS as c_int)
     } else {
         (ph.bloom.as_ptr(), 4)
     };

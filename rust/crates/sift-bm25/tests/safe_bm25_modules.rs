@@ -213,3 +213,105 @@ fn estimate_cache_wbuf_and_planner_math() {
     assert_eq!(attr_commute_op(SIFT_AT_LE), SIFT_AT_GE);
     assert_eq!(attr_op_from_btree_strat(3), SIFT_AT_EQ);
 }
+
+#[test]
+fn wbuf_field_header_c_rc18_1136_layout_roundtrip() {
+    use sift_bm25::wbuf_asm::{WbufPageHost, WbufReaderDriver};
+    use sift_bm25::wbuf_read::{
+        SIFT_WBUF_HDR_BASE, SIFT_WBUF_HDR_FIELD, SIFT_WBUF_HDR_WIDE, SIFT_WBUF_WIDE_WORDS,
+        WbufPackPieceIntoArgs, WbufPackTerm, wbuf_build_wide_bloom, wbuf_collect_page_docs,
+        wbuf_pack_piece_into, wbuf_verify_page,
+    };
+    use sift_host::SiftError;
+
+    struct OnePageHost {
+        recs: Vec<u8>,
+        flags: u16,
+        emitted: bool,
+    }
+    impl WbufPageHost for OnePageHost {
+        fn next_page(&mut self, _force: bool) -> Result<Option<(usize, u16, bool)>, SiftError> {
+            if self.emitted {
+                return Ok(None);
+            }
+            self.emitted = true;
+            Ok(Some((self.recs.len(), self.flags, false)))
+        }
+        fn page_recs(&self) -> &[u8] {
+            &self.recs
+        }
+    }
+
+    // C `v6.0.0rc18` `SiftWbufFieldHeaderData`: 48 base + 1024 wide + 56 sum_fdl + 4 nfdocs + 4 pad = 1136.
+    assert_eq!(SIFT_WBUF_HDR_BASE, 48);
+    assert_eq!(SIFT_WBUF_HDR_WIDE, 1072);
+    assert_eq!(SIFT_WBUF_HDR_FIELD, 1136);
+
+    let tid = [0u16, 1, 7];
+    let fdl = [2u16, 3u16];
+    let term = WbufPackTerm {
+        hash: 0xDEAD_BEEF,
+        tf: 2,
+        term: b"hello",
+        pos: &[],
+    };
+    let mut page = vec![0u8; 2048];
+    let mut bloom = [0u64; 4];
+    let rec_len = wbuf_pack_piece_into(WbufPackPieceIntoArgs {
+        dst: &mut page[SIFT_WBUF_HDR_FIELD..],
+        tid_words: tid,
+        dl: 5,
+        fdl: &fdl,
+        cont: false,
+        terms: &[term],
+        term_bytes: term.term.len(),
+        store_pos: false,
+        pos_bytes: 0,
+        has_empty: false,
+        bloom: &mut bloom,
+    });
+    let used = SIFT_WBUF_HDR_FIELD + rec_len;
+
+    // Populate C `SiftWbufFieldHeaderData` at exact C offsets:
+    // ndocs @ 4, flags @ 6 (SIFT_WBUFPAGE_WIDE = 0x0004), sum_dl @ 8, bloom[4] @ 16..48.
+    page[4..6].copy_from_slice(&1u16.to_le_bytes());
+    page[6..8].copy_from_slice(&0x0004u16.to_le_bytes());
+    page[8..12].copy_from_slice(&5u32.to_le_bytes());
+    for (i, w) in bloom.iter().enumerate() {
+        page[16 + i * 8..24 + i * 8].copy_from_slice(&w.to_le_bytes());
+    }
+    // wide[128] @ 48..1072
+    let mut wide = [0u64; SIFT_WBUF_WIDE_WORDS];
+    wbuf_build_wide_bloom(&page[SIFT_WBUF_HDR_FIELD..used], &[], &mut wide);
+    for (i, w) in wide.iter().enumerate() {
+        page[48 + i * 8..56 + i * 8].copy_from_slice(&w.to_le_bytes());
+    }
+    // sum_fdl[14] @ 1072..1128, nfdocs @ 1128..1132, trailing struct pad @ 1132..1136 (zero)
+    page[1072..1076].copy_from_slice(&2u32.to_le_bytes());
+    page[1076..1080].copy_from_slice(&3u32.to_le_bytes());
+    page[1128..1132].copy_from_slice(&1u32.to_le_bytes());
+
+    let live = wbuf_verify_page(&page, used, SIFT_WBUF_HDR_FIELD, true, 1, 0)
+        .expect("C rc18 1136-byte SiftWbufFieldHeaderData page must verify");
+    assert_eq!(live, 1);
+
+    // Passing the old buggy 1132-byte unpadded offset must fail verification.
+    assert!(wbuf_verify_page(&page, used, 1132, true, 1, 0).is_err());
+
+    let collected = wbuf_collect_page_docs(&page[SIFT_WBUF_HDR_FIELD..used], SIFT_WBUF_HDR_FIELD)
+        .expect("collect docs at offset 1136");
+    assert_eq!(collected, vec![(SIFT_WBUF_HDR_FIELD, tid)]);
+
+    let mut host = OnePageHost {
+        recs: page[SIFT_WBUF_HDR_FIELD..used].to_vec(),
+        flags: 0x0004,
+        emitted: false,
+    };
+    let mut drv = WbufReaderDriver::new(1);
+    drv.note_page(1, 5, false, 0, &[]);
+    let doc = drv.next_doc(&mut host).unwrap().unwrap();
+    assert_eq!(doc.dl, 5);
+    assert_eq!(doc.nfields, 2);
+    assert_eq!(doc.nterms, 1);
+    assert!(!doc.assembled);
+}

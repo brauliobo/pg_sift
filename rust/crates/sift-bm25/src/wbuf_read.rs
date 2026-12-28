@@ -18,6 +18,17 @@ pub(crate) const SIFT_WBUF_POS: u16 = 0x0008;
 pub(crate) const WBUF_POS_RESERVED: u16 = 0x8000;
 pub(crate) const SIFT_WBUFPAGE_WIDE: u16 = 0x0004;
 pub const SIFT_WBUF_WIDE_WORDS: usize = 128;
+/// `sizeof(SiftWbufPageHeaderData)`: 48 bytes (8-byte aligned).
+pub const SIFT_WBUF_HDR_BASE: usize = 48;
+/// `sizeof(SiftWbufWideHeaderData)`: 48 + 128 * 8 = 1072 bytes (8-byte aligned).
+pub const SIFT_WBUF_HDR_WIDE: usize = SIFT_WBUF_HDR_BASE + SIFT_WBUF_WIDE_WORDS * 8;
+/// `sizeof(SiftWbufFieldHeaderData)`: 1072 + 14 * 4 + 4 = 1132, plus 4 bytes trailing
+/// 8-byte struct alignment padding = 1136 bytes.
+pub const SIFT_WBUF_HDR_FIELD: usize = (SIFT_WBUF_HDR_WIDE + SIFT_MAX_FIELDS * 4 + 4 + 7) & !7;
+
+const _: () = assert!(SIFT_WBUF_HDR_BASE == 48);
+const _: () = assert!(SIFT_WBUF_HDR_WIDE == 1072);
+const _: () = assert!(SIFT_WBUF_HDR_FIELD == 1136);
 
 /// Sums bytes in `data` (LLVM auto-vectorizes cleanly to AVX2/NEON).
 #[inline]
@@ -243,7 +254,11 @@ pub fn wbuf_verify_page(
     seg_gen: u64,
     blk: u32,
 ) -> Result<u64, String> {
-    if used < hs || page_data.len() < used || hs < 48 {
+    if used < hs
+        || page_data.len() < used
+        || hs < SIFT_WBUF_HDR_BASE
+        || (has_field_totals && hs < SIFT_WBUF_HDR_FIELD)
+    {
         return Err(format!(
             "Write buffer block {blk} has invalid used length {used} (header {hs})."
         ));
@@ -320,8 +335,9 @@ pub fn wbuf_verify_page(
         ));
     }
     if has_field_totals {
-        // SiftWbufFieldHeaderData layout: wide (48 + 128*8 = 1072), sum_fdl[14] (56 bytes at 1072..1128), nfdocs (4 bytes at 1128..1132).
-        let foff = 48 + SIFT_WBUF_WIDE_WORDS * 8;
+        // SiftWbufFieldHeaderData layout: wide (48 + 128*8 = 1072), sum_fdl[14] (56 bytes at 1072..1128),
+        // nfdocs (4 bytes at 1128..1132), plus 4 bytes trailing alignment padding (1132..1136).
+        let foff = SIFT_WBUF_HDR_WIDE;
         let hdr_nfdocs = u32_at(page_data, foff + SIFT_MAX_FIELDS * 4);
         let mut mismatch = hdr_nfdocs != nfdocs;
         for (f, &expected) in sum_fdl.iter().enumerate() {

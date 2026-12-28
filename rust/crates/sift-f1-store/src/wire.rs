@@ -48,6 +48,17 @@ pub(crate) const SIFT_FREELIST_HDR_SIZE: usize = 8;
 pub const SIFT_FREELIST_CAP: usize =
     (SIFT_PAGE_PAYLOAD - SIFT_FREELIST_HDR_SIZE) / SIFT_FREE_EXTENT_SIZE;
 
+// Compile-time guardrails matching C `include/core/f1/page.h` on-disk layout.
+const _: () = assert!(SIFT_META_BASE_SIZE == 64);
+const _: () = assert!(SIFT_SEG_ENTRY_SIZE == 56);
+const _: () = assert!(SIFT_CHAIN_REF_SIZE == 64);
+const _: () = assert!(SIFT_CHAIN_ROOT_HDR_SIZE == 16);
+const _: () = assert!(SIFT_CHAIN_LEAF_HDR_SIZE == 8);
+const _: () = assert!(SIFT_SEG_HEADER_BASE_SIZE == 132);
+const _: () = assert!(SIFT_EXTENT_SIZE == 8);
+const _: () = assert!(SIFT_FREE_EXTENT_SIZE == 16);
+const _: () = assert!(SIFT_FREELIST_HDR_SIZE == 8);
+
 pub use sift_abi::format::SIFT_BOUND_BYTES;
 
 /// Format 1 page types (`src/core/sift.h`).

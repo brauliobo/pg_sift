@@ -1,5 +1,7 @@
 use super::wbuf_open::{wbuf_open_add, wbuf_stamp_summary};
-use super::wread::hdr_size;
+pub(super) use super::wread::{
+    HDR_BASE, HDR_FIELD, WbufFieldHeader, WbufPageHeader, WbufWideHeader, hdr_size,
+};
 use super::{hook_dispatch, host};
 use crate::SiftSegEntry;
 pub(super) use crate::consts::{
@@ -27,9 +29,10 @@ use sift_pg_base::abi::consts::SIFT_LANES;
 const WBUF_SPLIT_ROOM: usize = 1024;
 const WBUF_VACUUM_SEAL_PAGES: u32 = 8;
 const WBUF_POS_LEN_MASK: u32 = 0x3FFF;
-pub(super) const STAGE_HDR: usize = 48;
-pub(super) const STAGE_BYTES: usize =
-    SIFT_PAGE_PAYLOAD - (48 + SIFT_WBUF_WIDE_WORDS * 8 + SIFT_MAX_FIELDS * 4 + 4);
+pub(super) const STAGE_HDR: usize = HDR_BASE;
+pub(super) const STAGE_BYTES: usize = SIFT_PAGE_PAYLOAD - HDR_FIELD;
+const _: () = assert!(STAGE_HDR == 48);
+const _: () = assert!(STAGE_BYTES == SIFT_PAGE_PAYLOAD - 1136);
 pub(super) const STAGE_SLOTS: usize = 64;
 pub(super) const SELF_PROMOTE_MIN_DOCS: u32 = 32;
 pub(super) const SELF_PROMOTE_SEALED: u8 = 4;
@@ -44,26 +47,6 @@ pub(super) struct WbufHint {
     bm25_64bit: bool,
 }
 const _: () = assert!(size_of::<WbufHint>() == 56);
-#[repr(C)]
-pub(super) struct WbufPageHdr {
-    next: u32,
-    pub(super) ndocs: u16,
-    pub(super) flags: u16,
-    pub(super) sum_dl: u32,
-    pub(super) _pad: u32,
-    pub(super) bloom: [u64; 4],
-}
-#[repr(C)]
-pub(super) struct WbufWideHdr {
-    base: WbufPageHdr,
-    wide: [u64; SIFT_WBUF_WIDE_WORDS],
-}
-#[repr(C)]
-pub(super) struct WbufFieldHdr {
-    wide: WbufWideHdr,
-    sum_fdl: [u32; SIFT_MAX_FIELDS],
-    nfdocs: u32,
-}
 #[repr(C, align(8))]
 pub(super) struct StagePageBuf(pub(super) [u8; BLCKSZ]);
 pub(super) struct WbufStageSlot {
@@ -286,14 +269,14 @@ pub(super) unsafe fn page_put_piece(
     unsafe {
         let nf = if cont { 0 } else { fdl.len() };
         if nf > 0 && format >= SIFT_WBUF_FORMAT_FIELDS {
-            let fh = &mut *pdata.cast::<WbufFieldHdr>();
+            let fh = &mut *pdata.cast::<WbufFieldHeader>();
             fh.nfdocs += 1;
             for (dst, &v) in fh.sum_fdl.iter_mut().zip(fdl.iter()) {
                 *dst += u32::from(v);
             }
         }
         let (ph, out) = (
-            &mut *pdata.cast::<WbufPageHdr>(),
+            &mut *pdata.cast::<WbufPageHeader>(),
             opt_slice_mut(pdata.add(used), SIFT_PAGE_PAYLOAD - used),
         );
         let make_pack = |t: &SiftTermFreq| -> WbufPackTerm<'_> {
@@ -390,11 +373,11 @@ pub(crate) fn fill_piece_cb(
                 has_empty: a.has_empty,
             })?;
             if a.spans {
-                (*pdata.cast::<WbufPageHdr>()).flags |= SIFT_WBUFPAGE_SPANS;
+                (*pdata.cast::<WbufPageHeader>()).flags |= SIFT_WBUFPAGE_SPANS;
             }
         }
         if a.format >= SIFT_WBUF_FORMAT_WIDE {
-            let wh = &mut *pdata.cast::<WbufWideHdr>();
+            let wh = &mut *pdata.cast::<WbufWideHeader>();
             wh.wide = a.wide;
             wh.base.flags |= SIFT_WBUFPAGE_WIDE;
         }
@@ -425,11 +408,11 @@ pub(super) fn append_recs(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::guard::write_slice(pdata.add(used), recs.as_ref());
-        let ph = &mut *pdata.cast::<WbufPageHdr>();
+        let ph = &mut *pdata.cast::<WbufPageHeader>();
         ph.ndocs += ndocs as u16;
         ph.sum_dl += sum_dl;
         if format >= SIFT_WBUF_FORMAT_FIELDS {
-            let fh = &mut *pdata.cast::<WbufFieldHdr>();
+            let fh = &mut *pdata.cast::<WbufFieldHeader>();
             fh.nfdocs += wbuf_accum_recs_fields(recs, &mut fh.sum_fdl);
         }
         for i in 0..4 {
@@ -454,7 +437,7 @@ pub(crate) fn fill_stage_cb(
         let f = &*arg.cast::<StageFill>();
         if f.format >= SIFT_WBUF_FORMAT_WIDE {
             {
-                let wh = &mut *cp_data.cast::<WbufWideHdr>();
+                let wh = &mut *cp_data.cast::<WbufWideHeader>();
                 wh.wide = f.wide;
                 wh.base.flags |= SIFT_WBUFPAGE_WIDE;
             }
@@ -660,4 +643,3 @@ pub(super) fn wbuf_append(
     }
 }
 pub(crate) use super::wbuf_stage::{aminsert, flush_all_stages, stage_subxact};
-use super::wread::HDR_FIELD;

@@ -8,3 +8,8 @@ pub(crate) const TBL_PAGE_HDR_RAW_SIZE: usize = 16 + (SIFT_TBL_MAX_OFF as usize)
 pub const TBL_PAGE_INIT: usize = align8(TBL_PAGE_HDR_RAW_SIZE);
 /// `SiftTblRec` header wire size (24 bytes).
 pub(crate) const TBL_REC_HDR_SIZE: usize = 24;
+
+// Compile-time guardrails matching C `src/table/f1/table.h` (`MAXALIGN(sizeof(SiftTblPageHdr))`).
+const _: () = assert!(TBL_PAGE_HDR_RAW_SIZE == 598);
+const _: () = assert!(TBL_PAGE_INIT == 600);
+const _: () = assert!(TBL_REC_HDR_SIZE == 24);
