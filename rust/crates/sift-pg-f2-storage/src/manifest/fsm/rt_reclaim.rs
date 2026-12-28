@@ -436,7 +436,13 @@ pub(crate) fn reclaim_batch_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
             let (m, v2) = (*fsm_meta_mut(root_buf.page), *fsm_v2_mut(root_buf.page));
             let (head, mut lag) = (m.quarantine_head, 0u64);
             (sift_rs_fsm_quarantine_lag(c.rel, m.quarantine_blocks, c.standby_lag, &mut lag))?;
+            // An empty quarantine head page (prepended by prepare_release_inner
+            // before its release commits, or left behind after a swap/drain)
+            // has quarantine_extents == 0 and quarantine_min_count == 0 with
+            // quarantine_min_safexid == INVALID_FULL_XID (0); do not treat 0 as
+            // a matured entry and pass it to sift_rs_fsm_queue_select.
             if head == INVALID_BLOCK_NUMBER
+                || (v2.quarantine_min_count == 0 && m.quarantine_extents == 0)
                 || !sift_f2_fsm::ops::fsm_xid_matured(
                     v2.quarantine_min_safexid,
                     c.exclusive,
