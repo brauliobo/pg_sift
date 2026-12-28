@@ -10,7 +10,8 @@ use crate::maint::pg::Request;
 use crate::runtime::maint::pick::sift_rs_maint_pick;
 use crate::runtime::maint::pick_admit::{
     sift_rs_maint_admission, sift_rs_maint_admission_blocker, sift_rs_maint_due_soon_idx,
-    sift_rs_maint_has_due_p0, sift_rs_maint_needs_worker, sift_rs_maint_pick_derived_incr,
+    sift_rs_maint_has_due_p0, sift_rs_maint_needs_worker, sift_rs_maint_next_due_us,
+    sift_rs_maint_pick_derived_incr,
 };
 use crate::runtime::maint::reap::{
     CReapClaimOut, CReapOwners, sift_rs_maint_collect_owner_pids, sift_rs_maint_heat,
@@ -332,6 +333,15 @@ pub unsafe fn sift_maint_due_soon_idx(
 ) -> bool {
     let v = sched_view(m);
     unsafe { sift_rs_maint_due_soon_idx(&v, db, horizon) }
+}
+pub unsafe fn sift_maint_next_due_us(
+    m: *const sift_abi::HostMaintTable,
+    db: u32,
+    now: i64,
+    horizon: i64,
+) -> i64 {
+    let v = sched_view(m);
+    unsafe { sift_rs_maint_next_due_us(&v, db, now, horizon) }
 }
 pub unsafe fn sift_maint_needs_worker(
     m: *const sift_abi::HostMaintTable,

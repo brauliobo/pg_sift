@@ -9,7 +9,7 @@ use crate::shm::maint::types::{
     SIFT_MK_SLAB_FLUSH, SIFT_SKIP_DB_CONNECT_BACKOFF, SIFT_SKIP_NONE, SIFT_SKIP_STANDBY_STREAM,
     SIFT_SLOT_QUEUED, db_state_blocks_ref, fetch_full_view, fmix32, sift_maint_begin,
     sift_maint_due_soon_idx, sift_maint_end, sift_maint_host_lock, sift_maint_host_lock_shared,
-    sift_maint_host_unlock, sift_maint_host_workers_limit, sift_maint_pick,
+    sift_maint_host_unlock, sift_maint_host_workers_limit, sift_maint_next_due_us, sift_maint_pick,
 };
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -571,6 +571,28 @@ pub unsafe extern "C" fn sift_maint_due_soon(
         let found = sift_maint_due_soon_idx(m, db, horizon);
         sift_maint_host_unlock(m);
         found
+    }
+}
+pub unsafe fn sift_maint_next_nap_ms(
+    m: *mut sift_abi::HostMaintTable,
+    host: *const CMaintHost,
+    db: u32,
+    nap_ms: i64,
+) -> i64 {
+    if nap_ms <= 1 {
+        return nap_ms;
+    }
+    unsafe {
+        let now = (*host).now.map_or(0, |f| f());
+        let horizon = now.saturating_add(nap_ms.saturating_mul(1000));
+        sift_maint_host_lock_shared(m);
+        let next = sift_maint_next_due_us(m, db, now, horizon);
+        sift_maint_host_unlock(m);
+        if next > now && next < horizon {
+            ((next - now + 999) / 1000).max(1)
+        } else {
+            nap_ms
+        }
     }
 }
 pub extern "C" fn sift_maint_effective_max(

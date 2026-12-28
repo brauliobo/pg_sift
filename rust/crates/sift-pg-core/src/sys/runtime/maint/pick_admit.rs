@@ -116,6 +116,69 @@ pub unsafe fn sift_rs_maint_due_soon_idx(v: &CMaintShmemView, db: u32, horizon: 
         false
     }
 }
+/// Earliest `not_before` in `(now, horizon)` among runnable delayed slots for `db`, or `0` if none.
+pub unsafe fn sift_rs_maint_next_due_us(
+    v: &CMaintShmemView,
+    db: u32,
+    now: i64,
+    horizon: i64,
+) -> i64 {
+    unsafe {
+        let view = &*v;
+        let ndelay = (*view.ndelay as usize).min(MAINT_SLOTS);
+        if ndelay == 0 || *view.nqueued == 0 {
+            return 0;
+        }
+        let slots = slice::from_raw_parts(view.slot, MAINT_SLOTS);
+        let top = slots[*view.delay_heap as usize].not_before;
+        if top >= horizon {
+            return 0;
+        }
+        let d = if db != 0 && *view.db_dir_overflow == 0 {
+            let idx = db_dir_find_raw(view, db);
+            if idx < 0 {
+                return 0;
+            }
+            idx
+        } else {
+            -1
+        };
+        let mut derived_avail = 0i32;
+        let _ = index_claims(view, None, &mut derived_avail);
+        if top > now
+            && derived_avail > 0
+            && *view.rel_holds_active == 0
+            && (db == 0 || (d >= 0 && (*view.db_dir.add(d as usize)).count == *view.nqueued))
+        {
+            return top;
+        }
+        let mut best = 0i64;
+        let mut consider = |i: usize| {
+            let s = &slots[i];
+            if s.not_before > now
+                && s.not_before < horizon
+                && (best == 0 || s.not_before < best)
+                && (s.kind != MaintKind::DerivedRefresh as u8 || derived_avail > 0)
+                && slot_runnable(s, db, true, horizon)
+                && !rel_held_raw(view, s.db, s.rel)
+            {
+                best = s.not_before;
+            }
+        };
+        if d >= 0 {
+            let mut cur = (*view.db_dir.add(d as usize)).head;
+            while cur >= 0 {
+                consider(cur as usize);
+                cur = slots[cur as usize].db_next;
+            }
+        } else {
+            for &s_u16 in slice::from_raw_parts(view.delay_heap, ndelay) {
+                consider(usize::from(s_u16));
+            }
+        }
+        best
+    }
+}
 pub unsafe fn sift_rs_maint_needs_worker(
     v: &CMaintShmemView,
     db: u32,

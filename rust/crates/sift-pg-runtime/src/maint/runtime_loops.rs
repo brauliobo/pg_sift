@@ -30,7 +30,7 @@ use crate::maint::pg;
 use crate::maint::pg::Request;
 use crate::shm::maint::db::{
     sift_maint_db_connected, sift_maint_db_mark_tail_deferred, sift_maint_db_promote_tail_deferred,
-    sift_maint_due_soon, sift_maint_take_rescan,
+    sift_maint_due_soon, sift_maint_next_nap_ms, sift_maint_take_rescan,
 };
 use crate::shm::maint::kick::{sift_maint_dispatch, sift_maint_kick, sift_maint_worker_handoff};
 use crate::shm::maint::snapshot::{
@@ -630,9 +630,12 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
                     break;
                 }
                 let nm = i64::from(*p[6].cast::<u32>());
-                if nap_ms(nm) {
+                let wait = sift_maint_next_nap_ms(m, host, db, nm);
+                if nap_ms(wait) {
                     sift_f2_pace_reset();
-                    idle += 1;
+                    if wait >= nm {
+                        idle += 1;
+                    }
                 } else {
                     sift_f2_pace_reset();
                 }

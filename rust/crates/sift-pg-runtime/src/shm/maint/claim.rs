@@ -13,17 +13,17 @@ use crate::shm::maint::snapshot::{sift_maint_debounce, sift_maint_recent, sift_m
 use crate::shm::maint::types::{
     CMaintClaim, CMaintDeferDbs, CMaintFullView, CMaintHost, CMaintJobErr, CMaintRecent, CMaintReq,
     PICK_BEST, PICK_FAIR, SIFT_MAINT_BUSY_US, SIFT_MAINT_DEFER_US, SIFT_MAINT_DERIVED_INCR_BYTES,
-    SIFT_MAINT_FAIR_EVERY, SIFT_MAINT_JOB_ERRS, SIFT_MAINT_REFUSED, SIFT_MK_COMPACT_PART,
-    SIFT_MK_DERIVED_REFRESH, SIFT_MK_MERGE_PART, SIFT_MK_QUARANTINE_MARK, SIFT_MK_SCOPE_REFRESH,
-    SIFT_MK_TAIL_SHRINK, SIFT_MPOOL_FAST, SIFT_MPOOL_HEAVY, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED,
-    SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED, SIFT_MSTEP_GONE, SIFT_MSTEP_MORE, SIFT_PHASE_SCAN,
-    SIFT_PHASE_SCOPE_REFRESH, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_NONE, SIFT_SKIP_PACER_OLTP,
-    SIFT_SKIP_STANDBY_STREAM, SIFT_SLOT_CLAIMED, SIFT_SLOT_QUEUED, SIFT_TIER_P1, SIFT_TIER_P2,
-    building_flag, defer_add, defer_starved, fast_reserve, fetch_full_view, load_u32, pool_of_tier,
-    refresh_claimed, sift_maint_begin, sift_maint_end, sift_maint_has_due_p0, sift_maint_host_lock,
-    sift_maint_host_lock_shared, sift_maint_host_max_derived_workers, sift_maint_host_u64set_has,
-    sift_maint_host_unlock, sift_maint_host_watch_attempt, sift_maint_pick, skip_is_transient,
-    slot_is_building_fast,
+    SIFT_MAINT_FAIR_EVERY, SIFT_MAINT_JOB_ERRS, SIFT_MAINT_PACER_RECHECK_US, SIFT_MAINT_REFUSED,
+    SIFT_MK_COMPACT_PART, SIFT_MK_DERIVED_REFRESH, SIFT_MK_MERGE_PART, SIFT_MK_QUARANTINE_MARK,
+    SIFT_MK_SCOPE_REFRESH, SIFT_MK_TAIL_SHRINK, SIFT_MPOOL_FAST, SIFT_MPOOL_HEAVY, SIFT_MSTEP_BUSY,
+    SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED, SIFT_MSTEP_GONE, SIFT_MSTEP_MORE,
+    SIFT_PHASE_SCAN, SIFT_PHASE_SCOPE_REFRESH, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_NONE,
+    SIFT_SKIP_PACER_OLTP, SIFT_SKIP_STANDBY_STREAM, SIFT_SLOT_CLAIMED, SIFT_SLOT_QUEUED,
+    SIFT_TIER_P1, SIFT_TIER_P2, building_flag, defer_add, defer_starved, fast_reserve,
+    fetch_full_view, load_u32, pool_of_tier, refresh_claimed, sift_maint_begin, sift_maint_end,
+    sift_maint_has_due_p0, sift_maint_host_lock, sift_maint_host_lock_shared,
+    sift_maint_host_max_derived_workers, sift_maint_host_u64set_has, sift_maint_host_unlock,
+    sift_maint_host_watch_attempt, sift_maint_pick, skip_is_transient, slot_is_building_fast,
 };
 use core::ffi::c_void;
 use core::slice;
@@ -446,7 +446,7 @@ pub unsafe extern "C" fn sift_maint_complete(
             SIFT_MSTEP_BUSY => not_before = now.wrapping_add(SIFT_MAINT_BUSY_US),
             SIFT_MSTEP_DEFERRED => {
                 let delta = if u32::from(s.last_skip) == SIFT_SKIP_PACER_OLTP {
-                    SIFT_MAINT_BUSY_US
+                    SIFT_MAINT_PACER_RECHECK_US
                 } else {
                     SIFT_MAINT_DEFER_US
                 };

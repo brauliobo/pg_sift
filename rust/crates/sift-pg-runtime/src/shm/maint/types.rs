@@ -54,6 +54,7 @@ pub const SIFT_MAINT_ERR_DETAIL_LEN: usize = 152;
 pub const SIFT_MAINT_FAIR_EVERY: u32 = 16;
 pub const SIFT_MAINT_LEASE_US: i64 = 30 * 1_000_000;
 pub const SIFT_MAINT_BUSY_US: i64 = 500_000;
+pub const SIFT_MAINT_PACER_RECHECK_US: i64 = 100_000;
 pub const SIFT_MAINT_DEFER_US: i64 = 5 * 1_000_000;
 pub const SIFT_MAINT_CONNECT_BACKOFF_US: u32 = 2 * 1_000_000;
 pub const SIFT_MAINT_CONNECT_BACKOFF_MAX_US: u32 = 60 * 1_000_000;
@@ -554,7 +555,7 @@ pub(crate) use crate::maint::sched::{
     host_workers_limit as sift_maint_host_workers_limit, sift_maint_admission,
     sift_maint_admission_blocker, sift_maint_begin, sift_maint_due_soon_idx, sift_maint_end,
     sift_maint_evict_victim, sift_maint_has_due_p0, sift_maint_heat, sift_maint_heat_decay_due,
-    sift_maint_idx_insert, sift_maint_idx_remove, sift_maint_needs_worker, sift_maint_pick,
-    sift_maint_pick_derived_incr, sift_maint_reap, sift_maint_reap_due, sift_maint_worker_free,
-    sift_maint_worker_starts_blocked,
+    sift_maint_idx_insert, sift_maint_idx_remove, sift_maint_needs_worker, sift_maint_next_due_us,
+    sift_maint_pick, sift_maint_pick_derived_incr, sift_maint_reap, sift_maint_reap_due,
+    sift_maint_worker_free, sift_maint_worker_starts_blocked,
 };
