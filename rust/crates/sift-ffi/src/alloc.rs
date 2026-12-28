@@ -38,7 +38,7 @@ fn flush_tl(delta: isize) {
     }
 }
 
-#[inline(never)]
+#[inline]
 fn record_delta(delta: isize) {
     let _ = TL_DELTA.try_with(|c| {
         let next = c.get().wrapping_add(delta);

@@ -274,45 +274,84 @@ fn filter_delta(
 }
 
 #[inline(always)]
-fn filter_dbyte_w<const B: usize>(
-    words: &[u8],
-    bits: &mut [u64],
-    mut step: impl FnMut(bool, u32) -> bool,
-) {
-    let (chunks, _) = words.as_chunks::<B>();
-    let total = chunks.len();
-    let mut i = 0usize;
-    for bit in bits.iter_mut() {
-        if i >= total {
-            break;
-        }
-        let end = (i + 64).min(total);
-        let mut w = 0u64;
-        for (j, chunk) in chunks[i..end].iter().enumerate() {
-            let first = i + j == 0;
-            let d = if first {
-                0
-            } else {
-                match B {
-                    1 => u32::from(chunk[0]),
-                    2 => u32::from(u16::from_le_bytes([chunk[0], chunk[1]])),
-                    3 => u32::from_le_bytes([chunk[0], chunk[1], chunk[2], 0]),
-                    _ => u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]),
-                }
-            };
-            w |= u64::from(step(first, d)) << j;
-        }
-        *bit = w;
-        i = end;
+fn read_dbyte_chunk<const B: usize>(chunk: &[u8; B]) -> u32 {
+    match B {
+        1 => u32::from(chunk[0]),
+        2 => u32::from(u16::from_le_bytes([chunk[0], chunk[1]])),
+        3 => u32::from_le_bytes([chunk[0], chunk[1], chunk[2], 0]),
+        _ => u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]),
     }
 }
 
-fn filter_dbyte(words: &[u8], b: u8, bits: &mut [u64], step: impl FnMut(bool, u32) -> bool) {
+#[inline(always)]
+fn filter_dbyte_w<const B: usize>(
+    words: &[u8],
+    bits: &mut [u64],
+    first_hit: bool,
+    mut step: impl FnMut(u32) -> bool,
+) {
+    let (chunks, _) = words.as_chunks::<B>();
+    let total = chunks.len();
+    if total == 0 || bits.is_empty() {
+        return;
+    }
+    let end0 = total.min(64);
+    let mut w0 = u64::from(first_hit);
+    for (j, chunk) in chunks[1..end0].iter().enumerate() {
+        w0 |= u64::from(step(read_dbyte_chunk(chunk))) << (j + 1);
+    }
+    bits[0] = w0;
+    if end0 == total {
+        return;
+    }
+    let mut rem = &chunks[64..];
+    let mut bit_idx = 1usize;
+    while rem.len() >= 64 && bit_idx < bits.len() {
+        let (blk, rest) = rem.split_at(64);
+        let mut w = 0u64;
+        for (j, chunk) in blk.iter().enumerate() {
+            w |= u64::from(step(read_dbyte_chunk(chunk))) << j;
+        }
+        bits[bit_idx] = w;
+        bit_idx += 1;
+        rem = rest;
+    }
+    if !rem.is_empty() && bit_idx < bits.len() {
+        let mut w = 0u64;
+        for (j, chunk) in rem.iter().enumerate() {
+            w |= u64::from(step(read_dbyte_chunk(chunk))) << j;
+        }
+        bits[bit_idx] = w;
+    }
+}
+
+fn filter_dbyte(
+    words: &[u8],
+    b: u8,
+    bits: &mut [u64],
+    first_hit: bool,
+    step: impl FnMut(u32) -> bool,
+) {
     match b {
-        1 => filter_dbyte_w::<1>(words, bits, step),
-        2 => filter_dbyte_w::<2>(words, bits, step),
-        3 => filter_dbyte_w::<3>(words, bits, step),
-        _ => filter_dbyte_w::<4>(words, bits, step),
+        1 => filter_dbyte_w::<1>(words, bits, first_hit, step),
+        2 => filter_dbyte_w::<2>(words, bits, first_hit, step),
+        3 => filter_dbyte_w::<3>(words, bits, first_hit, step),
+        _ => filter_dbyte_w::<4>(words, bits, first_hit, step),
+    }
+}
+
+#[inline]
+fn filter_scratch<'a, T: Copy>(
+    stack: &'a mut [T; 1024],
+    heap: &'a mut Vec<T>,
+    n: usize,
+    zero: T,
+) -> &'a mut [T] {
+    if n <= stack.len() {
+        &mut stack[..n]
+    } else {
+        heap.resize(n, zero);
+        &mut heap[..n]
     }
 }
 
@@ -336,35 +375,40 @@ fn filter_decoded(
             let mut run = nd.base.wrapping_sub(sub) as u32;
             let add = nd.mind as u32;
             let (lo32, span32) = (l as u32, span as u32);
-            filter_dbyte(words, nd.b, bits, |first, d| {
-                if !first {
-                    run = run.wrapping_add(d.wrapping_add(add));
-                }
+            let first_hit = run.wrapping_sub(lo32) <= span32;
+            filter_dbyte(words, nd.b, bits, first_hit, |d| {
+                run = run.wrapping_add(d.wrapping_add(add));
                 run.wrapping_sub(lo32) <= span32
             });
             return Ok(());
         }
-        let mut tmp = vec![0u32; n];
-        nd_u32(nd, sub, &mut tmp)?;
-        range_u32(&tmp, l as u32, span as u32, bits);
+        let (mut st, mut hv) = ([0u32; 1024], Vec::new());
+        let tmp = filter_scratch(&mut st, &mut hv, n, 0u32);
+        nd_u32(nd, sub, tmp)?;
+        range_u32(tmp, l as u32, span as u32, bits);
     } else {
         if nd.tag == CcTag::DeltaByte {
             let width = usize::from(nd.b);
             let words = &nd.words_slice()?[..n * width];
             let mut run = nd.base as u64;
             let add_u = nd.mind as u64;
-            filter_dbyte(words, nd.b, bits, |first, d| {
-                if !first {
-                    run = run.wrapping_add(u64::from(d)).wrapping_add(add_u);
-                }
-                let v = run as i64;
-                v >= lo && v <= hi
+            if lo > hi {
+                set_zeros(bits, nd.n);
+                return Ok(());
+            }
+            let lo_u = lo as u64;
+            let span_u = (hi as u64).wrapping_sub(lo_u);
+            let first_hit = run.wrapping_sub(lo_u) <= span_u;
+            filter_dbyte(words, nd.b, bits, first_hit, |d| {
+                run = run.wrapping_add(u64::from(d)).wrapping_add(add_u);
+                run.wrapping_sub(lo_u) <= span_u
             });
             return Ok(());
         }
-        let mut tmp = vec![0i64; n];
-        nd_i64(nd, &mut tmp)?;
-        range_i64(&tmp, lo, hi, bits);
+        let (mut st, mut hv) = ([0i64; 1024], Vec::new());
+        let tmp = filter_scratch(&mut st, &mut hv, n, 0i64);
+        nd_i64(nd, tmp)?;
+        range_i64(tmp, lo, hi, bits);
     }
     Ok(())
 }

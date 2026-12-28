@@ -301,7 +301,7 @@ pub fn array_layout_from_sparse_vals(
                 .zip(offs_blk.iter_mut())
                 .enumerate()
             {
-                if l < 0 || l > i64::from(u32::MAX - acc) {
+                if (l as u64) > u64::from(u32::MAX - acc) {
                     return Err((base + j, l, acc));
                 }
                 let lu = l as u32;
@@ -313,19 +313,21 @@ pub fn array_layout_from_sparse_vals(
         } else {
             let lens_blk = &mut lengths[base..base + count];
             let offs_blk = &mut offsets[base + 1..base + count + 1];
+            let mut w = word;
             for (j, (len_slot, off_slot)) in
                 lens_blk.iter_mut().zip(offs_blk.iter_mut()).enumerate()
             {
-                let lu = if ((word >> j) & 1) != 0 {
+                let lu = if (w & 1) != 0 {
                     let l = vals[k];
                     k += 1;
-                    if l < 0 || l > i64::from(u32::MAX - acc) {
+                    if (l as u64) > u64::from(u32::MAX - acc) {
                         return Err((base + j, l, acc));
                     }
                     l as u32
                 } else {
                     0
                 };
+                w >>= 1;
                 acc += lu;
                 *len_slot = lu;
                 *off_slot = acc;

@@ -67,23 +67,30 @@ fn forbyte_i64(s: &[u8], b: u8, n: usize, base: i64, dst: &mut [i64]) {
 fn dbyte_step<T>(words: &[u8], b: u8, tail: &mut [T], mut step: impl FnMut(u32) -> T) {
     match b {
         1 => {
-            for (d, &x) in tail.iter_mut().zip(words.iter()) {
+            let n = tail.len().min(words.len());
+            for (d, &x) in tail[..n].iter_mut().zip(&words[..n]) {
                 *d = step(u32::from(x));
             }
         }
         2 => {
-            for (d, c) in tail.iter_mut().zip(words.chunks_exact(2)) {
-                *d = step(u32::from(u16::from_le_bytes([c[0], c[1]])));
+            let (chunks, _) = words.as_chunks::<2>();
+            let n = tail.len().min(chunks.len());
+            for (d, c) in tail[..n].iter_mut().zip(&chunks[..n]) {
+                *d = step(u32::from(u16::from_le_bytes(*c)));
             }
         }
         3 => {
-            for (d, c) in tail.iter_mut().zip(words.chunks_exact(3)) {
+            let (chunks, _) = words.as_chunks::<3>();
+            let n = tail.len().min(chunks.len());
+            for (d, c) in tail[..n].iter_mut().zip(&chunks[..n]) {
                 *d = step(u32::from_le_bytes([c[0], c[1], c[2], 0]));
             }
         }
         _ => {
-            for (d, c) in tail.iter_mut().zip(words.chunks_exact(4)) {
-                *d = step(u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
+            let (chunks, _) = words.as_chunks::<4>();
+            let n = tail.len().min(chunks.len());
+            for (d, c) in tail[..n].iter_mut().zip(&chunks[..n]) {
+                *d = step(u32::from_le_bytes(*c));
             }
         }
     }
@@ -257,11 +264,23 @@ pub(crate) fn nd_u32(nd: &CcNode<'_>, sub: i64, dst: &mut [u32]) -> Result<(), S
                 *slot = (val as u64).wrapping_sub(s) as u32;
             }
             nd_u32(nd.child_b()?, 0, &mut dst[..n])?;
-            for slot in &mut dst[..n] {
-                let Some(&val) = dv.get(*slot as usize) else {
+            if n > 0 {
+                if d == 0 {
                     return Err(corrupt("dictionary code out of range"));
-                };
-                *slot = val;
+                }
+                let max_code = dst[..n].iter().copied().max().unwrap_or(0);
+                if (max_code as usize) >= d {
+                    return Err(corrupt("dictionary code out of range"));
+                }
+                if d <= 64 {
+                    for slot in &mut dst[..n] {
+                        *slot = sdv[(*slot as usize) & 63];
+                    }
+                } else {
+                    for slot in &mut dst[..n] {
+                        *slot = hdv[*slot as usize];
+                    }
+                }
             }
         }
         CcTag::Scale => {

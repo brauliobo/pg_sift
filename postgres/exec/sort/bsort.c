@@ -195,19 +195,18 @@ static inline int bsort_cmp_byval_fast(uint8 kind, Datum x, Datum y)
 		return (DatumGetInt16(x) > DatumGetInt16(y)) - (DatumGetInt16(x) < DatumGetInt16(y));
 	return (DatumGetBool(x) > DatumGetBool(y)) - (DatumGetBool(x) < DatumGetBool(y));
 }
-SiftStatus sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0, bool anull, const uint8 *b, uint64 bk0, bool bnull, int *cmp_out, SiftErrBuf *err)
+static int bsort_tuple_cmp_inner(BsTupleCtx *tc, const uint8 *a, uint64 ak0, bool anull, const uint8 *b, uint64 bk0, bool bnull)
 {
-	BsTupleCtx *tc = (BsTupleCtx *)tuple_ctx;
-	SiftStatus st = SIFT_STATUS_OK;
 	const Datum *ka, *kb;
 	const bool *na_vec, *nb_vec;
 	int start = tc->direct && (anull || !tc->k0_abbrev) ? 1 : 0;
+	int c = 0;
+	MemoryContext old = NULL;
 	if (tc->nkeys == 0)
-		return (*cmp_out = 0), SIFT_STATUS_OK;
+		return 0;
 	if (start == 0 && tc->k0_byval && !tc->k0_abbrev && !tc->direct &&
 		tc->fast_key[0] >= 2 && tc->fast_key[0] <= 5) {
 		SortSupport ss0 = &tc->ssup[0];
-		int c;
 		if (anull || bnull)
 			c = ApplySortComparator(0, anull, 0, bnull, ss0);
 		else {
@@ -216,10 +215,10 @@ SiftStatus sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0,
 				c = -c;
 		}
 		if (c != 0)
-			return (*cmp_out = c), SIFT_STATUS_OK;
+			return c;
 		start = 1;
 		if (tc->nkeys == 1)
-			return (*cmp_out = 0), SIFT_STATUS_OK;
+			return 0;
 	}
 	ka = (const Datum *)(a + MAXALIGN(((MinimalTuple)a)->t_len));
 	kb = (const Datum *)(b + MAXALIGN(((MinimalTuple)b)->t_len));
@@ -229,7 +228,6 @@ SiftStatus sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0,
 		for (; start < tc->nkeys; start++) {
 			int i = start - tc->first;
 			SortSupport ss = &tc->ssup[start];
-			int c;
 			if (na_vec[i] || nb_vec[i])
 				c = ApplySortComparator(0, na_vec[i], 0, nb_vec[i], ss);
 			else {
@@ -269,44 +267,104 @@ SiftStatus sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0,
 					c = -c;
 			}
 			if (c != 0)
-				return (*cmp_out = c), SIFT_STATUS_OK;
+				return c;
 		}
 		if (start == tc->nkeys)
-			return (*cmp_out = 0), SIFT_STATUS_OK;
+			return 0;
 	}
+	if (!tc->direct && (tc->k0_byval || tc->k0_abbrev)) {
+		c = ApplySortComparator((Datum)ak0, anull, (Datum)bk0, bnull, &tc->ssup[0]);
+		if (c != 0 || (tc->nkeys == 1 && (anull || !tc->k0_abbrev)))
+			return c;
+		start = anull || !tc->k0_abbrev ? 1 : 0;
+	}
+	if (!tc->all_byval_rest) {
+		if (++tc->cmp_ops % 64 == 0)
+			MemoryContextReset(tc->cmp_cx);
+		old = MemoryContextSwitchTo(tc->cmp_cx);
+	}
+	for (int k = start; k < tc->nkeys; k++) {
+		int i = k - tc->first;
+		bool na = na_vec[i], nb = nb_vec[i];
+		Datum da = ka[i], db = kb[i];
+		if (!tc->byval[k]) {
+			da = PointerGetDatum(a + da);
+			db = PointerGetDatum(b + db);
+		}
+		c = (k == 0 && tc->k0_abbrev) ? ApplySortAbbrevFullComparator(da, na, db, nb, &tc->ssup[0])
+									  : ApplySortComparator(da, na, db, nb, &tc->ssup[k]);
+		if (c != 0)
+			break;
+	}
+	if (old != NULL)
+		MemoryContextSwitchTo(old);
+	return c;
+}
+typedef struct BsSortEntry {
+	uint64 k0;
+	uint64 off;
+	uint32 len_flags;
+	uint32 pad;
+} BsSortEntry;
+typedef struct BsSortCtx {
+	BsTupleCtx *tc;
+	const uint8 *arena;
+	const BsFirstKey *key;
+	uint64 cmp_count;
+} BsSortCtx;
+static inline int bsort_sort_entry_cmp(const BsSortEntry *a, const BsSortEntry *b, BsSortCtx *ctx)
+{
+	const BsFirstKey *key = ctx->key;
+	bool anull = (a->len_flags & UINT32_C(0x80000000)) != 0;
+	bool bnull = (b->len_flags & UINT32_C(0x80000000)) != 0;
+	int c = 0;
+	ctx->cmp_count++;
+	if (key->i32_key || key->i64_key || key->unsigned_key) {
+		if (anull || bnull) {
+			int af = anull ^ key->nulls_first, bf = bnull ^ key->nulls_first;
+			c = (af > bf) - (af < bf);
+		} else {
+			if (key->i32_key)
+				c = ((int32)a->k0 > (int32)b->k0) - ((int32)a->k0 < (int32)b->k0);
+			else if (key->i64_key)
+				c = ((int64)a->k0 > (int64)b->k0) - ((int64)a->k0 < (int64)b->k0);
+			else
+				c = (a->k0 > b->k0) - (a->k0 < b->k0);
+			if (key->reverse)
+				c = -c;
+		}
+		if (c != 0)
+			return c;
+		if (key->single && (anull || !key->abbreviated))
+			return (a->off > b->off) - (a->off < b->off);
+	}
+	c = bsort_tuple_cmp_inner(ctx->tc, ctx->arena + a->off, a->k0, anull, ctx->arena + b->off, b->k0, bnull);
+	return c != 0 ? c : (a->off > b->off) - (a->off < b->off);
+}
+#define ST_SORT bsort_qsort_tuple_entries
+#define ST_ELEMENT_TYPE BsSortEntry
+#define ST_COMPARE(a, b, arg) bsort_sort_entry_cmp((a), (b), (arg))
+#define ST_COMPARE_ARG_TYPE BsSortCtx
+#define ST_CHECK_FOR_INTERRUPTS
+#define ST_SCOPE static
+#define ST_DEFINE
+#include "lib/sort_template.h"
+SiftStatus sift_tgv_bsort_tuple_sort(void *tuple_ctx, const uint8 *arena, void *entries, uint64 nrows, const BsFirstKey *key, uint64 *run_comparisons_io, SiftErrBuf *err)
+{
+	SiftStatus st = SIFT_STATUS_OK;
+	BsSortCtx ctx = { (BsTupleCtx *)tuple_ctx, arena, key, *run_comparisons_io };
 	SIFT_HOST_TRY(err, st) {
-		int c = 0;
-		MemoryContext old = NULL;
-		if (!tc->direct && (tc->k0_byval || tc->k0_abbrev)) {
-			c = ApplySortComparator((Datum)ak0, anull, (Datum)bk0, bnull, &tc->ssup[0]);
-			if (c != 0 || (tc->nkeys == 1 && (anull || !tc->k0_abbrev))) {
-				*cmp_out = c;
-				goto done;
-			}
-			start = anull || !tc->k0_abbrev ? 1 : 0;
-		}
-		if (!tc->all_byval_rest) {
-			if (++tc->cmp_ops % 64 == 0)
-				MemoryContextReset(tc->cmp_cx);
-			old = MemoryContextSwitchTo(tc->cmp_cx);
-		}
-		for (int k = start; k < tc->nkeys; k++) {
-			int i = k - tc->first;
-			bool na = na_vec[i], nb = nb_vec[i];
-			Datum da = ka[i], db = kb[i];
-			if (!tc->byval[k]) {
-				da = PointerGetDatum(a + da);
-				db = PointerGetDatum(b + db);
-			}
-			c = (k == 0 && tc->k0_abbrev) ? ApplySortAbbrevFullComparator(da, na, db, nb, &tc->ssup[0])
-										  : ApplySortComparator(da, na, db, nb, &tc->ssup[k]);
-			if (c != 0)
-				break;
-		}
-		if (old != NULL)
-			MemoryContextSwitchTo(old);
-		*cmp_out = c;
-	done:;
+		bsort_qsort_tuple_entries((BsSortEntry *)entries, (size_t)nrows, &ctx);
+	}
+	SIFT_HOST_CATCH();
+	*run_comparisons_io = ctx.cmp_count;
+	return st;
+}
+SiftStatus sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0, bool anull, const uint8 *b, uint64 bk0, bool bnull, int *cmp_out, SiftErrBuf *err)
+{
+	SiftStatus st = SIFT_STATUS_OK;
+	SIFT_HOST_TRY(err, st) {
+		*cmp_out = bsort_tuple_cmp_inner((BsTupleCtx *)tuple_ctx, a, ak0, anull, b, bk0, bnull);
 	}
 	SIFT_HOST_CATCH();
 	return st;

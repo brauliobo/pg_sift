@@ -435,13 +435,18 @@ fn cursor_fill_strs(
         let mut k = 0usize;
         if dst.vtype == (SVEC_STRVIEW as i32) {
             let o = dst.data.cast::<SiftStrView>();
-            for r in 0..nrows {
-                if dst.all_valid || word_bit(valid, r) {
-                    let sv = vstr_make(*p.add(k), *len.add(k));
-                    *o.add(r) = sv;
-                    k += 1;
-                } else {
-                    ptr::write_bytes(o.add(r), 0, 1);
+            if dst.all_valid {
+                for r in 0..nrows {
+                    *o.add(r) = vstr_make(*p.add(r), *len.add(r));
+                }
+            } else {
+                for r in 0..nrows {
+                    if word_bit(valid, r) {
+                        *o.add(r) = vstr_make(*p.add(k), *len.add(k));
+                        k += 1;
+                    } else {
+                        ptr::write_bytes(o.add(r), 0, 1);
+                    }
                 }
             }
             return Ok(());

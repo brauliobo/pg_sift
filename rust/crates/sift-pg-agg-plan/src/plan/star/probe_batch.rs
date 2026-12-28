@@ -206,11 +206,14 @@ struct ProbeMemoEntry<const N: usize, const W: usize> {
 impl<const N: usize, const W: usize> ProbeMemoKey<N, W> {
     #[inline(always)]
     fn matches_entry(&self, other: &ProbeMemoEntry<N, W>) -> bool {
-        self.nulls == other.nulls
-            && (0..N).all(|k| {
-                self.word[k][0] == other.word[k][0]
-                    && (W == 1 || self.word[k][1] == other.word[k][1])
-            })
+        let mut diff = u64::from(self.nulls ^ other.nulls);
+        for k in 0..N {
+            diff |= self.word[k][0] ^ other.word[k][0];
+            if W == 2 {
+                diff |= self.word[k][1] ^ other.word[k][1];
+            }
+        }
+        diff == 0
     }
 }
 fn probe_memo_eligible(d: &CSiftStarDim, p: &CSiftStarProbe) -> bool {
@@ -430,14 +433,13 @@ unsafe fn probe_memo<const N: usize, const W: usize>(
                 let mut hash = u64::from(key.nulls);
                 for k in 0..count {
                     let word = &key.word[k];
-                    hash = hash.wrapping_mul(31).wrapping_add(word[0]);
+                    hash = hash.rotate_left(13) ^ word[0];
                     if W == 2 {
-                        hash = hash
-                            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
-                            .wrapping_add(word[1]);
+                        hash = hash.rotate_left(7) ^ word[1];
                     }
                 }
-                let slot = (star_mix64(hash) as usize) & (PROBE_MEMO_SLOTS - 1);
+                let slot = ((hash.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 58) as usize)
+                    & (PROBE_MEMO_SLOTS - 1);
                 let bit = 1u64 << slot;
                 if (used & bit) != 0 {
                     let cached = memo.get_unchecked(slot).assume_init_ref();

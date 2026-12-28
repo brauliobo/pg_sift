@@ -9,6 +9,15 @@ unsafe extern "C" {
     pub fn sift_scope_am_pairs(index: *mut HostRel) -> *const core::ffi::c_char;
     pub fn sift_tgv_store_min_tuple(slot: *mut sift_abi::HostSlot, row: *const u8);
     pub fn sift_tgv_clear_slot(slot: *mut sift_abi::HostSlot);
+    pub fn sift_tgv_bsort_tuple_sort(
+        tuple_ctx: *mut c_void,
+        arena: *const u8,
+        entries: *mut c_void,
+        nrows: u64,
+        key: *const c_void,
+        run_comparisons_io: *mut u64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
     pub fn sift_tgv_bsort_tuple_cmp(
         tuple_ctx: *mut c_void,
         a: *const u8,

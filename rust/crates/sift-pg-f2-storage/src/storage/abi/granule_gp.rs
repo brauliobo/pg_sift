@@ -389,18 +389,37 @@ pub fn vstr_make(p: *const c_char, len: u32) -> SiftStrView {
         let mut prefix = [0u8; 4];
         let u = if len > 12 {
             if !p.is_null() {
-                let pfx = core::slice::from_raw_parts(p.cast::<u8>(), 4);
-                prefix.copy_from_slice(pfx);
+                core::ptr::copy_nonoverlapping(p.cast::<u8>(), prefix.as_mut_ptr(), 4);
             }
             (p as usize) as u64
         } else if len > 0 && !p.is_null() {
             let mut inline_bytes = [0u8; 12];
-            let src = core::slice::from_raw_parts(p.cast::<u8>(), len as usize);
-            inline_bytes[..len as usize].copy_from_slice(src);
+            let src = p.cast::<u8>();
+            let dst = inline_bytes.as_mut_ptr();
+            let n = len as usize;
+            if n >= 8 {
+                core::ptr::copy_nonoverlapping(src, dst, 8);
+                core::ptr::copy_nonoverlapping(src.add(n - 4), dst.add(n - 4), 4);
+            } else if n >= 4 {
+                core::ptr::copy_nonoverlapping(src, dst, 4);
+                core::ptr::copy_nonoverlapping(src.add(n - 4), dst.add(n - 4), 4);
+            } else if n >= 2 {
+                core::ptr::copy_nonoverlapping(src, dst, 2);
+                *dst.add(n - 1) = *src.add(n - 1);
+            } else {
+                *dst = *src;
+            }
             prefix.copy_from_slice(&inline_bytes[0..4]);
-            let mut tail = [0u8; 8];
-            tail.copy_from_slice(&inline_bytes[4..12]);
-            u64::from_ne_bytes(tail)
+            u64::from_ne_bytes([
+                inline_bytes[4],
+                inline_bytes[5],
+                inline_bytes[6],
+                inline_bytes[7],
+                inline_bytes[8],
+                inline_bytes[9],
+                inline_bytes[10],
+                inline_bytes[11],
+            ])
         } else {
             0
         };

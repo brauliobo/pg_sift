@@ -29,24 +29,9 @@ unsafe fn pg_rs_call_raw(
     call: unsafe fn(*mut c_void, &mut SiftErrBuf) -> SiftStatus,
 ) {
     let mut frame = CSiftFfiFrame::default();
-    let failed = crate::guard::with_err_buf(|eb| {
-        // SAFETY: pushes and pops the stack `SiftFfiFrame` around `call`.
-        let st = unsafe {
-            sift_ffi_frame_push(&mut frame, rel);
-            let st = call(data, eb);
-            sift_ffi_frame_pop(&mut frame);
-            st
-        };
-        (st != SiftStatus::Ok).then(|| {
-            let raised = *eb;
-            eb.clear_header();
-            (st, raised)
-        })
-    });
-    if let Some((st, eb)) = failed {
-        // SAFETY: `call` has returned and dropped all Rust locals; `sift_pg_raise_status` diverges.
-        unsafe { sift_pg_raise_status((&raw mut frame).cast::<c_void>(), st, &eb) };
-    }
+    // SAFETY: `pg_call_with_err_buf` pushes/pops `frame`, leases a pooled `SiftErrBuf`,
+    // and raises via `sift_pg_raise_status` on error after releasing the lease.
+    unsafe { crate::guard::pg_call_with_err_buf(&mut frame, rel, data, call) };
 }
 
 #[inline(never)]

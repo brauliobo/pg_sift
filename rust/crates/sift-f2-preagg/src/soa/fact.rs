@@ -937,22 +937,48 @@ fn unpack_fact_body_streams_flat(
                 &[][..]
             };
             let dlen = dict.len() as u64;
-            for (i, cell) in aos_blk.chunks_exact_mut(csize).enumerate() {
-                let code = codes[i];
-                if code > dlen {
-                    return Err(corrupt("fact enum code out of range"));
+            if codes.iter().copied().max().unwrap_or(0) > dlen {
+                return Err(corrupt("fact enum code out of range"));
+            }
+            if !has_enum_nn {
+                for ((cell, &code), &cnt_u) in aos_blk.chunks_exact_mut(csize).zip(codes).zip(cnts)
+                {
+                    let h = if code > 0 {
+                        dict[(code as usize) - 1]
+                    } else {
+                        0
+                    };
+                    put_u64_le(cell, h_off, h);
+                    put_u32_le(cell, c_off, cnt_u as u32);
                 }
-                let h = if code > 0 {
-                    dict[(code as usize) - 1]
-                } else {
-                    0
-                };
-                let cnt = cnts[i] as u32;
-                put_u64_le(cell, h_off, h);
-                put_u32_le(cell, c_off, cnt);
-                if has_enum_nn {
-                    let nn_val = if nn_eq { cnt } else { nns[i] as u32 };
-                    put_u32_le(cell, nn_off, nn_val);
+            } else if nn_eq {
+                for ((cell, &code), &cnt_u) in aos_blk.chunks_exact_mut(csize).zip(codes).zip(cnts)
+                {
+                    let h = if code > 0 {
+                        dict[(code as usize) - 1]
+                    } else {
+                        0
+                    };
+                    let cnt = cnt_u as u32;
+                    put_u64_le(cell, h_off, h);
+                    put_u32_le(cell, c_off, cnt);
+                    put_u32_le(cell, nn_off, cnt);
+                }
+            } else {
+                for (((cell, &code), &cnt_u), &nn_u) in aos_blk
+                    .chunks_exact_mut(csize)
+                    .zip(codes)
+                    .zip(cnts)
+                    .zip(nns)
+                {
+                    let h = if code > 0 {
+                        dict[(code as usize) - 1]
+                    } else {
+                        0
+                    };
+                    put_u64_le(cell, h_off, h);
+                    put_u32_le(cell, c_off, cnt_u as u32);
+                    put_u32_le(cell, nn_off, nn_u as u32);
                 }
             }
         }

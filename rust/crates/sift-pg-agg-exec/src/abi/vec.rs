@@ -81,22 +81,33 @@ impl CSiftStrView {
 #[inline]
 pub fn make_strview(bytes: &[u8]) -> CSiftStrView {
     let mut sv = CSiftStrView::empty();
-    sv.len = bytes.len() as u32;
-    if bytes.len() <= STRVIEW_INLINE_MAX {
-        let p = bytes.len().min(4);
-        sv.prefix[..p].copy_from_slice(&bytes[..p]);
-        if bytes.len() > 4 {
-            let mut tail = [0u8; 8];
-            tail[..bytes.len() - 4].copy_from_slice(&bytes[4..]);
-            sv.u = CSiftStrViewTail {
-                offset: u64::from_ne_bytes(tail),
-            };
+    let n = bytes.len();
+    sv.len = n as u32;
+    if n == 0 {
+        return sv;
+    }
+    let src = bytes.as_ptr();
+    unsafe {
+        if n > STRVIEW_INLINE_MAX {
+            core::ptr::copy_nonoverlapping(src, sv.prefix.as_mut_ptr(), 4);
+            sv.u = CSiftStrViewTail { ptr: src.cast() };
+            return sv;
         }
-    } else {
-        sv.prefix.copy_from_slice(&bytes[..4]);
-        sv.u = CSiftStrViewTail {
-            ptr: bytes.as_ptr().cast(),
-        };
+        let dst = (&raw mut sv)
+            .cast::<u8>()
+            .add(core::mem::offset_of!(CSiftStrView, prefix));
+        if n >= 8 {
+            core::ptr::copy_nonoverlapping(src, dst, 8);
+            core::ptr::copy_nonoverlapping(src.add(n - 4), dst.add(n - 4), 4);
+        } else if n >= 4 {
+            core::ptr::copy_nonoverlapping(src, dst, 4);
+            core::ptr::copy_nonoverlapping(src.add(n - 4), dst.add(n - 4), 4);
+        } else if n >= 2 {
+            core::ptr::copy_nonoverlapping(src, dst, 2);
+            *dst.add(n - 1) = *src.add(n - 1);
+        } else {
+            *dst = *src;
+        }
     }
     sv
 }

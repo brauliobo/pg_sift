@@ -407,10 +407,20 @@ impl Du64GCore {
         h: u64,
         mut stats: Option<&mut SiftDuStats>,
     ) -> bool {
-        let mask = self.tab.len() - 1;
+        let tab = self.tab.as_slice();
+        let len = tab.len();
+        if !len.is_power_of_two() {
+            return false;
+        }
+        let mask = len - 1;
+        let gid1 = gid + 1;
         let mut i = (h as usize) & mask;
-        while self.tab[i].gid1 != 0 {
-            if self.tab[i].val == value && self.tab[i].gid1 == gid + 1 {
+        loop {
+            let e = tab[i];
+            if e.gid1 == 0 {
+                break;
+            }
+            if e.val == value && e.gid1 == gid1 {
                 return true;
             }
             i = (i + 1) & mask;

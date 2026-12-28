@@ -240,9 +240,20 @@ pub unsafe fn bsort_sort_in_memory(
                 return Ok(());
             }
         }
+        if s.is_tuple {
+            return check_status(sift_pg_agg_abi::externs::sift_tgv_bsort_tuple_sort(
+                s.tuple_ctx,
+                s.arena,
+                s.entries.cast::<c_void>(),
+                s.nrows,
+                ptr::addr_of!(s.first_key).cast::<c_void>(),
+                &mut s.stats.run_comparisons,
+                err,
+            ));
+        }
         let (entries_ptr, nrows) = (s.entries, s.nrows as usize);
         let o = BsOrder {
-            s: if s.is_tuple { s } else { ptr::null_mut() },
+            s: ptr::null_mut(),
             arena: s.arena,
             cmp: s.raw_cmp,
             arg: s.raw_arg,

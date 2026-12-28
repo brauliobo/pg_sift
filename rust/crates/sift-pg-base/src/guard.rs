@@ -255,7 +255,7 @@ pub unsafe fn err_from_uninit(st: SiftStatus, eb: &SiftErrBufUninit) -> SiftErro
     err_from_buf(st, &full)
 }
 
-const HOST_ERR_POOL_DEPTH: usize = 16;
+const HOST_ERR_POOL_DEPTH: usize = 64;
 
 struct HostErrPool {
     depth: Cell<usize>,
@@ -363,7 +363,7 @@ pub fn call_host(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), Si
     lease.finish(st)
 }
 
-#[inline(never)]
+#[inline]
 fn acquire_err_buf() -> *mut SiftErrBuf {
     #[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
     return HOST_ERR_POOL.acquire();
@@ -373,7 +373,7 @@ fn acquire_err_buf() -> *mut SiftErrBuf {
 
 /// # Safety
 /// `eb` must be the pointer returned by the matching [`acquire_err_buf`] call.
-#[inline(never)]
+#[inline]
 unsafe fn release_err_buf(eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), SiftError> {
     #[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
     return unsafe { HOST_ERR_POOL.release(eb, st) };
@@ -382,12 +382,48 @@ unsafe fn release_err_buf(eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), Sif
 }
 
 #[cfg(feature = "host-pg")]
-pub(crate) fn with_err_buf<R>(f: impl FnOnce(&mut SiftErrBuf) -> R) -> R {
-    let lease = ErrBufLease::acquire();
-    // SAFETY: `ErrBufLease::acquire` returns a valid, exclusively leased `SiftErrBuf`.
-    let out = f(unsafe { &mut *lease.0 });
+#[cold]
+#[inline(never)]
+unsafe fn pg_call_raise_cold(
+    frame: *mut core::ffi::c_void,
+    st: SiftStatus,
+    lease: ErrBufLease,
+) -> ! {
+    // SAFETY: `lease.0` is valid and exclusively leased; copy out, clear, and release
+    // the pool slot before `sift_pg_raise_status` longjmps out of Rust.
+    let raised = unsafe {
+        let eb = &mut *lease.0;
+        let copy = *eb;
+        eb.clear_header();
+        copy
+    };
     let _ = lease.finish(SiftStatus::Ok);
-    out
+    // SAFETY: caller popped frame and dropped all Rust locals; `sift_pg_raise_status` diverges.
+    unsafe { crate::pg::externs::sift_pg_raise_status(frame, st, &raised) }
+}
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) unsafe fn pg_call_with_err_buf(
+    frame: *mut crate::pg::frame::CSiftFfiFrame,
+    rel: *mut sift_abi::HostRel,
+    data: *mut core::ffi::c_void,
+    call: unsafe fn(*mut core::ffi::c_void, &mut SiftErrBuf) -> SiftStatus,
+) {
+    let lease = ErrBufLease::acquire();
+    // SAFETY: pushes and pops the stack `SiftFfiFrame` around `call` with an exclusively leased `SiftErrBuf`.
+    let st = unsafe {
+        crate::pg::frame::sift_ffi_frame_push(frame, rel);
+        let st = call(data, &mut *lease.0);
+        crate::pg::frame::sift_ffi_frame_pop(frame);
+        st
+    };
+    if st == SiftStatus::Ok {
+        let _ = lease.finish(SiftStatus::Ok);
+        return;
+    }
+    // SAFETY: `call` has returned and frame is popped; raises PG error after releasing lease.
+    unsafe { pg_call_raise_cold(frame.cast::<core::ffi::c_void>(), st, lease) }
 }
 
 #[cold]
@@ -427,6 +463,26 @@ impl HostErrPool {
     /// `eb` must be the pointer returned by the matching [`Self::acquire`] call.
     #[inline]
     unsafe fn release(&self, eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), SiftError> {
+        let depth = self.depth.get();
+        if depth > 0 {
+            let prev = depth - 1;
+            // SAFETY: `prev < HOST_ERR_POOL_DEPTH` because `acquire` caps `depth` at `HOST_ERR_POOL_DEPTH`.
+            if core::ptr::eq(eb, unsafe { self.bufs.get_unchecked(prev) }.get()) {
+                self.depth.set(prev);
+                if st.is_ok() {
+                    return Ok(());
+                }
+                // SAFETY: `eb` is the leased pool slot for this depth.
+                return Err(host_try_err_and_clear(st, unsafe { &mut *eb }));
+            }
+        }
+        // SAFETY: fallback handles out-of-order release or heap-allocated overflow buffer.
+        unsafe { self.release_slow(eb, st) }
+    }
+
+    #[cold]
+    #[inline(never)]
+    unsafe fn release_slow(&self, eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), SiftError> {
         let base = self.bufs.as_ptr() as usize;
         let size = core::mem::size_of_val(&self.bufs);
         let addr = eb as usize;
