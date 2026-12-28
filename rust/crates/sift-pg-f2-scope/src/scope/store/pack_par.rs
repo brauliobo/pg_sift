@@ -62,6 +62,73 @@ impl PackedSub {
         }
     }
 }
+pub(crate) struct PackQueue {
+    next: AtomicU32,
+    stop: AtomicBool,
+    check_irq: AtomicBool,
+}
+impl PackQueue {
+    pub(crate) fn new() -> Self {
+        Self {
+            next: AtomicU32::new(0),
+            stop: AtomicBool::new(false),
+            check_irq: AtomicBool::new(true),
+        }
+    }
+    #[inline]
+    pub(crate) fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+    #[inline]
+    pub(crate) fn next(&self, n: u32, thread: i32) -> Option<u32> {
+        if self.stop.load(Ordering::Relaxed) {
+            return None;
+        }
+        if thread == 0
+            && self.check_irq.load(Ordering::Relaxed)
+            && unsafe { sift_host_interrupt_pending() }
+        {
+            self.stop.store(true, Ordering::Relaxed);
+            return None;
+        }
+        let i = self.next.fetch_add(1, Ordering::Relaxed);
+        (i < n).then_some(i)
+    }
+    /// Runs a parallel pack queue until all `total` items are completed.
+    /// Non-fatal PostgreSQL interrupts (e.g. sinval catchup from concurrent DDL)
+    /// set `InterruptPending` without failing `check_interrupts()`; resuming from
+    /// `next` guarantees no sub-chunk is emitted unpacked with zeroed CRC/metadata.
+    pub(crate) unsafe fn run(
+        &self,
+        total: u32,
+        nthreads: i32,
+        loop_cb: unsafe extern "C" fn(i32, *mut c_void),
+        stop_cb: unsafe extern "C" fn(*mut c_void),
+        arg: *mut c_void,
+    ) -> Result<(), SiftError> {
+        self.next.store(0, Ordering::Relaxed);
+        self.check_irq.store(true, Ordering::Relaxed);
+        loop {
+            self.stop.store(false, Ordering::Relaxed);
+            if nthreads <= 1 {
+                unsafe { loop_cb(0, arg) };
+            } else {
+                unsafe {
+                    host_result!(sift_f2b_hook_par_pool_run(nthreads, loop_cb, stop_cb, arg))?;
+                }
+            }
+            crate::pg::check_interrupts()?;
+            if self.next.load(Ordering::Relaxed) >= total {
+                return Ok(());
+            }
+            // If interrupts are held off, InterruptPending remains set after
+            // check_interrupts(); disable early-stop so remaining items finish.
+            if unsafe { sift_host_interrupt_pending() } {
+                self.check_irq.store(false, Ordering::Relaxed);
+            }
+        }
+    }
+}
 pub(crate) struct PackWindow {
     pub(crate) raw: *const u8,
     pub(crate) start: u64,
@@ -79,20 +146,7 @@ pub(crate) struct PackWindow {
     pub(crate) planes: *mut u8,
     pub(crate) level: i32,
     pub(crate) subs: *mut PackedSub,
-    pub(crate) next: AtomicU32,
-    pub(crate) stop: AtomicBool,
-}
-#[inline]
-pub(crate) fn queue_next(next: &AtomicU32, stop: &AtomicBool, n: u32, thread: i32) -> Option<u32> {
-    if stop.load(Ordering::Relaxed) {
-        return None;
-    }
-    if thread == 0 && unsafe { sift_host_interrupt_pending() } {
-        stop.store(true, Ordering::Relaxed);
-        return None;
-    }
-    let i = next.fetch_add(1, Ordering::Relaxed);
-    (i < n).then_some(i)
+    pub(crate) queue: PackQueue,
 }
 fn pack_one(w: &PackWindow, thread: i32, i: u32) {
     unsafe {
@@ -180,11 +234,11 @@ fn pack_one(w: &PackWindow, thread: i32, i: u32) {
 }
 unsafe extern "C" fn pack_stop_cb(arg: *mut c_void) {
     let w = unsafe { &*(arg.cast::<PackWindow>()) };
-    w.stop.store(true, Ordering::Relaxed);
+    w.queue.stop();
 }
 unsafe extern "C" fn pack_loop_cb(thread: i32, arg: *mut c_void) {
     let w = unsafe { &*(arg.cast::<PackWindow>()) };
-    while let Some(i) = queue_next(&w.next, &w.stop, w.nsub, thread) {
+    while let Some(i) = w.queue.next(w.nsub, thread) {
         pack_one(w, thread, i);
     }
 }
@@ -193,20 +247,15 @@ pub(crate) fn pack_slots(count: u32, cap: usize, planes: bool) -> u32 {
     let slot = cap + size_of::<PackedSub>() + SIFT_SCOPE_CHUNK_BYTES * if planes { 2 } else { 1 };
     (count as usize).min((budget / slot).max(1)) as u32
 }
-pub(crate) fn run_pack_window(w: &mut PackWindow, nthreads: i32) -> Result<(), SiftError> {
+pub(crate) fn run_pack_window(w: &PackWindow, nthreads: i32) -> Result<(), SiftError> {
     unsafe {
-        w.next.store(0, Ordering::Relaxed);
-        w.stop.store(false, Ordering::Relaxed);
-        if nthreads <= 1 {
-            pack_loop_cb(0, core::ptr::from_mut(w).cast());
-            return Ok(());
-        }
-        host_result!(sift_f2b_hook_par_pool_run(
+        w.queue.run(
+            w.nsub,
             nthreads,
             pack_loop_cb,
             pack_stop_cb,
-            core::ptr::from_mut(w).cast()
-        ))
+            core::ptr::from_ref(w).cast_mut().cast(),
+        )
     }
 }
 pub(crate) struct EmitSubArgs {
@@ -382,7 +431,7 @@ pub(crate) fn pack_subs_core(
                 full_raw.extend_from_slice(&raw[..len as usize]);
             }
             let wnsub = wsubs.min(nsub - first);
-            let mut w = PackWindow {
+            let w = PackWindow {
                 raw: raw.as_ptr(),
                 start: start + off,
                 len,
@@ -399,11 +448,9 @@ pub(crate) fn pack_subs_core(
                 planes: crate::nullable_mut(&mut planes),
                 level,
                 subs: subs.as_mut_ptr(),
-                next: AtomicU32::new(0),
-                stop: AtomicBool::new(false),
+                queue: PackQueue::new(),
             };
-            run_pack_window(&mut w, nthreads.min(wnsub as i32))?;
-            crate::pg::check_interrupts()?;
+            run_pack_window(&w, nthreads.min(wnsub as i32))?;
             for (i, sub) in subs.iter().enumerate().take(wnsub as usize) {
                 let payload = sub.payload(i, &slots, cap, &raw);
                 let take = payload.len() as u32;

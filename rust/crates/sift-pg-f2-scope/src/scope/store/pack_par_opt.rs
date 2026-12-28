@@ -1,6 +1,6 @@
 use super::pack_par::{
-    EmitSubArgs, PackWindow, PackedSub, SIFT_CC_ALG_ZSTD, emit_sub, pack_slots, par_raw_read,
-    run_pack_window, sift_f2b_hook_pack_threads,
+    EmitSubArgs, PackQueue, PackWindow, PackedSub, SIFT_CC_ALG_ZSTD, emit_sub, pack_slots,
+    par_raw_read, run_pack_window, sift_f2b_hook_pack_threads,
 };
 use super::{
     CScopePlaneSpan, CSiftScopeSection, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, SIFT_SCOPE_EXTENT_BIT,
@@ -22,7 +22,6 @@ use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopePackedRange, CScopeSubChunk, CScopeSubIndexPatch,
 };
 use core::mem::size_of;
-use core::sync::atomic::{AtomicBool, AtomicU32};
 use core::{ptr, slice};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
@@ -228,7 +227,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
             par_raw_read(raw_obj, start + off, &mut raw[..len as usize])?;
             let wnsub = wsubs.min(nsub - first);
             let planes_ptr = crate::nullable_mut(&mut planes);
-            let mut w = PackWindow {
+            let w = PackWindow {
                 raw: raw.as_ptr(),
                 start: start + off,
                 len,
@@ -249,11 +248,9 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
                 planes: planes_ptr,
                 level,
                 subs: subs.as_mut_ptr(),
-                next: AtomicU32::new(0),
-                stop: AtomicBool::new(false),
+                queue: PackQueue::new(),
             };
-            run_pack_window(&mut w, nthreads.min(wnsub as i32))?;
-            crate::pg::check_interrupts()?;
+            run_pack_window(&w, nthreads.min(wnsub as i32))?;
             for (i, sub) in subs.iter().enumerate().take(wnsub as usize) {
                 let gi = (first as usize) + i;
                 if sub.reused {

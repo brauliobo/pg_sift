@@ -1,7 +1,7 @@
 use super::impact_members::CScopeKeyRangeChunk;
 use super::pack_par::{
-    SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_WINDOW_MAX, par_raw_read, queue_next,
-    sift_f2b_hook_pack_budget, sift_f2b_hook_pack_threads, sift_f2b_hook_par_pool_run,
+    PackQueue, SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_WINDOW_MAX, par_raw_read,
+    sift_f2b_hook_pack_budget, sift_f2b_hook_pack_threads,
 };
 use super::{CScopePlaneSpan, CSiftScopeSection, SEC_SCOPE_COW_CHUNK};
 use crate::c::{sift_host_colz_bound, sift_host_zstd_compress};
@@ -18,7 +18,6 @@ use crate::scope::store::chunk::tree_types::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
@@ -26,7 +25,6 @@ use sift_f2_scope_store::chunk_wire::{
 };
 use sift_f2_wire::page::crc32c;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 struct SmallPackJob {
     start: u64,
     rlen: u32,
@@ -47,20 +45,15 @@ struct SmallPackWindow {
     spans: *const CScopePlaneSpan,
     nspans: u32,
     level: i32,
-    next: AtomicU32,
-    stop: AtomicBool,
+    queue: PackQueue,
 }
 unsafe extern "C" fn small_pack_stop_cb(arg: *mut c_void) {
-    unsafe {
-        (*(arg.cast::<SmallPackWindow>()))
-            .stop
-            .store(true, Ordering::Relaxed)
-    };
+    unsafe { (*(arg.cast::<SmallPackWindow>())).queue.stop() };
 }
 unsafe extern "C" fn small_pack_loop_cb(thread: i32, arg: *mut c_void) {
     unsafe {
         let w = &*(arg.cast::<SmallPackWindow>());
-        while let Some(i) = queue_next(&w.next, &w.stop, w.njobs, thread) {
+        while let Some(i) = w.queue.next(w.njobs, thread) {
             let jb = &mut *w.jobs.add(i as usize);
             let zsrc = if !jb.l1_buf.is_null() {
                 jb.l1_buf.cast_const()
@@ -271,27 +264,22 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
             }
             if !jobs.is_empty() {
                 let nthreads = sift_f2b_hook_pack_threads(jobs.len() as u32);
-                let mut w = SmallPackWindow {
+                let w = SmallPackWindow {
                     jobs: jobs.as_mut_ptr(),
                     njobs: jobs.len() as u32,
                     cap,
                     spans: spans_ptr,
                     nspans,
                     level,
-                    next: AtomicU32::new(0),
-                    stop: AtomicBool::new(false),
+                    queue: PackQueue::new(),
                 };
-                if nthreads <= 1 {
-                    small_pack_loop_cb(0, (&raw mut w).cast());
-                } else {
-                    host_result!(sift_f2b_hook_par_pool_run(
-                        nthreads,
-                        small_pack_loop_cb,
-                        small_pack_stop_cb,
-                        (&raw mut w).cast()
-                    ))?;
-                }
-                crate::pg::check_interrupts()?;
+                w.queue.run(
+                    w.njobs,
+                    nthreads,
+                    small_pack_loop_cb,
+                    small_pack_stop_cb,
+                    (&raw const w).cast_mut().cast(),
+                )?;
             }
             for c in c0..c1 {
                 let (mut chunk_off, _, _, _) = super::scope_write_meta(out);
