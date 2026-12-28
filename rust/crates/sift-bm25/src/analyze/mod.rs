@@ -11,8 +11,6 @@ pub mod tables;
 pub use config::{AnalyzerConfig, Stemmer, parse_and_validate_fields_max};
 use sift_abi::varint::put_varint;
 
-use std::collections::HashMap;
-
 use sift_host::SiftError;
 
 use crate::varint::{FNV1A_64_INIT, fnv1a_64_update, term_hash64};
@@ -55,6 +53,180 @@ pub struct TermFreq {
     pub tf: u8,
     pub hash: u32,
     pub pos: Vec<u8>,
+}
+
+/// Compact span into `DocBagScratch::term_bytes` and `DocBagScratch::pos_bytes`.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct AnalyzedTermSpan {
+    pub term_off: u32,
+    pub pos_off: u32,
+    pub pos_len: u32,
+    pub hash: u32,
+    pub term_len: u16,
+    pub tf: u8,
+}
+
+#[derive(Copy, Clone, Debug)]
+struct DocBagEntry {
+    hash64: u64,
+    term_off: u32,
+    term_len: u16,
+    tf: u32,
+    first_pos: u32,
+    pos_count: u32,
+    pos_head: u32,
+    pos_tail: u32,
+}
+
+/// Reusable scratch buffers for `Analyzer::analyze_doc_into_scratch`, avoiding per-document
+/// `HashMap` and per-term heap allocations.
+#[derive(Clone, Debug, Default)]
+pub struct DocBagScratch {
+    pub term_bytes: Vec<u8>,
+    pub pos_bytes: Vec<u8>,
+    entries: Vec<DocBagEntry>,
+    table: Vec<u32>,
+    extra_pos: Vec<(u32, u32)>,
+    token_scratch: Vec<u8>,
+    pub out: Vec<AnalyzedTermSpan>,
+}
+
+impl DocBagScratch {
+    #[inline]
+    pub fn buffer_bytes(&self) -> usize {
+        self.term_bytes.capacity()
+            + self.pos_bytes.capacity()
+            + self.entries.capacity() * core::mem::size_of::<DocBagEntry>()
+            + self.table.capacity() * core::mem::size_of::<u32>()
+            + self.extra_pos.capacity() * core::mem::size_of::<(u32, u32)>()
+            + self.token_scratch.capacity()
+            + self.out.capacity() * core::mem::size_of::<AnalyzedTermSpan>()
+    }
+
+    pub fn shrink_if_over(&mut self, keep_bytes: usize) {
+        fn shrink_vec<T>(v: &mut Vec<T>, keep_bytes: usize) {
+            if v.capacity() * core::mem::size_of::<T>() > keep_bytes {
+                *v = Vec::new();
+            }
+        }
+        shrink_vec(&mut self.term_bytes, keep_bytes);
+        shrink_vec(&mut self.pos_bytes, keep_bytes);
+        shrink_vec(&mut self.entries, keep_bytes);
+        shrink_vec(&mut self.table, keep_bytes);
+        shrink_vec(&mut self.extra_pos, keep_bytes);
+        shrink_vec(&mut self.token_scratch, keep_bytes);
+        shrink_vec(&mut self.out, keep_bytes);
+    }
+
+    fn reset_for_doc(&mut self) {
+        self.term_bytes.clear();
+        self.pos_bytes.clear();
+        self.entries.clear();
+        self.extra_pos.clear();
+        self.out.clear();
+        if self.table.is_empty() {
+            self.table.resize(64, 0);
+        } else {
+            if self.table.len() > 256 {
+                self.table.truncate(256);
+            }
+            self.table.fill(0);
+        }
+    }
+
+    fn grow_table(&mut self) {
+        let new_len = (self.table.len() * 2).max(64);
+        self.table.clear();
+        self.table.resize(new_len, 0);
+        let mask = new_len - 1;
+        for (i, e) in self.entries.iter().enumerate() {
+            let mut slot = (e.hash64 as usize) & mask;
+            while self.table[slot] != 0 {
+                slot = (slot + 1) & mask;
+            }
+            self.table[slot] = (i as u32) + 1;
+        }
+    }
+
+    fn add_bag(
+        &mut self,
+        term: &[u8],
+        tf: u32,
+        pos: Option<u32>,
+        max_terms: usize,
+    ) -> Result<(), SiftError> {
+        let h64 = term_hash64(term);
+        let mask = self.table.len() - 1;
+        let mut slot = (h64 as usize) & mask;
+        loop {
+            let raw = self.table[slot];
+            if raw == 0 {
+                break;
+            }
+            let idx = (raw - 1) as usize;
+            let e = &self.entries[idx];
+            if e.hash64 == h64 && usize::from(e.term_len) == term.len() {
+                let start = e.term_off as usize;
+                if &self.term_bytes[start..start + term.len()] == term {
+                    let e = &mut self.entries[idx];
+                    e.tf = e.tf.saturating_add(tf);
+                    if let Some(p) = pos {
+                        if e.pos_count == 0 {
+                            e.first_pos = p;
+                            e.pos_count = 1;
+                        } else {
+                            let node_idx = self.extra_pos.len() as u32;
+                            self.extra_pos.push((p, u32::MAX));
+                            if e.pos_tail == u32::MAX {
+                                e.pos_head = node_idx;
+                                e.pos_tail = node_idx;
+                            } else {
+                                self.extra_pos[e.pos_tail as usize].1 = node_idx;
+                                e.pos_tail = node_idx;
+                            }
+                            e.pos_count += 1;
+                        }
+                    }
+                    return Ok(());
+                }
+            }
+            slot = (slot + 1) & mask;
+        }
+        if self.entries.len() >= max_terms {
+            return Err(SiftError::limit(
+                format!("sift: document has more than {max_terms} distinct terms"),
+                "Index smaller documents.",
+            ));
+        }
+        if self.term_bytes.len() > (u32::MAX as usize).saturating_sub(term.len()) {
+            return Err(SiftError::limit(
+                "sift: distinct term bytes of document exceed 4 GB",
+                "Index smaller documents.",
+            ));
+        }
+        let idx = self.entries.len();
+        let term_off = self.term_bytes.len() as u32;
+        self.term_bytes.extend_from_slice(term);
+        let (first_pos, pos_count) = match pos {
+            Some(p) => (p, 1),
+            None => (0, 0),
+        };
+        self.entries.push(DocBagEntry {
+            hash64: h64,
+            term_off,
+            term_len: term.len() as u16,
+            tf,
+            first_pos,
+            pos_count,
+            pos_head: u32::MAX,
+            pos_tail: u32::MAX,
+        });
+        self.table[slot] = (idx as u32) + 1;
+        if self.entries.len() * 2 > self.table.len() {
+            self.grow_table();
+        }
+        Ok(())
+    }
 }
 
 /// Returns true if `term` starts with a synthetic control byte (`< b' '`).
@@ -581,8 +753,10 @@ impl Analyzer {
         .unwrap_or_else(|_| (Vec::new(), 0))
     }
 
-    /// Configurable document bag analysis supporting external TS stemmer and runtime limits.
-    pub fn analyze_doc_with_opts<F>(
+    /// Configurable document bag analysis into a reusable `DocBagScratch`, avoiding per-document
+    /// `HashMap` and per-term heap allocations. Returns the saturated document length `dl`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn analyze_doc_into_scratch<F>(
         &self,
         text: &[u8],
         mut ts_stem: Option<&mut F>,
@@ -590,22 +764,19 @@ impl Analyzer {
         max_term_bytes: usize,
         max_tf: u32,
         max_dl: u64,
-    ) -> Result<(Vec<TermFreq>, u16), SiftError>
+        scratch: &mut DocBagScratch,
+    ) -> Result<u16, SiftError>
     where
         F: FnMut(&mut [u8], usize) -> i32,
     {
-        struct BagEntry {
-            hash64: u64,
-            term: Vec<u8>,
-            tf: u32,
-            positions: Vec<u32>,
+        scratch.reset_for_doc();
+        let mut token_scratch = core::mem::take(&mut scratch.token_scratch);
+        if token_scratch.capacity() < 64 {
+            token_scratch.reserve(64 - token_scratch.capacity());
         }
 
         let nfields = self.cfg.fields.len();
         let explicit_pos = ts_stem.is_some() || nfields > 0;
-        let mut map: HashMap<Vec<u8>, usize> = HashMap::new();
-        let mut bag: Vec<BagEntry> = Vec::new();
-        let mut term_bytes_total = 0usize;
         let mut off = 0usize;
         let mut ntok = 0u64;
         let mut gaps = 0u64;
@@ -615,158 +786,171 @@ impl Analyzer {
         } else {
             None
         };
-        let mut scratch = Vec::with_capacity(64);
 
-        fn add_bag(
-            map: &mut HashMap<Vec<u8>, usize>,
-            bag: &mut Vec<BagEntry>,
-            term_bytes_total: &mut usize,
-            term: &[u8],
-            tf: u32,
-            pos: Option<u32>,
-            max_terms: usize,
-        ) -> Result<(), SiftError> {
-            if let Some(&idx) = map.get(term) {
-                bag[idx].tf = bag[idx].tf.saturating_add(tf);
-                if let Some(p) = pos {
-                    bag[idx].positions.push(p);
-                }
-                return Ok(());
-            }
-            if bag.len() >= max_terms {
-                return Err(SiftError::limit(
-                    format!("sift: document has more than {max_terms} distinct terms"),
-                    "Index smaller documents.",
-                ));
-            }
-            if *term_bytes_total > (u32::MAX as usize).saturating_sub(term.len()) {
-                return Err(SiftError::limit(
-                    "sift: distinct term bytes of document exceed 4 GB",
-                    "Index smaller documents.",
-                ));
-            }
-            let idx = bag.len();
-            let owned = term.to_vec();
-            let h64 = term_hash64(&owned);
-            let mut positions = Vec::new();
-            if let Some(p) = pos {
-                positions.push(p);
-            }
-            *term_bytes_total += owned.len();
-            map.insert(owned.clone(), idx);
-            bag.push(BagEntry {
-                hash64: h64,
-                term: owned,
-                tf,
-                positions,
-            });
-            Ok(())
-        }
-
-        loop {
-            let mut gap = 0u32;
-            let Some(start) = self.scan_token_with_ts(
-                text,
-                &mut off,
-                &mut scratch,
-                &mut gap,
-                ts_stem.as_deref_mut(),
-            ) else {
-                break;
-            };
-            if let Some(sp) = sep_pos
-                && sp < start
-            {
-                gap = gap.wrapping_add(SIFT_FIELD_GAP);
-                while let Some(sp2) = sep_pos {
-                    if sp2 >= start || section >= nfields {
-                        break;
+        let res = (|| -> Result<u16, SiftError> {
+            loop {
+                let mut gap = 0u32;
+                let Some(start) = self.scan_token_with_ts(
+                    text,
+                    &mut off,
+                    &mut token_scratch,
+                    &mut gap,
+                    ts_stem.as_deref_mut(),
+                ) else {
+                    break;
+                };
+                if let Some(sp) = sep_pos
+                    && sp < start
+                {
+                    gap = gap.wrapping_add(SIFT_FIELD_GAP);
+                    while let Some(sp2) = sep_pos {
+                        if sp2 >= start || section >= nfields {
+                            break;
+                        }
+                        section += 1;
+                        sep_pos = text[sp2 + 1..]
+                            .iter()
+                            .position(|&b| b == SIFT_FIELD_SEP)
+                            .map(|d| sp2 + 1 + d);
                     }
-                    section += 1;
-                    sep_pos = text[sp2 + 1..]
-                        .iter()
-                        .position(|&b| b == SIFT_FIELD_SEP)
-                        .map(|d| sp2 + 1 + d);
+                    if section >= nfields {
+                        sep_pos = None;
+                    }
                 }
-                if section >= nfields {
-                    sep_pos = None;
+                let pos = if explicit_pos {
+                    gaps += u64::from(gap);
+                    (ntok + gaps) as u32
+                } else {
+                    ntok as u32
+                };
+                let pos_opt = self.positions.then_some(pos);
+                scratch.add_bag(&token_scratch, 1, pos_opt, max_terms)?;
+                ntok += 1;
+                if section < nfields {
+                    let fterm = term_encode_field_lim(
+                        (section + 1) as u8,
+                        &token_scratch,
+                        self.utf8,
+                        max_term_bytes,
+                    );
+                    scratch.add_bag(&fterm, 1, pos_opt, max_terms)?;
                 }
             }
-            let pos = if explicit_pos {
-                gaps += u64::from(gap);
-                (ntok + gaps) as u32
-            } else {
-                ntok as u32
-            };
-            let pos_opt = self.positions.then_some(pos);
-            add_bag(
-                &mut map,
-                &mut bag,
-                &mut term_bytes_total,
-                &scratch,
-                1,
-                pos_opt,
-                max_terms,
-            )?;
-            ntok += 1;
-            if section < nfields {
-                let fterm =
-                    term_encode_field_lim((section + 1) as u8, &scratch, self.utf8, max_term_bytes);
-                add_bag(
-                    &mut map,
-                    &mut bag,
-                    &mut term_bytes_total,
-                    &fterm,
-                    1,
-                    pos_opt,
-                    max_terms,
-                )?;
-            }
-        }
 
-        if self.cfg.prefix_len > 0 {
-            let nwords = bag.len();
-            let mut prefixes: Vec<(Vec<u8>, u32)> = Vec::new();
-            for entry in &bag[..nwords] {
-                self.for_each_prefix(&entry.term, |pfx| {
-                    prefixes.push((pfx.to_vec(), entry.tf));
+            if self.cfg.prefix_len > 0 {
+                let nwords = scratch.entries.len();
+                let mut prefixes: Vec<(Vec<u8>, u32)> = Vec::new();
+                for entry in &scratch.entries[..nwords] {
+                    let s = entry.term_off as usize;
+                    let term = &scratch.term_bytes[s..s + usize::from(entry.term_len)];
+                    self.for_each_prefix(term, |pfx| {
+                        prefixes.push((pfx.to_vec(), entry.tf));
+                    });
+                }
+                for (pfx, tf) in prefixes {
+                    scratch.add_bag(&pfx, tf, None, max_terms)?;
+                }
+            }
+
+            scratch.out.reserve(scratch.entries.len());
+            for e in &scratch.entries {
+                let (pos_off, pos_len) = if e.pos_count == 0 {
+                    (0, 0)
+                } else {
+                    let start = scratch.pos_bytes.len();
+                    encode_pos_entry_into(e, &scratch.extra_pos, &mut scratch.pos_bytes);
+                    (start as u32, (scratch.pos_bytes.len() - start) as u32)
+                };
+                scratch.out.push(AnalyzedTermSpan {
+                    term_off: e.term_off,
+                    pos_off,
+                    pos_len,
+                    hash: (e.hash64 >> 32) as u32,
+                    term_len: e.term_len,
+                    tf: e.tf.min(max_tf) as u8,
                 });
             }
-            for (pfx, tf) in prefixes {
-                add_bag(
-                    &mut map,
-                    &mut bag,
-                    &mut term_bytes_total,
-                    &pfx,
-                    tf,
-                    None,
-                    max_terms,
-                )?;
-            }
-        }
 
-        let mut terms: Vec<TermFreq> = bag
-            .into_iter()
-            .map(|e| {
-                let pos = if e.positions.is_empty() {
+            let tb = &scratch.term_bytes;
+            scratch.out.sort_unstable_by(|a, b| {
+                a.hash.cmp(&b.hash).then_with(|| {
+                    let sa =
+                        &tb[a.term_off as usize..a.term_off as usize + usize::from(a.term_len)];
+                    let sb =
+                        &tb[b.term_off as usize..b.term_off as usize + usize::from(b.term_len)];
+                    sa.cmp(sb)
+                })
+            });
+            Ok(ntok.min(max_dl) as u16)
+        })();
+
+        scratch.token_scratch = token_scratch;
+        res
+    }
+
+    /// Configurable document bag analysis supporting external TS stemmer and runtime limits.
+    pub fn analyze_doc_with_opts<F>(
+        &self,
+        text: &[u8],
+        ts_stem: Option<&mut F>,
+        max_terms: usize,
+        max_term_bytes: usize,
+        max_tf: u32,
+        max_dl: u64,
+    ) -> Result<(Vec<TermFreq>, u16), SiftError>
+    where
+        F: FnMut(&mut [u8], usize) -> i32,
+    {
+        let mut scratch = DocBagScratch::default();
+        let dl = self.analyze_doc_into_scratch(
+            text,
+            ts_stem,
+            max_terms,
+            max_term_bytes,
+            max_tf,
+            max_dl,
+            &mut scratch,
+        )?;
+        let terms = scratch
+            .out
+            .iter()
+            .map(|s| {
+                let ts = s.term_off as usize;
+                let term = scratch.term_bytes[ts..ts + usize::from(s.term_len)].to_vec();
+                let pos = if s.pos_len == 0 {
                     Vec::new()
                 } else {
-                    encode_pos_record(&e.positions)
+                    let ps = s.pos_off as usize;
+                    scratch.pos_bytes[ps..ps + s.pos_len as usize].to_vec()
                 };
                 TermFreq {
-                    term: e.term,
-                    tf: e.tf.min(max_tf) as u8,
-                    hash: (e.hash64 >> 32) as u32,
+                    term,
+                    tf: s.tf,
+                    hash: s.hash,
                     pos,
                 }
             })
             .collect();
-
-        sift_host::sort::sort_by(&mut terms[..], &mut |a, b| {
-            a.hash.cmp(&b.hash).then_with(|| a.term.cmp(&b.term))
-        });
-        let dl = ntok.min(max_dl) as u16;
         Ok((terms, dl))
+    }
+}
+
+fn encode_pos_entry_into(e: &DocBagEntry, extra_pos: &[(u32, u32)], out: &mut Vec<u8>) {
+    let n = e.pos_count;
+    if n == 0 {
+        return;
+    }
+    put_varint(out, (u64::from(e.first_pos) << 1) | u64::from(n > 1));
+    if n > 1 {
+        put_varint(out, u64::from(n - 2));
+        let mut prev = e.first_pos;
+        let mut cur = e.pos_head;
+        while cur != u32::MAX {
+            let (p, next) = extra_pos[cur as usize];
+            put_varint(out, u64::from(p.saturating_sub(prev).saturating_sub(1)));
+            prev = p;
+            cur = next;
+        }
     }
 }
 

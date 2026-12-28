@@ -45,6 +45,20 @@ pub(crate) fn read_bm25_limits() -> SiftBm25Limits {
     }
 }
 #[inline]
+pub(crate) fn read_doc_analyze_limits() -> SiftBm25Limits {
+    let d = SiftBm25Limits::default();
+    unsafe {
+        SiftBm25Limits {
+            fold_bytes: sift_host_limit_get(c"fold_bytes".as_ptr(), i64::from(d.fold_bytes)) as i32,
+            doc_terms: sift_host_limit_get(c"doc_terms".as_ptr(), i64::from(d.doc_terms)) as i32,
+            doc_length: sift_host_limit_get(c"doc_length".as_ptr(), i64::from(d.doc_length)) as u32,
+            term_tf: sift_host_limit_get(c"term_tf".as_ptr(), i64::from(d.term_tf)) as u32,
+            term_bytes: sift_host_limit_get(c"term_bytes".as_ptr(), i64::from(d.term_bytes)) as i32,
+            ..d
+        }
+    }
+}
+#[inline]
 pub(crate) fn max_term_bytes() -> c_int {
     unsafe { sift_host_limit_get(c"term_bytes".as_ptr(), SIFT_MAX_TERM_BYTES as i64) as i32 }
 }

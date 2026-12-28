@@ -49,72 +49,60 @@ pub unsafe fn sift_rs_analyze_doc(
             let max_dl = u64::from(limits.doc_length.min(u32::from(SIFT_MAX_DL)));
             let max_term_bytes = (limits.term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
             let mut ts_err: Option<SiftError> = None;
-            let (bag, doc_len) = if !an.ts.is_null() {
+            let doc_len = if !an.ts.is_null() {
+                let mut ts_scratch = core::mem::take(&mut an.doc_scratch);
                 let mut cb = |w: &mut [u8], n: usize| an.call_ts_stem(w, n, &mut ts_err);
-                let res = an.inner.analyze_doc_with_opts(
+                let res = an.inner.analyze_doc_into_scratch(
                     src,
                     Some(&mut cb),
                     max_terms,
                     max_term_bytes,
                     max_tf,
                     max_dl,
+                    &mut ts_scratch,
                 );
+                an.doc_scratch = ts_scratch;
                 if let Some(e) = ts_err.take() {
                     return Err(e);
                 }
                 res?
             } else {
                 an.inner
-                    .analyze_doc_with_opts::<fn(&mut [u8], usize) -> i32>(
+                    .analyze_doc_into_scratch::<fn(&mut [u8], usize) -> i32>(
                         src,
                         None,
                         max_terms,
                         max_term_bytes,
                         max_tf,
                         max_dl,
+                        &mut an.doc_scratch,
                     )?
             };
-            let est_bytes = bag
-                .iter()
-                .map(|t| t.term.len() + t.pos.len() + core::mem::size_of::<SiftTermFreq>())
-                .sum::<usize>();
+            let est_bytes = an.doc_scratch.term_bytes.len()
+                + an.doc_scratch.pos_bytes.len()
+                + an.doc_scratch.out.len() * core::mem::size_of::<SiftTermFreq>();
             if an.build_budget > 0 && est_bytes > an.build_budget {
                 sift_pg_base::guard::write_opt(out_nterms, -1);
                 return Ok(());
             }
-            an.buf.clear();
-            an.pbuf.clear();
             an.terms.clear();
-            let mut spans: Vec<(usize, u16, u8, u32, usize, u32)> = Vec::with_capacity(bag.len());
-            for t in bag {
-                let toff = an.buf.len();
-                an.buf.extend_from_slice(&t.term);
-                let (poff, plen) = if t.pos.is_empty() {
-                    (0, 0)
-                } else {
-                    let (po, pl) = (an.pbuf.len(), t.pos.len() as u32);
-                    an.pbuf.extend_from_slice(&t.pos);
-                    (po, pl)
-                };
-                spans.push((toff, t.term.len() as u16, t.tf, t.hash, poff, plen));
-            }
-            let buf_ptr = an.buf.as_ptr().cast::<c_char>();
-            let pbuf_ptr = an.pbuf.as_ptr();
-            an.terms.reserve(spans.len());
-            for (toff, tlen, tf, hash, poff, plen) in spans {
-                let tptr = buf_ptr.add(toff);
-                let pptr = if plen > 0 {
-                    pbuf_ptr.add(poff)
+            let buf_ptr = an.doc_scratch.term_bytes.as_ptr().cast::<c_char>();
+            let pbuf_ptr = an.doc_scratch.pos_bytes.as_ptr();
+            an.terms.reserve(an.doc_scratch.out.len());
+            for s in &an.doc_scratch.out {
+                let tptr = buf_ptr.add(s.term_off as usize);
+                let pptr = if s.pos_len > 0 {
+                    pbuf_ptr.add(s.pos_off as usize)
                 } else {
                     ptr::null()
                 };
                 an.terms.push(SiftTermFreq {
                     term: tptr,
-                    len: tlen,
-                    tf,
-                    hash,
+                    len: s.term_len,
+                    tf: s.tf,
+                    hash: s.hash,
                     pos: pptr,
-                    poslen: plen,
+                    poslen: s.pos_len,
                     r#ref: 0,
                 });
             }

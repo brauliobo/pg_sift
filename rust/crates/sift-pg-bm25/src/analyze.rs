@@ -9,8 +9,8 @@ use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::stem::stem_en_in_place;
 use sift_bm25::analyze::{
-    Analyzer, AnalyzerConfig, SIFT_ANALYZER_VERSION, Stemmer, Token, field_term_index,
-    parse_and_validate_fields_max, term_encode_field_lim,
+    Analyzer, AnalyzerConfig, DocBagScratch, SIFT_ANALYZER_VERSION, Stemmer, Token,
+    field_term_index, parse_and_validate_fields_max, term_encode_field_lim,
 };
 use sift_bm25::varint::{term_hash, term_hash64};
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_PREFIX_SEP};
@@ -40,6 +40,7 @@ pub struct RsAnalyzer {
     pub spare: Vec<SiftTermFreq>,
     pub pbuf: Vec<u8>,
     pub scratch: Vec<u8>,
+    pub doc_scratch: DocBagScratch,
 }
 impl RsAnalyzer {
     pub fn live_buffer_bytes(&self) -> usize {
@@ -51,6 +52,7 @@ impl RsAnalyzer {
             + self.spare.capacity() * core::mem::size_of::<SiftTermFreq>()
             + self.pbuf.capacity()
             + self.scratch.capacity()
+            + self.doc_scratch.buffer_bytes()
     }
     pub fn budget_exceeded(&self, extra: usize) -> bool {
         self.build_budget > 0 && self.live_buffer_bytes().saturating_add(extra) > self.build_budget
@@ -353,6 +355,7 @@ pub unsafe fn sift_rs_analyzer_create(
         spare: Vec::new(),
         pbuf: Vec::new(),
         scratch: Vec::new(),
+        doc_scratch: DocBagScratch::default(),
     }))
 }
 pub unsafe extern "C" fn sift_rs_analyzer_drop(a: *mut c_void) {
@@ -435,6 +438,7 @@ pub unsafe extern "C" fn sift_analyzer_reset(a: *mut RsAnalyzer) {
     if an.pbuf.capacity() > KEEP_BYTES {
         an.pbuf = Vec::new();
     }
+    an.doc_scratch.shrink_if_over(KEEP_BYTES);
 }
 pub unsafe fn sift_rs_field_dl(
     terms: &[SiftTermFreq],

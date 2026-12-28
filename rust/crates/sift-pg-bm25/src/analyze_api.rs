@@ -17,6 +17,7 @@ use crate::host::{
 };
 use crate::query_api::{
     check_bm25, check_r3, copy_c_field, is_utf8, max_term_bytes, read_bm25_limits,
+    read_doc_analyze_limits,
 };
 use crate::{SiftAnalyzerConfig, SiftTermFreq, SiftToken, SiftTokenStream};
 use core::ffi::{c_char, c_int, c_void};
@@ -242,7 +243,7 @@ pub unsafe extern "C" fn sift_analyze_doc(
     out: *mut *mut SiftTermFreq,
     dl: *mut u32,
 ) -> c_int {
-    let lim = read_bm25_limits();
+    let lim = read_doc_analyze_limits();
     let mut nterms: c_int = 0;
     let mut eb = SiftErrBuf::default();
     let st = unsafe {

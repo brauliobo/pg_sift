@@ -2,7 +2,7 @@ use super::wbuf::{
     AppendRecsArgs, BLCKSZ, PagePutPieceArgs, SELF_PROMOTE_MIN_DOCS, SELF_PROMOTE_SEALED,
     SIFT_PAGE_PAYLOAD, SIFT_WBUF_FORMAT_WIDE, STAGE_BYTES, STAGE_HDR, STAGE_SLOTS, STAGES,
     StageFill, StagePageBuf, WbufPageHdr, WbufStageSlot, append_recs, compute_wide_bloom, get_hint,
-    limit_pages, lock_open_tail, page_put_piece, term_sizes, wbuf_append,
+    limit_pages, lock_open_tail, page_put_piece, wbuf_append, with_term_sizes,
 };
 use super::wbuf_open::wbuf_open_add;
 use super::wread::hdr_size;
@@ -130,31 +130,30 @@ fn flush_stage_slot(
 fn flush_slot_by_idx(idx: usize) -> Result<(), SiftError> {
     let slot = STAGES.with(|st| {
         let mut st = st.borrow_mut();
-        let relid = st.slots[idx].relid;
-        if relid == 0 {
-            return None;
+        if st
+            .slots
+            .get(idx)
+            .and_then(Option::as_ref)
+            .is_some_and(|s| s.relid != 0)
+        {
+            st.slots[idx].take()
+        } else {
+            None
         }
-        let mut dummy = WbufStageSlot {
-            relid: 0,
-            locator: CRelFileLocator {
-                spc_oid: 0,
-                db_oid: 0,
-                rel_number: 0,
-            },
-            subid: 0,
-            stmt_docs: 0,
-            page: Box::new(StagePageBuf([0u8; BLCKSZ])),
-        };
-        core::mem::swap(&mut st.slots[idx], &mut dummy);
-        Some(dummy)
     });
     let Some(mut s) = slot else {
         return Ok(());
     };
     let result = flush_relation(&mut s);
-    if result.is_err() {
-        STAGES.with(|st| st.borrow_mut().slots[idx] = s);
+    if result.is_ok() {
+        s.relid = 0;
     }
+    STAGES.with(|st| {
+        let mut st = st.borrow_mut();
+        if idx < st.slots.len() {
+            st.slots[idx] = Some(s);
+        }
+    });
     result
 }
 fn flush_relation(s: &mut WbufStageSlot) -> Result<(), SiftError> {
@@ -179,14 +178,19 @@ pub(crate) fn flush_all_stages() -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) fn staged_any() -> bool {
-    STAGES.with(|st| st.borrow().slots.iter().any(|s| s.relid != 0))
+    STAGES.with(|st| {
+        st.borrow()
+            .slots
+            .iter()
+            .any(|s| s.as_ref().is_some_and(|slot| slot.relid != 0))
+    })
 }
 pub(crate) fn free_stages() {
     STAGES.with(|st| st.borrow_mut().slots.clear());
 }
 pub(crate) fn stage_subxact(is_abort: bool, is_commit: bool, mine: u32, parent: u32) {
     STAGES.with(|st| {
-        for s in &mut st.borrow_mut().slots {
+        for s in st.borrow_mut().slots.iter_mut().flatten() {
             if s.relid != 0 && s.subid == mine {
                 if is_abort {
                     s.relid = 0;
@@ -229,21 +233,29 @@ fn stage_append(
     let mut slot = {
         let found = STAGES.with(|st| {
             let mut st = st.borrow_mut();
-            if let Some(pos) = st.slots.iter().position(|s| s.relid == relid) {
+            if let Some(pos) = st
+                .slots
+                .iter()
+                .position(|s| s.as_ref().is_some_and(|slot| slot.relid == relid))
+            {
                 return Some((pos, false));
             }
-            if let Some(pos) = st.slots.iter().position(|s| s.relid == 0) {
+            if let Some(pos) = st
+                .slots
+                .iter()
+                .position(|s| s.as_ref().is_none_or(|slot| slot.relid == 0))
+            {
                 return Some((pos, true));
             }
             if st.slots.len() < STAGE_SLOTS {
                 let pos = st.slots.len();
-                st.slots.push(WbufStageSlot {
+                st.slots.push(Some(WbufStageSlot {
                     relid: 0,
                     locator: loc,
                     subid,
                     stmt_docs: 0,
                     page: Box::new(StagePageBuf([0u8; BLCKSZ])),
-                });
+                }));
                 return Some((pos, true));
             }
             None
@@ -257,7 +269,9 @@ fn stage_append(
                 for i in 0..n {
                     let b = STAGES.with(|st| {
                         let mut st = st.borrow_mut();
-                        stage_info(&mut st.slots[i].page)
+                        st.slots[i]
+                            .as_mut()
+                            .and_then(|slot| stage_info(&mut slot.page).ok())
                             .map(|(u, _)| u.saturating_sub(STAGE_HDR))
                             .unwrap_or(0)
                     });
@@ -272,15 +286,13 @@ fn stage_append(
         };
         let mut s = STAGES.with(|st| {
             let mut st = st.borrow_mut();
-            let mut tmp = WbufStageSlot {
+            st.slots[idx].take().unwrap_or_else(|| WbufStageSlot {
                 relid: 0,
                 locator: loc,
                 subid,
                 stmt_docs: 0,
                 page: Box::new(StagePageBuf([0u8; BLCKSZ])),
-            };
-            core::mem::swap(&mut st.slots[idx], &mut tmp);
-            tmp
+            })
         });
         if is_new {
             s.relid = relid;
@@ -301,14 +313,13 @@ fn stage_append(
         s.stmt_docs = stmt_docs;
         (idx, s)
     };
-    let sizes = term_sizes(terms);
-    let store_pos = use_pos && wbuf_terms_pos_inlineable(&sizes, fdl.len(), STAGE_BYTES);
     let mut placed = false;
-    let res = (|| -> Result<(), SiftError> {
+    let res = with_term_sizes(terms, |sizes| -> Result<(), SiftError> {
+        let store_pos = use_pos && wbuf_terms_pos_inlineable(sizes, fdl.len(), STAGE_BYTES);
         for _attempt in 0..2 {
             let (used, pdata) = stage_info(&mut slot.1.page)?;
             let room = STAGE_BYTES.saturating_sub(used.saturating_sub(STAGE_HDR));
-            let fit = wbuf_fit_piece(room, &sizes, fdl.len(), store_pos);
+            let fit = wbuf_fit_piece(room, sizes, fdl.len(), store_pos);
             if fit.count == terms.len() as i32 {
                 unsafe {
                     page_put_piece(PagePutPieceArgs {
@@ -338,11 +349,11 @@ fn stage_append(
             }
         }
         Ok(())
-    })();
+    });
     STAGES.with(|st| {
         let mut st = st.borrow_mut();
         if slot.0 < st.slots.len() {
-            core::mem::swap(&mut st.slots[slot.0], &mut slot.1);
+            st.slots[slot.0] = Some(slot.1);
         }
     });
     res?;
