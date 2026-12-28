@@ -1011,7 +1011,7 @@ SELECT p.* FROM unnest(ARRAY['f_td3_f2', 'f_td3_f1']) tbl,
 
 -- Neon td_order r2: all-NULL-key post-td dim under HashJoin(outer: o) + dim_cache hit and MergeJoin(outer: o)
 CREATE TABLE o_td_null_hj (id int);
-INSERT INTO o_td_null_hj SELECT 1 + (g % 5000) FROM generate_series(1, 20000) g;
+INSERT INTO o_td_null_hj SELECT 1 + (g % 5000) FROM generate_series(1, 50000) g;
 ANALYZE o_td_null_hj;
 UPDATE o_td_null_hj SET id = NULL;
 CREATE INDEX o_td_null_hj_col ON o_td_null_hj USING sift_col (id);
@@ -1051,12 +1051,12 @@ SELECT p.* FROM unnest(ARRAY['f_td2_f2', 'f_td2_f1']) tbl, unnest(ARRAY['hj_oute
     CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value) WHERE e.tier <= 5
       AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) t(tag) LEFT JOIN LATERAL (SELECT lm.mapped FROM lm_td lm WHERE lm.kind = e.kind AND lm.cat = t.tag LIMIT 1) rm ON true WHERE COALESCE(rm.mapped, t.tag) = 'cat_a')
     GROUP BY d.key $q$, tbl), 'ERR:22023', tbl LIKE '%_f1') p;
-            case_name            | f2_plan_ok |  got  | parity_ok 
----------------------------------+------------+-------+-----------
- f_td2_f2_hj_outer_run1          | f          | OK:[] | f
- f_td2_f1_hj_outer_run1          | t          | OK:[] | f
- f_td2_f2_hj_outer_run2_dimcache | f          | OK:[] | f
- f_td2_f1_hj_outer_run2_dimcache | t          | OK:[] | f
+            case_name            | f2_plan_ok |    got    | parity_ok 
+---------------------------------+------------+-----------+-----------
+ f_td2_f2_hj_outer_run1          | t          | ERR:22023 | t
+ f_td2_f1_hj_outer_run1          | t          | ERR:22023 | t
+ f_td2_f2_hj_outer_run2_dimcache | t          | ERR:22023 | t
+ f_td2_f1_hj_outer_run2_dimcache | t          | ERR:22023 | t
 (4 rows)
 
 SELECT p.* FROM unnest(ARRAY['f_td2_f2', 'f_td2_f1']) tbl,

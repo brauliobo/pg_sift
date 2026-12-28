@@ -56,10 +56,9 @@ build() {
 		return
 	fi
 	stamp=$cache/$$.tmp
-	touch "$stamp"
 	"$@"
-	# stored only when cargo compiled it in this run and no source changed meanwhile
-	if [[ ! $lib -ot $stamp && $(key "$@") == "$key" ]]; then
+	# stored whenever cargo leaves the archive in place (including hardlinked reuse with an older mtime) and no source changed meanwhile
+	if [[ -f $lib && $(key "$@") == "$key" ]]; then
 		cp "$lib" "$stamp" && mv "$stamp" "$entry"
 		trim
 	fi
@@ -92,6 +91,11 @@ selftest() {
 	SIFT_RUST_CACHE_MB=0 "$0" "$t/one" "$t/one/lib.a" "$t/cargo" build "$t/one" >/dev/null
 	[[ $(wc -l <"$t/runs") -eq 4 ]] || { echo "rust-build: a changed layout was served from the cache" >&2; return 1; }
 	[[ -z $(find "$t/cache" -name '*.a') ]] || { echo "rust-build: the cache was not trimmed to its size" >&2; return 1; }
+	# an archive cargo hardlinked from target/ keeps its earlier mtime; it still populates an empty cache
+	printf '#!/bin/sh\n[ "$1" = -V ] && exec echo fake 1\ncat "$2/rust/a.rs" >"$2/lib.a"\ntouch -t 202001010000 "$2/lib.a"\n' >"$t/cargo"
+	chmod +x "$t/cargo"
+	"$0" "$t/one" "$t/one/lib.a" "$t/cargo" build "$t/one" >/dev/null
+	[[ -n $(find "$t/cache" -name '*.a') ]] || { echo "rust-build: an older-mtime archive was not cached" >&2; return 1; }
 	echo "rust-build selftest: ok"
 }
 

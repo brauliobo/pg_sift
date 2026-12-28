@@ -78,13 +78,13 @@ CREATE OPERATOR FAMILY fam_same_tx USING btree;
 ALTER OPERATOR FAMILY fam_same_tx USING btree ADD
   OPERATOR 1 < (int8, int8), OPERATOR 2 <= (int8, int8), OPERATOR 3 ===~ (int8, int8),
   OPERATOR 4 >= (int8, int8), OPERATOR 5 > (int8, int8), FUNCTION 1 (int8, int8) btint8cmp(int8, int8);
-SELECT pushed('SELECT count(*) FROM fs8 f JOIN small_dim8 d1 ON f.dim_id ===~ d1.id JOIN small_dim8 d2 ON f.dim_id ===~ d2.id WHERE f.id + f.v < 0') AS same_tx_opfam_before;
+SELECT pushed('SELECT count(*) FROM fs8 f JOIN small_dim8 d1 ON f.dim_id ===~ d1.id JOIN small_dim8 d2 ON f.dim_id ===~ d2.id WHERE f.id < 0') AS same_tx_opfam_before;
 BEGIN;
 ALTER OPERATOR FAMILY fam_same_tx USING btree DROP FUNCTION 1 (int8, int8);
 ALTER OPERATOR FAMILY fam_same_tx USING btree ADD FUNCTION 1 (int8, int8) raise_cmp8(int8, int8);
-SELECT NOT pushed('SELECT count(*) FROM fs8 f JOIN small_dim8 d1 ON f.dim_id ===~ d1.id JOIN small_dim8 d2 ON f.dim_id ===~ d2.id WHERE f.id + f.v < 0') AS same_tx_opfam_refused,
-       runq('SELECT count(*) FROM fs8 f JOIN small_dim8 d1 ON f.dim_id ===~ d1.id JOIN small_dim8 d2 ON f.dim_id ===~ d2.id WHERE f.id + f.v < 0', true)
-     = runq('SELECT count(*) FROM fs8 f JOIN small_dim8 d1 ON f.dim_id ===~ d1.id JOIN small_dim8 d2 ON f.dim_id ===~ d2.id WHERE f.id + f.v < 0', false) AS same_tx_opfam_parity;
+SELECT NOT pushed('SELECT count(*) FROM fs8 f JOIN small_dim8 d1 ON f.dim_id ===~ d1.id JOIN small_dim8 d2 ON f.dim_id ===~ d2.id WHERE f.id < 0') AS same_tx_opfam_refused,
+       runq('SELECT count(*) FROM fs8 f JOIN small_dim8 d1 ON f.dim_id ===~ d1.id JOIN small_dim8 d2 ON f.dim_id ===~ d2.id WHERE f.id < 0', true)
+     = runq('SELECT count(*) FROM fs8 f JOIN small_dim8 d1 ON f.dim_id ===~ d1.id JOIN small_dim8 d2 ON f.dim_id ===~ d2.id WHERE f.id < 0', false) AS same_tx_opfam_parity;
 ROLLBACK;
 
 -- Finding #2: Composite with builtin btrecordcmp and user raising OPERATOR 3 =, nested in array and outer composite

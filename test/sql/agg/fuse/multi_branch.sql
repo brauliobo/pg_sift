@@ -51,7 +51,7 @@ SELECT arms_shared(:'u_union') AS unordered_union_shared, same(:'u_union') AS un
 SELECT arms_shared(:'u_disj') AS unordered_disjoint_shared, same(:'u_disj') AS unordered_disjoint_same;
 
 -- 2. FULL OUTER JOIN with path_avgs (avg / stddev_samp): fuses when bounded, falls back cleanly when huge float8 exceeds 2^400
-\set fo_avg 'WITH a AS (SELECT kind, count(*) AS n, avg((doc -> ''v'')::float8) AS m, stddev_samp((doc -> ''v'')::float8) AS sd FROM uev WHERE day >= ''2026-03-05'' GROUP BY kind), b AS (SELECT kind, sum(qty) AS q, avg((doc -> ''v'')::float8) AS m FROM uev WHERE day >= ''2026-03-05'' AND qty > 2 GROUP BY kind) SELECT coalesce(a.kind, b.kind) AS k, a.n, round(a.m::numeric, 6), round(a.sd::numeric, 6), b.q, round(b.m::numeric, 6) FROM a FULL OUTER JOIN b USING (kind) ORDER BY 1'
+\set fo_avg 'WITH a AS (SELECT kind, count(*) AS n, avg((doc ->> ''v'')::float8) AS m, stddev_samp((doc ->> ''v'')::float8) AS sd FROM uev WHERE day >= ''2026-03-05'' GROUP BY kind), b AS (SELECT kind, sum(qty) AS q, avg((doc ->> ''v'')::float8) AS m FROM uev WHERE day >= ''2026-03-05'' AND qty > 2 GROUP BY kind) SELECT coalesce(a.kind, b.kind) AS k, a.n, round(a.m::numeric, 6), round(a.sd::numeric, 6), b.q, round(b.m::numeric, 6) FROM a FULL OUTER JOIN b USING (kind) ORDER BY 1'
 SELECT (arms_shared(:'fo_avg') = CASE WHEN coalesce(current_setting('sift.test_create_format1', true), 'off') = 'on' THEN 0 ELSE 2 END) AS path_avg_foj_ok,
        same(:'fo_avg') AS path_avg_foj_same;
 
@@ -187,6 +187,7 @@ CREATE FUNCTION outcome(q text, enabled bool) RETURNS text LANGUAGE plpgsql AS $
 DECLARE r text;
 BEGIN
 	PERFORM set_config('sift.enable_agg', enabled::text, true);
+	PERFORM set_config(s, (NOT enabled)::text, true) FROM unnest(ARRAY['enable_seqscan', 'enable_indexscan', 'enable_indexonlyscan', 'enable_bitmapscan']) s;
 	EXECUTE format('SELECT coalesce(string_agg(x::text, ''|'' ORDER BY x::text), ''<empty>'') FROM (%s) x', q) INTO r;
 	RETURN r;
 EXCEPTION WHEN OTHERS THEN

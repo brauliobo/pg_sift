@@ -394,12 +394,14 @@ CREATE INDEX gen_pipe_c1_col ON gen_pipe_c1 USING sift_col (id, dim_id, k, big);
 SET sift.test_create_format1 = off;
 VACUUM (FREEZE, ANALYZE) gen_pipe_t2, gen_pipe_t1, gen_pipe_c2, gen_pipe_c1;
 
-SELECT c.label, c.same, c.outcome FROM unnest(ARRAY['gen_pipe_t2', 'gen_pipe_t1', 'gen_pipe_c2', 'gen_pipe_c1']) t, (VALUES
+SELECT t || ': ' || v.name AS label,
+  runq(format(v.q, t), true) = runq(format(v.q, t), false) AS same,
+  left(runq(format(v.q, t), true), 80) AS outcome
+FROM unnest(ARRAY['gen_pipe_t2', 'gen_pipe_t1', 'gen_pipe_c2', 'gen_pipe_c1']) t, (VALUES
  ('F13 piped LEFT JOIN jsonb_object_agg vs derive ovf',
   $q$SELECT d.kind, jsonb_object_agg(f.k, 1), sum(f.big + 1) FROM %s f LEFT JOIN dim_e d ON d.id = f.dim_id GROUP BY 1$q$),
  ('F13 piped LEFT JOIN jsonb_object_agg vs jexpr ovf',
-  $q$SELECT d.kind, jsonb_object_agg(f.k, 1), sum(CASE WHEN d.id IS NULL THEN 0 ELSE f.big + 1 END) FROM %s f LEFT JOIN dim_e d ON d.id = f.dim_id GROUP BY 1$q$)) v(name, q),
- check_q(t || ': ' || v.name, format(v.q, t)) c;
+  $q$SELECT d.kind, jsonb_object_agg(f.k, 1), sum(CASE WHEN d.id IS NULL THEN 0 ELSE f.big + 1 END) FROM %s f LEFT JOIN dim_e d ON d.id = f.dim_id GROUP BY 1$q$)) v(name, q);
 
 RESET sift.agg_force;
 
@@ -445,12 +447,15 @@ END $$;
 SELECT has_memoize($q$SELECT f.grp, count(*), count(d.id) FROM mem_t2 f LEFT JOIN dim_memoize d ON d.id = f.dim_id AND d.unidx < 1000 / f.denom GROUP BY 1$q$) AS pg_uses_memoize_left,
        has_memoize($q$SELECT f.grp, count(*) FROM mem_t2 f JOIN dim_memoize d ON d.id = f.dim_id AND d.unidx < 1000 / f.denom GROUP BY 1$q$) AS pg_uses_memoize_inner;
 
-SELECT c.label, c.scan, c.same, c.outcome FROM unnest(ARRAY['mem_t2', 'mem_t1', 'mem_c2', 'mem_c1']) t, (VALUES
+SELECT t || ': ' || v.name AS label,
+  pushed(format(v.q, t)) AS scan,
+  runq(format(v.q, t), true) = runq(format(v.q, t), false) AS same,
+  left(runq(format(v.q, t), true), 80) AS outcome
+FROM unnest(ARRAY['mem_t2', 'mem_t1', 'mem_c2', 'mem_c1']) t, (VALUES
  ('F14 MemoizePath LEFT JOIN unidx < 1000 / f.denom 22012',
   $q$SELECT f.grp, count(*), count(d.id) FROM %s f LEFT JOIN dim_memoize d ON d.id = f.dim_id AND d.unidx < 1000 / f.denom GROUP BY 1$q$),
  ('F14 MemoizePath INNER JOIN unidx < 1000 / f.denom 22012',
-  $q$SELECT f.grp, count(*) FROM %s f JOIN dim_memoize d ON d.id = f.dim_id AND d.unidx < 1000 / f.denom GROUP BY 1$q$)) v(name, q),
- check_q(t || ': ' || v.name, format(v.q, t)) c;
+  $q$SELECT f.grp, count(*) FROM %s f JOIN dim_memoize d ON d.id = f.dim_id AND d.unidx < 1000 / f.denom GROUP BY 1$q$)) v(name, q);
 
 -- Finding 15 (Neon 5b81cec45b #2): MergePath with NULL outer merge key must preserve 22012 parity across F2 & F1
 SET enable_hashjoin = off;
@@ -925,7 +930,11 @@ CREATE TABLE dim_probe_one (id int NOT NULL, k2 int NOT NULL) WITH (autovacuum_e
 INSERT INTO dim_probe_one VALUES (99999, 99999);
 VACUUM (FREEZE, ANALYZE) dim_probe_expr, dim_probe_any, dim_probe_one;
 
-SELECT c.label, c.scan, c.same, c.outcome
+SET sift.agg_force = on;
+SELECT t || ': ' || v.name AS label,
+  pushed(format(v.q, t)) AS scan,
+  runq(format(v.q, t), true) = runq(format(v.q, t), false) AS same,
+  left(runq(format(v.q, t), true), 80) AS outcome
 FROM unnest(ARRAY['probe_t2', 'probe_t1', 'probe_c2', 'probe_c1']) t, (VALUES
  ('F22 IS NOT DISTINCT FROM probe[0] + 2nd key',
   $q$SELECT count(*) FROM %s f JOIN dim_probe2 d ON d.k1 IS NOT DISTINCT FROM (1000 / f.denom) AND d.k2 = f.k1$q$),
@@ -934,8 +943,8 @@ FROM unnest(ARRAY['probe_t2', 'probe_t1', 'probe_c2', 'probe_c1']) t, (VALUES
  ('F22 indexed non-raising ON ANY(ARRAY) bypasses raising key',
   $q$SELECT count(*) FROM %s f JOIN dim_probe_any d ON d.id = (1000 / f.denom) AND d.val = ANY(ARRAY[f.k1]) WHERE f.id <= 5$q$),
  ('F22 unindexed 1-row dim NestLoop order_qual_clauses',
-  $q$SELECT count(*) FROM %s f JOIN dim_probe_one d ON d.id = (1000 / f.denom) AND d.k2 = f.k1 WHERE f.id <= 5$q$)) v(name, q),
-  check_q(t || ': ' || v.name, format(v.q, t)) c;
+  $q$SELECT count(*) FROM %s f JOIN dim_probe_one d ON d.id = (1000 / f.denom) AND d.k2 = f.k1 WHERE f.id <= 5$q$)) v(name, q);
+RESET sift.agg_force;
 
 -- strip_covered_arms_mutator: Param placeholder prevents false safety on covered-arm post-join expressions (4 flavors, default GUCs)
 SELECT t || ': ' || v.name AS label,

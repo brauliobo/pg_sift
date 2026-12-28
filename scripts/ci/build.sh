@@ -69,6 +69,7 @@ rust_flavor() { # FLAVOR
 		SIFT_RUST_HOST_FEATURE ?= host-pg
 		include scripts/build/rust.mk
 		rust-lib: $(SIFT_RS_LIB)
+		$(SIFT_RS_LIB): FORCE
 		FORCE:
 	EOF
 }

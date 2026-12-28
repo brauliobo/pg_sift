@@ -1011,7 +1011,7 @@ SELECT p.* FROM unnest(ARRAY['f_td3_f2', 'f_td3_f1']) tbl,
 
 -- Neon td_order r2: all-NULL-key post-td dim under HashJoin(outer: o) + dim_cache hit and MergeJoin(outer: o)
 CREATE TABLE o_td_null_hj (id int);
-INSERT INTO o_td_null_hj SELECT 1 + (g % 5000) FROM generate_series(1, 20000) g;
+INSERT INTO o_td_null_hj SELECT 1 + (g % 5000) FROM generate_series(1, 50000) g;
 ANALYZE o_td_null_hj;
 UPDATE o_td_null_hj SET id = NULL;
 CREATE INDEX o_td_null_hj_col ON o_td_null_hj USING sift_col (id);

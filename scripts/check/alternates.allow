@@ -66,9 +66,6 @@ test/expected/agg/explain_sift_telemetry_1.out	ee73f03747ff3750ef945df357a04117d
 test/expected/agg/explain_sift_telemetry_1.out	f96978d9998e8439548b605d36bebe45f5048b8c	17	
 test/expected/agg/first_row_dup_1.out	a58f6662c4ab61b31097259e2c3489cdf00ad151	17	t      |           0 | t
 test/expected/agg/fuse/arms_1.out	e8bcc6d18e007b972769812b3c4da0722a579439	18	3 | t                  | t                    | t
-test/expected/agg/fuse/multi_branch_1.out	76ae5accd2f3ed23ee72c08ce04630d7856a6248	17	unnest ovf vs non-array FULL JOIN       | t        | 22003  | 22003    | t
-test/expected/agg/fuse/multi_branch_1.out	b6ffefae205982b3fe30946c6c3d94c74f765f35	17	t                | t
-test/expected/agg/fuse/multi_branch_1.out	d65f79f42a35c95966e87fea798971a83b3202f5	17	t               | t
 test/expected/agg/gsets_null_keys_peer_cte_1.out	1dd631b683802215ff1bd1e8a24a3067060e0967	19	name         |
 test/expected/agg/guarded_raising_dim_analysis_1.out	01b542e1d0165c978feba267fb184b3c58641cd9	19	E6_hash_single_1_null_ctrl | t          | ERR:22P02 | ERR:22P02 | t
 test/expected/agg/guarded_raising_dim_analysis_1.out	1ba653317f585fc030b2ae7fe6f188f35805ea30	19	case_name          | outer_sift | sift_out | pg_out | match_ok
@@ -81,7 +78,6 @@ test/expected/agg/guarded_raising_dim_analysis_2.out	01b542e1d0165c978feba267fb1
 test/expected/agg/guarded_raising_dim_analysis_2.out	3ce8278fcaa6f96f9c7c6ede08acd1886bc4ee89	17	E7_hash_single_null_1_ctrl | t          | OK       | OK     | t
 test/expected/agg/guarded_raising_dim_analysis_2.out	741968879b1dbd6715645ff155d79df85fd04271	17	E8_merge_single_1_null_ctrl | t          | ERR:22P02 | ERR:22P02 | t
 test/expected/agg/guarded_raising_dim_analysis_2.out	be423a18dd0a87c351cb6056ec5803d86790ead2	17	case_name       | outer_sift | sift_out  |  pg_out   | match_ok
-test/expected/agg/guarded_raising_dim_analysis_2.out	ee50973bf200c2a84ecb314d06b5c1efe20171be	17	case_name            | f2_plan_ok |    got    | parity_ok
 test/expected/agg/guarded_raising_dim_analysis_2.out	f9062935c5f43f524bbeb9d04ce6fcd3a6247568	17	E9_merge_single_null_1_ctrl | t          | OK       | OK     | t
 test/expected/agg/having/shapes_1.out	16d58a838327c6ae6f0deeb958e1fc94ae0b00b2	17	shape     |                   name                   | served | verdict | w
 test/expected/agg/hybrid/or_direct_1.out	0ab1ea516d9b55d232dde0557d6e18b55c75f9dc	18	10 | da_col | Sift Hybrid Aggregate OR |    1 |    0
@@ -193,12 +189,7 @@ test/expected/agg/matrix_join_parity_1.out	48ce103feae2e1dda21c68c26e8de8ef9a7b4
 test/expected/agg/member_cast_dirty_1.out	9cbd93543fc2b98a99170158e5626d22425af044	17	arrow cast       | t      | same
 test/expected/agg/natural_cost_1.out	5b0e8ace259f103e17e6cd0494cc84bcfd5705dc	17	plan   | result_rows | vs_normal_plan
 test/expected/agg/neon_small_fixes_1.out	16f0b891a0231bfa371f2eb737ce3b8ad805d893	17	rj_c2: F10 empty-fact RIGHT JOIN NULL dim + LATERAL | f    | t    | [{"tag": "k
-test/expected/agg/neon_small_fixes_1.out	2d5fad297b7c3c83c392847946d212eab67192f3	17	probe_t2: F22 indexed non-raising ON ANY(ARRAY) bypasses raising key | f    | t
-test/expected/agg/neon_small_fixes_1.out	7d6e11f855471611890a7d408157c572024d9d8f	17	gen_pipe_t2: F13 piped LEFT JOIN jsonb_object_agg vs derive ovf | t    | 22023
 test/expected/agg/neon_small_fixes_1.out	a3e70515815db0536661f2d234ea184f49af083f	17	rj_c2: F10 RIGHT JOIN NULL dim + LATERAL elements    | f    | t    | [{"tag": "
-test/expected/agg/neon_small_fixes_1.out	c02c68af50c9fca185e015cafaeed1a18d10418a	17	gen_pipe_t2: F13 piped LEFT JOIN jsonb_object_agg vs jexpr ovf  | t    | 22023
-test/expected/agg/neon_small_fixes_1.out	cc74349347e5a535ecd39c100064984716fcc3b3	17	label                                 | scan | s
-test/expected/agg/neon_small_fixes_1.out	edb8266ec0c4d1bb6dc2d50472391a1a20c0f183	17	label                              | scan | same |
 test/expected/agg/olap_cost_calibration_1.out	5197fe67b9e6b579c2a038188faf33e2c35492b4	17	->  Custom Scan (Sift Scope Summary) (actual rows=0.00 loops=1)
 test/expected/agg/olap_cost_calibration_1.out	8d9c6352b7ea395b91ebdeaef09efea5e51d3d01	17	Sort (actual rows=0.00 loops=1)
 test/expected/agg/partial_index_1.out	33b7a1fbb9d5fa58aca5ec63aea3a9edfa0e958e	17	path                   | t    | t    | [{"k": 0, "count": 2150}, {"k": 1, "coun
@@ -230,7 +221,6 @@ test/expected/agg/raising_hidden_calls_1.out	9fe80dd226aab7bba1b95209090f1eefe95
 test/expected/agg/raising_hidden_calls_1.out	bbc6198e0e6a8063094f891fe70f074d32436c72	17	fs1: derived hash join of a raising hash            | t    | [{"count": 0}]
 test/expected/agg/raising_hidden_calls_1.out	e548d22125f1a9ba1fe5e34747b800713ac77fdd	17	fs_c1: derived hash join of a raising hash          | t    | [{"count": 0}]
 test/expected/agg/raising_hidden_calls_1.out	e92a73cee2edbbfbecf5f998b3a418de9ec04937	17	fs_c: derived hash join of a raising hash           | t    | [{"count": 0}]
-test/expected/agg/raising_ops_and_samples_1.out	3bebe8a72273692aa52a1e20b6f6f0e932216dbb	17	t
 test/expected/agg/raising_ops_and_samples_1.out	64da4ed5214740fc2d861934087f52e34f36c988	17	fs8_c: Top-N CASE SubPlan length(uuidv7('1000000 years'::interval)::text) + b.d
 test/expected/agg/raising_ops_and_samples_1.out	6ed365255c52e088a50a940d8b3747dabf3c415a	17	fs8: Top-N CASE SubPlan length(uuidv7('1000000 years'::interval)::text) + b.d
 test/expected/agg/raising_ops_and_samples_1.out	c9091d62263f1fa698402c9f57cd8399974c9160	17	fs8_c1: Top-N CASE SubPlan length(uuidv7('1000000 years'::interval)::text) + b.
