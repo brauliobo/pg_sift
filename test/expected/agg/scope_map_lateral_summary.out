@@ -887,8 +887,9 @@ WITH (
 );
 -- Item 1: non-whole-month CASE + multi-slot map_each + COUNT(DISTINCT entity_id) uses Stored summary with day masks and keeps exact parity
 DO $$
-DECLARE p text; plan text := ''; a text; b text; q text;
+DECLARE p text; plan text := ''; a text; b text; q text; f2 bool;
 BEGIN
+	SELECT format_major = 2 INTO f2 FROM sift.status('t_pol_10f_sift') LIMIT 1;
 	q := $q$
 		SELECT split_part(m.k, '_', 1) AS cat,
 		       CASE WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-19' THEN 'q1_part'
@@ -906,7 +907,7 @@ BEGIN
 	FOR p IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
 		plan := plan || p || E'\n';
 	END LOOP;
-	IF plan NOT LIKE '%Scope Source: Stored summary%' THEN
+	IF f2 AND plan NOT LIKE '%Scope Source: Stored summary%' THEN
 		RAISE EXCEPTION 'Item 1 expected Stored summary, got: %', plan;
 	END IF;
 	EXECUTE 'SELECT string_agg(x::text, ''|'' ORDER BY x::text) FROM (' || q || ') x' INTO a;

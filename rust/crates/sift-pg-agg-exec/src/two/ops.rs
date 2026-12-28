@@ -2,7 +2,7 @@ use crate::abi::externs::{sift_agg_arm_priced, sift_agg_arm_refused_by, sift_agg
 use crate::abi::pg_leaves::c_try;
 pub(super) use crate::abi::pg_sys::get_commutator;
 use crate::abi::pg_sys::{
-    ExecDropSingleTupleTableSlot, add_path, get_opcode, lappend_int, list_member,
+    ExecDropSingleTupleTableSlot, get_opcode, lappend_int, list_member,
     make_pathkeys_for_sortclauses, ordering_op_properties, pull_var_clause,
 };
 use crate::abi::spec::CSiftAggSpec;
@@ -46,6 +46,7 @@ unsafe extern "C" {
         d4: *mut c_void,
         d5: *mut sift_abi::PgList,
     ) -> *mut sift_abi::PgList;
+    fn sift_add_path(rel: *mut c_void, path: *mut c_void);
     static sift_agg_two_path_methods: c_void;
 }
 unsafe fn path_rows_get(path: *const c_void) -> f64 {
@@ -664,7 +665,7 @@ pub(super) unsafe fn submit_path(
             c_try(|| {
                 sift_agg_arm_priced(ARM_NAME_TWO_LEVEL, cost, normal);
                 sift_agg_force_price(best);
-                add_path(output_rel, best);
+                sift_add_path(output_rel, best);
             })?;
         } else if !reason.is_null() {
             c_try(|| {

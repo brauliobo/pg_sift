@@ -613,7 +613,7 @@ SiftStatus sift_two_pg_rows(bool *flag0, bool *flag1, double *cost0, double *cos
 	return SIFT_STATUS_OK;
 }
 SiftStatus sift_two_pg_costs(bool *flag0, double *cost0, double *cost1, const Path *arg0) { {
-		(*cost0) = ((const Path *)arg0)->total_cost;
+		(*cost0) = sift_strip_disable_cost(((const Path *)arg0)->total_cost);
 		(*cost1) = ((const Path *)arg0)->rows;
 		(*flag0) = ((const Path *)arg0)->parallel_safe;
 	}

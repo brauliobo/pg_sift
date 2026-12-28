@@ -48,7 +48,7 @@ BEGIN
   ) x(label, dims, rel, pred, keys) LOOP
     q := format(
       'SELECT %s, avg(v::float8), count(DISTINCT seq) n, count(DISTINCT port) inputs '
-      'FROM waves %s CROSS JOIN LATERAL jsonb_each(signal) t(k, v) %s GROUP BY %s',
+      'FROM waves %s CROSS JOIN LATERAL jsonb_each_text(signal) t(k, v) %s GROUP BY %s',
       t.dims, t.rel, t.pred, t.keys
     );
     SET LOCAL sift.enable_agg=off;

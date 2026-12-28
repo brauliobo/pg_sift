@@ -95,7 +95,7 @@ BEGIN
     PERFORM set_config('sift.enable_agg', trial.sift, true);
     PERFORM set_config('sift.enable_col_scan', trial.sift, true);
     PERFORM set_config('enable_hashagg', trial.hashagg, true);
-    IF trial.sift = 'off' AND join_filter THEN
+    IF trial.sift = 'off' AND join_filter AND current_setting('server_version_num')::int >= 180000 THEN
       EXECUTE 'EXPLAIN (FORMAT JSON, COSTS OFF) ' || q INTO plan;
       IF NOT jsonb_path_exists(plan, '$.** ? (@."Join Filter" like_regex "EXISTS")') THEN
         RAISE EXCEPTION '% did not use an EXISTS join filter: %', label, plan;
@@ -377,12 +377,14 @@ UPDATE facts_data SET doc =
 WHERE id = 2;
 SELECT pg_temp.check_rollup('mapped EXISTS: competing errors',
   pg_temp.union_rollup(pred, inner_agg => 'avg(val00)', outer_agg => 'avg(val00)'),
-  '22003', want_plan => false, kept_cte => 'mapped_items')
+  CASE WHEN current_setting('server_version_num')::int >= 180000 THEN '22003' ELSE '22023' END,
+  want_plan => false, kept_cte => 'mapped_items')
 FROM pg_temp.union_predicates() WHERE label = 'mapped EXISTS';
 SET LOCAL enable_hashjoin = off;
 SET LOCAL enable_nestloop = off;
 SELECT pg_temp.check_rollup('mapped EXISTS: competing errors in merge join',
-  pg_temp.union_rollup(pred, inner_agg => 'avg(val00)', outer_agg => 'avg(val00)'), '22003',
+  pg_temp.union_rollup(pred, inner_agg => 'avg(val00)', outer_agg => 'avg(val00)'),
+  CASE WHEN current_setting('server_version_num')::int >= 180000 THEN '22003' ELSE '22023' END,
   want_plan => false, kept_cte => 'mapped_items', join_filter => true)
 FROM pg_temp.union_predicates() WHERE label = 'mapped EXISTS';
 ROLLBACK;

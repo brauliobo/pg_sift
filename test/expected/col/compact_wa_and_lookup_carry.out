@@ -18,7 +18,7 @@ DECLARE
   ingested bigint := 0;
   logged bigint := 0;
   fan_in int := 0;
-  start_lsn pg_lsn;
+  start_wal bigint;
   b int;
 BEGIN
   FOR b IN 1..20 LOOP
@@ -29,14 +29,14 @@ BEGIN
     COMMIT;
     IF b % 4 = 0 THEN
       ingested := ingested + (sift._test_f2_part_bytes('churn_i', 1, NULL))[1];
-      start_lsn := pg_current_wal_insert_lsn();
+      start_wal := (sift._test_f2_pack_stats()).wal_bytes;
       WHILE sift._test_f2_compact_step('churn_i', 1, 1) = 'more' LOOP
         COMMIT;
       END LOOP;
       WHILE sift._test_f2_compact_step('churn_i', 1, 2) = 'more' LOOP
         COMMIT;
       END LOOP;
-      logged := logged + pg_wal_lsn_diff(pg_current_wal_insert_lsn(), start_lsn);
+      logged := logged + ((sift._test_f2_pack_stats()).wal_bytes - start_wal);
       SELECT greatest(fan_in, count(*)::int) INTO fan_in
         FROM sift._test_f2_parts('churn_i', 1, NULL) WHERE level = 1;
       COMMIT;

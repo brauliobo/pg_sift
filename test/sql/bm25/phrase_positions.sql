@@ -92,11 +92,11 @@ SELECT heap_checks('pr', '"quux zork"') AS rare, heap_checks('pr', '"quux zork b
 	heap_checks('pr', '"quux zork" OR "common words"') AS optional, heap_checks('pr', '"longw blat"') = 0 AS long_record;
 DROP TABLE pr;
 
--- documents in write buffers have no positions: the heap decides them, the rest stays in the index
+-- Format 2 write buffers store inline positions (0 heap checks); Format 1 write buffers do not (heap rechecks them)
 INSERT INTO po SELECT 1000 + i, 'fox red running ' || 'x' || i % 4 FROM generate_series(1, 40) i;
 INSERT INTO pf SELECT * FROM po WHERE id > 1000;
 SELECT * FROM diffs();
-SELECT heap_checks('po', '"red running"') > 0 AS wbuf_rechecked;
+SELECT (heap_checks('po', '"red running"') > 0) = (coalesce(current_setting('sift.test_create_format1', true), 'off') = 'on') AS wbuf_recheck_matches_format;
 SELECT sift.promote('po_idx') IS NOT NULL AS promoted, sift.promote('pf_idx') IS NOT NULL AS promoted_plain;
 SELECT * FROM diffs();
 SELECT sift.verify('po_idx', true);

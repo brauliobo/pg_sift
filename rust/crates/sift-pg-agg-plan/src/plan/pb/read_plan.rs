@@ -610,20 +610,44 @@ pub(super) fn export_native_read_cost(
 pub(super) fn export_probe_run_cost(i: *mut c_void) -> Result<f64, SiftError> {
     Ok(probe_run_cost_rs(i)?)
 }
+fn strip_pg17_disable_cost(cost: f64) -> f64 {
+    let caps = unsafe { crate::plan::bridge::support::sift_pg_plan_caps() };
+    if caps.tracks_disabled_nodes {
+        return cost;
+    }
+    let dc = crate::plan::host::snapshot::path_settings().disable_cost;
+    if dc > 0.0 && cost >= dc {
+        cost - (cost / dc).floor() * dc
+    } else {
+        cost
+    }
+}
 pub(super) fn export_dim_cost(
     r: *mut c_void,
     c: *mut c_void,
     f: *mut sift_abi::HostRelOptInfo,
 ) -> Result<f64, SiftError> {
-    Ok(dim_price(r.cast(), c, false, 0, f)?)
+    Ok(strip_pg17_disable_cost(dim_price(
+        r.cast(),
+        c,
+        false,
+        0,
+        f,
+    )?))
 }
 pub(super) fn export_read_cost(
     r: *mut c_void,
     c: *mut c_void,
     f: *mut sift_abi::HostRelOptInfo,
 ) -> Result<f64, SiftError> {
-    Ok(dim_price(r.cast(), c, true, 0, f)?)
+    Ok(strip_pg17_disable_cost(dim_price(r.cast(), c, true, 0, f)?))
 }
 pub(super) fn export_scope_join_cost(c: *mut c_void, f: u32) -> Result<f64, SiftError> {
-    Ok(dim_price(ptr::null(), c, true, f, ptr::null())?)
+    Ok(strip_pg17_disable_cost(dim_price(
+        ptr::null(),
+        c,
+        true,
+        f,
+        ptr::null(),
+    )?))
 }

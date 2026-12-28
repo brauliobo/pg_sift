@@ -6,7 +6,7 @@ use crate::f2::scope::common::Datum;
 use crate::scope::exec::run::core::scope_key_datum;
 use crate::scope::exec::run::pg::{
     btree_close, btree_eq_col, btree_eval, btree_open, btree_probe, css_meta, datum_copy,
-    eval_expr, init_expr, list_int_pair, list_len, list_nth, pg_alloc, scope_view, slot_col,
+    eval_expr, init_expr, list_first_int, list_len, list_nth, pg_alloc, scope_view, slot_col,
     tlist_varattno, type_ops,
 };
 use crate::shared::{CScopeSpec, ExecCSiftAggSpec as CSiftAggSpec};
@@ -357,7 +357,7 @@ pub unsafe fn topk_run(
                         continue;
                     }
                     let pair = list_nth(sp.topk_dim_exprs.cast(), eidx as i32);
-                    let (d_idx, _) = list_int_pair(sp.topk_dim_exprs, eidx as i32);
+                    let d_idx = list_first_int(sp.topk_dim_exprs, eidx as i32);
                     if d_idx != d as i32 {
                         continue;
                     }

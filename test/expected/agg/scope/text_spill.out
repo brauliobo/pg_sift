@@ -22,7 +22,7 @@ WHERE label IN (:keys) GROUP BY label;
 DO $$
 DECLARE j jsonb;
 BEGIN
-    EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, FORMAT JSON) SELECT * FROM grouped' INTO j;
+    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, FORMAT JSON) SELECT * FROM grouped' INTO j;
     IF j #>> '{0,Plan,Scope Source}' IS DISTINCT FROM 'Stored summary' OR
        coalesce((j #>> '{0,Plan,Temp Written Blocks}')::int, 0) = 0 THEN
         RAISE EXCEPTION 'expected a stored summary spill';

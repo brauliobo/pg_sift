@@ -127,7 +127,7 @@ pub unsafe fn sift_rs_f2a_em_stitch(
             if !dm_ok {
                 return set_err(
                     err,
-                    SiftStatus::ErrInvariant,
+                    SiftStatus::ErrCorruptOtherData,
                     "scope merge: invalid entity-month day mask length",
                 );
             }
@@ -247,7 +247,7 @@ unsafe fn em_merge_sections_impl(
                 if !dm_ok {
                     return Err(set_err(
                         err,
-                        SiftStatus::ErrInvariant,
+                        SiftStatus::ErrCorruptOtherData,
                         "scope merge: invalid entity-month day mask length",
                     ));
                 }

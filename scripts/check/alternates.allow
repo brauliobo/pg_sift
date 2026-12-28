@@ -21,6 +21,9 @@ test/expected/agg/array/image_cost_1.out	ed8254aeaef11e8bfe60afaa7fa9d7ab2dda83c
 test/expected/agg/child/member_value_1.out	a3cd0f22ffbf7eb536454bcc61c88d9d45edce9d	17	float cast | t    | t
 test/expected/agg/child/member_value_1.out	d382ae8e60a98118dc9011f67feb05033c5d9477	17	int cast | t    | t
 test/expected/agg/correlated/fanout_1.out	1620e547ae2fe412ad843d6cd7e06295e86c80a1	17	t      | t        |           0
+test/expected/agg/correlated_jsonb_exists_lookup_1.out	048e2b2799a99d8dbbe11df2c39965e996135241	17	(11 rows)
+test/expected/agg/correlated_jsonb_exists_lookup_1.out	90d6d6a20c2109094f986ad51f1312bd6b5e5b6c	17	Disabled: true
+test/expected/agg/correlated_jsonb_exists_lookup_1.out	b5debf97a2c2f7b28a73c28830eec176a7da9c4c	17	Disabled: true
 test/expected/agg/exists_dirty_lists_1.out	248896a94faef8d476962f19086f7c1dda557e7a	17	two_casts
 test/expected/agg/exists_dirty_lists_1.out	3bebe8a72273692aa52a1e20b6f6f0e932216dbb	17	t
 test/expected/agg/exists_dirty_lists_1.out	43a97b03d18b6a857130a4408ad287b4aa789fe0	17	workers_cast_whole
@@ -63,6 +66,9 @@ test/expected/agg/explain_sift_telemetry_1.out	ee73f03747ff3750ef945df357a04117d
 test/expected/agg/explain_sift_telemetry_1.out	f96978d9998e8439548b605d36bebe45f5048b8c	17	
 test/expected/agg/first_row_dup_1.out	a58f6662c4ab61b31097259e2c3489cdf00ad151	17	t      |           0 | t
 test/expected/agg/fuse/arms_1.out	e8bcc6d18e007b972769812b3c4da0722a579439	18	3 | t                  | t                    | t
+test/expected/agg/fuse/multi_branch_1.out	76ae5accd2f3ed23ee72c08ce04630d7856a6248	17	unnest ovf vs non-array FULL JOIN       | t        | 22003  | 22003    | t
+test/expected/agg/fuse/multi_branch_1.out	b6ffefae205982b3fe30946c6c3d94c74f765f35	17	t                | t
+test/expected/agg/fuse/multi_branch_1.out	d65f79f42a35c95966e87fea798971a83b3202f5	17	t               | t
 test/expected/agg/gsets_null_keys_peer_cte_1.out	1dd631b683802215ff1bd1e8a24a3067060e0967	19	name         |
 test/expected/agg/guarded_raising_dim_analysis_1.out	01b542e1d0165c978feba267fb184b3c58641cd9	19	E6_hash_single_1_null_ctrl | t          | ERR:22P02 | ERR:22P02 | t
 test/expected/agg/guarded_raising_dim_analysis_1.out	1ba653317f585fc030b2ae7fe6f188f35805ea30	19	case_name          | outer_sift | sift_out | pg_out | match_ok
@@ -71,6 +77,13 @@ test/expected/agg/guarded_raising_dim_analysis_1.out	3ce8278fcaa6f96f9c7c6ede08a
 test/expected/agg/guarded_raising_dim_analysis_1.out	54c857dd7b163d203b0e7c6388273244f25770ba	19	S2b_entities_unchained_guard |        2 |        0 |            0 |          |
 test/expected/agg/guarded_raising_dim_analysis_1.out	741968879b1dbd6715645ff155d79df85fd04271	19	E8_merge_single_1_null_ctrl | t          | ERR:22P02 | ERR:22P02 | t
 test/expected/agg/guarded_raising_dim_analysis_1.out	a272659e69bffc0225842228777fdc399d5b98dd	19	case_name       | outer_sift | sift_out | pg_out | match_ok
+test/expected/agg/guarded_raising_dim_analysis_2.out	01b542e1d0165c978feba267fb184b3c58641cd9	17	E6_hash_single_1_null_ctrl | t          | ERR:22P02 | ERR:22P02 | t
+test/expected/agg/guarded_raising_dim_analysis_2.out	3ce8278fcaa6f96f9c7c6ede08acd1886bc4ee89	17	E7_hash_single_null_1_ctrl | t          | OK       | OK     | t
+test/expected/agg/guarded_raising_dim_analysis_2.out	741968879b1dbd6715645ff155d79df85fd04271	17	E8_merge_single_1_null_ctrl | t          | ERR:22P02 | ERR:22P02 | t
+test/expected/agg/guarded_raising_dim_analysis_2.out	be423a18dd0a87c351cb6056ec5803d86790ead2	17	case_name       | outer_sift | sift_out  |  pg_out   | match_ok
+test/expected/agg/guarded_raising_dim_analysis_2.out	ee50973bf200c2a84ecb314d06b5c1efe20171be	17	case_name            | f2_plan_ok |    got    | parity_ok
+test/expected/agg/guarded_raising_dim_analysis_2.out	f9062935c5f43f524bbeb9d04ce6fcd3a6247568	17	E9_merge_single_null_1_ctrl | t          | OK       | OK     | t
+test/expected/agg/having/shapes_1.out	16d58a838327c6ae6f0deeb958e1fc94ae0b00b2	17	shape     |                   name                   | served | verdict | w
 test/expected/agg/hybrid/or_direct_1.out	0ab1ea516d9b55d232dde0557d6e18b55c75f9dc	18	10 | da_col | Sift Hybrid Aggregate OR |    1 |    0
 test/expected/agg/hybrid/or_direct_1.out	0cccf54bcfdd698814f9a365bdf4b28870dc5c33	18	10 | da_col | Sift Hybrid Aggregate OR |    1 |    0
 test/expected/agg/hybrid/score_1.out	2d29fc6c094e3e1322dfb18ac6966efea0238d49	18	name    |                    node                     | rows | diff
@@ -162,10 +175,30 @@ test/expected/agg/lateral_flatten_f2_1.out	6f540c46750276a381d5c0b16ae5a727f7740
 test/expected/agg/lateral_flatten_f2_1.out	c898e7851734dc226ee26ee83ef2e75072874d9d	17	cast out of range | t    | t    | 22003 integer out of range
 test/expected/agg/lateral_table_params_1.out	dca3cde8c6c22a3c3bdec2ec717d22ab8d31e66d	17	5 | f1  | Sift Distinct On  |           4 |       0
 test/expected/agg/left_each_1.out	3390be55689957109a853f0e1bc134c2e93e046b	17	label   | scan | same |          outcome
+test/expected/agg/limits_plan_exec_boundary_1.out	1374c8485d6b386f8a20a4be6d1f9de99f10abba	17	Disabled: true
+test/expected/agg/limits_plan_exec_boundary_1.out	1e86fd21542211d34a01425ccc879072cb89a44b	17	Disabled: true
+test/expected/agg/limits_plan_exec_boundary_1.out	1fc89ca99b18bbf289ac85406404423f5df7dbd7	17	t|t
+test/expected/agg/limits_plan_exec_boundary_1.out	4089f1218947a7e449c158973ac5ed3983622f0f	17	->  Sort
+test/expected/agg/limits_plan_exec_boundary_1.out	4d0cff53ddc9589c23ace0582553e8a63bb50ebf	17	QUERY PLAN
+test/expected/agg/limits_plan_exec_boundary_1.out	505db99de5977309b12aaed00e43ff6f7d399c2d	17	QUERY PLAN
+test/expected/agg/limits_plan_exec_boundary_1.out	5bce70cd1d89dc4d0be9ce4049a4f40d4ba09c82	17	Window: w1 AS (PARTITION BY k2 ORDER BY id)
+test/expected/agg/limits_plan_exec_boundary_1.out	5f898fadaf2928a2ed62be70ade5bf663b5028e1	17	Disabled: true
+test/expected/agg/limits_plan_exec_boundary_1.out	8be8510e08f75c83e8bc9c8730c310f6246a023b	17	(6 rows)
+test/expected/agg/limits_plan_exec_boundary_1.out	b5debf97a2c2f7b28a73c28830eec176a7da9c4c	17	Disabled: true
+test/expected/agg/limits_plan_exec_boundary_1.out	b63afa5c694c4d9d91cdb1d485d2fb064f0fe31c	17	Disabled: true
+test/expected/agg/limits_plan_exec_boundary_1.out	e30717a3cb187ac07a8a261e2affb59ed0de201c	17	->  Hash Join
+test/expected/agg/limits_plan_exec_boundary_1.out	f54e7a7116190f31095c107d65f623f32001b377	17	Disabled: true
 test/expected/agg/matrix_join_parity_1.out	1ec28c758b74624f872a7b4c39da194e4829d039	19	32 | Sift Aggregate |           3 |       0
 test/expected/agg/matrix_join_parity_1.out	48ce103feae2e1dda21c68c26e8de8ef9a7b499b	19	32 | Sift Aggregate |           2 |       0
 test/expected/agg/member_cast_dirty_1.out	9cbd93543fc2b98a99170158e5626d22425af044	17	arrow cast       | t      | same
 test/expected/agg/natural_cost_1.out	5b0e8ace259f103e17e6cd0494cc84bcfd5705dc	17	plan   | result_rows | vs_normal_plan
+test/expected/agg/neon_small_fixes_1.out	16f0b891a0231bfa371f2eb737ce3b8ad805d893	17	rj_c2: F10 empty-fact RIGHT JOIN NULL dim + LATERAL | f    | t    | [{"tag": "k
+test/expected/agg/neon_small_fixes_1.out	2d5fad297b7c3c83c392847946d212eab67192f3	17	probe_t2: F22 indexed non-raising ON ANY(ARRAY) bypasses raising key | f    | t
+test/expected/agg/neon_small_fixes_1.out	7d6e11f855471611890a7d408157c572024d9d8f	17	gen_pipe_t2: F13 piped LEFT JOIN jsonb_object_agg vs derive ovf | t    | 22023
+test/expected/agg/neon_small_fixes_1.out	a3e70515815db0536661f2d234ea184f49af083f	17	rj_c2: F10 RIGHT JOIN NULL dim + LATERAL elements    | f    | t    | [{"tag": "
+test/expected/agg/neon_small_fixes_1.out	c02c68af50c9fca185e015cafaeed1a18d10418a	17	gen_pipe_t2: F13 piped LEFT JOIN jsonb_object_agg vs jexpr ovf  | t    | 22023
+test/expected/agg/neon_small_fixes_1.out	cc74349347e5a535ecd39c100064984716fcc3b3	17	label                                 | scan | s
+test/expected/agg/neon_small_fixes_1.out	edb8266ec0c4d1bb6dc2d50472391a1a20c0f183	17	label                              | scan | same |
 test/expected/agg/olap_cost_calibration_1.out	5197fe67b9e6b579c2a038188faf33e2c35492b4	17	->  Custom Scan (Sift Scope Summary) (actual rows=0.00 loops=1)
 test/expected/agg/olap_cost_calibration_1.out	8d9c6352b7ea395b91ebdeaef09efea5e51d3d01	17	Sort (actual rows=0.00 loops=1)
 test/expected/agg/partial_index_1.out	33b7a1fbb9d5fa58aca5ec63aea3a9edfa0e958e	17	path                   | t    | t    | [{"k": 0, "count": 2150}, {"k": 1, "coun
@@ -175,9 +208,19 @@ test/expected/agg/part/leaf_shapes_1.out	ce4503c51971c047b639ea176ed58ae886a70ee
 test/expected/agg/part/leaf_shapes_1.out	df8a2eb2eb02f0058aac5c55b800b9fa732d1791	17	plan
 test/expected/agg/part/leaf_shapes_1.out	f8009c4dce289640f94c6fd7a8ffd2a91a667a3c	17	plan
 test/expected/agg/plan_inval_1.out	cc4291731ad24fd99ca85e6cab630162386ada92	17	answer | agg same
+test/expected/agg/planner_jsonb_cte_1.out	d93f1b96d0ff6a0f993f68de82167e7cbc72a286	17	WHERE cast of a row the join drops | t    | t    | 22P02 invalid input syntax f
+test/expected/agg/planner_jsonb_cte_1.out	e9e7746f9395b2df7e48b1befb34345a97acfe90	17	WHERE and FILTER cast, rows kept | t    | t    | [{"avg": 5.798304213771839, "c
 test/expected/agg/plan/tables_1.out	a1de4d3fcc0ea5fe62a6f71958da8515d3e1bd6e	19	Lookup Joins: ANY_subquery (subquery) (semi)
 test/expected/agg/plan/tables_1.out	e27dc9de096ede2f9088587ed6eb69289afab2e5	19	plan                  | result_rows | vs_normal_plan
 test/expected/agg/preserved_where_1.out	1620e547ae2fe412ad843d6cd7e06295e86c80a1	17	t      | t        |           0
+test/expected/agg/probe/pricing_suite_1.out	309f16b7f9eeca9adb070edb32c08161a4aff5b2	17	ERROR:  relation "dm_u" does not exist
+test/expected/agg/probe/pricing_suite_1.out	4b193faf9d67bdbed144e63adc6743e3150e9547	17	ERROR:  collation "und-x-icu" for encoding "UTF8" does not exist
+test/expected/agg/probe/pricing_suite_1.out	71dcb2ef07570f9a879072c4ab19a21144d6d136	17	ERROR:  collation "und-x-icu" for encoding "UTF8" does not exist
+test/expected/agg/probe/pricing_suite_1.out	8bca9403b83eff6236e5346c734c0f0486dfab92	17	ERROR:  relation "ev" does not exist
+test/expected/agg/probe/pricing_suite_1.out	aa58f12c94f0ee29b01d93e018a97eeb0fbf949d	17	n   | integer_key | icu_key
+test/expected/agg/probe/pricing_suite_1.out	d02da8cd737883939c799e1a1308e8fcec51d675	17	ERROR:  relation "ev" does not exist
+test/expected/agg/probe/pricing_suite_1.out	d9837d700705ad32859ff2f942eba8acef138876	17	covering index | f          | f            |         400 |                  | s
+test/expected/agg/probe/pricing_suite_1.out	eb3be98076807d7de8e9b0b20f263d1fa63bb18c	17	ERROR:  table "ev" does not exist
 test/expected/agg/raising_hidden_calls_1.out	385ca310efc7ed7bc787caed2532740af871bb1a	17	fs: derived hash join of a raising hash             | t    | [{"count": 0}]
 test/expected/agg/raising_hidden_calls_1.out	3fcffed53cea026a5d0db6a173ff0d110f138090	17	label                        | same |    outcome
 test/expected/agg/raising_hidden_calls_1.out	6120850746cb6ba70d218474bb74abbea12e6a77	17	fs_c1: merge join of a raising comparison           | t    | [{"count": 0}]
@@ -187,6 +230,11 @@ test/expected/agg/raising_hidden_calls_1.out	9fe80dd226aab7bba1b95209090f1eefe95
 test/expected/agg/raising_hidden_calls_1.out	bbc6198e0e6a8063094f891fe70f074d32436c72	17	fs1: derived hash join of a raising hash            | t    | [{"count": 0}]
 test/expected/agg/raising_hidden_calls_1.out	e548d22125f1a9ba1fe5e34747b800713ac77fdd	17	fs_c1: derived hash join of a raising hash          | t    | [{"count": 0}]
 test/expected/agg/raising_hidden_calls_1.out	e92a73cee2edbbfbecf5f998b3a418de9ec04937	17	fs_c: derived hash join of a raising hash           | t    | [{"count": 0}]
+test/expected/agg/raising_ops_and_samples_1.out	3bebe8a72273692aa52a1e20b6f6f0e932216dbb	17	t
+test/expected/agg/raising_ops_and_samples_1.out	64da4ed5214740fc2d861934087f52e34f36c988	17	fs8_c: Top-N CASE SubPlan length(uuidv7('1000000 years'::interval)::text) + b.d
+test/expected/agg/raising_ops_and_samples_1.out	6ed365255c52e088a50a940d8b3747dabf3c415a	17	fs8: Top-N CASE SubPlan length(uuidv7('1000000 years'::interval)::text) + b.d
+test/expected/agg/raising_ops_and_samples_1.out	c9091d62263f1fa698402c9f57cd8399974c9160	17	fs8_c1: Top-N CASE SubPlan length(uuidv7('1000000 years'::interval)::text) + b.
+test/expected/agg/raising_ops_and_samples_1.out	f76dc3c9b5df4b25e9802407368f0d76aa622dcc	17	fs8_1: Top-N CASE SubPlan length(uuidv7('1000000 years'::interval)::text) + b.d
 test/expected/agg/raising_safety_1.out	6c68abe275eada8b6d9d8d6a134dfffa31a3dfae	17	label                 | scan | same |
 test/expected/agg/raising_safety_f1_1.out	6c68abe275eada8b6d9d8d6a134dfffa31a3dfae	17	label                 | scan | same |
 test/expected/agg/raising_unnest_join_1.out	02df49ebcbb57c14a1bd1460a651a71c32211333	17	facts_tn: outer WHERE drops raising row      | t    | t    | [{"id": 12, "kind"
@@ -244,6 +292,7 @@ test/expected/agg/scalar/dirty_where_f1_1.out	55799f1301da33e2973172ca1f0e29506a
 test/expected/agg/scalar/dirty_where_f1_1.out	b34490ba08c469aa2fe1b15963eeff10beadc364	17	cast of jsonb raises | scan   | same ERR 22023 cannot cast jsonb string to type
 test/expected/agg/scope/multicol_dim_compose_1.out	0b92a6add2cc12d34bbb3f532a81dd8fcad77da3	19	QUERY PLAN
 test/expected/agg/scope/multicol_dim_compose_1.out	48d90f6858243f4d55d8ecd0e11791dad1e774d7	19	->  Custom Scan (Sift Ordered Scan)
+test/expected/agg/scope/multicol_dim_compose_2.out	061691f351e8bbefea725cdf497533d8033d8f44	17	t
 test/expected/agg/scope/param_keys_1.out	4c734b1054eaed67f1cc94a8937422b4b929fef5	17 18 18-arm64 19	latest 5, $1                                      | force_custom_plan  | scope
 test/expected/agg/scope/param_keys_1.out	5861d4e6f46c75e7d0a248f1e01070a81e294f94	17 18 18-arm64 19	IN, a text $1 cast                                | force_custom_plan  | scope
 test/expected/agg/scope/param_keys_1.out	66855ffe4e27d81c2b4bab720c314364642f42b3	17 18 18-arm64 19	IN, $1                                            | force_custom_plan  | scope
@@ -265,6 +314,9 @@ test/expected/agg/scope/virtual_leaf_2.out	cbb4667fd9c6ac679eb80b2fba74a9b7403de
 test/expected/agg/semi_same_table_1.out	acd646fad5b5064d8b12e1fac7cc927ed7357775	17 19	0 | f
 test/expected/agg/spill_context_1.out	b5baa3c8ff9473ed7d1774d9f629ee41e3d38c5f	17	spill_over_the_li
 test/expected/agg/spill/contexts_1.out	a1a88f183c421b68450005b5a927dbb44c767626	17	kind     | select_ | insert_ | volatile_
+test/expected/agg/star/dim_leaves_push_1.out	6b50ff9a38865c70c8e267ae487622d827218489	17	plan_line
+test/expected/agg/star/dim_leaves_push_1.out	8bef5af1f526982ccdeb979d12c6c0073b6baff0	17	->  Bitmap Heap Scan on parents p
+test/expected/agg/star/dim_leaves_push_1.out	c560ffa732010ebf46ede8b3606ebafad98baba6	17	same | star | leaves_used | bypassed |    node_kind
 test/expected/agg/table_full_parity_1.out	c2739b03e980c09c7e3fecc52d3cd74232a3dd87	17	min/max                             |     10 |       0 | t       | t
 test/expected/agg/table_full_parity_1.out	d0d6398705dd71ed5a7d790b4d6f2a0d5c886136	17	min/max                             | agg     | n/a     | agg     | agg     | a
 test/expected/agg/table_full_parity_1.out	d15865cf509f7f96b3707558d2832ac85f19c58b	17	404 |      404 | t
@@ -277,8 +329,16 @@ test/expected/agg/two/refusal_labels_1.out	d53dcbb7f2d289018ab8b69543b29542d04d7
 test/expected/agg/two/refusal_labels_1.out	e4cf9513ea82a6382853ca23ba2539662bce03db	17	?column?
 test/expected/agg/unnest_int_cast_scale_1.out	0ebcce9191420918a25619f394c021983ee5b60c	17	4 | [{"sum": 6000}]                                    | t    | t
 test/expected/agg/unnest_int_cast_scale_f1_1.out	0ebcce9191420918a25619f394c021983ee5b60c	17	4 | [{"sum": 6000}]                                    | t    | t
+test/expected/agg/unnest/joined_map_preagg_and_jsonqual_1.out	21c79758efb45f3ef6f863be578497b872139548	17	alone | t      | t          | t
+test/expected/agg/unnest/joined_map_preagg_and_jsonqual_1.out	60df98aa77392de73ca5bcdd008815947dd732cd	17	dim_group | t      | t          | t
+test/expected/agg/unnest/joined_map_preagg_and_jsonqual_1.out	6743490b1509bc405a1ee6cd01be8cad168664c7	17	inner_filtered | t      | t          | t
+test/expected/agg/unnest/joined_map_preagg_and_jsonqual_1.out	747f7b0411fbf58c6e37e3ee0a7df535cfbd9ba0	17	duplicate_keys | t      | t          | t
+test/expected/agg/unnest/joined_map_preagg_and_jsonqual_1.out	78e2afc37ef0b98a0bd0e0ea78448af3aafa8277	17	inner_all | t      | t          | t
+test/expected/agg/unnest/joined_map_preagg_and_jsonqual_1.out	82635516c42bedfa8bc4e4ae2e19ca93c0ab8e21	17	slab | t      | t          | t
+test/expected/agg/unnest/joined_map_preagg_and_jsonqual_1.out	8e7bd5ba7a1902b11a4d007fed59f8b5be2e0878	17	semi | t      | t          | t
 test/expected/agg/unnest/map_member_casts_1.out	3bebe8a72273692aa52a1e20b6f6f0e932216dbb	17	t
 test/expected/agg/unnest/map_member_casts_1.out	f3c0b4b28a861450d2365962caf1d01f4f434492	17	1 | float8 cast      | scan same
+test/expected/agg/unnest/map_preagg_dim_keys_1.out	b95e70372608916714f959faab4654b273a31df6	17	all_keys | t      | t          | t
 test/expected/agg/unnest/table_each_derived_filter_1.out	001722306cc6cb18881216eec4f8884c660547ae	17	je_t2 | 01. JSON_EXISTS uncond formatted_expr raises         | f      | t    |
 test/expected/agg/unnest/table_each_derived_filter_1.out	13702a91b587bcfb570ad4c25c43969873a0fe7a	17	rc_t2 | 10. JOIN rc_dim count(ROW) foreign var    | f      | t    | [{"cut": 0,
 test/expected/agg/unnest/table_each_derived_filter_1.out	19c1ca9272068ccc15d3fa0b339b70477d454843	17	rc_c2 | 10. JOIN rc_dim count(ROW) foreign var    | f      | t    | [{"cut": 0,
@@ -293,6 +353,7 @@ test/expected/agg/unnest/table_each_derived_filter_1.out	a6128fc92dce9eecfa32428
 test/expected/agg/unnest/table_each_derived_filter_1.out	c01ad895cf2535d5d06a61782ad68b8cfd4f085c	17	je_t1 | 01. JSON_EXISTS uncond formatted_expr raises         | f      | t    |
 test/expected/agg/unnest/table_each_derived_filter_1.out	d891e1b91b8343b491586cc647f8170c256e6b03	17	rc_c1 | 01. elem0 uncond WHERE raises             | t      | t    | ERR 22023:
 test/expected/agg/unstorable_values_1.out	3bebe8a72273692aa52a1e20b6f6f0e932216dbb	17	t
+test/expected/agg/values_dim_raise_order_1.out	9aeec79feebc870e08a481c18af020faee2e5352	17	t|t
 test/expected/agg/vleaf_overflow_1.out	40bca7bd474bdea0adf4d57e7ff6f7630e85a66f	17	t                | t                 | t
 test/expected/agg/vleaf_overflow_f1_1.out	40bca7bd474bdea0adf4d57e7ff6f7630e85a66f	17	t                | t                 | t
 test/expected/agg/window/rolling_wide_unnest_1.out	570ef451e0c2155b19e72e62851ffc43257daf2e	17 18 19	wide_72_cols | t        |   25 |      0
@@ -378,6 +439,7 @@ test/expected/col/skip_map_1.out	d90b0b4dfa757a4884a224c2f7433556ab57ef1b	18	sm 
 test/expected/col/skip_map_1.out	f8f4825b56bd92ba01a2773d6c6cb884eb7b03df	18	sm_z | avg(f)  | 3 | k = 500               | normal                    |
 test/expected/col/skip_map_1.out	fcfb8eb492b07fe4cc2646c01efefe1e869aae9d	18	sm   | sum(id) | 6 | k < 0                 | normal                    |
 test/expected/col/suggest_paths_1.out	36bba91cc3486ccd0e47eb5f3659a4cc13fe31e8	17	5 | t    | t
+test/expected/col/topn/basic_1.out	084c3976bc121168f8a8d24d61f998d4afa25c4d	17	same 10
 test/expected/col/unique_include_1.out	3dbdb29126bde0c2e9c857c87803f3ce048f2659	17	ERROR:  duplicate key value violates unique constraint "oc_t"
 test/expected/col/unique_include_1.out	66ea0d72f447342901b546843f5ab5aa70e96f71	17	id | t |  v
 test/expected/col/unique_include_1.out	7d210d41f1846891ffbd61ed4ebeddb8fda9fe70	17	ERROR:  unexpected non-btree speculative unique index

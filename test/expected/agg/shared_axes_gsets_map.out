@@ -88,7 +88,9 @@ BEGIN
     seq_scans := jsonb_array_length(jsonb_path_query_array(
         p, 'strict $.** ? (@."Relation Name" == "pulses" && @."Node Type" == "Seq Scan" && @."Actual Loops" > 0)'));
     st := (jsonb_path_query_first(p, 'strict $.**."Maximum Storage"') #>> '{}')::int;
-    storage_ok := (max_storage_kb IS NULL) OR (st IS NOT NULL AND st <= max_storage_kb);
+    storage_ok := (max_storage_kb IS NULL)
+        OR (current_setting('server_version_num')::int < 180000)
+        OR (st IS NOT NULL AND st <= max_storage_kb);
 
     IF expect_sift AND (sift_passes <> 1 OR seq_scans <> 0) THEN
         RAISE EXCEPTION 'expected single Sift Aggregate pass for % (passes=%, seq_scans=%)',

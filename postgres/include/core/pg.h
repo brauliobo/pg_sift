@@ -443,9 +443,14 @@ sift_node_disabled(const Plan *plan, const List *kids)
 static inline int
 sift_nodes_disabled(const Plan *plan)
 {
-	List	   *kids = sift_plan_kids(plan);
-	int			nodes = sift_node_disabled(plan, kids);
+	List	   *kids;
+	int			nodes;
 	ListCell   *lc;
+	/* Match PG 18: CustomScan (Sift *) does not propagate its custom_plans' disabled_nodes. */
+	if (IsA(plan, CustomScan) && strncmp(((const CustomScan *) plan)->methods->CustomName, "Sift ", 5) == 0)
+		return strcmp(((const CustomScan *) plan)->methods->CustomName, "Sift Hash Join") == 0 ? !enable_hashjoin : 0;
+	kids = sift_plan_kids(plan);
+	nodes = sift_node_disabled(plan, kids);
 	if (plan->lefttree)
 		nodes += sift_nodes_disabled(plan->lefttree);
 	if (plan->righttree)
@@ -457,7 +462,10 @@ sift_nodes_disabled(const Plan *plan)
 static inline int
 sift_plan_disabled(const Plan *plan, double *cost)
 {
-	*cost = plan->total_cost;
+	double		c = plan->total_cost;
+	if (c >= disable_cost)
+		c -= (double) (int64) (c / disable_cost) * disable_cost;
+	*cost = c;
 	return sift_nodes_disabled(plan);
 }
 #endif

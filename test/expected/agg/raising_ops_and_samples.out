@@ -112,7 +112,7 @@ SELECT c.* FROM unnest(ARRAY['fs8', 'fs8_c', 'fs8_1', 'fs8_c1']) t, (VALUES
 RESET work_mem;
 -- Same-tx ALTER OPERATOR FAMILY must invalidate family_of_user cache immediately
 CREATE FUNCTION raise_cmp8(int8, int8) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $f$BEGIN RAISE EXCEPTION 'raise_cmp8'; END $f$;
-CREATE OPERATOR ===~ (LEFTARG = int8, RIGHTARG = int8, FUNCTION = int8eq, MERGES);
+CREATE OPERATOR ===~ (LEFTARG = int8, RIGHTARG = int8, FUNCTION = int8eq, COMMUTATOR = ===~, MERGES);
 CREATE OPERATOR FAMILY fam_same_tx USING btree;
 ALTER OPERATOR FAMILY fam_same_tx USING btree ADD
   OPERATOR 1 < (int8, int8), OPERATOR 2 <= (int8, int8), OPERATOR 3 ===~ (int8, int8),

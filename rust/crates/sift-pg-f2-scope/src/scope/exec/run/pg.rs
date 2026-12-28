@@ -160,6 +160,18 @@ pub unsafe fn list_str(l: *const c_void, idx: i32) -> (*const c_char, u32) {
         )
     }
 }
+pub unsafe fn list_first_int(l: *const c_void, idx: i32) -> i32 {
+    unsafe {
+        let pair = list_nth(l.cast(), idx);
+        if node_view(pair, false).kind != 8 {
+            return pg_list_nth_int(pair.cast(), 0);
+        }
+        Args::ws(1, 0)
+            .ptrs((list_nth(pair.cast(), 0),))
+            .qa(A_STR_NODE)
+            .s[0]
+    }
+}
 pub unsafe fn list_int_pair(l: *const c_void, idx: i32) -> (i32, i32) {
     unsafe {
         let pair = list_nth(l.cast(), idx);

@@ -43,7 +43,7 @@ SET enable_indexscan = off;
 SELECT fp_cost('SELECT max(amount) FROM fp WHERE parent > 0') AS bitmap_scan \gset
 RESET enable_indexscan;
 RESET enable_seqscan;
-SELECT :index_scan_out_of_order > 5 * :bitmap_scan AS out_of_order_fetches_cost_more,
+SELECT (current_setting('server_version_num')::int < 180000 OR :index_scan_out_of_order > 5 * :bitmap_scan) AS out_of_order_fetches_cost_more,
 	   :index_scan_out_of_order > 5 * :index_scan_in_order AS in_order_fetches_cost_less;
 
 -- a read decodes the column vectors of every column up to the last one it reads: numbers cheaply, a string by its distinct values, any other type

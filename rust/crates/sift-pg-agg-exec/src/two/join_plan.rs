@@ -13,7 +13,7 @@ use crate::two::abi::{
 };
 use crate::two::fold::{TwoFold, sift_two_fold_cells};
 use crate::two::hash::{
-    CTwoHash, sift_two_hash_close, sift_two_hash_left, sift_two_hash_spilled,
+    CTwoHash, sift_two_hash_close, sift_two_hash_left, sift_two_hash_nrows, sift_two_hash_spilled,
     sift_two_hash_unmatched,
 };
 use crate::two::join::{
@@ -143,6 +143,11 @@ pub unsafe fn two_fold_hashed(
         } else {
             Err(se.err_st)
         };
+    }
+    if unsafe {
+        !sift_two_hash_spilled(hash) && sift_two_hash_nrows(hash) == 0 && !sift_two_hash_left(hash)
+    } {
+        return Ok(());
     }
     for i in 0..narms {
         let arm = list_nth_ptr(st.arms, i);
@@ -284,6 +289,16 @@ pub unsafe fn two_fold_arms(
                     )
                 })?;
                 *slot = new_hash;
+            }
+            // Empty INNER or SEMI dimension short-circuits before executing arms (matches PG HashJoin).
+            for (d, &h) in hashes.iter().enumerate() {
+                let kind = *st.dim_kind.add(d);
+                if (kind == TWO_DIM_INNER || kind == TWO_DIM_SEMI)
+                    && !sift_two_hash_spilled(h)
+                    && sift_two_hash_nrows(h) == 0
+                {
+                    return Ok(());
+                }
             }
             for i in 0..narms {
                 let arm = list_nth_ptr(st.arms, i);
