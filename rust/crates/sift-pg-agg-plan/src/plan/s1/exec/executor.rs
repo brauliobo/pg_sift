@@ -16,7 +16,7 @@ pub use crate::plan::host::pg::{
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, operations, pg};
 use crate::plan::node::datum::{
-    sift_agg_native_datum, sift_agg_numeric_nan, sift_agg_result_put, vec_datum_res,
+    datum_numeric_nan_res, native_datum_res, result_put_res, vec_datum_res,
 };
 use crate::plan::order::bsort::sift_bsort_end;
 use crate::plan::order::bsort_cursor::{
@@ -27,6 +27,9 @@ use crate::plan::pb::exports::join::sift_agg_step_open;
 use crate::plan::s1::op_e;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::pg::{
+    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID,
+};
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{
     BufFileClose, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileTell, BufFileWrite,
@@ -214,16 +217,11 @@ pub fn native_datum(
     typid: u64,
     scale: u64,
 ) -> Result<u64, SiftError> {
-    invoke::u64_ptr_u16_u32_int(
-        sift_agg_native_datum as *mut c_void,
-        vector,
-        row,
-        typid,
-        scale as i32 as i64 as u64,
-    )
+    let vec = unsafe { &*vector.cast::<sift_pg_agg_abi::vector::CSiftVec>() };
+    Ok(native_datum_res(vec, row as u16, typid as u32, scale as i32)? as u64)
 }
 pub fn numeric_nan() -> Result<u64, SiftError> {
-    invoke::u64(sift_agg_numeric_nan as *mut c_void)
+    Ok(datum_numeric_nan_res()? as u64)
 }
 pub fn put_result(
     typid: u64,
@@ -232,6 +230,21 @@ pub fn put_result(
     value: u64,
     expression: *mut c_void,
 ) -> Result<(), SiftError> {
+    let oid = typid as u32;
+    if matches!(
+        oid,
+        INT2OID
+            | INT4OID
+            | DATEOID
+            | BOOLOID
+            | INT8OID
+            | TIMESTAMPOID
+            | TIMESTAMPTZOID
+            | FLOAT4OID
+            | FLOAT8OID
+    ) {
+        return result_put_res(oid, vector, row as u16, value as usize);
+    }
     let results = fd_ptr(expression, FD_SIFTAGGPGEXPR_RESULT_CX);
     let context = if results.is_null() {
         tuple_memory(fd_ptr(expression, FD_SIFTAGGPGEXPR_ECONTEXT))
@@ -239,15 +252,9 @@ pub fn put_result(
         results
     };
     let old = pg::switch(context);
-    invoke::void_u32_ptr_u16_u64(
-        sift_agg_result_put as *mut c_void,
-        typid,
-        vector,
-        row,
-        value,
-    )?;
+    let res = result_put_res(oid, vector, row as u16, value as usize);
     let _ = pg::switch(old);
-    Ok(())
+    res
 }
 pub fn open_step(
     state: *mut c_void,

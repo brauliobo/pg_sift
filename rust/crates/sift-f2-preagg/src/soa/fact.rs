@@ -771,7 +771,9 @@ fn unpack_fact_body_streams_flat(
                     )
                     .and_then(|ndiff| {
                         streams.ensure_meas_flat(layout, id_to_idx, m, aos_blk, scratch)?;
-                        scratch.meas.resize(ndiff, PreaggMeasure::default());
+                        if scratch.meas.len() < ndiff {
+                            scratch.meas.resize(ndiff, PreaggMeasure::default());
+                        }
                         if !unpack_float_meas_scratch(
                             sp,
                             ndiff,
@@ -808,7 +810,9 @@ fn unpack_fact_body_streams_flat(
                     res?;
                 }
                 _ => {
-                    scratch.meas.resize(n, PreaggMeasure::default());
+                    if scratch.meas.len() < n {
+                        scratch.meas.resize(n, PreaggMeasure::default());
+                    }
                     if !unpack_float_meas_scratch(
                         sp,
                         n,
@@ -845,7 +849,9 @@ fn unpack_fact_body_streams_flat(
                     "invalid mixed fact bins mask",
                     |sp, eq_bm, ndiff, scratch| {
                         streams.ensure_bins_flat(layout, id_to_idx, aos_blk, scratch)?;
-                        scratch.tmp.resize(SIFT_PAG_NBINS * ndiff, 0);
+                        if scratch.tmp.len() < SIFT_PAG_NBINS * ndiff {
+                            scratch.tmp.resize(SIFT_PAG_NBINS * ndiff, 0);
+                        }
                         for b in 0..SIFT_PAG_NBINS {
                             if !get_sub_vec(
                                 sp,
@@ -904,9 +910,13 @@ fn unpack_fact_body_streams_flat(
 
     if (fact_flags & SIFT_SOA_FACT_HAS_ENUM) != 0 {
         let (slot_mask, nn_eq_cnt_mask, dict) = read_fact_enum_header(sp, n, has_enum_nn)?;
-        scratch.tmp.resize(n, 0);
-        scratch.tmp2.resize(n, 0);
-        if has_enum_nn {
+        if scratch.tmp.len() < n {
+            scratch.tmp.resize(n, 0);
+        }
+        if scratch.tmp2.len() < n {
+            scratch.tmp2.resize(n, 0);
+        }
+        if has_enum_nn && scratch.tmp3.len() < n {
             scratch.tmp3.resize(n, 0);
         }
         assert!(

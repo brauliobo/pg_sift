@@ -379,8 +379,10 @@ pub unsafe fn key_matches(d: &CSiftStarDim, row0: u32, k: &[ProbeCell]) -> bool 
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = row0 as usize;
-        for (c, kc) in k.iter().enumerate().take(d.shape.nkeys as usize) {
-            let da = *d.null[c].add(idx) != 0;
+        let nk = d.shape.nkeys as usize;
+        for c in 0..nk {
+            let kc = k.get_unchecked(c);
+            let da = *(*d.null.get_unchecked(c)).add(idx) != 0;
             let db = kc.isnull;
             if da || db {
                 if da != db {
@@ -388,21 +390,22 @@ pub unsafe fn key_matches(d: &CSiftStarDim, row0: u32, k: &[ProbeCell]) -> bool 
                 }
                 continue;
             }
-            if d.shape.kcls[c] == SSC_STR {
-                let dlen = *d.len[c].add(idx);
+            if *d.shape.kcls.get_unchecked(c) == SSC_STR {
+                let dlen = *(*d.len.get_unchecked(c)).add(idx);
                 if dlen != kc.len {
                     return false;
                 }
                 if dlen > 0 {
-                    let a = d.arena.cast::<u8>().add(*d.col[c].add(idx) as usize);
+                    let a = d
+                        .arena
+                        .cast::<u8>()
+                        .add(*(*d.col.get_unchecked(c)).add(idx) as usize);
                     if !bytes_eq_fast(a, kc.p.cast::<u8>(), dlen as usize) {
                         return false;
                     }
                 }
-            } else {
-                if *d.col[c].add(idx) != (kc.i as u64) {
-                    return false;
-                }
+            } else if *(*d.col.get_unchecked(c)).add(idx) != (kc.i as u64) {
+                return false;
             }
         }
         true
@@ -863,6 +866,44 @@ pub unsafe fn sift_star_gather_bits(
     unsafe { gather_scalar(&*d_ptr, pay, dim_row, n, out, valid_out, false) };
 }
 
+#[inline(always)]
+unsafe fn gather_str_loop(
+    dim_row: *const u32,
+    n: usize,
+    out: *mut CSiftStrView,
+    valid_out: *mut u64,
+    mut fetch: impl FnMut(u32) -> Option<CSiftStrView>,
+) {
+    // SAFETY: caller guarantees `dim_row`, `out`, and `valid_out` cover `n` rows.
+    unsafe {
+        let mut prev_row = 0u32;
+        let mut prev_ok = false;
+        let mut prev_sv = CSiftStrView::empty();
+        for base in (0..n).step_by(64) {
+            let mut valid = 0u64;
+            let end = n.min(base + 64);
+            for i in base..end {
+                let row = *dim_row.add(i);
+                if row != prev_row {
+                    prev_row = row;
+                    if let Some(sv) = if row != 0 { fetch(row - 1) } else { None } {
+                        prev_ok = true;
+                        prev_sv = sv;
+                    } else {
+                        prev_ok = false;
+                        prev_sv = CSiftStrView::empty();
+                    }
+                }
+                if prev_ok {
+                    valid |= 1 << (i - base);
+                }
+                *out.add(i) = prev_sv;
+            }
+            *valid_out.add(base >> 6) = valid;
+        }
+    }
+}
+
 /// Gathers string payload column `pay` (`sift_star_gather_str`).
 ///
 /// # Safety
@@ -883,39 +924,31 @@ pub unsafe fn sift_star_gather_str(
         let arena = d.arena;
         if d.dense {
             let (offsets, lengths, dnull) = (d.dpay[pay].cast::<u64>(), d.dlen[pay], d.dnull[pay]);
-            for base in (0..n).step_by(64) {
-                let mut valid = 0u64;
-                for i in base..n.min(base + 64) {
-                    let row = *dim_row.add(i);
-                    let idx = row.wrapping_sub(1);
-                    *out.add(i) =
-                        if row != 0 && ((*dnull.add((idx >> 6) as usize) >> (idx & 63)) & 1) == 0 {
-                            valid |= 1 << (i - base);
-                            let idx = idx as usize;
-                            vstr_make(arena.add(*offsets.add(idx) as usize), *lengths.add(idx))
-                        } else {
-                            CSiftStrView::empty()
-                        };
+            gather_str_loop(dim_row, n, out, valid_out, |idx| {
+                if ((*dnull.add((idx >> 6) as usize) >> (idx & 63)) & 1) == 0 {
+                    let i = idx as usize;
+                    Some(vstr_make(
+                        arena.add(*offsets.add(i) as usize),
+                        *lengths.add(i),
+                    ))
+                } else {
+                    None
                 }
-                *valid_out.add(base >> 6) = valid;
-            }
+            });
         } else {
             let col = d.shape.nkeys as usize + pay;
             let (offsets, lengths, nulls) = (d.col[col], d.len[col], d.null[col]);
-            for base in (0..n).step_by(64) {
-                let mut valid = 0u64;
-                for i in base..n.min(base + 64) {
-                    let row = *dim_row.add(i);
-                    let idx = row.wrapping_sub(1) as usize;
-                    *out.add(i) = if row != 0 && *nulls.add(idx) == 0 {
-                        valid |= 1 << (i - base);
-                        vstr_make(arena.add(*offsets.add(idx) as usize), *lengths.add(idx))
-                    } else {
-                        CSiftStrView::empty()
-                    };
+            gather_str_loop(dim_row, n, out, valid_out, |idx| {
+                let i = idx as usize;
+                if *nulls.add(i) == 0 {
+                    Some(vstr_make(
+                        arena.add(*offsets.add(i) as usize),
+                        *lengths.add(i),
+                    ))
+                } else {
+                    None
                 }
-                *valid_out.add(base >> 6) = valid;
-            }
+            });
         }
         let used = n.div_ceil(64);
         ptr::write_bytes(valid_out.add(used), 0, SIFT_VEC_WORDS - used);

@@ -276,82 +276,81 @@ pub(crate) fn decode_five_bins_flat(
     let (c, rest) = rest.split_at(np);
     let (d, e) = rest.split_at(np);
     #[inline(always)]
-    fn write_one(
-        dst: &mut [u8],
-        a: u64,
-        b: u64,
-        c: u64,
-        d: u64,
-        e: u64,
-        elide_b: Option<usize>,
-        tot: u64,
-    ) -> bool {
-        let vals = match elide_b {
-            None => [a as u32, b as u32, c as u32, d as u32, e as u32],
-            Some(eb) => {
-                let sum = a.wrapping_add(b).wrapping_add(c).wrapping_add(d);
-                if sum > tot || tot - sum > u64::from(u32::MAX) {
-                    return false;
-                }
-                let m = (tot - sum) as u32;
-                let (a, b, c, d) = (a as u32, b as u32, c as u32, d as u32);
-                match eb {
-                    0 => [m, a, b, c, d],
-                    1 => [a, m, b, c, d],
-                    2 => [a, b, m, c, d],
-                    3 => [a, b, c, m, d],
-                    _ => [a, b, c, d, m],
-                }
-            }
+    fn write_elided<const EB: usize>(dst: &mut [u8], v: [u64; 4], tot: u64) -> bool {
+        let sum = v[0]
+            .wrapping_add(v[1])
+            .wrapping_add(v[2])
+            .wrapping_add(v[3]);
+        if sum > tot || tot - sum > u64::from(u32::MAX) {
+            return false;
+        }
+        let m = (tot - sum) as u32;
+        let [a, b, c, d] = [v[0] as u32, v[1] as u32, v[2] as u32, v[3] as u32];
+        let vals = match EB {
+            0 => [m, a, b, c, d],
+            1 => [a, m, b, c, d],
+            2 => [a, b, m, c, d],
+            3 => [a, b, c, m, d],
+            _ => [a, b, c, d, m],
         };
         write_five_bins_le(dst, vals);
         true
     }
-    let cells = aos_blk.chunks_exact_mut(csize).zip(totals);
-    if let Some(pres) = present
-        && np < n
-    {
-        let mut p = 0usize;
-        for ((cell, &total), &flag) in cells.zip(&pres[..n]) {
-            if flag != 0 {
-                if p >= np {
-                    return false;
+    macro_rules! run_bins {
+        (|$dst:ident, $p:ident, $tot:ident| $body:expr) => {{
+            if let Some(pres) = present
+                && np < n
+            {
+                let mut $p = 0usize;
+                for ((cell, &$tot), &flag) in aos_blk
+                    .chunks_exact_mut(csize)
+                    .zip(&totals[..n])
+                    .zip(&pres[..n])
+                {
+                    if flag != 0 {
+                        let $dst = &mut cell[bins_off..bins_off + 20];
+                        if $p >= np || !$body {
+                            return false;
+                        }
+                        $p += 1;
+                    }
                 }
-                let ev = if elide_b.is_none() { e[p] } else { 0 };
-                if !write_one(
-                    &mut cell[bins_off..bins_off + 20],
-                    a[p],
-                    b[p],
-                    c[p],
-                    d[p],
-                    ev,
-                    elide_b,
-                    total,
-                ) {
-                    return false;
+            } else {
+                assert!(np == n);
+                for ($p, (cell, &$tot)) in aos_blk
+                    .chunks_exact_mut(csize)
+                    .zip(&totals[..n])
+                    .enumerate()
+                {
+                    let $dst = &mut cell[bins_off..bins_off + 20];
+                    if !$body {
+                        return false;
+                    }
                 }
-                p += 1;
             }
-        }
-    } else {
-        assert!(np == n);
-        for (i, (cell, &total)) in cells.enumerate() {
-            let ev = if elide_b.is_none() { e[i] } else { 0 };
-            if !write_one(
-                &mut cell[bins_off..bins_off + 20],
-                a[i],
-                b[i],
-                c[i],
-                d[i],
-                ev,
-                elide_b,
-                total,
-            ) {
-                return false;
-            }
-        }
+            true
+        }};
     }
-    true
+    match elide_b {
+        None => run_bins!(|dst, p, _tot| {
+            write_five_bins_le(
+                dst,
+                [
+                    a[p] as u32,
+                    b[p] as u32,
+                    c[p] as u32,
+                    d[p] as u32,
+                    e[p] as u32,
+                ],
+            );
+            true
+        }),
+        Some(0) => run_bins!(|dst, p, t| write_elided::<0>(dst, [a[p], b[p], c[p], d[p]], t)),
+        Some(1) => run_bins!(|dst, p, t| write_elided::<1>(dst, [a[p], b[p], c[p], d[p]], t)),
+        Some(2) => run_bins!(|dst, p, t| write_elided::<2>(dst, [a[p], b[p], c[p], d[p]], t)),
+        Some(3) => run_bins!(|dst, p, t| write_elided::<3>(dst, [a[p], b[p], c[p], d[p]], t)),
+        Some(_) => run_bins!(|dst, p, t| write_elided::<4>(dst, [a[p], b[p], c[p], d[p]], t)),
+    }
 }
 
 fn unpack_bins_stream_flat(

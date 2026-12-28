@@ -118,7 +118,25 @@ pub fn toast_raw_size(d: usize) -> Result<usize, SiftError> {
     Ok(a.value0 as usize)
 }
 
+#[inline]
 fn detoast_packed(d: usize) -> Result<(*const u8, u32), SiftError> {
+    #[cfg(target_endian = "little")]
+    if d != 0 {
+        // SAFETY: `d` is a valid non-null PG varlena `Datum` pointer.
+        unsafe {
+            let p = d as *const u8;
+            let b0 = *p;
+            if (b0 & 0x01) != 0 {
+                if b0 != 0x01 {
+                    let total = u32::from(b0 >> 1);
+                    return Ok((p.add(1), total.saturating_sub(1)));
+                }
+            } else if (b0 & 0x03) == 0 {
+                let total = p.cast::<u32>().read_unaligned() >> 2;
+                return Ok((p.add(4), total.saturating_sub(4)));
+            }
+        }
+    }
     let mut a = ca::Text::default();
     a.value0 = d as u64;
     a.execute()?;
@@ -208,7 +226,12 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
     }
 }
 
-fn result_put_res(typid: u32, data: *mut c_void, r: u16, d: usize) -> Result<(), SiftError> {
+pub(crate) fn result_put_res(
+    typid: u32,
+    data: *mut c_void,
+    r: u16,
+    d: usize,
+) -> Result<(), SiftError> {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let idx = usize::from(r);

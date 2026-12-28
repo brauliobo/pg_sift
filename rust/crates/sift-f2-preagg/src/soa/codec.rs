@@ -137,9 +137,31 @@ fn unpack_blocks<const WIDTH: usize>(src: &[u8], base: u64, out: &mut [u64]) {
                 *v = base.wrapping_add((packed >> (i * WIDTH)) & mask);
             }
         } else if WIDTH <= 16 {
-            let mut word = [0; 16];
-            word[..WIDTH].copy_from_slice(chunk);
-            let packed = u128::from_le_bytes(word);
+            let lo = u64::from_le_bytes([
+                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
+            ]);
+            let hi = match WIDTH {
+                9 => u64::from(chunk[8]),
+                10 => u64::from(u16::from_le_bytes([chunk[8], chunk[9]])),
+                11 => u64::from(u32::from_le_bytes([chunk[8], chunk[9], chunk[10], 0])),
+                12 => u64::from(u32::from_le_bytes([
+                    chunk[8], chunk[9], chunk[10], chunk[11],
+                ])),
+                13 => u64::from_le_bytes([
+                    chunk[8], chunk[9], chunk[10], chunk[11], chunk[12], 0, 0, 0,
+                ]),
+                14 => u64::from_le_bytes([
+                    chunk[8], chunk[9], chunk[10], chunk[11], chunk[12], chunk[13], 0, 0,
+                ]),
+                15 => u64::from_le_bytes([
+                    chunk[8], chunk[9], chunk[10], chunk[11], chunk[12], chunk[13], chunk[14], 0,
+                ]),
+                _ => u64::from_le_bytes([
+                    chunk[8], chunk[9], chunk[10], chunk[11], chunk[12], chunk[13], chunk[14],
+                    chunk[15],
+                ]),
+            };
+            let packed = u128::from(lo) | (u128::from(hi) << 64);
             for (i, v) in block.iter_mut().enumerate() {
                 *v = base.wrapping_add((packed >> (i * WIDTH)) as u64 & mask);
             }

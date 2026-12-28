@@ -888,12 +888,17 @@ static inline Datum pgexpr_input(const SiftVec *v, uint16 r, Oid typid, int scal
 			double x = ((const double *)v->data)[r];
 			return typid == FLOAT4OID ? sift_f4_datum(x) : Float8GetDatum(x);
 		}
-		case SVEC_STRVIEW:
+		case SVEC_STRVIEW: {
+			const SiftStrView *sv = &((const SiftStrView *)v->data)[r];
+			const char *bytes = sv->len <= 12 ? (const char *)sv->prefix : sv->u.ptr;
+			return PointerGetDatum(cstring_to_text_with_len(bytes, (int)sv->len));
+		}
 		case SVEC_DICT32: {
-			const uint8 *bytes;
-			uint32 len;
-			sift_rs_rows_text_at(v, r, &bytes, &len);
-			return PointerGetDatum(cstring_to_text_with_len((const char *)bytes, (int)len));
+			const SiftGranuleDict *d = v->dict;
+			uint32 code = ((const uint32 *)v->data)[r];
+			uint32 off = d->off[code];
+			uint32 len = d->off[code + 1] - off;
+			return PointerGetDatum(cstring_to_text_with_len(d->bytes + off, (int)len));
 		}
 		default:
 			return sift_agg_vec_datum(v, r, typid, scale, isnull);
@@ -905,27 +910,32 @@ SiftStatus sift_pgexpr_eval_mask(SiftAggPgExpr *x, const SiftVec *const *inputs,
 	ExprContext *ec = x->econtext;
 	TupleTableSlot *slot = x->slot;
 	MemoryContext caller = CurrentMemoryContext;
+	MemoryContext per_tuple = ec->ecxt_per_tuple_memory;
+	int			nin = x->nin;
+	bool		byval = x->eval_byval;
+	int16		typlen = x->eval_typlen;
 	SIFT_HOST_TRY(err, st) {
+		ExecClearTuple(slot);
+		ExecStoreVirtualTuple(slot);
+		MemoryContextSwitchTo(per_tuple);
 		for (int w = 0; w < nw; w++) {
 			for (uint64 bits = mask[w]; bits; bits &= bits - 1) {
 				uint16		r = first + w * 64 + pg_rightmost_one_pos64(bits);
 				Datum		value;
-				MemoryContextSwitchTo(ec->ecxt_per_tuple_memory);
-				ExecClearTuple(slot);
-				for (int i = 0; i < x->nin; i++)
+				for (int i = 0; i < nin; i++)
 					slot->tts_values[i] = pgexpr_input(inputs[i], r, x->in[i].typid,
 															 x->in[i].scale, &slot->tts_isnull[i]);
-				ExecStoreVirtualTuple(slot);
 				value = ExecEvalExpr(x->state, ec, &x->isnull[r]);
-				if (!x->eval_byval && !x->isnull[r]) {
+				if (!byval && !x->isnull[r]) {
 					MemoryContextSwitchTo(result);
-					value = datumCopy(value, false, x->eval_typlen);
+					value = datumCopy(value, false, typlen);
+					MemoryContextSwitchTo(per_tuple);
 				}
 				x->vals[r] = value;
-				MemoryContextSwitchTo(caller);
 				ResetExprContext(ec);
 			}
 		}
+		MemoryContextSwitchTo(caller);
 	}
 	SIFT_HOST_CATCH();
 	return st;

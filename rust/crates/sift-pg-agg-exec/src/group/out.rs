@@ -213,12 +213,19 @@ pub unsafe fn sift_rs_group_decode_keys(
             return 1;
         }
         let _ = ht;
+        if want == 0 {
+            return 0;
+        }
         let mut p = (slot.key[0] as usize as *const u8).add(4);
         let key_nulls = slot.key[1];
-        for (i, &k) in set.kidx[..nk].iter().enumerate() {
+        let kidx_ptr = set.kidx.as_ptr();
+        let mut rem_want = want;
+        for i in 0..nk {
+            let k = *kidx_ptr.add(i);
             let typid = (*keys.add(k as usize)).typid;
+            let kbit = 1u32 << (k as u32);
+            let wanted = (rem_want & kbit) != 0;
             let is_null = ((key_nulls >> i) & 1) != 0;
-            let wanted = ((want >> (k as u32)) & 1) != 0;
             if is_null {
                 if wanted {
                     *cols_out.add(out_n) = CGroupKeyCol {
@@ -232,11 +239,15 @@ pub unsafe fn sift_rs_group_decode_keys(
                         sptr: ptr::null(),
                     };
                     out_n += 1;
+                    rem_want &= !kbit;
+                    if rem_want == 0 {
+                        break;
+                    }
                 }
                 continue;
             }
             if agg_class_of_oid(typid) == SAGG_C_TEXT {
-                let slen = u32::from_ne_bytes(*(p.cast::<[u8; 4]>()));
+                let slen = p.cast::<u32>().read_unaligned();
                 let sptr = p.add(4);
                 p = p.add(4 + slen as usize);
                 if wanted {
@@ -251,9 +262,13 @@ pub unsafe fn sift_rs_group_decode_keys(
                         sptr: sptr.cast(),
                     };
                     out_n += 1;
+                    rem_want &= !kbit;
+                    if rem_want == 0 {
+                        break;
+                    }
                 }
             } else {
-                let x = i64::from_ne_bytes(*(p.cast::<[u8; 8]>()));
+                let x = p.cast::<i64>().read_unaligned();
                 p = p.add(8);
                 if wanted {
                     *cols_out.add(out_n) = CGroupKeyCol {
@@ -267,6 +282,10 @@ pub unsafe fn sift_rs_group_decode_keys(
                         sptr: ptr::null(),
                     };
                     out_n += 1;
+                    rem_want &= !kbit;
+                    if rem_want == 0 {
+                        break;
+                    }
                 }
             }
         }

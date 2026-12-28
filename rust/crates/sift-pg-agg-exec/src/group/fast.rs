@@ -468,13 +468,24 @@ pub(crate) unsafe fn wide_batch_build(
                 *len_ptr.add(k) = row_bytes as u32;
                 *nulls_ptr.add(k) = 0;
             }
+        } else if all_valid {
+            for k in 0..n_usize {
+                let r = usize::from(*sel.add(k));
+                let start = at;
+                for m in metas {
+                    append_meta_key(b, &mut buf, &mut cap, &mut at, m, r)?;
+                }
+                *off_ptr.add(k) = start as u32;
+                *len_ptr.add(k) = (at - start) as u32;
+                *nulls_ptr.add(k) = 0;
+            }
         } else {
             for k in 0..n_usize {
                 let r = usize::from(*sel.add(k));
                 let start = at;
                 let mut nulls = 0u64;
                 for (i, m) in metas.iter().enumerate() {
-                    if !all_valid && !m.is_valid(r) {
+                    if !m.is_valid(r) {
                         nulls |= 1u64 << i;
                     } else if all_fixed {
                         ptr::write_unaligned(buf.add(at).cast::<i64>(), m.int_at(r));

@@ -128,7 +128,11 @@ pub(super) unsafe extern "C" fn two_batch_gone(arg: *mut c_void) {
     }
 }
 #[inline(always)]
-unsafe fn two_agg_desc_at(ctx: &CTwoPreaggCtx, pb: Option<&CTwoPartBind>, j: usize) -> TwoAggDesc {
+pub(crate) unsafe fn two_agg_desc_at(
+    ctx: &CTwoPreaggCtx,
+    pb: Option<&CTwoPartBind>,
+    j: usize,
+) -> TwoAggDesc {
     unsafe {
         let pl = &*ctx.plan;
         let am = &pl.agg[j];
@@ -149,7 +153,7 @@ unsafe fn two_agg_desc_at(ctx: &CTwoPreaggCtx, pb: Option<&CTwoPartBind>, j: usi
         }
     }
 }
-pub(crate) unsafe fn two_preagg_cell_accs(
+pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
     ctx: &CTwoPreaggCtx,
     pb: &CTwoPartBind,
     comp: &CTwoCompIndex,
@@ -157,13 +161,14 @@ pub(crate) unsafe fn two_preagg_cell_accs(
     grp: *const CSiftPreaggGroupHdr,
     zero_mask: u64,
     exact_float: bool,
+    descs: &[TwoAggDesc],
     out: *mut CAggAcc,
 ) -> bool {
     if cd.is_null() || grp.is_null() || out.is_null() {
         return false;
     }
     unsafe {
-        let na = (*ctx.outer_spec).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
+        let na = descs.len();
         let cdr = &*cd;
         let grpr = &*grp;
         let fcnt = two_preagg_cell_fcnt(cdr, pb, grp);
@@ -175,8 +180,7 @@ pub(crate) unsafe fn two_preagg_cell_accs(
                 pag_measure(grp, m)
             }
         };
-        for (j, acc) in outs.iter_mut().enumerate() {
-            let desc = two_agg_desc_at(ctx, Some(pb), j);
+        for (j, (acc, desc)) in outs.iter_mut().zip(descs.iter()).enumerate() {
             *acc = CAggAcc {
                 n: 0,
                 v0: 0,
@@ -257,7 +261,7 @@ pub(crate) unsafe fn two_preagg_cell_accs(
                 v1: acc.v1,
             };
             let zbit = j < 64 && ((zero_mask >> j) & 1) != 0;
-            finalize_two_cell_acc(&desc, zbit, &mut ta);
+            finalize_two_cell_acc(desc, zbit, &mut ta);
             acc.n = ta.n;
             acc.v0 = ta.v0;
             acc.v1 = ta.v1;
@@ -652,6 +656,12 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
         o.g = f.g;
         o.gd = (&raw const f.gd).cast();
         let mut off = 0u32;
+        let mut descs_buf = [core::mem::MaybeUninit::<TwoAggDesc>::uninit(); TWO_MAX_AGGS];
+        let na_descs = naggs.min(TWO_MAX_AGGS);
+        for j in 0..na_descs {
+            descs_buf[j].write(two_agg_desc_at(ctx, Some(&f.bind), j));
+        }
+        let descs = core::slice::from_raw_parts(descs_buf.as_ptr().cast::<TwoAggDesc>(), na_descs);
         for &c in sift_pg_base::guard::opt_slice(f.sel, f.nsel as usize) {
             let grp_p = pag_group(cd, f.gran.cells, c);
             let grp = &*grp_p;
@@ -678,7 +688,7 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
             } else {
                 *f.null_sub_zero_mask.add(c as usize)
             };
-            *f.acc_ok.add(c as usize) = two_preagg_cell_accs(
+            *f.acc_ok.add(c as usize) = two_preagg_cell_accs_with_descs(
                 ctx,
                 &f.bind,
                 &f.comp,
@@ -686,6 +696,7 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
                 grp_p,
                 zmask,
                 exact_float,
+                descs,
                 f.acc.add((c as usize) * naggs),
             );
             if !f.sets.is_null() {

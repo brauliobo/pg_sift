@@ -179,20 +179,48 @@ unsafe fn ensure_buckets(area: *mut c_void, sh: &CDHashShardView) -> bool {
         true
     }
 }
-#[inline]
 unsafe fn key_equal(nkey: *const u8, key: *const u8, ks: usize) -> bool {
     unsafe {
         match ks {
-            12 => {
-                nkey.cast::<[u8; 12]>().read_unaligned() == key.cast::<[u8; 12]>().read_unaligned()
-            }
             8 => nkey.cast::<u64>().read_unaligned() == key.cast::<u64>().read_unaligned(),
+            12 => {
+                nkey.cast::<u64>().read_unaligned() == key.cast::<u64>().read_unaligned()
+                    && nkey.add(8).cast::<u32>().read_unaligned()
+                        == key.add(8).cast::<u32>().read_unaligned()
+            }
             16 => nkey.cast::<u128>().read_unaligned() == key.cast::<u128>().read_unaligned(),
+            24 => {
+                nkey.cast::<u128>().read_unaligned() == key.cast::<u128>().read_unaligned()
+                    && nkey.add(16).cast::<u64>().read_unaligned()
+                        == key.add(16).cast::<u64>().read_unaligned()
+            }
             32 => {
                 nkey.cast::<[u128; 2]>().read_unaligned()
                     == key.cast::<[u128; 2]>().read_unaligned()
             }
-            _ => core::slice::from_raw_parts(nkey, ks) == core::slice::from_raw_parts(key, ks),
+            40 => {
+                nkey.cast::<[u128; 2]>().read_unaligned()
+                    == key.cast::<[u128; 2]>().read_unaligned()
+                    && nkey.add(32).cast::<u64>().read_unaligned()
+                        == key.add(32).cast::<u64>().read_unaligned()
+            }
+            _ => {
+                let mut i = 0usize;
+                while i + 8 <= ks {
+                    if nkey.add(i).cast::<u64>().read_unaligned()
+                        != key.add(i).cast::<u64>().read_unaligned()
+                    {
+                        return false;
+                    }
+                    i += 8;
+                }
+                if i < ks {
+                    core::slice::from_raw_parts(nkey.add(i), ks - i)
+                        == core::slice::from_raw_parts(key.add(i), ks - i)
+                } else {
+                    true
+                }
+            }
         }
     }
 }

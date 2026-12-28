@@ -1,4 +1,6 @@
-use super::par::{TwoFoldGran, two_preagg_cell_accs, two_preagg_scale_accs};
+use super::par::{
+    TwoFoldGran, two_agg_desc_at, two_preagg_cell_accs_with_descs, two_preagg_scale_accs,
+};
 use crate::common::{err_failed, sift_host_pg_mcxt_reset};
 use crate::preagg::dist::sift_agg_preagg_dist_dvals_grow;
 use crate::preagg::elem::sift_agg_preagg_dict_str_vec;
@@ -59,6 +61,8 @@ struct RsTwoFoldHost<'a> {
     has_spine: bool,
     spine_depends_expand: bool,
     exact_float: bool,
+    naggs: usize,
+    agg_descs: [sift_f2_agg::two_preagg::fold_engine::TwoAggDesc; TWO_MAX_AGGS],
     err: *mut SiftErrBuf,
 }
 impl RsTwoFoldHost<'_> {
@@ -437,7 +441,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 } else {
                     *f.null_sub_zero_mask.add(c as usize)
                 };
-                two_preagg_cell_accs(
+                two_preagg_cell_accs_with_descs(
                     self.ctx,
                     &self.ctx.pb,
                     &self.ctx.comp_ix,
@@ -445,6 +449,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                     grp_p,
                     zm,
                     self.exact_float,
+                    &self.agg_descs[..self.naggs],
                     dst,
                 )
             } else if *f.acc_ok.add(c as usize) {
@@ -708,6 +713,17 @@ pub(crate) unsafe fn two_preagg_emit_reduced(
         has_spine: false,
         spine_depends_expand: false,
         exact_float,
+        naggs: 0,
+        agg_descs: [sift_f2_agg::two_preagg::fold_engine::TwoAggDesc {
+            src: 0,
+            outer_kind: 0,
+            arg_cls: 0,
+            ecol: 0,
+            meas: -1,
+            fclause: 0,
+            bin_mask: 0,
+            rewrite_dist_id: false,
+        }; TWO_MAX_AGGS],
         err,
     };
     run_emit_reduced(&mut host, ngroups);
@@ -723,6 +739,20 @@ impl<'a> RsTwoFoldHost<'a> {
         let has_spine = !ctx.sp.hash.is_null();
         let spine_depends_expand = ctx.sp.spine_depends_expand;
         let exact_float = sift_f2pg_two_exact_float();
+        let naggs = unsafe { (*ctx.outer_spec).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize };
+        let mut agg_descs = [sift_f2_agg::two_preagg::fold_engine::TwoAggDesc {
+            src: 0,
+            outer_kind: 0,
+            arg_cls: 0,
+            ecol: 0,
+            meas: -1,
+            fclause: 0,
+            bin_mask: 0,
+            rewrite_dist_id: false,
+        }; TWO_MAX_AGGS];
+        for (j, slot) in agg_descs.iter_mut().enumerate().take(naggs) {
+            *slot = unsafe { two_agg_desc_at(ctx, Some(&ctx.pb), j) };
+        }
         Self {
             ctx,
             o,
@@ -741,6 +771,8 @@ impl<'a> RsTwoFoldHost<'a> {
             has_spine,
             spine_depends_expand,
             exact_float,
+            naggs,
+            agg_descs,
             err,
         }
     }

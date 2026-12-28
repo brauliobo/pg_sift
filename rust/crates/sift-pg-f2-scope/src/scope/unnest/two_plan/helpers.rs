@@ -100,28 +100,63 @@ pub(crate) unsafe fn two_outer_spine_probe(
     unsafe { spine_probe(p_raw, arm, words, row, dw, kv) }
 }
 
+#[derive(Copy, Clone, Debug, Default)]
+struct OuterDynOut {
+    out_idx: u8,
+    src_idx: u8,
+    is_key: bool,
+    is_int: bool,
+    is_avg: bool,
+    typid: u32,
+}
+
 #[derive(Debug)]
 pub(crate) struct OuterOutputs {
     pub values: [Datum; SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS],
     pub nulls: [bool; SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS],
-    dynamic: u64,
+    dyn_outs: Box<[OuterDynOut]>,
 }
 
 impl OuterOutputs {
     pub(crate) unsafe fn for_plan(p_raw: *const StreamOuterPlan) -> Box<[Self]> {
         // SAFETY: the plan and all arm constants live through batch execution.
-        let plan = unsafe { &*(*p_raw).plan };
+        let p = unsafe { &*p_raw };
+        let plan = unsafe { &*p.plan };
+        let base = plan.base_spec();
         plan.arms
             .iter()
             .map(|arm| {
+                let nkeys_arm = unsafe { (*(*arm.state).spec).nkeys };
                 let mut out = Self {
                     values: [0; SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS],
                     nulls: [false; SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS],
-                    dynamic: 0,
+                    dyn_outs: Box::new([]),
                 };
+                let mut dyn_vec = Vec::new();
                 for (i, v) in arm.out.iter().enumerate().take(plan.nout) {
                     if v.constant.is_null() {
-                        out.dynamic |= 1u64 << i;
+                        if v.slot < nkeys_arm {
+                            let k = arm.key[v.slot as usize] as usize;
+                            let t = unsafe { (*base.key.add(k)).typid };
+                            dyn_vec.push(OuterDynOut {
+                                out_idx: i as u8,
+                                src_idx: k as u8,
+                                is_key: true,
+                                is_int: is_outer_int_type(t),
+                                is_avg: false,
+                                typid: t,
+                            });
+                        } else {
+                            let j = (v.slot - nkeys_arm) as usize;
+                            dyn_vec.push(OuterDynOut {
+                                out_idx: i as u8,
+                                src_idx: j as u8,
+                                is_key: false,
+                                is_int: false,
+                                is_avg: ((p.averages >> j) & 1) != 0,
+                                typid: 0,
+                            });
+                        }
                     } else {
                         let mut ci = CUNodeInfo::default();
                         unsafe { u_pg_node_unpack(v.constant, false, &mut ci) };
@@ -129,15 +164,17 @@ impl OuterOutputs {
                         out.values[i] = ci.val;
                     }
                 }
+                out.dyn_outs = dyn_vec.into_boxed_slice();
                 out
             })
             .collect()
     }
 }
 
+#[inline(always)]
 pub(crate) unsafe fn two_outer_fill_outputs(
-    p_raw: &StreamOuterPlan,
-    arm_idx: u8,
+    _p_raw: &StreamOuterPlan,
+    _arm_idx: u8,
     words: *const *mut CSiftVec,
     row: u16,
     dw: *const i64,
@@ -146,39 +183,34 @@ pub(crate) unsafe fn two_outer_fill_outputs(
     av_valid: u32,
     out: &mut OuterOutputs,
 ) {
-    let p = p_raw;
-    let plan = unsafe { &*p.plan };
-    let arm = &plan.arms[usize::from(arm_idx)];
-    let nkeys_arm = unsafe { (*(*arm.state).spec).nkeys };
-    let base = plan.base_spec();
-    let mut dynamic = out.dynamic;
-    while dynamic != 0 {
-        let i = dynamic.trailing_zeros() as usize;
-        dynamic &= dynamic - 1;
-        let v = &arm.out[i];
-        if v.slot < nkeys_arm {
-            let k = arm.key[v.slot as usize] as usize;
-            let t = unsafe { (*base.key.add(k)).typid };
-            let is_n = ((kv >> k) & 1) == 0;
-            out.nulls[i] = is_n;
-            if !is_n && is_outer_int_type(t) {
-                let w = if !dw.is_null() {
-                    unsafe { *dw.add(k) }
-                } else {
-                    unsafe { two_stream_word(&**words.add(k), t, row) }
-                };
-                out.values[i] = w as usize;
-            }
-        } else {
-            let j = (v.slot - nkeys_arm) as usize;
-            let is_n = ((av_valid >> j) & 1) == 0;
-            let val = if ((p.averages >> j) & 1) != 0 {
-                unsafe { (*av.add(j)).avg.to_bits() as usize }
+    let vals_ptr = out.values.as_mut_ptr();
+    let nulls_ptr = out.nulls.as_mut_ptr();
+    // SAFETY: `d.out_idx < SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS` and `d.src_idx` is in-bounds.
+    unsafe {
+        for d in &out.dyn_outs {
+            let i = usize::from(d.out_idx);
+            let s = usize::from(d.src_idx);
+            if d.is_key {
+                let is_n = ((kv >> s) & 1) == 0;
+                *nulls_ptr.add(i) = is_n;
+                if !is_n && d.is_int {
+                    let w = if !dw.is_null() {
+                        *dw.add(s)
+                    } else {
+                        two_stream_word(&**words.add(s), d.typid, row)
+                    };
+                    *vals_ptr.add(i) = w as usize;
+                }
             } else {
-                unsafe { (*av.add(j)).count as usize }
-            };
-            out.nulls[i] = is_n;
-            out.values[i] = val;
+                let is_n = ((av_valid >> s) & 1) == 0;
+                let val = if d.is_avg {
+                    (*av.add(s)).avg.to_bits() as usize
+                } else {
+                    (*av.add(s)).count as usize
+                };
+                *nulls_ptr.add(i) = is_n;
+                *vals_ptr.add(i) = val;
+            }
         }
     }
 }
@@ -225,6 +257,7 @@ unsafe fn build_kvecs(
                 .cast::<c_void>();
             let gp = groups.as_ptr();
             let gidx_ptr = gidx.map_or(ptr::null(), |g| g.as_ptr());
+            #[inline(always)]
             unsafe fn fill_kvec_col<T: Copy>(
                 gp: *const StreamOuterGroup,
                 gidx_ptr: *const u16,
@@ -236,27 +269,29 @@ unsafe fn build_kvecs(
                 zero: T,
                 mut map_word: impl FnMut(i64) -> Result<T, SiftStatus>,
             ) -> SiftStatus {
-                // SAFETY: caller guarantees `gp`, `gidx_ptr`, and `out` cover `n` rows.
+                // SAFETY: caller guarantees `gp`, `gidx_ptr`, and `out` cover `n` rows, and `k < SIFT_AGG_MAX_KEYS`.
                 unsafe {
+                    let (kv_ptr, kbit, has_gidx) =
+                        (kvalid.as_mut_ptr(), 1u32 << k, !gidx_ptr.is_null());
                     for r in 0..n {
-                        let gi = if gidx_ptr.is_null() {
-                            r
-                        } else {
+                        let gi = if has_gidx {
                             usize::from(*gidx_ptr.add(r))
+                        } else {
+                            r
                         };
                         let group = &*gp.add(gi);
-                        if ((group.key_valid >> k) & 1) == 0 {
+                        if (group.key_valid & kbit) == 0 {
                             if *av {
                                 kvalid[..n.div_ceil(64)].fill(u64::MAX);
                                 if n & 63 != 0 {
-                                    kvalid[n >> 6] = (1u64 << (n & 63)) - 1;
+                                    *kv_ptr.add(n >> 6) = (1u64 << (n & 63)) - 1;
                                 }
                                 *av = false;
                             }
-                            kvalid[r >> 6] &= !(1u64 << (r & 63));
+                            *kv_ptr.add(r >> 6) &= !(1u64 << (r & 63));
                             out.add(r).write(zero);
                         } else {
-                            match map_word(group.key[k]) {
+                            match map_word(*group.key.as_ptr().add(k)) {
                                 Ok(v) => out.add(r).write(v),
                                 Err(st) => return st,
                             }
@@ -484,35 +519,40 @@ pub(crate) unsafe fn two_outer_emit_table(
         let mut dbuf_i32 = [core::mem::MaybeUninit::<i32>::uninit(); VEC_LEN];
         let mut gidx = [core::mem::MaybeUninit::<u16>::uninit(); VEC_LEN];
         let nvalues = values.len();
+        let single_dist = p.distinct.count_ones() == 1;
+        let gidx_ptr = gidx.as_mut_ptr().cast::<u16>();
+        let d32_ptr = dbuf_i32.as_mut_ptr().cast::<i32>();
+        let d64_ptr = dbuf_i64.as_mut_ptr().cast::<i64>();
         while m != 0 {
             let j = m.trailing_zeros() as usize;
             m &= m - 1;
             let dt = (*s.agg.add(j)).arg.typid;
             let dvt = vec_type_of_oid(dt);
+            let is_i32 = dvt == SVEC_I32;
             let mut n = 0usize;
             for (i, d) in values.iter().enumerate() {
-                if usize::from(d.agg) == j {
-                    gidx[n].write(d.group);
+                if single_dist || usize::from(d.agg) == j {
+                    *gidx_ptr.add(n) = d.group;
                     let w = outer_datum_word(dt, d.value);
-                    if dvt == SVEC_I32 {
-                        dbuf_i32[n].write(w as i32);
+                    if is_i32 {
+                        *d32_ptr.add(n) = w as i32;
                     } else {
-                        dbuf_i64[n].write(w);
+                        *d64_ptr.add(n) = w;
                     }
                     n += 1;
                 }
                 if n > 0 && (n == VEC_LEN || i + 1 == nvalues) {
                     let mut dv = CSiftVec::default();
-                    dv.data = if dvt == SVEC_I32 {
-                        dbuf_i32.as_mut_ptr().cast()
+                    dv.data = if is_i32 {
+                        d32_ptr.cast()
                     } else {
-                        dbuf_i64.as_mut_ptr().cast()
+                        d64_ptr.cast()
                     };
                     dv.len = n as u16;
                     dv.all_valid = true;
                     dv.dense = true;
                     dv.r#type = dvt;
-                    let gidx_init = core::slice::from_raw_parts(gidx.as_ptr().cast::<u16>(), n);
+                    let gidx_init = core::slice::from_raw_parts(gidx_ptr, n);
                     crate::try_status!(sc.merge_into(
                         p,
                         fold,

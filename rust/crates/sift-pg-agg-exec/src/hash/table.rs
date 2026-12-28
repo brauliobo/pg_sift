@@ -484,25 +484,36 @@ pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD
         }
         let (salt, mask, ctrl, slots) = (hash_salt(hash), ht.mask, ht.ctrl, ht.slots);
         let (mut pos, mut step) = ((hash as u32) & mask, SIFT_HT_GROUP_WIDTH as u32);
+        #[cfg(target_arch = "x86_64")]
+        let (salt_vec, zero_vec) = if USE_SIMD {
+            use core::arch::x86_64::{_mm_set1_epi8, _mm_setzero_si128};
+            (_mm_set1_epi8(salt as i8), _mm_setzero_si128())
+        } else {
+            use core::arch::x86_64::_mm_setzero_si128;
+            (_mm_setzero_si128(), _mm_setzero_si128())
+        };
         let at = loop {
-            let mut m = {
-                #[cfg(target_arch = "x86_64")]
-                if USE_SIMD {
-                    use core::arch::x86_64::{
-                        __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8,
-                    };
-                    _mm_movemask_epi8(_mm_cmpeq_epi8(
-                        _mm_loadu_si128(ctrl.add(pos as usize).cast::<__m128i>()),
-                        _mm_set1_epi8(salt as i8),
-                    )) as u32
-                } else {
-                    sift_ht_match16_scalar(ctrl.add(pos as usize), salt)
-                }
-                #[cfg(not(target_arch = "x86_64"))]
-                {
-                    match16_fast(ctrl.add(pos as usize), salt)
-                }
+            #[cfg(target_arch = "x86_64")]
+            let (mut m, e) = if USE_SIMD {
+                use core::arch::x86_64::{
+                    __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8,
+                };
+                let cv = _mm_loadu_si128(ctrl.add(pos as usize).cast::<__m128i>());
+                (
+                    _mm_movemask_epi8(_mm_cmpeq_epi8(cv, salt_vec)) as u32,
+                    _mm_movemask_epi8(_mm_cmpeq_epi8(cv, zero_vec)) as u32,
+                )
+            } else {
+                (
+                    sift_ht_match16_scalar(ctrl.add(pos as usize), salt),
+                    sift_ht_match16_scalar(ctrl.add(pos as usize), 0),
+                )
             };
+            #[cfg(not(target_arch = "x86_64"))]
+            let (mut m, e) = (
+                match16_fast(ctrl.add(pos as usize), salt),
+                match16_fast(ctrl.add(pos as usize), 0),
+            );
             while m != 0 {
                 let s = slots.add((pos.wrapping_add(m.trailing_zeros()) & mask) as usize);
                 m &= m - 1;
@@ -510,13 +521,16 @@ pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD
                     && match k {
                         InsertKey::Inline(inl) => (*s).key == inl,
                         InsertKey::Wide(bytes, len, tail, tail_len, nulls) => {
-                            let wk = (*s).key[0] as usize as *const WideKeyHdr;
-                            let at = wk.cast::<u8>().add(WIDE_KEY_BYTES_OFF);
-                            (*s).key[1] == nulls
-                                && (*wk).len == len + tail_len
-                                && key_eq(at, bytes, len as usize)
-                                && (tail_len == 0
-                                    || key_eq(at.add(len as usize), tail, tail_len as usize))
+                            if (*s).key[1] != nulls {
+                                false
+                            } else {
+                                let wk = (*s).key[0] as usize as *const WideKeyHdr;
+                                let at = wk.cast::<u8>().add(WIDE_KEY_BYTES_OFF);
+                                (*wk).len == len + tail_len
+                                    && key_eq(at, bytes, len as usize)
+                                    && (tail_len == 0
+                                        || key_eq(at.add(len as usize), tail, tail_len as usize))
+                            }
                         }
                     };
                 if hit {
@@ -525,25 +539,6 @@ pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD
                     return Ok(());
                 }
             }
-            let e = {
-                #[cfg(target_arch = "x86_64")]
-                if USE_SIMD {
-                    use core::arch::x86_64::{
-                        __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8,
-                        _mm_setzero_si128,
-                    };
-                    _mm_movemask_epi8(_mm_cmpeq_epi8(
-                        _mm_loadu_si128(ctrl.add(pos as usize).cast::<__m128i>()),
-                        _mm_setzero_si128(),
-                    )) as u32
-                } else {
-                    sift_ht_match16_scalar(ctrl.add(pos as usize), 0)
-                }
-                #[cfg(not(target_arch = "x86_64"))]
-                {
-                    match16_fast(ctrl.add(pos as usize), 0)
-                }
-            };
             if e != 0 {
                 break pos.wrapping_add(e.trailing_zeros()) & mask;
             }

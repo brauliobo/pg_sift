@@ -15,7 +15,7 @@ use core::{ptr, slice};
 use sift_abi::agg::SVEC_I32;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::parallel_streams::{
-    apply_two_cov_dates, outer_distinct_hash, outer_key_hash_words, words_equal_mask,
+    apply_two_cov_dates, outer_distinct_hash, outer_key_hash_words,
 };
 use sift_pg_base::abi::sift_types::CAggAcc;
 pub const STREAM_GROUPS: usize = 2048;
@@ -189,25 +189,43 @@ impl StreamOuterBatchState {
     }
     #[inline(always)]
     fn group_index(&mut self, vals: &[i64], valid: u32) -> Option<usize> {
+        const GROUP_INDEX_MASK: u16 = (STREAM_GROUPS - 1) as u16;
         let nkeys = self.meta.outer_nkeys as usize;
         let naggs = self.meta.outer_naggs as usize;
         let hash = outer_key_hash_words(nkeys, vals, valid);
+        let tag = ((hash >> 16) as u16 & !GROUP_INDEX_MASK).max(STREAM_GROUPS as u16);
         debug_assert_eq!(self.group_at.len(), 2 * STREAM_GROUPS);
         let mut at = (hash as usize) & GROUP_AT_MASK;
         // SAFETY: `GROUP_AT_MASK` is `group_at.len() - 1` (power-of-two); every nonzero
-        // `entry - 1` indexes a live element of `self.groups`.
+        // entry encodes `tag | index` where `index < self.groups.len()`.
         unsafe {
             let gat = self.group_at.as_mut_ptr();
             let gptr = self.groups.as_ptr();
+            let vptr = vals.as_ptr();
             loop {
                 let entry = *gat.add(at);
                 if entry == 0 {
                     break;
                 }
-                let i = usize::from(entry - 1);
-                let g = &*gptr.add(i);
-                if g.hash == hash && g.key_valid == valid && words_equal_mask(&g.key, vals, valid) {
-                    return Some(i);
+                if (entry & !GROUP_INDEX_MASK) == tag {
+                    let i = usize::from(entry & GROUP_INDEX_MASK);
+                    let g = &*gptr.add(i);
+                    if g.hash == hash && g.key_valid == valid {
+                        let mut m = valid;
+                        let mut eq = true;
+                        let gk = g.key.as_ptr();
+                        while m != 0 {
+                            let k = m.trailing_zeros() as usize;
+                            if *gk.add(k) != *vptr.add(k) {
+                                eq = false;
+                                break;
+                            }
+                            m &= m - 1;
+                        }
+                        if eq {
+                            return Some(i);
+                        }
+                    }
                 }
                 at = (at + 1) & GROUP_AT_MASK;
             }
@@ -223,15 +241,17 @@ impl StreamOuterBatchState {
             debug_assert!(self.groups.capacity() >= STREAM_GROUPS);
             debug_assert!(self.acc.capacity() >= STREAM_GROUPS * naggs);
             let slot = self.groups.as_mut_ptr().add(i);
-            ptr::copy_nonoverlapping(vals.as_ptr(), (*slot).key.as_mut_ptr(), nkeys);
+            ptr::copy_nonoverlapping(vptr, (*slot).key.as_mut_ptr(), nkeys);
             (*slot).key_valid = valid;
             (*slot).hash = hash;
-            ptr::write_bytes((*slot).last.as_mut_ptr(), 0, naggs);
+            if (self.meta.disjoint | self.meta.distinct) != 0 {
+                ptr::write_bytes((*slot).last.as_mut_ptr(), 0, naggs);
+            }
             self.groups.set_len(i + 1);
             let old_acc = self.acc.len();
             ptr::write_bytes(self.acc.as_mut_ptr().add(old_acc), 0, naggs);
             self.acc.set_len(old_acc + naggs);
-            *self.group_at.as_mut_ptr().add(at) = (i + 1) as u16;
+            *self.group_at.as_mut_ptr().add(at) = tag | (i as u16);
             Some(i)
         }
     }
