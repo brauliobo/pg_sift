@@ -630,34 +630,79 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
         let (view, mut found) = (&*v, false);
         if !stable || ix.matches(view) {
             let mut err_res = Ok(());
-            found = ix.visit(tid, tid, |slot| {
-                let (pi, pj) = (slot.partition as usize, slot.part as usize);
-                let entry = &*view.partitions.add(pi);
-                let desc = &*(*view.partlists.add(pi)).parts.add(pj);
-                let tail = sift_f2s3_loc_tail_at(v, slot.partition);
-                match visit_desc(VisitDescArgs {
-                    rel,
-                    store,
-                    entry,
-                    desc,
-                    tail,
-                    lo: tid,
-                    hi: tid,
-                    one_block: true,
-                    load_fn,
-                    visitor,
-                    range: ptr::null(),
-                    packed_fn,
-                    packed_arg,
-                }) {
-                    Ok(stop) => stop,
-                    Err(e) => {
-                        err_res = Err(e);
-                        true
+            let mut hint = None;
+            let mut hit_slot = None;
+            if ix.slots.len() + ix.loose.len() > 1
+                && let Some((hpi, hpj)) = ix.last_slot
+            {
+                let (pi, pj) = (hpi as usize, hpj as usize);
+                if pi < usize::try_from(view.npartitions).unwrap_or(0) {
+                    let pl = &*view.partlists.add(pi);
+                    if pj < usize::try_from(pl.nparts).unwrap_or(0) {
+                        let desc = &*pl.parts.add(pj);
+                        if desc.tid_max == 0 || (desc.tid_min <= tid && desc.tid_max >= tid) {
+                            hint = Some((hpi, hpj));
+                            let entry = &*view.partitions.add(pi);
+                            let tail = sift_f2s3_loc_tail_at(v, hpi);
+                            found = visit_desc(VisitDescArgs {
+                                rel,
+                                store,
+                                entry,
+                                desc,
+                                tail,
+                                lo: tid,
+                                hi: tid,
+                                one_block: true,
+                                load_fn,
+                                visitor,
+                                range: ptr::null(),
+                                packed_fn,
+                                packed_arg,
+                            })?;
+                        }
                     }
                 }
-            });
-            err_res?;
+            }
+            if !found {
+                found = ix.visit(tid, tid, |slot| {
+                    if hint == Some((slot.partition, slot.part)) {
+                        return false;
+                    }
+                    let (pi, pj) = (slot.partition as usize, slot.part as usize);
+                    let entry = &*view.partitions.add(pi);
+                    let desc = &*(*view.partlists.add(pi)).parts.add(pj);
+                    let tail = sift_f2s3_loc_tail_at(v, slot.partition);
+                    match visit_desc(VisitDescArgs {
+                        rel,
+                        store,
+                        entry,
+                        desc,
+                        tail,
+                        lo: tid,
+                        hi: tid,
+                        one_block: true,
+                        load_fn,
+                        visitor,
+                        range: ptr::null(),
+                        packed_fn,
+                        packed_arg,
+                    }) {
+                        Ok(true) => {
+                            hit_slot = Some((slot.partition, slot.part));
+                            true
+                        }
+                        Ok(false) => false,
+                        Err(e) => {
+                            err_res = Err(e);
+                            true
+                        }
+                    }
+                });
+                err_res?;
+                if let Some(s) = hit_slot {
+                    ix.last_slot = Some(s);
+                }
+            }
         } else {
             let np = usize::try_from(view.npartitions).unwrap_or(0);
             'cand: for i in 0..np {

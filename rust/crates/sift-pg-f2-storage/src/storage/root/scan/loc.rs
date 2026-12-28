@@ -16,6 +16,7 @@ use crate::f2::storage::root::scan::prims::{
     sift_f2s3_loc_pin_release, sift_f2s3_loc_visit_gran_try,
 };
 use crate::guard::run_ffi;
+use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -23,6 +24,9 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 #[cfg(feature = "testing")]
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
+sift_pg_base::pg_backend_local! {
+    static LAST_LOC_PART_GEN: Cell<u64> = const { Cell::new(0) };
+}
 pub(super) struct LocSlabCheckRsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
     pub(super) rel: *mut HostRel,
     pub(super) store: *const sift_pg_table::types::CSiftF2Store,
@@ -409,19 +413,22 @@ pub(super) unsafe fn loc_point_rs(
                             let pl = &*(*v).partlists.add(pi);
                             let parts = pl.parts;
                             let np = pl.nparts.max(0) as usize;
-                            for j in 0..np {
-                                if found {
-                                    break;
-                                }
+                            let hint_gen = LAST_LOC_PART_GEN.with(Cell::get);
+                            let hint_j = if np > 1 && hint_gen != 0 {
+                                (0..np).find(|&j| (*parts.add(j)).part_gen == hint_gen)
+                            } else {
+                                None
+                            };
+                            let probe_part = |j: usize| -> Result<bool, sift_host::SiftError> {
                                 let d = parts.add(j);
                                 if (*d).tid_max != 0 && ((*d).tid_min > tid || (*d).tid_max < tid) {
-                                    continue;
+                                    return Ok(false);
                                 }
                                 if !crate::f2::storage::part::prune::sift_f2_key_range_meets(
                                     d.cast(),
                                     range.cast(),
                                 ) {
-                                    continue;
+                                    return Ok(false);
                                 }
                                 #[cfg(feature = "testing")]
                                 loc_arg.parts.set(loc_arg.parts.get() + 1);
@@ -440,11 +447,38 @@ pub(super) unsafe fn loc_point_rs(
                                 )?;
                                 let pg = LocPinGuard(pin_ptr);
                                 let ng = (*(*pg.0).part).hdr.ngranules;
+                                let mut hit = false;
                                 if (*pg.0).tid_max >= tid && (*pg.0).tid_min <= tid {
-                                    let mut gids = Vec::with_capacity(ng as usize);
+                                    let visit_gran =
+                                        |g: u32| -> Result<bool, sift_host::SiftError> {
+                                            let mut stop = false;
+                                            sift_f2s3_loc_visit_gran_try(
+                                                SiftF2s3LocVisitGranTryArgs {
+                                                    rel,
+                                                    store,
+                                                    pin: pg.0,
+                                                    entry,
+                                                    tail: ptr::null(),
+                                                    g,
+                                                    lo: tid,
+                                                    hi: tid,
+                                                    one_block: true,
+                                                    load_fn: gcache_get_fn,
+                                                    visitor,
+                                                    stop_out: &mut stop,
+                                                },
+                                            )?;
+                                            Ok(stop)
+                                        };
                                     if ng <= 16 {
-                                        gids.extend(0..ng);
+                                        for g in 0..ng {
+                                            if visit_gran(g)? {
+                                                hit = true;
+                                                break;
+                                            }
+                                        }
                                     } else {
+                                        let mut gids = Vec::with_capacity(ng as usize);
                                         for g in 0..ng {
                                             let gd = &*(*pg.0).gdir.add(g as usize);
                                             if gd.tid_min <= tid && gd.tid_max >= tid {
@@ -462,29 +496,30 @@ pub(super) unsafe fn loc_point_rs(
                                             )?;
                                             gids.truncate(n.max(0) as usize);
                                         }
-                                    }
-                                    for &g in &gids {
-                                        if found {
-                                            break;
+                                        for &g in &gids {
+                                            if visit_gran(g)? {
+                                                hit = true;
+                                                break;
+                                            }
                                         }
-                                        sift_f2s3_loc_visit_gran_try(
-                                            SiftF2s3LocVisitGranTryArgs {
-                                                rel,
-                                                store,
-                                                pin: pg.0,
-                                                entry,
-                                                tail: ptr::null(),
-                                                g,
-                                                lo: tid,
-                                                hi: tid,
-                                                one_block: true,
-                                                load_fn: gcache_get_fn,
-                                                visitor,
-                                                stop_out: &mut found,
-                                            },
-                                        )?;
+                                    }
+                                    if hit {
+                                        LAST_LOC_PART_GEN.with(|c| c.set((*d).part_gen));
                                     }
                                 }
+                                Ok(hit)
+                            };
+                            if let Some(hj) = hint_j {
+                                found = probe_part(hj)?;
+                            }
+                            for j in 0..np {
+                                if found {
+                                    break;
+                                }
+                                if Some(j) == hint_j {
+                                    continue;
+                                }
+                                found = probe_part(j)?;
                             }
                         }
                     } else {

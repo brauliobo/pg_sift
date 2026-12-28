@@ -4,8 +4,67 @@
 //! and the per-page pending-delete LRU.
 
 use std::collections::{HashMap, VecDeque};
+use std::hash::{BuildHasher, Hasher};
 
 use crate::chain_cache::CacheRelLocator;
+
+const FX_K: u64 = 0x517c_c1b7_2722_0a95;
+
+#[derive(Copy, Clone, Debug, Default)]
+struct FxHasher(u64);
+
+impl FxHasher {
+    #[inline]
+    fn add(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(FX_K);
+    }
+}
+
+impl Hasher for FxHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    fn write(&mut self, mut bytes: &[u8]) {
+        while bytes.len() >= 8 {
+            let w = u64::from_ne_bytes(bytes[..8].try_into().unwrap());
+            self.add(w);
+            bytes = &bytes[8..];
+        }
+        if bytes.len() >= 4 {
+            let w = u32::from_ne_bytes(bytes[..4].try_into().unwrap());
+            self.add(u64::from(w));
+            bytes = &bytes[4..];
+        }
+        for &b in bytes {
+            self.add(u64::from(b));
+        }
+    }
+
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        self.add(u64::from(i));
+    }
+
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.add(i);
+    }
+}
+
+#[derive(Copy, Clone, Debug, Default)]
+struct FxBuildHasher;
+
+impl BuildHasher for FxBuildHasher {
+    type Hasher = FxHasher;
+
+    #[inline]
+    fn build_hasher(&self) -> FxHasher {
+        FxHasher(0)
+    }
+}
 
 /// Key for a cached lazy granule buffer (`GKey`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
@@ -77,17 +136,17 @@ pub(crate) fn touch_lru<K: PartialEq>(lru: &mut VecDeque<K>, key: K) {
 #[derive(Clone, Debug)]
 pub struct GCacheCore<Gb, Pin, Entry, Off, Bytes, F8, Blk> {
     pub g_inited: bool,
-    g_map: HashMap<GranuleCacheKey, GranuleSlot<Gb, Pin, Entry>>,
+    g_map: HashMap<GranuleCacheKey, GranuleSlot<Gb, Pin, Entry>, FxBuildHasher>,
     pub g_cached_bytes: usize,
 
     pub f_inited: bool,
-    f_map: HashMap<FrameCacheKey, FrameSlot<Off, Bytes, F8>>,
+    f_map: HashMap<FrameCacheKey, FrameSlot<Off, Bytes, F8>, FxBuildHasher>,
     f_lru: VecDeque<FrameCacheKey>,
     pub f_cached_bytes: usize,
     pub f_unkept: Option<FrameSlot<Off, Bytes, F8>>,
 
     pub b_inited: bool,
-    b_map: HashMap<BlockCacheKey, BlockSlot<Blk>>,
+    b_map: HashMap<BlockCacheKey, BlockSlot<Blk>, FxBuildHasher>,
     b_lru: VecDeque<BlockCacheKey>,
 }
 
@@ -104,15 +163,15 @@ impl<Gb, Pin, Entry, Off, Bytes, F8, Blk> GCacheCore<Gb, Pin, Entry, Off, Bytes,
     pub fn new() -> Self {
         Self {
             g_inited: false,
-            g_map: HashMap::new(),
+            g_map: HashMap::with_hasher(FxBuildHasher),
             g_cached_bytes: 0,
             f_inited: false,
-            f_map: HashMap::new(),
+            f_map: HashMap::with_hasher(FxBuildHasher),
             f_lru: VecDeque::new(),
             f_cached_bytes: 0,
             f_unkept: None,
             b_inited: false,
-            b_map: HashMap::new(),
+            b_map: HashMap::with_hasher(FxBuildHasher),
             b_lru: VecDeque::new(),
         }
     }

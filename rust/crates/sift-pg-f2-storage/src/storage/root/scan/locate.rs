@@ -50,6 +50,9 @@ impl TidCache {
         }
     }
     fn touch(&mut self, p: *mut TidIndex) {
+        if self.lru.last() == Some(&p) {
+            return;
+        }
         if let Some(pos) = self.lru.iter().position(|&x| x == p) {
             self.lru.remove(pos);
         }
@@ -266,6 +269,7 @@ unsafe fn build_tid_index(
         tree_leaves: leaves,
         tree_max,
         slabs: Vec::new(),
+        last_slot: None,
         tick: sift_cache_tick(),
         visits: 0,
         bytes,
@@ -517,6 +521,7 @@ pub unsafe extern "C" fn sift_test_tid_index_new(ends: *const u64, n: u32) -> *m
         tree_leaves,
         tree_max,
         slabs: Vec::new(),
+        last_slot: None,
         tick: 0,
         visits: 0,
         bytes: 0,

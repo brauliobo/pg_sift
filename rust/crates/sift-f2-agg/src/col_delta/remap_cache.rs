@@ -87,6 +87,7 @@ pub struct CdRemapEntry {
     pub relhash: u32,
     pub own: bool,
     pub has_col_delta: bool,
+    pub cd_npages: u16,
     pub manifest_gen: u64,
     pub cd_appends: u64,
     pub new_tid_min: u64,
@@ -138,18 +139,17 @@ impl CdRemapCache {
         new_tick: u64,
         writer_check: impl FnMut(u32) -> bool,
     ) -> Option<&CdRemapEntry> {
-        let valid = self.slots.get(&key).is_some_and(|s| {
-            s.manifest_gen == manifest_gen
-                && s.cd_appends == cd_appends
-                && s.writers.holds(writer_check)
-        });
-        if !valid {
+        let s = self.slots.get_mut(&key)?;
+        if s.manifest_gen != manifest_gen
+            || s.cd_appends != cd_appends
+            || !s.writers.holds(writer_check)
+        {
             return None;
         }
-        if let Some(s) = self.slots.get_mut(&key) {
-            s.tick = new_tick;
+        s.tick = new_tick;
+        if self.lru.back() != Some(&key) {
+            self.move_to_tail(key);
         }
-        self.move_to_tail(key);
         self.slots.get(&key)
     }
 

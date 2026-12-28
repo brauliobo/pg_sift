@@ -132,6 +132,7 @@ pub struct TidIndex {
     pub tree_leaves: u32,
     pub tree_max: Vec<u64>,
     pub slabs: Vec<crate::types::SlabEnv>,
+    pub last_slot: Option<(i32, i32)>,
     pub tick: u64,
     pub visits: u32,
     pub bytes: usize,

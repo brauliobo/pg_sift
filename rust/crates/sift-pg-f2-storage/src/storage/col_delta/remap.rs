@@ -152,6 +152,7 @@ fn ensure_remap_inited() -> Result<(), SiftError> {
 struct SlotHit {
     found: bool,
     has_col_delta: bool,
+    cd_npages: u16,
     remap: *const CSiftCdRemapMap,
     tid_min: u64,
     tid_max: u64,
@@ -162,6 +163,7 @@ fn find_current(loc: &CRelFileLocator, entry: &CSiftPartitionEntry, cd_appends: 
         return SlotHit {
             found: false,
             has_col_delta: false,
+            cd_npages: 0,
             remap: ptr::null(),
             tid_min: 0,
             tid_max: 0,
@@ -183,6 +185,7 @@ fn find_current(loc: &CRelFileLocator, entry: &CSiftPartitionEntry, cd_appends: 
             Some(s) => SlotHit {
                 found: true,
                 has_col_delta: s.has_col_delta,
+                cd_npages: s.cd_npages,
                 remap: s.remap_addr as *const CSiftCdRemapMap,
                 tid_min: s.new_tid_min,
                 tid_max: s.new_tid_max,
@@ -191,6 +194,7 @@ fn find_current(loc: &CRelFileLocator, entry: &CSiftPartitionEntry, cd_appends: 
             None => SlotHit {
                 found: false,
                 has_col_delta: false,
+                cd_npages: 0,
                 remap: ptr::null(),
                 tid_min: 0,
                 tid_max: 0,
@@ -212,6 +216,7 @@ struct RemapStoreArgs<'a0, 'a1> {
     entry: &'a1 CSiftPartitionEntry,
     cd_appends: u64,
     has_col_delta: bool,
+    cd_npages: u16,
     cx: *mut sift_abi::HostMemCtx,
     map: *mut CSiftCdRemapMap,
     writers: Option<RemapWriters>,
@@ -226,6 +231,7 @@ unsafe fn remap_store(
         entry,
         cd_appends,
         has_col_delta,
+        cd_npages,
         cx,
         map,
         writers,
@@ -266,6 +272,7 @@ unsafe fn remap_store(
             relhash,
             own: w.own,
             has_col_delta,
+            cd_npages,
             manifest_gen: entry.manifest_gen,
             cd_appends,
             new_tid_min: tid_min,
@@ -360,6 +367,7 @@ fn store_empty_remap(
             entry: e,
             cd_appends,
             has_col_delta: false,
+            cd_npages: 0,
             cx: ptr::null_mut(),
             map: ptr::null_mut(),
             writers: None,
@@ -374,6 +382,7 @@ fn store_built_remap(
     relhash: u32,
     e: &CSiftPartitionEntry,
     cd_appends: u64,
+    cd_npages: u16,
     b: RemapBuild,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -383,6 +392,7 @@ fn store_built_remap(
             entry: e,
             cd_appends,
             has_col_delta: true,
+            cd_npages,
             cx: b.cx,
             map: b.map,
             writers: Some(b.writers),
@@ -531,7 +541,9 @@ pub(crate) unsafe fn remap_lookup_impl(
             }
             let res = *hit;
             if !tail_out.is_null() {
-                read_tail_captured(rel, entry, ver, tail_out)?;
+                *tail_out = FromZeros::new_zeroed();
+                (*tail_out).has_col_delta = slot.has_col_delta;
+                (*tail_out).col_delta.npages = slot.cd_npages;
             }
             return Ok(res);
         }
@@ -570,7 +582,7 @@ pub(crate) unsafe fn remap_lookup_impl(
         if res.part_gen != 0 && !tail_out.is_null() {
             *tail_out = tv;
         }
-        store_built_remap(&loc, relhash, e, cd_appends, b)?;
+        store_built_remap(&loc, relhash, e, cd_appends, anchor.npages, b)?;
         Ok(res)
     }
 }
@@ -607,7 +619,9 @@ pub(crate) unsafe fn remap_is_current_impl(
                 || slot.remap.is_null()
                 || !sift_cd_remap_supersedes(slot.remap, part_gen, granule_id, row, raw_tid);
             if current && !tail_out.is_null() {
-                read_tail_captured(rel, entry, 0, tail_out)?;
+                *tail_out = FromZeros::new_zeroed();
+                (*tail_out).has_col_delta = slot.has_col_delta;
+                (*tail_out).col_delta.npages = slot.cd_npages;
             }
             return Ok(current);
         }
@@ -651,7 +665,7 @@ pub(crate) unsafe fn remap_is_current_impl(
         if current && !tail_out.is_null() {
             *tail_out = tv;
         }
-        store_built_remap(&loc, relhash, e, cd_appends, b)?;
+        store_built_remap(&loc, relhash, e, cd_appends, anchor.npages, b)?;
         Ok(current)
     }
 }
