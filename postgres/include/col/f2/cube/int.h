@@ -401,7 +401,6 @@ typedef struct SiftF2ScopeLayout
 } SiftF2ScopeLayout;
 #include <math.h>
 #include "storage/buffile.h"
-#include "core/cachebudget.h"
 extern void sift_scube_widen(SiftScopeCubeAcc *a, const SiftScopeShape *to);
 #define SIFT_SCOPE_POOL_INLINE	(16 * 1024 * 1024)
 typedef struct SiftScopePoolRef SiftScopePoolRef;
@@ -591,7 +590,6 @@ typedef struct EmSlotHdr
 	uint32		pad_dm;
 } EmSlotHdr;
 StaticAssertDecl(sizeof(EmSlotHdr) % 8 == 0, "EmSlotHdr 8-byte aligned");
-#include "core/cachebudget.h"
 typedef struct SiftPairRun SiftPairRun;
 typedef struct SiftPairIter
 {
@@ -728,7 +726,6 @@ struct SiftScopePairProbe
 	bool		lazy_keys;
 	int64		first_multi;
 };
-struct SiftOptWriters;
 #define SIFT_EMIT_STREAM_POOL_CAP	(2U * 1024U * 1024U)
 typedef struct SiftEmitStream SiftEmitStream;
 typedef struct SiftEmitStreamStitch SiftEmitStreamStitch;

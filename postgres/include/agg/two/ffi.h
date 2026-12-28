@@ -238,7 +238,6 @@ typedef struct TwoState
 	bool		ran;
 	const char *fallback_reason;
 } TwoState;
-struct SiftTwoExtPlan;
 #define sift_two_bind_plan_hash ((void (*)(const TwoState *st, int a, TwoHash *hash, struct SiftTwoExtPlan *plan)) sift_vtbl_agg_exec_host_pg[201])
 struct SiftAggState;
 #define sift_two_arm_star_open ((bool (*)(struct SiftAggState *ist, const struct SiftTwoExtPlan *plan)) sift_vtbl_agg_exec_host_pg[200])
@@ -292,7 +291,6 @@ typedef struct TwoPlan
 #include "access/tupdesc.h"
 #include "datatype/timestamp.h"
 #include "agg/expr/pg.h"
-struct TwoHash;
 struct SiftAggGroup;
 struct SiftAggPgExpr;
 struct SiftAggScanSrc;
@@ -499,7 +497,6 @@ typedef struct SiftUnLayout
 	int			(*index) (void *arg, const SiftAggCol *col, bool month);
 	void	   *arg;
 } SiftUnLayout;
-struct SiftAggStarRun;
 extern void sift_un_setup(SiftUnEmit *em, const SiftUnLayout *layout, SiftAggGroup *group, const struct SiftAggStarRun *star);
 extern SiftVec sift_un_month_column(SiftUnEmit *em, int i, const SiftVec *src, int n, const uint64 *mask, MemoryContext cx);
 extern void sift_un_emit_arith_pairs(const SiftUnEmit *em, int k, uint32 m);

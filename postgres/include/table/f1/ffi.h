@@ -12,7 +12,6 @@ extern void (*const sift_vtbl_table_host_pg[])(void);
 #include "storage/read_stream.h"
 #include "utils/snapshot.h"
 #include "col/f1/portable.h"
-#include "col/f1/portable.h"
 #include "core/f1/page.h"
 #include "core/f1/tomb/tomb.h"
 #include "core/span.h"
@@ -240,13 +239,11 @@ typedef struct SiftTblScan {
 	uint32 an_keep;
 	uint64 an_mask[(SIFT_TBL_MAX_OFF + 63) / 64];
 } SiftTblScan;
-#include "postgres.h"
 #include "access/genam.h"
 #include "access/htup_details.h"
 #include "access/relation.h"
 #include "access/stratnum.h"
 #include "access/table.h"
-#include "access/tableam.h"
 #include "access/xact.h"
 #include "catalog/index.h"
 #include "catalog/pg_am_d.h"
@@ -280,22 +277,15 @@ typedef struct SiftTblScan {
 #include "optimizer/optimizer.h"
 #include "utils/jsonb.h"
 #include "utils/tuplestore.h"
-#include "col/ffi.h"
-#include "col/f1/ffi.h"
-#include "col/f1/portable.h"
-#include "col/pg.h"
 #include "col/pg.h"
 #include "core/runtime.h"
 #include "core/compat.h"
 #include "core/ffi.h"
 #include "core/pg.h"
-#include "core/f1/tomb/tomb.h"
 #include "core/limits.h"
 #include "core/cachebudget.h"
-#include "core/ffi.h"
 #include "core/sift.h"
 #include "core/scan_types.h"
-#include "core/span.h"
 #include "postgres/ffi.h"
 #define CF_TRY(err, ...) \
 	do { \
@@ -371,8 +361,6 @@ extern bool sift_rs_unit_spare_evict_one(void);
 extern uint64 sift_rs_unit_spare_oldest(void);
 #include "storage/itemptr.h"
 #include "col/col.h"
-#include "col/f1/portable.h"
-#include "col/ffi.h"
 typedef struct SiftOrdMerge SiftOrdMerge;
 typedef struct SiftOrdPend
 {

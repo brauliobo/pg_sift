@@ -19,10 +19,8 @@ extern const SiftStoreParOps sift_f2_unnest_par_ops;
 extern bool sift_two_stream_specs(const SiftAggSpec *const *specs, int n);
 #include "core/host.h"
 #include "core/f2/meta.h"
-#include "core/f2/meta.h"
 #include "core/ffi.h"
 #include "core/pg.h"
-#include "core/store/ops.h"
 #include "core/runtime.h"
 #include "storage/relfilelocator.h"
 #include "utils/rel.h"

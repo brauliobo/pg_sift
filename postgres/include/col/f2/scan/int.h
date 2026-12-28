@@ -307,7 +307,6 @@ struct SiftStorePart
 };
 #define sift_store_granule_prune ((SiftStorePrune (*)(SiftStorePart *p, uint32 g, bool count_stats, bool *out_decided, bool *out_exceptions)) sift_vtbl_f2_storage_host_pg[372])
 extern bool sift_store_granule_answered(SiftStorePart *p, uint32 g);
-#include "postgres.h"
 #include "agg/engine.h"
 #include "agg/gen/gen.h"
 #include "agg/expr/pg.h"
@@ -318,6 +317,5 @@ extern bool sift_store_granule_answered(SiftStorePart *p, uint32 g);
 #include "col/f2/agg/ffi.h"
 #include "col/f2/cube/int.h"
 #include "col/granule/filter.h"
-#include "core/f2/ffi.h"
 typedef struct AggMember AggMember;
 #endif /* SIFT_COL_F2_SCAN_INT_H */

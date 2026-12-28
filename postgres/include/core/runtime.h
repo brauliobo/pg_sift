@@ -90,7 +90,6 @@ extern void sift_maint_ring_open(void);
 #include "utils/rel.h"
 #include "utils/relcache.h"
 #include "core/sift.h"
-#include "postgres.h"
 #include "catalog/index.h"
 #include "catalog/pg_class.h"
 #include "utils/lsyscache.h"
@@ -98,7 +97,6 @@ extern void sift_maint_ring_open(void);
 #include "lib/ilist.h"
 #include "utils/hsearch.h"
 #include "core/cachebudget.h"
-#include "datatype/timestamp.h"
 #include "utils/memutils.h"
 #define SIFT_XID_CACHE_SIZE		64
 static inline FullTransactionId
@@ -674,18 +672,15 @@ sift_u64set_has(const SiftU64Set *s, uint64 k)
 	(void) sift_u64set_probe(s, k, &found);
 	return found;
 }
-#include "postgres.h"
 #include "storage/dsm.h"
 #include "storage/lwlock.h"
 #include "core/compat.h"
 #include "access/xlog.h"
 #include "miscadmin.h"
 #include "utils/dsa.h"
-#include "utils/memutils.h"
 #include "port/atomics.h"
 #include "storage/block.h"
 #include "storage/relfilelocator.h"
-#include "core/host.h"
 typedef void (*SiftDsmInit) (SIFT_DSM_INIT_ARGS);
 extern int	sift_tranche_shared(const char *name);
 extern void *sift_dsm_try(const char *name, Size size, SiftDsmInit init);

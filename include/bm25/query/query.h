@@ -223,7 +223,6 @@ typedef struct {
 enum { SIFT_VOP_AND, SIFT_VOP_OR, SIFT_VEC_PRED_ANDNOT };
 extern const sift_kernels sift_kern_scalar, sift_kern_avx2, sift_kern_avx512, sift_kern_neon;
 extern const sift_kernels *sift_k;
-#include "core/cpu.h"
 #define SIFT_KERN_SLOTS		(SIFT_OFFMASK_WORDS * 64)
 #define SIFT_KERN_PAD		64
 typedef struct SiftBm25

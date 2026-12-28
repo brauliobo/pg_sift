@@ -24,7 +24,6 @@ extern void (*const sift_vtbl_f2_storage_storage_root_scan[])(void);
 #include "col/f2/meta.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/part/ffi.h"
-#include "core/sift.h"
 #include "col/f2/f2.h"
 #include "core/scan_types.h"
 #include "col/f2/cube/int.h"
@@ -38,7 +37,6 @@ extern void (*const sift_vtbl_f2_storage_storage_root_scan[])(void);
 #include "core/cpu.h"
 #include "storage/relfilelocator.h"
 #include "utils/relcache.h"
-#include "core/f2/meta.h"
 #include "core/f2/meta.h"
 #include "core/runtime.h"
 extern void sift_f2_connect_resolve(Relation heap, Relation index);
@@ -487,7 +485,6 @@ StaticAssertDecl(sizeof(SiftUniqFilterHdr) == 16, "SiftUniqFilterHdr must be 16 
 typedef struct SiftUniqFilterBuild SiftUniqFilterBuild;
 #include "col/col.h"
 #include "miscadmin.h"
-#include "core/scan_types.h"
 typedef struct SiftIinSet SiftIinSet;
 #define sift_f2_iin_set_new ((SiftIinSet *(*)(const SiftColPred *p)) sift_vtbl_f2_agg_host[42])
 #define sift_f2_iin_set_free ((void (*)(SiftIinSet *set)) sift_vtbl_f2_agg_host[41])
@@ -708,7 +705,6 @@ typedef struct SiftGranDepsBuf
 #define sift_gran_deps_add_map ((void (*)(SiftGranDepsBuf *buf, int64 map_hash)) sift_vtbl_f2_scope_host_pg[54])
 #define sift_gran_deps_finish ((uint64 (*)(SiftGranDepsBuf *buf, SiftDerivedGranDeps *hdr)) sift_vtbl_f2_scope_host_pg[55])
 struct SiftPart;
-struct SiftDerivedListCache;
 struct SiftDerivedListBuildView;
 struct SiftListLookupSource;
 extern const char *sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules);

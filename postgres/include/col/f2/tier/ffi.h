@@ -328,8 +328,6 @@ typedef struct SiftMapProjection
 struct SiftPreaggPart;
 typedef struct SiftScopeDimPlan SiftScopeDimPlan;
 struct FileSet;
-struct SiftScopeCursor;
-struct SiftBuildSharedCodecs;
 #define sift_f2s_dims_of ((void (*)(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *meta)) sift_vtbl_f2_scope_host_pg[48])
 static inline void
 sift_scope_spill_init_blk(SiftScopeSpill *s, BufFile *file, MemoryContext mcxt, const char *name, uint32 blk, uint32 nslots)
@@ -616,7 +614,6 @@ sift_scope_spill_free(SiftScopeSpill *s)
 	*s = (SiftScopeSpill) {0};
 }
 #include "core/host.h"
-#include "core/f2/meta.h"
 #include "core/f2/meta.h"
 #include <errno.h>
 #include <sys/stat.h>

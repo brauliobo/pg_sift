@@ -197,7 +197,6 @@ extern void sift_agg_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo 
 extern const struct SiftAggAggPrice *sift_agg_plan_bound_scan(struct AggPlan *p);
 extern double sift_agg_plan_read_share(const struct AggPlan *p, double join_rows);
 extern void sift_agg_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
-struct AggPlan;
 extern Expr *sift_agg_guarded_qual(PlannerInfo *root, const RelOptInfo *rel, const RestrictInfo *ri);
 extern Expr *sift_agg_plan_json_vars(struct AggPlan *p, const Expr *e, bool values);
 #define sift_agg_json_cast_order_ok ((bool (*)(struct AggPlan *p)) sift_vtbl_agg_plan_host_pg[145])
@@ -208,18 +207,15 @@ typedef struct SiftFilterReg SiftFilterReg;
 extern SiftFilterReg *sift_freg_create(MemoryContext cx);
 extern int	sift_freg_add(SiftFilterReg *r, const void *canon, uint32 len);
 extern char *sift_agg_index_advice(Relation base, const SiftAggSpec *spec);
-struct SiftAggAggPrice;
 extern double sift_agg_preagg_base_scan_rows(PlannerInfo *root, RelOptInfo *rel, Oid baserel, const SiftAggSpec *spec, const struct SiftAggAggPrice *scan);
 extern double sift_agg_preagg_choose(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec, double groups, double rows, Cost normal, Cost emit);
 struct SiftAggRelSource;
 extern Path *sift_agg_rows_store_path(PlannerInfo *root, RelOptInfo *rel);
 extern void sift_agg_rows_source_scan_price(PlannerInfo *root, RelOptInfo *rel, const struct SiftAggRelSource *s, const SiftAggSpec *spec, Cost *open, Cost *total);
 extern double sift_agg_rows_index_price(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ix, const SiftAggSpec *spec, Cost *open, Cost *scan, bool *walks);
-struct AggPlan;
 #define sift_agg_unnest_column ((bool (*)(struct AggPlan *p, const Expr *e, SiftAggCol *out)) sift_vtbl_agg_plan_host_pg[302])
 #define sift_agg_quals_in_order ((List *(*)(PlannerInfo *root, List *infos)) sift_vtbl_agg_plan_host_pg[218])
 extern bool sift_agg_unnest_test_ri(const struct AggPlan *p, const RestrictInfo *ri);
-struct AggPlan;
 extern Relids sift_agg_plan_base_relids(PlannerInfo *root, RelOptInfo *rel);
 typedef struct SiftAggCompileSnap
 {

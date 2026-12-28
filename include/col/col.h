@@ -6,7 +6,6 @@ extern void (*const sift_vtbl_f1_host_pg[])(void);
 extern void (*const sift_vtbl_table_host[])(void);
 #include "core/sift.h"
 #include "col/hll.h"
-#include "col/hll.h"
 struct SiftCGOrdBuf;
 struct SiftCGOrdWant;
 struct SiftCGOrdCuts;
@@ -538,7 +537,6 @@ typedef struct SiftArrQuery
 	uint32		gen;
 } SiftArrQuery;
 #include "core/host.h"
-#include "core/sift.h"
 #define SIFT_FSST_MAX_SYMBOLS	255
 #define SIFT_FSST_ESCAPE		255
 #define SIFT_FSST_SYMBOL_BYTES	8

@@ -4,7 +4,6 @@ extern void (*const sift_vtbl_bm25_host[])(void);
 #include "bm25/segment/segment.h"
 #include "core/span.h"
 #include "bm25/query/query.h"
-#include "core/span.h"
 #include "core/host.h"
 typedef struct SiftHitSpill SiftHitSpill;
 extern SiftHitSpill *sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb, bool ordered);

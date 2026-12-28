@@ -408,7 +408,6 @@ typedef struct SiftParOps
 	void		(*overflow_drain) (void *ctx, const SiftParRange *left, uint32 nleft);
 } SiftParOps;
 #define sift_par_run ((bool (*)(const SiftParCfg *cfg, const SiftParOps *ops, void *ctx, SiftParArenas *arenas, Relation rel)) sift_vtbl_runtime_host_pg[91])
-struct SiftPartDesc;
 struct SiftStrMemo;
 typedef struct SiftPinWin SiftPinWin;
 typedef struct SiftPinSlot SiftPinSlot;

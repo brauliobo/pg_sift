@@ -15,9 +15,7 @@ typedef struct SiftParPartRef SiftParPartRef;
 #include "col/f2/meta.h"
 #include "col/f2/preagg/v2.h"
 #include "core/f2/meta.h"
-#include "core/f2/meta.h"
 #include "agg/ext.h"
-#include "core/store/ops.h"
 #include "catalog/pg_type.h"
 #include "col/hll.h"
 #include "col/pg.h"
@@ -167,11 +165,6 @@ extern const SiftStoreOps sift_f2_store_ops;
 extern const SiftScopeOps sift_f2_scope_ops;
 extern const SiftGpuOps sift_f2_gpu_ops;
 extern const SiftDictOps sift_f2_dict_ops;
-struct SiftCompressPolicy;
-struct SiftScopeDecl;
-struct SiftSketchPolicy;
-struct SiftSkipPolicy;
-struct SiftColShred;
 extern bool sift_f2_attr_num64(Form_pg_attribute att, uint8 *scale);
 extern void sift_f2_num64_cell(Datum d, uint8 scale, MemoryContext row_cx, SiftCell *c);
 extern Datum sift_f2_num64_datum(int64 key, uint8 scale);
@@ -391,7 +384,6 @@ struct SiftPlanSnapshot;
 typedef bool (*SiftF2LocateRemap) (const struct SiftPlanSnapshot *view, const SiftStructRead *read, uint64 tid, SiftF2Loc *loc, void *arg);
 typedef bool (*SiftF2GranuleVisit) (SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, const SiftPartTailView *tail, void *arg);
 typedef SiftF2GranuleBuf *(*SiftF2GranuleLoader) (Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
-struct SiftPlanSnapshot;
 extern void f2_gbuf_register_invalidation(void);
 extern void sift_f2_pin_uncache(SiftF2PartPin *pin);
 #include "core/host.h"
@@ -632,7 +624,6 @@ extern void sift_wide_read_bytes(Relation rel, const SiftPart *part, uint64 off,
 #include "col/col.h"
 #include "core/cachebudget.h"
 #include "core/scan_types.h"
-#include "core/f2/ffi.h"
 #include "agg/vec.h"
 typedef void (*SiftF2BatchLoadLeaves) (void *ctx, const int *leaves, int nleaves, const uint64 *mask, int n);
 typedef void (*SiftF2BatchLoadElems) (void *ctx, int leaf, const uint16 *elems, int nelems);
@@ -712,7 +703,6 @@ typedef struct SiftF2GranCounts
 extern void sift_f2_par_plan_build(IndexScanDesc scan, SiftParPlan *out);
 extern void sift_f2_scan_morsel_begin(IndexScanDesc scan, SiftF2Sink sink, void *arg, const int *leaves, int nleaves, const struct SiftPendDelIndex *staged);
 extern void sift_f2_scan_morsel(IndexScanDesc scan, const SiftParPartRef *ref, uint32 first, uint32 n);
-struct SiftPlanSnapshot;
 extern void sift_f2_scan_set_plan(IndexScanDesc scan, const struct SiftPlanSnapshot *plan);
 struct SiftColPred;
 #define SIFT_F2_PULL_MAX_CHILD	16

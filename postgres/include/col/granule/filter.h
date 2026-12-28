@@ -73,7 +73,6 @@ extern BlockNumber sift_vm_dirty_capture(SiftVmDirtySet *ds, Relation heap, uint
 #include "access/htup.h"
 #include "catalog/index.h"
 #include "executor/executor.h"
-#include "col/f2/f2.h"
 typedef struct SiftF2DiffEnv
 {
 	const SiftF2KeyRange *range;
@@ -322,7 +321,6 @@ typedef struct SiftDictsEntry
 	uint64		len;
 } SiftDictsEntry;
 StaticAssertDecl(sizeof(SiftDictsEntry) == 24, "SiftDictsEntry must be 24 bytes");
-struct SiftFsst;
 struct SiftFsst;
 typedef struct SiftPartCodecs
 {

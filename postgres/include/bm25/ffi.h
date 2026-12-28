@@ -23,7 +23,6 @@ extern void (*const sift_vtbl_bm25_host_pg_testing[])(void);
 #include "access/toast_compression.h"
 #include "fmgr.h"
 #include "utils/relcache.h"
-#include "core/span.h"
 extern text *sift_bm25_slot_doc(Relation heap, Relation index, IndexInfo *info, TupleTableSlot *slot, EState *estate);
 extern text *sift_bm25_assemble_doc(Relation index, const Datum *values, const bool *isnull, MemoryContext cx);
 typedef struct SiftDocKeys

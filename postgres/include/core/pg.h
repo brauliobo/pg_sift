@@ -67,7 +67,6 @@ sift_shm_drop_context(MemoryContext *cx)
 	}
 }
 #endif
-#include "postgres.h"
 #include "port/atomics.h"
 #include "port/pg_bitutils.h"
 #ifdef SIFT_SHM_STANDALONE
@@ -137,7 +136,6 @@ sift_shm_backoff(int tries)
 #else
 #include "miscadmin.h"
 #include "storage/s_lock.h"
-#include "storage/ipc.h"
 #include "storage/latch.h"
 #include "storage/lwlock.h"
 #include "storage/proc.h"
@@ -277,7 +275,6 @@ typedef struct SiftCombOps
 	bool		apply_unlocked;	/* apply() is safe beside another of the group (it retries where one moved what it read): the queue lock is let go before it, so a batch's I/O holds no queue, and the writers park until it ends */
 } SiftCombOps;
 extern void sift_comb_submit(const SiftCombArena *arena, SiftCombQueue *q, const SiftCombOps *ops, void *ctx, SiftCombHdr *req, Size used);
-#include "postgres.h"
 #include "storage/lmgr.h"
 #include "storage/lock.h"
 #include "storage/lwlock.h"

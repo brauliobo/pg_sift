@@ -9,7 +9,6 @@ extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
 #include "col/col.h"
 #include "col/f2/meta.h"
 #include "core/sift.h"
-#include "core/span.h"
 #include "col/f2/ffi.h"
 #include "core/host.h"
 #include "core/f2/ffi.h"
@@ -310,9 +309,7 @@ struct SiftPreaggIndexSpec;
 #include "access/transam.h"
 #include "nodes/execnodes.h"
 #include "core/maint/ffi.h"
-#include "core/f2/ffi.h"
 #include "core/scan_types.h"
-#include "core/maint/ffi.h"
 #include "core/ffi.h"
 #ifdef SIFT_TESTING
 extern uint64 sift_derived_request_keys;

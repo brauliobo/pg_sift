@@ -32,7 +32,6 @@ extern void (*const sift_vtbl_runtime_host_pg_testing[])(void);
 #include "access/xact.h"
 #include "storage/ipc.h"
 #include "pgtime.h"
-#include "core/runtime.h"
 #include "datatype/timestamp.h"
 #include "commands/explain.h"
 #include "utils/relcache.h"
@@ -390,7 +389,6 @@ extern void sift_progress_requests(uint64 count);
 extern PGDLLIMPORT int sift_test_progress_gate;
 extern PGDLLIMPORT bool sift_test_progress_off;
 #endif
-struct ExplainState;
 typedef struct SiftPhase
 {
 	const char *id;
@@ -764,7 +762,6 @@ typedef struct SiftParPace
 	Oid			queue_rel;		/* relation for yield / boost checks */
 } SiftParPace;
 #ifndef SIFT_S49_STANDALONE
-#include "utils/rel.h"
 extern FullTransactionId sift_standby_safe_horizon(Relation index, bool urgent_freeze);
 extern bool sift_f2_pace_fg_enter(int wal_rate_kbps, Oid bucket_rel);
 extern void sift_f2_pace_pay(void);

@@ -214,7 +214,6 @@ extern SiftStatus sift_ap_pg_catalog_opname(Oid opno, Oid opfuncid, char **out, 
 extern SiftStatus sift_ap_budget_check(Size bytes, int limit_kb, const char * what, const char * setting, const char * hint, SiftErrBuf *err);
 extern void sift_ap_stat_add(SiftStat stat, int64 n);
 extern SiftStatus sift_ap_relid_is_sift_table(Oid relid, bool *out, SiftErrBuf *err);
-extern bool sift_ap_is_parallel_worker(void);
 extern uint64 sift_ap_merge_outer_presorted(const MergePath * m);
 extern SiftStatus sift_ap_make_or_copy(uint64 kind, const void *src, void **out, SiftErrBuf *err);
 typedef struct ApExpandedRte
@@ -359,7 +358,6 @@ extern SiftStatus sift_ap_resize(void *value, uint64 bytes, void **out, SiftErrB
 extern SiftStatus sift_ap_free(void *value, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_duplicate(const char *value, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_duplicate_n(const char *value, uint64 bytes, void **out, SiftErrBuf *err);
-extern MemoryContext sift_ap_switch(MemoryContext context);
 extern SiftStatus sift_ap_context_alloc(MemoryContext context, uint64 bytes, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_context_zero(MemoryContext context, uint64 bytes, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_aligned(MemoryContext context, uint64 bytes, uint64 align, int64 flags, void **out, SiftErrBuf *err);

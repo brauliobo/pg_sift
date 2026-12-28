@@ -159,7 +159,6 @@ extern BlockNumber alloc_blocks_below(Relation index, Buffer metabuf, uint32 wan
 #include "utils/inval.h"
 #include "utils/timestamp.h"
 #include "core/ffi.h"
-#include "core/f1/page.h"
 #include "core/scan_types.h"
 #define MAINT_LOCK(index, mode)	LockPage(index, SIFT_MAINT_LOCK_BLKNO, mode)
 #define MAINT_UNLOCK(index, mode) UnlockPage(index, SIFT_MAINT_LOCK_BLKNO, mode)

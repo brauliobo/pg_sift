@@ -275,7 +275,6 @@ sift_i128_add(SiftI128 *a, SiftI128 b)
 #include "nodes/extensible.h"
 #include "nodes/pathnodes.h"
 #include "bm25/query/query.h"
-#include "core/span.h"
 #define SIFT_GSEL_SPARSE_MAX	64
 typedef enum SiftGranuleSelKind
 {

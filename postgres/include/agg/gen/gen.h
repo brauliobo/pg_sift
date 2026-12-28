@@ -563,7 +563,6 @@ typedef struct SiftTDigest
 #define agg_osa_hold ((void (*)(AggGen *gen, AggGenAgg *ga)) sift_vtbl_agg_plan_host_pg[7])
 #define agg_osa_release ((void (*)(AggGenAgg *ga)) sift_vtbl_agg_plan_host_pg[8])
 #include "access/parallel.h"
-#include "core/scan_types.h"
 #include "port/atomics.h"
 #include "storage/barrier.h"
 #include "storage/buffile.h"

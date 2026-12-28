@@ -20,7 +20,7 @@ SCRIPTS = ('.sh', '.bash', '.pl', '.pm', '.py', '.gdb', '.rs')
 SQL = ('.sql', '.spec')
 MAKE = ('.mk',)
 # a copy of the declarations of an outside API: its enum ranges and types follow the API (the Vulkan subset of agg/vk), not the uses here
-USE_DIRS = ('src', 'include', 'postgres', 'shaders', 'rust', 'test', 'sqlite', 'mariadb', 'sql', 'tools', 'bench', 'Makefile')
+USE_DIRS = ('src', 'include', 'postgres', 'shaders', 'rust', 'test', 'sqlite', 'mariadb', 'sql', 'tools', 'fuzz', 'bench', 'Makefile')
 INCLUDE_ROOTS = ('', 'src', 'include', 'postgres/include', 'shaders', 'test/unit', 'sqlite', 'mariadb')
 
 COMMENT = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
@@ -45,6 +45,7 @@ class CFile:
 
     def __init__(self, path, text):
         self.path, self.defs, self.uses, self.fields, self.includes, self.pastes, self.params, self.members = path, [], [], [], [], [], [], {}
+        self.functions = set()
         self.binds = []   # (variable, owner, setting, the names of its registration)
         self.judged, self.dot_c = path.startswith(JUDGED), path.endswith('.c')
         self.code(self.directives(blank_comments(text)))
@@ -137,6 +138,7 @@ class CFile:
                     enums.append(depth + 1)
                     item = True
                 elif depth == 0 and fn is not None:
+                    self.functions.add(fn[0])
                     self.define(*fn)
                     owner = fn[0]
                 depth += 1
@@ -196,6 +198,8 @@ class CFile:
                     decl = t
                     defines = not store & {'typedef', 'extern'}
                     if nxt_at[i] == '(':
+                        if 'extern' in store and self.path.endswith('.h') and t.startswith('sift_'):
+                            self.define(t, 'prototype', False, line)
                         fn = (t, 'function', 'static' in store, line) if defines and 'runtime' not in store else None
                     else:
                         owner = t
@@ -283,7 +287,7 @@ def analyze(files, makefile, allow):
         # the macros right before the #include of an outside template (lib/sort_template.h, lib/simplehash.h) are its parameters
         f.uses += [(m, None) for inc, staged in f.params if resolve(f.path, inc, files) is None for m in staged]
     # a registration that names a hook function reads the setting through it; one that does not only binds the variable
-    functions = {d[0] for f in cfiles.values() for d in f.defs if d[1] == 'function'}
+    functions = {name for f in cfiles.values() for name in f.functions}
     settings = {}
     for f in cfiles.values():
         for var, owner, setting, names in f.binds:
@@ -309,7 +313,8 @@ def analyze(files, makefile, allow):
     for f in cfiles.values():
         f.uses += [(d[0], None) for d in f.defs if d[1] != 'macro' and d[0] in macros] + [(n, o) for n, o in f.fields if n in macros]
     defs = [d for f in cfiles.values() for d in f.defs
-            if d[0] not in allow and not (d[1] != 'macro' and d[0] in macros) and not (d[1] == 'macro' and d[0].startswith('__'))]
+            if not (d[1] == 'prototype' and d[0] in functions)
+            and d[0] not in allow and not (d[1] != 'macro' and d[0] in macros) and not (d[1] == 'macro' and d[0].startswith('__'))]
     templates = [t for f in cfiles.values() for t in f.pastes]
     # mentions[name] = [(file, owner)]: one entry per mention, an owner a (name, file) whose definition the mention sits in
     mentions = {}
@@ -375,6 +380,9 @@ def report(found):
 
 
 SELFTEST = {
+    'include/ghost.h': 'extern int sift_obsolete(void);\nextern int sift_deep(void);\nextern int sift_bridge(void);\nextern int sift_embedded(void);\n',
+    'sqlite/bridge.c': 'int sift_embedded(void) { return 1; }',
+    'rust/bridge.rs': 'pg_call!(bridge, sift_bridge, (), i32);',
     'src/a/ops.c': '''#include "a/ops.h"
 #include "a/used.h"
 static int cb_live(int x) { return x + LOCAL_USED + KIND_A + KIND_B + MODE_LIVE; }
@@ -446,10 +454,11 @@ int sift_gucs(void) {
     'src/a/static_unit.c': 'static int unit_static(void) { return 1; }\n',
     'sql/pg_sift--1.0.sql': "CREATE FUNCTION f() RETURNS int AS 'MODULE_PATHNAME', 'sift_sql_live' LANGUAGE C;\nSELECT sift_sql_dead();\n",
     'test/t/gdb.sh': 'gdb -ex "break sift_user" -ex "call sift_by_dlsym()"\n',
-    'test/unit/t.c': '#include "a/static_unit.c"\n#include "a/ops.h"\nint main(void) { return unit_static() + header_unit(); }\n',
+    'test/unit/t.c': '#include "ghost.h"\n#include "a/static_unit.c"\n#include "a/ops.h"\nint main(void) { return unit_static() + header_unit(); }\n',
 }
 SELFTEST_MAKEFILE = 'OBJS = $(patsubst %.c,%.o,$(wildcard $(SRC)/*/*.c $(SRC)/*/*/*.c))\n'
 SELFTEST_WANT = [
+    ('include/ghost.h', 1, 'prototype sift_obsolete: nothing uses it'),
     ('src/a/b/c/d/e/deep.c', 1, 'file: the library does not build it and nothing includes it'),
     ('src/a/b/c/d/e/deep.c', 1, 'function sift_deep: nothing uses it'),
     ('src/a/gucs.c', 2, 'setting sift.test_unread: nothing reads its variable guc_unread'),

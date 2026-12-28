@@ -454,7 +454,6 @@ extern List *sift_agg_marker_pack(const SiftAggMarker *m);
 extern SiftAggMarker *sift_agg_marker_unpack(const List *l);
 extern void sift_agg_marker_begin(SiftAggSpec *spec, EState *estate, int eflags);
 struct AggPlan;
-struct SiftAggScanSrc;
 struct SiftAggStarRun;
 struct SiftScopeRouter;
 typedef struct SiftAggScopeRoute
@@ -528,7 +527,6 @@ sift_scope_rel_has_placeholder(const PlannerInfo *root, Index relid)
 #include "agg/expr/pg.h"
 #include "col/ffi.h"
 #include "core/compat.h"
-#include "core/cachebudget.h"
 #include "core/scan_types.h"
 extern planner_hook_type cte_prev_planner_hook;
 #define cte_runs_agg_scan ((bool (*)(const PlannedStmt *stmt)) sift_vtbl_agg_plan_host_pg[13])
@@ -591,7 +589,6 @@ typedef struct StarRead
 typedef struct SiftAggStarRun SiftAggStarRun;
 struct CustomScanState;
 struct SiftAggFirstRow;
-struct SiftAggScanSrc;
 typedef enum SiftStarOpen
 {
 	SSO_DONE,					/* no pass is left */

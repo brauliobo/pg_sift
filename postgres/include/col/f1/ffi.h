@@ -271,7 +271,6 @@ extern uint32 sift_colk_aim_rows(Relation index);
 extern uint64 sift_colk_heap_sbs(Relation index);
 extern void sift_col_merge_segments(Relation rel, const SiftColSchema *schema, const SiftCcPolicy *policy, const SiftCPaggSpec *pagg, const SiftSegEntry *in, int n, int format, SiftColFreezeFn freeze, void *freeze_arg);
 extern void sift_col_maint_after_seal(Relation index);
-extern bool sift_col_maint_make_room(Relation index);
 extern void sift_col_reads_flush(Relation index);
 struct SiftColSource;
 extern void sift_col_scan_note(Relation index, const struct SiftColSource *src);
@@ -582,8 +581,6 @@ extern bool unit_pages_allvisible(ColUnit *cu);
 #include "agg/vec.h"
 #include "core/store/ops.h"
 #include "access/tableam.h"
-#include "core/span.h"
-#include "col/ffi.h"
 typedef struct SiftF1Rel
 {
 	Relation	rel;
@@ -813,7 +810,6 @@ extern void sift_f1_src_put_num_match(SiftF1Src *s, int i, uint32 r, int n);
 extern void sift_f1_src_read_presence(SiftF1Src *s, int i);
 #include "core/ffi.h"
 #include "core/cachebudget.h"
-#include "core/ffi.h"
 #define MERGE_MAX_FANIN			64
 extern int maint_merge_workers;
 extern bool maint_after_build;

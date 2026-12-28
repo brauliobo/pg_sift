@@ -17,7 +17,6 @@ typedef struct SiftUncommittedGuard SiftUncommittedGuard;
 #include "utils/rel.h"
 #include "core/sift.h"
 #include "core/pg.h"
-#include "core/pg.h"
 #include "storage/block.h"
 #include "storage/relfilelocator.h"
 #define SIFT_L0_SLAB_ADAPT_MAX_PAGES 4096		/* 32 MB adaptive async headroom */
@@ -673,7 +672,6 @@ struct SiftF2Store;
 extern void sift_tail_write_preferred(Relation rel, const SiftExtent *ext, int n, void (*write_fn)(void *arg), void *arg);
 struct SiftKeyPlan;
 extern bool sift_f2_part_overlaps(const SiftPartDesc *d, const SiftF2KeySet *ks);
-struct SiftKeyPlan;
 typedef struct SiftF2Spans
 {
 	uint32		(*items)[2];

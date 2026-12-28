@@ -5,20 +5,11 @@
 #include "nodes/execnodes.h"
 #include "utils/sortsupport.h"
 #include "agg/ffi.h"
-#include "agg/ffi.h"
 #include "agg/ext.h"
 #include "agg/par/ffi.h"
-#include "agg/expr/pg.h"
 #include "agg/expr/pg.h"
 #include "agg/star/ffi.h"
 #include "agg/two/ffi.h"
-#include "agg/two/ffi.h"
-#include "agg/expr/pg.h"
-#include "agg/expr/pg.h"
-#include "agg/ext.h"
-#include "agg/par/ffi.h"
-#include "agg/two/ffi.h"
-#include "agg/par/ffi.h"
 #include "core/store/ops.h"
 typedef struct FirstPgState {
 	TupleDesc	desc;
@@ -130,7 +121,6 @@ typedef struct R3TwoHash {
 #include "utils/rls.h"
 #include "utils/uuid.h"
 #include "bm25/ffi.h"
-#include "core/ffi.h"
 #include "core/ffi.h"
 #define P(T, x) ((T *) (uintptr_t) (x))
 #define U(p) SIFT_U64_PTR(p)

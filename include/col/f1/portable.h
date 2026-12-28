@@ -504,7 +504,6 @@ typedef struct SiftCRun
 #ifndef SIFT_COL_GORDER_H
 #define SIFT_COL_GORDER_H
 #include "core/limits.h"
-#include "core/sift.h"
 #define SIFT_CGORD_STR_MAX	256		/* bytes of the buffer for a string of a text block (SIFT_COL_DICT_MAX_ENTRY + 1) */
 #define SIFT_GORD_PIN_MAX	16		/* the values of a group a scan reads at once: the elements of an IN list, or the equalities of a conjunction (a scan with more reads the plain order or the units) */
 #define SIFT_CGORD_MEM_ROWS	16384		/* rows of the write buffers a scan sorts for the order of a text key under a locale, at least (sift_col_gorder_open) */
@@ -524,7 +523,6 @@ extern int64 sift_col_gorder_answered;	/* the ORDER BY .. LIMIT scans the order 
 extern bool sift_test_col_gorder_noskip;	/* sift.test_col_gorder_noskip: an OFFSET walks the entries it throws away (sift_gord_skip takes none) */
 #endif
 #endif
-#include "core/f1/page.h"
 typedef struct SiftColSBRef
 {
 	uint32		id;

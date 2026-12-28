@@ -10,9 +10,6 @@ extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
 #include "agg/ext.h"
 #include "agg/gen/gen.h"
 #include "agg/ffi.h"
-#include "agg/engine.h"
-#include "agg/ext.h"
-#include "agg/star/ffi.h"
 #include "agg/star/ffi.h"
 #include "agg/two/ffi.h"
 #include "col/f2/part/ffi.h"
@@ -38,18 +35,13 @@ extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
 #include "access/visibilitymap.h"
 #include "executor/tuptable.h"
 #include "col/f2/meta.h"
-#include "col/granule/filter.h"
-#include "col/f2/part/ffi.h"
-#include "col/f2/f2.h"
 #include "col/f2/del/pend.h"
 #include "col/granule/granule.h"
 #include "utils/jsonb.h"
 #include "core/f2/meta.h"
 #include "core/sift.h"
-#include "col/granule/filter.h"
 #include "core/f2/ffi.h"
 #include "storage/buf.h"
-#include "col/f2/journal.h"
 #include "nodes/extensible.h"
 #include "col/f2/cube/int.h"
 #include "utils/relcache.h"
@@ -202,7 +194,6 @@ typedef struct SiftPreaggElemBind
 	int			nfdims;
 	int			fdim_cube[SIFT_STAR_MAX_DIMS];
 } SiftPreaggElemBind;
-struct SiftPredSet;
 struct SiftStarDim;
 typedef struct SiftPreaggMonthPlan
 {
@@ -219,8 +210,6 @@ extern ZoneVerdict sift_agg_preagg_vqual_absence(const SiftPreaggVqual *vq, cons
 struct SiftAggGroup;
 struct SiftAggScanStats;
 struct SiftAggSpec;
-struct SiftScopeRouter;
-struct SiftAggStarRun;
 struct SiftTwoCellsPlan;
 struct SiftTwoExtPlan;
 struct TwoGranSet;
@@ -232,10 +221,6 @@ extern bool sift_agg_unnest_two_level(const struct SiftAggSpec *outer_spec, stru
 									  const struct SiftScopeRouter *router, struct SiftAggScanStats *stats,
 									  struct SiftAggStarRun *star, bool *used_fallback);
 extern bool sift_agg_unnest_two_level_multi(struct SiftTwoSharedArm *arms, int narms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const struct SiftScopeRouter *router);
-struct SiftAggGroup;
-struct SiftAggSpec;
-struct SiftAggStarRun;
-struct SiftTwoExtPlan;
 struct TwoHash;
 #define sift_agg_two_scope_eligible ((bool (*)(const struct SiftAggSpec *inner_spec)) sift_vtbl_f2_scope_host_pg[0])
 #define sift_agg_two_scope_level ((bool (*)(const struct SiftAggSpec *outer_spec, struct SiftAggGroup *outer_group, const struct SiftTwoExtPlan *ext, const struct SiftAggSpec *inner_spec, PlanState *inner_ps, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, struct SiftAggStarRun *star, struct TwoHash *spine_hash, TupleDesc arm_desc, bool *delta_mode_out)) sift_vtbl_f2_scope_host_pg[1])
@@ -344,8 +329,6 @@ typedef struct SiftAggDocCacheEntry
 	bool		isnull;
 	Jsonb	   *jb;
 } SiftAggDocCacheEntry;
-struct SiftAggVet;
-struct SiftAggScanStats;
 #define sift_f2_agg_doc_cache_get ((Jsonb *(*)(struct SiftAggVet *vet, struct SiftAggScanStats *stats, MemoryContext batch_cx, SiftAggDocCacheEntry **cache, int *cache_n, int *cache_cap, bool *has_tid, uint64 *last_tid, AttrNumber att, uint64 tid)) sift_vtbl_f2_agg_host[24])
 typedef struct SiftColPlanSynopsisHdr
 {
@@ -643,7 +626,6 @@ typedef struct SiftScopeDimExt
 	const SiftScopeMonthWindow *w_cur;
 	struct SiftScopeLookupState *lookup;
 } SiftScopeDimExt;
-#include "col/f2/part/ffi.h"
 #define SIFT_AGG_CARD_PARTS	16
 typedef struct CardShmKey
 {
@@ -771,7 +753,6 @@ typedef struct ScopeState
 } ScopeState;
 #include "nodes/pathnodes.h"
 #include "core/host.h"
-#include "col/f2/preagg/ffi.h"
 extern const CustomPathMethods sift_agg_proj_sort_path_methods;
 typedef struct SiftProjPred SiftProjPred;
 typedef struct SiftAggProjQuery SiftAggProjQuery;

@@ -216,7 +216,6 @@ typedef struct SiftCondLiteral
 	const char *s;
 	size_t		len;
 } SiftCondLiteral;
-struct SiftPreaggIndexSpec;
 #ifdef SIFT_TESTING
 extern int	sift_test_fail_contrib_level;
 extern int	sift_test_fail_relink_rewrite;
@@ -517,7 +516,6 @@ struct SiftDerivedListCache
 extern SiftDerivedListCache *sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const SiftDerivedListBuildView *view, Snapshot snap, MemoryContext parent_cx, SiftMemTracker *validation);
 #define sift_derived_cache_close ((void (*)(SiftDerivedListCache *c, LOCKMODE lock)) sift_vtbl_f2_scope_host_pg[5])
 #include "core/host.h"
-#include "core/f2/meta.h"
 #include "col/f2/portable.h"
 #include "col/granule/filter.h"
 typedef struct SiftTransformRoot
@@ -694,7 +692,6 @@ typedef struct SiftHybClassItem
 #include "access/htup.h"
 #include "utils/rel.h"
 #include "col/ffi.h"
-#include "core/sift.h"
 #define SIFT_KJ_SLOTS		16
 #define SIFT_KJ_SPEC_ENC_TAG			UINT64CONST(1)
 typedef struct SiftJournalDirty SiftJournalDirty;
@@ -792,7 +789,6 @@ extern Tail sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, Blo
 #ifdef SIFT_TESTING
 #include "access/genam.h"
 #include "access/relation.h"
-#include "access/transam.h"
 #include "access/xact.h"
 #include "fmgr.h"
 #include "funcapi.h"
@@ -802,17 +798,7 @@ extern Tail sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, Blo
 #include "utils/numeric.h"
 #include "utils/snapmgr.h"
 #include "utils/tuplestore.h"
-#include "col/f2/meta.h"
-#include "col/f2/f2.h"
-#include "col/f2/f2.h"
-#include "col/f2/f2.h"
-#include "col/pg.h"
-#include "col/f2/f2.h"
-#include "col/f2/part/ffi.h"
-#include "col/f2/preagg/ffi.h"
 #include "core/runtime.h"
-#include "core/ffi.h"
-#include "core/f2/meta.h"
 #include "core/ffi.h"
 #define F2_NCOLS 4
 extern Relation f2t_open_index(FunctionCallInfo fcinfo, int lockmode);

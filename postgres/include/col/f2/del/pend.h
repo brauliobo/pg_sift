@@ -61,8 +61,6 @@ typedef struct SiftScopeListMeasures
 	uint16		n;
 	SiftScopeListMeasure entry[SIFT_SCOPE_LIST_MAX];
 } SiftScopeListMeasures;
-struct SiftScopeMeta;
-struct SiftScopeSection;
 #include "col/hll.h"
 #include "col/ffi.h"
 #include "col/granule/granule.h"
@@ -695,8 +693,6 @@ typedef struct SiftScopeListCubeCell
 	double		val_min[SIFT_SLC_MAX_VAL];
 	double		val_max[SIFT_SLC_MAX_VAL];
 } SiftScopeListCubeCell;
-struct SiftScopeMeta;
-struct SiftScopeSection;
 extern bool sift_slc_read_header(const struct SiftScopeSection *sec, SiftScopeListCubeHdr *hdr, SiftScopeListCubeGroup *groups);
 extern bool sift_slc_read_dict(const struct SiftScopeSection *sec, const SiftScopeListCubeHdr *hdr, uint32 **offs_out, char **data_out);
 extern bool sift_slc_read_key(const struct SiftScopeSection *sec, const SiftScopeListCubeHdr *hdr, int64 scope_key, SiftScopeListCubeCell **cells_out, uint32 *ncells_out);

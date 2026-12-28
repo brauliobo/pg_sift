@@ -619,10 +619,7 @@ typedef struct SiftHrefHeap
 	void		(*hit) (void *ctx, const SiftL0HeapRef *ref, TransactionId xmin, uint32 cmin);	/* called with the tuple current, before the next fetch */
 } SiftHrefHeap;
 #ifndef SIFT_HREF_STANDALONE
-#include "access/genam.h"
 #include "utils/snapshot.h"
-#include "col/f2/del/pend.h"
-#include "col/f2/preagg/v2.h"
 typedef struct SiftHrefIo
 {
 	Relation	rel;

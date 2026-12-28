@@ -11,7 +11,6 @@ extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
 #include "core/f2/meta.h"
 #include "col/f2/cube/record.h"
 #include "col/f2/meta.h"
-#include "core/f2/meta.h"
 #include "core/sift.h"
 #include "core/store/ops.h"
 #include "storage/buffile.h"
@@ -444,7 +443,6 @@ sift_f2s_note_window(SiftScopeCursor *scan)
 struct SiftScopeDimPlan;
 struct SiftDerivedLedger;
 struct SiftUncommittedGuard;
-struct SiftScopeDimPlan;
 struct SiftF2BuildRange;
 struct SiftF2BuildRangeOut;
 #define SIFT_LINEAGE_MAGIC			0x534C4E47U	/* "SLNG" */
@@ -522,13 +520,9 @@ typedef struct SiftLineageLog
 #include "col/ffi.h"
 #include "col/f2/f2.h"
 #include "col/f2/part/ffi.h"
-#include "core/cachebudget.h"
 #include "core/runtime.h"
 #include "core/ffi.h"
-#include "core/f2/meta.h"
-#include "core/ffi.h"
 #include "core/maint/ffi.h"
-#include "core/sift.h"
 #include "postgres/ffi.h"
 StaticAssertDecl(sizeof(RelFileLocator) == 12, "RelFileLocator Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeSection) == 40, "SiftScopeSection Rust ABI parity");

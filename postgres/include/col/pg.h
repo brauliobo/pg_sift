@@ -222,7 +222,6 @@ extern PGDLLEXPORT Datum sift_col_f1_leaves(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_col_f1_sections(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_col_verify(PG_FUNCTION_ARGS);
 extern Datum sift_col_f1_verify(PG_FUNCTION_ARGS);
-struct SiftCheck;
 extern Datum sift_col_f1_tracking(PG_FUNCTION_ARGS);
 extern Datum sift_col_f1_refresh(PG_FUNCTION_ARGS);
 extern Datum sift_col_f1_clustering(PG_FUNCTION_ARGS);
@@ -557,7 +556,6 @@ typedef struct SiftScopeLeg
 	List	   *via_pred;
 } SiftScopeLeg;
 extern int	sift_scope_legs(Relation index, int scope, SiftScopeLeg legs[2]);
-struct SiftColRel;
 #define sift_scope_njournals(s) ((s)->joined != NULL ? SIFT_SCOPE_JOURNALS : 1)
 extern List *sift_scope_index_predicate(Oid indexoid);
 extern bool sift_scope_has_journal(Relation index, int scope);
