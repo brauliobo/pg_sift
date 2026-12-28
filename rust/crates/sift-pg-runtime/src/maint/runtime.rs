@@ -1,5 +1,5 @@
 use super::pace_crash::{
-    sift_f2_pace_pages, sift_f2_pace_pay, sift_maint_crash_reap_leftovers,
+    sift_f2_pace_pages, sift_f2_pace_pay_tier, sift_maint_crash_reap_leftovers,
     sift_standby_horizon_attach,
 };
 use super::pacer::{sift_pacer_should_yield, sift_pacer_throttled};
@@ -319,14 +319,14 @@ pub extern "C" fn sift_rs_maint_host_should_yield(tier: u32, now: i64) -> bool {
     }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_maint_host_pace(_tier: u32) {
+pub extern "C" fn sift_rs_maint_host_pace(tier: u32) {
     let _ = reload_config();
     let yielded = sift_rs_maint_acct_take_last_yielded();
     if !sift_maint_async_enabled() || yielded {
         return;
     }
     sift_f2_pace_pages(SIFT_F2_PACE_UNIT_PAGES);
-    sift_f2_pace_pay();
+    sift_f2_pace_pay_tier(tier);
 }
 fn count_other_bgworkers() -> c_int {
     let exiting = maintenance_reads::proc_exit_inprogress() != 0;

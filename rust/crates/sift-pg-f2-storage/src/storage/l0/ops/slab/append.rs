@@ -334,7 +334,11 @@ pub unsafe fn sift_r3_l0_slab_append(
             let len_slice = crate::guard::opt_slice(lens, nrecs.max(0) as usize);
             let too_big = len_slice.iter().any(|&l| (l as usize) > SIFT_L0_SLAB_ROOM);
             if !too_big {
-                let hot_ok = nrecs == 1 && (len_slice[0] as usize) <= SIFT_L0_GC_MAX_BYTES;
+                let hot_ok = nrecs >= 1
+                    && len_slice
+                        .iter()
+                        .all(|&l| (l as usize) <= SIFT_L0_GC_MAX_BYTES);
+                let mut done_recs = 0u32;
                 let mut entry_buf = [0u64; 32];
                 let mut tv_buf = [0u64; 40];
                 let mut chain = SlabChainInfo {
@@ -349,6 +353,7 @@ pub unsafe fn sift_r3_l0_slab_append(
                 while !ready {
                     let st_i = sift_host_check_interrupts(&mut eb);
                     sift_pg_base::pg::error::check_status(st_i, &eb)?;
+                    let rem_recs = (nrecs as u32) - done_recs;
                     let hot = if hot_ok {
                         let (mut applied, mut h) = (0u32, SIFT_L0_NOT_HOT);
                         sift_r3_l0_hot_batches(SiftR3L0HotBatchesArgs {
@@ -356,21 +361,29 @@ pub unsafe fn sift_r3_l0_slab_append(
                             part_id,
                             key_lo,
                             key_hi,
-                            recs: recs.cast(),
-                            nrecs: 1,
+                            recs: recs.add(done_recs as usize).cast(),
+                            nrecs: rem_recs,
                             bounds,
                             applied: &mut applied,
                             committed,
                             out: &mut h,
                         })?;
+                        done_recs += applied;
                         h
                     } else {
                         SIFT_L0_NOT_HOT
                     };
-                    if let Some(mapped) = hot_result_to_append(hot) {
-                        res = mapped;
+                    if done_recs == nrecs as u32 {
+                        res = SIFT_L0_APPENDED;
                         ready = true;
                         break;
+                    }
+                    if done_recs == 0 {
+                        if let Some(mapped) = hot_result_to_append(hot) {
+                            res = mapped;
+                            ready = true;
+                            break;
+                        }
                     }
                     let mut busy = false;
                     sift_r3_l0_lock_busy(rel, part_id, &mut busy)?;
@@ -440,9 +453,21 @@ pub unsafe fn sift_r3_l0_slab_append(
                         }
                         if is_dir {
                             sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-                            res = SIFT_L0_NO_ROOM;
-                            ready = true;
-                            break;
+                            if done_recs == 0 {
+                                res = SIFT_L0_NO_ROOM;
+                                ready = true;
+                                break;
+                            }
+                            let mut flushed = false;
+                            sift_r3_l0_slab_flush_at(
+                                rel,
+                                part_id,
+                                key_lo,
+                                spec,
+                                l0_head,
+                                &mut flushed,
+                            )?;
+                            continue;
                         }
                     }
                     let c = match chain_to_append_impl(rel, part_id, l0_head) {
@@ -454,7 +479,8 @@ pub unsafe fn sift_r3_l0_slab_append(
                     };
                     let (mut mp, mut fr) = (0u32, 0u32);
                     sift_l0_slab_eff_limits(&mut mp, &mut fr);
-                    if !c.live && slab_chain_has_room(c.sealed, c.pages, nrecs, mp) {
+                    let rem_nrecs = nrecs - done_recs as i32;
+                    if !c.live && slab_chain_has_room(c.sealed, c.pages, rem_nrecs, mp) {
                         chain = c;
                         break;
                     }
@@ -469,6 +495,7 @@ pub unsafe fn sift_r3_l0_slab_append(
                 }
                 if !ready {
                     let first = chain.tail == INVALID_BLOCK_NUMBER;
+                    let rem_nrecs = nrecs - done_recs as i32;
                     let st_w =
                         sift_r3_l0c_slab_commit_batches_try(SiftR3L0cSlabCommitBatchesTryArgs {
                             rel,
@@ -476,9 +503,9 @@ pub unsafe fn sift_r3_l0_slab_append(
                             key_lo,
                             entry_raw: entry_buf.as_ptr().cast(),
                             tv_raw: tv_buf.as_mut_ptr().cast(),
-                            recs,
-                            lens,
-                            nrecs,
+                            recs: recs.add(done_recs as usize),
+                            lens: lens.add(done_recs as usize),
+                            nrecs: rem_nrecs,
                             bounds,
                             tail_io: &mut chain.tail,
                             pages_io: &mut chain.pages,

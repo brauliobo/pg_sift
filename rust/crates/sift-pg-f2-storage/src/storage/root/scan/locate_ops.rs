@@ -792,7 +792,37 @@ pub struct SiftF2LocatePublishedIfArgs {
     pub arg: *mut c_void,
     pub loc: *mut CSiftF2Loc,
 }
-pub unsafe fn sift_f2_locate_published_if(
+pub unsafe fn sift_f2_locate_published_if(args: SiftF2LocatePublishedIfArgs) -> bool {
+    let rel = args.rel;
+    unsafe { with_visit_pins(rel, |pins, ceb| locate_published_in_pins(pins, args, ceb)) }
+}
+pub unsafe fn sift_f2_locate_published_if_in(
+    pins: *mut c_void,
+    args: SiftF2LocatePublishedIfArgs,
+) -> bool {
+    if pins.is_null() {
+        return unsafe { sift_f2_locate_published_if(args) };
+    }
+    struct LocatePinsResetGuard(*mut c_void);
+    impl Drop for LocatePinsResetGuard {
+        fn drop(&mut self) {
+            unsafe { pg_mcxt_reset(self.0.cast()) };
+        }
+    }
+    let rel = args.rel;
+    unsafe {
+        pg_rs_call_out(rel, false, |out, eb| {
+            run_ffi(eb, || {
+                let _rg = LocatePinsResetGuard(pins);
+                let mut ceb = SiftErrBuf::default();
+                *out = locate_published_in_pins(pins, args, &mut ceb)?;
+                Ok(())
+            })
+        })
+    }
+}
+unsafe fn locate_published_in_pins(
+    pins: *mut c_void,
     SiftF2LocatePublishedIfArgs {
         rel,
         store,
@@ -804,32 +834,31 @@ pub unsafe fn sift_f2_locate_published_if(
         arg,
         loc,
     }: SiftF2LocatePublishedIfArgs,
-) -> bool {
+    ceb: &mut SiftErrBuf,
+) -> Result<bool, SiftError> {
     unsafe {
-        with_visit_pins(rel, |pins, ceb| {
-            let mut found = false;
-            let st = sift_f2s3_loc_point_try(crate::storage::root::scan::loc::LocPointRsArgs {
-                pins,
-                rel,
-                store,
-                tid,
-                live_only,
-                published: true,
-                range,
-                xc: ptr::null_mut(),
-                accept,
-                remap,
-                check: ptr::null(),
-                packed: ptr::null_mut(),
-                arg,
-                loc,
-                version: ptr::null_mut(),
-                found_out: &mut found,
-                err: ceb,
-            });
-            crate::f2::storage::common::check_eb(st, ceb)?;
-            Ok(found)
-        })
+        let mut found = false;
+        let st = sift_f2s3_loc_point_try(crate::storage::root::scan::loc::LocPointRsArgs {
+            pins,
+            rel,
+            store,
+            tid,
+            live_only,
+            published: true,
+            range,
+            xc: ptr::null_mut(),
+            accept,
+            remap,
+            check: ptr::null(),
+            packed: ptr::null_mut(),
+            arg,
+            loc,
+            version: ptr::null_mut(),
+            found_out: &mut found,
+            err: ceb,
+        });
+        crate::f2::storage::common::check_eb(st, ceb)?;
+        Ok(found)
     }
 }
 #[derive(Debug)]

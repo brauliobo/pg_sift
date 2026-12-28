@@ -47,6 +47,7 @@ pub unsafe extern "C" fn sift_rs_cd_remap_builds_take(misses_out: *mut i64, buil
 #[repr(C)]
 struct StageCacheBox {
     inner: *mut CdTxnStageCache,
+    visit_cx: *mut sift_abi::HostMemCtx,
 }
 unsafe extern "C" fn stage_cache_release_cb(arg: *mut c_void) {
     unsafe {
@@ -55,9 +56,12 @@ unsafe extern "C" fn stage_cache_release_cb(arg: *mut c_void) {
             drop(Box::from_raw(b.inner));
             b.inner = ptr::null_mut();
         }
+        b.visit_cx = ptr::null_mut();
     }
 }
-unsafe fn stage_cache_of(st: *mut HostTransactionStage) -> Result<*mut CdTxnStageCache, SiftError> {
+unsafe fn stage_cache_box_of(
+    st: *mut HostTransactionStage,
+) -> Result<*mut StageCacheBox, SiftError> {
     unsafe {
         let mut existing = ptr::null_mut();
         sift_cd_pg_stage_fields(
@@ -69,17 +73,33 @@ unsafe fn stage_cache_of(st: *mut HostTransactionStage) -> Result<*mut CdTxnStag
             ptr::null_mut(),
         );
         if !existing.is_null() {
-            return Ok((*existing.cast::<StageCacheBox>()).inner);
+            return Ok(existing.cast::<StageCacheBox>());
         }
         let top_cx = sift_cd_pg_mcxt_op(1, ptr::null_mut());
         let b = pg_alloc_in(top_cx, core::mem::size_of::<StageCacheBox>(), true)?
             .cast::<StageCacheBox>();
         let inner = Box::into_raw(Box::new(CdTxnStageCache::new()));
         (*b).inner = inner;
+        let old_cx = sift_cd_pg_mcxt_op(2, top_cx);
+        let mut vcx = ptr::null_mut();
+        let mut veb = SiftErrBuf::default();
+        let vst = crate::f2::storage::root::check::prims::sift_f2s3_chk_mcxt_create_try(
+            c"sift f2 visit".as_ptr(),
+            &mut vcx,
+            &mut veb,
+        );
+        let _ = sift_cd_pg_mcxt_op(2, old_cx);
+        if vst != SiftStatus::Ok {
+            (*b).inner = ptr::null_mut();
+            drop(Box::from_raw(inner));
+            return Err(err_from_buf(vst, &veb));
+        }
+        (*b).visit_cx = vcx;
         let mut eb = SiftErrBuf::default();
         let cst = sift_host_mcxt_register_cb(top_cx, stage_cache_release_cb, b.cast(), &mut eb);
         if cst != SiftStatus::Ok {
             (*b).inner = ptr::null_mut();
+            (*b).visit_cx = ptr::null_mut();
             drop(Box::from_raw(inner));
             return Err(err_from_buf(cst, &eb));
         }
@@ -91,8 +111,11 @@ unsafe fn stage_cache_of(st: *mut HostTransactionStage) -> Result<*mut CdTxnStag
             ptr::null_mut(),
             ptr::null_mut(),
         );
-        Ok(inner)
+        Ok(b)
     }
+}
+unsafe fn stage_cache_of(st: *mut HostTransactionStage) -> Result<*mut CdTxnStageCache, SiftError> {
+    unsafe { Ok((*stage_cache_box_of(st)?).inner) }
 }
 pub(crate) unsafe fn sift_cdi_cache_staged_changed(st: *mut HostTransactionStage) {
     unsafe {
@@ -311,6 +334,7 @@ pub(crate) unsafe fn locate_published_impl(
     loc: *mut CSiftF2Loc,
     tail: *mut CSiftPartTailView,
     range: *const CF2KeyRange,
+    pins: *mut c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut in_recovery = false;
@@ -346,6 +370,7 @@ pub(crate) unsafe fn locate_published_impl(
             remap: locate_remapped_cb,
             arg: (&raw mut current).cast(),
             loc,
+            pins,
             ok_out: &mut ok,
             err: &mut eb,
         });
@@ -356,14 +381,19 @@ pub(crate) unsafe fn locate_published_impl(
 pub unsafe fn sift_cdi_locate_published(
     index: *mut HostRel,
     store: *mut CSiftF2Store,
-    _st: *mut c_void,
+    st: *mut c_void,
     tid: u64,
     loc: *mut CSiftF2Loc,
     tail: *mut CSiftPartTailView,
     range: *const CF2KeyRange,
 ) -> bool {
     run_pg_out(index, false, || unsafe {
-        locate_published_impl(index, store, tid, loc, tail, range)
+        let pins = if st.is_null() {
+            ptr::null_mut()
+        } else {
+            (*stage_cache_box_of(st.cast())?).visit_cx.cast()
+        };
+        locate_published_impl(index, store, tid, loc, tail, range, pins)
     })
 }
 pub unsafe extern "C" fn sift_cdi_flush_remapped_delete(
@@ -508,9 +538,18 @@ unsafe fn stage_update_impl(
         }
         let mut anchor_tid = old_tid;
         let _ = staged_move_find(st, old_tid, &mut anchor_tid)?;
+        let cache_box = stage_cache_box_of(st)?;
         let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
         let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
-        if !locate_published_impl(index.cast(), store, anchor_tid, &mut loc, &mut tv, range)? {
+        if !locate_published_impl(
+            index.cast(),
+            store,
+            anchor_tid,
+            &mut loc,
+            &mut tv,
+            range,
+            (*cache_box).visit_cx.cast(),
+        )? {
             let mut rpid = 0u64;
             sift_cd_pg_stage_fields(
                 st,
@@ -537,7 +576,7 @@ unsafe fn stage_update_impl(
             }
             return Ok(false);
         }
-        let cache = &mut *stage_cache_of(st)?;
+        let cache = &mut *(*cache_box).inner;
         let gb = &*loc.gb.cast::<CSiftF2GranuleBufPrefix>();
         let target = CSiftColDeltaTarget {
             part_gen: (*gb.pin).part_gen,

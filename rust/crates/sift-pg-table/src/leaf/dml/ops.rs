@@ -414,7 +414,7 @@ pub unsafe fn dml_tuple_update_try(
                 let ext_fl = (*ptr::from_ref(&(*gb.pin).desc)
                     .cast::<sift_pg_base::abi::sift_types::CSiftPartDesc>())
                 .ext_flags;
-                if (ext_fl & SIFT_PART_EXT_SLAB) != 0 {
+                if (ext_fl & SIFT_PART_EXT_SLAB) != 0 && loc.entry.l0_count < 6 {
                     sift_f2_gbuf_unhold(loc.gb);
                     sift_l0_slab_flush(
                         rel,
@@ -437,19 +437,27 @@ pub unsafe fn dml_tuple_update_try(
                     sift_f2_gbuf_unhold(loc.gb);
                     res = TM_DELETED;
                 } else {
+                    let gb = &*loc.gb.cast::<crate::types::CSiftF2GranuleBuf>();
+                    let ext_fl = (*ptr::from_ref(&(*gb.pin).desc)
+                        .cast::<sift_pg_base::abi::sift_types::CSiftPartDesc>())
+                    .ext_flags;
+                    let in_slab = (ext_fl & SIFT_PART_EXT_SLAB) != 0;
                     let mut patch: CSiftColDeltaPlan = FromZeros::new_zeroed();
-                    sift_rs_col_delta_plan(
-                        rel,
-                        s,
-                        ptr::from_ref(&loc).cast(),
-                        old,
-                        sl.cast(),
-                        ptr::from_mut(&mut patch).cast(),
-                    )?;
+                    if !in_slab {
+                        sift_rs_col_delta_plan(
+                            rel,
+                            s,
+                            ptr::from_ref(&loc).cast(),
+                            old,
+                            sl.cast(),
+                            ptr::from_mut(&mut patch).cast(),
+                        )?;
+                    }
+                    let use_col_delta = !in_slab && patch.reason == SIFT_CD_OK;
                     sift_f2_gbuf_unhold(loc.gb);
                     sift_tbl_vm_clear(rel, blk);
                     crate::leaf::serializable_check(rel, ptr::null_mut(), op, 4)?;
-                    if patch.reason == SIFT_CD_OK {
+                    if use_col_delta {
                         sift_rs_col_delta_stage_plan(rel, ptr::from_ref(&patch).cast(), cid)?;
                         let mut rid = 0u32;
                         sift_tbl_rowlock_mark_col_delta(rel, op, cid);
@@ -523,7 +531,7 @@ pub unsafe fn dml_tuple_update_try(
                         &mut CSiftF2PgIo {
                             p0: rel.cast(),
                             a: 2,
-                            b0: patch.reason == SIFT_CD_OK,
+                            b0: use_col_delta,
                             ..Default::default()
                         },
                     )?;

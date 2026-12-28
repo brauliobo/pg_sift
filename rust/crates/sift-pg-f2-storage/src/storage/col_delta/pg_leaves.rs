@@ -512,6 +512,7 @@ pub(crate) struct SiftCdPgLocatePubIfTryArgs<'a0> {
     pub(crate) remap: LocateRemapFn,
     pub(crate) arg: *mut c_void,
     pub(crate) loc: *mut CSiftF2Loc,
+    pub(crate) pins: *mut c_void,
     pub(crate) ok_out: *mut bool,
     pub(crate) err: &'a0 mut SiftErrBuf,
 }
@@ -525,25 +526,31 @@ pub(crate) unsafe fn sift_cd_pg_locate_pub_if_try(
         remap,
         arg,
         loc,
+        pins,
         ok_out,
         err,
     }: SiftCdPgLocatePubIfTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
-            *ok_out = crate::f2::storage::root::scan::locate_ops::sift_f2_locate_published_if(
-                crate::storage::root::scan::locate_ops::SiftF2LocatePublishedIfArgs {
-                    rel: index,
-                    store: store,
-                    tid: tid,
-                    live_only: true,
-                    range: range.cast(),
-                    accept: accept as *const c_void,
-                    remap: remap as *const c_void,
-                    arg: arg,
-                    loc: loc,
-                },
-            );
+            let args = crate::storage::root::scan::locate_ops::SiftF2LocatePublishedIfArgs {
+                rel: index,
+                store: store,
+                tid: tid,
+                live_only: true,
+                range: range.cast(),
+                accept: accept as *const c_void,
+                remap: remap as *const c_void,
+                arg: arg,
+                loc: loc,
+            };
+            *ok_out = if pins.is_null() {
+                crate::f2::storage::root::scan::locate_ops::sift_f2_locate_published_if(args)
+            } else {
+                crate::f2::storage::root::scan::locate_ops::sift_f2_locate_published_if_in(
+                    pins, args,
+                )
+            };
         })
     }
 }

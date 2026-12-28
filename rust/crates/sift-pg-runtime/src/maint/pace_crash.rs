@@ -467,6 +467,9 @@ fn reload_pending() -> Result<(), sift_host::SiftError> {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_pace_pay() {
+    sift_f2_pace_pay_tier(SIFT_TIER_P2);
+}
+pub(crate) fn sift_f2_pace_pay_tier(default_tier: u32) {
     if !sift_f2_pace_active() {
         return;
     }
@@ -502,7 +505,7 @@ pub extern "C" fn sift_f2_pace_pay() {
             } else if par_p {
                 par_t as u32
             } else {
-                SIFT_TIER_P2
+                default_tier
             };
             delay_ms = sift_pacer_pause_ms(tier, 0);
             if delay_ms > 0 {
