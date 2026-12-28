@@ -1,7 +1,9 @@
 use crate::c::CAbiHost;
+use crate::f2::manifest::fsm::rt::read_root_inner;
+use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
 use crate::manifest::{CSiftFsmStats, CSiftTailCoarse, require_rel};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_fsm::pages::FsmRootPage;
+use sift_f2_fsm::pages::{FsmMetaBlock0, FsmRootPage};
 use sift_f2_fsm::quarantine::{FsmHorizons, TailCoarse, quarantine_backpressure_eval};
 use sift_f2_fsm::slab::{
     SlabDirectory, meta_reserve, slab_ending_at, slab_used_count, slab_used_prefix,
@@ -181,10 +183,12 @@ pub unsafe fn sift_rs_fsm_check(
         ));
     }
     let eng = fsm_engine_for(rel, "sift_rs_fsm_check")?;
-    let mut st = eng.check()?;
+    let buf0 = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
+    let root_buf = read_root_inner(rel, BUFFER_LOCK_SHARE)?;
+    let meta = FsmMetaBlock0::decode(unsafe { buf0.bytes() })?;
+    let root = FsmRootPage::decode(unsafe { root_buf.bytes() })?;
+    let mut st = eng.check_with(&meta, &root)?;
     if !is_index {
-        let meta = eng.read_meta()?;
-        let root = eng.read_root()?;
         st.meta_idle = sift_f2_fsm::slab_reclaim::slabs_idle(
             &root,
             BlockNo::new(meta.high_water),
@@ -195,6 +199,8 @@ pub unsafe fn sift_rs_fsm_check(
         .map(|idle| u64::from(idle.nblocks))
         .sum();
     }
+    drop(root_buf);
+    drop(buf0);
     unsafe { *out = CSiftFsmStats::from(st) };
     Ok(())
 }

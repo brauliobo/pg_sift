@@ -248,18 +248,15 @@ pub fn quarantine_backpressure_eval(
     extra_blocks: u64,
     horizons: &FsmHorizons,
 ) -> bool {
-    if extra_blocks > 0 && mvcc_blocks == 0 {
-        return false;
-    }
-    let total_mvcc = mvcc_blocks.saturating_add(extra_blocks);
     let min_req = if min_blocks == 0 {
         SIFT_FSM_PIN_MIN_BLOCKS
     } else {
         min_blocks
     };
-    if total_mvcc < min_req {
+    if mvcc_blocks < min_req {
         return false;
     }
+    let total_mvcc = mvcc_blocks.saturating_add(extra_blocks);
     let eff_hw = u64::from(hw.min(nblocks));
     let live = if eff_hw > not_live {
         eff_hw - not_live

@@ -41,6 +41,15 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
     pub fn check(&self) -> Result<FsmStats, SiftError> {
         let meta = self.read_meta()?;
         let root = self.read_root()?;
+        self.check_with(&meta, &root)
+    }
+
+    /// Walks all FSM structures against caller-locked Block 0 and Block 1 snapshots.
+    pub fn check_with(
+        &self,
+        meta: &crate::pages::FsmMetaBlock0,
+        root: &crate::pages::FsmRootPage,
+    ) -> Result<FsmStats, SiftError> {
         let mut st = FsmStats::default();
         let mut all: Vec<ExtentRange> = Vec::new();
         let mut list_pages: Vec<BlockNo> = Vec::new();
@@ -114,7 +123,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         }
 
         let (struct_entries, spages) =
-            walk_struct_queue(self.host, self.rel, &root, meta.high_water.max(16) as usize)?;
+            walk_struct_queue(self.host, self.rel, root, meta.high_water.max(16) as usize)?;
         list_pages.extend(spages);
         for e in &struct_entries {
             all.push(ExtentRange::new(BlockNo::new(e.start), e.nblocks)?);
@@ -132,7 +141,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
             ));
         }
 
-        let dir = self.load_slab_dir(&root)?;
+        let dir = self.load_slab_dir_with_hw(root, meta.high_water)?;
         let has_chain_flag = (meta.common.ro_compat_flags & SIFT_ROCOMPAT_FSM_CHAIN) != 0;
         if has_chain_flag != (dir.npages() > 1) {
             return Err(SiftError::corrupt_index(format!(
@@ -142,7 +151,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         }
         let mut freebits = 0u64;
         for k in 0..dir.total_slabs() {
-            let s = dir.slab_at(&root, k);
+            let s = dir.slab_at(root, k);
             freebits += u64::from(slab_free_count(s));
             st.meta_total += u64::from(s.nblocks);
         }
@@ -177,7 +186,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
             }
         }
         st.meta_free = freebits;
-        for idle in slabs_idle(&root, BlockNo::new(meta.high_water), false, self.is_index) {
+        for idle in slabs_idle(root, BlockNo::new(meta.high_water), false, self.is_index) {
             st.meta_idle += u64::from(idle.nblocks);
         }
         st.quarantine_extents = queue.len() as u32;

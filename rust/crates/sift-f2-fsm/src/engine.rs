@@ -74,10 +74,16 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
     }
 
     pub fn load_slab_dir(&self, root: &FsmRootPage) -> Result<SlabDirectory, SiftError> {
-        let max_pages = self
-            .lifecycle
-            .physical_nblocks(self.read_meta()?.high_water)
-            .max(16) as usize;
+        let hw = self.read_meta()?.high_water;
+        self.load_slab_dir_with_hw(root, hw)
+    }
+
+    pub fn load_slab_dir_with_hw(
+        &self,
+        root: &FsmRootPage,
+        high_water: u32,
+    ) -> Result<SlabDirectory, SiftError> {
+        let max_pages = self.lifecycle.physical_nblocks(high_water).max(16) as usize;
         SlabDirectory::load(self.host, self.rel, root, max_pages)
     }
 

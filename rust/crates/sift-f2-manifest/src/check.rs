@@ -67,6 +67,17 @@ pub fn check_manifest_directory<H: Host>(
     walk_col_deltas: bool,
 ) -> Result<(MetaPage, CheckReport), SiftError> {
     let meta = MetaPage::read(host, rel, None, false)?;
+    let report = check_manifest_directory_with_meta(host, rel, &meta, walk_col_deltas)?;
+    Ok((meta, report))
+}
+
+/// Runs the manifest directory consistency check against a caller-locked Block 0 snapshot.
+pub fn check_manifest_directory_with_meta<H: Host>(
+    host: &H,
+    rel: RelHandle,
+    meta: &MetaPage,
+    walk_col_deltas: bool,
+) -> Result<CheckReport, SiftError> {
     let hw = meta.data.high_water;
     let max_pages = hw.max(64) as usize;
 
@@ -384,5 +395,5 @@ pub fn check_manifest_directory<H: Host>(
         owner_nodes_visited,
         owner_slots_visited,
     };
-    Ok((meta, report))
+    Ok(report)
 }
