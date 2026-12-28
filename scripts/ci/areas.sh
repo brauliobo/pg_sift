@@ -103,7 +103,7 @@ _areas_regex_into() {
 			[[ -n $hit ]] || { echo "areas: $f is in no row of scripts/ci/areas.tsv" >&2; seen[.]=1; out+=(.); }
 		done
 	fi
-	if [[ -n ${seen[.]:-} ]]; then _AREA_OUT='.'; return 0; fi
+	if [[ -n ${seen[.]:-} ]]; then _AREA_OUT='^$|.'; return 0; fi
 	sql_rx=$(areas_sql_consumers "$@") || return 1
 	[[ -z $sql_rx || -n ${seen[$sql_rx]:-} ]] || { seen[$sql_rx]=1; out+=("$sql_rx"); }
 	local IFS='|'
@@ -150,7 +150,7 @@ _areas_fast_regex_into() {
 		if (( ${#rest_files[@]} )); then
 			_areas_regex_into ${rest_files[@]+"${rest_files[@]}"} || return 1
 			alt=$_AREA_OUT
-			if [[ $alt == . ]]; then _AREA_OUT='.'; return 0; fi
+			if [[ $alt == . || $alt == '^$|.' ]]; then _AREA_OUT='^$|.'; return 0; fi
 			[[ -n ${seen[$alt]:-} ]] || { seen[$alt]=1; out+=("$alt"); }
 		fi
 	else
@@ -168,11 +168,11 @@ _areas_fast_regex_into() {
 			[[ -n $hit ]] && continue
 			_areas_regex_into "$f" || return 1
 			alt=$_AREA_OUT
-			if [[ $alt == . ]]; then _AREA_OUT='.'; return 0; fi
+			if [[ $alt == . || $alt == '^$|.' ]]; then _AREA_OUT='^$|.'; return 0; fi
 			[[ -n ${seen[$alt]:-} ]] || { seen[$alt]=1; out+=("$alt"); }
 		done
 	fi
-	if [[ -n ${seen[.]:-} ]]; then _AREA_OUT='.'; return 0; fi
+	if [[ -n ${seen[.]:-} ]]; then _AREA_OUT='^$|.'; return 0; fi
 	if (( ${#fast_sql[@]} )); then
 		sql_rx=$(areas_sql_consumers ${fast_sql[@]+"${fast_sql[@]}"}) || return 1
 		[[ -z $sql_rx || -n ${seen[$sql_rx]:-} ]] || { seen[$sql_rx]=1; out+=("$sql_rx"); }
