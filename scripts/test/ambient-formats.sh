@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Audit ambient format sensitivity in SQL tests and slope shard scheduling across
-# paired (F2/F1) and standalone CI plans. Offline, no PostgreSQL server needed.
+# Audit slope shard scheduling across paired (F2/F1) and standalone CI plans,
+# and protect slope controls and exact SQL entries in format1-skip.txt. Offline, no PostgreSQL server needed.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 set -uo pipefail
 
@@ -11,111 +11,9 @@ trap 'rm -rf "$T"' EXIT
 bad=0
 fail() { echo "FAIL: ambient-formats: $*"; bad=1; }
 
-# 1. Ambient format sensitivity analyzer + negative controls (before SET, after RESET,
-#    after ROLLBACK / SET LOCAL, conditional ambient branch) + real pinned SQL checks.
-python3 -I - "$REPO" "$T" <<'PY' || bad=1
-import sys
-from pathlib import Path
-
-repo = Path(sys.argv[1])
-tmp = Path(sys.argv[2])
-sys.path.insert(0, str(repo / "scripts/ci"))
-from case_ledger.formats import analyze_sql
-
-# Negative controls: synthetic fixtures forcing format sensitivity
-fixtures = [
-    (
-        "before_set",
-        "CREATE TABLE t(id int) USING sift_table;\nSET sift.test_create_format1 = on;\n",
-        "ambient_dependent",
-        "before_set",
-    ),
-    (
-        "after_reset_guc",
-        "SET sift.test_create_format1 = on;\nCREATE TABLE t1(id int) USING sift_table;\nRESET sift.test_create_format1;\nCREATE TABLE t2(id int) USING sift_table;\n",
-        "ambient_dependent",
-        "after_reset",
-    ),
-    (
-        "after_reset_all",
-        "SET sift.test_create_format1 = on;\nCREATE INDEX i1 ON t USING sift_col (id);\nRESET ALL;\nCREATE INDEX i2 ON t USING sift_col (id);\n",
-        "ambient_dependent",
-        "after_reset",
-    ),
-    (
-        "after_rollback",
-        "BEGIN;\nSET sift.test_create_format1 = on;\nROLLBACK;\nCREATE TABLE t(id int) USING sift_table;\n",
-        "ambient_dependent",
-        "after_rollback",
-    ),
-    (
-        "after_set_local",
-        "BEGIN;\nSET LOCAL sift.test_create_format1 = on;\nCREATE TABLE t1(id int) USING sift_table;\nCOMMIT;\nCREATE TABLE t2(id int) USING sift_table;\n",
-        "ambient_dependent",
-        "after_set_local",
-    ),
-    (
-        "ambient_branch",
-        "SELECT NOT current_setting('sift.test_create_format1')::bool AS also_f2 \\gset\n\\if :also_f2\nSET sift.test_create_format1 = off;\n\\endif\nSET sift.test_create_format1 = on;\nCREATE INDEX i1 ON t USING sift_col (id);\n",
-        "ambient_dependent",
-        "ambient_branch",
-    ),
-    (
-        "positive_explicit_f1",
-        "SET sift.test_create_format1 = on;\nCREATE TABLE t(id int) USING sift_table;\nCREATE INDEX i1 ON t USING sift_col (id);\n",
-        "explicit_f1_only",
-        None,
-    ),
-]
-
-fx_dir = tmp / "fixtures"
-fx_dir.mkdir(parents=True, exist_ok=True)
-errors = []
-for name, body, want_kind, want_reason in fixtures:
-    p = fx_dir / f"{name}.sql"
-    p.write_text(body, encoding="utf-8")
-    res = analyze_sql(p.read_text(encoding="utf-8"))
-    if res["kind"] != want_kind:
-        errors.append(f"fixture {name}: got kind={res['kind']} ({res}), want {want_kind}")
-    if want_reason and want_reason not in res["reasons"]:
-        errors.append(f"fixture {name}: missing reason {want_reason} in {res['reasons']}")
-
-# Real pinned SQL tests
-pinned_expected = {
-    "test/sql/col/preagg/calendar.sql": ("explicit_f1_only", None),
-    "test/sql/col/gorder/group/compact.sql": ("explicit_f1_only", None),
-    "test/sql/col/gorder/layout.sql": ("explicit_f1_only", None),
-    "test/sql/col/array/count.sql": ("ambient_dependent", "ambient_branch"),
-    "test/sql/col/list_dir.sql": ("ambient_dependent", "ambient_branch"),
-    "test/sql/col/scope/pairs/partial.sql": ("mixed_format", None),
-    "test/sql/col/relcache_inval.sql": ("mixed_format", None),
-}
-for rel, (want_kind, want_reason) in pinned_expected.items():
-    p = repo / rel
-    if not p.is_file():
-        errors.append(f"missing pinned SQL file: {rel}")
-        continue
-    res = analyze_sql(p.read_text(encoding="utf-8"))
-    # Note: scope/pairs/partial checks current_setting('sift.test_create_format1', true) IS NOT NULL
-    # purely as a release-library guard before unconditionally setting it to 'off', then switches on/off.
-    if rel == "test/sql/col/scope/pairs/partial.sql":
-        if sorted(res["explicit_formats"]) != ["f1", "f2"]:
-            errors.append(f"{rel}: expected both f1 and f2 explicit transitions, got {res}")
-        continue
-    if res["kind"] != want_kind:
-        errors.append(f"{rel}: got kind={res['kind']} ({res}), want {want_kind}")
-    if want_reason and want_reason not in res["reasons"]:
-        errors.append(f"{rel}: missing reason {want_reason} in {res['reasons']}")
-
-if errors:
-    for e in errors:
-        print(f"FAIL: ambient-formats: {e}")
-    sys.exit(1)
-PY
-
-# 2. Enumerate every numbered F2 slope shard by name (including shard 4) in paired
-#    and standalone plans, verify 68-case disjoint partition via slope.py list, and
-#    protect slope_exact, slope_order and compat/f1_slope from ever being skipped.
+# Enumerate every numbered F2 slope shard by name (including shard 4) in paired
+# and standalone plans, verify 68-case disjoint partition via slope.py list, and
+# protect slope_exact, slope_order and compat/f1_slope from ever being skipped.
 unset SIFT_CI_JOBS SIFT_CI_AFFECTED SIFT_CI_SHARD SIFT_FORMAT SIFT_CI_ASSERT
 
 SLOPE_SHARDS=$(sed -n 's/^SLOPE_SHARDS=\([0-9][0-9]*\).*/\1/p' "$REPO/scripts/ci/plan.sh" | head -n 1)

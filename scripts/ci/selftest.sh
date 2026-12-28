@@ -814,82 +814,19 @@ if [[ $MODE == --selftest ]]; then
 		[[ $leaks_all == "$leaks_got" ]] || { echo "FAIL: formats: SIFT_LEAKS_SLICE=1/4..4/4 does not partition leaks-asan tests exactly once"; bad=1; }
 		out=$(SIFT_FORMAT=3 "$0" --plan quick 2>&1) && { echo "FAIL: formats: ci.sh accepts SIFT_FORMAT=3"; bad=1; }
 		[[ $out == *'SIFT_FORMAT is 2'* ]] || { echo "FAIL: formats: ci.sh does not say which formats SIFT_FORMAT takes: $out"; bad=1; }
-		# ci.yml matrix/proof helpers, ambient-format audit, dropped-survivor / lost-format controls, and slope sharding
+		# ci.yml matrix helpers, ambient-format audit, and slope sharding
 		"$REPO/scripts/ci/matrix.sh" --selftest >/dev/null & pm_mat=$!
-		python3 -I "$REPO/scripts/ci/proof.py" --selftest >/dev/null & pm_prf=$!
 		"$REPO/scripts/test/ambient-formats.sh" >/dev/null & pm_amb=$!
 		wait "$pm_mat" || { echo "FAIL: formats: scripts/ci/matrix.sh --selftest"; bad=1; }
-		wait "$pm_prf" || { echo "FAIL: formats: scripts/ci/proof.py --selftest"; bad=1; }
 		wait "$pm_amb" || { echo "FAIL: formats: scripts/test/ambient-formats.sh"; bad=1; }
-		python3 -I - "$REPO" "$ST" <<'PY' || { echo "FAIL: formats: ci.yml proof / slope controls failed"; bad=1; }
-import json, os, subprocess, sys
+		python3 -I - "$REPO" <<'PY' || { echo "FAIL: formats: ci.yml / slope controls failed"; bad=1; }
+import subprocess, sys
 from pathlib import Path
 
 repo = Path(sys.argv[1])
-st = Path(sys.argv[2])
 ci_text = (repo / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-proof_text = (repo / ".github/workflows/ci-proof.yml").read_text(encoding="utf-8")
 assert "scripts/ci/matrix.sh" in ci_text, "ci.yml missing scripts/ci/matrix.sh call"
 assert "scripts/ci/base.sh" in ci_text, "ci.yml missing scripts/ci/base.sh call"
-assert "scripts/ci/proof.py scope" in ci_text, "ci.yml missing proof.py scope call"
-assert "scripts/ci/base.sh" in proof_text, "ci-proof.yml missing scripts/ci/base.sh call"
-assert "scripts/ci/proof.py scope" in proof_text, "ci-proof.yml missing proof.py scope call"
-assert "scripts/ci/proof.py run" in proof_text, "ci-proof.yml missing proof.py run call"
-assert "Coverage-equivalence proof (PG18)" in proof_text, "ci-proof.yml missing proof job name"
-assert "cancel-in-progress: false" in proof_text, "ci-proof.yml must set cancel-in-progress: false"
-assert "pg_sift-proof-evidence" in proof_text and "if-no-files-found: error" in proof_text, "proof missing required artifact upload"
-
-def git(cwd, *args):
-    env = dict(os.environ, GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="test@example.com",
-               GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="test@example.com")
-    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True, env=env)
-
-fx = st / "proof-controls"
-fx.mkdir(parents=True, exist_ok=True)
-git(fx, "init", "-q")
-(fx / "scripts/ci").mkdir(parents=True)
-(fx / "test/sql/agg").mkdir(parents=True)
-(fx / "test/sql/col/f2").mkdir(parents=True)
-(fx / "test/expected/agg").mkdir(parents=True)
-(fx / "test/expected/col/f2").mkdir(parents=True)
-(fx / "scripts/ci/format1-skip.txt").write_text("col/f2/*\ninstallcheck-col/f2/*\n", encoding="utf-8")
-(fx / "scripts/ci/smoke.txt").write_text("", encoding="utf-8")
-(fx / "test/sql/agg/demo_old.sql").write_text("SELECT 1;\n", encoding="utf-8")
-(fx / "test/expected/agg/demo_old.out").write_text(" ?column? \n----------\n        1\n(1 row)\n", encoding="utf-8")
-git(fx, "add", ".")
-git(fx, "commit", "-q", "-m", "base")
-base_sha = git(fx, "rev-parse", "HEAD").stdout.strip()
-
-# Dropped survivor control -> must fail with unmapped_case
-(fx / "test/sql/agg/demo_old.sql").unlink()
-(fx / "test/expected/agg/demo_old.out").unlink()
-git(fx, "add", "-A")
-git(fx, "commit", "-q", "-m", "drop")
-drop_sha = git(fx, "rev-parse", "HEAD").stdout.strip()
-p_drop = subprocess.run(
-    [sys.executable, "-I", str(repo / "scripts/ci/case-ledger.py"), "build",
-     "--base", base_sha, "--head", drop_sha, "--repo", str(fx), "--out", str(st / "drop.json")],
-    capture_output=True, text=True,
-)
-assert p_drop.returncode != 0, "dropped survivor control unexpectedly passed"
-drop_ledger = json.loads((st / "drop.json").read_text(encoding="utf-8"))
-assert any("unmapped_case" in e for e in drop_ledger["errors"]), f"expected unmapped_case: {drop_ledger['errors']}"
-
-# Lost format control -> must fail with lost_variant_tuple
-(fx / "test/sql/col/f2/demo_moved.sql").write_text("SELECT 1;\n", encoding="utf-8")
-(fx / "test/expected/col/f2/demo_moved.out").write_text(" ?column? \n----------\n        1\n(1 row)\n", encoding="utf-8")
-git(fx, "add", "-A")
-git(fx, "commit", "-q", "-m", "move-f2-only")
-lost_sha = git(fx, "rev-parse", "HEAD").stdout.strip()
-(st / "map.json").write_text(json.dumps([{"old_case": "sql:agg/demo_old", "new_case": "sql:col/f2/demo_moved"}]), encoding="utf-8")
-p_lost = subprocess.run(
-    [sys.executable, "-I", str(repo / "scripts/ci/case-ledger.py"), "build",
-     "--base", base_sha, "--head", lost_sha, "--repo", str(fx), "--mapping", str(st / "map.json"), "--out", str(st / "lost.json")],
-    capture_output=True, text=True,
-)
-assert p_lost.returncode != 0, "lost format control unexpectedly passed"
-lost_ledger = json.loads((st / "lost.json").read_text(encoding="utf-8"))
-assert any("lost_variant_tuple" in e for e in lost_ledger["errors"]), f"expected lost_variant_tuple: {lost_ledger['errors']}"
 
 # Paired and standalone slope selection: 68 named F2 cases across 4 shards via slope.py + F1 controls
 f2_cases = [l.split("\t")[0] for l in (repo / "test/mem/slope.tsv").read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]

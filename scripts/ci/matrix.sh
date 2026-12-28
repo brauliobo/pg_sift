@@ -11,7 +11,6 @@ build_matrix() {
 		--arg compat "${COMPAT:-}" --arg compat17 "${COMPAT17:-}" --arg compatarm "${COMPATARM:-}" --arg compatpush "${COMPATPUSH:-}" \
 		--argjson n "${NSHARDS:-1}" --arg cipr "${CIPR:-false}" --arg cassert "${CASSERT:-false}" --arg cassertjobs "${CASSERTJOBS:-}" \
 		--arg label "${LABEL_ASSERTIONS:-false}" --arg pg "${PG:-false}" --arg fastpg "${FASTPG:-false}" --arg f1 "${F1:-false}" \
-		--arg proof "${PROOF:-false}" --arg proof_survivors "${PROOF_SURVIVORS:-}" --arg proof_f1 "${PROOF_F1:-false}" \
 		--arg jobs "${JOBS:-}" --arg fast "${FAST:-}" --arg fastjobs "${FASTJOBS:-}" --arg event "${EVENT:-workflow_dispatch}" \
 		--arg scope "${SCOPE:-full}" --arg versions "${VERSIONS:-}" --arg formats "${FORMATS:-2 1}" --arg only "${ONLY:-}" --arg arm "${ARM:-true}" '
 		def runs($pgs; $m; $rest): [range(1; $m + 1) as $s | ({pg: $pgs, shard: $s, n: $m, tier: "quick"} + $rest)];
@@ -20,28 +19,21 @@ build_matrix() {
 			{tests: ([($versions | split(" ")[] | select(length > 0) | tonumber) as $v | $fmts[] as $f | {pg: $v, shard: 1, n: 1, tier: "fast", jobs: ".", only: $only, format: $f, long: true}]
 				+ [$fmts[] as $f | {pg: 18, arm: true, shard: 1, n: 1, tier: "fast", jobs: ".", only: $only, format: $f, long: true}]), cassert: []}
 		elif $event == "pull_request" then
-			($fastpg == "true" or ($proof == "true" and $proof_survivors != "")) as $run_pr_pg |
-			(if $fastpg == "true" and $proof_survivors != "" then ($fast + "|" + $proof_survivors) elif $fastpg == "true" then $fast else $proof_survivors end) as $pr_only |
-			(if $fastpg == "true" then $fastjobs else "." end) as $pr_jobs |
-			($f1 == "true" or $proof_f1 == "true") as $run_f1 |
-			{tests: ((if $run_pr_pg then ([{pg: 18, arm: false}] + (if $cipr == "true" then [{pg: 18, arm: true}, {pg: 17}, {pg: 19}] else [] end)) | map({shard: 1, n: 1, tier: "fast", jobs: $pr_jobs, only: $pr_only, format: 2} + .) else [] end)
-				+ (if $run_pr_pg and $run_f1 then [{pg: 18, shard: 1, n: 1, tier: "fast", jobs: $pr_jobs, only: $pr_only, format: 1}] else [] end)),
+			{tests: ((if $fastpg == "true" then ([{pg: 18, arm: false}] + (if $cipr == "true" then [{pg: 18, arm: true}, {pg: 17}, {pg: 19}] else [] end)) | map({shard: 1, n: 1, tier: "fast", jobs: $fastjobs, only: $fast, format: 2} + .) else [] end)
+				+ (if $fastpg == "true" and $f1 == "true" then [{pg: 18, shard: 1, n: 1, tier: "fast", jobs: $fastjobs, only: $fast, format: 1}] else [] end)),
 			 cassert: (if $cassert == "true" or $label == "true" then [{pg: 18, shard: 1, n: 1, tier: "quick", jobs: $cassertjobs, format: 2}] else [] end)}
 		else
 			($event == "workflow_dispatch" and $scope == "full") as $full_dispatch |
 			(if $full_dispatch then $jobs else $compatpush end) as $cjobs |
-			($pg == "true" or ($proof == "true" and $proof_survivors != "")) as $run_pg |
-			($f1 == "true" or $proof_f1 == "true") as $run_f1 |
-			(if $pg == "true" then $jobs else $proof_survivors end) as $eff_jobs |
-			{tests: (if $run_pg then
-					runs(18; (if $n > 1 then 6 else $n end); {jobs: $eff_jobs, format: 2})
-					+ (if $run_f1 then runs(18; (if $n > 1 then 3 else 1 end); {jobs: $eff_jobs, format: 1}) else [] end)
+			{tests: (if $pg == "true" then
+					runs(18; (if $n > 1 then 6 else $n end); {jobs: $jobs, format: 2})
+					+ (if $f1 == "true" then runs(18; (if $n > 1 then 3 else 1 end); {jobs: $jobs, format: 1}) else [] end)
 					+ (if $full_dispatch or $compatpush != "^$" then
 							runs(17; 2; {jobs: $cjobs, only: $compat17, format: 2})
 							+ runs(19; 2; {jobs: $cjobs, only: $compat, format: 2})
 							+ runs(18; 2; {jobs: $cjobs, only: $compatarm, arm: true, format: 2})
 						else [] end) else [] end),
-			 cassert: (if $pg == "true" then runs(18; 3; {jobs: $cassertjobs, format: 2}) + (if $run_f1 then runs(18; 2; {jobs: $cassertjobs, format: 1}) else [] end) else [] end)}
+			 cassert: (if $pg == "true" then runs(18; 3; {jobs: $cassertjobs, format: 2}) + (if $f1 == "true" then runs(18; 2; {jobs: $cassertjobs, format: 1}) else [] end) else [] end)}
 		end)
 		| def keep: select(($versions == "" or ((.pg | tostring) as $p | ($versions | split(" ") | index($p)) != null)) and ((.format | tostring) as $f | ($formats | split(" ") | index($f)) != null));
 		.tests |= (map(keep | select($arm != "false" or (.arm | not))) | map(. + {bin: ("pg\(.pg)-\(if .arm then "arm64" else "x86_64" end)")}))
@@ -58,8 +50,6 @@ if [[ ${1:-} == --selftest ]]; then
 	[[ $got == '[[17,false,1],[18,false,1],[18,true,1]]' ]] || { echo "matrix selftest: only formats=1 mismatch: $got" >&2; exit 1; }
 	got=$(ONLY='^coverage$' VERSIONS='18' FORMATS='2 1' ARM=true build_matrix | jq -c '[.tests[] | [.pg, (.arm // false), .format]] | sort')
 	[[ $got == '[[18,false,1],[18,false,2],[18,true,1],[18,true,2]]' ]] || { echo "matrix selftest: only formats='2 1' mismatch: $got" >&2; exit 1; }
-	got=$(EVENT=pull_request FASTPG=false F1=false PROOF=true PROOF_SURVIVORS='^(installcheck-agg/surv)$' PROOF_F1=true FORMATS='2 1' build_matrix | jq -c '[.tests[] | [.pg, .format, .only]] | sort')
-	[[ $got == '[[18,1,"^(installcheck-agg/surv)$"],[18,2,"^(installcheck-agg/surv)$"]]' ]] || { echo "matrix selftest: proof PR routing mismatch: $got" >&2; exit 1; }
 	echo "matrix selftest: ok"
 	exit 0
 fi

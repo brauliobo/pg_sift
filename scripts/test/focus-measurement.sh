@@ -55,28 +55,12 @@ case "$cmd" in
 		;;
 	regress)
 		t=${1:-}
-		gcda_dir=${GCOV_PREFIX:+$GCOV_PREFIX/src}
-		gcda_dir=${gcda_dir:-$SIFT_BUILD_DIR/src}
-		mkdir -p "$gcda_dir" "$SIFT_BUILD_DIR/src"
+		mkdir -p "$SIFT_BUILD_DIR/src"
 		printf 'regress\n' >"$SIFT_BUILD_DIR/src/.last_cmd"
 		if [[ ${STUB_MISSING_GCDA:-0} == 0 ]]; then
-			printf '%s\n' "$t" >"$gcda_dir/a.gcda"
-		fi
-		if [[ ${STUB_DIFF_REGRESS:-} == "$t" ]]; then
-			mkdir -p "$SIFT_TMP/regress/$t"
-			printf -- '--- expected\n+++ actual\n@@ -1 +1 @@\n-old\n+new\n' >"$SIFT_TMP/regress/$t/regression.diffs"
-			printf 'diff\n' >"$SIFT_TMP/regress/$t.report"
-			exit 1
-		fi
-		if [[ ${STUB_CRASH_REGRESS:-} == "$t" ]]; then
-			mkdir -p "$SIFT_TMP/regress/$t"
-			printf -- '--- expected\n+++ actual\n' >"$SIFT_TMP/regress/$t/regression.diffs"
-			printf 'not ok - leaks memory or resources\n' >"$SIFT_TMP/regress/$t.report"
-			exit 1
+			printf '%s\n' "$t" >"$SIFT_BUILD_DIR/src/a.gcda"
 		fi
 		if [[ ${STUB_HANG_REGRESS:-} == "$t" ]]; then
-			mkdir -p "$SIFT_TMP/regress/$t"
-			printf -- '--- expected\n+++ actual\n@@ -1 +1 @@\n-old\n+new\n' >"$SIFT_TMP/regress/$t/regression.diffs"
 			exec sleep 10
 		fi
 		[[ ${STUB_FAIL_REGRESS:-} != "$t" ]] || exit 3
@@ -102,9 +86,6 @@ set -euo pipefail
 if [[ ${1:-} == --version ]]; then
 	echo "gcov (stub) 16.0"
 	exit 0
-fi
-if [[ -n ${STUB_GCOV_LOG:-} ]]; then
-	printf '%s\n' "$*" >>"$STUB_GCOV_LOG"
 fi
 [[ ${STUB_GCOV_FAIL:-0} == 0 ]] || { echo "gcov: corrupt profile" >&2; exit 1; }
 [[ ${STUB_GCOV_CORRUPT:-0} == 0 ]] || { echo "{not-json"; exit 0; }
@@ -229,82 +210,18 @@ out=$(STUB_T2_EMPTY=1 run_gen "$T/empty.log" t2 2>&1); rc=$?
 [[ $(snap "$FAKE/scripts/focus" | grep '^t1\.tsv ') == "$t1_before" ]] || fail "partial run rewrote unrelated t1.tsv"
 [[ $(snap "$FAKE/scripts/focus" | grep '^_hot\.tsv ') == "$hot_before" ]] || fail "partial run rewrote _hot.tsv"
 
-# 8. Strict --raw-profile mode: no bisect, no load/hot filtering, no scripts/focus/ writes
+# 8. Per-test timeout fails fast, stops the cluster, and does not mutate scripts/focus/
 focus_before=$(snap "$FAKE/scripts/focus")
-out=$(run_gen "$T/raw_empty_args.log" --raw-profile "$T/raw_none" 2>&1); rc=$?
-(( rc != 0 )) || fail "--raw-profile without tests succeeded"
-[[ $(snap "$FAKE/scripts/focus") == "$focus_before" ]] || fail "--raw-profile without tests mutated scripts/focus/"
-
-: >"$T/gcov.log"
-out=$(STUB_GCOV_LOG="$T/gcov.log" STUB_T2_EMPTY=1 run_gen "$T/raw.log" --raw-profile "$T/raw_out" t1 t2 2>&1); rc=$?
-(( rc == 0 )) || fail "--raw-profile failed (rc=$rc): $out"
-[[ $(snap "$FAKE/scripts/focus") == "$focus_before" ]] || fail "--raw-profile mutated scripts/focus/"
-! grep -q '^psql ' "$T/raw.log" || fail "--raw-profile ran load psql"
-grep -q '^regress t1 (no_bisect=1)$' "$T/raw.log" || fail "--raw-profile did not set SIFT_REGRESS_NO_BISECT=1"
-grep -q -- '--branch-probabilities --branch-counts' "$T/gcov.log" || fail "--raw-profile did not request branch counts/probabilities"
-[[ -f $T/raw_out/meta.json && -f $T/raw_out/profiles/t1.jsonl && -f $T/raw_out/profiles/t2.jsonl ]] ||
-	fail "--raw-profile did not write meta.json and profile files"
-grep -q '"fn1.isra.0"' "$T/raw_out/profiles/t1.jsonl" || fail "--raw-profile stripped compiler suffix"
-grep -q '"loaded"' "$T/raw_out/profiles/t1.jsonl" || fail "--raw-profile subtracted load function"
-grep -q '"branches"' "$T/raw_out/profiles/t1.jsonl" || fail "--raw-profile dropped branch data"
-
-# 9. --raw-profile fails cleanly on regress failure, missing .gcda, or corrupt gcov without publishing partial output
-out=$(STUB_FAIL_REGRESS=t2 run_gen "$T/raw_fail.log" --raw-profile "$T/raw_fail_out" t1 t2 2>&1); rc=$?
-(( rc != 0 )) || fail "--raw-profile with failing t2 succeeded"
-grep -q '^stop ' "$T/raw_fail.log" || fail "--raw-profile did not stop after failing t2"
-[[ ! -e $T/raw_fail_out/meta.json && ! -e $T/raw_fail_out/profiles/t1.jsonl ]] ||
-	fail "--raw-profile published partial output after failure"
-[[ $(snap "$FAKE/scripts/focus") == "$focus_before" ]] || fail "--raw-profile failure mutated scripts/focus/"
-
-out=$(STUB_MISSING_GCDA=1 run_gen "$T/raw_miss.log" --raw-profile "$T/raw_miss_out" t1 2>&1); rc=$?
-(( rc != 0 )) || fail "--raw-profile with missing .gcda succeeded"
-[[ ! -e $T/raw_miss_out/meta.json ]] || fail "--raw-profile published meta.json on missing .gcda"
-
-out=$(STUB_GCOV_CORRUPT=1 run_gen "$T/raw_corrupt.log" --raw-profile "$T/raw_corrupt_out" t1 2>&1); rc=$?
-(( rc != 0 )) || fail "--raw-profile with corrupt gcov JSON succeeded"
-[[ ! -e $T/raw_corrupt_out/meta.json ]] || fail "--raw-profile published meta.json on corrupt gcov JSON"
-
-# 10. --allow-regress-diff requires --raw-profile, accepts diff-only failures, rejects crashes and non-diff failures
-out=$(run_gen "$T/allow_no_raw.log" --allow-regress-diff t1 2>&1); rc=$?
-(( rc != 0 )) || fail "--allow-regress-diff without --raw-profile succeeded"
-
-out=$(STUB_DIFF_REGRESS=t2 run_gen "$T/allow_diff.log" --raw-profile "$T/allow_diff_out" --allow-regress-diff t1 t2 2>&1); rc=$?
-(( rc == 0 )) || fail "--allow-regress-diff failed on diff-only regress failure (rc=$rc): $out"
-[[ -f $T/allow_diff_out/meta.json && -f $T/allow_diff_out/profiles/t2.jsonl ]] ||
-	fail "--allow-regress-diff did not export profiles after diff-only failure"
-
-out=$(STUB_CRASH_REGRESS=t2 run_gen "$T/allow_crash.log" --raw-profile "$T/allow_crash_out" --allow-regress-diff t1 t2 2>&1); rc=$?
-(( rc != 0 )) || fail "--allow-regress-diff accepted a leak/crash failure"
-[[ ! -e $T/allow_crash_out/meta.json ]] || fail "--allow-regress-diff published output on crash"
-
-out=$(STUB_FAIL_REGRESS=t2 run_gen "$T/allow_nodiff.log" --raw-profile "$T/allow_nodiff_out" --allow-regress-diff t1 t2 2>&1); rc=$?
-(( rc != 0 )) || fail "--allow-regress-diff accepted a failure without regression.diffs"
-[[ ! -e $T/allow_nodiff_out/meta.json ]] || fail "--allow-regress-diff published output without regression.diffs"
-
-# 11. Parallel --raw-profile --jobs 2 uses GCOV_PREFIX isolation and publishes all profiles (or none on failure)
-out=$(run_gen "$T/raw_par.log" --raw-profile "$T/raw_par_out" --jobs 2 t1 t2 2>&1); rc=$?
-(( rc == 0 )) || fail "--raw-profile --jobs 2 failed (rc=$rc): $out"
-[[ -f $T/raw_par_out/meta.json && -f $T/raw_par_out/profiles/t1.jsonl && -f $T/raw_par_out/profiles/t2.jsonl ]] ||
-	fail "--raw-profile --jobs 2 did not write meta.json and all profile files"
-grep -q '"fn1.isra.0"' "$T/raw_par_out/profiles/t1.jsonl" || fail "--raw-profile --jobs 2 dropped fn1"
-grep -q '"fn2"' "$T/raw_par_out/profiles/t2.jsonl" || fail "--raw-profile --jobs 2 dropped fn2"
-
-out=$(STUB_FAIL_REGRESS=t2 run_gen "$T/raw_par_fail.log" --raw-profile "$T/raw_par_fail_out" --jobs 2 t1 t2 2>&1); rc=$?
-(( rc != 0 )) || fail "--raw-profile --jobs 2 with failing t2 succeeded"
-[[ ! -e $T/raw_par_fail_out/meta.json && ! -e $T/raw_par_fail_out/profiles/t1.jsonl ]] ||
-	fail "--raw-profile --jobs 2 published partial output after failure"
-
-# 12. Per-test timeout fails fast even with --allow-regress-diff and stops the cluster
 if command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; then
-	out=$(SIFT_FOCUS_TEST_TIMEOUT=1 STUB_HANG_REGRESS=t2 run_gen "$T/raw_to.log" --raw-profile "$T/raw_to_out" --allow-regress-diff t1 t2 2>&1); rc=$?
+	out=$(SIFT_FOCUS_TEST_TIMEOUT=1 STUB_HANG_REGRESS=t2 run_gen "$T/to.log" t1 t2 2>&1); rc=$?
 	(( rc != 0 )) || fail "hung regress test under SIFT_FOCUS_TEST_TIMEOUT=1 succeeded"
 	[[ $out == *"timed out after 1s"* ]] || fail "missing timeout diagnostic: $out"
-	grep -q '^stop ' "$T/raw_to.log" || fail "stop was not run after timed-out regress"
-	[[ ! -e $T/raw_to_out/meta.json && ! -e $T/raw_to_out/profiles/t1.jsonl ]] ||
-		fail "timed-out --raw-profile published partial output"
+	grep -q '^stop ' "$T/to.log" || fail "stop was not run after timed-out regress"
+	[[ $(snap "$FAKE/scripts/focus") == "$focus_before" ]] ||
+		fail "timed-out run mutated scripts/focus/"
 fi
 
-# 13. postgres/ C source layout: finds .gcno/.gcda under $SIFT_BUILD_DIR/postgres, retains postgres/ + include/, drops /usr/include/
+# 9. postgres/ C source layout: finds .gcda under $SIFT_BUILD_DIR/postgres, retains postgres/ + include/, drops /usr/include/
 FAKE_PG=$T/repo-pg
 CACHE_PG=$T/cache-pg
 mkdir -p "$FAKE_PG/scripts/ci" "$FAKE_PG/scripts/build" "$FAKE_PG/test/sql" "$FAKE_PG/postgres"
@@ -323,12 +240,11 @@ cmd=${1:-}; shift || true
 case "$cmd" in
 	install) mkdir -p "$SIFT_BUILD_DIR/postgres"; : >"$SIFT_BUILD_DIR/postgres/a.gcno" ;;
 	start|stop) ;;
+	psql) mkdir -p "$SIFT_BUILD_DIR/postgres"; printf 'load\n' >"$SIFT_BUILD_DIR/postgres/a.gcda" ;;
 	regress)
 		t=${1:-}
-		gcda_dir=${GCOV_PREFIX:+$GCOV_PREFIX/postgres}
-		gcda_dir=${gcda_dir:-$SIFT_BUILD_DIR/postgres}
-		mkdir -p "$gcda_dir"
-		printf '%s\n' "$t" >"$gcda_dir/a.gcda"
+		mkdir -p "$SIFT_BUILD_DIR/postgres"
+		printf '%s\n' "$t" >"$SIFT_BUILD_DIR/postgres/a.gcda"
 		;;
 	*) exit 1 ;;
 esac
@@ -338,7 +254,15 @@ cat >"$BIN/gcov-pg" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 [[ ${1:-} == --version ]] && { echo "gcov (stub) 16.0"; exit 0; }
-printf '{"current_working_directory":"/work/tree","data_file":"/build/postgres/a.gcda","files":[{"file":"postgres/a.c","functions":[{"name":"pg_fn","execution_count":1}],"lines":[{"line_number":1,"count":1,"branches":[{"count":1}]}]},{"file":"/work/tree/include/b.h","functions":[],"lines":[{"line_number":2,"count":1,"branches":[{"count":1}]}]},{"file":"/usr/include/sys.h","functions":[{"name":"sys_fn","execution_count":1}],"lines":[{"line_number":3,"count":1}]}]}\n'
+gcda=""
+for a in "$@"; do [[ $a == *.gcda ]] && gcda=$a; done
+tag=$(cat "$gcda" 2>/dev/null || echo "")
+case "$tag" in
+	load) printf '{"current_working_directory":"/work/tree","files":[{"file":"postgres/a.c","functions":[{"name":"loaded","execution_count":1}]}]}\n' ;;
+	t1) printf '{"current_working_directory":"/work/tree","files":[{"file":"postgres/a.c","functions":[{"name":"loaded","execution_count":1},{"name":"pg_fn","execution_count":1}]},{"file":"/work/tree/include/b.h","functions":[{"name":"hdr_fn","execution_count":1}]},{"file":"/usr/include/sys.h","functions":[{"name":"sys_fn","execution_count":1}]}]}\n' ;;
+	t2) printf '{"current_working_directory":"/work/tree","files":[{"file":"postgres/a.c","functions":[{"name":"loaded","execution_count":1},{"name":"pg_fn2","execution_count":1}]}]}\n' ;;
+	*) printf '{"files":[]}\n' ;;
+esac
 EOF
 chmod +x "$BIN/gcov-pg"
 (
@@ -353,12 +277,11 @@ BIN_PG=$T/bin-pg
 mkdir -p "$BIN_PG"
 cp "$BIN/pg_config" "$BIN_PG/pg_config"
 cp "$BIN/gcov-pg" "$BIN_PG/gcov"
-out=$(PATH="$BIN_PG:$PATH" SIFT_FOCUS_CACHE="$CACHE_PG" SIFT_TMP="$STMP" "$FAKE_PG/scripts/ci/focus-gen.sh" --raw-profile "$T/raw_pg_out" --jobs 2 t1 t2 2>&1); rc=$?
-(( rc == 0 )) || fail "postgres/ layout --raw-profile --jobs 2 failed (rc=$rc): $out"
-grep -q '"gcno_count": 1' "$T/raw_pg_out/meta.json" || fail "postgres/ layout meta.json wrong gcno_count: $(cat "$T/raw_pg_out/meta.json")"
-grep -q '"postgres/a.c"' "$T/raw_pg_out/profiles/t1.jsonl" || fail "postgres/ layout dropped postgres/a.c"
-grep -q '"/work/tree/include/b.h"' "$T/raw_pg_out/profiles/t1.jsonl" || fail "postgres/ layout dropped include/b.h"
-! grep -q '"/usr/include/sys.h"' "$T/raw_pg_out/profiles/t1.jsonl" || fail "postgres/ layout retained /usr/include/sys.h"
+out=$(PATH="$BIN_PG:$PATH" SIFT_FOCUS_CACHE="$CACHE_PG" SIFT_TMP="$STMP" HOT_PCT=50 "$FAKE_PG/scripts/ci/focus-gen.sh" 2>&1); rc=$?
+(( rc == 0 )) || fail "postgres/ layout full run failed (rc=$rc): $out"
+grep -q 'postgres/a.c:pg_fn' "$FAKE_PG/scripts/focus/t1.tsv" || fail "postgres/ layout dropped postgres/a.c:pg_fn"
+grep -q 'include/b.h:hdr_fn' "$FAKE_PG/scripts/focus/t1.tsv" || fail "postgres/ layout dropped include/b.h:hdr_fn"
+! grep -q 'sys_fn' "$FAKE_PG/scripts/focus/t1.tsv" || fail "postgres/ layout retained /usr/include/sys.h"
 
 if (( bad == 0 )); then
 	echo "focus-measurement: ok"

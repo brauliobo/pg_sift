@@ -64,10 +64,6 @@ leak_re = re.compile(
     r"(leakcheck|memory leak|bytes leaked|terminated by signal \d+)",
     re.IGNORECASE,
 )
-ledger_re = re.compile(
-    r"(case[-_ ]ledger|proof(\.py)?\b.*(error|fail|missing|mismatch|invalid)|ERROR:\s+.*(case|ledger|proof))",
-    re.IGNORECASE,
-)
 diff_hdr_re = re.compile(r"^diff -U3\s+(.+)$")
 
 seen_diff_tests = set()
@@ -98,7 +94,6 @@ for raw in sys.stdin:
         failed_list_re.search(line)
         or not_ok_re.search(line)
         or leak_re.search(line)
-        or ledger_re.search(line)
     ):
         emit(line)
 '
@@ -124,8 +119,8 @@ if [[ $cmd == "run" && $sub == "list" ]]; then
 	cat <<'JSON'
 [
   {"databaseId":1001,"headSha":"0123456789abcdef0123","status":"completed","conclusion":"failure","workflowName":"ci"},
-  {"databaseId":1002,"headSha":"0123456789abcdef0123","status":"completed","conclusion":"success","workflowName":"ci-proof"},
-  {"databaseId":1000,"headSha":"fedcba9876543210fedc","status":"in_progress","conclusion":"","workflowName":"ci-proof"},
+  {"databaseId":1002,"headSha":"0123456789abcdef0123","status":"completed","conclusion":"success","workflowName":"assert"},
+  {"databaseId":1000,"headSha":"fedcba9876543210fedc","status":"in_progress","conclusion":"","workflowName":"assert"},
   {"databaseId":999,"headSha":"aaaaaaaaaaaaaaaaaaaa","status":"completed","conclusion":"success","workflowName":"ci"}
 ]
 JSON
@@ -154,7 +149,7 @@ JSON
   "status": "completed",
   "conclusion": "success",
   "jobs": [
-    {"databaseId": 3001, "name": "Coverage-equivalence proof (PG18)", "status": "completed", "conclusion": "success"}
+    {"databaseId": 3001, "name": "Assertions (PG18)", "status": "completed", "conclusion": "success"}
   ]
 }
 JSON
@@ -166,7 +161,7 @@ JSON
   "status": "in_progress",
   "conclusion": "",
   "jobs": [
-    {"databaseId": 3000, "name": "Coverage-equivalence proof (PG18)", "status": "in_progress", "conclusion": ""}
+    {"databaseId": 3000, "name": "Assertions (PG18)", "status": "in_progress", "conclusion": ""}
   ]
 }
 JSON
@@ -183,7 +178,6 @@ if [[ $cmd == "api" ]]; then
 		printf '2026-01-02T03:04:05.1234567Z \033[31mfailed: alpha beta\033[0m\n'
 		printf '2026-01-02T03:04:06.1234567Z not ok 1 - sample failure\n'
 		printf '2026-01-02T03:04:07.1234567Z leakcheck: backend terminated by signal 11\n'
-		printf '2026-01-02T03:04:08.1234567Z case-ledger: missing proof for sample_case\n'
 		printf '2026-01-02T03:04:09.1234567Z diff -U3 expected/sample.out results/sample.out\n'
 		printf '2026-01-02T03:04:10.1234567Z diff -U3 expected/sample.out results/sample.out.2\n'
 		printf '2026-01-02T03:04:11.1234567Z diff -U3 expected/other.out results/other.out\n'
@@ -216,26 +210,25 @@ FAKEGH
 	}
 
 	check_has "watch" "$out1" "WATCH 1001 0123456789"
-	check_has "watch-proof-head" "$out1" "WATCH 1002 0123456789"
-	check_has "watch-proof-inflight" "$out1" "WATCH 1000 fedcba9876"
+	check_has "watch-other-head" "$out1" "WATCH 1002 0123456789"
+	check_has "watch-other-inflight" "$out1" "WATCH 1000 fedcba9876"
 	check_not_has "skip-old-completed" "$out1" "WATCH 999"
 	check_has "cancel-line" "$out1" "FAIL cancelled 2003 cancel-job"
 	check_has "fail-line" "$out1" "FAIL failure 2004 test-job"
 	check_has "failed-list" "$out1" "  failed: alpha beta"
 	check_has "not-ok" "$out1" "  not ok 1 - sample failure"
 	check_has "leak" "$out1" "  leakcheck: backend terminated by signal 11"
-	check_has "ledger" "$out1" "  case-ledger: missing proof for sample_case"
 	check_has "diff1" "$out1" "  diff -U3 expected/sample.out results/sample.out"
 	check_has "diff2" "$out1" "  diff -U3 expected/other.out results/other.out"
 	check_not_has "diff-dedup" "$out1" "results/sample.out.2"
 	check_not_has "noise" "$out1" "unrelated noise line"
 	check_not_has "cancelled-triaged" "$out1" "SHOULD_NOT_FETCH_CANCELLED"
 	check_has "done" "$out1" "DONE 1001 0123456789 completed failure"
-	check_has "done-proof-head" "$out1" "DONE 1002 0123456789 completed success"
+	check_has "done-other-head" "$out1" "DONE 1002 0123456789 completed success"
 	check_not_has "inflight-not-done" "$out1" "DONE 1000"
 
 	check_has "dedup-watch" "$out2" "WATCH 1001 0123456789"
-	check_has "dedup-watch-proof" "$out2" "WATCH 1002 0123456789"
+	check_has "dedup-watch-other" "$out2" "WATCH 1002 0123456789"
 	check_not_has "dedup-fail" "$out2" "FAIL failure 2004 test-job"
 	check_not_has "dedup-cancel" "$out2" "FAIL cancelled 2003 cancel-job"
 	check_has "dedup-done" "$out2" "DONE 1001 0123456789 completed failure"

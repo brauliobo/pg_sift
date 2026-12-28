@@ -114,10 +114,6 @@ jobs:
       images: ${{ steps.matrix.outputs.images }}
       sanitizers: ${{ steps.scope.outputs.sanitizers }}
       f1: ${{ steps.scope.outputs.f1 }}
-      proof: ${{ steps.scope.outputs.proof }}
-      proof_base: ${{ steps.scope.outputs.proof_base }}
-      proof_survivors: ${{ steps.scope.outputs.proof_survivors }}
-      proof_f1: ${{ steps.scope.outputs.proof_f1 }}
       rust: ${{ steps.rust.outputs.rust }}
       rust_arm: ${{ steps.rust.outputs.rust_arm }}
     steps:
@@ -160,7 +156,6 @@ jobs:
           else
             printf '%s\n' "$out" | tee -a "$GITHUB_OUTPUT"
           fi
-          python3 -I scripts/ci/proof.py scope --base "$base" --only "$ONLY" --github-output "$GITHUB_OUTPUT"
 
       # the mark of a run that covered everything (the release tool reads it from the API)
       - name: Full scope
@@ -190,9 +185,6 @@ jobs:
           COMPATARM: ${{ steps.scope.outputs.compatarm }}
           COMPATPUSH: ${{ steps.scope.outputs.compatpush }}
           LABEL_ASSERTIONS: ${{ contains(github.event.pull_request.labels.*.name, 'assertions') }}
-          PROOF: ${{ steps.scope.outputs.proof }}
-          PROOF_SURVIVORS: ${{ steps.scope.outputs.proof_survivors }}
-          PROOF_F1: ${{ steps.scope.outputs.proof_f1 }}
         run: scripts/ci/matrix.sh
 
       # the flavors of libsift_rs.a the jobs below link: each is built once (ci-rust.yml)
