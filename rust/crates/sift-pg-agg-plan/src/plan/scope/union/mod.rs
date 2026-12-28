@@ -66,6 +66,9 @@ pub struct UnionSemiProbeRt {
     load_after: u64,
     probed: u64,
     recalled: bool,
+    last_valid: bool,
+    last_member: i64,
+    last_hit: bool,
 }
 unsafe extern "C" fn drop_union_probe_rt(ptr: *mut c_void) {
     if !ptr.is_null() {

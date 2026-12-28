@@ -14,7 +14,7 @@ pub fn find_join_eq_outer(
     outerrel: *mut PgNode,
     innerrel: *mut PgNode,
     restrictlist: u64,
-) -> Result<u64, SiftError> {
+) -> Result<(u64, u64), SiftError> {
     let in_id = scope_pg::relation_base(innerrel)?.0;
     let out_relids = scope_pg::relation_shape(outerrel)?.1;
     for i in 0..list_len(restrictlist)? {
@@ -30,18 +30,18 @@ pub fn find_join_eq_outer(
         let l = list_nth(op.0, 0)?;
         let r = list_nth(op.0, 1)?;
         let lr = nodes::restrictinfo_left_relids_fields(ri as usize as *mut PgNode)?;
-        let (iv, oe) = if tag(l)? == 1
+        let (iv, oe, oe_relids) = if tag(l)? == 1
             && scope_pg::variable(l, 0)?[0] == in_id
             && scope_pg::variable(l, 0)?[1] as i16 == 1
             && bms_is_subset(lr.1, out_relids)?
         {
-            (l, r)
+            (l, r, lr.1)
         } else if tag(r)? == 1
             && scope_pg::variable(r, 0)?[0] == in_id
             && scope_pg::variable(r, 0)?[1] as i16 == 1
             && bms_is_subset(lr.0, out_relids)?
         {
-            (r, l)
+            (r, l, lr.0)
         } else {
             continue;
         };
@@ -53,9 +53,37 @@ pub fn find_join_eq_outer(
         {
             continue;
         }
-        return Ok(oe);
+        return Ok((oe, oe_relids));
     }
-    Ok(0)
+    Ok((0, 0))
+}
+fn union_probe_outer_runs(opath: u64, outer_expr: u64, oe_relids: u64) -> Result<f64, SiftError> {
+    let mut cur = opath;
+    let mut best = f64::from_bits(nodes::path_startup_cost_fields(cur)?.2);
+    if tag(outer_expr)? != 1 || oe_relids == 0 {
+        return Ok(best);
+    }
+    loop {
+        let p2 = nodes::path_startup_cost_fields(cur)?;
+        if (p2.3 & 8) == 0 {
+            break;
+        }
+        let next = nodes::joinpath_outerjoinpath(cur)?;
+        if next == 0 {
+            break;
+        }
+        let par = nodes::path_pathtarget_fields(next)?.2;
+        if par.is_null() {
+            break;
+        }
+        let next_relids = scope_pg::relation_shape(par)?.1;
+        if !bms_is_subset(oe_relids, next_relids)? {
+            break;
+        }
+        best = best.min(f64::from_bits(nodes::path_startup_cost_fields(next)?.2));
+        cur = next;
+    }
+    Ok(best)
 }
 pub fn is_union_subquery_rel(rel: *mut PgNode) -> Result<bool, SiftError> {
     let r3 = scope_pg::relation_shape(rel)?;
@@ -172,7 +200,8 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
             {
                 return Ok(());
             }
-            let outer_expr = find_join_eq_outer(probe_outer.cast(), probe_inner.cast(), rlist)?;
+            let (outer_expr, oe_relids) =
+                find_join_eq_outer(probe_outer.cast(), probe_inner.cast(), rlist)?;
             if outer_expr == 0 {
                 return Ok(());
             }
@@ -193,9 +222,11 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
             }
             let op2 = nodes::path_startup_cost_fields(opath)?;
             let ip2 = nodes::path_startup_cost_fields(pi3.3)?;
+            let probe_rows = union_probe_outer_runs(opath, outer_expr, oe_relids)?;
             let (cpu_op, _, cpu_ix, seq_pg, _, _) = cost_snapshot()?;
             let Some(probe_cost) = check_union_probe_cost(
                 f64::from_bits(op2.2),
+                probe_rows,
                 f64::from_bits(ip2.2),
                 f64::from_bits(ip2.1),
                 seq_pg,
@@ -237,7 +268,10 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
             cpriv = lappend(cpriv, mk_const(OID_INT4, 4, scope_ord as i64 as u64)?)?;
             cpriv = lappend(cpriv, mk_const(OID_INT8, 8, target_key as u64)?)?;
             cpriv = lappend(cpriv, mk_const(OID_OID, 4, u64::from(key_type))?)?;
-            cpriv = lappend(cpriv, cat::float_node(op2.2)? as usize as u64)?;
+            cpriv = lappend(
+                cpriv,
+                cat::float_node(probe_rows.to_bits())? as usize as u64,
+            )?;
             cpriv = lappend(cpriv, cat::float_node(ip2.2)? as usize as u64)?;
             cpriv = lappend(cpriv, copy_obj(outer_expr)?)?;
             if inner_var != 0 {
@@ -524,6 +558,9 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                         load_after,
                         probed: 0,
                         recalled: false,
+                        last_valid: false,
+                        last_member: 0,
+                        last_hit: false,
                     });
                     let raw = Box::into_raw(rt);
                     let _ = exec::own(
@@ -582,7 +619,16 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                         let Some(member) = datum_to_i64(ev.0, ev.2 as u32) else {
                             continue;
                         };
-                        if !union_has_member(st, qcx, member, econtext, snap.cast())? {
+                        let hit = if st.last_valid && st.last_member == member {
+                            st.last_hit
+                        } else {
+                            let h = union_has_member(st, qcx, member, econtext, snap.cast())?;
+                            st.last_valid = true;
+                            st.last_member = member;
+                            st.last_hit = h;
+                            h
+                        };
+                        if !hit {
                             continue;
                         }
                         if st.has_inner_col {
@@ -619,6 +665,7 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                     let nd = a;
                     let st = &mut *exec::shared_shell(nd.cast(), 0, core::ptr::null_mut())?
                         .cast::<UnionSemiProbeRt>();
+                    st.last_valid = false;
                     if st.outer_ps != 0 {
                         let _ = exec::rescan(st.outer_ps as usize as *mut PgNode)?;
                     }

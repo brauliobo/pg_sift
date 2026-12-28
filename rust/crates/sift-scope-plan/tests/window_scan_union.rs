@@ -310,8 +310,10 @@ fn union_probe_core_caches_and_costing() {
     assert!(o2.ok && !o2.swap_sides && !o2.need_unique_outer);
     assert!(!orient_union_semi_join(JT_INNER, false, false, false, false).ok);
 
-    assert!(check_union_probe_cost(50.0, 10000.0, 5000.0, 1.0, 0.005, 0.0025).is_some());
-    assert!(check_union_probe_cost(2500.0, 10000.0, 5000.0, 1.0, 0.005, 0.0025).is_none());
+    assert!(check_union_probe_cost(50.0, 50.0, 10000.0, 5000.0, 1.0, 0.005, 0.0025).is_some());
+    assert!(check_union_probe_cost(2500.0, 2500.0, 10000.0, 5000.0, 1.0, 0.005, 0.0025).is_none());
+    assert!(check_union_probe_cost(15700.0, 157.0, 19101.0, 900.0, 1.0, 0.005, 0.0025).is_some());
+    assert!(check_union_probe_cost(15700.0, 2500.0, 19101.0, 900.0, 1.0, 0.005, 0.0025).is_none());
     assert_eq!(estimate_union_probe_rows(100.0, 1000.0, 5.0, true), 100.0);
     assert_eq!(estimate_union_probe_rows(100.0, 1000.0, 5.0, false), 50.0);
 

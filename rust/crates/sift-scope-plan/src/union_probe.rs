@@ -162,20 +162,26 @@ pub const fn orient_union_semi_join(
 }
 
 /// Evaluates selectivity and cost threshold for union semi-probe; returns `Some(probe_cost)` if viable.
+/// `probe_rows` is the estimated count of consecutive key runs (smaller than `outer_rows` when a
+/// `NestLoop` expands each outer row without changing the probe key, e.g. `LATERAL jsonb_each`).
 #[inline]
 pub fn check_union_probe_cost(
     outer_rows: f64,
+    probe_rows: f64,
     inner_rows: f64,
     inner_total_cost: f64,
     seq_page_cost: f64,
     cpu_index_tuple_cost: f64,
     cpu_operator_cost: f64,
 ) -> Option<f64> {
-    if outer_rows > 2000.0 || (outer_rows > 256.0 && outer_rows >= inner_rows * 0.5) {
+    let probes = probe_rows.min(outer_rows).max(0.0);
+    if probes > 2000.0 || (probes > 256.0 && probes >= inner_rows * 0.5) {
         return None;
     }
-    let probe_cost =
-        outer_rows * (0.5 * seq_page_cost + 3.0 * (cpu_index_tuple_cost + cpu_operator_cost));
+    let extra_rows = (outer_rows - probes).max(0.0);
+    let probe_cost = probes
+        * (0.5 * seq_page_cost + 3.0 * (cpu_index_tuple_cost + cpu_operator_cost))
+        + extra_rows * cpu_operator_cost;
     if probe_cost >= inner_total_cost {
         return None;
     }

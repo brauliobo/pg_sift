@@ -114,6 +114,10 @@ pub fn path_pathtarget_fields(
     let par = fd_ptr(n.cast(), FD_PATH_PARENT);
     Ok((ptg, pk, par))
 }
+pub fn joinpath_outerjoinpath(a: u64) -> Result<u64, SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    Ok(fd_get(n.cast(), FD_JOINPATH_OUTERJOINPATH))
+}
 pub fn custompath_custom_paths_fields(
     a: *mut sift_abi::PgNode,
 ) -> Result<(u64, u64, u64), SiftError> {
