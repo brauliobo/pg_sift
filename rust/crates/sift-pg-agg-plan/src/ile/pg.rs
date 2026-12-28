@@ -134,6 +134,23 @@ pub fn nodes_equal(a: *const c_void, b: *const c_void) -> Result<bool, SiftError
 }
 #[inline]
 pub fn expr_type(n: *const c_void) -> Result<u32, SiftError> {
+    if !n.is_null() {
+        // SAFETY: `n` is a live PostgreSQL `Node` whose first field is `NodeTag`.
+        let ast = unsafe { sift_pg_sys::pg_ap_tags(sift_pg_sys::pg_node_tag(n.cast()))[0] };
+        let fast = match ast {
+            6 => Some(unsafe { sift_pg_sys::pg_var_type(n.cast()) }),
+            7 => Some(unsafe { sift_pg_sys::pg_const_type(n.cast()) }),
+            8 => Some(unsafe { sift_pg_sys::pg_param_type(n.cast()) }),
+            9 => Some(unsafe { sift_pg_sys::pg_op_resulttype(n.cast()) }),
+            10 => Some(unsafe { sift_pg_sys::pg_func_resulttype(n.cast()) }),
+            17 => Some(unsafe { sift_pg_sys::pg_agg_type(n.cast()) }),
+            11 | 12 | 13 | 14 => Some(sift_abi::pg::BOOLOID),
+            _ => None,
+        };
+        if let Some(ty) = fast {
+            return Ok(ty);
+        }
+    }
     Ok(native_ast::expr_type(n.cast())? as u32)
 }
 #[inline]

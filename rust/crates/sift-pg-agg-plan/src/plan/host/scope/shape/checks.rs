@@ -29,10 +29,9 @@ pub(crate) fn sorts_raise(node: PgPtr) -> Result<u64, SiftError> {
 }
 
 pub(crate) fn derives_raising(node: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        agg_query_derives_raising as *mut c_void,
-        node,
-    )?)
+    Ok(u64::from(
+        crate::ile::call_raises::query_derives_raising_impl(node)?,
+    ))
 }
 
 pub(crate) fn dropped_raises(node: *mut c_void, other: *mut c_void) -> Result<u64, SiftError> {
@@ -44,10 +43,12 @@ pub(crate) fn dropped_raises(node: *mut c_void, other: *mut c_void) -> Result<u6
 }
 
 pub(crate) fn query_outer_refs(node: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        agg_query_has_outer_refs as *mut c_void,
+    Ok(u64::from(safety_pred::outer_refs_impl(
+        ptr::null_mut(),
+        0,
         node,
-    )?)
+        true,
+    )?))
 }
 
 pub(crate) fn query_reads_rls(node: PgPtr) -> Result<u64, SiftError> {

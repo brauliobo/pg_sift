@@ -93,11 +93,7 @@ pub unsafe fn sift_agg_two_dim_cost(ap: *mut c_void) -> f64 {
 pub unsafe fn sift_agg_var_clustered(r: *mut c_void, v: *mut c_void, ld: i16) -> f64 {
     planner_entry(|| crate::plan::pb::price::export_var_clustered(r, v, ld))
 }
-pub unsafe extern "C" fn sift_agg_key_skew(
-    r: *mut c_void,
-    l: *mut sift_abi::HostRelOptInfo,
-    at: i16,
-) -> f64 {
+pub unsafe fn sift_agg_key_skew(r: *mut c_void, l: *mut sift_abi::HostRelOptInfo, at: i16) -> f64 {
     planner_entry(|| crate::plan::pb::price::key_skew_or_excess(r.cast(), l, at, None))
 }
 pub unsafe fn sift_agg_sets_groups(p: *mut c_void, g: *mut c_void, rw: f64, uc: bool) -> f64 {

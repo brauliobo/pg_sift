@@ -425,6 +425,40 @@ fn emit_list<E>(
     }
     Ok(false)
 }
+pub(crate) fn extra_expr_children(node: *mut c_void, ast: u8) -> Option<([u64; 2], [u64; 2])> {
+    use crate::plan::host::fields::{
+        FD_ALTERNATIVESUBPLAN_SUBPLANS, FD_RANGETBLFUNCTION_FUNCEXPR, FD_SETOPERATIONSTMT_LARG,
+        FD_SETOPERATIONSTMT_RARG, FD_SUBPLAN_ARGS, FD_SUBPLAN_TESTEXPR, FD_WINDOWCLAUSE_ENDOFFSET,
+        FD_WINDOWCLAUSE_ORDERCLAUSE, FD_WINDOWCLAUSE_PARTITIONCLAUSE, FD_WINDOWCLAUSE_STARTOFFSET,
+    };
+    Some(match ast {
+        5 => (
+            [0, 0],
+            [
+                fd_get(node, FD_SETOPERATIONSTMT_LARG),
+                fd_get(node, FD_SETOPERATIONSTMT_RARG),
+            ],
+        ),
+        26 => ([0, 0], [fd_get(node, FD_RANGETBLFUNCTION_FUNCEXPR), 0]),
+        27 => (
+            [fd_get(node, FD_SUBPLAN_ARGS), 0],
+            [fd_get(node, FD_SUBPLAN_TESTEXPR), 0],
+        ),
+        28 => ([fd_get(node, FD_ALTERNATIVESUBPLAN_SUBPLANS), 0], [0, 0]),
+        63 => (
+            [
+                fd_get(node, FD_WINDOWCLAUSE_PARTITIONCLAUSE),
+                fd_get(node, FD_WINDOWCLAUSE_ORDERCLAUSE),
+            ],
+            [
+                fd_get(node, FD_WINDOWCLAUSE_STARTOFFSET),
+                fd_get(node, FD_WINDOWCLAUSE_ENDOFFSET),
+            ],
+        ),
+        _ => return None,
+    })
+}
+
 pub(crate) fn try_visit_expr_children<E>(
     node: *mut core::ffi::c_void,
     mutate: bool,
@@ -543,6 +577,21 @@ pub(crate) fn try_visit_expr_children<E>(
                     false,
                     &mut visit,
                 )?
+        }
+        5 | 26 | 27 | 28 | 63 if !mutate => {
+            let Some((lists, nodes)) = extra_expr_children(node, ast) else {
+                return Ok(None);
+            };
+            emit_list(
+                lists[0] as usize as *mut sift_abi::PgList,
+                false,
+                &mut visit,
+            )? || emit_list(
+                lists[1] as usize as *mut sift_abi::PgList,
+                false,
+                &mut visit,
+            )? || emit_node(nodes[0] as usize as *mut c_void, false, &mut visit)?
+                || emit_node(nodes[1] as usize as *mut c_void, false, &mut visit)?
         }
         _ => return Ok(None),
     };

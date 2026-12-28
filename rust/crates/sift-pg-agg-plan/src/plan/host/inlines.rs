@@ -250,8 +250,9 @@ pub fn reset_expr_context(ec: *mut c_void) -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) use pg::custom_rescan as sift_cscan_rescan;
+#[inline]
 pub fn agg_coll_det(coll: u64) -> Result<bool, SiftError> {
-    if coll == 0 {
+    if matches!(coll as u32, 0 | 950 | 951) {
         return Ok(true);
     }
     Ok(invoke::bool_u32(get_collation_isdeterministic as *mut c_void, coll)? != 0)

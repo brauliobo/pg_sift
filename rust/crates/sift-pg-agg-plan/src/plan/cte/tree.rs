@@ -423,15 +423,40 @@ fn kept_col_refs_walk(n: *mut PgNode, st: &mut ColRefsState) -> Result<(), SiftE
     Ok(())
 }
 
+struct ColRefsVisitor<'a> {
+    st: &'a mut ColRefsState,
+}
+
+impl WalkVisitor for ColRefsVisitor<'_> {
+    #[inline(always)]
+    fn visit(&mut self, x: u64) -> Result<WalkCtrl, SiftError> {
+        let p = crate::plan::join::pg::p_u64(x);
+        col_refs_visit_tagged(p, node_tags(p).1, self.st)
+    }
+
+    #[inline(always)]
+    fn visit_tagged(&mut self, x: u64, ast: u8) -> Result<WalkCtrl, SiftError> {
+        col_refs_visit_tagged(crate::plan::join::pg::p_u64(x), ast, self.st)
+    }
+}
+
 fn col_refs_walk(n: *mut c_void, st: &mut ColRefsState) -> Result<(), SiftError> {
-    walk_expr((n) as usize as u64, true, &mut |x| {
-        col_refs_visit(x as usize as *mut c_void, st)
-    })?;
+    deep_walk_with(
+        crate::plan::join::pg::u64_p(n),
+        None,
+        10,
+        true,
+        ColRefsVisitor { st },
+    )?;
     Ok(())
 }
 
-fn col_refs_visit(n: *mut c_void, st: &mut ColRefsState) -> Result<WalkCtrl, SiftError> {
-    match node_tags(n).1 {
+fn col_refs_visit_tagged(
+    n: *mut c_void,
+    ast: u8,
+    st: &mut ColRefsState,
+) -> Result<WalkCtrl, SiftError> {
+    match ast {
         NK_VAR => col_refs_var(n, st)?,
         NK_QUERY => {
             let q = if !st.folded_cache.is_null() {
@@ -449,9 +474,13 @@ fn col_refs_visit(n: *mut c_void, st: &mut ColRefsState) -> Result<WalkCtrl, Sif
                     kept_col_refs_walk(c as usize as *mut PgNode, st)?;
                 }
             } else {
-                walk_query(q, QTW_IGNORE_JOINALIASES, true, &mut |x| {
-                    col_refs_visit(x as usize as *mut c_void, st)
-                })?;
+                deep_walk_with(
+                    crate::plan::join::pg::u64_p(q),
+                    Some(QTW_IGNORE_JOINALIASES as i32),
+                    10,
+                    true,
+                    ColRefsVisitor { st },
+                )?;
             }
             st.qstack.remove(0);
             st.depth -= 1;

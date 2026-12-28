@@ -19,7 +19,7 @@ use crate::plan::cte::leaf::{
     NK_AGGREF, NK_CONST, NK_FUNC, NK_GF, NK_NULLTEST, NK_OP, NK_PARAM, NK_PHV, NK_QUERY,
     NK_RELABEL, NK_SUBLINK, NK_VAR, NK_WINFUNC, PG_RTE_FUNCTION, PG_SL_EXISTS, cstr_u64, fd_get,
     fd_set, node_tags, p_bms_empty, p_bms_free, p_lappend, p_list_free, p_list_len, p_list_nth,
-    p_list_vec,
+    p_list_slice,
 };
 use crate::plan::cte::left::run_quals_ec_safe_seen_rs;
 use crate::plan::cte::tree::{
@@ -419,8 +419,9 @@ impl CtePropsHost for PgCteHost {
     ) -> Result<bool, SiftError> {
         let in_l = pg_list_from(seen.iter().copied())?.raw.cast::<c_void>();
         let (ok, new_l) = run_quals_ec_safe_seen_rs(quals.raw.cast(), flags, in_l)?;
-        *seen = p_list_vec(new_l as usize as *mut c_void)
-            .into_iter()
+        *seen = p_list_slice(new_l as usize as *mut c_void)
+            .iter()
+            .copied()
             .map(pg_ptr)
             .collect();
         p_list_free(new_l as usize as *mut c_void);
@@ -428,7 +429,7 @@ impl CtePropsHost for PgCteHost {
     }
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = expressions::implicit_ands(quals)?.raw.cast::<c_void>();
-        Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
+        Ok(p_list_slice(lp).iter().copied().map(pg_ptr).collect())
     }
     fn qual_is_strict_or_nulltest(&mut self, qual: PgPtr) -> Result<bool, SiftError> {
         Ok(client::node_tags(qual.raw.cast(), false).1 == NK_NULLTEST
@@ -436,7 +437,7 @@ impl CtePropsHost for PgCteHost {
     }
     fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = expressions::pull_vars(expr)?.raw.cast::<c_void>();
-        Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
+        Ok(p_list_slice(lp).iter().copied().map(pg_ptr).collect())
     }
     fn remap_seen_lhs_step(
         &mut self,

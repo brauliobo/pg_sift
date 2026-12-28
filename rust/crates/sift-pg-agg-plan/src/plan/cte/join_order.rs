@@ -15,7 +15,7 @@ use crate::plan::cte::leaf::{
     PG_AGG_PLAIN, PG_AGG_SORTED, PG_BTREE_AM_OID, PG_HEAP_AM_OID, PG_JOIN_ANTI, PG_JOIN_FULL,
     PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_SL_ANY, PG_SL_CTE,
     PL_FIRST_NORMAL_OID, arr_get, fd_addr, fd_get, join_origins_ref, node_tags, p_list_nth,
-    p_list_vec,
+    p_list_slice,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_expr};
 use crate::plan::host::client;
@@ -87,7 +87,7 @@ fn expr_nonnull_rs(n: *mut c_void, input: *mut c_void) -> Result<bool, SiftError
         return expr_nonnull_rs(fd_ptr(n, FD_RELABEL_ARG), input);
     }
     if k == NK_COALESCE {
-        for arg in p_list_vec(fd_ptr(n, FD_COALESCE_ARGS)) {
+        for &arg in p_list_slice(fd_ptr(n, FD_COALESCE_ARGS)) {
             if expr_nonnull_rs(arg as usize as *mut c_void, input)? {
                 return Ok(true);
             }
@@ -128,7 +128,7 @@ fn collect_subplans_rs(expr: *mut c_void, ids: &mut BTreeSet<i32>) -> Result<(),
             return Ok(WalkCtrl::Skip);
         }
         if k == NK_ALTSUBPLAN {
-            for sp in p_list_vec(fd_ptr(n as usize as *mut c_void, FD_ALTSP_PLANS)) {
+            for &sp in p_list_slice(fd_ptr(n as usize as *mut c_void, FD_ALTSP_PLANS)) {
                 ids.insert(fd_get(sp as usize as *mut c_void, FD_SP_PLAN_ID) as i32);
             }
             return Ok(WalkCtrl::Skip);
@@ -268,7 +268,7 @@ impl CteJoinOrderHost for PgCteHost {
         if !ok {
             return Ok(false);
         }
-        for te in p_list_vec(tlist.cast()) {
+        for &te in p_list_slice(tlist.cast()) {
             let ex = read::tle_expr(te as usize as *mut c_void);
             if expressions::has_agg(PgPtr::new(ex))? == 0 && checks::node_quiet(ex.cast())? == 0 {
                 return Ok(false);
@@ -294,7 +294,7 @@ impl CteJoinOrderHost for PgCteHost {
         }
     }
     fn merge_outer_keys_nonnull(&mut self, merge: PgPtr, outer: PgPtr) -> Result<bool, SiftError> {
-        for cl in p_list_vec(client::fd_ptr(merge.raw.cast(), FD_MJ_CLAUSES)) {
+        for &cl in p_list_slice(client::fd_ptr(merge.raw.cast(), FD_MJ_CLAUSES)) {
             let lhs =
                 p_list_nth(read::op_args(cl as usize as *mut c_void).cast(), 0).cast::<c_void>();
             if !expr_nonnull_rs(lhs, outer.raw.cast())? {
@@ -332,7 +332,7 @@ impl CteJoinOrderHost for PgCteHost {
         collect_subplans_rs(fd_ptr(p, FD_PLAN_QUAL), &mut ids)?;
         collect_subplans_rs(fd_ptr(p, FD_PLAN_TLIST), &mut ids)?;
         if include_initplan {
-            for sp in p_list_vec(fd_ptr(p, FD_PLAN_INIT)) {
+            for &sp in p_list_slice(fd_ptr(p, FD_PLAN_INIT)) {
                 ids.insert(fd_get(sp as usize as *mut c_void, FD_SP_PLAN_ID) as i32);
             }
         }

@@ -78,8 +78,66 @@ static int ap_member_vatt_cb(void *arg, const Expr *e, Oid *typid) {
 	SIFT_RS_CALL(NULL, sift_rs_cte_member_att(arg, e, &att, typid, &_sift_eb));
 	return att;
 }
+static get_relation_stats_hook_type probe_once_prev = NULL;
+static const VariableStatData *probe_subq_vd = NULL;
+static const PlannerInfo *probe_subq_root = NULL;
+static Oid probe_first_oid[16];
+static const RelOptInfo *probe_first_rel[16];
+static int probe_first_n = 0;
+
 static bool ap_probe_once_stats_hook(PlannerInfo *r, RangeTblEntry *e, AttrNumber a, VariableStatData *v) {
-	bool found;
+	bool found = false;
+	if (probe_once_prev == NULL) {
+		if ((e->rtekind == RTE_SUBQUERY && !e->inh) || (e->rtekind == RTE_CTE && !e->self_reference)) {
+			probe_subq_vd = v;
+			probe_subq_root = r;
+			return false;
+		}
+		bool from_subq = (v == probe_subq_vd && r != probe_subq_root);
+		probe_subq_vd = NULL;
+		probe_subq_root = NULL;
+		if (from_subq || e->rtekind != RTE_RELATION || a <= 0)
+			return false;
+		RelOptInfo *rel = NULL;
+		if (v != NULL && v->rel != NULL && r != NULL &&
+			(int) v->rel->relid > 0 && (int) v->rel->relid < r->simple_rel_array_size &&
+			r->simple_rte_array[v->rel->relid] == e)
+			rel = v->rel;
+		else if (r != NULL && r->simple_rte_array != NULL && r->simple_rel_array != NULL) {
+			for (int i = 1; i < r->simple_rel_array_size; i++) {
+				if (r->simple_rte_array[i] == e) {
+					rel = r->simple_rel_array[i];
+					break;
+				}
+			}
+		}
+		if (rel == NULL || rel->indexlist == NIL)
+			return false;
+		for (int i = 0; i < probe_first_n; i++) {
+			if (probe_first_oid[i] == e->relid) {
+				if (probe_first_rel[i] == rel)
+					return false;
+				goto slow;
+			}
+		}
+		bool has_ordered = false;
+		foreach_ptr(IndexOptInfo, idx, rel->indexlist) {
+			if (idx->sortopfamily != NULL && idx->indpred == NIL) {
+				has_ordered = true;
+				break;
+			}
+		}
+		if (!has_ordered)
+			return false;
+		SIFT_RS_CALL(NULL, sift_rs_cte_probe_stats(r, e, a, v, &found, &_sift_eb));
+		if (!found && probe_first_n < 16) {
+			probe_first_oid[probe_first_n] = e->relid;
+			probe_first_rel[probe_first_n] = rel;
+			probe_first_n++;
+		}
+		return found;
+	}
+slow:
 	SIFT_RS_CALL(NULL, sift_rs_cte_probe_stats(r, e, a, v, &found, &_sift_eb));
 	return found;
 }
@@ -183,7 +241,16 @@ static void ap_d_pl_cte_host(SiftApArgs *a) {
 			((ScanWalk *) a->p[0])->mark_cte((Query *) a->p[1], (CommonTableExpr *) a->p[2], (CteRead *) a->p[3], ((ScanWalk *) a->p[0])->rewrite);
 		else if (sub == 9) {
 			a->p[0] = (void *) get_relation_stats_hook;
-			get_relation_stats_hook = a->u[1] != 0 ? ap_probe_once_stats_hook : (get_relation_stats_hook_type) a->p[1];
+			probe_subq_vd = NULL;
+			probe_subq_root = NULL;
+			probe_first_n = 0;
+			if (a->u[1] != 0) {
+				probe_once_prev = get_relation_stats_hook;
+				get_relation_stats_hook = ap_probe_once_stats_hook;
+			} else {
+				probe_once_prev = NULL;
+				get_relation_stats_hook = (get_relation_stats_hook_type) a->p[1];
+			}
 		} else if (sub == 13)
 			*AP_M(SiftAggCol, a->p[1]) = sift_agg_member_col(&AP_M(AggPlan, a->p[0])->spec, (AttrNumber) a->i[0]);
 		else if (sub == 15)

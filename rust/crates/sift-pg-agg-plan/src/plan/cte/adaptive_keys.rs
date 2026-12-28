@@ -22,7 +22,7 @@ use crate::plan::cte::leaf::{
     PG_LIMIT_COUNT, PG_RTE_CTE, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_SET_COMBINE_UNION, PG_SL_CTE,
     PG_SL_EXISTS, PG_SL_EXPR, PROBE_ONCE, ProbedRelRs, QTW_EXAMINE_RTES_BEFORE,
     QTW_IGNORE_JOINALIASES, arr_get, arr_set, cstr_u64, fd_get, fd_set, is_adaptive_routing_active,
-    node_tags, p_bms_empty, p_lappend, p_list_len, p_list_nth, p_list_vec, with_cstr,
+    node_tags, p_bms_empty, p_lappend, p_list_len, p_list_nth, p_list_slice, with_cstr,
 };
 use crate::plan::cte::tree::{make_int_const, make_tle, make_var, walk_children};
 use crate::plan::host::client::read;
@@ -39,7 +39,6 @@ use sift_host::SiftError;
 use sift_plan_ir::cte::projection_driver::run_prune_materialized_outputs;
 use sift_plan_ir::cte::scan_driver::run_move_readers;
 use sift_plan_ir::pg_ast::PgPtr;
-use sift_planner::analytical_plan::adaptive_branch_from_alias;
 const ADAPTIVE_ROUTE_CTE_BASE: &str = "_sift_key_route";
 const ADAPTIVE_SMALL_ALIAS: &str = "_sift_small";
 const ADAPTIVE_LARGE_ALIAS: &str = "_sift_large";
@@ -63,10 +62,15 @@ pub fn adaptive_branch_rs(root: *mut c_void) -> u32 {
                     if !al.is_null() {
                         let an = fd_get(al, FD_ALIAS_NAME);
                         if an != 0 {
-                            let s = cstr_u64(an);
-                            let b = adaptive_branch_from_alias(&s);
-                            if b != 0 {
-                                return b;
+                            let b = unsafe {
+                                core::ffi::CStr::from_ptr(an as usize as *const core::ffi::c_char)
+                            }
+                            .to_bytes();
+                            if b == ADAPTIVE_SMALL_ALIAS.as_bytes() {
+                                return 1;
+                            }
+                            if b == ADAPTIVE_LARGE_ALIAS.as_bytes() {
+                                return 2;
                             }
                         }
                     }
@@ -78,7 +82,7 @@ pub fn adaptive_branch_rs(root: *mut c_void) -> u32 {
     0
 }
 fn cte_name_used(ctes: *mut c_void, name: &str) -> bool {
-    p_list_vec(ctes).into_iter().any(|cte| {
+    p_list_slice(ctes).iter().any(|&cte| {
         crate::plan::cte::leaf::cstr_eq_str(fd_ptr(cte as usize as *mut c_void, FD_CTE_NAME), name)
     })
 }
@@ -142,6 +146,13 @@ fn tle_resname_node(tle: *mut c_void) -> Result<*mut c_void, SiftError> {
         })
     }
 }
+fn append_tle_type_info(tle: u64, lists: &mut [PgPtr; 3]) -> Result<[u64; 3], SiftError> {
+    let ti = expressions::expression_info(PgPtr::new(read::tle_expr(tle as usize as *mut c_void)))?;
+    lists[0] = expressions::append_oid(lists[0], ti[0])?;
+    lists[1] = expressions::append_int(lists[1], ti[1])?;
+    lists[2] = expressions::append_oid(lists[2], ti[2])?;
+    Ok(ti)
+}
 fn make_cte_rte_from_query(
     ctename: &str,
     cte_q: *mut c_void,
@@ -155,8 +166,8 @@ fn make_cte_rte_from_query(
     fd_set(rte, FD_RTE_SELF_REF, 0)?;
     fd_set(rte, FD_RTE_IN_FROM, 1)?;
     let mut cnames = 0;
-    let [mut ctypes, mut cmods, mut ccolls] = [PgPtr::default(); 3];
-    for tle in p_list_vec(read::query_target_list(cte_q).cast()) {
+    let mut cols = [PgPtr::default(); 3];
+    for &tle in p_list_slice(read::query_target_list(cte_q).cast()) {
         if read::tle_resjunk(tle as usize as *mut c_void) != 0 {
             continue;
         }
@@ -164,15 +175,11 @@ fn make_cte_rte_from_query(
             cnames,
             (tle_resname_node(tle as usize as *mut c_void)?) as usize as u64,
         )?;
-        let ti =
-            expressions::expression_info(PgPtr::new(read::tle_expr(tle as usize as *mut c_void)))?;
-        ctypes = expressions::append_oid(ctypes, ti[0])?;
-        cmods = expressions::append_int(cmods, ti[1])?;
-        ccolls = expressions::append_oid(ccolls, ti[2])?;
+        let _ = append_tle_type_info(tle, &mut cols)?;
     }
-    fd_set_ptr(rte, FD_RTE_COLTYPES, ctypes.raw.cast::<c_void>())?;
-    fd_set_ptr(rte, FD_RTE_COLTYPMODS, cmods.raw.cast::<c_void>())?;
-    fd_set_ptr(rte, FD_RTE_COLCOLLS, ccolls.raw.cast::<c_void>())?;
+    fd_set_ptr(rte, FD_RTE_COLTYPES, cols[0].raw.cast::<c_void>())?;
+    fd_set_ptr(rte, FD_RTE_COLTYPMODS, cols[1].raw.cast::<c_void>())?;
+    fd_set_ptr(rte, FD_RTE_COLCOLLS, cols[2].raw.cast::<c_void>())?;
     let eref = with_cstr(ctename, |s| {
         expressions::make_alias(PgPtr::new(s), pg_ptr(cnames))
             .map(|p: PgPtr| p.raw.cast::<c_void>())
@@ -314,7 +321,7 @@ fn wrap_arm_query(
     let arm = expressions::new_query()?.raw.cast::<c_void>();
     let rte = expressions::new_rte()?.raw.cast::<c_void>();
     let (mut colnames, mut tlist, mut attno) = (0u64, 0u64, 0i16);
-    for tle in p_list_vec(read::query_target_list(inner).cast()) {
+    for &tle in p_list_slice(read::query_target_list(inner).cast()) {
         if read::tle_resjunk(tle as usize as *mut c_void) != 0 {
             continue;
         }
@@ -379,7 +386,7 @@ fn set_reference_names(rte: *mut c_void, alias: &str, names: u64) -> Result<(), 
 fn make_setop_arm_rte(arm: *mut c_void, alias_name: &str) -> Result<u64, SiftError> {
     let rte = expressions::new_rte()?.raw.cast::<c_void>();
     let mut colnames = 0u64;
-    for tle in p_list_vec(read::query_target_list(arm).cast()) {
+    for &tle in p_list_slice(read::query_target_list(arm).cast()) {
         if read::tle_resjunk(tle as usize as *mut c_void) == 0 {
             let rn = fd_ptr(tle as usize as *mut c_void, FD_TE_RESNAME).cast::<PgNode>();
             colnames = append_column_name(colnames, rn)?;
@@ -482,19 +489,15 @@ fn build_adaptive_query(
             .cast::<c_void>(),
     )?;
     fd_set_ptr(adaptive, FD_Q_SETOPS, setop)?;
-    let [mut ct, mut cm, mut cc] = [PgPtr::default(); 3];
+    let mut cols = [PgPtr::default(); 3];
     let mut out_tl = 0;
     let mut attno = 0i16;
-    for tle in p_list_vec(read::query_target_list(plain_q).cast()) {
+    for &tle in p_list_slice(read::query_target_list(plain_q).cast()) {
         if read::tle_resjunk(tle as usize as *mut c_void) != 0 {
             continue;
         }
         attno += 1;
-        let ti =
-            expressions::expression_info(PgPtr::new(read::tle_expr(tle as usize as *mut c_void)))?;
-        ct = expressions::append_oid(ct, ti[0])?;
-        cm = expressions::append_int(cm, ti[1])?;
-        cc = expressions::append_oid(cc, ti[2])?;
+        let ti = append_tle_type_info(tle, &mut cols)?;
         let v = make_var(1, attno, ti[0] as u32, ti[1] as i32, ti[2] as u32, 0)? as usize
             as *mut PgNode;
         let ote = expressions::target_entry(
@@ -512,9 +515,13 @@ fn build_adaptive_query(
         )?;
         out_tl = p_lappend(out_tl, (ote) as usize as u64)?;
     }
-    fd_set_ptr(setop, FD_SET_COMBINE_COLTYPES, ct.raw.cast::<c_void>())?;
-    fd_set_ptr(setop, FD_SET_COMBINE_COLTYPMODS, cm.raw.cast::<c_void>())?;
-    fd_set_ptr(setop, FD_SET_COMBINE_COLCOLLS, cc.raw.cast::<c_void>())?;
+    fd_set_ptr(setop, FD_SET_COMBINE_COLTYPES, cols[0].raw.cast::<c_void>())?;
+    fd_set_ptr(
+        setop,
+        FD_SET_COMBINE_COLTYPMODS,
+        cols[1].raw.cast::<c_void>(),
+    )?;
+    fd_set_ptr(setop, FD_SET_COMBINE_COLCOLLS, cols[2].raw.cast::<c_void>())?;
     fd_set(adaptive, FD_Q_TLIST, out_tl)?;
     for field in [FD_Q_SCLAUSE, FD_Q_DCLAUSE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF] {
         let copied = expressions::copy_node(pg_ptr(fd_get(plain_q, field)))?;
@@ -575,7 +582,7 @@ fn adaptive_ext(
             let pname = format!("CTE {cname}");
             let subplans = fd_ptr(a, FD_PSTMT_SUBPLANS);
             let nsub = p_list_len(subplans) as i32;
-            for sp in p_list_vec(fd_ptr(b, FD_PLAN_INIT)) {
+            for &sp in p_list_slice(fd_ptr(b, FD_PLAN_INIT)) {
                 if fd_get(sp as usize as *mut c_void, FD_SP_SL_TYPE) == PG_SL_CTE {
                     let pn = fd_get(sp as usize as *mut c_void, FD_SP_NAME);
                     let pid = fd_get(sp as usize as *mut c_void, FD_SP_PLAN_ID) as i32;

@@ -623,7 +623,7 @@ fn strip_pg17_disable_cost(cost: f64) -> f64 {
         cost
     }
 }
-pub(super) fn export_dim_cost(
+pub(crate) fn export_dim_cost(
     r: *mut c_void,
     c: *mut c_void,
     f: *mut sift_abi::HostRelOptInfo,
@@ -636,7 +636,7 @@ pub(super) fn export_dim_cost(
         f,
     )?))
 }
-pub(super) fn export_read_cost(
+pub(crate) fn export_read_cost(
     r: *mut c_void,
     c: *mut c_void,
     f: *mut sift_abi::HostRelOptInfo,

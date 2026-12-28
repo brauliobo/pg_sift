@@ -1,6 +1,5 @@
 #![cfg(feature = "host-pg")]
 use crate::hooks::sift_api_check_desc;
-use crate::ile::safety::agg_rinfos_may_raise;
 use crate::ile::safety_pred::lut_subplan_ok;
 use crate::pg::externs::hash_destroy;
 use crate::plan::cte::cols_api;
@@ -92,7 +91,7 @@ pub fn scope_catalog(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             41 => u64::from(crate::ile::safety_pred::planned_query_may_raise_impl(
                 p0.cast(),
             )?),
-            45 => invoke::bool_ptr(agg_rinfos_may_raise as *mut c_void, p0)?,
+            45 => u64::from(crate::ile::safety::rinfos_may_raise_impl(p0.cast())?),
             46 => invoke::bool_ptr_ptr(lut_subplan_ok as *mut c_void, p0, p1)?,
             _ => {
                 (invoke::ptr_ptr(sift_agg_strip_zero_interval as *mut c_void, p0)?) as usize as u64

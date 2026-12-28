@@ -15,7 +15,7 @@ use crate::plan::cte::leaf::{
     NK_SUBLINK, NK_VAR, PG_AGGKIND_NORMAL, PG_NTEST_IS_NOT_NULL, PG_RTE_CTE, PG_RTE_SUBQUERY,
     PG_SL_ALL, PG_SL_ANY, PG_SL_EXISTS, PG_SL_EXPR, QTW_IGNORE_JOINALIASES, fd_get, fd_set,
     node_tags, p_bms_add, p_bms_empty, p_bms_free, p_list_free, p_list_make3, p_list_make4,
-    p_list_vec, p_ptrs_to_list,
+    p_list_slice, p_ptrs_to_list,
 };
 use crate::plan::cte::left::{run_lateral_fn_after_body_ok_rs, run_rte_subquery_rs};
 use crate::plan::cte::tree::{
@@ -47,7 +47,7 @@ fn expr_probe_rs(node: *mut c_void, mode: u8, rti: u32, col: i16) -> Result<bool
             && fd_get(n as usize as *mut c_void, FD_AGG_LVLSUP) == 0
             && fd_ptr(n as usize as *mut c_void, FD_AGG_FILTER).is_null()
         {
-            for te in p_list_vec(read::agg_args(n as usize as *mut c_void).cast()) {
+            for &te in p_list_slice(read::agg_args(n as usize as *mut c_void).cast()) {
                 let e = read::tle_expr(te as usize as *mut c_void).cast::<c_void>();
                 if node_tags(e).1 == NK_VAR
                     && read::var_no(e) as u32 == rti
@@ -214,7 +214,7 @@ impl CteReadEvalHost for PgCteHost {
         let lp = expressions::implicit_ands(PgPtr::new(quals))?
             .raw
             .cast::<c_void>();
-        Ok(Some(p_list_vec(lp).into_iter().map(pg_ptr).collect()))
+        Ok(Some(p_list_slice(lp).iter().copied().map(pg_ptr).collect()))
     }
     fn qual_is_const_true_or_notnull(&self, c: PgPtr) -> (bool, bool, PgPtr) {
         let p = c.raw.cast::<c_void>();
@@ -246,14 +246,14 @@ impl CteReadEvalHost for PgCteHost {
         let lp = expressions::implicit_ands(PgPtr::new(quals))?
             .raw
             .cast::<c_void>();
-        Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
+        Ok(p_list_slice(lp).iter().copied().map(pg_ptr).collect())
     }
     fn having_non_agg_conds(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = expressions::implicit_ands(super::leaf::child(q, FD_Q_HAVING))?
             .raw
             .cast::<c_void>();
         let mut out = Vec::new();
-        for cl in p_list_vec(lp) {
+        for &cl in p_list_slice(lp) {
             if expressions::aggs_at_level(pg_ptr(cl), 0)? == 0 {
                 out.push(pg_ptr(cl));
             }
@@ -305,7 +305,7 @@ impl CteReadEvalHost for PgCteHost {
         }
         let lp = expressions::implicit_ands(having)?.raw.cast::<c_void>();
         let mut has_non_agg = false;
-        for cl in p_list_vec(lp) {
+        for &cl in p_list_slice(lp) {
             if expressions::aggs_at_level(pg_ptr(cl), 0)? == 0 {
                 has_non_agg = true;
                 break;

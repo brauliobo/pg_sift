@@ -17,7 +17,7 @@ use crate::plan::cte::leaf::{
     PG_NTEST_IS_NOT_NULL, PL_DEFAULT_COLLATION_OID, QTW_IGNORE_CTE_SUBQUERIES,
     QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, arr_get, arr_set, fd_addr, fd_get, fd_set,
     node_tags, p_bms_add, p_bms_empty, p_bms_free, p_bms_member, p_bms_members, p_lappend,
-    p_list_free, p_list_len, p_list_make2, p_list_nth, p_list_vec, with_cstr,
+    p_list_free, p_list_len, p_list_make2, p_list_nth, p_list_slice, with_cstr,
 };
 use crate::plan::cte::tree::{
     WalkCtrl, make_bool_const, make_null_const_like, make_tle, make_var, mutate_expr, mutate_query,
@@ -258,7 +258,7 @@ fn always_read_rec(n: *mut c_void, rti: u32, always: &mut *mut PgNode) -> Result
                 FD_OPER_ARGS
             },
         ) as usize as *mut c_void;
-        for a in p_list_vec(args) {
+        for &a in p_list_slice(args) {
             always_read_rec(a as usize as *mut c_void, rti, always)?;
         }
     } else if k == NK_RELABEL {
@@ -276,7 +276,7 @@ fn agg_args_walk(node: *mut c_void, rti: u32, always: &mut *mut PgNode) -> Resul
         }
         if k == NK_AGGREF && fd_get(n as usize as *mut c_void, FD_AGG_LVLSUP) == 0 {
             if fd_ptr(n as usize as *mut c_void, FD_AGG_FILTER).is_null() {
-                for te in p_list_vec(read::agg_args(n as usize as *mut c_void).cast()) {
+                for &te in p_list_slice(read::agg_args(n as usize as *mut c_void).cast()) {
                     always_read_rec(
                         read::tle_expr(te as usize as *mut c_void).cast(),
                         rti,
@@ -303,7 +303,7 @@ fn output_of(
 ) -> Result<i16, SiftError> {
     let mut at = 0usize;
     let tlist = read::query_target_list(s).cast::<PgNode>();
-    for o in p_list_vec(tlist.cast()) {
+    for &o in p_list_slice(tlist.cast()) {
         let rj = read::tle_resjunk(o as usize as *mut c_void) != 0;
         if !rj
             && pg_equal(
@@ -336,7 +336,7 @@ fn output_of(
         FD_ALIAS_COLNAMES,
         p_lappend(fd_get(eref, FD_ALIAS_COLNAMES), (sn) as usize as u64)?,
     )?;
-    for (idx, o) in p_list_vec(new_tl).into_iter().enumerate() {
+    for (idx, &o) in p_list_slice(new_tl).iter().enumerate() {
         fd_set(o as usize as *mut c_void, FD_TE_RESNO, (idx + 1) as u64)?;
     }
     Ok(read::tle_resno(te) as i16)
@@ -489,7 +489,7 @@ impl PgAstHost for LatHost {
                         &mut read,
                     )?;
                     let mut always = ptr::null_mut::<PgNode>();
-                    for sgc in p_list_vec(fd_ptr(a as usize as *mut c_void, FD_Q_GCLAUSE)) {
+                    for &sgc in p_list_slice(fd_ptr(a as usize as *mut c_void, FD_Q_GCLAUSE)) {
                         let e = expressions::sort_expression(pg_ptr(sgc), PgPtr::new(tl))?
                             .raw
                             .cast::<c_void>();
@@ -530,7 +530,7 @@ impl PgAstHost for LatHost {
                 } else {
                     let sub_quals = fd_ptr(fd_ptr(sub, FD_Q_JOINTREE), FD_FROM_QUALS);
                     let jtype = fd_get(j, FD_JOIN_TYPE);
-                    for te in p_list_vec(read::query_target_list(sub).cast()) {
+                    for &te in p_list_slice(read::query_target_list(sub).cast()) {
                         let e = lifted_expr(read::tle_expr(te as usize as *mut c_void))?;
                         let col = if !sub_quals.is_null() && jtype == PG_JOIN_LEFT {
                             checks::case_when(lifted_expr(sub_quals.cast())? as usize as u64, e)?
@@ -648,7 +648,7 @@ impl PgAstHost for LatHost {
                 let dim_rti = fd_get(fd_ptr(map, FD_JOIN_RARG), FD_RTR_RTI) as u32;
                 let is_left = fd_get(outer, FD_JOIN_TYPE) == PG_JOIN_LEFT;
                 let mut cols = Vec::new();
-                for te in p_list_vec(read::query_target_list(s).cast()) {
+                for &te in p_list_slice(read::query_target_list(s).cast()) {
                     let e = read::tle_expr(te as usize as *mut c_void).cast::<c_void>();
                     cols.push(if is_left {
                         gate_each_expr(elem_rti, dim_rti, e.cast())?

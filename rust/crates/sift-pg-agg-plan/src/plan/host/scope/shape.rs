@@ -5,7 +5,7 @@ use crate::hooks::{
     sift_agg_placeholder_is_expr, sift_dkey_datum_type, sift_store_ops_for_oid,
     sift_text_bytes_equal,
 };
-use crate::ile::call_raises_ops::{agg_query_derives_raising, agg_type_user_compared};
+use crate::ile::call_raises_ops::agg_type_user_compared;
 use crate::ile::exists_split::{
     sift_agg_exists_filters_late, sift_agg_exists_split_values, sift_agg_exists_test_dim_of,
     sift_agg_exists_test_dim_of_sp,
@@ -16,10 +16,8 @@ use crate::ile::jsonb::{
 };
 use crate::ile::jsonb_exact::sift_agg_cte_body_exact_bounded;
 use crate::ile::keys_src::{sift_agg_plan_bind, sift_agg_rel_sources_alloc};
-use crate::ile::safety::{
-    agg_aggref_raises, agg_aggref_trans_raises, agg_planned_rinfos_may_raise,
-};
-use crate::ile::unique_key::{sift_agg_rel_unique_on, sift_agg_unique_key};
+use crate::ile::safety::{agg_aggref_raises, agg_aggref_trans_raises};
+use crate::ile::unique_key::sift_agg_unique_key;
 use crate::ile::util::sift_agg_rel_card_view;
 use crate::plan::bridge::ast_helpers::sift_agg_single_rel_query;
 use crate::plan::bridge::shells_spill::{sift_agg_elems_rte, sift_agg_elems_seed};
@@ -44,8 +42,7 @@ use crate::plan::pb::exports::card::{
 };
 use crate::plan::pb::exports::join::{sift_agg_scope_spec_unpack, sift_agg_tests_split};
 use crate::plan::pb::exports::{
-    sift_agg_arm_refused_rows, sift_agg_const_array_len, sift_agg_group_exprs_of,
-    sift_agg_plan_base_relids, sift_agg_plan_fact_ok, sift_agg_plan_query_ok, sift_agg_refuse,
+    sift_agg_arm_refused_rows, sift_agg_const_array_len, sift_agg_refuse,
 };
 use crate::plan::pb::refuse;
 use crate::plan::qual::exports::{
@@ -74,7 +71,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use safety_pred::{
     agg_node_alone, agg_node_quiet, agg_op_strategy, agg_query_dropped_may_raise,
-    agg_query_has_outer_refs, agg_unplanned_node_may_raise, initplan_of, initplan_ok,
+    agg_unplanned_node_may_raise, initplan_of, initplan_ok,
 };
 use sift_host::SiftError;
 pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
@@ -180,11 +177,10 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         p1.cast::<c_void>(),
                         ptr::null_mut(),
                     )?),
-                    7 => invoke::bool_ptr_ptr(
-                        agg_planned_rinfos_may_raise as *mut c_void,
-                        p0.cast(),
+                    7 => u64::from(crate::ile::safety::planned_rinfos_may_raise_impl(
+                        p0,
                         p1.cast(),
-                    )?,
+                    )?),
                     8 => u64::from(safety_pred::planned_virtual_opt_impl(
                         p0,
                         p1.cast::<c_void>(),
@@ -198,7 +194,12 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         p0.cast::<c_void>(),
                         p1.cast::<c_void>(),
                     )?),
-                    11 => invoke::bool_ptr(agg_query_has_outer_refs as *mut c_void, p0.cast())?,
+                    11 => u64::from(crate::ile::safety_pred::outer_refs_impl(
+                        ptr::null_mut(),
+                        0,
+                        p0.cast(),
+                        true,
+                    )?),
                     12 => u64::from(crate::ile::safety::query_reads_rls_impl(
                         p0.cast::<c_void>(),
                     )?),
@@ -301,12 +302,20 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         p2,
                     )?)
                 }
-                20 => a.u[0] = invoke::bool_ptr_ptr(sift_agg_plan_fact_ok as *mut c_void, p0, p1)?,
-                21 => a.u[0] = invoke::bool_ptr_ptr(sift_agg_plan_query_ok as *mut c_void, p0, p1)?,
-                22 => {
-                    a.p[0] = invoke::ptr_ptr_ptr(sift_agg_plan_base_relids as *mut c_void, p0, p1)?
+                20 => {
+                    a.u[0] = u64::from(crate::plan::pb::core::plan_fact_ok_rs(
+                        p0.cast(),
+                        p1.cast(),
+                    )?)
                 }
-                23 => a.p[0] = invoke::ptr_ptr(sift_agg_group_exprs_of as *mut c_void, p0)?,
+                21 => {
+                    a.u[0] = u64::from(crate::plan::pb::core::plan_query_ok_rs(
+                        p0.cast(),
+                        p1.cast(),
+                    )?)
+                }
+                22 => a.p[0] = crate::plan::pb::core::plan_base_relids_rs(p0.cast(), p1.cast())?,
+                23 => a.p[0] = crate::plan::pb::core::group_exprs_of_rs(p0.cast())?,
                 24 => a.p[0] = host_spec::ext_new_impl()?.cast(),
                 25 => a.u[0] = u64::from(plan_column_rs(p0, p1, a.i[0] != 0, p2)?),
                 26 => a.u[0] = u64::from(plan_read_column_rs(p0, p1, a.i[0] != 0, p2)?),
@@ -324,12 +333,14 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     )?)
                 }
                 30 => {
-                    a.u[0] = invoke::bool_ptr_int_ptr(
-                        sift_agg_rel_unique_on as *mut c_void,
-                        p0,
-                        a.i[0] as u64,
-                        p1,
-                    )?
+                    let n = a.i[0].max(0) as usize;
+                    let ks = if p1.is_null() || n == 0 {
+                        &[]
+                    } else {
+                        // SAFETY: `p1` points to `n` live `CSiftAggKey` entries.
+                        unsafe { core::slice::from_raw_parts(p1.cast(), n) }
+                    };
+                    a.u[0] = u64::from(crate::ile::unique_key::rel_unique_on_impl(p0, ks)?);
                 }
                 31 => {
                     a.u[0] = invoke::bool_u32_u32_int_int_ptr(

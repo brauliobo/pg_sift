@@ -32,10 +32,7 @@ pub unsafe extern "C" fn sift_freg_create(cx: *mut c_void) -> *mut c_void {
 pub unsafe extern "C" fn sift_agg_plan_query_ok(r: *mut c_void, o: *mut c_void) -> bool {
     planner_entry(|| crate::plan::pb::core::plan_query_ok_rs(r.cast(), o.cast()))
 }
-pub unsafe extern "C" fn sift_agg_plan_fact_ok(
-    r: *mut c_void,
-    l: *mut sift_abi::HostRelOptInfo,
-) -> bool {
+pub unsafe fn sift_agg_plan_fact_ok(r: *mut c_void, l: *mut sift_abi::HostRelOptInfo) -> bool {
     planner_entry(|| crate::plan::pb::core::plan_fact_ok_rs(r.cast(), l))
 }
 pub unsafe extern "C" fn sift_agg_plan_base_relids(
@@ -350,7 +347,7 @@ pub unsafe extern "C" fn sift_agg_group_spill_cost(
 ) -> f64 {
     planner_entry(|| cost_share::export_group_spill_cost(s, nb, g, r))
 }
-pub unsafe extern "C" fn sift_agg_lookup_keys_guess(
+pub unsafe fn sift_agg_lookup_keys_guess(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
     a: i16,

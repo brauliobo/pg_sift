@@ -862,7 +862,6 @@ extern SiftStatus sift_ap_boolean_node(uint64 value, void **out, SiftErrBuf *err
 extern SiftStatus sift_ap_base_rel(void *root, int64 relid, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_join_rel(void *root, void *relids, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_upper_rel(void *root, uint64 kind, void *relids, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_planner_rte(void *root, uint64 index, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_placeholder_eval(void *root, void *var, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_pathkeys_contained(void *keys, void *other, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_sort_pathkeys(void *root, void *clauses, void *targets, void **out, SiftErrBuf *err);

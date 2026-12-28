@@ -182,8 +182,11 @@ pub(crate) fn rel_owned_impl(relid: u32, is_table: bool) -> Result<bool, SiftErr
 pub unsafe extern "C" fn sift_agg_rel_owned(relid: u32, is_table: bool) -> bool {
     ile_pg_entry!(false, { rel_owned_impl(relid, is_table) })
 }
+pub(crate) fn rel_ordered_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
+    Ok(!store_order_ops(relid, is_table)?.is_null())
+}
 pub unsafe extern "C" fn sift_agg_rel_ordered(relid: u32, is_table: bool) -> bool {
-    ile_pg_entry!(false, { Ok(!store_order_ops(relid, is_table)?.is_null()) })
+    ile_pg_entry!(false, { rel_ordered_impl(relid, is_table) })
 }
 pub unsafe extern "C" fn sift_agg_input_holds(
     inp: *const SiftAggInputC,
@@ -210,27 +213,33 @@ pub unsafe extern "C" fn sift_agg_input_holds(
         })
     }
 }
+pub(crate) fn rel_sorted_by_impl(
+    relid: u32,
+    is_table: bool,
+    atts: *const c_int,
+    n: c_int,
+) -> Result<bool, SiftError> {
+    let ord = store_order_ops(relid, is_table)?;
+    if ord.is_null() {
+        return Ok(false);
+    }
+    native::store_stats_bool(
+        1,
+        ord,
+        u64::from(relid),
+        u64::from(is_table),
+        atts.cast_mut().cast::<c_void>(),
+        n as i64 as u64,
+        0,
+    )
+}
 pub unsafe extern "C" fn sift_agg_rel_sorted_by(
     relid: u32,
     is_table: bool,
     atts: *const c_int,
     n: c_int,
 ) -> bool {
-    ile_pg_entry!(false, {
-        let ord = store_order_ops(relid, is_table)?;
-        if ord.is_null() {
-            return Ok(false);
-        }
-        native::store_stats_bool(
-            1,
-            ord,
-            u64::from(relid),
-            u64::from(is_table),
-            atts.cast_mut().cast::<c_void>(),
-            n as i64 as u64,
-            0,
-        )
-    })
+    ile_pg_entry!(false, { rel_sorted_by_impl(relid, is_table, atts, n) })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_card_view(reloid: u32, is_table: bool) -> *const c_void {
@@ -451,15 +460,14 @@ fn session_value_walk(n: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-fn packed_expr_matches(n: *mut c_void, volatile_only: bool) -> Result<bool, SiftError> {
+pub(crate) fn packed_expr_matches(n: *mut c_void, volatile_only: bool) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
     match node_tag(n)? {
         TAG_LIST => {
-            let len = list_len(n)?;
-            for i in 0..len {
-                if packed_expr_matches(list_nth(n, i)?, volatile_only)? {
+            for &item in crate::plan::host::client::ptr_list_slice(n.cast()) {
+                if packed_expr_matches(u64_ptr(item), volatile_only)? {
                     return Ok(true);
                 }
             }
@@ -478,7 +486,10 @@ fn packed_expr_matches(n: *mut c_void, volatile_only: bool) -> Result<bool, Sift
             let exprs = native::partition_ptr(n, 2)?;
             packed_expr_matches(exprs, volatile_only)
         }
-        TAG_PART_PRUNE_STEP_COMBINE
+        TAG_VAR
+        | TAG_CONST
+        | TAG_PARAM
+        | TAG_PART_PRUNE_STEP_COMBINE
         | TAG_BITMAPSET
         | TAG_INTLIST
         | TAG_OIDLIST

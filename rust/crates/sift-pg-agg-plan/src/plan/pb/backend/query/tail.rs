@@ -71,27 +71,22 @@ pub struct AggrefInfo {
     pub location: i64,
 }
 pub fn aggref_info(p0: *mut c_void) -> AggrefInfo {
-    let args = fd_ptr(p0, FD_AGGREF_ARGS);
-    let ao = fd_ptr(p0, FD_AGGREF_AGGORDER);
-    let ad = fd_ptr(p0, FD_AGGREF_AGGDISTINCT);
-    let af = fd_ptr(p0, FD_AGGREF_AGGFILTER);
+    let args = read::agg_args(p0).cast();
+    let ao = read::agg_order(p0).cast();
+    let ad = read::agg_distinct(p0).cast();
+    let af = read::agg_filter(p0).cast();
     let aat = fd_ptr(p0, FD_AGGREF_AGGARGTYPES);
-    let ada = fd_ptr(p0, FD_AGGREF_AGGDIRECTARGS);
-    let [fnid, ak, al, at, ast, av, ap_, loc] = fd_batch(
-        p0,
-        [
-            FD_AGGREF_AGGFNOID,
-            FD_AGGREF_AGGKIND,
-            FD_AGGREF_AGGLEVELSUP,
-            FD_AGGREF_AGGTYPE,
-            FD_AGGREF_AGGSTAR,
-            FD_AGGREF_AGGVARIADIC,
-            FD_AGGREF_AGGPRESORTED,
-            FD_AGGREF_LOCATION,
-        ],
-    );
+    let ada = read::agg_directargs(p0).cast();
+    let fnid = read::agg_fnoid(p0);
+    let ak = read::agg_kind(p0);
+    let al = read::agg_levelsup(p0);
+    let at = read::agg_type(p0);
+    let ast = read::agg_star(p0);
+    let av = read::agg_variadic(p0);
+    let ap_ = fd_get(p0, FD_AGGREF_AGGPRESORTED);
+    let loc = read::agg_location(p0);
     AggrefInfo {
-        args: args,
+        args,
         order: ao,
         distinct: ad,
         filter: af,

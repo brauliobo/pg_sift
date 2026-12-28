@@ -46,16 +46,6 @@ unsafe extern "C" {
         u_0: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_pg_plan_cte_prepare_cte_variant(
-        p_0: *mut c_void,
-        p_1: *mut c_void,
-        p_2: *mut c_void,
-        p_3: *mut c_void,
-        p_5: *mut *mut c_void,
-        u_0: *mut u64,
-        u_1: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(super) fn sift_pg_plan_cte_plan_dimension_alternative(
         p_0: *mut c_void,
         p_1: *mut c_void,

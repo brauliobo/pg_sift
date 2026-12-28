@@ -225,7 +225,7 @@ pub fn query_derives_raising_impl(q: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(user >= 2)
 }
-pub unsafe extern "C" fn agg_query_derives_raising(q: *const c_void) -> bool {
+pub unsafe fn agg_query_derives_raising(q: *const c_void) -> bool {
     ile_pg_entry!(true, { query_derives_raising_impl(q) })
 }
 pub(crate) fn type_user_compared_impl(typid: u32) -> Result<bool, SiftError> {

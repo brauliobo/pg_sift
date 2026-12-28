@@ -25,7 +25,7 @@ use sift_pg_core::sys::crt::host_cb as native_ast;
 pub fn att_not_null_impl(relid: u32, att: c_int) -> Result<bool, SiftError> {
     native::notnull_bool(u64::from(relid), att as i64 as u64)
 }
-pub unsafe extern "C" fn sift_agg_att_not_null(relid: u32, att: c_int) -> bool {
+pub unsafe fn sift_agg_att_not_null(relid: u32, att: c_int) -> bool {
     ile_pg_entry!(false, { att_not_null_impl(relid, att) })
 }
 pub unsafe fn sift_agg_var_nonnull(

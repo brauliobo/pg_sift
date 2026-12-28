@@ -10,7 +10,8 @@ use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
     FD_ALIAS_COLNAMES, FD_ALIAS_NAME, FD_PSTMT_RTABLE, FD_Q_QUERY_ID, FD_Q_RTABLE, FD_RTE_ALIAS,
     FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, PG_SL_ANY, ScanOriginRs, cstr_u64, fd_get, fd_set,
-    join_origins_new, join_origins_ref, p_list_free, p_list_vec, with_cstr, with_join_origins_mut,
+    join_origins_new, join_origins_ref, p_list_free, p_list_slice, with_cstr,
+    with_join_origins_mut,
 };
 use crate::plan::cte::tree::body_may_raise;
 use crate::plan::host::client;
@@ -200,7 +201,7 @@ impl CteJoinPinHost for PgCteHost {
     }
     fn collect_sublinks(&mut self, node: PgPtr, is_query: bool) -> Result<Vec<PgPtr>, SiftError> {
         let lp = checks::sublinks(node.raw.cast(), u64::from(is_query))?;
-        Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
+        Ok(p_list_slice(lp).iter().copied().map(pg_ptr).collect())
     }
     fn sublink_is_quiet_lookup(&mut self, sl: PgPtr, stack: &[PgPtr]) -> Result<bool, SiftError> {
         let sub = client::fd_ptr(sl.raw.cast(), FD_SL_SUBSELECT);

@@ -255,28 +255,32 @@ pub struct PlannerInfo {
 }
 #[inline]
 pub fn planner_info(root: *mut sift_abi::HostPlannerInfo) -> PlannerInfo {
-    let parse = fd_ptr(root.cast(), FD_PLANNERINFO_PARSE);
-    let br = fd_ptr(root.cast(), FD_PLANNERINFO_ALL_BASERELS);
-    let pgc = fd_ptr(root.cast(), FD_PLANNERINFO_PROCESSED_GROUPCLAUSE);
-    let rm = fd_ptr(root.cast(), FD_PLANNERINFO_ROWMARKS);
-    let ec = fd_ptr(root.cast(), FD_PLANNERINFO_EQ_CLASSES);
-    let pr = fd_ptr(root.cast(), FD_PLANNERINFO_PARENT_ROOT);
-    let glob = fd_ptr(root.cast(), FD_PLANNERINFO_GLOB);
-    let sras = fd_get(root.cast(), FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE);
-    let ut = fd_ptr(root.cast(), FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG);
-    let ql = fd_get(root.cast(), FD_PLANNERINFO_QUERY_LEVEL);
-    let ut_ex = fd_ptr(ut, FD_PATHTARGET_EXPRS);
+    if root.is_null() {
+        return PlannerInfo::default();
+    }
+    let rp = root.cast::<c_void>();
+    let parse = read::planner_parse(rp).cast();
+    let br = fd_ptr(rp, FD_PLANNERINFO_ALL_BASERELS);
+    let pgc = fd_ptr(rp, FD_PLANNERINFO_PROCESSED_GROUPCLAUSE);
+    let rm = fd_ptr(rp, FD_PLANNERINFO_ROWMARKS);
+    let ec = read::planner_classes(rp).cast();
+    let pr = read::planner_parent(rp);
+    let glob = fd_ptr(rp, FD_PLANNERINFO_GLOB);
+    let sras = unsafe { sift_pg_sys::pg_planner_rel_count(root.cast()) } as i64;
+    let ut = fd_ptr(rp, FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG);
+    let ql = fd_get(rp, FD_PLANNERINFO_QUERY_LEVEL);
+    let ut_ex = read::target_exprs(ut);
     let pmok = u64::from(!glob.is_null() && fd_get(glob, FD_PLANNERGLOBAL_PARALLELMODEOK) != 0);
     PlannerInfo {
-        parse: parse,
+        parse,
         base_rels: br.cast(),
         group_clause: pgc.cast(),
         row_marks: rm,
         equivalences: ec,
-        target_exprs: ut_ex.cast(),
+        target_exprs: ut_ex,
         parent_root: pr,
         parallel_ok: pmok,
-        array_size: sras as i64,
+        array_size: sras,
         query_level: ql as i64,
     }
 }

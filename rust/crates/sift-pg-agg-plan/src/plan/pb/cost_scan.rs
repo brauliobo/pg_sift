@@ -296,7 +296,7 @@ pub(crate) fn quals_sel_rs(
     )?;
     Ok(sa)
 }
-pub(super) fn aggs_row_cost_rs(
+pub(crate) fn aggs_row_cost_rs(
     root: *mut sift_abi::HostPlannerInfo,
     spec: *const c_void,
 ) -> Result<f64, SiftError> {

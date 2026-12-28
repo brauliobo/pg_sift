@@ -154,10 +154,6 @@ request!(
     err | sift_ca_desc_equal(&raw mut a.flag0, a.arg0, a.arg1, err)
 );
 request!(
-    Generation { value0: u64 } | a,
-    _err | sift_ca_generation(&raw mut a.value0)
-);
-request!(
     Catalogs {
         index0: i32,
         index1: i32,

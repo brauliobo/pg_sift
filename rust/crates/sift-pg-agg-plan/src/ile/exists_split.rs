@@ -21,7 +21,7 @@ use sift_ht::exists_driver::{ex_run_extend, ex_run_main_unique};
 use sift_ht::exists_plan::ex_star_preserves_dim;
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_core::sys::crt::host_cb as native_ast;
-const SAGG_TEST_ROW_FILTER: u32 = 0;
+pub(crate) const SAGG_TEST_ROW_FILTER: u32 = 0;
 const SAGG_TEST_AGG_FILTER: u32 = 1;
 const SAGG_TEST_BOOL_EXPR: u32 = 2;
 use super::exists_plan::*;
@@ -55,14 +55,14 @@ pub fn exists_test_subplan_impl(
     }
     exists_subplan_impl(q)
 }
-pub unsafe extern "C" fn sift_agg_exists_test_subplan(
+pub unsafe fn sift_agg_exists_test_subplan(
     root: *mut sift_abi::HostPlannerInfo,
     sh: *const CSiftAggJoinShape,
     ri: *const c_void,
 ) -> *const c_void {
     ile_pg_entry!(ptr::null(), { exists_test_subplan_impl(root, sh, ri) })
 }
-fn run_test_dim(
+pub(crate) fn run_test_dim(
     root: *mut sift_abi::HostPlannerInfo,
     sh: *mut CSiftAggJoinShape,
     ri: *mut c_void,
@@ -95,7 +95,7 @@ fn run_test_dim(
         Ok(ok)
     }
 }
-pub unsafe extern "C" fn sift_agg_exists_test_dim(
+pub unsafe fn sift_agg_exists_test_dim(
     root: *mut sift_abi::HostPlannerInfo,
     sh: *mut CSiftAggJoinShape,
     ri: *mut c_void,
@@ -104,19 +104,23 @@ pub unsafe extern "C" fn sift_agg_exists_test_dim(
         run_test_dim(root, sh, ri, ptr::null(), SAGG_TEST_ROW_FILTER)
     })
 }
+pub(crate) fn exists_test_dim_of_impl(
+    test_dims: *const PgList,
+    r#where: *const c_void,
+) -> Result<*const CSiftAggExistsTestDim, SiftError> {
+    for &item in crate::plan::host::client::ptr_list_slice(test_dims) {
+        let td = item as usize as *const CSiftAggExistsTestDim;
+        if unsafe { !(*td).ri.is_null() && (*td).ri == r#where } {
+            return Ok(td);
+        }
+    }
+    Ok(ptr::null())
+}
 pub unsafe extern "C" fn sift_agg_exists_test_dim_of(
     test_dims: *const PgList,
     r#where: *const c_void,
 ) -> *const CSiftAggExistsTestDim {
-    ile_pg_entry!(ptr::null(), {
-        for i in 0..list_len(test_dims.cast())? {
-            let td = list_nth(test_dims.cast(), i)?.cast::<CSiftAggExistsTestDim>();
-            if unsafe { !(*td).ri.is_null() && (*td).ri == r#where } {
-                return Ok(td.cast_const());
-            }
-        }
-        Ok(ptr::null())
-    })
+    ile_pg_entry!(ptr::null(), { exists_test_dim_of_impl(test_dims, r#where) })
 }
 fn test_dim_of_sp_impl(
     test_dims: *const PgList,
@@ -411,7 +415,7 @@ pub unsafe extern "C" fn sift_agg_exists_split(
         })
     }
 }
-fn split_else_impl(sx: &CSiftAggExistsSplit) -> Result<*const c_void, SiftError> {
+pub(crate) fn split_else_impl(sx: &CSiftAggExistsSplit) -> Result<*const c_void, SiftError> {
     let cx = sx.cx;
     let def = u64_ptr::<c_void>(native_ast::case_default(cx.cast()));
     if !def.is_null() {
@@ -427,9 +431,7 @@ fn split_else_impl(sx: &CSiftAggExistsSplit) -> Result<*const c_void, SiftError>
     )?
     .cast_const())
 }
-pub unsafe extern "C" fn sift_agg_exists_split_else(
-    sx: *const CSiftAggExistsSplit,
-) -> *const c_void {
+pub unsafe fn sift_agg_exists_split_else(sx: *const CSiftAggExistsSplit) -> *const c_void {
     ile_pg_entry!(ptr::null(), { split_else_impl(unsafe { &*(sx) }) })
 }
 pub unsafe extern "C" fn sift_agg_exists_split_values(
@@ -584,7 +586,7 @@ pub unsafe extern "C" fn sift_agg_exists_join(
         Ok(true)
     })
 }
-pub unsafe extern "C" fn sift_agg_exists_subplan(clause: *const c_void) -> *const c_void {
+pub unsafe fn sift_agg_exists_subplan(clause: *const c_void) -> *const c_void {
     ile_pg_entry!(ptr::null(), { exists_subplan_impl(clause) })
 }
 pub unsafe extern "C" fn sift_agg_exists_join_clause(

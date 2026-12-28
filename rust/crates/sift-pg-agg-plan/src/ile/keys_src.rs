@@ -59,7 +59,7 @@ pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
     leaf::close_relation(rel)?;
     Ok(found)
 }
-pub unsafe extern "C" fn sift_agg_rel_scannable(relid: u32) -> bool {
+pub unsafe fn sift_agg_rel_scannable(relid: u32) -> bool {
     ile_pg_entry!(false, { rel_scannable_impl(relid) })
 }
 fn rel_is_tbl(

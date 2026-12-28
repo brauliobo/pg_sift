@@ -166,7 +166,7 @@ fn deep_walk_rs<V: WalkVisitor>(mut node: u64, mut depth: u32, cx: &mut DeepWalk
             return false;
         }
         let (raw_tag, ast) = cx.node_ast(node);
-        if cx.skip_const_list && ast == 46 && pg::ast_const_list(node as *mut _) != 0 {
+        if ast == 46 && cx.skip_const_list && pg::ast_const_list(node as *mut _) != 0 {
             return false;
         }
         let should_visit = if cx.target == 0 || ast == NK_QUERY || ast == NK_RTE {
@@ -220,6 +220,20 @@ fn deep_walk_rs<V: WalkVisitor>(mut node: u64, mut depth: u32, cx: &mut DeepWalk
                 36 => cx.read_u64(node, l.fieldselect_arg),
                 42 => cx.read_u64(node, l.rinfo_clause),
                 50 => cx.read_u64(node, l.collate_arg),
+                5 | 26 | 27 | 28 | 63 => {
+                    let Some((lists, nodes)) =
+                        crate::plan::host::client::extra_expr_children(p_u64(node), ast)
+                    else {
+                        break;
+                    };
+                    if walk_list_rs(lists[0], next, cx)
+                        || walk_list_rs(lists[1], next, cx)
+                        || deep_walk_rs(nodes[0], next, cx)
+                    {
+                        return true;
+                    }
+                    nodes[1]
+                }
                 3 | 15 | 29 | 31 => {
                     let (first_off, tail_off, first_is_list) = match ast {
                         3 => (l.from_list, l.from_quals, true),

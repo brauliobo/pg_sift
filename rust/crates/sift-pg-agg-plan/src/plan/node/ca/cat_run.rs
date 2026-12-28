@@ -87,7 +87,6 @@ unsafe extern "C" {
         arg1: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_ca_generation(value0: *mut u64) -> SiftStatus;
     pub(super) fn sift_ca_catalogs(
         index0: *mut i32,
         index1: *mut i32,

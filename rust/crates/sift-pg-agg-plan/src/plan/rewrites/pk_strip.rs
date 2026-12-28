@@ -200,27 +200,14 @@ impl crate::plan::cte::tree_walk::WalkVisitor for CteReadVisitor<'_> {
     #[inline(always)]
     fn visit(&mut self, x: u64) -> Result<WalkCtrl, SiftError> {
         let p = crate::plan::join::pg::p_u64(x);
-        cte_read_visit(
-            p,
-            read::node_tag(p) as i32,
-            self.name,
-            self.scope,
-            self.read,
-            self.all,
-        )
+        let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p) as i32)[0];
+        cte_read_visit(p, ast, self.name, self.scope, self.read, self.all)
     }
 
     #[inline(always)]
     fn visit_tagged(&mut self, x: u64, ast: u8) -> Result<WalkCtrl, SiftError> {
         let p = crate::plan::join::pg::p_u64(x);
-        let layout = sift_pg_sys::pg_layout();
-        let t = match ast {
-            6 => layout.t_var,
-            1 => layout.t_query,
-            23 => layout.t_rangetblentry,
-            _ => read::node_tag(p) as i32,
-        };
-        cte_read_visit(p, t, self.name, self.scope, self.read, self.all)
+        cte_read_visit(p, ast, self.name, self.scope, self.read, self.all)
     }
 }
 
@@ -249,7 +236,7 @@ fn cte_read_query(
 
 fn cte_read_visit(
     n: *mut c_void,
-    t: i32,
+    ast: u8,
     name: *mut c_void,
     scope: &QueryLevel<'_>,
     read: &mut *mut c_void,
@@ -258,8 +245,7 @@ fn cte_read_visit(
     if *all {
         return Ok(WalkCtrl::Stop);
     }
-    let layout = sift_pg_sys::pg_layout();
-    if t == layout.t_var {
+    if ast == 6 {
         let varno = read::var_no(n) as u32;
         let vatt = read::var_attno(n) as i16;
         let lvl = read::var_levelsup(n);
@@ -272,6 +258,7 @@ fn cte_read_visit(
         }
         let rte = rts[(varno - 1) as usize];
         let rk = read::rte_kind(rte) as i32;
+        let layout = sift_pg_sys::pg_layout();
         if rk == layout.rte_join {
             *all |= vatt <= 0 || lvl > 0;
             if !*all {
@@ -300,11 +287,11 @@ fn cte_read_visit(
         }
         return Ok(WalkCtrl::Skip);
     }
-    if t == layout.t_query {
+    if ast == 1 {
         cte_read_query(n, name, Some(scope), read, all)?;
         return Ok(WalkCtrl::Skip);
     }
-    Ok(if t == layout.t_rangetblentry {
+    Ok(if ast == 23 {
         WalkCtrl::Skip
     } else {
         WalkCtrl::Recurse

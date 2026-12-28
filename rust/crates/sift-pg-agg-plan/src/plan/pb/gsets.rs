@@ -592,15 +592,51 @@ fn other_score_walk(
     if n.is_null() {
         return Ok(false);
     }
-    if node_tag(n) == TAG_FUNCEXPR {
-        let fi = query::tail::op_func_info(n);
-        if fi.function == score_fn || fi.function == max_score_fn {
-            return Ok(!group::is_score(n, relid as u64)?);
+    struct OtherScoreVisitor {
+        relid: u32,
+        score_fn: u64,
+        max_score_fn: u64,
+    }
+    impl crate::plan::cte::tree_walk::WalkVisitor for OtherScoreVisitor {
+        #[inline(always)]
+        fn visit(&mut self, node: u64) -> Result<crate::plan::cte::tree_walk::WalkCtrl, SiftError> {
+            let p = crate::plan::join::pg::p_u64::<c_void>(node);
+            let ast =
+                sift_pg_sys::pg_ap_tags(crate::plan::host::client::read::node_tag(p) as i32)[0];
+            self.visit_tagged(node, ast)
+        }
+
+        #[inline(always)]
+        fn visit_tagged(
+            &mut self,
+            node: u64,
+            ast: u8,
+        ) -> Result<crate::plan::cte::tree_walk::WalkCtrl, SiftError> {
+            if ast == 10 {
+                let p = crate::plan::join::pg::p_u64::<c_void>(node);
+                let fid = crate::plan::host::client::read::func_id(p);
+                if fid == self.score_fn || fid == self.max_score_fn {
+                    return Ok(if !group::is_score(p, u64::from(self.relid))? {
+                        crate::plan::cte::tree_walk::WalkCtrl::Stop
+                    } else {
+                        crate::plan::cte::tree_walk::WalkCtrl::Skip
+                    });
+                }
+            }
+            Ok(crate::plan::cte::tree_walk::WalkCtrl::Recurse)
         }
     }
-    pg_expr_walk(n, &mut |child| {
-        other_score_walk(child, relid, score_fn, max_score_fn)
-    })
+    crate::plan::cte::tree_walk::deep_walk_with(
+        crate::plan::join::pg::u64_p(n),
+        None,
+        0,
+        true,
+        OtherScoreVisitor {
+            relid,
+            score_fn,
+            max_score_fn,
+        },
+    )
 }
 pub fn reads_other_score_rs(
     root: *mut sift_abi::HostPlannerInfo,

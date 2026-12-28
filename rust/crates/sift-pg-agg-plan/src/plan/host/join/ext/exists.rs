@@ -10,9 +10,8 @@ pub fn reads_other_score(a: *mut c_void, b: u64) -> Result<u64, SiftError> {
     )?))
 }
 pub fn quals_in_order(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
-    Ok(u64_p(invoke::ptr_ptr_ptr(
-        sift_agg_quals_in_order as *mut c_void,
-        a,
+    Ok(u64_p(crate::plan::unnest::plan::quals_in_order_inner(
+        a.cast(),
         b,
     )?))
 }
@@ -58,12 +57,7 @@ pub fn exists_test_subplan(
     b: *mut c_void,
     value0: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    Ok(invoke::ptr_ptr_ptr_ptr(
-        sift_agg_exists_test_subplan as *mut c_void,
-        a,
-        b,
-        value0,
-    )?)
+    Ok(crate::ile::exists_split::exists_test_subplan_impl(a.cast(), b.cast(), value0)?.cast_mut())
 }
 pub fn exists_join(a: *mut c_void, b: *mut c_void, value0: *mut c_void) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_ptr_ptr(
@@ -78,18 +72,16 @@ pub fn exists_test_dim(
     b: *mut c_void,
     value0: *mut c_void,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_ptr(
-        sift_agg_exists_test_dim as *mut c_void,
-        a,
-        b,
+    Ok(u64::from(crate::ile::exists_split::run_test_dim(
+        a.cast(),
+        b.cast(),
         value0,
-    )?)
+        ptr::null(),
+        crate::ile::exists_split::SAGG_TEST_ROW_FILTER,
+    )?))
 }
 pub fn exists_subplan(a: u64) -> Result<*mut c_void, SiftError> {
-    Ok(invoke::ptr_ptr(
-        sift_agg_exists_subplan as *mut c_void,
-        a as usize as *mut c_void,
-    )?)
+    Ok(crate::ile::exists_plan::exists_subplan_impl(a as usize as *const c_void)?.cast_mut())
 }
 pub fn exists_exists_split(
     a: *mut c_void,
@@ -104,15 +96,13 @@ pub fn exists_exists_split(
     )?)
 }
 pub fn exists_test_dim_of(a: *mut c_void, b: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(invoke::ptr_ptr_ptr(
-        sift_agg_exists_test_dim_of as *mut c_void,
-        a,
-        b,
-    )?)
+    Ok(
+        crate::ile::exists_split::exists_test_dim_of_impl(a.cast(), b)?
+            .cast_mut()
+            .cast(),
+    )
 }
 pub fn exists_split_else(a: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(invoke::ptr_ptr(
-        sift_agg_exists_split_else as *mut c_void,
-        a,
-    )?)
+    // SAFETY: `a` is a live `CSiftAggExistsSplit` pointer from the planner.
+    Ok(crate::ile::exists_split::split_else_impl(unsafe { &*a.cast() })?.cast_mut())
 }

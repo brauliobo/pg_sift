@@ -17,7 +17,7 @@ use crate::plan::cte::leaf::{
     PG_SL_ANY, QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES,
     QTW_IGNORE_RT_SUBQUERIES, cstr_u64, deferred_fence_new, deferred_fence_ref, fd_get, fd_set,
     node_tags, p_bms_add, p_lappend, p_list_free, p_list_len, p_list_nth, p_list_nth_int,
-    p_list_nth_oid, p_list_vec, with_cstr,
+    p_list_nth_oid, p_list_slice, with_cstr,
 };
 use crate::plan::cte::tree::{
     PlanWalkAct, WalkCtrl, make_int_const, make_tle, make_var, stmt_walk, walk_expr, walk_query,
@@ -290,7 +290,7 @@ impl CteHoistHost for PgCteHost {
             expressions::implicit_ands(PgPtr::new(fd_ptr(jt, FD_FROM_QUALS).cast::<PgNode>()))?
                 .raw
                 .cast::<c_void>();
-        Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
+        Ok(p_list_slice(lp).iter().copied().map(pg_ptr).collect())
     }
     fn resolve_values_rtes(&mut self, body: PgPtr, ancestors: PgPtr) -> Result<PgPtr, SiftError> {
         Ok(PgPtr::new(resolve_values_rtes_rs(
@@ -374,7 +374,7 @@ impl CteHoistHost for PgCteHost {
             0u64,
         );
         let mut attno = 0i16;
-        for tle in p_list_vec(read::query_target_list(sub).cast()) {
+        for &tle in p_list_slice(read::query_target_list(sub).cast()) {
             if read::tle_resjunk(tle as usize as *mut c_void) != 0 {
                 continue;
             }
@@ -418,7 +418,7 @@ impl CteHoistHost for PgCteHost {
         added: &[PgPtr],
     ) -> Result<(), SiftError> {
         let mut out = 0u64;
-        for cte in p_list_vec(client::fd_ptr(owner.raw.cast(), FD_Q_CTES)) {
+        for &cte in p_list_slice(client::fd_ptr(owner.raw.cast(), FD_Q_CTES)) {
             if cte as usize as *mut c_void == target.raw.cast::<c_void>() {
                 for &a in added {
                     out = p_lappend(out, (a.raw) as usize as u64)?;

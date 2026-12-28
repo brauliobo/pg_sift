@@ -393,8 +393,12 @@ pub fn exec_rebind_vqual_res(
 /* ---- 5. Builtin proc syscache leaf (agg/ffi.h) ---- */
 
 fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
-    let ga = ca::Generation::default().run()?;
-    let epoch = ga.value0;
+    unsafe extern "C" {
+        fn sift_ca_generation(value0: *mut u64) -> sift_abi::SiftStatus;
+    }
+    let mut epoch = 0u64;
+    // SAFETY: `sift_ca_generation` only reads the current proc-memo generation counter.
+    let _ = unsafe { sift_ca_generation(&raw mut epoch) };
     let slot = match builtin_cache_lookup(fid, epoch) {
         Ok(hit) => return Ok(hit),
         Err(s) => s,

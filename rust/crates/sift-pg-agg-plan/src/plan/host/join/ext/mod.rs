@@ -360,10 +360,9 @@ pub fn query_sorts_raise(a: u64) -> Result<u64, SiftError> {
     ))?))
 }
 pub fn query_aggs_may_raise(a: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        agg_query_aggs_may_raise as *mut c_void,
-        a,
-    )?)
+    Ok(u64::from(
+        crate::ile::safety_pred::query_aggs_may_raise_impl(a)?,
+    ))
 }
 pub fn sort_raises(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::sort_raises_impl(
@@ -377,10 +376,9 @@ pub fn query_expr_may_raise(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftE
     ))
 }
 pub fn planned_query_has_outer_refs(a: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        agg_planned_query_has_outer_refs as *mut c_void,
-        a,
-    )?)
+    Ok(u64::from(
+        crate::ile::safety_pred::planned_query_has_outer_refs_impl(a.cast())?,
+    ))
 }
 pub fn coll_det(a: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::agg_coll_det(a)?))
@@ -411,10 +409,7 @@ pub fn spec_pack(a: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(invoke::ptr_ptr(sift_agg_spec_pack as *mut c_void, a)?)
 }
 pub fn session_dependent(a: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        sift_agg_session_dependent as *mut c_void,
-        a,
-    )?)
+    Ok(u64::from(crate::ile::util::packed_expr_matches(a, false)?))
 }
 pub fn has_numeric_paths(a: *mut c_void) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr(
@@ -548,28 +543,30 @@ pub fn rte_stored(a: *mut c_void) -> Result<u64, SiftError> {
     )))
 }
 pub fn rel_sorted_by(a: u64, b: u64, value0: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_u32_bool_ptr_int(
-        sift_agg_rel_sorted_by as *mut c_void,
-        a,
-        b,
-        value0,
+    Ok(u64::from(crate::ile::util::rel_sorted_by_impl(
+        a as u32,
+        b != 0,
+        value0.cast(),
         2,
-    )?)
+    )?))
 }
 pub fn rel_ordered(a: u64, b: u64) -> Result<u64, SiftError> {
-    Ok(invoke::bool_u32_bool(
-        sift_agg_rel_ordered as *mut c_void,
-        a,
-        b,
-    )?)
+    Ok(u64::from(crate::ile::util::rel_ordered_impl(
+        a as u32,
+        b != 0,
+    )?))
 }
 pub fn rel_unique_on(a: *mut c_void, b: u64, value0: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_u32_ptr(
-        sift_agg_rel_unique_on as *mut c_void,
-        a,
-        b,
-        value0,
-    )?)
+    let n = (b as u32 as i32).max(0) as usize;
+    let ks = if value0.is_null() || n == 0 {
+        &[]
+    } else {
+        // SAFETY: `value0` points to `n` live `CSiftAggKey` entries.
+        unsafe { core::slice::from_raw_parts(value0.cast(), n) }
+    };
+    Ok(u64::from(crate::ile::unique_key::rel_unique_on_impl(
+        a, ks,
+    )?))
 }
 pub fn index_owned(a: *mut c_void) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::rewrites::plan::index_owned_impl(
@@ -577,7 +574,9 @@ pub fn index_owned(a: *mut c_void) -> Result<u64, SiftError> {
     )?))
 }
 pub fn rel_scannable(a: u64) -> Result<u64, SiftError> {
-    Ok(invoke::bool_u32(sift_agg_rel_scannable as *mut c_void, a)?)
+    Ok(u64::from(crate::ile::keys_src::rel_scannable_impl(
+        a as u32,
+    )?))
 }
 pub fn rel_owned(a: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::util::rel_owned_impl(
@@ -586,11 +585,13 @@ pub fn rel_owned(a: u64) -> Result<u64, SiftError> {
     )?))
 }
 pub fn cte_root(a: *mut c_void, b: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(invoke::ptr_ptr_ptr(sift_agg_cte_root as *mut c_void, a, b)?)
+    crate::plan::pb::cost_share::export_cte_root(a, b)
 }
 pub fn attribute_nulls(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     return Ok([
-        invoke::bool_u32_int(sift_agg_att_not_null as *mut c_void, a, b)?,
+        u64::from(crate::ile::unique_key::att_not_null_impl(
+            a as u32, b as i32,
+        )?),
         u64::from(crate::plan::host::inlines::sift_att_notnull_validated(
             a, b as i64,
         )?),
@@ -599,20 +600,13 @@ pub fn attribute_nulls(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     ]);
 }
 pub fn dim_cost(a: *mut c_void, b: *mut c_void, value0: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::f64_ptr_ptr_ptr(
-        sift_agg_dim_cost as *mut c_void,
-        a,
-        b,
-        value0,
-    )?)
+    Ok(crate::plan::pb::read_plan::export_dim_cost(a, b, value0.cast())?.to_bits())
 }
 pub fn key_skew(a: *mut c_void, b: *mut c_void, value0: u64) -> Result<u64, SiftError> {
-    Ok(invoke::f64_ptr_ptr_i16(
-        sift_agg_key_skew as *mut c_void,
-        a,
-        b,
-        value0,
-    )?)
+    Ok(
+        crate::plan::pb::price::key_skew_or_excess(a.cast(), b.cast(), value0 as i16, None)?
+            .to_bits(),
+    )
 }
 pub fn lookup_keys_guess(
     a: *mut c_void,
@@ -620,13 +614,13 @@ pub fn lookup_keys_guess(
     value0: u64,
     value1: *mut c_void,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::f64_ptr_ptr_i16_ptr(
-        sift_agg_lookup_keys_guess as *mut c_void,
+    Ok(crate::plan::pb::cost_share::export_lookup_keys_guess(
         a,
-        b,
-        value0,
-        value1,
-    )?)
+        b.cast(),
+        value1.cast(),
+        value0 as i16,
+    )?
+    .to_bits())
 }
 pub fn lookups_guess(
     a: *mut c_void,
@@ -636,23 +630,18 @@ pub fn lookups_guess(
     value2: u64,
     value3: u64,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::f64_ptr_ptr_ptr_ptr_int_f64(
-        sift_agg_lookups_guess as *mut c_void,
+    Ok(crate::plan::pb::cost_share::export_lookups_guess(
         a,
-        b,
+        b.cast(),
         value0,
         value1,
-        value2,
-        value3,
-    )?)
+        value2 as i32,
+        f64::from_bits(value3),
+    )?
+    .to_bits())
 }
 pub fn read_cost(a: *mut c_void, b: *mut c_void, value0: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::f64_ptr_ptr_ptr(
-        sift_agg_read_cost as *mut c_void,
-        a,
-        b,
-        value0,
-    )?)
+    Ok(crate::plan::pb::read_plan::export_read_cost(a, b, value0.cast())?.to_bits())
 }
 pub fn dim_path(
     a: *mut c_void,
@@ -738,7 +727,7 @@ pub fn is_lateral_arm_case(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftEr
     )?)
 }
 pub fn group_exprs_of(a: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(invoke::ptr_ptr(sift_agg_group_exprs_of as *mut c_void, a)?)
+    crate::plan::pb::core::group_exprs_of_rs(a.cast())
 }
 pub fn json_cast_order_ok(a: *mut c_void) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr(
@@ -792,11 +781,7 @@ pub fn plan_query_ok(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
     )?))
 }
 pub fn aggs_row_cost(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::f64_ptr_ptr(
-        sift_agg_aggs_row_cost as *mut c_void,
-        a,
-        b,
-    )?)
+    Ok(crate::plan::pb::cost_scan::aggs_row_cost_rs(a.cast(), b)?.to_bits())
 }
 pub fn plan_scan_quals(
     a: *mut c_void,

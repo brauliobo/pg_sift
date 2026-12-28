@@ -164,7 +164,7 @@ pub(crate) fn index_col_impl(ii: *const c_void, a: i16) -> i32 {
 pub unsafe extern "C" fn agg_index_col(ii: *const sift_abi::HostIndexOptInfo, a: i16) -> c_int {
     index_col_impl(ii.cast(), a)
 }
-fn outer_refs_impl(
+pub(crate) fn outer_refs_impl(
     root: *mut sift_abi::HostPlannerInfo,
     depth: c_int,
     node: *const c_void,
@@ -183,16 +183,17 @@ fn outer_refs_impl(
 pub fn outer_refs_node_impl(n: *const c_void, d: c_int) -> Result<bool, SiftError> {
     outer_refs_impl(ptr::null_mut(), d, n, false)
 }
-pub unsafe extern "C" fn agg_query_has_outer_refs(q: *const c_void) -> bool {
+pub unsafe fn agg_query_has_outer_refs(q: *const c_void) -> bool {
     ile_pg_entry!(false, { outer_refs_impl(ptr::null_mut(), 0, q, true) })
 }
-pub unsafe extern "C" fn agg_planned_query_has_outer_refs(
+pub(crate) fn planned_query_has_outer_refs_impl(
     root: *mut sift_abi::HostPlannerInfo,
-) -> bool {
-    ile_pg_entry!(false, {
-        let parse = u64_ptr::<c_void>(fields::planner((root).cast())[1]);
-        outer_refs_impl(root, 0, parse, true)
-    })
+) -> Result<bool, SiftError> {
+    let parse = u64_ptr::<c_void>(fields::planner(root.cast())[1]);
+    outer_refs_impl(root, 0, parse, true)
+}
+pub unsafe fn agg_planned_query_has_outer_refs(root: *mut sift_abi::HostPlannerInfo) -> bool {
+    ile_pg_entry!(false, { planned_query_has_outer_refs_impl(root) })
 }
 pub fn query_one_row_impl(q: *const c_void) -> Result<bool, SiftError> {
     let fl = native_ast::query_flags(q.cast());
@@ -326,19 +327,30 @@ const fn opfunc_trivially_safe(fid: u32) -> bool {
     )
 }
 fn node_trivially_safe(mut n: *const c_void) -> bool {
-    use crate::plan::host::client::{node_tags, ptr_list_slice, read};
+    use crate::plan::host::client::{fd_get, ptr_list_slice, read};
+    use crate::plan::host::fields::FD_RESTRICTINFO_ORCLAUSE;
+    let l = sift_pg_sys::pg_layout();
     loop {
         if n.is_null() {
             return true;
         }
         let u = n.cast_mut();
-        match node_tags(n, false).1 {
+        // SAFETY: `n` is a live PostgreSQL `Node` whose first field is `NodeTag`.
+        let ast = sift_pg_sys::pg_ap_tags(unsafe { sift_pg_sys::pg_node_tag(n.cast()) })[0];
+        match ast {
             6 | 7 => return true,
             8 => return read::param_kind(u) as u32 == PARAM_EXTERN,
             16 => {
                 // SAFETY: `n` is a live `RelabelType`.
                 n = unsafe { sift_pg_sys::pg_relabel_arg(n.cast()).cast::<c_void>() };
             }
+            11 => {
+                if read::null_row(u) != 0 {
+                    return false;
+                }
+                n = read::null_arg(u);
+            }
+            13 => n = read::boolean_arg(u),
             19 => n = read::tle_expr(u).cast::<c_void>(),
             12 => n = read::bool_args(u).cast::<c_void>(),
             9 => {
@@ -374,11 +386,11 @@ fn node_trivially_safe(mut n: *const c_void) -> bool {
                 return true;
             }
             42 => {
-                let w = fields::restriction(u.cast());
-                if w[1] != 0 {
+                if fd_get(u, FD_RESTRICTINFO_ORCLAUSE) != 0 {
                     return false;
                 }
-                n = u64_ptr(w[2]);
+                // SAFETY: `n` is a live `RestrictInfo` and `l.rinfo_clause` is its `clause` offset.
+                n = unsafe { *n.cast::<u8>().add(l.rinfo_clause).cast::<*const c_void>() };
             }
             _ => return false,
         }
@@ -717,12 +729,13 @@ fn aggs_rwalk(n: *mut c_void, q: *mut c_void) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
+pub(crate) fn query_aggs_may_raise_impl(q: *mut c_void) -> Result<bool, SiftError> {
+    let tl = pg_fields::targets(q.cast());
+    let hq = u64_ptr::<c_void>(fields::query(q.cast())[5]);
+    Ok(aggs_rwalk(tl, q)? || aggs_rwalk(hq, q)?)
+}
 pub unsafe extern "C" fn agg_query_aggs_may_raise(q: *mut c_void) -> bool {
-    ile_pg_entry!(true, {
-        let tl = pg_fields::targets(q.cast());
-        let hq = u64_ptr::<c_void>(fields::query((q).cast())[5]);
-        Ok(aggs_rwalk(tl, q)? || aggs_rwalk(hq, q)?)
-    })
+    ile_pg_entry!(true, { query_aggs_may_raise_impl(q) })
 }
 pub fn node_may_raise_impl(n: *mut c_void) -> Result<bool, SiftError> {
     run_raises(RunRaisesArgs {

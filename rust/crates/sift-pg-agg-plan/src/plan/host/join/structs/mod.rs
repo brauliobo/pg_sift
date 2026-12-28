@@ -92,6 +92,7 @@ pub fn constant(a: *mut c_void) -> Result<[u64; 4], SiftError> {
         0,
     ])
 }
+#[inline]
 pub fn operator(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     let on = read::op_no(a);
     let ic = read::op_inputcollid(a);
@@ -209,6 +210,7 @@ pub fn operator_info(a: u64, b: *mut c_void) -> Result<[u64; 4], SiftError> {
     };
     Ok([oc, cm, st, in_opf])
 }
+#[inline]
 pub fn target(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     use crate::plan::join::pg::u64_p;
     Ok([
@@ -228,6 +230,7 @@ pub fn sort_group(a: *mut c_void, b: u64) -> Result<[*mut c_void; 4], SiftError>
     let rf = fd_get(p, FD_SORTGROUPCLAUSE_TLESORTGROUPREF) as usize as *mut c_void;
     Ok([ex, tle, so, rf])
 }
+#[inline]
 pub fn query_flags(a: u64) -> Result<[u64; 4], SiftError> {
     use crate::plan::join::pg::u64_p;
     let p = u2p(a);
@@ -307,6 +310,7 @@ pub fn cte(a: *mut c_void, b: *mut c_void) -> Result<[u64; 4], SiftError> {
     };
     Ok([cq, u64::from(eq), 0, 0])
 }
+#[inline]
 pub fn restriction(a: *mut c_void, b: u64) -> Result<[u64; 4], SiftError> {
     let p = a;
     let cl = fd_get(p, FD_RESTRICTINFO_CLAUSE);
@@ -353,6 +357,7 @@ pub fn restriction_relids(a: *mut c_void, b: u64) -> Result<[u64; 4], SiftError>
     );
     Ok([or, lr, rr, o3])
 }
+#[inline]
 pub fn equivalence(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     let p = a;
     let hc = fd_get(p, FD_EQUIVALENCECLASS_EC_HAS_CONST);
@@ -369,17 +374,24 @@ pub fn equivalence(a: *mut c_void) -> Result<[u64; 4], SiftError> {
         src,
     ])
 }
+#[inline]
 pub fn member(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     let p = a;
     let ex = fd_get(p, FD_EQUIVALENCEMEMBER_EM_EXPR);
     let ic = fd_get(p, FD_EQUIVALENCEMEMBER_EM_IS_CHILD);
     Ok([ex, ic, 0, 0])
 }
+#[inline]
 pub fn planner(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    use crate::plan::join::pg::u64_p;
     let p = a;
-    let pr = fd_get(p, FD_PLANNERINFO_PARSE);
-    let par = fd_get(p, FD_PLANNERINFO_PARENT_ROOT);
-    let sz = fd_get(p, FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE);
+    let pr = u64_p(read::planner_parse(p));
+    let par = u64_p(read::planner_parent(p));
+    let sz = if p.is_null() {
+        0
+    } else {
+        unsafe { sift_pg_sys::pg_planner_rel_count(p.cast()) as u64 }
+    };
     let hl = fd_get(p, FD_PLANNERINFO_HASLATERALRTES);
     let hpc = fd_get(p, FD_PLANNERINFO_HASPSEUDOCONSTANTQUALS);
     let qsl = fd_get(p, FD_PLANNERINFO_QUAL_SECURITY_LEVEL);

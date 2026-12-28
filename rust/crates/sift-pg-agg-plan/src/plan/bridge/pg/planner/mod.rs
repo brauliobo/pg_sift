@@ -97,7 +97,6 @@ request!(CtePlanLateralShareAlternative { arg0: *mut c_void, arg1: *mut c_void, 
 request!(CtePlanPlainIn { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void, arg6: *mut c_void, value0: u64, value1: u64 } |a, err| sift_pg_plan_cte_plan_plain_in(a.arg0, a.arg1, a.arg2, a.arg3, a.arg4, a.arg6, &raw mut a.value0, a.value1, err));
 request!(CtePlanQuery { arg0: *mut c_void, arg1: *mut c_void, value0: u64 } |a, err| sift_pg_plan_cte_plan_root(a.arg0, a.arg1, &raw mut a.value0, err));
 request!(CtePlanUnionBucketsAlternative { arg0: *mut c_void, arg1: *mut c_void, arg3: *mut c_void, value0: u64 } |a, err| sift_pg_plan_cte_plan_union_buckets_alternative(a.arg0, a.arg1, a.arg3, &raw mut a.value0, err));
-request!(CtePrepareCteVariant { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg5: *mut c_void, value0: u64, value1: u64 } |a, err| sift_pg_plan_cte_prepare_cte_variant(a.arg0, a.arg1, a.arg2, a.arg3, &raw mut a.arg5, &raw mut a.value0, a.value1, err));
 request!(CteRestoreJoinOrigins { arg0: *mut c_void, arg1: *mut c_void } |a, err| sift_pg_plan_cte_restore_join_origins(a.arg0, a.arg1, err));
 request!(
     CteScanMemoTable { value0: u64 } | a,

@@ -769,7 +769,21 @@ pg_call!(path_literal, sift_ap_path_literal, (item:Ptr, vars:Ptr, lit:Ptr), u64)
 pg_call!(base_rel, sift_ap_base_rel, (root:Ptr, relid:i64), Ptr);
 pg_call!(join_rel, sift_ap_join_rel, (root:Ptr, relids:Ptr), Ptr);
 pg_call!(upper_rel, sift_ap_upper_rel, (root:Ptr, kind:u64, relids:Ptr), Ptr);
-pg_call!(planner_rte, sift_ap_planner_rte, (root:Ptr, index:u64), Ptr);
+#[inline]
+pub(crate) fn planner_rte(root: *mut c_void, index: u64) -> Result<*mut c_void, SiftError> {
+    use crate::plan::host::client::{fd_ptr, list_node, read};
+    use crate::plan::host::fields::FD_PLANNERINFO_SIMPLE_RTE_ARRAY;
+    if root.is_null() {
+        return Ok(core::ptr::null_mut());
+    }
+    let rtes = fd_ptr(root, FD_PLANNERINFO_SIMPLE_RTE_ARRAY).cast::<*mut c_void>();
+    if !rtes.is_null() {
+        // SAFETY: `index` is a valid 1-based range-table index in `root->simple_rte_array`.
+        return Ok(unsafe { *rtes.add(index as usize) });
+    }
+    let rtable = read::query_rtable(read::planner_parse(root));
+    Ok(list_node(rtable, (index as i64) - 1).cast())
+}
 pg_call!(placeholder_eval, sift_ap_placeholder_eval, (root:Ptr, var:Ptr), Ptr);
 pg_call!(pathkeys_contained, sift_ap_pathkeys_contained, (keys:Ptr, other:Ptr), u64);
 pg_call!(sort_pathkeys, sift_ap_sort_pathkeys, (root:Ptr, clauses:Ptr, targets:Ptr), Ptr);

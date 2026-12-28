@@ -15,7 +15,7 @@ use crate::plan::cte::leaf::{
     FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_SCAN_RELID, FD_SL_SUBSELECT, FD_SL_TESTEXPR,
     FD_SW_REWRITE, NK_QUERY, NK_SUBLINK, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_TABLEFUNC,
     cstr_u64, fd_get, folded_cache_new, node_tags, p_lappend, p_list_free, p_list_len, p_list_nth,
-    p_list_vec, with_cstr,
+    p_list_slice, with_cstr,
 };
 use crate::plan::cte::tree::{PlanWalkAct, body_may_raise, stmt_walk};
 use crate::plan::host::client;
@@ -92,7 +92,11 @@ pub fn tuplestore_cost_rs(stmt: *mut c_void, shared_names: *mut c_void) -> Resul
     if nsub == 0 || shared_names.is_null() {
         return Ok(0.0);
     }
-    let names: Vec<String> = p_list_vec(shared_names).into_iter().map(cstr_u64).collect();
+    let names: Vec<String> = p_list_slice(shared_names)
+        .iter()
+        .copied()
+        .map(cstr_u64)
+        .collect();
     let rtable = fd_ptr(stmt, FD_PSTMT_RTABLE);
     let rlen = p_list_len(rtable);
     let mut readers = vec![0i32; nsub];
@@ -155,7 +159,7 @@ impl CteScanHost for PgCteHost {
             (q.raw) as usize as u64,
         )?;
         client::fd_set(memo.raw.cast(), FD_MEMO_WITHQ, wq);
-        for cte in p_list_vec(client::fd_ptr(q.raw.cast(), FD_Q_CTES)) {
+        for &cte in p_list_slice(client::fd_ptr(q.raw.cast(), FD_Q_CTES)) {
             let nm = fd_get(cte as usize as *mut c_void, FD_CTE_NAME);
             cte::plan(&[
                 6,
@@ -244,7 +248,7 @@ impl CteScanHost for PgCteHost {
         Ok(())
     }
     fn add_body_copies(&mut self, body_read: PgPtr, src_read: PgPtr) -> Result<(), SiftError> {
-        for entry in p_list_vec(client::fd_ptr(src_read.raw.cast(), FD_CR_BODY_COPIES)) {
+        for &entry in p_list_slice(client::fd_ptr(src_read.raw.cast(), FD_CR_BODY_COPIES)) {
             let tg = fd_get(entry as usize as *mut c_void, FD_CC_READ);
             let cp = fd_get(entry as usize as *mut c_void, FD_CC_COPIES);
             cte::plan(&[7, (body_read.raw) as usize as u64, tg, cp, 0, 0, 0, 0])?;
@@ -258,7 +262,7 @@ impl CteScanHost for PgCteHost {
             .raw
             .cast::<c_void>();
         let mut out = Vec::new();
-        for q in p_list_vec(lp) {
+        for &q in p_list_slice(lp) {
             if node_tags(q as usize as *mut c_void).1 == NK_SUBLINK
                 && run_sublink_hoistable(self, pg_ptr(q), false, owner, cte)?
             {
@@ -343,7 +347,7 @@ impl CteScanHost for PgCteHost {
             0
         };
         let lp = checks::sublinks(node.raw.cast(), mode)?;
-        Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
+        Ok(p_list_slice(lp).iter().copied().map(pg_ptr).collect())
     }
     fn sublink_parts(&self, sl: PgPtr) -> (PgPtr, PgPtr) {
         if sl.is_null() {

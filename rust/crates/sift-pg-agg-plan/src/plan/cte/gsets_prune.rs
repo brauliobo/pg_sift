@@ -18,7 +18,7 @@ use crate::plan::cte::leaf::{
     NK_SAOP, NK_SUBLINK, NK_VAR, PG_BOOL_AND, PG_BOOL_OR, PG_BTEST_IS_FALSE, PG_BTEST_IS_TRUE,
     PG_CMD_SELECT, PG_GSET_EMPTY, PG_GSET_SETS, PG_GSET_SIMPLE, PG_NTEST_IS_NOT_NULL, PG_RTE_GROUP,
     PG_SL_ANY, fd_get, fd_set, node_tags, p_bms_member, p_lappend, p_list_len, p_list_nth,
-    p_list_vec, pg_is_18_plus,
+    p_list_slice, pg_is_18_plus,
 };
 use crate::plan::cte::tree::{WalkCtrl, postagg_raises, walk_children};
 use crate::plan::host::client;
@@ -34,7 +34,7 @@ use sift_plan_ir::gsets_driver::{GsetHost, GsetHostExpr};
 use sift_plan_ir::gsets_prune::{GsetBoolOp, GsetTargetIr};
 use sift_plan_ir::pg_ast::{PG_NODE_LIST, PG_NODE_VAR, PgPtr};
 fn window_clauses_volatile(q: *mut c_void) -> Result<bool, SiftError> {
-    for wc in p_list_vec(fd_ptr(q, FD_Q_WCLAUSE)) {
+    for &wc in p_list_slice(fd_ptr(q, FD_Q_WCLAUSE)) {
         if pg_contain_volatile(PgPtr::new(
             fd_ptr(wc as usize as *mut c_void, FD_WC_START).cast::<PgNode>(),
         ))? || pg_contain_volatile(PgPtr::new(
@@ -46,8 +46,9 @@ fn window_clauses_volatile(q: *mut c_void) -> Result<bool, SiftError> {
     Ok(false)
 }
 fn rtable_has_lateral(q: *mut c_void) -> bool {
-    p_list_vec(read::query_rtable(q).cast())
-        .into_iter()
+    p_list_slice(read::query_rtable(q).cast())
+        .iter()
+        .copied()
         .any(|rte| fd_get(rte as usize as *mut c_void, FD_RTE_LATERAL) != 0)
 }
 pub fn window_isolates_key_rs(
@@ -55,18 +56,18 @@ pub fn window_isolates_key_rs(
     tref: u32,
     key_ungrouped: *mut PgNode,
 ) -> Result<bool, SiftError> {
-    let wcs = p_list_vec(fd_ptr(q, FD_Q_WCLAUSE));
+    let wcs = p_list_slice(fd_ptr(q, FD_Q_WCLAUSE));
     if wcs.is_empty() {
         return Ok(false);
     }
     let tlist = read::query_target_list(q).cast::<PgNode>();
-    for wc in wcs {
-        let parts = p_list_vec(fd_ptr(wc as usize as *mut c_void, FD_WC_PART));
+    for &wc in wcs {
+        let parts = p_list_slice(fd_ptr(wc as usize as *mut c_void, FD_WC_PART));
         if parts.is_empty() {
             return Ok(false);
         }
         let mut matched = false;
-        for sgc in parts {
+        for &sgc in parts {
             if fd_get(sgc as usize as *mut c_void, FD_SGC_REF) as u32 == tref {
                 matched = true;
                 break;
@@ -355,7 +356,7 @@ impl GsetHost for PgCteHost {
             let ku = checks::ungroup_expr(p, expr)?;
             let tl = read::query_target_list(p).cast::<PgNode>();
             let mut mref = 0u32;
-            for sgc in p_list_vec(fd_ptr(p, FD_Q_GCLAUSE)) {
+            for &sgc in p_list_slice(fd_ptr(p, FD_Q_GCLAUSE)) {
                 let r = fd_get(sgc as usize as *mut c_void, FD_SGC_REF) as u32;
                 if (sgref != 0 && r == sgref)
                     || pg_equal(
@@ -408,8 +409,8 @@ impl GsetHost for PgCteHost {
         client::fd_set(q.raw.cast(), FD_Q_GSETS, 0);
         client::fd_set(q.raw.cast(), FD_Q_GDISTINCT, 0);
         if pg_is_18_plus() && client::fd_get(q.raw.cast(), FD_Q_HAS_GROUP_RTE) != 0 {
-            for (idx, rte) in p_list_vec(read::query_rtable(q.raw).cast())
-                .into_iter()
+            for (idx, &rte) in p_list_slice(read::query_rtable(q.raw).cast())
+                .iter()
                 .enumerate()
             {
                 if read::rte_kind(rte as usize as *mut c_void) == PG_RTE_GROUP {

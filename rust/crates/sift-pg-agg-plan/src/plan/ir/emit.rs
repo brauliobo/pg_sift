@@ -106,15 +106,17 @@ pub fn cte_prepare_variant(
     mark_dims: bool,
     w: *mut CCteWalk,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let mut a = planner::CtePrepareCteVariant::default();
-    a.arg0 = parse;
-    a.arg1 = caller;
-    a.arg2 = name.as_ptr().cast_mut().cast();
-    a.arg3 = w.cast();
-    a.value0 = u64::from(has_cte);
-    a.value1 = u64::from(mark_dims);
-    a.execute()?;
-    Ok((a.value0 as usize as *mut c_void, a.arg5))
+    let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
+    let q = crate::plan::pb::cte::cte_prepare_variant_rs(
+        parse,
+        caller.cast(),
+        name.as_ptr().cast_mut().cast(),
+        has_cte,
+        mark_dims,
+        w.cast(),
+        &raw mut cx,
+    )?;
+    Ok((q, cx.cast()))
 }
 #[derive(Debug)]
 pub struct CtePlanDimAltArgs {

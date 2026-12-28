@@ -309,7 +309,7 @@ pub(super) fn stat_int_span(
         stats.default_estimate != 0,
     ))
 }
-pub(super) fn export_lookups_guess(
+pub(crate) fn export_lookups_guess(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
     at: *mut c_void,
@@ -326,7 +326,7 @@ pub(super) fn export_lookups_guess(
         ir,
     )?)
 }
-pub(super) fn export_cte_root(r: *mut c_void, t: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn export_cte_root(r: *mut c_void, t: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(cte_root_rs(r.cast(), t.cast()).cast())
 }
 pub(super) fn export_card_leaf(
@@ -352,7 +352,7 @@ pub(super) fn export_group_spill_cost(
 ) -> Result<f64, SiftError> {
     Ok(group_spill_cost_rs(s, g, r, nb)?)
 }
-pub(super) fn export_lookup_keys_guess(
+pub(crate) fn export_lookup_keys_guess(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
     lk: *mut sift_abi::HostRelOptInfo,

@@ -32,7 +32,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             1 => out[0] = classify_expr_kind(u64_ptr(a))?,
             2 => out[0] = u64_p(client::node_tags(u64_ptr(a), true).4),
             3 => out[0] = native_ast::equal(a as *const _, b as *const _)?,
-            4 => out[0] = native_ast::expr_type(a as *const _)?,
+            4 => out[0] = u64::from(crate::ile::pg::expr_type(u64_ptr(a))?),
             5 => out[0] = native_ast::base_type((a) as u32)?,
             6 => out[0] = leaf::deterministic(a)?,
             10 => out[0] = pg_fields::length(a as *const _),

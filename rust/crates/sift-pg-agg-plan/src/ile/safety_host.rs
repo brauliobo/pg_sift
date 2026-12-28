@@ -65,16 +65,14 @@ pub struct IleSafetyHost;
 /// Stack-allocated `TreeHost` wrapper for `query_has_rls` that memoizes verified
 /// non-RLS `(relid, owner)` pairs across RTEs, subqueries, and CTEs in a single walk.
 pub(super) struct RlsSafetyHost {
-    safe: core::cell::Cell<[(u32, u32); 16]>,
-    len: core::cell::Cell<usize>,
+    safe: core::cell::RefCell<([(u32, u32); 16], usize)>,
 }
 
 impl RlsSafetyHost {
     #[inline]
     pub(super) fn new() -> Self {
         Self {
-            safe: core::cell::Cell::new([(0, 0); 16]),
-            len: core::cell::Cell::new(0),
+            safe: core::cell::RefCell::new(([(0, 0); 16], 0)),
         }
     }
 }
@@ -226,35 +224,26 @@ impl TreeHost for RlsSafetyHost {
         mut found: impl FnMut(RteSecurity) -> Result<bool, SiftError>,
     ) -> Result<bool, SiftError> {
         let rts = host::client::ptr_list_slice(pg_fields::rtable(query as *const _).cast_const());
-        let mut cache = self.safe.get();
-        let mut len = self.len.get();
-        let res = (|| -> Result<bool, SiftError> {
-            for &rte in rts {
-                let rp = rte as usize as *const c_void;
-                let sub = if host::client::read::rte_kind(rp) == u64::from(RTE_SUBQUERY) {
-                    host::client::read::rte_subquery(rp).cast::<c_void>()
-                } else {
-                    ptr::null_mut::<c_void>()
-                };
-                let secured = super::safety::rte_has_rls_cached(
-                    u64_ptr(query),
-                    u64_ptr(rte),
-                    true,
-                    &mut cache,
-                    &mut len,
-                )?;
-                if found(RteSecurity {
-                    secured,
-                    subquery: u64_p(sub),
-                })? {
-                    return Ok(true);
-                }
+        for &rte in rts {
+            let rp = rte as usize as *const c_void;
+            let sub = if host::client::read::rte_kind(rp) == u64::from(RTE_SUBQUERY) {
+                host::client::read::rte_subquery(rp).cast::<c_void>()
+            } else {
+                ptr::null_mut::<c_void>()
+            };
+            let secured = {
+                let mut guard = self.safe.borrow_mut();
+                let (cache, len) = &mut *guard;
+                super::safety::rte_has_rls_cached(u64_ptr(query), u64_ptr(rte), true, cache, len)?
+            };
+            if found(RteSecurity {
+                secured,
+                subquery: u64_p(sub),
+            })? {
+                return Ok(true);
             }
-            Ok(false)
-        })();
-        self.safe.set(cache);
-        self.len.set(len);
-        res
+        }
+        Ok(false)
     }
     #[inline]
     fn cte_queries(&self, query: u64) -> Result<Vec<u64>, SiftError> {
@@ -570,9 +559,9 @@ impl RaiseHost for IleSafetyHost {
         winfunc_raises_impl(u64_ptr(window_func))
     }
     fn case_parts(&self, node: u64) -> Result<CaseParts, SiftError> {
-        let wl = list_to_u64s(u64_ptr(native_ast::case_arms(node as *const _)))?;
+        let wl = host::client::ptr_list_slice(native_ast::case_arms(node as *const _) as *const _);
         let mut whens = Vec::with_capacity(wl.len());
-        for w in wl {
+        for &w in wl {
             whens.push((
                 native_ast::when_expr(w as *const _),
                 native_ast::when_result(w as *const _),
