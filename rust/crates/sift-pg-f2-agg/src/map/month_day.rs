@@ -40,7 +40,6 @@ impl Default for CMapRangeMonthDaySplit {
         }
     }
 }
-unsafe extern "C" {}
 #[inline]
 pub(crate) const fn pred_is_bound(op: u32) -> bool {
     matches!(

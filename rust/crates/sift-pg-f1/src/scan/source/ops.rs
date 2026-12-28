@@ -19,7 +19,7 @@ pub unsafe fn sift_rs_col_open_table(
 ) -> SiftStatus {
     unsafe { open_table_pg_try(rel, schema, dir, layouts, vis, heap_sbs, mcxt, out, err) }
 }
-pub unsafe extern "C" fn sift_rs_col_open(
+pub unsafe fn sift_rs_col_open(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     snapshot: *mut sift_abi::HostSnap,
@@ -146,7 +146,7 @@ pub unsafe fn sift_rs_col_rescan(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_col_ncols(src: *const sift_abi::HostColSource) -> c_int {
+pub unsafe fn sift_col_ncols(src: *const sift_abi::HostColSource) -> c_int {
     unsafe { (*src_field::<*const SiftColSchema>(src.cast(), CS_OFF_SCHEMA)).ncols }
 }
 pub unsafe extern "C" fn sift_col_def(
@@ -170,9 +170,7 @@ pub unsafe extern "C" fn sift_col_source_meta(
         dir.add(DIR_OFF_META) as *const c_void
     }
 }
-pub unsafe extern "C" fn sift_col_counters(
-    src: *const sift_abi::HostColSource,
-) -> *const SiftColCountersC {
+pub unsafe fn sift_col_counters(src: *const sift_abi::HostColSource) -> *const SiftColCountersC {
     unsafe {
         let cnt = &raw mut (*src.cast_mut().cast::<crate::abi::src::SiftColSourceC>()).cnt;
         (*cnt).simd = cpu_active();
@@ -221,7 +219,7 @@ pub unsafe fn sift_col_set_bound(
         *src_field_mut::<c_int>(src, CS_OFF_BOUND_COL) = col;
     }
 }
-pub unsafe extern "C" fn sift_rs_col_begin_zones(
+pub unsafe fn sift_rs_col_begin_zones(
     src: *mut sift_abi::HostColSource,
     preds: *const SiftColPredC,
     npreds: c_int,

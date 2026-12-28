@@ -282,22 +282,7 @@ pub fn sift_r3_wide_read_bytes(
 ) -> Result<(), sift_host::SiftError> {
     wide_read_bytes_impl(rel, part, off, len, dst)
 }
-pub unsafe fn sift_r3_wide_read_ranges(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    ranges: *const CByteRange,
-    n: c_int,
-    dst_base: *mut c_char,
-    mode: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            wide_read_ranges_impl(rel, part, ranges, n, dst_base, mode)
-        })
-    }
-}
-pub unsafe extern "C" fn sift_r3_wide_prefetch_pages(
+pub unsafe fn sift_r3_wide_prefetch_pages(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     spans: *const [u32; 2],

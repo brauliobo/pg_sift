@@ -556,12 +556,7 @@ struct ChunkRunCtx {
     rl: *mut u64,
     err: Option<SiftError>,
 }
-unsafe extern "C" fn vc_chunk_run_cb(
-    ctx: *mut c_void,
-    gens: *const u64,
-    k: c_int,
-    out: u64,
-) -> bool {
+unsafe fn vc_chunk_run_cb(ctx: *mut c_void, gens: *const u64, k: c_int, out: u64) -> bool {
     let c = unsafe { &mut *ctx.cast::<ChunkRunCtx>() };
     let rl = unsafe { &mut *c.rl };
     if *rl == 0 || sift_maint_step_spent(sift_f2_step_budget()) {

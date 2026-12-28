@@ -188,18 +188,9 @@ unsafe fn sift_part_read_granule(
         crate::f2::preagg::common::sift_part_read_granule(rel.cast(), part.cast(), g, gd.cast())
     }
 }
-#[inline]
-unsafe fn sift_granule_chunk_len(v: *const CGranuleView, leaf: c_int) -> c_int {
-    unsafe { crate::f2::preagg::common::sift_granule_chunk_len(v, leaf) }
-}
-#[inline]
-unsafe fn sift_granule_ints(v: *const CGranuleView, leaf: c_int, out: *mut i64, isnull: *mut bool) {
-    unsafe { crate::f2::preagg::common::sift_granule_ints(v, leaf, out, isnull) }
-}
-#[inline]
-unsafe fn sift_granule_f8(v: *const CGranuleView, leaf: c_int, out: *mut f64, isnull: *mut bool) {
-    unsafe { crate::f2::preagg::common::sift_granule_f8(v, leaf, out, isnull) }
-}
+use crate::f2::preagg::common::sift_granule_chunk_len;
+use crate::f2::preagg::common::sift_granule_f8;
+use crate::f2::preagg::common::sift_granule_ints;
 #[inline]
 unsafe fn sift_granule_strs(v: *const CGranuleView, leaf: c_int, out: *mut CStrCell) {
     unsafe { crate::f2::preagg::common::sift_granule_strs(v, leaf, out.cast()) }

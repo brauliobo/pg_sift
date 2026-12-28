@@ -230,7 +230,7 @@ pub unsafe fn sift_rs_uncommitted_guard_alloc_meta(
         Ok(())
     }
 }
-unsafe fn track_extents_inner(
+pub unsafe fn sift_rs_uncommitted_guard_track_extents(
     g: *mut CSiftUncommittedGuard,
     ext: *const CSiftExtent,
     n: c_int,
@@ -250,13 +250,6 @@ unsafe fn track_extents_inner(
         guard.next += n;
         Ok(())
     }
-}
-pub unsafe fn sift_rs_uncommitted_guard_track_extents(
-    g: *mut CSiftUncommittedGuard,
-    ext: *const CSiftExtent,
-    n: c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { track_extents_inner(g, ext, n) }
 }
 #[inline]
 fn desc_u32(desc: &[u8; SIFT_PART_DESC_SIZE], off: usize) -> u32 {
@@ -285,7 +278,7 @@ pub unsafe fn sift_rs_uncommitted_guard_track_blocks(
                 start: blk,
                 nblocks: 1,
             };
-            unsafe { track_extents_inner(g, &e, 1)? };
+            unsafe { sift_rs_uncommitted_guard_track_extents(g, &e, 1)? };
         }
     }
     Ok(())

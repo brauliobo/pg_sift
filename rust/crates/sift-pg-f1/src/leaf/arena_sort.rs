@@ -41,9 +41,7 @@ pub(crate) unsafe fn tuplesort_put_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::sort_datum_put(len as u64, rec.cast_mut().cast(), ts) }
 }
-pub(crate) unsafe fn tuplesort_sort_try(ts: *mut c_void) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::tuplesort_performsort(ts) }
-}
+pub(crate) use pg::tuplesort_performsort as tuplesort_sort_try;
 pub(crate) unsafe fn tuplesort_get_try(
     ts: *mut c_void,
     ptr_out: &mut *mut u8,
@@ -64,9 +62,7 @@ pub(crate) unsafe fn tuplesort_get_try(
         st
     }
 }
-pub(crate) unsafe fn tuplesort_rescan_try(ts: *mut c_void) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::tuplesort_rescan(ts) }
-}
+pub(crate) use pg::tuplesort_rescan as tuplesort_rescan_try;
 pub(crate) unsafe fn tuplesort_end_try(ts: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::tuplesort_end(ts, err).0 }
 }
@@ -118,11 +114,11 @@ pub(crate) unsafe fn cache_create_context_try(
     }
 }
 #[inline]
-pub(crate) unsafe extern "C" fn cache_register_lookup() {
+pub(crate) unsafe fn cache_register_lookup() {
     unsafe { pg::register_lookup() };
 }
 #[inline]
-pub(crate) unsafe extern "C" fn cache_register_sets() {
+pub(crate) unsafe fn cache_register_sets() {
     unsafe { pg::register_sets() };
 }
 pub(crate) fn cache_commit_try(out: &mut bool, err: &mut SiftErrBuf) -> SiftStatus {

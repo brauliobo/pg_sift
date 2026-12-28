@@ -71,8 +71,7 @@ use crate::preagg::derived::budget::sift_derived_step_cap;
 use crate::preagg::derived::demand::sift_derived_same_base;
 use crate::preagg::derived::refresh::{
     sift_derived_defers_to_backpressure, sift_derived_effective_trigger,
-    sift_derived_needs_refresh_step, sift_derived_payload_unchanged, sift_derived_publish_needed,
-    sift_derived_schedule_due, sift_derived_watermark_stale,
+    sift_derived_publish_needed, sift_derived_schedule_due, sift_derived_watermark_stale,
 };
 use crate::shared::{CDerivedListBuildView, SiftPartDesc};
 use core::ffi::{c_int, c_void};
@@ -131,7 +130,7 @@ struct RefreshTryCtx {
     bridge_pin: c_int,
     lineage_consumer: c_int,
 }
-unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
+unsafe fn refresh_try_body(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<RefreshTryCtx>();
         let build = &mut *c.build;
@@ -267,7 +266,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
                 c.previous,
                 true,
             );
-        let need_step = sift_derived_needs_refresh_step(
+        let need_step = sift_f2_derived::orchestrate::derived_needs_refresh_step(
             !build.ledger.output.is_null(),
             c.scope_snapshot,
             c.same,
@@ -465,7 +464,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
         }
     }
 }
-unsafe extern "C" fn refresh_try_catch(arg: *mut c_void) {
+unsafe fn refresh_try_catch(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<RefreshTryCtx>();
         let build = &mut *c.build;
@@ -620,7 +619,7 @@ pub(crate) unsafe fn sift_derived_refresh(
             has_io,
             io_snap.as_ptr().cast(),
         );
-        let unch = sift_derived_payload_unchanged(
+        let unch = sift_f2_derived::orchestrate::eval_payload_unchanged(
             ctx.changed,
             (*build).written_bytes,
             (*build).rebuilt_batches,

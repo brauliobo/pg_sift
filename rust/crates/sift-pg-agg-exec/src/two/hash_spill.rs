@@ -2,9 +2,9 @@ use crate::c::sift_host_check_interrupts;
 use crate::common::{alloc_pg_bytes, realloc_pg_bytes};
 use crate::two::hash::{
     CTwoHash, HashRow, TWO_HASH_MAX_LEVEL, build_buckets, sift_r3_mcxt_reset,
-    sift_r3_th_put_cell_pg, sift_r3_th_spill_create, sift_r3_th_store_slot, sift_rs_two_hash_next,
-    sift_rs_two_hash_probe, sift_spill_free, sift_spill_nparts_of, sift_spill_part_bytes,
-    sift_spill_part_records, two_spill_nparts,
+    sift_r3_th_spill_create, sift_r3_th_store_slot, sift_rs_two_hash_next, sift_rs_two_hash_probe,
+    sift_spill_free, sift_spill_nparts_of, sift_spill_part_bytes, sift_spill_part_records,
+    two_spill_nparts,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -16,13 +16,6 @@ use crate::leaf::{
     sift_r3_th_spill_get, sift_r3_th_spill_level_part, sift_r3_th_spill_put_raw,
     sift_r3_th_spill_rewind, sift_r3_th_store_min_tup,
 };
-pub unsafe fn sift_rs_two_hash_put_cell(
-    h: *mut CTwoHash,
-    cell: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_th_put_cell_pg(h, cell, err) }
-}
 unsafe fn load_spilled_chunk(
     h: &mut CTwoHash,
     sp: *mut c_void,

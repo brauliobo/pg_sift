@@ -127,9 +127,7 @@ pub unsafe fn sift_vac_needs_compaction(
         crate::f2::vacuum::sift_rs_vac_needs_compaction(d, target.value, dead_scale, keep_dead)
     }
 }
-pub unsafe fn sift_vac_part_mem(d: *const c_void) -> u64 {
-    unsafe { crate::f2::vacuum::sift_rs_vac_part_mem(d) }
-}
+pub use crate::f2::vacuum::sift_rs_vac_part_mem as sift_vac_part_mem;
 pub fn sift_vac_cutoff_fx(next: CFullTransactionId, xid: u32) -> CFullTransactionId {
     CFullTransactionId {
         value: crate::f2::vacuum::sift_rs_vac_cutoff_fx(next.value, xid),
@@ -143,36 +141,6 @@ pub unsafe extern "C" fn sift_tbl_f2_vacuum_dead_tids(
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
             crate::leaf::vac::vac_dead_tids_try(vc, tids, ntids)
-        })
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_vac_compact_chunks(
-    rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
-    entry: *const c_void,
-    parts: *const c_void,
-    np: c_int,
-    gens: *const u64,
-    ngens: c_int,
-    keep_dead: bool,
-    oldest: CFullTransactionId,
-    rewrite_left: *mut u64,
-) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            crate::leaf::vac::vac_compact_chunks_try(
-                rel.cast(),
-                store,
-                entry,
-                parts,
-                np,
-                gens,
-                ngens,
-                keep_dead,
-                oldest.value,
-                rewrite_left,
-            )
         })
     }
 }

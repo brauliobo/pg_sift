@@ -322,14 +322,7 @@ pub unsafe fn sift_rs_r3_check_step(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn sift_rs_r3_check_relation(
-    ck: *mut CCheck,
-    relid: u32,
-    heapallindexed: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_host_check_dispatch_rel(ck, relid, heapallindexed, &mut *err) }
-}
+pub(crate) use self::sift_r3_host_check_dispatch_rel as sift_rs_r3_check_relation;
 pub(crate) unsafe fn sift_rs_r3_check_validate_max(
     max_problems: i32,
     err: &mut SiftErrBuf,

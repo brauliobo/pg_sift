@@ -8,7 +8,7 @@ pub use sift_pg_bm25::eval_abi::CSiftPageMatch;
 use sift_planner::hybrid_scan::{
     HybridStringVerdict, SIFT_OFFMASK_WORDS, hybrid_array_output_type, hybrid_ascii_lower,
     hybrid_classify_string_lit, hybrid_has_non_ascii, hybrid_has_upper_or_high,
-    hybrid_match_page_next, hybrid_point_type, hybrid_table_output_type, hybrid_type_usable,
+    hybrid_match_page_next, hybrid_table_output_type, hybrid_type_usable,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -51,9 +51,6 @@ pub struct CHybridParTotals {
     pub rows_agg: u64,
     pub heap_vet_rows: u64,
     pub workers_ran: u64,
-}
-pub fn sift_hybrid_point_type(typid: u32) -> bool {
-    hybrid_point_type(typid)
 }
 #[inline]
 pub const fn sift_hybrid_tid_of_core(key: u64) -> CItemPointerData {

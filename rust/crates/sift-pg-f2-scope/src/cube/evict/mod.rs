@@ -7,11 +7,11 @@ use crate::f2::cube::abi::{
     SiftMonthMapEntryC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDictMapC,
     SiftScopeGranCubeC, SiftScopeMonthTableC, SiftScopeNewestC, SiftScopeRowsC, SiftScopeSectionC,
     SiftScopeShapeC, SiftTopKHeapC, StringInfoDataC, sift_f2a_allocset_create,
-    sift_f2a_bld_colz_available, sift_f2a_bld_colz_decompress, sift_f2a_bld_env_info,
-    sift_f2a_bld_mem_pressure_ok, sift_f2a_bld_mem_used, sift_f2a_bld_phase_visit,
-    sift_f2a_bld_progress_mem, sift_f2a_bld_spec_snap, sift_f2a_bld_testing_before_evict,
-    sift_f2a_bld_testing_fanout_folds, sift_f2a_bytes_read, sift_f2a_mcxt_mem_allocated,
-    sift_f2a_mcxt_reset, sift_f2a_mcxt_switch, sift_f2a_temp_file_limit,
+    sift_f2a_bld_colz_available, sift_f2a_bld_env_info, sift_f2a_bld_mem_pressure_ok,
+    sift_f2a_bld_mem_used, sift_f2a_bld_phase_visit, sift_f2a_bld_spec_snap,
+    sift_f2a_bld_testing_before_evict, sift_f2a_bld_testing_fanout_folds, sift_f2a_bytes_read,
+    sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset, sift_f2a_mcxt_switch,
+    sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::assemble::shape_needs_pcontrib;
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
@@ -485,11 +485,11 @@ unsafe fn unspill_months(
         if h.comp_bytes > 0 {
             let mut packed = vec![0u8; h.comp_bytes as usize];
             crate::try_status!(read_spill(&mut packed));
-            let ok = sift_f2a_bld_colz_decompress(
+            let ok = crate::host::sift_colz_decompress(
                 spill_codec(),
-                packed.as_ptr().cast::<c_char>(),
+                (packed.as_ptr().cast::<c_char>()).cast(),
                 packed.len(),
-                cubes.as_mut_ptr().cast::<c_char>(),
+                (cubes.as_mut_ptr().cast::<c_char>()).cast(),
                 cubes.len(),
             );
             if !ok {

@@ -16,7 +16,6 @@ use crate::engine::cube_sinks::{
 };
 use crate::engine::pg::cal_key::{SiftSrcFoldArgsC, leaf_int, leaf_plain, sift_f1_cal_key_open};
 use crate::engine::pg::preagg_pred::{count_only_reader_impl, heap_att_leaf_impl, pred_of_impl};
-use crate::engine::preagg::sift_rs_f1_range_count_begin;
 use crate::engine::preagg_eval::sift_rs_eng_dc_implies;
 use crate::engine::preagg_orch::{CubeAggFlatC, SiftF1PredC};
 use crate::engine::{
@@ -519,7 +518,13 @@ pub unsafe extern "C" fn sift_f1_range_count_begin(
     let mut out = next.cast::<c_void>();
     unsafe {
         pg_global::result(|| {
-            sift_rs_f1_range_count_begin(a.cast(), scan.cast(), cx.cast(), next.cast(), &mut out)
+            crate::engine::pg::pagg_rc::sift_r3_eng_range_count_begin(
+                a.cast(),
+                scan.cast(),
+                cx.cast(),
+                next.cast(),
+                &mut out,
+            )
         });
     }
     out.cast()

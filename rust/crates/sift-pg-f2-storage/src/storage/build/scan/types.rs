@@ -328,11 +328,8 @@ unsafe extern "C" {
 pub(crate) unsafe fn sift_scan_pg_gran_stat(s: *mut sift_abi::HostF2Scan, field: c_int, add: u64) {
     unsafe { super::op_dispatch::scan_pg_gran_stat(s, field, add) };
 }
-#[inline]
-pub(crate) fn sift_scan_pg_stat(field: c_int, add: u64) {
-    super::op_dispatch::scan_pg_stat(field, add);
-}
 pub(crate) use super::op_dispatch::dispatch_scan_pg_op as pg_op;
+pub(crate) use super::op_dispatch::scan_pg_stat as sift_scan_pg_stat;
 pub(crate) use super::op_dispatch::{
     dispatch_scan_misc as sift_scan_pg_misc_cb, scan_pdel_has as sift_scan_pg_pdel_has,
 };

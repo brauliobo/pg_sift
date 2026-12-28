@@ -237,7 +237,7 @@ pub fn sift_standby_horizon_heartbeat() {
 pub extern "C" fn sift_f2_step_budget() -> u64 {
     sift_rs_f2_step_budget(unsafe { sift_maint_sync_standby_lag(ptr::null_mut()) })
 }
-fn pace_active() -> bool {
+pub fn sift_f2_pace_active() -> bool {
     sift_worker_paced()
         || leaf_q(1, ptr::null(), ptr::null(), 9) != 0
         || PACE.with(|p| {
@@ -251,13 +251,10 @@ fn pace_wal_only() -> bool {
         s.fg_wal_only || s.par_wal_only
     })
 }
-pub fn sift_f2_pace_active() -> bool {
-    pace_active()
-}
 pub unsafe fn sift_f2_pace_capture(out: *mut CParPace) -> bool {
     unsafe {
         *out = CParPace::default();
-        if !pace_active() {
+        if !sift_f2_pace_active() {
             return false;
         }
         let o = &mut *out;
@@ -360,7 +357,7 @@ pub fn sift_f2_pace_advance_wal(bytes: u64) {
     });
 }
 pub extern "C" fn sift_f2_pace_fg_enter(wal_rate_kbps: c_int, bucket_rel: u32) -> bool {
-    if wal_rate_kbps <= 0 || pace_active() {
+    if wal_rate_kbps <= 0 || sift_f2_pace_active() {
         return false;
     }
     PACE.with(|p| {
@@ -386,7 +383,7 @@ pub fn sift_f2_pace_fg_leave() {
     });
 }
 pub extern "C" fn sift_f2_pace_begin() {
-    if !pace_active() {
+    if !sift_f2_pace_active() {
         return;
     }
     PACE.with(|p| {
@@ -436,7 +433,7 @@ fn wal_debit(now_us: u64) {
     }
 }
 pub fn sift_f2_pace_reset() {
-    if PACE.with(|p| p.borrow().wal_started) && pace_active() {
+    if PACE.with(|p| p.borrow().wal_started) && sift_f2_pace_active() {
         wal_debit(leaf_q(3, ptr::null(), ptr::null(), 3));
     }
     PACE.with(|p| {
@@ -468,7 +465,7 @@ fn reload_pending() -> Result<(), sift_host::SiftError> {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_pace_pay() {
-    if !pace_active() {
+    if !sift_f2_pace_active() {
         return;
     }
     sift_f2_pace_begin();
@@ -543,7 +540,7 @@ pub extern "C" fn sift_f2_pace_pay() {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_pace_pages(npages: u64) {
-    if !pace_active() {
+    if !sift_f2_pace_active() {
         return;
     }
     PACE.with(|p| {

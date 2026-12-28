@@ -158,9 +158,9 @@ pub struct CMetaCommon {
 pub use crate::host::CXidCache;
 pub use sift_pg_table::types::CF2KeyRange;
 pub(crate) type RowAcceptFn =
-    unsafe extern "C" fn(*const c_void, *const CSiftPartitionEntry, c_int, *mut c_void) -> bool;
+    unsafe fn(*const c_void, *const CSiftPartitionEntry, c_int, *mut c_void) -> bool;
 pub(crate) type LocateRemapFn =
-    unsafe extern "C" fn(*const c_void, *const c_void, u64, *mut CSiftF2Loc, *mut c_void) -> bool;
+    unsafe fn(*const c_void, *const c_void, u64, *mut CSiftF2Loc, *mut c_void) -> bool;
 pub(crate) unsafe fn sift_col_delta_ops_make(
     ops: *mut CCdOps,
     ctx: *mut c_void,

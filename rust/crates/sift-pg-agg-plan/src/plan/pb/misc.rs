@@ -308,7 +308,7 @@ pub fn text_qual_holds_rs(q: *const c_void, p: *const u8, len: u32) -> bool {
         hit != negate
     }
 }
-pub unsafe extern "C" fn sift_text_qual_holds(q: *const c_void, p: *const u8, len: u32) -> bool {
+pub unsafe fn sift_text_qual_holds(q: *const c_void, p: *const u8, len: u32) -> bool {
     text_qual_holds_rs(q, p, len)
 }
 pub fn text_qual_of_rs(

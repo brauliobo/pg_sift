@@ -55,14 +55,10 @@ pub unsafe fn sift_flip7_quote_identifier(ident: *const c_char) -> *const c_char
     let _ = unsafe { sift_r3_proj_quote_ident(ident, &mut out, &mut eb) };
     out
 }
-unsafe extern "C" fn names_quote_quiet(ident: *const c_char) -> *const c_char {
+unsafe fn names_quote_quiet(ident: *const c_char) -> *const c_char {
     unsafe { sift_flip7_quote_identifier(ident) }
 }
-unsafe extern "C" fn names_resolve_quiet(
-    host: u32,
-    schema: *const c_char,
-    name: *const c_char,
-) -> u32 {
+unsafe fn names_resolve_quiet(host: u32, schema: *const c_char, name: *const c_char) -> u32 {
     unsafe {
         crate::common::resolve_scope_rel(
             host,
@@ -75,7 +71,7 @@ unsafe extern "C" fn names_resolve_quiet(
     }
     .unwrap_or(0)
 }
-unsafe extern "C" fn names_opt_quiet(
+unsafe fn names_opt_quiet(
     opt: *const c_char,
     text: *const c_char,
     from: *const c_char,
@@ -83,7 +79,7 @@ unsafe extern "C" fn names_opt_quiet(
 ) -> *const c_char {
     unsafe { sift_names_list_option(opt, text, from, to) }
 }
-unsafe extern "C" fn names_expr_quiet(
+unsafe fn names_expr_quiet(
     text: *const c_char,
     from: *const c_char,
     to: *const c_char,

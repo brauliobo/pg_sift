@@ -396,7 +396,7 @@ pub(crate) unsafe fn scube_group_merge_inner(
         }
     }
 }
-pub unsafe extern "C" fn sift_scube_group_merge(
+pub unsafe fn sift_scube_group_merge(
     a: *const SiftScopeCubeAccC,
     drec: *mut c_char,
     srec: *const c_char,

@@ -407,7 +407,7 @@ pub(crate) unsafe fn sift_preagg_v2_copy_granule(
     from: u32,
     to: u32,
     gd: *const sift_abi::ffi::CSiftGranuleDesc,
-    map_key: Option<unsafe extern "C" fn(*mut c_void, c_int, *mut i64) -> bool>,
+    map_key: Option<unsafe fn(*mut c_void, c_int, *mut i64) -> bool>,
     arg: *mut c_void,
 ) -> bool {
     let mut ok = false;

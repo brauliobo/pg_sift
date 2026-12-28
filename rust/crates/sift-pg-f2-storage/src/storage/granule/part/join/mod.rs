@@ -48,7 +48,11 @@ fn read_sec(
 ) -> Result<*mut c_void, SiftError> {
     let mut out = ptr::null_mut();
     let mut eb = SiftErrBuf::default();
-    let rc = unsafe { sift_r3_gpw_part_read_section_try(rel, p, tag, len, &mut out, &mut eb) };
+    let rc = unsafe {
+        crate::f2::storage::part::base::read::sift_r3_part_read_section(
+            rel, p, tag, len, &mut out, &mut eb,
+        )
+    };
     sift_pg_base::pg::error::check_status(rc, &eb)?;
     Ok(out)
 }
@@ -165,7 +169,9 @@ fn join_tid_hash(
             let png = part_ngranules(p);
             for g in 0..png {
                 let mut tids = ptr::null_mut();
-                let rc = sift_r3_gpw_part_read_tids_try(rel, p, pdir, g, &mut tids, &mut eb);
+                let rc = crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(
+                    rel, p, pdir, g, &mut tids, &mut eb,
+                );
                 sift_pg_base::pg::error::check_status(rc, &eb)?;
                 let nr = gd_nrows(dir.add((*first.add(i) + g) as usize));
                 let rc = sift_r3_gpw_tid_hash_add_try(&mut b, tids, nr, &mut eb);

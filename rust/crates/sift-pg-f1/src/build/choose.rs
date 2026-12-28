@@ -1,7 +1,7 @@
 use crate::build::{
     BtCostsC, COLB_BTREE, COLB_BTREE_ROW_US, COLB_HEAP, COLB_HEAP_ROW_US, COLB_OLD, COLB_OLD_ROW_US,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use std::collections::HashMap;
 const SIM_MAX_BLOCKS: u32 = 65536;
 const SEQ_GAP: u32 = 16;
@@ -315,11 +315,4 @@ pub fn sift_rs_bld_new_layout_refusal(
         return c"the index has connections".as_ptr();
     }
     core::ptr::null()
-}
-use crate::build::pg::par_build::sift_r3_bld_btree_worker_exec;
-pub unsafe fn sift_rs_col_btree_worker(
-    seg: *mut c_void,
-    toc: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_bld_btree_worker_exec(seg, toc) }
 }

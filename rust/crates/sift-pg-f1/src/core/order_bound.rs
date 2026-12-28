@@ -299,7 +299,7 @@ pub unsafe fn sift_colk_slice_bound(
         bk.add(pick)
     }
 }
-pub extern "C" fn sift_colk_cut_near(held: u64, due_at: u64, slack_pct: u32, open: bool) -> bool {
+pub fn sift_colk_cut_near(held: u64, due_at: u64, slack_pct: u32, open: bool) -> bool {
     held >= due_at && (!open || held - due_at >= (due_at / 100) * u64::from(slack_pct))
 }
 pub unsafe fn sift_colk_row_bytes(schema: *const SiftColSchema) -> u64 {

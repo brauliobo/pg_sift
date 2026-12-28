@@ -54,10 +54,7 @@ pub(crate) unsafe fn host_try_copy<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> S
     unsafe { sift_f2s_host_try(tramp::<F>, (&raw const f).cast_mut().cast(), err) }
 }
 #[cfg(feature = "testing")]
-#[inline]
-pub(crate) unsafe fn pg_t(op: u32, a: &mut TestArgs, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::scope::store::pg::test_sql::invoke(op, a, err) }
-}
+pub(crate) use crate::scope::store::pg::test_sql::invoke as pg_t;
 #[inline]
 pub(crate) fn pg_cur_mcxt() -> *mut HostMemCtx {
     unsafe { sift_pg_base::pg::mcxt::mcxt_current() }

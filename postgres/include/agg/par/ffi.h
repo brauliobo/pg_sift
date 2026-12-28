@@ -568,12 +568,7 @@ typedef struct SiftAggState
 	SiftAggParNode *par;			/* a parallel node: the participants' scan of the units of the index (agg/par/node.c) */
 	int64		dict_shared0[2];	/* the backend's counts of shared dictionaries hit and missed when the node began */
 } SiftAggState;
-extern void exec_agg_explain(CustomScanState *node, List *ancestors, ExplainState *es);
 #define exec_agg_use_postgres ((void (*)(SiftAggState *st)) sift_vtbl_agg_exec_host_pg[3])
-extern void exec_agg_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate);
-extern void exec_agg_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate);
-extern void exec_agg_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate);
-extern void exec_agg_shutdown(CustomScanState *node);
 #include "nodes/primnodes.h"
 #include "nodes/extensible.h"
 static inline SiftDateBin

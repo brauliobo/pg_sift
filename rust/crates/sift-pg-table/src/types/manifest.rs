@@ -552,7 +552,7 @@ pub struct CSiftF2Counts {
     pub slabs: i64,
     pub partitions: c_int,
 }
-pub type SiftF2PartitionFn = unsafe extern "C" fn(
+pub type SiftF2PartitionFn = unsafe fn(
     rel: *mut HostRel,
     entry: *const sift_f2_manifest::wire::SiftPartitionEntry,
     tail: *const crate::types::CSiftPartTailView,

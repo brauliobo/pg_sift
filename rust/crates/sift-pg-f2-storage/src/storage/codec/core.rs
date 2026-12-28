@@ -313,7 +313,7 @@ unsafe fn run_cc_filter_live(
         Ok(())
     }
 }
-pub(crate) unsafe fn cc_filter_live_direct(
+pub unsafe fn cc_filter_live_direct(
     p: *const c_void,
     lo: i64,
     hi: i64,
@@ -326,15 +326,7 @@ pub(crate) unsafe fn cc_filter_live_direct(
         })
     }
 }
-pub unsafe fn sift_rs_cc_filter_live(
-    p: *const c_void,
-    lo: i64,
-    hi: i64,
-    live: *const u64,
-    bits: *mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { cc_filter_live_direct(p, lo, hi, live, bits) }
-}
+pub use self::cc_filter_live_direct as sift_rs_cc_filter_live;
 pub unsafe fn sift_rs_cc_filter_member_live(
     p: *const c_void,
     member: *const u64,

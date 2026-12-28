@@ -195,17 +195,6 @@ extern void sift_derived_maintain(Oid indexoid, struct MaintainResult *res);
 	X(local_blks_hit) X(local_blks_read) X(local_blks_dirtied) X(local_blks_written) \
 	X(temp_blks_read) X(temp_blks_written)
 #define PROGRESS_WAL(X) X(wal_records) X(wal_fpi) X(wal_bytes)
-typedef enum ProgressIO
-{
-#define X(name) IO_##name,
-	PROGRESS_BUFFERS(X)
-	PROGRESS_WAL(X)
-#undef X
-	IO_REQUESTS,
-	IO_PAGES,
-	IO_CACHE,
-	IO_COUNT
-} ProgressIO;
 #define SIFT_CATMEMO_SYSCACHES_MAX 4
 typedef struct SiftCatMemo
 {
@@ -659,7 +648,6 @@ typedef struct SiftInspectOps
 } SiftInspectOps;
 extern const SiftInspectOps sift_directory_inspect_ops;
 extern const SiftInspectOps sift_f1_table_inspect_ops;
-extern const SiftInspectOps sift_f2_inspect_ops;
 extern bool sift_inspect_lock_busy(const LOCKTAG *tag, LOCKMODE mode);
 extern void sift_inspect_maintain_table_acl(Relation rel);
 extern const SiftInspectOps *sift_meta_inspect_ops(SiftMetaPeek peek, bool table);

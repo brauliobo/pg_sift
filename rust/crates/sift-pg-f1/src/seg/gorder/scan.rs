@@ -1,6 +1,5 @@
 use crate::abi::bm::sift_r3_mcxt_current;
 use crate::common::align8;
-use crate::leaf::segment_callbacks::sift_r3_call_tid_cb;
 use crate::seg::core::seg_read_impl;
 use crate::seg::gorder::core::{
     GOrdProbeGuard, compact_load, compact_probe, cseg_gorder_range_impl, gord_decoded,
@@ -531,7 +530,7 @@ pub unsafe fn sift_rs_cseg_gorder_each(
                 let _ = gord_chunk_memo(seg, col, c, &mut memo)?;
                 for i in from..to {
                     let tid = memo.addr[(i - c * crows) as usize];
-                    sift_r3_call_tid_cb(fn_ptr, arg, tid)?;
+                    crate::leaf::pg::call_tid_cb(fn_ptr.cast_mut(), arg, tid)?;
                 }
             }
         }

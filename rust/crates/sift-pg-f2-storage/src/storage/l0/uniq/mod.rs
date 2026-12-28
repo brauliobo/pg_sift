@@ -213,8 +213,8 @@ pub struct CUniqConflict {
     pub at: CItemPointerData,
     pub _pad1: u16,
 }
-pub type CUniqSlabKeyFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> u64;
-pub type CUniqFpPutFn = unsafe extern "C" fn(*mut c_void, u64) -> bool;
+pub type CUniqSlabKeyFn = unsafe fn(*mut c_void, *mut c_void) -> u64;
+pub type CUniqFpPutFn = unsafe fn(*mut c_void, u64) -> bool;
 const _: () = assert!(core::mem::size_of::<CRelFileLocator>() == 12);
 const _: () = assert!(core::mem::size_of::<CItemPointerData>() == 6);
 const _: () = assert!(core::mem::size_of::<CUniqPartId>() == 24);
@@ -261,21 +261,12 @@ pub(crate) fn tv_l0_head(tv: *const u8) -> u32 {
 pub(crate) fn tv_l0_head_mut(tv: *mut u8) -> *mut u32 {
     unsafe { tv.add(28).cast() }
 }
-#[inline]
-pub fn sift_r3_uniq_dsm_why() -> *const c_char {
-    crate::host::sift_dsm_why()
-}
 pub use crate::f2::storage::l0::gbuf::{
     sift_cache_commit as sift_r3_uniq_cache_commit, sift_cache_room as sift_r3_uniq_cache_room,
 };
-#[inline]
-pub fn sift_r3_uniq_cache_limit_bytes() -> usize {
-    crate::host::sift_cache_limit_bytes()
-}
-#[inline]
-pub fn sift_r3_uniq_cache_used_in_xact(used: u64) -> bool {
-    crate::host::sift_cache_used_in_xact(used)
-}
+pub use crate::host::sift_cache_limit_bytes as sift_r3_uniq_cache_limit_bytes;
+pub use crate::host::sift_cache_used_in_xact as sift_r3_uniq_cache_used_in_xact;
+pub use crate::host::sift_dsm_why as sift_r3_uniq_dsm_why;
 #[inline]
 pub unsafe fn sift_r3_uniq_cache_create_cx_try(
     name: *const c_char,
@@ -324,10 +315,7 @@ pub unsafe fn sift_r3_uniq_varlena_inline(
         true
     }
 }
-#[inline]
-pub fn sift_r3_uniq_top_xact_cx() -> *mut sift_abi::HostMemCtx {
-    crate::f2::storage::abi::base::sift_f2d_top_xact_mcxt()
-}
+pub use crate::f2::storage::abi::base::sift_f2d_top_xact_mcxt as sift_r3_uniq_top_xact_cx;
 #[inline]
 pub unsafe fn sift_r3_uniq_rel_locator(rel: *mut HostRel) -> CRelFileLocator {
     let mut loc = crate::f2::storage::abi::base::CRelFileLocator {
@@ -342,15 +330,7 @@ pub unsafe fn sift_r3_uniq_rel_locator(rel: *mut HostRel) -> CRelFileLocator {
         rel_number: loc.rel_number,
     }
 }
-#[inline]
-pub unsafe fn sift_r3_uniq_manifest_overlaps(
-    lo: *const u8,
-    hi: *const u8,
-    qlo: *const u8,
-    qhi: *const u8,
-) -> bool {
-    unsafe { crate::f2::manifest::core::sift_manifest_overlaps(lo, hi, qlo, qhi) }
-}
+pub use crate::f2::manifest::core::sift_manifest_overlaps as sift_r3_uniq_manifest_overlaps;
 #[inline]
 pub unsafe fn sift_r3_uniq_part_overlaps(d: *const CPartDesc, keys: *const CF2KeySet) -> bool {
     unsafe { crate::f2::storage::part::prune::sift_f2_part_overlaps(d.cast(), keys) }
@@ -366,10 +346,7 @@ pub unsafe fn sift_r3_uniq_stage_flush_try(
         })
     }
 }
-#[inline]
-pub unsafe fn sift_r3_uniq_stage_has_pending(index: *mut HostRel) -> bool {
-    unsafe { crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending(index) }
-}
+pub use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending as sift_r3_uniq_stage_has_pending;
 #[inline]
 pub unsafe fn sift_r3_uniq_first_reaching(plan: *const c_void, lo: *const u8) -> c_int {
     unsafe { sift_f2_first_reaching(plan, lo) }

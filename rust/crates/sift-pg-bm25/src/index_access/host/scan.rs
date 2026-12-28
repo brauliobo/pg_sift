@@ -110,12 +110,8 @@ pub(crate) unsafe fn bm25a_cscan_attr_append(
     let a = Bm25aCall::new((pg_handles, set)).ints([i64::from(col), i64::from(nset)]);
     unsafe { a.invoke_infallible(bm25a_leaf_fb, 20) };
 }
-pub(crate) fn bm25a_cscan_rank_next_k(k: i64) -> i64 {
-    crate::rank_search::sift_rank_next_k(k)
-}
-pub(crate) fn bm25a_cscan_keyed_row_bytes(nkeys: c_int) -> usize {
-    crate::index_access::scan_exec::cscan_keyed_row_bytes_rs(nkeys)
-}
+pub(crate) use crate::index_access::scan_exec::cscan_keyed_row_bytes_rs as bm25a_cscan_keyed_row_bytes;
+pub(crate) use crate::rank_search::sift_rank_next_k as bm25a_cscan_rank_next_k;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
     root: *mut HostPlannerInfo,

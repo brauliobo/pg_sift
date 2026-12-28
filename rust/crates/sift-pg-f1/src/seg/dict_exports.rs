@@ -4,8 +4,8 @@ use crate::host::sift_cseg_dict_peek;
 #[cfg(feature = "testing")]
 use crate::seg::dict::sift_stream_dict_count;
 use crate::seg::dict::{
-    DICT_LAZY_RATIO, DICT_STREAM_PARSE_MAX, cseg_dict_impl, cseg_dict_release_impl, dict_load_impl,
-    look_code_str_impl, look_lazy_left, seg_dict_look_impl, seg_dict_region, sift_r3_set_lazy_view,
+    DICT_LAZY_RATIO, DICT_STREAM_PARSE_MAX, cseg_dict_impl, dict_load_impl, look_code_str_impl,
+    look_lazy_left, seg_dict_look_impl, seg_dict_region, sift_r3_set_lazy_view,
 };
 use crate::seg::{DictLookC, SiftColSegmentC};
 use crate::table::col::api::SIFT_COLS_STR;
@@ -123,11 +123,6 @@ pub unsafe fn sift_rs_cseg_dict_stream(
         *out = *pv.dict.add(c);
         Ok(())
     }
-}
-pub unsafe fn sift_rs_cseg_dict_release(
-    seg: *mut SiftColSegmentC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { cseg_dict_release_impl(seg) }
 }
 pub unsafe fn sift_rs_seg_dict_look(
     seg: *mut SiftColSegmentC,

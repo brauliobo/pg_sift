@@ -5,11 +5,7 @@ struct PthCollectCtx {
     allowed: Vec<String>,
     out: Vec<String>,
 }
-unsafe extern "C" fn pth_row_cb(
-    ctx: *mut c_void,
-    col_name: *const c_char,
-    path_str: *const c_char,
-) {
+unsafe fn pth_row_cb(ctx: *mut c_void, col_name: *const c_char, path_str: *const c_char) {
     unsafe {
         let (c, nm) = (&mut *ctx.cast::<PthCollectCtx>(), cstr_str(col_name));
         if c.allowed.iter().any(|a| a == nm) {

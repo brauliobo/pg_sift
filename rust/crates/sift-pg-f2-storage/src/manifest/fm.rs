@@ -668,12 +668,12 @@ pub(crate) unsafe fn sift_r3_vis_part_unchanged_try(
 /* ---- FSM Shrink & Release Guard PG hooks ---- */
 pub(crate) use crate::f2::storage::granule::part::write_abi::externs::sift_r3_gpw_is_testing as sift_r3_fsm_testing_assert_enabled;
 #[inline]
-pub(crate) unsafe extern "C" fn sift_r3_hold_interrupts() {
+pub(crate) unsafe fn sift_r3_hold_interrupts() {
     let mut a = pg_leaf!(PeekRuntime; n0: 0);
     unsafe { a.read() };
 }
 #[inline]
-pub(crate) unsafe extern "C" fn sift_r3_resume_interrupts() {
+pub(crate) unsafe fn sift_r3_resume_interrupts() {
     let mut a = pg_leaf!(PeekRuntime; n0: 1);
     unsafe { a.read() };
 }
@@ -682,10 +682,7 @@ pub(crate) fn sift_r3_fsm_note_tail_deferred() {
     let db = cf2_env_flags().n1;
     crate::host::sift_maint_note_tail_deferred(db);
 }
-#[inline]
-pub(crate) fn sift_r3_fsm_maint_step_note_cut() {
-    crate::host::sift_maint_step_note_cut();
-}
+pub(crate) use crate::host::sift_maint_step_note_cut as sift_r3_fsm_maint_step_note_cut;
 #[inline]
 pub(crate) unsafe fn sift_r3_fsm_unlock_access_excl(rel: *mut HostRel) {
     unsafe { UnlockRelation(rel, ACCESS_EXCLUSIVE_LOCK) };

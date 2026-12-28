@@ -74,7 +74,7 @@ unsafe fn dict_emit_prep(
         Some(g)
     }
 }
-unsafe extern "C" fn dict_emit_cb(arg: *mut c_void, bytes: *const c_void, len: u32) {
+unsafe fn dict_emit_cb(arg: *mut c_void, bytes: *const c_void, len: u32) {
     unsafe {
         let c = &mut *arg.cast::<DictEmitCtx>();
         if let Some(g) = dict_emit_prep(c, bytes, len) {
@@ -89,7 +89,7 @@ unsafe extern "C" fn dict_emit_cb(arg: *mut c_void, bytes: *const c_void, len: u
         }
     }
 }
-unsafe extern "C" fn drain_emit_cb(arg: *mut c_void, bytes: *const c_void, len: u32) {
+unsafe fn drain_emit_cb(arg: *mut c_void, bytes: *const c_void, len: u32) {
     unsafe {
         let c = &mut *arg.cast::<DictEmitCtx>();
         if let Some(g) = dict_emit_prep(c, bytes, len)
@@ -276,16 +276,7 @@ pub unsafe fn sift_r3_dist_plain_row(
         call_dist_put(g, set, slot, (*g).dkey.buf, (*g).dkey.len, err)
     }
 }
-pub unsafe fn sift_r3_dist_dict_rows(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
-    j: i32,
-    argvec: *const *mut CSiftVec,
-    n: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::leaf::grp_compact::group_dist_dict_rows_rs(g, set, j, argvec, n, err) }
-}
+pub use crate::leaf::grp_compact::group_dist_dict_rows_rs as sift_r3_dist_dict_rows;
 pub(crate) unsafe fn group_dist_put_slot_prefix(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,

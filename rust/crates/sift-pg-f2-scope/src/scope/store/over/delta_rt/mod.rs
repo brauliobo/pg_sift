@@ -461,7 +461,7 @@ pub(crate) unsafe fn cache_slab_entry(
         );
     }
 }
-pub(crate) unsafe extern "C" fn slab_owns_any_cb(
+pub(crate) unsafe fn slab_owns_any_cb(
     arg: *mut c_void,
     member: i64,
     owns_out: *mut bool,

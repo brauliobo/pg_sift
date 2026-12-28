@@ -516,8 +516,3 @@ pub fn rebind(cpu: &SiftRsCpu) {
 pub fn rebind_mode(mode: SimdMode) -> SiftRsCpu {
     GLOBAL_CPU.rebind_mode(mode)
 }
-
-/// Detects the current CPU and enables the best supported SIMD level (`SimdMode::Auto`).
-pub fn init_auto() -> SiftRsCpu {
-    GLOBAL_CPU.rebind_mode(SimdMode::Auto)
-}

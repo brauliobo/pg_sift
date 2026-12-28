@@ -19,7 +19,7 @@ use crate::two::hash::{
 use crate::two::join_plan::{two_fold_hashed, two_fold_unmatched, two_pair_rollup_ok};
 use crate::two::plan_exports::{
     CTwoArmRunDecision, sift_rs_two_build_arm_order, sift_rs_two_key_in_all_sets,
-    sift_rs_two_preagg_arm_state_ok, sift_rs_two_preagg_dims_ok, sift_rs_two_select_arm_mode,
+    sift_rs_two_select_arm_mode,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -53,7 +53,7 @@ unsafe fn preagg_arm_plan(
     let Some(ext) = (unsafe { spec.ext.as_ref() }) else {
         return Ok(false);
     };
-    if !sift_rs_two_preagg_arm_state_ok(
+    if !sift_agg_two::exec_plan::preagg_arm_state_ok(
         id_attno,
         state.ran,
         state.arm.started,
@@ -195,7 +195,12 @@ pub unsafe fn two_run_preagg(
             false
         };
         let dk0 = if st.ndims > 0 { *st.dim_kind } else { 0 };
-        if !sift_rs_two_preagg_dims_ok(st.ndims, dk0, !st.post.is_null(), has_mq) {
+        if !sift_agg_two::exec_plan::preagg_dims_supported(
+            st.ndims,
+            dk0,
+            !st.post.is_null(),
+            has_mq,
+        ) {
             return Ok(false);
         }
         if !dm0.is_null() {

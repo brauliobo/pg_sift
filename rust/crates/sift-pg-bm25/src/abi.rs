@@ -258,6 +258,4 @@ pub(crate) fn host_pnstrdup(bytes: &[u8]) -> Result<*mut c_char, SiftError> {
         Ok(dst.cast::<c_char>())
     }
 }
-pub fn rebind_bm25_simd() {
-    super::bmw128::rebind_bmw128_simd();
-}
+pub use super::bmw128::rebind_bmw128_simd as rebind_bm25_simd;

@@ -2,6 +2,7 @@
 //! and derived ledger span stepping replacing stateful C logic in
 //! `src/col/f2/scope/sibling_preagg.c`.
 
+pub use crate::dims_decode::SCOPE_DIM_DICT_NULL;
 use std::collections::HashMap;
 
 use sift_f2_cube::SiftMeasMask;
@@ -15,7 +16,6 @@ pub(crate) const PREAGG_GRP_HDR_BYTES: usize = 144;
 pub(crate) const PREAGG_MEAS_BYTES: usize = 48;
 pub(crate) const PREAGG_BINS_BYTES: usize = 24;
 pub const SCOPE_DIM_NULL: i64 = i64::MIN;
-pub const SCOPE_DIM_DICT_NULL: i64 = -1;
 pub const SCOPE_DIMS_CAP: usize = 8;
 pub const SCOPE_MEAS_CAP: usize = 128;
 

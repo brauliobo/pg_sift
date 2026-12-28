@@ -16,9 +16,7 @@ use crate::c::sift_host_alloc;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 use crate::f2::cube::route_api::object::sift_scope_meta_close;
-use crate::scope::store::build_cur::{
-    sift_rs_f2b_delta_journal_answers, sift_rs_f2b_snapshot_same,
-};
+use crate::scope::store::build_cur::sift_rs_f2b_snapshot_same;
 use crate::scope::store::cfg::api::sift_f2s_cfg;
 use crate::scope::store::cfg::maps::{sift_f2s_map_cuts_match, sift_f2s_supported};
 use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
@@ -285,7 +283,7 @@ pub(crate) unsafe fn sift_f2s_refresh_edits(
             !d.journal_cx.is_null()
                 && !(allow_write && !d.written)
                 && stamp == d.stamp
-                && sift_rs_f2b_delta_journal_answers(
+                && sift_f2_scope_store::cur_bridge_alg::delta_journal_answers(
                     d.why == SIFT_CONN_OK,
                     d.why == SIFT_CONN_OVERFLOW,
                     d.nraw,

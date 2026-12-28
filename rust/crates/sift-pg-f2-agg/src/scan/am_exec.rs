@@ -2,14 +2,13 @@ use super::layout::ScanState;
 use crate::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
 use crate::consts::{SCANKEY_SIZE, SIFT_GVIS_HEAP};
 use crate::leaf::pg::{
-    sift_f2as_pg_am_beginscan, sift_f2as_pg_am_endscan_free, sift_f2as_pg_am_replay_check,
-    sift_f2as_pg_call_gran_sink, sift_f2as_pg_cdi_map_granule, sift_f2as_pg_cdi_map_patch,
-    sift_f2as_pg_err_raise, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_part_dict_load,
-    sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc, sift_f2as_pg_prefetch_cols,
-    sift_f2as_pg_row_mask_empty, sift_f2as_pg_scan_collect, sift_f2as_pg_scan_count,
-    sift_f2as_pg_scan_emit_tid, sift_f2as_pg_scan_errctx, sift_f2as_pg_scan_prepare_run,
-    sift_f2as_pg_stat_add, sift_f2as_pg_tuplesort_get_tid, sift_f2as_pg_zone_bound_excludes,
-    sift_f2e_pg_part_read_sec, sift_r3_pg_mcxt_switch,
+    sift_f2as_pg_am_endscan_free, sift_f2as_pg_am_replay_check, sift_f2as_pg_call_gran_sink,
+    sift_f2as_pg_cdi_map_patch, sift_f2as_pg_err_raise, sift_f2as_pg_lazy_gran_load,
+    sift_f2as_pg_part_dict_load, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc,
+    sift_f2as_pg_prefetch_cols, sift_f2as_pg_row_mask_empty, sift_f2as_pg_scan_collect,
+    sift_f2as_pg_scan_count, sift_f2as_pg_scan_emit_tid, sift_f2as_pg_scan_errctx,
+    sift_f2as_pg_scan_prepare_run, sift_f2as_pg_stat_add, sift_f2as_pg_tuplesort_get_tid,
+    sift_f2as_pg_zone_bound_excludes, sift_f2e_pg_part_read_sec, sift_r3_pg_mcxt_switch,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPartDescHead};
 use crate::scan::bridge::CSiftTidIndexEntry;
@@ -130,14 +129,6 @@ unsafe fn rescan_replay_impl(
         }
         true
     }
-}
-pub(crate) unsafe fn scan_ambeginscan_impl(
-    index: *mut HostRel,
-    nkeys: c_int,
-    norderbys: c_int,
-    err: &mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe { sift_f2as_pg_am_beginscan(index, nkeys, norderbys, err) }
 }
 pub(crate) unsafe fn scan_amrescan_impl(
     scan: *mut c_void,
@@ -382,7 +373,11 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
             zones: offer_zones,
             exceptions: offer_exc,
             pend_hit,
-            patch: sift_f2as_pg_cdi_map_granule(cd_map, g),
+            patch: sift_pg_f2_storage::storage::col_delta::srv_scan::sift_cdi_map_granule(
+                cd_map.cast(),
+                g,
+            )
+            .cast(),
             patch_attno: ptr::null(),
             px,
             vis: SIFT_GVIS_HEAP as u32,

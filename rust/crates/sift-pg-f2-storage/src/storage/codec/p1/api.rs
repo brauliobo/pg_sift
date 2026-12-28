@@ -1,10 +1,6 @@
-use crate::f2::storage::abi::base::{CColIn, CColPromo, CPartBuf, CPendDelRec};
-use crate::f2::storage::abi::granule::{CPartDicts, CStringInfoData};
+use crate::f2::storage::abi::base::{CColIn, CColPromo, CPartBuf};
+use crate::f2::storage::abi::granule::CPartDicts;
 use crate::f2::storage::abi::granule_gp::CR3DictEnc;
-use crate::f2::storage::build::stage_slice::exports::{
-    sift_r3_stage_append_slice_perm, sift_r3_stage_del_hash_build,
-};
-use crate::f2::storage::build::stage_slice::{CSliceStageDel, CStageDelHash};
 use crate::f2::storage::build::stream::point::{
     sift_r3_stream_skip_add, sift_r3_stream_skip_finish,
 };
@@ -19,7 +15,6 @@ use crate::f2::storage::codec::p1::wire::{
 use crate::f2::storage::codec::p1::{CBuildSharedCodecs, CF2Rel, CP1WorkerSummary, CPartCodecs};
 use crate::f2::storage::l0::rowbuf::{CRowBuf, CRows};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe extern "C" fn sift_part_codecs_train(
@@ -108,31 +103,6 @@ pub unsafe extern "C" fn sift_shared_dict_code(
     len: u32,
 ) -> u32 {
     unsafe { pg_global::result_out(0u32, |c| sift_r3_shared_dict_code(&*sc, col, s, len, c)) }
-}
-pub unsafe extern "C" fn sift_f2_stage_append_slice_perm(
-    rb: *const CRowBuf,
-    perm: *const c_int,
-    lo: c_int,
-    hi: c_int,
-    dels: *const CSliceStageDel,
-    ndels: c_int,
-    out: *mut CStringInfoData,
-) -> usize {
-    unsafe {
-        pg_global::result_out(0usize, |l| {
-            sift_r3_stage_append_slice_perm(rb, perm, lo, hi, dels, ndels, out, l)
-        })
-    }
-}
-pub unsafe extern "C" fn sift_stage_del_hash_build(
-    ended: *const CPendDelRec,
-    nended: c_int,
-) -> CStageDelHash {
-    unsafe {
-        pg_global::result_out(zeroed(), |dh| {
-            sift_r3_stage_del_hash_build(ended, nended, dh)
-        })
-    }
 }
 pub unsafe extern "C" fn sift_stream_skip_add(
     w: *mut c_void,

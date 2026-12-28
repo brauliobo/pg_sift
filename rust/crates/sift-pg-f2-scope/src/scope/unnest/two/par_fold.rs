@@ -307,18 +307,17 @@ pub(crate) struct StreamParState {
         Option<Box<crate::scope::unnest::two_plan::helpers::OuterKvecScratch>>,
     pub(crate) fold: *mut c_void,
     pub(crate) outer_plan_box: *mut c_void,
-    pub(crate) serial_cb: unsafe extern "C" fn(
+    pub(crate) serial_cb: unsafe fn(
         *mut c_void,
         *const c_void,
         *const *mut CSiftVec,
         *const *mut CSiftVec,
         *const [u64; SIFT_VEC_WORDS],
     ),
-    pub(crate) finish_fact_cb: unsafe extern "C" fn(*mut c_void),
+    pub(crate) finish_fact_cb: unsafe fn(*mut c_void),
     pub(crate) emit_cb:
         unsafe extern "C" fn(*mut c_void, i32, u16, *const *mut CSiftVec, u32, *const usize, u32),
-    pub(crate) emit_words_cb:
-        unsafe extern "C" fn(*mut c_void, i32, *const i64, u32, *const usize, u32),
+    pub(crate) emit_words_cb: unsafe fn(*mut c_void, i32, *const i64, u32, *const usize, u32),
     pub(crate) arg: *mut c_void,
     pub(crate) rejected_ptr: *mut bool,
 }

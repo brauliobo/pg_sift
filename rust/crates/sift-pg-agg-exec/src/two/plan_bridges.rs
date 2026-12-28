@@ -8,11 +8,10 @@ use crate::unnest::plan::sift_agg_elem_int_bits;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::slice;
 use sift_agg_two::plan::{
-    TwoGenKeyMeta, star_keeps_fact, two_arm_raw_cost, two_arm_scope_cost, two_arm_stored_blend,
-    two_arm_stored_fallback_cost, two_bin_op_of_name, two_common_key_mask, two_covers_all,
-    two_explain_has_nonzero, two_ext_preserves_any_dim, two_gen_avail_mem,
-    two_gen_fits_generic_keys, two_gen_unkeyed_fits, two_guard_blocks_dim,
-    two_inner_spec_header_ok, two_map_inner_elem_agg, two_mapping_entity_dim, two_plan_header_ok,
+    TwoGenKeyMeta, star_keeps_fact, two_arm_scope_cost, two_bin_op_of_name, two_common_key_mask,
+    two_covers_all, two_explain_has_nonzero, two_ext_preserves_any_dim, two_gen_fits_generic_keys,
+    two_guard_blocks_dim, two_inner_spec_header_ok, two_map_inner_elem_agg, two_mapping_entity_dim,
+    two_plan_header_ok,
 };
 /// C-ABI mirror of `TwoGenKeyMeta` (`src/agg/two/cost.c`).
 #[repr(C)]
@@ -32,13 +31,7 @@ pub struct CTwoSummaryMemo {
     pub read_cost: [f64; 32],
     pub n: c_int,
 }
-type DimCompatCb = unsafe extern "C" fn(*mut c_void, c_int, c_int) -> bool;
-pub fn sift_rs_two_gen_avail_mem(hash_limit: u64, work_mem_kb: c_int, has_dist: bool) -> f64 {
-    two_gen_avail_mem(hash_limit, work_mem_kb, has_dist)
-}
-pub fn sift_rs_two_gen_unkeyed_fits(ngenref: c_int, nsets: c_int, avail: f64) -> bool {
-    two_gen_unkeyed_fits(ngenref, nsets, avail)
-}
+type DimCompatCb = unsafe fn(*mut c_void, c_int, c_int) -> bool;
 pub fn sift_rs_two_gen_fits_generic(
     keyed_sets: c_int,
     naggs: c_int,
@@ -100,14 +93,6 @@ pub unsafe fn sift_rs_two_memo_put(
         m.n += 1;
     }
 }
-pub fn sift_rs_two_arm_stored_blend(
-    stored: f64,
-    stored_read_cost: f64,
-    stream_cost: f64,
-    children_cost: f64,
-) -> f64 {
-    two_arm_stored_blend(stored, stored_read_cost, stream_cost, children_cost)
-}
 pub unsafe fn sift_rs_two_arm_scope_cost(
     arm_rows: f64,
     stored: f64,
@@ -118,17 +103,6 @@ pub unsafe fn sift_rs_two_arm_scope_cost(
     let (fc, cost) = two_arm_scope_cost(arm_rows, stored, read_cost, stream_cost);
     unsafe { sift_pg_base::guard::write_opt(fold_cells_out, fc) };
     cost
-}
-pub fn sift_rs_two_arm_stored_fallback_cost(
-    cp_total_cost: f64,
-    cp_rows: f64,
-    cpu_tuple_cost: f64,
-    stored: f64,
-) -> f64 {
-    two_arm_stored_fallback_cost(cp_total_cost, cp_rows, cpu_tuple_cost, stored)
-}
-pub fn sift_rs_two_arm_raw_cost(cp_total_cost: f64, cp_rows: f64, cpu_tuple_cost: f64) -> f64 {
-    two_arm_raw_cost(cp_total_cost, cp_rows, cpu_tuple_cost)
 }
 pub fn sift_rs_two_accum_arm_stats(ex: &mut CSiftAggExplainStats, st: &CSiftAggScanStats) {
     let (e, s) = (&mut *ex, &*st);

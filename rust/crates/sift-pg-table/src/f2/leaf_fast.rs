@@ -618,9 +618,7 @@ pub fn statement_start() -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub fn check_interrupts() -> Result<(), SiftError> {
-    sift_pg_base::pg::check_interrupts()
-}
+pub use sift_pg_base::pg::check_interrupts;
 pub fn timestamp() -> Result<u64, SiftError> {
     unsafe { Ok(GetCurrentTimestamp() as u64) }
 }

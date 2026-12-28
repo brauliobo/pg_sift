@@ -245,7 +245,7 @@ struct SlabPickCtx {
     rel: *mut HostRel,
     x: *mut CSiftXlog,
 }
-unsafe extern "C" fn pick_read_chain_cb(
+unsafe fn pick_read_chain_cb(
     ctx: *mut c_void,
     blk: u32,
     out_page: *mut u8,

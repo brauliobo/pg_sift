@@ -587,7 +587,7 @@ pub(crate) unsafe fn sift_preagg_images_finish(
         true
     }
 }
-pub(crate) unsafe extern "C" fn sift_preagg_remap_prior_image_key(
+pub(crate) unsafe fn sift_preagg_remap_prior_image_key(
     arg: *mut c_void,
     leaf: c_int,
     key: *mut i64,

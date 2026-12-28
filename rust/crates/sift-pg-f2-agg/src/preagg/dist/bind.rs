@@ -134,7 +134,7 @@ fn cal_value_compute_and_cache(
     });
     (state, trunc_ts, d0)
 }
-pub(crate) unsafe fn cal_value_inner(
+pub unsafe fn cal_value_inner(
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     dim: c_int,
@@ -190,18 +190,7 @@ pub(crate) unsafe fn cal_value_inner(
         true
     }
 }
-pub unsafe fn sift_agg_preagg_cal_value(
-    cd: *const CSiftPreaggCubeDesc,
-    grp: *const CSiftPreaggGroupHdr,
-    dim: c_int,
-    stride: i64,
-    typid: u32,
-    date_source: bool,
-    check_tz: bool,
-    out: &mut i64,
-) -> bool {
-    unsafe { cal_value_inner(cd, grp, dim, stride, typid, date_source, check_tz, out) }
-}
+pub use self::cal_value_inner as sift_agg_preagg_cal_value;
 pub(crate) unsafe fn sift_agg_preagg_month_pred_verdict(
     p: *const SiftColPred,
     month_id: i32,

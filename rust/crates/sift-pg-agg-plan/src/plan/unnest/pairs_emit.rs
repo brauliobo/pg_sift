@@ -413,11 +413,7 @@ struct UnChunkCtx {
     row: u32,
     late: *const *mut c_void,
 }
-unsafe extern "C" fn un_chunk_flush_cb(
-    arg: *mut c_void,
-    m: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn un_chunk_flush_cb(arg: *mut c_void, m: u32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let c = &*arg.cast::<UnChunkCtx>();
@@ -426,11 +422,7 @@ unsafe extern "C" fn un_chunk_flush_cb(
         crate::guard::run_ffi(err, _f)
     }
 }
-unsafe extern "C" fn un_chunk_late_cb(
-    arg: *mut c_void,
-    k: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn un_chunk_late_cb(arg: *mut c_void, k: u32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let c = &*arg.cast::<UnChunkCtx>();
@@ -483,7 +475,7 @@ struct PairBufCtx {
     row: u32,
     late: *const *mut c_void,
 }
-unsafe extern "C" fn pair_buf_flush_cb(
+unsafe fn pair_buf_flush_cb(
     arg: *mut c_void,
     pidx: *const u32,
     eidx: *const u32,
@@ -507,7 +499,7 @@ unsafe extern "C" fn pair_buf_flush_cb(
         crate::guard::run_ffi(err, _f)
     }
 }
-unsafe extern "C" fn pair_buf_copy_cb(
+unsafe fn pair_buf_copy_cb(
     arg: *mut c_void,
     col: c_int,
     orig: u64,
@@ -531,11 +523,7 @@ unsafe extern "C" fn pair_buf_copy_cb(
         crate::guard::run_ffi(err, _f)
     }
 }
-unsafe extern "C" fn pair_buf_late_cb(
-    arg: *mut c_void,
-    k: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn pair_buf_late_cb(arg: *mut c_void, k: u32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let c = &*arg.cast::<PairBufCtx>();

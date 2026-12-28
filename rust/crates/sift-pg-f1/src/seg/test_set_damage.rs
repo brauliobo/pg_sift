@@ -60,7 +60,7 @@ fn decode_unit_chunk_keys(
         Ok((ch, keys))
     }
 }
-pub unsafe extern "C" fn sift_rs_test_unit_set_damage(
+pub unsafe fn sift_rs_test_unit_set_damage(
     seg: *mut SiftColSegmentC,
     u: u32,
     max_blobs: i64,
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn sift_rs_test_unit_set_damage(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_test_unit_run_damage(
+pub unsafe fn sift_rs_test_unit_run_damage(
     seg: *mut SiftColSegmentC,
     u: u32,
     max_blobs: i64,
@@ -333,7 +333,7 @@ pub unsafe extern "C" fn sift_rs_test_unit_run_damage(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_test_seg_span(
+pub unsafe fn sift_rs_test_seg_span(
     which: c_int,
     seg: *mut SiftColSegmentC,
     off: *mut u64,

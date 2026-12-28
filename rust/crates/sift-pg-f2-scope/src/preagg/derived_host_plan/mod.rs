@@ -56,17 +56,6 @@ const SIFT_STAT_BASE_ROWS_RESCANNED: c_int = 31;
 use crate::f2::consts::SIFT_F2_PHASE_WRITE;
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct CPartList {
-    _head: [u8; 16],
-    nparts: c_int,
-    _pad0: u32,
-    parts: *const SiftPartDesc,
-}
-const _: () = assert!(size_of::<CPartList>() == 32);
-const _: () = assert!(offset_of!(CPartList, nparts) == 16);
-const _: () = assert!(offset_of!(CPartList, parts) == 24);
-#[repr(C)]
-#[derive(Copy, Clone)]
 pub(crate) struct CPartitionEntry {
     pub(crate) part_id: u64,
     _mid: [u8; 104],
@@ -157,24 +146,10 @@ unsafe extern "C" {
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 use crate::f2::preagg::common::{sift_f2c_phase_visit, sift_manifest_new_gen};
 use crate::f2::preagg::derived_run::sift_col_meta_read;
+use crate::host::sift_col_meta_note_ok;
+use crate::host::sift_f2_progress_parts;
+use crate::host::sift_f2_progress_phase;
 use crate::pg::externs::qsort;
-#[inline]
-unsafe fn sift_f2_progress_parts(index: *mut sift_abi::HostRel, total_rows: u64, n: c_int) {
-    unsafe { crate::host::sift_f2_progress_parts(index, total_rows, n) }
-}
-#[inline]
-fn sift_f2_progress_phase(phase: c_int) {
-    crate::host::sift_f2_progress_phase(phase)
-}
-#[inline]
-unsafe fn sift_col_meta_note_ok(
-    index: *mut sift_abi::HostRel,
-    job: c_int,
-    start_ts: i64,
-    shrunk: bool,
-) {
-    unsafe { crate::host::sift_col_meta_note_ok(index, job, start_ts, shrunk) }
-}
 /* ---- 1. Public C-ABI derived source helpers ---- */
 pub(crate) unsafe fn sift_derived_source_part(
     base: *mut c_void,
@@ -455,7 +430,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
     spec_in: *const CPreaggIndexSpec,
     lplanner_buf: *mut CLookupPlanner,
     dirty: &mut SiftDerivedDirty,
-    is_inc_check: unsafe extern "C" fn(*const c_void, c_int, u64) -> bool,
+    is_inc_check: unsafe fn(*const c_void, c_int, u64) -> bool,
 ) {
     unsafe {
         let ops = sift_derived_ops(index);

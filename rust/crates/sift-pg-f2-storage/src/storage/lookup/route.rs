@@ -1,7 +1,6 @@
 use crate::f2::consts::SEC_LOOKUP_ROUTE;
 use crate::f2::storage::abi::SiftPartDesc;
 use crate::f2::storage::abi::granule::maxalign64 as align8;
-use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::lookup::raw_map::{CDerivedListHdr, route_view_fields_of};
 use crate::f2::storage::part::base::read::sift_part_section;
@@ -67,32 +66,14 @@ pub struct SiftLookupRouteView {
     cb: PgMcxtCallback,
     rs: *mut RouteViewEngine,
 }
+use self::part_section_length as sift_part_section_length;
+use self::part_view_section as sift_part_view_section;
 use crate::f2::storage::lookup::impact::sift_part_open_desc;
-#[inline]
-unsafe fn sift_part_section_length(
-    rel: *mut sift_abi::HostRel,
-    part: *const CSiftPart,
-    sec: *const crate::f2::storage::part::base::CSecDirEntry,
-) -> u64 {
-    unsafe { part_section_length(rel, part, sec) }
-}
-#[inline]
-unsafe fn sift_part_view_section(
-    rel: *mut sift_abi::HostRel,
-    part: *const CSiftPart,
-    sec: *const crate::f2::storage::part::base::CSecDirEntry,
-) -> *const c_void {
-    unsafe { part_view_section(rel, part, sec) }
-}
 #[inline]
 unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, part_in: *const CPartIn) -> SiftPartDesc {
     unsafe { part_write(rel, part_in.cast()) }
 }
-unsafe extern "C" {}
-#[inline]
-unsafe fn sift_manifest_new_gen(rel: *mut sift_abi::HostRel, level: u32) -> u64 {
-    unsafe { crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen(rel, level) }
-}
+use crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen;
 use sift_pg_core::sys::runtime::spool::{
     sift_spool_len, sift_spool_rewind, sift_spool_seek, sift_spool_spilled,
 };

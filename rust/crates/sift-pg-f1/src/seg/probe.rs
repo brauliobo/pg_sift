@@ -140,7 +140,7 @@ pub(crate) unsafe fn probe_open_impl(
         Ok(Box::into_raw(pr).cast())
     }
 }
-pub(crate) unsafe fn probe_close_impl(h: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn probe_close_impl(h: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         if h.is_null() {
             return Ok(());
@@ -198,9 +198,7 @@ pub(crate) unsafe fn sift_rs_probe_open(
     *out = h;
     Ok(())
 }
-pub unsafe fn sift_rs_probe_close(h: *mut c_void) -> Result<(), SiftError> {
-    unsafe { probe_close_impl(h) }
-}
+pub use self::probe_close_impl as sift_rs_probe_close;
 pub unsafe fn sift_rs_probe_key(
     h: *mut c_void,
     addr: u64,

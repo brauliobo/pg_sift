@@ -9,7 +9,6 @@ use crate::ile::pg::{
     list_nth, mcxt_switch, node_tag, ptr_u64, tree_mutate, u64_ptr,
 };
 use crate::ile::pg::{raise_cte_level, remap_var, set_join_quals};
-use crate::ile_pg_entry;
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::dim::lateral_memo::{
     CLatDimPlan, CLatKeyedPlan, lat_memo_with_reg, sift_rs_lat_memo_gone,
@@ -40,13 +39,6 @@ pub struct CSiftAggLatLevels {
     pub up1: bool,
     pub up2: bool,
     pub deeper: bool,
-}
-/// C-ABI mirror of `SiftAggLatLift` (`src/agg/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggLatLift {
-    pub map: *const u32,
-    pub ok: bool,
 }
 pub fn lat_levels_walk(n: *mut c_void, r: &mut CSiftAggLatLevels) -> Result<(), SiftError> {
     if n.is_null() {
@@ -499,24 +491,6 @@ pub fn lateral_memo_find_dim_impl(
         None => Ok(false),
     }
 }
-pub fn sift_agg_lateral_memo_find_dim(
-    root: *mut sift_abi::HostPlannerInfo,
-    dq: *const c_void,
-    ix_oid: u32,
-    attrs: *const c_void,
-    unread: bool,
-    ranked: bool,
-    build_sup: *const c_void,
-    sup_arg: *mut c_void,
-    out: *mut CLatDimPlan,
-    ok_out: &mut bool,
-) -> bool {
-    ile_pg_entry!(false, {
-        lateral_memo_find_dim_impl(
-            root, dq, ix_oid, attrs, unread, ranked, build_sup, sup_arg, out, ok_out,
-        )
-    })
-}
 pub fn lateral_memo_put_dim_impl(
     root: *mut sift_abi::HostPlannerInfo,
     dq: *const c_void,
@@ -548,20 +522,6 @@ pub fn lateral_memo_put_dim_impl(
             ok,
             snap,
         )
-    })
-}
-pub fn sift_agg_lateral_memo_put_dim(
-    root: *mut sift_abi::HostPlannerInfo,
-    dq: *const c_void,
-    ix_oid: u32,
-    attrs: *const c_void,
-    unread: bool,
-    ranked: bool,
-    ok: bool,
-    plan: &CLatDimPlan,
-) {
-    ile_pg_entry!((), {
-        lateral_memo_put_dim_impl(root, dq, ix_oid, attrs, unread, ranked, ok, plan)
     })
 }
 pub fn lateral_memo_plan_keyed_impl(
@@ -603,20 +563,6 @@ pub fn lateral_memo_plan_keyed_impl(
         }
     }
     Ok(true)
-}
-pub fn sift_agg_lateral_memo_plan_keyed(
-    root: *mut sift_abi::HostPlannerInfo,
-    kq: *mut c_void,
-    keys: *const c_void,
-    attrs: *const c_void,
-    aliasname: *const c_char,
-    build_sup: *const c_void,
-    sup_arg: *mut c_void,
-    out: *mut CLatKeyedPlan,
-) -> bool {
-    ile_pg_entry!(false, {
-        lateral_memo_plan_keyed_impl(root, kq, keys, attrs, aliasname, build_sup, sup_arg, out)
-    })
 }
 /* ---- 2. exists_rel (`sift_agg_exists_plain_rel_dim`) ---- */
 pub use super::exists_rel::exists_plain_rel_dim_impl;

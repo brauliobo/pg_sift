@@ -5,8 +5,8 @@ use crate::leaf::pg::{
 };
 use crate::scan::am_exec::{
     pa_deferred_leaf_zone_impl, pa_deferred_load_elems_impl, pa_part_dicts_answer_impl,
-    pa_prefetch_window_impl, pa_zones_check_impl, scan_ambeginscan_impl, scan_amendscan_impl,
-    scan_amgetbitmap_impl, scan_amrescan_impl, scan_sink_run_impl,
+    pa_prefetch_window_impl, pa_zones_check_impl, scan_amendscan_impl, scan_amgetbitmap_impl,
+    scan_amrescan_impl, scan_sink_run_impl,
 };
 use crate::scan::bridge::CSiftTidIndexEntry;
 use crate::scan::frontier::CSiftF2Bound;
@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_r3_rs_ambeginscan(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _res = scan_ambeginscan_impl(index, nkeys, norderbys, err);
+        let _res = crate::leaf::pg::sift_f2as_pg_am_beginscan(index, nkeys, norderbys, err);
         finish_out(out, err, _res)
     }
 }

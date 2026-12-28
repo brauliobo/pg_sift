@@ -1,6 +1,8 @@
 //! Pure-Rust dead-LEFT dim classification, dead-lookup binding, recordset layout/tie-break,
 //! and test-dim key validation (`src/agg/unnest/{cells_two_dead,recordset,test_dim}.c`).
 
+use crate::agg_tail::SAGG_SRC_DIM;
+use crate::unnest::plan::{SAGG_SRC_ATTR, SAGG_SRC_ELEM};
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
 use sift_abi::pg::{
     BOOLOID, BPCHAROID, DATEOID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, UUIDOID, VARCHAROID,
@@ -12,10 +14,6 @@ use crate::unnest::plan::SAGG_J_INNER_EQUI;
 use crate::unnest::plan::SAGG_J_LEFT_EQUI;
 use crate::unnest::plan::SAGG_J_RANGE_SMALL;
 use crate::unnest::plan::SAGG_J_SEMI_EQUI;
-
-const SAGG_SRC_ATTR: u32 = 0;
-const SAGG_SRC_DIM: u32 = 1;
-const SAGG_SRC_ELEM: u32 = 2;
 
 /// Per-dim metadata input to [`classify_two_filter_dims`].
 #[derive(Copy, Clone, Debug, Default)]

@@ -233,7 +233,7 @@ pub(crate) unsafe fn sift_rs_maint_wbuf_read_due(
     segs: &[SiftSegEntry],
 
     least: f64,
-    decoded_cb: unsafe extern "C" fn(index: *mut HostRel, meta: *const c_void, seg_gen: u64) -> u64,
+    decoded_cb: unsafe fn(index: *mut HostRel, meta: *const c_void, seg_gen: u64) -> u64,
     due_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -263,7 +263,7 @@ pub(crate) unsafe fn sift_rs_maint_clean_apart(
     sel: *const SiftSegEntry,
     n: c_int,
     vac_cap: u64,
-    spans_cb: unsafe extern "C" fn(seg: *mut SiftColSegmentC, out: *mut SbSpansC),
+    spans_cb: unsafe fn(seg: *mut SiftColSegmentC, out: *mut SbSpansC),
     out_apart: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -311,7 +311,7 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
     scx: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,
-    bound_cb: unsafe extern "C" fn(
+    bound_cb: unsafe fn(
         seg: *mut SiftColSegmentC,
         hi: bool,
         b: *mut SiftBound,

@@ -43,14 +43,11 @@ pub use self::externs::{
     sift_r3_gpw_xid_to_fxid,
 };
 pub(crate) use self::externs::{
-    sift_r3_gpw_agg_totals_join_try, sift_r3_gpw_codecs_free, sift_r3_gpw_codecs_train_try,
-    sift_r3_gpw_dict_enc_adopt_try, sift_r3_gpw_dict_enc_build_try,
-    sift_r3_gpw_granule_encode_buf_try, sift_r3_gpw_is_testing, sift_r3_gpw_kll_add_sec_try,
-    sift_r3_gpw_marks_join_try, sift_r3_gpw_part_granule_dir_try, sift_r3_gpw_part_in_memory_try,
-    sift_r3_gpw_part_read_granule_try, sift_r3_gpw_part_read_section_try,
-    sift_r3_gpw_part_read_tids_try, sift_r3_gpw_part_write_try, sift_r3_gpw_preagg_join_try,
-    sift_r3_gpw_range_zone_build_try, sift_r3_gpw_range_zone_join_try, sift_r3_gpw_skip_build_try,
-    sift_r3_gpw_write_version_try,
+    sift_r3_gpw_codecs_train_try, sift_r3_gpw_dict_enc_adopt_try, sift_r3_gpw_dict_enc_build_try,
+    sift_r3_gpw_is_testing, sift_r3_gpw_kll_add_sec_try, sift_r3_gpw_marks_join_try,
+    sift_r3_gpw_part_granule_dir_try, sift_r3_gpw_part_in_memory_try,
+    sift_r3_gpw_part_read_granule_try, sift_r3_gpw_part_write_try, sift_r3_gpw_preagg_join_try,
+    sift_r3_gpw_range_zone_join_try, sift_r3_gpw_skip_build_try, sift_r3_gpw_write_version_try,
 };
 pub use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
@@ -60,7 +57,6 @@ pub use crate::f2::storage::abi::consts::{
 pub use crate::f2::storage::abi::consts::{
     SIFT_EXC_CLS_SHORT_STR, SIFT_EXC_CLS_VALID, SIFT_EXC_CLS_WIDE_BLOB,
 };
-use crate::f2::storage::abi::granule::CGranuleIn;
 use crate::f2::storage::granule::part::CPartDicts;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};

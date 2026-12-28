@@ -129,21 +129,20 @@ pub struct CGpuDriveDiag {
     pub prog_err_sqlstate: u32,
     pub prog_err_msg: *const c_char,
 }
-type StreamEmitFn = unsafe extern "C" fn(*mut c_void, u32, *const c_void, u32, u32, u64);
+type StreamEmitFn = unsafe fn(*mut c_void, u32, *const c_void, u32, u32, u64);
 #[derive(Debug)]
 pub struct CGpuScanHostVtbl {
-    pub open_plan:
-        unsafe extern "C" fn(*mut c_void, *mut CGpuPlanView, *mut SiftErrBuf) -> SiftStatus,
-    pub free_plan: unsafe extern "C" fn(*mut c_void),
-    pub open_units: unsafe extern "C" fn(
+    pub open_plan: unsafe fn(*mut c_void, *mut CGpuPlanView, *mut SiftErrBuf) -> SiftStatus,
+    pub free_plan: unsafe fn(*mut c_void),
+    pub open_units: unsafe fn(
         *mut c_void,
         *mut u32,
         *mut u32,
         *mut *const c_char,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub units_rank: unsafe extern "C" fn(*mut c_void) -> bool,
-    pub emit_unit: unsafe extern "C" fn(
+    pub units_rank: unsafe fn(*mut c_void) -> bool,
+    pub emit_unit: unsafe fn(
         *mut c_void,
         u32,
         *mut bool,
@@ -154,22 +153,11 @@ pub struct CGpuScanHostVtbl {
         *mut *const c_char,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub sync_job: unsafe extern "C" fn(*mut c_void, u32, *const CGpuJobMeta, u32, u8),
-    pub job_metrics: unsafe extern "C" fn(*mut c_void, u32, u32, *mut u64, *mut bool, *mut u64),
-    pub cost_eval: unsafe extern "C" fn(
-        *mut c_void,
-        u32,
-        bool,
-        f64,
-        f64,
-        f64,
-        f64,
-        f64,
-        u32,
-        *mut f64,
-        *mut f64,
-    ),
-    pub open_conn: unsafe extern "C" fn(
+    pub sync_job: unsafe fn(*mut c_void, u32, *const CGpuJobMeta, u32, u8),
+    pub job_metrics: unsafe fn(*mut c_void, u32, u32, *mut u64, *mut bool, *mut u64),
+    pub cost_eval:
+        unsafe fn(*mut c_void, u32, bool, f64, f64, f64, f64, f64, u32, *mut f64, *mut f64),
+    pub open_conn: unsafe fn(
         *mut c_void,
         bool,
         *mut *const CSiftVkCaps,
@@ -178,17 +166,11 @@ pub struct CGpuScanHostVtbl {
         *mut *const c_char,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub close_conn: unsafe extern "C" fn(*mut c_void),
-    pub conn_error: unsafe extern "C" fn(*mut c_void) -> *const c_char,
-    pub check_resident: unsafe extern "C" fn(
-        *mut c_void,
-        u64,
-        u32,
-        u32,
-        *mut *const u8,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
-    pub run_job_range: unsafe extern "C" fn(
+    pub close_conn: unsafe fn(*mut c_void),
+    pub conn_error: unsafe fn(*mut c_void) -> *const c_char,
+    pub check_resident:
+        unsafe fn(*mut c_void, u64, u32, u32, *mut *const u8, *mut SiftErrBuf) -> SiftStatus,
+    pub run_job_range: unsafe fn(
         *mut c_void,
         u32,
         u32,
@@ -204,7 +186,7 @@ pub struct CGpuScanHostVtbl {
         StreamEmitFn,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub fold_group: unsafe extern "C" fn(
+    pub fold_group: unsafe fn(
         *mut c_void,
         *const i64,
         u64,
@@ -213,15 +195,10 @@ pub struct CGpuScanHostVtbl {
         bool,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub locate_gran: unsafe extern "C" fn(*mut c_void, u32, *mut u32, *mut u64, *mut u32),
-    pub record_retry:
-        unsafe extern "C" fn(*mut c_void, u32, *const u64, *mut SiftErrBuf) -> SiftStatus,
-    pub alloc_cands: unsafe extern "C" fn(
-        *mut c_void,
-        u32,
-        *mut *mut CSiftGpuCand,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
+    pub locate_gran: unsafe fn(*mut c_void, u32, *mut u32, *mut u64, *mut u32),
+    pub record_retry: unsafe fn(*mut c_void, u32, *const u64, *mut SiftErrBuf) -> SiftStatus,
+    pub alloc_cands:
+        unsafe fn(*mut c_void, u32, *mut *mut CSiftGpuCand, *mut SiftErrBuf) -> SiftStatus,
 }
 unsafe fn cstr_to_string(p: *const c_char) -> String {
     if p.is_null() {
@@ -305,7 +282,7 @@ struct ChunkCbBridge<'a, 'b> {
     cb: &'a mut dyn FnMut(GpuChunkData<'_>) -> Result<(), SiftStatus>,
     _marker: core::marker::PhantomData<&'b ()>,
 }
-unsafe extern "C" fn stream_emit_trampoline(
+unsafe fn stream_emit_trampoline(
     arg: *mut c_void,
     part: u32,
     data: *const c_void,
@@ -742,12 +719,8 @@ fn cand_from_safe(c: GpuTopnCand) -> CSiftGpuCand {
         row: c.row,
     }
 }
-type ExplainEmitFn = unsafe extern "C" fn(
-    *mut PgExplainState,
-    *const c_char,
-    *const c_char,
-    *mut SiftErrBuf,
-) -> SiftStatus;
+type ExplainEmitFn =
+    unsafe fn(*mut PgExplainState, *const c_char, *const c_char, *mut SiftErrBuf) -> SiftStatus;
 pub unsafe fn sift_rs_gpu_explain(
     run: *const CSiftGpuRun,
     analyze: bool,

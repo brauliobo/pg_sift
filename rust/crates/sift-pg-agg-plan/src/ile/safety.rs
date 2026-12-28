@@ -133,9 +133,6 @@ pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
         || sort_raises_impl(srt.cast(), tl.cast())?
         || set_op_sorts_raise(sop)?)
 }
-pub fn agg_query_sorts_raise(q: *const c_void) -> bool {
-    ile_pg_entry!(true, { query_sorts_raise_impl(q) })
-}
 pub fn aggref_raises_impl(a: *const c_void) -> Result<bool, SiftError> {
     let a0 = pg_op(16, ptr_u64(a), 0, 0)?;
     let fnoid = a0 as u32;
@@ -243,9 +240,6 @@ pub fn rte_has_rls_impl(
         return Ok(true);
     }
     Ok(invoker_too && owner != 0 && leaf::row_security(rw[1], 0)? == RLS_ENABLED as u64)
-}
-pub fn agg_query_rte_has_rls(q: *const c_void, rte: *const c_void) -> bool {
-    ile_pg_entry!(true, { rte_has_rls_impl(q, rte, false) })
 }
 pub fn root_rte_has_rls_impl(
     root: *mut sift_abi::HostPlannerInfo,

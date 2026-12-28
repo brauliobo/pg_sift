@@ -37,7 +37,7 @@ pub struct PaggSqlCbs {
         out: *mut usize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub w128_numeric: unsafe extern "C" fn(
+    pub w128_numeric: unsafe fn(
         lo: u64,
         hi: i64,
         scale: c_int,

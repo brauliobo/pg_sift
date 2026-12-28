@@ -23,7 +23,7 @@ pub struct CSiftAggStreamIn {
     pub doc_valid: *const u64,
     pub ev: *const CSiftVec,
 }
-type EvalStepCb = unsafe extern "C" fn(
+type EvalStepCb = unsafe fn(
     *mut c_void,
     c_int,
     *const CSiftVec,
@@ -32,17 +32,7 @@ type EvalStepCb = unsafe extern "C" fn(
     *mut u64,
     *mut SiftErrBuf,
 ) -> SiftStatus;
-type EvalPartCb = unsafe extern "C" fn(
-    *mut c_void,
-    c_int,
-    c_int,
-    *const CSiftVec,
-    u32,
-    u32,
-    *mut u64,
-    *mut SiftErrBuf,
-) -> SiftStatus;
-type EvalOrArmCb = unsafe extern "C" fn(
+type EvalPartCb = unsafe fn(
     *mut c_void,
     c_int,
     c_int,
@@ -52,7 +42,17 @@ type EvalOrArmCb = unsafe extern "C" fn(
     *mut u64,
     *mut SiftErrBuf,
 ) -> SiftStatus;
-type EvalDimCb = unsafe extern "C" fn(
+type EvalOrArmCb = unsafe fn(
+    *mut c_void,
+    c_int,
+    c_int,
+    *const CSiftVec,
+    u32,
+    u32,
+    *mut u64,
+    *mut SiftErrBuf,
+) -> SiftStatus;
+type EvalDimCb = unsafe fn(
     *mut c_void,
     c_int,
     *const CSiftVec,
@@ -64,7 +64,7 @@ type EvalDimCb = unsafe extern "C" fn(
     *mut u64,
     *mut SiftErrBuf,
 ) -> SiftStatus;
-type DimOnPredCb = unsafe extern "C" fn(
+type DimOnPredCb = unsafe fn(
     *mut c_void,
     *const u64,
     *mut *const bool,

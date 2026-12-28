@@ -196,7 +196,7 @@ pub unsafe fn sift_rs_preagg_compute_rem_want(
     }
     Ok(())
 }
-pub type SiftCorrInternFn = unsafe extern "C" fn(
+pub type SiftCorrInternFn = unsafe fn(
     *mut core::ffi::c_void,
     c_int,
     *const c_char,

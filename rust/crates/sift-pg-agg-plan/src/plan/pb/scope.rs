@@ -16,7 +16,7 @@ use crate::plan::cost::scope::sift_rs_scope_readiness_refusal as scope_readiness
 use crate::plan::cte::decisions::sift_rs_f6_marker_join_reason;
 use crate::plan::host::pg;
 use crate::plan::pb::leaf::{pb_slice_mut, pb_slice_ro};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 use sift_scope_plan::{bin_band_arm_eff, bin_band_finalize, bin_band_remainder};
@@ -166,18 +166,8 @@ pub fn scope_finalize_bin_bands_rs(p: *mut c_void) -> Result<bool, SiftError> {
         ))
     }
 }
-pub(super) fn scope_compile_member_rollup_rs(
-    p: *mut c_void,
-    tlist: *mut sift_abi::PgList,
-) -> Result<bool, SiftError> {
-    super::rollup_markers::scope_compile_member_rollup_rs(p, tlist)
-}
-pub fn scope_shape_why_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rels: *mut sift_abi::PgBitmapset,
-) -> Result<*const c_char, SiftError> {
-    super::rollup_markers::scope_shape_why_rs(root, rels)
-}
+pub(super) use super::rollup_markers::scope_compile_member_rollup_rs;
+pub use super::rollup_markers::scope_shape_why_rs;
 pub fn scope_open_rs(p: *mut c_void) -> Result<(), SiftError> {
     let mut sa = backend::win_scope::ScopeRelation::default();
     sa.plan = p;

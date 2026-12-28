@@ -3,6 +3,7 @@
 //! drained from `src/bm25/bridge/{postw.c,postw_spool.c,postw_int.h}` into
 //! `#![forbid(unsafe_code)]` Rust.
 
+use crate::dict::{SIFT_INLINE_MAX, SIFT_TERM_ALL_TF1, SIFT_TERM_INLINE, SIFT_TERM_POS};
 use crate::varint::align4;
 use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
@@ -18,12 +19,7 @@ use crate::posting::postw_logic::{
 const POSTW_KEEP: usize = 65_536;
 const POSTW_POS_BYTES: u64 = 24;
 const SIFT_POSTW_BYTES: u64 = 10;
-const SIFT_INLINE_MAX: usize = 2;
 const SIFT_INLINE_POS_MAX: usize = 256;
-
-const SIFT_TERM_ALL_TF1: u8 = 0x04;
-const SIFT_TERM_INLINE: u8 = 0x02;
-const SIFT_TERM_POS: u8 = 0x08;
 
 /// Spool slot IDs managed by the C host during spooled term emission.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]

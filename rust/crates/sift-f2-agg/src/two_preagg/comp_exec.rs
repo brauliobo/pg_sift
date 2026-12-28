@@ -1,6 +1,7 @@
 //! Companion index, granule-set, lookup-chain, and cell-accumulator helpers for
 //! `src/col/f2/agg/two_preagg_{comp,par,shared}.c` (`#![forbid(unsafe_code)]`).
 
+pub(crate) use crate::map_preagg::emit_cost::DIST_SRC_LIST;
 use std::collections::HashSet;
 
 use crate::preagg::plan_live::comp_index_hash;
@@ -18,8 +19,6 @@ pub const STWO_AGG_ELEM_CNT_STAR: u8 = 8;
 pub const STWO_AGG_ELEM_CNT_COL: u8 = 9;
 pub const STWO_AGG_BIN_COUNT: u8 = 10;
 pub const STWO_AGG_DIST_ATTR: u8 = 11;
-
-pub(crate) const DIST_SRC_LIST: u8 = 3;
 
 /// Open-addressed granule membership set keyed by `(relid, part_gen, granule)` with
 /// `TWO_GRAN_WHOLE_PART` matching every granule in a part.

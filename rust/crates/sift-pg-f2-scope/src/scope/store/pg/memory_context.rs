@@ -424,7 +424,7 @@ pub(crate) unsafe fn sift_pg_colz_require(
 ) -> SiftStatus {
     unsafe { access::sift_f2s_pg_colz_require(i64::from(alg), what.cast_mut().cast(), err) }
 }
-pub(crate) unsafe extern "C" fn sift_pg_w5b_colz_zstd_decomp(
+pub(crate) unsafe fn sift_pg_w5b_colz_zstd_decomp(
     src: *const u8,
     clen: usize,
     dst: *mut u8,

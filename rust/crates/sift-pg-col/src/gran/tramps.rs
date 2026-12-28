@@ -1,3 +1,4 @@
+use crate::host::f2_part::sift_rs_granule_encode;
 use crate::host::f2_part::{sift_r3_dict_enc_build, sift_r3_part_write_rows, sift_rs_promo_strs};
 use crate::host::types::CGranuleDesc as PartGranuleDesc;
 use crate::{host::f2_part::sift_exc_reader_close, host::f2_part::sift_rs_granule_tids_head};
@@ -28,10 +29,6 @@ use crate::{
     host::f2_part::sift_rs_granule_visit_wide,
 };
 use crate::{host::f2_part::sift_rs_fsst_chunk_open, host::f2_part::sift_rs_fsst_chunk_range};
-use crate::{
-    host::f2_part::sift_rs_granule_assemble_buf, host::f2_part::sift_rs_granule_chunk_put_buf,
-    host::f2_part::sift_rs_granule_encode,
-};
 use crate::{
     host::f2_part::sift_rs_granule_point_str, host::f2_part::sift_rs_granule_point_tag,
     host::f2_part::sift_rs_granule_str_codes_runs,
@@ -356,30 +353,6 @@ pub unsafe extern "C" fn sift_granule_point_tag(v: *const c_void, c: c_int, r: u
     unsafe {
         gran_result_out(ptr::null_mut(), 0, |go| {
             sift_rs_granule_point_tag(v.cast(), c, r, go)
-        })
-    }
-}
-pub unsafe fn sift_granule_chunk_put_buf(
-    b: *mut c_void,
-    r: *mut c_void,
-    in_: *const c_void,
-    c: c_int,
-) {
-    unsafe {
-        gran_call(ptr::null_mut(), |eb| {
-            sift_rs_granule_chunk_put_buf(b.cast(), r.cast(), in_.cast(), c, eb)
-        })
-    };
-}
-pub unsafe fn sift_granule_assemble_buf(
-    o: *mut c_void,
-    in_: *const c_void,
-    b: *const c_void,
-    r: *const c_void,
-) -> CGranuleDesc {
-    unsafe {
-        gran_result_out(ptr::null_mut(), CGranuleDesc::default(), |go| {
-            sift_rs_granule_assemble_buf(o.cast(), in_.cast(), b.cast(), r.cast(), go)
         })
     }
 }

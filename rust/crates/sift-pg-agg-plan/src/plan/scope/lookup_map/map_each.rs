@@ -784,8 +784,3 @@ pub unsafe extern "C" fn sift_agg_scope_const_lists_equal(
 ) -> bool {
     unsafe { scope_pg_call(false, || const_lists_equal(a, b)) }
 }
-#[allow(unused)]
-pub fn _unused_alloc_ref() {
-    let _ = pg_alloc_typed::<i32>;
-    let _ = cstr_to_pg;
-}

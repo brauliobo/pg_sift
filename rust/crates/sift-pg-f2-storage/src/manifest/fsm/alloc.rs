@@ -459,9 +459,7 @@ pub unsafe fn sift_rs_fsm_slab_pick(
     root_page: *const u8,
     prefer_partial: bool,
     skip_hint: u32,
-    read_chain_cb: Option<
-        unsafe extern "C" fn(*mut c_void, u32, *mut u8, *mut SiftErrBuf) -> SiftStatus,
-    >,
+    read_chain_cb: Option<unsafe fn(*mut c_void, u32, *mut u8, *mut SiftErrBuf) -> SiftStatus>,
     read_ctx: *mut c_void,
     out_found: &mut bool,
     out_owner_blk: &mut u32,

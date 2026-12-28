@@ -41,13 +41,6 @@ pub(crate) unsafe fn sift_f1s_free_profile_try(
     }
     st
 }
-pub(crate) unsafe fn sift_f1s_rel_nblocks_try(
-    rel: *mut sift_abi::HostRel,
-    n_out: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_f1c_rel_nblocks_try(rel, n_out, err) }
-}
 pub(crate) fn sift_f1s_rel_is_index(rel: *mut sift_abi::HostRel) -> bool {
     rel_info(rel).is_index
 }

@@ -330,7 +330,7 @@ struct ShrinkCtx {
     budget: usize,
     home: *mut CRunHome,
 }
-unsafe extern "C" fn shrink_merge_cb(
+unsafe fn shrink_merge_cb(
     arg: *mut c_void,
     sel: *mut *mut CSiftRun,
     n: c_int,

@@ -30,9 +30,7 @@ use crate::par::pin::par_quals_of;
 use crate::par::rows::CSiftParOps;
 use crate::par::run::{CParShape, sift_rs_par_grp_shape_core};
 use crate::par::run_fill::sift_rs_par_grp_fill;
-use crate::par::threads::{
-    sift_rs_par_add_leaf, sift_rs_par_grp_agg_words, sift_rs_par_unpack_grp_emit,
-};
+use crate::par::threads::{sift_rs_par_add_leaf, sift_rs_par_unpack_grp_emit};
 use crate::par::tseries::CSiftErr;
 use crate::par::wordsink::SIFT_PAR_GROUP_MAX_SUM;
 use crate::shared::plan::par_compute::CParSizes;
@@ -533,7 +531,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
 /* ---- 2. PAR_KIND_GROUP ---- */
 fn grp_agg_words(a: &CSiftAggCall) -> i32 {
     {
-        sift_rs_par_grp_agg_words(
+        sift_agg_exec::par::threads_pack::grp_agg_words(
             a.kind,
             a.arg.typid,
             a.fclause != 0,

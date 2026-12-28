@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_f2s_bridge_lookup(
         false
     }
 }
-pub(super) unsafe extern "C" fn bridge_cov_lookup_cb(
+pub(super) unsafe fn bridge_cov_lookup_cb(
     ctx: *mut c_void,
     gen_val: u64,
     found_out: *mut bool,

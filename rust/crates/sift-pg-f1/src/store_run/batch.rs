@@ -5,11 +5,11 @@ use crate::abi::ws::{
     SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW, SiftAggBatchC,
     SiftAggGranCountsC, SiftSrcDictC, SiftSrcVecC, SiftStrViewC, agg_in_vec_fill,
     cstring_to_text_datum_try, cube_offer_try, delta_changes_try, delta_next_try, f4_datum,
-    f8_datum, get_attname_try, get_base_type_try, get_typtype_try, numeric_datum_try,
-    rd_pruned_try, rd_read_try, rd_split_try, rd_tids_try, rd_vet_needed_try, sift_r3_mcxt_reset,
-    src_bridge_unit_try, src_fetch_row_try, src_fill_docs_try, src_filter_key_try,
-    src_filter_types_try, src_put_f8_int_try, src_put_num_match_try, src_read_presence_try,
-    src_read_types_try, src_text_pass_try, src_tid_narrow_try, srcdict_get_try, vexpr_filter_try,
+    f8_datum, get_attname_try, get_base_type_try, get_typtype_try, numeric_datum_try, rd_read_try,
+    rd_split_try, rd_tids_try, rd_vet_needed_try, sift_r3_mcxt_reset, src_bridge_unit_try,
+    src_fetch_row_try, src_fill_docs_try, src_filter_key_try, src_filter_types_try,
+    src_put_f8_int_try, src_put_num_match_try, src_read_presence_try, src_read_types_try,
+    src_text_pass_try, src_tid_narrow_try, srcdict_get_try, vexpr_filter_try,
 };
 use crate::common::{pg_alloc_aligned as pg_alloc, unsupported_err};
 use crate::core::store_card::SiftSrcLeafC;
@@ -667,7 +667,7 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                     if !docs_before_quals && vet_from >= 0 && !src_vet_batch(base, &mut *(out))? {
                         continue;
                     }
-                    crate::engine::misc_driver::sift_rs_f1_src_fill_heap(
+                    crate::engine::pg::src_jsonb::sift_cpg_src_fill_heap_rows(
                         base,
                         out.cast(),
                         !docs_before_quals,
@@ -707,6 +707,6 @@ pub(crate) unsafe fn sift_rs_f1_granules(
             o.reread += (*sp).rows_reread;
             ((*sp).rd, (*sp).src)
         };
-        rd_pruned_try(rd, src, out)
+        crate::leaf::pg::reader_pruned(rd.cast_mut(), src, out.cast())
     }
 }

@@ -21,7 +21,7 @@ use crate::rank::tf_encode_slice;
 use crate::varint::put_u24;
 
 const TF_PIECE: usize = 4096;
-const SIFT_F_POFF64: u8 = 0x02;
+pub(crate) const SIFT_F_POFF64: u8 = 0x02;
 const SIFT_GROUPED: u8 = 2;
 
 impl PostwDriver {

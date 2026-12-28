@@ -56,50 +56,26 @@ unsafe extern "C" {
     fn sift_f2v_wal_usage(wal: *mut u64, fpi: *mut i64);
     fn VacuumUpdateCosts();
 }
+#[cfg(feature = "testing")]
+use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts;
 pub(crate) use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_range;
 #[cfg(feature = "testing")]
 use crate::pg::externs::GetCurrentTransactionId;
 pub use crate::pg::externs::list_free;
-#[cfg(feature = "testing")]
-#[inline]
-unsafe fn sift_manifest_read_parts(
-    rel: *mut HostRel,
-    e: *const CSiftPartitionEntry,
-    np: *mut c_int,
-) -> *mut CSiftPartDesc {
-    unsafe { crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts(rel, e, np) }
-}
 #[inline]
 pub(crate) fn sift_f2st_phase_visit(which: c_int) {
     unsafe { crate::f2::storage::abi::sift_f2st_phase_visit(which) };
 }
 pub use crate::f2::storage::root::rel::meta_ops::sift_col_meta_read;
+use crate::host::sift_put_cc_ints;
 use crate::pg::externs::initStringInfo;
-#[inline]
-unsafe fn sift_put_cc_ints(
-    si: *mut c_void,
-    codes: *const i64,
-    n: c_int,
-    opt: *const c_void,
-) -> c_int {
-    unsafe { crate::host::sift_put_cc_ints(si, codes, n, opt) }
-}
 #[inline]
 unsafe fn sift_derived_has_preagg(rel: *mut HostRel) -> bool {
     unsafe { crate::host::sift_derived_has_preagg(rel.cast()) }
 }
-#[inline]
-unsafe fn sift_derived_base_oid(heap: *mut HostRel, idx_oid: u32) -> u32 {
-    unsafe { crate::host::sift_derived_base_oid(heap, idx_oid) }
-}
-#[inline]
-unsafe fn sift_try_index_open_nowait(oid: u32, lockmode: c_int, busy: *mut bool) -> *mut c_void {
-    unsafe { crate::host::sift_try_index_open_nowait(oid, lockmode, busy) }
-}
-#[inline]
-unsafe fn sift_preagg_index_granularity(idx: *mut HostRel) -> c_int {
-    unsafe { crate::host::sift_preagg_index_granularity(idx) }
-}
+use crate::host::sift_derived_base_oid;
+use crate::host::sift_preagg_index_granularity;
+use crate::host::sift_try_index_open_nowait;
 #[repr(C)]
 struct CCacheCounts {
     hits: AtomicU64,

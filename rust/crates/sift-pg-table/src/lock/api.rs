@@ -3,8 +3,8 @@ use crate::common::{
 };
 use crate::leaf::lock::{
     fi_xid_in_progress as sift_fi_host_xid_in_progress, lock_2pc_acquire_try,
-    lock_dirty_snap_apply, lock_stage_rows_among_try, mx_free as sift_mx_free,
-    mx_read_try as sift_r3_t1_mx_read_try, spill_host_ops, t1_rel_loc as sift_r3_t1_rel_loc,
+    lock_dirty_snap_apply, mx_free as sift_mx_free, mx_read_try as sift_r3_t1_mx_read_try,
+    spill_host_ops, t1_rel_loc as sift_r3_t1_rel_loc,
     t1_spec_range_key as sift_r3_t1_spec_range_key, t1_stripe_empty as sift_r3_t1_stripe_empty,
     t1_stripe_of as sift_r3_t1_stripe_of,
 };
@@ -27,11 +27,7 @@ use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{RowLockEntry, RowLockKey};
-unsafe extern "C" fn touched_spill_cb(
-    recs: *const CSiftTouched,
-    n: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn touched_spill_cb(recs: *const CSiftTouched, n: u32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             sift_rs_rowlock_spill_write_run(recs, n, spill_host_ops())
@@ -267,7 +263,14 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
             }
             let table = sift_tbl_rowlock_map();
             let mut held = vec![false; n];
-            { lock_stage_rows_among_try(rel, tids.as_ptr(), n as c_int, held.as_mut_ptr()) }?;
+            {
+                crate::host::sift_r3_stage_rows_among(
+                    rel,
+                    tids.as_ptr(),
+                    n as c_int,
+                    held.as_mut_ptr(),
+                )
+            }?;
             let mut buckets: [Vec<u64>; SIFT_ROWLOCK_PARTITIONS] =
                 core::array::from_fn(|_| Vec::new());
             for i in 0..n {

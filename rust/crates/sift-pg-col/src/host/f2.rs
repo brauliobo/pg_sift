@@ -2,20 +2,20 @@
 use core::ffi::c_char;
 host_group! { f2: F2Host {
     #[cfg(feature = "host-pg")]
-    raw_c sift_f2_str_verdict(
+    raw sift_f2_str_verdict(
         p: *const crate::host::types::SiftColPred,
         s: *const c_char,
         len: u32
     ) -> u32;
     #[cfg(feature = "host-pg")]
-    raw_c sift_f2_icontains_utf8(
+    raw sift_f2_icontains_utf8(
         collid: u32,
         nd: *const crate::host::types::CSiftLikeNeedle,
         s: *const c_char,
         len: u32
     ) -> bool;
     #[cfg(feature = "host-pg")]
-    raw_c sift_f2_str_pred(
+    raw sift_f2_str_pred(
         p: *const crate::host::types::SiftColPred,
         s: *const c_char,
         len: u32
@@ -36,7 +36,7 @@ host_group! { f2: F2Host {
         off: *mut bool
     ) -> *const c_char;
     #[cfg(feature = "host-pg")]
-    safe_c sift_rs_f2b_btree_memo_get(index_oid: u32, rel_oid: u32, member: i16, key: i16) -> u32;
+    safe sift_rs_f2b_btree_memo_get(index_oid: u32, rel_oid: u32, member: i16, key: i16) -> u32;
     #[cfg(feature = "host-pg")]
     safe sift_rs_f2b_btree_memo_put(
         slot: u32,
@@ -49,7 +49,7 @@ host_group! { f2: F2Host {
         btree_oid: u32
     );
     #[cfg(feature = "host-pg")]
-    safe_c sift_rs_f2b_find_dup_hop(
+    safe sift_rs_f2b_find_dup_hop(
         r0: u32,
         a0: i16,
         b0: i16,
@@ -68,7 +68,7 @@ host_group! { f2: F2Host {
         oid_out: *mut u32
     ) -> i32;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_f2b_group_journals_by_heap(
+    raw sift_rs_f2b_group_journals_by_heap(
         joids: *const u32,
         heaps: *const u32,
         n: u32,
@@ -112,9 +112,9 @@ host_group! { f2: F2Host {
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_f2b_managed_journal_comment(comment: *const c_char) -> bool;
     #[cfg(feature = "host-pg")]
-    safe_c sift_rs_f2b_pending_journal_clear();
+    safe sift_rs_f2b_pending_journal_clear();
     #[cfg(feature = "host-pg")]
-    safe_c sift_rs_f2b_pending_journal_has(index_oid: u32) -> bool;
+    safe sift_rs_f2b_pending_journal_has(index_oid: u32) -> bool;
     #[cfg(feature = "host-pg")]
     raw sift_rs_f2b_pending_journal_list(
         oids_out: *mut *mut u32,

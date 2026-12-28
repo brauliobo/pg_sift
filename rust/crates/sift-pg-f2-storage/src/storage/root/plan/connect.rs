@@ -1,6 +1,6 @@
 use super::prims::{
     sift_f2s3_connect_build_journal_try, sift_f2s3_connect_each_parent_try,
-    sift_f2s3_connect_resolve_finish_try, sift_f2s3_connect_resolve_prelude_try,
+    sift_f2s3_connect_resolve_prelude_try,
 };
 use crate::f2::storage::common::pg_rs_call;
 use crate::guard::run_ffi;
@@ -19,7 +19,7 @@ unsafe fn connect_resolve_impl(heap: *mut HostRel, index: *mut HostRel) -> Resul
                 sift_f2s3_connect_each_parent_try(heap, index, pass)?;
             }
         }
-        let st = sift_f2s3_connect_resolve_finish_try(heap, index, &mut eb);
+        let st = crate::f2::storage::root::leaf::f2r_resolve(heap, index.cast(), &mut eb);
         sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }

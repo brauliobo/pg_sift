@@ -22,26 +22,10 @@ use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::Ordering;
-use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::root::range::SiftBound;
-#[allow(clippy::too_many_arguments)]
-pub fn sift_rs_col_merge_switch_idx(
-    index: *mut HostRel,
-    in_segs: *const SiftSegEntry,
-    n: c_int,
-    out_segs: *const SiftSegEntry,
-    nout: c_int,
-    start: i64,
-    pf: c_int,
-    pn: c_int,
-    lo0: *const SiftBound,
-    known: *const [u8; SIFT_BOUND_BYTES],
-) -> Result<(), sift_host::SiftError> {
-    merge_switch_impl(index, in_segs, n, out_segs, nout, start, pf, pn, lo0, known)
-}
 pub unsafe fn sift_rs_maint_merge_next(
     index: *mut HostRel,
     force: bool,

@@ -176,7 +176,14 @@ pub unsafe fn sift_r3_part_stream_finish(
             let mut pa_sec = ptr::null_mut();
             if !(*w.pa()).is_null() {
                 let mut pa_len = 0u64;
-                { sift_r3_bs_preagg_finish_ng_try(*w.pa(), ng, &mut pa_len, &mut pa_sec) }?;
+                {
+                    crate::f2::storage::preagg::v2_stage::sift_rs_preagg_v2_finish_ng(
+                        (*w.pa()).cast(),
+                        ng,
+                        &mut pa_len,
+                        &mut pa_sec,
+                    )
+                }?;
                 append_section(&mut secs, &mut nsec, SEC_PREAGG, 0, pa_sec, pa_len);
             }
             unsafe fn finish_optional_sec(
@@ -185,7 +192,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                 secs: &mut [CSecInput],
                 nsec: &mut c_int,
                 tag: u16,
-                finish_fn: unsafe extern "C" fn(
+                finish_fn: unsafe fn(
                     *mut c_void,
                     u32,
                     *mut u64,
@@ -498,8 +505,8 @@ pub unsafe fn sift_r3_part_stream_finish(
                 let mut req_compat = 0u64;
                 let mut compressed = ptr::null_mut();
                 {
-                    sift_r3_bs_part_prepare_sections_try(
-                        secs.as_mut_ptr(),
+                    crate::f2::storage::part::sec_comp::sift_rs_part_prepare_sections(
+                        sift_pg_base::guard::opt_slice_mut(secs.as_mut_ptr().cast(), nsec as usize),
                         nsec,
                         hdr_ver,
                         &mut pin.fmt21_flags,
@@ -691,12 +698,4 @@ pub unsafe fn sift_r3_part_stream_abort(w_raw: *mut c_void) {
             *w.hdr_blk() = INVALID_BLOCK_NUMBER;
         }
     }
-}
-pub unsafe fn sift_r3_part_stream_release_parts(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    descs: *const CPartDesc,
-    nparts: c_int,
-) {
-    unsafe { part_stream_release_parts_impl(rel, part_id, descs, nparts) }
 }

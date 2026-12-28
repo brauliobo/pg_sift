@@ -6,14 +6,13 @@ use crate::f2::storage::build::core::stream_finish::part_stream_release_parts_im
 use crate::f2::storage::build::core::{
     CBuildPtr, CBuildRange, CBuildRangeOut, CManifestEdit, INVALID_DSA_POINTER,
     SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_PREBUILT, f2rel_spec, sift_r3_bs_alloc_grow_try,
-    sift_r3_bs_build_budget, sift_r3_bs_count_stream_part, sift_r3_bs_del_route_try,
-    sift_r3_bs_dsa_alloc_try, sift_r3_bs_dsa_free_try, sift_r3_bs_dsa_get_address,
-    sift_r3_bs_fuse_attach_try, sift_r3_bs_fuse_begin_try, sift_r3_bs_fuse_can_begin_try,
-    sift_r3_bs_fuse_decide_try, sift_r3_bs_fuse_end_try, sift_r3_bs_fuse_finish_try,
-    sift_r3_bs_fuse_flush_try, sift_r3_bs_fuse_part_try, sift_r3_bs_manifest_commit_many_try,
+    sift_r3_bs_count_stream_part, sift_r3_bs_del_route_try, sift_r3_bs_dsa_alloc_try,
+    sift_r3_bs_dsa_free_try, sift_r3_bs_dsa_get_address, sift_r3_bs_fuse_attach_try,
+    sift_r3_bs_fuse_begin_try, sift_r3_bs_fuse_can_begin_try, sift_r3_bs_fuse_decide_try,
+    sift_r3_bs_fuse_end_try, sift_r3_bs_fuse_finish_try, sift_r3_bs_fuse_flush_try,
+    sift_r3_bs_fuse_part_try, sift_r3_bs_manifest_commit_many_try,
     sift_r3_bs_needs_unique_sort_try, sift_r3_bs_shred_reset_keys_try, sift_r3_bs_stage_begin_try,
     sift_r3_bs_stage_dsa, sift_r3_bs_stage_end_try, sift_r3_bs_stage_merge_try,
-    sift_r3_bs_stage_p1_summary, sift_r3_bs_stage_plan_claims_try,
     sift_r3_bs_stage_set_shared_codecs,
 };
 use crate::f2::storage::common::{
@@ -139,7 +138,10 @@ pub unsafe fn sift_r3_f2_build_refresh_budget(
             &eb,
         )?;
         *b.nparticipants() = nparticipants;
-        *b.budget() = sift_r3_bs_build_budget(nparticipants, if sort { 2 } else { 1 });
+        *b.budget() = crate::f2::storage::build::core::build::exports::sift_r3_f2_build_budget(
+            nparticipants,
+            if sort { 2 } else { 1 },
+        );
         Ok(())
     })
 }
@@ -240,7 +242,7 @@ pub unsafe fn sift_r3_f2_build_stage_p1_summary(bs: *const HostF2Build) -> *mut 
         if st.is_null() {
             ptr::null_mut()
         } else {
-            sift_r3_bs_stage_p1_summary(st)
+            crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_p1_summary(st.cast())
         }
     }
 }
@@ -260,7 +262,14 @@ pub unsafe fn sift_r3_f2_build_stage_plan_claims(
     run_status(err, || unsafe {
         let mut eb = SiftErrBuf::default();
         let st = *CBuildPtr(bs.cast_mut().cast()).stage();
-        check_host(sift_r3_bs_stage_plan_claims_try(st, claims, &mut eb), &eb)
+        check_host(
+            crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_plan_claims(
+                st.cast(),
+                claims.cast(),
+                &mut eb,
+            ),
+            &eb,
+        )
     })
 }
 pub unsafe fn sift_r3_f2_build_stage_merge(

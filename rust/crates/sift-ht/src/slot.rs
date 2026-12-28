@@ -93,14 +93,6 @@ impl SlotAgg {
         f64::from_bits(self.i64_at(idx) as u64)
     }
 
-    #[inline]
-    pub fn i128_at(&self, idx: usize) -> i128 {
-        let off = idx * 16;
-        let mut bytes = [0u8; 16];
-        bytes.copy_from_slice(&self.raw[off..off + 16]);
-        i128::from_le_bytes(bytes)
-    }
-
     /// Initializes the first four `i64` lanes as `(count=0, sum=0, min=i64::MAX, max=i64::MIN)`.
     #[inline]
     pub fn init_cmsm(&mut self) {

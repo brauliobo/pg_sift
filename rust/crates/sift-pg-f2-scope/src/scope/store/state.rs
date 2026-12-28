@@ -8,7 +8,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::lineage_handoff::{HandoffMapPlanOutput, V3GenRunLike};
 use sift_f2_scope_store::list_meas::compute_elem_offsets;
 use sift_f2_scope_store::slot_dims::{
-    compute_exact_mask, gen_map_capacity, gen_map_find, gen_map_put, plan_dict_binary_search,
+    compute_exact_mask, gen_map_find, gen_map_put, plan_dict_binary_search,
 };
 use sift_host::SiftError;
 pub use sift_pg_f2_storage::host::{CSiftScopeListEnum, CSiftScopeListMeasure};
@@ -118,9 +118,6 @@ pub(crate) unsafe fn sift_rs_f2b_list_elem_offsets(
     }
 }
 /* ---- 3. slot.c & dims.c FFI ---- */
-pub(crate) fn sift_rs_f2b_gen_map_cap(expected: u32) -> u32 {
-    gen_map_capacity(expected)
-}
 pub(crate) unsafe fn sift_rs_f2b_gen_map_put(
     gens: *mut u64,
     vals: *mut u32,

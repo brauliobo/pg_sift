@@ -151,22 +151,8 @@ pub fn plan_in_cx(
     let _ = pg_mcxt_switch(caller);
     Ok((res?, cx.cast()))
 }
-pub fn cte_inline_ctes_rs(
-    q: *mut c_void,
-    w: *mut c_void,
-    scope_only: bool,
-    mark_dimensions: bool,
-) -> Result<(), SiftError> {
-    super::cte_inline::cte_inline_ctes_impl(q, w, scope_only, mark_dimensions)
-}
-pub fn mark_cte_cb(
-    q: *mut c_void,
-    cte: *mut c_void,
-    read: *mut c_void,
-    w: *mut c_void,
-) -> Result<(), SiftError> {
-    super::cte_inline::mark_cte_impl(q, cte, read, w)
-}
+pub use super::cte_inline::cte_inline_ctes_impl as cte_inline_ctes_rs;
+pub use super::cte_inline::mark_cte_impl as mark_cte_cb;
 pub fn plan_scope_keys_inline(pp: PlannerParams, w: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut wi = backend::cte_gsets::cte_dependencies::WalkFlags {
         walk: w,

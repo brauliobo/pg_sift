@@ -1,8 +1,8 @@
 use crate::common::{err_failed, host_alloc_in};
 use crate::leaf::pg::{
-    CF2Batch, CSiftStoreScanOpts, sift_f2as_pg_err_raise, sift_f2as_pg_path_key_leaves,
-    sift_f2as_pg_store_open, sift_f2as_pg_store_scan_close, sift_f2as_pg_store_scan_next,
-    sift_f2as_pg_store_scan_open, sift_r3_pg_mcxt_switch,
+    CF2Batch, CSiftStoreScanOpts, sift_f2as_pg_err_raise, sift_f2as_pg_store_open,
+    sift_f2as_pg_store_scan_close, sift_f2as_pg_store_scan_next, sift_f2as_pg_store_scan_open,
+    sift_r3_pg_mcxt_switch,
 };
 use crate::sink::child::sift_f2_pull_child_ints;
 use crate::sink::core::{pull_no_layout_impl, pull_reset_granule_impl};
@@ -475,7 +475,8 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
             *pull_field_mut::<*mut CPullTable>(p, OFF_TBL) = t;
             *pull_field_mut::<*const CSiftF2PullHost>(p, OFF_HOST) = &TABLE_HOST;
             *pull_field_mut::<*const u32>(p, OFF_KINDS) = (*store).kinds.cast();
-            *pull_field_mut::<*const bool>(p, OFF_KEY_LEAF) = sift_f2as_pg_path_key_leaves(store);
+            *pull_field_mut::<*const bool>(p, OFF_KEY_LEAF) =
+                sift_pg_f2_storage::storage::store::sift_f2_path_key_leaves(store);
         }
     }
 }

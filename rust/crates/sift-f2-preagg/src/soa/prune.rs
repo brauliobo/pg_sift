@@ -71,8 +71,6 @@ impl Default for PreaggReadSpec {
     }
 }
 
-impl PreaggReadSpec {}
-
 /// Decoded block directory metadata (`SiftPreaggSoaBlockMeta`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SoaBlockMeta {

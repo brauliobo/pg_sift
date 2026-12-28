@@ -83,7 +83,7 @@ pub unsafe extern "C" fn fused_spill_wrap_drop(p: *mut c_void) {
         }
     }
 }
-pub unsafe extern "C" fn sift_fused_spill_free(fs: *mut c_void) {
+pub unsafe fn sift_fused_spill_free(fs: *mut c_void) {
     unsafe {
         if fs.is_null() {
             return;
@@ -247,9 +247,7 @@ pub(crate) unsafe fn dist_group_state(
         Ok(())
     }
 }
-pub(crate) unsafe fn dist_spill_if_over(g: *mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::spill::group_ops::native_group_spill_if_over(g) }
-}
+pub(crate) use crate::spill::group_ops::native_group_spill_if_over as dist_spill_if_over;
 pub(crate) unsafe fn dist_create_for_set(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,

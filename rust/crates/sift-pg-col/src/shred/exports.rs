@@ -1,6 +1,8 @@
 use crate::host::types::CSiftShredSpec;
 #[cfg(not(feature = "host-pg"))]
 use crate::shred::abi::SIFT_SHRED_SKIP;
+#[cfg(not(feature = "host-pg"))]
+use crate::shred::core::{shred_bool_impl, shred_null_impl, shred_number_impl, shred_string_impl};
 use crate::{
     shred::abi::CSiftShred, shred::abi::CSiftShredDoc, shred::abi::CSiftShredLimits,
     shred::abi::N_LEAF, shred::abi::N_OBJ, shred::abi::ctx_delete, shred::abi::is_numeric,
@@ -15,10 +17,8 @@ use crate::{
 #[cfg(feature = "host-pg")]
 use crate::{shred::core::flag_leaves, shred::core::list_set};
 use crate::{
-    shred::core::peek_target, shred::core::shred_begin_impl, shred::core::shred_bool_impl,
-    shred::core::shred_create_impl, shred::core::shred_enter_impl, shred::core::shred_finish_impl,
-    shred::core::shred_key_impl, shred::core::shred_null_impl, shred::core::shred_number_impl,
-    shred::core::shred_string_impl,
+    shred::core::peek_target, shred::core::shred_begin_impl, shred::core::shred_create_impl,
+    shred::core::shred_enter_impl, shred::core::shred_finish_impl, shred::core::shred_key_impl,
 };
 use core::ffi::{c_char, c_int};
 use core::sync::atomic::Ordering;
@@ -262,26 +262,6 @@ pub unsafe fn sift_rs_shred_enter(
         *out = entered;
         Ok(())
     }
-}
-pub unsafe fn sift_rs_shred_null(sh: *mut CSiftShred) -> Result<(), sift_host::SiftError> {
-    unsafe { shred_null_impl(sh) }
-}
-pub unsafe fn sift_rs_shred_bool(sh: *mut CSiftShred, b: bool) -> Result<(), sift_host::SiftError> {
-    unsafe { shred_bool_impl(sh, b) }
-}
-pub unsafe fn sift_rs_shred_string(
-    sh: *mut CSiftShred,
-    s: *const c_char,
-    len: c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { shred_string_impl(sh, s, len) }
-}
-pub unsafe fn sift_rs_shred_number(
-    sh: *mut CSiftShred,
-    text: *const c_char,
-    len: c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { shred_number_impl(sh, text, len) }
 }
 pub unsafe fn sift_rs_shred_finish(sh: *mut CSiftShred) -> Result<(), sift_host::SiftError> {
     unsafe { shred_finish_impl(sh) }

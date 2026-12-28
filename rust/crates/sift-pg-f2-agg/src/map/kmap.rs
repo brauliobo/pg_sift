@@ -35,10 +35,7 @@ pub unsafe fn sift_agg_pgexpr_item(
 ) {
     unsafe { sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_item(s.cast(), d, out.cast()) };
 }
-#[inline]
-unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, c: *const CSiftAggCol) -> bool {
-    unsafe { sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic(spec, c) }
-}
+use sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic;
 #[inline]
 unsafe fn sift_granule_dict_code(v: i64, d: *const CSiftGranuleDict) -> u32 {
     unsafe { sift_pg_col::gran::tramps_b::sift_granule_dict_code(v, d.cast()) }

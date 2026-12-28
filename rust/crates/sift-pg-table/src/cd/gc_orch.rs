@@ -61,7 +61,7 @@ unsafe extern "C" fn count_page_cb(ctx: *mut c_void, page: *mut CSiftColDeltaBat
         crate::host::sift_col_delta_batch_free(page);
     }
 }
-unsafe extern "C" fn gc_op_cb(
+unsafe fn gc_op_cb(
     ctx: *mut c_void,
     op: c_int,
     a: *mut CGcOpArg,

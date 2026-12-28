@@ -95,15 +95,12 @@ typedef struct SiftTblRel
 } SiftTblRel;
 extern void sift_tbl_refresh(Relation rel, SiftTblRel *st);
 extern void sift_tbl_refresh_full(Relation rel, SiftTblRel *st);
-extern uint64 sift_tbl_nvblocks(Relation rel);
 #define sift_tbl_page_rec ((const SiftTblRec *(*)(Page page, uint64 gen, uint32 off)) sift_vtbl_f1_host_pg[113])
 extern BlockNumber sift_tbl_wbuf_page(Relation rel, SiftTblSeg *seg, uint32 idx);
 extern bool sift_tbl_load_vblock_in(Relation rel, SiftTblSeg *segs, int nsegs, BlockNumber vblock, Page copy, uint64 *gen, bool *held);
 #define sift_tbl_chains ((const SiftTombLog *(*)(Relation rel)) sift_vtbl_f1_host_pg[108])
 #define sift_tbl_filter_page ((int (*)(IndexFetchTableData *fetch, Snapshot snapshot, BlockNumber vblock, uint64 *offmask)) sift_vtbl_f1_host_pg[109])
-extern void sift_tbl_f1_check(struct SiftCheck *ck, Relation rel);
 extern Buffer sift_tbl_lock_page(Relation rel, const SiftTblSeg *seg, uint32 idx);
-extern bool sift_tbl_f1_chain_end(Relation rel, uint64 tid, TransactionId *xmin, CommandId *cmin, TransactionId *xmax, CommandId *cmax);
 extern TableScanDesc sift_tbl_scan_begin(Relation rel, Snapshot snapshot, int nkeys, struct ScanKeyData *key,
 										 ParallelTableScanDesc pscan, uint32 flags);
 extern void sift_tbl_scan_end(TableScanDesc scan);
@@ -140,7 +137,6 @@ extern bool sift_tbl_scan_sample_next_tuple(TableScanDesc scan, struct SampleSca
 											TupleTableSlot *slot);
 typedef struct SiftTblLayout SiftTblLayout;
 typedef struct SiftTblGroupScan SiftTblGroupScan;
-extern void sift_tbl_f1_paths_check(Relation rel, AttrNumber attno, const char *spec);
 extern void sift_tbl_slot_init(void);
 extern const TupleTableSlotOps *sift_tbl_slot_ops(void);
 extern const size_t *sift_f1_pg_off(void);
@@ -148,8 +144,6 @@ extern void sift_tbl_net_refresh(Relation rel, SiftTblRel *st);
 extern PGDLLIMPORT int sift_tbl_max_segments;
 extern PGDLLIMPORT int sift_tbl_vblock_floor;
 extern PGDLLIMPORT int sift_tbl_init_gate;
-extern Datum sift_tbl_f1_option_names(void);
-extern char *sift_tbl_f1_option_default(const char *name, const char **setting);
 extern PGDLLIMPORT int sift_tbl_seal_gate;
 #ifdef SIFT_TESTING
 #define sift_tbl_gate(number)	sift_test_hold(number)
@@ -184,10 +178,6 @@ extern SiftF1Rel sift_f1_rel_open(Oid relid, bool is_table);
 extern void sift_f1_rel_close(const SiftF1Rel *r);
 #define sift_f1_tbl_layout ((SiftSrcLayout *(*)(Relation rel)) sift_vtbl_f1_host_pg[40])
 #define sift_f1_tbl_stats ((void (*)(Relation rel, SiftSrcStats *st)) sift_vtbl_f1_host_pg[41])
-extern void sift_f1_tbl_preagg(Relation rel, SiftSrcPreagg *pa);
-extern void sift_f1_tbl_read(void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcVec *vec);
-extern bool sift_f1_tbl_dict_match(void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const SiftColValue *c, uint64 *lut);
-extern bool sift_f1_tbl_filter_text(void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const SiftColValue *c, bool negate, uint64 *bits, bool *left);
 typedef struct SiftTblScanSeg {
 	uint64 gen;
 	uint64 vbase;

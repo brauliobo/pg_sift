@@ -292,7 +292,7 @@ struct SampleWrap {
     cb: SiftDictSampleFn,
     arg: *mut c_void,
 }
-unsafe extern "C" fn dr_sample_wrap_cb(
+unsafe fn dr_sample_wrap_cb(
     ctx: *mut c_void,
     term: *const c_char,
     len: c_int,
@@ -428,7 +428,7 @@ struct FstScanCtx {
     err_st: SiftStatus,
     eb: SiftErrBuf,
 }
-unsafe extern "C" fn fst_match_cb(
+unsafe fn fst_match_cb(
     arg: *mut c_void,
     term: *const c_char,
     len: c_int,
@@ -453,7 +453,7 @@ unsafe extern "C" fn fst_match_cb(
         )
     }
 }
-unsafe extern "C" fn fst_visit_cb(
+unsafe fn fst_visit_cb(
     arg: *mut c_void,
     term: *const c_char,
     len: c_int,

@@ -108,23 +108,6 @@ pub(crate) unsafe fn finish_lookup_dicts(
         (dwire, dlen, rank, nrank)
     }
 }
-/// C-ABI mirror of `SiftLookupDictKey` (`src/col/f2/journal.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftLookupDictKey {
-    pub p: *const u8,
-    pub len: u32,
-    pub hash: u32,
-}
-/// C-ABI mirror of `SiftLookupDictEntry` (`src/col/f2/journal.h`, 24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftLookupDictEntry {
-    pub key: CSiftLookupDictKey,
-    pub code: u32,
-    pub _pad: u32,
-}
-const _: () = assert!(size_of::<CSiftLookupDictEntry>() == 24);
 pub use sift_abi::ffi::CSiftLookupDepsSlot;
 const _: () = assert!(size_of::<CSiftLookupDepsSlot>() == 64);
 /// C-ABI mirror of `SiftLookupRawHdr` (`src/col/f2/journal.h`, 40 bytes).
@@ -536,7 +519,7 @@ struct RawCopyCtx {
     dst: *mut SiftLookupRawCubeBuild,
     src: *const CLookupRawCubePart,
 }
-unsafe extern "C" fn raw_copy_key(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool {
+unsafe fn raw_copy_key(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool {
     unsafe {
         let c = &*arg.cast::<RawCopyCtx>();
         if leaf < c_int::from(SIFT_DERIVED_LEAF_BASE) {

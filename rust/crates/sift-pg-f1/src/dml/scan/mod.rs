@@ -166,9 +166,7 @@ fn ip_to_key(ip: CItemPointerData) -> u64 {
         ip.ip_posid,
     )
 }
-pub(crate) fn call_io(ctx: *mut c_void, op: c_int, io: &mut CF1ScanIo) -> Result<(), SiftError> {
-    crate::dml::scan::io::scan_io_impl(ctx, op, io)
-}
+pub(crate) use crate::dml::scan::io::scan_io_impl as call_io;
 pub(crate) struct PgF1ScanHost {
     pub(crate) scan: *mut c_void,
     pub(crate) slot: *mut sift_abi::HostSlot,

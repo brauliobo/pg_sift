@@ -1,42 +1,7 @@
-use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
-use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
-use crate::f2::preagg::pdl::derived_run::{
-    sift_host_derived_check_interrupts, sift_host_derived_note_unusable_pg,
-};
-#[inline]
-unsafe fn sift_host_derived_status_run_pg(
-    row: *mut c_void,
-    heap: *mut sift_abi::HostRel,
-    base: *mut c_void,
-    index: *mut sift_abi::HostRel,
-    read_cb: unsafe extern "C" fn(
-        *mut sift_abi::HostRel,
-        *mut c_void,
-        *mut sift_abi::HostRel,
-        *const c_void,
-        bool,
-        *mut CDerivedStatusReadOut,
-    ),
-    due_cb: unsafe extern "C" fn(
-        u8,
-        bool,
-        bool,
-        i64,
-        i64,
-        i64,
-        i64,
-        *const SiftDerivedDirty,
-    ) -> *const c_char,
-) {
-    unsafe {
-        crate::f2::preagg::pdl::derived_run::sift_host_derived_status_run_pg(
-            row, heap, base, index, read_cb, due_cb,
-        )
-    }
-}
 use super::step::sift_derived_needs_refresh;
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_DERIVED_STALE;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::{
     SIFT_AM_PREAGG, SIFT_AM_SCOPE, SIFT_DERIVED_BUILDING, SIFT_DERIVED_DETACHED,
     SIFT_DERIVED_DIAG_HAS_DIRTY, SIFT_DERIVED_READY,
@@ -66,6 +31,11 @@ use crate::f2::preagg::derived_run::{
     sift_host_derived_pstrdup,
 };
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
+use crate::f2::preagg::pdl::derived_run::sift_host_derived_status_run_pg;
+use crate::f2::preagg::pdl::derived_run::{
+    sift_host_derived_check_interrupts, sift_host_derived_note_unusable_pg,
+};
 use crate::host::sift_horizon_read_unguard;
 use crate::host::{host_alloc_bytes, sift_lookup_impact_label};
 use crate::shared::SiftPartDesc;
@@ -206,7 +176,7 @@ pub unsafe extern "C" fn sift_derived_note_unusable(
         sift_host_derived_note_unusable_pg(index, st, arm);
     }
 }
-unsafe extern "C" fn plan_is_inc_cb(parts: *const c_void, nparts: c_int, dirty_parts: u64) -> bool {
+unsafe fn plan_is_inc_cb(parts: *const c_void, nparts: c_int, dirty_parts: u64) -> bool {
     unsafe { sift_derived_plan_is_incremental(parts.cast(), nparts, dirty_parts) }
 }
 unsafe fn derived_dirty_summary(

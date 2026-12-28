@@ -1,6 +1,8 @@
 //! Whether evaluating a tree may raise for some row (`agg_*_may_raise`): functions and operators,
 //! sub-selects, sub-plans, CTEs, `CASE` guards and inlined SQL functions.
 
+use crate::expr_plan::{PARAM_EXEC, TAG_SUBPLAN};
+use crate::pg::{TAG_CASEEXPR, TAG_CONST, TAG_OPEXPR, TAG_SUBLINK};
 use sift_host::SiftError;
 
 use super::tree::{
@@ -8,12 +10,7 @@ use super::tree::{
     any_of,
 };
 
-const TAG_CONST: u64 = 2;
-const TAG_OPEXPR: u64 = 4;
-const TAG_CASEEXPR: u64 = 10;
 const TAG_WINDOW_FUNC: u64 = 13;
-const TAG_SUBLINK: u64 = 14;
-const TAG_SUBPLAN: u64 = 21;
 const TAG_ROW_COMPARE: u64 = 26;
 const TAG_MINMAX: u64 = 27;
 const TAG_INT_LIST: u64 = 35;
@@ -22,7 +19,6 @@ const TAG_XID_LIST: u64 = 37;
 
 use sift_abi::pg::{ARRAY_SUBLINK, FIRST_NORMAL_OID};
 
-const PARAM_EXEC: u32 = 1;
 const EXPR_SUBLINK: u32 = 4;
 const MULTIEXPR_SUBLINK: u32 = 5;
 const ROWCOMPARE_SUBLINK: u32 = 3;

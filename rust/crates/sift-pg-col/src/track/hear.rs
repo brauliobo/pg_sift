@@ -101,25 +101,24 @@ fn hear_event(e: c_int) -> c_int {
     1 << e
 }
 use crate::{
-    track::host::sift_r3_th_alloc_want, track::host::sift_r3_th_cond_lock_rel,
-    track::host::sift_r3_th_direct_parents, track::host::sift_r3_th_find_trigs,
-    track::host::sift_r3_th_list_append_ptr, track::host::sift_r3_th_list_to_trigs,
-    track::host::sift_r3_th_list_to_wants, track::host::sift_r3_th_lock_to_arm_heap,
-    track::host::sift_r3_th_oid_list_make, track::host::sift_r3_th_out_of_service,
-    track::host::sift_r3_th_table_open_nolock, track::host::sift_r3_th_track_ctid,
-    track::host::sift_r3_th_tracks_addresses, track::host::sift_r3_th_usleep,
+    track::host::sift_r3_th_alloc_want, track::host::sift_r3_th_direct_parents,
+    track::host::sift_r3_th_find_trigs, track::host::sift_r3_th_list_append_ptr,
+    track::host::sift_r3_th_list_to_trigs, track::host::sift_r3_th_list_to_wants,
+    track::host::sift_r3_th_lock_to_arm_heap, track::host::sift_r3_th_oid_list_make,
+    track::host::sift_r3_th_out_of_service, track::host::sift_r3_th_table_open_nolock,
+    track::host::sift_r3_th_track_ctid, track::host::sift_r3_th_tracks_addresses,
+    track::host::sift_r3_th_usleep,
 };
 pub use crate::{
     track::host::sift_r3_th_cci, track::host::sift_r3_th_close_rel_share,
     track::host::sift_r3_th_create_trigger, track::host::sift_r3_th_depend_index,
     track::host::sift_r3_th_drop_trigger, track::host::sift_r3_th_enable_trigger,
-    track::host::sift_r3_th_get_rel_name, track::host::sift_r3_th_is_binary_upgrade,
-    track::host::sift_r3_th_list_free_deep, track::host::sift_r3_th_lock_not_avail,
-    track::host::sift_r3_th_may_make_heap_check, track::host::sift_r3_th_open_copy_origin,
-    track::host::sift_r3_th_register_swap_xact, track::host::sift_r3_th_repack_origin_oid,
-    track::host::sift_r3_th_ric_find_origin, track::host::sift_r3_th_subscribed,
-    track::host::sift_r3_th_swap_pre_commit_one, track::host::sift_r3_th_track_function,
-    track::host::sift_r3_th_unregister_swap_xact,
+    track::host::sift_r3_th_is_binary_upgrade, track::host::sift_r3_th_list_free_deep,
+    track::host::sift_r3_th_lock_not_avail, track::host::sift_r3_th_may_make_heap_check,
+    track::host::sift_r3_th_open_copy_origin, track::host::sift_r3_th_register_swap_xact,
+    track::host::sift_r3_th_repack_origin_oid, track::host::sift_r3_th_ric_find_origin,
+    track::host::sift_r3_th_subscribed, track::host::sift_r3_th_swap_pre_commit_one,
+    track::host::sift_r3_th_track_function, track::host::sift_r3_th_unregister_swap_xact,
 };
 pub fn collect_hear_tables(heapoid: u32, row: bool) -> Result<Vec<u32>, SiftError> {
     unsafe {
@@ -283,7 +282,9 @@ pub fn lock_briefly_impl(relid: u32, mode: c_int) -> Result<bool, SiftError> {
     unsafe {
         for tries in 0..=PARENT_LOCK_TRIES {
             let got = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_r3_th_cond_lock_rel(relid, mode, output, eb)
+                crate::am::relation_access::sift_r3_lock_conditional_oid_try(
+                    relid, mode, output, eb,
+                )
             })?;
             if got {
                 return Ok(true);

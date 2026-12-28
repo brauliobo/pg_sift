@@ -59,13 +59,9 @@ pub(crate) fn unplanned_const_call_impl(fid: u32, args: *mut c_void) -> Result<b
         );
     Ok(!widen)
 }
-pub fn agg_unplanned_const_call(fid: u32, args: *mut c_void) -> bool {
-    ile_pg_entry!(false, { unplanned_const_call_impl(fid, args) })
-}
 pub fn sublink_accumulates_arrays_impl(kind: u32, coltype: u32) -> Result<bool, SiftError> {
     Ok(kind == ARRAY_SUBLINK && native::type_info_bool(5, u64::from(coltype))?)
 }
-pub type AggSupportRaisesFn = unsafe extern "C" fn(u32, *mut c_void, u32, u32, *mut c_void) -> bool;
 pub fn hashed_test_raises_with(
     testexpr: *mut c_void,
     mut raises: impl FnMut(u32, *mut c_void, u32, u32) -> Result<bool, SiftError>,
@@ -265,9 +261,6 @@ fn constant_pattern_match(
 }
 pub(crate) fn type_user_range_impl(typid: u32) -> Result<bool, SiftError> {
     user_range(typid)
-}
-pub fn agg_type_user_range(typid: u32) -> bool {
-    ile_pg_entry!(true, { type_user_range_impl(typid) })
 }
 pub fn builtin_call_raises_queries_impl(
     name: &str,

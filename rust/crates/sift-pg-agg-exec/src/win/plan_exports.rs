@@ -6,10 +6,8 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::slice;
 use sift_agg_exec::topn::tourn::TOURN_MAX_KEYS;
 use sift_agg_exec::win::plan::{
-    WinZoneEntry, topn_index_key_type_ok, topn_int_order_type, topn_table_key_type_ok,
-    win_func_arg_vec_ok, win_func_is_value_kind, win_parse_frame_options, win_prefix_func_ok,
-    win_tail_tie_first, winx_arg_oid_ok, winx_kind_by_name, winx_order_free, winx_pow10,
-    winx_result_oid, winx_value_oid_ok,
+    WinZoneEntry, win_parse_frame_options, win_prefix_func_ok, win_tail_tie_first, winx_arg_oid_ok,
+    winx_kind_by_name, winx_order_free, winx_value_oid_ok,
 };
 /// C-ABI mirror of `SiftWinZone` (`src/agg/vec.h`).
 #[repr(C)]
@@ -71,12 +69,6 @@ pub unsafe fn sift_agg_winx_order_free(s: *const CSiftWinxSpec) -> bool {
     }
 }
 /* ---- Window & Winx planning bridges ---- */
-pub fn sift_rs_win_is_value_kind(kind: u32) -> bool {
-    win_func_is_value_kind(kind)
-}
-pub fn sift_rs_win_arg_vec_ok(kind: u32, vec_type: u32) -> bool {
-    win_func_arg_vec_ok(kind, vec_type)
-}
 pub unsafe fn sift_rs_winx_kind_by_name(name: *const c_char, kind_out: *mut u32) -> bool {
     unsafe {
         let Some(k) = (!name.is_null())
@@ -91,17 +83,11 @@ pub unsafe fn sift_rs_winx_kind_by_name(name: *const c_char, kind_out: *mut u32)
         true
     }
 }
-pub fn sift_rs_winx_result_oid(kind: u32, arg_oid: u32) -> u32 {
-    winx_result_oid(kind, arg_oid)
-}
 pub fn sift_rs_winx_arg_oid_ok(oid: u32) -> bool {
     winx_arg_oid_ok(oid)
 }
 pub fn sift_rs_winx_value_oid_ok(oid: u32) -> bool {
     winx_value_oid_ok(oid)
-}
-pub fn sift_rs_winx_pow10(e: c_int) -> i64 {
-    winx_pow10(e)
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_win_parse_frame(
@@ -148,15 +134,6 @@ pub unsafe fn sift_rs_win_prefix_func_ok(name: *const c_char, rows_frame: bool) 
     win_prefix_func_ok(unsafe { CStr::from_ptr(name) }.to_bytes(), rows_frame)
 }
 /* ---- Top-N type checks & test tournament bridges ---- */
-pub fn sift_rs_topn_int_order_type(typid: u32) -> bool {
-    topn_int_order_type(typid)
-}
-pub fn sift_rs_topn_table_key_type_ok(typid: u32) -> bool {
-    topn_table_key_type_ok(typid)
-}
-pub fn sift_rs_topn_index_key_type_ok(typid: u32, vec_type: u32) -> bool {
-    topn_index_key_type_ok(typid, vec_type)
-}
 /* ---- Window runner direct exports (`src/agg/par/ffi.h`) ---- */
 pub unsafe fn sift_agg_window_stats(r: *const *mut c_void) -> *const c_void {
     if r.is_null() {

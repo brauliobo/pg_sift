@@ -152,14 +152,14 @@ pub unsafe fn sift_col_delta_watch_release(r: *mut CSiftColDeltaWatchRead) {
         };
     }
 }
-pub type WatchReadPageTryFn = unsafe extern "C" fn(
+pub type WatchReadPageTryFn = unsafe fn(
     reader: *const CSiftColDeltaPageReader,
     blk: u32,
     dst: *mut c_char,
     why_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-pub type WatchVisitTryFn = unsafe extern "C" fn(
+pub type WatchVisitTryFn = unsafe fn(
     visit_fn: *mut c_void,
     arg: *mut c_void,
     blk: u32,
@@ -393,7 +393,7 @@ pub unsafe fn sift_rs_watch_read_run(
         }
     }
 }
-pub type WalkReadTryFn = unsafe extern "C" fn(
+pub type WalkReadTryFn = unsafe fn(
     reader: *const CSiftColDeltaPageReader,
     is_dir: bool,
     blk: u32,
@@ -401,7 +401,7 @@ pub type WalkReadTryFn = unsafe extern "C" fn(
     why_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-pub type WalkRevVisitTryFn = unsafe extern "C" fn(
+pub type WalkRevVisitTryFn = unsafe fn(
     visit_fn: *mut c_void,
     arg: *mut c_void,
     page: *const c_char,

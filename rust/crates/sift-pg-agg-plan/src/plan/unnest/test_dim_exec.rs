@@ -553,7 +553,7 @@ struct DimOnCtx {
     cnt: u32,
     mdims: *const [*const CSiftStarDim; SIFT_STAR_MAX_DIMS],
 }
-unsafe extern "C" fn dim_on_pred_cb(
+unsafe fn dim_on_pred_cb(
     arg: *mut c_void,
     mask: *const u64,
     isnull_out: *mut *const bool,

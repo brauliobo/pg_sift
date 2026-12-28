@@ -84,12 +84,11 @@ use crate::f2::storage::build::granule_hooks::{
     sift_f2d_col_stats_granule, sift_f2d_part_key_marks_load_try, sift_f2d_seed_filter_apply_try,
 };
 use crate::f2::storage::build::hooks::{
-    sift_f2d_col_stats_finish, sift_f2d_col_stats_ndv, sift_f2d_col_stats_open,
-    sift_f2d_col_stats_set_ndv_exact, sift_f2d_key_marks_add, sift_f2d_key_marks_add_sub,
+    sift_f2d_col_stats_ndv, sift_f2d_col_stats_set_ndv_exact, sift_f2d_key_marks_add,
     sift_f2d_key_marks_begin, sift_f2d_key_marks_cap_subgran, sift_f2d_key_marks_enable_subgran,
-    sift_f2d_key_marks_finish, sift_f2d_key_marks_sound, sift_f2d_key_plan_build,
-    sift_f2d_key_tuple_cmp, sift_f2d_ndv_add_bytes, sift_f2d_ndv_add_i64,
-    sift_f2d_part_add_section, sift_f2d_spec_int_keys,
+    sift_f2d_key_marks_sound, sift_f2d_key_plan_build, sift_f2d_key_tuple_cmp,
+    sift_f2d_ndv_add_bytes, sift_f2d_ndv_add_i64, sift_f2d_part_add_section,
+    sift_f2d_spec_int_keys,
 };
 #[inline]
 const fn key_kind(kind: i32, hint: u8) -> u8 {
@@ -392,7 +391,13 @@ pub unsafe fn sift_f2_marks_add_granule_sub(
                     }
                 }
             }
-            sift_f2d_key_marks_add_sub(b, sfirst.as_ptr(), slast.as_ptr(), tmin, tmax);
+            crate::f2::storage::meta::key_marks::sift_key_marks_add_sub(
+                b.cast(),
+                sfirst.as_ptr().cast(),
+                slast.as_ptr().cast(),
+                tmin,
+                tmax,
+            );
             f0 += SIFT_KEY_SUBGRAN_ROWS as usize;
         }
     }
@@ -470,7 +475,8 @@ pub unsafe extern "C" fn sift_f2_key_marks_finish(
             return ptr::null_mut();
         }
         let sb = Box::from_raw(s);
-        let blob = sift_f2d_key_marks_finish(sb.builder, len);
+        let blob =
+            crate::f2::storage::meta::key_marks::sift_key_marks_finish(sb.builder.cast(), len);
         if !sb.ok {
             if !blob.is_null() {
                 pg_free(blob);

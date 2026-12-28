@@ -118,7 +118,7 @@ unsafe extern "C" fn sift_scpool_borrow(
         crate::f2::cube::api_build::sift_scpool_borrow(arg, src.cast_const().cast(), off, len)
     }
 }
-unsafe extern "C" fn lh_map_holds_cb(
+unsafe fn lh_map_holds_cb(
     ev: *const CSiftLineageEvent,
     gm: *const CSiftLineageGranMap,
     absorbed: *const c_void,
@@ -132,7 +132,7 @@ unsafe extern "C" fn lh_map_holds_cb(
     }
     SiftStatus::Ok
 }
-unsafe extern "C" fn lh_v3_find_part_cb(
+unsafe fn lh_v3_find_part_cb(
     old_v: *const crate::cube::abi::SiftScopeMetaC,
     part_id: u64,
     found_out: *mut bool,
@@ -151,7 +151,7 @@ unsafe extern "C" fn lh_v3_find_part_cb(
         )
     }
 }
-unsafe extern "C" fn lh_v3_remap_cb(
+unsafe fn lh_v3_remap_cb(
     old_v: *const crate::cube::abi::SiftScopeMetaC,
     diff: *const CSiftF2PartDiff,
     log: *const CSiftLineageLog,
@@ -170,7 +170,7 @@ unsafe extern "C" fn lh_v3_remap_cb(
         )
     }
 }
-unsafe extern "C" fn lh_v3_crc_cb(buf: *const u8, len: u64) -> u32 {
+unsafe fn lh_v3_crc_cb(buf: *const u8, len: u64) -> u32 {
     unsafe { sift_v3_part_dir_crc(buf.cast(), len) }
 }
 fn handoff_plan_fill(plan: &mut CScopeHandoffPlan, out: &CLineageHandoffOut) {

@@ -9,8 +9,7 @@ use crate::scope::store::caches::{
     PROBE_CACHE_SLOTS, sift_cache_adopt, sift_cache_adopt_in, sift_cache_delete_context,
     sift_cache_limit_bytes, sift_cache_register, sift_cache_room,
     sift_f2b_hook_cache_create_cx_in_current, sift_f2b_hook_gone_parts_key,
-    sift_f2b_hook_probe_env, sift_f2b_hook_probe_register_syscache, sift_f2b_hook_scube_bytes,
-    sift_f2b_hook_scube_copy_in_cx,
+    sift_f2b_hook_probe_env, sift_f2b_hook_probe_register_syscache, sift_f2b_hook_scube_copy_in_cx,
 };
 use crate::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
@@ -250,7 +249,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
         let need_bytes = if cube.is_null() {
             size_of::<GoneEntry>()
         } else {
-            sift_f2b_hook_scube_bytes(cube)
+            crate::f2::cube::cube::sift_scube_bytes(cube.cast())
         };
         let mut cube_cx: *mut HostMemCtx = ptr::null_mut();
         let mut cube_copy: *mut c_void = ptr::null_mut();

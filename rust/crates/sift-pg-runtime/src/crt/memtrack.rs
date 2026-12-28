@@ -575,6 +575,4 @@ pub fn sift_mem_rss_anon_bytes() -> u64 {
         0
     }
 }
-pub fn sift_mem_heap_free_bytes() -> usize {
-    sift_r3_host_heap_free_bytes()
-}
+pub(crate) use self::sift_r3_host_heap_free_bytes as sift_mem_heap_free_bytes;

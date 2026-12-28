@@ -202,7 +202,7 @@ unsafe fn gate_node(p: *mut c_void, n: *mut c_void) -> Result<(u64, *mut c_void)
         Ok((GATE_OTHER, node_children(n)?))
     }
 }
-unsafe extern "C" fn late_gate_cb(
+unsafe fn late_gate_cb(
     ctx: *mut c_void,
     op: u32,
     a: u64,

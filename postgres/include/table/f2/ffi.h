@@ -162,8 +162,6 @@ typedef struct SiftTblF2Extra
 	struct HTAB *path_parts;		/* the part_gens known to hold every leaf of the declared paths (f2_paths.c) */
 	SiftSchemaDefaults *defaults;	/* the fast defaults and the dropped attributes of the tuple descriptor (f2_defaults_tbl.c); NULL: none */
 } SiftTblF2Extra;
-extern void sift_tbl_f2_paths_check(Relation rel, AttrNumber attno, const char *spec);
-extern void sift_tbl_f2_paths_changed(Relation rel);
 extern bool sift_tbl_f2_paths_ready(Relation rel, SiftF2Store *store);
 typedef enum SiftColMapMode
 {
@@ -187,16 +185,10 @@ typedef struct SiftF2ColMap
 	SiftCell   *missing_cell;
 } SiftF2ColMap;
 extern void sift_tbl_f2_flush_all_slabs(Relation rel);
-extern void sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt);
-extern void sift_tbl_f2_ddl_after(Relation rel, Node *parsetree);
 #define sift_tbl_f2_apply_key_order ((void (*)(Relation rel, SiftF2Store *store)) sift_vtbl_table_host_pg[30])
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_headered_strings;
 #endif
-extern bool sift_tbl_f2_option_check_set(Relation rel, const char *name, const char *value, const char **why);
-extern bool sift_tbl_f2_option_known(const char *name);
-extern Datum sift_tbl_f2_option_names_array(void);
-extern char *sift_tbl_f2_option_default(const char *name, const char **setting);
 typedef struct SiftTblVis SiftTblVis;
 struct SiftTblVis
 {
@@ -211,7 +203,6 @@ struct SiftTblVis
 extern void sift_tbl_f2_vis_begin(SiftTblVis *v, Relation rel, Snapshot snap);
 extern SiftPendDelIndex *sift_tbl_f2_pending_index_head(Relation rel, uint64 part_id, BlockNumber pd_head, Snapshot snap);
 #define sift_tbl_f2_fetch_filter_page ((int (*)(IndexFetchTableData *fetch, Snapshot snap, BlockNumber vblock, uint64 *offmask)) sift_vtbl_table_host_pg[33])
-extern uint64 sift_tbl_f2_nvblocks(Relation rel);
 extern const TableAmRoutine sift_tbl_v2_methods;
 extern const SiftTableFormatOps sift_tbl_v2_ops;
 extern const TupleTableSlotOps *sift_tbl_f2_slot_callbacks(Relation rel);
@@ -461,7 +452,6 @@ typedef struct SiftScanWork
 typedef struct SiftTblF2Prune SiftTblF2Prune;
 #define sift_tbl_f2_scan_set_prune ((void (*)(TableScanDesc scan, const SiftTblF2Prune *prune)) sift_vtbl_table_host_pg[50])
 extern const TupleTableSlotOps *sift_f2_slot_ops(void);
-extern Datum sift_f2_slot_getattr_single(TupleTableSlot *slot, int attnum, bool *isnull);
 extern Datum sift_f2_slot_patch_datum(const SiftF2Store *store, Form_pg_attribute att, SiftCellKind kind, uint8 scale, const SiftColDeltaPatch *p, MemoryContext cx);
 extern void sift_f2_slot_set_want(TupleTableSlot *slot, const Bitmapset *want);
 typedef struct ScanPartRef
@@ -529,5 +519,4 @@ struct SiftF2Store;
 #define sift_vm_horizon_xid ((TransactionId (*)(FullTransactionId fx, FullTransactionId next)) sift_vtbl_table_f2[6])
 typedef struct SiftVmOrphanPrep SiftVmOrphanPrep;
 extern bool sift_tbl_vm_orphan_prep_reaped(ItemPointer itemptr, const SiftVmOrphanPrep *prep);
-extern void sift_tbl_vm_orphan_dropping(Oid relid);
 #endif /* SIFT_TABLE_F2_FFI_H */

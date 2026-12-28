@@ -55,17 +55,6 @@ pub(super) static RELATIONS_CHANGED: AtomicBool = AtomicBool::new(false);
 pub(super) fn state() -> &'static Mutex<DictCacheState> {
     STATE.get_or_init(|| Mutex::new(DictCacheState::new()))
 }
-pub(super) use crate::crt::cachebudget_evict::{
-    sift_cache_budget_explicit, sift_cache_limit_bytes, sift_cache_tick,
-};
-#[inline]
-pub(super) unsafe fn sift_cache_cx_bytes(cx: *mut HostMemCtx) -> usize {
-    unsafe { crate::crt::cachebudget_evict::sift_cache_cx_bytes(cx) }
-}
-#[inline]
-pub(super) unsafe fn sift_cache_delete_context(cx: *mut HostMemCtx) {
-    unsafe { crate::crt::cachebudget_ops::sift_cache_delete_context(cx) }
-}
 pub(super) use crate::col::types::{
     sift_flip7_dc_alloc_bisect, sift_flip7_dc_alloc_bisect_slots, sift_flip7_dc_alloc_lens,
     sift_flip7_dc_backend_cache_kb, sift_flip7_dc_dict_meta, sift_flip7_dc_dict_set_built,
@@ -74,6 +63,11 @@ pub(super) use crate::col::types::{
     sift_flip7_dc_register, sift_flip7_dc_rel_exists, sift_flip7_dc_seg_key,
     sift_flip7_dc_snap_gen, sift_flip7_dc_snap_info,
 };
+pub(super) use crate::crt::cachebudget_evict::sift_cache_cx_bytes;
+pub(super) use crate::crt::cachebudget_evict::{
+    sift_cache_budget_explicit, sift_cache_limit_bytes, sift_cache_tick,
+};
+pub(super) use crate::crt::cachebudget_ops::sift_cache_delete_context;
 use sift_pg_f2_storage::manifest::legacy_r3::fm::sift_r3_cache_create_context_in_try;
 unsafe extern "C" fn on_relcache_changed() {
     RELATIONS_CHANGED.store(true, Ordering::Release);

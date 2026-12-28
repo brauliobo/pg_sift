@@ -120,20 +120,10 @@ unsafe fn read_cursor_view(c: *mut c_void) -> CursorView {
     }
 }
 /* ---- 1. KeySpool bridge ---- */
-unsafe extern "C" fn ks_sp_write(
-    c: *mut c_void,
-    d: *const u8,
-    n: usize,
-    e: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn ks_sp_write(c: *mut c_void, d: *const u8, n: usize, e: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg_spool_write((*c.cast::<KsCtx>()).sp, d.cast::<c_void>(), n, e) }
 }
-unsafe extern "C" fn ks_sp_read(
-    c: *mut c_void,
-    d: *mut u8,
-    n: usize,
-    e: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn ks_sp_read(c: *mut c_void, d: *mut u8, n: usize, e: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg_spool_read((*c.cast::<KsCtx>()).sp, d.cast::<c_void>(), n, e) }
 }
 unsafe extern "C" fn ks_sp_rewind(c: *mut c_void, e: *mut SiftErrBuf) -> SiftStatus {
@@ -153,20 +143,10 @@ unsafe extern "C" fn ks_sw_write(
 unsafe extern "C" fn ks_tf_rewind(c: *mut c_void, e: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg_spool_rewind((*c.cast::<KsCtx>()).tf_restarts, e) }
 }
-unsafe extern "C" fn ks_tf_read(
-    c: *mut c_void,
-    d: *mut u8,
-    n: usize,
-    e: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn ks_tf_read(c: *mut c_void, d: *mut u8, n: usize, e: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg_spool_read((*c.cast::<KsCtx>()).tf_restarts, d.cast::<c_void>(), n, e) }
 }
-unsafe extern "C" fn ks_out_write(
-    c: *mut c_void,
-    d: *const u8,
-    n: usize,
-    e: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn ks_out_write(c: *mut c_void, d: *const u8, n: usize, e: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg_spool_write((*c.cast::<KsCtx>()).out_restarts, d.cast::<c_void>(), n, e) }
 }
 static KS_OPS: SiftKeySpoolOps = SiftKeySpoolOps {
@@ -333,7 +313,7 @@ unsafe extern "C" fn pos_cache_drop_void(p: *mut c_void) {
 unsafe extern "C" fn pr_drop_void(p: *mut c_void) {
     unsafe { sift_rs_pr_drop(p.cast::<RsPosReader>()) };
 }
-unsafe extern "C" fn posbuf_reserve_cb(arg: *mut c_void, n: u32) -> *mut u32 {
+unsafe fn posbuf_reserve_cb(arg: *mut c_void, n: u32) -> *mut u32 {
     let out = arg.cast::<SiftPosBuf>();
     unsafe {
         if n > (*out).cap {

@@ -3,7 +3,6 @@ pub mod bounds;
 pub mod bounds_exists;
 pub mod call_raises;
 pub mod call_raises_ops;
-pub mod common;
 pub mod dim_keys;
 pub mod exists_plan;
 pub mod exists_rel;

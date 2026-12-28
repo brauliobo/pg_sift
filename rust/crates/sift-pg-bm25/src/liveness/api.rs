@@ -1,6 +1,6 @@
 use super::core::{
-    live2_key, live2_mask, live2_rows_rs, live2_rs, seg_live_count_rs, seg_live_rows_rs,
-    seg_live_totals_rs, seg_page_live_rs, seg_page_mask_live_rs, seg_term_stats_rs,
+    live2_key, live2_mask, live2_rows_rs, live2_rs, seg_live_rows_rs, seg_live_totals_rs,
+    seg_page_live_rs, seg_page_mask_live_rs, seg_term_stats_rs,
 };
 use crate::SiftTermInfo;
 use crate::host::{pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete};
@@ -11,7 +11,7 @@ use crate::seg_abi::{
 };
 use crate::segment::{docmap_rs, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs};
 use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -83,31 +83,6 @@ pub unsafe fn sift_rs_r3_seg_live_rows(
         }
     }
 }
-pub unsafe fn sift_rs_r3_seg_live_cursor(
-    seg: *mut CSiftSegment,
-    cx: *mut sift_abi::HostMemCtx,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::seg_live_api::seg_live_cursor_new_rs(seg, cx, out, err) }
-}
-pub unsafe fn sift_rs_r3_seg_live_count(
-    seg: &mut CSiftSegment,
-    g: *const SiftGrp,
-    pages: *const u64,
-    out: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        match seg_live_count_rs(&mut *seg, &*g, pages, err) {
-            Ok(v) => {
-                *out = v;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    }
-}
 pub unsafe fn sift_rs_r3_seg_live_mask(
     s: &mut CSiftSegment,
     sb: u32,
@@ -143,7 +118,7 @@ pub unsafe fn sift_rs_r3_seg_live_mask(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_page_live(
+pub unsafe fn sift_rs_r3_seg_page_live(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
     page: c_int,
@@ -156,7 +131,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_page_live(
             .unwrap_or(SiftStatus::Ok)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_lookup(
+pub unsafe fn sift_rs_r3_seg_lookup(
     seg: *mut CSiftSegment,
     term: *const u8,
     len: c_int,
@@ -283,17 +258,6 @@ pub unsafe fn sift_rs_r3_seg_key_live(
             && ((live[(off as usize) / 64] >> ((off as usize) % 64)) & 1) != 0;
     }
     SiftStatus::Ok
-}
-pub unsafe fn sift_rs_r3_seg_term_stats(
-    seg: &mut CSiftSegment,
-    info: &mut SiftTermInfo,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        seg_term_stats_rs(&mut *seg, &mut *info, err)
-            .err()
-            .unwrap_or(SiftStatus::Ok)
-    }
 }
 pub unsafe fn sift_rs_r3_seg_term_live(
     seg: *mut CSiftSegment,

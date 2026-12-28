@@ -4,9 +4,8 @@ pub(crate) use crate::leaf::pg_req::sift_f2as_pg_phase;
 pub use crate::preagg::ord::*;
 pub use crate::proj::host::*;
 pub use crate::proj::qual_store::*;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::col::SIFT_COL_CMP_SHAPE;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 /// Pure-Rust mirror of `sift_f2_pred_nleaves` (`col/f2/pred/ffi.h`).
 #[inline]
@@ -19,15 +18,4 @@ pub unsafe fn sift_f2_pred_nleaves(defs: *const SiftColDef, p: *const SiftColPre
         }
     }
 }
-#[inline]
-pub unsafe fn sift_f2e_pg_part_read_sec(
-    rel: *mut HostRel,
-    part: *const c_void,
-    zs: *const c_void,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> bool {
-    unsafe { crate::abi_readers::sift_f2e_pg_part_read_sec(rel, part, zs, off, len, dst, err) }
-}
+pub(crate) use crate::abi_readers::sift_f2e_pg_part_read_sec;

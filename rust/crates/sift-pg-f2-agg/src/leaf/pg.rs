@@ -3,7 +3,6 @@ pub use crate::consts::{SIFT_CD_ATT_TID_REMAP, SIFT_PAR_PART_L0_SLAB};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 pub use sift_pg_f2_storage::consts::RELKIND_INDEX;
 use sift_pg_f2_storage::manifest::col_delta_overlay::{
@@ -91,6 +90,5 @@ pub const fn cd_patch_iter_empty() -> CSiftColDeltaPatchIter {
         end: [ptr::null(); CD_MAP_LAYERS],
     }
 }
-pub use sift_pg_f2_storage::storage::granule::enc::sift_key_row_present as key_row_present;
-pub(crate) const _PG_LEAF_OK: SiftStatus = SiftStatus::Ok;
 pub use crate::leaf::scan_api::*;
+pub use sift_pg_f2_storage::storage::granule::enc::sift_key_row_present as key_row_present;

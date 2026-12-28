@@ -3,17 +3,9 @@
 //! (`src/agg/scope/{plan,plan_ext}.c`).
 
 use crate::dim::make_dim_fclause;
-
-/// PG type OIDs (`catalog/pg_type_d.h`).
-const OID_INT2: u32 = 21;
-const OID_INT4: u32 = 23;
-const OID_INT8: u32 = 20;
-const OID_FLOAT4: u32 = 700;
-const OID_FLOAT8: u32 = 701;
-const OID_DATE: u32 = 1082;
-const OID_TIMESTAMP: u32 = 1114;
-const OID_TIMESTAMPTZ: u32 = 1184;
-const OID_NUMERIC: u32 = 1700;
+use crate::map_each::{BT_LESS, OID_FLOAT4, OID_FLOAT8, OID_NUMERIC};
+use crate::union_probe::{OID_INT2, OID_INT4, OID_INT8};
+use crate::window::{BT_GREATER, GRAIN_WEEK, OID_DATE, OID_TIMESTAMP, OID_TIMESTAMPTZ};
 
 /// PG function OIDs (`utils/fmgroids.h`).
 const FN_NUMERIC_JSONB: u32 = 3449;
@@ -28,19 +20,14 @@ const COLS_F8: u32 = 3;
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_SUM};
 
 /// `ScopeTimeGrain` ordinals (`src/agg/star/ffi.h`).
-const GRAIN_DAY: u8 = 2;
-const GRAIN_WEEK: u8 = 4;
+pub(crate) const GRAIN_DAY: u8 = 2;
 
 /// `SCOPE_FCLAUSE_*` constants (`src/agg/scope/{scope,ext}.h`).
-const FCLAUSE_DIST_DIM: i32 = 0x0400;
+pub(crate) const FCLAUSE_DIST_DIM: i32 = 0x0400;
 const FCLAUSE_DIM_JOIN_FLT: i32 = 0xA000;
 
 /// `SCOPE_TOPK_MAX` (`src/agg/star/ffi.h`).
 pub const SCOPE_TOPK_MAX: i64 = 1000;
-
-/// Strategy numbers (`access/stratnum.h`).
-const BT_LESS: i32 = 1;
-const BT_GREATER: i32 = 5;
 
 #[inline]
 pub const fn is_int_oid(t: u32) -> bool {

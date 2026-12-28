@@ -14,11 +14,9 @@ pub use sift_abi::format::{
 };
 pub use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_l0::l0_wire::part_desc_f21_flags;
 use sift_f2_wire::page::{
     PageReader, PageWriter, SIFT_PAGE_DATA_OFFSET, SiftPageOpaque, SiftPageType, page_layout_ok,
 };
-use sift_f2_wire::tags::{section_flags_allowed, section_known};
 pub const SIFT_PARTHDR_MAGIC: u32 = 0x5048_4432;
 pub const SIFT_PARTHDR_VERSION_2_0: u16 = 1;
 pub use crate::f2::consts::SIFT_PARTHDR_VERSION_2_4;
@@ -40,7 +38,6 @@ pub use crate::f2::storage::abi::consts::{SIFT_EXTLIST_CAP, SIFT_PT_DATA};
 pub use crate::f2::storage::abi::consts::{SIFT_PACKED_MAGIC, SIFT_PACKED_VERSION};
 pub const SIFT_SEC_FLAG_KNOWN_MASK: u16 = 0x1f;
 pub const SIFT_WIDE_DEFAULT_GRANULE_BYTES: u32 = 10 << 20;
-pub const SIFT_WIDE_MIN_COLS: i32 = 32;
 pub const SIFT_WIDE_MEM_SPOOL_BYTES: usize = 16 << 20;
 pub use crate::f2::consts::SEC_DYN_JSONB;
 pub use crate::f2::storage::abi::consts::SIFT_CHUNK_COMPRESSED;
@@ -144,18 +141,6 @@ pub fn part_hdr_mut(p: *mut c_void) -> *mut CPartHeaderData {
 #[inline]
 pub fn pd_ext_flags(d: *const CPartDesc) -> u8 {
     unsafe { *d.cast::<u8>().add(9) }
-}
-#[inline]
-pub(crate) fn sift_r3_pf_section_known(tag: u16) -> bool {
-    section_known(tag)
-}
-#[inline]
-pub(crate) fn sift_r3_pf_section_flags_allowed(tag: u16, flags: u16) -> bool {
-    section_flags_allowed(tag, flags)
-}
-#[inline]
-pub(crate) fn sift_r3_pf_desc_f21_flags(hdr_ver: u16, fmt21_flags: u32) -> u32 {
-    part_desc_f21_flags(hdr_ver, fmt21_flags)
 }
 #[inline]
 pub(crate) fn sift_r3_pf_crc_init() -> u32 {
@@ -350,6 +335,7 @@ pub(crate) unsafe fn sift_r3_pf_blk_copy_try(
 ) -> SiftStatus {
     unsafe { sift_host_pg_blk_read_copy(rel, blk, core::ptr::null_mut(), dst.cast(), err) }
 }
+use crate::f2::storage::build::scan::op_dispatch::sift_host_pg_blk_read_copy;
 pub use crate::f2::storage::root::stor::{
     sift_r3_dyn_builder_create_try, sift_r3_dyn_builder_finish_serialize_try,
     sift_r3_dyn_builder_free, sift_r3_dyn_probe_rel_try, sift_r3_dyn_process_granule_try,
@@ -363,20 +349,6 @@ pub use crate::f2::storage::root::stor::{
     sift_r3_pf_tier_host_open_try, sift_r3_pf_write_hdr_xlog_try,
     sift_r3_pf_write_moved_hdr_page_try,
 };
-#[inline]
-unsafe fn sift_host_pg_blk_read_copy(
-    rel: *mut HostRel,
-    blk: u32,
-    bas: *mut c_void,
-    dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::build::scan::op_dispatch::sift_host_pg_blk_read_copy(
-            rel, blk, bas, dst, err,
-        )
-    }
-}
 sift_pg_base::ptr_field_accessors! {
     pub fn part_secdir_mut(p: *mut c_void) -> *mut *mut CSecDirEntry = @112;
     pub fn part_extents_mut(p: *mut c_void) -> *mut *mut CExtent = @120;

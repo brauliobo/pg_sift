@@ -56,15 +56,12 @@ pub struct CParShape {
     pub rs: CSiftParRowsSpec,
     pub rkey_at: [c_int; SIFT_PAR_ROWS_MAX_KEYS],
 }
+use crate::host::sift_agg_key_generic;
 use crate::host::{
     sift_pin_memo_new, sift_pin_slot_filter_a, sift_pin_slot_nrows, sift_pin_slot_view_a,
 };
 use crate::par::pin::par_quals_apply;
 use crate::par::threads_run::par_add_leaf;
-#[inline]
-unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, c: *const CSiftAggCol) -> bool {
-    unsafe { crate::host::sift_agg_key_generic(spec, c) }
-}
 #[inline]
 unsafe fn par_leaf_of(first: *const c_int, c: &CSiftAggCol) -> c_int {
     if first.is_null() {

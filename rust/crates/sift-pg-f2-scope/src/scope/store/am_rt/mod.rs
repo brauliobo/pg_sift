@@ -30,9 +30,7 @@ pub(super) use crate::f2::cube::abi::SiftScopeMetaC;
 pub(super) use crate::f2::cube::route_api::object::sift_scope_meta_close;
 pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
 pub(super) use crate::scope::store::abi::*;
-pub(super) use crate::scope::store::build_cur::{
-    CCowBlockRef, sift_rs_f2b_diff_cow_superseded, sift_rs_f2b_stored_share,
-};
+pub(super) use crate::scope::store::build_cur::{CCowBlockRef, sift_rs_f2b_diff_cow_superseded};
 pub(super) use crate::scope::store::cfg::api::{sift_f2s_cfg_options, sift_f2s_predicate_col};
 pub(super) use crate::scope::store::cfg::structs::CScopeCfgFull;
 pub(super) use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan};
@@ -592,7 +590,7 @@ pub unsafe fn sift_scope_am_stored_share(base: *mut c_void, summary: *mut c_void
         } else {
             meta.total_rows
         };
-        sift_rs_f2b_stored_share(ready, covered, bmeta.total_rows)
+        sift_f2_scope_store::cur_bridge_alg::stored_share_ratio(ready, covered, bmeta.total_rows)
     }
 }
 pub(super) unsafe fn checkpoint_pairs_changed(

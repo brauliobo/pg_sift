@@ -241,8 +241,8 @@ pub unsafe fn sift_rs_un_prep_cells_sel(
     bs_ref.all_active = usize::from(n_active) == m_u;
     bs_ref.has_sel = false;
 }
-type FlushPairsFn = unsafe extern "C" fn(*mut c_void, u32, *mut SiftErrBuf) -> SiftStatus;
-type LatePairFn = unsafe extern "C" fn(*mut c_void, u32, *mut SiftErrBuf) -> SiftStatus;
+type FlushPairsFn = unsafe fn(*mut c_void, u32, *mut SiftErrBuf) -> SiftStatus;
+type LatePairFn = unsafe fn(*mut c_void, u32, *mut SiftErrBuf) -> SiftStatus;
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_emit_chunk(
     nel: u32,
@@ -304,9 +304,8 @@ pub unsafe fn sift_rs_un_emit_chunk(
         SiftStatus::Ok
     }
 }
-type PairDatumCopyFn =
-    unsafe extern "C" fn(*mut c_void, c_int, u64, *mut u64, *mut SiftErrBuf) -> SiftStatus;
-type PairFlushFn = unsafe extern "C" fn(
+type PairDatumCopyFn = unsafe fn(*mut c_void, c_int, u64, *mut u64, *mut SiftErrBuf) -> SiftStatus;
+type PairFlushFn = unsafe fn(
     *mut c_void,
     *const u32,
     *const u32,
@@ -314,7 +313,7 @@ type PairFlushFn = unsafe extern "C" fn(
     u32,
     *mut SiftErrBuf,
 ) -> SiftStatus;
-type PairLateFn = unsafe extern "C" fn(*mut c_void, u32, *mut SiftErrBuf) -> SiftStatus;
+type PairLateFn = unsafe fn(*mut c_void, u32, *mut SiftErrBuf) -> SiftStatus;
 pub fn sift_rs_un_pair_buf_new(
     nel: c_int,
     types: &[u32],

@@ -60,13 +60,7 @@ unsafe extern "C" {
     ) -> bool;
     fn sift_f2d_view_fail_numeric_exc();
 }
-#[inline]
-unsafe fn sift_granule_chunk_len(
-    v: *const sift_pg_col::host::types::CGranuleView,
-    c: c_int,
-) -> c_int {
-    unsafe { crate::host::sift_granule_chunk_len(v, c) }
-}
+use crate::host::sift_granule_chunk_len;
 #[inline]
 unsafe fn sift_granule_exc_payload_in(
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -158,14 +152,7 @@ unsafe fn sift_granule_f8(
 ) {
     unsafe { crate::host::sift_granule_f8(v, c, fv, nl) };
 }
-#[inline]
-unsafe fn sift_granule_tags(
-    v: *const sift_pg_col::host::types::CGranuleView,
-    c: c_int,
-    tg: *mut u8,
-) -> c_int {
-    unsafe { crate::host::sift_granule_tags(v, c, tg) }
-}
+use crate::host::sift_granule_tags;
 #[inline]
 unsafe fn sift_cfstr_memo_strs_in(
     memo: *const c_void,

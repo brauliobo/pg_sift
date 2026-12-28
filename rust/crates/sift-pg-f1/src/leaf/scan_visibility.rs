@@ -90,10 +90,7 @@ pub(crate) fn xid_precedes_or_eq(a: u32, b: u32) -> bool {
     }
     (a.wrapping_sub(b) as i32) <= 0
 }
-#[inline]
-pub(crate) fn dv_key(seg_gen: u64, u: u32) -> u64 {
-    sift_f1_store::tomb::sift_dv_key(seg_gen, u)
-}
+pub(crate) use sift_f1_store::tomb::sift_dv_key as dv_key;
 #[inline]
 pub(crate) fn hf_taken_add(delta: i64) {
     unsafe { sift_col_hf_taken += delta };
@@ -178,14 +175,8 @@ pub(crate) unsafe fn cbatch_dead(b: *const SiftColBatchC, r: u32) -> bool {
 pub(crate) unsafe fn collate_is_c(collid: u32) -> bool {
     unsafe { pg::collate_is_c(u64::from(collid)) != 0 }
 }
-#[inline]
-pub(crate) unsafe fn cgord_free_cap(is_str: bool) -> u64 {
-    unsafe { pg::cgord_free_cap(is_str) }
-}
-#[inline]
-pub(crate) unsafe fn cgord_mem_cap(non_c_str: bool, rows: u64) -> u64 {
-    unsafe { pg::cgord_mem_cap(non_c_str, rows) }
-}
+pub(crate) use pg::cgord_free_cap;
+pub(crate) use pg::cgord_mem_cap;
 #[inline]
 pub(crate) unsafe fn mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     unsafe { pg::reader_parent(cx.cast()) as *mut HostMemCtx }

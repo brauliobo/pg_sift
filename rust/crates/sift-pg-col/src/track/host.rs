@@ -1,7 +1,7 @@
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FMT_KNOWN, cm_col_ops, cm_peek_format, sift_cpg_mcxt_current,
     sift_cpg_palloc, sift_cpg_rel_close, sift_cpg_rel_name, sift_cpg_table_open,
-    sift_r3_lock_conditional_oid_try, sift_r3_lock_rel_name_try, sift_r3_raise_err_try,
+    sift_r3_raise_err_try,
 };
 use crate::leaves::access;
 use crate::track::hear::{
@@ -10,10 +10,9 @@ use crate::track::hear::{
     sift_rs_col_hear_plan, sift_rs_col_hear_read, sift_rs_col_open_heap_briefly,
 };
 use crate::track::swap::{
-    sift_rs_col_hear_apply, sift_rs_col_hear_defer_swap, sift_rs_col_hear_may_make,
-    sift_rs_col_hear_remove, sift_rs_col_ric_record, sift_rs_col_swap_origin,
-    sift_rs_col_swap_origin_evidence, sift_rs_col_track_awaits_update, sift_rs_col_track_deaf,
-    sift_rs_col_track_trigger_index,
+    sift_rs_col_hear_apply, sift_rs_col_hear_may_make, sift_rs_col_hear_remove,
+    sift_rs_col_ric_record, sift_rs_col_swap_origin, sift_rs_col_swap_origin_evidence,
+    sift_rs_col_track_awaits_update, sift_rs_col_track_deaf, sift_rs_col_track_trigger_index,
 };
 use crate::{pg_rs_call, pg_rs_call_out};
 use core::ffi::{c_char, c_int, c_void};
@@ -124,14 +123,6 @@ pub unsafe fn sift_r3_th_track_ctid(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_r3_th_cond_lock_rel(
-    relid: u32,
-    mode: c_int,
-    got_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_lock_conditional_oid_try(relid, mode, got_out, err) }
-}
 pub unsafe fn sift_r3_th_table_open_nolock(
     relid: u32,
     out_rel: *mut *mut HostRel,
@@ -139,9 +130,7 @@ pub unsafe fn sift_r3_th_table_open_nolock(
 ) -> SiftStatus {
     unsafe { sift_cpg_table_open(relid, NO_LOCK, out_rel, err) }
 }
-pub unsafe fn sift_r3_th_cci(err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::ks::sift_ks_advance_command(err) }
-}
+pub use crate::ks::sift_ks_advance_command as sift_r3_th_cci;
 pub unsafe fn sift_r3_th_may_make_heap_check(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -164,13 +153,6 @@ pub unsafe fn sift_r3_th_may_make_heap_check(
         }
         st
     }
-}
-pub unsafe fn sift_r3_th_get_rel_name(
-    relid: u32,
-    out: *mut *mut c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_lock_rel_name_try(relid, out, err) }
 }
 pub unsafe fn sift_r3_th_register_swap_xact() {
     unsafe { access::sift_cm_th_register_swap_xact(true) };
@@ -397,13 +379,6 @@ pub unsafe extern "C" fn sift_col_hear_may_make(
 }
 pub unsafe extern "C" fn sift_col_hear_remove(index: *mut HostRel) {
     unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_hear_remove(index)) };
-}
-pub unsafe extern "C" fn sift_col_hear_defer_swap(origin: u32, copy: *mut c_void) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(copy.cast(), || {
-            sift_rs_col_hear_defer_swap(origin, copy)
-        })
-    };
 }
 pub unsafe extern "C" fn sift_col_track_deaf(heap: *mut HostRel) -> *const c_char {
     unsafe {

@@ -60,15 +60,11 @@ const SIFT_PT_FSM_META: u16 = 39;
 use crate::common::SIFT_ROCOMPAT_TABLE_VM;
 const PROGRESS_VACUUM_PHASE_VACUUM_INDEX: c_int = 2;
 const PROGRESS_VACUUM_PHASE_INDEX_CLEANUP: c_int = 4;
+use crate::host::{sift_cd_pg_delta_changes, sift_mf_pg_page_expect_snap_try};
 use crate::host::{
     sift_r3_host_current_subxid, sift_r3_host_guc_work_mem, sift_r3_host_has_own_xid,
     sift_r3_host_in_parallel_mode, sift_r3_host_maint_is_autovacuum, sift_r3_host_snap_is_mvcc,
 };
-#[inline]
-pub(super) unsafe fn sift_r3_pg_pred_nleaves(cols: *const c_void, pred: *const c_void) -> c_int {
-    unsafe { crate::host::sift_f2_pred_nleaves(cols.cast(), pred.cast()) }
-}
-use crate::host::{sift_cd_pg_delta_changes, sift_mf_pg_page_expect_snap_try};
 unsafe extern "C" {
     static sift_tbl_v2_ops: c_void;
     fn sift_f2_slot_ops() -> *const c_void;

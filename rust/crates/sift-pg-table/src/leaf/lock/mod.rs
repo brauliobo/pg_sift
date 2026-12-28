@@ -16,8 +16,8 @@ use crate::f2::slot_fetch::sift_rs_tbl_f2_tuple_fetch_row_version;
 use crate::host::{
     sift_cache_charge, sift_dsm_why, sift_esc_buckets, sift_esc_entries,
     sift_f2_pg_check_interrupts_try, sift_fast_intent_bytes, sift_fast_intent_init,
-    sift_r3_stage_flush, sift_r3_stage_rows_among, sift_rs_dsm_find_build, sift_rs_dsm_try,
-    sift_subxact_callback, sift_xact_callback,
+    sift_r3_stage_flush, sift_rs_dsm_find_build, sift_rs_dsm_try, sift_subxact_callback,
+    sift_xact_callback,
 };
 pub use crate::leaf::lock::tier1::*;
 use crate::leaf::slot_fetch::sift_f2_slot_note_epq_ack;
@@ -380,14 +380,6 @@ pub fn spill_host_ops() -> *const CSpillHostOps {
     &SPILL_HOST_OPS
 }
 /* ---- Stage / dirty-snap / 2PC / MultiXact / Ask / Hold ---- */
-pub unsafe fn lock_stage_rows_among_try(
-    rel: *mut HostRel,
-    tids: *const u64,
-    n: c_int,
-    held: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe { sift_r3_stage_rows_among(rel, tids, n, held) }
-}
 pub unsafe fn lock_dirty_snap_apply(
     snap: *mut c_void,
     tok: u32,

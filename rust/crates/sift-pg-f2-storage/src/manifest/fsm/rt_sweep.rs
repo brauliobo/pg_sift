@@ -74,7 +74,7 @@ fn fsm_meta_ref(root: &[u8; BLCKSZ]) -> &SiftFsmMetaPageData {
 }
 pub(crate) unsafe fn sift_fsm_swept_clean_forget(loc: *const CRelFileLocator) {
     if !loc.is_null() {
-        unsafe { sift_f2_pg_swept_clean_op(loc, 0) };
+        unsafe { sift_f2_pg_swept_clean_op(&*loc, 0) };
     }
 }
 unsafe extern "C" fn alloc_xact_cb_rs(event: i32) {
@@ -90,7 +90,7 @@ unsafe extern "C" fn alloc_subxact_cb_rs(is_abort: bool, my_subid: u32, parent_s
 unsafe extern "C" fn alloc_exit_cb_rs(clear_only: bool) {
     unsafe { sift_rs_fsm_alloc_touch_drain(clear_only, Some(note_orphans_rs_cb)) };
 }
-unsafe extern "C" fn note_orphans_rs_cb(loc: *const CRsRelLocator) {
+unsafe fn note_orphans_rs_cb(loc: *const CRsRelLocator) {
     unsafe { sift_fsm_note_orphans(loc.cast::<CRelFileLocator>()) };
 }
 #[unsafe(no_mangle)]
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn sift_fsm_mark_clean_init(rel: *mut sift_abi::HostRel) {
         mark_swept_inner(rel)?;
         unsafe {
             let loc = sift_f2_pg_rel_locator(rel);
-            sift_f2_pg_swept_clean_op(loc, 2);
+            sift_f2_pg_swept_clean_op(&*loc, 2);
         }
         Ok(())
     });

@@ -217,10 +217,7 @@ unsafe extern "C" fn winx_emit_cb(arg: *mut c_void, tag: u64, vals: *const CSift
         });
     }
 }
-unsafe fn release_handle<T>(
-    slot: &mut *mut T,
-    close: unsafe extern "C" fn(*mut T),
-) -> Result<(), SiftError> {
+unsafe fn release_handle<T>(slot: &mut *mut T, close: unsafe fn(*mut T)) -> Result<(), SiftError> {
     let p = core::mem::replace(slot, ptr::null_mut());
     if !p.is_null() {
         unsafe { c_try(|| close(p))? };

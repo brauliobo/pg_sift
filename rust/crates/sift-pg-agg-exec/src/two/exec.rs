@@ -16,9 +16,7 @@ use crate::two::fold::{
 };
 use crate::two::hash::CTwoHash;
 use crate::two::join_plan::{two_explain_arms, two_explain_routes, two_fold_arms, two_fold_pair};
-use crate::two::plan_exports::{
-    sift_rs_two_compute_dim_offsets, sift_rs_two_need_dim_slot, sift_rs_two_stream_fallback_ok,
-};
+use crate::two::plan_exports::sift_rs_two_compute_dim_offsets;
 use crate::two::preagg::two_run_preagg;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -179,7 +177,11 @@ unsafe fn two_run(
             let mut fold = ptr::null_mut();
             if !two_run_preagg(st_ptr, estate, &mut fold, eb)? {
                 let dk0 = if st.ndims > 0 { *st.dim_kind } else { 0 };
-                if sift_rs_two_stream_fallback_ok(st.ndims, dk0, !st.post.is_null()) {
+                if sift_agg_two::exec_plan::stream_fallback_eligible(
+                    st.ndims,
+                    dk0,
+                    !st.post.is_null(),
+                ) {
                     let fallback_group = ops_exec::stream_fallback(st_ptr)
                         .map_err(|e| crate::guard::write_error(eb, &e))?;
                     fold = fallback_group.cast::<TwoFold>();
@@ -258,7 +260,7 @@ pub unsafe extern "C" fn sift_tgv_two_begin(
         ops_exec::state_op(&mut io)?;
         let st = state_tail(node);
         let first_kind = if st.ndims > 0 { *st.dim_kind } else { 0 };
-        if sift_rs_two_need_dim_slot(st.ndims, first_kind) {
+        if sift_agg_two::exec_plan::need_combined_dim_slot(st.ndims, first_kind) {
             let bytes = st.ndims as usize * size_of::<c_int>();
             let cx = mcxt_cur();
             st.dim_off = mcxt_alloc(cx, bytes)?.cast();

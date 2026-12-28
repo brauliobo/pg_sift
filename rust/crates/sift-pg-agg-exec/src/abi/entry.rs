@@ -9,10 +9,7 @@ use crate::first::exec::{
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::cells::{sift_rs_cells_dist_update, sift_rs_cells_update};
 use crate::group::dist::sift_rs_group_dist_init;
-use crate::group::fast::{
-    CSiftWideBatch, str_batch_upsert, wide_batch_build, wide_batch_init, wide_batch_upsert,
-    wide_dict_upsert,
-};
+use crate::group::fast::{CSiftWideBatch, str_batch_upsert, wide_batch_init};
 use crate::group::rec::{CSiftAggAccIn, CSiftAggStrIn};
 use crate::group::topk::{
     CSiftAggTopKItem, CSiftGTopK, sift_rs_gtopk_finish, sift_rs_gtopk_new, sift_rs_gtopk_next,
@@ -41,9 +38,7 @@ use crate::topn::topk_run::{
     CSiftAggTopKRun, sift_rs_topk_run_finish, sift_rs_topk_run_new, sift_rs_topk_run_next,
     sift_rs_topk_run_offer_groups,
 };
-use crate::two::fold::{
-    TwoFold, sift_rs_two_fold_finish, sift_rs_two_fold_outer_spec, sift_rs_two_run_raw,
-};
+use crate::two::fold::{TwoFold, sift_rs_two_fold_finish, sift_rs_two_fold_outer_spec};
 use crate::two::hash::{CTwoHash, sift_rs_two_hash_next, sift_rs_two_hash_probe};
 use crate::win::stream_abi::{CSiftWindowExec, CSiftWindowSpec, WinEmitFn, WinNextFn, WinSkipFn};
 use crate::win::stream_step::{sift_rs_window_create, sift_rs_window_step};
@@ -417,7 +412,7 @@ pub unsafe fn sift_two_run_raw(
     snap: *mut sift_abi::HostSnap,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_rs_two_run_raw(ist, sr, g, keys, nkeys, snap, eb));
+        pg_global::call(|eb| crate::leaf::sift_r3_tf_run_raw(ist, sr, g, keys, nkeys, snap, eb));
     }
 }
 #[unsafe(no_mangle)]
@@ -488,44 +483,6 @@ pub unsafe extern "C" fn sift_agg_tid_mask(
 }
 pub unsafe fn sift_wide_batch_init(wb: *mut CSiftWideBatch, cx: *mut HostMemCtx, rows: u16) {
     unsafe { crate::common::pg_run_void(|| wide_batch_init(wb, cx, rows)) };
-}
-pub unsafe fn sift_wide_batch_build(
-    wb: &mut CSiftWideBatch,
-    ki: *const c_int,
-    nk: c_int,
-    kv: *const *mut CSiftVec,
-    sl: *const u16,
-    n: u16,
-) {
-    unsafe { crate::common::pg_run_void(|| wide_batch_build(&mut *wb, ki, nk, kv, sl, n)) };
-}
-pub unsafe fn sift_wide_batch_upsert(
-    ht: *mut CSiftSaltedHT,
-    wb: *const CSiftWideBatch,
-    n: u16,
-    sl: *mut *mut CSiftAggSlot64,
-) {
-    unsafe { crate::common::pg_run_void(|| wide_batch_upsert(ht, wb, n, sl)) };
-}
-pub unsafe fn sift_wide_dict_upsert(
-    wb: *mut CSiftWideBatch,
-    cx: *mut HostMemCtx,
-    ht: *mut CSiftSaltedHT,
-    ki: *const c_int,
-    nk: c_int,
-    kv: *const *mut CSiftVec,
-    sl: *const u16,
-    n: u16,
-    h: *mut u64,
-    s: *mut *mut CSiftAggSlot64,
-) -> bool {
-    let mut handled = false;
-    unsafe {
-        crate::common::pg_run_void(|| {
-            wide_dict_upsert(wb, cx, ht, ki, nk, kv, sl, n, h, s, &raw mut handled)
-        });
-    }
-    handled
 }
 pub unsafe fn sift_str_batch_upsert(
     ht: *mut CSiftSaltedHT,

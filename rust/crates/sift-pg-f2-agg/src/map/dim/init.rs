@@ -15,7 +15,7 @@ use crate::map::kmap::{
 };
 use crate::map_helpers::map_key_bin;
 use crate::preagg::dist::verify::sift_agg_preagg_dim_filter_ok;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM, SVEC_DATUM,
@@ -33,6 +33,7 @@ use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_plan::plan::abi::star::{CSiftStarDim, SSC_INT, SSC_STR};
 use sift_pg_agg_plan::plan::qual::scan_keys::sift_agg_cells_month_key_ok;
+use sift_pg_agg_plan::plan::unnest::cells::sift_agg_cells_attr_input_ok;
 use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 use sift_pg_base::abi::{SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR};
 use sift_pg_base::guard::opt_slice;
@@ -40,14 +41,6 @@ use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 use sift_pg_f2_storage::storage::store::op_dispatch_scan::list_free;
 use sift_vec::{VEC_LEN, VEC_WORDS};
-#[inline]
-unsafe fn sift_agg_cells_attr_input_ok(col: &CSiftAggCol) -> bool {
-    unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_cells_attr_input_ok(col) }
-}
-#[inline]
-unsafe fn sift_agg_pgexpr_exec(node: *const c_void) -> bool {
-    unsafe { sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_exec(node) }
-}
 #[inline]
 pub(crate) unsafe fn sift_pg_map_cells_attr_input_ok(col: &CSiftAggCol) -> bool {
     unsafe { sift_agg_cells_attr_input_ok(col) }
@@ -59,10 +52,6 @@ pub(crate) unsafe fn sift_pg_map_cells_month_key_ok(spec: *const CSiftAggSpec, i
 #[inline]
 pub(crate) unsafe fn sift_pg_map_list_free(list: *mut sift_abi::PgList) {
     unsafe { list_free(list) };
-}
-#[inline]
-pub(super) unsafe fn sift_pg_map_pgexpr_exec(node: *const c_void) -> bool {
-    unsafe { sift_agg_pgexpr_exec(node) }
 }
 pub(crate) unsafe fn map_notnull_col_rs(sr: &CSiftAggSpec) -> c_int {
     unsafe {

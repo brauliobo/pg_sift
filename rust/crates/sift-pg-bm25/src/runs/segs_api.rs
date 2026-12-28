@@ -51,7 +51,7 @@ pub unsafe fn sift_seg_read_plan_admit(
     segs: *const SiftSegEntry,
     n: c_int,
     max_workers: c_int,
-    budget_for: unsafe extern "C" fn(c_int) -> usize,
+    budget_for: unsafe fn(c_int) -> usize,
     out_workers: &mut c_int,
     out_stream: &mut bool,
 ) -> c_int {

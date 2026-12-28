@@ -260,12 +260,6 @@ impl Num256 {
     }
 
     #[inline]
-    pub const fn from_i192(l0: u64, l1: u64, l2: i64) -> Self {
-        let sign = (l2 >> 63) as u64;
-        Self([l0, l1, l2 as u64, sign])
-    }
-
-    #[inline]
     pub const fn is_negative(&self) -> bool {
         (self.0[3] as i64) < 0
     }

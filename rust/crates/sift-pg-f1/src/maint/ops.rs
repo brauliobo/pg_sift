@@ -8,8 +8,7 @@ use crate::maint::inspect_orch::sift_rs_maint_reap_overflow_scan;
 use crate::maint::orch::sift_rs_maint_adopt_scan;
 use crate::maint::pick::{SiftDvMoveC, sift_rs_maint_relocated_moves};
 use crate::maint::sql_worker::{
-    build_merge_impl, col_stats_impl, maint_sql_impl, promote_next_impl, roots_verify_impl,
-    track_step_impl, worker_main_impl, worker_step_impl,
+    maint_sql_impl, promote_next_impl, track_step_impl, worker_main_impl, worker_step_impl,
 };
 use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_int, c_void};
@@ -263,14 +262,6 @@ pub unsafe fn sift_rs_col_adopt_partitions(
         Ok(())
     }
 }
-pub fn sift_rs_col_build_merge(
-    index: *mut HostRel,
-    gap: u32,
-    gapn: u32,
-    workers: c_int,
-) -> Result<(), SiftError> {
-    build_merge_impl(index, gap, gapn, workers)
-}
 pub unsafe fn sift_rs_col_f1_track_step(
     index: *mut HostRel,
     out_step: *mut c_int,
@@ -315,9 +306,6 @@ pub unsafe extern "C" fn sift_rs_col_maint_sql(
             sift_pg_base::guard::run_ffi(eb, _f)
         }
     }
-}
-pub fn sift_rs_col_stats(index: *mut HostRel, st: *mut c_void) -> Result<(), SiftError> {
-    col_stats_impl(index, st)
 }
 pub unsafe fn sift_rs_col_dv_rekey(
     index: *mut HostRel,
@@ -404,12 +392,6 @@ pub unsafe fn sift_rs_maint_reap_overflow(
     let end_res = ec.execute();
     res?;
     end_res
-}
-pub fn sift_rs_maint_roots_verify(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-) -> Result<(), SiftError> {
-    roots_verify_impl(index, heap)
 }
 pub unsafe fn sift_rs_maint_promote_next(
     index: *mut HostRel,

@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_rs_f2b_project_want_base(
         want_extra,
     );
 }
-pub type EntOwnsFn = unsafe extern "C" fn(
+pub type EntOwnsFn = unsafe fn(
     arg: *mut c_void,
     member: i64,
     key: i64,

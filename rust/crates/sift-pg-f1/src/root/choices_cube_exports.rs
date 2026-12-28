@@ -2,7 +2,7 @@ use crate::guard::opt_slice_mut;
 use core::ffi::{c_char, c_int};
 use sift_f1_col::choices_logic::{
     ChoiceSummaryItem, after_auto, choice_kind_bit, filter_point_tid_list, format_choices_notice,
-    format_col_caps, select_order_minor, split_auto_paths,
+    format_col_caps, split_auto_paths,
 };
 unsafe fn write_cstr(s: &str, dst: *mut c_char, cap: usize) -> usize {
     let bytes = s.as_bytes();
@@ -15,7 +15,7 @@ unsafe fn write_cstr(s: &str, dst: *mut c_char, cap: usize) -> usize {
     need
 }
 use sift_pg_base::guard::opt_cstr;
-pub(crate) unsafe extern "C" fn sift_rs_ch_kind_bit(kind: *const c_char) -> c_int {
+pub(crate) unsafe fn sift_rs_ch_kind_bit(kind: *const c_char) -> c_int {
     choice_kind_bit(unsafe { opt_cstr(kind) }.unwrap_or(""))
 }
 pub(crate) unsafe fn sift_rs_ch_after_auto_off(opt: *const c_char) -> c_int {
@@ -54,14 +54,6 @@ pub(crate) unsafe fn sift_rs_ch_filter_point_tid(
         let shown = filter_point_tid_list(ls, rk);
         write_cstr(&shown, out, cap)
     }
-}
-pub(crate) fn sift_rs_ch_order_minor(
-    has_seek: bool,
-    has_perm: bool,
-    has_compact: bool,
-    has_ends: bool,
-) -> c_int {
-    select_order_minor(has_seek, has_perm, has_compact, has_ends)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_ch_format_notice(

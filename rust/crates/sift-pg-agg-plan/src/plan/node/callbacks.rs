@@ -20,7 +20,7 @@ use sift_pg_agg_abi::externs::{
 };
 use sift_pg_agg_abi::group::CSiftAggGroup;
 /* ---- Public & CustomExec callbacks ---- */
-pub unsafe extern "C" fn exec_agg_bind_params(st: *mut c_void) {
+pub unsafe fn exec_agg_bind_params(st: *mut c_void) {
     rs_void(|| exec_bind_params_run(st));
 }
 pub unsafe extern "C" fn sift_ca_agg_begin(

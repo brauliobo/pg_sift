@@ -238,7 +238,7 @@ pub unsafe fn sift_rs_col_eq_pred(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_col_key_preds(
+pub unsafe fn sift_rs_col_key_preds(
     keys: *const c_void,
     nkeys: c_int,
     k_ptr: *mut CColKeys,

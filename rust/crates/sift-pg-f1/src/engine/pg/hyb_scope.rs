@@ -31,7 +31,6 @@ use sift_pg_base::abi::consts::RELKIND_INDEX;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
-use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_vec;
 #[repr(C)]
 struct SiftScopeSpecHeadC {
     key_name: *const core::ffi::c_char,
@@ -211,16 +210,6 @@ pub(crate) unsafe fn sift_cpg_hyb_hot_roots(
     let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 22, p0: hot.cast_mut(), p1: tag.cast_mut(), i32s_3: n, p3: root, b1: true);
     let _ = unsafe { r.try_call() };
     r.p2.cast()
-}
-pub(crate) unsafe fn sift_cpg_hyb_bridge_probe(
-    bridge: *const c_void,
-    tid: *const u64,
-    live: *const u64,
-    n: c_int,
-    kept: *mut u64,
-    score: *mut f32,
-) -> c_int {
-    unsafe { sift_tidbridge_probe_vec(bridge.cast(), tid, live, n, kept, score) }
 }
 pub(crate) unsafe fn sift_cpg_hyb_call_sink(
     sink: *const c_void,

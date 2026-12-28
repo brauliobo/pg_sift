@@ -204,7 +204,7 @@ fn ht_next_occupied(ht: &CSiftSaltedHT, mut pos: u32) -> u32 {
     }
     cap
 }
-unsafe fn tables_next_inner(
+pub(crate) unsafe fn tables_next_inner(
     g: *mut CSiftAggGroup,
     values: *mut u64,
     isnull: *mut bool,
@@ -303,13 +303,6 @@ unsafe fn tables_next_inner(
             }
         }
     }
-}
-pub unsafe fn group_tables_next_run(
-    g: *mut CSiftAggGroup,
-    values: *mut usize,
-    isnull: *mut bool,
-) -> Result<bool, SiftError> {
-    unsafe { tables_next_inner(g, values.cast::<u64>(), isnull) }
 }
 pub unsafe fn group_next_run(
     g: *mut CSiftAggGroup,

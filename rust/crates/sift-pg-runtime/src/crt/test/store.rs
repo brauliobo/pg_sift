@@ -56,8 +56,8 @@ pub(super) mod prelude {
     pub(crate) use core::ffi::c_void;
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
+    pub(crate) use sift_abi::SiftErrBuf;
     pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
 }
 pub(super) use crate::abi::consts::{
     ERRCODE_INVALID_PARAMETER_VALUE, SIFT_META_FAILURES_MASK, SIFT_META_LONG_WORDS,
@@ -587,9 +587,7 @@ pub(super) fn run_meta_note(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<(
     close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
     if st.is_ok() { Ok(()) } else { Err(st) }
 }
-pub(super) fn xlog_abort_safe(xs: &mut CSiftXlog, err: &mut SiftErrBuf) -> SiftStatus {
-    crate::f1::store::host::xlog_abort(xs, err)
-}
+pub(super) use crate::f1::store::host::xlog_abort as xlog_abort_safe;
 pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
     let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
     let kind = fc_text(fc.cast(), 1, err)?;

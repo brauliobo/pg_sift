@@ -6,13 +6,13 @@ use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::SiftMeasMask as MeasMask;
 use sift_f2_scope_store::build_scope_alg::{
-    DualExclCand, PartRunSlot, apportion_granule_pages, base_bins_match, count_distinct_i64,
-    select_dual_excl_leaf, solve_par_build_budget, sum_part_runs_rows,
+    DualExclCand, PartRunSlot, base_bins_match, count_distinct_i64, select_dual_excl_leaf,
+    solve_par_build_budget, sum_part_runs_rows,
 };
 use sift_f2_scope_store::cur_bridge_alg::{
-    BridgeHoldStack, PairBtreeCand, PairBtreeChoice, RingMemo, delta_journal_answers,
-    diff_superseded_cow_spans, extents_overlap_range, find_duplicate_hop, part_dv_signature,
-    propagate_bridge_named, select_pair_btree, snapshot_fields_equal, stored_share_ratio,
+    BridgeHoldStack, PairBtreeCand, PairBtreeChoice, RingMemo, diff_superseded_cow_spans,
+    extents_overlap_range, find_duplicate_hop, propagate_bridge_named, select_pair_btree,
+    snapshot_fields_equal,
 };
 #[inline]
 const fn to_mm(c: CSiftMeasMask) -> MeasMask {
@@ -59,15 +59,8 @@ fn run_slot(s: &CPartRunSlot) -> PartRunSlot {
 }
 pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
     slots: &[CPartRunSlot],
-
-    shape_cb: unsafe extern "C" fn(
-        *mut c_void,
-        u32,
-        *mut u32,
-        *mut u64,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
-    gran_cb: unsafe extern "C" fn(*mut c_void, u32, u32, *mut u64, *mut SiftErrBuf) -> SiftStatus,
+    shape_cb: unsafe fn(*mut c_void, u32, *mut u32, *mut u64, *mut SiftErrBuf) -> SiftStatus,
+    gran_cb: unsafe fn(*mut c_void, u32, u32, *mut u64, *mut SiftErrBuf) -> SiftStatus,
     cb_arg: *mut c_void,
     rows_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -109,9 +102,6 @@ pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
         *rows_out = total;
         Ok(())
     }
-}
-pub(crate) fn sift_rs_f2b_apportion_pages(pages: u64, g: u32, ng: u32) -> u64 {
-    apportion_granule_pages(pages, g, ng)
 }
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CParBudgetOut {
@@ -185,18 +175,8 @@ pub(crate) unsafe fn sift_rs_f2b_base_bins_match(
         )
     }
 }
-pub(crate) fn sift_rs_f2b_part_dv_sig(
-    part_gen: u64,
-    dv_blk: u32,
-    stream_len: u32,
-    dv_gen: u64,
-    ndead: u64,
-) -> u64 {
-    part_dv_signature(part_gen, dv_blk, stream_len, dv_gen, ndead)
-}
 pub(crate) fn sift_rs_f2b_extents_overlap(
     extents_pairs: &[[u32; 2]],
-
     start: u32,
     nblocks: u32,
 ) -> bool {
@@ -272,9 +252,6 @@ pub(crate) unsafe fn sift_rs_f2b_bhold_subxact(
     }
     take as u32
 }
-pub(crate) fn sift_rs_f2b_stored_share(ready: bool, covered_raw: u64, base_total_rows: u64) -> f64 {
-    stored_share_ratio(ready, covered_raw, base_total_rows)
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCowBlockRef {
@@ -306,12 +283,7 @@ pub(crate) fn sift_rs_f2b_diff_cow_superseded(
     *n_out = diff.len() as u32;
     Ok(())
 }
-pub extern "C" fn sift_rs_f2b_btree_memo_get(
-    index_oid: u32,
-    rel_oid: u32,
-    member: i16,
-    key: i16,
-) -> u32 {
+pub fn sift_rs_f2b_btree_memo_get(index_oid: u32, rel_oid: u32, member: i16, key: i16) -> u32 {
     BTREE_MEMO.with(|m| {
         m.borrow()
             .find(|&(ix, r, mem, k)| ix == index_oid && r == rel_oid && mem == member && k == key)
@@ -374,7 +346,7 @@ pub unsafe fn sift_rs_f2b_select_pair_btree(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn sift_rs_f2b_find_dup_hop(
+pub fn sift_rs_f2b_find_dup_hop(
     r0: u32,
     a0: i16,
     b0: i16,
@@ -426,13 +398,4 @@ pub(crate) unsafe fn sift_rs_f2b_snapshot_same(
             opt_slice(b_subxip, sx),
         )
     }
-}
-pub(crate) fn sift_rs_f2b_delta_journal_answers(
-    why_ok: bool,
-    why_overflow: bool,
-    nraw: u32,
-    parked_cap: u32,
-    cap: u32,
-) -> bool {
-    delta_journal_answers(why_ok, why_overflow, nraw, parked_cap, cap)
 }

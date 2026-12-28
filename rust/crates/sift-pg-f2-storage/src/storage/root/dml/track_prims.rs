@@ -75,13 +75,7 @@ pub(super) unsafe fn sift_f2s3_trk_take_info(
         *cid_out = c.cid;
     }
 }
-pub(super) unsafe fn sift_f2s3_trk_trigger_try(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    datum_out: *mut usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { super::track_host::trk_trigger_rust(fcinfo, datum_out, err) }
-}
+pub(super) use super::track_host::trk_trigger_rust as sift_f2s3_trk_trigger_try;
 unsafe fn hear_whole_info(
     heap: *mut HostRel,
     index: *mut HostRel,

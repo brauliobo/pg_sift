@@ -11,7 +11,7 @@ use sift_table_f2::lock::spill::TouchedSpillRec;
 use sift_table_f2::lock::touched::{TOUCHED_CHUNK, TouchedCore, TouchedRowSlot, TouchedStorage};
 #[derive(Copy, Clone, Debug)]
 pub struct CTouchedHostOps {
-    pub txn_cx: unsafe extern "C" fn() -> *mut HostMemCtx,
+    pub txn_cx: unsafe fn() -> *mut HostMemCtx,
     pub cache_room: unsafe extern "C" fn(bytes: usize) -> bool,
     pub release_os: unsafe extern "C" fn(bytes: usize),
 }
@@ -195,7 +195,7 @@ pub fn collect_staged_tids_for(loc: RelFileLocator, dst: &mut [u64]) -> u32 {
     TOUCHED.with(|cell| cell.borrow().collect_staged_tids(loc, dst))
 }
 pub type SpillWriteCb =
-    unsafe extern "C" fn(recs: *const CSiftTouched, n: u32, err: *mut SiftErrBuf) -> SiftStatus;
+    unsafe fn(recs: *const CSiftTouched, n: u32, err: *mut SiftErrBuf) -> SiftStatus;
 pub unsafe fn sift_rs_touched_add_by(
     k: *const RowLockKey,
     part_id: u64,
@@ -335,7 +335,7 @@ pub unsafe fn sift_touched_sub_of(
         buf
     }
 }
-pub type RetagCb = unsafe extern "C" fn(t: *const CSiftTouched, parent: u32);
+pub type RetagCb = unsafe fn(t: *const CSiftTouched, parent: u32);
 pub unsafe fn sift_touched_promote(sub: u32, parent: u32, retag: Option<RetagCb>) {
     let entries = TOUCHED.with(|cell| cell.borrow_mut().promote_sub(sub, parent));
     if let Some(cb) = retag {

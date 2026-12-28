@@ -120,10 +120,7 @@ const fn spill_partitions(budget: u64) -> u32 {
 const fn spill_stage_cap(budget: u64, nparts: u32) -> u32 {
     spill_stage_cap_bytes(budget, nparts)
 }
-#[inline]
-fn part_of(hash: u64, depth: u8, nparts: u32) -> usize {
-    spill_part_of(hash, depth, nparts)
-}
+use self::spill_part_of as part_of;
 #[inline]
 pub fn rec_hash(rec: &[u8]) -> u64 {
     spill_rec_hash(rec)
@@ -367,7 +364,7 @@ pub unsafe extern "C" fn put_cb(arg: *mut c_void, hash: u64, rec: *const u8, len
         };
     }
 }
-pub extern "C" fn sift_gspill_buffer_bytes(budget: u64) -> u64 {
+pub fn sift_gspill_buffer_bytes(budget: u64) -> u64 {
     let nparts = spill_partitions(budget);
     if nparts <= 32 {
         u64::from(nparts) * SPILL_FILE_BYTES
@@ -489,9 +486,9 @@ pub unsafe fn gspill_flush_inner(sp: *mut c_void, err: &mut SiftErrBuf) -> SiftS
 pub unsafe extern "C" fn sift_gspill_nparts(sp: *const c_void) -> u32 {
     unsafe { (*sp.cast::<RsGroupSpill>()).top.nparts }
 }
-pub unsafe extern "C" fn sift_gspill_bytes(sp: *const c_void) -> u64 {
+pub unsafe fn sift_gspill_bytes(sp: *const c_void) -> u64 {
     unsafe { (*sp.cast::<RsGroupSpill>()).bytes }
 }
-pub unsafe extern "C" fn sift_gspill_puts(sp: *const c_void) -> u32 {
+pub unsafe fn sift_gspill_puts(sp: *const c_void) -> u32 {
     unsafe { (*sp.cast::<RsGroupSpill>()).puts }
 }

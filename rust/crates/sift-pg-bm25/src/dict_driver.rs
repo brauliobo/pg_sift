@@ -294,14 +294,7 @@ pub unsafe fn sift_rs_dr_samples(
     ops: &SiftDictReadOps,
     max_samples: c_int,
     visit_try: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const c_char,
-            c_int,
-            u64,
-            u64,
-            *mut SiftErrBuf,
-        ) -> SiftStatus,
+        unsafe fn(*mut c_void, *const c_char, c_int, u64, u64, *mut SiftErrBuf) -> SiftStatus,
     >,
     visit_arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -332,16 +325,10 @@ pub unsafe fn sift_rs_dr_visit_block(
     ops: &SiftDictReadOps,
     block_id: u64,
     match_try: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const c_char,
-            c_int,
-            *mut bool,
-            *mut SiftErrBuf,
-        ) -> SiftStatus,
+        unsafe fn(*mut c_void, *const c_char, c_int, *mut bool, *mut SiftErrBuf) -> SiftStatus,
     >,
     visit_try: Option<
-        unsafe extern "C" fn(
+        unsafe fn(
             *mut c_void,
             *const c_char,
             c_int,

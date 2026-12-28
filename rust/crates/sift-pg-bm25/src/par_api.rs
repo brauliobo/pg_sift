@@ -36,14 +36,13 @@ pub type SiftParNextCb =
     Option<unsafe extern "C" fn(*mut c_void, *mut CSiftParHit, c_int) -> c_int>;
 pub type SiftParEmitCb = Option<unsafe extern "C" fn(*mut c_void, *const CSiftParHit) -> bool>;
 use crate::dispatch::par::{
-    par_atomic_ptr, par_attach_raw, par_call_emit_try, par_call_next_try, par_claim_wbuf_raw,
-    par_dsa_alloc_try, par_filter_publish_raw, par_filter_wait_raw, par_finish_raw,
-    par_get_bind_raw, par_init_raw, par_nattached, par_nplanned, par_nslots, par_range_ptrs,
-    par_reinit_free, par_set_bind_try, par_slot_info, par_slot_layout, par_slot_publish_try,
-    par_stream_alloc_slot_try, par_stream_consume_chunk, par_stream_is_done, par_stream_mark_eof,
-    par_stream_publish_chunk, par_stream_set_done, par_stream_wait_consumed, par_stream_wait_ready,
-    par_theta_load, par_theta_raise, par_units_attach_raw, par_units_grow_try,
-    par_units_publish_raw,
+    par_atomic_ptr, par_attach_raw, par_call_emit_try, par_call_next_try, par_dsa_alloc_try,
+    par_filter_publish_raw, par_filter_wait_raw, par_finish_raw, par_get_bind_raw, par_init_raw,
+    par_nattached, par_nplanned, par_nslots, par_range_ptrs, par_reinit_free, par_set_bind_try,
+    par_slot_info, par_slot_layout, par_slot_publish_try, par_stream_alloc_slot_try,
+    par_stream_consume_chunk, par_stream_is_done, par_stream_mark_eof, par_stream_publish_chunk,
+    par_stream_set_done, par_stream_wait_consumed, par_stream_wait_ready, par_theta_load,
+    par_theta_raise, par_units_attach_raw, par_units_grow_try, par_units_publish_raw,
 };
 #[inline]
 fn par_hit_before(a: &CSiftParHit, b: &CSiftParHit) -> bool {
@@ -171,9 +170,6 @@ pub unsafe fn sift_par_units_publish(par: *mut CSiftPar, nunit: i64) {
 }
 pub unsafe fn sift_par_units_attach(par: *mut CSiftPar, nunit: *mut i64) -> *mut c_void {
     unsafe { par_units_attach_raw(par, nunit) }
-}
-pub unsafe fn sift_par_claim_wbuf(par: *mut CSiftPar) -> bool {
-    unsafe { par_claim_wbuf_raw(par) }
 }
 pub unsafe fn sift_par_filter_publish(par: *mut CSiftPar, f: *const CSiftFilter) {
     let mut eb = SiftErrBuf::default();

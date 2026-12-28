@@ -325,7 +325,7 @@ pub(crate) fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
     let mut started = false;
     let open_ok = sift_rs_colb_open_allowed(b.shared, b.scope_leaf, b.btree != 0);
     let rcap = spill_run_cap(b.run_cap);
-    unsafe extern "C" fn rs_colk_run_rows(
+    unsafe fn rs_colk_run_rows(
         index: *mut HostRel,
         in_b: *const *mut SiftColBatchC,
         n: c_int,

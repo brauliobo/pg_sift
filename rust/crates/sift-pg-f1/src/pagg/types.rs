@@ -303,16 +303,14 @@ fn cal_min() -> i64 {
     civil_days(-4712, 1) - PAGG_EPOCH_DAYS
 }
 #[inline]
-pub(crate) fn cal_cell(grain: i32, day: i64) -> i64 {
+pub fn cal_cell(grain: i32, day: i64) -> i64 {
     if grain == SIFT_CAL_DAY {
         return day;
     }
     let (y, m) = civil_month(day + PAGG_EPOCH_DAYS);
     civil_days(y, if grain == SIFT_CAL_MONTH { m } else { 1 }) - PAGG_EPOCH_DAYS
 }
-pub fn sift_cpagg_cal_cell(grain: c_int, day: i64) -> i64 {
-    cal_cell(grain, day)
-}
+pub use self::cal_cell as sift_cpagg_cal_cell;
 pub fn sift_cpagg_cal_key_ok(col_type: c_int, grain: c_int, key: i64) -> bool {
     let lim = if col_type == i32::from(SIFT_COLT_DATE) {
         PAGG_DATE_DAYS

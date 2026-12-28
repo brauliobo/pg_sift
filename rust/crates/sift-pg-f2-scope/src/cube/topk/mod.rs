@@ -146,9 +146,7 @@ pub unsafe fn sift_ring_start(r: *const SiftScopeL2RootC, ring: u32, wide: bool)
     }
     n * topk_entry_size(wide)
 }
-pub unsafe fn sift_rings_bytes(r: *const SiftScopeL2RootC, nrings: u32, wide: bool) -> u32 {
-    unsafe { sift_ring_start(r, nrings, wide) }
-}
+pub use self::sift_ring_start as sift_rings_bytes;
 pub unsafe fn sift_rs_f2a_rings_write(
     rings: *const SiftTopKHeapC,
     nrings: u32,

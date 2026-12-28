@@ -53,8 +53,8 @@ pub unsafe fn host_free_ptr<T>(p: *mut T) {
     }
 }
 use crate::plan::abi::star::{
-    SAGG_J_RANGE_ANTI, SAGG_J_RANGE_LEFT, SAGG_J_RANGE_SEMI, star_date_to_ts_key, star_filters,
-    star_keeps_fact, star_period,
+    SAGG_J_RANGE_ANTI, SAGG_J_RANGE_LEFT, SAGG_J_RANGE_SEMI, star_filters, star_keeps_fact,
+    star_period,
 };
 use core::ffi::{c_char, c_int};
 use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
@@ -93,10 +93,7 @@ pub unsafe fn sift_agg_param_value(
 pub unsafe fn sift_agg_rel_card_view(relid: u32, is_table: bool) -> *const CCardStatsView {
     unsafe { crate::ile::util::sift_agg_rel_card_view(relid, is_table) }.cast()
 }
-#[inline]
-pub unsafe fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *const c_void {
-    unsafe { crate::hooks::sift_store_ops_for_oid(relid, is_table) }
-}
+pub use crate::hooks::sift_store_ops_for_oid;
 #[inline]
 pub unsafe fn sift_agg_scope_route_same(a: *const c_void, b: *const c_void) -> bool {
     unsafe { crate::plan::scope::route_plan::sift_agg_scope_route_same(a.cast(), b.cast()) }
@@ -113,10 +110,7 @@ pub struct CCardStatsView {
 pub fn sift_agg_class(typid: u32) -> c_int {
     agg_class_for_oid(typid) as c_int
 }
-#[inline]
-pub unsafe fn sift_hash_budget() -> u64 {
-    unsafe { crate::hooks::sift_r3_dist_hash_budget() }
-}
+pub use crate::hooks::sift_r3_dist_hash_budget as sift_hash_budget;
 #[inline]
 pub fn sift_f4_datum_wide(d: usize) -> f64 {
     sift_pg_base::pg::float4::wide(f32::from_bits(d as u32))
@@ -129,10 +123,6 @@ pub unsafe fn sift_f2_tid(tid: *const c_void) -> u64 {
         let off = u64::from(*p.add(2));
         (u64::from(blk) << 16) | off
     }
-}
-#[inline]
-pub fn sift_star_date_to_ts_key(d: i32) -> i64 {
-    star_date_to_ts_key(d)
 }
 #[inline]
 pub unsafe fn sift_bytes_free(b: *mut c_void) {
@@ -155,10 +145,7 @@ pub fn sift_star_chunks(mode: u32, on_pairs: bool) -> bool {
         && mode != SAGG_J_RANGE_LEFT
         && !(on_pairs && (star_filters(mode) || star_keeps_fact(mode)))
 }
-#[inline]
-pub fn sift_strip_relabel_const(n: *const c_void) -> *const c_void {
-    strip_relabel_node(n)
-}
+pub use self::strip_relabel_node as sift_strip_relabel_const;
 #[inline]
 pub fn sift_stat_add(stat: c_int, delta: i64) {
     let _ = leaf_q(

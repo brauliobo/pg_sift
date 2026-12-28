@@ -247,7 +247,6 @@ pub struct CSiftWindowExec {
 pub use crate::leaf::{
     sift_r3_win_call_emit, sift_r3_win_call_next, sift_r3_win_call_skip, sift_r3_win_f8_add_slow,
     sift_r3_win_frame_create, sift_r3_win_frame_finish, sift_r3_win_frame_next,
-    sift_r3_win_frame_push,
 };
 #[inline]
 pub const fn is_range_func(f: &CSiftWinFuncSpec) -> bool {

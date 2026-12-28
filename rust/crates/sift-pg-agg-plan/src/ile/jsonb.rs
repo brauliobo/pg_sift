@@ -21,8 +21,7 @@ use core::ptr;
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID};
 use sift_agg_vexpr::jsonb_check::{
     StripCheckedCtx, expr_typeof_checked, is_numeric_cast_type, query_has_jsonb_srf,
-    resolve_var_level_rte, rte_numeric_path_checked, rte_typeof_path_checked,
-    strip_checked_srfs_query,
+    rte_numeric_path_checked, strip_checked_srfs_query,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -634,31 +633,6 @@ pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
         })
     }
 }
-pub fn sift_agg_var_level_rte(v: *const c_void, stack: &mut *mut c_void) -> *const c_void {
-    ile_pg_entry!(ptr::null(), {
-        let mut h = PgAstBridge;
-        let mut stk = ptr_u64(*stack);
-        let rte = resolve_var_level_rte(&mut h, ptr_u64(v), &mut stk)?;
-        *stack = u64_ptr(stk);
-        Ok(u64_ptr::<c_void>(rte).cast_const())
-    })
-}
-pub unsafe fn sift_agg_jsonb_rte_path_checked(
-    rte: *const c_void,
-    attno: i16,
-    path: *const c_void,
-    want_type: *const c_char,
-) -> bool {
-    ile_pg_entry!(false, {
-        if want_type.is_null() {
-            return Ok(false);
-        }
-        let mut h = PgAstBridge;
-        rte_typeof_path_checked(&mut h, ptr_u64(rte), attno, ptr_u64(path), unsafe {
-            cstr_or_empty(want_type)
-        })
-    })
-}
 pub unsafe extern "C" fn sift_agg_jsonb_expr_typeof_checked(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *const c_void,
@@ -686,23 +660,6 @@ pub unsafe extern "C" fn sift_agg_has_jsonb_srf(q: *const c_void) -> bool {
     ile_pg_entry!(false, {
         let mut h = PgAstBridge;
         query_has_jsonb_srf(&mut h, ptr_u64(q))
-    })
-}
-pub fn sift_agg_strip_checked_jsonb_srfs(
-    q: *mut c_void,
-    stack: *const c_void,
-    owner: *const c_void,
-    body: *const c_void,
-    cte_name: *const c_char,
-) {
-    ile_pg_entry!((), {
-        strip_srfs(
-            ptr_u64(q),
-            ptr_u64(stack),
-            ptr_u64(owner),
-            ptr_u64(body),
-            ptr_u64(cte_name),
-        )
     })
 }
 pub(crate) fn strip_srfs(

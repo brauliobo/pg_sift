@@ -17,8 +17,7 @@ use crate::gpu::worker::{
     sift_rs_gpu_caps_publish, sift_rs_gpu_resident_out_off, sift_rs_gpu_shm_init,
     sift_rs_gpu_slot_fail_wire_limit, sift_rs_gpu_wire_unpack, sift_rs_gpu_worker_claim,
     sift_rs_gpu_worker_exit_cleanup, sift_rs_gpu_worker_idle_action, sift_rs_gpu_worker_poll_slot,
-    sift_rs_gpu_worker_read_wire, sift_rs_gpu_worker_settle, sift_rs_gpu_worker_wire_limit,
-    sift_rs_gpu_worker_write_result,
+    sift_rs_gpu_worker_read_wire, sift_rs_gpu_worker_settle, sift_rs_gpu_worker_write_result,
 };
 use crate::shared::externs::{sift_apc_rank_cxt_new, sift_tgv_gpu_built};
 use crate::shared::pg::CTgvIo;
@@ -231,7 +230,10 @@ unsafe fn serve_run(
         let sr = &mut *s;
         let mut buf = stage;
         if sr.job.wire_bytes > SIFT_GPU_STAGE_BYTES as u64 {
-            let limit = sift_rs_gpu_worker_wire_limit(sr.job.host_budget, MAX_ALLOC_SIZE as u64);
+            let limit = sift_gpu::worker_proto::worker_wire_limit(
+                sr.job.host_budget,
+                MAX_ALLOC_SIZE as u64,
+            );
             if sr.job.wire_bytes > limit {
                 sift_rs_gpu_slot_fail_wire_limit(s);
                 return SiftStatus::Ok;

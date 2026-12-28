@@ -17,10 +17,7 @@ use crate::host::{sift_card_mean, sift_par_pool_threads};
 use crate::host::{
     sift_rs_par_granule_worker_budget, sift_rs_par_pick_workers, sift_rs_par_threads_share,
 };
-use crate::par::exec_bridges::{
-    sift_rs_par_col_ns, sift_rs_par_read_rows, sift_rs_par_scan_ms, sift_rs_par_text_key_ns,
-    sift_rs_par_threads_take, sift_rs_par_unnest_rows, sift_rs_par_unnest_threads_ok,
-};
+use crate::par::exec_bridges::{sift_rs_par_scan_ms, sift_rs_par_unnest_threads_ok};
 use crate::par::pin_workers::sift_agg_pin_wanted;
 use crate::par::threads_run::sift_agg_par_wanted;
 use crate::pg::externs::{
@@ -72,7 +69,7 @@ fn col_ns(sp: &CSiftAggSpec, c: &CSiftAggCol, tns: f64, nns: f64) -> f64 {
         } else {
             c.typid
         };
-        sift_rs_par_col_ns(
+        sift_agg_exec::par::exec::par_col_ns(
             d > 0,
             c.attno > 0 && crate::common::agg_class_of_oid(t) == SAGG_C_TEXT,
             tns,
@@ -133,7 +130,7 @@ pub unsafe fn read_rows(
         } else if sc.is_null() {
             pr = c_try(|| sift_agg_clause_prune(root, bri, 0))?;
         }
-        Ok(sift_rs_par_read_rows(
+        Ok(sift_agg_exec::par::exec::par_read_rows(
             (*sp).is_table,
             (*sp).tid_range,
             rel_rows,
@@ -253,7 +250,7 @@ pub unsafe fn unnest_rows(sp: *const CSiftAggSpec, fr: f64) -> f64 {
         } else {
             ptr::null()
         };
-        sift_rs_par_unnest_rows(
+        sift_agg_exec::par::exec::par_unnest_rows(
             fr,
             has_un,
             semi,
@@ -277,7 +274,7 @@ pub unsafe fn scan_ms_of(
     rscale: f64,
 ) -> Result<f64, SiftError> {
     unsafe {
-        let tk = sift_rs_par_text_key_ns(groups);
+        let tk = sift_agg_exec::par::exec::par_text_key_ns(groups);
         let pr = unnest_rows(sp, fr);
         let (mut ns, mut tq, mut ens, mut rr) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
         let mut cols: *mut c_void = ptr::null_mut();
@@ -487,7 +484,7 @@ pub unsafe fn threads_take(sp: *const CSiftAggSpec, rd: f64) -> bool {
         let has_morsels = !ops.is_null()
             && !(*ops).order.is_null()
             && ((*(*ops).order).rows_serves & SIFT_ROWS_MORSELS) != 0;
-        sift_rs_par_threads_take(
+        sift_agg_exec::par::exec::par_threads_take(
             (*sp).derived_preagg != 0,
             has_morsels,
             sift_agg_pin_wanted(sp),

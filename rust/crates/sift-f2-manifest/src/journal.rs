@@ -80,23 +80,6 @@ le::impl_wire_codec!(SiftKeyJrnlHeader, SIFT_KJ_HEADER_SIZE, {
     slot_blk,
 });
 
-/// 16-byte `KJRN` v1 record (`SiftKeyJrnlRec`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct SiftKeyJrnlRec {
-    pub key: i64,
-    pub xid: u32,
-    pub kind: u32,
-}
-
-impl SiftKeyJrnlRec {}
-
-/// 32-byte `KJRN` v2 LookupEdit record (`SiftKeyJrnlEdit`).
-pub(crate) use sift_f2_wire::key_journal::Edit as SiftKeyJrnlEdit;
-
-/// 16-byte trailing slot summary (`SiftKeyJrnlSummary`).
-pub(crate) use sift_f2_wire::key_journal::Summary as SiftKeyJrnlSummary;
-
 /// 24-byte `KJRN` record slot page header (`SiftKeyJrnlPage` prefix).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -122,9 +105,6 @@ const _: () = assert!(size_of::<SiftKeyJrnlHeader>() == SIFT_KJ_HEADER_SIZE);
 const _: () = assert!(offset_of!(SiftKeyJrnlHeader, crc32c) == SIFT_PAGE_CRC_OFF);
 const _: () = assert!(size_of::<SiftKeyJrnlPageHdr>() == SIFT_KJ_PAGE_HDR_SIZE);
 const _: () = assert!(offset_of!(SiftKeyJrnlPageHdr, crc32c) == SIFT_PAGE_CRC_OFF);
-const _: () = assert!(size_of::<SiftKeyJrnlRec>() == SIFT_KJ_REC_SIZE);
-const _: () = assert!(size_of::<SiftKeyJrnlSummary>() == SIFT_KJ_REC_SIZE);
-const _: () = assert!(size_of::<SiftKeyJrnlEdit>() == SIFT_KJ_EDIT_SIZE);
 
 // ---------------------------------------------------------------------------
 // Page codecs & operations

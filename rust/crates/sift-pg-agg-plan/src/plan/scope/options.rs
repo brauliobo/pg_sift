@@ -1,12 +1,5 @@
-use core::ffi::c_int;
-/// C-ABI mirror of `(member, key)` pair for `sift_scope_plan::legs::pairs_distinct`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct SiftRsScopePair {
-    pub member: i64,
-    pub key: i64,
-}
 use core::cell::RefCell;
+use core::ffi::c_int;
 use sift_scope_plan::route_plan::{
     RouteMemoCaches, RouteMemoKey, RouteShareMemoEntry, RouteWhyCode,
 };

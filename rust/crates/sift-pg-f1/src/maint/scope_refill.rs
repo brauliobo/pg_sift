@@ -45,7 +45,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
-unsafe extern "C" fn sr_sample_next(at: u64, stride: u32) -> u64 {
+unsafe fn sr_sample_next(at: u64, stride: u32) -> u64 {
     at.wrapping_add(1)
         .wrapping_add(sift_abi::hash::fmix64(at) % (2u64 * (stride as u64) - 1))
 }
@@ -303,7 +303,7 @@ fn sout_next_rs(
         Ok(o.w)
     }
 }
-unsafe extern "C" fn sr_members_tramp(
+unsafe fn sr_members_tramp(
     sf: *mut c_void,
     s: c_int,
     b: *const SiftColBatchC,

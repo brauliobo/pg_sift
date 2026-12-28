@@ -1,7 +1,6 @@
 use crate::c::sift_host_free;
 use crate::f2::manifest::fsm::release_guard::{
-    CSiftUncommittedGuard, sift_rs_uncommitted_guard_track_blocks,
-    sift_rs_uncommitted_guard_track_extents, sift_uncommitted_guard_disarm,
+    CSiftUncommittedGuard, sift_rs_uncommitted_guard_track_extents, sift_uncommitted_guard_disarm,
     sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
 };
 use crate::f2::manifest::fsm::rt::{alloc_inner, alloc_stream_into_inner};
@@ -144,13 +143,6 @@ pub unsafe fn sift_r3_dv_fsm_alloc_stream(
         }
         st
     }
-}
-pub unsafe fn sift_r3_dv_guard_track_blocks(
-    g: *mut c_void,
-    blks: &u32,
-    n: c_int,
-) -> Result<(), SiftError> {
-    unsafe { sift_rs_uncommitted_guard_track_blocks(g.cast(), blks, n) }
 }
 pub unsafe fn sift_r3_dv_guard_track_extents(
     g: *mut c_void,

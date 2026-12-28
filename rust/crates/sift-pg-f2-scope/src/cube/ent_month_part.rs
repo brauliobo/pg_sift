@@ -4,8 +4,8 @@ use crate::f2::cube::abi::{
     EmFrameInC, EmKeyC, EmPartFileC, EmSlotHdrC, SIFT_MEAS_ASIDE, SIFT_SCOPE_DIMS_CAP,
     SIFT_SCOPE_MEAS_CAP, SiftEntityMonthAccC, SiftScopeDictMapC, SiftScopeDimC, SiftScopeRowsFullC,
     StringInfoDataC, sift_f2a_buffile_close_slot, sift_f2a_em_add_row_map, sift_f2a_em_close_parts,
-    sift_f2a_em_drop, sift_f2a_em_flush_frame, sift_f2a_em_frame_next, sift_f2a_em_get,
-    sift_f2a_em_merge_slot, sift_f2a_em_rehash, sift_f2a_em_slot_add_row, sift_f2a_em_spill,
+    sift_f2a_em_drop, sift_f2a_em_flush_frame, sift_f2a_em_get, sift_f2a_em_merge_slot,
+    sift_f2a_em_rehash, sift_f2a_em_slot_add_row, sift_f2a_em_spill,
     sift_f2a_em_test_note_slot_cache_hit, sift_f2a_gran_source_caps,
     sift_f2a_gran_source_rows_direct, sift_f2a_mcxt_switch,
 };
@@ -578,7 +578,11 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
                     }
                 }
                 if in_f.pos >= in_f.len {
-                    status = sift_f2a_em_frame_next(pf_f, &mut in_f, err);
+                    status = crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_frame_next(
+                        pf_f.cast(),
+                        &mut in_f,
+                        err,
+                    );
                     if !status.is_ok() {
                         break;
                     }

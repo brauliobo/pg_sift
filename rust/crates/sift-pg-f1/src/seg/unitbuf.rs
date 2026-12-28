@@ -140,10 +140,4 @@ pub(crate) unsafe fn cseg_unit_room_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_cseg_unit_room(
-    seg: *mut SiftColSegmentC,
-    pv: *mut SegPrivC,
-    len: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { cseg_unit_room_impl(seg, pv, len) }
-}
+pub(crate) use self::cseg_unit_room_impl as sift_rs_cseg_unit_room;

@@ -1,165 +1,25 @@
 use super::*;
 pub(crate) use crate::f2::cube::build::sift_rs_f2a_sbld_ref_append as sift_f2a_sbld_preagg_ref_append;
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_sbld_key_acc as sift_f2a_sbld_preagg_key_acc;
+pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap as sift_f2a_scope_inline_pool_cap;
+pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_ring_depth as sift_f2a_scope_ring_depth;
+pub(crate) use crate::f2::cube::delta::live::sift_rs_f2a_scope_key_gross_cube as sift_f2a_scope_key_gross_cube;
+pub(crate) use crate::f2::cube::delta::live::sift_rs_f2a_scope_node_gross_cube as sift_f2a_scope_node_gross_cube;
+pub(crate) use crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_live as sift_f2a_scope_cube_live;
+pub(crate) use crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_patch as sift_f2a_scope_cube_patch;
 pub(crate) use crate::f2::cube::evict::sift_rs_f2a_sbld_account as sift_f2a_sbld_preagg_account;
+pub(crate) use crate::f2::cube::join_coal::merge_l2::sift_rs_f2a_scope_excl_merge_key as sift_f2a_scope_excl_merge_key;
+pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_gidx_part as sift_f2a_scope_gidx_part;
+pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube as sift_f2a_scope_key_cube;
+pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_refs as sift_f2a_scope_key_refs;
+pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_has_member as sift_f2a_scope_node_has_member;
+pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_hits_any as sift_f2a_scope_node_hits_any;
+pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_refs as sift_f2a_scope_node_refs;
 pub(crate) use crate::f2::cube::part_contrib::fold::sift_rs_f2a_sbld_part_switch as sift_f2a_sbld_preagg_part_switch;
+pub(crate) use crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id as sift_f2a_scope_node_part_id;
+pub(crate) use crate::f2::cube::row_delta::patch::sift_scope_free_taken as sift_f2a_scope_free_taken;
 use core::ffi::{c_char, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_cube_live(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    q: *const SiftScopeQueryNeedsC,
-    e: *const sift_abi::HostScopeEntity,
-    out: *mut SiftScopeCubeAccC,
-    st_out: &mut SiftScopeDeltaStatsC,
-    has_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_live(
-            meta, r, q, e, out, st_out, has_out, err,
-        )
-    }
-}
-pub(crate) use crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_patch as sift_f2a_scope_cube_patch;
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_excl_merge_key(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
-    ord: u32,
-    shape: SiftScopeShapeC,
-    excl: &mut *mut SiftKeyExclC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::join_coal::merge_l2::sift_rs_f2a_scope_excl_merge_key(
-            meta, ord, shape, excl, err,
-        )
-    }
-}
-pub(crate) use crate::f2::cube::row_delta::patch::sift_scope_free_taken as sift_f2a_scope_free_taken;
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_gidx_part(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
-    gidx: u32,
-    part_gen: &mut u64,
-    granule_id: &mut u32,
-    found_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::object::gidx::sift_rs_f2a_scope_gidx_part(
-            meta, gidx, part_gen, granule_id, found_out, err,
-        )
-    }
-}
-pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap as sift_f2a_scope_inline_pool_cap;
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_key_cube(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    month: i32,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube(meta, r, month, out, ok_out, err)
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_key_gross_cube(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    q: *const SiftScopeQueryNeedsC,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::delta::live::sift_rs_f2a_scope_key_gross_cube(meta, r, q, out, ok_out, err)
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_key_refs(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
-    r: &SiftScopeL2RootC,
-    out: *mut SiftScopeGranRefC,
-    n_out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_refs(meta, r, out, n_out, err) }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_node_gross_cube(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
-    nd: &SiftScopeL1NodeC,
-    q: *const SiftScopeQueryNeedsC,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::delta::live::sift_rs_f2a_scope_node_gross_cube(
-            meta, nd, q, out, ok_out, err,
-        )
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_node_has_member(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
-    nd: &SiftScopeL1NodeC,
-    member: i64,
-    has_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_has_member(
-            meta, nd, member, has_out, err,
-        )
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_node_hits_any(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
-    nd: &SiftScopeL1NodeC,
-    sorted: *const i64,
-    nm: u32,
-    hit_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_hits_any(
-            meta,
-            nd,
-            opt_slice(sorted, nm as usize),
-            nm,
-            hit_out,
-            err,
-        )
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_node_part_id(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
-    nd: *const SiftScopeL1NodeC,
-    out: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id(meta, nd, out, err) }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_node_refs(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
-    nd: *const SiftScopeL1NodeC,
-    buf: *mut SiftScopeGranRefC,
-    n_out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_refs(meta, nd, buf, n_out, err) }
-}
-pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_ring_depth as sift_f2a_scope_ring_depth;
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_root_ordinal(
     meta: &crate::cube::abi::SiftScopeMetaC,
@@ -171,18 +31,7 @@ pub(crate) unsafe fn sift_f2a_scope_root_ordinal(
         crate::f2::cube::object::meta::sift_rs_f2a_scope_root_ordinal(meta, r.cast(), ord_out, err)
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_stream_range(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    sec: *const crate::cube::abi::SiftScopeSectionC,
-    off: u64,
-    len: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::emit::sections::sift_rs_f2a_scope_stream_range(out, sec, off, len, err)
-    }
-}
+pub(crate) use crate::f2::cube::emit::sections::sift_rs_f2a_scope_stream_range as sift_f2a_scope_stream_range;
 pub(crate) use crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring as sift_f2a_scope_topk_get_ring;
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_write_months_ex(
@@ -208,15 +57,7 @@ pub(crate) unsafe fn sift_f2a_scope_write_months_ex(
         )
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_f2a_scpool_append(
-    p: *mut crate::cube::abi::SiftScopePoolC,
-    data: *const c_void,
-    len: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::f2::cube::pool::sift_rs_f2a_scpool_append(p, data, len, err) }
-}
+pub(crate) use crate::f2::cube::pool::sift_rs_f2a_scpool_append as sift_f2a_scpool_append;
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_append_section(
     p: *mut crate::cube::abi::SiftScopePoolC,
@@ -245,42 +86,9 @@ pub(crate) unsafe fn sift_f2a_scpool_init(
 ) -> SiftStatus {
     unsafe { crate::f2::cube::pool::sift_rs_f2a_scpool_init(p.cast(), mcxt, limit, err) }
 }
-#[inline]
-pub(crate) unsafe fn sift_f2a_scpool_init_blk(
-    p: *mut crate::cube::abi::SiftScopePoolC,
-    mcxt: *mut HostMemCtx,
-    limit: u64,
-    blk: u32,
-    nslots: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::f2::cube::pool::sift_rs_f2a_scpool_init_blk(p, mcxt, limit, blk, nslots, err) }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scpool_init_entries(
-    p: *mut crate::cube::abi::SiftScopePoolC,
-    mcxt: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::f2::cube::pool::sift_rs_f2a_scpool_init_entries(p, mcxt, err) }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scpool_read(
-    p: *mut c_void,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::f2::cube::pool::sort::sift_rs_f2a_scpool_read(p.cast(), off, len, dst, err) }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scpool_seal(
-    p: *mut crate::cube::abi::SiftScopePoolC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::f2::cube::pool::sort::sift_rs_f2a_scpool_seal(p, err) }
-}
+pub(crate) use crate::f2::cube::pool::sift_rs_f2a_scpool_init_blk as sift_f2a_scpool_init_blk;
+pub(crate) use crate::f2::cube::pool::sift_rs_f2a_scpool_init_entries as sift_f2a_scpool_init_entries;
+pub(crate) use crate::f2::cube::pool::sort::sift_rs_f2a_scpool_seal as sift_f2a_scpool_seal;
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_stream_and_close(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -305,58 +113,14 @@ pub(crate) unsafe fn sift_f2a_scsort_put(
 ) -> SiftStatus {
     unsafe { crate::f2::cube::pool::sort::sift_rs_f2a_scsort_put(s.cast(), rec, err) }
 }
-#[inline]
-pub(crate) unsafe fn sift_f2a_v3_copy_parts(
-    m: *const SiftScopeMetaC,
-    parts: *mut SiftScopePartMapEntryC,
-    pids: *mut u64,
-    phys_first: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_copy_parts(
-            m, parts, pids, phys_first, err,
-        )
-    }
-}
+pub(crate) use crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_copy_parts as sift_f2a_v3_copy_parts;
 pub(crate) use crate::f2::cube::native_v3_read::query::{
     sift_rs_f2a_v3_excl_cube as sift_f2a_v3_excl_cube,
     sift_rs_f2a_v3_excl_months as sift_f2a_v3_excl_months,
     sift_rs_f2a_v3_excl_year_cube as sift_f2a_v3_excl_year_cube,
 };
-#[inline]
-pub(crate) unsafe fn sift_f2a_v3_key_cube_needs(
-    meta: *const SiftScopeMetaC,
-    key_ord: u32,
-    month: i32,
-    distinct: bool,
-    dim_bins: bool,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::native_v3_read::sift_rs_f2a_v3_key_cube_needs(
-            meta, key_ord, month, distinct, dim_bins, out, ok_out, err,
-        )
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_v3_key_year_cube(
-    meta: *const SiftScopeMetaC,
-    key_ord: u32,
-    year: i32,
-    distinct: bool,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::native_v3_read::sift_rs_f2a_v3_key_year_cube(
-            meta, key_ord, year, distinct, out, ok_out, err,
-        )
-    }
-}
+pub(crate) use crate::f2::cube::native_v3_read::sift_rs_f2a_v3_key_cube_needs as sift_f2a_v3_key_cube_needs;
+pub(crate) use crate::f2::cube::native_v3_read::sift_rs_f2a_v3_key_year_cube as sift_f2a_v3_key_year_cube;
 #[inline]
 pub(crate) unsafe fn sift_f2a_em_drop(
     a: *mut SiftEntityMonthAccC,

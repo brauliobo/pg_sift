@@ -785,7 +785,7 @@ pub unsafe extern "C" fn sift_col_build_define_gucs() {
 }
 pub unsafe extern "C" fn sift_rs_f1a2_col_btree_worker(seg: *mut c_void, toc: *mut c_void) {
     unsafe {
-        pg_global::result(|| crate::build::choose::sift_rs_col_btree_worker(seg, toc));
+        pg_global::result(|| crate::build::pg::par_build::sift_r3_bld_btree_worker_exec(seg, toc));
     }
 }
 pub(crate) use crate::build::btree_reuse::btree_old_pgclass_cb;

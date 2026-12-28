@@ -15,11 +15,9 @@ use crate::f2::storage::part::base::{
     part_inline_payload, part_is_packed, part_nextlist_pages, part_nsec, part_pagestart,
     part_part_gen, part_part_id, part_remote, part_secdir, part_stream_bytes, part_total_extents,
     part_wide, sift_r3_part_blocked_decomp_all_try, sift_r3_part_blocked_dir_open_try,
-    sift_r3_part_blocked_dir_raw_len, sift_r3_part_blocked_read_slice_try, sift_r3_part_crc32c,
-    sift_r3_part_decomp_prefix_try, sift_r3_part_decomp_section_try,
+    sift_r3_part_crc32c, sift_r3_part_decomp_prefix_try, sift_r3_part_decomp_section_try,
     sift_r3_part_ios_exec_slices_try, sift_r3_part_read_page_cached_try,
-    sift_r3_part_read_single_req_try, sift_r3_part_read_streamed_try,
-    sift_r3_part_tier_read_ranges_try, sift_r3_part_tier_read_try,
+    sift_r3_part_read_single_req_try, sift_r3_part_read_streamed_try, sift_r3_part_tier_read_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -79,7 +77,7 @@ pub(crate) fn part_read_phys_bytes_impl(
         Ok(())
     }
 }
-pub(crate) fn part_read_bytes_impl(
+pub fn part_read_bytes_impl(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
@@ -262,7 +260,15 @@ pub(crate) unsafe fn part_read_section_bytes_impl(
                 }
             }
             let dir = blocked_dir(rel, part, sec)?;
-            sift_r3_part_blocked_read_slice_try(rel, part, sec, dir, off, len, dst)?;
+            crate::f2::storage::part::sec_comp::sift_rs_part_blocked_read_slice(
+                rel,
+                part,
+                sec,
+                dir.cast(),
+                off,
+                len,
+                dst,
+            )?;
             return Ok(());
         }
         let entry = if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
@@ -348,7 +354,7 @@ pub unsafe extern "C" fn sift_part_page_block(
         ext.start + (page - *ps.add(lo as usize)) as u32
     }
 }
-pub unsafe extern "C" fn sift_part_slice_ranges(
+pub unsafe fn sift_part_slice_ranges(
     part: *const sift_pg_col::host::types::CSiftPart,
     sorted: *const CByteRange,
     n: c_int,
@@ -387,16 +393,8 @@ pub unsafe extern "C" fn sift_part_slice_ranges(
         nreqs
     }
 }
-pub fn sift_r3_part_read_bytes(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-) -> Result<(), SiftError> {
-    part_read_bytes_impl(rel, part, off, len, dst)
-}
-pub unsafe extern "C" fn sift_r3_part_read_ranges(
+pub use self::part_read_bytes_impl as sift_r3_part_read_bytes;
+pub unsafe fn sift_r3_part_read_ranges(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     ranges: *const CByteRange,
@@ -419,7 +417,13 @@ pub unsafe extern "C" fn sift_r3_part_read_ranges(
                 for &r in sift_pg_base::guard::opt_slice(ranges, nu) {
                     check_range(part, r.off, r.len as u64)?;
                 }
-                sift_r3_part_tier_read_ranges_try(rel, remote, ranges, n, dst_base)?;
+                crate::f2::storage::tier::build_anchor::sift_rs_tier_host_read_ranges(
+                    rel,
+                    remote,
+                    ranges.cast(),
+                    n,
+                    dst_base,
+                )?;
                 return Ok(());
             }
             if is_inline(part) {
@@ -494,7 +498,7 @@ pub unsafe fn sift_r3_part_section_length(
         let s = &*sec;
         let res = if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
             let dir = blocked_dir(rel, part, sec)?;
-            sift_r3_part_blocked_dir_raw_len(dir)
+            crate::f2::storage::part::sec_comp::sift_part_blocked_dir_raw_len(dir.cast())
         } else if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
             (*decoded_section(rel, part, sec)?).len
         } else {
@@ -504,7 +508,7 @@ pub unsafe fn sift_r3_part_section_length(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_r3_part_read_section(
+pub unsafe fn sift_r3_part_read_section(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,

@@ -8,18 +8,16 @@ use crate::track::{
     sift_col_track_ctid, sift_col_track_on, sift_r3_trk_async_maint_ok, sift_r3_trk_baseline,
     sift_r3_trk_can_reuse_origin, sift_r3_trk_catmemo_begin, sift_r3_trk_catmemo_slot,
     sift_r3_trk_catmemo_valid, sift_r3_trk_check_err, sift_r3_trk_check_rowkey_valid,
-    sift_r3_trk_current_xid, sift_r3_trk_hear_channel, sift_r3_trk_hear_has_any,
-    sift_r3_trk_index_heapoid, sift_r3_trk_index_is_valid, sift_r3_trk_index_ready,
-    sift_r3_trk_install_triggers, sift_r3_trk_is_heap_am, sift_r3_trk_log_create,
-    sift_r3_trk_log_get, sift_r3_trk_log_read_chan, sift_r3_trk_log_set_chan,
-    sift_r3_trk_naptime_ms, sift_r3_trk_notice_concurrent_incomplete,
+    sift_r3_trk_hear_channel, sift_r3_trk_hear_has_any, sift_r3_trk_index_heapoid,
+    sift_r3_trk_index_is_valid, sift_r3_trk_index_ready, sift_r3_trk_install_triggers,
+    sift_r3_trk_is_heap_am, sift_r3_trk_log_get, sift_r3_trk_log_read_chan,
+    sift_r3_trk_log_set_chan, sift_r3_trk_naptime_ms, sift_r3_trk_notice_concurrent_incomplete,
     sift_r3_trk_notice_ctid_queue, sift_r3_trk_now_us, sift_r3_trk_open_heap_briefly,
     sift_r3_trk_rearm_apply, sift_r3_trk_rearm_if_missing, sift_r3_trk_rearmable,
     sift_r3_trk_rechain_rel, sift_r3_trk_reconcile_remove, sift_r3_trk_recovery_in_progress,
-    sift_r3_trk_rel_nblocks, sift_r3_trk_relid, sift_r3_trk_repack_witness,
-    sift_r3_trk_request_rearm, sift_r3_trk_snap_check, sift_r3_trk_table_close,
-    sift_r3_trk_test_hold_gate, sift_r3_trk_track_deaf, sift_r3_trk_xid_is_current,
-    sift_r3_trk_xid_state, xid_is_normal,
+    sift_r3_trk_relid, sift_r3_trk_repack_witness, sift_r3_trk_request_rearm,
+    sift_r3_trk_snap_check, sift_r3_trk_table_close, sift_r3_trk_test_hold_gate,
+    sift_r3_trk_track_deaf, sift_r3_trk_xid_is_current, sift_r3_trk_xid_state, xid_is_normal,
 };
 use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -168,7 +166,7 @@ fn track_state(
         Ok((trk, ok, witness))
     }
 }
-pub(crate) fn track_check_impl(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
+pub fn track_check_impl(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
         if sift_col_track_ctid(index) && !sift_r3_trk_is_heap_am(heap) {
             return host_result!(sift_r3_trk_check_err(heap, true, ptr::null()));
@@ -185,7 +183,7 @@ pub(crate) fn track_check_impl(heap: *mut HostRel, index: *mut HostRel) -> Resul
         host_result!(sift_r3_trk_check_err(heap, false, why))
     }
 }
-pub(crate) fn track_install_impl(
+pub fn track_install_impl(
     heap: *mut HostRel,
     index: *mut HostRel,
     concurrent: bool,
@@ -196,7 +194,7 @@ pub(crate) fn track_install_impl(
             sift_r3_trk_log_get(index, false, &mut log, output, err)
         })?;
         if log.is_null() {
-            sift_r3_trk_log_create(index)?;
+            crate::leaf::pg::col_log_create(index.cast())?;
             host_result!(sift_r3_trk_log_get(index, false, &mut log, &mut cur_chan))?;
         }
         sift_r3_trk_test_hold_gate(0)?;
@@ -242,8 +240,9 @@ unsafe fn set_log_chan_current(
     witness: [u32; 2],
 ) -> Result<(), SiftError> {
     unsafe {
-        let xid =
-            sift_pg_base::guard::host_out(0u32, |output, eb| sift_r3_trk_current_xid(output, eb))?;
+        let xid = sift_pg_base::guard::host_out(0u32, |output, eb| {
+            crate::col::pg_prim::sift_cpg_cur_xid(output, eb)
+        })?;
         let chan = SiftTombChanC {
             flags: SIFT_TOMB_CURRENT,
             base_xid: xid,
@@ -252,16 +251,8 @@ unsafe fn set_log_chan_current(
         host_result!(sift_r3_trk_log_set_chan(index, log, &chan))
     }
 }
-pub fn sift_rs_col_track_check(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
-    track_check_impl(heap, index)
-}
-pub fn sift_rs_col_track_install(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    concurrent: bool,
-) -> Result<(), SiftError> {
-    track_install_impl(heap, index, concurrent)
-}
+pub use self::track_check_impl as sift_rs_col_track_check;
+pub use self::track_install_impl as sift_rs_col_track_install;
 pub unsafe fn sift_rs_col_track_rebaseline(
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -416,7 +407,7 @@ pub unsafe fn sift_rs_col_f1_track_reconcile(index: *mut HostRel) -> Result<(), 
         }
         if sift_col_track_on(index) {
             let nblocks = host_out(0u32, |output, err| {
-                sift_r3_trk_rel_nblocks(index, output, err)
+                crate::col::pg_prim::sift_cpg_rel_nblocks(index, output, err)
             })?;
             if nblocks == 0 {
                 return Ok(());

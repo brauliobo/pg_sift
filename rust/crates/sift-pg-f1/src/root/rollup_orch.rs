@@ -24,9 +24,8 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 pub type ChoiceFn = unsafe extern "C" fn(ctx: *mut c_void, id: *const c_char, val: *const c_char);
 pub type LeafLabelFn =
-    unsafe extern "C" fn(index: *mut sift_abi::HostRel, d: *const SiftColDef) -> *const c_char;
-pub type IsDoneFn =
-    unsafe extern "C" fn(index: *mut sift_abi::HostRel, seg_gen: u64, hash: u32) -> bool;
+    unsafe fn(index: *mut sift_abi::HostRel, d: *const SiftColDef) -> *const c_char;
+pub type IsDoneFn = unsafe fn(index: *mut sift_abi::HostRel, seg_gen: u64, hash: u32) -> bool;
 pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
     index: *mut sift_abi::HostRel,
     spec: *const SiftCPaggSpecC,

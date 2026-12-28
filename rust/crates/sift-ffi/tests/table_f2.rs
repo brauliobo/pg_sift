@@ -164,7 +164,7 @@ unsafe extern "C" fn cur_xid_is_100(xid: u32) -> bool {
     xid == 100
 }
 
-unsafe extern "C" fn test_xid_precedes(a: u32, b: u32) -> bool {
+unsafe fn test_xid_precedes(a: u32, b: u32) -> bool {
     a < b
 }
 
@@ -242,7 +242,7 @@ fn lock_spec_touched_spill_and_mxid() {
         };
         dealloc(arr.cast::<u8>(), layout);
 
-        extern "C" fn retag_noop(_t: *const CSiftTouched, _parent: u32) {}
+        fn retag_noop(_t: *const CSiftTouched, _parent: u32) {}
         sift_touched_promote(2, 1, Some(retag_noop));
         assert_eq!(sift_touched_at(1).subxid, 1);
         sift_touched_forget(&key2, 100);
@@ -535,7 +535,7 @@ fn vm_vac_col_am_wal_and_utility() {
 
         let occ = [CSiftVmClearRange { lo: 3, hi: 5 }];
         let mut total_gaps = 0i32;
-        extern "C" fn gap_cb(ctx: *mut c_void, _g: *mut CSiftVmClearRange, n: c_int) {
+        fn gap_cb(ctx: *mut c_void, _g: *mut CSiftVmClearRange, n: c_int) {
             // SAFETY: `ctx` points to `total_gaps`.
             unsafe { *ctx.cast::<i32>() += n };
         }
@@ -568,7 +568,7 @@ fn vm_vac_col_am_wal_and_utility() {
         assert!(sift_rs_vm_clear_batch_hit(&loc, 10, 33));
         sift_rs_vm_clear_batch_invalidate();
         assert!(!sift_rs_vm_clear_batch_hit(&loc, 10, 33));
-        extern "C" fn notify_noop(_loc: *const RelFileLocator, _stripe: u32) {}
+        fn notify_noop(_loc: *const RelFileLocator, _stripe: u32) {}
         sift_rs_vm_clear_release(true, notify_noop);
 
         assert_ne!(sift_rs_vm_orphan_hash(10, 77), 0);

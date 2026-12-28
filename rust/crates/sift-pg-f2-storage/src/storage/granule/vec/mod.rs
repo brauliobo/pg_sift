@@ -26,7 +26,7 @@ use crate::f2::storage::granule::codes::sift_rs_cc_blob_u32;
 use crate::f2::storage::granule::dec::{
     chunk_cc_open_impl, chunk_close_impl, chunk_dict_impl, chunk_exc_mask_impl, chunk_f8_impl,
     chunk_ints_impl, chunk_open_impl, chunk_rank_advance_impl, chunk_release_strs_impl,
-    chunk_row_valid, chunk_strs_own_impl, sift_str_own_free,
+    chunk_strs_own_impl, sift_str_own_free,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};

@@ -259,7 +259,6 @@ enum { SIFT_F2S_NEED_MEMBER = 1, SIFT_F2S_NEED_TIME = 2, SIFT_F2S_NEED_DIMS = 4,
 extern uint32 *sift_f2s_key_runs(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 key, uint32 *n);
 extern Snapshot sift_f2s_fresh_snapshot(void);
 extern SiftScopeReadiness sift_f2s_readiness(Relation rel, Snapshot snap);
-extern SiftScopeReadiness sift_f2s_derived_readiness(Relation base, Relation summary, Snapshot snap);
 extern SiftScopeReadiness sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap);
 typedef struct SiftF2sSink
 {

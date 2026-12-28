@@ -10,7 +10,7 @@ pub use sift_pg_f2_storage::host::CSiftScopeRoutePart;
 use std::cell::RefCell;
 use std::collections::HashSet;
 const _: () = assert!(core::mem::size_of::<CSiftScopeRoutePart>() == 24);
-pub type RouteReadSecFn = unsafe extern "C" fn(
+pub type RouteReadSecFn = unsafe fn(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const c_void,
@@ -19,7 +19,7 @@ pub type RouteReadSecFn = unsafe extern "C" fn(
     dst: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-pub type RouteZstdDecompFn = unsafe extern "C" fn(
+pub type RouteZstdDecompFn = unsafe fn(
     src: *const u8,
     clen: usize,
     dst: *mut u8,
@@ -27,7 +27,7 @@ pub type RouteZstdDecompFn = unsafe extern "C" fn(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-pub type RouteCrc32cFn = unsafe extern "C" fn(data: *const u8, len: usize) -> u32;
+pub type RouteCrc32cFn = unsafe fn(data: *const u8, len: usize) -> u32;
 #[derive(Debug)]
 struct RouteReaderHandle {
     rel: *mut HostRel,

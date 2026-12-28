@@ -542,9 +542,7 @@ pub unsafe fn cd_snap_mvcc_cid(snap: *mut sift_abi::HostSnap, out_cid: &mut u32)
     *out_cid = cid;
     true
 }
-pub fn cd_rel_loc(rel: *mut sift_abi::HostRel) -> RelFileLocator {
-    crate::leaf::rel_locator(rel)
-}
+pub use crate::leaf::rel_locator as cd_rel_loc;
 pub unsafe fn cd_entry_watch_fields(
     e_p: *const c_void,
     pid: &mut u64,
@@ -558,7 +556,7 @@ pub unsafe fn cd_entry_watch_fields(
     *mgen = e.manifest_gen;
     *tblk = crate::host::partentry_disk_tail_blk(e);
 }
-pub unsafe extern "C" fn cd_watch_read_page_try(
+pub unsafe fn cd_watch_read_page_try(
     r: *const CSiftColDeltaPageReader,
     blk: u32,
     dst: *mut c_char,
@@ -567,7 +565,7 @@ pub unsafe extern "C" fn cd_watch_read_page_try(
 ) -> SiftStatus {
     unsafe { cd_trail_read_blk_try(&*r, blk, dst, why_out, &mut *err) }
 }
-pub unsafe extern "C" fn cd_watch_visit_try(
+pub unsafe fn cd_watch_visit_try(
     fn_p: *mut c_void,
     arg: *mut c_void,
     blk: u32,
@@ -580,7 +578,7 @@ pub unsafe extern "C" fn cd_watch_visit_try(
         crate::leaf::cd_cb_bool_try(2, fn_p, arg, pg.cast(), blk, from_used, ok_out, &mut *err)
     }
 }
-pub unsafe extern "C" fn cd_walk_rev_read_try(
+pub unsafe fn cd_walk_rev_read_try(
     r: *const CSiftColDeltaPageReader,
     is_dir: bool,
     blk: u32,
@@ -592,7 +590,7 @@ pub unsafe extern "C" fn cd_walk_rev_read_try(
     let f = if is_dir { rd.read_dir } else { rd.read };
     unsafe { crate::leaf::cd_cb_read_try(f as *mut c_void, rd.ctx, blk, dst, why_out, &mut *err) }
 }
-pub unsafe extern "C" fn cd_walk_rev_visit_try(
+pub unsafe fn cd_walk_rev_visit_try(
     fn_p: *mut c_void,
     arg: *mut c_void,
     pg: *const c_char,
@@ -633,7 +631,7 @@ pub unsafe fn cd_mcxt_reset(cx: *mut sift_abi::HostMemCtx) {
 pub unsafe fn cd_mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
     unsafe { sift_r3_mcxt_switch(cx) }
 }
-pub unsafe extern "C" fn cd_fold_page_read_try(
+pub unsafe fn cd_fold_page_read_try(
     fn_p: *mut c_void,
     ctx: *mut c_void,
     i: c_int,
@@ -659,7 +657,7 @@ pub unsafe extern "C" fn cd_fold_page_read_try(
     }
     st
 }
-pub unsafe extern "C" fn cd_fold_collect_rec_try(
+pub unsafe fn cd_fold_collect_rec_try(
     c: *mut CSiftColDeltaCollector,
     rec: *const u8,
     h: *const sift_f2_manifest::col_delta::SiftColDeltaEntryHdr,
@@ -720,7 +718,7 @@ pub unsafe fn cd_corrupt_why(rel: *mut sift_abi::HostRel, why: *const c_char, pa
     let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
     cd_corrupt_raise(rel, &format!("{ws} (partition {part_id})."))
 }
-pub extern "C" fn cd_xid_precedes(a: u32, b: u32) -> bool {
+pub fn cd_xid_precedes(a: u32, b: u32) -> bool {
     (a.wrapping_sub(b) as i32) < 0
 }
 pub unsafe fn cd_foreign_emit_one(

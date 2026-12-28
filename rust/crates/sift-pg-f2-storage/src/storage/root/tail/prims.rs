@@ -234,12 +234,8 @@ pub unsafe fn sift_f2s3_tail_mcxt_alloc_in_try(
         Ok(())
     }
 }
-pub unsafe fn sift_f2s3_tail_mcxt_bytes(cx: *mut sift_abi::HostMemCtx, recurse: bool) -> usize {
-    unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated(cx, recurse) }
-}
-pub unsafe fn sift_f2s3_tail_mcxt_current() -> *mut sift_abi::HostMemCtx {
-    unsafe { crate::f2::storage::build::metadata_hooks::sift_f2d_current_mcxt() }
-}
+pub use crate::f2::storage::build::metadata_hooks::sift_f2d_current_mcxt as sift_f2s3_tail_mcxt_current;
+pub use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated as sift_f2s3_tail_mcxt_bytes;
 pub unsafe fn sift_f2s3_tail_rel_snap_try(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -290,14 +286,7 @@ pub unsafe fn sift_f2s3_tail_owner_counters(out: &mut CTailOwnerCounters) {
         };
     }
 }
-pub unsafe fn sift_f2s3_tail_fsm_is_meta_try(
-    rel: *mut HostRel,
-    blk: u32,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::f2::manifest::fsm::check::sift_rs_fsm_is_meta_block(rel, blk, out, err) }
-}
+pub use crate::f2::manifest::fsm::check::sift_rs_fsm_is_meta_block as sift_f2s3_tail_fsm_is_meta_try;
 pub fn sift_f2s3_tail_fsm_alloc_below_try(
     rel: *mut HostRel,
     want: u64,
@@ -503,14 +492,7 @@ pub fn sift_f2s3_tail_mf_rehome_owners_try(
     *done_out = done;
     Ok(())
 }
-pub unsafe fn sift_f2s3_tail_mf_scopedir_from_try(
-    rel: *mut HostRel,
-    lo: u32,
-    has_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::f2::manifest::aux::sift_rs_scopedir_from(rel, lo, has_out, err) }
-}
+pub use crate::f2::manifest::aux::sift_rs_scopedir_from as sift_f2s3_tail_mf_scopedir_from_try;
 pub unsafe fn sift_f2s3_tail_part_move_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -541,19 +523,8 @@ pub unsafe fn sift_f2s3_tail_part_move_try(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_f2s3_tail_dv_copy_try(
-    rel: *mut HostRel,
-    from: *const CExtent,
-    to: *const CExtent,
-    n: c_int,
-    dv_gen: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::root::tail::stream::tail_dv_copy_rs(rel, from, to, n, dv_gen, err)
-    }
-}
 pub use super::prims_tail::*;
+pub use crate::f2::storage::root::tail::stream::tail_dv_copy_rs as sift_f2s3_tail_dv_copy_try;
 unsafe extern "C" {
     pub fn sift_f2s3_tail_stats_ptr() -> *mut RehomeStats;
     pub fn sift_f2s3_tail_visit(tag: c_int);

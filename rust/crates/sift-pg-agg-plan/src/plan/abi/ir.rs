@@ -1,8 +1,8 @@
 use core::ffi::c_char;
 use core::slice;
 use sift_plan_ir::{
-    HookStage, PathCost, PgCostParams, PgRuntimeCaps, PlanDecision, QueryIr, RefusalTrace,
-    StoreCatalogSnapshot, UpperKind,
+    HookStage, PathCost, PgCostParams, PgRuntimeCaps, PlanDecision, QueryIr, StoreCatalogSnapshot,
+    UpperKind,
 };
 use sift_planner::{CteTrialDriver, PlannerConfig};
 #[derive(Debug)]
@@ -20,10 +20,6 @@ pub struct SiftRsPlanDecision {
 #[derive(Debug)]
 pub struct SiftRsCteDriver {
     pub inner: CteTrialDriver,
-}
-#[derive(Debug)]
-pub struct SiftRsRefusalTrace {
-    pub inner: RefusalTrace,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

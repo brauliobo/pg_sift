@@ -95,7 +95,4 @@ pub(crate) fn seg_live_of(seg: &CSiftSegment) -> CSiftLive {
         nbits: h.ndocs,
     }
 }
-#[inline]
-pub(crate) fn pc64(x: u64) -> u32 {
-    sift_simd::popcount_u64(x)
-}
+pub(crate) use sift_simd::popcount_u64 as pc64;

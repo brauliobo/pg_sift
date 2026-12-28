@@ -213,14 +213,7 @@ pub unsafe fn sift_r3_rows_int_key_datum(typid: u32, val: i64) -> u64 {
 pub unsafe fn sift_r3_rows_datum_f4_wide(d: u64) -> f64 {
     f64::from_bits(unsafe { leaf_q(LQ_F4_DATUM_WIDE, ptr::null(), ptr::null(), d as i64) })
 }
-pub unsafe fn sift_r3_rows_text_worst_bytes(
-    worst: u64,
-    ptr_out: &mut *const u8,
-    len_out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { super::direct_q::sift_leaf_text(worst, ptr_out, len_out, err) }
-}
+pub(crate) use super::direct_q::sift_leaf_text as sift_r3_rows_text_worst_bytes;
 unsafe extern "C" {
     pub fn sift_r3_rows_cand_compare_fn()
     -> unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32;

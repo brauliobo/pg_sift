@@ -23,4 +23,4 @@ pub use osa::{
     pct_disc_position,
 };
 pub use pack::PACK_MAX_KEYS;
-pub use spec::{AggCallSpec, GroupRow, GroupSpec, GroupVal};
+pub use spec::{AggCallSpec, GroupSpec, GroupVal};

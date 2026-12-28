@@ -5,9 +5,9 @@ use crate::f2::preagg::pdl::derived_run::{
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 unsafe fn sift_host_derived_run_with_try_post(
-    body: unsafe extern "C" fn(*mut c_void),
-    on_catch_pre: unsafe extern "C" fn(*mut c_void),
-    on_catch_post: unsafe extern "C" fn(*mut c_void),
+    body: unsafe fn(*mut c_void),
+    on_catch_pre: unsafe fn(*mut c_void),
+    on_catch_post: unsafe fn(*mut c_void),
     ctx: *mut c_void,
 ) {
     unsafe {
@@ -530,7 +530,7 @@ struct LedgerWriteCtx {
     publish: CManifestPublish,
     diff: *mut c_void,
 }
-unsafe extern "C" fn ledger_write_body(arg: *mut c_void) {
+unsafe fn ledger_write_body(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<LedgerWriteCtx>();
         let (index, ledger) = (c.index, c.ledger);
@@ -708,7 +708,7 @@ unsafe extern "C" fn ledger_write_body(arg: *mut c_void) {
         }
     }
 }
-unsafe extern "C" fn ledger_write_catch_pre(arg: *mut c_void) {
+unsafe fn ledger_write_catch_pre(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<LedgerWriteCtx>();
         sift_manifest_publish_unlock(c.publish);
@@ -717,7 +717,7 @@ unsafe extern "C" fn ledger_write_catch_pre(arg: *mut c_void) {
         let _ = MemoryContextSwitchTo(guard_cx.cast());
     }
 }
-unsafe extern "C" fn ledger_write_catch_post(arg: *mut c_void) {
+unsafe fn ledger_write_catch_post(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<LedgerWriteCtx>();
         if !c.diff.is_null() {

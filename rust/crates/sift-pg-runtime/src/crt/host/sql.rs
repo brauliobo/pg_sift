@@ -1,7 +1,7 @@
 use crate::crt::host::pg;
 use crate::crt::host::{
     ERRCODE_OBJECT_NOT_IN_PREREQ, ERRCODE_WRONG_OBJECT_TYPE, set_pg_err, sift_par_host_pfree,
-    sift_r3_host_check_interrupts, sift_r3_host_recovery_in_progress, sift_r3_host_rel_name,
+    sift_r3_host_recovery_in_progress, sift_r3_host_rel_name,
 };
 use crate::crt::meta_peek::{sift_rs_r3_meta_resolve_major, sift_rs_r3_meta_resolve_minor};
 use crate::crt::misc::sift_shrink_block_name;
@@ -10,9 +10,7 @@ use crate::csys::sql_api::{
     CApiRel, CApiSpace, CMaintainResult, sift_rs_api_check_desc, sift_rs_api_percent_str,
     sift_rs_api_ratio_str, sift_rs_maintain_f2,
 };
-use crate::csys::sql_status::{
-    CStatusCandidate, CStatusResult, ST_NCOLS, sift_rs_status_one, sift_rs_status_row_unreadable,
-};
+use crate::csys::sql_status::{CStatusCandidate, CStatusResult, ST_NCOLS};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPTZOID};
@@ -309,10 +307,7 @@ pub(crate) unsafe fn sift_sql_host_maintain_fg_pace_enter(
 pub(crate) unsafe fn sift_sql_host_maintain_fg_pace_pay(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::sift_crt_pg_pace_pay(err) }
 }
-#[inline]
-pub(crate) fn sift_sql_host_maintain_fg_pace_leave() {
-    crate::crt::host::pg_syms::sift_f2_pace_fg_leave();
-}
+pub(crate) use crate::crt::host::pg_syms::sift_f2_pace_fg_leave as sift_sql_host_maintain_fg_pace_leave;
 pub(crate) unsafe fn sift_sql_host_relid_is_derived(
     relid: u32,
     out: &mut bool,
@@ -519,22 +514,6 @@ pub(crate) unsafe fn sift_sql_host_free_c_buf(ptr: *mut c_void) {
         unsafe { sift_par_host_pfree(ptr) };
     }
 }
-pub(crate) unsafe fn sift_crt_status_one(
-    cand: *const CStatusCandidate,
-    row: *mut CStatusResult,
-    out_emit: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_status_one(&*cand, row, out_emit, err) }
-}
-pub(crate) unsafe fn sift_crt_status_row_unreadable(
-    row: *mut CStatusResult,
-    cand: &CStatusCandidate,
-    msg: *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_status_row_unreadable(row, cand, msg, err) }
-}
 pub(crate) unsafe fn sift_sql_host_status_guarded(
     cand: *const CStatusCandidate,
     row: *mut CStatusResult,
@@ -587,9 +566,6 @@ pub(crate) unsafe fn sift_sql_host_scratch_reset(cx: *mut sift_abi::HostMemCtx) 
 #[inline]
 pub(crate) unsafe fn sift_sql_host_scratch_delete(cx: *mut sift_abi::HostMemCtx) {
     unsafe { crate::crt::host::leaf::q::mcxt_delete(cx) };
-}
-pub(crate) unsafe fn sift_sql_host_check_interrupts(err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_r3_host_check_interrupts(err) }
 }
 pub(crate) unsafe fn sift_sql_host_table_options_unapplied_rel(
     rel: *mut HostRel,

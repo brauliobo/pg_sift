@@ -4,6 +4,7 @@
 //! - Leading sort-key integer range extraction (`first_key_bounds`)
 //! - Time-envelope ordering of served projection parts for Top-K draining (`sort_drain_candidates`).
 
+pub use crate::map_preagg::contract_emit::SPO_GT;
 use core::cmp::Ordering;
 
 use crate::proj::SIFT_PROJ_VET_CACHE_SZ;
@@ -13,7 +14,6 @@ pub const SPO_LT: u32 = 0;
 pub const SPO_LE: u32 = 1;
 pub const SPO_EQ: u32 = 2;
 pub const SPO_GE: u32 = 3;
-pub const SPO_GT: u32 = 4;
 pub const SPO_NE: u32 = 5;
 pub(crate) const SPO_IN: u32 = 6;
 

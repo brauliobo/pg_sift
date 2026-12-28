@@ -2,13 +2,9 @@
 //! type compatibility, score-bin mask algebra, aggregate compilation, and
 //! injectivity/distinct finalization (`src/agg/scope/map_each.c`).
 
-/// PG type OIDs (`catalog/pg_type_d.h`).
-const OID_INT2: u32 = 21;
-const OID_INT4: u32 = 23;
-const OID_INT8: u32 = 20;
-const OID_FLOAT4: u32 = 700;
-const OID_FLOAT8: u32 = 701;
-const OID_NUMERIC: u32 = 1700;
+pub(crate) const OID_FLOAT4: u32 = 700;
+pub(crate) const OID_FLOAT8: u32 = 701;
+pub(crate) const OID_NUMERIC: u32 = 1700;
 
 /// `SiftColType` ordinals (`src/col/ffi.h`).
 const COLT_INT2: u32 = 2;
@@ -17,14 +13,12 @@ const COLT_INT8: u32 = 4;
 const COLT_FLOAT4: u32 = 5;
 const COLT_FLOAT8: u32 = 6;
 
+use crate::union_probe::{OID_INT2, OID_INT4, OID_INT8};
+use crate::window::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS_EQUAL};
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_SUM};
 
 /// Strategy numbers (`access/stratnum.h`, `src/agg/engine.h`).
-const BT_LESS: i32 = 1;
-const BT_LESS_EQUAL: i32 = 2;
-const BT_EQUAL: i32 = 3;
-const BT_GREATER_EQUAL: i32 = 4;
-const BT_GREATER: i32 = 5;
+pub(crate) const BT_LESS: i32 = 1;
 const AGG_CMP_NE: i32 = 6;
 
 #[inline]

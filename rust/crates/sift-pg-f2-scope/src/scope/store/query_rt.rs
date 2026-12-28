@@ -69,18 +69,8 @@ pub(crate) use crate::host::sift_vis_snap_xmin as sift_pg_vis_snap_xmin;
 pub(crate) unsafe fn sift_pg_vis_part_inserts_settled(d: *const c_void, xmin: u64) -> bool {
     unsafe { crate::host::sift_vis_part_inserts_settled(d.cast(), xmin) }
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_over_snap_cacheable(
-    p: *const crate::scope::store::structs::CScopeParts,
-) -> bool {
-    unsafe { crate::scope::store::over::delta_rt::sift_f2s_snap_cacheable(&*p) }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_over_overlay_cap(
-    p: *mut crate::scope::store::structs::CScopeParts,
-) -> u64 {
-    unsafe { crate::scope::store::over::rt::sift_f2s_overlay_cap(p) }
-}
+pub(crate) use crate::scope::store::over::delta_rt::sift_f2s_snap_cacheable as sift_pg_over_snap_cacheable;
+pub(crate) use crate::scope::store::over::rt::sift_f2s_overlay_cap as sift_pg_over_overlay_cap;
 #[inline]
 pub(crate) fn rmask_want(m: &SiftScopeReadMaskC, g: u32) -> bool {
     if m.want.is_null() {
@@ -211,7 +201,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_cacheable(
 ) -> bool {
     unsafe {
         let p = &*p_ptr;
-        p.pair_gen != 0 && p.nchanged == 0 && sift_pg_over_snap_cacheable(p_ptr)
+        p.pair_gen != 0 && p.nchanged == 0 && sift_pg_over_snap_cacheable(p)
     }
 }
 pub(crate) fn sift_f2b_hook_gone_rowset(p: &CScopeParts) -> *mut c_void {

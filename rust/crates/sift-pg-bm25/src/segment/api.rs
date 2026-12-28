@@ -108,7 +108,7 @@ pub unsafe fn sift_rs_r3_expand_row(
             .unwrap_or(SiftStatus::Ok)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_docs_next(
+pub unsafe fn sift_rs_r3_seg_docs_next(
     seg: *mut CSiftSegment,
     sb: u32,
     dc: *mut CSiftDocChunk,
@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_r3_seg_sb_dirty(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_page(
+pub unsafe fn sift_rs_r3_seg_page(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
     page: c_int,

@@ -1,6 +1,7 @@
 //! Safe Rust ranking, coverage, fallback classification, and planner selection
 //! for `preagg_source.c`, `preagg_stored.c`, `preagg_plan.c`, and `late_stats.c`.
 
+pub use crate::two_preagg::derived_bind::SIFT_PDIM_MONTH;
 use core::cmp::Ordering;
 use core::sync::atomic::{AtomicU64, Ordering as AtomicOrd};
 
@@ -58,7 +59,6 @@ pub const SIFT_DATEBIN_QUARTER: i64 = -3;
 pub const SIFT_DATEBIN_YEAR: i64 = -4;
 
 pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
-pub const SIFT_PDIM_MONTH: u8 = 4;
 pub const SIFT_PDIM_DATE_DAY: u8 = 12;
 pub const SIFT_PDIM_DATE_MONTH: u8 = 13;
 pub(crate) const SIFT_PDIM_DATE_YEAR: u8 = 18;

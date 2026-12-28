@@ -3,7 +3,7 @@ use crate::abi::ws::{SIFT_PAGG_CAL, SiftColUnitC, SiftSrcPresenceC};
 use crate::col::pg_prim::{sift_cpg_mcxt_switch, sift_cpg_rel_name};
 use crate::common::host_out;
 use crate::core::SIFT_COLZ_OVERFLOW;
-use crate::guard::call_host;
+use crate::guard::{call_host, opt_slice};
 use crate::pagg::read::{sift_cpagg_decode_dim, sift_cpagg_elem_cube};
 use crate::pagg::rollup_read::{
     sift_cpagg_rollup_decode, sift_cpagg_rollup_decode_need, sift_cpagg_rollup_dim,
@@ -27,6 +27,7 @@ use crate::seg::pagg_super_exports::{
 };
 use crate::seg::sets_exports::{sift_rs_cseg_hll, sift_rs_cseg_presence};
 use crate::seg::{SiftCPresenceC, SiftColSegmentC};
+use crate::store::eng::sift_col_unit_net_dead;
 use crate::table::col::dict::{SiftColDictC, sift_cdict_view};
 use core::ffi::c_int;
 use core::mem::MaybeUninit;
@@ -34,11 +35,6 @@ use core::ptr;
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-#[inline]
-unsafe fn sift_col_unit_net_dead(unit: *const SiftColUnitC) -> u32 {
-    unsafe { crate::store::eng::sift_col_unit_net_dead(unit) }
-}
 fn seg_try(
     seg: *mut SiftColSegmentC,
     f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus,

@@ -78,7 +78,6 @@ use sift_pg_base::guard::call_host;
 use sift_pg_base::pg::externs::sift_col_delta_part_map_free;
 use sift_pg_base::pg::externs::sift_manifest_new_gen;
 use sift_pg_core::sys::common::CFullTransactionId;
-use sift_shm::RelFileLocator;
 #[inline]
 pub fn cd_rec_is_of_row(h: &CSiftColDeltaEntryHdr, t: &CSiftColDeltaTarget) -> bool {
     h.part_gen == t.part_gen
@@ -190,9 +189,7 @@ pub fn cdp_work_mem_kb() -> usize {
     let _ = cd_op(1, &mut io);
     io.u0 as usize
 }
-pub fn cdp_rel_loc(rel: *mut HostRel) -> RelFileLocator {
-    crate::leaf::rel_locator(rel)
-}
+pub use crate::leaf::rel_locator as cdp_rel_loc;
 pub fn cdp_note_build_run() {
     let _ = cd_op(
         2,
@@ -268,7 +265,7 @@ pub unsafe fn cdp_read_data_try(
         Ok(())
     }
 }
-unsafe extern "C" fn cdp_vis_try_cb(
+unsafe fn cdp_vis_try_cb(
     ops_p: *const c_void,
     x: u32,
     cid: u32,
@@ -289,7 +286,7 @@ unsafe extern "C" fn cdp_vis_try_cb(
         )
     }
 }
-unsafe extern "C" fn cdp_collect_try_cb(
+unsafe fn cdp_collect_try_cb(
     col: *mut crate::types::CSiftColDeltaCollector,
     rec: *const u8,
     h: *const sift_f2_manifest::col_delta::SiftColDeltaEntryHdr,

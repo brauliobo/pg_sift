@@ -8,13 +8,13 @@ use crate::abi::ws::{
     SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW, SiftF1ElemSpecC,
     SiftF1RangeC, SiftF1RelC, SiftF1ScanC, SiftF1SrcElemsC, SiftSrcBoundC, SiftStoreAttC,
     SiftStoreSchemaC, SiftStoreStatsC, SiftStrViewC, SiftVexprMaskInC, allocset_create,
-    att_opfamily_try, delta_close_try, delta_open_try, expr_type_try, expr_var_attno,
-    f1_close_pg_try, f1_found_leaf_try, f1_idx_reader_ptr, f1_init_source_base, f1_open_estate,
-    f1_owns_rel_try, f1_rel_close_try, f1_rel_open_try, f1_tbl_reader_ptr, get_attname_try,
-    get_base_type_try, get_typlenbyval_try, get_typtype_try, list_length, list_nth,
-    open_reader_key_range_try, rd_elems, rd_layout_try, rd_open_try, rd_select, rd_stats_try,
-    rd_super, rel_tuples, sift_r3_mcxt_switch, src_open_mid_try, src_open_post_try,
-    src_open_pre_try, srcfold_bounds_try, store_ops_register, table_relation_size_try,
+    att_opfamily_try, delta_close_try, expr_type_try, expr_var_attno, f1_close_pg_try,
+    f1_found_leaf_try, f1_idx_reader_ptr, f1_init_source_base, f1_open_estate, f1_owns_rel_try,
+    f1_rel_close_try, f1_rel_open_try, f1_tbl_reader_ptr, get_attname_try, get_base_type_try,
+    get_typlenbyval_try, get_typtype_try, list_length, list_nth, open_reader_key_range_try,
+    rd_elems, rd_layout_try, rd_open_try, rd_select, rd_stats_try, rd_super, rel_tuples,
+    sift_r3_mcxt_switch, src_open_mid_try, src_open_post_try, srcfold_bounds_try,
+    store_ops_register, table_relation_size_try,
 };
 use crate::common::host_out;
 use crate::common::invariant_err;

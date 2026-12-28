@@ -534,9 +534,7 @@ pub fn compatible_types(left: *mut c_void, right: *mut c_void) -> Result<u64, Si
         t0.ty == t1.ty || crate::plan::host::inlines::sift_int_pair(t0.ty, t1.ty),
     ))
 }
-pub fn node_hash(node: *mut c_void) -> Result<u64, SiftError> {
-    crate::ile::util::node_hash_impl(node)
-}
+pub use crate::ile::util::node_hash_impl as node_hash;
 pub fn base_clauses(
     index: *mut sift_abi::HostIndexOptInfo,
     quals: *mut c_void,

@@ -16,7 +16,6 @@ pub const SIFT_ROWLOCK_RETRY_ROWS: usize = 256;
 
 pub const SIFT_FAST_SHARDS: usize = 16;
 pub const SIFT_ESC_STRIPES: usize = 16;
-pub const SIFT_ESC_BUCKETS: usize = 256;
 pub const SIFT_ESC_PART_ALL: u64 = 0;
 pub const SIFT_ESC_FLAG_ACTIVE: u8 = 1 << 0;
 pub const SIFT_ESC_FLAG_PREPARED: u8 = 1 << 1;

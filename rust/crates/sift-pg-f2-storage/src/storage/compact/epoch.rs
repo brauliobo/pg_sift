@@ -171,7 +171,7 @@ pub unsafe extern "C" fn sift_epoch_parse(
         }
     }
 }
-pub unsafe extern "C" fn sift_epoch_cut_splits(
+pub unsafe fn sift_epoch_cut_splits(
     cut: *const SiftCompactCut,
     spec: *const SiftPartSpecView,
 ) -> bool {

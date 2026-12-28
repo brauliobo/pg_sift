@@ -271,7 +271,6 @@ typedef struct SiftScopeChunkStats
 	int64		packed_temp_bytes;
 	int64		cow_bytes_written;
 } SiftScopeChunkStats;
-extern SiftScopeChunkStats sift_f2_scope_chunk_stats;
 #endif
 typedef struct ScopeStreamChunkPlan
 {
@@ -445,7 +444,6 @@ sift_f2s_note_window(SiftScopeCursor *scan)
 struct SiftScopeDimPlan;
 struct SiftDerivedLedger;
 struct SiftUncommittedGuard;
-extern bool sift_scope_relocate_tail(Relation index, const struct SiftDerivedLedger *previous, struct SiftUncommittedGuard *guard, uint64 skip_gen_from);
 struct SiftScopeDimPlan;
 struct SiftF2BuildRange;
 struct SiftF2BuildRangeOut;

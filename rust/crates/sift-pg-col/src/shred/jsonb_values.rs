@@ -13,9 +13,8 @@ use crate::host::types::{
 use crate::leaves::values;
 use crate::shred::abi::{CSiftShred, CSiftShredLimits};
 use crate::shred::exports::{
-    sift_rs_shred_begin, sift_rs_shred_bool, sift_rs_shred_create, sift_rs_shred_enter,
-    sift_rs_shred_finish, sift_rs_shred_key, sift_rs_shred_null, sift_rs_shred_number,
-    sift_rs_shred_string, sift_shred_in_row, sift_shred_leave, sift_shred_pay,
+    sift_rs_shred_begin, sift_rs_shred_create, sift_rs_shred_enter, sift_rs_shred_finish,
+    sift_rs_shred_key, sift_shred_in_row, sift_shred_leave, sift_shred_pay,
 };
 use crate::shred::host::{
     SIFT_COL_PRESENT_NONE, SIFT_COL_PRESENT_NULLABLE, SIFT_SHRED_MAP, SIFT_SHRED_NO_KEY,
@@ -382,19 +381,19 @@ pub unsafe extern "C" fn sift_shred_enter(sh: *mut CSiftShred, is_array: bool) -
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_null(sh: *mut CSiftShred) {
-    unsafe { pg_global::result(|| sift_rs_shred_null(sh)) };
+    unsafe { pg_global::result(|| crate::shred::core::shred_null_impl(sh)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_bool(sh: *mut CSiftShred, b: bool) {
-    unsafe { pg_global::result(|| sift_rs_shred_bool(sh, b)) };
+    unsafe { pg_global::result(|| crate::shred::core::shred_bool_impl(sh, b)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_string(sh: *mut CSiftShred, s: *const c_char, len: c_int) {
-    unsafe { pg_global::result(|| sift_rs_shred_string(sh, s, len)) };
+    unsafe { pg_global::result(|| crate::shred::core::shred_string_impl(sh, s, len)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_number(sh: *mut CSiftShred, text: *const c_char, len: c_int) {
-    unsafe { pg_global::result(|| sift_rs_shred_number(sh, text, len)) };
+    unsafe { pg_global::result(|| crate::shred::core::shred_number_impl(sh, text, len)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_finish(sh: *mut CSiftShred) {

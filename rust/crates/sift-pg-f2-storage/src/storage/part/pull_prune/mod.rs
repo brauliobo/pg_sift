@@ -35,11 +35,9 @@ use crate::f2::storage::build::metadata_hooks::{
     sift_f2d_granule_filter_live_try, sift_f2d_skip_kind_is_bloom, sift_f2d_zone_verdict_try,
 };
 use crate::f2::storage::build::pruning_hooks::{
-    sift_f2d_daymask_overlaps, sift_f2d_key_plan_try, sift_f2d_lazy_granule_load_try,
-    sift_f2d_part_tail_read_try, sift_f2d_pin_daymask_try, sift_f2d_pin_exc_try,
-    sift_f2d_pin_zones_try, sift_f2d_pred_sets_new, sift_f2d_prune_leaves,
-    sift_f2d_router_filter_spans, sift_f2d_router_part_ngranules, sift_f2d_router_wants,
-    sift_f2d_router_wants_part, sift_f2d_skip_open_try, sift_f2d_skip_probe_kind_try,
+    sift_f2d_key_plan_try, sift_f2d_lazy_granule_load_try, sift_f2d_pin_daymask_try,
+    sift_f2d_pin_exc_try, sift_f2d_pin_zones_try, sift_f2d_pred_sets_new, sift_f2d_prune_leaves,
+    sift_f2d_router_part_ngranules, sift_f2d_skip_open_try, sift_f2d_skip_probe_kind_try,
     sift_f2d_skip_query_try,
 };
 use crate::f2::storage::root::stor::{
@@ -172,7 +170,12 @@ pub unsafe fn sift_rs_f2_pull_prune_entry(
         let tv: CSiftPartTailView = sift_pg_base::guard::host_out(
             core::mem::zeroed::<CSiftPartTailView>(),
             |output, eb| {
-                sift_f2d_part_tail_read_try(index, e, ptr::from_mut(output).cast::<u8>(), eb)
+                crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(
+                    index,
+                    e.cast(),
+                    (ptr::from_mut(output).cast::<u8>()).cast(),
+                    eb,
+                )
             },
         )?;
         let cd_flags = if tv.has_col_delta {
@@ -215,7 +218,7 @@ pub unsafe fn sift_rs_f2_pull_prune_part(
         let router = prr.router;
         if !router.is_null() {
             let pgen = (*d.cast::<CPartDesc>()).part_gen;
-            if !sift_f2d_router_wants_part(router, pgen) {
+            if !crate::f2::storage::cube::scope::sift_scope_router_wants_part(router.cast(), pgen) {
                 if !st_ptr.is_null() {
                     let add = sift_f2d_router_part_ngranules(router, pgen) as i64;
                     (*st_ptr.cast::<CSiftF2PullStats>()).granules_router_skipped += add;

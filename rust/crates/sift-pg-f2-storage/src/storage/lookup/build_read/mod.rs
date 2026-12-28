@@ -407,7 +407,7 @@ struct LookupCopy {
     src: *const SiftDerivedListPart,
     base_codes: *const *const u32,
 }
-unsafe extern "C" fn copy_key(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool {
+unsafe fn copy_key(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool {
     unsafe {
         let copy = &*arg.cast::<LookupCopy>();
         if leaf < c_int::from(SIFT_DERIVED_LEAF_BASE) {
@@ -587,7 +587,7 @@ struct RemapRefCtx {
     b: *mut SiftDerivedListBuild,
     refs: *mut LookupRefs,
 }
-unsafe extern "C" fn remap_intern_cb(
+unsafe fn remap_intern_cb(
     arg: *mut c_void,
     out_idx: c_int,
     p: *const c_char,
@@ -603,7 +603,7 @@ unsafe extern "C" fn remap_intern_cb(
     ok
 }
 #[allow(clippy::too_many_arguments)]
-unsafe extern "C" fn remap_note_ref_cb(
+unsafe fn remap_note_ref_cb(
     arg: *mut c_void,
     slot: u32,
     fk: i64,

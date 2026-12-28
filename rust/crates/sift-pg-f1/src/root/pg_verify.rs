@@ -155,7 +155,7 @@ fn dup_key(cv: &ColVerifyRs) -> Result<Option<i64>, SiftError> {
         }
     }
 }
-unsafe extern "C" fn cb_put_key(cv_p: *mut c_void, key: u64, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn cb_put_key(cv_p: *mut c_void, key: u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let cv = &*(cv_p.cast::<ColVerifyRs>());
@@ -171,11 +171,7 @@ unsafe extern "C" fn cb_put_key(cv_p: *mut c_void, key: u64, err: *mut SiftErrBu
         crate::guard::run_ffi(err, _f)
     }
 }
-unsafe extern "C" fn cb_put_row(
-    cv_p: *mut c_void,
-    rh: *const RowHashC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn cb_put_row(cv_p: *mut c_void, rh: *const RowHashC, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let (cv, h) = (&*(cv_p.cast::<ColVerifyRs>()), &*rh);
@@ -197,7 +193,7 @@ unsafe extern "C" fn cb_put_row(
         crate::guard::run_ffi(err, _f)
     }
 }
-unsafe extern "C" fn cb_next_row(
+unsafe fn cb_next_row(
     cv_p: *mut c_void,
     rh: *mut RowHashC,
     more: *mut bool,
@@ -212,7 +208,7 @@ unsafe extern "C" fn cb_next_row(
         crate::guard::run_ffi(err, _f)
     }
 }
-unsafe extern "C" fn cb_check_shape_wide(
+unsafe fn cb_check_shape_wide(
     idx: *mut HostRel,
     def: *const SiftColDef,
     row: *const SiftColRowC,
@@ -259,14 +255,14 @@ unsafe extern "C" fn cb_check_shape_wide(
         crate::guard::run_ffi(err, _f)
     }
 }
-unsafe extern "C" fn cb_check_interval_wide(hi: i64, lo: i64, months: i64, ok_out: *mut bool) {
+unsafe fn cb_check_interval_wide(hi: i64, lo: i64, months: i64, ok_out: *mut bool) {
     let mut r = pg_leaf!(RootVerify; i32s_0: 5, i64s_0: hi, i64s_1: lo, i64s_2: months);
     unsafe {
         let _ = r.try_call();
         *ok_out = r.b0;
     }
 }
-unsafe extern "C" fn cb_rows_within(
+unsafe fn cb_rows_within(
     seg: *mut SiftColSegmentC,
     lo: *const SiftBound,
     hi: *const SiftBound,
@@ -282,13 +278,13 @@ unsafe extern "C" fn cb_rows_within(
         crate::guard::run_ffi(err, _f)
     }
 }
-unsafe extern "C" fn cb_arrlen_head(def: *const SiftColDef) -> bool {
+unsafe fn cb_arrlen_head(def: *const SiftColDef) -> bool {
     let d = unsafe { &*def };
     d.col_type == sift_abi::col::SIFT_COLT_VARLENA
         && d.lanes == 3
         && (d.flags & sift_abi::col::SIFT_COLD_SHAPE) == 0
 }
-unsafe extern "C" fn cb_is_shape(def: *const SiftColDef) -> bool {
+unsafe fn cb_is_shape(def: *const SiftColDef) -> bool {
     let d = unsafe { &*def };
     d.lane == 0
         && d.col_type == sift_abi::col::SIFT_COLT_VARLENA

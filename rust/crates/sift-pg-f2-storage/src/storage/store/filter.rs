@@ -16,33 +16,11 @@ unsafe fn sift_dyn_part_stats(p: *const c_void) -> CSiftDynStats {
 unsafe fn sift_dyn_subcol_zone(p: *const c_void, subcol: c_int, g: u32) -> *const c_void {
     unsafe { crate::f2::storage::root::api::sift_dyn_subcol_zone(p, subcol, g).cast() }
 }
-#[inline]
-unsafe fn sift_cfilt_compile(cp: *mut c_void, def: *const c_void, p: *const c_void) -> bool {
-    unsafe { crate::host::sift_cfilt_compile(cp, def, p) }
-}
-#[inline]
-unsafe fn sift_granule_filter_compressed_live_ex(
-    v: *const c_void,
-    cp: *const c_void,
-    live: *const u64,
-    out_mask: *mut u64,
-    recheck_mask: *mut u64,
-    has_recheck: *mut bool,
-) -> c_int {
-    unsafe {
-        crate::host::sift_granule_filter_compressed_live_ex(
-            v,
-            cp,
-            live,
-            out_mask,
-            recheck_mask,
-            has_recheck,
-        )
-    }
-}
 use crate::f2::storage::build::scan::op_dispatch::{
     sift_dict_pred_prepare, sift_fsst_pred_prepare, sift_part_dict_load,
 };
+use crate::host::sift_cfilt_compile;
+use crate::host::sift_granule_filter_compressed_live_ex;
 #[inline]
 unsafe fn sift_granule_exc_payload(
     v: *const c_void,
@@ -52,24 +30,8 @@ unsafe fn sift_granule_exc_payload(
 ) -> *const c_char {
     unsafe { crate::host::sift_granule_exc_payload(v.cast(), col, i, len) }
 }
-#[inline]
-unsafe fn sift_granule_str_codes(
-    v: *const sift_pg_col::host::types::CGranuleView,
-    col: c_int,
-    codes: *mut u32,
-    isnull: *mut bool,
-    dict: *mut c_void,
-) -> bool {
-    unsafe { crate::host::sift_granule_str_codes(v, col, codes, isnull, dict) }
-}
-#[inline]
-unsafe fn sift_granule_tags(
-    v: *const sift_pg_col::host::types::CGranuleView,
-    col: c_int,
-    tag: *mut u8,
-) -> c_int {
-    unsafe { crate::host::sift_granule_tags(v, col, tag) }
-}
+use crate::host::sift_granule_str_codes;
+use crate::host::sift_granule_tags;
 pub(super) fn active_filters(
     filter: *mut c_void,
     active: *mut c_void,

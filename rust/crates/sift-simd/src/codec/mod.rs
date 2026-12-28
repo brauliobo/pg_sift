@@ -236,27 +236,6 @@ pub fn for_i64_u64_scalar(src: &[u64], base: i64, dst: &mut [i64]) {
     }
 }
 
-pub fn for_i64_sel_u8_scalar(src: &[u8], idx: &[u32], base: i64, dst: &mut [i64]) {
-    let n = idx.len().min(dst.len());
-    for k in 0..n {
-        dst[k] = base.wrapping_add(i64::from(src[idx[k] as usize]));
-    }
-}
-
-pub fn for_i64_sel_u16_scalar(src: &[u16], idx: &[u32], base: i64, dst: &mut [i64]) {
-    let n = idx.len().min(dst.len());
-    for k in 0..n {
-        dst[k] = base.wrapping_add(i64::from(src[idx[k] as usize]));
-    }
-}
-
-pub fn for_i64_sel_u32_scalar(src: &[u32], idx: &[u32], base: i64, dst: &mut [i64]) {
-    let n = idx.len().min(dst.len());
-    for k in 0..n {
-        dst[k] = base.wrapping_add(i64::from(src[idx[k] as usize]));
-    }
-}
-
 pub fn for_i64_sel_u64_scalar(src: &[u64], idx: &[u32], base: i64, dst: &mut [i64]) {
     let n = idx.len().min(dst.len());
     for k in 0..n {
@@ -470,56 +449,6 @@ pub fn zone_notnull_scalar(nnull: &[u32], nvals: &[u32], keep: &mut [u64]) {
 // Public dispatched wrappers
 // ---------------------------------------------------------------------------
 
-pub fn for_i64_u8(src: &[u8], base: i64, dst: &mut [i64]) {
-    dispatch!(
-        for_i64_u8_scalar(src, base, dst),
-        x86 use_avx512 => for_i64_u8_avx512,
-        x86 use_avx2 => for_i64_u8_avx2
-    )
-}
-
-pub fn for_i64_u16(src: &[u16], base: i64, dst: &mut [i64]) {
-    dispatch!(
-        for_i64_u16_scalar(src, base, dst),
-        x86 use_avx512 => for_i64_u16_avx512,
-        x86 use_avx2 => for_i64_u16_avx2
-    )
-}
-
-pub fn for_i64_u32(src: &[u32], base: i64, dst: &mut [i64]) {
-    dispatch!(
-        for_i64_u32_scalar(src, base, dst),
-        x86 use_avx512 => for_i64_u32_avx512,
-        x86 use_avx2 => for_i64_u32_avx2,
-        neon use_neon => for_i64_u32_neon
-    )
-}
-
-pub fn for_i64_u64(src: &[u64], base: i64, dst: &mut [i64]) {
-    dispatch!(
-        for_i64_u64_scalar(src, base, dst),
-        x86 use_avx512 => for_i64_u64_avx512,
-        x86 use_avx2 => for_i64_u64_avx2,
-        neon use_neon => for_i64_u64_neon
-    )
-}
-
-pub fn for_i64_sel_u8(src: &[u8], idx: &[u32], base: i64, dst: &mut [i64]) {
-    for_i64_sel_u8_scalar(src, idx, base, dst);
-}
-
-pub fn for_i64_sel_u16(src: &[u16], idx: &[u32], base: i64, dst: &mut [i64]) {
-    for_i64_sel_u16_scalar(src, idx, base, dst);
-}
-
-pub fn for_i64_sel_u32(src: &[u32], idx: &[u32], base: i64, dst: &mut [i64]) {
-    for_i64_sel_u32_scalar(src, idx, base, dst);
-}
-
-pub fn for_i64_sel_u64(src: &[u64], idx: &[u32], base: i64, dst: &mut [i64]) {
-    dispatch!(for_i64_sel_u64_scalar(src, idx, base, dst), x86 use_avx2 => for_i64_sel_u64_avx2)
-}
-
 pub fn unpack32(src: &[u32], width: u32, rows: u32, base: u32, dst: &mut [u32]) {
     dispatch!(
         unpack32_scalar(src, width, rows, base, dst),
@@ -589,15 +518,6 @@ pub fn alprd_decode_f8(
     )
 }
 
-pub fn alp_f8_from_keys(a: &mut [i64]) {
-    dispatch!(
-        alp_f8_from_keys_scalar(a),
-        x86 use_avx512 => alp_f8_from_keys_avx512,
-        x86 use_avx2 => alp_f8_from_keys_avx2,
-        neon use_neon => alp_f8_from_keys_neon
-    )
-}
-
 pub fn range_u8(a: &[u8], lo: u8, span: u8, bits: &mut [u64]) {
     dispatch!(
         range_u8_scalar(a, lo, span, bits),
@@ -607,27 +527,11 @@ pub fn range_u8(a: &[u8], lo: u8, span: u8, bits: &mut [u64]) {
     )
 }
 
-pub fn range_u16(a: &[u16], lo: u16, span: u16, bits: &mut [u64]) {
-    dispatch!(
-        range_u16_scalar(a, lo, span, bits),
-        x86 use_avx512 => range_u16_avx512,
-        x86 use_avx2 => range_u16_avx2
-    )
-}
-
 pub fn range_u32(a: &[u32], lo: u32, span: u32, bits: &mut [u64]) {
     dispatch!(
         range_u32_scalar(a, lo, span, bits),
         x86 use_avx512 => range_u32_avx512,
         x86 use_avx2 => range_u32_avx2
-    )
-}
-
-pub fn range_u64(a: &[u64], lo: u64, span: u64, bits: &mut [u64]) {
-    dispatch!(
-        range_u64_scalar(a, lo, span, bits),
-        x86 use_avx512 => range_u64_avx512,
-        x86 use_avx2 => range_u64_avx2
     )
 }
 

@@ -92,10 +92,7 @@ fn cmp_str_hash(p: &[u8]) -> u64 {
     let bytes = p;
     hash1(hash_lenpfx(bytes))
 }
-#[inline]
-unsafe fn cmp_key_hash_local(c: &CSiftCompact, k: *const u64) -> u64 {
-    unsafe { crate::group::cmp::cmp_key_hash(c, k) }
-}
+use crate::group::cmp::cmp_key_hash as cmp_key_hash_local;
 #[inline]
 unsafe fn cmp_count_of(c: &CSiftCompact, s: *const u64) -> u64 {
     (unsafe { *s.add(c.cw as usize) }) >> (c.cshift as u32)

@@ -174,18 +174,7 @@ pub unsafe fn sift_f2d_partentry_idle(e: *const c_void) -> bool {
         && er.pend_del_blk == INVALID_BLOCK_NUMBER
         && (er.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0
 }
-#[inline]
-pub unsafe fn sift_f2d_parts_joinable_try(
-    rel: *mut HostRel,
-    src: *const *mut sift_pg_col::host::types::CSiftPart,
-    n: c_int,
-    freeze: bool,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::storage::granule::part::join::sift_r3_parts_joinable(rel, src, n, freeze, ok_out)
-    }
-}
+pub(crate) use crate::f2::storage::granule::part::join::sift_r3_parts_joinable as sift_f2d_parts_joinable_try;
 fn w4b_can_freeze(part: &CSiftPartDesc, horizon: u64) -> bool {
     unsafe {
         if (part.flags & (SIFT_PART_FLAG_UNFROZEN as u16)) == 0

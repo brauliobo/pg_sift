@@ -194,7 +194,12 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         stats.granules_key_skipped += i64::from(ng - kept);
         let router = prr.router;
         if !router.is_null() {
-            nspans = sift_f2d_router_filter_spans(router, pgen, items, nspans);
+            nspans = crate::f2::storage::cube::scope::sift_scope_router_filter_spans(
+                router.cast(),
+                pgen,
+                items,
+                nspans,
+            );
             prr.nspans = nspans;
             let mut after = 0u32;
             for &sp in sift_pg_base::guard::opt_slice(items, nspans.max(0) as usize) {
@@ -383,7 +388,13 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
             }
             let at = next;
             prr.next = at + 1;
-            if !router.is_null() && !sift_f2d_router_wants(router, pgen, at) {
+            if !router.is_null()
+                && !crate::f2::storage::cube::scope::sift_scope_router_wants(
+                    router.cast(),
+                    pgen,
+                    at,
+                )
+            {
                 stats.granules_router_skipped += 1;
                 continue;
             }
@@ -393,7 +404,12 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                 let dm_col = c_int::from((*dm).col);
                 if !pr_has_exc(prr, at, dm_col, true)
                     && !pr_has_exc(prr, at, dm_col, false)
-                    && !sift_f2d_daymask_overlaps(dm.cast::<c_void>(), at, dm_lo, dm_hi)
+                    && !crate::f2::storage::meta::daymask::sift_daymask_overlaps(
+                        (dm.cast::<c_void>()).cast(),
+                        at,
+                        dm_lo,
+                        dm_hi,
+                    )
                 {
                     zskip = true;
                 }

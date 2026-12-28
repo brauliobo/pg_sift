@@ -1,4 +1,3 @@
-use super::bind::{bind_wbuf_rs, import_wbuf_rs};
 use crate::eval_abi::{
     CEvalLeaf, CLeafTerm, CSharedBind, CSharedHit, CSiftIndexState, CSiftPlan, CTopTerms,
     CWbufTermEnt, eval_dir_bytes, eval_dir_read, eval_index_k1_b, eval_mtab_count, eval_mtab_dump,
@@ -221,9 +220,6 @@ pub(crate) fn score_wbuf_rs(p: &mut CSiftPlan) {
 pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const c_void {
     unsafe { shared.byte_add(size_of::<CSharedBind>()) }
 }
-pub fn score_wbuf(p: &mut CSiftPlan) {
-    score_wbuf_rs(&mut *p);
-}
 pub unsafe fn leaf_weighed(leaf: &CEvalLeaf, term: &[c_char]) -> *const CLeafTerm {
     unsafe {
         let uniq = slice::from_raw_parts(leaf.uniq, leaf.nuniq.max(0) as usize);
@@ -238,27 +234,6 @@ pub unsafe fn leaf_weighed(leaf: &CEvalLeaf, term: &[c_char]) -> *const CLeafTer
     }
 }
 /* ---- Fallible C-ABI entrypoints ---- */
-pub unsafe fn sift_rs_r3_bind_wbuf(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { bind_wbuf_rs(&mut *p, err).err().unwrap_or(SiftStatus::Ok) }
-}
-pub unsafe fn sift_rs_r3_import_wbuf(
-    p: &mut CSiftPlan,
-    h: *const CSharedBind,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        import_wbuf_rs(&mut *p, &*h, err)
-            .err()
-            .unwrap_or(SiftStatus::Ok)
-    }
-}
-pub unsafe fn sift_rs_r3_bind_scoring(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        bind_scoring_rs(&mut *p, err)
-            .err()
-            .unwrap_or(SiftStatus::Ok)
-    }
-}
 pub unsafe fn sift_rs_r3_plan_export(
     p: *const CSiftPlan,
     len_out: *mut usize,

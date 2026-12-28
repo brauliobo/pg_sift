@@ -345,7 +345,7 @@ pub unsafe fn sift_scope_cut(r: *const c_void, scope: c_int, cut: *mut c_int) ->
         n as c_int
     }
 }
-pub extern "C" fn sift_scope_stamp_older(a: SiftConnStampC, b: SiftConnStampC) -> SiftConnStampC {
+pub fn sift_scope_stamp_older(a: SiftConnStampC, b: SiftConnStampC) -> SiftConnStampC {
     if a.lineage != b.lineage || a.xmin < 3 || b.xmin < 3 {
         return SiftConnStampC::default();
     }
@@ -425,7 +425,7 @@ pub unsafe fn sift_rs_scope_fill_begin(
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_scope_fill_begin_rel(
+pub unsafe fn sift_rs_scope_fill_begin_rel(
     mcxt: *mut HostMemCtx,
     rel: *mut HostRel,
     btree: u32,

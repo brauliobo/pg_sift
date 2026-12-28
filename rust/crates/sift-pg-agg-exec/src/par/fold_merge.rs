@@ -34,7 +34,6 @@ use crate::par::dist::{
     sift_agg_par_dist_reset,
 };
 use crate::par::exec::{merge_part_keep_inner, sift_agg_par_share};
-use crate::par::exec_bridges::sift_rs_par_presize_slots;
 use crate::par::fold::*;
 use crate::par::node::sift_agg_src_par;
 use crate::par::units::{sift_agg_par_reader, sift_agg_par_reader_close};
@@ -497,7 +496,12 @@ unsafe extern "C" fn par_lpresize(loc: *mut c_void, n: u64) {
             let old = mcxt_switch((*g).cx);
             let res = (|| -> Result<(), SiftError> {
                 let entry_bytes = (size_of::<CSiftAggSlot64>() + 1 + ((*g).stride as usize)) as u64;
-                let cap = sift_rs_par_presize_slots((*g).budget, (*g).dist_budget, entry_bytes, n);
+                let cap = sift_agg_exec::par::exec::par_presize_slots(
+                    (*g).budget,
+                    (*g).dist_budget,
+                    entry_bytes,
+                    n,
+                );
                 if (*g).ndist == 0 && !(*(*l).env).lean {
                     for s in 0..((*g).nsets as usize) {
                         let set = (*g).set.add(s);

@@ -37,7 +37,7 @@ use super::super::derived_ledger_api::epochs::sift_derived_ledger_read;
 use super::super::derived_maint_api::inspect::sift_derived_inspect_parts;
 use super::super::soa_pack::SiftPreaggSecHdr;
 use super::super::soa_read::sift_preagg_soa_gran_inspect;
-use super::abi::{CDv, CGranuleView, CPart};
+use super::abi::{CDv, CPart};
 use super::delta_merge::sift_preagg_v2_subtract;
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::test_oracle::{all_reads, sift_rs_test_preagg_cube_diff};
@@ -151,12 +151,9 @@ unsafe fn sift_part_read_granule(
         crate::f2::preagg::common::sift_part_read_granule(rel.cast(), part.cast(), g, gd_out.cast())
     }
 }
-#[inline]
-unsafe fn sift_granule_ints(v: *const CGranuleView, leaf: c_int, out: *mut i64, isnull: *mut bool) {
-    unsafe { crate::f2::preagg::common::sift_granule_ints(v, leaf, out, isnull) }
-}
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 use crate::f2::preagg::common::sift_crc32c;
+use crate::f2::preagg::common::sift_granule_ints;
 use crate::f2::preagg::derived_run::sift_col_meta_read;
 #[inline]
 fn decode_varint32(buf: &[u8]) -> Option<u32> {

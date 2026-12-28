@@ -44,7 +44,7 @@ pub unsafe fn sift_r3_stage_add_batch(
         }
     }
 }
-pub unsafe extern "C" fn sift_r3_stage_delete(
+pub unsafe fn sift_r3_stage_delete(
     st: *mut sift_abi::HostTransactionStage,
     key: *const u8,
     tid: u64,
@@ -56,7 +56,7 @@ pub unsafe extern "C" fn sift_r3_stage_delete(
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-pub unsafe extern "C" fn sift_r3_stage_delete_update(
+pub unsafe fn sift_r3_stage_delete_update(
     st: *mut sift_abi::HostTransactionStage,
     key: *const u8,
     old_tid: u64,

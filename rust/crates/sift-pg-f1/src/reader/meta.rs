@@ -534,12 +534,7 @@ pub(crate) unsafe fn f1_idx_stats_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f1_idx_stats(
-    index: *mut sift_abi::HostRel,
-    st: *mut SiftSrcStatsC,
-) -> Result<(), SiftError> {
-    unsafe { f1_idx_stats_impl(index, st) }
-}
+pub(crate) use self::f1_idx_stats_impl as sift_rs_f1_idx_stats;
 pub(crate) unsafe fn sift_rs_f1_idx_scope_stats(
     index: *mut sift_abi::HostRel,
     st: *mut SiftSrcStatsC,

@@ -5,10 +5,7 @@ use sift_host::SiftError;
 pub(super) fn pull_vars(node: u64) -> Result<u64, SiftError> {
     native::vars(node as *mut _)
 }
-#[inline]
-pub(super) fn current_context() -> Result<u64, SiftError> {
-    native::current()
-}
+pub(super) use native::current as current_context;
 #[inline]
 pub(super) fn check_stack() -> Result<u64, SiftError> {
     native::expression(0, 4, 0)
@@ -29,22 +26,10 @@ pub(super) fn security_quals(rte: *const c_void) -> Result<u64, SiftError> {
 pub(super) fn bitmap_subset(left: u64, right: u64) -> Result<u64, SiftError> {
     native::expression(left, 7, right)
 }
-#[inline]
-pub(super) fn nulling_rels(var: u64) -> Result<u64, SiftError> {
-    native::nulling_rels(var)
-}
-#[inline]
-pub(super) fn examine_rtes() -> Result<u64, SiftError> {
-    native::examine_rtes()
-}
-#[inline]
-pub(super) fn skip_subqueries() -> Result<u64, SiftError> {
-    native::skip_subqueries()
-}
-#[inline]
-pub(super) fn levels_up(node: u64) -> Result<u64, SiftError> {
-    native::levels_up(node)
-}
+pub(super) use native::examine_rtes;
+pub(super) use native::levels_up;
+pub(super) use native::nulling_rels;
+pub(super) use native::skip_subqueries;
 #[inline]
 pub(super) fn alias_name(rte: *const c_void) -> Result<u64, SiftError> {
     native::rte_alias(rte as usize as u64).map(|p| p as u64)
@@ -53,10 +38,7 @@ pub(super) fn alias_name(rte: *const c_void) -> Result<u64, SiftError> {
 pub(super) fn localize_var(var: *const c_void) -> Result<u64, SiftError> {
     native::rebase_var(var as usize as u64)
 }
-#[inline]
-pub(super) fn skip_aliases() -> Result<u64, SiftError> {
-    native::skip_join_aliases()
-}
+pub(super) use native::skip_join_aliases as skip_aliases;
 #[inline]
 pub(super) fn change_vars(node: *const c_void, old: u64, new: u64) -> Result<u64, SiftError> {
     native::change(node as usize as u64, 0, old, new)
@@ -105,10 +87,7 @@ pub(super) fn build_superset(callback: u64, have: u64, context: u64) -> Result<u
 pub(super) fn attribute_name(desc: u64, index: u64) -> Result<u64, SiftError> {
     native::attname(desc as *mut _, index)
 }
-#[inline]
-pub(super) fn relation_kind(oid: u64) -> Result<u64, SiftError> {
-    native::relkind(oid)
-}
+pub(super) use native::relkind as relation_kind;
 #[inline]
 pub(super) fn average_width(oid: u32, attno: u64) -> Result<u64, SiftError> {
     native::width(u64::from(oid), attno)
@@ -162,19 +141,8 @@ pub(super) fn check_user(permissions: *const c_void, rte: *const c_void) -> Resu
 pub(super) fn row_security(relation: u64, owner: u64) -> Result<u64, SiftError> {
     native::rls(0, relation, owner)
 }
-#[inline]
-pub(super) fn operator_function(operator: u64) -> Result<u64, SiftError> {
-    native::opcode(operator)
-}
-#[inline]
-pub(super) fn family_member(
-    family: u64,
-    left: u64,
-    right: u64,
-    strategy: u64,
-) -> Result<u64, SiftError> {
-    native::opfamily_member(family, left, right, strategy)
-}
+pub(super) use native::opcode as operator_function;
+pub(super) use native::opfamily_member as family_member;
 #[inline]
 pub(super) fn access_method(oid: u64) -> Result<u64, SiftError> {
     native::relation(9, oid, 0)

@@ -15,10 +15,9 @@ use crate::f2::storage::l0::del::{
 use crate::f2::storage::l0::delvec::{CChainStamp, fxid_follows, fxid_is_valid, xid_is_normal};
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 pub use crate::storage::l0::del::pend::stamp::{
-    sift_pdel_idx_free, sift_pdel_idx_release, sift_pend_del_release_until, sift_r3_pdel_idx_build,
-    sift_r3_pdel_idx_chain, sift_r3_pend_del_passthrough, sift_r3_pend_del_read_chain,
-    sift_r3_pend_del_settleable, sift_r3_pend_del_stamp, sift_r3_pend_del_tail_suffix,
-    sift_r3_pend_del_trim_settled, sift_r3_pend_del_unpair,
+    sift_pdel_idx_free, sift_pdel_idx_release, sift_r3_pdel_idx_build, sift_r3_pdel_idx_chain,
+    sift_r3_pend_del_read_chain, sift_r3_pend_del_settleable, sift_r3_pend_del_stamp,
+    sift_r3_pend_del_tail_suffix, sift_r3_pend_del_trim_settled, sift_r3_pend_del_unpair,
 };
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
@@ -68,9 +67,8 @@ pub(crate) unsafe fn sift_r3_pend_page_lsn(page: *const u8) -> u64 {
     sift_f2_l0::l0_wire::slab_page_lsn(unsafe { &*page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>() })
 }
 pub use crate::f2::storage::l0::del::pg::{
-    sift_r3_pend_can_place_try, sift_r3_pend_clear_prev_try, sift_r3_pend_count_read,
-    sift_r3_pend_global_vis_removable_xid, sift_r3_pend_meta_new_try,
-    sift_r3_pend_meta_release_try, sift_r3_pend_release_until_quiet, sift_r3_pend_wal_conflict_try,
+    sift_r3_pend_clear_prev_try, sift_r3_pend_count_read, sift_r3_pend_global_vis_removable_xid,
+    sift_r3_pend_release_until_quiet, sift_r3_pend_wal_conflict_try,
 };
 #[inline]
 pub(crate) fn tid_block_bit(tid: u64) -> u64 {

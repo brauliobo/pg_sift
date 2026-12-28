@@ -2,7 +2,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub use sift_pg_agg_exec::shared::plan::expr_acc_wide::SiftAggAcc;
 const _: () = assert!(core::mem::size_of::<SiftAggAcc>() == 32);
-pub unsafe extern "C" fn sift_rs_acc_wide_overflow_err(err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_acc_wide_overflow_err(err: *mut SiftErrBuf) -> SiftStatus {
     if let Some(eb) = unsafe { err.as_mut() } {
         eb.set(
             SiftStatus::ErrRange,

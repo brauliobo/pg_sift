@@ -20,7 +20,7 @@ pub(crate) mod prelude {
         UnlockReleaseBuffer, check_interrupts, hash_destroy, lock_page, page_init_img,
         page_set_used, read_buf_op, rel_info, rel_locator, rel_name_into, rel_nblocks,
         sift_cache_limit_bytes, sift_maint_standby_info, sift_mem_maint_kb, sift_srun_active,
-        unlock_page, visit_phase, xid_in_mvcc_snapshot,
+        unlock_page, visit_phase,
     };
     pub(crate) use crate::store::host::{
         sift_f1c_buf_copy_page, sift_f1c_buf_page_info, sift_f1c_dir_memo_cache_register,
@@ -80,7 +80,7 @@ pub(crate) mod prelude {
     pub(crate) use core::ptr;
     pub(crate) use sift_abi::ffi::CRelFileLocator;
     pub(crate) use sift_abi::pg::INVALID_BUFFER;
-    pub(crate) use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
 }
 pub(crate) use self::prelude::*;
 #[cfg(feature = "testing")]
@@ -95,9 +95,9 @@ pub(crate) use crate::store::relation_hooks::{
     sift_f1s_free_below_try, sift_f1s_free_profile_try, sift_f1s_free_stats_try,
     sift_f1s_lock_for_cut_try, sift_f1s_note_shrink_try, sift_f1s_online_fallback_possible,
     sift_f1s_orphan_sweep_try, sift_f1s_recycle_try, sift_f1s_rel_file_is_new,
-    sift_f1s_rel_is_index, sift_f1s_rel_nblocks_try, sift_f1s_run_chain_step_try,
-    sift_f1s_run_move_step_try, sift_f1s_run_shift_step_try, sift_f1s_run_shrink_step_try,
-    sift_f1s_say_skipped, sift_f1s_skip_level, sift_f1s_space_test_point, sift_f1s_standby_streams,
+    sift_f1s_rel_is_index, sift_f1s_run_chain_step_try, sift_f1s_run_move_step_try,
+    sift_f1s_run_shift_step_try, sift_f1s_run_shrink_step_try, sift_f1s_say_skipped,
+    sift_f1s_skip_level, sift_f1s_space_test_point, sift_f1s_standby_streams,
     sift_f1s_store_tail_blocks_try, sift_f1s_store_truncate_try, sift_f1s_test_space_error_try,
     sift_f1s_unlock_rel,
 };
@@ -346,15 +346,8 @@ pub(crate) unsafe fn sift_f1c_dir_snap_copy_bytes_try(
         SiftStatus::Ok
     }
 }
+pub(crate) use self::dir_reload_rs as sift_f1c_dir_reload_try;
 pub(crate) use crate::store::shims::prelude::f1c_dir_has_page_rs as sift_f1c_dir_has_page_try;
-pub(crate) fn sift_f1c_dir_reload_try(
-    index: *mut sift_abi::HostRel,
-    slot: *mut *mut c_void,
-    cxt: *mut HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    dir_reload_rs(index, slot, cxt, err)
-}
 pub(crate) use crate::store::shims::prelude::{
     f1c_meta_peek_rs as sift_f1c_meta_peek_try,
     f1c_meta_upgrade_bm25_f21_rs as sift_f1c_meta_upgrade_bm25_f21_try,
@@ -367,9 +360,7 @@ pub(crate) fn sift_f1c_test_is_bgworker() -> bool {
     a.b2
 }
 #[cfg(feature = "testing")]
-pub(crate) fn sift_f1c_test_sigkill(kind: i32, msg_kind: i32, arg0: i32, arg1: i32) {
-    crate::store::ops::f1c_test_sigkill_rs(kind, msg_kind, arg0, arg1);
-}
+pub(crate) use crate::store::ops::f1c_test_sigkill_rs as sift_f1c_test_sigkill;
 /* ---- Space / Relocate / Inspect (`sift_f1s_*`, `sift_f1i_*`) ---- */
 pub(crate) use crate::store::shims::prelude::check_interrupts as sift_f1s_check_interrupts_try;
 pub(crate) use crate::store::store::sift_rs_f1_store_new_gen as sift_f1s_new_gen_try;

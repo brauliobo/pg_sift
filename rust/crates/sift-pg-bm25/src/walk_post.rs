@@ -4,11 +4,10 @@ use sift_bm25::SIFT_BLKS_PER_SB;
 use sift_bm25::posting::postw_logic::CGroupScore;
 use sift_bm25::posting::tf::{
     post_blob_len, post_bmw128_ub_params, post_bounds_span_plan, post_count_blkbound_rows,
-    post_cursor_buf_size, post_stream_preferred, post_validate_inline,
+    post_validate_inline,
 };
 use sift_bm25::walk_verify::{
-    CPartStats, verify_group_bounds, verify_live_legacy, verify_pos_record_meta,
-    walk_finalize_parts,
+    CPartStats, verify_group_bounds, verify_live_legacy, walk_finalize_parts,
 };
 /* ---- bm25/bridge/walk.c ---- */
 #[allow(clippy::too_many_arguments)]
@@ -51,16 +50,6 @@ pub unsafe fn sift_rs_walk_verify_live_legacy(
             }
         }
     }
-}
-pub fn sift_rs_walk_verify_pos_record(
-    ckpt: bool,
-    tf: u8,
-    dl: u16,
-    cnt: u32,
-    last: u32,
-    stops: bool,
-) -> bool {
-    verify_pos_record_meta(ckpt, tf, dl, cnt, last, stops)
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_walk_verify_group_bounds(
@@ -136,18 +125,6 @@ pub unsafe fn sift_rs_post_blob_len(flags: u8, post_len: u64, pos_len: u64, out:
     };
     unsafe { sift_pg_base::guard::write_opt(out, len) };
     true
-}
-pub fn sift_rs_post_stream_preferred(
-    flags: u8,
-    df: u32,
-    blob_len: usize,
-    blob_keep_min: usize,
-    can_keep: bool,
-) -> bool {
-    post_stream_preferred(flags, df, blob_len, blob_keep_min, can_keep)
-}
-pub fn sift_rs_post_cursor_buf_size(flags: u8, df: u32) -> usize {
-    post_cursor_buf_size(flags, df)
 }
 pub fn sift_rs_post_validate_inline(flags: u8, df: u32, inline_keys: &[u64]) -> bool {
     let keys = inline_keys;

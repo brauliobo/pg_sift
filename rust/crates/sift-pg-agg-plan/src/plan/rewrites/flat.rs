@@ -199,15 +199,7 @@ pub fn make_join_expr(q: u64, jtype_code: u64, larg: u64, rarg: u64) -> Result<u
     Ok(j)
 }
 
-fn make_case_when_expr(
-    cond: u64,
-    then_e: u64,
-    else_e: u64,
-    typ: u32,
-    coll: u32,
-) -> Result<u64, SiftError> {
-    crate::plan::bridge::pg::make_case_when_node(cond, then_e, else_e, typ, coll)
-}
+use crate::plan::bridge::pg::make_case_when_node as make_case_when_expr;
 
 fn coalesce_const(e: u64, def: u64) -> Result<u64, SiftError> {
     let ce = crate::plan::host::pg::make_or_copy(13, core::ptr::null_mut())? as u64;
@@ -862,47 +854,9 @@ pub fn run_split_ties_fn(s: u64) -> Result<(bool, u64, u64), SiftError> {
     })
 }
 
-pub unsafe fn sift_agg_key_equality(
-    c: *mut c_void,
-    in_v: &mut *mut c_void,
-    out_v: &mut *mut c_void,
-) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(false, || {
-            let (ok, i, o) = run_key_eq(p2u(c))?;
-            if ok {
-                *in_v = u2p(i);
-
-                *out_v = u2p(o);
-            }
-            Ok(ok)
-        })
-    }
-}
-
 pub unsafe extern "C" fn sift_agg_one_table(s: *const c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || run_one_table_fn(p2u(s))) }
-}
-
-pub unsafe fn sift_agg_split_ties(
-    s: *const c_void,
-    eqs: &mut *mut c_void,
-    rest: &mut *mut c_void,
-) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(false, || {
-            let (ok, e, r) = run_split_ties_fn(p2u(s))?;
-
-            *eqs = u2p(e);
-
-            *rest = u2p(r);
-
-            Ok(ok)
-        })
-    }
 }
 
 pub unsafe extern "C" fn sift_agg_flat_decorrelate(q: *mut c_void) -> bool {

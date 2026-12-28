@@ -162,7 +162,7 @@ pub unsafe fn sift_rs_seg_read_plan_admit(
     seg_input_bytes: usize,
     seg_term_bytes: usize,
     seg_sb_bytes: usize,
-    budget_for: unsafe extern "C" fn(i32) -> usize,
+    budget_for: unsafe fn(i32) -> usize,
     out_workers: &mut i32,
     out_stream: &mut bool,
 ) -> i32 {

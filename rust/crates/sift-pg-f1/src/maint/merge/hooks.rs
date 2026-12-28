@@ -14,8 +14,7 @@ use crate::leaf::segment_callbacks::{
 use crate::maint::MAINT_PART_KB;
 use crate::maint::maintenance_hooks::{DirMutArg, RefillArg};
 use crate::maint::merge::driver::{
-    sift_rs_maint_mostly_dead_idx, sift_rs_maint_wbuf_read_due_idx,
-    sift_rs_maint_wbuf_share_due_idx,
+    sift_rs_maint_mostly_dead_idx, sift_rs_maint_wbuf_share_due_idx,
 };
 use crate::maint::merge::exec::MergeRelInfoC;
 use crate::maint::merge::orch::sift_rs_maint_view_open_segs;
@@ -96,14 +95,14 @@ pub(crate) unsafe fn seg_spans_rs(
     unsafe { sift_rs_maint_keycut_spans(seg, cur, out) };
     SiftStatus::Ok
 }
-unsafe extern "C" fn vo_spans_cb(
+unsafe fn vo_spans_cb(
     seg: *mut SiftColSegmentC,
     out: *mut SbSpansC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { seg_spans_rs(seg, out, &mut *eb) }
 }
-unsafe extern "C" fn vo_conn_cb(
+unsafe fn vo_conn_cb(
     c: *mut c_void,
     seg: *mut SiftColSegmentC,
     out: *mut bool,
@@ -111,7 +110,7 @@ unsafe extern "C" fn vo_conn_cb(
 ) -> SiftStatus {
     unsafe { conn_stale_rs(c.cast(), &*seg, out, &mut *eb) }
 }
-unsafe extern "C" fn vo_scope_cb(
+unsafe fn vo_scope_cb(
     s: *mut c_void,
     seg: *mut SiftColSegmentC,
     out: *mut bool,
@@ -228,12 +227,6 @@ pub(crate) unsafe fn mrg_mostly_dead_rs(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(eb, || sift_rs_maint_mostly_dead_idx(index, e, out)) }
 }
-pub(crate) unsafe fn maint_wbuf_read_due_rs(
-    index: *mut HostRel,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_maint_wbuf_read_due_idx(index, out) }
-}
 pub(crate) unsafe fn maint_buffer_request_rs(
     index: *mut HostRel,
     eb: &mut SiftErrBuf,
@@ -272,7 +265,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_same_leaves_cb(
             && c != 0
     }
 }
-pub(crate) unsafe extern "C" fn sift_cpg_mrg_wbuf_decoded_cb(
+pub(crate) unsafe fn sift_cpg_mrg_wbuf_decoded_cb(
     idx: *mut HostRel,
     meta: *const c_void,
     seg_gen: u64,
@@ -292,24 +285,18 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_wbuf_decoded_cb(
         0
     }
 }
-pub(crate) unsafe extern "C" fn sift_cpg_mrg_spans_cb(
-    seg: *mut SiftColSegmentC,
-    out: *mut SbSpansC,
-) {
+pub(crate) unsafe fn sift_cpg_mrg_spans_cb(seg: *mut SiftColSegmentC, out: *mut SbSpansC) {
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { seg_spans_rs(seg, out, &mut eb) };
 }
-pub(crate) unsafe extern "C" fn sift_cpg_mrg_same_tier_cb(
+pub(crate) unsafe fn sift_cpg_mrg_same_tier_cb(
     pol: *const c_void,
     e: *const SiftSegEntry,
     k: c_int,
 ) -> bool {
     unsafe { pg::merge_same_tier(pol.cast_mut(), e.cast_mut().cast(), i64::from(k)) != 0 }
 }
-pub(crate) unsafe extern "C" fn sift_cpg_mrg_mostly_dead_cb(
-    idx: *mut c_void,
-    e: *const SiftSegEntry,
-) -> bool {
+pub(crate) unsafe fn sift_cpg_mrg_mostly_dead_cb(idx: *mut c_void, e: *const SiftSegEntry) -> bool {
     let mut o = false;
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { mrg_mostly_dead_rs(idx.cast(), e, &mut o, &mut eb) };

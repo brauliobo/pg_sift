@@ -401,7 +401,7 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
     ops: &SiftPostStreamOps,
     target: u32,
     ls_seek_try: Option<
-        unsafe extern "C" fn(
+        unsafe fn(
             *mut SiftCur,
             u32,
             *mut *const sift_pg_core::bm25::simd::SiftGrp,

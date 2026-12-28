@@ -855,7 +855,7 @@ pub unsafe fn sift_agg_par_win_stats(w: *const CSiftAggParWinRun) -> *const CSif
 pub fn sift_agg_par_win_threads(w: &CSiftAggParWinRun) -> c_int {
     w.nthreads
 }
-pub unsafe extern "C" fn sift_agg_par_win_close(w: *mut CSiftAggParWinRun) {
+pub unsafe fn sift_agg_par_win_close(w: *mut CSiftAggParWinRun) {
     unsafe {
         pwt_pg_entry(|| {
             for i in 0..((*w).nslots as usize) {

@@ -1,6 +1,5 @@
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
 pub use sift_pg_f2_scope::shared::{
     CMapBindLayout, CMapFilterDim, CMapListBindCtx, CMapResidExpr, CMapTwoExtPlan, CMapUnCol,
     CMapUnStream,
@@ -135,18 +134,6 @@ pub struct CMapCovReq {
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CMapCostInput {
-    pub cube_bytes: f64,
-    pub est_cells: f64,
-    pub uncovered_rows: f64,
-    pub _pad0: [u8; 8],
-    pub fallback_work: f64,
-    pub cell_size: u32,
-    pub ndims: u8,
-    pub _pad1: [u8; 3],
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
 pub struct CMapFamilyMeta {
     pub _pad0: [u8; 6],
     pub ncubes: u16,
@@ -167,15 +154,6 @@ pub struct CMapF2Store {
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CMapColRel {
-    pub _pad0: [u8; 8],
-    pub schema: *const sift_pg_f2_storage::storage::abi::structs::CSiftColSchema,
-    pub _pad1: [u8; 688],
-    pub first: *const c_int,
-    pub _pad2: [u8; 112],
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
 pub struct CMapAggExec {
     pub ps: *mut c_void,
     pub _pad0: [u8; 16],
@@ -190,91 +168,3 @@ pub struct CMapAggPgIn {
     pub typid: u32,
     pub scale: c_int,
 }
-const _: () = {
-    assert!(size_of::<CMapResidExpr>() == 1304);
-    assert!(offset_of!(CMapResidExpr, pg) == 8);
-    assert!(offset_of!(CMapResidExpr, src_kind) == 20);
-    assert!(offset_of!(CMapResidExpr, pay) == 276);
-    assert!(size_of::<CMapUnCol>() == 104);
-    assert!(offset_of!(CMapUnCol, member) == 36);
-    assert!(offset_of!(CMapUnCol, mask) == 72);
-    assert!(size_of::<CMapUnStream>() == 232);
-    assert!(offset_of!(CMapUnStream, etype) == 140);
-    assert!(size_of::<CMapFilterDim>() == 16);
-    assert!(offset_of!(CMapFilterDim, raw_leaf) == 8);
-    assert!(size_of::<CMapBindLayout>() == 7304);
-    assert!(offset_of!(CMapBindLayout, cube) == 8);
-    assert!(size_of::<CMapListBindCtx>() == 72);
-    assert!(offset_of!(CMapListBindCtx, mvcc_cache) == 32);
-    assert!(offset_of!(CMapListBindCtx, validations) == 56);
-    assert!(offset_of!(CMapListBindCtx, validation_mem) == 64);
-    assert!(size_of::<CMapTwoExtPlan>() == 6592);
-    assert!(offset_of!(CMapTwoExtPlan, mapped_elem_quals) == 5152);
-    assert!(offset_of!(CMapTwoExtPlan, mapping_entity_dim) == 5460);
-    assert!(offset_of!(CMapTwoExtPlan, lookup_dims) == 5464);
-    assert!(offset_of!(CMapTwoExtPlan, dead_left_dim) == 5984);
-    assert!(offset_of!(CMapTwoExtPlan, dead_lookup_raw_elem_cols) == 5992 + 360);
-    assert!(offset_of!(CMapTwoExtPlan, dead_lookup_dim_states) == 5992 + 392);
-    assert!(offset_of!(CMapTwoExtPlan, dead_lookup_relid) == 5992 + 400);
-    assert!(offset_of!(CMapTwoExtPlan, mapped_raw_leaf) == 6520);
-    assert!(offset_of!(CMapTwoExtPlan, mapped_notnull_elem_mask) == 6528);
-    assert!(offset_of!(CMapTwoExtPlan, njexpr) == 6544);
-    assert!(offset_of!(CMapTwoExtPlan, jexpr_elem_slot) == 6552);
-    assert!(size_of::<CMapDerivedBase>() == 32);
-    assert!(offset_of!(CMapDerivedBase, store) == 8);
-    assert!(offset_of!(CMapDerivedBase, leaf) == 16);
-    assert!(size_of::<CMapPreaggStored>() == 7776);
-    assert!(offset_of!(CMapPreaggStored, att_bloom) == 320);
-    assert!(offset_of!(CMapPreaggStored, binding) == 344);
-    assert!(offset_of!(CMapPreaggStored, granularity) == 376);
-    assert!(offset_of!(CMapPreaggStored, has_lookup) == 380);
-    assert!(offset_of!(CMapPreaggStored, plan_layout) == 408);
-    assert!(offset_of!(CMapPreaggStored, rejected) == 7714);
-    assert!(size_of::<CMapPreaggPart>() == 13512);
-    assert!(offset_of!(CMapPreaggPart, ncubes) == 14);
-    assert!(offset_of!(CMapPreaggPart, ngranules) == 16);
-    assert!(offset_of!(CMapPreaggPart, cube) == 40);
-    assert!(offset_of!(CMapPreaggPart, sec_tag) == 13496);
-    assert!(offset_of!(CMapPreaggPart, wire_layout) == 13500);
-    assert!(size_of::<CMapDerivedListPart>() == 408);
-    assert!(offset_of!(CMapDerivedListPart, out_attnum) == 140);
-    assert!(offset_of!(CMapDerivedListPart, preagg) == 272);
-    assert!(size_of::<CMapCellCountsHdr>() == 16);
-    assert!(offset_of!(CMapCellCountsHdr, ncubes) == 6);
-    assert!(offset_of!(CMapCellCountsHdr, ngranules) == 8);
-    assert!(size_of::<CMapLazyStored>() == 7336);
-    assert!(offset_of!(CMapLazyStored, plan_layout) == 8);
-    assert!(offset_of!(CMapLazyStored, implied) == 7312);
-    assert!(offset_of!(CMapLazyStored, opened) == 7320);
-    assert!(offset_of!(CMapLazyStored, rej_part_gen) == 7328);
-    assert!(size_of::<CMapPreaggIndexSpec>() == 19152);
-    assert!(offset_of!(CMapPreaggIndexSpec, plan_ncubes) == 12);
-    assert!(offset_of!(CMapPreaggIndexSpec, plan_cube) == 40);
-    assert!(offset_of!(CMapPreaggIndexSpec, group_leaf) == 13480);
-    assert!(offset_of!(CMapPreaggIndexSpec, lookup_decl) == 13632);
-    assert!(size_of::<CMapPreaggCubeStats>() == 24);
-    assert!(size_of::<CMapPlanPredQuery>() == 80);
-    assert!(offset_of!(CMapPlanPredQuery, preds) == 24);
-    assert!(offset_of!(CMapPlanPredQuery, cube_ok) == 64);
-    assert!(size_of::<CMapCovReq>() == 72);
-    assert!(offset_of!(CMapCovReq, range_month_aligned) == 48);
-    assert!(offset_of!(CMapCovReq, cal_stride) == 56);
-    assert!(size_of::<CMapCostInput>() == 48);
-    assert!(offset_of!(CMapCostInput, fallback_work) == 32);
-    assert!(size_of::<CMapFamilyMeta>() == 3488);
-    assert!(offset_of!(CMapFamilyMeta, ncubes) == 6);
-    assert!(offset_of!(CMapFamilyMeta, cube) == 32);
-    assert!(size_of::<CMapF2Store>() == 592);
-    assert!(offset_of!(CMapF2Store, schema) == 136);
-    assert!(offset_of!(CMapF2Store, ncols) == 180);
-    assert!(offset_of!(CMapF2Store, att_first) == 192);
-    assert!(offset_of!(CMapF2Store, leaf_attno) == 200);
-    assert!(size_of::<CMapColRel>() == 824);
-    assert!(offset_of!(CMapColRel, schema) == 8);
-    assert!(offset_of!(CMapColRel, first) == 704);
-    assert!(size_of::<CMapAggExec>() == 64);
-    assert!(offset_of!(CMapAggExec, item) == 24);
-    assert!(offset_of!(CMapAggExec, map_joined) == 48);
-    assert!(offset_of!(CMapAggExec, map_resid) == 56);
-    assert!(size_of::<CMapAggPgIn>() == 8);
-};

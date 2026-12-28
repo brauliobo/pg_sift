@@ -63,7 +63,7 @@ pub(crate) struct CCkptDiffWire {
     pub cx: *mut sift_abi::HostMemCtx,
 }
 const _: () = assert!(size_of::<CCkptDiffWire>() == 72);
-use crate::host::{sift_conn_keys_free, sift_conn_why_name, sift_mem_budget_bytes};
+use crate::host::{sift_conn_keys_free, sift_mem_budget_bytes};
 use crate::scope::store::rt::{
     sift_pg_horizon_vac_begin as sift_pg_w4_horizon_begin,
     sift_pg_horizon_vac_end as sift_pg_w4_horizon_end,
@@ -71,10 +71,6 @@ use crate::scope::store::rt::{
     sift_pg_w6b_mcxt_set_parent as sift_pg_w5b_mcxt_reparent,
     sift_pg_w6b_top_xact_mcxt as sift_pg_w5b_top_xact_cx,
 };
-#[inline]
-pub(super) fn sift_pg_w5b_conn_why_name(why: i32) -> *const c_char {
-    sift_conn_why_name(why)
-}
 #[inline]
 pub(super) unsafe fn sift_pg_w5b_conn_keys_free(k: *mut CConnKeysFull) {
     unsafe { sift_conn_keys_free(k.cast()) };
@@ -541,7 +537,7 @@ pub unsafe fn sift_f2s_pair_edits(
             sift_pg_w4_xs_fallback(if why == SIFT_CONN_OVERFLOW {
                 c"pair edit limit exceeded".as_ptr()
             } else {
-                sift_pg_w5b_conn_why_name(why)
+                crate::host::sift_conn_why_name(why)
             });
             if why == SIFT_CONN_OVERFLOW {
                 pg_rs_call(rel, |eb| sift_pg_w5b_refresh_for_edits(rel, false, eb));

@@ -36,7 +36,6 @@ use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader};
 use crate::preagg::derived::demand::sift_derived_same_base;
 use crate::preagg::derived::refresh::{
     sift_derived_needs_by_state, sift_derived_reclaim_floor, sift_derived_reclaim_owed,
-    sift_derived_reclaim_retry_unfiltered, sift_derived_should_note_ok,
     sift_derived_step_post_refresh,
 };
 use core::ffi::c_int;
@@ -281,7 +280,7 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
                     } else if step == SIFT_MSTEP_DONE
                         && skip != 0
                         && pre.quarantined_bloat
-                        && sift_derived_reclaim_retry_unfiltered(
+                        && sift_f2_derived::orchestrate::should_retry_reclaim_unfiltered(
                             true,
                             skip,
                             true,
@@ -309,7 +308,7 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
             } else {
                 0
             };
-            if sift_derived_should_note_ok(
+            if sift_f2_derived::orchestrate::should_note_step_ok(
                 changed,
                 step == SIFT_MSTEP_BUSY,
                 step == SIFT_MSTEP_DEFERRED,

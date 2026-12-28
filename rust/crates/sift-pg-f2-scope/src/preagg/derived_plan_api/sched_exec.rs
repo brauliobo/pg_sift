@@ -82,8 +82,7 @@ use crate::f2::preagg::derived::ops::{
     sift_rs_derived_plan_split_claims,
 };
 use crate::f2::preagg::derived::sched_tail::{
-    SiftScheduleVisitStateC, sift_derived_record_order_cmp, sift_derived_schedule_skip_level0,
-    sift_derived_schedule_visit_part,
+    SiftScheduleVisitStateC, sift_derived_schedule_visit_part,
 };
 use crate::f2::preagg::derived_ledger_api::retain::{derived_epoch_add, derived_epoch_cmp_qsort};
 use crate::f2::preagg::derived_ledger_api::{
@@ -454,7 +453,7 @@ unsafe extern "C" fn record_order_cb(
         let (mut x, mut y) = (0u32, 0u32);
         ptr::copy_nonoverlapping(a.add(344), (&raw mut x).cast::<u8>(), 4);
         ptr::copy_nonoverlapping(b.add(344), (&raw mut y).cast::<u8>(), 4);
-        sift_derived_record_order_cmp(ak, x, bk, y)
+        sift_f2_derived::schedule_exec::record_order_cmp(ak, x, bk, y)
     }
 }
 fn least_loaded(s: &CSchedule) -> c_int {
@@ -521,7 +520,11 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
             }
             for i in 0..(page.n as usize) {
                 let d = &page.parts[i];
-                if sift_derived_schedule_skip_level0(d.level, d.nrows, u32::from(d.flags)) {
+                if sift_f2_derived::schedule_exec::schedule_skip_level0(
+                    d.level,
+                    d.nrows,
+                    u32::from(d.flags),
+                ) {
                     continue;
                 }
                 if (*s).vst.consumed >= (*s).vst.limit {

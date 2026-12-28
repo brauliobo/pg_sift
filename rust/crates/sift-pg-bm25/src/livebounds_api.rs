@@ -217,12 +217,7 @@ unsafe fn sb_dirty_blocks_status(
         SiftStatus::Ok
     }
 }
-unsafe extern "C" fn lb_docref_sb(
-    c: *mut c_void,
-    i: i64,
-    out: *mut u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn lb_docref_sb(c: *mut c_void, i: i64, out: *mut u32, eb: *mut SiftErrBuf) -> SiftStatus {
     let b = c.cast::<BoundScan>();
     let mut r = CSiftDocSBRef::default();
     unsafe {
@@ -233,7 +228,7 @@ unsafe extern "C" fn lb_docref_sb(
         st
     }
 }
-unsafe extern "C" fn lb_read_dirty(
+unsafe fn lb_read_dirty(
     c: *mut c_void,
     base: u64,
     dst: *mut u8,
@@ -251,30 +246,20 @@ unsafe extern "C" fn lb_read_dirty(
         )
     }
 }
-unsafe extern "C" fn lb_sb_dirty(
-    c: *mut c_void,
-    i: i64,
-    out: *mut u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn lb_sb_dirty(c: *mut c_void, i: i64, out: *mut u32, eb: *mut SiftErrBuf) -> SiftStatus {
     let b = c.cast::<BoundScan>();
     unsafe { sb_dirty_blocks_status((*b).seg, (*b).dm, i, &mut *(out), &mut *eb) }
 }
-unsafe extern "C" fn lb_release_sr(c: *mut c_void) {
+unsafe fn lb_release_sr(c: *mut c_void) {
     let b = c.cast::<BoundScan>();
     unsafe { seg_sr_release(&raw mut (*(*b).seg).sr) };
 }
-unsafe extern "C" fn lb_peek_gid(
-    c: *mut c_void,
-    sb: u32,
-    out: *mut u32,
-    _eb: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn lb_peek_gid(c: *mut c_void, sb: u32, out: *mut u32, _eb: *mut SiftErrBuf) -> SiftStatus {
     let b = c.cast::<BoundScan>();
     unsafe { *out = sift_cur_peek_gid((*b).cur, sb) };
     SiftStatus::Ok
 }
-unsafe extern "C" fn lb_lookup_disk(
+unsafe fn lb_lookup_disk(
     c: *mut c_void,
     gid: u32,
     wpos: *mut u32,
@@ -317,7 +302,7 @@ unsafe extern "C" fn lb_lookup_disk(
     }
     SiftStatus::Ok
 }
-unsafe extern "C" fn lb_seek_docs(
+unsafe fn lb_seek_docs(
     c: *mut c_void,
     gid: u32,
     g_out: *mut *const SiftGrp,
@@ -361,21 +346,12 @@ unsafe extern "C" fn lb_page_mask_live(
         st
     }
 }
-unsafe extern "C" fn lb_all_tf1(
-    c: *mut c_void,
-    out: *mut bool,
-    _eb: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn lb_all_tf1(c: *mut c_void, out: *mut bool, _eb: *mut SiftErrBuf) -> SiftStatus {
     let b = c.cast::<BoundScan>();
     unsafe { *out = sift_post_group_all_tf1((*b).pc) };
     SiftStatus::Ok
 }
-unsafe extern "C" fn lb_read_tf(
-    c: *mut c_void,
-    base: u32,
-    cnt: u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn lb_read_tf(c: *mut c_void, base: u32, cnt: u32, eb: *mut SiftErrBuf) -> SiftStatus {
     let b = c.cast::<BoundScan>();
     unsafe {
         let need = cnt + (SIFT_KERN_PAD as u32);
@@ -399,7 +375,7 @@ unsafe extern "C" fn lb_read_tf(
     }
     SiftStatus::Ok
 }
-unsafe extern "C" fn lb_load_dl(
+unsafe fn lb_load_dl(
     c: *mut c_void,
     blk: c_int,
     live_pages: u32,
@@ -430,7 +406,7 @@ unsafe extern "C" fn lb_load_dl(
         }
     }
 }
-unsafe extern "C" fn lb_row_max_bound(
+unsafe fn lb_row_max_bound(
     c: *mut c_void,
     pg: c_int,
     tm: *const u64,

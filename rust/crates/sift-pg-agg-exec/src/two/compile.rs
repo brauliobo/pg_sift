@@ -10,10 +10,7 @@ use crate::two::abi::{
     pg_pull_vars, two_call,
 };
 use crate::two::disjoint::two_row_id;
-use crate::two::plan_exports::{
-    sift_rs_two_agg_kind_shape_ok, sift_rs_two_build_set_mask, sift_rs_two_check_arm_shape,
-    sift_rs_two_classify_agg_arg, sift_rs_two_is_numeric_gen_agg,
-};
+use crate::two::plan_exports::{sift_rs_two_build_set_mask, sift_rs_two_is_numeric_gen_agg};
 use crate::two::spine::two_side;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -77,7 +74,7 @@ unsafe fn add_arm(
         }
         let [shape_flags, ..] = io.u;
         let f = shape_flags;
-        let shape = sift_rs_two_check_arm_shape(
+        let shape = sift_agg_two::plan_cost::check_arm_query_shape(
             (f & 1) != 0,
             (f & 2) != 0,
             (f & 4) != 0,
@@ -467,7 +464,7 @@ unsafe fn compile_agg(
     if is_known {
         let [_, aggregate_kind, ..] = io.u;
         g.kind = aggregate_kind as u32;
-        if !sift_rs_two_agg_kind_shape_ok(g.kind, nargs, is_row) {
+        if !sift_agg_two::plan_cost::two_agg_kind_shape_ok(g.kind, nargs, is_row) {
             return Ok(false);
         }
     } else {
@@ -518,7 +515,7 @@ unsafe fn compile_agg(
             )
             .map_err(|e| crate::guard::write_error(eb, &e))
         }?;
-        let act = sift_rs_two_classify_agg_arg(
+        let act = sift_agg_two::plan_cost::classify_two_agg_arg(
             is_gen,
             g.kind,
             g.arg.typid,

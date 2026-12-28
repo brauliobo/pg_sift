@@ -32,12 +32,12 @@ const PREAGG_MAX_MEAS: u8 = 16;
 const PREAGG_MAX_DIST: u8 = 8;
 const PREAGG_MAX_SKETCHES: u8 = 16;
 
-const DERIVED_LEAF_BASE: u16 = 0xFF00;
+pub(crate) const DERIVED_LEAF_BASE: u16 = 0xFF00;
 
 const PDIM_INT64: u8 = 1;
 const PDIM_DICT32: u8 = 2;
 const PDIM_NULLFLAG: u8 = 3;
-const PDIM_MONTH: u8 = 4;
+pub(crate) const PDIM_MONTH: u8 = 4;
 
 const PMEAS_INT64: u8 = 1;
 const PMEAS_F8: u8 = 4;
@@ -50,7 +50,7 @@ const PCUBE_ELEM_ENUM_NN: u8 = 1 << 5;
 const PCUBE_KIND: u8 = PCUBE_ELEMENTS | PCUBE_LIST;
 
 const PAG_NBINS: u32 = 5;
-const PAG_ENUM_SLOTS: usize = 4;
+pub(crate) const PAG_ENUM_SLOTS: usize = 4;
 const PAG_DIST_LIST_MAX: u32 = 64;
 
 const SIZE_PREAGG_HDR: usize = 32;
@@ -66,16 +66,16 @@ const SIZE_SKETCH_SPEC: usize = 8;
 const SIZE_SKETCH_REF: usize = 8;
 
 const PDIST_EMPTY: u8 = 0;
-const PDIST_DICT_BM: u8 = 1;
-const PDIST_U32_LIST: u8 = 2;
-const PDIST_I64_LIST: u8 = 3;
+pub(crate) const PDIST_DICT_BM: u8 = 1;
+pub(crate) const PDIST_U32_LIST: u8 = 2;
+pub(crate) const PDIST_I64_LIST: u8 = 3;
 const PDIST_OVERFLOW: u8 = 4;
-const PDIST_I64_DELTA: u8 = 5;
-const PDIST_I64_FIXED: u8 = 6;
-const PDIST_INLINE_I64: u8 = 7;
-const PDIST_INLINE_U32: u8 = 8;
-const PDIST_I64_DELTA_C: u8 = 9;
-const PDIST_I64_COUNTED: u8 = 10;
+pub(crate) const PDIST_I64_DELTA: u8 = 5;
+pub(crate) const PDIST_I64_FIXED: u8 = 6;
+pub(crate) const PDIST_INLINE_I64: u8 = 7;
+pub(crate) const PDIST_INLINE_U32: u8 = 8;
+pub(crate) const PDIST_I64_DELTA_C: u8 = 9;
+pub(crate) const PDIST_I64_COUNTED: u8 = 10;
 
 const PSK_KLL: u16 = 4;
 

@@ -2,7 +2,7 @@ use crate::abi::ws::{
     SiftF1ScanC, SiftParPlanC, SiftSrcUnitC, SiftSrcZoneC, SiftUnitZoneC, col_rel_first_att,
     f1_idx_reader_ptr, f1_tbl_reader_ptr, par_end_try, par_morsel_begin_try, par_morsel_try,
     par_unmatched_try, rd_begin_try, rd_close_try, rd_has_zone, rd_next_try, rd_nsb_try,
-    rd_open_try, rd_view_export_try, rd_view_size, rd_zone_try,
+    rd_open_try, rd_view_size, rd_zone_try,
 };
 use crate::common::host_out;
 use crate::common::{invariant_err, pg_alloc_aligned as pg_alloc};
@@ -127,7 +127,7 @@ pub(crate) unsafe fn f1_par_plan_impl(
             true,
         )? as *mut u64;
         if bytes > 0 {
-            rd_view_export_try(rd, src, out.staged_dead.cast())?;
+            crate::leaf::pg::reader_view_export(rd.cast_mut(), src, out.staged_dead.cast())?;
         }
         rd_close_try(rd, src)
     }

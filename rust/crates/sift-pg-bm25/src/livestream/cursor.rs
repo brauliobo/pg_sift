@@ -386,7 +386,7 @@ pub unsafe fn sift_rs_r3_seg_cursor_posting(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_live_stats(
+pub unsafe fn sift_rs_r3_seg_live_stats(
     seg: *mut CSiftSegment,
     ndocs: *mut u64,
     sum_dl: *mut u64,

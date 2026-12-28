@@ -233,9 +233,7 @@ impl SiftEmitStreamState {
         }
     }
 }
-fn zero_write() -> SiftScopeWriteC {
-    crate::f2::cube::empty_write()
-}
+use crate::f2::cube::empty_write as zero_write;
 unsafe fn init_pool(
     p: *mut SiftScopePoolC,
     wr: Option<&mut SiftScopeWriteC>,

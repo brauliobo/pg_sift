@@ -52,8 +52,8 @@ impl Default for CAutoCandInfo {
 pub type SampleVisitFn = unsafe extern "C" fn(*mut c_void, c_int, *mut c_void) -> bool;
 use super::prims::{
     sift_f2s3_order_auto_prelude_try, sift_f2s3_order_cands_try, sift_f2s3_order_collect_try,
-    sift_f2s3_order_sample_vals_try, sift_f2s3_order_scan_ctx_try, sift_f2s3_order_set_picked_try,
-    sift_f2s3_order_visit_range_try, sift_f2s3_order_visit_stored_try,
+    sift_f2s3_order_sample_vals_try, sift_f2s3_order_scan_ctx_try, sift_f2s3_order_visit_range_try,
+    sift_f2s3_order_visit_stored_try,
 };
 pub unsafe extern "C" fn sift_col_sample_visit(
     heap: *mut HostRel,
@@ -234,8 +234,13 @@ pub unsafe extern "C" fn sift_f2_resolve_auto(
                             0
                         };
                         let t_hatt = if tm >= 0 { cands[tm as usize].hatt } else { 0 };
-                        let st =
-                            sift_f2s3_order_set_picked_try(heap, index, e_hatt, t_hatt, &mut ceb);
+                        let st = crate::f2::storage::root::leaf::f2r_set_key_order(
+                            heap,
+                            index.cast(),
+                            e_hatt,
+                            t_hatt,
+                            &mut ceb,
+                        );
                         sift_pg_base::pg::error::check_status(st, &ceb)?;
                     }
                 }

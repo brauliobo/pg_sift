@@ -2,8 +2,7 @@
 //! serving `dim_compose`, `lookup`, `map_each`, `plan_ext`, and `match`
 //! (`src/agg/scope/{dim_compose,lookup,map_each,plan_ext,match}.c`).
 
-/// PostgreSQL `JoinType` constants (`nodes/nodes.h`).
-pub const JT_INNER: i32 = 0;
+pub use crate::union_probe::JT_INNER;
 pub const JT_LEFT: i32 = 1;
 pub const JT_SEMI: i32 = 4;
 

@@ -4,7 +4,7 @@ use crate::two::core::abi::{
     CSiftTwoExtPlan, CTwoPsStep, CTwoUnRun, TWO_SAGG_SRC_DIM, TWO_SAGG_SRC_ELEM, TWO_STAR_MAX_KEYS,
     dlh_fk_leaf, dlh_raw_key_leaf, offer_leaf,
 };
-use crate::two::core::pg::{sift_f2pg_two_list_nth_ptr, sift_f2pg_two_ps_inspect};
+use crate::two::core::pg::sift_f2pg_two_ps_inspect;
 use core::ffi::c_void;
 use sift_abi::SiftErrBuf;
 use sift_f2_agg::two_preagg::derived_keys::{
@@ -134,7 +134,10 @@ unsafe fn entity_key_matches(
         let Some(dr) = dim else {
             return false;
         };
-        let ps = sift_f2pg_two_list_nth_ptr(ext.dead_lookup.dim_states.cast(), key.dim);
+        let ps = sift_pg_f2_storage::storage::leaf::pg_list_nth(
+            ext.dead_lookup.dim_states.cast(),
+            key.dim,
+        );
         if plan == 1 {
             let mut pk_val = 0i64;
             if !entity_scan_pk_eq(

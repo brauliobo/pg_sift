@@ -5,11 +5,14 @@
 //! - Pair rollup cube matching and open-addressing hash-free `RollupCellIndex` (`verify_null_sub_with_bins`)
 //! - Distinct ref capacity (`dist_ref_capacity`) and per-arm `WholeGenSet` (`whole_gens`/`whole_ht`).
 
+use crate::f2_root::check_aux_preagg::{
+    PDIM_MONTH, PDIST_DICT_BM, PDIST_I64_COUNTED, PDIST_I64_DELTA, PDIST_I64_DELTA_C,
+    PDIST_I64_FIXED, PDIST_I64_LIST, PDIST_INLINE_I64, PDIST_INLINE_U32, PDIST_U32_LIST,
+};
 use std::collections::HashSet;
 
 use super::super::preagg::plan_live::find_unused_dim;
 
-const PDIM_MONTH: u8 = 4;
 const PDIM_TS_DAY: u8 = 5;
 const PDIM_TS_MONTH: u8 = 6;
 const PDIM_DATE_DAY: u8 = 12;
@@ -22,15 +25,6 @@ const TWO_STREAM_BASE_PAGE_COST: f64 = 0.4;
 const TWO_STREAM_ROW_COST: f64 = 0.011;
 
 const PDIST_MODE_MASK: u8 = 0x0F;
-const PDIST_DICT_BM: u8 = 1;
-const PDIST_U32_LIST: u8 = 2;
-const PDIST_I64_LIST: u8 = 3;
-const PDIST_I64_DELTA: u8 = 5;
-const PDIST_I64_FIXED: u8 = 6;
-const PDIST_INLINE_I64: u8 = 7;
-const PDIST_INLINE_U32: u8 = 8;
-const PDIST_I64_DELTA_C: u8 = 9;
-const PDIST_I64_COUNTED: u8 = 10;
 const PAG_DIST_PACKED_MAX: u32 = 8192;
 
 /// Convert PostgreSQL `DateADT` (days since 2000-01-01) to Gregorian `(year, month, day)`.

@@ -108,7 +108,6 @@ impl Default for CSiftStarPush {
         }
     }
 }
-pub type SiftStarSlotPred = Option<unsafe extern "C" fn(u32, u32, *mut c_void) -> bool>;
 #[inline]
 pub const fn maxalign(len: u64) -> u64 {
     (len + (MAXIMUM_ALIGNOF - 1)) & !(MAXIMUM_ALIGNOF - 1)

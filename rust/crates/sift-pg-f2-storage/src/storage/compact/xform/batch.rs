@@ -21,7 +21,6 @@ use crate::f2::storage::compact::xform::ops::{
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformDirEntry;
 use crate::guard::opt_slice;
 use core::cell::RefCell;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::digest::{
@@ -41,13 +40,7 @@ use sift_host::SiftError;
 sift_pg_base::pg_backend_local! {
     static XFORM_EV_CACHE: RefCell<XformEvCache> = const { RefCell::new(XformEvCache::new()) };
 }
-fn read_sec_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    tag: u16,
-) -> Result<(*mut c_void, u64), SiftError> {
-    read_sec_raw_try(rel, part, tag)
-}
+use self::read_sec_raw_try as read_sec_try;
 fn rel_loc_key(rel: *mut HostRel) -> [u32; 3] {
     let mut loc = CRelFileLocator::default();
     unsafe { sift_f2d_rel_locator(rel, &mut loc) };

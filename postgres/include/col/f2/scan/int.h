@@ -229,7 +229,7 @@ extern void scan_span(Relation rel, F2Scan *s, const SiftColSchema *schema, Sift
 extern void scan_slab(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, BlockNumber l0_head, const SiftPendDelIndex *px, Snapshot snap);
 extern void compile_preds(F2Scan *s, const SiftColSchema *schema);
 extern bool sift_f2_part_wanted(F2Scan *s, const SiftPartTailView *tv, const SiftPartDesc *d);
-#define walk_units ((void (*)(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap, const uint64 *staged, int nstaged, bool want_px, F2UnitFn fn, void *arg)) sift_vtbl_f2_storage_host_pg[436])
+#define walk_units ((void (*)(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap, const uint64 *staged, int nstaged, bool want_px, F2UnitFn fn, void *arg)) sift_vtbl_f2_storage_host_pg[254])
 static inline bool
 sift_f2_frontier_ready(const F2Scan *s)
 {

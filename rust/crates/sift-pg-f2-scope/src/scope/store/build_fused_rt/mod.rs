@@ -1,7 +1,7 @@
 use super::absorb_rt::sift_pg_f2_store_open;
 use super::build_rt::{sift_f2s_decide, sift_f2s_spec_init, use_l1_meas_only};
 use super::fuse_refresh::{
-    sift_rs_f2b_fuse_builder_budget, sift_rs_f2b_fuse_flush_order, sift_rs_f2b_fuse_plan_dim_pack,
+    sift_rs_f2b_fuse_flush_order, sift_rs_f2b_fuse_plan_dim_pack,
     sift_rs_f2b_fuse_plan_header_layout,
 };
 use super::ops_api::sift_f2s_mem_open;
@@ -279,7 +279,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
         fz
     }
 }
-pub(super) unsafe extern "C" fn fuse_first_key_cb(
+pub(super) unsafe fn fuse_first_key_cb(
     arg: *const c_void,
     i: u32,
     ord_out: *mut i64,
@@ -494,7 +494,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
             return false;
         }
         (*fz.h).nparticipants = nparticipants;
-        (*fz.h).mem_budget = sift_rs_f2b_fuse_builder_budget(
+        (*fz.h).mem_budget = sift_f2_scope_store::fuse_plan::fuse_builder_budget(
             (*fuse_scope_ptr(fz.h, 0)).spec.mem_budget,
             fz.size,
             nparticipants,
@@ -504,7 +504,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
         true
     }
 }
-pub unsafe extern "C" fn sift_f2_scope_fuse_size(fz: *const CF2ScopeFuse) -> usize {
+pub unsafe fn sift_f2_scope_fuse_size(fz: *const CF2ScopeFuse) -> usize {
     unsafe { (*fz).size }
 }
 pub unsafe extern "C" fn sift_f2_scope_fuse_share(

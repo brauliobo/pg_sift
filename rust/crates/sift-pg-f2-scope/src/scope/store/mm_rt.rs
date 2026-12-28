@@ -14,9 +14,8 @@ use crate::scope::store::cfg::rt::{
     sift_f2b_hook_cfg_kept, sift_f2b_hook_cfg_map_selected, sift_f2b_hook_cfg_measure_cuts,
 };
 use crate::scope::store::cfg::structs::{
-    CF2Store, CScopeCfgFull, CScopeMapMeasures, base_measures_of, sift_pg_build_mem,
-    sift_pg_def_map_key, sift_pg_mm_match_list, sift_pg_mm_sort_begin, sift_pg_slot_phys_direct,
-    sift_pg_utf8_valid,
+    CF2Store, CScopeCfgFull, CScopeMapMeasures, base_measures_of, sift_pg_def_map_key,
+    sift_pg_mm_match_list, sift_pg_mm_sort_begin, sift_pg_slot_phys_direct, sift_pg_utf8_valid,
 };
 use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
 use crate::scope::store::list::meas_rt::sift_f2s_lists_possible;
@@ -259,7 +258,8 @@ pub(crate) unsafe fn sift_f2b_hook_mm_sort(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let kb = (sift_pg_build_mem(c_ptr) / 8 / 1024) as i32;
+        let kb =
+            (crate::scope::store::build_rt::sift_f2s_build_mem(c_ptr.cast()) / 8 / 1024) as i32;
         sift_pg_mm_sort_begin(kb, out, err)
     }
 }

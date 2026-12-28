@@ -9,11 +9,11 @@ pub(crate) use crate::store::shims::{
     sift_f1s_free_profile_try, sift_f1s_free_stats_try, sift_f1s_imm_extents_try,
     sift_f1s_lane_extents_try, sift_f1s_lock_for_cut_try, sift_f1s_note_shrink_try,
     sift_f1s_online_fallback_possible, sift_f1s_orphan_sweep_try, sift_f1s_recycle_try,
-    sift_f1s_rel_file_is_new, sift_f1s_rel_is_index, sift_f1s_rel_nblocks_try,
-    sift_f1s_run_chain_step_try, sift_f1s_run_move_step_try, sift_f1s_run_shift_step_try,
-    sift_f1s_run_shrink_step_try, sift_f1s_say_skipped, sift_f1s_skip_level,
-    sift_f1s_space_test_point, sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try,
-    sift_f1s_store_truncate_try, sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
+    sift_f1s_rel_file_is_new, sift_f1s_rel_is_index, sift_f1s_run_chain_step_try,
+    sift_f1s_run_move_step_try, sift_f1s_run_shift_step_try, sift_f1s_run_shrink_step_try,
+    sift_f1s_say_skipped, sift_f1s_skip_level, sift_f1s_space_test_point, sift_f1s_standby_streams,
+    sift_f1s_store_tail_blocks_try, sift_f1s_store_truncate_try, sift_f1s_test_space_error_try,
+    sift_f1s_unlock_rel,
 };
 use crate::store::shrink_layout::{
     sift_rs_f1_shrink_layout, sift_store_shrink_fits, sift_store_shrink_layout_free,
@@ -101,7 +101,7 @@ pub(crate) fn cut_skipped(
 }
 pub(crate) fn rel_nblocks(rel: *mut HostRel) -> Result<u32, SiftError> {
     host_out(0u32, |output, err| unsafe {
-        sift_f1s_rel_nblocks_try(rel, output, err)
+        crate::store::shims::sift_f1c_rel_nblocks_try(rel, output, err)
     })
 }
 pub(crate) fn free_stats(rel: *mut HostRel) -> Result<CFreeStats, SiftError> {

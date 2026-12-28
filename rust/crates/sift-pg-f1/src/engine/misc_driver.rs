@@ -119,13 +119,11 @@ pub struct HybFoldSetupC {
     pub pub_cols: [SiftAggFoldColC; SIFT_AGG_MAX_COLS],
 }
 use crate::engine::pg::hyb_scope::{
-    sift_cpg_hyb_bridge_probe, sift_cpg_hyb_call_sink, sift_cpg_hyb_fold_batch,
-    sift_cpg_hyb_fold_setup, sift_cpg_hyb_hot_roots, sift_cpg_hyb_next,
-    sift_cpg_hyb_scaled_numeric, sift_cpg_hyb_setup, sift_cpg_hyb_teardown,
-    sift_cpg_scope_alloc_members, sift_cpg_scope_key_code, sift_cpg_scope_key_datum,
-    sift_cpg_scope_key_pairs,
+    sift_cpg_hyb_call_sink, sift_cpg_hyb_fold_batch, sift_cpg_hyb_fold_setup,
+    sift_cpg_hyb_hot_roots, sift_cpg_hyb_next, sift_cpg_hyb_scaled_numeric, sift_cpg_hyb_setup,
+    sift_cpg_hyb_teardown, sift_cpg_scope_alloc_members, sift_cpg_scope_key_code,
+    sift_cpg_scope_key_datum, sift_cpg_scope_key_pairs,
 };
-use crate::engine::pg::src_jsonb::sift_cpg_src_fill_heap_rows;
 unsafe extern "C" {
     fn sift_cpg_src_vet_call(s: *mut c_void, bits: *mut u64, eb: *mut SiftErrBuf) -> SiftStatus;
     fn sift_cpg_src_bridge_probe(
@@ -241,8 +239,8 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                     };
                     if !setup.bridge.is_null() {
                         hb.score = score.as_ptr();
-                        let nk = sift_cpg_hyb_bridge_probe(
-                            setup.bridge,
+                        let nk = sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_vec(
+                            setup.bridge.cast(),
                             tid,
                             live.as_ptr(),
                             n,
@@ -579,13 +577,6 @@ pub unsafe fn sift_rs_f1_scope_key_members(
     }
 }
 /* ---- SiftF1Src fill_heap, vet, bridge_narrow ---- */
-pub(crate) unsafe fn sift_rs_f1_src_fill_heap(
-    s: *mut c_void,
-    b: *mut c_void,
-    docs: bool,
-) -> Result<(), SiftError> {
-    unsafe { sift_cpg_src_fill_heap_rows(s, b, docs) }
-}
 pub(crate) unsafe fn sift_rs_f1_src_vet(
     s: *mut c_void,
     n: c_int,

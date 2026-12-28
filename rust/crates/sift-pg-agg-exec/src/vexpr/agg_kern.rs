@@ -58,10 +58,7 @@ fn word_at(bytes: &[u8]) -> u64 {
     buf[..n].copy_from_slice(&bytes[..n]);
     u64::from_le_bytes(buf)
 }
-#[inline(always)]
-fn hash_core(w0: u64, r: &[u8], total: u32) -> u64 {
-    sift_pg_core::sys::simd::agg_kern::agg_hash_core(w0, r, total)
-}
+use sift_pg_core::sys::simd::agg_kern::agg_hash_core as hash_core;
 #[inline(always)]
 pub(crate) fn agg_hash_lenpfx(bytes: &[u8]) -> u64 {
     let len = bytes.len() as u32;

@@ -22,7 +22,7 @@ pub static sift_vtbl_col_host: sift_pg_base::FnTable<14> = sift_pg_base::FnTable
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_col_host_pg: sift_pg_base::FnTable<95> = sift_pg_base::FnTable([
+pub static sift_vtbl_col_host_pg: sift_pg_base::FnTable<94> = sift_pg_base::FnTable([
     crate::gran::chunk_api::sift_array_layout_from_lengths as *const core::ffi::c_void,
     crate::gran::tramps::sift_cfilt_compile as *const core::ffi::c_void,
     crate::gran::tramps::sift_cfstr_bits_live as *const core::ffi::c_void,
@@ -46,7 +46,7 @@ pub static sift_vtbl_col_host_pg: sift_pg_base::FnTable<95> = sift_pg_base::FnTa
     crate::shred::jsonb_values::sift_col_shred_row_rc as *const core::ffi::c_void,
     crate::names::sift_col_suggest_spec as *const core::ffi::c_void,
     crate::track::host::sift_col_track_deaf as *const core::ffi::c_void,
-    crate::am::connection_api::sift_conn_fill_none as *const core::ffi::c_void,
+    crate::gran::chunk_api::sift_vec_cursor_open_key_present as *const core::ffi::c_void,
     crate::gran::tramps::sift_dict_enc_build as *const core::ffi::c_void,
     crate::f2::kll::sift_f2_kll_columns as *const core::ffi::c_void,
     crate::f2::kll::sift_f2_kll_validate as *const core::ffi::c_void,
@@ -117,5 +117,4 @@ pub static sift_vtbl_col_host_pg: sift_pg_base::FnTable<95> = sift_pg_base::FnTa
     crate::fold_driver::sift_srcfold_scankey_quals as *const core::ffi::c_void,
     crate::fold_driver::sift_srcfold_unmatched as *const core::ffi::c_void,
     crate::gran::chunk_api::sift_vec_cursor_key_present as *const core::ffi::c_void,
-    crate::gran::chunk_api::sift_vec_cursor_open_key_present as *const core::ffi::c_void,
 ]);

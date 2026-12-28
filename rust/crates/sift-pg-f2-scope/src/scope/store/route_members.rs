@@ -99,10 +99,7 @@ use super::dj_rt::{
 };
 use super::pg_leaf::sift_f2b_hook_bytes_view;
 use crate::host::maxalign64 as mroute_pad8;
-#[inline]
-fn check_interrupts() -> Result<(), SiftError> {
-    crate::pg::check_interrupts()
-}
+use crate::pg::check_interrupts;
 #[inline(never)]
 fn wire_get_var_slow(mut cur: *const u8, end: *const u8, b0: u8) -> (*const u8, u64, bool) {
     unsafe {
@@ -504,9 +501,7 @@ fn copy_slice_to_pg<T: Copy>(src: &[T], min_elems: usize) -> Result<*mut T, Sift
     unsafe { sift_pg_base::guard::write_slice(dst, src.as_ref()) };
     Ok(dst)
 }
-fn read_sec(s: *const CSiftScopeSection, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-    super::section_read_bytes(s, off, dst)
-}
+use super::section_read_bytes as read_sec;
 fn read_u32_le(s: *const CSiftScopeSection, off: u64) -> Result<u32, SiftError> {
     let mut b = [0u8; 4];
     read_sec(s, off, &mut b)?;

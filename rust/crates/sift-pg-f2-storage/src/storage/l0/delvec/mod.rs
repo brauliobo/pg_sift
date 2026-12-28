@@ -19,10 +19,10 @@ pub use crate::storage::l0::delvec::dv::*;
 pub use crate::storage::l0::delvec::pg::{
     dv_horizon_open, sift_r3_dv_conflict_out_try, sift_r3_dv_consolidate_try,
     sift_r3_dv_count_image_walk, sift_r3_dv_fsm_alloc, sift_r3_dv_fsm_alloc_meta,
-    sift_r3_dv_fsm_alloc_stream, sift_r3_dv_guard_track_blocks, sift_r3_dv_guard_track_extents,
-    sift_r3_dv_meta_upgrade_v2, sift_r3_dv_ops_committed, sift_r3_dv_ops_fxid,
-    sift_r3_dv_phase_visit, sift_r3_dv_settle_aux_try, sift_r3_dv_test_fail_replace,
-    sift_r3_dv_write_delta_try, sift_r3_dv_write_fn_try, sift_r3_dv_write_streams_try,
+    sift_r3_dv_fsm_alloc_stream, sift_r3_dv_guard_track_extents, sift_r3_dv_meta_upgrade_v2,
+    sift_r3_dv_ops_committed, sift_r3_dv_ops_fxid, sift_r3_dv_phase_visit,
+    sift_r3_dv_settle_aux_try, sift_r3_dv_test_fail_replace, sift_r3_dv_write_delta_try,
+    sift_r3_dv_write_fn_try, sift_r3_dv_write_streams_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 pub use dv_delta_exports::*;
@@ -32,7 +32,6 @@ pub use v2_append::*;
 pub use write::*;
 pub const SIFT_DV_VERSION: u16 = 1;
 pub const SIFT_DV_VERSION_V2: u16 = 2;
-pub const SIFT_DV_ARRAY_MAX: u32 = 512;
 pub const SIFT_DV_BITMAP_BYTES: usize = 1024;
 pub const SIFT_DVG_RLE_MAX_UNIQ: usize = 32;
 pub const SIFT_DVG_KIND_MASK: u16 = 0xFF;
@@ -234,21 +233,14 @@ pub(crate) unsafe fn desc_u64_mut(d: *mut CPartDesc, off: usize) -> *mut u64 {
     unsafe { d.byte_add(off).cast::<u64>() }
 }
 pub const DESC_PART_GEN_OFF: usize = 0;
-pub const DESC_EXT_FLAGS_OFF: usize = 9;
 pub const DESC_FLAGS_OFF: usize = 10;
-pub const DESC_HEADER_BLK_OFF: usize = 12;
 pub const DESC_DV_BLK_OFF: usize = 16;
 pub const DESC_DV_NBLOCKS_OFF: usize = 20;
 pub const DESC_DV_GEN_OFF: usize = 24;
 pub const DESC_DV_MAX_XID_OFF: usize = 48;
 pub const DESC_NDEAD_OFF: usize = 64;
-pub const DESC_TIME_MIN_OFF: usize = 160;
-pub const DESC_TIME_MAX_OFF: usize = 176;
 pub const DESC_NGRANULES_OFF: usize = 224;
 pub const DESC_SEC_FLAGS_OFF: usize = 228;
-pub const DESC_DV_NROWS_OFF: usize = 232;
-pub const DESC_DV_TMIN_OFF: usize = 240;
-pub const DESC_DV_TMAX_OFF: usize = 248;
 pub use crate::abi::consts::SIFT_H_RUNNING;
 pub use crate::f2::storage::abi::consts::{
     SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SNAPSHOT_ANY,

@@ -3,10 +3,10 @@
 
 /// `AGG_DCAP_*` bitflags from `src/col/f2/agg/scan_int.h`.
 pub const AGG_DCAP_DIST: u8 = 1 << 1;
-pub const AGG_DCAP_FILTER: u8 = 1 << 2;
 pub const AGG_DCAP_COUNT: u8 = 1 << 3;
 pub const AGG_DCAP_BLOCK: u8 = 1 << 7;
 
+pub use crate::scan::fill_engine::AGG_DCAP_FILTER;
 /// `SAGG_COUNT` and `SAGG_COUNT_DISTINCT` from `src/agg/engine.h`.
 pub use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_DISTINCT};
 

@@ -594,10 +594,7 @@ pub unsafe fn sift_colk_run_rows(
 pub unsafe extern "C" fn sift_scope_paid(_index: *mut c_void, meta: *const u8, ord: c_int) -> u64 {
     unsafe { ptr::read_unaligned(meta.add(592 + ord as usize * 8).cast::<u64>()) }
 }
-pub fn sift_scope_paid_pending(_index: u32) -> bool {
-    false
-}
-pub extern "C" fn sift_scope_paid_flush(_index: *mut c_void) {}
+pub fn sift_scope_paid_flush(_index: *mut c_void) {}
 pub unsafe extern "C" fn sift_col_unit_net_rows(unit: *const SiftColUnitC) -> c_int {
     let mut res = -1;
     unsafe {

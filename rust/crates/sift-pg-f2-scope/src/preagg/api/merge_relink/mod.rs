@@ -104,7 +104,7 @@ unsafe extern "C" fn find_rec_thunk(raw: *mut c_void) {
         }
     }
 }
-pub(super) unsafe extern "C" fn run_find_rec_try(
+pub(super) unsafe fn run_find_rec_try(
     arg: *mut c_void,
     src_gen: u64,
     sg: u32,
@@ -142,7 +142,7 @@ unsafe extern "C" fn dv_align_thunk(raw: *mut c_void) {
         );
     }
 }
-pub(super) unsafe extern "C" fn run_dv_align_try(
+pub(super) unsafe fn run_dv_align_try(
     arg: *mut c_void,
     si: u32,
     ok: *mut bool,
@@ -172,7 +172,7 @@ unsafe extern "C" fn lookup_slot_thunk(raw: *mut c_void) {
         call.st_out = sift_merge_lookup_check_slot((*call.c).lplan, call.rec.cast(), call.phys_off);
     }
 }
-pub(super) unsafe extern "C" fn run_lookup_slot_try(
+pub(super) unsafe fn run_lookup_slot_try(
     arg: *mut c_void,
     rec: *const c_void,
     phys_off: u32,
@@ -222,7 +222,7 @@ unsafe extern "C" fn cd_folded_thunk(raw: *mut c_void) {
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe extern "C" fn run_cd_folded_try(
+pub(super) unsafe fn run_cd_folded_try(
     arg: *mut c_void,
     rec: *const c_void,
     si: u32,
@@ -285,7 +285,7 @@ unsafe extern "C" fn dict_remap_thunk(raw: *mut c_void) {
         }
     }
 }
-pub(super) unsafe extern "C" fn run_dict_remap_try(
+pub(super) unsafe fn run_dict_remap_try(
     arg: *mut c_void,
     si: u32,
     ok: *mut bool,

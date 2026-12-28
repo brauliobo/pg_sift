@@ -700,11 +700,3 @@ pub(crate) unsafe fn f2_sort_begin_err(s: *mut c_void, os: *const c_void, err: &
         let _ = f2_mcxt_switch(old);
     }
 }
-pub unsafe fn sift_f2_sort_begin(s: *mut c_void, os: *const c_void) {
-    unsafe {
-        pg_global::call(|eb| {
-            f2_sort_begin_err(s, os, eb);
-            crate::common::err_status(eb)
-        });
-    }
-}

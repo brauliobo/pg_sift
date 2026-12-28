@@ -60,13 +60,11 @@ const fn days_from_civil(mut y: i64, m: i32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 #[inline]
-pub(crate) const fn scope_month_of(ts: i64) -> i32 {
+pub const fn scope_month_of(ts: i64) -> i32 {
     let (y, m) = civil_from_days(floor_div(ts, SIFT_AGG_USECS_PER_DAY) + DAYS_1970_TO_2000);
     ((y - 2000) * 12 + ((m - 1) as i64)) as i32
 }
-pub fn sift_scope_month_of(ts: i64) -> i32 {
-    scope_month_of(ts)
-}
+pub use self::scope_month_of as sift_scope_month_of;
 pub fn sift_scope_month_first(month_id: i32) -> i64 {
     let mid = i64::from(month_id);
     let y = 2000 + floor_div(mid, 12);

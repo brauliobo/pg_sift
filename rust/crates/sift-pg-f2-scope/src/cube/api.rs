@@ -359,9 +359,7 @@ pub(crate) unsafe fn sift_scope_build_end(
         })
     };
 }
-pub(crate) fn sift_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) -> usize {
-    crate::f2::cube::build_run::sift_rs_f2a_scope_build_key_bytes(shape, timed)
-}
+pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_build_key_bytes as sift_scope_build_key_bytes;
 pub(crate) unsafe fn sift_scope_build_on_granule(
     b: *mut crate::cube::abi::RustScopeBuild,
     src: *const crate::cube::abi::SiftScopeGranSourceC,

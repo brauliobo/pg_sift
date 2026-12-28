@@ -14,9 +14,7 @@ use crate::manifest::core_f2::{
     Cf2VisitPart, PeekAppendCount, PeekLimit, PeekPhase, PeekPhaseLog, PeekRuntime, PeekUsage,
 };
 use crate::manifest::core_f2_wrap::*;
-use crate::manifest::mf::io::{
-    CSiftManifestEntryDelta, CSiftManifestPublish, CSiftPlanTailStats, SiftMcPublishFn,
-};
+use crate::manifest::mf::io::{CSiftManifestPublish, CSiftPlanTailStats};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostF2Scan, HostMemCtx, HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
@@ -727,18 +725,5 @@ pub(crate) unsafe fn sift_mf_pg_owner_visit_cb_try(
     };
     unsafe { a.try_call() }
 }
-#[inline]
-pub(crate) fn sift_mf_pg_combine_available() -> bool {
-    core_f2_dsm_rt::combine_available()
-}
-#[inline]
-pub(crate) unsafe fn sift_mf_pg_combine_submit_try(
-    rel: *mut HostRel,
-    d: &CSiftManifestEntryDelta,
-    publish: SiftMcPublishFn,
-    ctx: *mut c_void,
-    out_ver: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { core_f2_dsm_rt::combine_submit_try(rel, d, publish, ctx, out_ver, err) }
-}
+pub(crate) use core_f2_dsm_rt::combine_available as sift_mf_pg_combine_available;
+pub(crate) use core_f2_dsm_rt::combine_submit_try as sift_mf_pg_combine_submit_try;

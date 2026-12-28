@@ -511,10 +511,6 @@ pub struct SiftScopeDirtyC {
     pub rows_only: bool,
 }
 pub use sift_pg_f2_storage::host::SiftScopePairMapC;
-pub type SiftGroupFnC = unsafe extern "C" fn(
-    a: *const SiftScopeCubeAccC,
-    dst: *mut c_char,
-    src: *const c_char,
-    nk: u32,
-);
-pub type SiftKeepPartFnC = unsafe extern "C" fn(arg: *mut c_void, part_gen: u64) -> bool;
+pub type SiftGroupFnC =
+    unsafe fn(a: *const SiftScopeCubeAccC, dst: *mut c_char, src: *const c_char, nk: u32);
+pub type SiftKeepPartFnC = unsafe fn(arg: *mut c_void, part_gen: u64) -> bool;

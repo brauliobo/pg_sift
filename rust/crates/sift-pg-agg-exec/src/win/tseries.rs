@@ -18,10 +18,7 @@ pub struct CSiftDateBin {
     pub out_date: bool,
     pub stride_status: u32,
 }
-#[inline]
-fn calendar_trunc(ts: i64, stride: i64) -> Option<i64> {
-    sift_f2_preagg::spec::calendar_trunc(ts, stride)
-}
+use sift_f2_preagg::spec::calendar_trunc;
 pub unsafe fn sift_datebin_row(ts: i64, origin: i64, stride: i64, out: *mut i64) -> u32 {
     let Some(dst) = (unsafe { out.as_mut() }) else {
         return DateBinStatus::TsRange as u32;

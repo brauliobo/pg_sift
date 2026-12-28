@@ -10,13 +10,12 @@ use crate::f2::storage::l0::del::{
     SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_INDEX, SIFT_PEND_DEL_WAIT_MASK,
     SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING, sift_r3_del_bulk_try,
     sift_r3_del_gate_finish_try, sift_r3_del_global_vis_removable_fxid,
-    sift_r3_del_l0_slab_flush_at_try, sift_r3_del_l0_slab_flush_available_try,
-    sift_r3_del_maint_here_available, sift_r3_del_maint_note_parts_try,
-    sift_r3_del_maint_request_fold_try, sift_r3_del_manifest_find_entry_try,
-    sift_r3_del_manifest_find_key_try, sift_r3_del_next_forced_blocker_try,
-    sift_r3_del_page_get_used, sift_r3_del_part_lock_held, sift_r3_del_part_tail_read_try,
-    sift_r3_del_pd_append_try, sift_r3_del_pd_stamp_unsettled_try, sift_r3_del_rel_index_invalid,
-    sift_r3_del_xid_in_progress,
+    sift_r3_del_l0_slab_flush_at_try, sift_r3_del_maint_here_available,
+    sift_r3_del_maint_note_parts_try, sift_r3_del_maint_request_fold_try,
+    sift_r3_del_manifest_find_entry_try, sift_r3_del_manifest_find_key_try,
+    sift_r3_del_next_forced_blocker_try, sift_r3_del_page_get_used, sift_r3_del_part_lock_held,
+    sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try, sift_r3_del_pd_stamp_unsettled_try,
+    sift_r3_del_rel_index_invalid, sift_r3_del_xid_in_progress,
 };
 use crate::f2::storage::l0::delvec::{CChainStamp, xid_is_normal};
 use core::ffi::c_int;
@@ -108,7 +107,11 @@ fn chain_ready_impl(
             if check_slab && (flags & SIFT_PEND_DEL_WAIT_SLAB) != 0 {
                 let mut avail = false;
                 if may_flush_slab {
-                    sift_r3_del_l0_slab_flush_available_try(rel, e, &mut avail)?;
+                    crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_available(
+                        rel,
+                        e.cast(),
+                        &mut avail,
+                    )?;
                 }
                 if !may_flush_slab || !avail {
                     if !blocked_slab.is_null() {
@@ -435,7 +438,7 @@ pub unsafe fn sift_r3_pend_del_request_ready_at(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_del_route(
+pub unsafe fn sift_del_route(
     p_0: *mut HostRel,
     p_1: u64,
     p_2: *const u8,

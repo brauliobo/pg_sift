@@ -22,7 +22,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
-pub(crate) unsafe extern "C" fn fetch_live_dir_ver(rel: *mut sift_abi::HostRel) -> u32 {
+pub(crate) unsafe fn fetch_live_dir_ver(rel: *mut sift_abi::HostRel) -> u32 {
     unsafe { sift_dir_version(rel) }
 }
 pub(crate) unsafe extern "C" fn fetch_can_free(p: *mut c_void) -> bool {

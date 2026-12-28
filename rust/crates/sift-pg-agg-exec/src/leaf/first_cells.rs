@@ -13,10 +13,8 @@ use crate::leaf::{LeafOp, leaf_take};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group_ops::sift_rs_group_spill_if_over;
-use crate::win::dict::{sift_rs_win_dict_intern_prep, sift_rs_win_dict_spill};
-use crate::win::frame::{
-    CSiftWinDict, CSiftWinVarLoc, sift_rs_win_frame_create, sift_rs_win_frame_push,
-};
+use crate::win::dict::sift_rs_win_dict_intern_prep;
+use crate::win::frame::{CSiftWinDict, CSiftWinVarLoc, sift_rs_win_frame_create};
 use crate::win::frame_eval::{sift_rs_win_frame_finish, sift_rs_win_frame_next};
 use crate::win::stream_abi::{CSiftWinBatch, CSiftWindowSpec, WinEmitFn, WinNextFn, WinSkipFn};
 use core::ffi::c_void;
@@ -425,16 +423,6 @@ pub unsafe fn sift_r3_win_frame_create(
         st
     }
 }
-pub unsafe fn sift_r3_win_frame_push(
-    fb: *mut c_void,
-    batch: &CSiftWinBatch,
-    r: u32,
-    tag: u64,
-    peer_start: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_win_frame_push(fb.cast(), batch, r, tag, peer_start, err) }
-}
 pub unsafe fn sift_r3_win_frame_finish(fb: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_rs_win_frame_finish(fb.cast(), err) }
 }
@@ -572,16 +560,6 @@ pub unsafe fn sift_r3_win_dict_intern(
         *code_out = code;
         SiftStatus::Ok
     }
-}
-pub unsafe fn sift_r3_win_dict_spill(
-    d: &CSiftWinDict,
-    cx: *mut HostMemCtx,
-    var_spill: *mut HostBufFile,
-    var_off: &mut i64,
-    out: *mut *mut CSiftWinVarLoc,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_win_dict_spill(d, cx, var_spill, var_off, out, err) }
 }
 pub unsafe fn sift_r3_win_var_write(
     cxt: *mut HostMemCtx,

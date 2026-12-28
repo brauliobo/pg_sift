@@ -158,8 +158,7 @@ pub fn sift_rs_f2_vm_clear_stripes(ranges: &[CClearRange]) -> u32 {
 }
 pub unsafe fn sift_rs_f2_vm_clear_pages(
     ranges: &[CClearRange],
-
-    apply_cb: Option<unsafe extern "C" fn(*mut c_void, u64, *const u64) -> bool>,
+    apply_cb: Option<unsafe fn(*mut c_void, u64, *const u64) -> bool>,
     ctx: *mut c_void,
 ) {
     unsafe {

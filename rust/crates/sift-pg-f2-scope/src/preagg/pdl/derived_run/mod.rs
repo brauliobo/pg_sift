@@ -236,9 +236,9 @@ pub(crate) unsafe fn sift_host_derived_read_link_page_raw(
     });
 }
 pub(crate) unsafe fn sift_host_derived_run_with_try_post(
-    body: unsafe extern "C" fn(*mut c_void),
-    on_catch_pre: Option<unsafe extern "C" fn(*mut c_void)>,
-    on_catch_post: Option<unsafe extern "C" fn(*mut c_void)>,
+    body: unsafe fn(*mut c_void),
+    on_catch_pre: Option<unsafe fn(*mut c_void)>,
+    on_catch_post: Option<unsafe fn(*mut c_void)>,
     ctx: *mut c_void,
 ) {
     unsafe {
@@ -259,8 +259,8 @@ pub(crate) unsafe fn sift_host_derived_run_with_try_post(
     }
 }
 pub(crate) unsafe fn sift_host_derived_run_with_try(
-    body: unsafe extern "C" fn(*mut c_void),
-    on_catch: unsafe extern "C" fn(*mut c_void),
+    body: unsafe fn(*mut c_void),
+    on_catch: unsafe fn(*mut c_void),
     ctx: *mut c_void,
 ) {
     unsafe { sift_host_derived_run_with_try_post(body, Some(on_catch), None, ctx) };

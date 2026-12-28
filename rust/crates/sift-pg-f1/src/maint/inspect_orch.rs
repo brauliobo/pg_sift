@@ -101,7 +101,7 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
     segs: &[SiftSegEntry],
 
     dry: bool,
-    gate_cb: unsafe extern "C" fn(gate: c_int),
+    gate_cb: unsafe fn(gate: c_int),
     rsi: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -203,8 +203,7 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
     mcxt: *mut HostMemCtx,
     sc: *const SiftColSchema,
     segs: &[SiftSegEntry],
-
-    unit_tally_cb: unsafe extern "C" fn(
+    unit_tally_cb: unsafe fn(
         rec: *const u8,
         len: u32,
         sc: *const SiftColSchema,

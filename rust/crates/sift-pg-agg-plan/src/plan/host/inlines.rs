@@ -239,9 +239,7 @@ pub fn reset_expr_context(ec: *mut c_void) -> Result<(), SiftError> {
     invoke::call!(MemoryContextReset, void_ptr, ptm)?;
     Ok(())
 }
-pub fn sift_cscan_rescan(cs: *mut c_void) -> Result<(), SiftError> {
-    pg::custom_rescan(cs)
-}
+pub(crate) use pg::custom_rescan as sift_cscan_rescan;
 pub fn agg_coll_det(coll: u64) -> Result<bool, SiftError> {
     if coll == 0 {
         return Ok(true);
@@ -773,9 +771,7 @@ pub(crate) fn set_pointers<const N: usize>(node: *mut c_void, fields: [(u16, *mu
     }
     super::client::fd_set_batch(node, fields.map(|(id, ptr)| (id, p2u(ptr))));
 }
-pub(crate) fn copy_string(src: *mut c_void) -> Result<*mut c_void, SiftError> {
-    pg::duplicate(src)
-}
+pub(crate) use pg::duplicate as copy_string;
 pub(crate) fn array_elements(array: *mut c_void, ty: u64) -> Result<pg::ApArrayValues, SiftError> {
     let info = pg::type_layout(ty as u32)?;
     pg::array_values(array, ty, info.len, info.byval as i64, info.align as i64)

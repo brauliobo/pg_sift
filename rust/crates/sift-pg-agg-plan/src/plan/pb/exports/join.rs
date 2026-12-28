@@ -222,7 +222,7 @@ pub unsafe extern "C" fn sift_agg_range_join_periods(
         crate::plan::pb::range_win::range_join_periods_rs(r.cast(), l, s, ao, cb, cx, wd, cs)
     })
 }
-pub unsafe extern "C" fn sift_agg_win_frame(
+pub unsafe fn sift_agg_win_frame(
     wc: *mut c_void,
     rg: *mut c_void,
     hf: *mut c_void,
@@ -237,10 +237,10 @@ pub unsafe extern "C" fn sift_agg_win_frame(
         )))
     })) != 0
 }
-pub unsafe extern "C" fn sift_agg_win_rolling_frame(wc: *mut c_void, o: *mut c_void) -> bool {
+pub unsafe fn sift_agg_win_rolling_frame(wc: *mut c_void, o: *mut c_void) -> bool {
     planner_entry(|| crate::plan::pb::range_win::win_rolling_frame_rs(wc, o))
 }
-pub unsafe extern "C" fn sift_agg_win_compatible_order(
+pub unsafe fn sift_agg_win_compatible_order(
     wcs: *mut sift_abi::PgList,
     te: *mut c_void,
     bo: *mut c_void,
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn sift_agg_win_compatible_order(
         crate::plan::pb::range_win::win_compat_order_rs(wcs, te.cast(), bo.cast()).map(u64::from)
     })) != 0
 }
-pub unsafe extern "C" fn sift_agg_window_alloc(sp: *mut c_void, np: c_int, no: c_int, nf: c_int) {
+pub unsafe fn sift_agg_window_alloc(sp: *mut c_void, np: c_int, no: c_int, nf: c_int) {
     let mut request = crate::plan::pb::backend::win_scope::range_win::AllocateWindow {
         spec: sp,
         partitions: i64::from(np),
@@ -258,10 +258,10 @@ pub unsafe extern "C" fn sift_agg_window_alloc(sp: *mut c_void, np: c_int, no: c
     };
     planner_entry(|| request.execute());
 }
-pub unsafe extern "C" fn sift_agg_window_datum(s: *mut c_void, f: c_int, v: *mut c_void) -> u64 {
+pub unsafe fn sift_agg_window_datum(s: *mut c_void, f: c_int, v: *mut c_void) -> u64 {
     planner_entry(|| crate::plan::pb::range_win::win_datum_rs(s, f, v))
 }
-pub unsafe extern "C" fn sift_agg_window_open(
+pub unsafe fn sift_agg_window_open(
     cx: *mut c_void,
     sp: *mut c_void,
     sr: *mut c_void,
@@ -280,7 +280,7 @@ pub unsafe extern "C" fn sift_agg_window_open(
     planner_entry(|| request.execute());
     request.context
 }
-pub unsafe extern "C" fn sift_agg_window_step(r: *mut c_void) -> bool {
+pub unsafe fn sift_agg_window_step(r: *mut c_void) -> bool {
     let mut request = crate::plan::pb::backend::win_scope::range_win::WindowStep {
         state: r,
         ..Default::default()
@@ -301,7 +301,7 @@ pub unsafe extern "C" fn sift_scope_read_indexes(hp: *mut c_void) -> *mut c_void
 pub unsafe extern "C" fn sift_datebin_raise(s: u32) {
     planner_entry(|| crate::plan::pb::range_win::export_datebin_raise(s))
 }
-pub unsafe extern "C" fn sift_numavg_datum(a: *mut c_void) -> u64 {
+pub unsafe fn sift_numavg_datum(a: *mut c_void) -> u64 {
     planner_entry(|| crate::plan::pb::range_win::export_numavg_datum(a))
 }
 pub unsafe extern "C" fn sift_agg_scope_compile_member_rollup(

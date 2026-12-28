@@ -7,9 +7,7 @@ use core::ffi::{CStr, c_char, c_int};
 use sift_f2_preagg::cond_parse::{Literal, comparison, term_value};
 use sift_f2_preagg::cond_stream::{CondOp, CondValKind};
 use sift_f2_preagg::delta_rows::{PREAGG_DEAD_MAX, excluded_cap, mask_rows, merge_excluded};
-use sift_f2_preagg::global_finish::{
-    RootState, SiftGlobalTally, carried_by_partial_step, keep_root,
-};
+use sift_f2_preagg::global_finish::{RootState, SiftGlobalTally, carried_by_partial_step};
 use sift_f2_preagg::quantile_walk::{global_covers, is_global_member, record_exact, sketch_column};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -162,14 +160,6 @@ pub(crate) unsafe fn sift_preagg_quantile_global_covers(
 ) -> bool {
     unsafe { global.as_ref() }
         .is_some_and(|g| global_covers(members, parts, g.part.nrows, linked_rows))
-}
-pub(crate) fn sift_preagg_global_keep_root(
-    missing: bool,
-    invalidated: bool,
-    repacked: c_int,
-    deltas: c_int,
-) -> bool {
-    keep_root(missing, invalidated, repacked, deltas)
 }
 pub(crate) fn sift_preagg_global_partial_carries(record: &SiftDerivedRecord, keep: bool) -> bool {
     let link = &record.link;

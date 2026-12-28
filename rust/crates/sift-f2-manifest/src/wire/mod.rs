@@ -154,7 +154,6 @@ pub(crate) const SIFT_TIER_DELETE_GRACE_US: i64 = 3600 * 1_000_000;
 pub(crate) const SIFT_TIER_MAX_REFS: u32 = 16_777_216;
 pub(crate) const SIFT_TIERDIR_HDR_SIZE: usize = 32;
 pub(crate) const SIFT_TIERREF_SIZE: usize = 96;
-pub(crate) const SIFT_TIERREF_V2_SIZE: usize = 24;
 pub const SIFT_TIERDIR_CAP: usize = (SIFT_PAGE_PAYLOAD - SIFT_TIERDIR_HDR_SIZE) / SIFT_TIERREF_SIZE;
 pub(crate) const SIFT_TIERDIR_KEY_SIZE: usize = 24;
 pub const SIFT_TIERDIR_INT_CAP: usize =
@@ -189,7 +188,6 @@ pub(crate) use crate::wire::aux::SiftTierDirIntPageData;
 pub use crate::wire::aux::SiftTierDirKey;
 pub(crate) use crate::wire::aux::SiftTierDirPageData;
 pub use crate::wire::aux::SiftTierPartRef;
-pub(crate) use crate::wire::aux::SiftTierRefV2;
 pub use crate::wire::meta::SiftColMetaPageData;
 pub use crate::wire::meta::SiftMetaInlineHeader;
 pub use crate::wire::meta::SiftOwnerRoot;
@@ -263,7 +261,6 @@ const _: () = assert!(size_of::<SiftManifestScopeRef>() == SIFT_SCOPEREF_SIZE);
 const _: () = assert!(size_of::<SiftScopeDirPageData>() == SIFT_SCOPEDIR_HDR_SIZE);
 const _: () = assert!(offset_of!(SiftScopeDirPageData, crc32c) == SIFT_PAGE_CRC_OFF);
 
-const _: () = assert!(size_of::<SiftTierRefV2>() == SIFT_TIERREF_V2_SIZE);
 const _: () = assert!(size_of::<SiftTierPartRef>() == SIFT_TIERREF_SIZE);
 const _: () = assert!(size_of::<SiftTierDirPageData>() == SIFT_TIERDIR_HDR_SIZE);
 const _: () = assert!(offset_of!(SiftTierDirPageData, crc32c) == SIFT_PAGE_CRC_OFF);

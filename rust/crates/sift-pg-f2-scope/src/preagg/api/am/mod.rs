@@ -122,16 +122,6 @@ pub(crate) unsafe fn sift_part_open_desc(
 ) -> *mut sift_pg_col::host::types::CSiftPart {
     unsafe { crate::host::sift_part_open_desc(rel, desc.cast(), part_id) }
 }
-#[inline]
-unsafe fn sift_part_read_section_prefix(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const crate::shared::CSecDirEntry,
-    len: u64,
-    dst: *mut c_void,
-) {
-    unsafe { crate::host::sift_part_read_section_prefix(rel, part, sec, len, dst) }
-}
 use crate::c::sift_host_free;
 use crate::f2::consts::{
     SIFT_CFAM_DICT_BASE_REF, SIFT_CFAM_DICT_IMAGE32, SIFT_CFAM_DICT_OWN,
@@ -155,6 +145,7 @@ use crate::f2::preagg::part::{
 };
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 pub(crate) use crate::host::sift_part_read_section_bytes;
+use crate::host::sift_part_read_section_prefix;
 use crate::host::{
     host_alloc_bytes, sift_lookup_plan_part, sift_part_section, sift_preagg_sec_gran_cells,
 };

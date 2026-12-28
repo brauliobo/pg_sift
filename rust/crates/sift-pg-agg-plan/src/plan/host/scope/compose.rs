@@ -286,10 +286,7 @@ pub fn scope_catalog(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-#[inline]
-fn fd_addr_p(p: *mut c_void, id: u16) -> *mut c_void {
-    crate::plan::host::client::fd_addr(p, id)
-}
+use crate::plan::host::client::fd_addr as fd_addr_p;
 pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     if a.u[0] == 3 && a.i[0] == 3 {
         let cx = if a.p[0].is_null() {

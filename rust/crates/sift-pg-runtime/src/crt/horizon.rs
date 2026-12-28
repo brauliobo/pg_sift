@@ -123,21 +123,8 @@ pub(crate) fn sift_rs_r3_horizon_subxact(is_abort: bool, my_subid: u32, parent_s
         }
     });
 }
-pub(crate) unsafe fn sift_rs_r3_horizon_removable(
-    index: *mut HostRel,
-    xid: u64,
-    out_rem: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_host_horizon_removable(index, xid, out_rem, err) }
-}
-pub(crate) unsafe fn sift_rs_r3_horizon(
-    index: *mut HostRel,
-    out_fxid: *mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_host_horizon_compute(index, out_fxid, err) }
-}
+pub(crate) use self::sift_r3_host_horizon_compute as sift_rs_r3_horizon;
+pub(crate) use self::sift_r3_host_horizon_removable as sift_rs_r3_horizon_removable;
 pub unsafe fn sift_rs_r3_horizon_vac_acquire(
     index: *mut HostRel,
     pin_existing: bool,

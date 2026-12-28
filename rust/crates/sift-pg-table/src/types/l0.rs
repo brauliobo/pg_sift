@@ -181,7 +181,7 @@ impl crate::types::CGbufPtr {
         unsafe { *self.f(368) }
     }
     #[inline]
-    pub unsafe fn on_idle(&self) -> Option<unsafe extern "C" fn(*mut c_void, bool)> {
+    pub unsafe fn on_idle(&self) -> Option<unsafe fn(*mut c_void, bool)> {
         unsafe { *self.f(376) }
     }
 }

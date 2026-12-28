@@ -2,7 +2,7 @@ use core::ffi::{CStr, c_char, c_int};
 use sift_plan_ir::agg2_time_bounds::{
     ExtractYearPlan, TimeInterval, extract_year_plan, init_op_interval, parse_year_f64,
     parse_year_numeric_str, peel_cast_ts_to_date, peel_shift_date, peel_shift_ts, safe_intersect,
-    time_bound_zone_safe, trunc_margin_hi, trunc_unit_step,
+    time_bound_zone_safe, trunc_unit_step,
 };
 /// C-ABI mirror of `SiftTimeBound` (`src/agg/expr/pg.h`).
 #[repr(C)]
@@ -111,9 +111,6 @@ pub unsafe fn sift_rs_tb_trunc_unit(
     *time_out = st.time;
     *margin_lo_out = st.margin_lo;
     true
-}
-pub fn sift_rs_tb_trunc_margin_hi(is_tz: bool, month: i32, day: i32, time: i64) -> i64 {
-    trunc_margin_hi(is_tz, month, day, time)
 }
 pub fn sift_rs_tb_init_op(typ: u32, strat: c_int, k: i64, ti_out: &mut TimeInterval) -> bool {
     let Some(ti) = init_op_interval(typ, strat, k) else {

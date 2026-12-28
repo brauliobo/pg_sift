@@ -484,7 +484,7 @@ pub unsafe extern "C" fn sift_rowbuf_free(rb: *mut CRowBuf) {
         unsafe { sift_r3_rb_ctx_delete((*rb).cx.cast()) };
     }
 }
-pub unsafe extern "C" fn sift_r3_rowbuf_new_named(
+pub unsafe fn sift_r3_rowbuf_new_named(
     spec: *const CPartSpec,
     name: *const c_char,
     out: *mut *mut CRowBuf,
@@ -598,7 +598,7 @@ pub unsafe fn sift_r3_rowbuf_copy_row(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_r3_row_key(
+pub unsafe fn sift_r3_row_key(
     spec: *const CPartSpec,
     cells: *const CCell,
     tid: u64,

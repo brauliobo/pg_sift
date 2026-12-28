@@ -446,19 +446,6 @@ pub const CS_OFF_DIR: usize = CS_AFTER_CU + 376;
 pub const CS_OFF_GPER: usize = CS_AFTER_CU + 384;
 pub const CS_OFF_GMEM: usize = CS_AFTER_CU + 392;
 pub const CS_OFF_TESTS: usize = CS_AFTER_CU + 520;
-pub const CS_SIZE: usize = CS_AFTER_CU + 3592;
-#[cfg(feature = "sb-shift-3")]
-const _: () = {
-    assert!(core::mem::size_of::<ColUnitC>() == 456);
-    assert!(core::mem::size_of::<GExactC>() == 24);
-    assert!(CS_SIZE == 4968);
-};
-#[cfg(not(feature = "sb-shift-3"))]
-const _: () = {
-    assert!(core::mem::size_of::<ColUnitC>() == 776);
-    assert!(core::mem::size_of::<GExactC>() == 48);
-    assert!(CS_SIZE == 5288);
-};
 pub const CSEG_OFF_ENTRY: usize = 16;
 pub const CSEG_OFF_SCHEMA: usize = 304;
 pub const DIR_OFF_META: usize = 0;

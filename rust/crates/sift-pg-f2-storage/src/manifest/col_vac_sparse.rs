@@ -185,25 +185,6 @@ unsafe fn sift_r3_vac_part_read_ranges_try(
         )
     }
 }
-unsafe fn sift_r3_vac_part_read_tids_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    dir: *const CSiftGranuleDesc,
-    g: u32,
-    out_tids: &mut *mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(
-            rel,
-            part,
-            dir.cast(),
-            g,
-            out_tids,
-            err,
-        )
-    }
-}
 use crate::f2::storage::root::stor::{sift_r3_vac_record_tid_try, sift_r3_vac_scan_block_cb_try};
 #[inline]
 const fn sparse_too_dense(ndead: usize, scanned: usize, ndirty: usize, max_dead: usize) -> bool {
@@ -739,7 +720,14 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                         g1 += 1;
                     }
                     let gtids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                        sift_r3_vac_part_read_tids_try(rel, part, dir, g, output, eb)
+                        crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(
+                            rel,
+                            part,
+                            dir.cast(),
+                            g,
+                            output,
+                            eb,
+                        )
                     })?;
                     let mut rec_err: Option<SiftError> = None;
                     for j in g0..g1 {

@@ -1,15 +1,10 @@
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::compact::runner::vac::maint_api::{
-    sift_f2_step_budget, sift_maint_step_spent,
-};
 use crate::f2::storage::root::maint::inspect::{
     CInspFastMeta, CInspRelInfo, CInspScopeLens, CInspSecInfo,
 };
-use crate::f2::storage::root::maint::pack::{PackCand, PackGroupC};
 use core::ffi::{c_int, c_void};
 use sift_abi::ffi::CByteRange;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_part::rel_view::LeafCensusC;
 use sift_f2_part::tid_locate::GranuleDescC;
 pub(super) unsafe fn sift_f2s3_maint_gran_meta_try(
     rel: *mut HostRel,
@@ -133,47 +128,10 @@ pub(super) unsafe fn sift_f2s3_maint_leaves_begin_try(
         Ok(())
     }
 }
-pub(super) unsafe fn sift_f2s3_maint_leaves_part_stats_try(
-    index: *mut HostRel,
-    part: *const CSiftPart,
-    lc: *mut LeafCensusC,
-    ncols: c_int,
-    has_cs_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::storage::root::maint::host::maint_leaves_part_stats_rs(
-            index, part, lc, ncols, has_cs_out, err,
-        )
-    }
-}
-pub(super) unsafe fn sift_f2s3_maint_leaves_emit_close_try(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    index: *mut HostRel,
-    lc: *const LeafCensusC,
-    ncols: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::storage::root::maint::sql::maint_leaves_emit_close_rs(fcinfo, index, lc, ncols, err)
-    }
-}
-pub(super) unsafe fn sift_f2s3_maint_sql_dispatch_try(
-    fn_id: c_int,
-    fcinfo: *mut sift_abi::HostCallInfo,
-    datum_out: *mut usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::storage::root::maint::sql::maint_sql_dispatch_rs(fn_id, fcinfo, datum_out, err)
-    }
-}
-pub(super) unsafe fn sift_f2s3_maint_verify_try(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::storage::root::maint::sql::maint_verify_rs(fcinfo, err) }
-}
+pub(super) use crate::storage::root::maint::host::maint_leaves_part_stats_rs as sift_f2s3_maint_leaves_part_stats_try;
+pub(super) use crate::storage::root::maint::sql::maint_leaves_emit_close_rs as sift_f2s3_maint_leaves_emit_close_try;
+pub(super) use crate::storage::root::maint::sql::maint_sql_dispatch_rs as sift_f2s3_maint_sql_dispatch_try;
+pub(super) use crate::storage::root::maint::sql::maint_verify_rs as sift_f2s3_maint_verify_try;
 pub(super) fn sift_f2s3_pack_due_try(
     rel: *mut HostRel,
     due_out: &mut bool,
@@ -232,33 +190,7 @@ pub(super) unsafe fn sift_f2s3_pack_item_len_try(
         st
     }
 }
-pub(super) unsafe fn sift_f2s3_pack_commit_batch_try(
-    rel: *mut HostRel,
-    cands: *const PackCand,
-    n: c_int,
-    groups: *const PackGroupC,
-    ng: c_int,
-    swapped_out: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::storage::root::maint::host::pack_commit_batch_rs(
-            rel,
-            cands,
-            n,
-            groups,
-            ng,
-            swapped_out,
-            err,
-        )
-    }
-}
-pub(super) fn sift_f2s3_pack_step_budget() -> u64 {
-    sift_f2_step_budget()
-}
-pub(super) fn sift_f2s3_pack_step_spent(budget: u64) -> bool {
-    sift_maint_step_spent(budget)
-}
+pub(super) use crate::storage::root::maint::host::pack_commit_batch_rs as sift_f2s3_pack_commit_batch_try;
 pub(super) fn sift_f2s3_pack_meta_compat_try(
     rel: *mut HostRel,
     compat_out: &mut u64,
@@ -399,42 +331,8 @@ pub(super) unsafe fn sift_f2s3_insp_part_open_raw_try(
     *out = p;
     st
 }
-pub(super) unsafe fn sift_f2s3_insp_gran_exact_try(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    leaf: *mut u64,
-    nleaf: c_int,
-    bytes: *mut u64,
-    covered_out: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::storage::root::maint::host::insp_gran_exact_rs(
-            rel,
-            part,
-            leaf,
-            nleaf,
-            bytes,
-            covered_out,
-            err,
-        )
-    }
-}
-pub(super) unsafe fn sift_f2s3_insp_col_stats_try(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    has_out: &mut bool,
-    encs_out: *mut u16,
-    lens_out: *mut u64,
-    ncols: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::storage::root::maint::host::insp_col_stats_rs(
-            rel, part, has_out, encs_out, lens_out, ncols, err,
-        )
-    }
-}
+pub(super) use crate::storage::root::maint::host::insp_col_stats_rs as sift_f2s3_insp_col_stats_try;
+pub(super) use crate::storage::root::maint::host::insp_gran_exact_rs as sift_f2s3_insp_gran_exact_try;
 pub(super) unsafe fn sift_f2s3_insp_scope_lens_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -463,23 +361,7 @@ pub(super) unsafe fn sift_f2s3_insp_derived_parts_try(
 ) -> SiftStatus {
     unsafe { f2e_derived_parts(rel, cb, arg, err) }
 }
-pub(super) unsafe fn sift_f2s3_insp_pages_exact_try(
-    rel: *mut HostRel,
-    nblocks: u32,
-    bytes: *mut u64,
-    data_pages_out: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::storage::root::maint::host::insp_pages_exact_rs(
-            rel,
-            nblocks,
-            bytes,
-            data_pages_out,
-            err,
-        )
-    }
-}
+pub(super) use crate::storage::root::maint::host::insp_pages_exact_rs as sift_f2s3_insp_pages_exact_try;
 pub(super) unsafe fn sift_f2s3_insp_cd_npages_try(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -491,59 +373,10 @@ pub(super) unsafe fn sift_f2s3_insp_cd_npages_try(
         Ok(())
     }
 }
-pub(super) unsafe fn sift_f2s3_insp_emit_breakdown_try(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    bytes: *const u64,
-    total: u64,
-    rows: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::storage::root::maint::sql::insp_emit_breakdown_rs(fcinfo, bytes, total, rows, err)
-    }
-}
-pub(super) unsafe fn sift_f2s3_insp_emit_sections_try(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    rel: *mut HostRel,
-    leaf: *const u64,
-    nleaf: c_int,
-    bytes: *const u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::storage::root::maint::sql::insp_emit_sections_rs(
-            fcinfo, rel, leaf, nleaf, bytes, err,
-        )
-    }
-}
-pub(super) unsafe fn sift_f2s3_insp_shrink_detail_try(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    rel: *mut HostRel,
-    is_empty: bool,
-    datum_out: &mut usize,
-    isnull_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::storage::root::maint::sql::insp_shrink_detail_rs(
-            fcinfo, rel, is_empty, datum_out, isnull_out, err,
-        )
-    }
-}
-pub(super) unsafe fn sift_f2s3_insp_granules_run_try(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    rel: *mut HostRel,
-    is_proj: bool,
-    is_derived: bool,
-    major: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::storage::root::maint::sql::insp_granules_run_rs(
-            fcinfo, rel, is_proj, is_derived, major, err,
-        )
-    }
-}
+pub(super) use crate::storage::root::maint::sql::insp_emit_breakdown_rs as sift_f2s3_insp_emit_breakdown_try;
+pub(super) use crate::storage::root::maint::sql::insp_emit_sections_rs as sift_f2s3_insp_emit_sections_try;
+pub(super) use crate::storage::root::maint::sql::insp_granules_run_rs as sift_f2s3_insp_granules_run_try;
+pub(super) use crate::storage::root::maint::sql::insp_shrink_detail_rs as sift_f2s3_insp_shrink_detail_try;
 unsafe extern "C" {
     pub(super) fn sift_f2s3_insp_close(handle_buf: *mut c_void);
     pub(super) fn sift_f2s3_pack_stage_pace_try(

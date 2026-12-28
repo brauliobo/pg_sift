@@ -42,8 +42,6 @@ pub struct NanFoldTable {
 }
 
 impl NanFoldTable {
-    pub const DEFAULT: Self = Self { next_mask: [0; 4] };
-
     /// Folds two floats when at least one is NaN, preserving sign & payload and quieting it.
     #[inline]
     pub fn fold(self, op: NanOp, prev: f64, next: f64) -> f64 {
@@ -75,12 +73,6 @@ pub fn f8_is_signaling(x: f64) -> bool {
     x.is_nan() && (x.to_bits() & F8_QUIET_BIT) == 0
 }
 
-/// The NaN produced by `+Infinity + -Infinity` (`sift_f8_inf_nan`).
-#[inline]
-pub(crate) fn f8_inf_nan() -> f64 {
-    f64::INFINITY + f64::NEG_INFINITY
-}
-
 /// PostgreSQL `float8pl`-compatible addition with NaN folding and overflow check.
 #[inline]
 pub fn f8_add(op: NanOp, table: NanFoldTable, a: f64, b: f64) -> Result<f64, SiftError> {
@@ -92,27 +84,4 @@ pub fn f8_add(op: NanOp, table: NanFoldTable, a: f64, b: f64) -> Result<f64, Sif
         return Err(SiftError::range("value out of range: overflow"));
     }
     Ok(res)
-}
-
-/// Pure-Rust exact IEEE-754 `ldexp(x, exp) = x * 2^exp` (no libm FFI required).
-pub(crate) fn ldexp_f64(mut x: f64, mut exp: i32) -> f64 {
-    if x == 0.0 || !x.is_finite() || exp == 0 {
-        return x;
-    }
-    while exp > 1023 {
-        x *= f64::from_bits(0x7FE0_0000_0000_0000); // 2^1023
-        exp -= 1023;
-        if !x.is_finite() {
-            return x;
-        }
-    }
-    while exp < -1022 {
-        x *= f64::from_bits(0x0010_0000_0000_0000); // 2^-1022
-        exp += 1022;
-        if x == 0.0 {
-            return x;
-        }
-    }
-    let scale = f64::from_bits(((exp + 1023) as u64) << 52);
-    x * scale
 }

@@ -21,8 +21,8 @@ pub struct CR3MetaPeek {
 }
 use crate::leaf::aux::{
     ops_has_unkeyed_part_try, ops_key_leaf_info, ops_leaf_top_key, ops_row_state_read_try,
-    ops_store_open_try, upg_corrupt_try, upg_execute_try, upg_left_as_is_try, upg_module_version,
-    upg_open_try, upg_peek_try, upg_resolve_major_try,
+    ops_store_open_try, upg_corrupt_try, upg_execute_try, upg_left_as_is_try, upg_open_try,
+    upg_peek_try, upg_resolve_major_try,
 };
 use crate::leaf::cd_fold::sift_col_delta_fold_install;
 use crate::leaf::lock::sift_tbl_f2_locks_init;
@@ -137,7 +137,7 @@ pub unsafe fn sift_rs_upgrade_table(
         if peek.status == SIFT_FMT_OTHER as i32 {
             let (rname, mver) = (
                 cstr_str(sift_r3_host_rel_name(rel)),
-                cstr_str(upg_module_version()),
+                cstr_str(crate::leaf::sift_f2_pg_module_version()),
             );
             return Err(raise_pg_err(
                 TABLE_ERR_FEATURE_NOT_SUPPORTED,

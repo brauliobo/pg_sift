@@ -312,13 +312,6 @@ pub(crate) fn walk_owners_inner(
     let _ = walk_owners_root(rel, 0, 0, true, visit_cb, arg)?;
     Ok(())
 }
-pub unsafe extern "C" fn sift_mf_walk_owners(
-    rel: *mut HostRel,
-    visit_cb: *const c_void,
-    arg: *mut c_void,
-) {
-    pg_call_res(rel, || walk_owners_inner(rel, visit_cb, arg));
-}
 pub(crate) fn rehome_owners_inner(
     rel: *mut HostRel,
     cut: u32,

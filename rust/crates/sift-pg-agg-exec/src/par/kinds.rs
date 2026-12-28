@@ -284,13 +284,7 @@ unsafe extern "C" fn dist_emit(arg: *mut c_void, row: *const CSiftParDistinctRow
 unsafe extern "C" fn dist_done(p: *mut CSiftAggParScan) {
     unsafe { sift_par_distinct_each((*p).op, dist_emit, p.cast()) };
 }
-unsafe extern "C" fn dist_val(
-    arg: *mut c_void,
-    ks: *const u64,
-    ks_s: CSiftStrRef,
-    v: u64,
-    vs: CSiftStrRef,
-) {
+unsafe fn dist_val(arg: *mut c_void, ks: *const u64, ks_s: CSiftStrRef, v: u64, vs: CSiftStrRef) {
     unsafe {
         let p = &*arg.cast::<CSiftAggParScan>();
         let sp = &*p.spec;

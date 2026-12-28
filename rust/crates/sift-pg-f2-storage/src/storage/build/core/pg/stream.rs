@@ -281,7 +281,7 @@ pub unsafe fn sift_r3_bs_derived_add_try(
     r.p[2] = dicts.cast_mut().cast();
     unsafe { crate::storage::build::bl::bl_op_res(1, &mut r) }
 }
-pub unsafe extern "C" fn sift_r3_bs_derived_finish_try(
+pub unsafe fn sift_r3_bs_derived_finish_try(
     d: *mut c_void,
     ng: u32,
     len_out: *mut u64,

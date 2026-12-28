@@ -15,8 +15,8 @@ use crate::gpu::wire::{
 };
 use crate::gpu::worker::{
     sift_rs_gpu_caps_read, sift_rs_gpu_ensure_worker_step, sift_rs_gpu_fill_request,
-    sift_rs_gpu_resident_batch_cap, sift_rs_gpu_resident_out_off, sift_rs_gpu_result_fits_budget,
-    sift_rs_gpu_submit, sift_rs_gpu_submit_paged, sift_rs_gpu_worker_abandon_start,
+    sift_rs_gpu_resident_out_off, sift_rs_gpu_result_fits_budget, sift_rs_gpu_submit,
+    sift_rs_gpu_submit_paged, sift_rs_gpu_worker_abandon_start,
 };
 use crate::gpu::worker_api::{
     GpuResSink, MAX_ALLOC_SIZE, SIFT_GPU_AUTO, SIFT_GPU_LOCAL_BATCH_BYTES, SIFT_GPU_ON,
@@ -536,7 +536,7 @@ pub unsafe fn gpu_conn_resident(
     err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        let per = sift_rs_gpu_resident_batch_cap(size_of::<SiftVkKey>());
+        let per = sift_gpu::worker_proto::resident_batch_cap(size_of::<SiftVkKey>());
         if cr.shm.is_null() && !sift_vk_fit_cache(cr.vk, tables) {
             return Ok(());
         }

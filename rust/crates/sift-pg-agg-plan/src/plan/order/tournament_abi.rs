@@ -11,10 +11,10 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::topn::tourn::{TOURN_MAX_K, TOURN_MAX_KEYS, TOURN_NO_TIE};
 use sift_host::{SiftError, check_interrupts};
-pub extern "C" fn sift_tourn_fits(rows: u64, budget: u64) -> bool {
+pub fn sift_tourn_fits(rows: u64, budget: u64) -> bool {
     tournament_bytes(rows) <= budget
 }
-pub unsafe extern "C" fn sift_rs_tourn_create(
+pub unsafe fn sift_rs_tourn_create(
     spec: *const SiftTournSpec,
     max_bytes: u64,
     out: *mut *mut SiftRsTournament,
@@ -59,7 +59,7 @@ pub unsafe extern "C" fn sift_rs_tourn_drop(t: *mut c_void) {
         unsafe { drop(Box::from_raw(t.cast::<SiftRsTournament>())) };
     }
 }
-pub unsafe extern "C" fn sift_rs_tourn_stats(t: *mut SiftRsTournament) -> *mut SiftTournStats {
+pub unsafe fn sift_rs_tourn_stats(t: *mut SiftRsTournament) -> *mut SiftTournStats {
     unsafe { t.as_mut() }.map_or(ptr::null_mut(), |tr| &raw mut tr.st)
 }
 pub unsafe fn sift_rs_tourn_page_frontier(
@@ -170,7 +170,7 @@ pub unsafe fn sift_rs_tourn_offer(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_tourn_theta(
+pub unsafe fn sift_rs_tourn_theta(
     t: *const SiftRsTournament,
     key0: *mut i64,
     null0: *mut bool,
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_rs_tourn_theta(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_tourn_merge(
+pub unsafe fn sift_rs_tourn_merge(
     dst: *mut SiftRsTournament,
     src: *const SiftRsTournament,
     theta_out: *mut u64,
@@ -310,7 +310,7 @@ pub unsafe fn sift_rs_tourn_next(
     *has_slot = true;
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_tourn_pop_step(
+pub unsafe fn sift_rs_tourn_pop_step(
     t: *mut SiftRsTournament,
     shared_theta: u64,
     tok_out: *mut SiftTopNSchedTok,
@@ -365,7 +365,7 @@ pub unsafe extern "C" fn sift_rs_tourn_pop_step(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_tourn_expand_end(t: *mut SiftRsTournament, saved_base: u32) {
+pub unsafe fn sift_rs_tourn_expand_end(t: *mut SiftRsTournament, saved_base: u32) {
     if let Some(tr) = unsafe { t.as_mut() }
         && tr.depth != 0
     {
@@ -373,7 +373,7 @@ pub unsafe extern "C" fn sift_rs_tourn_expand_end(t: *mut SiftRsTournament, save
         tr.depth -= 1;
     }
 }
-pub unsafe extern "C" fn sift_rs_tourn_progress(
+pub unsafe fn sift_rs_tourn_progress(
     t: *const SiftRsTournament,
     tokens_out: *mut u32,
     winners_out: *mut u32,

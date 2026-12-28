@@ -589,7 +589,7 @@ unsafe fn build_end_emit(
                     status = sift_rs_f2a_emit_stream_key_finish(st, rec, err);
                 }
                 if status.is_ok() && !sp.partial {
-                    sift_f2a_bld_progress_unit();
+                    crate::host::sift_progress_build_unit();
                 }
             }
             sift_scsort_close(remap);

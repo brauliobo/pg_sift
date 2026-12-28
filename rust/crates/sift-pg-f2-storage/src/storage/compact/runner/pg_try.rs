@@ -183,7 +183,7 @@ pub(crate) use crate::f2::storage::compact::runner::f2cv_op::{
 use crate::storage::compact::runner::rust_deps::sift_part_tail_read;
 use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_ZONE_NONE};
 const SIFT_PARTENTRY_HAS_COL_DELTA_U32: u32 = 1 << 5;
-pub(crate) unsafe extern "C" fn compact_filter_row_tramp(
+pub(crate) unsafe fn compact_filter_row_tramp(
     rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     r: c_int,
     arg: *mut c_void,

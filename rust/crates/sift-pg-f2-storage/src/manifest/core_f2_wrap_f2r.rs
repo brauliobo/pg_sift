@@ -192,8 +192,8 @@ pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
     meta: *const SiftColMetaPageData,
     open_cx: *mut HostMemCtx,
     emit_ctx: *mut c_void,
-    on_emit: unsafe extern "C" fn(*mut c_void, u32, u64, u32, u32),
-    on_packed: unsafe extern "C" fn(*mut c_void, u32),
+    on_emit: unsafe fn(*mut c_void, u32, u64, u32, u32),
+    on_packed: unsafe fn(*mut c_void, u32),
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -740,14 +740,7 @@ pub(crate) unsafe fn sift_f2r_pg_meta_version_now_try(
         SiftStatus::Ok
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_f2r_pg_recycled_failed_before(
-    rel: *mut HostRel,
-    blk: u32,
-    stamp: u64,
-) -> bool {
-    unsafe { core_f2_dsm_rt::recycled_failed_before(rel, blk, stamp) }
-}
+pub(crate) use core_f2_dsm_rt::recycled_failed_before as sift_f2r_pg_recycled_failed_before;
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_rel_meta_ident(
     rel: *mut HostRel,

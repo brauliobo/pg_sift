@@ -28,12 +28,9 @@ use sift_host::SiftError;
 const SIFT_PAG_BUDGET_PERCENT: u64 = 4;
 const SIFT_PAG_EXPLICIT_PCT: u64 = 50;
 const SIFT_PAG_EXPLICIT_SLACK: u64 = 16 << 20;
+use self::mcxt_reset_raw as sift_r3_f2pc_memctx_reset;
 use crate::f2::consts::SIFT_PAG_AGG_CAP;
 use crate::host::{host_try_unit, sift_preagg_v2_finish_ng};
-#[inline]
-unsafe fn sift_r3_f2pc_memctx_reset(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { mcxt_reset_raw(cx) }
-}
 #[allow(clippy::too_many_arguments)]
 #[inline]
 unsafe fn sift_r3_preagg_v2_cube_granule_try(

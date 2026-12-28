@@ -285,11 +285,11 @@ pub unsafe fn sift_rs_part_decompress_prefix(
         let hdr = ptr::read_unaligned(stored.cast::<SiftSecCompression>());
         check_comp_hdr(sr, &hdr)?;
         if len > hdr.raw_len
-            || !sift_f2d_colz_decompress_prefix(
+            || !crate::host::sift_colz_decompress_prefix(
                 c_int::from(hdr.alg),
-                stored.cast::<u8>().add(ch_sz),
+                (stored.cast::<u8>().add(ch_sz)).cast(),
                 (sr.len as usize) - ch_sz,
-                dst.cast::<u8>(),
+                (dst.cast::<u8>()).cast(),
                 len as usize,
             )
         {

@@ -30,7 +30,7 @@ pub mod codec;
 pub mod cpu;
 pub mod hll;
 
-pub use cpu::{CpuState, SimdMode, cpu_state, detect_cpu, init_auto, rebind, rebind_mode};
+pub use cpu::{CpuState, SimdMode, cpu_state, detect_cpu, rebind, rebind_mode};
 
 /// Baseline-safe 64-bit population count.
 ///

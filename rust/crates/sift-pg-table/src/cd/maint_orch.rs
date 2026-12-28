@@ -45,8 +45,8 @@ struct McNews {
     cut_used: u32,
 }
 use crate::leaf::cd_maint::{
-    cd_collector_new, cd_mc_map_with_try, cd_mc_vis_init, cd_mc_watch_read_try, cd_mem_release_os,
-    cd_mem_trim, cd_page_chain_pages, cd_pm_info, cd_vt_entries,
+    cd_collector_new, cd_mc_map_with_try, cd_mc_vis_init, cd_mc_watch_read_try, cd_mem_trim,
+    cd_page_chain_pages, cd_pm_info, cd_vt_entries,
 };
 unsafe extern "C" fn mc_for_gen_cb(ctx: *mut c_void, pg: u64, gid: u32) -> *mut c_void {
     unsafe {
@@ -104,7 +104,7 @@ unsafe fn collector_free_release(c: *mut c_void) {
         let n = sift_col_delta_collected(c.cast::<CSiftColDeltaCollector>());
         sift_col_delta_collector_free(c.cast::<CSiftColDeltaCollector>());
         if n >= 2048 {
-            cd_mem_release_os((n as usize) * 32);
+            crate::host::sift_mem_release_os((n as usize) * 32);
             cd_mem_trim(256 * 1024);
         }
     }

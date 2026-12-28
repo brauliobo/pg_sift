@@ -2,9 +2,8 @@ use crate::manifest::{CSiftExtent, in_slice, page_mut, page_ref};
 use core::{ptr, slice};
 use sift_f2_fsm::ops::{
     append_mvcc_release_in_buf, apply_promoted_to_root, build_slab_dir_index, check_root_page_buf,
-    compact_queue_page_buf, find_slab_in_sorted, fits_bounded_repack, fsm_xid_matured,
-    init_chain_page_buf, init_list_page_buf, pop_list_head_in_buf, seal_chain_page_buf,
-    seal_root_page_buf,
+    compact_queue_page_buf, find_slab_in_sorted, fits_bounded_repack, init_chain_page_buf,
+    init_list_page_buf, pop_list_head_in_buf, seal_chain_page_buf, seal_root_page_buf,
 };
 use sift_f2_fsm::wire::{
     SiftFsmExtent, SiftFsmMetaPageData, SiftFsmRootV2, SiftFsmSlab, high_water_check,
@@ -64,23 +63,6 @@ pub unsafe fn sift_rs_fsm_pop_list_head(
         }
         Ok(())
     }
-}
-pub fn sift_rs_fsm_xid_matured(
-    safexid: u64,
-    exclusive: bool,
-    standby_horizon: u64,
-    vacuum_reading: bool,
-    horizon: u64,
-    lag: u64,
-) -> bool {
-    fsm_xid_matured(
-        safexid,
-        exclusive,
-        standby_horizon,
-        vacuum_reading,
-        horizon,
-        lag,
-    )
 }
 pub unsafe fn sift_rs_fsm_fits_repack(m: *const SiftFsmMetaPageData) -> bool {
     unsafe { m.as_ref() }.is_some_and(fits_bounded_repack)

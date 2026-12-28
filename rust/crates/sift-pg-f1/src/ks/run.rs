@@ -187,7 +187,7 @@ pub(crate) fn get_string(
         Ok(sift_cdict_str(dict, local, len_out))
     }
 }
-pub unsafe extern "C" fn sift_rs_ks_open_epoch(
+pub unsafe fn sift_rs_ks_open_epoch(
     store: u32,
     lock: i32,
     epoch: u64,
@@ -280,7 +280,7 @@ pub unsafe fn sift_rs_ks_find_code(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_ks_word_codes(
+pub unsafe fn sift_rs_ks_word_codes(
     ks_ptr: *mut c_void,
     words: *const i64,
     nwords: u32,
@@ -412,7 +412,7 @@ pub extern "C" fn sift_rs_ks_is_store_rel(
 ) -> bool {
     sift_keystore::run_ops::is_keystore_rel(relkind as u8, relam, ks_am)
 }
-pub unsafe extern "C" fn sift_rs_ks_name_matches(
+pub unsafe fn sift_rs_ks_name_matches(
     was_nsp: u32,
     target_nsp: u32,
     cand: *const core::ffi::c_char,

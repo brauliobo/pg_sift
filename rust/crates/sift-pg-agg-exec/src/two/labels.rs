@@ -12,10 +12,7 @@ use crate::abi::win_topn::{CTwoArm, CTwoPlan};
 use crate::consts::INT8OID;
 use crate::host::sift_agg_doc_chain;
 use crate::pg::externs::{bms_is_member, get_func_name};
-use crate::two::plan_exports::{
-    sift_rs_two_dist_fuse_class_ok, sift_rs_two_format_agg_label, sift_rs_two_plan_sort_decision,
-    sift_rs_two_reduce_cell_read,
-};
+use crate::two::plan_exports::{sift_rs_two_format_agg_label, sift_rs_two_reduce_cell_read};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -398,7 +395,7 @@ pub(super) unsafe fn sift_two_plan_sort(t: *mut CTwoPlan) -> Result<(), SiftErro
             })?;
             keys = c_try(|| lappend(keys, klist.cast()))?;
         }
-        let act = sift_rs_two_plan_sort_decision(
+        let act = sift_agg_two::plan_cost::plan_sort_decision(
             false,
             true,
             all_matched,
@@ -424,7 +421,7 @@ pub(super) unsafe fn sift_two_dist_fuse_key(
     typid: u32,
 ) -> Result<i16, SiftError> {
     unsafe {
-        if !sift_rs_two_dist_fuse_class_ok(crate::common::agg_class_of_oid(typid)) {
+        if !sift_agg_two::plan_cost::dist_fuse_class_ok(crate::common::agg_class_of_oid(typid)) {
             return Ok(0);
         }
         let af = node_fields(14, a)?;

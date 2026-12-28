@@ -6,7 +6,7 @@ use crate::preagg::live_elem::sift_r3_rs_preagg_elem_patch_matches_group;
 use crate::proj::ctx_key::sift_r3_rs_proj_plan_rest_rows;
 use crate::proj::host_store::{
     sift_r3_rs_f2_store_bind_quals, sift_r3_rs_f2_store_compile_quals,
-    sift_r3_rs_f2_store_par_plan, sift_r3_rs_f2_store_par_stream,
+    sift_r3_rs_f2_store_par_stream,
 };
 use crate::proj::sort_exec::sift_r3_rs_sort_part_next;
 use crate::source::datum_sink::sift_r3_rs_f2_agg_sink;
@@ -15,10 +15,7 @@ use crate::source::plan_injective::{
     sift_r3_rs_agg_scan_morsel_set_cdview, sift_r3_rs_agg_scan_morsel_stream,
     sift_r3_rs_agg_scan_plan, sift_r3_rs_agg_scan_plan_stream,
 };
-use crate::source::small::{
-    sift_r3_rs_agg_price_preagg, sift_r3_rs_derived_list_close_mvcc_cache,
-    sift_r3_rs_derived_list_mvcc_cached,
-};
+use crate::source::small::{sift_r3_rs_agg_price_preagg, sift_r3_rs_derived_list_close_mvcc_cache};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -44,20 +41,6 @@ pub unsafe extern "C" fn sift_agg_price_preagg(
             sift_r3_rs_agg_price_preagg(
                 root, rel, base, spec, scan, groups, input_rows, path, scale_out, &mut r, eb,
             )
-        });
-    }
-    r
-}
-pub unsafe fn sift_derived_list_mvcc_cached(
-    cache: &mut *mut c_void,
-    cache_cx: *mut HostMemCtx,
-    dlp: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-) -> bool {
-    let mut r = false;
-    unsafe {
-        pg_global::call(|eb| {
-            sift_r3_rs_derived_list_mvcc_cached(cache, cache_cx, dlp, snap, &mut r, eb)
         });
     }
     r
@@ -165,11 +148,6 @@ pub unsafe extern "C" fn sift_preagg_elem_patch_matches_group(
     r
 }
 /* ---- proj_host_store / proj_ctx_key / proj_sort_ios / proj_sort_exec ---- */
-pub unsafe fn sift_f2_store_par_plan(s: *mut c_void, out: *mut c_void) {
-    unsafe {
-        pg_global::call(|eb| sift_r3_rs_f2_store_par_plan(s, out, eb));
-    }
-}
 pub unsafe fn sift_f2_store_par_stream(
     s: *mut c_void,
     bytes: usize,

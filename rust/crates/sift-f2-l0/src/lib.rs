@@ -29,19 +29,18 @@ pub use delvec::{
 };
 pub use delvec_codec::{check_v2_coverage, dv_base_crc};
 pub use l0_wire::{
-    L0BatchHeader, L0SlabPageHeader, SIFT_L0_FLUSH_RUNNING, SIFT_L0_HEAPREF_CAP,
-    SIFT_L0_SHARD_ABS_MAX, SIFT_L0_SHARD_DIR_MAGIC, SIFT_L0_SHARD_DIR_SIZE,
-    SIFT_L0_SLAB_FLUSH_ROWS, SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC,
-    SIFT_L0_SLAB_REV, SIFT_L0_SLAB_ROOM, SIFT_L0_SLAB_SEALED, format_batch_slab_page,
-    l0_slab_sum_ok, seal_slab_page,
+    L0SlabPageHeader, SIFT_L0_FLUSH_RUNNING, SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_ABS_MAX,
+    SIFT_L0_SHARD_DIR_MAGIC, SIFT_L0_SHARD_DIR_SIZE, SIFT_L0_SLAB_FLUSH_ROWS,
+    SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV,
+    SIFT_L0_SLAB_ROOM, SIFT_L0_SLAB_SEALED, format_batch_slab_page, l0_slab_sum_ok, seal_slab_page,
 };
 pub use pend_del::{
     PendDelRec, SIFT_PD_TID_MASK, SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED, SIFT_PEND_DEL_FOLD_PAGES,
 };
 pub use rowbuf::cmp_f8;
 pub use wire::{
-    FIRST_NORMAL_XID, FROZEN_XID, INVALID_BLOCK_NO, INVALID_FULL_XID, INVALID_XID, MvccSnapshot,
+    FIRST_NORMAL_XID, FROZEN_XID, INVALID_BLOCK_NO, INVALID_FULL_XID, INVALID_XID,
     SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_BOUND_PAYLOAD, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST,
-    SIFT_KEY_ORDER_MAX, StaticXidOracle, XidOracle, XidStatus, fmix64, pack_tid, put_varint,
-    tid_block, tid_block_bit, tid_offset, unzigzag, xid_is_normal, xid_is_valid, zigzag,
+    SIFT_KEY_ORDER_MAX, fmix64, pack_tid, put_varint, tid_block, tid_block_bit, tid_offset,
+    unzigzag, xid_is_normal, xid_is_valid, zigzag,
 };

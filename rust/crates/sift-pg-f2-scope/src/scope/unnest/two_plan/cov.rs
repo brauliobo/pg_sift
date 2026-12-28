@@ -144,7 +144,7 @@ pub(crate) unsafe fn ts_cov_inner(
     existing_fold: *mut c_void,
     cov: *const c_void,
     streamed: *mut i32,
-    scan_fn: unsafe extern "C" fn(
+    scan_fn: unsafe fn(
         *const c_void,
         *mut c_void,
         *const c_void,

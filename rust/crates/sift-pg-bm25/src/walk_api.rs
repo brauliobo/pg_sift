@@ -32,9 +32,7 @@ use crate::segment::{
     sift_rs_r3_docmap, sift_rs_r3_expand_row, sift_rs_r3_index_sb, sift_rs_r3_load_sb,
     sift_rs_r3_seg_docs_next, sift_rs_r3_seg_nfields,
 };
-use crate::walk_post::{
-    sift_rs_walk_finalize_parts, sift_rs_walk_verify_group_bounds, sift_rs_walk_verify_pos_record,
-};
+use crate::walk_post::{sift_rs_walk_finalize_parts, sift_rs_walk_verify_group_bounds};
 use crate::walk_verify_api::{verify_dead2, verify_live, verify_live2};
 use crate::{SiftAnalyzerConfig, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
@@ -241,7 +239,7 @@ unsafe fn check_record(
                 ),
             );
         }
-        if !sift_rs_walk_verify_pos_record(ckpt, tf, dl, cnt, last, w.stops) {
+        if !sift_bm25::walk_verify::verify_pos_record_meta(ckpt, tf, dl, cnt, last, w.stops) {
             walk_corrupt_fmt(
                 w.seg,
                 format_args!(

@@ -23,8 +23,7 @@ use crate::win::datebin::{CSiftWinxFunc, CSiftWinxVal};
 use crate::win::func::win_pg_catalog_name;
 use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
 use crate::win::plan_exports::{
-    sift_rs_winx_arg_oid_ok, sift_rs_winx_kind_by_name, sift_rs_winx_pow10,
-    sift_rs_winx_result_oid, sift_rs_winx_value_oid_ok,
+    sift_rs_winx_arg_oid_ok, sift_rs_winx_kind_by_name, sift_rs_winx_value_oid_ok,
 };
 use crate::win::stream_abi::{CSiftWinStats, CWinI128};
 use crate::win::winx::{sift_winx_lead_fits, sift_winx_max_pending};
@@ -107,7 +106,7 @@ unsafe fn const_int4(n: *const c_void) -> Result<Option<i32>, SiftError> {
 }
 pub(crate) fn numeric_scaled(d: u64, scale: i32) -> Result<Option<i64>, SiftError> {
     unsafe {
-        let p10 = sift_rs_winx_pow10(scale);
+        let p10 = sift_agg_exec::win::plan::winx_pow10(scale);
         c_try(|| {
             let num = d as usize as *mut c_void;
             if numeric_is_nan(num)
@@ -309,7 +308,7 @@ unsafe fn func_of(
             (*fs).filter = (*w).spec.nfilters;
             (*w).spec.nfilters += 1;
         }
-        let res_oid = sift_rs_winx_result_oid(kind, *(*w).arg_typid.add(f));
+        let res_oid = sift_agg_exec::win::plan::winx_result_oid(kind, *(*w).arg_typid.add(f));
         *(*w).res_typid.add(f) = res_oid;
         Ok(wintype == res_oid)
     }
@@ -601,7 +600,7 @@ pub unsafe fn sift_agg_winx_step(fd: *mut CSiftAggWinxRun, stats: *mut CSiftWinS
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_winx_close(fd: *mut CSiftAggWinxRun) {
+pub unsafe fn sift_agg_winx_close(fd: *mut CSiftAggWinxRun) {
     unsafe {
         pwt_pg_entry(|| {
             c_try(|| {

@@ -121,7 +121,7 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
         Ok(true)
     }
 }
-pub unsafe extern "C" fn sift_rs_fsst_chunk_open(
+pub unsafe fn sift_rs_fsst_chunk_open(
     c: *const CChunk,
     f: *mut CFsstChunk,
     ok_out: *mut bool,

@@ -1,6 +1,8 @@
 //! Pure column-eligibility, batch-capacity, and wide-vector slot logic for
 //! `open_scan` (`src/agg/open_scan.h`), `#![forbid(unsafe_code)]`.
 
+use crate::agg_tail::SIFT_AGG_SCALE_DATUM;
+use crate::unnest::plan::SAGG_SRC_ATTR;
 use sift_abi::agg::{SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_GROUPING, SAGG_OSA, SAGG_STRING_AGG};
 
 pub(crate) const OPEN_SCAN_MAX_COLS: usize = 256;
@@ -9,10 +11,10 @@ const BOOL_OID: u32 = 16;
 const INT8_OID: u32 = 20;
 const INT2_OID: u32 = 21;
 const INT4_OID: u32 = 23;
-const TEXT_OID: u32 = 25;
+pub(crate) const TEXT_OID: u32 = 25;
 const FLOAT4_OID: u32 = 700;
 const FLOAT8_OID: u32 = 701;
-const VARCHAR_OID: u32 = 1043;
+pub(crate) const VARCHAR_OID: u32 = 1043;
 const DATE_OID: u32 = 1082;
 const TIMESTAMP_OID: u32 = 1114;
 const TIMESTAMPTZ_OID: u32 = 1184;
@@ -24,7 +26,6 @@ use sift_abi::agg::{
     SVEC_F64, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
 };
 
-const SIFT_AGG_SCALE_DATUM: i32 = -1;
 use sift_abi::agg::JSON_LEAF_VIRTUAL_ATT as SIFT_AGG_JLEAF_VATT;
 const SIFT_AGG_JVIRT_VATT: i32 = 3 << 13;
 const SIFT_AGG_JVIRT_SPAN: i32 = 1024;
@@ -36,8 +37,6 @@ const SIFT_AGG_JPRES_VATT: i32 = SIFT_AGG_JVIRT_VATT + 4 * SIFT_AGG_JVIRT_SPAN;
 const SIFT_AGG_JHELD_VATT: i32 = SIFT_AGG_JVIRT_VATT + 5 * SIFT_AGG_JVIRT_SPAN;
 const SIFT_AGG_JINT_VATT: i32 = SIFT_AGG_JVIRT_VATT + 6 * SIFT_AGG_JVIRT_SPAN;
 const SIFT_AGG_JMEMBER_VATT: i32 = SIFT_AGG_JVIRT_VATT + 7 * SIFT_AGG_JVIRT_SPAN;
-
-const SAGG_SRC_ATTR: u32 = 0;
 
 /// Maps a PostgreSQL type OID to its `SiftAggClass`.
 #[must_use]

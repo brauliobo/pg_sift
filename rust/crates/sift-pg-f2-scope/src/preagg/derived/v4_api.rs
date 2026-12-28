@@ -1,26 +1,10 @@
+use crate::c::sift_host_colz_available;
+use crate::f2::preagg::pdl::derived_run::sift_derived_guard_run_direct;
+use crate::f2::preagg::pdl::derived_run::sift_derived_guard_run_subxact;
 use crate::f2::preagg::pdl::derived_run::{
     sift_derived_guard_handle_err, sift_derived_guard_in_parallel,
     sift_derived_read_root_branches_raw,
 };
-#[inline]
-unsafe fn sift_derived_guard_run_direct(
-    fn_cb: SiftSubxactFn,
-    arg: *mut c_void,
-    run_cx: *mut sift_abi::HostMemCtx,
-) {
-    unsafe {
-        crate::f2::preagg::pdl::derived_run::sift_derived_guard_run_direct(fn_cb, arg, run_cx)
-    }
-}
-#[inline]
-fn sift_derived_guard_run_subxact(
-    fn_cb: SiftSubxactFn,
-    arg: *mut c_void,
-    run_cx: *mut sift_abi::HostMemCtx,
-) -> *mut sift_abi::PgErrorData {
-    crate::f2::preagg::pdl::derived_run::sift_derived_guard_run_subxact(fn_cb, arg, run_cx)
-}
-use crate::c::sift_host_colz_available;
 use crate::f2::preagg::trampoline::{sift_derived_bsort_next_try, sift_derived_rec_get_try};
 use crate::host::host_alloc_bytes;
 use crate::host::{sift_index_quarantined, sift_quarantine_planned};

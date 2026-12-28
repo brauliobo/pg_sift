@@ -1,5 +1,6 @@
 //! Safe Rust tenant semi-join -> key-set hint planner rewrite (`src/agg/hybrid/semi_plan.c`).
 
+use crate::agg_heavy::tree::TAG_QUERY;
 pub use crate::pg::FIRST_NORMAL_OID;
 use crate::pg::{TAG_OPEXPR, TAG_PARAM, TAG_SUBLINK, TAG_VAR};
 use sift_host::SiftError;
@@ -59,7 +60,6 @@ pub trait SemiPlanHost {
 }
 
 const TAG_RTR: u64 = 15;
-const TAG_QUERY: u64 = 17;
 const RTE_RELATION: u8 = 0;
 const RELKIND_RELATION: u8 = b'r';
 

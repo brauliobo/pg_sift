@@ -110,7 +110,7 @@ pub unsafe fn sift_r3_part_open(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe extern "C" fn sift_r3_part_open_desc(
+pub unsafe fn sift_r3_part_open_desc(
     rel: *mut sift_abi::HostRel,
     d: *const CPartDesc,
     _part_id: u32,

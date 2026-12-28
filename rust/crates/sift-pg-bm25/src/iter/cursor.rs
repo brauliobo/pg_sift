@@ -4,7 +4,6 @@ use crate::eval_abi::{
     eval_post_open_blob_or_seg,
 };
 use crate::host::{pg_alloc, pg_check_stack};
-use crate::liveness::sift_rs_r3_seg_live_cursor;
 use crate::status::status_ok;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -76,7 +75,7 @@ unsafe fn all_cursor_rs(
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
         let mut c = ptr::null_mut();
-        status_ok(sift_rs_r3_seg_live_cursor(
+        status_ok(crate::seg_live_api::seg_live_cursor_new_rs(
             *p.seg.add(s),
             cx,
             &raw mut c,
@@ -209,26 +208,6 @@ pub(crate) unsafe fn seg_cursor_rs(
     }
 }
 /* ---- C-ABI entrypoints ---- */
-pub unsafe fn sift_rs_r3_eval_seg_cursor(
-    p: &mut CSiftPlan,
-    s: c_int,
-    n: *const CEvalNode,
-    cs: *mut CSegCurs,
-    ic: *const CIterCurs,
-    cx: *mut HostMemCtx,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        match seg_cursor_rs(&mut *p, s as usize, n, cs, ic, cx, err) {
-            Ok(c) => {
-                *out = c;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    }
-}
 pub unsafe fn sift_rs_r3_seg_rank_cursor(
     p: *mut CSiftPlan,
     s: c_int,

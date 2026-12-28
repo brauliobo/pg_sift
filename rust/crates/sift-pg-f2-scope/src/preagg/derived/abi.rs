@@ -102,18 +102,6 @@ pub struct DerivedRootV4 {
     pub epoch_pages: u32,
 }
 const _: () = assert!(size_of::<DerivedRootV4>() == 112);
-/// C-ABI mirror of `GranuleDirPage` header in `src/col/f2/preagg/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct GranuleDirPageHeader {
-    pub magic: u32,
-    pub level: u16,
-    pub n: u16,
-    pub crc32c: u32,
-    pub ordinal: u32,
-    pub root: SiftDerivedLinkHeader,
-}
-const _: () = assert!(size_of::<GranuleDirPageHeader>() == 64);
 /// C-ABI mirror of `DirShape` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

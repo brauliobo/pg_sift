@@ -1,5 +1,5 @@
+use crate::host::agg::sift_rs_scope_hop_attrs;
 use crate::pg_prim::sift_cpg_pfree;
-use crate::{host::agg::sift_rs_scope_hop_attrs, host::agg::sift_rs_scope_journal_rank};
 use crate::{
     host::f2::sift_rs_f2b_group_journals_by_heap, host::f2::sift_rs_f2b_managed_journal_comment,
     host::f2::sift_rs_f2b_pending_journal_clear, host::f2::sift_rs_f2b_pending_journal_has,
@@ -82,7 +82,10 @@ fn journal_cand_rank(ioid: u32, open_idx: *mut c_void, scope_key: i16) -> Result
     let c_att: i64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
         super::host_b2::journal_cand_rank(u64::from(ioid), open_idx.cast(), output, eb)
     })?;
-    Ok(sift_rs_scope_journal_rank(c_att as i16, scope_key))
+    Ok(sift_scope_plan::scan_routing::journal_rank_score(
+        c_att as i16,
+        scope_key,
+    ))
 }
 fn journal_index_inner(
     rel: *mut HostRel,

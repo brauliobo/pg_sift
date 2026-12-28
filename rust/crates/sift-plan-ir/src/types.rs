@@ -446,11 +446,9 @@ pub mod pg_oid {
     pub const TEXT: u32 = 25;
     pub const FLOAT4: u32 = 700;
     pub const FLOAT8: u32 = 701;
-    pub const VARCHAR: u32 = 1043;
     pub const DATE: u32 = 1082;
     pub const TIMESTAMP: u32 = 1114;
     pub const TIMESTAMPTZ: u32 = 1184;
-    pub const INTERVAL: u32 = 1186;
     pub const NUMERIC: u32 = 1700;
     pub const UUID: u32 = 2950;
     pub const JSONB: u32 = 3802;

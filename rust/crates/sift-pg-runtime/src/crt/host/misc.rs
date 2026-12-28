@@ -8,8 +8,7 @@ use crate::crt::host::pg;
 use crate::crt::host::prog_sql::{explain_resource_inner, resource_identity_inner};
 use crate::crt::host::{ERRCODE_OBJECT_NOT_IN_PREREQ, sift_par_host_pfree};
 use crate::crt::memcensus_limits::{
-    CCtxSum, sift_rs_r3_census_at_exit, sift_rs_r3_census_stmt_abort, sift_rs_r3_census_stmt_begin,
-    sift_rs_r3_census_stmt_end,
+    CCtxSum, sift_rs_r3_census_stmt_abort, sift_rs_r3_census_stmt_begin, sift_rs_r3_census_stmt_end,
 };
 #[cfg(feature = "testing")]
 use crate::crt::memcensus_limits::{CLimitRow, sift_rs_r3_limits_assign, sift_rs_r3_limits_parse};
@@ -439,9 +438,7 @@ pub(crate) unsafe fn sift_crt_explain_print_refusals(
         st
     }
 }
-pub fn sift_explain_init() {
-    crate::crt::host::leaf::op_par::init_explain();
-}
+pub(crate) use crate::crt::host::leaf::op_par::init_explain as sift_explain_init;
 pub unsafe extern "C" fn sift_wait(w: u32, ms: i64) {
     unsafe { pg_global::call(|eb| sift_rs_r3_wait(w, ms, eb)) };
 }
@@ -578,9 +575,7 @@ pub unsafe extern "C" fn sift_bgw_check_build() {
         )
     };
 }
-pub fn sift_build_guard_init() {
-    crate::crt::host::leaf::op_par::init_build_guard();
-}
+pub(crate) use crate::crt::host::leaf::op_par::init_build_guard as sift_build_guard_init;
 pub(crate) extern "C" fn sift_crt_census_stmt_begin() {
     sift_rs_r3_census_stmt_begin();
 }
@@ -590,17 +585,10 @@ pub(crate) extern "C" fn sift_crt_census_stmt_abort() {
 pub(crate) unsafe extern "C" fn sift_crt_census_stmt_end(query: *const c_char) {
     unsafe { sift_rs_r3_census_stmt_end(query) };
 }
-pub(crate) fn sift_crt_census_at_exit(has_top: bool) {
-    sift_rs_r3_census_at_exit(has_top);
-}
 #[cfg(feature = "testing")]
-pub fn sift_memcensus_init() {
-    crate::crt::host::leaf::op_par::init_census();
-}
+pub(crate) use crate::crt::host::leaf::op_par::init_census as sift_memcensus_init;
 #[cfg(feature = "testing")]
-pub fn sift_limits_init() {
-    crate::crt::host::leaf::op_par::init_limits();
-}
+pub(crate) use crate::crt::host::leaf::op_par::init_limits as sift_limits_init;
 #[cfg(feature = "testing")]
 pub(crate) unsafe extern "C" fn sift_crt_limits_parse(
     nv: *const c_char,

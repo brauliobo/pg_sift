@@ -61,19 +61,15 @@ struct FlushedPart {
     key_lo: [u8; SIFT_BOUND_BYTES],
 }
 use crate::f2::storage::l0::ops::pg::stage::{
-    sift_r3_sf_href_stage_values_try, sift_r3_sf_maint_here_available,
-    sift_r3_sf_manifest_commit_add_try, sift_r3_sf_note_direct_l1, sift_r3_sf_note_flushes_try,
-    sift_r3_sf_phase_visit, sift_r3_sf_post_part_flushed_try, sift_r3_sf_spill_wide_try,
-    sift_r3_sf_split_lock_try, sift_r3_sf_test_route_moved,
+    sift_r3_sf_maint_here_available, sift_r3_sf_manifest_commit_add_try, sift_r3_sf_note_direct_l1,
+    sift_r3_sf_note_flushes_try, sift_r3_sf_phase_visit, sift_r3_sf_post_part_flushed_try,
+    sift_r3_sf_spill_wide_try, sift_r3_sf_split_lock_try, sift_r3_sf_test_route_moved,
 };
 pub(crate) use crate::f2::storage::l0::ops::pg::stage::{
     sift_r3_sf_note_stage_flush, sift_r3_sf_on_stage_written_try, sift_r3_sf_release_rb_wide,
 };
-#[inline]
-unsafe fn sift_r3_host_mcxt_allocated(cx: *mut sift_abi::HostMemCtx, recursive: bool) -> usize {
-    unsafe { crate::pg::externs::sift_r3_host_mcxt_allocated(cx, recursive) }
-}
 use crate::f2::storage::l0::ops::slab::hooks::sift_fsm_note_orphans;
+use crate::pg::externs::sift_r3_host_mcxt_allocated;
 pub(crate) struct ScratchTopCx {
     caller: *mut sift_abi::HostMemCtx,
     sc: *mut sift_abi::HostMemCtx,
@@ -544,7 +540,7 @@ pub(crate) unsafe fn flush_part_rust(
                         );
                         rc.into_result()?;
                         chunk.rb = crb.cast();
-                        let rc = sift_r3_sf_href_stage_values_try(
+                        let rc = crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_stage_values_try(
                             rel, chunk.rb, pr.rb, &mut next, budget, &mut *err,
                         );
                         rc.into_result()?;

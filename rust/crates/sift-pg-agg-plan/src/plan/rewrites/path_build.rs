@@ -625,7 +625,7 @@ pub unsafe extern "C" fn sift_agg_postgres_path(
     })
 }
 
-pub unsafe extern "C" fn sift_agg_postgres_serial_path(
+pub unsafe fn sift_agg_postgres_serial_path(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
@@ -654,7 +654,7 @@ pub unsafe fn sift_agg_postgres_join_path(p: &mut CAggPlan) -> *mut c_void {
     u2p(unsafe { run_pg(0u64, || postgres_join_path_impl(p)) })
 }
 
-pub unsafe extern "C" fn sift_agg_price_distinct_sorts(
+pub unsafe fn sift_agg_price_distinct_sorts(
     root: *mut sift_abi::HostPlannerInfo,
     out: *mut c_void,
 ) {

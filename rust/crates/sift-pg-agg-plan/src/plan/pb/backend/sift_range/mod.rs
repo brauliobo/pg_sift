@@ -151,9 +151,7 @@ pub fn strip_operands(
     let right = p1;
     Ok(StripOperandsResult { left, right })
 }
-pub fn base_type(type_id: u64) -> Result<u64, SiftError> {
-    crate::plan::host::inlines::sift_base_type(type_id)
-}
+pub use crate::plan::host::inlines::sift_base_type as base_type;
 #[derive(Debug, Default)]
 pub struct DerivedSourcesResult {
     pub summaries: *mut c_void,

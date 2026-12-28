@@ -210,21 +210,6 @@ pub unsafe extern "C" fn sift_agg_source_scan_price(
         Ok(())
     })
 }
-pub unsafe extern "C" fn sift_agg_source_filter_price(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    s: *const CSiftAggRelSource,
-    key: i16,
-    open: *mut f64,
-    total: *mut f64,
-) {
-    ile_pg_entry!((), {
-        unsafe {
-            (*open, *total) = source_price(root, rel, &*s, key, true)?;
-        }
-        Ok(())
-    })
-}
 fn table_qual_cost_impl(
     root: *mut sift_abi::HostPlannerInfo,
     relid: u32,

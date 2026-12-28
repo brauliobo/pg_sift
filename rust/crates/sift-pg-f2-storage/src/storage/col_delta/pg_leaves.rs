@@ -343,9 +343,7 @@ pub(crate) unsafe fn sift_cd_pg_point_row_read_try(
 pub(crate) unsafe fn sift_cd_pg_xid_cache_init(xc: *mut c_void, snap: *mut HostSnap) {
     unsafe { crate::host::sift_xid_cache_init(xc.cast(), snap) };
 }
-pub(crate) unsafe fn sift_cd_pg_vis_inserted(xc: *mut c_void, xmin: u32, cid: u32) -> bool {
-    unsafe { crate::f2::storage::part::vis::sift_vis_inserted_cached(xc, xmin, cid) }
-}
+pub(crate) use crate::f2::storage::part::vis::sift_vis_inserted_cached as sift_cd_pg_vis_inserted;
 pub(crate) unsafe fn sift_cd_pg_snapshot_map_try(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -604,7 +602,7 @@ pub(crate) unsafe fn sift_cd_pg_slab_visit_try(
     pg: *const c_char,
     spec: *const CSiftPartSpec,
     xc: *mut c_void,
-    on_tid: unsafe extern "C" fn(*mut c_void, u64),
+    on_tid: unsafe fn(*mut c_void, u64),
     arg: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {

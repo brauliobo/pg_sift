@@ -83,10 +83,7 @@ pub(crate) unsafe fn sift_buffile_close_unwind(fp: *mut *mut c_void) {
     let mut a = SiftF2aPgArgs::new(&[], &[fp.cast()]);
     f2a_q(12, &mut a);
 }
-#[inline]
-pub(crate) unsafe fn f2a_op(op: u32, a: &mut SiftF2aPgArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::cube::abi::pg::cube::invoke(op, a, err) }
-}
+pub(crate) use crate::cube::abi::pg::cube::invoke as f2a_op;
 #[inline]
 pub(crate) fn f2a_q(op: u32, a: &mut SiftF2aPgArgs) {
     crate::cube::abi::pg::cube_reads::invoke(op, a)

@@ -1,7 +1,5 @@
 use crate::guard::opt_slice;
-use crate::plan::hybrid::bitmask::{
-    CHybridRow, sift_hybrid_point_type, sift_hybrid_tid_of_core, sift_match_page_next,
-};
+use crate::plan::hybrid::bitmask::{CHybridRow, sift_hybrid_tid_of_core, sift_match_page_next};
 use crate::plan::hybrid::state::{
     CSiftAggFoldCol, CSiftHybridBatch, PointColBuf, RustHybState, hyb_matches_ptr, hyb_pm_ptr,
 };
@@ -48,7 +46,7 @@ pub fn setup_point_cols(
                 c.attno
             };
             let typid = s1_exec_6(50, [sh, 20, attno as u32 as u64, 0, 0, 0], 28, 0)?[0] as u32;
-            if !sift_hybrid_point_type(typid) || c.cls == SAGG_C_DATUM {
+            if !sift_planner::hybrid_scan::hybrid_point_type(typid) || c.cls == SAGG_C_DATUM {
                 return Ok(false);
             }
             pcs.push(PointColBuf {
@@ -285,9 +283,7 @@ pub fn hyb_fold_sink_impl(
         Ok(())
     }
 }
-pub fn check_interrupts() -> Result<(), SiftError> {
-    sift_pg_base::pg::check_interrupts()
-}
+pub use sift_pg_base::pg::check_interrupts;
 fn pull_point_row(sh: u64, ptr: &RustHybState) -> Result<Option<(u64, f32)>, SiftError> {
     let has_mit = unsafe { !(*hyb_matches_ptr(ptr)).it.is_null() };
     loop {

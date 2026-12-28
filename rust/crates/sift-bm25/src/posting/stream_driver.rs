@@ -3,6 +3,8 @@
 //! drained from `src/bm25/bridge/posting.c`, `src/bm25/posting/window.h`, and
 //! `src/bm25/posting/tf.h` into `#![forbid(unsafe_code)]` Rust.
 
+use crate::dict::{SIFT_TERM_FMT11, SIFT_TERM_SPARSE};
+use crate::posting::postw_spool_driver::SIFT_F_POFF64;
 use crate::varint::align4;
 use sift_host::SiftError;
 
@@ -16,9 +18,6 @@ use crate::posting::tf::stream_finish_layout;
 use crate::posting::{SIFT_GS_BLKBOUND, SIFT_POST_WINDOW, SiftBmw128, list_restart_count};
 use crate::varint::{get_u24, get_varint_n};
 
-const SIFT_TERM_SPARSE: u8 = 0x01;
-const SIFT_TERM_FMT11: u8 = 0x80;
-const SIFT_F_POFF64: u8 = 0x02;
 pub(crate) const SIFT_KERN_PAD: usize = 64;
 
 /// Phase-visit IDs for testing counters matching `bm25_rank_stream` resource IDs.

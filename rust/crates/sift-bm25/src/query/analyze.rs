@@ -1,4 +1,5 @@
 //! SiftQL query analysis, canonical normalization, and per-field weighing (`src/bm25/query/analyze.c`).
+const NOT_QUALIFIABLE: &str = "a field applies to words, prefixes, patterns, fuzzy terms and phrases, not to regular expressions";
 
 use std::cmp::Ordering;
 
@@ -9,8 +10,6 @@ use crate::analyze::{Analyzer, Token};
 use crate::dict::nfa::Nfa;
 use crate::query::parse::{QueryLimits, canon_pattern, fmt_limit_g, list_node};
 use crate::query::{QKind, QNode, Query};
-
-const NOT_QUALIFIABLE: &str = "a field applies to words, prefixes, patterns, fuzzy terms and phrases, not to regular expressions";
 
 /// Optional host hooks for query analysis (PostgreSQL TS stemmer and POSIX ARE regex compiler).
 pub trait AnalyzeHooks {

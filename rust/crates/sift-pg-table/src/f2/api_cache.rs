@@ -4,7 +4,6 @@ use crate::leaf::mvcc::vis_rel;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
-use sift_shm::RelFileLocator;
 /* ---- MVCC visibility ---- */
 pub unsafe extern "C" fn sift_tbl_f2_vis_begin(
     v: *mut c_void,
@@ -89,12 +88,8 @@ pub unsafe extern "C" fn sift_f2_gcache_get(
         })
     }
 }
-pub fn sift_f2_gcache_frame_new(cx: *mut sift_abi::HostMemCtx) -> *mut c_void {
-    crate::f2::gcache_fb::sift_rs_f2_gcache_frame_new(cx)
-}
-pub unsafe fn sift_f2_gcache_frame_free(f: *mut c_void) {
-    unsafe { crate::f2::gcache_fb::sift_rs_f2_gcache_frame_free(f) }
-}
+pub use crate::f2::gcache_fb::sift_rs_f2_gcache_frame_free as sift_f2_gcache_frame_free;
+pub use crate::f2::gcache_fb::sift_rs_f2_gcache_frame_new as sift_f2_gcache_frame_new;
 pub unsafe fn sift_f2_gcache_cell_str(
     rel: *mut sift_abi::HostRel,
     gb: *const c_void,
@@ -134,6 +129,4 @@ pub unsafe fn sift_f2_gcache_row_pack_block(
         })
     }
 }
-pub unsafe fn sift_f2_gcache_forget(loc: &RelFileLocator) {
-    unsafe { crate::f2::gcache_fb::sift_rs_f2_gcache_forget(loc) }
-}
+pub use crate::f2::gcache_fb::sift_rs_f2_gcache_forget as sift_f2_gcache_forget;

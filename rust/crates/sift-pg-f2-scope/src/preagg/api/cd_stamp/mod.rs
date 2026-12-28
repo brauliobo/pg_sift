@@ -257,7 +257,7 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
         sec
     }
 }
-pub(crate) unsafe extern "C" fn sift_preagg_dv_source_aligned(
+pub(crate) unsafe fn sift_preagg_dv_source_aligned(
     index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
     s: *const SiftCompactLineageSrcC,

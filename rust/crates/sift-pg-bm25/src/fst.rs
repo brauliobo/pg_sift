@@ -5,7 +5,7 @@ use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::dict::fst::{FstBuilder, FstView};
 use sift_host::SiftError;
-pub type SiftFstHashFn = Option<unsafe extern "C" fn(*const u8, usize) -> u64>;
+pub type SiftFstHashFn = Option<unsafe fn(*const u8, usize) -> u64>;
 #[derive(Debug)]
 pub struct RsFstBuilder {
     inner: FstBuilder,

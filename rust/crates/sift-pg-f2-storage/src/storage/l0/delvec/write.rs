@@ -13,10 +13,9 @@ use crate::f2::storage::l0::delvec::{
     SIFT_DVG_RLE_XMAX, SIFT_DVG_SINGLE_XMAX, SIFT_FSM_MAX_EXTENT, SIFT_PAGE_PAYLOAD,
     SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL, SIFT_PART_FLAG_DV_SETTLED,
     desc_u16_mut, desc_u32_mut, desc_u64_mut, payload_bytes, payload_pages, sift_r3_dv_fsm_alloc,
-    sift_r3_dv_fsm_alloc_meta, sift_r3_dv_fsm_alloc_stream, sift_r3_dv_guard_track_blocks,
-    sift_r3_dv_guard_track_extents, sift_r3_dv_meta_upgrade_v2, sift_r3_dv_ops_committed,
-    sift_r3_dv_ops_fxid, sift_r3_dv_set_meta_try, sift_r3_dv_test_fail_replace,
-    sift_r3_dv_write_fn_try,
+    sift_r3_dv_fsm_alloc_meta, sift_r3_dv_fsm_alloc_stream, sift_r3_dv_guard_track_extents,
+    sift_r3_dv_meta_upgrade_v2, sift_r3_dv_ops_committed, sift_r3_dv_ops_fxid,
+    sift_r3_dv_set_meta_try, sift_r3_dv_test_fail_replace, sift_r3_dv_write_fn_try,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{c_char, c_int, c_void};
@@ -459,7 +458,7 @@ pub(crate) fn serialize_dv(
     }
     dvb_finish_impl(&mut b, dir)
 }
-fn dv_write_streams_body_impl(
+pub(crate) fn dv_write_streams_body_impl(
     rel: *mut HostRel,
     part_id: u32,
     streams: *const CDvStream,
@@ -515,7 +514,11 @@ fn dv_write_streams_body_impl(
                 let dir_blk = sift_pg_base::guard::host_out(0u32, |output, eb| {
                     sift_r3_dv_fsm_alloc_meta(rel, output, eb)
                 })?;
-                sift_r3_dv_guard_track_blocks(g, &dir_blk, 1)?;
+                crate::f2::manifest::fsm::release_guard::sift_rs_uncommitted_guard_track_blocks(
+                    g.cast(),
+                    &dir_blk,
+                    1,
+                )?;
                 let next = sift_pg_base::guard::host_out(0, |output, eb| {
                     sift_r3_dv_fsm_alloc_stream(
                         rel,
@@ -715,18 +718,9 @@ pub unsafe extern "C" fn sift_dv_write_streams_body(
 ) {
     unsafe {
         pg_result(p_0, || {
-            sift_r3_dv_write_streams_body(p_0, p_1, p_2, p_3, p_4, p_5, p_6)
+            crate::storage::l0::delvec::write::dv_write_streams_body_impl(
+                p_0, p_1, p_2, p_3, p_4, p_5, p_6,
+            )
         })
     };
-}
-pub fn sift_r3_dv_write_streams_body(
-    rel: *mut HostRel,
-    part_id: u32,
-    streams: *const CDvStream,
-    descs: *const *mut CPartDesc,
-    n: c_int,
-    g: *mut c_void,
-    write_fn: CDvWriteFn,
-) -> Result<(), SiftError> {
-    dv_write_streams_body_impl(rel, part_id, streams, descs, n, g, write_fn)
 }

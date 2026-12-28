@@ -77,13 +77,10 @@ pub struct CSiftUnSlot {
     pub ebits: *mut u64,
     pub strings: *mut c_void,
 }
+use crate::host::sift_agg_key_generic;
 use crate::host::{
     sift_pin_memo_new, sift_pin_slot_filter_a, sift_pin_slot_nrows, sift_pin_slot_view_a,
 };
-#[inline]
-unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, c: *const CSiftAggCol) -> bool {
-    unsafe { crate::host::sift_agg_key_generic(spec, c) }
-}
 #[inline]
 unsafe fn sift_par_words_halted(w: *const c_void) -> bool {
     unsafe { crate::abi::handles::sift_par_words_halted(w.cast()) }

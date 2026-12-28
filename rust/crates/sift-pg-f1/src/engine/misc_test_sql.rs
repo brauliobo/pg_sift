@@ -40,7 +40,7 @@ struct AddPageCtx {
     err: Option<SiftError>,
 }
 #[cfg(feature = "testing")]
-unsafe extern "C" fn add_page_cb(cp: *mut c_void, blk: u32, offmask: *const u64) {
+unsafe fn add_page_cb(cp: *mut c_void, blk: u32, offmask: *const u64) {
     unsafe {
         let ctx = &mut *cp.cast::<AddPageCtx>();
         if ctx.err.is_some() {

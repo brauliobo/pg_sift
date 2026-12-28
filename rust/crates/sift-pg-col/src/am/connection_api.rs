@@ -8,7 +8,6 @@ use crate::am::relation_access::{
 };
 use crate::am::sql::conn_fill_none_try;
 use crate::am::tramps::{CChainRootsPrefix, SIFT_KLL_COLUMNS_PER_PART};
-use crate::host::agg::sift_rs_col_chain_root_hit;
 use crate::host::f1::sift_col_row_key_check;
 use crate::host::table::{
     sift_rs_col_build_rel, sift_rs_col_ops_of_major, sift_rs_col_option_error,
@@ -365,7 +364,7 @@ pub unsafe extern "C" fn sift_chain_root(
     let hoid = unsafe { sift_cpg_rel_oid(heap) };
     let hrelnum = unsafe { cm_rel_info(heap) }.file_number;
     let m = unsafe { &mut *memo };
-    if !sift_rs_col_chain_root_hit(
+    if !sift_col_am::am_orch::chain_root_memo_hit(
         m.roots_read,
         m.rel,
         hoid,

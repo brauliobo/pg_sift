@@ -2,11 +2,9 @@ use crate::common::opt_slice;
 use core::ffi::c_int;
 use core::slice;
 use sift_agg_exec::par::exec::{
-    RadixOutRec, UnitZoneEntry, apply_int_qual_mask, par_col_ns, par_presize_slots,
-    par_qual_int_types_ok, par_read_rows, par_scan_and_serial_ms, par_text_key_ns,
-    par_threads_take, par_unnest_rows, par_unnest_threads_ok, radix_test_gen_row,
-    radix_test_verify, radix_test_wide_key, reduce_unit_zones, sort_and_reindex_stream_units,
-    split_batch_mask_half, stream_units_arena_cap,
+    RadixOutRec, UnitZoneEntry, apply_int_qual_mask, par_scan_and_serial_ms, par_unnest_threads_ok,
+    radix_test_gen_row, radix_test_verify, radix_test_wide_key, reduce_unit_zones,
+    sort_and_reindex_stream_units, split_batch_mask_half,
 };
 /// C-ABI mirror of `SiftI128` (`src/agg/vec.h`, size 16, align 16).
 #[repr(C, align(16))]
@@ -129,9 +127,6 @@ pub unsafe fn sift_rs_par_apply_int_qual(
         }
     }
 }
-pub fn sift_rs_par_qual_int_types_ok(var_oid: u32, const_oid: u32) -> bool {
-    par_qual_int_types_ok(var_oid, const_oid)
-}
 pub unsafe fn sift_rs_par_reduce_unit_zones(
     zones: &[UnitZoneEntry],
 
@@ -147,29 +142,6 @@ pub unsafe fn sift_rs_par_reduce_unit_zones(
         sift_pg_base::guard::write_opt(best_out, best);
         true
     }
-}
-pub fn sift_rs_par_stream_arena_cap(
-    zord: bool,
-    has_hdr: bool,
-    part_ref_bytes: usize,
-    hov: usize,
-    budget: usize,
-    fixed_base: usize,
-    plan_window: usize,
-    blcksz: usize,
-    max_arena: usize,
-) -> usize {
-    stream_units_arena_cap(
-        zord,
-        has_hdr,
-        part_ref_bytes,
-        hov,
-        budget,
-        fixed_base,
-        plan_window,
-        blcksz,
-        max_arena,
-    )
 }
 pub unsafe fn sift_rs_par_sort_stream_units(
     src: *const u8,
@@ -215,57 +187,6 @@ pub unsafe fn sift_rs_par_split_batch_half(
         sift_pg_base::guard::write_opt(nb_out, nb);
     }
 }
-pub fn sift_rs_par_presize_slots(
-    budget: u64,
-    dist_budget: u64,
-    slot_entry_bytes: u64,
-    n: u64,
-) -> u32 {
-    par_presize_slots(budget, dist_budget, slot_entry_bytes, n)
-}
-#[allow(clippy::too_many_arguments)]
-pub fn sift_rs_par_read_rows(
-    is_table: bool,
-    tid_range: bool,
-    rel_rows: f64,
-    rel_tuples: f64,
-    prune_sel: f64,
-    has_sc: bool,
-    answered: f64,
-    budget_rows: f64,
-    rows_in_units: f64,
-    fb: bool,
-) -> f64 {
-    par_read_rows(
-        is_table,
-        tid_range,
-        rel_rows,
-        rel_tuples,
-        prune_sel,
-        has_sc,
-        answered,
-        budget_rows,
-        rows_in_units,
-        fb,
-    )
-}
-pub fn sift_rs_par_unnest_rows(
-    fr: f64,
-    has_unnest: bool,
-    semi: bool,
-    left: bool,
-    has_stats: bool,
-    mean: f64,
-    null_rows: u64,
-    total_rows: u64,
-) -> f64 {
-    par_unnest_rows(
-        fr, has_unnest, semi, left, has_stats, mean, null_rows, total_rows,
-    )
-}
-pub fn sift_rs_par_col_ns(has_derive: bool, is_text_attr: bool, tns: f64, nns: f64) -> f64 {
-    par_col_ns(has_derive, is_text_attr, tns, nns)
-}
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_scan_ms(
     tups: f64,
@@ -283,9 +204,6 @@ pub unsafe fn sift_rs_par_scan_ms(
         par_scan_and_serial_ms(tups, tq, pr, ns, ens, rr, rscale, groups, cold_ns_val);
     unsafe { sift_pg_base::guard::write_opt(serial_out, serial_ms) };
     scan_ms
-}
-pub fn sift_rs_par_text_key_ns(groups: f64) -> f64 {
-    par_text_key_ns(groups)
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_unnest_threads_ok(
@@ -333,23 +251,4 @@ pub unsafe fn sift_rs_par_unnest_threads_ok(
             exact_float,
         )
     }
-}
-pub fn sift_rs_par_threads_take(
-    has_preagg: bool,
-    has_morsels: bool,
-    pin_wanted: bool,
-    par_wanted: bool,
-    unnest_ok: bool,
-    granules: f64,
-    items_min: f64,
-) -> bool {
-    par_threads_take(
-        has_preagg,
-        has_morsels,
-        pin_wanted,
-        par_wanted,
-        unnest_ok,
-        granules,
-        items_min,
-    )
 }

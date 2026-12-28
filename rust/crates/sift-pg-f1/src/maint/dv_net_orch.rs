@@ -107,7 +107,7 @@ pub unsafe fn sift_rs_dv_settle_rec_live(
     part: u32,
     row_lo: u32,
     span: u32,
-    or_bits_cb: unsafe extern "C" fn(rec: *const c_void, mask: *mut u64),
+    or_bits_cb: unsafe fn(rec: *const c_void, mask: *mut u64),
     rec: *const c_void,
     seg_out: *mut *mut SiftColSegmentC,
     live_out: &mut bool,
@@ -149,7 +149,7 @@ impl DvSettleRs {
         part: u32,
         row_lo: u32,
         span: u32,
-        rows_cb: unsafe extern "C" fn(rec: *const c_void, rows: *mut u32),
+        rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32),
         rec: *const c_void,
     ) -> Result<*mut SiftColSegmentC, SiftError> {
         let seg = self.open_seg(seg_gen)?;
@@ -173,7 +173,7 @@ pub unsafe fn sift_rs_dv_settle_rec_keys(
     span: u32,
     count: u32,
     only_live: bool,
-    rows_cb: unsafe extern "C" fn(rec: *const c_void, rows: *mut u32),
+    rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32),
     rec: *const c_void,
     keys_out: *mut u64,
     nkeys_out: *mut u32,
@@ -211,7 +211,7 @@ pub(crate) unsafe fn sift_rs_dv_settle_fold_rec(
     row_lo: u32,
     span: u32,
     count: u32,
-    rows_cb: unsafe extern "C" fn(rec: *const c_void, rows: *mut u32),
+    rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32),
     rec: *const c_void,
     cleared_out: &mut u64,
 ) -> Result<(), SiftError> {
@@ -279,7 +279,7 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
     scx: *mut HostMemCtx,
     segs: &[SiftSegEntry],
     nsegs: c_int,
-    write_cb: unsafe extern "C" fn(
+    write_cb: unsafe fn(
         index: *mut HostRel,
         entry: *const SiftSegEntry,
         net: *mut StringInfoDataC,

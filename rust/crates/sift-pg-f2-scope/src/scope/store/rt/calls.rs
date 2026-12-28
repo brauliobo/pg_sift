@@ -7,10 +7,7 @@ pub(crate) unsafe fn sift_scope_am_owner(storage: *const CScopeStorageFull) -> *
 pub(crate) use crate::f2::scope::store::types::{
     sift_maint_step_active, sift_maint_step_lock_waiter,
 };
-#[inline]
-pub(crate) fn sift_maint_step_bytes() -> u64 {
-    crate::host::sift_maint_step_bytes()
-}
+pub(crate) use crate::host::sift_maint_step_bytes;
 #[inline]
 pub(crate) unsafe fn sift_part_tail_read(
     rel: *mut sift_abi::HostRel,
@@ -27,25 +24,16 @@ pub unsafe fn sift_derived_record(
     unsafe { crate::f2::preagg::derived_ledger_api::sift_derived_record(ledger.cast(), src_gen) }
         .cast()
 }
-pub(crate) use crate::f2::scope::store::pg_leaf::sift_f2_step_budget;
-#[inline]
-pub(crate) unsafe fn sift_meta_resolve_minor(rel: *mut sift_abi::HostRel) -> u16 {
-    unsafe { crate::host::sift_meta_resolve_minor(rel) }
-}
 pub(crate) use crate::f2::scope::store::mem_repl_rt::sift_mem_init;
+pub(crate) use crate::f2::scope::store::pg_leaf::sift_f2_step_budget;
+pub(crate) use crate::host::sift_meta_resolve_minor;
 #[inline]
 pub(crate) fn sift_maint_stage(phase: i32, done: u64, total: u64) {
     crate::host::sift_maint_stage(phase as u32, done, total)
 }
-#[inline]
-pub(crate) fn sift_f2_progress_phase(phase: i32) {
-    crate::host::sift_f2_progress_phase(phase)
-}
 pub(crate) use crate::f2::scope::store::types::sift_maint_step_spent;
-#[inline]
-pub(crate) fn sift_maint_aux_workers(delta: i32) {
-    crate::host::sift_maint_aux_workers(delta)
-}
+pub(crate) use crate::host::sift_f2_progress_phase;
+pub(crate) use crate::host::sift_maint_aux_workers;
 pub(crate) use crate::host::sift_par_barrier_init;
 #[inline]
 pub(crate) unsafe fn sift_par_barrier_arrive(m: *mut c_void, event: u32) -> bool {
@@ -59,13 +47,10 @@ pub(crate) unsafe fn sift_par_barrier_lead(m: *mut c_void, event: u32) {
 pub(crate) unsafe fn sift_par_barrier_await(m: *mut c_void, n: i32, event: u32) {
     unsafe { crate::host::sift_par_barrier_await(m.cast(), n, event) }
 }
+pub(crate) use crate::f2::cube::api::sift_scope_build_key_bytes;
 pub(crate) use crate::host::{
     sift_par_end, sift_par_wait, sift_par_worker_begin, sift_par_worker_end,
 };
-#[inline]
-pub(crate) fn sift_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) -> usize {
-    crate::f2::cube::api::sift_scope_build_key_bytes(shape, timed)
-}
 #[inline]
 pub(crate) unsafe fn sift_scope_build_begin(
     spec: *const CScopeBuildSpec,

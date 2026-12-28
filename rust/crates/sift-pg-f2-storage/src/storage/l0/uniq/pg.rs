@@ -255,7 +255,7 @@ pub(super) unsafe fn row_has_key(
         Ok(eq)
     }
 }
-unsafe extern "C" fn slab_key_fp_cb(arg: *mut c_void, slot: *mut c_void) -> u64 {
+unsafe fn slab_key_fp_cb(arg: *mut c_void, slot: *mut c_void) -> u64 {
     unsafe {
         let s = &mut *arg.cast::<UniqueSlabKey>();
         if s.status != SiftStatus::Ok {
@@ -620,7 +620,7 @@ pub unsafe fn sift_r3_uniq_plan_hydrated_get_try(
     }
     st
 }
-unsafe extern "C" fn part_tag_put_cb(arg: *mut c_void, fp: u64) -> bool {
+unsafe fn part_tag_put_cb(arg: *mut c_void, fp: u64) -> bool {
     unsafe {
         let t = &mut *arg.cast::<PartTags>();
         if t.n == t.cap {

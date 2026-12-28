@@ -19,7 +19,7 @@ use crate::plan::cte::leaf::{
     PG_SL_ANY, fd_get, fd_set, node_tags, p_bms_member, p_lappend, p_list_len, p_list_nth,
     p_list_vec, pg_is_18_plus,
 };
-use crate::plan::cte::tree::{WalkCtrl, postagg_raises, walk_children, walk_expr};
+use crate::plan::cte::tree::{WalkCtrl, postagg_raises, walk_children};
 use crate::plan::host::client;
 use crate::plan::host::client::read;
 use crate::plan::host::cte;
@@ -425,7 +425,4 @@ impl GsetHost for PgCteHost {
         client::fd_set(q.raw.cast(), FD_Q_GDISTINCT, 0);
         Ok(())
     }
-}
-pub fn _gset_walk_probe_noop(n: u64) -> Result<bool, SiftError> {
-    walk_expr(n, false, &mut |_| Ok(WalkCtrl::Skip))
 }

@@ -29,11 +29,7 @@ pub extern "C" fn sift_rs_names_before_clear() {
         st.name.clear();
     }
 }
-pub unsafe extern "C" fn sift_rs_names_before_set(
-    relid: u32,
-    schema: *const c_char,
-    name: *const c_char,
-) {
+pub unsafe fn sift_rs_names_before_set(relid: u32, schema: *const c_char, name: *const c_char) {
     unsafe {
         if let Ok(mut st) = BEFORE_STATE.lock() {
             st.relid = relid;
@@ -49,7 +45,7 @@ pub unsafe extern "C" fn sift_rs_names_before_set(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_names_before_get(
+pub unsafe fn sift_rs_names_before_get(
     relid: u32,
     schema_out: *mut *mut c_char,
     name_out: *mut *mut c_char,

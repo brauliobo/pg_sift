@@ -195,7 +195,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_key_preds(
+    raw sift_rs_col_key_preds(
         keys: *const c_void,
         nkeys: i32,
         k_ptr: *mut crate::host::types::CColKeys,

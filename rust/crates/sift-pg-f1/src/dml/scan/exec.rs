@@ -10,8 +10,8 @@ use crate::dml::core::{
     slot_locate_rs, store_tuple_free_rs,
 };
 use crate::dml::core_orch::{
-    sift_tbl_page_rec, sift_tbl_vers_build, sift_tbl_vers_page, sift_tbl_vers_rowver,
-    sift_tbl_vers_sb, tbl_rel_impl, zero_row_ver,
+    sift_tbl_page_rec, sift_tbl_vers_build, sift_tbl_vers_page, sift_tbl_vers_sb, tbl_rel_impl,
+    zero_row_ver,
 };
 use crate::dml::fetch::sift_rs_f1_fetch_visible;
 use crate::dml::gscan_exec::{
@@ -732,7 +732,12 @@ unsafe extern "C" fn vblock_tid_visible_cb(arg: *mut c_void, tid: *mut CItemPoin
             }
             let mut rv = zero_row_ver();
             rv.key = tid_key(ip);
-            sift_tbl_vers_rowver(&t.vp, u32::from(ip.ip_posid), &mut rv.xmin, &mut rv.cmin);
+            crate::dml::table::sift_rs_f1_vers_rowver(
+                &t.vp,
+                u32::from(ip.ip_posid),
+                &mut rv.xmin,
+                &mut rv.cmin,
+            );
             Ok(sift_tbl_visible(t.rel, t.st, t.snap, &rv) || chain_visible_rs(t, rv.key)?)
         })
     }

@@ -4,8 +4,8 @@
 //! `ShadowDiskLifecycle` driving `sift_host::ShadowDisk` invariants.
 
 use sift_host::{
-    AllocatedExtent, BlockNo, BlockOwnerKind, BlockState, CommitProof, ExtentRange, ExtentReleaser,
-    LeasedPage, QuarantinedExtent, RelHandle, ShadowDisk, SiftError, SiftPageValidator, XlogGuard,
+    AllocatedExtent, BlockNo, BlockOwnerKind, CommitProof, ExtentRange, LeasedPage,
+    QuarantinedExtent, SiftError,
 };
 
 use crate::wire::SIFT_FSM_NCLASSES;
@@ -109,109 +109,6 @@ impl BlockLifecycleHooks for NoopLifecycle {
     #[inline]
     fn physical_nblocks(&self, fallback: u32) -> u32 {
         fallback
-    }
-}
-
-/// O(1) verified lifecycle adapter driving `sift_host::ShadowDisk`.
-#[derive(Copy, Clone, Debug)]
-pub struct ShadowDiskLifecycle<'a> {
-    disk: &'a ShadowDisk,
-}
-
-impl<'a> ShadowDiskLifecycle<'a> {
-    #[inline]
-    pub const fn new(disk: &'a ShadowDisk) -> Self {
-        Self { disk }
-    }
-}
-
-impl BlockLifecycleHooks for ShadowDiskLifecycle<'_> {
-    fn on_alloc_blocks(&self, range: ExtentRange) -> Result<AllocatedExtent, SiftError> {
-        self.disk.alloc_extent_at(range.start, range.nblocks)
-    }
-
-    fn on_promote_live(
-        &self,
-        ext: AllocatedExtent,
-        proof: &CommitProof,
-        kind: BlockOwnerKind,
-        generation: u64,
-    ) -> ExtentRange {
-        self.disk.promote_to_live(ext, proof, kind, generation)
-    }
-
-    fn on_lease_allocated(&self, ext: AllocatedExtent, slot: u32) -> Result<LeasedPage, SiftError> {
-        self.disk.lease_allocated(ext, slot)
-    }
-
-    fn on_return_leased(&self, page: LeasedPage) {
-        self.disk.release_uncommitted_leased(page);
-    }
-
-    fn on_release_uncommitted(&self, ext: AllocatedExtent) {
-        self.disk.release_uncommitted_extent(ext);
-    }
-
-    fn on_quarantine_extent(&self, range: ExtentRange, safe_xid: u64) -> QuarantinedExtent {
-        self.disk.quarantine_extent(range, safe_xid)
-    }
-
-    fn on_quarantine_leased(&self, leased: LeasedPage, safe_xid: u64) -> QuarantinedExtent {
-        self.disk.quarantine_leased(leased, safe_xid)
-    }
-
-    fn on_free_quarantined_block(&self, blk: BlockNo) {
-        self.disk.free_block(blk);
-    }
-
-    fn on_retire_internal_page(&self, blk: BlockNo) -> Result<(), SiftError> {
-        let q = self.disk.quarantine_extent(ExtentRange::single(blk)?, 0);
-        let _ = self.disk.reclaim_quarantined(q, 0);
-        Ok(())
-    }
-
-    fn on_mark_new_free_blocks(&self, range: ExtentRange) -> Result<(), SiftError> {
-        let ext = self.disk.alloc_extent_at(range.start, range.nblocks)?;
-        self.disk.release_uncommitted_extent(ext);
-        Ok(())
-    }
-
-    fn on_sweep_orphan_block(
-        &self,
-        blk: BlockNo,
-        quarantine_xid: Option<u64>,
-    ) -> Result<(), SiftError> {
-        match (self.disk.block_state(blk), quarantine_xid) {
-            (BlockState::AllocatedUncommitted, _) => {
-                self.disk.free_block(blk);
-                if let Some(xid) = quarantine_xid {
-                    let ext = self.disk.alloc_extent_at(blk, 1)?;
-                    let mut tx = XlogGuard::start(self.disk, RelHandle::null())?;
-                    let s = tx.register_full(blk)?;
-                    sift_host::init_sift_page(tx.page_mut(s), 4, 0, 0, 0);
-                    let proof = tx.commit(&SiftPageValidator)?;
-                    let range = self
-                        .disk
-                        .promote_to_live(ext, &proof, BlockOwnerKind::PartData, 0);
-                    let _ = self.disk.quarantine_extent(range, xid);
-                }
-            }
-            (BlockState::Live { .. } | BlockState::Leased { .. }, Some(xid)) => {
-                let _ = self.disk.quarantine_extent(ExtentRange::single(blk)?, xid);
-            }
-            (BlockState::Live { .. } | BlockState::Leased { .. }, None) => {
-                let q = self.disk.quarantine_extent(ExtentRange::single(blk)?, 0);
-                let _ = self.disk.reclaim_quarantined(q, 0);
-            }
-            _ => {
-                self.disk.free_block(blk);
-            }
-        }
-        Ok(())
-    }
-
-    fn physical_nblocks(&self, _fallback: u32) -> u32 {
-        self.disk.nblocks()
     }
 }
 

@@ -4,12 +4,11 @@
 
 use crate::plan::cte::tree::WalkCtrl;
 use crate::plan::host::invoke;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_void};
 
 use sift_host::SiftError;
 use sift_planner::analytical_plan::is_pg_count_agg;
 
-use crate::guard::opt_slice;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
@@ -618,11 +617,6 @@ pub unsafe extern "C" fn sift_agg_plain_var(n: *const c_void) -> *const c_void {
     u2p(plain_var_impl(p2u(n)))
 }
 
-pub unsafe fn sift_agg_has_outer_vars(n: *mut c_void, allowed: c_int) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe { run_pg(false, || has_outer_vars_impl(p2u(n), allowed)) }
-}
-
 pub unsafe extern "C" fn sift_agg_case_when(cond: *mut c_void, e: *mut c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || case_when_impl(p2u(cond), p2u(e))) })
@@ -677,77 +671,6 @@ pub unsafe extern "C" fn sift_agg_add_sort_clause(
     u2p(unsafe { run_pg(0u64, || add_sort_clause_impl(p2u(tle), p2u(tlist), need_lt)) })
 }
 
-pub unsafe fn sift_agg_stmt_walk(
-    stmt: *const c_void,
-    visit: *mut c_void,
-    arg: *mut c_void,
-) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(false, || {
-            stmt_walk_impl(p2u(stmt), p2u(visit), p2u(arg), false)
-        })
-    }
-}
-
-pub unsafe fn sift_agg_stmt_has_node(
-    stmt: *const c_void,
-    pred: *mut c_void,
-    arg: *const c_void,
-) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(false, || {
-            stmt_walk_impl(p2u(stmt), p2u(pred), p2u(arg), true)
-        })
-    }
-}
-
-pub fn sift_agg_query_is_simple_arm(
-    q: *const c_void,
-    expect_aggs: bool,
-    allow_sublinks: bool,
-) -> bool {
-    query_is_simple_arm_impl(p2u(q), expect_aggs, allow_sublinks)
-}
-
-pub unsafe fn sift_agg_collect_union_arms(
-    sq: *const c_void,
-    node: *const c_void,
-    want_all: bool,
-    rej_sb: bool,
-    max_arms: c_int,
-    arm_ok: *mut c_void,
-    arg: *mut c_void,
-    refs_out: &mut *mut c_void,
-) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(false, || {
-            let mut refs = { p2u(*refs_out) };
-            let ok = collect_union_arms_impl(
-                p2u(sq),
-                p2u(node),
-                want_all,
-                rej_sb,
-                max_arms,
-                p2u(arm_ok),
-                p2u(arg),
-                &mut refs,
-            )?;
-
-            *refs_out = u2p(refs);
-
-            Ok(ok)
-        })
-    }
-}
-
-pub unsafe fn sift_agg_is_pg_count_agg(a: *const c_void) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe { run_pg(false, || is_pg_count_agg_impl(p2u(a))) }
-}
-
 pub unsafe extern "C" fn sift_agg_collect_queries_walker(
     n: *mut c_void,
     out: *mut *mut c_void,
@@ -778,40 +701,6 @@ pub fn collect_sublinks_impl(n: u64, mode: i32) -> Result<u64, SiftError> {
     Ok(out)
 }
 
-pub unsafe fn sift_agg_collect_sublinks(node: *mut c_void, mode: c_int) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe { run_pg(0u64, || collect_sublinks_impl(p2u(node), mode)) })
-}
-
-pub fn ptrs_to_list_impl(ptrs: *const *const c_void, n: u32) -> Result<u64, SiftError> {
-    // SAFETY: caller guarantees `ptrs` has `n` readable elements when `n > 0`.
-    let slice = unsafe { opt_slice(ptrs, n as usize) };
-    let mut l = 0u64;
-    for &p in slice {
-        l = lappend(l, p2u(p))?;
-    }
-    Ok(l)
-}
-
-pub unsafe fn sift_agg_ptrs_to_list(ptrs: *const *const c_void, n: u32) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe { run_pg(0u64, || ptrs_to_list_impl(ptrs, n)) })
-}
-
-pub unsafe fn sift_agg_ungroup_expr(q: *mut c_void, n: *mut c_void) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe { run_pg(p2u(n), || ungroup_expr_impl(p2u(q), p2u(n))) })
-}
-
-pub unsafe fn sift_agg_add_nulling_relids(q: *mut c_void, target_rti: u32, added: *mut c_void) {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg((), || {
-            add_nulling_relids_impl(p2u(q), target_rti, p2u(added))
-        });
-    }
-}
-
 pub unsafe fn sift_agg_query_has_or(q: *const c_void) -> bool {
     if q.is_null() {
         return false;
@@ -833,9 +722,4 @@ pub unsafe fn sift_agg_col_only_elem_slot0(
 ) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || col_only_elem_slot0_impl(spec, c, reject_empty)) }
-}
-
-pub unsafe fn sift_agg_mapped_distinct_cells(p: *const CAggPlan) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe { run_pg(false, || mapped_distinct_cells_impl(p)) }
 }

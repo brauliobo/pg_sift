@@ -42,71 +42,13 @@ unsafe fn sift_r3_cells_spill_if_over(g: *mut CSiftAggGroup, err: *mut SiftErrBu
     unsafe { crate::spill::group_ops::sift_rs_group_spill_if_over(g.cast(), err) }
 }
 
-#[inline]
-unsafe fn sift_r3_cells_dist_fused_group_arms(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
-    f: i32,
-    v: *const CSiftVec,
-    arms: u64,
-    chunk: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller guarantees pointers are valid.
-    unsafe {
-        crate::group::dist_fused::sift_rs_group_dist_fused_group_arms(
-            g, set, f, v, arms, chunk, err,
-        )
-    }
-}
+use crate::group::dist_fused::sift_rs_group_dist_fused_group_arms as sift_r3_cells_dist_fused_group_arms;
 
-#[inline]
-unsafe fn sift_r3_cells_dist_group_rows(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
-    agg: i32,
-    argvec: *const *mut CSiftVec,
-    chunk: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller guarantees pointers are valid.
-    unsafe {
-        crate::group::dist_ops::sift_rs_group_dist_group_rows(g, set, agg, argvec, chunk, err)
-    }
-}
+use crate::group::dist_ops::sift_rs_group_dist_group_rows as sift_r3_cells_dist_group_rows;
 
-#[inline]
-unsafe fn sift_r3_cells_dist_fused_plain_arms(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
-    f: i32,
-    v: *const CSiftVec,
-    arms: u64,
-    bs: *const CSiftBatchSel,
-    frows: *const u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller guarantees pointers are valid.
-    unsafe {
-        crate::group::dist_fused::sift_rs_group_dist_fused_plain_arms(
-            g, set, f, v, arms, bs, frows, err,
-        )
-    }
-}
+use crate::group::dist_fused::sift_rs_group_dist_fused_plain_arms as sift_r3_cells_dist_fused_plain_arms;
 
-#[inline]
-unsafe fn sift_r3_cells_dist_plain(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
-    agg: i32,
-    n_raw: u16,
-    take: *const u64,
-    argvec: *const *mut CSiftVec,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller guarantees pointers are valid.
-    unsafe { crate::group::dist::sift_rs_group_dist_plain(g, set, agg, n_raw, take, argvec, err) }
-}
+use crate::group::dist::sift_rs_group_dist_plain as sift_r3_cells_dist_plain;
 
 use crate::leaf::{
     group_filter_take_c, group_row_takes_c, sift_r3_agg_set_bytes, sift_r3_cells_enter_pg,

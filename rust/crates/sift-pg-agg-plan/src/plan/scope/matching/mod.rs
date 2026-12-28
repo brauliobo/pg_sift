@@ -334,9 +334,7 @@ fn second_shape(b: u64, rtis: u64, leg: &CSiftScopeLeg) -> Result<Option<(i32, i
         Ok(None)
     }
 }
-fn why_cstr(code: u8) -> *const c_char {
-    sift_rs_scope_match_why(code)
-}
+use self::sift_rs_scope_match_why as why_cstr;
 fn first_path(
     a: u64,
     r: i32,

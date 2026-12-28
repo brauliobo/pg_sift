@@ -13,8 +13,8 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY, SIFT_COL_FORMAT_SETS, SIFT_COL_FORMAT_SUPER,
     SIFT_COL_FORMAT_TAGS, SIFT_COL_FORMAT_WIDE, SIFT_COLD_SCOPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR,
     SIFT_ESET_ROWS, SIFT_PAGG_SCOPE_DIM_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, SiftColFillC,
-    SiftColSBRefC, VersUnitC, sift_r3_fill_batch, sift_r3_first_unit_cb, sift_r3_mcxt_switch,
-    sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
+    SiftColSBRefC, VersUnitC, sift_r3_first_unit_cb, sift_r3_mcxt_switch, sift_r3_si_init,
+    sift_r3_sw_write, sift_sw_tell,
 };
 use crate::common::{align8_u64, corrupt_err, err_from_buf, status_from_u32};
 use crate::core::batch_copy::sift_cbatch_kinds_exact;
@@ -569,7 +569,7 @@ pub unsafe fn sift_rs_colw_add(
             colw_add_inner(w, &*b)
         } else {
             let view = sift_cfound_view(w.found, b);
-            let fill_res = sift_r3_fill_batch(w.fill, view);
+            let fill_res = crate::leaf::pg::batch(w.fill.cast(), view.cast());
             let add_res = fill_res.and_then(|()| colw_add_inner(w, &*view));
             sift_cfound_done(w.found);
             add_res

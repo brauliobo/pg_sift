@@ -39,33 +39,27 @@ pub use crate::ile::periodic_text::{
     sift_agg_search_key_first, sift_agg_text_clause, sift_agg_text_match,
 };
 pub use crate::ile::safety::{
-    agg_planned_qual_may_raise, agg_query_has_rls, agg_query_reads_rls, agg_query_rte_has_rls,
-    agg_query_sorts_raise, agg_rel_security_ok, agg_relid_has_rls, agg_rte_has_rls,
+    agg_planned_qual_may_raise, agg_query_has_rls, agg_query_reads_rls, agg_rel_security_ok,
+    agg_relid_has_rls, agg_rte_has_rls,
 };
 pub use crate::ile::safety_pred::{
-    agg_cte_body_expr_may_raise_stack, agg_index_complete, agg_node_has_extern_param,
-    agg_node_has_param, agg_node_may_raise, agg_node_nonstrict, agg_node_null_on_null,
-    agg_op_strategy, agg_planned_expr_may_raise, agg_planned_virtual_expr_may_raise,
-    agg_query_aggs_may_raise, agg_query_expr_may_raise, agg_query_qual_may_raise,
-    agg_type_equal_image, initplan_ok,
+    agg_index_complete, agg_node_has_extern_param, agg_node_has_param, agg_node_may_raise,
+    agg_node_null_on_null, agg_op_strategy, agg_planned_expr_may_raise,
+    agg_planned_virtual_expr_may_raise, agg_query_aggs_may_raise, agg_type_equal_image,
+    initplan_ok,
 };
 pub use crate::ile::unique_key::{
     sift_agg_att_not_null, sift_agg_unique_key, sift_agg_unique_key_under,
 };
 pub use crate::ile::util::{
     sift_agg_force_price, sift_agg_rel_owned, sift_agg_rel_row_frac, sift_agg_rel_sorted_by,
-    sift_list_hash, sift_node_hash,
 };
 pub use crate::pg::p2u;
 pub use crate::plan::bridge::shells_spill::sift_agg_unnest_length_vars;
 pub use crate::plan::cte::exports::{
-    sift_agg_derived_col, sift_agg_doc_nulls_as_presence, sift_agg_gen_raises,
-    sift_agg_lateral_raising_ok, sift_agg_pg_derived_col, sift_agg_plan_column,
-    sift_agg_plan_expr_column, sift_agg_plan_index, sift_agg_plan_json_test,
-    sift_agg_plan_json_vars, sift_agg_plan_opfamily, sift_agg_plan_rows_notnull,
-    sift_agg_plan_table, sift_agg_plan_unnest_keys, sift_agg_read_numeric_path, sift_agg_read_of,
-    sift_agg_single_refused, sift_agg_window_isolates_key, sift_cte_cols_read,
-    sift_cte_join_needs_deferred_fence,
+    sift_agg_lateral_raising_ok, sift_agg_pg_derived_col, sift_agg_plan_index,
+    sift_agg_plan_json_vars, sift_agg_plan_table, sift_agg_plan_unnest_keys, sift_agg_read_of,
+    sift_agg_window_isolates_key, sift_cte_cols_read, sift_cte_join_needs_deferred_fence,
 };
 pub use crate::plan::fuse::api::{sift_agg_fuse_plan_ok, sift_agg_fuse_plan_paths};
 pub use crate::plan::fuse::show::sift_agg_json_length_qual;
@@ -126,8 +120,7 @@ pub use crate::plan::scope::plan_path::emit::{
 pub use crate::plan::scope::route_plan::plan::sift_agg_scope_route_attach;
 pub use crate::plan::spill::ht::sift_genkey_supported;
 pub use crate::plan::star::plan::{
-    sift_agg_compile_restore, sift_agg_group_key_resno, sift_agg_star_column,
-    sift_agg_star_rows_paths,
+    sift_agg_group_key_resno, sift_agg_star_column, sift_agg_star_rows_paths,
 };
 pub use crate::plan::unnest::elements_quals::sift_agg_unnest_elem_qual;
 pub use crate::plan::unnest::exists::inits::sift_agg_exists_adopt_inits;

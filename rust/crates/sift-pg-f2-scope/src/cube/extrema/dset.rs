@@ -212,25 +212,7 @@ pub(crate) fn ext_sub2(
     let l2 = ext_sub_side2(s, m, 1, dmax, dmax_c, dmax2_p, smax, smax_c, smax2_p, smin);
     l1 || l2
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn time_merge(
-    has_time: &mut bool,
-    tmin: &mut i64,
-    tmax: &mut i64,
-    tnn: &mut u64,
-    tmin_c: &mut u64,
-    tmax_c: &mut u64,
-    shas: bool,
-    smin: i64,
-    smax: i64,
-    snn: u64,
-    smin_c: u64,
-    smax_c: u64,
-) {
-    sift_f2_cube::shape::time_merge(
-        has_time, tmin, tmax, tnn, tmin_c, tmax_c, shas, smin, smax, snn, smin_c, smax_c,
-    );
-}
+pub(crate) use sift_f2_cube::shape::time_merge;
 pub(crate) fn time_add_one(
     has_time: &mut bool,
     tmin: &mut i64,

@@ -12,26 +12,7 @@ use sift_ht::fuse_safety::{
 };
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec, CSiftAggXElem};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_planner::fusion_safety::{fuse_sort_op_safe, jsonb_col_raising_read};
-pub fn sift_rs_jsonb_col_raising_read(
-    jmember: c_int,
-    jleaf: c_int,
-    jtype: bool,
-    jint: bool,
-    jsonb_cast: bool,
-    typid: u32,
-    member_read_id: c_int,
-) -> c_int {
-    jsonb_col_raising_read(
-        jmember,
-        jleaf,
-        jtype,
-        jint,
-        jsonb_cast,
-        typid,
-        member_read_id,
-    )
-}
+use sift_planner::fusion_safety::fuse_sort_op_safe;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CFuseIo {
@@ -50,8 +31,7 @@ impl Default for CFuseIo {
         }
     }
 }
-pub type CFuseCb =
-    unsafe extern "C" fn(c_int, *const c_void, *mut CFuseIo, *mut SiftErrBuf) -> SiftStatus;
+pub type CFuseCb = unsafe fn(c_int, *const c_void, *mut CFuseIo, *mut SiftErrBuf) -> SiftStatus;
 #[inline]
 fn col_from_c(c: &CSiftAggCol) -> FuseColIr {
     FuseColIr {

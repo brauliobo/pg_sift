@@ -37,8 +37,7 @@ pub struct SiftEntC {
     pub key: i64,
     pub code: u64,
 }
-pub type SiftEntSrcReadFn =
-    unsafe extern "C" fn(src: *mut c_void, out: *mut SiftEntC, m: u32) -> u32;
+pub type SiftEntSrcReadFn = unsafe fn(src: *mut c_void, out: *mut SiftEntC, m: u32) -> u32;
 /// C-ABI mirror of `SiftBlob` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

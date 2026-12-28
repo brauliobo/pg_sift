@@ -3,6 +3,10 @@
 //! Safe segment walk, liveness verification, live-bound candidate heap, and
 //! field-length verification.
 
+use crate::dict::{
+    SIFT_TERM_ALL_TF1, SIFT_TERM_BMW128, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_POS64,
+    SIFT_TERM_SPARSE,
+};
 use crate::varint::align4;
 use core::cmp::Ordering;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -12,15 +16,8 @@ use crate::bitmap::{tid_blk, tid_gid};
 use crate::{SIFT_BLK_PAGES, SIFT_BLK_SHIFT, SIFT_BLKS_PER_SB, SIFT_SB_PAGES};
 
 const SIFT_DF_CLASSES: usize = 9;
-const SIFT_POS_EVERY: u64 = 32;
+pub(crate) const SIFT_POS_EVERY: u64 = 32;
 const SIFT_BMW128_SIZE: u64 = 128;
-
-const SIFT_TERM_SPARSE: u8 = 0x01;
-const SIFT_TERM_INLINE: u8 = 0x02;
-const SIFT_TERM_ALL_TF1: u8 = 0x04;
-const SIFT_TERM_POS: u8 = 0x08;
-const SIFT_TERM_BMW128: u8 = 0x20;
-const SIFT_TERM_POS64: u8 = 0x40;
 
 const SIFT_DF_CLASS_LO: [u32; SIFT_DF_CLASSES] = [1, 2, 3, 16, 128, 1024, 8192, 65536, 524288];
 

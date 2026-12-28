@@ -16,7 +16,8 @@
   7. naming: reject arbitrary numeric/part/letter/ext/aux/misc/util/common/rs
      filename suffixes and parent-directory prefix duplication (`dir/dir_*.rs`).
   8. Reject growth in pointer encodings and retired planner dispatch functions.
-  9. Private extern C functions must be exported or referenced as function values.
+  9. An extern C function must be exported, or C must be able to reach its address: a cast, a macro argument, a repr(C)
+     field or a parameter. One that Rust only calls or binds in a Rust host table uses the Rust ABI.
 
   scripts/check/rust-hygiene.py                    the gate
   scripts/check/rust-hygiene.py --update-baseline  lower baseline rows (never raises)
@@ -98,6 +99,8 @@ class Source:
         self.ffi_exports, self.extern_c_imports = set(), []
         self.c_functions = set()
         self.private_c_functions = {}
+        self.value_uses = set()
+        self.aliases = []
         self.retired_dispatchers = []
         self.thread_local_count = 0
         self.pg_panic_count = 0
@@ -169,6 +172,7 @@ class Source:
                 lo, hi = self.span(start, end)
                 if hi - lo + 1 >= 40:
                     self.inline_40_count += 1
+        self._scan_value_uses()
 
     def _scan_abi_and_ffi(self, tok_attrs, is_abi, is_ffi):
         words, lines, n = self.words, self.lines, len(self.words)
@@ -231,9 +235,7 @@ class Source:
                     self.inline_fn_tokens.add(i)
                 if words[i - 2:i] == ["extern", '"C"']:
                     self.c_functions.add(name)
-                    prefix = words[max(0, i - 4):i - 2]
-                    public = prefix[-1:] == ["pub"] or prefix == ["pub", "unsafe"]
-                    if not public and not no_mangle and export_name is None:
+                    if not no_mangle and export_name is None:
                         self.private_c_functions[name] = lines[i + 1]
                 if name in RETIRED_DISPATCHERS:
                     self.retired_dispatchers.append((lines[i + 1], name))
@@ -243,6 +245,20 @@ class Source:
                     self.ffi_exports.add(export_name or name)
                 repr_c, no_mangle, export_name, has_inline = False, False, None, False
             i += 1
+
+    def _scan_value_uses(self):
+        """Names used other than by a call, a definition or an import, and the (name, alias) pairs of imports."""
+        words, importing = self.words, False
+        for i, word in enumerate(words):
+            if word in ("use", ";"):
+                importing = word == "use"
+            elif self.norm[i] == "i":
+                following = words[i + 1] if i + 1 < len(words) else ""
+                if importing:
+                    if following == "as" and i + 2 < len(words):
+                        self.aliases.append((word, words[i + 2]))
+                elif following != "(" and words[i - 1] != "fn":
+                    self.value_uses.add(word)
 
     def span(self, start, end):
         return self.lines[start], self.lines[end - 1]
@@ -537,25 +553,15 @@ def check_hygiene(tree, paths, sources):
             if name in ffi_exports and src.path.startswith(SELF_FFI_CRATES) and not src.path.startswith(INFLIGHT_SELF_FFI_PREFIXES):
                 print(f"{src.path}:{ln}: no-self-ffi: extern \"C\" imports `{name}` which the workspace exports; call it directly via Rust module path", file=sys.stderr)
                 ok = False
-    private = defaultdict(dict)
+    used = set().union(*(src.value_uses for src in sources))
+    aliases = [pair for src in sources for pair in src.aliases]
+    while more := {name for name, alias in aliases if alias in used} - used:
+        used |= more
     for src in sources:
-        for name, line in src.private_c_functions.items():
-            private[src.path.split("/")[2]][name] = (src.path, line)
-    for src in sources:
-        candidates = private[src.path.split("/")[2]]
-        importing = False
-        for i, word in enumerate(src.words):
-            if word in ("use", ";"):
-                importing = word == "use"
-            elif word in candidates:
-                following = src.words[i + 1:i + 2]
-                if following == ["as"] or (not importing and following != ["("]):
-                    del candidates[word]
-    for candidates in private.values():
-        for name, (path, line) in sorted(candidates.items()):
-            print(f"{path}:{line}: use the Rust ABI for {name} unless it is exported or passed as a callback",
-                  file=sys.stderr)
-            ok = False
+        for name, line in sorted(src.private_c_functions.items()):
+            if name not in used:
+                print(f"{src.path}:{line}: use the Rust ABI for {name} unless it is exported or passed as a callback", file=sys.stderr)
+                ok = False
     callbacks = {key: fn for src in sources for key, fn in src.callbacks.items()}
     c_functions = {(src.path.split("/")[2], fn) for src in sources for fn in src.c_functions}
     for src in sources:
@@ -689,6 +695,13 @@ def selftest():
              'use inner::helper; fn call() { unsafe { helper() } }')
         ok, err = run()
         assert not ok and "use the Rust ABI for helper" in err, err
+        w(b, 'pub unsafe extern "C" fn helper() {}\nmod inner { use super::helper as run; fn call() { unsafe { run() } } }')
+        ok, err = run()
+        assert not ok and "use the Rust ABI for helper" in err, err
+        for reach in ("helper as *const u8", "register!(cx, helper)", "Ops { drop: Some(helper) }"):
+            w(b, 'pub extern "C" fn helper() {}\nfn bind() { let _ = ' + reach + "; }")
+            ok, err = run()
+            assert ok, err
         w(b, '#[unsafe(no_mangle)] extern "C" fn exported() {}\n'
              '#[unsafe(export_name = "symbol")] unsafe extern "C" fn named() {}')
         w("postgres/callbacks/demo.h", "")

@@ -87,8 +87,7 @@ pub use crate::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 pub use crate::leaf::sift_r3_win_var_read;
 use crate::leaf::{
     create_allocset, sift_r3_cstring_to_text_in, sift_r3_datum_copy_in, sift_r3_datum_size,
-    sift_r3_get_typlenbyval, sift_r3_win_dict_intern, sift_r3_win_dict_spill,
-    sift_r3_win_var_write,
+    sift_r3_get_typlenbyval, sift_r3_win_dict_intern, sift_r3_win_var_write,
 };
 #[inline]
 pub unsafe fn frame_row_tag(row: *const u8) -> u64 {
@@ -130,10 +129,7 @@ unsafe fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
         ((unsafe { *v.nan.add(r >> 6) } >> (r & 63)) & 1) != 0
     }
 }
-#[inline]
-unsafe fn vec_int_at(v: &CSiftVec, r: usize) -> i64 {
-    unsafe { crate::common::vec_int_at(v, r) }
-}
+use crate::common::vec_int_at;
 pub unsafe fn with_win_func_flags<R>(
     spec: *const CSiftWindowSpec,
     flag_of: impl Fn(&CSiftWinFuncSpec) -> bool,
@@ -326,7 +322,7 @@ unsafe fn spill_start(fb: &mut CSiftWinFrameBuf, err: *mut SiftErrBuf) -> SiftSt
                         return st;
                     }
                 }
-                let st = sift_r3_win_dict_spill(
+                let st = crate::win::dict::sift_rs_win_dict_spill(
                     &ff.dict,
                     fb.part_cx,
                     fb.var_spill,

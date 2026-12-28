@@ -25,9 +25,8 @@ pub(crate) const FCLAUSE_DIM_TAG_MASK: i32 = 0xE000;
 /// Small-dimension join row budget (`dim_compose.c::SIFT_SCOPE_DIM_JOIN_PLAN_ROWS`).
 pub(crate) const DIM_JOIN_PLAN_ROWS: f64 = 1024.0;
 
+use crate::plan_core::GRAIN_DAY;
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
-/// `SCOPE_GRAIN_DAY` ordinal (`sift-abi`).
-const GRAIN_DAY: u8 = 2;
 
 /// Encodes a per-aggregate dim filter `fclause` (`SCOPE_FCLAUSE_DIM_MAKE`).
 #[inline]

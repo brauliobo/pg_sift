@@ -302,7 +302,10 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     let nd = (*dptr).n;
                     crate::f2::storage::part::skip_build::needs_dict_bitset(f.spec.skip_decl, c, nd)
                         || (nd <= SIFT_PAG_DIST_BM_BITS as u32
-                            && sift_r3_p1_preagg_decl_distinct(f.spec.preagg_decl, c as c_int))
+                            && crate::host::sift_preagg_decl_distinct(
+                                f.spec.preagg_decl.cast(),
+                                c as c_int,
+                            ))
                 };
                 if m.kind == (SIFT_CELL_STR as u8) && m.astext && m.str_p.len() >= 64 && !skip_promo
                 {

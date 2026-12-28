@@ -85,13 +85,7 @@ struct UnCubeRunCtx {
     c: *mut UnCubeState,
     err: Option<SiftError>,
 }
-unsafe extern "C" fn un_cube_strview_cb(
-    cp: *mut c_void,
-    e: c_int,
-    row: u32,
-    dict: *const c_void,
-    code: u32,
-) {
+unsafe fn un_cube_strview_cb(cp: *mut c_void, e: c_int, row: u32, dict: *const c_void, code: u32) {
     let ctx = unsafe { &mut *cp.cast::<UnCubeRunCtx>() };
     if ctx.err.is_some() {
         return;

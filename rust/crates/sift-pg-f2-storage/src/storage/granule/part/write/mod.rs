@@ -507,7 +507,7 @@ pub(crate) fn granule_summarize_impl(
             sift_pg_base::pg::error::check_status(rc, &eb)?;
         }
         if !range_types.is_null() {
-            let rc = sift_r3_gpw_range_zone_build_try(
+            let rc = crate::f2::storage::granule::put::sift_rs_range_zone_build(
                 st_ref.range_zones,
                 g,
                 cnt,

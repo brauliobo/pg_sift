@@ -34,7 +34,7 @@ pub static sift_test_dir_leaf_max: AtomicI32 = AtomicI32::new(0);
 #[unsafe(no_mangle)]
 pub static sift_test_dir_root_max: AtomicI32 = AtomicI32::new(0);
 #[inline]
-pub(crate) fn leaf_cap() -> u32 {
+pub fn leaf_cap() -> u32 {
     #[cfg(feature = "testing")]
     {
         let v = sift_test_dir_leaf_max.load(Ordering::Relaxed);
@@ -56,7 +56,7 @@ pub(crate) fn root_cap() -> u32 {
     SIFT_CHAIN_ROOT_CAP as u32
 }
 #[inline]
-pub(crate) fn flat_max() -> i32 {
+pub fn flat_max() -> i32 {
     #[cfg(feature = "testing")]
     {
         let v = sift_test_dir_flat_max.load(Ordering::Relaxed);
@@ -66,12 +66,8 @@ pub(crate) fn flat_max() -> i32 {
     }
     SIFT_DIR_FLAT_MAX as i32
 }
-pub fn sift_dirchain_leaf_cap() -> u32 {
-    leaf_cap()
-}
-pub fn sift_dir_flat_max() -> i32 {
-    flat_max()
-}
+pub use self::flat_max as sift_dir_flat_max;
+pub use self::leaf_cap as sift_dirchain_leaf_cap;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDirEntries {

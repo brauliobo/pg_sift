@@ -250,7 +250,7 @@ pub unsafe extern "C" fn sift_agg_elem_eval_where_eq_str(
         true
     }
 }
-unsafe extern "C" fn eval_step_cb(
+unsafe fn eval_step_cb(
     arg: *mut c_void,
     k: c_int,
     ev: *const CSiftVec,
@@ -492,7 +492,7 @@ pub unsafe extern "C" fn sift_agg_row_tests_bind_dims(
         Ok(())
     });
 }
-unsafe extern "C" fn eval_part_cb(
+unsafe fn eval_part_cb(
     arg: *mut c_void,
     k: c_int,
     i: c_int,
@@ -518,7 +518,7 @@ unsafe extern "C" fn eval_part_cb(
         crate::guard::run_ffi(err, _f)
     }
 }
-unsafe extern "C" fn eval_or_arm_cb(
+unsafe fn eval_or_arm_cb(
     arg: *mut c_void,
     k: c_int,
     g_idx: c_int,
@@ -540,7 +540,7 @@ unsafe extern "C" fn eval_or_arm_cb(
         crate::guard::run_ffi(err, _f)
     }
 }
-unsafe extern "C" fn eval_dim_cb(
+unsafe fn eval_dim_cb(
     arg: *mut c_void,
     k: c_int,
     ev: *const CSiftVec,

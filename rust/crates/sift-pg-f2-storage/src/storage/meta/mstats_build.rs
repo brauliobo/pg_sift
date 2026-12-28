@@ -140,7 +140,7 @@ pub unsafe fn sift_mstats_add_joint_hashes(
     let combined = mix64(ha ^ hb.wrapping_mul(0x9E37_79B9_7F4A_7C15));
     sift_mstats_ndv_add_hash(&mut br.joints[j].ndv, combined);
 }
-pub unsafe extern "C" fn sift_mstats_set_ndv_exact(b: *mut SiftMStatsBuilder, c: i32, ndv: u32) {
+pub unsafe fn sift_mstats_set_ndv_exact(b: *mut SiftMStatsBuilder, c: i32, ndv: u32) {
     if b.is_null() || c < 0 {
         return;
     }

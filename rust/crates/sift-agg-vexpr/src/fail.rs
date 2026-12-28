@@ -7,8 +7,6 @@
 
 use core::fmt;
 
-use sift_host::SiftError;
-
 /// Error captured from a PostgreSQL host fallback expression (`E_HOST`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PgHostErr {
@@ -84,32 +82,6 @@ impl VexprErrKind {
             Self::Host(h) => h.message.as_str(),
         }
     }
-
-    /// Converts this `vexpr` error into a workspace [`SiftError`].
-    pub fn to_sift_error(&self) -> SiftError {
-        match self {
-            Self::Int2OutOfRange
-            | Self::Int4OutOfRange
-            | Self::Int8OutOfRange
-            | Self::FloatOverflow
-            | Self::FloatUnderflow
-            | Self::TimestampOutOfRange
-            | Self::DateOutOfRange => SiftError::range(self.message().to_owned()),
-            Self::DivisionByZero
-            | Self::FloatDivisionByZero
-            | Self::NegativeSubstrLen
-            | Self::InvalidParameterValue(_) => SiftError::invalid(self.message().to_owned()),
-            Self::NumericNanUnsupported => SiftError::unsupported(
-                self.message(),
-                "Run the statement with sift.enable_agg = off.",
-            ),
-            Self::Host(h) => SiftError::new(sift_host::SiftErrorKind::HostPropagate {
-                msg: h.message.clone(),
-                detail: h.detail.clone(),
-                hint: h.hint.clone(),
-            }),
-        }
-    }
 }
 
 impl fmt::Display for VexprErrKind {
@@ -117,27 +89,6 @@ impl fmt::Display for VexprErrKind {
         write!(f, "[{}] {}", self.sqlstate(), self.message())
     }
 }
-
-/// First failing row in a vectorized expression batch.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct VexprBatchError {
-    pub row: u32,
-    pub kind: VexprErrKind,
-}
-
-impl VexprBatchError {
-    pub fn to_sift_error(&self) -> SiftError {
-        self.kind.to_sift_error()
-    }
-}
-
-impl fmt::Display for VexprBatchError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "row {}: {}", self.row, self.kind)
-    }
-}
-
-impl std::error::Error for VexprBatchError {}
 
 /// Row-major error precedence lattice (`Fail` in `agg/vexpr/vexpr.h`).
 ///

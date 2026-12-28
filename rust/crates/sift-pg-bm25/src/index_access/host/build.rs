@@ -214,7 +214,6 @@ pub(crate) unsafe fn bm25a_ranges_exec_write_try(
         )
     }
 }
-use sift_pg_core::sys::runtime::spool::sift_spool_arena_size;
 /* ---- Build leaves (bm25a_leaf_build) ---- */
 pub(crate) unsafe fn bm25a_build_check_heap_try(heap: *mut HostRel) -> Result<(), SiftError> {
     unsafe { Bm25aCall::new((heap,)).invoke(bm25a_leaf_build, 0) }?;
@@ -463,14 +462,6 @@ pub(crate) unsafe fn bm25a_build_merge_to_run_try(
             crate::runs::entry::sift_merge_to_run(runs.cast(), count, budget, home.cast()).cast()
     })
 }
-pub(crate) unsafe fn bm25a_build_shrink_work(
-    runs: *mut *mut c_void,
-    n: c_int,
-    fanin: c_int,
-    budget: usize,
-) -> u64 {
-    unsafe { crate::runs::entry::sift_shrink_work(runs.cast(), n, fanin, budget) }
-}
 pub(crate) unsafe fn bm25a_build_shrink_runs_try(
     runs: *mut *mut c_void,
     n: c_int,
@@ -482,12 +473,7 @@ pub(crate) unsafe fn bm25a_build_shrink_runs_try(
         crate::runs::entry::sift_shrink_runs(runs.cast(), n, target, budget, home.cast())
     })
 }
-pub(crate) fn bm25a_build_spool_arena_size(budget: usize) -> usize {
-    sift_spool_arena_size(budget)
-}
-pub(crate) fn bm25a_build_par_divisor(nworkers: c_int) -> f64 {
-    crate::bm25::sift_par_divisor(nworkers)
-}
+pub(crate) use crate::bm25::sift_par_divisor as bm25a_build_par_divisor;
 pub(crate) unsafe fn bm25a_build_shared_info(
     shared: *const c_void,
     ldr: *const sift_abi::HostParallelLeader,

@@ -56,9 +56,7 @@ unsafe fn bl_flag(mut r: SiftF2BlReq, out: &mut bool, err: &mut SiftErrBuf) -> S
     }
     st
 }
-pub(crate) fn bl_unlock_rel_buf(buf: c_int) {
-    crate::f2::storage::build::du::unlock_release_buf(buf);
-}
+pub(crate) use crate::f2::storage::build::du::unlock_release_buf as bl_unlock_rel_buf;
 fn fresh_idx(h: &CHrefIo, blk: u32) -> usize {
     for i in 0..h.nfresh as usize {
         if h.fresh[i].blk == blk {

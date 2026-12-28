@@ -1,8 +1,8 @@
 use crate::f2::storage::abi::base::{
     CColIn, CColPromo, CDictEnc, CPartBuf, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO,
-    SIFT_CHINT_BOOL, SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHINT_VIEW, sift_f2d_aux_bloom_ok,
-    sift_f2d_aux_skip_budget, sift_f2d_aux_skip_caps, sift_f2d_aux_trigram_ok, sift_f2d_dict_code,
-    sift_f2d_limit_skip_off_max, sift_f2d_part_buf_append_try,
+    SIFT_CHINT_BOOL, SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHINT_VIEW, sift_f2d_aux_skip_budget,
+    sift_f2d_aux_skip_caps, sift_f2d_dict_code, sift_f2d_limit_skip_off_max,
+    sift_f2d_part_buf_append_try,
 };
 use crate::f2::storage::abi::structs::CSiftRows;
 use core::ffi::{c_char, c_int, c_void};
@@ -685,7 +685,7 @@ pub unsafe fn sift_rs_skip_build(
                 });
             } else if budget > 0
                 && (c != lead || col.kind == (SIFT_CELL_STR as i32))
-                && sift_f2d_aux_bloom_ok(aux, ndict)
+                && crate::f2::storage::meta::aux_budget::sift_aux_bloom_ok(aux.cast(), ndict)
             {
                 cands.push(Candidate {
                     col: c,
@@ -707,7 +707,12 @@ pub unsafe fn sift_rs_skip_build(
             } else if budget > 0
                 && col.kind == (SIFT_CELL_STR as i32)
                 && !small_dict
-                && sift_f2d_aux_trigram_ok(aux, true, avg_len(col, nrows), promoted)
+                && crate::f2::storage::meta::aux_budget::sift_aux_trigram_ok(
+                    aux.cast(),
+                    true,
+                    avg_len(col, nrows),
+                    promoted,
+                )
             {
                 cands.push(Candidate {
                     col: c,

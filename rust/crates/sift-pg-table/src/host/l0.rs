@@ -16,7 +16,7 @@ rs_unsafe fn sift_del_bulk(
     fold: bool,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> c_int;
-c_unsafe fn sift_del_route(
+rs_unsafe fn sift_del_route(
     p_0: *mut HostRel,
     p_1: u64,
     p_2: *const u8,
@@ -96,14 +96,14 @@ rs_try fn sift_r3_gbuf_cell(
     row: u16,
     cell: *mut c_void,
     out_decoded: *mut bool);
-c_try fn sift_r3_gbuf_decode(
+rs_try fn sift_r3_gbuf_decode(
     gb_p: *mut c_void,
     phys: c_int,
     kind: c_int);
 rs_unsafe fn sift_r3_gbuf_tids(gb_p: *mut c_void,
     out: *mut *const u64) -> Result<(), sift_host::SiftError>;
 rs_try fn sift_r3_l0_pace_pay_try();
-c_try fn sift_r3_l0_slab_read_full(
+rs_try fn sift_r3_l0_slab_read_full(
     rel: *mut HostRel,
     part_id: u64,
     head: u32,
@@ -140,7 +140,7 @@ rs_unsafe fn sift_r3_pin_granule_tids(rel: *mut HostRel,
     pin_p: *mut c_void,
     g: u32,
     out: *mut u64) -> Result<(), sift_host::SiftError>;
-c_try fn sift_r3_pin_open(
+rs_try fn sift_r3_pin_open(
     rel: *mut HostRel,
     store: *mut crate::types::CSiftF2Store,
     d: *const CPartDesc,
@@ -162,7 +162,7 @@ rs_try fn sift_r3_rowbuf_new_named(
     spec: *const c_void,
     name: *const c_char,
     out: *mut *mut CRowBuf);
-c_try fn sift_r3_stage_add(
+rs_try fn sift_r3_stage_add(
     rel: *mut HostRel,
     st: *mut sift_abi::HostTransactionStage,
     key: *const u8,
@@ -180,7 +180,7 @@ rs_unsafe fn sift_r3_stage_add_batch(rel: *mut HostRel, st: *mut sift_abi::HostT
 rs_unsafe fn sift_r3_stage_cancel_tid(st: *mut sift_abi::HostTransactionStage,
     tid: u64,
     out: *mut bool) -> Result<(), sift_host::SiftError>;
-c_try fn sift_r3_stage_delete(
+rs_try fn sift_r3_stage_delete(
     st: *mut sift_abi::HostTransactionStage,
     key: *const u8,
     tid: u64,
@@ -188,7 +188,7 @@ c_try fn sift_r3_stage_delete(
 rs_unsafe fn sift_r3_stage_delete_spec_abort(st: *mut sift_abi::HostTransactionStage,
     key: *const u8,
     tid: u64) -> Result<(), sift_host::SiftError>;
-c_try fn sift_r3_stage_delete_update(
+rs_try fn sift_r3_stage_delete_update(
     st: *mut sift_abi::HostTransactionStage,
     key: *const u8,
     old_tid: u64,
@@ -204,7 +204,7 @@ rs_unsafe fn sift_r3_stage_find_insert(
 rs_unsafe fn sift_r3_stage_flush(rel: *mut HostRel) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_r3_stage_flush_host_pending(rel: *mut HostRel) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_r3_stage_flush_with_deletes(rel: *mut HostRel) -> Result<(), sift_host::SiftError>;
-c_try fn sift_r3_stage_get(
+rs_try fn sift_r3_stage_get(
     rel: *mut HostRel,
     spec: *const c_void,
     out: *mut *mut sift_abi::HostTransactionStage);

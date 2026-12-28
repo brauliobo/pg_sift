@@ -141,7 +141,6 @@ impl WorkerLocal {
 sift_pg_base::pg_backend_local! {
     static WORKER: RefCell<WorkerLocal> = const { RefCell::new(WorkerLocal::new()) };
 }
-unsafe extern "C" {}
 pub fn sift_worker_define(kind: i32, main: CWorkerMainFn) {
     if (kind as usize) < SIFT_WK_N {
         WORKER.with(|c| c.borrow_mut().mains[kind as usize] = main);

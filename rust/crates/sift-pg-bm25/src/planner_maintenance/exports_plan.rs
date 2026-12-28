@@ -288,13 +288,9 @@ pub unsafe extern "C" fn bm25_v_step_heap(arg: *mut c_void) {
     }
 }
 #[cfg(feature = "testing")]
-pub fn mem_track(shared: *mut c_void, slot: c_int) {
-    seg_test::mem_track_rs(shared, slot);
-}
+pub(crate) use seg_test::mem_clear_rs as mem_clear;
 #[cfg(feature = "testing")]
-pub fn mem_clear() {
-    seg_test::mem_clear_rs();
-}
+pub(crate) use seg_test::mem_track_rs as mem_track;
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mem_sample() {

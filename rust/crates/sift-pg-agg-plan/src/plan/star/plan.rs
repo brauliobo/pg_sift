@@ -444,10 +444,6 @@ pub unsafe extern "C" fn sift_agg_compile_snap(p: *const c_void) -> CSiftAggComp
     s
 }
 
-pub fn sift_agg_compile_restore(p: *mut c_void, s: *const CSiftAggCompileSnap) {
-    let _ = call_sp(175, [p2u(p), p2u(s), 0, 0, 0, 0], 0);
-}
-
 pub unsafe extern "C" fn sift_agg_group_key_resno(
     root: *const sift_abi::HostPlannerInfo,
     idx: c_int,

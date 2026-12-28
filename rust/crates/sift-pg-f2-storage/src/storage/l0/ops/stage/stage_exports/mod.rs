@@ -247,7 +247,7 @@ pub unsafe fn sift_r3_stage_discard(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_r3_stage_get(
+pub unsafe fn sift_r3_stage_get(
     rel: *mut sift_abi::HostRel,
     spec: *const c_void,
     out: *mut *mut sift_abi::HostTransactionStage,
@@ -298,7 +298,7 @@ pub fn sift_r3_stage_host_staged(
     bound_stages(st)
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_stage_add(
+pub unsafe fn sift_r3_stage_add(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTransactionStage,
     key: *const u8,

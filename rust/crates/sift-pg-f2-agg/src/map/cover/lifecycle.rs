@@ -22,8 +22,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SAGG_COUNT_ROWS;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
@@ -31,10 +29,7 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 unsafe extern "C" {
     fn sift_derived_list_close_validations(validations: *mut c_void);
 }
-#[inline]
-unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, key: *const CSiftAggCol) -> bool {
-    unsafe { sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic(spec, key) }
-}
+use sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic;
 #[inline]
 unsafe fn sift_preagg_stored_close(stored: *mut c_void) {
     unsafe { crate::preagg::core::source_ledger::sift_preagg_stored_close(stored.cast()) };

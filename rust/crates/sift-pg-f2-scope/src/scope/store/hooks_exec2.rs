@@ -7,7 +7,7 @@ use core::ptr;
 use sift_f2_scope_store::hooks_exec2::{
     AbsorbedCellRec, CowExtentRef, V3ManifestItem, V3PartDirItem, absorb_fresh_dead_rows,
     build_obj_from_meta_flat, classify_readiness_retired, cow_select_unretained_extents,
-    cow_validate_root_hdr, diff_absorbed_cells, is_plain_measure_leaf, match_granule_member_batch,
+    diff_absorbed_cells, is_plain_measure_leaf, match_granule_member_batch,
     pair_pages_index_layout, pair_share_scan_stats, plan_v3_partition_scan, sort_dedup_member_keys,
     verify_absorbed_subset,
 };
@@ -160,32 +160,6 @@ pub(crate) fn sift_rs_f2b_cow_unretained_extents(
     *idx_out = ptr_out;
     *nidx_out = drop.len() as u32;
     Ok(())
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn sift_rs_f2b_cow_validate_root_hdr(
-    magic: u32,
-    expected_magic: u32,
-    nextents: u32,
-    min_ext: u32,
-    max_ext: u32,
-    first_gen: u64,
-    owner_gen: u64,
-    hdr_bytes: u64,
-    ext_bytes: u64,
-    sec_len: u64,
-) -> u8 {
-    cow_validate_root_hdr(
-        magic,
-        expected_magic,
-        nextents,
-        min_ext,
-        max_ext,
-        first_gen,
-        owner_gen,
-        hdr_bytes,
-        ext_bytes,
-        sec_len,
-    )
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_v3_scan_plan(

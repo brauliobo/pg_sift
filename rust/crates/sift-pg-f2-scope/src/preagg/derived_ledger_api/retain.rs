@@ -2,9 +2,8 @@ use super::{
     CDerivedOutput, CU64SetPrefix, SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_READY,
     SIFT_DERIVED_RETAINED, SIFT_FSM_QUEUE_CAP, append_record, derived_track_payload_gen,
     record_is_slice, sift_derived_get, sift_derived_ledger_account_part, sift_fsm_release,
-    sift_host_derived_u64set_free, sift_host_derived_u64set_has,
-    sift_host_derived_u64set_new_retain, sift_spool_budget, sift_spool_close, sift_spool_read,
-    sift_spool_rewind, sift_spool_write,
+    sift_host_derived_u64set_free, sift_host_derived_u64set_new_retain, sift_spool_budget,
+    sift_spool_close, sift_spool_read, sift_spool_rewind, sift_spool_write,
 };
 use crate::c::sift_host_free;
 use crate::guard::opt_slice;
@@ -226,7 +225,7 @@ pub(crate) unsafe fn derived_retain_superseded(
                 j += 1;
                 if !is_synthetic_gen((*br).link.src_gen)
                     && (*br).link.src_gen != skip_gen
-                    && sift_host_derived_u64set_has(retain, (*br).link.src_gen)
+                    && crate::f2::preagg::part::u64set_has(retain.cast(), (*br).link.src_gen)
                 {
                     (*br).link.flags |= SIFT_DERIVED_RETAINED;
                     have_b = true;

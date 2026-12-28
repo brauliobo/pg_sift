@@ -53,8 +53,8 @@ pub(crate) use crate::leaf::segment_callbacks::{
 };
 use crate::leaf::segment_callbacks::{
     sift_r3_dv_bits, sift_r3_format_error, sift_r3_live_bits, sift_r3_live_byte_kept,
-    sift_r3_live_init_check, sift_r3_release_live_pin, sift_r3_seg_read_header_used,
-    sift_r3_set_unit_view_fill, sift_r3_sr_get_copy, sift_r3_sr_init, sift_r3_sr_release,
+    sift_r3_seg_read_header_used, sift_r3_set_unit_view_fill, sift_r3_sr_get_copy, sift_r3_sr_init,
+    sift_r3_sr_release,
 };
 #[inline]
 fn seg_is_keyed(e: &SiftSegEntry) -> bool {
@@ -445,7 +445,7 @@ pub(crate) unsafe fn cseg_open_impl(
                     "The directory entry says the segment has unfrozen rows but it has no version section.",
                 ));
             }
-            sift_r3_live_init_check(seg)?;
+            crate::leaf::pg::live_check(seg.cast())?;
             let nterms = h.nterms as usize;
             pvr.dict = host_alloc(mcxt, nterms * size_of::<*mut SiftCDictC>(), 8, true).cast();
             pvr.stream_cx = host_alloc(mcxt, nterms * size_of::<*mut HostMemCtx>(), 8, true).cast();
@@ -460,7 +460,7 @@ pub(crate) unsafe fn cseg_open_impl(
 }
 pub(crate) unsafe fn cseg_close_impl(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
-        sift_r3_release_live_pin(seg)?;
+        crate::leaf::pg::release_buffer(seg.cast())?;
         cseg_dict_release_impl(seg)?;
         {
             sift_r3_sr_release(seg);

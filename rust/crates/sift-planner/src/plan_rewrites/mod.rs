@@ -60,9 +60,8 @@ pub(crate) const QF_HAS_MOD_CTE: u64 = 1 << 17;
 pub(crate) const QF_ONE_FROM_REF: u64 = 1 << 21;
 pub(crate) const QF_ONE_FROM_JOIN: u64 = 1 << 22;
 
+pub use crate::analytical_plan::PG_CATALOG_NAMESPACE;
 pub use sift_abi::pg::{DATEOID, TIMESTAMPOID};
-
-pub const PG_CATALOG_NAMESPACE: u32 = 11;
 
 /// Common PostgreSQL function and operator OIDs.
 pub(crate) const INT4_EQ_OP: u32 = 96;

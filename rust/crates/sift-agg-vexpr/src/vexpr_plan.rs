@@ -4,26 +4,17 @@
 //!
 //! 100% `#![forbid(unsafe_code)]`.
 
+use crate::agg_root::{
+    PG_BOOLOID, PG_DATEOID, PG_FLOAT4OID, PG_FLOAT8OID, PG_INT2OID, PG_INT4OID, PG_INT8OID,
+    PG_NUMERICOID, PG_TEXTOID, PG_TIMESTAMPOID, PG_TIMESTAMPTZOID, PG_VARCHAROID,
+};
+use crate::group::PG_BPCHAROID;
 use sift_vec::VEC_WORDS;
 
 use crate::agg_root::agg_vec_type_decode;
 use crate::arith::pow10_i64;
 use crate::ext::lookup_extract_field;
 use crate::ext::lookup_trunc_unit;
-
-const PG_BOOLOID: u32 = 16;
-const PG_INT8OID: u32 = 20;
-const PG_INT2OID: u32 = 21;
-const PG_INT4OID: u32 = 23;
-const PG_TEXTOID: u32 = 25;
-const PG_FLOAT4OID: u32 = 700;
-const PG_FLOAT8OID: u32 = 701;
-const PG_BPCHAROID: u32 = 1042;
-const PG_VARCHAROID: u32 = 1043;
-const PG_DATEOID: u32 = 1082;
-const PG_TIMESTAMPOID: u32 = 1114;
-const PG_TIMESTAMPTZOID: u32 = 1184;
-const PG_NUMERICOID: u32 = 1700;
 
 pub use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,

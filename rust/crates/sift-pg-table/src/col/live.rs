@@ -27,7 +27,7 @@ fn live2_bytes(h: &SiftLive2HeaderDataC) -> u64 {
     h.tbl_off + u64::from(h.nslots) * 4
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
-pub unsafe extern "C" fn sift_rs_dir_clear_order(
+pub unsafe fn sift_rs_dir_clear_order(
     segs: *const SiftSegEntryC,
     nsegs: c_int,
     order: *mut c_int,
@@ -53,7 +53,7 @@ pub unsafe fn dir_clear_order_rs(segs: &[SiftSegEntryC], nsegs: c_int, order: *m
     }
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
-pub unsafe extern "C" fn sift_rs_live_check(
+pub unsafe fn sift_rs_live_check(
     npages: u32,
     nsb: u32,
     nbits: u64,
@@ -72,7 +72,7 @@ pub fn live_check_rs(npages: u32, nsb: u32, nbits: u64, err: *mut SiftErrBuf) ->
     SiftStatus::Ok
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
-pub unsafe extern "C" fn sift_rs_live_fill_page(
+pub unsafe fn sift_rs_live_fill_page(
     page_idx: u32,
     nsb: u32,
     nbits: u64,
@@ -113,7 +113,7 @@ pub unsafe fn live_fill_page_rs(
     }
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
-pub unsafe extern "C" fn sift_rs_live_bits_unpack(
+pub unsafe fn sift_rs_live_bits_unpack(
     raw: *const u8,
     sh: u32,
     n: u32,
@@ -150,12 +150,12 @@ pub unsafe fn live_bits_unpack_rs(raw: *const u8, sh: u32, n: u32, out: *mut u64
     }
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
-pub extern "C" fn sift_rs_live2_bounds_cap(nsb: u32, nslots: u32) -> u32 {
+pub fn sift_rs_live2_bounds_cap(nsb: u32, nslots: u32) -> u32 {
     live2_bounds_cap_rs(nsb, nslots)
 }
 pub use sift_f1_store::live::live2_bounds_cap as live2_bounds_cap_rs;
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
-pub unsafe extern "C" fn sift_rs_live2_header_check(
+pub unsafe fn sift_rs_live2_header_check(
     h: *const SiftLive2HeaderDataC,
     l_nsb: u32,
     l_npages: u32,
@@ -197,7 +197,7 @@ pub fn live2_header_check_rs(
     SiftStatus::Ok
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
-pub unsafe extern "C" fn sift_rs_live2_region_check(
+pub unsafe fn sift_rs_live2_region_check(
     h: *const SiftLive2HeaderDataC,
     sbidx: u32,
     reg0: u64,
@@ -242,7 +242,7 @@ pub fn live2_region_check_rs(
     SiftStatus::Ok
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
-pub unsafe extern "C" fn sift_rs_live2_bounds_hdr_check(
+pub unsafe fn sift_rs_live2_bounds_hdr_check(
     bh: *const SiftLive2BoundsHdrC,
     off: u64,
     written: u64,

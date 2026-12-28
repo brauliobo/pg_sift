@@ -136,7 +136,7 @@ pub unsafe fn sift_win_carry_take(
 ) -> bool {
     unsafe { sift_rs_win_carry_take((*c).rs, tag, v.cast(), n) }
 }
-pub unsafe extern "C" fn sift_win_carry_free(c: *mut CSiftWinCarry) {
+pub unsafe fn sift_win_carry_free(c: *mut CSiftWinCarry) {
     unsafe {
         pwt_pg_entry(|| {
             c_try(|| {
@@ -419,12 +419,8 @@ pub unsafe fn sift_tarena_reset(ar: *mut CSiftTextArena) {
     }
 }
 /* ---- Additional leaf C-ABI entrypoints (split from c_api.rs to stay < 1000 LOC) ---- */
-pub unsafe fn group_dist_live_bytes(g: *const c_void) -> u64 {
-    unsafe { crate::spill::group::sift_rs_group_dist_live_bytes(g) }
-}
-pub unsafe fn group_dist_bytes(g: *const c_void) -> u64 {
-    unsafe { crate::spill::group::sift_rs_group_dist_bytes(g) }
-}
+pub use crate::spill::group::sift_rs_group_dist_bytes as group_dist_bytes;
+pub use crate::spill::group::sift_rs_group_dist_live_bytes as group_dist_live_bytes;
 pub unsafe extern "C" fn sift_agg_vexpr_dup(cx: *mut HostMemCtx, q: *const u8) -> *mut c_void {
     unsafe {
         pwt_pg_entry(|| {

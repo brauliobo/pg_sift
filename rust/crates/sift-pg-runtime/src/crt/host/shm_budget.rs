@@ -9,7 +9,7 @@ use core::ffi::c_int;
 use core::sync::atomic::Ordering;
 pub use sift_pg_agg_exec::shared::sys::shm_budget::PgOnExitCb;
 use sift_pg_base::pg::frame::global as pg_global;
-pub type CacheReclaimFn = unsafe extern "C" fn();
+pub type CacheReclaimFn = unsafe fn();
 const SHM_BEFORE_EXIT_CBS_MAX: usize = 128;
 const SHM_DSA_EXIT_CBS_MAX: usize = 32;
 #[derive(Copy, Clone)]
@@ -228,9 +228,7 @@ pub(crate) fn sift_crt_shm_max_mem_assign(newval: c_int) {
         }
     }
 }
-pub fn sift_shm_budget_define_gucs() {
-    crate::crt::host::leaf::op_par::init_shm_budget();
-}
+pub(crate) use crate::crt::host::leaf::op_par::init_shm_budget as sift_shm_budget_define_gucs;
 pub extern "C" fn sift_shm_server_memory_limit() -> usize {
     let kb = unsafe { crate::crt::host::pg_syms::sift_max_server_memory_usage };
     sift_rs_admit_limit_bytes(kb)

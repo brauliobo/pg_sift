@@ -322,7 +322,7 @@ fn bm25_eval_par_and_pg_caches() {
         assert_eq!(sift_rs_segcache_oldest(), 103);
         assert_eq!(sift_rs_segcache_evict_one(), obj_ptr);
         assert_eq!(sift_rs_segcache_bytes(), 0);
-        unsafe extern "C" fn nop_free(_: *mut core::ffi::c_void) {}
+        unsafe fn nop_free(_: *mut core::ffi::c_void) {}
         sift_rs_segcache_drop_file(&loc, nop_free);
     }
 }

@@ -43,7 +43,7 @@ pub unsafe fn sift_agg_star_flat_bytes(r: *const c_void) -> u64 {
     }
     bytes
 }
-pub unsafe extern "C" fn sift_agg_star_flat_write(r: *const c_void, dst: *mut c_char) -> u64 {
+pub unsafe fn sift_agg_star_flat_write(r: *const c_void, dst: *mut c_char) -> u64 {
     unsafe {
         let v = run_view(r);
         let ndims = v.ndims as usize;

@@ -98,7 +98,7 @@ fn stage_part_find(
         }
     }
 }
-unsafe extern "C" fn prefix_row_cb(
+unsafe fn prefix_row_cb(
     _rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     r: c_int,
     arg: *mut c_void,
@@ -109,7 +109,7 @@ struct CancelCtx {
     dead: Vec<u64>,
     hit: Vec<bool>,
 }
-unsafe extern "C" fn cancel_row_cb(
+unsafe fn cancel_row_cb(
     rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     r: c_int,
     arg: *mut c_void,

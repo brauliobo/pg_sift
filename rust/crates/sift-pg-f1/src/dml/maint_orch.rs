@@ -41,10 +41,7 @@ impl Default for CF1MaintOp {
         }
     }
 }
-#[inline]
-fn maint_op(op: c_int, io: &mut CF1MaintOp) -> Result<(), SiftError> {
-    crate::dml::aux_bulk::maint_op_impl(op, io)
-}
+use crate::dml::aux_bulk::maint_op_impl as maint_op;
 fn promote_sealed_impl(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,

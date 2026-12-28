@@ -15,7 +15,7 @@ use crate::wbuf::{
     SiftColPageHeadC, SiftColRecHeadC, SiftLanePageHeadC, StringInfoDataC, WbufKeyC,
     flag_overflow_try, flag_ref_try, get_varint64_n, invalidate_plans_try, lane_lock_tail_try,
     lane_refresh_try, page_data, page_data_mut, page_get_used, page_set_used, recsize, unzigzag,
-    wbuf_hs, wbuf_key_leaf_pg, wbuf_rec_flags, write_buffer_limit_kb, write_row_try,
+    wbuf_hs, wbuf_key_leaf_pg, wbuf_rec_flags, write_row_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -33,7 +33,7 @@ pub(crate) fn corrupt_index(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_index(msg)
 }
 pub unsafe fn wbuf_limit_pages(index: *mut HostRel) -> u32 {
-    let kb = unsafe { write_buffer_limit_kb(index) };
+    let kb = unsafe { crate::leaf::pg::write_buffer_limit(index.cast()) };
     let pages = (kb * 1024) / (BLCKSZ as u64);
     pages.max((2 * SIFT_LANES) as u64) as u32
 }
@@ -322,7 +322,7 @@ pub(crate) unsafe fn wbuf_flag_ref_impl(
     h.ref_gen = h.seg_gen;
     Ok(())
 }
-pub unsafe extern "C" fn sift_cwbuf_key_leaf(index: *mut HostRel) -> c_int {
+pub unsafe fn sift_cwbuf_key_leaf(index: *mut HostRel) -> c_int {
     unsafe { wbuf_key_leaf_pg(index) }
 }
 pub unsafe fn wbuf_new_format(index: *mut HostRel) -> u16 {

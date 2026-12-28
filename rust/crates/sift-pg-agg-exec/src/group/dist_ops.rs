@@ -364,11 +364,7 @@ pub unsafe fn for_each_mask_bit(
     }
     SiftStatus::Ok
 }
-pub unsafe fn free_ptr_table(
-    table: *mut *mut c_void,
-    n: usize,
-    free_elem: unsafe extern "C" fn(*mut c_void),
-) {
+pub unsafe fn free_ptr_table(table: *mut *mut c_void, n: usize, free_elem: unsafe fn(*mut c_void)) {
     if table.is_null() {
         return;
     }
@@ -384,7 +380,7 @@ pub unsafe fn free_ptr_table(
 pub unsafe fn sum_ptr_table_bytes(
     table: *const *const c_void,
     n: usize,
-    bytes_of: unsafe extern "C" fn(*const c_void) -> u64,
+    bytes_of: unsafe fn(*const c_void) -> u64,
 ) -> u64 {
     if table.is_null() {
         return 0;

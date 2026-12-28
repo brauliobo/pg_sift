@@ -271,10 +271,7 @@ pub fn my_proc_pid() -> i32 {
 pub fn phase_visit(idx: u64) {
     fast(5, idx, 0, 0);
 }
-#[inline]
-pub fn check_interrupts() -> Result<(), SiftError> {
-    sift_pg_base::pg::check_interrupts()
-}
+pub use sift_pg_base::pg::check_interrupts;
 #[inline]
 pub fn palloc(sz: usize) -> Result<*mut c_void, SiftError> {
     let cx = mcxt_cur();

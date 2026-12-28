@@ -242,10 +242,7 @@ pub fn base_type(typid: u32) -> Result<u32, SiftError> {
 pub fn text_bytes_equal(collid: u32) -> Result<bool, SiftError> {
     Ok(pg_op(25, u64::from(collid), 0, 8)? != 0)
 }
-#[inline]
-pub fn agg_class(typid: u32) -> i32 {
-    crate::hooks::sift_r3_sp_agg_class(typid)
-}
+pub use crate::hooks::sift_r3_sp_agg_class as agg_class;
 #[inline]
 pub(crate) fn pg_gucs() -> Result<ca::Budgets, SiftError> {
     let mut a = ca::Budgets::default();

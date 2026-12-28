@@ -356,9 +356,6 @@ pub fn genkeys_presize_res(g_ptr: *mut RsAggGenKeys, est: u64, budget: u64) {
         }
     }
 }
-pub fn sift_agg_genkeys_presize(g: *mut RsAggGenKeys, est: u64, budget: u64) {
-    genkeys_presize_res(g, est, budget);
-}
 pub fn genkeys_apply_res(
     g_ptr: *mut RsAggGenKeys,
     bs_ptr: *const CSiftBatchSel,
@@ -441,7 +438,7 @@ pub unsafe extern "C" fn sift_agg_genkeys_apply(
 ) -> *const *const CSiftVec {
     rs_out(|| genkeys_apply_res(g, bs, keyvec, insert))
 }
-pub unsafe extern "C" fn sift_agg_genkeys_vec_hash(
+pub unsafe fn sift_agg_genkeys_vec_hash(
     g_ptr: *mut RsAggGenKeys,
     k: c_int,
     v_ptr: *const CSiftVec,
@@ -489,7 +486,7 @@ pub unsafe extern "C" fn sift_agg_genkeys_intern(g: *mut RsAggGenKeys, k: c_int,
         Ok(i64::from(genkey_intern_res(agen, d)?))
     })
 }
-pub unsafe extern "C" fn sift_agg_genkeys_resolve(
+pub unsafe fn sift_agg_genkeys_resolve(
     g_ptr: *const RsAggGenKeys,
     values: *mut usize,
     isnull: *const bool,
@@ -595,7 +592,7 @@ pub unsafe extern "C" fn sift_agg_genkeys_slice(
 ) -> bool {
     rs_out(|| genkeys_slice_res(g, bs, keyvec, cap, it, out))
 }
-pub unsafe extern "C" fn sift_agg_genkeys_bytes(g_ptr: *const RsAggGenKeys) -> u64 {
+pub unsafe fn sift_agg_genkeys_bytes(g_ptr: *const RsAggGenKeys) -> u64 {
     unsafe {
         let (g, mut bytes) = (&*g_ptr, 0u64);
         for i in 0..g.nkeys {
@@ -617,10 +614,10 @@ pub unsafe extern "C" fn sift_agg_genkeys_is(g: *const RsAggGenKeys, k: c_int) -
 pub unsafe extern "C" fn sift_agg_genkeys_typid(g: *const RsAggGenKeys, k: c_int) -> u32 {
     unsafe { (*g).typid[k as usize] }
 }
-pub unsafe extern "C" fn sift_agg_genkeys_hash(g: *const RsAggGenKeys, k: c_int, code: i64) -> u32 {
+pub unsafe fn sift_agg_genkeys_hash(g: *const RsAggGenKeys, k: c_int, code: i64) -> u32 {
     unsafe { sift_genkey_code_hash((*g).agen[k as usize], code as u32) }
 }
-pub unsafe extern "C" fn sift_agg_genkeys_put(
+pub unsafe fn sift_agg_genkeys_put(
     g_ptr: *const RsAggGenKeys,
     k: c_int,
     code: i64,
@@ -640,7 +637,7 @@ pub unsafe extern "C" fn sift_agg_genkeys_put(
         });
     }
 }
-pub unsafe extern "C" fn sift_agg_genkeys_get(
+pub unsafe fn sift_agg_genkeys_get(
     g_ptr: *mut RsAggGenKeys,
     k: c_int,
     p: *mut *const c_char,
@@ -666,7 +663,7 @@ pub unsafe extern "C" fn sift_agg_genkeys_get(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_genkeys_equal(
+pub unsafe fn sift_agg_genkeys_equal(
     g_ptr: *mut RsAggGenKeys,
     k: c_int,
     a_ptr: *mut *const c_char,
@@ -697,7 +694,7 @@ pub unsafe extern "C" fn sift_agg_genkeys_equal(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_genkeys_reset(g_ptr: *mut RsAggGenKeys) {
+pub unsafe fn sift_agg_genkeys_reset(g_ptr: *mut RsAggGenKeys) {
     let g = unsafe { &mut *g_ptr };
     g.raw_presize = 0;
     g.raw_probes = [[0; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS];

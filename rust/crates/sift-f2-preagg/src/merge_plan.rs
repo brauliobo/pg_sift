@@ -2,6 +2,8 @@
 //! NULL-safe dictionary matching, k-way dictionary sort/merge, and contrib-patch
 //! helpers (`src/col/f2/preagg/{merge_runs,merge_index,build_index,build_write_ranges,build_index_cd,merge,contrib_patch}.c`).
 
+pub use crate::cd_stamp::SIFT_GSTATE_HAS_DV;
+pub use crate::freshness::SIFT_DERIVED_BATCH_CD;
 use core::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 
@@ -9,15 +11,12 @@ pub const SIFT_CLNG_GRAN_EXACT: u32 = 1 << 0;
 pub const SIFT_CLNG_GRAN_DV_EXCISED: u32 = 1 << 1;
 pub const SIFT_CLNG_GRAN_COL_LINEAGE: u32 = 1 << 3;
 
-pub const SIFT_GSTATE_HAS_DV: u16 = 1 << 0;
-
 pub const SIFT_DERIVED_HAS_WHERE_EXC: u32 = 1 << 1;
 pub const SIFT_DERIVED_BASE_DICT_REF: u32 = 1 << 3;
 pub const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1 << 4;
 pub const SIFT_DERIVED_UNSETTLED_DV: u32 = 1 << 6;
 pub const SIFT_DERIVED_BATCH_DV: u32 = 1 << 8;
 pub const SIFT_DERIVED_PART_PARTIALS: u32 = 1 << 11;
-pub const SIFT_DERIVED_BATCH_CD: u32 = 1 << 12;
 
 pub const SIFT_DERIVED_GRANULE_LINKS: u8 = 3;
 pub const SIFT_PREAGG_GRANULE: u8 = 1;

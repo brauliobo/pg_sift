@@ -223,10 +223,7 @@ pub(super) unsafe fn sift_f2_scan_pinned_frontier(
         )
     };
 }
-#[inline]
-pub(super) unsafe fn sift_f2_pin_hold(pin: *mut c_void) -> *mut c_void {
-    unsafe { crate::f2::storage::root::stor::gbuf::sift_f2_pin_hold(pin) }
-}
+pub(super) use crate::f2::storage::root::stor::gbuf::sift_f2_pin_hold;
 #[inline]
 pub(super) unsafe fn sift_f2_pin_unhold(pin: *mut c_void) {
     unsafe { crate::f2::storage::root::stor::gbuf::sift_f2_pin_unhold(pin) };

@@ -126,9 +126,7 @@ pub(crate) fn tier_op_c(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
     sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
-pub(crate) fn tier_op(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
-    op_dispatch::dispatch_tier_op(op, a)
-}
+pub(crate) use op_dispatch::dispatch_tier_op as tier_op;
 pub(crate) fn pg_ereport(
     level: c_int,
     code: c_int,

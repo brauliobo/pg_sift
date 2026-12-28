@@ -416,7 +416,7 @@ unsafe fn iter_box_next(
     unsafe { rs_out(false, |h, eb| f((*b).rs_state, out, h, eb)) }
 }
 #[inline]
-unsafe fn iter_box_close(arg: *mut F2aIterBox, close: unsafe extern "C" fn(*mut c_void)) {
+unsafe fn iter_box_close(arg: *mut F2aIterBox, close: unsafe fn(*mut c_void)) {
     let b = arg;
     unsafe {
         close((*b).rs_state);

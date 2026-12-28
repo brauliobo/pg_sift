@@ -7,9 +7,7 @@ use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range};
 use crate::f2::storage::root::tail::prims::{
     SIFT_PART_EXT_REMOTE, sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
 };
-use crate::f2::storage::source_root::{
-    sift_f2rs_encoding_label, sift_f2rs_tier_of_level, sift_f2rs_top_k_encodings,
-};
+use crate::f2::storage::source_root::{sift_f2rs_encoding_label, sift_f2rs_top_k_encodings};
 use crate::guard::{opt_slice, run_ffi};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::zeroed;
@@ -238,8 +236,9 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                         for p in 0..npu {
                             let d = &*pd_ptr.cast::<CSiftPartDesc>().add(p);
                             t.parts += 1;
-                            let tier =
-                                (sift_f2rs_tier_of_level(d.level) as usize).min(TIER_SLOTS - 1);
+                            let tier = (sift_f2_agg::f2_root::order_choices::tier_of_level(d.level)
+                                as usize)
+                                .min(TIER_SLOTS - 1);
                             t.tier[tier] += 1;
                             t.rows += d.nrows;
                             t.dead += d.ndead;

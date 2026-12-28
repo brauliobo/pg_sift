@@ -107,7 +107,7 @@ host_group! { f2_part: F2PartHost {
         arg: *mut c_void,
         stopped_out: *mut bool) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw_c sift_exc_reader_close(er: *mut crate::host::types::CExcReader);
+    raw sift_exc_reader_close(er: *mut crate::host::types::CExcReader);
     #[cfg(feature = "host-pg")]
     raw sift_rs_granule_f8(
         v: *const crate::host::types::CGranuleView,
@@ -295,7 +295,7 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_fsst_chunk_open(
+    raw sift_rs_fsst_chunk_open(
         c: *const crate::host::types::CChunk,
         f: *mut crate::host::types::CFsstChunk,
         ok_out: *mut bool,
@@ -430,7 +430,7 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_part_add_section(
+    raw sift_part_add_section(
         secs: *mut crate::host::types::CSecInput,
         n: *mut i32,
         tag: u16,
@@ -475,7 +475,7 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_promo_literal(zone_flags: u32, s: *const c_char, len: u32, v: *mut i64) -> bool;
+    raw sift_rs_promo_literal(zone_flags: u32, s: *const c_char, len: u32, v: *mut i64) -> bool;
     #[cfg(feature = "host-pg")]
     raw sift_rs_granule_assemble_buf(
         out: *mut crate::host::types::CPartBuf,
@@ -620,7 +620,7 @@ host_group! { f2_part: F2PartHost {
     #[cfg(feature = "host-pg")]
     raw_c sift_part_section(part: *const crate::host::types::CSiftPart, tag: u16) -> *const crate::host::types::CSecDirEntry;
     #[cfg(feature = "host-pg")]
-    raw_c sift_part_slice_ranges(
+    raw sift_part_slice_ranges(
         part: *const crate::host::types::CSiftPart,
         sorted: *const sift_abi::ffi::CByteRange,
         n: i32,
@@ -628,7 +628,7 @@ host_group! { f2_part: F2PartHost {
         slices: *mut crate::host::types::CCopySlice
     ) -> u32;
     #[cfg(feature = "host-pg")]
-    raw_c sift_r3_part_read_ranges(
+    raw sift_r3_part_read_ranges(
         rel: *mut sift_abi::HostRel,
         part: *const crate::host::types::CSiftPart,
         ranges: *const sift_abi::ffi::CByteRange,
@@ -638,7 +638,7 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_r3_part_read_section(
+    raw sift_r3_part_read_section(
         rel: *mut sift_abi::HostRel,
         part: *const crate::host::types::CSiftPart,
         tag: u16,
@@ -647,7 +647,7 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_r3_wide_prefetch_pages(rel: *mut sift_abi::HostRel, part: *const crate::host::types::CSiftPart, spans: *const [u32; 2],
+    raw sift_r3_wide_prefetch_pages(rel: *mut sift_abi::HostRel, part: *const crate::host::types::CSiftPart, spans: *const [u32; 2],
         nspans: i32,
         want: *const bool,
         want_tids: bool,

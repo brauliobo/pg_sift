@@ -64,7 +64,7 @@ pub unsafe extern "C" fn agg_refusals_begin() {
     planner_entry(|| crate::plan::pb::refuse::export_refusals_begin())
 }
 pub unsafe extern "C" fn agg_explain_planned(ps: *mut c_void) {
-    planner_entry(|| crate::plan::pb::refuse::export_explain_planned(ps))
+    planner_entry(|| crate::plan::pb::refuse_why::explain_planned_rs(ps))
 }
 pub unsafe extern "C" fn agg_explain_take() -> *mut c_void {
     planner_entry(|| crate::plan::pb::refuse::export_explain_take())
@@ -154,10 +154,10 @@ pub unsafe extern "C" fn sift_agg_slice_cuts(e: *mut c_void, h: *mut c_void) -> 
     planner_entry(|| crate::plan::pb::misc_plan::export_slice_cuts(e, h))
 }
 pub unsafe extern "C" fn sift_agg_cut_find(c: *mut c_void, a: *mut c_void) -> *mut c_void {
-    planner_entry(|| crate::plan::pb::misc_plan::export_cut_find(c, a))
+    planner_entry(|| crate::plan::pb::misc::cut_find_rs(c, a))
 }
 pub unsafe extern "C" fn sift_agg_cut_desc(b: *mut c_void, a: *mut c_void) {
-    planner_entry(|| crate::plan::pb::misc_plan::export_cut_desc(b, a))
+    planner_entry(|| crate::plan::pb::misc::cut_desc_rs(b, a))
 }
 pub unsafe extern "C" fn sift_hybrid_par_shape_ok(
     r: *mut c_void,
@@ -190,7 +190,7 @@ pub unsafe extern "C" fn sift_hybrid_par_add_partial(
     c: f64,
     w: f64,
 ) {
-    planner_entry(|| crate::plan::pb::misc_plan::export_hybrid_par_add_partial(r, l, t, s, c, w))
+    planner_entry(|| crate::plan::pb::misc::hybrid_par_add_partial_rs(r.cast(), l, t, s, c, w))
 }
 pub unsafe extern "C" fn sift_text_qual_of(
     cl: *mut c_void,
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn sift_scope_memo_evict_oldest(ctx: *mut c_void) -> bool 
     (planner_entry(|| crate::plan::pb::misc_plan::export_scope_memo_evict(ctx))) != 0
 }
 pub unsafe extern "C" fn sift_scope_memo_register(reg: *mut c_void, k: *mut c_void) {
-    planner_entry(|| crate::plan::pb::misc_plan::export_scope_memo_register(reg, k))
+    planner_entry(|| crate::plan::pb::misc::scope_memo_register_rs(reg.cast(), k))
 }
 pub unsafe extern "C" fn sift_agg_make_date_pli(b: *mut c_void, s: *mut c_void) -> *mut c_void {
     planner_entry(|| crate::plan::pb::misc_plan::make_date_pli_rs(b, s))
@@ -238,28 +238,14 @@ pub unsafe extern "C" fn sift_agg_place_date_shift_key(
 ) -> bool {
     planner_entry(|| crate::plan::pb::misc_plan::place_date_shift_key_rs(p, e, g.cast(), hv, av))
 }
-pub fn sift_cte_window_subquery_props(
-    q: *mut c_void,
-    f: *mut c_void,
-    st: *mut c_void,
-    wh: bool,
-    rf: *mut c_void,
-    nr: c_int,
-    fc: *mut c_void,
-    pj: *mut c_void,
-) -> bool {
-    planner_entry(|| {
-        crate::plan::pb::misc_plan::cte_window_subq_props_rs(q, f, st, wh, rf, nr, fc, pj)
-    })
-}
 pub unsafe extern "C" fn sift_agg_note_normal(l: *mut sift_abi::HostRelOptInfo) {
-    planner_entry(|| crate::plan::pb::rules_cte::export_note_normal(l))
+    planner_entry(|| crate::plan::pb::rules::note_normal_rs(l))
 }
 pub unsafe extern "C" fn sift_agg_normal_cost(l: *mut sift_abi::HostRelOptInfo, k: f64) -> f64 {
     planner_entry(|| crate::plan::pb::rules_cte::export_normal_cost(l, k))
 }
 pub unsafe extern "C" fn sift_agg_arm_plan_note(ar: *mut c_void, p: *mut c_void, sc: f64, jr: f64) {
-    planner_entry(|| crate::plan::pb::rules_cte::export_arm_plan_note(ar, p, sc, jr))
+    planner_entry(|| crate::plan::pb::rules::arm_plan_note_rs(ar.cast(), p, sc, jr))
 }
 pub unsafe extern "C" fn sift_agg_tid_qual(p: *mut c_void, ri: *mut c_void) -> bool {
     (planner_entry(|| crate::plan::pb::rules_cte::export_tid_qual(p, ri))) != 0
@@ -297,9 +283,6 @@ pub unsafe extern "C" fn sift_agg_const_keys_output(
     planner_entry(|| {
         crate::plan::pb::rules_cte::const_keys_output_rs(r.cast(), t.cast(), s.cast(), q.cast())
     })
-}
-pub unsafe fn sift_pt_list_dispatch(a: u64, b: u64, c: u64, d: c_int, o: *mut c_void) {
-    planner_entry(|| crate::plan::pb::rules_cte::pt_list_dispatch_rs(a, b, c, d, o.cast()))
 }
 pub unsafe extern "C" fn sift_shared_flatten_join_vars(
     n: *mut c_void,

@@ -14,7 +14,7 @@ pub static sift_vtbl_agg_plan_host: sift_pg_base::FnTable<11> = sift_pg_base::Fn
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<452> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<451> = sift_pg_base::FnTable([
     crate::plan::node::misc::agg_builtin_fid_raises as *const core::ffi::c_void,
     crate::plan::pb::exports::agg_explain_begin as *const core::ffi::c_void,
     crate::plan::pb::exports::agg_explain_planned as *const core::ffi::c_void,
@@ -290,7 +290,7 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<452> = sift_pg_base
     crate::plan::bridge::ast_helpers::sift_agg_single_rel_query as *const core::ffi::c_void,
     crate::ile::sip::sift_agg_sip_emit_row as *const core::ffi::c_void,
     crate::plan::bridge::ast_helpers::sift_agg_sort_clause as *const core::ffi::c_void,
-    crate::ile::keys_src::sift_agg_source_filter_price as *const core::ffi::c_void,
+    crate::plan::expr::vector_runtime::vx_ext_op_run as *const core::ffi::c_void,
     crate::ile::keys_src::sift_agg_source_scan_price as *const core::ffi::c_void,
     crate::plan::group::driver::sift_agg_spec_count_only as *const core::ffi::c_void,
     crate::plan::rewrites::path_build::sift_agg_stage_target as *const core::ffi::c_void,
@@ -473,5 +473,4 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<452> = sift_pg_base
     crate::plan::expr::vector_runtime::vx_ext_cmp_numeric as *const core::ffi::c_void,
     crate::plan::expr::vector_runtime::vx_ext_cmp_str as *const core::ffi::c_void,
     crate::plan::expr::vector_runtime::vx_ext_num_arith as *const core::ffi::c_void,
-    crate::plan::expr::vector_runtime::vx_ext_op_run as *const core::ffi::c_void,
 ]);

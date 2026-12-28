@@ -146,10 +146,7 @@ unsafe fn sift_f2d_meta_inline_ptr(page: *const u8, n_out: &mut c_int) -> *const
 unsafe fn sift_f2d_meta_seal(page: *mut u8, size: usize) {
     unsafe { sift_rs_f2_meta_seal(page, size) };
 }
-#[inline]
-fn sift_f2d_struct_read_active() -> bool {
-    sift_struct_read_active()
-}
+use self::sift_struct_read_active as sift_f2d_struct_read_active;
 pub unsafe fn sift_col_meta_plan_put_page(locator: *const CRelFileLocator, page: *const u8) {
     unsafe {
         if locator.is_null() || page.is_null() {

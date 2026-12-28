@@ -32,7 +32,7 @@ type DistFillFn = unsafe extern "C" fn(
 ) -> bool;
 type DistOverflowFn = unsafe extern "C" fn(*mut c_void, *const c_void, u32);
 pub type EachRowFn = unsafe extern "C" fn(*mut c_void, *const CSiftParDistinctRow);
-pub type EachValueFn = unsafe extern "C" fn(*mut c_void, *const u64, CSiftStrRef, u64, CSiftStrRef);
+pub type EachValueFn = unsafe fn(*mut c_void, *const u64, CSiftStrRef, u64, CSiftStrRef);
 /// C-ABI mirror of `SiftDistCache` (`src/agg/accumulator.h`, size 80).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

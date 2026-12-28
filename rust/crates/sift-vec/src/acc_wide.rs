@@ -38,12 +38,6 @@ impl AccWide {
         self.l2 = AGGW_NAN;
     }
 
-    #[inline]
-    pub fn add_nan(&mut self) {
-        self.count += 1;
-        self.l2 = AGGW_NAN;
-    }
-
     /// Adds a signed 192-bit two's complement integer `(l0, l1, l2)` to the running sum.
     pub fn add_raw(&mut self, l0: u64, l1: u64, l2: i64) -> Result<(), SiftError> {
         if self.is_nan() {

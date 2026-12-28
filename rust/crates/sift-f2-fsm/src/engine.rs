@@ -4,11 +4,11 @@
 use sift_f2_wire::caps::SIFT_ROCOMPAT_FSM_CHAIN;
 use sift_f2_wire::page::{BLCKSZ, SIFT_FSM_BLKNO, SIFT_METAPAGE_BLKNO};
 use sift_host::{
-    AllocatedExtent, BlockNo, BlockOwnerKind, ExtentRange, Host, RelHandle, ShadowDisk, SiftError,
+    AllocatedExtent, BlockNo, BlockOwnerKind, ExtentRange, Host, RelHandle, SiftError,
     SiftPageValidator, XlogGuard, check_interrupts,
 };
 
-use crate::lifecycle::{BlockLifecycleHooks, NoopLifecycle, ShadowDiskLifecycle};
+use crate::lifecycle::{BlockLifecycleHooks, NoopLifecycle};
 use crate::pages::{FsmListPage, FsmMetaBlock0, FsmRootPage};
 use crate::quarantine::FsmHorizons;
 use crate::slab::{
@@ -36,8 +36,6 @@ impl<'a, H: Host> FsmEngine<'a, H, NoopLifecycle> {
         Self::with_lifecycle(host, rel, NoopLifecycle)
     }
 }
-
-impl<'a> FsmEngine<'a, ShadowDisk, ShadowDiskLifecycle<'a>> {}
 
 impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
     pub fn with_lifecycle(host: &'a H, rel: RelHandle, lifecycle: L) -> Self {

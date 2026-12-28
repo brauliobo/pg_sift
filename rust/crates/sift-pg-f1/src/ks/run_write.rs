@@ -338,7 +338,7 @@ pub unsafe extern "C" fn sift_rs_ks_dir_edit_apply(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_ks_merge_current_check(
+pub unsafe fn sift_rs_ks_merge_current_check(
     segs: *const CSiftSegEntry,
     nsegs: i32,
     old: *const u64,
@@ -422,7 +422,7 @@ pub unsafe fn sift_rs_ks_intern(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_ks_collect_old_extents(
+pub unsafe fn sift_rs_ks_collect_old_extents(
     rel: *mut HostRel,
     old: *const CSiftSegEntry,
     nold: c_int,

@@ -726,7 +726,7 @@ fn float_dense(
         Ok(dense_result_live(dense, live, nn, live_nn))
     }
 }
-unsafe extern "C" fn framed_cc_cb(
+unsafe fn framed_cc_cb(
     cc: *mut c_void,
     cnt: u32,
     live: *const u64,

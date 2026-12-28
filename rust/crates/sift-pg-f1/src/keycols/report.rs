@@ -8,7 +8,7 @@ use crate::keycols::{
     SIFT_COL_AUTO_ADD_PCT, SIFT_COL_AUTO_KEEP_PCT, SIFT_CSET_BLOOM, SIFT_CSET_PLIST,
     SIFT_CSET_PRES, SIFT_CSET_RUNS, append_name, cstr_to_str, get_opt_string, key_shaped_impl,
     set_chosen, sift_catalog_write_ok, sift_col_format_minor, sift_r3_kc_close_heap,
-    sift_r3_kc_ktab_spec, sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_try_lock_heap,
+    sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_try_lock_heap,
 };
 use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
 use crate::pg::mcxt::host_mcxt_reset;
@@ -165,7 +165,7 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
             scan_res?;
             if kept {
                 sr.keyauto = true;
-                sift_r3_kc_ktab_spec(rel.schema, spec)?;
+                crate::leaf::pg::ktab_spec(rel.schema.cast_mut().cast(), spec.cast())?;
             }
             Ok(())
         }

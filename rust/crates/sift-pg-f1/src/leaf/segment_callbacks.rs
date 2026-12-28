@@ -383,12 +383,6 @@ pub(crate) unsafe fn sift_r3_wt_write_seghdr(
         cpg_out(call, blk_out, |c| c as u32)
     }
 }
-pub(crate) unsafe fn sift_r3_fill_batch(
-    fill: *mut SiftColFillC,
-    batch: *mut SiftColBatchC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::batch(fill.cast(), batch.cast()) }
-}
 pub(crate) unsafe fn sift_r3_fill_stamp(
     fill: *const SiftColFillC,
     idx: c_int,
@@ -440,13 +434,7 @@ pub(crate) unsafe fn sift_r3_ord_add_scoped_rows(
 ) -> SiftStatus {
     unsafe { sift_rs_cbatch_add_scoped_rows(dst, refs.cast(), stride, n, -1, 0, ptr::null(), err) }
 }
-#[inline]
-pub(crate) unsafe fn sift_r3_ord_colw_add(
-    w: *mut crate::seg_write::ColSegWriter,
-    b: *const SiftColBatchC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::seg_write::sift_rs_colw_add(w, b) }
-}
+pub(crate) use crate::seg_write::sift_rs_colw_add as sift_r3_ord_colw_add;
 pub(crate) unsafe fn sift_r3_ord_batch_add_from(
     dst: *mut SiftColBatchC,
     src: *const SiftColBatchC,

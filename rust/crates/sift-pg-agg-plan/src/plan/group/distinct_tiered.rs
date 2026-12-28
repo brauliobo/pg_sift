@@ -23,7 +23,7 @@ const fn from_tiered(a: TieredAcc) -> SiftAggAcc {
         aux: a.aux,
     }
 }
-pub extern "C" fn sift_rs_tiered_create(budget_bytes: u64) -> *mut SiftRsTieredSet {
+pub fn sift_rs_tiered_create(budget_bytes: u64) -> *mut SiftRsTieredSet {
     Box::into_raw(Box::new(SiftRsTieredSet(TieredSetCore::new(budget_bytes))))
 }
 pub unsafe extern "C" fn sift_rs_tiered_drop(ts: *mut c_void) {
@@ -31,10 +31,10 @@ pub unsafe extern "C" fn sift_rs_tiered_drop(ts: *mut c_void) {
         unsafe { drop(Box::from_raw(ts.cast::<SiftRsTieredSet>())) };
     }
 }
-pub unsafe extern "C" fn sift_rs_tiered_bytes(ts: *const SiftRsTieredSet) -> u64 {
+pub unsafe fn sift_rs_tiered_bytes(ts: *const SiftRsTieredSet) -> u64 {
     unsafe { ts.as_ref() }.map_or(0, |t| t.0.bytes())
 }
-pub unsafe extern "C" fn sift_rs_tiered_add_slow(
+pub unsafe fn sift_rs_tiered_add_slow(
     ts: *mut SiftRsTieredSet,
     gflat: *mut SiftRsDu64G,
     budget: u64,
@@ -61,7 +61,7 @@ pub unsafe extern "C" fn sift_rs_tiered_add_slow(
     *a = from_tiered(ta);
     rc
 }
-pub unsafe extern "C" fn sift_tiered_finalize(acc: *mut SiftAggAcc) {
+pub unsafe fn sift_tiered_finalize(acc: *mut SiftAggAcc) {
     let Some(a) = (unsafe { acc.as_mut() }) else {
         return;
     };
@@ -69,7 +69,7 @@ pub unsafe extern "C" fn sift_tiered_finalize(acc: *mut SiftAggAcc) {
     tiered_finalize(&mut ta);
     *a = from_tiered(ta);
 }
-pub unsafe extern "C" fn sift_rs_tiered_drain_collect(
+pub unsafe fn sift_rs_tiered_drain_collect(
     ts: *mut SiftRsTieredSet,
     acc: *mut SiftAggAcc,
     out_buf: *mut u64,

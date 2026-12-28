@@ -18,9 +18,8 @@ use crate::win::stream_abi::{
     SWIN_DENSE_RANK, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD, SWIN_MAX, SWIN_MIN,
     SWIN_MODE_DISTINCT_FIRST, SWIN_MODE_WINDOW, SWIN_RANK, SWIN_ROW_NUMBER, WinEmitFn, WinNextFn,
     WinSkipFn, is_range_func, sift_r3_win_call_next, sift_r3_win_call_skip,
-    sift_r3_win_frame_create, sift_r3_win_frame_push, sift_win_frame_dict_stats,
-    sift_win_frame_draining, sift_win_frame_free, sift_win_frame_reset, sift_win_needs_frame_buf,
-    win_row_size,
+    sift_r3_win_frame_create, sift_win_frame_dict_stats, sift_win_frame_draining,
+    sift_win_frame_free, sift_win_frame_reset, sift_win_needs_frame_buf, win_row_size,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -169,7 +168,14 @@ unsafe fn take_row(
                 };
                 (r, t)
             };
-            let st = sift_r3_win_frame_push(w.fb, &w.batch, orig_r, tag, peer_start, err);
+            let st = crate::win::frame::sift_rs_win_frame_push(
+                w.fb.cast(),
+                &w.batch,
+                orig_r,
+                tag,
+                peer_start,
+                err,
+            );
             sift_pg_base::try_status!(st);
             w.n_recv += 1;
             w.st.max_pending = w.st.max_pending.max(w.n_recv);

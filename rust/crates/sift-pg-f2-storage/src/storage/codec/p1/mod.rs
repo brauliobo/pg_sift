@@ -193,10 +193,7 @@ const _: () = assert!(core::mem::size_of::<CF2Rel>() == 312);
 pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in,
 };
-#[inline]
-unsafe fn sift_r3_host_mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
-    unsafe { crate::pg::externs::sift_r3_host_mcxt_allocated(cx, recurse) }
-}
+use crate::pg::externs::sift_r3_host_mcxt_allocated;
 #[inline]
 pub unsafe fn sift_r3_p1_zstd_train_dict(
     dict: *mut u8,
@@ -221,22 +218,12 @@ pub unsafe fn sift_r3_p1_zstd_compress_zdict(
 pub unsafe fn sift_r3_p1_ctx_mem_allocated(cx: *mut HostMemCtx) -> usize {
     unsafe { sift_r3_host_mcxt_allocated(cx, true) }
 }
-#[inline]
-pub fn sift_r3_p1_mem_release_os(bytes: usize) {
-    crate::host::sift_mem_release_os(bytes);
-}
+pub use crate::host::sift_mem_release_os as sift_r3_p1_mem_release_os;
 #[inline]
 pub unsafe fn sift_r3_p1_mem_delete_release(cx: *mut HostMemCtx) {
     unsafe { crate::host::sift_mem_delete_release(cx) };
 }
-#[inline]
-pub fn sift_r3_p1_mem_trim_if_free(min_bytes: usize) {
-    crate::host::sift_mem_trim_if_free(min_bytes);
-}
-#[inline]
-pub unsafe fn sift_r3_p1_preagg_decl_distinct(decl: *const c_void, col: c_int) -> bool {
-    unsafe { crate::host::sift_preagg_decl_distinct(decl.cast(), col) }
-}
+pub use crate::host::sift_mem_trim_if_free as sift_r3_p1_mem_trim_if_free;
 #[inline]
 pub unsafe fn sift_r3_p1_promo_infer_try(
     col: *const CColIn,

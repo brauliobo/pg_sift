@@ -26,8 +26,8 @@ const _: () = assert!(core::mem::size_of::<CLoserNode>() == 32);
 const _: () = assert!(core::mem::size_of::<CLoserTree>() == 40);
 const _: () = assert!(core::mem::size_of::<CColDeltaAnchor>() == 32);
 use crate::f2::storage::build::hooks::{
-    sift_f2d_epoch_of, sift_f2d_mf_read_parts_try, sift_f2d_part_lock_release,
-    sift_f2d_stage_cursor_advance_try, sift_f2d_stage_cursor_cmp_tail, sift_f2d_tier_refs_find,
+    sift_f2d_mf_read_parts_try, sift_f2d_part_lock_release, sift_f2d_stage_cursor_advance_try,
+    sift_f2d_stage_cursor_cmp_tail, sift_f2d_tier_refs_find,
 };
 use crate::f2::storage::build::metadata_hooks::sift_f2d_mf_read_all_entries_try;
 use crate::f2::storage::root::stor::{
@@ -79,7 +79,7 @@ unsafe fn cursor_epoch_id(
             return SIFT_EPOCH_NULL;
         }
         let ts = *cv.i.add(row);
-        sift_f2d_epoch_of(cut, ts)
+        crate::f2::storage::compact::epoch::sift_epoch_of(cut.cast(), ts)
     }
 }
 fn node_for_cursor(lt: &CLoserTree, idx: i32) -> CLoserNode {
@@ -213,18 +213,6 @@ pub unsafe fn sift_rs_loser_tree_advance(
     }
 }
 /* ---- 2. build/stage_validate.c ---- */
-pub unsafe extern "C" fn sift_f2_stage_check_unique(
-    st_ptr: *mut c_void,
-    bs: *mut sift_abi::HostF2Build,
-    next: *mut c_void,
-) -> bool {
-    unsafe {
-        let idx = *bs.cast::<*mut c_void>().add(1);
-        pg_result_out(idx.cast(), false, |r| {
-            sift_rs_f2_stage_check_unique(st_ptr, bs, next, r)
-        })
-    }
-}
 pub unsafe fn sift_rs_f2_stage_check_unique(
     st_ptr: *mut c_void,
     bs: *mut sift_abi::HostF2Build,

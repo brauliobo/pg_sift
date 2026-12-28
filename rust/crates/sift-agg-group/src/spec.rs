@@ -49,8 +49,6 @@ pub struct KeySpec {
     pub nullable: bool,
 }
 
-impl KeySpec {}
-
 /// One aggregate call specification inside a [`GroupSpec`].
 #[derive(Clone, Debug)]
 pub struct AggCallSpec {
@@ -143,8 +141,6 @@ pub struct SortKeySpec {
     pub desc: bool,
     pub nulls_first: bool,
 }
-
-impl SortKeySpec {}
 
 /// Top-level plan configuration for [`crate::group::AggGroup`].
 #[derive(Clone, Debug)]
@@ -284,11 +280,3 @@ impl PartialEq for GroupVal {
 }
 
 impl Eq for GroupVal {}
-
-/// One finalized output group row emitted by [`crate::group::AggGroup`].
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct GroupRow {
-    pub keys: Vec<GroupVal>,
-    pub aggs: Vec<GroupVal>,
-    pub set_idx: usize,
-}

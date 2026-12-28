@@ -9,17 +9,10 @@ pub const GPU_MODE_ON: i32 = 2;
 
 pub(crate) const GPU_MAX_COLS: usize = 32;
 
-pub const OID_INT2: u32 = 21;
-pub const OID_INT4: u32 = 23;
-pub const OID_INT8: u32 = 20;
-pub(crate) const OID_FLOAT4: u32 = 700;
-pub const OID_FLOAT8: u32 = 701;
-pub const OID_TEXT: u32 = 25;
-pub(crate) const OID_VARCHAR: u32 = 1043;
-pub const OID_DATE: u32 = 1082;
-pub(crate) const OID_TIMESTAMP: u32 = 1114;
-pub(crate) const OID_TIMESTAMPTZ: u32 = 1184;
-
+pub use crate::approx::{OID_DATE, OID_INT2, OID_INT4, OID_INT8, OID_TEXT};
+pub(crate) use crate::approx::{OID_TIMESTAMP, OID_TIMESTAMPTZ, OID_VARCHAR};
+pub(crate) use crate::ast::OID_FLOAT4;
+pub use crate::ast::OID_FLOAT8;
 pub use sift_abi::agg::{
     SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE, SVEC_F64, SVEC_I32, SVEC_I64,
 };

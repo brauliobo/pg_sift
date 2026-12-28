@@ -36,18 +36,6 @@ pub struct CSiftScopeQueryNeeds {
     pub unfiltered_excl: bool,
     pub pad2: [u8; 7],
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopeDeltaStats {
-    pub dead_total: u64,
-    pub granule_scans: u32,
-    pub node_descents: u32,
-    pub subtracted: u32,
-    pub surgical: u32,
-    pub aborted: bool,
-    pub clean: bool,
-    pub pad: [u8; 6],
-}
 #[repr(C, align(8))]
 #[derive(Copy, Clone)]
 pub(crate) struct CubeBuf {
@@ -67,7 +55,6 @@ impl CubeBuf {
     }
 }
 const _: () = assert!(size_of::<CSiftScopeQueryNeeds>() == 72);
-const _: () = assert!(size_of::<CSiftScopeDeltaStats>() == 32);
 use crate::scope::store::delta::rt::{
     sift_f2b_hook_delta_key_ctx, sift_f2b_hook_delta_key_cube_changed,
     sift_f2b_hook_delta_key_cube_unchanged, sift_f2b_hook_delta_months_live,

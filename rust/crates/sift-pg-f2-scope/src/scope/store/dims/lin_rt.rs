@@ -186,22 +186,10 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_ev_info(
         *gm = ev.gran_map;
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_gen_map_find(
-    gm: *const c_void,
-    key: u64,
-    val: &mut u32,
-) -> bool {
-    unsafe { sift_pg_gen_map_find(gm, key, val) }
-}
+pub(crate) use self::sift_pg_gen_map_find as sift_f2b_hook_gen_map_find;
 pub(crate) use crate::scope::store::pg::sift_pg_u64set_has as sift_f2b_hook_u64set_has;
 /* ---- 2. dims_p1 hooks ---- */
-pub(crate) unsafe fn sift_f2b_hook_cdict_find(
-    seen: *mut c_void,
-    s: *const c_char,
-    len: u32,
-) -> i64 {
-    unsafe { sift_pg_cdict_find(seen, s, len) }
-}
+pub(crate) use self::sift_pg_cdict_find as sift_f2b_hook_cdict_find;
 pub(crate) unsafe fn sift_f2b_hook_cdict_intern(
     seen: *mut c_void,
     s: *const c_char,

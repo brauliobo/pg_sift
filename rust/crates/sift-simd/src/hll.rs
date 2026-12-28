@@ -379,20 +379,6 @@ pub unsafe fn hll_pack_6bit_neon(dst: &mut [u8], src: &[u8]) {
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[inline(never)]
 #[target_feature(enable = "neon")]
-pub fn hll_unpack_6bit_neon(dst: &mut [u8], packed: &[u8]) {
-    packed6_blocks(
-        dst,
-        packed,
-        |d: &mut [u8; 16], p| store_u8(d, unpack6_neon(p)),
-        hll_unpack_6bit_scalar,
-    );
-}
-
-/// # Safety
-/// Caller must ensure the required AArch64 NEON/CRC features are supported on the current CPU.
-#[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
-#[inline(never)]
-#[target_feature(enable = "neon")]
 pub fn hll_merge_packed6_neon(dst: &mut [u8], packed: &[u8]) {
     use core::arch::aarch64::vmaxq_u8;
     let block = |d: &mut [u8; 16], p: &[u8; 16]| store_u8(d, vmaxq_u8(load_u8(d), unpack6_neon(p)));
@@ -426,14 +412,6 @@ pub fn hll_pack_6bit(dst: &mut [u8], src: &[u8]) {
         hll_pack_6bit_scalar(dst, src),
         x86 use_avx2 => hll_pack_6bit_avx2,
         neon use_neon => hll_pack_6bit_neon
-    )
-}
-
-pub fn hll_unpack_6bit(dst: &mut [u8], packed: &[u8]) {
-    dispatch!(
-        hll_unpack_6bit_scalar(dst, packed),
-        x86 use_avx2 => hll_unpack_6bit_avx2,
-        neon use_neon => hll_unpack_6bit_neon
     )
 }
 

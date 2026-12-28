@@ -1,9 +1,8 @@
 //! Safe Rust logic for lazy B-tree dimension index-key & const-prefix matching
 //! (`src/agg/star/ffi.h`), `#![forbid(unsafe_code)]`.
 
-const TEXT_OID: u32 = 25;
+use crate::open_scan::{TEXT_OID, VARCHAR_OID};
 const BPCHAR_OID: u32 = 1042;
-const VARCHAR_OID: u32 = 1043;
 
 /// Returns whether a key type OID requires exact index collation matching.
 #[inline]

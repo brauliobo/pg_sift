@@ -733,15 +733,7 @@ pub(crate) unsafe fn sift_rs_colk_merge(
 unsafe fn sift_r3_ord_bound_unpack(ctx: &OrderCtxC, b: *const u8, bk: *mut BoundKeyC) {
     unsafe { crate::core::order_bound::sift_colk_bound_unpack(ctx, b.cast(), bk) }
 }
-#[inline]
-unsafe fn sift_r3_ord_bound_cmp(
-    ctx: *const OrderCtxC,
-    b: *const SiftColBatchC,
-    r: u32,
-    bk: *const BoundKeyC,
-) -> c_int {
-    unsafe { crate::core::order_bound::sift_colk_bound_cmp(ctx, b, r, bk) }
-}
+use crate::core::order_bound::sift_colk_bound_cmp as sift_r3_ord_bound_cmp;
 #[inline]
 unsafe fn sift_r3_ord_bound_order(a: *const BoundKeyC, b: *const BoundKeyC) -> c_int {
     unsafe { crate::core::order_bound::sift_colk_bound_order(a.cast(), b.cast()) }
@@ -765,7 +757,4 @@ unsafe fn sift_r3_ord_slice_bound(
         )
     }
 }
-#[inline]
-unsafe fn sift_r3_ord_row_bytes(schema: *const SiftColSchema) -> u64 {
-    unsafe { crate::core::order_bound::sift_colk_row_bytes(schema) }
-}
+use crate::core::order_bound::sift_colk_row_bytes as sift_r3_ord_row_bytes;

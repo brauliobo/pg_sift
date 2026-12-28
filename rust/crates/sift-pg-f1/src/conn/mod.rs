@@ -298,7 +298,7 @@ pub unsafe extern "C" fn sift_conn_keys_free(k: *mut SiftConnKeysC) {
     }
     *kr = SiftConnKeysC::default();
 }
-pub unsafe extern "C" fn sift_conn_tags_add(t: *mut SiftConnTagsC, keys: *const i64, nkeys: u32) {
+pub unsafe fn sift_conn_tags_add(t: *mut SiftConnTagsC, keys: *const i64, nkeys: u32) {
     let tr = unsafe { &mut *t };
     tr.all |= tr.n.saturating_add(nkeys) > CONN_TAGS_MAX_KEYS;
     tr.n = tr.n.saturating_add(nkeys);

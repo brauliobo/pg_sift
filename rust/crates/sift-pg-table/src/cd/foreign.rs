@@ -326,7 +326,7 @@ pub unsafe fn sift_rs_foreign_prepare(
     primary: bool,
     appends: u64,
     tick: u64,
-    xid_precedes: unsafe extern "C" fn(u32, u32) -> bool,
+    xid_precedes: unsafe fn(u32, u32) -> bool,
     watch_out: *mut CSiftColDeltaWatch,
     need_follow_out: &mut bool,
     sorted_out: &mut c_int,
@@ -495,7 +495,7 @@ pub unsafe fn sift_rs_foreign_visit_page_recs(
     part_gen: u64,
     granule: u32,
     tx_xmin: u32,
-    xid_precedes: unsafe extern "C" fn(u32, u32) -> bool,
+    xid_precedes: unsafe fn(u32, u32) -> bool,
 ) {
     unsafe {
         use crate::host::{

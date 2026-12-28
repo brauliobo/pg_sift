@@ -97,10 +97,7 @@ pub unsafe fn sift_cache_commit() -> bool {
     let st = unsafe { crate::host::sift_rs_r3_cache_commit(&mut ok, eb.as_mut_ptr()) };
     st == SiftStatus::Ok && ok
 }
-#[inline]
-pub fn sift_cache_tick() -> u64 {
-    crate::host::sift_cache_tick()
-}
+pub use crate::host::sift_cache_tick;
 #[inline]
 pub(crate) unsafe fn sift_cache_adopt(cx: *mut HostMemCtx) {
     let mut eb = SiftErrBuf::uninit_header();
@@ -117,7 +114,7 @@ pub use crate::host::{
     sift_r3_uniq_cache_limit_bytes as sift_cache_limit_bytes,
 };
 pub(crate) use crate::scope::store::delta::rt::{
-    sift_f2b_hook_gone_parts_key, sift_f2b_hook_scube_bytes, sift_f2b_hook_scube_copy_in_cx,
+    sift_f2b_hook_gone_parts_key, sift_f2b_hook_scube_copy_in_cx,
     sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current,
     sift_pg_probe_env as sift_f2b_hook_probe_env,
     sift_pg_probe_register_syscache as sift_f2b_hook_probe_register_syscache,

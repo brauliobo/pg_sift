@@ -22,8 +22,8 @@ use crate::index_access::host::build::{
     bm25a_build_doc_sizes_try, bm25a_build_heap_reltuples, bm25a_build_index_info_concurrent,
     bm25a_build_index_info_par_workers, bm25a_build_inv_create_try, bm25a_build_key_space,
     bm25a_build_par_add_counts, bm25a_build_par_divisor, bm25a_build_publish_dir_try,
-    bm25a_build_result_alloc_try, bm25a_build_shared_info, bm25a_build_spool_arena_size,
-    bm25a_build_table_scan_try, bm25a_build_wt_finish_try,
+    bm25a_build_result_alloc_try, bm25a_build_shared_info, bm25a_build_table_scan_try,
+    bm25a_build_wt_finish_try,
 };
 use crate::index_access::host::system::{
     Bm25aIndexInfo, bm25a_alloc_small_max, bm25a_analyzer_cfg_from_index_try, bm25a_attr_datum,
@@ -565,7 +565,7 @@ fn ambuild_impl(
                         scan_end,
                         spool_ref_sz,
                         RANGE_QUEUE_BYTES,
-                        |b| bm25a_build_spool_arena_size(b),
+                        |b| sift_pg_core::sys::runtime::spool::sift_spool_arena_size(b),
                     );
                     let lay = SiftBuildParLayoutC::from(lay_rs);
                     build_par_enter_setup_rs(

@@ -2,9 +2,8 @@ use crate::abi::engine::CErrCtx;
 use crate::abi::pg_req::{RootPage, RootRelation};
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColVecC};
 use crate::amscan::core::{
-    sift_rs_col_ambeginscan, sift_rs_col_amcanreturn, sift_rs_col_amendscan, sift_rs_col_ammarkpos,
-    sift_rs_col_amrescan, sift_rs_col_amrestrpos, sift_rs_col_getbitmap_inner,
-    sift_rs_col_gettuple_inner,
+    sift_rs_col_amendscan, sift_rs_col_ammarkpos, sift_rs_col_amrescan, sift_rs_col_amrestrpos,
+    sift_rs_col_getbitmap_inner, sift_rs_col_gettuple_inner,
 };
 use crate::amscan::pg::{
     SIFT_COLO_NOCHECKS, SIFT_COLO_NOWBUF, SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_TIDS,
@@ -718,7 +717,7 @@ pub unsafe extern "C" fn sift_col_ambeginscan(
 ) -> *mut c_void {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
-            sift_rs_col_ambeginscan(index, nkeys, norderbys, out, eb)
+            crate::amscan::ambeginscan_pg_try(index, nkeys, norderbys, out, eb)
         })
     }
 }
@@ -739,7 +738,7 @@ pub unsafe extern "C" fn sift_col_amendscan(scan: *mut sift_abi::HostIndexScan) 
 pub unsafe extern "C" fn sift_col_amcanreturn(index: *mut HostRel, attno: c_int) -> bool {
     unsafe {
         pg_global::call_out(false, |out, eb| {
-            sift_rs_col_amcanreturn(index, attno, out, eb)
+            crate::amscan::amcanreturn_pg_try(index, attno, out, eb)
         })
     }
 }

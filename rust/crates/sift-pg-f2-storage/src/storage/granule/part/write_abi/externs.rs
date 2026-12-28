@@ -1,26 +1,19 @@
 use super::*;
-use crate::f2::storage::codec::p1::part_codecs::{
-    sift_part_codecs_free, sift_r3_part_codecs_train,
-};
+use crate::f2::storage::codec::p1::part_codecs::sift_r3_part_codecs_train;
 pub use crate::f2::storage::granule::core::sift_colin_slice;
 pub use crate::f2::storage::granule::enc::f8::sift_cc_policy_tier;
 use crate::f2::storage::granule::enc_str::dict::{sift_r3_dict_enc_adopt, sift_r3_dict_enc_build};
 use crate::f2::storage::granule::part::read_exports::{
     sift_r3_part_granule_dir, sift_r3_part_read_granule_cols,
 };
-use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
-use crate::f2::storage::granule::put::{
-    sift_rs_granule_encode_buf, sift_rs_range_zone_build, sift_rs_range_zone_join,
-};
+use crate::f2::storage::granule::put::sift_rs_range_zone_join;
 pub use crate::f2::storage::meta::aux_budget::{
     sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks,
 };
 pub use crate::f2::storage::meta::key_marks::sift_key_marks_aux_bytes;
-use crate::f2::storage::part::agg_totals::sift_rs_part_agg_totals_join;
 use crate::f2::storage::part::base::format_exports::{
     sift_r3_part_in_memory, sift_r3_part_write, sift_r3_part_write_version,
 };
-use crate::f2::storage::part::base::read::sift_r3_part_read_section;
 use crate::f2::storage::part::marks::sift_rs_f2_marks_join;
 use crate::f2::storage::part::skip_build::sift_rs_skip_build;
 use crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_join;
@@ -80,33 +73,6 @@ pub(crate) unsafe fn sift_r3_gpw_codecs_train_try(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_gpw_codecs_free(pc: *mut CPartCodecs) {
-    unsafe { sift_part_codecs_free(pc) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_agg_totals_join_try(
-    rel: *mut sift_abi::HostRel,
-    src: *const *mut sift_pg_col::host::types::CSiftPart,
-    n: c_int,
-    ng: u32,
-    len_out: &mut u64,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_part_agg_totals_join(rel, src, n, ng, len_out, out) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_range_zone_build_try(
-    buf: *mut CPartBuf,
-    g: u32,
-    cnt: c_int,
-    gcols: *const CColIn,
-    nc: c_int,
-    rtypes: *const u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_range_zone_build(buf, g, cnt, gcols, nc, rtypes, err) }
-}
-#[inline]
 pub(crate) unsafe fn sift_r3_gpw_range_zone_join_try(
     buf: *mut CPartBuf,
     rel: *mut sift_abi::HostRel,
@@ -151,15 +117,6 @@ pub(crate) unsafe fn sift_r3_gpw_write_version_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || sift_r3_part_write_version(rel, 0, out)) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_granule_encode_buf_try(
-    buf: *mut CPartBuf,
-    gi: *const CGranuleIn,
-    out: *mut CGranuleDesc,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_granule_encode_buf(buf, gi, out, err) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_skip_build_try(
@@ -209,17 +166,6 @@ pub(crate) unsafe fn sift_r3_gpw_part_in_memory_try(
     unsafe { crate::guard::run_ffi(err, || sift_r3_part_in_memory(rel, pin, desc_out, out)) }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_gpw_part_read_section_try(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    tag: u16,
-    len_out: &mut u64,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_part_read_section(rel, part, tag, len_out, out, err) }
-}
-#[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_granule_dir_try(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -227,17 +173,6 @@ pub(crate) unsafe fn sift_r3_gpw_part_granule_dir_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_part_granule_dir(rel, part, out, err) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_part_read_tids_try(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    dir: *const CGranuleDesc,
-    g: u32,
-    out: &mut *mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_part_read_tids(rel, part, dir, g, out, err) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_read_granule_try(

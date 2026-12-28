@@ -165,14 +165,14 @@ pub struct CVisitPageStats {
     pub batches_skipped: u64,
     pub granule_records: u64,
 }
-pub type CdpVisTryFn = unsafe extern "C" fn(
+pub type CdpVisTryFn = unsafe fn(
     ops: *const c_void,
     xmin: u32,
     cid: u32,
     vis_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-pub type CdpCollectTryFn = unsafe extern "C" fn(
+pub type CdpCollectTryFn = unsafe fn(
     col: *mut CSiftColDeltaCollector,
     rec: *const u8,
     h: *const SiftColDeltaEntryHdr,
@@ -297,41 +297,8 @@ pub unsafe fn sift_rs_decode_cd_page_prev_xids(
         }
     }
 }
-pub fn sift_rs_time_col_flags_for_att(
-    attno: c_int,
-    time_col0_attno: c_int,
-    time_col1_attno: c_int,
-) -> u8 {
-    page::time_col_flags_for_att(attno, time_col0_attno, time_col1_attno)
-}
-#[allow(clippy::too_many_arguments)]
-pub fn sift_rs_point_tail_cache_hit(
-    cacheable: bool,
-    cached_ver: u64,
-    cached_gen: u64,
-    cached_part_id: u64,
-    cached_appends: u64,
-    cached_tail_blk: u32,
-    ver: u64,
-    gen_id: u64,
-    part_id: u64,
-    appends: u64,
-    tail_blk: u32,
-) -> bool {
-    page::point_tail_cache_hit(
-        cacheable,
-        cached_ver,
-        cached_gen,
-        cached_part_id,
-        cached_appends,
-        cached_tail_blk,
-        ver,
-        gen_id,
-        part_id,
-        appends,
-        tail_blk,
-    )
-}
+pub use page::point_tail_cache_hit as sift_rs_point_tail_cache_hit;
+pub use page::time_col_flags_for_att as sift_rs_time_col_flags_for_att;
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cdi_admit_plan(
     live_attrs: c_int,

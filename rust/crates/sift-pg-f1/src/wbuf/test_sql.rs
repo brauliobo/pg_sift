@@ -331,7 +331,7 @@ fn batch_dead(b: &SiftColBatchC, r: u32) -> bool {
     let dead = b.dead;
     !dead.is_null() && unsafe { ((*dead.add((r >> 6) as usize)) >> (r & 63)) & 1 != 0 }
 }
-pub extern "C" fn sift_rs_test_wbuf_set_small(small: bool) {
+pub fn sift_rs_test_wbuf_set_small(small: bool) {
     SMALL_ROWS.store(small, Ordering::Relaxed);
 }
 pub unsafe fn sift_rs_test_wbuf_append(
@@ -605,7 +605,7 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_test_wbuf_inspect(
+pub unsafe fn sift_rs_test_wbuf_inspect(
     rsinfo: *mut c_void,
     index: *mut HostRel,
     sc: *const SiftColSchema,
@@ -709,7 +709,7 @@ unsafe extern "C" fn dead_every_cb(tid: *mut CItemPointerData, state: *mut c_voi
         id_of(&*tid) % modulus == 0
     }
 }
-pub unsafe extern "C" fn sift_rs_test_wbuf_delete(
+pub unsafe fn sift_rs_test_wbuf_delete(
     index: *mut HostRel,
     segs: *const SiftSegEntryC,
     nsegs: c_int,

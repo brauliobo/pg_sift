@@ -326,7 +326,7 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
                 sift_f2d_col_stats_set_ndv_exact(b, c as c_int, dr.n);
             }
         }
-        sift_f2d_col_stats_finish(b, ng, len)
+        crate::f2::storage::meta::stats::sift_col_stats_finish(b.cast(), ng, len)
     }
 }
 pub unsafe fn sift_rs_part_col_stats(
@@ -345,7 +345,13 @@ pub unsafe fn sift_rs_part_col_stats(
             sift_f2d_part_read_sec_try(rel, part, SEC_COL_STATS, output, &mut blob, eb)
         })?;
         let hdr = &*part.cast::<CPartHeaderData>();
-        let emsg = sift_f2d_col_stats_open(blob, len, hdr.ncols, hdr.ngranules, cs);
+        let emsg = crate::f2::storage::meta::stats::sift_col_stats_open(
+            blob,
+            len,
+            hdr.ncols,
+            hdr.ngranules,
+            cs.cast(),
+        );
         if !emsg.is_null() {
             let s = core::ffi::CStr::from_ptr(emsg)
                 .to_str()

@@ -78,7 +78,7 @@ pub unsafe extern "C" fn sift_gpu_cost_gpu_ms(input: *const CSiftGpuCostIn) -> f
     let rs = to_rust_cost_input(unsafe { &*input });
     gpu_cost_gpu_ms(&rs)
 }
-pub unsafe extern "C" fn sift_gpu_dead_count(mask: *const u64) -> u32 {
+pub unsafe fn sift_gpu_dead_count(mask: *const u64) -> u32 {
     if mask.is_null() {
         return 0;
     }

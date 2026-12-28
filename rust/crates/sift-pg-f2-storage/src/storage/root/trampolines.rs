@@ -17,10 +17,7 @@ use crate::f2::storage::part::pin_scan::{
 use crate::f2::storage::part::preferred::{
     sift_rs_part_prefer_extents, sift_rs_part_release_preferred,
 };
-use crate::f2::storage::part::sec_comp::{
-    CSecBlockDir, sift_rs_part_blocked_decompress_all, sift_rs_part_blocked_dir_open,
-    sift_rs_part_decoded_size, sift_rs_part_decompress_section,
-};
+use crate::f2::storage::part::sec_comp::sift_rs_part_decoded_size;
 use crate::f2::storage::part::skip_build::sift_rs_skip_build;
 use crate::f2::storage::part::skip_probe::{
     CSkipQuery, CSkipReader, sift_rs_skip_check, sift_rs_skip_open, sift_rs_skip_probe_kind,
@@ -32,7 +29,7 @@ use crate::f2::storage::part::tid::{
 use crate::f2::storage::part::vis::{sift_rs_part_inserts_visible, sift_rs_part_try_seal};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::HostRel;
 use sift_f2_part::granule_state::{GranuleColDigest, GranuleState};
 use sift_f2_part::tid::TidHashHdr;
 use sift_pg_base::guard::opt_slice;
@@ -214,32 +211,6 @@ pub unsafe extern "C" fn sift_f2_pin_daymask(rel: *mut HostRel, pin: *mut c_void
         })
     }
 }
-pub unsafe extern "C" fn sift_part_blocked_dir_open(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-    cx: *mut HostMemCtx,
-) -> *mut CSecBlockDir {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
-            sift_rs_part_blocked_dir_open(rel, part, sec, cx, out)
-        })
-    }
-}
-pub unsafe extern "C" fn sift_part_blocked_decompress_all(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-    dir: *mut CSecBlockDir,
-    cx: *mut HostMemCtx,
-    len: *mut u64,
-) -> *mut c_char {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
-            sift_rs_part_blocked_decompress_all(rel, part, &*sec, dir, cx, len, out)
-        })
-    }
-}
 pub unsafe fn sift_part_decoded_size(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -248,20 +219,6 @@ pub unsafe fn sift_part_decoded_size(
     unsafe {
         pg_result_out(rel, 0u64, |out| {
             sift_rs_part_decoded_size(rel, part, &*sec, out)
-        })
-    }
-}
-pub unsafe extern "C" fn sift_part_decompress_section(
-    rel: *mut HostRel,
-    _part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-    stored: *const c_char,
-    cx: *mut HostMemCtx,
-    len: *mut u64,
-) -> *mut c_char {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
-            sift_rs_part_decompress_section(&*sec, stored, cx, len, out)
         })
     }
 }

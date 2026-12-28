@@ -5,16 +5,16 @@
 //! `src/bm25/posting/{tf.h,window.h}`.
 
 use crate::SIFT_BLKS_PER_SB;
+use crate::dict::{
+    SIFT_TERM_ALL_TF1, SIFT_TERM_FMT11, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_SPARSE,
+};
 use crate::posting::postw_logic::{CGroupScore, CListRestart, CTfCkpt, CWinDirEnt};
+use crate::posting::postw_spool_driver::SIFT_F_POFF64;
 use crate::posting::{
     SIFT_GS_ALL_TF1, SIFT_GS_BLKBOUND, SIFT_GS_TF_CKPT, SIFT_LIST_RESTART_STEP, SIFT_POST_WINDOW,
 };
 use crate::varint::get_u24;
 use sift_abi::bytes::u32_at;
-
-const SIFT_TERM_ALL_TF1: u8 = 0x04;
-const SIFT_TERM_FMT11: u8 = 0x80;
-const SIFT_F_POFF64: u8 = 0x02;
 
 /// C-ABI mirror of `SiftTfPos` (`src/bm25/query/query.h`).
 #[repr(C)]
@@ -605,9 +605,6 @@ pub(crate) fn stream_tf_after_nib(
     Some((skip_esc, blk_ne, nib_off))
 }
 
-const SIFT_TERM_SPARSE: u8 = 0x01;
-const SIFT_TERM_INLINE: u8 = 0x02;
-const SIFT_TERM_POS: u8 = 0x08;
 const SIFT_INLINE_MAX: u32 = 2;
 const SIFT_SPAN_MIN_DF: u32 = 1024;
 const SIFT_GROUP_PAGES_U32: u32 = 256;

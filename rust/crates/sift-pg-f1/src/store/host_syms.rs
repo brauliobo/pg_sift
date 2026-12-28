@@ -11,10 +11,6 @@ pub use crate::pg::externs::{
 };
 use core::ffi::c_void;
 #[inline]
-pub unsafe fn xid_in_mvcc_snapshot(xid: u32, snapshot: *const sift_abi::HostSnap) -> bool {
-    unsafe { crate::pg::externs::XidInMVCCSnapshot(xid, snapshot.cast_mut()) }
-}
-#[inline]
 pub unsafe fn sift_cseg_close(seg: *mut c_void) {
     unsafe { crate::leaf::segment_exports::sift_cseg_close(seg.cast()) };
 }

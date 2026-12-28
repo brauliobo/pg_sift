@@ -44,8 +44,7 @@ struct PackBin {
 use super::prims::{
     sift_f2s3_pack_commit_batch_try, sift_f2s3_pack_due_try, sift_f2s3_pack_item_len_try,
     sift_f2s3_pack_meta_compat_try, sift_f2s3_pack_read_packable_try,
-    sift_f2s3_pack_rehome_tail_commit_try, sift_f2s3_pack_stage_pace_try,
-    sift_f2s3_pack_step_budget, sift_f2s3_pack_step_spent, sift_f2s3_pack_visit,
+    sift_f2s3_pack_rehome_tail_commit_try, sift_f2s3_pack_stage_pace_try, sift_f2s3_pack_visit,
 };
 #[derive(Copy, Clone, Debug)]
 pub(super) struct PackGroupC {
@@ -230,13 +229,17 @@ unsafe fn pack_batch(
         let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_chk_mcxt_create_try(c"sift pack bin".as_ptr(), &mut tmp, &mut eb);
         sift_pg_base::pg::error::check_status(st, &eb)?;
-        let budget = sift_f2s3_pack_step_budget();
+        let budget = crate::f2::storage::compact::runner::vac::maint_api::sift_f2_step_budget();
         let from_blks: Vec<u32> = cands.iter().map(|c| c.from).collect();
         let bin_counts: Vec<i32> = bins.iter().map(|b| b.n as i32).collect();
         let mut packed: c_int = 0;
         let res = (|| -> Result<(), SiftError> {
             let (mut b, mut at) = (0usize, 0usize);
-            while b < bins.len() && !sift_f2s3_pack_step_spent(budget) {
+            while b < bins.len()
+                && !crate::f2::storage::compact::runner::vac::maint_api::sift_maint_step_spent(
+                    budget,
+                )
+            {
                 let first = b;
                 let (bins_used, n) = plan_next_pack_batch(&from_blks, &bin_counts, b, at);
                 b += bins_used;

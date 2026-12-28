@@ -58,27 +58,6 @@ pub unsafe fn pg_list_nth_cell(list: *const List, index: usize) -> Option<*mut L
 }
 
 /// # Safety
-/// The descriptor and its inline attributes must be live and initialized.
-#[inline(always)]
-pub unsafe fn pg_tupdesc_attr(
-    desc: *const TupleDescData,
-    index: usize,
-) -> Option<*const SiftAttribute> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        if index >= pg_tupdesc_natts(desc) as usize {
-            return None;
-        }
-        let layout = pg_layout();
-
-        Some(
-            desc.byte_add(layout.attrs_offset + index * layout.size_siftattribute)
-                .cast(),
-        )
-    }
-}
-
-/// # Safety
 /// The caller must have exclusive write access to both costs of a live path.
 #[inline(always)]
 pub unsafe fn pg_path_set_costs(path: *mut Path, startup: f64, total: f64) {

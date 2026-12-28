@@ -625,15 +625,6 @@ pub(crate) unsafe fn sift_r3_rows_stmt_superseded(
     }?;
     Ok(c != 0)
 }
-pub(crate) unsafe fn sift_r3_rows_track_old_keys(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    old_rel: *mut c_void,
-    old_rows: *mut c_void,
-    tombstone: bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::col_track_old_keys(index.cast(), heap, old_rel, old_rows, tombstone) }
-}
 #[inline]
 pub(crate) unsafe fn sift_r3_rows_table_open(
     oid: u32,

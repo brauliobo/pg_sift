@@ -89,7 +89,7 @@ unsafe extern "C" {
     fn sift_fuse_flags(cx: *const CFuseCtx, b: *mut bool) -> SiftStatus;
     fn sift_fuse_item(p: *mut *const c_void, i: *mut i64) -> SiftStatus;
 }
-unsafe extern "C" fn fuse_cb_shim(
+unsafe fn fuse_cb_shim(
     op: c_int,
     vctx: *const c_void,
     io: *mut CFuseIo,

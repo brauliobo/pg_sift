@@ -4,8 +4,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_agg_exec::win::regroup::{
-    CELL_VALUE, RegroupOrdKey, VEC_STRVIEW, WinRegroup, regroup_fits, regroup_type_ok,
-    seal_cell_states,
+    CELL_VALUE, RegroupOrdKey, VEC_STRVIEW, WinRegroup, regroup_fits, seal_cell_states,
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -17,9 +16,6 @@ pub struct CRegroupOrdKey {
     pub desc: bool,
     pub nulls_first: bool,
     pub non_c_coll: bool,
-}
-pub fn sift_rs_win_rg_type_ok(t: u32) -> bool {
-    regroup_type_ok(t)
 }
 pub unsafe fn sift_rs_win_rg_fits(
     types: *const u32,

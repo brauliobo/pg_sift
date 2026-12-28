@@ -5,8 +5,6 @@
 
 /// Maximum leaves in a Format 1 `sift_col` index.
 pub const SIFT_COL_MAX_COLS: usize = 128;
-/// Maximum leaves in a Format 2 `sift_col` index (10-bit column IDs in granules).
-pub const SIFT_F2_MAX_COLS: usize = 1024;
 
 /// Maximum string value bytes (PostgreSQL 1 GiB varlena ceiling).
 pub const SIFT_COL_MAX_VALUE: usize = 0x3FFF_FFFF;

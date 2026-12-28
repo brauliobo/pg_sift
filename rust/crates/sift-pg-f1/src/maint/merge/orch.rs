@@ -125,7 +125,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_ov_runs(
     fanin: c_int,
     merge_entries_limit: c_int,
     pol: *const c_void,
-    same_tier_cb: unsafe extern "C" fn(*const c_void, *const SiftSegEntry, c_int) -> bool,
+    same_tier_cb: unsafe fn(*const c_void, *const SiftSegEntry, c_int) -> bool,
     sel: *mut SiftSegEntry,
 ) -> c_int {
     unsafe {
@@ -178,7 +178,7 @@ pub(crate) unsafe fn sift_rs_maint_force_min_ok(
     n: c_int,
     cut: u64,
     kc: bool,
-    mostly_dead_cb: unsafe extern "C" fn(*mut c_void, *const SiftSegEntry) -> bool,
+    mostly_dead_cb: unsafe fn(*mut c_void, *const SiftSegEntry) -> bool,
 ) -> bool {
     unsafe {
         if cut == 0 || n <= 0 {
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_rs_maint_switch_bounds(
     lo0: *const SiftBound,
     known: *const [u8; SIFT_BOUND_BYTES],
     lo_out: *mut [u8; SIFT_BOUND_BYTES],
-    bound_cb: unsafe extern "C" fn(
+    bound_cb: unsafe fn(
         *mut SiftColSegmentC,
         bool,
         *mut SiftBound,
@@ -357,18 +357,14 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
     cut_leaf: c_int,
     conn: *mut c_void,
     scope: *mut c_void,
-    spans_cb: unsafe extern "C" fn(
-        *mut SiftColSegmentC,
-        *mut SbSpansC,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
-    conn_stale_cb: unsafe extern "C" fn(
+    spans_cb: unsafe fn(*mut SiftColSegmentC, *mut SbSpansC, *mut SiftErrBuf) -> SiftStatus,
+    conn_stale_cb: unsafe fn(
         *mut c_void,
         *mut SiftColSegmentC,
         *mut bool,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-    scope_stale_cb: unsafe extern "C" fn(
+    scope_stale_cb: unsafe fn(
         *mut c_void,
         *mut SiftColSegmentC,
         *mut bool,
@@ -457,7 +453,7 @@ pub(crate) unsafe fn sift_rs_maint_merge_open_inputs(
         *const SiftColSchema,
         *mut c_void,
     ) -> bool,
-    stamp_older_cb: unsafe extern "C" fn(SiftConnStampC, SiftConnStampC) -> SiftConnStampC,
+    stamp_older_cb: unsafe fn(SiftConnStampC, SiftConnStampC) -> SiftConnStampC,
     carry: *mut [SiftConnStampC; SIFT_SCOPE_JOURNALS],
     exact_out: &mut bool,
     lb_out: &mut u64,
@@ -641,15 +637,15 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
     sorters: *const *mut c_void,
     is_sample: bool,
     budget: usize,
-    members_cb: unsafe extern "C" fn(
+    members_cb: unsafe fn(
         *mut c_void,
         c_int,
         *const SiftColBatchC,
         *mut *const i64,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-    peak_cb: Option<unsafe extern "C" fn()>,
-    sample_next_cb: unsafe extern "C" fn(u64, u32) -> u64,
+    peak_cb: Option<unsafe fn()>,
+    sample_next_cb: unsafe fn(u64, u32) -> u64,
     counts_io: *mut u64,
     sampled_out: *mut u64,
 ) -> Result<(), SiftError> {

@@ -1,14 +1,13 @@
 //! Pure-Rust Batch Aggregate planner classification, costing, spec compilation,
 //! and vectorized column evaluation (`src/agg/join/batch_agg.c`).
 
+pub use crate::analytical_plan::OID_INT8;
+pub use crate::fusion_safety::{OID_BOOL, OID_NUMERIC};
 use sift_abi::agg::{
     SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_BOOL, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
     SAGG_GEN_PG, SAGG_MAX, SAGG_MIN, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_NUM64,
     SVEC_NUM256,
 };
-pub const OID_BOOL: u32 = 16;
-pub const OID_INT8: u32 = 20;
-pub const OID_NUMERIC: u32 = 1700;
 
 pub use sift_abi::agg::{SAGG_AVG, SAGG_C_TEXT, SAGG_SUM, SVEC_I32, SVEC_I64};
 

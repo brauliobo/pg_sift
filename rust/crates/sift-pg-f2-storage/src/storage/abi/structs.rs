@@ -423,7 +423,7 @@ pub struct CSiftCompactLineageGran {
 }
 pub use sift_pg_table::types::{
     CSiftColSchema, CSiftF2HostOpsPrefix, CSiftF2Rel, CSiftF2Store, CSiftF2StoreOpts, CSiftKeyPlan,
-    CSiftL0Bounds, CSiftMarkRange, CSiftPartTailView,
+    CSiftMarkRange, CSiftPartTailView,
 };
 const _: () = assert!(core::mem::size_of::<CSiftPartDesc>() == 312);
 const _: () = assert!(core::mem::size_of::<CSiftColIn>() == 120);
@@ -452,7 +452,6 @@ const _: () = assert!(core::mem::size_of::<CSiftF2StoreOpts>() == 96);
 const _: () = assert!(core::mem::size_of::<CSiftF2Store>() == 592);
 const _: () = assert!(core::mem::size_of::<CSiftMarkRange>() == 83);
 const _: () = assert!(core::mem::size_of::<CSiftKeyPlan>() == 1368);
-const _: () = assert!(core::mem::size_of::<CSiftL0Bounds>() == 120);
 const _: () = assert!(core::mem::size_of::<CSiftPartTailView>() == 264);
 pub use sift_pg_table::types::CColView;
 #[repr(C)]

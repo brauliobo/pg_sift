@@ -4,7 +4,7 @@ use crate::f2::cube::abi::{
     sift_f2a_key_tables_fold, sift_f2a_key_tables_put, sift_f2a_phase_visit_kept_load,
     sift_f2a_scope_free_taken, sift_f2a_scope_inline_pool_cap, sift_f2a_scpool_append,
     sift_f2a_scpool_attach_budget, sift_f2a_scpool_close, sift_f2a_scpool_init,
-    sift_f2a_scpool_len, sift_f2a_scpool_read, sift_f2a_spec_pool_info,
+    sift_f2a_scpool_len, sift_f2a_spec_pool_info,
 };
 use crate::f2::cube::cube::{
     scube_init_inner, sift_scube_free, sift_smonth_free, sift_smonth_init,
@@ -170,8 +170,8 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         let shape = (*job).spec.shape;
         let klen = pr.kept_len as usize;
         let buf = palloc(klen, false).cast::<c_char>();
-        let st = sift_f2a_scpool_read(
-            kept_pool,
+        let st = crate::f2::cube::pool::sort::sift_rs_f2a_scpool_read(
+            kept_pool.cast(),
             pr.kept_off,
             u64::from(pr.kept_len),
             buf.cast::<c_void>(),

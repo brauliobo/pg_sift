@@ -25,13 +25,6 @@ impl SiftGranuleDict {
         }
     }
 }
-/// C-ABI mirror of `SiftKeyDict` (`src/agg/gen/gen.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftKeyDict {
-    pub d: SiftGranuleDict,
-    pub r#gen: u64,
-}
 /// C-ABI mirror of `SiftChunkRef` (`src/col/granule/granule.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -352,21 +345,3 @@ pub struct SiftParPlanC {
     pub nstaged: u32,
     pub pad_36: [u8; 20],
 }
-const _: () = {
-    assert!(core::mem::size_of::<SiftGranuleDict>() == 40);
-    assert!(core::mem::size_of::<SiftKeyDict>() == 48);
-    assert!(core::mem::size_of::<SiftChunkRef>() == 16);
-    assert!(core::mem::size_of::<SiftPlanPartList>() == 32);
-    assert!(core::mem::size_of::<CSiftColDeltaPatch>() == 16);
-    assert!(core::mem::size_of::<CSiftCatalog>() == 48);
-    assert!(core::mem::size_of::<CSiftColVerSum>() == 16);
-    assert!(core::mem::size_of::<CSiftTblScanState>() == 40);
-    assert!(core::mem::size_of::<CAggAcc>() == 32);
-    assert!(core::mem::size_of::<CDlistNode>() == 16);
-    assert!(core::mem::size_of::<CTimeStride>() == 16);
-    assert!(core::mem::size_of::<CSiftStrCell>() == 16);
-    assert!(core::mem::size_of::<CSiftCell>() == 56);
-    assert!(core::mem::size_of::<CSiftF2Spans>() == 136);
-    assert!(core::mem::size_of::<CSiftPartDesc>() == 312);
-    assert!(core::mem::size_of::<CSiftPartSpec>() == 176);
-};

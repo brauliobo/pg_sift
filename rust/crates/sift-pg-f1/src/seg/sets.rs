@@ -146,12 +146,8 @@ unsafe fn blob_records(
 unsafe fn hll_leaf_ok_wrap(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
     unsafe { sift_hll_leaf_ok(s.cast(), d) }
 }
-unsafe fn set_leaf_ok_wrap(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
-    unsafe { sift_cset_leaf_ok(s, d) }
-}
-unsafe fn run_leaf_ok_wrap(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
-    unsafe { sift_crun_leaf_ok(s, d) }
-}
+use self::sift_crun_leaf_ok as run_leaf_ok_wrap;
+use self::sift_cset_leaf_ok as set_leaf_ok_wrap;
 pub(super) unsafe fn seg_read_struct<T: Default>(
     seg: *mut SiftColSegmentC,
     at: u64,

@@ -6,10 +6,7 @@ use crate::abi::state::agg_state_tail;
 use crate::common::{pg_alloc_in, pg_bms_add, pg_list_free, pg_run_void};
 use crate::pg::externs::bms_is_member;
 use crate::two::abi::state_tail;
-use crate::two::cohort::{
-    sift_rs_two_cohort_fold_action, sift_rs_two_cohort_plan_stream,
-    sift_rs_two_cohort_star_route_ok, sift_rs_two_effective_dead_dim,
-};
+use crate::two::cohort::{sift_rs_two_cohort_fold_action, sift_rs_two_cohort_plan_stream};
 use crate::two::plan_bridges::{sift_rs_two_cohort_xdims_match, sift_rs_two_guard_blocks_dim};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -231,8 +228,12 @@ unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const c_void) -> Result<b
             && !guard_blocks
             && !lookup_valid
             && c_try(|| sift_cohort_skip(ist, dead_left))?;
-        let eff_d =
-            sift_rs_two_effective_dead_dim(dead_left, guard_blocks, lookup_valid, skip_unsafe);
+        let eff_d = sift_agg_two::cohort_exec::cohort_effective_dead_dim(
+            dead_left,
+            guard_blocks,
+            lookup_valid,
+            skip_unsafe,
+        );
         if c_try(|| crate::host::sift_agg_star_open_deferred(st.star, st.nsources as u32, eff_d))?
             == 2
         {
@@ -304,7 +305,7 @@ unsafe fn cohort_star_shareable(lead: *mut c_void, cand: *mut c_void) -> Result<
         };
         let (ar, ak, ad) = route((*a.spec).route.cast());
         let (br, bk, bd) = route((*b.spec).route.cast());
-        Ok(sift_rs_two_cohort_star_route_ok(
+        Ok(sift_agg_two::cohort_exec::cohort_star_route_shareable(
             !a.star.is_null(),
             !b.star.is_null(),
             (*x).ndims,
@@ -324,12 +325,7 @@ fn set_fallback_reason(st: *mut sift_abi::PgCustomScanState, reason: &'static co
         tail.fallback_reason = reason.as_ptr().cast_mut();
     }
 }
-fn bms_add(
-    bms: *mut sift_abi::PgBitmapset,
-    member: c_int,
-) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
-    pg_bms_add(bms, member)
-}
+use self::pg_bms_add as bms_add;
 fn list_free_ptr(list: *mut c_void) -> Result<(), SiftError> {
     pg_list_free(list.cast())
 }

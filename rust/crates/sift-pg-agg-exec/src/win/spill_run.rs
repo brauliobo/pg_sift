@@ -1,5 +1,4 @@
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
-use crate::abi::bridges::sift_rs_win_spill_state_code;
 use crate::abi::host_shims::sift_agg_scaled_numeric;
 use crate::abi::par::{PG_INT2_LT, PG_INT8_LT, PG_TC_EQ_OPR_FINFO, PG_TC_GT_OPR, PG_TC_LT_OPR};
 use crate::abi::pg_leaves::{
@@ -399,8 +398,11 @@ pub unsafe fn sift_win_spill_put(
                 let key = &*(*sp).spec.ord.add(k);
                 let sl = key.slot as usize;
                 let st = *state.add(sl);
-                *vals.add(2 * k) =
-                    i64::from(sift_rs_win_spill_state_code(key.desc, key.nulls_first, st)) as u64;
+                *vals.add(2 * k) = i64::from(sift_agg_exec::win::frame_math::spill_state_code(
+                    key.desc,
+                    key.nulls_first,
+                    st,
+                )) as u64;
                 if st == SIFT_CELL_STATE_VALUE {
                     *vals.add(2 * k + 1) =
                         key_datum((*sp).spec.r#type[sl], (*sp).spec.scale[sl], *cell.add(sl))?;

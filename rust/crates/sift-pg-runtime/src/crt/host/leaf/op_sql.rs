@@ -436,7 +436,7 @@ pub(crate) unsafe fn sql_status_guarded(
             } else {
                 ed.message.cast_const()
             };
-            let _ = crate::crt::host::sql::sift_crt_status_row_unreadable(
+            let _ = crate::csys::sql_status::sift_rs_status_row_unreadable(
                 row.cast(),
                 &*cand.cast::<CStatusCandidate>(),
                 msg,

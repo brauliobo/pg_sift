@@ -241,28 +241,16 @@ pub fn list_set_nth(l: *mut c_void, i: i32, val: *mut c_void) -> Result<(), Sift
     crate::plan::host::client::list_replace(l.cast(), i.into(), val);
     Ok(())
 }
-pub fn lappend(l: *mut c_void, x: *mut c_void) -> Result<*mut c_void, SiftError> {
-    pg::append(l, x)
-}
+pub(crate) use pg::append as lappend;
 pub fn lappend_int(l: *mut c_void, x: i32) -> Result<*mut c_void, SiftError> {
     pg::append_int(l, x.into())
 }
 pub fn lappend_oid(l: *mut c_void, x: u32) -> Result<*mut c_void, SiftError> {
     pg::append_oid(l, x.into())
 }
-pub fn list_make1(a: *mut c_void) -> Result<*mut c_void, SiftError> {
-    pg::list1(a)
-}
-pub fn list_make2(a: *mut c_void, b: *mut c_void) -> Result<*mut c_void, SiftError> {
-    pg::list2(a, b)
-}
-pub fn list_make3(
-    a: *mut c_void,
-    b: *mut c_void,
-    c: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
-    pg::list3(a, b, c)
-}
+pub(crate) use pg::list1 as list_make1;
+pub(crate) use pg::list2 as list_make2;
+pub(crate) use pg::list3 as list_make3;
 pub fn list_copy(l: *const c_void) -> Result<*mut c_void, SiftError> {
     pg::copy_list(l.cast_mut())
 }

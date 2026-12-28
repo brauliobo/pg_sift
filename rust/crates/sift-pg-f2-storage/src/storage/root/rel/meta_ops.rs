@@ -132,12 +132,7 @@ pub unsafe fn sift_col_open_meta(
         Ok(out.cast_const())
     })
 }
-pub unsafe extern "C" fn sift_col_meta_note_ok(
-    rel: *mut HostRel,
-    job: c_int,
-    start: i64,
-    burst: bool,
-) {
+pub unsafe fn sift_col_meta_note_ok(rel: *mut HostRel, job: c_int, start: i64, burst: bool) {
     unsafe {
         pg_call_res(rel, || {
             let mut c = leaf::RootRefreshInfo::default();
@@ -336,10 +331,4 @@ pub(crate) unsafe fn meta_read_direct_try(
         })
     }
 }
-pub(crate) fn meta_upgrade_apply_try(
-    rel: *mut HostRel,
-    target_minor: u16,
-    add_compat: u64,
-) -> Result<(), sift_host::SiftError> {
-    meta_upgrade_apply_inner(rel, target_minor, add_compat)
-}
+pub(crate) use self::meta_upgrade_apply_inner as meta_upgrade_apply_try;

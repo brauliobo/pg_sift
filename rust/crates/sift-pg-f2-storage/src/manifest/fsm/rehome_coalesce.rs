@@ -138,17 +138,6 @@ pub unsafe fn sift_rs_fsm_slab_room_below(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_fsm_rehome_list_page(
-    ctx: *mut c_void,
-    cls: c_int,
-    prev: u32,
-    blk: u32,
-    out_blk: &mut u32,
-) -> Result<(), SiftError> {
-    let res = unsafe { rehome_list_page(&mut *ctx.cast::<CFsmCtx>(), cls, prev, blk)? };
-    *out_blk = res;
-    Ok(())
-}
 pub fn sift_rs_fsm_rehome_lists(
     rel: *mut HostRel,
     from: u32,

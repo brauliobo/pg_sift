@@ -198,7 +198,7 @@ pub(super) unsafe fn build_summary_parts(
             summary.cast(),
             started,
         );
-        sift_pg_w6b_progress_build_count(1, 1);
+        crate::host::sift_progress_build_count(1, 1);
         if parallel && cfg.report_progress {
             sift_pg_w6b_progress_incr_part_done(scan.heap);
         }
@@ -324,7 +324,7 @@ pub(crate) unsafe fn sift_scope_storage_build(
         let (cx, old) = mcxt_create_switch(storage.summaries.cast(), c"sift scope summary", false);
         let mut mem = CMemTracker::default();
         let mut cfg: CScopeCfgFull = ptr::read(base);
-        let prog = !sift_pg_w6b_progress_in_build();
+        let prog = !crate::host::sift_progress_in_build();
         sift_pg_w6b_mem_init_maint(&mut mem, c"scope_build".as_ptr(), cx.cast());
         if prog {
             sift_pg_w6b_progress_build(storage.summaries.cast(), c"scan".as_ptr());
@@ -342,7 +342,7 @@ pub(crate) unsafe fn sift_scope_storage_build(
             summary,
         );
         if prog {
-            sift_pg_w6b_progress_build_end();
+            crate::host::sift_progress_build_end();
         }
         let _ = sift_pg_w6b_mem_used(&mut mem);
         sift_pg_w6b_mem_end(&mut mem);
@@ -351,7 +351,7 @@ pub(crate) unsafe fn sift_scope_storage_build(
         built_ref
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2s_build_one(
+pub(crate) unsafe fn sift_f2s_build_one(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
     store: *mut CF2Store,
@@ -393,7 +393,7 @@ unsafe fn build_one_summary(
         )
     }
 }
-unsafe extern "C" fn prebuild_one(
+unsafe fn prebuild_one(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
     store: *mut CF2Store,
@@ -418,7 +418,7 @@ pub(crate) unsafe fn sift_f2s_build_scratch(
         {
             let _ = sift_pg_mcxt_switch(old);
             pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx.cast(), eb));
-            sift_pg_w6b_mem_trim_os();
+            crate::host::sift_mem_trim_os();
         }
         built_ref
     }
@@ -545,7 +545,7 @@ pub unsafe extern "C" fn sift_f2_scope_prebuild(
     };
     let _ = unsafe { build_all(heap, rel, prebuild_one, SIFT_SCOPEREF_PREBUILT, &run, done) };
 }
-unsafe extern "C" fn validate_one_adapter(
+unsafe fn validate_one_adapter(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
     store: *mut CF2Store,

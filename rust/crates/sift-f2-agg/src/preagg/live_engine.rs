@@ -1,15 +1,13 @@
 //! Safe Rust live preagg delta-overlay algorithms for `src/col/f2/agg/preagg_live.c`
 //! (`#![forbid(unsafe_code)]`).
 
+pub use crate::preagg_pred::{SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN};
+pub use crate::two_preagg::derived_bind::SIFT_PDIM_MONTH;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_f2_preagg::{DimKind, date_month, trunc_stride, trunc_value};
 
-pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG};
-pub const SIFT_PDIM_MONTH: u8 = 4;
 pub use sift_abi::format::SIFT_PDIM_IMAGE32;
-
-pub const SIFT_PAG_MONTH_DAY_MIN: i64 = -2_451_000;
-pub const SIFT_PAG_MONTH_DAY_MAX: i64 = 106_751_000;
+pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG};
 
 pub const SIFT_CDCOL_IS_NULL: u8 = 1;
 pub const SIFT_CDCOL_KIND_MASK: u8 = 6;

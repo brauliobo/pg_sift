@@ -9,7 +9,7 @@ use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::{HostRel, SiftErrBuf};
-pub unsafe extern "C" fn sift_pin_win_tid(w: *mut c_void, jobno: u32, row: u32) -> u64 {
+pub unsafe fn sift_pin_win_tid(w: *mut c_void, jobno: u32, row: u32) -> u64 {
     unsafe {
         let wr = &mut *w.cast::<PinWin>();
         if wr.tid_job != jobno {
@@ -244,7 +244,7 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_pin_slot_view_a(
+pub unsafe fn sift_pin_slot_view_a(
     sl: *const c_void,
     a: *mut c_void,
     err: *mut c_void,

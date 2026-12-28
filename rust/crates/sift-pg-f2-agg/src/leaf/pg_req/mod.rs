@@ -250,10 +250,7 @@ unsafe extern "C" {
     pub(crate) fn sift_f2as_row(r: *mut SiftF2AsPgReq, err: *mut SiftErrBuf) -> SiftStatus;
     pub(crate) fn sift_f2as_pg_phase(which: c_int);
 }
-#[inline]
-pub(crate) unsafe fn f2_op_err(op: u32, r: &mut SiftF2AsPgReq, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::leaf::pg_req::scan::invoke(op, r, err) }
-}
+pub(crate) use crate::leaf::pg_req::scan::invoke as f2_op_err;
 pub(crate) fn cbs_main() -> [*mut c_void; 12] {
     let mut r = SiftF2AsPgReq::default();
     let mut eb = SiftErrBuf::default();

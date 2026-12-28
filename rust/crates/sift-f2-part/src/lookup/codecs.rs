@@ -11,7 +11,7 @@ use crate::lookup::{
 
 pub const SIFT_LOOKUP_RAW_MAGIC: u32 = 0x4357_4152;
 pub const SIFT_LOOKUP_RAW_VERSION: u16 = 1;
-const RAW_HDR_BYTES: usize = 40;
+pub(crate) const RAW_HDR_BYTES: usize = 40;
 
 pub const SIFT_LDEP_CODEC_FIXED64: u16 = 1;
 pub const SIFT_LDEP_SLOT_BYPASS: u32 = 1;

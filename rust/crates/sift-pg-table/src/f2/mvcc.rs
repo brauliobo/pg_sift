@@ -16,8 +16,8 @@ pub struct SiftTblPagePdelRs {
 }
 use crate::leaf::mvcc::{
     delta_visible, filter_page_visit_try, gbuf_tid_at, locate_visible_try, pdel_build_in_try,
-    predicate_scan_try, vis_begin_init, vis_deletes_try, vis_dirty_point_try, vis_failed_inserts,
-    vis_inserts_try, vis_row_try,
+    predicate_scan_try, vis_begin_init, vis_deletes_try, vis_dirty_point_try, vis_inserts_try,
+    vis_row_try,
 };
 pub unsafe fn sift_rs_tbl_f2_vis_begin(
     v: *mut c_void,
@@ -43,9 +43,6 @@ pub unsafe fn sift_rs_tbl_f2_vis_row(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || vis_row_try(v, gb, row, pdel, ptr::null(), out)) }
-}
-pub unsafe fn sift_rs_tbl_f2_vis_failed_inserts(gb: *const c_void, sel: *const u64) -> u16 {
-    unsafe { vis_failed_inserts(gb, sel) }
 }
 pub unsafe fn sift_rs_tbl_f2_vis_granule(
     v: *mut c_void,

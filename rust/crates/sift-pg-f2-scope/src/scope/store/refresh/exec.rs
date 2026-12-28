@@ -1,7 +1,4 @@
-use sift_f2_scope_store::refresh_exec::{
-    compute_maint_lru_slots, compute_storage_refresh_cap, find_restamp_hdr_offset,
-    parse_restamp_trailer, rebuild_smaller_precheck,
-};
+use sift_f2_scope_store::refresh_exec::{find_restamp_hdr_offset, parse_restamp_trailer};
 pub(crate) fn sift_rs_f2b_restamp_parse_trailer(
     trailer: &[u8],
     nsec_out: &mut u32,
@@ -27,13 +24,4 @@ pub(crate) fn sift_rs_f2b_restamp_find_hdr(
     };
     *hdr_off_out = off;
     true
-}
-pub(crate) fn sift_rs_f2b_storage_refresh_cap(cap: u64, pub_cost: u64) -> u64 {
-    compute_storage_refresh_cap(cap, pub_cost)
-}
-pub(crate) fn sift_rs_f2b_maint_lru_slots(room: usize, chunk_bytes: usize, max_slots: u32) -> u32 {
-    compute_maint_lru_slots(room, chunk_bytes, max_slots)
-}
-pub(crate) fn sift_rs_f2b_rebuild_smaller_precheck(reread: u64, live: u64) -> bool {
-    rebuild_smaller_precheck(reread, live)
 }

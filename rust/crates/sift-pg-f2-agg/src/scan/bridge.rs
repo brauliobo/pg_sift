@@ -57,10 +57,7 @@ impl CF2ScanBridgeView {
         Some(bv)
     }
 }
-#[inline]
-unsafe fn sift_f2e_pg_pdel_idx_has(px: *const sift_abi::HostPendingIndex, tid: u64) -> bool {
-    unsafe { crate::common::sift_f2e_pg_pdel_idx_has(px, tid) }
-}
+use crate::common::sift_f2e_pg_pdel_idx_has;
 #[inline]
 pub(crate) unsafe fn sift_cdi_map_remaps(cd_map: *const c_void, g: u32) -> bool {
     unsafe {

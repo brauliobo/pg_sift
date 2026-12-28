@@ -8,10 +8,7 @@ use crate::csys::par_morsel::{
 };
 #[cfg(feature = "testing")]
 use crate::csys::par_pool::sift_rs_test_par_pool_idle;
-use crate::csys::par_pool::{
-    CParLease, sift_rs_par_lease_init, sift_rs_par_pool_before_shmem_exit,
-    sift_rs_par_pool_fork_child, sift_rs_par_pool_proc_exit, sift_rs_par_pool_wait,
-};
+use crate::csys::par_pool::{CParLease, sift_rs_par_lease_init, sift_rs_par_pool_wait};
 use crate::runtime::shm_morsel::{CMorselQueue, sift_rs_morsel_init_weighted};
 use crate::runtime::shm_par::CShmErr;
 use core::ffi::{c_int, c_void};
@@ -50,26 +47,14 @@ pub(crate) fn sift_par_host_my_procno() -> c_int {
 pub(crate) fn sift_par_host_lease_get() -> *mut CParLease {
     (crate::crt::host::leaf::q_sql::par_lease_get() as usize as *mut c_void).cast()
 }
-#[inline]
-pub(crate) fn sift_par_host_lease_clear() {
-    crate::crt::host::leaf::q_sql::par_lease_clear();
-}
-#[inline]
-pub(crate) fn sift_par_host_register_exit() {
-    crate::crt::host::leaf::q_sql::par_pool_reg_exit();
-}
+pub(crate) use crate::crt::host::leaf::q_sql::par_lease_clear as sift_par_host_lease_clear;
+pub(crate) use crate::crt::host::leaf::q_sql::par_pool_reg_exit as sift_par_host_register_exit;
 #[inline]
 pub(crate) fn sift_par_host_aux_workers(delta: c_int) {
     crate::crt::host::pg_syms::sift_maint_aux_workers((i64::from(delta)) as c_int);
 }
-#[inline]
-pub(crate) fn sift_par_host_colz_init() {
-    crate::crt::host::leaf::q_sql::par_colz_init();
-}
-#[inline]
-pub(crate) fn sift_par_host_colz_fini() {
-    crate::crt::host::leaf::q_sql::par_colz_fini();
-}
+pub(crate) use crate::crt::host::leaf::q_sql::par_colz_fini as sift_par_host_colz_fini;
+pub(crate) use crate::crt::host::leaf::q_sql::par_colz_init as sift_par_host_colz_init;
 #[inline]
 pub(crate) fn sift_par_host_should_cancel() -> bool {
     crate::crt::host::leaf::q_sql::par_should_cancel() != 0
@@ -190,15 +175,6 @@ pub(crate) unsafe fn sift_par_host_call_overflow_drain(
 }
 pub(crate) unsafe fn sift_crt_par_lease_init(lease: *mut CParLease) {
     unsafe { sift_rs_par_lease_init(lease) };
-}
-pub(crate) fn sift_crt_par_pool_before_shmem_exit() {
-    sift_rs_par_pool_before_shmem_exit();
-}
-pub(crate) fn sift_crt_par_pool_proc_exit() {
-    sift_rs_par_pool_proc_exit();
-}
-pub(crate) fn sift_crt_par_pool_fork_child() {
-    sift_rs_par_pool_fork_child();
 }
 #[cfg(feature = "testing")]
 pub(crate) fn sift_crt_test_par_pool_idle() -> bool {

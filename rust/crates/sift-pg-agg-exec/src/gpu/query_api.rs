@@ -492,7 +492,7 @@ pub unsafe fn sift_agg_gpu_topn(
     }
     ok
 }
-unsafe extern "C" fn gpu_explain_emit_cb(
+unsafe fn gpu_explain_emit_cb(
     a: *mut sift_abi::PgExplainState,
     label: *const c_char,
     val: *const c_char,

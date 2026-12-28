@@ -9,15 +9,11 @@ pub mod wide_write;
 pub use crate::f2::consts::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED};
 use crate::f2::storage::abi::base::CExtent;
 pub use crate::f2::storage::abi::consts::{SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC};
-use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::part::sec_comp::{
-    sift_part_blocked_dir_raw_len, sift_rs_part_blocked_decompress_all,
-    sift_rs_part_blocked_dir_open, sift_rs_part_blocked_read_slice, sift_rs_part_decompress_prefix,
-    sift_rs_part_decompress_section,
+    sift_rs_part_blocked_decompress_all, sift_rs_part_blocked_dir_open,
+    sift_rs_part_decompress_prefix, sift_rs_part_decompress_section,
 };
-use crate::f2::storage::tier::build_anchor::{
-    sift_rs_tier_host_read, sift_rs_tier_host_read_ranges,
-};
+use crate::f2::storage::tier::build_anchor::sift_rs_tier_host_read;
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 pub use format::*;
@@ -230,16 +226,6 @@ pub(crate) unsafe fn sift_r3_part_tier_read_try(
     unsafe { crate::guard::run_ffi(err, || sift_rs_tier_host_read(rel, remote, off, len, dst)) }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_part_tier_read_ranges_try(
-    rel: *mut HostRel,
-    remote: *mut c_void,
-    ranges: *const CByteRange,
-    n: c_int,
-    dst_base: *mut c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_tier_host_read_ranges(rel, remote, ranges.cast(), n, dst_base) }
-}
-#[inline]
 pub(crate) unsafe fn sift_r3_part_blocked_dir_open_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -253,10 +239,6 @@ pub(crate) unsafe fn sift_r3_part_blocked_dir_open_try(
             sift_rs_part_blocked_dir_open(rel, part, sec, cx.cast::<HostMemCtx>(), out.cast())
         })
     }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_part_blocked_dir_raw_len(dir: *const c_void) -> u64 {
-    unsafe { sift_part_blocked_dir_raw_len(dir.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_part_blocked_decomp_all_try(
@@ -282,18 +264,6 @@ pub(crate) unsafe fn sift_r3_part_blocked_decomp_all_try(
             )
         })
     }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_part_blocked_read_slice_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-    dir: *mut c_void,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_part_blocked_read_slice(rel, part, sec, dir.cast(), off, len, dst) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_part_decomp_section_try(

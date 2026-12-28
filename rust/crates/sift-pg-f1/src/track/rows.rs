@@ -34,7 +34,7 @@ use super::transaction_hooks::{
     sift_r3_rows_finish_row_trigger, sift_r3_rows_index_live, sift_r3_rows_orphan_fired,
     sift_r3_rows_quarantine_skips, sift_r3_rows_register_hooks, sift_r3_rows_stmt_superseded,
     sift_r3_rows_table_open, sift_r3_rows_test_no_supersede, sift_r3_rows_test_no_track,
-    sift_r3_rows_track_old_keys, sift_r3_rows_trigger_index, sift_r3_rows_trigger_protocol_err,
+    sift_r3_rows_trigger_index, sift_r3_rows_trigger_protocol_err,
 };
 use crate::root::am::sift_col_ends_rows;
 fn lookup_trigger_index(tg_oid: u32) -> Result<(u32, [u32; 2], bool), SiftError> {
@@ -153,8 +153,8 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
                 if sift_r3_rows_test_no_supersede() {
                     superseded = false;
                 }
-                sift_r3_rows_track_old_keys(
-                    index,
+                crate::leaf::pg::col_track_old_keys(
+                    index.cast(),
                     heap,
                     ev.tg_relation,
                     ev.tg_oldtable,

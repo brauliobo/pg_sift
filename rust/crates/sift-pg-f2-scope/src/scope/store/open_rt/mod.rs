@@ -139,10 +139,7 @@ pub(super) unsafe fn sift_pg_w5b_bridge_unpin(
     unsafe { super::bridge_skip::sift_f2s_bridge_unpin(p.cast()) };
     SiftStatus::Ok
 }
-#[inline]
-unsafe fn sift_v3_part_phys_first_at(m: *const SiftScopeMetaC, idx: u32) -> u32 {
-    unsafe { crate::f2::cube::api_io::sift_v3_part_phys_first_at(m, idx) }
-}
+use crate::f2::cube::api_io::sift_v3_part_phys_first_at;
 #[inline]
 unsafe fn sift_scope_dirty_fast(
     m: *const SiftScopeMetaC,

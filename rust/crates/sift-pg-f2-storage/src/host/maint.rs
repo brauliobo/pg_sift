@@ -33,7 +33,7 @@ c_safe fn sift_maint_step_begin() -> bool;
 c_safe fn sift_maint_step_bytes() -> u64;
 c_safe fn sift_maint_step_can_write_est(budget: u64, bytes: u64, indivisible: bool) -> bool;
 c_safe fn sift_maint_step_end();
-c_safe fn sift_maint_step_note_cut();
+rs_safe fn sift_maint_step_note_cut();
 c_safe fn sift_maint_step_spent(budget: u64) -> bool;
 c_safe fn sift_maint_written(bytes: u64);
 rs_unsafe fn sift_maint_clean_get(

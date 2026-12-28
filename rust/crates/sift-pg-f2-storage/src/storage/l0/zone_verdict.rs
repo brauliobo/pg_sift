@@ -1,5 +1,5 @@
 use crate::host::sift_f2_collation_undecided;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::slice;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
@@ -71,10 +71,7 @@ pub struct SiftPredSetPrefix {
     pub ivals: *mut i64,
     pub nivals: u32,
 }
-#[inline]
-unsafe fn sift_promo_literal(zone_flags: u32, s: *const c_char, len: u32, v: *mut i64) -> bool {
-    unsafe { crate::host::sift_promo_literal(zone_flags, s, len, v) }
-}
+use crate::host::sift_promo_literal;
 #[inline]
 fn f8_exact_int(v: f64) -> bool {
     v > -SIFT_F8_EXACT_INT && v < SIFT_F8_EXACT_INT && v == (v as i64) as f64

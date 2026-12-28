@@ -3,31 +3,6 @@ use core::cmp::Ordering;
 use core::ffi::{CStr, c_char, c_int, c_void};
 const AGGGEN_GROUP_BYTES: f64 = 128.0;
 const GEN_TMP_ROW_BYTES: usize = 1 << 20;
-/// C-ABI mirror of `PctF8Rec` (`src/agg/gen/gen.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPctF8Rec {
-    pub sid: u32,
-    pub pad: u32,
-    pub val: f64,
-}
-/// C-ABI mirror of `TdBandGroup`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CTdBandGroup {
-    pub active: bool,
-    pub overflow: bool,
-    pub v_lo: f64,
-    pub v_hi: f64,
-    pub t_lo: i64,
-    pub t_hi: i64,
-    pub below: i64,
-    pub nvals: u32,
-}
-const _: () = {
-    assert!(core::mem::size_of::<CPctF8Rec>() == 16);
-    assert!(core::mem::size_of::<CTdBandGroup>() == 56);
-};
 #[inline]
 fn f8_cmp_ord(a: f64, b: f64) -> Ordering {
     if a.is_nan() {

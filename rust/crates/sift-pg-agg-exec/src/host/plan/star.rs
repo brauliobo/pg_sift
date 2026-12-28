@@ -2,7 +2,7 @@
 
 crate::agg_exec_hooks! {
     plan_star: PlanStarHooks;
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_star_map(r: *mut core::ffi::c_void, src: *const core::ffi::c_char);
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_star_map(r: *mut core::ffi::c_void, src: *const core::ffi::c_char);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_passes(r: *const core::ffi::c_void) -> u32;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_cache(r: *const core::ffi::c_void, hits: *mut u32, built: *mut u32) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_key_filters(r: *const core::ffi::c_void) -> u32;
@@ -21,5 +21,5 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_open_raw(r: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_reusable(r: *const core::ffi::c_void) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_flat_bytes(r: *const core::ffi::c_void) -> u64;
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_star_flat_write(r: *const core::ffi::c_void, dst: *mut core::ffi::c_char) -> u64;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_star_flat_write(r: *const core::ffi::c_void, dst: *mut core::ffi::c_char) -> u64;
 }

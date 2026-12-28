@@ -7,10 +7,10 @@ pub const SAGG_STAGE_JOIN: u8 = 2;
 pub const SAGG_STAGE_GROUP_FILTER: u8 = 3;
 pub const SAGG_STAGE_ARG: u8 = 4;
 
+pub use crate::scan::plan::AGG_DCAP_DIST;
 pub use sift_abi::col::{SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER};
 
 pub(crate) const AGG_DCAP_GROUP: u8 = 1 << 0;
-pub const AGG_DCAP_DIST: u8 = 1 << 1;
 pub const AGG_DCAP_FILTER: u8 = 1 << 2;
 
 /// Maps a JSONB tag + null flag + base tag to its PostgreSQL `jsonb_typeof` name.

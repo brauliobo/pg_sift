@@ -2,39 +2,11 @@ use crate::bm25::SiftSegEntry;
 use crate::core::SiftColBatchC;
 use crate::leaf::segment_callbacks::{seg_gen_rs_call, seg_rs_call, seg_rs_call_out};
 use crate::seg::{SegPrivC, SiftColSegmentC};
-use crate::table::col::api::SiftColSchema;
 use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_rs_call_out};
-pub unsafe fn sift_colw_begin(
-    wt: *mut c_void,
-    seg_gen: u64,
-    schema: *const SiftColSchema,
-    pol: *const c_void,
-    format: c_int,
-    parent: *mut HostMemCtx,
-    budget: usize,
-) -> *mut c_void {
-    let mut out = ptr::null_mut();
-    unsafe {
-        pg_global::result(|| {
-            crate::seg_write::begin::sift_rs_colw_begin(
-                wt,
-                seg_gen,
-                schema,
-                pol.cast(),
-                format,
-                parent,
-                budget,
-                &mut out,
-            )
-        });
-    }
-    out.cast()
-}
 pub unsafe fn sift_cseg_ver_range(seg: *mut SiftColSegmentC, xmin_lo: *mut u32, xmin_hi: *mut u32) {
     unsafe {
         crate::leaf::segment_callbacks::seg_result(seg, || {

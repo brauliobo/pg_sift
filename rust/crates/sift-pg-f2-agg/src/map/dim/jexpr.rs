@@ -1,7 +1,7 @@
 use super::init::{
     sift_pg_map_base_type, sift_pg_map_cells_attr_input_ok, sift_pg_map_list_free,
-    sift_pg_map_list_nth, sift_pg_map_month_invariant_derive, sift_pg_map_pgexpr_exec,
-    sift_pg_map_pgexpr_of, sift_pg_map_pgexpr_vars, sift_pg_map_var_attno,
+    sift_pg_map_list_nth, sift_pg_map_month_invariant_derive, sift_pg_map_pgexpr_of,
+    sift_pg_map_pgexpr_vars, sift_pg_map_var_attno,
 };
 use super::map_add_req_leaf_rs;
 use crate::common::{err_failed, finish_out};
@@ -278,7 +278,7 @@ pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> boo
             let mut it: CSiftAggPgItem = core::mem::zeroed();
             sift_agg_pgexpr_item(mr.spec, &spec.derive[k], &mut it);
             let aux = spec.derive[k].aux as usize;
-            if sift_pg_map_pgexpr_exec(it.expr)
+            if sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_exec(it.expr)
                 && (ps.is_null() || (*(*exec).item.add(aux)).is_null())
             {
                 return false;

@@ -415,14 +415,8 @@ pub unsafe fn sift_r3_saux_skip_write_section(
         st
     }
 }
-#[inline]
-pub fn sift_r3_saux_point_col_bytes(n: u32) -> u64 {
-    crate::f2::storage::part::point_dir::sift_point_col_bytes(n)
-}
-#[inline]
-pub fn sift_r3_saux_point_dir_fits(spent: u64, cost: u64, part_bytes: u64, out_len: c_int) -> bool {
-    crate::f2::storage::part::point_dir::sift_point_dir_fits(spent, cost, part_bytes, out_len)
-}
+pub use crate::f2::storage::part::point_dir::sift_point_col_bytes as sift_r3_saux_point_col_bytes;
+pub use crate::f2::storage::part::point_dir::sift_point_dir_fits as sift_r3_saux_point_dir_fits;
 #[inline]
 pub unsafe fn sift_r3_saux_point_col_put(
     hashes: *mut u64,

@@ -70,7 +70,7 @@ pub unsafe fn sift_rs_vm_recycle_compute_gaps(
 
     snap: *const CSiftVblkRelPool,
     flush_ctx: *mut c_void,
-    flush_cb: unsafe extern "C" fn(ctx: *mut c_void, gaps: *mut CSiftVmClearRange, ngaps: c_int),
+    flush_cb: unsafe fn(ctx: *mut c_void, gaps: *mut CSiftVmClearRange, ngaps: c_int),
 ) {
     unsafe {
         let (occ_slice, snap_ref) = (occ, snap.as_ref());

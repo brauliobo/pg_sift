@@ -3,8 +3,6 @@
 //!
 //! Mirrors `src/agg/two/ffi.h` and `src/agg/topn/tourn.c`.
 
-use core::mem::size_of;
-
 pub const TOURN_MAX_KEYS: usize = 4;
 pub const TOURN_MAX_K: usize = 100_000;
 pub const TOURN_NO_TIE: u8 = 3;
@@ -31,22 +29,3 @@ pub enum TournUnitKind {
     Granule = 3,
     KeyFrontier = 4,
 }
-
-/// Exact 32-byte scheduler token matching `SiftTopNSchedTok`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct TopNSchedTok {
-    pub best_val: i64,
-    pub best_tie: i64,
-    pub part_slot: u32,
-    pub local_g: u32,
-    pub part_idx: u32,
-    pub kind: u8,
-    pub null_prio: u8,
-    pub tie_prio: u8,
-    pub _pad: u8,
-}
-
-const _: () = {
-    assert!(size_of::<TopNSchedTok>() == 32);
-};

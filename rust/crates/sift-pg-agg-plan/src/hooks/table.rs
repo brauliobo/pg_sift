@@ -1,18 +1,16 @@
 pub use sift_pg_table::am::router::sift_tbl_is_f1_oid;
 pub use sift_pg_table::col::api::cschema_serialize_vec;
-pub unsafe extern "C" fn sift_cdict_create(
-    a0: *mut sift_abi::HostMemCtx,
-) -> *mut core::ffi::c_void {
+pub unsafe fn sift_cdict_create(a0: *mut sift_abi::HostMemCtx) -> *mut core::ffi::c_void {
     unsafe { sift_pg_table::col::dict::sift_cdict_create(a0).cast() }
 }
-pub unsafe extern "C" fn sift_cdict_find(
+pub unsafe fn sift_cdict_find(
     a0: *mut core::ffi::c_void,
     a1: *const core::ffi::c_char,
     a2: u32,
 ) -> i64 {
     unsafe { sift_pg_table::col::dict::sift_cdict_find(a0.cast(), a1, a2) }
 }
-pub unsafe extern "C" fn sift_rs_cdict_intern(
+pub unsafe fn sift_rs_cdict_intern(
     a0: *mut core::ffi::c_void,
     a1: *const core::ffi::c_char,
     a2: u32,

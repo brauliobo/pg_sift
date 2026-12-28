@@ -37,15 +37,7 @@ pub struct CSiftHitSpill {
 unsafe extern "C" {
     static sift_docdir_min_sb: c_int;
 }
-#[inline]
-unsafe fn memory_context_alloc_aligned(
-    context: *mut sift_abi::HostMemCtx,
-    size: usize,
-    alignto: usize,
-    flags: c_int,
-) -> *mut c_void {
-    unsafe { crate::pg::server::MemoryContextAllocAligned(context, size, alignto, flags) }
-}
+use crate::pg::server::MemoryContextAllocAligned as memory_context_alloc_aligned;
 #[inline]
 unsafe fn memory_context_alloc(context: *mut c_void, size: usize) -> *mut c_void {
     unsafe { crate::pg::server::MemoryContextAlloc(context.cast(), size) }
@@ -53,7 +45,7 @@ unsafe fn memory_context_alloc(context: *mut c_void, size: usize) -> *mut c_void
 use sift_pg_base::abi::consts::MCXT_ALLOC_HUGE;
 const MCXT_ALLOC_NO_OOM: c_int = 0x02;
 #[inline]
-unsafe extern "C" fn pg_cache_free(ptr: *mut c_void) {
+unsafe fn pg_cache_free(ptr: *mut c_void) {
     unsafe { crate::bm25::sift_cache_free(ptr) };
 }
 #[inline]
@@ -130,7 +122,7 @@ unsafe fn pg_semi_snapshot_ok(snap: *mut sift_abi::HostSnap, xmax_out: &mut u64)
     *xmax_out = a.u[0];
     a.b[0]
 }
-unsafe extern "C" fn pg_semi_vis_eq(vis: *const c_void, snap: *mut sift_abi::HostSnap) -> bool {
+unsafe fn pg_semi_vis_eq(vis: *const c_void, snap: *mut sift_abi::HostSnap) -> bool {
     unsafe { crate::bm25::sift_snap_vis_equal(vis.cast(), snap) }
 }
 #[inline]

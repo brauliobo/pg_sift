@@ -599,16 +599,6 @@ pub unsafe fn sift_rs_f2_check_objects(rel: *mut HostRel, err: &mut SiftErrBuf) 
 }
 /* ---- 6. core/f2/walk.c + core/f2/manifest/pages.c ---- */
 use crate::f2::consts::SIFT_WALK_EAGER;
-pub unsafe extern "C" fn sift_walk_grow(w: *mut CWalk, blk: u32) {
-    unsafe {
-        let rel = if w.is_null() {
-            ptr::null_mut()
-        } else {
-            (*w).rel
-        };
-        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_walk_grow(&mut *w, blk));
-    }
-}
 pub unsafe fn sift_rs_walk_grow(wr: &mut CWalk, blk: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut nblks = 0u32;

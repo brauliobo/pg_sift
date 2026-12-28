@@ -311,9 +311,6 @@ pub(crate) unsafe fn sift_f2b_hook_live_cube_copy_in(
     }
     SiftStatus::Ok
 }
-pub(crate) unsafe fn sift_f2b_hook_scube_bytes(cube: *const c_void) -> usize {
-    unsafe { sift_scube_bytes(cube.cast()) }
-}
 unsafe fn copy_cube_in_cx(
     cx: *mut HostMemCtx,
     cube: *const c_void,

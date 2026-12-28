@@ -14,8 +14,7 @@ use crate::common::{
 };
 use crate::f2::engines::{sift_rs_f2_analyze_blk_range, sift_rs_f2_scan_next_sel};
 use crate::f2::mvcc::{
-    sift_rs_tbl_f2_vis_begin, sift_rs_tbl_f2_vis_failed_inserts, sift_rs_tbl_f2_vis_granule,
-    sift_rs_tbl_f2_vis_scan_dirty_row,
+    sift_rs_tbl_f2_vis_begin, sift_rs_tbl_f2_vis_granule, sift_rs_tbl_f2_vis_scan_dirty_row,
 };
 use crate::f2::page_sample::{sift_rs_tbl_f2_page_end, sift_rs_tbl_f2_page_open};
 use crate::f2::scan_prune::{
@@ -212,7 +211,7 @@ unsafe fn scan_rs_mut<'a>(sc: *mut sift_abi::HostScan) -> &'a mut ScanStateRs {
     let _ = d_op(14, &mut io);
     unsafe { &mut *io.p2.cast::<ScanStateRs>() }
 }
-extern "C" fn sc_par_free_im(p: *mut c_void) {
+fn sc_par_free_im(p: *mut c_void) {
     unsafe {
         if !p.is_null() {
             let im = Box::from_raw(p.cast::<ParImage>());

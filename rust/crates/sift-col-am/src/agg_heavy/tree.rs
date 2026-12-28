@@ -1,14 +1,13 @@
 //! Walkers over PostgreSQL expression and query trees: parameters, column and outer references,
 //! strictness and row-level security.
 
+pub(crate) use crate::expr_plan::TAG_PHV;
+pub use crate::pg::{TAG_PARAM, TAG_VAR};
 use sift_host::SiftError;
 
-pub const TAG_VAR: u64 = 1;
-pub const TAG_PARAM: u64 = 3;
 pub(crate) const TAG_AGGREF: u64 = 12;
 pub const TAG_QUERY: u64 = 17;
 pub(crate) const TAG_GROUPING: u64 = 23;
-pub(crate) const TAG_PHV: u64 = 24;
 pub const TAG_RTE: u64 = 25;
 pub(crate) const TAG_JSON_EXPR: u64 = 31;
 pub(crate) const TAG_COERCE_DOMAIN: u64 = 32;

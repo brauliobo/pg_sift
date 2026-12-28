@@ -1,55 +1,17 @@
-use crate::f1::dml::common::host_alloc_in;
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::slice;
 pub use sift_pg_base::abi::CSiftPartDesc;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_table_am::vac_order::{VacPartMeta, order_vac_chunks};
-use sift_table_am::vm_plan::{
-    SIFT_TBL_OFFMASK_WORDS, SIFT_VM_WORDS_PER_PAGE, VmGapRange, vm_compute_orphan_gaps,
-    vm_orphan_gap_contains, vm_orphan_reaped_check, vm_words_mark,
-};
+use sift_table_am::vm_plan::{SIFT_VM_WORDS_PER_PAGE, vm_words_mark};
 const _: () = assert!(size_of::<CSiftPartDesc>() == 312);
 const _: () = assert!(offset_of!(CSiftPartDesc, part_gen) == 0);
 const _: () = assert!(offset_of!(CSiftPartDesc, min_xid) == 32);
 const _: () = assert!(offset_of!(CSiftPartDesc, nbytes) == 72);
 const _: () = assert!(offset_of!(CSiftPartDesc, key_lo) == 80);
 const _: () = assert!(offset_of!(CSiftPartDesc, key_hi) == 120);
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftVacHeld {
-    pub part: i32,
-    pub _pad: i32,
-    pub oldest: u64,
-}
-const _: () = assert!(size_of::<CSiftVacHeld>() == 16);
-const _: () = assert!(offset_of!(CSiftVacHeld, part) == 0);
-const _: () = assert!(offset_of!(CSiftVacHeld, oldest) == 8);
-#[inline]
-fn cmp_ordering_to_c(ord: core::cmp::Ordering) -> c_int {
-    match ord {
-        core::cmp::Ordering::Less => -1,
-        core::cmp::Ordering::Equal => 0,
-        core::cmp::Ordering::Greater => 1,
-    }
-}
-pub unsafe fn sift_vac_by_age(a: *const c_void, b: *const c_void) -> c_int {
-    let (x, y) = unsafe {
-        let xp = *(a.cast::<*const CSiftPartDesc>());
-        let yp = *(b.cast::<*const CSiftPartDesc>());
-        (&*xp, &*yp)
-    };
-    cmp_ordering_to_c(
-        x.min_xid
-            .cmp(&y.min_xid)
-            .then_with(|| x.part_gen.cmp(&y.part_gen)),
-    )
-}
-pub unsafe extern "C" fn sift_vac_by_held(a: *const c_void, b: *const c_void) -> c_int {
-    let (x, y) = unsafe { (&*a.cast::<CSiftVacHeld>(), &*b.cast::<CSiftVacHeld>()) };
-    cmp_ordering_to_c(x.oldest.cmp(&y.oldest).then_with(|| x.part.cmp(&y.part)))
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vac_order_chunks(
     chosen: *mut *const CSiftPartDesc,
@@ -87,146 +49,16 @@ pub unsafe extern "C" fn sift_vac_order_chunks(
     }
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSpan {
-    pub lo: u64,
-    pub hi: u64,
-    pub xid: u32,
-    pub part_id: u32,
-    pub part: *const c_void,
-}
-const _: () = assert!(size_of::<CSpan>() == 32);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSpans {
-    pub v: *mut CSpan,
-    pub n: i32,
-    pub cap: i32,
-}
-const _: () = assert!(size_of::<CSpans>() == 16);
-fn span_ranges(spans: &[CSpan]) -> Vec<(u64, u64)> {
-    spans.iter().map(|s| (s.lo, s.hi)).collect()
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CVmPartial {
-    pub vblock: u32,
-    pub horizon: u32,
-    pub frozen: bool,
-    pub publish: bool,
-    pub _pad: [u8; 2],
-}
-const _: () = assert!(size_of::<CVmPartial>() == 12);
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftVmClearRange {
     pub lo: u32,
     pub hi: u32,
 }
 const _: () = assert!(size_of::<CSiftVmClearRange>() == 8);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CVmOrphanSweep {
-    pub entries: *const CVmPartial,
-    pub n: u32,
-    pub _pad0: u32,
-    pub live: *mut u64,
-    pub gaps: *mut CSiftVmClearRange,
-    pub ngaps: i32,
-    pub _pad1: i32,
-}
-const _: () = assert!(size_of::<CVmOrphanSweep>() == 40);
-const _: () = assert!(offset_of!(CVmOrphanSweep, live) == 16);
-const _: () = assert!(offset_of!(CVmOrphanSweep, gaps) == 24);
-const _: () = assert!(offset_of!(CVmOrphanSweep, ngaps) == 32);
 pub use sift_abi::ffi::CItemPointerData;
 const _: () = assert!(size_of::<CItemPointerData>() == 6);
 thread_local! {
     static VM_TID_SPANS: RefCell<Vec<(u64, u64)>> = const { RefCell::new(Vec::new()) };
-}
-pub unsafe extern "C" fn sift_vm_orphan_gaps(
-    sw: *mut CVmOrphanSweep,
-    clean: *const CSpans,
-    unfit: *const CSpans,
-    limit: u64,
-) {
-    unsafe {
-        let (Some(sw_ref), Some(clean), Some(unfit)) =
-            (sw.as_mut(), clean.as_ref(), unfit.as_ref())
-        else {
-            return;
-        };
-        let clean_ranges = span_ranges(opt_slice(clean.v, clean.n.max(0) as usize));
-        let unfit_ranges = span_ranges(opt_slice(unfit.v, unfit.n.max(0) as usize));
-        let computed = vm_compute_orphan_gaps(&clean_ranges, &unfit_ranges, limit);
-        let existing = sw_ref.ngaps.max(0) as usize;
-        let total = existing + computed.len();
-        let alloc_cap = total.max(1);
-        let gaps = host_alloc_in(
-            ptr::null_mut(),
-            alloc_cap * size_of::<CSiftVmClearRange>(),
-            false,
-        )
-        .cast::<CSiftVmClearRange>();
-        if gaps.is_null() {
-            sw_ref.gaps = ptr::null_mut();
-            return;
-        }
-        let out = slice::from_raw_parts_mut(gaps, alloc_cap);
-        for (i, g) in computed.iter().enumerate() {
-            out[existing + i] = CSiftVmClearRange { lo: g.lo, hi: g.hi };
-        }
-        sw_ref.ngaps = total as i32;
-        sw_ref.gaps = gaps;
-    }
-}
-pub unsafe extern "C" fn sift_vm_orphan_gap(sw: *const CVmOrphanSweep, blk: u32) -> bool {
-    if sw.is_null() {
-        return false;
-    }
-    let gaps_c = unsafe {
-        let sw_ref = &*sw;
-        opt_slice(sw_ref.gaps, sw_ref.ngaps.max(0) as usize)
-    };
-    let gaps: Vec<VmGapRange> = gaps_c.iter().map(|g| VmGapRange::new(g.lo, g.hi)).collect();
-    vm_orphan_gap_contains(&gaps, blk)
-}
-pub unsafe extern "C" fn sift_vm_swept_find(entries: *const CVmPartial, n: u32, blk: u32) -> i32 {
-    let slice = unsafe { opt_slice(entries, n as usize) };
-    match slice.binary_search_by_key(&blk, |e| e.vblock) {
-        Ok(idx) => idx as i32,
-        Err(_) => -1,
-    }
-}
-pub unsafe extern "C" fn sift_vm_orphan_reaped(
-    itemptr: *const CItemPointerData,
-    sw: *const CVmOrphanSweep,
-) -> bool {
-    if itemptr.is_null() || sw.is_null() {
-        return false;
-    }
-    let (blk, off, swept_idx, live_opt, gaps_c) = unsafe {
-        let (ip, sw_ref) = (&*itemptr, &*sw);
-        let blk = (u32::from(ip.bi_hi) << 16) | u32::from(ip.bi_lo);
-        let entries = opt_slice(sw_ref.entries, sw_ref.n as usize);
-        let swept_idx = entries.binary_search_by_key(&blk, |e| e.vblock).ok();
-        let live_opt = if sw_ref.live.is_null() {
-            None
-        } else {
-            Some(slice::from_raw_parts(
-                sw_ref.live,
-                (sw_ref.n as usize) * SIFT_TBL_OFFMASK_WORDS,
-            ))
-        };
-        let gaps_c = opt_slice(sw_ref.gaps, sw_ref.ngaps.max(0) as usize);
-        (blk, ip.ip_posid, swept_idx, live_opt, gaps_c)
-    };
-    let gaps: Vec<VmGapRange> = if swept_idx.is_none() {
-        gaps_c.iter().map(|g| VmGapRange::new(g.lo, g.hi)).collect()
-    } else {
-        Vec::new()
-    };
-    vm_orphan_reaped_check(blk, off, swept_idx, live_opt, &gaps)
 }
 pub unsafe fn sift_rs_vm_words_mark(words: *mut u64, base: u64, lo: u64, hi: u64) {
     let w = unsafe { opt_slice_mut(words, SIFT_VM_WORDS_PER_PAGE) };

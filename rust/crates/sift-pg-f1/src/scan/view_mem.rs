@@ -214,7 +214,7 @@ pub unsafe fn sift_rs_scan_load_wbuf(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { scan_load_wbuf_keys_impl(src, ptr::null()) }
 }
-pub(crate) unsafe fn scan_load_mem_impl(
+pub unsafe fn scan_load_mem_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     preds: *const SiftColPredC,
     npreds: c_int,
@@ -311,13 +311,7 @@ pub(crate) unsafe fn scan_load_mem_impl(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_scan_load_mem(
-    src: *mut crate::abi::src::SiftColSourceC,
-    preds: *const SiftColPredC,
-    npreds: c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { scan_load_mem_impl(src, preds, npreds) }
-}
+pub use self::scan_load_mem_impl as sift_rs_scan_load_mem;
 fn hf_blocks_make(sp: &mut SiftColSourceC, cap: u32) -> Result<(), SiftError> {
     unsafe {
         let (mcxt, hfgen, old) = (sp.mcxt, sp.hfgen, sp.hfblocks as *mut ColHfBlocksC);

@@ -113,11 +113,7 @@ pub unsafe extern "C" fn sift_agg_vec_fclause(spec: *const CSiftAggSpec, v: c_in
         0
     }
 }
-pub unsafe extern "C" fn sift_rs_pipe_run_pure(
-    pipe: *mut CSiftAggPipe,
-    fact: *const c_void,
-    bs: *mut c_void,
-) {
+pub unsafe fn sift_rs_pipe_run_pure(pipe: *mut CSiftAggPipe, fact: *const c_void, bs: *mut c_void) {
     let mut host = PipeBridge::new(pipe, false);
     let _ = run_pipe(&mut host, fact as usize, bs as usize);
 }

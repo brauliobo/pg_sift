@@ -4,6 +4,7 @@
 //! and single-page cursor page loader in `src/col/f2/derived/ledger_dir.c`).
 
 pub use super::cursor_read::read_cursor_node_io;
+use crate::host_io::dir::{HAS_DV_LINK_MODE, HAS_LOOKUP_CERT_MODE, RESUME_LINK_MODE};
 
 use sift_f2_wire::caps::{SiftDerivedLinkMode, SiftDerivedState};
 use sift_f2_wire::epoch_wire::{
@@ -29,10 +30,7 @@ use crate::v4::decode_v4_leaf_one;
 use super::epochs::{read_epoch_chain_io, read_epoch_tree_io};
 use super::{DerivedPageHost, corrupt_blk, open_derived_page, rec_key_fields};
 
-pub(super) const KEYED_LINK_MODE: u8 = 0x80;
-const HAS_DV_LINK_MODE: u8 = 0x40;
-const RESUME_LINK_MODE: u8 = 0x20;
-const HAS_LOOKUP_CERT_MODE: u8 = 0x10;
+pub(crate) const KEYED_LINK_MODE: u8 = 0x80;
 const BRANCH_CAP: usize = (SIFT_PAGE_PAYLOAD - DIR_HEADER) / 4;
 const KEYED_BRANCH_CAP: usize = (SIFT_PAGE_PAYLOAD - DIR_HEADER - 16) / 4;
 const CERT_BRANCH_CAP: usize = (SIFT_PAGE_PAYLOAD - DIR_HEADER - 16 - LOOKUP_CERT_BYTES) / 4;

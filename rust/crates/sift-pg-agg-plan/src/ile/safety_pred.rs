@@ -127,9 +127,6 @@ pub unsafe extern "C" fn agg_node_has_param(n: *const c_void) -> bool {
 pub(crate) fn node_nonstrict_impl(n: *mut c_void) -> Result<bool, SiftError> {
     Ok(native::expression_bool(ptr_u64(n), 3, 0)? || contains_seek(n, Seek::HiddenNonStrict)?)
 }
-pub fn agg_node_nonstrict(n: *mut c_void) -> bool {
-    ile_pg_entry!(true, { node_nonstrict_impl(n) })
-}
 pub(crate) fn node_null_on_null_impl(n: *mut c_void) -> Result<bool, SiftError> {
     Ok(contains_seek(n, Seek::LocalVar)? && !node_nonstrict_impl(n)?)
 }
@@ -178,9 +175,6 @@ fn outer_refs_impl(
 }
 pub fn outer_refs_node_impl(n: *const c_void, d: c_int) -> Result<bool, SiftError> {
     outer_refs_impl(ptr::null_mut(), d, n, false)
-}
-pub fn agg_node_has_outer_ref(n: *const c_void, d: c_int) -> bool {
-    ile_pg_entry!(false, { outer_refs_node_impl(n, d) })
 }
 pub unsafe extern "C" fn agg_query_has_outer_refs(q: *const c_void) -> bool {
     ile_pg_entry!(false, { outer_refs_impl(ptr::null_mut(), 0, q, true) })
@@ -453,9 +447,6 @@ pub fn query_expr_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool,
         n,
     )
 }
-pub fn agg_query_expr_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
-    ile_pg_entry!(true, { query_expr_may_raise_impl(q, n) })
-}
 pub fn query_qual_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool, SiftError> {
     run_raises(
         ptr::null_mut(),
@@ -468,20 +459,6 @@ pub fn query_qual_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool,
         0,
         n,
     )
-}
-pub fn agg_query_qual_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
-    ile_pg_entry!(true, { query_qual_may_raise_impl(q, n) })
-}
-pub fn agg_cte_body_expr_may_raise_stack(
-    ptf: *const sift_abi::PgList,
-    body: *mut c_void,
-    n: *mut c_void,
-    qc: *const sift_abi::PgList,
-    uq: bool,
-) -> bool {
-    ile_pg_entry!(true, {
-        cte_body_expr_may_raise_stack_impl(ptf, body, n, qc, uq)
-    })
 }
 pub(crate) fn cte_body_expr_may_raise_stack_impl(
     ptf: *const sift_abi::PgList,

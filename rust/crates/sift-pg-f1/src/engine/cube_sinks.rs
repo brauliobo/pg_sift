@@ -279,7 +279,7 @@ struct HistDistCtx {
     buf: *mut c_void,
     err: Option<SiftError>,
 }
-unsafe extern "C" fn hd_put_i64(cp: *mut c_void, pos: u32, val: i64) {
+unsafe fn hd_put_i64(cp: *mut c_void, pos: u32, val: i64) {
     unsafe {
         let c = &mut *cp.cast::<HistDistCtx>();
         *c.buf.cast::<i64>().add(pos as usize) = val;
@@ -291,7 +291,7 @@ unsafe extern "C" fn hd_put_str(cp: *mut c_void, pos: u32, b: *const u8, len: u3
         *c.buf.cast::<SiftStrViewC>().add(pos as usize) = SiftStrViewC::make(b, len);
     }
 }
-unsafe extern "C" fn hd_flush(cp: *mut c_void, n: u16) {
+unsafe fn hd_flush(cp: *mut c_void, n: u16) {
     unsafe {
         let c = &mut *cp.cast::<HistDistCtx>();
         if c.err.is_some() {
@@ -351,7 +351,7 @@ struct PresFlushCtx {
     v: SiftVecC,
     err: Option<SiftError>,
 }
-unsafe extern "C" fn pres_flush_cb(arg: *mut c_void, chunk: *const i64, n: u32) {
+unsafe fn pres_flush_cb(arg: *mut c_void, chunk: *const i64, n: u32) {
     unsafe {
         let c = &mut *arg.cast::<PresFlushCtx>();
         if c.err.is_some() {
@@ -404,7 +404,7 @@ pub(super) struct CubeVerdictCtx {
     pub(super) unit: *const SiftSrcUnitC,
     pub(super) err: Option<SiftError>,
 }
-pub(super) unsafe extern "C" fn cube_zone_verdict_cb(arg: *mut c_void, i: c_int) -> c_int {
+pub(super) unsafe fn cube_zone_verdict_cb(arg: *mut c_void, i: c_int) -> c_int {
     unsafe {
         let x = &mut *arg.cast::<CubeVerdictCtx>();
         if x.err.is_some() {

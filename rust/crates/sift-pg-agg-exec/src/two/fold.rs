@@ -80,7 +80,7 @@ fn sift_r3_tf_f4_wide(d: usize) -> f64 {
 use crate::leaf::{
     eval_fold_expr, sift_r3_tf_alloc_outer_spec, sift_r3_tf_datum_copy, sift_r3_tf_exec_arm_next,
     sift_r3_tf_flush, sift_r3_tf_group_finish, sift_r3_tf_hash_next, sift_r3_tf_hash_probe,
-    sift_r3_tf_merge_cells, sift_r3_tf_merge_dist, sift_r3_tf_put_strview, sift_r3_tf_run_raw,
+    sift_r3_tf_merge_cells, sift_r3_tf_merge_dist, sift_r3_tf_put_strview,
     sift_r3_tf_set_outer_tuple, sift_r3_tf_slot_getattr,
 };
 #[inline]
@@ -608,17 +608,6 @@ pub unsafe extern "C" fn sift_two_fold_add_dist_pieces(f: *mut TwoFold, rewrite_
             (*g.cast::<CSiftAggGroup>()).dist_count_pieces = prev | rewrite_ids;
         }
     }
-}
-pub unsafe fn sift_rs_two_run_raw(
-    ist: *mut c_void,
-    src: *mut c_void,
-    group: *mut c_void,
-    keys: *mut c_void,
-    nkeys: c_int,
-    snap: *mut sift_abi::HostSnap,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_tf_run_raw(ist, src, group, keys, nkeys, snap, err) }
 }
 pub use sift_two_fold_direct_attno as sift_rs_two_fold_direct_attno;
 pub use sift_two_fold_direct_const as sift_rs_two_fold_direct_const;

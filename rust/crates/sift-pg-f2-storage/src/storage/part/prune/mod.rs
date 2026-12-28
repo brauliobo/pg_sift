@@ -64,8 +64,7 @@ struct LeadRange {
     nan: bool,
 }
 use crate::f2::storage::build::hooks::{
-    sift_f2d_get_current_timestamp, sift_f2d_key_marks_spans, sift_f2d_key_plan_overlaps,
-    sift_f2d_key_span_capacity, sift_f2d_manifest_overlaps, sift_f2d_part_key_marks_try,
+    sift_f2d_key_marks_spans, sift_f2d_key_plan_overlaps, sift_f2d_manifest_overlaps,
     sift_f2d_spec_int_keys,
 };
 use crate::f2::storage::build::metadata_hooks::{

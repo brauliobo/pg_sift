@@ -15,7 +15,6 @@ use crate::pg::externs::{
     sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
 };
 pub use crate::plan::quarantine::pg::*;
-use crate::plan::quarantine::sql::sift_rs_quar_rel_file_matches;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::num::NonZeroU32;
@@ -391,9 +390,7 @@ pub fn quar_host_on_corruption() -> c_int {
 pub fn quar_host_has_top_xid() -> bool {
     unsafe { GetTopTransactionIdIfAny() != 0 }
 }
-pub unsafe fn quar_host_worker_subject(index: *mut HostRel) -> *const c_char {
-    unsafe { sift_worker_subject(index) }
-}
+pub use self::sift_worker_subject as quar_host_worker_subject;
 pub unsafe fn rel_fields(index: *mut HostRel) -> EntryLocator {
     let mut r = EntryLocator::default();
     let mut eb = SiftErrBuf::default();
@@ -457,7 +454,7 @@ pub unsafe fn quar_host_file_current_try(
     if st == SiftStatus::Ok {
         let cur = if r.b0 {
             unsafe {
-                sift_rs_quar_rel_file_matches(
+                sift_quarantine::inspection::rel_file_matches(
                     r.u32s_1,
                     r.u32s_2,
                     MyDatabaseTableSpace,

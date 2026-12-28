@@ -10,7 +10,6 @@ use crate::ile::pg::{
     tree_mutate, u64_ptr,
 };
 use crate::ile::pg::{remap_var, reset_subquery};
-use crate::ile_pg_entry;
 use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::host::client::{bitmap, fd_set};
 use crate::plan::host::fields::{FD_RANGETBLENTRY_INFROMCL, FD_RANGETBLENTRY_PERMINFOINDEX};
@@ -483,33 +482,4 @@ pub fn exists_plain_rel_dim_impl(
         return Ok(false);
     }
     Ok(true)
-}
-pub fn sift_agg_exists_plain_rel_dim(
-    root: *mut sift_abi::HostPlannerInfo,
-    sub_home: *mut c_void,
-    rel: *mut c_void,
-    relid: u32,
-    on_clauses: *mut sift_abi::PgList,
-    base_clauses: *mut sift_abi::PgList,
-    resid_out: &mut *mut sift_abi::PgList,
-    sh: *mut CSiftAggJoinShape,
-    at: c_int,
-    is_left: bool,
-    ndims: c_int,
-) -> bool {
-    ile_pg_entry!(false, {
-        exists_plain_rel_dim_impl(
-            root,
-            sub_home,
-            rel,
-            relid,
-            on_clauses,
-            base_clauses,
-            resid_out,
-            sh,
-            at,
-            is_left,
-            ndims,
-        )
-    })
 }

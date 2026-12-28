@@ -11,7 +11,7 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
-use crate::f2::storage::compact::hybrid::ops::{sift_rs_hyb_fill_plan, sift_rs_hyb_should_freeze};
+use crate::f2::storage::compact::hybrid::ops::sift_rs_hyb_fill_plan;
 use crate::f2::storage::compact::sink::CSiftGranuleView;
 use crate::f2::storage::granule::core::sift_xid_to_fxid;
 use crate::f2::storage::l0::rowbuf::api::{
@@ -24,9 +24,9 @@ use crate::storage::compact::runner::hybrid::encode_api::sift_hybrid_row_key_byt
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::pg_result;
 /// C-ABI mirror of `SiftGranuleKeyRange` (`src/col/f2/preagg/v2.h`, 160 bytes).
 #[repr(C)]
@@ -101,14 +101,7 @@ unsafe fn sift_granule_open(
     }
 }
 use crate::f2::storage::compact::sink::sift_granule_open_part;
-#[inline]
-unsafe fn sift_f2_kll_begin(
-    cx: *mut HostMemCtx,
-    kll_spec: *const c_void,
-    part_gen: u64,
-) -> *mut CSiftF2KllBuild {
-    unsafe { crate::storage::compact::runner::rust_deps::sift_f2_kll_begin(cx, kll_spec, part_gen) }
-}
+use crate::storage::compact::runner::rust_deps::sift_f2_kll_begin;
 #[inline]
 unsafe fn sift_f2_kll_add_granule(
     kll: *mut CSiftF2KllBuild,
@@ -258,7 +251,11 @@ pub unsafe fn sift_hybrid_pass_freeze_gd(
         {
             st = sift_f2d_xid_horizon_status(h.hc, g.min_xid as u32);
         }
-        if sift_rs_hyb_should_freeze(u32::from(g.flags), !h.hc.is_null(), st) {
+        if sift_f2_compact::hybrid_ops::hybrid_pass_should_freeze(
+            u32::from(g.flags),
+            !h.hc.is_null(),
+            st,
+        ) {
             let orig = g.max_xid;
             g.flags = (g.flags & !SIFT_GDESC_SINGLE_XACT) | SIFT_GDESC_ALL_FROZEN;
             g.single_cmin = 0;

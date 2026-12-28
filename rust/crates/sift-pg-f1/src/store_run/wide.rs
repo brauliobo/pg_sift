@@ -1,7 +1,6 @@
 use crate::abi::ws::{
-    SIFT_COL_W128_TEXT, SIFT_NIMG_TEXT_MAX, SiftColVecC, SiftSrcWideC, lanes_interval_try,
-    sift_col_numimg_digits, sift_col_numimg_to_text, sift_host_current_mcxt, text_numeric_try,
-    w128_to_decimal,
+    SIFT_COL_W128_TEXT, SIFT_NIMG_TEXT_MAX, SiftColVecC, SiftSrcWideC, sift_col_numimg_digits,
+    sift_col_numimg_to_text, sift_host_current_mcxt, text_numeric_try, w128_to_decimal,
 };
 use crate::common::{corrupt_data_err, pg_alloc_aligned as pg_alloc};
 use crate::common::{pg_free, pg_realloc};
@@ -246,11 +245,11 @@ pub(crate) unsafe fn srcwide_build_impl(
                         };
                         add_entry(w, k, at, sptr, slen)?
                     } else if !nan && interval {
-                        lanes_interval_try(
+                        crate::leaf::pg::col_lanes_interval(
                             *lanes[0].i.add(i),
                             *lanes[1].i.add(i),
                             *lanes[2].i.add(i),
-                            scratch.as_mut_ptr(),
+                            scratch.as_mut_ptr().cast(),
                         )?;
                         add_entry(w, k, at, scratch.as_ptr(), INTERVAL_BYTES)?
                     } else {

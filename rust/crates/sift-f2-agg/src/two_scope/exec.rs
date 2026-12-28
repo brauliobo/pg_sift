@@ -9,6 +9,7 @@
 //! - Shared 5-bin predicate mask computation (`compute_bin_mask`)
 //! - Range-dimension overlap pair check.
 
+pub use crate::scope::merge_lookup::{SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN};
 use std::collections::HashMap;
 
 use sift_f2_cube::shape::{
@@ -18,8 +19,6 @@ use sift_f2_cube::shape::{
 
 pub use sift_abi::pg::USECS_PER_DAY;
 pub const SIFT_SCOPE_DIM_NULL: i64 = i64::MIN;
-pub const SIFT_SCOPE_DIM_DICT_NULL: i64 = -1;
-pub const SIFT_SCOPE_DIM_DICT_UNSEEN: i64 = -2;
 pub const SIFT_SCOPE_LIST_ENUM_MAX: usize = 12;
 
 /// Inclusive DateADT span (`DaySpan` in `two_scope/int.h`).

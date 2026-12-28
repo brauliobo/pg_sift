@@ -176,13 +176,7 @@ unsafe extern "C" fn on_slab_page_cb(ctx: *mut c_void, kind: u32, blk: u32) {
 unsafe extern "C" fn on_owner_cb(arg: *mut c_void, blk: u32) {
     unsafe { bw_emit_blk_inner(arg, SIFT_BLK_DIR, 0, blk, 1) };
 }
-unsafe extern "C" fn on_derived_emit_cb(
-    ctx: *mut c_void,
-    kind: u32,
-    gen_v: u64,
-    start: u32,
-    n: u32,
-) {
+unsafe fn on_derived_emit_cb(ctx: *mut c_void, kind: u32, gen_v: u64, start: u32, n: u32) {
     unsafe {
         let run = &mut *ctx.cast::<WalkRun<'_>>();
         bw_emit_blk_inner(
@@ -194,7 +188,7 @@ unsafe extern "C" fn on_derived_emit_cb(
         );
     }
 }
-unsafe extern "C" fn on_derived_packed_cb(ctx: *mut c_void, blk: u32) {
+unsafe fn on_derived_packed_cb(ctx: *mut c_void, blk: u32) {
     let run = unsafe { &mut *ctx.cast::<WalkRun<'_>>() };
     run.packed.push(blk);
 }

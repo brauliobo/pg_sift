@@ -5,10 +5,10 @@ use crate::amscan::ordered::{
     ordered_end_impl, ordered_next_impl, sift_col_ordered_mark, sift_col_ordered_restore,
 };
 use crate::amscan::{
-    COL_LAZY_FIRST, COL_LAZY_MAX, ColScanOpaqueC, ambeginscan_pg_try, amcanreturn_pg_try,
-    amendscan_finish_pg_try, amrescan_copy_keys, emit_tuple_pg_try, fetch_end_pg,
-    fill_batch_itup_pg_try, key_to_tid_d, ord_snapshot, ord_want_itup, returns_str_pg,
-    scan_begin_pg_try, scan_opaque, tbm_add_tuples_try, tomb_hides_pg_try,
+    COL_LAZY_FIRST, COL_LAZY_MAX, ColScanOpaqueC, amendscan_finish_pg_try, amrescan_copy_keys,
+    emit_tuple_pg_try, fetch_end_pg, fill_batch_itup_pg_try, key_to_tid_d, ord_snapshot,
+    ord_want_itup, returns_str_pg, scan_begin_pg_try, scan_opaque, tbm_add_tuples_try,
+    tomb_hides_pg_try,
 };
 use crate::c::sift_host_check_interrupts;
 use crate::leaf::scan_visibility::invariant_fail_try;
@@ -23,7 +23,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe fn col_scan_end_impl(
     so: *mut ColScanOpaqueC,
     keep: bool,
@@ -403,15 +403,6 @@ pub unsafe fn sift_rs_col_gettuple_inner(
         }
     }
 }
-pub unsafe fn sift_rs_col_ambeginscan(
-    index: *mut HostRel,
-    nkeys: c_int,
-    norderbys: c_int,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { ambeginscan_pg_try(index, nkeys, norderbys, out, err) }
-}
 pub unsafe fn sift_rs_col_amrescan(
     scan: *mut sift_abi::HostIndexScan,
     keys: *const c_void,
@@ -451,21 +442,13 @@ pub unsafe fn sift_rs_col_amendscan(
         amendscan_finish_pg_try(scan, so, dirty, err)
     }
 }
-pub unsafe extern "C" fn sift_col_returns_str(
+pub unsafe fn sift_col_returns_str(
     desc: *const c_void,
     a: c_int,
     nleaves: c_int,
     json: bool,
 ) -> bool {
     unsafe { returns_str_pg(desc, a, nleaves, json) }
-}
-pub unsafe fn sift_rs_col_amcanreturn(
-    index: *mut HostRel,
-    attno: c_int,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { amcanreturn_pg_try(index, attno, out, err) }
 }
 pub unsafe fn sift_rs_col_ammarkpos(
     scan: *mut sift_abi::HostIndexScan,

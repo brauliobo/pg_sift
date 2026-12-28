@@ -37,35 +37,18 @@ fn call_page_mask_flag(
 }
 #[derive(Copy, Clone, Debug)]
 pub struct SiftLiveBoundsOps {
-    pub docref_sb:
-        Option<unsafe extern "C" fn(*mut c_void, i64, *mut u32, *mut SiftErrBuf) -> SiftStatus>,
-    pub read_dirty: Option<
-        unsafe extern "C" fn(*mut c_void, u64, *mut u8, usize, *mut SiftErrBuf) -> SiftStatus,
-    >,
-    pub sb_dirty_blks:
-        Option<unsafe extern "C" fn(*mut c_void, i64, *mut u32, *mut SiftErrBuf) -> SiftStatus>,
-    pub release_sr: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub docref_sb: Option<unsafe fn(*mut c_void, i64, *mut u32, *mut SiftErrBuf) -> SiftStatus>,
+    pub read_dirty:
+        Option<unsafe fn(*mut c_void, u64, *mut u8, usize, *mut SiftErrBuf) -> SiftStatus>,
+    pub sb_dirty_blks: Option<unsafe fn(*mut c_void, i64, *mut u32, *mut SiftErrBuf) -> SiftStatus>,
+    pub release_sr: Option<unsafe fn(*mut c_void)>,
     pub check_interrupts: Option<unsafe extern "C" fn(*mut SiftErrBuf) -> SiftStatus>,
-    pub peek_gid:
-        Option<unsafe extern "C" fn(*mut c_void, u32, *mut u32, *mut SiftErrBuf) -> SiftStatus>,
+    pub peek_gid: Option<unsafe fn(*mut c_void, u32, *mut u32, *mut SiftErrBuf) -> SiftStatus>,
     pub lookup_disk: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            u32,
-            *mut u32,
-            *mut u8,
-            *mut bool,
-            *mut SiftErrBuf,
-        ) -> SiftStatus,
+        unsafe fn(*mut c_void, u32, *mut u32, *mut u8, *mut bool, *mut SiftErrBuf) -> SiftStatus,
     >,
     pub seek_docs: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            u32,
-            *mut *const SiftGrp,
-            *mut bool,
-            *mut SiftErrBuf,
-        ) -> SiftStatus,
+        unsafe fn(*mut c_void, u32, *mut *const SiftGrp, *mut bool, *mut SiftErrBuf) -> SiftStatus,
     >,
     pub page_mask_live: Option<
         unsafe extern "C" fn(
@@ -76,24 +59,12 @@ pub struct SiftLiveBoundsOps {
             *mut SiftErrBuf,
         ) -> SiftStatus,
     >,
-    pub group_all_tf1:
-        Option<unsafe extern "C" fn(*mut c_void, *mut bool, *mut SiftErrBuf) -> SiftStatus>,
-    pub read_block_tf:
-        Option<unsafe extern "C" fn(*mut c_void, u32, u32, *mut SiftErrBuf) -> SiftStatus>,
+    pub group_all_tf1: Option<unsafe fn(*mut c_void, *mut bool, *mut SiftErrBuf) -> SiftStatus>,
+    pub read_block_tf: Option<unsafe fn(*mut c_void, u32, u32, *mut SiftErrBuf) -> SiftStatus>,
     pub load_block_dl:
-        Option<unsafe extern "C" fn(*mut c_void, c_int, u32, c_int, *mut SiftErrBuf) -> SiftStatus>,
-    pub row_max_bound: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            c_int,
-            *const u64,
-            *const u64,
-            bool,
-            u8,
-            u8,
-            *mut u32,
-        ) -> u8,
-    >,
+        Option<unsafe fn(*mut c_void, c_int, u32, c_int, *mut SiftErrBuf) -> SiftStatus>,
+    pub row_max_bound:
+        Option<unsafe fn(*mut c_void, c_int, *const u64, *const u64, bool, u8, u8, *mut u32) -> u8>,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

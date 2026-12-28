@@ -220,7 +220,7 @@ fn next_patch_from_iter(it: &mut CSiftColDeltaPatchIter) -> Option<&FmPatch> {
 fn fm_patch_bits(p: &FmPatch) -> i64 {
     unsafe { sift_col_delta_patch_bits(p as *const FmPatch) }
 }
-pub type FoldPageReadTryFn = unsafe extern "C" fn(
+pub type FoldPageReadTryFn = unsafe fn(
     page_fn: *mut c_void,
     page_ctx: *mut c_void,
     page_idx: c_int,
@@ -229,7 +229,7 @@ pub type FoldPageReadTryFn = unsafe extern "C" fn(
     pg_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-pub type FoldCollectRecTryFn = unsafe extern "C" fn(
+pub type FoldCollectRecTryFn = unsafe fn(
     collector: *mut CSiftColDeltaCollector,
     rec: *const u8,
     hdr: *const SiftColDeltaEntryHdr,

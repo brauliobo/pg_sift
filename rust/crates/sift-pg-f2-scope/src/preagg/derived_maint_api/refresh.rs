@@ -113,7 +113,7 @@ use crate::preagg::derived::par::sift_derived_part_disp;
 use crate::preagg::derived::refresh::{
     sift_derived_can_skip_unchanged, sift_derived_epochs_at, sift_derived_epochs_checkable,
     sift_derived_parallel_admission, sift_derived_refresh_trigger, sift_derived_run_carried,
-    sift_derived_run_resume, sift_derived_should_certify_lookup, sift_derived_should_run_finish,
+    sift_derived_run_resume,
 };
 use crate::shared::CDerivedListBuildView;
 use core::ffi::{c_int, c_void};
@@ -580,7 +580,7 @@ pub(super) unsafe fn build_parts_cb(
             derived_note_prev_tail(previous, pos, last_prev_gen, build);
         }
         (*build).partial_step = run.more;
-        if sift_derived_should_run_finish(
+        if sift_f2_derived::orchestrate::should_run_ops_finish(
             sift_host_derived_ops_has_finish(ops.cast()),
             run.more,
             building,
@@ -589,7 +589,7 @@ pub(super) unsafe fn build_parts_cb(
             sift_host_derived_ops_finish(ops.cast(), index, spec, previous, build.cast());
         }
         let lv = (*build).lookup_view.cast::<CDerivedListBuildView>();
-        if sift_derived_should_certify_lookup(
+        if sift_f2_derived::orchestrate::should_certify_lookup(
             !lv.is_null(),
             run.more,
             !previous.is_null() && (*previous).lookup_certified,

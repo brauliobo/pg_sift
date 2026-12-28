@@ -1,19 +1,18 @@
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char};
 use core::ptr;
+#[cfg(feature = "testing")]
+use sift_f2_agg::f2_root::cache_plan::{build_part_id_table, match_reused_partlists};
 
 use sift_f2_agg::f2_root::cache_plan::{
     CardViewKeepMeta, PlanCycleMemo, PlanPartFpEntry, PlanPartStatInput, admit_directory_bytes,
-    aggregate_plan_part_stats, build_part_id_table, fingerprint_plan_parts, match_next_scope_maps,
-    match_reused_partlists, part_id_table_len, scope_ord_position, should_keep_card_view,
+    aggregate_plan_part_stats, fingerprint_plan_parts, part_id_table_len, scope_ord_position,
+    should_keep_card_view,
 };
 use sift_f2_agg::f2_root::order_choices::{
-    AutoCandSummary, ends_in_id, pick_auto_order_summary, sample_range_blocks, tier_of_level,
-    top_k_encodings,
+    AutoCandSummary, ends_in_id, pick_auto_order_summary, sample_range_blocks, top_k_encodings,
 };
-use sift_f2_agg::f2_root::par_pin_state::{
-    PinWinZoneState, par_part_flags, pin_win_next_slab_cap, plan_window_bytes,
-};
+use sift_f2_agg::f2_root::par_pin_state::{PinWinZoneState, par_part_flags};
 use sift_f2_manifest::wire::SiftManifestScopeRef;
 
 use crate::guard::opt_slice;
@@ -151,7 +150,7 @@ impl From<&F2RsAutoCandSummaryC> for AutoCandSummary {
 // ---- cache.c / cache_views.c ----
 
 #[cfg_attr(feature = "testing", unsafe(no_mangle))]
-pub extern "C" fn sift_f2rs_part_id_table_len(n: i32) -> u32 {
+pub fn sift_f2rs_part_id_table_len(n: i32) -> u32 {
     part_id_table_len(n.max(0) as usize) as u32
 }
 
@@ -182,24 +181,6 @@ pub unsafe extern "C" fn sift_test_partition_reuse(
             core::slice::from_raw_parts_mut(reused, n),
         );
     }
-}
-
-pub fn sift_f2rs_build_part_id_table(part_ids: &[u64], ht: &mut [u32]) {
-    build_part_id_table(part_ids, ht);
-}
-
-pub fn sift_f2rs_match_reused_partlists(
-    src_pids: &[u64],
-    src_gens: &[u64],
-    src_ht: Option<(&[u32], u32)>,
-    new_pids: &[u64],
-    new_gens: &[u64],
-    match_out: &mut [i32],
-    reused_out: &mut [bool],
-) {
-    match_reused_partlists(
-        src_pids, src_gens, src_ht, new_pids, new_gens, match_out, reused_out,
-    );
 }
 
 pub fn sift_f2rs_should_keep_card_view(
@@ -233,24 +214,6 @@ pub fn sift_f2rs_should_keep_card_view(
     *card_ver_out = new_ver;
 
     ok
-}
-
-pub fn sift_f2rs_match_next_scope_maps(
-    old_loaded: &[bool],
-    old_ords: &[u16],
-    old_gens: &[u64],
-    new_ords: &[u16],
-    new_gens: &[u64],
-    out_old_idx: &mut [i32],
-) {
-    match_next_scope_maps(
-        old_loaded,
-        old_ords,
-        old_gens,
-        new_ords,
-        new_gens,
-        out_old_idx,
-    );
 }
 
 pub fn sift_f2rs_fingerprint_plan_parts(
@@ -404,25 +367,13 @@ pub fn sift_f2rs_encoding_label(enc: u16) -> *const c_char {
     LABELS.get(idx).copied().unwrap_or(c"unknown").as_ptr()
 }
 
-pub fn sift_f2rs_tier_of_level(level: u8) -> u32 {
-    tier_of_level(level)
-}
-
 pub fn sift_f2rs_top_k_encodings(counts: &[u64], enc_out: &mut [u16], cnt_out: &mut [u64]) -> i32 {
     top_k_encodings(counts, enc_out.len(), enc_out, cnt_out) as i32
 }
 
 // ---- par.c / pin_win.c ----
 
-pub fn sift_f2rs_plan_window_bytes(
-    partdir_max_level: usize,
-    blcksz: usize,
-    stream_fixed: usize,
-) -> usize {
-    plan_window_bytes(partdir_max_level, blcksz, stream_fixed)
-}
-
-pub extern "C" fn sift_f2rs_par_part_flags(
+pub fn sift_f2rs_par_part_flags(
     inserts_settled: bool,
     has_dv: bool,
     has_pend_del: bool,
@@ -457,8 +408,4 @@ pub unsafe fn sift_f2rs_pin_win_note_zone(
         *zmax = st.zmax;
         job_ok
     }
-}
-
-pub fn sift_f2rs_pin_win_slab_cap(cur_cap: usize, need: usize) -> usize {
-    pin_win_next_slab_cap(cur_cap, need)
 }

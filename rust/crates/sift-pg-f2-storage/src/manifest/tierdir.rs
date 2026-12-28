@@ -41,9 +41,7 @@ pub(crate) fn apply_tier_inner(meta: &mut SiftColMetaPageData, ch: &MfChange) {
         ch.tier_has_v2,
     );
 }
-fn int_route(keys: &[SiftTierDirKey], pgen: u64) -> usize {
-    tier_int_route(keys, pgen)
-}
+use self::tier_int_route as int_route;
 fn merge_leaf_ops(refs: &[SiftTierPartRef], ops: &[TierOp]) -> (Vec<SiftTierPartRef>, bool) {
     let tuples: Vec<(u64, bool, SiftTierPartRef)> = ops
         .iter()

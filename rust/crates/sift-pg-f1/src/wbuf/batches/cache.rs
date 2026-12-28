@@ -87,7 +87,7 @@ pub extern "C" fn sets_cache_evict(_ctx: *mut c_void) -> bool {
 }
 pub(crate) fn ensure_wbuf_cache_cxt(
     name: &'static core::ffi::CStr,
-    register: unsafe extern "C" fn(),
+    register: unsafe fn(),
 ) -> Result<*mut HostMemCtx, SiftError> {
     let cxt: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
         cache_create_context_try(name.as_ptr(), output, err)

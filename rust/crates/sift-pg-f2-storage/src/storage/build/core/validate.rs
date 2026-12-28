@@ -91,10 +91,7 @@ unsafe fn plan_words(plan: *mut CValidationPlan) -> *mut u64 {
             .cast::<u64>()
     }
 }
-#[inline]
-unsafe fn sift_r3_val_rel_nblocks(heap: *mut HostRel) -> u32 {
-    unsafe { crate::f2::storage::abi::base::sift_f2d_rel_nblocks(heap) }
-}
+use crate::f2::storage::abi::base::sift_f2d_rel_nblocks as sift_r3_val_rel_nblocks;
 pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_val_cands_begin_try, sift_r3_val_cands_collect_try, sift_r3_val_cands_insert_end_try,
     sift_r3_val_capture_try, sift_r3_val_concurrent_scan_try, sift_r3_val_cv_broadcast,
@@ -466,17 +463,6 @@ unsafe fn validate_parallel(
         Ok(launched)
     }
 }
-pub unsafe extern "C" fn sift_f2_concurrent_build_scan(
-    p_0: *mut HostRel,
-    p_1: *mut c_void,
-    p_2: *mut c_void,
-) -> *mut c_void {
-    unsafe {
-        pg_global::call_out(core::ptr::null_mut(), |out, eb| {
-            sift_r3_f2_concurrent_build_scan(p_0, p_1.cast(), p_2, out, eb)
-        })
-    }
-}
 pub unsafe fn sift_r3_f2_concurrent_build_scan(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -492,7 +478,7 @@ pub unsafe fn sift_r3_f2_concurrent_build_scan(
         )
     })
 }
-pub unsafe extern "C" fn sift_r3_f2_validation_capture(
+pub unsafe fn sift_r3_f2_validation_capture(
     scan: *mut c_void,
     ctx: *mut c_void,
     out: *mut *mut CBuildSnapshot,
@@ -504,10 +490,7 @@ pub unsafe extern "C" fn sift_r3_f2_validation_capture(
     })
 }
 pub unsafe fn sift_f2_validation_heap_blocks(heap: *mut HostRel) -> u64 {
-    unsafe { sift_r3_f2_validation_heap_blocks(heap) }
-}
-pub(crate) unsafe fn sift_r3_f2_validation_heap_blocks(heap: *mut HostRel) -> u64 {
-    unsafe { sift_r3_val_heap_blocks(heap) }
+    unsafe { crate::f2::storage::build::core::pg::par_val::sift_r3_val_heap_blocks(heap) }
 }
 pub unsafe extern "C" fn sift_rs_f2_validate_worker(p_0: *mut c_void, p_1: *mut c_void) {
     unsafe { pg_global::call(|eb| sift_r3_f2_validate_worker(p_0, p_1, eb)) };
@@ -565,7 +548,7 @@ pub unsafe fn sift_r3_f2_validate_worker(
         sres
     })
 }
-pub unsafe extern "C" fn sift_r3_f2_validate_concurrent(
+pub unsafe fn sift_r3_f2_validate_concurrent(
     heap: *mut HostRel,
     index: *mut HostRel,
     info: *mut c_void,

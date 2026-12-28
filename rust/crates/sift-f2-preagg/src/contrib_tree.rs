@@ -3,6 +3,10 @@
 //! Safe CoW Contribution Tree hashing, section codec, child diff planning, and
 //! fence-preserving level bucketing backing `src/col/f2/preagg/contrib_tree.c`.
 
+use crate::freshness::{SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_SRC_PATCHED};
+use crate::merge_plan::{
+    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_UNSETTLED_DV,
+};
 use crate::wire::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS};
 
 pub const SIFT_CONTRIB_FANOUT: usize = 16;
@@ -10,12 +14,7 @@ pub(crate) const SIFT_CONTRIB_META_MAGIC: u32 = 0x5043_5431; // "PCT1"
 pub(crate) const SIFT_CONTRIB_META_VER: u16 = 1;
 pub const SIFT_PSTREAM_MERGE_ONLY: u32 = 1 << 2;
 
-const SIFT_DERIVED_HAS_WHERE_EXC: u32 = 1 << 1;
-const SIFT_DERIVED_BASE_DICT_REF: u32 = 1 << 3;
-const SIFT_DERIVED_SRC_PATCHED: u32 = 1 << 5;
-const SIFT_DERIVED_UNSETTLED_DV: u32 = 1 << 6;
 const SIFT_DERIVED_RETAINED: u32 = 1 << 10;
-const SIFT_DERIVED_BATCH_CD: u32 = 1 << 12;
 
 #[inline]
 pub(crate) const fn mix_u64(mut x: u64) -> u64 {

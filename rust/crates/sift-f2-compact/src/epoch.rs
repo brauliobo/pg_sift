@@ -2,6 +2,7 @@
 //! hot/cold tier cut classification, and per-epoch output bucket state
 //! matching `src/col/f2/compact/epoch.{h,c}`.
 
+pub use crate::compact_exec::SIFT_EPOCH_JOIN_MAX;
 use sift_f2_manifest::{
     SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_PART_FLAG_HAS_TIME0,
     SIFT_PART_FLAG_HAS_TIME1, SIFT_PART_FLAG_TIME_HOT, SiftPartDesc, part_has_time,
@@ -16,7 +17,6 @@ pub(crate) const SIFT_EPOCH_MAX_MULT: u32 = 10_000;
 pub const SIFT_EPOCH_NULL: i64 = i64::MIN;
 pub(crate) const SIFT_EPOCH_NEG_INF: i64 = i64::MIN + 1;
 pub(crate) const SIFT_EPOCH_POS_INF: i64 = i64::MAX;
-pub const SIFT_EPOCH_JOIN_MAX: usize = 16;
 
 /// Calendar/interval `time_slice` unit (`SiftEpochKind`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]

@@ -2,7 +2,7 @@ mod read;
 pub(crate) use self::read::wide_read_ranges_impl;
 pub use self::read::{
     sift_r3_wide_check, sift_r3_wide_open, sift_r3_wide_prefetch_pages, sift_r3_wide_read_bytes,
-    sift_r3_wide_read_ranges, sift_wide_disk_bytes,
+    sift_wide_disk_bytes,
 };
 use crate::c::{sift_host_check_interrupts, sift_host_colz_available};
 use crate::f2::storage::abi::granule_gp::{

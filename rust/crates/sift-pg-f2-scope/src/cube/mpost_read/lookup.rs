@@ -13,7 +13,7 @@ struct RdepLookupCtx<'a> {
     status: SiftStatus,
     err: SiftErrBuf,
 }
-pub unsafe extern "C" fn sift_f2a_mpost_rdep_part_cb(arg: *mut c_void, pi: u32) {
+pub unsafe fn sift_f2a_mpost_rdep_part_cb(arg: *mut c_void, pi: u32) {
     unsafe {
         let c = &mut *arg.cast::<RdepLookupCtx<'_>>();
         if !c.ok || !c.status.is_ok() {

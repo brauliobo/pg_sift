@@ -245,9 +245,7 @@ pub(crate) unsafe fn bm25a_ereport_try(
 pub(crate) fn bm25a_work_mem_kb() -> c_int {
     unsafe { work_mem }
 }
-pub(crate) fn bm25a_budget_bytes(cls: c_int, npart: c_int, nops: c_int) -> usize {
-    crate::bm25::sift_mem_budget_bytes(cls, npart, nops)
-}
+pub(crate) use crate::bm25::sift_mem_budget_bytes as bm25a_budget_bytes;
 pub(crate) unsafe fn bm25a_budget_check_try(
     bytes: usize,
     limit_kb: c_int,
@@ -615,6 +613,4 @@ pub(crate) unsafe fn bm25a_ts_dict_lexize_try(
     Ok(())
 }
 pub(crate) use crate::bm25::sift_cache_room as bm25a_ts_cache_room;
-pub(crate) fn bm25a_ts_cache_tick() -> u64 {
-    crate::bm25::sift_cache_tick()
-}
+pub(crate) use crate::bm25::sift_cache_tick as bm25a_ts_cache_tick;

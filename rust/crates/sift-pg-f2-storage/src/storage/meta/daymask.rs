@@ -249,7 +249,7 @@ pub unsafe fn sift_daymask_finish(b: *mut SiftDaymaskBuilder, len: &mut u64) -> 
         out.cast()
     }
 }
-pub unsafe extern "C" fn sift_daymask_add_section(
+pub unsafe fn sift_daymask_add_section(
     bp: *mut *mut SiftDaymaskBuilder,
     secs: *mut SiftSecInputC,
     nsec: *mut i32,

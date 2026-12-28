@@ -128,7 +128,7 @@ rs_unsafe fn sift_part_tail_commit_heads(
     tv: *const CSiftPartTailView,
     edit: *const CSiftManifestEdit,
 );
-c_unsafe fn sift_part_tail_page_check(
+rs_unsafe fn sift_part_tail_page_check(
     rel: *mut HostRel,
     page: *const c_char,
     blk: u32,

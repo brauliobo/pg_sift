@@ -132,11 +132,8 @@ pub struct AggRows {
     pub held: SiftAggFifo,
     pub held_slot: *mut c_void,
 }
+pub use crate::host::genkeys_sift_agg_genkeys_is as sift_agg_genkeys_is;
 pub use crate::spill::group_abi::sift_r3_sp_agg_class;
-#[inline]
-pub unsafe fn sift_agg_genkeys_is(gk: *const c_void, k: c_int) -> bool {
-    unsafe { crate::host::genkeys_sift_agg_genkeys_is(gk, k) }
-}
 #[inline]
 pub unsafe fn sift_agg_genkeys_vec_hash(
     gk: *const c_void,

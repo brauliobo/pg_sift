@@ -26,8 +26,7 @@ use crate::f2::storage::part::base::format_abi::{
 };
 pub(crate) use crate::storage::l0::ops::href::dir::href_chain_read_impl;
 pub use crate::storage::l0::ops::href::dir::{
-    sift_href_io_spare_fill, sift_href_io_spare_release, sift_r3_l0_href_append,
-    sift_r3_l0_href_append_deleting, sift_r3_l0_href_chain_read, sift_r3_l0_href_submit,
+    sift_r3_l0_href_append, sift_r3_l0_href_append_deleting, sift_r3_l0_href_submit,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

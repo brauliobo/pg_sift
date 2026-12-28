@@ -10,7 +10,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
 use sift_pg_base::host_result;
 #[derive(Copy, Clone, Debug)]
 pub struct CF1ScanHostOp {
@@ -46,10 +45,7 @@ fn scan_rel_rs(scan: *mut c_void) -> (*mut c_void, *mut c_void) {
         tbl_q_ptr(Q_F1_SCAN_FIELDS, scan.cast(), ptr::null(), 4),
     )
 }
-#[inline]
-fn scan_host_op(op: c_int, io: &mut CF1ScanHostOp) -> Result<(), SiftError> {
-    scan_host_op_impl(op, io)
-}
+use self::scan_host_op_impl as scan_host_op;
 /* ---- SiftTblGroupScan navigation ---- */
 pub(crate) unsafe fn sift_tbl_gscan_seek_end(g: *mut GscanState) {
     unsafe {

@@ -12,7 +12,7 @@ pub unsafe fn sift_rs_star_lazy_match_index_keys_at(
     key_coll: *const u32,
     idx_col_out: *mut i16,
     eq_proc_out: *mut u32,
-    resolve_eq_cb: Option<unsafe extern "C" fn(*mut c_void, c_int, u32) -> u32>,
+    resolve_eq_cb: Option<unsafe fn(*mut c_void, c_int, u32) -> u32>,
     cb_ctx: *mut c_void,
 ) -> bool {
     let Some(cb) = resolve_eq_cb else {

@@ -24,8 +24,7 @@ pub use crate::storage::l0::del::pg::{
     sift_r3_del_maint_here_available, sift_r3_del_maint_note_parts_try,
     sift_r3_del_maint_request_fold_try, sift_r3_del_manifest_find_entry_try,
     sift_r3_del_manifest_find_key_try, sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try,
-    sift_r3_del_pd_read_page_try, sift_r3_del_rel_index_invalid, sift_r3_del_write_new_pages_try,
-    sift_r3_del_xid_in_progress,
+    sift_r3_del_pd_read_page_try, sift_r3_del_rel_index_invalid, sift_r3_del_xid_in_progress,
 };
 pub use crate::storage::l0::del::route_slab::*;
 use core::ffi::c_int;
@@ -116,10 +115,7 @@ impl CPartTailViewBuf {
 const _: () = assert!(core::mem::size_of::<CPendDelPageData>() == 32);
 const _: () = assert!(core::mem::size_of::<CXlPdAppend>() == 40);
 const _: () = assert!(core::mem::size_of::<CSlabDue>() == 16);
-#[inline]
-pub fn sift_r3_del_xid_to_fxid(xid: u32) -> u64 {
-    crate::f2::storage::granule::core::sift_xid_to_fxid(xid)
-}
+pub use crate::f2::storage::granule::core::sift_xid_to_fxid as sift_r3_del_xid_to_fxid;
 #[inline]
 pub unsafe fn sift_r3_del_page_init_pend(page: *mut u8, gen_id: u64, part_id: u32) {
     unsafe {
@@ -268,15 +264,6 @@ pub unsafe fn sift_del_bulk(
         )
     }
 }
-pub(crate) unsafe fn sift_r3_del_l0_slab_flush_available_try(
-    rel: *mut HostRel,
-    e: *const CPartitionEntryBuf,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_available(rel, e.cast(), out)
-    }
-}
 pub(crate) unsafe fn sift_r3_del_pd_stamp_unsettled_try(
     rel: *mut HostRel,
     part_id: u64,
@@ -285,23 +272,7 @@ pub(crate) unsafe fn sift_r3_del_pd_stamp_unsettled_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { crate::storage::l0::del::pend::sift_r3_pend_del_stamp(rel, part_id, head, 1, out) }
 }
-pub(crate) unsafe fn sift_r3_del_bulk_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    recs: *const CPendDelRec,
-    n: c_int,
-    fold: bool,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    out: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::storage::l0::del::delete::sift_r3_del_bulk_range(
-            rel, part_id, key_lo, key_hi, recs, n, fold, spec, out,
-        )
-    }
-}
+pub(crate) use crate::storage::l0::del::delete::sift_r3_del_bulk_range as sift_r3_del_bulk_try;
 pub(crate) unsafe fn sift_r3_del_l0_slab_flush_at_try(
     rel: *mut HostRel,
     part_id: u64,
@@ -324,22 +295,4 @@ pub(crate) unsafe fn sift_r3_del_l0_slab_flush_at_try(
         })
     }
 }
-pub(crate) unsafe fn sift_r3_del_next_forced_blocker_try(
-    rel: *mut HostRel,
-    part_id: &mut u64,
-    key_lo: *mut u8,
-    blocked_slab: &mut u32,
-    out_more: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::storage::l0::del::slab_flush::next_forced_blocker_impl(
-            rel,
-            part_id,
-            key_lo,
-            blocked_slab,
-            out_more,
-            err,
-        )
-    }
-}
+pub(crate) use crate::storage::l0::del::slab_flush::next_forced_blocker_impl as sift_r3_del_next_forced_blocker_try;

@@ -160,16 +160,12 @@ pub(crate) fn pg_progress_incr(param: i32, delta: i64) {
         }
     };
 }
-pub(crate) unsafe fn pg_build_heap_total(heap: *mut HostRel) -> Result<(), SiftError> {
-    unsafe { pg::build_heap_total(heap) }
-}
+pub(crate) use pg::build_heap_total as pg_build_heap_total;
 pub(crate) unsafe fn pg_wt_begin(index: *mut HostRel, mode: i32) -> Result<*mut c_void, SiftError> {
     let r = unsafe { pg::wt_begin(index.cast(), mode) }?;
     Ok(r)
 }
-pub(crate) unsafe fn pg_wt_finish(wt: *mut c_void) -> Result<(), SiftError> {
-    unsafe { pg::wt_finish(wt) }
-}
+pub(crate) use pg::wt_finish as pg_wt_finish;
 pub(crate) fn pg_mem_budget(parts: i32) -> usize {
     let r = unsafe { pg::maint_budget(parts, 1) }.unwrap_or_default();
     r as usize
@@ -269,7 +265,7 @@ unsafe extern "C" fn colb_room_cb(ctx: *mut c_void, n: c_int, eb: *mut SiftErrBu
         eb,
     )
 }
-pub(crate) unsafe extern "C" fn colb_spill_fits_cb(need: f64, lim: *mut f64, rm: *mut f64) -> bool {
+pub(crate) unsafe fn colb_spill_fits_cb(need: f64, lim: *mut f64, rm: *mut f64) -> bool {
     let mut l = -1.0;
     let mut r = -1.0;
     let ok = spill_fits_raw(need, &mut l, &mut r);
@@ -279,22 +275,16 @@ pub(crate) unsafe extern "C" fn colb_spill_fits_cb(need: f64, lim: *mut f64, rm:
     }
     ok
 }
-pub(crate) unsafe extern "C" fn colb_spill_run_cb(
-    ctx: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn colb_spill_run_cb(ctx: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     status_from_res(unsafe { spill_run(&mut *ctx.cast::<ColBuild>()) }, eb)
 }
-pub(crate) unsafe extern "C" fn colb_flush_batch_cb(
-    ctx: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn colb_flush_batch_cb(ctx: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     status_from_res(
         unsafe { colb_flush_batch(&mut *ctx.cast::<ColBuild>()) },
         eb,
     )
 }
-pub(crate) unsafe extern "C" fn colb_switch_mcxt_cb(cx: *mut HostMemCtx) -> *mut HostMemCtx {
+pub(crate) unsafe fn colb_switch_mcxt_cb(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     unsafe { mcxt_switch(cx) }
 }
 impl ColBuild {
@@ -394,7 +384,7 @@ pub(crate) unsafe fn colb_scan_report(
         let env = build_env_info();
         let rtd = pg_leaf!(RootDescriptor; i32s_0: 0, p0: index).try_run()?;
         let natts = rtd.i32s_2;
-        unsafe extern "C" fn rs_scan_leaf_name(ctx: *mut c_void, leaf: c_int) -> *const c_char {
+        unsafe fn rs_scan_leaf_name(ctx: *mut c_void, leaf: c_int) -> *const c_char {
             let mut r = pg_leaf!(RootDescriptor; i32s_0: leaf + 1, p0: ctx);
             unsafe {
                 let _ = r.try_call();
@@ -403,7 +393,7 @@ pub(crate) unsafe fn colb_scan_report(
             let _ = unsafe { rq.try_call() };
             rq.p1.cast()
         }
-        unsafe extern "C" fn rs_scan_terms(
+        unsafe fn rs_scan_terms(
             z: f64,
             l: f64,
             raw: f64,

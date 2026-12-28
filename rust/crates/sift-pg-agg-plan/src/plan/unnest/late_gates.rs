@@ -5,15 +5,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::ast::PgPtr;
 use sift_agg_vexpr::late_gates::{GateKind, GateNode, LateGateHost, gates_late};
 use sift_host::SiftError;
-pub type CLateGateCb = unsafe extern "C" fn(
-    *mut c_void,
-    u32,
-    u64,
-    u64,
-    c_int,
-    *mut u64,
-    *mut SiftErrBuf,
-) -> SiftStatus;
+pub type CLateGateCb =
+    unsafe fn(*mut c_void, u32, u64, u64, c_int, *mut u64, *mut SiftErrBuf) -> SiftStatus;
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u32)]
 enum LateGatesOp {

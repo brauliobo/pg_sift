@@ -87,10 +87,7 @@ impl Default for COptsOp {
         }
     }
 }
-#[inline]
-fn opts_op(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
-    opts_op_impl(op, io)
-}
+use self::opts_op_impl as opts_op;
 fn f2_option_check_rs(
     name: *const c_char,
     value: *const c_char,

@@ -232,8 +232,6 @@ extern bool sift_agg_unnest_two_level(const struct SiftAggSpec *outer_spec, stru
 									  const struct SiftScopeRouter *router, struct SiftAggScanStats *stats,
 									  struct SiftAggStarRun *star, bool *used_fallback);
 extern bool sift_agg_unnest_two_level_multi(struct SiftTwoSharedArm *arms, int narms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const struct SiftScopeRouter *router);
-extern bool two_preagg_lookup_distinct_ok(const struct SiftAggStarRun *star, const struct SiftTwoExtPlan *ext);
-extern struct TwoGranSet *two_preagg_gran_set_new(MemoryContext cx);
 struct SiftAggGroup;
 struct SiftAggSpec;
 struct SiftAggStarRun;
@@ -261,8 +259,6 @@ extern void sift_agg_scan_morsel_stream(SiftAggScan *s, bool (*lookup) (void *, 
 extern void sift_agg_scan_morsel(SiftAggScan *s, struct SiftAggGroup *into, const SiftParPartHdr *ref, uint32 first, uint32 n);
 extern void sift_agg_scan_unmatched(SiftAggScan *s);
 extern void sift_agg_scan_end(SiftAggScan *s);
-extern void sift_agg_scan_rows(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *totals, struct SiftAggStarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap,
-							   const struct SiftScopeRouter *router, SiftAggScanStats *stats, SiftAggChunkFn next_chunk, void *chunk_arg, SiftRowsKeep *keep);
 #define sift_two_payload_equal ((bool (*)(const SiftStarDim *dim, uint32 left, uint32 right, uint32 pay_mask)) sift_vtbl_f2_agg_host[99])
 extern void sift_f2_agg_format_init(void);
 #define sift_f2_agg_source_open ((SiftAggSource *(*)(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)) sift_vtbl_f2_agg_host[32])
@@ -302,7 +298,6 @@ typedef struct F2AggCtx
 } F2AggCtx;
 #define sift_f2_agg_index_open ((SiftAggSource *(*)(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)) sift_vtbl_f2_agg_host[29])
 #define sift_f2_agg_topn_open ((bool (*)(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst)) sift_vtbl_f2_agg_host[34])
-extern double sift_f2_agg_range_prune(Oid indexoid, const List *quals);
 #define sift_f2_agg_card_view ((const SiftCardStatsView * (*)(Oid relid, bool is_table)) sift_vtbl_f2_agg_host[21])
 enum
 {
@@ -596,7 +591,6 @@ typedef struct SiftScopeDimExec
 	SiftScopeFilterExec *filters;
 } SiftScopeDimExec;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_plan_methods;
-extern bool sift_f2_scope_members_covered(Oid base_oid, Oid summary_oid, int ord, int64 key, const int64 *vals, int nvals);
 typedef struct SiftScopeJoinExt
 {
 	int64	   *active_fks;

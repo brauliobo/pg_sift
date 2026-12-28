@@ -2,6 +2,7 @@
 //! reverse chain walker (`sift_col_delta_walk_reverse`), and cell-digest / record-cut
 //! math drained from `src/table/f2/col_delta/pg_bridge.c`.
 
+use crate::col_delta::dir_cov::COL_DELTA_PAGE_HDR_SIZE;
 use core::ffi::CStr;
 use sift_abi::bytes::u32_at;
 use sift_abi::bytes::u64_at;
@@ -17,7 +18,6 @@ use crate::col_delta::{
     watch_matches_fields, watch_same_page_bytes,
 };
 
-const COL_DELTA_PAGE_HDR_SIZE: usize = 64;
 const OPAQUE_GEN_OFF: usize = SIFT_PAGE_SPECIAL_OFFSET as usize + 8;
 
 /// Exact cell digest term matching `sift_col_delta_cell_digest` (`core/f2/col_delta/col_delta.h`).

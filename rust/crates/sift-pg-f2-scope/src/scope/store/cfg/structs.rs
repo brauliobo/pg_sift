@@ -14,7 +14,6 @@ pub(crate) use crate::scope::store::pg::{
 };
 use crate::scope::store::structs::CScopeCfg;
 pub(crate) use crate::shared::CColDef;
-use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 use sift_abi::ffi::CSiftGranuleDesc;
 /// Exact C ABI mirror of `SiftColRel` prefix up to `scope_leaf` (188 bytes).
@@ -118,18 +117,6 @@ const _: () = {
     assert!(offset_of!(CF2sGranView, v) == 88);
     assert!(size_of::<CScopeCfg>() == 3072);
 };
-#[inline]
-pub(crate) unsafe fn sift_pg_build_mem(c: *const c_void) -> u64 {
-    unsafe { crate::scope::store::build_rt::sift_f2s_build_mem(c.cast()) }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_preagg_bucket_check(
-    d: *const CColDef,
-    nm: *const c_char,
-    cut: *const f64,
-) -> *const c_char {
-    unsafe { crate::f2::preagg::decl::sift_preagg_bucket_check(d.cast(), nm, cut) }
-}
 pub(crate) use sift_f2_def_map_key as sift_pg_def_map_key;
 pub(crate) use sift_scope_time_leaf as sift_pg_scope_time_leaf;
 #[inline]

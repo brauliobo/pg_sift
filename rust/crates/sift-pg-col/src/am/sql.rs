@@ -13,7 +13,6 @@ use crate::am::relation_access::{
     sift_r3_require_stats_reader,
 };
 use crate::am::tramps::col_track_entry_try;
-use crate::host::agg::sift_rs_col_sql_resolve_major;
 use crate::host::f1::sift_conn_why_name;
 use crate::host::table::{
     sift_rs_col_build_lock, sift_rs_col_oid_format, sift_rs_col_ops_of_major,
@@ -88,7 +87,7 @@ pub unsafe fn sql_resolve_major(indexoid: u32, err: &mut SiftErrBuf) -> Result<u
         } else {
             0
         };
-        Ok(sift_rs_col_sql_resolve_major(
+        Ok(sift_col_am::am_orch::resolve_sql_major(
             derived,
             idx_maj,
             tbl_maj,

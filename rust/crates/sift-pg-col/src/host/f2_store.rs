@@ -69,7 +69,7 @@ host_group! { f2_store: F2StoreHost {
         subcol: i32,
         g: u32
     ) -> *const crate::host::types::CSiftDynZone;
-    raw_c find_member(
+    raw find_member(
         n: *const crate::host::types::CSiftShredNode,
         key: *const c_char,
         len: i32,
@@ -88,7 +88,7 @@ host_group! { f2_store: F2StoreHost {
     #[cfg(feature = "host-pg")]
     raw_c sift_epoch_parse(spec: *const c_char, kind: *mut u32, mult: *mut u32) -> *const c_char;
     #[cfg(feature = "host-pg")]
-    raw_c sift_r3_dv_mask64(
+    raw sift_r3_dv_mask64(
         g: *const crate::host::types::CDvGran,
         snap: *mut sift_abi::HostSnap,
         words128: *mut u64,
@@ -109,12 +109,12 @@ host_group! { f2_store: F2StoreHost {
     raw_c sift_uniq_filter_finish(b: *mut c_void, len_out: *mut u64) -> *mut c_void;
     #[cfg(feature = "host-pg")]
     raw_c sift_stage_has_pending(rel: *mut sift_abi::HostRel) -> bool;
-    raw_c sift_daymask_add_section(
+    raw sift_daymask_add_section(
         bp: *mut *mut crate::host::types::SiftDaymaskBuilder,
         secs: *mut crate::host::types::SiftSecInputC,
         nsec: *mut i32
     );
-    raw_c sift_mstats_set_ndv_exact(b: *mut crate::host::types::SiftMStatsBuilder, c: i32, ndv: u32);
+    raw sift_mstats_set_ndv_exact(b: *mut crate::host::types::SiftMStatsBuilder, c: i32, ndv: u32);
     #[cfg(feature = "host-pg")]
     raw resolve_identity(
         heap: *mut sift_abi::HostRel,

@@ -1,13 +1,10 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use sift_f2_scope_store::fuse_plan::{
-    FuseSpecHoldCheck, compute_flush_order, fuse_builder_budget, fuse_can_use_phase3_shards,
-    fuse_header_layout, fuse_part_align, fuse_spec_holds, plan_dim_pack_layout,
-    verify_fuse_parts_covered,
+    FuseSpecHoldCheck, compute_flush_order, fuse_can_use_phase3_shards, fuse_header_layout,
+    fuse_spec_holds, plan_dim_pack_layout, verify_fuse_parts_covered,
 };
 use sift_f2_scope_store::refresh_exec::{
-    classify_storage_refresh_result, compute_rebuild_steps, plan_refresh_object,
-    refresh_can_defer_rebuild, refresh_delta_journal_ok, refresh_overlay_skippable,
-    refresh_preserve_flags, refresh_schema_compatible, stamps_differ,
+    compute_rebuild_steps, plan_refresh_object, stamps_differ,
 };
 pub(crate) unsafe fn sift_rs_f2b_fuse_plan_header_layout(
     hdr_base_off: usize,
@@ -63,15 +60,6 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_plan_dim_pack(
         true
     }
 }
-pub(crate) fn sift_rs_f2b_fuse_builder_budget(
-    total: u64,
-    header: usize,
-    nparticipants: i32,
-    nscopes: i32,
-    blcksz: u64,
-) -> u64 {
-    fuse_builder_budget(total, header, nparticipants, nscopes, blcksz)
-}
 pub(crate) unsafe fn sift_rs_f2b_fuse_flush_order(nkeys: &[u32], n: u32, order_out: *mut i32) {
     unsafe {
         let _nu = n as usize;
@@ -81,14 +69,6 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_flush_order(nkeys: &[u32], n: u32, order_o
             opt_slice_mut(order_out, ord.len()).copy_from_slice(&ord);
         }
     }
-}
-pub(crate) fn sift_rs_f2b_fuse_part_align(
-    ngranules: u32,
-    part_align_grans: u32,
-    legacy_f2: bool,
-    nranges: i32,
-) -> bool {
-    fuse_part_align(ngranules, part_align_grans, legacy_f2, nranges)
 }
 pub(crate) fn sift_rs_f2b_fuse_parts_covered(
     manifest_gens: &[u64],
@@ -198,68 +178,6 @@ pub(crate) fn sift_rs_f2b_refresh_obj_plan(
     *use_rebuild_cost_out = use_rc;
     mode as u8
 }
-pub(crate) fn sift_rs_f2b_refresh_preserve_flags(old_flags: u32) -> u32 {
-    refresh_preserve_flags(old_flags)
-}
-pub(crate) fn sift_rs_f2b_refresh_delta_journal_ok(
-    has_build: bool,
-    opt_stream_v2: bool,
-    ranged: bool,
-    partial: bool,
-    nchanged: u32,
-    nretired: u32,
-    excl_len: u64,
-    nkeys: u32,
-) -> bool {
-    refresh_delta_journal_ok(
-        has_build,
-        opt_stream_v2,
-        ranged,
-        partial,
-        nchanged,
-        nretired,
-        excl_len,
-        nkeys,
-    )
-}
-pub(crate) fn sift_rs_f2b_refresh_can_defer_rebuild(
-    has_sibling: bool,
-    partial: bool,
-    separate_summaries: bool,
-    par_defer_ok: bool,
-) -> bool {
-    refresh_can_defer_rebuild(has_sibling, partial, separate_summaries, par_defer_ok)
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn sift_rs_f2b_refresh_schema_compatible(
-    schema_hash_eq: bool,
-    base_bins_ok: bool,
-    maps_ok: bool,
-    lists_ok: bool,
-    stored_measures: u16,
-    cfg_nmeas: u16,
-    map_cuts_ok: bool,
-    lists_buckets_ok: bool,
-    old_has_dsets: bool,
-    cfg_ndsets: u8,
-    old_dset_filter: i32,
-    cfg_dset_filter: i32,
-) -> bool {
-    refresh_schema_compatible(
-        schema_hash_eq,
-        base_bins_ok,
-        maps_ok,
-        lists_ok,
-        stored_measures,
-        cfg_nmeas,
-        map_cuts_ok,
-        lists_buckets_ok,
-        old_has_dsets,
-        cfg_ndsets,
-        old_dset_filter,
-        cfg_dset_filter,
-    )
-}
 pub(crate) fn sift_rs_f2b_refresh_rebuild_steps(entry_bytes: &[u64], cap: u64) -> u64 {
     let sl = entry_bytes;
     compute_rebuild_steps(sl, cap)
@@ -272,32 +190,4 @@ pub(crate) fn sift_rs_f2b_refresh_stamps_differ(
     let n = nj as usize;
     let (a, b) = (fresh_raw, old_raw);
     stamps_differ(a, b, n)
-}
-pub(crate) fn sift_rs_f2b_refresh_overlay_skippable(
-    composed: bool,
-    can_restamp: bool,
-    ranged: bool,
-    mode: i32,
-    nretired: u32,
-    has_folded: bool,
-    due_tier: i32,
-) -> bool {
-    refresh_overlay_skippable(
-        composed,
-        can_restamp,
-        ranged,
-        mode,
-        nretired,
-        has_folded,
-        due_tier,
-    )
-}
-pub(crate) fn sift_rs_f2b_storage_refresh_classify(
-    lock_waiter: bool,
-    patched: bool,
-    ref_active: bool,
-    partial: bool,
-    held: bool,
-) -> i32 {
-    classify_storage_refresh_result(lock_waiter, patched, ref_active, partial, held)
 }

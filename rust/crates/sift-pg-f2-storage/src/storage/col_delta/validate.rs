@@ -330,7 +330,7 @@ unsafe extern "C" fn copy_slab_page_cb(arg: *mut c_void, blk: u32, pg: *const c_
     unsafe { ptr::copy_nonoverlapping(pg.cast::<u8>(), s.image.as_mut_ptr(), BLCKSZ) };
     unsafe { (*s.validation).slab_reads += 1 };
 }
-unsafe extern "C" fn remember_tid_cb(arg: *mut c_void, tid: u64) {
+unsafe fn remember_tid_cb(arg: *mut c_void, tid: u64) {
     let s = unsafe { &mut *arg.cast::<SlabReader>() };
     if s.err.is_some() {
         return;
@@ -598,7 +598,7 @@ unsafe fn build_membership(
     }
     Ok(())
 }
-unsafe extern "C" fn locate_member_cb(
+unsafe fn locate_member_cb(
     view_raw: *const c_void,
     read_raw: *const c_void,
     tid: u64,

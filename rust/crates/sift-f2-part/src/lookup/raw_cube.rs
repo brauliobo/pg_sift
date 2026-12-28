@@ -2,13 +2,13 @@
 //! section assembly (`src/col/f2/lookup/raw_cube.c`).
 
 use crate::le;
+use crate::lookup::codecs::RAW_HDR_BYTES;
 use crate::lookup::codecs::SIFT_LOOKUP_RAW_MAGIC;
 use crate::lookup::codecs::SIFT_LOOKUP_RAW_VERSION;
 use crate::lookup::{RawCubeShape, raw_cube_same_payload};
 use crate::rup8;
 
 use sift_abi::format::SIFT_PCUBE_PER_FACT;
-const RAW_HDR_BYTES: usize = 40;
 
 /// Returns true iff every dimension `(leaf, kind)` of `sub` appears in `sup`.
 pub(crate) fn cube_dims_subset(sub: &RawCubeShape, sup: &RawCubeShape) -> bool {

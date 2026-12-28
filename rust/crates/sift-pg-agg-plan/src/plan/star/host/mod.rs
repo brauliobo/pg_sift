@@ -659,10 +659,10 @@ pub unsafe fn sift_star_host_run_view(r: *const CSiftAggStarRun, out: *mut S1Sta
         (*out).found = (*r).found.as_ptr().cast_mut();
     }
 }
-pub unsafe extern "C" fn sift_agg_star_map(r: *mut c_void, src: *const c_char) {
+pub unsafe fn sift_agg_star_map(r: *mut c_void, src: *const c_char) {
     unsafe { s1_pg_call((), || star_map_impl(r as usize as u64, src as usize as u64)) };
 }
-pub unsafe extern "C" fn sift_agg_star_passes(r: *const CSiftAggStarRun) -> u32 {
+pub unsafe fn sift_agg_star_passes(r: *const CSiftAggStarRun) -> u32 {
     unsafe { (*r).passes }
 }
 fn set_key(a: [u64; 6], coll: u32) -> Result<(), SiftError> {

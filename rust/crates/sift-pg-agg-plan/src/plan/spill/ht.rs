@@ -48,7 +48,7 @@ unsafe extern "C" fn drop_genkey_table(p: *mut c_void) {
         drop(unsafe { Box::from_raw(p.cast::<GenKeyTable>()) });
     }
 }
-pub extern "C" fn sift_genkey_supported(typid: u32) -> bool {
+pub fn sift_genkey_supported(typid: u32) -> bool {
     rs_out(|| genkey_supported(typid))
 }
 pub(crate) fn genkey_supported(typid: u32) -> Result<bool, SiftError> {
@@ -100,11 +100,7 @@ pub fn genkey_new_res(
     }
     Ok(k.cast())
 }
-pub unsafe extern "C" fn sift_genkey_new(
-    cx: *mut HostMemCtx,
-    typid: u32,
-    collid: u32,
-) -> *mut c_void {
+pub unsafe fn sift_genkey_new(cx: *mut HostMemCtx, typid: u32, collid: u32) -> *mut c_void {
     rs_out(|| genkey_new_res(cx, typid, collid))
 }
 pub fn genkey_value_hash_res(k_ptr: *mut c_void, value: usize) -> Result<u32, SiftError> {
@@ -208,7 +204,7 @@ pub fn genkey_intern_res(k_ptr: *mut c_void, value: usize) -> Result<u32, SiftEr
         Ok(code)
     }
 }
-pub unsafe extern "C" fn sift_genkey_intern(k: *mut c_void, value: usize) -> u32 {
+pub unsafe fn sift_genkey_intern(k: *mut c_void, value: usize) -> u32 {
     rs_out(|| genkey_intern_res(k, value))
 }
 pub fn genkey_reset_res(k_ptr: *mut c_void) {
@@ -233,7 +229,7 @@ pub fn genkey_free_res(k_ptr: *mut c_void) {
         pg_free(k_ptr);
     }
 }
-pub unsafe extern "C" fn sift_genkey_free(k: *mut c_void) {
+pub unsafe fn sift_genkey_free(k: *mut c_void) {
     genkey_free_res(k);
 }
 pub unsafe fn buffile_tell(f: *mut HostBufFile, fn_out: &mut i32, off_out: &mut i64) {
@@ -472,11 +468,7 @@ pub unsafe extern "C" fn sift_gspill_put_ht(sp: *mut c_void, ht: *const CSiftSal
         });
     }
 }
-pub unsafe extern "C" fn sift_gspill_put_bucket_ht(
-    sp: *mut c_void,
-    bucket: u32,
-    ht: *const CSiftSaltedHT,
-) {
+pub unsafe fn sift_gspill_put_bucket_ht(sp: *mut c_void, bucket: u32, ht: *const CSiftSaltedHT) {
     unsafe {
         rs_void(|| {
             let old = sift_r3_mcxt_switch(gspill_cxt_inner(sp));
@@ -486,7 +478,7 @@ pub unsafe extern "C" fn sift_gspill_put_bucket_ht(
         });
     }
 }
-pub unsafe extern "C" fn sift_gspill_flush(sp: *mut c_void) {
+pub unsafe fn sift_gspill_flush(sp: *mut c_void) {
     unsafe {
         rs_void(|| {
             let old = sift_r3_mcxt_switch(gspill_cxt_inner(sp));

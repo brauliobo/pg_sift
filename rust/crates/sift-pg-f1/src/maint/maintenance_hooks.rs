@@ -485,7 +485,7 @@ pub(crate) unsafe fn col_net_write_rs(
         cpg_out(call, out_blocks, |_| blocks + 1)
     }
 }
-pub(crate) unsafe extern "C" fn sift_cpg_mnt_seg_bound_cb(
+pub(crate) unsafe fn sift_cpg_mnt_seg_bound_cb(
     seg: *mut SiftColSegmentC,
     hi: bool,
     b: *mut sift_col_am::range::SiftBound,
@@ -498,14 +498,14 @@ pub(crate) unsafe extern "C" fn sift_cpg_mnt_seg_bound_cb(
     }
 }
 #[inline]
-pub(crate) unsafe extern "C" fn sift_cpg_mnt_dv_or_bits_cb(rec: *const c_void, mask: *mut u64) {
+pub(crate) unsafe fn sift_cpg_mnt_dv_or_bits_cb(rec: *const c_void, mask: *mut u64) {
     unsafe { sift_dv_or_bits(rec.cast(), mask) };
 }
 #[inline]
-pub(crate) unsafe extern "C" fn sift_cpg_mnt_dv_rows_cb(rec: *const c_void, rows: *mut u32) {
+pub(crate) unsafe fn sift_cpg_mnt_dv_rows_cb(rec: *const c_void, rows: *mut u32) {
     unsafe { sift_dv_rows(rec.cast(), rows) };
 }
-pub(crate) unsafe extern "C" fn sift_cpg_mnt_net_write_cb(
+pub(crate) unsafe fn sift_cpg_mnt_net_write_cb(
     idx: *mut HostRel,
     e: *const SiftSegEntry,
     net: *mut StringInfoDataC,
@@ -546,11 +546,11 @@ pub(crate) unsafe fn sift_cpg_mnt_pagg_rewrite_cb(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(eb, || sift_rs_col_pagg_rewrite(idx, in_segs, nin, rw)) }
 }
-pub(crate) unsafe extern "C" fn sift_cpg_mnt_repair_gate_cb(g: c_int) {
+pub(crate) unsafe fn sift_cpg_mnt_repair_gate_cb(g: c_int) {
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { pg::raw::repair_gate(i64::from(g), &mut eb).0 };
 }
-pub(crate) unsafe extern "C" fn sift_cpg_mnt_leaves_unit_cb(
+pub(crate) unsafe fn sift_cpg_mnt_leaves_unit_cb(
     rec: *const u8,
     len: u32,
     sc: *const SiftColSchema,

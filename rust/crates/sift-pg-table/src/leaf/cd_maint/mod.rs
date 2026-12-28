@@ -175,9 +175,7 @@ pub unsafe fn mc_map_ref_checked(pm: *mut c_void, ng: u32, o: &mut *mut c_void) 
     unsafe { *o = crate::leaf::col_delta_part_map_ref(pm) };
     true
 }
-pub unsafe fn mc_map_ref(pm: *mut c_void) -> *mut c_void {
-    unsafe { crate::leaf::col_delta_part_map_ref(pm) }
-}
+pub use crate::leaf::col_delta_part_map_ref as mc_map_ref;
 pub unsafe fn mc_req_info_try(
     rel: *mut HostRel,
     e_p: *const c_void,
@@ -272,9 +270,6 @@ pub fn cd_is_serializable() -> bool {
 }
 pub fn cd_mem_trim(b: usize) {
     sift_mem_trim_if_free(b);
-}
-pub fn cd_mem_release_os(b: usize) {
-    sift_mem_release_os(b);
 }
 pub fn cd_collector_new() -> *mut c_void {
     sift_col_delta_collector_new().cast()

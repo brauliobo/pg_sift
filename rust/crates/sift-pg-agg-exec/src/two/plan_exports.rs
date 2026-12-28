@@ -1,18 +1,15 @@
 use core::ffi::{CStr, c_char};
 use core::slice;
 use sift_agg_two::exec_plan::{
-    DisjointCell, arms_scan_meta_compat, build_preagg_arm_order, compute_dim_offsets,
-    find_per_gran_pair, key_in_all_sets, need_combined_dim_slot, pair_rollup_agg_ok,
-    pair_rollup_meta_ok, preagg_arm_state_ok, preagg_dims_supported, select_preagg_arm_mode,
-    solve_disjoint_arms, stream_fallback_eligible, two_arm_stored_cells,
+    DisjointCell, build_preagg_arm_order, compute_dim_offsets, find_per_gran_pair, key_in_all_sets,
+    pair_rollup_agg_ok, pair_rollup_meta_ok, select_preagg_arm_mode, solve_disjoint_arms,
+    two_arm_stored_cells,
 };
 use sift_agg_two::plan_cost::{
     TwoArmCostEntry, TwoArmCostSummary, TwoDimCostEntry, TwoFoldCostInput,
-    accumulate_two_arm_costs, build_grouping_set_mask, check_arm_query_shape,
-    classify_join_dim_kind, classify_two_agg_arg, combine_arm_and_dim_costs, compute_fold_cost,
-    dist_fuse_class_ok, finalize_two_path_cost, format_agg_label, is_numeric_gen_agg,
-    join_dims_within_budget, plan_sort_decision, reduce_cell_read, resolve_vars_side,
-    two_agg_kind_shape_ok, vars_in_step_rels,
+    accumulate_two_arm_costs, build_grouping_set_mask, combine_arm_and_dim_costs,
+    compute_fold_cost, finalize_two_path_cost, format_agg_label, is_numeric_gen_agg,
+    join_dims_within_budget, reduce_cell_read, resolve_vars_side, vars_in_step_rels,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -49,32 +46,6 @@ pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: i32) -> &'a mut [T] {
         unsafe { slice::from_raw_parts_mut(ptr, len as usize) }
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub fn sift_rs_two_check_arm_shape(
-    has_group_clause: bool,
-    has_aggs: bool,
-    has_grouping_sets: bool,
-    has_distinct: bool,
-    has_window_funcs: bool,
-    has_target_srfs: bool,
-    has_set_ops: bool,
-    has_limit_count: bool,
-    has_offset_zero_fence: bool,
-    has_sort_clause: bool,
-) -> u8 {
-    check_arm_query_shape(
-        has_group_clause,
-        has_aggs,
-        has_grouping_sets,
-        has_distinct,
-        has_window_funcs,
-        has_target_srfs,
-        has_set_ops,
-        has_limit_count,
-        has_offset_zero_fence,
-        has_sort_clause,
-    )
-}
 pub fn sift_rs_two_build_set_mask(key_indices: &[i32], mask_out: &mut u32) -> bool {
     let Some(mask) = build_grouping_set_mask(key_indices) else {
         return false;
@@ -107,19 +78,6 @@ pub unsafe fn sift_rs_two_is_numeric_gen_agg(
         arg_is_row,
         has_distinct,
     )
-}
-pub fn sift_rs_two_agg_kind_shape_ok(kind: u32, nargs: i32, arg_is_row: bool) -> bool {
-    two_agg_kind_shape_ok(kind, nargs, arg_is_row)
-}
-pub fn sift_rs_two_classify_agg_arg(
-    is_gen: bool,
-    kind: u32,
-    arg_typid: u32,
-    kind_takes: bool,
-    order_ok: bool,
-    type_native: bool,
-) -> u8 {
-    classify_two_agg_arg(is_gen, kind, arg_typid, kind_takes, order_ok, type_native)
 }
 pub fn sift_rs_two_accum_arm_costs(arms: &[TwoArmCostEntry], out: &mut TwoArmCostSummary) {
     let s = accumulate_two_arm_costs(arms);
@@ -249,35 +207,6 @@ pub unsafe fn sift_rs_two_format_agg_label(
         dst[n] = 0;
     }
 }
-pub fn sift_rs_two_plan_sort_decision(
-    has_grouping_sets: bool,
-    has_sort_clause: bool,
-    all_matched: bool,
-    nkeys: i32,
-    has_distinct: bool,
-    has_window: bool,
-) -> u8 {
-    plan_sort_decision(
-        has_grouping_sets,
-        has_sort_clause,
-        all_matched,
-        nkeys,
-        has_distinct,
-        has_window,
-    )
-}
-pub fn sift_rs_two_dist_fuse_class_ok(cls: u32) -> bool {
-    dist_fuse_class_ok(cls)
-}
-pub fn sift_rs_two_classify_join_dim(
-    join_tag: u8,
-    in_outer: bool,
-    in_inner: bool,
-    is_unique_dim: bool,
-    is_direct_arms: bool,
-) -> i32 {
-    classify_join_dim_kind(join_tag, in_outer, in_inner, is_unique_dim, is_direct_arms)
-}
 pub fn sift_rs_two_resolve_vars_side(var_sides: &[i32]) -> i32 {
     resolve_vars_side(var_sides)
 }
@@ -385,56 +314,12 @@ pub unsafe fn sift_rs_two_arm_stored_cells(
     *stored_cells_out = sc;
     unsafe { sift_pg_base::guard::write_opt(fold_cells_out, fc) };
 }
-pub fn sift_rs_two_need_dim_slot(ndims: i32, dim0_kind: i32) -> bool {
-    need_combined_dim_slot(ndims, dim0_kind)
-}
 pub unsafe fn sift_rs_two_compute_dim_offsets(
     ncols: *const i32,
     ndims: i32,
     offs_out: *mut i32,
 ) -> i32 {
     unsafe { compute_dim_offsets(opt_slice(ncols, ndims), opt_slice_mut(offs_out, ndims)) }
-}
-pub fn sift_rs_two_preagg_dims_ok(
-    ndims: i32,
-    dim0_kind: i32,
-    has_post: bool,
-    has_match_quals: bool,
-) -> bool {
-    preagg_dims_supported(ndims, dim0_kind, has_post, has_match_quals)
-}
-pub fn sift_rs_two_stream_fallback_ok(ndims: i32, dim0_kind: i32, has_post: bool) -> bool {
-    stream_fallback_eligible(ndims, dim0_kind, has_post)
-}
-#[allow(clippy::too_many_arguments)]
-pub fn sift_rs_two_preagg_arm_state_ok(
-    id_attno: i32,
-    ran: bool,
-    arm_started: bool,
-    has_fallback: bool,
-    has_spec: bool,
-    has_ext: bool,
-    ext_unnest: bool,
-    par_strategy: i32,
-    has_text_index: bool,
-    spec_rows: bool,
-    spec_topk: i64,
-    nsources: i32,
-) -> bool {
-    preagg_arm_state_ok(
-        id_attno,
-        ran,
-        arm_started,
-        has_fallback,
-        has_spec,
-        has_ext,
-        ext_unnest,
-        par_strategy,
-        has_text_index,
-        spec_rows,
-        spec_topk,
-        nsources,
-    )
 }
 pub unsafe fn sift_rs_two_build_arm_order(
     narms: i32,
@@ -546,75 +431,5 @@ pub fn sift_rs_two_pair_rollup_agg_ok(
 ) -> bool {
     pair_rollup_agg_ok(
         a0_src, a1_src, a0_has_bin, a1_has_bin, a0_ecol, a1_ecol, bin_eq, elem_map,
-    )
-}
-#[allow(clippy::too_many_arguments)]
-pub fn sift_rs_two_arms_scan_meta_compat(
-    a_nsources: i32,
-    b_nsources: i32,
-    a_has_star: bool,
-    b_has_star: bool,
-    a_has_marker: bool,
-    b_has_marker: bool,
-    a_has_route: bool,
-    b_has_route: bool,
-    a_route_keys_null: bool,
-    b_route_keys_null: bool,
-    routes_same: bool,
-    a_route_has_next: bool,
-    b_route_has_next: bool,
-    a_route_summary_oid: u32,
-    b_route_summary_oid: u32,
-    a_route_ord: u32,
-    b_route_ord: u32,
-    a_route_once: bool,
-    b_route_once: bool,
-    has_multi_fn: bool,
-    a_has_router: bool,
-    b_has_router: bool,
-    a_has_ext: bool,
-    b_has_ext: bool,
-    a_index_oid: u32,
-    b_index_oid: u32,
-    a_heap_oid: u32,
-    b_heap_oid: u32,
-    a_group_leaf: i32,
-    b_group_leaf: i32,
-    a_elem_fn: u32,
-    b_elem_fn: u32,
-) -> bool {
-    arms_scan_meta_compat(
-        a_nsources,
-        b_nsources,
-        a_has_star,
-        b_has_star,
-        a_has_marker,
-        b_has_marker,
-        a_has_route,
-        b_has_route,
-        a_route_keys_null,
-        b_route_keys_null,
-        routes_same,
-        a_route_has_next,
-        b_route_has_next,
-        a_route_summary_oid,
-        b_route_summary_oid,
-        a_route_ord,
-        b_route_ord,
-        a_route_once,
-        b_route_once,
-        has_multi_fn,
-        a_has_router,
-        b_has_router,
-        a_has_ext,
-        b_has_ext,
-        a_index_oid,
-        b_index_oid,
-        a_heap_oid,
-        b_heap_oid,
-        a_group_leaf,
-        b_group_leaf,
-        a_elem_fn,
-        b_elem_fn,
     )
 }

@@ -600,7 +600,7 @@ pub unsafe extern "C" fn sift_promo_zone(
             | (u32::from(pmr.flags) << 16);
     }
 }
-pub unsafe extern "C" fn sift_rs_promo_literal(
+pub unsafe fn sift_rs_promo_literal(
     zone_flags: u32,
     s: *const c_char,
     len: u32,

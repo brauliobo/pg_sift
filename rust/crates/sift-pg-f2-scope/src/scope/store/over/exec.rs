@@ -6,9 +6,9 @@ use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::over_exec::{
     collect_added_months, compute_live_dv_sig, count_cached_slab_matches,
-    filter_added_granule_members, find_member_run, live_granule_rows, overlay_row_cap,
-    select_key_runs, slab_bounds_meets_span, slab_meas_null_code, slab_path_tags_exact,
-    slab_row_in_span, span_meets_scaled,
+    filter_added_granule_members, find_member_run, live_granule_rows, select_key_runs,
+    slab_bounds_meets_span, slab_meas_null_code, slab_path_tags_exact, slab_row_in_span,
+    span_meets_scaled,
 };
 pub(crate) unsafe fn sift_rs_f2b_rowset_run_of(
     members: *const i64,
@@ -37,7 +37,7 @@ pub(crate) unsafe fn sift_rs_f2b_key_runs(
     pair_changed: &[i64],
 
     key: i64,
-    owns_cb: unsafe extern "C" fn(*mut c_void, i64, i64, *mut bool, *mut SiftErrBuf) -> SiftStatus,
+    owns_cb: unsafe fn(*mut c_void, i64, i64, *mut bool, *mut SiftErrBuf) -> SiftStatus,
     owns_arg: *mut c_void,
     runs_out: &mut *mut u32,
     n_out: *mut u32,
@@ -98,9 +98,6 @@ pub(crate) unsafe fn sift_rs_f2b_added_months(
     *months_out = buf;
     *n_out = months.len() as u32;
     Ok(())
-}
-pub(crate) fn sift_rs_f2b_overlay_rows(object_rows: u64) -> u64 {
-    overlay_row_cap(object_rows)
 }
 pub(crate) unsafe fn sift_rs_f2b_live_granule_rows(
     nrows: u32,
@@ -239,9 +236,7 @@ pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
     live: *const u16,
     nrows: u32,
     filter_keys: bool,
-    owns_cb: Option<
-        unsafe extern "C" fn(*mut c_void, i64, *mut bool, *mut SiftErrBuf) -> SiftStatus,
-    >,
+    owns_cb: Option<unsafe fn(*mut c_void, i64, *mut bool, *mut SiftErrBuf) -> SiftStatus>,
     owns_arg: *mut c_void,
     members_out: *mut i64,
     rows_out: *mut u16,

@@ -11,7 +11,7 @@ use crate::manifest::pg_io::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::owners_ops::OwnerEditSet;
 use sift_f2_manifest::tree_tail::PartDirTreeState;
@@ -462,4 +462,3 @@ pub unsafe fn owner_root_mut<'a>(page: *mut u8) -> &'a mut SiftOwnerRoot {
             .cast::<SiftOwnerRoot>()
     }
 }
-pub const INVALID_BUF: i32 = INVALID_BUFFER;

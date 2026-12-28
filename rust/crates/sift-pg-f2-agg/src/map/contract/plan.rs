@@ -54,14 +54,8 @@ use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 const SIFT_DATEBIN_HOUR: i64 = 3_600_000_000;
 const SIFT_DATEBIN_MINUTE: i64 = 60_000_000;
-#[inline]
-unsafe fn sift_agg_elem_filter_only(spec: *const CSiftAggSpec, eev: *const c_void) -> u64 {
-    unsafe { sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_filter_only(spec, eev) }
-}
-#[inline]
-unsafe fn sift_agg_dist_notnull_elem(spec: *const CSiftAggSpec, fclause: c_int) -> c_int {
-    unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_dist_notnull_elem(spec, fclause) }
-}
+use sift_pg_agg_plan::plan::unnest::cells::sift_agg_dist_notnull_elem;
+use sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_filter_only;
 #[inline]
 pub(crate) unsafe fn sift_pg_map_elem_filter_only(spec: &CSiftAggSpec, eev: *const c_void) -> u64 {
     unsafe { sift_agg_elem_filter_only(spec, eev) }

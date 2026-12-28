@@ -883,7 +883,7 @@ pub(crate) unsafe fn pg_two_par_emit_result(
         *const usize,
         u32,
     ),
-    emit_words_cb: unsafe extern "C" fn(*mut c_void, i32, *const i64, u32, *const usize, u32),
+    emit_words_cb: unsafe fn(*mut c_void, i32, *const i64, u32, *const usize, u32),
     arg: *mut c_void,
     naggs: i32,
     averages: u32,
@@ -914,14 +914,14 @@ pub(crate) unsafe fn pg_two_par_emit_result(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_two_par_call_serial(
-    serial_cb: unsafe extern "C" fn(
+    serial_cb: unsafe fn(
         *mut c_void,
         *const c_void,
         *const *mut CSiftVec,
         *const *mut CSiftVec,
         *const [u64; VEC_WORDS],
     ),
-    finish_fact_cb: unsafe extern "C" fn(*mut c_void),
+    finish_fact_cb: unsafe fn(*mut c_void),
     arg: *mut c_void,
     nraw: u16,
     rows: *const u16,

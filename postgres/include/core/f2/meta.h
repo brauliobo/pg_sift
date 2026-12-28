@@ -153,7 +153,7 @@ extern void sift_blk_extend_logged(Relation rel, BlockNumber nblocks);
 extern bool sift_blk_covered(Relation rel, const BlockNumber *blks, int n);
 #define sift_store_open_meta ((const SiftMetaCommon *(*)(Relation rel, Page page, SiftAmKind am, Size min_size, bool for_write)) sift_vtbl_f2_storage_host_pg[373])
 extern void sift_xlog_done(SiftXlog *x);
-#define sift_xlog_catch_release ((void (*)(SiftXlog *x, uint32 holdoff, Buffer extra)) sift_vtbl_f2_storage_host_pg[435])
+#define sift_xlog_catch_release ((void (*)(SiftXlog *x, uint32 holdoff, Buffer extra)) sift_vtbl_f2_storage_host_pg[105])
 typedef struct SiftNewPageLog SiftNewPageLog;
 extern void sift_newlog_end(SiftNewPageLog *l);
 #define sift_meta_seal ((void (*)(Page page, Size struct_size)) sift_vtbl_f2_storage_host_pg[253])

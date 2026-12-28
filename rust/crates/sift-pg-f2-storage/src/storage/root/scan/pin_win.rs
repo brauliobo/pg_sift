@@ -3,7 +3,7 @@ use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::compact::hybrid::ops::CSiftZone;
-use crate::f2::storage::source_root::{sift_f2rs_pin_win_note_zone, sift_f2rs_pin_win_slab_cap};
+use crate::f2::storage::source_root::sift_f2rs_pin_win_note_zone;
 use crate::guard::{opt_slice, run_ffi};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -173,29 +173,29 @@ pub unsafe extern "C" fn sift_pin_win_items(w: *const c_void) -> u32 {
 pub unsafe extern "C" fn sift_pin_win_refused(w: *const c_void) -> u32 {
     unsafe { (*w.cast::<PinWin>()).refused }
 }
-pub unsafe extern "C" fn sift_pin_win_rows(w: *const c_void) -> u64 {
+pub unsafe fn sift_pin_win_rows(w: *const c_void) -> u64 {
     unsafe { (*w.cast::<PinWin>()).rows }
 }
 pub unsafe extern "C" fn sift_pin_win_slot(w: *const c_void, item: u32) -> *const c_void {
     let wr = unsafe { &*w.cast::<PinWin>() };
     (&raw const wr.slots[(item % wr.nslots) as usize]).cast()
 }
-pub unsafe extern "C" fn sift_pin_slot_nrows(sl: *const c_void) -> u32 {
+pub unsafe fn sift_pin_slot_nrows(sl: *const c_void) -> u32 {
     unsafe { u32::from((*sl.cast::<CPinSlot>()).nrows) }
 }
-pub unsafe extern "C" fn sift_pin_slot_job(sl: *const c_void) -> u32 {
+pub unsafe fn sift_pin_slot_job(sl: *const c_void) -> u32 {
     unsafe { (*sl.cast::<CPinSlot>()).job }
 }
 pub unsafe extern "C" fn sift_pin_memo_new(a: *mut c_void) -> *mut c_void {
     unsafe { sift_f2s3_pin_win_memo_new(a) }
 }
-pub unsafe extern "C" fn sift_pin_win_serial_head(w: *mut c_void, n: u32) {
+pub unsafe fn sift_pin_win_serial_head(w: *mut c_void, n: u32) {
     unsafe { (*w.cast::<PinWin>()).head = n };
 }
-pub unsafe extern "C" fn sift_pin_win_track_zone(w: *mut c_void, leaf: c_int) {
+pub unsafe fn sift_pin_win_track_zone(w: *mut c_void, leaf: c_int) {
     unsafe { (*w.cast::<PinWin>()).zone_leaf = leaf };
 }
-pub unsafe extern "C" fn sift_pin_win_job_zone(
+pub unsafe fn sift_pin_win_job_zone(
     w: *const c_void,
     job: u32,
     min: *mut i64,
@@ -211,11 +211,7 @@ pub unsafe extern "C" fn sift_pin_win_job_zone(
         j.zone_ok
     }
 }
-pub unsafe extern "C" fn sift_pin_win_zone_range(
-    w: *const c_void,
-    min: *mut i64,
-    max: *mut i64,
-) -> bool {
+pub unsafe fn sift_pin_win_zone_range(w: *const c_void, min: *mut i64, max: *mut i64) -> bool {
     unsafe {
         let wr = &*w.cast::<PinWin>();
         *min = wr.zmin;
@@ -511,7 +507,10 @@ pub unsafe extern "C" fn sift_pin_win_feed(w: *mut PinWin, item: u32, jobno: u32
                 let sl_idx = (item % wr.nslots) as usize;
                 let need = sift_f2s3_pin_win_gran_len(pt.pin, job.granule);
                 let new_cap = if wr.slots[sl_idx].slab_cap < need {
-                    sift_f2rs_pin_win_slab_cap(wr.slots[sl_idx].slab_cap, need)
+                    sift_f2_agg::f2_root::par_pin_state::pin_win_next_slab_cap(
+                        wr.slots[sl_idx].slab_cap,
+                        need,
+                    )
                 } else {
                     0
                 };

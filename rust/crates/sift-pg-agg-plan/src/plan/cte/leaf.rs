@@ -108,7 +108,7 @@ pub fn with_cstr<T>(s: &str, f: impl FnOnce(u64) -> Result<T, SiftError>) -> Res
 
 /// Registers a boxed Rust object with PG `CurrentMemoryContext` via `sift_rs_own`.
 fn own_in_pg_mcxt<T>(val: T) -> Result<PgPtr, SiftError> {
-    unsafe extern "C" fn drop_box<T>(ptr: *mut c_void) {
+    unsafe fn drop_box<T>(ptr: *mut c_void) {
         if !ptr.is_null() {
             // SAFETY: `ptr` came from `Box::into_raw` in `own_in_pg_mcxt`.
             let _ = unsafe { Box::from_raw(ptr.cast::<T>()) };
@@ -266,13 +266,10 @@ pub const FD_Q_HAS_REC: u16 = 20;
 pub const FD_Q_HAS_WIN: u16 = 21;
 pub const FD_Q_HAS_SRFS: u16 = 22;
 pub const FD_Q_HAS_MOD_CTE: u16 = 23;
-pub const FD_Q_HAS_RLS: u16 = 24;
 pub const FD_Q_ROWMARKS: u16 = 25;
-pub const FD_Q_PERMINFOS: u16 = 26;
 pub const FD_Q_HAS_GROUP_RTE: u16 = 27;
 
 pub const FD_RTE_KIND: u16 = 28;
-pub const FD_RTE_RELID: u16 = 29;
 pub const FD_RTE_RELKIND: u16 = 30;
 pub const FD_RTE_INH: u16 = 31;
 pub const FD_RTE_LATERAL: u16 = 32;
@@ -323,24 +320,14 @@ pub const FD_SET_COMBINE_COLTYPMODS: u16 = 75;
 pub const FD_SET_COMBINE_COLCOLLS: u16 = 76;
 pub const FD_TE_EXPR: u16 = 77;
 pub const FD_TE_RESNO: u16 = 78;
-pub const FD_TE_RESJUNK: u16 = 79;
 pub const FD_TE_SGREF: u16 = 80;
 pub const FD_TE_RESNAME: u16 = 81;
-pub const FD_VAR_NO: u16 = 82;
-pub const FD_VAR_ATTNO: u16 = 83;
 pub const FD_VAR_LVLSUP: u16 = 84;
-pub const FD_VAR_TYPE: u16 = 85;
-pub const FD_VAR_COLLID: u16 = 86;
 pub const FD_VAR_NULLING: u16 = 87;
-pub const FD_CONST_ISNULL: u16 = 88;
-pub const FD_CONST_TYPE: u16 = 89;
-pub const FD_CONST_VAL: u16 = 90;
-pub const FD_AGG_FNOID: u16 = 91;
 pub const FD_AGG_LVLSUP: u16 = 92;
 pub const FD_AGG_KIND: u16 = 93;
 pub const FD_AGG_TYPE: u16 = 94;
 pub const FD_AGG_COLLID: u16 = 95;
-pub const FD_AGG_ARGS: u16 = 96;
 pub const FD_AGG_DIRECTARGS: u16 = 97;
 pub const FD_AGG_FILTER: u16 = 98;
 pub const FD_AGG_ORDER: u16 = 99;
@@ -348,7 +335,6 @@ pub const FD_AGG_DISTINCT: u16 = 100;
 pub const FD_SL_TYPE: u16 = 101;
 pub const FD_SL_SUBSELECT: u16 = 102;
 pub const FD_SL_TESTEXPR: u16 = 103;
-pub const FD_FE_FUNCID: u16 = 104;
 pub const FD_FE_LOC: u16 = 105;
 pub const FD_FE_RETTYPE: u16 = 106;
 pub const FD_FE_COLLID: u16 = 107;
@@ -459,7 +445,6 @@ pub const FD_PINFO_NRELS: u16 = 211;
 pub const FD_REL_RELID: u16 = 212;
 pub const FD_REL_RELIDS: u16 = 213;
 pub const FD_REL_NOTNULL: u16 = 214;
-pub const FD_REL_TUPLES: u16 = 215;
 pub const FD_REL_MAXATT: u16 = 216;
 pub const FD_REL_IDXLIST: u16 = 217;
 pub const FD_IDXOPT_PRS: u16 = 218;
@@ -494,7 +479,6 @@ pub const FD_AP_INDEX: u16 = 246;
 pub const FD_AP_COLREL: u16 = 247;
 pub const FD_AP_OPS: u16 = 248;
 pub const FD_AP_SCH: u16 = 249;
-pub const FD_AP_LEAVES: u16 = 250;
 pub const FD_AP_TAB_ATT: u16 = 251;
 pub const FD_AP_XSEED: u16 = 252;
 pub const FD_AP_ELEM_REL: u16 = 253;
@@ -511,7 +495,6 @@ pub const FD_AP_GEN: u16 = 263;
 pub const FD_AP_GEN_LOADED: u16 = 264;
 pub const FD_COL_ATTNO: u16 = 265;
 pub const FD_COL_TYPID: u16 = 266;
-pub const FD_COL_SCALE: u16 = 267;
 pub const FD_COL_JLEAF: u16 = 268;
 pub const FD_COL_JMEMBER: u16 = 269;
 pub const FD_COL_JSONB_CAST: u16 = 270;
@@ -546,11 +529,6 @@ pub const FD_CTE_COLCOLLS: u16 = 298;
 pub const FD_CTE_LOC: u16 = 299;
 pub const FD_EXT_DIM: u16 = 300;
 pub const FD_EXT_ON: u16 = 301;
-pub const FD_COL_DERIVE: u16 = 302;
-pub const FD_COL_COLLID: u16 = 303;
-pub const FD_DER_KIND: u16 = 304;
-pub const FD_DER_AUX: u16 = 305;
-pub const FD_DER_SRC_ATTNO: u16 = 306;
 pub const FD_SL_LOC: u16 = 307;
 pub const FD_NTEST_LOC: u16 = 308;
 pub const FD_CTEST_TYPID: u16 = 309;
@@ -586,14 +564,12 @@ pub const NK_LIST: u8 = 20;
 pub const NK_PHV: u8 = 21;
 pub const NK_GF: u8 = 22;
 pub const NK_RTE: u8 = 23;
-pub const NK_OTHER: u8 = 24;
 pub const NK_CTE: u8 = 25;
 pub const NK_RTF: u8 = 26;
 pub const NK_SUBPLAN: u8 = 27;
 pub const NK_ALTSUBPLAN: u8 = 28;
 pub const NK_WINFUNC: u8 = 29;
 pub const NK_CASE: u8 = 30;
-pub const NK_CASEWHEN: u8 = 31;
 pub const NK_CASETEST: u8 = 32;
 pub const NK_CVIO: u8 = 33;
 pub const NK_CDOMAIN: u8 = 34;
@@ -698,7 +674,6 @@ pub use crate::plan::consts::F_UNNEST_ANYARRAY;
 
 // Sift agg virtual attribute / derive constants
 pub const PL_IXPR_VATT: i32 = 1 << 13;
-pub const PL_ELEM_VATT: i32 = 1 << 13;
 pub const PL_JVIRT_VATT: i32 = 3 << 13;
 pub const PL_JMEMBER_VATT: i32 = PL_JVIRT_VATT + 7 * 1024;
 pub const PL_MAX_JMEMBERS: usize = ((i16::MAX as i32 - PL_JMEMBER_VATT) / 2) as usize;

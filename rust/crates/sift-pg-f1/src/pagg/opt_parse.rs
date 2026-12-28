@@ -826,7 +826,7 @@ pub unsafe fn sift_cpagg_rows_apply(
     }
     apply_spec_opt(raw, s, names, spec, parse_rows)
 }
-pub unsafe extern "C" fn sift_cpagg_rows_syntax(opt: *const c_char) -> *const c_char {
+pub unsafe fn sift_cpagg_rows_syntax(opt: *const c_char) -> *const c_char {
     let Some(raw) = (unsafe { opt_str(opt) }) else {
         return ptr::null();
     };

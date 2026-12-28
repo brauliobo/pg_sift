@@ -7,6 +7,10 @@ use crate::bitmap::{
     BlobKind, ContainerType, EncodeOpts, ListEncoder, SIFT_GROUP_PAGES, SIFT_LIST_BLOCK,
     encode_blob, encode_blob_size, tid_blk, tid_gid, tid_off,
 };
+use crate::dict::{
+    SIFT_TERM_ALL_TF1, SIFT_TERM_BMW128, SIFT_TERM_FMT11, SIFT_TERM_POS, SIFT_TERM_POS2,
+    SIFT_TERM_POS64, SIFT_TERM_SPARSE,
+};
 use crate::posting::{
     SIFT_BLKBOUND_MIN, SIFT_BMW128_SIZE, SIFT_GROUPED_MIN_DF, SIFT_GS_ALL_TF1, SIFT_GS_BLKBOUND,
     SIFT_GS_TF_CKPT, SIFT_LIST_RESTART_BLOCKS, SIFT_LIST_RESTART_STEP, SIFT_POST_WINDOW,
@@ -14,16 +18,8 @@ use crate::posting::{
 };
 use crate::rank::tf_encode_slice;
 use crate::varint::align4;
+use crate::walk_verify::SIFT_POS_EVERY;
 use crate::{SIFT_BLK_SHIFT, SIFT_BLKS_PER_SB};
-
-const SIFT_POS_EVERY: u64 = 32;
-const SIFT_TERM_SPARSE: u8 = 0x01;
-const SIFT_TERM_ALL_TF1: u8 = 0x04;
-const SIFT_TERM_POS: u8 = 0x08;
-const SIFT_TERM_POS2: u8 = 0x10;
-const SIFT_TERM_BMW128: u8 = 0x20;
-const SIFT_TERM_POS64: u8 = 0x40;
-const SIFT_TERM_FMT11: u8 = 0x80;
 
 /// C-ABI mirror of `SiftGroupScore` (12 bytes).
 #[repr(C)]

@@ -99,8 +99,6 @@ pub struct CdRemapEntry {
     pub tick: u64,
 }
 
-impl CdRemapEntry {}
-
 /// Bounded 64-slot LRU cache of per-partition TID remap maps.
 #[derive(Debug, Default)]
 pub struct CdRemapCache {

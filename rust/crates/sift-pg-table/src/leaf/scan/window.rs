@@ -478,7 +478,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         )?;
         let nrows = (*s.gb).nrows;
         s.deleted = if (s.flags & SO_TYPE_ANALYZE) != 0 && ins < nrows {
-            sift_rs_tbl_f2_vis_failed_inserts(s.gb.cast(), s.sel.as_ptr())
+            crate::leaf::mvcc::vis_failed_inserts(s.gb.cast(), s.sel.as_ptr())
         } else {
             0
         };

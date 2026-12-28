@@ -41,36 +41,32 @@ use crate::abi::consts::{SHARE_LOCK, SIFT_MAINT_LOCK_BLKNO};
 pub use sift_pg_col::host::types::SiftDirPartC;
 #[derive(Copy, Clone, Debug)]
 pub struct VfyHostCbs {
-    pub put_key:
-        unsafe extern "C" fn(cv: *mut c_void, key: u64, err: *mut SiftErrBuf) -> SiftStatus,
-    pub put_row: unsafe extern "C" fn(
-        cv: *mut c_void,
-        rh: *const RowHashC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus,
-    pub next_row: unsafe extern "C" fn(
+    pub put_key: unsafe fn(cv: *mut c_void, key: u64, err: *mut SiftErrBuf) -> SiftStatus,
+    pub put_row:
+        unsafe fn(cv: *mut c_void, rh: *const RowHashC, err: *mut SiftErrBuf) -> SiftStatus,
+    pub next_row: unsafe fn(
         cv: *mut c_void,
         rh: *mut RowHashC,
         more: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub check_shape_wide: unsafe extern "C" fn(
+    pub check_shape_wide: unsafe fn(
         index: *mut HostRel,
         def: *const SiftColDef,
         row: *const SiftColRowC,
         col: c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub check_interval_wide: unsafe extern "C" fn(hi: i64, lo: i64, months: i64, ok_out: *mut bool),
-    pub rows_within: unsafe extern "C" fn(
+    pub check_interval_wide: unsafe fn(hi: i64, lo: i64, months: i64, ok_out: *mut bool),
+    pub rows_within: unsafe fn(
         seg: *mut SiftColSegmentC,
         lo: *const SiftBound,
         hi: *const SiftBound,
         ok_out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub def_arrlen_head: unsafe extern "C" fn(def: *const SiftColDef) -> bool,
-    pub def_is_shape: unsafe extern "C" fn(def: *const SiftColDef) -> bool,
+    pub def_arrlen_head: unsafe fn(def: *const SiftColDef) -> bool,
+    pub def_is_shape: unsafe fn(def: *const SiftColDef) -> bool,
 }
 fn corrupt(msg: String) -> SiftError {
     SiftError::corrupt_index(msg)

@@ -302,7 +302,7 @@ pub unsafe fn sift_rs_col_filter(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_col_filter_points(
+pub unsafe fn sift_rs_col_filter_points(
     unit: *const SiftColUnitC,
     preds: *const SiftColPredC,
     npreds: c_int,

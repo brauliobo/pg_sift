@@ -73,7 +73,7 @@ pub struct CLineageHandoffOut {
     pub remap: *mut u32,
     pub v3_part_dir_data: *mut u8,
 }
-pub type LhMapHoldsFn = unsafe extern "C" fn(
+pub type LhMapHoldsFn = unsafe fn(
     ev: *const CSiftLineageEvent,
     gm: *const CSiftLineageGranMap,
     absorbed: *const c_void,
@@ -81,7 +81,7 @@ pub type LhMapHoldsFn = unsafe extern "C" fn(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-pub type LhV3FindPartFn = unsafe extern "C" fn(
+pub type LhV3FindPartFn = unsafe fn(
     old: *const crate::cube::abi::SiftScopeMetaC,
     part_id: u64,
     found_out: *mut bool,
@@ -89,7 +89,7 @@ pub type LhV3FindPartFn = unsafe extern "C" fn(
     pdir_out: *mut CScopePartitionV3,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-pub type LhV3RemapFn = unsafe extern "C" fn(
+pub type LhV3RemapFn = unsafe fn(
     old: *const crate::cube::abi::SiftScopeMetaC,
     diff: *const CSiftF2PartDiff,
     log: *const CSiftLineageLog,
@@ -102,7 +102,7 @@ pub type LhV3RemapFn = unsafe extern "C" fn(
     out: *mut CSiftHandoffRemap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-pub type LhV3CrcFn = unsafe extern "C" fn(buf: *const u8, len: u64) -> u32;
+pub type LhV3CrcFn = unsafe fn(buf: *const u8, len: u64) -> u32;
 unsafe fn build_event_inputs(
     log: &CSiftLineageLog,
     absorbed: *const c_void,

@@ -437,7 +437,7 @@ pub unsafe fn sift_rs_r3_seg_readers(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_stream(
+pub unsafe fn sift_rs_r3_seg_stream(
     seg: *mut CSiftSegment,
     budget: usize,
     sink: *const CSiftSegSink,

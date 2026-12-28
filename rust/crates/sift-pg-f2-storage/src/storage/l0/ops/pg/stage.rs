@@ -13,7 +13,6 @@ use crate::f2::storage::build::bl::{
 };
 use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::common::scope_alloc;
-use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_stage_values_try;
 use crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_stage_row_source_try;
 use crate::f2::storage::l0::ops::stage_exports::{sift_stage_bulk_budget, sift_stage_set_bulk};
 use crate::f2::storage::l0::rowbuf::{CPartSpec, CRowBuf};
@@ -449,16 +448,6 @@ pub unsafe fn sift_r3_sf_manifest_commit_add_try(
         let res = manifest_commit_inner(rel, &edit).map(|_| ());
         unit_to_status(res, err)
     }
-}
-pub unsafe fn sift_r3_sf_href_stage_values_try(
-    rel: *mut HostRel,
-    dst_rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    src_rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    next_inout: &mut c_int,
-    budget: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_l0h_href_stage_values_try(rel, dst_rb, src_rb, next_inout, budget, err) }
 }
 pub unsafe fn sift_r3_sf_post_part_flushed_try(
     rel: *mut HostRel,

@@ -6,10 +6,10 @@ use crate::pg_ast::{
     PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_OFFSET, PG_Q_HAS_ROWMARKS,
     PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_Q_SELECT,
 };
+pub use crate::union_collapse::OID_INT8;
 use sift_abi::pg::INT2OID;
 
 pub const OID_INT4: u32 = 23;
-pub const OID_INT8: u32 = 20;
 
 /// Empty-input behavior of a `pg_catalog` normal aggregate.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]

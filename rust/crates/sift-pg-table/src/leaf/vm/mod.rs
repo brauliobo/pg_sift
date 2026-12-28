@@ -560,7 +560,7 @@ pub unsafe fn vmc_clear_ranges_begin_try(
     *ctx_out = ctx.cast();
     Ok(())
 }
-pub unsafe extern "C" fn vmc_clear_page_cb(arg: *mut c_void, base: u64, words: *const u64) -> bool {
+pub unsafe fn vmc_clear_page_cb(arg: *mut c_void, base: u64, words: *const u64) -> bool {
     unsafe {
         let c = &mut *arg.cast::<VmClearRangesCtx>();
         let mut ok = false;

@@ -5,7 +5,7 @@ use crate::eval_abi::{
     SIFT_BIND_NO_READS, SIFT_BIND_SCORE, SIFT_PREFIX_KEY_MAX, SQ_TERM, WIDE_MAX_MAX,
     eval_dir_nsegs, eval_dir_seg, eval_limit_plan_expansions, eval_limit_query_leaves,
     eval_matcher_create, eval_max_expansions, eval_post_blob_range_uncached, eval_query_leaves_err,
-    eval_sr_prefetch_multi, eval_state_query, eval_state_query_any,
+    eval_sr_prefetch_multi, eval_state_query,
 };
 use crate::host::{check_interrupts, pg_alloc};
 use crate::liveness::seg_live_totals_rs;
@@ -328,7 +328,7 @@ pub unsafe fn sift_plan_set_attrs(plan: *mut CSiftPlan, tests: *const CSiftAttrT
     }
 }
 /* ---- Fallible C-ABI entrypoints ---- */
-pub unsafe extern "C" fn sift_rs_r3_state_open_dir(
+pub unsafe fn sift_rs_r3_state_open_dir(
     index: *mut HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
     dir: *const c_void,
@@ -337,7 +337,7 @@ pub unsafe extern "C" fn sift_rs_r3_state_open_dir(
 ) -> SiftStatus {
     unsafe { crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir, out, &mut *err) }
 }
-pub unsafe extern "C" fn sift_rs_r3_state_query(
+pub unsafe fn sift_rs_r3_state_query(
     st: *mut CSiftIndexState,
     q: *const c_char,
     len: c_int,
@@ -346,49 +346,8 @@ pub unsafe extern "C" fn sift_rs_r3_state_query(
 ) -> SiftStatus {
     unsafe { eval_state_query(st, q, len, out, &mut *err) }
 }
-pub unsafe fn sift_rs_r3_state_query_any(
-    st: *mut CSiftIndexState,
-    texts: *const *mut c_void,
-    n: c_int,
-    out: &mut *mut CSiftQuery,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { eval_state_query_any(st, texts, n, out, err) }
-}
-pub unsafe fn sift_rs_r3_expand_tail(
-    p: *mut CSiftPlan,
-    l: &mut CEvalLeaf,
-    s: c_int,
-    limit: c_int,
-    min_bound: c_int,
-    left_out: *mut u8,
-    out_over: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let dirty = ((*(*(*p).seg.add(s as usize))).entry.flags & SIFT_SEG_DIRTY) != 0;
-        let mut lo = 0u8;
-        match expand_bounded_rs(
-            &mut *p,
-            &mut *l,
-            s as usize,
-            dirty,
-            limit,
-            min_bound,
-            Some(&mut lo),
-            err,
-        ) {
-            Ok(over) => {
-                sift_pg_base::guard::write_opt(left_out, lo);
-                *out_over = over;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    }
-}
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_r3_plan_bind(
+pub unsafe fn sift_rs_r3_plan_bind(
     st: *mut CSiftIndexState,
     queries: *mut *mut CSiftQuery,
     nqueries: c_int,

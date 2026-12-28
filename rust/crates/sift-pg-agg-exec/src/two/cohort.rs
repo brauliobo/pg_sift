@@ -1,46 +1,5 @@
 use core::ffi::c_int;
-use sift_agg_two::cohort_exec::{
-    cohort_effective_dead_dim, cohort_non_stream_fold_action, cohort_plan_stream,
-    cohort_star_route_shareable,
-};
-pub fn sift_rs_two_cohort_star_route_ok(
-    lead_has_star: bool,
-    cand_has_star: bool,
-    lead_ndims: c_int,
-    cand_ndims: c_int,
-    lead_has_route: bool,
-    lead_route_has_keys: bool,
-    lead_route_dim: c_int,
-    cand_has_route: bool,
-    cand_route_has_keys: bool,
-    cand_route_dim: c_int,
-) -> bool {
-    cohort_star_route_shareable(
-        lead_has_star,
-        cand_has_star,
-        lead_ndims,
-        cand_ndims,
-        lead_has_route,
-        lead_route_has_keys,
-        lead_route_dim,
-        cand_has_route,
-        cand_route_has_keys,
-        cand_route_dim,
-    )
-}
-pub fn sift_rs_two_effective_dead_dim(
-    dead_left_dim: c_int,
-    guard_blocks: bool,
-    lookup_relid_valid: bool,
-    lookup_skip_unsafe: bool,
-) -> c_int {
-    cohort_effective_dead_dim(
-        dead_left_dim,
-        guard_blocks,
-        lookup_relid_valid,
-        lookup_skip_unsafe,
-    )
-}
+use sift_agg_two::cohort_exec::{cohort_non_stream_fold_action, cohort_plan_stream};
 pub fn sift_rs_two_cohort_plan_stream(
     ok_multi: bool,
     cohort_stream_ok: bool,

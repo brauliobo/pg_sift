@@ -23,10 +23,7 @@ use crate::two::plan_bridges::{
     sift_rs_two_accum_arm_stats, sift_rs_two_add_group_stats, sift_rs_two_explain_has_stats,
     sift_rs_two_star_dims_compat, sift_two_xdim_keys_match,
 };
-use crate::two::plan_exports::{
-    sift_rs_two_arms_scan_meta_compat, sift_rs_two_pair_rollup_agg_ok,
-    sift_rs_two_pair_rollup_meta_ok,
-};
+use crate::two::plan_exports::{sift_rs_two_pair_rollup_agg_ok, sift_rs_two_pair_rollup_meta_ok};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{
@@ -119,7 +116,7 @@ pub unsafe fn two_fold_hashed(
             let arm = list_nth_ptr(st.arms, i);
             while let Some(cell) = unsafe { pg_exec_proc_node(arm, &mut *eb) }? {
                 unsafe {
-                    super::abi::check(super::hash_spill::sift_rs_two_hash_put_cell(
+                    super::abi::check(crate::two::hash::sift_r3_th_put_cell_pg(
                         hash, cell, &mut *eb,
                     ))
                 }?;
@@ -525,7 +522,7 @@ struct DimCompatCtx {
     estate: *mut PgExecutorState,
     eb: *mut SiftErrBuf,
 }
-unsafe extern "C" fn dim_compat_cb(arg: *mut c_void, d: c_int, j: c_int) -> bool {
+unsafe fn dim_compat_cb(arg: *mut c_void, d: c_int, j: c_int) -> bool {
     let c = unsafe { &*arg.cast::<DimCompatCtx>() };
     let xdim = unsafe { &(*c.x).dim[d as usize] };
     let ydim = unsafe { &(*c.y).dim[j as usize] };
@@ -559,7 +556,7 @@ unsafe fn arms_scan_compatible(a: *const c_void, b: *const c_void, eb: *mut Sift
     ] = io.u;
     let f = flags;
     let [_, sources_a, sources_b, keys_a, keys_b, ..] = io.i;
-    if !sift_rs_two_arms_scan_meta_compat(
+    if !sift_agg_two::exec_plan::arms_scan_meta_compat(
         sources_a as c_int,
         sources_b as c_int,
         (f & 1) != 0,
@@ -627,7 +624,7 @@ struct ArmsCompatCtx {
     ists: *const *mut c_void,
     eb: *mut SiftErrBuf,
 }
-unsafe extern "C" fn arms_compat_cb(arg: *mut c_void, rep: c_int, arm: c_int) -> bool {
+unsafe fn arms_compat_cb(arg: *mut c_void, rep: c_int, arm: c_int) -> bool {
     unsafe {
         let c = &*arg.cast::<ArmsCompatCtx>();
         arms_scan_compatible(*c.ists.add(rep as usize), *c.ists.add(arm as usize), c.eb)

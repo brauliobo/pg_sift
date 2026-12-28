@@ -178,7 +178,7 @@ pub unsafe extern "C" fn sift_agg_qual_scankeys(
         0,
     );
 }
-pub unsafe extern "C" fn sift_agg_qual_eval_null_test(
+pub unsafe fn sift_agg_qual_eval_null_test(
     guard: *const c_void,
     params: *mut c_void,
     result: *mut bool,
@@ -189,7 +189,7 @@ pub unsafe extern "C" fn sift_agg_qual_eval_null_test(
     }
     out[0] != 0
 }
-pub unsafe extern "C" fn sift_agg_qual_optional_param(
+pub unsafe fn sift_agg_qual_optional_param(
     clause: *const c_void,
     guard_out: *mut *mut c_void,
 ) -> *mut c_void {
@@ -229,7 +229,7 @@ pub unsafe extern "C" fn sift_agg_qual_specialize_optional(
         0,
     )[0] != 0
 }
-pub unsafe extern "C" fn sift_agg_split_quals(
+pub unsafe fn sift_agg_split_quals(
     cx: *mut c_void,
     root: *mut sift_abi::HostPlannerInfo,
     quals: *const sift_abi::PgList,
@@ -252,10 +252,10 @@ pub unsafe extern "C" fn sift_agg_split_quals(
         0,
     )[0] != 0
 }
-pub unsafe extern "C" fn sift_agg_split_quals_columns(inp: *mut c_void, sq: *const c_void) {
+pub unsafe fn sift_agg_split_quals_columns(inp: *mut c_void, sq: *const c_void) {
     let _ = call_q(115, [p2u(inp), p2u(sq), 0, 0, 0, 0], 0, 0);
 }
-pub unsafe extern "C" fn sift_agg_source_over_quals(
+pub unsafe fn sift_agg_source_over_quals(
     cx: *mut c_void,
     inner: *mut c_void,
     inp: *const c_void,

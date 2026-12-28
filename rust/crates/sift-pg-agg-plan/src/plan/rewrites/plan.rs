@@ -465,14 +465,8 @@ pub unsafe extern "C" fn sift_agg_plan_rel(p: *const CAggPlan) -> CSiftAggRel {
         run_pg(z, || plan_rel_impl(p))
     }
 }
-pub unsafe fn sift_agg_compile_agg_native(p: *mut CAggPlan, agg: *mut c_void) -> bool {
-    unsafe { run_pg(false, || compile_agg_native_impl(p, p2u(agg))) }
-}
 pub unsafe extern "C" fn sift_agg_index_owned(ix: *const c_void) -> bool {
     unsafe { run_pg(false, || index_owned_impl(p2u(ix))) }
-}
-pub unsafe fn sift_agg_index_usable(ix: *const c_void) -> bool {
-    unsafe { run_pg(false, || index_usable_impl(p2u(ix))) }
 }
 pub unsafe extern "C" fn sift_agg_outputs_as_written(
     p: *const CAggPlan,

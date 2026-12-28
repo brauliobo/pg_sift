@@ -161,9 +161,7 @@ pub(crate) unsafe fn parts_pairs(p_ptr: *mut CScopeParts) -> *mut SiftScopePairM
         p.pm.cast()
     }
 }
-pub(crate) unsafe fn sift_f2s_pairs(p: *mut CScopeParts) -> *mut SiftScopePairMapC {
-    unsafe { parts_pairs(p) }
-}
+pub(crate) use self::parts_pairs as sift_f2s_pairs;
 pub(crate) unsafe fn sift_f2s_parts_add(
     p_ptr: *mut CScopeParts,
     d: *const CSiftPartDesc,

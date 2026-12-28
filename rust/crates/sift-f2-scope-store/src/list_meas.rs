@@ -2,6 +2,8 @@
 //! granule/slab exactness checking, and compensated Kahan row-element folding
 //! replacing stateful C logic in `src/col/f2/scope/list_meas.c`.
 
+pub(crate) use crate::dims_slot_ent_exec::{COLD_LOSSY, COLT_INT2, COLT_INT8};
+pub use crate::dims_slot_ent_exec::{COLK_SCALAR, COLS_STR};
 use sift_f2_cube::{SIFT_SCOPE_MEAS_CAP, SiftMeasMask};
 
 pub const LIST_MAX: usize = 4;
@@ -11,13 +13,8 @@ pub const LIST_VAL_BYTES: usize = 64;
 pub const MEAS_ASIDE: u8 = 2;
 pub use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_ROOTKEY};
 
-pub const COLK_SCALAR: u8 = 1;
-pub const COLS_STR: u8 = 4;
-pub(crate) const COLT_INT2: u8 = 2;
-pub(crate) const COLT_INT8: u8 = 4;
 pub(crate) const COLT_FLOAT4: u8 = 5;
 pub(crate) const COLT_FLOAT8: u8 = 6;
-pub(crate) const COLD_LOSSY: u32 = 0x0001;
 
 /// Per-column schema summary for safe list-measure eligibility & binding checks.
 #[derive(Copy, Clone, Debug, Default)]

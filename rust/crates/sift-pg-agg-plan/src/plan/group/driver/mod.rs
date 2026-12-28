@@ -6,9 +6,7 @@ pub mod fold;
 pub mod lifecycle;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::sift_rs_group_ext_merge;
-use crate::plan::group::driver::batch::{
-    grouped_slots_inner, presize_set_inner, update_slice_inner,
-};
+use crate::plan::group::driver::batch::update_slice_inner;
 use crate::plan::group::driver::fold::fold_row_inner;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -158,7 +156,7 @@ pub unsafe extern "C" fn sift_agg_group_add_rows(g: *mut CSiftAggGroup, n: u64) 
         }
     }
 }
-pub unsafe extern "C" fn group_group_hash(
+pub unsafe fn group_group_hash(
     set: *const CAggSet,
     key: *const c_void,
     klen: u32,
@@ -211,14 +209,6 @@ pub unsafe fn group_append_key_str_run(
         ..CGrpArgs::default()
     };
     host_op(GroupDriverOp::HbytesPutStr as u32, &mut ha)
-}
-pub unsafe fn group_grouped_slots_run(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
-    n: u16,
-    keyvec: *const *const CSiftVec,
-) -> Result<*const u64, SiftError> {
-    unsafe { grouped_slots_inner(g, set, n, keyvec.cast::<*mut CSiftVec>()) }
 }
 pub unsafe fn group_update_slice_run(
     g: *mut CSiftAggGroup,
@@ -307,12 +297,6 @@ pub unsafe fn group_merge_acc_run(
         write_acc(dst_c, dv);
         Ok(())
     }
-}
-pub unsafe fn group_presize_set_run(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
-) -> Result<(), SiftError> {
-    unsafe { presize_set_inner(g, set) }
 }
 pub unsafe fn group_scan_sink_run(
     g: *mut CSiftAggGroup,

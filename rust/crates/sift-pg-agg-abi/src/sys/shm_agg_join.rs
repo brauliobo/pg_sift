@@ -1,15 +1,6 @@
 use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
-pub type PgCb = unsafe extern "C" fn(
-    ctx: *mut c_void,
-    op: u32,
-    a: u64,
-    b: u64,
-    c: c_int,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-pub type PgExtCb = unsafe extern "C" fn(
+pub type PgExtCb = unsafe fn(
     ctx: *mut c_void,
     op: u32,
     a: u64,

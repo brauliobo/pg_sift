@@ -1,8 +1,7 @@
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_cost::hybrid_cost::{
-    HybridCosts, HybridDir, HybridEst, HybridHost, hybrid_beats, hybrid_both_apply, hybrid_choose,
-    hybrid_granule_hit, hybrid_or_agg_cost, hybrid_or_cost, hybrid_pick,
+    HybridCosts, HybridDir, HybridEst, HybridHost, hybrid_beats, hybrid_choose, hybrid_pick,
 };
 /// C-ABI mirror of `SiftHybridEst` (`src/agg/planning.h`).
 #[repr(C)]
@@ -85,9 +84,6 @@ const fn dir_to_c(dir: HybridDir) -> c_int {
         HybridDir::Or => 4,
     }
 }
-pub fn sift_hybrid_granule_hit(sel: f64, rows_per_granule: f64) -> f64 {
-    hybrid_granule_hit(sel, rows_per_granule)
-}
 pub unsafe fn sift_hybrid_beats(cost: f64, costs: *const SiftHybridCosts) -> bool {
     let Some(c) = (unsafe { costs.as_ref() }) else {
         return false;
@@ -117,9 +113,6 @@ pub unsafe fn sift_hybrid_choose(est: *const SiftHybridEst, costs: *mut SiftHybr
         dir_to_c(d.dir)
     }
 }
-pub unsafe fn sift_hybrid_both_apply(est: *const SiftHybridEst) -> bool {
-    unsafe { est.as_ref() }.is_some_and(|e| hybrid_both_apply(&HybridEst::from(*e)))
-}
 pub unsafe fn sift_hybrid_pick(est: *const SiftHybridEst) -> c_int {
     let Some(e) = (unsafe { est.as_ref() }) else {
         return 0;
@@ -133,10 +126,4 @@ pub fn sift_hybrid_dir_name(dir: c_int) -> *const c_char {
         4 => c"Union of matches".as_ptr(),
         _ => ptr::null(),
     }
-}
-pub unsafe fn sift_hybrid_or_cost(est: *const SiftHybridEst) -> f64 {
-    unsafe { est.as_ref() }.map_or(f64::MAX, |e| hybrid_or_cost(&HybridEst::from(*e)))
-}
-pub unsafe fn sift_hybrid_or_agg_cost(est: *const SiftHybridEst) -> f64 {
-    unsafe { est.as_ref() }.map_or(f64::MAX, |e| hybrid_or_agg_cost(&HybridEst::from(*e)))
 }

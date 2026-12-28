@@ -55,11 +55,9 @@ use crate::preagg::derived::ops::{
     sift_rs_derived_part_hi_block, sift_rs_derived_tail_take_extents,
 };
 use crate::preagg::derived::sched_tail::{
-    SiftIdleTailCandC, sift_derived_classify_live_tail_page, sift_derived_compute_span_cut,
-    sift_derived_live_tail_part_owns_hw, sift_derived_part_touches_tail_rs,
-    sift_derived_plan_idle_tail_cands, sift_derived_reclaim_pct_due,
-    sift_derived_tail_attempt_budget_ok, sift_derived_tail_attempt_write_pages,
-    sift_derived_tail_cut_precheck,
+    SiftIdleTailCandC, sift_derived_classify_live_tail_page, sift_derived_live_tail_part_owns_hw,
+    sift_derived_part_touches_tail_rs, sift_derived_plan_idle_tail_cands,
+    sift_derived_reclaim_pct_due,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -283,7 +281,7 @@ pub(crate) unsafe fn sift_derived_tail_cut(
         } else {
             avail
         };
-        if !sift_derived_tail_cut_precheck(
+        if !sift_f2_derived::schedule_exec::tail_cut_precheck(
             avail,
             eff_hw,
             nblocks,
@@ -386,7 +384,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
             );
             sift_host_derived_u64set_free(moved_gens);
             want_meta += dir_meta;
-            if sift_derived_tail_attempt_budget_ok(
+            if sift_f2_derived::schedule_exec::tail_attempt_budget_ok(
                 want_meta,
                 SIFT_FSM_META_SLAB,
                 hw,
@@ -395,7 +393,9 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                 want_data,
                 reusable,
             ) {
-                let wpages = sift_derived_tail_attempt_write_pages(want_data, nparts, dir_meta);
+                let wpages = sift_f2_derived::schedule_exec::tail_attempt_write_pages(
+                    want_data, nparts, dir_meta,
+                );
                 if !sift_host_derived_maint_can_write_pages(index, wpages) {
                     break;
                 }
@@ -497,7 +497,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
             return false;
         }
         let reusable = sift_fsm_reusable_blocks(index);
-        let span_cut = sift_derived_compute_span_cut(
+        let span_cut = sift_f2_derived::schedule_exec::compute_span_cut(
             hw,
             reusable,
             SIFT_TAIL_SHRINK_MIN_BLOCKS,

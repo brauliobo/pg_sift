@@ -321,7 +321,7 @@ pub unsafe fn sift_rs_eng_unnest_union_arm(
     es_io: *mut SiftF1ElemSpecC,
     arm_es: *const SiftF1ElemSpecC,
     child_map: *mut c_int,
-    path_eq: unsafe extern "C" fn(*const c_void, *const c_void) -> bool,
+    path_eq: unsafe fn(*const c_void, *const c_void) -> bool,
 ) -> bool {
     unsafe {
         let mut nc = *in_ncols;
@@ -438,13 +438,7 @@ pub unsafe fn sift_rs_eng_un_cube_run_tuples(
     agg_is_f64: *const bool,
     meas: *const c_int,
     acc: *mut AggAccC,
-    strview_cb: unsafe extern "C" fn(
-        ctx: *mut c_void,
-        e: c_int,
-        row: u32,
-        dict: *const c_void,
-        code: u32,
-    ),
+    strview_cb: unsafe fn(ctx: *mut c_void, e: c_int, row: u32, dict: *const c_void, code: u32),
     emit_cb: unsafe extern "C" fn(ctx: *mut c_void, n: u32),
     ctx: *mut c_void,
 ) {

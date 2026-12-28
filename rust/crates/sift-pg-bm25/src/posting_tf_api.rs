@@ -129,7 +129,7 @@ unsafe extern "C" fn list_restart_seek(cur: *mut SiftCur, target: u32) -> *const
         }
     }
 }
-unsafe extern "C" fn c_ls_seek_try(
+unsafe fn c_ls_seek_try(
     cur: *mut SiftCur,
     target: u32,
     out: *mut *const SiftGrp,

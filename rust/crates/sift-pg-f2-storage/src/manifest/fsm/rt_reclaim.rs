@@ -4,7 +4,7 @@ use crate::f2::manifest::fsm::alloc::sift_rs_fsm_release_room;
 use crate::f2::manifest::fsm::core::sift_fsm_class_floor;
 use crate::f2::manifest::fsm::page::{
     sift_fsm_root_seal, sift_rs_fsm_apply_promoted, sift_rs_fsm_compact_queue,
-    sift_rs_fsm_fits_repack, sift_rs_fsm_release_mvcc_in, sift_rs_fsm_xid_matured,
+    sift_rs_fsm_fits_repack, sift_rs_fsm_release_mvcc_in,
 };
 use crate::f2::manifest::fsm::rehome_coalesce::{
     sift_fsm_meta_move_active, sift_rs_fsm_coalesce_window,
@@ -424,7 +424,7 @@ pub(crate) fn reclaim_batch_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
             let (head, mut lag) = (m.quarantine_head, 0u64);
             (sift_rs_fsm_quarantine_lag(c.rel, m.quarantine_blocks, c.standby_lag, &mut lag))?;
             if head == INVALID_BLOCK_NUMBER
-                || !sift_rs_fsm_xid_matured(
+                || !sift_f2_fsm::ops::fsm_xid_matured(
                     v2.quarantine_min_safexid,
                     c.exclusive,
                     c.standby_horizon,

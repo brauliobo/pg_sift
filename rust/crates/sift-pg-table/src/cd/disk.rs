@@ -62,7 +62,7 @@ impl Default for CDiskOpArg {
         }
     }
 }
-pub type DiskOpFn = unsafe extern "C" fn(
+pub type DiskOpFn = unsafe fn(
     ctx: *mut c_void,
     op: c_int,
     arg: *mut CDiskOpArg,

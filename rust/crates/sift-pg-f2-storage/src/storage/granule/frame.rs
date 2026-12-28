@@ -20,8 +20,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::host_result;
 const FRAME_HDR_BYTES: u32 = 8;
 pub type CFramePutFn =
-    unsafe extern "C" fn(out: *mut CStringInfoData, start: c_int, cnt: c_int, arg: *mut c_void);
-pub type CFrameCcFn = unsafe extern "C" fn(
+    unsafe fn(out: *mut CStringInfoData, start: c_int, cnt: c_int, arg: *mut c_void);
+pub type CFrameCcFn = unsafe fn(
     cc: *mut c_void,
     cnt: u32,
     live: *const u64,

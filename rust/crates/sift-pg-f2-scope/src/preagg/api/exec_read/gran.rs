@@ -172,7 +172,7 @@ pub(crate) unsafe fn read_granule_exec(
     cols: *mut CColIn,
     selection: &mut *const bool,
     nrows_out: *mut c_int,
-    rem_want_cb: unsafe extern "C" fn(
+    rem_want_cb: unsafe fn(
         *const bool,
         *const bool,
         *const bool,

@@ -3,6 +3,7 @@
 //! Safe V1/V2/V3 derived directory layout, touched-page accounting, and writer
 //! backing `src/col/f2/derived/ledger_dir.c`.
 
+use crate::host_io::dir_read::KEYED_LINK_MODE;
 use std::collections::HashSet;
 
 use sift_f2_wire::epoch_wire::{
@@ -31,10 +32,9 @@ use crate::host_io::recs_match_prior;
 use crate::host_io::seal_derived_page;
 use crate::host_io::v4_write::V4RootMeta;
 
-const KEYED_LINK_MODE: u8 = 0x80;
-const HAS_DV_LINK_MODE: u8 = 0x40;
-const RESUME_LINK_MODE: u8 = 0x20;
-const HAS_LOOKUP_CERT_MODE: u8 = 0x10;
+pub(crate) const HAS_DV_LINK_MODE: u8 = 0x40;
+pub(crate) const RESUME_LINK_MODE: u8 = 0x20;
+pub(crate) const HAS_LOOKUP_CERT_MODE: u8 = 0x10;
 const CERT_ROOT_LEAF_CAP: usize = (SIFT_PAGE_PAYLOAD - DIR_HEADER - 16 - LOOKUP_CERT_BYTES) / 384;
 const BRANCH_CAP: usize = (SIFT_PAGE_PAYLOAD - DIR_HEADER) / 4;
 const KEYED_BRANCH_CAP: usize = (SIFT_PAGE_PAYLOAD - DIR_HEADER - 16) / 4;

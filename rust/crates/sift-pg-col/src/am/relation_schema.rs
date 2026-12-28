@@ -10,8 +10,8 @@ use crate::am::relation_access::{
     sift_cpg_rel_oid, sift_r3_raise_err_try,
 };
 use crate::host::agg::{
-    sift_rs_col_att_arr_mode, sift_rs_col_eval_att_leaves, sift_rs_col_paths_unresolved,
-    sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid,
+    sift_rs_col_eval_att_leaves, sift_rs_col_paths_unresolved, sift_rs_col_rekey_matches_any,
+    sift_rs_col_track_ctid,
 };
 use crate::host::f1::sift_col_row_key_on;
 use crate::host::sys::{
@@ -107,7 +107,11 @@ pub(super) unsafe fn build_rel_with_inner(
             let mut k0 = 0i32;
             if !isjson {
                 let keeps_img = !r.shred.is_null() && sift_col_shred_keeps_image(r.shred.cast(), a);
-                let arr_mode = sift_rs_col_att_arr_mode(arrlen_mode as c_int, kshred, keeps_img);
+                let arr_mode = sift_col_am::am_orch::att_array_lane_mode(
+                    arrlen_mode as c_int,
+                    kshred,
+                    keeps_img,
+                );
                 k0 = sift_col_att_leaves(att_ptr, lanes.as_mut_ptr(), arr_mode);
                 if kshred > 0 {
                     sift_col_shred_set_base(r.shred.cast(), a, k0);

@@ -37,18 +37,15 @@ pub(crate) const RTEK_CTE: u32 = 6;
 
 /// Common PostgreSQL built-in OIDs.
 pub(crate) const OID_BOOL: u32 = 16;
-pub const OID_INT8: u32 = 20;
-pub const OID_INT2: u32 = 21;
-pub const OID_INT4: u32 = 23;
-pub const OID_TEXT: u32 = 25;
 pub(crate) const OID_JSON: u32 = 114;
 pub(crate) const OID_FLOAT4: u32 = 700;
 pub const OID_FLOAT8: u32 = 701;
 pub(crate) const OID_UNKNOWN: u32 = 705;
 pub(crate) const OID_TEXTARRAY: u32 = 1009;
-pub(crate) const OID_VARCHAR: u32 = 1043;
 pub const OID_NUMERIC: u32 = 1700;
 pub(crate) const OID_JSONB: u32 = 3802;
+pub(crate) use crate::approx::OID_VARCHAR;
+pub use crate::approx::{OID_INT2, OID_INT4, OID_INT8, OID_TEXT};
 pub use sift_abi::pg::FIRST_NORMAL_OID;
 
 /// Common PostgreSQL `fmgroids.h` function OIDs (stable built-in catalog OIDs).

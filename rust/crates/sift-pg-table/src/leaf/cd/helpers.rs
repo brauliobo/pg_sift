@@ -44,7 +44,7 @@ unsafe extern "C" fn touched_cx_gone_cb(_arg: *mut c_void) {
     TOUCHED_CB_CX.set(ptr::null_mut());
     sift_rs_touched_cx_gone();
 }
-unsafe extern "C" fn touched_host_txn_cx() -> *mut HostMemCtx {
+unsafe fn touched_host_txn_cx() -> *mut HostMemCtx {
     unsafe {
         let cx = sift_rowlock_txn_cx();
         if cx != TOUCHED_CB_CX.get().cast() {

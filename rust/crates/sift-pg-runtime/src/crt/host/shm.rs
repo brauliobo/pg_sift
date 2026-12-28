@@ -2,13 +2,9 @@ use crate::crt::host::{
     pg, set_invariant, sift_r3_host_now_us, sift_r3_host_recovery_in_progress,
     sift_shm_host_backoff_no_cfi,
 };
-use crate::shm::combiner::{
-    CCombArena, CCombHdr, CCombOps, CCombQueueView, sift_rs_comb_lead_exit, sift_rs_comb_submit,
-};
+use crate::shm::combiner::{CCombArena, CCombHdr, CCombOps, CCombQueueView, sift_rs_comb_submit};
 use crate::shm::dhash::{CDHashCtrlView, CDHashLocal, CDHashShardView};
-use crate::shm::lease::{
-    CLeaseSlotView, sift_rs_lease_fill_exit, sift_rs_lease_grow_commit, sift_rs_lease_take_step,
-};
+use crate::shm::lease::{CLeaseSlotView, sift_rs_lease_grow_commit, sift_rs_lease_take_step};
 use crate::shm::manifest_epoch::{
     CBackendReaderView, CStructEpochStats, sift_rs_struct_epoch_advance,
     sift_rs_struct_epoch_clear, sift_rs_struct_epoch_enter, sift_rs_struct_epoch_floor,
@@ -464,9 +460,6 @@ pub(crate) unsafe fn sift_shm_host_comb_apply_try(
         Err(_) => false,
     }
 }
-pub(crate) fn sift_crt_comb_lead_exit() {
-    sift_rs_comb_lead_exit();
-}
 pub unsafe fn sift_comb_queue_init(q: *mut c_void, tranche_id: c_int) {
     unsafe { crate::crt::host::leaf::queries::shm_comb_qinit(q, i64::from(tranche_id)) };
 }
@@ -558,17 +551,8 @@ pub(crate) unsafe fn sift_shm_host_lease_claim_lock(t: *mut c_void, sh: u32) -> 
 pub(crate) unsafe fn sift_shm_host_lease_retired_ptr(t: *mut c_void) -> *mut c_void {
     unsafe { crate::crt::host::leaf::queries::shm_lease_ret_ptr(t) as usize as *mut c_void }
 }
-#[inline]
-pub(crate) fn sift_shm_host_lease_ensure_fill_exit() {
-    crate::crt::host::leaf::queries::shm_lease_fill_exit();
-}
-#[inline]
-pub(crate) fn sift_shm_host_lease_retire_pause() {
-    crate::crt::host::leaf::queries::shm_lease_ret_pause();
-}
-pub(crate) fn sift_crt_lease_fill_exit() {
-    sift_rs_lease_fill_exit();
-}
+pub(crate) use crate::crt::host::leaf::queries::shm_lease_fill_exit as sift_shm_host_lease_ensure_fill_exit;
+pub(crate) use crate::crt::host::leaf::queries::shm_lease_ret_pause as sift_shm_host_lease_retire_pause;
 pub type SiftLeaseGrowFn = unsafe extern "C" fn(*mut c_void, u64, *mut u64) -> u64;
 pub unsafe extern "C" fn sift_lease_take(
     kind: u32,

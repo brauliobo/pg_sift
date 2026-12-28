@@ -1,8 +1,7 @@
 //! Restamp-only parsing and refresh sizing helpers (`src/col/f2/scope/refresh.c`).
 
-pub(crate) const SIFT_SCOPE_META_MAGIC: u32 = 0x5343_4D36;
+pub(crate) use crate::ctree_flip_exec::{SEC_SCOPE_HDR, SIFT_SCOPE_META_MAGIC};
 pub(crate) const SIFT_SCOPE_SECTIONS_CAP: u32 = 32;
-pub(crate) const SEC_SCOPE_HDR: u16 = 1025;
 
 /// Computes the step cap remaining after reserving `publication_cost`.
 #[inline]

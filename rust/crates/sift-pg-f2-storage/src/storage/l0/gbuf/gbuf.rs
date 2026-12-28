@@ -317,7 +317,7 @@ pub unsafe fn sift_f2_gbuf_decode(gb_p: *mut c_void, phys: c_int, kind: c_int) {
         pg_global::call(|eb| sift_r3_gbuf_decode(gb_p, phys, kind, eb));
     }
 }
-pub unsafe extern "C" fn sift_r3_gbuf_decode(
+pub unsafe fn sift_r3_gbuf_decode(
     gb_p: *mut c_void,
     phys: c_int,
     kind: c_int,
@@ -325,7 +325,7 @@ pub unsafe extern "C" fn sift_r3_gbuf_decode(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || gbuf_decode_impl(CGbufPtr(gb_p.cast()), phys, kind)) }
 }
-pub unsafe extern "C" fn sift_r3_gbuf_cell(
+pub unsafe fn sift_r3_gbuf_cell(
     rel: *mut HostRel,
     gb_p: *mut c_void,
     phys: c_int,

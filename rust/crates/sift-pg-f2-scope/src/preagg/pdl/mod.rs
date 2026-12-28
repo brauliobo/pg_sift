@@ -98,12 +98,8 @@ pub(crate) fn rel_kind(rel: *const c_void) -> u64 {
     sift_pdl_rel_kind(rel)
 }
 #[inline]
-pub(crate) fn rel_name_ptr(rel: *const c_void) -> *const c_char {
-    sift_pdl_rel_name(rel)
-}
-#[inline]
 pub(crate) fn rel_name(rel: *const c_void) -> String {
-    unsafe { cstr_to_str(rel_name_ptr(rel)).to_owned() }
+    unsafe { cstr_to_str(sift_pdl_rel_name(rel)).to_owned() }
 }
 #[inline]
 pub(crate) fn rel_options(rel: *const c_void) -> *const c_void {

@@ -389,7 +389,7 @@ fn pool_wait_impl(check_interrupts: bool, err: *mut SiftErrBuf) -> SiftStatus {
         SiftStatus::Ok
     }
 }
-fn pool_stop_all() {
+pub(crate) fn sift_rs_par_pool_proc_exit() {
     let p = pool();
     let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
     guard.shutdown = true;
@@ -506,12 +506,9 @@ pub(crate) fn sift_rs_par_pool_before_shmem_exit() {
         }
         let _ = pool_wait_impl(false, ptr::null_mut());
     }
-    pool_stop_all();
+    sift_rs_par_pool_proc_exit();
     p.lease_ptr.store(ptr::null_mut(), Ordering::Release);
     sift_par_host_lease_clear();
-}
-pub(crate) fn sift_rs_par_pool_proc_exit() {
-    pool_stop_all();
 }
 pub(crate) fn sift_rs_par_pool_fork_child() {
     let fresh = Box::into_raw(Box::new(PoolState::new()));

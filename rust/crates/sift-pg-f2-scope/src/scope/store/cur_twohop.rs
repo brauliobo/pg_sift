@@ -224,7 +224,7 @@ pub(crate) unsafe fn sift_rs_f2b_layout_apply_base_bins(
         *cfg_bin_meas = SiftMeasMaskC::from_wire(bm);
     }
 }
-pub type BridgeCovLookupFn = unsafe extern "C" fn(
+pub type BridgeCovLookupFn = unsafe fn(
     ctx: *mut c_void,
     gen_id: u64,
     found_out: *mut bool,

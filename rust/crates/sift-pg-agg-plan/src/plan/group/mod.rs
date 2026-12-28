@@ -1,5 +1,3 @@
-#[cfg(feature = "host-pg")]
-pub mod approx;
 pub mod distinct_tiered;
 pub mod distinct_u64;
 #[cfg(feature = "host-pg")]

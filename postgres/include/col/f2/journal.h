@@ -244,7 +244,6 @@ typedef struct SiftPreaggIndexSpec SiftPreaggIndexSpec;
 #define sift_preagg_validate_grouping_sets ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[130])
 extern const SiftDerivedOps sift_preagg_derived_ops;
 extern SiftPreaggGranularity sift_preagg_index_granularity(Relation index);
-extern const char *sift_preagg_index_base_error(Relation heap, Relation index, const SiftDerivedBase *base);
 #define sift_preagg_index_prepare ((void *(*)(Relation heap, Relation index, const SiftDerivedBase *base, bool creating)) sift_vtbl_f2_scope_host_pg[108])
 extern void sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *source, SiftDerivedBuild *build);
 #define sift_preagg_index_merge ((bool (*)(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *source, const SiftDerivedLedger *previous, SiftDerivedBuild *build)) sift_vtbl_f2_scope_host_pg[107])
@@ -750,7 +749,6 @@ extern bool sift_f2_journal_unaffected(Relation heap, Relation index, const Sift
 StaticAssertDecl(offsetof(SiftKeyJrnlPage, crc32c) == 8, "the checksum of a page sits where sift_page_seal puts it");
 StaticAssertDecl(offsetof(SiftKeyJrnlHeader, crc32c) == 8, "the checksum of a page sits where sift_page_seal puts it");
 StaticAssertDecl(sizeof(SiftKeyJrnlRec) == 16, "a journal record is 16 bytes");
-extern const SiftColJournalOps sift_f2_journal_ops;
 extern bool sift_f2_journal_on(Relation index);
 extern bool sift_f2_journal_ready(Relation heap, Relation index);
 extern void sift_f2_journal_enable(Relation heap, Relation index, AttrNumber referenced_key);

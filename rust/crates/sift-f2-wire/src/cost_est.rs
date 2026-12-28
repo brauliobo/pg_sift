@@ -4,7 +4,7 @@
 
 use crate::scan_cost::{ScanCostIn, prune_share, scan_cost, scattered_in_hit};
 
-const GRANULE_ROWS: f64 = 8192.0;
+pub(crate) const GRANULE_ROWS: f64 = 8192.0;
 const RETURN_ROW_FACTOR: f64 = 3.0;
 const COST_PART_CACHE_SLOTS: usize = 32;
 

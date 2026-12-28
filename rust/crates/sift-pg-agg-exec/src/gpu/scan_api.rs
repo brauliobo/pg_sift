@@ -117,11 +117,7 @@ fn query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
     }
     -1
 }
-unsafe extern "C" fn h_open_plan(
-    a: *mut c_void,
-    pv: *mut CGpuPlanView,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn h_open_plan(a: *mut c_void, pv: *mut CGpuPlanView, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
         let mut plan = ptr::null_mut();
@@ -156,7 +152,7 @@ unsafe extern "C" fn h_open_plan(
         SiftStatus::Ok
     }
 }
-unsafe extern "C" fn h_free_plan(a: *mut c_void) {
+unsafe fn h_free_plan(a: *mut c_void) {
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
         if !(*h.run).plan.is_null() {
@@ -166,7 +162,7 @@ unsafe extern "C" fn h_free_plan(a: *mut c_void) {
         }
     }
 }
-unsafe extern "C" fn h_open_units(
+unsafe fn h_open_units(
     a: *mut c_void,
     nu: *mut u32,
     to_run: *mut u32,
@@ -188,13 +184,13 @@ unsafe extern "C" fn h_open_units(
         SiftStatus::Ok
     }
 }
-unsafe extern "C" fn h_units_rank(a: *mut c_void) -> bool {
+unsafe fn h_units_rank(a: *mut c_void) -> bool {
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
         sift_gpu_units_rank(h.units.cast(), &raw mut h.jobs[0].topk)
     }
 }
-unsafe extern "C" fn h_emit_unit(
+unsafe fn h_emit_unit(
     a: *mut c_void,
     idx: u32,
     skip: *mut bool,
@@ -225,13 +221,7 @@ unsafe extern "C" fn h_emit_unit(
     }
     SiftStatus::Ok
 }
-unsafe extern "C" fn h_sync_job(
-    a: *mut c_void,
-    w: u32,
-    m: *const CGpuJobMeta,
-    init_kind: u32,
-    dist_reg: u8,
-) {
+unsafe fn h_sync_job(a: *mut c_void, w: u32, m: *const CGpuJobMeta, init_kind: u32, dist_reg: u8) {
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
         let mr = &*m;
@@ -264,7 +254,7 @@ unsafe extern "C" fn h_sync_job(
         j.dense_span = mr.dense_span;
     }
 }
-unsafe extern "C" fn h_job_metrics(
+unsafe fn h_job_metrics(
     a: *mut c_void,
     w: u32,
     sb: u32,
@@ -279,7 +269,7 @@ unsafe extern "C" fn h_job_metrics(
         *wire_oh = wire_job_overhead(j.nops, j.npool);
     }
 }
-unsafe extern "C" fn h_cost_eval(
+unsafe fn h_cost_eval(
     a: *mut c_void,
     w: u32,
     fast: bool,
@@ -319,7 +309,7 @@ unsafe extern "C" fn h_cost_eval(
         *gpu = sift_gpu_cost_gpu_ms(&inp);
     }
 }
-unsafe extern "C" fn h_open_conn(
+unsafe fn h_open_conn(
     a: *mut c_void,
     allow_local: bool,
     caps_out: *mut *const CSiftVkCaps,
@@ -357,17 +347,17 @@ unsafe extern "C" fn h_open_conn(
         SiftStatus::Ok
     }
 }
-unsafe extern "C" fn h_close_conn(a: *mut c_void) {
+unsafe fn h_close_conn(a: *mut c_void) {
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
         gpu_conn_close(h.conn);
         h.conn = ptr::null_mut();
     }
 }
-unsafe extern "C" fn h_conn_error(a: *mut c_void) -> *const c_char {
+unsafe fn h_conn_error(a: *mut c_void) -> *const c_char {
     unsafe { gpu_conn_error((*a.cast::<ScanHostCtx>()).conn) }
 }
-unsafe extern "C" fn h_check_resident(
+unsafe fn h_check_resident(
     a: *mut c_void,
     tables: u64,
     first: u32,
@@ -391,7 +381,7 @@ unsafe extern "C" fn h_check_resident(
         SiftStatus::Ok
     }
 }
-type GpuStreamEmitFn = unsafe extern "C" fn(*mut c_void, u32, *const c_void, u32, u32, u64);
+type GpuStreamEmitFn = unsafe fn(*mut c_void, u32, *const c_void, u32, u32, u64);
 struct StreamWrap {
     job: *const CSiftVkJob,
     rctx: *mut c_void,
@@ -423,7 +413,7 @@ unsafe extern "C" fn h_stream_sink(
         (w.emit)(w.rctx, part, data, nrec, rw, first_rec);
     }
 }
-unsafe extern "C" fn h_run_job_range(
+unsafe fn h_run_job_range(
     a: *mut c_void,
     w: u32,
     g0: u32,
@@ -492,7 +482,7 @@ unsafe extern "C" fn h_run_job_range(
         }
     }
 }
-unsafe extern "C" fn h_fold_group(
+unsafe fn h_fold_group(
     a: *mut c_void,
     key: *const i64,
     nulls: u64,
@@ -522,13 +512,7 @@ unsafe extern "C" fn h_fold_group(
         )
     }
 }
-unsafe extern "C" fn h_locate_gran(
-    a: *mut c_void,
-    gi: u32,
-    pid: *mut u32,
-    pgen: *mut u64,
-    g: *mut u32,
-) {
+unsafe fn h_locate_gran(a: *mut c_void, gi: u32, pid: *mut u32, pgen: *mut u64, g: *mut u32) {
     unsafe {
         let h = &*a.cast::<ScanHostCtx>();
         let (mut id, mut group) = (0, 0);
@@ -544,7 +528,7 @@ unsafe extern "C" fn h_locate_gran(
         *g = group as u32;
     }
 }
-unsafe extern "C" fn h_record_retry(
+unsafe fn h_record_retry(
     a: *mut c_void,
     g0: u32,
     mask: *const u64,
@@ -576,7 +560,7 @@ unsafe extern "C" fn h_record_retry(
         SiftStatus::Ok
     }
 }
-unsafe extern "C" fn h_alloc_cands(
+unsafe fn h_alloc_cands(
     a: *mut c_void,
     n: u32,
     out: *mut *mut CSiftGpuCand,

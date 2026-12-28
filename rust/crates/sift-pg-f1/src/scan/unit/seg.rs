@@ -620,7 +620,7 @@ pub unsafe fn sift_col_unit_super(
         (*cu).nsu > 0 && cseg_super_of((*cu).seg, (*cu).u, (*cu).nsu, k)
     }
 }
-pub unsafe extern "C" fn sift_col_unit_stored(
+pub unsafe fn sift_col_unit_stored(
     unit: *const SiftColUnitC,
     seg: *mut *mut sift_pg_col::host::types::SiftColSegmentC,
     u: *mut u32,

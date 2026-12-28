@@ -33,11 +33,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_begin(
     let c = unsafe { pg::sort_create(cx.cast(), i64::from(nleaf), i64::from(work_kb)) }?;
     Ok(c as usize as *mut c_void)
 }
-pub(crate) unsafe fn sift_r3_sort_pg_ts_begin(
-    pg_ts: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::sort_start(pg_ts) }
-}
+pub(crate) use pg::sort_start as sift_r3_sort_pg_ts_begin;
 pub(crate) unsafe fn sift_r3_sort_pg_ts_end(
     pg_ts: *mut c_void,
     count_stats: bool,
@@ -90,12 +86,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_pack_len(
     }
     SiftStatus::Ok
 }
-pub(crate) unsafe fn sift_r3_sort_pg_perform(
-    pg_ts: *mut c_void,
-    rows: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::sort_perform(pg_ts, rows) }
-}
+pub(crate) use pg::sort_perform as sift_r3_sort_pg_perform;
 pub(crate) unsafe fn sift_r3_sort_pg_next(
     pg_ts: *mut c_void,
     schema: *const SiftColSchema,

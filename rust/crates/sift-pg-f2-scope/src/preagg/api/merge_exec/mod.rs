@@ -151,7 +151,7 @@ fn corr_intern_thunk(call: &mut CorrInternCall) {
         }
     }
 }
-unsafe extern "C" fn corr_intern_cb(
+unsafe fn corr_intern_cb(
     arg: *mut c_void,
     leaf: c_int,
     s: *const c_char,

@@ -6,8 +6,7 @@ use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::shells::CSiftGraceJoin;
 use crate::plan::bridge::support::{
-    err_sqlstate, leaf_q, sift_f2_tid, sift_f4_datum_wide, sift_hash_budget,
-    sift_star_date_to_ts_key, sift_stat_add,
+    err_sqlstate, leaf_q, sift_f2_tid, sift_f4_datum_wide, sift_hash_budget, sift_stat_add,
 };
 use crate::plan::join::grace::{CSiftGraceStats, sift_rs_gjoin_build};
 use crate::plan::join::par::{
@@ -508,7 +507,7 @@ pub fn put_cell_impl(
             };
             *i_out = bits as i64;
         } else if is_key && date_to_ts {
-            *i_out = sift_star_date_to_ts_key(v as i32);
+            *i_out = crate::plan::abi::star::star_date_to_ts_key(v as i32);
         } else {
             let mut a = planner::IntKey::default();
             a.value0 = v as u64;

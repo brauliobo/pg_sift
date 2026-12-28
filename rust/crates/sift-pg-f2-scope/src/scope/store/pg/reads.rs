@@ -3,6 +3,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_debug1(p0: *mut c_void) -> u64;
     pub(super) fn sift_f2s_pg_debug2(p0: *mut c_void) -> u64;
     pub(super) fn sift_f2s_pg_debug2_enabled() -> u64;
+    #[cfg(feature = "testing")]
     pub(super) fn sift_f2s_pg_usage_snap(out7: *mut i64);
     pub(super) fn sift_f2s_pg_f24_ext_write_allowed_f24_ext_write_allowed() -> u64;
     pub(super) fn sift_f2s_pg_f25_write_allowed() -> u64;

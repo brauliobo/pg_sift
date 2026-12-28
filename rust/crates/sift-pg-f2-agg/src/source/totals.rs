@@ -1,15 +1,15 @@
 use crate::common::{host_alloc_in, host_free_ptr};
-pub(crate) use crate::leaf::ops::{sift_f2e_pg_alloc_huge_in_cx, sift_f2e_pg_totals_merge_cells};
+pub(crate) use crate::leaf::ops::sift_f2e_pg_totals_merge_cells;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use sift_abi::col::{SIFT_COLD_LOSSY, SIFT_COLS_INT, SIFT_COLT_NUMERIC};
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_col::host::types::CVariantExcSummary;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
@@ -112,18 +112,8 @@ unsafe fn sift_f2agg_mcxt_create(
 ) -> *mut HostMemCtx {
     unsafe { crate::common::sift_f2agg_mcxt_create(parent, name, err) }
 }
-#[inline]
-pub(crate) unsafe fn sift_f2e_pg_read_sec_in_cx(
-    rel: *mut HostRel,
-    part: *const c_void,
-    tag: u16,
-    cx: *mut HostMemCtx,
-    len_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe { crate::map_helpers::sift_f2e_pg_read_sec_in_cx(rel, part, tag, cx, len_out, err) }
-}
 use crate::leaf::scan_api::sift_f2e_pg_part_read_sec;
+pub(crate) use crate::map_helpers::sift_f2e_pg_read_sec_in_cx;
 #[cfg(feature = "testing")]
 use crate::proj::merge::proj_phase_visit as totals_phase_visit;
 #[cfg(not(feature = "testing"))]
@@ -388,7 +378,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &CSiftF2GranOffer) -> bool {
             }
             let zlen = u64::from(ng) * zsz;
             let zoff = u64::from(phys as u32) * zlen;
-            let zbuf = sift_f2e_pg_alloc_huge_in_cx(
+            let zbuf = sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc_huge(
                 t.pcx,
                 zlen as usize,
                 SiftErrBuf::uninit_header().as_mut_ptr(),

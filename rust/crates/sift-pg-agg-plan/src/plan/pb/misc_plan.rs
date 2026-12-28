@@ -1,9 +1,8 @@
 use super::backend;
 use super::backend::query;
 use super::misc::{
-    cut_desc_rs, cut_find_rs, hybrid_par_add_partial_rs, hybrid_par_can_parallel_rs,
-    hybrid_par_shape_ok_rs, scope_memo_evict_oldest_rs, scope_memo_oldest_rs,
-    scope_memo_publish_rs, scope_memo_register_rs, slice_cuts_rs, text_qual_of_rs,
+    hybrid_par_can_parallel_rs, hybrid_par_shape_ok_rs, scope_memo_evict_oldest_rs,
+    scope_memo_oldest_rs, scope_memo_publish_rs, slice_cuts_rs, text_qual_of_rs,
 };
 use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_APPEND as TAG_APPEND, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
@@ -16,7 +15,6 @@ use super::{
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::consts::{TAG_CONST, TAG_VAR};
-use crate::plan::cte::window::sift_rs_cte_window_subquery_props;
 use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
@@ -296,44 +294,8 @@ pub(super) fn place_date_shift_key_rs(
     let host = PtRestHost::new(&_ext);
     date_shift::run_place_date_shift_key(&host, out_e as u64, group_exprs as u64)
 }
-pub(super) fn cte_window_subq_props_rs(
-    query: *mut c_void,
-    from: *mut c_void,
-    state: *mut c_void,
-    whole: bool,
-    refs: *mut c_void,
-    count: i32,
-    filter: *mut c_void,
-    project: *mut c_void,
-) -> Result<bool, SiftError> {
-    let mut matched = false;
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let st = unsafe {
-        crate::guard::run_ffi(&raw mut eb, || {
-            sift_rs_cte_window_subquery_props(
-                query,
-                from,
-                state,
-                whole,
-                refs.cast(),
-                count,
-                filter,
-                project.cast(),
-                &raw mut matched,
-            )
-        })
-    };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    Ok(matched)
-}
 pub(super) fn export_slice_cuts(e: *mut c_void, h: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(slice_cuts_rs(e.cast(), h)?)
-}
-pub(super) fn export_cut_find(c: *mut c_void, a: *mut c_void) -> Result<*mut c_void, SiftError> {
-    cut_find_rs(c, a)
-}
-pub(super) fn export_cut_desc(b: *mut c_void, a: *mut c_void) -> Result<(), SiftError> {
-    cut_desc_rs(b, a)
 }
 pub(super) fn export_hybrid_par_shape_ok(
     r: *mut c_void,
@@ -356,16 +318,6 @@ pub(super) fn export_hybrid_par_can_par(
 ) -> Result<u64, SiftError> {
     hybrid_par_can_parallel_rs(r.cast(), l, dj, rk, k, ks, qs.cast(), ql, cl.cast()).map(u64::from)
 }
-pub(super) fn export_hybrid_par_add_partial(
-    r: *mut c_void,
-    l: *mut sift_abi::HostRelOptInfo,
-    t: *mut c_void,
-    s: *mut c_void,
-    c: f64,
-    w: f64,
-) -> Result<(), SiftError> {
-    hybrid_par_add_partial_rs(r.cast(), l, t, s, c, w)
-}
 pub(super) fn export_text_qual_of(
     cl: *mut c_void,
     q: *mut c_void,
@@ -382,10 +334,4 @@ pub(super) fn export_scope_memo_oldest(ctx: *mut c_void) -> Result<u64, SiftErro
 }
 pub(super) fn export_scope_memo_evict(ctx: *mut c_void) -> Result<u64, SiftError> {
     Ok(u64::from(scope_memo_evict_oldest_rs(ctx)?))
-}
-pub(super) fn export_scope_memo_register(
-    reg: *mut c_void,
-    k: *mut c_void,
-) -> Result<(), SiftError> {
-    scope_memo_register_rs(reg.cast(), k)
 }

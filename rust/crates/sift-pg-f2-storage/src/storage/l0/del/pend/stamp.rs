@@ -62,17 +62,6 @@ pub unsafe extern "C" fn sift_pdel_idx_release(
         unsafe { sift_pdel_idx_free(px) };
     }
 }
-pub unsafe fn sift_pend_del_release_until(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    head: u32,
-    stop: u32,
-) {
-    if head == INVALID_BLOCK_NUMBER || head == stop {
-        return;
-    }
-    unsafe { sift_r3_pend_release_until_quiet(rel, part_id, head, stop) };
-}
 pub unsafe extern "C" fn sift_pdel_idx_build(p_0: *const u64, p_1: c_int) -> *mut CPendDelIndex {
     unsafe {
         pg_global::result_out(core::ptr::null_mut(), |out| {
@@ -196,7 +185,7 @@ pub unsafe extern "C" fn sift_pend_del_read(
         })
     }
 }
-pub unsafe extern "C" fn sift_r3_pend_del_read_chain(
+pub unsafe fn sift_r3_pend_del_read_chain(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     head: u32,
@@ -380,40 +369,5 @@ pub unsafe fn sift_r3_pend_del_settleable(
         *nrecs_out = nrecs;
         *out_k = k;
         Ok(())
-    }
-}
-pub unsafe fn sift_r3_pend_del_passthrough(
-    op: c_int,
-    rel: *mut sift_abi::HostRel,
-    a0: u64,
-    a1: *const c_void,
-    a2: *const c_void,
-    a3: *mut c_void,
-    a4: c_int,
-    a5: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let mut eb = SiftErrBuf::default();
-            let st = match op {
-                0 => sift_r3_pend_meta_new_try(rel, a1.cast_mut(), a3.cast(), &mut eb),
-                1 => sift_r3_pend_meta_release_try(rel, a5, &mut eb),
-                2 => sift_r3_pend_can_place_try(
-                    rel,
-                    a1.cast(),
-                    a2.cast(),
-                    a3.cast(),
-                    a4,
-                    a3.cast(),
-                    &mut eb,
-                ),
-                _ => SiftStatus::Ok,
-            };
-            sift_pg_base::pg::error::check_status(st, &eb)?;
-            let _ = a0;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
     }
 }

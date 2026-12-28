@@ -4,6 +4,7 @@
 //!
 //! 100% `#![forbid(unsafe_code)]`.
 
+use crate::agg_root::{PG_FLOAT4OID, PG_FLOAT8OID, PG_NUMERICOID, PG_TEXTOID, PG_VARCHAROID};
 use sift_vec::{f8_is_signaling, f8_quiet};
 
 pub use sift_abi::agg::{
@@ -13,12 +14,7 @@ pub use sift_abi::agg::{
     SAGG_SUM_DISTINCT, SAGG_VAR_POP, SAGG_VAR_SAMP,
 };
 
-const PG_FLOAT4OID: u32 = 700;
-const PG_FLOAT8OID: u32 = 701;
-const PG_NUMERICOID: u32 = 1700;
-const PG_TEXTOID: u32 = 25;
-const PG_BPCHAROID: u32 = 1042;
-const PG_VARCHAROID: u32 = 1043;
+pub(crate) const PG_BPCHAROID: u32 = 1042;
 
 pub const AGGW_NAN: i64 = i64::MIN;
 

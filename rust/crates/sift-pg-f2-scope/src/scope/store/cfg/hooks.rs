@@ -7,9 +7,8 @@ use sift_f2_scope_store::cfg_plan::{
 };
 use sift_f2_scope_store::hooks_exec2::{
     ScopeRefId, build_group_estart, cow_dir_any_moved, cow_dir_patch_headers,
-    filter_live_replaced_rows, merge_unique_i64, pair_cache_entry_bytes, pair_pages_bsearch_span,
-    replacement_row_limit, scope_refs_cas_match, scope_refs_superseded_pairs,
-    select_delta_patch_rows,
+    filter_live_replaced_rows, merge_unique_i64, pair_pages_bsearch_span, scope_refs_cas_match,
+    scope_refs_superseded_pairs, select_delta_patch_rows,
 };
 pub(crate) unsafe fn sift_rs_f2b_build_group_estart(
     counts: &[i64],
@@ -92,9 +91,6 @@ pub(crate) unsafe fn sift_rs_f2b_filter_live_replaced(
         live.len() as u32
     }
 }
-pub(crate) fn sift_rs_f2b_replacement_row_limit(cap: u64, eligible: u64) -> u64 {
-    replacement_row_limit(cap, eligible)
-}
 #[derive(Copy, Clone, Debug, Default)]
 pub struct F2bScopeRefIdC {
     pub scope_ord: u16,
@@ -167,16 +163,6 @@ pub(crate) unsafe fn sift_rs_f2b_merge_unique_i64(a: &[i64], b: &[i64], out: *mu
 }
 pub(crate) fn sift_rs_f2b_pair_pages_bsearch(span_ids: &[i64], target: i64) -> u32 {
     pair_pages_bsearch_span(span_ids, target) as u32
-}
-pub(crate) fn sift_rs_f2b_pair_cache_bytes(
-    pair_map_size: usize,
-    nmembers: u32,
-    nkeys: u32,
-    npairs: u64,
-    nk: u32,
-    nunk: u32,
-) -> usize {
-    pair_cache_entry_bytes(pair_map_size, nmembers, nkeys, npairs, nk, nunk)
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

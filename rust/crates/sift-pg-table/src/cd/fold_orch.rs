@@ -123,7 +123,7 @@ pub use crate::leaf::cd_fold::{
     cd_trail_read_blk_try as sift_pg_cd_trail_read_blk_try,
     cd_xlog_pages_written as sift_pg_cd_xlog_pages_written,
 };
-pub unsafe extern "C" fn trail_read_blk_cb(
+pub unsafe fn trail_read_blk_cb(
     ctx: *mut c_void,
     blk: u32,
     dst: *mut c_char,
@@ -271,7 +271,7 @@ pub unsafe extern "C" fn trail_page_at_cb(
 pub unsafe extern "C" fn trail_page_cb(ctx: *mut c_void, i: c_int, nr: *mut u32) -> *const c_char {
     unsafe { trail_page_at_cb(ctx, i, ptr::null_mut(), nr) }
 }
-unsafe extern "C" fn fo_open_hook_cb(
+unsafe fn fo_open_hook_cb(
     ctx: *mut c_void,
     is_pace: bool,
     pt: *const FmPatch,

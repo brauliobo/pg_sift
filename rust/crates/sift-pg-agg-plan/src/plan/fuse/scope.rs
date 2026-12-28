@@ -536,7 +536,7 @@ pub unsafe extern "C" fn sift_agg_fuse_keep(
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_fuse_detach(arm: *mut CSiftAggFuseArm) {
+pub unsafe fn sift_agg_fuse_detach(arm: *mut CSiftAggFuseArm) {
     unsafe {
         if !(*arm).started {
             (*arm).detached = true;

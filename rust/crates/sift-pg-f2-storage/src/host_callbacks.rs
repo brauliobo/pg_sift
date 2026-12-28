@@ -23,7 +23,7 @@ pub static sift_vtbl_f2_storage_host: sift_pg_base::FnTable<15> = sift_pg_base::
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<437> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<435> = sift_pg_base::FnTable([
     crate::storage::build::scan::compile_preds as *const core::ffi::c_void,
     crate::storage::build::scan::load_rest as *const core::ffi::c_void,
     crate::manifest::rt::io_meta::sift_blk_pin as *const core::ffi::c_void,
@@ -132,7 +132,7 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<437> = sift_pg_ba
     crate::storage::root::check::heap::sift_f2_check_heap as *const core::ffi::c_void,
     crate::storage::root::check::heap::sift_f2_check_keys as *const core::ffi::c_void,
     crate::storage::root::maint::maint::sift_f2_check_relation as *const core::ffi::c_void,
-    crate::storage::root::plan::connect::sift_f2_connect_alter as *const core::ffi::c_void,
+    crate::manifest::rt::io_meta::sift_xlog_catch_release as *const core::ffi::c_void,
     crate::storage::root::view::sift_f2_decode_view as *const core::ffi::c_void,
     crate::storage::root::view::sift_f2_decode_view_a as *const core::ffi::c_void,
     crate::storage::root::dml::track::sift_f2_deletes_heard as *const core::ffi::c_void,
@@ -298,7 +298,7 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<437> = sift_pg_ba
     crate::storage::meta::plan::sift_meta_plan_cache_end as *const core::ffi::c_void,
     crate::storage::meta::plan::sift_meta_plan_cache_end_glob as *const core::ffi::c_void,
     crate::manifest::rt::io_meta::sift_meta_seal as *const core::ffi::c_void,
-    crate::manifest::mf::rt_owners::sift_mf_walk_owners as *const core::ffi::c_void,
+    crate::storage::build::scan::exec_walk::walk_units as *const core::ffi::c_void,
     crate::storage::codec::p1::api::sift_p1_build_shared_codecs as *const core::ffi::c_void,
     crate::storage::codec::p1::api::sift_p1_summary_begin as *const core::ffi::c_void,
     crate::storage::codec::p1::api::sift_p1_summary_serialize as *const core::ffi::c_void,
@@ -494,8 +494,6 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<437> = sift_pg_ba
     crate::storage::part::vis::sift_vis_snap_xmin as *const core::ffi::c_void,
     crate::storage::compact::vacuum_vm::sift_vm_dirty_free as *const core::ffi::c_void,
     crate::storage::compact::vacuum_vm::sift_vm_dirty_overlaps as *const core::ffi::c_void,
-    crate::manifest::rt::io_meta::sift_xlog_catch_release as *const core::ffi::c_void,
-    crate::storage::build::scan::exec_walk::walk_units as *const core::ffi::c_void,
 ]);
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]

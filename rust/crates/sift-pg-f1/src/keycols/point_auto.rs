@@ -11,10 +11,7 @@ use core::ffi::c_char;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-pub(crate) unsafe fn auto_point_impl(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<(), SiftError> {
+pub unsafe fn auto_point_impl(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
             < i32::from(SIFT_COL_FORMAT_PRESENCE)
@@ -150,12 +147,7 @@ pub unsafe fn sift_rs_col_auto_gorder(
 ) -> Result<(), SiftError> {
     unsafe { auto_gorder_impl(heap, index, layout) }
 }
-pub unsafe fn sift_rs_col_auto_point(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<(), SiftError> {
-    unsafe { auto_point_impl(heap, index) }
-}
+pub use self::auto_point_impl as sift_rs_col_auto_point;
 pub unsafe fn sift_rs_col_build_gap(
     heap: *mut HostRel,
     index: *mut HostRel,

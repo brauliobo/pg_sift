@@ -14,8 +14,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::hybrid_ops::{
     EmitGranSummary, HybLineageItem, SIFT_KEY_BYTES_MAX, choose_subrange_splits,
     classify_granule_xids, compute_emit_dir_layout, compute_time_strides, compute_zone_f8,
-    compute_zone_int, hybrid_parts_disjoint, hybrid_pass_should_freeze,
-    match_interleave_rew_lineage, pack_str_dict_flat, plan_hyb_fill_chunks,
+    compute_zone_int, hybrid_parts_disjoint, match_interleave_rew_lineage, pack_str_dict_flat,
+    plan_hyb_fill_chunks,
 };
 pub use sift_pg_table::types::CSiftZone;
 #[repr(C)]
@@ -96,9 +96,6 @@ pub unsafe fn sift_compact_hybrid_parts_disjoint(
         }
         hybrid_parts_disjoint(&flags, &los, &his)
     }
-}
-pub(crate) fn sift_rs_hyb_should_freeze(gd_flags: u32, has_hc: bool, xid_status: c_int) -> bool {
-    hybrid_pass_should_freeze(gd_flags, has_hc, xid_status)
 }
 pub(crate) unsafe fn sift_rs_hyb_fill_plan(
     dir: *const CGranuleDesc,

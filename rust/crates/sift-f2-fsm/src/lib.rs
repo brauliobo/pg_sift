@@ -29,8 +29,7 @@ pub use coalesce::{
     release_guard_check_unheld, sort_extents_and_max_end,
 };
 pub use engine::FsmEngine;
-pub use engine_shrink::TailShrinkResult;
-pub use lifecycle::{BlockLifecycleHooks, FsmStats, NoopLifecycle, ShadowDiskLifecycle};
+pub use lifecycle::{BlockLifecycleHooks, FsmStats, NoopLifecycle};
 pub use pages::{FsmChainPage, FsmListPage, FsmRootPage};
 pub use quarantine::{
     FsmHorizons, QuarantinePeek, TailCoarse, eval_shrink_block, preview_horizon,

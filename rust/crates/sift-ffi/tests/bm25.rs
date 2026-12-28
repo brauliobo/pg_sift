@@ -341,7 +341,7 @@ fn bm25_analyze_config_tokenize_doc_and_prefixes() {
 
 #[test]
 fn bm25_fst_streaming_build_lookup_and_scan() {
-    extern "C" fn const_hash(_p: *const u8, _n: usize) -> u64 {
+    fn const_hash(_p: *const u8, _n: usize) -> u64 {
         42
     }
 

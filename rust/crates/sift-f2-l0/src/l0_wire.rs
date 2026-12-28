@@ -5,8 +5,8 @@ use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_PAYLOAD, Sift
 use sift_host::SiftError;
 
 use crate::wire::{
-    INVALID_BLOCK_NO, INVALID_FULL_XID, KeyBound, pack_tid, put_u16, put_u32, put_u64, read_u16,
-    read_u32, read_u64, tid_block, tid_offset,
+    INVALID_BLOCK_NO, INVALID_FULL_XID, pack_tid, put_u16, put_u32, put_u64, read_u16, read_u32,
+    read_u64, tid_block, tid_offset,
 };
 
 pub const SIFT_L0_SLAB_MAGIC: u32 = 0x4C30_5342; // "L0SB"
@@ -20,12 +20,9 @@ pub(crate) const SIFT_L0_SLAB_NOCRC_OPEN: u16 = 1 << 4;
 
 pub(crate) const SIFT_L0_SLAB_WATCHDOG_PAGES: u32 = 128;
 pub const SIFT_L0_SLAB_FLUSH_ROWS: u32 = 4096;
-pub(crate) const SIFT_L0_BATCH_ROW_COMPACT: u16 = 1;
 
 pub const SIFT_L0_SLAB_HDR_SIZE: usize = 40;
 pub const SIFT_L0_SLAB_ROOM: usize = SIFT_PAGE_PAYLOAD - SIFT_L0_SLAB_HDR_SIZE; // 8112
-pub(crate) const SIFT_L0_BATCH_HDR_SIZE: usize = 96;
-pub(crate) const SIFT_L0_COMPACT_HDR_SIZE: usize = 16;
 
 pub const SIFT_L0_SHARD_ABS_MAX: usize = 8;
 pub const SIFT_L0_SHARD_DIR_SIZE: usize = 152;
@@ -117,60 +114,6 @@ impl L0SlabPageHeader {
     #[inline]
     pub(crate) const fn is_heapref(&self) -> bool {
         (self.flags & SIFT_L0_SLAB_HEAPREF) != 0
-    }
-}
-
-/// Wire 96-byte `SiftL0BatchHeader` (compact batches serialize only the first 16 bytes).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct L0BatchHeader {
-    pub nrows: u16,
-    pub flags: u16,
-    pub bytes: u32,
-    pub xmin: u32,
-    pub cmin: u32,
-    pub key_lo: KeyBound,
-    pub key_hi: KeyBound,
-}
-
-impl L0BatchHeader {
-    #[inline]
-    pub const fn is_compact(&self) -> bool {
-        (self.flags & SIFT_L0_BATCH_ROW_COMPACT) != 0
-    }
-
-    pub fn decode(buf: &[u8]) -> Result<Self, SiftError> {
-        if buf.len() < SIFT_L0_COMPACT_HDR_SIZE {
-            return Err(corrupt("L0 batch header truncated"));
-        }
-        let nrows = read_u16(buf, 0)?;
-        let flags = read_u16(buf, 2)?;
-        let bytes = read_u32(buf, 4)?;
-        let xmin = read_u32(buf, 8)?;
-        let cmin = read_u32(buf, 12)?;
-        let compact = (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0;
-        let hdr_len = if compact {
-            SIFT_L0_COMPACT_HDR_SIZE
-        } else {
-            SIFT_L0_BATCH_HDR_SIZE
-        };
-        if (bytes as usize) <= hdr_len || (bytes & 7) != 0 || (bytes as usize) > buf.len() {
-            return Err(corrupt("L0 batch record bytes invalid or out of bounds"));
-        }
-        let mut key_lo = KeyBound::ZERO;
-        let mut key_hi = KeyBound::ZERO;
-        if !compact {
-            key_lo.bytes.copy_from_slice(&buf[16..56]);
-            key_hi.bytes.copy_from_slice(&buf[56..96]);
-        }
-        Ok(Self {
-            nrows,
-            flags,
-            bytes,
-            xmin,
-            cmin,
-            key_lo,
-            key_hi,
-        })
     }
 }
 

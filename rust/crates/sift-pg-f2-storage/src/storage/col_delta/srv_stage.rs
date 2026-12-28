@@ -188,7 +188,7 @@ struct LocateCurrent {
     tail: *mut CSiftPartTailView,
     range: *const CF2KeyRange,
 }
-unsafe extern "C" fn not_moved_on_cb(
+unsafe fn not_moved_on_cb(
     gb_raw: *const c_void,
     entry: *const CSiftPartitionEntry,
     row: c_int,
@@ -219,7 +219,7 @@ unsafe extern "C" fn not_moved_on_cb(
         ok
     }
 }
-unsafe extern "C" fn locate_remapped_cb(
+unsafe fn locate_remapped_cb(
     view_raw: *const c_void,
     _read: *const c_void,
     tid: u64,

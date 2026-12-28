@@ -504,7 +504,7 @@ fn rdep_builder_validate_and_lookup_all_encodings() {
     };
     assert!(clen > 0);
     let mut got_slices = Vec::<u32>::new();
-    unsafe extern "C" fn push_slice(arg: *mut c_void, sid: u32) {
+    unsafe fn push_slice(arg: *mut c_void, sid: u32) {
         // SAFETY: `arg` points to `Vec<u32>`.
         unsafe { (&mut *arg.cast::<Vec<u32>>()).push(sid) };
     }

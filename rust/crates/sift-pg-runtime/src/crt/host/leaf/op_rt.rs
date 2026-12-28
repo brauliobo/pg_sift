@@ -42,7 +42,7 @@ unsafe extern "C" fn mc_same_group(
     a: *const crate::shm::combiner::CCombHdr,
     b: *const crate::shm::combiner::CCombHdr,
 ) -> bool {
-    unsafe { crate::crt::host::runtime::sift_crt_mc_same_relation(a, b) }
+    unsafe { crate::crt::manifest_combiner::sift_rs_r3_mc_same_relation(a, b) }
 }
 unsafe extern "C" fn mc_apply_batch(
     ctx: *mut c_void,

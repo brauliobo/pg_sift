@@ -5,11 +5,11 @@ use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys, sift_rs_cunit
 use crate::core::{SIFT_SB_PAGES, SiftCUnitViewC};
 use crate::host::sift_cdict_retire;
 use crate::seg::core::{
-    SiftSrRangeC, cseg_close_impl, cseg_live_impl, cseg_open_impl, cseg_unit_fill_impl,
-    cseg_unit_head_impl, cseg_unit_impl, cseg_unit_view_impl, seg_is_scope, seg_read_impl,
-    seg_read_stream_impl, sift_cseg_unit_head_span, sift_r3_dir_copy, sift_r3_dir_read,
-    sift_r3_dir_segs, sift_r3_dir_set_nsegs, sift_r3_live_dirty_scan, sift_r3_live_ndead,
-    sift_r3_sr_read_ranges, unit_dirty_impl,
+    SiftSrRangeC, cseg_close_impl, cseg_open_impl, cseg_unit_fill_impl, cseg_unit_head_impl,
+    cseg_unit_impl, cseg_unit_view_impl, seg_is_scope, seg_read_impl, seg_read_stream_impl,
+    sift_cseg_unit_head_span, sift_r3_dir_copy, sift_r3_dir_read, sift_r3_dir_segs,
+    sift_r3_dir_set_nsegs, sift_r3_live_dirty_scan, sift_r3_live_ndead, sift_r3_sr_read_ranges,
+    unit_dirty_impl,
 };
 use crate::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref};
 use core::ffi::{c_int, c_void};
@@ -314,13 +314,6 @@ pub unsafe fn sift_rs_cseg_dirty_units(
         let mut any = false;
         host_result!(sift_r3_live_dirty_scan(seg, 0, s.nsb, bits, &mut any))
     }
-}
-pub unsafe fn sift_rs_cseg_live(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    bits: *mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { cseg_live_impl(seg, u, bits) }
 }
 pub unsafe fn sift_rs_cseg_live_rows(
     seg: *mut SiftColSegmentC,

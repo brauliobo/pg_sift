@@ -1,9 +1,9 @@
 use crate::c::{sift_host_check_interrupts, sift_host_realloc};
 use crate::f2::storage::abi::base::{
     CColPred, CDictPredCache, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_SKIP_INDEX, pg_alloc, pg_free,
-    sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store, sift_f2d_collation_undecided,
-    sift_f2d_current_mcxt, sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section,
-    sift_f2d_pred_i64_set_try, sift_f2d_undecided,
+    sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store, sift_f2d_current_mcxt,
+    sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section, sift_f2d_pred_i64_set_try,
+    sift_f2d_undecided,
 };
 use crate::f2::storage::common::{corrupt_err, oom_err};
 use core::ffi::{c_int, c_void};
@@ -195,9 +195,7 @@ fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
         }
     }
 }
-fn hash_in(sorted: &[u8], nd: usize, h: u64) -> bool {
-    sift_granule::skip::hash_in_sorted_bytes(sorted, nd, h)
-}
+use sift_granule::skip::hash_in_sorted_bytes as hash_in;
 fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
     unsafe {
         let p = &*q.p;

@@ -7,6 +7,7 @@ pub mod analyze;
 pub mod match_doc;
 pub mod parse;
 
+pub use crate::SIFT_MAX_LEAVES;
 pub use analyze::{AnalyzeHooks, analyze_query_with_hooks, weigh_fields_checked};
 pub use match_doc::{fuzzy_dead_prefix, lev_within_u32, prefix_of_hashed_bytes, wild_match};
 pub use parse::{QueryLimits, deparse_query_with_fmt, parse_query_bytes_with_limits};
@@ -15,7 +16,6 @@ use crate::dict::nfa::Nfa;
 
 pub const SIFT_QUERY_MAX_BYTES: usize = 256 * 1024;
 pub const SIFT_QUERY_ANY_MAX_BYTES: usize = 1024 * 1024;
-pub const SIFT_MAX_LEAVES: usize = 65_535;
 pub const SIFT_MAX_DEPTH: usize = 1024;
 pub const SIFT_MAX_PHRASE: usize = 4096;
 pub const SIFT_MAX_BOOST: f64 = 1e18;

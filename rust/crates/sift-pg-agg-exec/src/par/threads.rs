@@ -4,19 +4,9 @@ pub use crate::par::derive::CSiftStrRef;
 use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 use sift_agg_exec::par::threads_pack::{
-    UnpackedAcc, decode_dist_keys, grp_agg_words, par_add_leaf_slot, par_distinct_why_code,
-    unpack_dist_accs, unpack_grp_accs, unpack_grp_keys, unpack_pin_fold_accs, unpack_pin_word_keys,
+    UnpackedAcc, decode_dist_keys, par_add_leaf_slot, par_distinct_why_code, unpack_dist_accs,
+    unpack_grp_accs, unpack_grp_keys, unpack_pin_fold_accs, unpack_pin_word_keys,
 };
-pub fn sift_rs_par_grp_agg_words(
-    kind: u32,
-    typid: u32,
-    has_fclause: bool,
-    nxcols: c_int,
-    has_derive: bool,
-    exact_float: bool,
-) -> c_int {
-    grp_agg_words(kind, typid, has_fclause, nxcols, has_derive, exact_float)
-}
 #[inline]
 fn copy_str_keys(
     nku: usize,

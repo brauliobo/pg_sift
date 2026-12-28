@@ -25,7 +25,7 @@ const fn align_up(v: usize, a: usize) -> usize {
     (v + a - 1) & !(a - 1)
 }
 #[inline]
-const fn mq_size_for(n_workers: c_int) -> usize {
+pub const fn sift_rs_par_mq_size_for(n_workers: c_int) -> usize {
     if n_workers >= SIFT_RADIX_MQ_WIDE_WORKERS {
         SIFT_RADIX_MQ_WIDE_SIZE
     } else {
@@ -50,10 +50,7 @@ pub fn sift_rs_par_coord_size(
     n_workers: c_int,
 ) -> usize {
     sift_rs_par_coord_size_custom(coord_sizeof, morsel1_sizeof, shm_align, max_chunks)
-        + mq_size_for(n_workers) * (n_workers as usize)
-}
-pub fn sift_rs_par_mq_size_for(n_workers: c_int) -> usize {
-    mq_size_for(n_workers)
+        + sift_rs_par_mq_size_for(n_workers) * (n_workers as usize)
 }
 pub fn sift_rs_par_budget_chunks(hash_mem_limit: u64) -> u32 {
     let budget = (hash_mem_limit / 2).min(SIFT_RADIX_DSM_POOL_MAX_BYTES);

@@ -468,7 +468,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_to_cache_entry(
         }
     }
 }
-pub type SlabOwnsAnyFn = unsafe extern "C" fn(
+pub type SlabOwnsAnyFn = unsafe fn(
     arg: *mut c_void,
     member: i64,
     owns_out: *mut bool,
@@ -728,7 +728,7 @@ pub(crate) fn sift_rs_f2b_entry_meets_span(
         cd_flags,
     )
 }
-pub type RouteEditedOwnsFn = unsafe extern "C" fn(
+pub type RouteEditedOwnsFn = unsafe fn(
     ctx: *mut c_void,
     member: i64,
     skeys: *const i64,
@@ -736,7 +736,7 @@ pub type RouteEditedOwnsFn = unsafe extern "C" fn(
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-pub type RouteCkptLookupFn = unsafe extern "C" fn(
+pub type RouteCkptLookupFn = unsafe fn(
     ctx: *mut c_void,
     member: i64,
     buf: *mut i64,

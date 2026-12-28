@@ -579,8 +579,3 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(unused)]
-pub fn _unused_refs() {
-    let _ = &raw const sift_agg_scope_path_methods;
-    let _ = lappend_oid;
-}

@@ -284,7 +284,7 @@ pub unsafe fn sift_seg_attr_page_mask(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_attr_ncols(
+pub unsafe fn sift_rs_r3_seg_attr_ncols(
     seg: *mut CSiftSegment,
     out: *mut c_int,
     err: *mut SiftErrBuf,
@@ -376,7 +376,7 @@ pub unsafe fn sift_rs_r3_seg_attr_excludes(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_block_attr(
+pub unsafe fn sift_rs_r3_seg_block_attr(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
     block: c_int,

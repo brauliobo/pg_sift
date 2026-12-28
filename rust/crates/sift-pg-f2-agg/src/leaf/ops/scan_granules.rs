@@ -20,7 +20,7 @@ use sift_pg_f2_storage::storage::abi::consts::SIFT_CDCOL_HAS_TAG;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{
-    F2AggLeafArgs, call_b, pg_bms_is_member, pg_chunk_cx, pg_mcxt_alloc, pg_mcxt_alloc_huge,
+    F2AggLeafArgs, call_b, pg_bms_is_member, pg_chunk_cx, pg_mcxt_alloc,
 };
 #[inline]
 pub(crate) unsafe fn sift_f2e_pg_bms_is_member(
@@ -28,14 +28,6 @@ pub(crate) unsafe fn sift_f2e_pg_bms_is_member(
     bms: *const sift_abi::PgBitmapset,
 ) -> bool {
     unsafe { pg_bms_is_member(x, bms) }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2e_pg_alloc_huge_in_cx(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe { pg_mcxt_alloc_huge(cx, bytes, err) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2e_pg_totals_merge_cells(

@@ -385,38 +385,6 @@ pub(crate) unsafe fn elem_cell_passes_inner(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_agg_preagg_elem_cell_passes(
-    o: *const CSiftF2GranOffer,
-    preds: *const SiftColPred,
-    npred: c_int,
-    cd: *const CSiftPreaggCubeDesc,
-    dicts: *const CSiftKeyDict,
-    grp: *const CSiftPreaggGroupHdr,
-    pbind: *const CSiftPreaggPredBind,
-    eb: *const CSiftPreaggElemBind,
-    psets: *mut CSiftPredSet,
-    key_dim: c_int,
-    is_per_fact: bool,
-    use_vq_cells: bool,
-) -> bool {
-    unsafe {
-        elem_cell_passes_inner(
-            o,
-            preds,
-            npred,
-            cd,
-            dicts,
-            grp,
-            pbind,
-            eb,
-            psets,
-            key_dim,
-            is_per_fact,
-            use_vq_cells,
-        )
-    }
-}
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_preagg_elem_verify_cells(
     o: *const CSiftF2GranOffer,
     preds: *const SiftColPred,

@@ -362,7 +362,6 @@ typedef struct SiftScopeInputLayout
 	int			n_exprs;
 } SiftScopeInputLayout;
 #define sift_agg_scope_input_layout ((void (*)(const ScopeSpec *sp, int n_ps, int n_exprs, SiftScopeInputLayout *out)) sift_vtbl_agg_plan_host_pg[252])
-extern void sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 typedef struct ScopeShow
 {
 	Relation	rel;
@@ -432,7 +431,6 @@ typedef enum ScopeTimeGrain
 {
 	SCOPE_GRAIN_MONTH = 0,
 	SCOPE_GRAIN_YEAR = 1,
-	SCOPE_GRAIN_DAY = 2,
 	SCOPE_GRAIN_QUARTER = 3,
 	SCOPE_GRAIN_WEEK = 4
 } ScopeTimeGrain;

@@ -440,7 +440,6 @@ typedef struct SiftAggRelSource
 extern bool sift_agg_base_rel_ok(PlannerInfo *root, RelOptInfo *rel);
 extern bool sift_agg_source_usable(const SiftAggRelSource *s);
 #define sift_agg_source_scan_price ((void (*)(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *s, AttrNumber key, Cost *open, Cost *total)) sift_vtbl_agg_plan_host_pg[271])
-#define sift_agg_source_filter_price ((void (*)(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *s, AttrNumber key, Cost *open, Cost *total)) sift_vtbl_agg_plan_host_pg[270])
 extern AttrNumber sift_agg_table_lead(Oid relid);
 extern void sift_agg_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total);
 extern SiftAggRelSource *sift_agg_rel_sources_alloc(PlannerInfo *root, RelOptInfo *rel, int *n);

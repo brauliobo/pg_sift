@@ -530,7 +530,7 @@ fn explain_grouping_res(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_agg_explain_grouping(
+pub unsafe fn sift_agg_explain_grouping(
     spec: *const CSiftAggSpec,
     keys: *mut sift_abi::PgList,
     es: *mut sift_abi::PgExplainState,

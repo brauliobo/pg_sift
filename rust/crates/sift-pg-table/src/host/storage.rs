@@ -183,12 +183,12 @@ rs_unsafe fn sift_r3_part_open(
     out: *mut *mut sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_try fn sift_r3_part_open_desc(
+rs_try fn sift_r3_part_open_desc(
     rel: *mut HostRel,
     d: *const CPartDesc,
     a2: u32,
     out: *mut *mut sift_pg_col::host::types::CSiftPart);
-c_try fn sift_r3_part_read_section(
+rs_try fn sift_r3_part_read_section(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,

@@ -1,4 +1,4 @@
-pub use sift_pg_agg_abi::sys::shm_agg_join::{PgCb, PgExtCb};
+pub use sift_pg_agg_abi::sys::shm_agg_join::PgExtCb;
 pub mod exports;
 pub mod ext;
 pub(crate) mod pg;

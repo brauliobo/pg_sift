@@ -5,9 +5,8 @@ use crate::shared::{SiftDropResult, SiftPartDesc};
 use core::ffi::{c_char, c_int};
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_f2_derived::check::{
-    Linked, Recorded, collect_packed_dv_src_gens, dv_base_identity_matches, granules_agree,
-    is_packed_dv_root, ledger_totals, missing_base_part_is_corrupt, plan_dv_check_extent,
-    totals_agree,
+    Linked, Recorded, collect_packed_dv_src_gens, granules_agree, ledger_totals,
+    plan_dv_check_extent, totals_agree,
 };
 use sift_f2_derived::retention::{PartAge, newest_xid, positions, vblock_span};
 use sift_pg_core::sys::root::col::abi::{SiftColValUnion, SiftColValue};
@@ -200,9 +199,6 @@ pub unsafe extern "C" fn sift_derived_cell_value(
     };
     value
 }
-pub(crate) fn sift_derived_is_packed_dv_root(derived_gen: u64, granule: u32, flags: u32) -> bool {
-    is_packed_dv_root(derived_gen, granule, flags)
-}
 pub(crate) unsafe fn sift_derived_packed_dv_src_gens(
     records: &[SiftDerivedRecord],
     n: c_int,
@@ -221,21 +217,6 @@ pub(crate) unsafe fn sift_derived_packed_dv_src_gens(
         }
         gens.len() as c_int
     }
-}
-pub(crate) fn sift_derived_dv_base_matches(
-    has_rel: bool,
-    rel_number: u32,
-    spc_oid: u32,
-    hdr_rel_number: u32,
-    hdr_spc_oid: u32,
-) -> bool {
-    dv_base_identity_matches(has_rel, rel_number, spc_oid, hdr_rel_number, hdr_spc_oid)
-}
-pub(crate) fn sift_derived_missing_base_corrupt(
-    base_manifest_version: u64,
-    synced_version: u64,
-) -> bool {
-    missing_base_part_is_corrupt(base_manifest_version, synced_version)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_derived_plan_dv_check_extent(

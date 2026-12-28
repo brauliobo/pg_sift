@@ -122,10 +122,6 @@ pub unsafe fn sift_r3_stg_bulk_budget() -> u64 {
     wm.max(crate::host::sift_mem_budget_bytes(2, 1, 4) as u64)
 }
 #[inline]
-pub unsafe fn sift_r3_stg_relid(rel: *mut HostRel) -> u32 {
-    unsafe { sift_r3_host_rel_oid(rel) }
-}
-#[inline]
 pub unsafe fn sift_r3_stg_rowbuf_drop_sub_try(
     rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     sub: u32,
@@ -213,10 +209,6 @@ pub use crate::f2::storage::l0::ops::pg::stage::{
     sift_r3_stg_update_pool_reset, sift_r3_stg_update_pool_set_budget, sift_r3_stg_work_mem_bytes,
 };
 #[inline]
-unsafe fn sift_r3_host_rel_oid(rel: *mut HostRel) -> u32 {
-    unsafe { crate::pg::externs::sift_r3_host_rel_oid(rel) }
-}
-#[inline]
 fn stage_mem(st: *mut HostTransactionStage) -> u64 {
     unsafe {
         let base = *st_mem_bytes_mut(st);
@@ -266,12 +258,12 @@ fn stage_of(rel: *mut HostRel) -> *mut HostTransactionStage {
         let loc = sift_r3_uniq_rel_locator(rel);
         let st = stage_find(&loc);
         if !st.is_null() {
-            *st_relid_mut(st) = sift_r3_stg_relid(rel);
+            *st_relid_mut(st) = crate::pg::externs::sift_r3_host_rel_oid(rel);
         }
         st
     }
 }
-unsafe extern "C" fn is_dropped_cb(
+unsafe fn is_dropped_cb(
     _rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     r: c_int,
     arg: *mut c_void,

@@ -25,8 +25,7 @@ use crate::host::{
 };
 pub use crate::leaf::aux::paths::*;
 use crate::leaf::{
-    CSiftF2PgIo, c_op, cd_op, d_op, sift_f2_pg_def_pth_op_try, sift_f2_pg_module_version,
-    sift_f2_pg_upg_op_try, tbl_extra,
+    CSiftF2PgIo, c_op, cd_op, d_op, sift_f2_pg_def_pth_op_try, sift_f2_pg_upg_op_try, tbl_extra,
 };
 use crate::row::orch::read_row_state_inner;
 use crate::types::CSiftColRemap;
@@ -165,9 +164,6 @@ pub unsafe fn upg_open_try(relid: u32, ro: *mut *mut HostRel, err: &mut SiftErrB
             err,
         )
     }
-}
-pub unsafe fn upg_module_version() -> *const c_char {
-    unsafe { sift_f2_pg_module_version() }
 }
 pub unsafe fn upg_peek_try(
     rel: *mut HostRel,

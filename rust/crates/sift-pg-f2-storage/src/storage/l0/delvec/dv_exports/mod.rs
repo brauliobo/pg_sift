@@ -188,7 +188,7 @@ pub unsafe fn sift_r3_dv_row_deleted(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_r3_dv_mask64(
+pub unsafe fn sift_r3_dv_mask64(
     g: *const CDvGran,
     snap: *mut HostSnap,
     words128: *mut u64,

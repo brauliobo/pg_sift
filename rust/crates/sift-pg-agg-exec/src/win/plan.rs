@@ -22,11 +22,8 @@ use crate::host::{
 };
 use crate::pg::externs::work_mem;
 use crate::shared::ile_keys_src::CSiftAggRelSource;
-use crate::unnest::leaf::{
-    CSiftAggWindowSpec, sift_rs_win_encode_frame_bits, sift_rs_win_finish_total_cost,
-};
+use crate::unnest::leaf::CSiftAggWindowSpec;
 use crate::vexpr::host::sift_agg_col_order_ok;
-use crate::win::func::sift_agg_win_order_free;
 use crate::win::partsort::sift_win_ps_type_ok;
 use crate::win::plan_exports::sift_agg_winx_order_free;
 use crate::win::plan_node::*;
@@ -152,7 +149,7 @@ fn run_condition(p: &mut WinPlan) -> Result<bool, SiftError> {
 fn private_of(p: &WinPlan) -> Result<*mut c_void, SiftError> {
     unsafe {
         let rf = node_fields(17, p.rel)?;
-        let fbits = sift_rs_win_encode_frame_bits(
+        let fbits = sift_agg_exec::unnest::leaf::win_encode_frame_bits(
             p.has_frame,
             p.frame.mode,
             p.frame.start_kind,
@@ -276,7 +273,7 @@ unsafe fn window_finish(
         let order_free = if !spec.winx.is_null() {
             sift_agg_winx_order_free(&raw const (*spec.winx).spec)
         } else {
-            sift_agg_win_order_free(&raw const spec.win)
+            crate::abi::bridges::sift_rs_win_order_free(&raw const spec.win)
         };
         if spec.win.n_ord == 0 && (spec.win.n_part == 0 || !order_free) {
             return Ok(false);
@@ -380,7 +377,7 @@ unsafe fn window_finish(
         } else {
             0.0
         };
-        total = sift_rs_win_finish_total_cost(
+        total = sift_agg_exec::unnest::leaf::win_finish_total_cost(
             total,
             rows,
             rel_rows,

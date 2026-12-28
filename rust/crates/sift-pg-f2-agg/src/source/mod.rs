@@ -1,6 +1,5 @@
 pub mod check_aux_api;
 pub mod check_sections;
-pub mod col_delta;
 pub mod datum_sink;
 pub mod plan_injective;
 pub mod pred;

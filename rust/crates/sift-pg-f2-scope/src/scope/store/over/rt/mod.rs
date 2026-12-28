@@ -25,8 +25,8 @@ use crate::scope::store::ops_api::{sift_f2s_mem_hold, sift_f2s_mem_release, sift
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::over::delta_rt::sift_f2s_slab_meas_null;
 use crate::scope::store::over::exec::{
-    sift_rs_f2b_added_months, sift_rs_f2b_key_runs, sift_rs_f2b_overlay_rows,
-    sift_rs_f2b_rowset_run_of, sift_rs_f2b_slab_row_in_span,
+    sift_rs_f2b_added_months, sift_rs_f2b_key_runs, sift_rs_f2b_rowset_run_of,
+    sift_rs_f2b_slab_row_in_span,
 };
 use crate::scope::store::over::rowset::{
     sift_rs_f2b_rowset_finish_cols, sift_rs_f2b_rowset_put_rows, sift_rs_f2b_rowset_room,
@@ -476,7 +476,7 @@ pub(crate) unsafe fn sift_f2s_rowset_finish(p_ptr: *mut CScopeParts, a_ptr: *mut
         a.sc = ptr::null();
     }
 }
-pub(crate) unsafe extern "C" fn over_owns_cb(
+pub(crate) unsafe fn over_owns_cb(
     arg: *mut c_void,
     member: i64,
     key: i64,
@@ -590,7 +590,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_added_months(
     }
 }
 pub extern "C" fn sift_f2s_overlay_rows(object_rows: u64) -> u64 {
-    sift_rs_f2b_overlay_rows(object_rows)
+    sift_f2_scope_store::over_exec::overlay_row_cap(object_rows)
 }
 pub(crate) unsafe fn sift_f2s_overlay_cap(p: *mut CScopeParts) -> u64 {
     sift_f2s_overlay_rows(unsafe { sift_f2s_parts_rows(p) })
@@ -626,7 +626,7 @@ pub(crate) unsafe fn sift_f2s_prime_slots(
         }
     }
 }
-pub(crate) unsafe extern "C" fn over_owns_any_cb(
+pub(crate) unsafe fn over_owns_any_cb(
     arg: *mut c_void,
     member: i64,
     owns_out: *mut bool,

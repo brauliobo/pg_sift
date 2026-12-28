@@ -59,7 +59,7 @@ pub struct CDerivedLookupKey {
     pub _pad: u32,
 }
 const _: () = assert!(size_of::<CDerivedLookupKey>() == 40);
-pub type RawInternFn = unsafe extern "C" fn(
+pub type RawInternFn = unsafe fn(
     arg: *mut c_void,
     out_idx: c_int,
     p: *const c_char,
@@ -67,7 +67,7 @@ pub type RawInternFn = unsafe extern "C" fn(
     hash: u32,
     code_out: *mut u32,
 ) -> bool;
-pub type RawNoteRefFn = unsafe extern "C" fn(
+pub type RawNoteRefFn = unsafe fn(
     arg: *mut c_void,
     slot: u32,
     fk: i64,

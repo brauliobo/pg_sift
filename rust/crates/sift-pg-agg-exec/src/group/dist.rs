@@ -55,7 +55,7 @@ pub unsafe fn sift_du64_count(d: *const c_void) -> u64 {
     unsafe { crate::pipe::pg_exec::sift_du64_count(d.cast()) }
 }
 #[inline]
-pub unsafe extern "C" fn sift_du64_free(d: *mut c_void) {
+pub unsafe fn sift_du64_free(d: *mut c_void) {
     unsafe { crate::pipe::pg_exec::sift_du64_free(d.cast()) }
 }
 #[inline]

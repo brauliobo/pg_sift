@@ -11,7 +11,6 @@ use crate::index_access::host::build::{
     bm25a_build_inv_admit_try, bm25a_build_inv_after, bm25a_build_inv_spill_try,
     bm25a_build_inv_write_tracked_try, bm25a_build_merge_limits, bm25a_build_merge_to_run_try,
     bm25a_build_progress_mem, bm25a_build_runs_write_tracked_try, bm25a_build_shrink_runs_try,
-    bm25a_build_shrink_work,
 };
 use crate::index_access::host::system::{
     bm25a_analyze_doc_try, bm25a_limit, bm25a_mcxt_mem_allocated, bm25a_mcxt_reset,
@@ -361,8 +360,8 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
             for &end in &ends {
                 let n = end - i;
                 let sp = spool_ranges(bs, &bs.runs[i..end]);
-                total_work += bm25a_build_shrink_work(
-                    bs.runs[i..].as_mut_ptr(),
+                total_work += crate::runs::entry::sift_shrink_work(
+                    (bs.runs[i..].as_mut_ptr()).cast(),
                     n as c_int,
                     group_fanin(bs, sp),
                     bs.budget,

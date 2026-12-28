@@ -51,8 +51,6 @@ pub use crate::f2::consts::{
 };
 pub const SIFT_AUX_SKIP_AGG_CAP: u64 = 67_108_864;
 pub const SIFT_AUX_SKIP_COMP_PERMILLE: u64 = 5;
-pub const SIFT_BASE_COMPRESSED: u32 = 4;
-pub const SIFT_BASE_REBUILT: u32 = 8;
 
 pub use crate::f2::consts::SIFT_BUILD_MAX_PARTS;
 pub const SIFT_BUILD_SAMPLE_RANGES: u32 = 32;

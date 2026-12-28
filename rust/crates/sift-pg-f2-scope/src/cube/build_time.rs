@@ -4,9 +4,8 @@ use crate::f2::cube::abi::{
     SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeDayTableC, SiftScopeExclKeyC,
     SiftScopeExclMonthCellC, SiftScopeL2RootC, SiftScopeMonthCellC, SiftScopeMonthTableC,
     SiftScopeSectionC, SiftScopeShapeC, SiftScopeYearCellC, SiftScopeYearEntryC,
-    sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_emit_stream_stitch_info,
-    sift_f2a_phase_visit_build_time, sift_f2a_sbld_build_close_files,
-    sift_f2a_sbld_end_close_files, sift_f2a_sbld_key_rec_set_l2, sift_f2a_sbld_pcw_abort,
+    sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_phase_visit_build_time,
+    sift_f2a_sbld_build_close_files, sift_f2a_sbld_end_close_files, sift_f2a_sbld_key_rec_set_l2,
     sift_f2a_sbld_run_close_files, sift_f2a_sbld_time_info, sift_f2a_scope_stream_range,
     sift_f2a_scope_write, sift_f2a_scpool_append, sift_f2a_scpool_attach_budget,
     sift_f2a_scpool_close, sift_f2a_scpool_init_blk, sift_f2a_scpool_init_entries,
@@ -552,7 +551,10 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
             year: core::mem::zeroed(),
             have_year: false,
         };
-        sift_f2a_emit_stream_stitch_info(st_stream, &mut out.st);
+        crate::f2::cube::emit_stream::finish::sift_emit_stream_stitch_info(
+            st_stream.cast(),
+            &mut out.st,
+        );
         sift_f2a_scpool_write_init((out.block_wr.as_mut_ptr()).cast(), blk_pool);
         let mcxt = sift_host_current_mcxt();
         crate::try_status!(sift_f2a_scpool_init_entries(dir_pool, mcxt, err));
@@ -655,7 +657,7 @@ pub(crate) unsafe fn sift_scope_build_abort(b: *mut crate::cube::abi::RustScopeB
         return;
     }
     unsafe {
-        sift_f2a_sbld_pcw_abort(b);
+        crate::f2::cube::part_contrib::sift_pcw_abort(b.cast());
         sift_f2a_sbld_build_close_files(b);
     }
 }

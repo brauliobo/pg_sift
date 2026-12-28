@@ -97,11 +97,8 @@ pub struct CSiftClause {
     pub npred: c_int,
     pub pred: [CSiftPred; SIFT_CLAUSE_MAX_PREDS],
 }
+use self::f8_cmp as cmp_f64_i32;
 use crate::abi::host_shims::{sift_host_numeric_cmp, sift_host_numeric_hash};
-#[inline]
-fn cmp_f64_i32(a: f64, b: f64) -> i32 {
-    f8_cmp(a, b)
-}
 #[inline]
 fn str_cell<'a>(v: &CSiftVec, r: usize) -> &'a [u8] {
     unsafe {

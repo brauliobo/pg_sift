@@ -235,10 +235,6 @@ pub(crate) fn resolve_kept_l1<P: CompactPartView>(
     }
 }
 
-fn match_hosts(parts: &[SiftPartDesc], v: &mut [Endpoint], best: &mut [Option<usize>]) {
-    match_hosts_sweep(parts, v, best);
-}
-
 pub(crate) fn strays_of(
     parts: &[SiftPartDesc],
     before_gens: &HashSet<u64>,
@@ -296,7 +292,7 @@ pub(crate) fn strays_of(
             });
         }
         hooks.on_phase(PlanPhase::MatchHosts);
-        match_hosts(parts, &mut v, &mut best);
+        crate::strays::match_hosts_sweep(parts, &mut v, &mut best);
     }
 
     let mut hosted_by = vec![Vec::new(); n];

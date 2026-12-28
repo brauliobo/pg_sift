@@ -242,10 +242,7 @@ pub(crate) unsafe fn sift_f2_trace_phase_total(tr: *mut c_void, phase: *const c_
         )
     };
 }
-#[inline]
-pub(crate) fn sift_f2_trace_step(n: i64, bytes: u64) {
-    crate::f2::manifest::prog_vm_rt::sift_f2_trace_step(n, bytes);
-}
+pub(crate) use crate::f2::manifest::prog_vm_rt::sift_f2_trace_step;
 #[inline]
 pub(crate) unsafe fn sift_f2_trace_end(tr: *mut c_void) {
     unsafe { crate::f2::manifest::prog_vm_rt::sift_f2_trace_end(tr.cast()) };

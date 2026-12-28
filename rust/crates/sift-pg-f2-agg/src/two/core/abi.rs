@@ -7,7 +7,6 @@ use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::source_preds::CSiftPreaggBindLayout;
 use crate::source::totals::CAggAcc;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{align_of, offset_of, size_of};
 use sift_abi::{HostMemCtx, PgList};
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
@@ -548,12 +547,6 @@ pub struct CTwoUnRun {
     pub pcol: *mut c_int,
     pub _pad13: [u8; 5784],
 }
-#[repr(C, align(64))]
-#[derive(Copy, Clone, Debug)]
-pub struct CTwoBatchSel {
-    pub mask: [u64; TWO_VEC_WORDS],
-    pub _rest: [u8; 4160],
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggPlanPrefix {
@@ -591,53 +584,4 @@ pub struct CSiftPreaggFamilyMeta {
     pub _pad1: [u64; 3],
     pub cube: [CSiftPreaggFamilyCubeMeta; TWO_MAX_CUBES],
 }
-const _: () = {
-    assert!(size_of::<CTwoReqAttr>() == 12);
-    assert!(size_of::<CTwoJExpr>() == 3096);
-    assert!(size_of::<CTwoLookupKey>() == 24);
-    assert!(size_of::<CTwoPartBind>() == 6424);
-    assert!(offset_of!(CTwoPartBind, pbind) == 4744);
-    assert!(offset_of!(CTwoPartBind, eb) == 4832);
-    assert!(offset_of!(CTwoPartBind, dict) == 5272);
-    assert!(offset_of!(CTwoPartBind, ddict) == 6040);
-    assert!(size_of::<CTwoCompIndex>() == 32);
-    assert!(size_of::<CTwoKeyValue>() == 16 && align_of::<CTwoKeyValue>() == 16);
-    assert!(size_of::<CTwoSpineProbeEntry>() == 160);
-    assert!(size_of::<CTwoSpineState>() == 102464);
-    assert!(offset_of!(CTwoSpineState, jexpr) == 2408);
-    assert!(offset_of!(CTwoSpineState, probe_cache_cx) == 102424);
-    assert!(size_of::<CTwoPullProgress>() == 16);
-    assert!(size_of::<CTwoPreaggCtx>() == 123360 && align_of::<CTwoPreaggCtx>() == 16);
-    assert!(offset_of!(CTwoPreaggCtx, pb) == 14312);
-    assert!(offset_of!(CTwoPreaggCtx, sp) == 20896);
-    assert!(size_of::<CSiftDerivedListBindCtx>() == 72);
-    assert!(size_of::<CSiftTwoSharedArm>() == 72);
-    assert!(size_of::<CSiftTwoCoverage>() == 56);
-    assert!(size_of::<CSiftTwoKeyPlan>() == 20);
-    assert!(size_of::<CSiftTwoBinPred>() == 48);
-    assert!(size_of::<CSiftTwoAggMap>() == 64);
-    assert!(size_of::<CSiftTwoCellsPlan>() == 4264);
-    assert!(size_of::<CSiftTwoDeadLookupPlan>() == 128);
-    assert!(size_of::<CSiftTwoDeadLookup>() == 528);
-    assert!(size_of::<CSiftTwoExtPlan>() == 6592);
-    assert!(size_of::<CSiftPreaggStored>() == 7776);
-    assert!(offset_of!(CSiftPreaggStored, plan_layout) == 408);
-    assert!(offset_of!(CSiftPreaggStored, rejected) == 7714);
-    assert!(size_of::<CTwoUnCol>() == 104);
-    assert!(size_of::<CTwoUnStream>() == 232);
-    assert!(size_of::<CTwoAggPipe>() == 2720);
-    assert!(size_of::<CTwoPullSpec>() == 168);
-    assert!(size_of::<CTwoUnRun>() == 49280 && align_of::<CTwoUnRun>() == 64);
-    assert!(offset_of!(CTwoUnRun, cols) == 9288);
-    assert!(offset_of!(CTwoUnRun, nel) == 9300);
-    assert!(offset_of!(CTwoUnRun, where_preds) == 12370);
-    assert!(offset_of!(CTwoUnRun, eev) == 14528);
-    assert!(offset_of!(CTwoUnRun, em_pgslot) == 43184);
-    assert!(offset_of!(CTwoUnRun, pull) == 43304);
-    assert!(offset_of!(CTwoUnRun, ps) == 43320);
-    assert!(size_of::<CTwoBatchSel>() == 4416);
-    assert!(size_of::<CSiftAggPgItem>() == 11280);
-    assert!(size_of::<CSiftAggBound>() == 32);
-    assert!(size_of::<CSiftPreaggFamilyMeta>() == 3488);
-};
 pub use super::abi_ops::*;

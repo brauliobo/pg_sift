@@ -91,23 +91,8 @@ pub(crate) unsafe fn sift_derived_cursor_find(
         )
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_derived_granule_record(
-    ledger: *const SiftDerivedLedger,
-    r#gen: u64,
-    g: u32,
-) -> *const SiftDerivedRecord {
-    unsafe {
-        sift_pg_f2_scope::preagg::derived_ledger_api::sift_derived_granule_record(ledger, r#gen, g)
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_derived_record(
-    ledger: *const SiftDerivedLedger,
-    r#gen: u64,
-) -> *const SiftDerivedRecord {
-    unsafe { sift_pg_f2_scope::preagg::derived_ledger_api::sift_derived_record(ledger, r#gen) }
-}
+pub(crate) use sift_pg_f2_scope::preagg::derived_ledger_api::sift_derived_granule_record;
+pub(crate) use sift_pg_f2_scope::preagg::derived_ledger_api::sift_derived_record;
 #[inline]
 pub(crate) unsafe fn sift_derived_get(
     ledger: *const SiftDerivedLedger,
@@ -400,10 +385,7 @@ pub(crate) const fn sift_pag_month_first_day(month_id: i32) -> i32 {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     (era * 146_097 + doe - 719_468 - 10_957) as i32
 }
-#[inline]
-pub(crate) fn sift_host_current_mcxt() -> *mut HostMemCtx {
-    sift_pg_agg_exec::sift_host_current_mcxt()
-}
+pub(crate) use sift_pg_agg_exec::sift_host_current_mcxt;
 #[inline]
 pub(crate) unsafe fn sift_f2agg_mcxt_create(
     parent: *mut HostMemCtx,
@@ -481,10 +463,7 @@ pub(crate) unsafe fn pg_list_set_ptr(l: *mut c_void, i: c_int, p: *mut c_void) {
 pub(crate) unsafe fn pg_list_member_ptr(l: *const PgList, p: *const c_void) -> bool {
     pt_list_op(l as usize as u64, p as usize as u64, 0, 6) != 0
 }
-#[inline]
-pub(crate) unsafe fn pg_bms_next(bms: *const PgBitmapset, prev: c_int) -> c_int {
-    unsafe { bms_next_member(bms, prev) }
-}
+pub(crate) use self::bms_next_member as pg_bms_next;
 #[inline]
 pub(crate) unsafe fn pg_bms_free(bms: *mut PgBitmapset) {
     if !bms.is_null() {
@@ -517,14 +496,8 @@ pub(crate) unsafe fn pg_list_append_oid(
 pub(crate) fn pg_alloc_cur(bytes: usize, zero: bool) -> *mut u8 {
     unsafe { host_alloc_in(ptr::null_mut::<HostMemCtx>(), bytes.max(1), 8, zero).cast::<u8>() }
 }
-#[inline]
-pub(crate) unsafe fn pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe { leaf::pg_mcxt_switch(cx) }
-}
-#[inline]
-pub unsafe fn pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe { crate::leaf::pg_context::sift_r3_pg_mcxt_parent(cx) }
-}
+pub use crate::leaf::pg_context::sift_r3_pg_mcxt_parent as pg_mcxt_parent;
+pub(crate) use leaf::pg_mcxt_switch;
 #[inline]
 pub(crate) unsafe fn pg_mcxt_mem(cx: *mut HostMemCtx) -> usize {
     unsafe { MemoryContextMemAllocated(cx, true) }

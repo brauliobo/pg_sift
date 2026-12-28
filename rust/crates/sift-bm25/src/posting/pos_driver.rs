@@ -1,6 +1,7 @@
 //! Safe keyspool, position reader/cache, and phrase-group filter drivers
 //! drained from `src/bm25/bridge/pos.c` into `#![forbid(unsafe_code)]` Rust.
 
+use crate::dict::{SIFT_TERM_INLINE, SIFT_TERM_POS2, SIFT_TERM_POS64};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 
@@ -12,10 +13,6 @@ use crate::posting::phrase::{
     pos_next_record,
 };
 use crate::posting::posblk::{PosBlk, SIFT_POS_EVERY, SIFT_POS_SHIFT};
-
-const SIFT_TERM_INLINE: u8 = 0x02;
-const SIFT_TERM_POS2: u8 = 0x10;
-const SIFT_TERM_POS64: u8 = 0x40;
 
 const POS_WINDOW: usize = 4096;
 const POS_SLACK: usize = 8;

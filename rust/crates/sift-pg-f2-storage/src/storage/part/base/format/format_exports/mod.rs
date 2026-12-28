@@ -87,8 +87,8 @@ pub unsafe fn sift_part_build_desc(
         *pd_nrows_mut(&mut d) = r.nrows;
         *pd_ngranules_mut(&mut d) = r.ngranules;
         *pd_nbytes_mut(&mut d) = nbytes;
-        *pd_section_flags_mut(&mut d) =
-            SIFT_PART_DESC_KNOWN_SECTIONS | sift_r3_pf_desc_f21_flags(hdr_version, fmt21_flags);
+        *pd_section_flags_mut(&mut d) = SIFT_PART_DESC_KNOWN_SECTIONS
+            | sift_f2_l0::l0_wire::part_desc_f21_flags(hdr_version, fmt21_flags);
         for s in sift_pg_base::guard::opt_slice(r.sections, r.nsections as usize) {
             if s.tag == SEC_VARIANT_EXC && !has_exc {
                 exc_data = s.data;

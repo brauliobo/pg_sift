@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
     );
     unsafe { rd.call(err) == SiftStatus::Ok }
 }
-type F2eClauseEmptyCb = unsafe extern "C" fn(
+type F2eClauseEmptyCb = unsafe fn(
     *const SiftPreaggFcols,
     *const c_int,
     *const c_void,

@@ -233,21 +233,6 @@ pub(super) unsafe fn reader_next_doc_rs(
     }
     Ok(true)
 }
-pub unsafe fn sift_rs_r3_runs_reader_next_doc(
-    rd: *mut CRunReader,
-    out_ok: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        match reader_next_doc_rs(&mut *rd, err) {
-            Ok(ok) => {
-                *out_ok = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    }
-}
 pub(super) unsafe fn post_read_rs(
     rd: &mut CRunReader,
     dst: *mut u8,
@@ -352,21 +337,6 @@ pub(super) unsafe fn post_next_rs(
         rd.pleft -= 1;
     }
     Ok(true)
-}
-pub unsafe fn sift_rs_r3_runs_post_next(
-    rd: *mut CRunReader,
-    out_ok: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        match post_next_rs(&mut *rd, err) {
-            Ok(ok) => {
-                *out_ok = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    }
 }
 pub unsafe fn sift_rs_r3_runs_open_readers(
     runs: *mut *mut CSiftRun,

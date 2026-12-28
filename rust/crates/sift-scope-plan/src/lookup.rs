@@ -5,6 +5,9 @@ use crate::dim::LayoutDimDesc;
 use crate::dim::SLDIM_DICT;
 use crate::dim::SLDIM_INT;
 use crate::dim::find_layout_dim;
+use crate::plan_core::FCLAUSE_DIST_DIM;
+use crate::union_probe::{OID_INT2, OID_INT4, OID_INT8};
+use crate::window::GRAIN_MONTH;
 
 /// `ScopeLookupKeyKind` ordinals (`sift-abi`).
 pub const LKEY_DIM_INT: u8 = 0;
@@ -17,17 +20,10 @@ pub(crate) const LOOKUP_MAX_KEYS: usize = 8;
 
 /// PG type OIDs (`catalog/pg_type_d.h`).
 const OID_BOOL: u32 = 16;
-const OID_INT2: u32 = 21;
-const OID_INT4: u32 = 23;
-const OID_INT8: u32 = 20;
 const OID_TEXT: u32 = 25;
 const OID_VARCHAR: u32 = 1043;
 
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
-/// `SCOPE_FCLAUSE_DIST_DIM` (`sift-abi`).
-const FCLAUSE_DIST_DIM: i32 = 0x0400;
-/// `SCOPE_GRAIN_MONTH` (`sift-abi`).
-const GRAIN_MONTH: u8 = 0;
 
 #[inline]
 pub(crate) const fn is_int_or_bool(t: u32) -> bool {

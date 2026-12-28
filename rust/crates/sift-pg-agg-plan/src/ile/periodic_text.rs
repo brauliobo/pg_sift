@@ -355,9 +355,6 @@ fn text_query_given(q: *const c_void) -> Result<bool, SiftError> {
         _ => Ok(false),
     }
 }
-pub fn sift_agg_text_index(ix: *const c_void) -> bool {
-    ile_pg_entry!(false, { text_index_ok(ix) })
-}
 pub unsafe extern "C" fn sift_agg_text_match(
     rel: *mut c_void,
     ri: *mut c_void,
@@ -575,7 +572,7 @@ struct TextRecheckCtx {
     t: *mut RsAggText,
     plan: *mut c_void,
 }
-unsafe extern "C" fn text_row_cb(
+unsafe fn text_row_cb(
     arg: *mut c_void,
     blk: u32,
     off: c_int,
@@ -742,7 +739,7 @@ fn text_heap_begin(
     t.tmp = native::reset_ptr(0, ptr_u64(t.cx), 3)?;
     Ok(())
 }
-pub unsafe extern "C" fn sift_agg_text_open(
+pub unsafe fn sift_agg_text_open(
     spec: *const CSiftAggSpec,
     heap: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -859,7 +856,7 @@ pub unsafe extern "C" fn sift_agg_text_chunk(arg: *mut c_void, bridge: *mut *con
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_text_close(ptr: *mut c_void) {
+pub unsafe fn sift_agg_text_close(ptr: *mut c_void) {
     unsafe {
         ile_pg_entry!((), {
             if ptr.is_null() {

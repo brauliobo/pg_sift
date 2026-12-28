@@ -30,8 +30,6 @@ pub const SIFT_FSM_MAX_EXTENT: u32 = class_blocks(SIFT_FSM_NCLASSES - 1);
 pub const SIFT_FSM_META_SLAB: u32 = 256;
 /// Blocks in the first and second metadata slabs before doubling up to 256.
 pub const SIFT_FSM_SLAB_FIRST: u32 = 8;
-/// Doubling steps from `SIFT_FSM_SLAB_FIRST` to `SIFT_FSM_META_SLAB`.
-pub(crate) const SIFT_FSM_SLAB_GROWTH: u32 = 5;
 
 /// Free metadata pages kept below rehomed slabs for one commit's CoW path.
 pub(crate) const SIFT_FSM_REHOME_SLACK: u32 = 4;
@@ -715,7 +713,6 @@ pub(crate) fn put_le_i64(buf: &mut [u8], off: usize, v: i64) {
 
 // Compile-time C ABI parity assertions matching every `StaticAssertDecl` in `fsm.h` & `int.h`.
 const _: () = assert!(SIFT_RS_BLCKSZ == BLCKSZ);
-const _: () = assert!((SIFT_FSM_SLAB_FIRST << SIFT_FSM_SLAB_GROWTH) == SIFT_FSM_META_SLAB);
 const _: () = assert!(size_of::<SiftFsmMetaPageData>() == SIFT_FSM_META_SIZE);
 const _: () = assert!(size_of::<SiftFsmSlab>() == SIFT_FSM_SLAB_SIZE);
 const _: () = assert!(size_of::<SiftFsmRootV2>() == SIFT_FSM_ROOT_V2_SIZE);

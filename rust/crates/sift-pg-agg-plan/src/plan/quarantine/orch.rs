@@ -374,7 +374,9 @@ pub unsafe fn sift_rs_quar_orch_reason(
         Ok(())
     }
 }
-unsafe fn mark_persisted_inner(index: *mut HostRel) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_quar_orch_mark_persisted(
+    index: *mut HostRel,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let q = sift_quar_table();
         if q.is_null() {
@@ -399,11 +401,6 @@ unsafe fn mark_persisted_inner(index: *mut HostRel) -> Result<(), sift_host::Sif
         });
         Ok(())
     }
-}
-pub unsafe fn sift_rs_quar_orch_mark_persisted(
-    index: *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { mark_persisted_inner(index) }
 }
 unsafe fn persist_before_write_inner(
     index: *mut HostRel,
@@ -432,7 +429,7 @@ unsafe fn persist_before_write_inner(
             })?;
         match plan_persist_before_write(status, flags, on_write) {
             PersistWriteStep::AlreadyFlagged => {
-                mark_persisted_inner(index)?;
+                sift_rs_quar_orch_mark_persisted(index)?;
                 Ok(true)
             }
             PersistWriteStep::Skip => Ok(false),

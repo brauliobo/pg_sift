@@ -74,10 +74,7 @@ pub(crate) unsafe fn sift_r3_host_memtrack_note(t: *mut CMemTracker, used: usize
     #[cfg(not(feature = "testing"))]
     let _ = (t, used);
 }
-#[inline]
-pub(crate) fn sift_r3_host_malloc_trim() {
-    crate::crt::host::leaf::q_rt::malloc_trim();
-}
+pub(crate) use crate::crt::host::leaf::q_rt::malloc_trim as sift_r3_host_malloc_trim;
 #[inline]
 pub(crate) fn sift_r3_host_heap_free_bytes() -> usize {
     crate::crt::host::leaf::q_rt::heap_free_bytes() as usize

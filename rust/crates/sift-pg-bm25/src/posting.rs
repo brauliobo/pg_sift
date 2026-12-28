@@ -436,6 +436,4 @@ pub unsafe fn sift_rs_post_fill_uniform_bounds(
     };
     sift_bm25::posting::tf::fill_uniform_bounds(bs, gs, lo, max_bound);
 }
-pub fn sift_rs_post_fmt11_bytes(flags: u8, nlist_restart: u32, nwin: u32, ntf_ckpts: u32) -> u64 {
-    sift_bm25::posting::tf::post_fmt11_bytes(flags, nlist_restart, nwin, ntf_ckpts)
-}
+pub use sift_bm25::posting::tf::post_fmt11_bytes as sift_rs_post_fmt11_bytes;

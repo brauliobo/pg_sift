@@ -273,21 +273,7 @@ pub unsafe fn sift_f2d_gran_chunk_fixed16_sel_try(
     }
 }
 pub use crate::f2::storage::granule::enc::f8::sift_r3_chunk_put as sift_f2d_gran_chunk_put_try;
-#[inline]
-pub unsafe fn sift_f2d_gran_chunk_put_int_try(
-    body: *mut CStringInfoData,
-    col: &CColIn,
-    n: c_int,
-    nn: c_int,
-    ref_: *mut CChunkRef,
-    opt: &CChunkOpts,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::storage::granule::enc::f8::sift_r3_chunk_put_int(
-            &mut *body, col, n, nn, &mut *ref_, opt,
-        )
-    }
-}
+pub(crate) use crate::f2::storage::granule::enc::f8::sift_r3_chunk_put_int as sift_f2d_gran_chunk_put_int_try;
 #[inline]
 pub unsafe fn sift_f2d_gran_chunk_put_spliced_try(
     body: *mut CPartBuf,

@@ -287,13 +287,7 @@ pub(super) fn semi_paths_rs(
     };
     em.execute()
 }
-pub(super) fn join_rel_raises_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::HostRelOptInfo,
-    rels: *mut sift_abi::PgBitmapset,
-) -> Result<bool, SiftError> {
-    super::join_safety::join_rel_raises_impl(root, rel, rels)
-}
+pub(super) use super::join_safety::join_rel_raises_impl as join_rel_raises_rs;
 pub fn join_eclasses_raise_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rels: *mut sift_abi::PgBitmapset,
@@ -523,7 +517,7 @@ pub(super) fn star_lazy_match_const_col_rs(
     }
     Ok(false)
 }
-unsafe extern "C" fn pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typid: u32) -> u32 {
+unsafe fn pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typid: u32) -> u32 {
     use crate::plan::host::client::{arr_rw, fd_get};
     use crate::plan::host::fields::descriptors::{
         FD_RELATIONDATA_RD_OPCINTYPE, FD_RELATIONDATA_RD_OPFAMILY,

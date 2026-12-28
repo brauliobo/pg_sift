@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_pg_map_close_owned_pgexpr(pg_v: *mut c_void) {
         }
     }
 }
-unsafe fn map_cal_align_walk(
+pub(crate) unsafe fn sift_pg_map_quals_cal_aligned(
     node: *const c_void,
     first: *const c_int,
     target_leaf: c_int,
@@ -296,24 +296,21 @@ unsafe fn map_cal_align_walk(
             let n = unsafe { pg_list_len(nu.args.cast()) };
             for i in 0..n {
                 if !unsafe {
-                    map_cal_align_walk(pg_list_nth(nu.args.cast(), i), first, target_leaf, err)
+                    sift_pg_map_quals_cal_aligned(
+                        pg_list_nth(nu.args.cast(), i),
+                        first,
+                        target_leaf,
+                        err,
+                    )
                 } {
                     return false;
                 }
             }
             true
         }
-        5 => unsafe { map_cal_align_walk(nu.args, first, target_leaf, err) },
+        5 => unsafe { sift_pg_map_quals_cal_aligned(nu.args, first, target_leaf, err) },
         _ => true,
     }
-}
-pub(crate) unsafe fn sift_pg_map_quals_cal_aligned(
-    quals: *const c_void,
-    first: *const c_int,
-    target_leaf: c_int,
-    err: *mut SiftErrBuf,
-) -> bool {
-    unsafe { map_cal_align_walk(quals, first, target_leaf, err) }
 }
 pub(crate) unsafe fn sift_pg_map_quals_varattnos(
     lst: *const c_void,

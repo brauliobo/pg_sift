@@ -17,7 +17,6 @@ typedef struct SiftConnGen SiftConnGen;
 extern uint64 sift_conn_enable(Relation parent_heap, Relation parent_index, bool read_after, AttrNumber tag_att);
 extern void sift_conn_connect(Relation child_index, Relation parent_heap, Relation parent_index);
 extern SiftConnWhy sift_conn_take(Relation parent_heap, Relation parent_index, Snapshot resolve, SiftConnStamp *stamp, SiftConnGen *gen);
-extern uint64 sift_conn_inserted_rows(Relation parent_heap, Relation parent_index, const SiftConnStamp *stamp);
 extern uint32 sift_conn_horizon(Relation parent_index);
 #define sift_conn_changed ((SiftConnWhy (*)(Relation parent_heap, Relation parent_index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool heap_rows, SiftConnKeys *out)) sift_vtbl_f1_host_pg[21])
 typedef struct SiftConnTags
@@ -144,7 +143,6 @@ typedef struct SiftSrcUnit
 } SiftSrcUnit;
 typedef struct SiftSrcPrune SiftSrcPrune;
 typedef struct SiftSrcZone SiftSrcZone;
-typedef __int128 SiftSrcI128 __attribute__((aligned(8)));
 #define SIFT_SRC_MAX_DIMS		32
 #define SIFT_SRC_MAX_MEAS		8
 #define SIFT_SRC_MAX_RDIMS		6
@@ -194,13 +192,6 @@ typedef struct SiftCSet
 #define sift_cset_build_pres ((bool (*)(const SiftCPaggCol *c, Size max_bytes, StringInfo out)) sift_vtbl_table_host[7])
 #define sift_cset_open ((bool (*)(const uint8 *blob, uint32 len, SiftCSet *s)) sift_vtbl_table_host[9])
 #define sift_cset_matches ((bool (*)(const SiftCSet *s, const int64 *keys, uint32 nd)) sift_vtbl_table_host[8])
-extern int sift_f1_max_leaves(void);
-extern void sift_f1_init_rel(Relation index, SiftColRel *r, const SiftColDef *defs, char **names);
-extern bool sift_f1_stored_layout(Relation index, uint32 *hash, uint32 *flags);
-extern bool sift_f1_rekey_layout(Relation index, const SiftColSchema *schema, uint32 hash, int attno, const char *from, const char *to);
-extern void sift_f1_alter_check(Relation index, Datum before);
-extern int sift_f1_derived_leaves(Relation index, SiftColRel *r, SiftColDef *defs, int n, int max);
-extern void sift_f1_check_build_features(Relation heap, Relation index);
 extern int	sift_col_unit_net_rows(const SiftColUnit *unit);
 typedef struct SiftColRange SiftColRange;
 struct RelationData;
@@ -234,9 +225,6 @@ extern bool sift_cwbuf_pending(Oid *index);
 extern bool sift_col_maint_make_room(Relation index);
 #define sift_cwbuf_arena_gc_wanted ((bool (*)(void)) sift_vtbl_f1_host_pg[32])
 extern void sift_cwbuf_arena_gc(void);
-extern uint64 sift_cwbuf_seal(Relation index, bool force);
-extern uint64 sift_cwbuf_seal_vacuum(Relation index);
-extern uint64 sift_cwbuf_rotate(Relation index);
 typedef struct SiftCWbufToken SiftCWbufToken;
 extern void sift_cwbuf_summary(Relation index, const SiftSegEntry *entry, uint64 *nrows, uint64 *npages);
 #ifdef SIFT_TESTING
@@ -613,12 +601,8 @@ extern Jsonb *sift_f1_json_member(Datum doc, const char *key);
 extern const SiftOrderOps f1_order_ops;
 extern const SiftPreaggOps f1_preagg_ops;
 extern const SiftJsonbOps f1_jsonb_ops;
-extern const SiftStoreParOps sift_f1_unnest_par_ops;
-extern void sift_f1_unnest_run(const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap,
-							   const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, struct SiftAggStarRun *star);
 struct SiftAggFuseCohort;
 struct SiftAggScanArm;
-extern void sift_f1_unnest_run_arms(struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone);
 extern const SiftHybridOps f1_hybrid_ops;
 extern const SiftScopeOps sift_f1_scope_ops;
 struct SiftStoreQuals
@@ -834,7 +818,6 @@ extern void sift_f1_src_read_presence(SiftF1Src *s, int i);
 extern int maint_merge_workers;
 extern bool maint_after_build;
 extern const SiftMaintOps maint_col_ops;
-extern void	maint_vacuum_log(IndexVacuumInfo *info);
 typedef struct DvSettle DvSettle;
 extern DvSettle *sift_col_dv_settle_begin(Relation index);
 extern bool sift_col_dv_settled(DvSettle *st, const SiftTomb *slots, uint32 n);

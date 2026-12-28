@@ -55,10 +55,7 @@ const _: () =
     assert!(core::mem::size_of::<CSiftTransformOutEntry>() == core::mem::size_of::<OutIdxEntry>());
 use crate::f2::consts::SIFT_SCOPE_LINEAGE_ORD;
 use crate::f2::storage::abi::consts::SIFT_SCOPEREF_LINEAGE;
-#[inline]
-unsafe fn sift_manifest_new_gen(rel: *mut HostRel, count: u32) -> u64 {
-    unsafe { crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen(rel, count) }
-}
+use crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen;
 #[inline]
 unsafe fn sift_f2s_write_sections(
     rel: *mut HostRel,

@@ -323,7 +323,7 @@ pub struct SiftPlannedGranRunC {
     pub dirty: bool,
     pub _pad: [u8; 2],
 }
-pub type SiftRunFindRecFn = unsafe extern "C" fn(
+pub type SiftRunFindRecFn = unsafe fn(
     *mut c_void,
     u64,
     u32,
@@ -331,16 +331,10 @@ pub type SiftRunFindRecFn = unsafe extern "C" fn(
     *mut bool,
     *mut SiftErrBuf,
 ) -> SiftStatus;
-pub type SiftRunDvAlignFn =
-    unsafe extern "C" fn(*mut c_void, u32, *mut bool, *mut SiftErrBuf) -> SiftStatus;
-pub type SiftRunLookupSlotFn = unsafe extern "C" fn(
-    *mut c_void,
-    *const c_void,
-    u32,
-    *mut c_int,
-    *mut SiftErrBuf,
-) -> SiftStatus;
-pub type SiftRunCdFoldedFn = unsafe extern "C" fn(
+pub type SiftRunDvAlignFn = unsafe fn(*mut c_void, u32, *mut bool, *mut SiftErrBuf) -> SiftStatus;
+pub type SiftRunLookupSlotFn =
+    unsafe fn(*mut c_void, *const c_void, u32, *mut c_int, *mut SiftErrBuf) -> SiftStatus;
+pub type SiftRunCdFoldedFn = unsafe fn(
     *mut c_void,
     *const c_void,
     u32,
@@ -352,7 +346,7 @@ pub type SiftRunCdFoldedFn = unsafe extern "C" fn(
     *mut SiftErrBuf,
 ) -> SiftStatus;
 pub type SiftRunDictRemapFn =
-    unsafe extern "C" fn(*mut c_void, u32, *mut bool, *mut bool, *mut SiftErrBuf) -> SiftStatus;
+    unsafe fn(*mut c_void, u32, *mut bool, *mut bool, *mut SiftErrBuf) -> SiftStatus;
 struct CMergeRunHost {
     ctx: *mut c_void,
     find_rec: SiftRunFindRecFn,

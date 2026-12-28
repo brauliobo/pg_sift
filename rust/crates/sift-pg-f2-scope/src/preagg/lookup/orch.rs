@@ -62,19 +62,6 @@ unsafe fn sift_host_lookup_locators_match(
 unsafe fn sift_host_lookup_validation_room(cache: *const CDerivedListCache, bytes: usize) -> bool {
     crate::f2::preagg::pdl::lookup::sift_host_lookup_validation_room(cache.cast_mut().cast(), bytes)
 }
-use crate::f2::preagg::derived_run::shims::sift_part_open_desc;
-use crate::host::sift_col_meta_upgrade_minor;
-#[inline]
-unsafe fn sift_part_read_section_bytes(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const crate::shared::CSecDirEntry,
-    off: u64,
-    len: u64,
-    out: *mut c_void,
-) {
-    unsafe { crate::host::sift_part_read_section_bytes(rel, part, sec, off, len, out) }
-}
 use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_BUDGET_WORK_MEM};
 use crate::c::sift_host_free;
 use crate::f2::preagg::common::{
@@ -82,8 +69,11 @@ use crate::f2::preagg::common::{
     SIFT_MEM_MAX_BLOCK,
 };
 use crate::f2::preagg::decl::sift_preagg_decl_disabled;
+use crate::f2::preagg::derived_run::shims::sift_part_open_desc;
 use crate::f2::preagg::lookup::cache::sift_derived_cache_close;
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::host::sift_col_meta_upgrade_minor;
+use crate::host::sift_part_read_section_bytes;
 use crate::host::{
     host_alloc_bytes, sift_part_section, sift_rs_deps_base_zones_pruned, sift_rs_dirty_view_insert,
     sift_rs_dirty_view_probe,

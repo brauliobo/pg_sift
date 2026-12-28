@@ -220,7 +220,7 @@ fn prepare_resid_qual(estate: u64, quals: u64) -> Result<ResidQual, SiftError> {
         used: columns_of(quals)?,
     })
 }
-pub extern "C" fn sift_agg_resid_new(cx: *mut c_void, x: *const CSiftAggExt) -> *mut CSiftAggResid {
+pub fn sift_agg_resid_new(cx: *mut c_void, x: *const CSiftAggExt) -> *mut CSiftAggResid {
     unsafe {
         pg_call_ret(ptr::null_mut(), || {
             if x.is_null() {
@@ -271,7 +271,7 @@ pub extern "C" fn sift_agg_resid_new(cx: *mut c_void, x: *const CSiftAggExt) -> 
         })
     }
 }
-pub extern "C" fn sift_agg_resid_free(r: *mut CSiftAggResid) {
+pub fn sift_agg_resid_free(r: *mut CSiftAggResid) {
     pg_call(|| {
         if r.is_null() {
             return Ok(());
@@ -338,7 +338,7 @@ pub unsafe fn resid_has(r: *const CSiftAggResid, dim: c_int) -> bool {
     let res = unsafe { &*r };
     idx < res.all.len() && res.all[idx].qual != 0
 }
-pub unsafe extern "C" fn sift_agg_resid_filter(
+pub unsafe fn sift_agg_resid_filter(
     r: *mut CSiftAggResid,
     dim: c_int,
     cols: *const *const CSiftVec,
@@ -349,7 +349,7 @@ pub unsafe extern "C" fn sift_agg_resid_filter(
         run_resid_filter(res, res.all[(1 + dim) as usize], cols, sel)
     });
 }
-pub unsafe extern "C" fn sift_agg_resid_filter_head(
+pub unsafe fn sift_agg_resid_filter_head(
     r: *mut CSiftAggResid,
     dim: c_int,
     n: c_int,

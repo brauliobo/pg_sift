@@ -1,39 +1,22 @@
 use super::*;
-use crate::f2::storage::build::core::build::exports::sift_r3_f2_build_part_gen;
-use crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_plan_claims;
 use crate::f2::storage::build::core::stage_merge::{
     sift_r3_f2_stage_merge_parallel, sift_r3_f2_stage_merge_serial,
 };
 use crate::f2::storage::granule::part::write::{
     sift_r3_granule_summarize, sift_r3_part_add_tstride_section, sift_r3_part_encode_schema,
-    sift_r3_row_elems_fit,
 };
 use crate::f2::storage::granule::put::{
     sift_rs_granule_assemble_buf, sift_rs_granule_chunk_put_buf,
 };
 use crate::f2::storage::l0::del::route_slab::sift_r3_del_route;
-use crate::f2::storage::l0::gc_retire::{sift_rs_uniq_filter_add_cols, sift_rs_uniq_filter_begin};
-use crate::f2::storage::l0::rowbuf::buf_granule::{sift_r3_rowbuf_reserve_child, sift_rowbuf_free};
+use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free;
 use crate::f2::storage::part::base::format_exports::{
     sift_r3_part_write, sift_r3_part_write_header_page, sift_r3_part_write_version,
 };
-use crate::f2::storage::part::sec_comp::{
-    sift_rs_part_prepare_sections, sift_rs_part_publish_caps,
-};
-use crate::f2::storage::preagg::v2_add::sift_rs_preagg_v2_grow;
-use crate::f2::storage::preagg::v2_stage::sift_rs_preagg_v2_finish_ng;
+use crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps;
 use crate::host::sift_rs_f2_kll_add_section;
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
-#[inline]
-pub(crate) unsafe fn sift_r3_bs_stage_plan_claims_try(
-    st: *const c_void,
-    claims: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_f2_stage_plan_claims(st.cast(), claims.cast(), err) }
-}
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_stage_merge_try(
     st: *mut c_void,
@@ -69,43 +52,6 @@ pub(crate) unsafe fn sift_r3_bs_del_route_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_rowbuf_free(rb: *mut CRowBuf) {
     unsafe { sift_rowbuf_free(rb) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_bs_rowbuf_reserve_child_try(
-    rb: *mut CRowBuf,
-    c: c_int,
-    cnt: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_rowbuf_reserve_child(rb, c, cnt) }
-}
-#[inline]
-pub(crate) fn sift_r3_bs_row_elems_fit_try(add_e: u64) -> Result<(), sift_host::SiftError> {
-    sift_r3_row_elems_fit(add_e)
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_bs_build_part_gen_try(
-    bs: *mut sift_abi::HostF2Build,
-    range: c_int,
-    out: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_f2_build_part_gen(bs, range, out, err) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_bs_preagg_grow_try(
-    pa: *mut c_void,
-    new_cap: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_preagg_v2_grow(pa.cast(), new_cap) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_bs_preagg_finish_ng_try(
-    pa: *mut c_void,
-    ng: u32,
-    len_out: &mut u64,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_preagg_v2_finish_ng(pa.cast(), ng, len_out, out) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_part_write_version_try(
@@ -191,24 +137,6 @@ pub(crate) unsafe fn sift_r3_bs_kll_add_section_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2_kll_add_section(kll.cast(), secs.cast(), nsec) }
 }
-#[inline]
-pub(crate) unsafe fn sift_r3_bs_uniq_filter_begin_try(
-    rel: *mut sift_abi::HostRel,
-    est_rows: u64,
-    cx: *mut sift_abi::HostMemCtx,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_uniq_filter_begin(rel, est_rows, cx, out) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_bs_uniq_filter_add_try(
-    uf: *mut c_void,
-    gcols: *const CColIn,
-    nc: c_int,
-    cnt: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_uniq_filter_add_cols(uf, gcols.cast(), nc, cnt) }
-}
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_part_encode_schema_try(
@@ -254,7 +182,7 @@ pub(crate) unsafe fn sift_r3_bs_part_add_tstride_try(
     off: *const u32,
     tstride: *const CPartBuf,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_part_add_tstride_section(secs, nsec, ng, off.cast_mut(), tstride) }
+    sift_r3_part_add_tstride_section(secs, nsec, ng, off.cast_mut(), tstride)
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_part_write_try(
@@ -264,26 +192,6 @@ pub(crate) unsafe fn sift_r3_bs_part_write_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || sift_r3_part_write(rel, pin, out)) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_bs_part_prepare_sections_try(
-    secs: *mut CSecInput,
-    nsec: c_int,
-    hdr_ver: u16,
-    fmt21_flags: &mut u32,
-    req_compat: &mut u64,
-    out: &mut *mut sift_abi::HostMemCtx,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_rs_part_prepare_sections(
-            opt_slice_mut(secs.cast(), nsec as usize),
-            nsec,
-            hdr_ver,
-            fmt21_flags,
-            req_compat,
-            out,
-        )
-    }
 }
 #[allow(clippy::too_many_arguments)]
 #[inline]

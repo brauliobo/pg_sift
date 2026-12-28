@@ -236,7 +236,7 @@ struct BlockFrames {
     bytes: *const c_char,
     pol: *const SiftCcPolicy,
 }
-unsafe extern "C" fn put_block_frame_cb(
+unsafe fn put_block_frame_cb(
     frame: *mut CStringInfoData,
     first: c_int,
     cnt: c_int,

@@ -1,7 +1,7 @@
 //! The arithmetic of what a scan of a format 2 index costs, in the cost
 //! parameters of the server (`src/col/f2/cost_model.h`).
 
-const GRANULE_ROWS: f64 = 8192.0;
+use crate::cost_est::GRANULE_ROWS;
 const TID_OPEN_OPS: f64 = 32000.0;
 const IOS_OPEN_OPS: f64 = 40000.0;
 const OPEN_OPS: f64 = 7000.0;

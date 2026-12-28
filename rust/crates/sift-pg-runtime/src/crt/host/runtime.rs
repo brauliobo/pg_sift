@@ -2,12 +2,12 @@ use super::pg;
 use super::sift_shm_host_lwlock_rel;
 use crate::crt::horizon::{
     sift_rs_r3_horizon, sift_rs_r3_horizon_read_guard, sift_rs_r3_horizon_removable,
-    sift_rs_r3_horizon_subxact, sift_rs_r3_horizon_vac_acquire, sift_rs_r3_horizon_xact_end,
+    sift_rs_r3_horizon_vac_acquire,
 };
+pub(crate) use crate::crt::host::leaf::q_rt::xact_touch as sift_r3_host_xact_touch;
 use crate::crt::manifest_combiner::{
     CCombArena, CCombHdr, CManifestEntryDelta, CMcAdapter, CMcPublishFn, sift_rs_r3_mc_commit,
     sift_rs_r3_mc_extract_deltas, sift_rs_r3_mc_finish_batch, sift_rs_r3_mc_init,
-    sift_rs_r3_mc_same_relation,
 };
 use crate::crt::part_lock::{
     CAppendSlot, sift_rs_r3_part_append_counter, sift_rs_r3_part_appends_read,
@@ -24,10 +24,6 @@ use core::sync::atomic::AtomicU64;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
-#[inline]
-pub(crate) fn sift_r3_host_xact_touch() {
-    crate::crt::host::leaf::q_rt::xact_touch();
-}
 #[inline]
 pub unsafe fn sift_r3_host_snap_is_mvcc(snap: *mut HostSnap) -> bool {
     unsafe { pg::sift_crt_pg_mvcc(snap.cast()) != 0 }
@@ -67,12 +63,6 @@ pub(crate) unsafe fn sift_r3_host_mc_submit(
             err,
         )
     }
-}
-pub(crate) unsafe fn sift_crt_mc_same_relation(
-    lead: *const CCombHdr,
-    other: *const CCombHdr,
-) -> bool {
-    unsafe { sift_rs_r3_mc_same_relation(lead, other) }
 }
 pub(crate) unsafe fn sift_crt_mc_extract_deltas(
     batch: *const *mut CCombHdr,
@@ -406,10 +396,7 @@ pub(crate) fn sift_r3_host_vac_unlock_share_lr(lr: CLockRelId) {
 pub(crate) unsafe fn sift_r3_host_vac_cond_lock_excl_and_unlock(index: *mut HostRel) -> bool {
     unsafe { crate::crt::host::leaf::q_rt::vac_cond_excl(index.cast()) != 0 }
 }
-#[inline]
-pub(crate) fn sift_r3_host_register_horizon_cbs() {
-    crate::crt::host::leaf::q_rt::reg_hor_cbs();
-}
+pub(crate) use crate::crt::host::leaf::q_rt::reg_hor_cbs as sift_r3_host_register_horizon_cbs;
 #[inline]
 pub unsafe fn sift_r3_host_current_subxid() -> u32 {
     unsafe { u64::from(super::pg_syms::GetCurrentSubTransactionId()) as u32 }
@@ -422,19 +409,10 @@ pub(crate) fn sift_r3_host_proc_needs_read_guard() -> bool {
 pub unsafe fn sift_r3_host_in_parallel_mode() -> bool {
     unsafe { super::pg_syms::IsInParallelMode() }
 }
-#[inline]
-pub(crate) fn sift_r3_host_standby_replay_floor() -> u64 {
-    crate::crt::host::leaf::q_rt::standby_floor()
-}
+pub(crate) use crate::crt::host::leaf::q_rt::standby_floor as sift_r3_host_standby_replay_floor;
 #[inline]
 pub(crate) fn sift_r3_host_standby_feedback_horizon() -> u64 {
     unsafe { pg::sift_crt_pg_standby_xmin() }
-}
-pub(crate) fn sift_crt_horizon_xact_end() {
-    sift_rs_r3_horizon_xact_end();
-}
-pub(crate) fn sift_crt_horizon_subxact(is_abort: bool, my_subid: u32, parent_subid: u32) {
-    sift_rs_r3_horizon_subxact(is_abort, my_subid, parent_subid);
 }
 pub unsafe fn sift_horizon_removable(index: *mut HostRel, xid: CFullTransactionId) -> bool {
     unsafe {

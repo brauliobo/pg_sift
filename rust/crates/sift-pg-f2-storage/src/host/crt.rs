@@ -105,7 +105,7 @@ c_unsafe fn sift_par_setup(
     parts_size: usize,
     snapshot: *mut sift_abi::HostSnap,
 ) -> bool;
-c_unsafe fn sift_par_stop(ldr: *mut sift_abi::HostParallelLeader);
+rs_unsafe fn sift_par_stop(ldr: *mut sift_abi::HostParallelLeader);
 rs_unsafe fn sift_par_terminate(ldr: *mut sift_abi::HostParallelLeader);
 c_unsafe fn sift_par_wait(ldr: *mut sift_abi::HostParallelLeader);
 c_unsafe fn sift_par_worker_end(w: *mut c_void);
@@ -169,7 +169,7 @@ c_safe fn sift_progress_page();
 c_unsafe fn sift_progress_phase(index: *mut sift_abi::HostRel, phase: *const c_char);
 rs_unsafe fn sift_progress_phase_total(_index: *mut c_void, phase: *const c_char, total: u64);
 c_safe fn sift_progress_requests(count: u64);
-c_safe fn sift_progress_spill(spilling: bool);
+rs_safe fn sift_progress_spill(spilling: bool);
 rs_safe fn sift_progress_step(done: i64, bytes: u64);
 #[cfg(feature = "testing")]
 rs_safe fn sift_maint_enq_name(res: u32) -> *const c_char;

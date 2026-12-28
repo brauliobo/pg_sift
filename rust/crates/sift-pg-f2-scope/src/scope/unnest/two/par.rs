@@ -25,14 +25,14 @@ pub unsafe fn sift_rs_two_stream_par_new(
     plan: *const c_void,
     codes: *mut c_void,
     coded: u32,
-    serial_cb: unsafe extern "C" fn(
+    serial_cb: unsafe fn(
         *mut c_void,
         *const c_void,
         *const *mut CSiftVec,
         *const *mut CSiftVec,
         *const [u64; SIFT_VEC_WORDS],
     ),
-    finish_fact_cb: unsafe extern "C" fn(*mut c_void),
+    finish_fact_cb: unsafe fn(*mut c_void),
     emit_cb: unsafe extern "C" fn(
         *mut c_void,
         i32,
@@ -42,7 +42,7 @@ pub unsafe fn sift_rs_two_stream_par_new(
         *const usize,
         u32,
     ),
-    emit_words_cb: unsafe extern "C" fn(*mut c_void, i32, *const i64, u32, *const usize, u32),
+    emit_words_cb: unsafe fn(*mut c_void, i32, *const i64, u32, *const usize, u32),
     arg: *mut c_void,
     rejected_ptr: *mut bool,
     fold: *mut c_void,

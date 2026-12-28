@@ -12,9 +12,6 @@ use super::*;
 use crate::c::CAbiHost;
 use crate::f2::storage::common::{maxalign, maxalign_u64, range_within, raw_slice, raw_slice_mut};
 
-// Keep parent module's `chunk_row_valid` import used without touching `mod.rs`.
-const _KEEP_CHUNK_ROW_VALID: fn(&CChunk, usize) -> bool = chunk_row_valid;
-
 const LAYOUT_SCRATCH_SHRINK_LEN: usize = 65_536;
 
 thread_local! {

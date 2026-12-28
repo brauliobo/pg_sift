@@ -276,20 +276,6 @@ pub struct CSiftKeyPlan {
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftKeyPlan>() == 1368);
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftL0Bounds` (`src/core/f2/meta.h`, 120 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftL0Bounds {
-    pub time_min: [i64; 2],
-    pub time_max: [i64; 2],
-    pub key_lo: [u8; 40],
-    pub key_hi: [u8; 40],
-    pub flags: u32,
-    pub key_sig: u32,
-}
-#[cfg(feature = "host-pg")]
-const _: () = assert!(core::mem::size_of::<crate::types::CSiftL0Bounds>() == 120);
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftMarkRange` (`src/col/f2/key/plan.h`, 83 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

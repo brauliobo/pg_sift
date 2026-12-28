@@ -406,7 +406,7 @@ fn star_dim_bytes_and_reads(
         Ok((1.0, passes, bytes))
     }
 }
-pub unsafe extern "C" fn sift_agg_star_reads(
+pub unsafe fn sift_agg_star_reads(
     x: *const CSiftAggExt,
     d: c_int,
     rows: f64,

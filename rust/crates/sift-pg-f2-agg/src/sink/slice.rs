@@ -130,19 +130,6 @@ pub struct CSiftF2PullHost {
     pub end: Option<unsafe extern "C" fn(*mut c_void)>,
     pub visible: bool,
 }
-/// C-ABI mirror of `SiftColDeltaPatch` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union CDPatchVal {
-    pub i: i64,
-    pub f: f64,
-    pub s: *const c_char,
-}
-impl core::fmt::Debug for CDPatchVal {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("CDPatchVal").finish_non_exhaustive()
-    }
-}
 pub use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 const _: () = {
     assert!(size_of::<CSiftArrayLayout>() == 32);

@@ -3,7 +3,6 @@
 //! work-stealing `UnitQueue` matching `src/core/f2/{chain_io,io_stream,unit_queue,walk}.{h,c}`.
 
 use core::mem::size_of;
-use core::sync::atomic::AtomicU64;
 use std::collections::HashSet;
 
 use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_DATA_OFFSET, SiftPageType};
@@ -238,15 +237,6 @@ pub struct SiftBlockReq {
     pub tag: u16,
 }
 
-/// 8-byte payload slice copy descriptor (`SiftCopySlice`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct SiftCopySlice {
-    pub page_off: u16,
-    pub len: u16,
-    pub dst_off: u32,
-}
-
 /// Metadata delivered alongside each page returned by [`ExtentReadStream`].
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct SiftIoBufMeta {
@@ -255,29 +245,10 @@ pub struct SiftIoBufMeta {
 }
 
 const _: () = assert!(size_of::<SiftBlockReq>() == 16);
-const _: () = assert!(size_of::<SiftCopySlice>() == 8);
 
 // ---------------------------------------------------------------------------
 // Cache-line-padded atomic UnitQueue (`src/core/f2/unit_queue.{h,c}`)
 // ---------------------------------------------------------------------------
-
-/// Fixed 256-byte wire/SHM size matching `SIFT_UNIT_QUEUE_BYTES`.
-pub(crate) const SIFT_UNIT_QUEUE_BYTES: usize = 256;
-const CACHE_LINE: usize = 64;
-
-/// Lock-free work-stealing unit queue for parallel scans (`SiftUnitQueue`, 256 B).
-#[repr(C)]
-#[derive(Debug)]
-pub(crate) struct UnitQueue {
-    next: AtomicU64,
-    _pad1: [u8; CACHE_LINE - size_of::<AtomicU64>()],
-    nunits: u64,
-    _pad2: [u8; SIFT_UNIT_QUEUE_BYTES - CACHE_LINE - size_of::<u64>()],
-}
-
-const _: () = assert!(size_of::<UnitQueue>() == SIFT_UNIT_QUEUE_BYTES);
-
-impl UnitQueue {}
 
 /// Advances an extent-cursor to the extent covering `first_lpage` (`sift_ios_begin_range`).
 pub fn extent_stream_seek(pagestart: &[u64], first_lpage: u64) -> usize {

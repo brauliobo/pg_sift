@@ -17,11 +17,8 @@ unsafe fn sift_cache_adopt_in(mcxt: *mut HostMemCtx, parent: *mut HostMemCtx) {
     let mut eb = sift_abi::SiftErrBuf::default();
     let _ = unsafe { crate::host::sift_rs_r3_cache_adopt_in(mcxt, parent, &mut eb) };
 }
-#[inline]
-unsafe fn sift_cache_delete_context(mcxt: *mut HostMemCtx) {
-    unsafe { crate::host::sift_cache_delete_context(mcxt) }
-}
 use crate::col::ks::{sift_ks_cache_register, sift_ks_visit};
+use crate::host::sift_cache_delete_context;
 pub(crate) const KS_VISIT_KVIEW_PUT: i32 = 0;
 pub(crate) const KS_VISIT_REFRESH_RUNS: i32 = 1;
 pub(crate) const KS_VISIT_MERGE_CURRENT: i32 = 2;

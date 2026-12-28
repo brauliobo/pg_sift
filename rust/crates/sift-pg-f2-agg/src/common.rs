@@ -140,18 +140,12 @@ unsafe extern "C" {
         o: *const crate::preagg::elem_month::CSiftF2GranOffer,
     ) -> bool;
 }
-pub(crate) use sift_pg_base::pg::externs::{bms_is_member, sift_f2agg_mcxt_create};
-#[inline]
-pub unsafe fn sift_host_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_pg_base::pg::externs::sift_host_pg_mcxt_delete(cx, err) }
-}
-#[inline]
-pub unsafe fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_pg_base::pg::externs::sift_host_pg_mcxt_reset(cx, err) }
-}
+pub use sift_pg_base::pg::externs::sift_host_pg_mcxt_delete;
+pub use sift_pg_base::pg::externs::sift_host_pg_mcxt_reset;
 pub(crate) use sift_pg_base::pg::externs::{
     TransactionIdDidCommit, bms_next_member, get_rel_relkind, pfree,
 };
+pub(crate) use sift_pg_base::pg::externs::{bms_is_member, sift_f2agg_mcxt_create};
 pub(crate) use sift_pg_col::am::tramps_b::sift_col_index_stale;
 #[inline]
 pub(crate) fn err_status(err: *const SiftErrBuf) -> SiftStatus {

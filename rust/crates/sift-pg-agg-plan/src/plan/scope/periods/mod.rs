@@ -6,7 +6,7 @@ use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg, CSiftScopeSemi};
 use crate::plan::consts::{OID_DATE, OID_TIMESTAMP};
 use crate::plan::scope::dim_compose::{scope_ec_equality, scope_unique_col};
 use crate::plan::scope::keys_cube::keys::{
-    any_sublink_lhs, key_bound, key_count_ok, key_var, pairs_attno, runtime_stable_expr,
+    any_sublink_lhs, key_bound, key_count_ok, pairs_attno, runtime_stable_expr,
 };
 use crate::plan::scope::match_driver::{
     sift_agg_scope_folded_semi, sift_agg_scope_match_two_paths, sift_agg_scope_pairs_joined,
@@ -43,11 +43,7 @@ use sift_vec::scope_plan::cover_engine::{
     run_topk_in_reach, semi_ok_check,
 };
 use sift_vec::scope_plan::periods_engine::{
-    is_period_values_label, run_compile_periods, run_period_case_label, run_period_col,
-    run_period_rel_rows, run_period_same_labels, run_periods_begin, run_try_periods,
-};
-use sift_vec::scope_plan::periods_math::{
-    SpanNorm, TimeBound, TimeSpan, norm_span, period_label_type_ok,
+    run_compile_periods, run_period_col, run_period_rel_rows, run_periods_begin, run_try_periods,
 };
 use sift_vec::scope_plan::rewrite_keyrels::run_try_key_rels;
 const OID_INTERVAL: u32 = 1186;
@@ -411,17 +407,6 @@ fn periods_ext(
         Ok(out)
     }
 }
-pub fn period_values_label(p: *const CScopePlan, n: *const c_void) -> Result<bool, SiftError> {
-    let pr_id = unsafe {
-        if (*p).period_rel.is_null() {
-            0u32
-        } else {
-            scope_pg::relation(p2u((*p).period_rel), 0)?[0] as u32
-        }
-    };
-    let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
-    is_period_values_label(&h, p2u(p), pr_id, p2u(n))
-}
 pub fn period_col(p: *mut CScopePlan, n: *const c_void) -> Result<i32, SiftError> {
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
     run_period_col(&h, p2u(p), p2u(n))
@@ -447,14 +432,6 @@ pub fn try_periods(tc: &TryAuxCtx) -> Result<bool, SiftError> {
         PgScopeHost::bind(|op, a, b, c, iu, ii, ib| periods_ext(Some(tc), op, a, b, c, iu, ii, ib));
     let h = PgScopeHost::new(&_ext);
     run_try_periods(&h, p2u(tc.root), rels, folded)
-}
-pub fn period_case_label(p: *const CScopePlan, n: *const c_void) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
-    run_period_case_label(&h, p2u(p), p2u(n))
-}
-pub fn period_same_labels(a: u64, b: u64) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(&|op, x, y, c, iu, ii, ib| periods_ext(None, op, x, y, c, iu, ii, ib));
-    run_period_same_labels(&h, a, b)
 }
 pub unsafe extern "C" fn sift_agg_scope_period_col(p: *mut CScopePlan, n: *const c_void) -> c_int {
     unsafe { scope_pg_call(0, || period_col(p, n)) }

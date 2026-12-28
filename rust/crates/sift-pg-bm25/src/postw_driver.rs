@@ -445,7 +445,7 @@ pub unsafe fn sift_rs_pw_end_term_mem(
     ctx: *mut c_void,
     ops: *const SiftPostwHostOps,
     info_out: *mut SiftTermInfo,
-    alloc_cb: Option<unsafe extern "C" fn(*mut c_void, usize) -> *mut u8>,
+    alloc_cb: Option<unsafe fn(*mut c_void, usize) -> *mut u8>,
     alloc_arg: *mut sift_abi::HostMemCtx,
     blob_out: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {

@@ -26,9 +26,6 @@ use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::ile_keys_src::CSiftAggRelSource;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::vexpr::host::sift_agg_col_order_ok;
-use crate::win::plan_exports::{
-    sift_rs_topn_index_key_type_ok, sift_rs_topn_int_order_type, sift_rs_topn_table_key_type_ok,
-};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::JSONBOID;
@@ -149,7 +146,9 @@ pub unsafe fn sift_agg_topn_tournament_keys_ok(spec: *const CSiftAggTopNSpec) ->
             }
         }
         for k in 0..((*spec).nkeys as usize) {
-            if !(*spec).keyexpr[k].is_null() || !sift_rs_topn_int_order_type((*spec).key[k].typid) {
+            if !(*spec).keyexpr[k].is_null()
+                || !sift_agg_exec::win::plan::topn_int_order_type((*spec).key[k].typid)
+            {
                 return false;
             }
         }
@@ -332,7 +331,7 @@ unsafe fn key_col(
             *key = core::mem::zeroed();
             key.attno = i32::from(vatt);
             key.typid = vtype;
-            return Ok(sift_rs_topn_table_key_type_ok(vtype));
+            return Ok(sift_agg_exec::win::plan::topn_table_key_type_ok(vtype));
         }
         let slot = if vtype == TEXTOID || vtype == VARCHAROID {
             c_try(|| sift_agg_input_add_text(&raw mut p.inp, v))?
@@ -343,7 +342,7 @@ unsafe fn key_col(
             return Ok(false);
         }
         let col = &p.inp.col[slot as usize];
-        if !sift_rs_topn_index_key_type_ok(col.typid, col.r#type) {
+        if !sift_agg_exec::win::plan::topn_index_key_type_ok(col.typid, col.r#type) {
             return Ok(false);
         }
         *key = core::mem::zeroed();

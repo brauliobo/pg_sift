@@ -1,7 +1,4 @@
-use crate::abi::bridges::{
-    sift_rs_win_func_arg_type_ok, sift_rs_win_func_kind_by_name, sift_rs_win_func_result_oid,
-    sift_rs_win_order_free,
-};
+use crate::abi::bridges::{sift_rs_win_func_kind_by_name, sift_rs_win_func_result_oid};
 use crate::abi::par::{PWT_TAG_CONST, PWT_TAG_VAR};
 use crate::abi::pg_leaves::{
     c_try, datumCopy, get_func_namespace, list_len, list_nth_ptr, node_fields, node_tag,
@@ -16,11 +13,10 @@ use crate::host::{sift_agg_input_add_text, sift_agg_input_add_value, sift_agg_in
 use crate::pg::externs::get_func_name;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::unnest::leaf::CSiftAggWindowSpec;
-use crate::win::plan_exports::{sift_rs_win_arg_vec_ok, sift_rs_win_is_value_kind};
 use crate::win::stream_abi::{
-    CSiftWinFuncSpec, CSiftWinVal, CSiftWindowSpec, SIFT_WIN_MAX_OFFSET, SWIN_COUNT,
-    SWIN_COUNT_STAR, SWIN_CUME_DIST, SWIN_DENSE_RANK, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LAST_VALUE,
-    SWIN_LEAD, SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK, SWIN_RANK, SWIN_ROW_NUMBER,
+    CSiftWinFuncSpec, CSiftWinVal, SIFT_WIN_MAX_OFFSET, SWIN_COUNT, SWIN_COUNT_STAR,
+    SWIN_CUME_DIST, SWIN_DENSE_RANK, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LAST_VALUE, SWIN_LEAD,
+    SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK, SWIN_RANK, SWIN_ROW_NUMBER,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -35,7 +31,7 @@ unsafe fn add_arg_col(
     kind: u32,
 ) -> Result<i32, SiftError> {
     unsafe {
-        if sift_rs_win_is_value_kind(kind) {
+        if sift_agg_exec::win::plan::win_func_is_value_kind(kind) {
             let slot = c_try(|| sift_agg_input_add_text(inp, v))?;
             if slot >= 0 {
                 return Ok(slot);
@@ -139,9 +135,6 @@ unsafe fn int4_arg(
     }
     Ok(false)
 }
-pub unsafe fn sift_agg_win_order_free(w: *const CSiftWindowSpec) -> bool {
-    unsafe { sift_rs_win_order_free(w) }
-}
 pub unsafe fn sift_agg_win_func_spec(
     inp: *mut CSiftAggInput,
     wf: *const c_void,
@@ -228,7 +221,12 @@ pub unsafe fn sift_agg_win_func_spec(
                 return Ok(false);
             }
             let slot = add_arg_col(inp, a, kind)?;
-            if slot < 0 || !sift_rs_win_arg_vec_ok(kind, (*inp).col[slot as usize].r#type) {
+            if slot < 0
+                || !sift_agg_exec::win::plan::win_func_arg_vec_ok(
+                    kind,
+                    (*inp).col[slot as usize].r#type,
+                )
+            {
                 return Ok(false);
             }
             let col = &(*inp).col[slot as usize];
@@ -238,7 +236,7 @@ pub unsafe fn sift_agg_win_func_spec(
             (*fs).arg_type = col.r#type;
             (*fs).arg_typid = col.typid;
             (*fs).arg_scale = col.scale;
-            if !sift_rs_win_func_arg_type_ok(kind, col.typid) {
+            if !sift_agg_exec::win::frame_math::win_func_arg_type_ok(kind, col.typid) {
                 return Ok(false);
             }
             if kind == SWIN_NTH_VALUE

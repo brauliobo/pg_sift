@@ -218,7 +218,7 @@ pub unsafe fn sift_col_delta_part_map_share(
 pub unsafe fn sift_col_delta_part_map_hold_in(cx: *mut HostMemCtx, map: *mut CSiftColDeltaPartMap) {
     unsafe { pg_global::result(|| sift_rs_col_delta_part_map_hold_in(cx, map)) };
 }
-pub unsafe extern "C" fn sift_col_delta_apply_cells(
+pub unsafe fn sift_col_delta_apply_cells(
     cells: *mut COverlayCells,
     gm: *const CSiftColDeltaGranMap,
     attnum: i16,

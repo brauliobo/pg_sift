@@ -44,7 +44,6 @@ use crate::scope::store::cfg::structs::sift_pg_list_has_str;
 use crate::scope::store::cfg::structs::sift_pg_list_len;
 use crate::scope::store::cfg::structs::sift_pg_list_nth_int;
 use crate::scope::store::cfg::structs::sift_pg_list_nth_ptr;
-use crate::scope::store::cfg::structs::sift_pg_preagg_bucket_check;
 use crate::scope::store::cfg::structs::sift_pg_pred_filter;
 use crate::scope::store::cfg::structs::sift_pg_pred_init;
 use crate::scope::store::cfg::structs::sift_pg_pred_slab;
@@ -637,8 +636,8 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
                 }
                 seen.push(lf);
                 if hb
-                    && !sift_pg_preagg_bucket_check(
-                        (*st.schema).cols.add(lf as usize),
+                    && !crate::f2::preagg::decl::sift_preagg_bucket_check(
+                        ((*st.schema).cols.add(lf as usize)).cast(),
                         nm_cs.as_ptr(),
                         cut.as_ptr(),
                     )

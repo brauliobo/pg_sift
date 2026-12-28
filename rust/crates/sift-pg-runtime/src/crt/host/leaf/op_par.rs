@@ -78,13 +78,6 @@ pub(crate) unsafe fn wrk_reg_bgw(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn wrk_subject(
-    a_p0: *mut c_void,
-    out_ret: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_quote_ident(a_p0, out_ret, err) }
-}
 pub(crate) unsafe fn wrk_subject_db(out_ret: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let db =

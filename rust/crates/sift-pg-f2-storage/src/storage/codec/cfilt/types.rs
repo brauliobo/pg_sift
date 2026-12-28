@@ -76,15 +76,6 @@ pub struct SiftCfFor {
     pub range: SiftCfBounds,
     pub live: *const u64,
 }
-/// C-ABI mirror of `SiftCfRle` in `src/col/f2/portable.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCfRle {
-    pub nruns: u32,
-    pub n: u32,
-    pub vals: *const i64,
-    pub lens: *const u32,
-}
 /// C-ABI mirror of `SiftCfDict` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

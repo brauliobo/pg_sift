@@ -2,7 +2,7 @@ use super::backend;
 use super::backend::query;
 use super::rules::{
     agg_kind_rs, agg_kind_takes_col_rs, agg_kind_takes_rs, agg_kind_with_const_rs,
-    arm_plan_note_rs, float_factor_sum_rs, normal_cost_rs, note_normal_rs, tid_qual_rs,
+    float_factor_sum_rs, normal_cost_rs, tid_qual_rs,
 };
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC,
@@ -591,22 +591,11 @@ pub fn shared_reduce_ext(
     };
     Ok([u64::from(flag), 0, 0, 0])
 }
-pub(super) fn export_note_normal(l: *mut sift_abi::HostRelOptInfo) -> Result<(), SiftError> {
-    note_normal_rs(l)
-}
 pub(super) fn export_normal_cost(
     l: *mut sift_abi::HostRelOptInfo,
     k: f64,
 ) -> Result<f64, SiftError> {
     Ok(normal_cost_rs(l, k))
-}
-pub(super) fn export_arm_plan_note(
-    ar: *mut c_void,
-    p: *mut c_void,
-    sc: f64,
-    jr: f64,
-) -> Result<(), SiftError> {
-    arm_plan_note_rs(ar.cast(), p, sc, jr)
 }
 pub(super) fn export_tid_qual(p: *mut c_void, ri: *mut c_void) -> Result<u64, SiftError> {
     tid_qual_rs(p, ri).map(u64::from)
@@ -626,9 +615,4 @@ pub(super) fn export_agg_kind_takes(k: u32, t: u32) -> Result<u64, SiftError> {
 pub(super) fn export_agg_kind_takes_col(a: *mut c_void, c: bool) -> Result<u64, SiftError> {
     agg_kind_takes_col_rs(a, c).map(u64::from)
 }
-pub(super) fn export_shared_flatten_vars(
-    n: *mut c_void,
-    rt: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
-    backend::sift_range::flatten_join_vars(n, rt)
-}
+pub(super) use backend::sift_range::flatten_join_vars as export_shared_flatten_vars;

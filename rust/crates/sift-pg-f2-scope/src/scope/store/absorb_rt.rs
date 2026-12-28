@@ -353,7 +353,7 @@ unsafe fn add_hit(
     SiftStatus::Ok
 }
 
-unsafe extern "C" fn kept_gen_cb(arg: *mut c_void, gen_id: u64) -> bool {
+unsafe fn kept_gen_cb(arg: *mut c_void, gen_id: u64) -> bool {
     let d = unsafe { &*arg.cast::<CSiftF2PartDiff>() };
     if d.nretired == 0 || d.retired.is_null() {
         return true;

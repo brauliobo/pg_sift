@@ -3,8 +3,8 @@ use core::ptr;
 use sift_f2_agg::f2_root::check_sections::{
     AuxExternalHooks, AuxGranDesc, AuxPartView, SEC_DICTS, SEC_POINT, SEC_PREAGG, SEC_RANGE_ZONES,
     SEC_TID_INDEX, SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_VERS, SEC_ZONES, aux_check_absent,
-    aux_checked, check_dicts, check_point, check_preagg, check_range_zones, check_schema,
-    check_tid_index, check_tid_offsets, check_variant_exc, check_vers, check_zones,
+    check_dicts, check_point, check_preagg, check_range_zones, check_schema, check_tid_index,
+    check_tid_offsets, check_variant_exc, check_vers, check_zones,
 };
 use sift_pg_base::guard::opt_slice;
 const GRAN_DESC_BYTES: usize = 64;
@@ -142,9 +142,6 @@ fn load_gran_descs(p: &F2RsAuxPartC) -> Vec<AuxGranDesc> {
         });
     }
     out
-}
-pub fn sift_f2rs_aux_checked(tag: u16) -> bool {
-    aux_checked(tag)
 }
 pub unsafe fn sift_f2rs_aux_check_absent(p: *const F2RsAuxPartC, tag: u16) -> *const c_char {
     let (p, dir) = unsafe {

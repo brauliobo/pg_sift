@@ -71,7 +71,9 @@ pub unsafe fn sift_rs_scopedir_read(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if out_nscopes.is_null() {
-            return Err(SiftError::invalid("sift_rs_scopedir_read: output pointers must not be null"));
+            return Err(SiftError::invalid(
+                "sift_rs_scopedir_read: output pointers must not be null",
+            ));
         }
         let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_scopedir_read")?;
         let res = read_scope_dir(&CAbiHost, rel_h, m)?;
@@ -182,7 +184,9 @@ pub unsafe fn sift_rs_tierdir_read(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if out_ntier.is_null() {
-            return Err(SiftError::invalid("sift_rs_tierdir_read: output pointers must not be null"));
+            return Err(SiftError::invalid(
+                "sift_rs_tierdir_read: output pointers must not be null",
+            ));
         }
         let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_tierdir_read")?;
         let res = read_tier_dir(&CAbiHost, rel_h, m)?;
@@ -197,7 +201,9 @@ pub unsafe fn sift_rs_tierdir_blocks(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if out_nblocks.is_null() {
-            return Err(SiftError::invalid("sift_rs_tierdir_blocks: output pointers must not be null"));
+            return Err(SiftError::invalid(
+                "sift_rs_tierdir_blocks: output pointers must not be null",
+            ));
         }
         let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_tierdir_blocks")?;
         let res = read_tier_dir(&CAbiHost, rel_h, m)?;
@@ -311,11 +317,7 @@ pub unsafe fn sift_l0_bounds_contains(cur: *const SiftL0Bounds, add: *const Sift
         _ => false,
     }
 }
-pub unsafe extern "C" fn sift_part_tail_decode_page(
-    page: *const u8,
-    blk: u32,
-    out: *mut CSiftPartTailView,
-) {
+pub unsafe fn sift_part_tail_decode_page(page: *const u8, blk: u32, out: *mut CSiftPartTailView) {
     unsafe {
         if out.is_null() {
             return;

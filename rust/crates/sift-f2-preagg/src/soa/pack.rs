@@ -103,8 +103,6 @@ impl Default for SoaPackOptions {
     }
 }
 
-impl SoaPackOptions {}
-
 /// True when any cube granule meets the SoA cell threshold (`sift_preagg_soa_should_use`).
 pub(crate) fn soa_should_use(cube_granules: &[Vec<Vec<PreaggCell>>]) -> bool {
     cube_granules.iter().any(|grans| {

@@ -281,7 +281,7 @@ pub(super) struct RouteProbeCtx {
     edits: *mut SiftScopePairMapC,
     pcur: *mut CSiftScopePck2Cursor,
 }
-pub(super) unsafe extern "C" fn route_edited_owns_cb(
+pub(super) unsafe fn route_edited_owns_cb(
     ctx: *mut c_void,
     mem: i64,
     skeys: *const i64,
@@ -313,7 +313,7 @@ pub(super) unsafe extern "C" fn route_edited_owns_cb(
         SiftStatus::Ok
     }
 }
-pub(super) unsafe extern "C" fn route_ckpt_lookup_cb(
+pub(super) unsafe fn route_ckpt_lookup_cb(
     ctx: *mut c_void,
     mem: i64,
     buf: *mut i64,

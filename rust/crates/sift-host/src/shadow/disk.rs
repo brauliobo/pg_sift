@@ -8,8 +8,8 @@ use sift_alloc::{BudgetClass, MemPressure};
 
 use crate::page_guard::{
     AllocatedExtent, BlockNo, CommitProof, ExtentRange, ExtentReleaser, LeasedPage,
-    QuarantinedExtent, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET, XlogHandle, XlogImageMode,
-    page_pd_lower, page_pd_special, page_pd_upper,
+    SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET, XlogHandle, XlogImageMode, page_pd_lower,
+    page_pd_special, page_pd_upper,
 };
 use crate::{
     Host, MemHost, RelHandle, SiftError, TrackerHandle, mem_hash_bytes, scaled_budget_bytes,
@@ -68,16 +68,6 @@ impl ShadowDisk {
         self.lock_inner().nblocks()
     }
 
-    /// Returns the O(1) current state of `blkno` (`Unallocated` if `>= nblocks`).
-    pub fn block_state(&self, blkno: BlockNo) -> BlockState {
-        let inner = self.lock_inner();
-        inner
-            .states
-            .get(blkno.as_usize())
-            .copied()
-            .unwrap_or(BlockState::Unallocated)
-    }
-
     /// Allocates a contiguous extent of `nblocks` blocks, transitioning each
     /// block from `Free` or `Unallocated` -> `AllocatedUncommitted`.
     ///
@@ -115,41 +105,6 @@ impl ShadowDisk {
         };
 
         let ext = AllocatedExtent::new(start, nblocks)?;
-        for blk in ext.blocks() {
-            inner.set_state(blk, BlockState::AllocatedUncommitted);
-        }
-        inner.assert_conservation();
-        Ok(ext)
-    }
-
-    /// Allocates a specific range `[start, start + nblocks)`, extending the disk
-    /// if necessary. Panics if any block in the range is already allocated, live,
-    /// leased, or quarantined.
-    pub fn alloc_extent_at(
-        &self,
-        start: BlockNo,
-        nblocks: u32,
-    ) -> Result<AllocatedExtent, SiftError> {
-        let ext = AllocatedExtent::new(start, nblocks)?;
-        let mut inner = self.lock_inner();
-        let end = ext.range().end_raw();
-        if end > inner.nblocks() {
-            let grow = end - inner.nblocks();
-            inner.extend_unallocated(grow);
-        }
-        for blk in ext.blocks() {
-            let st = inner.states[blk.as_usize()];
-            match st {
-                BlockState::Unallocated | BlockState::Free => {}
-                other => {
-                    panic!(
-                        "on-disk double-allocation: block {} is already {:?}",
-                        blk.as_u32(),
-                        other
-                    );
-                }
-            }
-        }
         for blk in ext.blocks() {
             inner.set_state(blk, BlockState::AllocatedUncommitted);
         }
@@ -199,178 +154,6 @@ impl ShadowDisk {
         }
         inner.assert_conservation();
         range
-    }
-
-    /// Consumes a single-block [`AllocatedExtent`] and transitions it from
-    /// `AllocatedUncommitted -> Leased { slot }`.
-    pub fn lease_allocated(
-        &self,
-        ext: AllocatedExtent,
-        slot: u32,
-    ) -> Result<LeasedPage, SiftError> {
-        let leased = ext.into_leased(slot)?;
-        let blkno = leased.blkno();
-        let mut inner = self.lock_inner();
-        let idx = blkno.as_usize();
-        assert!(
-            idx < inner.states.len(),
-            "cannot lease out-of-range Unallocated block {}",
-            blkno.as_u32()
-        );
-        let st = inner.states[idx];
-        assert_eq!(
-            st,
-            BlockState::AllocatedUncommitted,
-            "invalid lease_allocated transition on block {}: expected AllocatedUncommitted, found {:?}",
-            blkno.as_u32(),
-            st
-        );
-        inner.set_state(blkno, BlockState::Leased { slot });
-        inner.assert_conservation();
-        Ok(leased)
-    }
-
-    /// Retires a `Live` or `Leased` extent into `Quarantined { safe_xid }`.
-    ///
-    /// Panics immediately in O(1) on `Quarantined -> Quarantined` or
-    /// `Free -> Quarantined` (on-disk double-free).
-    pub fn quarantine_extent(&self, range: ExtentRange, safe_xid: u64) -> QuarantinedExtent {
-        let mut inner = self.lock_inner();
-        for blk in range.blocks() {
-            let idx = blk.as_usize();
-            assert!(
-                idx < inner.states.len(),
-                "cannot quarantine Unallocated block {}",
-                blk.as_u32()
-            );
-            match inner.states[idx] {
-                BlockState::Live { .. } | BlockState::Leased { .. } => {
-                    inner.set_state(blk, BlockState::Quarantined { safe_xid });
-                }
-                BlockState::Quarantined { .. } => {
-                    panic!(
-                        "on-disk double-free: block {} is already Quarantined",
-                        blk.as_u32()
-                    );
-                }
-                BlockState::Free => {
-                    panic!(
-                        "on-disk double-free: block {} is already Free",
-                        blk.as_u32()
-                    );
-                }
-                BlockState::Unallocated => {
-                    panic!(
-                        "invalid transition: cannot quarantine Unallocated block {}",
-                        blk.as_u32()
-                    );
-                }
-                BlockState::AllocatedUncommitted => {
-                    panic!(
-                        "invalid transition: AllocatedUncommitted block {} must be released uncommitted, not quarantined",
-                        blk.as_u32()
-                    );
-                }
-            }
-        }
-        inner.assert_conservation();
-        QuarantinedExtent::from_range(range, safe_xid)
-    }
-
-    /// Moves an affine [`LeasedPage`] directly into `Quarantined { safe_xid }`.
-    pub fn quarantine_leased(&self, leased: LeasedPage, safe_xid: u64) -> QuarantinedExtent {
-        let blkno = leased.blkno();
-        let slot = leased.slot();
-        let mut inner = self.lock_inner();
-        let st = inner.states[blkno.as_usize()];
-        assert_eq!(
-            st,
-            BlockState::Leased { slot },
-            "invalid quarantine_leased transition on block {}",
-            blkno.as_u32()
-        );
-        inner.set_state(blkno, BlockState::Quarantined { safe_xid });
-        inner.assert_conservation();
-        leased.into_quarantined(safe_xid)
-    }
-
-    /// Reclaims a [`QuarantinedExtent`] into `Free` once `horizon_xid >= safe_xid`.
-    ///
-    /// Returns `Err(quarantined)` untouched if `horizon_xid < safe_xid`.
-    /// Panics immediately in O(1) if any block is already `Free` (double-free).
-    pub fn reclaim_quarantined(
-        &self,
-        quarantined: QuarantinedExtent,
-        horizon_xid: u64,
-    ) -> Result<ExtentRange, QuarantinedExtent> {
-        let range = quarantined.try_reclaim(horizon_xid)?;
-        let mut inner = self.lock_inner();
-        for blk in range.blocks() {
-            let idx = blk.as_usize();
-            match inner.states[idx] {
-                BlockState::Quarantined { .. } => {
-                    inner.set_state(blk, BlockState::Free);
-                    inner.pages[idx].fill(0xFE);
-                }
-                BlockState::Free => {
-                    panic!(
-                        "on-disk double-free: block {} is already Free",
-                        blk.as_u32()
-                    );
-                }
-                other => {
-                    panic!(
-                        "invalid reclaim transition on block {}: expected Quarantined, found {:?}",
-                        blk.as_u32(),
-                        other
-                    );
-                }
-            }
-        }
-        inner.assert_conservation();
-        Ok(range)
-    }
-
-    /// Directly frees a `Quarantined` or `AllocatedUncommitted` block.
-    ///
-    /// Panics immediately in O(1) on `Free -> Free` (on-disk double-free) or
-    /// freeing a `Live` / `Leased` / `Unallocated` block.
-    pub fn free_block(&self, blkno: BlockNo) {
-        let mut inner = self.lock_inner();
-        let idx = blkno.as_usize();
-        assert!(
-            idx < inner.states.len(),
-            "invalid free: Unallocated block {}",
-            blkno.as_u32()
-        );
-        match inner.states[idx] {
-            BlockState::Quarantined { .. } | BlockState::AllocatedUncommitted => {
-                inner.set_state(blkno, BlockState::Free);
-                inner.pages[idx].fill(0xFE);
-            }
-            BlockState::Free => {
-                panic!(
-                    "on-disk double-free: block {} is already Free",
-                    blkno.as_u32()
-                );
-            }
-            BlockState::Unallocated => {
-                panic!("invalid free: block {} is Unallocated", blkno.as_u32());
-            }
-            BlockState::Live { .. } => {
-                panic!(
-                    "unsafe free: Live block {} must be quarantined before freeing",
-                    blkno.as_u32()
-                );
-            }
-            BlockState::Leased { .. } => {
-                panic!(
-                    "unsafe free: Leased block {} must be returned or quarantined before freeing",
-                    blkno.as_u32()
-                );
-            }
-        }
-        inner.assert_conservation();
     }
 }
 

@@ -28,8 +28,7 @@ use crate::f2::preagg::common::{
 };
 use crate::f2::preagg::derived::abi::SiftDerivedLedger;
 use crate::f2::preagg::derived::check::{
-    sift_derived_dv_base_matches, sift_derived_granules_agree, sift_derived_is_packed_dv_root,
-    sift_derived_missing_base_corrupt, sift_derived_packed_dv_src_gens,
+    sift_derived_granules_agree, sift_derived_packed_dv_src_gens,
     sift_derived_plan_dv_check_extent, sift_derived_source_extent, sift_derived_totals_agree,
 };
 use crate::f2::preagg::derived::maintenance::{
@@ -86,15 +85,9 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_test_check_base_dirs: c_int;
 }
-use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
-#[inline]
-unsafe fn sift_mem_allocset_create(
-    parent: *mut sift_abi::HostMemCtx,
-    name: *const core::ffi::c_char,
-) -> *mut c_void {
-    unsafe { crate::host::sift_mem_allocset_create(parent, name) }
-}
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
+use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
+use crate::host::sift_mem_allocset_create;
 unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
     unsafe {
         let ctx = &*arg.cast::<DerivedCheckCtx>();
@@ -127,7 +120,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                 dv_base_buf.as_mut_ptr().cast(),
                 &mut dv_info,
             );
-            dv_base_matches = sift_derived_dv_base_matches(
+            dv_base_matches = sift_f2_derived::check::dv_base_identity_matches(
                 dv_info.has_rel,
                 dv_info.relnumber,
                 dv_info.spc_oid,
@@ -181,8 +174,11 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                 sift_host_derived_check_preagg_part(index, part);
                 let is_batch_dv = (r.link.flags & SIFT_DERIVED_BATCH_DV) != 0;
                 if check_dv
-                    && (sift_derived_is_packed_dv_root(r.link.derived_gen, r.granule, r.link.flags)
-                        || is_batch_dv)
+                    && (sift_f2_derived::check::is_packed_dv_root(
+                        r.link.derived_gen,
+                        r.granule,
+                        r.link.flags,
+                    ) || is_batch_dv)
                 {
                     let (mut rest, mut rest_rows, mut full_ng) = (0u32, 0u64, 0u32);
                     let mut covered = 0u64;
@@ -282,7 +278,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                                     let bver = sift_host_derived_check_base_manifest_ver(
                                         dv_info.rel.cast(),
                                     );
-                                    if sift_derived_missing_base_corrupt(
+                                    if sift_f2_derived::check::missing_base_part_is_corrupt(
                                         bver,
                                         ledger.header.synced_base_manifest_version,
                                     ) {

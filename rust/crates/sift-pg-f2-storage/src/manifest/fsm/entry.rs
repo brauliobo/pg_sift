@@ -4,8 +4,7 @@ use crate::f2::manifest::fsm::check::{
     sift_rs_fsm_stats_fast, sift_rs_fsm_tail_blocks_and_slab, sift_rs_fsm_tail_coarse,
 };
 use crate::f2::manifest::fsm::rehome_coalesce::{
-    sift_rs_fsm_move_meta_below, sift_rs_fsm_rehome_list_page, sift_rs_fsm_rehome_lists,
-    sift_rs_fsm_slab_room_below,
+    sift_rs_fsm_move_meta_below, sift_rs_fsm_rehome_lists, sift_rs_fsm_slab_room_below,
 };
 use crate::f2::manifest::fsm::release_guard::{
     CSiftUncommittedGuard, sift_rs_uncommitted_guard_alloc_meta,
@@ -20,9 +19,8 @@ use crate::f2::manifest::fsm_quarantine::{
     CSiftFsmQuarantinePeek, sift_rs_fsm_quarantine_peek, sift_rs_fsm_reclaim_blocker,
     sift_rs_fsm_shrink_block, sift_rs_fsm_tail_blocker,
 };
-use crate::f2::manifest::pg_io::CFsmCtx;
 use crate::f2::manifest::{CSiftExtent, CSiftFsmStats, CSiftTailCoarse};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -107,21 +105,6 @@ pub unsafe fn sift_fsm_slab_room_below(rel: *mut sift_abi::HostRel, from: u32) -
         sift_pg_base::pg::frame::pg_result(rel, || sift_rs_fsm_slab_room_below(rel, from, &mut ok))
     };
     ok
-}
-pub unsafe extern "C" fn sift_fsm_rehome_list_page(
-    c: *mut c_void,
-    cls: c_int,
-    prev: u32,
-    blk: u32,
-) -> u32 {
-    unsafe {
-        let mut out = blk;
-        let rel = (*c.cast::<CFsmCtx>()).rel;
-        pg_result(rel, || {
-            sift_rs_fsm_rehome_list_page(c, cls, prev, blk, &mut out)
-        });
-        out
-    }
 }
 pub unsafe fn sift_fsm_rehome_lists(rel: *mut sift_abi::HostRel, from: u32) -> u32 {
     let mut m = 0u32;

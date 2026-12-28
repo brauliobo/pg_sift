@@ -127,7 +127,7 @@ pub unsafe fn sift_rs_semi_find(
     quals: *const c_char,
     xmax: u64,
     snap: *mut sift_abi::HostSnap,
-    vis_eq: unsafe extern "C" fn(*const c_void, *mut sift_abi::HostSnap) -> bool,
+    vis_eq: unsafe fn(*const c_void, *mut sift_abi::HostSnap) -> bool,
     tick: u64,
     out_set: *mut *const i64,
     out_nset: *mut i32,
@@ -382,7 +382,7 @@ pub unsafe fn sift_rs_segcache_has(
 }
 pub unsafe fn sift_rs_segcache_drop_file(
     loc: *const RelFileLocator,
-    free_obj: unsafe extern "C" fn(*mut c_void),
+    free_obj: unsafe fn(*mut c_void),
 ) {
     unsafe {
         let target = *loc;

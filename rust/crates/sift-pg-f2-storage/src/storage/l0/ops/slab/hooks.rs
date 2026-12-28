@@ -1,5 +1,4 @@
 use super::{CPartAdmission, CPartDesc, sift_r3_l0_slab_write_part};
-use crate::host::sift_maint_active_workers;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -9,17 +8,7 @@ pub unsafe fn sift_fsm_note_orphans(loc: *const crate::f2::storage::l0::uniq::CR
     unsafe { crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans(loc) };
 }
 use crate::f2::storage::l0::ops::pg::slab::sift_r3_l0c_manifest_publish_try;
-use crate::f2::storage::l0::ops::pg::stage::{
-    sift_r3_sf_maint_here_available, sift_r3_sf_note_direct_l1,
-};
-#[inline]
-pub unsafe fn sift_r3_l0c_maint_available() -> bool {
-    unsafe { sift_r3_sf_maint_here_available() }
-}
-#[inline]
-pub fn sift_r3_l0c_maint_active_workers() -> c_int {
-    sift_maint_active_workers()
-}
+use crate::f2::storage::l0::ops::pg::stage::sift_r3_sf_note_direct_l1;
 #[inline]
 pub unsafe fn sift_r3_l0c_note_direct_l1() {
     unsafe { sift_r3_sf_note_direct_l1() };

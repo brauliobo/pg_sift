@@ -67,9 +67,7 @@ unsafe fn sift_sday_merge_cube(
 ) {
     unsafe { crate::f2::cube::api_io::sift_sday_merge_cube(t.cast(), shape, day_id, c, map.cast()) }
 }
-fn union_u16(a: &[u16], b: &[u16], out: &mut [u16]) -> u32 {
-    super::common::union_u16(a, b, out)
-}
+use super::common::union_u16;
 unsafe fn slot_preagg(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -> *const CPreaggPart {
     unsafe {
         let s = &mut *s_ptr.cast::<CScopeSlotFull>();

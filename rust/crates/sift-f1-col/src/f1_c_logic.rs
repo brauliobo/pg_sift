@@ -3,6 +3,7 @@
 //! Pure Format 1 columnar build/spool/preagg/rollup algorithms moved out of
 //! `src/col/f1/{build_par.c,colspool.c,pagg.c,rollup.c}`.
 
+use crate::spool_driver::DICT_MEM_FACTOR;
 use core::cmp::Ordering;
 
 const PAR_NS_VALUE: f64 = 115.0;
@@ -14,7 +15,6 @@ const PAR_B_LOOKUP: f64 = 1.3;
 const MERGE_ROW_BYTES: u64 = 16;
 const DICT_CAP_MIN: usize = 4 << 10;
 const DICT_CAP_MAX: usize = 256 << 10;
-const DICT_MEM_FACTOR: usize = 3;
 
 /// Weighted participant count choice for parallel Format 1 builds (`build_par.c:par_participants`).
 #[must_use]

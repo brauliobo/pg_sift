@@ -8,10 +8,8 @@ use crate::host::sift_mem_end;
 use crate::host::sift_mem_init_sub;
 use crate::host::sift_mem_shared_pressure;
 use crate::host::sift_mem_used;
-use crate::host::sift_progress_build_mem;
 use crate::host::sift_progress_build_phase;
 use crate::host::sift_progress_build_rows;
-use crate::host::sift_progress_build_unit;
 
 #[inline]
 pub unsafe fn sift_f2a_rjob_alloc(
@@ -409,11 +407,6 @@ pub unsafe fn sift_f2a_bld_mem_end(vb: *mut RustScopeBuild) {
 }
 
 #[inline]
-pub fn sift_f2a_bld_progress_mem(used: u64, budget: u64, spills: u64) {
-    sift_progress_build_mem(used, budget, spills);
-}
-
-#[inline]
 pub unsafe fn sift_f2a_bld_progress_phase(phase: *const c_char, total: u64) {
     unsafe { sift_progress_build_phase(phase, total) };
 }
@@ -423,26 +416,7 @@ pub fn sift_f2a_bld_progress_rows(rows: u64) {
     sift_progress_build_rows(rows as u32);
 }
 
-#[inline]
-pub fn sift_f2a_bld_progress_unit() {
-    sift_progress_build_unit();
-}
-
-#[inline]
-pub fn sift_f2a_bld_colz_available(alg: i32) -> bool {
-    crate::host::sift_colz_available(alg)
-}
-
-#[inline]
-pub unsafe fn sift_f2a_bld_colz_decompress(
-    alg: i32,
-    src: *const c_char,
-    slen: usize,
-    dst: *mut c_char,
-    dlen: usize,
-) -> bool {
-    unsafe { crate::host::sift_colz_decompress(alg, src.cast(), slen, dst.cast(), dlen) }
-}
+pub use crate::host::sift_colz_available as sift_f2a_bld_colz_available;
 
 #[inline]
 pub fn sift_f2a_bld_scope_pool_inline_limit() -> u64 {

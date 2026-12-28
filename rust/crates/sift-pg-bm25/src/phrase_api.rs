@@ -98,7 +98,7 @@ pub(crate) unsafe fn posctx_create(p: *mut CSiftPlan) -> *mut CPosCtx {
         }
     }
 }
-unsafe extern "C" fn pm_get_pos_rs(
+unsafe fn pm_get_pos_rs(
     arg: *mut c_void,
     leaf: c_int,
     v_out: *mut *const u32,

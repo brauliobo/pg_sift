@@ -1,7 +1,5 @@
 mod exports;
-pub use self::exports::{
-    sift_r3_part_stream_abort, sift_r3_part_stream_finish, sift_r3_part_stream_release_parts,
-};
+pub use self::exports::{sift_r3_part_stream_abort, sift_r3_part_stream_finish};
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule::CStringInfoData;
@@ -26,10 +24,9 @@ use crate::f2::storage::build::core::{
     sift_r3_bs_kll_add_section_try, sift_r3_bs_mstats_finish_try, sift_r3_bs_mstats_free,
     sift_r3_bs_part_add_tstride_try, sift_r3_bs_part_build_desc, sift_r3_bs_part_encode_schema_try,
     sift_r3_bs_part_inline_sec_bytes, sift_r3_bs_part_inline_sections,
-    sift_r3_bs_part_prepare_sections_try, sift_r3_bs_part_publish_caps_try,
-    sift_r3_bs_part_secdir_init, sift_r3_bs_part_write_header_try, sift_r3_bs_part_write_try,
-    sift_r3_bs_part_write_version_try, sift_r3_bs_part_zones_time_bounds,
-    sift_r3_bs_preagg_cell_counts_try, sift_r3_bs_preagg_finish_ng_try,
+    sift_r3_bs_part_publish_caps_try, sift_r3_bs_part_secdir_init,
+    sift_r3_bs_part_write_header_try, sift_r3_bs_part_write_try, sift_r3_bs_part_write_version_try,
+    sift_r3_bs_part_zones_time_bounds, sift_r3_bs_preagg_cell_counts_try,
     sift_r3_bs_release_one_part_quiet, sift_r3_bs_stream_point_free,
     sift_r3_bs_uniq_filter_finish_try, sift_r3_bs_vers_maybe_compact_try,
 };

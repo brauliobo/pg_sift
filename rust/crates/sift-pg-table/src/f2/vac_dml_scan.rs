@@ -348,7 +348,7 @@ pub unsafe fn sift_rs_f2_par_img_subxact(
     is_commit: bool,
     subid: u32,
     parent: u32,
-    free_cb: Option<unsafe extern "C" fn(*mut c_void)>,
+    free_cb: Option<unsafe fn(*mut c_void)>,
 ) {
     let aborted = F2_PAR_IMAGES.with(|q| q.borrow_mut().on_subxact(is_commit, subid, parent));
     if let Some(cb) = free_cb {

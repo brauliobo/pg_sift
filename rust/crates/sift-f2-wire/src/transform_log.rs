@@ -273,21 +273,6 @@ impl SiftTransformCorrection {
     pub const WIRE_SIZE: usize = 40;
 }
 
-/// 16-byte corrections section header (`SiftTransformCorrHdr`, `"TRMC"`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftTransformCorrHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub ncorrections: u32,
-    pub payload_bytes: u32,
-}
-
-impl SiftTransformCorrHdr {
-    pub const WIRE_SIZE: usize = 16;
-}
-
 /// 32-byte transform directory entry (`SiftTransformDirEntry`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

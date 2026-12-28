@@ -104,14 +104,19 @@ pub unsafe fn sift_rs_f2_granule_spans(
             let in_key = part_gen >= ksr.trusted_gen;
             let km = if in_key && plan_state == SIFT_KEY_PLAN_RANGES {
                 let mut kmp = ptr::null();
-                sift_f2d_part_key_marks_try(rel, part, f, &mut kmp)?;
+                crate::f2::storage::part::marks::sift_rs_part_key_marks(
+                    rel,
+                    part.cast_mut(),
+                    f,
+                    &mut kmp,
+                )?;
                 kmp
             } else {
                 ptr::null()
             };
             let max_spans = ng / 2 + ng % 2;
             let cap = if !km.is_null() {
-                sift_f2d_key_span_capacity(plan, ng)
+                crate::f2::storage::meta::key_plan_probe::sift_key_span_capacity(plan.cast(), ng)
             } else if ksr.n_in_vals > 0 {
                 max_spans
             } else {
@@ -408,7 +413,7 @@ pub unsafe extern "C" fn sift_f2_l0_bounds_wanted(
     }
 }
 fn time_hot_cut(time_unit: i64) -> i64 {
-    let now = sift_f2d_get_current_timestamp();
+    let now = crate::storage::build::hooks::sift_r3_host_now_us();
     if time_unit == 0 {
         return i64::MIN;
     }

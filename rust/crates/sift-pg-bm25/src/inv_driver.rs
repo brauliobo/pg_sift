@@ -12,12 +12,11 @@ use sift_host::SiftError;
 pub struct RsInvBuf(InvDriver);
 #[derive(Copy, Clone, Debug)]
 pub struct SiftInvHostOps {
-    pub check_reserve: Option<
-        unsafe extern "C" fn(*mut c_void, usize, usize, usize, *mut SiftErrBuf) -> SiftStatus,
-    >,
+    pub check_reserve:
+        Option<unsafe fn(*mut c_void, usize, usize, usize, *mut SiftErrBuf) -> SiftStatus>,
     pub check_interrupts: Option<unsafe extern "C" fn(*mut SiftErrBuf) -> SiftStatus>,
     pub segw_add_docs: Option<
-        unsafe extern "C" fn(
+        unsafe fn(
             *mut c_void,
             *const u64,
             *const u16,
@@ -38,7 +37,7 @@ pub struct SiftInvHostOps {
         ) -> SiftStatus,
     >,
     pub segw_put_postings: Option<
-        unsafe extern "C" fn(
+        unsafe fn(
             *mut c_void,
             *const u64,
             *const u8,
@@ -54,8 +53,7 @@ pub struct SiftInvHostOps {
     pub run_sample: Option<
         unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *mut SiftErrBuf) -> SiftStatus,
     >,
-    pub run_put:
-        Option<unsafe extern "C" fn(*mut c_void, *const u8, c_int, *mut SiftErrBuf) -> SiftStatus>,
+    pub run_put: Option<unsafe fn(*mut c_void, *const u8, c_int, *mut SiftErrBuf) -> SiftStatus>,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

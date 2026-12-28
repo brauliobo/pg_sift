@@ -263,7 +263,7 @@ fn filter_get(index: *mut HostRel, part_id: u64) -> Result<*mut SlabFilter, Sift
         Ok(f)
     }
 }
-unsafe extern "C" fn tab_put_fn(arg: *mut c_void, fp: u64) -> bool {
+unsafe fn tab_put_fn(arg: *mut c_void, fp: u64) -> bool {
     let f = unsafe { &mut *arg.cast::<SlabFilter>() };
     tab_put(f, fp);
     !f.full

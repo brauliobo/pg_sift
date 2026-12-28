@@ -27,7 +27,7 @@ use sift_agg_exec::unnest::leaf::{
     LEAF_HELD_OIDS, date_is_month_start, elem_fn_oid, extract_unit_month_inv, image_arr_kind,
     month_unit_by_name, number_cast_read, numeric_cmp_op, path_has_hash_key, path_is_present,
     path_matches_map_group, path_matches_member_leaf, path_matches_unnest_group,
-    unnest_input_of_joins, win_decode_frame_bits, win_encode_frame_bits, win_finish_total_cost,
+    unnest_input_of_joins, win_decode_frame_bits,
 };
 use sift_agg_exec::unnest::plan::{
     leaf_holds_type, month_unit_stride, shift_date, shift_interval_ok,
@@ -635,15 +635,6 @@ pub unsafe fn sift_agg_window_partsort(
         }
     }
 }
-pub fn sift_rs_win_encode_frame_bits(
-    has_frame: bool,
-    mode: u32,
-    start_kind: u32,
-    end_kind: u32,
-    exclude: u32,
-) -> c_int {
-    win_encode_frame_bits(has_frame, mode, start_kind, end_kind, exclude)
-}
 pub fn sift_rs_win_decode_frame_bits(
     fbits: c_int,
     start_off: i64,
@@ -662,30 +653,4 @@ pub fn sift_rs_win_decode_frame_bits(
         };
     }
     has_frame
-}
-#[allow(clippy::too_many_arguments)]
-pub fn sift_rs_win_finish_total_cost(
-    base_total: f64,
-    out_rows: f64,
-    rel_rows: f64,
-    n_funcs: c_int,
-    n_quals: c_int,
-    part_mode: c_int,
-    n_ord: c_int,
-    whole_cost: f64,
-    cpu_tuple_cost: f64,
-    cpu_operator_cost: f64,
-) -> f64 {
-    win_finish_total_cost(
-        base_total,
-        out_rows,
-        rel_rows,
-        n_funcs,
-        n_quals,
-        part_mode,
-        n_ord,
-        whole_cost,
-        cpu_tuple_cost,
-        cpu_operator_cost,
-    )
 }

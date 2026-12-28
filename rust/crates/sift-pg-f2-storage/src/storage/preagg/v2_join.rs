@@ -33,17 +33,9 @@ use sift_f2_preagg::wire::{
     SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_NULL_GROUPS, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES,
 };
 use sift_host::SiftError;
-pub type CopyKeyFn = unsafe extern "C" fn(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool;
+pub type CopyKeyFn = unsafe fn(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool;
+use self::part_read_section as sift_part_read_section;
 use crate::host::host_try_unit;
-#[inline]
-unsafe fn sift_part_read_section(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    tag: u16,
-    len_out: *mut u64,
-) -> *mut u8 {
-    unsafe { part_read_section(rel, part, tag, len_out) }
-}
 #[inline]
 unsafe fn sift_r3_part_read_section_try(
     rel: *mut HostRel,

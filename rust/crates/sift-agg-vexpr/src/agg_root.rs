@@ -414,18 +414,18 @@ impl BuiltinProcCache {
 // 2. Cube linear integer math (`src/agg/cube.c`)
 // ============================================================================
 
-const PG_INT2OID: u32 = 21;
-const PG_INT4OID: u32 = 23;
-const PG_INT8OID: u32 = 20;
-const PG_BOOLOID: u32 = 16;
-const PG_FLOAT4OID: u32 = 700;
-const PG_FLOAT8OID: u32 = 701;
-const PG_NUMERICOID: u32 = 1700;
-const PG_DATEOID: u32 = 1082;
-const PG_TIMESTAMPOID: u32 = 1114;
-const PG_TIMESTAMPTZOID: u32 = 1184;
-const PG_TEXTOID: u32 = 25;
-const PG_VARCHAROID: u32 = 1043;
+pub(crate) const PG_INT2OID: u32 = 21;
+pub(crate) const PG_INT4OID: u32 = 23;
+pub(crate) const PG_INT8OID: u32 = 20;
+pub(crate) const PG_BOOLOID: u32 = 16;
+pub(crate) const PG_FLOAT4OID: u32 = 700;
+pub(crate) const PG_FLOAT8OID: u32 = 701;
+pub(crate) const PG_NUMERICOID: u32 = 1700;
+pub(crate) const PG_DATEOID: u32 = 1082;
+pub(crate) const PG_TIMESTAMPOID: u32 = 1114;
+pub(crate) const PG_TIMESTAMPTZOID: u32 = 1184;
+pub(crate) const PG_TEXTOID: u32 = 25;
+pub(crate) const PG_VARCHAROID: u32 = 1043;
 const PG_UNKNOWNOID: u32 = 705;
 const PG_UUIDOID: u32 = 2950;
 const PG_JSONOID: u32 = 114;

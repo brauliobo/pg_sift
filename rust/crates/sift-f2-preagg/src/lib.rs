@@ -59,7 +59,6 @@ pub use path::{
     PreaggPathSpec, bucket_check, dimension_kind, filter_kind, find_group, validate_paths,
     validate_sketch_path,
 };
-pub use reader::PartDict;
 pub use soa_read::{PreaggSoaGran, soa_gran_lead_keys, soa_gran_unpack_projected_into_soa};
 pub use spec::{
     cube_dims_subset, cube_state_caps, date_month, month_first_day, trunc_refines, trunc_stride,

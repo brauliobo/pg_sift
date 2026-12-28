@@ -141,9 +141,6 @@ extern bool sift_scope_am_ref(const SiftScopeStorage *storage, SiftManifestScope
 extern bool sift_scope_am_current(Relation base, Relation summary, const SiftScopeMeta *meta);
 typedef struct SiftScopeRouter SiftScopeRouter;
 extern SiftScopeRouter *sift_f2_scope_member_router(Relation rel, Snapshot snap, const SiftColPred *preds, int npreds, MemoryContext mcxt);
-extern uint32 sift_scope_router_nparts(const SiftScopeRouter *r);
-extern bool sift_scope_router_equal(const SiftScopeRouter *a, const SiftScopeRouter *b);
-extern const SiftScopeRouter *sift_scope_router_intersect(const SiftScopeRouter *a, const SiftScopeRouter *b, MemoryContext cx);
 extern void sift_f2_scan_set_scope_router(IndexScanDesc scan, const SiftScopeRouter *router);
 #ifdef SIFT_TESTING
 #define sift_f2s_pair_fold ((void (*)(const SiftScopePairMap *pm, bool begin)) sift_vtbl_f2_scope_host_pg_testing[0])
@@ -286,7 +283,6 @@ typedef struct SiftLiveCubeKey
 } SiftLiveCubeKey;
 #define sift_scope_hot_cache_forget ((void (*)(const RelFileLocator *locator)) sift_vtbl_f2_scope_host_pg[175])
 struct SiftScopeMembers;
-extern int	sift_f2_nscopes(Relation rel);
 extern void sift_f2s_key_members(Relation heap, Relation index, Relation summary, int ord, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys, Oid member_type, bool by_key, struct SiftScopeMembers *out);
 extern bool sift_f2_scoped(Relation rel);
 typedef struct SiftF2ScopeFuse SiftF2ScopeFuse;
@@ -345,7 +341,6 @@ extern SiftF2Scope *sift_f2_scope_open_storage(const SiftScopeStorage *storage, 
 											bool distinct, bool complete_maps, bool dim_bins);
 extern SiftScopeNeedMask sift_f2_scope_need(const SiftF2Scope *sc);
 extern int	sift_f2_scope_ring_of(const SiftF2Scope *sc, int col);
-extern bool sift_f2_scope_ring_eligible(Relation rel, int col);
 extern bool sift_f2_scope_excl_ok(Relation rel, int ord, int col);
 typedef struct SiftF2ScopeCell
 {

@@ -2,12 +2,11 @@
 //! guarded-qual analysis, column merge strategy, and scan safety
 //! (`src/agg/plan/union_collapse.c`).
 
+pub use crate::flat_rewrite::OID_INT4;
+pub use crate::scan_quals::{OID_DATE, OID_TIMESTAMP};
 use sift_abi::pg::TIMESTAMPTZOID;
 /// PostgreSQL OIDs used by `union_collapse`.
 pub const OID_INT8: u32 = 20;
-pub const OID_INT4: u32 = 23;
-pub const OID_DATE: u32 = 1082;
-pub const OID_TIMESTAMP: u32 = 1114;
 pub const OID_INT4RANGE: u32 = 3904;
 pub const OID_TSRANGE: u32 = 3908;
 pub const OID_TSTZRANGE: u32 = 3910;

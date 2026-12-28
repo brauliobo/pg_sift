@@ -13,9 +13,7 @@ pub(crate) unsafe fn sift_r3_proj_unown(slot: *mut c_void) {
 pub(crate) unsafe fn sift_r3_proj_rowbuf_free(rb: *mut c_void) {
     unsafe { crate::f2::storage::l0::rowbuf::sift_rowbuf_free(rb.cast()) };
 }
-pub(crate) unsafe fn sift_r3_proj_check_interrupts_try(err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::c::sift_host_check_interrupts(err) }
-}
+pub(crate) use crate::c::sift_host_check_interrupts as sift_r3_proj_check_interrupts_try;
 pub(crate) unsafe fn sift_r3_proj_assert_no_arrays_try(
     spec: *const c_void,
     err: &mut SiftErrBuf,
@@ -336,11 +334,4 @@ pub unsafe extern "C" fn sift_proj_cursor_close(c: *mut ProjCursor) {
         }
     }
 }
-#[inline]
-unsafe fn sift_rs_own(
-    cx: *mut HostMemCtx,
-    ptr: *mut c_void,
-    drop_fn: unsafe extern "C" fn(*mut c_void),
-) -> *mut c_void {
-    unsafe { crate::host::sift_rs_own(cx, ptr, drop_fn) }
-}
+use crate::host::sift_rs_own;

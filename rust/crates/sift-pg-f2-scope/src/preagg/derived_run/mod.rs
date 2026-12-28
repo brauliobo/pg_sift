@@ -21,8 +21,7 @@ use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
 use crate::f2::preagg::part::{
     pg_memctx_switch as MemoryContextSwitchTo, tail_blocks_from as sift_tail_blocks_from,
     tail_stream_hi as sift_tail_stream_hi, u64set_add as sift_u64set_add,
-    u64set_free as sift_u64set_free, u64set_has as sift_u64set_has,
-    u64set_init as sift_u64set_init,
+    u64set_free as sift_u64set_free, u64set_init as sift_u64set_init,
 };
 use crate::host::{
     host_alloc_bytes, sift_part_section, sift_uncommitted_guard_abort_quiet,
@@ -132,10 +131,7 @@ unsafe fn sift_manifest_read_parts(
     unsafe { crate::f2::preagg::common::sift_manifest_read_parts(base, entry.cast(), np) }.cast()
 }
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
-#[inline]
-unsafe fn sift_f2_progress_part_done(index: *mut sift_abi::HostRel, nrows: u64) {
-    unsafe { crate::host::sift_f2_progress_part_done(index, nrows) }
-}
+use crate::host::sift_f2_progress_part_done;
 #[inline]
 pub(crate) unsafe fn sift_col_meta_read(rel: *mut sift_abi::HostRel) -> CColMetaPageData {
     unsafe { crate::f2::preagg::common::pod_cast(crate::host::sift_col_meta_read(rel)) }
@@ -663,10 +659,6 @@ pub(crate) unsafe fn sift_host_derived_u64set_from_array(
         }
         set
     }
-}
-#[inline]
-pub(crate) unsafe fn sift_host_derived_u64set_has(set: *const c_void, k: u64) -> bool {
-    unsafe { sift_u64set_has(set.cast(), k) }
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_u64set_free(set: *mut c_void) {

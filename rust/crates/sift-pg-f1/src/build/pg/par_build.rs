@@ -19,7 +19,6 @@ use crate::build::run::{sift_rs_colb_budget, sift_rs_colb_segs_bound};
 use crate::common::check_host_st;
 use crate::keycols::point_auto::sift_rs_col_build_gap;
 use crate::leaf::pg;
-use crate::maint::ops::sift_rs_col_build_merge;
 use crate::root::c_logic_exports::{sift_rs_col_merge_slice_room, sift_rs_col_par_participants};
 use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, f1_limit_get, index_close, index_open, opt_str, palloc_cur,
@@ -390,7 +389,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
         let _rend = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: false).try_run()?;
         let stamped = !is_conc && sift_col_track_on(index);
         sift_rs_colb_publish(index, segs, nsegs, stamped)?;
-        sift_rs_col_build_merge(index, gap, gapn, nmerge)?;
+        crate::maint::sql_worker::build_merge_impl(index, gap, gapn, nmerge)?;
         build_result(heap_tuples, index_tuples)
     }
 }

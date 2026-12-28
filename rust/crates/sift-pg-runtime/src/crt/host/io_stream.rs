@@ -15,10 +15,7 @@ use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 pub(crate) unsafe fn sift_r3_host_wt_is_bulk(wt: *const HostWriteTarget) -> bool {
     unsafe { crate::crt::host::leaf::q::wt_is_bulk(wt) != 0 }
 }
-#[inline]
-pub(crate) unsafe fn sift_r3_host_wt_expect(wt: *const c_void) -> u64 {
-    unsafe { crate::crt::host::leaf::q::wt_expect(wt) }
-}
+pub(crate) use crate::crt::host::leaf::q::wt_expect as sift_r3_host_wt_expect;
 #[inline]
 pub(crate) unsafe fn sift_r3_host_wt_index(wt: *const HostWriteTarget) -> *mut c_void {
     unsafe { crate::crt::host::leaf::q::wt_index(wt) as usize as *mut c_void }

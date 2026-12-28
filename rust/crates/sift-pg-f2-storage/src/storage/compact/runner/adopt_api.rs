@@ -83,18 +83,9 @@ unsafe extern "C" {
         guard: *mut c_void,
     );
 }
-pub use crate::pg::externs::sift_manifest_new_gen;
 #[cfg(feature = "testing")]
-#[inline]
-unsafe fn sift_manifest_read_parts(
-    rel: *mut HostRel,
-    e: *const crate::f2::storage::abi::structs::CSiftPartitionEntry,
-    n_out: *mut c_int,
-) -> *mut CSiftPartDesc {
-    unsafe {
-        crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts(rel, e, n_out)
-    }
-}
+use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts;
+pub use crate::pg::externs::sift_manifest_new_gen;
 #[inline]
 pub unsafe fn sift_part_granule_dir(
     rel: *mut HostRel,

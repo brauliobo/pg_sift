@@ -1,11 +1,10 @@
 use crate::guard::opt_slice;
 use core::ffi::{CStr, c_char, c_int};
 use sift_col_am::am_orch::{
-    RelAttLeafOutcome, att_array_lane_mode, bpchar_pad_spaces, bpchar_trimmed_len,
-    chain_root_memo_hit, classify_parent_resolve_err, conn_cand_wants_service_major,
-    conn_rk_is_auto_or_off, evaluate_rel_att_leaves, expand_key_order_offsets,
-    is_scope_journal_opts, key_cut_is_auto, key_order_is_auto, key_order_is_auto_pending,
-    paths_is_unresolved, rekey_hash_matches_any, resolve_sql_major, sqlstate_for_tag,
+    RelAttLeafOutcome, bpchar_pad_spaces, bpchar_trimmed_len, classify_parent_resolve_err,
+    conn_cand_wants_service_major, conn_rk_is_auto_or_off, evaluate_rel_att_leaves,
+    expand_key_order_offsets, is_scope_journal_opts, key_cut_is_auto, key_order_is_auto,
+    key_order_is_auto_pending, paths_is_unresolved, rekey_hash_matches_any, sqlstate_for_tag,
     track_ctid_for_row_key, track_is_xact_end_event,
 };
 #[inline]
@@ -70,13 +69,6 @@ pub unsafe extern "C" fn sift_rs_col_expand_ko_offsets(
             *o = key;
         }
     }
-}
-pub fn sift_rs_col_att_arr_mode(
-    array_lengths_opt: c_int,
-    kshred: c_int,
-    keeps_image: bool,
-) -> c_int {
-    att_array_lane_mode(array_lengths_opt, kshred, keeps_image)
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_eval_att_leaves(
@@ -170,38 +162,6 @@ pub fn sift_rs_col_conn_parent_err(
         is_self_ref,
         parent_is_plain_heap,
         parent_key_found,
-    )
-}
-pub fn sift_rs_col_sql_resolve_major(
-    is_derived: bool,
-    index_major: u16,
-    table_major: u16,
-    f1_major: u16,
-    f2_major: u16,
-) -> u16 {
-    resolve_sql_major(is_derived, index_major, table_major, f1_major, f2_major)
-}
-pub fn sift_rs_col_chain_root_hit(
-    roots_read: bool,
-    memo_rel: u32,
-    rel: u32,
-    memo_relnum: u32,
-    relnum: u32,
-    memo_blk: u32,
-    blk: u32,
-    memo_cid: u32,
-    cid: u32,
-) -> bool {
-    chain_root_memo_hit(
-        roots_read,
-        memo_rel,
-        rel,
-        memo_relnum,
-        relnum,
-        memo_blk,
-        blk,
-        memo_cid,
-        cid,
     )
 }
 pub extern "C" fn sift_rs_col_track_is_xact_end(ev: c_int) -> bool {

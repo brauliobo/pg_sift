@@ -127,11 +127,11 @@ pub unsafe extern "C" fn sift_agg_star_fact(
         });
     }
 }
-pub unsafe extern "C" fn sift_agg_star_immutable(r: *const CSiftAggStarRun) -> bool {
+pub unsafe fn sift_agg_star_immutable(r: *const CSiftAggStarRun) -> bool {
     let x = unsafe { &*(*r).x };
     (0..(x.ndims as usize)).all(|d| !star_shape_preserves_dim(x.dim[d].mode))
 }
-pub unsafe extern "C" fn sift_agg_star_reusable(r: *const CSiftAggStarRun) -> bool {
+pub unsafe fn sift_agg_star_reusable(r: *const CSiftAggStarRun) -> bool {
     unsafe {
         s1_pg_call(false, || {
             let x = &*(*r).x;
@@ -167,9 +167,7 @@ pub unsafe extern "C" fn sift_agg_star_found_col(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_star_found_stats(
-    r: *const CSiftAggStarRun,
-) -> *const CSiftAggFoundStats {
+pub unsafe fn sift_agg_star_found_stats(r: *const CSiftAggStarRun) -> *const CSiftAggFoundStats {
     unsafe { &raw const (*r).fstats }
 }
 pub unsafe extern "C" fn sift_agg_star_joins_none(r: *const CSiftAggStarRun) -> bool {
@@ -183,11 +181,7 @@ pub unsafe extern "C" fn sift_agg_star_open(r: *mut CSiftAggStarRun, pass: u32, 
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_star_open_deferred(
-    r: *mut CSiftAggStarRun,
-    scans: u32,
-    d: c_int,
-) -> u32 {
+pub unsafe fn sift_agg_star_open_deferred(r: *mut CSiftAggStarRun, scans: u32, d: c_int) -> u32 {
     unsafe {
         s1_pg_call(0u32, || {
             (*r).deferred = d;
@@ -467,7 +461,7 @@ pub unsafe extern "C" fn sift_agg_star_elem_pushes(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_star_close(r: *mut CSiftAggStarRun) {
+pub unsafe fn sift_agg_star_close(r: *mut CSiftAggStarRun) {
     unsafe {
         s1_pg_call((), || {
             let r = &mut *r;

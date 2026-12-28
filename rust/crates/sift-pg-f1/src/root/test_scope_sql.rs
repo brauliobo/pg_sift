@@ -347,7 +347,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-pub unsafe extern "C" fn sift_rs_test_i64_contains(members: *const i64, n: u32, fk: i64) -> bool {
+pub unsafe fn sift_rs_test_i64_contains(members: *const i64, n: u32, fk: i64) -> bool {
     if members.is_null() || n == 0 {
         return false;
     }

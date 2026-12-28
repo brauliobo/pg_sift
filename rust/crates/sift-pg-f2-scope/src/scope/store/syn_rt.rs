@@ -450,13 +450,13 @@ pub(crate) unsafe fn syn_tail_check(
     hdr_out: *mut SiftScopePlanSynopsisHdr,
 ) -> bool {
     unsafe {
-        super::pg_leaf::sift_pg_col_meta_tail_check_hdr(
-            meta,
+        crate::host::sift_col_meta_tail_check_hdr(
+            meta.cast(),
             SIFT_F25_SCOPE_SYNOPSIS,
-            tail,
+            tail.cast(),
             tail_len,
             hdr_size,
-            hdr_out.cast::<c_void>(),
+            (hdr_out.cast::<c_void>()).cast(),
         )
     }
 }

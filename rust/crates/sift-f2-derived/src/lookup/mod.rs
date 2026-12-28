@@ -219,16 +219,6 @@ crate::wire_io::impl_le_codec!(LookupDepsSlot, LookupDepsSlot::WIRE_SIZE, {
     flags,
 });
 
-/// 16-byte `SiftLookupDepsPoolTrailer`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct LookupDepsPoolTrailer {
-    pub pool_off: u64,
-    pub pool_len: u64,
-}
-
-const _: () = assert!(core::mem::size_of::<LookupDepsPoolTrailer>() == 16);
-
 /// Exact lookup probe reference record (`SiftDepsRefRec`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct DepsRefRec {

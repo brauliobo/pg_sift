@@ -40,12 +40,8 @@ fn members_to_vec(members: &[CMultiXactMember]) -> Vec<PgMxMember> {
         })
         .collect()
 }
-pub fn sift_rs_lock_2pc_mode(mode: c_int) -> c_int {
-    mxid::lock_2pc_mode(mode)
-}
-pub fn sift_rs_mx_status_of(mode: c_int) -> u32 {
-    mxid::mx_status_of(mode)
-}
+pub use mxid::lock_2pc_mode as sift_rs_lock_2pc_mode;
+pub use mxid::mx_status_of as sift_rs_mx_status_of;
 pub unsafe fn sift_mx_has(s: *const CSiftMxMembers, mx: u32) -> bool {
     unsafe { s.as_ref() }.is_some_and(|m| m.mx != 0 && m.mx == mx)
 }

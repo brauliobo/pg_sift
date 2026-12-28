@@ -119,7 +119,7 @@ pub(crate) fn part_encode_schema_impl(
         Ok(())
     }
 }
-pub(crate) fn part_add_tstride_section_impl(
+pub fn part_add_tstride_section_impl(
     secs: *mut CSecInput,
     nsec: *mut c_int,
     ng: u32,
@@ -370,7 +370,7 @@ pub unsafe fn sift_exc_classify_col(col: &CColIn, nv: c_int, n_entries: &mut u32
         if n > 0 { cf | SIFT_EXC_CLS_VALID } else { 0 }
     }
 }
-pub unsafe extern "C" fn sift_part_add_section(
+pub unsafe fn sift_part_add_section(
     secs: *mut CSecInput,
     n: *mut c_int,
     tag: u16,
@@ -451,47 +451,8 @@ pub(crate) fn sift_r3_granule_summarize(
         st,
     )
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn sift_r3_part_encode_schema(
-    out: *mut CStringInfoData,
-    nc: c_int,
-    cols: *const CColIn,
-    kinds: *const c_int,
-    sort_cols: *const u16,
-    sort_flags: *const u8,
-    nsort: c_int,
-    promos: *const CColPromo,
-    npromo: c_int,
-    col_ids: *const CPartColIdentity,
-    ncol_ids: c_int,
-    has_defaults: bool,
-    defaults_stamp: u32,
-) -> Result<(), sift_host::SiftError> {
-    part_encode_schema_impl(
-        out,
-        nc,
-        cols,
-        kinds,
-        sort_cols,
-        sort_flags,
-        nsort,
-        promos,
-        npromo,
-        col_ids,
-        ncol_ids,
-        has_defaults,
-        defaults_stamp,
-    )
-}
-pub unsafe fn sift_r3_part_add_tstride_section(
-    secs: *mut CSecInput,
-    nsec: *mut c_int,
-    ng: u32,
-    tstride_off: *mut u32,
-    tstride: *const CPartBuf,
-) -> Result<(), sift_host::SiftError> {
-    part_add_tstride_section_impl(secs, nsec, ng, tstride_off, tstride)
-}
+pub use self::part_add_tstride_section_impl as sift_r3_part_add_tstride_section;
+pub(crate) use self::part_encode_schema_impl as sift_r3_part_encode_schema;
 pub unsafe fn sift_r3_part_write_rows(
     rel: *mut sift_abi::HostRel,
     part_id: u32,

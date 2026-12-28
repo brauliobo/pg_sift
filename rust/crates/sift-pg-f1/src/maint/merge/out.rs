@@ -22,7 +22,6 @@ use crate::maint::orch::{
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::seg::SiftColSegmentC;
-use crate::seg::dict_exports::sift_rs_cseg_dict_release;
 use crate::seg::maint_exports::sift_rs_cseg_decode_unit;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::types::{
@@ -88,7 +87,7 @@ pub(crate) struct MergeOutRs {
     pub(crate) cut: [c_int; SIFT_COL_CUT_MAX],
     pub(crate) carry: [[SiftConnStampC; SIFT_SCOPE_JOURNALS]; SIFT_SCOPE_MAX],
 }
-unsafe extern "C" fn out_first_cb(arg: *mut c_void, b: *const SiftColBatchC) {
+unsafe fn out_first_cb(arg: *mut c_void, b: *const SiftColBatchC) {
     unsafe {
         let o = &mut *arg.cast::<MergeOutRs>();
         let ctx = OrderCtxC {
@@ -341,7 +340,7 @@ impl<'a> TidInputs for TidMergeRs<'a> {
                 sift_cbatch_reserve(b, nr);
                 sift_rs_cseg_decode_unit(seg, u, b, ptr::null(), self.freeze, self.freeze_arg)?;
                 if self.cur[i] >= (*seg).nsb {
-                    sift_rs_cseg_dict_release(seg)?;
+                    crate::seg::dict::cseg_dict_release_impl(seg)?;
                 }
             }
             if (*b).nrows > 0 {

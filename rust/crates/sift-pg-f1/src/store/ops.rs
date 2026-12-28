@@ -34,8 +34,6 @@ pub(crate) mod prelude {
     };
     pub(crate) use crate::store::upd::sift_rs_f1_check_dir_result;
     #[cfg(feature = "testing")]
-    pub(crate) use crate::store::upd::sift_rs_f1_dir_test_books;
-    #[cfg(feature = "testing")]
     pub(crate) use crate::store::upd::sift_rs_f1_dir_test_chain_point;
     #[cfg(feature = "testing")]
     pub(crate) use crate::store::upd::sift_rs_f1_dir_test_leave;

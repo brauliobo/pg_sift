@@ -167,8 +167,6 @@ pub enum SkipReason {
     Peer = 20,
 }
 
-impl SkipReason {}
-
 /// Maintenance activation mode (`SiftMaintMode`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 pub enum MaintMode {

@@ -22,9 +22,9 @@ use sift_gpu::shm::{
 };
 use sift_gpu::vk_types::SIFT_VK_MAXCOLS;
 use sift_gpu::worker_proto::{
-    EnsureWorkerAction, SIFT_GPU_SHM_WIRE_MAGIC, ensure_worker_action, resident_batch_cap,
-    resident_out_off, result_fits_host_budget, result_total_bytes, slot_exit_should_lose,
-    stage_page_len, status_has_data, worker_idle_action, worker_wire_limit,
+    EnsureWorkerAction, SIFT_GPU_SHM_WIRE_MAGIC, ensure_worker_action, resident_out_off,
+    result_fits_host_budget, result_total_bytes, slot_exit_should_lose, stage_page_len,
+    status_has_data, worker_idle_action,
 };
 const SIFT_GPU_W_STOPPED: u32 = 0;
 const SIFT_GPU_W_STARTING: u32 = 1;
@@ -293,9 +293,6 @@ pub unsafe fn sift_rs_gpu_caps_read(shm: *mut CSiftGpuShm, caps_out: *mut CSiftV
             }
         }
     }
-}
-pub fn sift_rs_gpu_worker_wire_limit(host_budget: u64, max_alloc: u64) -> u64 {
-    worker_wire_limit(host_budget, max_alloc)
 }
 pub unsafe fn sift_rs_gpu_worker_read_wire(
     s: *mut CSiftGpuSlot,
@@ -584,9 +581,6 @@ pub fn sift_rs_gpu_result_fits_budget(
 ) -> bool {
     let total = result_total_bytes(acc_bytes, cand_bytes, retry_words);
     result_fits_host_budget(has_sink, host_budget, total)
-}
-pub fn sift_rs_gpu_resident_batch_cap(key_size: usize) -> u32 {
-    resident_batch_cap(key_size)
 }
 pub fn sift_rs_gpu_resident_out_off(nkeys: u32, key_size: usize) -> usize {
     resident_out_off(nkeys, key_size)

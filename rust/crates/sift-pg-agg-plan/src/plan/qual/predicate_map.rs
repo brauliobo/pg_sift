@@ -1,6 +1,6 @@
 use crate::abi::consts::{SPK_F64, SPK_INT, SPK_STR, SPO_GT, SPO_IN, SPO_NE, SPO_NOT_NULL};
 use crate::plan::consts::SPO_EQ;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
 use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID,
@@ -99,4 +99,3 @@ pub fn filter_pred_kind(col_class: u32, coltype: u32, valtype: u32, op: u32) -> 
         _ => None,
     }
 }
-pub const _FILTER_PG_READY: usize = core::mem::size_of::<*mut c_void>();

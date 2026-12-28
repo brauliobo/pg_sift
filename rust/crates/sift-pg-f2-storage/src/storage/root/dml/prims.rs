@@ -168,23 +168,7 @@ pub(super) unsafe fn sift_f2s3_wr_probe_index_parts_try(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_wr_ambulkdelete_try(
-    info: *mut c_void,
-    stats: *mut c_void,
-    callback: *const c_void,
-    callback_state: *mut c_void,
-    res_out: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::storage::root::dml::write_host::wr_ambulkdelete_rs(
-            info,
-            stats,
-            callback,
-            callback_state,
-            res_out,
-        )
-    }
-}
+pub(super) use crate::storage::root::dml::write_host::wr_ambulkdelete_rs as sift_f2s3_wr_ambulkdelete_try;
 
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]

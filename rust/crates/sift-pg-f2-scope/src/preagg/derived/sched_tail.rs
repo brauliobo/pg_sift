@@ -2,17 +2,9 @@ use crate::guard::opt_slice_mut;
 use core::ffi::c_int;
 use sift_f2_derived::schedule_exec::{
     IdleTailPartMeta, ScheduleVisitState, clamp_refresh_telemetry, classify_live_tail_page,
-    compute_span_cut, live_tail_part_owns_hw, part_touches_tail, plan_idle_tail_candidates,
-    plan_schedule_run, precheck_tail_pinned, reclaim_pct_due, record_order_cmp,
-    schedule_skip_level0, schedule_visit_part, tail_attempt_budget_ok, tail_attempt_write_pages,
-    tail_cut_precheck,
+    live_tail_part_owns_hw, part_touches_tail, plan_idle_tail_candidates, plan_schedule_run,
+    precheck_tail_pinned, reclaim_pct_due, schedule_visit_part,
 };
-pub(crate) fn sift_derived_record_order_cmp(ak: u64, gran_a: u32, bk: u64, gran_b: u32) -> c_int {
-    record_order_cmp(ak, gran_a, bk, gran_b)
-}
-pub(crate) fn sift_derived_schedule_skip_level0(level: u8, nrows: u64, flags: u32) -> bool {
-    schedule_skip_level0(level, nrows, flags)
-}
 /// C-ABI mirror of [`ScheduleVisitState`] for `visit_parts` (`schedule.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -142,33 +134,6 @@ pub(crate) fn sift_derived_part_touches_tail_rs(
     let pages = extlist_pages;
     part_touches_tail(header_blk, stream_tail_blocks, pages, cut)
 }
-pub(crate) fn sift_derived_tail_cut_precheck(
-    available: u64,
-    eff_hw: u32,
-    nblocks: u32,
-    has_top: bool,
-    min_blocks: u64,
-    shrink_free_pct: u64,
-    pieces_pct: u64,
-) -> bool {
-    tail_cut_precheck(
-        available,
-        eff_hw,
-        nblocks,
-        has_top,
-        min_blocks,
-        shrink_free_pct,
-        pieces_pct,
-    )
-}
-pub(crate) fn sift_derived_compute_span_cut(
-    hw: u32,
-    reusable: u64,
-    min_blocks: u64,
-    move_blocks: u64,
-) -> u32 {
-    compute_span_cut(hw, reusable, min_blocks, move_blocks)
-}
 pub(crate) fn sift_derived_reclaim_pct_due(
     blocks: u64,
     nblocks: u32,
@@ -223,26 +188,6 @@ pub(crate) unsafe fn sift_derived_plan_idle_tail_cands(
         }
         true
     }
-}
-pub(crate) fn sift_derived_tail_attempt_budget_ok(
-    want_meta: u32,
-    meta_slab: u32,
-    hw: u32,
-    cut: u32,
-    min_blocks: u32,
-    want_data: u64,
-    reusable: u64,
-) -> bool {
-    tail_attempt_budget_ok(
-        want_meta, meta_slab, hw, cut, min_blocks, want_data, reusable,
-    )
-}
-pub(crate) fn sift_derived_tail_attempt_write_pages(
-    want_data: u64,
-    nparts: c_int,
-    dir_meta: u32,
-) -> u64 {
-    tail_attempt_write_pages(want_data, nparts, dir_meta)
 }
 pub(crate) fn sift_derived_classify_live_tail_page(
     ptype: u16,

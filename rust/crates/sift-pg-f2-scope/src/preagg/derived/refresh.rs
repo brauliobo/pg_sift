@@ -6,11 +6,9 @@ use core::ffi::c_int;
 use sift_f2_derived::dir_codec::compute_refresh_resume;
 use sift_f2_derived::ledger::SIFT_DERIVED_DIAG_HAS_DIRTY;
 use sift_f2_derived::orchestrate::{
-    LedgerFacts, PublishDiff, Reclaim, SiftDerivedRun, derived_needs_refresh_step,
-    effective_refresh_trigger, eval_payload_unchanged, eval_step_post_refresh,
-    needs_refresh_by_state, parallel_admission, publish_needed, reclaim_floor, reclaim_owed,
-    refresh_trigger, schedule_due, should_certify_lookup, should_note_step_ok,
-    should_retry_reclaim_unfiltered, should_run_ops_finish,
+    LedgerFacts, PublishDiff, Reclaim, SiftDerivedRun, effective_refresh_trigger,
+    eval_step_post_refresh, needs_refresh_by_state, parallel_admission, publish_needed,
+    reclaim_floor, reclaim_owed, refresh_trigger, schedule_due,
 };
 use sift_f2_wire::epoch_wire::SiftDerivedResumeCursor as WireResume;
 /// C-ABI mirror of `SiftDerivedPreReclaim` in `src/col/f2/derived/derived.h`.
@@ -190,66 +188,6 @@ pub(crate) unsafe fn sift_derived_reclaim_floor(
 ) -> u64 {
     reclaim_floor(reclaim(unsafe { *pre }), changed, pass_floor)
 }
-pub(crate) fn sift_derived_should_run_finish(
-    has_finish: bool,
-    more: bool,
-    building: bool,
-    is_global_preagg: bool,
-) -> bool {
-    should_run_ops_finish(has_finish, more, building, is_global_preagg)
-}
-pub(crate) fn sift_derived_should_certify_lookup(
-    has_lookup_view: bool,
-    more: bool,
-    prev_certified: bool,
-) -> bool {
-    should_certify_lookup(has_lookup_view, more, prev_certified)
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn sift_derived_needs_refresh_step(
-    has_output: bool,
-    scope_snapshot: bool,
-    same_base: bool,
-    same_mode: bool,
-    has_plan: bool,
-    has_ops_build: bool,
-    state_changed: bool,
-    synced_changed: bool,
-    scope_delta_only: bool,
-    ops_refresh_needed: bool,
-) -> bool {
-    derived_needs_refresh_step(
-        has_output,
-        scope_snapshot,
-        same_base,
-        same_mode,
-        has_plan,
-        has_ops_build,
-        state_changed,
-        synced_changed,
-        scope_delta_only,
-        ops_refresh_needed,
-    )
-}
-pub(crate) fn sift_derived_payload_unchanged(
-    changed: bool,
-    written_bytes: u64,
-    rebuilt_batches: u64,
-    prev_n: c_int,
-    next_n: c_int,
-    prev_bytes: u64,
-    next_bytes: u64,
-) -> bool {
-    eval_payload_unchanged(
-        changed,
-        written_bytes,
-        rebuilt_batches,
-        prev_n,
-        next_n,
-        prev_bytes,
-        next_bytes,
-    )
-}
 pub(crate) fn sift_derived_effective_trigger(step_active: bool, trigger: c_int) -> c_int {
     effective_refresh_trigger(step_active, trigger as u32) as c_int
 }
@@ -275,40 +213,4 @@ pub(crate) unsafe fn sift_derived_step_post_refresh(
     );
     *carry_tail_out = res.carry_tail;
     *check_fresh_out = res.check_fresh_tail;
-}
-pub(crate) fn sift_derived_reclaim_retry_unfiltered(
-    step_done: bool,
-    skip: u64,
-    quarantined_bloat: bool,
-    step_spent: bool,
-    blocks_after: u32,
-    blocks_before: u32,
-    reclaim_due: bool,
-) -> bool {
-    should_retry_reclaim_unfiltered(
-        step_done,
-        skip,
-        quarantined_bloat,
-        step_spent,
-        blocks_after,
-        blocks_before,
-        reclaim_due,
-    )
-}
-pub(crate) fn sift_derived_should_note_ok(
-    changed: bool,
-    step_busy: bool,
-    step_deferred: bool,
-    step_more: bool,
-    spent: bool,
-    failures_consec: u32,
-) -> bool {
-    should_note_step_ok(
-        changed,
-        step_busy,
-        step_deferred,
-        step_more,
-        spent,
-        failures_consec,
-    )
 }

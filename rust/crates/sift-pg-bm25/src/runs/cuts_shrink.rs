@@ -25,7 +25,7 @@ pub unsafe fn sift_rs_r3_runs_shrink(
     target: c_int,
     fanin: c_int,
     ctx: *mut c_void,
-    merge_cb: unsafe extern "C" fn(
+    merge_cb: unsafe fn(
         *mut c_void,
         *mut *mut CSiftRun,
         c_int,

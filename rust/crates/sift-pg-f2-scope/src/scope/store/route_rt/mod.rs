@@ -83,14 +83,11 @@ const _: () = {
     assert!(size_of::<CColVal>() == 48);
     assert!(size_of::<CColPred>() == 32);
 };
+use crate::f2::cube::api_io::sift_v3_part_phys_first_at;
 use crate::scope::store::rt::{
     sift_pg_horizon_vac_end as sift_pg_w4_horizon_end, sift_pg_w5b_part_l0_head,
     sift_pg_w5b_part_open,
 };
-#[inline]
-unsafe fn sift_v3_part_phys_first_at(m: *const SiftScopeMetaC, idx: u32) -> u32 {
-    unsafe { crate::f2::cube::api_io::sift_v3_part_phys_first_at(m, idx) }
-}
 #[inline]
 unsafe fn sift_scope_rmask_build(
     m: *const SiftScopeMetaC,
@@ -224,7 +221,7 @@ pub(super) fn with_route_cache<R>(f: impl FnOnce(&mut RouteCacheState) -> R) -> 
         })
     }
 }
-pub(super) unsafe extern "C" fn route_read_sec_cb(
+pub(super) unsafe fn route_read_sec_cb(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const c_void,
@@ -245,7 +242,7 @@ pub(super) unsafe extern "C" fn route_read_sec_cb(
         )
     }
 }
-pub(super) unsafe extern "C" fn route_crc_cb(data: *const u8, len: usize) -> u32 {
+pub(super) unsafe fn route_crc_cb(data: *const u8, len: usize) -> u32 {
     if len == 0 || data.is_null() {
         0
     } else {

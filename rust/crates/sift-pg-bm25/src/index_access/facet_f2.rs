@@ -291,7 +291,7 @@ pub(crate) fn try_f2_facets(
                             }
                         }
                     }
-                    unsafe extern "C" fn f2_rls_flush_cb(arg: *mut c_void) -> SiftStatus {
+                    unsafe fn f2_rls_flush_cb(arg: *mut c_void) -> SiftStatus {
                         unsafe {
                             let ctx = &mut *(arg.cast::<F2PageCtx<'_>>());
                             let st = &mut *ctx.st;

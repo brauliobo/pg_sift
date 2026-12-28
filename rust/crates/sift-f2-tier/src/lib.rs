@@ -53,9 +53,9 @@ pub use obj::{
 };
 pub use policy::{
     PartMeta, SIFT_PART_EXT_EXPIRED, SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_ALL_VISIBLE,
-    SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_UNFROZEN, TierPolicy, TtlVerdict, classify_ttl,
-    compute_cutoff, part_eligible_for_tier, plan_ttl, tier_batch_size, ttl_cut_gens,
-    ttl_due_deletes, validate_tier_cache_dir,
+    SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_UNFROZEN, TtlVerdict, classify_ttl, compute_cutoff,
+    part_eligible_for_tier, plan_ttl, tier_batch_size, ttl_cut_gens, ttl_due_deletes,
+    validate_tier_cache_dir,
 };
 pub use prefetch::{
     PrefetchConfig, PrefetchPlan, RawRange, SIFT_TIER_PF_MAX_CONCURRENT,

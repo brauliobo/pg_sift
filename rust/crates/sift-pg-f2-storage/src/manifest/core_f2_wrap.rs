@@ -180,14 +180,7 @@ pub unsafe fn sift_f2_pg_page_expect_try(
         rel, page, blk, ptype, generation, part_id, 0,
     )
 }
-pub(crate) unsafe fn sift_f2_pg_newlog_write_try(
-    rel: *mut HostRel,
-    blks: *const u32,
-    imgs: *const u8,
-    n: c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::manifest::rt::io_meta::newlog_write_inner(rel, blks, imgs, n) }
-}
+pub(crate) use crate::manifest::rt::io_meta::newlog_write_inner as sift_f2_pg_newlog_write_try;
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_rel_nblocks_try(
     rel: *mut HostRel,
@@ -250,22 +243,13 @@ pub(crate) fn sift_f2_pg_f24_write_allowed() -> bool {
 pub(crate) fn sift_f2_pg_format_version() -> c_int {
     cf2_env_flags().i0 as c_int
 }
-#[inline]
-pub(crate) fn sift_f2_pg_standby_replay_floor() -> u64 {
-    crate::host::sift_standby_replay_floor()
-}
+pub(crate) use crate::host::sift_standby_replay_floor as sift_f2_pg_standby_replay_floor;
 #[inline]
 pub(crate) fn sift_f2_pg_standby_conflicts() -> bool {
     (cf2_env_flags().n0 & 32) != 0
 }
-#[inline]
-pub(crate) fn sift_f2_pg_standby_streams() -> bool {
-    crate::host::sift_maint_standby_streams()
-}
-#[inline]
-pub(crate) fn sift_f2_pg_standby_blocks_tail() -> bool {
-    crate::host::sift_maint_standby_blocks_tail()
-}
+pub(crate) use crate::host::sift_maint_standby_blocks_tail as sift_f2_pg_standby_blocks_tail;
+pub(crate) use crate::host::sift_maint_standby_streams as sift_f2_pg_standby_streams;
 #[inline]
 pub(crate) fn sift_f2_pg_is_foreground() -> bool {
     (cf2_env_flags().n0 & 1) != 0
@@ -407,14 +391,8 @@ pub(crate) unsafe fn sift_f2_pg_bridge_fence_try(
     *out_v = a.u1;
     Ok(())
 }
-#[inline]
-pub(crate) fn sift_f2_pg_orphan_hints_get() -> *mut c_void {
-    core_f2_dsm_rt::orphan_hints_get()
-}
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_swept_clean_op(loc: *const CRelFileLocator, op: c_int) -> bool {
-    unsafe { core_f2_dsm_rt::swept_clean_op(&*loc, op) }
-}
+pub(crate) use core_f2_dsm_rt::orphan_hints_get as sift_f2_pg_orphan_hints_get;
+pub(crate) use core_f2_dsm_rt::swept_clean_op as sift_f2_pg_swept_clean_op;
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_log(level: c_int, msg: *const c_char) {
     let mut a = pg_leaf!(PeekReport; n0: if level == 0 { 0 } else { 1 }, p0: msg.cast_mut());
@@ -442,10 +420,7 @@ pub(crate) fn sift_f2_pg_cur_subxid() -> u32 {
         }
     }
 }
-#[inline]
-pub(crate) fn sift_f2_pg_xact_touch() {
-    crate::host::sift_xact_touch();
-}
+pub(crate) use crate::host::sift_xact_touch as sift_f2_pg_xact_touch;
 pub(crate) unsafe fn sift_f2_pg_sweep_lock_try(
     rel: *mut HostRel,
     out_had_rel: &mut bool,

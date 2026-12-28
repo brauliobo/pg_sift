@@ -5,10 +5,9 @@ use crate::leaf::reader_hooks::col_scan_note_try;
 use crate::maint::fold::{sift_rs_col_dv_fold, sift_rs_col_fold_due};
 use crate::maint::merge::driver::sift_rs_maint_wbuf_read_due_idx;
 use crate::maint::merge::exec::{MergeSliceC, sift_rs_maint_merge_segments};
-use crate::maint::merge::step::sift_rs_col_merge_switch_idx;
 use crate::maint::ops::{
-    sift_rs_col_adopt_partitions, sift_rs_col_f1_track_step, sift_rs_col_maint_sql,
-    sift_rs_col_maint_worker, sift_rs_col_stats, sift_rs_scope_stamp_concurrent,
+    sift_rs_col_f1_track_step, sift_rs_col_maint_sql, sift_rs_col_maint_worker,
+    sift_rs_scope_stamp_concurrent,
 };
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
@@ -139,9 +138,6 @@ pub unsafe extern "C" fn sift_col_amvacuumcleanup(
     }
     out
 }
-pub unsafe fn sift_col_adopt_partitions(index: *mut HostRel) -> bool {
-    unsafe { pg_global::result_out(false, |o| sift_rs_col_adopt_partitions(index, o)) }
-}
 pub unsafe extern "C" fn sift_col_f1_track_step(index: *mut HostRel) -> c_int {
     unsafe { pg_global::result_out(0, |o| sift_rs_col_f1_track_step(index, o)) }
 }
@@ -201,7 +197,7 @@ pub unsafe extern "C" fn sift_col_f1_leaves(fcinfo: *mut HostCallInfo) -> usize 
     unsafe { maint_sql_call(9, fcinfo) }
 }
 pub unsafe extern "C" fn sift_col_stats(index: *mut HostRel, st: *mut c_void) {
-    unsafe { pg_global::result(|| sift_rs_col_stats(index, st)) };
+    unsafe { pg_global::result(|| crate::maint::sql_worker::col_stats_impl(index, st)) };
 }
 pub unsafe extern "C" fn sift_col_scan_note(
     index: *mut HostRel,
@@ -345,7 +341,9 @@ pub unsafe extern "C" fn sift_col_merge_switch(
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(index, || {
-            sift_rs_col_merge_switch_idx(index, in_segs, n, out, nout, start, pf, pn, lo0, known)
+            crate::maint::merge::driver::merge_switch_impl(
+                index, in_segs, n, out, nout, start, pf, pn, lo0, known,
+            )
         });
     }
 }

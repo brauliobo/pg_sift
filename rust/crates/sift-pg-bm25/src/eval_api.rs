@@ -3,8 +3,7 @@ use crate::count::{
     sift_rs_r3_eval_count_grouped, sift_rs_r3_eval_count_ranges, sift_rs_r3_eval_pages,
 };
 use crate::eval::{
-    sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir, sift_rs_r3_state_query,
-    sift_rs_r3_state_query_any, sift_state_close,
+    sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir, sift_rs_r3_state_query, sift_state_close,
 };
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CSharedBind, CSiftIndexState, CSiftMatchIter, CSiftPageMatch, CSiftPlan,
@@ -234,7 +233,9 @@ pub unsafe fn sift_state_query_any(
     n: c_int,
 ) -> *mut CSiftQuery {
     let mut r = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_state_query_any(st_in, texts, n, &mut r, eb)) };
+    unsafe {
+        checked_call(|eb| crate::eval_abi::eval_state_query_any(st_in, texts, n, &mut r, eb))
+    };
     r
 }
 #[unsafe(no_mangle)]

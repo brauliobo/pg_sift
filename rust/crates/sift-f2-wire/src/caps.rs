@@ -14,14 +14,11 @@ pub const SIFT_MAGIC: u32 = 0x5349_4654;
 pub const SIFT_FORMAT2_MAJOR: u16 = 2;
 /// Format minor constants (`2.0..2.5`).
 pub use sift_abi::format::{
-    SIFT_F2_FMT_2_0, SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_2, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4,
-    SIFT_F2_FMT_2_5,
+    SIFT_F2_FMT_2_0, SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5,
 };
 /// Highest Format major 2 minor supported by this build.
 pub const SIFT_FORMAT2_MINOR: u16 = SIFT_F2_FMT_2_5;
 
-/// Intra-Format 2.4 feature cap modes (`sift.format_24_compat`).
-pub const SIFT_F24_COMPAT_BASE: i32 = 0;
 pub(crate) const SIFT_F24_COMPAT_LATEST: i32 = 1;
 
 // ---------------------------------------------------------------------------
@@ -100,8 +97,6 @@ pub(crate) const SIFT_F23_COMPAT_MASK: u64 = SIFT_F23_PTAL_V2
     | SIFT_F23_PAIR_JOURNAL
     | SIFT_F23_BLOCK_SECTIONS;
 
-// Format 2.4 (bits 37..54)
-pub(crate) const SIFT_F24_CAP_BASE_BIT: u32 = 37;
 pub(crate) const SIFT_F24_DERIVED_PAYLOAD_SLICES: u64 = 1u64 << 37;
 pub const SIFT_F24_BLOCKED_SECTIONS: u64 = 1u64 << 38;
 pub const SIFT_F24_COMPACT_VERS: u64 = 1u64 << 39;
@@ -140,8 +135,6 @@ pub const SIFT_F24_COMPAT_MASK: u64 = SIFT_F24_DERIVED_PAYLOAD_SLICES
     | SIFT_F24_PLANNER_COST_SYNOPSIS
     | SIFT_F24_SCOPE_ABSORBED;
 
-// Format 2.5 (bits 55..61; bit 62 unassigned; bit 63 permanently reserved)
-pub(crate) const SIFT_F25_CAP_BASE_BIT: u32 = 55;
 pub const SIFT_F25_PAG2_SEEK: u64 = 1u64 << 55;
 pub(crate) const SIFT_F25_SCOPE_OPT_SPLIT: u64 = 1u64 << 56;
 pub(crate) const SIFT_F25_SUBGRAN_MARKS: u64 = 1u64 << 57;
@@ -153,11 +146,6 @@ pub(crate) const SIFT_F25_SCOPE_SYNOPSIS: u64 = 1u64 << 61;
 /// Mask of mutually-exclusive Block 0 tail synopsis capability bits.
 pub const SIFT_META_TAIL_SYNOPSIS_MASK: u64 =
     SIFT_F24_PLANNER_COST_SYNOPSIS | SIFT_F25_COL_SYNOPSIS | SIFT_F25_SCOPE_SYNOPSIS;
-
-/// Bit 62 is currently unassigned and MUST be refused on open.
-pub(crate) const SIFT_COMPAT_UNASSIGNED_62: u64 = 1u64 << 62;
-/// PERMANENTLY RESERVED: extended capability word (MUST be refused on open by this build).
-pub(crate) const SIFT_COMPAT_EXT_WORD: u64 = 1u64 << 63;
 
 pub const SIFT_F25_COMPAT_MASK: u64 = SIFT_F25_PAG2_SEEK
     | SIFT_F25_SCOPE_OPT_SPLIT
@@ -188,26 +176,15 @@ pub const SIFT_KNOWN_COMPAT_MASK: u64 = SIFT_COMPAT_PACK_OWNERS
 // Compile-time invariants matching `StaticAssertDecl` in `src/core/f2/meta.h`.
 const _: () = assert!(SIFT_F23_EXC_CLASS == (1u64 << 28));
 const _: () = assert!(SIFT_F23_BLOCK_SECTIONS == (1u64 << 36));
-const _: () = assert!(SIFT_F24_CAP_BASE_BIT == 37);
-const _: () = assert!((SIFT_F24_COMPAT_MASK & ((1u64 << SIFT_F24_CAP_BASE_BIT) - 1)) == 0);
-const _: () = assert!(SIFT_F25_CAP_BASE_BIT == 55);
 const _: () = assert!(SIFT_F25_COL_LINEAGE_DIGEST == (1u64 << 58));
 const _: () = assert!(SIFT_F25_DERIVED_EPOCH_TREE == (1u64 << 59));
-const _: () = assert!((SIFT_F25_COMPAT_MASK & ((1u64 << SIFT_F25_CAP_BASE_BIT) - 1)) == 0);
-const _: () = assert!((SIFT_F25_COMPAT_MASK & SIFT_COMPAT_EXT_WORD) == 0);
-const _: () = assert!((SIFT_KNOWN_COMPAT_MASK & SIFT_COMPAT_UNASSIGNED_62) == 0);
-const _: () = assert!((SIFT_KNOWN_COMPAT_MASK & SIFT_COMPAT_EXT_WORD) == 0);
 
 // ---------------------------------------------------------------------------
 // Required-to-write `ro_compat_flags` (bits 0..10; unknown bit allows read, refuses write)
 // ---------------------------------------------------------------------------
 
 pub(crate) const SIFT_ROCOMPAT_PREAGG_V2: u64 = 1u64 << 0;
-/// Bit 1 is retired for good (Format 1 group ordinals) and excluded from `SIFT_KNOWN_ROCOMPAT_MASK`.
-pub(crate) const SIFT_ROCOMPAT_RETIRED_1: u64 = 1u64 << 1;
 pub const SIFT_ROCOMPAT_META_INLINE: u64 = 1u64 << 2;
-/// Bit 3 is retired (Format 2.0 secondary projections) and excluded from `SIFT_KNOWN_ROCOMPAT_MASK`.
-pub(crate) const SIFT_ROCOMPAT_RETIRED_3: u64 = 1u64 << 3;
 pub(crate) const SIFT_ROCOMPAT_TTL: u64 = 1u64 << 4;
 pub const SIFT_ROCOMPAT_TABLE_VM: u64 = 1u64 << 5;
 pub const SIFT_ROCOMPAT_FSM_CHAIN: u64 = 1u64 << 6;
@@ -225,9 +202,6 @@ pub const SIFT_KNOWN_ROCOMPAT_MASK: u64 = SIFT_ROCOMPAT_PREAGG_V2
     | SIFT_ROCOMPAT_FSM_ROOT_V2
     | SIFT_ROCOMPAT_PREAGG_EXTREMA
     | SIFT_ROCOMPAT_SCOPE_BASE_ROWS;
-
-const _: () = assert!((SIFT_KNOWN_ROCOMPAT_MASK & SIFT_ROCOMPAT_RETIRED_1) == 0);
-const _: () = assert!((SIFT_KNOWN_ROCOMPAT_MASK & SIFT_ROCOMPAT_RETIRED_3) == 0);
 
 // ---------------------------------------------------------------------------
 // Metapage state flags (`SiftColMetaPageData.state_flags`)
@@ -309,8 +283,6 @@ crate::impl_wire_codec!(
         ro_compat_flags: u64 => 24,
     ]
 );
-
-impl SiftMetaCommon {}
 
 /// Checks Format 2 version and capability bitmasks (`sift_f2_check_caps`).
 ///

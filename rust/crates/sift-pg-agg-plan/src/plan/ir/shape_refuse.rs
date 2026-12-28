@@ -228,10 +228,7 @@ pub unsafe fn sift_shape_asof(s: *const SiftAsofShape, spec_out: *mut SiftAsofSp
         }
     }
 }
-pub unsafe extern "C" fn sift_shape_datebin(
-    s: *const SiftDateBinShape,
-    out: *mut SiftDateBin,
-) -> c_int {
+pub unsafe fn sift_shape_datebin(s: *const SiftDateBinShape, out: *mut SiftDateBin) -> c_int {
     unsafe {
         let Some(sh) = s.as_ref() else {
             return verdict_to_c(ShapeVerdict::DateBinArgs);
@@ -282,7 +279,7 @@ pub unsafe extern "C" fn sift_shape_datebin(
         }
     }
 }
-pub unsafe extern "C" fn sift_shape_winx(s: *const SiftWinShape) -> c_int {
+pub unsafe fn sift_shape_winx(s: *const SiftWinShape) -> c_int {
     unsafe {
         let Some(sh) = s.as_ref() else {
             return verdict_to_c(ShapeVerdict::WinFrame);

@@ -20,18 +20,8 @@ unsafe fn sift_derived_predicate_pass(
         )
     }
 }
-#[inline]
-unsafe fn sift_dv_mask64(
-    g: *const CDvGran,
-    snap: *mut sift_abi::HostSnap,
-    words128: *mut u64,
-) -> u16 {
-    unsafe { crate::host::sift_dv_mask64(g, snap, words128) }
-}
-#[inline]
-unsafe fn sift_rowbuf_new(spec: *const CPartSpec) -> *mut CRowBuf {
-    unsafe { crate::host::sift_rowbuf_new(spec) }
-}
+use crate::host::sift_dv_mask64;
+use crate::host::sift_rowbuf_new;
 #[inline]
 unsafe fn sift_cdi_resize_elem_arr(
     old: *mut c_void,
@@ -46,14 +36,7 @@ unsafe fn sift_cdi_resize_elem_arr(
         crate::host::sift_cdi_resize_elem_arr(old, elem_sz, off, old_cnt, new_cnt, total, cx.cast())
     }
 }
-#[inline]
-unsafe fn sift_cdi_walk_group(
-    p: *const CColDeltaPatch,
-    cb: crate::shared::SiftCdGroupCellFn,
-    arg: *mut c_void,
-) {
-    unsafe { crate::host::sift_cdi_walk_group(p, cb, arg) }
-}
+use crate::host::sift_cdi_walk_group;
 #[inline]
 unsafe fn sift_hybrid_encode_col_dcodes(
     dict: *const SiftDictEnc,
@@ -62,20 +45,7 @@ unsafe fn sift_hybrid_encode_col_dcodes(
 ) -> *const u32 {
     unsafe { crate::host::sift_hybrid_encode_col_dcodes(dict.cast(), col, n) }
 }
-#[inline]
-unsafe fn sift_rowbuf_add_granule_cols(
-    rb: *mut CRowBuf,
-    view: *const CGranuleView,
-    layout: *const CPartSpec,
-    remap: *const super::abi::CColRemap,
-    first: c_int,
-    nrows: c_int,
-    want: *const bool,
-) {
-    unsafe {
-        crate::host::sift_rowbuf_add_granule_cols(rb, view, layout, remap, first, nrows, want)
-    }
-}
+use crate::host::sift_rowbuf_add_granule_cols;
 #[inline]
 unsafe fn sift_corr_row_init(corr: *mut CCorrRowBuf, rel: *mut sift_abi::HostRel, cx: *mut c_void) {
     unsafe { crate::host::sift_corr_row_init(corr, rel.cast(), cx.cast()) }
@@ -175,10 +145,7 @@ unsafe fn sift_granule_str_codes(
 ) -> bool {
     unsafe { crate::host::sift_granule_str_codes(v, phys, codes, isnull, gdict.cast()) }
 }
-#[inline]
-unsafe fn sift_granule_tags(v: *const CGranuleView, phys: c_int, tags: *mut u8) -> c_int {
-    unsafe { crate::host::sift_granule_tags(v, phys, tags) }
-}
+use crate::host::sift_granule_tags;
 #[inline]
 unsafe fn sift_granule_strs_range(
     v: *const CGranuleView,
@@ -221,10 +188,7 @@ unsafe fn sift_part_read_granule_into(
         )
     }
 }
-#[inline]
-unsafe fn sift_granule_chunk_len(v: *const CGranuleView, phys: c_int) -> c_int {
-    unsafe { crate::f2::preagg::common::sift_granule_chunk_len(v, phys) }
-}
+use crate::f2::preagg::common::sift_granule_chunk_len;
 use crate::host::granule_cd_att_bit as cd_att_bit;
 #[inline]
 unsafe fn f2_delta_attnum(store: *const CF2Store, leaf: c_int) -> i16 {

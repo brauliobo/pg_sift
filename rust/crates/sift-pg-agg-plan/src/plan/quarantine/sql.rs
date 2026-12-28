@@ -10,7 +10,6 @@ use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_pg_core::sys::runtime::quarantine::{CQuarEntry, CQuarKey, CQuarShmView};
-use sift_quarantine::inspection::rel_file_matches;
 use sift_quarantine::orch::should_retry_rows_after_reap;
 use sift_quarantine::shm::{audit_active_slice, collect_rows_slices};
 use sift_quarantine::{QUAR_ENTRIES, QUAR_LOCAL, QUAR_SPILL};
@@ -110,21 +109,6 @@ pub unsafe fn sift_rs_quar_active_audit(
         *here_out = summary.here;
         *matches_out = summary.matches_atomic;
     }
-}
-pub fn sift_rs_quar_rel_file_matches(
-    tup_relfilenode: u32,
-    tup_reltablespace: u32,
-    my_db_tablespace: u32,
-    key_rel: u32,
-    key_spc: u32,
-) -> bool {
-    rel_file_matches(
-        tup_relfilenode,
-        tup_reltablespace,
-        my_db_tablespace,
-        key_rel,
-        key_spc,
-    )
 }
 pub unsafe fn sift_rs_quar_collect_and_reap(
     my_db: u32,

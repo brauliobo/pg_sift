@@ -62,4 +62,4 @@ pub use record::{
     is_lookup_route_gen, is_synthetic_gen,
 };
 
-pub use sift_f2_wire::epoch_wire::{EpochKey, SiftDerivedEpoch, SortedEpochs};
+pub use sift_f2_wire::epoch_wire::{EpochKey, SiftDerivedEpoch};

@@ -61,10 +61,7 @@ pub unsafe fn sift_cpagg_dim_ok(s: *const SiftColSchema, d: *const SiftColDef) -
         dim_ok_inner(&*s, &*d)
     }
 }
-pub unsafe extern "C" fn sift_cpagg_auto_list(
-    opt: *const c_char,
-    autolist: *mut bool,
-) -> *const c_char {
+pub unsafe fn sift_cpagg_auto_list(opt: *const c_char, autolist: *mut bool) -> *const c_char {
     let mut p = if opt.is_null() { c"".as_ptr() } else { opt };
     unsafe {
         while *p == (b' ' as c_char) {

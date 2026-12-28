@@ -146,7 +146,7 @@ pub fn input_add_inner(
     inp.ncols += 1;
     Ok(ncols as c_int)
 }
-pub unsafe extern "C" fn sift_agg_cmp_op_of(name: *const c_char, op: *mut c_int) -> bool {
+pub unsafe fn sift_agg_cmp_op_of(name: *const c_char, op: *mut c_int) -> bool {
     unsafe {
         let (Some(s), Some(out)) = (cstr_opt(name), op.as_mut()) else {
             return false;
@@ -158,7 +158,7 @@ pub unsafe extern "C" fn sift_agg_cmp_op_of(name: *const c_char, op: *mut c_int)
         true
     }
 }
-pub unsafe extern "C" fn sift_vexpr_const_set(n: *mut CSiftVexprNode, typid: u32, d: u64) {
+pub unsafe fn sift_vexpr_const_set(n: *mut CSiftVexprNode, typid: u32, d: u64) {
     let Some(node) = (unsafe { n.as_mut() }) else {
         return;
     };

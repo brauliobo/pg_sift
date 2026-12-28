@@ -223,7 +223,6 @@ extern PGDLLEXPORT Datum sift_col_f1_sections(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_col_verify(PG_FUNCTION_ARGS);
 extern Datum sift_col_f1_verify(PG_FUNCTION_ARGS);
 struct SiftCheck;
-extern void sift_col_f1_check(struct SiftCheck *ck, Oid indexoid, bool heapallindexed);
 extern Datum sift_col_f1_tracking(PG_FUNCTION_ARGS);
 extern Datum sift_col_f1_refresh(PG_FUNCTION_ARGS);
 extern Datum sift_col_f1_clustering(PG_FUNCTION_ARGS);

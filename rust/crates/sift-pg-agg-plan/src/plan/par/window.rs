@@ -1,4 +1,4 @@
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64};
@@ -116,4 +116,3 @@ pub unsafe fn sift_rs_par_win_budget(
         *target_out = target;
     }
 }
-pub const _PAR_WIN_READY: usize = size_of::<*mut c_void>();

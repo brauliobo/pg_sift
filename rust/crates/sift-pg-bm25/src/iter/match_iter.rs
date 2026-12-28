@@ -649,26 +649,6 @@ pub unsafe fn sift_rs_r3_iter_begin(
         }
     }
 }
-pub unsafe fn sift_rs_r3_iter_find_sb(
-    it: &mut CSiftMatchIter,
-    sbp: &mut u32,
-    out_ok: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut sb = 0u32;
-        match iter_find_sb_rs(&mut *it, &mut sb, err) {
-            Ok(ok) => {
-                if ok {
-                    *sbp = sb;
-                }
-                *out_ok = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    }
-}
 pub unsafe fn sift_rs_r3_iter_next(
     it: &mut CSiftMatchIter,
     out: *mut CSiftPageMatch,

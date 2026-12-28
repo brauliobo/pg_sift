@@ -68,8 +68,8 @@ pub use crate::f2::storage::l0::ops::pg::slab::{
     sift_r3_l0c_slab_dropped_refs_conflict_try,
 };
 pub use hooks::{
-    sift_r3_l0c_encode_batches_try, sift_r3_l0c_free_batches, sift_r3_l0c_maint_active_workers,
-    sift_r3_l0c_maint_available, sift_r3_l0c_note_direct_l1, sift_r3_l0c_slab_publish_try,
+    sift_r3_l0c_encode_batches_try, sift_r3_l0c_free_batches, sift_r3_l0c_note_direct_l1,
+    sift_r3_l0c_slab_publish_try,
 };
 pub(crate) struct BufGuard(pub(crate) HostBuf);
 impl BufGuard {
@@ -274,8 +274,8 @@ pub unsafe fn sift_l0_slab_eff_limits(max_pages: &mut u32, flush_rows: &mut u32)
             *flush_rows = lim;
             return;
         }
-        if sift_r3_l0c_maint_available() {
-            let active = sift_r3_l0c_maint_active_workers();
+        if crate::f2::storage::l0::ops::pg::stage::sift_r3_sf_maint_here_available() {
+            let active = crate::host::sift_maint_active_workers();
             let scale: u32 = if active >= 2 {
                 8
             } else if active >= 1 {

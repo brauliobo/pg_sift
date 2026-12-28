@@ -13,9 +13,6 @@ use core::ptr;
 use sift_abi::pg::INT4OID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::leaf;
-pub(crate) unsafe fn f2s_pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe { pg_mcxt_switch(cx) }
-}
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_rel_op(
     op: i32,

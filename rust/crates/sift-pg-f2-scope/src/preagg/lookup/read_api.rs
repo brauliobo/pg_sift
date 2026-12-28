@@ -35,33 +35,6 @@ unsafe fn sift_derived_cache_probe(
         .cast()
     }
 }
-#[inline]
-unsafe fn sift_part_section_length(
-    rel: *mut sift_abi::HostRel,
-    part: *const CSiftPart,
-    sec: *const CSecDirEntry,
-) -> u64 {
-    unsafe { crate::host::sift_part_section_length(rel, part, sec) }
-}
-#[inline]
-unsafe fn sift_part_view_section(
-    rel: *mut sift_abi::HostRel,
-    part: *const CSiftPart,
-    sec: *const CSecDirEntry,
-) -> *const c_void {
-    unsafe { crate::host::sift_part_view_section(rel, part, sec) }
-}
-#[inline]
-unsafe fn sift_part_read_section_bytes(
-    rel: *mut sift_abi::HostRel,
-    part: *const CSiftPart,
-    sec: *const CSecDirEntry,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-) {
-    unsafe { crate::host::sift_part_read_section_bytes(rel, part, sec, off, len, dst) }
-}
 use crate::f2::consts::{SEC_DERIVED_LIST, SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE};
 use crate::f2::preagg::common::{MemoryContextDelete, SIFT_DERIVED_LIST_BYPASS_ONLY};
 use crate::f2::preagg::lookup::cache::sift_derived_cache_entity;
@@ -79,6 +52,9 @@ use crate::f2::preagg::ops::SiftPartDictC;
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::guard::opt_slice;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
+use crate::host::sift_part_read_section_bytes;
+use crate::host::sift_part_section_length;
+use crate::host::sift_part_view_section;
 use crate::host::{
     host_alloc_bytes, sift_deps_pool_parse, sift_deps_ref_iter_init, sift_deps_ref_iter_next,
     sift_lookup_raw_open, sift_part_section, sift_rs_derived_list_validate_hdr,

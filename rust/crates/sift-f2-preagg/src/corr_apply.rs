@@ -2,6 +2,7 @@
 //! contrib-tree signed cell patching (`contrib_patch.c`), and planner cost
 //! synopsis wire decoding (`cost_synopsis.c`).
 
+use crate::fold::exact::{SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN};
 use core::cmp::Ordering;
 use std::collections::HashMap;
 
@@ -31,8 +32,6 @@ pub(crate) const SIFT_XFORM_CORR_F_DV: u16 = 1 << 0;
 pub(crate) const SIFT_XFORM_CORR_F_CD: u16 = 1 << 1;
 
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
-const SIFT_PAG_MONTH_DAY_MIN: i64 = -2_451_000;
-const SIFT_PAG_MONTH_DAY_MAX: i64 = 106_751_000;
 
 /// One row-delta correction descriptor (`SiftTransformCorrection`).
 #[derive(Copy, Clone, Debug, Default)]

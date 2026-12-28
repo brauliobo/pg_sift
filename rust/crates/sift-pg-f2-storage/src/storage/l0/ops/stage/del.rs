@@ -53,7 +53,7 @@ fn del_index_remove(st: *mut HostTransactionStage, row: c_int) -> Result<(), Sif
     }
     Ok(())
 }
-pub(crate) fn stage_del_index_reset_impl(st: *mut HostTransactionStage) -> Result<(), SiftError> {
+pub fn stage_del_index_reset_impl(st: *mut HostTransactionStage) -> Result<(), SiftError> {
     unsafe {
         sift_r3_l0_phase_visit(1);
         let ndels = (*st_ndels_mut(st)).max(0) as u32;
@@ -116,11 +116,7 @@ pub unsafe fn sift_stage_delete_sub(st: *const HostTransactionStage, tid: u64) -
         unsafe { (*st_dels(st).add(i as usize)).subxid }
     }
 }
-pub fn sift_r3_stage_del_index_reset(
-    st: *mut HostTransactionStage,
-) -> Result<(), sift_host::SiftError> {
-    stage_del_index_reset_impl(st)
-}
+pub use self::stage_del_index_reset_impl as sift_r3_stage_del_index_reset;
 pub unsafe fn sift_r3_stage_del_end_sub(
     st: *mut HostTransactionStage,
     sub: u32,

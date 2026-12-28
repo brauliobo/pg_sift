@@ -364,7 +364,7 @@ pub(crate) unsafe fn sift_rs_col_repack_origin(
         crate::guard::run_ffi(eb, _f)
     }
 }
-pub unsafe extern "C" fn sift_col_row_key_check(index: *mut sift_abi::HostRel) {
+pub unsafe fn sift_col_row_key_check(index: *mut sift_abi::HostRel) {
     unsafe {
         pg_global::result(|| {
             if !row_key_on_impl(index) {

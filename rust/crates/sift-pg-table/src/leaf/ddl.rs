@@ -9,9 +9,7 @@ use crate::f2::defaults_paths::{
     sift_rs_tbl_f2_add_path_leaves, sift_rs_tbl_f2_check_ncols, sift_rs_tbl_f2_declared_paths,
     sift_rs_tbl_f2_defaults_attach, sift_rs_tbl_f2_path_identity, sift_rs_tbl_f2_path_leaf_count,
 };
-use crate::f2::engines::{
-    CCurColSpec, sift_rs_f2_ddl_col_map_plan, sift_rs_f2_ddl_is_time, sift_rs_f2_ddl_type_compat,
-};
+use crate::f2::engines::{CCurColSpec, sift_rs_f2_ddl_col_map_plan, sift_rs_f2_ddl_is_time};
 use crate::host::{
     collect_range_inner, part_tail_read_inner, sift_l0_slab_flush, sift_names_option_names_column,
     sift_part_spec_stamp, sift_preagg_decl_any, sift_preagg_decl_parse, sift_r3_part_read_section,
@@ -627,7 +625,7 @@ pub unsafe fn ddl_before_try(
                 if (tio.a as i32) > 0 {
                     let kf = (tio.b & 0xFF) as u8;
                     let kt = ((tio.b >> 8) & 0xFF) as u8;
-                    let sf = sift_rs_f2_ddl_type_compat(
+                    let sf = sift_table_am::ddl_vac_engine::ddl_type_storage_compat(
                         s.headerless,
                         kf,
                         kt,

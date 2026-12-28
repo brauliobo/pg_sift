@@ -3,14 +3,9 @@
 //!
 //! 100% `#![forbid(unsafe_code)]`.
 
+pub use crate::approx::{OID_DATE, OID_INT2, OID_INT4, OID_INT8};
+pub use crate::ast::{OID_FLOAT8, OID_NUMERIC};
 use crate::cal::{USECS_PER_DAY, USECS_PER_HOUR, USECS_PER_MINUTE, USECS_PER_SECOND};
-
-pub const OID_INT2: u32 = 21;
-pub const OID_INT4: u32 = 23;
-pub const OID_INT8: u32 = 20;
-pub const OID_FLOAT8: u32 = 701;
-pub const OID_DATE: u32 = 1082;
-pub const OID_NUMERIC: u32 = 1700;
 
 pub use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 

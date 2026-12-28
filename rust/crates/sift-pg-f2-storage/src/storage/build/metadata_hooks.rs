@@ -49,14 +49,8 @@ unsafe fn sift_dict_code(dict: *const CDictEnc, p: *const c_char, len: u32) -> u
     unsafe { crate::host::sift_dict_code(dict.cast(), p, len) }
 }
 use crate::f2::manifest::fm::sift_r3_cache_delete_context;
-#[inline]
-pub unsafe fn sift_f2d_current_mcxt() -> *mut HostMemCtx {
-    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() }
-}
-#[inline]
-pub unsafe fn sift_f2d_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx) }
-}
+pub use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current as sift_f2d_current_mcxt;
+pub use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch as sift_f2d_mcxt_switch;
 #[inline]
 pub unsafe fn sift_f2d_dict_code(dict: *const CDictEnc, p: *const c_char, len: u32) -> u32 {
     unsafe { sift_dict_code(dict, p, len) }

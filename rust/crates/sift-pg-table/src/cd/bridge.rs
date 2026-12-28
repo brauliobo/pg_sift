@@ -40,39 +40,14 @@ pub unsafe fn sift_rs_cddir_apply_tail_anchor(
     a.min_xid = upd.min_xid;
     a.max_xid = upd.max_xid;
 }
-pub fn sift_rs_cd_page_append_room(page_flags: u16, page_used: u32) -> u32 {
-    chain::cd_page_append_room(page_flags, page_used)
-}
-pub fn sift_rs_disk_new_page_data_alloc(
-    is_index: bool,
-    total_bytes: u64,
-    depth: u16,
-    meta_has_spare: bool,
-) -> bool {
-    chain::disk_new_page_use_data_alloc(is_index, total_bytes, depth, meta_has_spare)
-}
-pub fn sift_rs_replace_segment_release_valid(
-    nstruct_release: c_int,
-    t_ndir: c_int,
-    d_nreplace: c_int,
-    replace_blk0: u32,
-    dir_blk_at_ndir: u32,
-) -> bool {
-    chain::replace_segment_release_valid(
-        nstruct_release,
-        t_ndir,
-        d_nreplace,
-        replace_blk0,
-        dir_blk_at_ndir,
-    )
-}
+pub use chain::cd_page_append_room as sift_rs_cd_page_append_room;
+pub use chain::disk_new_page_use_data_alloc as sift_rs_disk_new_page_data_alloc;
+pub use chain::replace_segment_release_valid as sift_rs_replace_segment_release_valid;
 pub fn sift_rs_all_gens_present_sorted(pre_live: &[u64], live: &[u64]) -> bool {
     let (pre, lv) = (pre_live, live);
     chain::all_gens_present_sorted(pre, lv)
 }
-pub fn sift_rs_stage_plan_record_flags(plan_flags: u8, nest_level: c_int, nchanged: c_int) -> u8 {
-    chain::stage_plan_record_flags(plan_flags, nest_level, nchanged)
-}
+pub use chain::stage_plan_record_flags as sift_rs_stage_plan_record_flags;
 pub fn sift_rs_mc_gens_new() -> *mut c_void {
     Box::into_raw(Box::new(McGenTracker::<*mut c_void>::new())).cast::<c_void>()
 }

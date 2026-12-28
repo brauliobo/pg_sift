@@ -22,7 +22,7 @@ pub(crate) use sift_abi::agg::SAGG_V_INT2;
 pub(crate) const SAGG_V_INT4: u32 = 7;
 pub(crate) const SAGG_V_INT8: u32 = 8;
 
-const SIFT_AGG_SCALE_DATUM: i32 = -1;
+pub(crate) const SIFT_AGG_SCALE_DATUM: i32 = -1;
 const SIFT_AGG_JOINED_DIM: i32 = 16;
 
 /// Checks whether a `SiftAggCol` is a plain native `DATE` table attribute (`month_shift.c`).

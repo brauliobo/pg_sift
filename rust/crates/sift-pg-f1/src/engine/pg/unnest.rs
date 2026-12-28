@@ -445,10 +445,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_elem_count(
     }
     status_from_res(res, eb)
 }
-pub(crate) unsafe extern "C" fn sift_cpg_un_arm_path_eq(
-    a: *const c_void,
-    b: *const c_void,
-) -> bool {
+pub(crate) unsafe fn sift_cpg_un_arm_path_eq(a: *const c_void, b: *const c_void) -> bool {
     let r = unsafe { pg::scan_equal(a.cast_mut(), b.cast_mut()) }.unwrap_or_default();
     r
 }

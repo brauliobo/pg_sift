@@ -43,7 +43,6 @@ extern void (*const sift_vtbl_f2_storage_storage_root_scan[])(void);
 #include "core/runtime.h"
 extern void sift_f2_connect_resolve(Relation heap, Relation index);
 extern void sift_f2_connect_build(Relation heap, Relation index);
-#define sift_f2_connect_alter ((void (*)(Relation heap, Relation index)) sift_vtbl_f2_storage_host_pg[105])
 typedef struct F2RsNativeOrderColC
 {
 	int16_t		attno;

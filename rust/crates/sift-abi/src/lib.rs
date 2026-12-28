@@ -34,8 +34,6 @@ pub const SIFT_BUF_LOCK_NONE: u8 = 0;
 pub const SIFT_BUF_LOCK_SHARE: u8 = 1;
 pub const SIFT_BUF_LOCK_EXCLUSIVE: u8 = 2;
 
-pub const SIFT_BUF_FLAG_DIRTY: u8 = 1 << 0;
-
 /// CPU capability bitmask mirroring `SIFT_CPU_*` in `src/core/cpu.h`.
 pub const SIFT_CPU_POPCNT: u32 = 0x0001;
 pub const SIFT_CPU_BMI2: u32 = 0x0002;
@@ -62,8 +60,6 @@ pub const SIFT_SIMD_NEON: u32 = SIFT_SIMD_AVX2;
 
 /// Log levels for `sift_host_log`.
 pub const SIFT_LOG_DEBUG1: u8 = 0;
-pub const SIFT_LOG_NOTICE: u8 = 1;
-pub const SIFT_LOG_WARNING: u8 = 2;
 
 macro_rules! opaque_handle {
     ($($name:ident),* $(,)?) => {

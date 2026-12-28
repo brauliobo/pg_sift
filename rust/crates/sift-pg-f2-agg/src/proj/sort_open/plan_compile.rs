@@ -13,7 +13,7 @@ use crate::preagg::core::host::{
     sift_pg_pp_expr_leaf, sift_pg_pp_node_view,
 };
 use crate::proj::ctx_key::sift_r3_rs_proj_pred_of_key;
-use crate::proj::sort_ios::{SORT_IOS_MAX, sift_agg_sort_ios_type};
+use crate::proj::sort_ios::SORT_IOS_MAX;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -486,7 +486,7 @@ impl SortPlanCtx {
                 }
                 if leaf < 0
                     || self.spec.iosc.n as usize == SORT_IOS_MAX
-                    || !sift_agg_sort_ios_type(typid)
+                    || !sift_f2_agg::proj::sort_ios_type_ok(typid)
                     || !(*self.cols.col.add(leaf as usize)).usable
                 {
                     ok = false;

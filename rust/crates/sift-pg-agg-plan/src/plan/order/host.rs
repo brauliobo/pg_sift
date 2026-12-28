@@ -1,14 +1,13 @@
 use super::bsort::CSiftBlockSort;
 use crate::hooks::{
     mcxt_alloc, mcxt_delete, mcxt_pfree, mcxt_reset, ord_buffile_create, ord_buffile_tell,
-    ord_ctx_mem, ord_phase_visit, ord_work_mem_bytes, sift_par_pool_threads, sift_par_pool_usable,
+    ord_ctx_mem, ord_phase_visit, ord_work_mem_bytes,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostBufFile, HostSlot, SiftErrBuf, SiftStatus};
 use sift_pg_agg_abi::externs::{
-    sift_tgv_bsort_put_slot_extract, sift_tgv_bsort_tuple_cmp, sift_tgv_clear_slot,
-    sift_tgv_store_min_tuple,
+    sift_tgv_bsort_put_slot_extract, sift_tgv_clear_slot, sift_tgv_store_min_tuple,
 };
 #[inline]
 pub unsafe fn sift_apc_bsort_ctx_mem(cx: *mut c_void) -> u64 {
@@ -104,20 +103,6 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 #[inline]
-pub unsafe fn sift_apc_bsort_tuple_cmp(
-    tuple_ctx: *mut c_void,
-    a: *const u8,
-    ak0: u64,
-    anull: bool,
-    b: *const u8,
-    bk0: u64,
-    bnull: bool,
-    cmp_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_tgv_bsort_tuple_cmp(tuple_ctx, a, ak0, anull, b, bk0, bnull, cmp_out, err) }
-}
-#[inline]
 pub unsafe fn sift_apc_bsort_put_slot_extract(
     tuple_ctx: *mut c_void,
     cx: *mut c_void,
@@ -141,14 +126,6 @@ pub unsafe fn sift_apc_bsort_store_slot(slot: *mut HostSlot, row: *const u8) {
 #[inline]
 pub unsafe fn sift_apc_bsort_clear_slot(slot: *mut HostSlot) {
     unsafe { sift_tgv_clear_slot(slot) };
-}
-#[inline]
-pub fn sift_apc_bsort_par_usable() -> bool {
-    sift_par_pool_usable()
-}
-#[inline]
-pub fn sift_apc_bsort_par_threads() -> c_int {
-    sift_par_pool_threads()
 }
 #[inline]
 pub unsafe fn sift_apc_bsort_buffile_tell(

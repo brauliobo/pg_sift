@@ -409,7 +409,7 @@ pub unsafe fn sift_rs_test_part_bounds(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_test_page_tombs(
+pub unsafe fn sift_rs_test_page_tombs(
     a: *const SiftTombC,
     na: u32,
     lo: u64,
@@ -443,7 +443,7 @@ pub unsafe extern "C" fn sift_rs_test_page_tombs(
         *own_io = own;
     }
 }
-pub unsafe extern "C" fn sift_rs_test_sort_tombs_by_seq(all: *mut SiftTombC, n: u32) {
+pub unsafe fn sift_rs_test_sort_tombs_by_seq(all: *mut SiftTombC, n: u32) {
     if all.is_null() || n < 2 {
         return;
     }

@@ -5,6 +5,7 @@ use crate::map_preagg::emit_cost::{
     PreopenCubeEstInput, cube_dims_superset, preopen_estimate_cells,
 };
 use crate::map_preagg::kmap::{cube_has_dist_leaf, i64_zone_slice};
+pub use crate::two_preagg::derived_bind::SIFT_PMEAS_F4;
 
 pub use sift_abi::format::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND,
@@ -12,7 +13,6 @@ pub use sift_abi::format::{
 };
 
 pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
-pub const SIFT_PMEAS_F4: u8 = 3;
 
 pub use sift_abi::agg::{
     SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING,

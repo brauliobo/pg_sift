@@ -20,7 +20,6 @@ use super::overlay::{
     sift_preagg_global_partial_carries, sift_preagg_global_step, sift_preagg_global_tally_add,
 };
 use super::plan::SiftPreaggPlan;
-use crate::f2::preagg::overlay::sift_preagg_global_keep_root;
 use crate::f2::preagg::part::sift_host_stat_add as sift_stat_add;
 use crate::host::host_alloc_bytes;
 use crate::host::sift_f2_store_attr_leaves;
@@ -52,19 +51,6 @@ const SIFT_GLOBAL_SUBTRACT_MEMBERS: c_int = 2;
 const SIFT_GLOBAL_SUBTRACT_ROWS: c_int = 3;
 const FIRST_LOW_INVALID_HEAP_ATTR: c_int = -7;
 type RangeReadFn = unsafe extern "C" fn(*const c_void, c_int) -> *const c_void;
-/// C-ABI mirror of `SiftPreaggMergePart` (`src/col/f2/preagg/ffi.h`, 56 bytes).
-#[repr(C)]
-struct SiftPreaggMergePartC {
-    rel: *mut sift_abi::HostRel,
-    part: *const c_void,
-    cube: c_int,
-    first_gran: u32,
-    ngrans: u32,
-    _pad0: u32,
-    remap: *const c_void,
-    remap_arg: *const c_void,
-}
-const _: () = assert!(size_of::<SiftPreaggMergePartC>() == 48);
 #[repr(C)]
 struct RangeInputs {
     index: *mut sift_abi::HostRel,
@@ -425,7 +411,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
         let ndeltas = if st.is_null() { 0 } else { (*st).ndeltas };
         let mut item = SiftDerivedRecord::default();
         if (*build).partial_step {
-            let keep_root = sift_preagg_global_keep_root(
+            let keep_root = sift_f2_preagg::global_finish::keep_root(
                 (*build).has_missing_prev,
                 (*build).global_member_invalidated,
                 (*build).repacked_global_delta,

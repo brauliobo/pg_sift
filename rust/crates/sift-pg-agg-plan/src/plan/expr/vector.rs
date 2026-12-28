@@ -7,7 +7,7 @@ use crate::plan::consts::{
     VEXPR_ADD_ID as VEXPR_ADD, VEXPR_DIV_ID as VEXPR_DIV, VEXPR_MOD_ID as VEXPR_MOD,
     VEXPR_MUL_ID as VEXPR_MUL, VEXPR_NEG_ID as VEXPR_NEG, VEXPR_SUB_ID as VEXPR_SUB,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::agg::SVEC_DICT32;
 use sift_agg_vexpr::ext::{
@@ -334,4 +334,3 @@ pub fn sift_rs_vx_vword(v: &CSiftVec, w: c_int, n: u16) -> u64 {
     let v_opt = vec_valid_opt(v, nw);
     valid_word(v_opt, w as usize, nw, tail)
 }
-pub const _VEXPR_EXT_READY: usize = core::mem::size_of::<*mut c_void>();

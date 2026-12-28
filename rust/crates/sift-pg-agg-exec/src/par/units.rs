@@ -11,9 +11,7 @@ use crate::abi::pg_leaves::{
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{CSiftF2Bound, CSiftSpoolArena, CSiftSpoolRef, CSiftStoreParOps};
 use crate::host::{sift_rs_par_unit_excluded, sift_rs_par_zone_bound_type};
-use crate::par::exec_bridges::{
-    sift_rs_par_reduce_unit_zones, sift_rs_par_sort_stream_units, sift_rs_par_stream_arena_cap,
-};
+use crate::par::exec_bridges::{sift_rs_par_reduce_unit_zones, sift_rs_par_sort_stream_units};
 use crate::par::node::{par_src_begin, sift_agg_par_leader_bytes, sift_agg_src_par};
 use crate::par::wordsink::SAGG_SRC_ATTR;
 use crate::pg::externs::{MemoryContextRegisterResetCallback, pfree};
@@ -258,7 +256,7 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
             } else {
                 sift_agg_par_leader_bytes(pn) + (((*pn).nsources as usize) + 1) * 8
             };
-            let acap = sift_rs_par_stream_arena_cap(
+            let acap = sift_agg_exec::par::exec::stream_units_arena_cap(
                 zord,
                 has_hdr,
                 if has_hdr {

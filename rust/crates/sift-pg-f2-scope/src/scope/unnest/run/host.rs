@@ -90,10 +90,7 @@ pub unsafe fn sift_f2_def_top_key(
 ) -> bool {
     unsafe { crate::host::sift_f2_def_top_key(d.cast(), key, len) }
 }
-#[inline]
-pub fn sift_text_bytes_equal(collid: u32) -> bool {
-    crate::host::sift_text_bytes_equal(collid)
-}
+pub use crate::host::sift_text_bytes_equal;
 pub use crate::host::{
     sift_agg_elem_null_cast_raises, sift_agg_key_generic, sift_agg_key_takes_nan,
 };

@@ -157,7 +157,7 @@ unsafe extern "C" fn pagg_key_text_cb(
         )
     }
 }
-unsafe extern "C" fn pagg_w128_num_cb(
+unsafe fn pagg_w128_num_cb(
     lo: u64,
     hi: i64,
     scale: c_int,

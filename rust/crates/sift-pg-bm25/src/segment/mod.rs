@@ -136,7 +136,7 @@ pub unsafe extern "C" fn sift_seg_close(seg: *mut CSiftSegment) {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_open(
+pub unsafe fn sift_rs_r3_seg_open(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
     mcxt: *mut sift_abi::HostMemCtx,

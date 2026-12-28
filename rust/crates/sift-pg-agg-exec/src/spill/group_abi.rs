@@ -11,7 +11,7 @@ pub use crate::hash::twolevel::sift_tlht_bytes;
 pub use crate::host::sift_gspill_buffer_bytes;
 use crate::shared::exec::CSiftAggBudget;
 pub use crate::vexpr::agg_kern::sift_aggk_hash_bytes;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_LEN;
 pub use sift_abi::agg::{SAGG_C_TEXT, SVEC_DATUM, SVEC_DICT32, SVEC_STRVIEW};
@@ -86,15 +86,6 @@ pub unsafe fn sift_r3_sp_ht_destroy(ht: *mut c_void, _err: &mut SiftErrBuf) -> S
 pub unsafe fn sift_r3_sp_group_freeze(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::common::status(native_sp_group_freeze(g.cast()), err) }
 }
-pub(crate) unsafe fn native_sp_group_freeze(
-    g: *mut CSiftAggGroup,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::spill::rows::native_group_freeze(g) }
-}
-#[inline]
-pub unsafe fn sift_r3_sp_rows_spill_if_grown(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::spill::rows::sift_rs_group_rows_spill_if_grown(g, err) }
-}
 pub use crate::leaf::{
     sift_distinct_bytes, sift_r3_sp_agg_gen_state_put, sift_r3_sp_agg_gen_state_take,
     sift_r3_sp_arena_limit, sift_r3_sp_datum_size, sift_r3_sp_gspill_iter_begin,
@@ -102,12 +93,14 @@ pub use crate::leaf::{
     sift_r3_sp_hbytes_put1, sift_r3_sp_hbytes_room_zero, sift_r3_sp_install_own_cbs,
     sift_r3_sp_mem_begin, sift_r3_sp_merge_acc, sift_r3_sp_own_put_cb, sift_r3_sp_tlht_free,
 };
+pub(crate) use crate::spill::rows::native_group_freeze as native_sp_group_freeze;
+pub use crate::spill::rows::sift_rs_group_rows_spill_if_grown as sift_r3_sp_rows_spill_if_grown;
 #[inline]
-pub unsafe extern "C" fn sift_du64_bytes(d: *const c_void) -> u64 {
+pub unsafe fn sift_du64_bytes(d: *const c_void) -> u64 {
     unsafe { crate::pipe::pg_exec::sift_du64_bytes(d.cast()) }
 }
 #[inline]
-pub unsafe extern "C" fn sift_du64g_bytes(d: *const c_void) -> u64 {
+pub unsafe fn sift_du64g_bytes(d: *const c_void) -> u64 {
     unsafe { crate::pipe::pg_exec::sift_du64g_bytes(d.cast()) }
 }
 #[inline]
@@ -115,18 +108,9 @@ pub unsafe fn sift_dictseen_bytes(d: *const c_void) -> u64 {
     unsafe { crate::vexpr::host::sift_dictseen_bytes(d.cast()) }
 }
 pub use crate::generic::exports::{agg_gen_bytes, agg_gen_can_spill};
-#[inline]
-pub unsafe fn sift_agg_genkeys_is(gk: *const c_void, k: c_int) -> bool {
-    unsafe { crate::host::genkeys_sift_agg_genkeys_is(gk, k) }
-}
-#[inline]
-pub unsafe fn sift_agg_genkeys_bytes(gk: *const c_void) -> u64 {
-    unsafe { crate::host::sift_agg_genkeys_bytes(gk) }
-}
-#[inline]
-pub unsafe fn sift_agg_genkeys_hash(gk: *const c_void, k: c_int, code: i64) -> u32 {
-    unsafe { crate::host::sift_agg_genkeys_hash(gk, k, code) }
-}
+pub use crate::host::genkeys_sift_agg_genkeys_is as sift_agg_genkeys_is;
+pub use crate::host::sift_agg_genkeys_bytes;
+pub use crate::host::sift_agg_genkeys_hash;
 #[inline]
 pub unsafe fn sift_agg_genkeys_reset(gk: *mut c_void) {
     unsafe { crate::host::sift_agg_genkeys_reset(gk) };

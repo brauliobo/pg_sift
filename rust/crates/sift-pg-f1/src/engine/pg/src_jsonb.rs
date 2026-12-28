@@ -30,7 +30,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
-unsafe extern "C" fn tid_keeps_cb(arg: *mut c_void, tag: u64) -> bool {
+unsafe fn tid_keeps_cb(arg: *mut c_void, tag: u64) -> bool {
     unsafe {
         let s = &mut *arg.cast::<SiftF1SrcC>();
         let blk = tag >> 16;
@@ -95,7 +95,7 @@ struct FilterKeyCtx {
     key: usize,
     bits: *mut u64,
 }
-unsafe extern "C" fn filter_key_flush_cb(arg: *mut c_void, rows: *const u32, n: c_int) {
+unsafe fn filter_key_flush_cb(arg: *mut c_void, rows: *const u32, n: c_int) {
     unsafe {
         pg_global::result(|| {
             let c = &*arg.cast::<FilterKeyCtx>();

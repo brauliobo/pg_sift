@@ -6,7 +6,7 @@ use sift_host::check_interrupts;
 pub use sift_pg_agg_exec::shared::plan::group_du64_grouped::SiftRsDu64G;
 use sift_planner::distinct_du64g::Du64GCore;
 use sift_planner::distinct_u64::{SiftDuStats, du64_pair_hash};
-pub extern "C" fn sift_rs_du64g_create(budget_bytes: u64, radix_cap: u64) -> *mut SiftRsDu64G {
+pub fn sift_rs_du64g_create(budget_bytes: u64, radix_cap: u64) -> *mut SiftRsDu64G {
     Box::into_raw(Box::new(SiftRsDu64G(Du64GCore::new(
         budget_bytes,
         radix_cap,
@@ -17,12 +17,12 @@ pub unsafe extern "C" fn sift_rs_du64g_drop(d: *mut c_void) {
         unsafe { drop(Box::from_raw(d.cast::<SiftRsDu64G>())) };
     }
 }
-pub unsafe extern "C" fn sift_rs_du64g_set_budget(d: *mut SiftRsDu64G, budget_bytes: u64) {
+pub unsafe fn sift_rs_du64g_set_budget(d: *mut SiftRsDu64G, budget_bytes: u64) {
     if let Some(set) = unsafe { d.as_mut() } {
         set.0.set_budget(budget_bytes);
     }
 }
-pub unsafe extern "C" fn sift_rs_du64g_bytes(d: *const SiftRsDu64G) -> u64 {
+pub unsafe fn sift_rs_du64g_bytes(d: *const SiftRsDu64G) -> u64 {
     unsafe { d.as_ref() }.map_or(0, |s| s.0.bytes())
 }
 pub unsafe fn sift_rs_du64g_add(
@@ -70,7 +70,7 @@ pub unsafe fn sift_rs_du64g_add_batch(
     *done_slot = n;
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_du64g_groups_prepare(
+pub unsafe fn sift_rs_du64g_groups_prepare(
     d: *mut SiftRsDu64G,
     final_scratch_limit: u64,
     stats: *mut SiftDuStats,
@@ -112,7 +112,7 @@ unsafe fn cursor_next_pair(
         false
     }
 }
-pub unsafe extern "C" fn sift_rs_du64g_groups_next(
+pub unsafe fn sift_rs_du64g_groups_next(
     d: *const SiftRsDu64G,
     cursor: *mut u64,
     gid_out: *mut u32,
@@ -120,7 +120,7 @@ pub unsafe extern "C" fn sift_rs_du64g_groups_next(
 ) -> bool {
     unsafe { cursor_next_pair(d, cursor, gid_out, cnt_out, Du64GCore::groups_next) }
 }
-pub unsafe extern "C" fn sift_rs_du64g_pairs_prepare(
+pub unsafe fn sift_rs_du64g_pairs_prepare(
     d: *mut SiftRsDu64G,
     final_scratch_limit: u64,
     stats: *mut SiftDuStats,
@@ -136,7 +136,7 @@ pub unsafe extern "C" fn sift_rs_du64g_pairs_prepare(
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-pub unsafe extern "C" fn sift_rs_du64g_pairs_next(
+pub unsafe fn sift_rs_du64g_pairs_next(
     d: *const SiftRsDu64G,
     cursor: *mut u64,
     gid_out: *mut u32,

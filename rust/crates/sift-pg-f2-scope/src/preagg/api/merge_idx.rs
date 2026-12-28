@@ -3,14 +3,7 @@ use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_check_interrupts, sift_host_preagg_mem_commit,
 };
 use crate::host::sift_granule_state_read;
-#[inline]
-unsafe fn sift_part_decoded_size(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: &crate::shared::CSecDirEntry,
-) -> u64 {
-    unsafe { crate::host::sift_part_decoded_size(rel, part, sec) }
-}
+use crate::host::sift_part_decoded_size;
 #[inline]
 unsafe fn sift_compact_lineage_read_desc(
     rel: *mut sift_abi::HostRel,

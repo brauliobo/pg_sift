@@ -393,10 +393,7 @@ pub unsafe fn sift_r3_st_shared_codecs_free(sc: *mut c_void) {
 pub fn sift_r3_st_progress_build_mem(used: usize, budget: usize, spilled: u64) {
     crate::host::sift_progress_build_mem(used as u64, budget as u64, spilled);
 }
-#[inline]
-pub fn sift_r3_st_progress_build_unit() {
-    crate::host::sift_progress_build_unit();
-}
+pub use crate::host::sift_progress_build_unit as sift_r3_st_progress_build_unit;
 #[inline]
 pub unsafe fn sift_r3_st_loser_create_try(
     cx: *mut sift_abi::HostMemCtx,
@@ -451,10 +448,7 @@ pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_st_stats_add_pool, sift_r3_st_stats_add_spill, sift_r3_st_stats_first_claim,
     sift_r3_st_stats_set_cur,
 };
-#[inline]
-unsafe fn sift_r3_host_mcxt_chunk_ctx(ptr: *mut c_void) -> *mut sift_abi::HostMemCtx {
-    unsafe { crate::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr) }
-}
+use crate::pg::externs::sift_r3_host_mcxt_chunk_ctx;
 /* Re-exports of existing Rust C-ABI stage_slice functions we can call directly */
 pub use crate::f2::storage::build::stage_slice::exports::{
     sift_r3_stage_append_slice_perm, sift_r3_stage_del_hash_build, sift_r3_stage_stream_begin,

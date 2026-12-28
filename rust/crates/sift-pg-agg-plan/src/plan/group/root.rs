@@ -27,7 +27,7 @@ pub unsafe fn sift_rs_mask_has_nan(nan: *const u64, mask: *const u64, n_raw: u16
     let (ns, ms) = unsafe { (opt_slice(nan, nw), opt_slice(mask, nw)) };
     mask_has_nan_overlap(ns, ms, n_raw)
 }
-pub unsafe extern "C" fn sift_rs_build_batch_sel_mask(
+pub unsafe fn sift_rs_build_batch_sel_mask(
     src_mask: *const u64,
     n_raw: u16,
     dst_mask: *mut u64,
@@ -50,7 +50,7 @@ pub unsafe extern "C" fn sift_rs_build_batch_sel_mask(
         na
     }
 }
-pub unsafe extern "C" fn sift_rs_stats_rollup_miss(
+pub unsafe fn sift_rs_stats_rollup_miss(
     rel: u32,
     slug: *const c_char,
     fixable: bool,
@@ -101,16 +101,13 @@ pub unsafe fn sift_rs_stats_index_advice(
         });
     }
 }
-pub extern "C" fn sift_rs_stats_misses_reset() {
+pub fn sift_rs_stats_misses_reset() {
     ROLLUP_MISS_TABLE.with(|cell| cell.borrow_mut().clear());
 }
-pub extern "C" fn sift_rs_stats_misses_count() -> c_int {
+pub fn sift_rs_stats_misses_count() -> c_int {
     ROLLUP_MISS_TABLE.with(|cell| cell.borrow().len() as c_int)
 }
-pub unsafe extern "C" fn sift_rs_stats_misses_sorted_order(
-    order_out: *mut c_int,
-    max_n: c_int,
-) -> c_int {
+pub unsafe fn sift_rs_stats_misses_sorted_order(order_out: *mut c_int, max_n: c_int) -> c_int {
     let cap = max_n.max(0) as usize;
     let dst = unsafe { opt_slice_mut(order_out, cap) };
     ROLLUP_MISS_TABLE.with(|cell| {
@@ -137,7 +134,7 @@ unsafe fn write_opt<T>(ptr: *mut T, val: T) {
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_stats_miss_get(
+pub unsafe fn sift_rs_stats_miss_get(
     idx: c_int,
     rel_out: *mut u32,
     table_out: *mut u32,

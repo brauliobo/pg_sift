@@ -275,8 +275,8 @@ pub(crate) unsafe fn release_quiet(
     ext: *const CSiftExtent,
     n: c_int,
     safexid: u64,
-    hold_interrupts: unsafe extern "C" fn(),
-    resume_interrupts: unsafe extern "C" fn(),
+    hold_interrupts: unsafe fn(),
+    resume_interrupts: unsafe fn(),
 ) {
     unsafe {
         hold_interrupts();

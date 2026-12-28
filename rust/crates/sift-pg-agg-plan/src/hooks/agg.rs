@@ -1,4 +1,4 @@
-pub unsafe extern "C" fn sift_agg_star_close(a0: *mut core::ffi::c_void) {
+pub unsafe fn sift_agg_star_close(a0: *mut core::ffi::c_void) {
     unsafe { crate::plan::star::run_exports::sift_agg_star_close(a0.cast()) }
 }
 pub unsafe extern "C" fn sift_agg_star_one_pass(a0: *const core::ffi::c_void) -> bool {

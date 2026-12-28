@@ -390,8 +390,6 @@ pub struct SkipQuery<'a> {
     trigrams: Vec<u64>,
 }
 
-impl<'a> SkipQuery<'a> {}
-
 fn bitset_hold(q: &SkipQuery<'_>, base: i64) -> u64 {
     let p = q.pred;
     let c = p.vals.first().and_then(PredVal::as_i64).unwrap_or(0);

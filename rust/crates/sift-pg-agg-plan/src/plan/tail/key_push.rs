@@ -750,9 +750,6 @@ pub unsafe extern "C" fn sift_agg_mark_join_unnest(q: *mut c_void, apply: bool) 
         })
     }
 }
-pub unsafe fn sift_agg_tests_bool_qual(p: *mut CAggPlan, clause: *mut c_void) -> *mut c_void {
-    u2p(unsafe { run_pg(0u64, || tests_bool_qual_impl(p, p2u(clause))) })
-}
 pub unsafe extern "C" fn sift_agg_distinct_tests(d: *const c_void) -> *mut c_void {
     u2p(unsafe {
         run_pg(0u64, || {
@@ -762,12 +759,6 @@ pub unsafe extern "C" fn sift_agg_distinct_tests(d: *const c_void) -> *mut c_voi
             Ok(out[0])
         })
     })
-}
-pub unsafe fn sift_agg_implied_qual(
-    root: *mut sift_abi::HostPlannerInfo,
-    clause: *mut c_void,
-) -> *mut c_void {
-    u2p(unsafe { run_pg(0u64, || implied_qual_impl(p2u(root), p2u(clause))) })
 }
 pub unsafe extern "C" fn sift_agg_normalize_or_membership(q: *mut c_void) {
     if !unsafe { crate::plan::bridge::ast_helpers::sift_agg_query_has_or(q) } {

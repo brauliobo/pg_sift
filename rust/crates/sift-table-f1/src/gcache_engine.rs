@@ -4,6 +4,8 @@
 //! `fetch_scan` LRU), sealed write-buffer promotion state (`F1FateMemo`),
 //! and direct-to-group bulk rewrite state (`F1BulkState`).
 
+pub(crate) use crate::core_gscan_engine::SIFT_SB_PAGES;
+pub use crate::core_gscan_engine::SIFT_TBL_MAX_OFF;
 use sift_abi::xid::xid_is_normal;
 use std::collections::{HashMap, HashSet};
 
@@ -11,8 +13,6 @@ use crate::mvcc::VerSum;
 
 pub const SIFT_TBL_FETCH_SCANS: usize = 256;
 pub(crate) const SIFT_TBL_MAX_WBUF_PAGES: usize = 1024;
-pub const SIFT_TBL_MAX_OFF: u64 = 291;
-pub(crate) const SIFT_SB_PAGES: u64 = 256;
 pub const SIFT_TBL_REC_DEAD: u16 = 0x0001;
 pub const SIFT_TBL_REC_SPEC: u16 = 0x0002;
 

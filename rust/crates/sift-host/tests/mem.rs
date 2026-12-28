@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use sift_abi::{SIFT_LOG_NOTICE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
+use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_alloc::ArenaFull;
 use sift_host::{Host, MemHost, RelHandle, SiftError, check_interrupts};
 

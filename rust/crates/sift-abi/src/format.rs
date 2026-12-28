@@ -5,7 +5,6 @@ pub const MAX_LOCKED_PAGES: usize = 32;
 
 pub const SIFT_F2_FMT_2_0: u16 = 0;
 pub const SIFT_F2_FMT_2_1: u16 = 1;
-pub const SIFT_F2_FMT_2_2: u16 = 2;
 pub const SIFT_F2_FMT_2_3: u16 = 3;
 pub const SIFT_F2_FMT_2_4: u16 = 4;
 pub const SIFT_F2_FMT_2_5: u16 = 5;
@@ -25,7 +24,6 @@ pub const SIFT_BOUND_BYTES: usize = 40;
 pub const SIFT_CC_ALG_NONE: u8 = 0;
 pub const SIFT_CC_ALG_LZ4: u8 = 1;
 pub const SIFT_CC_ALG_ZSTD: u8 = 2;
-pub const SIFT_CC_ALG_AUTO: u8 = 0xFF;
 
 pub const SIFT_SEG_IMMUTABLE: u8 = 1;
 

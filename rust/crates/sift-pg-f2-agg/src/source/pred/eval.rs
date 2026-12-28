@@ -94,11 +94,7 @@ unsafe fn str_verdict_in(
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_str_verdict(
-    p: *const SiftColPred,
-    s: *const c_char,
-    len: u32,
-) -> u32 {
+pub unsafe fn sift_f2_str_verdict(p: *const SiftColPred, s: *const c_char, len: u32) -> u32 {
     if p.is_null() {
         return SIFT_LIKE_NO;
     }

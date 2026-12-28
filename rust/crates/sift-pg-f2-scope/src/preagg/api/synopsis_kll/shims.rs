@@ -1,12 +1,6 @@
 use super::*;
 pub(super) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
-#[inline]
-pub(super) unsafe fn sift_derived_identity(
-    base: *const super::super::abi::CDerivedBase,
-    index: *mut sift_abi::HostRel,
-) -> SiftDerivedLinkHeader {
-    unsafe { crate::f2::preagg::pdl::derived_bind::sift_derived_identity(base, index) }
-}
+pub(super) use crate::f2::preagg::pdl::derived_bind::sift_derived_identity;
 #[inline]
 pub(super) unsafe fn sift_host_preagg_kll_open(
     heap: *mut sift_abi::HostRel,
@@ -54,22 +48,8 @@ pub(super) unsafe fn sift_plan_cache_get(
 ) -> *const c_void {
     unsafe { (crate::host::sift_plan_cache_get(rel, mcxt)).cast() }
 }
-#[inline]
-pub(super) unsafe fn sift_plan_ensure_hydrated(
-    rel: *mut sift_abi::HostRel,
-    plan_p: *mut *const c_void,
-    mcxt: *mut sift_abi::HostMemCtx,
-) {
-    unsafe { crate::host::sift_plan_ensure_hydrated(rel, plan_p, mcxt) }
-}
-#[inline]
-pub(super) unsafe fn sift_plan_has_l0(
-    rel: *mut sift_abi::HostRel,
-    plan_p: *mut *const c_void,
-    mcxt: *mut sift_abi::HostMemCtx,
-) -> bool {
-    unsafe { crate::host::sift_plan_has_l0(rel, plan_p, mcxt) }
-}
+pub(super) use crate::host::sift_plan_ensure_hydrated;
+pub(super) use crate::host::sift_plan_has_l0;
 #[inline]
 pub(super) unsafe fn sift_agg_preagg_visible_parts(
     heap: *mut sift_abi::HostRel,

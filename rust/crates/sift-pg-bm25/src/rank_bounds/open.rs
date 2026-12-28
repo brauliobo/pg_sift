@@ -376,7 +376,7 @@ pub(crate) unsafe fn rank_widen_rs(
         rank_open_rs(r, err)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_rank_begin(
+pub unsafe fn sift_rs_r3_rank_begin(
     plan: *mut CSiftPlan,
     k: i64,
     verify: crate::rank_abi::VerifyFn,

@@ -7,7 +7,7 @@ pub(crate) use crate::f2::scope::leaf::entity_probe::{
     f2s_pg_btree_op, f2s_pg_entity_op, f2s_pg_two_op,
 };
 pub(crate) use crate::f2::scope::leaf::plan::{
-    f2s_pg_derived_init, f2s_pg_live_key_members, f2s_pg_mcxt_switch, f2s_pg_rel_op,
+    f2s_pg_derived_init, f2s_pg_live_key_members, f2s_pg_rel_op,
 };
 use crate::scope::exec::run::abi::{CScopeStateTail, ScopeView};
 pub use crate::scope::exec::run::cube::*;

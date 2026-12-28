@@ -17,7 +17,7 @@ use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{
     A_ERR_OP, A_LIST_OP, F2AggLeafArgs, call_a, call_b, call_c, pg_chunk_cx, pg_list_free,
     pg_list_len, pg_list_nth, pg_list_nth_oid, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch,
-    pg_pfree, pg_register_reset, pg_repalloc,
+    pg_pfree, pg_register_reset,
 };
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 pub(crate) fn sift_f2pg_two_mcxt_current() -> *mut HostMemCtx {
@@ -34,13 +34,6 @@ pub(crate) unsafe fn sift_f2pg_two_mcxt_alloc(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe { pg_mcxt_alloc(cx, bytes, align, zero, err) }
-}
-pub(crate) unsafe fn sift_f2pg_two_repalloc(
-    p: *mut c_void,
-    bytes: usize,
-    err: &mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe { pg_repalloc(p, bytes, err) }
 }
 pub(crate) unsafe fn sift_f2pg_two_pfree(p: *mut c_void) {
     unsafe { pg_pfree(p) };
@@ -108,9 +101,6 @@ pub(crate) unsafe fn sift_f2pg_two_list_free(list: *mut PgList) {
 pub(crate) unsafe fn sift_f2pg_two_list_expr_type(list: *const c_void, idx: c_int) -> u32 {
     let a = unsafe { leaf::primitives::ExprType::new(3, pg_list_nth(list.cast(), idx)).query() };
     a.oid0
-}
-pub(crate) unsafe fn sift_f2pg_two_list_nth_ptr(list: *const PgList, idx: c_int) -> *mut c_void {
-    unsafe { pg_list_nth(list, idx) }
 }
 pub(crate) unsafe fn sift_f2pg_two_tupdesc_atttypid(
     desc: *mut sift_abi::PgTupleDesc,

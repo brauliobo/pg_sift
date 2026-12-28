@@ -1,21 +1,11 @@
 pub use crate::f2::storage::abi::CTierReadReq;
 use core::ffi::{CStr, c_char, c_int};
-use core::mem::size_of;
 use sift_f2_compact::vacuum::{
     VacCompactReqClass, vac_classify_compact_request, vac_defer_l2_tiered, vac_fsm_reusable_total,
     vac_index_fold_due, vac_rewrite_output_budget,
 };
 use sift_f2_tier::cache::{fc_key_hash, fc_shard_and_home};
 use sift_f2_tier::policy::validate_tier_cache_dir;
-/// C-ABI mirror of `SiftVacSealable` (`src/col/granule/filter.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CVacSealable {
-    pub part_gen: u64,
-    pub header_blk: u32,
-    pub _pad: u32,
-}
-const _: () = assert!(size_of::<CVacSealable>() == 16);
 /* ---- Tier curl / cache shims ---- */
 /* ---- Vacuum plan / seal / run shims ---- */
 pub(crate) unsafe fn sift_rs_vac_defer_l2_tiered(

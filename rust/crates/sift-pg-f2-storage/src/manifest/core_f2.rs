@@ -207,10 +207,7 @@ pub unsafe fn sift_col_meta_set_inline(
     }
 }
 pub use crate::host::sift_index_ident;
-#[inline]
-pub fn sift_shm_is_exiting() -> bool {
-    crate::host::sift_shm_is_exiting()
-}
+pub use crate::host::sift_shm_is_exiting;
 pub use sift_pg_core::sys::runtime::spool::sift_spool_len;
 #[inline]
 pub unsafe extern "C" fn sift_spool_close(s: *mut c_void) {

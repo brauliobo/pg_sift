@@ -26,13 +26,7 @@ pub fn sift_rs_agg_search_key_first_cmp(tuples: f64, sel: f64, postings: f64) ->
 pub unsafe fn sift_rs_text_recheck_page(
     pm: *mut CSiftPageMatch,
     recheck_ctx: *mut c_void,
-    recheck_fn: unsafe extern "C" fn(
-        *mut c_void,
-        u32,
-        c_int,
-        *mut bool,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
+    recheck_fn: unsafe fn(*mut c_void, u32, c_int, *mut bool, *mut SiftErrBuf) -> SiftStatus,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

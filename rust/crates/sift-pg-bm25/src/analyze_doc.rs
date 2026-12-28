@@ -9,7 +9,7 @@ use sift_bm25::varint::term_hash64;
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF, SIFT_PREFIX_SEP};
 use sift_host::SiftError;
 use std::collections::HashMap;
-pub unsafe extern "C" fn sift_rs_analyze_doc(
+pub unsafe fn sift_rs_analyze_doc(
     a: *mut RsAnalyzer,
     text: *const c_char,
     len: c_int,
@@ -149,7 +149,7 @@ pub unsafe extern "C" fn sift_analyzer_spare_terms(
     }
     an.spare.as_mut_ptr()
 }
-pub unsafe extern "C" fn sift_rs_analyzer_expand_prefixes(
+pub unsafe fn sift_rs_analyzer_expand_prefixes(
     a: *mut RsAnalyzer,
     input: *const SiftTermFreq,
     nterms: c_int,

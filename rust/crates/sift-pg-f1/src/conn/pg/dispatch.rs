@@ -204,11 +204,7 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
         out_st
     }
 }
-pub(crate) unsafe fn sift_r3_scope_close_rel(
-    rel: *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::table_close(rel) }
-}
+pub(crate) use pg::table_close as sift_r3_scope_close_rel;
 pub(crate) unsafe fn sift_r3_scope_carry_info(
     index: *mut HostRel,
     n_out: &mut c_int,
@@ -444,12 +440,6 @@ pub(crate) unsafe fn sift_r3_dir_segs_raw(
         p.add(8).cast()
     }
 }
-pub(crate) unsafe fn sift_r3_scope_dir_update_lower(
-    index: *mut HostRel,
-    mine: *const SiftScopeStampsC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::lower_directory(index.cast(), mine.cast_mut().cast()) }
-}
 pub(crate) unsafe fn sift_r3_scope_dir_update_put(
     index: *mut HostRel,
     fs: *const SiftScopeStampsC,
@@ -469,11 +459,6 @@ pub(crate) unsafe fn sift_r3_scope_precheck_info(
         *nblocks_out = c.0 as u32;
     }
     st
-}
-pub(crate) unsafe fn sift_r3_scope_precheck_minor_err(
-    index: *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::scope_index_error(index.cast()) }
 }
 pub(crate) unsafe fn sift_r3_scope_sample_open(
     heap: *mut HostRel,

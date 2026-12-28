@@ -374,57 +374,11 @@ pub fn date_trunc_bin_impl(
 pub unsafe extern "C" fn sift_agg_collapse_offset_sums(expr: *mut c_void) -> *mut c_void {
     u2p(unsafe { run_pg(p2u(expr), || collapse_offset_sums_impl(p2u(expr))) })
 }
-pub unsafe fn sift_agg_count_counts_rows(
-    root: *mut sift_abi::HostPlannerInfo,
-    a: *const c_void,
-) -> bool {
-    unsafe { run_pg(false, || count_counts_rows_impl(p2u(root), p2u(a))) }
-}
 pub unsafe extern "C" fn sift_agg_distinct_key_of_row(
     a: *const c_void,
     rel: *const c_void,
 ) -> bool {
     unsafe { run_pg(false, || distinct_key_of_row_impl(p2u(a), p2u(rel))) }
-}
-pub unsafe fn sift_agg_count_present_vars(
-    root: *mut sift_abi::HostPlannerInfo,
-    a: *const c_void,
-) -> *mut c_void {
-    u2p(unsafe { run_pg(0u64, || count_present_vars_impl(p2u(root), p2u(a))) })
-}
-pub unsafe fn sift_agg_affine_of(
-    e: *const c_void,
-    delta: &mut i64,
-    typid: &mut u32,
-) -> *const c_void {
-    u2p(unsafe {
-        run_pg(0u64, || {
-            let (v, d, t) = affine_of_impl(p2u(e))?;
-            if v != 0 {
-                *delta = d;
-                *typid = t;
-            }
-            Ok(v)
-        })
-    })
-}
-pub unsafe fn sift_agg_date_trunc_bin(
-    rs: *const c_void,
-    e: *const c_void,
-    src: *mut CSiftAggCol,
-    stride_us: &mut i64,
-    date_source: &mut bool,
-) -> bool {
-    unsafe {
-        run_pg(false, || {
-            let (ok, us, ds) = date_trunc_bin_impl(p2u(rs), p2u(e), src)?;
-            if ok {
-                *stride_us = us;
-                *date_source = ds;
-            }
-            Ok(ok)
-        })
-    }
 }
 pub unsafe extern "C" fn sift_agg_derive_of(
     rs: *const c_void,

@@ -1,6 +1,7 @@
 //! Safe Rust orchestration state machines for background maintenance (`maint.c`)
 //! and foreground/autovacuum runs (`run.c`).
 
+pub(crate) use crate::compact_exec::SIFT_COMPACT_PURGE_DEAD;
 use sift_host::SiftError;
 
 use crate::tiered::{SIFT_COMPACT_L0_FANOUT, SIFT_COMPACT_L0_MAX};
@@ -45,7 +46,6 @@ pub(crate) const SIFT_SKIP_BUDGET_EXHAUSTED: i32 = 17;
 
 pub(crate) const SIFT_COMPACT_TRY_JOIN: i32 = 0;
 pub(crate) const SIFT_COMPACT_JOIN_ONLY: i32 = 1;
-pub(crate) const SIFT_COMPACT_PURGE_DEAD: i32 = 2;
 
 pub(crate) const SIFT_COMPACT_FAIL_UNSETTLED_DV: i32 = 2;
 

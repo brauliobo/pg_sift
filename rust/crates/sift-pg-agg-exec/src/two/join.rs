@@ -30,7 +30,7 @@ pub unsafe fn sift_rs_two_fmt_io_mem(
     }
     dst[n] = 0;
 }
-type ArmsCompatFn = unsafe extern "C" fn(*mut c_void, c_int, c_int) -> bool;
+type ArmsCompatFn = unsafe fn(*mut c_void, c_int, c_int) -> bool;
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_partition_arm_cohorts(
     order: &[c_int],

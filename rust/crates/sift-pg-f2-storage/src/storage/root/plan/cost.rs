@@ -66,8 +66,7 @@ pub(super) struct CScatteredInArg {
 }
 use super::prims::{
     sift_f2s3_cost_count_parts_try, sift_f2s3_cost_def_fields, sift_f2s3_cost_finish_close,
-    sift_f2s3_cost_gather_try, sift_f2s3_cost_native_order_cols_try, sift_f2s3_cost_pages_fetched,
-    sift_f2s3_cost_visit,
+    sift_f2s3_cost_native_order_cols_try, sift_f2s3_cost_pages_fetched, sift_f2s3_cost_visit,
 };
 #[inline]
 fn cost_clamp(v: f64, lo: f64, hi: f64) -> f64 {
@@ -152,7 +151,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                 let mut inp = CAmCostPgInput::default();
                 let mut in_arg: CScatteredInArg = zeroed();
                 let mut rel = ptr::null_mut();
-                let st = sift_f2s3_cost_gather_try(
+                let st = crate::f2::storage::root::plan::cost_host::cost_gather_rust(
                     root,
                     path,
                     &mut inp,

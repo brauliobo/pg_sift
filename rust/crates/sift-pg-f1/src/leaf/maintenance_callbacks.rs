@@ -12,9 +12,7 @@ use crate::maint::maintenance_hooks::{
     DirMutArg, ExtRowsC, NetStepC, SpaceC, col_net_write_rs, maint_adopt_switch_rs,
     maint_refill_switch_rs, maint_set_roots_rs, maint_stamp_settled_rs, run_worker_body_rs,
 };
-use crate::maint::merge::hooks::{
-    maint_buffer_request_rs, maint_wbuf_read_due_rs, mrg_mostly_dead_rs,
-};
+use crate::maint::merge::hooks::{maint_buffer_request_rs, mrg_mostly_dead_rs};
 use crate::seg::core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
 use crate::store::eng::{SIFT_SEG_XPENDING, SIFT_SEG_XSTAMP};
 use crate::track::orphan_queue::still_orphan_rs;
@@ -24,7 +22,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
-unsafe extern "C" {}
 #[inline]
 pub(crate) const fn pg_sqlstate(code: &[u8; 5]) -> i64 {
     let c0 = (code[0].wrapping_sub(b'0') & 0x3F) as i64;
@@ -109,7 +106,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_u64(
             1 => {
                 let mut o = false;
                 sift_pg_base::pg::frame::pg_result(a.cast(), || {
-                    maint_wbuf_read_due_rs(a.cast(), &mut o)
+                    crate::maint::merge::driver::sift_rs_maint_wbuf_read_due_idx(a.cast(), &mut o)
                 });
                 u64::from(o)
             }
@@ -291,7 +288,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_net(index: *mut HostRel) {
 pub unsafe extern "C" fn sift_rs_b2_mops_roots(index: *mut HostRel, heap: *mut HostRel) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(index, || {
-            crate::maint::ops::sift_rs_maint_roots_verify(index, heap)
+            crate::maint::sql_worker::roots_verify_impl(index, heap)
         });
     }
 }

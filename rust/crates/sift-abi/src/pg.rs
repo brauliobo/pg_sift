@@ -22,7 +22,6 @@ pub const PG_MAX_ALLOC_SIZE: usize = 0x3fff_ffff;
 
 pub const INVALID_BLOCK_NUMBER: u32 = u32::MAX;
 pub const INVALID_BUFFER: i32 = 0;
-pub const INVALID_OFFSET_NUMBER: u16 = 0;
 pub const INVALID_OID: u32 = 0;
 pub const FIRST_NORMAL_OID: u32 = 16384;
 

@@ -1,10 +1,8 @@
 //! Pure-Rust batch-qual, source-qual, and private/optional scan-key classification
 //! And bitmask kernels for F2 `agg/qual/{qual,bqual,pg}` and `agg/source_quals`.
 
+pub use crate::agg2_time_bounds::{BT_EQUAL, BT_GREATER, BT_LESS};
 use sift_abi::pg::TIMESTAMPTZOID;
-pub const BT_LESS: i32 = 1;
-pub const BT_EQUAL: i32 = 3;
-pub const BT_GREATER: i32 = 5;
 
 pub const COL_STRAT_NE: i32 = 6;
 pub const COL_STRAT_LIKE: i32 = 7;

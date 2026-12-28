@@ -14,6 +14,7 @@ use crate::f2::scope::store::bridge_rt::{
     sift_f2s_bridge_build_end, sift_f2s_bridge_prune_shm, sift_f2s_lineage_consumer_begin,
     sift_f2s_lineage_consumer_set_version,
 };
+use crate::f2::scope::store::cow::api::sift_f2_scope_open_part;
 use crate::f2::scope::store::cur_rt::{sift_derived_lock_inputs, sift_f2s_scope_tables_unlock};
 use crate::f2::scope::store::ops_api::sift_f2s_absorbed_verify;
 use crate::f2::scope::store::storage_api::sift_f2s_snapshot;
@@ -22,17 +23,6 @@ use crate::host::{
     sift_fsm_reclaim_maintenance, sift_fsm_rehome_lists, sift_fsm_reusable_blocks,
     sift_fsm_shrink_block, sift_fsm_slab_room_below, sift_maint_step_active,
 };
-#[inline]
-unsafe fn sift_f2_scope_open_part(
-    index: *mut sift_abi::HostRel,
-    part: *mut sift_pg_col::host::types::CSiftPart,
-    scope_out: *mut c_void,
-    flags: u32,
-) -> bool {
-    unsafe {
-        crate::f2::scope::store::cow::api::sift_f2_scope_open_part(index, part, scope_out, flags)
-    }
-}
 #[inline]
 unsafe fn sift_plan_cache_get(
     rel: *mut sift_abi::HostRel,
@@ -111,10 +101,7 @@ unsafe fn sift_mem_init(
 ) {
     unsafe { crate::host::sift_mem_init(m.cast(), name, parent, strict, budget, num, den) }
 }
-#[inline]
-unsafe fn sift_f2_progress_parts(index: *mut sift_abi::HostRel, total: u64, done: c_int) {
-    unsafe { crate::host::sift_f2_progress_parts(index, total, done) }
-}
+use crate::host::sift_f2_progress_parts;
 use sift_pg_core::sys::runtime::spool::sift_spool_close;
 pub unsafe fn sift_host_derived_reclaim_pending(index: *mut sift_abi::HostRel) -> u64 {
     unsafe {
@@ -148,7 +135,7 @@ struct MoveTailCtx {
     prev_meta: *mut c_void,
     moved: bool,
 }
-unsafe extern "C" fn move_tail_body(arg: *mut c_void) {
+unsafe fn move_tail_body(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<MoveTailCtx>();
         c.moved = sift_rs_derived_move_tail_attempts(
@@ -166,7 +153,7 @@ unsafe extern "C" fn move_tail_body(arg: *mut c_void) {
         );
     }
 }
-unsafe extern "C" fn move_tail_catch(arg: *mut c_void) {
+unsafe fn move_tail_catch(arg: *mut c_void) {
     unsafe {
         let c = &*arg.cast::<MoveTailCtx>();
         let _ = sift_fsm_meta_move_set(c.prev_meta.cast());
@@ -216,13 +203,13 @@ struct ReadyTailCtx {
     skip_gen_from: u64,
     moved: bool,
 }
-unsafe extern "C" fn ready_tail_body(arg: *mut c_void) {
+unsafe fn ready_tail_body(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<ReadyTailCtx>();
         c.moved = (c.relocate)(c.index.cast(), c.previous, c.guard, c.skip_gen_from);
     }
 }
-unsafe extern "C" fn ready_tail_catch(arg: *mut c_void) {
+unsafe fn ready_tail_catch(arg: *mut c_void) {
     unsafe {
         let c = &*arg.cast::<ReadyTailCtx>();
         let armed = *c.guard.byte_add(GUARD_ARMED_OFF).cast::<bool>();
@@ -280,13 +267,13 @@ struct RehomeCtx {
     prev_meta: *mut c_void,
     moved: u32,
 }
-unsafe extern "C" fn rehome_body(arg: *mut c_void) {
+unsafe fn rehome_body(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<RehomeCtx>();
         c.moved = sift_fsm_rehome_lists(c.index, c.cut);
     }
 }
-unsafe extern "C" fn rehome_catch(arg: *mut c_void) {
+unsafe fn rehome_catch(arg: *mut c_void) {
     unsafe {
         let c = &*arg.cast::<RehomeCtx>();
         let _ = sift_fsm_meta_move_set(c.prev_meta.cast());

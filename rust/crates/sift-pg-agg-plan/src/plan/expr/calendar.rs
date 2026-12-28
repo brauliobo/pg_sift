@@ -59,10 +59,10 @@ fn field_from_c(f: c_int) -> VxField {
         _ => VxField::Epoch,
     }
 }
-pub extern "C" fn vcal_extract_scale(field: c_int, is_date: bool) -> c_int {
+pub fn vcal_extract_scale(field: c_int, is_date: bool) -> c_int {
     c_int::from(field_from_c(field).scale(is_date))
 }
-pub unsafe extern "C" fn sift_rs_vcal_date_to_ts(
+pub unsafe fn sift_rs_vcal_date_to_ts(
     d: *mut i64,
     a: *const i32,
     n: u16,
@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_rs_vcal_date_to_ts(
         vcal_date_to_ts(src, count as u16, zone.as_ref(), &mask, dst).map_or(-1, |r| r as c_int)
     }
 }
-pub unsafe extern "C" fn sift_rs_vcal_date_trunc(
+pub unsafe fn sift_rs_vcal_date_trunc(
     d: *mut i64,
     a: *const i64,
     n: u16,
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_rs_vcal_date_trunc(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_vcal_extract(
+pub unsafe fn sift_rs_vcal_extract(
     out: *mut c_void,
     a: *const c_void,
     is_date: bool,

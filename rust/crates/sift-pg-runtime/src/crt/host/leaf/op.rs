@@ -350,7 +350,7 @@ pub(crate) unsafe fn meta_peek_blk0(
             &mut used,
             err
         ));
-        let peek = crate::crt::host::io_meta::sift_crt_meta_peek_page(
+        let peek = crate::crt::meta_peek::sift_rs_r3_meta_peek_page(
             is_new,
             valid,
             kind,

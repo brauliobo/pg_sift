@@ -30,17 +30,6 @@ pub(crate) enum PartDirPage {
     },
 }
 
-impl PartDirPage {}
-
-/// Result of a `PartDir` range or full directory read (`SiftManifestRead`).
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct ManifestRead {
-    pub entries: Vec<SiftPartitionEntry>,
-    pub pages_read: usize,
-    pub version: u64,
-    pub path_hi: BlockNo,
-}
-
 /// Binary searches leaf entries for the last entry with `key_lo <= key` (`sift_mf_leaf_search`).
 pub fn leaf_search(entries: &[SiftPartitionEntry], key: &BoundBytes) -> usize {
     let mut lo = 0usize;

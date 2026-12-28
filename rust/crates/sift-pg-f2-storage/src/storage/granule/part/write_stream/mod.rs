@@ -375,7 +375,7 @@ pub(crate) fn part_rows_writer_append_impl(
                 );
                 let gold = sift_r3_mcxt_switch(w.granule_cx);
                 sift_r3_gpw_buf_reset(&mut w.granule);
-                let rc = sift_r3_gpw_granule_encode_buf_try(
+                let rc = crate::f2::storage::granule::put::sift_rs_granule_encode_buf(
                     &mut w.granule,
                     &gi,
                     w.dir.add(g as usize),

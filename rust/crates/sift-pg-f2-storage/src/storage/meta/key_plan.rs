@@ -144,9 +144,7 @@ pub(crate) fn bound_image(s: &SiftKeySpec, x: &Bound, out: &mut [u8; SIFT_KEY_BY
     out[..kb].fill(0);
     out[..x.len as usize].copy_from_slice(&x.b[..x.len as usize]);
 }
-unsafe fn cmp_val(c: &SiftKeyCol, a: *const SiftKeyValC, b: *const SiftKeyValC) -> i32 {
-    unsafe { sift_key_val_cmp(c, a, b) }
-}
+use self::sift_key_val_cmp as cmp_val;
 unsafe fn tighten_lo(c: &SiftKeyCol, k: &mut ColCon, v: *const SiftKeyValC, incl: bool) {
     let r = if k.lo.is_null() {
         1

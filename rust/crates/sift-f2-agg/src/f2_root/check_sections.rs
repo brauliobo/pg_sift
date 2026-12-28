@@ -3,6 +3,7 @@
 //! Validates byte-level section formats for `sift.check()` without reading past input bounds.
 //! `SEC_PREAGG` validation lives in sibling module `check_aux_preagg`.
 
+use crate::f2_root::check_aux_preagg::DERIVED_LEAF_BASE;
 use core::ffi::CStr;
 
 pub use crate::f2_root::check_aux_preagg::check_preagg;
@@ -80,7 +81,6 @@ const POINT_MAX_COLS: u16 = 8;
 const POINT_MAX_COMP: u8 = 4;
 const POINT_ROW_BITS: u32 = 13;
 
-const DERIVED_LEAF_BASE: u16 = 0xFF00;
 const KEY_ORDER_MAX: usize = 8;
 const SCHEMA_EXT_PROMO: u16 = 0x0100;
 const SCHEMA_EXT_ATTNUM: u16 = 0x0400;

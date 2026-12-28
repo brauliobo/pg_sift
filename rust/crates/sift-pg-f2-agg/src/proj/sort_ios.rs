@@ -4,7 +4,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::proj::{SIFT_PROJ_VET_CACHE_SZ, limit_rows, sort_ios_type_ok, vet_cache_idx};
+use sift_f2_agg::proj::{SIFT_PROJ_VET_CACHE_SZ, limit_rows, vet_cache_idx};
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 pub const SORT_IOS_MAX: usize = 8;
 #[repr(C)]
@@ -38,9 +38,6 @@ use crate::proj::sort::{
     sift_r3_pg_vet_cache_copy_minimal, sift_r3_pg_vet_cache_copy_out,
     sift_r3_pg_vet_cache_make_slot,
 };
-pub(crate) fn sift_agg_sort_ios_type(typid: u32) -> bool {
-    sort_ios_type_ok(typid)
-}
 pub(crate) unsafe fn sift_r3_rs_sort_ios_fill(
     slot: *mut c_void,
     cols: *const CSortIosCols,

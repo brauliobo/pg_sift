@@ -69,7 +69,7 @@ pub fn sift_rs_vm_clear_batch_mark(vblock: u32) {
 }
 pub unsafe fn sift_rs_vm_clear_release(
     is_top_level: bool,
-    notify: unsafe extern "C" fn(loc: *const RelFileLocator, stripe: u32),
+    notify: unsafe fn(loc: *const RelFileLocator, stripe: u32),
 ) {
     let snapshot = VM_CLEAR.with(|cell| cell.borrow_mut().take_release_snapshot(is_top_level));
     for (loc, mut mask) in snapshot {

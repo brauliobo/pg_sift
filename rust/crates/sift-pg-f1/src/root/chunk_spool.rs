@@ -146,7 +146,7 @@ fn create_spool_inner(
         Ok(raw)
     }
 }
-fn close_spool_inner(s: *mut SiftChunkSpoolRs) -> Result<(), SiftError> {
+pub(crate) fn close_spool_inner(s: *mut SiftChunkSpoolRs) -> Result<(), SiftError> {
     unsafe {
         if s.is_null() {
             return Ok(());
@@ -729,7 +729,4 @@ pub(crate) unsafe fn sift_rs_chunkspool_read_into(
         *got_out = res?;
         Ok(())
     }
-}
-pub(crate) unsafe fn sift_rs_chunkspool_close(s: *mut c_void) -> Result<(), SiftError> {
-    close_spool_inner(s.cast())
 }

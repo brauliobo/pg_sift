@@ -67,7 +67,7 @@ struct TreeTryCtx {
     tree_guard: [u64; 175],
     ok: bool,
 }
-unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
+unsafe fn contrib_tree_try_body(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<TreeTryCtx>();
         let cx = sift_mem_allocset_create(c.outer, c"sift contrib tree".as_ptr());
@@ -226,7 +226,7 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
         }
     }
 }
-unsafe extern "C" fn contrib_tree_try_catch(arg: *mut c_void) {
+unsafe fn contrib_tree_try_catch(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<TreeTryCtx>();
         sift_uncommitted_guard_rethrow(c.tree_guard.as_mut_ptr().cast(), false);

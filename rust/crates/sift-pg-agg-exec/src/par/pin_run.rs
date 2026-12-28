@@ -32,7 +32,7 @@ use crate::host::{
     sift_text_qual_holds, sift_text_qual_of,
 };
 use crate::par::derive::{CColView, CParLoad, CSiftStrRef};
-use crate::par::exec_bridges::{sift_rs_par_apply_int_qual, sift_rs_par_qual_int_types_ok};
+use crate::par::exec_bridges::sift_rs_par_apply_int_qual;
 use crate::par::group::CSiftParGroupBatch as CParGroupBatch;
 use crate::par::group_key::CSiftParGroupRow;
 use crate::par::group_p2::{sift_par_group_create, sift_par_group_ops};
@@ -599,7 +599,7 @@ pub unsafe fn par_quals_of(
                     }
                     let mut cmp = SCMP_EQ;
                     if !sift_agg_cmp_op_of(name, &raw mut cmp)
-                        || !sift_rs_par_qual_int_types_ok(vtype, ctype)
+                        || !sift_agg_exec::par::exec::par_qual_int_types_ok(vtype, ctype)
                     {
                         return Ok(false);
                     }

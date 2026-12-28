@@ -1,6 +1,5 @@
 use crate::storage::l0::ops::href::*;
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
-use sift_pg_base::pg::frame::global as pg_global;
 pub(super) unsafe extern "C" fn dir_refs_cb(ctx: *mut c_void, refs: *const CL0HeapRef, n: u32) {
     let (r, sl) = unsafe {
         (
@@ -121,23 +120,6 @@ pub(crate) fn href_chain_read_impl(
         Ok(out)
     }
 }
-pub unsafe fn sift_r3_l0_href_chain_read(
-    io: *const CL0PageIO,
-    tail: u32,
-    n: &mut u32,
-    pages: &mut *mut u32,
-    npages: &mut u32,
-    why: &mut *const c_char,
-    bad_blk: &mut u32,
-    out: &mut *mut CL0HeapRef,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let _f = || {
-        *out = href_chain_read_impl(io, tail, n, pages, npages, why, bad_blk)?;
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
-}
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_href_submit(
     gc: *mut c_void,
@@ -181,20 +163,6 @@ pub unsafe fn sift_r3_l0_href_submit(
         *applied = done;
     }
     *out = SIFT_L0_GC_APPLIED;
-    Ok(())
-}
-pub unsafe fn sift_href_io_spare_fill(h: *mut c_void) {
-    unsafe { pg_global::result(|| sift_r3_href_io_spare_fill(h)) };
-}
-pub unsafe fn sift_href_io_spare_release(h: *mut c_void) {
-    unsafe { pg_global::result(|| sift_r3_href_io_spare_release(h)) };
-}
-pub(crate) unsafe fn sift_r3_href_io_spare_fill(h: *mut c_void) -> Result<(), SiftError> {
-    unsafe { sift_r3_l0h_spare_fill_try(h) }?;
-    Ok(())
-}
-pub(crate) unsafe fn sift_r3_href_io_spare_release(h: *mut c_void) -> Result<(), SiftError> {
-    unsafe { sift_r3_l0h_spare_release_try(h) }?;
     Ok(())
 }
 #[allow(clippy::too_many_arguments)]

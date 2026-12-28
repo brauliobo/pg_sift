@@ -3,22 +3,18 @@
 //! Safe granule relink-run planner backing `sift_merge_build_gran_runs`
 //! in `src/col/f2/preagg/merge_runs.c`.
 
+pub use crate::freshness::{SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_SRC_PATCHED};
+pub use crate::merge_plan::{
+    SIFT_CLNG_GRAN_COL_LINEAGE, SIFT_CLNG_GRAN_DV_EXCISED, SIFT_CLNG_GRAN_EXACT,
+    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_UNSETTLED_DV,
+};
 use sift_host::SiftError;
 
 use crate::merge_plan::{
     eval_merge_run_rewrite, is_gran_dv_clean, validate_relink_runs_contiguous,
 };
 
-pub const SIFT_CLNG_GRAN_EXACT: u32 = 1 << 0;
-pub const SIFT_CLNG_GRAN_DV_EXCISED: u32 = 1 << 1;
 pub(crate) const SIFT_CLNG_GRAN_FOLDED: u32 = 1 << 2;
-pub const SIFT_CLNG_GRAN_COL_LINEAGE: u32 = 1 << 3;
-
-pub const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1 << 4;
-pub const SIFT_DERIVED_BASE_DICT_REF: u32 = 1 << 3;
-pub const SIFT_DERIVED_SRC_PATCHED: u32 = 1 << 5;
-pub const SIFT_DERIVED_UNSETTLED_DV: u32 = 1 << 6;
-pub const SIFT_DERIVED_BATCH_CD: u32 = 1 << 12;
 
 pub(crate) const SIFT_MLU_ROUTE_ONLY: i32 = 1;
 pub(crate) const SIFT_MLU_DIRTY: i32 = 2;

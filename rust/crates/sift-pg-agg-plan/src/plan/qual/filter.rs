@@ -244,14 +244,8 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
         })
     })
 }
-pub unsafe fn sift_agg_index_complete(p: &CAggPlan) -> bool {
-    unsafe { run_pg(false, || index_complete_impl(p)) }
-}
 pub unsafe extern "C" fn sift_agg_index_qual(p: *mut CAggPlan, clause: *mut c_void) -> *mut c_void {
     u2p(unsafe { run_pg(0u64, || index_qual_impl(p, p2u(clause))) })
-}
-pub unsafe fn sift_agg_conjuncts(clause: *mut c_void) -> *mut c_void {
-    u2p(unsafe { run_pg(0u64, || conjuncts_impl(p2u(clause))) })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_guarded_qual(
@@ -267,7 +261,4 @@ pub unsafe extern "C" fn sift_agg_guarded_qual(
         return u2p(cl);
     }
     u2p(unsafe { run_pg(0u64, || run_ql(40, &[p2u(root), p2u(rel), p2u(ri)])) })
-}
-pub unsafe fn sift_agg_compile_quals(p: *mut CAggPlan) -> bool {
-    unsafe { run_pg(false, || compile_quals_impl(p)) }
 }

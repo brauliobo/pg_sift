@@ -18,7 +18,7 @@ use crate::dml::table::{
     CSiftTblVerPage, sift_rs_f1_relcache_evict, sift_rs_f1_relcache_exit_begin,
     sift_rs_f1_relcache_install, sift_rs_f1_relcache_lookup, sift_rs_f1_relcache_mark_invalid,
     sift_rs_f1_relcache_oldest, sift_rs_f1_relcache_pop_delete, sift_rs_f1_relcache_pop_keep,
-    sift_rs_f1_relcache_xact_begin, sift_rs_f1_tbl_page_rec, sift_rs_f1_vers_rowver,
+    sift_rs_f1_relcache_xact_begin, sift_rs_f1_tbl_page_rec,
 };
 use crate::dml::wbuf::sift_rs_f1_tbl_ovf_piece;
 use crate::host::sift_cache_delete_context;
@@ -86,10 +86,7 @@ pub(super) fn zero_row_ver() -> CSiftTblRowVer {
         tuple: ptr::null_mut(),
     }
 }
-#[inline]
-pub(super) fn core_op(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftError> {
-    crate::dml::core_dml::core_op_impl(op, io)
-}
+pub(super) use crate::dml::core_dml::core_op_impl as core_op;
 static TBL_CACHE_REG: AtomicBool = AtomicBool::new(false);
 fn drain_f1_delete_queue() {
     let mut p = ptr::null_mut();
@@ -156,9 +153,6 @@ pub unsafe extern "C" fn sift_tbl_page_rec(
         })
         .cast()
     }
-}
-pub unsafe fn sift_tbl_vers_rowver(vp: &CSiftTblVerPage, off: u32, xmin: &mut u32, cmin: &mut u32) {
-    unsafe { sift_rs_f1_vers_rowver(vp, off, xmin, cmin) }
 }
 /* ---- Relcache & relation lifecycle ---- */
 pub unsafe fn sift_tbl_rel_invalidate(rel: *mut HostRel) {

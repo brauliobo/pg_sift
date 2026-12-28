@@ -379,7 +379,7 @@ static POSTW_HOST_OPS: SiftPostwHostOps = SiftPostwHostOps {
     read_pos_source: Some(pw_read_pos_src),
 };
 use crate::consts::{SIFT_KERN_PAD, SIFT_SIMD_ALIGN};
-unsafe extern "C" fn postw_mem_alloc_cb(arg: *mut c_void, len: usize) -> *mut u8 {
+unsafe fn postw_mem_alloc_cb(arg: *mut c_void, len: usize) -> *mut u8 {
     unsafe {
         let mut raw = ptr::null_mut();
         let mut eb = SiftErrBuf::default();

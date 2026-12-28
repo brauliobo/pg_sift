@@ -453,9 +453,6 @@ pub unsafe fn sift_r3_l0_hot_table_try_c() -> *mut c_void {
     unsafe { bl_fast(2, &mut r) };
     r.p[0]
 }
-pub unsafe fn sift_r3_l0_hot_table_gc(t: *mut c_void) -> *mut c_void {
-    t
-}
 pub unsafe fn sift_r3_l0_hot_table_hot(t: *mut c_void) -> *mut c_void {
     unsafe { t.byte_add(SIFT_L0_TABLE_HOT_OFF) }
 }

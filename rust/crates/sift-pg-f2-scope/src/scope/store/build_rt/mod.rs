@@ -46,8 +46,8 @@ pub(super) use crate::f2::scope::common::{SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_RE
 use crate::scope::store::Phase;
 pub(super) use crate::scope::store::abi::*;
 pub(super) use crate::scope::store::build_cur::{
-    CDualExclCand, CPartRunSlot, sift_rs_f2b_apportion_pages, sift_rs_f2b_distinct_i64_count,
-    sift_rs_f2b_select_dual_excl, sift_rs_f2b_sum_part_runs_rows,
+    CDualExclCand, CPartRunSlot, sift_rs_f2b_distinct_i64_count, sift_rs_f2b_select_dual_excl,
+    sift_rs_f2b_sum_part_runs_rows,
 };
 pub(super) use crate::scope::store::cfg::api::{sift_f2s_cfg, sift_f2s_maps_infer};
 pub(super) use crate::scope::store::cfg::maps::{
@@ -86,7 +86,7 @@ pub(super) use sift_f2_manifest::wire::SiftColMetaPageData;
 pub(super) use sift_pg_base::pg::frame::pg_rs_call;
 pub(super) const CLUSTER_SAMPLE_GRANULES: u32 = 16;
 pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
-pub(crate) type ScopeBuilderFn = unsafe extern "C" fn(
+pub(crate) type ScopeBuilderFn = unsafe fn(
     *mut sift_abi::HostRel,
     *mut sift_abi::HostRel,
     *mut CF2Store,
@@ -576,7 +576,7 @@ pub(crate) unsafe fn sift_f2s_buildable(
 ) -> bool {
     unsafe { sift_f2s_input_buildable(heap, rel, store, cfg, mr, snap, ptr::null_mut()) }
 }
-unsafe extern "C" fn part_run_shape_cb(
+unsafe fn part_run_shape_cb(
     arg: *mut c_void,
     slot_idx: u32,
     ng_out: *mut u32,
@@ -597,7 +597,7 @@ unsafe extern "C" fn part_run_shape_cb(
         SiftStatus::Ok
     }
 }
-unsafe extern "C" fn part_run_gran_cb(
+unsafe fn part_run_gran_cb(
     arg: *mut c_void,
     slot_idx: u32,
     g: u32,
@@ -651,7 +651,7 @@ pub(crate) unsafe fn sift_f2s_granule_done(
         let report = (*p.sc.cast::<CScopeCfgFull>()).report_progress;
         let blocks = if report {
             let pages = u64::from(slot.d.nbytes).div_ceil(super::SIFT_PAGE_PAYLOAD as u64);
-            sift_rs_f2b_apportion_pages(pages, g, slot.ng)
+            sift_f2_scope_store::build_scope_alg::apportion_granule_pages(pages, g, slot.ng)
         } else {
             0
         };

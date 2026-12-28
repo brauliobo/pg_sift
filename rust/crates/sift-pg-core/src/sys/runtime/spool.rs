@@ -15,8 +15,8 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 use sift_col_am::spool::{
-    SPOOL_BLOCK_BYTES, SeekAction, cpu_level_from_flags, cpu_parse_level, plan_local_write,
-    plan_shared_write_step, plan_spool_read, plan_spool_seek, spool_arena_free, spool_arena_size,
+    SPOOL_BLOCK_BYTES, SeekAction, cpu_parse_level, plan_local_write, plan_shared_write_step,
+    plan_spool_read, plan_spool_seek, spool_arena_free, spool_arena_size,
     spool_limit_resident_blocks, spool_resident_bytes,
 };
 const SPOOL_SHARES: usize = 32;
@@ -514,9 +514,6 @@ pub unsafe extern "C" fn sift_spool_close(sp: *mut c_void) {
         }
         sift_host_free(sp);
     }
-}
-pub(crate) fn sift_rs_cpu_level_from_flags(flags: u32, have_neon: bool) -> c_int {
-    cpu_level_from_flags(flags, have_neon)
 }
 pub(crate) unsafe fn sift_rs_cpu_parse_level(name: *const c_char, have_neon: bool) -> c_int {
     let opt = if name.is_null() {

@@ -1,3 +1,4 @@
+pub(crate) use self::sift_r3_f1bm_colz_decompress as sift_colz_decompress;
 use crate::abi::consts::ACCESS_SHARE_LOCK;
 pub(crate) use crate::core::chunk_dec::sift_rs_cchunk_decode as sift_r3_cchunk_decode;
 pub(crate) use crate::core::unit_read::sift_rs_cunit_chunk as sift_r3_cunit_chunk;
@@ -43,21 +44,8 @@ pub(crate) use crate::seg::points::{
     sift_rs_seg_tid_slot_read as sift_r3_seg_tid_slot_read,
 };
 pub(crate) use crate::seg::points_read::sift_rs_seg_points_read as sift_r3_seg_points_read;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
-#[inline]
-pub unsafe fn sift_colz_decompress(
-    alg: u8,
-    what: *const c_char,
-    src: *const u8,
-    slen: usize,
-    dst: *mut u8,
-    dlen: usize,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_f1bm_colz_decompress(alg, what, src, slen, dst, dlen, ok_out, &mut *err) }
-}
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub static mut sift_test_seg_flip_at: u64;

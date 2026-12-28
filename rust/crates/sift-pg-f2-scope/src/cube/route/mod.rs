@@ -5,8 +5,8 @@ use crate::f2::cube::abi::{
     SiftEntRouteHeaderC, SiftEntRoutePartRecC, SiftEntRoutePartTripleC, SiftEntRoutePartsHdrC,
     SiftHomeSetC, SiftRouteViewC, SiftScopeGranHeadC, SiftScopeMemberSpanC, SiftScopePairMapC,
     SiftScopeSectionC, sift_f2a_bytes_read, sift_f2a_gran_source_runs, sift_f2a_meta_route_info,
-    sift_f2a_pck2_exact, sift_f2a_pck2_lookup, sift_f2a_pck2_pairmap, sift_f2a_route_init_probe,
-    sift_f2a_scsort_init_route, sift_f2a_scsort_put, sift_f2a_section_len,
+    sift_f2a_route_init_probe, sift_f2a_scsort_init_route, sift_f2a_scsort_put,
+    sift_f2a_section_len,
 };
 use crate::f2::cube::pairmap::{spm_next_res, spm_owners_res};
 use crate::f2::cube::{align8_u64, palloc_in, set_err};

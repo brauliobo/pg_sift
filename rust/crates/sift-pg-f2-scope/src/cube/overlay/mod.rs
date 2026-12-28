@@ -76,10 +76,7 @@ fn span_has(s: &SiftScopeSpanC, ts: i64, is_null: bool) -> bool {
     }
     ts >= s.lo && (s.hi_open || ts < s.hi)
 }
-#[inline]
-fn span_month(month: i32) -> SiftScopeSpanC {
-    crate::f2::cube::delta::span_month(month)
-}
+use crate::f2::cube::delta::span_month;
 #[inline]
 fn span_last_month(s: &SiftScopeSpanC) -> i32 {
     if s.hi_open {
@@ -397,7 +394,7 @@ unsafe fn nodes_cube(
                     crate::check_status(sift_f2a_scope_node_hits_any(
                         m,
                         &nd,
-                        ed.changed,
+                        sift_pg_base::guard::opt_slice(ed.changed, ed.nchanged as usize),
                         ed.nchanged,
                         &mut hit,
                         err,

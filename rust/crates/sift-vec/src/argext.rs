@@ -9,14 +9,6 @@
 
 use crate::vec::{ColData, ColVec, ConstVal};
 
-/// Direction of an arg-extremum aggregate (`SiftArgDir`).
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub enum ArgDir {
-    Max = 0,
-    Min = 1,
-}
-
 /// Sign bit flipped to map signed `i64` / IEEE-754 `f64` into unsigned ascending order.
 pub(crate) const ORD_SIGN64: u64 = 1u64 << 63;
 
@@ -48,16 +40,6 @@ pub fn ord_u64_of_f64(v: f64) -> u64 {
     }
 }
 
-/// Strict comparison for `ArgDir`: returns `true` only when `cmp_key` strictly beats `best_key`.
-/// Ties return `false` so the first offered winner stays.
-#[inline]
-pub(crate) const fn argext_better(dir: ArgDir, cmp_key: u64, best_key: u64) -> bool {
-    match dir {
-        ArgDir::Max => cmp_key > best_key,
-        ArgDir::Min => cmp_key < best_key,
-    }
-}
-
 /// Extracts the order-preserving `u64` key for row `row` of `cmp`, or `None` if
 /// the cell is NULL or not an order-key-supported numeric/integer column.
 #[inline]
@@ -82,87 +64,5 @@ pub fn argext_cmp_key(cmp: &ColVec<'_>, row: usize) -> Option<u64> {
         }) => Some(ord_u64_of_i64(val)),
         ColData::Const(ConstVal::F64(x)) => Some(ord_u64_of_f64(x)),
         _ => None,
-    }
-}
-
-/// Compact 32-byte `arg_max`/`arg_min` accumulator for 64-bit scalar payloads
-/// (`sift_argacc_offer` / `sift_argacc_merge`).
-#[repr(C, align(8))]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct ArgExtI64Acc {
-    pub n: i64,
-    pub key: u64,
-    pub val: i64,
-    pub val_null: i64,
-}
-
-const _: () = assert!(core::mem::size_of::<ArgExtI64Acc>() == 32);
-
-impl ArgExtI64Acc {}
-
-/// Winning payload captured by `ArgExt`.
-#[derive(Clone, Debug, PartialEq)]
-pub enum ArgExtVal {
-    Null,
-    Bool(bool),
-    Int(i64),
-    Float(f64),
-    Bytes(Vec<u8>),
-}
-
-/// General typed `arg_min` / `arg_max` accumulator supporting integer, float, bool, and text values.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ArgExt {
-    pub dir: ArgDir,
-    pub count: i64,
-    pub best_key: u64,
-    pub best_val: ArgExtVal,
-}
-
-impl ArgExt {
-    pub const fn new(dir: ArgDir) -> Self {
-        Self {
-            dir,
-            count: 0,
-            best_key: 0,
-            best_val: ArgExtVal::Null,
-        }
-    }
-
-    #[inline]
-    pub const fn is_empty(&self) -> bool {
-        self.count == 0
-    }
-
-    /// Offers a single `(val, cmp_key)` pair. First row wins on `cmp_key` ties.
-    #[inline]
-    pub fn offer(&mut self, cmp_key: u64, val: ArgExtVal) {
-        if self.count == 0 || argext_better(self.dir, cmp_key, self.best_key) {
-            self.best_key = cmp_key;
-            self.best_val = val;
-        }
-        self.count += 1;
-    }
-
-    /// Combines another `ArgExt` partial state into `self` (first state wins on ties).
-    pub fn merge(&mut self, other: &Self) {
-        debug_assert_eq!(self.dir, other.dir);
-        if other.count == 0 {
-            return;
-        }
-        if self.count == 0 || argext_better(self.dir, other.best_key, self.best_key) {
-            self.best_key = other.best_key;
-            self.best_val = other.best_val.clone();
-        }
-        self.count += other.count;
-    }
-
-    /// Returns the winning value, or `None` if no non-NULL `cmp` was offered or the winner was NULL.
-    pub fn result(&self) -> Option<&ArgExtVal> {
-        if self.count == 0 || matches!(self.best_val, ArgExtVal::Null) {
-            None
-        } else {
-            Some(&self.best_val)
-        }
     }
 }

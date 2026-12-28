@@ -99,10 +99,6 @@ pub(crate) unsafe fn wbuf_arena_init_cb_rs(ptr_in: *mut c_void, slots_max: c_int
     }
 }
 #[inline]
-pub(crate) unsafe fn write_buffer_limit_kb(index: *mut sift_abi::HostRel) -> u64 {
-    unsafe { pg::write_buffer_limit(index.cast()) }
-}
-#[inline]
 pub(crate) unsafe fn wbuf_key_leaf_pg(index: *mut sift_abi::HostRel) -> c_int {
     unsafe { pg::write_buffer_key(index.cast()) as i64 as c_int }
 }

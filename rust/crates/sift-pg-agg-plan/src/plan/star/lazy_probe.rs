@@ -186,10 +186,7 @@ unsafe fn memo_reset(v: &CLazyProbeView, d: *mut CSiftStarDim) {
         *v.memo_arena_used = 0;
     }
 }
-#[inline]
-unsafe fn strview_make(ptr_b: *const c_char, len: u32) -> CSiftStrView {
-    unsafe { crate::plan::unnest::pairs_api::strview_from_ptr(ptr_b, len) }
-}
+use crate::plan::unnest::pairs_api::strview_from_ptr as strview_make;
 #[allow(clippy::too_many_arguments)]
 unsafe fn probe_open_slot<E>(
     ht: *mut E,

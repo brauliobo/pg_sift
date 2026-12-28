@@ -382,7 +382,7 @@ pub unsafe fn sift_rs_f2a_sbld_measure(b: *mut crate::cube::abi::RustScopeBuild)
         } else {
             *v.acc_limit
         };
-        sift_f2a_bld_progress_mem(
+        crate::host::sift_progress_build_mem(
             used as u64,
             budget as u64,
             *v.stats_core.add(ST_RUNS) + *v.stats_core.add(ST_L2_SPILLS),

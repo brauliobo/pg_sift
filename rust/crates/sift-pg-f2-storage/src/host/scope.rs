@@ -27,7 +27,7 @@ c_unsafe fn sift_f2s_bridge_finish(slot: i32, committed: bool);
 c_unsafe fn sift_f2s_bridge_needed(rel: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_f2s_bridge_prune(rel: *mut sift_abi::HostRel);
 rs_unsafe fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bool;
-c_unsafe fn sift_f2_scope_fuse_size(fz: *const CF2ScopeFuse) -> usize;
+rs_unsafe fn sift_f2_scope_fuse_size(fz: *const CF2ScopeFuse) -> usize;
 rs_unsafe fn sift_rs_f2b_ctree_verify(rel: *mut sift_abi::HostRel, part: *const sift_pg_col::host::types::CSiftPart, err: *mut SiftErrBuf) -> SiftStatus;
 c_unsafe fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap;
 rs_unsafe fn sift_f2s_pair_edits(

@@ -82,11 +82,10 @@ sift_pg_base::pg_backend_local! {
         const { RefCell::new((Vec::new(), Vec::new())) };
 }
 use super::prims::{
-    sift_f2s3_rel_build_finish_try, sift_f2s3_rel_build_prep_try, sift_f2s3_rel_def_info,
-    sift_f2s3_rel_holds_check_try, sift_f2s3_rel_href_bounds_try, sift_f2s3_rel_key_of_try,
-    sift_f2s3_rel_make_row_try, sift_f2s3_rel_schema_col_info, sift_f2s3_rel_scope_key_order_try,
-    sift_f2s3_rel_spec_sizes, sift_f2s3_rel_stage_add_try, sift_f2s3_rel_stage_prep_try,
-    sift_f2s3_rel_val_info,
+    sift_f2s3_rel_build_prep_try, sift_f2s3_rel_def_info, sift_f2s3_rel_holds_check_try,
+    sift_f2s3_rel_href_bounds_try, sift_f2s3_rel_key_of_try, sift_f2s3_rel_make_row_try,
+    sift_f2s3_rel_schema_col_info, sift_f2s3_rel_scope_key_order_try, sift_f2s3_rel_spec_sizes,
+    sift_f2s3_rel_stage_add_try, sift_f2s3_rel_stage_prep_try, sift_f2s3_rel_val_info,
 };
 pub unsafe fn sift_f2_def_kind(d: *const c_void) -> i32 {
     let mut info = CColDefInfo::default();
@@ -378,7 +377,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                 };
                 pg_free(defs_ptr);
                 pg_free(is_json_ptr);
-                let st = sift_f2s3_rel_build_finish_try(index, f, &mut ceb);
+                let st = crate::f2::storage::root::leaf::f2r_publish_rel(index, f.cast(), &mut ceb);
                 sift_pg_base::pg::error::check_status(st, &ceb)?;
                 *out = f;
                 Ok(())

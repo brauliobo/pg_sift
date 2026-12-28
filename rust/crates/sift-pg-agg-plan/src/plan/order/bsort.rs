@@ -39,9 +39,8 @@ pub struct BsRandHdr {
 pub use crate::plan::order::host::{
     sift_apc_bsort_alloc, sift_apc_bsort_buffile_create, sift_apc_bsort_buffile_tell,
     sift_apc_bsort_clear_slot, sift_apc_bsort_ctx_delete, sift_apc_bsort_ctx_mem,
-    sift_apc_bsort_ctx_new, sift_apc_bsort_par_run, sift_apc_bsort_par_threads,
-    sift_apc_bsort_par_usable, sift_apc_bsort_pfree, sift_apc_bsort_phase_visit,
-    sift_apc_bsort_put_slot_extract, sift_apc_bsort_store_slot, sift_apc_bsort_tuple_cmp,
+    sift_apc_bsort_ctx_new, sift_apc_bsort_par_run, sift_apc_bsort_pfree,
+    sift_apc_bsort_phase_visit, sift_apc_bsort_put_slot_extract, sift_apc_bsort_store_slot,
     sift_apc_bsort_tuple_free, sift_bsort_tuple_init,
 };
 pub use sift_pg_agg_exec::shared::plan::order_bsort::CSiftBlockSort;
@@ -113,7 +112,7 @@ pub unsafe fn bsort_compare_rows(
                 }
             }
             let mut c: c_int = 0;
-            check_status(sift_apc_bsort_tuple_cmp(
+            check_status(sift_pg_agg_abi::externs::sift_tgv_bsort_tuple_cmp(
                 s.tuple_ctx,
                 a,
                 ak0,

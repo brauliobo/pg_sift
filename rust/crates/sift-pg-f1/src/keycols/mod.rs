@@ -42,9 +42,9 @@ pub(crate) use crate::keycols::pg::{
     sift_r3_kc_analyze_if_unknown, sift_r3_kc_attr_name, sift_r3_kc_attr_type,
     sift_r3_kc_auto_paths_jsonb, sift_r3_kc_close_heap, sift_r3_kc_col_nullfrac,
     sift_r3_kc_col_stats, sift_r3_kc_est_index_bytes, sift_r3_kc_heap_attno, sift_r3_kc_heap_rows,
-    sift_r3_kc_is_fk, sift_r3_kc_is_time_oid, sift_r3_kc_is_unique, sift_r3_kc_ktab_spec,
-    sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_opt_flags, sift_r3_kc_redecide_notice,
-    sift_r3_kc_set_option, sift_r3_kc_try_lock_heap, sift_r3_kc_unique_corr,
+    sift_r3_kc_is_fk, sift_r3_kc_is_time_oid, sift_r3_kc_is_unique, sift_r3_kc_leaf_name,
+    sift_r3_kc_open_heap, sift_r3_kc_opt_flags, sift_r3_kc_redecide_notice, sift_r3_kc_set_option,
+    sift_r3_kc_try_lock_heap, sift_r3_kc_unique_corr,
 };
 pub(crate) use crate::pg::externs::sift_catalog_write_ok;
 pub(crate) use crate::root::am::sift_col_format_minor;

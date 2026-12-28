@@ -6,8 +6,7 @@
 
 use sift_host::SiftError;
 
-use crate::le;
-use crate::page::{Crc32cHasher, SIFT_PAGE_PAYLOAD};
+use crate::page::SIFT_PAGE_PAYLOAD;
 
 pub use crate::transform_log::*;
 
@@ -195,92 +194,6 @@ impl SiftDerivedEpoch {
             part_id: self.part_id,
             src_gen: self.src_gen,
         }
-    }
-}
-
-/// Typestate proof that a slice of `SiftDerivedEpoch` is strictly ascending by
-/// `EpochKey { part_id, src_gen }` with zero duplicates.
-///
-/// Prevents `rc18-1` unordered-separator / multi-partition `EpochTree` bugs at
-/// the type level: tree builders, digest computation, and binary searches accept
-/// `SortedEpochs<'_>`, which can only be obtained via `validate()` or `sort_in_place()`.
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct SortedEpochs<'a> {
-    epochs: &'a [SiftDerivedEpoch],
-}
-
-impl<'a> SortedEpochs<'a> {
-    /// Validates that `epochs` is strictly ascending by `EpochKey { part_id, src_gen }`.
-    pub fn validate(epochs: &'a [SiftDerivedEpoch]) -> Result<Self, SiftError> {
-        for pair in epochs.windows(2) {
-            if pair[0].key() >= pair[1].key() {
-                return Err(
-                    SiftError::corrupt_index("unordered or duplicate EpochTree entries")
-                        .with_detail(format!("prev={:?} next={:?}", pair[0].key(), pair[1].key())),
-                );
-            }
-        }
-        Ok(Self { epochs })
-    }
-
-    #[inline]
-    pub const fn as_slice(&self) -> &'a [SiftDerivedEpoch] {
-        self.epochs
-    }
-
-    #[inline]
-    pub const fn len(&self) -> usize {
-        self.epochs.len()
-    }
-
-    #[inline]
-    pub const fn is_empty(&self) -> bool {
-        self.epochs.is_empty()
-    }
-
-    #[inline]
-    pub fn get(&self, idx: usize) -> Option<&'a SiftDerivedEpoch> {
-        self.epochs.get(idx)
-    }
-
-    /// Binary search by exact `EpochKey`.
-    pub fn find(&self, key: EpochKey) -> Option<&'a SiftDerivedEpoch> {
-        self.epochs
-            .binary_search_by_key(&key, SiftDerivedEpoch::key)
-            .ok()
-            .map(|idx| &self.epochs[idx])
-    }
-
-    /// Rolling 64-bit digest matching `sift_derived_epoch_digest()` in `src/col/f2/derived/ledger_epochs.c`.
-    pub fn digest(&self) -> u64 {
-        if self.epochs.is_empty() {
-            return 0;
-        }
-        let mut hasher = Crc32cHasher::new();
-        let mut buf = [0u8; SiftDerivedEpoch::WIRE_SIZE];
-        for e in self.epochs {
-            le::put_u64_at(&mut buf, 0, e.src_gen);
-            le::put_u64_at(&mut buf, 8, e.dv_gen);
-            le::put_u64_at(&mut buf, 16, e.ndead);
-            le::put_u32_at(&mut buf, 24, e.part_id);
-            le::put_u32_at(&mut buf, 28, e.settled);
-            hasher.update(&buf);
-        }
-        let lo = hasher.finalize();
-        let count = self.epochs.len() as u64;
-        let mut h = (count << 32) ^ u64::from(lo) ^ 0x9E37_79B9_7F4A_7C15;
-        for e in self.epochs {
-            let x = e.src_gen
-                ^ e.dv_gen.wrapping_mul(0xBF58_476D_1CE4_E5B9)
-                ^ e.ndead.wrapping_mul(0x94D0_49BB_1331_11EB)
-                ^ ((u64::from(e.part_id) << 32) | u64::from(e.settled));
-            let mix = x
-                .wrapping_add(0x9E37_79B9_7F4A_7C15)
-                .wrapping_add(h << 6)
-                .wrapping_add(h >> 2);
-            h ^= mix;
-        }
-        if h != 0 { h } else { 1 }
     }
 }
 

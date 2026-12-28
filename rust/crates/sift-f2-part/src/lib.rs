@@ -9,7 +9,6 @@
 
 pub mod agg_totals;
 pub mod container;
-pub mod defaults;
 pub mod extlist;
 pub mod f2_check;
 pub mod granule_state;

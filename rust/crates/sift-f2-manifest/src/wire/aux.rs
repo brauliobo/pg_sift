@@ -246,9 +246,6 @@ le::impl_wire_codec!(SiftScopeDirPageData, SiftScopeDirPageData::WIRE_SIZE, {
     scope_dir_gen,
 });
 
-/// 24-byte Format 2.4 remote object v2 bounded root locator (`SiftTierRefV2`).
-pub(crate) use sift_f2_wire::common::TierRefV2 as SiftTierRefV2;
-
 /// 96-byte cold-tiered `.siftpart` descriptor (`SiftTierPartRef`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

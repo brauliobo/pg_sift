@@ -88,14 +88,7 @@ impl ShredType {
 }
 
 /// Overflow reason bitflags (`SIFT_SHRED_OVF_*` in `sift-abi`).
-pub mod ovf_flags {
-    pub const SHAPE: u32 = 0x01;
-    pub const TYPE: u32 = 0x02;
-    pub const RANGE: u32 = 0x04;
-    pub const LENGTH: u32 = 0x08;
-    pub const TRUNC: u32 = 0x10;
-    pub const KEYS: u32 = 0x20;
-}
+pub mod ovf_flags {}
 
 /// Kind of a repetition group (`SiftShredGroupKind` in `sift-abi`).
 #[repr(u8)]

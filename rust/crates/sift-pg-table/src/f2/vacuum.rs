@@ -9,7 +9,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_am::f2_vac_orch::{
     F2VacFullHost, F2VacSettleHost, F2VacStageHost, SIFT_MAINT_WINDOW, SettlePartsList, VacRunInit,
     VacStageItemMeta, VacStagePartMeta, run_vac_full, run_vac_settle, run_vac_stage,
-    select_granule_dead_rows, vac_relstats_dirty, vac_should_flush_l0,
+    select_granule_dead_rows, vac_relstats_dirty,
 };
 const SIFT_VAC_ROW_BYTES: u64 = 64;
 const SIFT_VAC_EXPANSION: u64 = 8;
@@ -500,8 +500,8 @@ pub unsafe fn sift_rs_f2_vac_select_dead(
     ndv: c_int,
     row_xmins: *const u32,
     old_x: u32,
-    did_commit: extern "C" fn(*mut c_void, u32) -> bool,
-    xmin_aborted: extern "C" fn(*mut c_void, u32) -> bool,
+    did_commit: fn(*mut c_void, u32) -> bool,
+    xmin_aborted: fn(*mut c_void, u32) -> bool,
     cb_ctx: *mut c_void,
     out_rows: *mut u16,
 ) -> u32 {
@@ -555,24 +555,5 @@ pub extern "C" fn sift_rs_f2_vac_relstats_dirty(
         fx,
         oldest_mxid,
         mxid_precedes,
-    )
-}
-pub fn sift_rs_f2_vac_should_flush_l0(
-    has_l0: bool,
-    aggressive: bool,
-    has_pd: bool,
-    slab_old_lt_old_fx: bool,
-    slab_old_lt_raw_o: bool,
-    slab_rows: u64,
-    flush_rows_thresh: u64,
-) -> bool {
-    vac_should_flush_l0(
-        has_l0,
-        aggressive,
-        has_pd,
-        slab_old_lt_old_fx,
-        slab_old_lt_raw_o,
-        slab_rows,
-        flush_rows_thresh,
     )
 }

@@ -204,16 +204,7 @@ pub(crate) unsafe fn sift_r3_dv_bits(seg: *const SiftColSegmentC, u: u32) -> *co
 pub(crate) unsafe fn sift_r3_dv_has_unit(seg: *const SiftColSegmentC, u: u32) -> bool {
     !unsafe { sift_r3_dv_bits(seg, u) }.is_null()
 }
-#[inline]
-pub(crate) unsafe fn sift_r3_cseg_unit_view(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    v: &mut SiftCUnitViewC,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::seg::core_exports::sift_rs_cseg_unit_view(seg, u, v, ok_out, err) }
-}
+pub(crate) use crate::seg::core_exports::sift_rs_cseg_unit_view as sift_r3_cseg_unit_view;
 pub(crate) unsafe fn sift_r3_cunit_row_keys(
     v: &SiftCUnitViewC,
     sb: u32,
@@ -281,11 +272,7 @@ pub(crate) unsafe fn sift_r3_probe_open_rel(
         st
     }
 }
-pub(crate) unsafe fn sift_r3_probe_close_rel(
-    rel: *mut sift_abi::HostRel,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::relation_close(rel) }
-}
+pub(crate) use pg::relation_close as sift_r3_probe_close_rel;
 pub(crate) unsafe fn sift_r3_probe_read_key(
     rel: *mut HostRel,
     blk: u32,
@@ -394,16 +381,6 @@ pub(crate) unsafe fn sift_r3_seg_read_header_used(
         }
         st
     }
-}
-pub(crate) unsafe fn sift_r3_live_init_check(
-    seg: *mut SiftColSegmentC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::live_check(seg.cast()) }
-}
-pub(crate) unsafe fn sift_r3_release_live_pin(
-    seg: *mut SiftColSegmentC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::release_buffer(seg.cast()) }
 }
 pub(crate) unsafe fn sift_r3_set_unit_view_fill(
     v: *mut SiftCUnitViewC,
@@ -566,13 +543,6 @@ pub(crate) unsafe fn sift_r3_set_lazy_view(
     view: *mut crate::table::col::dict::SiftColDictC,
 ) {
     unsafe { pg::dict_count(view.cast(), l.cast()) };
-}
-pub(crate) unsafe fn sift_r3_call_tid_cb(
-    fn_ptr: *const c_void,
-    arg: *mut c_void,
-    tid: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::call_tid_cb(fn_ptr.cast_mut(), arg, tid) }
 }
 pub(crate) unsafe fn sift_r3_call_freeze_cb(
     fn_ptr: *const c_void,

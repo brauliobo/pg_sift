@@ -28,7 +28,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
 use std::collections::HashSet;
@@ -231,10 +231,7 @@ unsafe fn relocate_tail_in_cx(
     let _ = unsafe { sift_fsm_meta_move_set_wrap(pm.cast()) };
     res
 }
-#[inline]
-unsafe fn sift_fsm_meta_move_set_wrap(rel: *mut HostRel) -> *mut c_void {
-    unsafe { sift_pg_fsm_meta_move_set(rel) }
-}
+use self::sift_pg_fsm_meta_move_set as sift_fsm_meta_move_set_wrap;
 #[allow(clippy::too_many_arguments)]
 unsafe fn relocate_tail_exec(
     ix: *mut c_void,

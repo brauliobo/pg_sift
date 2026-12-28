@@ -75,15 +75,13 @@ pub use compress::ScopeCodec;
 pub use delta_journal::{
     SIFT_SCOPE_DELTA_MAGIC, SIFT_SCOPE_DELTA_VER, SIFT_SCOPE_DJ_LZ4, SIFT_SCOPE_DJ_ZSTD,
 };
-pub use lineage::{
-    LineageEvent, LineageLog, LineageLogHdr, SIFT_LINEAGE_MAGIC, SIFT_LINEAGE_VERSION,
-};
+pub use lineage::{SIFT_LINEAGE_MAGIC, SIFT_LINEAGE_VERSION};
 pub use plan_synopsis::{
     PlanSynopsisInput, PlanSynopsisKeyStats, PlanSynopsisLayout, build_plan_synopsis,
 };
 
 pub(crate) mod le {
-    pub(crate) use sift_abi::bytes::{u16_at, u32_at, u64_at};
+    pub(crate) use sift_abi::bytes::{u32_at, u64_at};
 }
 
 pub mod compress {

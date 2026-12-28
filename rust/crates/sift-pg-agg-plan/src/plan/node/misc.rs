@@ -104,7 +104,7 @@ pub unsafe extern "C" fn sift_agg_fifo_clear(f: *mut CSiftAggFifo) {
     });
 }
 
-pub unsafe extern "C" fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
+pub unsafe fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
     rs_void(|| {
         // SAFETY: caller guarantees `f` is valid.
         let (store, row_cx) = unsafe { ((*f).store, (*f).row_cx) };
@@ -384,10 +384,6 @@ pub fn exec_rebind_vqual_res(
     Ok(())
 }
 
-pub fn sift_agg_exec_rebind_vqual(spec: *mut CSiftAggSpec, cx: *mut HostMemCtx) {
-    rs_void(|| exec_rebind_vqual_res(spec, cx));
-}
-
 /* ---- 5. Builtin proc syscache leaf (agg/ffi.h) ---- */
 
 fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
@@ -637,7 +633,7 @@ const fn oid_is_int(oid: u32) -> bool {
     matches!(oid, INT2OID | INT4OID | INT8OID)
 }
 
-pub unsafe extern "C" fn sift_agg_agg_linear(
+pub unsafe fn sift_agg_agg_linear(
     spec_ptr: *const CSiftAggSpec,
     a_ptr: *const CSiftAggCall,
     lin_ptr: *mut CSiftAggLinear,

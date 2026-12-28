@@ -1,7 +1,7 @@
 use crate::keycols::gorder_point::GORD_AUTO_ROWS;
 use crate::leaf::helpers::{cpg_out, index_attribute};
 use crate::leaf::pg;
-use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::api::SiftColDef;
 use crate::table::col::gorder::meta::{sift_cgord_leaf_ok, sift_cgord_leaf_time};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -21,9 +21,7 @@ pub(crate) unsafe fn sift_r3_kc_heap_attno(
 ) -> i16 {
     unsafe { pg::attno(d.cast_mut().cast(), index.cast()) as i64 as i16 }
 }
-pub(crate) unsafe fn sift_r3_kc_attr_name(heap: *mut HostRel, hatt: i16) -> *const c_char {
-    unsafe { sift_r3_kc_leaf_name(heap, hatt) }
-}
+pub(crate) use self::sift_r3_kc_leaf_name as sift_r3_kc_attr_name;
 pub(crate) unsafe fn sift_r3_kc_attr_type(index: *mut sift_abi::HostRel, attno: i16) -> u32 {
     unsafe { pg::atttypid(index.cast(), i64::from(attno)) as u32 }
 }
@@ -291,12 +289,6 @@ pub(crate) unsafe fn sift_r3_kc_redecide_notice(
     what: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::keycols_error(index.cast(), what.cast_mut().cast()) }
-}
-pub(crate) unsafe fn sift_r3_kc_ktab_spec(
-    schema: *const SiftColSchema,
-    spec: *mut crate::pagg::types::SiftCPaggSpecC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::ktab_spec(schema.cast_mut().cast(), spec.cast()) }
 }
 pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
     heap: *mut HostRel,

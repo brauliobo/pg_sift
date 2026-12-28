@@ -304,6 +304,6 @@ pub(crate) use crate::leaf::write_buffer_hooks::{
     rel_uses_local_bufs, relid_by_filenumber_try, reloid_exists_try, seal_limit_try,
     shm_log_grow_refused, ts_diff_exceeds, tuplesort_begin_try, tuplesort_end_try,
     tuplesort_get_try, tuplesort_put_try, tuplesort_rescan_try, tuplesort_sort_try,
-    wbuf_key_leaf_pg, write_buffer_limit_kb, write_row_try,
+    wbuf_key_leaf_pg, write_row_try,
 };
 pub use crate::store::eng_tbl::wbuf_xst_of;

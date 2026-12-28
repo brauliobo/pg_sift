@@ -97,7 +97,7 @@ pub unsafe extern "C" fn sift_col_index_ref(index: *mut HostRel) -> *const c_cha
     out
 }
 
-pub(crate) unsafe extern "C" fn sift_cpg_ch_leaf_name(
+pub(crate) unsafe fn sift_cpg_ch_leaf_name(
     idx: *mut HostRel,
     def: *const SiftColDef,
 ) -> *const c_char {
@@ -109,7 +109,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_ch_leaf_name(
     r.p1.cast()
 }
 
-pub(crate) unsafe extern "C" fn sift_cpg_ch_chunks(
+pub(crate) unsafe fn sift_cpg_ch_chunks(
     idx: *mut HostRel,
     col: c_int,
     flags: u32,
@@ -121,7 +121,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_ch_chunks(
         .unwrap_or(0)
 }
 
-pub(crate) unsafe extern "C" fn sift_cpg_ch_grp_reason(
+pub(crate) unsafe fn sift_cpg_ch_grp_reason(
     heap: *mut HostRel,
     idx: *mut HostRel,
     col: *const c_char,
@@ -137,11 +137,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_ch_grp_reason(
     out
 }
 
-pub(crate) unsafe extern "C" fn sift_cpg_ch_help_row(
-    rsi: *mut c_void,
-    cells: *const *const c_char,
-    n: c_int,
-) {
+pub(crate) unsafe fn sift_cpg_ch_help_row(rsi: *mut c_void, cells: *const *const c_char, n: c_int) {
     let mut r =
         pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 3, p0: rsi, p1: cells.cast_mut(), i32s_2: n);
     // SAFETY: calls `tuplestore_putvalues` via `f1_pg_parallel_build.c` op 0, k=1, m=3.
@@ -761,7 +757,7 @@ pub(crate) fn peak_begin() {
 }
 
 /// Public C/Rust helper `sift_colb_peak_note`.
-pub unsafe extern "C" fn sift_colb_peak_note() {
+pub unsafe fn sift_colb_peak_note() {
     #[cfg(feature = "testing")]
     {
         let r = unsafe { pg::scan_get_current_statement_start_timestamp() };

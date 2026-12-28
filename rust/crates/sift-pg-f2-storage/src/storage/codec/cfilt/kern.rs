@@ -4,8 +4,7 @@ use crate::f2::storage::codec::cfilt::types::{
     prepare_out_and_live, set_bitmap, test_to_rust, width_mask, words_of,
 };
 pub use crate::f2::storage::codec::cfilt::types::{
-    SiftCfBounds, SiftCfDict, SiftCfFor, SiftCfKind, SiftCfResult, SiftCfRle, SiftCfSimdOps,
-    SiftCfTest,
+    SiftCfBounds, SiftCfDict, SiftCfFor, SiftCfKind, SiftCfResult, SiftCfSimdOps, SiftCfTest,
 };
 use core::slice;
 use sift_granule::cfilt::{CfTest, cf_bool};

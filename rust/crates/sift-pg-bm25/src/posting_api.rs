@@ -19,8 +19,7 @@ use crate::query_api::checked_call;
 use crate::query_api::{check_r3, copy_c_field};
 use crate::seg_abi::CSiftStreamReader;
 use crate::walk_post::{
-    sift_rs_post_blob_len, sift_rs_post_count_blkbound, sift_rs_post_cursor_buf_size,
-    sift_rs_post_stream_preferred, sift_rs_post_validate_inline,
+    sift_rs_post_blob_len, sift_rs_post_count_blkbound, sift_rs_post_validate_inline,
 };
 use crate::{SiftCur, SiftTermInfo};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -126,7 +125,7 @@ unsafe fn blob_len_checked(info: *const SiftTermInfo) -> usize {
     len as usize
 }
 fn post_stream_preferred(info: &SiftTermInfo, len: usize) -> bool {
-    sift_rs_post_stream_preferred(
+    sift_bm25::posting::tf::post_stream_preferred(
         info.flags,
         info.df,
         len,
@@ -168,7 +167,7 @@ pub(crate) unsafe fn sift_post_blob_cached(
 }
 unsafe fn cursor_buf_alloc(mcxt: *mut HostMemCtx, info: &SiftTermInfo) -> *mut u8 {
     unsafe {
-        let size = sift_rs_post_cursor_buf_size(info.flags, info.df);
+        let size = sift_bm25::posting::tf::post_cursor_buf_size(info.flags, info.df);
         pg_post_stat(0, 1);
         pg_post_stat(1, size as u64);
         let mut raw = ptr::null_mut();

@@ -77,11 +77,8 @@ pub enum ExecNodeOp {
     Rescan = 24,
     ParEstimate = 25,
 }
+use self::exec_host as exec_op;
 use crate::plan::node::scan::exec_host;
-#[inline]
-fn exec_op(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
-    exec_host(op, a)
-}
 #[inline]
 unsafe fn spec_star_rank(spec: *const CSiftAggSpec, has_star: bool) -> i32 {
     unsafe {

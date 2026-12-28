@@ -1,8 +1,7 @@
 pub(crate) use crate::abi::consts::{SCV_I32, SCV_I64};
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{
-    SiftAggGranCountsC, SiftAggJsonValueC, SiftF1ScanC, SiftSrcBoundC, SiftSrcUnitC, SiftSrcVecC,
-    SiftSrcZoneC,
+    SiftAggJsonValueC, SiftF1ScanC, SiftSrcBoundC, SiftSrcUnitC, SiftSrcVecC, SiftSrcZoneC,
 };
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
@@ -231,13 +230,6 @@ pub(crate) unsafe fn rd_view_size(rd: *const c_void, src: *mut c_void) -> usize 
         (ops.view_size)(src)
     }
 }
-pub(crate) unsafe fn rd_view_export_try(
-    rd: *const c_void,
-    src: *mut c_void,
-    buf: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::reader_view_export(rd.cast_mut(), src, buf) }
-}
 pub(crate) unsafe fn rd_close_try(
     rd: *const c_void,
     src: *mut c_void,
@@ -290,13 +282,6 @@ pub(crate) unsafe fn rd_stats_try(
     st_out: *mut SiftSrcStatsC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::reader_stats(rd.cast_mut(), rel, st_out.cast()) }
-}
-pub(crate) unsafe fn rd_pruned_try(
-    rd: *const c_void,
-    src: *mut c_void,
-    out: *mut SiftAggGranCountsC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::reader_pruned(rd.cast_mut(), src, out.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn rd_super(rd: *const c_void, src: *mut c_void, on: bool) {

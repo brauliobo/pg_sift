@@ -149,26 +149,6 @@ pub unsafe fn sift_rowbuf_add_granule_cols(
         });
     }
 }
-pub unsafe extern "C" fn sift_rowbuf_cluster(
-    rb: *mut CRowBuf,
-    spec: *const CPartSpec,
-    tier: c_int,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |m| {
-            sift_r3_rowbuf_cluster_ex(
-                rb,
-                spec,
-                tier,
-                ptr::null_mut(),
-                ptr::null(),
-                false,
-                ptr::null_mut(),
-                m,
-            )
-        })
-    }
-}
 pub unsafe fn sift_rowbuf_cluster_compact(
     rb: *mut CRowBuf,
     spec: *const CPartSpec,

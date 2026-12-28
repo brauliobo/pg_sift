@@ -5,8 +5,6 @@ use crate::host::{
     pg_mcxt_switch,
 };
 #[cfg(not(feature = "host-embed"))]
-use crate::inv::sift_rs_inv_build_space;
-#[cfg(not(feature = "host-embed"))]
 use crate::inv_driver::sift_rs_ib_admit;
 use crate::inv_driver::{
     RsInvBuf, SiftInvHostOps, SiftSpillMetaC, sift_rs_ib_add, sift_rs_ib_drop, sift_rs_ib_f21,
@@ -74,7 +72,7 @@ unsafe extern "C" fn ib_drop_void(p: *mut c_void) {
     unsafe { sift_rs_ib_drop(p.cast::<RsInvBuf>()) };
 }
 #[cfg(feature = "host-pg")]
-unsafe extern "C" fn inv_check_reserve_cb(
+unsafe fn inv_check_reserve_cb(
     ctx: *mut c_void,
     build_limit: usize,
     bytes: usize,
@@ -103,7 +101,7 @@ unsafe extern "C" fn inv_check_reserve_cb(
     }
     unsafe { sift_host_postings_limit(live, bytes, build_limit, eb) }
 }
-unsafe extern "C" fn inv_segw_add_docs_cb(
+unsafe fn inv_segw_add_docs_cb(
     ctx: *mut c_void,
     keys: *const u64,
     dl: *const u16,
@@ -139,7 +137,7 @@ unsafe extern "C" fn inv_segw_begin_term_cb(
     }
     SiftStatus::Ok
 }
-unsafe extern "C" fn inv_segw_put_postings_cb(
+unsafe fn inv_segw_put_postings_cb(
     ctx: *mut c_void,
     keys: *const u64,
     tf: *const u8,
@@ -193,7 +191,7 @@ unsafe extern "C" fn inv_run_sample_cb(
     let b = ctx.cast::<CSiftInvBuf>();
     unsafe { sift_rs_r3_run_sample((*b).io, term.cast::<u8>(), len, &mut *eb) }
 }
-unsafe extern "C" fn inv_run_put_cb(
+unsafe fn inv_run_put_cb(
     ctx: *mut c_void,
     data: *const u8,
     len: c_int,
@@ -314,7 +312,7 @@ pub(crate) unsafe fn sift_inv_write_fits(b: &CSiftInvBuf, available: usize) -> b
 }
 #[cfg(not(feature = "host-embed"))]
 pub(crate) fn sift_inv_build_space(fields: c_int, attrs: u16) -> usize {
-    sift_rs_inv_build_space(fields, c_int::from(attrs & 0xff))
+    sift_bm25::inv_buf::build_space(fields, c_int::from(attrs & 0xff))
 }
 #[cfg(not(feature = "host-embed"))]
 pub(crate) unsafe fn sift_inv_spill_space(b: &CSiftInvBuf) -> usize {

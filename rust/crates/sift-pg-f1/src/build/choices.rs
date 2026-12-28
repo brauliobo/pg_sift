@@ -13,22 +13,9 @@ pub fn sift_rs_bld_minor_lib(minor: c_int) -> *const c_char {
         c"3.7".as_ptr()
     }
 }
-pub fn sift_rs_col_choices_say(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    kinds: c_int,
-    build: bool,
-) -> Result<(), sift_host::SiftError> {
-    crate::build::choices_driver::choices_say_impl(heap, index, kinds, build)
-}
-pub fn sift_rs_col_index_choices(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> Result<(), sift_host::SiftError> {
-    crate::build::choices_driver::index_choices_impl(fcinfo)
-}
-pub fn sift_rs_help(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
-    crate::build::choices_driver::help_impl(fcinfo)
-}
+pub(crate) use crate::build::choices_driver::choices_say_impl as sift_rs_col_choices_say;
+pub(crate) use crate::build::choices_driver::help_impl as sift_rs_help;
+pub(crate) use crate::build::choices_driver::index_choices_impl as sift_rs_col_index_choices;
 pub unsafe fn sift_rs_scope_refuse(
     what: *const c_char,
     limit: f64,

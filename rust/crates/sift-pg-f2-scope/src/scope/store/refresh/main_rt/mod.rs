@@ -99,7 +99,7 @@ unsafe extern "C" fn rebuild_smaller(
     reread: u64,
     live: u64,
 ) -> bool {
-    if !sift_rs_f2b_rebuild_smaller_precheck(reread, live) {
+    if !sift_f2_scope_store::refresh_exec::rebuild_smaller_precheck(reread, live) {
         return false;
     }
     let r = unsafe { &*arg.cast::<CScopeChunkReader>() };
@@ -382,7 +382,7 @@ pub(crate) unsafe fn refresh_write_budgeted(
                 (*summary).part_gen
             };
         }
-        spec.flags |= sift_rs_f2b_refresh_preserve_flags(old.hdr.flags);
+        spec.flags |= sift_f2_scope_store::refresh_exec::refresh_preserve_flags(old.hdr.flags);
         if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 {
             spec.null_filter_leaf = sift_scope_null_filter_leaf(old) as i16;
         }
@@ -523,7 +523,7 @@ pub(crate) unsafe fn refresh_write_budgeted(
         let mut out = [0u64; 185];
         let mut rebuilt = [0u64; 185];
         sift_pg_w6b_si_init_w6b(&mut delta_buf);
-        spec.delta_journal_ok = sift_rs_f2b_refresh_delta_journal_ok(
+        spec.delta_journal_ok = sift_f2_scope_store::refresh_exec::refresh_delta_journal_ok(
             !storage.build.is_null(),
             spec.opt_stream_v2,
             ranged,
@@ -582,7 +582,7 @@ pub(crate) unsafe fn refresh_write_budgeted(
         );
         let par_ok = storage.base == storage.summaries
             && sift_f2s_par_defer_ok(core::ptr::from_ref(storage).cast(), heap, mm_n);
-        if sift_rs_f2b_refresh_can_defer_rebuild(
+        if sift_f2_scope_store::refresh_exec::refresh_can_defer_rebuild(
             !sp.is_null(),
             diff.partial,
             storage.base != storage.summaries,

@@ -374,7 +374,7 @@ pub unsafe fn sift_rs_ks_find(
 pub unsafe fn sift_rs_ks_finish_layout(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { host_result!(sift_ks_rel_finish_layout_try(rel, SIFT_KEYSTORE_META_FLAG)) }
 }
-pub unsafe extern "C" fn sift_rs_ks_ensure_all(
+pub unsafe fn sift_rs_ks_ensure_all(
     needs: *const CKeystoreNeed,
     nneeds: usize,
     index: *mut HostRel,

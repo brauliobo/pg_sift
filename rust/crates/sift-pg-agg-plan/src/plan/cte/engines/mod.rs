@@ -33,6 +33,7 @@ use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{cte, pg};
+pub(crate) use checks::resolve_values as resolve_values_rtes_rs;
 use sift_abi::pg::BOOLOID;
 use sift_host::SiftError;
 use sift_plan_ir::cte::fold_driver::run_fold_consts;
@@ -46,9 +47,6 @@ use sift_vec::cte_plan::series_engine::{
     run_resolve_rte_values_rows, run_series_column_ref, run_series_multi_ok,
     run_values_query_inspect,
 };
-pub fn resolve_values_rtes_rs(q: u64, outer: u64) -> Result<u64, SiftError> {
-    checks::resolve_values(q, outer)
-}
 fn pack_qflags_rs(q: u64) -> u64 {
     if q == 0 {
         return 0;

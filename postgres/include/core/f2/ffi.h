@@ -391,7 +391,6 @@ typedef struct SiftF2Counts
 } SiftF2Counts;
 typedef bool (*SiftF2PartitionFn) (Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, const SiftPartDesc *parts, int nparts, void *arg);
 extern bool sift_f2_maintenance_busy(Relation rel);
-extern bool sift_f2_l0_backlog_due(Relation rel);
 #define sift_f2_quarantine_info ((bool (*)(Relation index, int *sqlerrcode, char *reason, Size reason_len)) sift_vtbl_f2_storage_host_pg[150])
 typedef enum SiftF2BlockKind
 {
@@ -766,6 +765,5 @@ extern uint64 sift_test_manifest_partlist_reads;
 static const uint8 sift_mf_zero_bound[SIFT_BOUND_BYTES];
 #define sift_mf_recheck_version ((uint64 (*)(const SiftStructRead *read)) sift_vtbl_f2_storage_manifest[66])
 extern void sift_mf_xlog_init_page(Relation rel, BlockNumber blk, const char *image);
-#define sift_mf_walk_owners ((void (*)(Relation rel, void (*visit) (void *, BlockNumber), void *arg)) sift_vtbl_f2_storage_host_pg[254])
 extern void sift_mf_write_image(Relation rel, BlockNumber blk, const char *image);
 #endif /* SIFT_CORE_F2_FFI_H */

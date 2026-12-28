@@ -58,12 +58,9 @@ unsafe extern "C" {
     ) -> bool;
     fn sift_f2e_pg_ctype_is_c(collid: u32, err: *mut SiftErrBuf) -> bool;
 }
-use sift_pg_base::pg::externs::{sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_varlena_bytes};
-#[inline]
-unsafe fn sift_f2e_pg_collation_deterministic(collid: u32, err: *mut SiftErrBuf) -> bool {
-    unsafe { crate::proj::ctx_key::sift_f2e_pg_collation_deterministic(collid, err) }
-}
+use crate::proj::ctx_key::sift_f2e_pg_collation_deterministic;
 use crate::scan::fill::pg_scan::sift_f2e_pg_collate_is_c;
+use sift_pg_base::pg::externs::{sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_varlena_bytes};
 pub use sift_pg_f2_storage::storage::common::sift_f2_str_cmp;
 #[inline]
 const fn cmp_op(op: u32, c: i32) -> bool {

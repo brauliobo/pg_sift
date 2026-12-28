@@ -1,6 +1,7 @@
 //! Safe dictionary writer, reader, iterator, and term-matcher drivers
 //! (`src/bm25/bridge/dict.c` cutover into `#![forbid(unsafe_code)]` Rust).
 
+use crate::dict::fst::{SIFT_FST_MAGIC, SIFT_FST_VERSION};
 use crate::varint::align4;
 use core::cmp::Ordering;
 use sift_abi::varint::write_varint;
@@ -20,8 +21,6 @@ use crate::{SIFT_FIELD_BASE, SIFT_MAX_TERM_BYTES};
 
 const SIFT_TERM_HEAD: usize = SIFT_MAX_TERM_BYTES - 19;
 const SIFT_TERM_TRANSIENT: u8 = 0x10 | 0x20 | 0x40 | 0x80;
-const SIFT_FST_MAGIC: u32 = 0x4653_5431;
-const SIFT_FST_VERSION: u32 = 1;
 
 /// Query leaf kind values matching `SiftQKind` in `src/bm25/query/query.h`.
 pub const SQ_TERM: i32 = 0;

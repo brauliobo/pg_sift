@@ -84,13 +84,13 @@ pub unsafe extern "C" fn sift_agg_open_cost(
 ) -> f64 {
     planner_entry(|| crate::plan::pb::cost_scan::open_cost_rs(r.cast(), l, s, ri, tb))
 }
-pub unsafe extern "C" fn sift_agg_two_shared_savings(ap: *mut c_void) -> f64 {
+pub unsafe fn sift_agg_two_shared_savings(ap: *mut c_void) -> f64 {
     planner_entry(|| Ok(crate::plan::pb::cost_scan::two_shared_savings_rs(ap.cast())))
 }
-pub unsafe extern "C" fn sift_agg_two_dim_cost(ap: *mut c_void) -> f64 {
+pub unsafe fn sift_agg_two_dim_cost(ap: *mut c_void) -> f64 {
     planner_entry(|| crate::plan::pb::cost_scan::two_dim_cost_rs(ap.cast()))
 }
-pub unsafe extern "C" fn sift_agg_var_clustered(r: *mut c_void, v: *mut c_void, ld: i16) -> f64 {
+pub unsafe fn sift_agg_var_clustered(r: *mut c_void, v: *mut c_void, ld: i16) -> f64 {
     planner_entry(|| crate::plan::pb::price::export_var_clustered(r, v, ld))
 }
 pub unsafe extern "C" fn sift_agg_key_skew(

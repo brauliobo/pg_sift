@@ -4,10 +4,9 @@ use crate::f2::storage::abi::base::{
     CBlockedSecStats, CCrcSecInput, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_COMPACT_SOURCE_GENS,
     SEC_DERIVED_LIST, SEC_GRANULE_SOURCE_GENS, SEC_LOOKUP_DEPS, SEC_MERGEABLE_STATS, SEC_PREAGG,
     SEC_PREAGG_CELL_COUNTS, SEC_PREAGG_ROLLUP, pg_alloc, pg_free, sift_f2d_colz_available,
-    sift_f2d_colz_bound, sift_f2d_colz_compress, sift_f2d_colz_decompress,
-    sift_f2d_colz_decompress_prefix, sift_f2d_format_version, sift_f2d_mcxt_create,
-    sift_f2d_meta_read_f2, sift_f2d_meta_upgrade_minor_try, sift_f2d_part_read_bytes_try,
-    sift_f2d_rel_nblocks,
+    sift_f2d_colz_bound, sift_f2d_colz_compress, sift_f2d_colz_decompress, sift_f2d_format_version,
+    sift_f2d_mcxt_create, sift_f2d_meta_read_f2, sift_f2d_meta_upgrade_minor_try,
+    sift_f2d_part_read_bytes_try, sift_f2d_rel_nblocks,
 };
 use crate::f2::storage::abi::structs::{CSiftDerivedListHdr, CSiftPreaggSecHdr};
 use crate::f2::storage::common::{

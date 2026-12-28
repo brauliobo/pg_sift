@@ -1,11 +1,11 @@
 use crate::abi::consts::SIFT_FORMAT_MINOR;
 use crate::abi::consts::{SIFT_FORMAT_MAJOR, SIFT_META_QUARANTINED};
 pub(crate) use crate::crt::host::sql::{
-    sift_sql_host_check_interrupts, sift_sql_host_derived_base_oid, sift_sql_host_derived_status,
-    sift_sql_host_free_c_buf, sift_sql_host_inspect_status, sift_sql_host_l0_backlog_due_rel,
-    sift_sql_host_may_inspect, sift_sql_host_percent_datum, sift_sql_host_ratio_datum,
-    sift_sql_host_rel_nblocks, sift_sql_host_relation_close_share, sift_sql_host_scratch_create,
-    sift_sql_host_scratch_delete, sift_sql_host_scratch_reset, sift_sql_host_status_active_indexes,
+    sift_sql_host_derived_base_oid, sift_sql_host_derived_status, sift_sql_host_free_c_buf,
+    sift_sql_host_inspect_status, sift_sql_host_l0_backlog_due_rel, sift_sql_host_may_inspect,
+    sift_sql_host_percent_datum, sift_sql_host_ratio_datum, sift_sql_host_rel_nblocks,
+    sift_sql_host_relation_close_share, sift_sql_host_scratch_create, sift_sql_host_scratch_delete,
+    sift_sql_host_scratch_reset, sift_sql_host_status_active_indexes,
     sift_sql_host_status_collect_candidates, sift_sql_host_status_emit_row,
     sift_sql_host_status_guarded, sift_sql_host_status_peek_and_ops,
     sift_sql_host_table_options_unapplied_rel, sift_sql_host_text_datum,
@@ -474,7 +474,7 @@ pub(crate) unsafe fn sift_rs_status_run(
         let mut active_builds: Option<Vec<u32>> = None;
         let mut ret_st = SiftStatus::Ok;
         for c in &mut cands {
-            let st = sift_sql_host_check_interrupts(err);
+            let st = crate::crt::host::sift_r3_host_check_interrupts(err);
             if st != SiftStatus::Ok {
                 ret_st = st;
                 break;

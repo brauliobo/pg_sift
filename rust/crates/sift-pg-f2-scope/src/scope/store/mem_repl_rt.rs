@@ -248,8 +248,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
 ) -> bool {
     unsafe {
         let p = &mut *p_ptr;
-        let limit =
-            crate::scope::store::cfg::hooks::sift_rs_f2b_replacement_row_limit(cap, eligible);
+        let limit = sift_f2_scope_store::hooks_exec2::replacement_row_limit(cap, eligible);
         let mut rem = limit;
         let owner = crate::scope::store::delta::rt::sift_pg_mcxt_of(p_ptr);
         let mut mt: sift_pg_base::abi::engine::CMemTracker = core::mem::zeroed();

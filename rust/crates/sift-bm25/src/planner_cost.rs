@@ -2,9 +2,9 @@
 //! costing, pushdown-gate window search, and count scan costing drained from
 //! `src/bm25/planner/path.c` into `#![forbid(unsafe_code)]` Rust.
 
+use crate::planner_math::POSTING_CPU_FRACTION;
 use crate::{SIFT_BLK_PAGES, SIFT_SB_PAGES, SIFT_SB_SHIFT};
 
-const POSTING_CPU_FRACTION: f64 = 1.0 / 16.0;
 const SCORE_BLOCK_MULT: f64 = 170.0;
 const SCORED_BLOCK_SHARE: f64 = 0.4;
 const UNKNOWN_QUERY_SEL: f64 = 0.1;

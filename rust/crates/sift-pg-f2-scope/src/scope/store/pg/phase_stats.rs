@@ -286,6 +286,7 @@ pub(crate) unsafe fn sift_pg_debug2(msg: *const c_char) {
 pub(crate) fn sift_pg_debug2_enabled() -> bool {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_debug2_enabled() != 0 }
 }
+#[cfg(feature = "testing")]
 pub(crate) fn sift_pg_usage_snap() -> [i64; 7] {
     let mut out = [0i64; 7];
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_usage_snap(out.as_mut_ptr()) };

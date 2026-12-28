@@ -588,21 +588,3 @@ pub fn window_extract_bound(
     }
     Ok(out)
 }
-#[allow(unused)]
-pub fn period_label_type_ok_pg(typid: u32, coll: u32) -> Result<bool, SiftError> {
-    let coll_ok = coll == 0 || scope_pg::expression(u64::from(coll), 0, 29)?[0] != 0;
-    Ok(period_label_type_ok(typid, coll_ok))
-}
-#[allow(unused)]
-pub fn norm_span_pure(
-    time_type: u32,
-    lo: TimeBound,
-    hi: TimeBound,
-    empty: bool,
-) -> (SpanNorm, TimeSpan) {
-    norm_span(TimeSpan { lo, hi, empty }, time_type)
-}
-#[allow(unused)]
-pub fn key_var_check_unused(p: *const CScopePlan, n: *const c_void) -> Result<bool, SiftError> {
-    key_var(p, n)
-}

@@ -224,11 +224,11 @@ unsafe extern "C" fn rs_old_same_leaves(
     };
     r.b0
 }
-unsafe extern "C" fn rs_old_xstamp_ok(in_segs: *const SiftSegEntry, n: c_int) -> bool {
+unsafe fn rs_old_xstamp_ok(in_segs: *const SiftSegEntry, n: c_int) -> bool {
     let xs = unsafe { crate::store::eng::sift_xstamp_inputs(in_segs.cast(), n) };
     xs.next >= 3
 }
-unsafe extern "C" fn rs_ob_fill_begin(
+unsafe fn rs_ob_fill_begin(
     idx: *mut c_void,
     cx: *mut HostMemCtx,
     br: u64,
@@ -248,17 +248,13 @@ unsafe extern "C" fn rs_ob_fill_begin(
         status_from_res(res, eb)
     }
 }
-unsafe extern "C" fn rs_colk_run_rows(
-    index: *mut HostRel,
-    in_b: *const *mut SiftColBatchC,
-    n: c_int,
-) -> u32 {
+unsafe fn rs_colk_run_rows(index: *mut HostRel, in_b: *const *mut SiftColBatchC, n: c_int) -> u32 {
     unsafe { sift_colk_run_rows(index, in_b.cast(), n) }
 }
-unsafe extern "C" fn rs_ob_fill_end(fl: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn rs_ob_fill_end(fl: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     status_from_res(unsafe { pg::conn_fill_end(fl) }, eb)
 }
-unsafe extern "C" fn rs_ob_set_xstamp(e: *mut SiftSegEntry, xw: *const c_void) {
+unsafe fn rs_ob_set_xstamp(e: *mut SiftSegEntry, xw: *const c_void) {
     unsafe {
         let s = crate::store::eng::sift_xstamp_make(xw.cast_mut().cast());
         crate::maint::merge::exec::seg_set_xstamp(&mut *e, s);

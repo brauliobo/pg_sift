@@ -1,6 +1,6 @@
 use crate::abi::bm::SIFT_COL_FORMAT_ORDLAYOUT;
 use crate::consts::{SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK};
-use crate::root::choices_cube_exports::{sift_rs_ch_kind_bit, sift_rs_ch_order_minor};
+use crate::root::choices_cube_exports::sift_rs_ch_kind_bit;
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
 use crate::table::host_helpers::host_alloc;
@@ -84,12 +84,9 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
     al: bool,
     ga: bool,
     gl_raw: *const c_char,
-    leaf_name_cb: unsafe extern "C" fn(
-        index: *mut HostRel,
-        def: *const SiftColDef,
-    ) -> *const c_char,
-    chunks_cb: unsafe extern "C" fn(index: *mut HostRel, col: c_int, flags: u32, any: bool) -> u64,
-    group_reason_cb: unsafe extern "C" fn(
+    leaf_name_cb: unsafe fn(index: *mut HostRel, def: *const SiftColDef) -> *const c_char,
+    chunks_cb: unsafe fn(index: *mut HostRel, col: c_int, flags: u32, any: bool) -> u64,
+    group_reason_cb: unsafe fn(
         heap: *mut HostRel,
         index: *mut HostRel,
         col: *const c_char,
@@ -136,7 +133,8 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
         if n + ne == 0 {
             return false;
         }
-        let minor = sift_rs_ch_order_minor(has_seek, has_perm, has_compact, ne > 0);
+        let minor =
+            sift_f1_col::choices_logic::select_order_minor(has_seek, has_perm, has_compact, ne > 0);
         let gl = cstr(gl_raw).trim_start_matches(' ');
         if ga && !gl.is_empty() {
             let tok = gl.split([',', ';']).next().unwrap_or("");
@@ -175,11 +173,8 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_layout(
     ncols: c_int,
     ls: *const SiftColLeafStatsC,
     explicit_opt: bool,
-    leaf_name_cb: unsafe extern "C" fn(
-        index: *mut HostRel,
-        def: *const SiftColDef,
-    ) -> *const c_char,
-    chunks_cb: unsafe extern "C" fn(index: *mut HostRel, col: c_int, flags: u32, any: bool) -> u64,
+    leaf_name_cb: unsafe fn(index: *mut HostRel, def: *const SiftColDef) -> *const c_char,
+    chunks_cb: unsafe fn(index: *mut HostRel, col: c_int, flags: u32, any: bool) -> u64,
     out_val: &mut *mut c_char,
     out_cost: &mut *mut c_char,
     out_minor: &mut c_int,
@@ -272,7 +267,7 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
         action: *mut *const c_char,
         limit: *mut bool,
     ) -> bool,
-    put_row_cb: unsafe extern "C" fn(rsi: *mut c_void, cells: *const *const c_char, n: c_int),
+    put_row_cb: unsafe fn(rsi: *mut c_void, cells: *const *const c_char, n: c_int),
 ) -> Result<(), SiftError> {
     unsafe {
         let want = cstr(slug);
@@ -362,8 +357,8 @@ pub unsafe fn sift_rs_colb_scan_report_fmt(
     nkinds: c_int,
     max_leaves: c_int,
     sums: *const SiftCcScanSumC,
-    leaf_name_cb: unsafe extern "C" fn(ctx: *mut c_void, leaf: c_int) -> *const c_char,
-    terms_cb: unsafe extern "C" fn(z: f64, l: f64, raw: f64, out: *mut SiftCcScanTermsC),
+    leaf_name_cb: unsafe fn(ctx: *mut c_void, leaf: c_int) -> *const c_char,
+    terms_cb: unsafe fn(z: f64, l: f64, raw: f64, out: *mut SiftCcScanTermsC),
     ctx: *mut c_void,
     nlz4_out: &mut c_int,
     nkept_out: &mut c_int,

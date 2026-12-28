@@ -305,7 +305,7 @@ pub unsafe extern "C" fn sift_f2_pin_open(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_pin_open(
+pub unsafe fn sift_r3_pin_open(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
     d: *const CPartDesc,

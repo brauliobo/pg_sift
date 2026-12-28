@@ -3,7 +3,7 @@ pub(crate) use crate::f2::preagg::derived_ledger_api::dir::sift_fsm_release;
 pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_build_guard_cx, sift_host_derived_mem_used, sift_host_derived_ops_kind,
     sift_host_derived_ops_reuse_check, sift_host_derived_repalloc_records,
-    sift_host_derived_u64set_add_seen, sift_host_derived_u64set_free, sift_host_derived_u64set_has,
+    sift_host_derived_u64set_add_seen, sift_host_derived_u64set_free,
     sift_host_derived_u64set_new_retain,
 };
 pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;

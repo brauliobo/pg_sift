@@ -185,15 +185,7 @@ pub unsafe fn sift_r3_rb_ctx_reset(cx: *mut sift_abi::HostMemCtx) {
 pub unsafe fn sift_r3_rb_ctx_delete(cx: *mut sift_abi::HostMemCtx) {
     unsafe { crate::f2::storage::common::pg_mcxt_delete(cx) };
 }
-#[inline]
-unsafe fn sift_r3_host_alloc_exact_cx(
-    parent: *mut sift_abi::HostMemCtx,
-    name: *const c_char,
-    out: *mut *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::pg::externs::sift_r3_host_alloc_exact_cx(parent, name, out, err) }
-}
+use crate::pg::externs::sift_r3_host_alloc_exact_cx;
 #[inline]
 pub unsafe fn sift_r3_rb_ctx_create_exact(
     name: *const c_char,
@@ -210,14 +202,7 @@ pub unsafe fn sift_r3_rb_ctx_create_exact(
         core::ptr::null_mut()
     }
 }
-#[inline]
-pub unsafe fn sift_r3_rb_ctx_create(
-    parent: *mut sift_abi::HostMemCtx,
-    name: *const c_char,
-    err: *mut SiftErrBuf,
-) -> *mut sift_abi::HostMemCtx {
-    unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name, err) }
-}
+pub use crate::f2::storage::abi::base::sift_f2d_mcxt_create as sift_r3_rb_ctx_create;
 #[inline]
 pub unsafe fn sift_r3_rb_alloc(
     cx: *mut sift_abi::HostMemCtx,

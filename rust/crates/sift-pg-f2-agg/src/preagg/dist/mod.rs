@@ -100,7 +100,6 @@ use crate::preagg::core::pred::{
     sift_agg_preagg_vqual_zone,
 };
 use crate::proj::qual::sift_agg_preagg_dpred_eval_mask;
-unsafe extern "C" {}
 #[inline]
 pub(crate) const fn is_date_day_dim(kind: u8) -> bool {
     kind == SIFT_PDIM_INT64 || kind == SIFT_PDIM_DATE_DAY

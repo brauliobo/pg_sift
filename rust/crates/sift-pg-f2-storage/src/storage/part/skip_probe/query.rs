@@ -109,7 +109,8 @@ pub unsafe fn sift_rs_skip_query(
                 qr.nhashes = nv as u32;
             }
             let tri_ok = if pr.op == (SIFT_COL_CMP_ICONTAINS as i32) {
-                pr.nvals == 1 && !sift_f2d_collation_undecided(p.cast::<c_void>())
+                pr.nvals == 1
+                    && !crate::host::sift_f2_collation_undecided((p.cast::<c_void>()).cast())
             } else {
                 matches!(
                     pr.op as u32,

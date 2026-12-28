@@ -37,15 +37,7 @@ unsafe fn sift_fsm_note_orphans(loc: *const crate::f2::storage::abi::base::CRelF
     unsafe { crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans(loc) };
 }
 use crate::f2::storage::root::stor::sift_f2d_phase_compact_marks_overlap;
-#[inline]
-unsafe fn sift_r3_host_alloc_exact_cx(
-    parent: *mut sift_abi::HostMemCtx,
-    name: *const core::ffi::c_char,
-    out_cx: *mut *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::pg::externs::sift_r3_host_alloc_exact_cx(parent, name, out_cx, err) }
-}
+use crate::pg::externs::sift_r3_host_alloc_exact_cx;
 pub(crate) struct ScratchCx {
     pub old: *mut sift_abi::HostMemCtx,
     pub cx: *mut sift_abi::HostMemCtx,
@@ -418,17 +410,7 @@ pub unsafe fn sift_f2d_compact_open_input_raw_try(
         SiftStatus::Ok
     }
 }
-#[inline]
-pub unsafe fn sift_f2d_compact_open_input_try(
-    rel: *mut HostRel,
-    d: *const c_void,
-    part_id: u32,
-    cx_out: &mut *mut sift_abi::HostMemCtx,
-    part_out: &mut *mut sift_pg_col::host::types::CSiftPart,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_f2d_compact_open_input_raw_try(rel, d, part_id, cx_out, part_out, err) }
-}
+pub use self::sift_f2d_compact_open_input_raw_try as sift_f2d_compact_open_input_try;
 pub unsafe fn sift_f2d_compact_adopt_dicts_try(
     rel: *mut HostRel,
     d: *const c_void,

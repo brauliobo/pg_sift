@@ -33,52 +33,12 @@ pub unsafe fn sift_f2d_key_plan_try(
     Ok(())
 }
 #[inline]
-pub unsafe fn sift_f2d_part_tail_read_try(
-    index: *mut HostRel,
-    e: *const c_void,
-    tv_out: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(
-            index,
-            e.cast(),
-            tv_out.cast(),
-            err,
-        )
-    }
-}
-#[inline]
-pub unsafe fn sift_f2d_router_wants_part(router: *const c_void, pgen: u64) -> bool {
-    unsafe { crate::f2::storage::cube::scope::sift_scope_router_wants_part(router.cast(), pgen) }
-}
-#[inline]
 pub unsafe fn sift_f2d_router_part_ngranules(router: *const c_void, pgen: u64) -> u64 {
     unsafe {
         u64::from(
             crate::f2::storage::cube::scope::sift_scope_router_part_ngranules(router.cast(), pgen),
         )
     }
-}
-#[inline]
-pub unsafe fn sift_f2d_router_filter_spans(
-    router: *const c_void,
-    pgen: u64,
-    items: *mut [u32; 2],
-    nspans: c_int,
-) -> c_int {
-    unsafe {
-        crate::f2::storage::cube::scope::sift_scope_router_filter_spans(
-            router.cast(),
-            pgen,
-            items,
-            nspans,
-        )
-    }
-}
-#[inline]
-pub unsafe fn sift_f2d_router_wants(router: *const c_void, pgen: u64, g: u32) -> bool {
-    unsafe { crate::f2::storage::cube::scope::sift_scope_router_wants(router.cast(), pgen, g) }
 }
 #[inline]
 pub unsafe fn sift_f2d_prune_leaves(tests: *const c_void, ntests: c_int, leaves: *mut bool) {
@@ -172,10 +132,6 @@ pub unsafe fn sift_f2d_skip_probe_kind_try(
             )
         })
     }
-}
-#[inline]
-pub unsafe fn sift_f2d_daymask_overlaps(dm: *const c_void, g: u32, lo: i64, hi: i64) -> bool {
-    unsafe { crate::f2::storage::meta::daymask::sift_daymask_overlaps(dm.cast(), g, lo, hi) }
 }
 #[inline]
 pub unsafe fn sift_f2d_lazy_granule_load_try(

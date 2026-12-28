@@ -371,7 +371,7 @@ fn unlock_buf_opt(buf: &mut i32) {
         *buf = 0;
     }
 }
-pub(super) unsafe extern "C" fn dd_op_rs(
+pub(super) unsafe fn dd_op_rs(
     ctx: *mut c_void,
     op: c_int,
     a_p: *mut CDiskOpArg,

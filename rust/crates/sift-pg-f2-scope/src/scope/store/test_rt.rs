@@ -62,24 +62,9 @@ use std::fmt::Write as _;
 unsafe fn sift_scope_am_owner(storage: *const CScopeStorageFull) -> *mut c_void {
     unsafe { crate::f2::scope::common::sift_scope_am_owner(storage.cast()) }
 }
-#[inline]
-unsafe fn sift_v3_part_owner_at(m: &SiftScopeMetaC, i: u32) -> u64 {
-    unsafe { crate::f2::cube::api_io::sift_v3_part_owner_at(m, i) }
-}
-#[inline]
-unsafe fn sift_v3_resolve_local(
-    m: *const SiftScopeMetaC,
-    owner: u64,
-    base_g: u64,
-    pgen: *mut u64,
-    pgran: *mut u32,
-) -> bool {
-    unsafe { crate::f2::cube::api_io::sift_v3_resolve_local(m, owner, base_g, pgen, pgran) }
-}
-#[inline]
-unsafe fn sift_v3_unreachable_bytes(m: &SiftScopeMetaC) -> u64 {
-    unsafe { crate::f2::cube::api_io::sift_v3_unreachable_bytes(m) }
-}
+use crate::f2::cube::api_io::sift_v3_part_owner_at;
+use crate::f2::cube::api_io::sift_v3_resolve_local;
+use crate::f2::cube::api_io::sift_v3_unreachable_bytes;
 #[inline]
 unsafe fn sift_scope_cube_live(
     m: &SiftScopeMetaC,
@@ -99,10 +84,7 @@ unsafe fn sift_scope_ring_excl_mask(
 ) -> u64 {
     unsafe { crate::f2::cube::api_build::sift_scope_ring_excl_mask(m, r.cast(), ring) }
 }
-#[inline]
-unsafe fn sift_v3_key_months(m: *const SiftScopeMetaC, k: u32, out: *mut *mut i32) -> u32 {
-    unsafe { crate::f2::cube::api_io::sift_v3_key_months(m, k, out) }
-}
+use crate::f2::cube::api_io::sift_v3_key_months;
 #[inline]
 unsafe fn sift_scube_write(d: *mut StringInfoDataC, c: *const SiftScopeCubeAccC) {
     unsafe { crate::f2::cube::api_io::sift_scube_write(d.cast(), c) }

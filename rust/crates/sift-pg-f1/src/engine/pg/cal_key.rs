@@ -11,7 +11,6 @@ use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::leaf::pg;
 use crate::pagg::types::sift_cpagg_cal_cell;
 use crate::root::pg_callbacks::{mcxt_switch, palloc_cur};
-use crate::root::scan_sample_exports::sift_rs_eng_cal_bin_cells;
 use crate::store_run::sift_f1_att_leaf;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
@@ -142,7 +141,11 @@ unsafe fn cal_key_open_impl(
         let mut x: *mut c_void = ptr::null_mut();
         let l: *const SiftSrcLeafC = if !bin.is_null() {
             let br = &*bin;
-            cells = sift_rs_eng_cal_bin_cells(br.status as c_int, br.stride_us, br.origin);
+            cells = sift_f1_col::engine_logic::cal_bin_cells(
+                br.status as c_int,
+                br.stride_us,
+                br.origin,
+            );
             if d.is_null() {
                 sift_f1_att_leaf(lay, key.attno)
             } else {

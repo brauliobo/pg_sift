@@ -63,11 +63,8 @@ pub(crate) fn sift_scope_day_end(day_id: i32) -> i64 {
     (i64::from(day_id) + 1) * SIFT_AGG_USECS_PER_DAY
 }
 #[inline]
-const fn day_time_in_range(ts: i64) -> bool {
+pub const fn sift_day_time_ok(ts: i64) -> bool {
     ts >= i64::MIN + 40 * SIFT_AGG_USECS_PER_DAY && ts <= i64::MAX - 40 * SIFT_AGG_USECS_PER_DAY
-}
-pub fn sift_day_time_ok(ts: i64) -> bool {
-    day_time_in_range(ts)
 }
 pub(crate) fn sift_scope_year_of(month_id: i32) -> i32 {
     2000 + floor_div64(i64::from(month_id), 12) as i32
@@ -279,7 +276,7 @@ pub unsafe fn sift_rs_f2a_sday_add_rows(
     unsafe {
         let rr = r;
         crate::f2::cube::for_each_timed_row(r, sel, nsel, |row, ts| {
-            if !day_time_in_range(ts) {
+            if !sift_day_time_ok(ts) {
                 return SiftStatus::Ok;
             }
             let de =

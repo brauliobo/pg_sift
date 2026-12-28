@@ -8,6 +8,7 @@
 //! live-generation pruning, and vacuum/auto-defrag policy state machines into
 //! `#![forbid(unsafe_code)]` Rust.
 
+pub use crate::core_gscan_engine::{SIFT_TBL_DEL_DELETED, SIFT_TBL_DEL_SELF, SIFT_TBL_DEL_UPDATED};
 use sift_abi::align::align8;
 use sift_abi::bytes::u16_at;
 use sift_abi::bytes::u64_at;
@@ -34,10 +35,6 @@ const TBL_HDR_FLAGS_OFF: usize = 6;
 const TBL_HDR_SLOT_OFF: usize = 16;
 const TBL_REC_ALIGN: usize = 4;
 const TBL_REC_INLINE_LEN_OFF: usize = 14;
-
-pub const SIFT_TBL_DEL_SELF: i32 = 1;
-pub const SIFT_TBL_DEL_DELETED: i32 = 3;
-pub const SIFT_TBL_DEL_UPDATED: i32 = 4;
 
 // ============================================================================
 // 1. Per-relation cache & `rd_amcache` retirement state machine (`core_pg.c`)

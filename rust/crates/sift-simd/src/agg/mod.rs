@@ -556,10 +556,6 @@ pub fn sum_i64_scalar(v: &[i64], mask: Option<&[u64]>) -> i128 {
     s as i128
 }
 
-pub fn sum_i64_checked_scalar(v: &[i64], mask: Option<&[u64]>) -> Option<i64> {
-    i64::try_from(sum_i64_scalar(v, mask)).ok()
-}
-
 pub fn sum_f64_scalar(v: &[f64], mask: Option<&[u64]>, init: f64) -> f64 {
     f64_tail_sum([0.0; 8], v, mask, 0, init)
 }

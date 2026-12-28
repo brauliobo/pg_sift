@@ -22,9 +22,8 @@ use crate::f2::storage::root::tail::prims::{
 use crate::f2::storage::source_root::{
     F2RsCardKeepMetaC, F2RsPartFpEntryC, F2RsPartKeyC, F2RsPlanPartStatInC, F2RsPlanPartStatsOutC,
     sift_f2rs_admit_directory_bytes, sift_f2rs_aggregate_plan_part_stats,
-    sift_f2rs_build_part_id_table, sift_f2rs_fingerprint_plan_parts,
-    sift_f2rs_match_next_scope_maps, sift_f2rs_match_reused_partlists, sift_f2rs_part_id_table_len,
-    sift_f2rs_plan_snap_memo_get, sift_f2rs_plan_snap_memo_put, sift_f2rs_should_keep_card_view,
+    sift_f2rs_fingerprint_plan_parts, sift_f2rs_part_id_table_len, sift_f2rs_plan_snap_memo_get,
+    sift_f2rs_plan_snap_memo_put, sift_f2rs_should_keep_card_view,
 };
 use crate::guard::{opt_slice, run_ffi};
 use crate::host::sift_host_mcxt_register_cb;

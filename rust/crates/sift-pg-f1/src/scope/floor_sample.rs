@@ -27,8 +27,7 @@ unsafe extern "C" {
 use crate::conn::pg::dispatch::{
     sift_r3_dir_read_full, sift_r3_dir_segs_raw, sift_r3_meta_floor_get, sift_r3_meta_floor_put,
     sift_r3_pg_prng_range, sift_r3_pg_prng_seed, sift_r3_scope_carry_info,
-    sift_r3_scope_dir_update_lower, sift_r3_scope_dir_update_put, sift_r3_scope_precheck_info,
-    sift_r3_scope_precheck_minor_err, sift_r3_scope_sample_check_refuse,
+    sift_r3_scope_dir_update_put, sift_r3_scope_precheck_info, sift_r3_scope_sample_check_refuse,
     sift_r3_scope_sample_close, sift_r3_scope_sample_open, sift_r3_scope_sample_run,
 };
 fn has_entities(segs: &[SiftSegEntry]) -> bool {
@@ -122,7 +121,7 @@ pub unsafe fn sift_rs_scope_floor_lower(
             }
             crate::execution_kernels::sift_dir_free(dir);
             if change {
-                sift_r3_scope_dir_update_lower(index, mine)?;
+                crate::leaf::pg::lower_directory(index.cast(), mine.cast_mut().cast())?;
             }
             Ok(())
         };
@@ -261,7 +260,7 @@ pub unsafe fn sift_rs_scope_precheck(
         if crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
             < i32::from(SIFT_COL_FORMAT_PRESENCE)
         {
-            sift_r3_scope_precheck_minor_err(index)?;
+            crate::leaf::pg::scope_index_error(index.cast())?;
         }
         #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
         let mut min_blocks = SCOPE_SAMPLE_MIN_BLOCKS;

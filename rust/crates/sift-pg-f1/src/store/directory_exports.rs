@@ -323,13 +323,6 @@ pub extern "C" fn sift_store_dir_test_leave(publish: bool) {
     }
 }
 #[cfg(feature = "testing")]
-pub fn sift_store_dir_test_books() {
-    let mut updates = 0;
-    if unsafe { sift_rs_f1_dir_test_books(&mut updates) } == 1 {
-        f1c_test_fault_error(true, updates);
-    }
-}
-#[cfg(feature = "testing")]
 pub extern "C" fn sift_store_dir_test_point(after: bool) {
     let mut kind = 0;
     let mut msg_kind = 0;

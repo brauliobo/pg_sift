@@ -281,7 +281,7 @@ pub unsafe fn call_c(op: u32, a: &mut F2AggLeafArgs, err: *mut SiftErrBuf) -> Si
 pub const A_MCXT_CREATE: u32 = 1; // w[0]: 0=allocset, 1=exact, 2=small, 3=cache_cx, 4=cache_cx_in
 pub const A_MEM_TRACKER: u32 = 3; // w[0]: 0=init, 1=end, 2=would_exceed, 3=alloc, 4=pressure, 5=used, 6=budget_bytes, 7=init_sub, 8=topk_new, 9=topk_end
 pub const A_LIST_OP: u32 = 10; // w[0]: 0=len, 1=nth, 2=nth_int, 3=nth_oid, 4=free, 5=lappend, 6=lappend_oid, 7=lappend_int, 8=append_uniq_ptr, 9=append_uniq_oid, 10=list_concat_copy, 11=list_member, 12=lcons_del_oid, 13=list_make1/2/5
-pub const A_BMS_OP: u32 = 11; // w[0]: 0=is_member, 1=free, 2=copy, 3=del_member, 4=equal, 5=next_member, 6=is_empty, 7=singleton, 8=pull_varattnos, 9=pull_var_clause
+// w[0]: 0=is_member, 1=free, 2=copy, 3=del_member, 4=equal, 5=next_member, 6=is_empty, 7=singleton, 8=pull_varattnos, 9=pull_var_clause
 pub const A_STR_NODE: u32 = 12; // w[0]: 0=strVal, 1=intVal, 2=pstrdup, 3=makeString, 4=copyObject, 5=equal, 6=pg_strcasecmp, 7=makeBoolConst, 8=makeNullConst, 9=makeConst, 10=makeFuncExpr, 11=makeRelabelType
 pub const A_REL_OPEN_CLOSE: u32 = 20; // w[0]: 0=table_open, 1=index_open, 2=rel_open, 3=try_rel_open, 4=try_index_open, 5=try_index_nowait, 6=table_close, 7=index_close, 8=rel_close
 pub const A_REL_META: u32 = 21; // w[0]: 0=basic(rel->oid/am/kind/indrelid/natts/nblocks/tuples/name/descr/loc), 1=indpred/opts, 2=indkey_find, 3=indkey_at, 4=get_rel_name, 5=relid_relam, 6=ns_relname_relid, 7=get_atttype, 8=pgstat_idx_scan, 9=tupdesc_attr, 10=rel_index_list

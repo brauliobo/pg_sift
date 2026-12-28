@@ -250,7 +250,7 @@ pub extern "C" fn sift_rs_f2b_pending_journal_add(index_oid: u32, subxid: u32) {
 pub extern "C" fn sift_rs_f2b_pending_journal_forget(index_oid: u32) {
     PENDING_JOURNALS.with(|p| p.borrow_mut().forget(index_oid));
 }
-pub extern "C" fn sift_rs_f2b_pending_journal_has(index_oid: u32) -> bool {
+pub fn sift_rs_f2b_pending_journal_has(index_oid: u32) -> bool {
     PENDING_JOURNALS.with(|p| p.borrow().contains(index_oid))
 }
 pub extern "C" fn sift_rs_f2b_pending_journal_subxact(
@@ -260,7 +260,7 @@ pub extern "C" fn sift_rs_f2b_pending_journal_subxact(
 ) {
     PENDING_JOURNALS.with(|p| p.borrow_mut().on_subxact(is_abort, subxid, parent_subxid));
 }
-pub extern "C" fn sift_rs_f2b_pending_journal_clear() {
+pub fn sift_rs_f2b_pending_journal_clear() {
     PENDING_JOURNALS.with(|p| p.borrow_mut().clear());
 }
 pub unsafe fn sift_rs_f2b_pending_journal_list(
@@ -282,7 +282,7 @@ pub unsafe fn sift_rs_f2b_pending_journal_list(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2b_group_journals_by_heap(
+pub unsafe fn sift_rs_f2b_group_journals_by_heap(
     joids: *const u32,
     heaps: *const u32,
     n: u32,

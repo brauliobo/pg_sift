@@ -251,11 +251,6 @@ pub(crate) fn type_native(typid: u32) -> Result<bool, SiftError> {
     Ok(agg_type_is_native(b, agg_class(b)))
 }
 
-/// Checks `sift_agg_type_generic`.
-pub fn sift_agg_type_generic(typid: u32) -> bool {
-    rs_out(|| type_generic(typid))
-}
-
 pub(crate) fn type_generic(typid: u32) -> Result<bool, SiftError> {
     let b = base_type(typid)?;
     Ok(agg_type_is_generic(b, agg_class(b)))
@@ -455,7 +450,7 @@ pub unsafe extern "C" fn sift_agg_vec_put_datum(v: *mut CSiftVec, n: u32, typid:
 }
 
 /// Returns vector type for `typid` (`sift_agg_vec_type_of`).
-pub extern "C" fn sift_agg_vec_type_of(typid: u32) -> u32 {
+pub fn sift_agg_vec_type_of(typid: u32) -> u32 {
     rs_out(|| {
         let b = base_type(typid)?;
         Ok(agg_vec_type_of(b, agg_class(b)))

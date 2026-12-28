@@ -132,9 +132,7 @@ pub(crate) unsafe fn sift_f2c_page_unlock(rel: *mut HostRel, blkno: u32) {
     use crate::f2::consts::EXCLUSIVE_LOCK;
     unsafe { UnlockPage(rel, blkno, EXCLUSIVE_LOCK) };
 }
-pub(crate) unsafe fn sift_f2v_rel_id(rel: *mut HostRel) -> u32 {
-    unsafe { sift_xform_pg_rel_id(rel) }
-}
+pub(crate) use self::sift_xform_pg_rel_id as sift_f2v_rel_id;
 pub(crate) unsafe fn sift_f2v_rel_is_index(rel: *mut HostRel) -> bool {
     !unsafe { sift_f2c_rel_is_table(rel) }
 }

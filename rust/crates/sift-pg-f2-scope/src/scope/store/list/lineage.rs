@@ -315,7 +315,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_clustering(
     nkeys: u32,
     total_rows: u64,
     gran_rows: u64,
-    first_key_cb: unsafe extern "C" fn(*const c_void, u32, *mut i64, *mut SiftErrBuf) -> SiftStatus,
+    first_key_cb: unsafe fn(*const c_void, u32, *mut i64, *mut SiftErrBuf) -> SiftStatus,
     cb_arg: *const c_void,
     flags_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {

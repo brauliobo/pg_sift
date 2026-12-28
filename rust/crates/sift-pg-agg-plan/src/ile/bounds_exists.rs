@@ -1,6 +1,5 @@
 use super::native;
 use super::safety::{planned_expr_may_raise_impl, planned_query_may_raise_impl};
-use crate::guard::cstr_or_empty;
 use crate::hooks::pg_op;
 use crate::ile::pg::{
     TAG_CUSTOM_PATH, TAG_NEST_PATH, cstr_ref, expr_type, list_len, list_nth, node_tag, nodes_equal,
@@ -132,18 +131,6 @@ pub fn time_in_range_impl(
         ptr_u64(rtable),
     )
 }
-pub fn agg_time_in_range(
-    n: *mut c_void,
-    lo_us: i64,
-    hi_us: i64,
-    allow_inf: bool,
-    quals: *mut c_void,
-    rtable: *mut sift_abi::PgList,
-) -> bool {
-    ile_pg_entry!(false, {
-        time_in_range_impl(n, lo_us, hi_us, allow_inf, quals, rtable)
-    })
-}
 pub fn ts_arg_safe_in_quals_impl(
     ts_arg: *const c_void,
     quals: *mut c_void,
@@ -170,19 +157,6 @@ pub fn extract_date_range_impl(
     let h = IleBoundsHost::new()?;
     run_extract_date_range(&h, ptr_u64(args), ptr_u64(quals), ptr_u64(rtable))
 }
-pub unsafe fn agg_extract_date_range(
-    args: *mut c_void,
-    quals: *mut c_void,
-    rtable: *mut sift_abi::PgList,
-    lo: &mut i64,
-    hi: &mut i64,
-) -> bool {
-    ile_pg_entry!(false, {
-        Ok(unsafe {
-            crate::ile::pg::write_opt_pair(extract_date_range_impl(args, quals, rtable)?, lo, hi)
-        })
-    })
-}
 pub fn date_op_safe_impl(
     name: &str,
     args: *mut c_void,
@@ -201,19 +175,6 @@ pub fn date_op_safe_impl(
         ptr_u64(queries),
         ignore_bc_trunc,
     )
-}
-pub unsafe fn agg_date_op_safe(
-    name: *const c_char,
-    args: *mut c_void,
-    quals: *mut c_void,
-    rtable: *mut sift_abi::PgList,
-    queries: *mut sift_abi::PgList,
-    ignore_bc_trunc: bool,
-) -> bool {
-    ile_pg_entry!(false, {
-        let nm = unsafe { cstr_or_empty(name) };
-        date_op_safe_impl(nm, args, quals, rtable, queries, ignore_bc_trunc)
-    })
 }
 /* ---- 2. exists_raise (`sift_agg_keyed_dim_may_raise`) ---- */
 fn same_srf_contract(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Result<bool, SiftError> {

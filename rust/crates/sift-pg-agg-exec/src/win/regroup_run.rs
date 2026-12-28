@@ -30,7 +30,7 @@ use crate::win::plan_node::window_keep;
 use crate::win::regroup::{
     CRegroupOrdKey, drain_to_spill, sift_rs_win_rg_drop, sift_rs_win_rg_fits,
     sift_rs_win_rg_memory_batch, sift_rs_win_rg_new, sift_rs_win_rg_push_row,
-    sift_rs_win_rg_seal_vec, sift_rs_win_rg_spill_peers, sift_rs_win_rg_type_ok,
+    sift_rs_win_rg_seal_vec, sift_rs_win_rg_spill_peers,
 };
 use crate::win::spill_run::{
     CSiftWinSpill, sift_win_spill_begin, sift_win_spill_end, sift_win_spill_put,
@@ -613,7 +613,7 @@ pub unsafe fn sift_win_regroup_over(
             let mut types = [0u32; SIFT_AGG_MAX_COLS];
             for c in 0..(nc as usize) {
                 invariant_check(
-                    sift_rs_win_rg_type_ok(rg.vtype[c]),
+                    sift_agg_exec::win::regroup::regroup_type_ok(rg.vtype[c]),
                     "window: a column of a type the partition regroup does not hold",
                 )?;
                 types[c] = rg.vtype[c];

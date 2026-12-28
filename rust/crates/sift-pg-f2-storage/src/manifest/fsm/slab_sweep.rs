@@ -367,7 +367,7 @@ pub unsafe fn sift_rs_fsm_alloc_touch_track(loc: *const CRsRelLocator, subid: u3
 }
 pub unsafe fn sift_rs_fsm_alloc_touch_drain(
     clear_only: bool,
-    on_loc: Option<unsafe extern "C" fn(*const CRsRelLocator)>,
+    on_loc: Option<unsafe fn(*const CRsRelLocator)>,
 ) {
     if clear_only {
         ALLOC_TOUCHED.with(|cell| cell.borrow_mut().clear());
@@ -385,7 +385,7 @@ pub unsafe fn sift_rs_fsm_alloc_touch_subxact(
     is_abort: bool,
     subid: u32,
     parent_subid: u32,
-    on_abort: Option<unsafe extern "C" fn(*const CRsRelLocator)>,
+    on_abort: Option<unsafe fn(*const CRsRelLocator)>,
 ) {
     if is_abort {
         let locs = ALLOC_TOUCHED.with(|cell| cell.borrow_mut().abort_subxact(subid));

@@ -1,17 +1,15 @@
 //! Pure-Rust ASOF join planner helpers, plan decoding, dim-batch packing, and
 //! sans-IO execution state machine (`src/agg/join/asof_run.c`).
 
+pub use crate::analytical_plan::{OID_INT4, OID_INT8};
+pub use crate::hybrid_scan::OID_DATE;
+pub(crate) use crate::hybrid_scan::OID_TIMESTAMP;
 use core::cmp::Ordering;
 use sift_abi::pg::TIMESTAMPTZOID;
 
 use crate::join::exec::CSiftAsofStats;
 use crate::join::exec::SIFT_ASOF_BACKWARD;
 use crate::unnest_exec::opt_bit_at;
-
-pub const OID_INT8: u32 = 20;
-pub const OID_INT4: u32 = 23;
-pub const OID_DATE: u32 = 1082;
-pub(crate) const OID_TIMESTAMP: u32 = 1114;
 
 pub(crate) const BT_LESS_STRAT: i32 = 1;
 pub const BT_LESS_EQUAL_STRAT: i32 = 2;

@@ -3,17 +3,16 @@ pub(crate) mod calls;
 use crate::f2::cube::abi::{
     SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC,
     SiftScopeParMergePlanC, SiftScopePartMapEntryC, SiftScopePartSwapC, SiftScopeSectionC,
-    SiftScopeShapeC, SiftScopeWriteC, StringInfoDataC, sift_f2a_bytes_read, sift_f2a_scope_part_at,
+    SiftScopeWriteC, StringInfoDataC, sift_f2a_bytes_read, sift_f2a_scope_part_at,
     sift_f2a_scope_root_at, sift_f2a_scope_write,
 };
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 pub(crate) use crate::f2::preagg::pdl::derived_am::sift_derived_refresh_mode;
 use crate::host::{
     sift_mem_budget_bytes, sift_mem_delete_release, sift_mem_end, sift_mem_init_sub,
-    sift_mem_raw_bytes, sift_mem_trim_os, sift_mem_used, sift_par_barrier_finish,
-    sift_par_barrier_join, sift_par_barrier_leave, sift_progress_build, sift_progress_build_count,
-    sift_progress_build_end, sift_progress_build_inputs, sift_progress_build_unit,
-    sift_progress_checkpoint, sift_progress_in_build,
+    sift_mem_raw_bytes, sift_mem_used, sift_par_barrier_finish, sift_par_barrier_join,
+    sift_par_barrier_leave, sift_progress_build, sift_progress_build_inputs,
+    sift_progress_build_unit, sift_progress_checkpoint, sift_progress_in_build,
 };
 use crate::scope::store::abi::{
     CDerivedBuild, CDerivedLedger, CDerivedLinkHeader, CDerivedRecord, CMemTracker,
@@ -307,18 +306,6 @@ pub(crate) unsafe fn sift_pg_w6b_progress_build(rel: *mut HostRel, phase: *const
 }
 pub(crate) use crate::f2::cube::abi::externs::refresh::sift_f2a_bld_progress_phase as sift_pg_w6b_progress_build_phase;
 #[inline]
-pub(crate) fn sift_pg_w6b_progress_build_count(a: u64, b: u64) {
-    sift_progress_build_count(a, b);
-}
-#[inline]
-pub(crate) fn sift_pg_w6b_progress_build_end() {
-    sift_progress_build_end();
-}
-#[inline]
-pub(crate) fn sift_pg_w6b_progress_in_build() -> bool {
-    sift_progress_in_build()
-}
-#[inline]
 pub(crate) fn sift_pg_w6b_progress_unit() {
     sift_progress_build_unit();
     if sift_progress_in_build() {
@@ -345,10 +332,6 @@ pub(crate) unsafe fn sift_pg_w6b_mem_used(mem: *mut CMemTracker) -> usize {
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_mem_delete_release(cx: *mut HostMemCtx) {
     unsafe { sift_mem_delete_release(cx) };
-}
-#[inline]
-pub(crate) fn sift_pg_w6b_mem_trim_os() {
-    sift_mem_trim_os();
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_mem_raw_maint() -> u64 {

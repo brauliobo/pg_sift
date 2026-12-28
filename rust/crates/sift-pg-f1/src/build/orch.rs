@@ -11,8 +11,8 @@ use crate::pg::mcxt::host_mcxt_reset;
 #[cfg(feature = "testing")]
 use crate::root::chunk_spool::sift_rs_chunkspool_bytes;
 use crate::root::chunk_spool::{
-    sift_rs_chunkspool_add_rows, sift_rs_chunkspool_close, sift_rs_chunkspool_create,
-    sift_rs_chunkspool_read_into, sift_rs_chunkspool_seal,
+    sift_rs_chunkspool_add_rows, sift_rs_chunkspool_create, sift_rs_chunkspool_read_into,
+    sift_rs_chunkspool_seal,
 };
 use crate::root::rowfile::{
     sift_rs_rowfile_bytes, sift_rs_rowfile_close, sift_rs_rowfile_create, sift_rs_rowfile_get,
@@ -253,8 +253,8 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
     rcx: *mut HostMemCtx,
     row: *mut SiftColRowC,
     batch_io: *mut *mut SiftColBatchC,
-    flush_run_cb: unsafe extern "C" fn(ctx: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus,
-    switch_rcx_cb: unsafe extern "C" fn(rcx: *mut HostMemCtx) -> *mut HostMemCtx,
+    flush_run_cb: unsafe fn(ctx: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus,
+    switch_rcx_cb: unsafe fn(rcx: *mut HostMemCtx) -> *mut HostMemCtx,
     ctx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -308,7 +308,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                                 host_result!(flush_run_cb(ctx))?;
                             }
                         }
-                        sift_rs_chunkspool_close(c)?;
+                        crate::root::chunk_spool::close_spool_inner(c.cast())?;
                     }
                 } else {
                     let (f, rk) = (*files.add(k), *rows_cnt.add(k));
@@ -380,7 +380,7 @@ pub unsafe fn sift_rs_colb_old_check_segs(
         idx_sc: *const SiftColSchema,
         view: *mut c_void,
     ) -> bool,
-    xstamp_ok_cb: unsafe extern "C" fn(ents: *const SiftSegEntry, n: c_int) -> bool,
+    xstamp_ok_cb: unsafe fn(ents: *const SiftSegEntry, n: c_int) -> bool,
     in_out: *mut SiftSegEntry,
     nin_out: &mut c_int,
     bufs_out: *mut SiftSegEntry,

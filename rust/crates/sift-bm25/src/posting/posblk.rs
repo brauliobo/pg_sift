@@ -2,6 +2,7 @@
 //!
 //! Matches `src/bm25/posblk.c` and `src/bm25/pos.c` bit-for-bit.
 
+use crate::posting::posblk_stream::{BLK_MULTI, BLK_RAW};
 use sift_abi::varint::put_varint;
 use sift_host::SiftError;
 
@@ -11,8 +12,6 @@ pub const SIFT_POS_EVERY: usize = 32;
 pub(crate) const SIFT_POS_SHIFT: u32 = 5;
 
 const BLK_WIDTH_MASK: u8 = 0x3F;
-const BLK_MULTI: u8 = 0x40;
-const BLK_RAW: u8 = 0x80;
 const RICE_BITS: usize = 4;
 const RICE_MAX: usize = 15;
 

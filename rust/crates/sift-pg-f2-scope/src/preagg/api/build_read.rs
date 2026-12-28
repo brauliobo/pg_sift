@@ -57,7 +57,7 @@ pub(crate) unsafe fn sift_preagg_want_predicate(input: *const c_void, want: *mut
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_preagg_physical_columns(
+pub(crate) unsafe fn sift_preagg_physical_columns(
     input: *const c_void,
     want: *const bool,
 ) -> *mut bool {
@@ -211,7 +211,7 @@ pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
         read_ok && !any_pass
     }
 }
-unsafe extern "C" fn rem_want_cb(
+unsafe fn rem_want_cb(
     want: *const bool,
     pred_want: *const bool,
     pass: *const bool,

@@ -15,7 +15,6 @@ use crate::scope::store::cow::root::{
     CScopeChunkExtent, sift_rs_f2b_cow_logical_to_phys, sift_rs_f2b_cow_root_crc,
 };
 use crate::scope::store::dj_rt::sift_pg_col_meta_upgrade_minor;
-use crate::scope::store::hooks_exec2::sift_rs_f2b_cow_validate_root_hdr;
 use crate::scope::store::impact_members::CScopeKeyRangeChunk;
 use crate::scope::store::pack_open::{
     CSiftManifestScopeRef, sift_rs_f2b_scope_file_read, sift_rs_f2b_scope_file_seek,
@@ -391,7 +390,7 @@ pub(crate) unsafe fn read_root_hdr(
             (&raw mut h).cast(),
             err,
         ))?;
-        let rc = sift_rs_f2b_cow_validate_root_hdr(
+        let rc = sift_f2_scope_store::hooks_exec2::cow_validate_root_hdr(
             h.magic,
             F2B_ROOT_MAGIC,
             h.nextents,

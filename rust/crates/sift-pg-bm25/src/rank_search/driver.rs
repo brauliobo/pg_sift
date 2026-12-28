@@ -115,7 +115,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
         }
         if shared {
             r.par_active = true;
-            if crate::par_api::sift_par_claim_wbuf(r.par.cast()) {
+            if crate::dispatch::par::par_claim_wbuf_raw(r.par.cast()) {
                 if (*r.plan).complement {
                     rank_units_rs(r, &mut stg, err)?;
                 } else {
@@ -535,7 +535,7 @@ pub unsafe fn sift_rs_r3_rank_dead_tid(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_rank_next(
+pub unsafe fn sift_rs_r3_rank_next(
     r: *mut Ranker,
     tid: *mut CItemPointerData,
     score: *mut f32,

@@ -13,7 +13,6 @@ use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
 
-use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
 use sift_host::SiftError;
 use sift_plan_ir::cte::fold_driver::run_fold_consts;
 use sift_plan_ir::cte::read_eval_driver::run_float_agg_ok;
@@ -29,12 +28,12 @@ use crate::plan::cte::leaf::{
     FD_Q_DCLAUSE, FD_Q_GCLAUSE, FD_Q_HAS_AGGS, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_SCLAUSE,
     FD_Q_TLIST, FD_Q_WCLAUSE, FD_RTE_CTE_LVL, FD_RTE_EREF, FD_RTE_JOINALIASVARS, FD_RTE_KIND,
     FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE,
-    FD_SUBQ_SUBPLAN, FD_TE_SGREF, NK_AGGREF, NK_CASE, NK_CASETEST, NK_CONST, NK_DISTINCT, NK_FROM,
-    NK_FUNC, NK_JOIN, NK_LIST, NK_NULLIF, NK_OP, NK_PARAM, NK_QUERY, NK_SAOP, NK_SQLVAL,
-    NK_SUBLINK, NK_TE, NK_VAR, PG_CMD_SELECT, PG_RTE_CTE, PG_RTE_JOIN, PG_RTE_RELATION,
-    PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SL_ARRAY, PG_SL_EXPR, QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES, arr_set, fd_get, fd_set, node_tags, p_bms_add, p_bms_member, p_lappend,
-    p_list_free, p_list_len, p_list_make2, p_list_make3, p_list_nth, p_list_slice, with_cstr,
+    FD_SUBQ_SUBPLAN, FD_TE_SGREF, NK_AGGREF, NK_CASETEST, NK_CONST, NK_DISTINCT, NK_FROM, NK_FUNC,
+    NK_JOIN, NK_LIST, NK_NULLIF, NK_OP, NK_PARAM, NK_QUERY, NK_SAOP, NK_SQLVAL, NK_SUBLINK, NK_TE,
+    NK_VAR, PG_CMD_SELECT, PG_RTE_CTE, PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SUBQUERY,
+    PG_RTE_VALUES, PG_SL_ARRAY, PG_SL_EXPR, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES,
+    arr_set, fd_get, fd_set, node_tags, p_bms_add, p_bms_member, p_lappend, p_list_free,
+    p_list_len, p_list_make2, p_list_make3, p_list_nth, p_list_slice, with_cstr,
 };
 use crate::plan::host::client::read;
 
@@ -826,16 +825,7 @@ pub fn make_bool_const(v: bool) -> Result<u64, SiftError> {
     expressions::bool_const(u64::from(v)).map(ptr_u)
 }
 
-pub fn make_var(
-    varno: u32,
-    attno: i16,
-    typid: u32,
-    typmod: i32,
-    collid: u32,
-    levelsup: u32,
-) -> Result<u64, SiftError> {
-    crate::plan::bridge::pg::make_var(varno, attno, typid, typmod, collid, levelsup)
-}
+pub use crate::plan::bridge::pg::make_var;
 
 pub fn make_tle(
     expr: u64,
@@ -862,18 +852,6 @@ pub fn make_tle(
     }
 }
 
-pub fn const_int4_1() -> Result<u64, SiftError> {
-    make_int_const(INT4OID, true, 1)
-}
-
-pub fn const_int8(v: i64) -> Result<u64, SiftError> {
-    make_int_const(INT8OID, false, v)
-}
-
-pub fn const_bool_typid() -> u32 {
-    BOOLOID
-}
-
 pub fn collect_and_clauses(quals: u64, out: &mut Vec<u64>) -> Result<(), SiftError> {
     if quals == 0 {
         return Ok(());
@@ -896,8 +874,4 @@ pub fn unwrap_relabel(mut n: u64) -> u64 {
         n = fd_get(n, crate::plan::cte::leaf::FD_RELABEL_ARG);
     }
     n
-}
-
-pub fn unused_case_tag_guard() -> u8 {
-    NK_CASE
 }

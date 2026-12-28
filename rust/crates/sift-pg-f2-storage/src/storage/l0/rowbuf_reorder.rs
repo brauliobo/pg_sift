@@ -8,8 +8,7 @@ use sift_f2_l0::rowbuf_algo::{
     apply_perm_copy, gather_elem_spans, plan_and_rewrite_estart, trailing_sub_run_start,
 };
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
-pub type SiftRowDrop =
-    unsafe extern "C" fn(rb: *mut SiftRowBuf, r: c_int, arg: *mut c_void) -> bool;
+pub type SiftRowDrop = unsafe fn(rb: *mut SiftRowBuf, r: c_int, arg: *mut c_void) -> bool;
 #[inline]
 fn is_child(rb: &SiftRowBuf, c: usize) -> bool {
     if rb.parent.is_null() {
@@ -136,7 +135,7 @@ struct SubMove {
     sub: u32,
     to: u32,
 }
-unsafe extern "C" fn sub_drops(rb: *mut SiftRowBuf, r: c_int, arg: *mut c_void) -> bool {
+unsafe fn sub_drops(rb: *mut SiftRowBuf, r: c_int, arg: *mut c_void) -> bool {
     unsafe {
         let (buf, m) = (&mut *rb, &*arg.cast::<SubMove>());
         let slot = &mut *buf.subxid.add(r as usize);

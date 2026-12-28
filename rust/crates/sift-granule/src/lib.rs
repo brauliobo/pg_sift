@@ -35,18 +35,12 @@ pub use vec::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 /* ===================== Wire Format Constants ===================== */
 
 pub const GRANULE_ROWS: usize = 8192;
-pub const GRANULE_HDR_PREFIX: usize = 16;
-pub const CHUNK_REF_SIZE: usize = 16;
-pub const GRANULE_DESC_SIZE: usize = 64;
 pub(crate) const CHUNK_FRAME_HDR_SIZE: usize = 8;
 
 pub(crate) const FRAME_ROWS: usize = 256;
 
 pub const GDESC_ALL_FROZEN: u16 = 1 << 0;
 
-pub const ENC_NULL_SPARSE: u16 = 0x0100;
-pub const ENC_PART_DICT: u16 = 0x0200;
-pub const ENC_NONNULL_SPARSE: u16 = 0x0400;
 pub(crate) const ENC_KEY_ALL_PRESENT: u16 = 0x0800;
 pub(crate) const ENC_KEY_ALL_ABSENT: u16 = 0x1000;
 pub(crate) const ENC_KEY_EQ_VALID: u16 = 0x2000;
@@ -65,7 +59,6 @@ pub(crate) const CHUNK_ELEMS: u16 = 1 << 5;
 pub(crate) const COLTAG_UNKNOWN: u8 = sift_abi::col::SIFT_COLTAG_UNKNOWN;
 pub const COLTAG_NONE: u8 = sift_abi::col::SIFT_COLTAG_NONE;
 pub const COLTAG_JNULL: u8 = sift_abi::col::SIFT_COLTAG_JNULL;
-pub const COLTAG_OBJECT: u8 = sift_abi::col::SIFT_COLTAG_OBJECT;
 
 pub const CENC_INT_FOR: u16 = 2;
 pub const CENC_INT_DELTA: u16 = 3;

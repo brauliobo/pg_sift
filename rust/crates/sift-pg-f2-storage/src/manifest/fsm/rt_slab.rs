@@ -3,9 +3,7 @@ use crate::f2::manifest::fsm::alloc::{
 };
 use crate::f2::manifest::fsm::check::sift_rs_fsm_stats_fast;
 use crate::f2::manifest::fsm::core::sift_fsm_slab_insert;
-use crate::f2::manifest::fsm::ops::{
-    sift_rs_fsm_meta_below_reserve, sift_rs_fsm_slab_free_class, sift_rs_fsm_slab_take_window,
-};
+use crate::f2::manifest::fsm::ops::{sift_rs_fsm_slab_free_class, sift_rs_fsm_slab_take_window};
 use crate::f2::manifest::fsm::page::{sift_fsm_root_seal, sift_fsm_slab_page_seal};
 use crate::f2::manifest::fsm::rt::{
     fsm_meta_mut, high_water_check_inner, pop_class_in_inner, read_root_inner,
@@ -240,7 +238,12 @@ pub(crate) fn slab_meta_take_inner(c: &CFsmCtx) -> Result<u32, SiftError> {
             } else {
                 0
             };
-            sift_rs_fsm_meta_below_reserve(m.meta_free_count, ns, m.quarantine_extents, sp)
+            sift_f2_fsm::slab::meta_below_reserve_raw(
+                m.meta_free_count,
+                ns,
+                m.quarantine_extents,
+                sp,
+            )
         };
         let blk = if below {
             INVALID_BLOCK_NUMBER

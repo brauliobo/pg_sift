@@ -1,6 +1,7 @@
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::{CChunk, CFsstChunk, CGranuleView};
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartSpec};
+pub(crate) use crate::f2::storage::build::metadata_hooks::sift_f2d_mcxt_switch as sift_f2s3_chk_mcxt_switch;
 use crate::f2::storage::meta::key_enc::SiftKeyValC;
 use crate::f2::storage::root::check::{CDynStats, CKllSec};
 use core::ffi::{c_char, c_int, c_void};
@@ -9,11 +10,6 @@ use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::host_result;
-pub(crate) unsafe fn sift_f2s3_chk_mcxt_switch(
-    cx: *mut sift_abi::HostMemCtx,
-) -> *mut sift_abi::HostMemCtx {
-    unsafe { crate::f2::storage::build::metadata_hooks::sift_f2d_mcxt_switch(cx) }
-}
 pub(crate) unsafe fn sift_f2s3_chk_part_open_try(
     rel: *mut HostRel,
     d: *const CSiftPartDesc,

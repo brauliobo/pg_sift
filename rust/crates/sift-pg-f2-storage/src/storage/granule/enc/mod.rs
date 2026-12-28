@@ -488,12 +488,7 @@ struct IntFrameArg {
     vals: *const i64,
     opt: *const CChunkOpts,
 }
-unsafe extern "C" fn put_int_frame_cb(
-    s: *mut CStringInfoData,
-    off: c_int,
-    count: c_int,
-    arg: *mut c_void,
-) {
+unsafe fn put_int_frame_cb(s: *mut CStringInfoData, off: c_int, count: c_int, arg: *mut c_void) {
     unsafe {
         let a = &*arg.cast::<IntFrameArg>();
         let opt = &*a.opt;

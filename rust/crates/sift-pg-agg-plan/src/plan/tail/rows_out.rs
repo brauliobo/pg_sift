@@ -603,16 +603,6 @@ pub fn placeholder_key_impl(p: *mut CAggPlan, n: u64) -> Result<(bool, u64, bool
 
 // ---- Exported C-ABI entrypoints ----
 
-pub unsafe fn sift_agg_rows_window_aggs(expr: *mut c_void) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe { run_pg(0u64, || rows_window_aggs_impl(p2u(expr))) })
-}
-
-pub unsafe fn sift_agg_rows_outputs(p: *mut CAggPlan) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe { run_pg(false, || rows_outputs_impl(p)) }
-}
-
 pub unsafe extern "C" fn sift_agg_nulled_placeholder(
     n: *mut c_void,
     root: *mut sift_abi::HostPlannerInfo,
@@ -633,15 +623,6 @@ pub unsafe extern "C" fn sift_agg_nulled_placeholder(
     }
 }
 
-pub fn sift_agg_placeholder_below_join(n: *const c_void) -> bool {
-    ph_below_join(p2u(n))
-}
-
-pub unsafe fn sift_agg_placeholder_strip(n: *mut c_void) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe { run_pg(0u64, || below_join_strip_mut(p2u(n))) })
-}
-
 pub(crate) fn placeholder_unwrap_impl(root: u64, n: u64) -> Result<u64, SiftError> {
     if n == 0
         || root == 0
@@ -654,21 +635,6 @@ pub(crate) fn placeholder_unwrap_impl(root: u64, n: u64) -> Result<u64, SiftErro
     let mut out = [0u64; 2];
     run_plan_tail_entry(21, &host, &[root, n], &mut out)?;
     Ok(out[0])
-}
-
-pub unsafe fn sift_agg_placeholder_unwrap(
-    root: *const sift_abi::HostPlannerInfo,
-    n: *const c_void,
-) -> *const c_void {
-    if n.is_null()
-        || root.is_null()
-        || nodes::planner_params(root.cast())[1] == 0
-        || tag_of(p2u(n)) != TAG_PHV
-    {
-        return n;
-    }
-    // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe { run_pg(p2u(n), || placeholder_unwrap_impl(p2u(root), p2u(n))) })
 }
 
 pub unsafe extern "C" fn sift_agg_placeholder_strip_strict(n: *mut c_void) -> *mut c_void {
@@ -714,25 +680,6 @@ pub unsafe extern "C" fn sift_agg_placeholder_values(
             if !out_n.is_null() {
                 *out_n = u2p(res);
             }
-            Ok(ok)
-        })
-    }
-}
-
-pub unsafe fn sift_agg_placeholder_key(
-    p: *mut CAggPlan,
-    n: *mut c_void,
-    out_n: &mut *mut c_void,
-    unmatched: &mut bool,
-) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(false, || {
-            let (ok, res, unm) = placeholder_key_impl(p, p2u(n))?;
-
-            *out_n = u2p(res);
-
-            *unmatched = unm;
             Ok(ok)
         })
     }

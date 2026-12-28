@@ -280,13 +280,7 @@ pub(crate) unsafe fn alloc_set_context_create_internal(
         .cast()
     }
 }
-#[inline]
-pub(crate) unsafe fn memory_context_alloc_zero(
-    context: *mut sift_abi::HostMemCtx,
-    size: usize,
-) -> *mut c_void {
-    unsafe { crate::pg::server::MemoryContextAllocZero(context, size) }
-}
+pub(crate) use crate::pg::server::MemoryContextAllocZero as memory_context_alloc_zero;
 #[inline]
 pub(crate) fn palloc(size: usize) -> *mut c_void {
     unsafe { crate::pg::server::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext, size) }

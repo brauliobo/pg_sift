@@ -105,7 +105,7 @@ struct RowCmpVal {
 }
 use crate::leaf::pg_context::{
     sift_r3_pg_bms_add, sift_r3_pg_bms_copy, sift_r3_pg_bms_equal, sift_r3_pg_bms_free,
-    sift_r3_pg_bms_next, sift_r3_pg_cache_adopt_in, sift_r3_pg_mcxt_bytes, sift_r3_pg_mcxt_parent,
+    sift_r3_pg_cache_adopt_in, sift_r3_pg_mcxt_bytes, sift_r3_pg_mcxt_parent,
 };
 use sift_pg_f2_storage::storage::root::plan::cost::sift_f2_integer_leaf;
 unsafe fn rescan_part_drop(pin: *mut c_void, err: &mut SiftErrBuf) {
@@ -373,7 +373,7 @@ pub(crate) unsafe fn rescan_begin_impl(
     sc.nleaf = 0;
     let mut leaf = -1i32;
     loop {
-        leaf = unsafe { sift_r3_pg_bms_next(sc.leaves, leaf) };
+        leaf = unsafe { crate::common::bms_next_member(sc.leaves, leaf) };
         if leaf < 0 {
             break;
         }

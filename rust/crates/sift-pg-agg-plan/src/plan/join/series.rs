@@ -7,7 +7,7 @@ pub use sift_pg_agg_exec::shared::plan::join_series::CSiftSeriesIn;
 use sift_planner::agg2::series_bounds;
 pub use sift_planner::join::exec::CSiftSeriesCursor;
 use sift_planner::join::exec::series_expand;
-pub extern "C" fn sift_series_in(typid: u32, step: i64, left: bool) -> CSiftSeriesIn {
+pub fn sift_series_in(typid: u32, step: i64, left: bool) -> CSiftSeriesIn {
     let (min, max) = series_bounds(typid == INT4OID);
     CSiftSeriesIn {
         lo: ptr::null(),
@@ -34,7 +34,7 @@ unsafe fn value_at(v: *const CSiftVec, r: u32) -> Option<i64> {
         })
     }
 }
-pub unsafe extern "C" fn sift_series_expand(
+pub unsafe fn sift_series_expand(
     input: *const CSiftSeriesIn,
     cur: *mut CSiftSeriesCursor,
     row: *mut u32,

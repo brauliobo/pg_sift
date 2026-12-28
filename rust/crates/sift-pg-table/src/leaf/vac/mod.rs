@@ -27,10 +27,7 @@ use crate::f2::engines::{
     sift_rs_f2_vac_batch_free, sift_rs_f2_vac_batch_new, sift_rs_f2_vac_batch_push,
     sift_rs_f2_vac_batch_stats, sift_rs_f2_vac_plan_chunks,
 };
-use crate::f2::vacuum::{
-    CVacIo, CVacPartMeta, CVacSettlePart, sift_rs_f2_vac_select_dead,
-    sift_rs_f2_vac_should_flush_l0,
-};
+use crate::f2::vacuum::{CVacIo, CVacPartMeta, CVacSettlePart, sift_rs_f2_vac_select_dead};
 use crate::f2::vm::{
     sift_tbl_vm_orphan_prep, sift_tbl_vm_orphan_prep_complete, sift_tbl_vm_orphan_prep_free,
     sift_tbl_vm_vacuum_opts,
@@ -540,10 +537,10 @@ fn vc_reclaim_ex(r: *mut c_void, ke: bool) -> Result<bool, SiftError> {
     )?;
     Ok(true)
 }
-extern "C" fn vc_did_commit_cb(_ctx: *mut c_void, x: u32) -> bool {
+fn vc_did_commit_cb(_ctx: *mut c_void, x: u32) -> bool {
     (unsafe { sift_f2_pg_xid_flags(x) } & 4) != 0
 }
-extern "C" fn vc_xmin_aborted_cb(ctx: *mut c_void, x: u32) -> bool {
+fn vc_xmin_aborted_cb(ctx: *mut c_void, x: u32) -> bool {
     unsafe { sift_xid_horizon_status(ctx.cast(), x) == SIFT_H_ABORTED }
 }
 fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
@@ -572,7 +569,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
             } else {
                 0
             };
-            if sift_rs_f2_vac_should_flush_l0(
+            if sift_table_am::f2_vac_orch::vac_should_flush_l0(
                 has_l0,
                 vr.ag,
                 has_pd,

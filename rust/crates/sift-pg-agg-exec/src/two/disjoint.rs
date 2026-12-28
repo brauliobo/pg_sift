@@ -11,10 +11,8 @@ use crate::two::abi::{
     pg_expr_type_info, pg_lappend_int, pg_strip_nulling, pg_strip_relabel, two_call,
 };
 use crate::two::plan_bridges::{
-    CTwoSummaryMemo, sift_rs_two_arm_raw_cost, sift_rs_two_arm_scope_cost,
-    sift_rs_two_arm_stored_blend, sift_rs_two_arm_stored_fallback_cost,
-    sift_rs_two_arm_summary_oid, sift_rs_two_common_key_mask, sift_rs_two_memo_find,
-    sift_rs_two_memo_put,
+    CTwoSummaryMemo, sift_rs_two_arm_scope_cost, sift_rs_two_arm_summary_oid,
+    sift_rs_two_common_key_mask, sift_rs_two_memo_find, sift_rs_two_memo_put,
 };
 use crate::two::plan_exports::{
     CTwoDisjointCell, sift_rs_two_arm_stored_cells, sift_rs_two_find_per_gran_pair,
@@ -518,7 +516,7 @@ pub unsafe fn two_arm_cost(
                     if let Some(r) = summary_read_out {
                         *r = sum_read_val;
                     }
-                    return Ok(sift_rs_two_arm_stored_blend(
+                    return Ok(sift_agg_two::plan::two_arm_stored_blend(
                         stored,
                         read_cost / stored,
                         cp_total,
@@ -526,9 +524,14 @@ pub unsafe fn two_arm_cost(
                     ));
                 }
             }
-            sift_rs_two_arm_stored_fallback_cost(cp_total, cp_rows, cpu_tuple_cost, stored)
+            sift_agg_two::plan::two_arm_stored_fallback_cost(
+                cp_total,
+                cp_rows,
+                cpu_tuple_cost,
+                stored,
+            )
         } else {
-            sift_rs_two_arm_raw_cost(cp_total, cp_rows, cpu_tuple_cost)
+            sift_agg_two::plan::two_arm_raw_cost(cp_total, cp_rows, cpu_tuple_cost)
         };
         if let Some(o) = summary_oid_out {
             *o = sum_oid_val;

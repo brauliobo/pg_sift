@@ -18,9 +18,9 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
     bms_add, bms_copy, bms_count, bms_del, bms_free, bms_intersect, bms_is_empty, bms_is_member,
     bms_is_subset, bms_next, bms_overlap, bms_singleton, bms_singleton_member, cat, collect_rtis,
-    copy_obj, cstr_to_pg, exec, expr_eq, expr_type_mod_coll, extract_plain_var_op2, guc_snapshot,
-    lappend, list_len, list_make1, list_member_oid, list_nth, make_text_const_cstr, p2u,
-    pg_alloc_typed, rel_at, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
+    copy_obj, exec, expr_eq, expr_type_mod_coll, extract_plain_var_op2, guc_snapshot, lappend,
+    list_len, list_make1, list_member_oid, list_nth, make_text_const_cstr, p2u, rel_at, rte_fetch,
+    scope_pg_call, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
 use core::ffi::{c_char, c_int, c_void};

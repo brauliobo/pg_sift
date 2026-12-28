@@ -7,8 +7,8 @@ use super::super::ent_rt::{
     sift_f2s_leaf_direct, sift_f2s_leaf_shape, sift_f2s_parts_add, sift_f2s_parts_new,
 };
 use super::super::fuse_refresh::{
-    F2bFuseSpecHoldC, sift_rs_f2b_fuse_can_use_phase3, sift_rs_f2b_fuse_part_align,
-    sift_rs_f2b_fuse_parts_covered, sift_rs_f2b_fuse_spec_holds,
+    F2bFuseSpecHoldC, sift_rs_f2b_fuse_can_use_phase3, sift_rs_f2b_fuse_parts_covered,
+    sift_rs_f2b_fuse_spec_holds,
 };
 use super::super::pack_open::CSiftManifestScopeRef;
 use super::super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch};
@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
                     1,
                 );
                 let p = &mut *p_raw;
-                let part_align = sift_rs_f2b_fuse_part_align(
+                let part_align = sift_f2_scope_store::fuse_plan::fuse_part_align(
                     ngranules,
                     SIFT_SCOPE_PART_ALIGN_GRANS,
                     fs.spec.legacy_f2,

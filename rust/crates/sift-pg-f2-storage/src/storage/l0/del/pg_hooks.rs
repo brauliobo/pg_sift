@@ -24,11 +24,9 @@ use crate::f2::storage::compact::runner::vac::maint_api::{
     sift_maint_here_available, sift_maint_step_active,
 };
 use crate::f2::storage::l0::del::bulk_orch::api::CDelCommitEdit;
-use crate::f2::storage::l0::del::pend::CMetaNew;
 use crate::f2::storage::l0::del::pg::{
-    MAX_GENERIC_XLOG_PAGES, SIFT_BUDGET_MAINT_MEM, WALK_MAX, meta_new_inner,
-    meta_new_release_inner, pd_hdr, pend_del_append_inner, pend_del_can_place_inner,
-    write_chain_pages_inner, write_new_pages_inner,
+    MAX_GENERIC_XLOG_PAGES, SIFT_BUDGET_MAINT_MEM, WALK_MAX, pd_hdr, pend_del_append_inner,
+    write_chain_pages_inner,
 };
 use crate::f2::storage::l0::del::{
     CPartTailViewBuf, CPartitionEntryBuf, CXlPdAppend, SIFT_PEND_DEL_CAP, SIFT_PEND_DEL_SETTLED,
@@ -116,38 +114,6 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
     }
 }
 /* ---- Hook replacements matching `del_ops_ffi/{mod,pend,bulk_orch,slab_flush}` ---- */
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_r3_del_write_new_pages_try(
-    rel: *mut HostRel,
-    part_id: u32,
-    head: &mut u32,
-    pages: &mut c_int,
-    count_pages: bool,
-    flags: u16,
-    recs: *const CPendDelRec,
-    n: c_int,
-    guard: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut h = *head;
-    let res = unsafe {
-        write_new_pages_inner(
-            rel,
-            part_id,
-            &mut h,
-            pages,
-            count_pages,
-            flags,
-            recs,
-            n,
-            guard,
-        )
-    };
-    unsafe {
-        *head = h;
-        unit_to_status(res, err)
-    }
-}
 pub fn sift_r3_del_rel_index_invalid(rel: *mut HostRel) -> bool {
     let mut r = SiftF2DuReq::default().with_i32s([0]).p(0, rel);
     du_fast(1, &mut r);
@@ -319,44 +285,6 @@ pub fn sift_r3_pend_clear_prev_try(
         .p(0, rel)
         .with_u32s([blk, part_id]);
     crate::storage::build::du::du_op_res(2, &mut r)
-}
-pub unsafe fn sift_r3_pend_meta_new_try(
-    rel: *mut HostRel,
-    guard: *mut c_void,
-    out: *mut CMetaNew,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let (v, st) = res_to_status(meta_new_inner(rel, guard), err);
-        if let Some(m) = v {
-            *out = m;
-        }
-        st
-    }
-}
-pub unsafe fn sift_r3_pend_meta_release_try(
-    rel: *mut HostRel,
-    blk: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { unit_to_status(meta_new_release_inner(rel, blk), err) }
-}
-pub unsafe fn sift_r3_pend_can_place_try(
-    rel: *mut HostRel,
-    e: *const CPartitionEntryBuf,
-    tv: *const CPartTailViewBuf,
-    recs: *const CPendDelRec,
-    n: c_int,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let (v, st) = res_to_status(pend_del_can_place_inner(rel, e, tv, recs, n), err);
-        if let Some(ok) = v {
-            *out = ok;
-        }
-        st
-    }
 }
 pub unsafe fn sift_r3_pend_release_until_quiet(
     rel: *mut HostRel,

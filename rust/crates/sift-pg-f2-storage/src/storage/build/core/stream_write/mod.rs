@@ -1,8 +1,7 @@
 mod exports;
 pub use self::exports::{
-    sift_r3_build_rowbuf_reset, sift_r3_part_stream_begin, sift_r3_part_stream_free,
-    sift_r3_part_stream_push_cursor_row, sift_r3_part_stream_set_epoch,
-    sift_r3_stream_flush_granule,
+    sift_r3_part_stream_begin, sift_r3_part_stream_free, sift_r3_part_stream_push_cursor_row,
+    sift_r3_part_stream_set_epoch,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -38,20 +37,18 @@ use crate::f2::storage::build::core::{
     SIFT_TIER_COLD_L2, SIFT_TRIGRAM_SATURATE, SKIP_TAB_N, STREAM_KEEP_BUF_BYTES, col_in_set_promo,
     f2rel_spec, f2rel_time_unit0, shared_codecs_cdict, shared_codecs_fsst, shared_dict_count,
     shared_dicts, shared_has_preagg_plan, shared_int_card, shared_preagg_plan, shared_promos,
-    sift_r3_bs_agg_totals_begin_try, sift_r3_bs_allocset_create_try, sift_r3_bs_build_part_gen_try,
-    sift_r3_bs_bulk_end_try, sift_r3_bs_bulk_run_abort, sift_r3_bs_col_stats_begin_try,
-    sift_r3_bs_cursor_emit_try, sift_r3_bs_daymask_add_try, sift_r3_bs_daymask_begin_try,
-    sift_r3_bs_derived_abort, sift_r3_bs_derived_add_try, sift_r3_bs_derived_begin_try,
-    sift_r3_bs_granule_assemble_buf_try, sift_r3_bs_granule_chunk_put_buf_try,
-    sift_r3_bs_granule_rows, sift_r3_bs_granule_summarize_try, sift_r3_bs_granule_xid_bounds,
+    sift_r3_bs_agg_totals_begin_try, sift_r3_bs_allocset_create_try, sift_r3_bs_bulk_end_try,
+    sift_r3_bs_bulk_run_abort, sift_r3_bs_col_stats_begin_try, sift_r3_bs_cursor_emit_try,
+    sift_r3_bs_daymask_add_try, sift_r3_bs_daymask_begin_try, sift_r3_bs_derived_abort,
+    sift_r3_bs_derived_add_try, sift_r3_bs_derived_begin_try, sift_r3_bs_granule_assemble_buf_try,
+    sift_r3_bs_granule_chunk_put_buf_try, sift_r3_bs_granule_rows,
+    sift_r3_bs_granule_summarize_try, sift_r3_bs_granule_xid_bounds,
     sift_r3_bs_key_marks_begin_try, sift_r3_bs_key_marks_enable_subgran_try,
     sift_r3_bs_kll_add_col_try, sift_r3_bs_kll_begin_try, sift_r3_bs_mstats_begin_try,
     sift_r3_bs_part_write_version_try, sift_r3_bs_preagg_add_granule_try,
-    sift_r3_bs_preagg_basic_plan, sift_r3_bs_preagg_begin_try, sift_r3_bs_preagg_grow_try,
-    sift_r3_bs_range_zone_types_try, sift_r3_bs_rel_key_spec, sift_r3_bs_row_elems_fit_try,
+    sift_r3_bs_preagg_basic_plan, sift_r3_bs_preagg_begin_try, sift_r3_bs_range_zone_types_try,
     sift_r3_bs_rowbuf_cluster_gated_try, sift_r3_bs_rowbuf_free, sift_r3_bs_rowbuf_new_try,
-    sift_r3_bs_rowbuf_reserve_child_try, sift_r3_bs_rowbuf_rows_try, sift_r3_bs_str_arena_copy_try,
-    sift_r3_bs_str_arena_free, sift_r3_bs_uniq_filter_add_try, sift_r3_bs_uniq_filter_begin_try,
+    sift_r3_bs_rowbuf_rows_try, sift_r3_bs_str_arena_copy_try, sift_r3_bs_str_arena_free,
 };
 use crate::f2::storage::build::stream::{
     sift_r3_saux_meta_minor, sift_r3_saux_part_buf_reserve, sift_r3_stream_km_add,
@@ -395,7 +392,10 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                     } else {
                         (old_cap * 2).max(g + 1)
                     };
-                    sift_r3_bs_preagg_grow_try(*w.pa(), new_cap)?;
+                    crate::f2::storage::preagg::v2_add::sift_rs_preagg_v2_grow(
+                        (*w.pa()).cast(),
+                        new_cap,
+                    )?;
                     *w.pa_cap() = new_cap;
                 }
                 let added = sift_pg_base::guard::host_out(false, |output, eb| {
@@ -464,7 +464,14 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 }
             }
             if !(*w.uniq_filter()).is_null() {
-                { sift_r3_bs_uniq_filter_add_try(*w.uniq_filter(), *w.gcols(), nc, cnt as u32) }?;
+                {
+                    crate::f2::storage::l0::gc_retire::sift_rs_uniq_filter_add_cols(
+                        *w.uniq_filter(),
+                        (*w.gcols()).cast(),
+                        nc,
+                        cnt as u32,
+                    )
+                }?;
             }
             *w.ngranules() += 1;
             *w.total_rows() += cnt as u64;

@@ -7,8 +7,7 @@ use super::pacer::{
     sift_pacer_note_lock_yield,
 };
 use super::runtime::{
-    sift_maint_note_tail_deferred, sift_maint_skip, sift_maint_step_active,
-    sift_maint_step_progressed, sift_maint_table,
+    sift_maint_note_tail_deferred, sift_maint_skip, sift_maint_step_active, sift_maint_table,
 };
 use super::sched::{
     host_lock_shared, host_unlock, sift_maint_release_pid, sift_maint_step_interrupted,
@@ -131,7 +130,7 @@ pub fn sift_maint_step_cap_yield() -> bool {
         let w = sift_maint_step_interrupted(
             m,
             sift_worker_tier() as u32,
-            sift_maint_step_progressed(),
+            sift_pg_agg_plan::plan::maint::step::sift_rs_maint_acct_progressed(),
             now_ts(),
         );
         host_unlock(m);

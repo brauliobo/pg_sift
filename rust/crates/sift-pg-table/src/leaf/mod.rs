@@ -371,10 +371,7 @@ pub unsafe fn sift_f2_pg_cd_op_try(
     }
     unsafe { sift_f2_pg_c_op_try(230 + op, io_p, err) }
 }
-#[inline]
-pub unsafe fn sift_f2_pg_slot_tid(slot: *const sift_abi::HostSlot) -> u64 {
-    unsafe { crate::leaf::dispatch::slot_pack_tid(slot) }
-}
+pub use crate::leaf::dispatch::slot_pack_tid as sift_f2_pg_slot_tid;
 #[inline]
 pub unsafe fn sift_f2_pg_snap_info(
     s: *mut c_void,

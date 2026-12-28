@@ -72,14 +72,6 @@ impl LockConflictMatrix {
     }
 }
 
-/// PostgreSQL lock wait policy (`LockWaitPolicy`).
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum LockWaitPolicy {
-    Block,
-    Skip,
-    Error,
-}
-
 /// 24-byte row lock key (`SiftRowLockKey`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Ord, PartialOrd)]

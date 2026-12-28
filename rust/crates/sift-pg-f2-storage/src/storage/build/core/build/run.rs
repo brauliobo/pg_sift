@@ -429,7 +429,11 @@ pub unsafe extern "C" fn sift_r3_build_cb(
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
         if !(*b_unique(b)).is_null() && tuple_is_alive {
-            sift_r3_bld_unique_add_try(*b_unique(b), values, isnull)?;
+            crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_add(
+                *b_unique(b),
+                values.cast(),
+                isnull,
+            )?;
         }
         let mut del = CPendDelRec {
             tid: 0,

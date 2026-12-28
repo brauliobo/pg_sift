@@ -8,8 +8,8 @@ use crate::two::abi::{
     two_call,
 };
 use crate::two::plan_exports::{
-    sift_rs_two_classify_join_dim, sift_rs_two_join_dims_within_budget,
-    sift_rs_two_resolve_vars_side, sift_rs_two_vars_in_step_rels,
+    sift_rs_two_join_dims_within_budget, sift_rs_two_resolve_vars_side,
+    sift_rs_two_vars_in_step_rels,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -202,8 +202,13 @@ unsafe fn decompose_join(
             .ptrs((dim_child, arms_child, t.rel));
         unsafe { two_call(TwoHostOp::Plan as u32, &mut uio, eb) }?;
         let [unique_dimension, projected, ..] = uio.b;
-        let k =
-            sift_rs_two_classify_join_dim(jtag, in_outer, in_inner, unique_dimension, projected);
+        let k = sift_agg_two::plan_cost::classify_join_dim_kind(
+            jtag,
+            in_outer,
+            in_inner,
+            unique_dimension,
+            projected,
+        );
         if k < 0 {
             return Ok(false);
         }

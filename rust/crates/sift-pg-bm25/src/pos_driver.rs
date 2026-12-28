@@ -17,18 +17,15 @@ pub struct RsPosReader(PosReaderState);
 #[derive(Copy, Clone, Debug)]
 pub struct SiftKeySpoolOps {
     pub spool_write:
-        Option<unsafe extern "C" fn(*mut c_void, *const u8, usize, *mut SiftErrBuf) -> SiftStatus>,
-    pub spool_read:
-        Option<unsafe extern "C" fn(*mut c_void, *mut u8, usize, *mut SiftErrBuf) -> SiftStatus>,
+        Option<unsafe fn(*mut c_void, *const u8, usize, *mut SiftErrBuf) -> SiftStatus>,
+    pub spool_read: Option<unsafe fn(*mut c_void, *mut u8, usize, *mut SiftErrBuf) -> SiftStatus>,
     pub spool_rewind: Option<unsafe extern "C" fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus>,
     pub spool_len: Option<unsafe extern "C" fn(*mut c_void) -> u64>,
     pub sw_write:
         Option<unsafe extern "C" fn(*mut c_void, *const u8, usize, *mut SiftErrBuf) -> SiftStatus>,
     pub tf_rewind: Option<unsafe extern "C" fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus>,
-    pub tf_read:
-        Option<unsafe extern "C" fn(*mut c_void, *mut u8, usize, *mut SiftErrBuf) -> SiftStatus>,
-    pub out_write:
-        Option<unsafe extern "C" fn(*mut c_void, *const u8, usize, *mut SiftErrBuf) -> SiftStatus>,
+    pub tf_read: Option<unsafe fn(*mut c_void, *mut u8, usize, *mut SiftErrBuf) -> SiftStatus>,
+    pub out_write: Option<unsafe fn(*mut c_void, *const u8, usize, *mut SiftErrBuf) -> SiftStatus>,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -62,9 +59,19 @@ struct KsAdapter {
     ctx: *mut c_void,
     ops: SiftKeySpoolOps,
 }
+fn cb_call_rust_bytes(
+    cb: Option<unsafe fn(*mut c_void, *const u8, usize, *mut SiftErrBuf) -> SiftStatus>,
+    ctx: *mut c_void,
+    data: &[u8],
+    name: &str,
+) -> Result<(), SiftError> {
+    let f = cb.ok_or_else(|| cb_missing(name))?;
+    let mut eb = SiftErrBuf::default();
+    cb_status_ok(unsafe { f(ctx, data.as_ptr(), data.len(), &mut eb) }, &eb)
+}
 impl KeySpoolHost for KsAdapter {
     fn spool_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        cb_call_bytes(self.ops.spool_write, self.ctx, data, "spool_write")
+        cb_call_rust_bytes(self.ops.spool_write, self.ctx, data, "spool_write")
     }
     fn spool_read(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
         let cb = self
@@ -101,7 +108,7 @@ impl KeySpoolHost for KsAdapter {
         )
     }
     fn out_restarts_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        cb_call_bytes(self.ops.out_write, self.ctx, data, "out_write")
+        cb_call_rust_bytes(self.ops.out_write, self.ctx, data, "out_write")
     }
 }
 struct PosAdapter {
@@ -213,7 +220,7 @@ pub unsafe fn sift_rs_pos_get(
     meta: &SiftPosMetaC,
     inline_pos: *const u8,
     rank: u32,
-    reserve_cb: Option<unsafe extern "C" fn(*mut c_void, u32) -> *mut u32>,
+    reserve_cb: Option<unsafe fn(*mut c_void, u32) -> *mut u32>,
     out_arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -348,13 +355,7 @@ pub unsafe fn sift_rs_phrase_match_eval(
     leaves: *const c_int,
     offs: *const c_int,
     get_pos_try: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            c_int,
-            *mut *const u32,
-            *mut u32,
-            *mut SiftErrBuf,
-        ) -> SiftStatus,
+        unsafe fn(*mut c_void, c_int, *mut *const u32, *mut u32, *mut SiftErrBuf) -> SiftStatus,
     >,
     matched_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {

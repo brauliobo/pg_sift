@@ -3,8 +3,8 @@ use super::{sift_par_host_pfree, sift_r3_host_check_interrupts};
 use crate::abi::pg_types::CMetaRelInfoOut;
 use crate::crt::meta_peek::{
     CMetaPeek, SIFT_FMT_EMPTY, SIFT_FORMAT2_MAJOR, sift_rs_r3_maint_storage_failed,
-    sift_rs_r3_maint_storage_step, sift_rs_r3_meta_peek_page, sift_rs_r3_meta_resolve_major,
-    sift_rs_r3_meta_resolve_minor, sift_rs_r3_quar_meta_info,
+    sift_rs_r3_maint_storage_step, sift_rs_r3_meta_resolve_major, sift_rs_r3_meta_resolve_minor,
+    sift_rs_r3_quar_meta_info,
 };
 use crate::crt::verify::{
     CExtent, CExtentVisitFn, CFreeExtent, CSegEntry, sift_rs_r3_store_extent_map,
@@ -512,15 +512,6 @@ pub(crate) unsafe fn sift_r3_host_meta_peek_block0(
         }
         crate::crt::host::leaf::op::meta_peek_blk0(rel.cast(), out_peek.cast(), err)
     }
-}
-pub(crate) unsafe fn sift_crt_meta_peek_page(
-    is_new: bool,
-    layout_ok: bool,
-    ptype: u16,
-    used: u32,
-    data: *const u8,
-) -> CMetaPeek {
-    unsafe { sift_rs_r3_meta_peek_page(is_new, layout_ok, ptype, used, data) }
 }
 pub(crate) unsafe fn sift_r3_host_meta_inspect_ops_ptrs(
     out_f2: &mut *const c_void,

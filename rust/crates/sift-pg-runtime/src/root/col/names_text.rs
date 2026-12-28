@@ -46,7 +46,7 @@ pub unsafe fn sift_names_list_option(
             .map_or(ptr::null_mut(), |v| host_strdup_bytes(ptr::null_mut(), &v))
     }
 }
-pub unsafe extern "C" fn sift_rs_names_rewrite_option_for_am(
+pub unsafe fn sift_rs_names_rewrite_option_for_am(
     option: *const c_char,
     amname: *const c_char,
     text: *const c_char,

@@ -311,7 +311,7 @@ unsafe fn clause_zone_empty_offer(
         })
     }
 }
-unsafe extern "C" fn clause_zone_empty_sample_cb(
+unsafe fn clause_zone_empty_sample_cb(
     f: *const SiftPreaggFcols,
     first: *const c_int,
     schema: *const c_void,

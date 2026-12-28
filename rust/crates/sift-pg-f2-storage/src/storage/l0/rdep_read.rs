@@ -26,16 +26,7 @@ pub struct SiftRdepBmCtx {
     pub limit: u32,
     pub nset: u32,
 }
-pub type SiftRdepSliceCb = unsafe extern "C" fn(arg: *mut c_void, slice_id: u32);
-pub type SiftRdepForEachCb = unsafe extern "C" fn(
-    arg: *mut c_void,
-    domain: u8,
-    binding_id: u64,
-    key_hash: u64,
-    slice_id: u32,
-);
-pub type SiftRdepForEachKeyCb =
-    unsafe extern "C" fn(arg: *mut c_void, domain: u8, binding_id: u64, key_hash: u64);
+pub type SiftRdepSliceCb = unsafe fn(arg: *mut c_void, slice_id: u32);
 use crate::f2::storage::l0::rdep::cmp_rdep_tuple;
 pub use sift_abi::bytes::range_within;
 #[inline]
@@ -234,7 +225,7 @@ pub unsafe fn sift_rdep_validate(data: *const c_void, len: u64) -> *const c_char
         ptr::null()
     }
 }
-pub unsafe extern "C" fn sift_rdep_mark_bm(arg: *mut c_void, slice_id: u32) {
+pub unsafe fn sift_rdep_mark_bm(arg: *mut c_void, slice_id: u32) {
     unsafe {
         if arg.is_null() {
             return;

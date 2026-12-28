@@ -489,16 +489,16 @@ fn pg_hooks_ext(
     }
     Ok(out)
 }
-pub unsafe extern "C" fn sift_agg_rows_count_of(q: *const c_void) -> *mut c_void {
+pub unsafe fn sift_agg_rows_count_of(q: *const c_void) -> *mut c_void {
     u2p(unsafe { run_pg(0u64, || rows_count_of_impl(p2u(q))) })
 }
-pub unsafe extern "C" fn sift_agg_topk_of(q: *const c_void) -> u32 {
+pub unsafe fn sift_agg_topk_of(q: *const c_void) -> u32 {
     unsafe { run_pg(0, || topk_of_impl(p2u(q))) }
 }
 pub unsafe extern "C" fn sift_agg_limit_of(q: *mut c_void) -> u32 {
     unsafe { run_pg(0, || limit_of_impl(p2u(q))) }
 }
-pub unsafe extern "C" fn sift_agg_topk_items(
+pub unsafe fn sift_agg_topk_items(
     q: *const c_void,
     scan_tlist: *const sift_abi::PgList,
     s: *mut CSiftAggSpec,
@@ -509,17 +509,6 @@ pub unsafe extern "C" fn sift_agg_topk_items(
             order_items_impl(p2u(q), sc, p2u(scan_tlist), s)
         })
     }
-}
-pub unsafe fn sift_agg_topk_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
-) {
-    unsafe {
-        run_pg((), || {
-            topk_paths_impl(p2u(root), p2u(input_rel), p2u(output_rel))
-        })
-    };
 }
 pub unsafe fn sift_agg_subquery_ordered(
     root: *mut sift_abi::HostPlannerInfo,

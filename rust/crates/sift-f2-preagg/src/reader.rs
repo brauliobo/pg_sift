@@ -24,26 +24,6 @@ use crate::wire::{
     version_ok,
 };
 
-/// Immutable part string dictionary owned via `Arc` for safe cross-arm sharing.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct PartDict {
-    pub entries: Vec<Vec<u8>>,
-}
-
-impl PartDict {
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    pub fn get(&self, code: u32) -> Option<&[u8]> {
-        self.entries.get(code as usize).map(Vec::as_slice)
-    }
-}
-
 /// Shared immutable slab of decoded preagg cells (and optional raw AoS bytes).
 /// Replaces C's manually refcounted `SiftPreaggSpan` + `borrowed: bool`.
 #[derive(Clone, Debug, PartialEq)]
@@ -104,8 +84,6 @@ pub(crate) struct PreaggGran {
     pub read_key: u64,
     pub stats: SoaDecodeStats,
 }
-
-impl PreaggGran {}
 
 /// Byte source abstraction for reading a `PAG2` section (in-memory slice, buffer, or page store).
 pub trait PreaggPartSource {
@@ -189,8 +167,6 @@ pub struct PreaggPartReader<S: PreaggPartSource = BytesPartSource> {
     sketches: Vec<Vec<PreaggSketchSpec>>,
     state: Vec<CubeReadState>,
 }
-
-impl PreaggPartReader<BytesPartSource> {}
 
 impl<S: PreaggPartSource> PreaggPartReader<S> {
     /// Opens and fully validates a `PAG2` v2..v9 section (`sift_preagg_part_open_embedded`).

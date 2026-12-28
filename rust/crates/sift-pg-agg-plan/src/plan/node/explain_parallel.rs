@@ -9,7 +9,7 @@ fn cbuf_to_string(buf: &[c_char]) -> String {
     let bytes: Vec<u8> = buf[..len].iter().map(|&c| c as u8).collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }
-pub extern "C" fn sift_agg_explain_parallel_strategy(strategy: c_int) -> *const c_char {
+pub fn sift_agg_explain_parallel_strategy(strategy: c_int) -> *const c_char {
     match explain_parallel_strategy(strategy) {
         Some("Serial execution") => c"Serial execution".as_ptr(),
         Some("Partial aggregation and merge") => c"Partial aggregation and merge".as_ptr(),

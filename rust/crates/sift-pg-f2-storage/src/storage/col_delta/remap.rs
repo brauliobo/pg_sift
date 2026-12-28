@@ -124,9 +124,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cd_remap_inval_cb(hashvalue: u32) {
         delete_cx(addr);
     }
 }
-pub(crate) fn sift_rs_cd_remap_xact_end_cb(commit: bool) {
-    remap_own_end(commit);
-}
+pub(crate) use self::remap_own_end as sift_rs_cd_remap_xact_end_cb;
 pub(crate) fn sift_rs_cd_remap_sub_abort_cb() {
     remap_own_end(false);
 }

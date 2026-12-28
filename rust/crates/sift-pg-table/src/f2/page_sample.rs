@@ -233,7 +233,7 @@ pub fn sift_rs_tbl_f2_scan_page_emit(
 /* =========================================================================
  * table/f2/sample.c
  * ========================================================================= */
-unsafe extern "C" fn sample_span_push_cb(ctx: *mut c_void, lo: u32, hi: u32) -> bool {
+unsafe fn sample_span_push_cb(ctx: *mut c_void, lo: u32, hi: u32) -> bool {
     let col = unsafe { &mut *ctx.cast::<SampleSpanCollector>() };
     col.push(lo, hi);
     col.at_cap()

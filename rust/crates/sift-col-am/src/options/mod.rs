@@ -336,5 +336,3 @@ impl Default for SiftColOptions {
         }
     }
 }
-
-impl SiftColOptions {}

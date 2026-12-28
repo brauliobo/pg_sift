@@ -23,8 +23,7 @@ use crate::storage::compact::runner::pg_try::{
     CSiftCompactBatch, CSiftCompactChunk, CommitLockGuard, DepHintGuard, McxtOwnedGuard,
     McxtSwitchGuard, PG_EXCLUSIVE_LOCK, PageLockGuard, PartLockGuard, SIFT_BLCKSZ,
     SIFT_BUDGET_MAINT_MEM, SIFT_F2_LINEAGE_LOCK_BLKNO, SIFT_MAX_PART_LEVEL, SIFT_PART_CHANGE,
-    pg_try, pg_try_void, run_pg_call, run_pg_call_out, sift_f2c_compact_visit,
-    sift_f2c_interrupts_hold,
+    pg_try, pg_try_void, run_pg_call, sift_f2c_compact_visit, sift_f2c_interrupts_hold,
 };
 use crate::storage::compact::runner::rust_deps::{
     sift_col_meta_maybe_upgrade_24, sift_fsm_meta_pool_drain, sift_manifest_batch_begin,
@@ -286,16 +285,6 @@ pub unsafe fn sift_compact_batch_stage_try(
         };
         sift_f2c_compact_note(&res, false, done);
         Ok(if done { res.bytes_out } else { 0 })
-    }
-}
-pub unsafe fn sift_compact_batch_stage(
-    b: *mut CSiftCompactBatch,
-    source: *mut c_void,
-    n: c_int,
-) -> u64 {
-    unsafe {
-        let rel = (*b).rel;
-        run_pg_call_out(rel, 0u64, || sift_compact_batch_stage_try(b, source, n))
     }
 }
 pub unsafe fn sift_compact_batch_publish_try(

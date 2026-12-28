@@ -1,20 +1,7 @@
 use core::ffi::{c_int, c_void};
+use sift_abi::SiftStatus;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{SiftErrBuf, SiftStatus};
 const TOAST_PGLZ_COMPRESSION_ID: c_int = 0;
-pub type ToastReadFn = unsafe extern "C" fn(
-    arg: *mut c_void,
-    dst: *mut u8,
-    len: c_int,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-pub type ToastWriteFn = unsafe extern "C" fn(
-    arg: *mut c_void,
-    src: *const u8,
-    len: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
 pub type PlainToastReadFn =
     unsafe extern "C" fn(arg: *mut c_void, dst: *mut u8, len: c_int) -> bool;
 pub type PlainToastWriteFn = unsafe extern "C" fn(arg: *mut c_void, src: *const u8, len: c_int);

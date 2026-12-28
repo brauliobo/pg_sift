@@ -8,8 +8,8 @@ use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::unnest::plan::{WinOrdItem, par_distinct_direct_slots, sort_win_ord};
 use sift_agg_exec::win::frame_math::{
-    FrameDesc, spill_compare_fixed_rows, spill_state_code, validate_rolling_frame,
-    win_func_arg_type_ok, win_func_kind_by_name, win_func_result_oid, win_spec_order_free,
+    FrameDesc, spill_compare_fixed_rows, validate_rolling_frame, win_func_kind_by_name,
+    win_func_result_oid, win_spec_order_free,
 };
 use sift_agg_two::cohort::{remap_coverage_masks, xdim_keys_match};
 pub unsafe fn sift_rs_win_func_kind_by_name(name: *const c_char, kind_out: *mut u32) -> bool {
@@ -27,9 +27,6 @@ pub unsafe fn sift_rs_win_func_kind_by_name(name: *const c_char, kind_out: *mut 
 }
 pub fn sift_rs_win_func_result_oid(kind: u32, arg_oid: u32) -> u32 {
     win_func_result_oid(kind, arg_oid)
-}
-pub fn sift_rs_win_func_arg_type_ok(kind: u32, typid: u32) -> bool {
-    win_func_arg_type_ok(kind, typid)
 }
 pub unsafe fn sift_rs_win_order_free(spec: *const CSiftWindowSpec) -> bool {
     unsafe {
@@ -77,9 +74,6 @@ pub unsafe fn sift_rs_win_validate_rolling_frame(
         sift_pg_base::guard::write_opt(end_out, e);
         true
     }
-}
-pub fn sift_rs_win_spill_state_code(desc: bool, nulls_first: bool, state: u8) -> i16 {
-    spill_state_code(desc, nulls_first, state)
 }
 pub unsafe fn sift_rs_win_spill_cmp_fixed(
     a: *const u8,

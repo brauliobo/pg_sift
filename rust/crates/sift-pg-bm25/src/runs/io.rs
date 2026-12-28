@@ -334,50 +334,10 @@ pub unsafe fn sift_rs_r3_io_init_write(
     }
     SiftStatus::Ok
 }
-pub unsafe fn sift_rs_r3_io_write(
-    io: *mut CRunIO,
-    src: *const u8,
-    bytes: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        match io_write_rs(&mut *io, src, bytes, err) {
-            Ok(()) => SiftStatus::Ok,
-            Err(st) => st,
-        }
-    }
-}
 pub unsafe fn sift_rs_r3_io_flush(io: *mut CRunIO, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         match io_flush_rs(&mut *io, err) {
             Ok(()) => SiftStatus::Ok,
-            Err(st) => st,
-        }
-    }
-}
-pub unsafe fn sift_rs_r3_io_seek_phys(
-    io: *mut CRunIO,
-    phys_off: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        match io_seek_phys_rs(&mut *io, phys_off, err) {
-            Ok(()) => SiftStatus::Ok,
-            Err(st) => st,
-        }
-    }
-}
-pub unsafe fn sift_rs_r3_io_refill(
-    io: *mut CRunIO,
-    out_byte: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        match io_refill_rs(&mut *io, err) {
-            Ok(b) => {
-                *out_byte = b;
-                SiftStatus::Ok
-            }
             Err(st) => st,
         }
     }

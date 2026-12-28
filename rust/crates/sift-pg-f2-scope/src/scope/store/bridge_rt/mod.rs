@@ -8,7 +8,7 @@ use crate::c::sift_host_free;
 use crate::scope::store::Phase;
 use crate::scope::store::abi::{CExtVec, SIFT_BRIDGE_MAX_HOPS};
 use crate::scope::store::build_cur::{
-    sift_rs_f2b_bridge_propagate_named, sift_rs_f2b_extents_overlap, sift_rs_f2b_part_dv_sig,
+    sift_rs_f2b_bridge_propagate_named, sift_rs_f2b_extents_overlap,
 };
 use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
 use crate::scope::store::lineage::api::{sift_f2s_foreach_summary, sift_f2s_lineage_prune};
@@ -301,7 +301,9 @@ pub(super) unsafe fn bridge_input_extents(
 }
 #[inline]
 pub(super) fn part_dv_sig(d: &SiftPartDesc, stream_len: u32) -> u64 {
-    sift_rs_f2b_part_dv_sig(d.part_gen, d.dv_blk, stream_len, d.dv_gen, d.ndead)
+    sift_f2_scope_store::cur_bridge_alg::part_dv_signature(
+        d.part_gen, d.dv_blk, stream_len, d.dv_gen, d.ndead,
+    )
 }
 pub unsafe fn sift_f2s_bridge_begin(
     rel: *mut HostRel,

@@ -155,9 +155,7 @@ pub unsafe fn cseg_live_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::guard::run_ffi(err, || {
-                crate::seg::core_exports::sift_rs_cseg_live(seg, u, bits)
-            }),
+            crate::guard::run_ffi(err, || crate::seg::core::cseg_live_impl(seg, u, bits)),
         )
     }
 }

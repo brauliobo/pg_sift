@@ -325,7 +325,7 @@ typedef struct SiftGranVecCursor
 	const char **batch_p;
 	uint32	   *batch_len;
 } SiftGranVecCursor;
-#define sift_vec_cursor_open_key_present ((void (*)(const SiftGranuleView *v, int col, SiftGranVecCursor *cur)) sift_vtbl_col_host_pg[94])
+#define sift_vec_cursor_open_key_present ((void (*)(const SiftGranuleView *v, int col, SiftGranVecCursor *cur)) sift_vtbl_col_host_pg[23])
 #define sift_vec_cursor_key_present ((SiftMaskState (*)(SiftGranVecCursor *cur, uint16 row_off, uint16 nrows, uint64 *out_mask)) sift_vtbl_col_host_pg[93])
 #define sift_vec_cursor_close ((void (*)(SiftGranVecCursor *cur)) sift_vtbl_f2_storage_host_pg[420])
 #define sift_granule_array_layout ((bool (*)(const SiftGranuleView *v, int col, SiftArrayLayout *out)) sift_vtbl_col_host_pg[31])

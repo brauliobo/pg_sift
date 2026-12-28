@@ -498,7 +498,8 @@ fn parse_part_impl(
                     "Install the pg_sift release that wrote the index.",
                 ));
             }
-            if !sift_r3_pf_section_known(s.tag) && (s.flags & SIFT_SEC_FLAG_REQUIRED) != 0 {
+            if !sift_f2_wire::tags::section_known(s.tag) && (s.flags & SIFT_SEC_FLAG_REQUIRED) != 0
+            {
                 let rn = relname_str(rel);
                 return Err(unsupported_err(
                     format!(
@@ -508,7 +509,7 @@ fn parse_part_impl(
                     "Install the pg_sift release that wrote the index.",
                 ));
             }
-            if !sift_r3_pf_section_flags_allowed(s.tag, s.flags)
+            if !sift_f2_wire::tags::section_flags_allowed(s.tag, s.flags)
                 || ((s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0
                     && (h.fmt21_flags & SIFT_PART_F21_SEC_COMP) == 0)
                 || ((s.flags & SIFT_SEC_FLAG_BLOCKED) != 0

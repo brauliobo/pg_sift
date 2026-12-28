@@ -1,14 +1,13 @@
 //! Safe Rust transaction-local maintenance request queue, vacuum part sealing,
 //! and vacuum compaction-group planning (`src/col/f2/vacuum/{request,seal,plan}.c`).
 
+pub use crate::vac::orch::{SIFT_MK_SCOPE_REFRESH, SIFT_MK_TAIL_SHRINK};
 use std::collections::{HashMap, HashSet};
 
 use sift_host::SiftError;
 
 use crate::vacuum::{SIFT_COMPACT_REWRITE_DEAD, vac_noted_sealable, vac_select_settled_l0_mask};
 
-pub const SIFT_MK_SCOPE_REFRESH: i32 = 4;
-pub const SIFT_MK_TAIL_SHRINK: i32 = 8;
 pub(crate) const SIFT_COMPACT_LIGHT: i32 = 2;
 pub use sift_abi::format::{SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_DV_SETTLED};
 pub const INVALID_BLK: u32 = u32::MAX;

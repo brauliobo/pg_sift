@@ -9,8 +9,7 @@ use crate::plan::bridge::support::{
 use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::time_bounds::{
     sift_rs_tb_extract_year_plan, sift_rs_tb_parse_year_f64, sift_rs_tb_parse_year_numeric,
-    sift_rs_tb_peel_cast_ts_date, sift_rs_tb_safe_intersect, sift_rs_tb_trunc_margin_hi,
-    sift_rs_tb_trunc_unit,
+    sift_rs_tb_peel_cast_ts_date, sift_rs_tb_safe_intersect, sift_rs_tb_trunc_unit,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CSiftInterval16;
@@ -317,7 +316,7 @@ pub fn tb_peel_trunc(
             return Ok(None);
         }
         let is_tz = funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ;
-        let margin_hi = sift_rs_tb_trunc_margin_hi(is_tz, month, day, time);
+        let margin_hi = sift_plan_ir::agg2_time_bounds::trunc_margin_hi(is_tz, month, day, time);
         sift_rs_tb_safe_intersect(
             ti,
             MIN_TIMESTAMP + margin_lo,

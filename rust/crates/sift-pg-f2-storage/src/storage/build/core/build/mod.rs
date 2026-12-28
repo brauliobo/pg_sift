@@ -48,6 +48,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub const SIFT_PARTLIST_CAP: usize = 25;
+pub use crate::abi::SIFT_BUDGET_MAINT_MEM;
 pub use crate::abi::consts::{SIFT_JOURNAL_DEFER, SIFT_JOURNAL_EMPTY, SIFT_JOURNAL_PLAIN};
 pub use crate::f2::consts::SIFT_BUILD_MAX_PARTS;
 pub use crate::f2::consts::SIFT_BUILD_TARGET_PART_BYTES;
@@ -59,9 +60,6 @@ pub use crate::f2::storage::abi::consts::{
     SIFT_COMPAT_TRACK_DELETES, SIFT_F2_PHASE_SAMPLE, SIFT_META_FLAG_AUTO_PENDING,
     SIFT_META_FLAG_UNKEYED,
 };
-pub const SIFT_F2_PHASE_TRACK: c_int = 14;
-pub use crate::abi::SIFT_BUDGET_MAINT_MEM;
-pub use crate::f2::storage::abi::consts::{SIFT_BASE_COMPRESSED, SIFT_BASE_REBUILT};
 /// C-ABI mirror of `SiftF2BuildGens` (24 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -303,16 +301,6 @@ pub fn sift_r3_bld_progress_build_count(done: c_int, total: c_int) {
 pub unsafe fn sift_r3_bld_row_key_prefix(spec: &CPartSpec, cells: *const CCell, out: *mut u8) {
     unsafe { crate::f2::storage::l0::rowbuf::api::sift_row_key_prefix(spec, cells, out) };
 }
-#[inline]
-pub unsafe fn sift_r3_bld_unique_add_try(
-    u: *mut c_void,
-    values: *const c_void,
-    isnull: *const bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_add(u, values.cast(), isnull)
-    }
-}
 pub use crate::f2::storage::build::core::par::sift_r3_f2_build_par as sift_r3_bld_par_run_try;
 pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_bld_ambuild_after_ranges_try, sift_r3_bld_ambuild_epilogue_try,
@@ -332,15 +320,7 @@ pub use crate::f2::storage::l0::uniq::unique::{
     sift_r3_f2_unique_build_begin as sift_r3_bld_unique_begin_try,
     sift_r3_f2_unique_build_end as sift_r3_bld_unique_end_try,
 };
-#[inline]
-unsafe fn sift_host_pg_mcxt_create_small(
-    parent: *mut HostMemCtx,
-    name: *const core::ffi::c_char,
-    out: *mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::pg::externs::sift_host_pg_mcxt_create_small(parent, name, out, err) }
-}
+use crate::pg::externs::sift_host_pg_mcxt_create_small;
 fn run_full(b: CBuildPtr) -> bool {
     unsafe {
         let rb = &**b_rb(b);

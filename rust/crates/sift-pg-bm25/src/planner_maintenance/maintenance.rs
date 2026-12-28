@@ -75,7 +75,7 @@ struct HealCtx {
     n: c_int,
     max: c_int,
 }
-pub(super) unsafe extern "C" fn merge_budget_for_cb(n: c_int) -> usize {
+pub(super) unsafe fn merge_budget_for_cb(n: c_int) -> usize {
     sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, n, 1)
 }
 unsafe fn runlist_add(h: &mut HealCtx, r: *mut CSiftRun) {

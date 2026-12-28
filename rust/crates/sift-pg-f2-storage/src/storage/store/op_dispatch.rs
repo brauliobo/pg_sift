@@ -87,12 +87,13 @@ struct CSiftF2HostOpsFull {
     _rest: [*const c_void; 11],
     key_leaf: Option<unsafe extern "C" fn(*const c_void, c_int, *const c_char, c_int) -> c_int>,
 }
+use self::abi_mcxt_delete as sift_host_pg_mcxt_delete;
+use self::abi_mcxt_reset as sift_host_pg_mcxt_reset;
 use crate::f2::manifest::core_f2_dsm_rt::sift_standby_recycled_attach;
 pub(crate) use crate::f2::storage::abi::sift_f2st_phase_visit;
 use crate::f2::storage::abi::{
-    mcxt_register_cb as abi_mcxt_reg_cb, sift_granule_open_part,
-    sift_host_pg_mcxt_delete as abi_mcxt_delete, sift_host_pg_mcxt_reset as abi_mcxt_reset,
-    sift_part_granule_dir,
+    sift_granule_open_part, sift_host_pg_mcxt_delete as abi_mcxt_delete,
+    sift_host_pg_mcxt_reset as abi_mcxt_reset, sift_part_granule_dir,
 };
 use crate::f2::storage::build::scan::op_dispatch::CItemPointer;
 use crate::host::{
@@ -103,24 +104,6 @@ pub(super) use crate::host::{
     sift_f2_ops_leaf_holds, sift_horizon_vacuum_read_begin, sift_pg_map_granule_rows,
 };
 use crate::host::{sift_part_appends, sift_part_cd_appends};
-#[inline]
-unsafe fn sift_host_pg_mcxt_delete(
-    cx: *mut sift_abi::HostMemCtx,
-    err: *mut sift_abi::SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    unsafe { abi_mcxt_delete(cx, err) }
-}
-#[inline]
-unsafe fn sift_host_pg_mcxt_reset(
-    cx: *mut sift_abi::HostMemCtx,
-    err: *mut sift_abi::SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    unsafe { abi_mcxt_reset(cx, err) }
-}
-#[inline]
-unsafe fn mcxt_register_reset_cb(cx: *mut sift_abi::HostMemCtx, cb: *mut c_void) {
-    unsafe { abi_mcxt_reg_cb(cx, cb.cast()) }
-}
 unsafe extern "C" {
     pub(super) static sift_agg_exact_float: bool;
     pub(super) static sift_f2_scope_ops: u8;
@@ -144,11 +127,8 @@ unsafe fn sift_part_read_granule_into(
 unsafe fn sift_exc_reader_open(v: &CSiftGranuleView, col: c_int, er: *mut c_void) {
     unsafe { crate::host::sift_exc_reader_open(v, col, er.cast()) };
 }
-#[inline]
-pub(super) unsafe fn sift_col_plan_memo(plan: *mut u64) -> *mut c_void {
-    unsafe { crate::host::sift_col_plan_memo(plan) }
-}
 use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_allocated;
+pub(super) use crate::host::sift_col_plan_memo;
 #[inline]
 pub(crate) unsafe fn cmap_direct_col(map: *const CSiftF2ColMap, leaf: c_int) -> c_int {
     if map.is_null() {
@@ -333,7 +313,7 @@ pub(super) fn register_reset(
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
-            mcxt_register_reset_cb(cx, cb);
+            crate::f2::storage::abi::mcxt_register_cb(cx, cb.cast());
         })
     }
 }

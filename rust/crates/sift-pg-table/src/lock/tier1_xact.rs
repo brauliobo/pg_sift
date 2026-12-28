@@ -55,7 +55,7 @@ pub unsafe fn sweep_all(
         }
     }
 }
-unsafe extern "C" fn retag_holder_cb(t: *const CSiftTouched, parent: u32) {
+unsafe fn retag_holder_cb(t: *const CSiftTouched, parent: u32) {
     unsafe {
         let rows = ROWS_TBL.get();
         if rows.is_null() || t.is_null() {

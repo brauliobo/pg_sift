@@ -107,9 +107,6 @@ pub(super) unsafe fn ereport_b2(
     }
     .0
 }
-pub(crate) unsafe fn sift_r3_trk_current_xid(out: &mut u32, eb: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_cpg_cur_xid(out, eb) }
-}
 pub(crate) unsafe fn sift_r3_trk_stmt_cid(out: &mut u32, eb: &mut SiftErrBuf) -> SiftStatus {
     let call = unsafe { pg::raw::col_stmt_cid(eb) };
     unsafe { cpg_out(call, out, |c| c as u32) }
@@ -129,14 +126,6 @@ pub(crate) fn sift_r3_trk_recovery_in_progress() -> bool {
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_is_heap_am(rel: *mut HostRel) -> bool {
     unsafe { pg::relam(rel) != 0 }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_trk_rel_nblocks(
-    rel: *mut HostRel,
-    out: *mut u32,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_cpg_rel_nblocks(rel, out, eb) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_index_is_valid(index: *mut HostRel) -> bool {
@@ -197,11 +186,6 @@ pub(crate) unsafe fn sift_r3_trk_log_get(
         }
     }
     SiftStatus::Ok
-}
-pub(crate) unsafe fn sift_r3_trk_log_create(
-    index: *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::col_log_create(index.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_log_set_chan(

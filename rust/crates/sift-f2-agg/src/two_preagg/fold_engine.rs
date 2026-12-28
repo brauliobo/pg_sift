@@ -5,6 +5,7 @@
 //! distinct-value folding, granule cube evaluation, and worker batch flushing
 //! through the safe [`TwoFoldHost`] trait.
 
+pub(crate) use crate::map_preagg::emit_cost::DIST_SRC_LIST;
 use crate::two_preagg::par_reduce::{
     filter_bin_aggs, group_dist_aggs, scale_f64_acc, scale_i128_parts,
 };
@@ -15,7 +16,6 @@ pub use sift_abi::agg::{SAGG_C_F64, SAGG_COUNT_DISTINCT, SAGG_SUM};
 
 pub(crate) const DIST_SRC_NONE: u8 = 0;
 pub(crate) const DIST_SRC_ZONE_CONST: u8 = 2;
-pub(crate) const DIST_SRC_LIST: u8 = 3;
 
 pub const SIFT_AGG_FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
 

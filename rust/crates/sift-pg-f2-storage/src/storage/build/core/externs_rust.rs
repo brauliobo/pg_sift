@@ -1,11 +1,9 @@
 use super::*;
 use crate::f2::storage::abi::base::{CColIn, CExtent, CPartDesc};
-use crate::f2::storage::build::core::build::exports::{
-    sift_r3_f2_build_budget, sift_r3_f2_build_note_tiny,
-};
+use crate::f2::storage::build::core::build::exports::sift_r3_f2_build_note_tiny;
 use crate::f2::storage::build::core::stage::exports::{
     sift_r3_f2_stage_begin, sift_r3_f2_stage_close, sift_r3_f2_stage_dsa,
-    sift_r3_f2_stage_p1_summary, sift_r3_f2_stage_set_shared_codecs,
+    sift_r3_f2_stage_set_shared_codecs,
 };
 use crate::f2::storage::build::core::stage_cursor::exports::sift_f2_stage_cursor_emit;
 use crate::f2::storage::codec::p1::CF2Rel;
@@ -18,10 +16,6 @@ use crate::f2::storage::part::base::format_exports::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgDsaArea, SiftErrBuf, SiftStatus};
-#[inline]
-pub(crate) fn sift_r3_bs_build_budget(nparticipants: c_int, noperators: c_int) -> u64 {
-    sift_r3_f2_build_budget(nparticipants, noperators)
-}
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_bs_stage_begin_try(
     index: *mut HostRel,
@@ -66,10 +60,6 @@ pub(crate) unsafe fn sift_r3_bs_stage_begin_try(
     };
     *out = st_out.cast();
     rc
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_bs_stage_p1_summary(st: *const c_void) -> *mut c_void {
-    unsafe { sift_r3_f2_stage_p1_summary(st.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_stage_set_shared_codecs(st: *mut c_void, sc: *mut c_void) {
@@ -214,7 +204,7 @@ pub(crate) unsafe fn sift_r3_bs_agg_totals_begin_try(
     Ok(())
 }
 #[inline]
-pub(crate) unsafe extern "C" fn sift_r3_bs_agg_totals_finish_try(
+pub(crate) unsafe fn sift_r3_bs_agg_totals_finish_try(
     at: *mut c_void,
     ng: u32,
     len_out: *mut u64,
@@ -343,10 +333,6 @@ pub(crate) unsafe fn sift_r3_bs_daymask_add_section_try(
     Ok(())
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_bs_rel_key_spec(f: *const CF2Rel, out: *mut c_void) -> bool {
-    unsafe { crate::f2::storage::part::marks::sift_f2_rel_key_spec(f.cast(), out.cast()) }
-}
-#[inline]
 pub(crate) unsafe fn sift_r3_bs_key_marks_begin_try(
     spec: *const c_void,
     out: &mut *mut c_void,
@@ -393,10 +379,7 @@ pub(crate) unsafe fn sift_r3_bs_key_marks_sound_try(
     }
     Ok(())
 }
-#[inline]
-pub(crate) unsafe fn sift_r3_bs_key_marks_aux_bytes(marks: *const c_void, len: u64) -> u64 {
-    unsafe { crate::f2::storage::meta::key_marks::sift_key_marks_aux_bytes(marks, len) }
-}
+pub(crate) use crate::f2::storage::meta::key_marks::sift_key_marks_aux_bytes as sift_r3_bs_key_marks_aux_bytes;
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_kll_begin_try(
     cx: *mut HostMemCtx,

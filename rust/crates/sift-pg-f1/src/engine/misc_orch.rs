@@ -4,7 +4,7 @@ pub(crate) unsafe fn sift_rs_eng_tid_narrow_loop(
     n: c_int,
     mask: *mut u64,
     tags: *const u64,
-    keeps_cb: unsafe extern "C" fn(ctx: *mut c_void, tag: u64) -> bool,
+    keeps_cb: unsafe fn(ctx: *mut c_void, tag: u64) -> bool,
     ctx: *mut c_void,
 ) -> bool {
     unsafe {
@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_rs_eng_filter_key_loop(
     known: bool,
     rootless: bool,
     vec_len: usize,
-    flush_cb: unsafe extern "C" fn(ctx: *mut c_void, rows: *const u32, n: c_int),
+    flush_cb: unsafe fn(ctx: *mut c_void, rows: *const u32, n: c_int),
     ctx: *mut c_void,
 ) -> bool {
     unsafe {
@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_rs_eng_group_tids_by_block(
     offs: *const u16,
     nt: c_int,
     offmask_words: usize,
-    add_page_cb: unsafe extern "C" fn(ctx: *mut c_void, blk: u32, offmask: *const u64),
+    add_page_cb: unsafe fn(ctx: *mut c_void, blk: u32, offmask: *const u64),
     ctx: *mut c_void,
 ) {
     unsafe {

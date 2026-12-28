@@ -1,7 +1,6 @@
 use super::bsort::{
     BsEntry, CSiftBlockSort, SIFT_PAR_MAX_THREADS, SiftBsRawCmp, bsort_alloc_in_cx,
-    bsort_compare_rows, bsort_fits, sift_apc_bsort_par_run, sift_apc_bsort_par_threads,
-    sift_apc_bsort_par_usable, sift_apc_bsort_pfree,
+    bsort_compare_rows, bsort_fits, sift_apc_bsort_par_run, sift_apc_bsort_pfree,
 };
 use crate::c::sift_host_check_interrupts;
 use crate::hooks::check_status;
@@ -162,9 +161,9 @@ pub unsafe fn bsort_sort_in_memory(
         let pool_ok = !s.is_tuple
             && s.parallel_safe
             && s.nrows >= BSORT_PAR_MIN_ROWS
-            && sift_apc_bsort_par_usable();
+            && crate::hooks::sift_par_pool_usable();
         if pool_ok && let Some(raw_cmp) = s.raw_cmp {
-            let mut nt = sift_apc_bsort_par_threads();
+            let mut nt = crate::hooks::sift_par_pool_threads();
             if nt > 1 {
                 let max_t = s.nrows / BSORT_PAR_CHUNK;
                 if (nt as u64) > max_t {

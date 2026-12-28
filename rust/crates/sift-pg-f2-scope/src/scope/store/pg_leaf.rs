@@ -59,26 +59,6 @@ pub(crate) unsafe fn sift_pg_part_section(
     unsafe { crate::host::sift_part_section(part, tag).cast() }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_col_meta_tail_check_hdr(
-    meta: *const c_void,
-    flag: u64,
-    tail: *const c_void,
-    tail_len: usize,
-    hdr_size: usize,
-    hdr_out: *mut c_void,
-) -> bool {
-    unsafe {
-        crate::host::sift_col_meta_tail_check_hdr(
-            meta.cast(),
-            flag,
-            tail.cast(),
-            tail_len,
-            hdr_size,
-            hdr_out.cast(),
-        )
-    }
-}
-#[inline]
 pub(crate) fn sift_pg_pack_budget() -> usize {
     let b = crate::host::sift_mem_par_budget(2, 1, 1);
     let cap = (b / 8)
@@ -90,10 +70,7 @@ pub(crate) fn sift_pg_pack_budget() -> usize {
 pub(crate) unsafe fn sift_pg_mem_used(mem: *mut c_void) {
     let _ = unsafe { crate::host::sift_mem_used(mem.cast()) };
 }
-#[inline]
-pub(crate) fn sift_pg_mem_sort_kb(default_kb: i32) -> i32 {
-    crate::host::sift_mem_sort_kb(default_kb)
-}
+pub(crate) use crate::host::sift_mem_sort_kb as sift_pg_mem_sort_kb;
 #[inline]
 pub(crate) fn sift_pg_maint_can_write_since(cost: u64, count_write: bool, started: u64) -> bool {
     sift_maint_step_can_write_since(sift_f2_step_budget(), cost, count_write, started)
@@ -114,28 +91,14 @@ pub(crate) unsafe fn sift_pg_handoff_gate(kind: i32, err: &mut SiftErrBuf) -> Si
     unsafe { crate::scope::store::types::sift_pg_f2_gate(if kind == 0 { 3 } else { 4 }, err) }
 }
 use crate::f2::scope::common::sift_f2_rel_hash;
+pub(crate) use crate::host::sift_f2_step_budget;
 pub(crate) use crate::host::sift_host_current_mcxt;
+pub(crate) use crate::host::sift_maint_objects;
+use crate::host::sift_maint_step_can_write_since;
+pub(crate) use crate::host::sift_part_write_cost;
 pub(crate) use crate::pg::externs::sift_host_pg_mcxt_delete;
 pub(crate) use sift_maint_objects as sift_pg_maint_objects;
 pub(crate) use sift_part_write_cost as sift_pg_part_write_cost;
-#[inline]
-pub(crate) fn sift_f2_step_budget() -> u64 {
-    crate::host::sift_f2_step_budget()
-}
-#[inline]
-fn sift_maint_step_can_write_since(
-    budget: u64,
-    cost: u64,
-    count_write: bool,
-    started: u64,
-) -> bool {
-    crate::host::sift_maint_step_can_write_since(budget, cost, count_write, started)
-}
-pub(crate) use crate::host::sift_part_write_cost;
-#[inline]
-pub(crate) fn sift_maint_objects(nbytes: u64) {
-    crate::host::sift_maint_objects(nbytes)
-}
 #[cfg(feature = "testing")]
 pub(crate) fn reset_directory_loads() {
     unsafe extern "C" {
@@ -188,9 +151,8 @@ pub fn debug2_str(msg: &str) {
 pub fn debug2_enabled() -> bool {
     cfg!(feature = "testing") && crate::scope::store::pg::sift_pg_debug2_enabled()
 }
-pub fn usage_snap() -> [i64; 7] {
-    crate::scope::store::pg::sift_pg_usage_snap()
-}
+#[cfg(feature = "testing")]
+pub(crate) use crate::scope::store::pg::sift_pg_usage_snap as usage_snap;
 /* ---- Pure-Rust replacements for SiftScopeSection / SiftScopeWrite / CScopeChunkReader / SiftScopeSpill ---- */
 pub(crate) unsafe fn sift_f2b_hook_bytes_read(
     obj: *const CSiftScopeSection,

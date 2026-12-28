@@ -92,7 +92,7 @@ pub unsafe fn sift_exc_reader_tag(er: *mut CExcReader, row: u32) -> u8 {
         if e.is_null() { 0 } else { (*e).reserved }
     }
 }
-pub unsafe extern "C" fn sift_exc_reader_close(er: *mut CExcReader) {
+pub unsafe fn sift_exc_reader_close(er: *mut CExcReader) {
     unsafe {
         if er.is_null() {
             return;

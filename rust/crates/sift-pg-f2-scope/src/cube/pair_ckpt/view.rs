@@ -66,7 +66,7 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_next(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_f2a_route_iter_close(arg: *mut c_void) {
+pub unsafe fn sift_rs_f2a_route_iter_close(arg: *mut c_void) {
     unsafe {
         sift_f2a_phase_visit_pck2(10);
         drop(Box::from_raw(arg.cast::<RouteIterState>()));

@@ -41,12 +41,7 @@ pub(super) unsafe fn sift_f2s3_cache_env(rel: *mut HostRel, out: &mut F2CacheEnv
         };
     }
 }
-pub(super) unsafe fn sift_f2s3_cache_init_cx_try(
-    cx_out: &mut *mut sift_abi::HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { leaf::f2r_cache_init(cx_out, err) }
-}
+pub(super) use leaf::f2r_cache_init as sift_f2s3_cache_init_cx_try;
 pub(super) fn sift_f2s3_cache_counted_note(hit: bool) -> bool {
     unsafe { leaf::f2r_cache_note(hit) }
 }

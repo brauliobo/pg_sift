@@ -665,7 +665,7 @@ fn add_path(
     Ok(())
 }
 
-fn parse_spec_impl(
+pub fn parse_spec_with_limits(
     text: &str,
     one_level: bool,
     limits: SpecLimits,
@@ -722,13 +722,4 @@ fn parse_spec_impl(
         fingerprint,
         root: p.root,
     })
-}
-
-/// Parses and validates a `paths = '...'` option string with explicit parser limits.
-pub fn parse_spec_with_limits(
-    text: &str,
-    one_level: bool,
-    limits: SpecLimits,
-) -> Result<ShredSpec, SiftError> {
-    parse_spec_impl(text, one_level, limits)
 }

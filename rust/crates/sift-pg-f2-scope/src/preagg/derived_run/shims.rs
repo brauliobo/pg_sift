@@ -42,14 +42,7 @@ pub(super) unsafe fn sift_bsort_begin_raw(
 pub(super) fn sift_maint_skip(reason: c_int) {
     crate::host::sift_maint_skip(reason as _)
 }
-#[inline]
-pub(super) unsafe fn sift_compact_lineage_source_gens(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    out: *mut c_void,
-) {
-    unsafe { crate::host::sift_compact_lineage_source_gens(rel, part, out) }
-}
+pub(super) use crate::host::sift_compact_lineage_source_gens;
 #[inline]
 pub(crate) unsafe fn sift_part_open_desc(
     rel: *mut sift_abi::HostRel,

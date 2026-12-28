@@ -11,15 +11,6 @@ use crate::pages::{FsmChainPage, FsmMetaBlock0, FsmRootPage};
 use crate::slab::slab_table_find;
 use crate::slab_reclaim::{plan_empty_slabs, plan_suffix_trims};
 
-/// Result of `FsmEngine::tail_shrink` (`SiftTailShrinkResult`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct TailShrinkResult {
-    pub blocks_truncated: u64,
-    pub new_high_water: u32,
-    pub lock_skipped: bool,
-    pub standby_skipped: bool,
-}
-
 impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
     /// Recycles empty slabs back to the data zone or lowers `high_water` if at EOF
     /// (`sift_fsm_recycle_slabs_batch`).

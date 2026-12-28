@@ -75,9 +75,7 @@ pub fn path_is_agg_rs(mut p: *const c_void) -> bool {
         }
     }
 }
-pub fn sift_agg_path_is_agg(p: *const c_void) -> bool {
-    path_is_agg_rs(p)
-}
+pub use self::path_is_agg_rs as sift_agg_path_is_agg;
 fn pathlist_normal_cost(rel: *const sift_abi::HostRelOptInfo, k: f64) -> f64 {
     let ri = query::rel_info(rel.cast_mut().cast());
     let (pathlist, mut c) = (ri.paths, -1.0);
@@ -102,7 +100,7 @@ pub fn note_normal_rs(rel: *const sift_abi::HostRelOptInfo) -> Result<(), SiftEr
     if c < 0.0 {
         return Ok(());
     }
-    let mc = query::node_fields::mem_context_info(rel.cast_mut());
+    let mc = crate::plan::host::pg::chunk_context(rel.cast_mut().cast());
     let cx = mc;
     let need_reg = NORMAL_RELS.with(|r| r.borrow().cx != cx);
     if need_reg {

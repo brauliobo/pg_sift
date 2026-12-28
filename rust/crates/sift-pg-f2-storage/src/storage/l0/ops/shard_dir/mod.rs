@@ -113,18 +113,7 @@ const _: () = assert!(core::mem::size_of::<CL0PageIO>() == 80);
 const _: () = assert!(core::mem::size_of::<CL0ScanVisitor>() == 64);
 const _: () = assert!(core::mem::size_of::<CL0ShardShm>() == 128);
 const _: () = assert!(core::mem::size_of::<CL0Flush>() == 56);
-#[inline]
-pub(crate) unsafe fn sift_r3_l0s_gc_lock_shards(
-    gc: *mut c_void,
-    loc: *const CRelFileLocator,
-    part_id: u64,
-    nshards: u32,
-    held: *mut u32,
-) -> u32 {
-    unsafe {
-        crate::f2::storage::l0::gc_retire::sift_l0_gc_lock_shards(gc, loc, part_id, nshards, held)
-    }
-}
+pub(crate) use crate::f2::storage::l0::gc_retire::sift_l0_gc_lock_shards as sift_r3_l0s_gc_lock_shards;
 pub(crate) use crate::f2::storage::l0::gc_retire::sift_l0_gc_unlock_shards as sift_r3_l0s_gc_unlock_shards;
 #[inline]
 pub fn sift_r3_l0s_shm_lock_init(lock: *mut c_void, tranche: c_int) {

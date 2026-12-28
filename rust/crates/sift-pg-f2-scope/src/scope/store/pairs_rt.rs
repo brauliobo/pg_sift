@@ -24,7 +24,7 @@ use crate::host::{
     sift_pin_cache_bytes, sift_pin_cache_claim, sift_pin_cache_drop, sift_pin_cache_drop_all,
     sift_pin_cache_fill, sift_pin_cache_pin, sift_pin_cache_victim,
 };
-use crate::scope::store::cfg::hooks::{sift_rs_f2b_merge_unique_i64, sift_rs_f2b_pair_cache_bytes};
+use crate::scope::store::cfg::hooks::sift_rs_f2b_merge_unique_i64;
 use crate::scope::store::cfg::structs::CScopeCfgFull;
 use crate::scope::store::delta::rt::{
     sift_pg_cache_create_cx, sift_pg_cache_room, sift_pg_mcxt_of,
@@ -122,10 +122,7 @@ fn with_pairs_cache<R>(f: impl FnOnce(&mut PairsCacheState) -> R) -> R {
         })
     }
 }
-#[inline]
-unsafe fn sift_keymap_transient_n(map: *const sift_pg_base::abi::engine::CSiftKeyMap) -> u32 {
-    unsafe { crate::host::sift_keymap_transient_n(map) }
-}
+use crate::host::sift_keymap_transient_n;
 /* ---- 1. pairs.c hooks ---- */
 unsafe fn patch_with(
     o: *const SiftScopePairMapC,
@@ -551,7 +548,7 @@ unsafe fn object_pairs_in_rdr(
                     keep_ok = false;
                 }
                 let sr = &*spm;
-                let need_b = sift_rs_f2b_pair_cache_bytes(
+                let need_b = sift_f2_scope_store::hooks_exec2::pair_cache_entry_bytes(
                     size_of::<SiftScopePairMapC>(),
                     sr.nmembers,
                     sr.nkeys,

@@ -176,13 +176,13 @@ pub fn star_map_impl(r_u64: u64, src: u64) -> Result<(), SiftError> {
         star_set_pair_empty(r, &pushes)
     }
 }
-pub unsafe extern "C" fn sift_agg_star_shared(r: *const CSiftAggStarRun) -> u32 {
+pub unsafe fn sift_agg_star_shared(r: *const CSiftAggStarRun) -> u32 {
     unsafe { (*r).nshared }
 }
-pub unsafe extern "C" fn sift_agg_star_key_filters(r: *const CSiftAggStarRun) -> u32 {
+pub unsafe fn sift_agg_star_key_filters(r: *const CSiftAggStarRun) -> u32 {
     unsafe { (*r).key_filters }
 }
-pub unsafe extern "C" fn sift_agg_star_leaf_reads(r: *const CSiftAggStarRun) -> u64 {
+pub unsafe fn sift_agg_star_leaf_reads(r: *const CSiftAggStarRun) -> u64 {
     let (r, ndims) = unsafe { (&*r, (*(*r).x).ndims as usize) };
     let mut total = 0u64;
     for d in 0..ndims {
@@ -190,7 +190,7 @@ pub unsafe extern "C" fn sift_agg_star_leaf_reads(r: *const CSiftAggStarRun) -> 
     }
     total
 }
-pub unsafe extern "C" fn sift_agg_star_cache(
+pub unsafe fn sift_agg_star_cache(
     r: *const CSiftAggStarRun,
     hits: *mut u32,
     built: *mut u32,

@@ -3,14 +3,9 @@
 //!
 //! 100% `#![forbid(unsafe_code)]`.
 
-pub const OID_INT8: u32 = 20;
-pub const OID_INT2: u32 = 21;
-pub const OID_INT4: u32 = 23;
-pub const OID_DATE: u32 = 1082;
-pub(crate) const OID_TIMESTAMP: u32 = 1114;
-pub(crate) const OID_TIMESTAMPTZ: u32 = 1184;
-pub const OID_NUMERIC: u32 = 1700;
-
+pub use crate::approx::{OID_DATE, OID_INT2, OID_INT4, OID_INT8};
+pub(crate) use crate::approx::{OID_TIMESTAMP, OID_TIMESTAMPTZ};
+pub use crate::ast::OID_NUMERIC;
 pub use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
 };

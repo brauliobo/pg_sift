@@ -6,8 +6,8 @@ use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::pages::{FsmChainPage, FsmListPage, FsmRootPage};
 use sift_f2_fsm::slab::{
-    SlabDirectory, meta_below_reserve_raw, meta_reserve, slab_dir_choose_take, slab_first_free,
-    slab_free_class, slab_table_find, slab_take_window,
+    SlabDirectory, meta_reserve, slab_dir_choose_take, slab_first_free, slab_free_class,
+    slab_table_find, slab_take_window,
 };
 use sift_f2_fsm::slab_reclaim::{plan_empty_slabs, plan_host_move, plan_suffix_trims};
 use sift_f2_fsm::struct_queue::{
@@ -155,19 +155,6 @@ pub unsafe fn sift_rs_fsm_slab_take_window(
         *mask = res_mask;
         got
     }
-}
-pub fn sift_rs_fsm_meta_below_reserve(
-    meta_free_count: u32,
-    nslabs: u32,
-    quarantine_extents: u32,
-    struct_pending_blocks: u64,
-) -> bool {
-    meta_below_reserve_raw(
-        meta_free_count,
-        nslabs,
-        quarantine_extents,
-        struct_pending_blocks,
-    )
 }
 pub unsafe fn sift_rs_fsm_table_find(t: *const CSiftFsmSlabTableHdr, blk: u32) -> i32 {
     let Some((_, slabs)) = (unsafe { slab_table_slice(t) }) else {

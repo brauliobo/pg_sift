@@ -37,10 +37,7 @@ pub fn corrupt_err(msg: impl Into<String>) -> SiftError {
 }
 
 #[cfg(feature = "host-pg")]
-#[inline]
-pub fn corrupt_data_err(msg: impl Into<String>) -> SiftError {
-    corrupt_err(msg)
-}
+pub use self::corrupt_err as corrupt_data_err;
 
 #[cfg(feature = "host-pg")]
 #[inline]

@@ -73,14 +73,6 @@ pub(crate) unsafe fn text_numeric_try(
     let c = unsafe { pg::numeric_input(txt.cast_mut().cast(), out.cast()) }?;
     Ok(c as u32)
 }
-pub(crate) unsafe fn lanes_interval_try(
-    l0: i64,
-    l1: i64,
-    l2: i64,
-    out: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::col_lanes_interval(l0, l1, l2, out.cast()) }
-}
 pub(crate) unsafe fn ctest_make_try(
     def: *const SiftColDef,
     dict: *mut c_void,

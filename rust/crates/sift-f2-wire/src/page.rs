@@ -97,11 +97,7 @@ impl Default for Crc32cHasher {
     }
 }
 
-/// Computes PostgreSQL-compatible Castagnoli CRC32C (`sift_crc32c`).
-#[inline]
-pub fn crc32c(data: &[u8]) -> u32 {
-    sift_simd::agg::crc32c(data)
-}
+pub use sift_simd::agg::crc32c;
 
 /// On-disk page type enum mirroring `enum SiftPageType` in `core/page.h`.
 #[repr(u16)]

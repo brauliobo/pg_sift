@@ -354,7 +354,7 @@ unsafe fn walk_value(
         }
     }
 }
-unsafe fn shred_value_rc_impl(
+pub unsafe fn sift_rs_shred_value_rc(
     sh: *mut CSiftShred,
     jb: *const c_void,
     rc: *mut CSiftShredRecheck,
@@ -384,20 +384,13 @@ unsafe fn shred_value_rc_impl(
         walk_value(sh, jbv_buf.as_ptr().cast(), &v, rc)
     }
 }
-pub unsafe fn sift_rs_shred_value_rc(
-    sh: *mut CSiftShred,
-    jb: *const c_void,
-    rc: *mut CSiftShredRecheck,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { shred_value_rc_impl(sh, jb, rc) }
-}
 pub unsafe fn sift_rs_shred_jsonb(
     sh: *mut CSiftShred,
     jb: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         shred_begin_impl(sh)?;
-        shred_value_rc_impl(sh, jb, ptr::null_mut())?;
+        sift_rs_shred_value_rc(sh, jb, ptr::null_mut())?;
         shred_finish_impl(sh)
     }
 }

@@ -265,9 +265,9 @@ pub unsafe fn sift_rs_f1_hist_merge_dist(
         unsafe extern "C" fn(arg: *const c_void, h: *const SiftSrcHistC, r: u32) -> bool,
     >,
     keep_arg: *const c_void,
-    put_i64_cb: unsafe extern "C" fn(ctx: *mut c_void, pos: u32, val: i64),
+    put_i64_cb: unsafe fn(ctx: *mut c_void, pos: u32, val: i64),
     put_str_cb: unsafe extern "C" fn(ctx: *mut c_void, pos: u32, bytes: *const u8, len: u32),
-    flush_cb: unsafe extern "C" fn(ctx: *mut c_void, n: u16),
+    flush_cb: unsafe fn(ctx: *mut c_void, n: u16),
     ctx: *mut c_void,
 ) {
     unsafe {

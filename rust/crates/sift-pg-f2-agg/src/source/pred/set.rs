@@ -353,7 +353,7 @@ unsafe fn pred_needle(
         tmp
     }
 }
-pub unsafe extern "C" fn sift_f2_icontains_utf8(
+pub unsafe fn sift_f2_icontains_utf8(
     collid: u32,
     nd: *const CSiftLikeNeedle,
     s: *const c_char,
@@ -405,15 +405,11 @@ unsafe fn str_icontains(
         sift_f2_icontains_utf8(p.collid, nd, s, len)
     }
 }
-pub unsafe extern "C" fn sift_f2_str_pred(
-    p: *const SiftColPred,
-    s: *const c_char,
-    len: u32,
-) -> bool {
+pub unsafe fn sift_f2_str_pred(p: *const SiftColPred, s: *const c_char, len: u32) -> bool {
     unsafe { sift_f2_str_pred_in(ptr::null_mut(), p, s, len) }
 }
 #[inline(always)]
-pub(crate) unsafe fn str_pred_in_inner(
+pub unsafe fn str_pred_in_inner(
     ps: *mut CSiftPredSet,
     p: *const SiftColPred,
     s: *const c_char,
@@ -468,11 +464,4 @@ pub(crate) unsafe fn str_pred_in_inner(
         }
     }
 }
-pub unsafe fn sift_f2_str_pred_in(
-    ps: *mut CSiftPredSet,
-    p: *const SiftColPred,
-    s: *const c_char,
-    len: u32,
-) -> bool {
-    unsafe { str_pred_in_inner(ps, p, s, len) }
-}
+pub use self::str_pred_in_inner as sift_f2_str_pred_in;

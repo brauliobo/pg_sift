@@ -452,7 +452,7 @@ pub(crate) unsafe fn f1_source_open_impl(
             (*sp).rd = rd;
             let lay = rd_layout_try(rd, target_rel)?;
             (*sp).lay = lay;
-            src_open_pre_try(s, scan.bridge)?;
+            crate::leaf::pg::f1_src_bridge_begin(s, scan.bridge.cast_mut())?;
             bind_columns(sp)?;
             bind_elems(
                 sp,
@@ -462,7 +462,7 @@ pub(crate) unsafe fn f1_source_open_impl(
             src_open_mid_try(s, quals)?;
             (*sp).delta.snapshot = snap;
             (*sp).delta.source = s;
-            delta_open_try(s, scan.range)?;
+            crate::leaf::pg::delta_open(s, scan.range.cast_mut().cast())?;
             let view = if scan.range.is_null() {
                 ptr::null()
             } else {

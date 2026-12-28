@@ -6,9 +6,7 @@ use crate::common::INVALID_BLOCK_NUMBER;
 use crate::common::sift_crc32c;
 use crate::f2::api_cache::sift_f2_gcache_get;
 use crate::f2::blob::sift_rs_tbl_blob_release_ref;
-use crate::f2::engines::{
-    sift_rs_f2_blob_slice_extents, sift_rs_f2_page_filter_rows, sift_rs_f2_sample_granule_dense,
-};
+use crate::f2::engines::{sift_rs_f2_blob_slice_extents, sift_rs_f2_page_filter_rows};
 use crate::f2::page_sample::{
     CSamplePartInfo, sift_rs_pg_push_row, sift_rs_tbl_f2_scan_page_emit,
     sift_rs_tbl_f2_scan_page_load, sift_rs_tbl_f2_scan_page_store, sift_rs_tbl_f2_scan_page_view,
@@ -648,7 +646,7 @@ pub unsafe fn smp_sparse_part_try(
     flo: u32,
     fhi: u32,
     ctx: *mut c_void,
-    push_fn: unsafe extern "C" fn(*mut c_void, u32, u32) -> bool,
+    push_fn: unsafe fn(*mut c_void, u32, u32) -> bool,
 ) -> Result<(), SiftError> {
     let mut pin_raw = ptr::null_mut();
     unsafe { sift_r3_pin_open(rel, store, d.cast(), pid, true, &mut pin_raw) }?;
@@ -677,7 +675,7 @@ pub unsafe fn smp_sparse_part_try(
             if glo >= u64::from(INVALID_BLOCK_NUMBER - 1) {
                 continue;
             }
-            if sift_rs_f2_sample_granule_dense(glo, ghi, nr) {
+            if sift_table_am::ddl_vac_engine::sample_granule_is_dense(glo, ghi, nr) {
                 if unsafe { push_fn(ctx, glo as u32, ghi as u32) } {
                     let _ = unsafe { push_fn(ctx, flo, fhi) };
                     break;

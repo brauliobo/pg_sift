@@ -448,19 +448,7 @@ pub unsafe extern "C" fn sift_f2_stage_claim_order(
 ) {
     unsafe { sift_r3_f2_stage_claim_order(&*st, order, rem) };
 }
-pub unsafe fn sift_f2_stage_cursor_cmp_tail(
-    a: *const crate::f2::storage::build::core::CStageSliceCursor,
-    b: *const crate::f2::storage::build::core::CStageSliceCursor,
-    keys_cover_order: bool,
-) -> c_int {
-    unsafe {
-        crate::f2::storage::build::core::stage_cursor::exports::sift_r3_f2_stage_cursor_cmp_tail(
-            &*a,
-            &*b,
-            keys_cover_order,
-        )
-    }
-}
+pub use crate::f2::storage::build::core::stage_cursor::exports::sift_r3_f2_stage_cursor_cmp_tail as sift_f2_stage_cursor_cmp_tail;
 pub unsafe extern "C" fn sift_f2_stage_own_fds(budget: usize, k: c_int) -> c_int {
     crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_own_fds(budget, k)
 }

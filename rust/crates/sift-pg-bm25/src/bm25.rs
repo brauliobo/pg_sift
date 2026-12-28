@@ -270,7 +270,7 @@ rs_unsafe fn sift_lane_verify(
 #[cfg(feature = "host-pg")]
 c_safe fn sift_agg_fetch_cost(is_table: bool) -> f64;
 #[cfg(feature = "host-pg")]
-c_safe fn sift_agg_refuse_enter_level(level: c_int) -> c_int;
+rs_safe fn sift_agg_refuse_enter_level(level: c_int) -> c_int;
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_agg_refuse_leave_level(prev: c_int);
 #[cfg(feature = "host-pg")]
@@ -453,7 +453,7 @@ c_unsafe fn sift_par_setup(
     snapshot: *mut sift_abi::HostSnap,
 ) -> bool;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_par_stop(ldr: *mut sift_abi::HostParallelLeader);
+rs_unsafe fn sift_par_stop(ldr: *mut sift_abi::HostParallelLeader);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_par_wait(ldr: *mut sift_abi::HostParallelLeader);
 #[cfg(feature = "host-pg")]

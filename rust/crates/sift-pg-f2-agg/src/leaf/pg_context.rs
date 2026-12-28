@@ -1,4 +1,4 @@
-use crate::common::{bms_next_member, pfree};
+use crate::common::pfree;
 use crate::leaf::pg::{CF2Batch, CSiftLazyGranule, CSiftStoreScanOpts};
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, cbs_ext, cbs_main, f2_cur_mcxt, f2_mcxt_switch, f2_op_err, f2_op1,
@@ -21,7 +21,6 @@ use sift_pg_f2_storage::storage::abi::structs::{
     CSiftPartTailView, CSiftPartitionEntry, CSiftRowBuf,
 };
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_granule;
-use sift_pg_f2_storage::storage::store::sift_f2_path_key_leaves;
 unsafe extern "C" {
     static mut sift_active_cache_stats: *mut c_void;
     pub(crate) fn MemoryContextGetParent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
@@ -107,9 +106,6 @@ pub unsafe fn sift_r3_pg_list_append_in(
 }
 pub unsafe fn sift_r3_pg_bms_free(b: *mut sift_abi::PgBitmapset) {
     unsafe { bms_free(b) };
-}
-pub unsafe fn sift_r3_pg_bms_next(b: *const sift_abi::PgBitmapset, prev: c_int) -> c_int {
-    unsafe { bms_next_member(b, prev) }
 }
 pub unsafe fn sift_r3_pg_bms_equal(a: *const c_void, b: *const sift_abi::PgBitmapset) -> bool {
     unsafe { bms_equal(a.cast(), b) }
@@ -330,12 +326,7 @@ pub unsafe fn sift_f2as_pg_cdi_snapshot_map(
     let _ = unsafe { f2_op_err(6, &mut r, err) };
     r.p[5].cast()
 }
-pub unsafe fn sift_f2as_pg_cdi_changes(
-    cd: *mut CSiftColDeltaPartMap,
-    g: u32,
-) -> *const CSiftColDeltaGranMap {
-    unsafe { sift_pg_f2_storage::manifest::col_delta_overlay::iter::sift_col_delta_gran_map(cd, g) }
-}
+pub use sift_pg_f2_storage::manifest::col_delta_overlay::iter::sift_col_delta_gran_map as sift_f2as_pg_cdi_changes;
 pub unsafe fn sift_f2as_pg_cdi_remap_tids(
     gm: *const CSiftColDeltaGranMap,
     tids: *mut u64,
@@ -729,9 +720,6 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
             *at_io = 0;
         }
     }
-}
-pub unsafe fn sift_f2as_pg_path_key_leaves(store: *const CSiftF2Store) -> *const bool {
-    unsafe { sift_f2_path_key_leaves(store) }
 }
 
 pub(super) unsafe fn init_scan_callback(

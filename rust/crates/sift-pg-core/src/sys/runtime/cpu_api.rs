@@ -1,4 +1,4 @@
-use super::spool::{sift_rs_cpu_level_from_flags, sift_rs_cpu_parse_level};
+use super::spool::sift_rs_cpu_parse_level;
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::{AtomicI32, Ordering};
 const HAVE_NEON_BOOL: bool = cfg!(target_arch = "aarch64");
@@ -28,7 +28,7 @@ unsafe extern "C" fn simd_assign(newval: c_int, _extra: *mut c_void) {
 pub extern "C" fn sift_cpu_init() {
     let flags = sift_simd::cpu::detect_flags();
     sift_cpu.flags.store(flags, Ordering::Relaxed);
-    let det = sift_rs_cpu_level_from_flags(flags, HAVE_NEON_BOOL);
+    let det = sift_col_am::spool::cpu_level_from_flags(flags, HAVE_NEON_BOOL);
     sift_cpu.detected.store(det, Ordering::Relaxed);
     unsafe { sift_host_register_simd_guc(SIMD_GUC.as_ptr(), SIFT_SIMD_AUTO, simd_assign) };
     apply_level();

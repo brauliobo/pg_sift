@@ -52,8 +52,6 @@ pub enum JsonbValueRef<'a> {
     Container(JsonbContainer<'a>),
 }
 
-impl<'a> JsonbValueRef<'a> {}
-
 /// Zero-copy view of a PostgreSQL `JsonbContainer`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct JsonbContainer<'a> {

@@ -90,7 +90,7 @@ unsafe extern "C" fn ent_strides(arg: *mut c_void, gidx: u32, out: *mut *const C
         n.max(0) as u32
     }
 }
-unsafe extern "C" fn ent_owns_cb(
+unsafe fn ent_owns_cb(
     arg: *mut c_void,
     member: i64,
     key: i64,

@@ -8,7 +8,6 @@ use crate::group::dist_tiered::{
     DIST_TIER_ACTIVE, DIST_TIER_IDLE, group_dist_live_bytes, sift_ht_ext_ptr,
 };
 use crate::group::summary::group_dist_note_peak;
-use crate::host::sift_tiered_finalize;
 use crate::leaf::LeafOp;
 use crate::leaf::SiftAggLeafArgs;
 use crate::leaf::dist::{FusedSpillWrap, fused_spill_wrap_drop, register_owned_wrap};
@@ -58,9 +57,6 @@ pub fn sift_r3_dt_tiered_try_inline(acc: &mut CAggAcc, val: u64) -> bool {
         return true;
     }
     false
-}
-pub unsafe fn sift_r3_dt_tiered_finalize(acc: *mut CAggAcc) {
-    unsafe { sift_tiered_finalize(acc.cast()) }
 }
 pub unsafe fn sift_r3_dt_tiered_add_slow(
     cx: *mut HostMemCtx,

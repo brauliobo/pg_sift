@@ -4,6 +4,7 @@
 //! batching & chunk compaction planner, snapshot-key cache, blob extent slicer,
 //! and scan/sample bitmask helpers (`src/table/f2/{ddl,vac,slot_fetch,aux,cache,dml,scan}_pg*.c`).
 
+pub(crate) use crate::vm_plan::SIFT_TBL_ROWS_PER_VBLOCK;
 use std::collections::{HashMap, HashSet};
 
 use crate::vac_order::{SIFT_VAC_BOUND_BYTES, VacPartMeta, order_vac_chunks};
@@ -18,7 +19,6 @@ pub const SIFT_CMAP_MISSING: i32 = 1;
 pub const SIFT_CMAP_WIDEN_N64: i32 = 2;
 pub const SIFT_CMAP_RECAST: i32 = 3;
 
-pub(crate) const SIFT_TBL_ROWS_PER_VBLOCK: u16 = 291;
 pub use sift_abi::format::SIFT_DV_MASK_WORDS;
 
 // ============================================================================

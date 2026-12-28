@@ -311,15 +311,7 @@ pub(crate) unsafe fn sift_lookup_refs_current_rdep(
         current
     }
 }
-pub(crate) unsafe fn sift_derived_list_refs_current(
-    src: *const SiftDerivedListPart,
-    first_slot: u32,
-    nslots: u32,
-    cache: *mut sift_abi::HostLookupCache,
-    require_same_route: bool,
-) -> bool {
-    unsafe { sift_lookup_refs_current_rdep(src, first_slot, nslots, cache, require_same_route) }
-}
+pub(crate) use self::sift_lookup_refs_current_rdep as sift_derived_list_refs_current;
 pub(crate) unsafe fn sift_derived_list_stale_slots(
     source: *const c_void,
     ncols: core::ffi::c_int,

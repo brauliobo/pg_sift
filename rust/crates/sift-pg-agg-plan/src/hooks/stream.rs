@@ -18,7 +18,7 @@ pub use sift_pg_agg_exec::compat::agg_core_b_ffi::shells_ext::{
     agg_osa_takes, sift_agg_osa_eligible,
 };
 pub use sift_pg_agg_exec::compat::agg_core_b_ffi::shells_vexpr::{
-    sift_distinct_collation_ok, sift_distinct_row_key, sift_dkey_null,
+    sift_distinct_row_key, sift_dkey_null,
 };
 pub unsafe extern "C" fn sift_vexpr_ctx_new(
     a0: *mut sift_abi::HostMemCtx,

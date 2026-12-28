@@ -387,7 +387,7 @@ fn build_order(
         Ok(())
     }
 }
-unsafe extern "C" fn sift_esrc_read_trampoline(
+unsafe fn sift_esrc_read_trampoline(
     src: *mut c_void,
     out: *mut crate::table::col::gorder::SiftEntC,
     m: u32,

@@ -12,10 +12,7 @@ use super::slot_abi::{
     sift_pg_w5a_scope_build_em_live, slot_part_open,
 };
 use super::slot_meta_rt::sift_f2s_slot_gdesc;
-use super::state::{
-    sift_rs_f2b_exact_mask, sift_rs_f2b_gen_map_cap, sift_rs_f2b_gen_map_find,
-    sift_rs_f2b_gen_map_put,
-};
+use super::state::{sift_rs_f2b_exact_mask, sift_rs_f2b_gen_map_find, sift_rs_f2b_gen_map_put};
 use super::structs::{CScopeParts, CScopeSlot};
 use crate::f2::consts::{SIFT_PART_DESC_KNOWN_SECTIONS, SIFT_PART_DESC_VARIANT_EXC};
 use crate::f2::cube::abi::SiftScopeOwnersC;
@@ -76,7 +73,7 @@ pub(crate) unsafe fn sift_f2s_slot_of(
 }
 pub(crate) unsafe fn sift_f2s_gen_map_init(gm_ptr: *mut CGenMap, expected: u32) {
     unsafe {
-        let cap = sift_rs_f2b_gen_map_cap(expected);
+        let cap = sift_f2_scope_store::slot_dims::gen_map_capacity(expected);
         let gm = &mut *gm_ptr;
         pg_global::call(|eb| {
             let ga = crate::f2::scope::store::common::host_alloc_cur((cap as usize) * 8, true, eb)

@@ -283,7 +283,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_rewrite_mpost_run(
         SiftStatus::Ok
     }
 }
-unsafe extern "C" fn gen_stays_cb(arg: *mut c_void, gen_id: u64) -> bool {
+unsafe fn gen_stays_cb(arg: *mut c_void, gen_id: u64) -> bool {
     let p = unsafe { &*arg.cast::<CScopeHandoffPlan>() };
     unsafe { sift_rs_f2b_handoff_gen_stays(opt_slice(p.gen_swaps, p.ngen_swaps as usize), gen_id) }
 }

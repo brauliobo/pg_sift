@@ -14,10 +14,7 @@ use crate::generic::exports::sift_agg_gen_fits;
 use crate::host::{sift_agg_key_generic, sift_store_ops_for_oid};
 use crate::pg::externs::{get_hash_memory_limit, relation_close, work_mem};
 use crate::two::disjoint::sift_two_arm_read;
-use crate::two::plan_bridges::{
-    CTwoGenKeyMeta, sift_rs_two_gen_avail_mem, sift_rs_two_gen_fits_generic,
-    sift_rs_two_gen_unkeyed_fits,
-};
+use crate::two::plan_bridges::{CTwoGenKeyMeta, sift_rs_two_gen_fits_generic};
 use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
@@ -125,11 +122,17 @@ pub(super) unsafe fn sift_two_gen_fits(
         for j in 0..((*spec).naggs as usize) {
             has_dist |= is_distinct_kind((*(*spec).agg.add(j)).kind);
         }
-        let avail = sift_rs_two_gen_avail_mem(get_hash_memory_limit() as u64, work_mem, has_dist);
+        let avail = sift_agg_two::plan::two_gen_avail_mem(
+            get_hash_memory_limit() as u64,
+            work_mem,
+            has_dist,
+        );
         let ngen = list_len((*spec).genref.cast());
         if keyed_sets == 0 {
-            return Ok(sift_rs_two_gen_unkeyed_fits(ngen, (*spec).nsets, avail)
-                && c_try(|| sift_agg_gen_fits(spec.cast(), f64::from((*spec).nsets.max(1))))?);
+            return Ok(
+                sift_agg_two::plan::two_gen_unkeyed_fits(ngen, (*spec).nsets, avail)
+                    && c_try(|| sift_agg_gen_fits(spec.cast(), f64::from((*spec).nsets.max(1))))?,
+            );
         }
         if !has_gen_key {
             let est = c_try(|| {

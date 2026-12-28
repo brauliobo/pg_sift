@@ -179,7 +179,7 @@ pub unsafe fn sift_rs_cdfo_fold_gens_collect(
         Ok(())
     }
 }
-pub type FoldOpenHookFn = unsafe extern "C" fn(
+pub type FoldOpenHookFn = unsafe fn(
     ctx: *mut c_void,
     is_pace: bool,
     patch: *const FmPatch,
@@ -304,12 +304,8 @@ pub struct CGcOpArg {
     pub i32_a: c_int,
     pub i32_b: c_int,
 }
-pub type GcOpFn = unsafe extern "C" fn(
-    ctx: *mut c_void,
-    op: c_int,
-    arg: *mut CGcOpArg,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+pub type GcOpFn =
+    unsafe fn(ctx: *mut c_void, op: c_int, arg: *mut CGcOpArg, err: *mut SiftErrBuf) -> SiftStatus;
 struct PgGcHost {
     ctx: *mut c_void,
     op_fn: GcOpFn,

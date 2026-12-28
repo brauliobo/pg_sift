@@ -68,7 +68,7 @@ pub(crate) unsafe fn sift_rs_eng_zone_tests_net(
     kinds: &[c_int],
     leaves: &[c_int],
     n: c_int,
-    verdict_cb: Option<unsafe extern "C" fn(*mut c_void, c_int) -> c_int>,
+    verdict_cb: Option<unsafe fn(*mut c_void, c_int) -> c_int>,
     arg: *mut c_void,
 ) -> c_int {
     unsafe {
@@ -87,7 +87,7 @@ pub(crate) unsafe fn sift_rs_eng_cube_unit_verdict(
     leaves: &[c_int],
     n: c_int,
     hist_leaf: c_int,
-    verdict_cb: Option<unsafe extern "C" fn(*mut c_void, c_int) -> c_int>,
+    verdict_cb: Option<unsafe fn(*mut c_void, c_int) -> c_int>,
     arg: *mut c_void,
     except_out: &mut c_int,
     alone_out: &mut bool,
@@ -221,7 +221,7 @@ pub(crate) unsafe fn sift_rs_eng_presence_chunks(
     words: *const u8,
     nwords: u64,
     chunk_max: u32,
-    flush_cb: Option<unsafe extern "C" fn(*mut c_void, *const i64, u32)>,
+    flush_cb: Option<unsafe fn(*mut c_void, *const i64, u32)>,
     arg: *mut c_void,
 ) {
     unsafe {

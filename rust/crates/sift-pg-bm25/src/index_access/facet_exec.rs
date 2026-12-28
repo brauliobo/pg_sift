@@ -171,7 +171,7 @@ pub(crate) unsafe fn facet_f2_chunk_run_rs(
     leaf: c_int,
     page_cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
     page_arg: *mut c_void,
-    rls_flush_cb: unsafe extern "C" fn(*mut c_void) -> SiftStatus,
+    rls_flush_cb: unsafe fn(*mut c_void) -> SiftStatus,
     rls_flush_arg: *mut c_void,
     sink_cb: unsafe extern "C" fn(*mut c_void, *const Bm25aHybridBatch),
     sink_arg: *mut c_void,

@@ -1,5 +1,5 @@
 use crate::f2::storage::common::{check_eb, pg_rs_call_out};
-use crate::f2::storage::source_root::{sift_f2rs_par_part_flags, sift_f2rs_plan_window_bytes};
+use crate::f2::storage::source_root::sift_f2rs_par_part_flags;
 use crate::guard::run_ffi;
 use crate::storage::root::scan::prims::{
     sift_f2s3_par_morsel_begin_try, sift_f2s3_par_morsel_run_try, sift_f2s3_par_morsel_set_cdview,
@@ -20,7 +20,11 @@ pub extern "C" fn sift_f2_plan_window() -> usize {
     unsafe {
         sift_f2s3_par_visit_window();
         let fixed = sift_f2s3_par_stream_fixed();
-        sift_f2rs_plan_window_bytes(SIFT_PARTDIR_MAX_LEVEL as usize, BLCKSZ, fixed)
+        sift_f2_agg::f2_root::par_pin_state::plan_window_bytes(
+            SIFT_PARTDIR_MAX_LEVEL as usize,
+            BLCKSZ,
+            fixed,
+        )
     }
 }
 pub unsafe extern "C" fn sift_f2_stream_ref(stream: *mut c_void, r: *const c_void) {

@@ -148,7 +148,7 @@ pub unsafe extern "C" fn sift_shred_spec_deparse(spec: *const CSiftShredSpec) ->
     }
     unsafe { (*spec).canonical }
 }
-pub unsafe extern "C" fn find_member(
+pub unsafe fn find_member(
     n: *const CSiftShredNode,
     key: *const c_char,
     len: c_int,

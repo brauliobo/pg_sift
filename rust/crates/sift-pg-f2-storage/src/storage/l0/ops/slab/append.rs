@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_l0_slab_read_cols(
         })
     }
 }
-pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
+pub unsafe fn sift_r3_l0_slab_read_full(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     head: u32,

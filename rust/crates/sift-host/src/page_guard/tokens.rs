@@ -92,11 +92,6 @@ impl LeasedPage {
     }
 
     #[inline]
-    pub(crate) const fn blkno(&self) -> BlockNo {
-        self.blkno
-    }
-
-    #[inline]
     pub const fn slot(&self) -> u32 {
         self.slot
     }
@@ -162,17 +157,6 @@ impl QuarantinedExtent {
     #[inline]
     pub const fn range(&self) -> ExtentRange {
         self.range
-    }
-
-    /// Consumes the token and returns the reclaimable range ONLY if
-    /// `horizon_xid >= safe_xid`; otherwise returns `Err(self)` intact.
-    #[inline]
-    pub fn try_reclaim(self, horizon_xid: u64) -> Result<ExtentRange, Self> {
-        if horizon_xid >= self.safe_xid {
-            Ok(self.range)
-        } else {
-            Err(self)
-        }
     }
 }
 

@@ -39,7 +39,7 @@ fn unpack_orderable_spec(priv_list: u64) -> Result<*mut CSiftAggSpec, SiftError>
         || pavgs > 0
         || hnum
     {
-        free_spec(s)?;
+        free_spec_pub(s)?;
         return Ok(ptr::null_mut());
     }
     Ok(s)
@@ -137,9 +137,6 @@ fn make_ordered_copy(
     Ok(top)
 }
 pub fn free_spec_pub(s: *mut CSiftAggSpec) -> Result<(), SiftError> {
-    free_spec(s)
-}
-fn free_spec(s: *mut CSiftAggSpec) -> Result<(), SiftError> {
     if !s.is_null() {
         let sp = unsafe { &*s };
         for p in [
@@ -201,7 +198,7 @@ fn order_ext(
                 out = [1, scan_tlist, sp.nkeys as u64, 0];
             }
             2 => {
-                free_spec(b.s)?;
+                free_spec_pub(b.s)?;
                 b.s = ptr::null_mut();
             }
             3 => {
@@ -412,7 +409,7 @@ pub fn order_paths_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
                 }
             }
             if pos < 0 || sortop == 0 {
-                free_spec(s)?;
+                free_spec_pub(s)?;
                 handled = false;
                 break;
             }
@@ -426,7 +423,7 @@ pub fn order_paths_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
                 nulls_first: (pk_info[0] >> 32) != 0,
             };
             added.push(make_ordered_copy(root, path, pks, s, paid)?);
-            free_spec(s)?;
+            free_spec_pub(s)?;
         }
         if handled {
             for np in added {
@@ -437,9 +434,6 @@ pub fn order_paths_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
     }
     let _ = run_order_entry(25, &[root, out_rel])?;
     Ok(())
-}
-pub unsafe fn sift_agg_order_paths(root: *mut sift_abi::HostPlannerInfo, out: *mut c_void) {
-    unsafe { run_pg((), || order_paths_impl(p2u(root), p2u(out))) };
 }
 pub unsafe extern "C" fn sift_agg_order_push_paths(
     root: *mut sift_abi::HostPlannerInfo,

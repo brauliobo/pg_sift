@@ -155,7 +155,7 @@ pub fn sift_progress_wait(event: u32) {
         sift_progress_checkpoint();
     }
 }
-pub extern "C" fn sift_progress_spill(spilling: bool) {
+pub fn sift_progress_spill(spilling: bool) {
     set_active_participant_state(spilling, PROGRESS_SPILLING);
 }
 pub unsafe extern "C" fn sift_progress_phase(index: *mut sift_abi::HostRel, phase: *const c_char) {

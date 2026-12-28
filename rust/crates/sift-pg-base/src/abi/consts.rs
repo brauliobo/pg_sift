@@ -2,9 +2,8 @@ pub use super::consts_shared::*;
 use core::ffi::{c_char, c_int};
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub use sift_abi::pg::{
-    ARRAY_SUBLINK, BLCKSZ, INVALID_BLOCK_NUMBER, INVALID_BUFFER, INVALID_OFFSET_NUMBER,
-    INVALID_OID, INVALID_XID, NAMEDATALEN, PG_MAX_ALLOC_SIZE, USECS_PER_DAY, USECS_PER_SEC,
-    VARHDRSZ,
+    ARRAY_SUBLINK, BLCKSZ, INVALID_BLOCK_NUMBER, INVALID_BUFFER, INVALID_OID, INVALID_XID,
+    NAMEDATALEN, PG_MAX_ALLOC_SIZE, USECS_PER_DAY, USECS_PER_SEC, VARHDRSZ,
 };
 pub const PVC_INCLUDE_AGGREGATES: c_int = 0x0001;
 pub const PVC_RECURSE_AGGREGATES: c_int = 0x0002;
@@ -35,19 +34,14 @@ pub const SIG_BLOCK: c_int = 0;
 pub const SIG_SETMASK: c_int = 2;
 pub const RTE_RELATION: u32 = 0;
 pub const RTE_SUBQUERY: u32 = 1;
-pub const RTE_JOIN: u32 = 2;
 pub const RTE_FUNCTION: u64 = 3;
 pub const RTE_VALUES: u64 = 5;
 pub const RTE_CTE: u64 = 6;
-pub const RTE_NAMEDTUPLESTORE: u32 = 7;
 pub const RTE_RESULT: u32 = 8;
 pub const RELOPT_BASEREL: u64 = 0;
 pub const PARAM_EXTERN: u32 = 0;
 pub const PARAM_EXEC: u32 = 1;
 pub const BMS_SINGLETON: u64 = 1;
-pub const CMD_UPDATE: u32 = 2;
-pub const CMD_DELETE: u32 = 4;
-pub const CMD_MERGE: u32 = 5;
 pub const JOIN_LEFT: u64 = 1;
 pub const JOIN_SEMI: u64 = 4;
 pub const JOIN_ANTI: u64 = 5;
@@ -104,9 +98,6 @@ pub const PG_NOTICE: i32 = 18;
 pub const DEPENDENCY_NORMAL: c_char = b'n' as c_char;
 pub const PERFORM_DELETION_CONCURRENTLY: c_int = 0x02;
 pub const PROGRESS_COMMAND_CREATE_INDEX: u64 = 4;
-pub const PROGRESS_CREATEIDX_COMMAND_CREATE: u64 = 1;
-pub const PROGRESS_CREATEIDX_COMMAND_CREATE_CONCURRENTLY: u64 = 2;
-pub const PROGRESS_CREATEIDX_COMMAND_REINDEX: u64 = 3;
 pub const PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY: u64 = 4;
 pub const PROGRESS_CREATEIDX_SUBPHASE: c_int = 10;
 pub const PROGRESS_CREATEIDX_TUPLES_TOTAL: c_int = 11;
@@ -126,7 +117,6 @@ pub const ERRCODE_INSUFFICIENT_PRIVILEGE: u32 = pg_sqlstate(b"42501");
 pub const ERRCODE_FEATURE_NOT_SUPPORTED: u32 = pg_sqlstate(b"0A000");
 pub const ERRCODE_NULL_NOT_ALLOWED: u32 = pg_sqlstate(b"22004");
 pub const ERRCODE_UNDEFINED_TABLE: u32 = pg_sqlstate(b"42P01");
-pub const ERRCODE_UNDEFINED_FUNCTION: u32 = pg_sqlstate(b"42883");
 pub const ERRCODE_TRIGGER_VIOLATED: u32 = pg_sqlstate(b"39P01");
 pub const ERRCODE_PROGRAM_LIMIT_EXCEEDED: u32 = pg_sqlstate(b"54000");
 pub const SIFT_PAGE_DATA_OFFSET: usize = 24;

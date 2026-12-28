@@ -4,17 +4,15 @@
 //! maintenance-worker loop state, rewrite copy filter, and concurrent index
 //! validation TID set (`src/table/f1/vac_pg.c`).
 
+pub(crate) use crate::core_gscan_engine::SIFT_SB_PAGES;
+pub use crate::core_gscan_engine::{SIFT_TBL_DEL_DELETED, SIFT_TBL_DEL_NONE, SIFT_TBL_DEL_UPDATED};
+pub use crate::gcache_engine::SIFT_TBL_REC_DEAD;
 use crate::relcache::{F1CopyKeepAction, classify_copy_row, pass_found_work, vac_runs_room};
 
-pub const SIFT_TBL_REC_DEAD: u16 = 0x0001;
-pub const SIFT_TBL_DEL_NONE: i32 = 0;
-pub const SIFT_TBL_DEL_DELETED: i32 = 3;
-pub const SIFT_TBL_DEL_UPDATED: i32 = 4;
 pub(crate) const SIFT_TOMB_UPDATE: u16 = 2;
 pub(crate) const SIFT_TOMB_LOCK: u16 = 3;
 pub(crate) const SIFT_TOMB_HOT: u16 = 0x0001;
 pub use sift_abi::pg::FROZEN_XID;
-pub(crate) const SIFT_SB_PAGES: u64 = 256;
 pub(crate) const SIFT_TID_BYTES: u64 = 6;
 pub(crate) const SIFT_RUN_BYTES: u64 = 16;
 pub(crate) const DEFRAG_IDLE_TRIES: i32 = 3;

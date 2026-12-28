@@ -24,10 +24,9 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
     PgScopeHost, bms_add_range, bms_count, bms_equal, bms_intersect, bms_is_member, cat,
     collect_rtis, copy_obj, cost_snapshot, cstr_to_pg, exec, expr_eq, expr_type_mod_coll,
-    guc_snapshot, lappend, lappend_oid, linitial_set, list_concat, list_copy_tail, list_delete_ptr,
-    list_len, list_make1, list_member, list_member_ptr, list_nth, list_nth_int, p2u,
-    pg_alloc_typed, pg_free, pg_only_host, rte_fetch, scope_pg_call, sift_agg_scope_path_methods,
-    sift_agg_scope_scan_methods, strip_relabel, tag, u2p,
+    guc_snapshot, lappend, linitial_set, list_concat, list_copy_tail, list_delete_ptr, list_len,
+    list_make1, list_member, list_member_ptr, list_nth, list_nth_int, p2u, pg_alloc_typed, pg_free,
+    pg_only_host, rte_fetch, scope_pg_call, sift_agg_scope_scan_methods, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
 use crate::plan::scope::route_plan::plan::route_share_summary;

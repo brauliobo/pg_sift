@@ -6,5 +6,5 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_scope_route_bind_star(spec: *mut core::ffi::c_void, sources: *mut core::ffi::c_void, nsources: core::ffi::c_int, star: *mut core::ffi::c_void, snap: *mut sift_abi::HostSnap, cx: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_scope_route_clear_star(spec: *mut core::ffi::c_void, sources: *mut core::ffi::c_void, nsources: core::ffi::c_int);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_scope_route_explain(r: *const crate::shared::plan::scope_route_cache::CSiftAggScopeRoute, indexoid: u32, es: *mut sift_abi::PgExplainState);
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_scope_routers_equal(a: *const core::ffi::c_void, b: *const core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_scope_routers_equal(a: *const core::ffi::c_void, b: *const core::ffi::c_void) -> bool;
 }

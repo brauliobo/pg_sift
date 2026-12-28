@@ -100,7 +100,6 @@ extern void sift_col_drain_writers(Oid relid, LOCKMODE mode);
 extern Oid sift_col_ric_origin(Relation index);
 extern Oid sift_col_swap_origin(Relation heap, Relation index, bool triggered);
 extern void sift_col_track_reconcile(Relation index);
-extern void sift_col_f1_track_reconcile(Relation index);
 extern Datum sift_col_f1_track_old_rows(PG_FUNCTION_ARGS);
 extern void sift_col_track_made(Oid index);
 extern bool sift_col_track_made_before(Oid index, Snapshot snap);
@@ -223,31 +222,16 @@ extern Interval *sift_col_lanes_interval(int64 hi, int64 lo, int64 md);
 extern void sift_col_make_row(SiftColRel *r, ItemPointer tid, const Datum *values, const bool *isnull, SiftColRow *row, MemoryContext mcxt);
 extern bool sift_enable_col_scan;
 #define sift_col_scan_init ((void (*)(void)) sift_vtbl_f1_host_pg[12])
-extern IndexScanDesc sift_col_ambeginscan(Relation index, int nkeys, int norderbys);
-extern void sift_col_amrescan(IndexScanDesc scan, ScanKey keys, int nkeys, ScanKey orderbys, int norderbys);
-extern int64 sift_col_amgetbitmap(IndexScanDesc scan, TIDBitmap *tbm);
-extern bool sift_col_amgettuple(IndexScanDesc scan, ScanDirection dir);
-extern void sift_col_ammarkpos(IndexScanDesc scan);
-extern void sift_col_amrestrpos(IndexScanDesc scan);
 extern void sift_col_ioss_want(QueryDesc *queryDesc);
 extern void sift_col_stmt_start(QueryDesc *queryDesc);
 extern void sift_col_stmt_finish(QueryDesc *queryDesc);
 extern void sift_col_stmt_loaded(void);
 extern void sift_col_flush_held(void);
-extern void sift_col_f1_flush_held(void);
 #define sift_col_amcanreturn ((bool (*)(Relation index, int attno)) sift_vtbl_f1_host_pg[3])
 extern bool sift_col_ioss_take(Relation index, bool *ordered, bool *ordpair, Bitmapset **want);
 #define COL_ORDERED_MARK "sift_ordered_scan"
 #define COL_ORDERED_PAIR_MARK "sift_ordered_pair_scan"
-extern void sift_col_amendscan(IndexScanDesc scan);
-extern void sift_col_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Cost *indexStartupCost, Cost *indexTotalCost, Selectivity *indexSelectivity, double *indexCorrelation, double *indexPages);
 extern void sift_col_init(void);
-extern IndexBuildResult *sift_col_ambuild(Relation heap, Relation index, struct IndexInfo *indexInfo);
-extern void sift_col_ambuildempty(Relation index);
-extern char *sift_col_ambuildphasename(int64 phase);
-extern bool sift_col_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid, Relation heap, IndexUniqueCheck checkUnique, bool indexUnchanged, struct IndexInfo *indexInfo);
-extern IndexBulkDeleteResult *sift_col_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state);
-extern IndexBulkDeleteResult *sift_col_amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_col_workers;	/* sift.test_col_workers: the parallel workers the last sift_col build of this session launched, in either format */
 extern PGDLLIMPORT int sift_test_col_jitter_us;
@@ -520,7 +504,6 @@ typedef struct SiftColJournalOps
 	void		(*alter) (Relation heap, Relation index);
 	Datum		(*fill) (Relation index, FunctionCallInfo fcinfo);
 } SiftColJournalOps;
-#define sift_conn_fill_none ((Datum (*)(Relation index, FunctionCallInfo fcinfo)) sift_vtbl_col_host_pg[23])
 extern bool sift_jrnl_on(Relation index);
 extern bool sift_jrnl_covers_rows(Relation heap, Relation index);
 extern SiftConnWhy sift_jrnl_take(Relation heap, Relation index, Snapshot snap, SiftConnStamp *stamp);

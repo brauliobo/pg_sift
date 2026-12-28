@@ -136,10 +136,7 @@ unsafe fn parse_one(pp: &mut *const c_char, err: *mut *const c_char) -> *mut Sif
         s
     }
 }
-pub unsafe extern "C" fn sift_conn_parse(
-    text: *const c_char,
-    err: *mut *const c_char,
-) -> *mut SiftConnSpecsC {
+pub unsafe fn sift_conn_parse(text: *const c_char, err: *mut *const c_char) -> *mut SiftConnSpecsC {
     unsafe {
         let cx = sift_r3_mcxt_current();
         let all: *mut SiftConnSpecsC = host_alloc(cx, size_of::<SiftConnSpecsC>(), 8, true).cast();

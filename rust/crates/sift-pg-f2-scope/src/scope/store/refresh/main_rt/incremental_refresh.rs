@@ -53,7 +53,7 @@ pub(crate) unsafe fn refresh_incremental(
             let cuts_ok = lists_ok
                 && sift_f2s_map_cuts_match(base.cast(), (&raw const (*old).map_meas).cast());
             let bkts_ok = lists_ok && sift_f2s_lists_buckets_match(&*store, base, &*old);
-            if !sift_rs_f2b_refresh_schema_compatible(
+            if !sift_f2_scope_store::refresh_exec::refresh_schema_compatible(
                 hash_eq,
                 bins_ok,
                 maps_ok,
@@ -271,7 +271,7 @@ pub(crate) unsafe fn refresh_incremental(
                 false,
                 ptr::null_mut(),
             );
-        if sift_rs_f2b_refresh_overlay_skippable(
+        if sift_f2_scope_store::refresh_exec::refresh_overlay_skippable(
             composed,
             can_restamp,
             ranged,
@@ -377,7 +377,7 @@ pub(crate) unsafe fn refresh_incremental(
 pub(crate) fn cap_maint_reader_lru(m: &mut SiftScopeMetaC) {
     if !m.chunk_reader.is_null() {
         let cr = unsafe { &mut *m.chunk_reader.cast::<CScopeChunkReader>() };
-        cr.nlru = sift_rs_f2b_maint_lru_slots(
+        cr.nlru = sift_f2_scope_store::refresh_exec::compute_maint_lru_slots(
             (sift_pg_w6b_mem_raw_maint() / 8) as usize,
             SIFT_SCOPE_CHUNK_BYTES,
             SIFT_SCOPE_SUB_LRU_SLOTS as u32,
@@ -439,7 +439,10 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
                 snap,
                 &mut old,
                 mode,
-                sift_rs_f2b_storage_refresh_cap(cap, storage.publication_cost),
+                sift_f2_scope_store::refresh_exec::compute_storage_refresh_cap(
+                    cap,
+                    storage.publication_cost,
+                ),
                 !building,
                 frontier,
                 &mut partial,
@@ -453,7 +456,7 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
         sift_pg_w6b_mem_end(&mut mem);
         let _ = sift_pg_mcxt_switch(parent);
         sift_pg_w6b_mem_delete_release(cx.cast());
-        let res = sift_rs_f2b_storage_refresh_classify(
+        let res = sift_f2_scope_store::refresh_exec::classify_storage_refresh_result(
             sift_pg_w6a_maint_step_lock_waiter(),
             patched,
             (out_ref.flags & SIFT_SCOPEREF_ACTIVE) != 0,
@@ -540,7 +543,7 @@ pub(crate) unsafe fn refresh_one(
         }
     }
 }
-unsafe extern "C" fn refresh_due(
+unsafe fn refresh_due(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
     store: *mut CF2Store,
@@ -550,7 +553,7 @@ unsafe extern "C" fn refresh_due(
 ) -> CSiftManifestScopeRef {
     unsafe { refresh_one(heap, rel, store, cfg, mr, snap, SCOPE_REFRESH_DUE) }
 }
-unsafe extern "C" fn refresh_merged(
+unsafe fn refresh_merged(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
     store: *mut CF2Store,
@@ -561,7 +564,7 @@ unsafe extern "C" fn refresh_merged(
     unsafe { refresh_one(heap, rel, store, cfg, mr, snap, SCOPE_REFRESH_MERGED) }
 }
 #[cfg(feature = "testing")]
-unsafe extern "C" fn refresh_stale_for_test(
+unsafe fn refresh_stale_for_test(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
     store: *mut CF2Store,

@@ -4,9 +4,8 @@ use super::{
 };
 use crate::crt::cachebudget::{CCacheKind, CMemContextCallback};
 use crate::crt::cachebudget_evict::{
-    sift_rs_r3_cache_assign, sift_rs_r3_cache_commit, sift_rs_r3_cache_discard_all,
-    sift_rs_r3_cache_reclaim_for_admit, sift_rs_r3_cache_room, sift_rs_r3_cache_total_bytes,
-    sift_rs_r3_cache_xact_end,
+    sift_rs_r3_cache_commit, sift_rs_r3_cache_discard_all, sift_rs_r3_cache_room,
+    sift_rs_r3_cache_total_bytes,
 };
 use crate::crt::cachebudget_ops::{
     sift_rs_r3_cache_adopt_in, sift_rs_r3_cache_create_context, sift_rs_r3_cache_free,
@@ -14,10 +13,7 @@ use crate::crt::cachebudget_ops::{
     sift_rs_r3_cache_root_context,
 };
 use crate::crt::pg_rs_call;
-use crate::crt::progress::{
-    CBoundValue, CProgressRow, CProgressShm, CRelStartInfo, SlockT, sift_rs_r3_progress_exit,
-    sift_rs_r3_progress_subxact, sift_rs_r3_progress_xact_end,
-};
+use crate::crt::progress::{CBoundValue, CProgressRow, CProgressShm, CRelStartInfo, SlockT};
 use crate::crt::progress_ops::sift_rs_r3_progress_set_waiting;
 use crate::pg::externs::sift_host_pg_mcxt_create_small;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -232,10 +228,7 @@ pub(crate) fn sift_r3_host_my_pid() -> i32 {
 pub(crate) fn sift_r3_host_my_db() -> u32 {
     unsafe { u64::from(super::pg_syms::MyDatabaseId) as u32 }
 }
-#[inline]
-pub(crate) fn sift_r3_host_prog_register_hooks() {
-    crate::crt::host::leaf::q::prog_reg_hooks();
-}
+pub(crate) use crate::crt::host::leaf::q::prog_reg_hooks as sift_r3_host_prog_register_hooks;
 #[inline]
 pub(crate) unsafe fn sift_r3_host_prog_read_io(out_io13: *mut u64, out_xlog: *mut u64) {
     unsafe { pg::sift_crt_pg_read_usage(out_io13.cast(), out_xlog.cast()) };
@@ -414,28 +407,4 @@ pub unsafe extern "C" fn sift_cache_commit() -> bool {
 pub unsafe extern "C" fn sift_cache_discard_all() {
     unsafe { pg_global::call(|eb| sift_rs_r3_cache_discard_all(eb)) };
 }
-pub fn sift_cache_budget_define_gucs() {
-    crate::crt::host::leaf::op_par::init_cache();
-}
-pub(crate) unsafe fn sift_crt_cache_xact_end(err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_rs_r3_cache_xact_end(err) }
-}
-pub(crate) unsafe fn sift_crt_cache_reclaim(err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_rs_r3_cache_reclaim_for_admit(err) }
-}
-pub(crate) unsafe fn sift_crt_cache_assign(
-    newval: c_int,
-    is_explicit: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_r3_cache_assign(newval, is_explicit, err) }
-}
-pub(crate) fn sift_crt_prog_exit() {
-    sift_rs_r3_progress_exit();
-}
-pub(crate) fn sift_crt_prog_xact_end(is_abort: bool) {
-    sift_rs_r3_progress_xact_end(is_abort);
-}
-pub(crate) fn sift_crt_prog_subxact(is_abort: bool, sub: u32, parent: u32) {
-    sift_rs_r3_progress_subxact(is_abort, sub, parent);
-}
+pub(crate) use crate::crt::host::leaf::op_par::init_cache as sift_cache_budget_define_gucs;

@@ -20,7 +20,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, PgExprContext, PgList, SiftErrBuf, SiftStatus};
-unsafe extern "C" fn ts_finish_fact_cb(arg: *mut c_void) {
+unsafe fn ts_finish_fact_cb(arg: *mut c_void) {
     unsafe { (*arg.cast::<StreamFoldState>()).finish_fact() };
 }
 unsafe extern "C" fn ts_par_emit_cb(
@@ -44,7 +44,7 @@ unsafe extern "C" fn ts_par_emit_cb(
         );
     }
 }
-unsafe extern "C" fn ts_par_emit_words_cb(
+unsafe fn ts_par_emit_words_cb(
     arg: *mut c_void,
     a: i32,
     words: *const i64,
@@ -110,7 +110,7 @@ fn ts_serial_one_row(
     }
     !f.rejected && f.cb_status == SiftStatus::Ok
 }
-unsafe extern "C" fn ts_serial_cb(
+unsafe fn ts_serial_cb(
     arg: *mut c_void,
     bs: *const c_void,
     keys: *const *mut CSiftVec,
@@ -203,7 +203,7 @@ unsafe extern "C" fn ts_batch_cb(
         ts_serial_cb(arg, bs, keys, args, ptr::null());
     }
 }
-unsafe extern "C" fn ts_setup_par_cb(
+unsafe fn ts_setup_par_cb(
     arg: *mut c_void,
     codes: *mut c_void,
     coded: u32,
@@ -280,7 +280,7 @@ unsafe extern "C" fn ts_setup_par_cb(
         true
     }
 }
-unsafe extern "C" fn ts_active_arms_cb(arg: *mut c_void, mask: u32) {
+unsafe fn ts_active_arms_cb(arg: *mut c_void, mask: u32) {
     let f = unsafe { &mut *arg.cast::<StreamFoldState>() };
     if mask != f.active_arms {
         if f.have_fact {
@@ -289,7 +289,7 @@ unsafe extern "C" fn ts_active_arms_cb(arg: *mut c_void, mask: u32) {
         f.active_arms = mask;
     }
 }
-unsafe extern "C" fn ts_finish_scan_cb(arg: *mut c_void) {
+unsafe fn ts_finish_scan_cb(arg: *mut c_void) {
     unsafe {
         let f = &mut *arg.cast::<StreamFoldState>();
         if f.cb_status == SiftStatus::Ok {
@@ -318,7 +318,7 @@ unsafe extern "C" fn ts_finish_scan_cb(arg: *mut c_void) {
         }
     }
 }
-unsafe extern "C" fn ts_cleanup_cb(arg: *mut c_void) -> u64 {
+unsafe fn ts_cleanup_cb(arg: *mut c_void) -> u64 {
     unsafe {
         let f = &mut *arg.cast::<StreamFoldState>();
         let batches = sift_two_stream_par_batches(f.par.cast());
@@ -329,7 +329,7 @@ unsafe extern "C" fn ts_cleanup_cb(arg: *mut c_void) -> u64 {
         batches
     }
 }
-unsafe extern "C" fn stream_scan_entry(
+unsafe fn stream_scan_entry(
     plan: *const c_void,
     fold: *mut c_void,
     inputs: *const c_void,

@@ -5,8 +5,7 @@ use crate::f2::scope::common::{Datum, Oid};
 use crate::scope::exec::run::core::{scope_key_code, sort_dedup_key_idx};
 use crate::scope::exec::run::pg::{
     child_next, datum_copy, deconstruct_array_raw, eq2_coll, eval_expr, f2s_pg_datum_op,
-    f2s_pg_mcxt_switch, f2s_pg_tz_op, hash1_coll, list_len, list_nth, pg_alloc, slot_col, type_ops,
-    tz_is_utc,
+    f2s_pg_tz_op, hash1_coll, list_len, list_nth, pg_alloc, slot_col, type_ops, tz_is_utc,
 };
 use crate::shared::CScopeSpec;
 use core::ffi::c_void;
@@ -650,5 +649,5 @@ pub unsafe fn apply_period_shift(scopes: *const c_void, spec0: *mut CScopeSpec, 
 }
 #[inline]
 pub unsafe fn switch_cx(cx: *mut sift_abi::HostMemCtx) -> *mut c_void {
-    unsafe { f2s_pg_mcxt_switch(cx).cast() }
+    unsafe { crate::host::pg_mcxt_switch(cx).cast() }
 }

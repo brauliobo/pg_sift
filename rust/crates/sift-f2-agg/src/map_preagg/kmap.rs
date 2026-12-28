@@ -7,6 +7,7 @@
 //!   `enum_hash_collision_free`, `enum_dict_all_collision_free`, `enum_hash_count`,
 //!   `enum_aggs_count_only`, `cube_has_dist_leaf`.
 
+use crate::f2_root::check_aux_preagg::PAG_ENUM_SLOTS;
 use std::collections::{HashMap, HashSet};
 
 use sift_shred::sift_fmix64;
@@ -14,7 +15,6 @@ use sift_shred::sift_fmix64;
 use crate::key_buf::{KeyBuf, KeyPart};
 
 use sift_abi::hash::SIFT_FOLD64;
-const PAG_ENUM_SLOTS: usize = 4;
 
 /// Canonical hash for one element enum string (`v2.h:sift_pag_enum_hash`).
 #[inline]

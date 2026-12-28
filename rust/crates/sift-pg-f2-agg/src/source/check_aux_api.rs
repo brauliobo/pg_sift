@@ -19,7 +19,7 @@ unsafe fn sift_lookup_raw_decode(
 }
 use crate::source::check_sections::{
     F2RsAuxHooksC, F2RsAuxPartC, F2RsAuxSchemaOutC, sift_f2rs_aux_check_absent,
-    sift_f2rs_aux_check_builtin, sift_f2rs_aux_checked, sift_f2rs_aux_schema,
+    sift_f2rs_aux_check_builtin, sift_f2rs_aux_schema,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
@@ -293,7 +293,7 @@ pub unsafe extern "C" fn sift_aux_schema(
     ptr::null()
 }
 pub extern "C" fn sift_aux_checked(tag: u16) -> bool {
-    sift_f2rs_aux_checked(tag)
+    sift_f2_agg::f2_root::check_sections::aux_checked(tag)
 }
 pub unsafe extern "C" fn sift_aux_check_absent(p: *const CSiftAuxPart, tag: u16) -> *const c_char {
     unsafe {

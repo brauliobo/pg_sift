@@ -9,15 +9,15 @@ use crate::{
     track::hear::lock_to_arm, track::hear::out_of_service, track::hear::ric_origin_oid,
     track::hear::sift_r3_th_cci, track::hear::sift_r3_th_close_rel_share,
     track::hear::sift_r3_th_create_trigger, track::hear::sift_r3_th_depend_index,
-    track::hear::sift_r3_th_enable_trigger, track::hear::sift_r3_th_get_rel_name,
-    track::hear::sift_r3_th_is_binary_upgrade, track::hear::sift_r3_th_list_free_deep,
-    track::hear::sift_r3_th_lock_not_avail, track::hear::sift_r3_th_may_make_heap_check,
-    track::hear::sift_r3_th_open_copy_origin, track::hear::sift_r3_th_register_swap_xact,
-    track::hear::sift_r3_th_rel_name, track::hear::sift_r3_th_rel_oid,
-    track::hear::sift_r3_th_repack_origin_oid, track::hear::sift_r3_th_ric_find_origin,
-    track::hear::sift_r3_th_subscribed, track::hear::sift_r3_th_swap_pre_commit_one,
-    track::hear::sift_r3_th_track_function, track::hear::sift_r3_th_unregister_swap_xact,
-    track::hear::track_ctid, track::hear::tracks_addresses,
+    track::hear::sift_r3_th_enable_trigger, track::hear::sift_r3_th_is_binary_upgrade,
+    track::hear::sift_r3_th_list_free_deep, track::hear::sift_r3_th_lock_not_avail,
+    track::hear::sift_r3_th_may_make_heap_check, track::hear::sift_r3_th_open_copy_origin,
+    track::hear::sift_r3_th_register_swap_xact, track::hear::sift_r3_th_rel_name,
+    track::hear::sift_r3_th_rel_oid, track::hear::sift_r3_th_repack_origin_oid,
+    track::hear::sift_r3_th_ric_find_origin, track::hear::sift_r3_th_subscribed,
+    track::hear::sift_r3_th_swap_pre_commit_one, track::hear::sift_r3_th_track_function,
+    track::hear::sift_r3_th_unregister_swap_xact, track::hear::track_ctid,
+    track::hear::tracks_addresses,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -105,7 +105,11 @@ pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel) -> Result<(), SiftErr
             let relid = (*tp).relid;
             if !lock_briefly_impl(relid, ACCESS_EXCLUSIVE_LOCK)? {
                 let mut tname_raw = ptr::null_mut();
-                let _ = sift_r3_th_get_rel_name(relid, &mut tname_raw, &mut eb);
+                let _ = crate::am::relation_access::sift_r3_lock_rel_name_try(
+                    relid,
+                    &mut tname_raw,
+                    &mut eb,
+                );
                 let tname = if tname_raw.is_null() {
                     String::from("(unknown)")
                 } else {

@@ -32,39 +32,28 @@ pub unsafe fn sift_ht_ext_ptr(ht: *const CSiftSaltedHT, slot: *const CSiftAggSlo
         }
     }
 }
-#[inline]
-pub unsafe fn group_dist_live_bytes(g: *const c_void) -> u64 {
-    unsafe { crate::spill::group::sift_rs_group_dist_live_bytes(g) }
-}
-#[inline]
-pub unsafe fn sift_r3_dt_note_group(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
-    s: *const CSiftAggSlot64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::group::dist_ops::sift_rs_group_dist_note_group(g, set, s, err) }
-}
+pub use crate::group::dist_ops::sift_rs_group_dist_note_group as sift_r3_dt_note_group;
 pub use crate::leaf::{
     group_row_takes_c, sift_fused_spill_free, sift_fused_spill_stats,
     sift_r3_dt_fused_emit_mask_to_dist, sift_r3_dt_row_to_dist, sift_r3_dt_tiered_add_nan,
-    sift_r3_dt_tiered_add_slow, sift_r3_dt_tiered_drain_slot, sift_r3_dt_tiered_finalize,
-    sift_r3_dt_tiered_try_inline, sift_r3_fmasks_rows,
+    sift_r3_dt_tiered_add_slow, sift_r3_dt_tiered_drain_slot, sift_r3_dt_tiered_try_inline,
+    sift_r3_fmasks_rows,
 };
+pub use crate::spill::group::sift_rs_group_dist_live_bytes as group_dist_live_bytes;
 #[inline]
-pub unsafe extern "C" fn sift_tiered_bytes(ts: *const c_void) -> u64 {
+pub unsafe fn sift_tiered_bytes(ts: *const c_void) -> u64 {
     unsafe { crate::pipe::pg_exec::sift_tiered_bytes(ts.cast()) }
 }
 #[inline]
-pub unsafe extern "C" fn sift_tiered_free(ts: *mut c_void) {
+pub unsafe fn sift_tiered_free(ts: *mut c_void) {
     unsafe { crate::pipe::pg_exec::sift_tiered_free(ts.cast()) }
 }
 #[inline]
-pub unsafe extern "C" fn sift_du64g_bytes(d: *const c_void) -> u64 {
+pub unsafe fn sift_du64g_bytes(d: *const c_void) -> u64 {
     unsafe { crate::pipe::pg_exec::sift_du64g_bytes(d.cast()) }
 }
 #[inline]
-pub unsafe extern "C" fn sift_du64g_free(d: *mut c_void) {
+pub unsafe fn sift_du64g_free(d: *mut c_void) {
     unsafe { crate::pipe::pg_exec::sift_du64g_free(d.cast()) }
 }
 #[inline]
@@ -522,7 +511,7 @@ pub(crate) unsafe fn group_dist_tiered_finish(
                             let acc = sift_ht_ext_ptr(ht, ht_ref.slots.add(pos))
                                 .add(agg_off)
                                 .cast::<CAggAcc>();
-                            sift_r3_dt_tiered_finalize(acc);
+                            crate::host::sift_tiered_finalize(acc.cast());
                         }
                     }
                 }
@@ -610,7 +599,7 @@ pub unsafe fn group_dist_tiered_free_set(set: *mut CAggSet) {
             crate::group::dist_ops::free_ptr_table(ds.tiered, nd, sift_tiered_free);
             ds.tiered = ptr::null_mut();
         }
-        unsafe extern "C" fn fused_free_void(p: *mut c_void) {
+        unsafe fn fused_free_void(p: *mut c_void) {
             unsafe { sift_fused_free(p.cast()) }
         }
         crate::group::dist_ops::free_ptr_table(ds.fused, nf, fused_free_void);
@@ -642,7 +631,7 @@ pub unsafe fn group_dist_tiered_live_bytes(g: *const CSiftAggGroup, set: *const 
         let (nd, nf) = ((*g).ndist as usize, (*g).nfused as usize);
         let ds = &(*set).dstate;
         crate::group::dist_ops::sum_ptr_table_bytes(ds.tiered.cast(), nd, sift_tiered_bytes) + {
-            unsafe extern "C" fn fused_bytes_void(p: *const c_void) -> u64 {
+            unsafe fn fused_bytes_void(p: *const c_void) -> u64 {
                 unsafe { sift_fused_bytes(p.cast()) }
             }
             crate::group::dist_ops::sum_ptr_table_bytes(ds.fused.cast(), nf, fused_bytes_void)

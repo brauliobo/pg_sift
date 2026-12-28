@@ -49,18 +49,9 @@ pub unsafe fn scube_merge(
 pub unsafe fn scube_flatten_leaves(c: *mut SiftScopeCubeAccC) {
     unsafe { crate::f2::cube::dayblock::sift_scube_flatten_leaves(c) };
 }
-#[inline]
-pub fn scube_none() -> *const SiftScopeCubeAccC {
-    crate::f2::cube::cube::sift_scube_none()
-}
-#[inline]
-pub unsafe fn scube_distinct(c: *const SiftScopeCubeAccC, d: u32) -> u32 {
-    unsafe { crate::f2::cube::cube::sift_scube_distinct(c, d) }
-}
-#[inline]
-pub unsafe fn scube_dset_ids(c: *const SiftScopeCubeAccC, d: u32, n_out: &mut u32) -> *const i64 {
-    unsafe { crate::f2::cube::cube::sift_scube_dset_ids(c, d, n_out) }
-}
+pub(crate) use crate::f2::cube::cube::sift_scube_distinct as scube_distinct;
+pub(crate) use crate::f2::cube::cube::sift_scube_dset_ids as scube_dset_ids;
+pub(crate) use crate::f2::cube::cube::sift_scube_none as scube_none;
 #[inline]
 pub unsafe fn scube_dset_append(cube: *mut SiftScopeCubeAccC, d: u32, ids: *const i64, n: u32) {
     unsafe { crate::f2::cube::cube::sift_scube_dset_append(cube, d, ids, n) };

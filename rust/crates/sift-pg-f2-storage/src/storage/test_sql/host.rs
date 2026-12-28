@@ -7,7 +7,6 @@ use sift_host::SiftError;
 pub const LOCK_ROW_EXCL: i64 = 3;
 pub const TEST_SHARE_UPDATE_EXCLUSIVE_LOCK: i64 = 4;
 pub const LOCK_SHARE: i64 = 5;
-pub const LOCK_EXCL: i64 = 7;
 pub const TEST_ACCESS_EXCLUSIVE_LOCK: i64 =
     sift_pg_base::abi::consts_shared::LOCK_ACCESS_EXCL as i64;
 pub const BUF_LOCK_SHARE: i64 = 1;

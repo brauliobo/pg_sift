@@ -713,13 +713,5 @@ pub(super) fn text_qual_rs(p: *mut c_void, ri: *mut c_void) -> Result<bool, Sift
     let lim = query::text_arms() as i32;
     group::text_qual(p, ri, lim as i64)
 }
-pub(super) fn compile_text_rs(p: *mut c_void) -> Result<bool, SiftError> {
-    group::compile_text(p)
-}
-pub(super) fn export_score_col(
-    p: *mut c_void,
-    e: *mut c_void,
-    o: *mut c_void,
-) -> Result<u64, SiftError> {
-    group::score_column(p, e, o)
-}
+pub(super) use group::compile_text as compile_text_rs;
+pub(super) use group::score_column as export_score_col;

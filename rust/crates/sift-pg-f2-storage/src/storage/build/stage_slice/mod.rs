@@ -68,13 +68,10 @@ const _: () = assert!(core::mem::size_of::<CStageSliceHdr>() == 16);
 const _: () = assert!(core::mem::size_of::<CStageChunkHdr>() == 20);
 const _: () = assert!(core::mem::size_of::<CSliceStageDel>() == 12);
 const _: () = assert!(core::mem::size_of::<CStageDelHash>() == 24);
-#[inline]
-pub fn sift_r3_stage_progress_spill(active: bool) {
-    crate::host::sift_progress_spill(active);
-}
 pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_stage_buffile_tell, sift_r3_stage_count_chunk,
 };
+pub use crate::host::sift_progress_spill as sift_r3_stage_progress_spill;
 fn row_raw_est(rb: &CRowBuf, r: usize) -> u64 {
     let ncols = rb.ncols.max(0) as usize;
     let nrows = (r + 1).max(rb.n.max(0) as usize);

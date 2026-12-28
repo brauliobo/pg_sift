@@ -5,9 +5,11 @@ use super::pg_syms::{
     XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE, sift_db_has_extension,
     sift_r3_before_hooks, sift_r3_sift_hooks, standard_ExecutorFinish, standard_ExecutorStart,
 };
-use super::{cache_prog, io_stream, memory_transactions};
-use super::{prog_sql, prog_sql_emit, runtime, worker_par};
-use crate::crt::host::{misc, par, shm, shm_budget, sql, sql_inspect};
+use super::{io_stream, memory_transactions};
+#[cfg(feature = "testing")]
+use super::{par, shm, worker_par};
+use super::{prog_sql, prog_sql_emit};
+use crate::crt::host::{misc, shm_budget, sql, sql_inspect};
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -29,8 +31,8 @@ pub(crate) unsafe extern "C" fn sift_crt_start_worker(
     p0: *const c_void,
 ) -> crate::crt::worker::CWorkerMainFn {
     let ex = unsafe { &*p0.cast::<CWorkerExtra>() };
-    let f = worker_par::sift_crt_worker_get_main(ex.kind);
-    worker_par::sift_crt_worker_started(ex.slot, ex.claim, ex.kind);
+    let f = crate::crt::worker::sift_rs_r3_worker_get_main(ex.kind);
+    crate::crt::worker::sift_rs_r3_worker_started(ex.slot, ex.claim, ex.kind);
     f
 }
 pub(crate) unsafe extern "C" fn sift_crt_worker_connected(p0: *const c_char, p1: *const c_char) {
@@ -72,7 +74,9 @@ pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
     emit: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sql::sift_crt_status_one(candidate.cast(), row.cast(), emit, &mut *err) }
+    unsafe {
+        crate::csys::sql_status::sift_rs_status_one(&*candidate.cast(), row.cast(), emit, &mut *err)
+    }
 }
 #[inline]
 unsafe fn fc_relid(fc: *mut c_void) -> u32 {
@@ -118,7 +122,12 @@ sql_entry!(sift_in_follow_refresh_entry, |_fc, d, _n, _err| {
 sql_entry!(sift_check_raise_entry, |fc, _d, _n, err| unsafe {
     let relid = pg::sift_crt_pg_arg(fc, 0) as u32;
     let heapall = pg::sift_crt_pg_arg(fc, 1) != 0;
-    crate::crt::errctx_extlock::sift_rs_r3_check_relation(ptr::null_mut(), relid, heapall, err)
+    crate::crt::errctx_extlock::sift_rs_r3_check_relation(
+        ptr::null_mut(),
+        relid,
+        heapall,
+        &mut *err,
+    )
 });
 sql_entry!(sift_check_one_entry, |fc, _d, _n, err| unsafe {
     let relid = pg::sift_crt_pg_arg(fc, 0) as u32;
@@ -274,23 +283,25 @@ pub(crate) unsafe extern "C" fn cache_xact_cb(ev: c_int, _arg: *mut c_void) {
             | XACT_EVENT_PARALLEL_ABORT
     ) {
         unsafe {
-            pg_global::call(|eb| cache_prog::sift_crt_cache_xact_end(eb));
+            pg_global::call(|eb| crate::crt::cachebudget_evict::sift_rs_r3_cache_xact_end(eb));
         }
     }
 }
-pub(crate) unsafe extern "C" fn cache_reclaim_cb() {
+pub(crate) unsafe fn cache_reclaim_cb() {
     unsafe {
-        pg_global::call(|eb| cache_prog::sift_crt_cache_reclaim(eb));
+        pg_global::call(|eb| crate::crt::cachebudget_evict::sift_rs_r3_cache_reclaim_for_admit(eb));
     }
 }
 pub(crate) unsafe extern "C" fn cache_assign_cb(newval: c_int, extra: *mut c_void) {
     unsafe {
         let explicit = !extra.is_null() && *extra.cast::<bool>();
-        pg_global::call(|eb| cache_prog::sift_crt_cache_assign(newval, explicit, eb));
+        pg_global::call(|eb| {
+            crate::crt::cachebudget_evict::sift_rs_r3_cache_assign(newval, explicit, eb)
+        });
     }
 }
 pub(crate) unsafe extern "C" fn prog_exit_cb(_code: c_int, _arg: usize) {
-    cache_prog::sift_crt_prog_exit();
+    crate::crt::progress::sift_rs_r3_progress_exit();
 }
 pub(crate) unsafe extern "C" fn prog_xact_cb(ev: c_int, _arg: *mut c_void) {
     if matches!(
@@ -300,7 +311,7 @@ pub(crate) unsafe extern "C" fn prog_xact_cb(ev: c_int, _arg: *mut c_void) {
             | XACT_EVENT_PARALLEL_COMMIT
             | XACT_EVENT_PARALLEL_ABORT
     ) {
-        cache_prog::sift_crt_prog_xact_end(matches!(
+        crate::crt::progress::sift_rs_r3_progress_xact_end(matches!(
             ev,
             XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_ABORT
         ));
@@ -313,7 +324,11 @@ pub(crate) unsafe extern "C" fn prog_subxact_cb(
     _arg: *mut c_void,
 ) {
     if matches!(ev, SUBXACT_EVENT_COMMIT_SUB | SUBXACT_EVENT_ABORT_SUB) {
-        cache_prog::sift_crt_prog_subxact(ev == SUBXACT_EVENT_ABORT_SUB, sub, parent);
+        crate::crt::progress::sift_rs_r3_progress_subxact(
+            ev == SUBXACT_EVENT_ABORT_SUB,
+            sub,
+            parent,
+        );
     }
 }
 pub(crate) unsafe extern "C" fn hor_xact_cb(ev: c_int, _arg: *mut c_void) {
@@ -324,7 +339,7 @@ pub(crate) unsafe extern "C" fn hor_xact_cb(ev: c_int, _arg: *mut c_void) {
             | XACT_EVENT_PARALLEL_COMMIT
             | XACT_EVENT_PARALLEL_ABORT
     ) {
-        runtime::sift_crt_horizon_xact_end();
+        crate::crt::horizon::sift_rs_r3_horizon_xact_end();
     }
 }
 pub(crate) unsafe extern "C" fn hor_subxact_cb(
@@ -334,7 +349,7 @@ pub(crate) unsafe extern "C" fn hor_subxact_cb(
     _arg: *mut c_void,
 ) {
     if matches!(ev, SUBXACT_EVENT_COMMIT_SUB | SUBXACT_EVENT_ABORT_SUB) {
-        runtime::sift_crt_horizon_subxact(ev == SUBXACT_EVENT_ABORT_SUB, sub, parent);
+        crate::crt::horizon::sift_rs_r3_horizon_subxact(ev == SUBXACT_EVENT_ABORT_SUB, sub, parent);
     }
 }
 pub(crate) unsafe extern "C" fn xact_entry(ev: c_int, _arg: *mut c_void) {
@@ -347,21 +362,21 @@ pub(crate) unsafe extern "C" fn xact_entry(ev: c_int, _arg: *mut c_void) {
             | XACT_EVENT_PARALLEL_ABORT
     );
     let is_pre_end = matches!(ev, XACT_EVENT_PRE_COMMIT | XACT_EVENT_PRE_PREPARE);
-    worker_par::sift_crt_dispatch_xact(ev, is_end, is_pre_end);
+    crate::crt::dispatch::sift_rs_r3_dispatch_xact(ev, is_end, is_pre_end);
 }
 pub(crate) unsafe extern "C" fn subxact_entry(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
-    worker_par::sift_crt_dispatch_subxact(ev, sub, parent);
+    crate::crt::dispatch::sift_rs_r3_dispatch_subxact(ev, sub, parent);
 }
 pub(crate) unsafe extern "C" fn syscache_cb(_arg: usize, cacheid: c_int, hashval: u32) {
-    worker_par::sift_crt_dispatch_syscache(cacheid, hashval);
+    crate::crt::dispatch::sift_rs_r3_dispatch_syscache(cacheid, hashval);
 }
 pub(crate) unsafe extern "C" fn worker_exit_cb(_code: c_int, _arg: usize) {
-    worker_par::sift_crt_worker_release_self();
+    crate::crt::worker::sift_rs_r3_worker_release_self();
     #[cfg(feature = "testing")]
     crate::crt::worker::release_held_slots();
 }
 pub(crate) unsafe extern "C" fn par_members_exit_cb(_code: c_int, _arg: usize) {
-    worker_par::sift_crt_par_members_exit();
+    crate::crt::parbuild::sift_rs_r3_par_members_exit();
 }
 pub(crate) unsafe extern "C" fn shm_budget_xact_cb(ev: c_int, _arg: *mut c_void) {
     if matches!(
@@ -378,24 +393,24 @@ pub(crate) unsafe extern "C" fn shm_max_mem_assign_cb(newval: c_int, _extra: *mu
     shm_budget::sift_crt_shm_max_mem_assign(newval);
 }
 pub(crate) unsafe extern "C" fn comb_lead_exit_cb(_code: c_int, _arg: usize) {
-    shm::sift_crt_comb_lead_exit();
+    crate::shm::combiner::sift_rs_comb_lead_exit();
 }
 pub(crate) unsafe extern "C" fn lease_fill_exit_cb(_code: c_int, _arg: usize) {
-    shm::sift_crt_lease_fill_exit();
+    crate::shm::lease::sift_rs_lease_fill_exit();
 }
 pub(crate) unsafe extern "C" fn par_pool_exit_cb(_code: c_int, _arg: usize) {
-    par::sift_crt_par_pool_before_shmem_exit();
+    crate::csys::par_pool::sift_rs_par_pool_before_shmem_exit();
 }
 pub(crate) unsafe extern "C" fn par_pool_proc_exit_cb(_code: c_int, _arg: usize) {
-    par::sift_crt_par_pool_proc_exit();
+    crate::csys::par_pool::sift_rs_par_pool_proc_exit();
 }
 pub(crate) unsafe extern "C" fn par_pool_fork_cb() {
-    par::sift_crt_par_pool_fork_child();
+    crate::csys::par_pool::sift_rs_par_pool_fork_child();
 }
 #[cfg(feature = "testing")]
 pub(crate) unsafe extern "C" fn census_exit_cb(_code: c_int, _arg: usize) {
     let has_top = unsafe { !super::pg_syms::TopMemoryContext.is_null() };
-    misc::sift_crt_census_at_exit(has_top);
+    crate::crt::memcensus_limits::sift_rs_r3_census_at_exit(has_top);
 }
 #[cfg(feature = "testing")]
 pub(crate) unsafe extern "C" fn limits_assign_cb(_newval: *const c_char, extra: *mut c_void) {

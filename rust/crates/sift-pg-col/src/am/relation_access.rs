@@ -53,16 +53,7 @@ pub unsafe fn sift_cpg_palloc(
 ) -> SiftStatus {
     unsafe { crate::pg_prim::sift_cpg_palloc(cx.cast(), sz, zero, out, err) }
 }
-#[inline]
-pub unsafe fn sift_cpg_mcxt_create(
-    parent: *mut HostMemCtx,
-    name: *const c_char,
-    small: bool,
-    out: *mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::pg_prim::sift_cpg_mcxt_create(parent, name, small, out, err) }
-}
+pub use crate::pg_prim::sift_cpg_mcxt_create;
 pub use sift_pg_base::pg::mcxt::{
     mcxt_current as sift_cpg_mcxt_current, mcxt_switch as sift_cpg_mcxt_switch,
 };

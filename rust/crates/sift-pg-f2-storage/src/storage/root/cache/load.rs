@@ -99,7 +99,7 @@ unsafe fn load_snap(
                 } else {
                     src_ref.part_id_mask + 1
                 };
-                sift_f2rs_match_reused_partlists(
+                sift_f2_agg::f2_root::cache_plan::match_reused_partlists(
                     &old_pids,
                     &old_gens,
                     (ht_len > 0).then(|| {
@@ -171,7 +171,7 @@ unsafe fn load_snap(
                     let new_ords: Vec<u16> = sc_sl.iter().map(|r| r.scope_ord).collect();
                     let new_gens: Vec<u64> = sc_sl.iter().map(|r| r.meta_gen).collect();
                     let mut idx = vec![-1i32; ns];
-                    sift_f2rs_match_next_scope_maps(
+                    sift_f2_agg::f2_root::cache_plan::match_next_scope_maps(
                         &old_loaded,
                         &old_ords,
                         &old_gens,
@@ -216,7 +216,7 @@ unsafe fn load_snap(
                 part_id_ht = alloc_in(scx.cast(), (sz as usize) * size_of::<u32>(), true)?.cast();
                 part_id_mask = sz - 1;
                 let pids: Vec<u64> = mr_ents.iter().map(|e| e.part_id).collect();
-                sift_f2rs_build_part_id_table(
+                sift_f2_agg::f2_root::cache_plan::build_part_id_table(
                     &pids,
                     crate::guard::opt_slice_mut(part_id_ht, sz as usize),
                 );

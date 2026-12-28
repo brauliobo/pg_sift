@@ -23,8 +23,7 @@ struct ClustPart {
     ngranules: u32,
 }
 use super::prims::{
-    sift_f2s3_cluster_collect_try, sift_f2s3_cluster_emit_row_try, sift_f2s3_cluster_pin_unhold,
-    sift_f2s3_cluster_pin_zones_try,
+    sift_f2s3_cluster_collect_try, sift_f2s3_cluster_pin_unhold, sift_f2s3_cluster_pin_zones_try,
 };
 use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try;
 struct CollectState {
@@ -142,12 +141,12 @@ unsafe fn col_clustering_inner(
             } else {
                 za.as_mut_ptr()
             };
-            let st = sift_f2s3_cluster_emit_row_try(
+            let st = crate::f2::storage::root::leaf::f2r_emit_cluster(
                 rsi,
-                index,
+                index.cast(),
                 c,
                 state.units,
-                za_ptr,
+                za_ptr.cast(),
                 za.len() as i64,
                 nbad,
                 width,

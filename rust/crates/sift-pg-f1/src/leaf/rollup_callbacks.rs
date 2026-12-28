@@ -593,7 +593,7 @@ pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
 pub unsafe extern "C" fn sift_col_rollup_worker_main(_main_arg: usize) {
     unsafe { pg_global::result(|| sift_rs_col_rollup_worker_main()) };
 }
-unsafe extern "C" fn leaf_label_rs_cb(
+unsafe fn leaf_label_rs_cb(
     index: *mut HostRel,
     d: *const crate::table::col::api::SiftColDef,
 ) -> *const c_char {
@@ -603,7 +603,7 @@ unsafe extern "C" fn leaf_label_rs_cb(
     }
     unsafe { crate::keycols::pg::sift_r3_kc_leaf_name(index, dr.attno) }
 }
-unsafe extern "C" fn rollup_is_done_rs_cb(index: *mut HostRel, seg_gen: u64, hash: u32) -> bool {
+unsafe fn rollup_is_done_rs_cb(index: *mut HostRel, seg_gen: u64, hash: u32) -> bool {
     unsafe {
         sift_rs_b3_cb_u64(
             5,

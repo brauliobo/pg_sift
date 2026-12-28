@@ -63,10 +63,7 @@ impl Default for CRowOp {
         }
     }
 }
-#[inline]
-fn row_op(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
-    row_op_impl(op, io)
-}
+use self::row_op_impl as row_op;
 /* ---- SEC_ROW_PACK direct exports & orchestration ---- */
 pub unsafe fn sift_row_pack_holds(b: *const SiftRowPackBlkC, row: u32, tid: u64) -> bool {
     unsafe {

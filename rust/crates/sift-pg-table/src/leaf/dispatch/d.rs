@@ -244,7 +244,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 Ok(())
             }
             23 if io.a == 4 => {
-                io.b = sift_r3_pg_pred_nleaves(io.cp0, io.cp1) as u32;
+                io.b = crate::host::sift_f2_pred_nleaves(io.cp0.cast(), io.cp1.cast()) as u32;
                 Ok(())
             }
             _ => pg_call(100 + op, io),

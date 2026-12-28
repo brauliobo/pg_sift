@@ -246,7 +246,7 @@ pub(crate) unsafe fn colsort_put_impl(
         )
     }
 }
-pub(crate) unsafe fn colsort_done_impl(ptr: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn colsort_done_impl(ptr: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let s = &mut *ptr.cast::<SiftColSorterRust>();
         sift_cbatch_row_free(&mut s.row);
@@ -332,7 +332,7 @@ pub(crate) unsafe fn colsort_next_impl(
         }
     }
 }
-pub(crate) unsafe fn colsort_end_impl(ptr: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn colsort_end_impl(ptr: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         if ptr.is_null() {
             return Ok(());
@@ -468,9 +468,5 @@ pub unsafe fn sift_rs_colsort_sample_end(ptr: *mut c_void, entries: u64) -> Resu
         Ok(())
     }
 }
-pub unsafe fn sift_rs_colsort_done(ptr: *mut c_void) -> Result<(), SiftError> {
-    unsafe { colsort_done_impl(ptr) }
-}
-pub unsafe fn sift_rs_colsort_end(ptr: *mut c_void) -> Result<(), SiftError> {
-    unsafe { colsort_end_impl(ptr) }
-}
+pub use self::colsort_done_impl as sift_rs_colsort_done;
+pub use self::colsort_end_impl as sift_rs_colsort_end;

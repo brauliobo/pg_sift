@@ -10,14 +10,8 @@ use sift_host::SiftError;
 const FIND_DENSE_KEYS: u64 = 3;
 const FIND_PAGES_ONE_BY_ONE: u32 = 3;
 const SIFT_ADDR_IDX_SPAN: u64 = 8;
-#[inline]
-fn u64_from(keys: &[u64], lo: usize, want: u64) -> usize {
-    gallop_lower_bound(keys, lo, want)
-}
-#[inline]
-fn page_from_block(blocks: &[u32], lo: usize, blk: u32) -> usize {
-    gallop_lower_bound(blocks, lo, blk)
-}
+use self::gallop_lower_bound as u64_from;
+use self::gallop_lower_bound as page_from_block;
 pub(crate) unsafe fn find_keyed_inner(
     v: *mut SiftCUnitViewC,
     keys: &[u64],

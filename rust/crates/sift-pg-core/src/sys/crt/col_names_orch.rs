@@ -65,16 +65,11 @@ pub struct CListLookupItem {
     pub where_sql: *const c_char,
     pub bypass: *const c_char,
 }
-pub type NamesQuoteCb = unsafe extern "C" fn(*const c_char) -> *const c_char;
-pub type NamesResolveOidCb = unsafe extern "C" fn(u32, *const c_char, *const c_char) -> u32;
-pub type NamesOptCb = unsafe extern "C" fn(
-    *const c_char,
-    *const c_char,
-    *const c_char,
-    *const c_char,
-) -> *const c_char;
-pub type NamesExprCb =
-    unsafe extern "C" fn(*const c_char, *const c_char, *const c_char) -> *const c_char;
+pub type NamesQuoteCb = unsafe fn(*const c_char) -> *const c_char;
+pub type NamesResolveOidCb = unsafe fn(u32, *const c_char, *const c_char) -> u32;
+pub type NamesOptCb =
+    unsafe fn(*const c_char, *const c_char, *const c_char, *const c_char) -> *const c_char;
+pub type NamesExprCb = unsafe fn(*const c_char, *const c_char, *const c_char) -> *const c_char;
 unsafe fn opt_str(p: *const c_char) -> Option<String> {
     if p.is_null() {
         None

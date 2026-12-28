@@ -11,7 +11,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_table_f2::col_delta::trail::{TrailHost, TrailState};
 use sift_table_f2::col_delta::watch_exec::WalkAnchor;
-pub type TrailReadBlkTryFn = unsafe extern "C" fn(
+pub type TrailReadBlkTryFn = unsafe fn(
     ctx: *mut c_void,
     blk: u32,
     dst: *mut c_char,

@@ -224,16 +224,7 @@ pub(crate) unsafe fn dim_passes_inner(
         false
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_dim_passes(
-    cd: *const CSiftPreaggCubeDesc,
-    dicts: *const CSiftKeyDict,
-    grp: *const CSiftPreaggGroupHdr,
-    d: c_int,
-    p: *const SiftColPred,
-    ps: *mut CSiftPredSet,
-) -> bool {
-    unsafe { dim_passes_inner(cd, dicts, grp, d, p, ps) }
-}
+pub(crate) use self::dim_passes_inner as sift_agg_preagg_dim_passes;
 unsafe fn pred_dim_exc_ok(
     o: *const CSiftF2GranOffer,
     d: &SiftColDef,

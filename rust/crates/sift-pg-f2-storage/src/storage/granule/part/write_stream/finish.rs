@@ -710,7 +710,7 @@ pub(crate) fn part_rows_writer_finish_impl(
             }
         }
         if !w.codecs.is_null() {
-            unsafe { sift_r3_gpw_codecs_free(w.codecs) };
+            unsafe { crate::f2::storage::codec::p1::part_codecs::sift_part_codecs_free(w.codecs) };
         }
         Ok(())
     })();

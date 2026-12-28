@@ -5,13 +5,14 @@
 //!
 //! Backs `src/col/f2/compact/{hybrid,hybrid_write,hybrid_dict,hybrid_encode,hybrid_lookup,hybrid_point,hybrid_splice}.c`.
 
+pub(crate) use crate::compact_exec::SIFT_H_COMMITTED_OLD;
+pub use crate::hybrid::SIFT_KEY_BYTES_MAX;
 use sift_f2_wire::page::crc32c;
 
 use crate::tiered::{
     SIFT_HYBRID_PART_MAX_BYTES, SIFT_HYBRID_PART_TARGET_BYTES, SIFT_MAX_PART_LEVEL,
 };
 
-pub const SIFT_KEY_BYTES_MAX: usize = 40;
 pub(crate) const SIFT_KK_BOOL: u8 = 1;
 pub(crate) const SIFT_KK_INT2: u8 = 2;
 pub(crate) const SIFT_KK_INT4: u8 = 3;
@@ -24,7 +25,6 @@ pub(crate) const SIFT_GDESC_ALL_FROZEN: u32 = 1 << 0;
 pub(crate) const SIFT_GDESC_SINGLE_XACT: u32 = 1 << 4;
 pub use sift_abi::format::SIFT_PART_FLAG_UNKEYED;
 
-pub(crate) const SIFT_H_COMMITTED_OLD: i32 = 1;
 pub(crate) const SIFT_H_COMMITTED_NEW: i32 = 2;
 
 pub(crate) const SIFT_TSTRIDE_ROWS: usize = 256;

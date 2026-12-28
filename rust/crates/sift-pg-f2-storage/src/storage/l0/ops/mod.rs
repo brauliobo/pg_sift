@@ -41,7 +41,6 @@ pub use crate::f2::storage::abi::consts::{
     SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY,
 };
 pub const SIFT_STAGE_VALUES: c_int = 0;
-pub const SIFT_STAGE_HEAP_VALUES: c_int = 1;
 pub use crate::f2::storage::abi::consts::SIFT_STAGE_HEAP_REFS;
 pub const SIFT_L0_COLD: c_int = 0;
 pub const SIFT_L0_HOT: c_int = 1;
@@ -210,8 +209,8 @@ pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0_bms_is_member, sift_r3_l0_cdi_restore_updates_try, sift_r3_l0_hot_flush_body_try,
     sift_r3_l0_hot_flush_post_try, sift_r3_l0_hot_my_shard, sift_r3_l0_hot_partition_is_hot,
     sift_r3_l0_hot_peek_head_try, sift_r3_l0_hot_scan_dir_try, sift_r3_l0_hot_settle_body_try,
-    sift_r3_l0_hot_table_gc, sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c,
-    sift_r3_l0_hot_test_fatal_try, sift_r3_l0_hot_write_batches_try, sift_r3_l0_hot_write_refs_try,
+    sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c, sift_r3_l0_hot_test_fatal_try,
+    sift_r3_l0_hot_write_batches_try, sift_r3_l0_hot_write_refs_try,
     sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_check_try,
     sift_r3_l0_manifest_route_try, sift_r3_l0_note_slab_flush, sift_r3_l0_pace_pay_try,
     sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_tail_read_try,

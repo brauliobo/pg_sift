@@ -44,7 +44,6 @@ unsafe extern "C" {
 use crate::common::{ERRCODE_DATETIME_RANGE, ERRCODE_DIV_ZERO, ERRCODE_SUBSTRING, pg_run_void};
 use crate::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::pipe::pg_exec::{vcal_date_to_ts_impl, vcal_date_trunc_impl, vcal_extract_impl};
-use crate::vexpr::host::sift_text_bytes_equal;
 pub unsafe fn sift_dkey_null_res(k: *mut CSiftBytes) -> Result<(), SiftError> {
     // SAFETY: caller passes a valid initialized `CSiftBytes`.
     unsafe { key::append(&mut *k, &[0]) }
@@ -54,9 +53,6 @@ pub unsafe extern "C" fn sift_dkey_null(k: *mut CSiftBytes) {
 }
 pub unsafe fn sift_dkey_i64(k: *mut CSiftBytes, v: i64) {
     unsafe { pg_run_void(|| key::integer(&mut *k, v)) };
-}
-pub fn sift_distinct_collation_ok(collid: u32) -> bool {
-    collid == 0 || sift_text_bytes_equal(collid)
 }
 pub extern "C" fn sift_distinct_numeric_wire(d: u64) -> *mut c_void {
     let mut out = ptr::null_mut();

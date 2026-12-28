@@ -1,7 +1,7 @@
 use crate::common::{
-    CSiftMxMembers, LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, SIFT_PD_TID_MASK,
-    TABLE_ERR_LOCK_NOT_AVAILABLE, TABLE_ERR_SERIALIZATION_FAILURE, TM_BEING_MODIFIED, TM_DELETED,
-    TM_OK, TM_SELF_MODIFIED, TM_UPDATED, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
+    LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, SIFT_PD_TID_MASK, TABLE_ERR_LOCK_NOT_AVAILABLE,
+    TABLE_ERR_SERIALIZATION_FAILURE, TM_BEING_MODIFIED, TM_DELETED, TM_OK, TM_SELF_MODIFIED,
+    TM_UPDATED, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
 use crate::lock::esc_ops::{esc_before_row_lock_impl, esc_promote_impl, sift_esc_should_escalate};
 use crate::lock::tier1::{
@@ -13,8 +13,6 @@ use core::ptr;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use sift_shm::RelFileLocator;
-use sift_table_f2::lock::RowLockEntry;
-const TM_INVISIBLE: c_int = 1;
 const TM_WOULD_BLOCK: c_int = 6;
 const LOCK_TUPLE_KEY_SHARE: c_int = 0;
 const LOCK_WAIT_ERROR: c_int = 2;
@@ -70,13 +68,6 @@ use crate::leaf::lock::{
     lrow_state_and_res_try, lrow_tmfd_ctid, lrow_tmfd_set_ctid, lrow_tmfd_set_mod,
     lrow_tmfd_set_traversed, lrow_tmfd_set_upd_del, lrow_tmfd_xmax, lrow_tmfd_zero,
     lrow_xact_wait_try,
-};
-const _: () = {
-    let _ = (
-        TM_INVISIBLE,
-        core::mem::size_of::<RowLockEntry>(),
-        core::mem::size_of::<CSiftMxMembers>(),
-    );
 };
 fn tier1_result(lr: &CSiftRowLockResult, tid: u64, tmfd: *mut c_void) -> c_int {
     unsafe {

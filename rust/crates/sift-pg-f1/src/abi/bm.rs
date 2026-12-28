@@ -180,7 +180,7 @@ pub struct SetsHeaderC {
     pub nsb: u32,
 }
 pub use crate::core::mirror::{MirrorHeaderC, MirrorRangeC};
-pub type SiftColFirstUnitFn = Option<unsafe extern "C" fn(*mut c_void, *const SiftColBatchC)>;
+pub type SiftColFirstUnitFn = Option<unsafe fn(*mut c_void, *const SiftColBatchC)>;
 pub const SEG_HDR_EXTENTS_OFF: usize = offset_of!(SiftSegHeaderDataC, _flex_pad);
 const _: () = assert!(size_of::<SiftColSBRefC>() == 32);
 const _: () = assert!(size_of::<SiftConnStampC>() == 16);
@@ -213,7 +213,7 @@ pub use crate::col::pg_prim::{
     sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_cpg_mcxt_switch as sift_r3_mcxt_switch,
 };
 pub(crate) use crate::leaf::segment_callbacks::{
-    sift_r3_fill_batch, sift_r3_fill_scope_journals, sift_r3_fill_scope_stamp, sift_r3_fill_stamp,
+    sift_r3_fill_scope_journals, sift_r3_fill_scope_stamp, sift_r3_fill_stamp,
     sift_r3_first_unit_cb, sift_r3_live_write, sift_r3_mcxt_create, sift_r3_mem_init_sub,
     sift_r3_mem_pressure, sift_r3_mem_rebase, sift_r3_own, sift_r3_si_init, sift_r3_sw_begin,
     sift_r3_sw_finish, sift_r3_sw_write, sift_r3_sw_write_file, sift_r3_wt_write_seghdr,

@@ -381,7 +381,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_scope_routers_equal(a: *const c_void, b: *const c_void) -> bool {
+pub unsafe fn sift_agg_scope_routers_equal(a: *const c_void, b: *const c_void) -> bool {
     unsafe {
         scope_pg_call(false, || {
             let sa = cat(5, p2u(a), 5, 6, &[0])?;

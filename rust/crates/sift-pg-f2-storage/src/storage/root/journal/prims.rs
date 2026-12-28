@@ -11,7 +11,6 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 pub use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::journal::SiftKeyJrnlHeader;
-use sift_f2_wire::key_journal::Edit;
 use sift_host::SiftError;
 pub const SIFT_KJ_SLOTS: usize = 16;
 pub const SIFT_KJ_HDR_EMPTY: u32 = 1 << 0;
@@ -163,10 +162,7 @@ pub unsafe fn rel_or_att_name(rel: *mut HostRel, att: i16) -> Result<String, Sif
         .to_string_lossy()
         .into_owned())
 }
-pub type EditFn = unsafe extern "C" fn(*mut c_void, *const Edit);
-pub fn sift_f2s3_jrnl_test_add(tag: c_int, delta: u64) {
-    crate::f2::storage::root::journal::host::jrnl_test_add_rs(tag, delta);
-}
+pub(crate) use crate::f2::storage::root::journal::host::jrnl_test_add_rs as sift_f2s3_jrnl_test_add;
 fn jrnl_slot_valid(page: &[u8; sift_f2_wire::page::BLCKSZ], used: usize) -> bool {
     use sift_f2_manifest::journal::{
         SIFT_KJ_CLEAN, SIFT_KJ_EDIT_SIZE, SIFT_KJ_PAGE_HDR_SIZE, SIFT_KJ_REC_SIZE, SIFT_KJ_SUMMARY,

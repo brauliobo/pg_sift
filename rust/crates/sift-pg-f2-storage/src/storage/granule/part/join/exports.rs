@@ -303,7 +303,9 @@ pub unsafe fn sift_r3_part_write_joined(
             false,
         );
         let (mut alen, mut asec) = (0u64, ptr::null_mut());
-        sift_r3_gpw_agg_totals_join_try(rel, src, n, ng, &mut alen, &mut asec)?;
+        crate::f2::storage::part::agg_totals::sift_rs_part_agg_totals_join(
+            rel, src, n, ng, &mut alen, &mut asec,
+        )?;
         super::super::write_stream::add_nonnull_sec(
             secs.as_mut_ptr(),
             &mut nsec,

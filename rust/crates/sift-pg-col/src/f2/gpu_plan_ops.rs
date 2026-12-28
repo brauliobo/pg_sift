@@ -97,9 +97,7 @@ pub unsafe fn sift_r3_gpu_plan_cx_delete(cx: *mut HostMemCtx) {
 pub unsafe fn sift_r3_gpu_load_cx_reset(cx: *mut HostMemCtx) {
     unsafe { crate::host::f2_store::pg_mcxt_reset(cx) };
 }
-pub unsafe fn sift_r3_gpu_switch_cx(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe { crate::host::f2_store::sift_f2d_mcxt_switch(cx) }
-}
+pub use crate::host::f2_store::sift_f2d_mcxt_switch as sift_r3_gpu_switch_cx;
 pub unsafe fn sift_r3_gpu_stage_has_pending(rel: *mut HostRel, out: &mut bool) {
     unsafe { *out = crate::host::f2_store::sift_stage_has_pending(rel) };
 }

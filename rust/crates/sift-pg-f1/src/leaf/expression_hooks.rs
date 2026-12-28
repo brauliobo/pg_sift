@@ -1,6 +1,6 @@
 use crate::abi::ws::{
-    SiftAggBatchC, SiftColWTestC, SiftF1RangeC, SiftF1RelC, SiftF1ScanC, SiftF1TypeTestC,
-    SiftSrcBoundC, SiftSrcUnitC, SiftStarPushC,
+    SiftAggBatchC, SiftColWTestC, SiftF1RelC, SiftF1ScanC, SiftF1TypeTestC, SiftSrcBoundC,
+    SiftSrcUnitC, SiftStarPushC,
 };
 use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_palloc};
 use crate::core::ctest::SiftColPredC;
@@ -347,12 +347,6 @@ pub(crate) unsafe fn f1_found_leaf_try(
     let c = unsafe { pg::f1_found_leaf(rel, lay.cast_mut().cast(), i64::from(attno)) }?;
     Ok(c as *const SiftSrcLeafC)
 }
-pub(crate) unsafe fn delta_open_try(
-    s: *mut c_void,
-    range: *const SiftF1RangeC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::delta_open(s, range.cast_mut().cast()) }
-}
 pub(crate) unsafe fn delta_next_try(s: *mut c_void) -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg::delta_next(s) }?;
     Ok(c != 0)
@@ -364,9 +358,7 @@ pub(crate) unsafe fn delta_changes_try(
     let c = unsafe { pg::delta_changes(s, u64::from(sb)) }?;
     Ok(c as *mut u64)
 }
-pub(crate) unsafe fn delta_close_try(s: *mut c_void) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::delta_close(s) }
-}
+pub(crate) use pg::delta_close as delta_close_try;
 pub(crate) unsafe fn cube_offer_try(
     cube: *const c_void,
     rd: *const c_void,
@@ -524,15 +516,7 @@ pub(crate) unsafe fn src_fetch_row_try(
         cpg_out(call, ok, |c| c != 0)
     }
 }
-pub(crate) unsafe fn f1_close_pg_try(s: *mut c_void) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::source_close(s) }
-}
-pub(crate) unsafe fn src_open_pre_try(
-    s: *mut c_void,
-    bridge: *const c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::f1_src_bridge_begin(s, bridge.cast_mut()) }
-}
+pub(crate) use pg::source_close as f1_close_pg_try;
 pub(crate) unsafe fn src_open_mid_try(
     s: *mut c_void,
     quals: *const c_void,

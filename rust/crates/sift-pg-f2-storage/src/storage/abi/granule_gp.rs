@@ -166,8 +166,6 @@ pub use crate::f2::consts::{SIFT_CFILT_DENSE_WORDS, SIFT_CFILT_WORDS};
 pub use crate::f2::storage::abi::consts::{
     SIFT_CFILT_ALL_FALSE, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED,
 };
-pub const SIFT_CF_FALSE: c_int = 0;
-pub const SIFT_CF_TRUE: c_int = 1;
 pub const SIFT_CFT_SET: c_int = 4;
 pub const SIFT_CFT_MEMBER: c_int = 6;
 pub const FILTER_NONE: c_int = 0;
@@ -375,14 +373,8 @@ pub unsafe fn sift_fsst_encode_safe_prefix(
 pub unsafe fn sift_fsst_decode(t: *const c_void, coded: *const u8, len: u32, out: *mut u8) -> u32 {
     unsafe { crate::codec::sift_fsst_decode(t.cast(), coded, len, out) }
 }
-#[inline]
-pub unsafe fn sift_r3_mcxt_current() -> *mut sift_abi::HostMemCtx {
-    unsafe { crate::host::sift_cpg_mcxt_current() }
-}
-#[inline]
-pub unsafe fn sift_r3_mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
-    unsafe { crate::host::sift_cpg_mcxt_switch(cx) }
-}
+pub use crate::host::sift_cpg_mcxt_current as sift_r3_mcxt_current;
+pub use crate::host::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 #[inline]
 pub fn vstr_make(p: *const c_char, len: u32) -> SiftStrView {
     unsafe {

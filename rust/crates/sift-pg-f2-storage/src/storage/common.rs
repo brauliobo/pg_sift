@@ -128,10 +128,7 @@ pub(crate) fn corrupt_data(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_data(msg)
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub fn read_u64_le(buf: &[u8], off: usize) -> u64 {
-    crate::guard::read_le_u64(buf, off)
-}
+pub use crate::guard::read_le_u64 as read_u64_le;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn read_u32_le(buf: &[u8], off: usize) -> u32 {
@@ -239,12 +236,9 @@ pub unsafe fn opt_cstr_str<'a>(p: *const c_char) -> &'a str {
     unsafe { crate::guard::cstr_or_empty(p) }
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub fn check_interrupts() -> Result<(), SiftError> {
-    sift_pg_base::pg::check_interrupts()
-}
-#[cfg(feature = "host-pg")]
 pub use crate::host::sift_f2c_current_mem_ctx;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_base::pg::check_interrupts;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn part_open_desc<P>(
@@ -269,39 +263,11 @@ pub(crate) unsafe fn part_read_section<T>(
     }
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn part_section_length(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const crate::f2::storage::part::base::CSecDirEntry,
-) -> u64 {
-    unsafe { crate::f2::storage::part::base::api::sift_part_section_length(rel, part, sec) }
-}
+pub(crate) use crate::f2::storage::part::base::api::sift_part_read_section_bytes as part_read_section_bytes;
 #[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn part_view_section(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const crate::f2::storage::part::base::CSecDirEntry,
-) -> *const c_void {
-    unsafe { crate::f2::storage::part::base::api::sift_part_view_section(rel, part, sec) }
-}
+pub(crate) use crate::f2::storage::part::base::api::sift_part_section_length as part_section_length;
 #[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn part_read_section_bytes(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const crate::f2::storage::part::base::CSecDirEntry,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-) {
-    unsafe {
-        crate::f2::storage::part::base::api::sift_part_read_section_bytes(
-            rel, part, sec, off, len, dst,
-        );
-    }
-}
+pub(crate) use crate::f2::storage::part::base::api::sift_part_view_section as part_view_section;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn part_write(

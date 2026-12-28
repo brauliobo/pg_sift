@@ -32,29 +32,6 @@ pub fn tier_batch_size(backlog_parts: u64) -> usize {
     }
 }
 
-/// Parsed `sift.tier_policies` row (`SiftTierPolicy` in `host.h`) augmented with
-/// optional warm-age, size-floor, and rehydration thresholds.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TierPolicy {
-    pub policy_id: u32,
-    pub uri: String,
-    pub endpoint: Option<String>,
-    /// Age threshold (microseconds) after which settled L2 parts move to cold object storage.
-    pub move_after_us: i64,
-    /// Optional warm-tier age threshold (microseconds); defaults to `move_after_us / 2`.
-    pub warm_after_us: Option<i64>,
-    /// Optional minimum part size (bytes) required before tiering out small parts.
-    pub min_part_bytes: u64,
-    /// Local file/NVMe cache budget in MiB (`cache_mb`).
-    pub cache_mb: u32,
-    /// Namespace ID (`r<scope_id:016x>/`).
-    pub scope_id: u64,
-    /// Owning database OID (a template copy reads but never writes/deletes).
-    pub db_oid: u32,
-}
-
-impl TierPolicy {}
-
 /// Validates `sift.tier_cache_dir` GUC value (`check_tier_cache_dir` in `policy.c`).
 pub fn validate_tier_cache_dir(dir: &str, data_dir: Option<&str>) -> TierResult<()> {
     if dir.is_empty() {

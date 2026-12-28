@@ -94,10 +94,8 @@ pub(super) fn sift_f2s3_meta_run_seal_one_try(
         res
     }
 }
-pub(super) unsafe fn sift_f2s3_meta_rel_id(rel: *mut HostRel) -> u32 {
-    unsafe { leaf::f2r_rel_id(rel) }
-}
 pub(crate) use crate::f2::storage::root::rel::meta_ops::meta_upgrade_apply_try as sift_f2s3_meta_upgrade_apply_try;
+pub(super) use leaf::f2r_rel_id as sift_f2s3_meta_rel_id;
 pub(super) unsafe fn sift_f2s3_meta_maybe_24_info_try(
     rel: *mut HostRel,
     eligible_out: &mut bool,
@@ -114,14 +112,7 @@ pub(crate) use crate::f2::storage::root::rel::meta_ops::meta_read_direct_try as 
 pub(super) fn sift_f2s3_relops_max_leaves() -> c_int {
     unsafe { leaf::f2r_max_leaves() }
 }
-pub(super) unsafe fn sift_f2s3_relops_init_rel_try(
-    index: *mut HostRel,
-    r: *mut c_void,
-    names: *mut *mut c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { leaf::f2r_parse_options(index, r, names, err) }
-}
+pub(super) use leaf::f2r_parse_options as sift_f2s3_relops_init_rel_try;
 pub(super) unsafe fn sift_f2s3_relops_hook_try(
     index: *mut HostRel,
     relid_out: &mut u32,
@@ -206,19 +197,8 @@ pub(super) unsafe fn sift_f2s3_relops_take_leaves_try(
     *schema_hash_out = c.hash;
     st
 }
-pub(super) unsafe fn sift_f2s3_relops_inval_try(
-    index: *mut HostRel,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { leaf::f2r_invalidate(index, err) }
-}
-pub(super) unsafe fn sift_f2s3_relops_alter_check_try(
-    index: *mut HostRel,
-    before: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { leaf::f2r_reconcile(index, before, err) }
-}
+pub(super) use leaf::f2r_invalidate as sift_f2s3_relops_inval_try;
+pub(super) use leaf::f2r_reconcile as sift_f2s3_relops_alter_check_try;
 pub(super) unsafe fn sift_f2s3_relops_cur_ids(
     index: *mut HostRel,
     relid_out: &mut u32,
@@ -289,14 +269,7 @@ pub(super) unsafe fn sift_f2s3_rel_val_info(v: *const c_void, kind: i32, out: *m
         *out = cell;
     }
 }
-pub(super) unsafe fn sift_f2s3_rel_scope_key_order_try(
-    index: *mut HostRel,
-    r: *const c_void,
-    out: *mut *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { leaf::f2r_scope_order(index, r, out, err) }
-}
+pub(super) use leaf::f2r_scope_order as sift_f2s3_rel_scope_key_order_try;
 pub(super) unsafe fn sift_f2s3_rel_build_prep_try(
     index: *mut HostRel,
     ctx_out: *mut CRelBuildCtx,
@@ -309,13 +282,6 @@ pub(super) unsafe fn sift_f2s3_rel_build_prep_try(
     *defs_out = c.defs.cast();
     *is_json_out = c.is_json;
     st
-}
-pub(super) unsafe fn sift_f2s3_rel_build_finish_try(
-    index: *mut HostRel,
-    f: *mut CSiftF2Rel,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { leaf::f2r_publish_rel(index, f.cast(), err) }
 }
 pub(super) fn sift_f2s3_rel_spec_sizes(
     preagg_sz: &mut usize,

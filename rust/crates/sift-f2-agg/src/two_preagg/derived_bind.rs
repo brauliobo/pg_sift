@@ -2,6 +2,11 @@
 //! for `src/col/f2/agg/two_preagg_derived.c`.
 
 use crate::preagg::source_rank::{preagg_dict_dim, preagg_month_dim, preagg_trunc_stride};
+pub use crate::two_preagg::comp_exec::{
+    STWO_AGG_BIN_COUNT, STWO_AGG_DIM_COUNT, STWO_AGG_DIST_ATTR, STWO_AGG_ELEM_CNT_COL,
+    STWO_AGG_ELEM_CNT_STAR, STWO_AGG_ELEM_MINMAX, STWO_AGG_ELEM_SUM, STWO_AGG_ELEM_SUM_AVG,
+    STWO_AGG_FACT_AVG, STWO_AGG_FACT_NONNULL,
+};
 
 /// `SIFT_DERIVED_LEAF_BASE` from `src/col/f2/preagg/v2.h`.
 pub const SIFT_DERIVED_LEAF_BASE: i32 = 0xFF00;
@@ -38,16 +43,6 @@ pub use sift_abi::agg::SAGG_SUM;
 
 /// `SiftTwoAggSrc` discriminants from `src/agg/expr/pg.h`.
 pub const STWO_AGG_FACT_COUNT: u8 = sift_abi::agg::FACT_COUNT as u8;
-pub const STWO_AGG_DIM_COUNT: u8 = 2;
-pub const STWO_AGG_FACT_NONNULL: u8 = 3;
-pub const STWO_AGG_FACT_AVG: u8 = 4;
-pub const STWO_AGG_ELEM_SUM: u8 = 5;
-pub const STWO_AGG_ELEM_SUM_AVG: u8 = 6;
-pub const STWO_AGG_ELEM_MINMAX: u8 = 7;
-pub const STWO_AGG_ELEM_CNT_STAR: u8 = 8;
-pub const STWO_AGG_ELEM_CNT_COL: u8 = 9;
-pub const STWO_AGG_BIN_COUNT: u8 = 10;
-pub const STWO_AGG_DIST_ATTR: u8 = 11;
 pub(crate) const STWO_AGG_GROUPING: u8 = 12;
 
 /// Decodes a signed `int8` dead-lookup slot (`>= 0x80` -> `-1`).

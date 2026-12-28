@@ -5,8 +5,8 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_am::ddl_vac_engine::{
     CurColSpec, F2SnapKey, F2VacDeadBatch, PartColId, SIFT_DV_MASK_WORDS, VacPartInput,
     analyze_block_granule_range, build_col_map_plan, coalesce_tid_block_runs, ddl_is_time_oid,
-    ddl_type_storage_compat, filter_vblock_granule_rows, plan_compact_chunks,
-    sample_granule_is_dense, scan_next_selected, slice_blob_extents, snap_key_matches,
+    filter_vblock_granule_rows, plan_compact_chunks, scan_next_selected, slice_blob_extents,
+    snap_key_matches,
 };
 use std::collections::HashMap;
 /// C-ABI mirror of `SiftPartColIdentity` (`src/col/f2/meta.h`).
@@ -122,18 +122,6 @@ pub unsafe fn sift_rs_f2_ddl_col_map_plan(
         sift_pg_base::guard::write_opt(has_missing_out, has_missing);
     }
 }
-pub fn sift_rs_f2_ddl_type_compat(
-    headerless: bool,
-    from_kind: u8,
-    to_kind: u8,
-    from_bare: bool,
-    to_bare: bool,
-    from_num64: bool,
-) -> bool {
-    ddl_type_storage_compat(
-        headerless, from_kind, to_kind, from_bare, to_bare, from_num64,
-    )
-}
 pub fn sift_rs_f2_ddl_is_time(typid: u32) -> bool {
     ddl_is_time_oid(typid)
 }
@@ -196,7 +184,7 @@ pub unsafe fn sift_rs_f2_vac_plan_chunks(
 
     out_budget: u64,
     mem_budget: u64,
-    run_grp: Option<unsafe extern "C" fn(*mut c_void, *const u64, c_int, u64) -> bool>,
+    run_grp: Option<unsafe fn(*mut c_void, *const u64, c_int, u64) -> bool>,
     ctx: *mut c_void,
 ) {
     unsafe {
@@ -361,7 +349,4 @@ pub fn sift_rs_f2_dml_coalesce_tids(
         hi[i] = h;
     }
     runs.len() as c_int
-}
-pub fn sift_rs_f2_sample_granule_dense(glo: u64, ghi: u64, nrows: u32) -> bool {
-    sample_granule_is_dense(glo, ghi, nrows)
 }

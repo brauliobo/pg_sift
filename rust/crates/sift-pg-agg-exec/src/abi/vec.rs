@@ -263,10 +263,7 @@ pub struct CSiftRecMerge {
     pub ext_copy: *mut u8,
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub fn sift_host_current_mcxt() -> *mut HostMemCtx {
-    crate::abi::handles::sift_host_current_mcxt()
-}
+pub use crate::abi::handles::sift_host_current_mcxt;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn sift_host_alloc_huge(

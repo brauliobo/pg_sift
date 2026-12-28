@@ -18,8 +18,7 @@ use crate::two::core::comp::{two_preagg_gran_set_new, two_preagg_gran_set_skip};
 use crate::two::core::pg::{
     sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_mcxt_switch,
     sift_f2pg_two_misc_op, sift_f2pg_two_pfree, sift_f2pg_two_rel_has_emb_preagg,
-    sift_f2pg_two_repalloc, sift_f2pg_two_rstat_inc, sift_f2pg_two_solo_probe_cb,
-    two_preagg_try_granule,
+    sift_f2pg_two_rstat_inc, sift_f2pg_two_solo_probe_cb, two_preagg_try_granule,
 };
 use crate::two::fill::derived::two_preagg_bind_granule;
 use crate::two::fold::par::two_preagg_batch_flush_rs;
@@ -368,7 +367,11 @@ pub(super) unsafe fn cov_add(
             let ncap = (cov.cap * 2).max(16);
             let bytes = (ncap as usize) * size_of::<CSiftTwoGranCov>();
             cov.entries = if !cov.entries.is_null() {
-                sift_f2pg_two_repalloc(cov.entries.cast::<c_void>(), bytes, err)
+                sift_pg_f2_storage::storage::leaf::pg_repalloc(
+                    cov.entries.cast::<c_void>(),
+                    bytes,
+                    err,
+                )
             } else {
                 sift_f2pg_two_mcxt_alloc(ptr::null_mut(), bytes, 0, false, err)
             }

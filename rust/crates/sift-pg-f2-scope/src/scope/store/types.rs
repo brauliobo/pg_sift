@@ -272,32 +272,15 @@ pub(crate) use sift_source_begin as sift_pg_source_begin;
 pub(crate) unsafe fn sift_scope_am_owner(st: *const CSiftScopeStorage) -> *mut c_void {
     unsafe { crate::f2::scope::common::sift_scope_am_owner(st.cast()) }
 }
-use crate::f2::scope::store::pg_leaf::sift_f2_step_budget;
-#[inline]
-pub(crate) fn sift_maint_step_spent(budget: u64) -> bool {
-    crate::host::sift_maint_step_spent(budget)
-}
-#[inline]
-fn sift_maint_step_can_reserve_since(
-    budget: u64,
-    cost: u64,
-    count_write: bool,
-    started: u64,
-) -> bool {
-    crate::host::sift_maint_step_can_reserve_since(budget, cost, count_write, started)
-}
-#[inline]
-pub(crate) fn sift_maint_step_active() -> bool {
-    crate::host::sift_maint_step_active()
-}
-#[inline]
-pub(crate) fn sift_maint_step_lock_waiter() -> bool {
-    crate::host::sift_maint_step_lock_waiter()
-}
 pub(crate) use crate::f2::preagg::derived_maint_api::tail::{
     sift_derived_part_hi_block, sift_derived_part_touches_tail,
 };
 pub(crate) use crate::f2::preagg::lookup::orch::sift_meta_is_f2;
+use crate::f2::scope::store::pg_leaf::sift_f2_step_budget;
+pub(crate) use crate::host::sift_maint_step_active;
+use crate::host::sift_maint_step_can_reserve_since;
+pub(crate) use crate::host::sift_maint_step_lock_waiter;
+pub(crate) use crate::host::sift_maint_step_spent;
 #[inline]
 pub(crate) unsafe fn sift_source_begin(c: *mut c_void, e: *const CSiftPartitionEntry) {
     unsafe { crate::host::sift_source_begin(c.cast(), e.cast()) }

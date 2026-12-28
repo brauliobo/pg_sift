@@ -6,8 +6,8 @@ use core::ffi::{CStr, c_char, c_int};
 use core::slice;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_f1_col::engine_logic::{
-    RollupMetaRef, cal_bin_cells, dict_count_cmp_op, filter_json_type_bits, init_batch_mask,
-    pred_cmp_op_name, rollup_spec_covers, scatter_json_type_tag,
+    RollupMetaRef, dict_count_cmp_op, filter_json_type_bits, init_batch_mask, pred_cmp_op_name,
+    rollup_spec_covers, scatter_json_type_tag,
 };
 use sift_f1_col::sample_sets::{arr_set_insert, cube_set_insert, rows_pair_count_cells};
 use sift_f1_col::scan_filters::{
@@ -127,9 +127,6 @@ pub unsafe fn sift_rs_col_rollup_release_worker(
     *nw_ref = nw as c_int;
 }
 /* ---- f1_engine/{pg_preagg_a.c,pg_preagg_b.c,pg_misc_a.c} ---- */
-pub fn sift_rs_eng_cal_bin_cells(status: c_int, stride_us: i64, origin: i64) -> c_int {
-    cal_bin_cells(status, stride_us, origin)
-}
 pub unsafe fn sift_rs_eng_pred_cmp_op_name(name: *const c_char) -> c_int {
     if name.is_null() {
         return 0;

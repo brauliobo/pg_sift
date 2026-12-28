@@ -22,17 +22,9 @@ pub(crate) use crate::scope::store::pg_leaf::{
     sift_pg_chunk_stats_add as sift_f2b_hook_chunk_stats_add,
 };
 use crate::scope::store::pg_leaf::{sift_f2b_hook_ctree_packed_read, sift_f2b_hook_write_mark};
+use crate::scope::store::section_read_bytes as raw_read;
+pub(crate) use crate::scope::store::section_read_bytes as bytes_read;
 use crate::scope::store::syn_rt::ctree_verify_part as sift_f2b_hook_ctree_verify_part;
-fn raw_read(obj: *const CSiftScopeSection, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-    crate::scope::store::section_read_bytes(obj, off, dst)
-}
-pub(crate) fn bytes_read(
-    obj: *const CSiftScopeSection,
-    off: u64,
-    dst: &mut [u8],
-) -> Result<(), SiftError> {
-    crate::scope::store::section_read_bytes(obj, off, dst)
-}
 fn footer_span_sec(
     obj: *const CSiftScopeSection,
     e_off: u64,

@@ -92,9 +92,7 @@ impl Default for RefuseState {
 sift_pg_base::pg_backend_local! {
     pub static REFUSE: RefCell<RefuseState> = RefCell::new(RefuseState::default());
 }
-pub fn sync_explain_flag(val: bool) {
-    query::explain_refusals(val);
-}
+pub use query::explain_refusals as sync_explain_flag;
 pub fn set_explain_from_state(st: &RefuseState) {
     sync_explain_flag(st.notice || st.count || st.explaining);
 }
@@ -164,7 +162,7 @@ pub fn forget_arms() {
 pub extern "C" fn sift_agg_arms_noted() -> bool {
     arms_noted()
 }
-pub extern "C" fn sift_agg_refuse_enter_level(level: c_int) -> c_int {
+pub fn sift_agg_refuse_enter_level(level: c_int) -> c_int {
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         let prev = st.cur_query_level;
@@ -281,7 +279,7 @@ pub fn arm_detail(a: &ArmPrice, explaining: bool) -> Option<String> {
         None
     }
 }
-use super::refuse_why::{explain_planned_rs, explain_take_rs, report_arm};
+use super::refuse_why::{explain_take_rs, report_arm};
 fn read_cand(cand_ptr: *const c_void) -> (u32, u32, i32, f64, f64) {
     if cand_ptr.is_null() {
         return (0, 0, -1, -1.0, -1.0);
@@ -581,9 +579,6 @@ pub(super) fn export_refusals_begin() -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(super) fn export_explain_planned(ps: *mut c_void) -> Result<(), SiftError> {
-    explain_planned_rs(ps)
-}
 pub(super) fn export_explain_take() -> Result<*mut c_void, SiftError> {
     Ok(explain_take_rs()?)
 }
@@ -722,9 +717,7 @@ pub(super) fn export_arms_restore(
     let cost_arm = unsafe { cstr_opt(ca.cast()) };
     arms_restore_rs(sv, cost_arm, pm, sc, nm)
 }
-pub(super) fn export_refuse_init() -> Result<(), SiftError> {
-    backend::run::path_properties::refuse_init_pg()
-}
+pub(super) use backend::run::path_properties::refuse_init_pg as export_refuse_init;
 pub(super) fn export_note_preagg_used(oid: u32) -> Result<(), SiftError> {
     let oid = oid;
     if oid != 0 {

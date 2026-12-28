@@ -172,7 +172,7 @@ pub(crate) unsafe fn sift_f1lt_snap_info(
     *curcid_out = a.n0;
 }
 pub(crate) fn sift_f1lt_xid_in_mvcc_snap(xid: u32, snap: *const sift_abi::HostSnap) -> bool {
-    unsafe { xid_in_mvcc_snapshot(xid, snap) }
+    unsafe { crate::pg::externs::XidInMVCCSnapshot(xid, snap.cast_mut()) }
 }
 pub(crate) unsafe fn sift_f1lt_xid_did_commit_try(
     xid: u32,

@@ -433,7 +433,7 @@ unsafe fn write_dead_count(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_refresh_dead(
+pub unsafe fn sift_rs_r3_seg_refresh_dead(
     seg: *mut CSiftSegment,
     rf: *const CSiftScoreRef,
     err: *mut SiftErrBuf,
@@ -476,7 +476,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_refresh_dead(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
+pub unsafe fn sift_rs_r3_seg_bulkdelete(
     seg: *mut CSiftSegment,
     cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
     cbstate: *mut c_void,
@@ -639,7 +639,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_live_docs(
+pub unsafe fn sift_rs_r3_seg_live_docs(
     seg: *mut CSiftSegment,
     out: *mut u64,
     err: *mut SiftErrBuf,

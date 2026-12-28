@@ -139,13 +139,13 @@ host_group! { sys: SysHost {
     #[cfg(feature = "host-pg")]
     safe_c sift_rs_names_before_clear();
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_names_before_get(
+    raw sift_rs_names_before_get(
         relid: u32,
         schema_out: *mut *mut c_char,
         name_out: *mut *mut c_char
     ) -> bool;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_names_before_set(relid: u32, schema: *const c_char, name: *const c_char);
+    raw sift_rs_names_before_set(relid: u32, schema: *const c_char, name: *const c_char);
     #[cfg(feature = "host-pg")]
     safe sift_rs_names_is_following() -> bool;
     #[cfg(feature = "host-pg")]
@@ -178,7 +178,7 @@ host_group! { sys: SysHost {
         c: *const crate::host::types::SiftNameChange
     ) -> *mut c_void;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_names_rewrite_option_for_am(
+    raw sift_rs_names_rewrite_option_for_am(
         option: *const c_char,
         amname: *const c_char,
         text: *const c_char,
