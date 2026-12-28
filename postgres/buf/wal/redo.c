@@ -174,6 +174,7 @@ typedef struct WideBlkKey {
 	RelFileLocator locator;
 	BlockNumber header_blk;
 	uint32		part_id;
+	uint32		pad;
 	uint64		part_gen;
 	uint32		stream_id, block_idx;
 } WideBlkKey;

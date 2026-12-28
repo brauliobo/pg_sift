@@ -7,10 +7,7 @@ use crate::cd::mapcache::{
     sift_r3_mc_tail_info_try, slot_hit, slot_settled_for,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
-use crate::common::{
-    SIFT_CDLA_INDEXED_DIR, SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_DIRTY,
-    SNAPSHOT_MVCC,
-};
+use crate::common::{SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_DIRTY, SNAPSHOT_MVCC};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_shm::RelFileLocator;
@@ -344,14 +341,6 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             sift_r3_mc_tail_info_try(rel, entry, ptr::null(), &mut tail_info)?;
         }
         if !tail_info.has_col_delta || !tail_info.anchor_ok {
-            *hit_out = false;
-            return Ok(());
-        }
-        if scope == PG_UINT32_MAX
-            && ngranules > 1
-            && (tail_info.anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0
-            && usize::from(tail_info.anchor.npages) * ((BLCKSZ / 3) * 32) > info.cache_limit / 4
-        {
             *hit_out = false;
             return Ok(());
         }

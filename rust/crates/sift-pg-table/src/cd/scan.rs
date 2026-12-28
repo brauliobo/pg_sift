@@ -281,7 +281,7 @@ fn scan_granule_impl(
             let point = latest && ngranules > 1;
             let held = (sp_cur.retained || (latest && sp_cur.valid))
                 && (!sp_cur.key.one_granule || sp_cur.key.granule == granule_id);
-            let mut whole = !point
+            let whole = !point
                 && (sp_cur.valid
                     || (latest && ngranules == 1)
                     || (held && !sp_cur.key.one_granule));
@@ -323,7 +323,7 @@ fn scan_granule_impl(
                     pg: part_gen,
                     ng: ngranules,
                     g: granule_id,
-                    whole: &mut whole,
+                    whole,
                     point,
                     bloom: s.attnum_bloom,
                     mo: &mut loaded,
@@ -334,9 +334,6 @@ fn scan_granule_impl(
                 if from_cache && settled && !point {
                     now.one_granule = false;
                     now.granule = 0;
-                } else {
-                    now.one_granule = !whole;
-                    now.granule = if whole { 0 } else { granule_id };
                 }
                 sp_new.map = loaded;
                 sp_new.map_bytes = mbytes;
