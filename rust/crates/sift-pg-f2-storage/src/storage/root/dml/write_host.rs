@@ -49,7 +49,7 @@ unsafe extern "C" fn wr_apply_probe_cb(arg: *mut c_void, hits: *const ProbeDeadH
             err: &mut eb,
         });
         if st != SiftStatus::Ok {
-            crate::f2::storage::abi::sift_pg_raise_status(ctx.rel.cast(), st, &eb);
+            crate::f2::storage::abi::sift_pg_raise_status(ptr::null_mut(), st, &eb);
         }
     }
 }

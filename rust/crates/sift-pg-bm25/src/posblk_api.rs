@@ -20,7 +20,7 @@ use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 use sift_bm25::posting::posblk_stream::PosStreamBits;
 use sift_pg_base::abi::consts::SEEK_SET;
 use sift_pg_base::guard::opt_slice;
-#[cfg(feature = "testing")]
+#[cfg(all(feature = "host-pg", feature = "testing"))]
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_posbuf_grow(out: &mut SiftPosBuf, n: u32) {
     let mut eb = SiftErrBuf::default();

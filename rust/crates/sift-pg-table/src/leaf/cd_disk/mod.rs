@@ -217,7 +217,7 @@ pub fn cd_corrupt_raise(rel: *mut HostRel, msg: &str) -> ! {
         )
     };
     drop(c);
-    unsafe { sift_pg_raise_status(rel.cast(), st, &eb) }
+    unsafe { sift_pg_raise_status(ptr::null_mut(), st, &eb) }
 }
 /* ---- Compact helpers (`cd_compact.rs`) ---- */
 pub const fn cdc_page_room() -> u32 {
