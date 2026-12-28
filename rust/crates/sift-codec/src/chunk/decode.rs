@@ -63,65 +63,130 @@ fn forbyte_i64(s: &[u8], b: u8, n: usize, base: i64, dst: &mut [i64]) {
     forbyte_map(s, b, n, dst, |x| base_u.wrapping_add(x) as i64);
 }
 
-#[inline]
-fn dbyte_step<T>(words: &[u8], b: u8, tail: &mut [T], mut step: impl FnMut(u32) -> T) {
-    match b {
-        1 => {
-            let n = tail.len().min(words.len());
-            for (d, &x) in tail[..n].iter_mut().zip(&words[..n]) {
-                *d = step(u32::from(x));
-            }
-        }
-        2 => {
-            let (chunks, _) = words.as_chunks::<2>();
-            let n = tail.len().min(chunks.len());
-            for (d, c) in tail[..n].iter_mut().zip(&chunks[..n]) {
-                *d = step(u32::from(u16::from_le_bytes(*c)));
-            }
-        }
-        3 => {
-            let (chunks, _) = words.as_chunks::<3>();
-            let n = tail.len().min(chunks.len());
-            for (d, c) in tail[..n].iter_mut().zip(&chunks[..n]) {
-                *d = step(u32::from_le_bytes([c[0], c[1], c[2], 0]));
-            }
-        }
-        _ => {
-            let (chunks, _) = words.as_chunks::<4>();
-            let n = tail.len().min(chunks.len());
-            for (d, c) in tail[..n].iter_mut().zip(&chunks[..n]) {
-                *d = step(u32::from_le_bytes(*c));
-            }
-        }
+#[inline(always)]
+pub(super) fn read_dbyte_one<const B: usize>(chunk: &[u8; B]) -> u32 {
+    match B {
+        1 => u32::from(chunk[0]),
+        2 => u32::from(u16::from_le_bytes([chunk[0], chunk[1]])),
+        3 => u32::from_le_bytes([chunk[0], chunk[1], chunk[2], 0]),
+        _ => u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]),
     }
 }
 
-#[inline]
-pub(super) fn dbyte_prefix_u32(
+#[inline(always)]
+pub(super) fn read_dbyte_quad<const B: usize>(chunks: &[[u8; B]; 4]) -> [u32; 4] {
+    match B {
+        1 => [
+            u32::from(chunks[0][0]),
+            u32::from(chunks[1][0]),
+            u32::from(chunks[2][0]),
+            u32::from(chunks[3][0]),
+        ],
+        2 => [
+            u32::from(u16::from_le_bytes([chunks[0][0], chunks[0][1]])),
+            u32::from(u16::from_le_bytes([chunks[1][0], chunks[1][1]])),
+            u32::from(u16::from_le_bytes([chunks[2][0], chunks[2][1]])),
+            u32::from(u16::from_le_bytes([chunks[3][0], chunks[3][1]])),
+        ],
+        3 => [
+            u32::from_le_bytes([chunks[0][0], chunks[0][1], chunks[0][2], chunks[1][0]])
+                & 0x00FF_FFFF,
+            u32::from_le_bytes([chunks[1][0], chunks[1][1], chunks[1][2], chunks[2][0]])
+                & 0x00FF_FFFF,
+            u32::from_le_bytes([chunks[2][0], chunks[2][1], chunks[2][2], chunks[3][0]])
+                & 0x00FF_FFFF,
+            u32::from_le_bytes([chunks[2][2], chunks[3][0], chunks[3][1], chunks[3][2]]) >> 8,
+        ],
+        _ => [
+            u32::from_le_bytes([chunks[0][0], chunks[0][1], chunks[0][2], chunks[0][3]]),
+            u32::from_le_bytes([chunks[1][0], chunks[1][1], chunks[1][2], chunks[1][3]]),
+            u32::from_le_bytes([chunks[2][0], chunks[2][1], chunks[2][2], chunks[2][3]]),
+            u32::from_le_bytes([chunks[3][0], chunks[3][1], chunks[3][2], chunks[3][3]]),
+        ],
+    }
+}
+
+fn dbyte_prefix_u32_w<const B: usize>(
     words: &[u8],
-    b: u8,
     mut run: u32,
     add: u32,
     dst: &mut [u32],
 ) -> u32 {
-    dbyte_step(words, b, dst, |x| {
-        run = run.wrapping_add(x.wrapping_add(add));
-        run
-    });
+    let (chunks, _) = words.as_chunks::<B>();
+    let n = dst.len().min(chunks.len());
+    let (in_q, in_r) = chunks[..n].as_chunks::<4>();
+    let (out_q, out_r) = dst[..n].as_chunks_mut::<4>();
+    for (out, q) in out_q.iter_mut().zip(in_q) {
+        let d = read_dbyte_quad(q);
+        let s0 = d[0].wrapping_add(add);
+        let s1 = d[1].wrapping_add(add);
+        let s2 = d[2].wrapping_add(add);
+        let s3 = d[3].wrapping_add(add);
+        let p01 = s0.wrapping_add(s1);
+        let p23 = s2.wrapping_add(s3);
+        let r1 = run.wrapping_add(p01);
+        out[0] = run.wrapping_add(s0);
+        out[1] = r1;
+        out[2] = r1.wrapping_add(s2);
+        run = run.wrapping_add(p01.wrapping_add(p23));
+        out[3] = run;
+    }
+    for (out, c) in out_r.iter_mut().zip(in_r) {
+        run = run.wrapping_add(read_dbyte_one(c).wrapping_add(add));
+        *out = run;
+    }
     run
+}
+
+fn dbyte_prefix_i64_w<const B: usize>(words: &[u8], mut run: u64, add: u64, tail: &mut [i64]) {
+    let (chunks, _) = words.as_chunks::<B>();
+    let n = tail.len().min(chunks.len());
+    let (in_q, in_r) = chunks[..n].as_chunks::<4>();
+    let (out_q, out_r) = tail[..n].as_chunks_mut::<4>();
+    for (out, q) in out_q.iter_mut().zip(in_q) {
+        let d = read_dbyte_quad(q);
+        let s0 = u64::from(d[0]).wrapping_add(add);
+        let s1 = u64::from(d[1]).wrapping_add(add);
+        let s2 = u64::from(d[2]).wrapping_add(add);
+        let s3 = u64::from(d[3]).wrapping_add(add);
+        let p01 = s0.wrapping_add(s1);
+        let p23 = s2.wrapping_add(s3);
+        let r1 = run.wrapping_add(p01);
+        out[0] = run.wrapping_add(s0) as i64;
+        out[1] = r1 as i64;
+        out[2] = r1.wrapping_add(s2) as i64;
+        run = run.wrapping_add(p01.wrapping_add(p23));
+        out[3] = run as i64;
+    }
+    for (out, c) in out_r.iter_mut().zip(in_r) {
+        run = run.wrapping_add(u64::from(read_dbyte_one(c)).wrapping_add(add));
+        *out = run as i64;
+    }
+}
+
+#[inline]
+pub(super) fn dbyte_prefix_u32(words: &[u8], b: u8, run: u32, add: u32, dst: &mut [u32]) -> u32 {
+    match b {
+        1 => dbyte_prefix_u32_w::<1>(words, run, add, dst),
+        2 => dbyte_prefix_u32_w::<2>(words, run, add, dst),
+        3 => dbyte_prefix_u32_w::<3>(words, run, add, dst),
+        _ => dbyte_prefix_u32_w::<4>(words, run, add, dst),
+    }
 }
 
 fn dbyte_prefix_i64(words: &[u8], b: u8, first: i64, add: i64, dst: &mut [i64]) {
     let Some((head, tail)) = dst.split_first_mut() else {
         return;
     };
-    let mut run = first as u64;
-    let add_u = add as u64;
     *head = first;
-    dbyte_step(&words[usize::from(b)..], b, tail, |x| {
-        run = run.wrapping_add(u64::from(x)).wrapping_add(add_u);
-        run as i64
-    });
+    let rest = &words[usize::from(b)..];
+    let (run, add_u) = (first as u64, add as u64);
+    match b {
+        1 => dbyte_prefix_i64_w::<1>(rest, run, add_u, tail),
+        2 => dbyte_prefix_i64_w::<2>(rest, run, add_u, tail),
+        3 => dbyte_prefix_i64_w::<3>(rest, run, add_u, tail),
+        _ => dbyte_prefix_i64_w::<4>(rest, run, add_u, tail),
+    }
 }
 
 #[inline]

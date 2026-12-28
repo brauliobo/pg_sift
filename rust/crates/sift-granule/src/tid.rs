@@ -739,27 +739,41 @@ fn linear_tids(slots: &[i64], max_offset: u16, out: &mut [u64]) -> Result<(), Si
     let n = slots.len().min(out.len());
     let slots = &slots[..n];
     let out = &mut out[..n];
-    let mut max_s = 0u64;
+    let mut or_acc = 0u64;
     if stride.is_power_of_two() {
         let shift = stride.trailing_zeros();
         let mask = stride - 1;
         for (&slot, dst) in slots.iter().zip(out) {
             let s = slot as u64;
-            max_s = max_s.max(s);
+            or_acc |= s;
             *dst = ((s >> shift) << 16) | (s & mask);
         }
     } else {
         let reciprocal = u128::from(u64::MAX / stride);
-        for (&slot, dst) in slots.iter().zip(out) {
-            let s = slot as u64;
-            max_s = max_s.max(s);
+        let (in_q, in_r) = slots.as_chunks::<4>();
+        let (out_q, out_r) = out.as_chunks_mut::<4>();
+        for (src, dst) in in_q.iter().zip(out_q) {
+            let (s0, s1, s2, s3) = (src[0] as u64, src[1] as u64, src[2] as u64, src[3] as u64);
+            or_acc |= (s0 | s1) | (s2 | s3);
             // For slot + 1 <= 2^48, rounding the reciprocal down loses at most 2^-16,
             // at most one stride fraction. Exact multiples round into the preceding block.
+            let b0 = ((u128::from(s0.wrapping_add(1)) * reciprocal) >> 64) as u64;
+            let b1 = ((u128::from(s1.wrapping_add(1)) * reciprocal) >> 64) as u64;
+            let b2 = ((u128::from(s2.wrapping_add(1)) * reciprocal) >> 64) as u64;
+            let b3 = ((u128::from(s3.wrapping_add(1)) * reciprocal) >> 64) as u64;
+            dst[0] = (b0 << 16) | s0.wrapping_sub(b0.wrapping_mul(stride));
+            dst[1] = (b1 << 16) | s1.wrapping_sub(b1.wrapping_mul(stride));
+            dst[2] = (b2 << 16) | s2.wrapping_sub(b2.wrapping_mul(stride));
+            dst[3] = (b3 << 16) | s3.wrapping_sub(b3.wrapping_mul(stride));
+        }
+        for (&slot, dst) in in_r.iter().zip(out_r) {
+            let s = slot as u64;
+            or_acc |= s;
             let block = ((u128::from(s.wrapping_add(1)) * reciprocal) >> 64) as u64;
             *dst = (block << 16) | s.wrapping_sub(block.wrapping_mul(stride));
         }
     }
-    if max_s >= limit {
+    if or_acc >= limit && slots.iter().any(|&slot| (slot as u64) >= limit) {
         return Err(linear_tids_err(slots, limit));
     }
     Ok(())

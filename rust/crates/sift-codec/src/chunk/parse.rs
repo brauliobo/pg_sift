@@ -207,13 +207,35 @@ pub(super) fn parse_node<'a, H: Host>(
             let cb = parse_child(CcKind::Int, data.sub(CC_NHDR + dl, cl)?, n, depth + 1, host)?;
             let mut dict = vec![0i64; d as usize];
             nd_i64(&ca, &mut dict)?;
-            if let Some((_, rest)) = dict.split_first() {
-                let mut bad = 0u64;
-                for (&a, &b) in dict.iter().zip(rest.iter()) {
-                    bad |= u64::from(a >= b);
+            let inner = ca.unwrap_node();
+            let guaranteed_sorted = match inner.tag {
+                CcTag::Delta if inner.mind >= 1 => {
+                    let max_step = i128::from(inner.mind) + i128::from((1u64 << inner.w) - 1);
+                    i128::from(inner.base) + i128::from(d - 1) * max_step <= i128::from(i64::MAX)
                 }
-                if bad != 0 {
-                    return Err(corrupt("dictionary is not sorted"));
+                CcTag::DeltaByte if inner.mind >= 1 => {
+                    let max_step =
+                        i128::from(inner.mind) + i128::from((1u64 << (8 * u32::from(inner.b))) - 1);
+                    i128::from(inner.base) + i128::from(d - 1) * max_step <= i128::from(i64::MAX)
+                }
+                _ => false,
+            };
+            if !guaranteed_sorted {
+                if let Some((&first, rest)) = dict.split_first() {
+                    let mut prev = first;
+                    let (chunks, tail) = rest.as_chunks::<4>();
+                    for c in chunks {
+                        if prev >= c[0] || c[0] >= c[1] || c[1] >= c[2] || c[2] >= c[3] {
+                            return Err(corrupt("dictionary is not sorted"));
+                        }
+                        prev = c[3];
+                    }
+                    for &v in tail {
+                        if prev >= v {
+                            return Err(corrupt("dictionary is not sorted"));
+                        }
+                        prev = v;
+                    }
                 }
             }
             nd.a = Some(ca);

@@ -251,6 +251,30 @@ pub fn assign_dict_row_codes(
     }
 }
 
+#[cold]
+#[inline(never)]
+fn sparse_vals_overflow(
+    vals: &[i64],
+    mut k: usize,
+    base: usize,
+    count: usize,
+    mut w: u64,
+    mut acc: u32,
+) -> (usize, i64, u32) {
+    for j in 0..count {
+        if (w & 1) != 0 {
+            let l = vals[k];
+            k += 1;
+            if (l as u64) > u64::from(u32::MAX - acc) {
+                return (base + j, l, acc);
+            }
+            acc += l as u32;
+        }
+        w >>= 1;
+    }
+    (base, 0, acc)
+}
+
 /// Builds sparse (nullable) array layout prefix sums from decoded non-null `vals`
 /// and 8-byte-padded validity bitmap bytes `validity_bytes`.
 pub fn array_layout_from_sparse_vals(
@@ -293,45 +317,65 @@ pub fn array_layout_from_sparse_vals(
             lengths[base..base + count].fill(0);
             offsets[base + 1..base + count + 1].fill(acc);
         } else if word == u64::MAX {
+            let blk_vals = &vals[k..k + 64];
             let lens_blk = &mut lengths[base..base + 64];
             let offs_blk = &mut offsets[base + 1..base + 65];
-            for (j, ((&l, len_slot), off_slot)) in vals[k..k + 64]
-                .iter()
-                .zip(lens_blk.iter_mut())
-                .zip(offs_blk.iter_mut())
-                .enumerate()
-            {
-                if (l as u64) > u64::from(u32::MAX - acc) {
-                    return Err((base + j, l, acc));
-                }
-                let lu = l as u32;
-                acc += lu;
-                *len_slot = lu;
-                *off_slot = acc;
+            let (in_q, _) = blk_vals.as_chunks::<4>();
+            let (len_q, _) = lens_blk.as_chunks_mut::<4>();
+            let (off_q, _) = offs_blk.as_chunks_mut::<4>();
+            let mut acc64 = u64::from(acc);
+            let mut or_bad = 0u64;
+            for ((src, ldst), odst) in in_q.iter().zip(len_q).zip(off_q) {
+                let (v0, v1, v2, v3) = (src[0] as u64, src[1] as u64, src[2] as u64, src[3] as u64);
+                or_bad |= (v0 | v1 | v2 | v3) >> 32;
+                let (u0, u1, u2, u3) = (v0 as u32, v1 as u32, v2 as u32, v3 as u32);
+                ldst[0] = u0;
+                ldst[1] = u1;
+                ldst[2] = u2;
+                ldst[3] = u3;
+                let p01 = u64::from(u0) + u64::from(u1);
+                let p23 = u64::from(u2) + u64::from(u3);
+                let r1 = acc64 + p01;
+                odst[0] = (acc64 + u64::from(u0)) as u32;
+                odst[1] = r1 as u32;
+                odst[2] = (r1 + u64::from(u2)) as u32;
+                acc64 += p01 + p23;
+                odst[3] = acc64 as u32;
             }
+            if or_bad != 0 || acc64 > u64::from(u32::MAX) {
+                return Err(sparse_vals_overflow(vals, k, base, 64, word, acc));
+            }
+            acc = acc64 as u32;
             k += 64;
         } else {
+            let pop = word.count_ones() as usize;
+            let blk_vals = &vals[k..k + pop];
+            let mut tmp = [0u32; 64];
+            let mut or_bad = 0u64;
+            for (dst, &v) in tmp[..pop].iter_mut().zip(blk_vals) {
+                let vu = v as u64;
+                or_bad |= vu >> 32;
+                *dst = vu as u32;
+            }
             let lens_blk = &mut lengths[base..base + count];
             let offs_blk = &mut offsets[base + 1..base + count + 1];
+            let mut acc64 = u64::from(acc);
+            let mut idx = 0usize;
             let mut w = word;
-            for (j, (len_slot, off_slot)) in
-                lens_blk.iter_mut().zip(offs_blk.iter_mut()).enumerate()
-            {
-                let lu = if (w & 1) != 0 {
-                    let l = vals[k];
-                    k += 1;
-                    if (l as u64) > u64::from(u32::MAX - acc) {
-                        return Err((base + j, l, acc));
-                    }
-                    l as u32
-                } else {
-                    0
-                };
+            for (len_slot, off_slot) in lens_blk.iter_mut().zip(offs_blk.iter_mut()) {
+                let bit = (w & 1) as usize;
+                let lu = tmp[idx & 63] & 0u32.wrapping_sub(bit as u32);
+                idx += bit;
                 w >>= 1;
-                acc += lu;
+                acc64 += u64::from(lu);
                 *len_slot = lu;
-                *off_slot = acc;
+                *off_slot = acc64 as u32;
             }
+            if or_bad != 0 || acc64 > u64::from(u32::MAX) {
+                return Err(sparse_vals_overflow(vals, k, base, count, word, acc));
+            }
+            acc = acc64 as u32;
+            k += pop;
         }
     }
     blocks[nwords] = acc;

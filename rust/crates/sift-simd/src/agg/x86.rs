@@ -109,59 +109,89 @@ pub unsafe fn crc32c_update_sse42(crc: u32, data: &[u8]) -> u32 {
     crc32c_update_sse42_long(crc, data)
 }
 
+#[inline(always)]
+unsafe fn read_tail_lt8(p: *const u8, rem: usize) -> u64 {
+    // SAFETY: caller guarantees `rem < 8` and `p` has `rem` readable bytes.
+    unsafe {
+        match rem {
+            0 => 0,
+            1 => u64::from(*p),
+            2 => u64::from(u16::from_le(p.cast::<u16>().read_unaligned())),
+            3 => {
+                u64::from(u16::from_le(p.cast::<u16>().read_unaligned()))
+                    | (u64::from(*p.add(2)) << 16)
+            }
+            4 => u64::from(u32::from_le(p.cast::<u32>().read_unaligned())),
+            5 => {
+                u64::from(u32::from_le(p.cast::<u32>().read_unaligned()))
+                    | (u64::from(*p.add(4)) << 32)
+            }
+            6 => {
+                u64::from(u32::from_le(p.cast::<u32>().read_unaligned()))
+                    | (u64::from(u16::from_le(p.add(4).cast::<u16>().read_unaligned())) << 32)
+            }
+            _ => {
+                u64::from(u32::from_le(p.cast::<u32>().read_unaligned()))
+                    | (u64::from(u16::from_le(p.add(4).cast::<u16>().read_unaligned())) << 32)
+                    | (u64::from(*p.add(6)) << 48)
+            }
+        }
+    }
+}
+
+#[inline(always)]
+#[target_feature(enable = "sse4.2")]
+unsafe fn agg_hash_core_raw(w0: u64, mut p: *const u8, mut rem: usize, total: u32) -> u64 {
+    use core::arch::x86_64::_mm_crc32_u64;
+    let mut c0 = _mm_crc32_u64(0x9E37_79B9, w0);
+    let mut c1 = 0x85EB_CA6Bu64;
+    let mut c2 = 0xC2B2_AE35u64;
+    // SAFETY: caller guarantees `p` has `rem` readable bytes.
+    unsafe {
+        while rem >= 24 {
+            c1 = _mm_crc32_u64(c1, u64::from_le(p.cast::<u64>().read_unaligned()));
+            c2 = _mm_crc32_u64(c2, u64::from_le(p.add(8).cast::<u64>().read_unaligned()));
+            c0 = _mm_crc32_u64(c0, u64::from_le(p.add(16).cast::<u64>().read_unaligned()));
+            p = p.add(24);
+            rem -= 24;
+        }
+        if rem > 16 {
+            c1 = _mm_crc32_u64(c1, u64::from_le(p.cast::<u64>().read_unaligned()));
+            c2 = _mm_crc32_u64(c2, u64::from_le(p.add(8).cast::<u64>().read_unaligned()));
+            c0 = _mm_crc32_u64(c0, read_tail_lt8(p.add(16), rem - 16));
+        } else if rem > 8 {
+            c1 = _mm_crc32_u64(c1, u64::from_le(p.cast::<u64>().read_unaligned()));
+            let w2 = if rem == 16 {
+                u64::from_le(p.add(8).cast::<u64>().read_unaligned())
+            } else {
+                read_tail_lt8(p.add(8), rem - 8)
+            };
+            c2 = _mm_crc32_u64(c2, w2);
+        } else if rem > 0 {
+            let w1 = if rem == 8 {
+                u64::from_le(p.cast::<u64>().read_unaligned())
+            } else {
+                read_tail_lt8(p, rem)
+            };
+            c1 = _mm_crc32_u64(c1, w1);
+        }
+    }
+    super::hash1(
+        ((c1 << 32) | u64::from(c0 as u32))
+            ^ c2.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ u64::from(total),
+    )
+}
+
 /// 3-lane CRC32C hash core using inline SSE4.2 `_mm_crc32_u64` instructions.
 ///
 /// # Safety
 /// Caller must ensure SSE4.2 is supported on the current CPU.
 #[inline]
 #[target_feature(enable = "sse4.2")]
-pub unsafe fn agg_hash_core_sse42(w0: u64, mut r: &[u8], total: u32) -> u64 {
-    use core::arch::x86_64::_mm_crc32_u64;
-    const HASH_S0: u64 = 0x9E37_79B9;
-    const HASH_S1: u64 = 0x85EB_CA6B;
-    const HASH_S2: u64 = 0xC2B2_AE35;
-    #[inline(always)]
-    fn word_at(bytes: &[u8]) -> u64 {
-        let n = bytes.len();
-        if n >= 8 {
-            // SAFETY: `n >= 8` guarantees 8 readable bytes.
-            return u64::from_le(unsafe { bytes.as_ptr().cast::<u64>().read_unaligned() });
-        }
-        let mut buf = [0u8; 8];
-        buf[..n].copy_from_slice(bytes);
-        u64::from_le_bytes(buf)
-    }
-    let mut c0 = _mm_crc32_u64(HASH_S0, w0);
-    let mut c1 = HASH_S1;
-    let mut c2 = HASH_S2;
-    while r.len() >= 24 {
-        // SAFETY: `r.len() >= 24` guarantees three 8-byte words.
-        let p = r.as_ptr();
-        let (a, b, c) = unsafe {
-            (
-                u64::from_le(p.cast::<u64>().read_unaligned()),
-                u64::from_le(p.add(8).cast::<u64>().read_unaligned()),
-                u64::from_le(p.add(16).cast::<u64>().read_unaligned()),
-            )
-        };
-        c1 = _mm_crc32_u64(c1, a);
-        c2 = _mm_crc32_u64(c2, b);
-        c0 = _mm_crc32_u64(c0, c);
-        r = &r[24..];
-    }
-    if !r.is_empty() {
-        c1 = _mm_crc32_u64(c1, word_at(r));
-    }
-    if r.len() > 8 {
-        c2 = _mm_crc32_u64(c2, word_at(&r[8..]));
-    }
-    if r.len() > 16 {
-        c0 = _mm_crc32_u64(c0, word_at(&r[16..]));
-    }
-    let x = ((c1 << 32) | (c0 & 0xFFFF_FFFF))
-        ^ c2.wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        ^ u64::from(total);
-    super::hash1(x)
+pub unsafe fn agg_hash_core_sse42(w0: u64, r: &[u8], total: u32) -> u64 {
+    // SAFETY: `r` provides `r.len()` readable bytes and SSE4.2 is enabled.
+    unsafe { agg_hash_core_raw(w0, r.as_ptr(), r.len(), total) }
 }
 
 /// Batched 3-lane CRC32C wide-key hashing using inline SSE4.2 `_mm_crc32_u64` instructions.
@@ -184,6 +214,7 @@ pub unsafe fn wide_batch_hash_sse42(
     const HASH_S1: u64 = 0x85EB_CA6B;
     const HASH_S2: u64 = 0xC2B2_AE35;
     const FIB64: u64 = 0x9E37_79B9_7F4A_7C15;
+    const S2_MIX: u64 = HASH_S2.wrapping_mul(FIB64);
     // SAFETY: caller guarantees pointer bounds and SSE4.2 support.
     unsafe {
         for k in 0..n {
@@ -195,18 +226,14 @@ pub unsafe fn wide_batch_hash_sse42(
                 8 => {
                     let w0 = u64::from_le(p.cast::<u64>().read_unaligned());
                     let c0 = _mm_crc32_u64(HASH_S0, w0);
-                    super::hash1(
-                        ((HASH_S1 << 32) | (c0 & 0xFFFF_FFFF)) ^ HASH_S2.wrapping_mul(FIB64) ^ 8,
-                    )
+                    super::hash1(((HASH_S1 << 32) | u64::from(c0 as u32)) ^ S2_MIX ^ 8)
                 }
                 16 => {
                     let w0 = u64::from_le(p.cast::<u64>().read_unaligned());
                     let w1 = u64::from_le(p.add(8).cast::<u64>().read_unaligned());
                     let c0 = _mm_crc32_u64(HASH_S0, w0);
                     let c1 = _mm_crc32_u64(HASH_S1, w1);
-                    super::hash1(
-                        ((c1 << 32) | (c0 & 0xFFFF_FFFF)) ^ HASH_S2.wrapping_mul(FIB64) ^ 16,
-                    )
+                    super::hash1(((c1 << 32) | u64::from(c0 as u32)) ^ S2_MIX ^ 16)
                 }
                 24 => {
                     let w0 = u64::from_le(p.cast::<u64>().read_unaligned());
@@ -215,22 +242,29 @@ pub unsafe fn wide_batch_hash_sse42(
                     let c0 = _mm_crc32_u64(HASH_S0, w0);
                     let c1 = _mm_crc32_u64(HASH_S1, w1);
                     let c2 = _mm_crc32_u64(HASH_S2, w2);
-                    super::hash1(((c1 << 32) | (c0 & 0xFFFF_FFFF)) ^ c2.wrapping_mul(FIB64) ^ 24)
+                    super::hash1(((c1 << 32) | u64::from(c0 as u32)) ^ c2.wrapping_mul(FIB64) ^ 24)
+                }
+                32 => {
+                    let w0 = u64::from_le(p.cast::<u64>().read_unaligned());
+                    let w1 = u64::from_le(p.add(8).cast::<u64>().read_unaligned());
+                    let w2 = u64::from_le(p.add(16).cast::<u64>().read_unaligned());
+                    let w3 = u64::from_le(p.add(24).cast::<u64>().read_unaligned());
+                    let c0 = _mm_crc32_u64(_mm_crc32_u64(HASH_S0, w0), w3);
+                    let c1 = _mm_crc32_u64(HASH_S1, w1);
+                    let c2 = _mm_crc32_u64(HASH_S2, w2);
+                    super::hash1(((c1 << 32) | u64::from(c0 as u32)) ^ c2.wrapping_mul(FIB64) ^ 32)
                 }
                 _ => {
-                    let w0 = if l >= 8 {
-                        u64::from_le(p.cast::<u64>().read_unaligned())
+                    if l >= 8 {
+                        let w0 = u64::from_le(p.cast::<u64>().read_unaligned());
+                        agg_hash_core_raw(w0, p.add(8), l - 8, total)
                     } else {
-                        let mut tmp = [0u8; 8];
-                        core::ptr::copy_nonoverlapping(p, tmp.as_mut_ptr(), l);
-                        u64::from_le_bytes(tmp)
-                    };
-                    let rest = if l > 8 {
-                        core::slice::from_raw_parts(p.add(8), l - 8)
-                    } else {
-                        &[]
-                    };
-                    agg_hash_core_sse42(w0, rest, total)
+                        let w0 = read_tail_lt8(p, l);
+                        let c0 = _mm_crc32_u64(HASH_S0, w0);
+                        super::hash1(
+                            ((HASH_S1 << 32) | u64::from(c0 as u32)) ^ S2_MIX ^ u64::from(total),
+                        )
+                    }
                 }
             };
             *hash.add(k) = super::hash1(h ^ *nulls.add(k));

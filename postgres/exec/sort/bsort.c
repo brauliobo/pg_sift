@@ -106,6 +106,8 @@ SiftStatus sift_bsort_tuple_init(MemoryContext mcx, TupleDesc desc, int nk, cons
 					tc->fast_key[k] = 5;
 				else if (ops[k] == TextLessOperator || ops[k] == 666)
 					tc->fast_key[k] = 6;
+				if (ss->ssup_reverse)
+					tc->fast_key[k] |= 0x80;
 			}
 			ss = &tc->ssup[0];
 			tc->k0_byval = TupleDescAttr(tc->desc, atts[0] - 1)->attbyval;
@@ -127,6 +129,14 @@ SiftStatus sift_bsort_tuple_init(MemoryContext mcx, TupleDesc desc, int nk, cons
 				tc->maxatt = Max(tc->maxatt, atts[k]);
 				tc->byval[k] = TupleDescAttr(tc->desc, atts[k] - 1)->attbyval;
 				tc->all_byval_rest &= tc->byval[k];
+				if ((tc->fast_key[k] & 0x0F) == 0 && tc->byval[k] && !(k == 0 && tc->k0_abbrev)) {
+					if (tc->ssup[k].comparator == ssup_datum_int32_cmp)
+						tc->fast_key[k] |= 7;
+					else if (tc->ssup[k].comparator == ssup_datum_signed_cmp)
+						tc->fast_key[k] |= 8;
+					else if (tc->ssup[k].comparator == ssup_datum_unsigned_cmp)
+						tc->fast_key[k] |= 9;
+				}
 			}
 			if (tc->maxatt)
 				tc->deform = MakeSingleTupleTableSlot(tc->desc, &TTSOpsMinimalTuple);
@@ -195,6 +205,20 @@ static inline int bsort_cmp_byval_fast(uint8 kind, Datum x, Datum y)
 		return (DatumGetInt16(x) > DatumGetInt16(y)) - (DatumGetInt16(x) < DatumGetInt16(y));
 	return (DatumGetBool(x) > DatumGetBool(y)) - (DatumGetBool(x) < DatumGetBool(y));
 }
+static inline bool bsort_inline_varlena(const char *p, const char **data, int *len)
+{
+	if (VARATT_IS_SHORT(p)) {
+		*len = VARSIZE_SHORT(p) - VARHDRSZ_SHORT;
+		*data = VARDATA_SHORT(p);
+		return true;
+	}
+	if (likely(!VARATT_IS_EXTERNAL(p) && !VARATT_IS_COMPRESSED(p))) {
+		*len = VARSIZE_4B(p) - VARHDRSZ;
+		*data = VARDATA_4B(p);
+		return true;
+	}
+	return false;
+}
 static int bsort_tuple_cmp_inner(BsTupleCtx *tc, const uint8 *a, uint64 ak0, bool anull, const uint8 *b, uint64 bk0, bool bnull)
 {
 	const Datum *ka, *kb;
@@ -204,21 +228,22 @@ static int bsort_tuple_cmp_inner(BsTupleCtx *tc, const uint8 *a, uint64 ak0, boo
 	MemoryContext old = NULL;
 	if (tc->nkeys == 0)
 		return 0;
-	if (start == 0 && tc->k0_byval && !tc->k0_abbrev && !tc->direct &&
-		tc->fast_key[0] >= 2 && tc->fast_key[0] <= 5) {
-		SortSupport ss0 = &tc->ssup[0];
-		if (anull || bnull)
-			c = ApplySortComparator(0, anull, 0, bnull, ss0);
-		else {
-			c = bsort_cmp_byval_fast(tc->fast_key[0], (Datum)ak0, (Datum)bk0);
-			if (ss0->ssup_reverse)
-				c = -c;
+	if (start == 0 && tc->k0_byval && !tc->k0_abbrev && !tc->direct) {
+		uint8 fk0 = tc->fast_key[0] & 0x0F;
+		if (fk0 >= 2 && fk0 <= 5) {
+			if (anull || bnull)
+				c = ApplySortComparator(0, anull, 0, bnull, &tc->ssup[0]);
+			else {
+				c = bsort_cmp_byval_fast(fk0, (Datum)ak0, (Datum)bk0);
+				if (tc->fast_key[0] & 0x80)
+					c = -c;
+			}
+			if (c != 0)
+				return c;
+			start = 1;
+			if (tc->nkeys == 1)
+				return 0;
 		}
-		if (c != 0)
-			return c;
-		start = 1;
-		if (tc->nkeys == 1)
-			return 0;
 	}
 	ka = (const Datum *)(a + MAXALIGN(((MinimalTuple)a)->t_len));
 	kb = (const Datum *)(b + MAXALIGN(((MinimalTuple)b)->t_len));
@@ -227,51 +252,65 @@ static int bsort_tuple_cmp_inner(BsTupleCtx *tc, const uint8 *a, uint64 ak0, boo
 	if (start == 1 || (tc->direct && tc->k0_abbrev) || (!tc->k0_byval && !tc->k0_abbrev)) {
 		for (; start < tc->nkeys; start++) {
 			int i = start - tc->first;
-			SortSupport ss = &tc->ssup[start];
-			if (na_vec[i] || nb_vec[i])
-				c = ApplySortComparator(0, na_vec[i], 0, nb_vec[i], ss);
+			if (unlikely(na_vec[i] || nb_vec[i]))
+				c = ApplySortComparator(0, na_vec[i], 0, nb_vec[i], &tc->ssup[start]);
 			else {
 				Datum x = ka[i], y = kb[i];
-				uint8 fk = tc->fast_key[start];
+				uint8 fraw = tc->fast_key[start];
+				uint8 fk = fraw & 0x0F;
 
-				if (fk == 1 || fk == 6) {
-					const char *left = (const char *)a + x, *right = (const char *)b + y;
-					int nx, ny;
-					if (VARATT_IS_EXTERNAL(left) || VARATT_IS_EXTERNAL(right) || VARATT_IS_COMPRESSED(left) || VARATT_IS_COMPRESSED(right))
+				switch (fk) {
+					case 1:
+					case 6: {
+						const char *pa, *pb;
+						int nx, ny;
+						if (unlikely(!bsort_inline_varlena((const char *)a + x, &pa, &nx) ||
+									 !bsort_inline_varlena((const char *)b + y, &pb, &ny)))
+							goto slow_path;
+						if (fk == 6) {
+							if (nx == ny && (nx == 0 || (pa[0] == pb[0] && memcmp(pa, pb, nx) == 0)))
+								c = 0;
+							else
+								goto slow_path;
+						} else {
+							if (nx > 0 && ny > 0 && (unsigned char)pa[0] != (unsigned char)pb[0])
+								c = (int)(unsigned char)pa[0] - (int)(unsigned char)pb[0];
+							else {
+								int m = Min(nx, ny);
+								c = m > 0 ? memcmp(pa, pb, m) : 0;
+								if (c == 0)
+									c = nx - ny;
+							}
+						}
 						break;
-					nx = VARSIZE_ANY_EXHDR(left);
-					ny = VARSIZE_ANY_EXHDR(right);
-					if (fk == 6) {
-						if (nx == ny && memcmp(VARDATA_ANY(left), VARDATA_ANY(right), nx) == 0)
-							c = 0;
-						else
-							break;
-					} else {
-						c = memcmp(VARDATA_ANY(left), VARDATA_ANY(right), Min(nx, ny));
-						if (c == 0)
-							c = nx - ny;
 					}
-				} else if (!tc->byval[start] || (start == 0 && tc->k0_abbrev))
-					break;
-				else if (ss->comparator == ssup_datum_int32_cmp)
-					c = (DatumGetInt32(x) > DatumGetInt32(y)) - (DatumGetInt32(x) < DatumGetInt32(y));
-				else if (ss->comparator == ssup_datum_signed_cmp)
-					c = (DatumGetInt64(x) > DatumGetInt64(y)) - (DatumGetInt64(x) < DatumGetInt64(y));
-				else if (ss->comparator == ssup_datum_unsigned_cmp)
-					c = (x > y) - (x < y);
-				else if (fk >= 2 && fk <= 5)
-					c = bsort_cmp_byval_fast(fk, x, y);
-				else
-					break;
-				if (ss->ssup_reverse)
+					case 7:
+						c = (DatumGetInt32(x) > DatumGetInt32(y)) - (DatumGetInt32(x) < DatumGetInt32(y));
+						break;
+					case 8:
+						c = (DatumGetInt64(x) > DatumGetInt64(y)) - (DatumGetInt64(x) < DatumGetInt64(y));
+						break;
+					case 9:
+						c = (x > y) - (x < y);
+						break;
+					case 2:
+					case 3:
+					case 4:
+					case 5:
+						c = bsort_cmp_byval_fast(fk, x, y);
+						break;
+					default:
+						goto slow_path;
+				}
+				if (fraw & 0x80)
 					c = -c;
 			}
 			if (c != 0)
 				return c;
 		}
-		if (start == tc->nkeys)
-			return 0;
+		return 0;
 	}
+slow_path:
 	if (!tc->direct && (tc->k0_byval || tc->k0_abbrev)) {
 		c = ApplySortComparator((Datum)ak0, anull, (Datum)bk0, bnull, &tc->ssup[0]);
 		if (c != 0 || (tc->nkeys == 1 && (anull || !tc->k0_abbrev)))
