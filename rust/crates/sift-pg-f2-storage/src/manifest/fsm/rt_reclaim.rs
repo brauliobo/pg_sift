@@ -397,7 +397,7 @@ fn reclaim_head_inner(
                 claim_slab_inner(c)?;
                 continue;
             }
-            if *promoted == before {
+            if *promoted == before && !c.exclusive {
                 sift_f2_pg_wal_conflict_try(c.rel, conflict)?;
             }
             *promoted += n;

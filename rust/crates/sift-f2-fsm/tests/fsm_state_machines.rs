@@ -107,3 +107,119 @@ fn slab_reclaim_host_move_tail_and_idle_drop() {
     );
     assert_eq!(pending_meta_reclaimable_blocks(0, true, 16, 4, 20, 4), 0);
 }
+
+#[test]
+fn repack_lists_skips_wal_snapshot_conflict_under_exclusive_lock() {
+    use core::cell::RefCell;
+    use sift_f2_fsm::repack::{
+        RepackCommit, RepackEnv, RepackHost, RepackMode, RepackVisit, repack_lists,
+    };
+    use sift_host::SiftError;
+
+    struct MockHost {
+        root: [u8; BLCKSZ],
+        q_blk: u32,
+        q_page: [u8; BLCKSZ],
+        hw: u32,
+        conflicts: RefCell<Vec<u64>>,
+    }
+    impl RepackHost for MockHost {
+        fn check_interrupts(&self) -> Result<(), SiftError> {
+            Ok(())
+        }
+        fn high_water(&self) -> Result<u32, SiftError> {
+            Ok(self.hw)
+        }
+        fn read_root(&self) -> Result<[u8; BLCKSZ], SiftError> {
+            Ok(self.root)
+        }
+        fn read_chain_page(&self, _blk: u32) -> Result<[u8; BLCKSZ], SiftError> {
+            Err(SiftError::invalid("unexpected chain read"))
+        }
+        fn read_list_page(&self, blk: u32, _cls: u16) -> Result<[u8; BLCKSZ], SiftError> {
+            assert_eq!(blk, self.q_blk);
+            Ok(self.q_page)
+        }
+        fn quarantine_lag(&self, _held: u64) -> Result<u64, SiftError> {
+            Ok(INVALID_FULL_XID)
+        }
+        fn bridge_fenced(
+            &self,
+            _start: u32,
+            _nblocks: u32,
+            _safexid: u64,
+        ) -> Result<bool, SiftError> {
+            Ok(false)
+        }
+        fn wal_snapshot_conflict(&self, max_matured: u64) -> Result<(), SiftError> {
+            self.conflicts.borrow_mut().push(max_matured);
+            Ok(())
+        }
+        fn claim_slab(&self) -> Result<(), SiftError> {
+            Ok(())
+        }
+        fn recycle_tail_slabs(&self) -> Result<(), SiftError> {
+            Ok(())
+        }
+        fn commit_repack(&self, _commit: &RepackCommit) -> Result<(), SiftError> {
+            Ok(())
+        }
+        fn phase_visit(&self, _visit: RepackVisit) {}
+    }
+
+    let make_host = || {
+        let mut root = FsmRootPage::build_initial(BlockNo::new(2));
+        let q_blk = 3u32;
+        slab_mark_allocated(&mut root.slabs[0], BlockNo::new(q_blk)).expect("alloc q_blk");
+        root.meta.meta_free_count = root.meta.meta_free_count.saturating_sub(1);
+        root.meta.quarantine_head = q_blk;
+        root.meta.quarantine_tail = q_blk;
+        root.meta.quarantine_blocks = 8;
+        root.meta.quarantine_extents = 1;
+        root.root_v2.quarantine_min_safexid = 500;
+        root.root_v2.quarantine_min_count = 1;
+        let mut root_buf = [0u8; BLCKSZ];
+        root.encode_into(&mut root_buf, true).expect("encode root");
+
+        let mut q = FsmListPage::new(SIFT_FSM_CLASS_QUEUE, 0, 0xFFFF_FFFF);
+        q.entries.push(SiftFsmExtent::new(32, 8, 500));
+        let mut q_buf = [0u8; BLCKSZ];
+        q.encode_into(&mut q_buf, true).expect("encode q");
+
+        MockHost {
+            root: root_buf,
+            q_blk,
+            q_page: q_buf,
+            hw: 40,
+            conflicts: RefCell::new(Vec::new()),
+        }
+    };
+
+    let base_env = RepackEnv {
+        replayed: true,
+        exclusive: false,
+        vacuum_reading: false,
+        trim_inner_slabs: false,
+        is_index: true,
+        is_relation: true,
+        meta_move_active: false,
+        max_root_slabs: 8,
+        nblocks: 40,
+        horizon: 600,
+        standby_horizon: INVALID_FULL_XID,
+        standby_lag: INVALID_FULL_XID,
+    };
+
+    let host_online = make_host();
+    let (freed, _) =
+        repack_lists(&host_online, &base_env, true, RepackMode::Reclaim).expect("online");
+    assert_eq!(freed, 8);
+    assert_eq!(*host_online.conflicts.borrow(), vec![500]);
+
+    let host_excl = make_host();
+    let mut excl_env = base_env;
+    excl_env.exclusive = true;
+    let (freed, _) = repack_lists(&host_excl, &excl_env, true, RepackMode::Reclaim).expect("excl");
+    assert_eq!(freed, 8);
+    assert!(host_excl.conflicts.borrow().is_empty());
+}

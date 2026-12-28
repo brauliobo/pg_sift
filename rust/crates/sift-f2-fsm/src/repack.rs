@@ -731,7 +731,13 @@ pub fn repack_lists<H: RepackHost>(
             continue;
         }
 
-        host.wal_snapshot_conflict(max_matured)?;
+        // When holding AccessExclusiveLock (tail_shrink), standby replay has already
+        // resolved lock conflicts against every reader of this relation and holds
+        // AccessExclusiveLock until commit; emitting a snapshot conflict here would
+        // self-deadlock startup against any standby query queued behind that lock.
+        if !env.exclusive {
+            host.wal_snapshot_conflict(max_matured)?;
+        }
         let mut new_root = root.clone();
         let mut new_dir = dir.clone();
         slabs_drop_in_table(
