@@ -125,14 +125,64 @@ unsafe fn queued_blocker(
         MET_SKIP.get(last).copied().unwrap_or(SIFT_SKIP_DEBOUNCE)
     }
 }
+enum RowSink<'a> {
+    None,
+    Raw { ptr: *mut CMaintRow, len: usize },
+    Vec(&'a mut Vec<CMaintRow>),
+}
+impl RowSink<'_> {
+    fn is_collecting(&self) -> bool {
+        !matches!(self, Self::None)
+    }
+    fn clear(&mut self) {
+        match self {
+            Self::None => {}
+            Self::Raw { len, .. } => *len = 0,
+            Self::Vec(v) => v.clear(),
+        }
+    }
+    fn len(&self) -> usize {
+        match self {
+            Self::None => 0,
+            Self::Raw { len, .. } => *len,
+            Self::Vec(v) => v.len(),
+        }
+    }
+    unsafe fn push(&mut self, row: CMaintRow) -> bool {
+        match self {
+            Self::None => true,
+            Self::Raw { ptr, len } => {
+                if *len >= MAINT_SLOTS {
+                    return false;
+                }
+                unsafe { *ptr.add(*len) = row };
+                *len += 1;
+                true
+            }
+            Self::Vec(v) => {
+                if v.len() >= MAINT_SLOTS {
+                    return false;
+                }
+                v.push(row);
+                true
+            }
+        }
+    }
+    unsafe fn as_mut_slice(&mut self) -> &mut [CMaintRow] {
+        match self {
+            Self::None => &mut [],
+            Self::Raw { ptr, len } => unsafe { slice::from_raw_parts_mut(*ptr, *len) },
+            Self::Vec(v) => v.as_mut_slice(),
+        }
+    }
+}
 unsafe fn copy_slot(
     m: *const sift_abi::HostMaintTable,
     v: &CMaintFullView,
     a: &CMaintAdmission,
     i: usize,
-    rows: *mut CMaintRow,
+    sink: &mut RowSink<'_>,
     st: &mut CMaintStatus,
-    n: &mut usize,
 ) -> i32 {
     unsafe {
         let s = &*v.slot.add(i);
@@ -142,16 +192,13 @@ unsafe fn copy_slot(
         if usize::from(s.tier) >= PacerTier::COUNT {
             return -1;
         }
-        if !rows.is_null() {
+        if sink.is_collecting() {
             let mut until = 0i64;
             let blocker = if s.state == SIFT_SLOT_QUEUED {
                 queued_blocker(m, v, a, i as i32, &mut until)
             } else {
                 SIFT_SKIP_NONE
             };
-            if *n >= MAINT_SLOTS {
-                return -1;
-            }
             let live = if s.state == SIFT_SLOT_CLAIMED {
                 *v.live.add(usize::from(s.active_pos) % MAX_WORKERS)
             } else {
@@ -176,7 +223,7 @@ unsafe fn copy_slot(
                 total = total.max(done);
             }
             let queued = s.state == SIFT_SLOT_QUEUED;
-            *rows.add(*n) = CMaintRow {
+            if !sink.push(CMaintRow {
                 pid: s.pid,
                 db: s.db,
                 rel: s.rel,
@@ -204,8 +251,9 @@ unsafe fn copy_slot(
                 blocked_until: until,
                 first_due: *v.first_due.add(i),
                 tally: *v.tally.add(i),
-            };
-            *n += 1;
+            }) {
+                return -1;
+            }
         }
         if s.state == SIFT_SLOT_QUEUED {
             st.queued[usize::from(s.tier)] += 1;
@@ -219,7 +267,7 @@ unsafe fn copy_rows(
     m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
     now: i64,
-    rows: *mut CMaintRow,
+    sink: &mut RowSink<'_>,
     st: &mut CMaintStatus,
 ) -> i32 {
     unsafe {
@@ -229,31 +277,27 @@ unsafe fn copy_rows(
             return -1;
         }
         let mut a: CMaintAdmission = FromZeros::new_zeroed();
-        if !rows.is_null() {
+        if sink.is_collecting() {
             sift_maint_admission(m, now, &raw mut a);
         }
         let adm = a;
-        let mut n = 0usize;
         for at in 0..nq {
             let si = usize::from(*v.queued.add(at));
-            if copy_slot(m, v, &adm, si, rows, st, &mut n) < 0 {
+            if copy_slot(m, v, &adm, si, sink, st) < 0 {
                 return -1;
             }
         }
         for at in 0..nc {
             let si = usize::from(*v.claimed.add(at));
-            if copy_slot(m, v, &adm, si, rows, st, &mut n) < 0 {
+            if copy_slot(m, v, &adm, si, sink, st) < 0 {
                 return -1;
             }
         }
-        if !rows.is_null() {
+        if sink.is_collecting() {
             let recents = slice::from_raw_parts(v.recent, SIFT_MAINT_RECENT);
             for r in recents {
-                if n >= MAINT_SLOTS {
-                    break;
-                }
-                if r.skip == SIFT_SKIP_STANDBY_STREAM {
-                    *rows.add(n) = CMaintRow {
+                if r.skip == SIFT_SKIP_STANDBY_STREAM
+                    && !sink.push(CMaintRow {
                         pid: 0,
                         db: r.db,
                         rel: r.rel,
@@ -277,8 +321,9 @@ unsafe fn copy_rows(
                         blocked_until: 0,
                         first_due: 0,
                         tally: Default::default(),
-                    };
-                    n += 1;
+                    })
+                {
+                    break;
                 }
             }
         }
@@ -289,19 +334,18 @@ unsafe fn copy_rows(
                 .coalesced
                 .wrapping_add(load_u64(v.coalesced_shards[i]));
         }
-        n as i32
+        sink.len() as i32
     }
 }
-pub unsafe extern "C" fn sift_maint_snapshot(
+unsafe fn snapshot_into(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
-    rows: *mut CMaintRow,
-    status: *mut CMaintStatus,
+    sink: &mut RowSink<'_>,
+    st: &mut CMaintStatus,
 ) -> i32 {
     unsafe {
         let now = (*host).now.map_or(0, |f| f());
         let v = fetch_full_view(m);
-        let st = &mut *status;
         let mut n = -1i32;
         for _ in 0..SIFT_MAINT_SNAP_TRIES {
             let seq = load_u32(v.seq);
@@ -309,7 +353,8 @@ pub unsafe extern "C" fn sift_maint_snapshot(
                 continue;
             }
             fence(Ordering::Acquire);
-            let got = copy_rows(m, &v, now, rows, st);
+            sink.clear();
+            let got = copy_rows(m, &v, now, sink, st);
             fence(Ordering::Acquire);
             if got >= 0 && load_u32(v.seq) == seq {
                 n = got;
@@ -318,15 +363,16 @@ pub unsafe extern "C" fn sift_maint_snapshot(
         }
         if n < 0 {
             sift_maint_host_lock(m);
-            n = copy_rows(m, &v, now, rows, st);
+            sink.clear();
+            n = copy_rows(m, &v, now, sink, st);
             sift_maint_host_unlock(m);
         }
         st.workers_active = load_u32(v.active_workers);
         st.workers_max = load_u32(v.max_workers);
-        if rows.is_null() {
+        if !sink.is_collecting() {
             return n;
         }
-        let rs = slice::from_raw_parts_mut(rows, n.max(0) as usize);
+        let rs = sink.as_mut_slice();
         if let Some(defer_fn) = (*host).defer_cold {
             let (mut db, mut waits) = (0u32, false);
             for r in rs.iter_mut() {
@@ -346,7 +392,7 @@ pub unsafe extern "C" fn sift_maint_snapshot(
                 }
             }
         }
-        sift_host::sort::sort_by(&mut rs[..], &mut |a, b| {
+        sift_host::sort::sort_by(rs, &mut |a, b| {
             a.queued
                 .cmp(&b.queued)
                 .then_with(|| b.priority.cmp(&a.priority))
@@ -354,6 +400,27 @@ pub unsafe extern "C" fn sift_maint_snapshot(
         });
         n
     }
+}
+pub unsafe fn sift_maint_snapshot_vec(
+    m: *mut sift_abi::HostMaintTable,
+    host: *const CMaintHost,
+    rows: &mut Vec<CMaintRow>,
+    status: &mut CMaintStatus,
+) -> i32 {
+    unsafe { snapshot_into(m, host, &mut RowSink::Vec(rows), status) }
+}
+pub unsafe extern "C" fn sift_maint_snapshot(
+    m: *mut sift_abi::HostMaintTable,
+    host: *const CMaintHost,
+    rows: *mut CMaintRow,
+    status: *mut CMaintStatus,
+) -> i32 {
+    let mut sink = if rows.is_null() {
+        RowSink::None
+    } else {
+        RowSink::Raw { ptr: rows, len: 0 }
+    };
+    unsafe { snapshot_into(m, host, &mut sink, &mut *status) }
 }
 fn clear_job_err_locked(v: &CMaintFullView, db: u32, rel: u32, kind: u32) {
     unsafe {

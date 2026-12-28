@@ -2,10 +2,10 @@ use super::pace_crash::sift_maint_standby_blocks_tail;
 use super::pacer::{CPacerSnapshot, sift_pacer_snapshot};
 use super::runtime::{sift_maint_blocker_reason, sift_maint_diag, sift_maint_table};
 use super::{
-    RELPERSISTENCE_TEMP, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_SLOTS, SIFT_SKIP_NONE,
-    SIFT_SKIP_STANDBY_STREAM, fetch_shmem_ptrs, maintenance_reads, my_db_id, now_ts, pg_call,
-    recovery_in_progress, server_host_ptr, sift_cache_discard_all, sift_cache_total_bytes,
-    sift_may_read_stats, sift_vm_rmgr_active,
+    RELPERSISTENCE_TEMP, SIFT_MAINT_MODE_DYNAMIC, SIFT_SKIP_NONE, SIFT_SKIP_STANDBY_STREAM,
+    fetch_shmem_ptrs, maintenance_reads, my_db_id, now_ts, pg_call, recovery_in_progress,
+    server_host_ptr, sift_cache_discard_all, sift_cache_total_bytes, sift_may_read_stats,
+    sift_vm_rmgr_active,
 };
 use crate::abi::consts::REGCLASSOID;
 use crate::crt::memtrack::{
@@ -18,7 +18,7 @@ use crate::maint::pg;
 use crate::maint::pg::Request;
 use crate::shm::maint::jobs::{sift_maint_job_name, sift_maint_phase_name};
 use crate::shm::maint::snapshot::{
-    sift_maint_outcome_name, sift_maint_skip_name, sift_maint_snapshot,
+    sift_maint_outcome_name, sift_maint_skip_name, sift_maint_snapshot, sift_maint_snapshot_vec,
 };
 use crate::shm::maint::types::{CMaintRow, CMaintStatus};
 use crate::table::am::wal::sift_tbl_rmgr_active;
@@ -34,7 +34,6 @@ use sift_pg_agg_plan::plan::maint::inspect::{
     sift_rs_maint_rebuild_reasons, sift_rs_maint_tally_summary, sift_rs_maint_worker_blocker_fmt,
 };
 use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_launcher_preloaded;
-use sift_pg_base::zero::FromZeros;
 const SIFT_MHIST_MANUAL: u8 = 1;
 const SIFT_MHIST_HAS_BLOCKS: u8 = 2;
 const HISTORY_TYPES: [u32; 19] = [
@@ -234,13 +233,15 @@ fn check_stats_row(
     a.execute()?;
     Ok(a.value0 != 0)
 }
-fn queue_copy(rows: *mut CMaintRow, status: &mut CMaintStatus) -> c_int {
+fn queue_copy(rows: Option<&mut Vec<CMaintRow>>, status: &mut CMaintStatus) -> c_int {
     let m = sift_maint_table();
     *status = CMaintStatus::default();
     if m.is_null() {
         0
+    } else if let Some(v) = rows {
+        unsafe { sift_maint_snapshot_vec(m, server_host_ptr(), v, status) }
     } else {
-        unsafe { sift_maint_snapshot(m, server_host_ptr(), rows, status) }
+        unsafe { sift_maint_snapshot(m, server_host_ptr(), ptr::null_mut(), status) }
     }
 }
 /* ---- Exported C helpers ---- */
@@ -351,11 +352,11 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
             number2: 28,
         };
         ia.execute()?;
-        let mut rows: Vec<CMaintRow> = vec![FromZeros::new_zeroed(); SIFT_MAINT_SLOTS];
+        let mut rows = Vec::new();
         let mut status = CMaintStatus::default();
-        let n = queue_copy(rows.as_mut_ptr(), &mut status);
+        let _ = queue_copy(Some(&mut rows), &mut status);
         let my_db = my_db_id();
-        for q in rows.iter().take(n.max(0) as usize) {
+        for q in &rows {
             if q.db != my_db {
                 continue;
             }
@@ -556,7 +557,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                         });
                     }
                     let mut status = CMaintStatus::default();
-                    let _ = queue_copy(ptr::null_mut(), &mut status);
+                    let _ = queue_copy(None, &mut status);
                     let mut pace = CPacerSnapshot::default();
                     sift_pacer_snapshot(&mut pace);
                     let diag = sift_maint_diag();
