@@ -4,8 +4,8 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 3
-SCOPE_SRC=${SIFT_REPO:?}/rust/crates/sift-pg-f2-scope/src/scope/store
-TIER_SRC=${SIFT_REPO:?}/rust/crates/sift-pg-f2-storage/src/storage/tier
+SCOPE_SRC=${SIFT_REPO:?}/rust/crates/sift-pg-f2-scope-maint/src/scope/store
+TIER_SRC=${SIFT_REPO:?}/rust/crates/sift-pg-f2-storage-maint/src/storage/tier
 overlay=$(find "$SCOPE_SRC/over" -name '*.rs' -exec cat {} +)
 write_cb=$(sed -n '/fn sift_tier_curl_write_cb(/,/^}/p' "$TIER_SRC/curl_cb.rs")
 check "the scope overlay opens a part by its descriptor, which may be in object storage" \
