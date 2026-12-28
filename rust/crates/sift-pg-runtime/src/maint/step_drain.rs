@@ -29,7 +29,7 @@ use crate::shm::maint::snapshot::{sift_maint_note_job_err, sift_maint_note_skip}
 use crate::shm::maint::types::{
     CMaintClaim, CMaintHost, SIFT_MK_BM25_MERGE, SIFT_MK_DERIVED_REFRESH, SIFT_MK_QUARANTINE_MARK,
     SIFT_MK_TAIL_SHRINK, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_GONE,
-    SIFT_TIER_P2,
+    SIFT_MSTEP_MORE, SIFT_TIER_P2,
 };
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -361,6 +361,9 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
             let mut tx = pg::CommitTransactionCommand::default();
             tx.execute()
         });
+        if matches!(step, SIFT_MSTEP_DONE | SIFT_MSTEP_MORE) {
+            crate::crt::memtrack::sift_mem_trim_os();
+        }
         step
     }
 }

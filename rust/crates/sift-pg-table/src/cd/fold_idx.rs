@@ -100,6 +100,15 @@ pub unsafe fn sift_rs_fold_idx_add(
 pub unsafe fn sift_col_delta_fold_idx_has_part(x: *const SiftRsFoldIdx, gen_idx: c_int) -> bool {
     unsafe { x.as_ref() }.is_some_and(|idx| idx.inner.has_part(gen_idx as usize))
 }
+pub unsafe fn sift_rs_fold_idx_gran_patches(
+    x: *const SiftRsFoldIdx,
+    gen_idx: c_int,
+    granule_id: u32,
+) -> u32 {
+    unsafe { x.as_ref() }.map_or(0, |idx| {
+        idx.inner.granule_patches(gen_idx as usize, granule_id)
+    })
+}
 pub unsafe fn sift_rs_fold_idx_info(
     x: *const SiftRsFoldIdx,
     gen_idx: c_int,
@@ -241,6 +250,8 @@ pub struct SiftRsFoldIdxGranCollectArgs<'a0> {
     pub gen_idx: c_int,
     pub granule_id: u32,
     pub win_hi: u32,
+    pub row_lo: u32,
+    pub row_hi: u32,
     pub npages: c_int,
     pub nrecords: u32,
     pub tid_remap_only: bool,
@@ -257,6 +268,8 @@ pub unsafe fn sift_rs_fold_idx_gran_collect(
         gen_idx,
         granule_id,
         win_hi,
+        row_lo,
+        row_hi,
         npages,
         nrecords,
         tid_remap_only,
@@ -309,6 +322,8 @@ pub unsafe fn sift_rs_fold_idx_gran_collect(
                             && h.part_gen == part_gen
                             && h.granule_id >= granule_id
                             && h.granule_id < win_hi
+                            && u32::from(h.row_ordinal) >= row_lo
+                            && u32::from(h.row_ordinal) < row_hi
                             && (!tid_remap_only || (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0)
                         {
                             let end_off = (recs.p as usize).saturating_sub(first_ptr as usize);
@@ -441,6 +456,9 @@ pub struct SiftRsFoldIdxGranBuildArgs<'a0> {
     pub gen_idx: c_int,
     pub granule_id: u32,
     pub win_hi: u32,
+    pub row_lo: u32,
+    pub row_hi: u32,
+    pub cache_win: bool,
     pub npages: c_int,
     pub nrecords: u32,
     pub tid_remap_only: bool,
@@ -457,6 +475,9 @@ pub unsafe fn sift_rs_fold_idx_gran_build(
         gen_idx,
         granule_id,
         win_hi,
+        row_lo,
+        row_hi,
+        cache_win,
         npages,
         nrecords,
         tid_remap_only,
@@ -488,6 +509,8 @@ pub unsafe fn sift_rs_fold_idx_gran_build(
                         gen_idx,
                         granule_id,
                         win_hi,
+                        row_lo,
+                        row_hi,
                         npages,
                         nrecords,
                         tid_remap_only,
@@ -510,9 +533,11 @@ pub unsafe fn sift_rs_fold_idx_gran_build(
                     if st3 != SiftStatus::Ok {
                         return Err(host_err(st3, &eb));
                     }
-                    idx.inner
-                        .win_set(true, gen_idx, granule_id, win_hi, tid_remap_only);
-                    idx.win_map = win_map.cast();
+                    if cache_win {
+                        idx.inner
+                            .win_set(true, gen_idx, granule_id, win_hi, tid_remap_only);
+                        idx.win_map = win_map.cast();
+                    }
                     if !win_map.is_null() {
                         *gm_out = sift_col_delta_gran_map(win_map, granule_id);
                     }

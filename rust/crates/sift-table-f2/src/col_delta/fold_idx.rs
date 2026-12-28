@@ -130,6 +130,15 @@ impl FoldIdxState {
         self.gens.get(gen_idx).copied().unwrap_or(0)
     }
 
+    #[inline]
+    pub fn granule_patches(&self, gen_idx: usize, granule_id: u32) -> u32 {
+        self.gcount
+            .get(gen_idx)
+            .and_then(|gc| gc.get(granule_id as usize))
+            .copied()
+            .unwrap_or(0)
+    }
+
     pub fn win_probe(
         &mut self,
         gen_idx: i32,

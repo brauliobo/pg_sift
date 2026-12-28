@@ -5,13 +5,15 @@ use crate::cd::compact::{
 };
 use crate::cd::delta_events::{
     SiftColDeltaFoldIdxGranArgs, SiftColDeltaFoldIdxGranStateArgs, sift_col_delta_fold_idx_gran,
-    sift_col_delta_fold_idx_gran_state, sift_col_delta_fold_idx_new,
-    sift_col_delta_fold_idx_part_digest,
+    sift_col_delta_fold_idx_gran_slice, sift_col_delta_fold_idx_gran_state,
+    sift_col_delta_fold_idx_new, sift_col_delta_fold_idx_part_digest,
+    sift_col_delta_fold_idx_reset,
 };
 use crate::cd::dir_cov_pg::{CSiftColDeltaDirEntry, CSiftColDeltaPageReader, CSiftExtent};
 use crate::cd::fold_engine::{SiftRsFoldOpenScanArgs, sift_rs_fold_open_scan};
 use crate::cd::fold_idx::{
     SiftRsFoldIdx, sift_col_delta_fold_idx_has_part, sift_rs_fold_apply_row_tids,
+    sift_rs_fold_idx_gran_patches,
 };
 use crate::cd::fold_store::{
     sift_rs_fold_store_leaf_apply, sift_rs_fold_store_leaf_keys, sift_rs_fold_store_lookup,
@@ -589,25 +591,69 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_apply(
             return;
         }
         let f = &mut *fold;
+        let nrows = (*rows.cast::<crate::types::CRowBuf>()).n.max(0) as u32;
+        if nrows == 0 {
+            return;
+        }
+        let apply_gm = |f: &mut FoldState, gm: *const c_void| {
+            if gm.is_null() {
+                return;
+            }
+            let mut it = core::mem::MaybeUninit::<CSiftColDeltaPatchIter>::zeroed().assume_init();
+            sift_col_delta_patches_all(&mut it, gm.cast());
+            sift_pg_cd_fo_apply_gran(crate::leaf::cd_fold::CdFoApplyGranArgs {
+                rel: f.rel,
+                store_p: f.store,
+                cx: f.cx,
+                parts_p: f.parts.cast(),
+                nparts: f.nparts,
+                part_id: f.trail.part_id,
+                pg,
+                r0,
+                it: &mut it,
+                rows_p: rows.cast(),
+                rel_ext,
+                nrel,
+                remap_gen: &mut f.remap_gen,
+                remap: &mut f.remap,
+            });
+        };
+        let (t, np, pos) = fo_pos_and_trail(f, pg);
+        let gpatches = sift_rs_fold_idx_gran_patches(f.idx, pos, gid);
+        if np > 0 && gpatches > sift_table_f2::col_delta::FOLD_WIN_MAX_PATCHES {
+            // Bound fold-window scratch memory on dense granules by applying patches in
+            // row-ordinal slices of <= FOLD_WIN_MAX_PATCHES and resetting wcx afterward.
+            let est_rows = r0.saturating_add(nrows).max(8192);
+            let step = ((u64::from(est_rows)
+                * u64::from(sift_table_f2::col_delta::FOLD_WIN_MAX_PATCHES))
+                / u64::from(gpatches))
+            .clamp(128, 2048) as u32;
+            let end = r0.saturating_add(nrows);
+            let mut lo = r0;
+            while lo < end {
+                let hi = lo.saturating_add(step).min(end);
+                let gm = sift_col_delta_fold_idx_gran_slice(
+                    SiftColDeltaFoldIdxGranArgs {
+                        x: f.idx,
+                        gen_id: pos,
+                        granule_id: gid,
+                        page_fn: (trail_page_at_cb as *const ()).cast_mut().cast(),
+                        page_ctx: t.cast(),
+                        npages: np,
+                        nrecords: f.nrecords,
+                        tid_remap_only: false,
+                    },
+                    lo,
+                    hi,
+                );
+                apply_gm(f, gm);
+                lo = hi;
+            }
+            sift_col_delta_fold_idx_reset(f.idx);
+            return;
+        }
         let gm = fo_gran_map(f, pg, gid, false);
-        let mut it = core::mem::MaybeUninit::<CSiftColDeltaPatchIter>::zeroed().assume_init();
-        sift_col_delta_patches_all(&mut it, gm.cast());
-        sift_pg_cd_fo_apply_gran(crate::leaf::cd_fold::CdFoApplyGranArgs {
-            rel: f.rel,
-            store_p: f.store,
-            cx: f.cx,
-            parts_p: f.parts.cast(),
-            nparts: f.nparts,
-            part_id: f.trail.part_id,
-            pg,
-            r0,
-            it: &mut it,
-            rows_p: rows.cast(),
-            rel_ext,
-            nrel,
-            remap_gen: &mut f.remap_gen,
-            remap: &mut f.remap,
-        });
+        apply_gm(f, gm);
     }
 }
 pub unsafe extern "C" fn sift_tbl_cd_fo_row_tids(

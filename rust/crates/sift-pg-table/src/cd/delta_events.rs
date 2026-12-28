@@ -228,8 +228,14 @@ pub struct SiftColDeltaFoldIdxGranArgs {
     pub nrecords: u32,
     pub tid_remap_only: bool,
 }
-pub unsafe fn sift_col_delta_fold_idx_gran(
-    SiftColDeltaFoldIdxGranArgs {
+unsafe fn fold_idx_build_in_wcx(
+    args: SiftColDeltaFoldIdxGranArgs,
+    win_hi: u32,
+    row_lo: u32,
+    row_hi: u32,
+    cache_win: bool,
+) -> *const c_void {
+    let SiftColDeltaFoldIdxGranArgs {
         x,
         gen_id,
         granule_id,
@@ -238,24 +244,8 @@ pub unsafe fn sift_col_delta_fold_idx_gran(
         npages,
         nrecords,
         tid_remap_only,
-    }: SiftColDeltaFoldIdxGranArgs,
-) -> *const c_void {
-    let (mut win_hi, mut win_map) = (0u32, ptr::null_mut());
+    } = args;
     unsafe {
-        let probe = sift_rs_fold_idx_win_probe(
-            x,
-            gen_id,
-            granule_id,
-            tid_remap_only,
-            &mut win_hi,
-            &mut win_map,
-        );
-        if probe == 2 {
-            return ptr::null();
-        }
-        if probe == 1 {
-            return sift_col_delta_gran_map(win_map.cast(), granule_id).cast();
-        }
         sift_col_delta_fold_idx_reset(x);
         let mut wcx = ptr::null_mut();
         sift_rs_fold_idx_info(
@@ -273,6 +263,9 @@ pub unsafe fn sift_col_delta_fold_idx_gran(
                 gen_idx: gen_id,
                 granule_id,
                 win_hi,
+                row_lo,
+                row_hi,
+                cache_win,
                 npages,
                 nrecords,
                 tid_remap_only,
@@ -287,6 +280,34 @@ pub unsafe fn sift_col_delta_fold_idx_gran(
         let _ = cd_mcxt_switch(old);
         gm.cast()
     }
+}
+pub unsafe fn sift_col_delta_fold_idx_gran(args: SiftColDeltaFoldIdxGranArgs) -> *const c_void {
+    let (mut win_hi, mut win_map) = (0u32, ptr::null_mut());
+    unsafe {
+        let probe = sift_rs_fold_idx_win_probe(
+            args.x,
+            args.gen_id,
+            args.granule_id,
+            args.tid_remap_only,
+            &mut win_hi,
+            &mut win_map,
+        );
+        if probe == 2 {
+            return ptr::null();
+        }
+        if probe == 1 {
+            return sift_col_delta_gran_map(win_map.cast(), args.granule_id).cast();
+        }
+        fold_idx_build_in_wcx(args, win_hi, 0, u32::MAX, true)
+    }
+}
+pub unsafe fn sift_col_delta_fold_idx_gran_slice(
+    args: SiftColDeltaFoldIdxGranArgs,
+    row_lo: u32,
+    row_hi: u32,
+) -> *const c_void {
+    let win_hi = args.granule_id.saturating_add(1);
+    unsafe { fold_idx_build_in_wcx(args, win_hi, row_lo, row_hi, false) }
 }
 pub unsafe fn sift_col_delta_fold_idx_part_digest(
     x: *mut SiftRsFoldIdx,
